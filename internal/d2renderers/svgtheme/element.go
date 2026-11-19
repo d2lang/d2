@@ -1,6 +1,8 @@
 package svgtheme
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"math"
 	"strings"
@@ -61,7 +63,8 @@ type ThemableElement struct {
 	// Deprecated: use SetText or SetInnerSVG.
 	Content string
 
-	FillPattern string
+	FillPattern      string
+	FillPatternColor string
 
 	inlineTheme     *d2themes.Theme
 	extraAttributes []svg.Attribute
@@ -314,9 +317,32 @@ func (el *ThemableElement) PatternOverlay() *ThemableElement {
 	}
 	overlay := el.Copy()
 	overlay.Fill, overlay.Stroke, overlay.BackgroundColor, overlay.Color = "", "", "", ""
-	overlay.ClassName = pattern + "-overlay"
+	if el.FillPatternColor != "" && FillPatternSupportsColor(pattern) {
+		overlay.ClassName = fmt.Sprintf("%s-overlay-%s", pattern, FillPatternColorKey(el.FillPatternColor))
+	} else {
+		overlay.ClassName = pattern + "-overlay"
+	}
 	overlay.FillPattern = ""
+	overlay.FillPatternColor = ""
 	return overlay
+}
+
+// FillPatternSupportsColor reports whether a built-in fill pattern supports
+// custom foreground color overrides.
+func FillPatternSupportsColor(pattern string) bool {
+	switch strings.ToLower(pattern) {
+	case "dots", "lines":
+		return true
+	default:
+		return false
+	}
+}
+
+// FillPatternColorKey returns a short deterministic CSS-safe identifier suffix
+// for a fill-pattern color override.
+func FillPatternColorKey(colorValue string) string {
+	sum := sha256.Sum256([]byte(colorValue))
+	return hex.EncodeToString(sum[:6])
 }
 
 // ClampBorderRadius limits both corner axes to half the shorter side of the body.

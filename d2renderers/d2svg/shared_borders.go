@@ -38,6 +38,7 @@ func (w *objectWriter) borderedShape(body *svgtheme.ThemableElement, plan border
 	fill := body.Copy()
 	overlay := fill.PatternOverlay()
 	fill.FillPattern = ""
+	fill.FillPatternColor = ""
 	fill.AddAttributes(svg.Attr("stroke-opacity", "0"))
 	w.element(fill)
 	if len(plan.Path) != 0 {
@@ -49,6 +50,7 @@ func (w *objectWriter) borderedShape(body *svgtheme.ThemableElement, plan border
 			// paths, even at corners far from the shared side. Keep the primitive.
 			border = body.Copy()
 			border.FillPattern = ""
+			border.FillPatternColor = ""
 			w.cutRectBorder(border, rect, scope, plan.RectCuts)
 		} else {
 			border = svgtheme.NewThemableElement("path", theme)

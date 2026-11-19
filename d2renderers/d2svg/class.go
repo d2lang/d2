@@ -20,6 +20,7 @@ func classHeader(writer *objectWriter, diagramHash string, shape d2target.Shape,
 	rectEl.Width, rectEl.Height = box.Width, box.Height
 	rectEl.Fill = shape.Fill
 	rectEl.FillPattern = shape.FillPattern
+	rectEl.FillPatternColor = shape.FillPatternColor
 	rectEl.ClassName = "class_header"
 	if shape.BorderRadius != 0 {
 		rectEl.SetClipPathID(borderRadiusClipPathID(diagramHash, shape.ID))
@@ -98,6 +99,7 @@ func drawClass(writer *objectWriter, diagramHash string, targetShape d2target.Sh
 	el.Height = float64(targetShape.Height)
 	el.Fill, el.Stroke = svgtheme.ShapeTheme(targetShape)
 	el.FillPattern = targetShape.FillPattern
+	el.FillPatternColor = targetShape.FillPatternColor
 	el.Style = targetShape.CSSStyle()
 	if targetShape.BorderRadius != 0 {
 		el.Rx = float64(targetShape.BorderRadius)

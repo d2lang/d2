@@ -1,5 +1,7 @@
 #### Features 🚀
 
+- style: add `style.fill-pattern.color` to customize the color of `dots` and `lines` fill patterns. [#2639](https://github.com/d2lang/d2/issues/2639)
+
 #### Improvements 🧹
 
 #### Bugfixes ⛑️
