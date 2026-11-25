@@ -1,5 +1,7 @@
 #### Features 🚀
 
+- **HTTP server.** Run `d2 serve` to start an HTTP daemon responding to `/render/*` requests (such as `/render/svg`, `/render/png`, `/render/txt`, `/render/gif`, `/render/pdf`, and `/render/pptx`) without external dependencies. [#1907](https://github.com/d2lang/d2/issues/1907)
+
 #### Improvements 🧹
 
 #### Bugfixes ⛑️
