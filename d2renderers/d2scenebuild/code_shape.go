@@ -19,6 +19,7 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2renderers/internal/codestyle"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -74,10 +75,19 @@ func (b *builder) buildCodeShape(targetShape d2target.Shape, stroke *d2scene.Str
 		return nil, fmt.Errorf("scene: %s code snippet style has no background", object)
 	}
 
-	bounds := targetShape.CodeBlockBounds()
-	box := d2scene.Box{X: bounds.TopLeft.X, Y: bounds.TopLeft.Y, Width: bounds.Width, Height: bounds.Height}
+	var box d2scene.Box
 	var codeStroke *d2scene.Stroke
-	if targetShape.SequenceRole != "note" {
+	if targetShape.SequenceRole == "note" {
+		bounds := targetShape.CodeBlockBounds()
+		box = d2scene.Box{X: bounds.TopLeft.X, Y: bounds.TopLeft.Y, Width: bounds.Width, Height: bounds.Height}
+	} else {
+		// Anchor the code frame and text at the shape's label box top-left so it
+		// matches SVG writeCode (e.g. staying in the body of a package shape).
+		labelBox := shapeLabelBox(targetShape, label.FromString(targetShape.LabelPosition))
+		box = d2scene.Box{
+			X: labelBox.TopLeft.X, Y: labelBox.TopLeft.Y,
+			Width: float64(targetShape.Width), Height: float64(targetShape.Height),
+		}
 		// Code-shape backgrounds intentionally omit stroke dashes.
 		codeStroke = cloneCodeStrokeWithoutDashes(stroke)
 	}
