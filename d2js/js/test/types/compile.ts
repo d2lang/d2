@@ -76,6 +76,12 @@ configured.then((response) => {
 
   const renderOptions: RenderOptions = response.renderOptions;
   d2.render(response.diagram, renderOptions);
+  response.diagram.shapes[0].fillPatternColor = "white";
+  response.diagram.root.fillPatternColor = "#ffffff";
+  const shapeStyle = response.graph.edges[0]?.attributes?.style;
+  if (shapeStyle) {
+    shapeStyle.fillPatternColor = { value: "white" };
+  }
 
   const diagramConfig: Config | undefined = response.diagram.config;
   if (diagramConfig) {
