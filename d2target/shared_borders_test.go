@@ -9,6 +9,10 @@ import (
 	"github.com/d2lang/d2/lib/svg"
 )
 
+func divider(x1, y1, x2, y2 float64) BorderCut {
+	return BorderCut{From: geo.Point{X: x1, Y: y1}, To: geo.Point{X: x2, Y: y2}}
+}
+
 func borderBox(id string, x, y, w, h int) Shape {
 	s := *BaseShape()
 	s.ID, s.Type, s.Pos, s.Width, s.Height = id, ShapeRectangle, Point{X: x, Y: y}, w, h
@@ -21,6 +25,7 @@ func TestShapeBorderPartialOwnership(t *testing.T) {
 	lower := borderBox("lower", 10, 8, 20, 8)
 	upper := borderBox("upper", 10, 1, 3, 3)
 	large.Fill = "red"
+	large.FillPattern = "dots" // The pattern keeps these on their individual paint positions.
 	result := SharedShapeBorders([]Shape{large, lower, upper}, nil, nil)
 	a := func(kind svg.PathCommandKind, x, y float64) svg.PathCommand {
 		return svg.PathCommand{Kind: kind, End: geo.Point{X: x, Y: y}}
@@ -47,21 +52,37 @@ func TestShapeBorderPartialOwnership(t *testing.T) {
 	}
 }
 
+func TestRectBorderRegionExtentFits(t *testing.T) {
+	// Two individually valid rectangles can have a combined width larger
+	// than int, particularly when a target is rendered by WASM.
+	half := int(^uint(0)>>1)/2 + 1
+	a := borderBox("a", -half, 0, half, 10)
+	b := borderBox("b", 0, 0, half, 10)
+	d := Diagram{Shapes: []Shape{a, b}}
+	if err := ValidateRenderTarget(&d); err != nil {
+		t.Fatalf("expected valid cells: %v", err)
+	}
+	plan := SharedShapeBorders(d.Shapes, nil, nil)
+	if plan[b.ID][0].Region != nil || len(plan[a.ID][0].RectCuts) != 1 {
+		t.Fatalf("unrepresentable strip should retain its individual border plans: %+v", plan)
+	}
+}
+
 func TestShapeBorderCoverageByConnection(t *testing.T) {
 	s := borderBox("frame", 0, 0, 20, 12)
 	c := shaftWire(20, -3, 20, 15)
 	c.Stroke = s.Stroke
-	result := SharedShapeBorders([]Shape{s}, nil, []Connection{c})
+	result := SharedShapeBorders([]Shape{s}, nil, []*Connection{&c})
 	if len(result[s.ID][0].Path) != 4 {
 		t.Fatalf("wire must cover right side: %v", result)
 	}
 	c.Route[0].X, c.Route[1].X = math.Nextafter(20, 21), math.Nextafter(20, 21)
-	if got := SharedShapeBorders([]Shape{s}, nil, []Connection{c}); len(got) != 0 {
+	if got := SharedShapeBorders([]Shape{s}, nil, []*Connection{&c}); len(got) != 0 {
 		t.Fatalf("nearby wire covered a border: %v", got)
 	}
 	c.Route[0].X, c.Route[1].X = 20, 20
 	c.ZIndex = -1
-	if got := SharedShapeBorders([]Shape{s}, nil, []Connection{c}); len(got) != 0 {
+	if got := SharedShapeBorders([]Shape{s}, nil, []*Connection{&c}); len(got) != 0 {
 		t.Fatalf("lower wire changed upper border: %v", got)
 	}
 }
@@ -215,15 +236,15 @@ func TestShapeBorderSelfRetraceBelongsToOnePaint(t *testing.T) {
 	}
 }
 
-func TestRectBorderStrip(t *testing.T) {
+func TestRectBorderRegion(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		cells []Shape
-		want  RectBorderStrip
+		want  RectBorderRegion
 	}{
-		{"row", []Shape{borderBox("a", -7, 2, 18, 30), borderBox("b", 11, 2, 25, 30), borderBox("c", 36, 2, 8, 30)}, RectBorderStrip{X: -7, Y: 2, Width: 51, Height: 30, Vertical: []int{11, 36}}},
-		{"column", []Shape{borderBox("a", 4, -10, 36, 22), borderBox("b", 4, 12, 36, 37)}, RectBorderStrip{X: 4, Y: -10, Width: 36, Height: 59, Horizontal: []int{12}}},
-		{"reverse", []Shape{borderBox("a", 4, 10, 36, 22), borderBox("b", 4, -27, 36, 37), borderBox("c", 4, -46, 36, 19)}, RectBorderStrip{X: 4, Y: -46, Width: 36, Height: 78, Horizontal: []int{10, -27}}},
+		{"row", []Shape{borderBox("a", -7, 2, 18, 30), borderBox("b", 11, 2, 25, 30), borderBox("c", 36, 2, 8, 30)}, RectBorderRegion{X: -7, Y: 2, Width: 51, Height: 30, Dividers: []BorderCut{divider(11, 2, 11, 32), divider(36, 2, 36, 32)}}},
+		{"column", []Shape{borderBox("a", 4, -10, 36, 22), borderBox("b", 4, 12, 36, 37)}, RectBorderRegion{X: 4, Y: -10, Width: 36, Height: 59, Dividers: []BorderCut{divider(4, 12, 40, 12)}}},
+		{"reverse", []Shape{borderBox("a", 4, 10, 36, 22), borderBox("b", 4, -27, 36, 37), borderBox("c", 4, -46, 36, 19)}, RectBorderRegion{X: 4, Y: -46, Width: 36, Height: 78, Dividers: []BorderCut{divider(4, -27, 40, -27), divider(4, 10, 40, 10)}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := &tc.cells[0]
@@ -237,11 +258,11 @@ func TestRectBorderStrip(t *testing.T) {
 					t.Fatalf("cell %s should retain only its fill: %+v", s.ID, part)
 				}
 				if i == len(tc.cells)-1 {
-					if !reflect.DeepEqual(part.Strip, &tc.want) {
-						t.Fatalf("outer border and dividers: got %+v, want %+v", part.Strip, tc.want)
+					if !reflect.DeepEqual(part.Region, &tc.want) {
+						t.Fatalf("outer border and dividers: got %+v, want %+v", part.Region, tc.want)
 					}
-				} else if part.Strip != nil {
-					t.Fatalf("cell %s cannot paint the combined border: %+v", s.ID, part.Strip)
+				} else if part.Region != nil {
+					t.Fatalf("cell %s cannot paint the combined border: %+v", s.ID, part.Region)
 				}
 			}
 			if _, ok := got[other.ID]; ok {
@@ -251,7 +272,7 @@ func TestRectBorderStrip(t *testing.T) {
 	}
 }
 
-func TestRectBorderStripPreservesOwnersAndContent(t *testing.T) {
+func TestRectBorderRegionPreservesOwnersAndContent(t *testing.T) {
 	a, b := borderBox("a", 0, 0, 20, 20), borderBox("b", 20, 0, 20, 20)
 	for _, tc := range []struct {
 		name   string
@@ -270,7 +291,7 @@ func TestRectBorderStripPreservesOwnersAndContent(t *testing.T) {
 			tc.change(&cell)
 			got := SharedShapeBorders([]Shape{cell, b}, nil, nil)
 			for _, p := range got {
-				if p[0].Strip != nil {
+				if p[0].Region != nil {
 					t.Fatal("combined border changes paint order", p)
 				}
 			}
@@ -278,8 +299,8 @@ func TestRectBorderStripPreservesOwnersAndContent(t *testing.T) {
 	}
 	c := shaftWire(25, 0, 35, 0)
 	c.Stroke = a.Stroke
-	got := SharedShapeBorders([]Shape{a, b}, nil, []Connection{c})
-	if got[b.ID][0].Strip != nil || len(got[b.ID][0].RectCuts) == 0 || len(got[a.ID][0].RectCuts) == 0 {
+	got := SharedShapeBorders([]Shape{a, b}, nil, []*Connection{&c})
+	if got[b.ID][0].Region != nil || len(got[b.ID][0].RectCuts) == 0 || len(got[a.ID][0].RectCuts) == 0 {
 		t.Fatalf("shared route lost its coverage: %v", got)
 	}
 }

@@ -10,14 +10,36 @@ import (
 	"github.com/d2lang/d2/lib/svg"
 )
 
+// A D2 class can also be a selector in the built-in SVG stylesheets. Keep
+// paint on its authored object when that selector changes group compositing,
+// animation, visibility, or the stroke/fill used by its descendants.
+func shareableSVGClasses(classes []string) bool {
+	for _, value := range classes {
+		for class := range strings.FieldsSeq(value) {
+			switch class {
+			case "shape", "connection", "animated-shape", "animated-connection", "appendix-icon", "d2-moving-icons", "d2-still-icon":
+				return false
+			}
+			if isThemeClass(class) || strings.HasPrefix(class, "sketch-overlay-") {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func shareableSVGStroke(stroke string, classes []string, themes []d2themes.Theme) bool {
+	return shareableSVGClasses(classes) && d2themes.OpaqueStrokeIn(stroke, themes...)
+}
+
 type sharedShaft struct {
 	path []d2target.ConnectionPathCommand // Only the first member paints the shared geometry.
 	last bool
 }
 
-func sharedShaftPaths(connections []d2target.Connection, shapes map[string]d2target.Shape, crossings map[int]crossingEffect, themes []d2themes.Theme) map[int]sharedShaft {
+func sharedShaftPaths(connections []d2target.Connection, shapes map[string]d2target.Shape, crossings map[int]crossingEffect, themes []d2themes.Theme, borderOwned map[int]bool) map[int]sharedShaft {
 	groups := d2target.SharedShaftGroups(connections, shapes, func(i int) bool {
-		return crossings[i].id == "" && d2themes.OpaqueStrokeIn(connections[i].Stroke, themes...)
+		return !borderOwned[i] && crossings[i].id == "" && shareableSVGStroke(connections[i].Stroke, connections[i].Classes, themes)
 	})
 	if len(groups) == 0 {
 		return nil

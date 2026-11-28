@@ -80,6 +80,31 @@ func TestSharedShaftPathMaximalIntervals(t *testing.T) {
 	}
 }
 
+func TestSharedShaftIdenticalCubic(t *testing.T) {
+	a := shaftWire(0, 0, 80, 10)
+	a.IsCurve = true
+	a.Route = []*geo.Point{{X: 0, Y: 0}, {X: 0, Y: 20}, {X: 80, Y: 20}, {X: 80, Y: 10}}
+	single := slices.Collect(a.PathCommands(a.ArrowheadAdjustments(nil)))
+	b := a
+	b.Route = slices.Clone(a.Route)
+	for _, reverse := range []bool{false, true} {
+		if reverse {
+			slices.Reverse(b.Route)
+		}
+		edges := []Connection{a, b}
+		group := SharedShaftGroups(edges, nil, nil)[0]
+		if !slices.Equal(group, []int{0, 1}) || !slices.Equal(SharedShaftPath(edges, nil, group), single) {
+			t.Fatalf("reverse=%t, expected one original cubic in shared group %v", reverse, group)
+		}
+	}
+	p := *b.Route[1]
+	p.Y = math.Nextafter(p.Y, 40)
+	b.Route[1] = &p
+	if got := SharedShaftGroups([]Connection{a, b}, nil, nil); len(got) != 0 {
+		t.Fatalf("different control point produced shared curve %v", got)
+	}
+}
+
 func TestSharedShaftExactDiagonal(t *testing.T) {
 	a, b := shaftWire(0, 0, 30, 30), shaftWire(45, 45, 15, 15)
 	got := SharedShaftGroups([]Connection{a, b}, nil, nil)
@@ -106,6 +131,14 @@ func TestSharedShaftCollinearCubic(t *testing.T) {
 	curve.Control1 = geo.Point{X: 1, Y: math.Nextafter(1, 2)}
 	if lines.add(p(0), curve, 1) {
 		t.Fatal("near-straight cubic classified as straight")
+	}
+
+	// A straight cubic can span enough binary exponents that subtracting
+	// its start rounds the x and y differences in opposite directions.
+	diagonal := func(x float64) geo.Point { return geo.Point{X: x, Y: .75 * x} }
+	curve = ConnectionPathCommand{Kind: 'C', Control1: diagonal(1), Control2: diagonal(3), End: diagonal(12)}
+	if !lines.add(diagonal(math.Ldexp(1, -48)), curve, 1) {
+		t.Fatal("exactly collinear controls rejected by rounded coordinate differences")
 	}
 }
 

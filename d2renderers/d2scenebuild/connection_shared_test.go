@@ -10,6 +10,7 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2raster"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 func TestSharedShaftPixels(t *testing.T) {
@@ -56,6 +57,34 @@ func TestSharedShaftPixels(t *testing.T) {
 			compare(image.Rect(65, 3, 80, 18), single) // Straight shaft and marker.
 			compare(image.Rect(48, 18, 62, 46), turn)  // Bent branch and marker.
 		})
+	}
+}
+
+func TestSharedShaftMasksBranchMarkerWithItsShaft(t *testing.T) {
+	diagram := validDiagram()
+	straight := diagram.Connections[0]
+	branch := straight
+	branch.ID = "branch"
+	branch.DstArrow = d2target.TriangleArrowhead
+	branch.Route = []*geo.Point{{X: 20, Y: 10}, {X: 55, Y: 10}, {X: 55, Y: 45}}
+
+	// A neighboring caption partially masks the join between the branch's
+	// arrowhead and its shaft. The straight wire is nowhere near that join.
+	caption := straight
+	caption.ID = "caption"
+	caption.Route = []*geo.Point{{X: 35, Y: 50}, {X: 75, Y: 50}}
+	caption.Label, caption.LabelWidth, caption.LabelHeight = " ", 28, 16
+	caption.LabelPosition = label.OutsideTopCenter.String()
+	caption.FontSize, caption.Color = 16, "#000"
+
+	ref := renderShaftPixels(t, diagram, branch, caption)
+	got := renderShaftPixels(t, diagram, straight, branch, caption)
+	for y := 28; y < 45; y++ {
+		for x := 47; x < 63; x++ {
+			if a, b := got(x, y), ref(x, y); a != b {
+				t.Fatalf("masked branch at (%d,%d) = %v, single branch = %v", x, y, a, b)
+			}
+		}
 	}
 }
 

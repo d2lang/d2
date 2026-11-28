@@ -3,82 +3,40 @@ package d2target
 import (
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
-	"github.com/d2lang/d2/lib/svg"
 )
 
-// A strip of cells has one uninterrupted outer border. Drawing the individual
-// cell corners leaves antialiasing seams at the ends of its dividers.
-func planRectStrips(out map[string]ShapeBorderPlan, shapes []Shape, run []int) {
+// In a mixed run a consecutive chain can still share its contour when every
+// cut belongs wholly to the next cell and the final cell keeps its full border.
+// Other shapes and covering wires then keep their original paint positions.
+func planContiguousRectRegions(out map[string]ShapeBorderPlan, shapes []Shape, run []int) {
 	for start := 0; start+1 < len(run); {
-		first := &shapes[run[start]]
-		last := first
 		end := start + 1
-		var direction int
-		var strip RectBorderStrip
 		for ; end < len(run); end++ {
-			next := &shapes[run[end]]
-			cuts := out[last.ID][0].RectCuts
-			if len(cuts) != 1 || last.Level != next.Level {
+			a, b := &shapes[run[end-1]], &shapes[run[end]]
+			cuts := out[a.ID][0].RectCuts
+			if len(cuts) != 1 || a.Level != b.Level || !stripCell(a) || !stripCell(b) || !fullCellSide(a, b, cuts[0]) {
 				break
 			}
-			seam := cuts[0]
-			side := fullCellSide(last, next, seam)
-			if side == 0 || (direction != 0 && side != direction) ||
-				!stripCell(last) || !stripCell(next) {
-				break
-			}
-			direction = side
-			if side == rightSide || side == leftSide {
-				strip.Vertical = append(strip.Vertical, int(seam.From.X))
-			} else {
-				strip.Horizontal = append(strip.Horizontal, int(seam.From.Y))
-			}
-			last = next
 		}
-		// A later owner outside this strip, including a covering connection,
-		// must keep its share. In that case leave the residual plans alone.
-		if last != first && out[last.ID][0].Path == nil {
-			strip.X, strip.Y = min(first.Pos.X, last.Pos.X), min(first.Pos.Y, last.Pos.Y)
-			strip.Width = max(first.Pos.X+first.Width, last.Pos.X+last.Width) - strip.X
-			strip.Height = max(first.Pos.Y+first.Height, last.Pos.Y+last.Height) - strip.Y
-			for _, i := range run[start : end-1] {
-				out[shapes[i].ID][0] = ShapeBorder{Path: []svg.PathCommand{}}
-			}
-			out[last.ID] = ShapeBorderPlan{0: {Path: []svg.PathCommand{}, Strip: &strip}}
+		if end-start > 1 && out[shapes[run[end-1]].ID][0].Path == nil {
+			planRectRegions(out, shapes, run[start:end], nil)
 		}
 		start = end
 	}
 }
 
-const (
-	rightSide = iota + 1
-	leftSide
-	bottomSide
-	topSide
-)
-
-// A full shared side has two T junctions. The cells must touch on opposite
-// sides of the cut, and their perpendicular limits must match exactly.
-func fullCellSide(a, b *Shape, cut BorderCut) int {
+func fullCellSide(a, b *Shape, cut BorderCut) bool {
 	x, y := a.Pos.X, a.Pos.Y
 	right, bottom := x+a.Width, y+a.Height
-	if cut.From.X == cut.To.X && cut.From.Y == float64(y) && cut.To.Y == float64(bottom) && b.Pos.Y == y && b.Height == a.Height {
-		if b.Pos.X == right && cut.From.X == float64(right) {
-			return rightSide
-		}
-		if b.Pos.X+b.Width == x && cut.From.X == float64(x) {
-			return leftSide
-		}
+	if a.Pos.Y == b.Pos.Y && a.Height == b.Height && (right == b.Pos.X || b.Pos.X+b.Width == x) {
+		seam := float64(max(x, b.Pos.X))
+		return cut.From == (geo.Point{X: seam, Y: float64(y)}) && cut.To == (geo.Point{X: seam, Y: float64(bottom)})
 	}
-	if cut.From.Y == cut.To.Y && cut.From.X == float64(x) && cut.To.X == float64(right) && b.Pos.X == x && b.Width == a.Width {
-		if b.Pos.Y == bottom && cut.From.Y == float64(bottom) {
-			return bottomSide
-		}
-		if b.Pos.Y+b.Height == y && cut.From.Y == float64(y) {
-			return topSide
-		}
+	if a.Pos.X == b.Pos.X && a.Width == b.Width && (bottom == b.Pos.Y || b.Pos.Y+b.Height == y) {
+		seam := float64(max(y, b.Pos.Y))
+		return cut.From == (geo.Point{X: float64(x), Y: seam}) && cut.To == (geo.Point{X: float64(right), Y: seam})
 	}
-	return 0
+	return false
 }
 
 func stripCell(s *Shape) bool {

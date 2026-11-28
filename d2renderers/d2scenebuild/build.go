@@ -683,13 +683,15 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 	// discovers link-title regions while it constructs its typed primitives;
 	// delaying appendix measurement is what makes those titles part of the
 	// static raster rather than silently dropping them from paged formats.
-	renderedObjects := make([]*d2scene.Node, len(objects))
+	renderedObjects := make([]*d2scene.Node, 0, len(objects))
+	var maskedShaftGroup *d2scene.Node
 	positionedTooltips := make([]*d2scene.Node, len(objects))
 	for index, object := range objects {
 		if err := b.ctx.Err(); err != nil {
 			return nil, err
 		}
 		var node *d2scene.Node
+		var sharedCommands []d2scene.PathCommand
 		var clip *d2target.MotionClip
 		var shape *d2target.Shape
 		if object.shape != nil {
@@ -706,12 +708,26 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 		} else {
 			clip = object.connection.MotionClip
 			i := object.order - len(b.diagram.Shapes)
-			node, err = b.buildConnection(*object.connection, crossingMask(viewBox, crossings[i]), sharedShafts[i])
+			sharedCommands = sharedShafts[i]
+			node, err = b.buildConnection(*object.connection, crossingMask(viewBox, crossings[i]), sharedCommands)
 		}
 		if err != nil {
 			return nil, err
 		}
-		renderedObjects[index] = b.placeMotionNode(node, clip, shape)
+		node = b.placeMotionNode(node, clip, shape)
+		if sharedCommands != nil && b.connectionMask != nil {
+			// As for one ordinary connection, composite its shafts and
+			// markers before applying the shared label mask. Applying the
+			// mask twice darkens their join under a translucent label.
+			if len(sharedCommands) != 0 {
+				maskedShaftGroup = d2scene.NewNode(nil)
+				maskedShaftGroup.Mask = b.connectionMask
+				renderedObjects = append(renderedObjects, maskedShaftGroup)
+			}
+			maskedShaftGroup.Children = append(maskedShaftGroup.Children, node)
+		} else {
+			renderedObjects = append(renderedObjects, node)
+		}
 		if object.shape != nil {
 			positionedTooltips[index], err = b.buildPositionedTooltip(*object.shape)
 			if err != nil {

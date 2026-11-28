@@ -2,6 +2,7 @@ package d2target
 
 import (
 	"cmp"
+	"iter"
 	"slices"
 
 	"github.com/d2lang/d2/lib/color"
@@ -22,15 +23,17 @@ type ShapeBorder struct {
 	// RectCuts lets SVG keep a rectangle's native corner rasterization.
 	// Each cut follows the shape's original centerline.
 	RectCuts []BorderCut
-	// Strip replaces the borders of adjoining cells at the last cell's paint position.
-	Strip *RectBorderStrip
+	// Region replaces the borders of adjoining cells at the last cell's paint position.
+	Region *RectBorderRegion
 }
 
-// RectBorderStrip paints its outer rectangle followed by one stroke at each
-// divider. Horizontal coordinates are y positions, vertical coordinates are x.
-type RectBorderStrip struct {
-	X, Y, Width, Height  int
-	Horizontal, Vertical []int
+// RectBorderRegion describes the combined frame of adjoining cells. An empty
+// Outline uses the bounding rectangle. Other outlines consist of closed paths,
+// including any holes. Each divider is a separate straight stroke.
+type RectBorderRegion struct {
+	X, Y, Width, Height int
+	Outline             []svg.PathCommand
+	Dividers            []BorderCut
 }
 
 // BorderCut is a covered stretch of the original rectangle outline.
@@ -43,15 +46,24 @@ type BorderCut struct {
 // A present, empty path means a later painter owns the whole outline. Fills
 // and other decorations stay with their original shape. Covering connections
 // must have been checked for renderer-specific masks and paint effects.
-func SharedShapeBorders(shapes []Shape, eligible func(int) bool, covering []Connection) map[string]ShapeBorderPlan {
+// The caller must validate the render target first.
+func SharedShapeBorders(shapes []Shape, eligible func(int) bool, covering []*Connection) map[string]ShapeBorderPlan {
 	if len(shapes) == 0 || (len(shapes) == 1 && len(covering) == 0 && !multipartBorder(shapes[0].Type)) {
 		return nil
 	}
 	order := make([]int, len(shapes))
-	occurrences := make(map[string]int, len(shapes))
+	byID := make(map[string]int, len(shapes))
+	var duplicate map[string]bool
 	for i := range shapes {
 		order[i] = i
-		occurrences[shapes[i].ID]++
+		id := shapes[i].ID
+		if _, seen := byID[id]; seen {
+			if duplicate == nil {
+				duplicate = make(map[string]bool)
+			}
+			duplicate[id] = true
+		}
+		byID[id] = i
 	}
 	xsort.StableFunc(order, func(i, j int) int {
 		if n := cmp.Compare(shapes[i].ZIndex, shapes[j].ZIndex); n != 0 {
@@ -59,14 +71,9 @@ func SharedShapeBorders(shapes []Shape, eligible func(int) bool, covering []Conn
 		}
 		return cmp.Compare(shapes[i].Level, shapes[j].Level)
 	})
-	var byID map[string]Shape
-	var byZ map[int][]Connection
+	var byZ map[int][]*Connection
 	if len(covering) != 0 {
-		byID = make(map[string]Shape, len(shapes))
-		for _, s := range shapes {
-			byID[s.ID] = s
-		}
-		byZ = make(map[int][]Connection)
+		byZ = make(map[int][]*Connection)
 		for _, c := range covering {
 			byZ[c.ZIndex] = append(byZ[c.ZIndex], c)
 		}
@@ -78,11 +85,11 @@ func SharedShapeBorders(shapes []Shape, eligible func(int) bool, covering []Conn
 		end := start + 1
 		// Renderers look up plans by ID. Target diagrams supplied directly
 		// can repeat IDs, so no individual occurrence can own a shared stroke.
-		if occurrences[s.ID] == 1 && s.canShareBorder(opaque) && (eligible == nil || eligible(order[start])) {
+		if !duplicate[s.ID] && s.canShareBorder(opaque) && (eligible == nil || eligible(order[start])) {
 			for end < len(order) {
 				i := order[end]
 				next := &shapes[i]
-				if occurrences[next.ID] != 1 || !next.canShareBorder(opaque) || (eligible != nil && !eligible(i)) || s.ZIndex != next.ZIndex ||
+				if duplicate[next.ID] || !next.canShareBorder(opaque) || (eligible != nil && !eligible(i)) || s.ZIndex != next.ZIndex ||
 					s.borderInk() != next.borderInk() || s.RenderedStrokeWidth() != next.RenderedStrokeWidth() || !slices.Equal(s.Classes, next.Classes) {
 					break
 				}
@@ -90,13 +97,18 @@ func SharedShapeBorders(shapes []Shape, eligible func(int) bool, covering []Conn
 			}
 			// At a given z-index all connections follow the shapes. A later,
 			// incompatible shape breaks the paint run before the connections.
-			var wires []Connection
+			var wires []*Connection
 			if end == len(order) || shapes[order[end]].ZIndex != s.ZIndex {
 				wires = byZ[s.ZIndex]
 			}
+			wireCommands := borderWireCommands(s, wires, shapes, byID)
+			if planRectRegions(out, shapes, order[start:end], wireCommands) {
+				start = end
+				continue
+			}
 			if end-start > 1 || len(wires) != 0 || multipartBorder(s.Type) {
-				planBorderRun(out, shapes, order[start:end], wires, byID)
-				planRectStrips(out, shapes, order[start:end])
+				planBorderRun(out, shapes, order[start:end], wireCommands)
+				planContiguousRectRegions(out, shapes, order[start:end])
 			}
 		}
 		start = end
@@ -148,7 +160,7 @@ type borderPiece struct {
 	visible []shaftSpan
 }
 
-func planBorderRun(out map[string]ShapeBorderPlan, shapes []Shape, run []int, wires []Connection, byID map[string]Shape) {
+func planBorderRun(out map[string]ShapeBorderPlan, shapes []Shape, run []int, wires iter.Seq2[geo.Point, ConnectionPathCommand]) {
 	lines := make(shaftLines)
 	pieces := make([]borderPiece, 0, 4*len(run))
 	type component struct {
@@ -158,7 +170,7 @@ func planBorderRun(out map[string]ShapeBorderPlan, shapes []Shape, run []int, wi
 	}
 	parts := make([]component, 0, len(run))
 	type curveKey struct {
-		a, b, c, d  geo.Point
+		points      [4]geo.Point
 		roundedRect bool
 	}
 	curves := make(map[curveKey]int)
@@ -198,10 +210,7 @@ func planBorderRun(out map[string]ShapeBorderPlan, shapes []Shape, run []int, wi
 					target = ConnectionPathCommand{Kind: 'C', End: cmd.End, Control1: cmd.Control1, Control2: cmd.Control2}
 				}
 				if !lines.add(from, target, idx) && cmd.Kind == svg.PathCommandCubic {
-					key := curveKey{from, cmd.Control1, cmd.Control2, cmd.End, rect}
-					if key.a.X > key.d.X || key.a.X == key.d.X && key.a.Y > key.d.Y {
-						key.a, key.b, key.c, key.d = key.d, key.c, key.b, key.a
-					}
+					key := curveKey{cubicKey(from, cmd.Control1, cmd.Control2, cmd.End), rect}
 					if old, ok := curves[key]; ok {
 						if pieces[old].part == part {
 							// Multiple traces within a single paint still belong together.
@@ -228,18 +237,9 @@ func planBorderRun(out map[string]ShapeBorderPlan, shapes []Shape, run []int, wi
 			parts = append(parts, component{s.ID, pathIndex, begin, len(pieces), path[len(path)-1].Kind == svg.PathCommandClose, rect})
 		}
 	}
-	first := &shapes[run[0]]
-	for i := range wires {
-		c := &wires[i]
-		if c.Stroke != first.borderInk() || c.RenderedStrokeWidth() != first.RenderedStrokeWidth() || !slices.Equal(c.Classes, first.Classes) {
-			continue
-		}
-		var from geo.Point
-		for cmd := range c.PathCommands(c.ArrowheadAdjustments(byID)) {
-			if cmd.Kind != 'M' && lines.add(from, cmd, len(pieces)) {
-				pieces = append(pieces, borderPiece{part: -1})
-			}
-			from = cmd.End
+	for from, cmd := range wires {
+		if lines.add(from, cmd, len(pieces)) {
+			pieces = append(pieces, borderPiece{part: -1})
 		}
 	}
 	lines.eachRepeatedLine(func(line shaftLine, spans []shaftSpan) {

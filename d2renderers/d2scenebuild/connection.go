@@ -27,13 +27,17 @@ type connectionPathSegment struct {
 
 // A missing entry leaves the original shaft in place. Each group stores its
 // combined path at the first paint position and an empty path at later ones.
-func (b *builder) sharedShaftCommands(eligible func(int) bool) map[int][]d2scene.PathCommand {
+// A connection already painted by a shape border also has an empty path.
+func (b *builder) sharedShaftCommands(eligible func(int) bool, borderOwned map[int]bool) map[int][]d2scene.PathCommand {
 	connections := b.diagram.Connections
-	groups := d2target.SharedShaftGroups(connections, b.idToShape, eligible)
-	if len(groups) == 0 {
+	groups := d2target.SharedShaftGroups(connections, b.idToShape, func(i int) bool { return !borderOwned[i] && eligible(i) })
+	if len(groups) == 0 && len(borderOwned) == 0 {
 		return nil
 	}
 	paths := make(map[int][]d2scene.PathCommand)
+	for i := range borderOwned {
+		paths[i] = []d2scene.PathCommand{}
+	}
 	for first, group := range groups {
 		for _, cmd := range d2target.SharedShaftPath(connections, b.idToShape, group) {
 			var op d2scene.PathCommand
@@ -174,7 +178,7 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 		}
 	}
 	geometry := group
-	if b.connectionMask != nil {
+	if b.connectionMask != nil && sharedCommands == nil {
 		geometry = d2scene.NewNode(nil)
 		geometry.ID = connection.ID + ":geometry"
 		geometry.Mask = b.connectionMask

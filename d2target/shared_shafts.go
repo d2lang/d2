@@ -63,18 +63,8 @@ func SharedShaftGroups(connections []Connection, shapes map[string]Shape, eligib
 // thousands of connections never needs a comparison for every pair of edges.
 func groupShaftRun(connections []Connection, shapes map[string]Shape, run []int, groups map[int][]int) {
 	lines := make(shaftLines)
+	curves := make(shaftCurves)
 	parent := make([]int, len(run))
-	for i, index := range run {
-		parent[i] = i
-		c := &connections[index]
-		var start geo.Point
-		for cmd := range c.PathCommands(c.ArrowheadAdjustments(shapes)) {
-			if cmd.Kind != 'M' {
-				lines.add(start, cmd, i)
-			}
-			start = cmd.End
-		}
-	}
 	root := func(i int) int {
 		for i != parent[i] {
 			parent[i] = parent[parent[i]]
@@ -82,10 +72,32 @@ func groupShaftRun(connections []Connection, shapes map[string]Shape, run []int,
 		}
 		return i
 	}
-	lines.overlaps(func(_ shaftLine, a, b shaftSpan) {
-		i, j := root(a.index), root(b.index)
+	shared := false
+	join := func(a, b int) {
+		if a == b {
+			return
+		}
+		shared = true
+		i, j := root(a), root(b)
 		parent[max(i, j)] = min(i, j)
-	})
+	}
+	for i, index := range run {
+		parent[i] = i
+		c := &connections[index]
+		var start geo.Point
+		for cmd := range c.PathCommands(c.ArrowheadAdjustments(shapes)) {
+			if cmd.Kind != 'M' && !lines.add(start, cmd, i) {
+				if owner, shared := curves.claim(start, cmd, i); shared {
+					join(owner, i)
+				}
+			}
+			start = cmd.End
+		}
+	}
+	lines.overlaps(func(_ shaftLine, a, b shaftSpan) { join(a.index, b.index) })
+	if !shared {
+		return
+	}
 	// A renderer can share its mask only when the component is contiguous
 	// in paint order. Leave interleaved components on their original paths.
 	counts := make([]int, len(run))
@@ -121,6 +133,29 @@ func solidMarker(arrow Arrowhead) bool {
 	default:
 		return false
 	}
+}
+
+// A cubic's four points describe its complete geometry in either direction.
+// Keep the first paint, including any original retraces within that same path.
+type shaftCurves map[[4]geo.Point]int
+
+func (curves shaftCurves) claim(start geo.Point, cmd ConnectionPathCommand, index int) (owner int, shared bool) {
+	if cmd.Kind == 'L' || (start == cmd.End && start == cmd.Control1 && start == cmd.Control2) {
+		return 0, false
+	}
+	key := cubicKey(start, cmd.Control1, cmd.Control2, cmd.End)
+	if owner, ok := curves[key]; ok {
+		return owner, owner != index
+	}
+	curves[key] = index
+	return index, false
+}
+
+func cubicKey(a, b, c, d geo.Point) [4]geo.Point {
+	if a.Compare(&d) > 0 || (a == d && b.Compare(&c) > 0) {
+		return [4]geo.Point{d, c, b, a}
+	}
+	return [4]geo.Point{a, b, c, d}
 }
 
 type shaftLine struct {
@@ -193,13 +228,6 @@ func (lines shaftLines) add(start geo.Point, cmd ConnectionPathCommand, index in
 	if start == end {
 		return false
 	}
-	if cmd.Kind != 'L' {
-		for _, p := range [...]geo.Point{cmd.Control1, cmd.Control2} {
-			if (p.Y-start.Y)*(end.X-start.X) != (p.X-start.X)*(end.Y-start.Y) {
-				return false
-			}
-		}
-	}
 	line := lineThrough(start, end)
 	lo, hi := start, end
 	if line.coord(lo) > line.coord(hi) {
@@ -268,8 +296,8 @@ func sweepShaftLine(line shaftLine, spans []shaftSpan, visit func(shaftLine, sha
 	}
 }
 
-// SharedShaftPath returns the unique straight coverage of a group, leaving its
-// bends in their original subpaths wherever they still meet. Marker placement
+// SharedShaftPath paints shared straight spans and identical cubic bends once.
+// Bends remain in their original subpaths wherever they meet. Marker placement
 // and interaction geometry continue to use each original connection. The
 // result contains absolute M, L and C commands only.
 func SharedShaftPath(connections []Connection, shapes map[string]Shape, indices []int) []ConnectionPathCommand {
@@ -280,6 +308,7 @@ func SharedShaftPath(connections []Connection, shapes map[string]Shape, indices 
 	}
 	var steps []step
 	lines := make(shaftLines)
+	curves := make(shaftCurves)
 	for _, i := range indices {
 		c := &connections[i]
 		var start geo.Point
@@ -288,10 +317,12 @@ func SharedShaftPath(connections []Connection, shapes map[string]Shape, indices 
 			if cmd.Kind != 'M' {
 				if lines.add(start, cmd, len(steps)) {
 					s.cmd = ConnectionPathCommand{Kind: 'L', End: cmd.End}
-				} else if cmd.Kind == 'S' {
+				} else if start == cmd.End && (cmd.Kind == 'L' || start == cmd.Control1 && start == cmd.Control2) {
+					s.skip = true
+				} else {
 					s.cmd.Kind = 'C'
+					_, s.skip = curves.claim(start, cmd, i)
 				}
-				s.skip = start == cmd.End && (cmd.Kind == 'L' || start == cmd.Control1 && start == cmd.Control2)
 			}
 			steps = append(steps, s)
 			start = cmd.End

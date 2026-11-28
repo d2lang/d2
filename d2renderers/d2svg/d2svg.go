@@ -320,7 +320,13 @@ func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 	legendEl.Width = float64(legendWidth)
 	legendEl.Height = float64(totalHeight)
 	legendEl.Rx = 4
-	// The filter generates a shadow from this same panel's source alpha.
+	// Custom stylesheets can select the separate shadow and foreground panels.
+	if !UsesDefaultStylesheet() {
+		legendEl.Fill = "#F7F7FA"
+		fmt.Fprint(buf, legendEl.Render())
+		legendEl.Fill = "#ffffff"
+		legendEl.Style = "stroke-width: 1px"
+	}
 	fmt.Fprint(buf, legendEl.Render())
 
 	legendLabel := "Legend"
@@ -404,7 +410,7 @@ func renderLegendShapeIcon(s d2target.Shape, x, y int, diagramHash string, theme
 	var border d2target.ShapeBorderPlan
 	if len(shareThemes) != 0 {
 		_, stroke := d2themes.ShapeTheme(iconShape)
-		if d2themes.OpaqueStrokeIn(stroke, shareThemes...) {
+		if shareableSVGStroke(stroke, iconShape.Classes, shareThemes) {
 			border = d2target.SharedShapeBorders([]d2target.Shape{iconShape}, nil, nil)[iconShape.ID]
 		}
 	}
@@ -805,9 +811,9 @@ func openMotionViewport(writer io.Writer, c *d2target.MotionClip) {
 }
 
 type connectionEffects struct {
-	labelID     string
-	crossing    crossingEffect
-	sharedShaft bool
+	labelID   string
+	crossing  crossingEffect
+	hideShaft bool
 }
 
 func drawConnection(writer *objectWriter, markerScope string, effects connectionEffects, connection d2target.Connection, defined map[string]struct{}, idToShape map[string]d2target.Shape, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, _ error) {
@@ -939,7 +945,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 		}
 		fmt.Fprint(writer, arrowPaths)
 	} else {
-		if effects.sharedShaft {
+		if effects.hideShaft {
 			// SVG markers have their own paint. A transparent stroke keeps
 			// both the markers and the full per-connection hit target.
 			pathAttrs = append(pathAttrs, svg.Attr("stroke-opacity", "0"))
@@ -1805,6 +1811,9 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 	}
 
 	writer.buf.WriteString(closingTag)
+	if strip := borders[0].Region; strip != nil {
+		writer.rectBorderRegion(strip, stroke, style, targetShape.Classes, inlineTheme)
+	}
 	return labelMask, nil
 }
 
@@ -2419,11 +2428,12 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	viewport := crossingViewport{left, top, w, h}
 	effects := viewport.planCrossings(isolatedDiagramHash, crossings, diagram, opts.MasterID != "")
 	var shafts map[int]sharedShaft
+	var borderOwned map[int]bool
 	var borders map[string]d2target.ShapeBorderPlan
 	if !sketch && opts.MasterID == "" && UsesDefaultStylesheet() {
 		writer.sharedStrokeThemes = themes
-		shafts = sharedShaftPaths(diagram.Connections, idToShape, effects, themes)
-		borders = sharedShapeBorders(diagram, effects, themes)
+		borders, borderOwned = sharedShapeBorders(diagram, effects, themes)
+		shafts = sharedShaftPaths(diagram.Connections, idToShape, effects, themes, borderOwned)
 	}
 
 	sortObjects(allObjects)
@@ -2440,7 +2450,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 		}
 		if c, is := obj.(indexedConnection); is {
 			shaft, shared := shafts[c.index]
-			paint := connectionEffects{labelID: isolatedDiagramHash, crossing: effects[c.index], sharedShaft: shared}
+			paint := connectionEffects{labelID: isolatedDiagramHash, crossing: effects[c.index], hideShaft: shared || borderOwned[c.index]}
 			if shared {
 				// Mask the shaft and its markers together, as SVG does when a
 				// single path owns both. Separate masks can darken their edges.

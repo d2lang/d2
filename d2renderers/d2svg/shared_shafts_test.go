@@ -75,6 +75,18 @@ func TestRenderSharedShaft(t *testing.T) {
 	}
 }
 
+func TestSharedShaftPaintsEachBendOnce(t *testing.T) {
+	diagram := shaftFork()
+	curve := diagram.Connections[0]
+	duplicate := curve
+	duplicate.ID = "duplicate"
+	diagram.Connections = []d2target.Connection{curve, duplicate}
+	doc := renderCrossingSVG(t, diagram, nil)
+	if paths := doc.Find("g.shared-shaft path").Length(); paths != 1 {
+		t.Fatalf("coincident rounded routes emitted %d paint contours, want the single original contour", paths)
+	}
+}
+
 func TestSharedShaftRespectsCaptionMask(t *testing.T) {
 	d := shaftFork()
 	edge := *d2target.BaseConnection()
@@ -145,5 +157,21 @@ func TestCustomStylesheetKeepsIndependentShafts(t *testing.T) {
 	doc := renderCrossingSVG(t, shaftFork(), &d2svg.RenderOpts{})
 	if doc.Find(`g.shared-shaft,path.connection[stroke-opacity="0"]`).Length() != 0 {
 		t.Fatal("custom stylesheets must retain both visible per-edge paths")
+	}
+}
+
+func TestSVGAuthoredEffectClassesKeepIndependentConnectionPaint(t *testing.T) {
+	for _, class := range []string{"edge blend", "animated-shape", "appendix-icon", "dark-code", "dots-overlay"} {
+		t.Run(class, func(t *testing.T) {
+			d := shaftFork()
+			for i := range d.Connections {
+				d.Connections[i].Classes = []string{class}
+			}
+			doc := renderCrossingSVG(t, d, nil)
+			if doc.Find(`path.connection[marker-end]`).Length() != 2 ||
+				doc.Find(`g.shared-shaft, path.connection[stroke-opacity]`).Length() != 0 {
+				t.Fatal("both original hit paths must still paint their own shafts and markers with the authored effect")
+			}
+		})
 	}
 }

@@ -49,7 +49,7 @@ func TestSVGContiguousRectangleStrips(t *testing.T) {
 		d := neighboringShapes()
 		a, b := &d.Shapes[0], &d.Shapes[1]
 		c := *b
-		c.ID, c.Fill = "c", "blue"
+		c.ID, c.Fill, c.Link = "c", "blue", "https://example.org/c"
 		var frame, first, last string
 		if vertical {
 			b.Pos.X, b.Pos.Y, c.Pos.X, c.Pos.Y = 0, 30, 0, 60
@@ -67,7 +67,11 @@ func TestSVGContiguousRectangleStrips(t *testing.T) {
 		if groups.Length() != 3 || groups.Find(`rect[stroke-opacity="0"]`).Length() != 3 || doc.Find("text").Text() != "A" {
 			t.Fatal("all three cells must retain their original fill, hit target, and label")
 		}
-		paints := groups.Eq(2).ChildrenFiltered(`[pointer-events="none"]`)
+		link := doc.Find(`a[href="https://example.org/c"]`)
+		if link.Find(frame).Length() != 0 {
+			t.Fatal("a linked cell's keyboard focus box must cover only its own geometry")
+		}
+		paints := link.NextFiltered(`g[pointer-events="none"][aria-hidden="true"]`).Children()
 		if paints.Length() != 3 || !paints.Eq(0).Is(frame) || !paints.Eq(1).Is(first) || !paints.Eq(2).Is(last) {
 			t.Fatal("expected one continuous outside border and two individual dividers after all cell fills")
 		}
@@ -77,6 +81,10 @@ func TestSVGContiguousRectangleStrips(t *testing.T) {
 func TestSVGSharedShapeBorderOnNarrowRectangle(t *testing.T) {
 	d := neighboringShapes()
 	d.Shapes[0].Width, d.Shapes[1].Pos.X, d.Shapes[1].Height = 1, 1, 20
+	// An outside caption keeps the two cells as separate shapes. The
+	// residual border must remain intact even on the one-unit-wide cell.
+	d.Shapes[1].Label, d.Shapes[1].LabelPosition = "B", "OUTSIDE_BOTTOM_CENTER"
+	d.Shapes[1].LabelWidth, d.Shapes[1].LabelHeight, d.Shapes[1].FontSize = 9, 14, 12
 	doc := renderCrossingSVG(t, d, nil)
 	path := doc.Find(`g.shape > path[pointer-events="none"]`)
 	if path.Length() != 1 {
@@ -166,5 +174,95 @@ func TestSVGSharedPageBordersInLegend(t *testing.T) {
 	pageIcon := doc.Find(`a[href="https://example.org/page"] g.shape`)
 	if pageIcon.ChildrenFiltered("path").Length() != 3 || pageIcon.ChildrenFiltered(`path[stroke-opacity="0"]`).Length() != 1 {
 		t.Fatal("the folded page legend icon should share its own overlapping strokes")
+	}
+}
+
+func TestSVGUnnormalizedShapeAliasCannotCoverAnotherBorder(t *testing.T) {
+	for _, types := range [][2]string{
+		{d2target.ShapeOval, d2target.ShapeCircle},
+		{d2target.ShapeRectangle, d2target.ShapeSquare},
+	} {
+		t.Run(types[1], func(t *testing.T) {
+			d := neighboringShapes()
+			d.Shapes[0].Type, d.Shapes[1].Type = types[0], types[1]
+			d.Shapes[1].Pos = d.Shapes[0].Pos
+			doc := renderCrossingSVG(t, d, nil)
+			if doc.Find(`g.shape [stroke-opacity="0"]`).Length() != 0 {
+				t.Fatal("a raw target alias with no SVG body removed another shape's border")
+			}
+		})
+	}
+}
+
+func TestSVGCustomLegendPanelKeepsBothLayers(t *testing.T) {
+	base := d2svg.BaseStylesheet
+	t.Cleanup(func() { d2svg.BaseStylesheet = base })
+	d2svg.BaseStylesheet += `rect[fill="#ffffff"] { filter: none !important }`
+	d := neighboringShapes()
+	d.Shapes[0].Label = "Entry"
+	d.Legend = &d2target.Legend{Shapes: d.Shapes}
+	doc := renderCrossingSVG(t, d, nil)
+	layers := doc.Find(`rect[stroke="#DEE1EB"]`)
+	if layers.Length() != 2 || !layers.Eq(0).Is(`[fill="#F7F7FA"][style*="drop-shadow"]`) || !layers.Eq(1).Is(`[fill="#ffffff"]`) {
+		t.Fatal("the custom rule on the white legend panel must leave its separate shadow visible")
+	}
+}
+
+func TestSVGShortShaftOnContinuousBorder(t *testing.T) {
+	d := neighboringShapes()
+	d.Shapes = d.Shapes[:1]
+	c := *d2target.BaseConnection()
+	c.ID, c.Stroke, c.StrokeWidth = "wire", "B1", 1
+	c.Route = []*geo.Point{{X: 5, Y: 0}, {X: 40, Y: 0}}
+	c.DstArrow = d2target.TriangleArrowhead
+	d.Connections = []d2target.Connection{c}
+	doc := renderCrossingSVG(t, d, nil)
+	if doc.Find(`g.shape > rect.stroke-B1`).Length() != 1 || doc.Find(`g.shape [stroke-opacity],g.shape [mask]`).Length() != 0 {
+		t.Fatal("a wire contained within a border should leave the uninterrupted rectangle painted")
+	}
+	if doc.Find(`path.connection[stroke-opacity="0"][marker-end][mask]`).Length() != 1 ||
+		doc.Find(`g.shared-shaft`).Length() != 0 || doc.Find(`marker polygon.connection.fill-B1`).Length() != 1 {
+		t.Fatal("only the wire's visible shaft should disappear, retaining its hit target and solid marker")
+	}
+
+	c.Opacity = .5
+	d.Connections[0] = c
+	doc = renderCrossingSVG(t, d, nil)
+	if doc.Find(`path.connection[stroke-opacity]`).Length() != 0 || doc.Find(`g[style*="opacity:0.5"] path.connection[marker-end]`).Length() != 1 {
+		t.Fatal("a translucent wire and its marker must stay independent")
+	}
+
+	c.Opacity = 1
+	c.Label, c.LabelPosition, c.LabelWidth, c.LabelHeight, c.FontSize = "more", "INSIDE_MIDDLE_CENTER", 28, 16, 12
+	c.Link = "https://example.org/more"
+	d.Connections[0] = c
+	doc = renderCrossingSVG(t, d, nil)
+	if doc.Find(`path.connection[stroke-opacity]`).Length() != 0 ||
+		doc.Find(`path.connection[mask][marker-end]`).Length() != 1 || doc.Find(`a[href="https://example.org/more"]`).Text() != "more" {
+		t.Fatal("a linked caption must retain its own masked shaft above the continuous shape border")
+	}
+}
+
+func TestSVGThreeCellsAroundAnEmptyCorner(t *testing.T) {
+	d := neighboringShapes()
+	c := d.Shapes[0]
+	c.ID, c.Pos.Y, c.Link = "c", 30, "https://example.org/c"
+	d.Shapes = append(d.Shapes, c)
+	doc := renderCrossingSVG(t, d, nil)
+	paint := doc.Find(`a[href="https://example.org/c"]`).NextFiltered("g.shared-border")
+	if paint.Length() != 1 || paint.Find("rect").Length() != 0 || paint.ChildrenFiltered("path.shape").Length() != 1 || paint.ChildrenFiltered("line.shape").Length() != 2 {
+		t.Fatal("expected the L-shaped perimeter and its two dividers outside the last cell's link")
+	}
+}
+
+func TestSVGAuthoredBlendKeepsIndependentShapePaint(t *testing.T) {
+	d := neighboringShapes()
+	for i := range d.Shapes {
+		d.Shapes[i].Classes = []string{"tile blend"}
+	}
+	doc := renderCrossingSVG(t, d, nil)
+	if doc.Find("g.tile.blend g.shape > rect.stroke-B1").Length() != 2 ||
+		doc.Find(`g.shared-border, g.tile.blend [stroke-opacity="0"]`).Length() != 0 {
+		t.Fatal("each blended cell must composite its own fill and stroke together")
 	}
 }

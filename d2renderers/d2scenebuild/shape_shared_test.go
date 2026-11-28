@@ -2,12 +2,14 @@ package d2scenebuild
 
 import (
 	"context"
+	"fmt"
 	"image/color"
 	"testing"
 
 	"github.com/d2lang/d2/d2renderers/d2raster"
 	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/geo"
 )
 
 func TestSharedShapeBorderPixels(t *testing.T) {
@@ -59,39 +61,81 @@ func TestSharedShapeBorderPixels(t *testing.T) {
 func TestSharedGridBorderJunctions(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
-		stepX     int
-		stepY     int
+		cells     []d2target.Point
 		perimeter d2scene.Box
+		outline   []d2scene.PathCommand
 		dividers  []d2scene.PathCommand
 	}{
-		{"rows", 0, 40, d2scene.Box{X: 10, Y: 10, Width: 120, Height: 80}, []d2scene.PathCommand{
-			d2scene.MoveTo(10, 50), d2scene.LineTo(130, 50),
-		}},
-		{"columns", 120, 0, d2scene.Box{X: 10, Y: 10, Width: 240, Height: 40}, []d2scene.PathCommand{
-			d2scene.MoveTo(130, 10), d2scene.LineTo(130, 50),
+		{"rows", []d2target.Point{{X: 10, Y: 10}, {X: 10, Y: 50}},
+			d2scene.Box{X: 10, Y: 10, Width: 120, Height: 80}, nil,
+			[]d2scene.PathCommand{d2scene.MoveTo(10, 50), d2scene.LineTo(130, 50)}},
+		{"columns", []d2target.Point{{X: 10, Y: 10}, {X: 130, Y: 10}},
+			d2scene.Box{X: 10, Y: 10, Width: 240, Height: 40}, nil,
+			[]d2scene.PathCommand{d2scene.MoveTo(130, 10), d2scene.LineTo(130, 50)}},
+		{"two by two", []d2target.Point{{X: 10, Y: 10}, {X: 130, Y: 10}, {X: 10, Y: 50}, {X: 130, Y: 50}},
+			d2scene.Box{X: 10, Y: 10, Width: 240, Height: 80}, nil, []d2scene.PathCommand{
+				d2scene.MoveTo(10, 50), d2scene.LineTo(250, 50),
+				d2scene.MoveTo(130, 10), d2scene.LineTo(130, 90),
+			}},
+		{"L", []d2target.Point{{X: 10, Y: 10}, {X: 130, Y: 10}, {X: 10, Y: 50}},
+			d2scene.Box{}, []d2scene.PathCommand{
+				d2scene.MoveTo(10, 10), d2scene.LineTo(250, 10), d2scene.LineTo(250, 50),
+				d2scene.LineTo(130, 50), d2scene.LineTo(130, 90), d2scene.LineTo(10, 90), d2scene.ClosePath(),
+			}, []d2scene.PathCommand{
+				d2scene.MoveTo(10, 50), d2scene.LineTo(130, 50),
+				d2scene.MoveTo(130, 10), d2scene.LineTo(130, 50),
+			}},
+		{"hole", []d2target.Point{
+			{X: 10, Y: 10}, {X: 130, Y: 10}, {X: 250, Y: 10}, {X: 10, Y: 50},
+			{X: 250, Y: 50}, {X: 10, Y: 90}, {X: 130, Y: 90}, {X: 250, Y: 90},
+		}, d2scene.Box{}, []d2scene.PathCommand{
+			d2scene.MoveTo(10, 10), d2scene.LineTo(370, 10), d2scene.LineTo(370, 130), d2scene.LineTo(10, 130), d2scene.ClosePath(),
+			d2scene.MoveTo(130, 50), d2scene.LineTo(130, 90), d2scene.LineTo(250, 90), d2scene.LineTo(250, 50), d2scene.ClosePath(),
+		}, []d2scene.PathCommand{
+			d2scene.MoveTo(10, 50), d2scene.LineTo(130, 50), d2scene.MoveTo(250, 50), d2scene.LineTo(370, 50),
+			d2scene.MoveTo(10, 90), d2scene.LineTo(130, 90), d2scene.MoveTo(250, 90), d2scene.LineTo(370, 90),
+			d2scene.MoveTo(130, 10), d2scene.LineTo(130, 50), d2scene.MoveTo(250, 10), d2scene.LineTo(250, 50),
+			d2scene.MoveTo(130, 90), d2scene.LineTo(130, 130), d2scene.MoveTo(250, 90), d2scene.LineTo(250, 130),
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := d2target.NewDiagram()
-			a := effectTestShape("a", d2target.ShapeRectangle, 10, 10, 120, 40)
-			a.Fill, a.Stroke, a.StrokeWidth = "#fff", "#101010", 1
-			b := a
-			b.ID, b.Fill = "b", "#bedaff"
-			b.Pos.X += tc.stepX
-			b.Pos.Y += tc.stepY
-			d.Shapes = []d2target.Shape{a, b}
+			fills := [...]string{"#fff", "#ffccaa", "#aaddbb", "#bedaff"}
+			for i, p := range tc.cells {
+				cell := effectTestShape(fmt.Sprintf("cell-%d", i), d2target.ShapeRectangle, p.X, p.Y, 120, 40)
+				cell.Fill = fills[i%len(fills)]
+				cell.Stroke, cell.StrokeWidth = "#101010", 1
+				d.Shapes = append(d.Shapes, cell)
+			}
+			last := &d.Shapes[len(d.Shapes)-1]
+			last.Link = "https://example.org/cell"
+			if tc.name == "L" {
+				// A wire on the same horizontal line, wholly outside the
+				// cells, must not break their continuous border.
+				wire := *d2target.BaseConnection()
+				wire.ID, wire.Src, wire.Dst = "wire", d.Shapes[0].ID, last.ID
+				wire.Stroke, wire.StrokeWidth = last.Stroke, last.StrokeWidth
+				wire.Route = []*geo.Point{{X: -40, Y: 10}, {X: -10, Y: 10}}
+				d.Connections = []d2target.Connection{wire}
+			}
 			ctx := context.Background()
 			pad := int64(4)
-			got, err := Build(ctx, d, Options{Pad: &pad})
+			opt := Options{Pad: &pad, LinkBudget: LinkBudget{MaxRegions: 1, MaxStringBytes: 100}}
+			got, err := Build(ctx, d, opt)
 			if err != nil {
 				t.Fatal(err)
+			}
+			// Native paged exports link just the authored cell, including its stroke.
+			linkBox := d2scene.Box{X: float64(last.Pos.X - 1), Y: float64(last.Pos.Y - 1), Width: 122, Height: 42}
+			if len(got.Links) != 1 || got.Links[0].Box != linkBox {
+				t.Fatalf("links = %v, want last cell %v", got.Links, linkBox)
 			}
 			// Keep the authored fills. Supply the perimeter and dividers as a separate,
 			// independent reference so every T junction and both ends are checked.
 			for i := range d.Shapes {
 				d.Shapes[i].Stroke = "transparent"
 			}
-			want, err := Build(ctx, d, Options{Pad: &pad})
+			want, err := Build(ctx, d, opt)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -99,10 +143,15 @@ func TestSharedGridBorderJunctions(t *testing.T) {
 				Paint: d2scene.SolidPaint{Color: color.NRGBA{R: 16, G: 16, B: 16, A: 255}},
 				Width: 1, Cap: d2scene.CapButt, Join: d2scene.JoinRound, MiterLimit: 4,
 			}
-			want.Root.Children = append(want.Root.Children,
-				d2scene.NewNode(d2scene.Rect{Box: tc.perimeter, Stroke: stroke}),
-				d2scene.NewNode(d2scene.Path{Commands: tc.dividers, Stroke: stroke}),
-			)
+			var frame d2scene.Primitive = d2scene.Rect{Box: tc.perimeter, Stroke: stroke}
+			if tc.outline != nil {
+				frame = d2scene.Path{Commands: tc.outline, Stroke: stroke}
+			}
+			want.Root.Children = append(want.Root.Children, d2scene.NewNode(frame))
+			for i := 0; i < len(tc.dividers); i += 2 {
+				line := d2scene.Path{Commands: tc.dividers[i : i+2], Stroke: stroke}
+				want.Root.Children = append(want.Root.Children, d2scene.NewNode(line))
+			}
 			for _, scale := range []float64{0.75, 1, 1.25, 2} {
 				options := shapeEffectFrameOptions()
 				options.Scale = scale
@@ -222,6 +271,28 @@ func TestConnectionSharesShapeBorderPixels(t *testing.T) {
 		for y := 7; y < 13; y++ {
 			if got, want := together(x, y), one(x, y); got != want {
 				t.Fatalf("route on box at (%d,%d) = %v, one stroke = %v", x, y, got, want)
+			}
+		}
+	}
+}
+
+func TestShortConnectionOnLongerShapeBorder(t *testing.T) {
+	for _, width := range []int{1, 2, 5} {
+		d := validDiagram()
+		box := effectTestShape("box", d2target.ShapeRectangle, 35, 10, 50, 30)
+		box.Fill, box.Stroke, box.StrokeWidth = "transparent", "#000", width
+		d.Shapes = append(d.Shapes, box)
+		c := &d.Connections[0]
+		c.Stroke, c.StrokeWidth = box.Stroke, width
+		c.Route = []*geo.Point{{X: 40, Y: 10}, {X: 72, Y: 10}}
+		got := nativeSharedPixels(t, d)
+		d.Connections = nil
+		want := nativeSharedPixels(t, d)
+		for y := 6; y <= 14; y++ {
+			for x := 35; x < 77; x++ {
+				if actual, expected := got(x, y), want(x, y); actual != expected {
+					t.Fatalf("width %d at (%d,%d) = %v, uninterrupted border = %v", width, x, y, actual, expected)
+				}
 			}
 		}
 	}

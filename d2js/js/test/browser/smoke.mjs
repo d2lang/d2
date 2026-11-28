@@ -13,6 +13,9 @@ assert.ok(
 const origin = "http://localhost:4173";
 const fixtures = {
   playback: "playback.d2",
+  "shared-border": "shared-border.d2",
+  "shared-grid": "shared-grid.d2",
+  "shared-elbow": "shared-elbow.d2",
   "fractional-motion": "fractional-motion.d2",
   departure: "departure.d2",
   "layer-steps": "layer-steps.d2",
@@ -564,42 +567,47 @@ async function checkLayerRoute(page) {
   await page.emulateMedia({ reducedMotion: "no-preference" });
 }
 
-// Compare the two-cell SVG with an independently drawn frame and divider.
-// Crops include the middle and both T junctions at multiple subpixel phases.
-async function checkSharedBorder(page) {
-  const svg = await readFile(new URL(
-    "../../../../e2etests/testdata/regression/shared_shape_border/tala/sketch.exp.svg", import.meta.url
-  ), "utf8");
-  const diffs = await page.evaluate(async (source) => {
+// Compare real CLI and packed-worker output to a single uninterrupted frame.
+async function checkSharedBorder(page, svg, fixture) {
+  const diffs = await page.evaluate(async ({ source, fixture }) => {
     const doc = new DOMParser().parseFromString(source, "image/svg+xml");
     const board = doc.querySelector("svg.d2-svg");
+    // The link badges overlap the right-hand junction. Inspect the underlying
+    // border here and exercise the unmodified, linked SVG with Tab below.
+    for (const icon of board.querySelectorAll(".appendix-icon")) icon.remove();
     const { x, y, width, height } = board.viewBox.baseVal;
-    const cells = [...board.querySelectorAll("g.shape")].map(group => group.querySelector("rect"));
-    const [top, bottom] = cells.map(cell => ({
-      x: cell.x.baseVal.value, y: cell.y.baseVal.value,
-      width: cell.width.baseVal.value, height: cell.height.baseVal.value,
-    }));
-    const color = cells[0].getAttribute("stroke");
     const reference = doc.cloneNode(true);
     const refBoard = reference.querySelector("svg.d2-svg");
-    for (const group of refBoard.querySelectorAll("g.shape")) {
-      const fill = group.querySelector("rect");
-      fill.setAttribute("stroke-opacity", "0");
-      group.replaceChildren(fill);
-    }
+    // Keep the viewport and CSS. Rebuild all reference ink independently from
+    // the authored cell coordinates so the control cannot inherit a broken path.
+    const paper = refBoard.querySelector(":scope > rect").cloneNode(false);
+    refBoard.replaceChildren(paper, ...refBoard.querySelectorAll("style"));
     const geometry = reference.createElementNS("http://www.w3.org/2000/svg", "g");
     geometry.setAttribute("class", "shape");
     refBoard.append(geometry);
     function outline(tag, attributes) {
       const el = reference.createElementNS("http://www.w3.org/2000/svg", tag);
       el.setAttribute("fill", "none");
-      el.setAttribute("stroke", color);
+      el.setAttribute("stroke", "#101010");
       el.setAttribute("stroke-width", "1");
       for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value);
       geometry.append(el);
     }
-    outline("rect", { x: top.x, y: top.y, width: top.width, height: top.height + bottom.height });
-    outline("line", { x1: top.x, x2: top.x + top.width, y1: bottom.y, y2: bottom.y });
+    const probes = [[0, 40], [60, 40], [120, 40]];
+    if (fixture === "shared-elbow") {
+      outline("path", { d: "M 0 0 H 240 V 40 H 120 V 80 H 0 Z" });
+      outline("line", { x1: 0, x2: 120, y1: 40, y2: 40 });
+      outline("line", { x1: 120, x2: 120, y1: 0, y2: 40 });
+      probes.push([120, 0], [240, 40], [120, 80]);
+    } else {
+      const width = fixture === "shared-grid" ? 240 : 120;
+      outline("rect", { x: 0, y: 0, width, height: 80 });
+      outline("line", { x1: 0, x2: width, y1: 40, y2: 40 });
+      if (fixture === "shared-grid") {
+        outline("line", { x1: 120, x2: 120, y1: 0, y2: 80 });
+        probes.push([120, 0], [120, 80], [240, 40]);
+      }
+    }
     async function load(xml) {
       const image = new Image();
       image.src = "data:image/svg+xml;charset=utf-8," +
@@ -620,20 +628,20 @@ async function checkSharedBorder(page) {
         ctx.drawImage(image, 8 + phase, 8 + phase, width * scale, height * scale);
         return ctx;
       });
-      for (const [name, worldX] of [["left", top.x], ["middle", top.x + top.width / 2], ["right", top.x + top.width]]) {
+      for (const [worldX, worldY] of probes) {
         const px = 8 + Math.floor((worldX - x) * scale + phase);
-        const py = 8 + Math.floor((bottom.y - y) * scale + phase);
+        const py = 8 + Math.floor((worldY - y) * scale + phase);
         const [actual, control] = frames.map(ctx => ctx.getImageData(px - 3, py - 4, 7, 9).data);
         let max = 0, darkest = 255;
         for (let i = 0; i < actual.length; i += 4) {
           darkest = Math.min(darkest, control[i]);
           max = Math.max(max, Math.abs(actual[i] - control[i]));
         }
-        results.push({ name, scale, phase, max, darkest });
+        results.push({ fixture, worldX, worldY, scale, phase, max, darkest });
       }
     }
     return results;
-  }, svg);
+  }, { source: svg, fixture });
   for (const result of diffs) {
     assert.ok(result.darkest < 200, "expected ink in control crop " + JSON.stringify(result));
     assert.ok(result.max <= 1, "shared border differs from an uninterrupted frame " + JSON.stringify(result));
@@ -697,7 +705,28 @@ for (const engine of [chromium, webkit]) {
         });
       }
     }
-    await checkSharedBorder(page);
+    const linkedCells = assets.get("/shared-border.svg").body.toString();
+    for (const fixture of ["shared-border", "shared-grid", "shared-elbow"]) {
+      await checkSharedBorder(page, assets.get("/" + fixture + ".svg").body.toString(), fixture);
+    }
+    await page.goto(origin);
+    await page.setContent("<!DOCTYPE html><body>" + linkedCells + "</body>");
+    for (const href of ["https://example.com/a", "https://example.com/b"]) {
+      // macOS WebKit can omit links from its default Tab cycle.
+      if (engine === webkit) await page.locator(`a[href="${href}"]`).focus();
+      else await page.keyboard.press("Tab");
+      const focused = await page.evaluate(() => {
+        const link = document.activeElement;
+        if (link?.localName !== "a") return { element: link?.localName };
+        const bounds = element => {
+          const { x, y, width, height } = element.getBBox();
+          return [x, y, width, height];
+        };
+        return { href: link.getAttribute("href"), bounds: bounds(link), cell: bounds(link.querySelector("g.shape rect")) };
+      });
+      assert.equal(focused.href, href, "tab reaches each cell in draw order");
+      assert.deepEqual(focused.bounds, focused.cell, "the keyboard focus outline fits its own cell");
+    }
     await page.goto(origin + "/playback.svg");
     await checkBoundary(page);
     await page.goto(origin + "/fractional-motion.svg");

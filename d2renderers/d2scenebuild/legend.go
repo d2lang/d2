@@ -522,7 +522,10 @@ func (b *builder) buildLegendShapeIcon(index int, targetShape d2target.Shape, x,
 		geometryTarget.Icon = nil
 	}
 	// Each legend icon has its own coordinate system and paint stack.
-	borders := b.sharedShapeBorders([]d2target.Shape{target}, nil)
+	var borders map[string]d2target.ShapeBorderPlan
+	if !b.options.Sketch && b.opaqueShapeBorder(target) {
+		borders = d2target.SharedShapeBorders([]d2target.Shape{target}, nil, nil)
+	}
 	geometry, err := b.buildShape(geometryTarget, borders[target.ID])
 	if err != nil {
 		return nil, fmt.Errorf("scene: %s: %w", legendShapeObject(index, targetShape.ID), err)

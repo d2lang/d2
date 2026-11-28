@@ -114,7 +114,7 @@ func drawClass(writer *objectWriter, diagramHash string, targetShape d2target.Sh
 		rowBox.TopLeft.Y += rowHeight
 	}
 
-	if !d2themes.BorderCoversDivider(&targetShape, rowBox.TopLeft.Y, 1, writer.sharedStrokeThemes...) {
+	if !shareableSVGClasses(targetShape.Classes) || !d2themes.BorderCoversDivider(&targetShape, rowBox.TopLeft.Y, 1, writer.sharedStrokeThemes...) {
 		lineEl := d2themes.NewThemableElement("line", inlineTheme)
 
 		var inset float64

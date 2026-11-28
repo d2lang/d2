@@ -159,7 +159,7 @@ func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Sh
 		}
 		y, inset, last := targetShape.SQLRowDivider(idx, rowBox.TopLeft.Y+rowHeight, radius)
 		rowBox.TopLeft.Y = y
-		if last && d2themes.BorderCoversDivider(&targetShape, y, 2, writer.sharedStrokeThemes...) {
+		if last && shareableSVGClasses(targetShape.Classes) && d2themes.BorderCoversDivider(&targetShape, y, 2, writer.sharedStrokeThemes...) {
 			break
 		}
 
