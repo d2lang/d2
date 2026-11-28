@@ -101,6 +101,19 @@ func sameFloat(a, b float64) bool    { return math.Float64bits(a) == math.Float6
 func samePoint(a, b *geo.Point) bool { return sameFloat(a.X, b.X) && sameFloat(a.Y, b.Y) }
 func sameRect(a, b *rect) bool       { return samePoint(a.tl, b.tl) && samePoint(a.br, b.br) }
 
+func TestCircledDigitFallback(t *testing.T) {
+	r, err := NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	font := d2fonts.SourceSansPro.Font(16, d2fonts.FONT_STYLE_REGULAR)
+	plain, _ := r.Measure(font, "7 consumes")
+	circled, _ := r.Measure(font, "⑦ consumes")
+	if circled-plain < 7 {
+		t.Fatalf("expected a full-em circled digit, got label widths %d (circled) and %d (plain)", circled, plain)
+	}
+}
+
 func TestRulerMetricsMatchLegacy(t *testing.T) {
 	r, err := NewRuler()
 	if err != nil {

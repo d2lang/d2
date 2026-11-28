@@ -288,6 +288,18 @@ func (t *Ruler) scaleUnicode(w float64, font d2fonts.Font, s string) float64 {
 			mono := d2fonts.SourceCodePro.Font(font.Size, font.Style)
 			for graphemes.Next() {
 				if graphemes.Width() == 1 {
+					// A missing circled numeral takes a full em in East Asian fallback fonts.
+					cluster := graphemes.Str()
+					r, n := utf8.DecodeRuneInString(cluster)
+					if n == len(cluster) && ((r >= '①' && r <= '⑳') || r == '⓪') {
+						if _, supported := t.measureFontAdvance(font, cluster); !supported {
+							a := t.atlases[font]
+							if !a.contains(r) {
+								r = unicode.ReplacementChar
+							}
+							lineW += float64(font.Size) - a.glyph(r).advance
+						}
+					}
 					continue
 				}
 				var previous rune
