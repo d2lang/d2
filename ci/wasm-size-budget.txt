@@ -18,5 +18,7 @@
 # Brotli. The two-sweep marker SVG drops from 76,175 to 2,355 bytes.
 # Shared shaft geometry adds 20,087 bytes to the module so the Playground
 # draws shared lines once and preserves individual edges for interaction.
-raw 11070000
-brotli 3773000
+# Adding shape-border ownership and SVG output to that build costs another
+# 36,095 raw bytes and 11,483 Brotli bytes in the pinned local toolchain.
+raw 11110000
+brotli 3785000
