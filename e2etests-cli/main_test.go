@@ -1398,6 +1398,25 @@ layers: {
 			},
 		},
 		{
+			name: "edge-glob-style-overrides",
+			run: func(t *testing.T, ctx context.Context, dir string, env *xos.Env) {
+				writeFile(t, dir, "arrow.d2", `(* -> **)[*]: {
+  style: {stroke: red; font-color: red}
+}
+(* -> **)[*]: {
+  style: {stroke: blue; font-color: blue}
+}
+a -> b: Arrow
+`)
+				err := runTestMain(t, ctx, dir, env, "--layout=elk", "arrow.d2", "arrow.svg")
+				assert.Success(t, err)
+				label := regexp.MustCompile(`<text[^>]*>Arrow</text>`).Find(readFile(t, dir, "arrow.svg"))
+				if !bytes.Contains(label, []byte(` fill="blue"`)) {
+					t.Fatalf("expected blue Arrow label, got %s", label)
+				}
+			},
+		},
+		{
 			name: "no_xml_tag",
 			run: func(t *testing.T, ctx context.Context, dir string, env *xos.Env) {
 				writeFile(t, dir, "test.d2", `x -> y`)

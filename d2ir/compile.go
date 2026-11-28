@@ -1820,7 +1820,14 @@ func (c *compiler) compileKey(refctx *RefContext) {
 		settled = true
 	}
 	if oldVersion != refctx.ScopeMap.structureVersion && !c.applyingLazyWorklist && !settled {
+		stack := c.globRefContextStack
+		inEdgeGlobValue := len(stack) > 0 &&
+			len(stack[len(stack)-1].Key.Edges) > 0 && ParentEdge(refctx.ScopeMap) != nil
 		for _, gctx2 := range c.globContexts() {
+			if inEdgeGlobValue && len(gctx2.refctx.Key.Edges) > 0 &&
+				stack[len(stack)-1].order.before(gctx2.refctx.order) {
+				continue
+			}
 			old := c.lazyGlobBeingApplied
 			c.lazyGlobBeingApplied = true
 			c.compileKey(gctx2.refctx)
