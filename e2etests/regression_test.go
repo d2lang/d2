@@ -9,6 +9,17 @@ func regressionCases(t *testing.T) []testCase {
 	return []testCase{
 		{
 			// https://github.com/d2lang/d2/pull/3126
+			name: "shared_shape_border",
+			script: `grid-columns: 1
+vertical-gap: 0
+a: A
+b: B
+*.width: 120
+*.height: 40
+*.style: {fill: white; stroke: "#101010"; stroke-width: 1}`,
+		},
+		{
+			// https://github.com/d2lang/d2/pull/3126
 			name: "shared_connection_shaft",
 			script: `A -> B
 A -> C
