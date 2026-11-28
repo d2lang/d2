@@ -12,16 +12,16 @@ import (
 	"github.com/d2lang/d2/lib/xsort"
 )
 
-// A single source may have many large steps. Bound the total geometry copied
+// A single source may have many large boards. Bound the total geometry copied
 // into render targets before allocating it, including the points of routes.
 const maxBoardSampleElements = 1_000_000
 
 type boardTransitionPlan struct {
 	board      *d2target.Diagram
-	emptyAfter *d2target.Diagram // An explicitly emptied step is drawable after this board.
+	emptyAfter *d2target.Diagram // An explicitly emptied board is drawable after this board.
 	motion     *gridMotion
 	ink        *boardInk
-	opacity    *stepOpacity
+	opacity    *boardOpacity
 	from       *d2target.Diagram // logical predecessor required for structural effects
 	reveal     *boardReveal
 	outline    *boardOutline
@@ -32,50 +32,74 @@ type boardTransitionPlan struct {
 	cost       int // Geometry elements per sample.
 }
 
-// Compare successive drawable boards for ink changes after layout. Grid moves
-// are still determined by step inheritance, independently of playback order.
+// Plan motion for related boards, then distribute the available samples across
+// the document. Steps are cumulative. A scenario compares two alternatives
+// only when its parent or a sibling is actually on screen.
 func sampleBoardTransitions(ctx context.Context, root *d2target.Diagram, graph *d2graph.Graph, duration, boardLimit int, sketch, tala bool) error {
-	// Discover empty grid endpoints before walking playback order, since those
-	// boards gain a visible slot when cells enter or leave them.
-	stepPlans := make(map[*d2target.Diagram]boardTransitionPlan)
+	plans := make(map[*d2target.Diagram]boardTransitionPlan)
+	var last *d2target.Diagram
 	var visit func(*d2target.Diagram, *d2graph.Graph) error
 	visit = func(board *d2target.Diagram, g *d2graph.Graph) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		// An empty grid can gain a visible slot when a step fills it.
 		prev, prevGraph := board, g
-		for i, next := range board.Steps {
-			nextGraph := g.Steps[i]
-			previousEmpty := stepPlans[prev].emptyAfter != nil
-			emptyLeaf := next.IsFolderOnly && len(next.Shapes) == 0 && len(next.Layers)+len(next.Scenarios)+len(next.Steps) == 0
-			if motion, cost := planGridStep(prev, next, prevGraph, nextGraph); motion != nil {
-				prev.IsFolderOnly, next.IsFolderOnly = false, false
-				stepPlans[next] = boardTransitionPlan{motion: motion, cost: cost}
-			} else if (!prev.IsFolderOnly || previousEmpty) && (!next.IsFolderOnly || emptyLeaf) {
-				p := planStructuralStep(prev, next, prevGraph, nextGraph, sketch, tala)
-				if emptyLeaf && (p.reveal != nil && p.reveal.departing || previousEmpty && sameBoardCanvas(prev, next)) {
-					p.emptyAfter = prev
-				}
-				if p.from != nil || p.emptyAfter != nil {
-					stepPlans[next] = p
-				}
-			}
-			p := stepPlans[next]
-			// Sequence tracing owns the visibility of newly exposed messages.
-			if !prev.IsFolderOnly && !next.IsFolderOnly && p.sequence == nil {
-				if opacity := planStepOpacity(prev, next, prevGraph, nextGraph); opacity != nil {
-					p.opacity = opacity
-					stepPlans[next] = p
-				}
-			}
-			prev, prevGraph = next, nextGraph
+		for i, step := range board.Steps {
+			planRelatedBoard(plans, prev, step, prevGraph, g.Steps[i], sketch, tala)
+			prev, prevGraph = step, g.Steps[i]
 		}
-		for i, children := range [][]*d2target.Diagram{board.Layers, board.Scenarios, board.Steps} {
-			graphs := [][]*d2graph.Graph{g.Layers, g.Scenarios, g.Steps}[i]
-			for j, child := range children {
-				if err := visit(child, graphs[j]); err != nil {
-					return err
+		if last != nil && plans[board].emptyAfter == last {
+			board.IsFolderOnly = false
+		}
+		if !board.IsFolderOnly {
+			last = board
+		}
+		for i, child := range board.Layers {
+			if err := visit(child, g.Layers[i]); err != nil {
+				return err
+			}
+		}
+		prev, prevGraph = board, g
+		iconSources := make([]*d2graph.Graph, len(board.Scenarios))
+		prevAligned := true // The parent is the coordinate frame of its scenarios.
+		for i, scenario := range board.Scenarios {
+			child := g.Scenarios[i]
+			alignedToParent := scenario.LayoutContinuity
+			if last == prev {
+				scenario.LayoutContinuity = alignedToParent && prevAligned
+				if len(prev.Shapes) == 0 {
+					// An animated deletion can make an authored empty board
+					// visible after the compiler selected its paint samples.
+					scenario.TweenFrames, scenario.TweenDurationMS = nil, 0
+					child.TweenFrames, child.TweenDurationMS = nil, 0
 				}
+				if !scenario.IsFolderOnly || len(scenario.Shapes)+len(scenario.Layers)+len(scenario.Scenarios)+len(scenario.Steps) == 0 {
+					planRelatedBoard(plans, prev, scenario, prevGraph, child, sketch, tala)
+					iconSources[i] = prevGraph
+				}
+			} else {
+				// A nested board or layer interrupts this incoming comparison.
+				scenario.TweenFrames, scenario.TweenDurationMS, scenario.LayoutContinuity = nil, 0, false
+				child.TweenFrames, child.TweenDurationMS = nil, 0
+			}
+			if err := visit(scenario, child); err != nil {
+				return err
+			}
+			if !scenario.IsFolderOnly {
+				prev, prevGraph, prevAligned = scenario, child, alignedToParent
+			}
+		}
+		for i, step := range board.Steps {
+			if err := visit(step, g.Steps[i]); err != nil {
+				return err
+			}
+		}
+		// Stream origins are playback metadata. Add them after testing the
+		// geometry and paint of every sibling and descendant for changes.
+		for i, source := range iconSources {
+			if source != nil {
+				matchBoardIconStreams(source, g.Scenarios[i], board.Scenarios[i], true)
 			}
 		}
 		return nil
@@ -83,10 +107,32 @@ func sampleBoardTransitions(ctx context.Context, root *d2target.Diagram, graph *
 	if err := visit(root, graph); err != nil {
 		return err
 	}
-	return samplePlannedTransitions(ctx, root, duration, boardLimit, sketch, false, stepPlans)
+	return samplePlannedTransitions(ctx, root, duration, boardLimit, sketch, false, plans)
 }
 
-func planStructuralStep(prev, next *d2target.Diagram, prevGraph, nextGraph *d2graph.Graph, sketch, tala bool) boardTransitionPlan {
+func planRelatedBoard(plans map[*d2target.Diagram]boardTransitionPlan, prev, next *d2target.Diagram, prevGraph, nextGraph *d2graph.Graph, sketch, tala bool) {
+	var p boardTransitionPlan
+	previousEmpty := plans[prev].emptyAfter != nil
+	emptyLeaf := next.IsFolderOnly && len(next.Shapes) == 0 && len(next.Layers)+len(next.Scenarios)+len(next.Steps) == 0
+	if motion, cost := planGridTransition(prev, next, prevGraph, nextGraph); motion != nil {
+		prev.IsFolderOnly, next.IsFolderOnly = false, false
+		p.motion, p.cost = motion, cost
+	} else if (!prev.IsFolderOnly || previousEmpty) && (!next.IsFolderOnly || emptyLeaf) {
+		p = planStructuralTransition(prev, next, prevGraph, nextGraph, sketch, tala)
+		if emptyLeaf && (p.reveal != nil && p.reveal.departing || previousEmpty && sameBoardCanvas(prev, next)) {
+			p.emptyAfter = prev
+		}
+	}
+	// Sequence tracing owns the visibility of newly exposed messages.
+	if !prev.IsFolderOnly && !next.IsFolderOnly && p.sequence == nil {
+		p.opacity = planBoardOpacity(prev, next, prevGraph, nextGraph)
+	}
+	if p.motion != nil || p.from != nil || p.emptyAfter != nil || p.opacity != nil {
+		plans[next] = p
+	}
+}
+
+func planStructuralTransition(prev, next *d2target.Diagram, prevGraph, nextGraph *d2graph.Graph, sketch, tala bool) boardTransitionPlan {
 	var p boardTransitionPlan
 	// Tables and sequence diagrams can prove their own anchors from the
 	// rendered endpoints even when TALA did not continue the graph layout.
@@ -147,7 +193,7 @@ func PrepareSketchTransitions(ctx context.Context, root *d2target.Diagram, durat
 	return samplePlannedTransitions(ctx, root, int(duration), d2target.MaxRenderTargetBoards, true, true, nil)
 }
 
-func samplePlannedTransitions(ctx context.Context, root *d2target.Diagram, duration, boardLimit int, sketch, pencilOnly bool, stepPlans map[*d2target.Diagram]boardTransitionPlan) error {
+func samplePlannedTransitions(ctx context.Context, root *d2target.Diagram, duration, boardLimit int, sketch, pencilOnly bool, boardPlans map[*d2target.Diagram]boardTransitionPlan) error {
 	var plans []boardTransitionPlan
 	available := boardLimit
 	var previous *d2target.Diagram
@@ -157,14 +203,10 @@ func samplePlannedTransitions(ctx context.Context, root *d2target.Diagram, durat
 			return err
 		}
 		available -= 1 + len(board.TweenFrames)
-		if p := stepPlans[board]; board.IsFolderOnly && p.emptyAfter != nil && p.emptyAfter == previous {
-			// A deletion or subsequent hold makes the empty canvas visible.
-			board.IsFolderOnly = false
-		}
 		if !board.IsFolderOnly {
-			p := stepPlans[board]
+			p := boardPlans[board]
 			if p.from != nil && p.from != previous {
-				// A nested layer/scenario can interrupt cumulative step playback.
+				// A nested board can interrupt cumulative step playback.
 				// Only draw a structural transition from the board on screen.
 				p = boardTransitionPlan{}
 			}
@@ -177,12 +219,7 @@ func samplePlannedTransitions(ctx context.Context, root *d2target.Diagram, durat
 			if p.motion != nil || p.ink != nil || p.opacity != nil || p.from != nil {
 				p.board = board
 				count := len(board.TweenFrames)
-				if p.from != nil {
-					// Give a short arrival or landing enough distinct samples to
-					// show its acceleration. The existing per-board and total
-					// geometry limits still apply when many steps play together.
-					count = min(d2target.MaxTweenFrames, (60*duration+999)/1000)
-				} else if p.ink != nil || p.opacity != nil {
+				if p.from != nil || p.ink != nil || p.opacity != nil {
 					count = d2target.TweenFrameCount(duration)
 				}
 				if p.motion != nil {
@@ -321,7 +358,7 @@ func fitBoardSamples(plans []boardTransitionPlan, available, geometryLimit int) 
 	return nil
 }
 
-func planGridStep(prev, next *d2target.Diagram, prevGraph, nextGraph *d2graph.Graph) (*gridMotion, int) {
+func planGridTransition(prev, next *d2target.Diagram, prevGraph, nextGraph *d2graph.Graph) (*gridMotion, int) {
 	// A folder contributes no playback slot. An explicitly empty grid, or a
 	// step removing the last cell, does have an observable animation state.
 	if prev.IsFolderOnly && (len(prev.Shapes) != 0 || !prevGraph.Root.IsGridDiagram()) {
@@ -347,7 +384,7 @@ func (p boardTransitionPlan) sample(ctx context.Context, duration int) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		// Reuse intermediate paint and variable values when the same step
+		// Reuse intermediate paint and variable values when the same board
 		// also has an authored property tween.
 		base := p.board
 		if len(base.TweenFrames) != 0 {
@@ -414,7 +451,19 @@ func (p boardTransitionPlan) sample(ctx context.Context, duration int) error {
 		}
 	}
 	p.board.TweenFrames, p.board.TweenDurationMS, p.board.GridMotion = frames, duration, p.motion != nil || p.board.GridMotion
-	p.board.TweenFrameEndsMS = p.bounds[1:]
+	// Preserve explicit clocks and sparse grid events. Leave generated
+	// uniform times implicit so SVG and video can use sub-millisecond timing.
+	ends := p.bounds[1:]
+	if len(p.board.TweenFrameEndsMS) != 0 {
+		p.board.TweenFrameEndsMS = ends
+	} else {
+		for i, end := range ends {
+			if end != p.board.TweenFrameEndMS(i) {
+				p.board.TweenFrameEndsMS = ends
+				break
+			}
+		}
+	}
 	// A structural plan also proves the two authored boards share world
 	// coordinates. Keep that camera when a raster export fits its frames.
 	p.board.LayoutContinuity = p.board.LayoutContinuity || p.from != nil
@@ -435,7 +484,6 @@ func gridFrameElements(d *d2target.Diagram) int {
 // Sample quick membership changes about every display frame, even on long steps.
 // Reserve the remaining frame budget for full-step paint and position changes.
 func (m *gridMotion) sampleBoundaries(duration, paintCount int) []int {
-	const period = 17 // milliseconds, approximately 60 fps
 	enterStart, enterEnd, exitEnd := m.popWindows(duration)
 	endMS := duration
 	if !m.moves && paintCount == 0 {
@@ -464,13 +512,18 @@ func (m *gridMotion) sampleBoundaries(duration, paintCount int) []int {
 	}
 	xsort.Ordered(events)
 	events = slices.Compact(events)
+	// Boundaries use whole milliseconds, so a single 60 Hz interval can
+	// span 17 ms. Allow that rounding when subdividing existing intervals.
+	gapFrames := func(gap, extraMS int) int {
+		return 1 + (gap-1)*d2target.TweenFPS/(1000+extraMS*d2target.TweenFPS)
+	}
 	var times []int
 	for i, start := range events[:len(events)-1] {
 		end := events[i+1]
 		count := 1
 		for _, w := range windows {
 			if start >= w[0] && start < w[1] {
-				count = (end - start + period - 1) / period
+				count = gapFrames(end-start, 0)
 				break
 			}
 		}
@@ -495,23 +548,23 @@ func (m *gridMotion) sampleBoundaries(duration, paintCount int) []int {
 	// Subdivide the remaining gaps evenly. Increase spacing only when needed
 	// to stay within the existing per-transition limit.
 	anchors := append(times, duration)
-	frameCount := func(spacing int) int {
+	frameCount := func(extraMS int) int {
 		n := 0
 		for i, t := range times {
-			n += (anchors[i+1] - t + spacing - 1) / spacing
+			n += gapFrames(anchors[i+1]-t, extraMS)
 		}
 		return n
 	}
-	spacing := period
-	if frameCount(spacing) > d2target.MaxTweenFrames {
-		spacing += sort.Search(duration, func(extra int) bool {
-			return frameCount(period+extra) <= d2target.MaxTweenFrames
+	extraMS := 0
+	if frameCount(0) > d2target.MaxTweenFrames {
+		extraMS = sort.Search(duration, func(extra int) bool {
+			return frameCount(extra) <= d2target.MaxTweenFrames
 		})
 	}
-	samples := make([]int, 0, frameCount(spacing)+1)
+	samples := make([]int, 0, frameCount(extraMS)+1)
 	for i, start := range times {
 		gap := anchors[i+1] - start
-		n := (gap + spacing - 1) / spacing
+		n := gapFrames(gap, extraMS)
 		for j := 0; j < n; j++ {
 			samples = append(samples, start+j*gap/n)
 		}

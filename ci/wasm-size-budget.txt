@@ -11,7 +11,12 @@
 # from 3,679,419 to 3,690,963 bytes. Allow another 10,000 compressed bytes.
 # Connection icon timing, cross-board playback and label clearance bring the
 # stripped module to 10,924,067 bytes (3,716,648 Brotli) with playback progress.
+# Scenario interpolation, connection identity and playback add 7,166 raw
+# bytes and 5,831 Brotli bytes over the connection-icon build in CI.
+# Continuous SVG motion adds track planning and fractional geometry. With
+# scenario interpolation the module measures 11,034,380 raw and 3,753,779
+# Brotli. The two-sweep marker SVG drops from 76,175 to 2,355 bytes.
 # Shared shaft geometry adds 20,087 bytes to the module so the Playground
 # draws shared lines once and preserves individual edges for interaction.
-raw 10955000
-brotli 3730000
+raw 11070000
+brotli 3773000
