@@ -102,7 +102,8 @@ steps: {up: {vars: {n: 3; pct: 0.3%}}}
 		t.Fatal(err)
 	}
 	frames := tweenField(m, "steps", "up").Map().TweenFrames
-	for i, want := range map[int]string{10: "-1, -0.1%", 11: "0, 0.0%", 12: "0, 0.0%", 13: "0, 0.0%", 15: "1, 0.1%"} {
+	for percent, want := range map[int]string{40: "-1, -0.1%", 44: "0, 0.0%", 50: "0, 0.0%", 52: "0, 0.0%", 60: "1, 0.1%"} {
+		i := len(frames) * percent / 100
 		if got := tweenText(t, frames[i], "x"); got != want {
 			t.Errorf("frame %d label = %q, want %q", i, got, want)
 		}
