@@ -11,11 +11,14 @@ assert.ok(
   "usage: node smoke.mjs packed|native INPUT_DIR"
 );
 const origin = "http://localhost:4173";
-const fixtures = {
-  playback: "playback.d2",
+const sharedBorderFixtures = {
   "shared-border": "shared-border.d2",
   "shared-grid": "shared-grid.d2",
   "shared-elbow": "shared-elbow.d2",
+};
+const fixtures = {
+  ...sharedBorderFixtures,
+  playback: "playback.d2",
   "fractional-motion": "fractional-motion.d2",
   departure: "departure.d2",
   "layer-steps": "layer-steps.d2",
@@ -675,7 +678,10 @@ for (const engine of [chromium, webkit]) {
         body: await readFile(path.join(inputDir, entry)),
       });
       const sources = await Promise.all(
-        Object.values(fixtures).map((file) => readFile(path.join(import.meta.dirname, file), "utf8"))
+        Object.entries(fixtures).map(async ([name, file]) => ({
+          source: await readFile(path.join(import.meta.dirname, file), "utf8"),
+          options: Object.hasOwn(sharedBorderFixtures, name) ? {} : { target: "*" },
+        }))
       );
       await page.goto(origin);
       const workerStarted = page.waitForEvent("worker", { timeout: 30_000 });
@@ -685,8 +691,8 @@ for (const engine of [chromium, webkit]) {
           const d2 = new D2();
           try {
             const output = [];
-            // D2.js includes child steps when the target is "*".
-            for (const source of sources) output.push(await d2.renderSVG(source, { target: "*" }));
+            // A static board uses the default target. Playback includes child steps.
+            for (const { source, options } of sources) output.push(await d2.renderSVG(source, options));
             return output;
           } finally {
             await d2.dispose();
@@ -706,7 +712,7 @@ for (const engine of [chromium, webkit]) {
       }
     }
     const linkedCells = assets.get("/shared-border.svg").body.toString();
-    for (const fixture of ["shared-border", "shared-grid", "shared-elbow"]) {
+    for (const fixture of Object.keys(sharedBorderFixtures)) {
       await checkSharedBorder(page, assets.get("/" + fixture + ".svg").body.toString(), fixture);
     }
     await page.goto(origin);
