@@ -136,9 +136,46 @@ func stepInk(css *bytes.Buffer, totalMS int, frames []Frame, light d2themes.Them
 	return name
 }
 
+// Each authored board owns its incoming tween and hold. A boundary follows
+// the previous board's final, non-tween frame. WrapTimed has one board per SVG.
+func progressTickPath(footer image.Rectangle, totalMS int, durations []int, frames []Frame) (string, int) {
+	if footer.Dx() < 2 || len(durations) < 2 {
+		return "", 0
+	}
+	lineHeight := footer.Dy() - ProgressGap
+	width, rise := ProgressTickSize(lineHeight)
+	height := lineHeight + rise
+	var path strings.Builder
+	left, right := 0, 0
+	write := func() {
+		if left < right {
+			fmt.Fprintf(&path, "M%d %dv-%dh%dv%dz", left, footer.Max.Y, height, right-left, height)
+		}
+	}
+	elapsed := 0
+	for i, ms := range durations[:len(durations)-1] {
+		elapsed += ms
+		if len(frames) > 0 && frames[i].TweenSample {
+			continue
+		}
+		center := ProgressTickX(int64(elapsed), int64(totalMS), footer.Dx())
+		x := max(0, center-width/2)
+		if x > right {
+			write()
+			left = x
+		}
+		right = center + min(footer.Dx()-center, width-width/2)
+	}
+	write()
+	if path.Len() == 0 {
+		return "", 0
+	}
+	return path.String(), rise
+}
+
 // svgProgress adds CSS to the shared clock and returns the overlay that paints
 // last in the tour viewport, outside the moving camera.
-func svgProgress(buf *bytes.Buffer, hash string, footer image.Rectangle, totalMS int, light, dark, track string, links, filtered bool) string {
+func svgProgress(buf *bytes.Buffer, hash string, footer image.Rectangle, totalMS int, light, dark, track, ticks string, links, filtered bool) string {
 	line := ".d2-progress-" + hash
 	// Transform fixed geometry so static board holds do not need per-tick SVG layout.
 	fmt.Fprintf(buf, "@keyframes d2Progress-%s{from{transform:scaleX(0)}to{transform:scaleX(1)}}%s{transform-box:fill-box;transform-origin:left}", hash, line)
@@ -165,8 +202,15 @@ func svgProgress(buf *bytes.Buffer, hash string, footer image.Rectangle, totalMS
 			class = " " + track
 		}
 	}
-	return fmt.Sprintf(`<rect class="d2-progress-%s%s" x="0" y="%d" width="%d" height="%d" transform="scale(0 1)" pointer-events="none" aria-hidden="true" style="%sanimation:d2Progress-%s %dms linear infinite%s"/>`,
+	lineSVG := fmt.Sprintf(`<rect class="d2-progress-%s%s" x="0" y="%d" width="%d" height="%d" transform="scale(0 1)" pointer-events="none" aria-hidden="true" style="%sanimation:d2Progress-%s %dms linear infinite%s"/>`,
 		hash, class, footer.Min.Y+ProgressGap, footer.Dx(), footer.Dy()-ProgressGap, paint, hash, totalMS, clock)
+	if ticks == "" {
+		return lineSVG
+	}
+	if clock != "" {
+		paint += "animation:" + clock[1:]
+	}
+	return lineSVG + fmt.Sprintf(`<path class="d2-progress-%s%s" d="%s" pointer-events="none" aria-hidden="true" style="%s"/>`, hash, class, ticks, paint)
 }
 
 // Gradients have no single footer color; the gap uses the theme canvas.
@@ -182,7 +226,7 @@ func footerFill(fill string) string {
 	return fill
 }
 
-func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS int, opts d2svg.RenderOpts, root *d2target.Diagram, frames []Frame, links []layerLink, slots []layerSlot, camera bool) (string, bool, error) {
+func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS int, durations []int, opts d2svg.RenderOpts, root *d2target.Diagram, frames []Frame, links []layerLink, slots []layerSlot, camera bool) (string, bool, error) {
 	explicit := opts.AnimateProgressColor
 	if err := d2target.ValidateAnimateProgressColor(explicit); err != nil {
 		return "", false, err
@@ -223,7 +267,8 @@ func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS i
 			clock = stepInk(css, totalMS, frames, light, night, links)
 		}
 	}
-	line := svgProgress(css, hash, footer, totalMS, lightInk, darkInk, clock, len(links) > 0, filtered)
+	ticks, rise := progressTickPath(footer, totalMS, durations, frames)
+	line := svgProgress(css, hash, footer, totalMS, lightInk, darkInk, clock, ticks, len(links) > 0, filtered)
 	matte := d2themes.NewThemableElement("rect", single)
 	matte.X, matte.Y = 0, float64(footer.Min.Y)
 	matte.Width, matte.Height = float64(footer.Dx()), float64(footer.Dy())
@@ -273,11 +318,12 @@ func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS i
 		// Keep the sample band separated from the width mask. If they touch,
 		// antialiasing at fractional scales adds the sample's edge to
 		// SourceAlpha, painting a full-width hairline ahead of the clock.
-		sampleY := footer.Min.Y - ProgressGap
-		filter := fmt.Sprintf(progressFilter, id, sampleY, footer.Dx(), footer.Dy()+ProgressGap, 2*ProgressGap-1, canvas, footer.Min.Y+ProgressGap, footer.Dy()-ProgressGap)
+		maskY := footer.Min.Y + ProgressGap - rise
+		sampleY := footer.Min.Y - ProgressGap - 2*rise
+		filter := fmt.Sprintf(progressFilter, id, sampleY, footer.Dx(), footer.Max.Y-sampleY, maskY-sampleY-1, canvas, maskY, footer.Max.Y-maskY)
 		// Keep the ordinary matte outside the filter. WebKit can cull a
 		// zero-width marker's filtered group at a navigation boundary.
-		fmt.Fprintf(css, ".%[1]s rect:not([aria-hidden]){y:%[2]dpx;height:%[3]dpx}@media(prefers-reduced-motion:reduce){.%[1]s{display:none}}", id, sampleY, ProgressGap)
+		fmt.Fprintf(css, ".%[1]s rect:not([aria-hidden]){y:%[2]dpx;height:%[3]dpx}@media(prefers-reduced-motion:reduce){.%[1]s{display:none}}", id, sampleY, ProgressGap+rise)
 		return matteGroup + filter + group + " " + id + `" aria-hidden="true" pointer-events="none" filter="url(#` + id + `)">` + body.String() + line + "</g>", linkedMatte, nil
 	}
 	if body.Len() == 0 {

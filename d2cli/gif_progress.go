@@ -71,6 +71,7 @@ type gifProgressOverlay struct {
 	ink                                          rasterProgressInk
 	plan                                         gifRenderSummary
 	poses                                        []*image.Paletted
+	ticks                                        []image.Rectangle
 	streamCanvas                                 *image.Paletted
 	boardIndex, footerIndex, inkIndex, lastWidth int
 	index, elapsed, total                        int
@@ -85,8 +86,13 @@ func (p *gifProgressOverlay) start(plan gifRenderSummary, poses []*image.Palette
 	for _, delay := range plan.delays {
 		p.total += delay
 	}
+	canvas := image.Rect(0, 0, plan.maxWidth, plan.maxHeight+plan.footerHeight)
+	for _, cs := range plan.boardStartsCS {
+		center := d2animate.ProgressTickX(int64(cs), int64(p.total), canvas.Dx())
+		p.ticks = appendProgressTick(p.ticks, canvas, plan.footerHeight-d2animate.ProgressGap, center)
+	}
 	if poses == nil {
-		p.streamCanvas = image.NewPaletted(image.Rect(0, 0, plan.maxWidth, plan.maxHeight+plan.footerHeight), nil)
+		p.streamCanvas = image.NewPaletted(canvas, nil)
 	}
 }
 
@@ -130,7 +136,8 @@ func (p *gifProgressOverlay) paint(ctx context.Context, frame *image.Paletted) e
 	extent := animationProgressWidth(bounds.Dx(), p.elapsed, p.total, p.index == len(p.plan.delays)-1)
 	p.elapsed += p.plan.delays[p.index]
 	p.index++
-	if extent == p.lastWidth {
+	paintTicks := newPose && len(p.ticks) > 0
+	if extent == p.lastWidth && !paintTicks {
 		return nil
 	}
 	if p.inkIndex < 0 {
@@ -140,6 +147,13 @@ func (p *gifProgressOverlay) paint(ctx context.Context, frame *image.Paletted) e
 			return err
 		}
 		p.inkIndex = index
+	}
+	if paintTicks {
+		for _, tick := range p.ticks {
+			if err := fillGIFMargin(ctx, frame, tick, uint8(p.inkIndex)); err != nil {
+				return err
+			}
+		}
 	}
 	line := image.Rect(p.lastWidth, p.plan.maxHeight+d2animate.ProgressGap, extent, bounds.Max.Y)
 	p.lastWidth = extent

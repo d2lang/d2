@@ -590,6 +590,7 @@ type gifRenderSummary struct {
 	previewSVG          []byte
 	totalFrames         int
 	delays              []int
+	boardStartsCS       []int // Encoded start of each authored board after the first.
 	offsets             []image.Point
 	maxWidth, maxHeight int // Board canvas before adding the progress footer.
 	footerHeight        int
@@ -823,9 +824,12 @@ func renderGIFWithSession(
 	viewports := gifViewports(diagram, boards, layers.duration > 0)
 	var timeline []gifSegment
 	totalFrames, extraPaints, filmMS := 0, 0, 0
+	showProgress := opts.AnimateProgress != nil && *opts.AnimateProgress
+	encodedCS := 0
 	var boardFrames []d2animate.Frame
 	sparseTranslation := false
 	for i, board := range boards {
+		startCS := encodedCS
 		var previous *d2target.Diagram
 		if i > 0 && viewports[boards[i-1]] == viewports[board] {
 			previous = boards[i-1]
@@ -897,6 +901,7 @@ func renderGIFWithSession(
 				return summary, fmt.Errorf("GIF animation exceeds the %d-frame limit", gifMaxFrames)
 			}
 			summary.delays = xgif.AppendFrameDelays(summary.delays, delay, count)
+			encodedCS += delay
 			var zoom []gifZoomSample
 			if len(route) > 0 {
 				// A zoom paints two separate scenes on the same frame. Charge
@@ -927,13 +932,15 @@ func renderGIFWithSession(
 			extraPaints += len(zoom)
 			totalFrames += count
 		}
+		if showProgress && startCS > 0 && encodedCS > startCS {
+			summary.boardStartsCS = append(summary.boardStartsCS, startCS)
+		}
 	}
 	for _, board := range boards {
 		if err := d2target.ValidateIconLoopDuration(board, filmMS); err != nil {
 			return summary, err
 		}
 	}
-	showProgress := opts.AnimateProgress != nil && *opts.AnimateProgress
 
 	hasZoom := extraPaints > 0
 	premeasure := hasZoom || sparseTranslation

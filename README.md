@@ -247,7 +247,8 @@ interval show the line only if you pass `--animate-progress` or set
 `animate-progress: true` in the config.
 
 The line fills from left to right over the playback time, including holds, and
-stays fixed during camera moves. Its height is 1% of the shorter canvas dimension,
+stays fixed during camera moves. From the first frame, ticks show where each new board begins.
+The line height is 1% of the shorter canvas dimension,
 rounded to the nearest pixel and limited to 2–6 pixels, or one pixel on a single-row canvas.
 The export leaves at least 8 pixels between the diagram's existing padding and the line.
 MP4 and WebM exports with `--video-size` fit both within the requested dimensions.

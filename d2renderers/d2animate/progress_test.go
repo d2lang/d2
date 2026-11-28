@@ -69,6 +69,7 @@ func TestSVGProgressClock(t *testing.T) {
 		`style="--d2-progress-light:#edcba9;--d2-progress-dark:#543210;`,
 		"@media(prefers-reduced-motion:reduce){" + line + "{visibility:hidden;animation:none!important}}",
 		`x="0" y="32" width="60" height="2" transform="scale(0 1)" pointer-events="none" aria-hidden="true"`,
+		`<path class="d2-progress-` + hash + `" d="M14 34v-5h2v5z" pointer-events="none" aria-hidden="true" style="--d2-progress-light:#edcba9;--d2-progress-dark:#543210;"`,
 		"1000ms linear infinite",
 	} {
 		if !strings.Contains(active, want) {
@@ -87,6 +88,88 @@ func TestSVGProgressClock(t *testing.T) {
 	opts.AnimateProgress = &off
 	if strings.Contains(wrap(), "d2Progress-") {
 		t.Fatal("explicit false did not disable the source's progress line")
+	}
+}
+
+func TestSVGProgressBoardTicks(t *testing.T) {
+	root := d2target.NewDiagram()
+	opts := d2svg.RenderOpts{Pad: new(int64), AnimateProgressColor: "purple"}
+	for _, tc := range []struct {
+		name      string
+		width     int
+		durations []int
+		samples   []bool // nil exercises the public wrapper without board metadata
+		want      string
+	}{
+		{"unequal board holds", 100, []int{100, 500, 400}, nil, "M9 60v-5h2v5zM59 60v-5h2v5z"},
+		{"board owns incoming tween", 100, []int{100, 50, 50, 400, 400}, []bool{false, true, true, false, false}, "M9 60v-5h2v5zM59 60v-5h2v5z"},
+		{"single board with tween", 100, []int{200, 300, 500}, []bool{true, true, false}, ""},
+		{"single board", 100, []int{100}, nil, ""},
+		{"no interior pixel", 1, []int{100, 100}, nil, ""},
+		{"neighboring boundaries coalesce", 10, []int{1, 1, 198, 550, 249, 1}, nil, "M0 60v-5h3v5zM7 60v-5h3v5z"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var frames []Frame
+			var svgs [][]byte
+			for i, ms := range tc.durations {
+				svgs = append(svgs, fmt.Appendf(nil, `<g viewBox="0 0 %d 50"></g>`, tc.width))
+				if tc.samples != nil {
+					frames = append(frames, Frame{Diagram: root, DurationMS: ms, TweenSample: tc.samples[i]})
+				}
+			}
+			var out []byte
+			var err error
+			if tc.samples == nil {
+				out, err = WrapTimed(root, svgs, opts, tc.durations)
+			} else {
+				out, err = WrapTimeline(root, nil, frames, svgs, opts, 0)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc struct {
+				Paths []struct {
+					D     string `xml:"d,attr"`
+					Style string `xml:"style,attr"`
+				} `xml:"path"`
+			}
+			if err := xml.Unmarshal(out, &doc); err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" && len(doc.Paths) == 0 {
+				return
+			}
+			if len(doc.Paths) != 1 || doc.Paths[0].D != tc.want || doc.Paths[0].Style != "fill:purple;" {
+				t.Errorf("got board ticks %+v, want %q in purple", doc.Paths, tc.want)
+			}
+		})
+	}
+}
+
+func TestSVGProgressTicksUseCameraAndReadingTime(t *testing.T) {
+	root, child := d2target.NewDiagram(), d2target.NewDiagram()
+	root.Layers = []*d2target.Diagram{child}
+	child.Name = "detail"
+	root.Shapes = []d2target.Shape{{ID: "portal", Type: "rectangle", Link: "root.layers.detail", Width: 100, Height: 50}}
+	child.Root.Annotation = &d2target.Annotation{Label: "Wait here."}
+	frames, err := Timeline(root, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svgs := [][]byte{
+		[]byte(`<g viewBox="0 0 100 50"><a href="root.layers.detail" xlink:href="root.layers.detail"><g class="cG9ydGFs"><rect/></g></a></g>`),
+		[]byte(`<g viewBox="0 0 100 50"></g>`),
+	}
+	out, err := WrapTimeline(root, nil, frames, svgs, d2svg.RenderOpts{Pad: new(int64)}, 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The camera extends the opening slot from 100 to 500 ms. The second
+	// board's caption extends its slot past both the interval and the camera.
+	center := ProgressTickX(500, int64(500+child.ReadingMS()), 100)
+	want := fmt.Sprintf(`d="M%d 60v-5h2v5z"`, center-1)
+	if !strings.Contains(string(out), want) {
+		t.Errorf("missing board tick %s after camera move", want)
 	}
 }
 
@@ -260,6 +343,21 @@ func TestProgressInkStepBoundaries(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "0%{fill:#0f000f}30.05%{fill:#000000}60%{fill:#001b4a}") || strings.Contains(string(out), "<filter") {
 		t.Fatal("expected discrete, coalesced fills on the actual playback boundaries")
+	}
+	var doc struct {
+		Line struct {
+			Style string `xml:"style,attr"`
+		} `xml:"rect"`
+		Ticks struct {
+			Style string `xml:"style,attr"`
+		} `xml:"path"`
+	}
+	if err := xml.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	_, inkClock, _ := strings.Cut(doc.Line.Style, ",")
+	if !strings.HasPrefix(inkClock, "d2Ink-") || doc.Ticks.Style != "fill:#0f000f;animation:"+inkClock {
+		t.Errorf("ticks must follow only the line's paint clock, got %q and %q", doc.Ticks.Style, doc.Line.Style)
 	}
 	opts.AnimateProgressColor = "rebeccapurple"
 	out, err = WrapTimeline(root, nil, frames, svgs, opts, 0)

@@ -7,10 +7,12 @@ import (
 	"image"
 	"image/color"
 	"image/gif"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/d2lang/d2/d2renderers/d2animate"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	d2color "github.com/d2lang/d2/lib/color"
@@ -27,15 +29,20 @@ func progressRenderOpts() d2svg.RenderOpts {
 	}
 }
 
-func checkProgressStrip(t *testing.T, frame image.Image, extent, height int) {
+func checkProgressStrip(t *testing.T, frame image.Image, extent, height int, centers ...int) {
 	t.Helper()
 	bounds := frame.Bounds()
-	for y := max(bounds.Min.Y, bounds.Max.Y-height-1); y < bounds.Max.Y; y++ {
+	width, rise := d2animate.ProgressTickSize(height)
+	for y := max(bounds.Min.Y, bounds.Max.Y-height-rise-1); y < bounds.Max.Y; y++ {
 		for x := bounds.Min.X; x < bounds.Max.X; x++ {
 			got := color.RGBAModel.Convert(frame.At(x, y)) == testProgressInk
 			want := y >= bounds.Max.Y-height && x < bounds.Min.X+extent
+			for _, center := range centers {
+				left := bounds.Min.X + center - width/2
+				want = want || y >= bounds.Max.Y-height-rise && x >= left && x < left+width
+			}
 			if got != want {
-				t.Fatalf("pixel (%d,%d) on %v is %v; want a %dx%d progress line", x, y, bounds, frame.At(x, y), extent, height)
+				t.Fatalf("pixel (%d,%d) on %v is %v; want a %dx%d line with ticks at %v", x, y, bounds, frame.At(x, y), extent, height, centers)
 			}
 		}
 	}
@@ -47,13 +54,19 @@ func TestVideoProgressUsesOutputClockAndLetterbox(t *testing.T) {
 	for _, duration := range []time.Duration{time.Millisecond, 200 * time.Millisecond, 20 * time.Second} {
 		var tick, runs int
 		total := videoFrameCount(duration)
+		var centers []int
+		for at := 460 * time.Millisecond; at < duration; at += 460 * time.Millisecond {
+			if entry := videoFrameCount(at); entry < total {
+				centers = append(centers, d2animate.ProgressTickX(int64(entry), int64(total), 48))
+			}
+		}
 		err := renderVideoFrames(t.Context(), "-", false, root, progressRenderOpts(), 460, gifLayerOptions{}, duration, false, videoSize{48, 72}, func(im image.Image, repeats int) error {
 			for range repeats {
 				want := 48 * tick / total
 				if tick == total-1 {
 					want = 48
 				}
-				checkProgressStrip(t, im, want, 2)
+				checkProgressStrip(t, im, want, 2, centers...)
 				tick++
 			}
 			runs++
@@ -83,6 +96,9 @@ func TestVideoDefaultProgressFollowsCameraMatte(t *testing.T) {
 		bg := color.RGBAModel.Convert(frame.At(0, h-7)).(color.RGBA)
 		ink := color.RGBAModel.Convert(frame.At(0, h-1))
 		want := d2color.InverseContrast(bg)
+		if marker := color.RGBAModel.Convert(frame.At(frame.Bounds().Dx()/2, h-3)); marker != want {
+			t.Fatalf("tick %d: board marker %v over %v, want %v", tick, marker, bg, want)
+		}
 		if tick == 0 {
 			if ink != bg {
 				t.Fatalf("first tick already painted %v over %v", ink, bg)
@@ -101,15 +117,107 @@ func TestVideoDefaultProgressFollowsCameraMatte(t *testing.T) {
 	}
 }
 
+func TestVideoBoardTicksAcrossTweenAndClipBoundaries(t *testing.T) {
+	root, next := simpleRasterDiagram(), simpleRasterDiagram()
+	next.TweenDurationMS = 500
+	next.TweenFrames = []*d2target.Diagram{simpleRasterDiagram(), simpleRasterDiagram()}
+	next.TweenFrameEndsMS = []int{430, 500}
+	root.Steps = []*d2target.Diagram{next}
+	// Each output column represents 10ms. The second board includes its
+	// incoming tween; its two sampled poses and exact endpoint are one slot.
+	for _, tc := range []struct {
+		duration time.Duration
+		width    int
+		centers  []int
+	}{
+		{0, 60, []int{10}},
+		{100 * time.Millisecond, 10, nil},
+		{700 * time.Millisecond, 70, []int{10, 60}},
+		{900 * time.Millisecond, 90, []int{10, 60, 70}},
+	} {
+		plan, err := planVideo(root, 100, gifLayerOptions{}, tc.duration)
+		if err != nil {
+			t.Fatal(err)
+		}
+		canvas := image.Rect(0, 0, tc.width, 48)
+		var want []image.Rectangle
+		for _, center := range tc.centers {
+			want = append(want, image.Rect(center-1, 43, center+1, 48))
+		}
+		if got := plan.progressTicks(canvas, 2); !slices.Equal(got, want) {
+			t.Fatalf("duration %v: board ticks %v, want %v", tc.duration, got, want)
+		}
+	}
+	soleBoard, err := planVideo(next, 100, gifLayerOptions{}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := soleBoard.progressTicks(image.Rect(0, 0, 100, 48), 2); len(got) != 0 {
+		t.Fatalf("repeating a single board with an incoming tween drew %v", got)
+	}
+}
+
+func TestVideoBoardTicksMergeDenseRepeats(t *testing.T) {
+	root := simpleRasterDiagram()
+	root.Steps = []*d2target.Diagram{simpleRasterDiagram()}
+	plan, err := planVideo(root, 1, gifLayerOptions{}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := plan.progressTicks(image.Rect(0, 0, 32, 40), 2)
+	if want := image.Rect(0, 35, 32, 40); len(got) != 1 || got[0] != want {
+		t.Fatalf("3.6 million board entries on a 32-pixel canvas drew %v, want %v", got, want)
+	}
+}
+
+func TestVideoBoardTicksUseFirstDisplayedPose(t *testing.T) {
+	root := simpleRasterDiagram()
+	root.Steps = []*d2target.Diagram{simpleRasterDiagram()}
+	for _, tc := range []struct {
+		duration time.Duration
+		frames   int
+		entries  []int
+	}{
+		{255 * time.Millisecond, 16, []int{7, 13}}, // The 101ms and 202ms cuts first appear at 116.7ms and 216.7ms.
+		{216 * time.Millisecond, 13, []int{7}},     // The last displayed picture is at 200ms, before the lap wraps.
+	} {
+		plan, err := planVideo(root, 101, gifLayerOptions{}, tc.duration)
+		if err != nil {
+			t.Fatal(err)
+		}
+		canvas := image.Rect(0, 0, 10*tc.frames, 48)
+		var want []image.Rectangle
+		for _, entry := range tc.entries {
+			want = append(want, image.Rect(10*entry-1, 43, 10*entry+1, 48))
+		}
+		if got := plan.progressTicks(canvas, 2); !slices.Equal(got, want) {
+			t.Fatalf("duration %v: displayed ticks %v, want %v", tc.duration, got, want)
+		}
+	}
+	// For a one-pass export the renderer reserves the last frame for an
+	// otherwise invisible final board. Its marker must use that picture too.
+	root.TweenDurationMS = 101
+	root.TweenFrames = []*d2target.Diagram{simpleRasterDiagram()}
+	plan, err := planVideo(root, 1, gifLayerOptions{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := plan.progressTicks(image.Rect(0, 0, 70, 48), 2)
+	if !plan.finishOnLast || plan.frames != 7 || len(got) != 1 || got[0] != image.Rect(59, 43, 61, 48) {
+		t.Fatalf("finishOnLast=%t, %d frames, ticks %v; want one tick on frame 6 of 7", plan.finishOnLast, plan.frames, got)
+	}
+}
+
 func TestVideoProgressCancellationRestoresBorrowedCanvas(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	frame := image.NewRGBA(image.Rect(3, 7, 51, 11))
 	original := bytes.Clone(frame.Pix)
 	p := &videoProgressOverlay{ink: func(color.RGBA) color.RGBA { return testProgressInk }, steps: frame.Rect.Dx(), height: 2}
+	p.ticks = appendProgressTick(nil, frame.Rect, 2, 24)
 	calls := 0
 	err := p.emit(ctx, frame, color.RGBA{A: 255}, 5, 50, 60, func(im image.Image, _ int) error {
-		checkProgressStrip(t, im, 4, 2)
+		checkProgressStrip(t, im, 4, 2, 24)
 		calls++
 		cancel()
 		return nil
@@ -195,7 +303,12 @@ func TestGIFProgressUsesEncodedDelaysOnMixedCanvases(t *testing.T) {
 				if i == len(a.Image)-1 {
 					want = frame.Rect.Dx()
 				}
-				checkProgressStrip(t, frame, want, tc.lineHeight)
+				var centers []int
+				if tc.name == "sparse tween" {
+					// The next board starts at 100ms, before its 500ms incoming tween.
+					centers = []int{d2animate.ProgressTickX(10, 60, frame.Rect.Dx())}
+				}
+				checkProgressStrip(t, frame, want, tc.lineHeight, centers...)
 				if tc.name == "sparse tween" && a.Delay[i] > 6 {
 					t.Fatalf("progress froze for %dcs inside a sparse pose", a.Delay[i])
 				}
@@ -331,6 +444,10 @@ func TestGIFProgressFooterPreservesBoardPlacementAndMatte(t *testing.T) {
 			for y := 0; y < original.Config.Height+8; y++ {
 				for x := 0; x < frame.Rect.Dx(); x++ {
 					want := bg
+					center := original.Config.Width / 2
+					if multi && y >= original.Config.Height+8-3 && (x == center-1 || x == center) {
+						want = testProgressInk
+					}
 					if y < original.Config.Height && color.RGBAModel.Convert(original.Image[board].At(x, y)) == red {
 						want = red
 					}
@@ -363,6 +480,9 @@ layers: {inner: {style.fill: "#304050"; b}}`
 	var atStart, atEnd, blended bool
 	for i, im := range clip.Image {
 		got := color.RGBAModel.Convert(im.At(0, im.Rect.Max.Y-7)).(color.RGBA)
+		if marker := color.RGBAModel.Convert(im.At(im.Rect.Dx()/2, im.Rect.Max.Y-3)); marker != d2color.InverseContrast(got) {
+			t.Fatalf("GIF frame %d has board marker %v over %v", i, marker, got)
+		}
 		if i > 0 {
 			want := color.RGBA{255 - got.R, 255 - got.G, 255 - got.B, 255}
 			if ink := color.RGBAModel.Convert(im.At(0, im.Rect.Max.Y-1)); ink != want {

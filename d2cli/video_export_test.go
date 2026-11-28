@@ -114,18 +114,25 @@ steps: {next: {swatch.style.fill: blue}}`
 		t.Fatalf("unexpected video metadata: %+v", info)
 	}
 
-	// Decode the gap on every pose, including transition samples. The
-	// automatic 48px canvas grows by eight clear rows and a two-row line.
+	// Decode the gap on every pose, including the first. The three entries
+	// at 200, 400 and 600ms are fixed on the 700ms clip; tween poses add none.
 	gap := exec.CommandContext(t.Context(), ffmpeg, "-v", "error", "-i", "pipe:0",
-		"-vf", "crop=2:8:24:ih-10", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-threads", "1", "pipe:1")
+		"-vf", "crop=iw:8:0:ih-10,extractplanes=y", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-threads", "1", "pipe:1")
 	gap.Stdin = bytes.NewReader(clip)
 	gapRows, err := gap.Output()
 	if err != nil || len(gapRows) == 0 {
 		t.Fatalf("decode progress gap: %v", err)
 	}
-	for _, luma := range gapRows {
-		if luma < 235 {
-			t.Fatalf("artwork or progress ink entered the gap: decoded gray %d", luma)
+	for i, luma := range gapRows {
+		x, y := i%48, i/48%8
+		// The encoded luma plane keeps the two-pixel stems independent of
+		// chroma subsampling. Sample the stem interiors and the clear rows.
+		if y != 6 && y != 1 {
+			continue
+		}
+		mark := y == 6 && (x == 13 || x == 14 || x == 26 || x == 27 || x == 40 || x == 41)
+		if mark && luma > 195 || !mark && luma < 215 {
+			t.Fatalf("decoded frame %d gap pixel (%d,%d) gray %d, want marker %t", i/(48*8), x, y, luma, mark)
 		}
 	}
 
