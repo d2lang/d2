@@ -8,6 +8,13 @@ func regressionCases(t *testing.T) []testCase {
 	terminalThemeID := int64(300)
 	return []testCase{
 		{
+			// https://github.com/d2lang/d2/pull/3126
+			name: "shared_connection_shaft",
+			script: `A -> B
+A -> C
+(* -> *)[*].style: {stroke: black; stroke-width: 1}`,
+		},
+		{
 			// https://github.com/terrastruct/d2/issues/919
 			name: "hex-fill",
 			script: `x: {
