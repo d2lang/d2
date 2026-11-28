@@ -55,6 +55,7 @@ func (b *builder) sharedShaftCommands(eligible func(int) bool) map[int][]d2scene
 }
 
 func (b *builder) buildConnection(connection d2target.Connection, crossingMask *d2scene.Mask, sharedCommands []d2scene.PathCommand) (*d2scene.Node, error) {
+	connection.ResolveGradientAngles()
 	strokePaint, err := b.paint(connection.Stroke, fmt.Sprintf("connection %q stroke", connection.ID))
 	if err != nil {
 		return nil, err
@@ -202,17 +203,7 @@ func applyConnectionGradient(node *d2scene.Node, transform d2scene.Matrix) error
 		return err
 	}
 	transform = inverse.Mul(transform)
-	paint := func(p d2scene.Paint) d2scene.Paint {
-		switch gradient := p.(type) {
-		case d2scene.LinearGradient:
-			gradient.Units, gradient.Transform = d2scene.UserSpaceOnUse, transform
-			return gradient
-		case d2scene.RadialGradient:
-			gradient.Units, gradient.Transform = d2scene.UserSpaceOnUse, transform
-			return gradient
-		}
-		return p
-	}
+	paint := func(p d2scene.Paint) d2scene.Paint { return gradientInSpace(p, transform) }
 	var stroke *d2scene.Stroke
 	switch p := node.Primitive.(type) {
 	case d2scene.Path:

@@ -18,10 +18,13 @@
 # Brotli. The two-sweep marker SVG drops from 76,175 to 2,355 bytes.
 # Background-aware progress adds color stops for changing boards and a
 # footer-only contrast filter for camera fades. Uniform fills are resolved at export.
+# The gradient, label, inheritance and link fixes with continuous playback
+# measured 11,049,194 raw and 3,758,305 Brotli before adaptive progress.
+# Adaptive progress added 14,799 raw and 6,691 Brotli in its paired builds.
 # Shared shaft geometry adds 20,087 bytes to the module so the Playground
 # draws shared lines once and preserves individual edges for interaction.
 # The initial shape-border ownership and SVG output cost another
 # 36,095 raw bytes and 11,483 Brotli bytes in the pinned local toolchain.
 # Include the aligned-cell perimeter and dividers in the Playground build.
-raw 11125000
-brotli 3795000
+raw 11140000
+brotli 3807000
