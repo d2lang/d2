@@ -652,6 +652,7 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 	}
 	b.connectionMask = connectionMask
 	crossings := d2target.ConnectionCrossings(b.diagram.Connections, b.idToShape, b.options.Sketch, d2themes.PaintVisibleIn(b.theme))
+	sharedShafts := b.sharedShaftCommands(crossings)
 
 	objects := make([]diagramObject, 0, len(b.diagram.Shapes)+len(b.diagram.Connections))
 	for i, targetShape := range b.diagram.Shapes {
@@ -690,8 +691,8 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 			node, err = b.buildShape(*object.shape)
 		} else {
 			clip = object.connection.MotionClip
-			gaps := crossings[object.order-len(b.diagram.Shapes)]
-			node, err = b.buildConnection(*object.connection, crossingMask(viewBox, gaps))
+			i := object.order - len(b.diagram.Shapes)
+			node, err = b.buildConnection(*object.connection, crossingMask(viewBox, crossings[i]), sharedShafts[i])
 		}
 		if err != nil {
 			return nil, err

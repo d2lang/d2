@@ -12,6 +12,7 @@ import (
 	"hash/fnv"
 	"html"
 	"io"
+	"iter"
 	"regexp"
 	"sort"
 	"strconv"
@@ -669,6 +670,10 @@ func arrowheadMarker(isTarget bool, id string, connection d2target.Connection, i
 
 // pathData serializes the same centerline used to find connection crossings.
 func pathData(connection d2target.Connection, srcAdj, dstAdj *geo.Point) string {
+	return serializePath(connection.PathCommands(srcAdj, dstAdj))
+}
+
+func serializePath(commands iter.Seq[d2target.ConnectionPathCommand]) string {
 	var path strings.Builder
 	writePoint := func(p geo.Point) {
 		path.WriteByte(' ')
@@ -676,7 +681,7 @@ func pathData(connection d2target.Connection, srcAdj, dstAdj *geo.Point) string 
 		path.WriteByte(' ')
 		path.WriteString(svg.FormatFloat(p.Y))
 	}
-	for cmd := range connection.PathCommands(srcAdj, dstAdj) {
+	for cmd := range commands {
 		if path.Len() > 0 {
 			path.WriteByte(' ')
 		}
@@ -786,8 +791,9 @@ func openMotionViewport(writer io.Writer, c *d2target.MotionClip) {
 }
 
 type connectionEffects struct {
-	labelID  string
-	crossing crossingEffect
+	labelID     string
+	crossing    crossingEffect
+	sharedShaft bool
 }
 
 func drawConnection(writer *objectWriter, markerScope string, effects connectionEffects, connection d2target.Connection, defined map[string]struct{}, idToShape map[string]d2target.Shape, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, _ error) {
@@ -918,17 +924,14 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 		}
 		fmt.Fprint(writer, arrowPaths)
 	} else {
-		className := "connection"
-		if connection.Animated {
-			className += " animated-connection"
+		if effects.sharedShaft {
+			// SVG markers have their own paint. A transparent stroke keeps
+			// both the markers and the full per-connection hit target.
+			pathAttrs = append(pathAttrs, svg.Attr("stroke-opacity", "0"))
 		}
 		stroke := func(d, extraStyle string, attrs ...svg.Attribute) {
-			pathEl := d2themes.NewThemableElement("path", inlineTheme)
-			pathEl.D = d
-			pathEl.Fill = color.None
-			pathEl.Stroke = connection.Stroke
-			pathEl.ClassName = className
-			pathEl.Style = connection.CSSStyle() + extraStyle
+			pathEl := connectionPath(connection, d, inlineTheme)
+			pathEl.Style += extraStyle
 			pathEl.AddAttributes(append(attrs, pathAttrs...)...)
 			writer.element(pathEl)
 		}
@@ -2315,18 +2318,18 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	lightTheme := d2themescatalog.Find(themeID)
 	lightTheme.ApplyOverrides(opts.ThemeOverrides)
 	inlineTheme := &lightTheme
-	strokeVisible := d2themes.PaintVisibleIn(lightTheme)
+	themes := []d2themes.Theme{lightTheme}
 	if darkThemeID != nil {
 		darkTheme := d2themescatalog.Find(*darkThemeID)
 		darkTheme.ApplyOverrides(opts.DarkThemeOverrides)
-		strokeVisible = d2themes.PaintVisibleIn(lightTheme, darkTheme)
+		themes = append(themes, darkTheme)
 		// Let the responsive stylesheet select the user's palette.
 		inlineTheme = nil
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	crossings := d2target.ConnectionCrossings(diagram.Connections, idToShape, sketch, strokeVisible)
+	crossings := d2target.ConnectionCrossings(diagram.Connections, idToShape, sketch, d2themes.PaintVisibleIn(themes...))
 
 	left, top, w, h := dimensions(diagram, pad, tl, br)
 
@@ -2344,6 +2347,10 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 
 	viewport := crossingViewport{left, top, w, h}
 	effects := viewport.planCrossings(isolatedDiagramHash, crossings, diagram, opts.MasterID != "")
+	var shafts map[int]sharedShaft
+	if !sketch && opts.MasterID == "" && UsesDefaultStylesheet() {
+		shafts = sharedShaftPaths(diagram.Connections, idToShape, effects, themes)
+	}
 
 	sortObjects(allObjects)
 
@@ -2356,13 +2363,29 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 			return nil, err
 		}
 		if c, is := obj.(indexedConnection); is {
-			paint := connectionEffects{labelID: isolatedDiagramHash, crossing: effects[c.index]}
+			shaft, shared := shafts[c.index]
+			paint := connectionEffects{labelID: isolatedDiagramHash, crossing: effects[c.index], sharedShaft: shared}
+			if shared {
+				// Mask the shaft and its markers together, as SVG does when a
+				// single path owns both. Separate masks can darken their edges.
+				paint.labelID = ""
+				if len(shaft.path) != 0 {
+					writer.buf.WriteString(svg.OpenElement("g", svg.Attr("mask", svg.LocalIRI(svg.LiteralID(isolatedDiagramHash)))))
+					drawSharedShaft(writer, *c.Connection, shaft.path, inlineTheme)
+				}
+			}
 			labelMask, err := drawConnection(writer, isolatedDiagramHash, paint, *c.Connection, defined, idToShape, sketch, inlineTheme, markdown)
 			if err != nil {
 				return nil, err
 			}
 			if labelMask != "" {
 				labelMasks = append(labelMasks, labelMask)
+			}
+			if shared {
+				if !shaft.last {
+					continue // Finish the writer with the complete masked group.
+				}
+				writer.buf.WriteString("</g>")
 			}
 		} else if s, is := obj.(d2target.Shape); is {
 			labelMask, err := drawShape(writer, appendixItemBuf, diagramHash, isolatedDiagramHash, s, sketch, inlineTheme, markdown)

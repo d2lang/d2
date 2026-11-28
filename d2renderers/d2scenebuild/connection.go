@@ -7,6 +7,8 @@ import (
 
 	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/d2themes"
+	"github.com/d2lang/d2/lib/color"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/svg"
 )
@@ -25,7 +27,42 @@ type connectionPathSegment struct {
 	command d2scene.PathCommand
 }
 
-func (b *builder) buildConnection(connection d2target.Connection, crossingMask *d2scene.Mask) (*d2scene.Node, error) {
+// A missing entry leaves the original shaft in place. Each group stores its
+// combined path at the first paint position and an empty path at later ones.
+func (b *builder) sharedShaftCommands(crossings [][]d2target.ConnectionGap) map[int][]d2scene.PathCommand {
+	if b.options.Sketch {
+		return nil
+	}
+	connections := b.diagram.Connections
+	groups := d2target.SharedShaftGroups(connections, b.idToShape, func(i int) bool {
+		stroke := connections[i].Stroke
+		return len(crossings[i]) == 0 && (!color.IsThemeColor(stroke) || color.IsOpaqueLiteral(d2themes.ResolveThemeColor(b.theme, stroke)))
+	})
+	if len(groups) == 0 {
+		return nil
+	}
+	paths := make(map[int][]d2scene.PathCommand)
+	for first, group := range groups {
+		for _, cmd := range d2target.SharedShaftPath(connections, b.idToShape, group) {
+			var op d2scene.PathCommand
+			switch cmd.Kind {
+			case 'M':
+				op = d2scene.MoveTo(cmd.End.X, cmd.End.Y)
+			case 'L':
+				op = d2scene.LineTo(cmd.End.X, cmd.End.Y)
+			case 'C', 'S':
+				op = d2scene.CubicTo(cmd.Control1.X, cmd.Control1.Y, cmd.Control2.X, cmd.Control2.Y, cmd.End.X, cmd.End.Y)
+			}
+			paths[first] = append(paths[first], op)
+		}
+		for _, i := range group[1:] {
+			paths[i] = []d2scene.PathCommand{}
+		}
+	}
+	return paths
+}
+
+func (b *builder) buildConnection(connection d2target.Connection, crossingMask *d2scene.Mask, sharedCommands []d2scene.PathCommand) (*d2scene.Node, error) {
 	strokePaint, err := b.paint(connection.Stroke, fmt.Sprintf("connection %q stroke", connection.ID))
 	if err != nil {
 		return nil, err
@@ -117,8 +154,15 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 			geometryChildren = append(geometryChildren, dstArrowNode)
 		}
 	} else {
-		pathNode := animatedConnectionPathNode(connection.ID+":path", path, forwardTrack, crossingMask)
-		geometryChildren = append(geometryChildren, pathNode)
+		// A non-nil override is the shared shaft's geometry for this paint
+		// position. Other members keep their own arrowheads and metadata.
+		if sharedCommands != nil {
+			path.Commands = sharedCommands
+		}
+		if len(path.Commands) != 0 {
+			pathNode := animatedConnectionPathNode(connection.ID+":path", path, forwardTrack, crossingMask)
+			geometryChildren = append(geometryChildren, pathNode)
+		}
 		if srcArrowNode != nil {
 			geometryChildren = append(geometryChildren, srcArrowNode)
 		}

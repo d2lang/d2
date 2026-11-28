@@ -26,6 +26,12 @@ func ParseRGBA(raw string) (color.NRGBA, bool) {
 	return color.NRGBA{R: r, G: g, B: b, A: a}, true
 }
 
+// IsOpaqueLiteral reports whether a CSS color literal has full alpha.
+func IsOpaqueLiteral(raw string) bool {
+	parsed, err := csscolorparser.Parse(raw)
+	return err == nil && parsed.A == 1
+}
+
 // InterpolateHex mixes sRGB channels with premultiplied alpha. Fading from transparent to a
 // color increases its opacity without darkening it along the way.
 func InterpolateHex(from, to color.NRGBA, fraction float64) string {
