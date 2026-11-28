@@ -264,8 +264,10 @@ func overlayPatternNode(base *d2scene.Node, pattern *builtinPattern, fallbackID 
 	return overlay, nil
 }
 
-func (b *builder) interleavePattern(nodes []*d2scene.Node, pattern *builtinPattern, idPrefix string, eligible func(*d2scene.Node) bool) ([]*d2scene.Node, error) {
-	if pattern == nil {
+// Keep every primitive's fill, residual outline and pattern at its original
+// position in the object, including the individually filled parts of a page.
+func (b *builder) interleaveShapePaint(nodes []*d2scene.Node, borders d2target.ShapeBorderPlan, pattern *builtinPattern, idPrefix string, eligible func(*d2scene.Node) bool) ([]*d2scene.Node, error) {
+	if pattern == nil && len(borders) == 0 {
 		return nodes, nil
 	}
 	output := make([]*d2scene.Node, 0, len(nodes)*2)
@@ -274,7 +276,16 @@ func (b *builder) interleavePattern(nodes []*d2scene.Node, pattern *builtinPatte
 			return nil, err
 		}
 		output = append(output, node)
-		if eligible != nil && !eligible(node) {
+		if outline, ok := borders[index]; ok {
+			border, err := splitShapeBorder(node, outline.Path)
+			if err != nil {
+				return nil, err
+			}
+			if border != nil {
+				output = append(output, border)
+			}
+		}
+		if pattern == nil || (eligible != nil && !eligible(node)) {
 			continue
 		}
 		overlay, err := overlayPatternNode(node, pattern, fmt.Sprintf("%s:fill-pattern:%d", idPrefix, index))

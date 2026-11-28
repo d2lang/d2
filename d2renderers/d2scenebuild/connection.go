@@ -7,8 +7,6 @@ import (
 
 	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/d2themes"
-	"github.com/d2lang/d2/lib/color"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/svg"
 )
@@ -29,15 +27,9 @@ type connectionPathSegment struct {
 
 // A missing entry leaves the original shaft in place. Each group stores its
 // combined path at the first paint position and an empty path at later ones.
-func (b *builder) sharedShaftCommands(crossings [][]d2target.ConnectionGap) map[int][]d2scene.PathCommand {
-	if b.options.Sketch {
-		return nil
-	}
+func (b *builder) sharedShaftCommands(eligible func(int) bool) map[int][]d2scene.PathCommand {
 	connections := b.diagram.Connections
-	groups := d2target.SharedShaftGroups(connections, b.idToShape, func(i int) bool {
-		stroke := connections[i].Stroke
-		return len(crossings[i]) == 0 && (!color.IsThemeColor(stroke) || color.IsOpaqueLiteral(d2themes.ResolveThemeColor(b.theme, stroke)))
-	})
+	groups := d2target.SharedShaftGroups(connections, b.idToShape, eligible)
 	if len(groups) == 0 {
 		return nil
 	}

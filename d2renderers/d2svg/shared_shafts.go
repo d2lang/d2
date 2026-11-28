@@ -17,18 +17,7 @@ type sharedShaft struct {
 
 func sharedShaftPaths(connections []d2target.Connection, shapes map[string]d2target.Shape, crossings map[int]crossingEffect, themes []d2themes.Theme) map[int]sharedShaft {
 	groups := d2target.SharedShaftGroups(connections, shapes, func(i int) bool {
-		if crossings[i].id != "" {
-			return false
-		}
-		stroke := connections[i].Stroke
-		if color.IsThemeColor(stroke) {
-			for _, theme := range themes {
-				if !color.IsOpaqueLiteral(d2themes.ResolveThemeColor(theme, stroke)) {
-					return false
-				}
-			}
-		}
-		return true
+		return crossings[i].id == "" && d2themes.OpaqueStrokeIn(connections[i].Stroke, themes...)
 	})
 	if len(groups) == 0 {
 		return nil

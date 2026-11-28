@@ -528,6 +528,39 @@ async function checkLayerRoute(page) {
   await page.emulateMedia({ reducedMotion: "no-preference" });
 }
 
+// The end-to-end fixture has two filled grid cells and one shared border.
+// Remove the upper cell's stroke to get an independent single-stroke reference.
+async function checkSharedBorder(page) {
+  const svg = await readFile(new URL(
+    "../../../../e2etests/testdata/regression/shared_shape_border/tala/sketch.exp.svg", import.meta.url
+  ), "utf8");
+  const [actual, single] = await page.evaluate(async (svg) => {
+    const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+    const { x, y, width, height } = doc.querySelector("svg.d2-svg").viewBox.baseVal;
+    const cell = doc.querySelector("g.shape rect");
+    const cx = cell.x.baseVal.value + cell.width.baseVal.value / 2 - x;
+    const cy = cell.y.baseVal.value + cell.height.baseVal.value - y;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    async function sample() {
+      const image = new Image();
+      image.src = "data:image/svg+xml;charset=utf-8," +
+        encodeURIComponent(new XMLSerializer().serializeToString(doc));
+      await image.decode();
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(image, 0, 0, width, height);
+      return Array.from(ctx.getImageData(cx, cy - 1, 1, 2).data);
+    }
+    const actual = await sample();
+    for (const element of cell.parentElement.children) element.style.strokeOpacity = 0;
+    return [actual, await sample()];
+  }, svg);
+  assert.ok(single[0] > 16 && single[0] < 255, "sample must fall on an antialiased edge");
+  assert.deepEqual(actual, single, "the shared border must match one stroke");
+}
+
 for (const engine of [chromium, webkit]) {
   test(engine.name() + " " + mode + " board playback", { timeout: 120_000 }, async (t) => {
     const browser = await engine.launch();
@@ -585,6 +618,7 @@ for (const engine of [chromium, webkit]) {
         });
       }
     }
+    await checkSharedBorder(page);
     await page.goto(origin + "/playback.svg");
     await checkBoundary(page);
     await page.goto(origin + "/fractional-motion.svg");

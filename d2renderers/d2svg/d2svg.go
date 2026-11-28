@@ -281,6 +281,14 @@ func fitLegend(left, top, width, height, pad int, tl, br d2target.Point, legendH
 }
 
 func RenderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash string, theme *d2themes.Theme) error {
+	var themes []d2themes.Theme
+	if UsesDefaultStylesheet() && theme != nil {
+		themes = []d2themes.Theme{*theme}
+	}
+	return renderLegend(buf, diagram, diagramHash, theme, themes)
+}
+
+func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash string, theme *d2themes.Theme, shareThemes []d2themes.Theme) error {
 	if !hasLegend(diagram) {
 		return nil
 	}
@@ -304,7 +312,7 @@ func RenderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 	legendY := legendY(tl, br, totalHeight)
 
 	legendEl := d2themes.NewThemableElement("rect", theme)
-	legendEl.Fill = "#F7F7FA"
+	legendEl.Fill = "#ffffff"
 	legendEl.Stroke = "#DEE1EB"
 	legendEl.Style = "stroke-width: 1px; filter: drop-shadow(0px 2px 3px rgba(0, 0, 0, 0.1))"
 	legendEl.X = float64(legendX)
@@ -312,10 +320,7 @@ func RenderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 	legendEl.Width = float64(legendWidth)
 	legendEl.Height = float64(totalHeight)
 	legendEl.Rx = 4
-	// The shadow is drawn under the same rect filled white.
-	fmt.Fprint(buf, legendEl.Render())
-	legendEl.Fill = "#ffffff"
-	legendEl.Style = "stroke-width: 1px"
+	// The filter generates a shadow from this same panel's source alpha.
 	fmt.Fprint(buf, legendEl.Render())
 
 	legendLabel := "Legend"
@@ -345,7 +350,7 @@ func RenderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 		if s.Label == "" {
 			continue
 		}
-		shapeIcon, err := renderLegendShapeIcon(s, iconX, currentY, diagramHash, theme)
+		shapeIcon, err := renderLegendShapeIcon(s, iconX, currentY, diagramHash, theme, shareThemes)
 		if err != nil {
 			return err
 		}
@@ -382,7 +387,7 @@ func RenderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 	return nil
 }
 
-func renderLegendShapeIcon(s d2target.Shape, x, y int, diagramHash string, theme *d2themes.Theme) (string, error) {
+func renderLegendShapeIcon(s d2target.Shape, x, y int, diagramHash string, theme *d2themes.Theme, shareThemes []d2themes.Theme) (string, error) {
 	iconShape := s
 	iconShape.MotionOffset = nil
 	const sizeFactor = 5
@@ -396,7 +401,15 @@ func renderLegendShapeIcon(s d2target.Shape, x, y int, diagramHash string, theme
 	finalBuf := &bytes.Buffer{}
 	fmt.Fprintf(finalBuf, `<g transform="translate(%d, %d) scale(%s)">`,
 		x, y, svg.FormatFloat(1.0/sizeFactor))
-	_, err := drawShape(&objectWriter{buf: buf}, appendixBuf, diagramHash, diagramHash, iconShape, false, theme, newMarkdownRenderer(nil, nil, theme))
+	var border d2target.ShapeBorderPlan
+	if len(shareThemes) != 0 {
+		_, stroke := d2themes.ShapeTheme(iconShape)
+		if d2themes.OpaqueStrokeIn(stroke, shareThemes...) {
+			border = d2target.SharedShapeBorders([]d2target.Shape{iconShape}, nil, nil)[iconShape.ID]
+		}
+	}
+	writer := &objectWriter{buf: buf, sharedStrokeThemes: shareThemes}
+	_, err := drawShape(writer, appendixBuf, diagramHash, diagramHash, iconShape, border, false, theme, newMarkdownRenderer(nil, nil, theme))
 	if err != nil {
 		return "", err
 	}
@@ -1198,23 +1211,19 @@ func renderArrowheadLabel(connection d2target.Connection, text string, isDst boo
 	return textEl.Render()
 }
 
-func drawOval(writer *objectWriter, tl *geo.Point, width, height float64, fill, fillPattern, stroke, style string, inlineTheme *d2themes.Theme) {
-	el := d2themes.NewThemableElement("ellipse", inlineTheme)
-	el.Rx = width / 2
-	el.Ry = height / 2
-	el.Cx = tl.X + el.Rx
-	el.Cy = tl.Y + el.Ry
-	el.Fill, el.Stroke = fill, stroke
-	el.FillPattern = fillPattern
-	el.ClassName = "shape"
-	el.Style = style
-	writer.element(el)
-}
-
-func drawDoubleOval(writer *objectWriter, tl *geo.Point, width, height float64, fill, fillStroke, stroke, style string, inlineTheme *d2themes.Theme) {
-	var innerTL *geo.Point = tl.AddVector(geo.NewVector(d2target.INNER_BORDER_OFFSET, d2target.INNER_BORDER_OFFSET))
-	drawOval(writer, tl, width, height, fill, fillStroke, stroke, style, inlineTheme)
-	drawOval(writer, innerTL, width-10, height-10, fill, "", stroke, style, inlineTheme)
+func drawOval(writer *objectWriter, tl *geo.Point, width, height float64, fill, fillPattern, stroke, style string, double bool, border d2target.ShapeBorder, theme *d2themes.Theme) {
+	el := d2themes.NewThemableElement("ellipse", theme)
+	el.Rx, el.Ry = width/2, height/2
+	el.Cx, el.Cy = tl.X+el.Rx, tl.Y+el.Ry
+	el.Fill, el.Stroke, el.FillPattern = fill, stroke, fillPattern
+	el.ClassName, el.Style = "shape", style
+	writer.borderedShape(el, border, nil, "", theme)
+	if double {
+		el.Rx -= d2target.INNER_BORDER_OFFSET
+		el.Ry -= d2target.INNER_BORDER_OFFSET
+		el.FillPattern = ""
+		writer.element(el)
+	}
 }
 
 func defineGradient(writer io.Writer, gradient color.Gradient, defined map[string]struct{}) {
@@ -1410,7 +1419,7 @@ func borderMaskID(shape d2target.Shape, hash string) string {
 	return hash
 }
 
-func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, resourceHash string, targetShape d2target.Shape, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, err error) {
+func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, resourceHash string, targetShape d2target.Shape, borders d2target.ShapeBorderPlan, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, err error) {
 	closingTag := "</g>"
 	if c := targetShape.MotionClip; c != nil {
 		openMotionViewport(writer, c)
@@ -1496,9 +1505,9 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 				return "", err
 			}
 		} else if isClass {
-			drawClass(writer, resourceHash, targetShape, inlineTheme)
+			drawClass(writer, resourceHash, targetShape, borders[0], inlineTheme)
 		} else {
-			drawTable(writer, resourceHash, targetShape, inlineTheme)
+			drawTable(writer, resourceHash, targetShape, borders[0], inlineTheme)
 		}
 		err := addAppendixItems(appendixWriter, diagramHash, targetShape, s, markdown)
 		if err != nil {
@@ -1508,19 +1517,19 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 		writer.buf.WriteString(closingTag)
 		return labelMask, nil
 	case d2target.ShapeOval:
-		draw, sketchOval := drawOval, d2sketch.Oval
+		sketchOval := d2sketch.Oval
 		if targetShape.DoubleBorder {
-			draw, sketchOval = drawDoubleOval, d2sketch.DoubleOval
+			sketchOval = d2sketch.DoubleOval
 		}
 		if targetShape.Multiple {
-			draw(writer, multipleTL, width, height, fill, "", stroke, style, inlineTheme)
+			drawOval(writer, multipleTL, width, height, fill, "", stroke, style, targetShape.DoubleBorder, d2target.ShapeBorder{}, inlineTheme)
 		}
 		if sketch {
 			if err := writer.sketch(sketchOval(targetShape, maskHash)); err != nil {
 				return "", err
 			}
 		} else {
-			draw(writer, tl, width, height, fill, targetShape.FillPattern, stroke, style, inlineTheme)
+			drawOval(writer, tl, width, height, fill, targetShape.FillPattern, stroke, style, targetShape.DoubleBorder, borders[0], inlineTheme)
 		}
 
 	case d2target.ShapeImage:
@@ -1608,7 +1617,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 		if !double && borderLabelMask {
 			el.SetMaskID(svg.LiteralID(maskHash))
 		}
-		writer.element(el)
+		writer.borderedShape(el, borders[0], &targetShape, resourceHash, inlineTheme)
 		if double {
 			writer.element(rect(0, 0, d2target.INNER_BORDER_OFFSET, "transparent", ""))
 		}
@@ -1639,7 +1648,11 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 		if borderLabelMask {
 			el.SetMaskID(svg.LiteralID(maskHash))
 		}
-		writer.paths(el, s.GetSVGPathData())
+		for i, d := range s.GetSVGPathData() {
+			// Each contour keeps its own fill and overlay in the original order.
+			el.D = d
+			writer.borderedShape(el, borders[i], nil, "", inlineTheme)
+		}
 	}
 
 	// // to examine shape's innerBox
@@ -2382,8 +2395,11 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	viewport := crossingViewport{left, top, w, h}
 	effects := viewport.planCrossings(isolatedDiagramHash, crossings, diagram, opts.MasterID != "")
 	var shafts map[int]sharedShaft
+	var borders map[string]d2target.ShapeBorderPlan
 	if !sketch && opts.MasterID == "" && UsesDefaultStylesheet() {
+		writer.sharedStrokeThemes = themes
 		shafts = sharedShaftPaths(diagram.Connections, idToShape, effects, themes)
+		borders = sharedShapeBorders(diagram, effects, themes)
 	}
 
 	sortObjects(allObjects)
@@ -2423,7 +2439,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 				writer.buf.WriteString("</g>")
 			}
 		} else if s, is := obj.(d2target.Shape); is {
-			labelMask, err := drawShape(writer, appendixItemBuf, diagramHash, isolatedDiagramHash, s, sketch, inlineTheme, markdown)
+			labelMask, err := drawShape(writer, appendixItemBuf, diagramHash, isolatedDiagramHash, s, borders[s.ID], sketch, inlineTheme, markdown)
 			if err != nil {
 				return nil, err
 			} else if labelMask != "" {
@@ -2449,7 +2465,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 
 	if hasLegend(diagram) {
 		legendBuf := &bytes.Buffer{}
-		err := RenderLegend(legendBuf, diagram, diagramHash, inlineTheme)
+		err := renderLegend(legendBuf, diagram, diagramHash, inlineTheme, writer.sharedStrokeThemes)
 		if err != nil {
 			return nil, err
 		}

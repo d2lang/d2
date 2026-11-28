@@ -223,12 +223,16 @@ func (lines shaftLines) add(start geo.Point, cmd ConnectionPathCommand, index in
 // Each set of overlapping intervals has one owner. Touching at a single
 // point does not qualify. Stable ties keep the first coincident segment.
 func (lines shaftLines) overlaps(visit func(shaftLine, shaftSpan, shaftSpan)) {
+	lines.eachRepeatedLine(func(line shaftLine, spans []shaftSpan) { sweepShaftLine(line, spans, visit) })
+}
+
+func (lines shaftLines) eachRepeatedLine(visit func(shaftLine, []shaftSpan)) {
 	for line, spans := range lines {
 		if len(spans) < 2 {
 			continue
 		}
 		if line.axis != 'd' {
-			sweepShaftLine(line, spans, visit)
+			visit(line, spans)
 			continue
 		}
 		// A shared rounded slope alone cannot prove collinearity.
@@ -239,7 +243,7 @@ func (lines shaftLines) overlaps(visit func(shaftLine, shaftSpan, shaftSpan)) {
 		}
 		for _, same := range exact {
 			if len(same) > 1 {
-				sweepShaftLine(line, same, visit)
+				visit(line, same)
 			}
 		}
 	}

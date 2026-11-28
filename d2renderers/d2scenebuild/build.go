@@ -656,7 +656,7 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 	}
 	b.connectionMask = connectionMask
 	crossings := d2target.ConnectionCrossings(b.diagram.Connections, b.idToShape, b.options.Sketch, d2themes.PaintVisibleIn(b.theme))
-	sharedShafts := b.sharedShaftCommands(crossings)
+	sharedShafts, sharedBorders := b.sharedStrokes(crossings)
 
 	objects := make([]diagramObject, 0, len(b.diagram.Shapes)+len(b.diagram.Connections))
 	for i, targetShape := range b.diagram.Shapes {
@@ -694,7 +694,7 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 		if object.shape != nil {
 			shape, clip = object.shape, object.shape.MotionClip
 			firstLink := len(b.links)
-			node, err = b.buildShape(*object.shape)
+			node, err = b.buildShape(*shape, sharedBorders[shape.ID])
 			if offset := shape.MotionOffset; offset != nil {
 				// Rich labels can add separate link regions while building their artwork.
 				for i := firstLink; i < len(b.links); i++ {
@@ -882,7 +882,7 @@ type diagramObject struct {
 	order       int
 }
 
-func (b *builder) buildShape(targetShape d2target.Shape) (*d2scene.Node, error) {
+func (b *builder) buildShape(targetShape d2target.Shape, borders d2target.ShapeBorderPlan) (*d2scene.Node, error) {
 	fillValue, strokeValue := d2themes.ShapeTheme(targetShape)
 	fill, err := b.paint(fillValue, fmt.Sprintf("shape %q fill", targetShape.ID))
 	if err != nil {
@@ -934,7 +934,7 @@ func (b *builder) buildShape(targetShape d2target.Shape) (*d2scene.Node, error) 
 			if err != nil {
 				return nil, fmt.Errorf("scene: shape %q fill pattern: %w", targetShape.ID, err)
 			}
-			children, err = b.interleavePattern(children, pattern, targetShape.ID, structuredPatternNode(targetShape.ID))
+			children, err = b.interleaveShapePaint(children, borders, pattern, targetShape.ID, structuredPatternNode(targetShape.ID))
 			if err != nil {
 				return nil, err
 			}
@@ -972,7 +972,7 @@ func (b *builder) buildShape(targetShape d2target.Shape) (*d2scene.Node, error) 
 			if err != nil {
 				return nil, fmt.Errorf("scene: shape %q fill pattern: %w", targetShape.ID, err)
 			}
-			effectNodes, err = b.interleavePattern(effectNodes, pattern, targetShape.ID, effectPatternNode(targetShape))
+			effectNodes, err = b.interleaveShapePaint(effectNodes, nil, pattern, targetShape.ID, effectPatternNode(targetShape))
 			if err != nil {
 				return nil, err
 			}
@@ -993,7 +993,7 @@ func (b *builder) buildShape(targetShape d2target.Shape) (*d2scene.Node, error) 
 			if err != nil {
 				return nil, fmt.Errorf("scene: shape %q fill pattern: %w", targetShape.ID, err)
 			}
-			outlineNodes, err = b.interleavePattern(outlineNodes, pattern, targetShape.ID, ordinaryPatternNode)
+			outlineNodes, err = b.interleaveShapePaint(outlineNodes, borders, pattern, targetShape.ID, ordinaryPatternNode)
 			if err != nil {
 				return nil, err
 			}

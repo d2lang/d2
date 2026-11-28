@@ -38,10 +38,10 @@ func TestBuildLegendPreservesEmptyItemAndSeparatorQuirks(t *testing.T) {
 		t.Fatalf("all-empty legend expanded viewbox: %+v != %+v", withEmpty.ViewBox, without.ViewBox)
 	}
 	legend := withEmpty.Root.Children[len(withEmpty.Root.Children)-1]
-	if got := childIDs(legend.Children); !equalStrings(got, []string{"legend:shadow", "legend:panel", "legend:title"}) {
+	if got := childIDs(legend.Children); !equalStrings(got, []string{"legend:panel", "legend:title"}) {
 		t.Fatalf("all-empty legend children = %q", got)
 	}
-	panel := legend.Children[1].Primitive.(d2scene.Rect)
+	panel := legend.Children[0].Primitive.(d2scene.Rect)
 	if panel.Box.Width != 84 || panel.Box.Height != 73 {
 		t.Fatalf("all-empty legend box = %+v, want 84x73", panel.Box)
 	}
@@ -90,7 +90,7 @@ func TestBuildLegendRendersThemeAndOpacity(t *testing.T) {
 		t.Fatal(err)
 	}
 	legend := document.Root.Children[len(document.Root.Children)-1]
-	panel := legend.Children[1].Primitive.(d2scene.Rect).Box
+	panel := legend.Children[0].Primitive.(d2scene.Rect).Box
 	shapeWrapper := findSceneNode(t, legend, "legend:shape:0")
 	center := shapeWrapper.Transform.Point(d2scene.Point{X: 60, Y: 60})
 	iconPixel := frame.NRGBAAt(int(center.X-document.ViewBox.X), int(center.Y-document.ViewBox.Y))
