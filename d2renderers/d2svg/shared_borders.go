@@ -36,7 +36,9 @@ func (w *objectWriter) borderedShape(body *d2themes.ThemableElement, plan d2targ
 	fill.FillPattern = ""
 	fill.AddAttributes(svg.Attr("stroke-opacity", "0"))
 	w.element(fill)
-	if len(plan.Path) != 0 {
+	if plan.Strip != nil {
+		w.rectBorderStrip(body, plan.Strip, theme)
+	} else if len(plan.Path) != 0 {
 		var border *d2themes.ThemableElement
 		// Leave room for the antialias fringe on both sides of the stroke.
 		// On thin boxes the explicit path keeps the opposite border intact.
@@ -57,6 +59,31 @@ func (w *objectWriter) borderedShape(body *d2themes.ThemableElement, plan d2targ
 	}
 	if overlay != nil {
 		w.element(overlay)
+	}
+}
+
+// The cells retain their individual fills and hit targets. Paint their full
+// outside contour first so the sides remain continuous through each T-junction.
+func (w *objectWriter) rectBorderStrip(body *d2themes.ThemableElement, strip *d2target.RectBorderStrip, theme *d2themes.Theme) {
+	frame := d2themes.NewThemableElement("rect", theme)
+	frame.X, frame.Y = float64(strip.X), float64(strip.Y)
+	frame.Width, frame.Height = float64(strip.Width), float64(strip.Height)
+	frame.Stroke, frame.Style, frame.Fill = body.Stroke, body.Style, color.None
+	frame.AddAttributes(svg.Attr("pointer-events", "none"))
+	w.element(frame)
+
+	line := d2themes.NewThemableElement("line", theme)
+	line.Stroke, line.Style = body.Stroke, body.Style
+	line.AddAttributes(svg.Attr("pointer-events", "none"))
+	for _, y := range strip.Horizontal {
+		line.X1, line.X2 = frame.X, frame.X+frame.Width
+		line.Y1, line.Y2 = float64(y), float64(y)
+		w.element(line)
+	}
+	for _, x := range strip.Vertical {
+		line.X1, line.X2 = float64(x), float64(x)
+		line.Y1, line.Y2 = frame.Y, frame.Y+frame.Height
+		w.element(line)
 	}
 }
 

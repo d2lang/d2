@@ -22,6 +22,15 @@ type ShapeBorder struct {
 	// RectCuts lets SVG keep a rectangle's native corner rasterization.
 	// Each cut follows the shape's original centerline.
 	RectCuts []BorderCut
+	// Strip replaces the borders of adjoining cells at the last cell's paint position.
+	Strip *RectBorderStrip
+}
+
+// RectBorderStrip paints its outer rectangle followed by one stroke at each
+// divider. Horizontal coordinates are y positions, vertical coordinates are x.
+type RectBorderStrip struct {
+	X, Y, Width, Height  int
+	Horizontal, Vertical []int
 }
 
 // BorderCut is a covered stretch of the original rectangle outline.
@@ -87,6 +96,7 @@ func SharedShapeBorders(shapes []Shape, eligible func(int) bool, covering []Conn
 			}
 			if end-start > 1 || len(wires) != 0 || multipartBorder(s.Type) {
 				planBorderRun(out, shapes, order[start:end], wires, byID)
+				planRectStrips(out, shapes, order[start:end])
 			}
 		}
 		start = end

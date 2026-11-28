@@ -56,6 +56,79 @@ func TestSharedShapeBorderPixels(t *testing.T) {
 	}
 }
 
+func TestSharedGridBorderJunctions(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		stepX     int
+		stepY     int
+		perimeter d2scene.Box
+		dividers  []d2scene.PathCommand
+	}{
+		{"rows", 0, 40, d2scene.Box{X: 10, Y: 10, Width: 120, Height: 80}, []d2scene.PathCommand{
+			d2scene.MoveTo(10, 50), d2scene.LineTo(130, 50),
+		}},
+		{"columns", 120, 0, d2scene.Box{X: 10, Y: 10, Width: 240, Height: 40}, []d2scene.PathCommand{
+			d2scene.MoveTo(130, 10), d2scene.LineTo(130, 50),
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := d2target.NewDiagram()
+			a := effectTestShape("a", d2target.ShapeRectangle, 10, 10, 120, 40)
+			a.Fill, a.Stroke, a.StrokeWidth = "#fff", "#101010", 1
+			b := a
+			b.ID, b.Fill = "b", "#bedaff"
+			b.Pos.X += tc.stepX
+			b.Pos.Y += tc.stepY
+			d.Shapes = []d2target.Shape{a, b}
+			ctx := context.Background()
+			pad := int64(4)
+			got, err := Build(ctx, d, Options{Pad: &pad})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Keep the authored fills. Supply the perimeter and dividers as a separate,
+			// independent reference so every T junction and both ends are checked.
+			for i := range d.Shapes {
+				d.Shapes[i].Stroke = "transparent"
+			}
+			want, err := Build(ctx, d, Options{Pad: &pad})
+			if err != nil {
+				t.Fatal(err)
+			}
+			stroke := &d2scene.Stroke{
+				Paint: d2scene.SolidPaint{Color: color.NRGBA{R: 16, G: 16, B: 16, A: 255}},
+				Width: 1, Cap: d2scene.CapButt, Join: d2scene.JoinRound, MiterLimit: 4,
+			}
+			want.Root.Children = append(want.Root.Children,
+				d2scene.NewNode(d2scene.Rect{Box: tc.perimeter, Stroke: stroke}),
+				d2scene.NewNode(d2scene.Path{Commands: tc.dividers, Stroke: stroke}),
+			)
+			for _, scale := range []float64{0.75, 1, 1.25, 2} {
+				options := shapeEffectFrameOptions()
+				options.Scale = scale
+				grid, err := d2raster.Render(ctx, got, options)
+				if err != nil {
+					t.Fatal(err)
+				}
+				reference, err := d2raster.Render(ctx, want, options)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if grid.Bounds() != reference.Bounds() {
+					t.Fatalf("grid bounds %v, reference %v", grid.Bounds(), reference.Bounds())
+				}
+				for y := 0; y < grid.Bounds().Dy(); y++ {
+					for x := 0; x < grid.Bounds().Dx(); x++ {
+						if actual, expected := grid.NRGBAAt(x, y), reference.NRGBAAt(x, y); actual != expected {
+							t.Fatalf("scale %g pixel (%d,%d) = %v, single stroke per grid line = %v", scale, x, y, actual, expected)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestSharedCurvedAndDiagonalBorderPixels(t *testing.T) {
 	for _, shapeType := range []string{d2target.ShapeOval, d2target.ShapeParallelogram} {
 		t.Run(shapeType, func(t *testing.T) {

@@ -277,13 +277,11 @@ func (b *builder) interleaveShapePaint(nodes []*d2scene.Node, borders d2target.S
 		}
 		output = append(output, node)
 		if outline, ok := borders[index]; ok {
-			border, err := splitShapeBorder(node, outline.Path)
+			border, err := splitShapeBorder(node, outline)
 			if err != nil {
 				return nil, err
 			}
-			if border != nil {
-				output = append(output, border)
-			}
+			output = append(output, border...)
 		}
 		if pattern == nil || (eligible != nil && !eligible(node)) {
 			continue

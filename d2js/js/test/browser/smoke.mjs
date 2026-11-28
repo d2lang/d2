@@ -528,37 +528,80 @@ async function checkLayerRoute(page) {
   await page.emulateMedia({ reducedMotion: "no-preference" });
 }
 
-// The end-to-end fixture has two filled grid cells and one shared border.
-// Remove the upper cell's stroke to get an independent single-stroke reference.
+// Compare the two-cell SVG with an independently drawn frame and divider.
+// Crops include the middle and both T junctions at multiple subpixel phases.
 async function checkSharedBorder(page) {
   const svg = await readFile(new URL(
     "../../../../e2etests/testdata/regression/shared_shape_border/tala/sketch.exp.svg", import.meta.url
   ), "utf8");
-  const [actual, single] = await page.evaluate(async (svg) => {
-    const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
-    const { x, y, width, height } = doc.querySelector("svg.d2-svg").viewBox.baseVal;
-    const cell = doc.querySelector("g.shape rect");
-    const cx = cell.x.baseVal.value + cell.width.baseVal.value / 2 - x;
-    const cy = cell.y.baseVal.value + cell.height.baseVal.value - y;
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    async function sample() {
+  const diffs = await page.evaluate(async (source) => {
+    const doc = new DOMParser().parseFromString(source, "image/svg+xml");
+    const board = doc.querySelector("svg.d2-svg");
+    const { x, y, width, height } = board.viewBox.baseVal;
+    const cells = [...board.querySelectorAll("g.shape")].map(group => group.querySelector("rect"));
+    const [top, bottom] = cells.map(cell => ({
+      x: cell.x.baseVal.value, y: cell.y.baseVal.value,
+      width: cell.width.baseVal.value, height: cell.height.baseVal.value,
+    }));
+    const color = cells[0].getAttribute("stroke");
+    const reference = doc.cloneNode(true);
+    const refBoard = reference.querySelector("svg.d2-svg");
+    for (const group of refBoard.querySelectorAll("g.shape")) {
+      const fill = group.querySelector("rect");
+      fill.setAttribute("stroke-opacity", "0");
+      group.replaceChildren(fill);
+    }
+    const geometry = reference.createElementNS("http://www.w3.org/2000/svg", "g");
+    geometry.setAttribute("class", "shape");
+    refBoard.append(geometry);
+    function outline(tag, attributes) {
+      const el = reference.createElementNS("http://www.w3.org/2000/svg", tag);
+      el.setAttribute("fill", "none");
+      el.setAttribute("stroke", color);
+      el.setAttribute("stroke-width", "1");
+      for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value);
+      geometry.append(el);
+    }
+    outline("rect", { x: top.x, y: top.y, width: top.width, height: top.height + bottom.height });
+    outline("line", { x1: top.x, x2: top.x + top.width, y1: bottom.y, y2: bottom.y });
+    async function load(xml) {
       const image = new Image();
       image.src = "data:image/svg+xml;charset=utf-8," +
-        encodeURIComponent(new XMLSerializer().serializeToString(doc));
+        encodeURIComponent(new XMLSerializer().serializeToString(xml));
       await image.decode();
-      ctx.clearRect(0, 0, width, height);
-      ctx.drawImage(image, 0, 0, width, height);
-      return Array.from(ctx.getImageData(cx, cy - 1, 1, 2).data);
+      return image;
     }
-    const actual = await sample();
-    for (const element of cell.parentElement.children) element.style.strokeOpacity = 0;
-    return [actual, await sample()];
+    const images = await Promise.all([load(doc), load(reference)]);
+    const results = [];
+    for (const [scale, phase] of [[1, 0], [1, 0.375], [1.25, 0.25], [2, 0.5]]) {
+      const frames = images.map(image => {
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(width * scale) + 16;
+        canvas.height = Math.ceil(height * scale) + 16;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(image, 8 + phase, 8 + phase, width * scale, height * scale);
+        return ctx;
+      });
+      for (const [name, worldX] of [["left", top.x], ["middle", top.x + top.width / 2], ["right", top.x + top.width]]) {
+        const px = 8 + Math.floor((worldX - x) * scale + phase);
+        const py = 8 + Math.floor((bottom.y - y) * scale + phase);
+        const [actual, control] = frames.map(ctx => ctx.getImageData(px - 3, py - 4, 7, 9).data);
+        let max = 0, darkest = 255;
+        for (let i = 0; i < actual.length; i += 4) {
+          darkest = Math.min(darkest, control[i]);
+          max = Math.max(max, Math.abs(actual[i] - control[i]));
+        }
+        results.push({ name, scale, phase, max, darkest });
+      }
+    }
+    return results;
   }, svg);
-  assert.ok(single[0] > 16 && single[0] < 255, "sample must fall on an antialiased edge");
-  assert.deepEqual(actual, single, "the shared border must match one stroke");
+  for (const result of diffs) {
+    assert.ok(result.darkest < 200, "expected ink in control crop " + JSON.stringify(result));
+    assert.ok(result.max <= 1, "shared border differs from an uninterrupted frame " + JSON.stringify(result));
+  }
 }
 
 for (const engine of [chromium, webkit]) {

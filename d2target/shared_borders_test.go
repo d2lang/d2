@@ -72,7 +72,7 @@ func TestShapeBorderDuplicateIDs(t *testing.T) {
 		left := borderBox("left", 100, 0, 20, 20)
 		right := borderBox("right", 120, 0, 20, 20)
 		got := SharedShapeBorders([]Shape{ambiguous, ambiguous, left, right}, nil, nil)
-		if len(got) != 1 || got["left"][0].Path == nil {
+		if _, collided := got[id]; collided || got["left"][0].Path == nil {
 			t.Fatalf("duplicate ID %q affected other borders: %v", id, got)
 		}
 		// An unrelated shape sharing the ID in another layer cannot receive
@@ -212,5 +212,74 @@ func TestShapeBorderSelfRetraceBelongsToOnePaint(t *testing.T) {
 	assignBorderLine(shaftLine{axis: 'h'}, spans, pieces, changed)
 	if !changed[0] || changed[1] || len(pieces[0].visible) != 1 || len(pieces[1].visible) != 1 || pieces[0].visible[0].hi != p(3) || pieces[1].visible[0].hi != p(3) {
 		t.Fatalf("both traces must end at the later overlay: %v", pieces)
+	}
+}
+
+func TestRectBorderStrip(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		cells []Shape
+		want  RectBorderStrip
+	}{
+		{"row", []Shape{borderBox("a", -7, 2, 18, 30), borderBox("b", 11, 2, 25, 30), borderBox("c", 36, 2, 8, 30)}, RectBorderStrip{X: -7, Y: 2, Width: 51, Height: 30, Vertical: []int{11, 36}}},
+		{"column", []Shape{borderBox("a", 4, -10, 36, 22), borderBox("b", 4, 12, 36, 37)}, RectBorderStrip{X: 4, Y: -10, Width: 36, Height: 59, Horizontal: []int{12}}},
+		{"reverse", []Shape{borderBox("a", 4, 10, 36, 22), borderBox("b", 4, -27, 36, 37), borderBox("c", 4, -46, 36, 19)}, RectBorderStrip{X: 4, Y: -46, Width: 36, Height: 78, Horizontal: []int{10, -27}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := &tc.cells[0]
+			a.Label, a.LabelPosition, a.LabelWidth, a.LabelHeight = "A", "INSIDE_MIDDLE_CENTER", 8, 9
+			a.Link, a.Fill = "https://example.org/a", "red"
+			other := borderBox("unrelated", 600, 600, 10, 20)
+			got := SharedShapeBorders(append([]Shape{other}, tc.cells...), nil, nil)
+			for i, s := range tc.cells {
+				part, found := got[s.ID][0]
+				if !found || part.Path == nil || len(part.Path) != 0 || len(part.RectCuts) != 0 {
+					t.Fatalf("cell %s should retain only its fill: %+v", s.ID, part)
+				}
+				if i == len(tc.cells)-1 {
+					if !reflect.DeepEqual(part.Strip, &tc.want) {
+						t.Fatalf("outer border and dividers: got %+v, want %+v", part.Strip, tc.want)
+					}
+				} else if part.Strip != nil {
+					t.Fatalf("cell %s cannot paint the combined border: %+v", s.ID, part.Strip)
+				}
+			}
+			if _, ok := got[other.ID]; ok {
+				t.Fatalf("unrelated rectangle was included: %v", got)
+			}
+		})
+	}
+}
+
+func TestRectBorderStripPreservesOwnersAndContent(t *testing.T) {
+	a, b := borderBox("a", 0, 0, 20, 20), borderBox("b", 20, 0, 20, 20)
+	for _, tc := range []struct {
+		name   string
+		change func(*Shape)
+	}{
+		{"pattern", func(s *Shape) { s.FillPattern = "dots" }},
+		{"oversized label", func(s *Shape) {
+			s.Label, s.LabelPosition, s.LabelWidth, s.LabelHeight = "overflow", "INSIDE_MIDDLE_CENTER", 60, 14
+		}},
+		{"unmeasured label", func(s *Shape) { s.Label = "missing dimensions" }},
+		{"rounded corners", func(s *Shape) { s.BorderRadius = 2 }},
+		{"different levels", func(s *Shape) { s.Level = 2 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cell := a
+			tc.change(&cell)
+			got := SharedShapeBorders([]Shape{cell, b}, nil, nil)
+			for _, p := range got {
+				if p[0].Strip != nil {
+					t.Fatal("combined border changes paint order", p)
+				}
+			}
+		})
+	}
+	c := shaftWire(25, 0, 35, 0)
+	c.Stroke = a.Stroke
+	got := SharedShapeBorders([]Shape{a, b}, nil, []Connection{c})
+	if got[b.ID][0].Strip != nil || len(got[b.ID][0].RectCuts) == 0 || len(got[a.ID][0].RectCuts) == 0 {
+		t.Fatalf("shared route lost its coverage: %v", got)
 	}
 }

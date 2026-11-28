@@ -44,15 +44,45 @@ func TestSVGSharedShapeBorder(t *testing.T) {
 	}
 }
 
+func TestSVGContiguousRectangleStrips(t *testing.T) {
+	for _, vertical := range []bool{false, true} {
+		d := neighboringShapes()
+		a, b := &d.Shapes[0], &d.Shapes[1]
+		c := *b
+		c.ID, c.Fill = "c", "blue"
+		var frame, first, last string
+		if vertical {
+			b.Pos.X, b.Pos.Y, c.Pos.X, c.Pos.Y = 0, 30, 0, 60
+			frame = `rect[x="0"][y="0"][width="50"][height="90"]`
+			first, last = `line[x1="0"][x2="50"][y1="30"][y2="30"]`, `line[x1="0"][x2="50"][y1="60"][y2="60"]`
+		} else {
+			c.Pos.X = 100
+			frame = `rect[x="0"][y="0"][width="150"][height="30"]`
+			first, last = `line[y1="0"][y2="30"][x1="50"][x2="50"]`, `line[y1="0"][y2="30"][x1="100"][x2="100"]`
+		}
+		a.Label, a.LabelPosition, a.FontSize, a.LabelWidth, a.LabelHeight = "A", "INSIDE_MIDDLE_CENTER", 12, 9, 14
+		d.Shapes = append(d.Shapes, c)
+		doc := renderCrossingSVG(t, d, nil)
+		groups := doc.Find("g.shape")
+		if groups.Length() != 3 || groups.Find(`rect[stroke-opacity="0"]`).Length() != 3 || doc.Find("text").Text() != "A" {
+			t.Fatal("all three cells must retain their original fill, hit target, and label")
+		}
+		paints := groups.Eq(2).ChildrenFiltered(`[pointer-events="none"]`)
+		if paints.Length() != 3 || !paints.Eq(0).Is(frame) || !paints.Eq(1).Is(first) || !paints.Eq(2).Is(last) {
+			t.Fatal("expected one continuous outside border and two individual dividers after all cell fills")
+		}
+	}
+}
+
 func TestSVGSharedShapeBorderOnNarrowRectangle(t *testing.T) {
 	d := neighboringShapes()
-	d.Shapes[0].Width, d.Shapes[1].Pos.X = 1, 1
+	d.Shapes[0].Width, d.Shapes[1].Pos.X, d.Shapes[1].Height = 1, 1, 20
 	doc := renderCrossingSVG(t, d, nil)
 	path := doc.Find(`g.shape > path[pointer-events="none"]`)
 	if path.Length() != 1 {
 		t.Fatal("a narrow rectangle should retain its other three sides as explicit stroke geometry")
 	}
-	if d, _ := path.Attr("d"); d != "M 1 30 L 0 30 L 0 0 L 1 0" {
+	if d, _ := path.Attr("d"); d != "M 1 20 L 1 30 L 0 30 L 0 0 L 1 0" {
 		t.Fatalf("narrow border after removing its right edge = %q", d)
 	}
 }
