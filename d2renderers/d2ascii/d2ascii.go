@@ -86,7 +86,7 @@ func (a *ASCIIartist) GetBoundary(s d2target.Shape) (Point, Point) {
 
 	// Apply the same width adjustments as the drawing code
 	preserveWidth := hasConnectionsAtRightEdge(s, a.diagram.Connections, a.FW)
-	preserveHeight := hasConnectionsAtTopEdge(s, a.diagram.Connections, a.FH)
+	preserveHeight := preserveShapeHeight(s, a.diagram.Connections, a.FH)
 	if preserveWidth && s.Label != "" {
 		availableSpace := wC - utf8.RuneCountInString(s.Label)
 		if availableSpace >= asciishapes.MinLabelPadding && availableSpace%2 == 1 {
@@ -340,7 +340,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		log.Debug(ctx, "position adjusted", slog.Float64("originalX", float64(originalX)), slog.Float64("originalY", float64(originalY)), slog.Int("newX", adjustedX), slog.Int("newY", adjustedY))
 
 		preserveWidth := hasConnectionsAtRightEdge(shape, diagram.Connections, a.FW)
-		preserveHeight := hasConnectionsAtTopEdge(shape, diagram.Connections, a.FH)
+		preserveHeight := preserveShapeHeight(shape, diagram.Connections, a.FH)
 		log.Debug(ctx, "edge connections", slog.Bool("preserveWidth", preserveWidth))
 
 		shapeCtx := &asciishapes.Context{
@@ -512,15 +512,21 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		first, last := c.Route[0].Y, c.Route[len(c.Route)-1].Y
 		_, top := a.calibrateXY(0, min(first, last)+float64(yOffset))
 		_, bottom := a.calibrateXY(0, max(first, last)+float64(yOffset))
-		if at.Y+float64(c.LabelHeight) <= min(first, last) {
+		above := at.Y+float64(c.LabelHeight) <= min(first, last)
+		below := at.Y >= max(first, last)
+		insertAt := y
+		if above {
 			y = min(y, int(top)-strings.Count(c.Label, "\n")-1)
-		} else if at.Y >= max(first, last) {
+			insertAt = int(top)
+		} else if below {
 			y = max(y, int(bottom)+1)
+			insertAt = int(bottom) + 1
 		}
-		// Keep arrowheads if the monospaced label is longer than its
-		// proportional counterpart and cannot fit along the shaft.
-		if a.sequenceCaptionOverlapsArrow(x, y, c.Label) {
-			a.canvas.DrawLabelAbove(x, y, c.Label)
+		// An outside caption may span more terminal cells than its measured
+		// text box. Insert any extra rows against its own wire so it cannot
+		// cover a header, another arrow, or a previous message's caption.
+		if a.sequenceCaptionCollides(x, y, c.Label, above || below) {
+			a.canvas.DrawLabelAbove(x, insertAt, c.Label)
 		} else {
 			a.canvas.DrawLabel(x, y, c.Label)
 		}
@@ -540,10 +546,14 @@ func (a *ASCIIartist) sequenceCaptionCell(text d2target.Text, topLeft *geo.Point
 	return int(x) - width/2, int(y) - len(lines)/2
 }
 
-func (a *ASCIIartist) sequenceCaptionOverlapsArrow(x, y int, text string) bool {
+func (a *ASCIIartist) sequenceCaptionCollides(x, y int, text string, outside bool) bool {
 	for i, line := range strings.Split(text, "\n") {
 		for j := range utf8.RuneCountInString(line) {
-			switch a.canvas.Get(x+j, y+i) {
+			cell := a.canvas.Get(x+j, y+i)
+			if outside && cell != "" && cell != " " && cell != a.chars.Vertical() {
+				return true
+			}
+			switch cell {
 			case a.chars.ArrowLeft(), a.chars.ArrowRight(), a.chars.ArrowUp(), a.chars.ArrowDown():
 				return true
 			}
@@ -587,7 +597,12 @@ func hasConnectionsAtRightEdge(shape d2target.Shape, connections []d2target.Conn
 	return false
 }
 
-func hasConnectionsAtTopEdge(shape d2target.Shape, connections []d2target.Connection, fontHeight float64) bool {
+func preserveShapeHeight(shape d2target.Shape, connections []d2target.Connection, fontHeight float64) bool {
+	// A compact header occupies two row intervals: border, name, border.
+	// Expanding it for centering exposes part of the lifeline in its body.
+	if shape.IsSequenceHeader() && (shape.Type == d2target.ShapeRectangle || shape.Type == d2target.ShapeSquare) {
+		return true
+	}
 	shapeTop := float64(shape.Pos.Y)
 	shapeLeft := float64(shape.Pos.X)
 	shapeRight := float64(shape.Pos.X + shape.Width)
