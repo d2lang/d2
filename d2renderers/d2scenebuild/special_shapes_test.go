@@ -133,6 +133,33 @@ func TestBuildSQLTableExactColumnsAndSeparators(t *testing.T) {
 	}
 }
 
+func TestBuildSQLTableSharedPrimaryKey(t *testing.T) {
+	t.Parallel()
+	table := structuredTestShape("projects", d2target.ShapeSQLTable, 10, 10, 240, 120)
+	table.Columns = []d2target.SQLColumn{
+		{Name: d2target.Text{Label: "tenant_id"}},
+		{Name: d2target.Text{Label: "project_id"}},
+		{Name: d2target.Text{Label: "title"}},
+	}
+	table.PrimaryKey = []int{0, 1}
+	table.PrimaryKeyLabelWidth = 20
+	doc := buildStructuredDocument(t, table)
+	constraint := func(row string) d2scene.TextRun {
+		return findSceneNode(t, doc.Root, "projects:table-row:"+row+":constraint").Primitive.(d2scene.TextRun)
+	}
+	if label := constraint("0"); label.Text != "PK" || label.Origin != (d2scene.Point{X: 240, Y: 74}) || constraint("1").Text != "" {
+		t.Fatalf("expected one centered constraint, got %+v and %+v", label, constraint("1"))
+	}
+	divider := findSceneNode(t, doc.Root, "projects:table-row:0:separator").Primitive.(d2scene.Path)
+	if !equalCommands(divider.Commands, []d2scene.PathCommand{d2scene.MoveTo(10, 70), d2scene.LineTo(210, 70)}) {
+		t.Fatalf("divider through shared constraint column: %+v", divider.Commands)
+	}
+	divider = findSceneNode(t, doc.Root, "projects:table-row:1:separator").Primitive.(d2scene.Path)
+	if !equalCommands(divider.Commands, []d2scene.PathCommand{d2scene.MoveTo(10, 100), d2scene.LineTo(250, 100)}) {
+		t.Fatalf("divider below shared constraint column: %+v", divider.Commands)
+	}
+}
+
 func TestBuildSQLRowDropsAtFullOpacityInsideOpeningSlot(t *testing.T) {
 	table := structuredTestShape("tracks", d2target.ShapeSQLTable, 10, 10, 240, 120)
 	table.BorderRadius = 9

@@ -9,9 +9,12 @@ import (
 	"io"
 	"net/url"
 	"strings"
+
+	"github.com/d2lang/d2/lib/svg"
 )
 
 const posterStyles = `<style>g[data-d2-still]{display:none}@media(prefers-reduced-motion:reduce){g[data-d2-moving]{display:none!important}g[data-d2-still]{display:inline!important}}</style>`
+const htmlPosterStyles = `<style>img[data-d2-still]{display:none!important}@media(prefers-reduced-motion:reduce){img[data-d2-moving]{display:none!important}img[data-d2-still]{display:block!important}}</style>`
 
 // Images gives embedded animated SVGs an independent still document, keeping
 // paint-server IDs private to each asset. The optional original image ID moves
@@ -22,6 +25,8 @@ func Images(ctx context.Context, doc []byte, maxOutput int64) ([]byte, error) {
 	}
 	var out bytes.Buffer
 	prev := 0
+	htmlPosters := false
+	styleAt := 0
 	decoder := xml.NewDecoder(bytes.NewReader(doc))
 	for {
 		if err := ctx.Err(); err != nil {
@@ -36,10 +41,11 @@ func Images(ctx context.Context, doc []byte, maxOutput int64) ([]byte, error) {
 			return doc, nil
 		}
 		image, ok := token.(xml.StartElement)
-		if !ok || (image.Name.Space != "" && image.Name.Space != "http://www.w3.org/2000/svg") {
+		if !ok {
 			continue
 		}
-		if image.Name.Local == "g" {
+		inSVG := image.Name.Space == "" || image.Name.Space == "http://www.w3.org/2000/svg"
+		if inSVG && image.Name.Local == "g" {
 			for _, a := range image.Attr {
 				if a.Name.Space == "" && (a.Name.Local == "data-d2-moving" || a.Name.Local == "data-d2-still") {
 					if err := decoder.Skip(); err != nil {
@@ -49,7 +55,8 @@ func Images(ctx context.Context, doc []byte, maxOutput int64) ([]byte, error) {
 				}
 			}
 		}
-		if image.Name.Local != "image" {
+		sourceAttr := imageSourceAttribute(image, inSVG)
+		if sourceAttr == "" {
 			continue
 		}
 		end := int(decoder.InputOffset())
@@ -62,7 +69,7 @@ func Images(ctx context.Context, doc []byte, maxOutput int64) ([]byte, error) {
 			if a.Name.Space != "" {
 				continue
 			}
-			if a.Name.Local == "href" {
+			if a.Name.Local == sourceAttr {
 				uri = a.Value
 			}
 		}
@@ -91,6 +98,39 @@ func Images(ctx context.Context, doc []byte, maxOutput int64) ([]byte, error) {
 		if poster == nil {
 			continue
 		}
+		const dataPrefix = "data:image/svg+xml;base64,"
+		if sourceAttr == "src" {
+			src, ok := startAttribute(tag, sourceAttr)
+			if !ok {
+				continue
+			}
+			const moving = ` data-d2-moving=""/>`
+			const still = ` data-d2-still=""/>`
+			size := int64(len(tag)*2 - 4 + len(moving) + len(still) +
+				len(dataPrefix) - (src.end - src.value) + base64.StdEncoding.EncodedLen(len(poster)))
+			if prev == 0 {
+				size += int64(len(posterStyles))
+			}
+			if int64(out.Len())+int64(at-prev)+size+int64(len(doc)-end)+int64(len(htmlPosterStyles)) > maxOutput {
+				return nil, fmt.Errorf("SVG with reduced-motion posters exceeds %d bytes", maxOutput)
+			}
+			out.Write(doc[prev:at])
+			if prev == 0 {
+				styleAt = out.Len()
+				out.WriteString(posterStyles)
+			}
+			out.Write(tag[:len(tag)-2])
+			out.WriteString(moving)
+			out.Write(tag[:src.value])
+			out.WriteString(dataPrefix)
+			out.Grow(base64.StdEncoding.EncodedLen(len(poster)))
+			out.Write(base64.StdEncoding.AppendEncode(out.AvailableBuffer(), poster))
+			out.Write(tag[src.end : len(tag)-2])
+			out.WriteString(still)
+			prev = end
+			htmlPosters = true
+			continue
+		}
 		// Clone the generated image's presentation and geometry. Keep ID on
 		// the group only, and replace just the href token for the poster.
 		id, hasID := startAttribute(tag, "id")
@@ -108,7 +148,6 @@ func Images(ctx context.Context, doc []byte, maxOutput int64) ([]byte, error) {
 		}
 		const moving = `<g data-d2-moving="">`
 		const still = `</g><g data-d2-still="">`
-		const dataPrefix = "data:image/svg+xml;base64,"
 		size := int64(len(tag)*2 + len("</g>") + len(moving) + len(still) + len(dataPrefix) - (href.end - href.value) + len(group) + base64.StdEncoding.EncodedLen(len(poster)))
 		if hasID {
 			size += 4
@@ -116,11 +155,15 @@ func Images(ctx context.Context, doc []byte, maxOutput int64) ([]byte, error) {
 		if prev == 0 {
 			size += int64(len(posterStyles))
 		}
+		if htmlPosters {
+			size += int64(len(htmlPosterStyles))
+		}
 		if int64(out.Len())+int64(at-prev)+size+int64(len(doc)-end) > maxOutput {
 			return nil, fmt.Errorf("SVG with reduced-motion posters exceeds %d bytes", maxOutput)
 		}
 		out.Write(doc[prev:at])
 		if prev == 0 {
+			styleAt = out.Len()
 			out.WriteString(posterStyles)
 		}
 		out.Write(group)
@@ -142,5 +185,37 @@ func Images(ctx context.Context, doc []byte, maxOutput int64) ([]byte, error) {
 		return doc, nil
 	}
 	out.Write(doc[prev:])
+	if htmlPosters {
+		data := out.Bytes()
+		withStyles := make([]byte, 0, len(data)+len(htmlPosterStyles))
+		withStyles = append(withStyles, data[:styleAt]...)
+		withStyles = append(withStyles, htmlPosterStyles...)
+		return append(withStyles, data[styleAt:]...), nil
+	}
 	return out.Bytes(), nil
+}
+
+func imageSourceAttribute(element xml.StartElement, inSVG bool) string {
+	if inSVG && element.Name.Local == "image" {
+		return "href"
+	}
+	if element.Name.Space != "http://www.w3.org/1999/xhtml" || element.Name.Local != "img" {
+		return ""
+	}
+	fitted := false
+	for _, attr := range element.Attr {
+		if attr.Name.Space != "" {
+			continue
+		}
+		switch attr.Name.Local {
+		case svg.FittedImageAttribute:
+			fitted = true
+		case "data-d2-moving", "data-d2-still":
+			return ""
+		}
+	}
+	if fitted {
+		return "src"
+	}
+	return ""
 }

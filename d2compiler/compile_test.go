@@ -2685,7 +2685,7 @@ d2/testdata/d2compiler/TestCompile/errors/reserved_icon_style.d2:2:9: near key "
 			name: "errors/missing_shape_icon",
 
 			text:   `x.shape: image`,
-			expErr: `d2/testdata/d2compiler/TestCompile/errors/missing_shape_icon.d2:1:1: image shape must include an "icon" field`,
+			expErr: `d2/testdata/d2compiler/TestCompile/errors/missing_shape_icon.d2:1:1: image shape requires "shape.src" or "icon"`,
 		},
 		{
 			name: "edge_in_column",

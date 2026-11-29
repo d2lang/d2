@@ -4,6 +4,19 @@
 
 The server provides diagnostics as you type, formatting, completion, hover, document outline, folding, color pickers, and links for imports and URLs. Go to definition, find references, and shape rename follow imports, including unsaved changes in open files.
 
+Editors receive the same default source warnings as `d2 validate`. For example, `a -> b: {width: 6}` produces warning `inapplicable-edge-attribute`. Changing `width` to `style.stroke-width` clears it. Each warning includes its rule code and the range to highlight. An error elsewhere in the file can appear alongside an independently confirmed warning.
+
+Pass an optional `initializationOptions` object when starting the language server. Its `warn` array adds either or both checks to the defaults. `unmatched-glob` reports style selectors that match nothing. `overwritten-style` reports a literal style assignment that the following assignment replaces. Its optional `layout` setting (`dagre`, `elk`, or `tala`) overrides the diagram’s layout engine for warning checks.
+
+```json
+{
+  "initializationOptions": {
+    "warn": ["unmatched-glob", "overwritten-style"],
+    "layout": "dagre"
+  }
+}
+```
+
 ## Visual Studio Code
 
 Install [d2lang, the official D2 extension](https://marketplace.visualstudio.com/items?itemName=d2lang.d2lang), from the Marketplace or with this command.
@@ -68,7 +81,7 @@ In a plugin's `.lsp.json`:
 
 - Go to definition and find references work on shapes and connections. Rename is available for shapes. Class names and variable substitutions support go to definition.
 - References and rename cover open documents and the files they import. Open the diagrams that use a shared file before renaming one of its shapes.
-- A file that is only ever imported by another file is checked on its own, so it may show errors that do not occur when it is imported.
+- Open an imported file to see warnings on its own declarations. Each open file is also checked as a standalone diagram, so it may show errors that do not occur when it is imported.
 - Renaming a shape that has no label also changes the text shown on it, because the name is the label.
 - Files larger than 2 MiB receive an informational diagnostic. Language features resume when the file is within that limit.
 - Shape rename updates literal `near` paths. The server reports a conflict if a placement uses a variable, a shared value resolves to different targets on different boards, or the new name would turn a placement constant such as `top-left` into a shape reference.

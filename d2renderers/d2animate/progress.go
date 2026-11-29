@@ -225,7 +225,7 @@ func footerFill(fill string) string {
 	return fill
 }
 
-func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS int, durations []int, opts d2svg.RenderOpts, root *d2target.Diagram, frames []Frame, links []layerLink, slots []layerSlot, camera bool) (string, bool, error) {
+func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS int, durations []int, opts d2svg.RenderOpts, root *d2target.Diagram, frames []Frame, links []layerLink, slots []layerSlot, camera, pullback bool) (string, bool, error) {
 	explicit := opts.AnimateProgressColor
 	if err := d2target.ValidateAnimateProgressColor(explicit); err != nil {
 		return "", false, err
@@ -281,6 +281,11 @@ func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS i
 	if uniform {
 		body.WriteString(paint(fill))
 	} else {
+		if pullback {
+			// Follow camera opacity without blurring the matte sampled by the
+			// progress contrast filter.
+			fmt.Fprintf(css, ".d2-footer-%[1]s .d2-frame-%[1]s,.d2-footer-%[1]s .d2-frame-%[1]s>g>g,.d2-footer-%[1]s [class^=d2-matte-]{filter:none!important}", hash)
+		}
 		if linkedMatte {
 			fmt.Fprintf(css, ".d2-footer-%s g{transform:none!important;pointer-events:none!important}", hash)
 		}

@@ -65,9 +65,9 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 				continue
 			}
 			imageStyle := &attrs.IconStyle
-			if f.Primary() == nil {
-				// Image styles belong to the field that supplies the image URL.
-				// A map-only icon may add motion to artwork supplied by a class.
+			if f.Primary() == nil && attrs.Shape.Value != d2target.ShapeImage {
+				// Ordinary icon styles belong to the field with the URL. Image
+				// shapes can source their artwork independently via shape.src.
 				imageStyle = &d2graph.Style{}
 			}
 			for _, style := range child.Map().Fields {

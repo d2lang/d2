@@ -82,8 +82,8 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 		if ms <= 0 {
 			return nil, fmt.Errorf("animation duration must be positive and fit in milliseconds")
 		}
-		if _, ok := zooms[i]; ok {
-			ms = max(ms, zoomMS)
+		if legs := zooms[i]; len(legs) > 0 {
+			ms = max(ms, NewLayerRouteTiming(len(legs), zoomMS).DurationMS())
 			durationsMS[i] = ms
 		}
 		if ms > math.MaxInt-totalMS {
@@ -190,11 +190,25 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 	// Freeze both the artwork and the matching footer paint while keeping
 	// fragment navigation available for readers who choose another board.
 	fmt.Fprintf(&transitions, "@media(prefers-reduced-motion:reduce){svg[data-d2-animation=%[1]s]>g,.d2-footer-%[1]s>*{animation-play-state:paused!important}}", diagramHash)
+	hasPullback := false
+	for _, route := range zooms {
+		if isFramePullback(route) {
+			hasPullback = true
+			break
+		}
+	}
+	if !hasPullback && zoomMS > 0 {
+		hasPullback = slices.ContainsFunc(links, func(link layerLink) bool { return isFramePullback(link.legs) })
+	}
+	if hasPullback && len(links) > 0 {
+		// A manual camera supersedes the tour's outer transform and blur.
+		fmt.Fprintf(&transitions, ".d2-layer-link-%[1]s:target~%[2]s.d2-frame-%[1]s{filter:none!important}", diagramHash, frameSibling)
+	}
 	var footerSVG string
 	var linkedMatte bool
 	if showProgress {
 		renderOpts.AnimateProgressColor = rootDiagram.Config.ResolveAnimateProgressColor(renderOpts.AnimateProgressColor)
-		footerSVG, linkedMatte, err = svgFooter(&transitions, diagramHash, footer, totalMS, durationsMS, renderOpts, rootDiagram, frames, links, slots, hasCamera)
+		footerSVG, linkedMatte, err = svgFooter(&transitions, diagramHash, footer, totalMS, durationsMS, renderOpts, rootDiagram, frames, links, slots, hasCamera, hasPullback)
 		if err != nil {
 			return nil, err
 		}
@@ -289,7 +303,7 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 		writePlaybackZooms(&transitions, diagramHash, durationsMS, totalMS, zoomMS, viewport, offsets, zooms)
 	}
 	if zoomMS > 0 && len(links) > 0 {
-		writeClickZooms(&transitions, links, diagramHash, viewport, offsets)
+		writeClickZooms(&transitions, links, diagramHash, viewport, offsets, zoomMS)
 	}
 	if err := d2svg.WriteAnimationStylesWithTransitions(buf, diagramHash, svgsStr, rootDiagram, renderOpts, transitions.Bytes()); err != nil {
 		return nil, err

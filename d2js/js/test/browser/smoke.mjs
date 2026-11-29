@@ -565,18 +565,25 @@ async function checkLayerRoute(page) {
     assert.ok(distance < 1, `camera centers the enclosing board's ${portalLabel} portal`);
   }
 
-  // Product detail → catalog → overview → shipping, in one 900ms window.
-  await atBoard(5099, 2);
+  // Product detail → catalog → overview → shipping. Each waypoint holds
+  // for 250ms in addition to the three 300ms camera moves.
+  await atBoard(4599, 2);
   await accessibleBoard(2);
-  await checkLeg(5100, 300, 2, 1, false, "Product detail");
-  await atBoard(5400, 1);
+  await checkLeg(4600, 300, 2, 1, false, "Product detail");
+  for (const ms of [4925, 5125]) {
+    await atBoard(ms, 1);
+    assert.equal(await footerColor(page), "d1e0ca", "the catalog matte holds with its artwork");
+  }
   // Switching motion preferences mid-route preserves the tour's current time.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await accessibleBoard(2);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await accessibleBoard(1);
-  await checkLeg(5400, 300, 1, 0, false, "Catalog");
-  await atBoard(5700, 0);
+  await checkLeg(5150, 300, 1, 0, false, "Catalog");
+  for (const ms of [5475, 5675]) {
+    await atBoard(ms, 0);
+    assert.equal(await footerColor(page), "efe4d5", "the overview matte holds with its artwork");
+  }
   await checkLeg(5700, 300, 0, 3, true, "Shipping");
   await atBoard(6000, 3);
 
@@ -595,9 +602,12 @@ async function checkLayerRoute(page) {
   await page.getByText("Go to shipping", { exact: true }).click();
   await page.mouse.move(1, 1);
   await checkLeg(0, 450, 1, 0, false, "Catalog");
-  await atBoard(450, 0);
-  await checkLeg(450, 450, 0, 3, true, "Shipping");
-  await atBoard(900, 3);
+  for (const ms of [475, 675]) {
+    await atBoard(ms, 0);
+    assert.equal(await footerColor(page), "efe4d5", "the manual waypoint holds the overview matte");
+  }
+  await checkLeg(700, 450, 0, 3, true, "Shipping");
+  await atBoard(1150, 3);
   await settledCamera(3);
   await atBoard(8500, 3);
   await accessibleBoard(3);
@@ -750,6 +760,18 @@ for (const engine of [chromium, webkit]) {
           options: Object.hasOwn(sharedBorderFixtures, name) ? {} : { target: "*" },
         }))
       );
+      const tile = "data:image/svg+xml," + encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10" viewBox="0 0 20 10"><rect width="20" height="10" fill="purple"/></svg>'
+      );
+      const fits = ["contain", "cover", "fill", "none", "scale-down"];
+      sources.push({
+        source: fits.map((fit) => `sample-${fit}: "" {
+  shape: image {src: "${tile}"; fit: ${fit}; position: center-right}
+  width: 90
+  height: 60
+}`).join("\n"),
+        options: {},
+      });
       await page.goto(origin);
       const workerStarted = page.waitForEvent("worker", { timeout: 30_000 });
       const [svgs] = await Promise.all([
@@ -757,6 +779,10 @@ for (const engine of [chromium, webkit]) {
           const { D2 } = await import("/d2.js");
           const d2 = new D2();
           try {
+            const report = await d2.validate("panel.grid-gap: 4");
+            if (!report.valid || report.diagnostics[0]?.code !== "grid-gap-without-grid") {
+              throw new Error("expected a non-fatal grid gap warning from the browser worker");
+            }
             const output = [];
             // A static board uses the default target. Playback includes child steps.
             for (const { source, options } of sources) output.push(await d2.renderSVG(source, options));
@@ -770,6 +796,19 @@ for (const engine of [chromium, webkit]) {
       for (const [i, name] of fixtureNames.entries()) {
         assets.set("/" + name + ".svg", { contentType: "image/svg+xml", body: svgs[i] });
       }
+      assets.set("/image-fit.svg", { contentType: "image/svg+xml", body: svgs.at(-1) });
+      await page.goto(origin + "/image-fit.svg");
+      const mappings = await page.locator("svg[overflow=hidden] > image").evaluateAll((images) =>
+        images.map((image) => image.getAttribute("transform"))
+      );
+      assert.deepEqual(mappings, [
+        "matrix(4.5 0 0 4.5 0 7.5)",
+        "matrix(6 0 0 6 -30 0)",
+        "matrix(4.5 0 0 6 0 0)",
+        "matrix(1 0 0 1 70 25)",
+        "matrix(1 0 0 1 70 25)",
+      ]);
+      await page.goto(origin);
     } else {
       for (const name of fixtureNames) {
         assets.set("/" + name + ".svg", {

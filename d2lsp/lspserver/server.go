@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/lib/localfile"
 )
 
@@ -40,6 +41,7 @@ type Server struct {
 	watchDynamic    bool
 	hoverMarkdown   bool
 	documentChanges bool
+	diagnosticOpts  d2compiler.CompileOptions
 }
 
 func New(opts Options) *Server {
@@ -220,6 +222,10 @@ func (s *Server) documentRequest(ctx context.Context, msg incoming) (any, *rpcEr
 
 func (s *Server) initialize(params json.RawMessage) (any, *rpcError) {
 	var p struct {
+		InitializationOptions struct {
+			Warn   []string `json:"warn"`
+			Layout *string  `json:"layout"`
+		}
 		Capabilities struct {
 			Workspace struct {
 				WorkspaceEdit struct {
@@ -241,6 +247,21 @@ func (s *Server) initialize(params json.RawMessage) (any, *rpcError) {
 			return nil, &rpcError{-32602, err.Error()}
 		}
 	}
+	opts := d2compiler.CompileOptions{CheckSourceWarnings: true, UTF16Pos: true}
+	for _, name := range p.InitializationOptions.Warn {
+		if err := opts.EnableWarning(name); err != nil {
+			return nil, &rpcError{-32602, "initializationOptions.warn: " + err.Error()}
+		}
+	}
+	if layout := p.InitializationOptions.Layout; layout != nil {
+		switch *layout {
+		case "dagre", "elk", "tala":
+			opts.WarningLayout = *layout
+		default:
+			return nil, &rpcError{-32602, "initializationOptions.layout must be dagre, elk, or tala"}
+		}
+	}
+	s.diagnosticOpts = opts
 	s.initialized = true
 	s.documentChanges = p.Capabilities.Workspace.WorkspaceEdit.DocumentChanges
 	s.watchDynamic = p.Capabilities.Workspace.DidChangeWatchedFiles.DynamicRegistration

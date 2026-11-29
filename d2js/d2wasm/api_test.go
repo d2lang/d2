@@ -18,6 +18,34 @@ import (
 	"github.com/d2lang/util-go/go2"
 )
 
+func TestValidateReturnsDiagnosticsAsData(t *testing.T) {
+	call := wrapWASMCall(Validate)
+	defer call.Release()
+	input := `{"fs":{"main.d2":"api: @shared\n🚀; api.grid-gap: 5","shared.d2":"label: API"},"inputPath":"main.d2"}`
+	var response struct {
+		Error *WASMError
+		Data  struct {
+			Valid       bool
+			Diagnostics []struct {
+				Severity, Code, File string
+				Line, Column         int
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(call.Invoke(input).String()), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Error != nil || !response.Data.Valid || len(response.Data.Diagnostics) != 1 {
+		t.Fatalf("unexpected validation response: %+v", response)
+	}
+	d := response.Data.Diagnostics[0]
+	if d.Severity != "warning" || d.Code != "grid-gap-without-grid" || d.File != "main.d2" || d.Line != 2 || d.Column != 5 {
+		t.Fatalf("unexpected warning or UTF-16 position: %+v", d)
+	}
+	assertWASMError(t, call.Invoke(`{"fs":{}}`).String(), "missing 'index' file in input fs", 400)
+	assertWASMError(t, call.Invoke(`{"fs":{"index":"a"},"options":{"layout":"missing"}}`).String(), "layout option 'missing' not recognized", 400)
+}
+
 func TestRenderRejectsMalformedDiagramBeforeBoardTraversal(t *testing.T) {
 	request := RenderRequest{
 		Diagram: &d2target.Diagram{Layers: []*d2target.Diagram{nil}},

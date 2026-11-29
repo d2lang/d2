@@ -217,18 +217,21 @@ func mcpBoardSVG(ctx context.Context, board *d2target.Diagram, opts d2svg.Render
 }
 
 func (s *mcpServer) renderSVG(ctx context.Context, path string, board *d2target.Diagram, opts d2svg.RenderOpts, ruler *textmeasure.Ruler, includeAppendix bool) (svg, warning string, err error) {
+	resolver, bundleErr := svgBundleResolver(ctx, path, false)
+	if bundleErr == nil {
+		defer resolver.CloseIdleConnections()
+		opts.ImageSize = svgBundleImageSize(resolver, true)
+	}
 	data, err := mcpBoardSVG(ctx, board, opts, ruler, includeAppendix)
 	if err != nil {
 		return "", "", err
 	}
-	resolver, err := svgBundleResolver(ctx, path, false)
-	if err == nil {
-		defer resolver.CloseIdleConnections()
-		data, err = imgbundler.BundleWithResolver(ctx, simplelog.FromCmdLog(s.ms.Log), data, imgbundler.BundleOptions{Resolver: resolver, Local: true, Remote: true})
+	if bundleErr == nil {
+		data, bundleErr = imgbundler.BundleWithResolver(ctx, simplelog.FromCmdLog(s.ms.Log), data, imgbundler.BundleOptions{Resolver: resolver, Local: true, Remote: true})
 	}
-	if err != nil {
+	if bundleErr != nil {
 		// The bundler still returns the SVG, including successful replacements.
-		return string(data), "could not bundle images: " + err.Error(), nil
+		return string(data), "could not bundle images: " + bundleErr.Error(), nil
 	}
 	return string(data), "", nil
 }

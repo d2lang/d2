@@ -203,9 +203,15 @@ func (s *Server) rename(ctx context.Context, doc document, snap *snapshot, pos l
 		if use.near != nil && use.near.computed {
 			return nil, &rpcError{-32803, "cannot rename this shape because a near value referring to it is computed"}
 		}
+		if use.sqlKey != nil && use.sqlKey.computed {
+			return nil, &rpcError{-32803, "cannot rename this column because its composite primary key is computed or shared"}
+		}
 	}
 	if snap.sharedNearTarget(sym) {
 		return nil, &rpcError{-32803, "a shared near value refers to different shapes on different boards"}
+	}
+	if snap.sharedSQLKey(sym) {
+		return nil, &rpcError{-32803, "a shared composite primary key refers to different columns"}
 	}
 	if reason := s.renameConflict(ctx, doc, snap, sym, newName); reason != "" {
 		return nil, &rpcError{-32803, reason}
@@ -238,6 +244,9 @@ func (s *Server) rename(ctx context.Context, doc document, snap *snapshot, pos l
 		change := textEdit{Range: toLSPRange(o.rng), NewText: replacement}
 		if o.near != nil {
 			change = o.near.rename(name)
+		}
+		if o.sqlKey != nil {
+			change.NewText = sqlKeyRename(newName)
 		}
 		changes[uri] = append(changes[uri], change)
 	}

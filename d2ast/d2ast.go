@@ -718,6 +718,9 @@ type BlockString struct {
 	Quote string `json:"quote"`
 	Tag   string `json:"tag"`
 	Value string `json:"value"`
+
+	// ImplicitTag records that the parser supplied the default Markdown tag.
+	ImplicitTag bool `json:"-"`
 }
 
 type Array struct {

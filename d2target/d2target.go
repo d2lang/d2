@@ -873,11 +873,15 @@ func (diagram Diagram) appendCorpus(corpus *strings.Builder) {
 			}
 		}
 		if s.Type == ShapeSQLTable {
-			for _, c := range s.Columns {
-				for _, t := range c.Texts(0) {
+			keyLayout := s.PrimaryKeyLayout()
+			for index, c := range s.Columns {
+				columnTexts := c.Texts(0)
+				constraint, _ := keyLayout.Constraint(index, columnTexts[2].Text)
+				columnTexts[2].Text = constraint
+				for _, t := range columnTexts {
 					corpus.WriteString(t.Text)
 				}
-				corpus.WriteString(c.ConstraintAbbr())
+				corpus.WriteString(constraint)
 			}
 		}
 	}
@@ -982,12 +986,14 @@ type Shape struct {
 	Multiple     bool `json:"multiple"`
 	DoubleBorder bool `json:"double-border"`
 
-	Tooltip          string   `json:"tooltip"`
-	Link             string   `json:"link"`
-	PrettyLink       string   `json:"prettyLink,omitempty"`
-	Icon             *url.URL `json:"icon"`
-	IconBorderRadius int      `json:"iconBorderRadius,omitempty"`
-	IconPosition     string   `json:"iconPosition"`
+	Tooltip          string        `json:"tooltip"`
+	Link             string        `json:"link"`
+	PrettyLink       string        `json:"prettyLink,omitempty"`
+	Icon             *url.URL      `json:"icon"`
+	IconBorderRadius int           `json:"iconBorderRadius,omitempty"`
+	IconPosition     string        `json:"iconPosition"`
+	ImageFit         ImageFit      `json:"imageFit,omitempty"`
+	ImagePosition    ImagePosition `json:"imagePosition,omitempty"`
 
 	// Whether the shape should allow shapes behind it to bleed through
 	// Currently just used for sequence diagram groups

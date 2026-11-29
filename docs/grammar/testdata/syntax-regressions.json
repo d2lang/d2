@@ -95,5 +95,15 @@
       {"comment": {"value": "note"}}
     ]
   },
+  {
+    "name": "http-link-fragment-in-edge-map",
+    "source": "a -> b: {link: https://example.org/guide#install}; c: more",
+    "nodes": [
+      {"map_key": {"value": {"map": {"nodes": [
+        {"map_key": {"value": {"unquoted_string": {"value": [{"string": "https://example.org/guide#install"}]}}}}
+      ]}}}},
+      {"map_key": {"value": {"unquoted_string": {"value": [{"string": "more"}]}}}}
+    ]
+  },
   {"name": "wrong-mixed-fence", "source": "x: |!#md\nhello\n##|", "reject": true, "lexicalConstraint": "blockString"}
 ]

@@ -31,6 +31,30 @@ import (
 	"github.com/d2lang/d2/lib/netpolicy"
 )
 
+func TestResolveReferenceDecodesLocalURIPath(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(directory, "some photo.png"), encodePNG(t, 2, 3), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "some%20photo.png"), encodePNG(t, 4, 5), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resolver := newTestResolver(t, Options{BaseDir: directory})
+	raw, err := resolver.Resolve(t.Context(), "./some%20photo.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertResource(t, raw, KindRaster, "image/png", 4, 5)
+	reference, err := resolver.ResolveReference(t.Context(), "./some%20photo.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertResource(t, reference, KindRaster, "image/png", 2, 3)
+	if _, err := resolver.ResolveReference(t.Context(), "%2f%2fexample.com/photo.png"); err == nil || !strings.Contains(err.Error(), "encoded network-path") {
+		t.Fatalf("encoded network-path resolution = %v", err)
+	}
+}
+
 func TestResolveLocalRelativeAbsoluteAndOwnedBytes(t *testing.T) {
 	directory := t.TempDir()
 	data := encodePNG(t, 2, 3)
@@ -935,7 +959,7 @@ func TestCacheHitsAndInflightWaitersDoNotAcquireResolutionSlots(t *testing.T) {
 
 	t.Run("duplicate in flight", func(t *testing.T) {
 		resolver := newTestResolver(t, Options{})
-		spec, err := resolver.classifySource(context.Background(), path)
+		spec, err := resolver.classifySource(context.Background(), path, false)
 		if err != nil {
 			t.Fatal(err)
 		}

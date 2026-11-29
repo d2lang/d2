@@ -78,18 +78,27 @@ func TestSequenceUnlabeledTimelineItemWithChildren(t *testing.T) {
 	}
 }
 
-func TestSequenceLegacyLabelAndEdgeShapeMaps(t *testing.T) {
+func TestSequenceLegacyLabelMaps(t *testing.T) {
 	t.Parallel()
 	for _, source := range []string{
 		"x: {label: hello; label.style.fill: red}",
 		"x.label.style.font-color: red",
 		"a -> b: {label.style.fill: null}",
-		"a -> b: {shape: circle {x: y}}",
-		"a -> b: {source-arrowhead.shape: diamond {x: y}}",
-		"a -> b: {target-arrowhead.shape: diamond {mirrored: true}}",
 		"seq: {shape: sequence-diagram; a -> b}\na.label.style.fill: red",
 	} {
 		compileSequence(t, source)
+	}
+}
+
+func TestOrdinaryEdgeShapeMaps(t *testing.T) {
+	t.Parallel()
+	for _, source := range []string{
+		"a -> b: {shape: circle {x: y}}",
+		"a -> b: {source-arrowhead.shape: diamond {x: y}}",
+		"a -> b: {target-arrowhead.shape: diamond {mirrored: true}}",
+	} {
+		_, _, err := d2compiler.Compile("source.d2", strings.NewReader(source), nil)
+		require.ErrorContains(t, err, "reserved field shape does not accept composite")
 	}
 }
 

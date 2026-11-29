@@ -340,3 +340,89 @@ func TestStoryboardLinkedLayerCamera(t *testing.T) {
 		t.Fatalf("zoom should pan to the red portal and return through it: start %v, inward %v, outward %v", portal, entering, leaving)
 	}
 }
+
+func TestStoryboardSamplesLinkedLayerWaypointHold(t *testing.T) {
+	root := simpleRasterDiagramWithSize(20, 30)
+	root.Config = &d2target.Config{AnimateDuration: new(int64(400))}
+	root.Shapes[0].Link = "root.layers.first"
+	secondPortal := root.Shapes[0]
+	secondPortal.ID, secondPortal.Link = "second portal", "root.layers.second"
+	secondPortal.Pos.X, secondPortal.Fill = 80, "#00ff00"
+	root.Shapes = append(root.Shapes, secondPortal)
+	first, second := simpleRasterDiagramWithSize(30, 40), simpleRasterDiagramWithSize(40, 30)
+	first.Name, second.Name = "first", "second"
+	first.Shapes[0].Fill, second.Shapes[0].Fill = "#0000ff", "#800080"
+	root.Layers = []*d2target.Diagram{first, second}
+
+	plan, err := planStoryboard(t.Context(), root, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, info, err := renderStoryboard(t.Context(), plan, d2svg.RenderOpts{Pad: new(int64(0))}, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The sibling route takes 200ms out, 250ms at the overview, then 200ms in.
+	want := []storyboardFrameInfo{{"root", 0}, {"root", 200}, {"layers.first", 400}, {"root", 725}, {"layers.second", 1050}, {"root", 1250}}
+	if !reflect.DeepEqual(info, want) {
+		t.Fatalf("waypoint timeline = %+v, want %+v", info, want)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The waypoint is directly below the first panel in the three-column sheet.
+	// Its artwork should show the same overview at rest as the first panel.
+	for y := storyboardGap; y < storyboardGap+storyboardHeight; y++ {
+		for x := storyboardGap; x < storyboardGap+storyboardWidth; x++ {
+			if img.At(x, y) != img.At(x, y+storyboardHeight+storyboardCaption+storyboardGap) {
+				t.Fatalf("waypoint artwork differs from the overview at (%d, %d)", x, y)
+			}
+		}
+	}
+}
+
+func TestStoryboardSamplesContinuousLayerPullback(t *testing.T) {
+	root := simpleRasterDiagramWithSize(110, 60)
+	worker, inbox := simpleRasterDiagramWithSize(48, 40), simpleRasterDiagramWithSize(30, 24)
+	root.Config = &d2target.Config{AnimateDuration: new(int64(400))}
+	root.Layers, worker.Layers = []*d2target.Diagram{worker}, []*d2target.Diagram{inbox}
+	worker.Name, inbox.Name = "worker", "inbox"
+	root.Shapes[0].Link, worker.Shapes[0].Link = "root.layers.worker", "root.layers.worker.layers.inbox"
+	worker.Shapes[0].Fill = "#0000ff"
+
+	plan, err := planStoryboard(t.Context(), root, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, info, err := renderStoryboard(t.Context(), plan, d2svg.RenderOpts{Pad: new(int64(0))}, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A continuous return uses the same 650ms window as the old two-hop route.
+	want := []storyboardFrameInfo{{"root", 0}, {"root", 200}, {"layers.worker", 400}, {"layers.worker", 600}, {"layers.worker.layers.inbox", 800}, {"layers.worker", 1125}}
+	if !reflect.DeepEqual(info, want) {
+		t.Fatalf("pullback timeline = %+v, want %+v", info, want)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := storyboardGap + 2*(storyboardWidth+storyboardGap)
+	y := storyboardGap + storyboardHeight/2
+	rowGap := storyboardHeight + storyboardCaption + storyboardGap
+	center := left + storyboardWidth/2
+	still := color.NRGBAModel.Convert(img.At(center, y)).(color.NRGBA)
+	waypoint := color.NRGBAModel.Convert(img.At(center, y+rowGap)).(color.NRGBA)
+	if still != (color.NRGBA{B: 255, A: 255}) || waypoint.B != 255 || waypoint.R < 105 || waypoint.R > 125 || waypoint.R != waypoint.G {
+		t.Fatalf("worker at rest = %v, pullback waypoint = %v, want blue dimmed to 55%% at the waypoint", still, waypoint)
+	}
+	for x := left; x < left+storyboardWidth; x++ {
+		restR, _, _, _ := img.At(x, y).RGBA()
+		blurR, _, blurB, _ := img.At(x, y+rowGap).RGBA()
+		if restR == 0xffff && blurB == 0xffff && blurR < 0xffff {
+			return // The blur reaches into a white pixel beyond the sharp worker.
+		}
+	}
+	t.Fatal("pullback waypoint has no blur fringe beyond the worker's sharp edge")
+}

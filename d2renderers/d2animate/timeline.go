@@ -178,8 +178,8 @@ func planSVGFrames(root *d2target.Diagram, boardPath []string, intervalMS, zoomM
 	p.boundaries = make([]int, len(p.frames)+1)
 	for i, frame := range p.frames {
 		hold := frame.DurationMS
-		if zooms[i] != nil {
-			hold = max(hold, zoomMS)
+		if legs := zooms[i]; len(legs) > 0 {
+			hold = max(hold, NewLayerRouteTiming(len(legs), zoomMS).DurationMS())
 		}
 		if hold > math.MaxInt-p.boundaries[i] {
 			return nil, fmt.Errorf("animation duration exceeds the supported range")
