@@ -808,6 +808,7 @@ for (const engine of [chromium, webkit]) {
         "matrix(1 0 0 1 70 25)",
         "matrix(1 0 0 1 70 25)",
       ]);
+      await page.goto(origin);
     } else {
       for (const name of fixtureNames) {
         assets.set("/" + name + ".svg", {
