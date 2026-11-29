@@ -1776,3 +1776,13 @@ style: {fill-pattern: dots; fill:"radial-gradient(#fbfbf8, #e3e3f0)"; stroke: "#
 
 a->b
 
+-- legacy-sequence-implicit-group --
+shape: sequence_diagram
+client: Client
+api: API
+
+read: Read request {
+  client -> api.work: Query
+  api."Cache hit"
+  api.work -> client: Result
+}
