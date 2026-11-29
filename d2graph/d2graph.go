@@ -250,11 +250,13 @@ type Attributes struct {
 	Label           Scalar                  `json:"label"`
 	LabelDimensions d2target.TextDimensions `json:"labelDimensions"`
 
-	Style     Style    `json:"style"`
-	Icon      *url.URL `json:"icon,omitempty"`
-	IconStyle Style    `json:"iconStyle"`
-	Tooltip   *Scalar  `json:"tooltip,omitempty"`
-	Link      *Scalar  `json:"link,omitempty"`
+	Style         Style                  `json:"style"`
+	Icon          *url.URL               `json:"icon,omitempty"`
+	IconStyle     Style                  `json:"iconStyle"`
+	ImageFit      d2target.ImageFit      `json:"imageFit,omitempty"`
+	ImagePosition d2target.ImagePosition `json:"imagePosition,omitempty"`
+	Tooltip       *Scalar                `json:"tooltip,omitempty"`
+	Link          *Scalar                `json:"link,omitempty"`
 	// Annotation is drawn over the object for the length of its board. On a
 	// board's root it is the board's caption.
 	Annotation *Annotation `json:"annotation,omitempty"`

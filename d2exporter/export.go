@@ -400,6 +400,8 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 		shape.PrettyLink = toPrettyLink(g, obj.Link.Value)
 	}
 	shape.Icon = obj.Icon
+	shape.ImageFit = obj.ImageFit
+	shape.ImagePosition = obj.ImagePosition
 	if obj.IconPosition != nil {
 		shape.IconPosition = *obj.IconPosition
 	}

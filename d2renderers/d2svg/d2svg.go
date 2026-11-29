@@ -105,6 +105,8 @@ type RenderOpts struct {
 	// AnimateProgressColor overrides the color of an enabled progress line.
 	AnimateProgressColor string
 	Font                 string
+	// ImageSize supplies metadata for fitted images before SVG drawing.
+	ImageSize ImageSize `json:"-"`
 	// the svg will be scaled by this factor, if unset the svg will fit to screen
 	Scale *float64
 
@@ -286,10 +288,10 @@ func RenderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 	if UsesDefaultStylesheet() && theme != nil {
 		themes = []d2themes.Theme{*theme}
 	}
-	return renderLegend(buf, diagram, diagramHash, theme, themes, make(map[string]struct{}))
+	return renderLegend(buf, diagram, diagramHash, theme, themes, make(map[string]struct{}), nil)
 }
 
-func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash string, theme *d2themes.Theme, shareThemes []d2themes.Theme, defined map[string]struct{}) error {
+func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash string, theme *d2themes.Theme, shareThemes []d2themes.Theme, defined map[string]struct{}, imageSize imageSizeLookup) error {
 	if !hasLegend(diagram) {
 		return nil
 	}
@@ -357,7 +359,7 @@ func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 		if s.Label == "" {
 			continue
 		}
-		shapeIcon, err := renderLegendShapeIcon(s, iconX, currentY, diagramHash, theme, shareThemes, defined)
+		shapeIcon, err := renderLegendShapeIcon(s, iconX, currentY, diagramHash, theme, shareThemes, defined, imageSize)
 		if err != nil {
 			return err
 		}
@@ -394,7 +396,7 @@ func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 	return nil
 }
 
-func renderLegendShapeIcon(s d2target.Shape, x, y int, diagramHash string, theme *d2themes.Theme, shareThemes []d2themes.Theme, defined map[string]struct{}) (string, error) {
+func renderLegendShapeIcon(s d2target.Shape, x, y int, diagramHash string, theme *d2themes.Theme, shareThemes []d2themes.Theme, defined map[string]struct{}, imageSize imageSizeLookup) (string, error) {
 	iconShape := s
 	iconShape.MotionOffset = nil
 	const sizeFactor = 5
@@ -415,7 +417,7 @@ func renderLegendShapeIcon(s d2target.Shape, x, y int, diagramHash string, theme
 			border = d2target.SharedShapeBorders([]d2target.Shape{iconShape}, nil, nil)[iconShape.ID]
 		}
 	}
-	writer := &objectWriter{buf: buf, sharedStrokeThemes: shareThemes}
+	writer := &objectWriter{buf: buf, sharedStrokeThemes: shareThemes, imageSize: imageSize}
 	// A legend icon is square, even if a diagram shape uses the same gradient on a rectangle.
 	defineShapeGradients(writer, iconShape, defined)
 	markdown := newMarkdownRenderer(nil, nil, theme)
@@ -1585,10 +1587,16 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 		el.Fill = fill
 		el.Stroke = stroke
 		el.Style = style
-		if targetShape.IconBorderRadius != 0 {
-			el.SetClipPathID(iconClipPathID)
+		if targetShape.ImageFit != "" || targetShape.ImagePosition != "" {
+			if err := appendFittedShapeImage(writer, el, targetShape, iconClipPathID); err != nil {
+				return "", err
+			}
+		} else {
+			if targetShape.IconBorderRadius != 0 {
+				el.SetClipPathID(iconClipPathID)
+			}
+			fmt.Fprint(writer, el.Render())
 		}
-		fmt.Fprint(writer, el.Render())
 
 	// TODO should standardize "" to rectangle
 	case d2target.ShapeRectangle, d2target.ShapeSequenceDiagram, d2target.ShapeHierarchy, "":
@@ -2355,7 +2363,12 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	}
 
 	buf := &bytes.Buffer{}
-	writer := &objectWriter{buf: buf, compactMarkerIDs: opts.MasterID == "" && UsesDefaultStylesheet()}
+	writer := &objectWriter{ctx: ctx, buf: buf, compactMarkerIDs: opts.MasterID == "" && UsesDefaultStylesheet()}
+	if opts.ImageSize != nil {
+		writer.imageSize = func(source string) (float64, float64, bool) {
+			return opts.ImageSize(ctx, source)
+		}
+	}
 	if opts.MasterID == "" && !sketch && UsesDefaultStylesheet() {
 		writer.usage = &svgUsage{classes: make(map[string]bool)}
 	}
@@ -2511,7 +2524,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 
 	if hasLegend(diagram) {
 		legendBuf := &bytes.Buffer{}
-		err := renderLegend(legendBuf, diagram, diagramHash, inlineTheme, writer.sharedStrokeThemes, defined)
+		err := renderLegend(legendBuf, diagram, diagramHash, inlineTheme, writer.sharedStrokeThemes, defined, writer.imageSize)
 		if err != nil {
 			return nil, err
 		}

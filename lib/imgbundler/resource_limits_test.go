@@ -57,8 +57,8 @@ func TestApplyReplacementsCapsOutputAndHandlesDuplicates(t *testing.T) {
 	if len(matches) != 2 || len(hrefs) != 1 {
 		t.Fatalf("got %d matches and %d unique hrefs", len(matches), len(hrefs))
 	}
-	replacement := []byte(`<image href="data:image/png;base64,AAAA"`)
-	want := bytes.ReplaceAll(source, []byte(`<image href="same"`), replacement)
+	replacement := []byte("data:image/png;base64,AAAA")
+	want := bytes.ReplaceAll(source, []byte("same"), replacement)
 
 	output, err := applyReplacements(context.Background(), source, matches, map[string][]byte{"same": replacement}, int64(len(want)))
 	if err != nil {
@@ -95,6 +95,19 @@ func TestBundleBudgetIsCumulativeAndSticky(t *testing.T) {
 	}
 }
 
+func TestBundleRecognizesGeneratedFittedImages(t *testing.T) {
+	source := []byte(`<svg><image href="same"/><foreignObject><img data-d2-image-fit="" src="same" xmlns="http://www.w3.org/1999/xhtml"/><img src="untouched"/></foreignObject></svg>`)
+	matches, hrefs, err := findImageElements(t.Context(), source, false)
+	if err != nil || len(matches) != 2 || len(hrefs) != 1 || hrefs[0] != "same" {
+		t.Fatalf("references = %v / %v, %v", matches, hrefs, err)
+	}
+	replacement := []byte("data:image/png;base64,AAAA")
+	output, err := applyReplacements(t.Context(), source, matches, map[string][]byte{"same": replacement}, 1<<20)
+	if err != nil || !bytes.Equal(output, bytes.ReplaceAll(source, []byte("same"), replacement)) {
+		t.Fatalf("fitted image was not bundled: %s / %v", output, err)
+	}
+}
+
 func TestResolveReplacementEnforcesCumulativeBundleBudget(t *testing.T) {
 	resolver, err := imageasset.New(imageasset.Options{Limits: testResolverLimits()})
 	if err != nil {
@@ -109,7 +122,7 @@ func TestResolveReplacementEnforcesCumulativeBundleBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	replacementBytes := int64(len(`<image href="`) + len(uri) + 1)
+	replacementBytes := int64(len(uri))
 	if _, err := resolveReplacement(context.Background(), resolver, href, &bundleBudget{maxBundledBytes: replacementBytes - 1}); err == nil || !strings.Contains(err.Error(), "cumulative bundled image bytes") {
 		t.Fatalf("bundle-budget error = %v", err)
 	}

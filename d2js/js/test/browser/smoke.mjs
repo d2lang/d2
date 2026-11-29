@@ -760,6 +760,18 @@ for (const engine of [chromium, webkit]) {
           options: Object.hasOwn(sharedBorderFixtures, name) ? {} : { target: "*" },
         }))
       );
+      const tile = "data:image/svg+xml," + encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10" viewBox="0 0 20 10"><rect width="20" height="10" fill="purple"/></svg>'
+      );
+      const fits = ["contain", "cover", "fill", "none", "scale-down"];
+      sources.push({
+        source: fits.map((fit) => `sample-${fit}: "" {
+  shape: image {src: "${tile}"; fit: ${fit}; position: center-right}
+  width: 90
+  height: 60
+}`).join("\n"),
+        options: {},
+      });
       await page.goto(origin);
       const workerStarted = page.waitForEvent("worker", { timeout: 30_000 });
       const [svgs] = await Promise.all([
@@ -780,6 +792,18 @@ for (const engine of [chromium, webkit]) {
       for (const [i, name] of fixtureNames.entries()) {
         assets.set("/" + name + ".svg", { contentType: "image/svg+xml", body: svgs[i] });
       }
+      assets.set("/image-fit.svg", { contentType: "image/svg+xml", body: svgs.at(-1) });
+      await page.goto(origin + "/image-fit.svg");
+      const mappings = await page.locator("svg[overflow=hidden] > image").evaluateAll((images) =>
+        images.map((image) => image.getAttribute("transform"))
+      );
+      assert.deepEqual(mappings, [
+        "matrix(4.5 0 0 4.5 0 7.5)",
+        "matrix(6 0 0 6 -30 0)",
+        "matrix(4.5 0 0 6 0 0)",
+        "matrix(1 0 0 1 70 25)",
+        "matrix(1 0 0 1 70 25)",
+      ]);
     } else {
       for (const name of fixtureNames) {
         assets.set("/" + name + ".svg", {

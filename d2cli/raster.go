@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -29,6 +30,7 @@ import (
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/lib/imageasset"
 	"github.com/d2lang/d2/lib/netpolicy"
+	"github.com/d2lang/d2/lib/svg"
 	"github.com/d2lang/d2/lib/xgif"
 )
 
@@ -1313,7 +1315,7 @@ func validateRenderSession(export string, session *d2raster.RenderSession) error
 	return nil
 }
 
-var rasterImageHrefPrefix = []byte(`<image href="`)
+var rasterImageHrefPattern = regexp.MustCompile(svg.ImageReferencePattern)
 var unavailableImageURI = []byte("data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(d2scenebuild.UnavailableImageSVG)))
 
 type rasterPreviewReference struct {
@@ -1359,16 +1361,11 @@ func bundleRasterPreviewWithLimit(ctx context.Context, assets *d2scenebuild.Asse
 	searchAt := 0
 	imageCount := 0
 	for {
-		relative := bytes.Index(sourceSVG[searchAt:], rasterImageHrefPrefix)
-		if relative < 0 {
+		indices := rasterImageHrefPattern.FindSubmatchIndex(sourceSVG[searchAt:])
+		if indices == nil {
 			break
 		}
-		start := searchAt + relative + len(rasterImageHrefPrefix)
-		relativeEnd := bytes.IndexByte(sourceSVG[start:], '"')
-		if relativeEnd < 0 {
-			return nil, fmt.Errorf("unterminated image href in generated SVG")
-		}
-		end := start + relativeEnd
+		start, end := searchAt+indices[2], searchAt+indices[3]
 		imageCount++
 		if imageCount > rasterPreviewMaxImageReferences {
 			return nil, fmt.Errorf("image references %d exceed limit %d", imageCount, rasterPreviewMaxImageReferences)
@@ -1381,7 +1378,7 @@ func bundleRasterPreviewWithLimit(ctx context.Context, assets *d2scenebuild.Asse
 				resources[source] = rasterPreviewResource{uri: unavailableImageURI, uriBytes: len(unavailableImageURI)}
 			}
 		}
-		searchAt = end + 1
+		searchAt += indices[1]
 	}
 	if len(references) == 0 {
 		return sourceSVG, nil
@@ -1391,7 +1388,7 @@ func bundleRasterPreviewWithLimit(ctx context.Context, assets *d2scenebuild.Asse
 	for _, reference := range references {
 		previewResource, ok := resources[reference.source]
 		if !ok {
-			resolved, err := assets.Resolver.Resolve(ctx, reference.source)
+			resolved, err := assets.Resolver.ResolveReference(ctx, reference.source)
 			if err != nil {
 				return nil, err
 			}
@@ -1587,6 +1584,46 @@ func svgBundleResolver(ctx context.Context, inputPath string, cacheImages bool) 
 		MaxCumulativeEncodedBytes: svgBundleMaxEncodedBytes,
 		MaxCumulativeDecodedBytes: svgBundleMaxDecodedBytes,
 	})
+}
+
+// svgBundleImageSize uses the same bounded resolver and source selection as
+// the subsequent SVG bundling pass. Unbundled remote sources are left to the
+// viewer, so enabling image fit does not implicitly fetch remote files.
+func svgBundleImageSize(resolver *imageasset.Resolver, remote bool) d2svg.ImageSize {
+	type size struct{ width, height float64 }
+	sizes := make(map[string]size)
+	return func(ctx context.Context, source string) (float64, float64, bool) {
+		if known, ok := sizes[source]; ok {
+			return known.width, known.height, known.width > 0 && known.height > 0
+		}
+		if !remote {
+			lower := strings.ToLower(source[:min(len(source), len("https://"))])
+			if strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://") {
+				return 0, 0, false
+			}
+		}
+		asset, err := resolver.ResolveReference(ctx, source)
+		if err != nil || asset == nil {
+			sizes[source] = size{}
+			return 0, 0, false
+		}
+		if asset.Kind() == imageasset.KindRaster {
+			width, height := float64(asset.PixelWidth()), float64(asset.PixelHeight())
+			sizes[source] = size{width, height}
+			return width, height, width > 0 && height > 0
+		}
+		data, err := asset.BytesContext(ctx)
+		if err != nil {
+			return 0, 0, false
+		}
+		width, height, ok := svg.IntrinsicSize(bytes.NewReader(data))
+		if ok {
+			sizes[source] = size{width, height}
+		} else {
+			sizes[source] = size{}
+		}
+		return width, height, ok
+	}
 }
 
 func newImageAssetResolver(ctx context.Context, inputPath string, cacheImages bool, limits imageasset.Limits) (*imageasset.Resolver, error) {

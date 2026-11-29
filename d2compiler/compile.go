@@ -518,6 +518,11 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	}
 
 	switch obj.Shape.Value {
+	case d2target.ShapeImage:
+		if len(shapeOptions) != 0 {
+			c.compileImageShapeOptions(obj, shapeOptions)
+			shapeOptions = nil
+		}
 	case d2target.ShapeClass:
 		c.compileClass(obj)
 	case d2target.ShapeSQLTable:
@@ -609,11 +614,7 @@ func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptio
 			if shape.Primary() != nil {
 				c.compileShape(&obj.Attributes, shape)
 			}
-			if edges := shape.Map().Edges; len(edges) != 0 {
-				c.errorf(edges[0].LastRef().AST(), "shape options cannot contain connections")
-			} else {
-				*shapeOptions = append(*shapeOptions, shape)
-			}
+			*shapeOptions = append(*shapeOptions, shape)
 		default:
 			c.errorf(fieldErrorNode(shape), "reserved field shape does not accept composite")
 		}
