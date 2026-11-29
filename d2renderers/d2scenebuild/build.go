@@ -924,6 +924,7 @@ func (b *builder) buildShape(targetShape d2target.Shape, borders d2target.ShapeB
 }
 
 func (b *builder) buildShapeWithCaption(targetShape d2target.Shape, borders d2target.ShapeBorderPlan, caption **d2scene.Node) (*d2scene.Node, error) {
+	targetShape.ResolveSequenceFrameFill()
 	targetShape.ResolveGradientAngles()
 	fillValue, strokeValue := d2themes.ShapeTheme(targetShape)
 	fill, err := b.paint(fillValue, fmt.Sprintf("shape %q fill", targetShape.ID))

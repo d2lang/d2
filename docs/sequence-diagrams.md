@@ -10,9 +10,14 @@ to them. Declare actors first when you want to choose their order or appearance.
 
 ## Example
 
-[Runnable example](examples/sequence-v2/diagram.d2) and its rendered output:
+The [light example](examples/sequence-v2/diagram.d2) gives the Outcome frame
+a blue fill and caption. The [dark example](examples/sequence-v2/diagram-dark.d2)
+imports the same timeline and resets those two fills to use theme 200’s colors.
 
-![Sequence diagram v2 example](examples/sequence-v2/diagram.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="examples/sequence-v2/diagram-dark.svg">
+  <img src="examples/sequence-v2/diagram.svg" alt="Client, API and Database sequence with Found and Missing branches in the Outcome frame">
+</picture>
 
 The following example also demonstrates an event and messages that share a row.
 Save it as `sequence.d2` and run `d2 sequence.d2 sequence.svg`:
@@ -115,9 +120,10 @@ result: Payment outcome {
 
 The dotted spelling is `result.shape.branched: true`. A nested `edge-group`
 inside a branch still has its own frame. Set `label.style.fill` on any v2
-edge-group to choose the backdrop for its caption. The caption uses the frame’s `style.fill` by
-default. Frame captions and branch guards can overlay crossing activation bars
-without widening the frame.
+edge-group to choose the backdrop for its caption. A frame with an explicit
+`style.fill` tints the areas it covers. Its caption uses that fill at full
+strength by default. Unstyled frames use solid theme colors. Frame captions
+and branch guards can overlay crossing activation bars without widening the frame.
 
 ## Spans, notes, and events
 

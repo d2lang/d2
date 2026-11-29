@@ -127,6 +127,42 @@ group.b -> a
 	}
 }
 
+func TestNestedFrameUsesDarkerShadeInBothThemes(t *testing.T) {
+	const source = `shape: sequence-diagram
+outer: {shape: edge-group; inner: {shape: edge-group; a -> b}}`
+	d, err := compile(t.Context(), source)
+	require.NoError(t, err)
+
+	inner := slices.IndexFunc(d.Shapes, func(s d2target.Shape) bool { return s.ID == "outer.inner" })
+	require.NotEqual(t, -1, inner)
+	require.Equal(t, color.N5, d.Shapes[inner].Fill)
+	require.Equal(t, color.N5, d.Shapes[inner].LabelFill)
+	light, dark := int64(0), int64(200)
+	lightPaint, darkPaint := "#dee4ec", "#1c1d29"
+	opts := d2svg.RenderOpts{
+		ThemeID:            &light,
+		ThemeOverrides:     &d2target.ThemeOverrides{N5: &lightPaint},
+		DarkThemeID:        &dark,
+		DarkThemeOverrides: &d2target.ThemeOverrides{N7: &darkPaint},
+	}
+	for _, sketch := range []bool{false, true} {
+		opts.Sketch = &sketch
+		out, err := d2svg.Render(d, &opts)
+		require.NoError(t, err)
+		before, after, ok := strings.Cut(string(out), "@media screen and (prefers-color-scheme:dark)")
+		require.True(t, ok)
+		selector := ".fill-" + color.NestedFrameFill + "{fill:"
+		require.Contains(t, before, selector+lightPaint)
+		require.Contains(t, after, selector+darkPaint)
+	}
+
+	opts.ThemeID, opts.ThemeOverrides = &dark, opts.DarkThemeOverrides
+	opts.DarkThemeID, opts.Sketch = nil, nil
+	out, err := d2svg.Render(d, &opts)
+	require.NoError(t, err)
+	require.Contains(t, string(out), `fill="`+darkPaint+`"`)
+}
+
 func TestSequenceV2FrameCaptionFill(t *testing.T) {
 	t.Parallel()
 	const source = `shape: sequence-diagram
@@ -144,6 +180,7 @@ three: Third {shape: edge-group; style.fill: orange; a -> b}
 			frames[s.ID] = s
 		}
 	}
+	require.True(t, frames["one"].Blend, "the authored frame fill should tint its backdrop")
 	require.Equal(t, "green", frames["one"].Fill)
 	require.Equal(t, "linear-gradient(red, blue)", frames["one"].LabelFill)
 	require.Equal(t, "green", frames["two"].Fill)

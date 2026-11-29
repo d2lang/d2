@@ -71,7 +71,7 @@ func InterpolateHex(from, to color.NRGBA, fraction float64) string {
 }
 
 func IsThemeColor(colorString string) bool {
-	return themeColorRegex.MatchString(colorString)
+	return colorString == NestedFrameFill || themeColorRegex.MatchString(colorString)
 }
 
 // PaintVisibleThroughout reports whether a stroke can be visible along its
@@ -221,6 +221,10 @@ const (
 	N5 = "N5"
 	N6 = "N6"
 	N7 = "N7" // background color
+
+	// NestedFrameFill uses N5 on a light theme and N7 on a dark theme.
+	// Each shade is darker than the outer sequence frame's N6.
+	NestedFrameFill = "N5N7"
 
 	// Base Colors: used for containers
 	B1 = "B1"

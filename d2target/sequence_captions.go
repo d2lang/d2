@@ -3,9 +3,23 @@ package d2target
 import (
 	"slices"
 
+	"github.com/d2lang/d2/lib/color"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
+
+// ResolveSequenceFrameFill selects adaptive paint on the renderer's shape
+// copy. Exported diagrams retain the ordinary N5 palette entry used by older
+// readers. An actor group has no frame caption backdrop.
+func (s *Shape) ResolveSequenceFrameFill() {
+	if s.SequenceRole != "group" || s.Blend || s.Fill != color.N5 || s.LabelFill == "" {
+		return
+	}
+	s.Fill = color.NestedFrameFill
+	if s.LabelFill == color.N5 {
+		s.LabelFill = color.NestedFrameFill
+	}
+}
 
 // SequenceActivationZIndex is the layer for activation bars. Frame captions
 // are painted immediately above it and below the messages.

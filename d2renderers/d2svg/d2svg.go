@@ -1524,6 +1524,7 @@ func openShapeGroup(writer *objectWriter, targetShape d2target.Shape) string {
 }
 
 func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.Buffer, diagramHash, resourceHash string, targetShape d2target.Shape, borders d2target.ShapeBorderPlan, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, err error) {
+	targetShape.ResolveSequenceFrameFill()
 	targetShape.ResolveGradientAngles()
 	if c := targetShape.MotionClip; c != nil {
 		openMotionViewport(writer, c)
@@ -2995,6 +2996,8 @@ func singleThemeRulesets(diagramHash string, themeID int64, overrides *d2target.
 		)
 	}
 
+	nestedFrameFill := d2themes.ResolveThemeColor(theme, color.NestedFrameFill)
+	out += fmt.Sprintf(".%s .fill-%s{fill:%s}", diagramHash, color.NestedFrameFill, nestedFrameFill)
 	// Appendix
 	out += fmt.Sprintf(".appendix text.text{fill:%s}", theme.Colors.Neutrals.N1)
 
@@ -3074,41 +3077,13 @@ func singleThemeRulesets(diagramHash string, themeID int64, overrides *d2target.
 	out += fmt.Sprintf(".sketch-overlay-%s{fill:url(#streaks-%s-%s);mix-blend-mode:%s}", color.AB5, lc, diagramHash, blendMode(lc))
 
 	// Neutrals
-	lc, err = color.LuminanceCategory(theme.Colors.Neutrals.N1)
-	if err != nil {
-		return "", err
+	for _, code := range []string{color.N1, color.N2, color.N3, color.N4, color.N5, color.N6, color.N7, color.NestedFrameFill} {
+		lc, err = color.LuminanceCategory(d2themes.ResolveThemeColor(theme, code))
+		if err != nil {
+			return "", err
+		}
+		out += fmt.Sprintf(".sketch-overlay-%s{fill:url(#streaks-%s-%s);mix-blend-mode:%s}", code, lc, diagramHash, blendMode(lc))
 	}
-	out += fmt.Sprintf(".sketch-overlay-%s{fill:url(#streaks-%s-%s);mix-blend-mode:%s}", color.N1, lc, diagramHash, blendMode(lc))
-	lc, err = color.LuminanceCategory(theme.Colors.Neutrals.N2)
-	if err != nil {
-		return "", err
-	}
-	out += fmt.Sprintf(".sketch-overlay-%s{fill:url(#streaks-%s-%s);mix-blend-mode:%s}", color.N2, lc, diagramHash, blendMode(lc))
-	lc, err = color.LuminanceCategory(theme.Colors.Neutrals.N3)
-	if err != nil {
-		return "", err
-	}
-	out += fmt.Sprintf(".sketch-overlay-%s{fill:url(#streaks-%s-%s);mix-blend-mode:%s}", color.N3, lc, diagramHash, blendMode(lc))
-	lc, err = color.LuminanceCategory(theme.Colors.Neutrals.N4)
-	if err != nil {
-		return "", err
-	}
-	out += fmt.Sprintf(".sketch-overlay-%s{fill:url(#streaks-%s-%s);mix-blend-mode:%s}", color.N4, lc, diagramHash, blendMode(lc))
-	lc, err = color.LuminanceCategory(theme.Colors.Neutrals.N5)
-	if err != nil {
-		return "", err
-	}
-	out += fmt.Sprintf(".sketch-overlay-%s{fill:url(#streaks-%s-%s);mix-blend-mode:%s}", color.N5, lc, diagramHash, blendMode(lc))
-	lc, err = color.LuminanceCategory(theme.Colors.Neutrals.N6)
-	if err != nil {
-		return "", err
-	}
-	out += fmt.Sprintf(".sketch-overlay-%s{fill:url(#streaks-%s-%s);mix-blend-mode:%s}", color.N6, lc, diagramHash, blendMode(lc))
-	lc, err = color.LuminanceCategory(theme.Colors.Neutrals.N7)
-	if err != nil {
-		return "", err
-	}
-	out += fmt.Sprintf(".sketch-overlay-%s{fill:url(#streaks-%s-%s);mix-blend-mode:%s}", color.N7, lc, diagramHash, blendMode(lc))
 
 	if theme.IsDark() {
 		out += ".light-code{display: none}"

@@ -194,6 +194,11 @@ func ResolveThemeColor(theme Theme, code string) string {
 		return code
 	}
 	switch code {
+	case color.NestedFrameFill:
+		if theme.IsDark() {
+			return theme.Colors.Neutrals.N7
+		}
+		return theme.Colors.Neutrals.N5
 	case "N1":
 		return theme.Colors.Neutrals.N1
 	case "N2":

@@ -209,7 +209,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": false,
+      "blend": true,
       "fields": null,
       "methods": null,
       "columns": null,

@@ -417,7 +417,9 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 
 	shape.StrokeWidth, shape.StrokeWidthOffset = obj.StrokeWidth()
 	if obj.IsSequenceDiagramGroup() {
-		shape.Blend = !obj.OuterSequenceDiagram().IsSequenceDiagramV2()
+		// An authored frame fill tints the participant groups beneath it.
+		// Unstyled v2 frames use a solid, theme-appropriate shade by depth.
+		shape.Blend = obj.Style.Fill != nil || !obj.OuterSequenceDiagram().IsSequenceDiagramV2()
 	}
 
 	applyStyles(shape, obj)
