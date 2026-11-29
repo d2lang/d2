@@ -1,6 +1,7 @@
 package d2compiler
 
 import (
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -11,6 +12,21 @@ import (
 	"github.com/d2lang/d2/d2target"
 )
 
+func parseConnectionIconNumber(scalar d2ast.Scalar) (string, bool, error) {
+	raw := scalar.ScalarString()
+	if !d2target.IsConnectionIconNumber(raw) {
+		if _, isNumLiteral := scalar.(*d2ast.Number); isNumLiteral {
+			return "", false, fmt.Errorf("connection icon number must be a non-negative integer of at most %d digits, got %q", d2target.MaxConnectionIconNumberDigits, raw)
+		}
+		return "", false, nil
+	}
+	trimmed := strings.TrimLeft(raw, "0")
+	if trimmed == "" {
+		trimmed = "0"
+	}
+	return trimmed, true, nil
+}
+
 func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f *d2ir.Field, imageIconStyle *d2graph.Style) {
 	hasPrimary := false
 	isNull := false
@@ -20,6 +36,7 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 			attrs.Icon = nil
 			if edge != nil {
 				edge.IconShape = nil
+				edge.IconNumber = nil
 				attrs.IconStyle = d2graph.Style{Animated: attrs.IconStyle.Animated}
 			} else {
 				attrs.IconStyle = d2graph.Style{}
@@ -27,6 +44,26 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 					*imageIconStyle = d2graph.Style{}
 				}
 			}
+		} else if edge != nil {
+			if num, isNum, err := parseConnectionIconNumber(f.Primary().Value); err != nil {
+				c.errorf(f.Primary().Value, "%s", err)
+				return
+			} else if isNum {
+				attrs.Icon = nil
+				edge.IconShape = nil
+				edge.IconNumber = &d2graph.Scalar{Value: num, MapKey: f.LastPrimaryKey()}
+				hasPrimary = true
+				goto compileMap
+			}
+			icon, err := url.Parse(f.Primary().Value.ScalarString())
+			if err != nil {
+				c.errorf(f.Primary().Value, "bad icon url %#v: %s", f.Primary().Value.ScalarString(), err)
+				return
+			}
+			attrs.Icon = icon
+			hasPrimary = true
+			edge.IconShape = nil
+			edge.IconNumber = nil
 		} else {
 			icon, err := url.Parse(f.Primary().Value.ScalarString())
 			if err != nil {
@@ -35,11 +72,9 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 			}
 			attrs.Icon = icon
 			hasPrimary = true
-			if edge != nil {
-				edge.IconShape = nil
-			}
 		}
 	}
+compileMap:
 	m := f.Map()
 	if m == nil {
 		if f.Primary() == nil || f.Composite != nil {
@@ -69,7 +104,11 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 				}
 			}
 			if hasPrimary {
-				c.errorf(fieldErrorNode(child), "connection icon cannot specify both an image URL and a shape")
+				kind := "an image URL"
+				if edge.IconNumber != nil {
+					kind = "a number"
+				}
+				c.errorf(fieldErrorNode(child), "connection icon cannot specify both %s and a shape", kind)
 				continue
 			}
 			var shape string
@@ -81,6 +120,7 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 				continue
 			}
 			attrs.Icon = nil
+			edge.IconNumber = nil
 			edge.IconShape = &d2graph.Scalar{Value: shape, MapKey: child.LastPrimaryKey()}
 		case "style":
 			if child.Map() == nil || len(child.Map().Fields) == 0 {

@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/color"
 	"github.com/d2lang/d2/internal/d2renderers/d2image"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/d2renderers/d2svgimport"
@@ -460,6 +461,59 @@ func (b *builder) buildShapeIcon(targetShape d2target.Shape, structured bool) (*
 
 // connectionIcon paints upright artwork in the supplied coordinate system.
 func (b *builder) connectionIcon(c d2target.Connection, id string, center geo.Point, fill d2scene.Paint) (*d2scene.Node, error) {
+	if c.Icon == nil && c.IconShape == "" && c.IconNumber != "" {
+		w, h := c.IconDimensions()
+		width, height := float64(w), float64(h)
+		badgeFill, err := b.paint(color.B5, id+" fill")
+		if err != nil {
+			return nil, err
+		}
+		badgeStroke, err := b.stroke(color.B1, 1.5, 0, d2scene.CapButt, d2scene.JoinMiter, id+" stroke")
+		if err != nil {
+			return nil, err
+		}
+		textColor := color.N1
+		if b.theme.SpecialRules.C4 {
+			textColor = color.N7
+		}
+		textPaint, err := b.paint(textColor, id+" number")
+		if err != nil {
+			return nil, err
+		}
+		font, err := b.font(d2target.Text{FontSize: 14, Bold: true})
+		if err != nil {
+			return nil, fmt.Errorf("scene: %s: %w", id, err)
+		}
+		radius := 5.0
+		if b.theme.SpecialRules.NoCornerRadius {
+			radius = 0
+		}
+		if c.IconBorderRadius != 0 {
+			radius = c.IconBorderRadius
+		}
+		radius = min(radius, min(width, height)/2)
+		group := d2scene.NewNode(nil)
+		group.ID = id
+		rect := d2scene.NewNode(d2scene.Rect{
+			Box:     d2scene.Box{X: center.X - width/2, Y: center.Y - height/2, Width: width, Height: height},
+			RadiusX: radius,
+			RadiusY: radius,
+			Fill:    badgeFill,
+			Stroke:  badgeStroke,
+		})
+		rect.ID = id + ":box"
+		textNode := d2scene.NewNode(d2scene.TextRun{
+			Text:   c.IconNumber,
+			Origin: d2scene.Point{X: center.X, Y: center.Y + 4.5},
+			Anchor: d2scene.AnchorMiddle,
+			Font:   font,
+			Fill:   textPaint,
+			Ink:    d2scene.NewBounds(center.X-width/2, center.Y-height/2, center.X+width/2, center.Y+height/2),
+		})
+		textNode.ID = id + ":number"
+		group.Children = []*d2scene.Node{rect, textNode}
+		return group, nil
+	}
 	size := float64(c.IconSize())
 	if c.Icon == nil {
 		var artwork d2scene.Primitive

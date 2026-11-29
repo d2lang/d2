@@ -313,3 +313,31 @@ func checkConnectionScheduledFrames(t *testing.T, durations [3]int64) {
 		}
 	}
 }
+
+func TestConnectionNumberedIconSceneAndRaster(t *testing.T) {
+	for _, themeID := range []int64{0, 200} {
+		d := validDiagram()
+		c := &d.Connections[0]
+		c.IconNumber = "1"
+		c.IconPosition = "INSIDE_MIDDLE_CENTER"
+		doc, err := Build(context.Background(), d, Options{ThemeID: &themeID})
+		if err != nil {
+			t.Fatalf("theme %d: %v", themeID, err)
+		}
+		img, err := d2raster.Render(context.Background(), doc, shapeEffectFrameOptions())
+		if err != nil {
+			t.Fatalf("theme %d raster: %v", themeID, err)
+		}
+		// Top corner of the 24x24 rounded badge at (50,10) is transparent/background while inside edge has theme fill.
+		center := img.NRGBAAt(50-int(doc.ViewBox.X), 10-int(doc.ViewBox.Y))
+		inside := img.NRGBAAt(43-int(doc.ViewBox.X), 5-int(doc.ViewBox.Y))
+		border := img.NRGBAAt(50-int(doc.ViewBox.X), -2-int(doc.ViewBox.Y))
+		if inside == border || center == inside {
+			t.Fatalf("theme %d: expected distinct badge fill (%v), border (%v), and digit ink (%v)", themeID, inside, border, center)
+		}
+		// Light theme (0) should NOT render hardcoded white appendix fill.
+		if themeID == 0 && inside.R == 255 && inside.G == 255 && inside.B == 255 {
+			t.Fatalf("light theme badge fill should use theme palette, got pure white %v", inside)
+		}
+	}
+}

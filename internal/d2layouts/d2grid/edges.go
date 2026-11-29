@@ -279,8 +279,9 @@ func routeBounds(e *d2graph.Edge) (left, top, right, bottom float64) {
 	// depend on the shape and size of the arrow as well as the route.
 	c := d2exporter.ToConnection(e, nil)
 	if c.IconAnimation != nil {
-		radius := float64(c.IconSize()) / 2
-		left, top, right, bottom = left-radius, top-radius, right+radius, bottom+radius
+		w, h := c.IconDimensions()
+		rx, ry := float64(w)/2, float64(h)/2
+		left, top, right, bottom = left-rx, top-ry, right+rx, bottom+ry
 	}
 	include := func(p *geo.Point, w, h int) {
 		if p != nil {
@@ -292,7 +293,8 @@ func routeBounds(e *d2graph.Edge) (left, top, right, bottom float64) {
 		include(c.GetLabelTopLeft(), c.LabelWidth, c.LabelHeight)
 	}
 	if icon := c.GetIconPosition(); icon != nil {
-		include(icon, c.IconSize(), c.IconSize())
+		w, h := c.IconDimensions()
+		include(icon, w, h)
 	}
 	if c.SrcLabel != nil {
 		include(c.GetArrowheadLabelPosition(false), c.SrcLabel.LabelWidth, c.SrcLabel.LabelHeight)

@@ -128,7 +128,9 @@ func (b *layoutSignatureBuilder) writeEdge(edge *d2graph.Edge) error {
 	// label placement. Changing the departure rate alone keeps the same layout.
 	b.writeBool(icon.HasStaticIcon())
 	if icon.HasStaticIcon() {
-		b.writeInt(icon.IconSize())
+		w, h := icon.IconDimensions()
+		b.writeInt(w)
+		b.writeInt(h)
 	}
 	footprint := icon.MovingIconFootprint()
 	b.writeInt(int(footprint))

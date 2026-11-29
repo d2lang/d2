@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/d2renderers/d2svg"
@@ -180,5 +181,35 @@ func TestLayerZoomCarriesConnectionIcons(t *testing.T) {
 	}
 	if at != 80 || inGIF.Empty() || outGIF.Empty() || inGIF.Min.X <= outGIF.Max.X {
 		t.Fatalf("GIF duration %dcs, inward circle %v, outward circle %v", at, inGIF, outGIF)
+	}
+}
+
+func TestConnectionNumberedIconsCLI(t *testing.T) {
+	const source = `
+a: {tooltip: "Shape note"}
+a -> b: Mix soil {icon: 1}
+b -> c: Plant seed {icon: 2}
+`
+	svgBytes, err := imageCLI(t, t.TempDir(), source, "--force-appendix", "--theme=3", "--stdout-format=svg", "-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svg := string(svgBytes)
+	if !strings.Contains(svg, `class="appendix-icon"`) {
+		t.Fatal("expected appendix icon on shape tooltip")
+	}
+	if strings.Count(svg, `fill-B5`) < 2 || strings.Count(svg, `stroke-B1`) < 2 {
+		t.Fatalf("expected two theme-styled numbered connection badges in SVG")
+	}
+	if !strings.Contains(svg, ">1</text>") || !strings.Contains(svg, ">2</text>") {
+		t.Fatal("expected numbered badge text 1 and 2 in SVG")
+	}
+
+	pngBytes, err := imageCLI(t, t.TempDir(), source, "--theme=200", "--stdout-format=png", "-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := png.Decode(bytes.NewReader(pngBytes)); err != nil {
+		t.Fatalf("invalid PNG output: %v", err)
 	}
 }

@@ -46,7 +46,7 @@ func ParseConnectionIconAnimation(value string) (*d2target.ConnectionIconAnimati
 
 // HasIcon includes native artwork and the default dot of an animated stream.
 func (e *Edge) HasIcon() bool {
-	return e.Icon != nil || e.IconShape != nil || e.iconAnimation() != nil
+	return e.Icon != nil || e.IconShape != nil || e.IconNumber != nil || e.iconAnimation() != nil
 }
 
 func (e *Edge) iconAnimation() *d2target.ConnectionIconAnimation {
@@ -63,11 +63,14 @@ func (e *Edge) ExportIcon(connection *d2target.Connection) {
 	if e.IconShape != nil {
 		connection.IconShape = e.IconShape.Value
 	}
+	if e.IconNumber != nil {
+		connection.IconNumber = e.IconNumber.Value
+	}
 	connection.IconAnimation = e.iconAnimation()
-	if connection.IconAnimation != nil && connection.Icon == nil && connection.IconShape == "" {
+	if connection.IconAnimation != nil && connection.Icon == nil && connection.IconShape == "" && connection.IconNumber == "" {
 		connection.IconShape = d2target.ShapeCircle
 	}
-	if connection.Icon != nil || connection.IconShape != "" {
+	if connection.Icon != nil || connection.IconShape != "" || connection.IconNumber != "" {
 		if e.IconPosition != nil {
 			connection.IconPosition = (d2ast.LabelPositionsMapping[e.IconPosition.Value]).String()
 		} else {

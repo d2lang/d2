@@ -72,9 +72,9 @@ func loopLabelBounds(c *d2target.Connection) spatialBounds {
 	// icon occupies the space to the left of the text.
 	b := spatialBounds{p.X - 2, p.Y, p.X + float64(c.LabelWidth) + 2, p.Y + float64(c.LabelHeight)}
 	if c.HasStaticIcon() {
-		size := float64(c.IconSize())
-		b.minX -= size + d2target.CONNECTION_ICON_LABEL_GAP
-		extra := math.Max(0, (size-float64(c.LabelHeight))/2)
+		w, h := c.IconDimensions()
+		b.minX -= float64(w) + d2target.CONNECTION_ICON_LABEL_GAP
+		extra := math.Max(0, (float64(h)-float64(c.LabelHeight))/2)
 		b.minY -= extra
 		b.maxY += extra
 	}

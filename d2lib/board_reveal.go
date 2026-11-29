@@ -636,7 +636,7 @@ func (m *boardReveal) apply(frame *d2target.Diagram, progress float64) {
 			// Labels and badges use the full route for placement.
 			if t < 1 || now < max(m.nodes[e.Src].end, m.nodes[e.Dst].end) {
 				e.Label, e.SrcLabel, e.DstLabel = "", nil, nil
-				e.Icon, e.IconShape, e.IconAnimation = nil, "", nil
+				e.Icon, e.IconShape, e.IconNumber, e.IconAnimation = nil, "", "", nil
 				// The click and hover regions belong to the caption's box.
 				e.Link, e.PrettyLink, e.Tooltip = "", "", ""
 				wire.pinDashes(&e, frame.Shapes, &shapeWidths)

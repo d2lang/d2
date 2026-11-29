@@ -153,8 +153,9 @@ to cross, rates above `64/s` display as `64/s`.
 Set the rate to `0/s` in a later step to let the last dots arrive, or use
 `true` for one continuously looping icon. Set `icon.shape` to `circle` (the
 default), `square`, `triangle`, or `diamond`. Each takes the connection's stroke
-color. Supply an image with `icon` to send your own artwork. Labels beside a
-connection leave room for the icon as it passes. [Checkout rollout](./docs/examples/connection-icons/checkout-rollout.d2) · [Transactional outbox](./docs/examples/connection-icons/transactional-outbox.d2) · [Replica maintenance](./docs/examples/connection-icons/replica-maintenance.d2)
+color. Set `icon` to a non-negative integer (such as `icon: 1`) for a
+theme-colored numbered badge, or supply an image with `icon` to send your own
+artwork. Labels beside a connection leave room for the icon as it passes. [Checkout rollout](./docs/examples/connection-icons/checkout-rollout.d2) · [Transactional outbox](./docs/examples/connection-icons/transactional-outbox.d2) · [Replica maintenance](./docs/examples/connection-icons/replica-maintenance.d2)
 
 To loop one icon with a fixed trip time, give the duration in whole
 milliseconds. The icon departs again as soon as it arrives. Each trip keeps

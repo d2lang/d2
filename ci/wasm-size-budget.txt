@@ -47,5 +47,8 @@
 # / 3,938,976 Brotli bytes in CI (+11,443 raw and +3,655 compressed over the
 # post-fix baseline; -986 Brotli bytes compared to internalization alone after
 # dropping github-markdown.css).
-raw 11600000
-brotli 3943000
+# Theme-colored numbered connection icons (compiler parsing, target geometry,
+# validation, and SVG badge rendering) added +6,115 raw / +5,704 Brotli on the
+# earlier baseline; allocate corresponding headroom above the v0.10.1 baseline.
+raw 11610000
+brotli 3950000

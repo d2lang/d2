@@ -184,10 +184,82 @@ func TestStaticConnectionIconPlacement(t *testing.T) {
 		{"a -> b: caption {icon.shape: circle; icon.near: top-left}", true},
 		{"a -> b: {icon.style.animated: 1/s; icon.near: top-left}", true},
 		{"a: {icon: image.svg; icon.near: top-left}", true},
+		{"a -> b: {icon: 1; icon.near: top-left}", false},
+		{"a -> b: Mix soil {icon: 1; icon.near: top-left}", true},
+		{"a -> b: {icon: 1; icon.near: outside-top-center}", true},
 	} {
 		_, _, err := d2compiler.Compile("near.d2", strings.NewReader(tc.source), nil)
 		if tc.usable && err != nil || !tc.usable && (err == nil || !strings.Contains(err.Error(), "connection icon.near")) {
 			t.Errorf("%s: %v", tc.source, err)
+		}
+	}
+}
+
+func TestConnectionNumberedIcons(t *testing.T) {
+	const input = `
+vars.step: 3
+classes.step_two: {icon: 2}
+a -> b: Mix soil {icon: 1}
+b -> c: Plant seed {class: step_two}
+c -> d: Water {icon: ${step}}
+d -> e: Harvest {icon: "12"; icon.style.border-radius: 3}
+e -> f: {icon: 00; icon.style.animated: 2/s}
+f -> g: {icon: "07"}
+steps: {
+  override_url: {(a -> b)[0].icon: ./custom.svg}
+  override_shape: {(b -> c)[0].icon: null; (b -> c)[0].icon.shape: diamond}
+  clear: {(c -> d)[0].icon: null}
+}
+`
+	g, _, err := d2compiler.Compile("numbered.d2", strings.NewReader(input), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := func(board *d2graph.Graph, index int) d2target.Connection {
+		return d2exporter.ToConnection(board.Edges[index], nil)
+	}
+	for i, want := range []string{"1", "2", "3", "12", "0", "7"} {
+		c := conn(g, i)
+		if c.IconNumber != want || c.Icon != nil || c.IconShape != "" {
+			t.Fatalf("edge %d: got IconNumber=%q Icon=%v IconShape=%q, want %q", i, c.IconNumber, c.Icon, c.IconShape, want)
+		}
+	}
+	if first := conn(g, 0); !first.HasStaticIcon() {
+		t.Fatal("numbered icon without motion should be static")
+	}
+	if c := conn(g, 3); c.IconBorderRadius != 3 {
+		t.Fatalf("numbered icon border radius = %g, want 3", c.IconBorderRadius)
+	}
+	if c := conn(g, 4); c.HasStaticIcon() || c.IconAnimation == nil || c.IconAnimation.Rate == nil || *c.IconAnimation.Rate != 2 {
+		t.Fatalf("animated numbered icon unexpected: %+v", c)
+	}
+	if c := conn(g.Steps[0], 0); c.IconNumber != "" || c.Icon == nil || c.Icon.Path != "./custom.svg" {
+		t.Fatalf("overriding numbered icon with URL failed: %+v", c)
+	}
+	if c := conn(g.Steps[1], 1); c.IconNumber != "" || c.IconShape != d2target.ShapeDiamond {
+		t.Fatalf("overriding numbered icon with shape failed: %+v", c)
+	}
+	if c := conn(g.Steps[2], 2); c.IconNumber != "" || c.HasStaticIcon() {
+		t.Fatalf("clearing numbered icon failed: %+v", c)
+	}
+
+	// Shape icons remain URLs rather than numbered badges.
+	shapeGraph, _, err := d2compiler.Compile("shape.d2", strings.NewReader(`x: {icon: 1}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shapeGraph.Objects[0].Icon == nil || shapeGraph.Objects[0].Icon.Path != "1" {
+		t.Fatalf("shape icon should still parse as URL, got %+v", shapeGraph.Objects[0].Icon)
+	}
+
+	for _, bad := range []string{
+		`a -> b: {icon: -1}`,
+		`a -> b: {icon: 1.5}`,
+		`a -> b: {icon: 1; icon.shape: circle}`,
+		`a -> b: {icon: 1 {shape: square}}`,
+	} {
+		if _, _, err := d2compiler.Compile("bad.d2", strings.NewReader(bad), nil); err == nil {
+			t.Errorf("expected error for %s", bad)
 		}
 	}
 }

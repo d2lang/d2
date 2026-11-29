@@ -174,6 +174,7 @@ configured.then((response) => {
     edge.motionTip satisfies "source" | "destination" | undefined;
     edge.codeFontColor satisfies boolean | undefined;
     edge.iconShape satisfies "circle" | "square" | "triangle" | "diamond" | undefined;
+    edge.iconNumber satisfies string | undefined;
     edge.iconAnimation?.rate satisfies number | undefined;
     edge.iconAnimation?.durationMs satisfies number | undefined;
     edge.iconAnimation?.previousID satisfies string | undefined;
@@ -233,6 +234,7 @@ configured.then((response) => {
     obj.attributes.imageFit?.value;
   }
   response.graph.edges[0]?.iconShape?.value satisfies string | undefined;
+  response.graph.edges[0]?.iconNumber?.value satisfies string | undefined;
   response.graph.edges[0]?.attributes?.iconStyle?.animated?.value satisfies
     | string
     | undefined;

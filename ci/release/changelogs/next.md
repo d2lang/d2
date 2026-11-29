@@ -1,5 +1,7 @@
 #### Features 🚀
 
+- **Numbered connection icons.** Set `icon` on a connection to a non-negative integer (such as `icon: 1`) to render a theme-colored numbered badge instead of an appendix icon.
+
 #### Improvements 🧹
 
 #### Bugfixes ⛑️

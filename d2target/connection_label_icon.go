@@ -11,7 +11,10 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
-const connectionIconShapeSize = 10
+const (
+	connectionIconShapeSize    = 10
+	connectionNumberedIconSize = 24
+)
 
 // MovingIconFootprint describes the artwork that a primary caption must clear.
 // A stopped stream keeps its footprint while its last icons finish traveling.
@@ -23,6 +26,7 @@ const (
 	movingImage
 	movingPolygon
 	movingTallPolygon
+	movingNumbered
 )
 
 func (c *Connection) MovingIconFootprint() MovingIconFootprint {
@@ -44,6 +48,9 @@ func (c *Connection) iconFootprint() MovingIconFootprint {
 	case ShapeCircle:
 		return movingCircle
 	}
+	if c.IconNumber != "" {
+		return movingNumbered
+	}
 	if c.IconAnimation != nil {
 		return movingCircle
 	}
@@ -56,6 +63,8 @@ func (icon MovingIconFootprint) size() int {
 		return connectionIconShapeSize
 	case movingTallPolygon:
 		return connectionTallIconSize
+	case movingNumbered:
+		return connectionNumberedIconSize
 	default:
 		return DEFAULT_ICON_SIZE
 	}

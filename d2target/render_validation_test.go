@@ -63,6 +63,32 @@ func TestValidateConnectionIconShapes(t *testing.T) {
 	}
 }
 
+func TestValidateConnectionIconNumber(t *testing.T) {
+	c := BaseConnection()
+	c.IconPosition = "INSIDE_MIDDLE_CENTER"
+	for _, n := range []string{"0", "1", "42", "999"} {
+		c.IconNumber = n
+		if err := c.ValidateIconMotion("edge"); err != nil {
+			t.Errorf("iconNumber %q: %v", n, err)
+		}
+	}
+	for _, bad := range []string{"-1", "1.5", "abc", "1234567"} {
+		c.IconNumber = bad
+		if err := c.ValidateIconMotion("edge"); err == nil || !strings.Contains(err.Error(), "iconNumber") {
+			t.Errorf("invalid iconNumber %q: %v", bad, err)
+		}
+	}
+	c.IconNumber = "1"
+	c.Icon = &url.URL{Path: "image.svg"}
+	if err := c.ValidateIconMotion("edge"); err == nil || !strings.Contains(err.Error(), "iconNumber") {
+		t.Errorf("number and image: %v", err)
+	}
+	c.Icon, c.IconShape = nil, ShapeCircle
+	if err := c.ValidateIconMotion("edge"); err == nil || !strings.Contains(err.Error(), "iconNumber") {
+		t.Errorf("number and shape: %v", err)
+	}
+}
+
 func TestAnimatedStrokeBounds(t *testing.T) {
 	d := NewDiagram()
 	s := BaseShape()

@@ -61,14 +61,21 @@ func (b *builder) buildConnectionMask(viewBox d2scene.Box) (*d2scene.Mask, error
 				return nil, invalidField(fmt.Sprintf("connection %q", connection.ID), "labelPosition", connection.LabelPosition, "does not resolve on the route")
 			}
 			x := math.Round(topLeft.X) - 2
+			y := math.Round(topLeft.Y)
 			width := connection.LabelWidth + 4
+			height := connection.LabelHeight
 			if connection.HasStaticIcon() {
-				x -= float64(d2target.CONNECTION_ICON_LABEL_GAP + connection.IconSize())
-				width += d2target.CONNECTION_ICON_LABEL_GAP + connection.IconSize()
+				iconW, iconH := connection.IconDimensions()
+				x -= float64(d2target.CONNECTION_ICON_LABEL_GAP + iconW)
+				width += d2target.CONNECTION_ICON_LABEL_GAP + iconW
+				if connection.IconNumber != "" && iconH > height {
+					y -= float64(iconH-height) / 2
+					height = iconH
+				}
 			}
 			holeBox = d2scene.Box{
-				X: x, Y: math.Round(topLeft.Y),
-				Width: float64(width), Height: float64(connection.LabelHeight),
+				X: x, Y: y,
+				Width: float64(width), Height: float64(height),
 			}
 			position = connection.LabelPosition
 		} else {
@@ -76,9 +83,10 @@ func (b *builder) buildConnectionMask(viewBox d2scene.Box) (*d2scene.Mask, error
 			if topLeft == nil {
 				return nil, invalidField(fmt.Sprintf("connection %q", connection.ID), "iconPosition", connection.IconPosition, "does not resolve on the route")
 			}
+			iconW, iconH := connection.IconDimensions()
 			holeBox = d2scene.Box{
 				X: topLeft.X - 2, Y: topLeft.Y,
-				Width: float64(connection.IconSize() + 4), Height: float64(connection.IconSize()),
+				Width: float64(iconW + 4), Height: float64(iconH),
 			}
 		}
 		hole := d2scene.NewNode(d2scene.Rect{

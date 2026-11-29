@@ -172,3 +172,57 @@ func TestConnectionIconStreamUsesNeighborLabelMask(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectionNumberedIconSVG(t *testing.T) {
+	c := *d2target.BaseConnection()
+	c.ID = "step1"
+	c.Route = []*geo.Point{{X: 0, Y: 0}, {X: 200, Y: 0}}
+	c.Label, c.LabelWidth, c.LabelHeight, c.FontSize = "Mix soil", 60, 20, 16
+	c.LabelPosition = "INSIDE_MIDDLE_CENTER"
+	c.LabelPercentage = .5
+	c.IconNumber = "1"
+	d := d2target.NewDiagram()
+	d.Connections = []d2target.Connection{c}
+
+	// Single-theme light SVG resolves theme colors B5, B1, N1 into a rounded badge.
+	doc := renderCrossingSVG(t, d, nil)
+	rect := doc.Find("rect.fill-B5.stroke-B1")
+	if rect.Length() != 1 {
+		t.Fatalf("expected 1 themed badge rect (fill-B5 stroke-B1), got %d", rect.Length())
+	}
+	if rect.AttrOr("rx", "") != "5" || rect.AttrOr("width", "") != "24" || rect.AttrOr("height", "") != "24" {
+		t.Fatalf("unexpected badge geometry: rx=%q width=%q height=%q", rect.AttrOr("rx", ""), rect.AttrOr("width", ""), rect.AttrOr("height", ""))
+	}
+	if doc.Find(".appendix-icon").Length() != 0 {
+		t.Fatal("numbered connection icon must not share appendix-icon styling")
+	}
+	numText := doc.Find("text.text-bold.fill-N1")
+	if numText.Length() != 1 || numText.Text() != "1" {
+		t.Fatalf("expected bold N1 text \"1\", got count=%d text=%q", numText.Length(), numText.Text())
+	}
+
+	// Dark theme and responsive light+dark SVG omit hardcoded appendix colors and include theme classes.
+	darkID := int64(200)
+	out, err := d2svg.Render(d, &d2svg.RenderOpts{DarkThemeID: &darkID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svgStr := string(out)
+	if !strings.Contains(svgStr, "fill-B5") || !strings.Contains(svgStr, "stroke-B1") || !strings.Contains(svgStr, "fill-N1") {
+		t.Fatal("responsive SVG missing theme classes for numbered icon")
+	}
+	if !strings.Contains(svgStr, "-font-bold") {
+		t.Fatal("diagram with only numbered connection icon bold text must embed bold font")
+	}
+
+	// Unlabeled animated numbered icon shares the same badge artwork inside defs.
+	c.Label = ""
+	c.IconNumber = "100"
+	c.IconAnimation = &d2target.ConnectionIconAnimation{DurationMS: 200}
+	d.Connections = []d2target.Connection{c}
+	animDoc := renderCrossingSVG(t, d, nil)
+	animRect := animDoc.Find("defs > g > rect.fill-B5.stroke-B1")
+	if animRect.Length() != 1 || animRect.AttrOr("width", "") != "32" {
+		t.Fatalf("animated 3-digit numbered badge expected width=32 in defs, got len=%d width=%q", animRect.Length(), animRect.AttrOr("width", ""))
+	}
+}

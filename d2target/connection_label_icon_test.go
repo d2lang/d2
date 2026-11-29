@@ -3,6 +3,7 @@ package d2target
 import (
 	"math"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/lib/geo"
@@ -169,5 +170,48 @@ func TestOutsideCaptionClearsPaintedEndpoints(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNumberedConnectionIconDimensionsAndCorpus(t *testing.T) {
+	c := BaseConnection()
+	c.Route = geo.Route{{X: 0, Y: 0}, {X: 200, Y: 0}}
+	c.Label, c.LabelWidth, c.LabelHeight = "Mix soil", 60, 20
+	c.LabelPosition = label.InsideMiddleCenter.String()
+	c.LabelPercentage = .5
+	c.IconNumber = "1"
+	if !c.HasStaticIcon() {
+		t.Fatal("numbered icon must report HasStaticIcon")
+	}
+	if w, h := c.IconDimensions(); w != 24 || h != 24 || c.IconSize() != 24 {
+		t.Fatalf("1-digit dimensions = %dx%d (size %d), want 24x24", w, h, c.IconSize())
+	}
+	wantLabel := c.GetLabelTopLeft()
+	wantIcon := geo.NewPoint(wantLabel.X-CONNECTION_ICON_LABEL_GAP-24, wantLabel.Y+(float64(c.LabelHeight)-24)/2)
+	if got := c.GetIconPosition(); got == nil || !got.Equals(wantIcon) {
+		t.Fatalf("1-digit position = %v, want %v", got, wantIcon)
+	}
+
+	c.IconNumber = "123"
+	if w, h := c.IconDimensions(); w != 32 || h != 24 || c.IconSize() != 32 {
+		t.Fatalf("3-digit dimensions = %dx%d (size %d), want 32x24", w, h, c.IconSize())
+	}
+	wantWide := geo.NewPoint(wantLabel.X-CONNECTION_ICON_LABEL_GAP-32, wantLabel.Y+(float64(c.LabelHeight)-24)/2)
+	if got := c.GetIconPosition(); got == nil || !got.Equals(wantWide) {
+		t.Fatalf("3-digit position = %v, want %v", got, wantWide)
+	}
+
+	c.Label = ""
+	c.IconPosition = label.InsideMiddleCenter.String()
+	unlabeled := c.GetIconPosition()
+	if unlabeled == nil || unlabeled.X != 100-16 || unlabeled.Y != -12 {
+		t.Fatalf("unlabeled 3-digit position = %v, want (84,-12)", unlabeled)
+	}
+
+	d := NewDiagram()
+	c.IconNumber = "42"
+	d.Connections = []Connection{*c}
+	if !strings.Contains(d.GetCorpus(), "42") {
+		t.Fatalf("diagram corpus %q missing numbered icon", d.GetCorpus())
 	}
 }

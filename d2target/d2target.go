@@ -604,8 +604,9 @@ func (diagram Diagram) InkBoundingBox() (topLeft, bottomRight Point) {
 			y2 = go2.Max(y2, int(labelTL.Y)+connection.LabelHeight)
 		}
 		if icon := connection.GetIconPosition(); icon != nil {
+			w, h := connection.IconDimensions()
 			x1, y1 = min(x1, int(math.Floor(icon.X))), min(y1, int(math.Floor(icon.Y)))
-			x2, y2 = max(x2, int(math.Ceil(icon.X))+connection.IconSize()), max(y2, int(math.Ceil(icon.Y))+connection.IconSize())
+			x2, y2 = max(x2, int(math.Ceil(icon.X))+w), max(y2, int(math.Ceil(icon.Y))+h)
 		}
 		if connection.SrcLabel != nil && connection.SrcLabel.Label != "" {
 			labelTL := connection.GetArrowheadLabelPosition(false)
@@ -890,6 +891,9 @@ func (diagram Diagram) appendCorpus(corpus *strings.Builder) {
 	}
 	for _, c := range diagram.Connections {
 		corpus.WriteString(NumberedCaption(c.SequenceNumber, c.Label))
+		if c.IconNumber != "" {
+			corpus.WriteString(c.IconNumber)
+		}
 		if c.Annotation != nil {
 			corpus.WriteString(c.Annotation.Label)
 		}
@@ -1366,6 +1370,7 @@ type Connection struct {
 	IconPosition     string                   `json:"iconPosition,omitempty"`
 	IconBorderRadius float64                  `json:"iconBorderRadius,omitempty"`
 	IconShape        string                   `json:"iconShape,omitempty"`
+	IconNumber       string                   `json:"iconNumber,omitempty"`
 	IconAnimation    *ConnectionIconAnimation `json:"iconAnimation,omitempty"`
 	// IconLabelInsets is derived from the current board's endpoint stroke widths.
 	IconLabelInsets [2]float64 `json:"-"`
@@ -1409,14 +1414,38 @@ func (c Connection) RichNumber() string {
 
 const ConnectionIconTriangle = "triangle"
 
+const MaxConnectionIconNumberDigits = 6
+
 var ConnectionIconShapes = []string{ShapeCircle, ShapeSquare, ConnectionIconTriangle, ShapeDiamond}
 
+// IsConnectionIconNumber reports whether s is a valid connection numbered-icon value.
+func IsConnectionIconNumber(s string) bool {
+	if len(s) == 0 || len(s) > MaxConnectionIconNumberDigits {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 func (c *Connection) HasStaticIcon() bool {
-	return c.IconAnimation == nil && (c.Icon != nil || c.IconShape != "")
+	return c.IconAnimation == nil && (c.Icon != nil || c.IconShape != "" || c.IconNumber != "")
+}
+
+func (c *Connection) IconDimensions() (width, height int) {
+	if c.Icon == nil && c.IconShape == "" && c.IconNumber != "" {
+		return max(connectionNumberedIconSize, 8+8*len(c.IconNumber)), connectionNumberedIconSize
+	}
+	size := c.iconFootprint().size()
+	return size, size
 }
 
 func (c *Connection) IconSize() int {
-	return c.iconFootprint().size()
+	w, h := c.IconDimensions()
+	return max(w, h)
 }
 
 func (c *Connection) GetIconPosition() *geo.Point {
@@ -1424,14 +1453,14 @@ func (c *Connection) GetIconPosition() *geo.Point {
 		return nil
 	}
 
-	size := float64(c.IconSize())
+	w, h := c.IconDimensions()
 	if c.HasLabel() {
 		labelTL := c.GetLabelTopLeft()
 		if labelTL != nil {
 			// Position icon to the left of the label with a small gap
 			return &geo.Point{
-				X: labelTL.X - CONNECTION_ICON_LABEL_GAP - size,
-				Y: labelTL.Y + float64(c.LabelHeight)/2 - size/2,
+				X: labelTL.X - CONNECTION_ICON_LABEL_GAP - float64(w),
+				Y: labelTL.Y + float64(c.LabelHeight)/2 - float64(h)/2,
 			}
 		}
 	}
@@ -1440,8 +1469,8 @@ func (c *Connection) GetIconPosition() *geo.Point {
 		c.Route,
 		c.RenderedStrokeWidth(),
 		-1,
-		size,
-		size,
+		float64(w),
+		float64(h),
 	)
 	return point
 }

@@ -861,16 +861,16 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 	markerStart := marker(connection.SrcArrow, false, srcMarker)
 	markerEnd := marker(connection.DstArrow, true, dstMarker)
 
+	iconW, iconH := connection.IconDimensions()
 	if pos := connection.GetIconPosition(); pos != nil {
-		size := float64(connection.IconSize())
-		drawConnectionIcon(writer, connection, geo.Point{X: pos.X + size/2, Y: pos.Y + size/2}, iconFill, inlineTheme)
+		drawConnectionIcon(writer, connection, geo.Point{X: pos.X + float64(iconW)/2, Y: pos.Y + float64(iconH)/2}, iconFill, inlineTheme)
 	}
 
 	if connection.Language == "" {
 		connection.Label = d2target.NumberedCaption(connection.SequenceNumber, connection.Label)
 	}
 	var labelTL, maskTL *geo.Point
-	maskWidth, maskHeight := connection.IconSize(), connection.IconSize()
+	maskWidth, maskHeight := iconW, iconH
 	maskPosition := connection.IconPosition
 	if connection.Label != "" {
 		labelTL = connection.GetLabelTopLeft()
@@ -883,8 +883,12 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 		maskWidth, maskHeight = connection.LabelWidth, connection.LabelHeight
 		maskPosition = connection.LabelPosition
 		if connection.HasStaticIcon() {
-			maskWidth += d2target.CONNECTION_ICON_LABEL_GAP + connection.IconSize()
-			maskTL.X -= float64(d2target.CONNECTION_ICON_LABEL_GAP + connection.IconSize())
+			maskWidth += d2target.CONNECTION_ICON_LABEL_GAP + iconW
+			maskTL.X -= float64(d2target.CONNECTION_ICON_LABEL_GAP + iconW)
+			if connection.IconNumber != "" && iconH > maskHeight {
+				maskTL.Y -= float64(iconH-maskHeight) / 2
+				maskHeight = iconH
+			}
 		}
 	} else if iconPos := connection.GetIconPosition(); iconPos != nil {
 		maskTL = &geo.Point{X: iconPos.X, Y: iconPos.Y}

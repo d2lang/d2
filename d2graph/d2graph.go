@@ -1508,8 +1508,9 @@ type Edge struct {
 	// before the diagram's edges are sorted by their source locations.
 	SequenceGraphOrder int `json:"-"`
 
-	IconShape *Scalar `json:"iconShape,omitempty"`
-	Index     int     `json:"index"`
+	IconShape  *Scalar `json:"iconShape,omitempty"`
+	IconNumber *Scalar `json:"iconNumber,omitempty"`
+	Index      int     `json:"index"`
 
 	SrcTableColumnIndex *int `json:"srcTableColumnIndex,omitempty"`
 	DstTableColumnIndex *int `json:"dstTableColumnIndex,omitempty"`

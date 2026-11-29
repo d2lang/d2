@@ -10,12 +10,48 @@ import (
 
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
+	"github.com/d2lang/d2/internal/color"
 	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
 )
 
 // drawConnectionIcon paints upright artwork around a center in local coordinates.
 func drawConnectionIcon(w *objectWriter, c d2target.Connection, center geo.Point, fill string, theme *d2themes.Theme) {
+	if c.Icon == nil && c.IconShape == "" && c.IconNumber != "" {
+		width, height := c.IconDimensions()
+		badge := svgtheme.NewThemableElement("rect", theme)
+		badge.X = center.X - float64(width)/2
+		badge.Y = center.Y - float64(height)/2
+		badge.Width = float64(width)
+		badge.Height = float64(height)
+		radius := 5.0
+		if theme != nil && theme.SpecialRules.NoCornerRadius {
+			radius = 0
+		}
+		if c.IconBorderRadius != 0 {
+			radius = c.IconBorderRadius
+		}
+		if radius > 0 {
+			badge.Rx = radius
+			badge.Ry = radius
+		}
+		badge.Fill = color.B5
+		badge.Stroke = color.B1
+		badge.Style = "stroke-width:1.5"
+		w.element(badge)
+
+		num := svgtheme.NewThemableElement("text", theme)
+		num.X = center.X
+		num.Y = center.Y + 4.5
+		num.ClassName = "text-bold"
+		num.Fill = color.N1
+		if theme != nil && theme.SpecialRules.C4 {
+			num.Fill = color.N7
+		}
+		num.Style = "font-size:14px;text-anchor:middle"
+		w.text(num, c.IconNumber)
+		return
+	}
 	size := c.IconSize()
 	radius := float64(size) / 2
 	if c.Icon == nil {

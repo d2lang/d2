@@ -108,8 +108,8 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 	group.Classes = append([]string(nil), connection.Classes...)
 	group.Opacity = connection.Opacity
 	if pos := connection.GetIconPosition(); pos != nil {
-		radius := float64(connection.IconSize()) / 2
-		icon, err := b.connectionIcon(connection, connection.ID+":icon", geo.Point{X: pos.X + radius, Y: pos.Y + radius}, strokePaint)
+		w, h := connection.IconDimensions()
+		icon, err := b.connectionIcon(connection, connection.ID+":icon", geo.Point{X: pos.X + float64(w)/2, Y: pos.Y + float64(h)/2}, strokePaint)
 		if err != nil {
 			return nil, err
 		}
