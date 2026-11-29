@@ -295,7 +295,7 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 
 	if obj.IsSequenceDiagramGroup() {
 		shape.StrokeWidth = 0
-		shape.Blend = true
+		shape.Blend = !obj.OuterSequenceDiagram().IsSequenceDiagramV2()
 	}
 
 	applyStyles(shape, obj)

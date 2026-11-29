@@ -2180,6 +2180,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 				svgStyles := styleToSVG(style)
 				class := "light-code"
 				if !isLight {
+			codeBox := targetShape.CodeBlockBounds()
 					class = "dark-code"
 				}
 				var fontSize string
@@ -2187,12 +2188,14 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 					fontSize = fmt.Sprintf(` style="font-size:%v"`, targetShape.FontSize)
 				}
 				fmt.Fprintf(writer, `<g transform="translate(%s %s)" class="%s"%s>`,
-					svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y), class, fontSize,
+					svg.FormatFloat(codeBox.TopLeft.X), svg.FormatFloat(codeBox.TopLeft.Y), class, fontSize,
 				)
 				rectEl := d2themes.NewThemableElement("rect", inlineTheme)
-				rectEl.Width = float64(targetShape.Width)
-				rectEl.Height = float64(targetShape.Height)
-				rectEl.Stroke = targetShape.Stroke
+				rectEl.Width = codeBox.Width
+				rectEl.Height = codeBox.Height
+				if targetShape.Type == d2target.ShapeCode {
+					rectEl.Stroke = targetShape.Stroke
+				}
 				rectEl.ClassName = "shape"
 				rectEl.Style = fmt.Sprintf(`fill:%s;stroke-width:%s;`,
 					style.Get(chroma.Background).Background.String(),

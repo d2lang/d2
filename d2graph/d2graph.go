@@ -579,6 +579,27 @@ func (obj *Object) GetFill() string {
 		return color.N1
 	}
 
+	if diagram := obj.OuterSequenceDiagram(); diagram.IsSequenceDiagramV2() {
+		switch {
+		case obj.IsSequenceDiagramGroup():
+			// Alternate neutral theme fills so nested frames remain distinct in
+			// both palettes without blending the fills of overlapping groups.
+			depth := 0
+			for p := obj.Parent; p != diagram; p = p.Parent {
+				if p.IsSequenceDiagramGroup() {
+					depth++
+				}
+			}
+			if depth%2 == 0 {
+				return color.N6
+			}
+			return color.N5
+		case obj.IsSequenceDiagramActor(), obj.IsSequenceDiagramActorGroup(), obj.IsSequenceDiagramEvent():
+			return color.B5
+
+		}
+	}
+
 	if obj.IsSequenceDiagramNote() {
 		return color.N7
 	} else if obj.IsSequenceDiagramGroup() {
@@ -591,6 +612,9 @@ func (obj *Object) GetFill() string {
 	sd := obj.OuterSequenceDiagram()
 	if sd != nil {
 		level -= int(sd.Level())
+		if obj.IsSequenceDiagramSpan() {
+			level = 1 + int(obj.Level()-obj.SequenceDiagramActor().Level())
+		}
 		if level == 1 {
 			return color.B3
 		} else if level == 2 {
@@ -1025,14 +1049,19 @@ func (obj *Object) GetLabelSize(mtexts []*d2target.MText, ruler *textmeasure.Rul
 				return nil, err
 			}
 			dims = d2target.NewTextDimensions(width, height)
-		} else if obj.Language != "" && shapeType != d2target.ShapeCode {
+		} else if obj.Language == "markdown" && shapeType != d2target.ShapeCode {
 			var err error
 			dims, err = getMarkdownDimensions(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily)
 			if err != nil {
 				return nil, err
 			}
 		} else {
-			dims = GetTextDimensions(mtexts, ruler, obj.Text(), fontFamily)
+			dims = GetTextDimensionsWithMono(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily)
+			if dims != nil && obj.Language != "" && shapeType != d2target.ShapeCode {
+				// Embedded code uses the same half-em inset as a code shape.
+				insets := obj.Text().FontSize
+				dims = d2target.NewTextDimensions(dims.Width+insets, dims.Height+insets)
+			}
 		}
 	}
 

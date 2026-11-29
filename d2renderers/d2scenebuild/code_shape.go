@@ -74,12 +74,13 @@ func (b *builder) buildCodeShape(targetShape d2target.Shape, stroke *d2scene.Str
 		return nil, fmt.Errorf("scene: %s code snippet style has no background", object)
 	}
 
-	box := d2scene.Box{
-		X: float64(targetShape.Pos.X), Y: float64(targetShape.Pos.Y),
-		Width: float64(targetShape.Width), Height: float64(targetShape.Height),
+	bounds := targetShape.CodeBlockBounds()
+	box := d2scene.Box{X: bounds.TopLeft.X, Y: bounds.TopLeft.Y, Width: bounds.Width, Height: bounds.Height}
+	var codeStroke *d2scene.Stroke
+	if targetShape.Type == d2target.ShapeCode {
+		// Code-shape backgrounds intentionally omit stroke dashes.
+		codeStroke = cloneCodeStrokeWithoutDashes(stroke)
 	}
-	// Code-shape backgrounds intentionally omit stroke dashes.
-	codeStroke := cloneCodeStrokeWithoutDashes(stroke)
 	background := d2scene.NewNode(d2scene.Rect{
 		Box: box, Fill: codeColourPaint(backgroundColor), Stroke: codeStroke,
 	})

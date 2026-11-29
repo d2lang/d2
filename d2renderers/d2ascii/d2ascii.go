@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -76,6 +77,9 @@ func (a *ASCIIartist) GetBoundary(s d2target.Shape) (Point, Point) {
 		Ctx:    a.ctx,
 	}
 	x1, y1, wC, hC := shapeCtx.Calibrate(posX, posY, width, height)
+	if s.SequenceRole == "span" {
+		return Point{X: x1, Y: y1}, Point{X: x1 + wC, Y: y1 + hC}
+	}
 
 	// Apply the same width adjustments as the drawing code
 	preserveWidth := hasConnectionsAtRightEdge(s, a.diagram.Connections, a.FW)
@@ -278,8 +282,35 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			}
 		}
 	}
+	// A divider crosses the whole frame, behind the activation bars.
+	for _, conn := range diagram.Connections {
+		if conn.SequenceRole == "divider" && conn.Opacity > 0 && len(conn.Route) == 2 {
+			left, y := a.calibrateXY(conn.Route[0].X+float64(xOffset), conn.Route[0].Y+float64(yOffset))
+			right, _ := a.calibrateXY(conn.Route[1].X+float64(xOffset), conn.Route[1].Y+float64(yOffset))
+			for x := int(left) + 1; x < int(right); x += 2 {
+				a.canvas.Set(x, int(y), a.chars.Hyphen())
+			}
+		}
+	}
 	log.Debug(ctx, "processing shapes", slog.Int("count", len(diagram.Shapes)), slog.Int("xOffset", xOffset), slog.Int("yOffset", yOffset))
+	// Preserve ordinary shapes' positions in the paint order, while placing
+	// sequence frames below their contents regardless of declaration order.
+	var sequenceShapes []d2target.Shape
+	for _, shape := range diagram.Shapes {
+		if shape.SequenceRole != "" {
+			sequenceShapes = append(sequenceShapes, shape)
+		}
+	}
+	sort.SliceStable(sequenceShapes, func(i, j int) bool {
+		if sequenceShapes[i].ZIndex != sequenceShapes[j].ZIndex {
+			return sequenceShapes[i].ZIndex < sequenceShapes[j].ZIndex
+		}
+		return sequenceShapes[i].Level < sequenceShapes[j].Level
+	})
 	for i, shape := range diagram.Shapes {
+		if shape.SequenceRole != "" {
+			shape, sequenceShapes = sequenceShapes[0], sequenceShapes[1:]
+		}
 		if shape.SequenceRole == "branch" || (shape.SequenceRole != "" && shape.Opacity == 0) {
 			continue
 		}
@@ -308,6 +339,17 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			Ctx:    ctx,
 		}
 
+		if shape.SequenceRole == "span" {
+			x, y, w, h := shapeCtx.Calibrate(float64(adjustedX), float64(adjustedY), float64(shape.Width), float64(shape.Height))
+			// An activation is opaque over the lifeline and the frame borders.
+			for row := max(0, y+1); row < min(a.canvas.Height(), y+h); row++ {
+				for col := max(0, x+1); col < min(a.canvas.Width(), x+w); col++ {
+					a.canvas.Set(col, row, " ")
+				}
+			}
+			asciishapes.DrawBorder(shapeCtx, x, y, x+w, y+h)
+			continue
+		}
 		originalWidth := shape.Width
 		adjustedWidth := shape.Width
 		if preserveWidth && shape.Label != "" {
@@ -394,7 +436,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	for _, arrows := range []bool{false, true} {
 		for _, conn := range diagram.Connections {
 			hasArrow := conn.DstArrow != d2target.NoArrowhead || conn.SrcArrow != d2target.NoArrowhead
-			if hasArrow != arrows || conn.SequenceRole == "lifeline" || conn.SequenceRole != "" && conn.Opacity == 0 {
+			if hasArrow != arrows || conn.SequenceRole == "lifeline" || conn.SequenceRole == "divider" || conn.SequenceRole != "" && conn.Opacity == 0 {
 				continue
 			}
 			route := make([]*geo.Point, len(conn.Route))
@@ -402,16 +444,6 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 				route[i] = geo.NewPoint(point.X+float64(xOffset), point.Y+float64(yOffset))
 			}
 			conn.Route = route
-			if conn.SequenceRole == "divider" && len(route) == 2 {
-				// The endpoints describe a frame-wide separator. Snapping it
-				// to the small guard shape would collapse its width.
-				left, y := a.calibrateXY(route[0].X, route[0].Y)
-				right, _ := a.calibrateXY(route[1].X, route[1].Y)
-				for x := int(left) + 1; x < int(right); x += 2 {
-					a.canvas.Set(x, int(y), a.chars.Hyphen())
-				}
-				continue
-			}
 			if conn.SequenceRole == "message" {
 				conn.Label = ""
 			}
@@ -419,7 +451,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		}
 	}
 	for _, s := range diagram.Shapes {
-		if (s.SequenceRole == "branch" || s.SequenceRole == "group") && s.Opacity > 0 && s.Label != "" && color.PaintVisibleThroughout(s.GetFontColor()) {
+		if (s.SequenceRole == "branch" || s.SequenceRole == "group" || s.SequenceRole == "span") && s.Opacity > 0 && s.Label != "" && color.PaintVisibleThroughout(s.GetFontColor()) {
 			pos := label.FromString(s.LabelPosition)
 			at := s.LabelTopLeft(pos, s.LabelBox(pos, s.Geometry()))
 			if at == nil {
@@ -432,6 +464,19 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			}
 			if strings.HasSuffix(s.LabelPosition, "_LEFT") {
 				x = int(math.Ceil((at.X + float64(xOffset)) / a.FW * a.SCALE))
+			}
+			if s.SequenceRole == "span" && !pos.IsOutside() {
+				left, _ := a.calibrateXY(float64(s.Pos.X+xOffset), 0)
+				spanWidth, _ := a.calibrateXY(float64(s.Width), 0)
+				captionWidth := 0
+				for _, line := range strings.Split(s.Label, "\n") {
+					captionWidth = max(captionWidth, utf8.RuneCountInString(line))
+				}
+				if captionWidth >= int(spanWidth) {
+					x = int(left+spanWidth) + 1
+				} else {
+					x = max(int(left)+1, min(x, int(left+spanWidth)-captionWidth))
+				}
 			}
 			a.canvas.DrawLabel(x, y, s.Label)
 		}

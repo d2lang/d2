@@ -95,15 +95,14 @@ Set `branched: true` on the **edge-group’s shape** to draw alternatives in one
 frame. Each direct child map provides a branch and its label. The branches
 appear in source order, separated by dashed lines. Keep the timeline items of
 each branch together. An indexed override can still style a message from an
-earlier branch. The frame title is ordinary text. A lifeline leaves a gap
+earlier branch. Guards appear in square brackets. Quote frame titles that contain
+brackets, for example `"loop [every 5s]"`. The frame title is ordinary text. A lifeline leaves a gap
 where it passes behind a branch label or other sequence text.
 
 ```d2
 shape: sequence-diagram
 result: Payment outcome {
   shape: edge-group {branched: true}
-  style.fill: "#e5eef7"
-  label.style.fill: "#c4dbef"
   approved: Approved {api -> client: Receipt}
   declined: Declined {api -> client: Retry}
 }
@@ -139,7 +138,9 @@ api.request -> client: Done
 ```
 
 Messages connect actors or spans. A note, event, or actor repeat cannot be a
-message endpoint; connect to its actor instead.
+message endpoint; connect to its actor instead. To attach a message to an
+active bar, use the span's full name. Using the actor's name attaches it to the
+lifeline. A note moves beside a bar when the two occupy the same row.
 
 ## Spacing
 
@@ -151,7 +152,8 @@ Set spacing on the sequence diagram:
 
 Set `vertical-gap` on a message, note, event, or midway actor repeat to change
 the spacing **after** that item. A value of `0` puts the next item on the same
-row. Consecutive zeroes can join three or more items:
+row. On a message group, `vertical-gap` sets the space below the frame before
+the next item. Consecutive zeroes within a frame can join three or more items:
 
 ```d2
 shape: sequence-diagram

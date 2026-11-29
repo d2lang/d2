@@ -910,6 +910,21 @@ func (s *Shape) LabelTopLeft(position label.Position, box *geo.Box) *geo.Point {
 	return position.GetPointOnBox(box, label.PADDING, float64(s.LabelWidth), float64(s.LabelHeight))
 }
 
+// CodeBlockBounds places an embedded snippet inside its label viewport. A
+// standalone code shape paints its own outline and uses the whole shape.
+func (s *Shape) CodeBlockBounds() *geo.Box {
+	outline := s.Geometry()
+	if s.Type == ShapeCode {
+		return outline.GetBox()
+	}
+	position := label.FromString(s.LabelPosition)
+	if position == label.Unset {
+		position = label.InsideMiddleCenter
+	}
+	topLeft := s.LabelTopLeft(position, s.LabelBox(position, outline))
+	return geo.NewBox(topLeft, float64(s.LabelWidth), float64(s.LabelHeight))
+}
+
 func (s Shape) RenderedStrokeWidth() float64 {
 	return float64(s.StrokeWidth) + s.StrokeWidthOffset
 }
