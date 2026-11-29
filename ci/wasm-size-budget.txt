@@ -25,5 +25,8 @@
 # raw bytes and 22,657 Brotli bytes over master (11,133,999 / 3,786,238).
 # Board navigation, paint and still-SVG support measured 11,150,415 raw
 # and 3,793,561 Brotli in the pinned build.
-raw 11160000
+# The continuous linked-layer pullback adds camera geometry and rendering.
+# Compared with waypoint holds, CI measured 11,558 more raw bytes and 642
+# fewer Brotli bytes (11,163,837 raw and 3,794,605 Brotli total).
+raw 11168000
 brotli 3798000
