@@ -248,20 +248,20 @@ func TestBuildLegendMatchesCheckedInSVGDimensionsAndStructure(t *testing.T) {
 		t.Fatalf("last root child = %q, want legend", legend.ID)
 	}
 	wantChildren := []string{
-		"legend:shadow", "legend:panel", "legend:title",
+		"legend:panel", "legend:title",
 		"legend:shape:0", "legend:shape:0:label",
 	}
 	if got := svgParityChildIDs(legend.Children); !slices.Equal(got, wantChildren) {
 		t.Fatalf("legend children = %q, want %q", got, wantChildren)
 	}
-	shapeWrapper := legend.Children[3]
+	shapeWrapper := legend.Children[2]
 	if shapeWrapper.Transform.A != .2 || shapeWrapper.Transform.D != .2 ||
 		shapeWrapper.Transform.E != 86 || shapeWrapper.Transform.F != 53 {
 		t.Fatalf("legend shape transform = %+v, want translate(86,53) scale(.2)", shapeWrapper.Transform)
 	}
-	shadow, ok := legend.Children[0].Primitive.(d2scene.Rect)
-	if !ok || shadow.Box != (d2scene.Box{X: 66, Y: -1, Width: 184, Height: 105}) || shadow.RadiusX != 4 || shadow.RadiusY != 4 {
-		t.Fatalf("legend shadow panel = %#v, want svg box/radius", legend.Children[0].Primitive)
+	panel, ok := legend.Children[0].Primitive.(d2scene.Rect)
+	if !ok || panel.Box != (d2scene.Box{X: 66, Y: -1, Width: 184, Height: 105}) || panel.RadiusX != 4 || panel.RadiusY != 4 || panel.Stroke == nil || panel.Stroke.Width != 1 {
+		t.Fatalf("legend panel = %#v, want svg box/radius and single 1px stroke", legend.Children[0].Primitive)
 	}
 	if len(legend.Children[0].Filters) != 1 {
 		t.Fatalf("legend shadow filter count = %d, want 1", len(legend.Children[0].Filters))
@@ -271,8 +271,8 @@ func TestBuildLegendMatchesCheckedInSVGDimensionsAndStructure(t *testing.T) {
 		t.Fatalf("legend shadow filter = %#v, want CSS drop-shadow equivalent", legend.Children[0].Filters[0])
 	}
 
-	title := legend.Children[2].Primitive.(d2scene.TextRun)
-	item := legend.Children[4].Primitive.(d2scene.TextRun)
+	title := legend.Children[1].Primitive.(d2scene.TextRun)
+	item := legend.Children[3].Primitive.(d2scene.TextRun)
 	if title.Font.Family != string(d2fonts.SourceCodePro) || title.Font.Weight != 700 || title.Font.Size != 16 {
 		t.Fatalf("legend title font = %+v, want diagram primary bold 16", title.Font)
 	}

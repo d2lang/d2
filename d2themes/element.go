@@ -298,18 +298,23 @@ func (el *ThemableElement) RenderWithClasses(visit func(string)) string {
 	}
 
 	out := svg.EmptyElement(el.tag, attributes...)
-	fillPattern := strings.ToLower(el.FillPattern)
-	if fillPattern != "" && fillPattern != "none" {
-		patternEl := el.Copy()
-		patternEl.Fill = ""
-		patternEl.Stroke = ""
-		patternEl.BackgroundColor = ""
-		patternEl.Color = ""
-		patternEl.ClassName = fmt.Sprintf("%s-overlay", fillPattern)
-		patternEl.FillPattern = ""
-		out += patternEl.RenderWithClasses(visit)
+	if overlay := el.PatternOverlay(); overlay != nil {
+		out += overlay.RenderWithClasses(visit)
 	}
 	return out
+}
+
+// PatternOverlay returns the fill pattern layer painted above a shape's fill and stroke.
+func (el *ThemableElement) PatternOverlay() *ThemableElement {
+	pattern := strings.ToLower(el.FillPattern)
+	if pattern == "" || pattern == "none" {
+		return nil
+	}
+	overlay := el.Copy()
+	overlay.Fill, overlay.Stroke, overlay.BackgroundColor, overlay.Color = "", "", "", ""
+	overlay.ClassName = pattern + "-overlay"
+	overlay.FillPattern = ""
+	return overlay
 }
 
 // ClampBorderRadius limits both corner axes to half the shorter side of the body.

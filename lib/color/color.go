@@ -26,6 +26,12 @@ func ParseRGBA(raw string) (color.NRGBA, bool) {
 	return color.NRGBA{R: r, G: g, B: b, A: a}, true
 }
 
+// IsOpaqueLiteral reports whether a CSS color literal has full alpha.
+func IsOpaqueLiteral(raw string) bool {
+	parsed, err := csscolorparser.Parse(raw)
+	return err == nil && parsed.A == 1
+}
+
 // InverseContrast returns the RGB inverse of an opaque background, or the
 // higher-contrast of black and white if the inverse falls below 3:1.
 func InverseContrast(bg color.RGBA) color.RGBA {

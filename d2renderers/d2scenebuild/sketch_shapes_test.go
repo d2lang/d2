@@ -77,12 +77,12 @@ func TestSketchOrdinaryShapeFamiliesUseTypedRoughPathsDeterministically(t *testi
 		t.Run(name, func(t *testing.T) {
 			target := sketchTestShape("shape", shapeType, 10, 20, 140, 90)
 			firstBuilder := newSketchShapeTestBuilder(context.Background(), d2target.NewDiagram(), largeSketchTestBudget())
-			first, err := firstBuilder.buildShape(target)
+			first, err := firstBuilder.buildShape(target, nil)
 			if err != nil {
 				t.Fatalf("buildShape() error = %v", err)
 			}
 			secondBuilder := newSketchShapeTestBuilder(context.Background(), d2target.NewDiagram(), largeSketchTestBudget())
-			second, err := secondBuilder.buildShape(target)
+			second, err := secondBuilder.buildShape(target, nil)
 			if err != nil {
 				t.Fatalf("second buildShape() error = %v", err)
 			}
@@ -127,11 +127,11 @@ func TestSketchStructuredShapesKeepTextAndRoughenGeometry(t *testing.T) {
 
 	diagram := d2target.NewDiagram()
 	b := newSketchShapeTestBuilder(context.Background(), diagram, largeSketchTestBudget())
-	classNode, err := b.buildShape(class)
+	classNode, err := b.buildShape(class, nil)
 	if err != nil {
 		t.Fatalf("class buildShape() error = %v", err)
 	}
-	tableNode, err := b.buildShape(table)
+	tableNode, err := b.buildShape(table, nil)
 	if err != nil {
 		t.Fatalf("table buildShape() error = %v", err)
 	}
@@ -209,7 +209,7 @@ func TestSketchShapeEffectsAndCodeImageSeparation(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			node, err := b.buildShape(test.shape)
+			node, err := b.buildShape(test.shape, nil)
 			if err != nil {
 				t.Fatalf("buildShape() error = %v", err)
 			}
@@ -245,7 +245,7 @@ func TestSketchShapeEffectsAndCodeImageSeparation(t *testing.T) {
 	assetID := d2scene.AssetID("test:image")
 	b.sourceAssetIDs[imageURL.String()] = assetID
 	b.assets[assetID] = d2scene.RasterAsset{MIMEType: "image/png", Data: []byte{1}, PixelWidth: 1, PixelHeight: 1, DecodedBytes: 4}
-	imageNode, err := b.buildShape(imageShape)
+	imageNode, err := b.buildShape(imageShape, nil)
 	if err != nil {
 		t.Fatalf("image buildShape() error = %v", err)
 	}
@@ -338,7 +338,7 @@ func TestSketchShapeBudgetsCancellationAndTopLevelIntegration(t *testing.T) {
 	tooSmall := largeSketchTestBudget()
 	tooSmall.MaxOperations = 1
 	b := newSketchShapeTestBuilder(context.Background(), d2target.NewDiagram(), tooSmall)
-	if _, err := b.buildShape(target); err == nil || !strings.Contains(err.Error(), "operation count exceeds limit") {
+	if _, err := b.buildShape(target, nil); err == nil || !strings.Contains(err.Error(), "operation count exceeds limit") {
 		t.Fatalf("small operation budget error = %v", err)
 	}
 
@@ -353,7 +353,7 @@ func TestSketchShapeBudgetsCancellationAndTopLevelIntegration(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	b = newSketchShapeTestBuilder(ctx, d2target.NewDiagram(), largeSketchTestBudget())
-	if _, err := b.buildShape(target); !errors.Is(err, context.Canceled) {
+	if _, err := b.buildShape(target, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled buildShape() error = %v", err)
 	}
 	if _, err := parseSketchStreakSource(ctx, patternassets.StreakPathData()); !errors.Is(err, context.Canceled) {
@@ -400,7 +400,7 @@ func TestSketchStreakCanonicalGeometryAndRasterSmoke(t *testing.T) {
 		}(),
 		sketchTestShape("cloud", d2target.ShapeCloud, 190, 20, 150, 90),
 	} {
-		node, err := b.buildShape(target)
+		node, err := b.buildShape(target, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

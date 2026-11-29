@@ -97,7 +97,7 @@ func TestBuildSQLTableExactColumnsAndSeparators(t *testing.T) {
 	assertChildIDs(t, node, []string{
 		"table:outline", "table:table-header", "table:table-header-label",
 		"table:table-row:0:name", "table:table-row:0:type", "table:table-row:0:constraint", "table:table-row:0:separator",
-		"table:table-row:1:name", "table:table-row:1:type", "table:table-row:1:constraint", "table:table-row:1:separator",
+		"table:table-row:1:name", "table:table-row:1:type", "table:table-row:1:constraint",
 	})
 	headerText := node.Children[2].Primitive.(d2scene.TextRun)
 	if headerText.Origin != (d2scene.Point{X: 20, Y: 35}) || headerText.Font.Size != 20 || headerText.Font.Family != "SourceSansPro" || headerText.Font.Style != "regular" || headerText.Font.Weight != 400 {
@@ -124,7 +124,10 @@ func TestBuildSQLTableExactColumnsAndSeparators(t *testing.T) {
 	if !equalCommands(firstSeparator.Commands, []d2scene.PathCommand{d2scene.MoveTo(10, 90), d2scene.LineTo(250, 90)}) {
 		t.Fatalf("first separator = %+v", firstSeparator.Commands)
 	}
-	lastSeparator := node.Children[10].Primitive.(d2scene.Path)
+	// A different border width needs its own final row divider inside the corners.
+	shape.StrokeWidth = 1
+	nodes := findSceneNode(t, buildStructuredDocument(t, shape).Root, shape.ID).Children
+	lastSeparator := nodes[len(nodes)-1].Primitive.(d2scene.Path)
 	if !equalCommands(lastSeparator.Commands, []d2scene.PathCommand{d2scene.MoveTo(20, 130), d2scene.LineTo(240, 130)}) || lastSeparator.Stroke == nil || lastSeparator.Stroke.Width != 2 {
 		t.Fatalf("last rounded separator = %+v", lastSeparator)
 	}
