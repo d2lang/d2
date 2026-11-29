@@ -73,6 +73,7 @@ sh_c "$RELEASE_TOOL" verify-binary \
 
 ARCHIVE=$PWD/$ARCHIVE
 sh_c "$RELEASE_TOOL" archive \
+  --compressor "'$RELEASE_COMPRESSOR'" \
   --root "'$HW_BUILD_DIR'" \
   --output "'$ARCHIVE'" \
   --epoch "$SOURCE_DATE_EPOCH"
