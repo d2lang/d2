@@ -593,6 +593,10 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 		c.compileClass(obj)
 	case d2target.ShapeSQLTable:
 		c.compileSQLTable(obj)
+		if len(shapeOptions) != 0 {
+			c.compileSQLTableShapeOptions(obj, shapeOptions)
+			shapeOptions = nil
+		}
 	}
 	for _, options := range shapeOptions {
 		c.errorf(fieldErrorNode(options), "reserved field shape does not accept composite")

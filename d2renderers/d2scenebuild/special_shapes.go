@@ -244,6 +244,7 @@ func (b *builder) buildSQLTableContents(targetShape d2target.Shape, box d2scene.
 		return nil, err
 	}
 	separatorPaint := gradientInSpace(headerFill, d2scene.Translate(box.X, box.Y).Mul(d2scene.Scale(box.Width, box.Height)))
+	keyLayout := targetShape.PrimaryKeyLayout()
 	rowBox := d2scene.Box{X: box.X, Y: box.Y + rowHeight, Width: box.Width, Height: rowHeight}
 	for index, column := range targetShape.Columns {
 		geoBox := sceneBoxToGeo(rowBox)
@@ -254,10 +255,14 @@ func (b *builder) buildSQLTableContents(targetShape d2target.Shape, box d2scene.
 		if targetShape.RowReveal != nil && visible <= 0 {
 			break
 		}
+		constraint, span := keyLayout.Constraint(index, column.ConstraintAbbr())
+		constraintBox := rowBox
+		constraintBox.Height *= float64(max(1, span))
+		constraintBaseline := baseline + (constraintBox.Height-rowHeight)/2
 		rowNodes := []*d2scene.Node{
 			structuredTextNode(prefix+":name", column.Name.Label, d2scene.Point{X: nameTopLeft.X, Y: baseline}, d2scene.AnchorStart, rowFont, namePaint, false, rowBox),
 			structuredTextNode(prefix+":type", column.Type.Label, d2scene.Point{X: nameTopLeft.X + float64(longestNameWidth+d2target.TypePadding), Y: baseline}, d2scene.AnchorStart, rowFont, typePaint, false, rowBox),
-			structuredTextNode(prefix+":constraint", column.ConstraintAbbr(), d2scene.Point{X: rowBox.X + rowBox.Width - d2target.NamePadding, Y: baseline}, d2scene.AnchorEnd, rowFont, constraintPaint, false, rowBox),
+			structuredTextNode(prefix+":constraint", constraint, d2scene.Point{X: rowBox.X + rowBox.Width - d2target.NamePadding, Y: constraintBaseline}, d2scene.AnchorEnd, rowFont, constraintPaint, false, constraintBox),
 		}
 		if visible < rowHeight {
 			offset := rowHeight - visible
@@ -274,7 +279,12 @@ func (b *builder) buildSQLTableContents(targetShape d2target.Shape, box d2scene.
 		if last && !b.options.Sketch && d2themes.BorderCoversDivider(&targetShape, y, 2, b.theme) {
 			break
 		}
-		lineStart, lineEnd := rowBox.X+inset, rowBox.X+rowBox.Width-inset
+		rightInset := inset
+		if !last {
+			rightInset = max(inset, keyLayout.DividerInset(index, targetShape.FontSize))
+		}
+		lineStart := rowBox.X + inset
+		lineEnd := max(lineStart, rowBox.X+rowBox.Width-rightInset)
 		separator := d2scene.NewNode(d2scene.Path{
 			Commands: []d2scene.PathCommand{d2scene.MoveTo(lineStart, rowBox.Y), d2scene.LineTo(lineEnd, rowBox.Y)},
 			Stroke:   &d2scene.Stroke{Paint: separatorPaint, Width: 2, Cap: d2scene.CapButt, Join: d2scene.JoinMiter, MiterLimit: 4},

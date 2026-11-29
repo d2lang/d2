@@ -873,11 +873,15 @@ func (diagram Diagram) appendCorpus(corpus *strings.Builder) {
 			}
 		}
 		if s.Type == ShapeSQLTable {
-			for _, c := range s.Columns {
-				for _, t := range c.Texts(0) {
+			keyLayout := s.PrimaryKeyLayout()
+			for index, c := range s.Columns {
+				columnTexts := c.Texts(0)
+				constraint, _ := keyLayout.Constraint(index, columnTexts[2].Text)
+				columnTexts[2].Text = constraint
+				for _, t := range columnTexts {
 					corpus.WriteString(t.Text)
 				}
-				corpus.WriteString(c.ConstraintAbbr())
+				corpus.WriteString(constraint)
 			}
 		}
 	}

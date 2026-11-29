@@ -1235,6 +1235,7 @@ func (obj *Object) GetDefaultSize(mtexts []*d2target.MText, ruler *textmeasure.R
 		maxNameWidth := 0
 		maxTypeWidth := 0
 		maxConstraintWidth := 0
+		keyLayout := obj.SQLTable.PrimaryKeyLayout()
 
 		colFontSize := d2fonts.FONT_SIZE_L
 		if obj.Style.FontSize != nil {
@@ -1246,6 +1247,8 @@ func (obj *Object) GetDefaultSize(mtexts []*d2target.MText, ruler *textmeasure.R
 			c := &obj.SQLTable.Columns[i]
 
 			ctexts := c.Texts(colFontSize)
+			constraint, span := keyLayout.Constraint(i, ctexts[2].Text)
+			ctexts[2].Text = constraint
 
 			nameDims := GetTextDimensions(mtexts, ruler, ctexts[0], fontFamily)
 			if nameDims == nil {
@@ -1263,12 +1266,15 @@ func (obj *Object) GetDefaultSize(mtexts []*d2target.MText, ruler *textmeasure.R
 			c.Type.LabelHeight = typeDims.Height
 			maxTypeWidth = go2.Max(maxTypeWidth, typeDims.Width)
 
-			if l := len(c.Constraint); l > 0 {
+			if len(c.Constraint) > 0 || constraint != "" {
 				constraintDims := GetTextDimensions(mtexts, ruler, ctexts[2], fontFamily)
 				if constraintDims == nil {
 					return nil, fmt.Errorf("dimensions for sql_table constraint %#v not found", ctexts[2].Text)
 				}
 				maxConstraintWidth = go2.Max(maxConstraintWidth, constraintDims.Width)
+				if span > 1 {
+					obj.SQLTable.PrimaryKeyLabelWidth = constraintDims.Width
+				}
 			}
 		}
 
@@ -1977,8 +1983,11 @@ func (g *Graph) Texts() []*d2target.MText {
 			if obj.Style.FontSize != nil {
 				colFontSize, _ = strconv.Atoi(obj.Style.FontSize.Value)
 			}
-			for _, column := range obj.SQLTable.Columns {
-				for _, t := range column.Texts(colFontSize) {
+			keyLayout := obj.SQLTable.PrimaryKeyLayout()
+			for index, column := range obj.SQLTable.Columns {
+				columnTexts := column.Texts(colFontSize)
+				columnTexts[2].Text, _ = keyLayout.Constraint(index, columnTexts[2].Text)
+				for _, t := range columnTexts {
 					texts = appendTextDedup(texts, t)
 				}
 			}

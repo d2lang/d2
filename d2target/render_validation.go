@@ -404,6 +404,26 @@ func validateMotionClip(c *MotionClip, path string) error {
 }
 
 func validateRenderShapeNumbers(targetShape Shape, path string) error {
+	if len(targetShape.PrimaryKey) != 0 {
+		if targetShape.Type != ShapeSQLTable || len(targetShape.PrimaryKey) < 2 || len(targetShape.PrimaryKey) > len(targetShape.Columns) {
+			return invalidRenderField(path, "primaryKey length", len(targetShape.PrimaryKey), "must contain at least two distinct SQL table column indices")
+		}
+		seen := make(map[int]bool, len(targetShape.PrimaryKey))
+		for _, index := range targetShape.PrimaryKey {
+			if index < 0 || index >= len(targetShape.Columns) || seen[index] {
+				return invalidRenderField(path, "primaryKey index", index, "must name a distinct SQL table column in range")
+			}
+			seen[index] = true
+		}
+		for _, column := range targetShape.Columns {
+			if slices.Contains(column.Constraint, "primary_key") {
+				return invalidRenderField(path, "primaryKey", column.Name.Label, "cannot be used with a primary_key column constraint")
+			}
+		}
+	}
+	if targetShape.PrimaryKeyLabelWidth < 0 {
+		return invalidRenderField(path, "primaryKeyLabelWidth", targetShape.PrimaryKeyLabelWidth, "must be non-negative")
+	}
 	if r := targetShape.RowReveal; r != nil {
 		if targetShape.Type != ShapeSQLTable || r.FullHeight <= 0 || targetShape.Width <= 0 || r.FullHeight < targetShape.Height ||
 			len(targetShape.Columns) == 0 || targetShape.Height <= 0 || targetShape.SQLRowHeight() > float64(targetShape.Height) {

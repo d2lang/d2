@@ -76,7 +76,7 @@ func tableHeader(writer *objectWriter, diagramHash string, shape d2target.Shape,
 	}
 }
 
-func tableRow(writer *objectWriter, shape d2target.Shape, box *geo.Box, nameText, typeText, constraintText string, fontSize, longestNameWidth, longestTypeWidth float64, inlineTheme *d2themes.Theme) {
+func tableRow(writer *objectWriter, shape d2target.Shape, box *geo.Box, nameText, typeText, constraintText string, fontSize, longestNameWidth, constraintOffset float64, inlineTheme *d2themes.Theme) {
 	// Row is made up of name, type, and constraint
 	// e.g. | diagram   int   FK |
 	nameTL := label.InsideMiddleLeft.GetPointOnBox(
@@ -102,6 +102,7 @@ func tableRow(writer *objectWriter, shape d2target.Shape, box *geo.Box, nameText
 		return
 	}
 	textEl.X = box.TopLeft.X + (box.Width - d2target.NamePadding)
+	textEl.Y += constraintOffset
 	textEl.Fill = shape.SecondaryAccentColor
 	textEl.Style = fmt.Sprintf("text-anchor:%s;font-size:%vpx", "end", fontSize)
 	writer.text(textEl, constraintText)
@@ -137,12 +138,11 @@ func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Sh
 		float64(targetShape.LabelWidth), float64(targetShape.LabelHeight), float64(targetShape.FontSize), inlineTheme)
 
 	var longestNameWidth int
-	var longestTypeWidth int
 	for _, f := range targetShape.Columns {
 		longestNameWidth = go2.Max(longestNameWidth, f.Name.LabelWidth)
-		longestTypeWidth = go2.Max(longestTypeWidth, f.Type.LabelWidth)
 	}
 
+	keyLayout := targetShape.PrimaryKeyLayout()
 	rowBox := geo.NewBox(box.TopLeft.Copy(), box.Width, rowHeight)
 	rowBox.TopLeft.Y += headerBox.Height
 	for idx, f := range targetShape.Columns {
@@ -153,7 +153,9 @@ func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Sh
 		if visible < rowHeight {
 			fmt.Fprint(writer.buf, svg.OpenClippedViewport(rowBox.TopLeft.X, rowBox.TopLeft.Y, rowBox.Width, visible, rowBox.TopLeft.Y+(rowHeight-visible)))
 		}
-		tableRow(writer, targetShape, rowBox, f.Name.Label, f.Type.Label, f.ConstraintAbbr(), float64(targetShape.FontSize), float64(longestNameWidth), float64(longestTypeWidth), inlineTheme)
+		constraint, span := keyLayout.Constraint(idx, f.ConstraintAbbr())
+		constraintOffset := rowHeight * float64(max(0, span-1)) / 2
+		tableRow(writer, targetShape, rowBox, f.Name.Label, f.Type.Label, constraint, float64(targetShape.FontSize), float64(longestNameWidth), constraintOffset, inlineTheme)
 		if visible < rowHeight {
 			writer.buf.WriteString("</svg>")
 		}
@@ -165,7 +167,11 @@ func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Sh
 
 		lineEl := d2themes.NewThemableElement("line", inlineTheme)
 		lineEl.X1, lineEl.Y1 = rowBox.TopLeft.X+inset, y
-		lineEl.X2, lineEl.Y2 = rowBox.TopLeft.X+rowBox.Width-inset, y
+		rightInset := inset
+		if !last {
+			rightInset = max(inset, keyLayout.DividerInset(idx, targetShape.FontSize))
+		}
+		lineEl.X2, lineEl.Y2 = max(lineEl.X1, rowBox.TopLeft.X+rowBox.Width-rightInset), y
 		lineEl.Stroke = paintInBox(writer, defined, targetShape.Fill, box.TopLeft.X, box.TopLeft.Y, targetShape.Width, targetShape.Height)
 		lineEl.Style = "stroke-width:2"
 		writer.element(lineEl)
