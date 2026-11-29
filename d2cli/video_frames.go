@@ -32,16 +32,17 @@ type videoSegment struct {
 	rasterPlacement
 	start, end  time.Duration
 	route       []d2animate.LayerLeg
+	routeTiming d2animate.LayerRouteTiming
 	movingUntil time.Duration // local board clock
 	matte       rasterMattes
 }
 
 type videoTimeline struct {
-	segments               []videoSegment
-	exact                  map[*d2target.Diagram]int
-	period, duration, zoom time.Duration
-	frames                 int
-	finishOnLast           bool
+	segments         []videoSegment
+	exact            map[*d2target.Diagram]int
+	period, duration time.Duration
+	frames           int
+	finishOnLast     bool
 }
 
 // Round the complete output clock up once. Rounding every board separately
@@ -61,7 +62,7 @@ func planVideo(root *d2target.Diagram, intervalMS int, layers gifLayerOptions, d
 	if len(frames) == 0 {
 		return nil, fmt.Errorf("video requires at least one renderable board")
 	}
-	p := &videoTimeline{exact: make(map[*d2target.Diagram]int), zoom: time.Duration(layers.duration) * time.Millisecond}
+	p := &videoTimeline{exact: make(map[*d2target.Diagram]int)}
 	var boards []*d2target.Diagram
 	for _, f := range frames {
 		if !f.TweenSample {
@@ -70,7 +71,7 @@ func planVideo(root *d2target.Diagram, intervalMS int, layers gifLayerOptions, d
 	}
 	viewports := gifViewports(root, boards, layers.duration > 0)
 	var nav *d2animate.LayerNavigation
-	if p.zoom > 0 {
+	if layers.duration > 0 {
 		nav = d2animate.NewLayerNavigation(root, layers.boardPath)
 	}
 	// The finite tour finishes on its last board. A longer explicit clip
@@ -104,9 +105,8 @@ func planVideo(root *d2target.Diagram, intervalMS int, layers gifLayerOptions, d
 			}
 			boardIndex++
 		}
-		if len(s.route) > 0 {
-			s.DurationMS = max(s.DurationMS, layers.duration)
-		}
+		s.routeTiming = d2animate.NewLayerRouteTiming(len(s.route), layers.duration)
+		s.DurationMS = max(s.DurationMS, s.routeTiming.DurationMS())
 		if int64(s.DurationMS) > (math.MaxInt64-int64(s.start))/int64(time.Millisecond) {
 			return nil, fmt.Errorf("video timeline duration overflows at segment %d", len(p.segments))
 		}
@@ -125,7 +125,8 @@ func planVideo(root *d2target.Diagram, intervalMS int, layers gifLayerOptions, d
 	} else if duration > p.period && nav != nil && len(boards[0].TweenFrames) == 0 {
 		last.route = nav.Route(last.Diagram, boards[0])
 		if len(last.route) > 0 {
-			last.end = max(last.end, last.start+p.zoom)
+			last.routeTiming = d2animate.NewLayerRouteTiming(len(last.route), layers.duration)
+			last.end = max(last.end, last.start+time.Duration(last.routeTiming.DurationMS())*time.Millisecond)
 			p.period = last.end
 		}
 	}
@@ -188,14 +189,14 @@ func (p *videoTimeline) sample(index int) (segment int, local time.Duration, rep
 	local = time.Duration(s.ElapsedMS)*time.Millisecond + s.StartFraction() + inCycle - s.start
 	stop := s.end
 	if len(s.route) > 0 {
-		stop -= p.zoom
+		stop -= time.Duration(s.routeTiming.DurationMS()) * time.Millisecond
 		if inCycle >= stop {
-			phase := float64(inCycle-stop) / float64(p.zoom) * float64(len(s.route))
-			n := min(int(phase), len(s.route)-1)
+			n, progress := s.routeTiming.Sample(float64(inCycle-stop) / float64(time.Millisecond))
 			if n > 0 {
+				// Intermediate boards keep their local clock at zero.
 				local = 0
-			} // An intermediate layer is only passing through.
-			return segment, local, 1, &s.route[n], phase - float64(n)
+			}
+			return segment, local, 1, &s.route[n], progress
 		}
 	}
 	if local < s.movingUntil {

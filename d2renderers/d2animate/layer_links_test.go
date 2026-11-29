@@ -96,7 +96,7 @@ func TestClickRoutesReuseKeyframesAcrossTweenSamples(t *testing.T) {
 	frames := []Frame{{Diagram: sample, TweenSample: true}, {Diagram: root}, {Diagram: child}}
 	var css bytes.Buffer
 	links := layerLinks(NewLayerNavigation(root, nil), frames, 1000)
-	writeClickZooms(&css, links, "d2-test", image.Rect(0, 0, 150, 150), nil)
+	writeClickZooms(&css, links, "d2-test", image.Rect(0, 0, 150, 150), nil, 1000)
 	if len(links) != 2 || links[0].from != 0 || links[1].from != 1 || links[0].to != 2 || links[1].to != 2 {
 		t.Fatalf("unexpected click routes: %+v", links)
 	}
@@ -105,7 +105,7 @@ func TestClickRoutesReuseKeyframesAcrossTweenSamples(t *testing.T) {
 	}
 	sample.Shapes[0].Pos.X++
 	css.Reset()
-	writeClickZooms(&css, layerLinks(NewLayerNavigation(root, nil), frames, 1000), "d2-test", image.Rect(0, 0, 150, 150), nil)
+	writeClickZooms(&css, layerLinks(NewLayerNavigation(root, nil), frames, 1000), "d2-test", image.Rect(0, 0, 150, 150), nil, 1000)
 	if got := strings.Count(css.String(), "@keyframes "); got != 4 {
 		t.Errorf("emitted %d camera keyframes for two distinct portal positions, want 4", got)
 	}
@@ -137,6 +137,17 @@ func TestClickedSiblingUsesBothParentPortals(t *testing.T) {
 		}
 		if in.from != 0 || in.to != 2 || !in.zoom.Inward || in.zoom.Focus != &root.Shapes[1] {
 			t.Fatalf("sibling visit must enter through the right portal: %+v", in)
+		}
+		if link.duration != 1150 {
+			t.Fatalf("click duration is %d ms, want 900 ms of travel plus the waypoint hold", link.duration)
+		}
+		var css bytes.Buffer
+		writeClickZooms(&css, []layerLink{link}, "d2-test", image.Rect(0, 0, 150, 150), nil, 900)
+		for _, ms := range []float64{450, 700} {
+			pose := percentage(100*ms/1150, 9) + "{transform:matrix(1,0,0,1,0,0);opacity:1"
+			if !strings.Contains(css.String(), pose) {
+				t.Errorf("sibling click does not show the settled parent at %g ms", ms)
+			}
 		}
 		return
 	}

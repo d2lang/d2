@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"image/draw"
 	"math"
 	"strings"
 	"testing"
@@ -142,7 +143,7 @@ layers: {
 		if !complete {
 			input = strings.Replace(input, "link: layers.b;", "", 1)
 		}
-		encoded, err := imageCLI(t, t.TempDir(), input, "--stdout-format=gif", "-")
+		encoded, err := imageCLI(t, t.TempDir(), input, "--animate-progress=false", "--stdout-format=gif", "-")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -152,15 +153,18 @@ layers: {
 		}
 		// The deep blue child crosses its green parent and the red overview
 		// on its way to magenta. Magenta then visits its cyan sibling via red.
-		wantPaint := map[int]color.RGBA{
-			180: {0, 0, 255, 255}, 210: {0, 255, 0, 255},
-			240: {255, 0, 0, 255}, 270: {255, 0, 255, 255},
-			310: {255, 0, 0, 255}, 360: {0, 255, 255, 255},
+		blue, green := color.RGBA{0, 0, 255, 255}, color.RGBA{0, 255, 0, 255}
+		red, magenta, cyan := color.RGBA{255, 0, 0, 255}, color.RGBA{255, 0, 255, 255}, color.RGBA{0, 255, 255, 255}
+		wantDuration := 450
+		wantPaint := map[int]color.RGBA{180: blue, 214: blue, 267: blue, 270: magenta, 310: magenta, 360: cyan}
+		var waypointHolds [][2]int
+		if complete {
+			// The two cross-branch routes add three 250ms holds in total.
+			wantDuration = 525
+			wantPaint = map[int]color.RGBA{180: blue, 214: green, 228: green, 267: red, 284: red, 320: magenta, 370: red, 384: red, 435: cyan}
+			waypointHolds = [][2]int{{214, 228}, {267, 284}, {370, 384}}
 		}
-		if !complete {
-			wantPaint[210], wantPaint[240] = wantPaint[180], wantPaint[180]
-			wantPaint[310] = wantPaint[270]
-		}
+		pictures := make(map[int]*image.Paletted)
 		at := 0
 		for i, frame := range animation.Image {
 			for sample, want := range wantPaint {
@@ -178,12 +182,22 @@ layers: {
 				if count < 500 {
 					t.Fatalf("complete=%t: found %d pixels of board color %v at %dcs", complete, count, want, sample)
 				}
+				pictures[sample] = frame
 				delete(wantPaint, sample)
 			}
 			at += animation.Delay[i]
 		}
-		if at != 450 || len(wantPaint) != 0 {
+		if at != wantDuration || len(wantPaint) != 0 {
 			t.Fatalf("complete=%t: duration %dcs, missing sample times %v", complete, at, wantPaint)
+		}
+		for _, hold := range waypointHolds {
+			first, last := pictures[hold[0]], pictures[hold[1]]
+			a, b := image.NewRGBA(first.Bounds()), image.NewRGBA(last.Bounds())
+			draw.Draw(a, a.Bounds(), first, first.Bounds().Min, draw.Src)
+			draw.Draw(b, b.Bounds(), last, last.Bounds().Min, draw.Src)
+			if !bytes.Equal(a.Pix, b.Pix) {
+				t.Fatalf("camera moved during the waypoint hold between %dcs and %dcs", hold[0], hold[1])
+			}
 		}
 	}
 }

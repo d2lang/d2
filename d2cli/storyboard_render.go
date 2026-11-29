@@ -152,12 +152,11 @@ func planStoryboard(ctx context.Context, root *d2target.Diagram, intervalMS int)
 		}
 		frames = d2animate.AppendBoardFrames(frames[:0], b, intervalMS)
 		endpoint := frames[len(frames)-1]
-		holdMS := endpoint.DurationMS
 		route := routes[i]
-		if len(route) > 0 {
-			endpoint.DurationMS = max(holdMS, zoomMS)
-			holdMS = endpoint.DurationMS - zoomMS
-		}
+		timing := d2animate.NewLayerRouteTiming(len(route), zoomMS)
+		routeMS := timing.DurationMS()
+		endpoint.DurationMS = max(endpoint.DurationMS, routeMS)
+		holdMS := endpoint.DurationMS - routeMS
 		duration := endpoint.ElapsedMS + endpoint.DurationMS
 		if int64(duration) > math.MaxInt64/int64(time.Millisecond)-startMS {
 			return nil, fmt.Errorf("storyboard duration exceeds the supported time range")
@@ -200,12 +199,18 @@ func planStoryboard(ctx context.Context, root *d2target.Diagram, intervalMS int)
 		for _, at := range holdSamples {
 			add(icons.Sample(b, b, at), at)
 		}
-		if extra > 0 && len(route) > 0 && zoomMS > 1 {
-			mid := zoomMS / 2
-			t := float64(mid) * float64(len(route)) / float64(zoomMS)
-			n := min(int(t), len(route)-1)
+		if extra > 0 && routeMS > 1 {
+			mid := routeMS / 2
+			if len(route) > 1 {
+				// Show the waypoint at rest between the two middle legs.
+				waypoint := len(route) / 2
+				previousStart, previousDuration := timing.Leg(waypoint - 1)
+				nextStart, _ := timing.Leg(waypoint)
+				mid = int((previousStart + previousDuration + nextStart) / 2)
+			}
+			n, progress := timing.Sample(float64(mid))
 			leg := route[n]
-			at := duration - zoomMS + mid
+			at := duration - routeMS + mid
 			departureMS := 0
 			if n == 0 {
 				departureMS = at
@@ -214,7 +219,7 @@ func planStoryboard(ctx context.Context, root *d2target.Diagram, intervalMS int)
 			// at its resting pose, as it does when rendering the GIF.
 			sample := add(icons.Sample(leg.From, leg.From, departureMS), at)
 			sample.arrival = icons.Sample(leg.To, leg.To, 0)
-			sample.leg, sample.progress = leg, t-float64(n)
+			sample.leg, sample.progress = leg, progress
 			// The middle of a sibling transition can show the common parent.
 			// Identify the visible artwork with an exact D2 board path.
 			parent, child := leg.Zoom.Poses(sample.filmBounds, sample.progress)

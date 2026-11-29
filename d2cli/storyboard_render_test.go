@@ -340,3 +340,44 @@ func TestStoryboardLinkedLayerCamera(t *testing.T) {
 		t.Fatalf("zoom should pan to the red portal and return through it: start %v, inward %v, outward %v", portal, entering, leaving)
 	}
 }
+
+func TestStoryboardSamplesLinkedLayerWaypointHold(t *testing.T) {
+	root := simpleRasterDiagramWithSize(20, 30)
+	root.Config = &d2target.Config{AnimateDuration: new(int64(400))}
+	root.Shapes[0].Link = "root.layers.first"
+	secondPortal := root.Shapes[0]
+	secondPortal.ID, secondPortal.Link = "second portal", "root.layers.second"
+	secondPortal.Pos.X, secondPortal.Fill = 80, "#00ff00"
+	root.Shapes = append(root.Shapes, secondPortal)
+	first, second := simpleRasterDiagramWithSize(30, 40), simpleRasterDiagramWithSize(40, 30)
+	first.Name, second.Name = "first", "second"
+	first.Shapes[0].Fill, second.Shapes[0].Fill = "#0000ff", "#800080"
+	root.Layers = []*d2target.Diagram{first, second}
+
+	plan, err := planStoryboard(t.Context(), root, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, info, err := renderStoryboard(t.Context(), plan, d2svg.RenderOpts{Pad: new(int64(0))}, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The sibling route takes 200ms out, 250ms at the overview, then 200ms in.
+	want := []storyboardFrameInfo{{"root", 0}, {"root", 200}, {"layers.first", 400}, {"root", 725}, {"layers.second", 1050}, {"root", 1250}}
+	if !reflect.DeepEqual(info, want) {
+		t.Fatalf("waypoint timeline = %+v, want %+v", info, want)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The waypoint is directly below the first panel in the three-column sheet.
+	// Its artwork should show the same overview at rest as the first panel.
+	for y := storyboardGap; y < storyboardGap+storyboardHeight; y++ {
+		for x := storyboardGap; x < storyboardGap+storyboardWidth; x++ {
+			if img.At(x, y) != img.At(x, y+storyboardHeight+storyboardCaption+storyboardGap) {
+				t.Fatalf("waypoint artwork differs from the overview at (%d, %d)", x, y)
+			}
+		}
+	}
+}

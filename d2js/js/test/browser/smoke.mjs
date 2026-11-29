@@ -565,18 +565,25 @@ async function checkLayerRoute(page) {
     assert.ok(distance < 1, `camera centers the enclosing board's ${portalLabel} portal`);
   }
 
-  // Product detail → catalog → overview → shipping, in one 900ms window.
-  await atBoard(5099, 2);
+  // Product detail → catalog → overview → shipping. Each waypoint holds
+  // for 250ms in addition to the three 300ms camera moves.
+  await atBoard(4599, 2);
   await accessibleBoard(2);
-  await checkLeg(5100, 300, 2, 1, false, "Product detail");
-  await atBoard(5400, 1);
+  await checkLeg(4600, 300, 2, 1, false, "Product detail");
+  for (const ms of [4925, 5125]) {
+    await atBoard(ms, 1);
+    assert.equal(await footerColor(page), "d1e0ca", "the catalog matte holds with its artwork");
+  }
   // Switching motion preferences mid-route preserves the tour's current time.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await accessibleBoard(2);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await accessibleBoard(1);
-  await checkLeg(5400, 300, 1, 0, false, "Catalog");
-  await atBoard(5700, 0);
+  await checkLeg(5150, 300, 1, 0, false, "Catalog");
+  for (const ms of [5475, 5675]) {
+    await atBoard(ms, 0);
+    assert.equal(await footerColor(page), "efe4d5", "the overview matte holds with its artwork");
+  }
   await checkLeg(5700, 300, 0, 3, true, "Shipping");
   await atBoard(6000, 3);
 
@@ -595,9 +602,12 @@ async function checkLayerRoute(page) {
   await page.getByText("Go to shipping", { exact: true }).click();
   await page.mouse.move(1, 1);
   await checkLeg(0, 450, 1, 0, false, "Catalog");
-  await atBoard(450, 0);
-  await checkLeg(450, 450, 0, 3, true, "Shipping");
-  await atBoard(900, 3);
+  for (const ms of [475, 675]) {
+    await atBoard(ms, 0);
+    assert.equal(await footerColor(page), "efe4d5", "the manual waypoint holds the overview matte");
+  }
+  await checkLeg(700, 450, 0, 3, true, "Shipping");
+  await atBoard(1150, 3);
   await settledCamera(3);
   await atBoard(8500, 3);
   await accessibleBoard(3);

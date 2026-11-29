@@ -125,6 +125,65 @@ func TestVideoLayerCameraAndFinalHold(t *testing.T) {
 	}
 }
 
+func TestVideoLayerCameraHoldsAtWaypoints(t *testing.T) {
+	root, left, leftDetail := simpleRasterDiagram(), simpleRasterDiagram(), simpleRasterDiagram()
+	right, rightDetail := simpleRasterDiagram(), simpleRasterDiagram()
+	left.Name, right.Name = "left", "right"
+	leftDetail.Name, rightDetail.Name = "detail", "detail"
+	root.Shapes[0].Link = "root.layers.left"
+	portal := root.Shapes[0]
+	portal.ID, portal.Link = "right", "root.layers.right"
+	root.Shapes = append(root.Shapes, portal)
+	left.Shapes[0].Link = "root.layers.left.layers.detail"
+	right.Shapes[0].Link = "root.layers.right.layers.detail"
+	root.Layers = []*d2target.Diagram{left, right}
+	left.Layers = []*d2target.Diagram{leftDetail}
+	right.Layers = []*d2target.Diagram{rightDetail}
+	layers := gifLayerOptions{duration: 600}
+	plan, err := planVideo(root, 300, layers, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.period != 3200*time.Millisecond {
+		t.Fatalf("one-pass playback period = %s, want 3.2s", plan.period)
+	}
+	for _, test := range []struct {
+		at   time.Duration
+		from *d2target.Diagram
+		to   *d2target.Diagram
+	}{
+		{1450 * time.Millisecond, leftDetail, left},
+		{1600 * time.Millisecond, leftDetail, left},
+		{1900 * time.Millisecond, left, root},
+		{2050 * time.Millisecond, left, root},
+	} {
+		_, local, _, leg, progress := plan.sample(videoFrameCount(test.at))
+		if leg == nil || leg.From != test.from || leg.To != test.to || progress != 1 {
+			t.Fatalf("at %s: leg %v progress %v, want completed outgoing leg and a stationary waypoint", test.at, leg, progress)
+		}
+		if test.from == left && local != 0 {
+			t.Fatalf("revisited board's clock at %s = %s, want 0", test.at, local)
+		}
+	}
+	_, _, _, leg, progress := plan.sample(videoFrameCount(1750 * time.Millisecond))
+	if leg == nil || leg.From != left || leg.To != root || progress != .5 {
+		t.Fatalf("between waypoint holds: leg %v progress %v, want the midpoint of left-to-root movement", leg, progress)
+	}
+	last, _, _, leg, _ := plan.sample(plan.frames - 1)
+	if leg != nil || plan.segments[last].Diagram != rightDetail {
+		t.Fatal("one-pass playback should finish on the last board")
+	}
+
+	repeated, err := planVideo(root, 300, layers, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, leg, progress = repeated.sample(videoFrameCount(3300 * time.Millisecond))
+	if repeated.period != 3750*time.Millisecond || leg == nil || leg.From != rightDetail || leg.To != right || progress != 1 {
+		t.Fatalf("repeat period %s, leg %v progress %v, want 3.75s with a hold on the return route", repeated.period, leg, progress)
+	}
+}
+
 func TestVideoClockRoundsOnceAndHonorsCaptions(t *testing.T) {
 	root := simpleRasterDiagram()
 	root.Root.Annotation = &d2target.Annotation{Label: "Give the replica time to catch up."}

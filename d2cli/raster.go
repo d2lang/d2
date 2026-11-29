@@ -853,10 +853,9 @@ func renderGIFWithSession(
 				if len(next.TweenFrames) == 0 {
 					route = navigation.Route(board, next)
 				}
-				if len(route) > 0 {
-					segment.DurationMS = max(segment.DurationMS, layers.duration)
-				}
 			}
+			timing := d2animate.NewLayerRouteTiming(len(route), layers.duration)
+			segment.DurationMS = max(segment.DurationMS, timing.DurationMS())
 			if i == len(boards)-1 && !segment.TweenSample && minimumFilmSeconds > 0 {
 				// Keep all preceding steps and camera transitions on their authored
 				// clocks. Only the final hold needs to cover any missing time.
@@ -906,12 +905,12 @@ func renderGIFWithSession(
 			if len(route) > 0 {
 				// A zoom paints two separate scenes on the same frame. Charge
 				// that extra raster work against the shared animation budget.
+				start := segment.DurationMS - timing.DurationMS()
 				elapsed := 0
 				for _, cs := range summary.delays[totalFrames:] {
-					if elapsed > segment.DurationMS-layers.duration {
-						t := float64(elapsed-(segment.DurationMS-layers.duration)) * float64(len(route)) / float64(layers.duration)
-						leg := min(int(t), len(route)-1)
-						zoom = append(zoom, gifZoomSample{leg, t - float64(leg)})
+					if elapsed > start {
+						leg, progress := timing.Sample(float64(elapsed - start))
+						zoom = append(zoom, gifZoomSample{leg, progress})
 					}
 					elapsed += cs * 10
 				}

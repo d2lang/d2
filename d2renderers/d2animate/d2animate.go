@@ -82,8 +82,8 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 		if ms <= 0 {
 			return nil, fmt.Errorf("animation duration must be positive and fit in milliseconds")
 		}
-		if _, ok := zooms[i]; ok {
-			ms = max(ms, zoomMS)
+		if legs := zooms[i]; len(legs) > 0 {
+			ms = max(ms, NewLayerRouteTiming(len(legs), zoomMS).DurationMS())
 			durationsMS[i] = ms
 		}
 		if ms > math.MaxInt-totalMS {
@@ -289,7 +289,7 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 		writePlaybackZooms(&transitions, diagramHash, durationsMS, totalMS, zoomMS, viewport, offsets, zooms)
 	}
 	if zoomMS > 0 && len(links) > 0 {
-		writeClickZooms(&transitions, links, diagramHash, viewport, offsets)
+		writeClickZooms(&transitions, links, diagramHash, viewport, offsets, zoomMS)
 	}
 	if err := d2svg.WriteAnimationStylesWithTransitions(buf, diagramHash, svgsStr, rootDiagram, renderOpts, transitions.Bytes()); err != nil {
 		return nil, err

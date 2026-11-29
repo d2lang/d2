@@ -82,11 +82,11 @@ func writePlaybackZooms(buf *bytes.Buffer, hash string, durations []int, totalMS
 		}
 		end := start + duration
 		legs := routes[i]
+		timing := NewLayerRouteTiming(len(legs), zoomMS)
+		travelStart := float64(end - timing.DurationMS())
 		for j, leg := range legs {
-			// Split the single configured travel window, even when it contains
-			// more hops than whole milliseconds. There is no stop at a waypoint.
-			at := float64(end-zoomMS) + float64(zoomMS)*float64(j)/float64(len(legs))
-			length := float64(zoomMS) / float64(len(legs))
+			legStart, length := timing.Leg(j)
+			at := travelStart + legStart
 			zoom := placedZoom(leg.zoom, offsets, leg.from, leg.to)
 			events[leg.from] = append(events[leg.from], event{at: at, duration: length, zoom: zoom, parent: zoom.Inward})
 			events[leg.to] = append(events[leg.to], event{at: at, duration: length, zoom: zoom, parent: !zoom.Inward})
