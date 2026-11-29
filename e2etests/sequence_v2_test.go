@@ -88,6 +88,45 @@ server.work.inner -> client: Finished
 			},
 		},
 		{
+			name: "checkpoint_redraws_participants",
+			script: `shape: sequence-diagram {numbered: true}
+client: Client
+services: {shape: actor-group; api: API}
+services.api.style.fill: "#d0eddd"
+client -> services.api: Read
+checkpoint: {shape: sequence-diagram-checkpoint}
+services.api -> store: Fetch
+`,
+			assertions: func(t *testing.T, d *d2target.Diagram) {
+				headers := make(map[string]d2target.Shape)
+				repeats := make(map[string]d2target.Shape)
+				for _, s := range d.Shapes {
+					switch s.SequenceRole {
+					case "actor":
+						headers[s.Label] = s
+					case "repeat":
+						repeats[s.Label] = s
+					}
+				}
+				require.Len(t, repeats, 3)
+				for _, name := range []string{"Client", "API", "store"} {
+					require.Contains(t, headers, name)
+					require.Contains(t, repeats, name)
+					require.Equal(t, headers[name].Pos.X, repeats[name].Pos.X)
+					require.Equal(t, headers[name].Fill, repeats[name].Fill)
+					require.Equal(t, repeats["Client"].Pos.Y, repeats[name].Pos.Y)
+				}
+				for _, c := range d.Connections {
+					switch c.Label {
+					case "Read":
+						require.Equal(t, 1, c.SequenceNumber)
+					case "Fetch":
+						require.Equal(t, 2, c.SequenceNumber)
+					}
+				}
+			},
+		},
+		{
 			name: "actor_groups_and_gaps",
 			script: `shape: sequence-diagram
 horizontal-gap: 75

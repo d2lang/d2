@@ -1714,6 +1714,7 @@ const (
 	ShapeSequenceDiagramActorGroup = "actor-group"
 	ShapeSequenceDiagramActor      = "actor"
 	ShapeSequenceDiagramEdgeGroup  = "edge-group"
+	ShapeSequenceDiagramCheckpoint = "sequence-diagram-checkpoint"
 	ShapeHierarchy                 = "hierarchy"
 )
 
@@ -1742,6 +1743,7 @@ var Shapes = []string{
 	ShapeSQLTable,
 	ShapeImage,
 	ShapeSequenceDiagramV2,
+	ShapeSequenceDiagramCheckpoint,
 	ShapeSequenceDiagramEdgeGroup,
 	ShapeSequenceDiagramActorGroup,
 	ShapeSequenceDiagramActor,
@@ -1816,6 +1818,7 @@ var DSL_SHAPE_TO_SHAPE_TYPE = map[string]string{
 	ShapeImage:                     shape.IMAGE_TYPE,
 	ShapeSequenceDiagram:           shape.SQUARE_TYPE,
 	ShapeSequenceDiagramV2:         shape.SQUARE_TYPE,
+	ShapeSequenceDiagramCheckpoint: shape.SQUARE_TYPE,
 	ShapeSequenceDiagramEdgeGroup:  shape.SQUARE_TYPE,
 	ShapeSequenceDiagramActorGroup: shape.SQUARE_TYPE,
 	ShapeSequenceDiagramActor:      shape.SQUARE_TYPE,

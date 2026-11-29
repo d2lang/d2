@@ -589,7 +589,7 @@ func getShapeCompletions(context string) []CompletionItem {
 			if context != "sequence-item.shape:" {
 				continue
 			}
-		case d2target.ShapeSequenceDiagramEdgeGroup:
+		case d2target.ShapeSequenceDiagramEdgeGroup, d2target.ShapeSequenceDiagramCheckpoint:
 			if context != "sequence-lane.shape:" && context != "sequence-frame.shape:" {
 				continue
 			}

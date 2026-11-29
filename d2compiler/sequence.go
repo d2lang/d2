@@ -130,12 +130,17 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 				invalid = true
 			}
 			childIsGroup := childShape == d2target.ShapeSequenceDiagramEdgeGroup || branch
-			if isGroup && !childIsGroup {
+			if isGroup && !childIsGroup && childShape != d2target.ShapeSequenceDiagramCheckpoint {
 				parent = base
-				if existing := diagram.GetField(f.Name); existing != nil &&
-					c.sequenceShape(existing.Map()) == d2target.ShapeSequenceDiagramEdgeGroup {
-					c.errorf(f.LastRef().AST(), "sequence diagram actor %q conflicts with an edge-group of the same name", f.Name.ScalarString())
-					invalid = true
+				if existing := diagram.GetField(f.Name); existing != nil {
+					switch c.sequenceShape(existing.Map()) {
+					case d2target.ShapeSequenceDiagramEdgeGroup:
+						c.errorf(f.LastRef().AST(), "sequence diagram actor %q conflicts with an edge-group of the same name", f.Name.ScalarString())
+						invalid = true
+					case d2target.ShapeSequenceDiagramCheckpoint:
+						c.errorf(f.LastRef().AST(), "sequence diagram actor %q conflicts with a checkpoint of the same name", f.Name.ScalarString())
+						invalid = true
+					}
 				}
 			}
 			childPath := append(append([]d2ast.String(nil), parent...), f.Name)
@@ -169,7 +174,8 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 			}
 		}
 		if err := d2ir.ApplySequenceDeletions(c.ctx, actorScopes, func(f *d2ir.Field) bool {
-			return sequenceObjectField(f) && c.sequenceShape(f.Map()) != d2target.ShapeSequenceDiagramEdgeGroup
+			shape := c.sequenceShape(f.Map())
+			return sequenceObjectField(f) && shape != d2target.ShapeSequenceDiagramEdgeGroup && shape != d2target.ShapeSequenceDiagramCheckpoint
 		}); err != nil {
 			return err
 		}
@@ -235,7 +241,8 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 		}
 		var retained []*d2ir.Field
 		for _, f := range s.m.Fields {
-			if !sequenceObjectField(f) || branches[f] || c.sequenceShape(f.Map()) == d2target.ShapeSequenceDiagramEdgeGroup {
+			shape := c.sequenceShape(f.Map())
+			if !sequenceObjectField(f) || branches[f] || shape == d2target.ShapeSequenceDiagramEdgeGroup || shape == d2target.ShapeSequenceDiagramCheckpoint {
 				retained = append(retained, f)
 				continue
 			}
@@ -329,6 +336,16 @@ func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 			if !obj.OuterSequenceDiagram().IsSequenceDiagramV2() ||
 				(!obj.Parent.IsSequenceDiagramV2() && !obj.Parent.IsSequenceDiagramGroup() && !obj.Parent.IsSequenceDiagramBranch()) {
 				c.errorf(obj.Shape.MapKey, "edge-group must be inside a sequence-diagram or another edge-group")
+			}
+		case d2target.ShapeSequenceDiagramCheckpoint:
+			if !obj.Parent.IsSequenceDiagramV2() && !obj.Parent.IsSequenceDiagramGroup() && !obj.Parent.IsSequenceDiagramBranch() {
+				c.errorf(obj.Shape.MapKey, "sequence-diagram-checkpoint must be inside a sequence-diagram, frame, or branch")
+			}
+			if len(obj.ChildrenArray) != 0 {
+				c.errorf(obj.Shape.MapKey, "sequence-diagram-checkpoint cannot have children")
+			}
+			if obj.NearKey != nil {
+				c.errorf(obj.NearKey, "sequence-diagram-checkpoint is positioned by its declaration on the timeline")
 			}
 		case d2target.ShapeSequenceDiagramActorGroup:
 			if !obj.Parent.IsSequenceDiagramV2() && !obj.Parent.IsSequenceDiagramActorGroup() {

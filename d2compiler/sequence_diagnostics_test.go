@@ -24,6 +24,14 @@ func TestSequenceTimelineDiagnostics(t *testing.T) {
 		{"note under a message", "a; b; c\na -> c: crossed {vertical-gap: 0}\nb.n: Inside {shape: page}", "overlap on a shared row", 4},
 		{"event at a message endpoint", "a; b\na.p: Ping {shape: diamond; vertical-gap: 0}\na -> b", "overlap on a shared row", 4},
 		{"duplicate events", "a.x: X {shape: page; vertical-gap: 0}\na.y: Y {shape: actor}", "overlap on a shared row", 3},
+		{"checkpoint after shared message", "a; b; c\nb -> c: first {vertical-gap: 0}\nphase: {shape: sequence-diagram-checkpoint}", "overlap on a shared row", 4},
+		{"shared checkpoint before note", "a; b\nphase: {shape: sequence-diagram-checkpoint; vertical-gap: 0}\nb.n: {shape: page}", "overlap on a shared row", 4},
+		{"checkpoint under participant", "a.phase: {shape: sequence-diagram-checkpoint}", "checkpoint must be inside a sequence-diagram, frame, or branch", 2},
+		{"marker in place of named branch", "f: {shape: edge-group {branched: true}; phase: {shape: sequence-diagram-checkpoint}}", "a branch cannot have a shape", 2},
+		{"checkpoint conflicts with framed actor", "phase: {shape: sequence-diagram-checkpoint}\nf: {shape: edge-group; phase: Phase}", "conflicts with a checkpoint", 3},
+		{"checkpoint with near", "phase: {shape: sequence-diagram-checkpoint; near: top-right}", "checkpoint is positioned by its declaration", 2},
+		{"checkpoint children", "phase: {shape: sequence-diagram-checkpoint; child}", "checkpoint cannot have children", 2},
+		{"message to checkpoint", "phase: {shape: sequence-diagram-checkpoint}\na -> phase", "messages can only connect actors or spans", 3},
 		{"frame width", "a; b\nf: {shape: edge-group; width: 300; a -> b}", "edge-group width is determined by its participants", 3},
 		{"horizontal time", "direction: right\na -> b", "direction must be down", 2},
 	} {
@@ -46,6 +54,19 @@ func TestSequenceTimelineDiagnostics(t *testing.T) {
 		"f: {shape: edge-group {branched: true}; yes: {a -> b {vertical-gap: 0}}; no: {a -> b}}",
 	} {
 		compileSequence(t, "shape: sequence-diagram\n"+src)
+	}
+}
+
+func TestCheckpointPermissions(t *testing.T) {
+	for _, tc := range []struct{ source, diagnostic string }{
+		{"shape: sequence-diagram-checkpoint", "checkpoint must be inside a sequence-diagram"},
+		{"step: {shape: sequence-diagram-checkpoint}", "checkpoint must be inside a sequence-diagram"},
+		{"s: {shape: sequence-diagram; step: {shape: sequence-diagram-checkpoint}}\noutside -> s.step", "external sequence connections must attach to a participant header"},
+		{"s: {shape: sequence-diagram; step: {shape: sequence-diagram-checkpoint}}\nother: {shape: sequence-diagram; a}\ns.step -> other.a", "external sequence connections must attach to a participant header"},
+		{"s: {shape: sequence-diagram; step: {shape: sequence-diagram-checkpoint}}\noutside.near: s.step", "near keys cannot be set to an object within sequence diagrams"},
+	} {
+		_, _, err := d2compiler.Compile("review.d2", strings.NewReader(tc.source), nil)
+		require.ErrorContains(t, err, tc.diagnostic)
 	}
 }
 

@@ -3,6 +3,7 @@ package d2exporter
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -36,9 +37,9 @@ func defaultAnnotationMark(obj *d2graph.Object) string {
 // first of them carries the annotation and names the others; one loop is
 // drawn round them all. A lasso declared on a shape itself holds that shape.
 // It returns the IDs of every shape a lasso holds.
-func groupLassos(g *d2graph.Graph, diagram *d2target.Diagram) (held map[string]struct{}) {
+func groupLassos(objects []*d2graph.Object, diagram *d2target.Diagram) (held map[string]struct{}) {
 	owners := make(map[string]*d2target.Annotation)
-	for i, obj := range g.Objects {
+	for i, obj := range objects {
 		a := obj.Annotation
 		mark := diagram.Shapes[i].Annotation
 		if a == nil || mark == nil || mark.Shape != d2target.AnnotationLasso {
@@ -137,12 +138,18 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 		diagram.MonoFontFamily = monoFontFamily
 	}
 
-	diagram.Shapes = make([]d2target.Shape, len(g.Objects))
-	for i, obj := range g.Objects {
+	// Keep the authored checkpoint addressable in the graph. Its visible
+	// output consists of the repeated participant headers.
+	objects := g.Objects
+	if slices.ContainsFunc(objects, (*d2graph.Object).IsSequenceDiagramCheckpoint) {
+		objects = slices.DeleteFunc(slices.Clone(objects), (*d2graph.Object).IsSequenceDiagramCheckpoint)
+	}
+	diagram.Shapes = make([]d2target.Shape, len(objects))
+	for i, obj := range objects {
 		diagram.Shapes[i] = toShape(obj, g)
 	}
 
-	lassoed := groupLassos(g, diagram)
+	lassoed := groupLassos(objects, diagram)
 
 	// A caption that links to an object points at it, even when nothing else
 	// on the board annotates that object. The caption draws that mark, so it
@@ -153,7 +160,7 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 			pen = caption.Stroke.Value
 		}
 		for _, id := range caption.Cues {
-			for i, obj := range g.Objects {
+			for i, obj := range objects {
 				// A shape in a lasso is already marked, whichever shape carries the loop.
 				if _, held := lassoed[id]; held {
 					continue

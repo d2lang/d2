@@ -62,8 +62,13 @@ func TestTargetShapePixels(t *testing.T) {
 		d2target.ShapeSequenceDiagramActor,
 		d2target.ShapeHierarchy,
 	}
-	if !reflect.DeepEqual(shapeValues, d2target.Shapes) {
-		t.Fatalf("pixel-covered shapes = %#v, want d2target.Shapes %#v", shapeValues, d2target.Shapes)
+	// A checkpoint expands into participant headers before rendering, so it has
+	// no distinct target pixels. Its rendered headers are covered in sequence_v2.
+	renderedShapes := slices.DeleteFunc(slices.Clone(d2target.Shapes), func(s string) bool {
+		return s == d2target.ShapeSequenceDiagramCheckpoint
+	})
+	if !reflect.DeepEqual(shapeValues, renderedShapes) {
+		t.Fatalf("pixel-covered shapes = %#v, want renderable shapes %#v", shapeValues, renderedShapes)
 	}
 
 	// Saved targets can still contain the retired sequence shape. Keep its

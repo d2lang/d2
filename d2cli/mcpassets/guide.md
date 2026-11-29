@@ -228,6 +228,8 @@ db -> api: "ok"
 api -> client: "201 Created"
 ```
 
+Place `checkpoint: {shape: sequence-diagram-checkpoint}` between messages to repeat every participant header on one row.
+
 An activation span is a name under the actor. Use `shape: edge-group` to group messages.
 
 ```d2

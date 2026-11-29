@@ -60,8 +60,7 @@ repeats the client actor partway down, and `shape.mirrored` repeats all actors a
 
 ## Actors and actor groups
 
-A top-level object positioned with a constant `near` (for example, a diagram title) sits outside the timeline. An ordinary top-level object is an actor unless it has `shape: actor-group` or
-`shape: edge-group`. Actors can use ordinary labels, shapes, and styles.
+A top-level object positioned with a constant `near` (for example, a diagram title) sits outside the timeline. A top-level `actor-group` groups participants, an `edge-group` frames messages, and a `sequence-diagram-checkpoint` repeats the participant headers. Other top-level objects are actors and can use ordinary labels, shapes, and styles.
 
 An actor group uses an ordinary D2 container with `shape: actor-group`. Refer to
 its members with qualified names, such as `service.api` and `service.db`. Actor
@@ -166,7 +165,7 @@ Set spacing on the sequence diagram:
 - `vertical-gap` controls the space between successive messages and events.
 - `grid-gap` supplies a common gap; directional settings override it.
 
-Set `vertical-gap` on a message, note, event, or midway actor repeat to change
+Set `vertical-gap` on a message, note, event, checkpoint, or midway actor repeat to change
 the spacing **after** that item. A value of `0` puts the next item on the same
 row. On a message group, `vertical-gap` sets the space below the frame before
 the next item. Consecutive zeroes within a frame can join three or more items:
@@ -209,14 +208,27 @@ bob -> alice: Welcome
 The two messages appear as `1. Hello` and `2. Welcome`. You can also put both
 options inside `shape: sequence-diagram { … }`, as shown in the opening example.
 The available keys and their defaults are listed in [Shape options](shape-options.md).
-To repeat an individual actor midway, add a child with `shape: actor` at the
-point where you want the repeat.
+To redraw every participant header midway, declare a checkpoint between messages.
+Give it any object ID. Actors in groups and actors first mentioned later also
+appear on its row. The same declaration works inside a frame or a named branch.
+
+```d2
+shape: sequence-diagram
+alice -> bob: First exchange
+checkpoint: {shape: sequence-diagram-checkpoint}
+bob -> alice: Later exchange
+```
+
+Each checkpoint occupies all participant lanes. Its `vertical-gap` controls the
+distance to the next item. The original actors keep their IDs and connections.
+
+To repeat a single participant, add a child with `shape: actor` at the point
+where its header should reappear.
 
 ```d2
 shape: sequence-diagram
 alice -> bob: First exchange
 alice.reminder: {shape: actor}
-bob.reminder: {shape: actor}
 alice -> bob: Later exchange
 ```
 

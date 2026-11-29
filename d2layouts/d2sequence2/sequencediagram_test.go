@@ -206,6 +206,85 @@ func TestGroupsMirrorsAndIdentity(t *testing.T) {
 		t.Fatalf("actors with lifelines %d want 2", len(actors))
 	}
 }
+func TestCheckpointRepeatsEveryParticipantOnOneRow(t *testing.T) {
+	g := compile(t, `shape.numbered: true
+shape.mirrored: true
+team: {shape: actor-group; a: Alice {shape: person}; db: Database {shape: sql_table; id: int}}
+team.a.phase: {shape: actor}
+team.a -> team.db: First
+decision: {shape: edge-group {branched: true}; yes: {phase: {shape: sequence-diagram-checkpoint}}}
+team.db -> audit: Second`)
+	finiteBounds(t, g)
+	frame, marker := obj(t, g, "decision"), obj(t, g, "decision.yes.phase")
+	edges := messages(g)
+	if len(edges) != 2 || edges[0].SequenceNumber != 1 || edges[1].SequenceNumber != 2 {
+		t.Fatal("a checkpoint must leave message numbers and endpoints intact")
+	}
+
+	diagram, err := d2exporter.Export(context.Background(), g, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shapes := make(map[string]d2target.Shape)
+	for _, sh := range diagram.Shapes {
+		shapes[sh.ID] = sh
+	}
+	if _, drawn := shapes[marker.AbsID()]; drawn {
+		t.Fatal("checkpoint marker drew an extra participant")
+	}
+	y := obj(t, g, "team.db.phase").Center().Y
+	for id, original := range map[string]string{"team.a.phase1": "team.a", "team.db.phase": "team.db", "audit.phase": "audit"} {
+		header, actor := obj(t, g, id), obj(t, g, original)
+		if header.Parent != actor || header.Center().X != actor.Center().X || header.Center().Y != y ||
+			header.Width != actor.Width || header.Height != actor.Height {
+			t.Fatalf("checkpoint repeat %s does not match original actor at shared row", id)
+		}
+		bottomRight := geo.NewPoint(header.TopLeft.X+header.Width, header.TopLeft.Y+header.Height)
+		if !frame.Box.Contains(header.TopLeft) || !frame.Box.Contains(bottomRight) ||
+			header.TopLeft.Y <= edges[0].Route[0].Y || bottomRight.Y >= edges[1].Route[0].Y {
+			t.Fatalf("checkpoint repeat %s outside frame or out of sequence", id)
+		}
+		if shapes[id].SequenceRole != "repeat" || shapes[id].Type != shapes[original].Type || shapes[id].Label != shapes[original].Label || shapes[id].Fill != shapes[original].Fill {
+			t.Fatalf("checkpoint repeat %s lost actor appearance", id)
+		}
+		for _, e := range g.Edges {
+			if e.Src == actor && d2sequence.IsLifelineEnd(e.Dst) && e.Route[0].Y < y && y < e.Route[1].Y {
+				t.Fatalf("lifeline passes through %s", id)
+			}
+		}
+		if obj(t, g, original+".mirror").TopLeft.Y <= edges[1].Route[0].Y {
+			t.Fatalf("%s mirror is out of order", original)
+		}
+	}
+	if len(shapes["team.db.phase"].SQLTable.Columns) != 1 {
+		t.Fatal("checkpoint lost table schema")
+	}
+}
+
+func TestCheckpointWithoutParticipants(t *testing.T) {
+	for _, script := range []string{
+		"checkpoint: {shape: sequence-diagram-checkpoint}",
+		"f: {shape: edge-group {branched: true}; guard: {checkpoint: {shape: sequence-diagram-checkpoint}}}",
+	} {
+		g := compile(t, script)
+		for _, o := range g.Objects {
+			if o.IsSequenceDiagramCheckpoint() && (o.Width != 0 || o.Height != 0 ||
+				!g.Root.Box.Contains(o.Center()) || math.IsNaN(o.Center().X) || math.IsNaN(o.Center().Y)) {
+				t.Fatalf("empty checkpoint has invalid bounds: %v", o.Box)
+			}
+		}
+		diagram, err := d2exporter.Export(context.Background(), g, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, sh := range diagram.Shapes {
+			if sh.SequenceRole == "participant" || sh.SequenceRole == "repeat" || sh.Type == d2target.ShapeSequenceDiagramCheckpoint {
+				t.Fatalf("empty checkpoint created a shape: %v", sh.ID)
+			}
+		}
+	}
+}
+
 func TestCancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

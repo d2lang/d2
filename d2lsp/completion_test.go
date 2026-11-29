@@ -733,7 +733,7 @@ func TestSequenceShapeSuggestions(t *testing.T) {
 		for _, item := range items {
 			got[item.Label] = true
 		}
-		if got["sequence_diagram"] || got["edge-group"] != tc.frame || got["actor-group"] != tc.group || got["actor"] != tc.repeat {
+		if got["sequence_diagram"] || got["edge-group"] != tc.frame || got["sequence-diagram-checkpoint"] != tc.frame || got["actor-group"] != tc.group || got["actor"] != tc.repeat {
 			t.Fatalf("%s: unexpected shape completions %v", tc.source, got)
 		}
 	}

@@ -57,15 +57,15 @@ func (a sourcePosition) less(b sourcePosition) bool {
 }
 
 type diagram struct {
-	graph                                             *d2graph.Graph
-	actors, lanes, spans, events, groups, actorGroups []*d2graph.Object
-	owner                                             map[*d2graph.Object]*d2graph.Object
-	rank                                              map[*d2graph.Object]int
-	depth                                             map[*d2graph.Object]int
-	timeline                                          []*item
-	emptySpans                                        map[*d2graph.Object]float64
-	frameTop, frameBottom                             map[*d2graph.Object]float64
-	hgap, vgap                                        float64
+	graph                                                          *d2graph.Graph
+	actors, lanes, spans, events, groups, actorGroups, checkpoints []*d2graph.Object
+	owner                                                          map[*d2graph.Object]*d2graph.Object
+	rank                                                           map[*d2graph.Object]int
+	depth                                                          map[*d2graph.Object]int
+	timeline                                                       []*item
+	emptySpans                                                     map[*d2graph.Object]float64
+	frameTop, frameBottom                                          map[*d2graph.Object]float64
+	hgap, vgap                                                     float64
 }
 
 // Layout places a single sequence diagram after graph text dimensions have been
@@ -95,6 +95,7 @@ func Layout(ctx context.Context, g *d2graph.Graph) error {
 	}
 	d.placeSpans()
 	d.placeNotes()
+	d.placeCheckpoints()
 	d.routeEndpoints()
 	d.placeMessageGroups()
 	d.finishActors()
@@ -140,6 +141,8 @@ func (d *diagram) collect(parent, actor *d2graph.Object, depth int) error {
 			continue
 		}
 		switch o.Shape.Value {
+		case d2target.ShapeSequenceDiagramCheckpoint:
+			d.checkpoints = append(d.checkpoints, o)
 		case d2target.ShapeSequenceDiagramActorGroup:
 			d.actorGroups = append(d.actorGroups, o)
 			if len(o.ChildrenArray) == 0 {
@@ -226,13 +229,20 @@ func (d *diagram) buildTimeline() error {
 			edges = append(edges, e)
 		}
 	}
-	for _, entry := range d2graph.SequenceTimeline(edges, d.events, d.spans, d.groups) {
+	events := append(d.events[:len(d.events):len(d.events)], d.checkpoints...)
+	for _, entry := range d2graph.SequenceTimeline(edges, events, d.spans, d.groups) {
 		it := &item{edge: entry.Edge, object: entry.Object, pos: entry.Order, frame: entry.Frame, afterGap: entry.Gap}
 		d.timeline = append(d.timeline, it)
 		if o := entry.Object; o != nil {
 			switch {
 			case o.IsSequenceDiagramGroup() || o.IsSequenceDiagramBranch():
 				it.below = math.Max(40, float64(o.LabelDimensions.Height)+framePadding*2)
+			case o.IsSequenceDiagramCheckpoint():
+				for _, actor := range d.actors {
+					margin, _ := actor.Spacing()
+					it.above = math.Max(it.above, actor.Height/2+margin.Top)
+					it.below = math.Max(it.below, actor.Height/2+margin.Bottom)
+				}
 			case o.IsSequenceDiagramSpan():
 				it.above, it.below = spanPadding, spanPadding
 			default:
@@ -601,7 +611,7 @@ func (d *diagram) placeTimeline() error {
 				d.frameBottom[o] = y + it.below
 			} else if _, isSpan := d.depth[o]; isSpan {
 				d.emptySpans[o] = y
-			} else {
+			} else if !o.IsSequenceDiagramCheckpoint() {
 				o.TopLeft = geo.NewPoint(d.owner[o].Center().X-o.Width/2, y-o.Height/2)
 				o.ZIndex = 6
 			}
@@ -865,6 +875,9 @@ func (b bounds) box() *geo.Box {
 }
 func objectBounds(o *d2graph.Object) bounds {
 	b := bounds{o.TopLeft.X, o.TopLeft.Y, o.TopLeft.X + o.Width, o.TopLeft.Y + o.Height}
+	if o.IsSequenceDiagramCheckpoint() {
+		return b // Its box already covers all repeated headers, including outside labels.
+	}
 	margin, _ := o.Spacing()
 	b.minX -= margin.Left
 	b.minY -= margin.Top
@@ -1039,6 +1052,57 @@ func containsObject(list []*d2graph.Object, o *d2graph.Object) bool {
 	return false
 }
 
+// A checkpoint is one authored timeline item. Its visual children belong to
+// their participants so they receive exactly the same appearance as a mirror.
+func (d *diagram) placeCheckpoints() {
+	for _, it := range d.timeline {
+		if !it.object.IsSequenceDiagramCheckpoint() {
+			continue
+		}
+		b := emptyBounds()
+		for _, actor := range d.actors {
+			header := d.repeatActor(actor, it.object.IDVal)
+			header.TopLeft.Y = it.y - header.Height/2
+			header.ZIndex = 6
+			d.events = append(d.events, header)
+			d.owner[header] = actor
+			b.include(objectBounds(header))
+		}
+		if len(d.actors) == 0 {
+			b.point(0, it.y)
+		}
+		it.object.Box = b.box()
+	}
+}
+
+func (d *diagram) repeatActor(actor *d2graph.Object, name string) *d2graph.Object {
+	// Structured actors may have consumed all their field children.
+	if actor.Children == nil {
+		actor.Children = make(map[string]*d2graph.Object)
+	}
+	clone := *actor
+	clone.Parent = actor
+	clone.Shape.Value = d2target.ShapeSequenceDiagramActor
+	clone.Children = make(map[string]*d2graph.Object)
+	clone.ChildrenArray = nil
+	clone.References = nil
+	for i := 0; ; i++ {
+		clone.IDVal = name
+		if i > 0 {
+			clone.IDVal += strconv.Itoa(i)
+		}
+		clone.ID = d2format.Format(d2ast.MakeKeyPath([]string{clone.IDVal}))
+		if _, exists := actor.Children[strings.ToLower(clone.ID)]; !exists {
+			break
+		}
+	}
+	clone.Box = geo.NewBox(geo.NewPoint(actor.TopLeft.X, 0), actor.Width, actor.Height)
+	actor.Children[strings.ToLower(clone.ID)] = &clone
+	actor.ChildrenArray = append(actor.ChildrenArray, &clone)
+	d.graph.Objects = append(d.graph.Objects, &clone)
+	return &clone
+}
+
 func (d *diagram) finishActors() {
 	end := 0.
 	for _, o := range d.graph.Objects {
@@ -1058,34 +1122,9 @@ func (d *diagram) finishActors() {
 		x := a.Center().X
 		lineEnd := end
 		if d.graph.Root.Sequence != nil && d.graph.Root.Sequence.Mirrored {
-			// Structured shapes consume their field children during compilation.
-			// Repetitions are graph objects and need a new child map in that case.
-			if a.Children == nil {
-				a.Children = make(map[string]*d2graph.Object)
-			}
-			clone := *a
-			clone.Parent = a
-			clone.Shape.Value = d2target.ShapeSequenceDiagramActor
-			clone.Children = make(map[string]*d2graph.Object)
-			clone.ChildrenArray = nil
-			clone.References = nil
-			for i := 0; ; i++ {
-				clone.IDVal = "mirror"
-				if i > 0 {
-					clone.IDVal += strconv.Itoa(i)
-				}
-				clone.ID = d2format.Format(d2ast.MakeKeyPath([]string{clone.IDVal}))
-				if _, exists := a.Children[strings.ToLower(clone.ID)]; !exists {
-					break
-				}
-			}
-			clone.Box = geo.NewBox(geo.NewPoint(a.TopLeft.X, end), a.Width, a.Height)
+			clone := d.repeatActor(a, "mirror")
 			margin, _ := clone.Spacing()
-			clone.TopLeft.Y += margin.Top
-			lineEnd = clone.TopLeft.Y - margin.Top
-			a.Children[strings.ToLower(clone.ID)] = &clone
-			a.ChildrenArray = append(a.ChildrenArray, &clone)
-			d.graph.Objects = append(d.graph.Objects, &clone)
+			clone.TopLeft.Y = end + margin.Top
 		}
 		style := d2graph.Style{StrokeDash: &d2graph.Scalar{Value: "6"}, StrokeWidth: &d2graph.Scalar{Value: "2"}}
 		if a.Style.Stroke != nil {

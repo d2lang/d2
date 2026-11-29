@@ -23,7 +23,7 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 				lanes[o] = len(lanes)
 			case o.IsSequenceDiagramSpan():
 				spans = append(spans, o)
-			case o.IsSequenceDiagramNote(), o.IsSequenceDiagramEvent(), o.IsSequenceDiagramActorRepeat():
+			case o.IsSequenceDiagramNote(), o.IsSequenceDiagramEvent(), o.IsSequenceDiagramActorRepeat(), o.IsSequenceDiagramCheckpoint():
 				events = append(events, o)
 			}
 			visit(o)
@@ -73,6 +73,8 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 				right++ // A self-call projects to the right of its participant.
 			}
 			current = interval{min(left, right), max(left, right)}
+		} else if it.Object.IsSequenceDiagramCheckpoint() {
+			current = interval{-1, 2*len(lanes) + 1}
 		} else {
 			lane := 2 * lanes[it.Object.SequenceDiagramActor()]
 			current = interval{lane, lane}

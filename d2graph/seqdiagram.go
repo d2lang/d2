@@ -16,7 +16,11 @@ func (obj *Object) IsSequenceDiagramV2() bool {
 // of an actor have timeline semantics rather than introducing another lifeline.
 func (obj *Object) IsSequenceDiagramActor() bool {
 	return obj != nil && (obj.Parent.IsSequenceDiagramV2() || obj.Parent.IsSequenceDiagramActorGroup()) &&
-		obj.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup && obj.Shape.Value != d2target.ShapeSequenceDiagramActorGroup
+		obj.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup && obj.Shape.Value != d2target.ShapeSequenceDiagramActorGroup && !obj.IsSequenceDiagramCheckpoint()
+}
+
+func (obj *Object) IsSequenceDiagramCheckpoint() bool {
+	return obj != nil && obj.Shape.Value == d2target.ShapeSequenceDiagramCheckpoint
 }
 
 func (obj *Object) IsSequenceDiagramActorGroup() bool {
@@ -53,7 +57,7 @@ func (obj *Object) IsSequenceDiagramEvent() bool {
 	return obj != nil && obj.OuterSequenceDiagram().IsSequenceDiagramV2() && !obj.IsSequenceDiagramActor() &&
 		obj.SequenceDiagramActor() != nil && obj.Shape.Value != "" && obj.Shape.Value != d2target.ShapePage &&
 		obj.Shape.Value != d2target.ShapeSequenceDiagramActor && obj.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup &&
-		obj.Shape.Value != d2target.ShapeSequenceDiagramActorGroup
+		obj.Shape.Value != d2target.ShapeSequenceDiagramActorGroup && !obj.IsSequenceDiagramCheckpoint()
 }
 
 func (obj *Object) OuterSequenceDiagram() *Object {
