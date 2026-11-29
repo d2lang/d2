@@ -201,8 +201,9 @@ async function checkBoundary(page) {
         throw new Error(`Expected one visible link at ${ms}ms, found ${links.length}`);
       }
       const rect = links[0].getBoundingClientRect();
-      const x = Math.floor(rect.left + rect.width / 4);
-      const y = Math.floor(rect.top + rect.height / 2);
+      // Probe the linked header fill inside its outline, clear of the centered name.
+      const x = Math.floor(rect.left + Math.min(6, rect.width / 4));
+      const y = Math.floor(rect.top + Math.min(6, rect.height / 4));
       return { href: document.elementFromPoint(x, y)?.closest("a")?.getAttribute("href"), x, y };
     }, ms);
     assert.equal(hit.href, "https://example.org/" + stage, `active actor link at ${ms}ms`);
