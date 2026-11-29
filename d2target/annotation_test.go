@@ -198,6 +198,53 @@ func TestPartialTraceFollowsArrow(t *testing.T) {
 	}
 }
 
+func TestCrowdedSequenceMessageAnnotation(t *testing.T) {
+	for _, tc := range []struct {
+		name, role, near             string
+		reverse, middle, left, right bool
+		want                         string
+	}{
+		{name: "clear midpoint", role: "message", want: "middle"},
+		{name: "crowded midpoint", role: "message", middle: true, want: "right"},
+		{name: "right obstructed on return", role: "message", reverse: true, middle: true, right: true, want: "left"},
+		{name: "both ends obstructed", role: "message", middle: true, left: true, right: true, want: "middle"},
+		{name: "explicit side", role: "message", near: "center-left", middle: true, want: "middle"},
+		{name: "ordinary edge", middle: true, want: "middle"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := &Annotation{Shape: AnnotationTrace, Label: "Cache hit", LabelWidth: 63, LabelHeight: 24, Position: tc.near}
+			c := straight("Read", 0, 50, 200, 50, a)
+			c.SequenceRole = tc.role
+			if tc.reverse {
+				c.Route[0], c.Route[1] = c.Route[1], c.Route[0]
+			}
+			d := Diagram{Connections: []Connection{c}}
+			if tc.middle {
+				d.Shapes = append(d.Shapes, annotatedShape("busy", 20, 0, 160, 100, nil))
+			}
+			if tc.right {
+				d.Shapes = append(d.Shapes, annotatedShape("busy-right", 200, 0, 80, 100, nil))
+			}
+			if tc.left {
+				d.Shapes = append(d.Shapes, annotatedShape("busy-left", -80, 0, 80, 100, nil))
+			}
+			box := d.AnnotationMarks()[0].LabelBox
+			where := "middle"
+			if box.TopLeft.X >= 200+annotationLabelGap {
+				where = "right"
+			} else if box.TopLeft.X+box.Width <= -annotationLabelGap {
+				where = "left"
+			}
+			if where != tc.want {
+				t.Fatalf("note at %v was %s, want %s", box.TopLeft, where, tc.want)
+			}
+			if where != "middle" && box.TopLeft.Y+box.Height/2 != 50 {
+				t.Fatalf("note left the message row: %+v", box)
+			}
+		})
+	}
+}
+
 func TestAnnotationOnConnection(t *testing.T) {
 	trace := &Annotation{Shape: AnnotationTrace, Label: "2 ms", LabelWidth: 30, LabelHeight: 20}
 	d := &Diagram{
