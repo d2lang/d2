@@ -116,3 +116,19 @@ func TestInvalidImageShapeOptions(t *testing.T) {
 		})
 	}
 }
+
+func TestInheritedImageShapeRequiresSource(t *testing.T) {
+	for _, node := range []string{
+		"photo: {class: thumbnail}",
+		"photo: {class: thumbnail; shape.position: center}",
+	} {
+		t.Run(node, func(t *testing.T) {
+			source := "classes.thumbnail: {shape: image {fit: cover}}\n" + node
+			_, _, err := d2compiler.Compile("photo.d2", strings.NewReader(source), nil)
+			if err == nil || !strings.Contains(err.Error(), "photo.d2:2:") ||
+				!strings.Contains(err.Error(), `image shape requires "shape.src" or "icon"`) {
+				t.Fatalf("expected a missing source diagnostic on the object, got %v", err)
+			}
+		})
+	}
+}

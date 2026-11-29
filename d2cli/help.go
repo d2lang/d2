@@ -44,7 +44,7 @@ Subcommands:
   %[1]s themes - Lists available themes
   %[1]s fmt file.d2|file.md|- ... - Format D2 files, D2 code fences in Markdown, or D2 from stdin
 	%[1]s play file.d2 - Opens the file in playground, an online web viewer (https://play.d2lang.com)
-  %[1]s validate file.d2  - Validates file.d2
+  %[1]s validate file.d2  - Checks source errors and warnings. Use --max-warnings 0 to fail on warnings.
   %[1]s storyboard - Render playback frames with board names and timestamps to a single PNG
   %[1]s lint --motion - Report motion and readability findings with source locations
   %[1]s lsp - Run a Language Server Protocol server on stdin and stdout for editors

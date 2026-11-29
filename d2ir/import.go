@@ -336,8 +336,9 @@ func (c *compiler) loadImportAST(impPath string, source d2ast.Node, parseErr *d2
 	defer f.Close()
 
 	ast, err := d2parser.ParseContext(c.ctx, impPath, f, &d2parser.ParseOptions{
-		UTF16Pos:   c.utf16Pos,
-		ParseError: parseErr,
+		UTF16Pos:              c.utf16Pos,
+		FixedPositionEncoding: c.fixedPositionEncoding,
+		ParseError:            parseErr,
 	})
 	if err != nil {
 		return nil, nil, false

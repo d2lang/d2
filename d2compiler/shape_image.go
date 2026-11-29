@@ -4,10 +4,29 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2ir"
 	"github.com/d2lang/d2/d2target"
 )
+
+func (c *compiler) validateImageSource(obj *d2graph.Object, m *d2ir.Map) {
+	if obj.Shape.Value != d2target.ShapeImage || obj.Icon != nil {
+		return
+	}
+	// Point to the object declaration even when a class supplied the shape.
+	var location d2ast.Node
+	if shape := m.GetField(d2ast.FlatUnquotedString("shape")); shape != nil {
+		location = fieldErrorNode(shape)
+	} else if class := m.GetField(d2ast.FlatUnquotedString("class")); class != nil {
+		location = fieldErrorNode(class)
+	} else if obj.Shape.MapKey != nil {
+		location = obj.Shape.MapKey
+	}
+	if location != nil {
+		c.errorf(location, `image shape requires "shape.src" or "icon"`)
+	}
+}
 
 func (c *compiler) compileImageShapeOptions(obj *d2graph.Object, fields []*d2ir.Field) {
 	var source *url.URL

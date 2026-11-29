@@ -223,6 +223,9 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		return err
 	}
 
+	optionalWarnings := ms.Opts.Flags.StringArray("warn", nil, "with validate, enable an opt-in warning: unmatched-glob or overwritten-style (repeatable)")
+	validationJSON := ms.Opts.Flags.Bool("json", false, "with validate, print a JSON diagnostic report")
+	maxWarnings := ms.Opts.Flags.Int("max-warnings", -1, "with validate, fail if the number of source warnings exceeds this limit")
 	motionFlag := ms.Opts.Flags.Bool("motion", false, "with lint, check the playback timeline for motion and readability problems")
 
 	populateLayoutOpts(ms)
@@ -252,6 +255,12 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	}
 
 	args := ms.Opts.Flags.Args()
+	if (ms.Opts.Flags.Changed("json") || ms.Opts.Flags.Changed("max-warnings") || ms.Opts.Flags.Changed("warn")) && (len(args) == 0 || args[0] != "validate") {
+		return xmain.UsageErrorf("--json, --max-warnings and --warn are validate options")
+	}
+	if ms.Opts.Flags.Changed("max-warnings") && *maxWarnings < 0 {
+		return xmain.UsageErrorf("--max-warnings requires a nonnegative integer")
+	}
 	review := ""
 	if *motionFlag && (len(args) == 0 || args[0] != "lint") {
 		return xmain.UsageErrorf("--motion is used with d2 lint")
@@ -280,7 +289,16 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		case "play":
 			return playCmd(ctx, ms, *themeArg)
 		case "validate":
-			return validateCmd(ctx, ms)
+			var warningOpts d2compiler.CompileOptions
+			if ms.Opts.Flags.Changed("layout") || ms.Env.Getenv("D2_LAYOUT") != "" {
+				warningOpts.WarningLayout = *layoutFlag
+			}
+			for _, rule := range *optionalWarnings {
+				if err := warningOpts.EnableWarning(rule); err != nil {
+					return xmain.UsageErrorf("%s", err)
+				}
+			}
+			return validateCmd(ctx, ms, *validationJSON, *maxWarnings, warningOpts)
 		case "version":
 			if len(ms.Opts.Flags.Args()) > 1 {
 				return xmain.UsageErrorf("version subcommand accepts no arguments")

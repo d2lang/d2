@@ -779,6 +779,10 @@ for (const engine of [chromium, webkit]) {
           const { D2 } = await import("/d2.js");
           const d2 = new D2();
           try {
+            const report = await d2.validate("panel.grid-gap: 4");
+            if (!report.valid || report.diagnostics[0]?.code !== "grid-gap-without-grid") {
+              throw new Error("expected a non-fatal grid gap warning from the browser worker");
+            }
             const output = [];
             // A static board uses the default target. Playback includes child steps.
             for (const { source, options } of sources) output.push(await d2.renderSVG(source, options));
