@@ -1,0 +1,127 @@
+package d2compiler_test
+
+import (
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2parser"
+)
+
+func TestSequenceTimelineDiagnostics(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, source, want string
+		line               int
+	}{
+		{"reopened frame", "g: {shape: edge-group; a -> b}\na -> c\ng.(a -> b)[0].label: changed\ng: {\n b -> a\n}", "edge-group g must be consecutive", 5},
+		{"reopened branch", "g: {shape: edge-group {branched: true}; x: {a -> b}; y: {b -> a}}\ng.x: {a -> c}", "branch g.x must be consecutive", 3},
+		{"overlapping messages", "a; b; c; d\nb -> c: first {vertical-gap: 0}\nd -> a: crossing", "overlap on a shared row", 4},
+		{"overlap with an earlier row member", "a; b; c; d\na -> b: one {vertical-gap: 0}\nc -> d: two {vertical-gap: 0}\na -> b: three", "overlap on a shared row", 5},
+		{"note under a message", "a; b; c\na -> c: crossed {vertical-gap: 0}\nb.n: Inside {shape: page}", "overlap on a shared row", 4},
+		{"event at a message endpoint", "a; b\na.p: Ping {shape: diamond; vertical-gap: 0}\na -> b", "overlap on a shared row", 4},
+		{"duplicate events", "a.x: X {shape: page; vertical-gap: 0}\na.y: Y {shape: actor}", "overlap on a shared row", 3},
+		{"frame width", "a; b\nf: {shape: edge-group; width: 300; a -> b}", "edge-group width is determined by its participants", 3},
+		{"horizontal time", "direction: right\na -> b", "direction must be down", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := d2compiler.Compile("review.d2", strings.NewReader("shape: sequence-diagram\n"+tc.source), nil)
+			var parseErr *d2parser.ParseError
+			require.ErrorAs(t, err, &parseErr)
+			require.Len(t, parseErr.Errors, 1)
+			d := parseErr.Errors[0]
+			require.Contains(t, d.Message, tc.want)
+			require.Equal(t, "review.d2", d.Range.Path)
+			require.Equal(t, tc.line, d.Range.Start.Line+1)
+		})
+	}
+	for _, src := range []string{
+		"a; b; c; d\na -> b {vertical-gap: 0}; c -> d",
+		"a; b; c\na -> b {vertical-gap: 0}; b -> c",
+		"f: {shape: edge-group; a -> b {vertical-gap: 0}}; b -> a",
+		"f: {shape: edge-group; a -> b}; f: {b -> a}; a -> c; f.(a -> b)[0].label: update",
+		"f: {shape: edge-group {branched: true}; yes: {a -> b {vertical-gap: 0}}; no: {a -> b}}",
+	} {
+		compileSequence(t, "shape: sequence-diagram\n"+src)
+	}
+}
+
+func TestSequenceUnlabeledTimelineItemWithChildren(t *testing.T) {
+	t.Parallel()
+	for _, shape := range []string{"page", "actor", "diamond"} {
+		_, _, err := d2compiler.Compile("source.d2", strings.NewReader("shape: sequence-diagram\na.n.shape: "+shape+"\na.n.x"), nil)
+		require.ErrorContains(t, err, "source.d2:2:1: sequence diagram notes, events, and repeated actors cannot have children")
+	}
+}
+
+func TestSequenceLegacyLabelAndEdgeShapeMaps(t *testing.T) {
+	t.Parallel()
+	for _, source := range []string{
+		"x: {label: hello; label.style.fill: red}",
+		"x.label.style.font-color: red",
+		"a -> b: {label.style.fill: null}",
+		"a -> b: {shape: circle {x: y}}",
+		"a -> b: {source-arrowhead.shape: diamond {x: y}}",
+		"a -> b: {target-arrowhead.shape: diamond {mirrored: true}}",
+		"shape: sequence_diagram\na.label.style.fill: red",
+		"seq: {shape: sequence-diagram; a -> b}\na.label.style.fill: red",
+	} {
+		compileSequence(t, source)
+	}
+}
+
+func TestOrdinaryDottedShapeOptionPosition(t *testing.T) {
+	_, _, err := d2compiler.Compile("old.d2", strings.NewReader("x.shape.foo: bar"), nil)
+	require.EqualError(t, err, `old.d2:1:3: "shape" must be the last part of the key`)
+}
+
+func TestSequenceStructuredParticipantInFrame(t *testing.T) {
+	t.Parallel()
+	for _, shape := range []string{"class", "sql_table"} {
+		actor := "db: {shape: " + shape + "; id: int}"
+		for _, src := range []string{
+			actor + "\nf: {shape: edge-group; app -> db.id; db.id -> app}",
+			"f: {shape: edge-group; app -> db.id; db.id -> app}\n" + actor,
+			"f: {shape: edge-group; app -> db.id; db.id -> app; " + actor + "}",
+		} {
+			g := compileSequence(t, "shape: sequence-diagram\n"+src)
+			db := sequenceObject(t, g, "db")
+			require.Empty(t, db.ChildrenArray)
+			require.Same(t, db, g.Edges[0].Dst)
+			require.Same(t, db, g.Edges[1].Src)
+			if shape == "sql_table" {
+				require.NotNil(t, g.Edges[0].DstTableColumnIndex)
+				require.Equal(t, 0, *g.Edges[0].DstTableColumnIndex)
+				require.NotNil(t, g.Edges[1].SrcTableColumnIndex)
+				require.Equal(t, 0, *g.Edges[1].SrcTableColumnIndex)
+			}
+		}
+	}
+}
+
+func TestSequenceParentRelativeMessagesInBranches(t *testing.T) {
+	t.Parallel()
+	const frame = "shape: edge-group {branched: true}\nyes: {_.a -> _.b: Yes}\nno: {b -> a: No}"
+	for _, src := range []string{
+		"alt: {" + frame + "}",
+		"alt: @frame",
+		"vars: {frame: {" + frame + "}}\nalt: ${frame}",
+	} {
+		g, _, err := d2compiler.Compile("review.d2", strings.NewReader("shape: sequence-diagram\n"+src), &d2compiler.CompileOptions{FS: fstest.MapFS{
+			"frame.d2": &fstest.MapFile{Data: []byte(frame)},
+		}})
+		require.NoError(t, err, src)
+		require.Len(t, g.Edges, 2)
+		require.Len(t, sequenceObject(t, g, "alt").ChildrenArray, 2)
+		for _, e := range g.Edges {
+			if e.Label.Value == "Yes" {
+				require.Same(t, sequenceObject(t, g, "a"), e.Src)
+				require.Same(t, sequenceObject(t, g, "b"), e.Dst)
+				require.Same(t, sequenceObject(t, g, "alt.yes"), e.GetGroup())
+			}
+		}
+	}
+}

@@ -181,11 +181,16 @@ func (c *compiler) compileBoard(g *d2graph.Graph, ir *d2ir.Map) *d2graph.Graph {
 	}
 	selected := make(map[*d2ir.Map]bool)
 	if c.sequenceDiagramMaps(ir, selected) {
+		before := len(c.err.Errors)
 		c.sequenceScopes = make(map[string][]d2ast.String)
 		var err error
 		ir, err = d2ir.EditGraphScopes(c.ctx, ir, selected, owned, c.preprocessSequenceDiagram)
 		if err != nil {
 			c.fatalErr = err
+			return g
+		}
+		if len(c.err.Errors) != before {
+			// Endpoints still use their original IR paths when normalization failed.
 			return g
 		}
 	}
@@ -465,7 +470,13 @@ func _findFieldAST(ast *d2ast.Map, path []string) *d2ast.Map {
 	return nil
 }
 
+type pendingSequenceEdge struct {
+	scope *d2graph.Object
+	edge  *d2ir.Edge
+}
+
 type compiler struct {
+	sequenceEdges       []pendingSequenceEdge
 	ownedRoot           bool
 	err                 *d2parser.ParseError
 	activeClassMaps     map[*d2ir.Map]struct{}
@@ -519,10 +530,18 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 			return
 		}
 		if obj.Sequence == nil || shape.Map() == nil {
-			c.errorf(shape.LastRef().Context().Key, "reserved field shape does not accept composite")
+			c.invalidShapeOptions(shape)
 			continue
 		}
 		c.compileSequenceOptions(obj, shape.Map())
+	}
+	if obj.IsSequenceDiagramV2() {
+		// A frame can reference a column or class member before its actor is
+		// declared. Connect after all participant types and members are known.
+		for _, pending := range c.sequenceEdges {
+			c.compileEdge(pending.scope, pending.edge)
+		}
+		c.sequenceEdges = nil
 	}
 }
 
@@ -624,7 +643,11 @@ func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptio
 			if c.stopped() {
 				return
 			}
-			c.compileEdge(obj, e)
+			if e.SequenceKey != nil {
+				c.sequenceEdges = append(c.sequenceEdges, pendingSequenceEdge{obj, e})
+			} else {
+				c.compileEdge(obj, e)
+			}
 		}
 	}
 }
@@ -911,8 +934,9 @@ func (c *compiler) compilePosition(attrs *d2graph.Attributes, f *d2ir.Field, obj
 			if c.stopped() {
 				return
 			}
-			if name.ScalarString() == "label" && f.Name.IsUnquoted() && f.Name.ScalarString() == "style" {
-				if obj == nil {
+			if name.ScalarString() == "label" && f.Name.IsUnquoted() && f.Name.ScalarString() == "style" &&
+				(obj.IsSequenceDiagramV2() || obj.OuterSequenceDiagram().IsSequenceDiagramV2()) {
+				if attrs != &obj.Attributes {
 					c.errorf(f.LastRef().AST(), "label.style.fill is only supported on sequence diagram edge-groups")
 				} else {
 					c.compileFrameLabelStyle(obj, f)
@@ -1012,8 +1036,16 @@ func (c *compiler) compileShape(attrs *d2graph.Attributes, f *d2ir.Field) {
 
 func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj *d2graph.Object) {
 	if f.Name.ScalarString() == "shape" && f.Composite != nil {
-		c.errorf(f.LastRef().AST(), "shape options can only be used on sequence-diagram objects")
-		return
+		sequenceShape := f.Primary() != nil && strings.EqualFold(f.Primary().String(), d2target.ShapeSequenceDiagramV2)
+		if sequenceShape || obj.IsSequenceDiagramV2() || obj.OuterSequenceDiagram().IsSequenceDiagramV2() {
+			c.errorf(f.LastRef().AST(), "shape options can only be used on sequence-diagram objects")
+			return
+		}
+		if f.Primary() == nil {
+			c.invalidShapeOptions(f)
+			return
+		}
+		// Ordinary connections and arrowheads have historically ignored shape's map.
 	}
 	if strings.EqualFold(f.Name.ScalarString(), "elk-layer-constraint") {
 		c.errorf(f.LastRef().AST(), "elk-layer-constraint can only be set on shapes")
@@ -1468,7 +1500,7 @@ func (c *compiler) compileEdgeField(edge *d2graph.Edge, f *d2ir.Field) {
 	}
 	_, isReserved := d2ast.SimpleReservedKeywords[keyword]
 	if isReserved {
-		c.compileReserved(&edge.Attributes, f, nil)
+		c.compileReserved(&edge.Attributes, f, edge.Src)
 		return
 	} else if f.Name.ScalarString() == "style" {
 		if f.Map() == nil {
@@ -1513,7 +1545,7 @@ func (c *compiler) compileArrowheads(edge *d2graph.Edge, f *d2ir.Field) {
 			_, isReserved := d2ast.SimpleReservedKeywords[keyword]
 			isReserved = isReserved && f2.Name.IsUnquoted()
 			if isReserved {
-				c.compileReserved(attrs, f2, nil)
+				c.compileReserved(attrs, f2, edge.Src)
 				continue
 			} else if f2.Name.ScalarString() == "style" && f2.Name.IsUnquoted() {
 				if f2.Map() == nil {
