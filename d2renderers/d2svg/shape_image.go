@@ -13,7 +13,6 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
-	"github.com/d2lang/d2/internal/rasterimage"
 	"github.com/d2lang/d2/lib/svg"
 )
 
@@ -117,26 +116,5 @@ func dataImageSize(ctx context.Context, source string) (width, height float64, o
 	if mediaType == "image/svg+xml" {
 		return svg.IntrinsicSize(reader)
 	}
-	var format string
-	switch mediaType {
-	case "image/png":
-		format = "png"
-	case "image/jpeg":
-		format = "jpeg"
-	case "image/gif":
-		format = "gif"
-	case "image/webp":
-		format = "webp"
-	default:
-		return 0, 0, false
-	}
-	data, err := io.ReadAll(io.LimitReader(reader, maxBytes+1))
-	if err != nil || len(data) > maxBytes {
-		return 0, 0, false
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	config, _, err := rasterimage.Config(ctx, data, format)
-	return float64(config.Width), float64(config.Height), err == nil && config.Width > 0 && config.Height > 0
+	return rasterDataSize(ctx, mediaType, reader)
 }
