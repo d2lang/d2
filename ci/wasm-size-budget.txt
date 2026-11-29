@@ -29,5 +29,9 @@
 # With TinyGo 0.44.0-d2.3 and Binaryen 133, master aefd347ed measured
 # 11,152,044 raw / 3,794,229 Brotli. Sequence v2 measured 11,267,571 /
 # 3,830,770, an increase of 115,527 raw and 36,541 compressed bytes.
-raw 11276000
+# The reviewed message and frame defaults, participant routing, shape options,
+# and frame-aware globs move the pinned build from 11,273,881 / 3,833,485
+# to 11,282,034 / 3,834,813. The code section grew 8,227 bytes, including
+# matching scoped messages and retaining explicit style deletions for globs.
+raw 11284000
 brotli 3835000

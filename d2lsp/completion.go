@@ -52,6 +52,22 @@ func getCompletionItems(text string, line, column int, utf16Pos bool) ([]Complet
 	}
 
 	keyword := completionScope{root: ast}.keywordContext(text, ast, line, column, utf16Pos)
+	if owner, field, ok := strings.Cut(keyword, ".shape."); ok {
+		if field == "" {
+			return getShapeOptionCompletions(owner), nil
+		}
+		if name, atValue := strings.CutSuffix(field, ":"); atValue {
+			if spec := d2target.FindShapeOption(owner, name); spec != nil {
+				return getShapeOptionValues(spec.Values), nil
+			}
+		}
+		return nil, nil
+	}
+	if field, ok := strings.CutPrefix(keyword, "shape."); ok {
+		if name, atValue := strings.CutSuffix(field, ":"); atValue {
+			return getShapeOptionValues(d2target.UnqualifiedShapeOptionValues(name)), nil
+		}
+	}
 	switch keyword {
 	case "annotation.style.font-color:", "annotation.style.stroke:":
 		return []CompletionItem{{Label: "(color name or hex code)", Kind: KeywordCompletion, Detail: `e.g. blue or "#ff0000"`}}, nil
@@ -59,13 +75,6 @@ func getCompletionItems(text string, line, column int, utf16Pos bool) ([]Complet
 		return getStyleCompletions(), nil
 	case "shape", "shape:", "sequence-lane.shape:", "sequence-actor-group.shape:", "sequence-frame.shape:", "sequence-item.shape:":
 		return getShapeCompletions(keyword), nil
-	case "sequence-diagram.shape.":
-		return getSequenceOptionCompletions(), nil
-	case "edge-group.shape.":
-		return getBranchOptionCompletions(), nil
-	case "sequence-diagram.shape.numbered:", "sequence-diagram.shape.mirrored:", "edge-group.shape.branched:",
-		"shape.numbered:", "shape.mirrored:", "shape.branched:":
-		return getBooleanCompletions(), nil
 	case "shadow", "3d", "multiple", "animated", "bold", "italic", "underline", "filled", "double-border",
 		"shadow:", "3d:", "multiple:", "animated:", "bold:", "italic:", "underline:", "filled:", "double-border:",
 		"style.shadow:", "style.3d:", "style.multiple:", "style.animated:", "style.bold:", "style.italic:", "style.underline:", "style.filled:", "style.double-border:":
@@ -433,18 +442,16 @@ func (s completionScope) captionContext(key *d2ast.KeyPath) string {
 	return option
 }
 
-// Only suggest sequence options after a dot when the local shape declaration
-// identifies a sequence diagram. The cursor may be at an incomplete key.
+// Offer the options registered by the object's declared shape, including
+// declarations in a different block from the partially typed key.
 func (s completionScope) shapeOptionsContext(path []*d2ast.StringBox, unspecified string) string {
 	shape := declaredShape(s.root, s.qualified(path))
 	if shape == nil {
 		return unspecified
 	}
-	switch strings.ToLower(shape.ScalarString()) {
-	case d2target.ShapeSequenceDiagramV2:
-		return "sequence-diagram.shape."
-	case d2target.ShapeSequenceDiagramEdgeGroup:
-		return "edge-group.shape."
+	name := strings.ToLower(shape.ScalarString())
+	if len(d2target.ShapeOptions(name)) != 0 {
+		return name + ".shape."
 	}
 	return ""
 }
@@ -606,15 +613,23 @@ func getShapeCompletions(context string) []CompletionItem {
 	return items
 }
 
-func getBranchOptionCompletions() []CompletionItem {
-	return []CompletionItem{{Label: "branched", Kind: KeywordCompletion, Detail: "Divide an edge-group into named branches", InsertText: "branched: "}}
+func getShapeOptionCompletions(owner string) []CompletionItem {
+	var items []CompletionItem
+	for _, option := range d2target.ShapeOptions(owner) {
+		items = append(items, CompletionItem{Label: option.Name, Kind: KeywordCompletion, Detail: option.Detail, InsertText: option.Name + ": "})
+	}
+	return items
 }
 
-func getSequenceOptionCompletions() []CompletionItem {
-	return []CompletionItem{
-		{Label: "numbered", Kind: KeywordCompletion, Detail: "Number sequence messages", InsertText: "numbered: "},
-		{Label: "mirrored", Kind: KeywordCompletion, Detail: "Repeat actors at the bottom of the sequence", InsertText: "mirrored: "},
+func getShapeOptionValues(values *d2target.ShapeOptionValues) []CompletionItem {
+	if values == nil {
+		return nil
 	}
+	items := make([]CompletionItem, len(values.Allowed))
+	for i, value := range values.Allowed {
+		items[i] = CompletionItem{Label: value, Kind: KeywordCompletion, Detail: values.Type, InsertText: value}
+	}
+	return items
 }
 
 func getValueCompletions(property string) []CompletionItem {

@@ -163,13 +163,13 @@ func TestSequenceV2Invalid(t *testing.T) {
 		{`shape: sequence-diagram; result: {shape: edge-group {branched: true}; ok: {shape: square}}`, "a branch cannot have a shape"},
 		{`shape: sequence-diagram {mirrored: maybe}`, "shape.mirrored must be true or false"},
 		{`shape: sequence-diagram; shape.numbered: {yes}`, "shape.numbered must be true or false"},
-		{`shape: sequence-diagram; shape.mirror: true`, "unknown sequence diagram shape option \"mirror\""},
+		{`shape: sequence-diagram; shape.mirror: true`, "unknown sequence diagram shape option \"mirror\" (available: numbered, mirrored)"},
 		{`shape: sequence-diagram {numbering: true}`, "unknown sequence diagram shape option \"numbering\""},
 		{`shape: sequence-diagram {a -> b}`, "cannot contain connections"},
 		{`shape: rectangle {mirrored: true}`, "shape does not accept composite"},
 		{`shape: sequence_diagram; shape.numbered: true`, `"shape" must be the last part of the key`},
-		{`a -> b: {shape: sequence-diagram {numbered: true}}`, "shape options can only be used on sequence-diagram objects"},
-		{`shape: sequence-diagram; a -> b: {target-arrowhead.shape: diamond {mirrored: true}}`, "shape options can only be used on sequence-diagram objects"},
+		{`a -> b: {shape: sequence-diagram {numbered: true}}`, "connections and arrowheads cannot declare object shape options"},
+		{`shape: sequence-diagram; a -> b: {target-arrowhead.shape: diamond {mirrored: true}}`, "connections and arrowheads cannot declare object shape options"},
 		{`shape: sequence-diagram; a -> b: hi {label.near: border-left-top}`, "sequence message label.near"},
 		{`shape: sequence-diagram; a.note.shape: page; a.note -> b`, "can only connect actors or spans"},
 		{`shape: sequence-diagram; a.event.shape: diamond; a.event -> b`, "can only connect actors or spans"},
@@ -180,7 +180,6 @@ func TestSequenceV2Invalid(t *testing.T) {
 		{`a.shape: edge-group`, "edge-group must be inside"},
 		{`shape: actor-group`, "actor-group must be inside"},
 		{`a.shape: actor`, "shape actor must be a descendant"},
-		{`seq: {shape: sequence-diagram; a}; seq.a -> outside`, "cannot route seq.a -> outside across a sequence-diagram boundary"},
 	} {
 		t.Run(tt.source, func(t *testing.T) {
 			_, _, err := d2compiler.Compile("sequence.d2", strings.NewReader(tt.source), nil)

@@ -1,7 +1,6 @@
 package d2compiler
 
 import (
-	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -20,64 +19,15 @@ func sequencePathKey(path []d2ast.String) string {
 	return strings.Join(parts, "\x00")
 }
 
-type sequenceClassProperty struct {
-	class    *d2ir.Map
-	branched bool
-}
-
 func (c *compiler) sequenceShape(m *d2ir.Map) string {
 	return c.sequenceShapeValue(m, false)
 }
 
 func (c *compiler) sequenceShapeValue(m *d2ir.Map, branched bool) string {
-	if m == nil || c.stopped() {
+	if c.stopped() {
 		return ""
 	}
-	path := []d2ast.String{d2ast.FlatUnquotedString("shape")}
-	if branched {
-		path = append(path, d2ast.FlatUnquotedString("branched"))
-	}
-	f := m.GetField(path...)
-	if f != nil && f.Primary() != nil {
-		return strings.ToLower(f.Primary().Value.ScalarString())
-	}
-	class := m.GetField(d2ast.FlatUnquotedString("class"))
-	if class == nil {
-		return ""
-	}
-	var names []string
-	if class.Primary() != nil {
-		names = append(names, class.Primary().String())
-	} else if array, ok := class.Composite.(*d2ir.Array); ok {
-		for _, value := range array.Values {
-			if scalar, ok := value.(*d2ir.Scalar); ok {
-				names = append(names, scalar.Value.ScalarString())
-			}
-		}
-	}
-	shape := ""
-	for _, name := range names {
-		classMap := c.getClassMap(m, name)
-		if classMap == nil {
-			continue
-		}
-		if c.sequenceClassValues == nil {
-			c.sequenceClassValues = make(map[sequenceClassProperty]string)
-		}
-		property := sequenceClassProperty{classMap, branched}
-		inherited, known := c.sequenceClassValues[property]
-		if !known {
-			// A temporary empty value also terminates cyclic lookups. The
-			// normal class compiler reports cycles at their source keys.
-			c.sequenceClassValues[property] = ""
-			inherited = c.sequenceShapeValue(classMap, branched)
-			c.sequenceClassValues[property] = inherited
-		}
-		if inherited != "" {
-			shape = inherited
-		}
-	}
-	return shape
+	return c.sequenceClassValues.Value(m, branched, c.getClassMap)
 }
 
 func sequenceObjectField(f *d2ir.Field) bool {
@@ -172,7 +122,7 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 				invalid = true
 				continue
 			}
-			branch := branched && !sequenceEndpointField(f)
+			branch := branched && !f.SequenceEndpointOnly()
 			if branch {
 				branches[f] = true
 			}
@@ -299,14 +249,6 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 	return nil
 }
 
-// An implicit participant reached through _.actor in a branch lives beside
-// the branch in IR. Only authored children of a branched frame are branches.
-func sequenceEndpointField(f *d2ir.Field) bool {
-	return len(f.References) != 0 && !slices.ContainsFunc(f.References, func(ref *d2ir.FieldReference) bool {
-		return ref.Context().Edge == nil || ref.KeyPath == ref.Context().Key.Key
-	})
-}
-
 func sequenceMessageBranch(frame *d2ir.Map, ref *d2ir.EdgeReference) *d2ir.Field {
 	context := ref.Context()
 	// The IR map that owns the edge can differ from the map that declared
@@ -314,13 +256,13 @@ func sequenceMessageBranch(frame *d2ir.Map, ref *d2ir.EdgeReference) *d2ir.Field
 	if scope := context.ScopeMap; scope != nil && !d2ir.IsVar(scope) {
 		prefix, path := d2ir.BoardIDA(frame), d2ir.BoardIDA(scope)
 		if len(path) > len(prefix) && sequencePathKey(path[:len(prefix)]) == sequencePathKey(prefix) {
-			if field := frame.GetField(path[len(prefix)]); field != nil && !sequenceEndpointField(field) {
+			if field := frame.GetField(path[len(prefix)]); field != nil && !field.SequenceEndpointOnly() {
 				return field
 			}
 		}
 	}
 	for _, field := range frame.Fields {
-		if !sequenceObjectField(field) || sequenceEndpointField(field) {
+		if !sequenceObjectField(field) || field.SequenceEndpointOnly() {
 			continue
 		}
 		for _, r := range field.References {
@@ -372,56 +314,6 @@ func (c *compiler) sequenceScope(ref d2ir.Reference) ([]d2ast.String, bool) {
 		}
 	}
 	return path, true
-}
-
-func (c *compiler) invalidShapeOptions(shape *d2ir.Field) {
-	// Keep the original diagnostic and token for ordinary dotted shape keys.
-	for _, ref := range shape.References {
-		if ref.String != nil && ref.KeyPath != nil && ref.String != ref.KeyPath.Path[len(ref.KeyPath.Path)-1].Unbox() {
-			c.errorf(ref.AST(), `"shape" must be the last part of the key`)
-			return
-		}
-	}
-	c.errorf(shape.LastRef().Context().Key, "reserved field shape does not accept composite")
-}
-
-func (c *compiler) compileSequenceOptions(obj *d2graph.Object, m *d2ir.Map) {
-	group := obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup
-	owner := "sequence diagram"
-	if group {
-		owner = "edge-group"
-	}
-	options := obj.Sequence
-	if len(m.Edges) > 0 {
-		c.errorf(m.Edges[0].LastRef().AST(), "%s shape options cannot contain connections", owner)
-		return
-	}
-	for _, f := range m.Fields {
-		if c.stopped() {
-			return
-		}
-		name := strings.ToLower(f.Name.ScalarString())
-		var option *bool
-		switch {
-		case group && name == "branched":
-			option = &options.Branched
-		case !group && name == "mirrored":
-			option = &options.Mirrored
-		case !group && name == "numbered":
-			option = &options.Numbered
-		default:
-			c.errorf(f.LastRef().AST(), "unknown %s shape option %q", owner, f.Name.ScalarString())
-			continue
-		}
-		if f.Primary() != nil && f.Composite == nil {
-			switch f.Primary().Value.ScalarString() {
-			case "true", "false":
-				*option = f.Primary().Value.ScalarString() == "true"
-				continue
-			}
-		}
-		c.errorf(f.LastRef().AST(), "%s shape.%s must be true or false", owner, name)
-	}
 }
 
 func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
@@ -479,7 +371,14 @@ func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 			continue
 		}
 		if srcDiagram != dstDiagram {
-			c.errorf(e.GetAstEdge(), "%s", sequenceBoundaryDiagnostic(e, srcDiagram, dstDiagram))
+			// The enclosing graph routes these edges to the original header
+			// after placing the nested diagrams. They occupy no timeline row.
+			for _, endpoint := range []*d2graph.Object{e.Src, e.Dst} {
+				if endpoint.OuterSequenceDiagram().IsSequenceDiagramV2() && !endpoint.IsSequenceDiagramActor() {
+					c.errorf(e.GetAstEdge(), "external sequence connections must attach to a participant header; %s is not a participant", endpoint.AbsID())
+					break
+				}
+			}
 			continue
 		}
 		if (!e.Src.IsSequenceDiagramActor() && !e.Src.IsSequenceDiagramSpan()) ||
@@ -503,22 +402,4 @@ func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 			}
 		}
 	}
-}
-
-// Keep the suggested edge in its authored direction and point it at diagram
-// containers. A container cannot be substituted for its own ancestor.
-func sequenceBoundaryDiagnostic(e *d2graph.Edge, sourceDiagram, targetDiagram *d2graph.Object) string {
-	arrow := e.ArrowString()
-	message := fmt.Sprintf("cannot route %s %s %s across a sequence-diagram boundary", e.Src.AbsID(), arrow, e.Dst.AbsID())
-	from, to := e.Src, e.Dst
-	if sourceDiagram != nil {
-		from = sourceDiagram
-	}
-	if targetDiagram != nil {
-		to = targetDiagram
-	}
-	if from.Parent != nil && to.Parent != nil && !from.IsDescendantOf(to) && !to.IsDescendantOf(from) {
-		message += fmt.Sprintf(". Connect at diagram level with %s %s %s", from.AbsID(), arrow, to.AbsID())
-	}
-	return message
 }

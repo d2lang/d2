@@ -21,13 +21,13 @@
         "y": 138
       },
       "width": 476,
-      "height": 378,
+      "height": 402,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "N6",
-      "stroke": "B1",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -51,7 +51,7 @@
       "underline": false,
       "labelWidth": 51,
       "labelHeight": 21,
-      "labelFill": "N6",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
       "zIndex": 2,
       "level": 1
@@ -148,16 +148,16 @@
       "sequenceRole": "group",
       "pos": {
         "x": 184,
-        "y": 254
+        "y": 260
       },
       "width": 300,
-      "height": 177,
+      "height": 189,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "N5",
-      "stroke": "B1",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -181,7 +181,7 @@
       "underline": false,
       "labelWidth": 72,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
       "zIndex": 2,
       "level": 2
@@ -192,10 +192,10 @@
       "sequenceRole": "span",
       "pos": {
         "x": 244,
-        "y": 311
+        "y": 334
       },
       "width": 12,
-      "height": 93,
+      "height": 99,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -277,10 +277,10 @@
       "sequenceRole": "span",
       "pos": {
         "x": 408,
-        "y": 311
+        "y": 334
       },
       "width": 12,
-      "height": 93,
+      "height": 99,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -337,17 +337,17 @@
       "underline": false,
       "labelWidth": 54,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 90,
-          "y": 195.5
+          "y": 212
         },
         {
           "x": 250,
-          "y": 195.5
+          "y": 212
         }
       ],
       "animated": false,
@@ -377,17 +377,17 @@
       "underline": false,
       "labelWidth": 35,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 256,
-          "y": 323.5
+          "y": 346
         },
         {
           "x": 408,
-          "y": 323.5
+          "y": 346
         }
       ],
       "animated": false,
@@ -417,17 +417,17 @@
       "underline": false,
       "labelWidth": 42,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 408,
-          "y": 392.5
+          "y": 421
         },
         {
           "x": 256,
-          "y": 392.5
+          "y": 421
         }
       ],
       "animated": false,
@@ -457,17 +457,17 @@
       "underline": false,
       "labelWidth": 63,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 250,
-          "y": 489.5
+          "y": 524
         },
         {
           "x": 90,
-          "y": 489.5
+          "y": 524
         }
       ],
       "animated": false,
@@ -507,7 +507,7 @@
         },
         {
           "x": 90,
-          "y": 564
+          "y": 588
         }
       ],
       "animated": false,
@@ -547,7 +547,7 @@
         },
         {
           "x": 250,
-          "y": 564
+          "y": 588
         }
       ],
       "animated": false,
@@ -587,7 +587,7 @@
         },
         {
           "x": 414,
-          "y": 564
+          "y": 588
         }
       ],
       "animated": false,

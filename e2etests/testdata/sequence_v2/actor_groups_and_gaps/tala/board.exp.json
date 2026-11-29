@@ -21,7 +21,7 @@
         "y": 71
       },
       "width": 361,
-      "height": 426,
+      "height": 438,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -150,7 +150,7 @@
         "y": 24
       },
       "width": 424,
-      "height": 489,
+      "height": 501,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -193,7 +193,7 @@
         "y": 71
       },
       "width": 392,
-      "height": 426,
+      "height": 438,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -337,17 +337,17 @@
       "underline": false,
       "labelWidth": 34,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 93.5,
-          "y": 239.5
+          "y": 256
         },
         {
           "x": 542,
-          "y": 239.5
+          "y": 256
         }
       ],
       "animated": false,
@@ -377,17 +377,17 @@
       "underline": false,
       "labelWidth": 56,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 542,
-          "y": 239.5
+          "y": 256
         },
         {
           "x": 791.5,
-          "y": 239.5
+          "y": 256
         }
       ],
       "animated": false,
@@ -417,17 +417,17 @@
       "underline": false,
       "labelWidth": 51,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 791.5,
-          "y": 305.5
+          "y": 328
         },
         {
           "x": 311.5,
-          "y": 305.5
+          "y": 328
         }
       ],
       "animated": false,
@@ -457,17 +457,17 @@
       "underline": false,
       "labelWidth": 89,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 311.5,
-          "y": 425.5
+          "y": 448
         },
         {
           "x": 93.5,
-          "y": 425.5
+          "y": 448
         }
       ],
       "animated": false,
@@ -507,7 +507,7 @@
         },
         {
           "x": 93.5,
-          "y": 481
+          "y": 493
         }
       ],
       "animated": false,
@@ -547,7 +547,7 @@
         },
         {
           "x": 311.5,
-          "y": 481
+          "y": 493
         }
       ],
       "animated": false,
@@ -587,7 +587,7 @@
         },
         {
           "x": 542,
-          "y": 481
+          "y": 493
         }
       ],
       "animated": false,
@@ -627,7 +627,7 @@
         },
         {
           "x": 791.5,
-          "y": 481
+          "y": 493
         }
       ],
       "animated": false,

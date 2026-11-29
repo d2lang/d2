@@ -253,6 +253,28 @@ type SequenceOptions struct {
 	Numbered bool `json:"numbered,omitempty"`
 }
 
+// ShapeOptionFlag returns the graph field for a registered boolean option.
+// A default-only edge-group can have no allocated sequence configuration.
+func (obj *Object) ShapeOptionFlag(name string) *bool {
+	if obj.Sequence == nil {
+		return nil
+	}
+	switch obj.Shape.Value {
+	case d2target.ShapeSequenceDiagramV2:
+		switch name {
+		case "numbered":
+			return &obj.Sequence.Numbered
+		case "mirrored":
+			return &obj.Sequence.Mirrored
+		}
+	case d2target.ShapeSequenceDiagramEdgeGroup:
+		if name == "branched" {
+			return &obj.Sequence.Branched
+		}
+	}
+	return nil
+}
+
 type Attributes struct {
 	Sequence *SequenceOptions `json:"sequence,omitempty"`
 	// SequenceOrder orders v2 timeline items at their import or spread occurrence.
@@ -742,6 +764,9 @@ func (obj *Object) StrokeWidth() (int, float64) {
 		width, _ := strconv.Atoi(stroke.Value)
 		return width, stroke.TweenOffset
 	}
+	if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup {
+		return 1, 0
+	}
 	if obj.IsSequenceDiagram() || obj.IsSequenceDiagramGroup() {
 		return 0, 0
 	}
@@ -750,6 +775,9 @@ func (obj *Object) StrokeWidth() (int, float64) {
 
 func (obj *Object) GetStroke(dashGapSize interface{}) string {
 	shape := obj.Shape.Value
+	if shape == d2target.ShapeSequenceDiagramEdgeGroup {
+		return color.N3
+	}
 	if strings.EqualFold(shape, d2target.ShapeCode) ||
 		strings.EqualFold(shape, d2target.ShapeText) {
 		return color.N1
@@ -1047,15 +1075,23 @@ func (obj *Object) FindEdges(mk *d2ast.Key) ([]*Edge, bool) {
 }
 
 func (obj *Object) ensureChildEdge(ida []d2ast.String) *Object {
-	for i := range ida {
-		switch obj.Shape.Value {
-		case d2target.ShapeClass, d2target.ShapeSQLTable:
-			// This will only be called for connecting edges where we want to truncate to the
-			// container.
+	for i, id := range ida {
+		if obj.Shape.Value == d2target.ShapeClass || obj.Shape.Value == d2target.ShapeSQLTable {
+			// A member or column connects to its enclosing shape.
 			return obj
-		default:
-			obj = obj.EnsureChild(ida[i : i+1])
 		}
+		if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup || obj.IsSequenceDiagramBranch() {
+			// An outside edge written in a frame is stored in the enclosing
+			// graph with its original path. Its participant is now a header.
+			key := strings.ToLower(objectID(id))
+			if diagram := obj.OuterSequenceDiagram(); diagram.IsSequenceDiagramV2() && obj.Children[key] == nil {
+				if header := diagram.Children[key]; header.IsSequenceDiagramActor() || header.IsSequenceDiagramActorGroup() {
+					obj = header
+					continue
+				}
+			}
+		}
+		obj = obj.EnsureChild(ida[i : i+1])
 	}
 	return obj
 }

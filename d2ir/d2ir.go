@@ -1481,6 +1481,9 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 				fields = nil
 			}
 		}
+		if c != nil && c.sequenceGlobs != nil && c.sequenceGlobs.scope == m && i == 0 && gctx != nil && refctx.Key.Key == kp {
+			fields = c.sequenceGlobs.participants
+		}
 		for _, f := range fields {
 			if !visitGlobCandidate(f) {
 				return nil
@@ -1911,6 +1914,9 @@ func (m *Map) getEdgesMode(eid *EdgeID, refctx *RefContext, c *compiler, indexed
 		return m.selectRecursiveEdges(eid, refctx, gctx, c)
 	}
 	var ea []*Edge
+	if c != nil && c.sequenceGlobs != nil && c.sequenceGlobs.scope == m && gctx != nil {
+		return c.sequenceGlobs.selectMessages(eid, refctx, gctx, c)
+	}
 	m.getEdges(eid, refctx, gctx, c, indexed, &ea)
 	return ea
 }

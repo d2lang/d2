@@ -105,7 +105,8 @@ Set `branched: true` on the **edge-group’s shape** to draw alternatives in one
 frame. Each direct child map provides a branch and its label. The branches
 appear in source order, separated by dashed lines. Keep the timeline items of
 each branch together. An indexed override can still style a message from an
-earlier branch. Guards appear in square brackets. Quote frame titles that contain
+earlier branch. Plain branch labels such as `Approved` appear as `[Approved]`.
+Quoting an already bracketed guard keeps its single pair of brackets. Quote frame titles that contain
 brackets, for example `"loop [every 5s]"`. The frame title is ordinary text. A lifeline leaves a gap
 where it passes behind a branch label or other sequence text.
 
@@ -119,8 +120,8 @@ result: Payment outcome {
 ```
 
 The dotted spelling is `result.shape.branched: true`. A nested `edge-group`
-inside a branch still has its own frame. Set `label.style.fill` on any v2
-edge-group to choose the backdrop for its caption. A frame with an explicit
+inside a branch still has its own frame. A v2 frame has a one-pixel outline and a filled title tab. Use `style.stroke` and
+`style.stroke-width` for the outline, and `label.style.fill` for the tab. A frame with an explicit
 `style.fill` tints the areas it covers. Its caption uses that fill at full
 strength by default. Unstyled frames use solid theme colors. Frame captions
 and branch guards can overlay crossing activation bars without widening the frame.
@@ -140,7 +141,8 @@ Actors with `shape: class` or `shape: sql_table` retain their ordinary member or
 column syntax. Give a child an explicit shape to create a timeline item instead.
 
 Spans can nest, such as `api.request.query`. A span's identifier is hidden by
-default. Assign a label to show it, and use `label.near` to position it:
+default. An explicit label sits to the right of the bar. An inside position,
+such as `top-left`, widens the bar to fit its label:
 
 ```d2
 shape: sequence-diagram
@@ -178,7 +180,7 @@ Messages on one row can meet at a participant. Their wires must occupy
 different segments, and a note, event, or repeated header needs a free lane.
 Opening or closing a frame always starts a new row.
 
-Use `label.near: outside-top-center` to place message text above the wire.
+Message text appears above the wire by default, including on replies.
 Use `outside-bottom-center` for text below. Left and right alternatives move
 the label toward that side of the page, including on replies that point left.
 `center-center` keeps it on the wire. On a self-message the top and bottom
@@ -204,6 +206,7 @@ bob -> alice: Welcome
 
 The two messages appear as `1. Hello` and `2. Welcome`. You can also put both
 options inside `shape: sequence-diagram { … }`, as shown in the opening example.
+The available keys and their defaults are listed in [Shape options](shape-options.md).
 To repeat an individual actor midway, add a child with `shape: actor` at the
 point where you want the repeat.
 
@@ -269,13 +272,20 @@ group of participants rather than an activation span.
 
 When migrating, check every unmarked v1 message group. V2 can interpret it
 as a participant and its children as activations. Marking the group with
-`shape: edge-group` preserves its purpose. Messages between a participant and
-an object outside its sequence diagram are currently rejected. For a diagram-
-level relationship, connect the enclosing sequence diagram to the outside object.
+`shape: edge-group` preserves its purpose.
 
-A root `*` glob matches declarations in its source scope. A participant first
-mentioned inside an edge-group can be styled explicitly at the diagram root.
-Style the message in its frame or address it using its frame-local index.
+An outside edge such as `checkout.api -> queue: Enqueue` attaches to the
+participant’s original header. The enclosing graph routes the edge after placing
+the sequence diagram. It can also connect two participants in different sequence
+diagrams. Only internal messages take timeline rows and sequence numbers. Use
+the participant ID for an outside edge, even when a span is active or the
+diagram repeats its headers.
+
+Inside a sequence diagram, `*.style.fill: honeydew` also styles participants
+first mentioned inside a frame or branch. An existing-message selector such as
+`(* -> *)[*].style.stroke: red` reaches messages between matching participants
+across those frames. A selector written inside a frame keeps its local scope.
+Use `frame.(a -> b)[0]` to address a specific message there.
 
 ## Sequence roles in JSON and D2.js
 

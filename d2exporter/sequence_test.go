@@ -136,7 +136,9 @@ outer: {shape: edge-group; inner: {shape: edge-group; a -> b}}`
 	inner := slices.IndexFunc(d.Shapes, func(s d2target.Shape) bool { return s.ID == "outer.inner" })
 	require.NotEqual(t, -1, inner)
 	require.Equal(t, color.N5, d.Shapes[inner].Fill)
-	require.Equal(t, color.N5, d.Shapes[inner].LabelFill)
+	require.Equal(t, color.B4, d.Shapes[inner].LabelFill)
+	require.Equal(t, 1, d.Shapes[inner].StrokeWidth)
+	require.Equal(t, color.N3, d.Shapes[inner].Stroke)
 	light, dark := int64(0), int64(200)
 	lightPaint, darkPaint := "#dee4ec", "#1c1d29"
 	opts := d2svg.RenderOpts{
@@ -212,7 +214,7 @@ classes: {alternatives: {shape: edge-group; shape.branched: ${enable}}}
 outcome: Payment outcome {
   class: alternatives
   success: Approved {api -> client: Receipt {vertical-gap: 0}}
-  pending: On hold {
+  pending: "[On hold]" {
     wait: Wait {shape: edge-group; api -> worker: Await}
   }
   decline: {}

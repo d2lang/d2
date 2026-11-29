@@ -174,7 +174,7 @@ func (d *diagram) collect(parent, actor *d2graph.Object, depth int) error {
 					d.spans = append(d.spans, o)
 					d.depth[o] = depth
 					if o.HasLabel() {
-						setPosition(&o.LabelPosition, label.InsideTopLeft)
+						setPosition(&o.LabelPosition, label.OutsideRightMiddle)
 					}
 					if err := d.collect(o, actor, depth+1); err != nil {
 						return err
@@ -248,15 +248,12 @@ func (d *diagram) buildTimeline() error {
 			it.loopHeight = math.Max(32, float64(e.LabelDimensions.Height)+12)
 			it.below = it.loopHeight + h
 		}
-		if near := e.Attributes.LabelPosition; near != nil && (e.Label.Value != "" || e.SequenceNumber > 0) {
-			position := d2ast.LabelPositionsMapping[near.Value]
-			if position.IsOutside() {
-				extent := float64(e.LabelDimensions.Height) + label.PADDING + messageStrokeWidth(e)/2
-				if !bottomMessageLabel(position) {
-					it.above, it.below = extent, it.loopHeight
-				} else {
-					it.above, it.below = 0, it.loopHeight+extent
-				}
+		if position := messageLabelPosition(e); position.IsOutside() && (e.Label.Value != "" || e.SequenceNumber > 0) {
+			extent := float64(e.LabelDimensions.Height) + label.PADDING + messageStrokeWidth(e)/2
+			if bottomMessageLabel(position) {
+				it.above, it.below = 0, it.loopHeight+extent
+			} else {
+				it.above, it.below = extent, it.loopHeight
 			}
 		}
 		if hasEndpointLabels(e) {
@@ -385,8 +382,13 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) {
 		left[i] = math.Max(left[i], w)
 		right[i] = math.Max(right[i], w)
 		if s.HasLabel() {
-			left[i] = math.Max(left[i], float64(s.LabelDimensions.Width)+w)
-			right[i] = math.Max(right[i], float64(s.LabelDimensions.Width)+w)
+			// Reserve the side where the caption actually paints. A right-hand
+			// caption must not also separate the actor from its left neighbor.
+			box := geo.NewBox(geo.NewPoint(offset-halfWidth, 0), 2*halfWidth, 0)
+			width := float64(s.LabelDimensions.Width)
+			at := label.FromString(*s.LabelPosition).GetPointOnBox(box, label.PADDING, width, float64(s.LabelDimensions.Height))
+			left[i] = math.Max(left[i], -at.X)
+			right[i] = math.Max(right[i], at.X+width)
 		}
 	}
 	for _, it := range d.timeline {
@@ -502,7 +504,7 @@ func messageLabelRun(e *d2graph.Edge, reversed bool) float64 {
 }
 
 func selfTravel(e *d2graph.Edge) float64 {
-	if near := e.Attributes.LabelPosition; hasEndpointLabels(e) || near != nil && d2ast.LabelPositionsMapping[near.Value].IsOutside() {
+	if hasEndpointLabels(e) || messageLabelPosition(e).IsOutside() {
 		return math.Max(60, messageLabelRun(e, false))
 	}
 	return math.Max(60, float64(e.LabelDimensions.Width)/2+padding)
@@ -795,15 +797,17 @@ func (d *diagram) routeEndpoints() {
 	}
 }
 
+func messageLabelPosition(e *d2graph.Edge) label.Position {
+	if near := e.Attributes.LabelPosition; near != nil {
+		return d2ast.LabelPositionsMapping[near.Value]
+	}
+	return label.OutsideTopCenter
+}
+
 // D2 target positions follow the route direction. Sequence positions follow
 // the page: a return message's "top" must still be above its arrow.
 func positionMessageLabel(e *d2graph.Edge) {
-	near := e.Attributes.LabelPosition
-	if near == nil {
-		setPosition(&e.LabelPosition, label.InsideMiddleCenter)
-		return
-	}
-	position := d2ast.LabelPositionsMapping[near.Value]
+	position := messageLabelPosition(e)
 	if len(e.Route) == 4 && position.IsOutside() {
 		// The midpoint of a self-message is on its vertical leg. Anchor an
 		// outside caption along its top or bottom horizontal leg instead.

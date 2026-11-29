@@ -93,7 +93,7 @@
       "sequenceRole": "repeat",
       "pos": {
         "x": 24,
-        "y": 654
+        "y": 666
       },
       "width": 118,
       "height": 72,
@@ -168,7 +168,7 @@
       "sequenceRole": "repeat",
       "pos": {
         "x": 202,
-        "y": 654
+        "y": 666
       },
       "width": 218,
       "height": 138,
@@ -274,7 +274,7 @@
       "sequenceRole": "repeat",
       "pos": {
         "x": 24,
-        "y": 279
+        "y": 285
       },
       "width": 118,
       "height": 72,
@@ -349,7 +349,7 @@
       "sequenceRole": "repeat",
       "pos": {
         "x": 202,
-        "y": 399
+        "y": 405
       },
       "width": 218,
       "height": 138,
@@ -420,17 +420,17 @@
       "underline": false,
       "labelWidth": 40,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 83,
-          "y": 220.5
+          "y": 237
         },
         {
           "x": 311,
-          "y": 220.5
+          "y": 237
         }
       ],
       "animated": false,
@@ -460,17 +460,17 @@
       "underline": false,
       "labelWidth": 42,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 311,
-          "y": 595.5
+          "y": 618
         },
         {
           "x": 83,
-          "y": 595.5
+          "y": 618
         }
       ],
       "animated": false,
@@ -510,7 +510,7 @@
         },
         {
           "x": 83,
-          "y": 274
+          "y": 280
         }
       ],
       "animated": false,
@@ -546,11 +546,11 @@
       "route": [
         {
           "x": 83,
-          "y": 356
+          "y": 362
         },
         {
           "x": 83,
-          "y": 654
+          "y": 666
         }
       ],
       "animated": false,
@@ -590,7 +590,7 @@
         },
         {
           "x": 311,
-          "y": 394
+          "y": 400
         }
       ],
       "animated": false,
@@ -626,11 +626,11 @@
       "route": [
         {
           "x": 311,
-          "y": 542
+          "y": 548
         },
         {
           "x": 311,
-          "y": 654
+          "y": 666
         }
       ],
       "animated": false,

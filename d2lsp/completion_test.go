@@ -18,7 +18,7 @@ func TestGetCompletionItems(t *testing.T) {
 		{
 			name: "sequence options across reopened maps",
 			text: "a.shape: sequence-diagram\na: {\n  shape.\n}",
-			line: 2, column: len("  shape."), want: getSequenceOptionCompletions(),
+			line: 2, column: len("  shape."), want: getShapeOptionCompletions("sequence-diagram"),
 		},
 		{
 			name: "frame caption across reopened maps",
@@ -73,7 +73,7 @@ func TestGetCompletionItems(t *testing.T) {
 		{
 			name: "edge-group block",
 			text: "result: {shape: edge-group {\n  \n}}",
-			line: 1, column: 2, want: getBranchOptionCompletions(),
+			line: 1, column: 2, want: getShapeOptionCompletions("edge-group"),
 		},
 		{
 			name: "edge-group option value",
@@ -83,7 +83,7 @@ func TestGetCompletionItems(t *testing.T) {
 		{
 			name: "edge-group dotted option",
 			text: "result.shape: edge-group\nresult.shape.",
-			line: 1, column: len("result.shape."), want: getBranchOptionCompletions(),
+			line: 1, column: len("result.shape."), want: getShapeOptionCompletions("edge-group"),
 		},
 		{
 			name: "edge-group dotted value",
@@ -99,7 +99,7 @@ func TestGetCompletionItems(t *testing.T) {
 			name: "sequence option block",
 			text: "a.shape: sequence-diagram {\n  \n}",
 			line: 1, column: 2,
-			want: getSequenceOptionCompletions(),
+			want: getShapeOptionCompletions("sequence-diagram"),
 		},
 		{
 			name: "sequence option boolean",
@@ -111,7 +111,7 @@ func TestGetCompletionItems(t *testing.T) {
 			name: "dotted sequence option",
 			text: "a.shape: sequence-diagram\na.shape.",
 			line: 1, column: len("a.shape."),
-			want: getSequenceOptionCompletions(),
+			want: getShapeOptionCompletions("sequence-diagram"),
 		},
 		{
 			name: "ordinary shape has no dotted options",
@@ -122,7 +122,7 @@ func TestGetCompletionItems(t *testing.T) {
 			name: "dotted sequence option from nested declaration",
 			text: "a: {b.shape: sequence-diagram {mirrored: true}}\na.b.shape.",
 			line: 1, column: len("a.b.shape."),
-			want: getSequenceOptionCompletions(),
+			want: getShapeOptionCompletions("sequence-diagram"),
 		},
 		{
 			name: "dotted sequence option after nested override",
@@ -133,7 +133,7 @@ func TestGetCompletionItems(t *testing.T) {
 			name: "dotted sequence option inside shape filter",
 			text: "*: {\n  &shape: sequence-diagram\n  shape.\n}",
 			line: 2, column: len("  shape."),
-			want: getSequenceOptionCompletions(),
+			want: getShapeOptionCompletions("sequence-diagram"),
 		},
 		{
 			name: "negated sequence shape filter",

@@ -496,7 +496,7 @@ type compiler struct {
 	sequenceEdges       []pendingSequenceEdge
 	ownedRoot           bool
 	sequenceScopes      map[string][]d2ast.String
-	sequenceClassValues map[sequenceClassProperty]string
+	sequenceClassValues d2ir.SequenceShapeCache
 	sequenceRefScopes   map[d2ir.Reference][]d2ast.String
 	err                 *d2parser.ParseError
 	warn                func(d2ast.Error)
@@ -562,11 +562,7 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 		if c.stopped() {
 			return
 		}
-		if obj.Sequence == nil || shape.Map() == nil {
-			c.invalidShapeOptions(shape)
-			continue
-		}
-		c.compileSequenceOptions(obj, shape.Map())
+		c.compileShapeOptions(obj, shape)
 	}
 	if obj.IsSequenceDiagramV2() {
 		// A frame can reference a column or class member before its actor is
@@ -1060,9 +1056,9 @@ func (c *compiler) compileNear(attrs *d2graph.Attributes, keyword string, f *d2i
 
 func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj *d2graph.Object) {
 	if f.Name.ScalarString() == "shape" && f.Composite != nil {
-		sequenceShape := f.Primary() != nil && strings.EqualFold(f.Primary().String(), d2target.ShapeSequenceDiagramV2)
-		if sequenceShape || obj.IsSequenceDiagramV2() || obj.OuterSequenceDiagram().IsSequenceDiagramV2() {
-			c.errorf(f.LastRef().AST(), "shape options can only be used on sequence-diagram objects")
+		registeredShape := f.Primary() != nil && len(d2target.ShapeOptions(f.Primary().String())) != 0
+		if registeredShape || obj.IsSequenceDiagramV2() || obj.OuterSequenceDiagram().IsSequenceDiagramV2() {
+			c.errorf(f.LastRef().AST(), "connections and arrowheads cannot declare object shape options")
 			return
 		}
 		if f.Primary() == nil {

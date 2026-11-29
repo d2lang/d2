@@ -96,6 +96,9 @@ type compiler struct {
 	filterOperands       map[filterOperand]filterResult
 	lazyGlobBeingApplied bool
 	replayingSpreadGlobs bool
+	sequenceGlobs        *sequenceGlobTargets
+	sequenceStyleRules   map[*Map][]*globContext
+	sequenceShapeCache   SequenceShapeCache
 	// Steps that the glob being applied has entered, and steps with no map
 	// that are to be copied from them once it has applied (see awaitsBase).
 	globSteps         map[*Field]struct{}
@@ -448,6 +451,9 @@ func (c *compiler) compileSubstitutionsWalk(m *Map, varsStack []*Map, source d2a
 		if e.Map() != nil {
 			c.compileSubstitutionsWalk(e.Map(), varsStack, e.LastRef().AST())
 		}
+	}
+	if c.sequenceGlobs == nil && (len(c.sequenceStyleRules[m]) > 0 || len(m.globs) > 0) && c.sequenceShapeValue(m, false) == "sequence-diagram" {
+		c.applySequenceGlobs(m)
 	}
 }
 
@@ -1809,6 +1815,12 @@ func (c *compiler) compileKey(refctx *RefContext) {
 		}()
 		declared = c.getGlobContext(refctx) == nil
 		g = c.ensureGlobContext(refctx)
+		if declared && !c.lazyGlobBeingApplied && sequenceStyleRule(refctx.Key) {
+			if c.sequenceStyleRules == nil {
+				c.sequenceStyleRules = make(map[*Map][]*globContext)
+			}
+			c.sequenceStyleRules[refctx.ScopeMap] = append(c.sequenceStyleRules[refctx.ScopeMap], g)
+		}
 		inBoards = isBoardGroup(refctx.ScopeMap) && connectsInBoards(refctx.Key)
 		if !inBoards && !c.lazyGlobBeingApplied && replaysEdgeProperties(refctx.Key) {
 			refctx.ScopeMap.addEdgeRule(g)
@@ -2102,6 +2114,9 @@ func (c *compiler) compileField(dst *Map, kp *d2ast.KeyPath, refctx *RefContext)
 		}
 		before := f.Primary()
 		c._compileField(f, refctx)
+		if c.sequenceGlobs != nil && f.Primary() != before && f.Primary() != nil && hasSubstitution(f.Primary().Value) {
+			c.resolveSubstitutions(declarationScopes(f, nil), f)
+		}
 		if c.filterReads != 0 && f.Primary() != before && len(c.globRefContextStack) > 0 && IsVar(f) {
 			c.updateFilterVariable(f)
 		}
@@ -2203,7 +2218,7 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 		}
 	}
 	if len(fa) == 0 {
-		if matchDefaultSequenceOption(scope, keyPath, filter) {
+		if matchDefaultShapeOption(scope, keyPath, filter) {
 			return true
 		}
 		if endpoint && len(keyPath.Path) > 1 && !(len(keyPath.Path) == 2 && d2ast.Keyword(keyPath.Path[0].Unbox()) == "style") {
@@ -2266,24 +2281,17 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 	return !endpoint
 }
 
-func matchDefaultSequenceOption(m *Map, keyPath *d2ast.KeyPath, filter d2ast.Scalar) bool {
+func matchDefaultShapeOption(m *Map, keyPath *d2ast.KeyPath, filter d2ast.Scalar) bool {
 	path := keyPath.Path
 	if m == nil || len(path) != 2 || d2ast.Keyword(path[0].Unbox()) != "shape" || filter.ScalarString() == "*" {
 		return false
 	}
-	optionShape := d2target.ShapeSequenceDiagramV2
-	switch strings.ToLower(path[1].ScalarString()) {
-	case "branched":
-		optionShape = d2target.ShapeSequenceDiagramEdgeGroup
-	case "numbered", "mirrored":
-	default:
+	shape := m.getFieldIndexed(path[0].Unbox())
+	if shape == nil || shape.Primary() == nil {
 		return false
 	}
-	shape := m.getFieldIndexed(path[0].Unbox())
-	if shape != nil && shape.Primary() != nil && strings.EqualFold(shape.Primary().Value.ScalarString(), optionShape) {
-		return matchesFilterValue(&d2ast.Boolean{Value: false}, filter)
-	}
-	return false
+	option := d2target.FindShapeOption(shape.Primary().Value.ScalarString(), path[1].ScalarString())
+	return option != nil && matchesFilterValue(d2ast.FlatUnquotedString(option.Values.Default), filter)
 }
 
 // handles filters that are not based on fields

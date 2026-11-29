@@ -463,6 +463,9 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 		shape.LabelPosition = *obj.LabelPosition
 		if obj.IsSequenceDiagramGroup() {
 			shape.LabelFill = shape.Fill
+			if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && obj.Style.Fill == nil {
+				shape.LabelFill = color.B4
+			}
 			if obj.LabelFill != nil {
 				shape.LabelFill = obj.LabelFill.Value
 			}

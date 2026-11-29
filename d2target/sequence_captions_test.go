@@ -16,7 +16,10 @@ func TestTranslucentFrameKeepsItsCaptionUntilACrossing(t *testing.T) {
 	if frame.OverlaySequenceCaption([]Shape{span}, false) {
 		t.Fatal("a background bar outside the title should preserve the frame's group opacity")
 	}
-	span.Pos.X = 50
+	// Only the padded edge of the title tab overlaps the activation.
+	pos := label.FromString(frame.LabelPosition)
+	tl := frame.LabelTopLeft(pos, frame.LabelBox(pos, frame.Geometry()))
+	span.Pos.X = int(tl.X) + frame.LabelWidth + 2
 	if !frame.OverlaySequenceCaption([]Shape{span}, false) {
 		t.Fatal("a crossing activation hid the translucent frame caption")
 	}

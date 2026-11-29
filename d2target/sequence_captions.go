@@ -21,6 +21,16 @@ func (s *Shape) ResolveSequenceFrameFill() {
 	}
 }
 
+// LabelFillBox gives the painted backdrop around a caption. A sequence
+// frame's top-left title tab extends toward its outline and around its text.
+func (s *Shape) LabelFillBox(text *geo.Point) geo.Box {
+	pad := 0.
+	if s.SequenceRole == "group" && s.LabelPosition == label.InsideTopLeft.String() {
+		pad = label.PADDING - 1
+	}
+	return geo.Box{TopLeft: geo.NewPoint(text.X-pad, text.Y-pad), Width: float64(s.LabelWidth) + 2*pad, Height: float64(s.LabelHeight) + 2*pad}
+}
+
 // SequenceActivationZIndex is the layer for activation bars. Frame captions
 // are painted immediately above it and below the messages.
 const SequenceActivationZIndex = 4
@@ -48,7 +58,7 @@ func (s *Shape) OverlaySequenceCaption(shapes []Shape, sketch bool) bool {
 		tl.X += p.X
 		tl.Y += p.Y
 	}
-	caption := geo.NewBox(tl, float64(s.LabelWidth), float64(s.LabelHeight))
+	caption := s.LabelFillBox(tl)
 	for i := range shapes {
 		bar := &shapes[i]
 		if bar.SequenceRole != "span" || bar.Opacity <= 0 {

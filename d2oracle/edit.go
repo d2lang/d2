@@ -992,23 +992,20 @@ func editSequenceProperty(board *d2graph.Graph, boardPath []string, baseAST *d2a
 		return false, nil
 	}
 	var active bool
-	var reset d2ast.Scalar = &d2ast.Boolean{Value: false}
-	switch strings.ToLower(strings.Join(parts[property:], ".")) {
-	case "shape.numbered", "shape.mirrored":
-		if !obj.IsSequenceDiagramV2() {
+	var reset d2ast.Scalar
+	key := strings.ToLower(strings.Join(parts[property:], "."))
+	switch {
+	case len(parts) == property+2 && strings.EqualFold(parts[property], "shape"):
+		option := d2target.FindShapeOption(obj.Shape.Value, parts[property+1])
+		if option == nil || option.Values.Type != "boolean" {
 			return false, nil
 		}
-		if strings.EqualFold(parts[property+1], "numbered") {
-			active = obj.Sequence.Numbered
-		} else {
-			active = obj.Sequence.Mirrored
+		def := option.Values.Default == "true"
+		if flag := obj.ShapeOptionFlag(option.Name); flag != nil {
+			active = *flag != def
 		}
-	case "shape.branched":
-		if obj.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup {
-			return false, nil
-		}
-		active = obj.Sequence != nil && obj.Sequence.Branched
-	case "style.fill", "label.style.fill":
+		reset = &d2ast.Boolean{Value: def}
+	case key == "style.fill" || key == "label.style.fill":
 		if obj.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup {
 			return false, nil
 		}

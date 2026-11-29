@@ -118,8 +118,10 @@ e -> f: After`)
 		}
 	}
 	tall := obj(t, g, "b.ready")
-	if tall.TopLeft.Y-float64(es[0].LabelDimensions.Height)/2-es[0].Route[0].Y < 48 ||
-		es[2].Route[0].Y-float64(es[2].LabelDimensions.Height)/2-(tall.TopLeft.Y+tall.Height) < 48 {
+	after := d2exporter.ToConnection(es[2], nil)
+	afterLabel := after.GetLabelTopLeft()
+	if tall.TopLeft.Y-es[0].Route[0].Y < 48 ||
+		afterLabel.Y-(tall.TopLeft.Y+tall.Height) < 48 {
 		t.Fatal("ordinary rows must clear the tallest shared event on both sides")
 	}
 	finiteBounds(t, g)
@@ -342,17 +344,40 @@ func TestUndeclaredActorsFollowEndpointOrderWithinGroup(t *testing.T) {
 	finiteBounds(t, g)
 }
 
-func TestDefaultNestedSpanLabelIsVisibleAboveEvents(t *testing.T) {
+func TestDefaultMessageAndActivationLabels(t *testing.T) {
+	g := compile(t, `a -> b.work: request
+b.work: A long activation label
+b.work -> b.work: validate
+b.work -> a: reply
+a -> b: on shaft {label.near: center-center}`)
+	for i, edge := range messages(g) {
+		conn := d2exporter.ToConnection(edge, nil)
+		text := conn.GetLabelTopLeft()
+		if i == 3 {
+			if math.Abs(text.Y+float64(conn.LabelHeight)/2-conn.Route[0].Y) > 1 {
+				t.Fatal("the explicit on-wire label moved")
+			}
+		} else if text.Y+float64(conn.LabelHeight) >= conn.Route[0].Y {
+			t.Fatalf("label %q crosses its wire", conn.Label)
+		}
+	}
+	bar := obj(t, g, "b.work")
+	if bar.Width != 12 || bar.LabelPosition == nil || *bar.LabelPosition != label.OutsideRightMiddle.String() {
+		t.Fatalf("default labeled activation is %v wide, position %v", bar.Width, bar.LabelPosition)
+	}
+}
+
+func TestInsideNestedSpanLabelIsVisibleAboveEvents(t *testing.T) {
 	g := compile(t, `client -> server.work: Start
  server.work: Processing {label.near: top-right}
- server.work.inner: Transaction
+ server.work.inner: Transaction {label.near: top-left}
  server.work.inner -> server.work.inner: Validate
  server.status: Waiting {shape: page}
  server.checkpoint: Checkpoint {shape: diamond}
  server.work.inner -> client: Finished`)
 	span := obj(t, g, "server.work.inner")
 	if span.LabelPosition == nil || *span.LabelPosition != label.InsideTopLeft.String() {
-		t.Fatal("explicit span label should default to the top of its activation")
+		t.Fatal("explicit top-left should place the label inside its activation")
 	}
 	p := label.InsideTopLeft.GetPointOnBox(span.Box, label.PADDING, float64(span.LabelDimensions.Width), float64(span.LabelDimensions.Height))
 	text := geo.NewBox(p, float64(span.LabelDimensions.Width), float64(span.LabelDimensions.Height))

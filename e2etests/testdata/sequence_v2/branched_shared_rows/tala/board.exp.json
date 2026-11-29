@@ -193,13 +193,13 @@
         "y": 353
       },
       "width": 318,
-      "height": 238,
+      "height": 244,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "#e5eef7",
-      "stroke": "B1",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -418,17 +418,17 @@
       "underline": false,
       "labelWidth": 24,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 276,
-          "y": 548.5
+          "y": 565
         },
         {
           "x": 90,
-          "y": 548.5
+          "y": 565
         }
       ],
       "animated": false,
@@ -548,7 +548,7 @@
         },
         {
           "x": 90,
-          "y": 639
+          "y": 645
         }
       ],
       "animated": false,
@@ -628,7 +628,7 @@
         },
         {
           "x": 276,
-          "y": 639
+          "y": 645
         }
       ],
       "animated": false,

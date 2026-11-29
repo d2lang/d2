@@ -1062,6 +1062,20 @@ func (b *builder) buildShapeWithCaption(targetShape d2target.Shape, borders d2ta
 		if err != nil {
 			return nil, err
 		}
+		if targetShape.LabelFill != "" && (targetShape.Language == "" || targetShape.SequenceRole == "group") {
+			fill, err := b.paint(targetShape.LabelFill, fmt.Sprintf("shape %q label fill", targetShape.ID))
+			if err != nil {
+				return nil, err
+			}
+			pos := label.FromString(targetShape.LabelPosition)
+			tab := targetShape.LabelFillBox(targetShape.LabelTopLeft(pos, targetShape.LabelBox(pos, targetShape.Geometry())))
+			backdrop := d2scene.NewNode(d2scene.Rect{
+				Box:  d2scene.Box{X: tab.TopLeft.X, Y: tab.TopLeft.Y, Width: tab.Width, Height: tab.Height},
+				Fill: fill,
+			})
+			backdrop.ID = targetShape.ID + ":label-fill"
+			textNodes = append([]*d2scene.Node{backdrop}, textNodes...)
+		}
 		if caption == nil {
 			group.Children = append(group.Children, textNodes...)
 		} else {
@@ -1105,18 +1119,6 @@ func (b *builder) buildShapeText(targetShape d2target.Shape) ([]*d2scene.Node, e
 		fill = labelGradient(fill, topLeft.X, topLeft.Y, targetShape.LabelWidth, targetShape.LabelHeight)
 	}
 	nodes := make([]*d2scene.Node, 0, len(lines)+1)
-	if targetShape.LabelFill != "" {
-		labelFill, err := b.paint(targetShape.LabelFill, fmt.Sprintf("shape %q label fill", targetShape.ID))
-		if err != nil {
-			return nil, err
-		}
-		fillNode := d2scene.NewNode(d2scene.Rect{
-			Box:  d2scene.Box{X: topLeft.X, Y: topLeft.Y, Width: float64(targetShape.LabelWidth), Height: float64(targetShape.LabelHeight)},
-			Fill: labelFill,
-		})
-		fillNode.ID = targetShape.ID + ":label-fill"
-		nodes = append(nodes, fillNode)
-	}
 	lineAdvance := float64(targetShape.LabelHeight) / float64(len(lines))
 	for i, line := range lines {
 		baseline := topLeft.Y + float64(targetShape.FontSize)

@@ -133,7 +133,7 @@ func (d *sequenceDeletion) walk(ctx context.Context, budget *variableExpansionBu
 // same participant or timeline item. The maps still have their original edges,
 // which lets removal of an endpoint also remove its earlier messages.
 func ApplySequenceDeletions(ctx context.Context, scopes []*Map, accepts func(*Field) bool) error {
-	if len(scopes) < 2 {
+	if len(scopes) == 0 {
 		return nil
 	}
 	type deletionTree struct {

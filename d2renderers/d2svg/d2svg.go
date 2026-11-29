@@ -1793,6 +1793,14 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 		}
 		box := targetShape.LabelBox(labelPosition, s)
 		labelTL := targetShape.LabelTopLeft(labelPosition, box)
+		if targetShape.LabelFill != "" && (targetShape.Language == "" || targetShape.SequenceRole == "group") {
+			tab := targetShape.LabelFillBox(labelTL)
+			rect := d2themes.NewThemableElement("rect", inlineTheme)
+			rect.X, rect.Y = tab.TopLeft.X, tab.TopLeft.Y
+			rect.Width, rect.Height = tab.Width, tab.Height
+			rect.Fill = targetShape.LabelFill
+			writer.element(rect)
+		}
 		if labelPosition.IsBorder() {
 			if sketch {
 				labelMask = makeBorderLabelMask(labelPosition, labelTL, targetShape.LabelWidth, targetShape.LabelHeight, box, targetShape.RenderedStrokeWidth(), 1.0, tl)
@@ -1849,15 +1857,6 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 				return labelMask, err
 			}
 		} else {
-			if targetShape.LabelFill != "" {
-				rectEl := d2themes.NewThemableElement("rect", inlineTheme)
-				rectEl.X = labelTL.X
-				rectEl.Y = labelTL.Y
-				rectEl.Width = float64(targetShape.LabelWidth)
-				rectEl.Height = float64(targetShape.LabelHeight)
-				rectEl.Fill = targetShape.LabelFill
-				writer.element(rectEl)
-			}
 			textEl := d2themes.NewThemableElement("text", inlineTheme)
 			textEl.X = labelTL.X + float64(targetShape.LabelWidth)/2
 			// text is vertically positioned at its baseline which is at labelTL+FontSize

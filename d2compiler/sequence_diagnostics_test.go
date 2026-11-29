@@ -129,13 +129,11 @@ func TestSequenceParentRelativeMessagesInBranches(t *testing.T) {
 
 func TestSequenceCrossBoundaryDiagnostic(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ diagram, edge, replacement string }{
-		{"seq: {shape: sequence-diagram; a}", "seq.a -> outside", "seq -> outside"},
-		{"seq: {shape: sequence-diagram; a}", "outside -> seq.a", "outside -> seq"},
-		{"p: {shape: sequence-diagram; a}; q: {shape: sequence-diagram; b}", "p.a <-> q.b", "p <-> q"},
-	} {
-		_, _, err := d2compiler.Compile("example.d2", strings.NewReader(tc.diagram+"\n"+tc.edge), nil)
-		require.EqualError(t, err, "example.d2:2:1: cannot route "+tc.edge+" across a sequence-diagram boundary. Connect at diagram level with "+tc.replacement)
-		compileSequence(t, tc.diagram+"\n"+tc.replacement)
+	const diagram = `seq: {shape: sequence-diagram; a.work; a.note.shape: page; a.event.shape: diamond; a.again.shape: actor; team.shape: actor-group; frame: {shape: edge-group {branched: true}; yes: {a -> b}}}`
+	for _, endpoint := range []string{"a.work", "a.note", "a.event", "a.again", "team", "frame", "frame.yes"} {
+		for _, edge := range []string{"seq." + endpoint + " -> outside", "outside -> seq." + endpoint} {
+			_, _, err := d2compiler.Compile("example.d2", strings.NewReader(diagram+"\n"+edge), nil)
+			require.EqualError(t, err, "example.d2:2:1: external sequence connections must attach to a participant header; seq."+endpoint+" is not a participant")
+		}
 	}
 }

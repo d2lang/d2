@@ -20,7 +20,7 @@
         "y": 12
       },
       "width": 776,
-      "height": 472,
+      "height": 478,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -60,7 +60,7 @@
       "sequenceRole": "repeat",
       "pos": {
         "x": 96,
-        "y": 334
+        "y": 340
       },
       "width": 100,
       "height": 66,
@@ -103,7 +103,7 @@
       "sequenceRole": "repeat",
       "pos": {
         "x": 256,
-        "y": 334
+        "y": 340
       },
       "width": 100,
       "height": 66,
@@ -149,7 +149,7 @@
         "y": 72
       },
       "width": 308,
-      "height": 352,
+      "height": 358,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 0,
@@ -278,7 +278,7 @@
         "y": 72
       },
       "width": 308,
-      "height": 352,
+      "height": 358,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 0,
@@ -404,10 +404,10 @@
       "sequenceRole": "container",
       "pos": {
         "x": 246,
-        "y": 504
+        "y": 510
       },
       "width": 308,
-      "height": 291,
+      "height": 297,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 0,
@@ -447,7 +447,7 @@
       "sequenceRole": "actor",
       "pos": {
         "x": 270,
-        "y": 588
+        "y": 594
       },
       "width": 100,
       "height": 66,
@@ -490,7 +490,7 @@
       "sequenceRole": "actor",
       "pos": {
         "x": 430,
-        "y": 588
+        "y": 594
       },
       "width": 100,
       "height": 66,
@@ -551,17 +551,17 @@
       "underline": false,
       "labelWidth": 30,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 146,
-          "y": 275.5
+          "y": 292
         },
         {
           "x": 306,
-          "y": 275.5
+          "y": 292
         }
       ],
       "animated": false,
@@ -591,17 +591,17 @@
       "underline": false,
       "labelWidth": 49,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 494,
-          "y": 275.5
+          "y": 292
         },
         {
           "x": 654,
-          "y": 275.5
+          "y": 292
         }
       ],
       "animated": false,
@@ -631,17 +631,17 @@
       "underline": false,
       "labelWidth": 49,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 320,
-          "y": 712.5
+          "y": 735
         },
         {
           "x": 480,
-          "y": 712.5
+          "y": 735
         }
       ],
       "animated": false,
@@ -677,11 +677,11 @@
       "route": [
         {
           "x": 320,
-          "y": 654
+          "y": 660
         },
         {
           "x": 320,
-          "y": 771
+          "y": 783
         }
       ],
       "animated": false,
@@ -717,11 +717,11 @@
       "route": [
         {
           "x": 480,
-          "y": 654
+          "y": 660
         },
         {
           "x": 480,
-          "y": 771
+          "y": 783
         }
       ],
       "animated": false,
@@ -761,7 +761,7 @@
         },
         {
           "x": 146,
-          "y": 334
+          "y": 340
         }
       ],
       "animated": false,
@@ -801,7 +801,7 @@
         },
         {
           "x": 306,
-          "y": 334
+          "y": 340
         }
       ],
       "animated": false,
@@ -841,7 +841,7 @@
         },
         {
           "x": 494,
-          "y": 334
+          "y": 340
         }
       ],
       "animated": false,
@@ -881,7 +881,7 @@
         },
         {
           "x": 654,
-          "y": 334
+          "y": 340
         }
       ],
       "animated": false,
