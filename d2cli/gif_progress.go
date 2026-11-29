@@ -68,12 +68,13 @@ func (s *gifRenderSummary) splitProgressHolds(ctx context.Context, poses []*imag
 // Delays are GIF centiseconds. Their sum, including caption and camera holds,
 // is the playback clock, even when adjacent frames have very different delays.
 type gifProgressOverlay struct {
-	ink                                          rasterProgressInk
-	plan                                         gifRenderSummary
-	poses                                        []*image.Paletted
-	streamCanvas                                 *image.Paletted
-	boardIndex, footerIndex, inkIndex, lastWidth int
-	index, elapsed, total                        int
+	ink                                                      rasterProgressInk
+	plan                                                     gifRenderSummary
+	poses                                                    []*image.Paletted
+	gaps                                                     []image.Rectangle
+	streamCanvas                                             *image.Paletted
+	boardIndex, footerIndex, trackIndex, inkIndex, lastWidth int
+	index, elapsed, total                                    int
 }
 
 func (p *gifProgressOverlay) start(plan gifRenderSummary, poses []*image.Paletted) {
@@ -85,8 +86,13 @@ func (p *gifProgressOverlay) start(plan gifRenderSummary, poses []*image.Palette
 	for _, delay := range plan.delays {
 		p.total += delay
 	}
+	canvas := image.Rect(0, 0, plan.maxWidth, plan.maxHeight+plan.footerHeight)
+	for _, cs := range plan.boardStartsCS {
+		center := d2animate.ProgressTickX(int64(cs), int64(p.total), canvas.Dx())
+		p.gaps = appendBoardGap(p.gaps, canvas, plan.footerHeight-d2animate.ProgressGap, center)
+	}
 	if poses == nil {
-		p.streamCanvas = image.NewPaletted(image.Rect(0, 0, plan.maxWidth, plan.maxHeight+plan.footerHeight), nil)
+		p.streamCanvas = image.NewPaletted(canvas, nil)
 	}
 }
 
@@ -120,30 +126,50 @@ func (p *gifProgressOverlay) paint(ctx context.Context, frame *image.Paletted) e
 	if p.poses != nil && p.index > 0 {
 		newPose = p.poses[p.index] != p.poses[p.index-1] || p.plan.offsets != nil && p.plan.offsets[p.index] != p.plan.offsets[p.index-1]
 	}
+	footer := p.plan.mattes[p.index].footer
+	extent := animationProgressWidth(bounds.Dx(), p.elapsed, p.total, p.index == len(p.plan.delays)-1)
+	line := image.Rect(bounds.Min.X, p.plan.maxHeight+d2animate.ProgressGap, bounds.Max.X, bounds.Max.Y)
 	if newPose {
 		if err := p.prepareCanvas(ctx, frame); err != nil {
 			return err
 		}
-		p.lastWidth, p.inkIndex = 0, -1
+		p.lastWidth, p.inkIndex, p.trackIndex = 0, -1, -1
+		if extent < bounds.Dx() {
+			index, err := gifProgressColorIndex(ctx, frame, progressTrack(footer), true, p.boardIndex, p.footerIndex)
+			if err != nil {
+				return err
+			}
+			p.trackIndex = index
+			rest := line
+			rest.Min.X += extent
+			for span := range progressSpans(rest, p.gaps) {
+				if err := fillGIFMargin(ctx, frame, span, uint8(index)); err != nil {
+					return err
+				}
+			}
+		}
 	}
-	footer := p.plan.mattes[p.index].footer
-	extent := animationProgressWidth(bounds.Dx(), p.elapsed, p.total, p.index == len(p.plan.delays)-1)
-	p.elapsed += p.plan.delays[p.index]
-	p.index++
-	if extent == p.lastWidth {
-		return nil
-	}
-	if p.inkIndex < 0 {
-		paint := p.ink(footer)
-		index, err := gifProgressColorIndex(ctx, frame, paint, p.boardIndex, p.footerIndex)
+	// The first picture supplies the GIF's global palette. Reserve its future
+	// fill now if this is lossless, so a long held board can keep using that
+	// table once the line starts moving. Remap a used color only for visible ink.
+	if p.inkIndex < 0 && (extent > p.lastWidth || p.index == 0) {
+		index, err := gifProgressColorIndex(ctx, frame, p.ink(footer), extent > p.lastWidth, p.boardIndex, p.footerIndex, p.trackIndex)
 		if err != nil {
 			return err
 		}
 		p.inkIndex = index
 	}
-	line := image.Rect(p.lastWidth, p.plan.maxHeight+d2animate.ProgressGap, extent, bounds.Max.Y)
+	p.elapsed += p.plan.delays[p.index]
+	p.index++
+	line.Min.X += p.lastWidth
+	line.Max.X = bounds.Min.X + extent
 	p.lastWidth = extent
-	return fillGIFMargin(ctx, frame, line, uint8(p.inkIndex))
+	for span := range progressSpans(line, p.gaps) {
+		if err := fillGIFMargin(ctx, frame, span, uint8(p.inkIndex)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Extend the board or camera matte across its footer and any margins. Keep
@@ -151,7 +177,7 @@ func (p *gifProgressOverlay) paint(ctx context.Context, frame *image.Paletted) e
 func (p *gifProgressOverlay) prepareCanvas(ctx context.Context, frame *image.Paletted) error {
 	canvas := image.Rect(0, 0, p.plan.maxWidth, p.plan.maxHeight)
 	matte := p.plan.mattes[p.index]
-	boardIndex, err := gifProgressColorIndex(ctx, frame, matte.board)
+	boardIndex, err := gifProgressColorIndex(ctx, frame, matte.board, true)
 	if err != nil {
 		return err
 	}
@@ -173,7 +199,7 @@ func (p *gifProgressOverlay) prepareCanvas(ctx context.Context, frame *image.Pal
 		}
 	}
 	if matte.footer != matte.board {
-		p.footerIndex, err = gifProgressColorIndex(ctx, frame, matte.footer, boardIndex)
+		p.footerIndex, err = gifProgressColorIndex(ctx, frame, matte.footer, true, boardIndex)
 		if err != nil {
 			return err
 		}
@@ -196,8 +222,9 @@ func fillGIFMargin(ctx context.Context, frame *image.Paletted, rect image.Rectan
 }
 
 // Reserve an exact overlay color after quantization so a narrow accent cannot
-// disappear into a grayscale or photographic scene's palette.
-func gifProgressColorIndex(ctx context.Context, frame *image.Paletted, ink color.Color, protected ...int) (int, error) {
+// disappear into a grayscale or photographic scene's palette. A reservation
+// with remapUsed disabled returns -1 if every available slot is in use.
+func gifProgressColorIndex(ctx context.Context, frame *image.Paletted, ink color.Color, remapUsed bool, protected ...int) (int, error) {
 	palette := frame.Palette
 	index := palette.Index(ink)
 	if color.RGBAModel.Convert(palette[index]) == color.RGBAModel.Convert(ink) {
@@ -230,6 +257,9 @@ func gifProgressColorIndex(ctx context.Context, frame *image.Paletted, ink color
 		if i != white && !slices.Contains(protected, i) && count < counts[index] {
 			index = i
 		}
+	}
+	if counts[index] != 0 && !remapUsed {
+		return -1, nil
 	}
 	old := palette[index]
 	palette[index] = palette[white]

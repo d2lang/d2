@@ -194,7 +194,7 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 	var linkedMatte bool
 	if showProgress {
 		renderOpts.AnimateProgressColor = rootDiagram.Config.ResolveAnimateProgressColor(renderOpts.AnimateProgressColor)
-		footerSVG, linkedMatte, err = svgFooter(&transitions, diagramHash, footer, totalMS, renderOpts, rootDiagram, frames, links, slots, hasCamera)
+		footerSVG, linkedMatte, err = svgFooter(&transitions, diagramHash, footer, totalMS, durationsMS, renderOpts, rootDiagram, frames, links, slots, hasCamera)
 		if err != nil {
 			return nil, err
 		}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -53,10 +54,10 @@ scenarios: {
 			ViewBox string `xml:"viewBox,attr"`
 			Height  int    `xml:"height,attr"`
 		} `xml:"svg"`
-		Progress struct {
-			Y      int `xml:"y,attr"`
-			Height int `xml:"height,attr"`
-		} `xml:"rect"`
+	}
+	var progress struct {
+		Y      int `xml:"y,attr"`
+		Height int `xml:"height,attr"`
 	}
 	require.NoError(t, xml.Unmarshal(out, &doc))
 	// A navigable board has camera and placement groups around its artwork.
@@ -69,9 +70,13 @@ scenarios: {
 			break
 		}
 		require.NoError(t, err)
-		if el, ok := token.(xml.StartElement); ok && el.Name.Local == "g" {
+		if el, ok := token.(xml.StartElement); ok {
 			for _, attr := range el.Attr {
-				if attr.Name.Local == "viewBox" {
+				if el.Name.Local == "rect" && attr.Name.Local == "class" && strings.HasPrefix(attr.Value, "d2-progress-") {
+					require.NoError(t, decoder.DecodeElement(&progress, &el))
+					break
+				}
+				if el.Name.Local == "g" && attr.Name.Local == "viewBox" {
 					var f frame
 					require.NoError(t, decoder.DecodeElement(&f, &el))
 					frames = append(frames, f)
@@ -91,8 +96,8 @@ scenarios: {
 	canvas := parseBox(doc.Canvas.ViewBox)
 	require.Equal(t, (canvas.Dx()+1)/2, doc.Width)
 	require.Equal(t, (canvas.Dy()+1)/2, doc.Canvas.Height)
-	require.Equal(t, doc.Canvas.Height+8, doc.Progress.Y)
-	require.Equal(t, doc.Progress.Y+doc.Progress.Height, doc.Height)
+	require.Equal(t, doc.Canvas.Height+8, progress.Y)
+	require.Equal(t, progress.Y+progress.Height, doc.Height)
 	want := [][]string{nil, {"root"}, {tooltip, link}}
 	require.Len(t, frames, len(want))
 	for i, frame := range frames {

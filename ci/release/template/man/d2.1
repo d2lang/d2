@@ -199,8 +199,10 @@ Static exports show the authored values.
 .Ns .
 .It Fl -animate-progress
 Show elapsed playback time as a thin line at the bottom of an animated SVG, GIF, MP4, or WebM.
+The full track is visible from the first frame, with gaps at board changes.
 The line stays fixed during camera moves and uses the RGB inverse of its background.
 If the inverse has less than 3:1 contrast, D2 uses whichever of black or white has higher contrast.
+The unplayed track shows that color at 24% opacity.
 Its height is 1% of the shorter canvas dimension, rounded to the nearest pixel
 and limited to two through six pixels (one on a single-row canvas).
 The line sits at least eight pixels below the diagram's padded area.
@@ -220,7 +222,7 @@ or
 .Li vars.d2-config.animate-progress .
 The flag takes precedence over the environment, which takes precedence over the file.
 .It Fl -animate-progress-color Ar color
-Override the progress line's color in animated SVG, GIF, MP4, and WebM exports.
+Override the color of the elapsed portion of the progress line in animated SVG, GIF, MP4, and WebM exports.
 Use an opaque named color or a three- or six-digit hex color.
 The explicit color applies to both light and dark themes.
 Set the color with
