@@ -144,6 +144,34 @@ func TestDocumentDiagnostics(t *testing.T) {
 	})
 }
 
+func TestDiagnosticInitializationOptions(t *testing.T) {
+	const uri = "untitled:warning-options"
+	const source = "a.style.fill: red\na.style.fill: blue\nnever*.style.stroke: red\nvars.d2-config.layout-engine: elk\na.elk-layer-constraint: first"
+	c := newBareTestClient(t)
+	for _, options := range []map[string]any{
+		{"warn": []string{"unmatched-glob", "typo"}},
+		{"layout": "typo"},
+	} {
+		err := c.requestError("initialize", map[string]any{"initializationOptions": options})
+		assert.Equal(t, -32602, err.Code)
+		assert.True(t, strings.Contains(err.Message, "initializationOptions"))
+	}
+	c.request("initialize", map[string]any{"initializationOptions": map[string]any{
+		"warn": []string{"overwritten-style", "unmatched-glob"}, "layout": "dagre",
+	}})
+	c.notify("initialized", nil)
+	c.open(uri, source)
+	var codes []string
+	for _, d := range c.waitDiagnostics(uri) {
+		assert.Equal(t, 2, d.Severity)
+		codes = append(codes, d.Code)
+	}
+	assert.JSON(t, []string{"overwritten-style", "unmatched-glob", "elk-constraint-with-dagre"}, codes)
+	defaultClient := newTestClient(t)
+	defaultClient.open(uri, source)
+	assert.JSON(t, []diagnostic{}, defaultClient.waitDiagnostics(uri))
+}
+
 // Wait beyond the debounce period to catch duplicate or stale publications.
 func (c *testClient) expectQuiet() {
 	c.t.Helper()

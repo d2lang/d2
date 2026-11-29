@@ -289,18 +289,13 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		case "play":
 			return playCmd(ctx, ms, *themeArg)
 		case "validate":
-			warningOpts := d2compiler.CompileOptions{CheckSourceWarnings: true}
+			var warningOpts d2compiler.CompileOptions
 			if ms.Opts.Flags.Changed("layout") || ms.Env.Getenv("D2_LAYOUT") != "" {
 				warningOpts.WarningLayout = *layoutFlag
 			}
 			for _, rule := range *optionalWarnings {
-				switch rule {
-				case "unmatched-glob":
-					warningOpts.WarnUnmatchedGlob = true
-				case "overwritten-style":
-					warningOpts.WarnOverwrittenStyle = true
-				default:
-					return xmain.UsageErrorf("unknown opt-in warning %q (choose unmatched-glob or overwritten-style)", rule)
+				if err := warningOpts.EnableWarning(rule); err != nil {
+					return xmain.UsageErrorf("%s", err)
 				}
 			}
 			return validateCmd(ctx, ms, *validationJSON, *maxWarnings, warningOpts)

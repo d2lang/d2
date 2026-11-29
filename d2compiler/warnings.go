@@ -6,6 +6,7 @@ import (
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2ir"
+	"github.com/d2lang/d2/lib/xsort"
 )
 
 type warningLocation struct {
@@ -152,12 +153,12 @@ func (c *compiler) emitWarnings(graphErrors []d2ast.Error) {
 			cmp.Compare(a.Range.Start.Byte, b.Range.Start.Byte),
 			cmp.Compare(a.Range.End.Byte, b.Range.End.Byte), cmp.Compare(a.Code, b.Code))
 	}
-	slices.SortFunc(out, byLocation)
+	xsort.Func(out, byLocation)
 	// The original error order is part of the compiler API. Walk a sorted
 	// copy alongside the sorted warnings to check for overlapping sources.
 	if len(out) > 0 && len(graphErrors) > 0 {
 		graphErrors = slices.Clone(graphErrors)
-		slices.SortFunc(graphErrors, byLocation)
+		xsort.Func(graphErrors, byLocation)
 	}
 	if c.ctx.Err() != nil {
 		return

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/util-go/xmain"
 )
 
@@ -88,7 +89,7 @@ func TestValidateWarningChannel(t *testing.T) {
 				}
 				return
 			}
-			var report validationReport
+			var report d2compiler.ValidationReport
 			if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
 				t.Fatal(err)
 			}

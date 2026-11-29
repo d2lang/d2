@@ -410,9 +410,11 @@ Print findings with file, line, column, board, and rule.
 The command exits with status 1 when it finds a warning and 0 when the input passes.
 .It Ar lsp Op Fl -stdio
 Runs the D2 language server on standard input and output for editors.
+Editors receive compile errors and default source warnings.
+Each warning includes a rule code and a source range.
 .It Cm mcp
 Run a Model Context Protocol server on standard input and standard output.
-AI clients can read the D2 language guide, check diagrams for errors, render PNG, SVG or text, and review animations with the storyboard and lint_motion tools.
+AI clients can read the D2 language guide, check diagrams for errors and default source warnings, render PNG, SVG or text, and review animations with the storyboard and lint_motion tools.
 The server denies local file access by default.
 Use
 .Fl -root Ar dir

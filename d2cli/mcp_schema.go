@@ -14,9 +14,11 @@ type guideInput struct {
 }
 
 type checkInput struct {
-	Source *string `json:"source,omitempty"`
-	Path   *string `json:"path,omitempty"`
-	Fmt    bool    `json:"fmt,omitempty"`
+	Source *string  `json:"source,omitempty"`
+	Path   *string  `json:"path,omitempty"`
+	Fmt    bool     `json:"fmt,omitempty"`
+	Warn   []string `json:"warn,omitempty"`
+	Layout string   `json:"layout,omitempty"`
 }
 
 type renderInput struct {
@@ -88,6 +90,16 @@ const checkInputSchema = `{
   "additionalProperties": false,
   "properties": {
 ` + mcpSourceProperties + `,
+    "warn": {
+      "type": "array",
+      "items": {"type": "string", "enum": ["unmatched-glob", "overwritten-style"]},
+      "description": "Enable optional source warnings in addition to the defaults."
+    },
+    "layout": {
+      "type": "string",
+      "enum": ["dagre", "elk", "tala"],
+      "description": "Override the diagram's layout engine for layout-dependent warnings. No layout is run."
+    },
     "fmt": {
       "type": "boolean",
       "description": "Also return the canonically formatted source. Default false."
@@ -95,13 +107,45 @@ const checkInputSchema = `{
   }
 }`
 
+const checkOutputSchema = `{
+  "type": "object",
+  "required": ["ok", "diagnostics", "warnings"],
+  "properties": {
+    "ok": {"type": "boolean", "description": "True when the source compiles, including when it has warnings."},
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "description": "Source range with one-based lines and UTF-8 byte columns. The end is exclusive.",
+        "required": ["severity", "message", "line", "column", "end_line", "end_column"],
+        "properties": {
+          "severity": {"enum": ["error", "warning"]},
+          "code": {"type": "string", "description": "Stable rule code for a warning."},
+          "file": {"type": "string"},
+          "line": {"type": "integer"},
+          "column": {"type": "integer"},
+          "end_line": {"type": "integer"},
+          "end_column": {"type": "integer"},
+          "message": {"type": "string"}
+        }
+      }
+    },
+    "warnings": {"type": "array", "items": {"type": "string"}, "description": "Human-readable versions of the warning diagnostics."},
+    "shapes": {"type": "integer"},
+    "connections": {"type": "integer"},
+    "formatted": {"type": "string"},
+    "changed": {"type": "boolean"}
+  }
+}`
+
 func checkTool() *mcp.Tool {
 	return &mcp.Tool{
-		Name:        "check",
-		Title:       "Check D2 source",
-		Description: `Check D2 source without rendering. Returns errors and advisory warnings with source positions. Warnings include a rule code. Set fmt to true to also get the canonically formatted source.`,
-		InputSchema: mustSchema(checkInputSchema),
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(false)},
+		Name:         "check",
+		Title:        "Check D2 source",
+		Description:  `Check D2 source without rendering. Returns errors and advisory warnings with source positions. Warnings include a rule code. Set fmt to true to also get the canonically formatted source.`,
+		InputSchema:  mustSchema(checkInputSchema),
+		OutputSchema: mustSchema(checkOutputSchema),
+		Annotations:  &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(false)},
 	}
 }
 

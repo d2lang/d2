@@ -152,23 +152,9 @@ func GetELKGraph(args []js.Value) (interface{}, error) {
 		return nil, &WASMError{Message: "invalid JSON input", Code: 400}
 	}
 
-	if input.FS == nil {
-		return nil, &WASMError{Message: "missing 'fs' field in input JSON", Code: 400}
-	}
-
-	inputPath := DEFAULT_INPUT_PATH
-
-	if input.InputPath != nil {
-		inputPath = *input.InputPath
-	}
-
-	if _, ok := input.FS[inputPath]; !ok {
-		return nil, &WASMError{Message: fmt.Sprintf("missing '%s' file in input fs", inputPath), Code: 400}
-	}
-
-	fs, err := memfs.New(input.FS)
+	inputPath, fs, err := sourceFiles(input.FS, input.InputPath)
 	if err != nil {
-		return nil, &WASMError{Message: fmt.Sprintf("invalid fs input: %s", err.Error()), Code: 400}
+		return nil, err
 	}
 
 	g, config, err := d2compiler.Compile(inputPath, strings.NewReader(input.FS[inputPath]), &d2compiler.CompileOptions{
@@ -208,6 +194,54 @@ func Format(args []js.Value) (interface{}, error) {
 		return nil, &WASMError{Message: err.Error(), Code: 400}
 	}
 	return d2format.Format(m), nil
+}
+
+// Validate performs source validation without the text measurement, layout and
+// export involved in Compile. Source diagnostics are returned as report data.
+func Validate(args []js.Value) (interface{}, error) {
+	if len(args) == 0 || args[0].Type() != js.TypeString {
+		return nil, &WASMError{Message: "validate expects a JSON request", Code: 400}
+	}
+	var input struct {
+		FS        map[string]string `json:"fs"`
+		InputPath *string           `json:"inputPath"`
+		Options   struct {
+			Layout string   `json:"layout"`
+			Warn   []string `json:"warn"`
+		} `json:"options"`
+	}
+	if err := json.Unmarshal([]byte(args[0].String()), &input); err != nil {
+		return nil, &WASMError{Message: "invalid validation request: " + err.Error(), Code: 400}
+	}
+	path, fs, err := sourceFiles(input.FS, input.InputPath)
+	if err != nil {
+		return nil, err
+	}
+	opts := &d2compiler.CompileOptions{UTF16Pos: true, FS: fs, WarningLayout: input.Options.Layout}
+	for _, name := range input.Options.Warn {
+		if err := opts.EnableWarning(name); err != nil {
+			return nil, &WASMError{Message: err.Error(), Code: 400}
+		}
+	}
+	return d2compiler.Validate(path, strings.NewReader(input.FS[path]), opts)
+}
+
+func sourceFiles(files map[string]string, requestedPath *string) (string, *memfs.MemoryFS, error) {
+	if files == nil {
+		return "", nil, &WASMError{Message: "missing 'fs' field in input JSON", Code: 400}
+	}
+	path := DEFAULT_INPUT_PATH
+	if requestedPath != nil {
+		path = *requestedPath
+	}
+	if _, ok := files[path]; !ok {
+		return "", nil, &WASMError{Message: fmt.Sprintf("missing '%s' file in input fs", path), Code: 400}
+	}
+	fs, err := memfs.New(files)
+	if err != nil {
+		return "", nil, &WASMError{Message: fmt.Sprintf("invalid fs input: %s", err), Code: 400}
+	}
+	return path, fs, nil
 }
 
 func Compile(args []js.Value) (interface{}, error) {
@@ -345,8 +379,9 @@ func validateAnimateInterval(interval *int64) error {
 }
 
 func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, error) {
-	if input.FS == nil {
-		return nil, &WASMError{Message: "missing 'fs' field in input JSON", Code: 400}
+	inputPath, fs, err := sourceFiles(input.FS, input.InputPath)
+	if err != nil {
+		return nil, err
 	}
 
 	compileOpts := &d2lib.CompileOptions{
@@ -358,17 +393,8 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 		LayoutContinuations: map[string]d2graph.LayoutContinuation{"tala": d2talalayout.ContinueBoard},
 	}
 
-	inputPath := DEFAULT_INPUT_PATH
-
-	if input.InputPath != nil {
-		inputPath = *input.InputPath
-	}
-
-	if _, ok := input.FS[inputPath]; !ok {
-		return nil, &WASMError{Message: fmt.Sprintf("missing '%s' file in input fs", inputPath), Code: 400}
-	}
-
 	compileOpts.InputPath = inputPath
+	compileOpts.FS = fs
 
 	compileOpts.LayoutResolver = func(engine string) (d2graph.LayoutGraph, error) {
 		switch engine {
@@ -387,12 +413,6 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 			return d2talalayout.RouteEdges, nil
 		}
 		return nil, nil
-	}
-
-	var err error
-	compileOpts.FS, err = memfs.New(input.FS)
-	if err != nil {
-		return nil, &WASMError{Message: fmt.Sprintf("invalid fs input: %s", err.Error()), Code: 400}
 	}
 
 	compileOpts.Ruler, compileOpts.FontFamily, err = input.Opts.customFonts().newRuler()

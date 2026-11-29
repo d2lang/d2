@@ -3,9 +3,11 @@
 package d2cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -25,6 +27,12 @@ type checkInfo struct {
 }
 
 func (s *mcpServer) check(ctx context.Context, _ *mcp.CallToolRequest, in *checkInput) (*mcp.CallToolResult, any, error) {
+	opts := d2compiler.CompileOptions{FS: s.sources, CheckSourceWarnings: true, WarningLayout: in.Layout}
+	for _, name := range in.Warn {
+		if err := opts.EnableWarning(name); err != nil {
+			return mcpFailure(err.Error())
+		}
+	}
 	source, path, msg := s.resolveInput(in.Source, in.Path)
 	if msg != "" {
 		return mcpFailure(msg)
@@ -39,19 +47,21 @@ func (s *mcpServer) check(ctx context.Context, _ *mcp.CallToolRequest, in *check
 		}
 	}
 
-	compilerCtx := d2compiler.WithWarningHandler(ctx, func(w d2ast.Error) {
+	opts.Context = d2compiler.WithWarningHandler(ctx, func(w d2ast.Error) {
 		d := mcpSourceDiagnostic(w, "warning")
 		info.Diagnostics = append(info.Diagnostics, d)
 		info.Warnings = append(info.Warnings, fmt.Sprintf("%s:%d:%d: [%s] %s", filepath.Base(d.File), d.Line, d.Column, d.Code, d.Message))
 	})
-	g, _, err := d2compiler.Compile(path, strings.NewReader(source), &d2compiler.CompileOptions{
-		Context: compilerCtx, FS: s.sources, CheckSourceWarnings: true,
-	})
+	g, _, err := d2compiler.Compile(path, strings.NewReader(source), &opts)
 	if err != nil {
 		result, status := mcpCompileError(err, "check")
 		info.OK = false
 		info.Diagnostics = append(status.Diagnostics, info.Diagnostics...)
 		if len(info.Warnings) > 0 {
+			slices.SortStableFunc(info.Diagnostics, func(a, b mcpDiagnostic) int {
+				return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line),
+					cmp.Compare(a.Column, b.Column), cmp.Compare(a.Code, b.Code))
+			})
 			result.Content = append(result.Content, mcpText(strings.Join(info.Warnings, "\n")))
 		}
 		return result, info, nil

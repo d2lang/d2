@@ -49,12 +49,12 @@ func (s *Server) computeDiagnostics(ctx context.Context, doc document) (out []di
 		severity int
 	}
 	var findings []finding
-	compilerCtx := d2compiler.WithWarningHandler(ctx, func(w d2ast.Error) {
+	opts := s.diagnosticOpts
+	opts.Context = d2compiler.WithWarningHandler(ctx, func(w d2ast.Error) {
 		findings = append(findings, finding{w, 2}) // DiagnosticSeverity.Warning
 	})
-	_, _, err := d2compiler.Compile(doc.path, strings.NewReader(doc.text), &d2compiler.CompileOptions{
-		Context: compilerCtx, UTF16Pos: true, FS: s.fileSystem(doc), CheckSourceWarnings: true,
-	})
+	opts.FS = s.fileSystem(doc)
+	_, _, err := d2compiler.Compile(doc.path, strings.NewReader(doc.text), &opts)
 	if ctx.Err() != nil {
 		return []diagnostic{}
 	}

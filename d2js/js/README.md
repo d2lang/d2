@@ -171,6 +171,29 @@ are unavailable. Syntax errors reject the promise.
 const formatted = await d2.format('client->server'); // "client -> server\n"
 ```
 
+### `validate(input: string | ValidationRequest, options?: ValidationOptions): Promise<ValidationReport>`
+
+Checks D2 source and its imports without running layout. Source errors and warnings
+resolve to the same report format as `d2 validate --json`. Warnings leave `valid`
+true. A malformed request, such as a missing entry in the virtual filesystem,
+rejects the promise. Positions are one-based, with columns measured in UTF-16
+code units to match JavaScript strings.
+
+```javascript
+const report = await d2.validate({
+  fs: { "main.d2": "api: @shared", "shared.d2": "label: API" },
+  inputPath: "main.d2",
+});
+for (const { file, line, column, severity, code, message } of report.diagnostics) {
+  console.log(file, line, column, severity, code, message);
+}
+```
+
+Pass `{ warn: ["unmatched-glob", "overwritten-style"] }` to enable the two
+optional checks, or choose either one. Pass `layout` to select the engine
+for layout-specific warnings. For file-map input, `input.options` takes
+precedence over the second argument.
+
 ### `renderSVG(input: string | CompileRequest, options?: CompileOptions): Promise<string>`
 
 Compiles D2 source and returns an SVG string in one worker call. It accepts the
