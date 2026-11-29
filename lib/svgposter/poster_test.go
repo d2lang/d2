@@ -125,3 +125,253 @@ func TestImagesKeepAuthorDisplayOnEachImage(t *testing.T) {
 		}
 	}
 }
+
+func TestRevealSMILValuesTrailingSemicolons(t *testing.T) {
+	tests := []struct {
+		name      string
+		element   string
+		attribute string
+		base      string
+		attrs     map[string]string
+		want      string
+		wantOK    bool
+	}{
+		{
+			name:      "opacity trailing semicolon",
+			element:   "animate",
+			attribute: "opacity",
+			base:      "0",
+			attrs:     map[string]string{"values": "0;1;", "fill": "freeze"},
+			want:      "1",
+			wantOK:    true,
+		},
+		{
+			name:      "opacity spaced trailing semicolon",
+			element:   "animate",
+			attribute: "opacity",
+			base:      "0",
+			attrs:     map[string]string{"values": "0; 1 ; ", "fill": "freeze"},
+			want:      "1",
+			wantOK:    true,
+		},
+		{
+			name:      "opacity multi-step trailing semicolon",
+			element:   "animate",
+			attribute: "opacity",
+			base:      "0",
+			attrs:     map[string]string{"values": "0;0.25;0.75;", "fill": "freeze"},
+			want:      "0.75",
+			wantOK:    true,
+		},
+		{
+			name:      "opacity single value trailing semicolon",
+			element:   "animate",
+			attribute: "opacity",
+			base:      "0",
+			attrs:     map[string]string{"values": "1;", "fill": "freeze"},
+			want:      "1",
+			wantOK:    true,
+		},
+		{
+			name:      "opacity multiple trailing semicolons and tabs/newlines",
+			element:   "animate",
+			attribute: "opacity",
+			base:      "0",
+			attrs:     map[string]string{"values": "0;\t1\n;\r ; ", "fill": "freeze"},
+			want:      "1",
+			wantOK:    true,
+		},
+		{
+			name:      "opacity whitespace around attributes and base",
+			element:   "animate",
+			attribute: "opacity",
+			base:      " 0 ",
+			attrs:     map[string]string{"values": " 0 ; 1 ; ", "fill": " freeze ", "begin": " 0s "},
+			want:      "1",
+			wantOK:    true,
+		},
+		{
+			name:      "visibility hidden to visible trailing semicolon",
+			element:   "animate",
+			attribute: "visibility",
+			base:      "hidden",
+			attrs:     map[string]string{"values": "hidden;visible;", "fill": "freeze"},
+			want:      "visible",
+			wantOK:    true,
+		},
+		{
+			name:      "visibility collapse to visible spaced trailing semicolon",
+			element:   "animate",
+			attribute: "visibility",
+			base:      "collapse",
+			attrs:     map[string]string{"values": "collapse; visible ; ", "fill": "freeze"},
+			want:      "visible",
+			wantOK:    true,
+		},
+		{
+			name:      "display none to inline trailing semicolon",
+			element:   "animate",
+			attribute: "display",
+			base:      "none",
+			attrs:     map[string]string{"values": "none;inline;", "fill": "freeze"},
+			want:      "inline",
+			wantOK:    true,
+		},
+		{
+			name:      "display none to block spaced trailing semicolon",
+			element:   "animate",
+			attribute: "display",
+			base:      "none",
+			attrs:     map[string]string{"values": "none; block ; ", "fill": "freeze"},
+			want:      "block",
+			wantOK:    true,
+		},
+		{
+			name:      "values overrides to when revealing",
+			element:   "animate",
+			attribute: "opacity",
+			base:      "0",
+			attrs:     map[string]string{"values": "0;1;", "to": "0", "fill": "freeze"},
+			want:      "1",
+			wantOK:    true,
+		},
+		{
+			name:      "values overrides to when ending hidden",
+			element:   "animate",
+			attribute: "opacity",
+			base:      "0",
+			attrs:     map[string]string{"values": "0;1;0;", "to": "1", "fill": "freeze"},
+			wantOK:    false,
+		},
+		{
+			name:      "opacity ending invisible with trailing semicolon",
+			element:   "animate",
+			attribute: "opacity",
+			base:      "0",
+			attrs:     map[string]string{"values": "1;0;", "fill": "freeze"},
+			wantOK:    false,
+		},
+		{
+			name:      "degenerate single semicolon",
+			element:   "animate",
+			attribute: "opacity",
+			base:      "0",
+			attrs:     map[string]string{"values": ";", "fill": "freeze"},
+			wantOK:    false,
+		},
+		{
+			name:      "degenerate multiple semicolons",
+			element:   "animate",
+			attribute: "opacity",
+			base:      "0",
+			attrs:     map[string]string{"values": ";;;", "fill": "freeze"},
+			wantOK:    false,
+		},
+		{
+			name:      "degenerate spaced semicolons",
+			element:   "animate",
+			attribute: "opacity",
+			base:      "0",
+			attrs:     map[string]string{"values": " ; ; ", "fill": "freeze"},
+			wantOK:    false,
+		},
+		{
+			name:      "degenerate empty values",
+			element:   "animate",
+			attribute: "opacity",
+			base:      "0",
+			attrs:     map[string]string{"values": "", "fill": "freeze"},
+			wantOK:    false,
+		},
+		{
+			name:      "degenerate semicolon overrides to",
+			element:   "animate",
+			attribute: "opacity",
+			base:      "0",
+			attrs:     map[string]string{"values": ";", "to": "1", "fill": "freeze"},
+			wantOK:    false,
+		},
+		{
+			name:      "indefinite repeatCount with whitespace still rejected",
+			element:   "animate",
+			attribute: "opacity",
+			base:      "0",
+			attrs:     map[string]string{"values": "0;1;", "fill": "freeze", "repeatCount": " indefinite "},
+			wantOK:    false,
+		},
+		{
+			name:      "set ignores values attribute",
+			element:   "set",
+			attribute: "opacity",
+			base:      "0",
+			attrs:     map[string]string{"values": "0;1;"},
+			wantOK:    false,
+		},
+		{
+			name:      "unsupported attribute returns false",
+			element:   "animate",
+			attribute: "fill-opacity",
+			base:      "0",
+			attrs:     map[string]string{"values": "0;1;", "fill": "freeze"},
+			wantOK:    false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := Reveal(tc.element, tc.attribute, tc.base, func(k string) string {
+				return tc.attrs[k]
+			})
+			if ok != tc.wantOK || got != tc.want {
+				t.Fatalf("Reveal(%q, %q, %q, %v) = (%q, %v); want (%q, %v)",
+					tc.element, tc.attribute, tc.base, tc.attrs, got, ok, tc.want, tc.wantOK)
+			}
+		})
+	}
+}
+
+func TestStaticRevealsSMILValuesWithTrailingSemicolon(t *testing.T) {
+	tests := []struct {
+		name     string
+		src      string
+		wantAttr string
+	}{
+		{
+			name:     "opacity trailing semicolon",
+			src:      `<svg><rect opacity="0"><animate attributeName="opacity" values="0;1;" fill="freeze"/></rect></svg>`,
+			wantAttr: `opacity="1"`,
+		},
+		{
+			name:     "opacity spaced trailing semicolon",
+			src:      `<svg><rect opacity="0"><animate attributeName="opacity" values="0; 1 ; " fill="freeze"/></rect></svg>`,
+			wantAttr: `opacity="1"`,
+		},
+		{
+			name:     "visibility trailing semicolon",
+			src:      `<svg><rect visibility="hidden"><animate attributeName="visibility" values="hidden;visible;" fill="freeze"/></rect></svg>`,
+			wantAttr: `visibility="visible"`,
+		},
+		{
+			name:     "display trailing semicolon",
+			src:      `<svg><rect display="none"><animate attributeName="display" values="none; block ; " fill="freeze"/></rect></svg>`,
+			wantAttr: `display="block"`,
+		},
+		{
+			name:     "degenerate values keeps base",
+			src:      `<svg><rect opacity="0"><animate attributeName="opacity" values=";;;" fill="freeze"/></rect></svg>`,
+			wantAttr: `opacity="0"`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Static(t.Context(), []byte(tc.src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(got, []byte("<animate")) || !bytes.Contains(got, []byte(tc.wantAttr)) {
+				t.Fatalf("Static() = %s; want %s without <animate>", got, tc.wantAttr)
+			}
+		})
+	}
+}
