@@ -47,5 +47,7 @@
 # / 3,938,976 Brotli bytes in CI (+11,443 raw and +3,655 compressed over the
 # post-fix baseline; -986 Brotli bytes compared to internalization alone after
 # dropping github-markdown.css).
-raw 11600000
-brotli 3943000
+# style.fill-pattern.color (compiler, IR, oracle, TALA codec, SVG/scenebuild)
+# measured +28,896 raw bytes and +9,462 Brotli bytes in CI over sequence v2.
+raw 11630000
+brotli 3953000
