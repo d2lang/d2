@@ -93,6 +93,17 @@ func TestMCPUTF16Diagram(t *testing.T) {
 	res = callMCP(t, session, "check", map[string]any{"path": child, "fmt": true})
 	require.Equal(t, false, mcpFields(t, res)["changed"])
 
+	writeUTF16(child, `"😀"; a -> b: {width: 6}`)
+	res = callMCP(t, session, "check", map[string]any{"path": child})
+	require.False(t, res.IsError)
+	diagnostics := mcpFields(t, res)["diagnostics"].([]any)
+	require.Len(t, diagnostics, 1)
+	warning := diagnostics[0].(map[string]any)
+	require.Equal(t, "inapplicable-edge-attribute", warning["code"])
+	require.Equal(t, child, warning["file"])
+	require.Equal(t, float64(1+len(`"😀"; a -> b: {`)), warning["column"])
+	require.Equal(t, float64(1+len(`"😀"; a -> b: {width: 6`)), warning["end_column"])
+
 	// This file is over the on-disk limit even though its decoded text fits.
 	writeUTF16(child, strings.Repeat(" ", mcpMaxSourceBytes/2))
 	res = callMCP(t, session, "check", map[string]any{"path": child})

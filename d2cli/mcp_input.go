@@ -14,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/text/encoding/unicode"
 
+	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/lib/localfile"
 )
@@ -99,6 +100,14 @@ func mcpCompileFailure(err error, tool string) (*mcp.CallToolResult, any, error)
 	return result, status, nil
 }
 
+func mcpSourceDiagnostic(e d2ast.Error, severity string) mcpDiagnostic {
+	return mcpDiagnostic{
+		Code: e.Code, File: e.Range.Path, Line: e.Range.Start.Line + 1, Column: e.Range.Start.Column + 1,
+		EndLine: e.Range.End.Line + 1, EndColumn: e.Range.End.Column + 1,
+		Message: strings.TrimPrefix(e.Message, e.Range.String()+": "), Severity: severity,
+	}
+}
+
 func mcpCompileError(err error, tool string) (*mcp.CallToolResult, mcpStatus) {
 	status := mcpStatus{Diagnostics: []mcpDiagnostic{}, Warnings: []string{}}
 	text := err.Error()
@@ -107,11 +116,7 @@ func mcpCompileError(err error, tool string) (*mcp.CallToolResult, mcpStatus) {
 		var b strings.Builder
 		fmt.Fprintf(&b, "D2 failed to compile (%s):\n", plural(len(pe.Errors), "error"))
 		for _, e := range pe.Errors {
-			d := mcpDiagnostic{
-				File: e.Range.Path, Line: e.Range.Start.Line + 1, Column: e.Range.Start.Column + 1,
-				EndLine: e.Range.End.Line + 1, EndColumn: e.Range.End.Column + 1,
-				Message: strings.TrimPrefix(e.Message, e.Range.String()+": "), Severity: "error",
-			}
+			d := mcpSourceDiagnostic(e, "error")
 			status.Diagnostics = append(status.Diagnostics, d)
 			fmt.Fprintf(&b, "%s:%d:%d: %s\n", filepath.Base(d.File), d.Line, d.Column, d.Message)
 		}

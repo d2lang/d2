@@ -29,6 +29,7 @@ export function setupMessageHandler(isNode, port, initWasm) {
         }
         break;
 
+      case "validate":
       case "format":
       case "compile":
       case "renderSVG":

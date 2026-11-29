@@ -70,6 +70,17 @@ func TestMCPListTools(t *testing.T) {
 		require.NotEmpty(t, tool.Description)
 		require.NotEmpty(t, tool.Title)
 		require.NotNil(t, tool.InputSchema)
+		if tool.Name == "check" {
+			schema, ok := tool.OutputSchema.(map[string]any)
+			require.True(t, ok, "check must advertise its structured result")
+			require.ElementsMatch(t, []string{"ok", "diagnostics", "warnings"}, schema["required"])
+			properties := schema["properties"].(map[string]any)
+			items := properties["diagnostics"].(map[string]any)["items"].(map[string]any)
+			require.Contains(t, items["description"], "UTF-8 byte columns")
+			fields := items["properties"].(map[string]any)
+			require.Contains(t, fields, "code")
+			require.ElementsMatch(t, []string{"error", "warning"}, fields["severity"].(map[string]any)["enum"])
+		}
 		require.Nil(t, tool.Meta)
 		require.True(t, tool.Annotations.ReadOnlyHint)
 		require.True(t, tool.Annotations.IdempotentHint)
@@ -101,6 +112,31 @@ func TestMCPCheck(t *testing.T) {
 	require.False(t, r.IsError)
 	require.Equal(t, map[string]any{"ok": true, "diagnostics": []any{}, "warnings": []any{}, "shapes": float64(2), "connections": float64(1)}, fields)
 	require.Equal(t, "No errors. 2 shapes, 1 connection.", r.Content[0].(*mcp.TextContent).Text)
+
+	r, fields = check(map[string]any{"source": `"😀"; a -> b: {width: 6}`, "fmt": true})
+	require.False(t, r.IsError)
+	require.Equal(t, true, fields["ok"])
+	require.Len(t, fields["diagnostics"], 1)
+	w := fields["diagnostics"].([]any)[0].(map[string]any)
+	require.Equal(t, "inapplicable-edge-attribute", w["code"])
+	require.Equal(t, "warning", w["severity"])
+	require.Equal(t, float64(1), w["line"])
+	require.Equal(t, float64(18), w["column"])
+	require.Equal(t, float64(26), w["end_column"])
+	require.Len(t, fields["warnings"], 1)
+	require.Contains(t, r.Content[0].(*mcp.TextContent).Text, fields["warnings"].([]any)[0])
+	require.Contains(t, fields, "formatted")
+
+	r, fields = check(map[string]any{"source": "*: {&shape: oval; !&shape: oval; style.fill: gold}\nbad.style.opacity: 7"})
+	require.True(t, r.IsError)
+	require.Equal(t, false, fields["ok"])
+	require.Len(t, fields["warnings"], 1)
+	mixed := fields["diagnostics"].([]any)
+	require.Len(t, mixed, 2)
+	require.Equal(t, "warning", mixed[0].(map[string]any)["severity"])
+	require.Equal(t, "contradictory-glob-filters", mixed[0].(map[string]any)["code"])
+	require.Equal(t, "error", mixed[1].(map[string]any)["severity"])
+	require.Contains(t, r.Content[1].(*mcp.TextContent).Text, fields["warnings"].([]any)[0])
 
 	r, fields = check(map[string]any{"source": "x->y", "fmt": true})
 	require.Len(t, r.Content, 2)
@@ -147,4 +183,30 @@ func TestMCPCheck(t *testing.T) {
 	require.False(t, r.IsError)
 	require.Equal(t, float64(0), fields["shapes"])
 	require.Equal(t, float64(0), fields["connections"])
+}
+
+func TestMCPCheckWarningOptions(t *testing.T) {
+	session := newTestMCP(t, mcpConfig{})
+	const source = "a.style.fill: red\na.style.fill: gold\nnever*.style.stroke: red\nvars.d2-config.layout-engine: elk\na.elk-layer-constraint: first"
+	res := callMCP(t, session, "check", map[string]any{
+		"source": source, "warn": []string{"unmatched-glob", "overwritten-style"}, "layout": "dagre",
+	})
+	require.False(t, res.IsError)
+	var codes []any
+	for _, d := range mcpFields(t, res)["diagnostics"].([]any) {
+		codes = append(codes, d.(map[string]any)["code"])
+	}
+	require.Equal(t, []any{"overwritten-style", "unmatched-glob", "elk-constraint-with-dagre"}, codes)
+	for _, opts := range []map[string]any{
+		{"source": source, "warn": []string{"overwritten-style", "typo"}},
+		{"source": source, "layout": "typo"},
+	} {
+		res := callMCP(t, session, "check", opts)
+		require.True(t, res.IsError)
+		require.Contains(t, res.Content[0].(*mcp.TextContent).Text, "typo")
+		require.Empty(t, mcpFields(t, res)["diagnostics"])
+	}
+	res = callMCP(t, session, "check", map[string]any{"source": source})
+	require.False(t, res.IsError)
+	require.Empty(t, mcpFields(t, res)["diagnostics"])
 }

@@ -44,24 +44,37 @@ func (s *Server) computeDiagnostics(ctx context.Context, doc document) (out []di
 	if len(doc.text) > maxDocumentBytes {
 		return lineZeroDiagnostic(3, "file is too large for D2 language features")
 	}
-	_, _, err := d2compiler.Compile(doc.path, strings.NewReader(doc.text), &d2compiler.CompileOptions{
-		Context: ctx, UTF16Pos: true, FS: s.fileSystem(doc),
+	type finding struct {
+		d2ast.Error
+		severity int
+	}
+	var findings []finding
+	opts := s.diagnosticOpts
+	opts.Context = d2compiler.WithWarningHandler(ctx, func(w d2ast.Error) {
+		findings = append(findings, finding{w, 2}) // DiagnosticSeverity.Warning
 	})
-	if err == nil || ctx.Err() != nil {
+	opts.FS = s.fileSystem(doc)
+	_, _, err := d2compiler.Compile(doc.path, strings.NewReader(doc.text), &opts)
+	if ctx.Err() != nil {
 		return []diagnostic{}
 	}
-	var pe *d2parser.ParseError
-	if !errors.As(err, &pe) {
-		return lineZeroDiagnostic(1, err.Error())
+	if err != nil {
+		var pe *d2parser.ParseError
+		if !errors.As(err, &pe) {
+			return lineZeroDiagnostic(1, err.Error())
+		}
+		for _, e := range pe.Errors {
+			findings = append(findings, finding{e, 1}) // DiagnosticSeverity.Error
+		}
 	}
 
 	var imports map[string]lspRange
 	var fallback lspRange
-	out = make([]diagnostic, 0, len(pe.Errors))
-	for _, e := range pe.Errors {
+	out = make([]diagnostic, 0, len(findings))
+	for _, e := range findings {
 		r := toLSPRange(e.Range)
 		message := strings.TrimPrefix(e.Message, e.Range.String()+": ")
-		d := diagnostic{Range: r, Source: "d2", Message: message, Severity: 1}
+		d := diagnostic{Range: r, Source: "d2", Code: e.Code, Message: message, Severity: e.severity}
 		if e.Range.Path != doc.path {
 			if imports == nil {
 				imports, fallback = importRanges(ctx, doc)

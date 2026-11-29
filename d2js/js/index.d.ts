@@ -9,6 +9,12 @@ export class D2 {
   /** Formats one D2 source file without resolving imports or running layout. */
   format(source: string): Promise<string>;
 
+  /** Validates source and its imports without rendering. Source errors are returned in the report. */
+  validate(
+    input: string | ValidationRequest,
+    options?: ValidationOptions
+  ): Promise<ValidationReport>;
+
   /** Compiles and renders SVG in one worker call. Rejects if the effective options set ascii to true. */
   renderSVG(input: string | CompileRequest, options?: CompileOptions): Promise<string>;
 
@@ -101,6 +107,42 @@ export interface CompileOptions extends RenderOptions {
   fontBold?: Uint8Array;
   /** A byte array containing .ttf file to use for the semibold font. If none provided, Source Sans Pro Semibold is used. */
   fontSemibold?: Uint8Array;
+}
+
+export interface ValidationOptions {
+  /** Explicit layout engine for engine-specific source checks. */
+  layout?: CompileOptions["layout"];
+  /** Additional warnings to report alongside the defaults. */
+  warn?: ("unmatched-glob" | "overwritten-style")[];
+}
+
+export interface ValidationRequest {
+  /** Virtual files available for resolving imports. */
+  fs: Record<string, string>;
+  /** Entry file in fs. Defaults to "index". */
+  inputPath?: string;
+  /** Takes precedence over the options passed as the second argument. */
+  options?: ValidationOptions;
+}
+
+/** Source positions are one-based. Columns count UTF-16 code units. */
+export interface ValidationDiagnostic {
+  severity: "error" | "warning";
+  code?: string;
+  file?: string;
+  line?: number;
+  column?: number;
+  end_line?: number;
+  end_column?: number;
+  message: string;
+}
+
+export interface ValidationReport {
+  format_version: string;
+  valid: boolean;
+  error_count: number;
+  warning_count: number;
+  diagnostics: ValidationDiagnostic[];
 }
 
 export interface CompileRequest {

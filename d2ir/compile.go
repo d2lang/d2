@@ -38,6 +38,7 @@ type globContext struct {
 }
 
 type compiler struct {
+	globWarnings        *globWarningObserver
 	arrayAccess         []*arrayAccessCheck
 	fieldArrayAccess    map[*Field][]*arrayAccessCheck
 	hasTemplateNull     bool
@@ -81,6 +82,7 @@ type compiler struct {
 	scalarResolutions       map[*Scalar]scalarResolution
 	substitutionVisits      map[Node]struct{}
 	utf16Pos                bool
+	fixedPositionEncoding   bool
 
 	// Stack of globs that must be recomputed at each new object in and below the current scope.
 	globContextStack [][]*globContext
@@ -118,6 +120,10 @@ type compiler struct {
 }
 
 type CompileOptions struct {
+	// ReportGlobWarning receives non-fatal source findings after a successful full compile.
+	ReportGlobWarning func(code string, r d2ast.Range, message string)
+	// WarnUnmatchedGlob enables diagnostics for source style selectors that never matched.
+	WarnUnmatchedGlob bool
 	// Partial returns the IR built so far together with compile errors. It is
 	// for language tooling. A partial IR may be incomplete and must not be rendered.
 	Partial bool
@@ -130,6 +136,8 @@ type CompileOptions struct {
 	// treated as context.Background().
 	Context  context.Context
 	UTF16Pos bool
+	// FixedPositionEncoding applies UTF16Pos to imports in all supported encodings.
+	FixedPositionEncoding bool
 	// MaxVariableExpansion bounds work added by substitutions and automatic
 	// copies. Zero uses DefaultMaxVariableExpansion.
 	MaxVariableExpansion int64
@@ -196,14 +204,18 @@ func Compile(ast *d2ast.Map, opts *CompileOptions) (*Map, []string, error) {
 		return nil, nil, err
 	}
 	c := &compiler{
-		ctx:                 ctx,
-		retainTweenBindings: (opts.AnimateTweens == nil || *opts.AnimateTweens) && (opts.AnimateDuration == nil || *opts.AnimateDuration > 0),
-		fs:                  opts.FS,
-		variableExpansion:   variableExpansion,
-		globExpansion:       globExpansion,
-		edgeExpansion:       edgeExpansion,
-		edgeExpansionWork:   edgeExpansionWork,
-		utf16Pos:            opts.UTF16Pos,
+		ctx:                   ctx,
+		retainTweenBindings:   (opts.AnimateTweens == nil || *opts.AnimateTweens) && (opts.AnimateDuration == nil || *opts.AnimateDuration > 0),
+		fs:                    opts.FS,
+		variableExpansion:     variableExpansion,
+		globExpansion:         globExpansion,
+		edgeExpansion:         edgeExpansion,
+		edgeExpansionWork:     edgeExpansionWork,
+		utf16Pos:              opts.UTF16Pos,
+		fixedPositionEncoding: opts.FixedPositionEncoding,
+	}
+	if opts.ReportGlobWarning != nil && !opts.Partial {
+		c.globWarnings = &globWarningObserver{entry: ast, report: opts.ReportGlobWarning, unmatched: opts.WarnUnmatchedGlob, byKey: make(map[*d2ast.Key]*observedGlob)}
 	}
 	c.initCompilation()
 	m := &Map{}
@@ -265,6 +277,9 @@ func Compile(ast *d2ast.Map, opts *CompileOptions) (*Map, []string, error) {
 			return m, c.imports, c.err
 		}
 		return nil, nil, c.err
+	}
+	if c.globWarnings != nil {
+		c.globWarnings.finish(m)
 	}
 	return m, c.imports, nil
 }
@@ -1638,6 +1653,9 @@ func (c *compiler) compileMapWithChecks(dst *Map, ast, scopeAST *d2ast.Map, chec
 		}
 		switch {
 		case n.MapKey != nil:
+			if c.globWarnings != nil && n.MapKey.Range.Path == c.globWarnings.entry.Range.Path && len(c.globRefContextStack) == 0 && n.MapKey.HasGlob() {
+				c.globWarnings.register(n.MapKey, dst)
+			}
 			c.compileKey(&RefContext{
 				Key:      n.MapKey,
 				Scope:    ast,
@@ -2421,6 +2439,10 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 		}
 	}
 
+	if c.globWarnings != nil {
+		c.globWarnings.recordMatch(refctx.Key)
+	}
+
 	if (len(refctx.Key.Edges) == 0 || refctx.Key.EdgeKey != nil) && (refctx.Key.Primary.Null != nil || refctx.Key.Value.Null != nil) {
 		// For vars, if we delete the field, it may just resolve to an outer scope var of the same name
 		// Instead we keep it around, so that resolveSubstitutions can find it
@@ -2917,6 +2939,9 @@ func (c *compiler) _compileEdges(refctx *RefContext) {
 					}
 				}
 
+				if c.globWarnings != nil {
+					c.globWarnings.recordMatch(refctx.Key)
+				}
 				matched = append(matched, e)
 				e.appendReference(&EdgeReference{
 					Context_:       refctx,

@@ -122,12 +122,16 @@ d2 hello.d2
 
 With [uv](https://docs.astral.sh/uv/), run the native CLI directly with `uvx d2lang hello.d2`.
 
+Run `d2 validate hello.d2` to check a diagram for errors and warnings. Add
+`--max-warnings 0` to fail a CI check on warnings, or `--json` to read the diagnostics programmatically.
+
 For a live preview in your browser, run `d2 --watch hello.d2` and edit the file.
 
 ## D2 as a library
 
 You can render diagrams from Go with `d2lib` or from JavaScript and TypeScript with
-`@d2lang/d2`.
+`@d2lang/d2`. To check source without rendering, call `d2compiler.Validate(path, reader, opts)`
+in Go or `await d2.validate(source)` in JavaScript. Both return a report with source ranges and rule codes.
 
 [Go examples](./docs/examples/lib) · [D2.js usage guide](./d2js/js/README.md#usage)
 

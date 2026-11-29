@@ -28,5 +28,7 @@
 # The continuous linked-layer pullback adds camera geometry and rendering.
 # Compared with waypoint holds, CI measured 11,558 more raw bytes and 642
 # fewer Brotli bytes (11,163,837 raw and 3,794,605 Brotli total).
-raw 11168000
-brotli 3798000
+# Source validation exposes source diagnostics in Node and browser workers.
+# The pinned local build measured 11,211,926 raw and 3,811,419 Brotli bytes.
+raw 11220000
+brotli 3817000

@@ -84,3 +84,33 @@ layers.layer: {next.link: steps.inner; steps: {inner: {oops.link: _.missing}}; b
 		t.Errorf("got %d warnings, want one per unresolved link; %s", len(warnings), all)
 	}
 }
+
+func TestValidateWarnsAtExplicitBoardLinks(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		want         int
+	}{
+		{"direct", "x.link: steps.missing", 1},
+		{"class", "classes.go: {link: steps.missing}\nx.class: go", 0},
+		{"glob", "x\n*.link: steps.missing", 0},
+		{"inherited", "x.link: steps.missing\nscenarios.reuse: {y}", 1},
+		{"global glob", "x\n***.link: steps.missing\nscenarios.reuse: {y}", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var warnings []d2ast.Error
+			ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) { warnings = append(warnings, w) })
+			_, _, err := d2compiler.Compile("links.d2", strings.NewReader(tc.source), &d2compiler.CompileOptions{Context: ctx, CheckSourceWarnings: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(warnings) != tc.want {
+				t.Fatalf("warnings = %v; want %d", warnings, tc.want)
+			}
+			for _, w := range warnings {
+				if w.Code != "unresolved-board-link" || w.Range.Start.Line != 0 {
+					t.Errorf("warning = %+v", w)
+				}
+			}
+		})
+	}
+}
