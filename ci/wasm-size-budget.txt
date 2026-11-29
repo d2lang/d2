@@ -28,7 +28,9 @@
 # The continuous linked-layer pullback adds camera geometry and rendering.
 # Compared with waypoint holds, CI measured 11,558 more raw bytes and 642
 # fewer Brotli bytes (11,163,837 raw and 3,794,605 Brotli total).
-# The packed build with composite SQL primary keys and shape-option parsing
-# measured 11,184,775 raw and 3,805,422 Brotli bytes.
-raw 11190000
-brotli 3810000
+# Composite primary keys measured 11,184,775 raw and 3,805,422 Brotli bytes
+# in packed CI. The fitted image path uses lightweight image metadata in WASM.
+# Both changes together measured 11,210,755 raw and 3,811,922 Brotli locally
+# with D2's TinyGo 0.44.0-d2.3 and Binaryen 133.
+raw 11216000
+brotli 3816000
