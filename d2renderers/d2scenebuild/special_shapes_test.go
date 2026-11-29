@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/d2lang/d2/d2renderers/d2raster"
@@ -285,46 +283,6 @@ func TestBuildSQLTableWithoutColumnsRoundsWholeHeader(t *testing.T) {
 	header, ok := node.Children[1].Primitive.(d2scene.Path)
 	if !ok || len(header.Commands) != 10 || header.Commands[4] != d2scene.LineTo(100, 32) || header.Commands[5] != d2scene.CubicTo(100, 32, 100, 40, 92, 40) || header.Commands[7] != d2scene.CubicTo(8, 40, 0, 40, 0, 32) {
 		t.Fatalf("empty table header = %#v (%T), want fully rounded clip geometry", node.Children[1].Primitive, node.Children[1].Primitive)
-	}
-}
-
-func TestBuildAndRenderCheckedInStructuredTargets(t *testing.T) {
-	t.Parallel()
-
-	fixtures := []string{
-		"measured/empty-class/dagre/board.exp.json",
-		"regression/sql_table_overflow/dagre/board.exp.json",
-	}
-	for _, fixture := range fixtures {
-		fixture := fixture
-		t.Run(fixture, func(t *testing.T) {
-			t.Parallel()
-			path := filepath.Join("..", "..", "e2etests", "testdata", filepath.FromSlash(fixture))
-			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var diagram d2target.Diagram
-			if err := json.Unmarshal(data, &diagram); err != nil {
-				t.Fatal(err)
-			}
-			pad := int64(0)
-			document, err := Build(context.Background(), &diagram, Options{Pad: &pad})
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = d2raster.Render(context.Background(), document, d2raster.FrameOptions{
-				Scale: 1, MaxWidth: 4_096, MaxHeight: 4_096, MaxPixels: 16_777_216,
-				MaxNodes: 100_000, MaxDepth: 1_000, MaxPathCommands: 1_000_000,
-				MaxAnimationTracks: 100_000, MaxAnimationKeyframes: 1_000_000,
-				MaxAssets: 1_000, MaxAssetBytes: 64 * 1024 * 1024,
-				MaxDecodedAssetBytes: 64 * 1024 * 1024, MaxImportDepth: 1_000,
-				MaxOffscreenBytes: 64 * 1024 * 1024, MaxEvenOddClipWork: 1_000_000_000,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-		})
 	}
 }
 

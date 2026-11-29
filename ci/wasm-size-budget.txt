@@ -33,5 +33,7 @@
 # With source validation, the composite-key and fitted-image paths together
 # measured 11,257,433 raw and 3,830,343 Brotli bytes using D2's pinned tools.
 # Image fitting uses lightweight raster metadata in the browser module.
-raw 11266000
-brotli 3836000
+# TALA's hierarchy placement and routing add 136,576 raw bytes and 47,031
+# Brotli bytes in paired pinned builds, for totals of 11,394,255 and 3,876,341.
+raw 11403000
+brotli 3883000

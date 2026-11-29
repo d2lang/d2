@@ -19,6 +19,9 @@ const (
 
 	// MinArrowheadClearance is the minimum route length needed to fit an arrowhead.
 	MinArrowheadClearance = 20.0
+	// FanCornerInset leaves a full default triangle-marker width between
+	// a branch connection and the corner of its rectangular face.
+	FanCornerInset = 16.0
 	// MinPortClearance keeps the first route bend away from its port.
 	MinPortClearance = 20.0
 	// MinRouteNodeClearance keeps visibility-graph points away from node bounds.

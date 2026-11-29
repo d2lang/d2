@@ -78,7 +78,7 @@ func TestSiftingRetainsShorterOrderAtEqualCrossings(t *testing.T) {
 	connectPlacementNodes(graph, nodes)
 	rows := groupPlacementNodesByLevel(nodes)
 	initializeRanks(rows)
-	minimizeHierarchyCrossings(rows)
+	minimizeHierarchyCrossings(rows, false)
 	var scratch crossingScratch
 	score := func() (int64, float64) {
 		var crossings int64

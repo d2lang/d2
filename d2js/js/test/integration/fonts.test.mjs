@@ -4,7 +4,7 @@ import test from "node:test";
 import { D2 } from "@d2lang/d2";
 
 test("both rendering paths accept custom font bytes from a typed array view", async () => {
-  const ttf = await readFile(new URL("./RockSalt-Regular.ttf", import.meta.url));
+  const ttf = await readFile(new URL("./FuzzyBubbles-Regular.ttf", import.meta.url));
   const storage = new Uint8Array(ttf.length + 2);
   storage.set(ttf, 1);
   const font = storage.subarray(1, 1 + ttf.length);
@@ -29,7 +29,7 @@ test("both rendering paths accept custom font bytes from a typed array view", as
 
 
 test("compiled diagrams retain their custom faces across compilations and workers", async () => {
-  const font = new Uint8Array(await readFile(new URL("./RockSalt-Regular.ttf", import.meta.url)));
+  const font = new Uint8Array(await readFile(new URL("./FuzzyBubbles-Regular.ttf", import.meta.url)));
   const source = "hello; layers: {details: {hello}}";
   const d2 = new D2();
   const fresh = new D2();

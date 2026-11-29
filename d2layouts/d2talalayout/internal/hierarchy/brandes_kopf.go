@@ -222,6 +222,7 @@ func median(numbers []float64) float64 {
 }
 
 type alignmentNode struct {
+	compact bool
 	*placementNode
 
 	prevSibling     *alignmentNode
@@ -309,6 +310,7 @@ func (p Placement) createAlignmentNodes(ctx context.Context, byLevel map[int][]*
 			return nil, err
 		}
 		node.medianNeighbors = medianNeighbors
+		node.compact = p.CompactChannels
 		node.prevSibling = previous
 		node.x = x
 		node.shift = shift
@@ -734,6 +736,10 @@ func alignmentGap(previous, current *alignmentNode, horizontal geo.Orientation) 
 	pad := siblingSpacing
 	if current.isDummy || previous.isDummy {
 		pad = siblingDummySpacing
+	} else if current.compact && current.container == nil && previous.container == nil {
+		// With no through-lane between these neighbors, reserve the normal
+		// clearance between boxes. A dummy retains its routing corridor.
+		pad = layoutgraph.NodeGap
 	}
 	if horizontal == geo.Left {
 		pad += previous.root.rightPad + current.root.leftPad

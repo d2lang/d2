@@ -1,0 +1,166 @@
+package d2talalayout_test
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2renderers/d2svg"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+// Independently ranked interiors must retain their direction when the outer
+// dependency graph is a fan. Use unequal labels, different fan cardinalities,
+// all axes, and an incoming arrow written with reversed syntax.
+func TestNestedHierarchyRanksItsPipelines(t *testing.T) {
+	for _, direction := range []string{"right", "left", "down", "up"} {
+		for _, count := range []int{3, 5} {
+			t.Run(fmt.Sprintf("%s/%d", direction, count), func(t *testing.T) {
+				var source strings.Builder
+				fmt.Fprintf(&source, "shape: hierarchy\ndirection: %s\n", direction)
+				for i := 0; i < count; i++ {
+					fmt.Fprintf(&source, "region%d: {build -> audit -> publish}\nregion%d.build <- entry\n", i, i)
+				}
+				diagram := compileRoutingDiagram(t, t.Context(), source.String(), 1, &d2svg.RenderOpts{})
+				for _, edge := range diagram.Connections {
+					points := edge.Route
+					if edge.SrcArrow != d2target.NoArrowhead && edge.SrcArrow != "" {
+						points = slices.Clone(points)
+						slices.Reverse(points)
+					}
+					assertNestedMonotone(t, direction, edge.ID, points)
+				}
+			})
+		}
+	}
+}
+
+func assertNestedMonotone(t *testing.T, dir, id string, points []*geo.Point) {
+	t.Helper()
+	axis := func(p *geo.Point) float64 {
+		switch dir {
+		case "right":
+			return p.X
+		case "left":
+			return -p.X
+		case "up":
+			return -p.Y
+		default:
+			return p.Y
+		}
+	}
+	n := len(points)
+	if n < 2 || axis(points[n-1]) <= axis(points[0]) {
+		t.Fatalf("%s does not advance %s: %v", id, dir, points)
+	}
+	for i := 1; i < n; i++ {
+		if axis(points[i])+0.01 < axis(points[i-1]) {
+			t.Fatalf("%s backtracks %s at %v -> %v", id, dir, points[i-1], points[i])
+		}
+	}
+}
+
+func TestNestedHierarchyPacksUnconnectedSiblings(t *testing.T) {
+	const source = `shape: hierarchy
+direction: right
+input.api.public
+input.api.private
+input.web.public
+input.web.private
+worker.fast.task
+worker.batch.task
+input.api.public -> worker.fast.task
+input.api.public -> worker.batch.task
+input.api.private -> worker.batch.task
+input.web.public -> worker.fast.task
+input.web.private -> worker.batch.task
+`
+	for _, d := range []string{"right", "left", "down", "up"} {
+		t.Run(d, func(t *testing.T) {
+			input := strings.Replace(source, "direction: right", "direction: "+d, 1)
+			diagram := compileRoutingDiagram(t, t.Context(), input, 1, &d2svg.RenderOpts{})
+			if d == "right" {
+				for _, s := range diagram.Shapes {
+					if s.ID == "worker.fast" && s.LabelPosition != "INSIDE_TOP_CENTER" {
+						t.Fatalf("automatic frame title below its child: %s", s.LabelPosition)
+					}
+				}
+			}
+			for _, group := range []string{"input.api", "input.web"} {
+				ends := make([][2]int, 0, 2)
+				for _, s := range diagram.Shapes {
+					if s.ID == group+".public" || s.ID == group+".private" {
+						start, length := s.Pos.Y, s.Height
+						if d == "down" || d == "up" {
+							start, length = s.Pos.X, s.Width
+						}
+						ends = append(ends, [2]int{start, start + length})
+					}
+				}
+				if len(ends) != 2 {
+					t.Fatalf("missing children of %s", group)
+				}
+				if ends[0][0] > ends[1][0] {
+					ends[0], ends[1] = ends[1], ends[0]
+				}
+				if gap := ends[1][0] - ends[0][1]; math.Abs(float64(gap)-20) > 1 {
+					t.Fatalf("%s has a %d-unit sibling gap", group, gap)
+				}
+			}
+			for _, e := range diagram.Connections {
+				assertNestedMonotone(t, d, e.ID, e.Route)
+			}
+		})
+	}
+	t.Run("authored title", func(t *testing.T) {
+		diagram := compileRoutingDiagram(t, t.Context(), source+"worker.fast.label.near: outside-bottom-center\n", 1, &d2svg.RenderOpts{})
+		for _, s := range diagram.Shapes {
+			if s.ID == "worker.fast" && s.LabelPosition != "OUTSIDE_BOTTOM_CENTER" {
+				t.Fatalf("authored frame title moved to %s", s.LabelPosition)
+			}
+		}
+	})
+}
+
+func TestNestedHierarchyRoundedTerminalClearance(t *testing.T) {
+	const source = `shape: hierarchy
+direction: right
+ingest: {api; job}
+transform: {clean; merge}
+serve: {web; batch; events; edge}
+ingest.api -> transform.clean
+ingest.api -> transform.merge
+ingest.job -> transform.clean
+ingest.job -> transform.merge
+transform.clean -> serve.batch
+transform.clean -> serve.events
+transform.clean -> serve.web
+transform.merge -> serve.edge
+transform.clean.style.border-radius: 40
+ingest.job.style.border-radius: 32
+`
+	d := compileRoutingDiagram(t, t.Context(), source, 1, &d2svg.RenderOpts{})
+	for _, s := range d.Shapes {
+		if s.ID != "transform.clean" {
+			continue
+		}
+		r := float64(s.BorderRadius)
+		x, y := float64(s.Pos.X), float64(s.Pos.Y)
+		for _, e := range d.Connections {
+			if e.Dst != s.ID {
+				continue
+			}
+			tip := e.Route[len(e.Route)-1]
+			cx := min(x+float64(s.Width)-r, max(x+r, tip.X))
+			cy := min(y+float64(s.Height)-r, max(y+r, tip.Y))
+			// A rectangular candidate previously left this arrowhead over
+			// 20 units away from the rounded face.
+			if gap := math.Hypot(tip.X-cx, tip.Y-cy) - r; gap > 6 {
+				t.Fatalf("%s arrow terminal floats %.1f units beyond its rounded shape", e.ID, gap)
+			}
+		}
+	}
+}

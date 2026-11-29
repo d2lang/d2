@@ -27,7 +27,11 @@ type rankResult struct {
 // constructs the dual flow induced by the final tree; primal/dual equality is
 // an exact optimality certificate, not just a feasibility check.
 func rankDAG(ctx context.Context, g *layoutgraph.Graph) (rankResult, error) {
-	result, err := rankDAGWithLimit(ctx, g, limits.MaxOptimizationWorkUnits)
+	return rankDAGForPlacement(ctx, g, false)
+}
+
+func rankDAGForPlacement(ctx context.Context, g *layoutgraph.Graph, latest bool) (rankResult, error) {
+	result, err := rankDAGWithOptions(ctx, g, limits.MaxOptimizationWorkUnits, latest)
 	if err != nil {
 		return rankResult{}, fmt.Errorf("TALA RankDAG failed: %w", err)
 	}
@@ -35,6 +39,10 @@ func rankDAG(ctx context.Context, g *layoutgraph.Graph) (rankResult, error) {
 }
 
 func rankDAGWithLimit(ctx context.Context, g *layoutgraph.Graph, workLimit uint64) (rankResult, error) {
+	return rankDAGWithOptions(ctx, g, workLimit, false)
+}
+
+func rankDAGWithOptions(ctx context.Context, g *layoutgraph.Graph, workLimit uint64, latest bool) (rankResult, error) {
 	guard, err := limits.NewOptimizationWorkGuard(ctx, "RankDAG", workLimit)
 	if err != nil {
 		return rankResult{}, err
@@ -64,7 +72,7 @@ func rankDAGWithLimit(ctx context.Context, g *layoutgraph.Graph, workLimit uint6
 		}, nil
 	}
 
-	levels, dualValue, err := problem.solve(initialLevels, guard)
+	levels, dualValue, err := problem.solve(initialLevels, guard, latest)
 	if err != nil {
 		return rankResult{}, err
 	}

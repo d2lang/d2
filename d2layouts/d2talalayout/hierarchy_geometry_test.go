@@ -8,11 +8,15 @@ import (
 
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/geo"
 )
 
 func hierarchyGeometry(t *testing.T, source string) map[string]d2target.Shape {
 	t.Helper()
-	diagram := compileRoutingDiagram(t, t.Context(), source, 1, &d2svg.RenderOpts{})
+	return hierarchyShapes(compileRoutingDiagram(t, t.Context(), source, 1, &d2svg.RenderOpts{}))
+}
+
+func hierarchyShapes(diagram *d2target.Diagram) map[string]d2target.Shape {
 	shapes := make(map[string]d2target.Shape, len(diagram.Shapes))
 	for _, shape := range diagram.Shapes {
 		shapes[shape.ID] = shape
@@ -120,13 +124,38 @@ func TestReversedHierarchyPreservesLabeledBlockInteriors(t *testing.T) {
 	}
 }
 
+// These fixed-size forks and joins have room for a full 16 px of face on
+// either side of each port. Check both ends in the exported D2 geometry.
+func compactBranchGeometry(t *testing.T, source string) map[string]d2target.Shape {
+	t.Helper()
+	diagram := compileRoutingDiagram(t, t.Context(), source, 1, nil)
+	shapes := hierarchyShapes(diagram)
+	check := func(edgeID, shapeID string, port, neighbor *geo.Point) {
+		t.Helper()
+		n := shapes[shapeID]
+		offset, length := port.X-float64(n.Pos.X), float64(n.Width)
+		if port.Y == neighbor.Y {
+			offset, length = port.Y-float64(n.Pos.Y), float64(n.Height)
+		}
+		if d := min(offset, length-offset); d < 16 {
+			t.Errorf("edge %s attaches %.1f px from a corner of %s", edgeID, d, shapeID)
+		}
+	}
+	for _, e := range diagram.Connections {
+		last := len(e.Route) - 1
+		check(e.ID, e.Src, e.Route[0], e.Route[1])
+		check(e.ID, e.Dst, e.Route[last], e.Route[last-1])
+	}
+	return shapes
+}
+
 func TestCompactHierarchyBranchSpacing(t *testing.T) {
 	for _, seeds := range []string{"1", "1;2;3"} {
 		for _, direction := range []string{"down", "right"} {
 			t.Run(direction+"/"+seeds, func(t *testing.T) {
 				prefix := fmt.Sprintf("vars: {d2-config: {data: {tala-seeds: [%s]}}}\nshape: hierarchy\ndirection: %s\n", seeds, direction)
 				const dims = "*.width: 96\n*.height: 52\n"
-				nodes := hierarchyGeometry(t, prefix+"root -> a -> end; root -> b -> end; root -> c -> end; root -> d -> end\n"+dims)
+				nodes := compactBranchGeometry(t, prefix+"root -> a -> end; root -> b -> end; root -> c -> end; root -> d -> end\n"+dims)
 				cross := func(s d2target.Shape) (int, int) {
 					if direction == "down" {
 						return s.Pos.X, s.Width
@@ -142,12 +171,12 @@ func TestCompactHierarchyBranchSpacing(t *testing.T) {
 				}
 				slices.Sort(starts)
 				for i := 1; i < len(starts); i++ {
-					if gap := starts[i] - starts[i-1] - size; gap != 60 {
-						t.Fatalf("sibling gap %d, want 60", gap)
+					if gap := starts[i] - starts[i-1] - size; gap != 20 {
+						t.Fatalf("compact sibling gap %d, want 20", gap)
 					}
 				}
 
-				nodes = hierarchyGeometry(t, prefix+"root -> a; root -> b; root -> c; a -> a1; a -> a2; b -> b1; b -> b2; c -> c1; c -> c2\n"+dims)
+				nodes = compactBranchGeometry(t, prefix+"root -> a; root -> b; root -> c; a -> a1; a -> a2; b -> b1; b -> b2; c -> c1; c -> c2\n"+dims)
 				center := func(id string) int { start, size := cross(nodes[id]); return 2*start + size }
 				for _, id := range []string{"a", "b", "c"} {
 					if 2*center(id) != center(id+"1")+center(id+"2") {

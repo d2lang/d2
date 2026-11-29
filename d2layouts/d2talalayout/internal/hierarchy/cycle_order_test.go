@@ -53,7 +53,7 @@ func TestFindCycleEdgesUnitsDoNotDependOnMapOrder(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			edges, err := findCycleEdgesGuarded(build(seed), guard)
+			edges, err := new(feedbackOrder).findCycleEdgesGuarded(build(seed), guard)
 			if err != nil {
 				t.Fatal(err)
 			}

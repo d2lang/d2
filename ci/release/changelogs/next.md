@@ -1,5 +1,7 @@
 #### Features 🚀
 
+- **TALA hierarchies.** Branches and joins leave more room near box corners, grouped handoffs can form aligned columns, and parallel branches can take symmetric routes. TALA compares the finished routes when choosing between compact placements.
+
 - **Source validation warnings.** `d2 validate` points out explicit settings that D2 ignores and syntax that can draw a different diagram than intended. Warnings include a rule code and a source location. Use `--max-warnings 0` in CI, `--json` for structured diagnostics, and `--warn unmatched-glob` or `--warn overwritten-style` for optional checks. Editors receive diagnostics through the language server. MCP clients can call `check`, Go programs can call `d2compiler.Validate`, and D2.js clients can call `d2.validate()` in Node or the browser. All four support the optional checks.
 
 - **Composite primary keys.** Declare the ordered members of one SQL table primary key with `shape.primary-key: [tenant_id; project_id]`. Adjacent members in key order share one `PK` label. Numbered labels identify members when the key order differs from the row order or the rows are separated. Use `shape.primary-key: []` to clear an inherited key.

@@ -103,12 +103,15 @@ func (below *placementNode) connect(above *placementNode) {
 }
 
 // Placement configures coordinate assignment for one hierarchy attempt.
-// CompactSpacing removes the outer rank margin and shortens boundaries with
-// one unlabeled edge. Both placements preserve padding around real containers.
+// CompactSpacing reduces the outer margin and the gap along a single unlabeled
+// connection. CompactChannels uses the local routing demand to narrow sibling and rank gaps.
 type Placement struct {
-	Random         *rand.Rand
-	CompactSpacing bool
-	ClearLoopRanks bool
+	Random          *rand.Rand
+	CompactSpacing  bool
+	CompactChannels bool
+	ReorderLayers   bool
+	SweepFromBottom bool
+	ClearLoopRanks  bool
 }
 
 func Place(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Node, random *rand.Rand) error {
@@ -247,9 +250,14 @@ func (p Placement) placeNodesInHierarchy(ctx context.Context, g *layoutgraph.Gra
 	byLevel := groupPlacementNodesByLevel(placementNodes)
 	initializeRanks(byLevel)
 	breakLongConnections(placementNodes, byLevel)
-	minimizeHierarchyCrossings(byLevel)
+	minimizeHierarchyCrossings(byLevel, p.SweepFromBottom)
 	if err := globalSifting(byLevel); err != nil {
 		return err
+	}
+	if p.ReorderLayers {
+		if err := untangleAdjacentLevels(ctx, byLevel); err != nil {
+			return err
+		}
 	}
 	if err := p.placeAndAlignLevels(ctx, g, byLevel); err != nil {
 		return err
@@ -509,8 +517,36 @@ func (p Placement) minimumDistanceToNextLevel(levelNodes []*placementNode, isHor
 	if p.CompactSpacing && len(segments) == 1 && nextLevelEdges == 1 && maxLabelSize == 0 {
 		return layoutgraph.ConnectedNodeGap - 2*layoutgraph.MinPortClearance
 	}
+	// In a planar, unlabeled strip, disjoint transverse runs can use the
+	// same channel. Estimate the simultaneous demand on each boundary
+	// between rank slots and leave clearance at both ends of the strip.
+	// Final placement and routing validate this estimate at actual box sizes.
+	if p.CompactChannels && crossings == 0 && nextLevelEdges <= len(segments) && maxLabelSize == 0 {
+		return compactChannelSpace(segments)
+	}
 	// Routes can share space at crossings, but the label needs its full extent.
 	return math.Round(math.Max(math.Min(crossingsDistance, parentSpacing), maxLabelSize+crossingSpacing))
+}
+
+// compactChannelSpace counts the runs covering each interval between two
+// neighboring slots. The caller separately reserves clearance at each port.
+func compactChannelSpace(segments []layoutgraph.CrossingSegment) float64 {
+	last := 0
+	for _, s := range segments {
+		last = max(last, int(s.Start.X), int(s.End.X))
+	}
+	changes := make([]int, last+1)
+	for _, s := range segments {
+		a, b := int(s.Start.X), int(s.End.X)
+		changes[min(a, b)]++
+		changes[max(a, b)]--
+	}
+	peak, active := 0, 0
+	for _, change := range changes {
+		active += change
+		peak = max(peak, active)
+	}
+	return min(crossingSpacing, max(layoutgraph.ConnectedNodeGap-2*layoutgraph.MinPortClearance, float64(peak)*layoutgraph.MinPortClearance))
 }
 
 func isSource(n *layoutgraph.Node) bool {

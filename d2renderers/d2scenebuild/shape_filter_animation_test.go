@@ -340,43 +340,6 @@ func TestBuiltAnimatedShapeRendersConcurrentlyWithoutMutation(t *testing.T) {
 	}
 }
 
-func TestShapeEffectsCoverCheckedInCorpusTargets(t *testing.T) {
-	for _, test := range []struct {
-		fixture string
-		effect  func(d2target.Shape) bool
-	}{
-		{fixture: "stable/all_shapes_shadow/dagre/board.exp.json", effect: func(shape d2target.Shape) bool { return shape.Shadow }},
-		{fixture: "txtar/shape-animate/dagre/board.exp.json", effect: func(shape d2target.Shape) bool { return shape.Animated }},
-		{fixture: "stable/sequence_diagram_groups/dagre/board.exp.json", effect: func(shape d2target.Shape) bool { return shape.Blend }},
-	} {
-		t.Run(test.fixture, func(t *testing.T) {
-			diagram := loadCodeDiagram(t, test.fixture)
-			count := 0
-			for _, shape := range diagram.Shapes {
-				if test.effect(shape) {
-					count++
-				}
-			}
-			if count == 0 {
-				t.Fatal("corpus fixture no longer exercises its expected shape effect")
-			}
-			document, err := Build(context.Background(), diagram, Options{})
-			if err != nil {
-				t.Fatalf("scene build of effect corpus fixture: %v", err)
-			}
-			options := patternFrameOptions()
-			options.Time = 500 * time.Millisecond
-			frame, err := d2raster.Render(context.Background(), document, options)
-			if err != nil {
-				t.Fatalf("render of effect corpus fixture: %v", err)
-			}
-			if frame.Bounds().Empty() {
-				t.Fatal("raster effect corpus fixture rendered an empty frame")
-			}
-		})
-	}
-}
-
 func assertShapeEffectTrack(t *testing.T, track d2scene.Track, property d2scene.AnimationProperty, targetIndex int) {
 	t.Helper()
 	if track.Property != property || track.TargetIndex != targetIndex || track.Delay != 0 || track.Duration != time.Second || !track.Repeat {

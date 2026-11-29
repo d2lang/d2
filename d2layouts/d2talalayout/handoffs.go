@@ -12,7 +12,8 @@ import (
 )
 
 func considerHandoffs(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult) (seedResult, error) {
-	if !supportsHandoffs(source) {
+	grouped := supportsGroupedHandoffs(source)
+	if !grouped && !supportsHandoffs(source) {
 		return incumbent, nil
 	}
 	order := make(map[layoutgraph.EntityID]int, len(source.Objects))
@@ -26,12 +27,22 @@ func considerHandoffs(ctx context.Context, source *d2graph.Graph, input seedInpu
 		}
 		// Clone carries the selected positions but clears the seed's
 		// placement flags. Retain title positions supplied by the caller.
-		for _, panel := range g.Containers[nil] {
-			if panel.Label != nil && source.Objects[order[panel.ID]].LabelPosition != nil {
+		for _, panel := range g.Nodes {
+			if panel.IsContainer() && panel.Label != nil && source.Objects[order[panel.ID]].LabelPosition != nil {
 				panel.Label.FixPosition()
 			}
 		}
-		changed, err := hierarchy.PlaceHandoffs(ctx, g, order)
+		for i, e := range g.Edges {
+			if e.Label != nil && incumbent.graph.Edges[i].Label.PositionFixed() {
+				e.Label.FixPosition()
+			}
+		}
+		var changed bool
+		if grouped {
+			changed, err = hierarchy.PlaceGroupedHandoffs(ctx, g, order)
+		} else {
+			changed, err = hierarchy.PlaceHandoffs(ctx, g, order)
+		}
 		if err != nil || !changed {
 			return incumbent, err
 		}
@@ -43,14 +54,33 @@ func considerHandoffs(ctx context.Context, source *d2graph.Graph, input seedInpu
 		if err != nil {
 			return seedResult{}, err
 		}
-		if after.InteriorCrossings > before.InteriorCrossings || after.Crossings > before.Crossings ||
-			after.NodeOverlaps > before.NodeOverlaps || after.TextOcclusions > before.TextOcclusions ||
+		if grouped && (after.RouteObstructions != 0 || after.NodeOverlaps != 0 || after.TextOcclusions != 0) {
+			return incumbent, nil
+		}
+		if after.NodeOverlaps > before.NodeOverlaps || after.TextOcclusions > before.TextOcclusions ||
 			after.RouteObstructions > before.RouteObstructions || after.RouteLength >= before.RouteLength {
 			return incumbent, nil
 		}
 		result, err := evaluateSeedResult(ctx, input, g)
+		if err != nil {
+			return incumbent, err
+		}
+		extra := max(after.InteriorCrossings-before.InteriorCrossings, int64(after.Crossings-before.Crossings))
+		if extra > 0 {
+			// Allow a direct two-column interface to replace a perimeter detour
+			// when both wires and occupied area shrink. A crossing interrupts two
+			// paths. Require more eliminated bends and at least one node length
+			// of saved wire for each interruption.
+			bends := 0
+			for _, edge := range incumbent.graph.Edges {
+				bends += max(0, len(edge.Points)-2)
+			}
+			if !grouped || int64(bends) <= 2*extra || result.score.area >= incumbent.score.area || before.RouteLength-after.RouteLength <= 2*float64(extra) {
+				return incumbent, nil
+			}
+		}
 		result.seed = incumbent.seed
-		return result, err
+		return result, nil
 	})
 }
 
@@ -70,14 +100,44 @@ func supportsHandoffs(source *d2graph.Graph) bool {
 	// matrix: all additional edges point forward in a topological row order.
 	if rows < 2 || rows > hierarchy.MaxHandoffRows || len(root.ChildrenArray[1].ChildrenArray) != rows ||
 		len(source.Objects) != 2+2*rows || len(source.Edges) < rows || len(source.Edges) > rows*(rows+1)/2 ||
-		!supportsRouteRefinements(source) {
+		!supportsHandoffShapes(source, false) {
+		return false
+	}
+	return true
+}
+
+// Between compound panels the two sides may have different leaf counts and
+// several leaves may represent one group. The root hierarchy directive is
+// compatible with the two forward ranks. Child scopes retain their constraints.
+func supportsGroupedHandoffs(source *d2graph.Graph) bool {
+	r := source.Root
+	if len(r.ChildrenArray) != 2 || r.Direction.Value != "" && r.Direction.Value != "right" && r.Direction.Value != "left" ||
+		r.Shape.Value == d2target.ShapeHierarchy && r.Direction.Value == "" ||
+		r.Shape.Value != "" && r.Shape.Value != d2target.ShapeRectangle && r.Shape.Value != d2target.ShapeHierarchy ||
+		r.WidthAttr != nil || r.HeightAttr != nil || r.GridRows != nil || r.GridColumns != nil || len(source.Objects) > hierarchy.MaxGroupedHandoffItems || len(source.Edges) > hierarchy.MaxGroupedHandoffItems {
+		return false
+	}
+	grouped := false
+	for _, panel := range r.ChildrenArray {
+		if len(panel.ChildrenArray) == 0 {
+			return false
+		}
+		for _, child := range panel.ChildrenArray {
+			grouped = grouped || len(child.ChildrenArray) > 0
+		}
+	}
+	return grouped && supportsHandoffShapes(source, true)
+}
+
+func supportsHandoffShapes(source *d2graph.Graph, captions bool) bool {
+	if !supportsRouteRefinements(source) {
 		return false
 	}
 	for _, n := range source.Objects {
 		if n.Shape.Value != "" && n.Shape.Value != d2target.ShapeRectangle ||
 			n.Left != nil || n.Top != nil || n.NearKey != nil || n.Attributes.LabelPosition != nil ||
 			n.Direction.Value != "" || n.GridColumns != nil || n.GridRows != nil ||
-			n.Language != "" || n.Style.Opacity != nil || n.ZIndex != 0 {
+			n.Language != "" || defaultNumber(n.Style.Opacity, 1) != nil || n.ZIndex != 0 {
 			return false
 		}
 		if len(n.ChildrenArray) > 0 {
@@ -97,7 +157,7 @@ func supportsHandoffs(source *d2graph.Graph) bool {
 	}
 	for _, e := range source.Edges {
 		if e.SrcArrow == e.DstArrow || e.SrcArrowhead != nil || e.DstArrowhead != nil ||
-			e.Label.Value != "" || e.Style.Opacity != nil {
+			!captions && e.Label.Value != "" || defaultNumber(e.Style.Opacity, 1) != nil {
 			return false
 		}
 	}
