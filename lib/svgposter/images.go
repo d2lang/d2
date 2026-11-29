@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-const posterStyles = `<style>image[data-d2-still]{display:none}@media(prefers-reduced-motion:reduce){image[data-d2-moving]{display:none!important}image[data-d2-still]{display:inline!important}}</style>`
+const posterStyles = `<style>g[data-d2-still]{display:none}@media(prefers-reduced-motion:reduce){g[data-d2-moving]{display:none!important}g[data-d2-still]{display:inline!important}}</style>`
 
 // Images gives embedded animated SVGs an independent still document, keeping
 // paint-server IDs private to each asset. The optional original image ID moves
@@ -36,7 +36,20 @@ func Images(ctx context.Context, doc []byte, maxOutput int64) ([]byte, error) {
 			return doc, nil
 		}
 		image, ok := token.(xml.StartElement)
-		if !ok || image.Name.Local != "image" || (image.Name.Space != "" && image.Name.Space != "http://www.w3.org/2000/svg") {
+		if !ok || (image.Name.Space != "" && image.Name.Space != "http://www.w3.org/2000/svg") {
+			continue
+		}
+		if image.Name.Local == "g" {
+			for _, a := range image.Attr {
+				if a.Name.Space == "" && (a.Name.Local == "data-d2-moving" || a.Name.Local == "data-d2-still") {
+					if err := decoder.Skip(); err != nil {
+						return doc, nil
+					}
+					break
+				}
+			}
+		}
+		if image.Name.Local != "image" {
 			continue
 		}
 		end := int(decoder.InputOffset())
@@ -48,10 +61,6 @@ func Images(ctx context.Context, doc []byte, maxOutput int64) ([]byte, error) {
 		for _, a := range image.Attr {
 			if a.Name.Space != "" {
 				continue
-			}
-			if a.Name.Local == "data-d2-moving" || a.Name.Local == "data-d2-still" {
-				uri = ""
-				break
 			}
 			if a.Name.Local == "href" {
 				uri = a.Value
@@ -97,11 +106,10 @@ func Images(ctx context.Context, doc []byte, maxOutput int64) ([]byte, error) {
 		if !ok {
 			continue
 		}
-		const moving = " data-d2-moving=\"\""
-		const still = " data-d2-still=\"\""
+		const moving = `<g data-d2-moving="">`
+		const still = `</g><g data-d2-still="">`
 		const dataPrefix = "data:image/svg+xml;base64,"
-		nameEnd := bytes.IndexAny(tag, " \t\n\r")
-		size := int64(len(tag)*2 + len(moving) + len(still) + len(dataPrefix) - (href.end - href.value) + len(group) + base64.StdEncoding.EncodedLen(len(poster)))
+		size := int64(len(tag)*2 + len("</g>") + len(moving) + len(still) + len(dataPrefix) - (href.end - href.value) + len(group) + base64.StdEncoding.EncodedLen(len(poster)))
 		if hasID {
 			size += 4
 		}
@@ -116,17 +124,15 @@ func Images(ctx context.Context, doc []byte, maxOutput int64) ([]byte, error) {
 			out.WriteString(posterStyles)
 		}
 		out.Write(group)
-		out.Write(tag[:nameEnd])
 		out.WriteString(moving)
-		out.Write(tag[nameEnd:])
-		out.Write(tag[:nameEnd])
+		out.Write(tag)
 		out.WriteString(still)
-		out.Write(tag[nameEnd:href.value])
+		out.Write(tag[:href.value])
 		out.WriteString(dataPrefix)
-		encoder := base64.NewEncoder(base64.StdEncoding, &out)
-		_, _ = encoder.Write(poster)
-		_ = encoder.Close()
+		out.Grow(base64.StdEncoding.EncodedLen(len(poster)))
+		out.Write(base64.StdEncoding.AppendEncode(out.AvailableBuffer(), poster))
 		out.Write(tag[href.end:])
+		out.WriteString("</g>")
 		if hasID {
 			out.WriteString("</g>")
 		}

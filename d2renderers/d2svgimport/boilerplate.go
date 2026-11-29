@@ -82,6 +82,10 @@ func (i *svgImporter) validateAnimation(element, parent *svgElement) error {
 		}
 	}
 	name := element.attrs["attributeName"]
+	switch name {
+	case "opacity", "display", "visibility":
+		i.hasVisibilityAnimation = true
+	}
 	if to, ok := svgposter.Reveal(element.name, name, parent.attrs[name], func(k string) string { return element.attrs[k] }); ok {
 		parent.attrs[name] = to
 	}

@@ -3,6 +3,7 @@
 package d2wasm
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -71,6 +72,25 @@ func TestCodeFontColorRoundTrip(t *testing.T) {
 	}
 	if !strings.Contains(string(rendered.([]byte)), `class="text-mono" x="0" y="1em" fill="red"`) {
 		t.Fatal("round-tripped code label lost the red paint")
+	}
+}
+
+func TestRenderEmbeddedAnimatedSVGPoster(t *testing.T) {
+	const icon = `<svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"><animate attributeName="opacity" values="1;0;1" dur="1s"/></rect></svg>`
+	uri := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(icon))
+	source := "badge: {shape: image; icon: " + strconv.Quote(uri) + "}"
+	compiled, err := Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := compiled.(CompileResponse)
+	rendered, err := Render(wasmJSONArgument(t, RenderRequest{Diagram: &result.Diagram, Opts: &result.RenderOptions}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svg := string(rendered.([]byte))
+	if !strings.Contains(svg, uri) || !strings.Contains(svg, `<g data-d2-moving=""`) || !strings.Contains(svg, `<g data-d2-still=""`) {
+		t.Fatal("D2.js render lost the original icon or its reduced-motion poster")
 	}
 }
 

@@ -6,7 +6,7 @@ import (
 	"context"
 	"encoding/xml"
 	"io"
-	"slices"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -57,13 +57,13 @@ type splice struct {
 // Static preserves the original XML namespaces, attributes and paint by
 // copying byte ranges. Unknown encodings and malformed assets stay untouched.
 func Static(ctx context.Context, data []byte) ([]byte, error) {
-	css := bytes.Contains(data, []byte("animation")) || bytes.Contains(data, []byte("@keyframes"))
-	if !css && !bytes.Contains(data, []byte("animate")) && !bytes.Contains(data, []byte("set")) {
+	if !bytes.Contains(data, []byte("style")) && !bytes.Contains(data, []byte("animate")) && !bytes.Contains(data, []byte("set")) {
 		return nil, nil
 	}
 	type node struct {
 		start, startEnd int
 		attrs           []xml.Attr
+		style           bool
 	}
 	var stack []node
 	var edits []splice
@@ -119,10 +119,20 @@ func Static(ctx context.Context, data []byte) ([]byte, error) {
 					continue
 				}
 			}
-			if css && (t.Name.Local == "style" || strings.Contains(attr(t.Attr, "style"), "animation")) {
+			if style := strings.ToLower(attr(t.Attr, "style")); strings.Contains(style, "animation") {
 				hasCSS = true
 			}
-			stack = append(stack, node{before, end, t.Copy().Attr})
+			stack = append(stack, node{before, end, t.Copy().Attr, t.Name.Local == "style"})
+		case xml.CharData:
+			if len(stack) == 0 || !stack[len(stack)-1].style {
+				continue
+			}
+			if text, changed := disableKeyframes(t); changed {
+				var escaped bytes.Buffer
+				_ = xml.EscapeText(&escaped, []byte(text))
+				edits = append(edits, splice{before, int(decoder.InputOffset()), escaped.String()})
+				hasCSS = true
+			}
 		case xml.EndElement:
 			if len(stack) == 0 {
 				return nil, nil
@@ -143,11 +153,12 @@ func Static(ctx context.Context, data []byte) ([]byte, error) {
 		}
 		edits = append(edits, splice{rootOpen, rootOpen, `<style xmlns="http://www.w3.org/2000/svg">*{animation:none!important;transition:none!important}</style>`})
 	}
-	slices.SortFunc(edits, func(a, b splice) int {
+	sort.Slice(edits, func(i, j int) bool {
+		a, b := edits[i], edits[j]
 		if a.from == b.from {
-			return a.to - b.to
+			return a.to < b.to
 		}
-		return a.from - b.from
+		return a.from < b.from
 	})
 	var out bytes.Buffer
 	pos := 0
@@ -158,4 +169,74 @@ func Static(ctx context.Context, data []byte) ([]byte, error) {
 	}
 	out.Write(data[pos:])
 	return out.Bytes(), nil
+}
+
+// An unknown at-rule leaves its entire block inactive, even when an author
+// sets an inline !important animation. Keep strings, URLs and paint selectors.
+func disableKeyframes(css []byte) (string, bool) {
+	var out strings.Builder
+	last, parens := 0, 0
+	atRuleStart := true
+	for i := 0; i < len(css); {
+		c := css[i]
+		i++
+		switch c {
+		case ' ', '\t', '\n', '\r', '\f':
+			continue
+		case '/':
+			if i < len(css) && css[i] == '*' {
+				n := bytes.Index(css[i+1:], []byte("*/"))
+				if n < 0 {
+					i = len(css)
+				} else {
+					i += n + 3
+				}
+				continue
+			}
+		case '\'', '"':
+			for i < len(css) {
+				ch := css[i]
+				i++
+				if ch == '\\' && i < len(css) {
+					i++
+				} else if ch == c {
+					break
+				}
+			}
+		case '\\':
+			if i < len(css) {
+				i++
+			}
+		case '(':
+			parens++
+		case ')':
+			if parens > 0 {
+				parens--
+			}
+		case '{', '}', ';':
+			if parens == 0 {
+				atRuleStart = true
+				continue
+			}
+		case '@':
+			if atRuleStart {
+				end := i
+				for end < len(css) && (css[end] == '-' || css[end] >= 'A' && css[end] <= 'Z' || css[end] >= 'a' && css[end] <= 'z') {
+					end++
+				}
+				name := css[i:end]
+				if bytes.EqualFold(name, []byte("keyframes")) || bytes.EqualFold(name, []byte("-webkit-keyframes")) {
+					out.Write(css[last:i])
+					out.WriteString("d2-static-")
+					last = i
+				}
+			}
+		}
+		atRuleStart = false
+	}
+	if last == 0 {
+		return "", false
+	}
+	out.Write(css[last:])
+	return out.String(), true
 }
