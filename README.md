@@ -154,6 +154,14 @@ while existing rows and connections stay anchored. Appending a sequence message 
 extend the activation bar and draw the arrow from sender to recipient.
 [Animated TALA example](./docs/examples/tala-step-motion/dispatch.gif) · [D2 source](./docs/examples/tala-step-motion/dispatch.d2)
 
+Animated SVG can reuse a shape, its label, and its artwork across steps and scenarios. When
+their geometry stays compatible, the browser interpolates movement and supported
+paint changes at display refresh. TALA preserves fractional positions between
+authored pins. MP4 and WebM sample motion at 60 fps. For changes that need
+separate pictures, D2 targets 60 samples per second, up to 288 per transition.
+GIF fits tween samples to its centisecond clock, using delays of at least
+20 ms wherever the authored timing allows.
+
 Scenarios let you compare independent failures on the same architecture. In this
 example, the Orders API writes each order and its outbox event in one PostgreSQL
 transaction. During a one-minute Kafka outage, all 120 orders are accepted and
@@ -181,6 +189,16 @@ uses one transition duration. If a link is missing along the route, playback
 cuts to the destination. Clicking a board link in a standalone SVG pauses the
 tour for manual navigation.
 [Order fulfillment example](./docs/examples/order-fulfillment/order-fulfillment.svg) · [D2 source](./docs/examples/order-fulfillment/order-fulfillment.d2)
+
+With reduced motion enabled, the SVG holds an authored board and keeps links
+available for manual navigation. Bundled SVG icons switch to a still image.
+PNG and GIF use the icon’s base artwork, including static CSS paint. A directly
+hidden element with an immediate SMIL `set`, or a frozen `animate`, can use its
+explicit visible opacity, display or visibility endpoint. For paths drawn by
+dash offsets, motion paths and event-driven effects, give the base artwork a
+visible pose to use in static exports. An entirely hidden visibility animation
+produces a raster diagnostic asking for a visible base. Unbundled external
+assets follow the host page and the asset’s own media queries.
 
 Give a connection a stream of icons with `icon.style.animated`. For example,
 `gateway -> canary: {icon.style.animated: 0.5/s}` sends one dot every two
@@ -214,7 +232,7 @@ applies to the full loop across the exported boards.
 
 To export a VP9 WebM, run `d2 tour.d2 tour.webm`. For H.264 MP4, run
 `d2 tour.d2 tour.mp4`. Both play the selected boards once, sample motion at
-30 fps, and store still poses with timestamps. Install FFmpeg 5.1 or newer
+60 fps, and store still poses with timestamps. Install FFmpeg 5.1 or newer
 on your PATH with the encoder for your format (`libvpx-vp9` for WebM or
 `libx264` for MP4).
 
@@ -230,7 +248,7 @@ the requested resolution. By default, the canvas follows the diagram dimensions
 and `--scale`. The quality options are `low`, `medium`, `high` (default), and
 `best`. Lower settings produce smaller files. Use `--video-duration` to record
 a continuously animated board or to trim or repeat a tour. Durations round up
-to the next 1/30 second.
+to the next 1/60 second.
 
 A positive `animate-interval` shows a progress line along the bottom of an
 animated SVG, GIF, MP4, or WebM. Hide it with `vars.d2-config.animate-progress: false`
@@ -238,12 +256,16 @@ or `--animate-progress=false`. GIF and video exports that use their built-in
 interval show the line only if you pass `--animate-progress` or set
 `animate-progress: true` in the config.
 
-The line fills from left to right over the playback time, including holds, and
-stays fixed during camera moves. Its height is 1% of the shorter canvas dimension,
+The full track is visible from the first frame. Gaps mark board changes, and
+the line fills from left to right over the playback time, including holds.
+It stays fixed during camera moves.
+The line height is 1% of the shorter canvas dimension,
 rounded to the nearest pixel and limited to 2–6 pixels, or one pixel on a single-row canvas.
 The export leaves at least 8 pixels between the diagram's existing padding and the line.
 MP4 and WebM exports with `--video-size` fit both within the requested dimensions.
-The line uses the theme's B1 color (the usual solid stroke). To override it, set
+The line inverts the RGB color of its background. If the inverse has less than
+3:1 contrast, D2 uses whichever of black or white has higher contrast. The unplayed
+track shows that color at 24% opacity. To choose your own fill color, set
 `vars.d2-config.animate-progress-color: "#E35B42"` or pass
 `--animate-progress-color salmon`.
 Enabling it can increase raster export time and file size during long holds.

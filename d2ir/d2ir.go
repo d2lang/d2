@@ -154,9 +154,13 @@ type Scalar struct {
 	globPattern *interpolatedGlobPattern
 	parent      Node
 	Value       d2ast.Scalar `json:"value"`
+	// BoardLinkSource retains the spelling before resolution against a declaration or import.
+	BoardLinkSource string `json:"-"`
 	// TweenOffset retains precision lost when formatting a numeric sample for
 	// text. Continuous paint properties can use it for the unrounded value.
 	TweenOffset float64 `json:"-"`
+	// NumericTween identifies interpolated numbers, including samples that land on an integer.
+	NumericTween bool `json:"-"`
 }
 
 func (s *Scalar) Copy(newParent Node) Node {
@@ -529,6 +533,28 @@ func (m *Map) CopyBase(newParent Node) *Map {
 	// fields to layers, scenarios, steps at the end of the source map. Preserve
 	// that observable ordering without reporting a structural mutation: the
 	// field set is unchanged, and compile generations are for glob membership.
+	base, boards := m.baseCopyView()
+	for _, board := range boards {
+		if board != nil {
+			m.deleteEdgesForReferences(board.References, nil)
+		}
+	}
+	base.Edges = m.Edges
+	copy := base.Copy(newParent).(*Map)
+	m.Fields = append(m.Fields[:0], base.Fields...)
+	for _, board := range boards {
+		if board != nil {
+			m.Fields = append(m.Fields, board)
+		}
+	}
+	m.fieldIndex = nil
+	m.fieldIndexSize = 0
+	return copy
+}
+
+// baseCopyView selects the fields inherited by a board. Keeping the child
+// boards out of this view makes expansion accounting match the actual copy.
+func (m *Map) baseCopyView() (Map, [3]*Field) {
 	baseFields := make([]*Field, 0, len(m.Fields))
 	var layers, scenarios, steps *Field
 	for _, field := range m.Fields {
@@ -547,23 +573,9 @@ func (m *Map) CopyBase(newParent Node) *Map {
 		}
 		baseFields = append(baseFields, field)
 	}
-	for _, board := range []*Field{layers, scenarios, steps} {
-		if board != nil {
-			m.deleteEdgesForReferences(board.References, nil)
-		}
-	}
 	base := *m
 	base.Fields = baseFields
-	copy := base.Copy(newParent).(*Map)
-	m.Fields = append(m.Fields[:0], baseFields...)
-	for _, board := range []*Field{layers, scenarios, steps} {
-		if board != nil {
-			m.Fields = append(m.Fields, board)
-		}
-	}
-	m.fieldIndex = nil
-	m.fieldIndexSize = 0
-	return copy
+	return base, [3]*Field{layers, scenarios, steps}
 }
 
 func (m *Map) deleteEdgesForReferences(refs []*FieldReference, cutoff *fieldOrder) {
@@ -1073,12 +1085,13 @@ func (er *EdgeReference) Primary() bool {
 }
 
 type RefContext struct {
-	order    fieldOrder  // Original key position, including its lazy glob applications.
-	Edge     *d2ast.Edge `json:"edge"`
-	Key      *d2ast.Key  `json:"key"`
-	Scope    *d2ast.Map  `json:"-"`
-	ScopeMap *Map        `json:"-"`
-	ScopeAST *d2ast.Map  `json:"-"`
+	importedPlaybackRoot bool
+	order                fieldOrder  // Original key position, including its lazy glob applications.
+	Edge                 *d2ast.Edge `json:"edge"`
+	Key                  *d2ast.Key  `json:"key"`
+	Scope                *d2ast.Map  `json:"-"`
+	ScopeMap             *Map        `json:"-"`
+	ScopeAST             *d2ast.Map  `json:"-"`
 }
 
 func (rc *RefContext) Copy() *RefContext {

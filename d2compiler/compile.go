@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -26,6 +25,14 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
+
+type warningHandlerKey struct{}
+
+// WithWarningHandler attaches a destination for non-fatal source diagnostics.
+// Compilations without a handler remain silent.
+func WithWarningHandler(ctx context.Context, handler func(d2ast.Error)) context.Context {
+	return context.WithValue(ctx, warningHandlerKey{}, handler)
+}
 
 type CompileOptions struct {
 	// Context stops parsing and compilation when canceled. A nil Context is treated as
@@ -138,9 +145,11 @@ func compileIRContext(ctx context.Context, ast *d2ast.Map, m *d2ir.Map) (*d2grap
 			return nil, err
 		}
 	}
+	warn, _ := ctx.Value(warningHandlerKey{}).(func(d2ast.Error))
 	c := &compiler{
-		err: &d2parser.ParseError{},
-		ctx: ctx,
+		err:  &d2parser.ParseError{},
+		ctx:  ctx,
+		warn: warn,
 	}
 
 	g := d2graph.NewGraph()
@@ -156,7 +165,7 @@ func compileIRContext(ctx context.Context, ast *d2ast.Map, m *d2ir.Map) (*d2grap
 	if len(c.err.Errors) > 0 {
 		return nil, c.err
 	}
-	c.validateBoardLinks(g)
+	c.validateBoardLinks(g, g, "")
 	if c.stopped() {
 		return nil, c.fatalErr
 	}
@@ -170,14 +179,11 @@ func (c *compiler) compileBoard(g *d2graph.Graph, ir *d2ir.Map) *d2graph.Graph {
 	if c.stopped() {
 		return g
 	}
-	// A nested board needs its own IR root for class lookup.
-	if !ir.Root() {
-		if err := d2ir.ReserveVariableExpansionCopy(c.ctx, ir); err != nil {
-			c.fatalErr = err
-			return g
-		}
-		ir = ir.Copy(nil).(*d2ir.Map)
-	}
+	// Class lookup follows the board being rendered, including for aliased
+	// maps. Descending into a child board does not require copying its IR.
+	previousBoard := c.boardRoot
+	c.boardRoot = ir
+	defer func() { c.boardRoot = previousBoard }()
 	c.compileMap(g.Root, ir)
 	if c.stopped() {
 		return g
@@ -347,7 +353,7 @@ func (c *compiler) compileBoardsField(g *d2graph.Graph, ir *d2ir.Map, fieldName 
 		}
 		m := f.Map()
 		if f.Map() == nil {
-			m = &d2ir.Map{}
+			m = (&d2ir.Map{}).Copy(nil).(*d2ir.Map)
 		}
 		if g.GetBoard(f.Name.ScalarString()) != nil {
 			c.errorf(f.References[0].AST(), "board name %v already used by another board", f.Name.ScalarString())
@@ -356,7 +362,12 @@ func (c *compiler) compileBoardsField(g *d2graph.Graph, ir *d2ir.Map, fieldName 
 		g2 := d2graph.NewGraph()
 		g2.Parent = g
 		g2.BoardRange = f.Name.GetRange()
-		g2.AST = m.AST().(*d2ast.Map)
+		ast, err := m.BoardAST(c.ctx)
+		if err != nil {
+			c.fatalErr = fmt.Errorf("%s: %w", g2.BoardRange, err)
+			return
+		}
+		g2.AST = ast
 		if g.BaseAST != nil {
 			g2.BaseAST = findFieldAST(g.BaseAST, f)
 		}
@@ -450,9 +461,13 @@ func _findFieldAST(ast *d2ast.Map, path []d2ast.String) *d2ast.Map {
 }
 
 type compiler struct {
-	err             *d2parser.ParseError
-	activeClassMaps map[*d2ir.Map]struct{}
-	classMapsByRoot map[*d2ir.Map]map[string]*d2ir.Map
+	err              *d2parser.ParseError
+	warn             func(d2ast.Error)
+	warnedLinks      map[d2ast.Range]bool
+	boardLinkSources map[*d2graph.Scalar]string
+	activeClassMaps  map[*d2ir.Map]struct{}
+	classMapsByRoot  map[*d2ir.Map]map[string]*d2ir.Map
+	boardRoot        *d2ir.Map
 	// classNames are the classes being applied to the object now, outermost first.
 	classNames     []string
 	explicitLabels map[*d2graph.Attributes]struct{}
@@ -615,7 +630,10 @@ func (c *compiler) endClass(classMap *d2ir.Map) {
 }
 
 func (c *compiler) getClassMap(m *d2ir.Map, name string) *d2ir.Map {
-	root := d2ir.RootMap(m)
+	root := c.boardRoot
+	if root == nil {
+		root = d2ir.RootMap(m)
+	}
 	if c.classMapsByRoot == nil {
 		c.classMapsByRoot = make(map[*d2ir.Map]map[string]*d2ir.Map)
 	}
@@ -1050,9 +1068,8 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field) {
 			c.errorf(scalar, "top must be a non-negative integer: %#v", scalar.ScalarString())
 			return
 		}
-		attrs.Top = &d2graph.Scalar{}
-		attrs.Top.Value = scalar.ScalarString()
-		attrs.Top.MapKey = f.LastPrimaryKey()
+		attrs.Top = &d2graph.Scalar{Value: scalar.ScalarString(), MapKey: f.LastPrimaryKey(),
+			TweenOffset: f.Primary().TweenOffset, TweenedPin: f.Primary().NumericTween}
 	case "left":
 		v, err := strconv.Atoi(scalar.ScalarString())
 		if err != nil {
@@ -1063,9 +1080,8 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field) {
 			c.errorf(scalar, "left must be a non-negative integer: %#v", scalar.ScalarString())
 			return
 		}
-		attrs.Left = &d2graph.Scalar{}
-		attrs.Left.Value = scalar.ScalarString()
-		attrs.Left.MapKey = f.LastPrimaryKey()
+		attrs.Left = &d2graph.Scalar{Value: scalar.ScalarString(), MapKey: f.LastPrimaryKey(),
+			TweenOffset: f.Primary().TweenOffset, TweenedPin: f.Primary().NumericTween}
 	case "link":
 		if textmeasure.IsDangerousLink(scalar.ScalarString()) {
 			c.errorf(scalar, "link uses an unsafe URL scheme")
@@ -1078,6 +1094,12 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field) {
 		attrs.Link = &d2graph.Scalar{}
 		attrs.Link.Value = scalar.ScalarString()
 		attrs.Link.MapKey = f.LastPrimaryKey()
+		if source := f.Primary().BoardLinkSource; source != "" {
+			if c.boardLinkSources == nil {
+				c.boardLinkSources = make(map[*d2graph.Scalar]string)
+			}
+			c.boardLinkSources[attrs.Link] = source
+		}
 	case "direction":
 		dirs := []string{"up", "down", "right", "left"}
 		val := strings.ToLower(scalar.ScalarString())
@@ -1829,84 +1851,126 @@ func boardLinkSyntax(value string) error {
 	return err
 }
 
-func (c *compiler) validateBoardLinks(g *d2graph.Graph) {
+func (c *compiler) validateBoardLinks(g, owner *d2graph.Graph, boardKind string) {
 	for _, obj := range g.Objects {
 		if c.stopped() {
 			return
 		}
-		if obj.Link == nil {
-			continue
-		}
-
-		linkKey, err := d2parser.ParseKey(obj.Link.Value)
-		if err != nil {
-			continue
-		}
-
-		u, err := url.Parse(htmlentity.Unescape(obj.Link.Value))
-		isRemote := err == nil && (u.Scheme != "" || strings.HasPrefix(u.Path, "/"))
-		if isRemote {
-			continue
-		}
-
-		if linkKey.Path[0].Unbox().ScalarString() != "root" {
-			obj.Link = nil
-			continue
-		}
-
-		if !hasBoard(g.RootBoard(), linkKey.IDA()) {
-			obj.Link = nil
-			continue
-		}
-
-		if slices.Equal(linkKey.StringIDA(), obj.Graph.IDA()) {
-			obj.Link = nil
-			continue
-		}
+		obj.Link = c.resolveBoardLink(owner, boardKind, obj.Link, false)
 	}
-	for _, group := range [][]*d2graph.Graph{g.Layers, g.Scenarios, g.Steps, g.TweenFrames} {
-		for _, b := range group {
+	for _, edge := range g.Edges {
+		if c.stopped() {
+			return
+		}
+		edge.Link = c.resolveBoardLink(owner, boardKind, edge.Link, true)
+	}
+	for _, group := range []struct {
+		kind   string
+		boards []*d2graph.Graph
+	}{{"layers", g.Layers}, {"scenarios", g.Scenarios}, {"steps", g.Steps}} {
+		for _, b := range group.boards {
 			if c.stopped() {
 				return
 			}
-			c.validateBoardLinks(b)
+			c.validateBoardLinks(b, b, group.kind)
 		}
+	}
+	for _, sample := range g.TweenFrames {
+		if c.stopped() {
+			return
+		}
+		c.validateBoardLinks(sample, owner, boardKind)
 	}
 }
 
-func hasBoard(root *d2graph.Graph, ida []d2ast.String) bool {
-	if len(ida) == 0 {
-		return true
+func (c *compiler) resolveBoardLink(owner *d2graph.Graph, boardKind string, link *d2graph.Scalar, connection bool) *d2graph.Scalar {
+	if link == nil {
+		return nil
 	}
-	if ida[0].ScalarString() == "root" && ida[0].IsUnquoted() {
-		return hasBoard(root, ida[1:])
-	}
-	id := ida[0]
-	if len(ida) == 1 {
-		return root.Name == id.ScalarString()
-	}
-	nextID := ida[1]
-	switch d2ast.Keyword(id) {
-	case "layers":
-		for _, b := range root.Layers {
-			if b.Name == nextID.ScalarString() {
-				return hasBoard(b, ida[2:])
+	source, board := c.boardLinkSources[link]
+	if !board {
+		// Bare connection links have always been relative URLs. A shape's bare
+		// sibling name is a common shorthand error; suggest its qualified path.
+		if connection || boardKind == "" {
+			return link
+		}
+		key, err := d2parser.ParseKey(link.Value)
+		if err != nil || len(key.Path) != 1 || !key.Path[0].Unbox().IsUnquoted() {
+			return link
+		}
+		if lookupLinkBoard(owner.Parent, []d2ast.String{d2ast.FlatUnquotedString(boardKind), key.Path[0].Unbox()}) == nil {
+			return link
+		}
+		source = link.Value
+	} else {
+		key, err := d2parser.ParseKey(link.Value)
+		if err == nil && key.Path[0].Unbox().ScalarString() == "root" {
+			if target := lookupLinkBoard(owner.RootBoard(), key.IDA()[1:]); target != nil {
+				if target == owner {
+					return nil
+				}
+				return link
 			}
 		}
-	case "scenarios":
-		for _, b := range root.Scenarios {
-			if b.Name == nextID.ScalarString() {
-				return hasBoard(b, ida[2:])
-			}
-		}
-	case "steps":
-		for _, b := range root.Steps {
-			if b.Name == nextID.ScalarString() {
-				return hasBoard(b, ida[2:])
+		// A URL may begin with a board namespace, e.g. layers.html?download=1.
+		// An existing board takes precedence. Otherwise retain the original URL.
+		if !strings.HasPrefix(source, "_.") && strings.ContainsAny(source, "/?#") && !strings.ContainsAny(source, "\"'") {
+			u, err := url.Parse(htmlentity.Unescape(source))
+			if err == nil && !u.IsAbs() && u.Host == "" && !textmeasure.IsDangerousLink(source) {
+				copy := *link
+				copy.Value = source
+				return &copy
 			}
 		}
 	}
-	return false
+	if key := link.MapKey; key != nil && c.warn != nil && !c.warnedLinks[key.Range] {
+		if c.warnedLinks == nil {
+			c.warnedLinks = make(map[d2ast.Range]bool)
+		}
+		c.warnedLinks[key.Range] = true
+		msg := fmt.Sprintf("board link %q has no matching board", source)
+		if scalar := key.Value.ScalarBox().Unbox(); scalar != nil {
+			if expression := d2format.Format(scalar); strings.Contains(expression, "${") && expression != source {
+				msg += " (from " + expression + ")"
+			}
+		}
+		if boardKind != "" {
+			name := strings.TrimPrefix(source, "_.")
+			if !strings.Contains(name, ".") && name != "_" {
+				msg += fmt.Sprintf("; use _.%s.%s for a sibling board", boardKind, name)
+			}
+		}
+		msg += fmt.Sprintf("; use ./%s for a relative file", source)
+		c.warn(d2ast.Error{Range: key.Range, Message: msg})
+	}
+	return nil
+}
+
+// Canonical board paths alternate an unquoted namespace and a (possibly quoted) name.
+func lookupLinkBoard(board *d2graph.Graph, path []d2ast.String) *d2graph.Graph {
+	for len(path) >= 2 && board != nil {
+		var children []*d2graph.Graph
+		switch d2ast.Keyword(path[0]) {
+		case "layers":
+			children = board.Layers
+		case "scenarios":
+			children = board.Scenarios
+		case "steps":
+			children = board.Steps
+		}
+		board = nil
+		for _, child := range children {
+			if child.Name == path[1].ScalarString() {
+				board = child
+				break
+			}
+		}
+		path = path[2:]
+	}
+	if len(path) != 0 {
+		return nil
+	}
+	return board
 }
 
 func init() {

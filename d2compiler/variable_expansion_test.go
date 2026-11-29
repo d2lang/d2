@@ -113,7 +113,9 @@ func TestUnusedCompositeAliasBoardCopiesAreBounded(t *testing.T) {
 				strings.NewReader(compositeAliasSource(8, false, boards)),
 				&d2compiler.CompileOptions{MaxVariableExpansion: 256},
 			)
-			assertVariableExpansionError(t, err, 256)
+			if err == nil || !strings.Contains(err.Error(), "expansion exceeds limit of 256 work units") {
+				t.Fatalf("expected bounded board expansion, got %v", err)
+			}
 		})
 	}
 }
@@ -226,5 +228,56 @@ func assertVariableExpansionError(t *testing.T, err error, limit int64) {
 	want := fmt.Sprintf("variable substitution expansion exceeds limit of %d work units", limit)
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("Compile error = %v, want error containing %q", err, want)
+	}
+}
+
+func TestBoardInheritanceBudget(t *testing.T) {
+	for _, kind := range []string{"steps", "scenarios"} {
+		t.Run(kind, func(t *testing.T) {
+			var src strings.Builder
+			for n := 0; n < 9; n++ {
+				fmt.Fprintf(&src, "n%d -> n%d\n", n, n+1)
+			}
+			fmt.Fprintf(&src, "%s: {\n", kind)
+			for board := 0; board < 27; board++ {
+				fmt.Fprintf(&src, "  s%d: {n%d.style.fill: \"#ffe8cc\"}\n", board, board%10)
+			}
+			src.WriteString("}\n")
+			g, _, err := d2compiler.Compile(kind+".d2", strings.NewReader(src.String()), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			boards := g.Steps
+			if kind == "scenarios" {
+				boards = g.Scenarios
+			}
+			if len(boards) != 27 || len(boards[26].Objects) != 10 {
+				t.Fatal("inherited board content missing")
+			}
+		})
+	}
+}
+
+func TestCumulativeStepLabelHistory(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("a\nsteps: {\n")
+	for i := 0; i < 200; i++ {
+		fmt.Fprintf(&source, "s%d: {a.label: label%d}\n", i, i)
+	}
+	source.WriteString("}")
+	g, _, err := d2compiler.Compile("labels.d2", strings.NewReader(source.String()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Steps) != 200 {
+		t.Fatalf("got %d steps", len(g.Steps))
+	}
+	for i, step := range g.Steps {
+		if len(step.Objects) != 1 || step.Objects[0].Label.Value != fmt.Sprintf("label%d", i) {
+			t.Fatalf("step %d lost its label", i)
+		}
+		if got := len(step.Objects[0].References); got != i+2 {
+			t.Fatalf("step %d has %d source references, want %d", i, got, i+2)
+		}
 	}
 }

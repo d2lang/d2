@@ -24,6 +24,7 @@ import (
 	"github.com/d2lang/util-go/xmain"
 
 	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
@@ -85,6 +86,7 @@ func privateNetworkEnvDefault(ms *xmain.State) (bool, error) {
 
 func Run(ctx context.Context, ms *xmain.State) (err error) {
 	ctx = log.WithDefault(ctx)
+	ctx = d2compiler.WithWarningHandler(ctx, func(w d2ast.Error) { ms.Log.Warn.Printf("%s: %s", w.Range, w.Message) })
 	// Protocol servers own stdin and stdout and parse their own flags.
 	if len(ms.Opts.Args) > 0 {
 		switch ms.Opts.Args[0] {
@@ -153,7 +155,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	if ms.Env.Getenv("D2_ANIMATE_PROGRESS") == "" {
 		ms.Opts.Flags.Lookup("animate-progress").DefValue = "on with a positive animate-interval"
 	}
-	animateProgressColor := ms.Opts.String("D2_ANIMATE_PROGRESS_COLOR", "animate-progress-color", "", "", "color of the playback progress line (an opaque named color, #RGB, or #RRGGBB). Defaults to the theme's B1 color. Also configurable through vars.d2-config.animate-progress-color.")
+	animateProgressColor := ms.Opts.String("D2_ANIMATE_PROGRESS_COLOR", "animate-progress-color", "", "", "fill color for elapsed playback time (an opaque named color, #RGB, or #RRGGBB). Defaults to the inverse background color, with a black or white fallback for contrast. Also configurable through vars.d2-config.animate-progress-color.")
 	videoDuration := ms.Opts.Flags.Duration("video-duration", 0, "total video playback duration (e.g. 10s or 250ms). By default a video plays the board sequence once. A shorter duration cuts it, and a longer duration repeats it.")
 	videoSizeFlag := ms.Opts.Flags.String("video-size", "", "video canvas in pixels, e.g. 1920x1080. Fits and centers the diagram at this resolution.")
 	videoQualityFlag := ms.Opts.Flags.String("video-quality", "high", "video encoding quality: low, medium, high, or best.")
@@ -184,7 +186,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	if err != nil {
 		return err
 	}
-	targetFlag := ms.Opts.String("", "target", "", "*", "target board to render. Pass an empty string to target root board. If target ends with '*', it will be rendered with all of its scenarios, steps, and layers. Otherwise, only the target board will be rendered. E.g. --target='' to render root board only or --target='layers.x.*' to render layer 'x' with all of its children.")
+	targetFlag := ms.Opts.String("", "target", "", "*", "target board to render. Pass '' for the root board alone or '*' for all boards. A plain target such as 'steps.s1' renders only that board, skipping its incoming transition. Use 'steps.s1.*' to include its children and play its incoming transition in an animated export.")
 
 	fontRegularFlag := ms.Opts.String("D2_FONT_REGULAR", "font-regular", "", "", "path to .ttf file to use for the regular font. If none provided, Source Sans Pro Regular is used.")
 	fontItalicFlag := ms.Opts.String("D2_FONT_ITALIC", "font-italic", "", "", "path to .ttf file to use for the italic font. If none provided, Source Sans Pro Regular-Italic is used.")
@@ -856,16 +858,15 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 				// An explicitly selected, empty board is still a single image.
 				timeline = append(timeline, d2animate.Frame{Diagram: diagram, DurationMS: int(animateInterval)})
 			}
-			svgs := make([][]byte, 0, len(timeline))
-			for _, frame := range timeline {
+			timeline, svgs, err := d2animate.RenderSVGFrames(diagram, resolvedPath, timeline, renderOpts, layerDuration, func(picture *d2target.Diagram) ([]byte, error) {
 				if err := ctx.Err(); err != nil {
-					return nil, false, err
+					return nil, err
 				}
-				svg, _, err := _renderWithPNGEncoder(ctx, ms, renderOpts, inputPath, outputPath, bundle, forceAppendix, ruler, frame.Picture(), ext, asciiMode, wantPreview, nil)
-				if err != nil {
-					return nil, false, err
-				}
-				svgs = append(svgs, svg)
+				svg, _, err := _renderWithPNGEncoder(ctx, ms, renderOpts, inputPath, outputPath, bundle, forceAppendix, ruler, picture, ext, asciiMode, wantPreview, nil)
+				return svg, err
+			})
+			if err != nil {
+				return nil, false, err
 			}
 			out, err := d2animate.WrapTimeline(diagram, resolvedPath, timeline, svgs, renderOpts, layerDuration)
 			if err != nil {

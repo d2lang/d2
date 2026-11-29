@@ -8,6 +8,7 @@ import (
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2ir"
+	"github.com/d2lang/d2/d2lsp"
 )
 
 func (s *Server) keywordHover(root *d2ast.Map, pos lspPosition) *hover {
@@ -26,6 +27,21 @@ func (s *Server) keywordHover(root *d2ast.Map, pos lspPosition) *hover {
 	doc, ok := keywordDocs[keyword]
 	if !ok {
 		return nil
+	}
+	if keyword == "stroke" || keyword == "font-color" {
+		var scope string
+		for _, n := range path {
+			if key, ok := n.(*d2ast.Key); ok {
+				part := key.Key
+				if len(key.Edges) > 0 {
+					part = key.EdgeKey
+				}
+				scope = d2lsp.AnnotationStylePath(scope, part)
+			}
+		}
+		if scope == "annotation.style."+keyword {
+			doc.text = "Annotation ink color. Use a CSS color name or a quoted hex code."
+		}
 	}
 	return s.makeHover(keyword, doc.group, doc.text, word.GetRange())
 }

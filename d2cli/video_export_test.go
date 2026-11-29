@@ -108,40 +108,53 @@ steps: {next: {swatch.style.fill: blue}}`
 	}
 	s := info.Streams[0]
 	frames, err := strconv.Atoi(s.Frames)
-	if err != nil || frames < 2 || frames >= 12 || info.Format.Duration != "0.400000" ||
+	if err != nil || frames < 2 || frames >= 24 || info.Format.Duration != "0.400000" ||
 		s.Codec != codec || s.Format != "yuv420p" || s.Width != 320 || s.Height != 180 ||
 		s.ColorSpace != "bt709" || s.Primaries != "bt709" || s.Transfer != "iec61966-2-1" || s.ColorRange != "tv" {
 		t.Fatalf("unexpected video metadata: %+v", info)
 	}
 
-	// Decode the gap on every pose, including transition samples. The
-	// automatic 48px canvas grows by eight clear rows and a two-row line.
+	// Decode the footer on every picture, including the first. Only the
+	// four-pixel breaks at 200, 400 and 600ms expose the white background.
 	gap := exec.CommandContext(t.Context(), ffmpeg, "-v", "error", "-i", "pipe:0",
-		"-vf", "crop=2:8:24:ih-10", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-threads", "1", "pipe:1")
+		"-vf", "crop=iw:10:0:ih-10,extractplanes=y", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-threads", "1", "pipe:1")
 	gap.Stdin = bytes.NewReader(clip)
 	gapRows, err := gap.Output()
 	if err != nil || len(gapRows) == 0 {
-		t.Fatalf("decode progress gap: %v", err)
+		t.Fatalf("decode progress footer: %v", err)
 	}
-	for _, luma := range gapRows {
-		if luma < 235 {
-			t.Fatalf("artwork or progress ink entered the gap: decoded gray %d", luma)
+	for i, luma := range gapRows {
+		x, y := i%48, i/48%10
+		clear := y < 8 || x >= 12 && x < 16 || x >= 25 && x < 29 || x >= 39 && x < 43
+		if clear && luma < 218 || !clear && luma > 205 {
+			t.Fatalf("decoded picture %d footer pixel (%d,%d), luma %d, want clear %t", i/(48*10), x, y, luma, clear)
+		}
+		if i < 48*10 && x == 5 && y == 9 && (luma < 175 || luma > 191) {
+			t.Fatalf("first picture pixel (%d,%d) track luma %d, want neutral gray from 24%% black on white", x, y, luma)
 		}
 	}
 
 	// Take the center pixel of the swatch in each decoded frame.
 	samples, err := exec.CommandContext(t.Context(), ffmpeg, "-v", "error", "-i", output,
-		"-vf", "fps=30:start_time=0,crop=2:2,scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-threads", "1", "pipe:1").Output()
+		"-vf", "fps=60:start_time=0,crop=2:2,scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-threads", "1", "pipe:1").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(samples) != 12*3 {
-		t.Fatalf("decoded %d bytes, want 12 RGB pixels", len(samples))
+	if len(samples) != 24*3 {
+		t.Fatalf("decoded %d bytes, want 24 RGB pixels", len(samples))
 	}
 	pixel := func(frame int) []byte { return samples[3*frame : 3*frame+3] }
-	red, blend, blue := pixel(0), pixel(8), pixel(11)
+	red, blend, blue := pixel(0), pixel(16), pixel(23)
 	if red[0] < 220 || red[2] > 25 || blend[0] < 20 || blend[2] < 20 || blue[0] > 25 || blue[2] < 220 {
-		t.Fatalf("decoded colors at frames 0, 8, 11 = %v, %v, %v", red, blend, blue)
+		t.Fatalf("decoded colors at frames 0, 16, 23 = %v, %v, %v", red, blend, blue)
+	}
+
+	// All six 60 Hz steps of the 100 ms red-to-blue tween should survive
+	// composition, encoding, container timestamps, and decoding.
+	for i := 13; i <= 18; i++ {
+		if pixel(i)[2] <= pixel(i - 1)[2] {
+			t.Fatalf("decoded tween stalled at tick %d: %v then %v", i, pixel(i-1), pixel(i))
+		}
 	}
 
 	// A clip length requests a video, but its implicit 1000ms board interval
@@ -204,7 +217,7 @@ blank: "" {width: 112; height: 20; style: {fill: transparent; stroke-width: 0}}`
 		t.Fatalf("missing the N7 override on the SVG gradient footer")
 	}
 	decodeGIF := func(flags ...string) *gif.GIF {
-		clip, err := gif.DecodeAll(bytes.NewReader(export(t, "gif", flags...)))
+		clip, err := decodeDisplayedGIF(bytes.NewReader(export(t, "gif", flags...)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -213,6 +226,10 @@ blank: "" {width: 112; height: 20; style: {fill: transparent; stroke-width: 0}}`
 	original, padded := decodeGIF("--animate-progress=false"), decodeGIF()
 	if got := color.RGBAModel.Convert(padded.Image[0].At(2, padded.Config.Height-6)); got != (color.RGBA{0x16, 0x30, 0x50, 255}) {
 		t.Fatalf("GIF gradient footer is %v", got)
+	}
+	last := padded.Image[len(padded.Image)-1]
+	if got := color.RGBAModel.Convert(last.At(2, padded.Config.Height-1)); got != (color.RGBA{0xe9, 0xcf, 0xaf, 255}) {
+		t.Fatalf("GIF progress over the N7 gradient footer is %v", got)
 	}
 	for y := 0; y < original.Config.Height; y++ {
 		for x := 0; x < original.Config.Width; x++ {
@@ -227,8 +244,9 @@ blank: "" {width: 112; height: 20; style: {fill: transparent; stroke-width: 0}}`
 			ffmpeg, _ := videoTestTools(t, tc.encoder)
 			const w, h = 160, 120
 			decode := func(flag string) []byte {
-				cmd := exec.CommandContext(t.Context(), ffmpeg, "-v", "error", "-i", "pipe:0", "-frames:v", "1", "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1")
-				cmd.Stdin = bytes.NewReader(export(t, tc.format, "--video-size=160x120", flag))
+				cmd := exec.CommandContext(t.Context(), ffmpeg, "-v", "error", "-i", "pipe:0", "-vf", "reverse", "-frames:v", "1", "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1")
+				// Inspect the final two-pixel accent at the highest codec quality.
+				cmd.Stdin = bytes.NewReader(export(t, tc.format, "--video-size=160x120", "--video-quality=best", flag))
 				pixels, err := cmd.Output()
 				if err != nil || len(pixels) != w*h*3 {
 					t.Fatalf("decode: %v (%d bytes)", err, len(pixels))
@@ -248,6 +266,11 @@ blank: "" {width: 112; height: 20; style: {fill: transparent; stroke-width: 0}}`
 			white := []byte{255, 255, 255}
 			check(before, 80, 114, white)
 			check(after, 80, 114, []byte{0x16, 0x30, 0x50})
+			// Compare the two-pixel line after the same chroma subsampling and encoding.
+			explicit := decode("--animate-progress-color=#E9CFAF")
+			if !bytes.Equal(after[(h-2)*w*3:], explicit[(h-2)*w*3:]) {
+				t.Fatal("automatic progress over the gradient footer differs from explicit #E9CFAF")
+			}
 			check(after, 80, 10, white)
 			check(after, 80, 100, white)
 			// This wide diagram fits above the footer without moving. Its partially

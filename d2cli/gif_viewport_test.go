@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"image"
 	"image/color"
-	"image/gif"
 	"strings"
 	"testing"
 
@@ -49,7 +48,7 @@ steps: {wait: {}; travel: {vars: {x: 160}}; hold: {}}`
 			if err != nil {
 				t.Fatal(err)
 			}
-			animation, err := gif.DecodeAll(bytes.NewReader(data))
+			animation, err := decodeDisplayedGIF(bytes.NewReader(data))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -134,7 +133,7 @@ steps: {append: {b.seconds: int}}`
 			if err != nil {
 				t.Fatal(err)
 			}
-			anim, err := gif.DecodeAll(bytes.NewReader(data))
+			anim, err := decodeDisplayedGIF(bytes.NewReader(data))
 			if err != nil {
 				t.Fatal(err)
 			}

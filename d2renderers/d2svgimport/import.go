@@ -155,6 +155,9 @@ func ImportNodeWithOptions(ctx context.Context, source string, data []byte, limi
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if importer.hasVisibilityAnimation && !posterHasArtwork(node) {
+		return nil, importer.errorf("the animated SVG has no visible static artwork; give its base shape a visible opacity, display or visibility for raster export")
+	}
 	if err := validateImportedBounds(ctx, node, viewport.transform); err != nil {
 		if contextErr := ctx.Err(); contextErr != nil {
 			return nil, contextErr
@@ -183,6 +186,24 @@ func ImportNodeWithOptions(ctx context.Context, source string, data []byte, limi
 			DecodedRasterBytes:   importer.rasterDecodedBytes,
 		},
 	}, nil
+}
+
+// The scene already incorporates inherited opacity, display and visibility.
+// Only diagnose a known invisible visibility animation, not arbitrary clips or
+// intentionally empty static images.
+func posterHasArtwork(node *d2scene.Node) bool {
+	if node == nil || node.Opacity == 0 {
+		return false
+	}
+	if node.Primitive != nil {
+		return true
+	}
+	for _, child := range node.Children {
+		if posterHasArtwork(child) {
+			return true
+		}
+	}
+	return false
 }
 
 // Validate composed primitive, clip and mask bounds without recursing into
@@ -345,17 +366,18 @@ type svgElement struct {
 }
 
 type svgImporter struct {
-	ctx              context.Context
-	source           string
-	limits           Limits
-	ids              map[string]*svgElement
-	assets           map[d2scene.AssetID]d2scene.Asset
-	stylesheetRules  []stylesheetRule
-	elementNamespace string
-	namespaceSet     bool
-	buildingMask     bool
-	textFonts        *svgTextFonts
-	shapedRunes      int
+	hasVisibilityAnimation bool
+	ctx                    context.Context
+	source                 string
+	limits                 Limits
+	ids                    map[string]*svgElement
+	assets                 map[d2scene.AssetID]d2scene.Asset
+	stylesheetRules        []stylesheetRule
+	elementNamespace       string
+	namespaceSet           bool
+	buildingMask           bool
+	textFonts              *svgTextFonts
+	shapedRunes            int
 
 	declaredIDs        int
 	parsedElements     int
@@ -463,7 +485,29 @@ func (i *svgImporter) parse(data []byte) (*svgElement, error) {
 			} else {
 				parent := stack[len(stack)-1]
 				element.parent = parent
-				parent.children = append(parent.children, element)
+				if isAnimationElement(parent.name) {
+					if name == "title" || name == "desc" {
+						// These leaves belong to a skipped animation, so validate
+						// them here instead of the subsequent scene-tree walk.
+						if err := i.compileElement(element); err != nil {
+							return nil, err
+						}
+					} else if name != "mpath" || parent.name != "animateMotion" {
+						return nil, i.errorf("animation element <%s> has unsupported child <%s>", parent.name, name)
+					}
+				}
+				if isDescription(parent.name) {
+					return nil, i.errorf("non-rendering element <%s> cannot contain child elements", parent.name)
+				}
+				// Raster export draws the authored base state. Animation is parsed
+				// and counted like other XML, but never contributes to the scene.
+				if isAnimationElement(name) {
+					if err := i.validateAnimation(element, parent); err != nil {
+						return nil, err
+					}
+				} else {
+					parent.children = append(parent.children, element)
+				}
 			}
 			stack = append(stack, element)
 		case xml.EndElement:
@@ -746,6 +790,9 @@ func (i *svgImporter) elementName(name xml.Name) (string, error) {
 			i.namespaceSet = true
 		} else if name.Space != i.elementNamespace {
 			return "", i.errorf("element <%s> mixes SVG and empty namespaces", displayXMLName(name.Local))
+		}
+		if isAnimationElement(name.Local) {
+			return name.Local, nil
 		}
 		switch name.Local {
 		case "svg", "g", "defs", "style", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "image", "text", "tspan", "use", "mask", "filter", "feGaussianBlur", "clipPath", "linearGradient", "radialGradient", "stop", "title", "desc", "metadata":

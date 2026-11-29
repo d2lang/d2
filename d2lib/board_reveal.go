@@ -10,6 +10,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/animation"
+	"github.com/d2lang/d2/lib/color"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -45,13 +46,34 @@ func planBoardReveal(prev, next *d2target.Diagram, g *d2graph.Graph) *boardRevea
 	return buildBoardReveal(prev, next, g, false)
 }
 
+func revealTweenGeometryMatches(next *d2target.Diagram) bool {
+	for _, frame := range next.TweenFrames {
+		if len(frame.Shapes) != len(next.Shapes) || len(frame.Connections) != len(next.Connections) {
+			return false
+		}
+		for i := range frame.Shapes {
+			a, b := &frame.Shapes[i], &next.Shapes[i]
+			if a.ID != b.ID || a.Type != b.Type || !sameSlot(a, b) || a.LabelWidth != b.LabelWidth || a.LabelHeight != b.LabelHeight {
+				return false
+			}
+		}
+		for i := range frame.Connections {
+			a, b := &frame.Connections[i], &next.Connections[i]
+			if a.ID != b.ID || a.IsCurve != b.IsCurve || !slices.EqualFunc(a.Route, b.Route, func(p, q *geo.Point) bool { return p != nil && q != nil && *p == *q }) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // Without layout continuity, animate a pure insertion or removal only when
 // every survivor keeps its paint, geometry and stacking order.
 func planStableLeafChange(short, full *d2target.Diagram, g *d2graph.Graph, departing bool) *boardReveal {
 	if len(full.Shapes) > 256 || len(full.Connections) > 256 ||
 		len(short.Shapes) >= len(full.Shapes) && len(short.Connections) >= len(full.Connections) ||
-		!sameBoardCanvas(short, full) || !unchangedSurvivors(full.Shapes, short.Shapes) ||
-		!unchangedSurvivors(full.Connections, short.Connections) {
+		!sameBoardCanvas(short, full) || !unchangedSurvivors(full.Shapes, short.Shapes, sameSurvivingShape) ||
+		!unchangedSurvivors(full.Connections, short.Connections, sameSurvivingConnection) {
 		return nil
 	}
 	return buildBoardReveal(short, full, g, departing).ordinaryLeaves(short, full, g)
@@ -85,10 +107,46 @@ func (m *boardReveal) ordinaryLeaves(short, full *d2target.Diagram, g *d2graph.G
 	return m
 }
 
-func unchangedSurvivors[T any](before, after []T) bool {
+// Keep differently spelled, visually identical gradients from suppressing a
+// reveal. Every other property of a surviving shape or wire must still match.
+func survivingPaint(from, to string) string {
+	if from != to && color.IsGradient(from) && color.IsGradient(to) {
+		a, errA := color.ParseGradient(from)
+		b, errB := color.ParseGradient(to)
+		if errA == nil && errB == nil && a.SameGeometry(b) && a.SameVisibleStops(b) {
+			return to
+		}
+	}
+	return from
+}
+
+func sameSurvivingShape(from, to *d2target.Shape) bool {
+	if from.ID != to.ID {
+		return false
+	}
+	s := *from
+	s.Fill = survivingPaint(s.Fill, to.Fill)
+	s.Stroke = survivingPaint(s.Stroke, to.Stroke)
+	s.Color = survivingPaint(s.Color, to.Color)
+	s.LabelFill = survivingPaint(s.LabelFill, to.LabelFill)
+	return reflect.DeepEqual(&s, to)
+}
+
+func sameSurvivingConnection(from, to *d2target.Connection) bool {
+	if from.ID != to.ID {
+		return false
+	}
+	c := *from
+	c.Fill = survivingPaint(c.Fill, to.Fill)
+	c.Stroke = survivingPaint(c.Stroke, to.Stroke)
+	c.Color = survivingPaint(c.Color, to.Color)
+	return reflect.DeepEqual(&c, to)
+}
+
+func unchangedSurvivors[T any](before, after []T, equal func(*T, *T) bool) bool {
 	j := 0
 	for i := range before {
-		if j < len(after) && reflect.DeepEqual(&before[i], &after[j]) {
+		if j < len(after) && equal(&before[i], &after[j]) {
 			j++
 		}
 	}

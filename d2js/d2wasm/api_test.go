@@ -3,6 +3,7 @@
 package d2wasm
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -52,6 +53,44 @@ func TestRenderAnimationDefaultsMissingPadding(t *testing.T) {
 	}
 	if response.Data == nil {
 		t.Fatal("Render() returned no animated SVG")
+	}
+}
+
+func TestCodeFontColorRoundTrip(t *testing.T) {
+	const source = "example: |go\n  var x = 1\n| {style.font-color: red}"
+	result, err := Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	diagram := result.(CompileResponse).Diagram
+	if !diagram.Shapes[0].CodeFontColor {
+		t.Fatal("compiled code label lost its explicit font color")
+	}
+	rendered, err := Render(wasmJSONArgument(t, RenderRequest{Diagram: &diagram}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rendered.([]byte)), `class="text-mono" x="0" y="1em" fill="red"`) {
+		t.Fatal("round-tripped code label lost the red paint")
+	}
+}
+
+func TestRenderEmbeddedAnimatedSVGPoster(t *testing.T) {
+	const icon = `<svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"><animate attributeName="opacity" values="1;0;1" dur="1s"/></rect></svg>`
+	uri := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(icon))
+	source := "badge: {shape: image; icon: " + strconv.Quote(uri) + "}"
+	compiled, err := Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := compiled.(CompileResponse)
+	rendered, err := Render(wasmJSONArgument(t, RenderRequest{Diagram: &result.Diagram, Opts: &result.RenderOptions}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svg := string(rendered.([]byte))
+	if !strings.Contains(svg, uri) || !strings.Contains(svg, `<g data-d2-moving=""`) || !strings.Contains(svg, `<g data-d2-still=""`) {
+		t.Fatal("D2.js render lost the original icon or its reduced-motion poster")
 	}
 }
 
@@ -242,7 +281,7 @@ steps: {drain: {vars: {charge: 0%}}}`
 }
 
 func TestRenderScenarioSubtreeAndEndpoint(t *testing.T) {
-	source := `vars: {charge: 100%; d2-config: {animate-interval: 200ms; animate-duration: 80ms}}
+	source := `vars: {charge: 100%; d2-config: {animate-interval: 200ms; animate-duration: 32ms}}
 bar: "${charge}"
 scenarios: {empty: {vars.charge: 0%}; half: {vars.charge: 50%}}`
 	compiled, err := Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
@@ -266,7 +305,7 @@ scenarios: {empty: {vars.charge: 0%}; half: {vars.charge: 50%}}`
 }
 
 func TestRenderSketchAnimationAfterCompile(t *testing.T) {
-	const source = `vars: {d2-config: {animate-duration: 120ms; animate-interval: 200ms}}
+	const source = `vars: {d2-config: {animate-duration: 50ms; animate-interval: 200ms}}
 replica: Replica {style.fill: white}
 layers: {
   restore: {
@@ -321,7 +360,7 @@ layers: {
 }
 
 func TestRenderSVGAnimateDuration(t *testing.T) {
-	const source = `vars: {d2-config: {animate-duration: 80ms; animate-interval: 100ms}; charge: 100%}
+	const source = `vars: {d2-config: {animate-duration: 100ms; animate-interval: 100ms}; charge: 100%}
 bar: "${charge}"
 steps: {empty: {vars: {charge: 0%}}}`
 	for _, tc := range []struct {
