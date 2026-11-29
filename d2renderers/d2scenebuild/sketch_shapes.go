@@ -512,7 +512,7 @@ func (b *builder) buildSketchShapeEffects(targetShape d2target.Shape, fill d2sce
 		if err != nil {
 			return nil, fmt.Errorf("scene: shape %q fill pattern: %w", targetShape.ID, err)
 		}
-		return b.interleavePattern(nodes, pattern, targetShape.ID, effectPatternNode(targetShape))
+		return b.interleaveShapePaint(nodes, nil, pattern, targetShape.ID, effectPatternNode(targetShape))
 	}
 	if targetShape.DoubleBorder {
 		return b.buildSketchDoubleBorderShape(targetShape, fill, stroke)
@@ -546,7 +546,7 @@ func (b *builder) buildSketchDoubleBorderShape(targetShape d2target.Shape, fill 
 			if err != nil {
 				return nil, fmt.Errorf("scene: shape %q fill pattern: %w", targetShape.ID, err)
 			}
-			duplicate, err = b.interleavePattern(duplicate, pattern, targetShape.ID, func(node *d2scene.Node) bool {
+			duplicate, err = b.interleaveShapePaint(duplicate, nil, pattern, targetShape.ID, func(node *d2scene.Node) bool {
 				return node != nil && node.ID == targetShape.ID+":multiple:outer"
 			})
 			if err != nil {

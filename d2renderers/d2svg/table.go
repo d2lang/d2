@@ -108,7 +108,7 @@ func tableRow(writer *objectWriter, shape d2target.Shape, box *geo.Box, nameText
 
 }
 
-func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Shape, inlineTheme *d2themes.Theme) {
+func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Shape, border d2target.ShapeBorder, inlineTheme *d2themes.Theme) {
 	rectEl := d2themes.NewThemableElement("rect", inlineTheme)
 	rectEl.X = float64(targetShape.Pos.X)
 	rectEl.Y = float64(targetShape.Pos.Y)
@@ -122,7 +122,7 @@ func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Sh
 		rectEl.Rx = float64(targetShape.BorderRadius)
 		rectEl.Ry = float64(targetShape.BorderRadius)
 	}
-	writer.element(rectEl)
+	writer.borderedShape(rectEl, border, &targetShape, diagramHash, inlineTheme)
 
 	box := geo.NewBox(
 		geo.NewPoint(float64(targetShape.Pos.X), float64(targetShape.Pos.Y)),
@@ -159,6 +159,9 @@ func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Sh
 		}
 		y, inset, last := targetShape.SQLRowDivider(idx, rowBox.TopLeft.Y+rowHeight, radius)
 		rowBox.TopLeft.Y = y
+		if last && shareableSVGClasses(targetShape.Classes) && d2themes.BorderCoversDivider(&targetShape, y, 2, writer.sharedStrokeThemes...) {
+			break
+		}
 
 		lineEl := d2themes.NewThemableElement("line", inlineTheme)
 		lineEl.X1, lineEl.Y1 = rowBox.TopLeft.X+inset, y

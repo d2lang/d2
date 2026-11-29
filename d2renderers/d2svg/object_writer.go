@@ -27,6 +27,7 @@ type glyphRun struct {
 }
 
 type objectWriter struct {
+	sharedStrokeThemes []d2themes.Theme // Eligible palettes for sharing static stroke paint.
 	// Only standalone default exports use compact marker IDs. Frames and
 	// legends keep the IDs used by animation compaction and custom CSS.
 	compactMarkerIDs bool

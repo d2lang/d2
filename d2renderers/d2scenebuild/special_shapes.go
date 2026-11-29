@@ -6,6 +6,7 @@ import (
 
 	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -142,21 +143,23 @@ func (b *builder) buildClassContents(targetShape d2target.Shape, box d2scene.Box
 		rowBox.Y += rowHeight
 	}
 
-	separatorStart, separatorEnd := rowBox.X, rowBox.X+rowBox.Width
-	if radius != 0 && len(targetShape.Methods) == 0 {
-		separatorStart += radius
-		separatorEnd -= radius
+	if b.options.Sketch || !d2themes.BorderCoversDivider(&targetShape, rowBox.Y, 1, b.theme) {
+		separatorStart, separatorEnd := rowBox.X, rowBox.X+rowBox.Width
+		if radius != 0 && len(targetShape.Methods) == 0 {
+			separatorStart += radius
+			separatorEnd -= radius
+		}
+		separatorPaint, err := b.paint(targetShape.Fill, fmt.Sprintf("shape %q class separator", targetShape.ID))
+		if err != nil {
+			return nil, err
+		}
+		separator := d2scene.NewNode(d2scene.Path{
+			Commands: []d2scene.PathCommand{d2scene.MoveTo(separatorStart, rowBox.Y), d2scene.LineTo(separatorEnd, rowBox.Y)},
+			Stroke:   &d2scene.Stroke{Paint: separatorPaint, Width: 1, Cap: d2scene.CapButt, Join: d2scene.JoinMiter, MiterLimit: 4},
+		})
+		separator.ID = targetShape.ID + ":class-separator"
+		nodes = append(nodes, separator)
 	}
-	separatorPaint, err := b.paint(targetShape.Fill, fmt.Sprintf("shape %q class separator", targetShape.ID))
-	if err != nil {
-		return nil, err
-	}
-	separator := d2scene.NewNode(d2scene.Path{
-		Commands: []d2scene.PathCommand{d2scene.MoveTo(separatorStart, rowBox.Y), d2scene.LineTo(separatorEnd, rowBox.Y)},
-		Stroke:   &d2scene.Stroke{Paint: separatorPaint, Width: 1, Cap: d2scene.CapButt, Join: d2scene.JoinMiter, MiterLimit: 4},
-	})
-	separator.ID = targetShape.ID + ":class-separator"
-	nodes = append(nodes, separator)
 
 	for index, method := range targetShape.Methods {
 		nodes = append(nodes, buildClassRowNodes(targetShape.ID, "method", index, rowBox, float64(targetShape.FontSize), rowFont,
@@ -274,6 +277,9 @@ func (b *builder) buildSQLTableContents(targetShape d2target.Shape, box d2scene.
 		}
 		y, inset, last := targetShape.SQLRowDivider(index, rowBox.Y+rowHeight, radius)
 		rowBox.Y = y
+		if last && !b.options.Sketch && d2themes.BorderCoversDivider(&targetShape, y, 2, b.theme) {
+			break
+		}
 		lineStart, lineEnd := rowBox.X+inset, rowBox.X+rowBox.Width-inset
 		separator := d2scene.NewNode(d2scene.Path{
 			Commands: []d2scene.PathCommand{d2scene.MoveTo(lineStart, rowBox.Y), d2scene.LineTo(lineEnd, rowBox.Y)},

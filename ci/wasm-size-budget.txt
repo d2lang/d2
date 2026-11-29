@@ -21,5 +21,7 @@
 # The gradient, label, inheritance and link fixes with continuous playback
 # measured 11,049,194 raw and 3,758,305 Brotli before adaptive progress.
 # Adaptive progress added 14,799 raw and 6,691 Brotli in its paired builds.
-raw 11075000
-brotli 3775000
+# In paired pinned builds, shared connection and border geometry adds 69,963
+# raw bytes and 22,657 Brotli bytes over master (11,133,999 / 3,786,238).
+raw 11140000
+brotli 3798000

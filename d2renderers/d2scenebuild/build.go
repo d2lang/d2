@@ -657,6 +657,7 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 	}
 	b.connectionMask = connectionMask
 	crossings := d2target.ConnectionCrossings(b.diagram.Connections, b.idToShape, b.options.Sketch, d2themes.PaintVisibleIn(b.theme))
+	sharedShafts, sharedBorders := b.sharedStrokes(crossings)
 
 	objects := make([]diagramObject, 0, len(b.diagram.Shapes)+len(b.diagram.Connections))
 	for i, targetShape := range b.diagram.Shapes {
@@ -682,19 +683,21 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 	// discovers link-title regions while it constructs its typed primitives;
 	// delaying appendix measurement is what makes those titles part of the
 	// static raster rather than silently dropping them from paged formats.
-	renderedObjects := make([]*d2scene.Node, len(objects))
+	renderedObjects := make([]*d2scene.Node, 0, len(objects))
+	var maskedShaftGroup *d2scene.Node
 	positionedTooltips := make([]*d2scene.Node, len(objects))
 	for index, object := range objects {
 		if err := b.ctx.Err(); err != nil {
 			return nil, err
 		}
 		var node *d2scene.Node
+		var sharedCommands []d2scene.PathCommand
 		var clip *d2target.MotionClip
 		var shape *d2target.Shape
 		if object.shape != nil {
 			shape, clip = object.shape, object.shape.MotionClip
 			firstLink := len(b.links)
-			node, err = b.buildShape(*object.shape)
+			node, err = b.buildShape(*shape, sharedBorders[shape.ID])
 			if offset := shape.MotionOffset; offset != nil {
 				// Rich labels can add separate link regions while building their artwork.
 				for i := firstLink; i < len(b.links); i++ {
@@ -704,13 +707,27 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 			}
 		} else {
 			clip = object.connection.MotionClip
-			gaps := crossings[object.order-len(b.diagram.Shapes)]
-			node, err = b.buildConnection(*object.connection, crossingMask(viewBox, gaps))
+			i := object.order - len(b.diagram.Shapes)
+			sharedCommands = sharedShafts[i]
+			node, err = b.buildConnection(*object.connection, crossingMask(viewBox, crossings[i]), sharedCommands)
 		}
 		if err != nil {
 			return nil, err
 		}
-		renderedObjects[index] = b.placeMotionNode(node, clip, shape)
+		node = b.placeMotionNode(node, clip, shape)
+		if sharedCommands != nil && b.connectionMask != nil {
+			// As for one ordinary connection, composite its shafts and
+			// markers before applying the shared label mask. Applying the
+			// mask twice darkens their join under a translucent label.
+			if len(sharedCommands) != 0 {
+				maskedShaftGroup = d2scene.NewNode(nil)
+				maskedShaftGroup.Mask = b.connectionMask
+				renderedObjects = append(renderedObjects, maskedShaftGroup)
+			}
+			maskedShaftGroup.Children = append(maskedShaftGroup.Children, node)
+		} else {
+			renderedObjects = append(renderedObjects, node)
+		}
 		if object.shape != nil {
 			positionedTooltips[index], err = b.buildPositionedTooltip(*object.shape)
 			if err != nil {
@@ -882,7 +899,7 @@ type diagramObject struct {
 	order       int
 }
 
-func (b *builder) buildShape(targetShape d2target.Shape) (*d2scene.Node, error) {
+func (b *builder) buildShape(targetShape d2target.Shape, borders d2target.ShapeBorderPlan) (*d2scene.Node, error) {
 	targetShape.ResolveGradientAngles()
 	fillValue, strokeValue := d2themes.ShapeTheme(targetShape)
 	fill, err := b.paint(fillValue, fmt.Sprintf("shape %q fill", targetShape.ID))
@@ -935,7 +952,7 @@ func (b *builder) buildShape(targetShape d2target.Shape) (*d2scene.Node, error) 
 			if err != nil {
 				return nil, fmt.Errorf("scene: shape %q fill pattern: %w", targetShape.ID, err)
 			}
-			children, err = b.interleavePattern(children, pattern, targetShape.ID, structuredPatternNode(targetShape.ID))
+			children, err = b.interleaveShapePaint(children, borders, pattern, targetShape.ID, structuredPatternNode(targetShape.ID))
 			if err != nil {
 				return nil, err
 			}
@@ -973,7 +990,7 @@ func (b *builder) buildShape(targetShape d2target.Shape) (*d2scene.Node, error) 
 			if err != nil {
 				return nil, fmt.Errorf("scene: shape %q fill pattern: %w", targetShape.ID, err)
 			}
-			effectNodes, err = b.interleavePattern(effectNodes, pattern, targetShape.ID, effectPatternNode(targetShape))
+			effectNodes, err = b.interleaveShapePaint(effectNodes, nil, pattern, targetShape.ID, effectPatternNode(targetShape))
 			if err != nil {
 				return nil, err
 			}
@@ -994,7 +1011,7 @@ func (b *builder) buildShape(targetShape d2target.Shape) (*d2scene.Node, error) 
 			if err != nil {
 				return nil, fmt.Errorf("scene: shape %q fill pattern: %w", targetShape.ID, err)
 			}
-			outlineNodes, err = b.interleavePattern(outlineNodes, pattern, targetShape.ID, ordinaryPatternNode)
+			outlineNodes, err = b.interleaveShapePaint(outlineNodes, borders, pattern, targetShape.ID, ordinaryPatternNode)
 			if err != nil {
 				return nil, err
 			}
