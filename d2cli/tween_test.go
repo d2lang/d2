@@ -3,7 +3,6 @@ package d2cli
 import (
 	"bytes"
 	"image"
-	"image/gif"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -35,7 +34,7 @@ steps: {empty: {vars: {charge: 0%}}}
 	if err != nil {
 		t.Fatal(err)
 	}
-	decoded, err := gif.DecodeAll(bytes.NewReader(out))
+	decoded, err := decodeDisplayedGIF(bytes.NewReader(out))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +222,7 @@ steps.move.node.left: 192`
 
 func animationFrameAt(t *testing.T, data []byte, centiseconds int) *image.Paletted {
 	t.Helper()
-	animation, err := gif.DecodeAll(bytes.NewReader(data))
+	animation, err := decodeDisplayedGIF(bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,10 +13,11 @@ import (
 	"github.com/d2lang/d2/lib/svg"
 )
 
-// A fragment identifies the source shape as well as the destination board.
+// A fragment identifies the source shape or edge as well as the destination board.
 type layerLink struct {
 	from, to      int
 	shapeID, href string
+	connection    bool
 	legs          []frameLeg
 	cameras       []string // One animation for each board visited by the click.
 	duration      int
@@ -39,18 +40,17 @@ func layerLinks(nav *LayerNavigation, frames []Frame, duration int) []layerLink 
 	}
 	var links []layerLink
 	for i, frame := range frames {
-		for j := range frame.Diagram.Shapes {
-			shape := &frame.Diagram.Shapes[j]
-			if shape.Link == "" {
-				continue
+		add := func(id, href string, shape *d2target.Shape) {
+			if href == "" {
+				return
 			}
-			board := nav.destination(shape.Link)
+			board := nav.destination(href)
 			to, ok := destinations[board]
 			if !ok || board == nil {
-				continue
+				return
 			}
 			legs := indexRoute(nav.Route(owners[i], board), destinations, i, to)
-			if len(legs) == 1 && legs[0].zoom.Inward {
+			if shape != nil && len(legs) == 1 && legs[0].zoom.Inward {
 				// Enter through the clicked shape, even when several shapes open this layer.
 				if shape.Width > 0 && shape.Height > 0 {
 					legs[0].zoom.Focus = shape
@@ -65,7 +65,15 @@ func layerLinks(nav *LayerNavigation, frames []Frame, duration int) []layerLink 
 					inner = nav.boards[board].layer
 				}
 			}
-			links = append(links, layerLink{from: i, to: to, shapeID: shape.ID, href: shape.Link, duration: duration, legs: legs, inner: inner})
+			links = append(links, layerLink{from: i, to: to, shapeID: id, href: href, connection: shape == nil, duration: duration, legs: legs, inner: inner})
+		}
+		for j := range frame.Diagram.Shapes {
+			shape := &frame.Diagram.Shapes[j]
+			add(shape.ID, shape.Link, shape)
+		}
+		for j := range frame.Diagram.Connections {
+			edge := &frame.Diagram.Connections[j]
+			add(edge.ID, edge.Link, nil)
 		}
 	}
 	return links
@@ -142,16 +150,23 @@ type shapeAnchor struct {
 	open, class string // Exact D2 anchor markup and the enclosed shape's class.
 }
 
+type edgeAnchor struct {
+	open  string
+	route int
+}
+
 type linkSpan struct {
 	start, end, route int
 }
 
 // Visit group wrappers, skipping rich text, icon SVGs and other embedded trees
-// as opaque XML. Only a canonical anchor enclosing its own shape is rewritten.
-func findLayerLinks(frame []byte, targets map[shapeAnchor]int) []linkSpan {
+// as opaque XML. Match shape anchors around their group and edge anchors inside it.
+func findLayerLinks(frame []byte, targets map[shapeAnchor]int, connectionTargets map[string]edgeAnchor) []linkSpan {
 	var matches []linkSpan
 	var anchorStart, anchorEnd, anchorDepth int
 	depth := 0
+	var edge edgeAnchor
+	edgeDepth := 0
 	d := xml.NewDecoder(bytes.NewReader(frame))
 	for {
 		start := int(d.InputOffset())
@@ -168,6 +183,18 @@ func findLayerLinks(frame []byte, targets map[shapeAnchor]int) []linkSpan {
 			switch {
 			case isSVG && el.Name.Local == "a" && anchorDepth == 0:
 				anchorStart, anchorEnd, anchorDepth = start, int(d.InputOffset()), depth+1
+				if edgeDepth != 0 {
+					// The SVG renderer wraps the connection label in an anchor
+					// inside its edge group (the inverse of a shape anchor).
+					if string(frame[anchorStart:anchorEnd]) == edge.open {
+						matches = append(matches, linkSpan{anchorStart, anchorEnd, edge.route})
+						if err := d.Skip(); err != nil {
+							return nil
+						}
+						anchorDepth = 0
+						continue
+					}
+				}
 			case isSVG && el.Name.Local == "g" && anchorDepth > 0 && depth == anchorDepth:
 				if anchorEnd > 0 {
 					class, _, _ := strings.Cut(attrValue(el, "class"), " ")
@@ -181,7 +208,11 @@ func findLayerLinks(frame []byte, targets map[shapeAnchor]int) []linkSpan {
 				}
 				continue
 			case isSVG && el.Name.Local == "g", isSVG && depth == 0 && el.Name.Local == "svg":
-				// A public caller can wrap native artwork in additional groups.
+				// Keep the connection group across the motion label's opacity wrapper.
+				class, _, _ := strings.Cut(attrValue(el, "class"), " ")
+				if target, ok := connectionTargets[class]; ok {
+					edge, edgeDepth = target, depth+1
+				}
 			default:
 				if err := d.Skip(); err != nil {
 					return nil
@@ -190,6 +221,9 @@ func findLayerLinks(frame []byte, targets map[shapeAnchor]int) []linkSpan {
 			}
 			depth++
 		case xml.EndElement:
+			if depth == edgeDepth {
+				edgeDepth = 0
+			}
 			if depth == anchorDepth {
 				anchorDepth = 0
 			}
@@ -205,12 +239,21 @@ func bindLayerLinks(frames [][]byte, links []layerLink, hash string) ([][]byte, 
 	for i := 0; i < len(links); {
 		frame := links[i].from
 		targets := make(map[shapeAnchor]int)
+		var connectionTargets map[string]edgeAnchor
 		for ; i < len(links) && links[i].from == frame; i++ {
 			link := &links[i]
 			class := base64.URLEncoding.EncodeToString([]byte(svg.EscapeText(link.shapeID)))
-			targets[shapeAnchor{svg.OpenElement("a", svg.HrefAttributes(link.href)...), class}] = i
+			open := svg.OpenElement("a", svg.HrefAttributes(link.href)...)
+			if link.connection {
+				if connectionTargets == nil {
+					connectionTargets = make(map[string]edgeAnchor)
+				}
+				connectionTargets[class] = edgeAnchor{open, i}
+			} else {
+				targets[shapeAnchor{open, class}] = i
+			}
 		}
-		spans := findLayerLinks(frames[frame], targets)
+		spans := findLayerLinks(frames[frame], targets, connectionTargets)
 		if len(spans) == 0 {
 			continue
 		}

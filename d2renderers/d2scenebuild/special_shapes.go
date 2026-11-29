@@ -149,10 +149,7 @@ func (b *builder) buildClassContents(targetShape d2target.Shape, box d2scene.Box
 			separatorStart += radius
 			separatorEnd -= radius
 		}
-		separatorPaint, err := b.paint(targetShape.Fill, fmt.Sprintf("shape %q class separator", targetShape.ID))
-		if err != nil {
-			return nil, err
-		}
+		separatorPaint := gradientInSpace(headerFill, d2scene.Translate(box.X, box.Y).Mul(d2scene.Scale(box.Width, box.Height)))
 		separator := d2scene.NewNode(d2scene.Path{
 			Commands: []d2scene.PathCommand{d2scene.MoveTo(separatorStart, rowBox.Y), d2scene.LineTo(separatorEnd, rowBox.Y)},
 			Stroke:   &d2scene.Stroke{Paint: separatorPaint, Width: 1, Cap: d2scene.CapButt, Join: d2scene.JoinMiter, MiterLimit: 4},
@@ -246,10 +243,7 @@ func (b *builder) buildSQLTableContents(targetShape d2target.Shape, box d2scene.
 	if err != nil {
 		return nil, err
 	}
-	separatorPaint, err := b.paint(targetShape.Fill, fmt.Sprintf("shape %q table separator", targetShape.ID))
-	if err != nil {
-		return nil, err
-	}
+	separatorPaint := gradientInSpace(headerFill, d2scene.Translate(box.X, box.Y).Mul(d2scene.Scale(box.Width, box.Height)))
 	rowBox := d2scene.Box{X: box.X, Y: box.Y + rowHeight, Width: box.Width, Height: rowHeight}
 	for index, column := range targetShape.Columns {
 		geoBox := sceneBoxToGeo(rowBox)

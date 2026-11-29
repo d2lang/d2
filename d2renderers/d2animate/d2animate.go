@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -281,7 +282,7 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 		}
 		from = to
 	}
-	if native != nil && needFrameClock {
+	if needFrameClock && slices.ContainsFunc(frames, func(f Frame) bool { return f.TweenSample }) {
 		writeReducedMotionFrames(&transitions, diagramHash, frames, totalMS, hidden, visible)
 	}
 	if len(zooms) > 0 {

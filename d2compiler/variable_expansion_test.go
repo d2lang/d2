@@ -113,7 +113,9 @@ func TestUnusedCompositeAliasBoardCopiesAreBounded(t *testing.T) {
 				strings.NewReader(compositeAliasSource(8, false, boards)),
 				&d2compiler.CompileOptions{MaxVariableExpansion: 256},
 			)
-			assertVariableExpansionError(t, err, 256)
+			if err == nil || !strings.Contains(err.Error(), "expansion exceeds limit of 256 work units") {
+				t.Fatalf("expected bounded board expansion, got %v", err)
+			}
 		})
 	}
 }
@@ -253,5 +255,29 @@ func TestBoardInheritanceBudget(t *testing.T) {
 				t.Fatal("inherited board content missing")
 			}
 		})
+	}
+}
+
+func TestCumulativeStepLabelHistory(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("a\nsteps: {\n")
+	for i := 0; i < 200; i++ {
+		fmt.Fprintf(&source, "s%d: {a.label: label%d}\n", i, i)
+	}
+	source.WriteString("}")
+	g, _, err := d2compiler.Compile("labels.d2", strings.NewReader(source.String()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Steps) != 200 {
+		t.Fatalf("got %d steps", len(g.Steps))
+	}
+	for i, step := range g.Steps {
+		if len(step.Objects) != 1 || step.Objects[0].Label.Value != fmt.Sprintf("label%d", i) {
+			t.Fatalf("step %d lost its label", i)
+		}
+		if got := len(step.Objects[0].References); got != i+2 {
+			t.Fatalf("step %d has %d source references, want %d", i, got, i+2)
+		}
 	}
 }

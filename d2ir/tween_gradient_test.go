@@ -57,6 +57,10 @@ func TestTweenGradientCompatibility(t *testing.T) {
 		{"stop count", "linear-gradient(blue, white)", "linear-gradient(red)", false},
 		{"invalid color", "linear-gradient(currentColor, blue)", "linear-gradient(red, blue)", false},
 		{"invalid angle", "linear-gradient(NaNdeg, blue)", "linear-gradient(NaNdeg, red)", false},
+		{"both before the box", "linear-gradient(red -100%, blue -100%)", "linear-gradient(red -50%, blue -50%)", false},
+		{"both after the box", "linear-gradient(red 150%, blue 150%)", "linear-gradient(red 200%, blue 200%)", false},
+		{"stop hidden behind preceding stop", "linear-gradient(red 80%, blue 20%, green 100%)", "linear-gradient(red 80%, blue 30%, green 100%)", false},
+		{"stop passes preceding stop", "linear-gradient(red 80%, blue 20%, green 100%)", "linear-gradient(red 80%, blue 90%, green 100%)", true},
 		{"equivalent paint", "linear-gradient(red, #fff)", "linear-gradient(to bottom, #FF0000 0, white 100%)", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

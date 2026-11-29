@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"image/gif"
 	"image/png"
 	"io/fs"
 	"math"
@@ -187,7 +186,7 @@ func TestGIFCLIProducesOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	animation, err := gif.DecodeAll(bytes.NewReader(encoded))
+	animation, err := decodeDisplayedGIF(bytes.NewReader(encoded))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +377,7 @@ func TestGIFLongStillHolds(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		animation, err := gif.DecodeAll(bytes.NewReader(data))
+		animation, err := decodeDisplayedGIF(bytes.NewReader(data))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -402,7 +401,7 @@ func TestRenderGIFMultiBoardRetainsIndependentQuantizedFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	animation, err := gif.DecodeAll(bytes.NewReader(encoded))
+	animation, err := decodeDisplayedGIF(bytes.NewReader(encoded))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -441,7 +440,7 @@ func TestGIFPreservesPositionsAcrossRelatedBoards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	anim, err := gif.DecodeAll(bytes.NewReader(data))
+	anim, err := decodeDisplayedGIF(bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -505,7 +504,7 @@ func TestRenderGIFShowsEndpointBeforeLoop(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			animation, err := gif.DecodeAll(bytes.NewReader(data))
+			animation, err := decodeDisplayedGIF(bytes.NewReader(data))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -540,7 +539,7 @@ steps: {change: {swatch.style.fill: blue}}`
 			if err != nil {
 				t.Fatal(err)
 			}
-			g, err := gif.DecodeAll(bytes.NewReader(data))
+			g, err := decodeDisplayedGIF(bytes.NewReader(data))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -614,7 +613,7 @@ func TestRenderGIFDenseContinuitySamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	animation, err := gif.DecodeAll(bytes.NewReader(data))
+	animation, err := decodeDisplayedGIF(bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -642,7 +641,7 @@ func TestRenderGIFSingleStepShorterThanTwoTicks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	animation, err := gif.DecodeAll(bytes.NewReader(data))
+	animation, err := decodeDisplayedGIF(bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -828,7 +827,7 @@ func TestRenderGIFPreservesExplicitScaleAndBoardOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	animation, err := gif.DecodeAll(bytes.NewReader(encoded))
+	animation, err := decodeDisplayedGIF(bytes.NewReader(encoded))
 	if err != nil {
 		t.Fatal(err)
 	}

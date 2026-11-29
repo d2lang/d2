@@ -604,3 +604,23 @@ func TestConnectionIconCompletions(t *testing.T) {
 		}
 	}
 }
+
+func TestAnnotationInkCompletion(t *testing.T) {
+	for _, tc := range []struct {
+		text     string
+		gradient bool
+	}{
+		{"annotation.style.stroke: |", false},
+		{"x.annotation: note {style: {font-color: |}}", false},
+		{"a -> b: {annotation.style.stroke: |}", false},
+		{"(a -> b)[0].annotation.style.font-color: |", false},
+		{`"annotation".style.stroke: |`, true},
+		{"x.style: {font-color: |}", true},
+	} {
+		at := strings.IndexByte(tc.text, '|')
+		items, err := GetCompletionItems(strings.Replace(tc.text, "|", "", 1), 0, at)
+		if err != nil || len(items) != 1 || !strings.Contains(items[0].Label, "hex code") || strings.Contains(items[0].Label+items[0].Detail, "gradient") != tc.gradient {
+			t.Errorf("%s: %v, %v", tc.text, items, err)
+		}
+	}
+}

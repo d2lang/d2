@@ -51,8 +51,10 @@ func getCompletionItems(text string, line, column int, utf16Pos bool) ([]Complet
 		ast, _ = d2parser.Parse("", strings.NewReader(getTextUntilPosition(text, line, column, utf16Pos)), parseOpts)
 	}
 
-	keyword := getKeywordContext(text, ast, line, column, utf16Pos, "")
+	keyword := getKeywordContext(text, ast, line, column, utf16Pos, "", "")
 	switch keyword {
+	case "annotation.style.font-color:", "annotation.style.stroke:":
+		return []CompletionItem{{Label: "(color name or hex code)", Kind: KeywordCompletion, Detail: `e.g. blue or "#ff0000"`}}, nil
 	case "style", "style.":
 		return getStyleCompletions(), nil
 	case "shape", "shape:":
@@ -153,7 +155,7 @@ func getTextUntilPosition(text string, line, column int, utf16Pos bool) string {
 	return result
 }
 
-func getKeywordContext(text string, m *d2ast.Map, line, column int, utf16Pos bool, edgeParent string) string {
+func getKeywordContext(text string, m *d2ast.Map, line, column int, utf16Pos bool, edgeParent, annotationParent string) string {
 	if m == nil {
 		return ""
 	}
@@ -177,6 +179,7 @@ func getKeywordContext(text string, m *d2ast.Map, line, column int, utf16Pos boo
 		} else {
 			key = n.MapKey.Key
 		}
+		annotationField := AnnotationStylePath(annotationParent, key)
 		if key != nil && len(key.Path) > 0 {
 			edgeField = connectionIconKey(edgeField, key)
 			firstKey := key.Path[0].Unbox()
@@ -217,7 +220,7 @@ func getKeywordContext(text string, m *d2ast.Map, line, column int, utf16Pos boo
 
 		// Check nested map
 		if n.MapKey.Value.Map != nil && isPositionInMap(line, column, n.MapKey.Value.Map) {
-			if nested := getKeywordContext(text, n.MapKey.Value.Map, line, column, utf16Pos, edgeField); nested != "" {
+			if nested := getKeywordContext(text, n.MapKey.Value.Map, line, column, utf16Pos, edgeField, annotationField); nested != "" {
 				holder, inHolder := firstPart, isHolder
 				if strings.EqualFold(lastPart, "annotation") {
 					// x.annotation: note {shape: } completes the annotation's
@@ -262,6 +265,9 @@ func getKeywordContext(text string, m *d2ast.Map, line, column int, utf16Pos boo
 		lineText := lines[keyRange.End.Line]
 
 		if isAfterColon(lineText, lineColumn) {
+			if annotationField == "annotation.style.stroke" || annotationField == "annotation.style.font-color" {
+				return annotationField + ":"
+			}
 			if edgeField == "connection.icon.near" || edgeField == "connection.icon.shape" || edgeField == "connection.icon.style.animated" {
 				return edgeField + ":"
 			}
@@ -290,6 +296,25 @@ func getKeywordContext(text string, m *d2ast.Map, line, column int, utf16Pos boo
 	}
 
 	return ""
+}
+
+// AnnotationStylePath tracks annotation color keys across dotted and nested maps.
+func AnnotationStylePath(parent string, key *d2ast.KeyPath) string {
+	if key == nil {
+		return ""
+	}
+	for _, part := range key.Path {
+		word := d2ast.Keyword(part.Unbox())
+		switch {
+		case word == "annotation":
+			parent = word
+		case parent == "annotation" && word == "style", parent == "annotation.style" && (word == "stroke" || word == "font-color"):
+			parent += "." + word
+		default:
+			parent = ""
+		}
+	}
+	return parent
 }
 
 // Follow only the connection icon's property path. Shape maps and arrowhead

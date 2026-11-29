@@ -23,5 +23,7 @@
 # Adaptive progress added 14,799 raw and 6,691 Brotli in its paired builds.
 # In paired pinned builds, shared connection and border geometry adds 69,963
 # raw bytes and 22,657 Brotli bytes over master (11,133,999 / 3,786,238).
-raw 11140000
+# Board navigation, paint and still-SVG support measured 11,150,415 raw
+# and 3,793,561 Brotli in the pinned build.
+raw 11160000
 brotli 3798000

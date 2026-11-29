@@ -311,7 +311,7 @@ func TestGIFProgressUsesEncodedDelaysOnMixedCanvases(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			a, err := gif.DecodeAll(bytes.NewReader(data))
+			a, err := decodeDisplayedGIF(bytes.NewReader(data))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -400,7 +400,7 @@ func TestGIFProgressColorIndependentOfBoardPalette(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		animation, err := gif.DecodeAll(bytes.NewReader(data))
+		animation, err := decodeDisplayedGIF(bytes.NewReader(data))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -439,7 +439,7 @@ func TestGIFProgressFooterPreservesBoardPlacementAndMatte(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			decoded, err := gif.DecodeAll(bytes.NewReader(data))
+			decoded, err := decodeDisplayedGIF(bytes.NewReader(data))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -496,7 +496,7 @@ layers: {inner: {style.fill: "#304050"; b}}`
 	if err != nil {
 		t.Fatal(err)
 	}
-	clip, err := gif.DecodeAll(bytes.NewReader(data))
+	clip, err := decodeDisplayedGIF(bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -552,7 +552,7 @@ func TestGIFProgressPreservesCaptionReadingTime(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		animation, err := gif.DecodeAll(bytes.NewReader(data))
+		animation, err := decodeDisplayedGIF(bytes.NewReader(data))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -591,7 +591,7 @@ swatch: "" {width: 48; height: 48; style: {fill: white; stroke-width: 0}}`
 			if err != nil {
 				t.Fatal(err)
 			}
-			animation, err := gif.DecodeAll(bytes.NewReader(data))
+			animation, err := decodeDisplayedGIF(bytes.NewReader(data))
 			if err != nil {
 				t.Fatal(err)
 			}

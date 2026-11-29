@@ -21,6 +21,7 @@ import (
 	"github.com/d2lang/d2/lib/localfile"
 	"github.com/d2lang/d2/lib/netpolicy"
 	"github.com/d2lang/d2/lib/simplelog"
+	"github.com/d2lang/d2/lib/svgposter"
 )
 
 const (
@@ -68,7 +69,7 @@ func BundleWithResolver(ctx context.Context, l simplelog.Logger, in []byte, opti
 		return in, fmt.Errorf("failed to bundle images: %w", err)
 	}
 	if len(hrefs) == 0 {
-		return in, nil
+		return svgposter.Images(ctx, in, maxBundledOutputBytes)
 	}
 	if options.Resolver == nil {
 		return in, errors.New("failed to bundle images: image resolver is required")
@@ -77,7 +78,7 @@ func BundleWithResolver(ctx context.Context, l simplelog.Logger, in []byte, opti
 	if err != nil {
 		return output, fmt.Errorf("failed to bundle images: %w", err)
 	}
-	return output, nil
+	return svgposter.Images(ctx, output, maxBundledOutputBytes)
 }
 
 // BundleLocal bundles local image references using the deny-by-default local
