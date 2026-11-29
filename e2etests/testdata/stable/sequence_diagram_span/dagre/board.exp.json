@@ -20,14 +20,14 @@
         "x": 24,
         "y": 24
       },
-      "width": 100,
-      "height": 66,
+      "width": 83,
+      "height": 34,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
+      "strokeWidth": 1,
+      "borderRadius": 3,
       "fill": "B5",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -42,15 +42,15 @@
       "methods": null,
       "columns": null,
       "label": "scorer",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 43,
-      "labelHeight": 21,
+      "labelWidth": 51,
+      "labelHeight": 23,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
       "zIndex": 3,
       "level": 1
@@ -60,17 +60,17 @@
       "type": "",
       "sequenceRole": "span",
       "pos": {
-        "x": 68,
-        "y": 165
+        "x": 60,
+        "y": 89
       },
-      "width": 12,
-      "height": 1101,
+      "width": 10,
+      "height": 612,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "B4",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -102,17 +102,17 @@
       "type": "rectangle",
       "sequenceRole": "actor",
       "pos": {
-        "x": 184,
+        "x": 123,
         "y": 24
       },
-      "width": 140,
-      "height": 66,
+      "width": 145,
+      "height": 34,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
+      "strokeWidth": 1,
+      "borderRadius": 3,
       "fill": "B5",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -127,15 +127,15 @@
       "methods": null,
       "columns": null,
       "label": "itemResponse",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 95,
-      "labelHeight": 21,
+      "labelWidth": 113,
+      "labelHeight": 23,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
       "zIndex": 3,
       "level": 1
@@ -145,17 +145,17 @@
       "type": "",
       "sequenceRole": "span",
       "pos": {
-        "x": 248,
-        "y": 165
+        "x": 190,
+        "y": 89
       },
-      "width": 12,
-      "height": 99,
+      "width": 10,
+      "height": 66,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "B4",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -187,17 +187,17 @@
       "type": "rectangle",
       "sequenceRole": "actor",
       "pos": {
-        "x": 384,
+        "x": 284,
         "y": 24
       },
-      "width": 100,
-      "height": 66,
+      "width": 69,
+      "height": 34,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
+      "strokeWidth": 1,
+      "borderRadius": 3,
       "fill": "B5",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -212,15 +212,15 @@
       "methods": null,
       "columns": null,
       "label": "item",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 30,
-      "labelHeight": 21,
+      "labelWidth": 37,
+      "labelHeight": 23,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
       "zIndex": 3,
       "level": 1
@@ -230,17 +230,17 @@
       "type": "",
       "sequenceRole": "span",
       "pos": {
-        "x": 428,
-        "y": 339
+        "x": 313,
+        "y": 186
       },
-      "width": 12,
-      "height": 99,
+      "width": 10,
+      "height": 66,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "B4",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -272,17 +272,17 @@
       "type": "rectangle",
       "sequenceRole": "actor",
       "pos": {
-        "x": 544,
+        "x": 376,
         "y": 24
       },
-      "width": 126,
-      "height": 66,
+      "width": 129,
+      "height": 34,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
+      "strokeWidth": 1,
+      "borderRadius": 3,
       "fill": "B5",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -297,15 +297,15 @@
       "methods": null,
       "columns": null,
       "label": "essayRubric",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 81,
-      "labelHeight": 21,
+      "labelWidth": 97,
+      "labelHeight": 23,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
       "zIndex": 3,
       "level": 1
@@ -315,17 +315,17 @@
       "type": "",
       "sequenceRole": "span",
       "pos": {
-        "x": 601,
-        "y": 513
+        "x": 435,
+        "y": 283
       },
-      "width": 12,
-      "height": 258,
+      "width": 10,
+      "height": 163,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "B4",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -357,17 +357,17 @@
       "type": "",
       "sequenceRole": "span",
       "pos": {
-        "x": 607,
-        "y": 573
+        "x": 440,
+        "y": 329
       },
-      "width": 12,
-      "height": 111,
+      "width": 10,
+      "height": 66,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "B5",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -399,17 +399,17 @@
       "type": "rectangle",
       "sequenceRole": "actor",
       "pos": {
-        "x": 773,
+        "x": 626,
         "y": 24
       },
-      "width": 100,
-      "height": 66,
+      "width": 96,
+      "height": 34,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
+      "strokeWidth": 1,
+      "borderRadius": 3,
       "fill": "B5",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -424,15 +424,15 @@
       "methods": null,
       "columns": null,
       "label": "concept",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 55,
-      "labelHeight": 21,
+      "labelWidth": 64,
+      "labelHeight": 23,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
       "zIndex": 3,
       "level": 1
@@ -442,17 +442,17 @@
       "type": "",
       "sequenceRole": "span",
       "pos": {
-        "x": 817,
-        "y": 660
+        "x": 669,
+        "y": 375
       },
-      "width": 12,
+      "width": 10,
       "height": 32,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "B4",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -484,17 +484,17 @@
       "type": "rectangle",
       "sequenceRole": "actor",
       "pos": {
-        "x": 933,
+        "x": 738,
         "y": 24
       },
-      "width": 137,
-      "height": 66,
+      "width": 141,
+      "height": 34,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
+      "strokeWidth": 1,
+      "borderRadius": 3,
       "fill": "B5",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -509,15 +509,15 @@
       "methods": null,
       "columns": null,
       "label": "itemOutcome",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 92,
-      "labelHeight": 21,
+      "labelWidth": 109,
+      "labelHeight": 23,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
       "zIndex": 3,
       "level": 1
@@ -527,17 +527,17 @@
       "type": "",
       "sequenceRole": "span",
       "pos": {
-        "x": 995,
-        "y": 846
+        "x": 804,
+        "y": 477
       },
-      "width": 12,
+      "width": 10,
       "height": 32,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "B4",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -569,17 +569,17 @@
       "type": "",
       "sequenceRole": "span",
       "pos": {
-        "x": 428,
-        "y": 945
+        "x": 313,
+        "y": 528
       },
-      "width": 12,
+      "width": 10,
       "height": 32,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "B4",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -611,17 +611,17 @@
       "type": "",
       "sequenceRole": "span",
       "pos": {
-        "x": 428,
-        "y": 1044
+        "x": 313,
+        "y": 579
       },
-      "width": 12,
+      "width": 10,
       "height": 32,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "B4",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -653,17 +653,17 @@
       "type": "",
       "sequenceRole": "span",
       "pos": {
-        "x": 995,
-        "y": 1143
+        "x": 804,
+        "y": 630
       },
-      "width": 12,
+      "width": 10,
       "height": 32,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "B4",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -695,17 +695,17 @@
       "type": "",
       "sequenceRole": "span",
       "pos": {
-        "x": 995,
-        "y": 1242
+        "x": 804,
+        "y": 681
       },
-      "width": 12,
+      "width": 10,
       "height": 32,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "B4",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -747,26 +747,26 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "getItem()",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 60,
-      "labelHeight": 21,
+      "labelWidth": 69,
+      "labelHeight": 23,
       "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 177
+          "x": 70.5,
+          "y": 99
         },
         {
-          "x": 248,
-          "y": 177
+          "x": 190.5,
+          "y": 99
         }
       ],
       "animated": false,
@@ -787,26 +787,26 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "item",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 29,
-      "labelHeight": 21,
+      "labelWidth": 33,
+      "labelHeight": 23,
       "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 252
+          "x": 70.5,
+          "y": 145
         },
         {
-          "x": 248,
-          "y": 252
+          "x": 190.5,
+          "y": 145
         }
       ],
       "animated": false,
@@ -827,26 +827,26 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "getRubric()",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 73,
-      "labelHeight": 21,
+      "labelWidth": 83,
+      "labelHeight": 23,
       "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 351
+          "x": 70.5,
+          "y": 196
         },
         {
-          "x": 428,
-          "y": 351
+          "x": 313.5,
+          "y": 196
         }
       ],
       "animated": false,
@@ -867,26 +867,26 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "rubric",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 39,
-      "labelHeight": 21,
+      "labelWidth": 44,
+      "labelHeight": 23,
       "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 426
+          "x": 70.5,
+          "y": 242
         },
         {
-          "x": 428,
-          "y": 426
+          "x": 313.5,
+          "y": 242
         }
       ],
       "animated": false,
@@ -907,26 +907,26 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "applyTo(essayResp)",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 130,
-      "labelHeight": 21,
+      "labelWidth": 150,
+      "labelHeight": 23,
       "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 525
+          "x": 70.5,
+          "y": 293
         },
         {
-          "x": 601,
-          "y": 525
+          "x": 435.5,
+          "y": 293
         }
       ],
       "animated": false,
@@ -947,11 +947,11 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
       "labelWidth": 0,
@@ -961,12 +961,12 @@
       "link": "",
       "route": [
         {
-          "x": 254,
-          "y": 585
+          "x": 195.5,
+          "y": 339
         },
         {
-          "x": 607,
-          "y": 585
+          "x": 440.5,
+          "y": 339
         }
       ],
       "animated": false,
@@ -987,26 +987,26 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "match(essayResponse)",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 150,
-      "labelHeight": 21,
+      "labelWidth": 171,
+      "labelHeight": 23,
       "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 619,
-          "y": 672
+          "x": 450.5,
+          "y": 385
         },
         {
-          "x": 817,
-          "y": 672
+          "x": 669.5,
+          "y": 385
         }
       ],
       "animated": false,
@@ -1027,26 +1027,26 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "score",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 37,
-      "labelHeight": 21,
+      "labelWidth": 41,
+      "labelHeight": 23,
       "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 759
+          "x": 65.5,
+          "y": 436
         },
         {
-          "x": 601,
-          "y": 759
+          "x": 435.5,
+          "y": 436
         }
       ],
       "animated": false,
@@ -1067,26 +1067,26 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "new",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 29,
-      "labelHeight": 21,
+      "labelWidth": 31,
+      "labelHeight": 23,
       "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 858
+          "x": 70.5,
+          "y": 487
         },
         {
-          "x": 995.5,
-          "y": 858
+          "x": 804,
+          "y": 487
         }
       ],
       "animated": false,
@@ -1107,26 +1107,26 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "getNormalMinimum()",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 141,
-      "labelHeight": 21,
+      "labelWidth": 162,
+      "labelHeight": 23,
       "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 957
+          "x": 70.5,
+          "y": 538
         },
         {
-          "x": 428,
-          "y": 957
+          "x": 313.5,
+          "y": 538
         }
       ],
       "animated": false,
@@ -1147,26 +1147,26 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "getNormalMaximum()",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 144,
-      "labelHeight": 21,
+      "labelWidth": 165,
+      "labelHeight": 23,
       "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 1056
+          "x": 70.5,
+          "y": 589
         },
         {
-          "x": 428,
-          "y": 1056
+          "x": 313.5,
+          "y": 589
         }
       ],
       "animated": false,
@@ -1187,26 +1187,26 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "setScore(score)",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 101,
-      "labelHeight": 21,
+      "labelWidth": 116,
+      "labelHeight": 23,
       "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 1155
+          "x": 70.5,
+          "y": 640
         },
         {
-          "x": 995.5,
-          "y": 1155
+          "x": 804,
+          "y": 640
         }
       ],
       "animated": false,
@@ -1227,26 +1227,26 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "setFeedback(missingConcepts)",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 203,
-      "labelHeight": 21,
+      "labelWidth": 234,
+      "labelHeight": 23,
       "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 1254
+          "x": 70.5,
+          "y": 691
         },
         {
-          "x": 995.5,
-          "y": 1254
+          "x": 804,
+          "y": 691
         }
       ],
       "animated": false,
@@ -1262,9 +1262,9 @@
       "dst": "scorer-lifeline-end-3390057676",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -1281,12 +1281,12 @@
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 90
+          "x": 65.5,
+          "y": 58
         },
         {
-          "x": 74,
-          "y": 1322
+          "x": 65.5,
+          "y": 725
         }
       ],
       "animated": false,
@@ -1302,9 +1302,9 @@
       "dst": "itemResponse-lifeline-end-3886259856",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -1321,12 +1321,12 @@
       "link": "",
       "route": [
         {
-          "x": 254,
-          "y": 90
+          "x": 195.5,
+          "y": 58
         },
         {
-          "x": 254,
-          "y": 1322
+          "x": 195.5,
+          "y": 725
         }
       ],
       "animated": false,
@@ -1342,9 +1342,9 @@
       "dst": "item-lifeline-end-4102336625",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -1361,12 +1361,12 @@
       "link": "",
       "route": [
         {
-          "x": 434,
-          "y": 90
+          "x": 318.5,
+          "y": 58
         },
         {
-          "x": 434,
-          "y": 1322
+          "x": 318.5,
+          "y": 725
         }
       ],
       "animated": false,
@@ -1382,9 +1382,9 @@
       "dst": "essayRubric-lifeline-end-1632038932",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -1401,12 +1401,12 @@
       "link": "",
       "route": [
         {
-          "x": 607,
-          "y": 90
+          "x": 440.5,
+          "y": 58
         },
         {
-          "x": 607,
-          "y": 1322
+          "x": 440.5,
+          "y": 725
         }
       ],
       "animated": false,
@@ -1422,9 +1422,9 @@
       "dst": "concept-lifeline-end-1391711018",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -1441,12 +1441,12 @@
       "link": "",
       "route": [
         {
-          "x": 823,
-          "y": 90
+          "x": 674.5,
+          "y": 58
         },
         {
-          "x": 823,
-          "y": 1322
+          "x": 674.5,
+          "y": 725
         }
       ],
       "animated": false,
@@ -1462,9 +1462,9 @@
       "dst": "itemOutcome-lifeline-end-3921917181",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -1481,12 +1481,12 @@
       "link": "",
       "route": [
         {
-          "x": 1001.5,
-          "y": 90
+          "x": 809,
+          "y": 58
         },
         {
-          "x": 1001.5,
-          "y": 1322
+          "x": 809,
+          "y": 725
         }
       ],
       "animated": false,

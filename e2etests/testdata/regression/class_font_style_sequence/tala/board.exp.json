@@ -68,9 +68,9 @@
       "dst": "a-lifeline-end-2251863791",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -92,7 +92,7 @@
         },
         {
           "x": 82.5,
-          "y": 164
+          "y": 128
         }
       ],
       "animated": false,

@@ -18,10 +18,10 @@
       "sequenceRole": "group",
       "pos": {
         "x": 24,
-        "y": 138
+        "y": 70
       },
-      "width": 476,
-      "height": 402,
+      "width": 365,
+      "height": 274,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 1,
@@ -47,9 +47,9 @@
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 51,
+      "labelWidth": 54,
       "labelHeight": 21,
       "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
@@ -61,17 +61,17 @@
       "type": "rectangle",
       "sequenceRole": "actor",
       "pos": {
-        "x": 40,
+        "x": 34,
         "y": 24
       },
-      "width": 100,
-      "height": 66,
+      "width": 78,
+      "height": 34,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
+      "strokeWidth": 1,
+      "borderRadius": 3,
       "fill": "B5",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -86,15 +86,15 @@
       "methods": null,
       "columns": null,
       "label": "client",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 38,
-      "labelHeight": 21,
+      "labelWidth": 46,
+      "labelHeight": 23,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
       "zIndex": 3,
       "level": 1
@@ -104,17 +104,17 @@
       "type": "rectangle",
       "sequenceRole": "actor",
       "pos": {
-        "x": 200,
+        "x": 153,
         "y": 24
       },
-      "width": 100,
-      "height": 66,
+      "width": 84,
+      "height": 34,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
+      "strokeWidth": 1,
+      "borderRadius": 3,
       "fill": "B5",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -129,15 +129,15 @@
       "methods": null,
       "columns": null,
       "label": "server",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 42,
-      "labelHeight": 21,
+      "labelWidth": 52,
+      "labelHeight": 23,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
       "zIndex": 3,
       "level": 1
@@ -147,11 +147,11 @@
       "type": "rectangle",
       "sequenceRole": "group",
       "pos": {
-        "x": 184,
-        "y": 260
+        "x": 143,
+        "y": 157
       },
-      "width": 300,
-      "height": 189,
+      "width": 236,
+      "height": 136,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 1,
@@ -177,9 +177,9 @@
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 72,
+      "labelWidth": 76,
       "labelHeight": 21,
       "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
@@ -191,17 +191,17 @@
       "type": "",
       "sequenceRole": "span",
       "pos": {
-        "x": 244,
-        "y": 334
+        "x": 190,
+        "y": 217
       },
-      "width": 12,
-      "height": 99,
+      "width": 10,
+      "height": 66,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "B4",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -233,17 +233,17 @@
       "type": "rectangle",
       "sequenceRole": "actor",
       "pos": {
-        "x": 360,
+        "x": 264,
         "y": 24
       },
-      "width": 108,
-      "height": 66,
+      "width": 105,
+      "height": 34,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
+      "strokeWidth": 1,
+      "borderRadius": 3,
       "fill": "B5",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -258,15 +258,15 @@
       "methods": null,
       "columns": null,
       "label": "database",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 63,
-      "labelHeight": 21,
+      "labelWidth": 73,
+      "labelHeight": 23,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
       "zIndex": 3,
       "level": 1
@@ -276,17 +276,17 @@
       "type": "",
       "sequenceRole": "span",
       "pos": {
-        "x": 408,
-        "y": 334
+        "x": 312,
+        "y": 217
       },
-      "width": 12,
-      "height": 99,
+      "width": 10,
+      "height": 66,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "B4",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -328,26 +328,26 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "Request",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 54,
-      "labelHeight": 21,
+      "labelWidth": 61,
+      "labelHeight": 23,
       "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 90,
-          "y": 212
+          "x": 73,
+          "y": 140
         },
         {
-          "x": 250,
-          "y": 212
+          "x": 195,
+          "y": 140
         }
       ],
       "animated": false,
@@ -368,26 +368,26 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "Read",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 35,
-      "labelHeight": 21,
+      "labelWidth": 37,
+      "labelHeight": 23,
       "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 256,
-          "y": 346
+          "x": 200,
+          "y": 227
         },
         {
-          "x": 408,
-          "y": 346
+          "x": 312,
+          "y": 227
         }
       ],
       "animated": false,
@@ -408,26 +408,26 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "Result",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 42,
-      "labelHeight": 21,
+      "labelWidth": 47,
+      "labelHeight": 23,
       "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 408,
-          "y": 421
+          "x": 312,
+          "y": 273
         },
         {
-          "x": 256,
-          "y": 421
+          "x": 200,
+          "y": 273
         }
       ],
       "animated": false,
@@ -448,26 +448,26 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "Response",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 63,
-      "labelHeight": 21,
+      "labelWidth": 72,
+      "labelHeight": 23,
       "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 250,
-          "y": 524
+          "x": 195,
+          "y": 334
         },
         {
-          "x": 90,
-          "y": 524
+          "x": 73,
+          "y": 334
         }
       ],
       "animated": false,
@@ -483,9 +483,9 @@
       "dst": "client-lifeline-end-2119091193",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -502,12 +502,12 @@
       "link": "",
       "route": [
         {
-          "x": 90,
-          "y": 90
+          "x": 73,
+          "y": 58
         },
         {
-          "x": 90,
-          "y": 588
+          "x": 73,
+          "y": 356
         }
       ],
       "animated": false,
@@ -523,9 +523,9 @@
       "dst": "server-lifeline-end-2777460813",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -542,12 +542,12 @@
       "link": "",
       "route": [
         {
-          "x": 250,
-          "y": 90
+          "x": 195,
+          "y": 58
         },
         {
-          "x": 250,
-          "y": 588
+          "x": 195,
+          "y": 356
         }
       ],
       "animated": false,
@@ -563,9 +563,9 @@
       "dst": "database-lifeline-end-7355771",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -582,12 +582,12 @@
       "link": "",
       "route": [
         {
-          "x": 414,
-          "y": 90
+          "x": 317,
+          "y": 58
         },
         {
-          "x": 414,
-          "y": 588
+          "x": 317,
+          "y": 356
         }
       ],
       "animated": false,

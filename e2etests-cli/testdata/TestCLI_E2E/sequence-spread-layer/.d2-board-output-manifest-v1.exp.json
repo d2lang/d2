@@ -4,11 +4,11 @@
   "files": [
     {
       "path": "index.svg",
-      "sha256": "51317947b7edcb857b0e4d14845e9b901b3e24b0f15b95713212790cafa0b802"
+      "sha256": "635d026396ed4671df7a2ce0cbb15984dcb47b258a51ce8ac2caaf98974f24b1"
     },
     {
       "path": "seq.svg",
-      "sha256": "e06ae2f40768adf238ff9f136687ddeca5eb620c31b19d3410bedf3af85ff1ac"
+      "sha256": "20a83ec2be707688eca7d6359bc6a9cb19f296ca683a2a9518c2355e8d83c2a5"
     }
   ],
   "directories": []

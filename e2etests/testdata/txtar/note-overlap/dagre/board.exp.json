@@ -20,14 +20,14 @@
         "x": 24,
         "y": 24
       },
-      "width": 100,
-      "height": 66,
+      "width": 69,
+      "height": 34,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
+      "strokeWidth": 1,
+      "borderRadius": 3,
       "fill": "B5",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -42,15 +42,15 @@
       "methods": null,
       "columns": null,
       "label": "alice",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 32,
-      "labelHeight": 21,
+      "labelWidth": 37,
+      "labelHeight": 23,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
       "zIndex": 3,
       "level": 1
@@ -60,17 +60,17 @@
       "type": "rectangle",
       "sequenceRole": "actor",
       "pos": {
-        "x": 417,
+        "x": 392,
         "y": 24
       },
-      "width": 100,
-      "height": 66,
+      "width": 62,
+      "height": 34,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
+      "strokeWidth": 1,
+      "borderRadius": 3,
       "fill": "B5",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -85,15 +85,15 @@
       "methods": null,
       "columns": null,
       "label": "bob",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 26,
-      "labelHeight": 21,
+      "labelWidth": 30,
+      "labelHeight": 23,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
       "zIndex": 3,
       "level": 1
@@ -103,8 +103,8 @@
       "type": "page",
       "sequenceRole": "note",
       "pos": {
-        "x": 336,
-        "y": 618
+        "x": 293,
+        "y": 406
       },
       "width": 261,
       "height": 87,
@@ -156,11 +156,11 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
       "labelWidth": 0,
@@ -170,12 +170,12 @@
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 138
+          "x": 58.5,
+          "y": 70
         },
         {
-          "x": 467,
-          "y": 138
+          "x": 423.5,
+          "y": 70
         }
       ],
       "animated": false,
@@ -196,34 +196,34 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "Self-messages",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 95,
-      "labelHeight": 21,
+      "labelWidth": 107,
+      "labelHeight": 23,
       "labelPosition": "UNLOCKED_TOP",
-      "labelPercentage": 0.22413793206214905,
+      "labelPercentage": 0.2246376872062683,
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 213
+          "x": 58.5,
+          "y": 116
         },
         {
-          "x": 217,
-          "y": 213
+          "x": 213.5,
+          "y": 116
         },
         {
-          "x": 217,
-          "y": 246
+          "x": 213.5,
+          "y": 151
         },
         {
-          "x": 74,
-          "y": 246
+          "x": 58.5,
+          "y": 151
         }
       ],
       "animated": false,
@@ -244,34 +244,34 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "Self-messages",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 95,
-      "labelHeight": 21,
+      "labelWidth": 107,
+      "labelHeight": 23,
       "labelPosition": "UNLOCKED_TOP",
-      "labelPercentage": 0.22413793206214905,
+      "labelPercentage": 0.2246376872062683,
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 321
+          "x": 58.5,
+          "y": 197
         },
         {
-          "x": 217,
-          "y": 321
+          "x": 213.5,
+          "y": 197
         },
         {
-          "x": 217,
-          "y": 354
+          "x": 213.5,
+          "y": 232
         },
         {
-          "x": 74,
-          "y": 354
+          "x": 58.5,
+          "y": 232
         }
       ],
       "animated": false,
@@ -292,34 +292,34 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "Self-messages",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 95,
-      "labelHeight": 21,
+      "labelWidth": 107,
+      "labelHeight": 23,
       "labelPosition": "UNLOCKED_TOP",
-      "labelPercentage": 0.22413793206214905,
+      "labelPercentage": 0.2246376872062683,
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 429
+          "x": 58.5,
+          "y": 278
         },
         {
-          "x": 217,
-          "y": 429
+          "x": 213.5,
+          "y": 278
         },
         {
-          "x": 217,
-          "y": 462
+          "x": 213.5,
+          "y": 313
         },
         {
-          "x": 74,
-          "y": 462
+          "x": 58.5,
+          "y": 313
         }
       ],
       "animated": false,
@@ -340,34 +340,34 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "Self-messages",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 95,
-      "labelHeight": 21,
+      "labelWidth": 107,
+      "labelHeight": 23,
       "labelPosition": "UNLOCKED_TOP",
-      "labelPercentage": 0.22413793206214905,
+      "labelPercentage": 0.2246376872062683,
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 537
+          "x": 58.5,
+          "y": 359
         },
         {
-          "x": 217,
-          "y": 537
+          "x": 213.5,
+          "y": 359
         },
         {
-          "x": 217,
-          "y": 570
+          "x": 213.5,
+          "y": 394
         },
         {
-          "x": 74,
-          "y": 570
+          "x": 58.5,
+          "y": 394
         }
       ],
       "animated": false,
@@ -383,9 +383,9 @@
       "dst": "alice-lifeline-end-3851299086",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -402,12 +402,12 @@
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 90
+          "x": 58.5,
+          "y": 58
         },
         {
-          "x": 74,
-          "y": 753
+          "x": 58.5,
+          "y": 505
         }
       ],
       "animated": false,
@@ -423,9 +423,9 @@
       "dst": "bob-lifeline-end-3036726343",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -442,12 +442,12 @@
       "link": "",
       "route": [
         {
-          "x": 467,
-          "y": 90
+          "x": 423.5,
+          "y": 58
         },
         {
-          "x": 467,
-          "y": 613
+          "x": 423.5,
+          "y": 401
         }
       ],
       "animated": false,
@@ -463,9 +463,9 @@
       "dst": "bob-lifeline-end-3036726343",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -482,12 +482,12 @@
       "link": "",
       "route": [
         {
-          "x": 467,
-          "y": 710
+          "x": 423.5,
+          "y": 498
         },
         {
-          "x": 467,
-          "y": 753
+          "x": 423.5,
+          "y": 505
         }
       ],
       "animated": false,

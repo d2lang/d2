@@ -20,14 +20,14 @@
         "x": 24,
         "y": 24
       },
-      "width": 100,
-      "height": 66,
+      "width": 41,
+      "height": 34,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
+      "strokeWidth": 1,
+      "borderRadius": 3,
       "fill": "B5",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -42,15 +42,15 @@
       "methods": null,
       "columns": null,
       "label": "a",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 7,
-      "labelHeight": 21,
+      "labelWidth": 9,
+      "labelHeight": 23,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
       "zIndex": 3,
       "level": 1
@@ -60,17 +60,17 @@
       "type": "rectangle",
       "sequenceRole": "actor",
       "pos": {
-        "x": 184,
+        "x": 151,
         "y": 24
       },
-      "width": 100,
-      "height": 66,
+      "width": 41,
+      "height": 34,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
+      "strokeWidth": 1,
+      "borderRadius": 3,
       "fill": "B5",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -85,15 +85,15 @@
       "methods": null,
       "columns": null,
       "label": "b",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 8,
-      "labelHeight": 21,
+      "labelWidth": 9,
+      "labelHeight": 23,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
       "zIndex": 3,
       "level": 1
@@ -103,17 +103,17 @@
       "type": "",
       "sequenceRole": "span",
       "pos": {
-        "x": 68,
-        "y": 637
+        "x": 39,
+        "y": 534
       },
-      "width": 12,
+      "width": 10,
       "height": 32,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "B4",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -155,34 +155,34 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "one\ntwo\nthree\nfour\nfive",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 35,
-      "labelHeight": 85,
+      "labelWidth": 41,
+      "labelHeight": 95,
       "labelPosition": "UNLOCKED_TOP",
-      "labelPercentage": 0.15779468417167664,
+      "labelPercentage": 0.15614035725593567,
       "link": "",
       "route": [
         {
-          "x": 234,
-          "y": 229
+          "x": 171.5,
+          "y": 171
         },
         {
-          "x": 317,
-          "y": 229
+          "x": 260.5,
+          "y": 171
         },
         {
-          "x": 317,
-          "y": 326
+          "x": 260.5,
+          "y": 278
         },
         {
-          "x": 234,
-          "y": 326
+          "x": 171.5,
+          "y": 278
         }
       ],
       "animated": false,
@@ -203,34 +203,34 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "one\ntwo\nthree\nfour\nfive",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 35,
-      "labelHeight": 85,
+      "labelWidth": 41,
+      "labelHeight": 95,
       "labelPosition": "UNLOCKED_TOP",
-      "labelPercentage": 0.15779468417167664,
+      "labelPercentage": 0.15614035725593567,
       "link": "",
       "route": [
         {
-          "x": 234,
-          "y": 465
+          "x": 171.5,
+          "y": 391
         },
         {
-          "x": 317,
-          "y": 465
+          "x": 260.5,
+          "y": 391
         },
         {
-          "x": 317,
-          "y": 562
+          "x": 260.5,
+          "y": 498
         },
         {
-          "x": 234,
-          "y": 562
+          "x": 171.5,
+          "y": 498
         }
       ],
       "animated": false,
@@ -251,26 +251,26 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "okay then",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 65,
-      "labelHeight": 21,
+      "labelWidth": 74,
+      "labelHeight": 23,
       "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 649
+          "x": 49.5,
+          "y": 544
         },
         {
-          "x": 234,
-          "y": 649
+          "x": 171.5,
+          "y": 544
         }
       ],
       "animated": false,
@@ -286,9 +286,9 @@
       "dst": "a-lifeline-end-2251863791",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -305,12 +305,12 @@
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 90
+          "x": 44.5,
+          "y": 58
         },
         {
-          "x": 74,
-          "y": 717
+          "x": 44.5,
+          "y": 578
         }
       ],
       "animated": false,
@@ -326,9 +326,9 @@
       "dst": "b-lifeline-end-668380428",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -345,12 +345,12 @@
       "link": "",
       "route": [
         {
-          "x": 234,
-          "y": 90
+          "x": 171.5,
+          "y": 58
         },
         {
-          "x": 234,
-          "y": 717
+          "x": 171.5,
+          "y": 578
         }
       ],
       "animated": false,

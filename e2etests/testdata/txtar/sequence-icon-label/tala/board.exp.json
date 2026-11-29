@@ -18,16 +18,16 @@
       "sequenceRole": "actor",
       "pos": {
         "x": 24,
-        "y": 55
+        "y": 57
       },
-      "width": 101,
-      "height": 92,
+      "width": 110,
+      "height": 96,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
+      "strokeWidth": 1,
+      "borderRadius": 3,
       "fill": "B5",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -54,15 +54,15 @@
       "methods": null,
       "columns": null,
       "label": "User",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 30,
-      "labelHeight": 21,
+      "labelWidth": 37,
+      "labelHeight": 23,
       "labelPosition": "OUTSIDE_TOP_CENTER",
       "zIndex": 3,
       "level": 1
@@ -72,17 +72,17 @@
       "type": "rectangle",
       "sequenceRole": "actor",
       "pos": {
-        "x": 185,
-        "y": 55
+        "x": 150,
+        "y": 57
       },
-      "width": 110,
-      "height": 92,
+      "width": 120,
+      "height": 96,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
+      "strokeWidth": 1,
+      "borderRadius": 3,
       "fill": "B5",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -109,15 +109,15 @@
       "methods": null,
       "columns": null,
       "label": "UserB",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 39,
-      "labelHeight": 21,
+      "labelWidth": 47,
+      "labelHeight": 23,
       "labelPosition": "INSIDE_BOTTOM_CENTER",
       "zIndex": 3,
       "level": 1
@@ -132,9 +132,9 @@
       "dst": "User-lifeline-end-2307497357",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -151,12 +151,12 @@
       "link": "",
       "route": [
         {
-          "x": 74.5,
-          "y": 147
+          "x": 79,
+          "y": 153
         },
         {
-          "x": 74.5,
-          "y": 195
+          "x": 79,
+          "y": 165
         }
       ],
       "animated": false,
@@ -172,9 +172,9 @@
       "dst": "UserB-lifeline-end-4194681923",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -191,12 +191,12 @@
       "link": "",
       "route": [
         {
-          "x": 240,
-          "y": 147
+          "x": 210,
+          "y": 153
         },
         {
-          "x": 240,
-          "y": 195
+          "x": 210,
+          "y": 165
         }
       ],
       "animated": false,

@@ -20,14 +20,14 @@
         "x": 24,
         "y": 24
       },
-      "width": 100,
-      "height": 66,
+      "width": 71,
+      "height": 34,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
+      "strokeWidth": 1,
+      "borderRadius": 3,
       "fill": "B5",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -42,15 +42,15 @@
       "methods": null,
       "columns": null,
       "label": "Alice",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 33,
-      "labelHeight": 21,
+      "labelWidth": 39,
+      "labelHeight": 23,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
       "zIndex": 3,
       "level": 1
@@ -60,17 +60,17 @@
       "type": "rectangle",
       "sequenceRole": "actor",
       "pos": {
-        "x": 222,
+        "x": 226,
         "y": 24
       },
-      "width": 100,
-      "height": 66,
+      "width": 62,
+      "height": 34,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
+      "strokeWidth": 1,
+      "borderRadius": 3,
       "fill": "B5",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -85,15 +85,15 @@
       "methods": null,
       "columns": null,
       "label": "Bob",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 27,
-      "labelHeight": 21,
+      "labelWidth": 30,
+      "labelHeight": 23,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
       "zIndex": 3,
       "level": 1
@@ -103,17 +103,17 @@
       "type": "rectangle",
       "sequenceRole": "actor",
       "pos": {
-        "x": 445,
+        "x": 458,
         "y": 24
       },
-      "width": 100,
-      "height": 66,
+      "width": 89,
+      "height": 34,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
+      "strokeWidth": 1,
+      "borderRadius": 3,
       "fill": "B5",
-      "stroke": "B1",
+      "stroke": "N2",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -128,15 +128,15 @@
       "methods": null,
       "columns": null,
       "label": "Charlie",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
-      "labelWidth": 48,
-      "labelHeight": 21,
+      "labelWidth": 57,
+      "labelHeight": 23,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
       "zIndex": 3,
       "level": 1
@@ -156,11 +156,11 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "f(x) = x^2 + 2x + 1",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "latex",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
       "labelWidth": 150,
@@ -170,12 +170,12 @@
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 165
+          "x": 59.5,
+          "y": 97
         },
         {
-          "x": 272,
-          "y": 165
+          "x": 257.5,
+          "y": 97
         }
       ],
       "animated": false,
@@ -196,26 +196,26 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "**Authentication** required\n\nPlease provide *credentials*",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "markdown",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 175,
-      "labelHeight": 64,
+      "labelWidth": 197,
+      "labelHeight": 70,
       "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 272,
-          "y": 283
+          "x": 257.5,
+          "y": 185
         },
         {
-          "x": 495,
-          "y": 283
+          "x": 502.5,
+          "y": 185
         }
       ],
       "animated": false,
@@ -236,26 +236,26 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "func main() {\n  fmt.Println(\"Hello World\")\n}",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "golang",
-      "color": "N2",
-      "italic": true,
+      "color": "N1",
+      "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 269,
-      "labelHeight": 62,
+      "labelWidth": 303,
+      "labelHeight": 70,
       "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 495,
-          "y": 399
+          "x": 502.5,
+          "y": 273
         },
         {
-          "x": 74,
-          "y": 399
+          "x": 59.5,
+          "y": 273
         }
       ],
       "animated": false,
@@ -271,9 +271,9 @@
       "dst": "Alice-lifeline-end-1596090798",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -290,12 +290,12 @@
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 90
+          "x": 59.5,
+          "y": 58
         },
         {
-          "x": 74,
-          "y": 447
+          "x": 59.5,
+          "y": 285
         }
       ],
       "animated": false,
@@ -311,9 +311,9 @@
       "dst": "Bob-lifeline-end-282776551",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -330,12 +330,12 @@
       "link": "",
       "route": [
         {
-          "x": 272,
-          "y": 90
+          "x": 257.5,
+          "y": 58
         },
         {
-          "x": 272,
-          "y": 447
+          "x": 257.5,
+          "y": 285
         }
       ],
       "animated": false,
@@ -351,9 +351,9 @@
       "dst": "Charlie-lifeline-end-4117355800",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -370,12 +370,12 @@
       "link": "",
       "route": [
         {
-          "x": 495,
-          "y": 90
+          "x": 502.5,
+          "y": 58
         },
         {
-          "x": 495,
-          "y": 447
+          "x": 502.5,
+          "y": 285
         }
       ],
       "animated": false,
