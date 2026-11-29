@@ -302,3 +302,23 @@ func TestKeywordHover(t *testing.T) {
 		assert.False(t, strings.Contains(got.Contents.Value, "**"))
 	})
 }
+
+func TestAnnotationInkHover(t *testing.T) {
+	for _, tc := range []struct {
+		text     string
+		gradient bool
+	}{
+		{"annotation.style.st¦roke: navy", false},
+		{"x.annotation: note {style: {font-¦color: blue}}", false},
+		{"(x -> y)[0].annotation.style.st¦roke: navy", false},
+		{`"annotation".style.font-¦color: blue`, true},
+		{"x.style.st¦roke: navy", true},
+	} {
+		c := newTestClient(t)
+		pos := openAtCursor(t, c, "untitled:ink", tc.text)
+		got := decode[hover](t, c.request("textDocument/hover", pos))
+		if !strings.Contains(got.Contents.Value, "hex code") || strings.Contains(got.Contents.Value, "gradient") != tc.gradient {
+			t.Errorf("%s: %s", tc.text, got.Contents.Value)
+		}
+	}
+}

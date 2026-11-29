@@ -447,7 +447,7 @@ func writeMotionProperty(css *bytes.Buffer, name, property string, clock []motio
 				}
 			}
 		}
-		if reduced && i > 0 && i+1 < len(values) && clock[i-1].tween && clock[i].tween {
+		if reduced && i > 0 && i+1 < len(values) && clock[i].tween {
 			continue
 		}
 		if !reduced && i > 0 && i+1 < len(values) && smooth[i-1] && smooth[i] {
@@ -749,29 +749,35 @@ func compactMotionGaps(art []byte, spans [][2]int, hash string) []byte {
 	return out.Bytes()
 }
 
-// Snap mixed frame regions and the footer to the same boards as the native
-// objects when the viewer requests reduced motion. Keep the first sample in
-// each incoming run because an authored board can also change at its start.
+// Hold authored boards through the incoming samples of their successors. A
+// viewer who enables reduced motion during a transition sees the last complete
+// board. A selected timeline that starts with a tween uses its first endpoint.
 func writeReducedMotionFrames(css *bytes.Buffer, hash string, frames []Frame, total int, hidden, visible string) {
 	css.WriteString("@media(prefers-reduced-motion:reduce){")
 	start := 0
 	for i := 0; i < len(frames); {
-		j := i + 1
-		duration := frames[i].DurationMS
-		if frames[i].TweenSample {
-			for j < len(frames) && frames[j].TweenSample {
+		board := i
+		for board+1 < len(frames) && frames[board].TweenSample {
+			board++
+		}
+		end := board + 1
+		for end < len(frames) && frames[end].TweenSample {
+			end++
+		}
+		duration := 0
+		for j := i; j < end; j++ {
+			duration += frames[j].DurationMS
+			if j != board {
 				fmt.Fprintf(css, "@keyframes d2Transition-%s-%d{0%%,100%%%s}", hash, j, hidden)
-				duration += frames[j].DurationMS
-				j++
 			}
 		}
-		var end frameStart
-		if j < len(frames) {
-			end = frames[j].start
+		var to frameStart
+		if end < len(frames) {
+			to = frames[end].start
 		}
-		writeFrameKeyframes(css, "d2Transition", hash, i, start, duration, total, frames[i].start, end, hidden, visible)
+		writeFrameKeyframes(css, "d2Transition", hash, board, start, duration, total, frames[i].start, to, hidden, visible)
 		start += duration
-		i = j
+		i = end
 	}
 	css.WriteByte('}')
 }

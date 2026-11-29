@@ -108,7 +108,7 @@ func tableRow(writer *objectWriter, shape d2target.Shape, box *geo.Box, nameText
 
 }
 
-func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Shape, border d2target.ShapeBorder, inlineTheme *d2themes.Theme) {
+func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Shape, border d2target.ShapeBorder, inlineTheme *d2themes.Theme, defined map[string]struct{}) {
 	rectEl := d2themes.NewThemableElement("rect", inlineTheme)
 	rectEl.X = float64(targetShape.Pos.X)
 	rectEl.Y = float64(targetShape.Pos.Y)
@@ -166,7 +166,7 @@ func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Sh
 		lineEl := d2themes.NewThemableElement("line", inlineTheme)
 		lineEl.X1, lineEl.Y1 = rowBox.TopLeft.X+inset, y
 		lineEl.X2, lineEl.Y2 = rowBox.TopLeft.X+rowBox.Width-inset, y
-		lineEl.Stroke = targetShape.Fill
+		lineEl.Stroke = paintInBox(writer, defined, targetShape.Fill, box.TopLeft.X, box.TopLeft.Y, targetShape.Width, targetShape.Height)
 		lineEl.Style = "stroke-width:2"
 		writer.element(lineEl)
 		if last {

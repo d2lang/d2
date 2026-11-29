@@ -2,8 +2,6 @@ package d2ir
 
 import (
 	"image/color"
-	"math"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -79,12 +77,12 @@ func newTweenGradient(start, end string, inherited bool) (tweenValue, bool) {
 		return nil, false
 	}
 	to, err := d2color.ParseGradient(end)
-	if err != nil || len(from.ColorStops) != len(to.ColorStops) || !sameGradientGeometry(from, to) {
+	if err != nil || len(from.ColorStops) != len(to.ColorStops) || !from.SameGeometry(to) || from.SameVisibleStops(to) {
 		return nil, false
 	}
 	first, okFrom := resolveTweenStops(from)
 	last, okTo := resolveTweenStops(to)
-	if !okFrom || !okTo || slices.Equal(first, last) {
+	if !okFrom || !okTo {
 		return nil, false
 	}
 	g := tweenGradient{start: start, end: end, kind: to.Type, direction: to.Direction, from: first, to: last}
@@ -108,36 +106,6 @@ func resolveTweenStops(gradient d2color.Gradient) ([]tweenStop, bool) {
 		stops[i] = tweenStop{color: paint, offset: offset}
 	}
 	return stops, true
-}
-
-func sameGradientGeometry(from, to d2color.Gradient) bool {
-	if from.Type != to.Type {
-		return false
-	}
-	if from.Type == "radial" {
-		// Both SVG and raster use the same centered radial gradient for all
-		// three supported spellings (implicit, circle, ellipse).
-		return true
-	}
-	ax, ay, bx, by, err := d2color.LinearGradientVector(from.Direction)
-	if err != nil {
-		return false
-	}
-	cx, cy, dx, dy, err := d2color.LinearGradientVector(to.Direction)
-	if err != nil {
-		return false
-	}
-	// Translating the line perpendicular to its direction leaves the paint
-	// unchanged (e.g. the implicit downward gradient and "to bottom").
-	vx, vy := bx-ax, by-ay
-	const epsilon = 1e-12
-	// A numeric diagonal and a corner keyword coincide only in a square.
-	// The target paint box is not known until layout.
-	if math.Abs(vx*vy) > epsilon && strings.HasSuffix(from.Direction, "deg") != strings.HasSuffix(to.Direction, "deg") {
-		return false
-	}
-	return math.Abs(vx-(dx-cx)) < epsilon && math.Abs(vy-(dy-cy)) < epsilon &&
-		math.Abs(vx*(ax-cx)+vy*(ay-cy)) < epsilon
 }
 
 func (g tweenGradient) at(fraction float64) string {

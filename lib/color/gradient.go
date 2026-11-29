@@ -54,6 +54,64 @@ func (stop ColorStop) AuthoredOffset(index, total int) (float64, error) {
 	return value / divisor, nil
 }
 
+// SameGeometry reports whether the gradients have identical geometry in any paint box.
+func (from Gradient) SameGeometry(to Gradient) bool {
+	if from.Type != to.Type {
+		return false
+	}
+	if from.Type == "radial" {
+		// Both SVG and raster use the same centered radial gradient for all
+		// three supported spellings (implicit, circle, ellipse).
+		return true
+	}
+	ax, ay, bx, by, err := LinearGradientVector(from.Direction)
+	if err != nil {
+		return false
+	}
+	cx, cy, dx, dy, err := LinearGradientVector(to.Direction)
+	if err != nil {
+		return false
+	}
+	// Translating the line perpendicular to its direction leaves the paint
+	// unchanged (e.g. the implicit downward gradient and "to bottom").
+	vx, vy := bx-ax, by-ay
+	const epsilon = 1e-12
+	// A numeric diagonal and a corner keyword coincide only in a square.
+	// The target paint box is not known until layout.
+	if math.Abs(vx*vy) > epsilon && strings.HasSuffix(from.Direction, "deg") != strings.HasSuffix(to.Direction, "deg") {
+		return false
+	}
+	return math.Abs(vx-(dx-cx)) < epsilon && math.Abs(vy-(dy-cy)) < epsilon &&
+		math.Abs(vx*(ax-cx)+vy*(ay-cy)) < epsilon
+}
+
+// SameVisibleStops tests whether straight-line interpolation of the stops can
+// change the paint. A stop hidden behind a previous stop or a box boundary
+// throughout the transition keeps its rendered offset.
+func (g Gradient) SameVisibleStops(other Gradient) bool {
+	if len(g.ColorStops) != len(other.ColorStops) {
+		return false
+	}
+	previous := 0.0
+	for i, a := range g.ColorStops {
+		b := other.ColorStops[i]
+		if a.Color != b.Color {
+			ac, okA := ParseRGBA(a.Color)
+			bc, okB := ParseRGBA(b.Color)
+			if !okA || !okB || ac != bc {
+				return false
+			}
+		}
+		ax, errA := a.Offset(i, len(g.ColorStops), previous)
+		bx, errB := b.Offset(i, len(other.ColorStops), previous)
+		if errA != nil || errB != nil || ax != bx {
+			return false
+		}
+		previous = ax
+	}
+	return true
+}
+
 func ParseGradient(cssGradient string) (Gradient, error) {
 	cssGradient = strings.TrimSpace(cssGradient)
 

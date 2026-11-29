@@ -154,6 +154,8 @@ type Scalar struct {
 	globPattern *interpolatedGlobPattern
 	parent      Node
 	Value       d2ast.Scalar `json:"value"`
+	// BoardLinkSource retains the spelling before resolution against a declaration or import.
+	BoardLinkSource string `json:"-"`
 	// TweenOffset retains precision lost when formatting a numeric sample for
 	// text. Continuous paint properties can use it for the unrounded value.
 	TweenOffset float64 `json:"-"`
@@ -1083,12 +1085,13 @@ func (er *EdgeReference) Primary() bool {
 }
 
 type RefContext struct {
-	order    fieldOrder  // Original key position, including its lazy glob applications.
-	Edge     *d2ast.Edge `json:"edge"`
-	Key      *d2ast.Key  `json:"key"`
-	Scope    *d2ast.Map  `json:"-"`
-	ScopeMap *Map        `json:"-"`
-	ScopeAST *d2ast.Map  `json:"-"`
+	importedPlaybackRoot bool
+	order                fieldOrder  // Original key position, including its lazy glob applications.
+	Edge                 *d2ast.Edge `json:"edge"`
+	Key                  *d2ast.Key  `json:"key"`
+	Scope                *d2ast.Map  `json:"-"`
+	ScopeMap             *Map        `json:"-"`
+	ScopeAST             *d2ast.Map  `json:"-"`
 }
 
 func (rc *RefContext) Copy() *RefContext {

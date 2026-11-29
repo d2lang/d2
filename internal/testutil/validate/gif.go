@@ -3,6 +3,7 @@ package validate
 import (
 	"bytes"
 	"fmt"
+	"image"
 	"image/gif"
 
 	// The public GIF and PPTX compatibility helpers historically register
@@ -32,15 +33,10 @@ func GIF(gifBytes []byte, nFrames int, intervalMS int) error {
 	}
 
 	interval := intervalMS / 10
-	width, height := anim.Config.Width, anim.Config.Height
+	canvas := image.Rect(0, 0, anim.Config.Width, anim.Config.Height)
 	for i, frame := range anim.Image {
-		w := frame.Bounds().Dx()
-		if w != width {
-			return fmt.Errorf("expected all frames to have the same width=%d, got=%d at frame=%d", width, w, i)
-		}
-		h := frame.Bounds().Dy()
-		if h != height {
-			return fmt.Errorf("expected all frames to have the same height=%d, got=%d at frame=%d", height, h, i)
+		if frame.Bounds().Empty() || !frame.Bounds().In(canvas) || (i == 0 && frame.Bounds() != canvas) {
+			return fmt.Errorf("frame %d bounds %v do not cover a valid part of the logical GIF canvas %v", i, frame.Bounds(), canvas)
 		}
 		if anim.Delay[i] != interval {
 			return fmt.Errorf("expected interval between frames to be %d, got=%d at frame=%d", interval, anim.Delay[i], i)

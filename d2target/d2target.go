@@ -1074,7 +1074,19 @@ func (c *Connection) ResolveGradientAngles() {
 		c.Stroke = color.GradientForBox(c.Stroke, box.Width, box.Height)
 	}
 	lw, lh := float64(c.LabelWidth), float64(c.LabelHeight)
-	c.Color, c.Fill = color.GradientForBox(c.Color, lw, lh), color.GradientForBox(c.Fill, lw, lh)
+	c.Color = color.GradientForBox(c.Color, lw, lh)
+	_, _, width, height := c.LabelFillBounds(0, 0)
+	c.Fill = color.GradientForBox(c.Fill, width, height)
+}
+
+// LabelFillBounds returns the painted background of the connection label.
+// Plain captions have a padded rounded rectangle. Markdown paints its viewport.
+func (c *Connection) LabelFillBounds(x, y float64) (left, top, width, height float64) {
+	width, height = float64(c.LabelWidth), float64(c.LabelHeight)
+	if c.Language == "" {
+		return x - 4, y - 3, width + 8, height + 6
+	}
+	return x, y, width, height
 }
 
 func (s Shape) RenderedStrokeWidth() float64 {

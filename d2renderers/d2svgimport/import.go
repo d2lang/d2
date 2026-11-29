@@ -155,6 +155,9 @@ func ImportNodeWithOptions(ctx context.Context, source string, data []byte, limi
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if importer.hasVisibilityAnimation && !posterHasArtwork(node) {
+		return nil, importer.errorf("the animated SVG has no visible static artwork; give its base shape a visible opacity, display or visibility for raster export")
+	}
 	if err := validateImportedBounds(ctx, node, viewport.transform); err != nil {
 		if contextErr := ctx.Err(); contextErr != nil {
 			return nil, contextErr
@@ -183,6 +186,24 @@ func ImportNodeWithOptions(ctx context.Context, source string, data []byte, limi
 			DecodedRasterBytes:   importer.rasterDecodedBytes,
 		},
 	}, nil
+}
+
+// The scene already incorporates inherited opacity, display and visibility.
+// Only diagnose a known invisible visibility animation, not arbitrary clips or
+// intentionally empty static images.
+func posterHasArtwork(node *d2scene.Node) bool {
+	if node == nil || node.Opacity == 0 {
+		return false
+	}
+	if node.Primitive != nil {
+		return true
+	}
+	for _, child := range node.Children {
+		if posterHasArtwork(child) {
+			return true
+		}
+	}
+	return false
 }
 
 // Validate composed primitive, clip and mask bounds without recursing into
@@ -345,17 +366,18 @@ type svgElement struct {
 }
 
 type svgImporter struct {
-	ctx              context.Context
-	source           string
-	limits           Limits
-	ids              map[string]*svgElement
-	assets           map[d2scene.AssetID]d2scene.Asset
-	stylesheetRules  []stylesheetRule
-	elementNamespace string
-	namespaceSet     bool
-	buildingMask     bool
-	textFonts        *svgTextFonts
-	shapedRunes      int
+	hasVisibilityAnimation bool
+	ctx                    context.Context
+	source                 string
+	limits                 Limits
+	ids                    map[string]*svgElement
+	assets                 map[d2scene.AssetID]d2scene.Asset
+	stylesheetRules        []stylesheetRule
+	elementNamespace       string
+	namespaceSet           bool
+	buildingMask           bool
+	textFonts              *svgTextFonts
+	shapedRunes            int
 
 	declaredIDs        int
 	parsedElements     int

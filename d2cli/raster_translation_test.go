@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"image"
-	"image/gif"
 	"math"
 	"testing"
 
@@ -57,7 +56,7 @@ func TestRasterInterpolationOfSparseSubpixelMotion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	film, err := gif.DecodeAll(bytes.NewReader(data))
+	film, err := decodeDisplayedGIF(bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}

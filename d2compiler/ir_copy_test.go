@@ -253,7 +253,7 @@ func compileIRCopyOracle(ast *d2ast.Map, m *d2ir.Map) (*d2graph.Graph, error) {
 	if len(c.err.Errors) > 0 {
 		return nil, c.err
 	}
-	c.validateBoardLinks(g)
+	c.validateBoardLinks(g, g, "")
 	if len(c.err.Errors) > 0 {
 		return nil, c.err
 	}

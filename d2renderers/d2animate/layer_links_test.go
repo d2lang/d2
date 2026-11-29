@@ -70,7 +70,7 @@ func TestLayerLinksUnchangedOnUnsupportedMarkup(t *testing.T) {
 		`<g><a href="root.layers.x" target="_blank"><g class="YQ=="/></a></g>`,
 		`<g><a href="root.layers.x" xlink:href="root.layers.x"><g class="YQ=="></a>`,
 	} {
-		if got := findLayerLinks([]byte(input), targets); len(got) != 0 {
+		if got := findLayerLinks([]byte(input), targets, nil); len(got) != 0 {
 			t.Errorf("matched unexpected anchors: %v", got)
 		}
 	}
@@ -80,7 +80,7 @@ func TestLayerLinksInCustomGroupWrappers(t *testing.T) {
 	const href = "root.layers.x"
 	open := svg.OpenElement("a", svg.HrefAttributes(href)...)
 	frame := []byte(`<svg><g transform="scale(2)"><g>` + open + `<clipPath><g/></clipPath><g class="YQ=="></g><g class="YQ=="/></a></g></g></svg>`)
-	matches := findLayerLinks(frame, map[shapeAnchor]int{{open, "YQ=="}: 1})
+	matches := findLayerLinks(frame, map[shapeAnchor]int{{open, "YQ=="}: 1}, nil)
 	if len(matches) != 1 || matches[0].route != 1 || string(frame[matches[0].start:matches[0].end]) != open {
 		t.Fatalf("custom group wrapper lost its native shape anchor: %v", matches)
 	}
@@ -186,5 +186,31 @@ func TestLinksWithoutCamerasSelectOnlyIncludedBoards(t *testing.T) {
 	}
 	if bytes.Contains(out, []byte("<filter")) || !bytes.Contains(out, []byte(`:target~g>.d2Ink-`)) {
 		t.Fatal("instant board links should select the destination's exact step ink")
+	}
+}
+
+func TestAnimatedConnectionNavigatesFromItsOwnLabel(t *testing.T) {
+	const href = "root.steps.next"
+	open := svg.OpenElement("a", svg.HrefAttributes(href)...)
+	step := &d2target.Diagram{Name: "next"}
+	root := &d2target.Diagram{
+		Steps:       []*d2target.Diagram{step},
+		Connections: []d2target.Connection{{ID: "e", Link: href}, {ID: "file", Link: "README"}},
+	}
+	links := layerLinks(NewLayerNavigation(root, nil), []Frame{{Diagram: root}, {Diagram: step}}, 300)
+	if len(links) != 1 || links[0].from != 0 || links[0].to != 1 || !links[0].connection {
+		t.Fatalf("connection routes = %v", links)
+	}
+	decoy := open + `<text>other</text></a>`
+	file := svg.OpenElement("a", svg.HrefAttributes("README")...) + `<text>readme</text></a>`
+	edge := `<g class="ZQ=="><path/><g opacity="0.7">` + open + `<text>next</text></a></g></g>`
+	frames := [][]byte{[]byte(`<g><g>` + decoy + `</g>` + edge + `<g class="ZmlsZQ==">` + file + `</g></g>`), []byte(`<g/>`)}
+	out, active := bindLayerLinks(frames, links, "test")
+	var targets bytes.Buffer
+	writeLayerTargets(&targets, "test", active)
+	if len(active) != 1 || !strings.Contains(string(out[0]), `href="#d2-layer-link-test-0"><text>next`) ||
+		!bytes.Contains(targets.Bytes(), []byte(`id="d2-layer-link-test-0"`)) ||
+		!bytes.Contains(out[0], []byte(decoy)) || !bytes.Contains(out[0], []byte(file)) {
+		t.Fatalf("targets=%s; frame=%s", targets.String(), out[0])
 	}
 }

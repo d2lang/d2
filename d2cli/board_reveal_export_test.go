@@ -2,7 +2,6 @@ package d2cli
 
 import (
 	"bytes"
-	"image/gif"
 	"testing"
 )
 
@@ -22,7 +21,7 @@ steps: {append: {a -> b: Details {link: https://example.com/details; tooltip: Mo
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := gif.DecodeAll(bytes.NewReader(raw))
+	result, err := decodeDisplayedGIF(bytes.NewReader(raw))
 	if err != nil || len(result.Image) < 3 {
 		t.Fatalf("expected an animated GIF: %v", err)
 	}

@@ -41,6 +41,7 @@ import (
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
 	"github.com/d2lang/d2/lib/svg"
+	"github.com/d2lang/d2/lib/svgposter"
 	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/d2/lib/version"
 )
@@ -285,10 +286,10 @@ func RenderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 	if UsesDefaultStylesheet() && theme != nil {
 		themes = []d2themes.Theme{*theme}
 	}
-	return renderLegend(buf, diagram, diagramHash, theme, themes)
+	return renderLegend(buf, diagram, diagramHash, theme, themes, make(map[string]struct{}))
 }
 
-func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash string, theme *d2themes.Theme, shareThemes []d2themes.Theme) error {
+func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash string, theme *d2themes.Theme, shareThemes []d2themes.Theme, defined map[string]struct{}) error {
 	if !hasLegend(diagram) {
 		return nil
 	}
@@ -356,7 +357,7 @@ func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 		if s.Label == "" {
 			continue
 		}
-		shapeIcon, err := renderLegendShapeIcon(s, iconX, currentY, diagramHash, theme, shareThemes)
+		shapeIcon, err := renderLegendShapeIcon(s, iconX, currentY, diagramHash, theme, shareThemes, defined)
 		if err != nil {
 			return err
 		}
@@ -383,7 +384,7 @@ func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 		if c.Label == "" {
 			continue
 		}
-		connIcon, err := renderLegendConnectionIcon(c, iconX, currentY+LEGEND_ICON_SIZE/2, theme)
+		connIcon, err := renderLegendConnectionIcon(c, iconX, currentY+LEGEND_ICON_SIZE/2, theme, defined)
 		if err != nil {
 			return err
 		}
@@ -393,7 +394,7 @@ func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 	return nil
 }
 
-func renderLegendShapeIcon(s d2target.Shape, x, y int, diagramHash string, theme *d2themes.Theme, shareThemes []d2themes.Theme) (string, error) {
+func renderLegendShapeIcon(s d2target.Shape, x, y int, diagramHash string, theme *d2themes.Theme, shareThemes []d2themes.Theme, defined map[string]struct{}) (string, error) {
 	iconShape := s
 	iconShape.MotionOffset = nil
 	const sizeFactor = 5
@@ -415,7 +416,11 @@ func renderLegendShapeIcon(s d2target.Shape, x, y int, diagramHash string, theme
 		}
 	}
 	writer := &objectWriter{buf: buf, sharedStrokeThemes: shareThemes}
-	_, err := drawShape(writer, appendixBuf, diagramHash, diagramHash, iconShape, border, false, theme, newMarkdownRenderer(nil, nil, theme))
+	// A legend icon is square, even if a diagram shape uses the same gradient on a rectangle.
+	defineShapeGradients(writer, iconShape, defined)
+	markdown := newMarkdownRenderer(nil, nil, theme)
+	markdown.defined = defined
+	_, err := drawShape(writer, appendixBuf, diagramHash, diagramHash, iconShape, border, false, theme, markdown)
 	if err != nil {
 		return "", err
 	}
@@ -427,7 +432,7 @@ func renderLegendShapeIcon(s d2target.Shape, x, y int, diagramHash string, theme
 	return finalBuf.String(), nil
 }
 
-func renderLegendConnectionIcon(c d2target.Connection, x, y int, theme *d2themes.Theme) (string, error) {
+func renderLegendConnectionIcon(c d2target.Connection, x, y int, theme *d2themes.Theme, defined map[string]struct{}) (string, error) {
 	finalBuf := &bytes.Buffer{}
 
 	buf := &bytes.Buffer{}
@@ -459,7 +464,6 @@ func renderLegendConnectionIcon(c d2target.Connection, x, y int, theme *d2themes
 
 	legendHash := fmt.Sprintf("legend-%s", hash(fmt.Sprintf("%s-%d-%d", c.ID, x, y), 10))
 
-	defined := make(map[string]struct{})
 	idToShape := make(map[string]d2target.Shape)
 
 	fmt.Fprintf(finalBuf, `<g transform="translate(%d, %d) scale(%s)">`,
@@ -1025,8 +1029,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 			if connection.Fill != color.Empty {
 				rectEl := d2themes.NewThemableElement("rect", inlineTheme)
 				rectEl.Rx = 10
-				rectEl.X, rectEl.Y = labelTL.X-4, labelTL.Y-3
-				rectEl.Width, rectEl.Height = float64(connection.LabelWidth)+8, float64(connection.LabelHeight)+6
+				rectEl.X, rectEl.Y, rectEl.Width, rectEl.Height = connection.LabelFillBounds(labelTL.X, labelTL.Y)
 				rectEl.Fill = connection.Fill
 				writer.element(rectEl)
 			}
@@ -1044,7 +1047,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 			} else {
 				textEl.Fill = connection.GetFontColor()
 				if strings.Contains(connection.Label, "\n") {
-					textEl.Fill = markdown.labelPaint(writer, textEl.Fill, labelTL.X, labelTL.Y, connection.LabelWidth, connection.LabelHeight)
+					textEl.Fill = paintInBox(writer, markdown.defined, textEl.Fill, labelTL.X, labelTL.Y, connection.LabelWidth, connection.LabelHeight)
 				}
 			}
 
@@ -1125,7 +1128,7 @@ func writeCode(writer *objectWriter, text d2target.Text, tl *geo.Point, frame *d
 	textClass := "text-mono"
 	var fill string
 	if text.CodeFontColor {
-		paint := markdown.fillPaint(markdown.labelPaint(writer, text.Color, 0, 0, text.LabelWidth, text.LabelHeight))
+		paint := markdown.fillPaint(paintInBox(writer, markdown.defined, text.Color, 0, 0, text.LabelWidth, text.LabelHeight))
 		if paint.Class != "" {
 			textClass += " " + paint.Class
 		}
@@ -1246,6 +1249,22 @@ func drawOval(writer *objectWriter, tl *geo.Point, width, height float64, fill, 
 		el.Ry -= d2target.INNER_BORDER_OFFSET
 		el.FillPattern = ""
 		writer.element(el)
+	}
+}
+
+func defineShapeGradients(writer io.Writer, shape d2target.Shape, defined map[string]struct{}) {
+	shape.ResolveGradientAngles()
+	defineGradientPaint(writer, shape.Fill, defined)
+	defineGradientPaint(writer, shape.Stroke, defined)
+	defineGradientPaint(writer, shape.Color, defined)
+	defineGradientPaint(writer, shape.LabelFill, defined)
+}
+
+func defineGradientPaint(writer io.Writer, paint string, defined map[string]struct{}) {
+	if color.IsGradient(paint) {
+		if gradient, err := color.ParseGradient(paint); err == nil {
+			defineGradient(writer, gradient, defined)
+		}
 	}
 }
 
@@ -1529,9 +1548,9 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 				return "", err
 			}
 		} else if isClass {
-			drawClass(writer, resourceHash, targetShape, borders[0], inlineTheme)
+			drawClass(writer, resourceHash, targetShape, borders[0], inlineTheme, markdown.defined)
 		} else {
-			drawTable(writer, resourceHash, targetShape, borders[0], inlineTheme)
+			drawTable(writer, resourceHash, targetShape, borders[0], inlineTheme, markdown.defined)
 		}
 		err := addAppendixItems(appendixWriter, diagramHash, targetShape, s, markdown)
 		if err != nil {
@@ -1792,7 +1811,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 			textEl.Y = labelTL.Y + float64(targetShape.FontSize)
 			textEl.Fill = targetShape.GetFontColor()
 			if strings.Contains(targetShape.Label, "\n") {
-				textEl.Fill = markdown.labelPaint(writer, textEl.Fill, labelTL.X, labelTL.Y, targetShape.LabelWidth, targetShape.LabelHeight)
+				textEl.Fill = paintInBox(writer, markdown.defined, textEl.Fill, labelTL.X, labelTL.Y, targetShape.LabelWidth, targetShape.LabelHeight)
 			}
 			textEl.ClassName = fontClass
 			textEl.Style = fmt.Sprintf("text-anchor:%s;font-size:%vpx", "middle", targetShape.FontSize)
@@ -2350,19 +2369,11 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	}
 
 	defined := make(map[string]struct{})
-	definePaint := func(paint string) {
-		if color.IsGradient(paint) {
-			gradient, _ := color.ParseGradient(paint) // validated above
-			defineGradient(writer, gradient, defined)
-		}
-	}
+	definePaint := func(paint string) { defineGradientPaint(writer, paint, defined) }
 	definePaint(diagram.Root.Fill)
 	definePaint(diagram.Root.Stroke)
 	for _, shape := range diagram.Shapes {
-		shape.ResolveGradientAngles()
-		definePaint(shape.Fill)
-		definePaint(shape.Stroke)
-		definePaint(shape.Color)
+		defineShapeGradients(writer, shape, defined)
 	}
 	for _, connection := range diagram.Connections {
 		connection.ResolveGradientAngles()
@@ -2500,7 +2511,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 
 	if hasLegend(diagram) {
 		legendBuf := &bytes.Buffer{}
-		err := renderLegend(legendBuf, diagram, diagramHash, inlineTheme, writer.sharedStrokeThemes)
+		err := renderLegend(legendBuf, diagram, diagramHash, inlineTheme, writer.sharedStrokeThemes, defined)
 		if err != nil {
 			return nil, err
 		}
@@ -2744,7 +2755,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 		tag,
 		fitToScreenWrapperClosing,
 	)
-	return []byte(docRendered), nil
+	return svgposter.Images(ctx, []byte(docRendered), 512<<20)
 }
 
 // WriteAnimationStyles embeds the font faces and theme rules used by a complete

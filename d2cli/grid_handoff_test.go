@@ -3,7 +3,6 @@ package d2cli
 import (
 	"bytes"
 	"image"
-	"image/gif"
 	"testing"
 )
 
@@ -29,7 +28,7 @@ steps: {promote: {a: null; b: pg-09 {class: writer}; anchor -> b}}`
 				}
 				return
 			}
-			g, err := gif.DecodeAll(bytes.NewReader(out))
+			g, err := decodeDisplayedGIF(bytes.NewReader(out))
 			if err != nil {
 				t.Fatal(err)
 			}

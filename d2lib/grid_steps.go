@@ -180,7 +180,7 @@ func planStructuralTransition(prev, next *d2target.Diagram, prevGraph, nextGraph
 func sameBoardCanvas(prev, next *d2target.Diagram) bool {
 	root := prev.Root
 	root.Label = next.Root.Label
-	return reflect.DeepEqual(root, next.Root) && reflect.DeepEqual(prev.Legend, next.Legend) &&
+	return sameSurvivingShape(&root, &next.Root) && reflect.DeepEqual(prev.Legend, next.Legend) &&
 		reflect.DeepEqual(prev.FontFamily, next.FontFamily) && reflect.DeepEqual(prev.MonoFontFamily, next.MonoFontFamily)
 }
 

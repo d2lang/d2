@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"image"
 	"image/color"
-	"image/gif"
 	"math"
 	"strings"
 	"testing"
@@ -26,7 +25,7 @@ layers: {
 	if err != nil {
 		t.Fatal(err)
 	}
-	animation, err := gif.DecodeAll(bytes.NewReader(encoded))
+	animation, err := decodeDisplayedGIF(bytes.NewReader(encoded))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +146,7 @@ layers: {
 		if err != nil {
 			t.Fatal(err)
 		}
-		animation, err := gif.DecodeAll(bytes.NewReader(encoded))
+		animation, err := decodeDisplayedGIF(bytes.NewReader(encoded))
 		if err != nil {
 			t.Fatal(err)
 		}

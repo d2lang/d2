@@ -3,7 +3,6 @@ package d2cli
 import (
 	"bytes"
 	"image"
-	"image/gif"
 	"regexp"
 	"slices"
 	"testing"
@@ -35,7 +34,7 @@ func checkGridGIFStationaryCell(t *testing.T, source string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := gif.DecodeAll(bytes.NewReader(out))
+	g, err := decodeDisplayedGIF(bytes.NewReader(out))
 	if err != nil {
 		t.Fatal(err)
 	}
