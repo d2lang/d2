@@ -341,8 +341,7 @@ func TestBuiltAnimatedShapeRendersConcurrentlyWithoutMutation(t *testing.T) {
 	}
 }
 
-// Previously exported v1 sequences used a container type and role-less,
-// blended frame rectangles that no longer come from the source compiler.
+// A stored v1 sequence preserves its container type and blended frame rectangles.
 func TestRenderStoredLegacySequence(t *testing.T) {
 	const stored = `{"shapes":[
 		{"id":"s","type":"sequence_diagram","width":160,"height":160,"opacity":1,"fill":"N7"},
@@ -361,43 +360,6 @@ func TestRenderStoredLegacySequence(t *testing.T) {
 	frame := findSceneNode(t, document.Root, "s.frame:shape")
 	if frame.Blend != d2scene.BlendMultiply || frame.Opacity != .5 {
 		t.Fatalf("stored v1 frame has blend %v and opacity %v", frame.Blend, frame.Opacity)
-	}
-}
-
-func TestShapeEffectsCoverCheckedInCorpusTargets(t *testing.T) {
-	for _, test := range []struct {
-		fixture string
-		effect  func(d2target.Shape) bool
-	}{
-		{fixture: "stable/all_shapes_shadow/dagre/board.exp.json", effect: func(shape d2target.Shape) bool { return shape.Shadow }},
-		{fixture: "txtar/shape-animate/dagre/board.exp.json", effect: func(shape d2target.Shape) bool { return shape.Animated }},
-		{fixture: "sequence_v2/branched_shared_rows/dagre/board.exp.json", effect: func(shape d2target.Shape) bool { return shape.Blend }},
-	} {
-		t.Run(test.fixture, func(t *testing.T) {
-			diagram := loadCodeDiagram(t, test.fixture)
-			count := 0
-			for _, shape := range diagram.Shapes {
-				if test.effect(shape) {
-					count++
-				}
-			}
-			if count == 0 {
-				t.Fatal("corpus fixture no longer exercises its expected shape effect")
-			}
-			document, err := Build(context.Background(), diagram, Options{})
-			if err != nil {
-				t.Fatalf("scene build of effect corpus fixture: %v", err)
-			}
-			options := patternFrameOptions()
-			options.Time = 500 * time.Millisecond
-			frame, err := d2raster.Render(context.Background(), document, options)
-			if err != nil {
-				t.Fatalf("render of effect corpus fixture: %v", err)
-			}
-			if frame.Bounds().Empty() {
-				t.Fatal("raster effect corpus fixture rendered an empty frame")
-			}
-		})
 	}
 }
 

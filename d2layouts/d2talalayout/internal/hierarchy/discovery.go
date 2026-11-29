@@ -42,6 +42,7 @@ func countHierarchyStructuralEdges(node *layoutgraph.Node) int {
 // Discovery controls the optional promotion of split-and-rejoin workflows
 // when their enclosing scope specifies a direction.
 type Discovery struct {
+	LatestRanks            bool
 	SkipDirectedSplitJoins bool
 	UsedDirectedSplitJoin  bool
 }
@@ -216,19 +217,28 @@ func (d *Discovery) build(ctx context.Context, g *layoutgraph.Graph, force bool,
 		return nil, nil
 	}
 
-	hierarchy := layoutgraph.NewHierarchy()
-	dag, err := makeSimpleDAG(ctx, g)
-	if err != nil {
-		return nil, err
-	}
-	ranks, err := rankDAG(ctx, dag)
-	if err != nil {
-		return nil, err
-	}
-	hierarchy.ReplaceLevels(mapDAGToGraphLevels(g, ranks.nodeToLevel))
-	hierarchy.LevelCount = ranks.levelCount
-	if force || d.isValid(hierarchy, g, edgeAbductions, sourceCount, sinkCount) {
-		return hierarchy, nil
+	// Entry-aware feedback can make an automatic component taller than its
+	// admissible aspect ratio. Also try the degree-based ordering in that
+	// case so a usable hierarchy is not lost to ordinary free placement.
+	for _, degreeOnly := range []bool{false, true} {
+		order := feedbackOrder{degreeOnly: degreeOnly}
+		dag, err := order.makeSimpleDAG(ctx, g)
+		if err != nil {
+			return nil, err
+		}
+		ranks, err := rankDAGForPlacement(ctx, dag, d.LatestRanks)
+		if err != nil {
+			return nil, err
+		}
+		h := layoutgraph.NewHierarchy()
+		h.ReplaceLevels(mapDAGToGraphLevels(g, ranks.nodeToLevel))
+		h.LevelCount = ranks.levelCount
+		if force || d.isValid(h, g, edgeAbductions, sourceCount, sinkCount) {
+			return h, nil
+		}
+		if !order.boundaryTie {
+			break
+		}
 	}
 
 	return nil, nil
@@ -484,9 +494,14 @@ func is1N1(h *layoutgraph.Hierarchy, edgeAbductions []*layoutgraph.EdgeAbduction
 	return true
 }
 
+type feedbackOrder struct {
+	degreeOnly  bool
+	boundaryTie bool
+}
+
 // makeSimpleDAG preserves the directed component order and gives every
 // non-loop authored edge one unit of rank weight, including neutral edges.
-func makeSimpleDAG(ctx context.Context, g *layoutgraph.Graph) (*layoutgraph.Graph, error) {
+func (order *feedbackOrder) makeSimpleDAG(ctx context.Context, g *layoutgraph.Graph) (*layoutgraph.Graph, error) {
 	guard, err := limits.NewWorkGuard(ctx, "MakeSimpleDAG", limits.MaxEngineWorkUnits)
 	if err != nil {
 		return nil, err
@@ -522,7 +537,7 @@ func makeSimpleDAG(ctx context.Context, g *layoutgraph.Graph) (*layoutgraph.Grap
 		}
 	}
 
-	cycleEdges, err := findCycleEdges(ctx, dag)
+	cycleEdges, err := order.findCycleEdges(ctx, dag)
 	if err != nil {
 		return nil, err
 	}
@@ -639,15 +654,15 @@ func topologicalOrder(dag *layoutgraph.Graph, guard *limits.WorkGuard) (map[*lay
 // findCycleEdges selects feedback edges within each strongly connected
 // component of the directed graph. Inter-component arrows retain their
 // original direction.
-func findCycleEdges(ctx context.Context, g *layoutgraph.Graph) (map[*layoutgraph.Edge]struct{}, error) {
+func (order *feedbackOrder) findCycleEdges(ctx context.Context, g *layoutgraph.Graph) (map[*layoutgraph.Edge]struct{}, error) {
 	guard, err := limits.NewWorkGuard(ctx, "FindCycleEdges", limits.MaxEngineWorkUnits)
 	if err != nil {
 		return nil, err
 	}
-	return findCycleEdgesGuarded(g, guard)
+	return order.findCycleEdgesGuarded(g, guard)
 }
 
-func findCycleEdgesGuarded(g *layoutgraph.Graph, guard *limits.WorkGuard) (map[*layoutgraph.Edge]struct{}, error) {
+func (order *feedbackOrder) findCycleEdgesGuarded(g *layoutgraph.Graph, guard *limits.WorkGuard) (map[*layoutgraph.Edge]struct{}, error) {
 	// Kosaraju's first pass records directed DFS finishing order. Use an
 	// explicit stack so graph depth does not consume the call stack.
 	type frame struct {
@@ -731,6 +746,7 @@ func findCycleEdgesGuarded(g *layoutgraph.Graph, guard *limits.WorkGuard) (map[*
 			}
 		}
 	}
+	boundaryFlow := make(map[*layoutgraph.Node]int)
 	for _, edge := range g.Edges {
 		if err := guard.Step(); err != nil {
 			return nil, err
@@ -738,6 +754,10 @@ func findCycleEdgesGuarded(g *layoutgraph.Graph, guard *limits.WorkGuard) (map[*
 		id := component[edge.From]
 		if id == component[edge.To] {
 			componentEdges[id] = append(componentEdges[id], edge)
+		} else if !order.degreeOnly {
+			from, to, _ := edge.DirectedEndpoints()
+			boundaryFlow[from]--
+			boundaryFlow[to]++
 		}
 	}
 	reverse := make(map[*layoutgraph.Edge]struct{})
@@ -746,7 +766,7 @@ func findCycleEdgesGuarded(g *layoutgraph.Graph, guard *limits.WorkGuard) (map[*
 			return nil, err
 		}
 		if len(edges) > 0 {
-			if err := markComponentFeedback(edges, reverse, guard); err != nil {
+			if err := order.markComponentFeedback(edges, boundaryFlow, reverse, guard); err != nil {
 				return nil, err
 			}
 		}
@@ -757,7 +777,7 @@ func findCycleEdgesGuarded(g *layoutgraph.Graph, guard *limits.WorkGuard) (map[*
 // markComponentFeedback applies the Eades feedback-arc heuristic: prune
 // sources and sinks, then choose the node with the largest outdegree minus
 // indegree and reverse its remaining incoming edges.
-func markComponentFeedback(componentEdges []*layoutgraph.Edge, reverse map[*layoutgraph.Edge]struct{}, guard *limits.WorkGuard) error {
+func (order *feedbackOrder) markComponentFeedback(componentEdges []*layoutgraph.Edge, boundaryFlow map[*layoutgraph.Node]int, reverse map[*layoutgraph.Edge]struct{}, guard *limits.WorkGuard) error {
 	incomingEdges := make(map[*layoutgraph.Node]map[*layoutgraph.Edge]struct{})
 	outgoingEdges := make(map[*layoutgraph.Node]map[*layoutgraph.Edge]struct{})
 	addEdgeToSet := func(e *layoutgraph.Edge, n *layoutgraph.Node, set map[*layoutgraph.Node]map[*layoutgraph.Edge]struct{}) {
@@ -887,7 +907,7 @@ func markComponentFeedback(componentEdges []*layoutgraph.Edge, reverse map[*layo
 
 		if len(nodes) > 0 {
 			var maxNode *layoutgraph.Node
-			maxDiff := math.Inf(-1)
+			maxDiff := math.MinInt
 			for _, node := range nodeOrder {
 				if err := guard.Step(); err != nil {
 					return err
@@ -895,20 +915,18 @@ func markComponentFeedback(componentEdges []*layoutgraph.Edge, reverse map[*layo
 				if _, ok := nodes[node]; !ok {
 					continue
 				}
-				diff := float64(len(outgoingEdges[node]) - len(incomingEdges[node]))
+				diff := len(outgoingEdges[node]) - len(incomingEdges[node])
 				if diff > maxDiff {
 					maxDiff = diff
 					maxNode = node
 				} else if diff == maxDiff {
-					// prefer the node with more edges
-					nEdges := len(outgoingEdges[node]) + len(incomingEdges[node])
-					nMaxEdges := len(outgoingEdges[maxNode]) + len(incomingEdges[maxNode])
-					if nEdges > nMaxEdges {
-						maxDiff = diff
-						maxNode = node
-					} else if len(incomingEdges[node]) == len(incomingEdges[maxNode]) && node.ID < maxNode.ID {
-						// if edge count is the same, prefer the smaller ID
-						maxDiff = diff
+					// For equally costly feedback decisions, enter the cycle
+					// through a node with incoming flow from the rest of the DAG.
+					if boundaryFlow[node] != boundaryFlow[maxNode] {
+						order.boundaryTie = true
+					}
+					if boundaryFlow[node] > boundaryFlow[maxNode] ||
+						(boundaryFlow[node] == boundaryFlow[maxNode] && len(incomingEdges[node]) > len(incomingEdges[maxNode])) {
 						maxNode = node
 					}
 				}

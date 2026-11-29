@@ -1,7 +1,0 @@
-markdowntest.md derived and modified from
-https://github.com/mxstbr/markdown-test-file.
-
-Attribution:
-
-MIT License
-https://github.com/mxstbr/markdown-test-file/blob/master/LICENSE

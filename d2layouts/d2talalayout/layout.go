@@ -11,7 +11,6 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
-	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
 )
 
 const (
@@ -280,6 +279,8 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		return err
 	}
 	refineRoutes := supportsRouteRefinements(graph)
+	budget := hierarchyPlacementBudget(input.graph)
+	var pending seedResult
 	if best.graph != ordinary.graph {
 		selected := best
 		best, err = refineSeedResult(workCtx, selected, func() (seedResult, error) {
@@ -295,42 +296,40 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	} else {
 		// A fresh compact trial cannot reproduce a selected rigid-container
 		// arrangement and its preserved interior routes.
-		best, err = considerCompactHierarchy(workCtx, input, best)
+		var alternative *seedResult
+		if refineRoutes {
+			alternative = &pending
+		}
+		best, err = considerCompactHierarchy(workCtx, input, best, alternative, &budget)
 		if err != nil {
 			return err
 		}
 		if refineRoutes {
+			best, err = considerFlexibleRanks(workCtx, input, best, &budget)
+			if err != nil {
+				return err
+			}
 			best, err = considerLoopClearance(workCtx, input, best)
 			if err != nil {
 				return err
 			}
 		}
 	}
-	if err := orderEquivalentBranchSlots(workCtx, graph, best); err != nil {
+	best, err = considerNestedHierarchy(workCtx, graph, input, best, &budget)
+	if err != nil {
 		return err
 	}
-	if refineRoutes {
-		if err := refineSelectedRoutes(workCtx, best.graph); err != nil {
-			return err
-		}
+	best, err = considerParallelBands(workCtx, graph, input, best)
+	if err != nil {
+		return err
 	}
-	if graph.IsWholeLayout() {
-		tightenPinnedNear(graph, best)
-		clearPinnedFrameNeighbor(graph, best.graph)
-		clearIsolatedFrameDecoration(graph, best.graph)
-		clearCrowdedCaptions(graph, best.graph)
-		clearStepConnectorDecorations(graph, best.graph)
-		if refineRoutes && hasCompetingTreeCaptions(best.graph) && supportsTreeCaptionComparison(graph) {
-			if err := routing.RefineCrowdedTreeFace(workCtx, best.graph); err != nil {
-				return err
-			}
-			clearPackedTreeTile(graph, best.graph)
-		}
-		best, err = considerHandoffs(workCtx, graph, input, best)
-		if err != nil {
-			return err
-		}
-		best, err = considerCenteredBranches(workCtx, graph, input, best)
+
+	best, err = finishSelectedLayout(workCtx, graph, input, best, refineRoutes)
+	if err != nil {
+		return err
+	}
+	if pending.graph != nil {
+		best, err = compareRepairedCompactLayout(workCtx, graph, input, best, pending)
 		if err != nil {
 			return err
 		}

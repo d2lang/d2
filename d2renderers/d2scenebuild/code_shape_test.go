@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"image/color"
 	"math"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -19,10 +17,10 @@ import (
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 )
 
-func TestBuildCodeShapeMatchesCheckedInGoTarget(t *testing.T) {
+func TestBuildCodeShapeTokenGeometry(t *testing.T) {
 	t.Parallel()
 
-	diagram := loadCodeDiagram(t, "stable/code_snippet/dagre/board.exp.json")
+	diagram := sampleGoCodeDiagram()
 	before, err := json.Marshal(diagram)
 	if err != nil {
 		t.Fatal(err)
@@ -33,42 +31,42 @@ func TestBuildCodeShapeMatchesCheckedInGoTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(before, after) {
-		t.Fatal("code shape build mutated the checked-in target")
+		t.Fatal("code shape build mutated the input diagram")
 	}
 
-	node := mustFindCodeNode(t, document.Root, "hey")
-	if len(node.Children) != 36 {
-		t.Fatalf("code children = %d, want background + 35 visible Chroma tokens", len(node.Children))
+	node := mustFindCodeNode(t, document.Root, "snippet")
+	if len(node.Children) != 17 {
+		t.Fatalf("code children = %d, want background + 16 visible Chroma tokens", len(node.Children))
 	}
 	background, ok := node.Children[0].Primitive.(d2scene.Rect)
 	if !ok {
 		t.Fatalf("code background = %T, want Rect", node.Children[0].Primitive)
 	}
-	if node.Children[0].ID != "hey:code-background" || background.Box != (d2scene.Box{X: 0, Y: 166, Width: 755, Height: 203}) {
+	if node.Children[0].ID != "snippet:code-background" || background.Box != (d2scene.Box{X: 0, Y: 0, Width: 240, Height: 190}) {
 		t.Fatalf("code background = %q %+v", node.Children[0].ID, background.Box)
 	}
 	assertSolidCodeColor(t, background.Fill, color.NRGBA{R: 0xf7, G: 0xf7, B: 0xf7, A: 0xff})
 
-	comment := mustFindCodeNode(t, node, "hey:code-line:0:token:0").Primitive.(d2scene.TextRun)
-	if comment.Text != "// RegisterHash registers a function that returns a new instance of the given" ||
-		comment.Origin != (d2scene.Point{X: 8, Y: 190}) || comment.Anchor != d2scene.AnchorStart ||
+	comment := mustFindCodeNode(t, node, "snippet:code-line:0:token:0").Primitive.(d2scene.TextRun)
+	if comment.Text != "// compare" ||
+		comment.Origin != (d2scene.Point{X: 8, Y: 24}) || comment.Anchor != d2scene.AnchorStart ||
 		comment.Font.Family != "SourceCodePro" || comment.Font.Style != "regular" || comment.Font.Size != 16 {
 		t.Fatalf("first code token = %+v", comment)
 	}
 	assertSolidCodeColor(t, comment.Fill, color.NRGBA{R: 0x57, G: 0x60, B: 0x6a, A: 0xff})
-	if comment.Ink != d2scene.NewBounds(8, 174, 746.71875, 194.8) {
+	if comment.Ink != d2scene.NewBounds(8, 8, 103.9375, 28.8) {
 		t.Fatalf("first code token ink = %+v", comment.Ink)
 	}
 
-	function := mustFindCodeNode(t, node, "hey:code-line:3:token:2").Primitive.(d2scene.TextRun)
-	if function.Text != "RegisterHash" || function.Origin != (d2scene.Point{X: 55.96875, Y: 252.4}) {
+	function := mustFindCodeNode(t, node, "snippet:code-line:3:token:2").Primitive.(d2scene.TextRun)
+	if function.Text != "limit" || function.Origin != (d2scene.Point{X: 55.96875, Y: 86.4}) {
 		t.Fatalf("function token geometry = %+v", function)
 	}
 	assertSolidCodeColor(t, function.Fill, color.NRGBA{R: 0x66, G: 0x39, B: 0xba, A: 0xff})
 
 	// Source tabs expand to four cells.
-	ifKeyword := mustFindCodeNode(t, node, "hey:code-line:4:token:1").Primitive.(d2scene.TextRun)
-	if ifKeyword.Text != "if" || ifKeyword.Origin != (d2scene.Point{X: 46.375, Y: 273.2}) {
+	ifKeyword := mustFindCodeNode(t, node, "snippet:code-line:4:token:1").Primitive.(d2scene.TextRun)
+	if ifKeyword.Text != "if" || ifKeyword.Origin != (d2scene.Point{X: 46.375, Y: 107.2}) {
 		t.Fatalf("tab-expanded keyword = %+v", ifKeyword)
 	}
 	if asset, ok := document.Assets[comment.Font.Asset].(d2scene.FontAsset); !ok || len(asset.Data) == 0 {
@@ -79,26 +77,26 @@ func TestBuildCodeShapeMatchesCheckedInGoTarget(t *testing.T) {
 func TestBuildCodeShapeSelectsDarkChromaTheme(t *testing.T) {
 	t.Parallel()
 
-	diagram := loadCodeDiagram(t, "stable/code_snippet/dagre/board.exp.json")
+	diagram := sampleGoCodeDiagram()
 	themeID := d2themescatalog.DarkMauve.ID
 	document := buildCodeDocument(t, diagram, &themeID)
-	node := mustFindCodeNode(t, document.Root, "hey")
-	if len(node.Children) != 36 {
-		t.Fatalf("dark code children = %d, want one active background + 35 tokens", len(node.Children))
+	node := mustFindCodeNode(t, document.Root, "snippet")
+	if len(node.Children) != 17 {
+		t.Fatalf("dark code children = %d, want one active background + 16 tokens", len(node.Children))
 	}
 	background := node.Children[0].Primitive.(d2scene.Rect)
 	assertSolidCodeColor(t, background.Fill, color.NRGBA{R: 0x1e, G: 0x1e, B: 0x2e, A: 0xff})
 
-	comment := mustFindCodeNode(t, node, "hey:code-line:0:token:0").Primitive.(d2scene.TextRun)
+	comment := mustFindCodeNode(t, node, "snippet:code-line:0:token:0").Primitive.(d2scene.TextRun)
 	if comment.Font.Style != "italic" || comment.Font.Family != "SourceCodePro" {
 		t.Fatalf("dark comment font = %+v, want mono italic", comment.Font)
 	}
 	assertSolidCodeColor(t, comment.Fill, color.NRGBA{R: 0x6c, G: 0x70, B: 0x86, A: 0xff})
-	keyword := mustFindCodeNode(t, node, "hey:code-line:3:token:0").Primitive.(d2scene.TextRun)
+	keyword := mustFindCodeNode(t, node, "snippet:code-line:3:token:0").Primitive.(d2scene.TextRun)
 	assertSolidCodeColor(t, keyword.Fill, color.NRGBA{R: 0xf3, G: 0x8b, B: 0xa8, A: 0xff})
-	function := mustFindCodeNode(t, node, "hey:code-line:3:token:2").Primitive.(d2scene.TextRun)
+	function := mustFindCodeNode(t, node, "snippet:code-line:3:token:2").Primitive.(d2scene.TextRun)
 	assertSolidCodeColor(t, function.Fill, color.NRGBA{R: 0x89, G: 0xb4, B: 0xfa, A: 0xff})
-	operator := mustFindCodeNode(t, node, "hey:code-line:4:token:5").Primitive.(d2scene.TextRun)
+	operator := mustFindCodeNode(t, node, "snippet:code-line:4:token:5").Primitive.(d2scene.TextRun)
 	if operator.Text != ">=" || operator.Font.Style != "bold" {
 		t.Fatalf("dark operator font = %+v for %q, want mono bold", operator.Font, operator.Text)
 	}
@@ -108,7 +106,11 @@ func TestBuildCodeShapeSelectsDarkChromaTheme(t *testing.T) {
 func TestBuildCodeShapeFallbackLexerAndInitialFill(t *testing.T) {
 	t.Parallel()
 
-	diagram := loadCodeDiagram(t, "regression/no-lexer/dagre/board.exp.json")
+	checkCodeFallback(t, codeTestDiagram("x", "d2", "x -> y", 100, 40))
+}
+
+func checkCodeFallback(t *testing.T, diagram *d2target.Diagram) {
+	t.Helper()
 	diagram.Shapes[0].StrokeDash = 5
 	document := buildCodeDocument(t, diagram, nil)
 	node := mustFindCodeNode(t, document.Root, "x")
@@ -131,7 +133,11 @@ func TestBuildCodeShapeFallbackLexerAndInitialFill(t *testing.T) {
 func TestBuildCodeShapePreservesLeadingAndTrailingLineGeometry(t *testing.T) {
 	t.Parallel()
 
-	diagram := loadCodeDiagram(t, "regression/code_leading_trailing_newlines/dagre/board.exp.json")
+	checkBlankCodeLines(t, codeTestDiagram("hello world", "python", "\n\n# first token\nif ready:\n    run()\nelse:\n    wait()\n\n", 240, 185))
+}
+
+func checkBlankCodeLines(t *testing.T, diagram *d2target.Diagram) {
+	t.Helper()
 	document := buildCodeDocument(t, diagram, nil)
 	node := mustFindCodeNode(t, document.Root, "hello world")
 	if findOptionalSceneNode(node, "hello world:code-line:0:token:0") != nil || findOptionalSceneNode(node, "hello world:code-line:1:token:0") != nil {
@@ -177,7 +183,7 @@ func TestBuildCodeShapeWithoutLanguageMatchesPlainLabelBranch(t *testing.T) {
 func TestBuildCodeShapeRejectsNonPositiveTextSize(t *testing.T) {
 	t.Parallel()
 
-	diagram := loadCodeDiagram(t, "regression/no-lexer/dagre/board.exp.json")
+	diagram := codeTestDiagram("x", "d2", "x -> y", 100, 40)
 	diagram.Shapes[0].FontSize = 0
 	_, err := Build(context.Background(), diagram, Options{})
 	if err == nil || !strings.Contains(err.Error(), `shape "x"`) || !strings.Contains(err.Error(), `field "fontSize"`) {
@@ -201,7 +207,7 @@ func TestBuildCodeShapeRejectsInvalidOrOversizedSource(t *testing.T) {
 		test := test
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			diagram := loadCodeDiagram(t, "regression/no-lexer/dagre/board.exp.json")
+			diagram := codeTestDiagram("x", "d2", "x -> y", 100, 40)
 			diagram.Shapes[0].Label = test.label
 			_, err := Build(context.Background(), diagram, Options{})
 			if err == nil || !strings.Contains(err.Error(), `shape "x"`) || !strings.Contains(err.Error(), test.want) {
@@ -214,7 +220,7 @@ func TestBuildCodeShapeRejectsInvalidOrOversizedSource(t *testing.T) {
 func TestBuildCodeShapeWithEmptyLabelPaintsNothing(t *testing.T) {
 	t.Parallel()
 
-	diagram := loadCodeDiagram(t, "regression/no-lexer/dagre/board.exp.json")
+	diagram := codeTestDiagram("x", "d2", "x -> y", 100, 40)
 	diagram.Shapes[0].Label = ""
 	diagram.Shapes[0].FontSize = 0
 	document := buildCodeDocument(t, diagram, nil)
@@ -293,7 +299,7 @@ func TestBuildCodeShapeRejectsRichLabelLanguages(t *testing.T) {
 		language := language
 		t.Run(language, func(t *testing.T) {
 			t.Parallel()
-			diagram := loadCodeDiagram(t, "regression/no-lexer/dagre/board.exp.json")
+			diagram := codeTestDiagram("x", "d2", "x -> y", 100, 40)
 			diagram.Shapes[0].Language = language
 			_, err := Build(context.Background(), diagram, Options{})
 			if err == nil || !strings.Contains(err.Error(), `shape "x"`) || !strings.Contains(err.Error(), "label language "+language) {
@@ -422,18 +428,19 @@ func (lexer panickingCodeLexer) SetRegistry(*chroma.LexerRegistry) chroma.Lexer 
 func (lexer panickingCodeLexer) SetAnalyser(func(string) float32) chroma.Lexer  { return lexer }
 func (panickingCodeLexer) AnalyseText(string) float32                           { return 0 }
 
-func loadCodeDiagram(t *testing.T, fixture string) *d2target.Diagram {
-	t.Helper()
-	path := filepath.Join("..", "..", "e2etests", "testdata", filepath.FromSlash(fixture))
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var diagram d2target.Diagram
-	if err := json.Unmarshal(data, &diagram); err != nil {
-		t.Fatal(err)
-	}
-	return &diagram
+func codeTestDiagram(id, language, text string, width, height int) *d2target.Diagram {
+	diagram := d2target.NewDiagram()
+	shape := d2target.BaseShape()
+	shape.ID, shape.Type = id, d2target.ShapeCode
+	shape.Width, shape.Height = width, height
+	shape.Fill, shape.Stroke = "N7", "N1"
+	shape.Text = d2target.Text{Language: language, Label: text, FontSize: 16}
+	diagram.Shapes = []d2target.Shape{*shape}
+	return diagram
+}
+
+func sampleGoCodeDiagram() *d2target.Diagram {
+	return codeTestDiagram("snippet", "go", "// compare\n\n\nfunc limit(x int) {\n\tif x >= 2 {\n\t\treturn\n\t}\n}", 240, 190)
 }
 
 func buildCodeDocument(t *testing.T, diagram *d2target.Diagram, themeID *int64) *d2scene.Document {

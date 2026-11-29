@@ -1,28 +1,46 @@
 package d2ascii_test
 
 import (
-	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2ascii"
 	"github.com/d2lang/d2/d2renderers/d2ascii/charset"
-	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/log"
+	"github.com/d2lang/d2/lib/textmeasure"
 )
 
 func TestSequenceBranchCaptionsAndRoutes(t *testing.T) {
-	data, err := os.ReadFile("../../e2etests/testdata/sequence_v2/branched_shared_rows/dagre/board.exp.json")
+	const source = `shape: sequence-diagram
+client
+service
+result: Outcome {
+  shape: edge-group {branched: true}
+  hit: Available {
+    client -> service: Request
+    service -> client: Return item
+  }
+  miss: Missing {service -> client: Return error}
+}`
+	ruler, err := textmeasure.NewRuler()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var board d2target.Diagram
-	if err := json.Unmarshal(data, &board); err != nil {
+	ctx := log.WithDefault(t.Context())
+	board, _, err := d2lib.Compile(ctx, source, &d2lib.CompileOptions{
+		Ruler: ruler,
+		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
+			return d2dagrelayout.DefaultLayout, nil
+		},
+	}, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
 	for _, ch := range []charset.Type{charset.ASCII, charset.Unicode} {
-		output, err := d2ascii.NewASCIIartist().Render(log.WithDefault(t.Context()), &board, &d2ascii.RenderOpts{Charset: ch})
+		output, err := d2ascii.NewASCIIartist().Render(ctx, board, &d2ascii.RenderOpts{Charset: ch})
 		if err != nil {
 			t.Fatal(err)
 		}

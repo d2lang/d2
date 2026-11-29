@@ -6,7 +6,20 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
 )
+
+func TestCompactChannelsShareOnlyDisjointIntervals(t *testing.T) {
+	run := func(a, b float64) layoutgraph.CrossingSegment {
+		return layoutgraph.CrossingSegment{Start: geo.Point{X: a}, End: geo.Point{X: b, Y: 1}}
+	}
+	shared := []layoutgraph.CrossingSegment{run(0, 2), run(2, 4), run(5, 4)}
+	assert.Equal(t, layoutgraph.MinPortClearance, compactChannelSpace(shared))
+	shared = append(shared, run(3, 0))
+	assert.Equal(t, 2*layoutgraph.MinPortClearance, compactChannelSpace(shared))
+	shared = append(shared, run(1, 4))
+	assert.Equal(t, crossingSpacing, compactChannelSpace(shared))
+}
 
 func TestCountLevelCrossings(t *testing.T) {
 	var scratch crossingScratch
@@ -151,7 +164,7 @@ func TestMinimizeCrossings(t *testing.T) {
 	byLevel := groupPlacementNodesByLevel(pns)
 	initializeRanks(byLevel)
 
-	minimizeHierarchyCrossings(byLevel)
+	minimizeHierarchyCrossings(byLevel, false)
 
 	segments := scratch.crossLevelSegments(byLevel[0], true, true)
 	crossings := scratch.countCrossings(segments)

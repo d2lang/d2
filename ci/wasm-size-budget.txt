@@ -33,10 +33,11 @@
 # With source validation, the composite-key and fitted-image paths together
 # measured 11,257,433 raw and 3,830,343 Brotli bytes using D2's pinned tools.
 # Image fitting uses lightweight raster metadata in the browser module.
+# TALA's hierarchy placement and routing add 136,576 raw bytes and 47,031
+# Brotli bytes in paired pinned builds, for totals of 11,394,255 and 3,876,341.
 # Sequence v2 adds a layout, scoped message compilation, rendering and editing.
-# With pinned TinyGo and Binaryen, master cf762f954 measures 11,257,679 raw
-# and 3,829,310 Brotli bytes. The v2 build at f182842eb measures 11,399,125
-# raw and 3,871,377 Brotli. The code section accounts for 136,642 of the
-# 141,446 new raw bytes. Retain master's headroom over the paired builds.
-raw 11408000
-brotli 3879000
+# With TALA hierarchy and legacy sequence support, the pinned build measures
+# 11,536,426 raw / 3,919,656 Brotli, an increase of 142,171 raw and 43,315
+# compressed bytes over the hierarchy build. Retain its size headroom.
+raw 11546000
+brotli 3927000
