@@ -110,14 +110,15 @@ const (
 )
 
 type occurrence struct {
-	rng   d2ast.Range
-	field *d2ir.Field
-	edge  *d2ir.Edge
-	kind  symbolKind
-	glob  bool
-	name  d2ast.String   // nil for edges
-	group int            // shared by all copies of an authored symbol
-	near  *nearReference // non-nil for a path component inside a near value
+	rng    d2ast.Range
+	field  *d2ir.Field
+	edge   *d2ir.Edge
+	kind   symbolKind
+	glob   bool
+	name   d2ast.String   // nil for edges
+	group  int            // shared by all copies of an authored symbol
+	near   *nearReference // non-nil for a path component inside a near value
+	sqlKey *sqlKeyReference
 }
 
 type walkContext int
@@ -132,7 +133,7 @@ const (
 )
 
 func (s *Server) buildIndex(doc document, root *d2ir.Map) []occurrence {
-	var out, near []occurrence
+	var out, valueUses []occurrence
 	type scope struct {
 		m   *d2ir.Map
 		ctx walkContext
@@ -146,6 +147,9 @@ func (s *Server) buildIndex(doc document, root *d2ir.Map) []occurrence {
 			return
 		}
 		seen[key] = true
+		if ctx == ctxObjects {
+			valueUses = append(valueUses, s.sqlKeyOccurrences(doc, m, lines)...)
+		}
 		for _, f := range m.Fields {
 			keyword := d2ast.Keyword(f.Name)
 			kind, next := classify(ctx, keyword)
@@ -156,7 +160,7 @@ func (s *Server) buildIndex(doc document, root *d2ir.Map) []occurrence {
 				}
 				if (ctx == ctxObjects || ctx == ctxClassProperties) && keyword == "near" && d2ast.Keyword(name) == "near" && ref.Primary() {
 					if value, ok := nearValueAt(f, ref); ok {
-						near = append(near, s.nearOccurrences(doc, f, value, lines)...)
+						valueUses = append(valueUses, s.nearOccurrences(doc, f, value, lines)...)
 					}
 				}
 				if name.IsUnquoted() && name.ScalarString() == "_" {
@@ -184,8 +188,8 @@ func (s *Server) buildIndex(doc document, root *d2ir.Map) []occurrence {
 		}
 	}
 	walk(root, ctxObjects)
-	// A placement use is never a declaration, even when it precedes its target.
-	out = append(out, near...)
+	// A value use is never a declaration, even when it precedes its target.
+	out = append(out, valueUses...)
 	groupSymbols(out)
 	return out
 }
@@ -243,6 +247,9 @@ func (snap *snapshot) symbolAt(path string, pos lspPosition) *symbol {
 	for i := range snap.index {
 		o := &snap.index[i]
 		if o.near != nil && (o.near.computed || o.near.noHit) {
+			continue
+		}
+		if o.sqlKey != nil && o.sqlKey.computed {
 			continue
 		}
 		if o.group < 0 || o.rng.Path != path || !contains(o.rng, pos) {
@@ -309,16 +316,16 @@ func groupSymbols(index []occurrence) {
 		key := owner{o.field, o.edge, o.kind}
 		if prev, ok := owners[key]; ok {
 			parent[i] = root(prev)
-		} else if o.near != nil {
+		} else if o.near != nil || o.sqlKey != nil {
 			// There is no authored declaration to rename with this use.
 			o.group = -1
 			continue
 		} else {
 			owners[key] = i
 		}
-		// The same imported near value can resolve differently on two boards.
+		// The same imported value can resolve differently on two boards.
 		// Only authored keys establish identity across copies.
-		if o.near != nil {
+		if o.near != nil || o.sqlKey != nil {
 			continue
 		}
 		site := source{o.rng, o.kind}
