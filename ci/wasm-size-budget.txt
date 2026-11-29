@@ -28,5 +28,7 @@
 # The continuous linked-layer pullback adds camera geometry and rendering.
 # Compared with waypoint holds, CI measured 11,558 more raw bytes and 642
 # fewer Brotli bytes (11,163,837 raw and 3,794,605 Brotli total).
-raw 11168000
-brotli 3798000
+# The packed build with composite SQL primary keys and shape-option parsing
+# measured 11,184,775 raw and 3,805,422 Brotli bytes.
+raw 11190000
+brotli 3810000
