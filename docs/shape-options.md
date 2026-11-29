@@ -18,15 +18,23 @@ checkout.shape.mirrored: true
 checkout: {buyer -> shop: Pay}
 ```
 
+The options for sequence diagrams and their message frames are Boolean.
+
 | Shape | Option | Values | Default | Effect |
 | --- | --- | --- | --- | --- |
 | `sequence-diagram` | `numbered` | `true`, `false` | `false` | Number messages in timeline order. |
 | `sequence-diagram` | `mirrored` | `true`, `false` | `false` | Repeat the participant headers at the bottom. |
 | `edge-group` | `branched` | `true`, `false` | `false` | Divide a frame into named alternatives. |
 
-Each shape opts in by declaring its keys, accepted values and defaults. The
-compiler checks options against the object’s resolved shape, including a shape
-supplied by a class. A typo on a registered shape reports the available keys.
+Other shapes use the same convention with different value types. An image
+accepts `shape.src`, `shape.fit` and `shape.position`. A SQL table accepts an
+ordered list of columns, such as `shape.primary-key: [tenant_id; project_id]`.
+See the [image sizing example](examples/image-shape-options/diagram.d2) and
+the [composite primary key example](examples/composite-primary-keys.d2).
+
+Each shape defines its keys and accepted values. The compiler checks options
+against the object’s resolved shape, including a shape supplied by a class.
+A typo on a sequence diagram or message frame reports the available keys.
 Shapes without declared options continue to use a scalar, such as
 `shape: rectangle`. Existing settings such as `grid-rows` keep their own syntax.
 
