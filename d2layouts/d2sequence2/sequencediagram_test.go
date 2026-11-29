@@ -129,7 +129,10 @@ d -> a: "Two\nlines"
 }
 
 func TestPremeasuredCompactHeader(t *testing.T) {
-	const source = "shape: sequence-diagram\nimplicit: Client\nexplicit: Client {style.font-size: 16}"
+	const source = `shape: sequence-diagram
+implicit: Client
+sixteen: Client {style.font-size: 16}
+seventeen: Client {style.font-size: 17}`
 	g, _, err := d2compiler.Compile("test.d2", strings.NewReader(source), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -146,11 +149,18 @@ func TestPremeasuredCompactHeader(t *testing.T) {
 	if err := g.SetDimensions(texts, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"implicit", "explicit"} {
-		header := obj(t, g, id)
-		if header.Width != 80 || header.Height != 34 || header.Text().FontSize != 16 {
-			t.Errorf("%s header: %v at %d px", id, header.Box, header.Text().FontSize)
+	implicit := obj(t, g, "implicit")
+	if implicit.Width != 80 || implicit.Height != 34 || implicit.Text().FontSize != 16 {
+		t.Errorf("default header: %v at %d px", implicit.Box, implicit.Text().FontSize)
+	}
+	sixteen, seventeen := obj(t, g, "sixteen"), obj(t, g, "seventeen")
+	for _, header := range []*d2graph.Object{sixteen, seventeen} {
+		if header.Width != float64(header.LabelDimensions.Width+32) || header.Height != float64(header.LabelDimensions.Height+11) {
+			t.Errorf("explicit %d px header does not use the measured text: %v", header.Text().FontSize, header.Box)
 		}
+	}
+	if seventeen.Width <= sixteen.Width || seventeen.Height < sixteen.Height {
+		t.Errorf("enlarging a label from 16 to 17 px shrank its header: %v -> %v", sixteen.Box, seventeen.Box)
 	}
 }
 
