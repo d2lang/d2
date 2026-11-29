@@ -534,6 +534,7 @@ func Table(shape d2target.Shape) (string, error) {
 
 	rowBox := geo.NewBox(box.TopLeft.Copy(), box.Width, rowHeight)
 	rowBox.TopLeft.Y += headerBox.Height
+	keyLayout := shape.PrimaryKeyLayout()
 	for index, f := range shape.Columns {
 		visible := shape.SQLRowVisibleHeight(rowBox.TopLeft.Y, rowHeight)
 		if shape.RowReveal != nil && visible <= 0 {
@@ -570,10 +571,12 @@ func Table(shape d2target.Shape) (string, error) {
 		output += textEl.Render()
 
 		textEl.X = constraintTR.X
-		textEl.Y = constraintTR.Y + float64(shape.FontSize)*3/4
+		constraint, span := keyLayout.Constraint(index, f.ConstraintAbbr())
+		constraintOffset := rowHeight * float64(max(0, span-1)) / 2
+		textEl.Y = constraintTR.Y + float64(shape.FontSize)*3/4 + constraintOffset
 		textEl.Fill = shape.SecondaryAccentColor
 		textEl.Style = fmt.Sprintf("text-anchor:%s;font-size:%vpx;letter-spacing:2px", "end", float64(shape.FontSize))
-		textEl.SetText(f.ConstraintAbbr())
+		textEl.SetText(constraint)
 		output += textEl.Render()
 		if visible < rowHeight {
 			output += "</svg>"
@@ -581,9 +584,14 @@ func Table(shape d2target.Shape) (string, error) {
 		y, _, last := shape.SQLRowDivider(index, rowBox.TopLeft.Y+rowHeight, 0)
 		rowBox.TopLeft.Y = y
 
+		lineEnd := rowBox.TopLeft.X + rowBox.Width
+		if inset := keyLayout.DividerInset(index, shape.FontSize); !last && inset > 0 {
+			// Sketch constraints use additional letter spacing and right padding.
+			lineEnd = max(rowBox.TopLeft.X, lineEnd-inset-(d2target.TypePadding-d2target.NamePadding)-4)
+		}
 		paths, err = computeRoughPathData(g, g.Line(
 			rowBox.TopLeft.X, rowBox.TopLeft.Y,
-			rowBox.TopLeft.X+rowBox.Width, rowBox.TopLeft.Y,
+			lineEnd, rowBox.TopLeft.Y,
 			baseOptions(1)))
 		if err != nil {
 			return "", err

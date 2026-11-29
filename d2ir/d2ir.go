@@ -1577,7 +1577,11 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 	if keyword == "" && c != nil && len(c.globRefContextStack) > 0 {
 		shape := ParentShape(m)
 		if shape == d2target.ShapeClass || shape == d2target.ShapeSQLTable {
-			return nil
+			// A reserved shape map holds options, not fields or columns.
+			owner, ok := m.parent.(*Field)
+			if !ok || d2ast.Keyword(owner.Name) != "shape" {
+				return nil
+			}
 		}
 	}
 	var globSource d2ast.Node

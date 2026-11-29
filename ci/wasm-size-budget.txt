@@ -30,5 +30,8 @@
 # fewer Brotli bytes (11,163,837 raw and 3,794,605 Brotli total).
 # Source validation exposes source diagnostics in Node and browser workers.
 # The pinned local build measured 11,211,926 raw and 3,811,419 Brotli bytes.
-raw 11220000
-brotli 3817000
+# With source validation, the composite-key and fitted-image paths together
+# measured 11,257,433 raw and 3,830,343 Brotli bytes using D2's pinned tools.
+# Image fitting uses lightweight raster metadata in the browser module.
+raw 11266000
+brotli 3836000
