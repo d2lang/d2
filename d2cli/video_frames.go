@@ -143,6 +143,38 @@ func planVideo(root *d2target.Diagram, intervalMS int, layers gifLayerOptions, d
 	return p, nil
 }
 
+func (p *videoTimeline) progressGaps(output image.Rectangle, lineHeight int) []image.Rectangle {
+	if len(p.exact) <= 1 || output.Dx() < 2 {
+		return nil
+	}
+	// Incoming tween samples belong to the board whose exact pose follows.
+	owners := make([]int, len(p.segments))
+	board := 0
+	for i, segment := range p.segments {
+		owners[i] = board
+		if !segment.TweenSample {
+			board++
+		}
+	}
+
+	// Follow the same 60 Hz clock as the output and the advancing line.
+	// A cut between samples appears on the next displayed picture; a board
+	// entirely between two samples has no visible entry. Static holds skip
+	// ahead, even when a short authored tour repeats for the whole clip.
+	var gaps []image.Rectangle
+	previous := -1
+	for i := 0; i < p.frames; {
+		segment, _, repeats, _, _ := p.sample(i)
+		if i > 0 && owners[segment] != previous {
+			center := d2animate.ProgressTickX(int64(i), int64(p.frames), output.Dx())
+			gaps = appendBoardGap(gaps, output, lineHeight, center)
+		}
+		previous = owners[segment]
+		i += repeats
+	}
+	return gaps
+}
+
 // Return a scene, its local animation time, and the number of identical
 // output frames. Only static poses can run through to the next boundary.
 func (p *videoTimeline) sample(index int) (segment int, local time.Duration, repeats int, leg *d2animate.LayerLeg, progress float64) {
@@ -369,6 +401,9 @@ func renderVideoFrames(ctx context.Context, inputPath string, cacheImages bool, 
 	}
 	overlay.steps = work.progressSteps(output)
 	overlay.height = framing.lineHeight
+	if ink != nil {
+		overlay.gaps = p.progressGaps(output, overlay.height)
+	}
 	loadForPlayback := func(index int) (*d2scene.Document, error) {
 		doc, err := load(index)
 		if err != nil {

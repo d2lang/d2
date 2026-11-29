@@ -114,18 +114,23 @@ steps: {next: {swatch.style.fill: blue}}`
 		t.Fatalf("unexpected video metadata: %+v", info)
 	}
 
-	// Decode the gap on every pose, including transition samples. The
-	// automatic 48px canvas grows by eight clear rows and a two-row line.
+	// Decode the footer on every picture, including the first. Only the
+	// four-pixel breaks at 200, 400 and 600ms expose the white background.
 	gap := exec.CommandContext(t.Context(), ffmpeg, "-v", "error", "-i", "pipe:0",
-		"-vf", "crop=2:8:24:ih-10", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-threads", "1", "pipe:1")
+		"-vf", "crop=iw:10:0:ih-10,extractplanes=y", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-threads", "1", "pipe:1")
 	gap.Stdin = bytes.NewReader(clip)
 	gapRows, err := gap.Output()
 	if err != nil || len(gapRows) == 0 {
-		t.Fatalf("decode progress gap: %v", err)
+		t.Fatalf("decode progress footer: %v", err)
 	}
-	for _, luma := range gapRows {
-		if luma < 235 {
-			t.Fatalf("artwork or progress ink entered the gap: decoded gray %d", luma)
+	for i, luma := range gapRows {
+		x, y := i%48, i/48%10
+		clear := y < 8 || x >= 12 && x < 16 || x >= 25 && x < 29 || x >= 39 && x < 43
+		if clear && luma < 218 || !clear && luma > 205 {
+			t.Fatalf("decoded picture %d footer pixel (%d,%d), luma %d, want clear %t", i/(48*10), x, y, luma, clear)
+		}
+		if i < 48*10 && x == 5 && y == 9 && (luma < 175 || luma > 191) {
+			t.Fatalf("first picture pixel (%d,%d) track luma %d, want neutral gray from 24%% black on white", x, y, luma)
 		}
 	}
 
