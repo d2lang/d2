@@ -700,7 +700,7 @@ func (d *diagram) placeSpans() {
 			h = math.Max(h, gap(s.HeightAttr, h))
 		}
 		s.Box = geo.NewBox(geo.NewPoint(d.owner[s].Center().X+float64(d.depth[s])*spanWidth/2-w/2, minY), w, h)
-		s.ZIndex = 4
+		s.ZIndex = d2target.SequenceActivationZIndex
 	}
 }
 
@@ -977,68 +977,9 @@ func (d *diagram) placeMessageGroups() {
 		b.maxX += framePadding
 		b.maxX = math.Max(b.maxX, b.minX+float64(g.LabelDimensions.Width)+framePadding*2)
 		g.Box = b.box()
-		d.clearFrameCaptions(g)
 		g.ZIndex = 2
 		if g.Sequence != nil && g.Sequence.Branched {
 			d.placeBranches(g)
-		}
-	}
-}
-
-// Bars continuing from earlier messages can pass behind the title or a guard.
-// Widen the frame on the caption side until the measured text clears each bar.
-func (d *diagram) clearFrameCaptions(frame *d2graph.Object) {
-	type caption struct {
-		position      label.Position
-		width, height float64
-		guardY        float64
-	}
-	captions := []caption{{label.FromString(*frame.LabelPosition), float64(frame.LabelDimensions.Width), float64(frame.LabelDimensions.Height), math.NaN()}}
-	if frame.Sequence != nil && frame.Sequence.Branched {
-		branches := append([]*d2graph.Object(nil), frame.ChildrenArray...)
-		sort.SliceStable(branches, func(i, j int) bool { return d.frameTop[branches[i]] < d.frameTop[branches[j]] })
-		for i, branch := range branches {
-			w := float64(branch.LabelDimensions.Width)
-			if i == 0 && inlineGuard(frame, branch) {
-				captions[0].width += framePadding + w
-				captions[0].height = math.Max(captions[0].height, float64(branch.LabelDimensions.Height))
-				frame.Width = math.Max(frame.Width, captions[0].width+2*framePadding)
-			} else {
-				captions = append(captions, caption{label.InsideTopLeft, w, float64(branch.LabelDimensions.Height), d.frameTop[branch]})
-			}
-		}
-	}
-	// Left/center captions move left as the frame expands on the left; right
-	// captions move right. Each pass clears at least one activation at this row.
-	for _, c := range captions {
-		for {
-			tl := c.position.GetPointOnBox(frame.Box, label.PADDING, c.width, c.height)
-			if !math.IsNaN(c.guardY) {
-				tl.Y = c.guardY + label.PADDING
-			}
-			left, right := 0., 0.
-			for _, span := range d.spans {
-				bar := objectBounds(span)
-				if tl.X < bar.maxX && tl.X+c.width > bar.minX && tl.Y < bar.maxY && tl.Y+c.height > bar.minY {
-					left = math.Max(left, tl.X+c.width-bar.minX+label.PADDING)
-					right = math.Max(right, bar.maxX-tl.X+label.PADDING)
-				}
-			}
-			if left == 0 {
-				break
-			}
-			// Growing one side moves a centered caption by half the distance.
-			middle := tl.X + c.width/2
-			if middle > frame.Center().X {
-				frame.Width += right
-			} else {
-				shift := left
-				if middle == frame.Center().X {
-					shift *= 2
-				}
-				frame.TopLeft.X -= shift
-				frame.Width += shift
-			}
 		}
 	}
 }
@@ -1060,6 +1001,13 @@ func (d *diagram) placeBranches(frame *d2graph.Object) {
 	}
 	first := branches[0]
 	inline := inlineGuard(frame, first)
+	for i, branch := range branches {
+		width := float64(branch.LabelDimensions.Width)
+		if i == 0 && inline {
+			width += float64(frame.LabelDimensions.Width) + framePadding
+		}
+		frame.Width = math.Max(frame.Width, width+2*framePadding)
+	}
 	for i, branch := range branches {
 		x, y := frame.TopLeft.X, d.frameTop[branch]
 		if i == 0 && inline {

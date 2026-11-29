@@ -2,7 +2,9 @@ package d2exporter_test
 
 import (
 	"context"
+	"encoding/base64"
 	"html"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +13,8 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2lib"
+	"github.com/d2lang/d2/d2renderers/d2scene"
+	"github.com/d2lang/d2/d2renderers/d2scenebuild"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/color"
@@ -304,6 +308,71 @@ func TestSequenceConstantNearRoles(t *testing.T) {
 		}
 		for _, edge := range d.Connections {
 			require.Contains(t, []string{"message", "lifeline"}, edge.SequenceRole, edge.ID)
+		}
+	}
+}
+
+func TestSequenceFrameAndGuardPaintAboveActivation(t *testing.T) {
+	const source = `shape: sequence-diagram
+a; b; c
+c -> a.work: start
+check: Retry on failure {
+  shape: edge-group {branched: true}
+  label.style.fill: "#ffe085"
+  link: https://example.com/
+  yes: Approved {a.work -> b: retry}
+  no: Fallback while active {a.work -> b: give up}
+}
+a.work -> c: done`
+	d, err := compile(context.Background(), source)
+	require.NoError(t, err)
+	for _, sketch := range []bool{false, true} {
+		out, err := d2svg.Render(d, &d2svg.RenderOpts{Sketch: &sketch})
+		require.NoError(t, err)
+		svg := string(out)
+		shapeClass := func(id string) string {
+			return `class="` + base64.URLEncoding.EncodeToString([]byte(id)) + `"`
+		}
+		bar := strings.Index(svg, shapeClass("a.work"))
+		frame := strings.Index(svg, shapeClass("check"))
+		require.GreaterOrEqual(t, frame, 0)
+		require.Greater(t, bar, frame)
+		require.Contains(t, svg, `aria-label="Retry on failure"`)
+		require.Contains(t, svg, `tabindex="-1" aria-hidden="true"`)
+		for _, caption := range []string{">Retry on failure</text>", ">[Fallback while active]</text>"} {
+			require.Equal(t, 1, strings.Count(svg, caption))
+			require.Greater(t, strings.Index(svg, caption), bar)
+			require.Less(t, strings.Index(svg, caption), strings.Index(svg, ">give up</text>"))
+		}
+		// The caption backdrop is part of the overlay. The frame body still
+		// sits behind the bar, and the original hyperlink stays accessible.
+		require.Greater(t, strings.Index(svg, `fill="#ffe085"`), bar)
+
+		doc, err := d2scenebuild.Build(context.Background(), d, d2scenebuild.Options{
+			Sketch:       sketch,
+			LinkBudget:   d2scenebuild.LinkBudget{MaxRegions: 1, MaxStringBytes: 64},
+			SketchBudget: d2scenebuild.SketchBudget{MaxOperationSets: 1000, MaxOperations: 10000, MaxPathCommands: 10000},
+		})
+		require.NoError(t, err)
+		require.Len(t, doc.Links, 1)
+		var ids []string
+		count := make(map[string]int)
+		var walk func(*d2scene.Node)
+		walk = func(n *d2scene.Node) {
+			ids = append(ids, n.ID)
+			count[n.ID]++
+			for _, child := range n.Children {
+				walk(child)
+			}
+		}
+		walk(doc.Root)
+		bar = slices.Index(ids, "a.work")
+		frame = slices.Index(ids, "check")
+		require.GreaterOrEqual(t, frame, 0)
+		require.Greater(t, bar, frame)
+		for _, id := range []string{"check:label-fill", "check:label:0", "check.no:label:0"} {
+			require.Greater(t, slices.Index(ids, id), bar)
+			require.Equal(t, 1, count[id])
 		}
 	}
 }

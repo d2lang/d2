@@ -115,8 +115,9 @@ result: Payment outcome {
 
 The dotted spelling is `result.shape.branched: true`. A nested `edge-group`
 inside a branch still has its own frame. Set `label.style.fill` on any v2
-edge-group to choose the backdrop for its caption. The frame body uses
-`style.fill`; by default the caption uses the frame fill too.
+edge-group to choose the backdrop for its caption. The caption uses the frame’s `style.fill` by
+default. Frame captions and branch guards can overlay crossing activation bars
+without widening the frame.
 
 ## Spans, notes, and events
 

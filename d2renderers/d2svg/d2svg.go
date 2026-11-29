@@ -420,7 +420,7 @@ func renderLegendShapeIcon(s d2target.Shape, x, y int, diagramHash string, theme
 	defineShapeGradients(writer, iconShape, defined)
 	markdown := newMarkdownRenderer(nil, nil, theme)
 	markdown.defined = defined
-	_, err := drawShape(writer, appendixBuf, diagramHash, diagramHash, iconShape, border, false, theme, markdown)
+	_, err := drawShape(writer, appendixBuf, nil, diagramHash, diagramHash, iconShape, border, false, theme, markdown)
 	if err != nil {
 		return "", err
 	}
@@ -1487,30 +1487,17 @@ func borderMaskID(shape d2target.Shape, hash string) string {
 	return hash
 }
 
-func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, resourceHash string, targetShape d2target.Shape, borders d2target.ShapeBorderPlan, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, err error) {
-	targetShape.ResolveGradientAngles()
-	closingTag := "</g>"
-	if c := targetShape.MotionClip; c != nil {
-		openMotionViewport(writer, c)
-		defer writer.buf.WriteString("</svg>")
+func openShapeLink(writer *objectWriter, targetShape d2target.Shape, extra ...svg.Attribute) string {
+	if targetShape.Link == "" {
+		return ""
 	}
-	if targetShape.Link != "" {
-		fmt.Fprint(writer, svg.OpenElement("a", svg.HrefAttributes(targetShape.Link)...))
-		closingTag += "</a>"
-	}
+	attrs := svg.HrefAttributes(targetShape.Link)
+	fmt.Fprint(writer, svg.OpenElement("a", append(attrs, extra...)...))
+	return "</a>"
+}
 
-	// this clipPath must be defined outside `g` element
-	if targetShape.BorderRadius != 0 && (targetShape.Type == d2target.ShapeClass || targetShape.Type == d2target.ShapeSQLTable) {
-		fmt.Fprint(writer, clipPathForBorderRadius(resourceHash, targetShape))
-	}
-	var iconClipPathID svg.ID
-	if targetShape.IconBorderRadius != 0 && (targetShape.Type == d2target.ShapeImage) {
-		// Set the icon's border-radius to half of it's smaller dimension in case it exceeds that
-		// https://www.w3.org/Style/CSS/Tracker/issues/29?changelog
-		targetShape.IconBorderRadius = min(targetShape.IconBorderRadius, min(targetShape.Width, targetShape.Height)/2)
-		iconClipPathID = svg.LiteralID(fmt.Sprintf("%v-%v-icon", resourceHash, svg.SVGID(targetShape.ID)))
-		fmt.Fprint(writer, applyIconBorderRadius(iconClipPathID, targetShape))
-	}
+func openShapeGroup(writer *objectWriter, targetShape d2target.Shape) string {
+	closingTag := "</g>"
 	classes := []string{base64.URLEncoding.EncodeToString([]byte(svg.EscapeText(targetShape.ID)))}
 	if targetShape.Animated {
 		classes = append(classes, "animated-shape")
@@ -1533,6 +1520,35 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 	} else {
 		writer.openGroup(classes, opacityStyle)
 	}
+	return closingTag
+}
+
+func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.Buffer, diagramHash, resourceHash string, targetShape d2target.Shape, borders d2target.ShapeBorderPlan, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, err error) {
+	targetShape.ResolveGradientAngles()
+	if c := targetShape.MotionClip; c != nil {
+		openMotionViewport(writer, c)
+		defer writer.buf.WriteString("</svg>")
+	}
+	var linkAttrs []svg.Attribute
+	if captions != nil && targetShape.Link != "" {
+		// The frame remains the single accessible link when its visible label
+		// is painted in a separate, pointer-clickable foreground layer.
+		linkAttrs = []svg.Attribute{svg.Attr("aria-label", targetShape.Label)}
+	}
+	closeLink := openShapeLink(writer, targetShape, linkAttrs...)
+	// this clipPath must be defined outside `g` element
+	if targetShape.BorderRadius != 0 && (targetShape.Type == d2target.ShapeClass || targetShape.Type == d2target.ShapeSQLTable) {
+		fmt.Fprint(writer, clipPathForBorderRadius(resourceHash, targetShape))
+	}
+	var iconClipPathID svg.ID
+	if targetShape.IconBorderRadius != 0 && (targetShape.Type == d2target.ShapeImage) {
+		// Set the icon's border-radius to half of it's smaller dimension in case it exceeds that
+		// https://www.w3.org/Style/CSS/Tracker/issues/29?changelog
+		targetShape.IconBorderRadius = min(targetShape.IconBorderRadius, min(targetShape.Width, targetShape.Height)/2)
+		iconClipPathID = svg.LiteralID(fmt.Sprintf("%v-%v-icon", resourceHash, svg.SVGID(targetShape.ID)))
+		fmt.Fprint(writer, applyIconBorderRadius(iconClipPathID, targetShape))
+	}
+	closingTag := openShapeGroup(writer, targetShape) + closeLink
 	tl := geo.NewPoint(float64(targetShape.Pos.X), float64(targetShape.Pos.Y))
 	width := float64(targetShape.Width)
 	height := float64(targetShape.Height)
@@ -1756,6 +1772,17 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 	}
 
 	if targetShape.Label != "" && targetShape.Opacity != 0 {
+		bodyWriter := writer
+		var closeCaption string
+		if captions != nil {
+			writer = &objectWriter{buf: captions}
+			if c := targetShape.MotionClip; c != nil {
+				openMotionViewport(writer, c)
+				closeCaption = "</svg>"
+			}
+			closeCaption = openShapeLink(writer, targetShape, svg.Attr("tabindex", "-1"), svg.Attr("aria-hidden", "true")) + closeCaption
+			closeCaption = openShapeGroup(writer, targetShape) + closeCaption
+		}
 		labelPosition := label.FromString(targetShape.LabelPosition)
 		// The foreignObject Markdown renderer historically defaulted an unset
 		// label position to the middle of the shape. Keep that behavior when the
@@ -1842,6 +1869,10 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 			textEl.Style = fmt.Sprintf("text-anchor:%s;font-size:%vpx", "middle", targetShape.FontSize)
 			writer.animatedUnderline(textEl, targetShape.Label, float64(targetShape.LabelHeight), targetShape.UnderlineProgress)
 			writer.plainStrike(textEl, targetShape.Text, inlineTheme, false)
+		}
+		if captions != nil {
+			writer.buf.WriteString(closeCaption)
+			writer = bodyWriter
 		}
 	}
 	if targetShape.Tooltip != "" && targetShape.TooltipPosition == "" {
@@ -2479,12 +2510,18 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	appendixItemBuf := &bytes.Buffer{}
 
 	var labelMasks []string
+	var captions bytes.Buffer
+	hasActivations := diagram.HasSequenceActivations()
 	var movingMasks []d2target.Shape
 	markdown := newMarkdownRenderer(diagram.FontFamily, diagram.MonoFontFamily, inlineTheme)
 	markdown.defined = defined
 	for _, obj := range allObjects {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if obj.GetZIndex() > d2target.SequenceActivationZIndex && captions.Len() > 0 {
+			_, _ = captions.WriteTo(writer)
+			writer.finish()
 		}
 		if c, is := obj.(indexedConnection); is {
 			shaft, shared := shafts[c.index]
@@ -2513,7 +2550,11 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 				writer.buf.WriteString("</g>")
 			}
 		} else if s, is := obj.(d2target.Shape); is {
-			labelMask, err := drawShape(writer, appendixItemBuf, diagramHash, isolatedDiagramHash, s, borders[s.ID], sketch, inlineTheme, markdown)
+			var overlay *bytes.Buffer
+			if hasActivations && s.OverlaySequenceCaption(diagram.Shapes, sketch) {
+				overlay = &captions
+			}
+			labelMask, err := drawShape(writer, appendixItemBuf, overlay, diagramHash, isolatedDiagramHash, s, borders[s.ID], sketch, inlineTheme, markdown)
 			if err != nil {
 				return nil, err
 			} else if labelMask != "" {
@@ -2526,6 +2567,10 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 		} else {
 			return nil, fmt.Errorf("unknown object of type %T", obj)
 		}
+		writer.finish()
+	}
+	if captions.Len() > 0 {
+		_, _ = captions.WriteTo(writer)
 		writer.finish()
 	}
 	// add all appendix items afterwards so they are always on top

@@ -689,11 +689,17 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 	// delaying appendix measurement is what makes those titles part of the
 	// static raster rather than silently dropping them from paged formats.
 	renderedObjects := make([]*d2scene.Node, 0, len(objects))
+	hasActivations := b.diagram.HasSequenceActivations()
+	var captions []*d2scene.Node
 	var maskedShaftGroup *d2scene.Node
 	positionedTooltips := make([]*d2scene.Node, len(objects))
 	for index, object := range objects {
 		if err := b.ctx.Err(); err != nil {
 			return nil, err
+		}
+		if object.z > d2target.SequenceActivationZIndex && len(captions) > 0 {
+			renderedObjects = append(renderedObjects, captions...)
+			captions = nil
 		}
 		var node *d2scene.Node
 		var sharedCommands []d2scene.PathCommand
@@ -702,7 +708,15 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 		if object.shape != nil {
 			shape, clip = object.shape, object.shape.MotionClip
 			firstLink := len(b.links)
-			node, err = b.buildShape(*shape, sharedBorders[shape.ID])
+			if hasActivations && shape.OverlaySequenceCaption(b.diagram.Shapes, b.options.Sketch) {
+				var caption *d2scene.Node
+				node, err = b.buildShapeWithCaption(*shape, sharedBorders[shape.ID], &caption)
+				if caption != nil {
+					captions = append(captions, b.placeMotionNode(caption, clip, shape))
+				}
+			} else {
+				node, err = b.buildShape(*shape, sharedBorders[shape.ID])
+			}
 			if offset := shape.MotionOffset; offset != nil {
 				// Rich labels can add separate link regions while building their artwork.
 				for i := firstLink; i < len(b.links); i++ {
@@ -763,6 +777,7 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 	}
 
 	root.Children = append(root.Children, renderedObjects...)
+	root.Children = append(root.Children, captions...)
 	tooltipNumbers, linkNumbers := appendixIconNumbers(b.diagram)
 	var metadataNodes []*d2scene.Node
 	for index, object := range objects {
@@ -905,6 +920,10 @@ type diagramObject struct {
 }
 
 func (b *builder) buildShape(targetShape d2target.Shape, borders d2target.ShapeBorderPlan) (*d2scene.Node, error) {
+	return b.buildShapeWithCaption(targetShape, borders, nil)
+}
+
+func (b *builder) buildShapeWithCaption(targetShape d2target.Shape, borders d2target.ShapeBorderPlan, caption **d2scene.Node) (*d2scene.Node, error) {
 	targetShape.ResolveGradientAngles()
 	fillValue, strokeValue := d2themes.ShapeTheme(targetShape)
 	fill, err := b.paint(fillValue, fmt.Sprintf("shape %q fill", targetShape.ID))
@@ -1042,7 +1061,16 @@ func (b *builder) buildShape(targetShape d2target.Shape, borders d2target.ShapeB
 		if err != nil {
 			return nil, err
 		}
-		group.Children = append(group.Children, textNodes...)
+		if caption == nil {
+			group.Children = append(group.Children, textNodes...)
+		} else {
+			foreground := *group
+			foreground.ID += ":caption"
+			foreground.Children = textNodes
+			if *caption, err = b.finishShape(&foreground, targetShape); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return b.finishShape(group, targetShape)
 }

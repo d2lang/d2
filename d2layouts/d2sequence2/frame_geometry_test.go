@@ -10,7 +10,7 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
-func TestFrameClearsActiveBarAndEmptyBranchUsesSiblingLanes(t *testing.T) {
+func TestFrameCaptionOverlaysActiveBarAndEmptyBranchUsesSiblingLanes(t *testing.T) {
 	g := compile(t, `a; b; c; d
 a.work: Processing
 c -> a.work: start
@@ -18,20 +18,50 @@ check: Retry on failure {shape: edge-group {branched: true}
  yes: Approved {a.work -> b: retry}
  no: No {}
 }
+reference: X {shape: edge-group; a.work -> b: retry}
 a.work -> c: done`)
 	frame, bar, extra := obj(t, g, "check"), obj(t, g, "a.work"), obj(t, g, "c")
 	if frame.TopLeft.X >= bar.TopLeft.X || frame.TopLeft.X+frame.Width >= extra.TopLeft.X {
 		t.Fatalf("frame should cover a and b: frame %v, activation %v, next actor %v", frame.Box, bar.Box, extra.Box)
 	}
-	for _, caption := range []string{"check", "check.yes", "check.no"} {
-		o := obj(t, g, caption)
-		w, h := float64(o.LabelDimensions.Width), float64(o.LabelDimensions.Height)
-		tl := label.FromString(*o.LabelPosition).GetPointOnBox(o.Box, label.PADDING, w, h)
-		if geo.NewBox(tl, w, h).Overlaps(*bar.Box) {
-			t.Fatalf("%s overlaps activation %v", caption, bar.Box)
+	reference := obj(t, g, "reference")
+	if frame.TopLeft.X != reference.TopLeft.X || frame.Width != reference.Width {
+		t.Fatalf("sibling frames over the same lanes have different extents: %v and %v", frame.Box, reference.Box)
+	}
+	w, h := float64(frame.LabelDimensions.Width), float64(frame.LabelDimensions.Height)
+	tl := label.FromString(*frame.LabelPosition).GetPointOnBox(frame.Box, label.PADDING, w, h)
+	if !geo.NewBox(tl, w, h).Overlaps(*bar.Box) {
+		t.Fatalf("caption %v should cross activation %v", geo.NewBox(tl, w, h), bar.Box)
+	}
+	for _, name := range []string{"check.yes", "check.no"} {
+		guard := obj(t, g, name)
+		if guard.TopLeft.X < frame.TopLeft.X || guard.TopLeft.X+guard.Width > frame.TopLeft.X+frame.Width {
+			t.Fatalf("guard %s at %v escapes frame %v", name, guard.Box, frame.Box)
 		}
 	}
 	finiteBounds(t, g)
+}
+
+func TestNestedFrameFitsLongBranchGuards(t *testing.T) {
+	const long = "The customer has requested another verification attempt"
+	for _, guard := range []string{"first", "second"} {
+		t.Run(guard, func(t *testing.T) {
+			g := compile(t, `a; b
+outer: {shape: edge-group
+  inner: Retry {shape: edge-group {branched: true}
+    first: Yes {a -> b}
+    second: No {b -> a}
+  }
+}
+outer.inner.`+guard+`.label: `+long)
+			outer, inner := obj(t, g, "outer"), obj(t, g, "outer.inner")
+			caption := obj(t, g, "outer.inner."+guard)
+			if caption.TopLeft.X+caption.Width > inner.TopLeft.X+inner.Width || inner.TopLeft.X+inner.Width >= outer.TopLeft.X+outer.Width {
+				t.Fatalf("caption %v must fit inside both frames: inner %v, outer %v", caption.Box, inner.Box, outer.Box)
+			}
+			finiteBounds(t, g)
+		})
+	}
 }
 
 func TestFrameGapAndEmptyDiagram(t *testing.T) {
