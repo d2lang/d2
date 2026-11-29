@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
@@ -55,7 +56,6 @@ func TestTargetShapePixels(t *testing.T) {
 		d2target.ShapeClass,
 		d2target.ShapeSQLTable,
 		d2target.ShapeImage,
-		d2target.ShapeSequenceDiagram,
 		d2target.ShapeSequenceDiagramV2,
 		d2target.ShapeSequenceDiagramEdgeGroup,
 		d2target.ShapeSequenceDiagramActorGroup,
@@ -66,6 +66,9 @@ func TestTargetShapePixels(t *testing.T) {
 		t.Fatalf("pixel-covered shapes = %#v, want d2target.Shapes %#v", shapeValues, d2target.Shapes)
 	}
 
+	// Saved targets can still contain the retired sequence shape. Keep its
+	// original cell in the pixel composite alongside the current DSL shapes.
+	shapeValues = slices.Insert(shapeValues, slices.Index(shapeValues, d2target.ShapeSequenceDiagramV2), d2target.ShapeSequenceDiagram)
 	diagram := targetShapeDiagram(t, shapeValues)
 	document, actual, frame := renderTargetPixels(t, diagram, targetAssetOptions(t))
 	for index, shape := range diagram.Shapes {

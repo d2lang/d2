@@ -415,3 +415,30 @@ a.work -> c: done`
 		}
 	}
 }
+
+func TestSequenceMessageIDsAddressRenderedConnections(t *testing.T) {
+	const source = `seq: {
+	shape: sequence-diagram
+	f: {shape: edge-group {branched: true}; ok: {a -> b: One; a -> b: Two}}
+	a -> b: Root
+	f.ok.(a -> b)[1].style.stroke: green
+}`
+	d, err := compile(context.Background(), source)
+	require.NoError(t, err)
+	svg, err := d2svg.Render(d, nil)
+	require.NoError(t, err)
+	ids := map[string]string{}
+	for _, c := range d.Connections {
+		if c.SequenceRole != "message" {
+			continue
+		}
+		ids[c.Label] = c.ID
+		require.Equal(t, "seq.a", c.Src)
+		require.Equal(t, "seq.b", c.Dst)
+		require.Contains(t, string(svg), `class="`+base64.URLEncoding.EncodeToString([]byte(html.EscapeString(c.ID)))+`"`)
+		if c.Label == "Two" {
+			require.Equal(t, "green", c.Stroke)
+		}
+	}
+	require.Equal(t, map[string]string{"One": "seq.f.ok.(a -> b)[0]", "Two": "seq.f.ok.(a -> b)[1]", "Root": "seq.(a -> b)[0]"}, ids)
+}

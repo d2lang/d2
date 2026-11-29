@@ -62,7 +62,6 @@ A->B`,
 			script: `shape: sequence-diagram
 group: {
   shape: edge-group
-  shape: edge-group
   nested: {
     shape: edge-group
     a -> b
