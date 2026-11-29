@@ -1,6 +1,7 @@
 package d2lsp
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -181,7 +182,7 @@ func TestGetCompletionItems(t *testing.T) {
 `,
 			line:   2,
 			column: 10,
-			want:   getShapeCompletions(),
+			want:   getShapeCompletions("shape:"),
 		},
 		{
 			name: "nested style map suggestions",
@@ -246,7 +247,7 @@ layers: {
 `,
 			line:   5,
 			column: 12,
-			want:   getShapeCompletions(),
+			want:   getShapeCompletions("shape:"),
 		},
 		{
 			name:   "stroke width value",
@@ -435,14 +436,14 @@ layers: {
 			text:   "a.shape:",
 			line:   0,
 			column: 8,
-			want:   getShapeCompletions(),
+			want:   getShapeCompletions("shape:"),
 		},
 		{
 			name:   "shape suggestions",
 			text:   "a -> b: { shape: }",
 			line:   0,
 			column: 16,
-			want:   getShapeCompletions(),
+			want:   getShapeCompletions("shape:"),
 		},
 		{
 			name: "shape 2 suggestions",
@@ -451,7 +452,7 @@ layers: {
 }`,
 			line:   1,
 			column: 8,
-			want:   getShapeCompletions(),
+			want:   getShapeCompletions("shape:"),
 		},
 	}
 
@@ -510,13 +511,13 @@ func TestGetCompletionItemsUTF16(t *testing.T) {
 			name:   "shape after non-BMP key",
 			text:   "😀.shape:",
 			column: 9,
-			want:   getShapeCompletions(),
+			want:   getShapeCompletions("shape:"),
 		},
 		{
 			name:   "shape after multibyte BMP key",
 			text:   "é.shape:",
 			column: 8,
-			want:   getShapeCompletions(),
+			want:   getShapeCompletions("shape:"),
 		},
 		{
 			name:   "style after non-BMP key",
@@ -542,8 +543,8 @@ func TestGetCompletionItemsUTF16(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !equalCompletionSets(got, getShapeCompletions()) {
-		t.Fatalf("byte-based GetCompletionItems() got %d completions, want %d", len(got), len(getShapeCompletions()))
+	if !equalCompletionSets(got, getShapeCompletions("shape:")) {
+		t.Fatalf("byte-based GetCompletionItems() got %d completions, want %d", len(got), len(getShapeCompletions("shape:")))
 	}
 }
 
@@ -668,5 +669,33 @@ func TestGetValueCompletions(t *testing.T) {
 				t.Errorf("completion.InsertText = %v, want empty string", got[0].InsertText)
 			}
 		})
+	}
+}
+
+func TestSequenceShapeSuggestions(t *testing.T) {
+	for _, tc := range []struct {
+		source               string
+		frame, group, repeat bool
+	}{
+		{"ordinary.shape:", false, false, false},
+		{"s.shape: sequence_diagram\ns.a.shape:", false, false, false},
+		{"s.shape: sequence-diagram\ns.a.shape:", true, true, false},
+		{"s.shape: sequence-diagram\ns.a.note.shape:", false, false, true},
+		{"s: {shape: sequence-diagram; svc: {shape: actor-group}}\ns.svc.user.shape:", false, true, false},
+		{"shape: sequence-diagram\nf: {shape: edge-group {branched: true}}\nf.yes.shape:", false, false, false},
+		{"shape: sequence-diagram\nf: {shape: edge-group {branched: true}}\nf.yes.child.shape:", true, true, false},
+	} {
+		lines := strings.Split(tc.source, "\n")
+		items, err := GetCompletionItems(tc.source, len(lines)-1, len(lines[len(lines)-1]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]bool{}
+		for _, item := range items {
+			got[item.Label] = true
+		}
+		if got["edge-group"] != tc.frame || got["actor-group"] != tc.group || got["actor"] != tc.repeat {
+			t.Fatalf("%s: unexpected shape completions %v", tc.source, got)
+		}
 	}
 }

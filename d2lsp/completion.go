@@ -55,8 +55,8 @@ func getCompletionItems(text string, line, column int, utf16Pos bool) ([]Complet
 	switch keyword {
 	case "style", "style.":
 		return getStyleCompletions(), nil
-	case "shape", "shape:":
-		return getShapeCompletions(), nil
+	case "shape", "shape:", "sequence-lane.shape:", "sequence-actor-group.shape:", "sequence-frame.shape:", "sequence-item.shape:":
+		return getShapeCompletions(keyword), nil
 	case "sequence-diagram.shape.":
 		return getSequenceOptionCompletions(), nil
 	case "edge-group.shape.":
@@ -267,6 +267,9 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 		lineText := lines[keyRange.End.Line]
 
 		if isAfterColon(lineText, lineColumn) {
+			if len(n.MapKey.Edges) == 0 && key != nil && key.Last().Unbox().IsUnquoted() && key.Last().ScalarString() == "shape" {
+				return s.shapeValueContext(s.qualified(key.Path[:len(key.Path)-1]))
+			}
 			if key != nil && len(key.Path) > 1 {
 				parent := key.Path[len(key.Path)-2].Unbox()
 				if parent.IsUnquoted() && strings.EqualFold(parent.ScalarString(), "shape") {
@@ -302,6 +305,43 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 	}
 
 	return ""
+}
+
+// A partially written shape value cannot be compiled yet. Walk its authored
+// ancestors, including declarations written in separate maps or dotted keys.
+func (s completionScope) shapeValueContext(owner []*d2ast.StringBox) string {
+	shapePath := d2ast.MakeKeyPath([]string{"shape"}).Path
+	context := "shape:"
+	for i := 0; i < len(owner); i++ {
+		part := owner[i].Unbox()
+		if part.IsUnquoted() && (part.ScalarString() == "source-arrowhead" || part.ScalarString() == "target-arrowhead") {
+			return part.ScalarString() + ".shape:"
+		}
+		path := append(owner[:i:i], shapePath...)
+		var name string
+		if shape := declaredShape(s.root, path); shape != nil {
+			name = strings.ToLower(shape.ScalarString())
+		}
+		switch {
+		case name == d2target.ShapeSequenceDiagramV2:
+			context = "sequence-lane.shape:"
+		case context == "shape:":
+			continue
+		case name == d2target.ShapeSequenceDiagramActorGroup:
+			context = "sequence-actor-group.shape:"
+		case name == d2target.ShapeSequenceDiagramEdgeGroup:
+			context = "sequence-frame.shape:"
+			branched := declaredShape(s.root, append(path, d2ast.MakeKeyPath([]string{"branched"}).Path...))
+			if branched != nil && strings.EqualFold(branched.ScalarString(), "true") {
+				context = "sequence-branch.shape:"
+			}
+		case context == "sequence-branch.shape:":
+			context = "sequence-frame.shape:"
+		default:
+			context = "sequence-item.shape:"
+		}
+	}
+	return context
 }
 
 // Look up the shape belonging to the label, including declarations split
@@ -429,9 +469,27 @@ func isPositionInMap(line, column int, m *d2ast.Map) bool {
 	return true
 }
 
-func getShapeCompletions() []CompletionItem {
+func getShapeCompletions(context string) []CompletionItem {
 	items := make([]CompletionItem, 0, len(d2target.Shapes))
 	for _, shape := range d2target.Shapes {
+		switch shape {
+		case d2target.ShapeSequenceDiagramActor:
+			if context != "sequence-item.shape:" {
+				continue
+			}
+		case d2target.ShapeSequenceDiagramEdgeGroup:
+			if context != "sequence-lane.shape:" && context != "sequence-frame.shape:" {
+				continue
+			}
+		case d2target.ShapeSequenceDiagramActorGroup:
+			if context != "sequence-lane.shape:" && context != "sequence-frame.shape:" && context != "sequence-actor-group.shape:" {
+				continue
+			}
+		case d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2:
+			if strings.HasPrefix(context, "sequence-") {
+				continue
+			}
+		}
 		item := CompletionItem{
 			Label:      shape,
 			Kind:       ShapeCompletion,

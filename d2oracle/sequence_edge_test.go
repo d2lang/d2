@@ -291,3 +291,136 @@ h: {shape: edge-group; a -> c: Latest}
 		t.Fatalf("incorrect deltas %v for %s", deltas, d2format.Format(g.AST))
 	}
 }
+
+func TestSequenceFrameObjectEdits(t *testing.T) {
+	compile := func(t *testing.T, source string) *d2graph.Graph {
+		t.Helper()
+		g, _, err := d2compiler.Compile("main.d2", strings.NewReader(source), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	t.Run("move participant in nested diagram", func(t *testing.T) {
+		g := compile(t, "seq: {shape: sequence-diagram; svc: {shape: actor-group}; g: {shape: edge-group; a.s -> b: Hi}; g.(a.s -> b)[0].style.stroke: red}")
+		for _, move := range []struct{ from, to, want string }{
+			{"seq.a", "seq.svc.worker", "seq.g.(svc.worker.s -> b)[0]"},
+			{"seq.svc.worker", "seq.a", "seq.g.(a.s -> b)[0]"},
+		} {
+			var err error
+			g, err = d2oracle.Move(g, nil, move.from, move.to, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := d2oracle.GetEdge(g, nil, move.want)
+			if e == nil || e.Style.Stroke == nil || e.Label.Value != "Hi" {
+				t.Fatal(d2format.Format(g.AST))
+			}
+		}
+	})
+	t.Run("unwrap frame with indexed messages", func(t *testing.T) {
+		g := compile(t, "shape: sequence-diagram\na -> b: root\ng: {shape: edge-group; a -> b: frame; (a -> b)[0].style.stroke: red}\n(a -> b)[0].style.stroke: blue\ng.(a -> b)[0].style.stroke-dash: 3")
+		g, err := d2oracle.Delete(g, nil, "g")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]string{"root": "blue", "frame": "red"}
+		if len(g.Edges) != 2 {
+			t.Fatal(d2format.Format(g.AST))
+		}
+		for _, e := range g.Edges {
+			if e.Style.Stroke == nil || e.Style.Stroke.Value != want[e.Label.Value] || (e.Style.StrokeDash != nil) != (e.Label.Value == "frame") {
+				t.Fatal(d2format.Format(g.AST))
+			}
+		}
+	})
+	t.Run("delete branch", func(t *testing.T) {
+		g := compile(t, "shape: sequence-diagram\nf: {shape: edge-group {branched: true}; yes: {a -> b: Yes}; no: {a -> b: No}}")
+		deltas, err := d2oracle.DeleteIDDeltas(g, nil, "f.yes")
+		if err != nil || deltas["(a -> b)[1]"] != "(a -> b)[0]" {
+			t.Fatalf("delete branch deltas: %v, %v", deltas, err)
+		}
+		g, err = d2oracle.Delete(g, nil, "f.yes")
+		if err != nil || len(g.Edges) != 1 || g.Edges[0].Label.Value != "No" {
+			t.Fatalf("after delete: %v, err %v", g, err)
+		}
+	})
+	t.Run("delete actor and owned timeline items", func(t *testing.T) {
+		g := compile(t, "shape: sequence-diagram\ng: {shape: edge-group; a.s -> b: Gone; a.n: Hi {shape: page}}\nb -> c: Kept")
+		g, err := d2oracle.Delete(g, nil, "a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(g.Edges) != 1 || g.Edges[0].Label.Value != "Kept" || len(g.Objects) != 3 {
+			t.Fatal(d2format.Format(g.AST))
+		}
+	})
+	t.Run("created actor gets shared graph ID", func(t *testing.T) {
+		g := compile(t, "seq: {shape: sequence-diagram; f: {shape: edge-group; a -> b}; c}")
+		for _, tt := range []struct{ requested, want string }{{"seq.f.x", "seq.x"}, {"seq.f.a", "seq.a 2"}} {
+			var got string
+			var err error
+			g, got, err = d2oracle.Create(g, nil, tt.requested)
+			if err != nil || got != tt.want {
+				t.Fatalf("create %s: %s, %v", tt.requested, got, err)
+			}
+		}
+		got, err := d2oracle.ReparentIDDelta(g, nil, "seq.c", "seq.f")
+		if got != "seq.c" || err != nil {
+			t.Fatalf("%q, %v", got, err)
+		}
+		deltas, err := d2oracle.MoveIDDeltas(g, "seq.c", "seq.f.c", true)
+		if len(deltas) != 0 || err != nil {
+			t.Fatalf("%v, %v", deltas, err)
+		}
+		g, err = d2oracle.Move(g, nil, "seq.c", "seq.f.c", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := g.Root.HasChild([]string{"seq", "c"}); !ok {
+			t.Fatal(d2format.Format(g.AST))
+		}
+	})
+	t.Run("clear incompatible shape options", func(t *testing.T) {
+		for _, source := range []string{
+			"x: {shape: sequence-diagram {numbered: true}; shape.mirrored: true}",
+			"x.shape: sequence-diagram\nx.shape.numbered: true",
+			"shape: sequence-diagram\nx: {shape: edge-group {branched: true}}",
+		} {
+			g := compile(t, source)
+			value := "rectangle"
+			g, err := d2oracle.Set(g, nil, "x.shape", nil, &value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := d2format.Format(g.AST); strings.Contains(got, "true") || !strings.Contains(got, "rectangle") {
+				t.Fatal(got)
+			}
+		}
+	})
+}
+
+func TestSequenceLabelAfterStyleReset(t *testing.T) {
+	for _, tc := range []struct{ source, edge string }{
+		{"shape: sequence-diagram\na -> b: Old {style.stroke: red}", "(a -> b)[0]"},
+		{"shape: sequence-diagram\ng: @frame", "g.(a -> b)[0]"},
+	} {
+		fs := fstest.MapFS{"frame.d2": {Data: []byte("shape: edge-group\na -> b: Old {style.stroke: red}")}}
+		g, _, err := d2compiler.Compile("main.d2", strings.NewReader(tc.source), &d2compiler.CompileOptions{FS: fs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err = d2oracle.Delete(g, nil, tc.edge+".style.stroke")
+		if err != nil {
+			t.Fatal(err)
+		}
+		label := "Updated"
+		g, err = d2oracle.Set(g, nil, tc.edge, nil, &label)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(g.Edges) != 1 || g.Edges[0].Style.Stroke != nil || g.Edges[0].Label.Value != label {
+			t.Fatal(d2format.Format(g.AST))
+		}
+	}
+}

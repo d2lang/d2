@@ -11,6 +11,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2ir"
 	"github.com/d2lang/d2/d2parser"
+	"github.com/d2lang/d2/d2target"
 )
 
 // The editor receives both render-target IDs and scoped D2 keys. A frame
@@ -127,7 +128,7 @@ func writeSequenceOverride(ast *d2ast.Map, edge *d2graph.Edge, change *d2ast.Key
 		if last != nil && len(last.Edges) == 1 && last.EdgeIndex != nil && last.EdgeIndex.Int != nil &&
 			*last.EdgeIndex.Int == *key.EdgeIndex.Int && sameMessageFamily(last, &key) &&
 			equalSequencePath(last.EdgeKey, key.EdgeKey) {
-			last.Value = key.Value
+			last.SetScalar(key.Value.ScalarBox())
 			return
 		}
 	}
@@ -204,6 +205,10 @@ func sequenceReconnectPath(path *d2ast.KeyPath, old, next *d2graph.Object) *d2as
 		oldKey.Path = oldKey.Path[len(prefix.Path):]
 		newKey.Path = newKey.Path[len(prefix.Path):]
 	}
+	return replaceSequencePath(path, oldKey, newKey)
+}
+
+func replaceSequencePath(path, oldKey, newKey *d2ast.KeyPath) *d2ast.KeyPath {
 	// Keep the authored qualification, such as a frame prefix or leading
 	// underscores. For an implicit actor prefix, navigate from that actor
 	// to the new participant or activation.
@@ -281,4 +286,177 @@ func reconnectSequenceIndexes(g *d2graph.Graph, ast *d2ast.Map, edge *d2graph.Ed
 			*r.MapKey.EdgeIndex.Int = index
 		}
 	}
+}
+
+// Shape options belong to the previous shape. Clear them together when the
+// editor chooses a different shape, including options written as dotted keys.
+func replaceSequenceShape(board *d2graph.Graph, boardPath []string, ast *d2ast.Map, change *d2ast.Key) (bool, error) {
+	root := board.RootBoard()
+	ir, _, err := d2ir.Compile(root.AST, &d2ir.CompileOptions{FS: root.FS})
+	if err != nil {
+		return true, err
+	}
+	field := ir.FindBoardRoot(boardPath).GetField(change.Key.IDA()...)
+	if field.Map() == nil {
+		return false, nil
+	}
+	for _, ref := range field.References {
+		ctx := ref.Context_
+		if ctx.ScopeAST != ast || ctx.Key.Range.Path != ast.Range.Path || ref.DueToGlob_ || d2ir.IsVar(ctx.ScopeMap) {
+			// Clear inherited options in this occurrence before setting its new
+			// scalar. Other boards and imported declarations keep their shape.
+			reset := *change
+			reset.Value = d2ast.MakeValueBox(&d2ast.Null{})
+			appendMapKey(ast, &reset)
+			appendMapKey(ast, change)
+			return true, nil
+		}
+	}
+	for _, option := range field.Map().Fields {
+		for _, ref := range option.References {
+			if ref.Primary() {
+				deleteFromMap(ref.Context_.Scope, ref.Context_.Key)
+			}
+		}
+	}
+	last := field.LastPrimaryKey()
+	for _, ref := range field.References {
+		key := ref.Context_.Key
+		if ref.Primary() && key.Value.Map != nil {
+			if key.Primary.Unbox() == nil && key != last {
+				deleteFromMap(ref.Context_.Scope, key)
+			} else {
+				key.Value = d2ast.MakeValueBox(key.Primary.Unbox())
+				key.Primary = d2ast.ScalarBox{}
+			}
+		}
+	}
+	if last == nil {
+		appendMapKey(ast, change)
+	} else {
+		last.SetScalar(change.Value.ScalarBox())
+	}
+	return true, nil
+}
+
+func sharedParticipantScope(obj *d2graph.Object) bool {
+	return obj.IsSequenceDiagramBranch() || (obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && (obj.Sequence == nil || !obj.Sequence.Branched))
+}
+
+// A new participant written in a frame lives in the diagram. Existing nested
+// frames keep their own namespace, including nested branch names.
+func sequenceParticipantKey(g *d2graph.Graph, key *d2ast.KeyPath) *d2ast.KeyPath {
+	obj := g.Root
+	for i, id := range d2graph.Key(key) {
+		child, exists := obj.HasChild([]string{id})
+		if !exists {
+			if sharedParticipantScope(obj) {
+				diagram := obj.OuterSequenceDiagram()
+				path := append([]*d2ast.StringBox(nil), key.Path[:len(diagram.AbsIDArray())]...)
+				return &d2ast.KeyPath{Path: append(path, key.Path[i:]...)}
+			}
+			break
+		}
+		obj = child
+	}
+	return key
+}
+
+// An actor moved into a frame can retain its graph ID. Ignore that actor when
+// choosing a free destination key, even though the authored path is different.
+func sequenceMoveSource(g *d2graph.Graph, key, newKey string) *d2graph.Object {
+	next, err := d2parser.ParseKey(newKey)
+	if err != nil || sequenceParticipantKey(g, next) == next {
+		return nil
+	}
+	from, err := d2parser.ParseKey(key)
+	if err != nil {
+		return nil
+	}
+	obj, _ := g.Root.HasChild(d2graph.Key(from))
+	return obj
+}
+
+// Unwrapping a frame merges its message index families with its parent's.
+// Renumber explicit overrides in declaration order so they still style the
+// same messages when a pair of participants also communicates outside it.
+func unwrapMessageIndexes(g *d2graph.Graph, ast *d2ast.Map, frame *d2ast.KeyPath) error {
+	var parent *d2ast.KeyPath
+	if len(frame.Path) > 1 {
+		parent = &d2ast.KeyPath{Path: frame.Path[:len(frame.Path)-1]}
+	}
+	var messages []*d2graph.Edge
+	for _, edge := range g.Edges {
+		if k := edge.SequenceKey; k != nil && (equalSequencePath(k.Key, parent) || equalSequencePath(k.Key, frame)) {
+			messages = append(messages, edge)
+		}
+	}
+	slices.SortStableFunc(messages, func(a, b *d2graph.Edge) int { return slices.Compare(a.SequenceOrder, b.SequenceOrder) })
+	type family struct {
+		src, dst   *d2graph.Object
+		head, tail bool
+	}
+	counts := make(map[family]int)
+	updates := make(map[*int]int)
+	for _, edge := range messages {
+		f := family{edge.Src, edge.Dst, edge.SrcArrow, edge.DstArrow}
+		if _, ok := counts[f]; !ok {
+			f = family{edge.Dst, edge.Src, edge.DstArrow, edge.SrcArrow}
+		}
+		index := counts[f]
+		counts[f]++
+		if index == *edge.SequenceKey.EdgeIndex.Int {
+			continue
+		}
+		for _, ref := range edge.References {
+			idx := ref.MapKey.EdgeIndex
+			if idx != nil && idx.Int != nil && !ref.MapKey.HasGlob() {
+				if ref.IsVar || ref.ScopeAST != ast || ref.MapKey.Range.Path != ast.Range.Path {
+					return OutsideScopeError{}
+				}
+				updates[idx.Int] = index
+			}
+		}
+	}
+	for ptr, index := range updates {
+		*ptr = index
+	}
+	return nil
+}
+
+func cascadeSequenceDelete(obj *d2graph.Object) bool {
+	return obj.IsSequenceDiagramActor() || obj.IsSequenceDiagramBranch() || (obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && obj.Sequence != nil && obj.Sequence.Branched)
+}
+
+func cascadeSequenceDeltas(g *d2graph.Graph, obj *d2graph.Object) map[string]string {
+	deltas := make(map[string]string)
+	if obj.IsSequenceDiagramActor() {
+		// All messages for these endpoint pairs disappear with the actor.
+		return deltas
+	}
+	shifts := make(map[string][]int)
+	for _, e := range g.Edges {
+		for group := e.GetGroup(); group != nil; group = group.Parent {
+			if group == obj {
+				id := e.AbsID()
+				family := id[:strings.LastIndexByte(id, '[')]
+				shifts[family] = append(shifts[family], e.Index)
+				break
+			}
+		}
+	}
+	for _, indexes := range shifts {
+		slices.Sort(indexes)
+	}
+	for _, e := range g.Edges {
+		id := e.AbsID()
+		removed := shifts[id[:strings.LastIndexByte(id, '[')]]
+		count, deleted := slices.BinarySearch(removed, e.Index)
+		if !deleted && count > 0 {
+			newEdge := *e
+			newEdge.Index -= count
+			deltas[id] = newEdge.AbsID()
+		}
+	}
+	return deltas
 }
