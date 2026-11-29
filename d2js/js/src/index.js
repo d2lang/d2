@@ -146,6 +146,10 @@ export class D2 {
     return this.sendMessage("format", source);
   }
 
+  async validate(input, options = {}) {
+    return this.sendMessage("validate", compileRequest(input, options));
+  }
+
   async compile(input, options = {}) {
     const result = await this.sendMessage("compile", compileRequest(input, options));
     inheritCustomFonts(result?.diagram);
