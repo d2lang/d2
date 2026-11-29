@@ -2,6 +2,8 @@ package asciishapes
 
 import (
 	"log/slog"
+	"strconv"
+	"unicode/utf8"
 
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/log"
@@ -26,12 +28,32 @@ func DrawSQLTable(ctx *Context, x, y, w, h float64, shape d2target.Shape) {
 		currentY = DrawHeader(ctx, x1, currentY, x2, wC, shape.Label)
 	}
 
-	for _, column := range shape.Columns {
+	var keyOrdinals map[int]int
+	badgeWidth := 0
+	if len(shape.PrimaryKey) > 0 {
+		// There is no row divider or shared cell in a text table.
+		keyOrdinals = make(map[int]int, len(shape.PrimaryKey))
+		for index, row := range shape.PrimaryKey {
+			keyOrdinals[row] = index + 1
+		}
+		badgeWidth = len("PK") + len(strconv.Itoa(len(shape.PrimaryKey))) + 1
+		for _, column := range shape.Columns {
+			if wC-badgeWidth < utf8.RuneCountInString(column.Name.Label)+utf8.RuneCountInString(column.Type.Label)+3 {
+				badgeWidth = 0
+				break
+			}
+		}
+	}
+	for index, column := range shape.Columns {
 		if currentY >= y2 {
 			break
 		}
 
-		DrawFieldWithType(ctx, x1, x2, currentY, wC, column.Name.Label, column.Type.Label)
+		if ordinal := keyOrdinals[index]; ordinal != 0 && badgeWidth > 0 {
+			badge := "PK" + strconv.Itoa(ordinal)
+			ctx.Canvas.DrawLabel(x2-len(badge)-1, currentY, badge)
+		}
+		DrawFieldWithType(ctx, x1, x2-badgeWidth, currentY, wC-badgeWidth, column.Name.Label, column.Type.Label)
 		currentY++
 	}
 }
