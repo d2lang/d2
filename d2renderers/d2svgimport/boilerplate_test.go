@@ -195,3 +195,12 @@ func TestNonRenderingBoilerplateConsumesExistingLimits(t *testing.T) {
 		})
 	}
 }
+
+func TestRasterPosterSupportsAnimationOnlyCSSAndDirectReveals(t *testing.T) {
+	result := mustImport(t, `<svg width="8" height="8"><style>@keyframes pulse {from{opacity:0}to{opacity:1}} rect{animation:pulse 2s infinite}.paint{fill:#127944;animation-duration:2s}</style><rect width="8" height="8" class="paint" opacity="0"><set attributeName="opacity" to="1"/><animateColor attributeName="fill" from="red" to="blue"/></rect></svg>`)
+	node := result.Root.Children[0]
+	if node.Opacity != 1 {
+		t.Fatalf("poster opacity %v", node.Opacity)
+	}
+	assertSolidColor(t, node.Primitive.(d2scene.Rect).Fill, color.NRGBA{R: 0x12, G: 0x79, B: 0x44, A: 255})
+}

@@ -99,7 +99,7 @@ func (i *svgImporter) parseStylesheet(input string) ([]stylesheetRule, error) {
 		if err != nil {
 			return nil, err
 		}
-		if name, _, ok := strings.Cut(selector, " "); ok && (strings.EqualFold(name, "@keyframes") || strings.EqualFold(name, "@-webkit-keyframes")) {
+		if fields := strings.Fields(selector); len(fields) == 2 && (strings.EqualFold(fields[0], "@keyframes") || strings.EqualFold(fields[0], "@-webkit-keyframes")) {
 			// Keyframes cannot contribute base paint. Count braces outside CSS
 			// strings so skipping them never consumes the following paint rule.
 			offset, err = i.skipKeyframes(input, offset)

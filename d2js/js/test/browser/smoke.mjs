@@ -20,7 +20,9 @@ const fixtures = {
   ...sharedBorderFixtures,
   playback: "playback.d2",
   "fractional-motion": "fractional-motion.d2",
+  "reduced-poster": "reduced-poster.d2",
   departure: "departure.d2",
+  "connection-navigation": "connection-navigation.d2",
   "layer-steps": "layer-steps.d2",
   "layer-route": "layer-route.d2",
   "layer-zoom": "../../../../docs/examples/layer-zoom.d2",
@@ -86,6 +88,57 @@ async function checkFractionalMotion(page) {
   assert.ok(Math.abs((await at(1690)) - origin) < 0.012, "reduced motion holds the authored start");
   assert.ok(Math.abs((await at(2350)) - origin - 5) < 0.012, "reduced motion reaches the authored endpoint");
   await page.emulateMedia({ reducedMotion: "no-preference" });
+}
+
+// Connection labels wrap their text inside the edge group. Exercise the rendered
+// hit target in both directions and verify which board becomes accessible.
+async function checkConnectionNavigation(page) {
+  const documentURL = origin + "/connection-navigation.svg";
+  for (const reducedMotion of ["no-preference", "reduce"]) {
+    await page.emulateMedia({ reducedMotion });
+    await page.goto(documentURL);
+    const requests = [];
+    const record = (request) => {
+      if (request.isNavigationRequest()) requests.push(request.url());
+    };
+    page.on("request", record);
+    try {
+      for (const [from, to] of [
+        ["Open detail", "Return to overview"],
+        ["Return to overview", "Open detail"],
+      ]) {
+        const source = page.getByRole("link", { name: from, exact: true });
+        assert.equal(await page.getByRole("link", { name: to, exact: true }).count(), 0);
+        await source.locator("text").click();
+        await page.getByRole("link", { name: to, exact: true }).waitFor();
+        assert.equal(await source.count(), 0, "the previous board leaves the accessibility tree");
+        assert.equal(new URL(page.url()).pathname, "/connection-navigation.svg");
+        assert.equal(await page.evaluate(() => !!document.querySelector(":target")), true);
+      }
+    } finally {
+      page.off("request", record);
+    }
+    assert.deepEqual(requests, [], "board links must stay within their SVG document");
+  }
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+}
+
+async function checkReducedPoster(page) {
+  const artwork = page.locator("svg.d2-svg").first();
+  const frame = () => artwork.evaluate((svg) => [...svg.children]
+    .filter((g) => g.getAttribute("style")?.includes("d2Transition"))
+    .findIndex((g) => getComputedStyle(g).opacity === "1" && getComputedStyle(g).clipPath === "none"));
+  const moving = artwork.locator("[data-d2-moving]").first();
+  const still = artwork.locator("[data-d2-still]").first();
+  await seek(page, 1300);
+  assert.ok(await frame() > 0, "ordinary playback displays an intermediate frame");
+  assert.equal(await still.isVisible(), false);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await frame(), 0, "enabling reduced motion holds the last authored board");
+  assert.equal(await moving.isVisible(), false);
+  assert.ok(await still.isVisible(), "embedded motion has a still image on that board");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  assert.ok(await frame() > 0, "restoring the preference returns to the tween");
 }
 
 const progressSelector = 'rect[class^="d2-progress-"]';
@@ -737,8 +790,11 @@ for (const engine of [chromium, webkit]) {
     await checkBoundary(page);
     await page.goto(origin + "/fractional-motion.svg");
     await checkFractionalMotion(page);
+    await page.goto(origin + "/reduced-poster.svg");
+    await checkReducedPoster(page);
     await page.goto(origin + "/departure.svg");
     await checkDeparture(page);
+    await checkConnectionNavigation(page);
     await page.goto(origin + "/layer-steps.svg");
     await checkLayerSteps(page);
     await page.goto(origin + "/layer-route.svg");

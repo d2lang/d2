@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -166,7 +165,7 @@ func compileIRContext(ctx context.Context, ast *d2ast.Map, m *d2ir.Map) (*d2grap
 	if len(c.err.Errors) > 0 {
 		return nil, c.err
 	}
-	c.validateBoardLinks(g)
+	c.validateBoardLinks(g, g, "")
 	if c.stopped() {
 		return nil, c.fatalErr
 	}
@@ -1852,72 +1851,62 @@ func boardLinkSyntax(value string) error {
 	return err
 }
 
-func (c *compiler) validateBoardLinks(g *d2graph.Graph) {
+func (c *compiler) validateBoardLinks(g, owner *d2graph.Graph, boardKind string) {
 	for _, obj := range g.Objects {
 		if c.stopped() {
 			return
 		}
-		obj.Link = c.resolveBoardLink(g, obj.Link, false)
+		obj.Link = c.resolveBoardLink(owner, boardKind, obj.Link, false)
 	}
 	for _, edge := range g.Edges {
 		if c.stopped() {
 			return
 		}
-		edge.Link = c.resolveBoardLink(g, edge.Link, true)
+		edge.Link = c.resolveBoardLink(owner, boardKind, edge.Link, true)
 	}
-	for _, group := range [][]*d2graph.Graph{g.Layers, g.Scenarios, g.Steps, g.TweenFrames} {
-		for _, b := range group {
+	for _, group := range []struct {
+		kind   string
+		boards []*d2graph.Graph
+	}{{"layers", g.Layers}, {"scenarios", g.Scenarios}, {"steps", g.Steps}} {
+		for _, b := range group.boards {
 			if c.stopped() {
 				return
 			}
-			c.validateBoardLinks(b)
+			c.validateBoardLinks(b, b, group.kind)
 		}
+	}
+	for _, sample := range g.TweenFrames {
+		if c.stopped() {
+			return
+		}
+		c.validateBoardLinks(sample, owner, boardKind)
 	}
 }
 
-func (c *compiler) resolveBoardLink(g *d2graph.Graph, link *d2graph.Scalar, connection bool) *d2graph.Scalar {
+func (c *compiler) resolveBoardLink(owner *d2graph.Graph, boardKind string, link *d2graph.Scalar, connection bool) *d2graph.Scalar {
 	if link == nil {
 		return nil
-	}
-	boardContext := g
-	if g.Parent != nil && slices.Contains(g.Parent.TweenFrames, g) {
-		boardContext = g.Parent
-	}
-	siblingKind := func() string {
-		p := boardContext.Parent
-		if p != nil {
-			switch {
-			case slices.Contains(p.Layers, boardContext):
-				return "layers"
-			case slices.Contains(p.Steps, boardContext):
-				return "steps"
-			case slices.Contains(p.Scenarios, boardContext):
-				return "scenarios"
-			}
-		}
-		return ""
 	}
 	source, board := c.boardLinkSources[link]
 	if !board {
 		// Bare connection links have always been relative URLs. A shape's bare
 		// sibling name is a common shorthand error; suggest its qualified path.
-		if connection || boardContext.Parent == nil {
+		if connection || boardKind == "" {
 			return link
 		}
 		key, err := d2parser.ParseKey(link.Value)
 		if err != nil || len(key.Path) != 1 || !key.Path[0].Unbox().IsUnquoted() {
 			return link
 		}
-		kind := siblingKind()
-		if kind == "" || lookupLinkBoard(boardContext.Parent, []d2ast.String{d2ast.FlatUnquotedString(kind), key.Path[0].Unbox()}) == nil {
+		if lookupLinkBoard(owner.Parent, []d2ast.String{d2ast.FlatUnquotedString(boardKind), key.Path[0].Unbox()}) == nil {
 			return link
 		}
 		source = link.Value
 	} else {
 		key, err := d2parser.ParseKey(link.Value)
 		if err == nil && key.Path[0].Unbox().ScalarString() == "root" {
-			if target := lookupLinkBoard(g.RootBoard(), key.IDA()[1:]); target != nil {
-				if target == boardContext {
+			if target := lookupLinkBoard(owner.RootBoard(), key.IDA()[1:]); target != nil {
+				if target == owner {
 					return nil
 				}
 				return link
@@ -1945,10 +1934,10 @@ func (c *compiler) resolveBoardLink(g *d2graph.Graph, link *d2graph.Scalar, conn
 				msg += " (from " + expression + ")"
 			}
 		}
-		if kind := siblingKind(); kind != "" {
+		if boardKind != "" {
 			name := strings.TrimPrefix(source, "_.")
 			if !strings.Contains(name, ".") && name != "_" {
-				msg += fmt.Sprintf("; use _.%s.%s for a sibling board", kind, name)
+				msg += fmt.Sprintf("; use _.%s.%s for a sibling board", boardKind, name)
 			}
 		}
 		msg += fmt.Sprintf("; use ./%s for a relative file", source)

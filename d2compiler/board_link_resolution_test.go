@@ -32,7 +32,7 @@ keyword.link: layers.${part}
 qualified.link: root.LAYERS.html
 layers: {"a.b": {inside}; html: {inside}; imported: @module}
 steps: {s1: {}; s2: {bad.link: _.s1}}
-layers.layer: {steps: {inner: {oops.link: _.missing}}; bad.link: _.neighbor}
+layers.layer: {next.link: steps.inner; steps: {inner: {oops.link: _.missing}}; bad.link: _.neighbor}
 `
 	var warnings []d2ast.Error
 	ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) { warnings = append(warnings, w) })
@@ -65,6 +65,11 @@ layers.layer: {steps: {inner: {oops.link: _.missing}}; bad.link: _.neighbor}
 	check("module edge", imported.Edges[0].Link, "root.layers.imported.layers.detail")
 	check("moduleFile", imported.Root.Children["modulefile"].Link, "root.html")
 	check("inherited", g.GetBoard("s2").Root.Children["portal"].Link, `root.layers."a.b"`)
+	layer := g.GetBoard("layer")
+	check("nested board", layer.Root.Children["next"].Link, "root.layers.layer.steps.inner")
+	if layer.GetBoard("inner").Root.Children["next"].Link != nil {
+		t.Error("the inherited portal links to its own board")
+	}
 	var messages []string
 	for _, w := range warnings {
 		messages = append(messages, w.Message)

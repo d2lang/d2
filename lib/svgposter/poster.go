@@ -62,18 +62,18 @@ func Static(ctx context.Context, data []byte) ([]byte, error) {
 		return nil, nil
 	}
 	type node struct {
-		startEnd int
-		attrs    []xml.Attr
+		start, startEnd int
+		attrs           []xml.Attr
 	}
 	var stack []node
 	var edits []splice
-	reveals := map[int]string{}
+	reveals := map[int]splice{}
 	decoder := xml.NewDecoder(bytes.NewReader(data))
 	rootOpen := 0
 	hasCSS := false
 	attr := func(attrs []xml.Attr, k string) string {
 		for _, a := range attrs {
-			if a.Name.Local == k {
+			if a.Name.Local == k && (a.Name.Space == "" || k == "href") {
 				return a.Value
 			}
 		}
@@ -105,10 +105,11 @@ func Static(ctx context.Context, data []byte) ([]byte, error) {
 				case "animate", "animateTransform", "animateMotion", "animateColor", "set":
 					parent := stack[len(stack)-1]
 					name := attr(t.Attr, "attributeName")
-					if attr(parent.attrs, "style") == "" {
-						v, ok := Reveal(t.Name.Local, name, attr(parent.attrs, name), func(k string) string { return attr(t.Attr, k) })
-						if ok {
-							reveals[parent.startEnd-1] += name + ":" + v + ";"
+					v, ok := Reveal(t.Name.Local, name, attr(parent.attrs, name), func(k string) string { return attr(t.Attr, k) })
+					if ok {
+						if sp, found := startAttribute(data[parent.start:parent.startEnd], name); found {
+							from := parent.start + sp.value
+							reveals[from] = splice{from, parent.start + sp.end, v}
 						}
 					}
 					if err := decoder.Skip(); err != nil {
@@ -121,7 +122,7 @@ func Static(ctx context.Context, data []byte) ([]byte, error) {
 			if css && (t.Name.Local == "style" || strings.Contains(attr(t.Attr, "style"), "animation")) {
 				hasCSS = true
 			}
-			stack = append(stack, node{end, t.Attr})
+			stack = append(stack, node{before, end, t.Copy().Attr})
 		case xml.EndElement:
 			if len(stack) == 0 {
 				return nil, nil
@@ -132,11 +133,15 @@ func Static(ctx context.Context, data []byte) ([]byte, error) {
 	if len(stack) != 0 || rootOpen == 0 || (len(edits) == 0 && !hasCSS) {
 		return nil, nil
 	}
-	for pos, style := range reveals {
-		edits = append(edits, splice{pos, pos, ` style="` + style + `"`})
+	for _, edit := range reveals {
+		edits = append(edits, edit)
 	}
 	if hasCSS {
-		edits = append(edits, splice{rootOpen, rootOpen, `<style>*{animation:none!important;transition:none!important}</style>`})
+		if data[rootOpen-2] == '/' {
+			// An empty SVG cannot move and its root has no room for a stylesheet.
+			return nil, nil
+		}
+		edits = append(edits, splice{rootOpen, rootOpen, `<style xmlns="http://www.w3.org/2000/svg">*{animation:none!important;transition:none!important}</style>`})
 	}
 	slices.SortFunc(edits, func(a, b splice) int {
 		if a.from == b.from {

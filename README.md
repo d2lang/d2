@@ -190,6 +190,15 @@ cuts to the destination. Clicking a board link in a standalone SVG pauses the
 tour for manual navigation.
 [Order fulfillment example](./docs/examples/order-fulfillment/order-fulfillment.svg) · [D2 source](./docs/examples/order-fulfillment/order-fulfillment.d2)
 
+With reduced motion enabled, the SVG holds an authored board and keeps links
+available for manual navigation. Bundled SVG icons switch to a still image.
+PNG and GIF use the icon’s base artwork, including static CSS paint. A directly
+hidden element with an immediate SMIL `set`, or a frozen `animate`, can use its
+explicit visible opacity, display or visibility endpoint. For paths drawn by
+dash offsets, motion paths and event-driven effects, give the base artwork a
+visible pose to use in static exports. D2 leaves unbundled external assets
+under the control of the host page and the asset’s own media queries.
+
 Give a connection a stream of icons with `icon.style.animated`. For example,
 `gateway -> canary: {icon.style.animated: 0.5/s}` sends one dot every two
 seconds. Higher rates put more dots on the wire at the same travel speed,

@@ -113,7 +113,7 @@ func survivingPaint(from, to string) string {
 	if from != to && color.IsGradient(from) && color.IsGradient(to) {
 		a, errA := color.ParseGradient(from)
 		b, errB := color.ParseGradient(to)
-		if errA == nil && errB == nil && a.Type == b.Type && a.Direction == b.Direction && a.SameVisibleStops(b) {
+		if errA == nil && errB == nil && a.SameGeometry(b) && a.SameVisibleStops(b) {
 			return to
 		}
 	}
