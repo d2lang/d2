@@ -206,7 +206,7 @@ func Validate(args []js.Value) (interface{}, error) {
 		FS        map[string]string `json:"fs"`
 		InputPath *string           `json:"inputPath"`
 		Options   struct {
-			Layout string   `json:"layout"`
+			Layout *string  `json:"layout"`
 			Warn   []string `json:"warn"`
 		} `json:"options"`
 	}
@@ -217,7 +217,15 @@ func Validate(args []js.Value) (interface{}, error) {
 	if err != nil {
 		return nil, err
 	}
-	opts := &d2compiler.CompileOptions{UTF16Pos: true, FS: fs, WarningLayout: input.Options.Layout}
+	opts := &d2compiler.CompileOptions{UTF16Pos: true, FS: fs}
+	if layout := input.Options.Layout; layout != nil {
+		switch *layout {
+		case "dagre", "elk", "tala":
+			opts.WarningLayout = *layout
+		default:
+			return nil, &WASMError{Message: fmt.Sprintf("layout option '%s' not recognized", *layout), Code: 400}
+		}
+	}
 	for _, name := range input.Options.Warn {
 		if err := opts.EnableWarning(name); err != nil {
 			return nil, &WASMError{Message: err.Error(), Code: 400}

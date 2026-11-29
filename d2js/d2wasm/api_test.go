@@ -43,6 +43,7 @@ func TestValidateReturnsDiagnosticsAsData(t *testing.T) {
 		t.Fatalf("unexpected warning or UTF-16 position: %+v", d)
 	}
 	assertWASMError(t, call.Invoke(`{"fs":{}}`).String(), "missing 'index' file in input fs", 400)
+	assertWASMError(t, call.Invoke(`{"fs":{"index":"a"},"options":{"layout":"missing"}}`).String(), "layout option 'missing' not recognized", 400)
 }
 
 func TestRenderRejectsMalformedDiagramBeforeBoardTraversal(t *testing.T) {

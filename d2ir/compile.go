@@ -82,6 +82,7 @@ type compiler struct {
 	scalarResolutions       map[*Scalar]scalarResolution
 	substitutionVisits      map[Node]struct{}
 	utf16Pos                bool
+	fixedPositionEncoding   bool
 
 	// Stack of globs that must be recomputed at each new object in and below the current scope.
 	globContextStack [][]*globContext
@@ -135,6 +136,8 @@ type CompileOptions struct {
 	// treated as context.Background().
 	Context  context.Context
 	UTF16Pos bool
+	// FixedPositionEncoding applies UTF16Pos to imports in all supported encodings.
+	FixedPositionEncoding bool
 	// MaxVariableExpansion bounds work added by substitutions and automatic
 	// copies. Zero uses DefaultMaxVariableExpansion.
 	MaxVariableExpansion int64
@@ -201,14 +204,15 @@ func Compile(ast *d2ast.Map, opts *CompileOptions) (*Map, []string, error) {
 		return nil, nil, err
 	}
 	c := &compiler{
-		ctx:                 ctx,
-		retainTweenBindings: (opts.AnimateTweens == nil || *opts.AnimateTweens) && (opts.AnimateDuration == nil || *opts.AnimateDuration > 0),
-		fs:                  opts.FS,
-		variableExpansion:   variableExpansion,
-		globExpansion:       globExpansion,
-		edgeExpansion:       edgeExpansion,
-		edgeExpansionWork:   edgeExpansionWork,
-		utf16Pos:            opts.UTF16Pos,
+		ctx:                   ctx,
+		retainTweenBindings:   (opts.AnimateTweens == nil || *opts.AnimateTweens) && (opts.AnimateDuration == nil || *opts.AnimateDuration > 0),
+		fs:                    opts.FS,
+		variableExpansion:     variableExpansion,
+		globExpansion:         globExpansion,
+		edgeExpansion:         edgeExpansion,
+		edgeExpansionWork:     edgeExpansionWork,
+		utf16Pos:              opts.UTF16Pos,
+		fixedPositionEncoding: opts.FixedPositionEncoding,
 	}
 	if opts.ReportGlobWarning != nil && !opts.Partial {
 		c.globWarnings = &globWarningObserver{entry: ast, report: opts.ReportGlobWarning, unmatched: opts.WarnUnmatchedGlob, byKey: make(map[*d2ast.Key]*observedGlob)}

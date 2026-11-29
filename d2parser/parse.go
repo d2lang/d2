@@ -32,6 +32,9 @@ type ParseOptions struct {
 	// JavaScript keeps strings in memory as UTF-16 and so needs UTF-16 indexes into the text to line up errors correctly.
 	// So you want to read UTF-8 still but adjust the indexes to pretend the input is utf16.
 	UTF16Pos bool
+	// FixedPositionEncoding uses UTF16Pos for every input. By default, a
+	// UTF-16LE BOM selects UTF-16 positions for that file.
+	FixedPositionEncoding bool
 
 	ParseError *ParseError
 }
@@ -79,7 +82,7 @@ func ParseContext(ctx context.Context, path string, r io.Reader, opts *ParseOpti
 		// Also a different BOM is used for UTF-8.
 		// See https://unicode.org/faq/utf_bom.html#bom4
 		if bom[0] == 0xFF && bom[1] == 0xFE {
-			p.utf16Pos = true
+			p.utf16Pos = opts.UTF16Pos || !opts.FixedPositionEncoding
 
 			buf := make([]byte, br.Buffered())
 			io.ReadFull(br, buf)

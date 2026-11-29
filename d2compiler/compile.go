@@ -79,7 +79,8 @@ func Compile(p string, r io.Reader, opts *CompileOptions) (*d2graph.Graph, *d2ta
 	}
 
 	ast, err := d2parser.ParseContext(opts.Context, p, r, &d2parser.ParseOptions{
-		UTF16Pos: opts.UTF16Pos,
+		UTF16Pos:              opts.UTF16Pos,
+		FixedPositionEncoding: opts.CheckSourceWarnings,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -87,15 +88,16 @@ func Compile(p string, r io.Reader, opts *CompileOptions) (*d2graph.Graph, *d2ta
 
 	c := newCompiler(opts.Context)
 	irOpts := &d2ir.CompileOptions{
-		Context:              opts.Context,
-		UTF16Pos:             opts.UTF16Pos,
-		AnimateTweens:        opts.AnimateTweens,
-		AnimateDuration:      opts.AnimateDuration,
-		MaxVariableExpansion: opts.MaxVariableExpansion,
-		MaxGlobExpansion:     opts.MaxGlobExpansion,
-		MaxEdgeExpansion:     opts.MaxEdgeExpansion,
-		MaxEdgeExpansionWork: opts.MaxEdgeExpansionWork,
-		FS:                   opts.FS,
+		Context:               opts.Context,
+		UTF16Pos:              opts.UTF16Pos,
+		FixedPositionEncoding: opts.CheckSourceWarnings,
+		AnimateTweens:         opts.AnimateTweens,
+		AnimateDuration:       opts.AnimateDuration,
+		MaxVariableExpansion:  opts.MaxVariableExpansion,
+		MaxGlobExpansion:      opts.MaxGlobExpansion,
+		MaxEdgeExpansion:      opts.MaxEdgeExpansion,
+		MaxEdgeExpansionWork:  opts.MaxEdgeExpansionWork,
+		FS:                    opts.FS,
 	}
 	if opts.CheckSourceWarnings && c.warn != nil {
 		c.authored = make(map[*d2ast.Key]*d2ir.Map)
@@ -523,7 +525,7 @@ type compiler struct {
 	authored            map[*d2ast.Key]*d2ir.Map
 	warningBoards       map[*d2graph.Graph]*d2ir.Map
 	warningLayout       string
-	usedSettings  map[*d2ast.Key]bool
+	usedSettings        map[*d2ast.Key]bool
 	objectWarningFields map[*d2graph.Attributes]objectWarningFields
 	findings            map[warningLocation]string
 	replacements        map[d2ast.Range]d2ast.Range // the later assignment for an overwritten-style warning

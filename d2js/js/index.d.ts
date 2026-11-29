@@ -10,7 +10,10 @@ export class D2 {
   format(source: string): Promise<string>;
 
   /** Validates source and its imports without rendering. Source errors are returned in the report. */
-  validate(input: string | ValidationRequest, options?: ValidationOptions): Promise<ValidationReport>;
+  validate(
+    input: string | ValidationRequest,
+    options?: ValidationOptions
+  ): Promise<ValidationReport>;
 
   /** Compiles and renders SVG in one worker call. Rejects if the effective options set ascii to true. */
   renderSVG(input: string | CompileRequest, options?: CompileOptions): Promise<string>;

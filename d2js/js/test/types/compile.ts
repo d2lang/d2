@@ -32,8 +32,14 @@ const overridden: Promise<CompileResponse> = d2.compile(request, options);
 const dynamic: Promise<CompileResponse> = d2.compile(input, options);
 const svg: Promise<string> = d2.renderSVG(source);
 const importedSVG: Promise<string> = d2.renderSVG(input, options);
-const validation: Promise<ValidationReport> = d2.validate(source, { warn: ["overwritten-style"] });
-d2.validate({ fs: { "main.d2": source }, inputPath: "main.d2", options: { layout: "elk" } });
+const validation: Promise<ValidationReport> = d2.validate(source, {
+  warn: ["overwritten-style"],
+});
+d2.validate({
+  fs: { "main.d2": source },
+  inputPath: "main.d2",
+  options: { layout: "elk" },
+});
 // @ts-expect-error Only the two opt-in checks are accepted.
 d2.validate(source, { warn: ["typo"] });
 const formattedSource: Promise<string> = d2.format(source);

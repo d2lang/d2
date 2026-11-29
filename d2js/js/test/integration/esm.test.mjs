@@ -59,6 +59,7 @@ test("validate returns source diagnostics, resolves imports, and counts UTF-16 c
   assert.match(invalid.diagnostics[0].message, /maps must be terminated/);
   await assert.rejects(d2.validate({ fs: {} }), /missing 'index'/);
   await assert.rejects(d2.validate("a", { warn: ["missing"] }), /unknown.*warning/);
+  await assert.rejects(d2.validate("a", { layout: "missing" }), /layout option 'missing' not recognized/);
 });
 
 test("validate respects explicit layout and request-level warning options", async (t) => {
