@@ -112,12 +112,45 @@ func TestImportNodeRejectsUnsupportedStylesheets(t *testing.T) {
 		{"comma-selector", `<svg width="1" height="1"><style>.a,rect{fill:red}</style></svg>`, "unsupported stylesheet selector"},
 		{"pseudo-selector", `<svg width="1" height="1"><style>.a:hover{fill:red}</style></svg>`, "unsupported stylesheet selector"},
 		{"attribute-selector", `<svg width="1" height="1"><style>.a[x]{fill:red}</style></svg>`, "unsupported stylesheet selector"},
-		{"css-comment", `<svg width="1" height="1"><style>/* no */.a{fill:red}</style></svg>`, "CSS comments"},
-		{"xml-comment", `<svg width="1" height="1"><style>.a{fill:red}<!-- no --></style></svg>`, "CSS comments"},
+		{"empty-selector", `<svg width="1" height="1"><style>{animation:spin 1s}</style></svg>`, "malformed stylesheet selector"},
+		{"unterminated-css-comment", `<svg width="1" height="1"><style>/* no .a{fill:red}</style></svg>`, "unterminated CSS comment"},
+		{"unterminated-css-comment-slash-star-slash", `<svg width="1" height="1"><style>/*/</style></svg>`, "unterminated CSS comment"},
+		{"stray-css-comment-end", `<svg width="1" height="1"><style>.a{fill:red}*/</style></svg>`, "malformed CSS comment"},
+		{"comment-splits-property", `<svg width="1" height="1"><style>.a{fi/*c*/ll:red}</style></svg>`, "malformed stylesheet declaration"},
+		{"xml-comment", `<svg width="1" height="1"><style>.a{fill:red}<!-- no --></style></svg>`, "XML comments"},
+		{"inline-unterminated-css-comment", `<svg width="1" height="1"><rect width="1" height="1" style="fill:red /* oops"/></svg>`, "unterminated CSS comment"},
+		{"inline-stray-css-comment-end", `<svg width="1" height="1"><rect width="1" height="1" style="fill:red */"/></svg>`, "malformed CSS comment"},
 		{"important", `<svg width="1" height="1"><style>.a{fill:red ! important}</style></svg>`, "!important"},
 		{"unknown-property-unused", `<svg width="1" height="1"><style>.unused{unsupported-property:none}</style></svg>`, `unsupported stylesheet property "unsupported-property"`},
+		{"css-rotate-property", `<svg width="1" height="1"><style>.a{rotate:45deg}</style></svg>`, `unsupported stylesheet property "rotate"`},
+		{"offset-path-property", `<svg width="1" height="1"><style>.a{offset-path:path('M0 0L1 1')}</style></svg>`, `unsupported stylesheet property "offset-path"`},
 		{"invalid-value-unused", `<svg width="1" height="1"><style>.unused{stroke-width:bad}</style></svg>`, "invalid stroke-width"},
 		{"css-transform", `<svg width="1" height="1"><style>.a{transform:scale(2)}</style></svg>`, "unsupported stylesheet transform"},
+		{"keyframes-missing-name", `<svg width="1" height="1"><style>@keyframes {from{opacity:0}}</style></svg>`, "at-rules"},
+		{"media-color-scheme", `<svg width="1" height="1"><style>@media (prefers-color-scheme: dark) {.a{fill:white}}</style></svg>`, "at-rules"},
+		{"media-min-width", `<svg width="1" height="1"><style>@media (min-width: 600px) {.a{fill:red}}</style></svg>`, "at-rules"},
+		{"media-compound-and", `<svg width="1" height="1"><style>@media (prefers-reduced-motion: reduce) and (min-width: 600px) {.a{animation:none}}</style></svg>`, "at-rules"},
+		{"media-compound-comma", `<svg width="1" height="1"><style>@media (prefers-reduced-motion: reduce), screen {.a{animation:none}}</style></svg>`, "at-rules"},
+		{"media-negated", `<svg width="1" height="1"><style>@media not (prefers-reduced-motion: reduce) {.a{animation:spin 1s}}</style></svg>`, "at-rules"},
+		{"media-screen-and-reduced", `<svg width="1" height="1"><style>@media screen and (prefers-reduced-motion: reduce) {.a{animation:none}}</style></svg>`, "at-rules"},
+		{"media-invalid-value", `<svg width="1" height="1"><style>@media (prefers-reduced-motion: always) {.a{animation:none}}</style></svg>`, "at-rules"},
+		{"media-unterminated", `<svg width="1" height="1"><style>@media (prefers-reduced-motion: reduce) {.a{animation:none}</style></svg>`, "unterminated CSS @media"},
+		{"media-nested-unsupported", `<svg width="1" height="1"><style>@media (prefers-reduced-motion: reduce) {@media screen {.a{fill:red}}}</style></svg>`, "at-rules"},
+		{"media-reduced-unsupported-prop", `<svg width="1" height="1"><style>@media (prefers-reduced-motion: reduce) {.a{unsupported-property:none}}</style></svg>`, `unsupported stylesheet property "unsupported-property"`},
+		{"media-reduced-css-transform", `<svg width="1" height="1"><style>@media (prefers-reduced-motion: reduce) {.a{transform:scale(2)}}</style></svg>`, "unsupported stylesheet transform"},
+		{"media-no-preference-paint", `<svg width="1" height="1"><style>@media (prefers-reduced-motion: no-preference) {.a{fill:red}}</style></svg>`, "no-preference"},
+		{"media-deep-nesting", `<svg width="1" height="1"><style>` + strings.Repeat("@media (prefers-reduced-motion: reduce){", 9) + strings.Repeat("}", 9) + `</style></svg>`, "nesting exceeds limit"},
+		{"transform-origin-with-class-transform", `<svg width="10" height="10"><style>.spin{transform-origin:center;animation:spin 1s infinite}</style><rect class="spin" width="4" height="4" transform="rotate(45)"/></svg>`, "combines transform with unsupported transform-origin"},
+		{"transform-box-with-class-transform", `<svg width="10" height="10"><style>.spin{transform-box:fill-box;animation:spin 1s infinite}</style><rect class="spin" width="4" height="4" transform="scale(2)"/></svg>`, "combines transform with unsupported transform-box"},
+		{"transform-origin-with-paint-and-transform", `<svg width="10" height="10"><style>.spin{fill:red;transform-origin:center}</style><rect class="spin" width="4" height="4" transform="rotate(45)"/></svg>`, "combines transform with unsupported transform-origin"},
+		{"transform-origin-with-tag-selector-transform", `<svg width="10" height="10"><style>rect{transform-origin:center;animation:spin 1s infinite}</style><rect width="4" height="4" transform="rotate(45)"/></svg>`, "combines transform with unsupported transform-origin"},
+		{"transform-origin-with-id-selector-transform", `<svg width="10" height="10"><style>#gear{transform-origin:center;animation:spin 1s infinite}</style><rect id="gear" width="4" height="4" transform="rotate(45)"/></svg>`, "combines transform with unsupported transform-origin"},
+		{"transform-origin-with-complex-selector-transform", `<svg width="10" height="10"><style>g > rect{transform-origin:center;animation:spin 1s infinite}</style><g><rect width="4" height="4" transform="rotate(45)"/></g></svg>`, "combines transform with unsupported transform-origin"},
+		{"transform-origin-inline-with-transform", `<svg width="10" height="10"><rect width="4" height="4" transform="rotate(45)" style="transform-origin:center"/></svg>`, "combines transform with unsupported transform-origin"},
+		{"transform-box-inline-with-transform", `<svg width="10" height="10"><rect width="4" height="4" transform="rotate(45)" style="transform-box:fill-box"/></svg>`, "combines transform with unsupported transform-box"},
+		{"transform-origin-with-css-transform", `<svg width="10" height="10"><style>.spin{transform-origin:center;transform:rotate(45deg)}</style><rect class="spin" width="4" height="4"/></svg>`, "unsupported stylesheet transform"},
+		{"transform-origin-in-reduced-motion-with-transform", `<svg width="10" height="10"><style>@media (prefers-reduced-motion: reduce){.spin{transform-origin:center}}</style><rect class="spin" width="4" height="4" transform="rotate(45)"/></svg>`, "combines transform with unsupported transform-origin"},
+		{"transform-origin-in-no-preference-with-transform", `<svg width="10" height="10"><style>@media (prefers-reduced-motion: no-preference){.spin{transform-origin:center;animation:spin 1s}}</style><rect class="spin" width="4" height="4" transform="rotate(45)"/></svg>`, "combines transform with unsupported transform-origin"},
 		{"missing-colon", `<svg width="1" height="1"><style>.a{fill}</style></svg>`, "malformed stylesheet declaration"},
 		{"empty-value", `<svg width="1" height="1"><style>.a{fill:}</style></svg>`, "malformed stylesheet declaration"},
 		{"nested-brace", `<svg width="1" height="1"><style>.a{{fill:red}}</style></svg>`, "malformed stylesheet declaration block"},
@@ -177,6 +210,16 @@ func TestStylesheetAndClassScansPreserveCancellation(t *testing.T) {
 	}
 
 	importer = svgImporter{ctx: &cancelAfterContext{remaining: 3}, source: "cancel.svg", limits: limits}
+	if _, err := importer.parseStylesheet("/*" + strings.Repeat("x", 32<<10) + "*/"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("stylesheet comment cancellation = %v", err)
+	}
+
+	importer = svgImporter{ctx: &cancelAfterContext{remaining: 3}, source: "cancel.svg", limits: limits}
+	if _, err := importer.parseStylesheet("@media (prefers-reduced-motion: reduce){" + strings.Repeat(" ", 32<<10) + "}"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("stylesheet reduced-motion cancellation = %v", err)
+	}
+
+	importer = svgImporter{ctx: &cancelAfterContext{remaining: 3}, source: "cancel.svg", limits: limits}
 	_, _, err := importer.classTokens(&svgElement{name: "rect", attrs: map[string]string{"class": strings.Repeat("x ", 16<<10)}})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("class token cancellation = %v", err)
@@ -185,5 +228,124 @@ func TestStylesheetAndClassScansPreserveCancellation(t *testing.T) {
 	importer = svgImporter{ctx: &cancelAfterContext{remaining: 3}, source: "cancel.svg", limits: limits}
 	if err := importer.appendStylesheetText(&svgElement{name: "style"}, []byte(strings.Repeat("x", 32<<10))); !errors.Is(err, context.Canceled) {
 		t.Fatalf("stylesheet text cancellation = %v", err)
+	}
+}
+
+func TestImportAnimatedSVGWithCompanionCSSAndReducedMotion(t *testing.T) {
+	result := mustImport(t, `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="16" viewBox="0 0 32 16">
+  <style>
+    /* Spinner icon stylesheet (don't { break } comments) */
+    @keyframes /* rotation */ spin {
+      /* 0% start */
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    @-webkit-keyframes "my pulse" {
+      from { opacity: 1; }
+      to { opacity: 0.4; }
+    }
+    .spinner {
+      fill: /* cobalt */ #2563eb;
+      transform-box: fill-box;
+      transform-origin: center;
+      -webkit-transform-origin: 50% 50%;
+      will-change: transform, opacity;
+      transition: opacity 200ms ease, transform 200ms ease;
+      transition-property: opacity;
+      transition-duration: 200ms;
+      transition-timing-function: ease-in-out;
+      transition-delay: 0s;
+      transition-behavior: normal;
+      animation: spin 1.2s linear infinite;
+      -webkit-animation: spin 1.2s linear infinite;
+    }
+    #pulse {
+      transform-origin: center;
+      animation: "my pulse" 1s ease-in-out infinite;
+    }
+    circle {
+      transform-box: fill-box;
+      transform-origin: center;
+      transition: transform 150ms ease;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      /* Stop motion cleanly */
+      *, *::before, *::after {
+        animation: none !important;
+        animation-duration: 0.01ms !important;
+        transition: none !important;
+      }
+    }
+    @media all and (prefers-reduced-motion: reduce) {
+      .spinner { animation-play-state: paused; }
+    }
+    @media (prefers-reduced-motion) {
+      #pulse { animation: none; }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      @keyframes wobble { from { transform: rotate(-5deg); } to { transform: rotate(5deg); } }
+      .spinner { animation-name: spin; will-change: transform; }
+    }
+  </style>
+  <rect class="spinner" x="0" y="0" width="12" height="16"/>
+  <circle id="pulse" cx="18" cy="8" r="4" fill="#10b981" style="/* inline */ transform-origin: center; will-change: opacity; transition: opacity 100ms"/>
+  <rect x="0" y="0" width="8" height="16" fill="#dc2626" transform="translate(24 0)"/>
+</svg>`)
+
+	frame := renderImportedRaster(t, result)
+	if got := frame.NRGBAAt(6, 8); got != (color.NRGBA{R: 0x25, G: 0x63, B: 0xeb, A: 0xff}) {
+		t.Fatalf("spinner base pixel = %v, want cobalt #2563eb", got)
+	}
+	if got := frame.NRGBAAt(18, 8); got != (color.NRGBA{R: 0x10, G: 0xb9, B: 0x81, A: 0xff}) {
+		t.Fatalf("pulse circle pixel = %v, want emerald #10b981", got)
+	}
+	if got := frame.NRGBAAt(28, 8); got != (color.NRGBA{R: 0xdc, G: 0x26, B: 0x26, A: 0xff}) {
+		t.Fatalf("unrelated transformed sibling pixel = %v, want red #dc2626", got)
+	}
+}
+
+func TestImportReducedMotionMediaAppliesStaticFallbackPaint(t *testing.T) {
+	result := mustImport(t, `<svg width="16" height="16" viewBox="0 0 16 16">
+  <style>
+    .moving { fill: #ff0000; animation: spin 1s linear infinite; }
+    .still { display: none; fill: #127944; }
+    @media (prefers-reduced-motion: reduce) {
+      .moving { display: none; }
+      .still { display: inline; }
+    }
+    .still { opacity: 1; }
+  </style>
+  <rect class="moving" width="16" height="16"/>
+  <rect class="still" width="16" height="16"/>
+</svg>`)
+
+	frame := renderImportedRaster(t, result)
+	if got := frame.NRGBAAt(8, 8); got != (color.NRGBA{R: 0x12, G: 0x79, B: 0x44, A: 0xff}) {
+		t.Fatalf("reduced-motion fallback pixel = %v, want #127944", got)
+	}
+}
+
+func TestImportTransformOriginSafeWithoutStaticTransformOnElement(t *testing.T) {
+	result := mustImport(t, `<svg width="20" height="10" viewBox="0 0 20 10">
+  <style>
+    /* transform-origin is not inherited, and transform="none" is not a static transform */
+    .pivot { transform-box: fill-box; transform-origin: center; animation: spin 1s infinite; }
+    .unused { transform-origin: center; }
+  </style>
+  <rect class="pivot" width="8" height="10" fill="#1d4ed8" transform="none"/>
+  <g style="transform-origin: center; transform-box: fill-box">
+    <rect x="0" y="0" width="8" height="10" fill="#15803d" transform="translate(12 0)"/>
+  </g>
+</svg>`)
+
+	frame := renderImportedRaster(t, result)
+	if got := frame.NRGBAAt(4, 5); got != (color.NRGBA{R: 0x1d, G: 0x4e, B: 0xd8, A: 0xff}) {
+		t.Fatalf("transform=none pixel = %v, want #1d4ed8", got)
+	}
+	if got := frame.NRGBAAt(16, 5); got != (color.NRGBA{R: 0x15, G: 0x80, B: 0x3d, A: 0xff}) {
+		t.Fatalf("child translated pixel = %v, want #15803d", got)
+	}
+	if got := frame.NRGBAAt(10, 5); got.A != 0 {
+		t.Fatalf("gap pixel = %v, want transparent", got)
 	}
 }

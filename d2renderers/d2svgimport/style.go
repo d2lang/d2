@@ -108,103 +108,128 @@ func (i *svgImporter) declarationsFor(element *svgElement) (map[string]string, e
 			declarations[property] = value
 		}
 	}
-	inline, ok := element.attrs["style"]
-	if !ok {
-		return declarations, nil
-	}
-	for index := 0; index < len(inline); index++ {
-		if index&4095 == 0 {
+	transformOriginProperty := ""
+	for index, rule := range i.transformOriginRules {
+		if index&255 == 0 {
 			if err := i.ctx.Err(); err != nil {
 				return nil, err
 			}
 		}
-		if inline[index] == '{' || inline[index] == '}' ||
-			index+1 < len(inline) && (inline[index:index+2] == "/*" || inline[index:index+2] == "*/") {
-			return nil, i.errorf("element <%s> has unsupported inline CSS syntax", element.name)
+		if rule.matches(element) {
+			transformOriginProperty = rule.property
+			break
 		}
 	}
-	for start := 0; start <= len(inline); {
-		if err := i.ctx.Err(); err != nil {
-			return nil, err
-		}
-		end := start
-		for end < len(inline) && inline[end] != ';' {
-			end++
-			if end&4095 == 0 {
-				if err := i.ctx.Err(); err != nil {
-					return nil, err
-				}
-			}
-		}
-		raw, err := trimSVGSpace(i.ctx, inline[start:end])
+	if inline, ok := element.attrs["style"]; ok {
+		var err error
+		inline, err = i.stripCSSComments(inline)
 		if err != nil {
 			return nil, err
 		}
-		if end == len(inline) {
-			start = len(inline) + 1
-		} else {
-			start = end + 1
-		}
-		if raw == "" {
-			continue
-		}
-		colon := -1
-		for index := 0; index < len(raw); index++ {
+		for index := 0; index < len(inline); index++ {
 			if index&4095 == 0 {
 				if err := i.ctx.Err(); err != nil {
 					return nil, err
 				}
 			}
-			if raw[index] == ':' {
-				colon = index
-				break
+			if inline[index] == '{' || inline[index] == '}' {
+				return nil, i.errorf("element <%s> has unsupported inline CSS syntax", element.name)
 			}
 		}
-		if colon <= 0 {
-			return nil, i.errorf("element <%s> has malformed inline style", element.name)
-		}
-		property, err := trimSVGSpace(i.ctx, raw[:colon])
-		if err != nil {
-			return nil, err
-		}
-		value, err := trimSVGSpace(i.ctx, raw[colon+1:])
-		if err != nil {
-			return nil, err
-		}
-		if len(property) > 64 {
-			return nil, i.errorf("element <%s> has malformed inline style", element.name)
-		}
-		property = strings.ToLower(property)
-		if !validCSSPropertyName(property) || value == "" {
-			return nil, i.errorf("element <%s> has malformed inline style", element.name)
-		}
-		if property == "vertical-align" {
-			if !element.isRoot {
-				return nil, i.errorf("element <%s> has unsupported vertical-align outside the root <svg>", element.name)
+		for start := 0; start <= len(inline); {
+			if err := i.ctx.Err(); err != nil {
+				return nil, err
 			}
-			if _, err := parseMathJaxEXLength(value); err != nil {
-				return nil, i.errorf("root <svg> has invalid MathJax vertical-align: %v", err)
+			end := start
+			for end < len(inline) && inline[end] != ';' {
+				end++
+				if end&4095 == 0 {
+					if err := i.ctx.Err(); err != nil {
+						return nil, err
+					}
+				}
 			}
-			i.mathJaxRoot = element
-			continue
+			raw, err := trimSVGSpace(i.ctx, inline[start:end])
+			if err != nil {
+				return nil, err
+			}
+			if end == len(inline) {
+				start = len(inline) + 1
+			} else {
+				start = end + 1
+			}
+			if raw == "" {
+				continue
+			}
+			colon := -1
+			for index := 0; index < len(raw); index++ {
+				if index&4095 == 0 {
+					if err := i.ctx.Err(); err != nil {
+						return nil, err
+					}
+				}
+				if raw[index] == ':' {
+					colon = index
+					break
+				}
+			}
+			if colon <= 0 {
+				return nil, i.errorf("element <%s> has malformed inline style", element.name)
+			}
+			property, err := trimSVGSpace(i.ctx, raw[:colon])
+			if err != nil {
+				return nil, err
+			}
+			value, err := trimSVGSpace(i.ctx, raw[colon+1:])
+			if err != nil {
+				return nil, err
+			}
+			if len(property) > 64 {
+				return nil, i.errorf("element <%s> has malformed inline style", element.name)
+			}
+			property = strings.ToLower(property)
+			if !validCSSPropertyName(property) || value == "" {
+				return nil, i.errorf("element <%s> has malformed inline style", element.name)
+			}
+			if property == "vertical-align" {
+				if !element.isRoot {
+					return nil, i.errorf("element <%s> has unsupported vertical-align outside the root <svg>", element.name)
+				}
+				if _, err := parseMathJaxEXLength(value); err != nil {
+					return nil, i.errorf("root <svg> has invalid MathJax vertical-align: %v", err)
+				}
+				i.mathJaxRoot = element
+				continue
+			}
+			if isAnimationProperty(property) {
+				continue
+			}
+			if isTransformOriginProperty(property) {
+				if transformOriginProperty == "" {
+					transformOriginProperty = property
+				}
+				continue
+			}
+			if _, supported := presentationProperties[property]; !supported {
+				return nil, i.errorf("element <%s> has unsupported style property %q", element.name, property)
+			}
+			if property == "transform" {
+				return nil, i.errorf("element <%s> has unsupported CSS transform; use the transform presentation attribute", element.name)
+			}
+			important, err := containsASCIIEqualFold(i.ctx, value, "!important")
+			if err != nil {
+				return nil, err
+			}
+			if important {
+				return nil, i.errorf("element <%s> uses unsupported !important", element.name)
+			}
+			declarations[property] = value
 		}
-		if isAnimationProperty(property) {
-			continue
+	}
+	if transformOriginProperty != "" {
+		if raw, ok := declarations["transform"]; ok && raw != "" && !equalASCIIEqualFold(raw, "none") {
+			return nil, i.errorf("element <%s> combines transform with unsupported %s", element.name, transformOriginProperty)
 		}
-		if _, supported := presentationProperties[property]; !supported {
-			return nil, i.errorf("element <%s> has unsupported style property %q", element.name, property)
-		}
-		if property == "transform" {
-			return nil, i.errorf("element <%s> has unsupported CSS transform; use the transform presentation attribute", element.name)
-		}
-		important, err := containsASCIIEqualFold(i.ctx, value, "!important")
-		if err != nil {
-			return nil, err
-		}
-		if important {
-			return nil, i.errorf("element <%s> uses unsupported !important", element.name)
-		}
-		declarations[property] = value
 	}
 	return declarations, nil
 }
