@@ -1,14 +1,21 @@
 package d2svg_test
 
 import (
+	"context"
+	"encoding/xml"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/log"
+	"github.com/d2lang/d2/lib/textmeasure"
 )
 
 func annotationDiagram() *d2target.Diagram {
@@ -357,4 +364,108 @@ func TestRenderAnnotationsOn3DMultipleAndC4Person(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestRenderAnnotationMarkdownLinks(t *testing.T) {
+	t.Parallel()
+
+	t.Run("external links render clickable anchors and unsafe schemes are blocked", func(t *testing.T) {
+		t.Parallel()
+
+		d := annotationDiagram()
+		d.Shapes[0].Annotation = &d2target.Annotation{
+			Shape:       d2target.AnnotationCircle,
+			Label:       `See [runbook](https://example.com/ops?a=1&b=2 "Ops") and [xss](javascript:alert(1)).`,
+			LabelWidth:  260,
+			LabelHeight: 30,
+		}
+		d.Shapes[1].Annotation = nil
+		d.Connections[0].Annotation = &d2target.Annotation{
+			Shape:       d2target.AnnotationTrace,
+			Label:       `Check [trace](https://example.com/trace) or [bad](vbscript:msgbox(1)).`,
+			LabelWidth:  260,
+			LabelHeight: 30,
+		}
+		d.Root.Annotation = &d2target.Annotation{
+			Label:       `Read [docs](https://d2lang.com) and skip [evil](javascript:alert(2)).`,
+			LabelWidth:  360,
+			LabelHeight: 36,
+		}
+
+		out, err := d2svg.Render(d, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var parsed any
+		if err := xml.Unmarshal(out, &parsed); err != nil {
+			t.Fatalf("rendered SVG is not valid XML: %v", err)
+		}
+		svg := string(out)
+		for _, want := range []string{
+			` xmlns:xlink="http://www.w3.org/1999/xlink"`,
+			`<a href="https://example.com/ops?a=1&amp;b=2" xlink:href="https://example.com/ops?a=1&amp;b=2"><title>Ops</title>`,
+			`<a href="https://example.com/trace" xlink:href="https://example.com/trace">`,
+			`<a href="https://d2lang.com" xlink:href="https://d2lang.com">`,
+		} {
+			if !strings.Contains(svg, want) {
+				t.Errorf("SVG missing %q", want)
+			}
+		}
+		for _, bad := range []string{"javascript:", "vbscript:"} {
+			if strings.Contains(strings.ToLower(svg), bad) {
+				t.Errorf("SVG unexpectedly contains unsafe scheme %q", bad)
+			}
+		}
+	})
+
+	t.Run("caption cues emit no anchor while external links do and code spans stay literal", func(t *testing.T) {
+		t.Parallel()
+
+		ruler, err := textmeasure.NewRuler()
+		if err != nil {
+			t.Fatal(err)
+		}
+		layoutResolver := func(string) (d2graph.LayoutGraph, error) {
+			return d2dagrelayout.DefaultLayout, nil
+		}
+		script := `api -> db
+api.annotation: |md See [spec](https://example.com/api). |
+annotation: ||md
+The [API](api) ignores ` + "`[db](db)`" + ` and links to [docs](https://example.com/docs).
+||
+`
+		diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), script, &d2lib.CompileOptions{
+			Ruler:          ruler,
+			LayoutResolver: layoutResolver,
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		out, err := d2svg.Render(diagram, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var parsed any
+		if err := xml.Unmarshal(out, &parsed); err != nil {
+			t.Fatalf("rendered SVG is not valid XML: %v", err)
+		}
+		svg := string(out)
+		if !strings.Contains(svg, `<a href="https://example.com/api" xlink:href="https://example.com/api">`) {
+			t.Error("object annotation external link did not render an anchor")
+		}
+		if !strings.Contains(svg, `<a href="https://example.com/docs" xlink:href="https://example.com/docs">`) {
+			t.Error("caption external link did not render an anchor")
+		}
+		if strings.Contains(svg, `href="api"`) || strings.Contains(svg, `href="db"`) {
+			t.Error("board-target caption cue or code span unexpectedly rendered as an anchor")
+		}
+		if !strings.Contains(svg, "[db](db)") {
+			t.Error("inline code span in caption was not preserved literally")
+		}
+		// Only api should be marked; db was only inside a code span.
+		if n := strings.Count(svg, `<g class="annotation">`); n != 1 {
+			t.Fatalf("got %d annotation marks, want 1 (api only)", n)
+		}
+	})
 }

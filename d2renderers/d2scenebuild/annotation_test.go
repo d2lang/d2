@@ -116,3 +116,36 @@ func TestBuildPartlyDrawnAnnotations(t *testing.T) {
 		t.Fatalf("frames have view boxes %+v and %+v", whole.ViewBox, none.ViewBox)
 	}
 }
+
+func TestBuildAnnotationMarkdownLinks(t *testing.T) {
+	pad := int64(0)
+	diagram := annotatedSceneDiagram()
+	diagram.Shapes[0].Annotation.Label = `See [ops](https://example.com/ops "Runbook") and [bad](javascript:alert(1)).`
+	diagram.Shapes[0].Annotation.LabelWidth, diagram.Shapes[0].Annotation.LabelHeight = 260, 30
+	diagram.Root.Annotation.Label = `Read [docs](https://d2lang.com) and [evil](javascript:alert(2)).`
+	diagram.Root.Annotation.LabelWidth, diagram.Root.Annotation.LabelHeight = 360, 36
+
+	document, err := Build(context.Background(), diagram, Options{
+		Pad:        &pad,
+		LinkBudget: LinkBudget{MaxRegions: 16, MaxStringBytes: 4_096},
+	})
+	if err != nil {
+		t.Fatalf("Build() error = %v", err)
+	}
+
+	foundNote, foundCaption := false, false
+	for _, region := range document.Links {
+		if strings.HasPrefix(strings.ToLower(region.URL), "javascript:") {
+			t.Fatalf("unsafe annotation link became typed metadata: %+v", region)
+		}
+		if region.URL == "https://example.com/ops" && region.Tooltip == "Runbook" {
+			foundNote = true
+		}
+		if region.URL == "https://d2lang.com" {
+			foundCaption = true
+		}
+	}
+	if !foundNote || !foundCaption {
+		t.Fatalf("typed links = %+v, want both annotation note link and caption link", document.Links)
+	}
+}

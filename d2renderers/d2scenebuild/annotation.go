@@ -114,7 +114,7 @@ func (b *builder) buildAnnotationText(object, id, markdown, fontFamily string, f
 	return b.buildMarkdownLabel(
 		object, id,
 		d2target.Text{Label: markdown, FontFamily: fontFamily, FontSize: fontSize, LabelWidth: layout.Width, LabelHeight: layout.Height},
-		paint, "", true,
+		paint, "", false,
 		geo.NewPoint(x, y),
 	)
 }
