@@ -66,3 +66,19 @@ func TestBundledTTFStreamRejectsOtherLengths(t *testing.T) {
 		t.Error("a truncated stream was accepted")
 	}
 }
+
+// Native builds historically register four WOFF data URLs alongside the faces
+// encoded as TTFs. FontEncodings exposes those bytes directly to callers.
+func TestNativeBundledWOFFEncodings(t *testing.T) {
+	for _, tc := range []struct {
+		font Font
+		file string
+	}{
+		{Font{Family: SourceSansPro, Style: FONT_STYLE_SEMIBOLD}, "SourceSansPro-Semibold.txt"},
+		{Font{Family: SourceCodePro, Style: FONT_STYLE_BOLD}, "SourceCodePro-Bold.txt"},
+		{Font{Family: SourceCodePro, Style: FONT_STYLE_SEMIBOLD}, "SourceCodePro-Semibold.txt"},
+		{Font{Family: SourceCodePro, Style: FONT_STYLE_ITALIC}, "SourceCodePro-Italic.txt"},
+	} {
+		checkBundledFont(t, tc.font, tc.file)
+	}
+}
