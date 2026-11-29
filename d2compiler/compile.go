@@ -39,6 +39,14 @@ type CompileOptions struct {
 	// context.Background().
 	Context  context.Context
 	UTF16Pos bool
+	// CheckSourceWarnings checks directly authored declarations for likely mistakes.
+	// Diagnostics go to the handler installed by WithWarningHandler.
+	CheckSourceWarnings bool
+	// WarnUnmatchedGlob and WarnOverwrittenStyle enable additional source checks.
+	WarnUnmatchedGlob    bool
+	WarnOverwrittenStyle bool
+	// WarningLayout is an explicit caller override of the in-source layout engine.
+	WarningLayout string
 	// AnimateDuration overrides the root animate-duration, in milliseconds.
 	AnimateDuration *int64
 	// AnimateTweens controls sampling of step and scenario transitions. Nil follows
@@ -77,7 +85,8 @@ func Compile(p string, r io.Reader, opts *CompileOptions) (*d2graph.Graph, *d2ta
 		return nil, nil, err
 	}
 
-	ir, _, err := d2ir.Compile(ast, &d2ir.CompileOptions{
+	c := newCompiler(opts.Context)
+	irOpts := &d2ir.CompileOptions{
 		Context:              opts.Context,
 		UTF16Pos:             opts.UTF16Pos,
 		AnimateTweens:        opts.AnimateTweens,
@@ -87,13 +96,36 @@ func Compile(p string, r io.Reader, opts *CompileOptions) (*d2graph.Graph, *d2ta
 		MaxEdgeExpansion:     opts.MaxEdgeExpansion,
 		MaxEdgeExpansionWork: opts.MaxEdgeExpansionWork,
 		FS:                   opts.FS,
-	})
+	}
+	if opts.CheckSourceWarnings && c.warn != nil {
+		c.authored = make(map[*d2ast.Key]*d2ir.Map)
+		c.warningBoards = make(map[*d2graph.Graph]*d2ir.Map)
+		irOpts.ReportGlobWarning = c.warnAt
+		irOpts.WarnUnmatchedGlob = opts.WarnUnmatchedGlob
+	}
+	ir, _, err := d2ir.Compile(ast, irOpts)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	g, err := compileIRContext(opts.Context, ast, ir)
+	if c.authored != nil {
+		c.indexWarningKeys(ast, ir)
+		if opts.WarnOverwrittenStyle {
+			c.warnOverwrittenStyles(ast)
+		}
+		c.warningLayout = opts.WarningLayout
+		if c.warningLayout == "" {
+			layout := ir.GetField(d2ast.FlatUnquotedString("vars"), d2ast.FlatUnquotedString("d2-config"), d2ast.FlatUnquotedString("layout-engine"))
+			if layout != nil && layout.Primary() != nil {
+				c.warningLayout = layout.Primary().Value.ScalarString()
+			}
+		}
+	}
+	g, err := c.compileIR(ast, ir)
 	if err != nil {
+		if err == c.err && c.ctx.Err() == nil {
+			c.emitWarnings(c.err.Errors)
+		}
 		return nil, nil, err
 	}
 	if opts.Context != nil {
@@ -124,6 +156,7 @@ func Compile(p string, r io.Reader, opts *CompileOptions) (*d2graph.Graph, *d2ta
 			return nil, nil, err
 		}
 	}
+	c.emitWarnings(nil)
 	return g, config, nil
 }
 
@@ -132,27 +165,37 @@ func compileIR(ast *d2ast.Map, m *d2ir.Map) (*d2graph.Graph, error) {
 }
 
 func compileIRContext(ctx context.Context, ast *d2ast.Map, m *d2ir.Map) (*d2graph.Graph, error) {
+	c := newCompiler(ctx)
+	g, err := c.compileIR(ast, m)
+	if err == nil {
+		c.emitWarnings(nil)
+	}
+	return g, err
+}
+
+func newCompiler(ctx context.Context) *compiler {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if err := ctx.Err(); err != nil {
+	warn, _ := ctx.Value(warningHandlerKey{}).(func(d2ast.Error))
+	return &compiler{err: &d2parser.ParseError{}, ctx: ctx, warn: warn}
+}
+
+func (c *compiler) compileIR(ast *d2ast.Map, m *d2ir.Map) (*d2graph.Graph, error) {
+	if err := c.ctx.Err(); err != nil {
 		return nil, err
 	}
 	// Building each authored board's AST materializes any aliased subtrees.
 	// Bound those extra occurrences before traversing the multiboard IR.
 	if hasBoardFields(m) {
-		if err := d2ir.ReserveVariableExpansionAliases(ctx, m); err != nil {
+		if err := d2ir.ReserveVariableExpansionAliases(c.ctx, m); err != nil {
 			return nil, err
 		}
 	}
-	warn, _ := ctx.Value(warningHandlerKey{}).(func(d2ast.Error))
-	c := &compiler{
-		err:  &d2parser.ParseError{},
-		ctx:  ctx,
-		warn: warn,
-	}
-
 	g := d2graph.NewGraph()
+	if c.warningBoards != nil {
+		c.warningBoards[g] = m
+	}
 	g.AST = ast
 	g.BaseAST = ast
 	if ast != nil {
@@ -166,6 +209,17 @@ func compileIRContext(ctx context.Context, ast *d2ast.Map, m *d2ir.Map) (*d2grap
 		return nil, c.err
 	}
 	c.validateBoardLinks(g, g, "")
+	if c.authored != nil {
+		c.indexUsedSettings()
+		for graph, board := range c.warningBoards {
+			c.boardRoot = board
+			c.warnObjectSettings(graph, board)
+			c.warnLabels(graph, board)
+			if c.stopped() {
+				return nil, c.fatalErr
+			}
+		}
+	}
 	if c.stopped() {
 		return nil, c.fatalErr
 	}
@@ -371,6 +425,9 @@ func (c *compiler) compileBoardsField(g *d2graph.Graph, ir *d2ir.Map, fieldName 
 		if g.BaseAST != nil {
 			g2.BaseAST = findFieldAST(g.BaseAST, f)
 		}
+		if _, authored := c.warningBoards[g]; authored {
+			c.warningBoards[g2] = m
+		}
 		c.compileBoard(g2, m)
 		if c.stopped() {
 			return
@@ -461,13 +518,20 @@ func _findFieldAST(ast *d2ast.Map, path []d2ast.String) *d2ast.Map {
 }
 
 type compiler struct {
-	err              *d2parser.ParseError
-	warn             func(d2ast.Error)
-	warnedLinks      map[d2ast.Range]bool
-	boardLinkSources map[*d2graph.Scalar]string
-	activeClassMaps  map[*d2ir.Map]struct{}
-	classMapsByRoot  map[*d2ir.Map]map[string]*d2ir.Map
-	boardRoot        *d2ir.Map
+	err                 *d2parser.ParseError
+	warn                func(d2ast.Error)
+	authored            map[*d2ast.Key]*d2ir.Map
+	warningBoards       map[*d2graph.Graph]*d2ir.Map
+	warningLayout       string
+	usedSettings  map[*d2ast.Key]bool
+	objectWarningFields map[*d2graph.Attributes]objectWarningFields
+	findings            map[warningLocation]string
+	replacements        map[d2ast.Range]d2ast.Range // the later assignment for an overwritten-style warning
+	validBoardLinks     map[*d2ast.Key]bool
+	boardLinkSources    map[*d2graph.Scalar]string
+	activeClassMaps     map[*d2ir.Map]struct{}
+	classMapsByRoot     map[*d2ir.Map]map[string]*d2ir.Map
+	boardRoot           *d2ir.Map
 	// classNames are the classes being applied to the object now, outermost first.
 	classNames     []string
 	explicitLabels map[*d2graph.Attributes]struct{}
@@ -514,6 +578,9 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	if c.stopped() {
 		return
 	}
+	if c.authored != nil && len(c.classNames) == 0 && obj.Parent != nil {
+		c.recordObjectWarningFields(obj, m)
+	}
 	class := m.GetField(d2ast.FlatUnquotedString("class"))
 	if class != nil {
 		var classNames []string
@@ -540,6 +607,9 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 			}
 			classMap := c.getClassMap(m, className)
 			if classMap != nil {
+				if c.authored != nil && class.Map() != nil {
+					c.warnClassApplicationMap(obj, class, className)
+				}
 				if c.beginClass(class, className, classMap) {
 					if err := d2ir.ReserveVariableExpansionCopy(c.ctx, classMap); err != nil {
 						c.fatalErr = err
@@ -551,24 +621,8 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 					c.classNames = c.classNames[:len(c.classNames)-1]
 					c.endClass(classMap)
 				}
-			} else {
-				if strings.Contains(className, ",") {
-					split := strings.Split(className, ",")
-					allFound := true
-					for _, maybeClassName := range split {
-						if c.stopped() {
-							return
-						}
-						maybeClassName = strings.TrimSpace(maybeClassName)
-						if c.getClassMap(m, maybeClassName) == nil {
-							allFound = false
-							break
-						}
-					}
-					if allFound {
-						c.errorf(class.LastRef().AST(), `class "%s" not found. Did you mean to use ";" to separate array items?`, className)
-					}
-				}
+			} else if c.commaSeparatedClasses(m, className) != nil {
+				c.errorf(class.LastRef().AST(), `class "%s" not found. Did you mean to use ";" to separate array items?`, className)
 			}
 		}
 	}
@@ -1302,6 +1356,9 @@ func (c *compiler) compileEdge(obj *d2graph.Object, e *d2ir.Edge) {
 		c.errorf(e.References[0].AST(), err.Error())
 		return
 	}
+	if c.authored != nil && obj.Shape.Value == d2target.ShapeClass {
+		c.warnGenericMethodEdge(e)
+	}
 
 	if e.Primary() != nil {
 		c.compileLabel(&edge.Attributes, e)
@@ -1332,6 +1389,9 @@ func (c *compiler) compileEdge(obj *d2graph.Object, e *d2ir.Edge) {
 		}
 		edge.References = append(edge.References, r)
 	}
+	if c.authored != nil {
+		c.warnConnectionAttributes(edge)
+	}
 }
 
 func (c *compiler) compileEdgeMap(edge *d2graph.Edge, m *d2ir.Map) {
@@ -1340,6 +1400,9 @@ func (c *compiler) compileEdgeMap(edge *d2graph.Edge, m *d2ir.Map) {
 	}
 	class := m.GetField(d2ast.FlatUnquotedString("class"))
 	if class != nil {
+		if c.authored != nil {
+			c.warnCommaInEdgeClassList(m, class)
+		}
 		var classNames []string
 		if class.Primary() != nil {
 			classNames = append(classNames, class.Primary().String())
@@ -1557,6 +1620,9 @@ func (c *compiler) compileSQLTable(obj *d2graph.Object) {
 			return
 		}
 		typ := col.Label.Value
+		if c.authored != nil && c.directLiteralSetting(col.Style.Fill) != nil {
+			c.warnAt("discarded-column-style", col.Style.Fill.MapKey.Range, fmt.Sprintf("SQL column %q cannot display its own fill. Remove style.fill from the column, or set it on the table to color its header.", col.AbsID()))
+		}
 		// A column without an explicit label defaults it to its ID, which is not a type.
 		if !c.hasExplicitLabel(&col.Attributes) && typ == col.IDVal {
 			typ = ""
@@ -1852,6 +1918,7 @@ func boardLinkSyntax(value string) error {
 }
 
 func (c *compiler) validateBoardLinks(g, owner *d2graph.Graph, boardKind string) {
+	c.boardRoot = c.warningBoards[g]
 	for _, obj := range g.Objects {
 		if c.stopped() {
 			return
@@ -1863,6 +1930,9 @@ func (c *compiler) validateBoardLinks(g, owner *d2graph.Graph, boardKind string)
 			return
 		}
 		edge.Link = c.resolveBoardLink(owner, boardKind, edge.Link, true)
+	}
+	if c.boardRoot != nil {
+		c.warnConnectionDeclarations(g, c.boardRoot)
 	}
 	for _, group := range []struct {
 		kind   string
@@ -1906,6 +1976,14 @@ func (c *compiler) resolveBoardLink(owner *d2graph.Graph, boardKind string, link
 		key, err := d2parser.ParseKey(link.Value)
 		if err == nil && key.Path[0].Unbox().ScalarString() == "root" {
 			if target := lookupLinkBoard(owner.RootBoard(), key.IDA()[1:]); target != nil {
+				// An inherited link may resolve in another authored board.
+				if c.boardRoot != nil && c.authored[link.MapKey] != nil {
+					if c.validBoardLinks == nil {
+						c.validBoardLinks = make(map[*d2ast.Key]bool)
+					}
+					c.validBoardLinks[link.MapKey] = true
+					delete(c.findings, warningLocation{"unresolved-board-link", link.MapKey.Range})
+				}
 				if target == owner {
 					return nil
 				}
@@ -1923,11 +2001,7 @@ func (c *compiler) resolveBoardLink(owner *d2graph.Graph, boardKind string, link
 			}
 		}
 	}
-	if key := link.MapKey; key != nil && c.warn != nil && !c.warnedLinks[key.Range] {
-		if c.warnedLinks == nil {
-			c.warnedLinks = make(map[d2ast.Range]bool)
-		}
-		c.warnedLinks[key.Range] = true
+	if key := link.MapKey; key != nil && c.warn != nil && (c.authored == nil || (c.directKey(key) && !c.validBoardLinks[key])) {
 		msg := fmt.Sprintf("board link %q has no matching board", source)
 		if scalar := key.Value.ScalarBox().Unbox(); scalar != nil {
 			if expression := d2format.Format(scalar); strings.Contains(expression, "${") && expression != source {
@@ -1941,7 +2015,7 @@ func (c *compiler) resolveBoardLink(owner *d2graph.Graph, boardKind string, link
 			}
 		}
 		msg += fmt.Sprintf("; use ./%s for a relative file", source)
-		c.warn(d2ast.Error{Range: key.Range, Message: msg})
+		c.warnAt("unresolved-board-link", key.Range, msg)
 	}
 	return nil
 }

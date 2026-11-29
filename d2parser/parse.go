@@ -1660,6 +1660,7 @@ func (p *parser) parseBlockString() *d2ast.BlockString {
 		//       maybe we can be smart about this at some point and only set
 		//       if the block string is being interpreted as markdown.
 		bs.Tag = "md"
+		bs.ImplicitTag = true
 	}
 
 	// Skip non newline whitespace.

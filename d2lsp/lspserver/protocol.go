@@ -49,6 +49,7 @@ type documentParams struct { // didSave, didClose, documentSymbol, foldingRange,
 type diagnostic struct {
 	Range              lspRange             `json:"range"`
 	Severity           int                  `json:"severity"`
+	Code               string               `json:"code,omitempty"`
 	Source             string               `json:"source"`
 	Message            string               `json:"message"`
 	RelatedInformation []relatedInformation `json:"relatedInformation,omitempty"`

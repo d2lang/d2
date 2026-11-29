@@ -13,6 +13,26 @@ const badDirection = `direction must be one of up, down, right, left, got "LR"`
 
 func TestDocumentDiagnostics(t *testing.T) {
 	const uri = "untitled:Test"
+	t.Run("IndependentWarningAndError", func(t *testing.T) {
+		c := newTestClient(t)
+		c.open(uri, "bad.style.opacity: 7\n*: {&shape: oval; !&shape: oval; style.fill: gold}")
+		got := c.waitDiagnostics(uri)
+		assert.Equal(t, 2, len(got))
+		assert.Equal(t, 1, got[0].Severity)
+		assert.Equal(t, 2, got[1].Severity)
+		assert.Equal(t, "contradictory-glob-filters", got[1].Code)
+	})
+	t.Run("SourceWarning", func(t *testing.T) {
+		c := newTestClient(t)
+		c.open(uri, `"😀"; a -> b: {width: 6}`)
+		got := c.waitDiagnostics(uri)
+		assert.Equal(t, 1, len(got))
+		assert.Equal(t, 2, got[0].Severity)
+		assert.Equal(t, "inapplicable-edge-attribute", got[0].Code)
+		assert.Equal(t, lineRange(0, 15, 23), got[0].Range)
+		c.change(uri, 2, `"😀"; a -> b: {style.stroke-width: 6}`)
+		assert.JSON(t, []diagnostic{}, c.waitDiagnostics(uri))
+	})
 	t.Run("L13_Valid", func(t *testing.T) {
 		c := newTestClient(t)
 		c.open(uri, "x -> y")
@@ -139,6 +159,20 @@ func TestImportDiagnostics(t *testing.T) {
 	dir := t.TempDir()
 	a, bPath := pathToURI(filepath.Join(dir, "a.d2")), filepath.Join(dir, "b.d2")
 	b := pathToURI(bPath)
+
+	t.Run("ImportedBoardLinkWarning", func(t *testing.T) {
+		const source = `"😀"; portal.link: steps.missing`
+		assert.WriteFile(t, bPath, []byte(source), 0o600)
+		c := newTestClient(t)
+		c.open(a, "...@b")
+		assert.JSON(t, []diagnostic{}, c.waitDiagnostics(a))
+		c.open(b, source)
+		got := c.waitDiagnostics(b)
+		assert.Equal(t, 1, len(got))
+		assert.Equal(t, "unresolved-board-link", got[0].Code)
+		assert.Equal(t, 2, got[0].Severity)
+		assert.Equal(t, 6, got[0].Range.Start.Character)
+	})
 
 	t.Run("L21_Overlay", func(t *testing.T) {
 		assert.WriteFile(t, bPath, []byte("direction: LR"), 0o600)

@@ -99,7 +99,7 @@ func checkTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name:        "check",
 		Title:       "Check D2 source",
-		Description: `Check D2 source for errors without rendering. Fast. Returns each error with its line and column. Set fmt to true to also get the canonically formatted source.`,
+		Description: `Check D2 source without rendering. Returns errors and advisory warnings with source positions. Warnings include a rule code. Set fmt to true to also get the canonically formatted source.`,
 		InputSchema: mustSchema(checkInputSchema),
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(false)},
 	}

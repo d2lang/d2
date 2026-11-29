@@ -341,6 +341,14 @@ Video exports have no default timeout.
 .Ns .
 .It Fl -check Ar false
 With fmt, exit with status 1 if an input needs formatting.
+.It Fl -warn Ar rule
+With validate, enable an optional warning.
+Choose unmatched-glob or overwritten-style. Repeat to enable both.
+.It Fl -max-warnings Ar count
+With validate, fail when the number of warnings exceeds this nonnegative limit.
+By default warnings alone do not fail validation.
+.It Fl -json
+With validate, write a versioned JSON diagnostic report to standard output.
 .It Fl -diff Ar false
 With fmt, print a unified diff instead of writing formatted input.
 Combine with --check to fail if changes are needed.
@@ -383,8 +391,10 @@ For .md and .markdown files, format only fenced code blocks marked d2.
 Pass - to read D2 from stdin and always print the formatted source on success.
 .It Ar play Ar file.d2
 Opens the file in playground, an online web viewer (https://play.d2lang.com)
-.It Ar validate Ar file.d2
-Validates file.d2
+.It Ar validate Ar file.d2 | -
+Compile the input and report source warnings on standard error.
+Pass - to read from standard input.
+Use --max-warnings 0 to fail on any warning, or --json for structured diagnostics.
 .It Cm storyboard Ar file.d2 Op Ar board.png
 Render one PNG contact sheet with board names and playback timestamps.
 The sheet includes every drawable board and uses remaining panels for intermediate motion.
