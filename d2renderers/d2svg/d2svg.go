@@ -1115,6 +1115,9 @@ func drawConnection(writer *objectWriter, diagramHash string, crossingMask strin
 		}
 	}
 
+	if connection.Language == "" {
+		connection.Label = d2target.NumberedCaption(connection.SequenceNumber, connection.Label)
+	}
 	var labelTL *geo.Point
 	if connection.Label != "" {
 		labelTL = connection.GetLabelTopLeft()
@@ -1243,6 +1246,24 @@ func drawConnection(writer *objectWriter, diagramHash string, crossingMask strin
 		richLabelLink := connection.Link != "" && connection.Language != ""
 		if richLabelLink {
 			fmt.Fprint(writer, svg.OpenElement("a", svg.HrefAttributes(connection.Link)...))
+		}
+		if ordinal := connection.RichNumber(); ordinal != "" {
+			number := d2themes.NewThemableElement("text", inlineTheme)
+			number.X, number.Y = labelTL.X, labelTL.Y+float64(connection.FontSize)
+			number.ClassName = "text"
+			if connection.FontFamily == "mono" {
+				number.ClassName = "text-mono"
+			}
+			if connection.Bold {
+				number.ClassName += "-bold"
+			} else if connection.Italic {
+				number.ClassName += "-italic"
+			}
+			number.Style = fmt.Sprintf("font-size:%dpx", connection.FontSize)
+			number.Fill = connection.GetFontColor()
+			writer.label(number, ordinal, float64(connection.LabelHeight))
+			labelTL.X += float64(connection.SequenceNumberWidth)
+			connection.LabelWidth -= connection.SequenceNumberWidth
 		}
 		if connection.Language == "latex" {
 			render, err := d2latex.Render(connection.Label)
@@ -2159,6 +2180,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 				targetShape.Underline, targetShape.UnderlineProgress,
 			))
 		} else if targetShape.Language != "" {
+			codeBox := targetShape.CodeBlockBounds()
 			lexer := lexers.Get(targetShape.Language)
 			if lexer == nil {
 				lexer = lexers.Fallback
@@ -2180,7 +2202,6 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 				svgStyles := styleToSVG(style)
 				class := "light-code"
 				if !isLight {
-			codeBox := targetShape.CodeBlockBounds()
 					class = "dark-code"
 				}
 				var fontSize string

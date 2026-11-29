@@ -578,7 +578,7 @@ func (diagram Diagram) BoundingBox() (topLeft, bottomRight Point) {
 			y2 = go2.Max(y2, int(math.Ceil(point.Y))+halfStroke)
 		}
 
-		if connection.Label != "" {
+		if connection.HasLabel() {
 			labelTL := connection.GetLabelTopLeft()
 			x1 = go2.Min(x1, int(labelTL.X))
 			y1 = go2.Min(y1, int(labelTL.Y))
@@ -757,7 +757,7 @@ func (diagram Diagram) appendCorpus(corpus *strings.Builder) {
 		}
 	}
 	for _, c := range diagram.Connections {
-		corpus.WriteString(c.Label)
+		corpus.WriteString(NumberedCaption(c.SequenceNumber, c.Label))
 		if c.SrcLabel != nil {
 			corpus.WriteString(c.SrcLabel.Label)
 		}
@@ -776,7 +776,7 @@ func (diagram Diagram) appendCorpus(corpus *strings.Builder) {
 			corpus.WriteString(s.Label)
 		}
 		for _, c := range diagram.Legend.Connections {
-			corpus.WriteString(c.Label)
+			corpus.WriteString(NumberedCaption(c.SequenceNumber, c.Label))
 		}
 	}
 }
@@ -1064,9 +1064,11 @@ type MotionLabel struct {
 type Connection struct {
 	ID string `json:"id"`
 
-	SequenceRole string       `json:"sequenceRole,omitempty"`
-	MotionClip   *MotionClip  `json:"motionClip,omitempty"`
-	MotionLabel  *MotionLabel `json:"motionLabel,omitempty"`
+	SequenceNumber      int          `json:"sequenceNumber,omitempty"`
+	SequenceNumberWidth int          `json:"sequenceNumberWidth,omitempty"`
+	SequenceRole        string       `json:"sequenceRole,omitempty"`
+	MotionClip          *MotionClip  `json:"motionClip,omitempty"`
+	MotionLabel         *MotionLabel `json:"motionLabel,omitempty"`
 	// MotionDashOffset pins a backward trace’s dashes to its stationary end.
 	MotionDashOffset float64 `json:"motionDashOffset,omitempty"`
 
@@ -1108,12 +1110,37 @@ type Connection struct {
 	ZIndex int `json:"zIndex"`
 }
 
+// SequenceNumberGap separates the ordinal from a rich message label, in pixels.
+const SequenceNumberGap = 4
+
+// NumberedCaption formats an ordinal for plain text renderers without changing the authored label.
+func NumberedCaption(number int, label string) string {
+	if number <= 0 {
+		return label
+	}
+	n := strconv.Itoa(number)
+	if label == "" {
+		return n
+	}
+	return n + ". " + label
+}
+
+func (c Connection) HasLabel() bool { return c.Label != "" || c.SequenceNumber > 0 }
+
+// Rich labels reserve room for a separate number so the parser sees only the authored content.
+func (c Connection) RichNumber() string {
+	if c.SequenceNumber <= 0 || c.Language == "" {
+		return ""
+	}
+	return strconv.Itoa(c.SequenceNumber) + "."
+}
+
 func (c *Connection) GetIconPosition() *geo.Point {
 	if c.Icon == nil {
 		return nil
 	}
 
-	if c.Label != "" {
+	if c.HasLabel() {
 		labelTL := c.GetLabelTopLeft()
 		if labelTL != nil {
 			// Position icon to the left of the label with a small gap

@@ -462,10 +462,10 @@ func (b *builder) preflightConnection(connection d2target.Connection) error {
 			return err
 		}
 	}
-	if (connection.Tooltip != "" || connection.Link != "") && connection.Label == "" {
+	if (connection.Tooltip != "" || connection.Link != "") && !connection.HasLabel() {
 		return unsupported(object, "link/tooltip metadata without a label (the box-only link representation cannot encode route hit geometry)")
 	}
-	if connection.Label != "" {
+	if connection.HasLabel() {
 		position := label.FromString(connection.LabelPosition)
 		if !position.IsEdgePosition() {
 			return invalidField(object, "labelPosition", connection.LabelPosition, "must identify a connection label position")
@@ -479,7 +479,7 @@ func (b *builder) preflightConnection(connection d2target.Connection) error {
 		}
 	}
 	if connection.Icon != nil {
-		if connection.Label == "" && !label.FromString(connection.IconPosition).IsEdgePosition() {
+		if !connection.HasLabel() && !label.FromString(connection.IconPosition).IsEdgePosition() {
 			return invalidField(object, "iconPosition", connection.IconPosition, "must identify a connection icon position")
 		}
 		topLeft := connection.GetIconPosition()

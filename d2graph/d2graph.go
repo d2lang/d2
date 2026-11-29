@@ -1308,6 +1308,10 @@ func (obj *Object) IsConstantNear() bool {
 }
 
 type Edge struct {
+	SequenceNumber int `json:"sequenceNumber,omitempty"`
+	// SequenceNumberWidth reserves space beside a rich label for its plain-text ordinal.
+	SequenceNumberWidth int `json:"sequenceNumberWidth,omitempty"`
+
 	// SequenceKey is the v2 source address before participant hoisting and graph indexing.
 	SequenceKey *d2ast.Key `json:"-"`
 	// SequenceGraphOrder is the insertion order that assigns graph edge indexes,
@@ -1392,6 +1396,22 @@ func (e *Edge) Text() *d2target.MText {
 
 		Dimensions: e.LabelDimensions,
 	}
+}
+
+// measurementText includes a message ordinal only when the label is plain text.
+func (e *Edge) measurementText() *d2target.MText {
+	t := e.Text()
+	if t.Language == "" {
+		t.Text = d2target.NumberedCaption(e.SequenceNumber, t.Text)
+	}
+	return t
+}
+
+func (e *Edge) ordinalText() *d2target.MText {
+	t := e.Text()
+	t.Text = strconv.Itoa(e.SequenceNumber) + "."
+	t.Language = ""
+	return t
 }
 
 func (e *Edge) Move(dx, dy float64) {
@@ -1832,7 +1852,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			edge.DstArrowhead.LabelDimensions = *dims
 		}
 
-		if edge.Label.Value == "" {
+		if edge.Label.Value == "" && edge.SequenceNumber == 0 {
 			continue
 		}
 
@@ -1855,13 +1875,22 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 				return err
 			}
 		} else {
-			dims = GetTextDimensions(mtexts, ruler, edge.Text(), usedFont)
+			dims = GetTextDimensions(mtexts, ruler, edge.measurementText(), usedFont)
 		}
 		if dims == nil {
 			return fmt.Errorf("dimensions for edge label %#v not found", edge.Text())
 		}
 
 		edge.LabelDimensions = *dims
+		if edge.SequenceNumber > 0 && edge.Language != "" {
+			ordinal := GetTextDimensions(mtexts, ruler, edge.ordinalText(), usedFont)
+			if ordinal == nil {
+				return fmt.Errorf("dimensions for sequence number %d not found", edge.SequenceNumber)
+			}
+			edge.SequenceNumberWidth = ordinal.Width + d2target.SequenceNumberGap
+			edge.LabelDimensions.Width += edge.SequenceNumberWidth
+			edge.LabelDimensions.Height = max(edge.LabelDimensions.Height, ordinal.Height)
+		}
 	}
 	return nil
 }
@@ -1906,9 +1935,12 @@ func (g *Graph) Texts() []*d2target.MText {
 		}
 	}
 	for _, edge := range g.Edges {
-		if edge.Label.Value != "" {
+		if edge.SequenceNumber > 0 && edge.Language != "" {
+			texts = appendTextDedup(texts, edge.ordinalText())
+		}
+		if edge.Label.Value != "" || edge.SequenceNumber > 0 {
 			edge.ApplyTextTransform()
-			text := edge.Text()
+			text := edge.measurementText()
 			if capsLock && !edge.Style.NoneTextTransform() {
 				text.Text = strings.ToUpper(text.Text)
 			}

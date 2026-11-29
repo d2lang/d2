@@ -1,7 +1,6 @@
 package e2etests
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -80,9 +79,9 @@ server.work.inner -> client: Finished
 				require.Equal(t, 1, labels["Checkpoint"])
 				found := false
 				for _, c := range d.Connections {
-					if strings.Contains(c.Label, "Start") {
+					if c.Label == "Start" {
 						found = true
-						require.True(t, strings.HasPrefix(c.Label, "1"))
+						require.Equal(t, 1, c.SequenceNumber)
 					}
 				}
 				require.True(t, found)

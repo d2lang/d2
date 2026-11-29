@@ -18,7 +18,7 @@ type SequenceLabelGap struct {
 // LabelMasksStroke reports whether the main caption contributes a knockout.
 // Rich content can supply its own ink. Legacy labels keep their existing masks.
 func (c *Connection) LabelMasksStroke(paintVisible func(string) bool) bool {
-	return c.Label != "" && (c.SequenceRole != "message" || c.Language != "" ||
+	return c.HasLabel() && (c.SequenceRole != "message" || c.Language != "" ||
 		paintVisible(c.GetFontColor()) || paintVisible(c.Fill))
 }
 

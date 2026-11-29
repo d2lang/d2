@@ -32,6 +32,7 @@ const (
 )
 
 type item struct {
+	frame        *d2graph.Object
 	object       *d2graph.Object
 	edge         *d2graph.Edge
 	afterGap     *d2graph.Scalar
@@ -93,8 +94,8 @@ func Layout(ctx context.Context, g *d2graph.Graph) error {
 		return err
 	}
 	d.placeSpans()
-	d.routeEndpoints()
 	d.placeNotes()
+	d.routeEndpoints()
 	d.placeMessageGroups()
 	d.finishActors()
 	d.placeActorGroups()
@@ -120,9 +121,7 @@ func setPosition(p **string, v label.Position) {
 }
 
 func (d *diagram) collect(parent, actor *d2graph.Object, depth int) error {
-	children := append([]*d2graph.Object(nil), parent.ChildrenArray...)
-	sort.SliceStable(children, func(i, j int) bool { return sourcePosition(children[i].SequenceOrder).less(children[j].SequenceOrder) })
-	for _, o := range children {
+	for _, o := range parent.SequenceChildren() {
 		if o.Box == nil {
 			o.Box = geo.NewBox(geo.NewPoint(0, 0), 100, 60)
 		}
@@ -221,31 +220,35 @@ func (d *diagram) actorAppearance(o *d2graph.Object) {
 }
 
 func (d *diagram) buildTimeline() error {
-	used := make(map[*d2graph.Object]bool)
+	var edges []*d2graph.Edge
 	for _, e := range d.graph.Edges {
-		if d2sequence.IsLifelineEnd(e.Dst) {
+		if !d2sequence.IsLifelineEnd(e.Dst) {
+			edges = append(edges, e)
+		}
+	}
+	for _, entry := range d2graph.SequenceTimeline(edges, d.events, d.spans, d.groups) {
+		it := &item{edge: entry.Edge, object: entry.Object, pos: entry.Order, frame: entry.Frame, afterGap: entry.Gap}
+		d.timeline = append(d.timeline, it)
+		if o := entry.Object; o != nil {
+			switch {
+			case o.IsSequenceDiagramGroup() || o.IsSequenceDiagramBranch():
+				it.below = math.Max(40, float64(o.LabelDimensions.Height)+framePadding*2)
+			case o.IsSequenceDiagramSpan():
+				it.above, it.below = spanPadding, spanPadding
+			default:
+				margin, _ := o.Spacing()
+				it.above, it.below = o.Height/2+margin.Top, o.Height/2+margin.Bottom
+			}
 			continue
 		}
-		if d.owner[e.Src] == nil || d.owner[e.Dst] == nil {
-			return fmt.Errorf("sequence message %s must connect actors or spans", e.AbsID())
-		}
-		for _, o := range []*d2graph.Object{e.Src, e.Dst} {
-			if d.owner[o] != o {
-				if _, ok := d.depth[o]; !ok {
-					return fmt.Errorf("sequence messages cannot connect notes or events: %s", o.AbsID())
-				}
-			}
-			for p := o; p != nil && p != d.owner[o]; p = p.Parent {
-				used[p] = true
-			}
-		}
+		e := entry.Edge
 		h := float64(e.LabelDimensions.Height) / 2
-		it := &item{edge: e, pos: e.SequenceOrder, afterGap: e.VerticalGap, above: h, below: h}
+		it.above, it.below = h, h
 		if d.owner[e.Src] == d.owner[e.Dst] {
 			it.loopHeight = math.Max(32, float64(e.LabelDimensions.Height)+12)
 			it.below = it.loopHeight + h
 		}
-		if near := e.Attributes.LabelPosition; near != nil && e.Label.Value != "" {
+		if near := e.Attributes.LabelPosition; near != nil && (e.Label.Value != "" || e.SequenceNumber > 0) {
 			position := d2ast.LabelPositionsMapping[near.Value]
 			if position.IsOutside() {
 				extent := float64(e.LabelDimensions.Height) + label.PADDING + messageStrokeWidth(e)/2
@@ -272,39 +275,7 @@ func (d *diagram) buildTimeline() error {
 			b := endpointLabelBounds(&c)
 			it.above, it.below = math.Max(it.above, -b.minY), math.Max(it.below, b.maxY)
 		}
-		d.timeline = append(d.timeline, it)
 	}
-	for _, o := range d.events {
-		margin, _ := o.Spacing()
-		d.timeline = append(d.timeline, &item{object: o, pos: o.SequenceOrder, afterGap: o.VerticalGap, above: o.Height/2 + margin.Top, below: o.Height/2 + margin.Bottom})
-		for p := o.Parent; p != nil && p != d.owner[o]; p = p.Parent {
-			used[p] = true
-		}
-	}
-	for _, s := range d.spans {
-		if !used[s] {
-			d.timeline = append(d.timeline, &item{object: s, pos: s.SequenceOrder, above: spanPadding, below: spanPadding})
-		}
-	}
-	// Empty message frames are timeline events too; they reserve space at
-	// their declaration rather than floating over a neighboring note or message.
-	for i := len(d.groups) - 1; i >= 0; i-- {
-		// Schedule empty children before deciding whether their parent needs a row.
-		g := d.groups[i]
-		hasContent := false
-		for _, it := range d.timeline {
-			if d.inGroup(it, g) {
-				hasContent = true
-				break
-			}
-		}
-		if !hasContent {
-			d.timeline = append(d.timeline, &item{object: g, pos: g.SequenceOrder, below: math.Max(40, float64(g.LabelDimensions.Height)+framePadding*2)})
-		}
-	}
-	// Stable sorting uses the graph's deterministic encounter order for generated
-	// or imported references that have no distinct source position.
-	sort.SliceStable(d.timeline, func(i, j int) bool { return d.timeline[i].pos.less(d.timeline[j].pos) })
 	d.reserveSpanExtents()
 	return nil
 }
@@ -354,9 +325,6 @@ func (d *diagram) reserveSpanExtents() {
 			if last[p] == end {
 				bottom += b
 			}
-	if n == 0 {
-		return
-	}
 		}
 		if s.HeightAttr != nil {
 			it := d.timeline[start]
@@ -386,6 +354,9 @@ func (d *diagram) actorGroupDepth(a *d2graph.Object) float64 {
 
 func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) {
 	n := len(d.lanes)
+	if n == 0 {
+		return
+	}
 	left, right := make([]float64, n), make([]float64, n)
 	headerHeight := 0.
 	for i, a := range d.lanes {
@@ -524,7 +495,7 @@ func messageLabelRun(e *d2graph.Edge, reversed bool) float64 {
 	if reversed {
 		left, right = right, left
 	}
-	if e.Label.Value == "" {
+	if e.Label.Value == "" && e.SequenceNumber == 0 {
 		return left + right + 2*padding
 	}
 	return math.Max((left+mainWidth/2+padding)/fraction, (right+mainWidth/2+padding)/(1-fraction))
@@ -537,27 +508,7 @@ func selfTravel(e *d2graph.Edge) float64 {
 	return math.Max(60, float64(e.LabelDimensions.Width)/2+padding)
 }
 func (d *diagram) inGroup(it *item, g *d2graph.Object) bool {
-	// A style override in a later branch refers to the original item. Its
-	// declaring scope determines which compartment owns it.
-	var scope *d2graph.Object
-	if e := it.edge; e != nil {
-		if i := e.SequenceDeclarationIndex; i >= 0 && i < len(e.References) {
-			scope = e.References[i].ScopeObj
-		}
-	} else {
-		o := it.object
-		if o == g {
-			return false
-		}
-		if o.IsDescendantOf(g) {
-			return true
-		}
-		if i := o.SequenceDeclarationIndex; i >= 0 && i < len(o.References) {
-			scope = o.References[i].ScopeObj
-		}
-	}
-	return scope != nil && scope.IsDescendantOf(g)
-	var frameGap *d2graph.Scalar
+	return it.frame != nil && it.frame.IsDescendantOf(g)
 }
 
 func (d *diagram) placeTimeline() error {
@@ -568,8 +519,6 @@ func (d *diagram) placeTimeline() error {
 			if d.inGroup(it, g) {
 				if first[g] < 0 {
 					first[g] = i
-				} else if g.IsSequenceDiagramBranch() && last[g]+1 != i {
-					return fmt.Errorf("events in sequence diagram branch %s must be consecutive", g.AbsID())
 				}
 				last[g] = i
 			}
@@ -608,21 +557,15 @@ func (d *diagram) placeTimeline() error {
 	end, bottom := headerBottom, headerBottom
 	nextGap := d.vgap
 	explicit := false
+	var frameGap *d2graph.Scalar
 	for i, it := range d.timeline {
 		y := end + nextGap
 		if frameGap != nil {
 			y = bottom + gap(frameGap, d.vgap) + it.above
-		frameGap = nil
-		if it.object != nil && it.object.IsSequenceDiagramGroup() {
-			frameGap = it.object.VerticalGap
-		}
 		} else if !explicit {
 			y = math.Max(y, bottom+d.vgap+it.above)
 		} else if boundary[i] {
 			// Rows may share time within a frame. Items outside it must
-			if g.VerticalGap != nil {
-				frameGap = g.VerticalGap
-			}
 			// clear its closing border, including when its last gap is zero.
 			y = math.Max(y, bottom+it.above+framePadding)
 		}
@@ -669,10 +612,17 @@ func (d *diagram) placeTimeline() error {
 		for _, span := range it.spanMinimums {
 			bottom = math.Max(bottom, span.first.y+span.height)
 		}
+		frameGap = nil
+		if it.object != nil && it.object.IsSequenceDiagramGroup() {
+			frameGap = it.object.VerticalGap
+		}
 		for j := len(closing[i]) - 1; j >= 0; j-- {
 			g := closing[i][j]
 			bottom += framePadding
 			d.frameBottom[g] = bottom
+			if g.VerticalGap != nil {
+				frameGap = g.VerticalGap
+			}
 		}
 		explicit = it.afterGap != nil
 		nextGap = gap(it.afterGap, d.vgap)
@@ -704,55 +654,6 @@ func (d *diagram) placeSpans() {
 	for _, s := range spans {
 		minY, maxY := math.Inf(1), math.Inf(-1)
 		for _, it := range d.timeline {
-// Notes stay on their lifeline unless their body would cover an activation.
-func (d *diagram) placeNotes() {
-	offsets := make(map[*d2graph.Object]float64)
-	for _, note := range d.events {
-		if !note.IsSequenceDiagramNote() {
-			continue
-		}
-		body := objectBounds(note)
-		right := math.Inf(-1)
-		for _, span := range d.spans {
-			if d.owner[span] != d.owner[note] {
-				continue
-			}
-			bar := objectBounds(span)
-			if bar.minY < body.maxY && body.minY < bar.maxY && bar.maxX > body.minX {
-				right = math.Max(right, bar.maxX)
-			}
-		}
-		if !math.IsInf(right, -1) {
-			offsets[note] = right + framePadding - body.minX
-			note.TopLeft.X += offsets[note]
-		}
-	}
-	if len(offsets) == 0 {
-		return
-	}
-	// Only displaced notes need extra lane space. Move existing geometry
-	// with each participant, retaining the scheduled rows and span heights.
-	delta := make(map[*d2graph.Object]float64, len(d.actors))
-	for _, actor := range d.actors {
-		delta[actor] = actor.TopLeft.X
-	}
-	d.placeActors(offsets)
-	for _, actor := range d.actors {
-		delta[actor] = actor.TopLeft.X - delta[actor]
-	}
-	for obj, actor := range d.owner {
-		if obj != actor {
-			obj.TopLeft.X += delta[actor]
-		}
-	}
-	for _, it := range d.timeline {
-		if e := it.edge; e != nil {
-			e.Route[0].X += delta[d.owner[e.Src]]
-			e.Route[len(e.Route)-1].X += delta[d.owner[e.Dst]]
-		}
-	}
-}
-
 			if it.edge == nil {
 				continue
 			}
@@ -800,6 +701,55 @@ func (d *diagram) placeNotes() {
 		}
 		s.Box = geo.NewBox(geo.NewPoint(d.owner[s].Center().X+float64(d.depth[s])*spanWidth/2-w/2, minY), w, h)
 		s.ZIndex = 4
+	}
+}
+
+// Notes stay on their lifeline unless their body would cover an activation.
+func (d *diagram) placeNotes() {
+	offsets := make(map[*d2graph.Object]float64)
+	for _, note := range d.events {
+		if !note.IsSequenceDiagramNote() {
+			continue
+		}
+		body := objectBounds(note)
+		right := math.Inf(-1)
+		for _, span := range d.spans {
+			if d.owner[span] != d.owner[note] {
+				continue
+			}
+			bar := objectBounds(span)
+			if bar.minY < body.maxY && body.minY < bar.maxY && bar.maxX > body.minX {
+				right = math.Max(right, bar.maxX)
+			}
+		}
+		if !math.IsInf(right, -1) {
+			offsets[note] = right + framePadding - body.minX
+			note.TopLeft.X += offsets[note]
+		}
+	}
+	if len(offsets) == 0 {
+		return
+	}
+	// Only displaced notes need extra lane space. Move existing geometry
+	// with each participant, retaining the scheduled rows and span heights.
+	delta := make(map[*d2graph.Object]float64, len(d.actors))
+	for _, actor := range d.actors {
+		delta[actor] = actor.TopLeft.X
+	}
+	d.placeActors(offsets)
+	for _, actor := range d.actors {
+		delta[actor] = actor.TopLeft.X - delta[actor]
+	}
+	for obj, actor := range d.owner {
+		if obj != actor {
+			obj.TopLeft.X += delta[actor]
+		}
+	}
+	for _, it := range d.timeline {
+		if e := it.edge; e != nil {
+			e.Route[0].X += delta[d.owner[e.Src]]
+			e.Route[len(e.Route)-1].X += delta[d.owner[e.Dst]]
+		}
 	}
 }
 
@@ -915,17 +865,7 @@ func objectBounds(o *d2graph.Object) bounds {
 	b.minX -= margin.Left
 	b.minY -= margin.Top
 	b.maxX += margin.Right
-		if g.IsSequenceDiagramBranch() {
-			continue // placeBranches positions guard captions in their shared frame.
-		}
 	b.maxY += margin.Bottom
-		first, last := len(d.lanes), -1
-		touch := func(o *d2graph.Object) {
-			if actor := d.owner[o]; actor != nil {
-				lane := d.rank[actor]
-				first, last = min(first, lane), max(last, lane)
-			}
-		}
 	if o.HasLabel() && o.LabelPosition != nil {
 		p := label.FromString(*o.LabelPosition).GetPointOnBox(o.Box, label.PADDING, float64(o.LabelDimensions.Width), float64(o.LabelDimensions.Height))
 		b.point(p.X, p.Y)
@@ -939,27 +879,11 @@ func hasEndpointLabels(e *d2graph.Edge) bool {
 
 func endpointLabelBounds(c *d2target.Connection) bounds {
 	b := emptyBounds()
-		// An empty branch only reserves time. A real nested frame contributes
-		// its padded extent even when its messages live under a branch.
 	for i, t := range []*d2target.Text{c.SrcLabel, c.DstLabel} {
 		if t == nil {
 			continue
-			} else if child.IsSequenceDiagramBranch() {
-				for _, nested := range child.ChildrenArray {
-					if nested.IsSequenceDiagramGroup() {
-						b.include(objectBounds(nested))
-					}
-				}
 		}
 		p := c.GetArrowheadLabelPosition(i == 1)
-		if last < 0 && math.IsInf(b.minX, 1) {
-			first, last = 0, len(d.lanes)-1
-		}
-		for i := first; i <= last; i++ {
-			actor := d.lanes[i]
-			b.minX = math.Min(b.minX, actor.TopLeft.X)
-			b.maxX = math.Max(b.maxX, actor.TopLeft.X+actor.Width)
-		}
 		b.point(p.X, p.Y)
 		b.point(p.X+float64(t.LabelWidth), p.Y+float64(t.LabelHeight))
 	}
@@ -971,13 +895,9 @@ func edgeBounds(e *d2graph.Edge) bounds {
 	for _, p := range e.Route {
 		b.point(p.X, p.Y)
 	}
-	if e.Label.Value != "" && e.LabelPosition != nil {
+	if (e.Label.Value != "" || e.SequenceNumber > 0) && e.LabelPosition != nil {
 		percentage := .5
-		b.minX -= framePadding
-		b.maxX += framePadding
-		b.maxX = math.Max(b.maxX, b.minX+float64(g.LabelDimensions.Width)+framePadding*2)
 		if e.LabelPercentage != nil {
-		d.clearFrameCaptions(g)
 			percentage = *e.LabelPercentage
 		}
 		p, _ := label.FromString(*e.LabelPosition).GetPointOnRoute(e.Route, messageStrokeWidth(e), percentage, float64(e.LabelDimensions.Width), float64(e.LabelDimensions.Height))
@@ -985,6 +905,86 @@ func edgeBounds(e *d2graph.Edge) bounds {
 		b.point(p.X+float64(e.LabelDimensions.Width), p.Y+float64(e.LabelDimensions.Height))
 	}
 	if hasEndpointLabels(e) {
+		c := d2exporter.ToConnection(e, nil)
+		b.include(endpointLabelBounds(&c))
+	}
+	return b
+}
+
+func (d *diagram) placeMessageGroups() {
+	groups := append([]*d2graph.Object(nil), d.groups...)
+	sort.SliceStable(groups, func(i, j int) bool { return groups[i].Level() > groups[j].Level() })
+	for _, g := range groups {
+		if g.IsSequenceDiagramBranch() {
+			continue // placeBranches positions guard captions in their shared frame.
+		}
+		b := emptyBounds()
+		first, last := len(d.lanes), -1
+		touch := func(o *d2graph.Object) {
+			if actor := d.owner[o]; actor != nil {
+				lane := d.rank[actor]
+				first, last = min(first, lane), max(last, lane)
+			}
+		}
+		for _, it := range d.timeline {
+			if !d.inGroup(it, g) {
+				continue
+			}
+			if it.edge != nil {
+				touch(it.edge.Src)
+				touch(it.edge.Dst)
+				b.include(edgeBounds(it.edge))
+			} else if !it.object.IsSequenceDiagramBranch() {
+				touch(it.object)
+				b.include(objectBounds(it.object))
+			}
+		}
+		// An empty branch only reserves time. A real nested frame contributes
+		// its padded extent even when its messages live under a branch.
+		for _, child := range g.ChildrenArray {
+			if child.IsSequenceDiagramGroup() {
+				b.include(objectBounds(child))
+			} else if child.IsSequenceDiagramBranch() {
+				for _, nested := range child.ChildrenArray {
+					if nested.IsSequenceDiagramGroup() {
+						b.include(objectBounds(nested))
+					}
+				}
+			}
+		}
+		if last < 0 && math.IsInf(b.minX, 1) {
+			first, last = 0, len(d.lanes)-1
+		}
+		for i := first; i <= last; i++ {
+			actor := d.lanes[i]
+			b.minX = math.Min(b.minX, actor.TopLeft.X)
+			b.maxX = math.Max(b.maxX, actor.TopLeft.X+actor.Width)
+		}
+		if math.IsInf(b.minX, 1) {
+			b.minX, b.maxX = 0, 0
+		}
+		b.minY = d.frameTop[g]
+		b.maxY = math.Max(b.maxY+framePadding, d.frameBottom[g])
+		for _, span := range d.spans {
+			rank := d.rank[d.owner[span]]
+			bar := objectBounds(span)
+			if first <= rank && rank <= last && b.minY < bar.maxY && bar.minY < b.maxY {
+				b.minX = math.Min(b.minX, bar.minX)
+				b.maxX = math.Max(b.maxX, bar.maxX)
+			}
+		}
+		b.minX -= framePadding
+		b.maxX += framePadding
+		b.maxX = math.Max(b.maxX, b.minX+float64(g.LabelDimensions.Width)+framePadding*2)
+		g.Box = b.box()
+		d.clearFrameCaptions(g)
+		g.ZIndex = 2
+		if g.Sequence != nil && g.Sequence.Branched {
+			d.placeBranches(g)
+		}
+	}
+}
+
 // Bars continuing from earlier messages can pass behind the title or a guard.
 // Widen the frame on the caption side until the measured text clears each bar.
 func (d *diagram) clearFrameCaptions(frame *d2graph.Object) {
@@ -1039,56 +1039,6 @@ func (d *diagram) clearFrameCaptions(frame *d2graph.Object) {
 				frame.TopLeft.X -= shift
 				frame.Width += shift
 			}
-		}
-	}
-}
-
-		c := d2exporter.ToConnection(e, nil)
-		b.include(endpointLabelBounds(&c))
-	}
-	return b
-}
-
-func (d *diagram) placeMessageGroups() {
-	groups := append([]*d2graph.Object(nil), d.groups...)
-	sort.SliceStable(groups, func(i, j int) bool { return groups[i].Level() > groups[j].Level() })
-	for _, g := range groups {
-		b := emptyBounds()
-		for _, it := range d.timeline {
-			if !d.inGroup(it, g) {
-				continue
-			}
-			if it.edge != nil {
-				touch(it.edge.Src)
-				touch(it.edge.Dst)
-				b.include(edgeBounds(it.edge))
-			} else if !it.object.IsSequenceDiagramBranch() {
-				touch(it.object)
-				b.include(objectBounds(it.object))
-			}
-		}
-		for _, child := range g.ChildrenArray {
-			if child.IsSequenceDiagramGroup() {
-				b.include(objectBounds(child))
-			}
-		}
-		if math.IsInf(b.minX, 1) {
-			b.minX, b.maxX = 0, 0
-		}
-		b.minY = d.frameTop[g]
-		b.maxY = math.Max(b.maxY+framePadding, d.frameBottom[g])
-		for _, span := range d.spans {
-			rank := d.rank[d.owner[span]]
-			bar := objectBounds(span)
-			if first <= rank && rank <= last && b.minY < bar.maxY && bar.minY < b.maxY {
-				b.minX = math.Min(b.minX, bar.minX)
-				b.maxX = math.Max(b.maxX, bar.maxX)
-			}
-		}
-		g.Box = b.box()
-		g.ZIndex = 2
-		if g.Sequence != nil && g.Sequence.Branched {
-			d.placeBranches(g)
 		}
 	}
 }
@@ -1217,9 +1167,6 @@ func (d *diagram) finishActors() {
 			segment(math.Min(lineEnd, gap.minY-label.PADDING))
 			start = math.Max(start, gap.maxY+label.PADDING)
 		}
-	if math.IsInf(b.minX, 1) {
-		b = bounds{}
-	}
 		segment(lineEnd)
 	}
 }
@@ -1269,6 +1216,9 @@ func (d *diagram) fitRoot() {
 	}
 	for _, e := range d.graph.Edges {
 		b.include(edgeBounds(e))
+	}
+	if math.IsInf(b.minX, 1) {
+		b = bounds{}
 	}
 	title := 0.
 	if d.graph.Root.HasLabel() {

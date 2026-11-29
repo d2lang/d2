@@ -556,11 +556,11 @@ b -> c: Last
 	for _, e := range messages(g) {
 		rows[e.Label.Value] = e.Route[0].Y
 	}
-	_, first := rows["1. First"]
-	_, retry := rows["2. Retry"]
-	_, last := rows["3. Last"]
+	_, first := rows["First"]
+	_, retry := rows["Retry"]
+	_, last := rows["Last"]
 	note := obj(t, g, "a.pause")
-	if !first || !retry || !last || !(rows["1. First"] < rows["2. Retry"] && rows["2. Retry"] < note.TopLeft.Y && note.TopLeft.Y+note.Height < rows["3. Last"]) {
+	if !first || !retry || !last || !(rows["First"] < rows["Retry"] && rows["Retry"] < note.TopLeft.Y && note.TopLeft.Y+note.Height < rows["Last"]) {
 		t.Fatalf("expected First, Retry, Pause, Last in order, got rows %v, note %v", rows, note.Box)
 	}
 	if !(obj(t, g, "a").Center().X < obj(t, g, "b").Center().X && obj(t, g, "b").Center().X < obj(t, g, "c").Center().X) {

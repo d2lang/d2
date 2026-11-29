@@ -56,7 +56,7 @@ b.work: Processing
 	}
 	messages := 0
 	for _, c := range response.Data.Diagram.Connections {
-		if c.Label == "1. Start" || c.Label == "2. Done" {
+		if (c.Label == "Start" && c.SequenceNumber == 1) || (c.Label == "Done" && c.SequenceNumber == 2) {
 			if c.SequenceRole != "message" {
 				t.Fatalf("message connection role = %q", c.SequenceRole)
 			}

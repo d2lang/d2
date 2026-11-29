@@ -334,7 +334,7 @@ func BuildScene(diagram *d2target.Diagram, opts *RenderOpts) (*Scene, error) {
 			return nil, fmt.Errorf("isometric: empty or duplicate edge ID %q", c.ID)
 		}
 		edgeIDs[c.ID] = true
-		e := Edge{ID: c.ID, Source: c.Src, Target: c.Dst, Label: c.Label, SourceLabel: c.SrcLabel, TargetLabel: c.DstLabel, SourceArrow: c.SrcArrow, TargetArrow: c.DstArrow, Stroke: paint(c.Stroke), FontColor: paint(c.Color), StrokeWidth: c.StrokeWidth, StrokeDash: c.StrokeDash, Opacity: c.Opacity, Link: c.Link, Tooltip: c.Tooltip, Metadata: EdgeMetadata{Original: c}}
+		e := Edge{ID: c.ID, Source: c.Src, Target: c.Dst, Label: d2target.NumberedCaption(c.SequenceNumber, c.Label), SourceLabel: c.SrcLabel, TargetLabel: c.DstLabel, SourceArrow: c.SrcArrow, TargetArrow: c.DstArrow, Stroke: paint(c.Stroke), FontColor: paint(c.Color), StrokeWidth: c.StrokeWidth, StrokeDash: c.StrokeDash, Opacity: c.Opacity, Link: c.Link, Tooltip: c.Tooltip, Metadata: EdgeMetadata{Original: c}}
 		e.StrokeExplicit = keepPaint(c.Stroke)
 		e.FontExplicit = keepPaint(c.Color)
 		if themeID != 0 || overrides != nil {

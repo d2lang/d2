@@ -482,6 +482,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		}
 	}
 	for _, c := range diagram.Connections {
+		c.Label = d2target.NumberedCaption(c.SequenceNumber, c.Label)
 		if c.SequenceRole != "message" || c.Opacity == 0 || c.Label == "" || !color.PaintVisibleThroughout(c.GetFontColor()) || len(c.Route) < 2 {
 			continue
 		}

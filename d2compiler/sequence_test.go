@@ -38,7 +38,7 @@ first: {
   nested: {
     shape: edge-group
     b -> a.work: finish {vertical-gap: 0}
-    a: {note: hello {shape: page}}
+    team.a: {note: hello {shape: page}}
     team.a -> b
   }
 }
@@ -51,7 +51,7 @@ first: {
 	span := sequenceObject(t, g, "a.work")
 	group := sequenceObject(t, g, "first")
 	nested := sequenceObject(t, g, "first.nested")
-	note := sequenceObject(t, g, "a.note")
+	note := sequenceObject(t, g, "team.a.note")
 	require.True(t, a.IsSequenceDiagramActor())
 	require.True(t, b.IsSequenceDiagramActor())
 	require.True(t, span.IsSequenceDiagramSpan())
@@ -65,10 +65,13 @@ first: {
 	require.Same(t, span, g.Edges[0].Src)
 	require.Same(t, b, g.Edges[0].Dst)
 	require.True(t, g.Edges[0].ContainedBy(group))
-	require.Equal(t, "1. begin", g.Edges[0].Label.Value)
-	require.Equal(t, "2. finish", g.Edges[1].Label.Value)
+	require.Equal(t, "begin", g.Edges[0].Label.Value)
+	require.Equal(t, 1, g.Edges[0].SequenceNumber)
+	require.Equal(t, "finish", g.Edges[1].Label.Value)
+	require.Equal(t, 2, g.Edges[1].SequenceNumber)
 	require.Equal(t, "0", g.Edges[1].VerticalGap.Value)
-	require.Equal(t, "3", g.Edges[2].Label.Value)
+	require.Equal(t, "", g.Edges[2].Label.Value)
+	require.Equal(t, 3, g.Edges[2].SequenceNumber)
 	require.Same(t, sequenceObject(t, g, "team.a"), g.Edges[2].Src)
 }
 
@@ -113,7 +116,8 @@ scenarios: {unmirrored: {configured.shape.mirrored: false}}
 	require.Equal(t, &d2graph.SequenceOptions{Numbered: true, Mirrored: true}, configured.Sequence)
 	require.Len(t, g.Edges, 2)
 	require.Equal(t, "chapter", g.Edges[0].Label.Value)
-	require.Equal(t, "1. chapter", g.Edges[1].Label.Value)
+	require.Equal(t, "chapter", g.Edges[1].Label.Value)
+	require.Equal(t, 1, g.Edges[1].SequenceNumber)
 	require.True(t, sequenceObject(t, g, "plain.numbered").IsSequenceDiagramActor())
 	require.True(t, sequenceObject(t, g, "plain.mirrored").IsSequenceDiagramActor())
 	require.Len(t, g.Scenarios, 1)
@@ -144,7 +148,8 @@ box.shape: rectangle
 	require.Nil(t, sequenceObject(t, g, "legacy").Style.Stroke)
 	require.Nil(t, sequenceObject(t, g, "box").Style.Stroke)
 	require.Len(t, g.Edges, 3)
-	require.Equal(t, "1. Pay", g.Edges[0].Label.Value)
+	require.Equal(t, "Pay", g.Edges[0].Label.Value)
+	require.Equal(t, 1, g.Edges[0].SequenceNumber)
 	require.Equal(t, "Refund", g.Edges[1].Label.Value)
 	require.Equal(t, "Legacy", g.Edges[2].Label.Value)
 }
@@ -162,9 +167,9 @@ func TestSequenceV2Invalid(t *testing.T) {
 		{`shape: sequence-diagram {numbering: true}`, "unknown sequence diagram shape option \"numbering\""},
 		{`shape: sequence-diagram {a -> b}`, "cannot contain connections"},
 		{`shape: rectangle {mirrored: true}`, "shape does not accept composite"},
-		{`shape: sequence_diagram; shape.numbered: true`, "shape does not accept composite"},
+		{`shape: sequence_diagram; shape.numbered: true`, `"shape" must be the last part of the key`},
 		{`a -> b: {shape: sequence-diagram {numbered: true}}`, "shape options can only be used on sequence-diagram objects"},
-		{`a -> b: {target-arrowhead.shape: diamond {mirrored: true}}`, "shape options can only be used on sequence-diagram objects"},
+		{`shape: sequence-diagram; a -> b: {target-arrowhead.shape: diamond {mirrored: true}}`, "shape options can only be used on sequence-diagram objects"},
 		{`shape: sequence-diagram; a -> b: hi {label.near: border-left-top}`, "sequence message label.near"},
 		{`shape: sequence-diagram; a.note.shape: page; a.note -> b`, "can only connect actors or spans"},
 		{`shape: sequence-diagram; a.event.shape: diamond; a.event -> b`, "can only connect actors or spans"},
@@ -292,11 +297,11 @@ a.note: At import {shape: page}`)},
 	for _, edge := range g.Edges {
 		labels[edge.Label.Value] = edge
 	}
-	require.Contains(t, labels, "1. Before")
-	require.Contains(t, labels, "2. Imported")
-	require.Contains(t, labels, "3. After")
-	require.Negative(t, slices.Compare(labels["2. Imported"].SequenceOrder, sequenceObject(t, g, "a.note").SequenceOrder))
-	require.Negative(t, slices.Compare(sequenceObject(t, g, "a.note").SequenceOrder, labels["3. After"].SequenceOrder))
+	require.Equal(t, 1, labels["Before"].SequenceNumber)
+	require.Equal(t, 2, labels["Imported"].SequenceNumber)
+	require.Equal(t, 3, labels["After"].SequenceNumber)
+	require.Negative(t, slices.Compare(labels["Imported"].SequenceOrder, sequenceObject(t, g, "a.note").SequenceOrder))
+	require.Negative(t, slices.Compare(sequenceObject(t, g, "a.note").SequenceOrder, labels["After"].SequenceOrder))
 }
 
 func TestSequenceV2ImportedAttributeOrder(t *testing.T) {
@@ -330,15 +335,16 @@ a: {style.fill: blue}
 
 func TestSequenceV2GroupNameEndpoint(t *testing.T) {
 	t.Parallel()
-	for _, source := range []string{
-		`shape: sequence-diagram; g: {shape: edge-group; g -> b}`,
-		`shape: sequence-diagram; g: {shape: edge-group; _.g -> b}`,
-		`shape: sequence-diagram; g: {shape: edge-group; b -> g}`,
-		`shape: sequence-diagram; g: {shape: edge-group; nested: {shape: edge-group; g -> b}}`,
+	for _, tc := range []struct{ source, diagnostic string }{
+		{`shape: sequence-diagram; g: {shape: edge-group; g -> b}`, "conflicts with an edge-group"},
+		{`shape: sequence-diagram; g: {shape: edge-group; _.g -> b}`, "can only connect actors or spans"},
+		{`shape: sequence-diagram; g: {shape: edge-group; b -> g}`, "conflicts with an edge-group"},
+		{`shape: sequence-diagram; g: {shape: edge-group; nested: {shape: edge-group; g -> b}}`, "conflicts with an edge-group"},
 	} {
-		t.Run(source, func(t *testing.T) {
-			_, _, err := d2compiler.Compile("sequence.d2", strings.NewReader(source), nil)
-			require.ErrorContains(t, err, "can only connect actors or spans")
+		t.Run(tc.source, func(t *testing.T) {
+			_, _, err := d2compiler.Compile("sequence.d2", strings.NewReader(tc.source), nil)
+			require.ErrorContains(t, err, tc.diagnostic)
+			require.NotContains(t, err.Error(), "\n")
 		})
 	}
 	_, _, err := d2compiler.Compile("sequence.d2", strings.NewReader(`shape: sequence-diagram
@@ -498,12 +504,14 @@ frame: {shape: edge-group; a.n: Canceled {shape: page}; a.style.fill: red; a -> 
   a.n: Restored {shape: page}
 }}`)
 	require.Equal(t, "Canceled", sequenceObject(t, g, "a.n").Label.Value)
-	require.Equal(t, "1. Old", g.Edges[0].Label.Value)
+	require.Equal(t, "Old", g.Edges[0].Label.Value)
+	require.Equal(t, 1, g.Edges[0].SequenceNumber)
 	step := g.Steps[0]
 	require.Equal(t, "Restored", sequenceObject(t, step, "a.n").Label.Value)
 	require.Nil(t, sequenceObject(t, step, "a").Style.Fill)
 	require.Len(t, step.Edges, 1)
-	require.Equal(t, "1. New", step.Edges[0].Label.Value)
+	require.Equal(t, "New", step.Edges[0].Label.Value)
+	require.Equal(t, 1, step.Edges[0].SequenceNumber)
 }
 
 func TestSequenceDeletionInCachedNestedImports(t *testing.T) {

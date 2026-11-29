@@ -157,7 +157,7 @@ three: Third {shape: edge-group; style.fill: orange; a -> b}
 	require.Contains(t, html.UnescapeString(string(svg)), `url('#`+gradient.ID+`')`)
 
 	for _, src := range []string{
-		"a.label.style.fill: red",
+		"shape: sequence-diagram\na.label.style.fill: red",
 		"shape: sequence-diagram\na -> b: {label.style.fill: red}",
 		"shape: sequence-diagram\na: {shape: edge-group; label.style.stroke: red}",
 		"shape: sequence-diagram\na: {shape: edge-group; label.style.fill: nonsense}",
@@ -215,7 +215,7 @@ after: {shape: edge-group; api -> client: Done}`
 		for _, e := range d.Connections {
 			switch e.SequenceRole {
 			case "message":
-				if e.Label == "1. Receipt" {
+				if e.Label == "Receipt" && e.SequenceNumber == 1 {
 					receiptY = e.Route[0].Y
 				}
 				require.Equal(t, prefix+"api", e.Src)
@@ -250,4 +250,52 @@ decision: {shape: edge-group {branched: true}
 	require.NoError(t, err, "restyling an earlier branch must preserve the message's position")
 	_, err = compile(context.Background(), base+"decision.yes: {api -> client: Another}")
 	require.ErrorContains(t, err, "events in sequence diagram branch decision.yes must be consecutive")
+}
+
+func TestNumberedSequencePreservesRichLabels(t *testing.T) {
+	d, err := compile(context.Background(), `shape: sequence-diagram {numbered: true}
+a -> b: |md **bold** message|
+b -> a: |md
+  - item one
+  - item two
+|
+a -> b: |js const value = 1|
+b -> a: |latex x^2|
+a -> b
+`)
+	require.NoError(t, err)
+	var messages []d2target.Connection
+	for _, c := range d.Connections {
+		if c.SequenceRole == "message" {
+			messages = append(messages, c)
+		}
+	}
+	require.Len(t, messages, 5)
+	for i, want := range []string{"**bold** message", "- item one\n- item two", "const value = 1", "x^2", ""} {
+		c := messages[i]
+		require.Equal(t, i+1, c.SequenceNumber)
+		require.Equal(t, want, c.Label)
+		require.Positive(t, c.LabelWidth)
+		if c.Language != "" {
+			require.Greater(t, c.SequenceNumberWidth, d2target.SequenceNumberGap)
+			require.Greater(t, c.LabelWidth, c.SequenceNumberWidth)
+		}
+	}
+	svg, err := d2svg.Render(d, nil)
+	require.NoError(t, err)
+	for _, n := range []string{">1.</text>", ">2.</text>", ">3.</text>", ">4.</text>", ">5</text>"} {
+		require.Contains(t, string(svg), n)
+	}
+}
+
+func TestSequenceConstantNearTitleRole(t *testing.T) {
+	d, err := compile(context.Background(), "shape: sequence-diagram\ntitle: Flow {near: top-center}\na -> b")
+	require.NoError(t, err)
+	for _, s := range d.Shapes {
+		if s.ID == "title" {
+			require.Empty(t, s.SequenceRole)
+			return
+		}
+	}
+	t.Fatal("missing title")
 }

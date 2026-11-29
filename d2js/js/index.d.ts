@@ -270,6 +270,10 @@ export interface Text {
 }
 
 export interface Connection extends Text {
+  /** Ordinal of a numbered sequence message, starting at 1. */
+  sequenceNumber?: number;
+  /** Width reserved for the ordinal beside a rich label, in pixels. */
+  sequenceNumberWidth?: number;
   sequenceRole?: "message" | "lifeline" | "divider";
   motionClip?: MotionClip;
   motionLabel?: Point & { opacity: number };
@@ -355,6 +359,10 @@ export interface GraphObject {
 }
 
 export interface Edge {
+  /** Ordinal of a numbered sequence message, starting at 1. */
+  sequenceNumber?: number;
+  /** Width reserved for the ordinal beside a rich label, in pixels. */
+  sequenceNumberWidth?: number;
   index: number /* int */;
   srcTableColumnIndex?: number /* int */;
   dstTableColumnIndex?: number /* int */;

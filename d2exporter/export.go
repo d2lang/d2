@@ -258,7 +258,7 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	}
 	if obj.IsSequenceDiagramV2() {
 		shape.SequenceRole = "container"
-	} else if obj.OuterSequenceDiagram().IsSequenceDiagramV2() {
+	} else if obj.OuterSequenceDiagram().IsSequenceDiagramV2() && obj.OuterNearContainer() == nil {
 		switch {
 		case obj.IsSequenceDiagramBranch():
 			shape.SetType(d2target.ShapeText)
@@ -423,6 +423,8 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 			connection.SequenceRole = "message"
 		}
 	}
+	connection.SequenceNumber = edge.SequenceNumber
+	connection.SequenceNumberWidth = edge.SequenceNumberWidth
 	connection.ID = edge.AbsID()
 	connection.Classes = edge.Classes
 	connection.ZIndex = edge.ZIndex

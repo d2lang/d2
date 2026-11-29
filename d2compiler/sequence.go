@@ -1,7 +1,6 @@
 package d2compiler
 
 import (
-	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -117,6 +116,7 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 		branched     bool
 	}
 	var scopes []scope
+	branches := make(map[*d2ir.Field]bool)
 	invalid := false
 	paths := make(map[string][]d2ast.String)
 	base := d2ir.BoardIDA(diagram)
@@ -124,10 +124,6 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 	collect = func(m *d2ir.Map, canonical, group []d2ast.String, isGroup bool) {
 		original := d2ir.BoardIDA(m)
 		branched := isGroup && c.sequenceShapeValue(m, true) == "true"
-		if branched && len(m.Edges) > 0 {
-			c.errorf(m.Edges[0].LastRef().AST(), "place messages inside a named branch of the branched edge-group")
-			invalid = true
-		}
 		scopes = append(scopes, scope{m, original, canonical, isGroup, branched})
 		paths[sequencePathKey(original)] = canonical
 		// Retain the containing message group as the reference scope of moved
@@ -139,8 +135,22 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 		c.sequenceScopes[sequencePathKey(original)] = referenceScope
 		if group != nil {
 			for _, e := range m.Edges {
+				owner := group
+				if branched {
+					// IR stores parent-relative endpoints in their common map,
+					// while the sequence row belongs to the authored branch.
+					_, index := d2ir.DeclarationOrder(e)
+					decl := e.References[index]
+					branch := sequenceMessageBranch(m, decl)
+					if branch == nil {
+						c.errorf(decl.AST(), "place messages inside a named branch of the branched edge-group")
+						invalid = true
+						continue
+					}
+					owner = append(slices.Clone(group), branch.Name)
+				}
 				for _, ref := range e.References {
-					c.recordMaterializedScope(ref, group)
+					c.recordMaterializedScope(ref, owner)
 				}
 			}
 		}
@@ -161,11 +171,15 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 				invalid = true
 				continue
 			}
-			if branched && childShape != "" {
+			branch := branched && !sequenceEndpointField(f)
+			if branch {
+				branches[f] = true
+			}
+			if branch && childShape != "" {
 				c.errorf(f.LastRef().AST(), "a branch cannot have a shape; place nested shapes inside the branch")
 				invalid = true
 			}
-			childIsGroup := childShape == d2target.ShapeSequenceDiagramEdgeGroup || branched
+			childIsGroup := childShape == d2target.ShapeSequenceDiagramEdgeGroup || branch
 			if isGroup && !childIsGroup {
 				parent = base
 				if existing := diagram.GetField(f.Name); existing != nil &&
@@ -266,12 +280,12 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 	// Iterate the snapshot: moving fields must not skip siblings or process
 	// newly appended actors again. Copy through OverlayMap to retain IR parents.
 	for _, s := range scopes {
-		if !s.messageGroup || s.branched {
+		if !s.messageGroup {
 			continue
 		}
 		var retained []*d2ir.Field
 		for _, f := range s.m.Fields {
-			if !sequenceObjectField(f) || c.sequenceShape(f.Map()) == d2target.ShapeSequenceDiagramEdgeGroup {
+			if !sequenceObjectField(f) || branches[f] || c.sequenceShape(f.Map()) == d2target.ShapeSequenceDiagramEdgeGroup {
 				retained = append(retained, f)
 				continue
 			}
@@ -280,6 +294,31 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 		// This is a move, not a user deletion: DeleteField would also remove
 		// messages whose original references named the moved actors.
 		s.m.Fields = retained
+	}
+	return nil
+}
+
+// An implicit participant reached through _.actor in a branch lives beside
+// the branch in IR. Only authored children of a branched frame are branches.
+func sequenceEndpointField(f *d2ir.Field) bool {
+	return len(f.References) != 0 && !slices.ContainsFunc(f.References, func(ref *d2ir.FieldReference) bool {
+		return ref.Context().Edge == nil || ref.KeyPath == ref.Context().Key.Key
+	})
+}
+
+func sequenceMessageBranch(frame *d2ir.Map, ref *d2ir.EdgeReference) *d2ir.Field {
+	at := ref.AST().GetRange()
+	for _, field := range frame.Fields {
+		if !sequenceObjectField(field) || sequenceEndpointField(field) {
+			continue
+		}
+		for _, r := range field.References {
+			key := r.Context().Key
+			if key.Value.Map != nil && key.Range.Path == at.Path &&
+				!at.Start.Before(key.Range.Start) && !key.Range.End.Before(at.End) {
+				return field
+			}
+		}
 	}
 	return nil
 }
@@ -310,6 +349,17 @@ func (c *compiler) sequenceScope(ref d2ir.Reference) ([]d2ast.String, bool) {
 		}
 	}
 	return path, true
+}
+
+func (c *compiler) invalidShapeOptions(shape *d2ir.Field) {
+	// Keep the original diagnostic and token for ordinary dotted shape keys.
+	for _, ref := range shape.References {
+		if ref.String != nil && ref.KeyPath != nil && ref.String != ref.KeyPath.Path[len(ref.KeyPath.Path)-1].Unbox() {
+			c.errorf(ref.AST(), `"shape" must be the last part of the key`)
+			return
+		}
+	}
+	c.errorf(shape.LastRef().Context().Key, "reserved field shape does not accept composite")
 }
 
 func (c *compiler) compileSequenceOptions(obj *d2graph.Object, m *d2ir.Map) {
@@ -354,7 +404,14 @@ func (c *compiler) compileSequenceOptions(obj *d2graph.Object, m *d2ir.Map) {
 func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 	for _, obj := range append([]*d2graph.Object{g.Root}, g.Objects...) {
 		switch obj.Shape.Value {
+		case d2target.ShapeSequenceDiagramV2:
+			if obj.Direction.MapKey != nil && obj.Direction.Value != "down" {
+				c.errorf(obj.Direction.MapKey, "sequence-diagram lays out messages from top to bottom; direction must be down")
+			}
 		case d2target.ShapeSequenceDiagramEdgeGroup:
+			if obj.WidthAttr != nil {
+				c.errorf(obj.WidthAttr.MapKey, "edge-group width is determined by its participants")
+			}
 			if !obj.OuterSequenceDiagram().IsSequenceDiagramV2() ||
 				(!obj.Parent.IsSequenceDiagramV2() && !obj.Parent.IsSequenceDiagramGroup() && !obj.Parent.IsSequenceDiagramBranch()) {
 				c.errorf(obj.Shape.MapKey, "edge-group must be inside a sequence-diagram or another edge-group")
@@ -380,7 +437,7 @@ func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 		}
 		if (obj.IsSequenceDiagramNote() || obj.IsSequenceDiagramEvent() || obj.IsSequenceDiagramActorRepeat()) &&
 			obj.OuterSequenceDiagram().IsSequenceDiagramV2() && len(obj.ChildrenArray) > 0 {
-			c.errorf(obj.Label.MapKey, "sequence diagram notes, events, and repeated actors cannot have children")
+			c.errorf(obj.Shape.MapKey, "sequence diagram notes, events, and repeated actors cannot have children")
 		}
 	}
 
@@ -391,6 +448,7 @@ func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 	sort.SliceStable(edges, func(i, j int) bool {
 		return slices.Compare(edges[i].SequenceOrder, edges[j].SequenceOrder) < 0
 	})
+	byDiagram := make(map[*d2graph.Object][]*d2graph.Edge)
 	numbers := make(map[*d2graph.Object]int)
 	for _, e := range edges {
 		srcDiagram, dstDiagram := e.Src.OuterSequenceDiagram(), e.Dst.OuterSequenceDiagram()
@@ -406,16 +464,20 @@ func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 			c.errorf(e.GetAstEdge(), "sequence diagram messages can only connect actors or spans")
 			continue
 		}
+		byDiagram[srcDiagram] = append(byDiagram[srcDiagram], e)
 		if near := e.Attributes.LabelPosition; near != nil && !d2ast.LabelPositionsMapping[near.Value].IsEdgePosition() {
 			c.errorf(near.MapKey, "sequence message label.near must use outside-top, center, or outside-bottom with left, center, or right")
 		}
 		if srcDiagram.Sequence != nil && srcDiagram.Sequence.Numbered {
 			numbers[srcDiagram]++
-			prefix := fmt.Sprintf("%d", numbers[srcDiagram])
-			if e.Label.Value != "" {
-				prefix += ". " + e.Label.Value
+			e.SequenceNumber = numbers[srcDiagram]
+		}
+	}
+	if len(c.err.Errors) == 0 {
+		for _, diagram := range append([]*d2graph.Object{g.Root}, g.Objects...) {
+			if diagram.IsSequenceDiagramV2() {
+				c.validateSequenceTimeline(diagram, byDiagram[diagram])
 			}
-			e.Label.Value = prefix
 		}
 	}
 }

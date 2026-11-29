@@ -55,7 +55,7 @@ repeats the client actor partway down, and `shape.mirrored` repeats all actors a
 
 ## Actors and actor groups
 
-A top-level object is an actor unless it has `shape: actor-group` or
+A top-level object positioned with a constant `near` (for example, a diagram title) sits outside the timeline. An ordinary top-level object is an actor unless it has `shape: actor-group` or
 `shape: edge-group`. Actors can use ordinary labels, shapes, and styles.
 
 An actor group uses an ordinary D2 container with `shape: actor-group`. Refer to
@@ -78,11 +78,16 @@ handshake: {
 
 This creates the actors `alice` and `bob` without separate declarations. Message
 groups do not add a namespace to their message endpoints. Groups can nest; mark
-each nested message group with `shape: edge-group` too.
+each nested message group with `shape: edge-group` too. Keep each frame’s
+timeline items together. A reopened group can add a message while the group is
+still consecutive. After an outside item, it can still edit an earlier message.
+The layout sets each frame’s width from the participants it covers.
 
 Indexed message overrides still use the group that defines the message. For
 example, `handshake.(alice -> bob)[0].style.stroke: blue` styles the first message
 in `handshake`. Inside that group, use `(alice -> bob)[0].style.stroke: blue`.
+Exported connection IDs currently count messages by their resolved endpoints
+across frames. For a source edit, use the frame and its local index.
 
 For a group assigned from a map variable such as `handshake: ${template}`,
 D2 resolves indexed message styles before expanding the variable. Put the
@@ -161,6 +166,10 @@ a.ready: Ready {shape: page; vertical-gap: 0}
 b.ready: Listening {shape: page}
 a -> b: Request {label.near: outside-top-center}
 ```
+
+Messages on one row can meet at a participant. Their wires must occupy
+different segments, and a note, event, or repeated header needs a free lane.
+Opening or closing a frame always starts a new row.
 
 Use `label.near: outside-top-center` to place message text above the wire.
 Use `outside-bottom-center` for text below. Left and right alternatives move
@@ -250,3 +259,26 @@ no longer require them. Mark notes with `shape: page`; an actor child without a
 shape is a span. Explicit span labels now appear, so remove a span's label if it
 should remain hidden. Use `shape: actor-group` when a container represents a
 group of participants rather than an activation span.
+
+When migrating, check every unmarked v1 message group. V2 can interpret it
+as a participant and its children as activations. Marking the group with
+`shape: edge-group` preserves its purpose. Messages between a participant and
+an object outside its sequence diagram are currently rejected. For a diagram-
+level relationship, connect the enclosing sequence diagram to the outside object.
+
+A root `*` glob matches declarations in its source scope. A participant first
+mentioned inside an edge-group can be styled explicitly at the diagram root.
+Style the message in its frame or address it using its frame-local index.
+
+## Sequence roles in JSON and D2.js
+
+The compiled diagram exposes sequence semantics through the optional
+`sequenceRole` field. A diagram uses `container`. Shapes use `actor` for
+a participant header, `group` for a participant group or message frame,
+`branch` for a branch guard, `span` for an activation, `note` for a page,
+`event` for another timeline event, and `repeat` for a repeated header.
+Connections use `message`, `lifeline`, or `divider` (a branch separator).
+Ordinary shapes and connections omit the field.
+
+With `shape.numbered: true`, each message has a one-based `sequenceNumber`.
+Its `label` holds the authored caption, including any Markdown or code.

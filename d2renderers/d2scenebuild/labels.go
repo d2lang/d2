@@ -170,12 +170,32 @@ func shapeLabelPlacement(targetShape d2target.Shape) (*geo.Box, *geo.Point) {
 
 func (b *builder) buildConnectionLabels(connection d2target.Connection) ([]*d2scene.Node, error) {
 	nodes := make([]*d2scene.Node, 0, 5)
+	if connection.Language == "" {
+		connection.Label = d2target.NumberedCaption(connection.SequenceNumber, connection.Label)
+	}
 	if connection.Label != "" {
 		topLeft := connection.GetLabelTopLeft()
 		if topLeft == nil {
 			return nil, invalidField(fmt.Sprintf("connection %q", connection.ID), "labelPosition", connection.LabelPosition, "does not resolve on the route")
 		}
 		topLeft = geo.NewPoint(math.Round(topLeft.X), math.Round(topLeft.Y))
+		if ordinal := connection.RichNumber(); ordinal != "" {
+			plain := connection.Text
+			plain.Language = ""
+			font, err := b.font(plain)
+			if err != nil {
+				return nil, err
+			}
+			fill, err := b.paint(connection.GetFontColor(), "sequence number")
+			if err != nil {
+				return nil, err
+			}
+			nodes = append(nodes, centeredTextRuns(connection.ID+":number", ordinal, topLeft,
+				connection.SequenceNumberWidth-d2target.SequenceNumberGap, connection.LabelHeight, connection.FontSize,
+				font, fill, false, nil)...)
+			topLeft.X += float64(connection.SequenceNumberWidth)
+			connection.LabelWidth -= connection.SequenceNumberWidth
+		}
 		if connection.Language == "latex" {
 			latex, err := b.buildLatexLabelNode(
 				fmt.Sprintf("connection %q", connection.ID), connection.ID+":label:0",
