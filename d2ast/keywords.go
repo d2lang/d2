@@ -28,6 +28,7 @@ var SimpleReservedKeywords = map[string]struct{}{
 	"icon":                 {},
 	"constraint":           {},
 	"tooltip":              {},
+	"annotation":           {},
 	"link":                 {},
 	"near":                 {},
 	"width":                {},
@@ -59,6 +60,7 @@ var CompositeReservedKeywords = map[string]struct{}{
 	"label":            {},
 	"icon":             {},
 	"tooltip":          {},
+	"annotation":       {},
 }
 
 // StyleKeywords are reserved keywords which cannot exist outside of the "style" keyword
@@ -70,6 +72,7 @@ var StyleKeywords = map[string]struct{}{
 	"stroke-width":  {},
 	"stroke-dash":   {},
 	"border-radius": {},
+	"animated":      {},
 
 	// Only for text
 	"font":           {},
@@ -89,8 +92,7 @@ var StyleKeywords = map[string]struct{}{
 	"3d": {},
 
 	// Only for edges
-	"animated": {},
-	"filled":   {},
+	"filled": {},
 }
 
 // TODO maybe autofmt should allow other values, and transform them to conform
@@ -170,6 +172,32 @@ var TooltipPositionsArray = []string{
 	"bottom-right",
 }
 var TooltipPositions map[string]struct{}
+
+// AnnotationShapesArray are the marks an annotation can draw over its target.
+// A trace follows a connection's route and a lasso loops round shapes. A
+// cross, a highlight and an arrow can mark either. The rest mark a shape.
+var AnnotationShapesArray = []string{
+	"circle",
+	"box",
+	"underline",
+	"brace",
+	"cross",
+	"trace",
+	"highlight",
+	"arrow",
+	"lasso",
+}
+var AnnotationShapes map[string]struct{}
+
+// AnnotationPositionsArray are the sides of its target an annotation's text
+// can be placed on.
+var AnnotationPositionsArray = []string{
+	"top-center",
+	"center-left",
+	"center-right",
+	"bottom-center",
+}
+var AnnotationPositions map[string]struct{}
 
 var LabelPositionsMapping = map[string]label.Position{
 	"top-left":   label.InsideTopLeft,
@@ -266,5 +294,15 @@ func init() {
 	TooltipPositions = make(map[string]struct{}, len(TooltipPositionsArray))
 	for _, k := range TooltipPositionsArray {
 		TooltipPositions[k] = struct{}{}
+	}
+
+	AnnotationShapes = make(map[string]struct{}, len(AnnotationShapesArray))
+	for _, k := range AnnotationShapesArray {
+		AnnotationShapes[k] = struct{}{}
+	}
+
+	AnnotationPositions = make(map[string]struct{}, len(AnnotationPositionsArray))
+	for _, k := range AnnotationPositionsArray {
+		AnnotationPositions[k] = struct{}{}
 	}
 }

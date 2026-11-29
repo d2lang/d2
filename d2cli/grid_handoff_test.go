@@ -3,7 +3,6 @@ package d2cli
 import (
 	"bytes"
 	"image"
-	"image/gif"
 	"testing"
 )
 
@@ -17,7 +16,7 @@ anchor -> a
 steps: {promote: {a: null; b: pg-09 {class: writer}; anchor -> b}}`
 	for _, format := range []string{"svg", "gif"} {
 		t.Run(format, func(t *testing.T) {
-			out, err := imageCLI(t, t.TempDir(), source, "--pad=4", "--stdout-format="+format, "-")
+			out, err := imageCLI(t, t.TempDir(), source, "--pad=8", "--stdout-format="+format, "-")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -29,7 +28,7 @@ steps: {promote: {a: null; b: pg-09 {class: writer}; anchor -> b}}`
 				}
 				return
 			}
-			g, err := gif.DecodeAll(bytes.NewReader(out))
+			g, err := decodeDisplayedGIF(bytes.NewReader(out))
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -15,19 +15,22 @@ import (
 func help(ms *xmain.State) {
 	fmt.Fprintf(ms.Stdout, `%[1]s %[2]s
 Usage:
-  %[1]s [--watch=false] [--theme=0] file.d2 [file.svg | file.png | file.pdf | file.pptx | file.gif | file.txt]
+  %[1]s [--watch=false] [--theme=0] file.d2 [file.svg | file.png | file.pdf | file.pptx | file.gif | file.mp4 | file.webm | file.txt]
   %[1]s layout [name]
   %[1]s fmt [--check] [--diff] file.d2|file.md|- ...
   %[1]s play [--theme=0] [--sketch] file.d2
   %[1]s validate file.d2
+  %[1]s storyboard file.d2 [board.png]
+  %[1]s lint --motion file.d2
   %[1]s lsp
   %[1]s mcp [--root dir]
 
-%[1]s compiles and renders file.d2 to file.svg | file.png | file.pdf | file.pptx | file.gif | file.txt
+%[1]s compiles and renders file.d2 to file.svg | file.png | file.pdf | file.pptx | file.gif | file.mp4 | file.webm | file.txt
 It defaults to file.svg if an output path is not provided.
 
 Use - to have d2 read from stdin or write to stdout.
 
+Video exports require FFmpeg 5.1 or newer on PATH with libx264 for MP4 or libvpx-vp9 for WebM.
 PNG exports support up to 32768 pixels per dimension, subject to rendering resource limits.
 
 See man d2 for more detailed docs.
@@ -42,6 +45,8 @@ Subcommands:
   %[1]s fmt file.d2|file.md|- ... - Format D2 files, D2 code fences in Markdown, or D2 from stdin
 	%[1]s play file.d2 - Opens the file in playground, an online web viewer (https://play.d2lang.com)
   %[1]s validate file.d2  - Validates file.d2
+  %[1]s storyboard - Render playback frames with board names and timestamps to a single PNG
+  %[1]s lint --motion - Report motion and readability findings with source locations
   %[1]s lsp - Run a Language Server Protocol server on stdin and stdout for editors
   %[1]s mcp - Run a Model Context Protocol server on stdin and stdout for AI clients
 

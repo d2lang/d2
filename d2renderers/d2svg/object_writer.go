@@ -27,6 +27,7 @@ type glyphRun struct {
 }
 
 type objectWriter struct {
+	sharedStrokeThemes []d2themes.Theme // Eligible palettes for sharing static stroke paint.
 	// Only standalone default exports use compact marker IDs. Frames and
 	// legends keep the IDs used by animation compaction and custom CSS.
 	compactMarkerIDs bool
@@ -67,10 +68,10 @@ func (w *objectWriter) classes(value string) {
 	}
 }
 
-func (w *objectWriter) openGroup(classes []string, opacityStyle string) {
+func (w *objectWriter) openGroup(classes []string, opacityStyle string, attrs ...svg.Attribute) {
 	value := strings.Join(classes, " ")
 	w.classes(value)
-	tag := svg.OpenElement("g", svg.Attr("class", value))
+	tag := svg.OpenElement("g", append([]svg.Attribute{svg.Attr("class", value)}, attrs...)...)
 	if opacityStyle != "" {
 		tag = strings.TrimSuffix(tag, ">") + opacityStyle + ">"
 	}

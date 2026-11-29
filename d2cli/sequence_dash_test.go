@@ -3,7 +3,6 @@ package d2cli
 import (
 	"bytes"
 	"image"
-	"image/gif"
 	"testing"
 )
 
@@ -41,7 +40,7 @@ func assertTraceDashes(t *testing.T, source string, startCS, endCS, far, near in
 	if err != nil {
 		t.Fatal(err)
 	}
-	animation, err := gif.DecodeAll(bytes.NewReader(raw))
+	animation, err := decodeDisplayedGIF(bytes.NewReader(raw))
 	if err != nil {
 		t.Fatal(err)
 	}

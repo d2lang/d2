@@ -9,6 +9,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2sequence"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/animation"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -161,7 +162,7 @@ func newSequenceMessage(e *d2target.Connection) *sequenceMessage {
 	// End labels and icons are positioned on the moving path. Keep their
 	// authored appearance when there is no unambiguous moving arrowhead.
 	if (e.SrcArrow == d2target.NoArrowhead) == (e.DstArrow == d2target.NoArrowhead) ||
-		e.SrcLabel != nil || e.DstLabel != nil || e.Icon != nil || e.Tooltip != "" || e.Link != "" ||
+		e.SrcLabel != nil || e.DstLabel != nil || e.HasStaticIcon() || e.IconAnimation != nil || e.Tooltip != "" || e.Link != "" ||
 		e.IsCurve || len(e.Route) < 2 || slices.Contains(e.Route, nil) {
 		return nil
 	}
@@ -183,7 +184,7 @@ func newSequenceMessage(e *d2target.Connection) *sequenceMessage {
 func (m *sequenceTrace) apply(frame *d2target.Diagram, t float64) {
 	growth := 1.
 	if m.prepare > 0 {
-		growth = boardStroke(gridPhase(t, 0, m.prepare))
+		growth = animation.EaseInOut(gridPhase(t, 0, m.prepare))
 	}
 	for i := range frame.Shapes {
 		s := &frame.Shapes[i]

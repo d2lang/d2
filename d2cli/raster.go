@@ -26,6 +26,7 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2renderers/d2svgimport"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/lib/imageasset"
 	"github.com/d2lang/d2/lib/netpolicy"
 	"github.com/d2lang/d2/lib/xgif"
@@ -78,7 +79,10 @@ const (
 	// charged against the retained indexed-color canvas, not the smaller source
 	// rectangles. The encoder output has a separate bound because compressed
 	// bytes and buffer capacity are not represented by this pixel accounting.
-	gifMaxNormalizedPixels int64 = 160 * 1024 * 1024
+	// A board is held for as long as its caption takes to read, and a hold is
+	// sampled like any other stretch of the clock. The ceiling admits a
+	// narrated explainer of about twenty seconds at 700 by 600.
+	gifMaxNormalizedPixels int64 = 256 * 1024 * 1024
 	gifMaxEncodedBytes     int64 = 64 * 1024 * 1024
 	// The watch preview is generated from trusted d2svg output, but it can still
 	// multiply one asset across many image elements. Bound both the input scan
@@ -304,6 +308,8 @@ func bundledFontFallbackOptions(totalBoards int, next d2fonts.FallbackResolver) 
 }
 
 type sceneFrameOptions struct {
+	translations    map[string]d2scene.Track
+	omitAppendix    bool // Video and storyboard follow SVG; other native exports include appendix entries by default.
 	minimumBounds   *image.Rectangle
 	maxNodes        int
 	maxPathCommands int
@@ -326,15 +332,16 @@ func buildSceneWithResourcesAndLinks(ctx context.Context, diagram *d2target.Diag
 	board.Steps = nil
 	sketch := opts.Sketch != nil && *opts.Sketch
 	document, err := d2scenebuild.Build(ctx, &board, d2scenebuild.Options{
-		Pad:             opts.Pad,
-		MinimumBounds:   frameOpts.minimumBounds,
-		Scale:           opts.Scale,
-		Center:          opts.Center,
-		ThemeID:         opts.ThemeID,
-		ThemeOverrides:  opts.ThemeOverrides,
-		MaxNodes:        frameOpts.maxNodes,
-		MaxPathCommands: frameOpts.maxPathCommands,
-		Sketch:          sketch,
+		Pad:               opts.Pad,
+		MinimumBounds:     frameOpts.minimumBounds,
+		ShapeTranslations: frameOpts.translations,
+		Scale:             opts.Scale,
+		Center:            opts.Center,
+		ThemeID:           opts.ThemeID,
+		ThemeOverrides:    opts.ThemeOverrides,
+		MaxNodes:          frameOpts.maxNodes,
+		MaxPathCommands:   frameOpts.maxPathCommands,
+		Sketch:            sketch,
 		SketchBudget: d2scenebuild.SketchBudget{
 			MaxOperationSets: rasterMaxNodes,
 			MaxOperations:    rasterMaxPathCommands,
@@ -343,7 +350,7 @@ func buildSceneWithResourcesAndLinks(ctx context.Context, diagram *d2target.Diag
 		Assets:     assetOptions,
 		Fonts:      fontOptions,
 		LinkBudget: linkBudget,
-		Appendix:   true,
+		Appendix:   !frameOpts.omitAppendix,
 	})
 	if err != nil {
 		return nil, err
@@ -405,7 +412,7 @@ type gifFrameRenderer func(context.Context, int, time.Duration, d2raster.FrameOp
 
 type gifFrameConsumer func(frameIndex int, frame image.Image) error
 
-type gifBoardPlanConsumer func(totalFrames int, bounds image.Rectangle) error
+type gifBoardPlanConsumer func(plan gifRenderSummary, durationMS int, bounds image.Rectangle) error
 
 // renderGIFBoardFrames paints and consumes one frame at a time. The consumer
 // can quantize and release each full-color image before the next render begins.
@@ -464,7 +471,15 @@ func renderGIFBoardFrames(
 	return nil
 }
 
-func renderGIF(ctx context.Context, inputPath string, cacheImages bool, diagram *d2target.Diagram, opts d2svg.RenderOpts, intervalMs int, wantPreview bool) (encoded, previewSVG []byte, err error) {
+func renderGIF(ctx context.Context, inputPath string, cacheImages bool, diagram *d2target.Diagram, opts d2svg.RenderOpts, intervalMs int, wantPreview bool, layers gifLayerOptions) (encoded, previewSVG []byte, err error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ink, err := animationProgressInk(opts)
+	if err != nil {
+		return nil, nil, err
+	}
+	progress := gifProgressOverlay{ink: ink}
 	session, err := newGIFRenderSession()
 	if err != nil {
 		return nil, nil, err
@@ -476,10 +491,11 @@ func renderGIF(ctx context.Context, inputPath string, cacheImages bool, diagram 
 	var incrementalEncoder *xgif.OpaquePalettedAnimationEncoder
 	var incrementalBounds image.Rectangle
 	summary, err := renderGIFWithSession(
-		ctx, inputPath, cacheImages, diagram, opts, intervalMs, session, &workspace, wantPreview,
-		func(totalFrames int, bounds image.Rectangle) error {
+		ctx, inputPath, cacheImages, diagram, opts, intervalMs, layers, session, &workspace, wantPreview,
+		func(plan gifRenderSummary, boardMS int, bounds image.Rectangle) error {
+			progress.start(plan, nil)
 			encoder, encoderErr := xgif.NewOpaquePalettedAnimationEncoder(
-				ctx, bounds.Dx(), bounds.Dy(), totalFrames, intervalMs, gifMaxEncodedBytes,
+				ctx, bounds.Dx(), bounds.Dy()+plan.footerHeight, len(plan.delays), boardMS, gifMaxEncodedBytes,
 			)
 			if encoderErr != nil {
 				return encoderErr
@@ -488,7 +504,7 @@ func renderGIF(ctx context.Context, inputPath string, cacheImages bool, diagram 
 			incrementalBounds = bounds
 			return nil
 		},
-		func(frameIndex int, frame image.Image) error {
+		func(frameIndex int, frame image.Image, repeats int) error {
 			if incrementalEncoder != nil {
 				var consumeErr error
 				quantizeErr := quantizationWorkspace.Quantize(ctx, frame, func(paletted *image.Paletted) error {
@@ -497,9 +513,15 @@ func renderGIF(ctx context.Context, inputPath string, cacheImages bool, diagram 
 						consumeErr = fmt.Errorf("GIF frame %d normalization: %w", frameIndex, normalizeErr)
 						return consumeErr
 					}
-					if encodeErr := incrementalEncoder.WriteFrame(normalized); encodeErr != nil {
-						consumeErr = fmt.Errorf("GIF frame %d encoding: %w", frameIndex, encodeErr)
-						return consumeErr
+					normalized = progress.extendSingleBoard(normalized)
+					for j := range repeats {
+						if err := progress.paint(ctx, normalized); err != nil {
+							return err
+						}
+						if encodeErr := incrementalEncoder.WriteFrame(normalized); encodeErr != nil {
+							consumeErr = fmt.Errorf("GIF frame %d encoding: %w", frameIndex+j, encodeErr)
+							return consumeErr
+						}
 					}
 					return nil
 				})
@@ -515,7 +537,9 @@ func renderGIF(ctx context.Context, inputPath string, cacheImages bool, diagram 
 			if quantizeErr != nil {
 				return fmt.Errorf("GIF frame %d quantization: %w", frameIndex, quantizeErr)
 			}
-			palettedFrames = append(palettedFrames, paletted)
+			for range repeats {
+				palettedFrames = append(palettedFrames, paletted)
+			}
 			return nil
 		},
 	)
@@ -532,8 +556,17 @@ func renderGIF(ctx context.Context, inputPath string, cacheImages bool, diagram 
 	if len(palettedFrames) != summary.totalFrames {
 		return nil, nil, fmt.Errorf("GIF encoded frame count %d differs from render schedule %d", len(palettedFrames), summary.totalFrames)
 	}
-	encoded, err = xgif.AnimateTimedOpaquePalettedImages(
-		ctx, palettedFrames, summary.maxWidth, summary.maxHeight, summary.offsets, summary.delays, gifMaxEncodedBytes,
+	var paint func(context.Context, *image.Paletted) error
+	if progress.ink != nil {
+		palettedFrames, err = summary.splitProgressHolds(ctx, palettedFrames)
+		if err != nil {
+			return nil, nil, err
+		}
+		progress.start(summary, palettedFrames)
+		paint = progress.paint
+	}
+	encoded, err = xgif.AnimateTimedOpaquePalettedImagesWithOverlay(
+		ctx, palettedFrames, summary.maxWidth, summary.maxHeight+summary.footerHeight, summary.offsets, summary.delays, gifMaxEncodedBytes, paint,
 	)
 	if err != nil {
 		return nil, nil, err
@@ -557,8 +590,11 @@ type gifRenderSummary struct {
 	previewSVG          []byte
 	totalFrames         int
 	delays              []int
+	boardStartsCS       []int // Encoded start of each authored board after the first.
 	offsets             []image.Point
-	maxWidth, maxHeight int
+	maxWidth, maxHeight int // Board canvas before adding the progress footer.
+	footerHeight        int
+	mattes              []rasterMattes
 }
 
 // Browsers commonly display a 0cs or 1cs GIF frame for 100ms. Motion can
@@ -607,7 +643,7 @@ func motionGIFFrames(frames []d2animate.Frame) []d2animate.Frame {
 // predecessor only when the two pictures use the same camera.
 func gifBoardFrames(scratch []d2animate.Frame, board, previous *d2target.Diagram, intervalMS int) []d2animate.Frame {
 	frames := d2animate.AppendBoardFrames(scratch[:0], board, intervalMS)
-	// The last sample can split its hold with the endpoint even at 25fps.
+	// Ignore the last sample, which can split its hold with the endpoint.
 	denseMotion := board.LayoutContinuity && len(frames) > 2 &&
 		slices.ContainsFunc(frames[:len(frames)-2], func(f d2animate.Frame) bool { return f.DurationMS < 20 })
 	if board.GridMotion || denseMotion {
@@ -623,17 +659,23 @@ func gifStepDelay(frame d2animate.Frame) int {
 	return xgif.StepDelay(time.Duration(frame.ElapsedMS)*time.Millisecond, time.Duration(frame.DurationMS)*time.Millisecond, frame.TweenSample)
 }
 
-// Paint samples normally last around 40ms, but a short authored endpoint
-// hold can quantize to a single centisecond. Keep the original boundaries
-// wherever two centiseconds fit on both sides.
+// Keep paint samples on the authored transition clock while making room for
+// the two-centisecond delays that GIF viewers reliably play.
 func paintGIFFrames(frames []d2animate.Frame, previous *d2target.Diagram) []d2animate.Frame {
 	if !slices.ContainsFunc(frames, func(f d2animate.Frame) bool { return gifStepDelay(f) == 1 }) {
 		return frames
 	}
 	end := frames[len(frames)-1]
 	slot := end.ElapsedMS + end.DurationMS
-	ticks := (slot + 9) / 10
+	// Only the first two ticks of the endpoint hold are available when
+	// fitting samples. A long hold must not stretch a dense paint tween.
+	ticks := min((slot+9)/10, end.ElapsedMS/10+2)
 	capacity := max(1, ticks/2)
+	if capacity > 2 && len(frames) > capacity {
+		// Select crowded samples on the GIF clock. This also preserves the
+		// stationary gaps of a board with a nonuniform paint schedule.
+		return motionGIFFrames(frames)
+	}
 	frames = slices.DeleteFunc(frames, func(f d2animate.Frame) bool { return gifStepDelay(f) == 0 })
 	if capacity == 1 {
 		end.ElapsedMS, end.DurationMS = 0, slot
@@ -645,13 +687,9 @@ func paintGIFFrames(frames []d2animate.Frame, previous *d2target.Diagram) []d2an
 		frames = frames[1:]
 	}
 	if len(frames) > capacity {
-		// A selected step may have no preceding picture. Keep both ends and
-		// the intermediate samples nearest evenly spaced indices.
-		for i := range capacity {
-			index := (i*(len(frames)-1) + (capacity-1)/2) / (capacity - 1)
-			frames[i] = frames[index]
-		}
-		frames = frames[:capacity]
+		// Only two pictures fit. Preserve the exact endpoint.
+		frames[1] = end
+		frames = frames[:2]
 	}
 	start := 0
 	for i := range frames {
@@ -675,6 +713,37 @@ func sameGIFAppearance(a, b *d2target.Diagram) bool {
 		reflect.DeepEqual(a.FontFamily, b.FontFamily) && reflect.DeepEqual(a.MonoFontFamily, b.MonoFontFamily)
 }
 
+// Pulses, dashes and repeating departures run for the entire picture. A
+// stopped stream only changes until its last carried icon reaches the target.
+func rasterMovingUntil(board *d2target.Diagram) time.Duration {
+	for range d2scenebuild.PaintAnimationPeriods(board) {
+		return math.MaxInt64
+	}
+	var endMS float64
+	for i, path := range board.ConnectionIconRoutes() {
+		c := &board.Connections[i]
+		if !c.HasVisibleIconStream() {
+			continue
+		}
+		s := c.IconSchedule
+		if s == nil {
+			if !math.IsInf(path.LaunchPeriod(c.IconAnimation), 1) {
+				return math.MaxInt64
+			}
+			continue
+		}
+		if !math.IsInf(s.Period, 1) && s.First < float64(s.DurationMS)/1000 {
+			return math.MaxInt64
+		}
+		for _, trip := range s.Carried {
+			endMS = max(endMS, float64(s.StartMS)+(1-trip.Progress)*trip.Transit*1000)
+		}
+	}
+	// Round up so the frame held through the remainder already shows the
+	// empty wire. The sampled clip is bounded even on a longer authored hold.
+	return time.Duration(min(math.Ceil(endMS), float64(math.MaxInt64/int64(time.Millisecond)))) * time.Millisecond
+}
+
 func renderGIFWithSession(
 	ctx context.Context,
 	inputPath string,
@@ -682,11 +751,12 @@ func renderGIFWithSession(
 	diagram *d2target.Diagram,
 	opts d2svg.RenderOpts,
 	intervalMs int,
+	layers gifLayerOptions,
 	session *d2raster.RenderSession,
 	workspace *d2raster.RenderWorkspace,
 	wantPreview bool,
 	plan gifBoardPlanConsumer,
-	consume gifFrameConsumer,
+	consume func(frameIndex int, frame image.Image, repeats int) error,
 ) (gifRenderSummary, error) {
 	var summary gifRenderSummary
 	if ctx == nil {
@@ -698,12 +768,14 @@ func renderGIFWithSession(
 	if consume == nil {
 		return summary, fmt.Errorf("GIF frame consumer is nil")
 	}
-	framesPerBoard, err := xgif.AnimationFrameCount(intervalMs)
-	if err != nil {
-		return summary, err
+	automatic := intervalMs == 0
+	if automatic {
+		intervalMs = defaultGIFBoardMS
 	}
-	if framesPerBoard > gifMaxFrames {
-		return summary, fmt.Errorf("GIF requires %d frames per board, exceeding the %d-frame limit", framesPerBoard, gifMaxFrames)
+	// GIF stores each delay in an unsigned 16-bit centisecond field. Even
+	// a completely still board cannot represent a longer interval in budget.
+	if intervalMs < 1 || intervalMs > gifMaxFrames*math.MaxUint16*10 {
+		return summary, fmt.Errorf("GIF board interval %dms is outside the supported range", intervalMs)
 	}
 	boards, err := collectGIFBoards(ctx, diagram, gifMaxFrames)
 	if err != nil {
@@ -712,35 +784,113 @@ func renderGIFWithSession(
 	if len(boards) == 0 {
 		return summary, fmt.Errorf("GIF animation requires at least one renderable board")
 	}
-	if err := d2target.ValidateRenderTarget(diagram); err != nil {
+	var iconTimeline *d2animate.IconTimeline
+	if len(boards) > 1 || len(boards[0].TweenFrames) > 0 {
+		iconTimeline, err = d2animate.NewIconTimeline(diagram, intervalMs)
+	} else {
+		err = d2target.ValidateRenderTarget(diagram)
+	}
+	if err != nil {
 		return summary, err
 	}
-	type gifSegment struct {
-		d2animate.Frame
-		count    int
-		viewport *gifViewport
-		bounds   image.Rectangle
+	steadyBoard := len(boards) == 1 && len(boards[0].TweenFrames) == 0
+	// The streaming encoder uses the original 30fps schedule. Static poses use
+	// the timed encoder so optional progress can spend only its spare slots.
+	streamingBoard := steadyBoard && rasterMovingUntil(boards[0]) != 0
+	sampleGIFClock := steadyBoard && (automatic || slices.ContainsFunc(boards[0].Connections, func(c d2target.Connection) bool {
+		return c.IconAnimation != nil
+	}))
+	var minimumFilmSeconds float64
+	if automatic {
+		if steadyBoard {
+			intervalMs, err = automaticGIFLoopMS(boards[0])
+			if err != nil {
+				return summary, err
+			}
+		} else {
+			for _, board := range boards {
+				for edge, period := range board.ConnectionIconPeriods() {
+					if edge.IconAnimation.HasExplicitPeriod() {
+						minimumFilmSeconds = max(minimumFilmSeconds, period)
+					}
+				}
+			}
+		}
 	}
-	viewports := gifViewports(diagram, boards)
+	var navigation *d2animate.LayerNavigation
+	if layers.duration > 0 {
+		navigation = d2animate.NewLayerNavigation(diagram, layers.boardPath)
+	}
+	viewports := gifViewports(diagram, boards, layers.duration > 0)
 	var timeline []gifSegment
-	totalFrames := 0
+	totalFrames, extraPaints, filmMS := 0, 0, 0
+	showProgress := opts.AnimateProgress != nil && *opts.AnimateProgress
+	encodedCS := 0
 	var boardFrames []d2animate.Frame
+	sparseTranslation := false
 	for i, board := range boards {
+		startCS := encodedCS
 		var previous *d2target.Diagram
 		if i > 0 && viewports[boards[i-1]] == viewports[board] {
 			previous = boards[i-1]
 		}
 		boardFrames = gifBoardFrames(boardFrames, board, previous, intervalMs)
+		var tracks map[string]d2scene.Track
+		originalSamples := len(boardFrames) - 1
+		if originalSamples > 0 && !iconTimeline.Active(board) {
+			tracks = rasterTranslations(board, viewports[board])
+			if tracks != nil {
+				end := boardFrames[len(boardFrames)-1]
+				boardFrames = boardFrames[:2]
+				boardFrames[0] = d2animate.Frame{Diagram: board.TweenFrames[0], DurationMS: end.ElapsedMS, TweenSample: true}
+				boardFrames[1] = end
+			}
+		}
 		for _, segment := range boardFrames {
+			var route []d2animate.LayerLeg
+			if navigation != nil && !segment.TweenSample {
+				next := boards[(i+1)%len(boards)]
+				if len(next.TweenFrames) == 0 {
+					route = navigation.Route(board, next)
+				}
+				if len(route) > 0 {
+					segment.DurationMS = max(segment.DurationMS, layers.duration)
+				}
+			}
+			if i == len(boards)-1 && !segment.TweenSample && minimumFilmSeconds > 0 {
+				// Keep all preceding steps and camera transitions on their authored
+				// clocks. Only the final hold needs to cover any missing time.
+				missingMS := math.Ceil(math.Nextafter(minimumFilmSeconds, 0)*1000) - float64(filmMS)
+				if missingMS > float64(maxGIFLoopMS()) {
+					return summary, fmt.Errorf("GIF loop needs %g seconds for its slowest icon rate, exceeding the %d-frame limit; use SVG for continuous playback", minimumFilmSeconds, gifMaxFrames)
+				}
+				if missingMS > 0 {
+					segment.DurationMS = max(segment.DurationMS, int(missingMS))
+				}
+			}
+			if segment.DurationMS > math.MaxInt-filmMS {
+				return summary, fmt.Errorf("GIF playback duration exceeds the supported range")
+			}
+			filmMS += segment.DurationMS
 			delay := gifStepDelay(segment)
 			if delay == 0 {
 				continue
 			}
 			count := 1
+			if segment.TweenSample && tracks != nil {
+				count = min(originalSamples, max(1, delay/2))
+				sparseTranslation = sparseTranslation || count < delay/2
+			}
 			if !segment.TweenSample {
-				count, err = xgif.AnimationFrameCount(segment.DurationMS)
-				if err != nil {
-					return summary, err
+				if len(route) == 0 && !iconTimeline.Active(board) && rasterMovingUntil(segment.Diagram) == 0 {
+					// Still holds need another picture only when their delay no
+					// longer fits in one GIF graphic control extension.
+					count = 1 + (delay-1)/math.MaxUint16
+				} else {
+					count, err = xgif.AnimationFrameCount(segment.DurationMS)
+					if err != nil {
+						return summary, err
+					}
 				}
 			}
 			if len(board.TweenFrames) > 0 || board.GridMotion {
@@ -751,25 +901,72 @@ func renderGIFWithSession(
 				return summary, fmt.Errorf("GIF animation exceeds the %d-frame limit", gifMaxFrames)
 			}
 			summary.delays = xgif.AppendFrameDelays(summary.delays, delay, count)
+			encodedCS += delay
+			var zoom []gifZoomSample
+			if len(route) > 0 {
+				// A zoom paints two separate scenes on the same frame. Charge
+				// that extra raster work against the shared animation budget.
+				elapsed := 0
+				for _, cs := range summary.delays[totalFrames:] {
+					if elapsed > segment.DurationMS-layers.duration {
+						t := float64(elapsed-(segment.DurationMS-layers.duration)) * float64(len(route)) / float64(layers.duration)
+						leg := min(int(t), len(route)-1)
+						zoom = append(zoom, gifZoomSample{leg, t - float64(leg)})
+					}
+					elapsed += cs * 10
+				}
+			}
 			viewport := viewports[segment.Diagram]
 			if viewport != nil {
 				tl, br := segment.Diagram.BoundingBox()
 				viewport.bounds = viewport.bounds.Union(image.Rect(tl.X, tl.Y, br.X, br.Y))
 			}
-			timeline = append(timeline, gifSegment{Frame: segment, count: count, viewport: viewport})
+			scheduled := gifSegment{Frame: segment, count: count, rasterPlacement: rasterPlacement{viewport: viewport}, route: route, zoom: zoom}
+			if segment.TweenSample {
+				scheduled.translations = tracks
+			}
+			if iconTimeline.Active(board) {
+				scheduled.iconBoard = board
+			}
+			timeline = append(timeline, scheduled)
+			extraPaints += len(zoom)
 			totalFrames += count
 		}
+		if showProgress && startCS > 0 && encodedCS > startCS {
+			summary.boardStartsCS = append(summary.boardStartsCS, startCS)
+		}
 	}
-	assetOptions, err := gifSceneAssetOptions(ctx, inputPath, cacheImages, len(timeline))
+	for _, board := range boards {
+		if err := d2target.ValidateIconLoopDuration(board, filmMS); err != nil {
+			return summary, err
+		}
+	}
+
+	hasZoom := extraPaints > 0
+	premeasure := hasZoom || sparseTranslation
+	buildCount := len(timeline)
+	var boardIndexByDiagram map[*d2target.Diagram]int
+	if hasZoom {
+		boardIndexByDiagram = make(map[*d2target.Diagram]int, len(boards))
+		for i, segment := range timeline {
+			if !segment.TweenSample {
+				boardIndexByDiagram[segment.Diagram] = i
+			}
+		}
+	}
+	if premeasure {
+		buildCount = gifZoomSceneBuildCount(timeline, boardIndexByDiagram)
+	}
+	assetOptions, err := gifSceneAssetOptions(ctx, inputPath, cacheImages, buildCount)
 	if err != nil {
 		return summary, err
 	}
 	defer assetOptions.Resolver.CloseIdleConnections()
-	fontOptions, err := newFontFallbackOptions(len(timeline))
+	fontOptions, err := newFontFallbackOptions(buildCount)
 	if err != nil {
 		return summary, err
 	}
-	linkBudget, err := gifLinkBudget(len(timeline))
+	linkBudget, err := gifLinkBudget(buildCount)
 	if err != nil {
 		return summary, err
 	}
@@ -781,13 +978,136 @@ func renderGIFWithSession(
 	if opts.Scale != nil {
 		scale = *opts.Scale
 	}
-	renderedFrameCount := 0
-	for boardIndex, segment := range timeline {
-		board := segment.Diagram
+	boardOpts := rasterRenderOptions(opts)
+	var cache gifSceneCache
+	loadDocument := func(boardIndex int) (*d2scene.Document, error) {
 		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if premeasure && cache.touch(boardIndex) {
+			return cache.docs[0], nil
+		}
+		segment := &timeline[boardIndex]
+		board := segment.Diagram
+		if segment.iconBoard != nil {
+			frame := segment.Frame
+			if hasZoom && !frame.TweenSample {
+				// The camera may also revisit this endpoint as an intermediate
+				// board at time zero, before its own tween normally finishes.
+				frame.DurationMS += frame.ElapsedMS
+				frame.ElapsedMS = 0
+			}
+			board = iconTimeline.ScenePicture(segment.iconBoard, frame)
+		}
+		// A stopped stream can still have icons that departed on an earlier board.
+		segment.movingUntil = math.MaxInt64
+		if segment.count > 1 && len(segment.zoom) == 0 && segment.translations == nil {
+			segment.movingUntil = rasterMovingUntil(board)
+		}
+		frameOptions := gifFrameOptions(0, max(totalFrames+extraPaints, buildCount))
+		sceneOpts := sceneOptionsForFrame(frameOptions)
+		sceneOpts.translations = segment.translations
+		if segment.viewport != nil {
+			sceneOpts.minimumBounds = &segment.viewport.bounds
+		}
+		document, err := buildSceneWithResourcesAndLinks(ctx, board, boardOpts, assetOptions, fontOptions, linkBudget, sceneOpts)
+		if err != nil {
+			return nil, fmt.Errorf("GIF board %d scene: %w", boardIndex, err)
+		}
+		if premeasure {
+			cache.docs[0] = document
+		}
+		return document, nil
+	}
+	measure := func(boardIndex int, document *d2scene.Document) error {
+		segment := &timeline[boardIndex]
+		plannedBounds, err := gifDocumentFrameBounds(document)
+		if err != nil {
+			return fmt.Errorf("GIF board %d: %w", boardIndex, err)
+		}
+		canvas := segment.measure(plannedBounds, document, scale)
+		summary.maxWidth = max(summary.maxWidth, canvas.Dx())
+		summary.maxHeight = max(summary.maxHeight, canvas.Dy())
+		if showProgress {
+			summary.footerHeight = d2animate.ProgressGap + d2animate.ProgressLineHeight(summary.maxWidth, summary.maxHeight)
+			if summary.maxHeight+summary.footerHeight > rasterMaxDimension {
+				return fmt.Errorf("GIF progress footer exceeds the %d-pixel height limit", rasterMaxDimension)
+			}
+		}
+		if err := validateGIFNormalizedFootprint(summary.maxWidth, summary.maxHeight+summary.footerHeight, totalFrames); err != nil {
+			if automatic && sampleGIFClock {
+				return fmt.Errorf("automatic %dms GIF loop: %w; reduce --scale or use SVG", intervalMs, err)
+			}
+			return fmt.Errorf("GIF board %d: %w", boardIndex, err)
+		}
+		return nil
+	}
+	// Camera poses use the final GIF canvas, including independent boards and
+	// the actual legend and appendix bounds. Measure these before the first zoom.
+	if premeasure {
+		for i := range timeline {
+			document, err := loadDocument(i)
+			if err != nil {
+				return summary, err
+			}
+			if err := measure(i, document); err != nil {
+				return summary, err
+			}
+		}
+		if hasZoom && int64(summary.maxWidth)*int64(summary.maxHeight) > gifMaxFramePixels {
+			return summary, fmt.Errorf("GIF layer zoom canvas exceeds the %d-pixel frame limit", gifMaxFramePixels)
+		}
+	}
+	if sparseTranslation {
+		pixels := int64(summary.maxWidth) * int64(summary.maxHeight+summary.footerHeight)
+		capacity := int(min(int64(gifMaxFrames), gifMaxNormalizedPixels/pixels))
+		summary.delays = densifyGIFTranslations(timeline, summary.delays, capacity-totalFrames)
+		totalFrames = len(summary.delays)
+		summary.totalFrames = totalFrames
+	}
+	if showProgress {
+		theme := d2themescatalog.Find(themeID(opts))
+		theme.ApplyOverrides(opts.ThemeOverrides)
+		for _, segment := range timeline {
+			matte := boardRasterMattes(theme, segment.Diagram.Root.Fill)
+			for range segment.count - len(segment.zoom) {
+				summary.mattes = append(summary.mattes, matte)
+			}
+			for _, sample := range segment.zoom {
+				leg := segment.route[sample.leg]
+				from, to := boardRasterMattes(theme, leg.From.Root.Fill), boardRasterMattes(theme, leg.To.Root.Fill)
+				summary.mattes = append(summary.mattes, from.blend(to, sample.progress))
+			}
+		}
+	}
+	zoomCanvas := image.Rect(0, 0, summary.maxWidth, summary.maxHeight)
+	loadCamera := func(leg d2animate.LayerLeg) (*gifLayerCamera, error) {
+		fromIndex, toIndex := boardIndexByDiagram[leg.From], boardIndexByDiagram[leg.To]
+		from, err := loadDocument(fromIndex)
+		if err != nil {
+			return nil, err
+		}
+		to, err := loadDocument(toIndex)
+		if err != nil {
+			return nil, err
+		}
+		return newGIFLayerCamera(zoomCanvas, leg.Zoom,
+			from, timeline[fromIndex].offset(zoomCanvas), to, timeline[toIndex].offset(zoomCanvas)), nil
+	}
+	renderedFrameCount := 0
+	for boardIndex := range timeline {
+		document, err := loadDocument(boardIndex)
+		if err != nil {
 			return summary, err
 		}
-		boardOpts := rasterRenderOptions(opts)
+		if !premeasure {
+			if err := measure(boardIndex, document); err != nil {
+				return summary, err
+			}
+		}
+		segment := timeline[boardIndex]
+		board := segment.Diagram
+		plannedBounds := segment.bounds.Sub(segment.bounds.Min)
 		needsPreview := wantPreview && board == diagram && !diagram.IsFolderOnly
 		sourceSVG, err := renderRasterSVG(board, boardOpts, needsPreview)
 		if err != nil {
@@ -796,45 +1116,64 @@ func renderGIFWithSession(
 		if needsPreview {
 			summary.previewSVG = sourceSVG
 		}
-		frameOptions := gifFrameOptions(0, totalFrames)
-		sceneOpts := sceneOptionsForFrame(frameOptions)
-		if segment.viewport != nil {
-			sceneOpts.minimumBounds = &segment.viewport.bounds
-		}
-		document, err := buildSceneWithResourcesAndLinks(ctx, board, boardOpts, assetOptions, fontOptions, linkBudget, sceneOpts)
-		if err != nil {
-			return summary, fmt.Errorf("GIF board %d scene: %w", boardIndex, err)
-		}
-		plannedBounds, err := gifDocumentFrameBounds(document)
-		if err != nil {
-			return summary, fmt.Errorf("GIF board %d: %w", boardIndex, err)
-		}
-		canvas := plannedBounds
-		frameBounds := plannedBounds
-		if v := segment.viewport; v != nil {
-			offset := image.Pt(
-				int(math.Round((document.ViewBox.X-float64(v.bounds.Min.X))*scale)),
-				int(math.Round((document.ViewBox.Y-float64(v.bounds.Min.Y))*scale)),
-			)
-			frameBounds = plannedBounds.Add(offset)
-			v.canvas = v.canvas.Union(frameBounds)
-			canvas = v.canvas
-		}
-		timeline[boardIndex].bounds = frameBounds
-		summary.maxWidth = max(summary.maxWidth, canvas.Dx())
-		summary.maxHeight = max(summary.maxHeight, canvas.Dy())
-		if err := validateGIFNormalizedFootprint(summary.maxWidth, summary.maxHeight, totalFrames); err != nil {
-			return summary, fmt.Errorf("GIF board %d: %w", boardIndex, err)
-		}
-		if plan != nil && len(boards) == 1 && len(boards[0].TweenFrames) == 0 {
-			if err := plan(totalFrames, plannedBounds); err != nil {
+		if plan != nil && streamingBoard {
+			if err := plan(summary, segment.DurationMS, plannedBounds); err != nil {
 				return summary, fmt.Errorf("GIF board %d: %w", boardIndex, err)
 			}
 		}
+		var camera *gifLayerCamera
+		activeLeg := -1
+		expectedBounds := plannedBounds
+		elapsedMS := segment.ElapsedMS
+		// Paint through the first static sample. Its remaining GIF delays can
+		// share that image; the progress overlay still advances on every tick.
+		paints := segment.count
+		if segment.movingUntil != math.MaxInt64 {
+			paints = 1
+			at := time.Duration(elapsedMS) * time.Millisecond
+			for paints < segment.count && at < segment.movingUntil {
+				at += time.Duration(summary.delays[renderedFrameCount+paints-1]) * 10 * time.Millisecond
+				paints++
+			}
+		}
 		err = renderGIFBoardFrames(
-			ctx, 0, segment.count, totalFrames,
-			func(renderCtx context.Context, _ int, _ time.Duration, frameOptions d2raster.FrameOptions, emit func(image.Image) error) error {
-				frameOptions.Time += time.Duration(segment.ElapsedMS) * time.Millisecond
+			ctx, 0, paints, totalFrames,
+			func(renderCtx context.Context, frameIndex int, _ time.Duration, frameOptions d2raster.FrameOptions, emit func(image.Image) error) error {
+				if extraPaints > 0 {
+					frameOptions = gifFrameOptions(frameOptions.Time, totalFrames+extraPaints)
+				}
+				if sampleGIFClock || segment.iconBoard != nil || segment.translations != nil {
+					// Use the encoded GIF delays for both the hold and the layer zoom.
+					frameOptions.Time = time.Duration(elapsedMS) * time.Millisecond
+					elapsedMS += 10 * summary.delays[renderedFrameCount]
+				} else {
+					frameOptions.Time += time.Duration(segment.ElapsedMS) * time.Millisecond
+				}
+				if index := frameIndex - (segment.count - len(segment.zoom)); index >= 0 {
+					expectedBounds = zoomCanvas
+					sample := segment.zoom[index]
+					if activeLeg != sample.leg {
+						var err error
+						camera, err = loadCamera(segment.route[sample.leg])
+						if err != nil {
+							return err
+						}
+						activeLeg = sample.leg
+					}
+					if sample.leg > 0 {
+						// The intermediate board is only passing through its resting
+						// pose, so its own independent animation clock stays at zero.
+						frameOptions.Time = 0
+					}
+					if showProgress {
+						frameOptions.Background = summary.mattes[renderedFrameCount].board
+					}
+					frame, err := camera.render(renderCtx, session, frameOptions, sample.progress, 0)
+					if err != nil {
+						return err
+					}
+					return emit(frame)
+				}
 				if workspace == nil {
 					frame, renderErr := session.Render(renderCtx, document, frameOptions)
 					if renderErr != nil {
@@ -847,16 +1186,20 @@ func renderGIFWithSession(
 				})
 			},
 			func(frameIndex int, frame image.Image) error {
-				if frame.Bounds() != plannedBounds {
-					return fmt.Errorf("GIF frame %d bounds %v differ from planned bounds %v", frameIndex, frame.Bounds(), plannedBounds)
+				if frame.Bounds() != expectedBounds {
+					return fmt.Errorf("GIF frame %d bounds %v differ from planned bounds %v", frameIndex, frame.Bounds(), expectedBounds)
 				}
 				if err := validateRenderSession("GIF", session); err != nil {
 					return err
 				}
-				if err := consume(frameIndex, frame); err != nil {
+				repeats := 1
+				if frameIndex == paints-1 {
+					repeats += segment.count - paints
+				}
+				if err := consume(frameIndex, frame, repeats); err != nil {
 					return err
 				}
-				renderedFrameCount++
+				renderedFrameCount += repeats
 				return nil
 			},
 		)
@@ -864,17 +1207,15 @@ func renderGIFWithSession(
 			return summary, fmt.Errorf("GIF board %d: %w", boardIndex, err)
 		}
 	}
-	if len(viewports) != 0 {
+	if len(viewports) != 0 || hasZoom || showProgress {
+		canvas := image.Rect(0, 0, summary.maxWidth, summary.maxHeight)
 		for _, segment := range timeline {
-			canvas := segment.bounds
-			if segment.viewport != nil {
-				canvas = segment.viewport.canvas
-			}
-			// Center an entire related group as a unit in the final GIF.
-			offset := image.Pt((summary.maxWidth-canvas.Dx())/2, (summary.maxHeight-canvas.Dy())/2)
-			offset = offset.Add(segment.bounds.Min.Sub(canvas.Min))
-			for range segment.count {
+			offset := segment.offset(canvas)
+			for range segment.count - len(segment.zoom) {
 				summary.offsets = append(summary.offsets, offset)
+			}
+			for range len(segment.zoom) {
+				summary.offsets = append(summary.offsets, image.Point{})
 			}
 		}
 	}
@@ -891,21 +1232,25 @@ func renderGIFWithSession(
 }
 
 func gifDocumentFrameBounds(document *d2scene.Document) (image.Rectangle, error) {
+	return animationFrameBounds(document, "GIF", gifMaxFramePixels)
+}
+
+func animationFrameBounds(document *d2scene.Document, format string, maxPixels int64) (image.Rectangle, error) {
 	if document == nil {
-		return image.Rectangle{}, fmt.Errorf("GIF requires a scene document")
+		return image.Rectangle{}, fmt.Errorf("%s requires a scene document", format)
 	}
 	widthFloat, heightFloat := document.LogicalWidth, document.LogicalHeight
 	if math.IsNaN(widthFloat) || math.IsInf(widthFloat, 0) || widthFloat <= 0 ||
 		math.IsNaN(heightFloat) || math.IsInf(heightFloat, 0) || heightFloat <= 0 {
-		return image.Rectangle{}, fmt.Errorf("GIF scene has invalid logical dimensions")
+		return image.Rectangle{}, fmt.Errorf("%s scene has invalid logical dimensions", format)
 	}
 	widthCeil, heightCeil := math.Ceil(widthFloat), math.Ceil(heightFloat)
 	if widthCeil > rasterMaxDimension || heightCeil > rasterMaxDimension {
-		return image.Rectangle{}, fmt.Errorf("GIF scene dimensions %.0fx%.0f exceed the %d-pixel dimension limit", widthCeil, heightCeil, rasterMaxDimension)
+		return image.Rectangle{}, fmt.Errorf("%s scene dimensions %.0fx%.0f exceed the %d-pixel dimension limit", format, widthCeil, heightCeil, rasterMaxDimension)
 	}
 	width, height := int(widthCeil), int(heightCeil)
-	if int64(width) > gifMaxFramePixels/int64(height) {
-		return image.Rectangle{}, fmt.Errorf("GIF frame pixels exceed the %d-pixel limit", gifMaxFramePixels)
+	if int64(width) > maxPixels/int64(height) {
+		return image.Rectangle{}, fmt.Errorf("%s frame pixels exceed the %d-pixel limit", format, maxPixels)
 	}
 	return image.Rect(0, 0, width, height), nil
 }
@@ -1166,12 +1511,16 @@ func sceneAssetOptions(ctx context.Context, inputPath string, cacheImages bool) 
 }
 
 func gifSceneAssetOptions(ctx context.Context, inputPath string, cacheImages bool, boardCount int) (*d2scenebuild.AssetOptions, error) {
-	budget, err := divideSVGImportBudget(svgImportBudget(), boardCount)
+	return animationSceneAssetOptions(ctx, inputPath, cacheImages, boardCount, gifMaxFramePixels)
+}
+
+func animationSceneAssetOptions(ctx context.Context, inputPath string, cacheImages bool, workDivisor int, maxPixels int64) (*d2scenebuild.AssetOptions, error) {
+	budget, err := divideSVGImportBudget(svgImportBudget(), workDivisor)
 	if err != nil {
 		return nil, err
 	}
 	return newSceneAssetOptions(ctx, inputPath, cacheImages, assetSessionLimits{
-		maxDecodedPixels:          gifMaxFramePixels,
+		maxDecodedPixels:          maxPixels,
 		maxAssets:                 gifImageAssetMaxCount,
 		maxCumulativeEncodedBytes: gifImageEncodedBytes,
 		maxCumulativeDecodedBytes: gifImageDecodedBytes,

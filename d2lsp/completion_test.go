@@ -1,6 +1,8 @@
 package d2lsp
 
 import (
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -196,10 +198,10 @@ layers: {
 			want:   getIconCompletions(),
 		},
 		{
-			name:   "icon near completions",
-			text:   "a -> b: { icon.near: }",
+			name:   "shape icon near completions",
+			text:   "a: { icon.near: }",
 			line:   0,
-			column: 20,
+			column: 15,
 			want:   getNearCompletions(),
 		},
 		{
@@ -284,6 +286,34 @@ layers: {
 			line:   0,
 			column: 17,
 			want:   getValueCompletions("height"),
+		},
+		{
+			name:   "annotation dot suggestions",
+			text:   "a.annotation.",
+			line:   0,
+			column: 13,
+			want:   getAnnotationCompletions(),
+		},
+		{
+			name:   "annotation shape values",
+			text:   "a.annotation.shape:",
+			line:   0,
+			column: 19,
+			want:   getAnnotationShapeCompletions(),
+		},
+		{
+			name:   "annotation shape values in a map",
+			text:   "a.annotation: late {shape: }",
+			line:   0,
+			column: 27,
+			want:   getAnnotationShapeCompletions(),
+		},
+		{
+			name:   "annotation near values",
+			text:   "(a -> b)[0].annotation.near:",
+			line:   0,
+			column: 28,
+			want:   getAnnotationNearCompletions(),
 		},
 		{
 			name:   "tooltip markdown template",
@@ -516,8 +546,8 @@ func TestGetValueCompletions(t *testing.T) {
 		},
 		{
 			property:   "stroke",
-			wantLabel:  "(color name or hex code)",
-			wantDetail: "e.g. blue, #ff0000",
+			wantLabel:  "(color name, hex code, or gradient)",
+			wantDetail: "e.g. blue, \"#ff0000\", \"linear-gradient(red, blue)\"",
 		},
 	}
 
@@ -537,5 +567,60 @@ func TestGetValueCompletions(t *testing.T) {
 				t.Errorf("completion.InsertText = %v, want empty string", got[0].InsertText)
 			}
 		})
+	}
+}
+
+func TestConnectionIconCompletions(t *testing.T) {
+	for _, tc := range []struct {
+		source, want, absent string
+	}{
+		{"a -> b: {icon.|}", "shape", "fill"},
+		{"a -> b: {icon: { | }}", "shape", "fill"},
+		{"(a -> b)[0].icon.style.|", "animated", "fill"},
+		{"a -> b: {icon.shape: |}", "circle", "rectangle"},
+		{"a -> b: {icon.shape: |}", "square", "rectangle"},
+		{"a -> b: {icon: {shape: |}}", "triangle", "rectangle"},
+		{"(a -> b)[0].icon.shape: |", "diamond", "rectangle"},
+		{"a -> b: {icon.near: |}", "outside-top-center", "top-left"},
+		{"(a -> b)[0].icon: {near: |}", "center-center", "(object ID)"},
+		{"a -> b: {icon.style.animated: |}", "2/s", "circle"},
+		{"a -> b: {icon: {style: {animated: |}}}", "200ms", "circle"},
+		{"(a -> b)[0].icon.style.animated: |", "2/s", "2/s in 200ms"},
+		{"a -> b: {style.animated: |}", "true", "2/s"},
+		{"a: {icon: {style: {animated: |}}}", "true", "2/s"},
+	} {
+		at := strings.IndexByte(tc.source, '|')
+		src := strings.Replace(tc.source, "|", "", 1)
+		items, err := GetCompletionItems(src, 0, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		labels := make([]string, 0, len(items))
+		for _, item := range items {
+			labels = append(labels, item.Label)
+		}
+		if !slices.Contains(labels, tc.want) || slices.Contains(labels, tc.absent) {
+			t.Errorf("%q: got %v, want %q and exclude %q", tc.source, labels, tc.want, tc.absent)
+		}
+	}
+}
+
+func TestAnnotationInkCompletion(t *testing.T) {
+	for _, tc := range []struct {
+		text     string
+		gradient bool
+	}{
+		{"annotation.style.stroke: |", false},
+		{"x.annotation: note {style: {font-color: |}}", false},
+		{"a -> b: {annotation.style.stroke: |}", false},
+		{"(a -> b)[0].annotation.style.font-color: |", false},
+		{`"annotation".style.stroke: |`, true},
+		{"x.style: {font-color: |}", true},
+	} {
+		at := strings.IndexByte(tc.text, '|')
+		items, err := GetCompletionItems(strings.Replace(tc.text, "|", "", 1), 0, at)
+		if err != nil || len(items) != 1 || !strings.Contains(items[0].Label, "hex code") || strings.Contains(items[0].Label+items[0].Detail, "gradient") != tc.gradient {
+			t.Errorf("%s: %v, %v", tc.text, items, err)
+		}
 	}
 }

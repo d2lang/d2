@@ -25,7 +25,41 @@ type connectionPathSegment struct {
 	command d2scene.PathCommand
 }
 
-func (b *builder) buildConnection(connection d2target.Connection, crossingMask *d2scene.Mask) (*d2scene.Node, error) {
+// A missing entry leaves the original shaft in place. Each group stores its
+// combined path at the first paint position and an empty path at later ones.
+// A connection already painted by a shape border also has an empty path.
+func (b *builder) sharedShaftCommands(eligible func(int) bool, borderOwned map[int]bool) map[int][]d2scene.PathCommand {
+	connections := b.diagram.Connections
+	groups := d2target.SharedShaftGroups(connections, b.idToShape, func(i int) bool { return !borderOwned[i] && eligible(i) })
+	if len(groups) == 0 && len(borderOwned) == 0 {
+		return nil
+	}
+	paths := make(map[int][]d2scene.PathCommand)
+	for i := range borderOwned {
+		paths[i] = []d2scene.PathCommand{}
+	}
+	for first, group := range groups {
+		for _, cmd := range d2target.SharedShaftPath(connections, b.idToShape, group) {
+			var op d2scene.PathCommand
+			switch cmd.Kind {
+			case 'M':
+				op = d2scene.MoveTo(cmd.End.X, cmd.End.Y)
+			case 'L':
+				op = d2scene.LineTo(cmd.End.X, cmd.End.Y)
+			case 'C', 'S':
+				op = d2scene.CubicTo(cmd.Control1.X, cmd.Control1.Y, cmd.Control2.X, cmd.Control2.Y, cmd.End.X, cmd.End.Y)
+			}
+			paths[first] = append(paths[first], op)
+		}
+		for _, i := range group[1:] {
+			paths[i] = []d2scene.PathCommand{}
+		}
+	}
+	return paths
+}
+
+func (b *builder) buildConnection(connection d2target.Connection, crossingMask *d2scene.Mask, sharedCommands []d2scene.PathCommand) (*d2scene.Node, error) {
+	connection.ResolveGradientAngles()
 	strokePaint, err := b.paint(connection.Stroke, fmt.Sprintf("connection %q stroke", connection.ID))
 	if err != nil {
 		return nil, err
@@ -71,11 +105,12 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 	group.ID = connection.ID
 	group.Classes = append([]string(nil), connection.Classes...)
 	group.Opacity = connection.Opacity
-	icon, err := b.buildConnectionIcon(connection)
-	if err != nil {
-		return nil, err
-	}
-	if icon != nil {
+	if pos := connection.GetIconPosition(); pos != nil {
+		radius := float64(connection.IconSize()) / 2
+		icon, err := b.connectionIcon(connection, connection.ID+":icon", geo.Point{X: pos.X + radius, Y: pos.Y + radius}, strokePaint)
+		if err != nil {
+			return nil, err
+		}
 		group.Children = append(group.Children, icon)
 	}
 	var srcArrowNode, dstArrowNode *d2scene.Node
@@ -116,8 +151,15 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 			geometryChildren = append(geometryChildren, dstArrowNode)
 		}
 	} else {
-		pathNode := animatedConnectionPathNode(connection.ID+":path", path, forwardTrack, crossingMask)
-		geometryChildren = append(geometryChildren, pathNode)
+		// A non-nil override is the shared shaft's geometry for this paint
+		// position. Other members keep their own arrowheads and metadata.
+		if sharedCommands != nil {
+			path.Commands = sharedCommands
+		}
+		if len(path.Commands) != 0 {
+			pathNode := animatedConnectionPathNode(connection.ID+":path", path, forwardTrack, crossingMask)
+			geometryChildren = append(geometryChildren, pathNode)
+		}
 		if srcArrowNode != nil {
 			geometryChildren = append(geometryChildren, srcArrowNode)
 		}
@@ -135,14 +177,18 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 			}
 		}
 	}
-	if b.connectionMask == nil {
-		group.Children = append(group.Children, geometryChildren...)
-	} else {
-		geometry := d2scene.NewNode(nil)
+	geometry := group
+	if b.connectionMask != nil && sharedCommands == nil {
+		geometry = d2scene.NewNode(nil)
 		geometry.ID = connection.ID + ":geometry"
 		geometry.Mask = b.connectionMask
-		geometry.Children = geometryChildren
 		group.Children = append(group.Children, geometry)
+	}
+	geometry.Children = append(geometry.Children, geometryChildren...)
+	if connection.IconAnimation != nil {
+		if err := b.addMovingConnectionIcons(geometry, connection, strokePaint); err != nil {
+			return nil, err
+		}
 	}
 	labels, err := b.buildConnectionLabels(connection)
 	if err != nil {
@@ -161,17 +207,7 @@ func applyConnectionGradient(node *d2scene.Node, transform d2scene.Matrix) error
 		return err
 	}
 	transform = inverse.Mul(transform)
-	paint := func(p d2scene.Paint) d2scene.Paint {
-		switch gradient := p.(type) {
-		case d2scene.LinearGradient:
-			gradient.Units, gradient.Transform = d2scene.UserSpaceOnUse, transform
-			return gradient
-		case d2scene.RadialGradient:
-			gradient.Units, gradient.Transform = d2scene.UserSpaceOnUse, transform
-			return gradient
-		}
-		return p
-	}
+	paint := func(p d2scene.Paint) d2scene.Paint { return gradientInSpace(p, transform) }
 	var stroke *d2scene.Stroke
 	switch p := node.Primitive.(type) {
 	case d2scene.Path:
@@ -221,6 +257,8 @@ func validateAnimatedConnection(object string, connection d2target.Connection) e
 	return nil
 }
 
+const dashPeriodsPerCycle = 10
+
 func animatedConnectionTiming(connection d2target.Connection) (float64, time.Duration, error) {
 	strokeDash := connection.StrokeDash
 	if strokeDash == 0 {
@@ -231,9 +269,9 @@ func animatedConnectionTiming(connection d2target.Connection) (float64, time.Dur
 	if !finite(period) || period < 0 {
 		return 0, 0, fmt.Errorf("must produce a finite non-negative dash period")
 	}
-	direction := -10.0
+	direction := -float64(dashPeriodsPerCycle)
 	if connection.SrcArrow != d2target.NoArrowhead && connection.DstArrow == d2target.NoArrowhead {
-		direction = 10
+		direction = dashPeriodsPerCycle
 	}
 	baseOffset := direction * period
 	if !finite(baseOffset) {

@@ -39,14 +39,14 @@ func (b *builder) buildConnectionMask(viewBox d2scene.Box) (*d2scene.Mask, error
 		}
 		hole := d2scene.NewNode(d2scene.Rect{Box: holeBox, Fill: black})
 		hole.ID = targetShape.ID + ":border-label-mask-hole"
-		holes = append(holes, hole)
+		holes = append(holes, b.placeMotionNode(hole, nil, &targetShape))
 	}
 
 	for _, connection := range b.diagram.Connections {
 		if err := b.ctx.Err(); err != nil {
 			return nil, err
 		}
-		if connection.Opacity == 0 || connection.Label == "" && connection.Icon == nil {
+		if connection.Opacity == 0 || connection.Label == "" && !connection.HasStaticIcon() {
 			continue
 		}
 		var holeBox d2scene.Box
@@ -58,9 +58,9 @@ func (b *builder) buildConnectionMask(viewBox d2scene.Box) (*d2scene.Mask, error
 			}
 			x := math.Round(topLeft.X) - 2
 			width := connection.LabelWidth + 4
-			if connection.Icon != nil {
-				x -= d2target.CONNECTION_ICON_LABEL_GAP + d2target.DEFAULT_ICON_SIZE
-				width += d2target.CONNECTION_ICON_LABEL_GAP + d2target.DEFAULT_ICON_SIZE
+			if connection.HasStaticIcon() {
+				x -= float64(d2target.CONNECTION_ICON_LABEL_GAP + connection.IconSize())
+				width += d2target.CONNECTION_ICON_LABEL_GAP + connection.IconSize()
 			}
 			holeBox = d2scene.Box{
 				X: x, Y: math.Round(topLeft.Y),
@@ -74,7 +74,7 @@ func (b *builder) buildConnectionMask(viewBox d2scene.Box) (*d2scene.Mask, error
 			}
 			holeBox = d2scene.Box{
 				X: topLeft.X - 2, Y: topLeft.Y,
-				Width: d2target.DEFAULT_ICON_SIZE + 4, Height: d2target.DEFAULT_ICON_SIZE,
+				Width: float64(connection.IconSize() + 4), Height: float64(connection.IconSize()),
 			}
 		}
 		hole := d2scene.NewNode(d2scene.Rect{
@@ -228,11 +228,9 @@ func (b *builder) buildConnectionLabels(connection d2target.Connection) ([]*d2sc
 				if err != nil {
 					return nil, err
 				}
+				x, y, width, height := connection.LabelFillBounds(topLeft.X, topLeft.Y)
 				background := d2scene.NewNode(d2scene.Rect{
-					Box: d2scene.Box{
-						X: topLeft.X - 4, Y: topLeft.Y - 3,
-						Width: float64(connection.LabelWidth + 8), Height: float64(connection.LabelHeight + 6),
-					},
+					Box:     d2scene.Box{X: x, Y: y, Width: width, Height: height},
 					RadiusX: 10, RadiusY: 10, Fill: fill,
 				})
 				background.ID = connection.ID + ":label-fill"
@@ -325,8 +323,32 @@ func appendPlainStrikes(nodes []*d2scene.Node, label d2target.Text, topLeft *geo
 	return nodes
 }
 
+// gradientInSpace gives all the primitives in a label or connection one paint box.
+func gradientInSpace(paint d2scene.Paint, transform d2scene.Matrix) d2scene.Paint {
+	switch g := paint.(type) {
+	case d2scene.LinearGradient:
+		g.Units, g.Transform = d2scene.UserSpaceOnUse, transform
+		return g
+	case d2scene.RadialGradient:
+		g.Units, g.Transform = d2scene.UserSpaceOnUse, transform
+		return g
+	default:
+		return paint
+	}
+}
+
+func labelGradient(paint d2scene.Paint, x, y float64, width, height int) d2scene.Paint {
+	if width <= 0 || height <= 0 {
+		return paint
+	}
+	return gradientInSpace(paint, d2scene.Translate(x, y).Mul(d2scene.Scale(float64(width), float64(height))))
+}
+
 func centeredTextRuns(idPrefix, text string, topLeft *geo.Point, width, height, fontSize int, font d2scene.Font, fill d2scene.Paint, underline bool, progress *float64) []*d2scene.Node {
 	lines := strings.Split(text, "\n")
+	if len(lines) > 1 {
+		fill = labelGradient(fill, topLeft.X, topLeft.Y, width, height)
+	}
 	lineAdvance := float64(height) / float64(len(lines))
 	nodes := make([]*d2scene.Node, 0, len(lines))
 	for index, line := range lines {

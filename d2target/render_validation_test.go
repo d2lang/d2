@@ -3,10 +3,65 @@ package d2target
 import (
 	"encoding/json"
 	"math"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/d2lang/d2/lib/geo"
 )
+
+func TestValidateConnectionIconAnimation(t *testing.T) {
+	c := *BaseConnection()
+	c.IconAnimation = &ConnectionIconAnimation{}
+	for _, rate := range []float64{math.Inf(1), math.NaN(), -1} {
+		c.IconAnimation.Rate = &rate
+		if err := validateRenderConnectionNumbers(c, "edge"); err == nil || !strings.Contains(err.Error(), "iconAnimation.rate") {
+			t.Errorf("rate %g: %v", rate, err)
+		}
+	}
+	c.IconAnimation.Rate = nil
+	for _, ms := range []int64{-1, math.MaxInt64} {
+		c.IconAnimation.DurationMS = ms
+		if err := validateRenderConnectionNumbers(c, "edge"); err == nil || !strings.Contains(err.Error(), "iconAnimation.durationMs") {
+			t.Errorf("duration %dms: %v", ms, err)
+		}
+	}
+	c.IconAnimation.DurationMS = 200
+	for _, rate := range []float64{0, 2} {
+		c.IconAnimation.Rate = &rate
+		if err := validateRenderConnectionNumbers(c, "edge"); err == nil || !strings.Contains(err.Error(), "either rate or durationMs") {
+			t.Errorf("accepted rate %g with a 200ms duration: %v", rate, err)
+		}
+	}
+	c.IconAnimation.Rate = nil
+	if c.IconSize() != 10 {
+		t.Fatal("moving icons without artwork must use the native dot")
+	}
+	c.IconPositions = make([]geo.Point, MaxMovingIconsPerConnection+1)
+	if err := validateRenderConnectionNumbers(c, "edge"); err == nil || !strings.Contains(err.Error(), "iconPositions") {
+		t.Errorf("too many sampled icons: %v", err)
+	}
+}
+
+func TestValidateConnectionIconShapes(t *testing.T) {
+	c := BaseConnection()
+	c.IconPosition = "INSIDE_MIDDLE_CENTER"
+	for _, shape := range []string{"circle", "square", "triangle", "diamond"} {
+		c.IconShape = shape
+		if err := c.ValidateIconMotion("edge"); err != nil {
+			t.Errorf("shape %q: %v", shape, err)
+		}
+	}
+	c.IconShape = "rectangle"
+	if err := c.ValidateIconMotion("edge"); err == nil || !strings.Contains(err.Error(), "iconShape") {
+		t.Errorf("unsupported shape: %v", err)
+	}
+	c.IconShape, c.Icon = ShapeSquare, &url.URL{Path: "image.svg"}
+	if err := c.ValidateIconMotion("edge"); err == nil || !strings.Contains(err.Error(), "image URL") {
+		t.Errorf("shape and image: %v", err)
+	}
+}
 
 func TestAnimatedStrokeBounds(t *testing.T) {
 	d := NewDiagram()
@@ -187,6 +242,48 @@ func TestValidateRenderInk(t *testing.T) {
 		edit(&roundTrip.Shapes[0])
 		if err := ValidateRenderTarget(&roundTrip); err == nil {
 			t.Error("invalid ink sample accepted")
+		}
+	}
+}
+
+func TestRenderTargetProgressColor(t *testing.T) {
+	d := NewDiagram()
+	d.Config = &Config{AnimateProgressColor: "DarkOrange"}
+	if err := ValidateRenderTarget(d); err != nil {
+		t.Fatal(err)
+	}
+	d.Config.AnimateProgressColor = "red;stroke:blue"
+	if err := ValidateRenderTarget(d); err == nil || !strings.Contains(err.Error(), "root.config.animateProgressColor") {
+		t.Fatalf("expected invalid serialized progress color diagnostic, got %v", err)
+	}
+}
+
+func TestMotionOffsetBoundsAndValidation(t *testing.T) {
+	d := NewDiagram()
+	s := BaseShape()
+	s.ID, s.Width, s.Height, s.StrokeWidth = "moving", 10, 5, 0
+	s.MotionOffset = geo.NewPoint(-.25, .5)
+	d.Shapes = []Shape{*s}
+	if err := ValidateRenderTarget(d); err != nil {
+		t.Fatal(err)
+	}
+	if tl, br := d.InkBoundingBox(); tl != (Point{-1, 0}) || br != (Point{10, 6}) {
+		t.Fatalf("subpixel ink bounds = %v ... %v", tl, br)
+	}
+	s.Annotation = &Annotation{Shape: AnnotationCircle}
+	d.Shapes[0] = *s
+	withMotion := d.AnnotationMarks()[0]
+	d.Shapes[0].MotionOffset = nil
+	atRest := d.AnnotationMarks()[0]
+	a, b := withMotion.Strokes[0][0], atRest.Strokes[0][0]
+	// Mark strokes are snapped to tenths after their geometry is built.
+	if math.Abs((a.X-b.X)+.25) > .051 || math.Abs((a.Y-b.Y)-.5) > .051 {
+		t.Fatalf("annotation did not follow the moving shape: %v, %v", a, b)
+	}
+	for _, bad := range []float64{1, -1, math.NaN(), math.Inf(1)} {
+		d.Shapes[0].MotionOffset = geo.NewPoint(0, bad)
+		if err := ValidateRenderTarget(d); err == nil || !strings.Contains(err.Error(), "motionOffset") {
+			t.Fatalf("accepted invalid offset %v: %v", bad, err)
 		}
 	}
 }

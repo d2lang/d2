@@ -8,7 +8,6 @@ import (
 
 	"github.com/d2lang/util-go/go2"
 
-	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
@@ -16,11 +15,102 @@ import (
 	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/lib/color"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/label"
 )
+
+// defaultAnnotationMark is the mark a person would reach for when the author
+// names none: a brace to gather a container, a line under bare text, and a
+// ring around anything else.
+func defaultAnnotationMark(obj *d2graph.Object) string {
+	if obj.IsContainer() {
+		return d2target.AnnotationBrace
+	}
+	if strings.EqualFold(obj.Shape.Value, d2target.ShapeText) {
+		return d2target.AnnotationUnderline
+	}
+	return d2target.AnnotationCircle
+}
+
+// groupLassos joins the shapes that were given a lasso by one declaration,
+// which is what a class or a glob does for every shape it applies to. The
+// first of them carries the annotation and names the others; one loop is
+// drawn round them all. A lasso declared on a shape itself holds that shape.
+// It returns the IDs of every shape a lasso holds.
+func groupLassos(g *d2graph.Graph, diagram *d2target.Diagram) (held map[string]struct{}) {
+	owners := make(map[string]*d2target.Annotation)
+	for i, obj := range g.Objects {
+		a := obj.Annotation
+		mark := diagram.Shapes[i].Annotation
+		if a == nil || mark == nil || mark.Shape != d2target.AnnotationLasso {
+			continue
+		}
+		if held == nil {
+			held = make(map[string]struct{})
+		}
+		held[diagram.Shapes[i].ID] = struct{}{}
+		if a.Group == "" {
+			continue
+		}
+		owner, ok := owners[a.Group]
+		if !ok {
+			owners[a.Group] = mark
+			continue
+		}
+		owner.Members = append(owner.Members, diagram.Shapes[i].ID)
+		// The loop has one note and one pen. Each comes from the first of its
+		// shapes to set one.
+		if owner.Label == "" {
+			owner.Label, owner.LabelWidth, owner.LabelHeight = mark.Label, mark.LabelWidth, mark.LabelHeight
+		}
+		if owner.Stroke == "" {
+			owner.Stroke = mark.Stroke
+		}
+		if owner.FontColor == "" {
+			owner.FontColor = mark.FontColor
+		}
+		if owner.Position == "" {
+			owner.Position = mark.Position
+		}
+		diagram.Shapes[i].Annotation = nil
+	}
+	return held
+}
+
+// toAnnotation resolves an annotation for rendering. defaultShape is the mark
+// used when the author named none; a caption has no mark.
+func toAnnotation(a *d2graph.Annotation, defaultShape string) *d2target.Annotation {
+	if a == nil {
+		return nil
+	}
+	out := &d2target.Annotation{
+		Label:       a.Markdown(),
+		LabelWidth:  a.LabelDimensions.Width,
+		LabelHeight: a.LabelDimensions.Height,
+		Shape:       defaultShape,
+		Cues:        a.Cues,
+	}
+	if a.Shape != nil {
+		out.Shape = a.Shape.Value
+	}
+	if a.Position != nil {
+		out.Position = a.Position.Value
+	}
+	if a.Stroke != nil {
+		out.Stroke = a.Stroke.Value
+	}
+	if a.FontColor != nil {
+		out.FontColor = a.FontColor.Value
+	}
+	if out.Label == "" && out.Shape == "" {
+		return nil
+	}
+	return out
+}
 
 func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily) (*d2target.Diagram, error) {
 	diagram := d2target.NewDiagram()
+	if g.Root.Style.StrokeWidth != nil {
+		diagram.Root.StrokeWidth, diagram.Root.StrokeWidthOffset = g.Root.StrokeWidth()
+	}
 	applyStyles(&diagram.Root, g.Root)
 	if g.Root.Label.MapKey == nil {
 		diagram.Root.Label = g.Name
@@ -29,6 +119,7 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 	}
 	diagram.Name = g.Name
 	diagram.IsFolderOnly = g.IsFolderOnly
+	diagram.Root.Annotation = toAnnotation(g.Root.Annotation, "")
 	if fontFamily == nil {
 		fontFamily = go2.Pointer(d2fonts.SourceSansPro)
 	}
@@ -45,6 +136,29 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 	diagram.Shapes = make([]d2target.Shape, len(g.Objects))
 	for i, obj := range g.Objects {
 		diagram.Shapes[i] = toShape(obj, g)
+	}
+
+	lassoed := groupLassos(g, diagram)
+
+	// A caption that links to an object points at it, even when nothing else
+	// on the board annotates that object. The caption draws that mark, so it
+	// is drawn in the caption's pen.
+	if caption := g.Root.Annotation; caption != nil {
+		pen := ""
+		if caption.Stroke != nil {
+			pen = caption.Stroke.Value
+		}
+		for _, id := range caption.Cues {
+			for i, obj := range g.Objects {
+				// A shape in a lasso is already marked, whichever shape carries the loop.
+				if _, held := lassoed[id]; held {
+					continue
+				}
+				if diagram.Shapes[i].Annotation == nil && obj.AbsID() == id {
+					diagram.Shapes[i].Annotation = &d2target.Annotation{Shape: defaultAnnotationMark(obj), Stroke: pen}
+				}
+			}
+		}
 	}
 
 	diagram.Connections = make([]d2target.Connection, len(g.Edges))
@@ -167,10 +281,6 @@ func applyStyles(shape *d2target.Shape, obj *d2graph.Object) {
 	if obj.Style.Stroke != nil {
 		shape.Stroke = obj.Style.Stroke.Value
 	}
-	if obj.Style.StrokeWidth != nil {
-		shape.StrokeWidth, _ = strconv.Atoi(obj.Style.StrokeWidth.Value)
-		shape.StrokeWidthOffset = obj.Style.StrokeWidth.TweenOffset
-	}
 	if obj.Style.Shadow != nil {
 		shape.Shadow, _ = strconv.ParseBool(obj.Style.Shadow.Value)
 	}
@@ -207,6 +317,10 @@ func applyStyles(shape *d2target.Shape, obj *d2graph.Object) {
 	}
 }
 
+func usesSyntaxHighlighting(language string) bool {
+	return language != "" && language != "latex" && language != "markdown"
+}
+
 func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	shape := d2target.BaseShape()
 	shape.SetType(obj.Shape.Value)
@@ -215,21 +329,21 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	shape.ZIndex = obj.ZIndex
 	shape.Level = int(obj.Level())
 	shape.Pos = d2target.NewPoint(int(obj.TopLeft.X), int(obj.TopLeft.Y))
+	if obj.MotionOffset != nil {
+		shape.MotionOffset = obj.MotionOffset.Copy()
+	}
 	shape.Width = int(obj.Width)
 	shape.Height = int(obj.Height)
 	shape.Language = obj.Language
+	shape.CodeFontColor = obj.Style.FontColor != nil && usesSyntaxHighlighting(obj.Language)
 
 	text := obj.Text()
 	shape.Bold = text.IsBold
 	shape.Italic = text.IsItalic
 	shape.FontSize = text.FontSize
 
-	if obj.IsSequenceDiagram() {
-		shape.StrokeWidth = 0
-	}
-
+	shape.StrokeWidth, shape.StrokeWidthOffset = obj.StrokeWidth()
 	if obj.IsSequenceDiagramGroup() {
-		shape.StrokeWidth = 0
 		shape.Blend = true
 	}
 
@@ -277,6 +391,7 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	if obj.TooltipPosition != nil {
 		shape.TooltipPosition = obj.TooltipPosition.Value
 	}
+	shape.Annotation = toAnnotation(obj.Annotation, defaultAnnotationMark(obj))
 	if obj.Style.Animated != nil {
 		shape.Animated, _ = strconv.ParseBool(obj.Style.Animated.Value)
 	}
@@ -344,12 +459,7 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	connection.ZIndex = edge.ZIndex
 	text := edge.Text()
 
-	if edge.SrcArrow {
-		connection.SrcArrow = d2target.DefaultArrowhead
-		if edge.SrcArrowhead != nil {
-			connection.SrcArrow = edge.SrcArrowhead.ToArrowhead()
-		}
-	}
+	connection.SrcArrow, connection.DstArrow = edge.Arrowheads()
 	if edge.SrcArrowhead != nil {
 		if edge.SrcArrowhead.Label.Value != "" {
 			connection.SrcLabel = &d2target.Text{
@@ -360,12 +470,6 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 			if edge.SrcArrowhead.Style.FontColor != nil {
 				connection.SrcLabel.Color = edge.SrcArrowhead.Style.FontColor.Value
 			}
-		}
-	}
-	if edge.DstArrow {
-		connection.DstArrow = d2target.DefaultArrowhead
-		if edge.DstArrowhead != nil {
-			connection.DstArrow = edge.DstArrowhead.ToArrowhead()
 		}
 	}
 	if edge.DstArrowhead != nil {
@@ -420,18 +524,8 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	if edge.Tooltip != nil {
 		connection.Tooltip = edge.Tooltip.Value
 	}
-	if edge.Icon != nil {
-		connection.Icon = edge.Icon
-		if edge.IconPosition != nil {
-			connection.IconPosition = (d2ast.LabelPositionsMapping[edge.IconPosition.Value]).String()
-		} else {
-			connection.IconPosition = label.InsideMiddleCenter.String()
-		}
-	}
-
-	if edge.IconStyle.BorderRadius != nil {
-		connection.IconBorderRadius, _ = strconv.ParseFloat(edge.IconStyle.BorderRadius.Value, 64)
-	}
+	connection.Annotation = toAnnotation(edge.Annotation, d2target.AnnotationTrace)
+	edge.ExportIcon(connection)
 
 	if edge.Style.Italic != nil {
 		connection.Italic, _ = strconv.ParseBool(edge.Style.Italic.Value)
@@ -460,6 +554,7 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	connection.LabelWidth = text.Dimensions.Width
 	connection.LabelHeight = text.Dimensions.Height
 	connection.Language = edge.Language
+	connection.CodeFontColor = edge.Style.FontColor != nil && usesSyntaxHighlighting(edge.Language)
 
 	if edge.LabelPosition != nil {
 		connection.LabelPosition = *edge.LabelPosition
@@ -467,11 +562,25 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	if edge.LabelPercentage != nil {
 		connection.LabelPercentage = float64(float32(*edge.LabelPercentage))
 	}
+	// Keep the existing routed shape and move each port with its pin. A
+	// shared displacement translates every bend and control point rigidly.
+	var from, to geo.Point
+	if edge.Src.MotionOffset != nil {
+		from = *edge.Src.MotionOffset
+	}
+	if edge.Dst.MotionOffset != nil {
+		to = *edge.Dst.MotionOffset
+	}
 	connection.Route = make([]*geo.Point, 0, len(edge.Route))
 	for i := range edge.Route {
 		p := edge.Route[i].Copy()
 		p.TruncateDecimals()
 		p.TruncateFloat32()
+		if (from != (geo.Point{}) || to != (geo.Point{})) && len(edge.Route) > 1 {
+			t := float64(i) / float64(len(edge.Route)-1)
+			p.X += from.X + (to.X-from.X)*t
+			p.Y += from.Y + (to.Y-from.Y)*t
+		}
 		connection.Route = append(connection.Route, p)
 	}
 
@@ -492,5 +601,8 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 		}
 	}
 
+	if connection.IconAnimation != nil && edge.Label.Value != "" {
+		connection.IconLabelInsets = connection.EndpointInsets(edge.EndpointStrokeWidths())
+	}
 	return *connection
 }

@@ -41,6 +41,8 @@ type Graph struct {
 	FS     fs.FS  `json:"-"`
 	Parent *Graph `json:"-"`
 	Name   string `json:"name"`
+	// BoardRange locates the board declaration in source, including dotted keys and imports.
+	BoardRange d2ast.Range `json:"-"`
 	// IsFolderOnly indicates a board or scenario itself makes no modifications from its
 	// base. Folder only boards do not have a render and are used purely for organizing
 	// the board tree.
@@ -183,9 +185,11 @@ type RouteEdges func(context.Context, *Graph, []*Edge) error
 type Scalar struct {
 	Value  string     `json:"value"`
 	MapKey *d2ast.Key `json:"-"`
-	// TweenOffset retains subpixel paint for a sampled stroke width while
-	// keeping Value integral for geometry and layout.
+	// TweenOffset retains subpixel paint and pin positions while keeping Value
+	// integral for measurement and layout.
 	TweenOffset float64 `json:"tweenOffset,omitempty"`
+	// TweenedPin is also true when an interpolated pin lands on a whole pixel.
+	TweenedPin bool `json:"tweenedPin,omitempty"`
 }
 
 // TODO maybe rename to Shape
@@ -203,9 +207,11 @@ type Object struct {
 	Map        *d2ast.Map  `json:"-"`
 	References []Reference `json:"references,omitempty"`
 
-	*geo.Box      `json:"box,omitempty"`
-	LabelPosition *string `json:"labelPosition,omitempty"`
-	IconPosition  *string `json:"iconPosition,omitempty"`
+	*geo.Box `json:"box,omitempty"`
+	// MotionOffset is set by a layout that honored an interpolated pin.
+	MotionOffset  *geo.Point `json:"motionOffset,omitempty"`
+	LabelPosition *string    `json:"labelPosition,omitempty"`
+	IconPosition  *string    `json:"iconPosition,omitempty"`
 
 	ContentAspectRatio *float64 `json:"contentAspectRatio,omitempty"`
 	ELKLayerConstraint string   `json:"elkLayerConstraint,omitempty"`
@@ -249,6 +255,9 @@ type Attributes struct {
 	IconStyle Style    `json:"iconStyle"`
 	Tooltip   *Scalar  `json:"tooltip,omitempty"`
 	Link      *Scalar  `json:"link,omitempty"`
+	// Annotation is drawn over the object for the length of its board. On a
+	// board's root it is the board's caption.
+	Annotation *Annotation `json:"annotation,omitempty"`
 
 	WidthAttr  *Scalar `json:"width,omitempty"`
 	HeightAttr *Scalar `json:"height,omitempty"`
@@ -283,6 +292,37 @@ type Attributes struct {
 	Classes []string `json:"classes,omitempty"`
 }
 
+// Annotation is a mark and a short Markdown note that point at one object or
+// connection. It takes no part in layout.
+type Annotation struct {
+	Label           Scalar                  `json:"label"`
+	LabelDimensions d2target.TextDimensions `json:"labelDimensions"`
+	// Shape is the mark. Unset, the renderer picks one that suits the target.
+	Shape *Scalar `json:"shape,omitempty"`
+	// Position is the side of the target the note sits on. Unset, the renderer
+	// picks the side with the most room.
+	Position *Scalar `json:"position,omitempty"`
+	Stroke   *Scalar `json:"stroke,omitempty"`
+	// FontColor colors the text alone. Unset, the text is written in the pen.
+	FontColor *Scalar `json:"fontColor,omitempty"`
+	// Group names the class or glob that gave the shape a lasso. Shapes with
+	// the same group share one loop. Empty, the lasso holds this shape alone.
+	Group string `json:"group,omitempty"`
+	// Cues are the objects a board's caption links to, by absolute ID, in the
+	// order the caption names them. Text is that caption as painted, with each
+	// cue link replaced by emphasis.
+	Cues []string `json:"cues,omitempty"`
+	Text string   `json:"text,omitempty"`
+}
+
+// Markdown returns the text the annotation paints.
+func (a *Annotation) Markdown() string {
+	if a.Text != "" {
+		return a.Text
+	}
+	return a.Label.Value
+}
+
 // ApplyTextTransform will alter the `Label.Value` of the current object based
 // on the specification of the `text-transform` styling option. This function
 // has side-effects!
@@ -300,6 +340,27 @@ func (a *Attributes) ApplyTextTransform() {
 	if a.Style.TextTransform != nil && a.Style.TextTransform.Value == "capitalize" {
 		a.Label.Value = cases.Title(language.Und).String(a.Label.Value)
 	}
+}
+
+// Arrowheads returns the markers at the authored source and destination.
+func (e *Edge) Arrowheads() (d2target.Arrowhead, d2target.Arrowhead) {
+	marker := func(enabled bool, attrs *Attributes) d2target.Arrowhead {
+		if !enabled {
+			return d2target.NoArrowhead
+		}
+		if attrs == nil {
+			return d2target.DefaultArrowhead
+		}
+		return attrs.ToArrowhead()
+	}
+	return marker(e.SrcArrow, e.SrcArrowhead), marker(e.DstArrow, e.DstArrowhead)
+}
+
+// EndpointStrokeWidths includes the subpixel width of tweened shapes.
+func (e *Edge) EndpointStrokeWidths() (float64, float64) {
+	src, srcOffset := e.Src.StrokeWidth()
+	dst, dstOffset := e.Dst.StrokeWidth()
+	return float64(src) + srcOffset, float64(dst) + dstOffset
 }
 
 func (a *Attributes) ToArrowhead() d2target.Arrowhead {
@@ -636,6 +697,18 @@ func (obj *Object) GetFill() string {
 	}
 
 	return color.N7
+}
+
+// StrokeWidth gives the rendered whole and subpixel parts of a shape stroke.
+func (obj *Object) StrokeWidth() (int, float64) {
+	if stroke := obj.Style.StrokeWidth; stroke != nil {
+		width, _ := strconv.Atoi(stroke.Value)
+		return width, stroke.TweenOffset
+	}
+	if obj.IsSequenceDiagram() || obj.IsSequenceDiagramGroup() {
+		return 0, 0
+	}
+	return d2target.DEFAULT_SHAPE_STROKE_WIDTH, 0
 }
 
 func (obj *Object) GetStroke(dashGapSize interface{}) string {
@@ -1306,7 +1379,8 @@ func (obj *Object) IsConstantNear() bool {
 }
 
 type Edge struct {
-	Index int `json:"index"`
+	IconShape *Scalar `json:"iconShape,omitempty"`
+	Index     int     `json:"index"`
 
 	SrcTableColumnIndex *int `json:"srcTableColumnIndex,omitempty"`
 	DstTableColumnIndex *int `json:"dstTableColumnIndex,omitempty"`
@@ -1689,6 +1763,8 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		fontFamily = &tmp
 	}
 
+	g.setAnnotationDimensions(mtexts, ruler, fontFamily, monoFontFamily)
+
 	for _, obj := range g.Objects {
 		obj.Box = &geo.Box{}
 
@@ -1906,7 +1982,18 @@ func (g *Graph) Texts() []*d2target.MText {
 			}
 		}
 	}
+	if a := g.Root.Annotation; a != nil && a.Markdown() != "" {
+		texts = appendTextDedup(texts, a.MText(d2target.CaptionFontSize))
+	}
+	for _, obj := range g.Objects {
+		if a := obj.Annotation; a != nil && a.Markdown() != "" {
+			texts = appendTextDedup(texts, a.MText(d2target.AnnotationFontSize))
+		}
+	}
 	for _, edge := range g.Edges {
+		if a := edge.Annotation; a != nil && a.Markdown() != "" {
+			texts = appendTextDedup(texts, a.MText(d2target.AnnotationFontSize))
+		}
 		if edge.Label.Value != "" {
 			edge.ApplyTextTransform()
 			text := edge.Text()

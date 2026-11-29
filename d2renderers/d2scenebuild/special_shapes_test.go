@@ -97,7 +97,7 @@ func TestBuildSQLTableExactColumnsAndSeparators(t *testing.T) {
 	assertChildIDs(t, node, []string{
 		"table:outline", "table:table-header", "table:table-header-label",
 		"table:table-row:0:name", "table:table-row:0:type", "table:table-row:0:constraint", "table:table-row:0:separator",
-		"table:table-row:1:name", "table:table-row:1:type", "table:table-row:1:constraint", "table:table-row:1:separator",
+		"table:table-row:1:name", "table:table-row:1:type", "table:table-row:1:constraint",
 	})
 	headerText := node.Children[2].Primitive.(d2scene.TextRun)
 	if headerText.Origin != (d2scene.Point{X: 20, Y: 35}) || headerText.Font.Size != 20 || headerText.Font.Family != "SourceSansPro" || headerText.Font.Style != "regular" || headerText.Font.Weight != 400 {
@@ -124,7 +124,10 @@ func TestBuildSQLTableExactColumnsAndSeparators(t *testing.T) {
 	if !equalCommands(firstSeparator.Commands, []d2scene.PathCommand{d2scene.MoveTo(10, 90), d2scene.LineTo(250, 90)}) {
 		t.Fatalf("first separator = %+v", firstSeparator.Commands)
 	}
-	lastSeparator := node.Children[10].Primitive.(d2scene.Path)
+	// A different border width needs its own final row divider inside the corners.
+	shape.StrokeWidth = 1
+	nodes := findSceneNode(t, buildStructuredDocument(t, shape).Root, shape.ID).Children
+	lastSeparator := nodes[len(nodes)-1].Primitive.(d2scene.Path)
 	if !equalCommands(lastSeparator.Commands, []d2scene.PathCommand{d2scene.MoveTo(20, 130), d2scene.LineTo(240, 130)}) || lastSeparator.Stroke == nil || lastSeparator.Stroke.Width != 2 {
 		t.Fatalf("last rounded separator = %+v", lastSeparator)
 	}
@@ -330,4 +333,36 @@ func equalCommands(left, right []d2scene.PathCommand) bool {
 		}
 	}
 	return true
+}
+
+func TestStructuredShapeGradientSeparators(t *testing.T) {
+	for _, kind := range []string{d2target.ShapeClass, d2target.ShapeSQLTable} {
+		for _, paint := range []string{"linear-gradient(45deg, red, blue)", "radial-gradient(red, blue)"} {
+			shape := structuredTestShape("item", kind, 10, 20, 200, 120)
+			shape.Fill = paint
+			id := "item:class-separator"
+			if kind == d2target.ShapeClass {
+				shape.Fields = []d2target.ClassField{{Name: "id", Type: "int"}}
+				shape.Methods = []d2target.ClassMethod{{Name: "reset()"}}
+			} else {
+				shape.Columns = []d2target.SQLColumn{{Name: d2target.Text{Label: "id"}}, {Name: d2target.Text{Label: "value"}}}
+				id = "item:table-row:0:separator"
+			}
+			doc := buildStructuredDocument(t, shape)
+			stroke := findSceneNode(t, doc.Root, id).Primitive.(d2scene.Path).Stroke
+			want := d2scene.Translate(10, 20).Mul(d2scene.Scale(200, 120))
+			switch g := stroke.Paint.(type) {
+			case d2scene.LinearGradient:
+				if g.Units != d2scene.UserSpaceOnUse || g.Transform != want {
+					t.Fatalf("%s linear separator = %+v", kind, g)
+				}
+			case d2scene.RadialGradient:
+				if g.Units != d2scene.UserSpaceOnUse || g.Transform != want {
+					t.Fatalf("%s radial separator = %+v", kind, g)
+				}
+			default:
+				t.Fatalf("%s separator paint = %T", kind, stroke.Paint)
+			}
+		}
+	}
 }

@@ -154,9 +154,13 @@ type Scalar struct {
 	globPattern *interpolatedGlobPattern
 	parent      Node
 	Value       d2ast.Scalar `json:"value"`
+	// BoardLinkSource retains the spelling before resolution against a declaration or import.
+	BoardLinkSource string `json:"-"`
 	// TweenOffset retains precision lost when formatting a numeric sample for
 	// text. Continuous paint properties can use it for the unrounded value.
 	TweenOffset float64 `json:"-"`
+	// NumericTween identifies interpolated numbers, including samples that land on an integer.
+	NumericTween bool `json:"-"`
 }
 
 func (s *Scalar) Copy(newParent Node) Node {
@@ -529,6 +533,28 @@ func (m *Map) CopyBase(newParent Node) *Map {
 	// fields to layers, scenarios, steps at the end of the source map. Preserve
 	// that observable ordering without reporting a structural mutation: the
 	// field set is unchanged, and compile generations are for glob membership.
+	base, boards := m.baseCopyView()
+	for _, board := range boards {
+		if board != nil {
+			m.deleteEdgesForReferences(board.References, nil)
+		}
+	}
+	base.Edges = m.Edges
+	copy := base.Copy(newParent).(*Map)
+	m.Fields = append(m.Fields[:0], base.Fields...)
+	for _, board := range boards {
+		if board != nil {
+			m.Fields = append(m.Fields, board)
+		}
+	}
+	m.fieldIndex = nil
+	m.fieldIndexSize = 0
+	return copy
+}
+
+// baseCopyView selects the fields inherited by a board. Keeping the child
+// boards out of this view makes expansion accounting match the actual copy.
+func (m *Map) baseCopyView() (Map, [3]*Field) {
 	baseFields := make([]*Field, 0, len(m.Fields))
 	var layers, scenarios, steps *Field
 	for _, field := range m.Fields {
@@ -547,23 +573,9 @@ func (m *Map) CopyBase(newParent Node) *Map {
 		}
 		baseFields = append(baseFields, field)
 	}
-	for _, board := range []*Field{layers, scenarios, steps} {
-		if board != nil {
-			m.deleteEdgesForReferences(board.References, nil)
-		}
-	}
 	base := *m
 	base.Fields = baseFields
-	copy := base.Copy(newParent).(*Map)
-	m.Fields = append(m.Fields[:0], baseFields...)
-	for _, board := range []*Field{layers, scenarios, steps} {
-		if board != nil {
-			m.Fields = append(m.Fields, board)
-		}
-	}
-	m.fieldIndex = nil
-	m.fieldIndexSize = 0
-	return copy
+	return base, [3]*Field{layers, scenarios, steps}
 }
 
 func (m *Map) deleteEdgesForReferences(refs []*FieldReference, cutoff *fieldOrder) {
@@ -1073,12 +1085,13 @@ func (er *EdgeReference) Primary() bool {
 }
 
 type RefContext struct {
-	order    fieldOrder  // Original key position, including its lazy glob applications.
-	Edge     *d2ast.Edge `json:"edge"`
-	Key      *d2ast.Key  `json:"key"`
-	Scope    *d2ast.Map  `json:"-"`
-	ScopeMap *Map        `json:"-"`
-	ScopeAST *d2ast.Map  `json:"-"`
+	importedPlaybackRoot bool
+	order                fieldOrder  // Original key position, including its lazy glob applications.
+	Edge                 *d2ast.Edge `json:"edge"`
+	Key                  *d2ast.Key  `json:"key"`
+	Scope                *d2ast.Map  `json:"-"`
+	ScopeMap             *Map        `json:"-"`
+	ScopeAST             *d2ast.Map  `json:"-"`
 }
 
 func (rc *RefContext) Copy() *RefContext {
@@ -1776,6 +1789,41 @@ func (m *Map) DeleteField(ida ...string) *Field {
 		}
 	}
 	return nil
+}
+
+// deleteAnnotations removes the annotation of the board and of every object
+// and connection on it. Classes and variables keep theirs: those are
+// declarations, and they apply again wherever they are used.
+func givenByGlob(f *Field) bool {
+	for _, ref := range f.References {
+		if !ref.DueToGlob() {
+			return false
+		}
+	}
+	return len(f.References) > 0
+}
+
+func (m *Map) deleteAnnotations() {
+	for i := len(m.Fields) - 1; i >= 0; i-- {
+		f := m.Fields[i]
+		switch d2ast.Keyword(f.Name) {
+		case "annotation":
+			// An annotation that a glob gave the shape is a standing rule,
+			// like one a class carries: it holds on every board.
+			if !givenByGlob(f) {
+				m.deleteFieldAt(i)
+			}
+		case "":
+			if child := f.Map(); child != nil {
+				child.deleteAnnotations()
+			}
+		}
+	}
+	for _, e := range m.Edges {
+		if child := e.Map(); child != nil {
+			child.deleteAnnotations()
+		}
+	}
 }
 
 func (m *Map) deleteField(f *Field) {
@@ -2479,6 +2527,11 @@ func checkEdgeKeyword(kp *d2ast.KeyPath, path []d2ast.String) error {
 	var n d2ast.Node = kp
 	if k := len(kp.Path) - len(path) + ij; k >= 0 {
 		n = kp.Path[k].Unbox()
+	}
+	if d2ast.Keyword(path[ij]) == "annotation" {
+		// The name was an ordinary one before it became a keyword, so an
+		// existing diagram can have a shape called annotation in an edge.
+		return d2parser.Errorf(n, `reserved keywords are prohibited in edges. If "annotation" is the name of a shape here, quote it`)
 	}
 	return d2parser.Errorf(n, "reserved keywords are prohibited in edges")
 }

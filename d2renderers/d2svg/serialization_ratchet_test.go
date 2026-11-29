@@ -19,7 +19,6 @@ import (
 // extending this allowlist.
 var rawSVGFormatAllowlist = map[string]int{
 	"d2renderers/d2svg/appendix/appendix.go:\"<circle cx=\\\"%d\\\" cy=\\\"%d\\\" r=\\\"%d\\\" fill=\\\"white\\\" stroke=\\\"#DEE1EB\\\" />\"":                       1,
-	"d2renderers/d2svg/appendix/appendix.go:\"<g class=\\\"appendix\\\" x=\\\"%d\\\" y=\\\"%d\\\" width=\\\"%d\\\" height=\\\"100%%\\\">%s</g>\\n\"":                 1,
 	"d2renderers/d2svg/appendix/appendix.go:\"<g transform=\\\"translate(%d %d)\\\" class=\\\"appendix-icon\\\">%s</g>\"":                                            1,
 	"d2renderers/d2svg/appendix/appendix.go:\"<text class=\\\"text-bold\\\" x=\\\"%d\\\" y=\\\"%d\\\" style=\\\"font-size: %dpx;text-anchor:middle;\\\">%d</text>\"": 1,
 	"d2renderers/d2svg/appendix/appendix.go:\"<text class=\\\"text\\\" x=\\\"%d\\\" y=\\\"%d\\\" style=\\\"font-size: %dpx;\\\">%s</text>\"":                         1,
@@ -36,7 +35,6 @@ var rawSVGFormatAllowlist = map[string]int{
 	"d2renderers/d2svg/d2svg.go:\"<g transform=\\\"translate(%s %s)\\\">\"":                                                                                          1,
 	"d2renderers/d2svg/d2svg.go:\"<path d=\\\"M %s %s L %s %s S %s %s %s %s \"":                                                                                      1,
 	"d2renderers/d2svg/d2svg.go:\"<text class=\\\"text-bold\\\" x=\\\"%d\\\" y=\\\"%d\\\" style=\\\"font-size: %dpx;\\\">%s</text>\"":                                1,
-	"d2renderers/d2svg/d2svg.go:\"<text class=\\\"text-mono\\\" x=\\\"0\\\" y=\\\"%sem\\\">\"":                                                                       1,
 	"d2renderers/d2svg/d2svg.go:\"<text class=\\\"text\\\" x=\\\"%d\\\" y=\\\"%d\\\" style=\\\"font-size: %dpx;\\\">%s</text>\"":                                     1,
 	"d2renderers/d2svg/d2svg.go:\"<title>%s</title>\"":                                                                                                               1,
 	"d2renderers/d2svg/d2svg.go:\"<tspan %s>%s</tspan>\"":                                                                                                            1,

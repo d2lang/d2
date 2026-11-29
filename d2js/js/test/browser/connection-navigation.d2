@@ -1,0 +1,5 @@
+vars: {destination: layers.detail; d2-config: {animate-interval: 30s}}
+source -> overview: Open detail {link: ${destination}}
+layers.detail: {
+  detail -> destination: Return to overview {link: root}
+}
