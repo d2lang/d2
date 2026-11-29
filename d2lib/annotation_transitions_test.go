@@ -1,12 +1,15 @@
 package d2lib
 
 import (
+	"bytes"
 	"context"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
+	"github.com/d2lang/d2/d2renderers/d2animate"
+	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	d2log "github.com/d2lang/d2/lib/log"
 )
@@ -575,5 +578,187 @@ layers: {
 		if got := shapeOf(t, frame, "a").LeavingAnnotation; got != nil {
 			t.Fatalf("the root's mark is erased on the layer: %+v", got)
 		}
+	}
+}
+
+func TestAnnotationsWithLinkedLayerZooms(t *testing.T) {
+	d := compileAnnotated(t, `vars: {d2-config: {animate-interval: 1000ms; animate-duration: 400ms}}
+direction: right
+a: Service A {link: layers.detail; annotation: Click to inspect}
+b: Service B
+a -> b
+annotation: Root overview caption.
+layers: {
+  detail: {
+    direction: down
+    x: Big Subcomponent 1 {width: 600; height: 400}
+    y: Big Subcomponent 2 {width: 600; height: 400}
+    x -> y
+    back: Back {link: root; annotation: Return home}
+    annotation: Detail layer caption.
+  }
+}
+`)
+	detail := d.Layers[0]
+	if len(detail.TweenFrames) != 0 {
+		t.Fatalf("linked layer generated %d entrance tween frames, want 0 so the inward zoom runs", len(detail.TweenFrames))
+	}
+	if shapeOf(t, detail, "back").Annotation == nil || detail.Root.Annotation == nil {
+		t.Fatal("linked layer lost its annotations")
+	}
+
+	// Root's caption and canvas stay scoped to root rather than expanding to the
+	// much larger child layer.
+	_, rootInkBR := d.InkBoundingBox()
+	_, detailInkBR := detail.InkBoundingBox()
+	if detailInkBR.Y <= rootInkBR.Y+200 {
+		t.Fatalf("fixture detail bottom %d is not substantially taller than root bottom %d", detailInkBR.Y, rootInkBR.Y)
+	}
+	if got := d.Root.Annotation.Anchor; got == nil || got.Y != rootInkBR.Y+d2target.CaptionGap {
+		t.Fatalf("root caption pinned at %v, want Y=%d right below root ink", got, rootInkBR.Y+d2target.CaptionGap)
+	}
+	if got := detail.Root.Annotation.Anchor; got == nil || got.Y != detailInkBR.Y+d2target.CaptionGap {
+		t.Fatalf("detail caption pinned at %v, want Y=%d right below detail ink", got, detailInkBR.Y+d2target.CaptionGap)
+	}
+	if d.Canvas == nil || detail.Canvas == nil || d.Canvas.Height >= detail.Canvas.Height {
+		t.Fatalf("expected root canvas %+v to remain smaller than detail canvas %+v", d.Canvas, detail.Canvas)
+	}
+
+	// Verify animated SVG playback keeps both inward and outward zooms and does
+	// not attach a looping step clock to a step-free linked layer.
+	frames, err := d2animate.Timeline(d, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(frames) != 2 {
+		t.Fatalf("got %d timeline frames, want 2 (root and detail)", len(frames))
+	}
+	hash, err := d.HashID(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svgs := make([][]byte, len(frames))
+	for i, frame := range frames {
+		svgs[i], err = d2svg.Render(frame.Diagram, &d2svg.RenderOpts{MasterID: hash})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := d2animate.WrapTimeline(d, nil, frames, svgs, d2svg.RenderOpts{}, 400)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(out, []byte("d2LayerStep-")) {
+		t.Fatal("step-free linked layer unexpectedly received a looping d2LayerStep clock")
+	}
+	if !bytes.Contains(out, []byte("@keyframes d2Transition-"+hash+"-0{")) || !bytes.Contains(out, []byte("@keyframes d2Transition-"+hash+"-1{")) {
+		t.Fatal("missing playback zoom keyframes for root/detail frames")
+	}
+	// Both frames participate in zoom transforms (inward and outward).
+	noPrefIdx := bytes.Index(out, []byte("@media (prefers-reduced-motion:no-preference){"))
+	if noPrefIdx < 0 {
+		t.Fatal("missing playback zoom media block")
+	}
+	noPref := out[noPrefIdx:]
+	if bytes.Count(noPref, []byte("transform:matrix(")) < 4 {
+		t.Fatalf("expected symmetric inward and outward zoom transforms, got %d matrices", bytes.Count(noPref, []byte("transform:matrix(")))
+	}
+}
+
+func TestAnnotationsWithLinkedLayerStepsAndUnlinkedSibling(t *testing.T) {
+	d := compileAnnotated(t, `vars: {d2-config: {animate-interval: 1000ms; animate-duration: 400ms}}
+a: Portal {link: layers.detail}
+annotation: Root caption.
+layers: {
+  detail: {
+    x -> y
+    x.annotation: Detail base mark
+    annotation: Detail base caption.
+    steps: {
+      1: {
+        y.annotation: Step mark
+        y -> z -> w
+        annotation: Detail step caption.
+      }
+    }
+  }
+  unlinked: {
+    u -> v
+    u.annotation: Unlinked layer mark
+  }
+}
+`)
+	detail, unlinked := d.Layers[0], d.Layers[1]
+	step1 := detail.Steps[0]
+	if len(detail.TweenFrames) != 0 {
+		t.Fatalf("linked detail layer got %d entrance tween frames, want 0", len(detail.TweenFrames))
+	}
+	if len(step1.TweenFrames) == 0 {
+		t.Fatal("annotated step inside linked layer lost its annotation tween frames")
+	}
+	if len(unlinked.TweenFrames) == 0 {
+		t.Fatal("unlinked sibling layer lost its annotation draw-in frames")
+	}
+	// Detail and its step share one caption anchor and one canvas, separate from root.
+	if detail.Root.Annotation.Anchor == nil || step1.Root.Annotation.Anchor == nil || *detail.Root.Annotation.Anchor != *step1.Root.Annotation.Anchor {
+		t.Fatalf("detail and step1 captions did not share an anchor: %v vs %v", detail.Root.Annotation.Anchor, step1.Root.Annotation.Anchor)
+	}
+	if detail.Canvas == nil || step1.Canvas == nil || *detail.Canvas != *step1.Canvas {
+		t.Fatalf("detail and step1 did not share a canvas: %+v vs %+v", detail.Canvas, step1.Canvas)
+	}
+	if d.Canvas != nil && *d.Canvas == *detail.Canvas {
+		t.Fatalf("root canvas %+v should remain independent of detail canvas %+v", d.Canvas, detail.Canvas)
+	}
+}
+
+func TestAnnotationsWithPortalOnStep(t *testing.T) {
+	// A step that declares its own linked child layer keeps its incoming step
+	// annotation draw-in while the child layer zooms in cleanly.
+	d := compileAnnotated(t, `vars: {d2-config: {animate-interval: 1000ms; animate-duration: 400ms}}
+a -> b
+steps: {
+  1: {
+    a.link: layers.detail
+    a.annotation: Follow portal
+    layers: {
+      detail: {
+        x -> y
+        x.annotation: Inside detail
+      }
+    }
+  }
+}
+`)
+	step1 := d.Steps[0]
+	if len(step1.TweenFrames) == 0 {
+		t.Fatal("root step lost its annotation tween frames")
+	}
+	if len(step1.Layers[0].TweenFrames) != 0 {
+		t.Fatalf("layer linked from a step got %d entrance tween frames, want 0", len(step1.Layers[0].TweenFrames))
+	}
+
+	// When a root-level layer precedes a step that links to it, both the layer
+	// (click destination) and the step (outward zoom target from that layer)
+	// stay free of entrance frames so camera zooms run in both directions.
+	d2 := compileAnnotated(t, `vars: {d2-config: {animate-interval: 1000ms; animate-duration: 400ms}}
+a -> b
+steps: {
+  1: {
+    a.link: _.layers.detail
+    a.annotation: Follow portal
+  }
+}
+layers: {
+  detail: {
+    x -> y
+    x.annotation: Inside detail
+  }
+}
+`)
+	if len(d2.Layers[0].TweenFrames) != 0 {
+		t.Fatalf("root layer linked from step got %d entrance tween frames, want 0", len(d2.Layers[0].TweenFrames))
+	}
+	if len(d2.Steps[0].TweenFrames) != 0 {
+		t.Fatalf("step reached via outward zoom from layer got %d entrance tween frames, want 0", len(d2.Steps[0].TweenFrames))
 	}
 }
