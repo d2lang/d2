@@ -111,6 +111,9 @@ func mergeMap(m, overlay *Map, indexed bool, site *spreadSite, at int) {
 		}
 		m.sequenceDeletes = combineSequenceDeletions(m.sequenceDeletes, overlay.sequenceDeletes, occurrence)
 	}
+	if overlay.edgePropertyRules != nil {
+		m.mergeEdgeRules(overlay.edgePropertyRules, site)
+	}
 	var spread map[*Field]bool
 	var insert []*Field
 	if site != nil {
@@ -122,7 +125,7 @@ func mergeMap(m, overlay *Map, indexed bool, site *spreadSite, at int) {
 			if indexed {
 				bf = m.getFieldIndexed(of.Name)
 			} else {
-				bf = m.GetField(of.Name)
+				bf = m.getFieldLinear(false, of.Name)
 			}
 		}
 		if bf == nil {

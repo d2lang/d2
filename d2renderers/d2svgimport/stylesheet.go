@@ -14,13 +14,7 @@ type stylesheetRule struct {
 }
 
 func (i *svgImporter) compileStylesheets(root *svgElement) error {
-	stack := []*svgElement{root}
-	for len(stack) != 0 {
-		if err := i.ctx.Err(); err != nil {
-			return err
-		}
-		element := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
+	return i.walkElements(root, func(element, _ *svgElement) error {
 		if element.name == "style" {
 			if err := i.validateStyleElement(element); err != nil {
 				return err
@@ -31,12 +25,8 @@ func (i *svgImporter) compileStylesheets(root *svgElement) error {
 			}
 			i.stylesheetRules = append(i.stylesheetRules, rules...)
 		}
-		for index := len(element.children) - 1; index >= 0; index-- {
-			stack = append(stack, element.children[index])
-		}
-	}
-
-	return nil
+		return nil
+	})
 }
 
 func (i *svgImporter) validateStyleElement(element *svgElement) error {
@@ -109,17 +99,17 @@ func (i *svgImporter) parseStylesheet(input string) ([]stylesheetRule, error) {
 		if err != nil {
 			return nil, err
 		}
-		var classes []string
-		for part := range strings.SplitSeq(selector, ",") {
-			part, err = trimSVGSpace(i.ctx, part)
+		if fields := strings.Fields(selector); len(fields) == 2 && (strings.EqualFold(fields[0], "@keyframes") || strings.EqualFold(fields[0], "@-webkit-keyframes")) {
+			// Keyframes cannot contribute base paint. Count braces outside CSS
+			// strings so skipping them never consumes the following paint rule.
+			offset, err = i.skipKeyframes(input, offset)
 			if err != nil {
 				return nil, err
 			}
-			class, err := i.simpleClassSelector(part)
-			if err != nil {
-				return nil, err
-			}
-			classes = append(classes, class)
+			continue
+		}
+		if strings.HasPrefix(selector, "@") {
+			return nil, i.errorf("CSS at-rules in <style> are unsupported")
 		}
 		offset++
 		declarationStart := offset
@@ -141,11 +131,72 @@ func (i *svgImporter) parseStylesheet(input string) ([]stylesheetRule, error) {
 		if err != nil {
 			return nil, err
 		}
+		if len(declarations) == 0 && !strings.HasPrefix(selector, "@") {
+			offset++
+			continue
+		}
+		var classes []string
+		for part := range strings.SplitSeq(selector, ",") {
+			part, err = trimSVGSpace(i.ctx, part)
+			if err != nil {
+				return nil, err
+			}
+			class, err := i.simpleClassSelector(part)
+			if err != nil {
+				return nil, err
+			}
+			classes = append(classes, class)
+		}
 		rules = append(rules, stylesheetRule{classes: classes, declarations: declarations})
 		offset++
 	}
 }
 
+func (i *svgImporter) skipKeyframes(input string, offset int) (int, error) {
+	depth := 0
+	var quote byte
+	for ; offset < len(input); offset++ {
+		if offset%4096 == 0 {
+			if err := i.ctx.Err(); err != nil {
+				return 0, err
+			}
+		}
+		c := input[offset]
+		if c == '\\' {
+			offset++
+			continue
+		}
+		if quote != 0 {
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '\'', '"':
+			quote = c
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return offset + 1, nil
+			}
+		}
+	}
+	return 0, i.errorf("unterminated CSS keyframes")
+}
+
+// Animation declarations affect playback only. Other unsupported CSS must
+// still produce an error rather than silently losing visible poster paint.
+func isAnimationProperty(name string) bool {
+	name = strings.TrimPrefix(name, "-webkit-")
+	switch name {
+	case "animation", "animation-name", "animation-duration", "animation-timing-function", "animation-delay", "animation-iteration-count", "animation-direction", "animation-fill-mode", "animation-play-state", "animation-composition", "animation-timeline", "animation-range", "animation-range-start", "animation-range-end":
+		return true
+	}
+	return false
+}
 func skipStylesheetSpace(ctx context.Context, input string, offset int) (int, error) {
 	for offset < len(input) && isSVGListSpace(input[offset]) {
 		offset++
@@ -247,6 +298,9 @@ func (i *svgImporter) stylesheetDeclarations(input string) (map[string]string, e
 		property = strings.ToLower(property)
 		if !validCSSPropertyName(property) || value == "" {
 			return nil, i.errorf("malformed stylesheet declaration")
+		}
+		if isAnimationProperty(property) {
+			continue
 		}
 		if _, supported := presentationProperties[property]; !supported {
 			return nil, i.errorf("unsupported stylesheet property %q", property)

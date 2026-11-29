@@ -39,22 +39,23 @@ type CompileRequest struct {
 }
 
 type RenderOptions struct {
-	Pad                *int64                   `json:"pad"`
-	Sketch             *bool                    `json:"sketch"`
-	Isometric          *bool                    `json:"isometric"`
-	Center             *bool                    `json:"center"`
-	ThemeID            *int64                   `json:"themeID"`
-	DarkThemeID        *int64                   `json:"darkThemeID"`
-	ThemeOverrides     *d2target.ThemeOverrides `json:"themeOverrides"`
-	DarkThemeOverrides *d2target.ThemeOverrides `json:"darkThemeOverrides"`
-	Scale              *float64                 `json:"scale"`
-	ForceAppendix      *bool                    `json:"forceAppendix"`
-	Target             *string                  `json:"target"`
-	AnimateInterval    *int64                   `json:"animateInterval"`
-	Salt               *string                  `json:"salt"`
-	NoXMLTag           *bool                    `json:"noXMLTag"`
-	ASCII              *bool                    `json:"ascii"`
-	ASCIIMode          *string                  `json:"asciiMode"`
+	Pad                  *int64                   `json:"pad"`
+	Sketch               *bool                    `json:"sketch"`
+	Center               *bool                    `json:"center"`
+	ThemeID              *int64                   `json:"themeID"`
+	DarkThemeID          *int64                   `json:"darkThemeID"`
+	ThemeOverrides       *d2target.ThemeOverrides `json:"themeOverrides"`
+	DarkThemeOverrides   *d2target.ThemeOverrides `json:"darkThemeOverrides"`
+	Scale                *float64                 `json:"scale"`
+	ForceAppendix        *bool                    `json:"forceAppendix"`
+	Target               *string                  `json:"target"`
+	AnimateInterval      *int64                   `json:"animateInterval"`
+	AnimateProgress      *bool                    `json:"animateProgress"`
+	AnimateProgressColor string                   `json:"animateProgressColor,omitempty"`
+	Salt                 *string                  `json:"salt"`
+	NoXMLTag             *bool                    `json:"noXMLTag"`
+	ASCII                *bool                    `json:"ascii"`
+	ASCIIMode            *string                  `json:"asciiMode"`
 }
 
 type CompileOptions struct {
@@ -80,6 +81,21 @@ type CompletionResponse struct {
 }
 
 type RenderRequest struct {
+	fonts   *customFonts
 	Diagram *d2target.Diagram `json:"diagram"`
 	Opts    *RenderOptions    `json:"options"`
+}
+
+// compiledDiagram carries the source font faces once at the root of the WASM
+// response. The underlying target and its SVG hash contain only the family name.
+type compiledDiagram struct {
+	d2target.Diagram
+	CustomFonts *customFonts `json:"customFonts,omitempty"`
+}
+
+type customFonts struct {
+	Regular  []byte `json:"regular,omitempty"`
+	Italic   []byte `json:"italic,omitempty"`
+	Bold     []byte `json:"bold,omitempty"`
+	Semibold []byte `json:"semibold,omitempty"`
 }

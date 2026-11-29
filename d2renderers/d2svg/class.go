@@ -82,7 +82,7 @@ func classRow(writer *objectWriter, shape d2target.Shape, box *geo.Box, prefix, 
 
 }
 
-func drawClass(writer *objectWriter, diagramHash string, targetShape d2target.Shape, inlineTheme *d2themes.Theme) {
+func drawClass(writer *objectWriter, diagramHash string, targetShape d2target.Shape, border d2target.ShapeBorder, inlineTheme *d2themes.Theme, defined map[string]struct{}) {
 	el := d2themes.NewThemableElement("rect", inlineTheme)
 	el.X = float64(targetShape.Pos.X)
 	el.Y = float64(targetShape.Pos.Y)
@@ -95,7 +95,7 @@ func drawClass(writer *objectWriter, diagramHash string, targetShape d2target.Sh
 		el.Rx = float64(targetShape.BorderRadius)
 		el.Ry = float64(targetShape.BorderRadius)
 	}
-	writer.element(el)
+	writer.borderedShape(el, border, &targetShape, diagramHash, inlineTheme)
 
 	box := geo.NewBox(
 		geo.NewPoint(float64(targetShape.Pos.X), float64(targetShape.Pos.Y)),
@@ -114,19 +114,20 @@ func drawClass(writer *objectWriter, diagramHash string, targetShape d2target.Sh
 		rowBox.TopLeft.Y += rowHeight
 	}
 
-	lineEl := d2themes.NewThemableElement("line", inlineTheme)
+	if !shareableSVGClasses(targetShape.Classes) || !d2themes.BorderCoversDivider(&targetShape, rowBox.TopLeft.Y, 1, writer.sharedStrokeThemes...) {
+		lineEl := d2themes.NewThemableElement("line", inlineTheme)
 
-	if targetShape.BorderRadius != 0 && len(targetShape.Methods) == 0 {
-		lineEl.X1, lineEl.Y1 = rowBox.TopLeft.X+float64(targetShape.BorderRadius), rowBox.TopLeft.Y
-		lineEl.X2, lineEl.Y2 = rowBox.TopLeft.X+rowBox.Width-float64(targetShape.BorderRadius), rowBox.TopLeft.Y
-	} else {
-		lineEl.X1, lineEl.Y1 = rowBox.TopLeft.X, rowBox.TopLeft.Y
-		lineEl.X2, lineEl.Y2 = rowBox.TopLeft.X+rowBox.Width, rowBox.TopLeft.Y
+		var inset float64
+		if len(targetShape.Methods) == 0 {
+			inset = d2themes.ClampBorderRadius(float64(targetShape.BorderRadius), box.Width, box.Height)
+		}
+		lineEl.X1, lineEl.Y1 = rowBox.TopLeft.X+inset, rowBox.TopLeft.Y
+		lineEl.X2, lineEl.Y2 = rowBox.TopLeft.X+rowBox.Width-inset, rowBox.TopLeft.Y
+
+		lineEl.Stroke = paintInBox(writer, defined, targetShape.Fill, box.TopLeft.X, box.TopLeft.Y, targetShape.Width, targetShape.Height)
+		lineEl.Style = "stroke-width:1"
+		writer.element(lineEl)
 	}
-
-	lineEl.Stroke = targetShape.Fill
-	lineEl.Style = "stroke-width:1"
-	writer.element(lineEl)
 
 	for _, m := range targetShape.Methods {
 		classRow(writer, targetShape, rowBox, m.VisibilityToken(), m.Name, m.Return, float64(targetShape.FontSize), m.Underline, inlineTheme)

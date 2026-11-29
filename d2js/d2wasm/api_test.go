@@ -3,6 +3,7 @@
 package d2wasm
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -55,6 +56,44 @@ func TestRenderAnimationDefaultsMissingPadding(t *testing.T) {
 	}
 }
 
+func TestCodeFontColorRoundTrip(t *testing.T) {
+	const source = "example: |go\n  var x = 1\n| {style.font-color: red}"
+	result, err := Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	diagram := result.(CompileResponse).Diagram
+	if !diagram.Shapes[0].CodeFontColor {
+		t.Fatal("compiled code label lost its explicit font color")
+	}
+	rendered, err := Render(wasmJSONArgument(t, RenderRequest{Diagram: &diagram}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rendered.([]byte)), `class="text-mono" x="0" y="1em" fill="red"`) {
+		t.Fatal("round-tripped code label lost the red paint")
+	}
+}
+
+func TestRenderEmbeddedAnimatedSVGPoster(t *testing.T) {
+	const icon = `<svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"><animate attributeName="opacity" values="1;0;1" dur="1s"/></rect></svg>`
+	uri := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(icon))
+	source := "badge: {shape: image; icon: " + strconv.Quote(uri) + "}"
+	compiled, err := Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := compiled.(CompileResponse)
+	rendered, err := Render(wasmJSONArgument(t, RenderRequest{Diagram: &result.Diagram, Opts: &result.RenderOptions}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svg := string(rendered.([]byte))
+	if !strings.Contains(svg, uri) || !strings.Contains(svg, `<g data-d2-moving=""`) || !strings.Contains(svg, `<g data-d2-still=""`) {
+		t.Fatal("D2.js render lost the original icon or its reduced-motion poster")
+	}
+}
+
 func TestSourceAnimateInterval(t *testing.T) {
 	const source = "vars: {d2-config: {animate-interval: 800ms}}\nroot\nsteps: {next: {second}}"
 	for _, tc := range []struct {
@@ -89,14 +128,32 @@ func TestSourceAnimateInterval(t *testing.T) {
 				t.Fatal(err)
 			}
 			svg := string(out.([]byte))
+			if got := strings.Contains(svg, `class="d2-progress-`); got != (tc.want > 0) {
+				t.Fatalf("progress present = %t with %dms effective interval", got, tc.want)
+			}
 			if tc.want == 0 {
 				if strings.Contains(svg, "d2Transition-") {
 					t.Fatal("expected static SVG with an explicit zero interval")
 				}
-			} else if !strings.Contains(svg, fmt.Sprintf(" %dms infinite", 2*tc.want)) || !strings.Contains(svg, ">second</text>") {
+			} else if !strings.Contains(svg, fmt.Sprintf(" %dms steps(1,end) infinite", 2*tc.want)) || !strings.Contains(svg, ">second</text>") {
 				t.Fatalf("expected two animated boards displayed for %dms each", tc.want)
 			}
 		})
+	}
+}
+
+func TestNegativeAnimateInterval(t *testing.T) {
+	opts := RenderOptions{AnimateInterval: go2.Pointer(int64(-1))}
+	compile := wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": "a"}, Opts: &CompileOptions{RenderOptions: opts}})
+	for _, run := range []func([]js.Value) (interface{}, error){Compile, RenderSVG} {
+		_, err := run(compile)
+		if e, ok := err.(*WASMError); !ok || e.Code != 400 || !strings.Contains(e.Message, "animateInterval") {
+			t.Fatalf("negative interval: %v", err)
+		}
+	}
+	response := invokeRenderRequest(t, RenderRequest{Diagram: d2target.NewDiagram(), Opts: &opts})
+	if response.Error == nil || response.Error.Code != 400 || !strings.Contains(response.Error.Message, "animateInterval") {
+		t.Fatalf("negative interval at render: %#v", response.Error)
 	}
 }
 
@@ -223,8 +280,32 @@ steps: {drain: {vars: {charge: 0%}}}`
 	}
 }
 
+func TestRenderScenarioSubtreeAndEndpoint(t *testing.T) {
+	source := `vars: {charge: 100%; d2-config: {animate-interval: 200ms; animate-duration: 32ms}}
+bar: "${charge}"
+scenarios: {empty: {vars.charge: 0%}; half: {vars.charge: 50%}}`
+	compiled, err := Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	diagram := compiled.(CompileResponse).Diagram
+	for _, tc := range []struct {
+		target   string
+		animated bool
+	}{{"scenarios.half.*", true}, {"scenarios.half", false}} {
+		out, err := Render(wasmJSONArgument(t, RenderRequest{Diagram: &diagram, Opts: &RenderOptions{Target: &tc.target}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		svg := string(out.([]byte))
+		if !strings.Contains(svg, ">50%</text>") || strings.Contains(svg, ">25%</text>") != tc.animated || strings.Contains(svg, ">100%</text>") {
+			t.Errorf("target %s rendered the wrong scenario transition", tc.target)
+		}
+	}
+}
+
 func TestRenderSketchAnimationAfterCompile(t *testing.T) {
-	const source = `vars: {d2-config: {animate-duration: 120ms; animate-interval: 200ms}}
+	const source = `vars: {d2-config: {animate-duration: 50ms; animate-interval: 200ms}}
 replica: Replica {style.fill: white}
 layers: {
   restore: {
@@ -279,7 +360,7 @@ layers: {
 }
 
 func TestRenderSVGAnimateDuration(t *testing.T) {
-	const source = `vars: {d2-config: {animate-duration: 80ms; animate-interval: 100ms}; charge: 100%}
+	const source = `vars: {d2-config: {animate-duration: 100ms; animate-interval: 100ms}; charge: 100%}
 bar: "${charge}"
 steps: {empty: {vars: {charge: 0%}}}`
 	for _, tc := range []struct {
@@ -290,7 +371,7 @@ steps: {empty: {vars: {charge: 0%}}}`
 	}{
 		{"source", nil, "200ms steps(1,end) infinite", true},
 		{"longer override", go2.Pointer(int64(160)), "260ms steps(1,end) infinite", true},
-		{"zero override", go2.Pointer(int64(0)), "200ms infinite", false},
+		{"zero override", go2.Pointer(int64(0)), "200ms steps(1,end) infinite", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := RenderSVG(wasmJSONArgument(t, CompileRequest{
@@ -489,5 +570,41 @@ func assertSingleWASMWarning(t *testing.T, warnings []string, want string) {
 	}
 	if warnings[0] != want {
 		t.Fatalf("warning = %q, want %q", warnings[0], want)
+	}
+}
+
+func wasmJSONArgument(t *testing.T, value any) []js.Value {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return []js.Value{js.ValueOf(string(encoded))}
+}
+
+func TestLayerZoomInSelectedSubtree(t *testing.T) {
+	const source = `vars: {d2-config: {animate-interval: 2s; animate-duration: 1s}}
+layers: {
+  "west.coast": {
+    api.link: layers.api
+    layers.api: {auth}
+  }
+}`
+	compiled, err := Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	diagram := compiled.(CompileResponse).Diagram
+	target := `"west.coast".*`
+	out, err := Render(wasmJSONArgument(t, RenderRequest{Diagram: &diagram, Opts: &RenderOptions{Target: &target}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svg := string(out.([]byte))
+	if !strings.Contains(svg, `href="#d2-layer-link-`) {
+		t.Fatal("selected subtree is missing its clickable layer link")
+	}
+	if !strings.Contains(svg, "@keyframes d2Transition-") || !strings.Contains(svg, "4000ms") {
+		t.Fatal("selected subtree should cycle through both two-second boards")
 	}
 }

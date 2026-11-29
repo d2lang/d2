@@ -180,7 +180,7 @@ func TestSequenceV2Invalid(t *testing.T) {
 		{`a.shape: edge-group`, "edge-group must be inside"},
 		{`shape: actor-group`, "actor-group must be inside"},
 		{`a.shape: actor`, "shape actor must be a descendant"},
-		{`seq: {shape: sequence-diagram; a}; seq.a -> outside`, "same diagram"},
+		{`seq: {shape: sequence-diagram; a}; seq.a -> outside`, "cannot route seq.a -> outside across a sequence-diagram boundary"},
 	} {
 		t.Run(tt.source, func(t *testing.T) {
 			_, _, err := d2compiler.Compile("sequence.d2", strings.NewReader(tt.source), nil)

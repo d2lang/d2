@@ -516,7 +516,7 @@
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(table -- )[1]",
@@ -556,7 +556,7 @@
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(service -- )[0]",
@@ -596,7 +596,7 @@
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(service -- )[1]",
@@ -636,7 +636,7 @@
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {

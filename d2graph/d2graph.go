@@ -41,6 +41,8 @@ type Graph struct {
 	FS     fs.FS  `json:"-"`
 	Parent *Graph `json:"-"`
 	Name   string `json:"name"`
+	// BoardRange locates the board declaration in source, including dotted keys and imports.
+	BoardRange d2ast.Range `json:"-"`
 	// IsFolderOnly indicates a board or scenario itself makes no modifications from its
 	// base. Folder only boards do not have a render and are used purely for organizing
 	// the board tree.
@@ -183,9 +185,11 @@ type RouteEdges func(context.Context, *Graph, []*Edge) error
 type Scalar struct {
 	Value  string     `json:"value"`
 	MapKey *d2ast.Key `json:"-"`
-	// TweenOffset retains subpixel paint for a sampled stroke width while
-	// keeping Value integral for geometry and layout.
+	// TweenOffset retains subpixel paint and pin positions while keeping Value
+	// integral for measurement and layout.
 	TweenOffset float64 `json:"tweenOffset,omitempty"`
+	// TweenedPin is also true when an interpolated pin lands on a whole pixel.
+	TweenedPin bool `json:"tweenedPin,omitempty"`
 }
 
 // TODO maybe rename to Shape
@@ -203,10 +207,12 @@ type Object struct {
 	Map        *d2ast.Map  `json:"-"`
 	References []Reference `json:"references,omitempty"`
 
-	*geo.Box      `json:"box,omitempty"`
-	LabelPosition *string `json:"labelPosition,omitempty"`
-	LabelFill     *Scalar `json:"labelFill,omitempty"`
-	IconPosition  *string `json:"iconPosition,omitempty"`
+	*geo.Box `json:"box,omitempty"`
+	// MotionOffset is set by a layout that honored an interpolated pin.
+	MotionOffset  *geo.Point `json:"motionOffset,omitempty"`
+	LabelPosition *string    `json:"labelPosition,omitempty"`
+	LabelFill     *Scalar    `json:"labelFill,omitempty"`
+	IconPosition  *string    `json:"iconPosition,omitempty"`
 
 	ContentAspectRatio *float64 `json:"contentAspectRatio,omitempty"`
 	ELKLayerConstraint string   `json:"elkLayerConstraint,omitempty"`
@@ -262,6 +268,9 @@ type Attributes struct {
 	IconStyle Style    `json:"iconStyle"`
 	Tooltip   *Scalar  `json:"tooltip,omitempty"`
 	Link      *Scalar  `json:"link,omitempty"`
+	// Annotation is drawn over the object for the length of its board. On a
+	// board's root it is the board's caption.
+	Annotation *Annotation `json:"annotation,omitempty"`
 
 	WidthAttr  *Scalar `json:"width,omitempty"`
 	HeightAttr *Scalar `json:"height,omitempty"`
@@ -296,6 +305,37 @@ type Attributes struct {
 	Classes []string `json:"classes,omitempty"`
 }
 
+// Annotation is a mark and a short Markdown note that point at one object or
+// connection. It takes no part in layout.
+type Annotation struct {
+	Label           Scalar                  `json:"label"`
+	LabelDimensions d2target.TextDimensions `json:"labelDimensions"`
+	// Shape is the mark. Unset, the renderer picks one that suits the target.
+	Shape *Scalar `json:"shape,omitempty"`
+	// Position is the side of the target the note sits on. Unset, the renderer
+	// picks the side with the most room.
+	Position *Scalar `json:"position,omitempty"`
+	Stroke   *Scalar `json:"stroke,omitempty"`
+	// FontColor colors the text alone. Unset, the text is written in the pen.
+	FontColor *Scalar `json:"fontColor,omitempty"`
+	// Group names the class or glob that gave the shape a lasso. Shapes with
+	// the same group share one loop. Empty, the lasso holds this shape alone.
+	Group string `json:"group,omitempty"`
+	// Cues are the objects a board's caption links to, by absolute ID, in the
+	// order the caption names them. Text is that caption as painted, with each
+	// cue link replaced by emphasis.
+	Cues []string `json:"cues,omitempty"`
+	Text string   `json:"text,omitempty"`
+}
+
+// Markdown returns the text the annotation paints.
+func (a *Annotation) Markdown() string {
+	if a.Text != "" {
+		return a.Text
+	}
+	return a.Label.Value
+}
+
 // ApplyTextTransform will alter the `Label.Value` of the current object based
 // on the specification of the `text-transform` styling option. This function
 // has side-effects!
@@ -313,6 +353,27 @@ func (a *Attributes) ApplyTextTransform() {
 	if a.Style.TextTransform != nil && a.Style.TextTransform.Value == "capitalize" {
 		a.Label.Value = cases.Title(language.Und).String(a.Label.Value)
 	}
+}
+
+// Arrowheads returns the markers at the authored source and destination.
+func (e *Edge) Arrowheads() (d2target.Arrowhead, d2target.Arrowhead) {
+	marker := func(enabled bool, attrs *Attributes) d2target.Arrowhead {
+		if !enabled {
+			return d2target.NoArrowhead
+		}
+		if attrs == nil {
+			return d2target.DefaultArrowhead
+		}
+		return attrs.ToArrowhead()
+	}
+	return marker(e.SrcArrow, e.SrcArrowhead), marker(e.DstArrow, e.DstArrowhead)
+}
+
+// EndpointStrokeWidths includes the subpixel width of tweened shapes.
+func (e *Edge) EndpointStrokeWidths() (float64, float64) {
+	src, srcOffset := e.Src.StrokeWidth()
+	dst, dstOffset := e.Dst.StrokeWidth()
+	return float64(src) + srcOffset, float64(dst) + dstOffset
 }
 
 func (a *Attributes) ToArrowhead() d2target.Arrowhead {
@@ -675,6 +736,18 @@ func (obj *Object) GetFill() string {
 	return color.N7
 }
 
+// StrokeWidth gives the rendered whole and subpixel parts of a shape stroke.
+func (obj *Object) StrokeWidth() (int, float64) {
+	if stroke := obj.Style.StrokeWidth; stroke != nil {
+		width, _ := strconv.Atoi(stroke.Value)
+		return width, stroke.TweenOffset
+	}
+	if obj.IsSequenceDiagram() || obj.IsSequenceDiagramGroup() {
+		return 0, 0
+	}
+	return d2target.DEFAULT_SHAPE_STROKE_WIDTH, 0
+}
+
 func (obj *Object) GetStroke(dashGapSize interface{}) string {
 	shape := obj.Shape.Value
 	if strings.EqualFold(shape, d2target.ShapeCode) ||
@@ -789,8 +862,20 @@ func (obj *Object) Text() *d2target.MText {
 	}
 }
 
-func (obj *Object) newObject(ids d2ast.String) *Object {
-	id := d2format.FormatKeyPath([]d2ast.String{ids})
+func objectID(name d2ast.String) string {
+	id := d2format.FormatKeyPath([]d2ast.String{name})
+	// Formatting an unquoted key folds reserved words. A quoted object keeps
+	// its spelling, while IDs containing syntax still need their usual escapes.
+	value := name.ScalarString()
+	if !name.IsUnquoted() && id != value {
+		if _, reserved := d2ast.ReservedKeywords[id]; reserved && id == strings.ToLower(value) {
+			return value
+		}
+	}
+	return id
+}
+
+func (obj *Object) newObject(id string) *Object {
 	idval := id
 	k, _ := d2parser.ParseKey(id)
 	if k != nil && len(k.Path) > 0 {
@@ -822,12 +907,17 @@ func (obj *Object) newObject(ids d2ast.String) *Object {
 }
 
 func (obj *Object) HasChild(ids []string) (*Object, bool) {
+	return obj.hasChild(ids, false)
+}
+
+func (obj *Object) hasChild(ids []string, near bool) (*Object, bool) {
 	if len(ids) == 0 {
 		return obj, true
 	}
 	if len(ids) == 1 && ids[0] != "style" {
-		_, ok := d2ast.ReservedKeywords[ids[0]]
-		if ok {
+		_, reserved := d2ast.ReservedKeywords[ids[0]]
+		_, board := d2ast.BoardKeywords[ids[0]]
+		if reserved && (!board || obj.Parent == nil || (near && obj.Children[ids[0]] == nil)) {
 			return obj, true
 		}
 	}
@@ -836,12 +926,21 @@ func (obj *Object) HasChild(ids []string) (*Object, bool) {
 	ids = ids[1:]
 
 	child, ok := obj.Children[strings.ToLower(id)]
+	if !ok && len(id) > 1 && id[0] == '"' {
+		// Key preserves quotes when a literal would otherwise name a property.
+		if value, err := strconv.Unquote(id); err == nil {
+			key := strings.ToLower(value)
+			if _, reserved := d2ast.ReservedKeywords[key]; reserved {
+				child, ok = obj.Children[key]
+			}
+		}
+	}
 	if !ok {
 		return nil, false
 	}
 
 	if len(ids) >= 1 {
-		return child.HasChild(ids)
+		return child.hasChild(ids, near)
 	}
 	return child, true
 }
@@ -910,11 +1009,11 @@ func (obj *Object) FindEdges(mk *d2ast.Key) ([]*Edge, bool) {
 	}
 	ae := mk.Edges[0]
 
-	srcObj, srcID, err := ResolveUnderscoreKey(Key(ae.Src), obj)
+	srcObj, srcID, err := ResolveUnderscoreKey(graphKey(ae.Src, false), obj)
 	if err != nil {
 		return nil, false
 	}
-	dstObj, dstID, err := ResolveUnderscoreKey(Key(ae.Dst), obj)
+	dstObj, dstID, err := ResolveUnderscoreKey(graphKey(ae.Dst, false), obj)
 	if err != nil {
 		return nil, false
 	}
@@ -964,6 +1063,9 @@ func (obj *Object) ensureChildEdge(ida []d2ast.String) *Object {
 // EnsureChild grabs the child by ids or creates it if it does not exist including all
 // intermediate nodes.
 func (obj *Object) EnsureChild(ida []d2ast.String) *Object {
+	if len(ida) == 0 {
+		return obj
+	}
 	seq := obj.OuterSequenceDiagram()
 	if seq != nil && !seq.IsSequenceDiagramV2() && len(ida) > 0 {
 		for _, c := range seq.ChildrenArray {
@@ -980,31 +1082,35 @@ func (obj *Object) EnsureChild(ida []d2ast.String) *Object {
 		}
 	}
 
-	if len(ida) == 0 {
-		return obj
-	}
-
-	_, is := d2ast.ReservedKeywordHolders[ida[0].ScalarString()]
-	is = is && ida[0].IsUnquoted()
-	if len(ida) == 1 && !is {
-		_, ok := d2ast.ReservedKeywords[ida[0].ScalarString()]
-		ok = ok && ida[0].IsUnquoted()
-		if ok {
+	id := ida[0]
+	keyword := d2ast.Keyword(id)
+	_, board := d2ast.BoardKeywords[keyword]
+	literalBoardName := board && obj.Parent != nil
+	if len(ida) == 1 && keyword != "" && !literalBoardName {
+		if _, holder := d2ast.ReservedKeywordHolders[keyword]; !holder {
 			return obj
 		}
 	}
 
-	id := ida[0]
 	ida = ida[1:]
 
 	if id.ScalarString() == "_" && id.IsUnquoted() {
 		return obj.Parent.EnsureChild(ida)
 	}
 
-	head := d2format.FormatKeyPath([]d2ast.String{id})
+	head := objectID(id)
+	if literalBoardName {
+		head = id.ScalarString()
+	}
+	if obj.Children == nil {
+		// A compiled class or sql_table: its children became its fields and
+		// methods or columns (compileClass, compileSQLTable), so a path into
+		// it ends at it.
+		return obj
+	}
 	child, ok := obj.Children[strings.ToLower(head)]
 	if !ok {
-		child = obj.newObject(id)
+		child = obj.newObject(head)
 	}
 
 	if len(ida) >= 1 {
@@ -1049,19 +1155,21 @@ func (obj *Object) GetLabelSize(mtexts []*d2target.MText, ruler *textmeasure.Rul
 				return nil, err
 			}
 			dims = d2target.NewTextDimensions(width, height)
-		} else if obj.Language == "markdown" && shapeType != d2target.ShapeCode {
+		} else if obj.Language != "" && obj.Language != "markdown" && shapeType == d2target.ShapePage && obj.OuterSequenceDiagram().IsSequenceDiagramV2() && obj.IsSequenceDiagramNote() {
+			dims = GetTextDimensionsWithMono(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily)
+			if dims != nil {
+				// A code snippet inside a v2 note has a half-em inset on each side.
+				insets := obj.Text().FontSize
+				dims = d2target.NewTextDimensions(dims.Width+insets, dims.Height+insets)
+			}
+		} else if obj.Language != "" && shapeType != d2target.ShapeCode {
 			var err error
 			dims, err = getMarkdownDimensions(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily)
 			if err != nil {
 				return nil, err
 			}
 		} else {
-			dims = GetTextDimensionsWithMono(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily)
-			if dims != nil && obj.Language != "" && shapeType != d2target.ShapeCode {
-				// Embedded code uses the same half-em inset as a code shape.
-				insets := obj.Text().FontSize
-				dims = d2target.NewTextDimensions(dims.Width+insets, dims.Height+insets)
-			}
+			dims = GetTextDimensions(mtexts, ruler, obj.Text(), fontFamily)
 		}
 	}
 
@@ -1292,18 +1400,25 @@ func (obj *Object) OuterNearContainer() *Object {
 	return nil
 }
 
+// NearTarget resolves an object-relative near placement. Historically an absent
+// unquoted board name at the end of a near key resolved to its container.
+func (obj *Object) NearTarget() (*Object, bool) {
+	if obj.NearKey == nil {
+		return nil, false
+	}
+	return obj.Graph.Root.hasChild(Key(obj.NearKey), true)
+}
+
 func (obj *Object) IsConstantNear() bool {
 	if obj.NearKey == nil {
 		return false
 	}
-	keyPath := Key(obj.NearKey)
-
 	// interesting if there is a shape with id=top-left, then top-left isn't treated a constant near
-	_, isKey := obj.Graph.Root.HasChild(keyPath)
+	_, isKey := obj.NearTarget()
 	if isKey {
 		return false
 	}
-	_, isConst := d2ast.NearConstants[keyPath[0]]
+	_, isConst := d2ast.NearConstants[Key(obj.NearKey)[0]]
 	return isConst
 }
 
@@ -1318,7 +1433,8 @@ type Edge struct {
 	// before the diagram's edges are sorted by their source locations.
 	SequenceGraphOrder int `json:"-"`
 
-	Index int `json:"index"`
+	IconShape *Scalar `json:"iconShape,omitempty"`
+	Index     int     `json:"index"`
 
 	SrcTableColumnIndex *int `json:"srcTableColumnIndex,omitempty"`
 	DstTableColumnIndex *int `json:"dstTableColumnIndex,omitempty"`
@@ -1499,9 +1615,19 @@ func appendAbsIDArray(ids []string, obj *Object) []string {
 
 func (obj *Object) Connect(srcID, dstID []d2ast.String, srcArrow, dstArrow bool, label string) (*Edge, error) {
 	for _, id := range [][]d2ast.String{srcID, dstID} {
-		for _, p := range id {
-			if _, ok := d2ast.ReservedKeywords[p.ScalarString()]; ok && p.IsUnquoted() {
-				return nil, errors.New("cannot connect to reserved keyword")
+		scope := obj
+		for len(id) > 0 && id[0].IsUnquoted() && id[0].ScalarString() == "_" {
+			scope = scope.Parent
+			if scope == nil {
+				return nil, errors.New("invalid underscore: no parent")
+			}
+			id = id[1:]
+		}
+		for i, p := range id {
+			if keyword := d2ast.Keyword(p); keyword != "" {
+				if _, board := d2ast.BoardKeywords[keyword]; !board || (scope.Parent == nil && i == 0) {
+					return nil, errors.New("cannot connect to reserved keyword")
+				}
 			}
 		}
 	}
@@ -1707,6 +1833,8 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		tmp := d2fonts.SourceCodePro
 		fontFamily = &tmp
 	}
+
+	g.setAnnotationDimensions(mtexts, ruler, fontFamily, monoFontFamily)
 
 	for _, obj := range g.Objects {
 		obj.Box = &geo.Box{}
@@ -1934,7 +2062,18 @@ func (g *Graph) Texts() []*d2target.MText {
 			}
 		}
 	}
+	if a := g.Root.Annotation; a != nil && a.Markdown() != "" {
+		texts = appendTextDedup(texts, a.MText(d2target.CaptionFontSize))
+	}
+	for _, obj := range g.Objects {
+		if a := obj.Annotation; a != nil && a.Markdown() != "" {
+			texts = appendTextDedup(texts, a.MText(d2target.AnnotationFontSize))
+		}
+	}
 	for _, edge := range g.Edges {
+		if a := edge.Annotation; a != nil && a.Markdown() != "" {
+			texts = appendTextDedup(texts, a.MText(d2target.AnnotationFontSize))
+		}
 		if edge.SequenceNumber > 0 && edge.Language != "" {
 			texts = appendTextDedup(texts, edge.ordinalText())
 		}
@@ -1970,7 +2109,22 @@ func (g *Graph) Texts() []*d2target.MText {
 }
 
 func Key(k *d2ast.KeyPath) []string {
-	return d2format.KeyPath(k)
+	return graphKey(k, true)
+}
+
+func graphKey(k *d2ast.KeyPath, quoteKeywords bool) []string {
+	var ids []string
+	for _, box := range k.Path {
+		name := box.Unbox()
+		id := objectID(name)
+		if quoteKeywords && !name.IsUnquoted() && id == name.ScalarString() {
+			if _, reserved := d2ast.ReservedKeywords[strings.ToLower(id)]; reserved {
+				id = strconv.Quote(id)
+			}
+		}
+		ids = append(ids, id)
+	}
+	return ids
 }
 
 func (g *Graph) GetBoard(name string) *Graph {

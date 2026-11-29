@@ -1,9 +1,25 @@
 package d2ast
 
-import "github.com/d2lang/d2/lib/label"
+import (
+	"strings"
+
+	"github.com/d2lang/d2/lib/label"
+)
 
 // All reserved keywords. See init below.
 var ReservedKeywords map[string]struct{}
+
+// Keyword returns the canonical name of an unquoted reserved key, or the empty
+// string for an ordinary name. ScalarString retains the original spelling.
+func Keyword(s String) string {
+	if s != nil && s.IsUnquoted() {
+		key := strings.ToLower(s.ScalarString())
+		if _, ok := ReservedKeywords[key]; ok {
+			return key
+		}
+	}
+	return ""
+}
 
 // Non Style/Holder keywords.
 var SimpleReservedKeywords = map[string]struct{}{
@@ -12,6 +28,7 @@ var SimpleReservedKeywords = map[string]struct{}{
 	"icon":                 {},
 	"constraint":           {},
 	"tooltip":              {},
+	"annotation":           {},
 	"link":                 {},
 	"near":                 {},
 	"width":                {},
@@ -44,6 +61,7 @@ var CompositeReservedKeywords = map[string]struct{}{
 	"label":            {},
 	"icon":             {},
 	"tooltip":          {},
+	"annotation":       {},
 }
 
 // StyleKeywords are reserved keywords which cannot exist outside of the "style" keyword
@@ -55,6 +73,7 @@ var StyleKeywords = map[string]struct{}{
 	"stroke-width":  {},
 	"stroke-dash":   {},
 	"border-radius": {},
+	"animated":      {},
 
 	// Only for text
 	"font":           {},
@@ -74,8 +93,7 @@ var StyleKeywords = map[string]struct{}{
 	"3d": {},
 
 	// Only for edges
-	"animated": {},
-	"filled":   {},
+	"filled": {},
 }
 
 // TODO maybe autofmt should allow other values, and transform them to conform
@@ -156,6 +174,32 @@ var TooltipPositionsArray = []string{
 }
 var TooltipPositions map[string]struct{}
 
+// AnnotationShapesArray are the marks an annotation can draw over its target.
+// A trace follows a connection's route and a lasso loops round shapes. A
+// cross, a highlight and an arrow can mark either. The rest mark a shape.
+var AnnotationShapesArray = []string{
+	"circle",
+	"box",
+	"underline",
+	"brace",
+	"cross",
+	"trace",
+	"highlight",
+	"arrow",
+	"lasso",
+}
+var AnnotationShapes map[string]struct{}
+
+// AnnotationPositionsArray are the sides of its target an annotation's text
+// can be placed on.
+var AnnotationPositionsArray = []string{
+	"top-center",
+	"center-left",
+	"center-right",
+	"bottom-center",
+}
+var AnnotationPositions map[string]struct{}
+
 var LabelPositionsMapping = map[string]label.Position{
 	"top-left":   label.InsideTopLeft,
 	"top-center": label.InsideTopCenter,
@@ -212,7 +256,8 @@ var FillPatterns = []string{
 
 var TextTransforms = []string{"none", "uppercase", "lowercase", "capitalize"}
 
-// BoardKeywords contains the keywords that create new boards.
+// BoardKeywords contains the keywords that declare boards at a board root.
+// These names identify ordinary shapes inside a container.
 var BoardKeywords = map[string]struct{}{
 	"layers":    {},
 	"scenarios": {},
@@ -250,5 +295,15 @@ func init() {
 	TooltipPositions = make(map[string]struct{}, len(TooltipPositionsArray))
 	for _, k := range TooltipPositionsArray {
 		TooltipPositions[k] = struct{}{}
+	}
+
+	AnnotationShapes = make(map[string]struct{}, len(AnnotationShapesArray))
+	for _, k := range AnnotationShapesArray {
+		AnnotationShapes[k] = struct{}{}
+	}
+
+	AnnotationPositions = make(map[string]struct{}, len(AnnotationPositionsArray))
+	for _, k := range AnnotationPositionsArray {
+		AnnotationPositions[k] = struct{}{}
 	}
 }

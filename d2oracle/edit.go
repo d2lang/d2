@@ -74,7 +74,9 @@ func Create(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 	}
 	if !edge {
 		created, _ := d2parser.ParseKey(newKey)
-		newKey = d2format.Format(sequenceParticipantKey(boardG, created))
+		if shared := sequenceParticipantKey(boardG, created); shared != created {
+			newKey = d2format.Format(&d2ast.Key{Key: shared})
+		}
 	}
 	return g, newKey, nil
 }
@@ -348,6 +350,15 @@ func recompile(g *d2graph.Graph) (*d2graph.Graph, error) {
 	return g2, nil
 }
 
+// Board holders are reserved at the board root and ordinary children of shapes.
+func reservedField(id string, boardRoot bool) bool {
+	if _, board := d2ast.BoardKeywords[strings.ToLower(id)]; board {
+		return boardRoot
+	}
+	_, reserved := d2ast.ReservedKeywords[id]
+	return reserved
+}
+
 // TODO merge flat styles
 func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, tag, value *string) error {
 	if tag != nil {
@@ -422,8 +433,7 @@ func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, 
 	if mk.Key != nil {
 		found := true
 		for _, idel := range d2graph.Key(mk.Key) {
-			_, ok := d2ast.ReservedKeywords[idel]
-			if ok {
+			if reservedField(idel, obj == g.Root) {
 				reserved = true
 				break
 			}
@@ -461,8 +471,8 @@ func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, 
 			}
 		}
 
-		if mk.Key != nil && len(mk.Key.Path) == 2 {
-			boardType := mk.Key.Path[0].Unbox().ScalarString()
+		if obj == g.Root && mk.Key != nil && len(mk.Key.Path) == 2 {
+			boardType := d2ast.Keyword(mk.Key.Path[0].Unbox())
 			if boardType == "layers" || boardType == "scenarios" || boardType == "steps" {
 				boardName := mk.Key.Path[1].Unbox().ScalarString()
 				if strings.ContainsAny(boardName, ".\"") {
@@ -472,7 +482,7 @@ func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, 
 				var containerMap *d2ast.Map
 				for _, n := range scope.Nodes {
 					if n.MapKey != nil && n.MapKey.Key != nil && len(n.MapKey.Key.Path) == 1 &&
-						n.MapKey.Key.Path[0].Unbox().ScalarString() == boardType {
+						d2ast.Keyword(n.MapKey.Key.Path[0].Unbox()) == boardType {
 						containerMap = n.MapKey.Value.Map
 						break
 					}
@@ -562,6 +572,7 @@ func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, 
 			}
 			objK.Primary = objK.Value.ScalarBox()
 			objK.Value = d2ast.MakeValueBox(m2)
+			defer discardUnusedEditMap(objK, m2)
 			scope = m2
 
 			mk.Key.Path = mk.Key.Path[toSkip-1:]
@@ -695,6 +706,7 @@ func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, 
 					Range: d2ast.MakeRange(",1:0:0-1:0:0"),
 				}
 				attrs.Label.MapKey.Value = d2ast.MakeValueBox(edgeMap)
+				defer discardUnusedEditMap(attrs.Label.MapKey, edgeMap)
 				scope = edgeMap
 			}
 		}
@@ -733,6 +745,13 @@ func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, 
 			case "tooltip":
 				if inlined(attrs.Tooltip) {
 					attrs.Tooltip.MapKey.SetScalar(mk.Value.ScalarBox())
+					return nil
+				}
+			case "annotation":
+				// Only the note itself is rewritten in place. A key under it,
+				// such as annotation.shape, is set like any other.
+				if reservedTargetKey == "" && len(mk.Key.Path) == reservedIndex+1 && attrs.Annotation != nil && inlined(&attrs.Annotation.Label) {
+					attrs.Annotation.Label.MapKey.SetScalar(mk.Value.ScalarBox())
 					return nil
 				}
 			case "width":
@@ -1052,13 +1071,26 @@ func pruneEmptyPropertyMaps(field *d2ir.Field, scope *d2ast.Map, levels int) {
 		}
 		for _, ref := range field.References {
 			ctx := ref.Context_
-			if ctx.Key.Value.Map == scope && ctx.Key.Primary.Unbox() == nil {
+			if ctx.Key.Value.Map == scope {
+				if ctx.Key.Primary.Unbox() != nil {
+					discardUnusedEditMap(ctx.Key, scope)
+					return
+				}
 				deleteFromMap(ctx.Scope, ctx.Key)
 				scope = ctx.Scope
 				break
 			}
 		}
 		levels--
+	}
+}
+
+// Setting an inline label can reuse its original key without writing any child
+// into the map allocated for the edit. Keep that key scalar in this case.
+func discardUnusedEditMap(key *d2ast.Key, m *d2ast.Map) {
+	if key.Value.Map == m && len(m.Nodes) == 0 {
+		key.Value = d2ast.MakeValueBox(key.Primary.Unbox())
+		key.Primary = d2ast.ScalarBox{}
 	}
 }
 
@@ -1161,7 +1193,8 @@ func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 	if err != nil {
 		return nil, err
 	}
-	if g != g2 {
+	// A request for an edge property can never mean deleting the edge itself.
+	if g != g2 || mk.EdgeKey != nil {
 		return g2, nil
 	}
 
@@ -1343,8 +1376,7 @@ func hoistRefChildren(g *d2graph.Graph, key *d2ast.KeyPath, ref d2graph.Referenc
 			continue
 		}
 		if n.MapKey.Key != nil {
-			_, ok := d2ast.ReservedKeywords[n.MapKey.Key.Path[0].Unbox().ScalarString()]
-			if ok {
+			if reservedField(d2ast.Keyword(n.MapKey.Key.Path[0].Unbox()), false) {
 				continue
 			}
 		}
@@ -1396,8 +1428,7 @@ func renameConflictsToParent(g *d2graph.Graph, key *d2ast.KeyPath) (*d2graph.Gra
 					continue
 				}
 				if n.MapKey.Key != nil {
-					_, ok := d2ast.ReservedKeywords[n.MapKey.Key.Path[0].Unbox().ScalarString()]
-					if ok {
+					if reservedField(d2ast.Keyword(n.MapKey.Key.Path[0].Unbox()), false) {
 						continue
 					}
 					mapKeys = append(mapKeys, n.MapKey.Key)
@@ -1416,7 +1447,7 @@ func renameConflictsToParent(g *d2graph.Graph, key *d2ast.KeyPath) (*d2graph.Gra
 				absKey.Path = append(absKey.Path, k.Path[0])
 				absKeys = append(absKeys, absKey)
 			}
-		} else if _, ok := d2ast.ReservedKeywords[ref.Key.Path[len(ref.Key.Path)-1].Unbox().ScalarString()]; !ok {
+		} else if !reservedField(d2ast.Keyword(ref.Key.Path[len(ref.Key.Path)-1].Unbox()), false) {
 			absKey, err := d2parser.ParseKey(ref.ScopeObj.AbsID())
 			if err != nil {
 				absKey = &d2ast.KeyPath{}
@@ -1527,12 +1558,13 @@ func deleteReserved(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, mk
 		}
 		targetKey = mk.EdgeKey
 	}
-	_, ok := d2ast.ReservedKeywords[targetKey.Path[len(targetKey.Path)-1].Unbox().ScalarString()]
-	if !ok {
+	last := targetKey.Path[len(targetKey.Path)-1].Unbox()
+	if !reservedField(d2ast.Keyword(last), len(targetKey.Path) == 1) {
 		return g, nil
 	}
 
 	var e *d2graph.Edge
+	var ok bool
 	obj := g.Root
 	if len(boardPath) > 0 {
 		boardG := GetBoardGraph(g, boardPath)
@@ -1555,10 +1587,7 @@ func deleteReserved(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, mk
 		}
 		imported := IsImportedEdge(baseAST, e)
 
-		deleted, err := deleteEdgeField(g, baseAST, e, targetKey.Path[len(targetKey.Path)-1].Unbox().ScalarString())
-		if err != nil {
-			return nil, err
-		}
+		deleted := deleteEdgeField(baseAST, e, targetKey.Path)
 		if !deleted && imported {
 			mk.Value = d2ast.MakeValueBox(&d2ast.Null{})
 			appendMapKey(baseAST, mk)
@@ -1566,43 +1595,14 @@ func deleteReserved(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, mk
 		return recompile(g)
 	}
 
-	isNestedKey := false
 	imported := false
 	parts := d2graph.Key(targetKey)
 	for i, id := range parts {
-		_, ok := d2ast.ReservedKeywords[id]
-		if ok {
-			if id == "style" {
-				isNestedKey = true
-				continue
-			}
-			if id == "label" || id == "icon" {
-				if i < len(parts)-1 {
-					isNestedKey = true
-					continue
-				}
-			}
-			if isNestedKey {
-				deleted, err := deleteObjField(g, baseAST, obj, id)
-				if err != nil {
-					return nil, err
-				}
-				if !deleted && imported {
-					mk.Value = d2ast.MakeValueBox(&d2ast.Null{})
-					appendMapKey(baseAST, mk)
-				}
-				continue
-			}
-
-			if id == "near" ||
-				id == "tooltip" ||
-				id == "icon" ||
-				id == "width" ||
-				id == "height" ||
-				id == "left" ||
-				id == "top" ||
-				id == "link" {
-				deleted, err := deleteObjField(g, baseAST, obj, id)
+		if keyword := d2ast.Keyword(targetKey.Path[i].Unbox()); reservedField(keyword, obj.Parent == nil) {
+			if (i < len(parts)-1 && (keyword == "style" || keyword == "label")) || keyword == "icon" ||
+				keyword == "near" || keyword == "tooltip" || keyword == "annotation" || keyword == "width" || keyword == "height" ||
+				keyword == "left" || keyword == "top" || keyword == "link" {
+				deleted, err := deleteObjField(g, baseAST, obj, targetKey.Path[i:])
 				if err != nil {
 					return nil, err
 				}
@@ -1623,66 +1623,70 @@ func deleteReserved(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, mk
 	return recompile(g)
 }
 
-func deleteMapField(m *d2ast.Map, field string) (deleted bool) {
-	for i := 0; i < len(m.Nodes); i++ {
-		n := m.Nodes[i]
-		if n.MapKey != nil && n.MapKey.Key != nil {
-			if n.MapKey.Key.Path[0].Unbox().ScalarString() == field {
-				deleteFromMap(m, n.MapKey)
-			} else if n.MapKey.Key.Path[0].Unbox().ScalarString() == "style" ||
-				n.MapKey.Key.Path[0].Unbox().ScalarString() == "label" ||
-				n.MapKey.Key.Path[0].Unbox().ScalarString() == "icon" ||
-				n.MapKey.Key.Path[0].Unbox().ScalarString() == "source-arrowhead" ||
-				n.MapKey.Key.Path[0].Unbox().ScalarString() == "target-arrowhead" {
-				if n.MapKey.Value.Map != nil {
-					deleted2 := deleteMapField(n.MapKey.Value.Map, field)
-					if deleted2 {
-						deleted = true
-					}
-					if len(n.MapKey.Value.Map.Nodes) == 0 {
-						deleted2 := deleteFromMap(m, n.MapKey)
-						if deleted2 {
-							deleted = true
-						}
-					}
-				} else if len(n.MapKey.Key.Path) == 2 && n.MapKey.Key.Path[1].Unbox().ScalarString() == field {
-					deleted2 := deleteFromMap(m, n.MapKey)
-					if deleted2 {
-						deleted = true
-					}
-				}
+// Property paths may be split across nested maps and dotted assignments.
+// Only unquoted property names consume a component of the requested path.
+func remainingFieldPath(target, prefix []*d2ast.StringBox) ([]*d2ast.StringBox, bool) {
+	n := min(len(target), len(prefix))
+	for i, part := range prefix[:n] {
+		keyword := d2ast.Keyword(part.Unbox())
+		if keyword == "" || keyword != d2ast.Keyword(target[i].Unbox()) {
+			return nil, false
+		}
+	}
+	return target[n:], true
+}
+
+func deleteMapField(m *d2ast.Map, path []*d2ast.StringBox) (deleted bool) {
+	for i := len(m.Nodes) - 1; i >= 0; i-- {
+		key := m.Nodes[i].MapKey
+		if key == nil || key.Key == nil || len(key.Edges) != 0 {
+			continue
+		}
+		rest, matches := remainingFieldPath(path, key.Key.Path)
+		if !matches {
+			continue
+		}
+		if len(rest) != 0 {
+			child := key.Value.Map
+			if child == nil || !deleteMapField(child, rest) {
+				continue
 			}
+			deleted = true
+			if len(child.Nodes) != 0 || key.Primary.Unbox() != nil {
+				continue
+			}
+		}
+		m.Nodes = append(m.Nodes[:i], m.Nodes[i+1:]...)
+		deleted = true
+	}
+	return deleted
+}
+
+func deleteEdgeField(ast *d2ast.Map, e *d2graph.Edge, path []*d2ast.StringBox) (deleted bool) {
+	for _, ref := range e.References {
+		if len(ref.MapKey.Edges) > 1 || ref.MapKey.Range.Path != ast.Range.Path {
+			continue
+		}
+		rest := path
+		if key := ref.MapKey.EdgeKey; key != nil {
+			var matches bool
+			rest, matches = remainingFieldPath(path, key.Path)
+			if !matches {
+				continue
+			}
+		}
+		if len(rest) == 0 {
+			if deleteFromMap(ref.Scope, ref.MapKey) {
+				deleted = true
+			}
+		} else if m := ref.MapKey.Value.Map; m != nil && deleteMapField(m, rest) {
+			deleted = true
 		}
 	}
 	return deleted
 }
 
-func deleteEdgeField(g *d2graph.Graph, ast *d2ast.Map, e *d2graph.Edge, field string) (deleted bool, _ error) {
-	for _, ref := range e.References {
-		// Edge chains can't have fields
-		if len(ref.MapKey.Edges) > 1 {
-			continue
-		}
-		if ref.MapKey.Range.Path != ast.Range.Path {
-			continue
-		}
-		if ref.MapKey.Value.Map != nil {
-			deleted2 := deleteMapField(ref.MapKey.Value.Map, field)
-			if deleted2 {
-				deleted = true
-			}
-		} else if ref.MapKey.EdgeKey != nil && ref.MapKey.EdgeKey.Path[len(ref.MapKey.EdgeKey.Path)-1].Unbox().ScalarString() == field {
-			// It's always safe to delete, since edge references must coexist with edge definition elsewhere
-			deleted2 := deleteFromMap(ref.Scope, ref.MapKey)
-			if deleted2 {
-				deleted = true
-			}
-		}
-	}
-	return deleted, nil
-}
-
-func deleteObjField(g *d2graph.Graph, ast *d2ast.Map, obj *d2graph.Object, field string) (deleted bool, _ error) {
+func deleteObjField(g *d2graph.Graph, ast *d2ast.Map, obj *d2graph.Object, path []*d2ast.StringBox) (deleted bool, _ error) {
 	objK, err := d2parser.ParseKey(obj.AbsID())
 	if err != nil {
 		return false, err
@@ -1695,17 +1699,16 @@ func deleteObjField(g *d2graph.Graph, ast *d2ast.Map, obj *d2graph.Object, field
 		if ref.Key.Range.Path != ast.Range.Path {
 			continue
 		}
-		if ref.MapKey.Value.Map != nil {
-			deleteMapField(ref.MapKey.Value.Map, field)
-		} else if (len(ref.Key.Path) >= 2 &&
-			ref.Key.Path[len(ref.Key.Path)-1].Unbox().ScalarString() == field &&
-			ref.Key.Path[len(ref.Key.Path)-2].Unbox().ScalarString() == obj.ID) ||
-			(len(ref.Key.Path) >= 3 &&
-				ref.Key.Path[len(ref.Key.Path)-1].Unbox().ScalarString() == field &&
-				(ref.Key.Path[len(ref.Key.Path)-2].Unbox().ScalarString() == "style" ||
-					ref.Key.Path[len(ref.Key.Path)-2].Unbox().ScalarString() == "label" ||
-					ref.Key.Path[len(ref.Key.Path)-2].Unbox().ScalarString() == "icon") &&
-				ref.Key.Path[len(ref.Key.Path)-3].Unbox().ScalarString() == obj.ID) {
+		suffix := ref.Key.Path[ref.KeyPathIndex+1:]
+		rest, matches := remainingFieldPath(path, suffix)
+		if !matches {
+			continue
+		}
+		if len(rest) > 0 {
+			if m := ref.MapKey.Value.Map; m != nil && deleteMapField(m, rest) {
+				deleted = true
+			}
+		} else {
 			tmpNodes := make([]d2ast.MapNodeBox, len(ref.Scope.Nodes))
 			copy(tmpNodes, ref.Scope.Nodes)
 			// If I delete this, will the object still exist?
@@ -1752,7 +1755,7 @@ func deleteObject(g *d2graph.Graph, baseAST *d2ast.Map, key *d2ast.KeyPath, obj 
 			}
 			ref.Key.Path = append(ref.Key.Path[:ref.KeyPathIndex], ref.Key.Path[ref.KeyPathIndex+1:]...)
 			withoutSpecial := go2.Filter(ref.Key.Path, func(x *d2ast.StringBox) bool {
-				_, isReserved := d2ast.ReservedKeywords[x.Unbox().ScalarString()]
+				isReserved := reservedField(d2ast.Keyword(x.Unbox()), false)
 				isSpecial := isReserved || x.Unbox().ScalarString() == "_"
 				return !isSpecial
 			})
@@ -1771,8 +1774,7 @@ func deleteObject(g *d2graph.Graph, baseAST *d2ast.Map, key *d2ast.KeyPath, obj 
 				for i := 0; i < len(ref.MapKey.Value.Map.Nodes); i++ {
 					n := ref.MapKey.Value.Map.Nodes[i]
 					if n.MapKey != nil && n.MapKey.Key != nil {
-						_, ok := d2ast.ReservedKeywords[n.MapKey.Key.Path[0].Unbox().ScalarString()]
-						if ok {
+						if reservedField(d2ast.Keyword(n.MapKey.Key.Path[0].Unbox()), false) {
 							deleteFromMap(ref.MapKey.Value.Map, n.MapKey)
 							i--
 							continue
@@ -1931,8 +1933,7 @@ func Rename(g *d2graph.Graph, boardPath []string, key, newName string) (_ *d2gra
 		mk2.Key = mk.Key
 		mk = mk2
 	} else {
-		_, ok := d2ast.ReservedKeywords[newName]
-		if ok {
+		if reservedField(newName, mk.Key == nil || len(mk.Key.Path) == 1) {
 			return nil, "", fmt.Errorf("cannot rename to reserved keyword: %#v", newName)
 		}
 		if mk.Key != nil {
@@ -1940,14 +1941,19 @@ func Rename(g *d2graph.Graph, boardPath []string, key, newName string) (_ *d2gra
 			if !ok {
 				return nil, "", fmt.Errorf("key does not exist")
 			}
-			// If attempt to name something "x", but "x" already exists, rename it "x 2" instead
-			generatedName, _, err := generateUniqueKey(boardG, newName, obj, nil)
-			if err == nil {
-				newName = generatedName
+			// Resolve conflicts with siblings in the object's own scope.
+			last := len(mk.Key.Path) - 1
+			mk.Key.Path[last] = d2ast.MakeValueBox(d2ast.RawString(newName, true)).StringBox()
+			generated, _, err := generateUniqueKey(boardG, d2format.Format(&d2ast.Key{Key: mk.Key}), obj, nil)
+			if err != nil {
+				return nil, "", err
 			}
+			mk.Key, err = d2parser.ParseKey(generated)
+			if err != nil {
+				return nil, "", err
+			}
+			newName = mk.Key.Path[last].Unbox().ScalarString()
 		}
-		// TODO: Handle mk.EdgeKey
-		mk.Key.Path[len(mk.Key.Path)-1] = d2ast.MakeValueBox(d2ast.RawString(newName, true)).StringBox()
 	}
 
 	g, err = move(g, boardPath, key, d2format.Format(mk), false)
@@ -1956,7 +1962,7 @@ func Rename(g *d2graph.Graph, boardPath []string, key, newName string) (_ *d2gra
 
 func trimReservedSuffix(path []*d2ast.StringBox) []*d2ast.StringBox {
 	for i, p := range path {
-		if _, ok := d2ast.ReservedKeywords[p.Unbox().ScalarString()]; ok {
+		if reservedField(d2ast.Keyword(p.Unbox()), false) {
 			return path[:i]
 		}
 	}
@@ -2226,10 +2232,9 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 			ida = resolvedIDA
 		}
 		// e.g. "a.b.shape: circle"
-		_, endsWithReserved := d2ast.ReservedKeywords[ida[len(ida)-1]]
+		endsWithReserved := reservedField(ida[len(ida)-1], false)
 		ida = go2.Filter(ida, func(x string) bool {
-			_, ok := d2ast.ReservedKeywords[x]
-			return !ok
+			return !reservedField(x, false)
 		})
 
 		// There are 3 cases of what we want to do with Key references in cross scope
@@ -2269,8 +2274,7 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 								continue
 							}
 							if n.MapKey.Key != nil {
-								_, ok := d2ast.ReservedKeywords[n.MapKey.Key.Path[0].Unbox().ScalarString()]
-								if ok {
+								if reservedField(d2ast.Keyword(n.MapKey.Key.Path[0].Unbox()), false) {
 									detachedMK.Value.Map.Nodes = append(detachedMK.Value.Map.Nodes, n)
 								}
 							}
@@ -2536,8 +2540,7 @@ func filterReserved(value d2ast.ValueBox) (with, without d2ast.ValueBox) {
 				forWithout = append(forWithout, n)
 				continue
 			}
-			_, ok := d2ast.ReservedKeywords[n.MapKey.Key.Path[0].Unbox().ScalarString()]
-			if !ok {
+			if !reservedField(d2ast.Keyword(n.MapKey.Key.Path[0].Unbox()), false) {
 				flushComments(&forWithout)
 				forWithout = append(forWithout, n)
 				continue
@@ -2574,7 +2577,10 @@ func filterReserved(value d2ast.ValueBox) (with, without d2ast.ValueBox) {
 // updateNear updates all the Near fields
 // prevG is the graph before the update (i.e. deletion, rename, move)
 func updateNear(prevG, g *d2graph.Graph, from, to *string, includeDescendants bool) error {
-	mk, _ := d2parser.ParseMapKey(*from)
+	mk, err := d2parser.ParseMapKey(*from)
+	if err != nil {
+		return err
+	}
 	if len(mk.Edges) > 0 {
 		return nil
 	}
@@ -2965,9 +2971,10 @@ func generateUniqueKey(g *d2graph.Graph, prefix string, ignored *d2graph.Object,
 	k2 := cloneKey(mk.Key)
 	i := 0
 	for {
+		formatted := d2format.Format(&d2ast.Key{Key: k2})
 		conflictsWithIncluded := false
 		for _, s := range included {
-			if d2format.Format(k2) == s {
+			if formatted == s {
 				conflictsWithIncluded = true
 				break
 			}
@@ -2980,7 +2987,7 @@ func generateUniqueKey(g *d2graph.Graph, prefix string, ignored *d2graph.Object,
 				}
 			}
 			if !ok || obj == ignored {
-				return d2format.Format(k2), false, nil
+				return formatted, false, nil
 			}
 		}
 
@@ -3269,7 +3276,7 @@ func DeleteIDDeltas(g *d2graph.Graph, boardPath []string, key string) (deltas ma
 	if mk.Key != nil {
 		ida := d2graph.Key(mk.Key)
 		// Deleting a reserved field cannot possibly have any deltas
-		if _, ok := d2ast.ReservedKeywords[ida[len(ida)-1]]; ok {
+		if reservedField(ida[len(ida)-1], len(ida) == 1) {
 			return nil, nil
 		}
 
@@ -3497,7 +3504,7 @@ func RenameIDDeltas(g *d2graph.Graph, boardPath []string, key, newName string) (
 	}
 
 	mk.Key.Path[len(mk.Key.Path)-1].Unbox().SetString(newName)
-	uniqueKeyStr, _, err := generateUniqueKey(boardG, strings.Join(d2graph.Key(mk.Key), "."), obj, nil)
+	uniqueKeyStr, _, err := generateUniqueKey(boardG, d2format.Format(&d2ast.Key{Key: mk.Key}), obj, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -3604,7 +3611,7 @@ func getMostNestedRefs(obj *d2graph.Object) []d2graph.Reference {
 
 func filterReservedPath(path []*d2ast.StringBox) (filtered []*d2ast.StringBox) {
 	for _, box := range path {
-		if _, ok := d2ast.ReservedKeywords[strings.ToLower(box.Unbox().ScalarString())]; ok {
+		if reservedField(d2ast.Keyword(box.Unbox()), false) {
 			return
 		}
 		filtered = append(filtered, box)

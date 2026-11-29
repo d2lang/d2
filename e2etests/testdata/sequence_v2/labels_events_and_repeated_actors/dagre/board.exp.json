@@ -275,7 +275,7 @@
       "type": "page",
       "sequenceRole": "note",
       "pos": {
-        "x": 234,
+        "x": 349,
         "y": 480
       },
       "width": 96,
@@ -327,7 +327,7 @@
       "strokeDash": 0,
       "strokeWidth": 2,
       "borderRadius": 0,
-      "fill": "B4",
+      "fill": "B5",
       "stroke": "B1",
       "animated": false,
       "shadow": false,
@@ -403,6 +403,7 @@
   "connections": [
     {
       "id": "(client -> server.work)[0]",
+      "sequenceNumber": 1,
       "sequenceRole": "message",
       "src": "client",
       "srcArrow": "none",
@@ -413,7 +414,7 @@
       "strokeWidth": 2,
       "stroke": "B1",
       "borderRadius": 10,
-      "label": "1. Start",
+      "label": "Start",
       "fontSize": 16,
       "fontFamily": "DEFAULT",
       "language": "",
@@ -443,6 +444,7 @@
     },
     {
       "id": "server.work.(inner -> inner)[0]",
+      "sequenceNumber": 2,
       "sequenceRole": "message",
       "src": "server.work.inner",
       "srcArrow": "none",
@@ -453,7 +455,7 @@
       "strokeWidth": 2,
       "stroke": "B1",
       "borderRadius": 10,
-      "label": "2. Validate",
+      "label": "Validate",
       "fontSize": 16,
       "fontFamily": "DEFAULT",
       "language": "",
@@ -491,6 +493,7 @@
     },
     {
       "id": "(server.work.inner -> client)[0]",
+      "sequenceNumber": 3,
       "sequenceRole": "message",
       "src": "server.work.inner",
       "srcArrow": "none",
@@ -501,7 +504,7 @@
       "strokeWidth": 2,
       "stroke": "B1",
       "borderRadius": 10,
-      "label": "3. Finished",
+      "label": "Finished",
       "fontSize": 16,
       "fontFamily": "DEFAULT",
       "language": "",
@@ -567,7 +570,7 @@
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(server -- )[0]",
@@ -601,56 +604,16 @@
         },
         {
           "x": 282,
-          "y": 475
-        }
-      ],
-      "animated": false,
-      "tooltip": "",
-      "icon": null,
-      "zIndex": 1
-    },
-    {
-      "id": "(server -- )[1]",
-      "sequenceRole": "lifeline",
-      "src": "server",
-      "srcArrow": "none",
-      "dst": "server-lifeline-end-2777460813",
-      "dstArrow": "none",
-      "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
-      "borderRadius": 10,
-      "label": "",
-      "fontSize": 16,
-      "fontFamily": "DEFAULT",
-      "language": "",
-      "color": "N2",
-      "italic": true,
-      "bold": false,
-      "underline": false,
-      "labelWidth": 0,
-      "labelHeight": 0,
-      "labelPosition": "",
-      "labelPercentage": 0,
-      "link": "",
-      "route": [
-        {
-          "x": 282,
-          "y": 572
-        },
-        {
-          "x": 282,
           "y": 610
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
-      "id": "(server -- )[2]",
+      "id": "(server -- )[1]",
       "sequenceRole": "lifeline",
       "src": "server",
       "srcArrow": "none",
@@ -687,10 +650,10 @@
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
-      "id": "(server -- )[3]",
+      "id": "(server -- )[2]",
       "sequenceRole": "lifeline",
       "src": "server",
       "srcArrow": "none",
@@ -727,7 +690,7 @@
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {

@@ -8,8 +8,8 @@ import (
 	"github.com/d2lang/d2/d2target"
 )
 
-func testSequenceV2(t *testing.T) {
-	runa(t, []testCase{
+func sequenceV2Cases(t *testing.T) []testCase {
+	return []testCase{
 		{
 			name: "branched_shared_rows",
 			script: `shape: sequence-diagram
@@ -172,5 +172,5 @@ empty: {shape: edge-group}
 actors.a.note: Ready {shape: page}
 `,
 		},
-	})
+	}
 }

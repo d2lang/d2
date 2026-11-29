@@ -54,8 +54,6 @@ export interface ThemeOverrides {
 export interface RenderOptions {
   /** Enable sketch mode, including pencil shading for animated solid fills [default: false]. */
   sketch?: boolean;
-  /** Enable native isometric SVG rendering, preserving the compiled layout [default: false]. Icons and images must use embedded data URLs. Cannot be combined with sketch, ASCII, darkThemeID, forceAppendix, or animateInterval. */
-  isometric?: boolean;
   /** Theme ID to use [default: 0] */
   themeID?: number;
   /** Theme ID to use when client is in dark mode */
@@ -74,8 +72,12 @@ export interface RenderOptions {
   forceAppendix?: boolean;
   /** Board to render (default: root). Use '*' for all boards or 'layers.x.*' for a board and its children. Multi-board SVG requires a positive animation interval. */
   target?: string;
-  /** Minimum milliseconds to display each board in an animated SVG. Overrides vars.d2-config.animate-interval. Set to 0 to disable animation. */
+  /** Minimum milliseconds per board in a multiboard SVG. A positive interval loops through all exported boards, including linked layers. Overrides vars.d2-config.animate-interval. Set to 0 to disable animation. */
   animateInterval?: number;
+  /** Show a thin playback track with gaps at board changes. Defaults to the diagram's animate-progress setting, or true when a positive animation interval is configured. */
+  animateProgress?: boolean;
+  /** Fill color for elapsed playback time. Accepts an opaque named color, #RGB, or #RRGGBB. Overrides the diagram's animate-progress-color setting. The unplayed track uses the automatic color. */
+  animateProgressColor?: string;
   /** Add a salt value to ensure the output uses unique IDs. This is useful when generating multiple identical diagrams to be included in the same HTML doc, so that duplicate IDs do not cause invalid HTML. The salt value is a string that will be appended to IDs in the output. */
   salt?: string;
   /** Omit XML tag (<?xml ...?>) from output SVG files. Useful when generating SVGs for direct HTML embedding. */
@@ -87,7 +89,7 @@ export interface RenderOptions {
 }
 
 export interface CompileOptions extends RenderOptions {
-  /** Transition duration in milliseconds (0–600000, default 0). Animates numeric properties, solid colors, compatible gradients, variables, and grid layouts between steps. Underlines, Markdown strikethroughs, and sketch fill shading can also animate between boards. Overrides vars.d2-config.animate-duration at compile time. */
+  /** Transition duration in milliseconds (0–600000, default 0). Animates transitions into and out of linked layers during playback or direct navigation, and changes to numeric properties, solid colors, compatible gradients, variables, and grid layouts across steps and adjacent scenarios. Underlines, Markdown strikethroughs, and sketch fill shading can also animate between boards. Overrides vars.d2-config.animate-duration at compile time. */
   animateDuration?: number;
   /** Layout engine to use [default: 'dagre'] */
   layout?: "dagre" | "elk" | "tala";
@@ -121,6 +123,8 @@ export interface CompileResponse {
 }
 
 export interface Diagram {
+  /** Custom TrueType faces encoded as base64. Retained on the root when serializing a compiled diagram. */
+  customFonts?: { regular?: string; italic?: string; bold?: string; semibold?: string };
   config?: RenderOptions & Pick<CompileOptions, "animateDuration">;
   name: string;
   /**
@@ -143,6 +147,8 @@ export interface Diagram {
   gridMotion?: boolean;
   layoutContinuity?: boolean;
   tweenDurationMS?: number;
+  /** A box the board's bounds always include. Shared by the boards of an annotated animation. */
+  canvas?: { x: number; y: number; width: number; height: number };
 }
 
 export interface Legend {
@@ -163,6 +169,8 @@ export interface ShapeBase {
     | "note"
     | "event"
     | "repeat";
+  /** Add to pos for a continuous translation. A zero offset marks a whole-unit sample. */
+  motionOffset?: { x: number; y: number };
   motionClip?: MotionClip;
   motionLabelTopLeft?: Point;
   /** Authored body bounds for an anchored label during a node entrance. */
@@ -196,7 +204,7 @@ export interface ShapeBase {
   tooltip: string;
   link: string;
   prettyLink?: string;
-  icon?: string /* url.URL */;
+  icon?: IconURL | null;
   iconPosition: string;
   /**
    * Whether the shape should allow shapes behind it to bleed through
@@ -205,6 +213,10 @@ export interface ShapeBase {
   blend: boolean;
   contentAspectRatio?: number /* float64 */;
   labelPosition?: string;
+  /** A mark and note drawn over the shape for this board. On a diagram's root, its caption. */
+  annotation?: Annotation;
+  /** The previous board's annotation while a sampled frame erases it. */
+  leavingAnnotation?: Annotation;
   zIndex: number /* int */;
   level: number /* int */;
   /**
@@ -213,6 +225,21 @@ export interface ShapeBase {
   primaryAccentColor?: string;
   secondaryAccentColor?: string;
   neutralAccentColor?: string;
+}
+
+/** JSON representation of an icon URL in compiled diagrams and graphs. */
+export interface IconURL {
+  Scheme?: string;
+  Opaque?: string;
+  User?: Record<string, never> | null;
+  Host?: string;
+  Path?: string;
+  RawPath?: string;
+  OmitHost?: boolean;
+  ForceQuery?: boolean;
+  RawQuery?: string;
+  Fragment?: string;
+  RawFragment?: string;
 }
 
 export interface Point {
@@ -259,6 +286,7 @@ export interface Text {
   fontFamily: string;
   language: string;
   color: string;
+  codeFontColor?: boolean;
   italic: boolean;
   bold: boolean;
   underline: boolean;
@@ -302,9 +330,62 @@ export interface Connection extends Text {
   isCurve?: boolean;
   animated: boolean;
   tooltip: string;
-  icon?: string /* url.URL */;
+  icon?: IconURL | null;
+  iconShape?: "circle" | "square" | "triangle" | "diamond";
+  iconBorderRadius?: number;
+  iconAnimation?: {
+    /** Predecessor in the previous step when parallel connections are renumbered. */
+    previousID?: string;
+  } & (
+    | {
+        /** Departures per second. Zero stops departures. An empty object loops one icon at the default speed. */
+        rate?: number;
+        durationMs?: never;
+      }
+    | {
+        /** One icon repeatedly crosses the connection in this many milliseconds. */
+        durationMs: number;
+        rate?: never;
+      }
+  );
   iconPosition?: string;
+  /** A mark and note drawn over the connection for this board. */
+  annotation?: Annotation;
+  /** The previous board's annotation while a sampled frame erases it. */
+  leavingAnnotation?: Annotation;
   zIndex: number /* int */;
+}
+
+export type AnnotationShape =
+  | "circle"
+  | "box"
+  | "underline"
+  | "brace"
+  | "cross"
+  | "trace"
+  | "highlight"
+  | "arrow"
+  | "lasso";
+
+export interface Annotation {
+  /** Markdown. */
+  label?: string;
+  labelWidth?: number /* int */;
+  labelHeight?: number /* int */;
+  /** Absent on a board's caption. */
+  shape?: AnnotationShape;
+  position?: "top-center" | "center-left" | "center-right" | "bottom-center";
+  stroke?: string;
+  /** Color of the text alone. Absent, the text is written in the pen. */
+  fontColor?: string;
+  /** IDs of the other shapes a lasso holds. */
+  members?: string[];
+  /** IDs of the shapes a caption names, in reading order. */
+  cues?: string[];
+  /** Top center of a caption that an animation has pinned. */
+  anchor?: { x: number; y: number };
+  /** The visible part of the mark on a sampled frame, as fractions of its length. */
+  drawn?: [number, number];
 }
 
 export type Arrowhead =
@@ -363,6 +444,7 @@ export interface Edge {
   sequenceNumber?: number;
   /** Width reserved for the ordinal beside a rich label, in pixels. */
   sequenceNumberWidth?: number;
+  iconShape?: Scalar;
   index: number /* int */;
   srcTableColumnIndex?: number /* int */;
   dstTableColumnIndex?: number /* int */;
@@ -389,9 +471,22 @@ export interface Attributes {
   label: Scalar;
   labelDimensions: TextDimensions;
   style: Style;
-  icon?: string /* url.URL */;
+  icon?: IconURL;
+  iconStyle?: Style;
   tooltip?: Scalar;
   link?: Scalar;
+  annotation?: {
+    label: Scalar;
+    labelDimensions: TextDimensions;
+    shape?: Scalar;
+    position?: Scalar;
+    stroke?: Scalar;
+    fontColor?: Scalar;
+    /** The class or glob that gave the shape a lasso. */
+    group?: string;
+    cues?: string[];
+    text?: string;
+  };
   width?: Scalar;
   height?: Scalar;
   top?: Scalar;
@@ -430,6 +525,8 @@ export interface Scalar {
   value: string;
   /** Fractional part retained when a sampled numeric value is rounded. */
   tweenOffset?: number;
+  /** True for an interpolated left or top coordinate on a sampled graph. */
+  tweenedPin?: boolean;
 }
 
 export interface Style {

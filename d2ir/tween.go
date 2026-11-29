@@ -13,20 +13,12 @@ import (
 type tweenBinding struct {
 	source        d2ast.Scalar
 	markdownOuter map[string]string
-}
-
-type stepChanges struct {
-	variables []tweenVariable
-	direct    []directChange
+	// Templates expand in their declaration scope even when copied into a shape with its own vars.
+	templateVars *Map
 }
 
 type tweenValue interface {
 	at(fraction float64) string
-}
-
-type tweenVariable struct {
-	path  []d2ast.String
-	value tweenValue
 }
 
 type tweenNumericValue struct {
@@ -36,8 +28,8 @@ type tweenNumericValue struct {
 }
 
 // Substitution normally consumes a string's expression. Retain expressions in
-// step scopes so imports and the authored endpoints can resolve normally before
-// determining which step values need interpolation.
+// step and scenario scopes so imports and the authored endpoints can resolve normally before
+// determining which values need interpolation.
 func (c *compiler) saveTweenBinding(node Node, varsStack []*Map) (markdownOuterStart int) {
 	primary := node.Primary()
 	if primary.binding != nil {
@@ -68,51 +60,71 @@ func (c *compiler) saveTweenBinding(node Node, varsStack []*Map) (markdownOuterS
 			return -1
 		}
 	}
-	for step, vars := range varsStack {
-		if NodeBoardKind(ParentMap(vars)) != BoardStep {
-			continue
-		}
-		boxes = slices.Clone(boxes)
-		if len(c.importStack) > 1 {
-			// A selected board can leave its module's outer scope. Bind those
-			// references here while leaving its own step variables editable.
-			for i, box := range boxes {
-				if box.Substitution == nil {
-					continue
-				}
-				for j, scope := range varsStack {
-					value := c.resolveSubstitution(scope, node, box.Substitution, j == 0)
-					if value != nil {
-						if j > step && value.Primary() != nil {
-							text := value.Primary().Value.ScalarString()
-							boxes[i] = d2ast.InterpolationBox{String: &text}
-						}
-						break
-					}
-				}
-			}
-		}
-		// Substitution replaces boxes or coalesces the string. Its original
-		// text and substitution paths remain immutable and can be shared.
-		switch value := primary.Value.(type) {
-		case *d2ast.UnquotedString:
-			binding := *value
-			binding.Value = boxes
-			primary.binding = &tweenBinding{source: &binding}
-		case *d2ast.DoubleQuotedString:
-			binding := *value
-			binding.Value = boxes
-			primary.binding = &tweenBinding{source: &binding}
-		case *d2ast.BlockString:
-			binding := *value
-			primary.binding = &tweenBinding{source: &binding}
-			if len(c.importStack) > 1 && step+1 < len(varsStack) {
-				return step + 1
-			}
-		}
+	outer := tweenVariableScopeCount(varsStack)
+	if outer == 0 {
 		return -1
 	}
+	boxes = slices.Clone(boxes)
+	if len(c.importStack) > 1 {
+		// A selected board can leave its module's outer scope. Bind those
+		// references here while leaving its own board variables editable.
+		for i, box := range boxes {
+			if box.Substitution == nil {
+				continue
+			}
+			value, scopeIndex, ok := c.readVariable(varsStack, node, box.Substitution)
+			if ok && scopeIndex >= outer && value.Primary() != nil {
+				text := value.Primary().Value.ScalarString()
+				boxes[i] = d2ast.InterpolationBox{String: &text}
+			}
+		}
+		// A wholly module-local expression has no live bindings to replay.
+		// Its authored endpoint will coalesce all the resolved text fragments.
+		if boxes != nil && !slices.ContainsFunc(boxes, func(b d2ast.InterpolationBox) bool { return b.Substitution != nil }) {
+			return -1
+		}
+	}
+	// Substitution replaces boxes or coalesces the string. Its original
+	// text and substitution paths remain immutable and can be shared.
+	primary.binding = &tweenBinding{}
+	if owner := ParentField(node); owner != nil && IsVar(owner.Parent()) {
+		primary.binding.templateVars = varsStack[0]
+	}
+	switch value := primary.Value.(type) {
+	case *d2ast.UnquotedString:
+		binding := *value
+		binding.Value = boxes
+		primary.binding.source = &binding
+	case *d2ast.DoubleQuotedString:
+		binding := *value
+		binding.Value = boxes
+		primary.binding.source = &binding
+	case *d2ast.BlockString:
+		binding := *value
+		primary.binding.source = &binding
+		if len(c.importStack) > 1 && outer < len(varsStack) {
+			return outer
+		}
+	}
 	return -1
+}
+
+// The board can have variables only in containers, for example when timing
+// comes from CLI flags. All scopes up through the sampled board stay live.
+func tweenVariableScopeCount(scopes []*Map) int {
+	if len(scopes) == 0 {
+		return 0
+	}
+	i := 0
+	for m := ParentMap(scopes[0]); m != nil; m = ParentMap(m) {
+		if i < len(scopes) && m == ParentMap(scopes[i]) {
+			i++
+		}
+		if isTweenBoard(m) {
+			return i
+		}
+	}
+	return 0
 }
 
 // A whole-map substitution or a spread can provide configuration during
@@ -154,38 +166,89 @@ func (c *compiler) compileTweens(root *Map, opts *CompileOptions) {
 		duration = *opts.AnimateDuration
 	}
 	if duration > 0 {
-		c.compileStepTweens(root, int(duration))
+		c.compileBoardTweens(root, int(duration))
 	}
 }
 
-func (c *compiler) compileStepTweens(board *Map, duration int) {
-	for _, group := range []string{"layers", "scenarios", "steps"} {
-		children := board.getFieldIndexed(d2ast.FlatUnquotedString(group)).Map()
-		if children == nil {
-			continue
-		}
-		previous := board
-		for _, field := range children.Fields {
-			if c.stopped() || !c.err.Empty() {
-				return
+func isTweenBoard(m *Map) bool {
+	kind := NodeBoardKind(m)
+	return kind == BoardStep || kind == BoardScenario
+}
+
+func (c *compiler) compileBoardTweens(root *Map, duration int) {
+	type transition struct {
+		board   *Map
+		changes []tweenChange
+	}
+	var transitions []transition
+	authored := 1 // The root is also a render-target board.
+	var last *Map // Last drawable board in depth-first export order.
+	var visit func(board, from *Map)
+	visit = func(board, from *Map) {
+		// A board containing only configuration and child boards is a folder.
+		drawable := len(board.Edges) > 0 || slices.ContainsFunc(board.Fields, func(f *Field) bool {
+			return f.Name != nil && d2ast.Keyword(f.Name) == ""
+		})
+		if from != nil && (drawable || NodeBoardKind(board) == BoardStep) {
+			changes := c.boardChanges(from, board)
+			if hasTweenMotion(changes) {
+				transitions = append(transitions, transition{board, changes})
 			}
-			child := field.Map()
-			if child == nil {
+		}
+		if drawable {
+			last = board
+		}
+		for _, group := range []string{"layers", "scenarios", "steps"} {
+			children := board.getFieldIndexed(d2ast.FlatUnquotedString(group)).Map()
+			if children == nil {
 				continue
 			}
-			if group == "steps" {
-				vars := child.getFieldIndexed(d2ast.FlatUnquotedString("vars")).Map()
-				changes := stepChanges{direct: c.directChanges(previous, child)}
-				if vars != nil {
-					c.findTweenChanges(tweenVarScopes(previous), vars, nil, &changes.variables)
+			previous := board
+			for _, field := range children.Fields {
+				if c.stopped() || !c.err.Empty() {
+					return
 				}
-				if len(changes.variables) > 0 || hasDirectMotion(changes.direct) {
-					c.sampleStep(child, changes, duration)
+				authored++
+				child := field.Map()
+				if child == nil {
+					continue
 				}
+				var source *Map
+				switch group {
+				case "steps":
+					source = previous // Cumulative, even when a nested board interrupts playback.
+				case "scenarios":
+					// Siblings inherit the parent independently. Interpolate their
+					// resolved values only when the source is actually on screen.
+					if last == board || last != nil && ParentMap(last) == children {
+						source = last
+					}
+				}
+				visit(child, source)
 				previous = child
 			}
-			c.compileStepTweens(child, duration)
 		}
+	}
+	visit(root, nil)
+	if len(transitions) == 0 || c.stopped() || !c.err.Empty() {
+		return
+	}
+	available := d2target.MaxRenderTargetBoards - authored
+	if available < len(transitions) {
+		c.errorf(transitions[0].board.LastRef().AST(), "animation needs at least one sample per transition within the limit of %d total boards", d2target.MaxRenderTargetBoards)
+		return
+	}
+	// Later passes may animate structure or annotations on the remaining
+	// authored boards. Leave one slot per possible transition when it fits.
+	available -= min(available-len(transitions), authored-1-len(transitions))
+	wanted := d2target.TweenFrameCount(duration)
+	for i, transition := range transitions {
+		if c.stopped() || !c.err.Empty() {
+			return
+		}
+		count := min(wanted, available/(len(transitions)-i))
+		c.sampleBoard(transition.board, transition.changes, duration, count)
+		available -= count
 	}
 }
 
@@ -198,37 +261,33 @@ func tweenVarScopes(board *Map) (scopes []*Map) {
 	return scopes
 }
 
-func (c *compiler) findTweenChanges(previous []*Map, vars *Map, prefix []d2ast.String, changes *[]tweenVariable) {
-	if vars == nil || c.stopped() {
-		return
-	}
+// framePath addresses the destination vars map in each sample. variablePath
+// addresses the same variable in the previous board's lexical scopes.
+func (c *compiler) variableChanges(changes []tweenChange, previous []*Map, vars *Map, framePath []propertyPathPart, variablePath []*d2ast.StringBox) []tweenChange {
 	for _, field := range vars.Fields {
-		if field.suspended || field.Name == nil || (len(prefix) == 0 && field.Name.ScalarString() == "d2-config") {
+		if c.stopped() {
+			break
+		}
+		if field.suspended || field.Name == nil || (len(variablePath) == 0 && field.Name.ScalarString() == "d2-config") {
 			continue
 		}
-		path := append(prefix, field.Name)
+		path := append(variablePath, d2ast.MakeValueBox(field.Name).StringBox())
 		if field.Map() != nil {
-			c.findTweenChanges(previous, field.Map(), path, changes)
+			changes = c.variableChanges(changes, previous, field.Map(), append(framePath, propertyPathPart{field: field.Name}), path)
+		}
+		if field.Primary() == nil {
 			continue
 		}
-		if field.Primary() == nil || field.Composite != nil {
-			continue
-		}
-		var start *Field
-		for _, scope := range previous {
-			start = scope.getFieldIndexed(path...)
-			if start != nil {
-				break
-			}
-		}
-		if start == nil || start.suspended || start.Primary() == nil || start.Composite != nil {
+		start, _ := c.resolveVariable(previous, vars, &d2ast.Substitution{Path: path})
+		if start == nil || start.suspended || start.Primary() == nil {
 			continue
 		}
 		value, ok := tweenScalarChange(start.Primary().Value.ScalarString(), field.Primary().Value.ScalarString())
 		if ok {
-			*changes = append(*changes, tweenVariable{path: slices.Clone(path), value: value})
+			changes = append(changes, tweenChange{path: slices.Clone(framePath), property: field, value: value})
 		}
 	}
+	return changes
 }
 
 func tweenScalarChange(start, end string) (tweenValue, bool) {
@@ -238,7 +297,7 @@ func tweenScalarChange(start, end string) (tweenValue, bool) {
 	if number, ok := newTweenNumber(start, end); ok {
 		return number, true
 	}
-	return newTweenPaint(start, end)
+	return newTweenPaint(start, end, false)
 }
 
 func newTweenNumber(start, end string) (tweenNumericValue, bool) {
@@ -265,17 +324,25 @@ func (v tweenNumericValue) at(fraction float64) string {
 		return v.end
 	}
 	number := (1-fraction)*v.from + fraction*v.to
-	return strconv.FormatFloat(number, 'f', v.precision, 64) + v.unit
+	sample := strconv.FormatFloat(number, 'f', v.precision, 64)
+	if strings.HasPrefix(sample, "-0") && strings.Trim(sample[1:], "0.") == "" {
+		sample = sample[1:]
+	}
+	return sample + v.unit
 }
 
 func setTweenValue(s *Scalar, value tweenValue, fraction float64) {
-	s.Value = d2ast.FlatUnquotedString(value.at(fraction))
+	sample := value.at(fraction)
+	s.Value = d2ast.FlatUnquotedString(sample)
 	s.TweenOffset = 0
-	if number, ok := value.(tweenNumericValue); ok && number.precision == 0 && number.unit == "" {
-		// Keep the variable text integral for labels and styles that require
-		// integers. Use the same ties-to-even rounding as FormatFloat above.
+	number, numeric := value.(tweenNumericValue)
+	s.NumericTween = numeric && number.unit == "" && number.from != number.to
+	if s.NumericTween && number.precision >= 0 && fraction != 0 && fraction != 1 {
+		// Labels preserve the authored precision. Continuous paint properties
+		// can recover the unrounded value, even through a variable alias.
 		exact := (1-fraction)*number.from + fraction*number.to
-		s.TweenOffset = exact - math.RoundToEven(exact)
+		rounded, _ := strconv.ParseFloat(sample, 64)
+		s.TweenOffset = exact - rounded
 	}
 }
 
@@ -307,19 +374,21 @@ func tweenNumber(raw string) (number float64, unit string, precision int, valid 
 	return number, unit, precision, true
 }
 
-func (c *compiler) sampleStep(board *Map, changes stepChanges, duration int) {
-	// The parent step's samples never include its child boards.
+func (c *compiler) sampleBoard(board *Map, changes []tweenChange, duration, count int) {
+	// Samples of a board never include its child boards.
 	view := *board
 	view.Fields = nil
 	for _, f := range board.Fields {
-		if f.Name == nil || findBoardKeyword(f.Name) == -1 {
+		if _, board := d2ast.BoardKeywords[d2ast.Keyword(f.Name)]; !board {
 			view.Fields = append(view.Fields, f)
 		}
 	}
 	outerVars := tweenVarScopes(ParentMap(board))
-	n := d2target.TweenFrameCount(duration)
-	for i := 0; i < n; i++ {
-		frame := c.sampleTween(&view, changes, outerVars, float64(i)/float64(n))
+	for i := range count {
+		if c.stopped() {
+			return
+		}
+		frame := c.sampleTween(&view, changes, outerVars, float64(i)/float64(count))
 		if frame == nil {
 			return
 		}
@@ -328,10 +397,50 @@ func (c *compiler) sampleStep(board *Map, changes stepChanges, duration int) {
 	board.TweenDurationMS = duration
 }
 
+// Locate a template's declaration in the sampled board. The template may be
+// inside a container or an edge with variables of its own.
+func sampledTemplateVars(template, frame, declaration *Map, outer []*Map) []*Map {
+	var path []propertyPathPart
+	m := declaration
+	for ; m != nil && !isTweenBoard(m); m = ParentMap(m) {
+		switch owner := m.Parent().(type) {
+		case *Field:
+			if owner.Name == nil {
+				return nil
+			}
+			path = append(path, propertyPathPart{field: owner.Name})
+		case *Edge:
+			path = append(path, propertyPathPart{edge: slices.Index(ParentMap(owner).Edges, owner)})
+		default:
+			return nil
+		}
+	}
+	// An imported template has already resolved in its module. Inheriting
+	// that finished board into another board preserves the resolved value.
+	if m == nil || m.Parent() != template.Parent() {
+		return nil
+	}
+	m = frame
+	for i := len(path) - 1; i >= 0; i-- {
+		part := path[i]
+		if part.field != nil {
+			m = m.lookupField(part.field).Map()
+		} else if part.edge >= 0 && part.edge < len(m.Edges) {
+			m = m.Edges[part.edge].Map()
+		} else {
+			return nil
+		}
+		if m == nil {
+			return nil
+		}
+	}
+	return append(tweenVarScopes(ParentMap(m)), outer...)
+}
+
 // Each sampled board obeys the same expansion limit as an authored board.
 // An additional shared budget limits the sum across the entire animation to
 // one full-length tween's worth of that work, even for many short tweens.
-func (c *compiler) sampleTween(template *Map, changes stepChanges, outerVars []*Map, fraction float64) *Map {
+func (c *compiler) sampleTween(template *Map, changes []tweenChange, outerVars []*Map, fraction float64) *Map {
 	base := c.variableExpansion
 	if c.tweenExpansion == nil {
 		limit := int64(math.MaxInt64)
@@ -350,15 +459,32 @@ func (c *compiler) sampleTween(template *Map, changes stepChanges, outerVars []*
 	}
 	frame := template.Copy(nil).(*Map)
 	frame.variableExpansion = c.variableExpansion
+	scopesByDeclaration := make(map[*Map][]*Map)
+	c.sampledTemplateScopes = make(map[*Scalar][]*Map)
+	defer func() { c.sampledTemplateScopes = nil }()
 	walkComposite(frame, func(n Node) bool {
 		if p := n.Primary(); p != nil && p.binding != nil {
+			if decl := p.binding.templateVars; decl != nil {
+				scopes, found := scopesByDeclaration[decl]
+				if !found {
+					scopes = sampledTemplateVars(template, frame, decl, outerVars)
+					scopesByDeclaration[decl] = scopes
+				}
+				if scopes == nil {
+					// A selected import can leave its declaration outside the frame.
+					return false
+				}
+				c.sampledTemplateScopes[p] = scopes
+			}
 			if !c.reserveVariableExpansion(template.LastRef().AST(), variableExpansionScalarValueUnits(p.binding.source)) {
 				return true
 			}
 			p.Value = cloneASTScalar(p.binding.source)
+			p.markdown = nil
 			if len(p.binding.markdownOuter) > 0 {
-				block := p.Value.(*d2ast.BlockString)
-				block.Value = c.replaceMarkdownVariables(n, block.Value, p.binding.markdownOuter)
+				// Keep module bindings and resolve live board variables together.
+				// Each replacement is inserted once, even if it contains ${...}.
+				p.markdown = &markdownBinding{source: p.Value.ScalarString(), bound: p.binding.markdownOuter}
 			}
 			p.binding = nil
 		}
@@ -367,11 +493,10 @@ func (c *compiler) sampleTween(template *Map, changes stepChanges, outerVars []*
 	if c.stopped() {
 		return nil
 	}
-	vars := frame.getFieldIndexed(d2ast.FlatUnquotedString("vars")).Map()
-	for _, v := range changes.variables {
-		setTweenValue(vars.getFieldIndexed(v.path...).Primary_, v.value, fraction)
+	c.applyTweenChanges(frame, changes, fraction)
+	if c.stopped() {
+		return nil
 	}
-	applyDirectChanges(frame, changes.direct, fraction)
 	c.compileSubstitutions(frame, outerVars)
 	if c.stopped() || !c.err.Empty() {
 		return nil

@@ -12,6 +12,7 @@ import (
 	"github.com/d2lang/d2/d2ir"
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/xsort"
 )
 
 // The editor receives both render-target IDs and scoped D2 keys. A frame
@@ -391,7 +392,7 @@ func unwrapMessageIndexes(g *d2graph.Graph, ast *d2ast.Map, frame *d2ast.KeyPath
 			messages = append(messages, edge)
 		}
 	}
-	slices.SortStableFunc(messages, func(a, b *d2graph.Edge) int { return slices.Compare(a.SequenceOrder, b.SequenceOrder) })
+	xsort.StableFunc(messages, func(a, b *d2graph.Edge) int { return slices.Compare(a.SequenceOrder, b.SequenceOrder) })
 	type family struct {
 		src, dst   *d2graph.Object
 		head, tail bool
@@ -446,7 +447,7 @@ func cascadeSequenceDeltas(g *d2graph.Graph, obj *d2graph.Object) map[string]str
 		}
 	}
 	for _, indexes := range shifts {
-		slices.Sort(indexes)
+		xsort.Ordered(indexes)
 	}
 	for _, e := range g.Edges {
 		id := e.AbsID()

@@ -7,18 +7,36 @@
 .Sh SYNOPSIS
 .Nm d2
 .Op Fl -watch Ar false
-.Op Fl -theme Em 0
+.Op Fl -theme Ar theme
 .Op Fl -salt Ar string
 .Ar file.d2
-.Op Ar file.svg | file.png | file.pdf | file.pptx | file.gif | file.txt
+.Op Ar file.svg | file.png | file.pdf | file.pptx | file.gif | file.mp4 | file.webm | file.txt
 .Nm d2
 .Ar layout Op Ar name
 .Nm d2
-.Ar fmt Ar file.d2 ...
+.Cm fmt
+.Op Fl -check
+.Op Fl -diff
+.Ar file.d2 | file.md | - ...
 .Nm d2
 .Ar play Ar file.d2
 .Nm d2
 .Ar validate Ar file.d2
+.Nm d2
+.Cm storyboard
+.Ar file.d2
+.Op Ar board.png
+.Nm d2
+.Cm lint Fl -motion
+.Ar file.d2
+.Nm d2
+.Ar lsp
+.Op Fl -stdio
+.Nm d2
+.Cm mcp
+.Op Fl -root Ar dir
+.Op Fl -no-ui
+.Op Fl -timeout Ar seconds
 .Sh DESCRIPTION
 .Nm
 compiles and renders
@@ -33,6 +51,10 @@ to
 .Ar file.pptx
 |
 .Ar file.gif
+|
+.Ar file.mp4
+|
+.Ar file.webm
 |
 .Ar file.txt
 .Ns .
@@ -78,11 +100,15 @@ Host listening address when used with
 Port listening address when used with
 .Ar watch
 .Ns .
-.It Fl t , -theme Ar 0
-Set the diagram theme ID
-.Ns .
-.It Fl -dark-theme Ar -1
-The theme to use when the viewer's browser is in dark mode. When left unset
+.It Fl t , -theme Ar theme
+Set the diagram theme by ID or name. For example, 300 and Terminal select the same theme.
+The default is 0 (Neutral Default).
+Run
+.Cm d2 themes
+to list the available names and IDs.
+.It Fl -dark-theme Ar theme
+The theme ID or name to use when the viewer's browser is in dark mode.
+The default of -1 leaves this option unset. When left unset
 .Fl -theme
 is used for both light and dark mode. Be aware that explicit styles set in D2 code will
 still be applied and this may produce unexpected results. We plan on resolving this by
@@ -91,29 +117,6 @@ making style maps in D2 light/dark mode specific. See
 .Ns .
 .It Fl s , -sketch Ar false
 Renders the diagram to look like it was sketched by hand
-.Ns .
-.It Fl -isometric Ar false
-Render SVG, PNG, GIF, PDF or PPTX with the native Go isometric renderer.
-Preserve compiled positions and dimensions, and render nested source containers as platforms.
-Like sketch, this can also be enabled using D2_ISOMETRIC=true or
-vars: {d2-config: {isometric: true}} in D2 source.
-An explicit flag takes precedence over the environment, which takes precedence over source config.
-Use --isometric=false to disable a source or environment setting.
-Without an output filename, --isometric defaults to SVG.
-No browser or GPU is required.
-Images fit the diagram within 1600 by 1000 pixels, or 1000 by 625 pixels for
-GIF, with a fixed camera. Use --scale to change those maximum dimensions.
-A single-board GIF uses an 8.33-second traffic cycle, or an 8-second
-cycle when it includes animated shapes or source panels, so both loop cleanly.
-Authored style.animated enables motion.
-Multiple boards export to SVG or PNG directories, PDF pages, PPTX slides or one GIF slideshow, in root,
-layers, scenarios, steps order. Folder-only boards are skipped.
-PDF and PPTX preserve board navigation and clickable source links.
-Their pages embed the same native image as PNG export, with projected link regions.
-GIF slides default to 1000ms per board; --animate-interval changes that delay.
-Use --target to select a board or --target='' for the root without subboards.
-Cannot be combined with sketch or force-appendix. Isometric SVG currently rejects dark-theme
-and animated multi-board SVG; use separate themed SVGs or a GIF slideshow.
 .Ns .
 .It Fl -center Ar flag
 Center the SVG in the containing viewbox, such as your browser screen
@@ -154,34 +157,108 @@ Path to .ttf file to use for the monospace semibold font. If none provided, Sour
 Pixels padded around the rendered diagram
 .Ns .
 .It Fl -animate-interval Ar 0
-Set the time each board is displayed in an animated SVG or GIF. The flag takes milliseconds.
+Set the minimum time each board is displayed in an animated SVG, GIF, MP4, or WebM. The flag takes milliseconds.
 Set the same interval in D2 source with
 .Li "vars: {d2-config: {animate-interval: 800ms}}" .
+A positive interval plays the exported boards in order, including linked layers.
 The source value accepts integer milliseconds or a duration such as 1.5s.
-The flag takes precedence over D2_ANIMATE_INTERVAL, which takes precedence over the file.
-Zero selects ordinary SVG export or the default GIF interval of 1000ms.
+The flag takes precedence over D2_ANIMATE_INTERVAL, which takes precedence over the entry file.
+When a standalone diagram is imported as a board, the entry diagram controls playback for the combined export.
+Zero selects ordinary SVG export.
+Video exports and multiboard GIFs default to 1000ms per board. GIFs allow time for icon departures and derive a single-board loop from the animation.
 .Ns .
 .It Fl -animate-duration Ar 0
-Set the transition duration for changes to numeric properties, colors, and grid layouts between steps.
+Set the transition duration for changes to numeric properties, colors, and grid layouts across steps and scenarios.
+For linked layers, a positive duration zooms through the enclosing shape on entry or return.
+A move between sibling layers passes through their shared parent within the same duration.
+In a standalone SVG, following a board link pauses the automatic tour.
+A scenario inherits its parent. During playback, it can animate from the parent
+or from the preceding visible sibling scenario. An intervening layer or nested
+board breaks that comparison. A tour of scenarios cuts back to the opening
+board when the loop repeats.
 Changes can be authored directly or through variables.
-Direct numeric changes include opacity, stroke-width, stroke-dash, border-radius, font-size, width, and height.
+Direct numeric changes include opacity, stroke-width, stroke-dash, border-radius, font-size, left, top, width, and height.
+Pinned positions, shape dimensions, grid moves, and fades to or from zero opacity use cubic ease-in-out.
 Compatible gradients have the same kind, direction, and number of stops.
 Each stop interpolates its color and position.
 In grids, cells with the same ID move to their new positions.
-New cells grow in and removed cells shrink away.
+New cells ease into view as they grow. Removed cells ease out as they shrink.
 D2 also animates complete row or column changes, replacements in a fixed slot,
 and cells that expand or collapse a nested grid.
-In TALA steps, connections can draw toward arriving nodes, containers can form
+Individual nodes can also grow in or shrink away when surviving shapes and connections keep their positions and appearance.
+In TALA steps and scenarios, connections can draw toward arriving nodes, containers can form
 around their contents, and services can move between containers.
 Appended SQL rows can drop into place and sequence messages can trace from sender to receiver.
 The flag takes milliseconds. The file also accepts durations, for example
 .Li "vars: {d2-config: {animate-interval: 800ms; animate-duration: 300ms}}" .
 All interpolated values change together for 300ms, then hold their values for the remaining 500ms.
-A longer transition extends the step to its duration.
+A longer transition extends the board to its duration.
 The duration defaults to zero, which disables interpolation, and accepts values up to ten minutes.
 The flag takes precedence over D2_ANIMATE_DURATION, which takes precedence over the file.
 Static exports show the authored values.
 .Ns .
+.It Fl -animate-progress
+Show elapsed playback time as a thin line at the bottom of an animated SVG, GIF, MP4, or WebM.
+The full track is visible from the first frame, with gaps at board changes.
+The line stays fixed during camera moves and uses the RGB inverse of its background.
+If the inverse has less than 3:1 contrast, D2 uses whichever of black or white has higher contrast.
+The unplayed track shows that color at 24% opacity.
+Its height is 1% of the shorter canvas dimension, rounded to the nearest pixel
+and limited to two through six pixels (one on a single-row canvas).
+The line sits at least eight pixels below the diagram's padded area.
+An explicit
+.Fl -video-size
+includes this space within the requested dimensions.
+The line appears by default when the effective
+.Fl -animate-interval
+or source interval is positive.
+Set
+.Li --animate-progress=false
+to hide it.
+GIF and video exports using their built-in interval show the line only when explicitly enabled.
+Set the default with
+.Ev D2_ANIMATE_PROGRESS
+or
+.Li vars.d2-config.animate-progress .
+The flag takes precedence over the environment, which takes precedence over the file.
+.It Fl -animate-progress-color Ar color
+Override the color of the elapsed portion of the progress line in animated SVG, GIF, MP4, and WebM exports.
+Use an opaque named color or a three- or six-digit hex color.
+The explicit color applies to both light and dark themes.
+Set the color with
+.Ev D2_ANIMATE_PROGRESS_COLOR
+or
+.Li vars.d2-config.animate-progress-color .
+The flag takes precedence over the environment, which takes precedence over the file.
+.It Fl -video-duration Ar duration
+Set the total length of an MP4 or WebM export, for example
+.Li --video-duration=10s .
+By default, a video plays the selected boards once.
+A shorter duration trims the tour and a longer duration repeats it.
+For a single board, independent effects animate throughout the clip.
+Motion is sampled at 60 frames per second.
+Still frames retain their playback duration.
+Durations round up to the next 1/60 second.
+Encoding requires
+.Cm ffmpeg
+version 5.1 or newer on PATH with libx264 for MP4 or libvpx-vp9 for WebM.
+.It Fl -video-size Ar WIDTHxHEIGHT
+Render into an exact canvas, preserving the diagram's aspect ratio and centering it.
+For example, use 1920x1080, 3840x2160 or 1080x1920.
+The default uses the diagram dimensions and scale.
+An explicit video size overrides the diagram's scale.
+Choose either a video size or a positive
+.Fl -scale
+on the command line.
+Each dimension must be even and at least 48 pixels.
+Both formats use the same canvas limits. The coded width
+is at most 4096 pixels and the height at most 2304, subject to the H.264
+Level 5.2 macroblock limit at 60 fps.
+.It Fl -video-quality Ar low|medium|high|best
+Select the encoding quality for MP4 or WebM.
+The default is high.
+Lower settings reduce file size.
+Higher settings preserve finer detail.
 .It Fl -browser Ar true
 Browser executable that watch opens. Setting to 0 opens no browser
 .Ns .
@@ -241,16 +318,16 @@ Allow remote image assets to access private, loopback, and link-local networks. 
 Allow the diagram to read local files: imports, and images bundled into or rendered in the output. Disable it to render untrusted diagrams
 .Ns .
 .It Fl -force-appendix Ar false
-Add a numbered appendix for tooltips and links to SVG exports, including each frame of an animated SVG.
-PNG exports include an appendix by default.
-Set the SVG preference in the diagram with
+Add a numbered appendix for tooltips and links to SVG and video exports and to storyboard panels.
+Ordinary PNG exports include an appendix by default.
+Set this preference in the diagram with
 .Li "vars: {d2-config: {force-appendix: true}}" .
 An explicit flag or D2_FORCE_APPENDIX environment variable overrides the diagram.
 .Ns .
 .It Fl -target
-Target board to render. Pass an empty string to target root board. If target ends with '*', it will be rendered
-with all of its scenarios, steps, and layers. Otherwise, only the target board will be rendered. E.g. --target=''
-to render root board only or --target='layers.x.*' to render layer 'x' with all of its children
+Target board to render. Pass '' for the root board alone or '*' for all boards.
+A plain target such as 'steps.s1' renders only that board, skipping its incoming transition.
+Use 'steps.s1.*' to include its children and play its incoming transition in an animated export
 .Ns .
 .It Fl d , -debug
 Print debug logs
@@ -259,11 +336,14 @@ Print debug logs
 In watch mode, images used in icons are cached for subsequent compilations. This should be disabled if images might change
 .Ns .
 .It Fl -timeout Ar 120
-The maximum number of seconds that D2 runs for before timing out and exiting. When rendering a large diagram, it is recommended to increase this value
+Set the maximum render time in seconds.
+Video exports have no default timeout.
 .Ns .
 .It Fl -check Ar false
-Check that the specified files are formatted correctly
-.Ns .
+With fmt, exit with status 1 if an input needs formatting.
+.It Fl -diff Ar false
+With fmt, print a unified diff instead of writing formatted input.
+Combine with --check to fail if changes are needed.
 .It Fl -salt Ar string
 Add a salt value to ensure the output uses unique IDs. This is useful when generating multiple identical diagrams to be included in the same HTML doc, so that duplicate id's do not cause invalid HTML. The salt value is a string that will be appended to IDs in the output.
 .Ns .
@@ -274,7 +354,7 @@ Print usage information and exit
 Print version information and exit
 .Ns .
 .It Fl -stdout-format Ar string
-Set the output format when writing to stdout. Supported formats are: png, svg, ascii, txt, pdf, pptx, gif. Only used when output is set to stdout (-)
+Set the output format when writing to stdout. Supported formats are: png, svg, ascii, txt, pdf, pptx, gif, mp4, webm. Only used when output is set to stdout (-)
 .Ns .
 .It Fl -no-xml-tag Ar false
 Omit XML tag (<?xml ...?>) from output SVG files. Useful when generating SVGs for direct HTML embedding
@@ -297,83 +377,120 @@ Display long help for a particular layout engine, including its configuration op
 .It Ar themes
 Lists available themes
 .Ns .
-.It Ar fmt Ar file.d2 ...
-Format all passed files
+.It Ar fmt Ar file.d2 | file.md | - ...
+Format D2 source files in place.
+For .md and .markdown files, format only fenced code blocks marked d2.
+Pass - to read D2 from stdin and always print the formatted source on success.
 .It Ar play Ar file.d2
 Opens the file in playground, an online web viewer (https://play.d2lang.com)
 .It Ar validate Ar file.d2
 Validates file.d2
+.It Cm storyboard Ar file.d2 Op Ar board.png
+Render one PNG contact sheet with board names and playback timestamps.
+The sheet includes every drawable board and uses remaining panels for intermediate motion.
+All panels use a shared viewport, as in animated SVG playback.
+The sheet holds up to 64 panels and fits frames to a fixed panel size regardless of the source export scale.
+It uses the diagram's animation timing and accepts the same layout and timing overrides as GIF export.
+The default interval is 1000 milliseconds.
+The default output for film.d2 is film.storyboard.png.
+Pass - to read source or write the PNG on standard output.
+.It Cm lint Fl -motion Ar file.d2
+Check the playback timeline for crowded transitions, short-lived labels, hidden caption targets, and possible shape ID replacements.
+Print findings with file, line, column, board, and rule.
+The command exits with status 1 when it finds a warning and 0 when the input passes.
+.It Ar lsp Op Fl -stdio
+Runs the D2 language server on standard input and output for editors.
+.It Cm mcp
+Run a Model Context Protocol server on standard input and standard output.
+AI clients can read the D2 language guide, check diagrams for errors, render PNG, SVG or text, and review animations with the storyboard and lint_motion tools.
+The server denies local file access by default.
+Use
+.Fl -root Ar dir
+or
+.Ev D2_MCP_ROOT
+to allow .d2 source files and local images beneath that directory.
+Diagram paths and their symbolic link targets must end in .d2.
+Use
+.Fl -no-ui
+or
+.Ev D2_MCP_NO_UI
+to disable the inline diagram viewer.
+Set the per-call time limit with
+.Fl -timeout Ar seconds
+or
+.Ev D2_MCP_TIMEOUT .
+The default is 60 seconds and the accepted range is 1 through 600.
+When a call reaches its deadline, the server asks the renderer to stop.
+If the renderer finishes successfully, the server returns the completed diagram.
 .El
 .Sh ENVIRONMENT VARIABLES
 Many flags can also be set with environment variables.
 .Bl -tag -width Ds
-.It Ev Sy D2_WATCH
+.It Ev D2_WATCH
 See -w[atch] flag.
-.It Ev Sy D2_LAYOUT
+.It Ev D2_LAYOUT
 See -l[ayout] flag.
-.It Ev Sy D2_THEME
+.It Ev D2_THEME
 See -t[heme] flag.
-.It Ev Sy D2_DARK_THEME
+.It Ev D2_DARK_THEME
 See --dark-theme flag.
-.It Ev Sy D2_PAD
+.It Ev D2_PAD
 See --pad flag.
-.It Ev Sy D2_CENTER
+.It Ev D2_CENTER
 See --center flag.
-.It Ev Sy D2_SKETCH
+.It Ev D2_SKETCH
 See -s[ketch] flag.
-.It Ev Sy D2_ISOMETRIC
-See --isometric flag.
-.It Ev Sy D2_BUNDLE
+.It Ev D2_BUNDLE
 See -b[undle] flag.
-.It Ev Sy D2_ALLOW_PRIVATE_NETWORK
+.It Ev D2_ALLOW_PRIVATE_NETWORK
 See --allow-private-network flag.
-.It Ev Sy D2_ALLOW_LOCAL_FILES
+.It Ev D2_ALLOW_LOCAL_FILES
 See --allow-local-files flag.
-.It Ev Sy D2_FORCE_APPENDIX
+.It Ev D2_FORCE_APPENDIX
 See --force-appendix flag.
-.It Ev Sy D2_FONT_REGULAR
+.It Ev D2_FONT_REGULAR
 See --font-regular flag.
-.It Ev Sy D2_FONT_ITALIC
+.It Ev D2_FONT_ITALIC
 See --font-italic flag.
-.It Ev Sy D2_FONT_BOLD
+.It Ev D2_FONT_BOLD
 See --font-bold flag.
-.It Ev Sy D2_FONT_SEMIBOLD
+.It Ev D2_FONT_SEMIBOLD
 See --font-semibold flag.
-.It Ev Sy D2_FONT_MONO
+.It Ev D2_FONT_MONO
 See --font-mono flag.
-.It Ev Sy D2_FONT_MONO_BOLD
+.It Ev D2_FONT_MONO_BOLD
 See --font-mono-bold flag.
-.It Ev Sy D2_FONT_MONO_ITALIC
+.It Ev D2_FONT_MONO_ITALIC
 See --font-mono-italic flag.
-.It Ev Sy D2_FONT_MONO_SEMIBOLD
+.It Ev D2_FONT_MONO_SEMIBOLD
 See --font-mono-semibold flag.
-.It Ev Sy D2_ANIMATE_INTERVAL
+.It Ev D2_ANIMATE_INTERVAL
 See --animate-interval flag.
-.It Ev Sy D2_ANIMATE_DURATION
+.It Ev D2_ANIMATE_DURATION
 See --animate-duration flag.
-.It Ev Sy D2_TIMEOUT
+.It Ev D2_TIMEOUT
 See --timeout flag.
-.It Ev Sy D2_CHECK
+.It Ev D2_CHECK
 See --check flag.
-.It Ev Sy D2_ASCII_MODE
+.It Ev D2_ASCII_MODE
 See --ascii-mode flag.
 .El
 .Bl -tag -width Ds
-.It Ev Sy DEBUG
+.It Ev DEBUG
 See -d[ebug] flag.
-.It Ev Sy IMG_CACHE
+.It Ev IMG_CACHE
 See --img-cache flag.
-.It Ev Sy HOST
+.It Ev HOST
 See -h[ost] flag.
-.It Ev Sy PORT
+.It Ev PORT
 See -p[ort] flag.
-.It Ev Sy BROWSER
+.It Ev BROWSER
 See --browser flag.
-.It Ev Sy D2_STDOUT_FORMAT
+.It Ev D2_STDOUT_FORMAT
 See --stdout-format flag.
-.It Ev Sy D2_NO_XML_TAG
+.It Ev D2_NO_XML_TAG
 See --no-xml-tag flag.
-.It Ev Sy OMIT_VERSION
+.It Ev OMIT_VERSION
 See --omit-version
 .El
 .Sh AUTHORS

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"image/gif"
 	"image/png"
 	"io/fs"
 	"math"
@@ -187,12 +186,12 @@ func TestGIFCLIProducesOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	animation, err := gif.DecodeAll(bytes.NewReader(encoded))
+	animation, err := decodeDisplayedGIF(bytes.NewReader(encoded))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(animation.Image) != 30 {
-		t.Fatalf("GIF frames = %d, want 30", len(animation.Image))
+	if len(animation.Image) != 1 {
+		t.Fatalf("GIF frames = %d, want one still", len(animation.Image))
 	}
 	var delay int
 	for _, frameDelay := range animation.Delay {
@@ -234,10 +233,12 @@ func renderGIFFramesForTest(ctx context.Context, inputPath string, cacheImages b
 func renderGIFFramesWithSessionForTest(ctx context.Context, inputPath string, cacheImages bool, diagram *d2target.Diagram, opts d2svg.RenderOpts, intervalMs int, session *d2raster.RenderSession, wantPreview bool) ([]image.Image, []byte, error) {
 	frames := make([]image.Image, 0)
 	summary, err := renderGIFWithSession(
-		ctx, inputPath, cacheImages, diagram, opts, intervalMs, session, nil, wantPreview,
+		ctx, inputPath, cacheImages, diagram, opts, intervalMs, gifLayerOptions{}, session, nil, wantPreview,
 		nil,
-		func(_ int, frame image.Image) error {
-			frames = append(frames, frame)
+		func(_ int, frame image.Image, repeats int) error {
+			for range repeats {
+				frames = append(frames, frame)
+			}
 			return nil
 		},
 	)
@@ -247,7 +248,7 @@ func renderGIFFramesWithSessionForTest(ctx context.Context, inputPath string, ca
 	return frames, summary.previewSVG, nil
 }
 
-func TestRenderGIFFramesUsesSharedSamplingAndLogicalScale(t *testing.T) {
+func TestRenderGIFStillUsesLogicalScale(t *testing.T) {
 	frames, _, err := renderGIFFramesForTest(
 		context.Background(),
 		"-",
@@ -260,8 +261,8 @@ func TestRenderGIFFramesUsesSharedSamplingAndLogicalScale(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(frames) != 4 {
-		t.Fatalf("GIF frames = %d, want four samples for 101ms", len(frames))
+	if len(frames) != 1 {
+		t.Fatalf("GIF frames = %d, want one still for 101ms", len(frames))
 	}
 	for index, frame := range frames {
 		if frame.Bounds().Dx() != 10 || frame.Bounds().Dy() != 10 {
@@ -286,8 +287,11 @@ func TestRenderGIFWorkspaceFramesMatchOwnedFrames(t *testing.T) {
 	borrowedPixels := make([][]byte, 0, len(owned))
 	borrowedBounds := make([]image.Rectangle, 0, len(owned))
 	_, err = renderGIFWithSession(
-		context.Background(), "-", false, diagram, opts, 101, session, &workspace, false, nil,
-		func(frameIndex int, candidate image.Image) error {
+		context.Background(), "-", false, diagram, opts, 101, gifLayerOptions{}, session, &workspace, false, nil,
+		func(frameIndex int, candidate image.Image, repeats int) error {
+			if repeats != 1 {
+				return fmt.Errorf("animated frame %d unexpectedly repeated %d times", frameIndex, repeats)
+			}
 			frame, ok := candidate.(*image.NRGBA)
 			if !ok {
 				return fmt.Errorf("GIF frame %d type = %T, want *image.NRGBA", frameIndex, candidate)
@@ -348,12 +352,38 @@ func TestRenderGIFSingleBoardWorkspaceMatchesOwnedEncoding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, _, err := renderGIF(context.Background(), "-", false, diagram, opts, intervalMs, false)
+	got, _, err := renderGIF(context.Background(), "-", false, diagram, opts, intervalMs, false, gifLayerOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(got, want) {
 		t.Fatal("single-board workspace GIF differs from independently owned frame pipeline")
+	}
+}
+
+func TestGIFLongStillHolds(t *testing.T) {
+	root := simpleRasterDiagram()
+	child := simpleRasterDiagram()
+	child.Shapes[0].Fill = "#0000ff"
+	root.Steps = []*d2target.Diagram{child}
+	for _, tc := range []struct {
+		ms     int
+		delays []int
+	}{
+		{31000, []int{3100, 3100}},
+		{655360, []int{32768, 32768, 32768, 32768}},
+	} {
+		data, _, err := renderGIF(t.Context(), "-", false, root, d2svg.RenderOpts{}, tc.ms, false, gifLayerOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		animation, err := decodeDisplayedGIF(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(animation.Delay, tc.delays) {
+			t.Errorf("interval %dms: delays %v, want %v", tc.ms, animation.Delay, tc.delays)
+		}
 	}
 }
 
@@ -366,12 +396,12 @@ func TestRenderGIFMultiBoardRetainsIndependentQuantizedFrames(t *testing.T) {
 
 	encoded, _, err := renderGIF(
 		context.Background(), "-", false, root,
-		d2svg.RenderOpts{Pad: go2.Pointer(int64(0)), Scale: go2.Pointer(1.0)}, 1, false,
+		d2svg.RenderOpts{Pad: go2.Pointer(int64(0)), Scale: go2.Pointer(1.0)}, 1, false, gifLayerOptions{},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	animation, err := gif.DecodeAll(bytes.NewReader(encoded))
+	animation, err := decodeDisplayedGIF(bytes.NewReader(encoded))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,11 +436,11 @@ func TestGIFPreservesPositionsAcrossRelatedBoards(t *testing.T) {
 	root.Steps = []*d2target.Diagram{child, next, last}
 
 	data, _, err := renderGIF(t.Context(), "-", false, root,
-		d2svg.RenderOpts{Pad: go2.Pointer(int64(0))}, 1, false)
+		d2svg.RenderOpts{Pad: go2.Pointer(int64(0))}, 1, false, gifLayerOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	anim, err := gif.DecodeAll(bytes.NewReader(data))
+	anim, err := decodeDisplayedGIF(bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -442,7 +472,7 @@ func TestGIFViewportsFollowIncomingTween(t *testing.T) {
 	base.TweenFrames = []*d2target.Diagram{simpleRasterDiagram()}
 	next.TweenFrames = []*d2target.Diagram{simpleRasterDiagram()}
 	next.LayoutContinuity = true
-	views := gifViewports(root, []*d2target.Diagram{root, base, next})
+	views := gifViewports(root, []*d2target.Diagram{root, base, next}, false)
 	if views[base] == nil || views[next] != views[base] || views[next.TweenFrames[0]] != views[base] ||
 		views[root] != nil || views[base.TweenFrames[0]] != nil {
 		t.Fatal("incoming samples must share the viewport only for the continuous transition")
@@ -456,7 +486,8 @@ func TestRenderGIFShowsEndpointBeforeLoop(t *testing.T) {
 		delays                      []int
 	}{
 		{"duration exceeds interval", 30, 101, 3, []int{3, 3, 3, 2, 3}},
-		{"one millisecond hold", 102, 101, 3, []int{2, 3, 3, 3, 3, 3, 4, 1}},
+		// Preserve the total duration, with an endpoint delay browsers play as authored.
+		{"one millisecond hold", 102, 101, 3, []int{11, 3, 3, 3, 2}},
 		{"sub-centisecond transition", 4, 5, 1, []int{1, 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -469,11 +500,11 @@ func TestRenderGIFShowsEndpointBeforeLoop(t *testing.T) {
 				sample.Shapes[0].Fill = "#ff0000"
 				step.TweenFrames = append(step.TweenFrames, sample)
 			}
-			data, _, err := renderGIF(context.Background(), "-", false, root, d2svg.RenderOpts{Pad: go2.Pointer(int64(0))}, tc.interval, false)
+			data, _, err := renderGIF(context.Background(), "-", false, root, d2svg.RenderOpts{Pad: go2.Pointer(int64(0))}, tc.interval, false, gifLayerOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			animation, err := gif.DecodeAll(bytes.NewReader(data))
+			animation, err := decodeDisplayedGIF(bytes.NewReader(data))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -488,6 +519,86 @@ func TestRenderGIFShowsEndpointBeforeLoop(t *testing.T) {
 	}
 }
 
+func TestShortGIFPaintTransition(t *testing.T) {
+	const source = `vars: {d2-config: {animate-duration: %dms; animate-interval: %dms; pad: 0}}
+swatch: "" {width: 40; height: 40; style: {stroke-width: 0; fill: red}}
+steps: {change: {swatch.style.fill: blue}}`
+	red, purple, blue := color.RGBA{255, 0, 0, 255}, color.RGBA{128, 0, 128, 255}, color.RGBA{0, 0, 255, 255}
+	for _, tc := range []struct {
+		name, target       string
+		duration, interval int
+		want               []color.RGBA
+		ticks              int
+	}{
+		{"lone midpoint", "*", 33, 50, []color.RGBA{red, purple, blue}, 10},
+		{"selected endpoints", "steps.change.*", 33, 50, []color.RGBA{red, blue}, 5},
+		{"more samples than GIF ticks", "*", 101, 102, []color.RGBA{red, {219, 0, 36, 255}, {146, 0, 109, 255}, {109, 0, 146, 255}, blue}, 22},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := imageCLI(t, t.TempDir(), fmt.Sprintf(source, tc.duration, tc.interval), "--target="+tc.target, "--stdout-format=gif", "-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			g, err := decodeDisplayedGIF(bytes.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []color.RGBA
+			ticks := 0
+			for i, img := range g.Image {
+				paint := color.RGBAModel.Convert(img.At(img.Rect.Dx()/2, img.Rect.Dy()/2)).(color.RGBA)
+				if len(got) == 0 || got[len(got)-1] != paint {
+					got = append(got, paint)
+				}
+				if g.Delay[i] < 2 {
+					t.Fatalf("frame %d lasts %dcs", i, g.Delay[i])
+				}
+				ticks += g.Delay[i]
+			}
+			if !slices.Equal(got, tc.want) || ticks != tc.ticks {
+				t.Fatalf("paints %v in %dcs; want %v in %dcs", got, ticks, tc.want, tc.ticks)
+			}
+		})
+	}
+}
+
+func TestGIFDensePaintKeepsEndpointHold(t *testing.T) {
+	board := simpleRasterDiagram()
+	board.TweenDurationMS = 1000
+	for range d2target.TweenFrameCount(board.TweenDurationMS) {
+		board.TweenFrames = append(board.TweenFrames, simpleRasterDiagram())
+	}
+	frames := gifBoardFrames(nil, board, nil, 3000)
+	if len(frames) != 51 {
+		t.Fatalf("got %d frames, want 50 paint samples and the endpoint", len(frames))
+	}
+	for i, f := range frames[:50] {
+		if f.ElapsedMS != i*20 || f.DurationMS != 20 {
+			t.Fatalf("sample %d starts at %dms and lasts %dms", i, f.ElapsedMS, f.DurationMS)
+		}
+	}
+	last := frames[50]
+	if last.Diagram != board || last.ElapsedMS != 1000 || last.DurationMS != 2000 {
+		t.Fatalf("endpoint starts at %dms and lasts %dms", last.ElapsedMS, last.DurationMS)
+	}
+}
+
+func TestSparseGIFPaintKeepsHeldPose(t *testing.T) {
+	board := simpleRasterDiagram()
+	board.TweenDurationMS = 100
+	board.TweenFrameEndsMS = []int{10, 20, 30, 80, 90, 100}
+	for range board.TweenFrameEndsMS {
+		board.TweenFrames = append(board.TweenFrames, simpleRasterDiagram())
+	}
+	frames := gifBoardFrames(nil, board, nil, 500)
+	for _, frame := range frames {
+		if frame.ElapsedMS <= 60 && 60 < frame.ElapsedMS+frame.DurationMS && frame.Diagram == board.TweenFrames[3] {
+			return
+		}
+	}
+	t.Fatal("lost the paint pose authored to hold from 30 to 80 ms")
+}
+
 func TestRenderGIFDenseContinuitySamples(t *testing.T) {
 	step := simpleRasterDiagram()
 	step.LayoutContinuity = true
@@ -498,11 +609,11 @@ func TestRenderGIFDenseContinuitySamples(t *testing.T) {
 		sample.Shapes[0].Fill = "#ff0000"
 		step.TweenFrames = append(step.TweenFrames, sample)
 	}
-	data, _, err := renderGIF(t.Context(), "-", false, step, d2svg.RenderOpts{Pad: go2.Pointer(int64(0))}, 800, false)
+	data, _, err := renderGIF(t.Context(), "-", false, step, d2svg.RenderOpts{Pad: go2.Pointer(int64(0))}, 800, false, gifLayerOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	animation, err := gif.DecodeAll(bytes.NewReader(data))
+	animation, err := decodeDisplayedGIF(bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,11 +637,11 @@ func TestRenderGIFSingleStepShorterThanTwoTicks(t *testing.T) {
 	step := simpleRasterDiagram()
 	step.TweenDurationMS = 18
 	step.TweenFrames = []*d2target.Diagram{simpleRasterDiagram()}
-	data, _, err := renderGIF(context.Background(), "-", false, step, d2svg.RenderOpts{}, 1, false)
+	data, _, err := renderGIF(context.Background(), "-", false, step, d2svg.RenderOpts{}, 1, false, gifLayerOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	animation, err := gif.DecodeAll(bytes.NewReader(data))
+	animation, err := decodeDisplayedGIF(bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -609,8 +720,10 @@ func TestRenderGIFFramesReusesBoundedAssetSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	board := simpleRasterDiagramWithLabel()
+	board.Shapes[0].Animated = true
 	frames, _, err := renderGIFFramesWithSessionForTest(
-		context.Background(), "-", false, simpleRasterDiagramWithLabel(),
+		context.Background(), "-", false, board,
 		d2svg.RenderOpts{Pad: go2.Pointer(int64(0))}, 101, session, false,
 	)
 	if err != nil {
@@ -709,27 +822,27 @@ func TestRenderGIFPreservesExplicitScaleAndBoardOrder(t *testing.T) {
 	root.Steps = []*d2target.Diagram{step}
 	encoded, _, err := renderGIF(
 		context.Background(), "-", false, root,
-		d2svg.RenderOpts{Pad: go2.Pointer(int64(0)), Scale: go2.Pointer(1.0)}, 34, false,
+		d2svg.RenderOpts{Pad: go2.Pointer(int64(0)), Scale: go2.Pointer(1.0)}, 34, false, gifLayerOptions{},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	animation, err := gif.DecodeAll(bytes.NewReader(encoded))
+	animation, err := decodeDisplayedGIF(bytes.NewReader(encoded))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(animation.Image) != 8 {
-		t.Fatalf("ordered GIF frames = %d, want 8", len(animation.Image))
+	if len(animation.Image) != 4 {
+		t.Fatalf("ordered GIF frames = %d, want 4", len(animation.Image))
 	}
 	wants := []color.NRGBA{
 		{R: 255, A: 255}, {G: 255, A: 255}, {B: 255, A: 255}, {R: 255, G: 255, A: 255},
 	}
 	for board, want := range wants {
-		got := color.NRGBAModel.Convert(animation.Image[board*2].At(5, 5)).(color.NRGBA)
+		got := color.NRGBAModel.Convert(animation.Image[board].At(5, 5)).(color.NRGBA)
 		if got != want {
 			t.Fatalf("GIF board %d color = %#v, want %#v", board, got, want)
 		}
-		delay := animation.Delay[board*2] + animation.Delay[board*2+1]
+		delay := animation.Delay[board]
 		if delay != 4 {
 			t.Fatalf("GIF board %d delay = %d centiseconds, want 4", board, delay)
 		}
@@ -785,7 +898,7 @@ func TestRenderGIFReturnsRootSVGForWatchPreview(t *testing.T) {
 		simpleRasterDiagram(),
 		d2svg.RenderOpts{Pad: go2.Pointer(int64(0))},
 		1,
-		true,
+		true, gifLayerOptions{},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -958,7 +1071,7 @@ func TestBundleGIFPreviewEmbedsLocalImages(t *testing.T) {
 	}
 	diagram := rasterImageDiagram(assetURL)
 	opts := d2svg.RenderOpts{Pad: go2.Pointer(int64(0)), Scale: go2.Pointer(1.0)}
-	_, rawPreview, err := renderGIF(context.Background(), inputPath, false, diagram, opts, 1, true)
+	_, rawPreview, err := renderGIF(context.Background(), inputPath, false, diagram, opts, 1, true, gifLayerOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1081,11 +1194,11 @@ func TestGIFPixelAdmissionsAcceptBoundariesAndRejectOverflow(t *testing.T) {
 		t.Fatalf("fractional GIF frame bounds = %v/%v, want (0,0)-(2,3)", bounds, err)
 	}
 
-	// 1280 * 1024 * 128 is exactly 160 Mi-pixels.
-	if err := validateGIFNormalizedFootprint(1_280, 1_024, 128); err != nil {
+	// 2048 * 1024 * 128 is exactly 256 Mi-pixels.
+	if err := validateGIFNormalizedFootprint(2_048, 1_024, 128); err != nil {
 		t.Fatalf("exact normalized-pixel boundary rejected: %v", err)
 	}
-	if err := validateGIFNormalizedFootprint(1_281, 1_024, 128); err == nil {
+	if err := validateGIFNormalizedFootprint(2_049, 1_024, 128); err == nil {
 		t.Fatal("normalized-pixel boundary accepted an over-limit canvas")
 	}
 	for _, dimensions := range [][3]int{{0, 1, 1}, {1, 0, 1}, {1, 1, 0}} {

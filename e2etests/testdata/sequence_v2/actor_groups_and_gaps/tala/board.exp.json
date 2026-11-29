@@ -69,7 +69,7 @@
       "strokeDash": 0,
       "strokeWidth": 2,
       "borderRadius": 0,
-      "fill": "B4",
+      "fill": "B5",
       "stroke": "B1",
       "animated": false,
       "shadow": false,
@@ -112,7 +112,7 @@
       "strokeDash": 0,
       "strokeWidth": 2,
       "borderRadius": 0,
-      "fill": "B4",
+      "fill": "B5",
       "stroke": "B1",
       "animated": false,
       "shadow": false,
@@ -198,7 +198,7 @@
       "strokeDash": 0,
       "strokeWidth": 2,
       "borderRadius": 0,
-      "fill": "B4",
+      "fill": "B5",
       "stroke": "B1",
       "animated": false,
       "shadow": false,
@@ -513,7 +513,7 @@
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(app.consumer -- )[0]",
@@ -553,7 +553,7 @@
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(kafka.topics.source -- )[0]",
@@ -593,7 +593,7 @@
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(kafka.topics.destination -- )[0]",
@@ -633,7 +633,7 @@
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {

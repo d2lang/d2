@@ -46,19 +46,20 @@ const (
 var BorderOffset = geo.NewVector(5, 5)
 
 type Config struct {
-	AnimateInterval    *int64          `json:"animateInterval,omitempty"` // Milliseconds per board.
-	AnimateDuration    *int64          `json:"animateDuration,omitempty"` // Milliseconds to interpolate step values.
-	Scale              *float64        `json:"scale,omitempty"`
-	ForceAppendix      *bool           `json:"forceAppendix,omitempty"`
-	Sketch             *bool           `json:"sketch"`
-	Isometric          *bool           `json:"isometric,omitempty"`
-	ThemeID            *int64          `json:"themeID"`
-	DarkThemeID        *int64          `json:"darkThemeID"`
-	Pad                *int64          `json:"pad"`
-	Center             *bool           `json:"center"`
-	LayoutEngine       *string         `json:"layoutEngine"`
-	ThemeOverrides     *ThemeOverrides `json:"themeOverrides,omitempty"`
-	DarkThemeOverrides *ThemeOverrides `json:"darkThemeOverrides,omitempty"`
+	AnimateProgress      *bool           `json:"animateProgress,omitempty"`
+	AnimateProgressColor string          `json:"animateProgressColor,omitempty"`
+	AnimateInterval      *int64          `json:"animateInterval,omitempty"` // Milliseconds per board.
+	AnimateDuration      *int64          `json:"animateDuration,omitempty"` // Milliseconds for step transitions and linked layer zooms.
+	Scale                *float64        `json:"scale,omitempty"`
+	ForceAppendix        *bool           `json:"forceAppendix,omitempty"`
+	Sketch               *bool           `json:"sketch"`
+	ThemeID              *int64          `json:"themeID"`
+	DarkThemeID          *int64          `json:"darkThemeID"`
+	Pad                  *int64          `json:"pad"`
+	Center               *bool           `json:"center"`
+	LayoutEngine         *string         `json:"layoutEngine"`
+	ThemeOverrides       *ThemeOverrides `json:"themeOverrides,omitempty"`
+	DarkThemeOverrides   *ThemeOverrides `json:"darkThemeOverrides,omitempty"`
 	// Data is a data structure for holding user-defined data
 	// useful for layout engines that allow users to configure within source code
 	Data map[string]interface{} `json:"data,omitempty"`
@@ -71,6 +72,39 @@ func (c *Config) ResolveAnimateInterval(override *int64) *int64 {
 		return override
 	}
 	return c.AnimateInterval
+}
+
+// ResolveAnimateProgress defaults to showing progress when a positive playback
+// interval was configured. A format's automatic interval does not count.
+func (c *Config) ResolveAnimateProgress(override *bool, hasInterval bool) bool {
+	if override != nil {
+		return *override
+	}
+	if c != nil && c.AnimateProgress != nil {
+		return *c.AnimateProgress
+	}
+	return hasInterval
+}
+
+// ResolveAnimateProgressColor gives a nonempty render setting precedence over the source.
+func (c *Config) ResolveAnimateProgressColor(override string) string {
+	if override != "" || c == nil {
+		return override
+	}
+	return c.AnimateProgressColor
+}
+
+// ValidateAnimateProgressColor permits an unset override or a solid, opaque
+// color with the same meaning in SVG and raster exports.
+func ValidateAnimateProgressColor(paint string) error {
+	if paint == "" || color.ColorHexRegex.MatchString(paint) {
+		return nil
+	}
+	name := strings.ToLower(paint)
+	if name != "transparent" && name != "currentcolor" && go2.Contains(color.NamedColors, name) {
+		return nil
+	}
+	return fmt.Errorf("expected an opaque named color or a hex color (#RGB or #RRGGBB), got %q", paint)
 }
 
 // ResolveForceAppendix preserves an explicit false when the source enables footnotes.
@@ -105,12 +139,15 @@ type ThemeOverrides struct {
 // Limits shared by D2 source compilation and callers supplying sampled targets.
 const (
 	MaxTweenDurationMS = 600_000
-	MaxTweenFrames     = 120
+	TweenFPS           = 60
+	// Keep the full sampling rate for transitions up to 4.8 seconds.
+	MaxTweenFrames = 288
 )
 
-// TweenFrameCount samples at 25 fps up to the per-transition frame limit.
+// TweenFrameCount rounds up so a positive transition always gets a sample.
 func TweenFrameCount(durationMS int) int {
-	return min(MaxTweenFrames, (durationMS+39)/40)
+	ms := min(max(durationMS, 0), MaxTweenDurationMS)
+	return min(MaxTweenFrames, (ms*TweenFPS+999)/1000)
 }
 
 type Diagram struct {
@@ -124,10 +161,6 @@ type Diagram struct {
 
 	Shapes      []Shape      `json:"shapes"`
 	Connections []Connection `json:"connections"`
-
-	// An explicitly chosen default width and an inherited default have the same
-	// 2D appearance. Retain their distinction for isometric crease weights.
-	ExplicitDefaultStrokeWidths map[string]bool `json:"explicitDefaultStrokeWidths,omitempty"`
 
 	Root   Shape   `json:"root"`
 	Legend *Legend `json:"legend,omitempty"`
@@ -148,9 +181,13 @@ type Diagram struct {
 	// GridMotion keeps a common coordinate system for raster playback as cells reflow.
 	GridMotion bool `json:"gridMotion,omitempty"`
 	// LayoutContinuity means the board shares layout coordinates with its
-	// parent scenario base or the preceding step. Independent layers start
-	// their own coordinate system.
+	// layout predecessor. Animated scenarios can share coordinates with
+	// the preceding sibling. Independent layers start their own coordinate system.
 	LayoutContinuity bool `json:"layoutContinuity,omitempty"`
+	// Canvas is a box the board's bounds always include. An animation with
+	// annotations gives every board and frame the same canvas, so the picture
+	// keeps one size while notes come and go.
+	Canvas *MotionBox `json:"canvas,omitempty"`
 }
 
 type Legend struct {
@@ -159,69 +196,97 @@ type Legend struct {
 	Connections []Connection `json:"connections,omitempty"`
 }
 
+// TweenFrameEndMS returns the exclusive end of an existing sample on a
+// whole-millisecond clock. Uniform sample boundaries round down.
+func (d *Diagram) TweenFrameEndMS(i int) int {
+	if len(d.TweenFrameEndsMS) != 0 {
+		return d.TweenFrameEndsMS[i]
+	}
+	return int(int64(i+1) * int64(d.TweenDurationMS) / int64(len(d.TweenFrames)))
+}
+
 // renderChildren includes sampled frames for hashing, font subsetting and
 // bounding boxes. Navigation only exposes the authored boards.
 func (d *Diagram) renderChildren() [4][]*Diagram {
 	return [4][]*Diagram{d.Layers, d.Scenarios, d.Steps, d.TweenFrames}
 }
 
+// ScenarioPredecessors identifies the parent or sibling on screen just before
+// each drawable scenario. A folder consumes no time, but one of its children
+// may interrupt the comparison.
+func (d *Diagram) ScenarioPredecessors() map[*Diagram]*Diagram {
+	bases := make(map[*Diagram]*Diagram)
+	var last, lastScenarioParent *Diagram
+	var visit func(board, scenarioParent *Diagram)
+	visit = func(board, scenarioParent *Diagram) {
+		if !board.IsFolderOnly {
+			if scenarioParent != nil && (last == scenarioParent || lastScenarioParent == scenarioParent) {
+				bases[board] = last
+			}
+			last, lastScenarioParent = board, scenarioParent
+		}
+		for _, layer := range board.Layers {
+			visit(layer, nil)
+		}
+		for _, scenario := range board.Scenarios {
+			visit(scenario, board)
+		}
+		for _, step := range board.Steps {
+			visit(step, nil)
+		}
+	}
+	visit(d, nil)
+	return bases
+}
+
 func (d *Diagram) GetBoard(boardPath []string) *Diagram {
-	if len(boardPath) == 0 {
-		return d
-	}
+	board, _ := d.ResolveBoard(boardPath)
+	return board
+}
 
-	head := boardPath[0]
-
-	if len(boardPath) == 1 && d.Name == head {
-		return d
-	}
-
-	switch head {
-	case "layers":
-		if len(boardPath) < 2 {
-			return nil
+// ResolveBoard also returns the fully qualified path relative to d. A target
+// may omit board namespaces, while a compiled shape link always includes them.
+func (d *Diagram) ResolveBoard(path []string) (*Diagram, []string) {
+	var resolved []string
+	for len(path) > 0 && !(len(path) == 1 && d.Name == path[0]) {
+		var next *Diagram
+		var kind string
+		consumed := 1
+		switch path[0] {
+		case "layers", "scenarios", "steps":
+			if len(path) < 2 {
+				return nil, nil
+			}
+			next, kind = d.namedChild(path[0], path[1])
+			consumed = 2
 		}
-		for _, b := range d.Layers {
-			if b.Name == boardPath[1] {
-				return b.GetBoard(boardPath[2:])
+		if next == nil {
+			next, kind = d.namedChild("", path[0])
+			consumed = 1
+		}
+		if next == nil {
+			return nil, nil
+		}
+		resolved = append(resolved, kind, next.Name)
+		d, path = next, path[consumed:]
+	}
+	return d, resolved
+}
+
+func (d *Diagram) namedChild(kind, name string) (*Diagram, string) {
+	for _, group := range [...]struct {
+		kind   string
+		boards []*Diagram
+	}{{"layers", d.Layers}, {"scenarios", d.Scenarios}, {"steps", d.Steps}} {
+		if kind == "" || kind == group.kind {
+			for _, board := range group.boards {
+				if board.Name == name {
+					return board, group.kind
+				}
 			}
 		}
-	case "scenarios":
-		if len(boardPath) < 2 {
-			return nil
-		}
-		for _, b := range d.Scenarios {
-			if b.Name == boardPath[1] {
-				return b.GetBoard(boardPath[2:])
-			}
-		}
-	case "steps":
-		if len(boardPath) < 2 {
-			return nil
-		}
-		for _, b := range d.Steps {
-			if b.Name == boardPath[1] {
-				return b.GetBoard(boardPath[2:])
-			}
-		}
 	}
-
-	for _, b := range d.Layers {
-		if b.Name == head {
-			return b.GetBoard(boardPath[1:])
-		}
-	}
-	for _, b := range d.Scenarios {
-		if b.Name == head {
-			return b.GetBoard(boardPath[1:])
-		}
-	}
-	for _, b := range d.Steps {
-		if b.Name == head {
-			return b.GetBoard(boardPath[1:])
-		}
-	}
-	return nil
+	return nil, ""
 }
 
 func (diagram Diagram) Bytes() ([]byte, error) {
@@ -482,6 +547,24 @@ func (diagram Diagram) NestedBoundingBox() (topLeft, bottomRight Point) {
 }
 
 func (diagram Diagram) BoundingBox() (topLeft, bottomRight Point) {
+	tl, br := diagram.InkBoundingBox()
+	if caption := diagram.CaptionBox(tl, br); caption != nil {
+		tl.X = min(tl.X, int(math.Floor(caption.TopLeft.X)))
+		tl.Y = min(tl.Y, int(math.Floor(caption.TopLeft.Y)))
+		br.X = max(br.X, int(math.Ceil(caption.TopLeft.X+caption.Width)))
+		br.Y = max(br.Y, int(math.Ceil(caption.TopLeft.Y+caption.Height)))
+	}
+	if c := diagram.Canvas; c != nil {
+		tl.X, tl.Y = min(tl.X, c.X), min(tl.Y, c.Y)
+		br.X, br.Y = max(br.X, c.X+c.Width), max(br.Y, c.Y+c.Height)
+	}
+	return tl, br
+}
+
+// InkBoundingBox bounds everything drawn on the board except its caption,
+// which is placed under this box.
+func (diagram Diagram) InkBoundingBox() (topLeft, bottomRight Point) {
+	diagram = *diagram.WithIconLabelInsets()
 	if len(diagram.Shapes) == 0 {
 		return Point{0, 0}, Point{0, 0}
 	}
@@ -490,87 +573,19 @@ func (diagram Diagram) BoundingBox() (topLeft, bottomRight Point) {
 	x2 := int(math.MinInt32)
 	y2 := int(math.MinInt32)
 
-	for _, targetShape := range diagram.Shapes {
-		stroke := StrokeWidthExtent(targetShape.StrokeWidth, targetShape.StrokeWidthOffset)
-		halfStroke := stroke/2 + stroke%2
-		x1 = go2.Min(x1, targetShape.Pos.X-halfStroke)
-		y1 = go2.Min(y1, targetShape.Pos.Y-halfStroke)
-		x2 = go2.Max(x2, targetShape.Pos.X+targetShape.Width+halfStroke)
-		y2 = go2.Max(y2, targetShape.Pos.Y+targetShape.Height+halfStroke)
-
-		if targetShape.Type == ShapeC4Person {
-			headRadius := int(float64(targetShape.Width) * 0.22)
-			headCenterY := int(float64(targetShape.Height) * 0.18)
-			headTop := targetShape.Pos.Y + headCenterY - headRadius
-			y1 = go2.Min(y1, headTop-stroke)
-		}
-
-		if targetShape.Tooltip != "" || targetShape.Link != "" {
-			if targetShape.TooltipPosition != "" {
-				tooltipMinX, tooltipMinY, tooltipMaxX, tooltipMaxY := calculateTooltipBounds(targetShape, diagram.FontFamily, diagram.MonoFontFamily)
-				x1 = go2.Min(x1, tooltipMinX)
-				y1 = go2.Min(y1, tooltipMinY)
-				x2 = go2.Max(x2, tooltipMaxX)
-				y2 = go2.Max(y2, tooltipMaxY)
-			} else {
-				y1 = go2.Min(y1, targetShape.Pos.Y-stroke-16)
-				x2 = go2.Max(x2, targetShape.Pos.X+stroke+targetShape.Width+16)
-			}
-		}
-		if targetShape.Shadow {
-			y2 = go2.Max(y2, targetShape.Pos.Y+targetShape.Height+halfStroke+SHADOW_SIZE_Y)
-			x2 = go2.Max(x2, targetShape.Pos.X+targetShape.Width+halfStroke+SHADOW_SIZE_X)
-		}
-
-		if targetShape.ThreeDee {
-			offsetY := THREE_DEE_OFFSET
-			if targetShape.Type == ShapeHexagon {
-				offsetY /= 2
-			}
-			y1 = go2.Min(y1, targetShape.Pos.Y-offsetY-stroke)
-			x2 = go2.Max(x2, targetShape.Pos.X+THREE_DEE_OFFSET+targetShape.Width+stroke)
-		}
-		if targetShape.Multiple {
-			y1 = go2.Min(y1, targetShape.Pos.Y-MULTIPLE_OFFSET-stroke)
-			x2 = go2.Max(x2, targetShape.Pos.X+MULTIPLE_OFFSET+targetShape.Width+stroke)
-		}
-
-		iconPosition := label.FromString(targetShape.IconPosition)
-		if targetShape.Icon != nil && targetShape.Type != ShapeImage && (iconPosition.IsOutside() || iconPosition.IsBorder()) {
-			box := geo.NewBox(geo.NewPoint(float64(targetShape.Pos.X), float64(targetShape.Pos.Y)), float64(targetShape.Width), float64(targetShape.Height))
-			s := shape.NewShape(DSL_SHAPE_TO_SHAPE_TYPE[targetShape.Type], box)
-			if targetShape.Type == ShapeCloud && targetShape.ContentAspectRatio != nil {
-				s.SetInnerBoxAspectRatio(*targetShape.ContentAspectRatio)
-			}
-			icon := targetShape.IconBounds(s)
-			x1 = min(x1, int(math.Floor(icon.TopLeft.X)))
-			y1 = min(y1, int(math.Floor(icon.TopLeft.Y)))
-			x2 = max(x2, int(math.Ceil(icon.TopLeft.X+icon.Width)))
-			y2 = max(y2, int(math.Ceil(icon.TopLeft.Y+icon.Height)))
-		}
-
-		if targetShape.Label != "" {
-			position := label.FromString(targetShape.LabelPosition)
-			box := geo.NewBox(geo.NewPoint(float64(targetShape.Pos.X), float64(targetShape.Pos.Y)), float64(targetShape.Width), float64(targetShape.Height))
-			if position.IsOutside() || position.IsBorder() {
-				box = targetShape.OuterLabelBox(box)
-			}
-			labelTL := targetShape.LabelTopLeft(position, box)
-			left, top := int(labelTL.X), int(labelTL.Y)
-			right, bottom := left+targetShape.LabelWidth, top+targetShape.LabelHeight
-			if position.IsBorder() {
-				left, top = int(math.Floor(labelTL.X)), int(math.Floor(labelTL.Y))
-				right = int(math.Ceil(labelTL.X + float64(targetShape.LabelWidth)))
-				bottom = int(math.Ceil(labelTL.Y + float64(targetShape.LabelHeight)))
-			}
-			x1, y1 = min(x1, left), min(y1, top)
-			x2, y2 = max(x2, right), max(y2, bottom)
-		}
+	for i := range diagram.Shapes {
+		left, top, right, bottom := diagram.shapeInkBounds(&diagram.Shapes[i])
+		x1, y1 = min(x1, left), min(y1, top)
+		x2, y2 = max(x2, right), max(y2, bottom)
 	}
 
 	for _, connection := range diagram.Connections {
 		stroke := StrokeWidthExtent(connection.StrokeWidth, connection.StrokeWidthOffset)
 		halfStroke := stroke/2 + stroke%2
+		if connection.IconAnimation != nil {
+			// Reserve the entire trip so playback keeps the same viewport across emissions.
+			halfStroke = max(halfStroke, connection.IconSize()/2)
+		}
 		for _, point := range connection.Route {
 			x1 = go2.Min(x1, int(math.Floor(point.X))-halfStroke)
 			y1 = go2.Min(y1, int(math.Floor(point.Y))-halfStroke)
@@ -587,7 +602,7 @@ func (diagram Diagram) BoundingBox() (topLeft, bottomRight Point) {
 		}
 		if icon := connection.GetIconPosition(); icon != nil {
 			x1, y1 = min(x1, int(math.Floor(icon.X))), min(y1, int(math.Floor(icon.Y)))
-			x2, y2 = max(x2, int(math.Ceil(icon.X))+DEFAULT_ICON_SIZE), max(y2, int(math.Ceil(icon.Y))+DEFAULT_ICON_SIZE)
+			x2, y2 = max(x2, int(math.Ceil(icon.X))+connection.IconSize()), max(y2, int(math.Ceil(icon.Y))+connection.IconSize())
 		}
 		if connection.SrcLabel != nil && connection.SrcLabel.Label != "" {
 			labelTL := connection.GetArrowheadLabelPosition(false)
@@ -605,7 +620,105 @@ func (diagram Diagram) BoundingBox() (topLeft, bottomRight Point) {
 		}
 	}
 
+	// Annotations sit outside layout, so the viewport grows to hold them. A
+	// frame that has drawn only part of a mark still reserves all of it.
+	for _, mark := range diagram.annotationMarks(false) {
+		if len(mark.Strokes) != 0 {
+			mx1, my1, mx2, my2 := mark.Bounds()
+			x1, y1 = min(x1, int(math.Floor(mx1))), min(y1, int(math.Floor(my1)))
+			x2, y2 = max(x2, int(math.Ceil(mx2))), max(y2, int(math.Ceil(my2)))
+		}
+		if box := mark.LabelBox; box != nil {
+			x1, y1 = min(x1, int(math.Floor(box.TopLeft.X))), min(y1, int(math.Floor(box.TopLeft.Y)))
+			x2, y2 = max(x2, int(math.Ceil(box.TopLeft.X+box.Width))), max(y2, int(math.Ceil(box.TopLeft.Y+box.Height)))
+		}
+	}
+
 	return Point{x1, y1}, Point{x2, y2}
+}
+
+// shapeInkBounds includes the complete painted group before enclosing it in
+// integer viewport coordinates. Only this shape moves with its translation.
+func (diagram *Diagram) shapeInkBounds(targetShape *Shape) (x1, y1, x2, y2 int) {
+	stroke := StrokeWidthExtent(targetShape.StrokeWidth, targetShape.StrokeWidthOffset)
+	halfStroke := stroke/2 + stroke%2
+	x1, y1 = targetShape.Pos.X-halfStroke, targetShape.Pos.Y-halfStroke
+	x2, y2 = targetShape.Pos.X+targetShape.Width+halfStroke, targetShape.Pos.Y+targetShape.Height+halfStroke
+	if targetShape.Type == ShapeC4Person {
+		headRadius := int(float64(targetShape.Width) * 0.22)
+		headCenterY := int(float64(targetShape.Height) * 0.18)
+		headTop := targetShape.Pos.Y + headCenterY - headRadius
+		y1 = go2.Min(y1, headTop-stroke)
+	}
+
+	if targetShape.Tooltip != "" || targetShape.Link != "" {
+		if targetShape.TooltipPosition != "" {
+			tooltipMinX, tooltipMinY, tooltipMaxX, tooltipMaxY := calculateTooltipBounds(*targetShape, diagram.FontFamily, diagram.MonoFontFamily)
+			x1 = go2.Min(x1, tooltipMinX)
+			y1 = go2.Min(y1, tooltipMinY)
+			x2 = go2.Max(x2, tooltipMaxX)
+			y2 = go2.Max(y2, tooltipMaxY)
+		} else {
+			y1 = go2.Min(y1, targetShape.Pos.Y-stroke-16)
+			x2 = go2.Max(x2, targetShape.Pos.X+stroke+targetShape.Width+16)
+		}
+	}
+	if targetShape.Shadow {
+		y2 = go2.Max(y2, targetShape.Pos.Y+targetShape.Height+halfStroke+SHADOW_SIZE_Y)
+		x2 = go2.Max(x2, targetShape.Pos.X+targetShape.Width+halfStroke+SHADOW_SIZE_X)
+	}
+
+	if targetShape.ThreeDee {
+		offsetY := THREE_DEE_OFFSET
+		if targetShape.Type == ShapeHexagon {
+			offsetY /= 2
+		}
+		y1 = go2.Min(y1, targetShape.Pos.Y-offsetY-stroke)
+		x2 = go2.Max(x2, targetShape.Pos.X+THREE_DEE_OFFSET+targetShape.Width+stroke)
+	}
+	if targetShape.Multiple {
+		y1 = go2.Min(y1, targetShape.Pos.Y-MULTIPLE_OFFSET-stroke)
+		x2 = go2.Max(x2, targetShape.Pos.X+MULTIPLE_OFFSET+targetShape.Width+stroke)
+	}
+
+	iconPosition := label.FromString(targetShape.IconPosition)
+	if targetShape.Icon != nil && targetShape.Type != ShapeImage && (iconPosition.IsOutside() || iconPosition.IsBorder()) {
+		box := geo.NewBox(geo.NewPoint(float64(targetShape.Pos.X), float64(targetShape.Pos.Y)), float64(targetShape.Width), float64(targetShape.Height))
+		s := shape.NewShape(DSL_SHAPE_TO_SHAPE_TYPE[targetShape.Type], box)
+		if targetShape.Type == ShapeCloud && targetShape.ContentAspectRatio != nil {
+			s.SetInnerBoxAspectRatio(*targetShape.ContentAspectRatio)
+		}
+		icon := targetShape.IconBounds(s)
+		x1 = min(x1, int(math.Floor(icon.TopLeft.X)))
+		y1 = min(y1, int(math.Floor(icon.TopLeft.Y)))
+		x2 = max(x2, int(math.Ceil(icon.TopLeft.X+icon.Width)))
+		y2 = max(y2, int(math.Ceil(icon.TopLeft.Y+icon.Height)))
+	}
+
+	if targetShape.Label != "" {
+		position := label.FromString(targetShape.LabelPosition)
+		box := geo.NewBox(geo.NewPoint(float64(targetShape.Pos.X), float64(targetShape.Pos.Y)), float64(targetShape.Width), float64(targetShape.Height))
+		if position.IsOutside() || position.IsBorder() {
+			box = targetShape.OuterLabelBox(box)
+		}
+		labelTL := targetShape.LabelTopLeft(position, box)
+		left, top := int(labelTL.X), int(labelTL.Y)
+		right, bottom := left+targetShape.LabelWidth, top+targetShape.LabelHeight
+		if position.IsBorder() {
+			left, top = int(math.Floor(labelTL.X)), int(math.Floor(labelTL.Y))
+			right = int(math.Ceil(labelTL.X + float64(targetShape.LabelWidth)))
+			bottom = int(math.Ceil(labelTL.Y + float64(targetShape.LabelHeight)))
+		}
+		x1, y1 = min(x1, left), min(y1, top)
+		x2, y2 = max(x2, right), max(y2, bottom)
+	}
+	if p := targetShape.MotionOffset; p != nil {
+		x1 += int(math.Floor(p.X))
+		y1 += int(math.Floor(p.Y))
+		x2 += int(math.Ceil(p.X))
+		y2 += int(math.Ceil(p.Y))
+	}
+	return
 }
 
 func CalculateTooltipPosition(shapeX, shapeY, shapeWidth, shapeHeight float64, tooltipWidth, tooltipHeight int, position string) (x, y float64) {
@@ -724,8 +837,20 @@ func (diagram Diagram) GetCorpus() string {
 
 func (diagram Diagram) appendCorpus(corpus *strings.Builder) {
 	appendixCount := 0
+	if a := diagram.Root.Annotation; a != nil {
+		corpus.WriteString(a.Label)
+	}
+	if a := diagram.Root.LeavingAnnotation; a != nil {
+		corpus.WriteString(a.Label)
+	}
 	for _, s := range diagram.Shapes {
 		corpus.WriteString(s.Label)
+		if s.Annotation != nil {
+			corpus.WriteString(s.Annotation.Label)
+		}
+		if s.LeavingAnnotation != nil {
+			corpus.WriteString(s.LeavingAnnotation.Label)
+		}
 		if s.Tooltip != "" {
 			corpus.WriteString(s.Tooltip)
 			appendixCount++
@@ -758,6 +883,12 @@ func (diagram Diagram) appendCorpus(corpus *strings.Builder) {
 	}
 	for _, c := range diagram.Connections {
 		corpus.WriteString(NumberedCaption(c.SequenceNumber, c.Label))
+		if c.Annotation != nil {
+			corpus.WriteString(c.Annotation.Label)
+		}
+		if c.LeavingAnnotation != nil {
+			corpus.WriteString(c.LeavingAnnotation.Label)
+		}
 		if c.SrcLabel != nil {
 			corpus.WriteString(c.SrcLabel.Label)
 		}
@@ -814,6 +945,10 @@ type Shape struct {
 	SequenceRole string   `json:"sequenceRole,omitempty"`
 	Classes      []string `json:"classes,omitempty"`
 
+	// MotionOffset preserves the fractional translation of a sampled shape. Pos
+	// remains the integer coordinate used by layout and static render targets.
+	// A non-nil zero denotes an integer sample on a continuous trajectory.
+	MotionOffset *geo.Point `json:"motionOffset,omitempty"`
 	// Only intermediate grid frames carry a viewport, caption anchor or LaTeX scale.
 	MotionScale        float64     `json:"motionScale,omitempty"`
 	MotionClip         *MotionClip `json:"motionClip,omitempty"`
@@ -868,6 +1003,13 @@ type Shape struct {
 	LabelPosition   string `json:"labelPosition,omitempty"`
 	TooltipPosition string `json:"tooltipPosition,omitempty"`
 
+	// Annotation is drawn over the shape without taking part in layout. On a
+	// diagram's root it is the board's caption.
+	Annotation *Annotation `json:"annotation,omitempty"`
+	// LeavingAnnotation is the previous board's annotation while a sampled
+	// frame erases it.
+	LeavingAnnotation *Annotation `json:"leavingAnnotation,omitempty"`
+
 	ZIndex int `json:"zIndex"`
 	Level  int `json:"level"`
 
@@ -875,6 +1017,21 @@ type Shape struct {
 	PrimaryAccentColor   string `json:"primaryAccentColor,omitempty"`
 	SecondaryAccentColor string `json:"secondaryAccentColor,omitempty"`
 	NeutralAccentColor   string `json:"neutralAccentColor,omitempty"`
+}
+
+// RenderedPosition includes a moving shape's fractional translation in diagram coordinates.
+func (s *Shape) RenderedPosition() geo.Point {
+	p := geo.Point{X: float64(s.Pos.X), Y: float64(s.Pos.Y)}
+	if offset := s.MotionOffset; offset != nil {
+		p.X += offset.X
+		p.Y += offset.Y
+	}
+	return p
+}
+
+func (s *Shape) renderedBox() *geo.Box {
+	p := s.RenderedPosition()
+	return geo.NewBox(&p, float64(s.Width), float64(s.Height))
 }
 
 // Geometry returns the same outline and inner content box used for rendering.
@@ -910,19 +1067,48 @@ func (s *Shape) LabelTopLeft(position label.Position, box *geo.Box) *geo.Point {
 	return position.GetPointOnBox(box, label.PADDING, float64(s.LabelWidth), float64(s.LabelHeight))
 }
 
-// CodeBlockBounds places an embedded snippet inside its label viewport. A
-// standalone code shape paints its own outline and uses the whole shape.
+// CodeBlockBounds places code inside a v2 page note. Other code backgrounds
+// use the dimensions of their enclosing shape.
 func (s *Shape) CodeBlockBounds() *geo.Box {
 	outline := s.Geometry()
-	if s.Type == ShapeCode {
-		return outline.GetBox()
-	}
 	position := label.FromString(s.LabelPosition)
-	if position == label.Unset {
-		position = label.InsideMiddleCenter
+	if s.SequenceRole != "note" || position == label.Unset {
+		return outline.GetBox()
 	}
 	topLeft := s.LabelTopLeft(position, s.LabelBox(position, outline))
 	return geo.NewBox(topLeft, float64(s.LabelWidth), float64(s.LabelHeight))
+}
+
+// ResolveGradientAngles applies the paint box for each CSS degree angle.
+// Renderers call it on their local shape before creating paint resources.
+func (s *Shape) ResolveGradientAngles() {
+	w, h := float64(s.Width), float64(s.Height)
+	s.Fill, s.Stroke = color.GradientForBox(s.Fill, w, h), color.GradientForBox(s.Stroke, w, h)
+	lw, lh := float64(s.LabelWidth), float64(s.LabelHeight)
+	s.Color, s.LabelFill = color.GradientForBox(s.Color, lw, lh), color.GradientForBox(s.LabelFill, lw, lh)
+}
+
+// ResolveGradientAngles uses the route box shared by the shaft and markers,
+// and the label box for foreground and background text paints.
+func (c *Connection) ResolveGradientAngles() {
+	if strings.HasPrefix(c.Stroke, "linear-gradient(") && strings.Contains(c.Stroke, "deg") {
+		box := c.GradientBounds()
+		c.Stroke = color.GradientForBox(c.Stroke, box.Width, box.Height)
+	}
+	lw, lh := float64(c.LabelWidth), float64(c.LabelHeight)
+	c.Color = color.GradientForBox(c.Color, lw, lh)
+	_, _, width, height := c.LabelFillBounds(0, 0)
+	c.Fill = color.GradientForBox(c.Fill, width, height)
+}
+
+// LabelFillBounds returns the painted background of the connection label.
+// Plain captions have a padded rounded rectangle. Markdown paints its viewport.
+func (c *Connection) LabelFillBounds(x, y float64) (left, top, width, height float64) {
+	width, height = float64(c.LabelWidth), float64(c.LabelHeight)
+	if c.Language == "" {
+		return x - 4, y - 3, width + 8, height + 6
+	}
+	return x, y, width, height
 }
 
 func (s Shape) RenderedStrokeWidth() float64 {
@@ -1031,6 +1217,9 @@ type Text struct {
 	Language   string `json:"language"`
 	Color      string `json:"color"`
 
+	// CodeFontColor selects an authored color over the syntax theme for code labels.
+	CodeFontColor bool `json:"codeFontColor,omitempty"`
+
 	Italic    bool `json:"italic"`
 	Bold      bool `json:"bold"`
 	Underline bool `json:"underline"`
@@ -1061,6 +1250,27 @@ type MotionLabel struct {
 	Opacity float64 `json:"opacity"`
 }
 
+// TraceEndpoint identifies which end of an animated polyline is still being drawn.
+type TraceEndpoint string
+
+const (
+	TraceSource      TraceEndpoint = "source"
+	TraceDestination TraceEndpoint = "destination"
+)
+
+// A nil Rate repeats one icon. An explicit rate emits icons per second;
+// zero stops new emissions while icons already in flight finish their trips.
+type ConnectionIconAnimation struct {
+	Rate *float64 `json:"rate,omitempty"`
+	// DurationMS sets the trip time of a single repeating icon. A positive duration
+	// is mutually exclusive with Rate. Zero uses the diagram's default travel speed.
+	DurationMS int64 `json:"durationMs,omitempty"`
+	// Identifies an incoming stream across a board transition. Steps omit
+	// an unchanged ID. Scenarios set it explicitly when continuing streams.
+	// An empty predecessor marks a new or replacement stream.
+	PreviousID *string `json:"previousID,omitempty"`
+}
+
 type Connection struct {
 	ID string `json:"id"`
 
@@ -1069,6 +1279,8 @@ type Connection struct {
 	SequenceRole        string       `json:"sequenceRole,omitempty"`
 	MotionClip          *MotionClip  `json:"motionClip,omitempty"`
 	MotionLabel         *MotionLabel `json:"motionLabel,omitempty"`
+	// MotionTip marks the free end of a partially drawn connection.
+	MotionTip TraceEndpoint `json:"motionTip,omitempty"`
 	// MotionDashOffset pins a backward trace’s dashes to its stationary end.
 	MotionDashOffset float64 `json:"motionDashOffset,omitempty"`
 
@@ -1101,11 +1313,24 @@ type Connection struct {
 	Route   []*geo.Point `json:"route"`
 	IsCurve bool         `json:"isCurve,omitempty"`
 
-	Animated         bool     `json:"animated"`
-	Tooltip          string   `json:"tooltip"`
-	Icon             *url.URL `json:"icon"`
-	IconPosition     string   `json:"iconPosition,omitempty"`
-	IconBorderRadius float64  `json:"iconBorderRadius,omitempty"`
+	Animated         bool                     `json:"animated"`
+	Tooltip          string                   `json:"tooltip"`
+	Icon             *url.URL                 `json:"icon"`
+	IconPosition     string                   `json:"iconPosition,omitempty"`
+	IconBorderRadius float64                  `json:"iconBorderRadius,omitempty"`
+	IconShape        string                   `json:"iconShape,omitempty"`
+	IconAnimation    *ConnectionIconAnimation `json:"iconAnimation,omitempty"`
+	// IconLabelInsets is derived from the current board's endpoint stroke widths.
+	IconLabelInsets [2]float64 `json:"-"`
+	// IconPositions holds sampled centers. Nil leaves playback to the renderer.
+	IconPositions []geo.Point             `json:"-"`
+	IconSchedule  *ConnectionIconSchedule `json:"-"`
+
+	// Annotation is drawn over the connection without taking part in layout.
+	Annotation *Annotation `json:"annotation,omitempty"`
+	// LeavingAnnotation is the previous board's annotation while a sampled
+	// frame erases it.
+	LeavingAnnotation *Annotation `json:"leavingAnnotation,omitempty"`
 
 	ZIndex int `json:"zIndex"`
 }
@@ -1135,18 +1360,31 @@ func (c Connection) RichNumber() string {
 	return strconv.Itoa(c.SequenceNumber) + "."
 }
 
+const ConnectionIconTriangle = "triangle"
+
+var ConnectionIconShapes = []string{ShapeCircle, ShapeSquare, ConnectionIconTriangle, ShapeDiamond}
+
+func (c *Connection) HasStaticIcon() bool {
+	return c.IconAnimation == nil && (c.Icon != nil || c.IconShape != "")
+}
+
+func (c *Connection) IconSize() int {
+	return c.iconFootprint().size()
+}
+
 func (c *Connection) GetIconPosition() *geo.Point {
-	if c.Icon == nil {
+	if !c.HasStaticIcon() {
 		return nil
 	}
 
+	size := float64(c.IconSize())
 	if c.HasLabel() {
 		labelTL := c.GetLabelTopLeft()
 		if labelTL != nil {
 			// Position icon to the left of the label with a small gap
 			return &geo.Point{
-				X: labelTL.X - CONNECTION_ICON_LABEL_GAP - DEFAULT_ICON_SIZE,
-				Y: labelTL.Y + float64(c.LabelHeight)/2 - DEFAULT_ICON_SIZE/2,
+				X: labelTL.X - CONNECTION_ICON_LABEL_GAP - size,
+				Y: labelTL.Y + float64(c.LabelHeight)/2 - size/2,
 			}
 		}
 	}
@@ -1155,8 +1393,8 @@ func (c *Connection) GetIconPosition() *geo.Point {
 		c.Route,
 		c.RenderedStrokeWidth(),
 		-1,
-		float64(DEFAULT_ICON_SIZE),
-		float64(DEFAULT_ICON_SIZE),
+		size,
+		size,
 	)
 	return point
 }
@@ -1220,14 +1458,7 @@ func (c *Connection) GetLabelTopLeft() *geo.Point {
 	if p := c.MotionLabel; p != nil {
 		return geo.NewPoint(float64(p.X), float64(p.Y))
 	}
-	point, _ := label.FromString(c.LabelPosition).GetPointOnRoute(
-		c.Route,
-		c.RenderedStrokeWidth(),
-		c.LabelPercentage,
-		float64(c.LabelWidth),
-		float64(c.LabelHeight),
-	)
-	return point
+	return c.MovingIconFootprint().LabelTopLeft(c, label.FromString(c.LabelPosition), c.LabelPercentage, float64(c.LabelWidth), float64(c.LabelHeight), nil)
 }
 
 func (connection *Connection) GetArrowheadLabelPosition(isDst bool) *geo.Point {

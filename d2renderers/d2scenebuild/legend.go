@@ -121,6 +121,7 @@ func legendShapeIconTarget(index int, targetShape d2target.Shape) d2target.Shape
 	icon := targetShape
 	icon.ID = fmt.Sprintf("legend:shape:%d:icon", index)
 	icon.Pos = d2target.Point{}
+	icon.MotionOffset = nil
 	icon.Width = legendIconSize * legendShapeScaleFactor
 	icon.Height = legendIconSize * legendShapeScaleFactor
 	icon.Label = ""
@@ -356,10 +357,6 @@ func (b *builder) buildLegend(layout *legendLayout) (*d2scene.Node, error) {
 	if err := b.ctx.Err(); err != nil {
 		return nil, err
 	}
-	shadowFill, err := b.paint("#F7F7FA", "legend shadow fill")
-	if err != nil {
-		return nil, err
-	}
 	panelFill, err := b.paint("#ffffff", "legend panel fill")
 	if err != nil {
 		return nil, err
@@ -378,14 +375,12 @@ func (b *builder) buildLegend(layout *legendLayout) (*d2scene.Node, error) {
 	box := d2scene.Box{X: float64(layout.x), Y: float64(layout.y), Width: float64(layout.width), Height: float64(layout.height)}
 	legend := d2scene.NewNode(nil)
 	legend.ID = "legend"
-	shadow := d2scene.NewNode(d2scene.Rect{Box: box, RadiusX: 4, RadiusY: 4, Fill: shadowFill, Stroke: border()})
-	shadow.ID = "legend:shadow"
-	shadow.Filters = []d2scene.Filter{d2scene.DropShadow{
-		OffsetY: 2, SigmaX: 3, SigmaY: 3, Color: color.NRGBA{A: 26},
-	}}
 	panel := d2scene.NewNode(d2scene.Rect{Box: box, RadiusX: 4, RadiusY: 4, Fill: panelFill, Stroke: border()})
 	panel.ID = "legend:panel"
-	legend.Children = append(legend.Children, shadow, panel)
+	panel.Filters = []d2scene.Filter{d2scene.DropShadow{
+		OffsetY: 2, SigmaX: 3, SigmaY: 3, Color: color.NRGBA{A: 26},
+	}}
+	legend.Children = append(legend.Children, panel)
 
 	title := b.diagram.Legend.Label
 	if title == "" {
@@ -526,13 +521,18 @@ func (b *builder) buildLegendShapeIcon(index int, targetShape d2target.Shape, x,
 	if !embeddedIcon {
 		geometryTarget.Icon = nil
 	}
-	geometry, err := b.buildShape(geometryTarget)
+	// Each legend icon has its own coordinate system and paint stack.
+	var borders map[string]d2target.ShapeBorderPlan
+	if !b.options.Sketch && b.opaqueShapeBorder(target) {
+		borders = d2target.SharedShapeBorders([]d2target.Shape{target}, nil, nil)
+	}
+	geometry, err := b.buildShape(geometryTarget, borders[target.ID])
 	if err != nil {
 		return nil, fmt.Errorf("scene: %s: %w", legendShapeObject(index, targetShape.ID), err)
 	}
 	geometry.ID = target.ID + ":shape"
 	geometry.Classes = nil
-	if targetShape.Shadow && legendShapePaintsShadow(targetShape.Type) {
+	if targetShape.Shadow && shapeSupportsShadow(targetShape.Type) {
 		geometry.Filters = append(geometry.Filters, d2scene.DropShadow{
 			OffsetX: 3, OffsetY: 5, SigmaX: 1.7, SigmaY: 1.7,
 			Color: color.NRGBA{R: 0x3d, G: 0x45, B: 0x74, A: 102},
@@ -568,15 +568,6 @@ func (b *builder) buildLegendShapeIcon(index int, targetShape d2target.Shape, x,
 	wrapper.Transform = d2scene.Translate(float64(x), float64(y)).Mul(d2scene.Scale(1.0/legendShapeScaleFactor, 1.0/legendShapeScaleFactor))
 	wrapper.Children = []*d2scene.Node{targetNode}
 	return wrapper, nil
-}
-
-func legendShapePaintsShadow(shapeType string) bool {
-	switch shapeType {
-	case d2target.ShapeText, d2target.ShapeCode, d2target.ShapeClass, d2target.ShapeSQLTable:
-		return false
-	default:
-		return true
-	}
 }
 
 func addLegendShapeAnimation(node *d2scene.Node) {
@@ -626,7 +617,7 @@ func (b *builder) buildLegendConnectionIcon(index int, connection d2target.Conne
 			b.connectionMask = connectionMask
 			b.idToShape = idToShape
 		}()
-		return b.buildConnection(target, nil)
+		return b.buildConnection(target, nil, nil)
 	}()
 	if err != nil {
 		return nil, fmt.Errorf("scene: %s: %w", legendConnectionObject(index, connection.ID), err)

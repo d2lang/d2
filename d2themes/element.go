@@ -175,10 +175,10 @@ func (el *ThemableElement) RenderWithClasses(visit func(string)) string {
 		attributes = append(attributes, svg.FloatAttr("r", el.R))
 	}
 	if el.Rx != math.MaxFloat64 {
-		attributes = append(attributes, svg.FloatAttr("rx", calculateAxisRadius(el.Rx, el.Width, el.Height)))
+		attributes = append(attributes, svg.FloatAttr("rx", ClampBorderRadius(el.Rx, el.Width, el.Height)))
 	}
 	if el.Ry != math.MaxFloat64 {
-		attributes = append(attributes, svg.FloatAttr("ry", calculateAxisRadius(el.Ry, el.Width, el.Height)))
+		attributes = append(attributes, svg.FloatAttr("ry", ClampBorderRadius(el.Ry, el.Width, el.Height)))
 	}
 	if el.Cx != math.MaxFloat64 {
 		attributes = append(attributes, svg.FloatAttr("cx", el.Cx))
@@ -288,32 +288,37 @@ func (el *ThemableElement) RenderWithClasses(visit func(string)) string {
 		attributes = append(attributes, svg.Attr("clip-path", svg.LocalIRI(svg.LiteralID(clipPath))))
 	}
 
-	out := svg.OpenElement(el.tag, attributes...)
 	inner := el.inner
 	if inner == nil && el.Content != "" {
 		compatibilityContent := svg.TrustedFragment(el.Content)
 		inner = &compatibilityContent
 	}
 	if inner != nil && len(inner.String()) > 0 {
-		return strings.TrimSuffix(out, ">") + ">" + inner.String() + svg.CloseElement(el.tag)
+		return svg.OpenElement(el.tag, attributes...) + inner.String() + svg.CloseElement(el.tag)
 	}
 
-	out = strings.TrimSuffix(out, ">") + " />"
-	fillPattern := strings.ToLower(el.FillPattern)
-	if fillPattern != "" && fillPattern != "none" {
-		patternEl := el.Copy()
-		patternEl.Fill = ""
-		patternEl.Stroke = ""
-		patternEl.BackgroundColor = ""
-		patternEl.Color = ""
-		patternEl.ClassName = fmt.Sprintf("%s-overlay", fillPattern)
-		patternEl.FillPattern = ""
-		out += patternEl.RenderWithClasses(visit)
+	out := svg.EmptyElement(el.tag, attributes...)
+	if overlay := el.PatternOverlay(); overlay != nil {
+		out += overlay.RenderWithClasses(visit)
 	}
 	return out
 }
 
-func calculateAxisRadius(borderRadius, width, height float64) float64 {
+// PatternOverlay returns the fill pattern layer painted above a shape's fill and stroke.
+func (el *ThemableElement) PatternOverlay() *ThemableElement {
+	pattern := strings.ToLower(el.FillPattern)
+	if pattern == "" || pattern == "none" {
+		return nil
+	}
+	overlay := el.Copy()
+	overlay.Fill, overlay.Stroke, overlay.BackgroundColor, overlay.Color = "", "", "", ""
+	overlay.ClassName = pattern + "-overlay"
+	overlay.FillPattern = ""
+	return overlay
+}
+
+// ClampBorderRadius limits both corner axes to half the shorter side of the body.
+func ClampBorderRadius(borderRadius, width, height float64) float64 {
 	minimumSideSize := math.Min(width, height)
 	maximumBorderRadiusValue := minimumSideSize / 2.0
 	return math.Min(borderRadius, maximumBorderRadiusValue)

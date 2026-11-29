@@ -26,7 +26,11 @@ import (
 	"github.com/d2lang/util-go/xos"
 
 	"github.com/d2lang/d2/d2cli"
+	"github.com/d2lang/d2/d2parser"
+	"github.com/d2lang/d2/internal/grammartest"
 	"github.com/d2lang/d2/internal/testutil"
+	"github.com/d2lang/d2/internal/testutil/validate"
+	_ "github.com/d2lang/d2/internal/testversion"
 	"github.com/d2lang/d2/lib/compression"
 	"github.com/d2lang/d2/lib/pptx"
 )
@@ -365,7 +369,7 @@ a -> b: italic font
 			run: func(t *testing.T, ctx context.Context, dir string, env *xos.Env) {
 				writeFile(t, dir, "x.d2", `x -> y`)
 				err := runTestMain(t, ctx, dir, env, "--animate-interval=2", "x.d2", "x.png")
-				assert.ErrorString(t, err, `failed to wait xmain test: e2etests-cli/d2: bad usage: --animate-interval can only be used when exporting to SVG or GIF.
+				assert.ErrorString(t, err, `failed to wait xmain test: e2etests-cli/d2: bad usage: --animate-interval can only be used when exporting to SVG, GIF, MP4, or WebM.
 You provided: .png`)
 			},
 		},
@@ -436,6 +440,19 @@ scenarios: {
 				writeFile(t, dir, "target-invalid.d2", `x -> y`)
 				err := runTestMain(t, ctx, dir, env, "--target", "b", "target-invalid.d2", "target-invalid.svg")
 				assert.ErrorString(t, err, `failed to wait xmain test: e2etests-cli/d2: failed to compile target-invalid.d2: render target "b" not found`)
+			},
+		},
+		{
+			name: "target-trailing-input",
+			run: func(t *testing.T, ctx context.Context, dir string, env *xos.Env) {
+				writeFile(t, dir, "in.d2", "layers: {overview: {api -> db}}")
+				err := runTestMain(t, ctx, dir, env, "--target", "layers.overview; wrong", "in.d2", "out.svg")
+				if err == nil || !strings.Contains(err.Error(), "invalid target: layers.overview; wrong") {
+					t.Fatalf("expected an invalid target error, got %v", err)
+				}
+				if _, err := os.Stat(filepath.Join(dir, "out.svg")); !os.IsNotExist(err) {
+					t.Fatalf("expected no output for an invalid target, got %v", err)
+				}
 			},
 		},
 		{
@@ -737,7 +754,7 @@ steps: {
 				assert.Success(t, err)
 
 				file := readFile(t, dir, "how_to_solve_problems.pptx")
-				err = testutil.ValidatePPTX(file, pptx.PPTX_TEMPLATE, 4)
+				err = validate.PPTX(file, pptx.PPTX_TEMPLATE, 4)
 				assert.Success(t, err)
 			},
 		},
@@ -768,7 +785,7 @@ steps: {
 				assert.Success(t, err)
 
 				gifBytes := readFile(t, dir, "how_to_solve_problems.gif")
-				err = testutil.ValidateGIF(gifBytes, 4, 10)
+				err = validate.GIF(gifBytes, 4, 10)
 				assert.Success(t, err)
 				validateGIF(t, gifBytes, 4, 4, true)
 			},
@@ -816,7 +833,7 @@ a.b.c.d
 				assert.Success(t, err)
 
 				gifBytes := readFile(t, dir, "out.gif")
-				err = testutil.ValidateGIF(gifBytes, 1, 10)
+				err = validate.GIF(gifBytes, 1, 10)
 				assert.Success(t, err)
 				validateGIF(t, gifBytes, 1, 1, false)
 			},
@@ -1006,6 +1023,7 @@ bank.Equities.app14522 -> bank.Fixed Income.app14500: security reference
 			name: "stdin",
 			run: func(t *testing.T, ctx context.Context, dir string, env *xos.Env) {
 				stdin := bytes.NewBufferString(`x -> y`)
+				grammartest.Check(t, grammartest.Load(t), stdin.String())
 				stdout := &bytes.Buffer{}
 				tms := testMain(dir, env, "-")
 				tms.Stdin = stdin
@@ -1141,11 +1159,11 @@ bank.Equities.app14522 -> bank.Fixed Income.app14500: security reference
 				writeFile(t, dir, "tideglass.d2", "unrelated")
 				writeFile(t, dir, "reference.d2", source)
 
-				err := runTestMainPersist(t, ctx, dir, env, "--isometric", "--scale=.2", "reference.d2", "reference.gif")
+				err := runTestMainPersist(t, ctx, dir, env, "--scale=.2", "reference.d2", "reference.gif")
 				assert.Success(t, err)
 				want := readFile(t, dir, "reference.gif")
 				for _, input := range []string{entry, filepath.Join(dir, entry)} {
-					err := runTestMainPersist(t, ctx, dir, env, "--isometric", "--scale=.2", input, "radio.gif")
+					err := runTestMainPersist(t, ctx, dir, env, "--scale=.2", input, "radio.gif")
 					assert.Success(t, err)
 					if !bytes.Equal(readFile(t, dir, "radio.gif"), want) {
 						t.Fatalf("input %q rendered a different GIF from its sibling diagram", input)
@@ -1414,6 +1432,30 @@ layers: {
 			},
 		},
 		{
+			name: "fmt-invalid-syntax",
+			run: func(t *testing.T, ctx context.Context, dir string, env *xos.Env) {
+				for _, tc := range []struct{ name, source, diagnostic string }{
+					{"empty-filter", "api; db\n*: {&; label: selected}\n", "filter requires"},
+					{"empty-negated-filter", "*: {!&; style.fill: red}", "filter requires"},
+					{"trailing-path-dot", "a.: title", "key segment after ."},
+					{"missing-scope-dot", `"svc"(a -> b)[0]`, "expected . before scoped connection"},
+					{"single-hyphen", "\"build\" - server\n", "use --"},
+					{"unclosed-group", "(a -> b", "terminated with )"},
+					{"wrong-block-fence", "x: |!#md\n  hello\n##|\n", "terminated with !#|"},
+					{"incomplete-variable", "x: amount${cost\n", "substitutions must be terminated"},
+				} {
+					t.Run(tc.name, func(t *testing.T) {
+						assert.WriteFile(t, filepath.Join(dir, "invalid.d2"), []byte(tc.source), 0644)
+						err := runTestMainPersist(t, ctx, dir, env, "fmt", "invalid.d2")
+						if err == nil || !strings.Contains(err.Error(), tc.diagnostic) {
+							t.Fatalf("expected %q, got %v", tc.diagnostic, err)
+						}
+						assert.Equal(t, tc.source, string(readFile(t, dir, "invalid.d2")))
+					})
+				}
+			},
+		},
+		{
 			name: "fmt-multiple-files",
 			run: func(t *testing.T, ctx context.Context, dir string, env *xos.Env) {
 				writeFile(t, dir, "foo.d2", `a ---> b`)
@@ -1581,16 +1623,17 @@ layers: {
 			run: func(t *testing.T, ctx context.Context, dir string, env *xos.Env) {
 				writeFile(t, dir, "index.d2", `
 a: {
-  link: layers.b
+  link: layers."2012.06"
 }
 
 layers: {
-  b: {
-    hi
+  sibling: {other}
+  "2012.06": {
+    hi.link: layers.index
 
     layers: {
-      hey: {
-        hey
+      index: {
+        encodedLeaf
       }
     }
   }
@@ -1615,11 +1658,20 @@ layers: {
 
 				err = getWatchPage(ctx, t, httpClient, fmt.Sprintf("http://%s/%s", watchURL, link))
 				assert.Success(t, err)
-				_, _, err = c.Read(ctx)
+				var nested struct{ SVG, Err string }
+				assert.Success(t, wsjson.Read(ctx, c, &nested))
+				assert.Equal(t, "", nested.Err)
+				assert.True(t, strings.Contains(nested.SVG, ">hi<"))
+				assert.Equal(t, "2012.06/index.svg", link)
+				assert.True(t, len(readFile(t, dir, "index/index.svg")) > 0)
+				assert.True(t, len(readFile(t, dir, "index/sibling.svg")) > 0)
+				child := regexp.MustCompile(`href="(_d2_[0-9a-f]+\.svg)"`).FindStringSubmatch(nested.SVG)
+				assert.Equal(t, 2, len(child))
+				err = getWatchPage(ctx, t, httpClient, fmt.Sprintf("http://%s/2012.06/%s", watchURL, child[1]))
 				assert.Success(t, err)
-				successRE := regexp.MustCompile(`broadcasting update to 1 client`)
-				_, err = waitLogs(ctx, stderr, successRE)
-				assert.Success(t, err)
+				assert.Success(t, wsjson.Read(ctx, c, &nested))
+				assert.Equal(t, "", nested.Err)
+				assert.True(t, strings.Contains(nested.SVG, ">encodedLeaf<"))
 			},
 		},
 		{
@@ -1729,7 +1781,14 @@ c
 		{
 			name: "validate-against-incorrect-d2",
 			run: func(t *testing.T, ctx context.Context, dir string, env *xos.Env) {
-				writeFile(t, dir, "incorrect.d2", `x > y`)
+				const source = `"x" - y`
+				if grammartest.Recognizes(t, grammartest.Load(t), source) {
+					t.Fatal("EBNF accepted malformed connection")
+				}
+				if _, err := d2parser.Parse("incorrect.d2", strings.NewReader(source), nil); err == nil {
+					t.Fatal("Go parser accepted malformed connection")
+				}
+				assert.WriteFile(t, filepath.Join(dir, "incorrect.d2"), []byte(source), 0644)
 				err := runTestMainPersist(t, ctx, dir, env, "validate", "incorrect.d2")
 				assert.Error(t, err)
 			},
@@ -1830,6 +1889,9 @@ func runTestMainPersist(tb testing.TB, ctx context.Context, dir string, env *xos
 
 func writeFile(tb testing.TB, dir, fp, data string) {
 	tb.Helper()
+	if filepath.Ext(fp) == ".d2" {
+		grammartest.Check(tb, grammartest.Load(tb), data)
+	}
 	err := os.MkdirAll(filepath.Dir(filepath.Join(dir, fp)), 0755)
 	assert.Success(tb, err)
 	assert.WriteFile(tb, filepath.Join(dir, fp), []byte(data), 0644)
@@ -1883,7 +1945,7 @@ func validateGIF(tb testing.TB, content []byte, wantFrames, wantDurationCentisec
 
 func validatePPTX(tb testing.TB, content []byte, wantSlides int) {
 	tb.Helper()
-	assert.Success(tb, testutil.ValidatePPTX(content, pptx.PPTX_TEMPLATE, wantSlides))
+	assert.Success(tb, validate.PPTX(content, pptx.PPTX_TEMPLATE, wantSlides))
 	images, err := testutil.ExtractPPTXImages(content)
 	assert.Success(tb, err)
 	if len(images) != wantSlides {

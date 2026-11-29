@@ -9,6 +9,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2scene"
@@ -17,6 +18,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
+	libcolor "github.com/d2lang/d2/lib/color"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/imageasset"
 	"github.com/d2lang/d2/lib/label"
@@ -38,6 +40,10 @@ type AssetOptions struct {
 	// When supplied, Build records the image sources for which this board used
 	// the built-in placeholder. Supply a fresh map for each board preview.
 	UnavailableImages map[string]struct{}
+
+	// OnUnavailableImage receives the resolver error once for each distinct
+	// source replaced by the built-in placeholder.
+	OnUnavailableImage func(error)
 }
 
 // SVGImportBudget is a document-wide ceiling on parse and emitted-scene work
@@ -98,12 +104,15 @@ type SketchBudget struct {
 // separately.
 type Options struct {
 	// MinimumBounds is the unpadded world-space viewport shared by animation frames.
-	MinimumBounds  *image.Rectangle
-	Pad            *int64
-	Scale          *float64
-	Center         *bool
-	ThemeID        *int64
-	ThemeOverrides *d2target.ThemeOverrides
+	MinimumBounds *image.Rectangle
+	// ShapeTranslations contains absolute translations of each shape's integer
+	// geometry during a continuous sampled step.
+	ShapeTranslations map[string]d2scene.Track
+	Pad               *int64
+	Scale             *float64
+	Center            *bool
+	ThemeID           *int64
+	ThemeOverrides    *d2target.ThemeOverrides
 	// MaxNodes and MaxPathCommands enable an early, target-level admission
 	// guard when positive. The guard rejects only when the target already
 	// proves that the eventual scene must exceed a downstream renderer limit;
@@ -155,6 +164,7 @@ type builder struct {
 	// and marker is cut beneath every connection label and ordinary shape border
 	// label.
 	connectionMask      *d2scene.Mask
+	movingLabelMasks    map[string]*d2scene.Mask
 	links               []d2scene.LinkRegion
 	linkBytes           int
 	appendixItems       []appendixItem
@@ -209,6 +219,7 @@ func Build(ctx context.Context, diagram *d2target.Diagram, options Options) (*d2
 	if err := admitSceneWork(ctx, diagram, options); err != nil {
 		return nil, err
 	}
+	diagram = diagram.WithIconLabelInsets()
 
 	b := &builder{
 		ctx:            ctx,
@@ -413,6 +424,12 @@ func (b *builder) preflightConnection(connection d2target.Connection) error {
 		return err
 	}
 	object := fmt.Sprintf("connection %q", connection.ID)
+	if err := connection.ValidateIconMotion(object); err != nil {
+		return err
+	}
+	if schedule := connection.IconSchedule; schedule != nil && int64(schedule.FilmMS) > math.MaxInt64/int64(time.Millisecond) {
+		return invalidField(object, "iconSchedule.filmMS", schedule.FilmMS, "must fit the native playback clock")
+	}
 	if err := validateConnectionNumbers(object, connection); err != nil {
 		return err
 	}
@@ -478,7 +495,7 @@ func (b *builder) preflightConnection(connection d2target.Connection) error {
 			return invalidField(object, "labelDimensions", fmt.Sprintf("%dx%d", connection.LabelWidth, connection.LabelHeight), "must be positive for a connection with a label")
 		}
 	}
-	if connection.Icon != nil {
+	if connection.HasStaticIcon() {
 		if !connection.HasLabel() && !label.FromString(connection.IconPosition).IsEdgePosition() {
 			return invalidField(object, "iconPosition", connection.IconPosition, "must identify a connection icon position")
 		}
@@ -486,9 +503,9 @@ func (b *builder) preflightConnection(connection d2target.Connection) error {
 		if topLeft == nil || !finite(topLeft.X) || !finite(topLeft.Y) {
 			return invalidField(object, "iconPosition", connection.IconPosition, "must resolve to a finite point on the route")
 		}
-		if b.options.Assets == nil || b.options.Assets.Resolver == nil {
-			return unsupported(object, "icon asset without a configured resolver")
-		}
+	}
+	if connection.Icon != nil && (b.options.Assets == nil || b.options.Assets.Resolver == nil) {
+		return unsupported(object, "icon asset without a configured resolver")
 	}
 	for _, endpoint := range []struct {
 		name string
@@ -583,18 +600,18 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 		return nil, err
 	}
 
-	rootFill, err := b.paint(b.diagram.Root.Fill, "root fill")
-	if err != nil {
-		return nil, err
-	}
-	rootStroke, err := b.stroke(b.diagram.Root.Stroke, b.diagram.Root.RenderedStrokeWidth(), b.diagram.Root.StrokeDash, d2scene.CapButt, d2scene.JoinMiter, "root stroke")
-	if err != nil {
-		return nil, err
-	}
 	strokePadding := int(math.Ceil(b.diagram.Root.RenderedStrokeWidth() / 2))
 	backgroundLeft, backgroundTop, backgroundWidth, backgroundHeight, ok := expandDimensions(left, top, width, height, strokePadding)
 	if !ok {
 		return nil, invalidPaddingError(pad)
+	}
+	rootFill, err := b.paint(libcolor.GradientForBox(b.diagram.Root.Fill, float64(backgroundWidth), float64(backgroundHeight)), "root fill")
+	if err != nil {
+		return nil, err
+	}
+	rootStroke, err := b.stroke(libcolor.GradientForBox(b.diagram.Root.Stroke, float64(backgroundWidth), float64(backgroundHeight)), b.diagram.Root.RenderedStrokeWidth(), b.diagram.Root.StrokeDash, d2scene.CapButt, d2scene.JoinMiter, "root stroke")
+	if err != nil {
+		return nil, err
 	}
 	left, top, width, height, ok = expandDimensions(backgroundLeft, backgroundTop, backgroundWidth, backgroundHeight, strokePadding)
 	if !ok || width < 0 || height < 0 {
@@ -618,28 +635,9 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 		if !ok || width < 0 || height < 0 {
 			return nil, invalidPaddingError(pad)
 		}
-		outerRadius := clampBorderRadius(float64(b.diagram.Root.BorderRadius), float64(outerWidth), float64(outerHeight))
-		outer := d2scene.NewNode(d2scene.Rect{
-			Box: d2scene.Box{
-				X:      float64(outerLeft),
-				Y:      float64(outerTop),
-				Width:  float64(outerWidth),
-				Height: float64(outerHeight),
-			},
-			RadiusX: outerRadius,
-			RadiusY: outerRadius,
-			Fill:    rootFill,
-			Stroke:  rootStroke,
-		})
-		outer.ID = "root:double-border:outer"
-		root.Children = append(root.Children, outer)
-		appendixBackground = outer
-		if rootPattern != nil {
-			overlay, err := overlayPatternNode(outer, rootPattern, "root:double-border:outer:fill-pattern")
-			if err != nil {
-				return nil, err
-			}
-			root.Children = append(root.Children, overlay)
+		appendixBackground, err = b.addRootRect(root, "root:double-border:outer", outerLeft, outerTop, outerWidth, outerHeight, rootFill, rootStroke, rootPattern)
+		if err != nil {
+			return nil, err
 		}
 		backgroundFill, err = b.paint("transparent", "root double-border inner fill")
 		if err != nil {
@@ -647,30 +645,12 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 		}
 	}
 
-	rootRadius := clampBorderRadius(float64(b.diagram.Root.BorderRadius), float64(backgroundWidth), float64(backgroundHeight))
-	background := d2scene.NewNode(d2scene.Rect{
-		Box: d2scene.Box{
-			X:      float64(backgroundLeft),
-			Y:      float64(backgroundTop),
-			Width:  float64(backgroundWidth),
-			Height: float64(backgroundHeight),
-		},
-		RadiusX: rootRadius,
-		RadiusY: rootRadius,
-		Fill:    backgroundFill,
-		Stroke:  rootStroke,
-	})
-	background.ID = "root:background"
-	root.Children = append(root.Children, background)
+	background, err := b.addRootRect(root, "root:background", backgroundLeft, backgroundTop, backgroundWidth, backgroundHeight, backgroundFill, rootStroke, rootPattern)
+	if err != nil {
+		return nil, err
+	}
 	if appendixBackground == nil {
 		appendixBackground = background
-	}
-	if rootPattern != nil {
-		overlay, err := overlayPatternNode(background, rootPattern, "root:background:fill-pattern")
-		if err != nil {
-			return nil, err
-		}
-		root.Children = append(root.Children, overlay)
 	}
 
 	viewBox := d2scene.Box{X: float64(left), Y: float64(top), Width: float64(width), Height: float64(height)}
@@ -682,6 +662,7 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 	paintVisible := d2themes.PaintVisibleIn(b.theme)
 	crossings := d2target.ConnectionCrossings(b.diagram.Connections, b.idToShape, b.options.Sketch, paintVisible)
 	lifelineGaps := b.diagram.SequenceLifelineLabelGaps(b.options.Sketch, paintVisible)
+	sharedShafts, sharedBorders := b.sharedStrokes(crossings, lifelineGaps)
 
 	objects := make([]diagramObject, 0, len(b.diagram.Shapes)+len(b.diagram.Connections))
 	for i, targetShape := range b.diagram.Shapes {
@@ -707,26 +688,51 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 	// discovers link-title regions while it constructs its typed primitives;
 	// delaying appendix measurement is what makes those titles part of the
 	// static raster rather than silently dropping them from paged formats.
-	renderedObjects := make([]*d2scene.Node, len(objects))
+	renderedObjects := make([]*d2scene.Node, 0, len(objects))
+	var maskedShaftGroup *d2scene.Node
 	positionedTooltips := make([]*d2scene.Node, len(objects))
 	for index, object := range objects {
 		if err := b.ctx.Err(); err != nil {
 			return nil, err
 		}
 		var node *d2scene.Node
+		var sharedCommands []d2scene.PathCommand
 		var clip *d2target.MotionClip
+		var shape *d2target.Shape
 		if object.shape != nil {
-			clip = object.shape.MotionClip
-			node, err = b.buildShape(*object.shape)
+			shape, clip = object.shape, object.shape.MotionClip
+			firstLink := len(b.links)
+			node, err = b.buildShape(*shape, sharedBorders[shape.ID])
+			if offset := shape.MotionOffset; offset != nil {
+				// Rich labels can add separate link regions while building their artwork.
+				for i := firstLink; i < len(b.links); i++ {
+					b.links[i].Box.X += offset.X
+					b.links[i].Box.Y += offset.Y
+				}
+			}
 		} else {
 			clip = object.connection.MotionClip
 			i := object.order - len(b.diagram.Shapes)
-			node, err = b.buildConnection(*object.connection, connectionStrokeMask(viewBox, crossings[i], lifelineGaps[i]))
+			sharedCommands = sharedShafts[i]
+			node, err = b.buildConnection(*object.connection, connectionStrokeMask(viewBox, crossings[i], lifelineGaps[i]), sharedCommands)
 		}
 		if err != nil {
 			return nil, err
 		}
-		renderedObjects[index] = clipMotionNode(node, clip)
+		node = b.placeMotionNode(node, clip, shape)
+		if sharedCommands != nil && b.connectionMask != nil {
+			// As for one ordinary connection, composite its shafts and
+			// markers before applying the shared label mask. Applying the
+			// mask twice darkens their join under a translucent label.
+			if len(sharedCommands) != 0 {
+				maskedShaftGroup = d2scene.NewNode(nil)
+				maskedShaftGroup.Mask = b.connectionMask
+				renderedObjects = append(renderedObjects, maskedShaftGroup)
+			}
+			maskedShaftGroup.Children = append(maskedShaftGroup.Children, node)
+		} else {
+			renderedObjects = append(renderedObjects, node)
+		}
 		if object.shape != nil {
 			positionedTooltips[index], err = b.buildPositionedTooltip(*object.shape)
 			if err != nil {
@@ -773,17 +779,22 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 			}
 			if tooltip := positionedTooltips[index]; tooltip != nil {
 				tooltip.Opacity = object.shape.Opacity
-				metadataNodes = append(metadataNodes, clipMotionNode(tooltip, object.shape.MotionClip))
+				metadataNodes = append(metadataNodes, b.placeMotionNode(tooltip, object.shape.MotionClip, object.shape))
 			}
 			for _, icon := range icons {
 				icon.Opacity = object.shape.Opacity
-				metadataNodes = append(metadataNodes, clipMotionNode(icon, object.shape.MotionClip))
+				metadataNodes = append(metadataNodes, b.placeMotionNode(icon, object.shape.MotionClip, object.shape))
 			}
 		}
 	}
 	// Paint positioned tooltips and appendix badges above every ordinary object,
 	// preserving sorted shape order and each shape's tooltip-before-link order.
 	root.Children = append(root.Children, metadataNodes...)
+	annotations, err := b.buildAnnotations()
+	if err != nil {
+		return nil, err
+	}
+	root.Children = append(root.Children, annotations...)
 	legendNode, err := b.buildLegend(legendLayout)
 	if err != nil {
 		return nil, err
@@ -835,14 +846,53 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 	return document, nil
 }
 
-func clipMotionNode(node *d2scene.Node, c *d2target.MotionClip) *d2scene.Node {
-	if c == nil {
-		return node
+// addRootRect appends a root border rectangle with the root's corner radius,
+// followed by its fill pattern overlay.
+func (b *builder) addRootRect(root *d2scene.Node, id string, left, top, width, height int, fill d2scene.Paint, stroke *d2scene.Stroke, pattern *builtinPattern) (*d2scene.Node, error) {
+	radius := clampBorderRadius(float64(b.diagram.Root.BorderRadius), float64(width), float64(height))
+	node := d2scene.NewNode(d2scene.Rect{
+		Box:     d2scene.Box{X: float64(left), Y: float64(top), Width: float64(width), Height: float64(height)},
+		RadiusX: radius,
+		RadiusY: radius,
+		Fill:    fill,
+		Stroke:  stroke,
+	})
+	node.ID = id
+	root.Children = append(root.Children, node)
+	if pattern != nil {
+		overlay, err := overlayPatternNode(node, pattern, id+":fill-pattern")
+		if err != nil {
+			return nil, err
+		}
+		root.Children = append(root.Children, overlay)
 	}
-	wrapper := d2scene.NewNode(nil)
-	wrapper.Clip = boxClip(d2scene.Box{X: float64(c.X), Y: float64(c.Y), Width: float64(c.Width), Height: float64(c.Height)})
-	wrapper.Children = []*d2scene.Node{node}
-	return wrapper
+	return node, nil
+}
+
+func (b *builder) placeMotionNode(node *d2scene.Node, clip *d2target.MotionClip, shape *d2target.Shape) *d2scene.Node {
+	if shape != nil {
+		track, animated := b.options.ShapeTranslations[shape.ID]
+		p := shape.MotionOffset
+		if animated || p != nil && (p.X != 0 || p.Y != 0) {
+			// The shape's bounce can override its own transform. Give its
+			// fractional position a separate parent so both effects compose.
+			wrapper := d2scene.NewNode(nil)
+			wrapper.Children = []*d2scene.Node{node}
+			if animated {
+				wrapper.Animations = []d2scene.Track{track}
+			} else {
+				wrapper.Transform = d2scene.Translate(p.X, p.Y)
+			}
+			node = wrapper
+		}
+	}
+	if clip != nil {
+		wrapper := d2scene.NewNode(nil)
+		wrapper.Clip = boxClip(d2scene.Box{X: float64(clip.X), Y: float64(clip.Y), Width: float64(clip.Width), Height: float64(clip.Height)})
+		wrapper.Children = []*d2scene.Node{node}
+		node = wrapper
+	}
+	return node
 }
 
 type diagramObject struct {
@@ -854,7 +904,8 @@ type diagramObject struct {
 	order       int
 }
 
-func (b *builder) buildShape(targetShape d2target.Shape) (*d2scene.Node, error) {
+func (b *builder) buildShape(targetShape d2target.Shape, borders d2target.ShapeBorderPlan) (*d2scene.Node, error) {
+	targetShape.ResolveGradientAngles()
 	fillValue, strokeValue := d2themes.ShapeTheme(targetShape)
 	fill, err := b.paint(fillValue, fmt.Sprintf("shape %q fill", targetShape.ID))
 	if err != nil {
@@ -906,7 +957,7 @@ func (b *builder) buildShape(targetShape d2target.Shape) (*d2scene.Node, error) 
 			if err != nil {
 				return nil, fmt.Errorf("scene: shape %q fill pattern: %w", targetShape.ID, err)
 			}
-			children, err = b.interleavePattern(children, pattern, targetShape.ID, structuredPatternNode(targetShape.ID))
+			children, err = b.interleaveShapePaint(children, borders, pattern, targetShape.ID, structuredPatternNode(targetShape.ID))
 			if err != nil {
 				return nil, err
 			}
@@ -944,7 +995,7 @@ func (b *builder) buildShape(targetShape d2target.Shape) (*d2scene.Node, error) 
 			if err != nil {
 				return nil, fmt.Errorf("scene: shape %q fill pattern: %w", targetShape.ID, err)
 			}
-			effectNodes, err = b.interleavePattern(effectNodes, pattern, targetShape.ID, effectPatternNode(targetShape))
+			effectNodes, err = b.interleaveShapePaint(effectNodes, nil, pattern, targetShape.ID, effectPatternNode(targetShape))
 			if err != nil {
 				return nil, err
 			}
@@ -965,7 +1016,7 @@ func (b *builder) buildShape(targetShape d2target.Shape) (*d2scene.Node, error) 
 			if err != nil {
 				return nil, fmt.Errorf("scene: shape %q fill pattern: %w", targetShape.ID, err)
 			}
-			outlineNodes, err = b.interleavePattern(outlineNodes, pattern, targetShape.ID, ordinaryPatternNode)
+			outlineNodes, err = b.interleaveShapePaint(outlineNodes, borders, pattern, targetShape.ID, ordinaryPatternNode)
 			if err != nil {
 				return nil, err
 			}
@@ -1021,6 +1072,9 @@ func (b *builder) buildShapeText(targetShape d2target.Shape) ([]*d2scene.Node, e
 		return nil, err
 	}
 	lines := strings.Split(targetShape.Label, "\n")
+	if len(lines) > 1 {
+		fill = labelGradient(fill, topLeft.X, topLeft.Y, targetShape.LabelWidth, targetShape.LabelHeight)
+	}
 	nodes := make([]*d2scene.Node, 0, len(lines)+1)
 	if targetShape.LabelFill != "" {
 		labelFill, err := b.paint(targetShape.LabelFill, fmt.Sprintf("shape %q label fill", targetShape.ID))
@@ -1152,6 +1206,9 @@ func invalidField(object, field string, value any, requirement string) error {
 }
 
 func validateShapeNumbers(object string, targetShape d2target.Shape) error {
+	if !d2target.ValidMotionOffset(targetShape.MotionOffset) {
+		return invalidField(object, "motionOffset", targetShape.MotionOffset, "must be a finite subpixel translation")
+	}
 	if p := targetShape.OutlineProgress; p != nil && !(*p >= 0 && *p <= 1) {
 		return fmt.Errorf("scene: %s outlineProgress must be finite and within [0,1]", object)
 	}
@@ -1263,22 +1320,27 @@ func validateShapeIntegerBounds(object string, targetShape d2target.Shape) error
 	minInt := -maxInt - 1
 	extent := d2target.StrokeWidthExtent(targetShape.StrokeWidth, targetShape.StrokeWidthOffset)
 	halfStroke := int64(extent/2 + extent%2)
+	dx, dy := 0., 0.
+	if offset := targetShape.MotionOffset; offset != nil {
+		dx, dy = offset.X, offset.Y
+	}
 	for _, axis := range []struct {
+		offset    float64
 		name      string
 		position  int
 		dimension int
 	}{
-		{name: "pos.x", position: targetShape.Pos.X, dimension: targetShape.Width},
-		{name: "pos.y", position: targetShape.Pos.Y, dimension: targetShape.Height},
+		{offset: dx, name: "pos.x", position: targetShape.Pos.X, dimension: targetShape.Width},
+		{offset: dy, name: "pos.y", position: targetShape.Pos.Y, dimension: targetShape.Height},
 	} {
-		if _, ok := checkedSub(int64(axis.position), halfStroke, minInt, maxInt); !ok {
+		if _, ok := checkedSub(int64(axis.position), halfStroke-int64(math.Floor(axis.offset)), minInt, maxInt); !ok {
 			return invalidField(object, axis.name, axis.position, "must fit raster bounds arithmetic with strokeWidth")
 		}
 		end, ok := checkedAdd(int64(axis.position), int64(axis.dimension), minInt, maxInt)
 		if !ok {
 			return invalidField(object, axis.name, axis.position, "must fit raster bounds arithmetic with its dimension")
 		}
-		if _, ok := checkedAdd(end, halfStroke, minInt, maxInt); !ok {
+		if _, ok := checkedAdd(end, halfStroke+int64(math.Ceil(axis.offset)), minInt, maxInt); !ok {
 			return invalidField(object, axis.name, axis.position, "must fit raster bounds arithmetic with strokeWidth")
 		}
 	}

@@ -3,6 +3,7 @@ package d2ascii
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"math"
 	"os"
@@ -39,6 +40,8 @@ type ASCIIartist struct {
 type RenderOpts struct {
 	Scale   *float64
 	Charset charset.Type
+	// MaxCells bounds the dense canvas allocation. Zero leaves the size unrestricted.
+	MaxCells int
 }
 
 type Point = asciiroute.Point
@@ -221,6 +224,9 @@ func (a *ASCIIartist) calculateExtendedBounds(diagram *d2target.Diagram) (tl, br
 }
 
 func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opts *RenderOpts) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if opts == nil {
 		opts = &RenderOpts{}
 	}
@@ -269,7 +275,11 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	padding := maxLabelLen + asciishapes.MinLabelPadding
 	log.Debug(ctx, "canvas setup", slog.Int("maxLabelLen", maxLabelLen), slog.Int("padding", padding), slog.Int("width", w+padding+1), slog.Int("height", h+padding+1))
 
-	a.canvas = asciicanvas.New(w+padding+1, h+padding+1)
+	width, height := w+padding+1, h+padding+1
+	if opts.MaxCells > 0 && (width <= 0 || height <= 0 || width > opts.MaxCells/height) {
+		return nil, fmt.Errorf("text canvas exceeds limit of %d cells", opts.MaxCells)
+	}
+	a.canvas = asciicanvas.New(width, height)
 
 	// Lifelines are behind frame borders, actors and activations. Their
 	// routes already contain the gaps for notes and repeated headers.
@@ -308,6 +318,9 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		return sequenceShapes[i].Level < sequenceShapes[j].Level
 	})
 	for i, shape := range diagram.Shapes {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if shape.SequenceRole != "" {
 			shape, sequenceShapes = sequenceShapes[0], sequenceShapes[1:]
 		}
@@ -435,6 +448,9 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	// top so spaces and punctuation remain legible where a lifeline crosses.
 	for _, arrows := range []bool{false, true} {
 		for _, conn := range diagram.Connections {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			hasArrow := conn.DstArrow != d2target.NoArrowhead || conn.SrcArrow != d2target.NoArrowhead
 			if hasArrow != arrows || conn.SequenceRole == "lifeline" || conn.SequenceRole == "divider" || conn.SequenceRole != "" && conn.Opacity == 0 {
 				continue
@@ -509,7 +525,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			a.canvas.DrawLabel(x, y, c.Label)
 		}
 	}
-	return a.canvas.ToByteArray(a.chars), nil
+	return a.canvas.ToByteArrayContext(ctx, a.chars, opts.MaxCells)
 }
 
 // Center the terminal glyphs in the same measured text box as the graphical

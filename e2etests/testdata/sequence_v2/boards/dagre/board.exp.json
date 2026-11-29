@@ -264,7 +264,7 @@
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(b -- )[0]",
@@ -304,7 +304,7 @@
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {
@@ -648,7 +648,7 @@
           "animated": false,
           "tooltip": "",
           "icon": null,
-          "zIndex": 1
+          "zIndex": 2
         },
         {
           "id": "(b -- )[0]",
@@ -688,7 +688,7 @@
           "animated": false,
           "tooltip": "",
           "icon": null,
-          "zIndex": 1
+          "zIndex": 2
         }
       ],
       "root": {

@@ -5,6 +5,8 @@ import (
 	"encoding/xml"
 	"fmt"
 	"strings"
+
+	"github.com/d2lang/d2/lib/svgposter"
 )
 
 const (
@@ -43,7 +45,57 @@ func isDescription(name string) bool {
 	return name == "title" || name == "desc" || name == "dc:title"
 }
 
+// Animation attributes are inert in a static import.
+var animationAttributes = map[string]struct{}{
+	"id": {}, "href": {}, "attributeName": {}, "attributeType": {}, "type": {},
+	"begin": {}, "dur": {}, "end": {}, "min": {}, "max": {}, "restart": {},
+	"repeatCount": {}, "repeatDur": {}, "fill": {}, "calcMode": {}, "values": {},
+	"keyTimes": {}, "keySplines": {}, "from": {}, "to": {}, "by": {},
+	"additive": {}, "accumulate": {}, "path": {}, "keyPoints": {}, "rotate": {},
+}
+
+func isAnimationElement(name string) bool {
+	switch name {
+	case "animate", "animateColor", "animateTransform", "animateMotion", "set", "mpath":
+		return true
+	}
+	return false
+}
+
+func (i *svgImporter) validateAnimation(element, parent *svgElement) error {
+	if element.name == "mpath" && parent.name != "animateMotion" {
+		return i.errorf("<mpath> must be a child of <animateMotion>")
+	}
+	for _, name := range element.attrOrder {
+		if _, ok := animationAttributes[name]; !ok || (element.name == "mpath" && name != "href" && name != "id") {
+			return i.errorf("element <%s> has unsupported attribute %q", element.name, displayXMLName(name))
+		}
+	}
+	if href, present := element.attrs["href"]; present || element.name == "mpath" {
+		id, local := strings.CutPrefix(href, "#")
+		valid, err := validSVGID(i.ctx, id)
+		if err != nil {
+			return err
+		}
+		if !local || !valid {
+			return i.errorf("element <%s> href must be one local #id reference", element.name)
+		}
+	}
+	name := element.attrs["attributeName"]
+	switch name {
+	case "opacity", "display", "visibility":
+		i.hasVisibilityAnimation = true
+	}
+	if to, ok := svgposter.Reveal(element.name, name, parent.attrs[name], func(k string) string { return element.attrs[k] }); ok {
+		parent.attrs[name] = to
+	}
+	return nil
+}
+
 func isNonRenderingElement(name string) bool {
+	if isAnimationElement(name) {
+		return true
+	}
 	switch name {
 	case "title", "desc", "dc:title", "metadata", "rdf:RDF", "cc:Work", "dc:format", "dc:type", "sodipodi:namedview":
 		return true
@@ -65,20 +117,7 @@ func hasRenderingChildren(element *svgElement) bool {
 // structures found in the renderer corpus. Recognized namespace names are not
 // enough by themselves: foreign elements in any other position remain errors.
 func (i *svgImporter) validateNonRenderingTree(root *svgElement) error {
-	type entry struct {
-		element *svgElement
-		parent  *svgElement
-	}
-	stack := []entry{{element: root}}
-	for len(stack) != 0 {
-		if err := i.ctx.Err(); err != nil {
-			return err
-		}
-		current := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		element := current.element
-		parent := current.parent
-
+	err := i.walkElements(root, func(element, parent *svgElement) error {
 		if parent != nil {
 			switch parent.name {
 			case "metadata":
@@ -125,9 +164,10 @@ func (i *svgImporter) validateNonRenderingTree(root *svgElement) error {
 				return i.errorf("element <dc:format> has unsupported metadata text")
 			}
 		}
-		for index := len(element.children) - 1; index >= 0; index-- {
-			stack = append(stack, entry{element: element.children[index], parent: element})
-		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	cardinalityStack := []*svgElement{root}
 	for len(cardinalityStack) != 0 {

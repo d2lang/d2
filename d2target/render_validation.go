@@ -3,8 +3,13 @@ package d2target
 import (
 	"fmt"
 	"math"
+	"slices"
+	"strings"
+	"time"
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
+	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/svg"
 )
@@ -87,11 +92,19 @@ func ValidateRenderTarget(root *Diagram) error {
 }
 
 func validateRenderBoard(diagram *Diagram, path string) error {
+	if diagram.Config != nil {
+		if err := ValidateAnimateProgressColor(diagram.Config.AnimateProgressColor); err != nil {
+			return fmt.Errorf("render target %s.config.animateProgressColor: %w", path, err)
+		}
+	}
 	if len(diagram.TweenFrames) > MaxTweenFrames {
 		return fmt.Errorf("render target %s has more than %d tween frames", path, MaxTweenFrames)
 	}
 	if diagram.TweenDurationMS > MaxTweenDurationMS || diagram.TweenDurationMS < len(diagram.TweenFrames) || (len(diagram.TweenFrames) == 0 && diagram.TweenDurationMS != 0) {
 		return fmt.Errorf("render target %s has inconsistent tween duration %dms for %d frames", path, diagram.TweenDurationMS, len(diagram.TweenFrames))
+	}
+	if c := diagram.Canvas; c != nil && (c.Width <= 0 || c.Height <= 0) {
+		return invalidRenderField(path, "canvas", c, "must have positive dimensions")
 	}
 	if times := diagram.TweenFrameEndsMS; len(times) > 0 {
 		if len(times) != len(diagram.TweenFrames) {
@@ -112,14 +125,26 @@ func validateRenderBoard(diagram *Diagram, path string) error {
 	if err := validateRenderShapeNumbers(diagram.Root, path+".root"); err != nil {
 		return err
 	}
+	if err := validateRenderAnnotations(diagram.Root.Annotation, diagram.Root.LeavingAnnotation, path+".root", annotationOnBoard); err != nil {
+		return err
+	}
 	for i, targetShape := range diagram.Shapes {
-		if err := validateRenderShape(targetShape, fmt.Sprintf("%s.shapes[%d]", path, i)); err != nil {
+		shapePath := fmt.Sprintf("%s.shapes[%d]", path, i)
+		if err := validateRenderShape(targetShape, shapePath); err != nil {
+			return err
+		}
+		if err := validateRenderAnnotations(targetShape.Annotation, targetShape.LeavingAnnotation, shapePath, annotationOnShape); err != nil {
 			return err
 		}
 	}
 
+	diagram = diagram.WithIconLabelInsets()
 	for i, connection := range diagram.Connections {
-		if err := validateRenderConnection(connection, fmt.Sprintf("%s.connections[%d]", path, i)); err != nil {
+		connectionPath := fmt.Sprintf("%s.connections[%d]", path, i)
+		if err := validateRenderConnection(connection, connectionPath); err != nil {
+			return err
+		}
+		if err := validateRenderAnnotations(connection.Annotation, connection.LeavingAnnotation, connectionPath, annotationOnConnection); err != nil {
 			return err
 		}
 	}
@@ -175,6 +200,70 @@ func validateRenderLegendConnection(connection Connection, path string) error {
 	return validateRenderArrowhead(connection.DstArrow, path+".dstArrow")
 }
 
+type annotationTarget uint8
+
+const (
+	annotationOnBoard annotationTarget = iota
+	annotationOnShape
+	annotationOnConnection
+)
+
+func validateRenderAnnotations(current, leaving *Annotation, path string, target annotationTarget) error {
+	if err := validateRenderAnnotation(current, path+".annotation", target); err != nil {
+		return err
+	}
+	return validateRenderAnnotation(leaving, path+".leavingAnnotation", target)
+}
+
+// A mark must be one its target can carry, and a sampled frame must show a
+// forward-running part of it.
+func validateRenderAnnotation(a *Annotation, path string, target annotationTarget) error {
+	if a == nil {
+		return nil
+	}
+	valid := false
+	switch target {
+	case annotationOnBoard:
+		valid = a.Shape == ""
+	case annotationOnShape:
+		switch a.Shape {
+		case AnnotationCircle, AnnotationBox, AnnotationUnderline, AnnotationBrace, AnnotationCross,
+			AnnotationHighlight, AnnotationArrow, AnnotationLasso:
+			valid = true
+		}
+	case annotationOnConnection:
+		switch a.Shape {
+		case AnnotationTrace, AnnotationCross, AnnotationHighlight, AnnotationArrow:
+			valid = true
+		}
+	}
+	if !valid {
+		return invalidRenderField(path, "shape", a.Shape, "is not a mark this target can carry")
+	}
+	// A pen is one color. A gradient or a paint server has no place in a stroke
+	// that both renderers draw point by point.
+	for field, paint := range map[string]string{"stroke": a.Stroke, "fontColor": a.FontColor} {
+		if paint != "" && !color.IsThemeColor(paint) && (color.IsGradient(paint) || !color.ValidColor(paint)) {
+			return invalidRenderField(path, field, paint, "must be a named color or a hex code")
+		}
+	}
+	if len(a.Members) > 0 && (target != annotationOnShape || a.Shape != AnnotationLasso) {
+		return invalidRenderField(path, "members", a.Members, "belong to a lasso on a shape")
+	}
+	switch a.Position {
+	case "", "top-center", "center-left", "center-right", "bottom-center":
+	default:
+		return invalidRenderField(path, "position", a.Position, "must be a side of the target")
+	}
+	if a.LabelWidth < 0 || a.LabelHeight < 0 {
+		return invalidRenderField(path, "labelWidth", a.LabelWidth, "and labelHeight must be non-negative")
+	}
+	if d := a.Drawn; d != nil && !(d[0] >= 0 && d[0] <= d[1] && d[1] <= 1) {
+		return invalidRenderField(path, "drawn", *d, "must be an ordered pair of fractions within [0,1]")
+	}
+	return nil
+}
+
 func validateRenderShape(targetShape Shape, path string) error {
 	if err := validateRenderShapeNumbers(targetShape, path); err != nil {
 		return err
@@ -201,6 +290,10 @@ func validateRenderConnection(connection Connection, path string) error {
 	if connection.IsCurve && (len(connection.Route)-1)%3 != 0 {
 		return fmt.Errorf("render target %s.route must contain 1+3n points for a cubic connection", path)
 	}
+	routeExtent := connection.RenderedStrokeWidth()
+	if connection.IconAnimation != nil {
+		routeExtent = max(routeExtent, float64(connection.IconSize()))
+	}
 	for i, point := range connection.Route {
 		if point == nil {
 			return fmt.Errorf("render target %s.route[%d] is nil", path, i)
@@ -209,10 +302,10 @@ func validateRenderConnection(connection Connection, path string) error {
 			return fmt.Errorf("render target %s.route[%d] must contain finite coordinates", path, i)
 		}
 		pointPath := fmt.Sprintf("%s.route[%d]", path, i)
-		if err := validateRenderRouteCoordinate(pointPath, "x", point.X, connection.RenderedStrokeWidth()); err != nil {
+		if err := validateRenderRouteCoordinate(pointPath, "x", point.X, routeExtent); err != nil {
 			return err
 		}
-		if err := validateRenderRouteCoordinate(pointPath, "y", point.Y, connection.RenderedStrokeWidth()); err != nil {
+		if err := validateRenderRouteCoordinate(pointPath, "y", point.Y, routeExtent); err != nil {
 			return err
 		}
 		if i > 0 {
@@ -327,6 +420,9 @@ func validateRenderShapeNumbers(targetShape Shape, path string) error {
 			return err
 		}
 	}
+	if p := targetShape.MotionOffset; !ValidMotionOffset(p) {
+		return invalidRenderField(path, "motionOffset", p, "must be a finite subpixel translation")
+	}
 	if !finiteRenderNumber(targetShape.MotionScale) || targetShape.MotionScale < 0 || targetShape.MotionScale > 1 {
 		return invalidRenderField(path, "motionScale", targetShape.MotionScale, "must be between zero and one")
 	}
@@ -366,6 +462,9 @@ func validateRenderShapeNumbers(targetShape Shape, path string) error {
 }
 
 func validateRenderConnectionNumbers(connection Connection, path string) error {
+	if tip := connection.MotionTip; tip != "" && (tip != TraceSource && tip != TraceDestination || connection.IsCurve) {
+		return invalidRenderField(path, "motionTip", tip, "requires the source or destination of a polyline trace")
+	}
 	if v := connection.MotionDashOffset; v != 0 && (!finiteRenderNumber(v) || connection.StrokeDash <= 0 || connection.Animated) {
 		return invalidRenderField(path, "motionDashOffset", v, "requires a finite offset on a dashed, non-animated stroke")
 	}
@@ -400,6 +499,9 @@ func validateRenderConnectionNumbers(connection Connection, path string) error {
 	if !finiteRenderNumber(connection.BorderRadius) || connection.BorderRadius < 0 {
 		return invalidRenderField(path, "borderRadius", connection.BorderRadius, "must be finite and non-negative")
 	}
+	if err := connection.ValidateIconMotion(path); err != nil {
+		return err
+	}
 	if !finiteRenderNumber(connection.IconBorderRadius) || connection.IconBorderRadius < 0 {
 		return invalidRenderField(path, "iconBorderRadius", connection.IconBorderRadius, "must be finite and non-negative")
 	}
@@ -427,6 +529,51 @@ func validateRenderOpacity(path string, opacity float64) error {
 		return invalidRenderField(path, "opacity", opacity, "must be finite and within [0,1]")
 	}
 	return nil
+}
+
+// ValidateIconMotion checks retained artwork and the bounded particles used
+// by SVG, the native scene builder, and callers constructing targets directly.
+func (connection *Connection) ValidateIconMotion(path string) error {
+	if connection.IconShape != "" {
+		if !slices.Contains(ConnectionIconShapes, connection.IconShape) {
+			return invalidRenderField(path, "iconShape", connection.IconShape, "must be one of "+strings.Join(ConnectionIconShapes, ", "))
+		}
+		if connection.Icon != nil {
+			return invalidRenderField(path, "iconShape", connection.IconShape, "cannot be combined with an image URL")
+		}
+	}
+	if connection.HasStaticIcon() && connection.Label == "" && !label.FromString(connection.IconPosition).IsEdgePosition() {
+		return invalidRenderField(path, "iconPosition", connection.IconPosition, "must identify a connection icon position")
+	}
+	if a := connection.IconAnimation; a != nil {
+		if a.Rate != nil && (!finiteRenderNumber(*a.Rate) || *a.Rate < 0) {
+			return invalidRenderField(path, "iconAnimation.rate", *a.Rate, "must be finite and non-negative")
+		}
+		if a.DurationMS < 0 || a.DurationMS > math.MaxInt64/int64(time.Millisecond) {
+			return invalidRenderField(path, "iconAnimation.durationMs", a.DurationMS, "must be a non-negative representable duration in milliseconds")
+		}
+		if a.Rate != nil && a.DurationMS > 0 {
+			return fmt.Errorf("render target %s.iconAnimation: specify either rate or durationMs", path)
+		}
+	}
+	if s := connection.IconSchedule; s != nil && (!s.valid() || connection.IconAnimation == nil || connection.IconPositions != nil) {
+		return invalidRenderField(path, "iconSchedule", "invalid", "requires a bounded schedule on a moving connection icon")
+	}
+	if len(connection.IconPositions) > MaxMovingIconsPerConnection {
+		return invalidRenderField(path, "iconPositions", len(connection.IconPositions), "exceeds the maximum simultaneous icon count")
+	}
+	for i, p := range connection.IconPositions {
+		if !finiteRenderNumber(p.X) || !finiteRenderNumber(p.Y) {
+			return fmt.Errorf("render target %s.iconPositions[%d] must contain finite coordinates", path, i)
+		}
+	}
+	return nil
+}
+
+// ValidMotionOffset reports whether a sampled translation fits inside one
+// layout unit on each axis. A nil offset uses the integer layout position.
+func ValidMotionOffset(p *geo.Point) bool {
+	return p == nil || math.Abs(p.X) < 1 && math.Abs(p.Y) < 1
 }
 
 // ValidStrokeWidthOffset checks that the fractional part of an animated stroke
@@ -504,22 +651,27 @@ func validateRenderShapeIntegerBounds(path string, targetShape Shape) error {
 	minInt := -maxInt - 1
 	stroke := StrokeWidthExtent(targetShape.StrokeWidth, targetShape.StrokeWidthOffset)
 	halfStroke := int64(stroke/2 + stroke%2)
+	dx, dy := 0., 0.
+	if p := targetShape.MotionOffset; p != nil {
+		dx, dy = p.X, p.Y
+	}
 	for _, axis := range []struct {
+		offset    float64
 		name      string
 		position  int
 		dimension int
 	}{
-		{name: "pos.x", position: targetShape.Pos.X, dimension: targetShape.Width},
-		{name: "pos.y", position: targetShape.Pos.Y, dimension: targetShape.Height},
+		{offset: dx, name: "pos.x", position: targetShape.Pos.X, dimension: targetShape.Width},
+		{offset: dy, name: "pos.y", position: targetShape.Pos.Y, dimension: targetShape.Height},
 	} {
-		if _, ok := checkedRenderSub(int64(axis.position), halfStroke, minInt, maxInt); !ok {
+		if _, ok := checkedRenderSub(int64(axis.position), halfStroke-int64(math.Floor(axis.offset)), minInt, maxInt); !ok {
 			return invalidRenderField(path, axis.name, axis.position, "must fit bounds arithmetic with strokeWidth")
 		}
 		end, ok := checkedRenderAdd(int64(axis.position), int64(axis.dimension), minInt, maxInt)
 		if !ok {
 			return invalidRenderField(path, axis.name, axis.position, "must fit bounds arithmetic with its dimension")
 		}
-		if _, ok := checkedRenderAdd(end, halfStroke, minInt, maxInt); !ok {
+		if _, ok := checkedRenderAdd(end, halfStroke+int64(math.Ceil(axis.offset)), minInt, maxInt); !ok {
 			return invalidRenderField(path, axis.name, axis.position, "must fit bounds arithmetic with strokeWidth")
 		}
 	}

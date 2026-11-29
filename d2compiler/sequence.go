@@ -1,6 +1,7 @@
 package d2compiler
 
 import (
+	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -307,14 +308,36 @@ func sequenceEndpointField(f *d2ir.Field) bool {
 }
 
 func sequenceMessageBranch(frame *d2ir.Map, ref *d2ir.EdgeReference) *d2ir.Field {
-	at := ref.AST().GetRange()
+	context := ref.Context()
+	// The IR map that owns the edge can differ from the map that declared
+	// it. Resolve the declaring branch structurally, including dotted keys.
+	if scope := context.ScopeMap; scope != nil && !d2ir.IsVar(scope) {
+		prefix, path := d2ir.BoardIDA(frame), d2ir.BoardIDA(scope)
+		if len(path) > len(prefix) && sequencePathKey(path[:len(prefix)]) == sequencePathKey(prefix) {
+			if field := frame.GetField(path[len(prefix)]); field != nil && !sequenceEndpointField(field) {
+				return field
+			}
+		}
+	}
 	for _, field := range frame.Fields {
 		if !sequenceObjectField(field) || sequenceEndpointField(field) {
 			continue
 		}
 		for _, r := range field.References {
 			key := r.Context().Key
-			if key.Value.Map != nil && key.Range.Path == at.Path &&
+			if key == context.Key && r.KeyPath == key.Key {
+				return field
+			}
+			if key.Value.Map == nil {
+				continue
+			}
+			// Materialized imports have no IR scope. Their references still
+			// point into the authored AST, including for generated source.
+			if key.Value.Map == context.Scope {
+				return field
+			}
+			at := context.Key.GetRange()
+			if at.Start.Before(at.End) && at.Path == key.Range.Path &&
 				!at.Start.Before(key.Range.Start) && !key.Range.End.Before(at.End) {
 				return field
 			}
@@ -456,7 +479,7 @@ func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 			continue
 		}
 		if srcDiagram != dstDiagram {
-			c.errorf(e.GetAstEdge(), "sequence diagram messages must connect actors or spans in the same diagram")
+			c.errorf(e.GetAstEdge(), "%s", sequenceBoundaryDiagnostic(e, srcDiagram, dstDiagram))
 			continue
 		}
 		if (!e.Src.IsSequenceDiagramActor() && !e.Src.IsSequenceDiagramSpan()) ||
@@ -480,4 +503,22 @@ func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 			}
 		}
 	}
+}
+
+// Keep the suggested edge in its authored direction and point it at diagram
+// containers. A container cannot be substituted for its own ancestor.
+func sequenceBoundaryDiagnostic(e *d2graph.Edge, sourceDiagram, targetDiagram *d2graph.Object) string {
+	arrow := e.ArrowString()
+	message := fmt.Sprintf("cannot route %s %s %s across a sequence-diagram boundary", e.Src.AbsID(), arrow, e.Dst.AbsID())
+	from, to := e.Src, e.Dst
+	if sourceDiagram != nil {
+		from = sourceDiagram
+	}
+	if targetDiagram != nil {
+		to = targetDiagram
+	}
+	if from.Parent != nil && to.Parent != nil && !from.IsDescendantOf(to) && !to.IsDescendantOf(from) {
+		message += fmt.Sprintf(". Connect at diagram level with %s %s %s", from.AbsID(), arrow, to.AbsID())
+	}
+	return message
 }

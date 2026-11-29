@@ -11,14 +11,13 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2lib"
-	"github.com/d2lang/d2/d2renderers/d2isometric"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/color"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
-func TestSequenceV2IsometricRoles(t *testing.T) {
+func TestSequenceV2ExportedRoles(t *testing.T) {
 	const timeline = `shape: sequence-diagram {mirrored: true}
 system: {shape: actor-group; api}
 "client.app"
@@ -36,15 +35,9 @@ system.api.work -> "client.app": Done
 		}
 		d, err := compile(context.Background(), source)
 		require.NoError(t, err)
-		scene, err := d2isometric.BuildScene(d, nil)
-		require.NoError(t, err)
-		require.True(t, scene.HasSequence)
 		roles := make(map[string]string)
-		for _, n := range scene.Nodes {
+		for _, n := range d.Shapes {
 			roles[n.ID] = n.SequenceRole
-			if strings.HasPrefix(n.ID, prefix) && n.ID != "modern" {
-				require.False(t, n.Container, "%s should retain its timeline geometry", n.ID)
-			}
 		}
 		for id, role := range map[string]string{
 			"system": "group", "system.api": "actor", `"client.app"`: "actor", "request": "group",
@@ -55,19 +48,22 @@ system.api.work -> "client.app": Done
 		}
 		if nested {
 			require.Equal(t, "container", roles["modern"])
-			require.Equal(t, "actor", roles["legacy.a"])
+			require.Empty(t, roles["legacy.a"])
 			require.Empty(t, roles["other"])
 		}
 		var segments int
-		for _, edge := range scene.Edges {
+		for _, edge := range d.Connections {
 			switch edge.Label {
-			case "Start", "Done", "Legacy":
+			case "Start", "Done":
 				require.Equal(t, "message", edge.SequenceRole, edge.ID)
-			case "Outside":
+			case "Outside", "Legacy":
 				require.Empty(t, edge.SequenceRole)
 			default:
+				if edge.SequenceRole == "" {
+					continue
+				} // v1 lifelines carry no v2 roles.
 				require.Equal(t, "lifeline", edge.SequenceRole, edge.ID)
-				if edge.Source == prefix+"system.api" {
+				if edge.Src == prefix+"system.api" {
 					segments++
 				}
 			}
@@ -288,14 +284,26 @@ a -> b
 	}
 }
 
-func TestSequenceConstantNearTitleRole(t *testing.T) {
-	d, err := compile(context.Background(), "shape: sequence-diagram\ntitle: Flow {near: top-center}\na -> b")
-	require.NoError(t, err)
-	for _, s := range d.Shapes {
-		if s.ID == "title" {
-			require.Empty(t, s.SequenceRole)
-			return
+func TestSequenceConstantNearRoles(t *testing.T) {
+	for _, tc := range []struct {
+		source string
+		roles  map[string]string
+	}{
+		{"shape: sequence-diagram\ntitle: Flow {near: top-center; extra}\na -> b", map[string]string{"title": "", "title.extra": "", "a": "actor", "b": "actor"}},
+		{"main\ntrace: {near: top-center; shape: sequence-diagram; a -> b.work; b.n: Note {shape: page}; b.work -> a}", map[string]string{"main": "", "trace": "container", "trace.a": "actor", "trace.b.work": "span", "trace.b.n": "note"}},
+	} {
+		d, err := compile(context.Background(), tc.source)
+		require.NoError(t, err)
+		roles := make(map[string]string)
+		for _, s := range d.Shapes {
+			roles[s.ID] = s.SequenceRole
+		}
+		for id, want := range tc.roles {
+			require.Contains(t, roles, id)
+			require.Equal(t, want, roles[id], id)
+		}
+		for _, edge := range d.Connections {
+			require.Contains(t, []string{"message", "lifeline"}, edge.SequenceRole, edge.ID)
 		}
 	}
-	t.Fatal("missing title")
 }

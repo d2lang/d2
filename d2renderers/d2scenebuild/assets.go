@@ -112,7 +112,7 @@ func (b *builder) resolveImageAsset(object, source string) (d2scene.AssetID, err
 			return "", ctxErr
 		}
 		if errors.Is(err, imageasset.ErrUnavailable) {
-			return b.resolveUnavailableImageAsset(source)
+			return b.resolveUnavailableImageAsset(source, err)
 		}
 		return "", fmt.Errorf("scene: %s image asset: %w", object, err)
 	}
@@ -190,7 +190,7 @@ const UnavailableImageSVG = `<svg xmlns="http://www.w3.org/2000/svg" id="image-u
   <path id="image-unavailable:fold" d="M42 3V18H57" fill="none" stroke="#7b838c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>`
 
-func (b *builder) resolveUnavailableImageAsset(source string) (d2scene.AssetID, error) {
+func (b *builder) resolveUnavailableImageAsset(source string, cause error) (d2scene.AssetID, error) {
 	if _, ok := b.assets[unavailableImageAssetID]; !ok {
 		// The fixed built-in icon is independent of the user's SVG import budget.
 		icon, err := d2svgimport.ImportNode(b.ctx, string(unavailableImageAssetID), []byte(UnavailableImageSVG), d2svgimport.Limits{
@@ -211,6 +211,9 @@ func (b *builder) resolveUnavailableImageAsset(source string) (d2scene.AssetID, 
 	}
 	if missing := b.options.Assets.UnavailableImages; missing != nil {
 		missing[source] = struct{}{}
+	}
+	if notify := b.options.Assets.OnUnavailableImage; notify != nil {
+		notify(cause)
 	}
 	b.sourceAssetIDs[source] = unavailableImageAssetID
 	return unavailableImageAssetID, nil
@@ -447,19 +450,27 @@ func (b *builder) buildShapeIcon(targetShape d2target.Shape, structured bool) (*
 	}, radius, false)
 }
 
-func (b *builder) buildConnectionIcon(connection d2target.Connection) (*d2scene.Node, error) {
-	if connection.Icon == nil {
-		return nil, nil
+// connectionIcon paints upright artwork in the supplied coordinate system.
+func (b *builder) connectionIcon(c d2target.Connection, id string, center geo.Point, fill d2scene.Paint) (*d2scene.Node, error) {
+	size := float64(c.IconSize())
+	if c.Icon == nil {
+		var artwork d2scene.Primitive
+		if vertices := c.IconPolygon(center); len(vertices) != 0 {
+			points := make([]d2scene.Point, len(vertices))
+			for i, vertex := range vertices {
+				points[i] = d2scene.Point(vertex)
+			}
+			artwork = polygonPath(points, fill, nil)
+		} else {
+			artwork = d2scene.Ellipse{Center: d2scene.Point(center), RadiusX: size / 2, RadiusY: size / 2, Fill: fill}
+		}
+		node := d2scene.NewNode(artwork)
+		node.ID = id
+		return node, nil
 	}
-	object := fmt.Sprintf("connection %q", connection.ID)
-	topLeft := connection.GetIconPosition()
-	if topLeft == nil {
-		return nil, invalidField(object, "iconPosition", connection.IconPosition, "does not resolve on the route")
-	}
-	return b.buildImageNode(object, connection.ID+":icon", connection.Icon.String(), d2scene.Box{
-		X: topLeft.X, Y: topLeft.Y,
-		Width: d2target.DEFAULT_ICON_SIZE, Height: d2target.DEFAULT_ICON_SIZE,
-	}, connection.IconBorderRadius, false)
+	return b.buildImageNode(fmt.Sprintf("connection %q", c.ID), id, c.Icon.String(), d2scene.Box{
+		X: center.X - size/2, Y: center.Y - size/2, Width: size, Height: size,
+	}, c.IconBorderRadius, false)
 }
 
 func boxClip(box d2scene.Box) *d2scene.Clip {

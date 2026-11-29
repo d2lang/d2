@@ -3,6 +3,7 @@
 package d2wasm
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -219,8 +220,66 @@ func Compile(args []js.Value) (interface{}, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := result.validateRequestedIconLoop(); err != nil {
+		return nil, err
+	}
 	result.FS[result.InputPath] = d2format.Format(result.Graph.AST)
+	if fonts := input.Opts.customFonts(); fonts != nil {
+		return struct {
+			*CompileResponse
+			Diagram compiledDiagram `json:"diagram"`
+		}{result, compiledDiagram{result.Diagram, fonts}}, nil
+	}
 	return *result, nil
+}
+
+// A two-phase compile can be reused by a static render or a different target.
+// Only an explicit subtree target and interval select an SVG playback loop here.
+func (result *CompileResponse) validateRequestedIconLoop() error {
+	opts := result.RenderOptions
+	if opts.AnimateInterval == nil || *opts.AnimateInterval <= 0 || opts.Target == nil ||
+		(*opts.Target != "*" && !strings.HasSuffix(*opts.Target, ".*")) || (opts.ASCII != nil && *opts.ASCII) {
+		return nil
+	}
+	if !hasExplicitIconPeriod(&result.Diagram) {
+		return nil
+	}
+	if err := validateAnimateInterval(opts.AnimateInterval); err != nil {
+		return err
+	}
+	path, _, err := parseRenderTarget(opts.Target)
+	if err != nil {
+		return err
+	}
+	board, resolved := result.Diagram.ResolveBoard(path)
+	if board == nil {
+		return &WASMError{Message: fmt.Sprintf("render target '%s' not found", strings.Join(path, ".")), Code: 400}
+	}
+	zoom, err := d2animate.LayerDuration(&result.Diagram)
+	if err == nil {
+		err = d2animate.ValidateSVGIconLoop(board, resolved, int(*opts.AnimateInterval), zoom)
+	}
+	if err != nil {
+		return &WASMError{Message: fmt.Sprintf("invalid timeline: %s", err), Code: 400}
+	}
+	return nil
+}
+
+func hasExplicitIconPeriod(board *d2target.Diagram) bool {
+	for i := range board.Connections {
+		c := &board.Connections[i]
+		if c.Opacity != 0 && c.IconAnimation.HasExplicitPeriod() {
+			return true
+		}
+	}
+	for _, group := range [][]*d2target.Diagram{board.Layers, board.Scenarios, board.Steps} {
+		for _, child := range group {
+			if hasExplicitIconPeriod(child) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func RenderSVG(args []js.Value) (interface{}, error) {
@@ -259,10 +318,30 @@ func parseCompileRequest(args []js.Value) (*CompileRequest, error) {
 	if input.Opts == nil {
 		input.Opts = &CompileOptions{}
 	}
+	if err := validateProgressColor(input.Opts.AnimateProgressColor); err != nil {
+		return nil, err
+	}
+	if err := validateAnimateInterval(input.Opts.AnimateInterval); err != nil {
+		return nil, err
+	}
 	if duration := input.Opts.AnimateDuration; duration != nil && (*duration < 0 || *duration > d2target.MaxTweenDurationMS) {
 		return nil, &WASMError{Message: fmt.Sprintf("animateDuration must be between 0 and %d milliseconds", d2target.MaxTweenDurationMS), Code: 400}
 	}
 	return &input, nil
+}
+
+func validateProgressColor(paint string) error {
+	if err := d2target.ValidateAnimateProgressColor(paint); err != nil {
+		return &WASMError{Message: "animateProgressColor: " + err.Error(), Code: 400}
+	}
+	return nil
+}
+
+func validateAnimateInterval(interval *int64) error {
+	if interval != nil && (*interval < 0 || *interval > math.MaxInt) {
+		return &WASMError{Message: "animateInterval must be non-negative and fit in the supported range", Code: 400}
+	}
+	return nil
 }
 
 func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, error) {
@@ -316,51 +395,27 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 		return nil, &WASMError{Message: fmt.Sprintf("invalid fs input: %s", err.Error()), Code: 400}
 	}
 
-	var fontRegular []byte
-	var fontItalic []byte
-	var fontBold []byte
-	var fontSemibold []byte
-	if input.Opts != nil && (input.Opts.FontRegular != nil) {
-		fontRegular = *input.Opts.FontRegular
-	}
-	if input.Opts != nil && (input.Opts.FontItalic != nil) {
-		fontItalic = *input.Opts.FontItalic
-	}
-	if input.Opts != nil && (input.Opts.FontBold != nil) {
-		fontBold = *input.Opts.FontBold
-	}
-	if input.Opts != nil && (input.Opts.FontSemibold != nil) {
-		fontSemibold = *input.Opts.FontSemibold
-	}
-	if fontRegular != nil || fontItalic != nil || fontBold != nil || fontSemibold != nil {
-		fontFamily, err := d2fonts.AddFontFamily("custom", fontRegular, fontItalic, fontBold, fontSemibold)
-		if err != nil {
-			return nil, &WASMError{Message: fmt.Sprintf("custom fonts could not be initialized: %s", err.Error()), Code: 400}
-		}
-		compileOpts.FontFamily = fontFamily
-	}
-
-	compileOpts.Ruler, err = textmeasure.NewRuler()
+	compileOpts.Ruler, compileOpts.FontFamily, err = input.Opts.customFonts().newRuler()
 	if err != nil {
-		return nil, &WASMError{Message: fmt.Sprintf("text ruler cannot be initialized: %s", err.Error()), Code: 500}
+		return nil, err
 	}
 
 	if input.Opts != nil && input.Opts.Layout != nil {
 		compileOpts.Layout = input.Opts.Layout
 	}
 
-	if input.Opts != nil && input.Opts.ASCII != nil && *input.Opts.ASCII {
+	if input.Opts.ASCII != nil && *input.Opts.ASCII {
 		if compileOpts.Layout == nil || *compileOpts.Layout == "dagre" {
 			compileOpts.Layout = go2.Pointer("elk")
 		}
 	}
 
-	renderOpts := &d2svg.RenderOpts{}
+	renderOpts := &d2svg.RenderOpts{
+		AnimateProgress:      input.Opts.AnimateProgress,
+		AnimateProgressColor: input.Opts.AnimateProgressColor,
+	}
 	if input.Opts != nil && input.Opts.Sketch != nil {
 		renderOpts.Sketch = input.Opts.Sketch
-	}
-	if input.Opts != nil && input.Opts.Isometric != nil {
-		renderOpts.Isometric = input.Opts.Isometric
 	}
 	if input.Opts != nil && input.Opts.Pad != nil {
 		renderOpts.Pad = input.Opts.Pad
@@ -400,41 +455,131 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 		Diagram:   *diagram,
 		Graph:     *g,
 		RenderOptions: RenderOptions{
-			ThemeID:            renderOpts.ThemeID,
-			DarkThemeID:        renderOpts.DarkThemeID,
-			ThemeOverrides:     renderOpts.ThemeOverrides,
-			DarkThemeOverrides: renderOpts.DarkThemeOverrides,
-			Sketch:             renderOpts.Sketch,
-			Isometric:          renderOpts.Isometric,
-			Pad:                renderOpts.Pad,
-			Center:             renderOpts.Center,
-			Scale:              renderOpts.Scale,
-			ForceAppendix:      diagram.Config.ResolveForceAppendix(input.Opts.ForceAppendix),
-			Target:             input.Opts.Target,
-			AnimateInterval:    diagram.Config.ResolveAnimateInterval(input.Opts.AnimateInterval),
-			Salt:               input.Opts.Salt,
-			NoXMLTag:           input.Opts.NoXMLTag,
-			ASCII:              input.Opts.ASCII,
-			ASCIIMode:          input.Opts.ASCIIMode,
+			ThemeID:              renderOpts.ThemeID,
+			DarkThemeID:          renderOpts.DarkThemeID,
+			ThemeOverrides:       renderOpts.ThemeOverrides,
+			DarkThemeOverrides:   renderOpts.DarkThemeOverrides,
+			Sketch:               renderOpts.Sketch,
+			Pad:                  renderOpts.Pad,
+			Center:               renderOpts.Center,
+			Scale:                renderOpts.Scale,
+			ForceAppendix:        diagram.Config.ResolveForceAppendix(input.Opts.ForceAppendix),
+			Target:               input.Opts.Target,
+			AnimateInterval:      diagram.Config.ResolveAnimateInterval(input.Opts.AnimateInterval),
+			AnimateProgress:      renderOpts.AnimateProgress,
+			AnimateProgressColor: renderOpts.AnimateProgressColor,
+			Salt:                 input.Opts.Salt,
+			NoXMLTag:             input.Opts.NoXMLTag,
+			ASCII:                input.Opts.ASCII,
+			ASCIIMode:            input.Opts.ASCIIMode,
 		},
 	}, nil
+}
+
+func (opts *CompileOptions) customFonts() *customFonts {
+	if opts.FontRegular == nil && opts.FontItalic == nil && opts.FontBold == nil && opts.FontSemibold == nil {
+		return nil
+	}
+	face := func(data *[]byte) []byte {
+		if data == nil {
+			return nil
+		}
+		return *data
+	}
+	return &customFonts{face(opts.FontRegular), face(opts.FontItalic), face(opts.FontBold), face(opts.FontSemibold)}
+}
+
+// One worker runs each WASM call to completion. Keep a single custom family
+// installed and restore it from the diagram before a later render. Identical
+// requests need no font conversion, and disposing of a diagram releases its
+// bytes independently of other compiled diagrams.
+var currentCustomFonts *customFonts
+
+func (fonts *customFonts) register() (*d2fonts.FontFamily, error) {
+	if fonts == nil {
+		return nil, nil
+	}
+	current := currentCustomFonts
+	same := func(a, b []byte) bool { return (a == nil) == (b == nil) && bytes.Equal(a, b) }
+	if current != nil && same(fonts.Regular, current.Regular) && same(fonts.Italic, current.Italic) && same(fonts.Bold, current.Bold) && same(fonts.Semibold, current.Semibold) {
+		family := d2fonts.FontFamily("custom")
+		return &family, nil
+	}
+	family, err := d2fonts.AddFontFamily("custom", fonts.Regular, fonts.Italic, fonts.Bold, fonts.Semibold)
+	if err != nil {
+		return nil, &WASMError{Message: fmt.Sprintf("custom fonts could not be initialized: %s", err), Code: 400}
+	}
+	currentCustomFonts = fonts
+	return family, nil
+}
+
+// The font encoder and the text measurer read different parts of a face. Only
+// retain a replacement that both can use, so the next request can still load
+// its ruler if this diagram's font lacks usable metrics.
+func (fonts *customFonts) newRuler() (*textmeasure.Ruler, *d2fonts.FontFamily, error) {
+	previous := currentCustomFonts
+	family, err := fonts.register()
+	if err != nil {
+		return nil, nil, err
+	}
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		if currentCustomFonts != previous {
+			if previous == nil {
+				previous = &customFonts{}
+			}
+			// The previous set was already measured. An empty set restores
+			// the bundled faces if this was the first custom request.
+			if _, restoreErr := previous.register(); restoreErr != nil {
+				return nil, nil, restoreErr
+			}
+		}
+		return nil, nil, &WASMError{Message: fmt.Sprintf("text ruler cannot be initialized: %s", err), Code: 500}
+	}
+	return ruler, family, nil
 }
 
 func Render(args []js.Value) (interface{}, error) {
 	if len(args) < 1 {
 		return nil, &WASMError{Message: "missing JSON argument", Code: 400}
 	}
-	var input RenderRequest
+	var input struct {
+		Diagram *compiledDiagram `json:"diagram"`
+		Opts    *RenderOptions   `json:"options"`
+	}
 	if err := json.Unmarshal([]byte(args[0].String()), &input); err != nil {
 		return nil, &WASMError{Message: "invalid JSON input", Code: 400}
 	}
 
-	return render(input)
+	if input.Diagram == nil {
+		return nil, &WASMError{Message: "missing 'diagram' field in input JSON", Code: 400}
+	}
+	return render(RenderRequest{Diagram: &input.Diagram.Diagram, Opts: input.Opts, fonts: input.Diagram.CustomFonts})
+}
+
+func parseRenderTarget(target *string) (boardPath []string, noChildren bool, err error) {
+	if target == nil || *target == "" {
+		return nil, true, nil
+	}
+	if *target == "*" {
+		return nil, false, nil
+	}
+	name, subtree := strings.CutSuffix(*target, ".*")
+	key, err := d2parser.ParseKey(name)
+	if err != nil {
+		return nil, false, &WASMError{Message: fmt.Sprintf("target '%s' not recognized", name), Code: 400}
+	}
+	return key.StringIDA(), !subtree, nil
 }
 
 func render(input RenderRequest) ([]byte, error) {
 	if input.Diagram == nil {
 		return nil, &WASMError{Message: "missing 'diagram' field in input JSON", Code: 400}
+	}
+	// Validation checks that the target refers to registered font families.
+	ruler, _, err := input.fonts.newRuler()
+	if err != nil {
+		return nil, err
 	}
 	if err := d2target.ValidateRenderTarget(input.Diagram); err != nil {
 		return nil, &WASMError{Message: fmt.Sprintf("invalid diagram: %s", err.Error()), Code: 400}
@@ -443,10 +588,13 @@ func render(input RenderRequest) ([]byte, error) {
 	if input.Opts == nil {
 		input.Opts = &RenderOptions{}
 	}
+	if err := validateProgressColor(input.Opts.AnimateProgressColor); err != nil {
+		return nil, err
+	}
 	animateInterval := 0
-	if interval := input.Diagram.Config.ResolveAnimateInterval(input.Opts.AnimateInterval); interval != nil && *interval > 0 {
-		if *interval > math.MaxInt {
-			return nil, &WASMError{Message: "animation interval exceeds the supported range", Code: 400}
+	if interval := input.Diagram.Config.ResolveAnimateInterval(input.Opts.AnimateInterval); interval != nil {
+		if err := validateAnimateInterval(interval); err != nil {
+			return nil, err
 		}
 		animateInterval = int(*interval)
 	}
@@ -460,32 +608,15 @@ func render(input RenderRequest) ([]byte, error) {
 		scale = nil
 	}
 
-	var boardPath []string
-	noChildren := true
-
-	if input.Opts.Target != nil {
-		switch *input.Opts.Target {
-		case "*":
-			noChildren = false
-		case "":
-		default:
-			target := *input.Opts.Target
-			if strings.HasSuffix(target, ".*") {
-				target = target[:len(target)-2]
-				noChildren = false
-			}
-			key, err := d2parser.ParseKey(target)
-			if err != nil {
-				return nil, &WASMError{Message: fmt.Sprintf("target '%s' not recognized", target), Code: 400}
-			}
-			boardPath = key.StringIDA()
-		}
-		if !noChildren && animateInterval <= 0 {
-			return nil, &WASMError{Message: fmt.Sprintf("target '%s' only supported for animated SVGs", *input.Opts.Target), Code: 500}
-		}
+	boardPath, noChildren, err := parseRenderTarget(input.Opts.Target)
+	if err != nil {
+		return nil, err
+	}
+	if !noChildren && animateInterval <= 0 {
+		return nil, &WASMError{Message: fmt.Sprintf("target '%s' only supported for animated SVGs", *input.Opts.Target), Code: 500}
 	}
 
-	diagram := input.Diagram.GetBoard(boardPath)
+	diagram, resolvedPath := input.Diagram.ResolveBoard(boardPath)
 	if diagram == nil {
 		return nil, &WASMError{Message: fmt.Sprintf("render target '%s' not found", strings.Join(boardPath, ".")), Code: 400}
 	}
@@ -500,58 +631,22 @@ func render(input RenderRequest) ([]byte, error) {
 		diagram.TweenDurationMS = 0
 	}
 
-	renderOpts := &d2svg.RenderOpts{Scale: scale}
-
-	if input.Opts != nil && input.Opts.Salt != nil {
-		renderOpts.Salt = input.Opts.Salt
+	renderOpts := &d2svg.RenderOpts{
+		AnimateProgress:      go2.Pointer(input.Diagram.Config.ResolveAnimateProgress(input.Opts.AnimateProgress, animateInterval > 0)),
+		AnimateProgressColor: input.Diagram.Config.ResolveAnimateProgressColor(input.Opts.AnimateProgressColor),
+		Scale:                scale,
+		Salt:                 input.Opts.Salt,
+		Sketch:               input.Opts.Sketch,
+		Pad:                  input.Opts.Pad,
+		Center:               input.Opts.Center,
+		ThemeID:              input.Opts.ThemeID,
+		DarkThemeID:          input.Opts.DarkThemeID,
+		ThemeOverrides:       input.Opts.ThemeOverrides,
+		DarkThemeOverrides:   input.Opts.DarkThemeOverrides,
+		NoXMLTag:             input.Opts.NoXMLTag,
 	}
 
-	ruler, err := textmeasure.NewRuler()
-	if err != nil {
-		return nil, &WASMError{Message: fmt.Sprintf("text ruler cannot be initialized: %s", err.Error()), Code: 500}
-	}
-
-	if input.Opts != nil && input.Opts.Sketch != nil {
-		renderOpts.Sketch = input.Opts.Sketch
-	}
-	if input.Opts != nil && input.Opts.Isometric != nil {
-		renderOpts.Isometric = input.Opts.Isometric
-	}
-	if input.Opts != nil && input.Opts.Pad != nil {
-		renderOpts.Pad = input.Opts.Pad
-	}
-	if input.Opts != nil && input.Opts.Center != nil {
-		renderOpts.Center = input.Opts.Center
-	}
-	if input.Opts != nil && input.Opts.ThemeID != nil {
-		renderOpts.ThemeID = input.Opts.ThemeID
-	}
-	if input.Opts != nil && input.Opts.DarkThemeID != nil {
-		renderOpts.DarkThemeID = input.Opts.DarkThemeID
-	}
-	if input.Opts != nil && input.Opts.ThemeOverrides != nil {
-		renderOpts.ThemeOverrides = input.Opts.ThemeOverrides
-	}
-	if input.Opts != nil && input.Opts.DarkThemeOverrides != nil {
-		renderOpts.DarkThemeOverrides = input.Opts.DarkThemeOverrides
-	}
-	if input.Opts != nil && input.Opts.NoXMLTag != nil {
-		renderOpts.NoXMLTag = input.Opts.NoXMLTag
-	}
-
-	if renderOpts.Isometric != nil && *renderOpts.Isometric {
-		if input.Opts.ASCII != nil && *input.Opts.ASCII {
-			return nil, &WASMError{Message: "isometric rendering requires SVG output; ASCII cannot preserve its geometry", Code: 400}
-		}
-		if animateInterval > 0 {
-			return nil, &WASMError{Message: "isometric rendering does not yet support multi-board SVG animation", Code: 400}
-		}
-		if forceAppendix {
-			return nil, &WASMError{Message: "isometric rendering does not yet support an SVG appendix", Code: 400}
-		}
-	}
-
-	if input.Opts != nil && input.Opts.ASCII != nil && *input.Opts.ASCII {
+	if input.Opts.ASCII != nil && *input.Opts.ASCII {
 		if !noChildren && animateInterval > 0 {
 			return nil, &WASMError{Message: "ASCII rendering does not support multi-board animation", Code: 400}
 		}
@@ -600,7 +695,11 @@ func render(input RenderRequest) ([]byte, error) {
 		return nil, &WASMError{Message: fmt.Sprintf("cannot process animate interval: %s", err.Error()), Code: 500}
 	}
 	renderOpts.MasterID = masterID
-	frames, err := d2animate.Timeline(diagram, animateInterval)
+	zoomMS, err := d2animate.LayerDuration(input.Diagram)
+	if err != nil {
+		return nil, &WASMError{Message: err.Error(), Code: 400}
+	}
+	frames, err := d2animate.SVGTimeline(diagram, resolvedPath, animateInterval, zoomMS)
 	if err != nil {
 		return nil, &WASMError{Message: fmt.Sprintf("invalid timeline: %s", err), Code: 400}
 	}
@@ -611,16 +710,13 @@ func render(input RenderRequest) ([]byte, error) {
 		// An explicitly selected empty board still has its own background.
 		frames = []d2animate.Frame{{Diagram: diagram, DurationMS: animateInterval}}
 	}
-	boards := make([][]byte, len(frames))
-	durations := make([]int, len(frames))
-	for i, frame := range frames {
-		boards[i], err = renderSingleBoard(renderOpts, forceAppendix, ruler, frame.Diagram)
-		if err != nil {
-			return nil, err
-		}
-		durations[i] = frame.DurationMS
+	frames, boards, err := d2animate.RenderSVGFrames(diagram, resolvedPath, frames, *renderOpts, zoomMS, func(picture *d2target.Diagram) ([]byte, error) {
+		return renderSingleBoard(renderOpts, forceAppendix, ruler, picture)
+	})
+	if err != nil {
+		return nil, err
 	}
-	out, err := d2animate.WrapTimed(diagram, boards, *renderOpts, durations)
+	out, err := d2animate.WrapTimeline(diagram, resolvedPath, frames, boards, *renderOpts, zoomMS)
 	if err != nil {
 		return nil, &WASMError{Message: fmt.Sprintf("animation failed: %s", err), Code: 500}
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2renderers/internal/svgframe"
+	"github.com/d2lang/d2/d2renderers/internal/svgstyle"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/lib/color"
@@ -96,7 +97,13 @@ func appendWithError(diagram *d2target.Diagram, renderOpts *d2svg.RenderOpts, ru
 		br.Y = max(br.Y, frame.ViewBox.Max.Y-PAD_TOP)
 	}
 
-	appendix, w, h := generateAppendix(diagram, ruler, tl, br)
+	// Rows historically start at world X=0. If an independent board is
+	// pinned wholly outside that column, keep its footnotes with the board.
+	rowX := 0
+	if isFrame && (frame.ViewBox.Min.X > 0 || frame.ViewBox.Max.X < 0) {
+		rowX = tl.X
+	}
+	appendix, w, h := generateAppendix(diagram, ruler, tl, br, rowX)
 
 	if h == 0 {
 		return in, nil
@@ -105,7 +112,7 @@ func appendWithError(diagram *d2target.Diagram, renderOpts *d2svg.RenderOpts, ru
 	separatorEl := d2themes.NewThemableElement("line", nil)
 	separatorEl.X1 = float64(tl.X - PAD_SIDES)
 	separatorEl.Y1 = float64(br.Y + PAD_TOP)
-	separatorEl.X2 = float64(go2.IntMax(w, br.X) + PAD_SIDES)
+	separatorEl.X2 = float64(go2.IntMax(rowX+w, br.X) + PAD_SIDES)
 	separatorEl.Y2 = float64(br.Y + PAD_TOP)
 	separatorEl.Stroke = color.B2 // same as --color-border-muted in markdown
 	appendix = separatorEl.Render() + appendix
@@ -116,7 +123,7 @@ func appendWithError(diagram *d2target.Diagram, renderOpts *d2svg.RenderOpts, ru
 	if isFrame {
 		diagramHash = frame.MasterID
 		var ok bool
-		svg, ok = appendToFrame(svg, appendix, frame.ViewBox, tl, br, w, h)
+		svg, ok = appendToFrame(svg, appendix, frame.ViewBox, tl, br, rowX, w, h)
 		if !ok {
 			return in, nil
 		}
@@ -191,41 +198,73 @@ func appendToStandaloneSVG(svg, appendix string, w, h int, scale float64, fontSc
 	}
 	svg = outer + inner
 
-	if needsAppendixFont(svg, fontScope, "text", "regular") {
-		appendix += fmt.Sprintf(`<style type="text/css"><![CDATA[
-.text {
-	font-family: "font-regular";
+	var fontCSS strings.Builder
+	for _, f := range []struct {
+		class, face string
+		style       d2fonts.FontStyle
+	}{
+		{"text", "regular", d2fonts.FONT_STYLE_REGULAR},
+		{"text-bold", "bold", d2fonts.FONT_STYLE_BOLD},
+	} {
+		if !needsAppendixFont(svg, fontScope, f.class, f.face) {
+			continue
+		}
+		family := "font-" + f.face
+		var uri string
+		if fontScope == "" {
+			uri = d2fonts.SourceSansPro.Font(0, f.style).GetEncodedFull()
+			// Custom SVG may depend on the position of these stylesheets.
+			appendix += `<style type="text/css"><![CDATA[` + fmt.Sprintf(`
+.%s {
+	font-family: "%s";
 }
 @font-face {
-	font-family: font-regular;
+	font-family: %s;
 	src: url("%s");
 }
-]]></style>`, d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_REGULAR).GetEncodedFull())
+`, f.class, family, family, strings.ReplaceAll(uri, "]]>", "]]]]><![CDATA[>")) + `]]></style>`
+		} else {
+			// The generated appendix is the only user of this fallback face.
+			// Numbered markers contain digits. Non-ASCII footnotes retain the
+			// full regular face, including shaping for other scripts.
+			if f.style == d2fonts.FONT_STYLE_BOLD || asciiFootnotes(appendix) {
+				uri = d2fonts.AppendixEncoding(f.style)
+			} else {
+				uri = d2fonts.SourceSansPro.Font(0, f.style).GetEncodedFull()
+			}
+			fontCSS.WriteString(svgstyle.FontFace("", f.class, family, uri))
+		}
 	}
-	if needsAppendixFont(svg, fontScope, "text-bold", "bold") {
-		appendix += fmt.Sprintf(`<style type="text/css"><![CDATA[
-.text-bold {
-	font-family: "font-bold";
-}
-@font-face {
-	font-family: font-bold;
-	src: url("%s");
-}
-]]></style>`, d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_BOLD).GetEncodedFull())
+	if fontCSS.Len() != 0 {
+		// ImageIO resolves these fallback faces differently if they precede
+		// the footnote text, even in a separate stylesheet.
+		appendix += "<style>" + svgstyle.StyleText(fontCSS.String()) + "</style>"
 	}
 
 	closingIndex := strings.LastIndex(svg, "</svg></svg>")
 	return svg[:closingIndex] + appendix + svg[closingIndex:], nil
 }
 
+// RenderText emits multiline footnotes as tspans. encoding/xml encodes other
+// whitespace controls as hexadecimal character references. Leave their
+// browser-specific whitespace and fallback behavior to the complete face.
+func asciiFootnotes(markup string) bool {
+	return !strings.Contains(markup, "&#x") && strings.IndexFunc(markup, func(r rune) bool { return r > '~' }) == -1
+}
+
 func needsAppendixFont(svg, scope, class, face string) bool {
-	if strings.Contains(svg, `font-family: "font-`+face+`"`) {
+	if strings.Contains(svg, `font-family: "font-`+face+`"`) || strings.Contains(svg, svgstyle.FontClassRule("", class, "font-"+face)) {
 		return false
 	}
 	// Use the renderer's exact class selector. A face declaration alone can
 	// select a different class, and unscoped styles on arbitrary input can
 	// still refer to the legacy family.
-	return scope == "" || !strings.Contains(svg, "."+scope+" ."+class+" {\n\tfont-family: \""+scope+"-font-"+face+"\";")
+	if scope == "" {
+		return true
+	}
+	family := scope + "-font-" + face
+	return !strings.Contains(svg, svgstyle.FontClassRule(scope, class, family)) &&
+		!strings.Contains(svg, "."+scope+" ."+class+" {\n\tfont-family: \""+family+"\";")
 }
 
 func numberIcons(diagram *d2target.Diagram, diagramHash, svg string) string {
@@ -277,12 +316,12 @@ func numberIcons(diagram *d2target.Diagram, diagramHash, svg string) string {
 
 // D2 emits the frame group followed by its background rectangles (including
 // double borders and pattern overlays). Resize only those opening elements.
-var frameBackground = regexp.MustCompile(`^<g [^>]*>(?:<rect [^>]* />)*`)
+var frameBackground = regexp.MustCompile(`^<g [^>]*>(?:<rect [^>]*/>)*`)
 var frameDimension = regexp.MustCompile(` (x|width|height)="(-?[0-9]+)"`)
 
-func appendToFrame(svg, appendix string, box image.Rectangle, tl, br d2target.Point, w, h int) (string, bool) {
-	left := min(box.Min.X, 0, tl.X-PAD_SIDES)
-	right := max(box.Max.X, w+PAD_SIDES*2, br.X+PAD_SIDES)
+func appendToFrame(svg, appendix string, box image.Rectangle, tl, br d2target.Point, rowX, w, h int) (string, bool) {
+	left := min(box.Min.X, rowX, tl.X-PAD_SIDES)
+	right := max(box.Max.X, rowX+w+PAD_SIDES*2, br.X+PAD_SIDES)
 	bottom := br.Y + 2*PAD_TOP + h
 	width, height := right-left, bottom-box.Min.Y
 	prefix := frameBackground.FindString(svg)
@@ -308,7 +347,7 @@ func appendToFrame(svg, appendix string, box image.Rectangle, tl, br d2target.Po
 	return resized + svg[len(prefix):end] + appendix + svg[end:], true
 }
 
-func generateAppendix(diagram *d2target.Diagram, ruler *textmeasure.Ruler, tl, br d2target.Point) (string, int, int) {
+func generateAppendix(diagram *d2target.Diagram, ruler *textmeasure.Ruler, tl, br d2target.Point, rowX int) (string, int, int) {
 	maxWidth, totalHeight := 0, 0
 
 	var lines []string
@@ -332,8 +371,13 @@ func generateAppendix(diagram *d2target.Diagram, ruler *textmeasure.Ruler, tl, b
 	}
 	totalHeight += SPACER
 
-	return fmt.Sprintf(`<g class="appendix" x="%d" y="%d" width="%d" height="100%%">%s</g>
-`, tl.X, br.Y, (br.X - tl.X), strings.Join(lines, "\n")), maxWidth, totalHeight
+	attrs := []svglib.Attribute{svglib.Attr("class", "appendix")}
+	if rowX != 0 {
+		attrs = append(attrs, svglib.Attr("transform", fmt.Sprintf("translate(%d 0)", rowX)))
+	}
+	attrs = append(attrs, svglib.IntAttr("x", tl.X), svglib.IntAttr("y", br.Y),
+		svglib.IntAttr("width", br.X-tl.X), svglib.Attr("height", "100%"))
+	return svglib.OpenElement("g", attrs...) + strings.Join(lines, "\n") + "</g>\n", maxWidth, totalHeight
 }
 
 func generateNumberedIcon(i, x, y int) string {

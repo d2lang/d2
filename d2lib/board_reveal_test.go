@@ -2,16 +2,80 @@ package d2lib
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 	"reflect"
 	"slices"
+	"sort"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
+	d2log "github.com/d2lang/d2/lib/log"
 )
+
+func TestDagreStableNodeArrivalAndRemoval(t *testing.T) {
+	const src = `vars: {d2-config: {animate-interval: 800ms; animate-duration: 400ms}}
+build: Build {width: 160; height: 80}
+steps: {
+  audit: {audit: Audit {shape: hexagon; width: 160; height: 80}}
+  remove: {audit: null}
+  prepend: {lint -> build}
+  undo: {lint: null}
+  clear: {build: null}
+  hold: {}
+  restore: {report: Report}
+}`
+	var calls int
+	d, _, err := Compile(d2log.WithDefault(t.Context()), src, dagreCompileOptions(&calls), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		step                *d2target.Diagram
+		early, late, fading int
+	}{
+		{d.Steps[0], 100, 300, 50},
+		{d.Steps[1], 300, 100, 350},
+	} {
+		at := func(ms int) d2target.Shape {
+			t.Helper()
+			i := sort.Search(len(tc.step.TweenFrames), func(i int) bool { return tc.step.TweenFrameEndMS(i) >= ms })
+			if i+1 >= len(tc.step.TweenFrames) || tc.step.TweenFrameEndMS(i) != ms {
+				t.Fatalf("%s missing sample at %d ms", tc.step.Name, ms)
+			}
+			f := tc.step.TweenFrames[i+1]
+			if !reflect.DeepEqual(shapeByID(t, f, "build"), shapeByID(t, d, "build")) {
+				t.Fatal("the persistent build stage changed during the transition")
+			}
+			return shapeByID(t, f, "audit")
+		}
+		// The 160px body grows from 32% size. A quarter of its clock
+		// covers 1/16 of the remaining distance, three quarters 15/16.
+		if early, late := at(tc.early).Width, at(tc.late).Width; early != 58 || late != 153 {
+			t.Fatalf("%s quarter widths = %d, %d; want 58, 153", tc.step.Name, early, late)
+		}
+		if alpha := at(tc.fading).Opacity; math.Abs(alpha-.23842) > .0001 {
+			t.Fatalf("%s opacity at %d ms = %v", tc.step.Name, tc.fading, alpha)
+		}
+	}
+	if shapeByID(t, d, "build").Pos == shapeByID(t, d.Steps[2], "build").Pos {
+		t.Fatal("fixture did not reposition the build stage")
+	}
+	for _, step := range d.Steps[2:4] {
+		if len(step.TweenFrames) != 0 {
+			t.Fatalf("%s animated a node on a different layout", step.Name)
+		}
+	}
+	clear, hold, restore := d.Steps[4], d.Steps[5], d.Steps[6]
+	if clear.IsFolderOnly || len(clear.TweenFrames) == 0 || len(clear.Shapes) != 0 ||
+		hold.IsFolderOnly || len(hold.TweenFrames) != 0 ||
+		len(restore.TweenFrames) == 0 || len(restore.TweenFrames[0].Shapes) != 0 {
+		t.Fatal("clearing, holding, and rebuilding must preserve the displayed empty canvas")
+	}
+}
 
 func TestTALABoardRevealAcrossSteps(t *testing.T) {
 	const src = `vars: {d2-config: {animate-interval: 900ms; animate-duration: 600ms}}
@@ -86,7 +150,7 @@ func requireArrivalOverlap(t *testing.T, step *d2target.Diagram, wire d2target.C
 				break
 			}
 		}
-		ms := step.TweenFrameEndsMS[i]
+		ms := step.TweenFrameEndMS(i)
 		opacity := node.Opacity / final.Opacity
 		if gap > 8 && opacity > .02 {
 			t.Fatalf("%s at %dms: visible with %.2fpx of route left", id, ms, gap)
@@ -106,6 +170,24 @@ func requireArrivalOverlap(t *testing.T, step *d2target.Diagram, wire d2target.C
 	if !inFlight || !overlap || !docked {
 		t.Fatalf("%s: saw approach=%t, visible opening during approach=%t, contact=%t", id, inFlight, overlap, docked)
 	}
+}
+
+func TestTALABoardRevealWithValueTween(t *testing.T) {
+	const src = `vars: {d2-config: {animate-interval: 1600; animate-duration: 800}}
+direction: right
+a.style.opacity: 1
+a -> b
+steps: {s1: {b -> c; a.style.opacity: 0.3}}
+`
+	board, _ := compileContinuity(t, src, d2talalayout.ContinueBoard)
+	step := board.Steps[0]
+	requireArrivalOverlap(t, step, step.Connections[1], "c")
+	for _, frame := range step.TweenFrames {
+		if opacity := shapeByID(t, frame, "a").Opacity; opacity > .3 && opacity < 1 {
+			return
+		}
+	}
+	t.Fatal("reveal lost the explicit opacity tween")
 }
 
 func TestTALABoardRevealRequiresDisplayedPredecessor(t *testing.T) {
@@ -414,5 +496,70 @@ func TestBoardTraceRoundsOffSpeedAtSharpTurns(t *testing.T) {
 	w.lengths = []float64{0, 80, 440}
 	if w.travel(lo+dt) != boardStroke(lo+dt) {
 		t.Fatal("collinear waypoints slowed down the tip")
+	}
+}
+
+func TestBoardRevealLeavesRoomForArrowheads(t *testing.T) {
+	const config = "vars: {d2-config: {animate-interval: 1900ms; animate-duration: 1500ms}}\ndirection: right\n"
+	for _, tc := range []struct{ name, source string }{
+		{"two arrows", "queue\nsteps: {add: {queue <-> worker}}"},
+		{"thick endpoints", "queue.style.stroke-width: 15\nsteps: {add: {queue -> worker; worker.style.stroke-width: 15}}"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			board, _ := compileContinuity(t, config+tc.source, d2talalayout.ContinueBoard)
+			step := board.Steps[0]
+			full := geo.Route(step.Connections[0].Route).Length()
+			visible := false
+			for _, frame := range step.TweenFrames {
+				for _, e := range frame.Connections {
+					if geo.Route(e.Route).Length() >= full {
+						continue
+					}
+					visible = true
+					src, dst := e.ArrowheadAdjustmentsForWidths(shapeByID(t, frame, e.Src).RenderedStrokeWidth(), shapeByID(t, frame, e.Dst).RenderedStrokeWidth())
+					cmd := slices.Collect(e.PathCommands(src, dst))
+					separation := cmd[len(cmd)-1].End.X - cmd[0].End.X
+					if separation <= 0 {
+						t.Fatalf("rightward trace points left by %.2f px", -separation)
+					}
+					if e.SrcArrow != d2target.NoArrowhead {
+						width, _ := e.DstArrow.Dimensions(e.RenderedStrokeWidth())
+						// Each triangle extends inward from its marker reference point.
+						inward := width - 1.5*e.RenderedStrokeWidth()
+						if separation < 2*inward {
+							t.Fatalf("marker origins are %.2f apart; triangles occupy %.2f", separation, 2*inward)
+						}
+					}
+				}
+			}
+			if !visible {
+				t.Fatal("expected a partially drawn connection")
+			}
+		})
+	}
+}
+
+func TestDagreNodeArrivalWithInvisibleGradientChange(t *testing.T) {
+	for _, tc := range []struct{ name, from, to string }{
+		{"before the box", "linear-gradient(to right, red -100%, blue -100%)", "linear-gradient(to right, red -50%, blue -50%)"},
+		{"behind previous stop", "linear-gradient(red 80%, blue 20%, green 100%)", "linear-gradient(red 80%, blue 30%, green 100%)"},
+		{"equivalent linear directions", "linear-gradient(to bottom, red, blue)", "linear-gradient(180deg, red, blue)"},
+		{"equivalent radial geometry", "radial-gradient(circle, red, blue)", "radial-gradient(ellipse, red, blue)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := fmt.Sprintf(`vars.d2-config: {animate-duration: 400ms; animate-interval: 1s}
+a: {style.fill: %q}
+steps.add: {a.style.fill: %q; b}`, tc.from, tc.to)
+			var calls int
+			d, _, err := Compile(d2log.WithDefault(t.Context()), src, dagreCompileOptions(&calls), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			frames := d.Steps[0].TweenFrames
+			if len(frames) == 0 || len(frames[0].Shapes) != 1 || frames[0].Shapes[0].ID != "a" {
+				t.Fatal("new node should be absent at the start of its reveal")
+			}
+			shapeByID(t, frames[len(frames)-1], "b")
+		})
 	}
 }

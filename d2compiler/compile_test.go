@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	tassert "github.com/stretchr/testify/assert"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/d2lang/util-go/diff"
 	"github.com/d2lang/util-go/mapfs"
 
+	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2graph"
@@ -285,6 +287,19 @@ b: ${x}`), nil)
 	assert.String(t, "b.child", g.Objects[3].AbsID())
 }
 
+func TestNumericLabelWithSubstitution(t *testing.T) {
+	t.Parallel()
+
+	const label = "x.label: 10${unit}"
+	g, _, err := d2compiler.Compile("label.d2", strings.NewReader("vars: {unit: px}\n"+label), nil)
+	assert.Success(t, err)
+	assert.Equal(t, 1, len(g.Objects))
+	assert.Equal(t, "10px", g.Objects[0].Label.Value)
+
+	_, _, err = d2compiler.Compile("label.d2", strings.NewReader(label), nil)
+	tassert.ErrorContains(t, err, `could not resolve variable "unit"`)
+}
+
 func TestCompositeVariableSpreadsRemainValid(t *testing.T) {
 	t.Parallel()
 
@@ -413,6 +428,38 @@ func TestCompilePreservesSafeOrdinaryLinks(t *testing.T) {
 			tassert.NoError(t, err)
 			tassert.NotNil(t, g)
 		})
+	}
+}
+
+func TestRelativeFileLinksAndMissingBoards(t *testing.T) {
+	fs := fstest.MapFS{"card.d2": {Data: []byte(`a.link: next.svg; b.link: docs/page.html`)}}
+	src := `...@card
+c.link: readme.md?raw=1
+query.link: "layers.html?download=1"
+file.link: layers.docs/page.html
+layers: {"reports/index": {target}}
+real.link: 'layers."reports/index"'
+x -> y: {link: steps.missingEdge}
+bad.link: steps.missing
+steps: {one: {}; two: {prev.link: _.steps.one; wrong.link: _.one}}`
+	var warnings []d2ast.Error
+	ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) { warnings = append(warnings, w) })
+	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(src), &d2compiler.CompileOptions{FS: fs, Context: ctx})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"a": "next.svg", "b": "docs/page.html", "c": "readme.md?raw=1", "query": "layers.html?download=1", "file": "layers.docs/page.html", "prev": "root.steps.one"} {
+		obj, ok := g.Steps[1].Root.HasChild([]string{id})
+		if !ok || obj.Link == nil || obj.Link.Value != want {
+			t.Errorf("missing expected link %s = %q", id, want)
+		}
+	}
+	real, ok := g.Root.HasChild([]string{"real"})
+	if !ok || real.Link == nil || !strings.HasPrefix(real.Link.Value, "root.layers.") {
+		t.Fatal("quoted board name was treated as a relative URL")
+	}
+	if g.Edges[0].Link != nil || len(warnings) != 3 {
+		t.Fatalf("warnings = %v, want one per unresolved source link", warnings)
 	}
 }
 
@@ -683,7 +730,9 @@ containers: {
   }
 }
 `,
-			expErr: `d2/testdata/d2compiler/TestCompile/shape_unquoted_hex.d2:3:10: missing value after colon`,
+			assertions: func(t *testing.T, g *d2graph.Graph) {
+				assert.String(t, "#ffffff", g.Objects[0].Style.Fill.Value)
+			},
 		},
 		{
 			name: "edge_unquoted_hex",
@@ -694,7 +743,9 @@ containers: {
   }
 }
 `,
-			expErr: `d2/testdata/d2compiler/TestCompile/edge_unquoted_hex.d2:3:10: missing value after colon`,
+			assertions: func(t *testing.T, g *d2graph.Graph) {
+				assert.String(t, "#ffffff", g.Edges[0].Style.Fill.Value)
+			},
 		},
 		{
 			name: "blank_underscore",
@@ -726,7 +777,7 @@ containers: {
   Steps
 }
 `,
-			expErr: `d2/testdata/d2compiler/TestCompile/image_children_Steps.d2:4:3: steps must be declared at a board root scope`,
+			expErr: `d2/testdata/d2compiler/TestCompile/image_children_Steps.d2:4:3: image shapes cannot have children.`,
 		},
 		{
 			name: "name-with-dot-underscore",
@@ -2331,7 +2382,12 @@ c: {
 }
 `,
 			},
-			expErr: `d2/testdata/d2compiler/TestCompile/import-classes-boards.d2:10:7: layers must be declared at a board root scope`,
+			assertions: func(t *testing.T, g *d2graph.Graph) {
+				assert.Equal(t, 2, len(g.Layers))
+				assert.Equal(t, 0, len(g.Layers[0].Layers))
+				obj, ok := g.Layers[0].Root.HasChild([]string{"qwer", "layers", "ok", "bok"})
+				assert.True(t, ok && obj.ID == "bok")
+			},
 		},
 		{
 			name: "import_url_link",
@@ -5880,6 +5936,14 @@ vars: {
 }
 hi: 1 ${x}
 `, `d2/testdata/d2compiler/TestCompile2/vars/errors/multi-part-map.d2:7:1: cannot substitute composite variable "x" as part of a string`)
+				},
+			},
+			{
+				name: "quoted-empty",
+				run: func(t *testing.T) {
+					assertCompile(t, `vars: {steps}
+hi: "count: ${steps}"
+`, `d2/testdata/d2compiler/TestCompile2/vars/errors/quoted-empty.d2:2:1: cannot substitute variable without value: "steps"`)
 				},
 			},
 			{

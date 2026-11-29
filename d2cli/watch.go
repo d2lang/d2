@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"image"
 	"io/fs"
 	"net"
 	"net/http"
@@ -49,6 +50,8 @@ type watcherOpts struct {
 	renderOpts      d2svg.RenderOpts
 	animateInterval *int64
 	animateDuration *int64
+	video           videoOptions
+	compileTimeout  time.Duration
 	host            string
 	port            string
 	inputPath       string
@@ -431,6 +434,32 @@ func (w *watcher) replaceWatchList(ctx context.Context, paths []string) error {
 	return nil
 }
 
+// The watch client displays a nested SVG for every raster format. Use the
+// video's first rendered frame so the preview shares its camera and assets.
+func withVideoWatchPreview(ctx context.Context, scale *float64, preview *[]byte, emit func(image.Image, int) error) func(image.Image, int) error {
+	return func(frame image.Image, repeats int) error {
+		if *preview == nil {
+			var encoder rasterPNGEncoder
+			data, err := encoder.encode(ctx, frame)
+			encoder.close()
+			if err != nil {
+				return err
+			}
+			width, height := frame.Bounds().Dx(), frame.Bounds().Dy()
+			displayWidth, displayHeight := float64(width), float64(height)
+			if scale != nil && *scale > 0 {
+				// The watch client reapplies the requested scale to these dimensions.
+				displayWidth /= *scale
+				displayHeight /= *scale
+			}
+			svg := fmt.Appendf(nil, `<svg xmlns="http://www.w3.org/2000/svg"><svg class="d2-svg" width="%g" height="%g" viewBox="0 0 %d %d"><image width="%d" height="%d" href="data:image/png;base64,`, displayWidth, displayHeight, width, height, width, height)
+			svg = base64.StdEncoding.AppendEncode(svg, data)
+			*preview = append(svg, `"/></svg></svg>`...)
+		}
+		return emit(frame, repeats)
+	}
+}
+
 func (w *watcher) compileLoop(ctx context.Context) error {
 	firstCompile := true
 	for {
@@ -450,12 +479,17 @@ func (w *watcher) compileLoop(ctx context.Context) error {
 		// filesystem. localfile.Policy rejects directories and other special files.
 		fs := trackedFS{localFiles: localFilesFromContext(ctx)}
 		w.boardpathMu.Lock()
-		var boardPath []string
-		if w.boardPath != "" {
-			boardPath = strings.Split(w.boardPath, string(os.PathSeparator))
-		}
+		boardPath := w.boardPath
 		renderOpts := w.renderOpts
-		svg, _, err := compile(ctx, w.ms, &fs, w.layout, &renderOpts, w.fontFamily, w.monoFontFamily, w.animateInterval, w.animateDuration, w.inputPath, w.outputPath, boardPath, false, w.bundle, w.forceAppendix, w.outputFormat, w.asciiMode, true)
+		compileCtx := ctx
+		var cancel context.CancelFunc
+		if w.compileTimeout > 0 {
+			compileCtx, cancel = context.WithTimeout(ctx, w.compileTimeout)
+		}
+		svg, _, err := compile(compileCtx, w.ms, &fs, w.layout, &renderOpts, w.fontFamily, w.monoFontFamily, w.animateInterval, w.animateDuration, w.video, w.inputPath, w.outputPath, nil, false, w.bundle, w.forceAppendix, w.outputFormat, w.asciiMode, &boardPath)
+		if cancel != nil {
+			cancel()
+		}
 		w.boardpathMu.Unlock()
 		errs := ""
 		if err != nil {
@@ -596,16 +630,8 @@ func (w *watcher) handleRoot(hw http.ResponseWriter, r *http.Request) {
 </html>`, filepath.Base(w.outputPath), w.devMode)
 
 	w.boardpathMu.Lock()
-	// if path is "/x.svg", we just want "x"
+	// The URL uses the portable output filename, including encoded board names.
 	boardPath := strings.TrimPrefix(r.URL.Path, "/")
-	if idx := strings.LastIndexByte(boardPath, '.'); idx != -1 {
-		boardPath = boardPath[:idx]
-	}
-	// if path is "/index", we just want "/"
-	boardPath = strings.TrimSuffix(boardPath, "/index")
-	if boardPath == "index" {
-		boardPath = ""
-	}
 	recompile := false
 	if boardPath != w.boardPath {
 		w.boardPath = boardPath
@@ -615,6 +641,27 @@ func (w *watcher) handleRoot(hw http.ResponseWriter, r *http.Request) {
 	if recompile {
 		w.requestCompile()
 	}
+}
+
+// watchBoardOutput matches URLs against the generated paths. An extensionless
+// bookmark can still select either a leaf or a board with its own index.
+func watchBoardOutput(urlPath, outputPath string, links map[string]string) string {
+	root, ext := splitBoardOutputPath(outputPath)
+	base := filepath.Join(root, filepath.FromSlash(urlPath))
+	candidates := [...]string{base, base + ext, filepath.Join(base, "index"+ext)}
+	best := len(candidates)
+	for _, file := range links {
+		for i, candidate := range candidates[:best] {
+			if file == candidate {
+				best = i
+				break
+			}
+		}
+	}
+	if best < len(candidates) {
+		return candidates[best]
+	}
+	return ""
 }
 
 func (w *watcher) handleWatch(hw http.ResponseWriter, r *http.Request) error {
@@ -743,6 +790,10 @@ func wsHeartbeat(ctx context.Context, c *websocket.Conn) {
 type trackedFS struct {
 	localFiles localfile.Policy
 	opened     []string
+}
+
+func (tfs *trackedFS) ResolveImportPath(parent, name string) string {
+	return tfs.localFiles.ResolveImportPath(parent, name)
 }
 
 func (tfs *trackedFS) Open(name string) (fs.File, error) {

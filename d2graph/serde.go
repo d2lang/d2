@@ -58,6 +58,13 @@ func DeserializeGraph(bytes []byte, g *Graph) error {
 	}
 
 	for _, so := range append(sg.Objects, sg.Root) {
+		if id, ok := so["sequenceFrame"].(string); ok {
+			objID, _ := so["AbsID"].(string)
+			obj := idToObj[objID]
+			if i := obj.SequenceDeclarationIndex; i >= 0 && i < len(obj.References) {
+				obj.References[i].ScopeObj = idToObj[id]
+			}
+		}
 		if size, ok := so["layoutFontSize"].(string); ok {
 			id, _ := so["AbsID"].(string)
 			if obj := idToObj[id]; obj != nil && obj.Style.FontSize != nil && obj.Style.FontSize.Value == size {
@@ -88,6 +95,11 @@ func DeserializeGraph(bytes []byte, g *Graph) error {
 			return err
 		}
 
+		if id, ok := se["sequenceFrame"].(string); ok {
+			if i := e.SequenceDeclarationIndex; i >= 0 && i < len(e.References) {
+				e.References[i].ScopeObj = idToObj[id]
+			}
+		}
 		if se["Src"] != nil {
 			e.Src = idToObj[se["Src"].(string)]
 		}
@@ -146,6 +158,13 @@ func toSerializedObject(o *Object) (SerializedObject, error) {
 	}
 
 	so["AbsID"] = o.AbsID()
+	if o.OuterSequenceDiagram().IsSequenceDiagramV2() {
+		if i := o.SequenceDeclarationIndex; i >= 0 && i < len(o.References) {
+			if frame := containingFrame(o.References[i].ScopeObj); frame != nil {
+				so["sequenceFrame"] = frame.AbsID()
+			}
+		}
+	}
 	if o.HasLayoutFontSize() {
 		so["layoutFontSize"] = o.Style.FontSize.Value
 	}
@@ -167,6 +186,13 @@ func ToSerializedEdge(e *Edge) (SerializedEdge, error) {
 		return nil, err
 	}
 
+	if e.Src.OuterSequenceDiagram().IsSequenceDiagramV2() {
+		if i := e.SequenceDeclarationIndex; i >= 0 && i < len(e.References) {
+			if frame := containingFrame(e.References[i].ScopeObj); frame != nil {
+				se["sequenceFrame"] = frame.AbsID()
+			}
+		}
+	}
 	if e.Src != nil {
 		se["Src"] = go2.Pointer(e.Src.AbsID())
 	}

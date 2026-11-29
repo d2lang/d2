@@ -8,6 +8,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/animation"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -163,7 +164,7 @@ func planBoardOutline(prev, next *d2target.Diagram, previousGraph, nextGraph *d2
 			return nil
 		}
 		if !slices.EqualFunc(old.Route, e.Route, func(a, b *geo.Point) bool { return a != nil && b != nil && *a == *b }) {
-			if len(plan.positions) == 0 || e.IsCurve || e.Icon != nil || e.Language != "" || slices.Contains(old.Route, nil) || slices.Contains(e.Route, nil) {
+			if len(plan.positions) == 0 || e.IsCurve || e.HasStaticIcon() || e.IconAnimation != nil || e.Language != "" || slices.Contains(old.Route, nil) || slices.Contains(e.Route, nil) {
 				return nil
 			}
 			pair := &gridEdgePair{
@@ -331,7 +332,7 @@ func (o *boardOutline) apply(frame *d2target.Diagram, progress float64) {
 		s.OutlineProgress = &traced
 		// The tint and title enter with the stroke while the child objects
 		// retain their own independent visibility.
-		s.Opacity *= boardGlide(gridPhase(phase, 0, .52))
+		s.Opacity *= animation.EaseInOut(gridPhase(phase, 0, .52))
 	}
 	if o.edges != nil && travel < 1 {
 		frame.Connections = o.edges.sample(frame.Connections, frame.Shapes, travel, 1, 0, nil)

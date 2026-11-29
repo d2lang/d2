@@ -15,7 +15,46 @@ import (
 	"github.com/d2lang/d2/d2renderers/internal/patternassets"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
+	"github.com/d2lang/d2/lib/geo"
 )
+
+func TestMovingSketchBorderLabelMaskRemainsInWorldCoordinates(t *testing.T) {
+	shape := sketchTestShape("moving", d2target.ShapeRectangle, 0, 0, 120, 80)
+	shape.Label, shape.LabelPosition = "port", "BORDER_TOP_CENTER"
+	shape.MotionOffset = &geo.Point{X: 0.25, Y: -0.5}
+	initial := d2scene.Translate(0.25, -0.5)
+	final := d2scene.Translate(4, 10)
+	track := d2scene.Track{Keyframes: []d2scene.Keyframe{
+		{Value: d2scene.TransformValue(initial)},
+		{Offset: 1, Value: d2scene.TransformValue(final)},
+	}}
+	for _, animated := range []bool{false, true} {
+		worldMask := &d2scene.Mask{Root: d2scene.NewNode(nil), Transform: d2scene.Identity()}
+		b := builder{connectionMask: worldMask}
+		if animated {
+			b.options.ShapeTranslations = map[string]d2scene.Track{shape.ID: track}
+		}
+		one, two := d2scene.NewNode(nil), d2scene.NewNode(nil)
+		b.maskSketchShapeNode(one, shape)
+		b.maskSketchShapeNode(two, shape)
+		if one.Mask == nil || one.Mask == worldMask || two.Mask != one.Mask {
+			t.Fatalf("animated=%v: expected all moving shape paths to share their own mask", animated)
+		}
+		if !animated {
+			if initial.Mul(one.Mask.Transform) != d2scene.Identity() {
+				t.Fatal("fractional shape translation also moved the diagram-wide mask")
+			}
+			continue
+		}
+		inverse := one.Mask.Root.Animations[0].Keyframes
+		for i, translation := range []d2scene.Matrix{initial, final} {
+			if translation.Mul(inverse[i].Value.Transform) != d2scene.Identity() ||
+				inverse[i].Offset != track.Keyframes[i].Offset {
+				t.Fatalf("keyframe %d moved the diagram-wide mask", i)
+			}
+		}
+	}
+}
 
 func TestSketchOrdinaryShapeFamiliesUseTypedRoughPathsDeterministically(t *testing.T) {
 	t.Parallel()
@@ -38,12 +77,12 @@ func TestSketchOrdinaryShapeFamiliesUseTypedRoughPathsDeterministically(t *testi
 		t.Run(name, func(t *testing.T) {
 			target := sketchTestShape("shape", shapeType, 10, 20, 140, 90)
 			firstBuilder := newSketchShapeTestBuilder(context.Background(), d2target.NewDiagram(), largeSketchTestBudget())
-			first, err := firstBuilder.buildShape(target)
+			first, err := firstBuilder.buildShape(target, nil)
 			if err != nil {
 				t.Fatalf("buildShape() error = %v", err)
 			}
 			secondBuilder := newSketchShapeTestBuilder(context.Background(), d2target.NewDiagram(), largeSketchTestBudget())
-			second, err := secondBuilder.buildShape(target)
+			second, err := secondBuilder.buildShape(target, nil)
 			if err != nil {
 				t.Fatalf("second buildShape() error = %v", err)
 			}
@@ -88,11 +127,11 @@ func TestSketchStructuredShapesKeepTextAndRoughenGeometry(t *testing.T) {
 
 	diagram := d2target.NewDiagram()
 	b := newSketchShapeTestBuilder(context.Background(), diagram, largeSketchTestBudget())
-	classNode, err := b.buildShape(class)
+	classNode, err := b.buildShape(class, nil)
 	if err != nil {
 		t.Fatalf("class buildShape() error = %v", err)
 	}
-	tableNode, err := b.buildShape(table)
+	tableNode, err := b.buildShape(table, nil)
 	if err != nil {
 		t.Fatalf("table buildShape() error = %v", err)
 	}
@@ -170,7 +209,7 @@ func TestSketchShapeEffectsAndCodeImageSeparation(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			node, err := b.buildShape(test.shape)
+			node, err := b.buildShape(test.shape, nil)
 			if err != nil {
 				t.Fatalf("buildShape() error = %v", err)
 			}
@@ -206,7 +245,7 @@ func TestSketchShapeEffectsAndCodeImageSeparation(t *testing.T) {
 	assetID := d2scene.AssetID("test:image")
 	b.sourceAssetIDs[imageURL.String()] = assetID
 	b.assets[assetID] = d2scene.RasterAsset{MIMEType: "image/png", Data: []byte{1}, PixelWidth: 1, PixelHeight: 1, DecodedBytes: 4}
-	imageNode, err := b.buildShape(imageShape)
+	imageNode, err := b.buildShape(imageShape, nil)
 	if err != nil {
 		t.Fatalf("image buildShape() error = %v", err)
 	}
@@ -299,7 +338,7 @@ func TestSketchShapeBudgetsCancellationAndTopLevelIntegration(t *testing.T) {
 	tooSmall := largeSketchTestBudget()
 	tooSmall.MaxOperations = 1
 	b := newSketchShapeTestBuilder(context.Background(), d2target.NewDiagram(), tooSmall)
-	if _, err := b.buildShape(target); err == nil || !strings.Contains(err.Error(), "operation count exceeds limit") {
+	if _, err := b.buildShape(target, nil); err == nil || !strings.Contains(err.Error(), "operation count exceeds limit") {
 		t.Fatalf("small operation budget error = %v", err)
 	}
 
@@ -314,7 +353,7 @@ func TestSketchShapeBudgetsCancellationAndTopLevelIntegration(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	b = newSketchShapeTestBuilder(ctx, d2target.NewDiagram(), largeSketchTestBudget())
-	if _, err := b.buildShape(target); !errors.Is(err, context.Canceled) {
+	if _, err := b.buildShape(target, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled buildShape() error = %v", err)
 	}
 	if _, err := parseSketchStreakSource(ctx, patternassets.StreakPathData()); !errors.Is(err, context.Canceled) {
@@ -361,7 +400,7 @@ func TestSketchStreakCanonicalGeometryAndRasterSmoke(t *testing.T) {
 		}(),
 		sketchTestShape("cloud", d2target.ShapeCloud, 190, 20, 150, 90),
 	} {
-		node, err := b.buildShape(target)
+		node, err := b.buildShape(target, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

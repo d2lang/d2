@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 type Gradient struct {
@@ -27,11 +28,18 @@ type ColorStop struct {
 // Offset returns the rendered stop position, clamped to [previous, 1] so
 // authored stops cannot move backwards along the gradient.
 func (stop ColorStop) Offset(index, total int, previous float64) (float64, error) {
+	offset, err := stop.AuthoredOffset(index, total)
+	return max(previous, min(1, offset)), err
+}
+
+// AuthoredOffset resolves an omitted position but retains out-of-range or
+// out-of-order values until a renderer samples the gradient.
+func (stop ColorStop) AuthoredOffset(index, total int) (float64, error) {
 	if stop.Position == "" {
 		if total == 1 {
 			return 0, nil
 		}
-		return max(previous, float64(index)/float64(total-1)), nil
+		return float64(index) / float64(total-1), nil
 	}
 	position := strings.TrimSpace(stop.Position)
 	divisor := 1.0
@@ -43,7 +51,65 @@ func (stop ColorStop) Offset(index, total int, previous float64) (float64, error
 	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
 		return 0, fmt.Errorf("must be a finite number or percentage")
 	}
-	return max(previous, min(1, value/divisor)), nil
+	return value / divisor, nil
+}
+
+// SameGeometry reports whether the gradients have identical geometry in any paint box.
+func (from Gradient) SameGeometry(to Gradient) bool {
+	if from.Type != to.Type {
+		return false
+	}
+	if from.Type == "radial" {
+		// Both SVG and raster use the same centered radial gradient for all
+		// three supported spellings (implicit, circle, ellipse).
+		return true
+	}
+	ax, ay, bx, by, err := LinearGradientVector(from.Direction)
+	if err != nil {
+		return false
+	}
+	cx, cy, dx, dy, err := LinearGradientVector(to.Direction)
+	if err != nil {
+		return false
+	}
+	// Translating the line perpendicular to its direction leaves the paint
+	// unchanged (e.g. the implicit downward gradient and "to bottom").
+	vx, vy := bx-ax, by-ay
+	const epsilon = 1e-12
+	// A numeric diagonal and a corner keyword coincide only in a square.
+	// The target paint box is not known until layout.
+	if math.Abs(vx*vy) > epsilon && strings.HasSuffix(from.Direction, "deg") != strings.HasSuffix(to.Direction, "deg") {
+		return false
+	}
+	return math.Abs(vx-(dx-cx)) < epsilon && math.Abs(vy-(dy-cy)) < epsilon &&
+		math.Abs(vx*(ax-cx)+vy*(ay-cy)) < epsilon
+}
+
+// SameVisibleStops tests whether straight-line interpolation of the stops can
+// change the paint. A stop hidden behind a previous stop or a box boundary
+// throughout the transition keeps its rendered offset.
+func (g Gradient) SameVisibleStops(other Gradient) bool {
+	if len(g.ColorStops) != len(other.ColorStops) {
+		return false
+	}
+	previous := 0.0
+	for i, a := range g.ColorStops {
+		b := other.ColorStops[i]
+		if a.Color != b.Color {
+			ac, okA := ParseRGBA(a.Color)
+			bc, okB := ParseRGBA(b.Color)
+			if !okA || !okB || ac != bc {
+				return false
+			}
+		}
+		ax, errA := a.Offset(i, len(g.ColorStops), previous)
+		bx, errB := b.Offset(i, len(other.ColorStops), previous)
+		if errA != nil || errB != nil || ax != bx {
+			return false
+		}
+		previous = ax
+	}
+	return true
 }
 
 func ParseGradient(cssGradient string) (Gradient, error) {
@@ -128,20 +194,36 @@ func parseColorStops(params []string) ([]ColorStop, error) {
 	var colorStops []ColorStop
 	for i, p := range params {
 		p = strings.TrimSpace(p)
-		parts := strings.Fields(p)
-
-		switch len(parts) {
-		case 1:
-			colorStops = append(colorStops, ColorStop{Color: parts[0]})
-		case 2:
-			position, err := canonicalGradientStopPosition(parts[1])
-			if err != nil {
-				return nil, fmt.Errorf("color stop %d position %q: %w", i, parts[1], err)
-			}
-			colorStops = append(colorStops, ColorStop{Color: parts[0], Position: position})
-		default:
+		if p == "" {
 			return nil, fmt.Errorf("invalid color stop %d %q", i, p)
 		}
+		stop := ColorStop{Color: p}
+		// Only whitespace outside a color function separates its offset.
+		depth := 0
+		for j, r := range p {
+			if depth == 0 && unicode.IsSpace(r) {
+				position := strings.TrimSpace(p[j:])
+				canonical, err := canonicalGradientStopPosition(position)
+				if err != nil {
+					return nil, fmt.Errorf("color stop %d position %q: %w", i, position, err)
+				}
+				stop.Color, stop.Position = p[:j], canonical
+				break
+			}
+			switch r {
+			case '(':
+				depth++
+			case ')':
+				depth--
+				if depth < 0 {
+					return nil, fmt.Errorf("unbalanced color function in stop %d %q", i, p)
+				}
+			}
+		}
+		if depth != 0 {
+			return nil, fmt.Errorf("unbalanced color function in stop %d %q", i, p)
+		}
+		colorStops = append(colorStops, stop)
 	}
 	return colorStops, nil
 }
@@ -217,13 +299,47 @@ func LinearGradientVector(direction string) (x1, y1, x2, y2 float64, err error) 
 		if err != nil || math.IsNaN(degrees) || math.IsInf(degrees, 0) {
 			return 0, 0, 0, 1, fmt.Errorf("invalid linear-gradient angle %q", direction)
 		}
-		radians := (90 - degrees) * (math.Pi / 180)
-		return .5, .5, .5 + .5*math.Cos(radians), .5 + .5*math.Sin(radians), nil
+		// CSS measures clockwise from upward. Project the bounding box onto
+		// that axis to place the end stops at opposite corners' projections.
+		radians := math.Mod(degrees, 360) * (math.Pi / 180)
+		dx, cos := math.Sincos(radians)
+		dy := -cos
+		halfLength := (math.Abs(dx) + math.Abs(dy)) / 2
+		return .5 - dx*halfLength, .5 - dy*halfLength, .5 + dx*halfLength, .5 + dy*halfLength, nil
 	}
 	if direction != "" {
 		err = fmt.Errorf("unsupported linear-gradient direction %q", direction)
 	}
 	return 0, 0, 0, 1, err
+}
+
+// GradientForBox expresses a CSS angle in SVG object-bounding-box coordinates.
+// In pixels the color varies along (sin θ, -cos θ). In the unit box those
+// two coefficients are scaled by width and height. The converted spelling
+// also gives differently proportioned paint boxes distinct SVG resources.
+func GradientForBox(paint string, width, height float64) string {
+	if width == height || width <= 0 || height <= 0 {
+		return paint
+	}
+	params, ok := strings.CutPrefix(paint, "linear-gradient(")
+	if !ok {
+		return paint
+	}
+	direction, stops, ok := strings.Cut(params, ",")
+	if !ok {
+		return paint
+	}
+	angle, ok := strings.CutSuffix(strings.TrimSpace(direction), "deg")
+	if !ok {
+		return paint
+	}
+	degrees, err := strconv.ParseFloat(strings.TrimSpace(angle), 64)
+	if err != nil || math.IsNaN(degrees) || math.IsInf(degrees, 0) || math.Mod(degrees, 90) == 0 {
+		return paint
+	}
+	sin, cos := math.Sincos(math.Mod(degrees, 360) * (math.Pi / 180))
+	unitDegrees := math.Atan2(width*sin, height*cos) * (180 / math.Pi)
+	return "linear-gradient(" + strconv.FormatFloat(unitDegrees, 'g', -1, 64) + "deg," + stops
 }
 
 func parseLinearGradientDirection(direction string) (x1, y1, x2, y2 string) {
@@ -252,6 +368,15 @@ func RadialGradientToSVG(gradient Gradient) string {
 
 func gradientStopOffset(position string, index, totalStops int) string {
 	if position != "" {
+		offset, err := (ColorStop{Position: position}).AuthoredOffset(index, totalStops)
+		if err == nil {
+			if offset < 0 {
+				return "0%"
+			}
+			if offset > 1 {
+				return "100%"
+			}
+		}
 		return position
 	}
 	if totalStops == 1 {

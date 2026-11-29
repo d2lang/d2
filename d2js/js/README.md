@@ -5,6 +5,8 @@
 
 D2.js is a JavaScript wrapper around D2, the modern diagram scripting language. It enables running D2 directly in browsers and Node environments through WebAssembly.
 
+See the [D2 release notes](https://d2lang.com/releases/intro/) for changes to D2.js.
+
 For an example of usage, see [https://play.d2lang.com](https://play.d2lang.com), which is powered by d2.js and is [open-source](https://github.com/d2lang/d2-playground).
 
 ## Features
@@ -31,17 +33,37 @@ pnpm add @d2lang/d2
 bun add @d2lang/d2
 ```
 
-`@terrastruct/d2` remains available as a compatibility package and receives the same
-releases during the namespace transition. New installations should use `@d2lang/d2`.
+`@terrastruct/d2` remains available as a compatibility package for stable releases
+during the namespace transition. New installations should use `@d2lang/d2`.
+
+### Command line
+
+Render a single D2 file to SVG using the same WebAssembly engine as the JavaScript API:
+
+```sh
+npx @d2lang/d2 input.d2 output.svg
+```
+
+Omit the output path to write `input.svg` beside the source. Use `-` for stdin or stdout:
+
+```sh
+printf 'client -> server\n' | npx @d2lang/d2 - - > architecture.svg
+```
+
+For a project with imports, supply a file map through the [JavaScript API](#imports)
+or use the [native D2 CLI](https://github.com/d2lang/d2/blob/master/docs/INSTALL.md).
+
+After installing `@d2lang/d2` in a project, use `d2-svg input.d2 output.svg`
+in npm scripts. Scripts can use `d2` for PNG, PDF, and other formats when the
+native D2 CLI is installed on your PATH.
 
 ### Nightly
 
-Use the `@nightly` tag to get the version that is built by daily CI on the master branch.
-
-For example,
+CI checks `master` daily and publishes a new `@d2lang/d2@nightly` when D2.js or its
+WebAssembly build inputs have changed since the last published nightly.
 
 ```bash
-yarn add @d2lang/d2@nightly
+npm install @d2lang/d2@nightly
 ```
 
 ## Usage
@@ -173,7 +195,8 @@ const svg = await d2.render(diagram, renderOptions);
 
 ### `render(diagram: Diagram, options?: RenderOptions): Promise<string>`
 
-Renders a compiled diagram to SVG.
+Renders a compiled diagram to SVG. A compiled diagram retains its custom font faces,
+including when you serialize the root diagram to JSON and render it in another D2 instance.
 
 ### `dispose(): Promise<void>`
 
@@ -186,7 +209,7 @@ resources are released. Calling `dispose()` more than once is safe.
 All [RenderOptions](#renderoptions) properties in addition to:
 
 - `layout`: Layout engine to use (`'dagre' | 'elk' | 'tala'`) [default: `'dagre'`]
-- `animateDuration`: Transition duration in milliseconds (0–600000, default 0). Numeric properties, solid colors, compatible gradients, variables, and grid layouts animate between steps. Underlines and Markdown strikethroughs draw or retract when the same text gains or loses its decoration across boards. Set this in `compile()` or `renderSVG()` to override `vars.d2-config.animate-duration`. A shorter transition uses the rest of the board interval to hold its final value. A longer transition extends the board.
+- `animateDuration`: Transition duration in milliseconds (0–600000, default 0). During playback, entering a linked layer zooms through its shape on the enclosing board. Returning to that board zooms out. A move between linked branches zooms out to their nearest common ancestor and into the destination within the same transition duration. Readers can also follow the links directly in a standalone SVG. Numeric properties, solid colors, compatible gradients, variables, and grid layouts animate across steps and scenarios. Each scenario inherits its parent. Its incoming tween starts at the parent or the previous sibling scenario when that board immediately precedes it in playback. Underlines and Markdown strikethroughs draw or retract when the same text gains or loses its decoration across boards. Set this in `compile()` or `renderSVG()` to override `vars.d2-config.animate-duration`. A shorter transition uses the rest of the board interval to hold its final value. A longer transition extends the board.
 - `fontRegular` A byte array containing .ttf file to use for the regular font. If none provided, Source Sans Pro Regular is used.
 - `fontItalic` A byte array containing .ttf file to use for the italic font. If none provided, Source Sans Pro Italic is used.
 - `fontBold` A byte array containing .ttf file to use for the bold font. If none provided, Source Sans Pro Bold is used.
@@ -195,7 +218,6 @@ All [RenderOptions](#renderoptions) properties in addition to:
 ### `RenderOptions`
 
 - `sketch`: Enable sketch mode (default `false`). In an animated diagram, changed solid fills shade in with pencil strokes. You can enable sketch when compiling or when rendering an already compiled diagram.
-- `isometric`: Enable native isometric SVG rendering [default: false]. The compiled layout is preserved. Icons and images must be embedded as data URLs; the JavaScript renderer does not fetch external image URLs. Set this in compile options or `vars.d2-config.isometric`, then pass the returned `renderOptions` to `render`, just like sketch. This mode currently cannot be combined with sketch, ASCII, `darkThemeID`, `forceAppendix`, or `animateInterval`.
 - `themeID`: Theme ID to use [default: 0]
 - `darkThemeID`: Theme ID to use when client is in dark mode
 - `center`: Center the SVG in the containing viewbox [default: false]
@@ -203,7 +225,9 @@ All [RenderOptions](#renderoptions) properties in addition to:
 - `scale`: Overrides the diagram’s `vars.d2-config.scale`. A positive multiplier sets the SVG dimensions. For example, `0.5` halves its natural size. Use `-1` to fit the screen (default).
 - `forceAppendix`: Adds a numbered SVG appendix for tooltips and links (default `false`). An explicit option overrides `vars.d2-config.force-appendix`, including `false`.
 - `target`: Target board/s to render. If target ends with '*', it will be rendered with all of its scenarios, steps, and layers. Otherwise, only the target board will be rendered. E.g. `target: 'layers.x.*'` to render layer 'x' with all of its children. Pass '*' to render all scenarios, steps, and layers. By default, only the root board is rendered. Multi-board SVG requires a positive animation interval.
-- `animateInterval`: Minimum milliseconds to display each board in an animated SVG. Defaults to the diagram’s `vars.d2-config.animate-interval` setting. An explicit option overrides the source setting, including `0` to disable animation.
+- `animateInterval`: Minimum milliseconds per board in a multiboard SVG. A positive interval loops through all exported boards, including linked layers. Defaults to the diagram’s `vars.d2-config.animate-interval` setting. An explicit option overrides the source setting, including `0` to disable animation.
+- `animateProgress`: Show elapsed time on a faint track at the bottom of an animated SVG. Gaps mark board changes. A positive `animateInterval` or source `animate-interval` shows the track by default. Set `animateProgress: false` or `vars.d2-config.animate-progress: false` to hide it. The render option takes precedence.
+- `animateProgressColor`: Fill color for the elapsed part of the track, such as `"orange"` or `"#e53"`. A nonempty option overrides `vars.d2-config.animate-progress-color` for both light and dark themes. By default, D2 inverts the background color. If the inverse has less than 3:1 contrast, D2 uses whichever of black or white has higher contrast. The unplayed track uses the automatic color at 24% opacity.
 - `salt`: Add a salt value to ensure the output uses unique IDs. This is useful when generating multiple identical diagrams to be included in the same HTML doc, so that duplicate IDs do not cause invalid HTML. The salt value is a string that will be appended to IDs in the output.
 - `noXMLTag`: Omit XML tag `(<?xml ...?>)` from output SVG files. Useful when generating SVGs for direct HTML embedding.
 
@@ -223,10 +247,13 @@ All [RenderOptions](#renderoptions) properties in addition to:
 ## Development
 
 D2.js builds its browser and Node.js WebAssembly module with TinyGo. Install the
-Go version in the root `go.mod`, TinyGo 0.44.0, Binaryen (CI uses version 133),
-the Bun version in `package.json`, and Node.js 24 with npm. Put `tinygo` and
-`wasm-opt` on PATH. The build bundles the JavaScript runtime from the same TinyGo
-installation as the compiler.
+Go version in the root `go.mod`, TinyGo 0.44.0-d2.3 from
+[d2lang/tinygo](https://github.com/d2lang/tinygo/releases) (`ci/wasm-flags.sh`
+says why the build needs it), Binaryen (CI uses version 133), the Bun version in
+`package.json`, and Node.js 24 with npm. Put `tinygo` and `wasm-opt` on PATH. The
+build bundles the JavaScript runtime from the same TinyGo installation as the
+compiler. The fork publishes a prebuilt compiler for Linux amd64. On other hosts,
+use a Linux amd64 build environment or build the pinned fork from source.
 
 ### Building from source
 
@@ -259,13 +286,8 @@ Visit `http://localhost:3000` to see the example page.
 
 ### Publishing
 
-TODO stable release publishing.
-
-Nightly builds are automated by CI by running:
-
-```bash
-PUBLISH=1 ./make.sh build
-```
+See the [npm release instructions](https://github.com/d2lang/d2/blob/master/ci/release/README.md#npm-publishing) for stable
+releases and nightly publisher setup.
 
 ## Contributing
 

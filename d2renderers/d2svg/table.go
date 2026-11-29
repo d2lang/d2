@@ -19,25 +19,25 @@ func clipPathForBorderRadius(diagramHash string, shape d2target.Shape) string {
 		float64(shape.Height),
 	)
 	topX, topY := box.TopLeft.X+box.Width, box.TopLeft.Y
+	radius := d2themes.ClampBorderRadius(float64(shape.BorderRadius), box.Width, box.Height)
 
 	id := borderRadiusClipPathID(diagramHash, shape.ID)
 	out := svg.OpenElement("clipPath", svg.Attr("id", id.String()))
-	out += fmt.Sprintf(`<path d="M %s %s L %s %s S %s %s %s %s `, svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y+float64(shape.BorderRadius)), svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y+float64(shape.BorderRadius)), svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y), svg.FormatFloat(box.TopLeft.X+float64(shape.BorderRadius)), svg.FormatFloat(box.TopLeft.Y))
-	out += fmt.Sprintf(`L %s %s L %s %s `, svg.FormatFloat(box.TopLeft.X+box.Width-float64(shape.BorderRadius)), svg.FormatFloat(box.TopLeft.Y), svg.FormatFloat(topX-float64(shape.BorderRadius)), svg.FormatFloat(topY))
+	out += fmt.Sprintf(`<path d="M %s %s L %s %s S %s %s %s %s `, svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y+radius), svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y+radius), svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y), svg.FormatFloat(box.TopLeft.X+radius), svg.FormatFloat(box.TopLeft.Y))
+	out += fmt.Sprintf(`L %s %s L %s %s `, svg.FormatFloat(box.TopLeft.X+box.Width-radius), svg.FormatFloat(box.TopLeft.Y), svg.FormatFloat(topX-radius), svg.FormatFloat(topY))
 
-	out += fmt.Sprintf(`S %s %s %s %s `, svg.FormatFloat(topX), svg.FormatFloat(topY), svg.FormatFloat(topX), svg.FormatFloat(topY+float64(shape.BorderRadius)))
-	out += fmt.Sprintf(`L %s %s `, svg.FormatFloat(topX), svg.FormatFloat(topY+box.Height-float64(shape.BorderRadius)))
+	out += fmt.Sprintf(`S %s %s %s %s `, svg.FormatFloat(topX), svg.FormatFloat(topY), svg.FormatFloat(topX), svg.FormatFloat(topY+radius))
+	out += fmt.Sprintf(`L %s %s `, svg.FormatFloat(topX), svg.FormatFloat(topY+box.Height-radius))
 
 	if len(shape.Columns) != 0 {
 		out += fmt.Sprintf(`L %s %s L %s %s`, svg.FormatFloat(topX), svg.FormatFloat(topY+box.Height), svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y+box.Height))
 	} else {
-		out += fmt.Sprintf(`S %s  %s %s %s `, svg.FormatFloat(topX), svg.FormatFloat(topY+box.Height), svg.FormatFloat(topX-float64(shape.BorderRadius)), svg.FormatFloat(topY+box.Height))
-		out += fmt.Sprintf(`L %s %s `, svg.FormatFloat(box.TopLeft.X+float64(shape.BorderRadius)), svg.FormatFloat(box.TopLeft.Y+box.Height))
-		out += fmt.Sprintf(`S %s %s %s %s`, svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y+box.Height), svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y+box.Height-float64(shape.BorderRadius)))
-		out += fmt.Sprintf(`L %s %s`, svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y+float64(shape.BorderRadius)))
+		out += fmt.Sprintf(`S %s  %s %s %s `, svg.FormatFloat(topX), svg.FormatFloat(topY+box.Height), svg.FormatFloat(topX-radius), svg.FormatFloat(topY+box.Height))
+		out += fmt.Sprintf(`L %s %s `, svg.FormatFloat(box.TopLeft.X+radius), svg.FormatFloat(box.TopLeft.Y+box.Height))
+		out += fmt.Sprintf(`S %s %s %s %s`, svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y+box.Height), svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y+box.Height-radius))
+		out += fmt.Sprintf(`L %s %s`, svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y+radius))
 	}
-	out += fmt.Sprintf(`Z %s %s" `, svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y))
-	return out + `fill="none" /> </clipPath>`
+	return out + `Z" fill="none"/></clipPath>`
 }
 
 func borderRadiusClipPathID(diagramHash, shapeID string) svg.ID {
@@ -98,6 +98,9 @@ func tableRow(writer *objectWriter, shape d2target.Shape, box *geo.Box, nameText
 	textEl.Fill = shape.NeutralAccentColor
 	writer.text(textEl, typeText)
 
+	if constraintText == "" && UsesDefaultStylesheet() {
+		return
+	}
 	textEl.X = box.TopLeft.X + (box.Width - d2target.NamePadding)
 	textEl.Fill = shape.SecondaryAccentColor
 	textEl.Style = fmt.Sprintf("text-anchor:%s;font-size:%vpx", "end", fontSize)
@@ -105,7 +108,7 @@ func tableRow(writer *objectWriter, shape d2target.Shape, box *geo.Box, nameText
 
 }
 
-func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Shape, inlineTheme *d2themes.Theme) {
+func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Shape, border d2target.ShapeBorder, inlineTheme *d2themes.Theme, defined map[string]struct{}) {
 	rectEl := d2themes.NewThemableElement("rect", inlineTheme)
 	rectEl.X = float64(targetShape.Pos.X)
 	rectEl.Y = float64(targetShape.Pos.Y)
@@ -119,13 +122,14 @@ func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Sh
 		rectEl.Rx = float64(targetShape.BorderRadius)
 		rectEl.Ry = float64(targetShape.BorderRadius)
 	}
-	writer.element(rectEl)
+	writer.borderedShape(rectEl, border, &targetShape, diagramHash, inlineTheme)
 
 	box := geo.NewBox(
 		geo.NewPoint(float64(targetShape.Pos.X), float64(targetShape.Pos.Y)),
 		float64(targetShape.Width),
 		float64(targetShape.Height),
 	)
+	radius := d2themes.ClampBorderRadius(float64(targetShape.BorderRadius), box.Width, box.Height)
 	rowHeight := targetShape.SQLRowHeight()
 	headerBox := geo.NewBox(box.TopLeft, box.Width, rowHeight)
 
@@ -153,13 +157,16 @@ func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Sh
 		if visible < rowHeight {
 			writer.buf.WriteString("</svg>")
 		}
-		y, inset, last := targetShape.SQLRowDivider(idx, rowBox.TopLeft.Y+rowHeight, float64(targetShape.BorderRadius))
+		y, inset, last := targetShape.SQLRowDivider(idx, rowBox.TopLeft.Y+rowHeight, radius)
 		rowBox.TopLeft.Y = y
+		if last && shareableSVGClasses(targetShape.Classes) && d2themes.BorderCoversDivider(&targetShape, y, 2, writer.sharedStrokeThemes...) {
+			break
+		}
 
 		lineEl := d2themes.NewThemableElement("line", inlineTheme)
 		lineEl.X1, lineEl.Y1 = rowBox.TopLeft.X+inset, y
 		lineEl.X2, lineEl.Y2 = rowBox.TopLeft.X+rowBox.Width-inset, y
-		lineEl.Stroke = targetShape.Fill
+		lineEl.Stroke = paintInBox(writer, defined, targetShape.Fill, box.TopLeft.X, box.TopLeft.Y, targetShape.Width, targetShape.Height)
 		lineEl.Style = "stroke-width:2"
 		writer.element(lineEl)
 		if last {

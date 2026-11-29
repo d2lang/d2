@@ -4,6 +4,7 @@ package d2svg
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"encoding/base64"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"hash/fnv"
 	"html"
 	"io"
+	"iter"
 	"regexp"
 	"sort"
 	"strconv"
@@ -29,17 +31,19 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2sketch"
 	"github.com/d2lang/d2/d2renderers/internal/codestyle"
 	"github.com/d2lang/d2/d2renderers/internal/patternassets"
+	"github.com/d2lang/d2/d2renderers/internal/svgstyle"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
+	"github.com/d2lang/d2/internal/htmlentity"
 	"github.com/d2lang/d2/lib/color"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
 	"github.com/d2lang/d2/lib/svg"
+	"github.com/d2lang/d2/lib/svgposter"
 	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/d2/lib/version"
-	"github.com/d2lang/util-go/go2"
 )
 
 const (
@@ -88,16 +92,19 @@ var dots string
 var lines string
 
 type RenderOpts struct {
-	Pad    *int64
-	Sketch *bool
-	// Isometric uses the native vector renderer with the compiled layout preserved.
-	Isometric          *bool
+	Pad                *int64
+	Sketch             *bool
 	Center             *bool
 	ThemeID            *int64
 	DarkThemeID        *int64
 	ThemeOverrides     *d2target.ThemeOverrides
 	DarkThemeOverrides *d2target.ThemeOverrides
-	Font               string
+	// AnimateProgress overrides the elapsed-time line on animated exports.
+	// By default the line is shown when a positive playback interval is configured.
+	AnimateProgress *bool
+	// AnimateProgressColor overrides the color of an enabled progress line.
+	AnimateProgressColor string
+	Font                 string
 	// the svg will be scaled by this factor, if unset the svg will fit to screen
 	Scale *float64
 
@@ -188,84 +195,102 @@ func dimensions(diagram *d2target.Diagram, pad int, tl, br d2target.Point) (left
 	top = tl.Y - pad
 	width = br.X - tl.X + pad*2
 	height = br.Y - tl.Y + pad*2
-
 	// Account for legend dimensions if present
-	if diagram.Legend != nil && (len(diagram.Legend.Shapes) > 0 || len(diagram.Legend.Connections) > 0) {
-		totalHeight := LEGEND_PADDING + LEGEND_FONT_SIZE + LEGEND_ITEM_SPACING
-		maxLabelWidth := 0
-		itemCount := 0
-
+	if hasLegend(diagram) {
 		ruler, err := textmeasure.NewRuler()
 		if err == nil && ruler != nil {
-			for _, s := range diagram.Legend.Shapes {
-				if s.Label == "" {
-					continue
-				}
-				mtext := &d2target.MText{
-					Text:     s.Label,
-					FontSize: LEGEND_FONT_SIZE,
-				}
-				dims := d2graph.GetTextDimensions(nil, ruler, mtext, fontToFamily(s.FontFamily))
-				maxLabelWidth = go2.IntMax(maxLabelWidth, dims.Width)
-				totalHeight += go2.IntMax(dims.Height, LEGEND_ICON_SIZE) + LEGEND_ITEM_SPACING
-				itemCount++
-			}
-
-			for _, c := range diagram.Legend.Connections {
-				if c.Label == "" {
-					continue
-				}
-				mtext := &d2target.MText{
-					Text:     c.Label,
-					FontSize: LEGEND_FONT_SIZE,
-				}
-				dims := d2graph.GetTextDimensions(nil, ruler, mtext, fontToFamily(c.FontFamily))
-				maxLabelWidth = go2.IntMax(maxLabelWidth, dims.Width)
-				totalHeight += go2.IntMax(dims.Height, LEGEND_ICON_SIZE) + LEGEND_ITEM_SPACING
-				itemCount++
-			}
-
-			if itemCount > 0 {
-				totalHeight -= LEGEND_ITEM_SPACING / 2
-			}
-
-			if itemCount > 0 && len(diagram.Legend.Connections) > 0 {
-				totalHeight += LEGEND_PADDING * 1.5
-			} else {
-				totalHeight += LEGEND_PADDING * 1.2
-			}
-
-			if totalHeight > 0 && maxLabelWidth > 0 {
-				legendWidth := LEGEND_PADDING*2 + LEGEND_ICON_SIZE + LEGEND_PADDING + maxLabelWidth
-				legendY := br.Y - totalHeight
-				if legendY < tl.Y {
-					legendY = tl.Y
-				}
-
-				legendRight := br.X + LEGEND_CORNER_PADDING + legendWidth
-				if left+width < legendRight {
-					width = legendRight - left + pad/2
-				}
-
-				if legendY < top {
-					diffY := top - legendY
-					top -= diffY
-					height += diffY
-				}
-
-				legendBottom := legendY + totalHeight
-				if top+height < legendBottom {
-					height = legendBottom - top + pad/2
-				}
-			}
+			legendHeight, maxLabelWidth, rows := measureLegend(diagram.Legend, ruler)
+			left, top, width, height = fitLegend(left, top, width, height, pad, tl, br, legendBoxHeight(diagram.Legend, legendHeight, rows), maxLabelWidth)
 		}
 	}
+	return left, top, width, height
+}
 
+func hasLegend(diagram *d2target.Diagram) bool {
+	return diagram.Legend != nil && (len(diagram.Legend.Shapes) > 0 || len(diagram.Legend.Connections) > 0)
+}
+
+// legendLabelSize measures one legend label.
+func legendLabelSize(ruler *textmeasure.Ruler, text, fontFamily string) *d2target.TextDimensions {
+	mtext := &d2target.MText{
+		Text:     text,
+		FontSize: LEGEND_FONT_SIZE,
+	}
+	return d2graph.GetTextDimensions(nil, ruler, mtext, fontToFamily(fontFamily))
+}
+
+// measureLegend returns the height of a legend's title and labeled rows
+// (without bottom padding), its widest label and its number of labeled rows.
+func measureLegend(legend *d2target.Legend, ruler *textmeasure.Ruler) (height, maxLabelWidth, rows int) {
+	height = LEGEND_PADDING + LEGEND_FONT_SIZE + LEGEND_ITEM_SPACING
+	row := func(text, fontFamily string) {
+		if text == "" {
+			return
+		}
+		dims := legendLabelSize(ruler, text, fontFamily)
+		maxLabelWidth = max(maxLabelWidth, dims.Width)
+		height += max(dims.Height, LEGEND_ICON_SIZE) + LEGEND_ITEM_SPACING
+		rows++
+	}
+	for _, s := range legend.Shapes {
+		row(s.Label, s.FontFamily)
+	}
+	for _, c := range legend.Connections {
+		row(c.Label, c.FontFamily)
+	}
+	if rows > 0 {
+		height -= LEGEND_ITEM_SPACING / 2
+	}
+	return height, maxLabelWidth, rows
+}
+
+// legendBoxHeight adds the bottom padding RenderLegend draws below the rows.
+func legendBoxHeight(legend *d2target.Legend, height, rows int) int {
+	if rows > 0 && len(legend.Connections) > 0 {
+		return height + LEGEND_PADDING*1.5
+	}
+	return height + LEGEND_PADDING*1.2
+}
+
+func legendWidth(maxLabelWidth int) int {
+	return LEGEND_PADDING*2 + LEGEND_ICON_SIZE + LEGEND_PADDING + maxLabelWidth
+}
+
+// legendY is the top of a legend of the given height, bottom-aligned with the
+// diagram but never above it.
+func legendY(tl, br d2target.Point, legendHeight int) int {
+	return max(br.Y-legendHeight, tl.Y)
+}
+
+// fitLegend grows the viewport to include a legend right of the diagram.
+func fitLegend(left, top, width, height, pad int, tl, br d2target.Point, legendHeight, maxLabelWidth int) (int, int, int, int) {
+	if legendHeight <= 0 || maxLabelWidth <= 0 {
+		return left, top, width, height
+	}
+	y := legendY(tl, br, legendHeight)
+	if legendRight := br.X + LEGEND_CORNER_PADDING + legendWidth(maxLabelWidth); left+width < legendRight {
+		width = legendRight - left + pad/2
+	}
+	if y < top {
+		height += top - y
+		top = y
+	}
+	if legendBottom := y + legendHeight; top+height < legendBottom {
+		height = legendBottom - top + pad/2
+	}
 	return left, top, width, height
 }
 
 func RenderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash string, theme *d2themes.Theme) error {
-	if diagram.Legend == nil || (len(diagram.Legend.Shapes) == 0 && len(diagram.Legend.Connections) == 0) {
+	var themes []d2themes.Theme
+	if UsesDefaultStylesheet() && theme != nil {
+		themes = []d2themes.Theme{*theme}
+	}
+	return renderLegend(buf, diagram, diagramHash, theme, themes, make(map[string]struct{}))
+}
+
+func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash string, theme *d2themes.Theme, shareThemes []d2themes.Theme, defined map[string]struct{}) error {
+	if !hasLegend(diagram) {
 		return nil
 	}
 	for _, targetShape := range diagram.Legend.Shapes {
@@ -274,88 +299,35 @@ func RenderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 		}
 	}
 
-	_, br := diagram.BoundingBox()
+	tl, br := diagram.BoundingBox()
 
 	ruler, err := textmeasure.NewRuler()
 	if err != nil {
 		return err
 	}
 
-	totalHeight := LEGEND_PADDING + LEGEND_FONT_SIZE + LEGEND_ITEM_SPACING
-	maxLabelWidth := 0
-
-	itemCount := 0
-
-	for _, s := range diagram.Legend.Shapes {
-		if s.Label == "" {
-			continue
-		}
-
-		mtext := &d2target.MText{
-			Text:     s.Label,
-			FontSize: LEGEND_FONT_SIZE,
-		}
-
-		dims := d2graph.GetTextDimensions(nil, ruler, mtext, fontToFamily(s.FontFamily))
-		maxLabelWidth = go2.IntMax(maxLabelWidth, dims.Width)
-		totalHeight += go2.IntMax(dims.Height, LEGEND_ICON_SIZE) + LEGEND_ITEM_SPACING
-		itemCount++
-	}
-
-	for _, c := range diagram.Legend.Connections {
-		if c.Label == "" {
-			continue
-		}
-
-		mtext := &d2target.MText{
-			Text:     c.Label,
-			FontSize: LEGEND_FONT_SIZE,
-		}
-
-		dims := d2graph.GetTextDimensions(nil, ruler, mtext, fontToFamily(c.FontFamily))
-		maxLabelWidth = go2.IntMax(maxLabelWidth, dims.Width)
-		totalHeight += go2.IntMax(dims.Height, LEGEND_ICON_SIZE) + LEGEND_ITEM_SPACING
-		itemCount++
-	}
-
-	if itemCount > 0 {
-		totalHeight -= LEGEND_ITEM_SPACING / 2
-	}
-
-	if itemCount > 0 && len(diagram.Legend.Connections) > 0 {
-		totalHeight += LEGEND_PADDING * 1.5
-	} else {
-		totalHeight += LEGEND_PADDING * 1.2
-	}
-
-	legendWidth := LEGEND_PADDING*2 + LEGEND_ICON_SIZE + LEGEND_PADDING + maxLabelWidth
+	totalHeight, maxLabelWidth, rows := measureLegend(diagram.Legend, ruler)
+	totalHeight = legendBoxHeight(diagram.Legend, totalHeight, rows)
+	legendWidth := legendWidth(maxLabelWidth)
 	legendX := br.X + LEGEND_CORNER_PADDING
-	tl, _ := diagram.BoundingBox()
-	legendY := br.Y - totalHeight
-	if legendY < tl.Y {
-		legendY = tl.Y
-	}
-
-	shadowEl := d2themes.NewThemableElement("rect", theme)
-	shadowEl.Fill = "#F7F7FA"
-	shadowEl.Stroke = "#DEE1EB"
-	shadowEl.Style = "stroke-width: 1px; filter: drop-shadow(0px 2px 3px rgba(0, 0, 0, 0.1))"
-	shadowEl.X = float64(legendX)
-	shadowEl.Y = float64(legendY)
-	shadowEl.Width = float64(legendWidth)
-	shadowEl.Height = float64(totalHeight)
-	shadowEl.Rx = 4
-	fmt.Fprint(buf, shadowEl.Render())
+	legendY := legendY(tl, br, totalHeight)
 
 	legendEl := d2themes.NewThemableElement("rect", theme)
 	legendEl.Fill = "#ffffff"
 	legendEl.Stroke = "#DEE1EB"
-	legendEl.Style = "stroke-width: 1px"
+	legendEl.Style = "stroke-width: 1px; filter: drop-shadow(0px 2px 3px rgba(0, 0, 0, 0.1))"
 	legendEl.X = float64(legendX)
 	legendEl.Y = float64(legendY)
 	legendEl.Width = float64(legendWidth)
 	legendEl.Height = float64(totalHeight)
 	legendEl.Rx = 4
+	// Custom stylesheets can select the separate shadow and foreground panels.
+	if !UsesDefaultStylesheet() {
+		legendEl.Fill = "#F7F7FA"
+		fmt.Fprint(buf, legendEl.Render())
+		legendEl.Fill = "#ffffff"
+		legendEl.Style = "stroke-width: 1px"
+	}
 	fmt.Fprint(buf, legendEl.Render())
 
 	legendLabel := "Legend"
@@ -366,37 +338,30 @@ func RenderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 		legendX+LEGEND_PADDING, legendY+LEGEND_PADDING+LEGEND_FONT_SIZE, LEGEND_FONT_SIZE+2, html.EscapeString(legendLabel))
 
 	currentY := legendY + LEGEND_PADDING*2 + LEGEND_FONT_SIZE
+	iconX := legendX + LEGEND_PADDING
+	// row writes one labeled legend row; baseline places the text below the
+	// row's middle by that fraction of the text height.
+	row := func(text, fontFamily, icon string, baseline float64) {
+		fmt.Fprint(buf, icon)
+		dims := legendLabelSize(ruler, text, fontFamily)
+		rowHeight := max(dims.Height, LEGEND_ICON_SIZE)
+		textY := currentY + rowHeight/2 + int(float64(dims.Height)*baseline)
+		fmt.Fprintf(buf, `<text class="text" x="%d" y="%d" style="font-size: %dpx;">%s</text>`,
+			iconX+LEGEND_ICON_SIZE+LEGEND_PADDING, textY, LEGEND_FONT_SIZE,
+			html.EscapeString(text))
+		currentY += rowHeight + LEGEND_ITEM_SPACING
+	}
 
 	shapeCount := 0
 	for _, s := range diagram.Legend.Shapes {
 		if s.Label == "" {
 			continue
 		}
-
-		iconX := legendX + LEGEND_PADDING
-		iconY := currentY
-
-		shapeIcon, err := renderLegendShapeIcon(s, iconX, iconY, diagramHash, theme)
+		shapeIcon, err := renderLegendShapeIcon(s, iconX, currentY, diagramHash, theme, shareThemes, defined)
 		if err != nil {
 			return err
 		}
-		fmt.Fprint(buf, shapeIcon)
-
-		mtext := &d2target.MText{
-			Text:     s.Label,
-			FontSize: LEGEND_FONT_SIZE,
-		}
-
-		dims := d2graph.GetTextDimensions(nil, ruler, mtext, fontToFamily(s.FontFamily))
-
-		rowHeight := go2.IntMax(dims.Height, LEGEND_ICON_SIZE)
-		textY := currentY + rowHeight/2 + int(float64(dims.Height)*0.3)
-
-		fmt.Fprintf(buf, `<text class="text" x="%d" y="%d" style="font-size: %dpx;">%s</text>`,
-			iconX+LEGEND_ICON_SIZE+LEGEND_PADDING, textY, LEGEND_FONT_SIZE,
-			html.EscapeString(s.Label))
-
-		currentY += rowHeight + LEGEND_ITEM_SPACING
+		row(s.Label, s.FontFamily, shapeIcon, 0.3)
 		shapeCount++
 	}
 
@@ -419,38 +384,19 @@ func RenderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 		if c.Label == "" {
 			continue
 		}
-
-		iconX := legendX + LEGEND_PADDING
-		iconY := currentY + LEGEND_ICON_SIZE/2
-
-		connIcon, err := renderLegendConnectionIcon(c, iconX, iconY, theme)
+		connIcon, err := renderLegendConnectionIcon(c, iconX, currentY+LEGEND_ICON_SIZE/2, theme, defined)
 		if err != nil {
 			return err
 		}
-		fmt.Fprint(buf, connIcon)
-
-		mtext := &d2target.MText{
-			Text:     c.Label,
-			FontSize: LEGEND_FONT_SIZE,
-		}
-
-		dims := d2graph.GetTextDimensions(nil, ruler, mtext, fontToFamily(c.FontFamily))
-
-		rowHeight := go2.IntMax(dims.Height, LEGEND_ICON_SIZE)
-		textY := currentY + rowHeight/2 + int(float64(dims.Height)*0.2)
-
-		fmt.Fprintf(buf, `<text class="text" x="%d" y="%d" style="font-size: %dpx;">%s</text>`,
-			iconX+LEGEND_ICON_SIZE+LEGEND_PADDING, textY, LEGEND_FONT_SIZE,
-			html.EscapeString(c.Label))
-
-		currentY += rowHeight + LEGEND_ITEM_SPACING
+		row(c.Label, c.FontFamily, connIcon, 0.2)
 	}
 
 	return nil
 }
 
-func renderLegendShapeIcon(s d2target.Shape, x, y int, diagramHash string, theme *d2themes.Theme) (string, error) {
+func renderLegendShapeIcon(s d2target.Shape, x, y int, diagramHash string, theme *d2themes.Theme, shareThemes []d2themes.Theme, defined map[string]struct{}) (string, error) {
 	iconShape := s
+	iconShape.MotionOffset = nil
 	const sizeFactor = 5
 	iconShape.Pos.X = 0
 	iconShape.Pos.Y = 0
@@ -462,7 +408,19 @@ func renderLegendShapeIcon(s d2target.Shape, x, y int, diagramHash string, theme
 	finalBuf := &bytes.Buffer{}
 	fmt.Fprintf(finalBuf, `<g transform="translate(%d, %d) scale(%s)">`,
 		x, y, svg.FormatFloat(1.0/sizeFactor))
-	_, err := drawShape(&objectWriter{buf: buf}, appendixBuf, diagramHash, diagramHash, iconShape, false, theme, newMarkdownRenderer(nil, nil, theme))
+	var border d2target.ShapeBorderPlan
+	if len(shareThemes) != 0 {
+		_, stroke := d2themes.ShapeTheme(iconShape)
+		if shareableSVGStroke(stroke, iconShape.Classes, shareThemes) {
+			border = d2target.SharedShapeBorders([]d2target.Shape{iconShape}, nil, nil)[iconShape.ID]
+		}
+	}
+	writer := &objectWriter{buf: buf, sharedStrokeThemes: shareThemes}
+	// A legend icon is square, even if a diagram shape uses the same gradient on a rectangle.
+	defineShapeGradients(writer, iconShape, defined)
+	markdown := newMarkdownRenderer(nil, nil, theme)
+	markdown.defined = defined
+	_, err := drawShape(writer, appendixBuf, diagramHash, diagramHash, iconShape, border, false, theme, markdown)
 	if err != nil {
 		return "", err
 	}
@@ -474,7 +432,7 @@ func renderLegendShapeIcon(s d2target.Shape, x, y int, diagramHash string, theme
 	return finalBuf.String(), nil
 }
 
-func renderLegendConnectionIcon(c d2target.Connection, x, y int, theme *d2themes.Theme) (string, error) {
+func renderLegendConnectionIcon(c d2target.Connection, x, y int, theme *d2themes.Theme, defined map[string]struct{}) (string, error) {
 	finalBuf := &bytes.Buffer{}
 
 	buf := &bytes.Buffer{}
@@ -504,15 +462,14 @@ func renderLegendConnectionIcon(c d2target.Connection, x, y int, theme *d2themes
 		{X: startX + width, Y: midY},
 	}
 
-	legendHash := fmt.Sprintf("legend-%s", hash(fmt.Sprintf("%s-%d-%d", c.ID, x, y)))
+	legendHash := fmt.Sprintf("legend-%s", hash(fmt.Sprintf("%s-%d-%d", c.ID, x, y), 10))
 
-	defined := make(map[string]struct{})
 	idToShape := make(map[string]d2target.Shape)
 
 	fmt.Fprintf(finalBuf, `<g transform="translate(%d, %d) scale(%s)">`,
 		x, y, svg.FormatFloat(1.0/sizeFactor))
 
-	_, err := drawConnection(&objectWriter{buf: buf}, legendHash, "", legendConn, defined, idToShape, false, theme, true, newMarkdownRenderer(nil, nil, theme))
+	_, err := drawConnection(&objectWriter{buf: buf}, legendHash, connectionEffects{}, legendConn, defined, idToShape, false, theme, newMarkdownRenderer(nil, nil, theme))
 	if err != nil {
 		return "", err
 	}
@@ -524,7 +481,7 @@ func renderLegendConnectionIcon(c d2target.Connection, x, y int, theme *d2themes
 	return finalBuf.String(), nil
 }
 
-func arrowheadMarkerID(diagramHash string, isTarget bool, connection d2target.Connection) string {
+func arrowheadMarkerID(diagramHash string, isTarget bool, connection d2target.Connection, placement string, compact bool) string {
 	var arrowhead d2target.Arrowhead
 	if isTarget {
 		arrowhead = connection.DstArrow
@@ -532,9 +489,27 @@ func arrowheadMarkerID(diagramHash string, isTarget bool, connection d2target.Co
 		arrowhead = connection.SrcArrow
 	}
 
-	return fmt.Sprintf("mk-%s-%s", diagramHash, hash(fmt.Sprintf("%s,%t,%s,%s",
-		arrowhead, isTarget, strconv.FormatFloat(connection.RenderedStrokeWidth(), 'f', -1, 64), connection.Stroke,
-	)))
+	// Keep every bit of both hashes and the board namespace. A trailing delimiter keeps whole-ID string replacement (e.g. Obsidian)
+	// from matching a shorter paint hash inside another marker's ID.
+	scope, base, end := diagramHash, 10, ""
+	if compact {
+		scope, base, end = strings.TrimPrefix(diagramHash, "d2-"), 36, "_"
+	}
+	paint := fmt.Sprintf("%s,%t,%s,%s", arrowhead, isTarget, strconv.FormatFloat(connection.RenderedStrokeWidth(), 'f', -1, 64), connection.Stroke)
+	id := "mk-" + scope + "-" + hash(paint, base)
+	if placement != "" {
+		id += "-" + hash(placement, base)
+	}
+	return id + end
+}
+
+// markerPoints formats coordinate pairs as an SVG points list ("x,y x,y ...").
+func markerPoints(xy ...float64) string {
+	pairs := make([]string, 0, len(xy)/2)
+	for i := 0; i+1 < len(xy); i += 2 {
+		pairs = append(pairs, svg.FormatFloat(xy[i])+","+svg.FormatFloat(xy[i+1]))
+	}
+	return strings.Join(pairs, " ")
 }
 
 func arrowheadMarker(isTarget bool, id string, connection d2target.Connection, inlineTheme *d2themes.Theme, gradient *connectionGradient, worldToMarker d2scene.Matrix) string {
@@ -573,368 +548,156 @@ func arrowheadMarker(isTarget bool, id string, connection d2target.Connection, i
 		connection.Stroke = gradient.paint(worldToMarker)
 	}
 
-	var path string
+	// stroked creates an element drawn in the connection's stroke width. Solid
+	// elements are filled with the stroke paint; outlined ones are stroked with
+	// it over the background color.
+	stroked := func(tag string, solid bool) *d2themes.ThemableElement {
+		el := d2themes.NewThemableElement(tag, inlineTheme)
+		el.ClassName = "connection"
+		if solid {
+			el.Fill = connection.Stroke
+		} else {
+			el.Fill = d2target.BG_COLOR
+			el.Stroke = connection.Stroke
+		}
+		el.AddAttributes(svg.FloatAttr("stroke-width", strokeWidth))
+		return el
+	}
+
+	var el *d2themes.ThemableElement
 	switch arrowhead {
 	case d2target.ArrowArrowhead:
-		polygonEl := d2themes.NewThemableElement("polygon", inlineTheme)
-		polygonEl.Fill = connection.Stroke
-		polygonEl.ClassName = "connection"
-		polygonEl.AddAttributes(svg.FloatAttr("stroke-width", strokeWidth))
-
+		el = stroked("polygon", true)
 		if isTarget {
-			polygonEl.Points = fmt.Sprintf("%s,%s %s,%s %s,%s %s,%s",
-				svg.FormatFloat(0.), svg.FormatFloat(0.),
-				svg.FormatFloat(width), svg.FormatFloat(height/2),
-				svg.FormatFloat(0.), svg.FormatFloat(height),
-				svg.FormatFloat(width/4), svg.FormatFloat(height/2),
-			)
+			el.Points = markerPoints(0, 0, width, height/2, 0, height, width/4, height/2)
 		} else {
-			polygonEl.Points = fmt.Sprintf("%s,%s %s,%s %s,%s %s,%s",
-				svg.FormatFloat(0.), svg.FormatFloat(height/2),
-				svg.FormatFloat(width), svg.FormatFloat(0.),
-				svg.FormatFloat(width*3/4), svg.FormatFloat(height/2),
-				svg.FormatFloat(width), svg.FormatFloat(height),
-			)
+			el.Points = markerPoints(0, height/2, width, 0, width*3/4, height/2, width, height)
 		}
-		path = polygonEl.Render()
-	case d2target.UnfilledTriangleArrowhead:
-		polygonEl := d2themes.NewThemableElement("polygon", inlineTheme)
-		polygonEl.Fill = d2target.BG_COLOR
-		polygonEl.Stroke = connection.Stroke
-		polygonEl.ClassName = "connection"
-		polygonEl.AddAttributes(svg.FloatAttr("stroke-width", strokeWidth))
-
-		inset := strokeWidth / 2
+	case d2target.TriangleArrowhead, d2target.UnfilledTriangleArrowhead, d2target.LineArrowhead:
+		// Outlined triangles and lines are inset by half the stroke to stay inside the marker.
+		tag, inset := "polygon", 0.
+		if arrowhead != d2target.TriangleArrowhead {
+			inset = strokeWidth / 2
+		}
+		if arrowhead == d2target.LineArrowhead {
+			tag = "polyline"
+		}
+		el = stroked(tag, arrowhead == d2target.TriangleArrowhead)
+		if arrowhead == d2target.LineArrowhead {
+			el.Fill = color.None
+		}
 		if isTarget {
-			polygonEl.Points = fmt.Sprintf("%s,%s %s,%s %s,%s",
-				svg.FormatFloat(inset), svg.FormatFloat(inset),
-				svg.FormatFloat(width-inset), svg.FormatFloat(height/2.0),
-				svg.FormatFloat(inset), svg.FormatFloat(height-inset),
-			)
+			el.Points = markerPoints(inset, inset, width-inset, height/2, inset, height-inset)
 		} else {
-			polygonEl.Points = fmt.Sprintf("%s,%s %s,%s %s,%s",
-				svg.FormatFloat(width-inset), svg.FormatFloat(inset),
-				svg.FormatFloat(inset), svg.FormatFloat(height/2.0),
-				svg.FormatFloat(width-inset), svg.FormatFloat(height-inset),
-			)
+			el.Points = markerPoints(width-inset, inset, inset, height/2, width-inset, height-inset)
 		}
-		path = polygonEl.Render()
-
-	case d2target.TriangleArrowhead:
-		polygonEl := d2themes.NewThemableElement("polygon", inlineTheme)
-		polygonEl.Fill = connection.Stroke
-		polygonEl.ClassName = "connection"
-		polygonEl.AddAttributes(svg.FloatAttr("stroke-width", strokeWidth))
-
-		if isTarget {
-			polygonEl.Points = fmt.Sprintf("%s,%s %s,%s %s,%s",
-				svg.FormatFloat(0.), svg.FormatFloat(0.),
-				svg.FormatFloat(width), svg.FormatFloat(height/2.0),
-				svg.FormatFloat(0.), svg.FormatFloat(height),
-			)
-		} else {
-			polygonEl.Points = fmt.Sprintf("%s,%s %s,%s %s,%s",
-				svg.FormatFloat(width), svg.FormatFloat(0.),
-				svg.FormatFloat(0.), svg.FormatFloat(height/2.0),
-				svg.FormatFloat(width), svg.FormatFloat(height),
-			)
-		}
-		path = polygonEl.Render()
-	case d2target.LineArrowhead:
-		polylineEl := d2themes.NewThemableElement("polyline", inlineTheme)
-		polylineEl.Fill = color.None
-		polylineEl.ClassName = "connection"
-		polylineEl.Stroke = connection.Stroke
-		polylineEl.AddAttributes(svg.FloatAttr("stroke-width", strokeWidth))
-
-		if isTarget {
-			polylineEl.Points = fmt.Sprintf("%s,%s %s,%s %s,%s",
-				svg.FormatFloat(strokeWidth/2), svg.FormatFloat(strokeWidth/2),
-				svg.FormatFloat(width-strokeWidth/2), svg.FormatFloat(height/2),
-				svg.FormatFloat(strokeWidth/2), svg.FormatFloat(height-strokeWidth/2),
-			)
-		} else {
-			polylineEl.Points = fmt.Sprintf("%s,%s %s,%s %s,%s",
-				svg.FormatFloat(width-strokeWidth/2), svg.FormatFloat(strokeWidth/2),
-				svg.FormatFloat(strokeWidth/2), svg.FormatFloat(height/2),
-				svg.FormatFloat(width-strokeWidth/2), svg.FormatFloat(height-strokeWidth/2),
-			)
-		}
-		path = polylineEl.Render()
 	case d2target.FilledDiamondArrowhead:
-		polygonEl := d2themes.NewThemableElement("polygon", inlineTheme)
-		polygonEl.ClassName = "connection"
-		polygonEl.Fill = connection.Stroke
-		polygonEl.AddAttributes(svg.FloatAttr("stroke-width", strokeWidth))
-
-		if isTarget {
-			polygonEl.Points = fmt.Sprintf("%s,%s %s,%s %s,%s %s,%s",
-				svg.FormatFloat(0.), svg.FormatFloat(height/2.0),
-				svg.FormatFloat(width/2.0), svg.FormatFloat(0.),
-				svg.FormatFloat(width), svg.FormatFloat(height/2.0),
-				svg.FormatFloat(width/2.0), svg.FormatFloat(height),
-			)
-		} else {
-			polygonEl.Points = fmt.Sprintf("%s,%s %s,%s %s,%s %s,%s",
-				svg.FormatFloat(0.), svg.FormatFloat(height/2.0),
-				svg.FormatFloat(width/2.0), svg.FormatFloat(0.),
-				svg.FormatFloat(width), svg.FormatFloat(height/2.0),
-				svg.FormatFloat(width/2.0), svg.FormatFloat(height),
-			)
-		}
-		path = polygonEl.Render()
+		el = stroked("polygon", true)
+		el.Points = markerPoints(0, height/2, width/2, 0, width, height/2, width/2, height)
 	case d2target.DiamondArrowhead:
-		polygonEl := d2themes.NewThemableElement("polygon", inlineTheme)
-		polygonEl.ClassName = "connection"
-		polygonEl.Fill = d2target.BG_COLOR
-		polygonEl.Stroke = connection.Stroke
-		polygonEl.AddAttributes(svg.FloatAttr("stroke-width", strokeWidth))
-
+		el = stroked("polygon", false)
 		if isTarget {
-			polygonEl.Points = fmt.Sprintf("%s,%s %s,%s %s,%s %s,%s",
-				svg.FormatFloat(0.), svg.FormatFloat(height/2.0),
-				svg.FormatFloat(width/2), svg.FormatFloat(height/8),
-				svg.FormatFloat(width), svg.FormatFloat(height/2.0),
-				svg.FormatFloat(width/2.0), svg.FormatFloat(height*0.9),
-			)
+			el.Points = markerPoints(0, height/2, width/2, height/8, width, height/2, width/2, height*0.9)
 		} else {
-			polygonEl.Points = fmt.Sprintf("%s,%s %s,%s %s,%s %s,%s",
-				svg.FormatFloat(width/8), svg.FormatFloat(height/2.0),
-				svg.FormatFloat(width*0.6), svg.FormatFloat(height/8),
-				svg.FormatFloat(width*1.1), svg.FormatFloat(height/2.0),
-				svg.FormatFloat(width*0.6), svg.FormatFloat(height*7/8),
-			)
+			el.Points = markerPoints(width/8, height/2, width*0.6, height/8, width*1.1, height/2, width*0.6, height*7/8)
 		}
-		path = polygonEl.Render()
-	case d2target.FilledCircleArrowhead:
+	case d2target.FilledCircleArrowhead, d2target.CircleArrowhead:
 		radius := width / 2
-
-		circleEl := d2themes.NewThemableElement("circle", inlineTheme)
-		circleEl.Cy = radius
-		circleEl.R = radius - strokeWidth/2
-		circleEl.Fill = connection.Stroke
-		circleEl.ClassName = "connection"
-		circleEl.AddAttributes(svg.FloatAttr("stroke-width", strokeWidth))
-
-		if isTarget {
-			circleEl.Cx = radius + strokeWidth/2
-		} else {
-			circleEl.Cx = radius - strokeWidth/2
+		el = stroked("circle", arrowhead == d2target.FilledCircleArrowhead)
+		el.Cy = radius
+		el.R = radius - strokeWidth/2
+		if arrowhead == d2target.CircleArrowhead {
+			el.ClassName = ""
+			el.R = radius - strokeWidth
 		}
-
-		path = circleEl.Render()
-	case d2target.CircleArrowhead:
-		radius := width / 2
-
-		circleEl := d2themes.NewThemableElement("circle", inlineTheme)
-		circleEl.Cy = radius
-		circleEl.R = radius - strokeWidth
-		circleEl.Fill = d2target.BG_COLOR
-		circleEl.Stroke = connection.Stroke
-		circleEl.AddAttributes(svg.FloatAttr("stroke-width", strokeWidth))
-
 		if isTarget {
-			circleEl.Cx = radius + strokeWidth/2
+			el.Cx = radius + strokeWidth/2
 		} else {
-			circleEl.Cx = radius - strokeWidth/2
+			el.Cx = radius - strokeWidth/2
 		}
-
-		path = circleEl.Render()
+	case d2target.FilledBoxArrowhead, d2target.BoxArrowhead:
+		inset := 0.
+		el = stroked("polygon", arrowhead == d2target.FilledBoxArrowhead)
+		if arrowhead == d2target.BoxArrowhead {
+			el.Style = "stroke-linejoin:miter;"
+			inset = strokeWidth / 2
+		}
+		el.Points = markerPoints(inset, inset, inset, height-inset, width-inset, height-inset, width-inset, inset)
 	case d2target.CrossArrowhead:
 		inset := strokeWidth / 8
 		rotationAngle := math.Pi / 4
 		origin := geo.NewPoint(width/2, height/2)
 		newOrigin := geo.NewPoint(math.Cos(rotationAngle)*origin.X-math.Sin(rotationAngle)*origin.Y, math.Sin(rotationAngle)*origin.X+math.Cos(rotationAngle)*origin.Y)
-
 		crossEl := d2themes.NewThemableElement("polygon", inlineTheme)
-		crossEl.Points = fmt.Sprintf("%s,%s %s,%s %s,%s %s,%s, %s,%s %s,%s %s,%s %s,%s %s,%s %s,%s %s,%s %s,%s",
-			svg.FormatFloat(0.), svg.FormatFloat(height/2+inset),
-			svg.FormatFloat(width/2-inset), svg.FormatFloat(height/2+inset),
-			svg.FormatFloat(width/2-inset), svg.FormatFloat(height),
-			svg.FormatFloat(width/2+inset), svg.FormatFloat(height),
-			svg.FormatFloat(width/2+inset), svg.FormatFloat(height/2+inset),
-			svg.FormatFloat(width), svg.FormatFloat(height/2+inset),
-			svg.FormatFloat(width), svg.FormatFloat(height/2-inset),
-			svg.FormatFloat(width/2+inset), svg.FormatFloat(height/2-inset),
-			svg.FormatFloat(width/2+inset), svg.FormatFloat(0.),
-			svg.FormatFloat(width/2-inset), svg.FormatFloat(0.),
-			svg.FormatFloat(width/2-inset), svg.FormatFloat(height/2-inset),
-			svg.FormatFloat(0.), svg.FormatFloat(height/2-inset),
+		// The comma after the fourth point is historical output.
+		crossEl.Points = markerPoints(
+			0, height/2+inset,
+			width/2-inset, height/2+inset,
+			width/2-inset, height,
+			width/2+inset, height,
+		) + ", " + markerPoints(
+			width/2+inset, height/2+inset,
+			width, height/2+inset,
+			width, height/2-inset,
+			width/2+inset, height/2-inset,
+			width/2+inset, 0,
+			width/2-inset, 0,
+			width/2-inset, height/2-inset,
+			0, height/2-inset,
 		)
 		crossEl.Transform = fmt.Sprintf("translate(%s, %s) rotate(45)", svg.FormatFloat(-newOrigin.X+width/2), svg.FormatFloat(-newOrigin.Y+height/2))
-
 		if gradient != nil {
 			crossEl.Stroke = gradient.paint(d2scene.RotateAround(-rotationAngle, width/2, height/2).Mul(worldToMarker))
 		}
-
+		tailX := 0.
+		if isTarget {
+			tailX = width
+		}
 		childPathEl := d2themes.NewThemableElement("path", inlineTheme)
-		if isTarget {
-			childPathEl.D = fmt.Sprintf("M%s,%s %s,%s",
-				svg.FormatFloat(width/2), svg.FormatFloat(height/2),
-				svg.FormatFloat(width), svg.FormatFloat(height/2),
-			)
-		} else {
-			childPathEl.D = fmt.Sprintf("M%s,%s %s,%s",
-				svg.FormatFloat(width/2), svg.FormatFloat(height/2),
-				svg.FormatFloat(0.), svg.FormatFloat(height/2),
-			)
-		}
-
-		gEl := d2themes.NewThemableElement("g", inlineTheme)
-		gEl.Fill = d2target.BG_COLOR
-		gEl.Stroke = connection.Stroke
-		gEl.ClassName = "connection"
-		gEl.AddAttributes(svg.FloatAttr("stroke-width", strokeWidth))
-		gEl.SetInnerSVG(svg.Join(svg.TrustedFragment(crossEl.Render()), svg.TrustedFragment(childPathEl.Render())))
-		path = gEl.Render()
-	case d2target.FilledBoxArrowhead:
-		polygonEl := d2themes.NewThemableElement("polygon", inlineTheme)
-		polygonEl.ClassName = "connection"
-		polygonEl.Fill = connection.Stroke
-		polygonEl.AddAttributes(svg.FloatAttr("stroke-width", strokeWidth))
-
-		if isTarget {
-			polygonEl.Points = fmt.Sprintf("%s,%s %s,%s %s,%s %s,%s",
-				svg.FormatFloat(0.), svg.FormatFloat(0.),
-				svg.FormatFloat(0.), svg.FormatFloat(height),
-				svg.FormatFloat(width), svg.FormatFloat(height),
-				svg.FormatFloat(width), svg.FormatFloat(0.),
-			)
-		} else {
-			polygonEl.Points = fmt.Sprintf("%s,%s %s,%s %s,%s %s,%s",
-				svg.FormatFloat(0.), svg.FormatFloat(0.),
-				svg.FormatFloat(0.), svg.FormatFloat(height),
-				svg.FormatFloat(width), svg.FormatFloat(height),
-				svg.FormatFloat(width), svg.FormatFloat(0.),
-			)
-		}
-
-		path = polygonEl.Render()
-	case d2target.BoxArrowhead:
-		polygonEl := d2themes.NewThemableElement("polygon", inlineTheme)
-		polygonEl.ClassName = "connection"
-		polygonEl.Fill = d2target.BG_COLOR
-		polygonEl.Stroke = connection.Stroke
-		polygonEl.AddAttributes(svg.FloatAttr("stroke-width", strokeWidth))
-		polygonEl.Style = fmt.Sprintf("%sstroke-linejoin:miter;", polygonEl.Style)
-
-		inset := strokeWidth / 2
-		if isTarget {
-			polygonEl.Points = fmt.Sprintf("%s,%s %s,%s %s,%s %s,%s",
-				svg.FormatFloat(inset), svg.FormatFloat(inset),
-				svg.FormatFloat(inset), svg.FormatFloat(height-inset),
-				svg.FormatFloat(width-inset), svg.FormatFloat(height-inset),
-				svg.FormatFloat(width-inset), svg.FormatFloat(inset),
-			)
-		} else {
-			polygonEl.Points = fmt.Sprintf("%s,%s %s,%s %s,%s %s,%s",
-				svg.FormatFloat(inset), svg.FormatFloat(inset),
-				svg.FormatFloat(inset), svg.FormatFloat(height-inset),
-				svg.FormatFloat(width-inset), svg.FormatFloat(height-inset),
-				svg.FormatFloat(width-inset), svg.FormatFloat(inset),
-			)
-		}
-		path = polygonEl.Render()
+		childPathEl.D = "M" + markerPoints(width/2, height/2, tailX, height/2)
+		el = stroked("g", false)
+		el.SetInnerSVG(svg.Join(svg.TrustedFragment(crossEl.Render()), svg.TrustedFragment(childPathEl.Render())))
 	case d2target.CfOne, d2target.CfMany, d2target.CfOneRequired, d2target.CfManyRequired:
 		offset := 3.0 + strokeWidth*1.8
-
 		var modifierEl *d2themes.ThemableElement
 		if arrowhead == d2target.CfOneRequired || arrowhead == d2target.CfManyRequired {
-			modifierEl = d2themes.NewThemableElement("path", inlineTheme)
-			modifierEl.D = fmt.Sprintf("M%s,%s %s,%s",
-				svg.FormatFloat(offset), svg.FormatFloat(0.),
-				svg.FormatFloat(offset), svg.FormatFloat(height),
-			)
-			modifierEl.Fill = d2target.BG_COLOR
-			modifierEl.Stroke = connection.Stroke
-			modifierEl.ClassName = "connection"
-			modifierEl.AddAttributes(svg.FloatAttr("stroke-width", strokeWidth))
+			modifierEl = stroked("path", false)
+			modifierEl.D = "M" + markerPoints(offset, 0, offset, height)
 		} else {
-			modifierEl = d2themes.NewThemableElement("circle", inlineTheme)
+			modifierEl = stroked("circle", false)
 			modifierEl.Cx = offset/2.0 + 2.0
 			modifierEl.Cy = height / 2.0
 			modifierEl.R = offset / 2.0
-			modifierEl.Fill = d2target.BG_COLOR
-			modifierEl.Stroke = connection.Stroke
-			modifierEl.ClassName = "connection"
-			modifierEl.AddAttributes(svg.FloatAttr("stroke-width", strokeWidth))
 		}
-
 		childPathEl := d2themes.NewThemableElement("path", inlineTheme)
+		childPathEl.D = "M" + markerPoints(width-3.0, height/2.0, width+offset, height/2.0)
 		if arrowhead == d2target.CfMany || arrowhead == d2target.CfManyRequired {
-			childPathEl.D = fmt.Sprintf("M%s,%s %s,%s M%s,%s %s,%s M%s,%s %s,%s",
-				svg.FormatFloat(width-3.0), svg.FormatFloat(height/2.0),
-				svg.FormatFloat(width+offset), svg.FormatFloat(height/2.0),
-				svg.FormatFloat(offset+3.0), svg.FormatFloat(height/2.0),
-				svg.FormatFloat(width+offset), svg.FormatFloat(0.),
-				svg.FormatFloat(offset+3.0), svg.FormatFloat(height/2.0),
-				svg.FormatFloat(width+offset), svg.FormatFloat(height),
-			)
+			childPathEl.D += " M" + markerPoints(offset+3.0, height/2.0, width+offset, 0) +
+				" M" + markerPoints(offset+3.0, height/2.0, width+offset, height)
 		} else {
-			childPathEl.D = fmt.Sprintf("M%s,%s %s,%s M%s,%s %s,%s",
-				svg.FormatFloat(width-3.0), svg.FormatFloat(height/2.0),
-				svg.FormatFloat(width+offset), svg.FormatFloat(height/2.0),
-				svg.FormatFloat(offset*2.0), svg.FormatFloat(0.),
-				svg.FormatFloat(offset*2.0), svg.FormatFloat(height),
-			)
+			childPathEl.D += " M" + markerPoints(offset*2.0, 0, offset*2.0, height)
 		}
-
-		gEl := d2themes.NewThemableElement("g", inlineTheme)
+		el = stroked("g", false)
 		if !isTarget {
-			gEl.Transform = fmt.Sprintf("scale(-1) translate(-%s, -%s)", svg.FormatFloat(width), svg.FormatFloat(height))
+			el.Transform = fmt.Sprintf("scale(-1) translate(-%s, -%s)", svg.FormatFloat(width), svg.FormatFloat(height))
 		}
-		gEl.Fill = d2target.BG_COLOR
-		gEl.Stroke = connection.Stroke
-		gEl.ClassName = "connection"
-		gEl.AddAttributes(svg.FloatAttr("stroke-width", strokeWidth))
-		gEl.SetInnerSVG(svg.Join(svg.TrustedFragment(modifierEl.Render()), svg.TrustedFragment(childPathEl.Render())))
-		path = gEl.Render()
+		el.SetInnerSVG(svg.Join(svg.TrustedFragment(modifierEl.Render()), svg.TrustedFragment(childPathEl.Render())))
 	default:
 		return ""
 	}
-
-	return strings.Join([]string{
-		fmt.Sprintf(`<marker id="%s" markerWidth="%s" markerHeight="%s" refX="%s" refY="%s"`,
-			id, svg.FormatFloat(markerWidth), svg.FormatFloat(height), svg.FormatFloat(refX), svg.FormatFloat(refY),
-		),
-		fmt.Sprintf(`viewBox="%s %s %s %s"`, svg.FormatFloat(0.), svg.FormatFloat(0.), svg.FormatFloat(markerWidth), svg.FormatFloat(height)),
-		`orient="auto" markerUnits="userSpaceOnUse">`,
-		path,
-		"</marker>",
-	}, " ")
-}
-
-func crossingMaskID(boardHash string, edge int) string {
-	return fmt.Sprintf("crossings-%s-%d", boardHash, edge)
-}
-
-// These masks affect only individual connection strokes. The existing mask
-// for labels remains on the paths inside, preserving its partial opacities.
-func writeConnectionMasks(buf *bytes.Buffer, boardHash string, crossings [][]d2target.ConnectionGap, labelGaps map[int][]d2target.SequenceLabelGap, left, top, width, height int) {
-	bounds := []svg.Attribute{svg.IntAttr("x", left), svg.IntAttr("y", top), svg.IntAttr("width", width), svg.IntAttr("height", height)}
-	for i, gaps := range crossings {
-		if len(gaps) == 0 && len(labelGaps[i]) == 0 {
-			continue
-		}
-		attrs := []svg.Attribute{svg.Attr("id", crossingMaskID(boardHash, i)), svg.Attr("maskUnits", "userSpaceOnUse")}
-		buf.WriteString(svg.OpenElement("mask", append(attrs, bounds...)...))
-		buf.WriteString(svg.EmptyElement("rect", append(bounds, svg.Attr("fill", "white"))...))
-		for _, g := range gaps {
-			buf.WriteString(svg.EmptyElement("circle", svg.FloatAttr("cx", g.Center.X), svg.FloatAttr("cy", g.Center.Y), svg.FloatAttr("r", g.Radius), svg.Attr("fill", "black")))
-		}
-		for _, g := range labelGaps[i] {
-			attrs := []svg.Attribute{svg.FloatAttr("x", g.TopLeft.X), svg.FloatAttr("y", g.TopLeft.Y), svg.FloatAttr("width", g.Width), svg.FloatAttr("height", g.Height), svg.Attr("fill", "black")}
-			if g.Opacity != 1 {
-				attrs = append(attrs, svg.FloatAttr("opacity", g.Opacity))
-			}
-			buf.WriteString(svg.EmptyElement("rect", attrs...))
-		}
-		buf.WriteString(svg.CloseElement("mask"))
-	}
+	widthText, heightText := svg.FormatFloat(markerWidth), svg.FormatFloat(height)
+	return `<marker id="` + svg.EscapeAttribute(id) + `" markerWidth="` + widthText +
+		`" markerHeight="` + heightText + `" refX="` + svg.FormatFloat(refX) + `" refY="` + svg.FormatFloat(refY) +
+		`" viewBox="0 0 ` + widthText + " " + heightText + `" orient="auto" markerUnits="userSpaceOnUse">` +
+		el.Render() + "</marker>"
 }
 
 // pathData serializes the same centerline used to find connection crossings.
 func pathData(connection d2target.Connection, srcAdj, dstAdj *geo.Point) string {
+	return serializePath(connection.PathCommands(srcAdj, dstAdj))
+}
+
+func serializePath(commands iter.Seq[d2target.ConnectionPathCommand]) string {
 	var path strings.Builder
 	writePoint := func(p geo.Point) {
 		path.WriteByte(' ')
@@ -942,7 +705,7 @@ func pathData(connection d2target.Connection, srcAdj, dstAdj *geo.Point) string 
 		path.WriteByte(' ')
 		path.WriteString(svg.FormatFloat(p.Y))
 	}
-	for cmd := range connection.PathCommands(srcAdj, dstAdj) {
+	for cmd := range commands {
 		if path.Len() > 0 {
 			path.WriteByte(' ')
 		}
@@ -978,8 +741,12 @@ func makeLabelMaskWithTransform(labelTL *geo.Point, width, height int, opacity f
 		y -= shapePos.Y
 	}
 
-	return svg.CompactEmptyElement("rect", svg.FloatAttr("x", x), svg.FloatAttr("y", y),
+	return svg.EmptyElement("rect", svg.FloatAttr("x", x), svg.FloatAttr("y", y),
 		svg.IntAttr("width", width+4), svg.IntAttr("height", height), svg.Attr("fill", fill))
+}
+
+func hasBorderLabel(s d2target.Shape) bool {
+	return s.Label != "" && label.FromString(s.LabelPosition).IsBorder()
 }
 
 // border label mask is minimal, intending to only cover the portion of the border that passes through the label
@@ -1035,7 +802,7 @@ func makeBorderLabelMask(labelPosition label.Position, labelTL *geo.Point, label
 		maskY -= shapePos.Y
 	}
 
-	return svg.CompactEmptyElement("rect", svg.FloatAttr("x", maskX), svg.FloatAttr("y", maskY),
+	return svg.EmptyElement("rect", svg.FloatAttr("x", maskX), svg.FloatAttr("y", maskY),
 		svg.FloatAttr("width", maskWidth), svg.FloatAttr("height", maskHeight), svg.Attr("fill", fill))
 }
 
@@ -1047,7 +814,15 @@ func openMotionViewport(writer io.Writer, c *d2target.MotionClip) {
 		svg.Attr("viewBox", fmt.Sprintf("%d %d %d %d", c.X, c.Y, c.Width, c.Height)), svg.Attr("overflow", "hidden")))
 }
 
-func drawConnection(writer *objectWriter, diagramHash string, crossingMask string, connection d2target.Connection, defined map[string]struct{}, idToShape map[string]d2target.Shape, sketch bool, inlineTheme *d2themes.Theme, maskCaption bool, markdown *markdownRenderer) (labelMask string, _ error) {
+type connectionEffects struct {
+	labelID       string
+	crossing      crossingEffect
+	hideShaft     bool
+	skipLabelMask bool
+}
+
+func drawConnection(writer *objectWriter, markerScope string, effects connectionEffects, connection d2target.Connection, defined map[string]struct{}, idToShape map[string]d2target.Shape, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, _ error) {
+	connection.ResolveGradientAngles()
 	if c := connection.MotionClip; c != nil {
 		openMotionViewport(writer, c)
 		defer writer.buf.WriteString("</svg>")
@@ -1060,6 +835,7 @@ func drawConnection(writer *objectWriter, diagramHash string, crossingMask strin
 	}
 	writer.openGroup(classes, opacityStyle)
 	srcAdj, dstAdj := connection.ArrowheadAdjustments(idToShape)
+	iconFill := connection.Stroke
 	var gradient *connectionGradient
 	var srcMarker, dstMarker d2scene.Matrix
 	if color.IsGradient(connection.Stroke) {
@@ -1069,6 +845,7 @@ func drawConnection(writer *objectWriter, diagramHash string, crossingMask strin
 			return "", err
 		}
 		connection.Stroke = gradient.paint(d2scene.Identity())
+		iconFill = svg.LocalIRI(svg.LiteralID(gradient.base.ID))
 		if !sketch {
 			srcMarker, dstMarker = markerEndpoints(connection, srcAdj, dstAdj)
 		}
@@ -1077,10 +854,11 @@ func drawConnection(writer *objectWriter, diagramHash string, crossingMask strin
 		if arrow == d2target.NoArrowhead || (sketch && gradient != nil) {
 			return nil
 		}
-		id := arrowheadMarkerID(diagramHash, target, connection)
+		position := ""
 		if gradient != nil {
-			id += "-" + hash(fmt.Sprint(placement))
+			position = fmt.Sprint(placement)
 		}
+		id := arrowheadMarkerID(markerScope, target, connection, position, writer.compactMarkerIDs)
 		if _, exists := defined[id]; !exists {
 			markup := arrowheadMarker(target, id, connection, inlineTheme, gradient, placement)
 			if markup == "" {
@@ -1098,63 +876,43 @@ func drawConnection(writer *objectWriter, diagramHash string, crossingMask strin
 	markerStart := marker(connection.SrcArrow, false, srcMarker)
 	markerEnd := marker(connection.DstArrow, true, dstMarker)
 
-	if connection.Icon != nil {
-		iconPos := connection.GetIconPosition()
-		if iconPos != nil {
-			attributes := []svg.Attribute{
-				svg.Attr("href", connection.Icon.String()),
-				svg.FloatAttr("x", iconPos.X),
-				svg.FloatAttr("y", iconPos.Y),
-				svg.IntAttr("width", d2target.DEFAULT_ICON_SIZE),
-				svg.IntAttr("height", d2target.DEFAULT_ICON_SIZE),
-			}
-			if connection.IconBorderRadius != 0 {
-				attributes = append(attributes, svg.Attr("clip-path", "inset(0 round "+svg.FormatFloat(connection.IconBorderRadius)+"px)"))
-			}
-			fmt.Fprint(writer, svg.EmptyElement("image", attributes...))
-		}
+	if pos := connection.GetIconPosition(); pos != nil {
+		size := float64(connection.IconSize())
+		drawConnectionIcon(writer, connection, geo.Point{X: pos.X + size/2, Y: pos.Y + size/2}, iconFill, inlineTheme)
 	}
 
 	if connection.Language == "" {
 		connection.Label = d2target.NumberedCaption(connection.SequenceNumber, connection.Label)
 	}
-	var labelTL *geo.Point
+	var labelTL, maskTL *geo.Point
+	maskWidth, maskHeight := connection.IconSize(), connection.IconSize()
+	maskPosition := connection.IconPosition
 	if connection.Label != "" {
 		labelTL = connection.GetLabelTopLeft()
 		labelTL.X = math.Round(labelTL.X)
 		labelTL.Y = math.Round(labelTL.Y)
+
 	}
-	if labelTL != nil && maskCaption {
-		maskTL := labelTL.Copy()
-		width := connection.LabelWidth
-		height := connection.LabelHeight
-
-		if connection.Icon != nil {
-			width += d2target.CONNECTION_ICON_LABEL_GAP + d2target.DEFAULT_ICON_SIZE
-			maskTL.X -= float64(d2target.CONNECTION_ICON_LABEL_GAP + d2target.DEFAULT_ICON_SIZE)
+	if labelTL != nil && !effects.skipLabelMask {
+		maskTL = labelTL.Copy()
+		maskWidth, maskHeight = connection.LabelWidth, connection.LabelHeight
+		maskPosition = connection.LabelPosition
+		if connection.HasStaticIcon() {
+			maskWidth += d2target.CONNECTION_ICON_LABEL_GAP + connection.IconSize()
+			maskTL.X -= float64(d2target.CONNECTION_ICON_LABEL_GAP + connection.IconSize())
 		}
-
-		maskOpacity := 1.
-		if !label.FromString(connection.LabelPosition).IsOnEdge() {
-			maskOpacity *= .75
+	} else if iconPos := connection.GetIconPosition(); iconPos != nil {
+		maskTL = &geo.Point{X: iconPos.X, Y: iconPos.Y}
+	}
+	if maskTL != nil {
+		opacity := 0.75
+		if label.FromString(maskPosition).IsOnEdge() {
+			opacity = 1
 		}
-		if p := connection.MotionLabel; p != nil {
-			maskOpacity *= p.Opacity
+		if p := connection.MotionLabel; p != nil && connection.Label != "" {
+			opacity *= p.Opacity
 		}
-		labelMask = makeLabelMask(maskTL, width, height, maskOpacity)
-	} else if connection.Icon != nil {
-		iconPos := connection.GetIconPosition()
-		if iconPos != nil {
-			maskTL := &geo.Point{
-				X: iconPos.X,
-				Y: iconPos.Y,
-			}
-			maskOpacity := 1.
-			if !label.FromString(connection.IconPosition).IsOnEdge() {
-				maskOpacity *= .75
-			}
-			labelMask = makeLabelMask(maskTL, d2target.DEFAULT_ICON_SIZE, d2target.DEFAULT_ICON_SIZE, maskOpacity)
-		}
+		labelMask = makeLabelMask(maskTL, maskWidth, maskHeight, opacity)
 	}
 
 	// An invisible caption or icon must not erase an unrelated stroke. A
@@ -1163,13 +921,20 @@ func drawConnection(writer *objectWriter, diagramHash string, crossingMask strin
 		labelMask = ""
 	}
 	path := pathData(connection, srcAdj, dstAdj)
-	mask := svg.Attr("mask", svg.LocalIRI(svg.LiteralID(diagramHash)))
-	if crossingMask != "" {
-		fmt.Fprint(writer, svg.OpenElement("g", svg.Attr("mask", svg.LocalIRI(svg.LiteralID(crossingMask)))))
+	crossing := effects.crossing
+	var pathAttrs []svg.Attribute
+	if effects.labelID != "" && !crossing.replacesEmptyMask {
+		pathAttrs = []svg.Attribute{svg.Attr("mask", svg.LocalIRI(svg.LiteralID(effects.labelID)))}
+	}
+	wrapCrossing := crossing.id != "" && (sketch || (crossing.mask && !crossing.replacesEmptyMask))
+	if wrapCrossing {
+		fmt.Fprint(writer, svg.OpenElement("g", crossing.attribute()))
+	} else if crossing.id != "" {
+		pathAttrs = append(pathAttrs, crossing.attribute())
 	}
 
 	if sketch {
-		out, err := d2sketch.ConnectionWithAttributes(connection, path, []svg.Attribute{mask})
+		out, err := d2sketch.ConnectionWithAttributes(connection, path, pathAttrs)
 		if err != nil {
 			return "", err
 		}
@@ -1190,53 +955,45 @@ func drawConnection(writer *objectWriter, diagramHash string, crossingMask strin
 		}
 		fmt.Fprint(writer, arrowPaths)
 	} else {
-		animatedClass := ""
-		if connection.Animated {
-			animatedClass = " animated-connection"
+		if effects.hideShaft {
+			// SVG markers have their own paint. A transparent stroke keeps
+			// both the markers and the full per-connection hit target.
+			pathAttrs = append(pathAttrs, svg.Attr("stroke-opacity", "0"))
 		}
-
+		stroke := func(d, extraStyle string, attrs ...svg.Attribute) {
+			pathEl := connectionPath(connection, d, inlineTheme)
+			pathEl.Style += extraStyle
+			pathEl.AddAttributes(append(attrs, pathAttrs...)...)
+			writer.element(pathEl)
+		}
 		// If connection is animated and bidirectional
-		if connection.Animated && ((connection.DstArrow == d2target.NoArrowhead && connection.SrcArrow == d2target.NoArrowhead) || (connection.DstArrow != d2target.NoArrowhead && connection.SrcArrow != d2target.NoArrowhead)) {
+		if connection.Animated && (connection.DstArrow == d2target.NoArrowhead) == (connection.SrcArrow == d2target.NoArrowhead) {
 			// There is no pure CSS way to animate bidirectional connections in two directions, so we split it up
 			path1, path2, err := svg.SplitPath(path, 0.5)
-
 			if err != nil {
 				return "", err
 			}
-
-			pathEl1 := d2themes.NewThemableElement("path", inlineTheme)
-			pathEl1.D = path1
-			pathEl1.Fill = color.None
-			pathEl1.Stroke = connection.Stroke
-			pathEl1.ClassName = fmt.Sprintf("connection%s", animatedClass)
-			pathEl1.Style = connection.CSSStyle()
-			pathEl1.Style += "animation-direction: reverse;"
-			pathEl1.AddAttributes(append(markerStart, mask)...)
-			writer.element(pathEl1)
-
-			pathEl2 := d2themes.NewThemableElement("path", inlineTheme)
-			pathEl2.D = path2
-			pathEl2.Fill = color.None
-			pathEl2.Stroke = connection.Stroke
-			pathEl2.ClassName = fmt.Sprintf("connection%s", animatedClass)
-			pathEl2.Style = connection.CSSStyle()
-			pathEl2.AddAttributes(append(markerEnd, mask)...)
-			writer.element(pathEl2)
+			stroke(path1, "animation-direction: reverse;", markerStart...)
+			stroke(path2, "", markerEnd...)
 		} else {
-			pathEl := d2themes.NewThemableElement("path", inlineTheme)
-			pathEl.D = path
-			pathEl.Fill = color.None
-			pathEl.Stroke = connection.Stroke
-			pathEl.ClassName = fmt.Sprintf("connection%s", animatedClass)
-			pathEl.Style = connection.CSSStyle()
-			pathAttributes := append(append([]svg.Attribute{}, markerStart...), markerEnd...)
-			pathEl.AddAttributes(append(pathAttributes, mask)...)
-			writer.element(pathEl)
+			stroke(path, "", append(markerStart, markerEnd...)...)
 		}
 	}
 
-	if crossingMask != "" {
+	if wrapCrossing {
 		fmt.Fprint(writer, svg.CloseElement("g"))
+	}
+
+	if connection.IconAnimation != nil {
+		// Keep moving artwork behind labels on this wire and neighboring wires.
+		// The mask stays in board coordinates while each icon follows its path.
+		if effects.labelID != "" {
+			fmt.Fprint(writer, svg.OpenElement("g", svg.Attr("mask", svg.LocalIRI(svg.LiteralID(effects.labelID)))))
+		}
+		drawMovingConnectionIcons(writer, markerScope, connection, idToShape, iconFill, inlineTheme)
+		if effects.labelID != "" {
+			fmt.Fprint(writer, svg.CloseElement("g"))
+		}
 	}
 
 	if connection.Label != "" {
@@ -1266,19 +1023,10 @@ func drawConnection(writer *objectWriter, diagramHash string, crossingMask strin
 			connection.LabelWidth -= connection.SequenceNumberWidth
 		}
 		if connection.Language == "latex" {
-			render, err := d2latex.Render(connection.Label)
+			gEl, err := latexLabel(connection.Label, labelTL, connection.Color, inlineTheme)
 			if err != nil {
 				return labelMask, err
 			}
-			// Remove XML declaration and DOCTYPE from LaTeX SVG output
-			xmlDecl := `<?xml version="1.0" encoding="UTF-8"?>`
-			doctype := `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.0//EN" "http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd">`
-			render = strings.ReplaceAll(render, xmlDecl, "")
-			render = strings.ReplaceAll(render, doctype, "")
-			gEl := d2themes.NewThemableElement("g", inlineTheme)
-			gEl.SetTranslate(labelTL.X, labelTL.Y)
-			gEl.Color = connection.Color
-			gEl.SetInnerSVG(svg.TrustedFragment(render))
 			fmt.Fprint(writer, gEl.Render())
 		} else if connection.Language == "markdown" {
 			layout, err := markdown.layout(connection.Label, connection.FontFamily, connection.FontSize, connection.MarkdownStrike)
@@ -1297,70 +1045,15 @@ func drawConnection(writer *objectWriter, diagramHash string, crossingMask strin
 				connection.Underline, connection.UnderlineProgress,
 			))
 		} else if connection.Language != "" {
-			lexer := lexers.Get(connection.Language)
-			if lexer == nil {
-				lexer = lexers.Fallback
-			}
-			for _, isLight := range []bool{true, false} {
-				theme := codestyle.Light
-				if !isLight {
-					theme = codestyle.Dark
-				}
-				style := codestyle.Get(theme)
-				if style == nil {
-					return labelMask, errors.New(`code snippet style "github" not found`)
-				}
-				iterator, err := lexer.Tokenise(nil, connection.Label)
-				if err != nil {
-					return labelMask, err
-				}
-
-				svgStyles := styleToSVG(style)
-				class := "light-code"
-				if !isLight {
-					class = "dark-code"
-				}
-				var fontSize string
-				if connection.FontSize != d2fonts.FONT_SIZE_M {
-					fontSize = fmt.Sprintf(` style="font-size:%v"`, connection.FontSize)
-				}
-				fmt.Fprintf(writer, `<g transform="translate(%s %s)" class="%s"%s>`,
-					svg.FormatFloat(labelTL.X), svg.FormatFloat(labelTL.Y), class, fontSize,
-				)
-
-				lineHeight := textmeasure.CODE_LINE_HEIGHT
-				for index, tokens := range chroma.SplitTokensIntoLines(iterator.Tokens()) {
-					fmt.Fprintf(writer, "<text class=\"text-mono\" x=\"0\" y=\"%sem\">", svg.FormatFloat(1+float64(index)*lineHeight))
-					for _, token := range tokens {
-						text := svgEscaper.Replace(token.String())
-						attr := styleAttr(svgStyles, token.Type)
-						if attr != "" {
-							text = fmt.Sprintf("<tspan %s>%s</tspan>", attr, text)
-						}
-						fmt.Fprint(writer, text)
-					}
-					fmt.Fprint(writer, "</text>")
-				}
-				fmt.Fprint(writer, "</g>")
+			if err := writeCode(writer, connection.Text, labelTL, nil, inlineTheme, markdown); err != nil {
+				return labelMask, err
 			}
 		} else {
-			fontClass := "text"
-			if connection.FontFamily == "mono" {
-				fontClass = "text-mono"
-			}
-			if connection.Bold {
-				fontClass += "-bold"
-			} else if connection.Italic {
-				fontClass += "-italic"
-			}
-			if connection.Underline {
-				fontClass += " text-underline"
-			}
+			fontClass := textClass(connection.Text)
 			if connection.Fill != color.Empty {
 				rectEl := d2themes.NewThemableElement("rect", inlineTheme)
 				rectEl.Rx = 10
-				rectEl.X, rectEl.Y = labelTL.X-4, labelTL.Y-3
-				rectEl.Width, rectEl.Height = float64(connection.LabelWidth)+8, float64(connection.LabelHeight)+6
+				rectEl.X, rectEl.Y, rectEl.Width, rectEl.Height = connection.LabelFillBounds(labelTL.X, labelTL.Y)
 				rectEl.Fill = connection.Fill
 				writer.element(rectEl)
 			}
@@ -1377,6 +1070,9 @@ func drawConnection(writer *objectWriter, diagramHash string, crossingMask strin
 				fmt.Fprint(writer, svg.OpenElement("a", svg.HrefAttributes(connection.Link)...))
 			} else {
 				textEl.Fill = connection.GetFontColor()
+				if strings.Contains(connection.Label, "\n") {
+					textEl.Fill = paintInBox(writer, markdown.defined, textEl.Fill, labelTL.X, labelTL.Y, connection.LabelWidth, connection.LabelHeight)
+				}
 			}
 
 			if connection.Link != "" {
@@ -1407,6 +1103,127 @@ func drawConnection(writer *objectWriter, diagramHash string, crossingMask strin
 	}
 	writer.buf.WriteString(`</g>`)
 	return
+}
+
+// textClass is the font class of a plain text label.
+func textClass(t d2target.Text) string {
+	class := "text"
+	if t.FontFamily == "mono" {
+		class = "text-mono"
+	}
+	if t.Bold {
+		class += "-bold"
+	} else if t.Italic {
+		class += "-italic"
+	}
+	if t.Underline {
+		class += " text-underline"
+	}
+	return class
+}
+
+// latexLabel renders a LaTeX label as a group translated to tl, without the
+// XML declaration and DOCTYPE of the LaTeX renderer's SVG document.
+func latexLabel(src string, tl *geo.Point, fontColor string, inlineTheme *d2themes.Theme) (*d2themes.ThemableElement, error) {
+	render, err := d2latex.Render(src)
+	if err != nil {
+		return nil, err
+	}
+	render = strings.ReplaceAll(render, `<?xml version="1.0" encoding="UTF-8"?>`, "")
+	render = strings.ReplaceAll(render, `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.0//EN" "http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd">`, "")
+	if UsesDefaultStylesheet() {
+		render = compactMathJaxGlyphs(render)
+	}
+	gEl := d2themes.NewThemableElement("g", inlineTheme)
+	gEl.SetTranslate(tl.X, tl.Y)
+	gEl.Color = fontColor
+	gEl.SetInnerSVG(svg.TrustedFragment(render))
+	return gEl, nil
+}
+
+// writeCode writes syntax-highlighted code at tl, once for the light and once
+// for the dark code theme. A code shape (frame) also gets a background rect
+// and padding of half its font size.
+func writeCode(writer *objectWriter, text d2target.Text, tl *geo.Point, frame *d2target.Shape, inlineTheme *d2themes.Theme, markdown *markdownRenderer) error {
+	lexer := lexers.Get(text.Language)
+	if lexer == nil {
+		lexer = lexers.Fallback
+	}
+	textClass := "text-mono"
+	var fill string
+	if text.CodeFontColor {
+		paint := markdown.fillPaint(paintInBox(writer, markdown.defined, text.Color, 0, 0, text.LabelWidth, text.LabelHeight))
+		if paint.Class != "" {
+			textClass += " " + paint.Class
+		}
+		fill = paint.Color
+	}
+	for _, isLight := range []bool{true, false} {
+		theme := codestyle.Light
+		if !isLight {
+			theme = codestyle.Dark
+		}
+		style := codestyle.Get(theme)
+		if style == nil {
+			return errors.New(`code snippet style "github" not found`)
+		}
+		iterator, err := lexer.Tokenise(nil, text.Label)
+		if err != nil {
+			return err
+		}
+
+		svgStyles := styleToSVG(style, text.CodeFontColor)
+		class := "light-code"
+		if !isLight {
+			class = "dark-code"
+		}
+		var fontSizeStyle string
+		if text.FontSize != d2fonts.FONT_SIZE_M {
+			fontSizeStyle = fmt.Sprintf(` style="font-size:%v"`, text.FontSize)
+		}
+		fmt.Fprintf(writer, `<g transform="translate(%s %s)" class="%s"%s>`,
+			svg.FormatFloat(tl.X), svg.FormatFloat(tl.Y), class, fontSizeStyle,
+		)
+		closing := "</g>"
+		if frame != nil {
+			rectEl := d2themes.NewThemableElement("rect", inlineTheme)
+			box := frame.CodeBlockBounds()
+			rectEl.Width, rectEl.Height = box.Width, box.Height
+			if frame.SequenceRole != "note" {
+				rectEl.Stroke = frame.Stroke
+			}
+			rectEl.ClassName = "shape"
+			rectEl.Style = fmt.Sprintf(`fill:%s;stroke-width:%s;`,
+				style.Get(chroma.Background).Background.String(),
+				svg.FormatFloat(frame.RenderedStrokeWidth()),
+			)
+			writer.element(rectEl)
+			// Padding = 0.5em
+			padding := float64(frame.FontSize) / 2.
+			fmt.Fprintf(writer, `<g transform="translate(%s %s)">`, svg.FormatFloat(padding), svg.FormatFloat(padding))
+			closing = "</g></g>"
+		}
+
+		lineHeight := textmeasure.CODE_LINE_HEIGHT
+		for index, tokens := range chroma.SplitTokensIntoLines(iterator.Tokens()) {
+			attrs := []svg.Attribute{svg.Attr("class", textClass), svg.IntAttr("x", 0), svg.Attr("y", svg.FormatFloat(1+float64(index)*lineHeight)+"em")}
+			if fill != "" {
+				attrs = append(attrs, svg.Attr("fill", fill))
+			}
+			fmt.Fprint(writer, svg.OpenElement("text", attrs...))
+			for _, token := range tokens {
+				text := svgEscaper.Replace(token.String())
+				attr := styleAttr(svgStyles, token.Type)
+				if attr != "" {
+					text = fmt.Sprintf("<tspan %s>%s</tspan>", attr, text)
+				}
+				fmt.Fprint(writer, text)
+			}
+			fmt.Fprint(writer, "</text>")
+		}
+		fmt.Fprint(writer, closing)
+	}
+	return nil
 }
 
 func renderArrowheadLabel(connection d2target.Connection, text string, isDst bool, inlineTheme *d2themes.Theme) string {
@@ -1446,23 +1263,35 @@ func renderArrowheadLabel(connection d2target.Connection, text string, isDst boo
 	return textEl.Render()
 }
 
-func drawOval(writer *objectWriter, tl *geo.Point, width, height float64, fill, fillPattern, stroke, style string, inlineTheme *d2themes.Theme) {
-	el := d2themes.NewThemableElement("ellipse", inlineTheme)
-	el.Rx = width / 2
-	el.Ry = height / 2
-	el.Cx = tl.X + el.Rx
-	el.Cy = tl.Y + el.Ry
-	el.Fill, el.Stroke = fill, stroke
-	el.FillPattern = fillPattern
-	el.ClassName = "shape"
-	el.Style = style
-	writer.element(el)
+func drawOval(writer *objectWriter, tl *geo.Point, width, height float64, fill, fillPattern, stroke, style string, double bool, border d2target.ShapeBorder, theme *d2themes.Theme) {
+	el := d2themes.NewThemableElement("ellipse", theme)
+	el.Rx, el.Ry = width/2, height/2
+	el.Cx, el.Cy = tl.X+el.Rx, tl.Y+el.Ry
+	el.Fill, el.Stroke, el.FillPattern = fill, stroke, fillPattern
+	el.ClassName, el.Style = "shape", style
+	writer.borderedShape(el, border, nil, "", theme)
+	if double {
+		el.Rx -= d2target.INNER_BORDER_OFFSET
+		el.Ry -= d2target.INNER_BORDER_OFFSET
+		el.FillPattern = ""
+		writer.element(el)
+	}
 }
 
-func drawDoubleOval(writer *objectWriter, tl *geo.Point, width, height float64, fill, fillStroke, stroke, style string, inlineTheme *d2themes.Theme) {
-	var innerTL *geo.Point = tl.AddVector(geo.NewVector(d2target.INNER_BORDER_OFFSET, d2target.INNER_BORDER_OFFSET))
-	drawOval(writer, tl, width, height, fill, fillStroke, stroke, style, inlineTheme)
-	drawOval(writer, innerTL, width-10, height-10, fill, "", stroke, style, inlineTheme)
+func defineShapeGradients(writer io.Writer, shape d2target.Shape, defined map[string]struct{}) {
+	shape.ResolveGradientAngles()
+	defineGradientPaint(writer, shape.Fill, defined)
+	defineGradientPaint(writer, shape.Stroke, defined)
+	defineGradientPaint(writer, shape.Color, defined)
+	defineGradientPaint(writer, shape.LabelFill, defined)
+}
+
+func defineGradientPaint(writer io.Writer, paint string, defined map[string]struct{}) {
+	if color.IsGradient(paint) {
+		if gradient, err := color.ParseGradient(paint); err == nil {
+			defineGradient(writer, gradient, defined)
+		}
+	}
 }
 
 func defineGradient(writer io.Writer, gradient color.Gradient, defined map[string]struct{}) {
@@ -1485,182 +1314,122 @@ func defineShadowFilter(writer io.Writer) {
 </defs>`)
 }
 
+// pathPoints formats points relative to the shape at pos, each prefixed with cmd.
+func pathPoints(cmd string, pos d2target.Point, points ...d2target.Point) []string {
+	out := make([]string, len(points))
+	for i, p := range points {
+		out[i] = fmt.Sprintf("%s%d,%d", cmd, p.X+pos.X, p.Y+pos.Y)
+	}
+	return out
+}
+
 func render3DRect(diagramHash string, targetShape d2target.Shape, inlineTheme *d2themes.Theme) string {
-	moveTo := func(p d2target.Point) string {
-		return fmt.Sprintf("M%d,%d", p.X+targetShape.Pos.X, p.Y+targetShape.Pos.Y)
-	}
-	lineTo := func(p d2target.Point) string {
-		return fmt.Sprintf("L%d,%d", p.X+targetShape.Pos.X, p.Y+targetShape.Pos.Y)
-	}
-
+	w, h, o := targetShape.Width, targetShape.Height, d2target.THREE_DEE_OFFSET
+	pos := targetShape.Pos
 	// draw border all in one path to prevent overlapping sections
-	var borderSegments []string
-	borderSegments = append(borderSegments,
-		moveTo(d2target.Point{X: 0, Y: 0}),
-	)
-	for _, v := range []d2target.Point{
-		{X: d2target.THREE_DEE_OFFSET, Y: -d2target.THREE_DEE_OFFSET},
-		{X: targetShape.Width + d2target.THREE_DEE_OFFSET, Y: -d2target.THREE_DEE_OFFSET},
-		{X: targetShape.Width + d2target.THREE_DEE_OFFSET, Y: targetShape.Height - d2target.THREE_DEE_OFFSET},
-		{X: targetShape.Width, Y: targetShape.Height},
-		{X: 0, Y: targetShape.Height},
-		{X: 0, Y: 0},
-		{X: targetShape.Width, Y: 0},
-		{X: targetShape.Width, Y: targetShape.Height},
-	} {
-		borderSegments = append(borderSegments, lineTo(v))
-	}
+	border := pathPoints("M", pos, d2target.Point{X: 0, Y: 0})
+	border = append(border, pathPoints("L", pos,
+		d2target.Point{X: o, Y: -o},
+		d2target.Point{X: w + o, Y: -o},
+		d2target.Point{X: w + o, Y: h - o},
+		d2target.Point{X: w, Y: h},
+		d2target.Point{X: 0, Y: h},
+		d2target.Point{X: 0, Y: 0},
+		d2target.Point{X: w, Y: 0},
+		d2target.Point{X: w, Y: h},
+	)...)
 	// move to top right to draw last segment without overlapping
-	borderSegments = append(borderSegments,
-		moveTo(d2target.Point{X: targetShape.Width, Y: 0}),
-	)
-	borderSegments = append(borderSegments,
-		lineTo(d2target.Point{X: targetShape.Width + d2target.THREE_DEE_OFFSET, Y: -d2target.THREE_DEE_OFFSET}),
-	)
-	border := d2themes.NewThemableElement("path", inlineTheme)
-	border.D = strings.Join(borderSegments, " ")
-	border.Fill = color.None
-	_, borderStroke := d2themes.ShapeTheme(targetShape)
-	border.Stroke = borderStroke
-	borderStyle := targetShape.CSSStyle()
-	border.Style = borderStyle
-	renderedBorder := border.Render()
+	border = append(border, pathPoints("M", pos, d2target.Point{X: w, Y: 0})...)
+	border = append(border, pathPoints("L", pos, d2target.Point{X: w + o, Y: -o})...)
 
-	// create mask from border stroke, to cut away from the shape fills
-	maskID := svg.ScopedID("border-mask-"+diagramHash+"-", targetShape.ID, "")
-	borderMask := strings.Join([]string{
-		svg.OpenElement("defs") + svg.OpenElement("mask",
-			svg.Attr("id", maskID.String()),
-			svg.Attr("maskUnits", "userSpaceOnUse"),
-			svg.IntAttr("x", targetShape.Pos.X),
-			svg.IntAttr("y", targetShape.Pos.Y-d2target.THREE_DEE_OFFSET),
-			svg.IntAttr("width", targetShape.Width+d2target.THREE_DEE_OFFSET),
-			svg.IntAttr("height", targetShape.Height+d2target.THREE_DEE_OFFSET),
-		),
-		svg.OpenElement("rect",
-			svg.IntAttr("x", targetShape.Pos.X),
-			svg.IntAttr("y", targetShape.Pos.Y-d2target.THREE_DEE_OFFSET),
-			svg.IntAttr("width", targetShape.Width+d2target.THREE_DEE_OFFSET),
-			svg.IntAttr("height", targetShape.Height+d2target.THREE_DEE_OFFSET),
-			svg.Attr("fill", "white"),
-		) + svg.CloseElement("rect"),
-		svg.CompactEmptyElement("path",
-			svg.Attr("d", strings.Join(borderSegments, "")),
-			svg.Attr("style", borderStyle+";stroke:#000;fill:none;opacity:1;"),
-		) + svg.CloseElement("mask") + svg.CloseElement("defs"),
-	}, "\n")
+	// the main rectangle
+	face := d2themes.NewThemableElement("rect", inlineTheme)
+	face.X = float64(pos.X)
+	face.Y = float64(pos.Y)
+	face.Width = float64(w)
+	face.Height = float64(h)
 
-	// render the main rectangle without stroke and the border mask
-	mainShape := d2themes.NewThemableElement("rect", inlineTheme)
-	mainShape.X = float64(targetShape.Pos.X)
-	mainShape.Y = float64(targetShape.Pos.Y)
-	mainShape.Width = float64(targetShape.Width)
-	mainShape.Height = float64(targetShape.Height)
-	mainShape.SetMaskID(maskID)
-	mainShapeFill, _ := d2themes.ShapeTheme(targetShape)
-	mainShape.Fill = mainShapeFill
-	mainShape.FillPattern = targetShape.FillPattern
-	mainShape.Stroke = color.None
-	mainShape.Style = targetShape.CSSStyle()
-	mainShapeRendered := mainShape.Render()
-
-	// render the side shapes in the darkened color without stroke and the border mask
-	var sidePoints []string
-	for _, v := range []d2target.Point{
+	return render3D(diagramHash, targetShape, inlineTheme, face, border, []d2target.Point{
 		{X: 0, Y: 0},
-		{X: d2target.THREE_DEE_OFFSET, Y: -d2target.THREE_DEE_OFFSET},
-		{X: targetShape.Width + d2target.THREE_DEE_OFFSET, Y: -d2target.THREE_DEE_OFFSET},
-		{X: targetShape.Width + d2target.THREE_DEE_OFFSET, Y: targetShape.Height - d2target.THREE_DEE_OFFSET},
-		{X: targetShape.Width, Y: targetShape.Height},
-		{X: targetShape.Width, Y: 0},
-	} {
-		sidePoints = append(sidePoints,
-			fmt.Sprintf("%d,%d", v.X+targetShape.Pos.X, v.Y+targetShape.Pos.Y),
-		)
-	}
-	darkerColor, err := color.Darken(targetShape.Fill)
-	if err != nil {
-		darkerColor = targetShape.Fill
-	}
-	sideShape := d2themes.NewThemableElement("polygon", inlineTheme)
-	sideShape.Fill = darkerColor
-	sideShape.Points = strings.Join(sidePoints, " ")
-	sideShape.SetMaskID(maskID)
-	sideShape.Style = targetShape.CSSStyle()
-	renderedSides := sideShape.Render()
-
-	return borderMask + mainShapeRendered + renderedSides + renderedBorder
+		{X: o, Y: -o},
+		{X: w + o, Y: -o},
+		{X: w + o, Y: h - o},
+		{X: w, Y: h},
+		{X: w, Y: 0},
+	})
 }
 
 func render3DHexagon(diagramHash string, targetShape d2target.Shape, inlineTheme *d2themes.Theme) string {
-	moveTo := func(p d2target.Point) string {
-		return fmt.Sprintf("M%d,%d", p.X+targetShape.Pos.X, p.Y+targetShape.Pos.Y)
-	}
-	lineTo := func(p d2target.Point) string {
-		return fmt.Sprintf("L%d,%d", p.X+targetShape.Pos.X, p.Y+targetShape.Pos.Y)
-	}
 	scale := func(n int, f float64) int {
 		return int(float64(n) * f)
 	}
 	halfYFactor := 43.6 / 87.3
+	w, h, o := targetShape.Width, targetShape.Height, d2target.THREE_DEE_OFFSET
+	yo := d2target.THREE_DEE_OFFSET / 2
+	pos := targetShape.Pos
+	left, right, midY := scale(w, 0.25), scale(w, 0.75), scale(h, halfYFactor)
 
 	// draw border all in one path to prevent overlapping sections
-	var borderSegments []string
 	// start from the top-left
-	borderSegments = append(borderSegments,
-		moveTo(d2target.Point{X: scale(targetShape.Width, 0.25), Y: 0}),
-	)
-	Y_OFFSET := d2target.THREE_DEE_OFFSET / 2
+	border := pathPoints("M", pos, d2target.Point{X: left, Y: 0})
 	// The following iterates through the sidepoints in clockwise order from top-left, then the main points in clockwise order from bottom-right
-	for _, v := range []d2target.Point{
-		{X: scale(targetShape.Width, 0.25) + d2target.THREE_DEE_OFFSET, Y: -Y_OFFSET},
-		{X: scale(targetShape.Width, 0.75) + d2target.THREE_DEE_OFFSET, Y: -Y_OFFSET},
-		{X: targetShape.Width + d2target.THREE_DEE_OFFSET, Y: scale(targetShape.Height, halfYFactor) - Y_OFFSET},
-		{X: scale(targetShape.Width, 0.75) + d2target.THREE_DEE_OFFSET, Y: targetShape.Height - Y_OFFSET},
-		{X: scale(targetShape.Width, 0.75), Y: targetShape.Height},
-		{X: scale(targetShape.Width, 0.25), Y: targetShape.Height},
-		{X: 0, Y: scale(targetShape.Height, halfYFactor)},
-		{X: scale(targetShape.Width, 0.25), Y: 0},
-		{X: scale(targetShape.Width, 0.75), Y: 0},
-		{X: targetShape.Width, Y: scale(targetShape.Height, halfYFactor)},
-		{X: scale(targetShape.Width, 0.75), Y: targetShape.Height},
-	} {
-		borderSegments = append(borderSegments, lineTo(v))
-	}
-	for _, v := range []d2target.Point{
-		{X: scale(targetShape.Width, 0.75), Y: 0},
-		{X: targetShape.Width, Y: scale(targetShape.Height, halfYFactor)},
-		{X: scale(targetShape.Width, 0.75), Y: targetShape.Height},
-	} {
-		borderSegments = append(borderSegments, moveTo(v))
-		borderSegments = append(borderSegments, lineTo(
-			d2target.Point{X: v.X + d2target.THREE_DEE_OFFSET, Y: v.Y - Y_OFFSET},
-		))
-	}
-	border := d2themes.NewThemableElement("path", inlineTheme)
-	border.D = strings.Join(borderSegments, " ")
-	border.Fill = color.None
-	_, borderStroke := d2themes.ShapeTheme(targetShape)
-	border.Stroke = borderStroke
-	borderStyle := targetShape.CSSStyle()
-	border.Style = borderStyle
-	renderedBorder := border.Render()
-
-	var mainPoints []string
-	for _, v := range []d2target.Point{
-		{X: scale(targetShape.Width, 0.25), Y: 0},
-		{X: scale(targetShape.Width, 0.75), Y: 0},
-		{X: targetShape.Width, Y: scale(targetShape.Height, halfYFactor)},
-		{X: scale(targetShape.Width, 0.75), Y: targetShape.Height},
-		{X: scale(targetShape.Width, 0.25), Y: targetShape.Height},
-		{X: 0, Y: scale(targetShape.Height, halfYFactor)},
-	} {
-		mainPoints = append(mainPoints,
-			fmt.Sprintf("%d,%d", v.X+targetShape.Pos.X, v.Y+targetShape.Pos.Y),
-		)
+	border = append(border, pathPoints("L", pos,
+		d2target.Point{X: left + o, Y: -yo},
+		d2target.Point{X: right + o, Y: -yo},
+		d2target.Point{X: w + o, Y: midY - yo},
+		d2target.Point{X: right + o, Y: h - yo},
+		d2target.Point{X: right, Y: h},
+		d2target.Point{X: left, Y: h},
+		d2target.Point{X: 0, Y: midY},
+		d2target.Point{X: left, Y: 0},
+		d2target.Point{X: right, Y: 0},
+		d2target.Point{X: w, Y: midY},
+		d2target.Point{X: right, Y: h},
+	)...)
+	for _, v := range []d2target.Point{{X: right, Y: 0}, {X: w, Y: midY}, {X: right, Y: h}} {
+		border = append(border, pathPoints("M", pos, v)...)
+		border = append(border, pathPoints("L", pos, d2target.Point{X: v.X + o, Y: v.Y - yo})...)
 	}
 
-	mainPointsPoly := strings.Join(mainPoints, " ")
+	// the main hexagon
+	face := d2themes.NewThemableElement("polygon", inlineTheme)
+	face.X = float64(pos.X)
+	face.Y = float64(pos.Y)
+	face.Points = strings.Join(pathPoints("", pos,
+		d2target.Point{X: left, Y: 0},
+		d2target.Point{X: right, Y: 0},
+		d2target.Point{X: w, Y: midY},
+		d2target.Point{X: right, Y: h},
+		d2target.Point{X: left, Y: h},
+		d2target.Point{X: 0, Y: midY},
+	), " ")
+
+	return render3D(diagramHash, targetShape, inlineTheme, face, border, []d2target.Point{
+		{X: left + o, Y: -yo},
+		{X: right + o, Y: -yo},
+		{X: w + o, Y: midY - yo},
+		{X: right + o, Y: h - yo},
+		{X: right, Y: h},
+		{X: w, Y: midY},
+		{X: right, Y: 0},
+		{X: left, Y: 0},
+	})
+}
+
+// render3D draws a 3D shape: its face and its sides in a darker color, both
+// without stroke and cut by a mask of the border, which is drawn on top in
+// one path. border holds path commands; sides holds polygon points relative
+// to the shape.
+func render3D(diagramHash string, targetShape d2target.Shape, inlineTheme *d2themes.Theme, face *d2themes.ThemableElement, border []string, sides []d2target.Point) string {
+	fill, stroke := d2themes.ShapeTheme(targetShape)
+	style := targetShape.CSSStyle()
+
+	borderEl := d2themes.NewThemableElement("path", inlineTheme)
+	borderEl.D = strings.Join(border, " ")
+	borderEl.Fill = color.None
+	borderEl.Stroke = stroke
+	borderEl.Style = style
+
 	// create mask from border stroke, to cut away from the shape fills
 	maskID := svg.ScopedID("border-mask-"+diagramHash+"-", targetShape.ID, "")
 	borderMask := strings.Join([]string{
@@ -1679,56 +1448,47 @@ func render3DHexagon(diagramHash string, targetShape d2target.Shape, inlineTheme
 			svg.IntAttr("height", targetShape.Height+d2target.THREE_DEE_OFFSET),
 			svg.Attr("fill", "white"),
 		) + svg.CloseElement("rect"),
-		svg.CompactEmptyElement("path",
-			svg.Attr("d", strings.Join(borderSegments, "")),
-			svg.Attr("style", borderStyle+";stroke:#000;fill:none;opacity:1;"),
+		svg.EmptyElement("path",
+			svg.Attr("d", strings.Join(border, "")),
+			svg.Attr("style", style+";stroke:#000;fill:none;opacity:1;"),
 		) + svg.CloseElement("mask") + svg.CloseElement("defs"),
 	}, "\n")
-	// render the main hexagon without stroke and the border mask
-	mainShape := d2themes.NewThemableElement("polygon", inlineTheme)
-	mainShape.X = float64(targetShape.Pos.X)
-	mainShape.Y = float64(targetShape.Pos.Y)
-	mainShape.Points = mainPointsPoly
-	mainShape.SetMaskID(maskID)
-	mainShapeFill, _ := d2themes.ShapeTheme(targetShape)
-	mainShape.FillPattern = targetShape.FillPattern
-	mainShape.Fill = mainShapeFill
-	mainShape.Stroke = color.None
-	mainShape.Style = targetShape.CSSStyle()
-	mainShapeRendered := mainShape.Render()
 
-	// render the side shapes in the darkened color without stroke and the border mask
-	var sidePoints []string
-	for _, v := range []d2target.Point{
-		{X: scale(targetShape.Width, 0.25) + d2target.THREE_DEE_OFFSET, Y: -Y_OFFSET},
-		{X: scale(targetShape.Width, 0.75) + d2target.THREE_DEE_OFFSET, Y: -Y_OFFSET},
-		{X: targetShape.Width + d2target.THREE_DEE_OFFSET, Y: scale(targetShape.Height, halfYFactor) - Y_OFFSET},
-		{X: scale(targetShape.Width, 0.75) + d2target.THREE_DEE_OFFSET, Y: targetShape.Height - Y_OFFSET},
-		{X: scale(targetShape.Width, 0.75), Y: targetShape.Height},
-		{X: targetShape.Width, Y: scale(targetShape.Height, halfYFactor)},
-		{X: scale(targetShape.Width, 0.75), Y: 0},
-		{X: scale(targetShape.Width, 0.25), Y: 0},
-	} {
-		sidePoints = append(sidePoints,
-			fmt.Sprintf("%d,%d", v.X+targetShape.Pos.X, v.Y+targetShape.Pos.Y),
-		)
-	}
+	face.SetMaskID(maskID)
+	face.Fill = fill
+	face.FillPattern = targetShape.FillPattern
+	face.Stroke = color.None
+	face.Style = style
+
 	// TODO make darker color part of the theme? or just keep this bypass
 	darkerColor, err := color.Darken(targetShape.Fill)
 	if err != nil {
 		darkerColor = targetShape.Fill
 	}
-	sideShape := d2themes.NewThemableElement("polygon", inlineTheme)
-	sideShape.Fill = darkerColor
-	sideShape.Points = strings.Join(sidePoints, " ")
-	sideShape.SetMaskID(maskID)
-	sideShape.Style = targetShape.CSSStyle()
-	renderedSides := sideShape.Render()
+	sideEl := d2themes.NewThemableElement("polygon", inlineTheme)
+	sideEl.Fill = darkerColor
+	sideEl.Points = strings.Join(pathPoints("", targetShape.Pos, sides...), " ")
+	sideEl.SetMaskID(maskID)
+	sideEl.Style = style
 
-	return borderMask + mainShapeRendered + renderedSides + renderedBorder
+	return borderMask + face.Render() + sideEl.Render() + borderEl.Render()
 }
 
-func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, resourceHash string, targetShape d2target.Shape, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, err error) {
+func motionTranslation(p *geo.Point) svg.Attribute {
+	return svg.Attr("transform", "translate("+svg.FormatFloat(p.X)+" "+svg.FormatFloat(p.Y)+")")
+}
+
+// The shared mask is in world coordinates. A moving group needs the same
+// holes mapped into its own coordinates before the group translation applies.
+func borderMaskID(shape d2target.Shape, hash string) string {
+	if p := shape.MotionOffset; p != nil && (p.X != 0 || p.Y != 0) && hasBorderLabel(shape) {
+		return hash + "-moving-border-" + svg.SVGID(shape.ID)
+	}
+	return hash
+}
+
+func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, resourceHash string, targetShape d2target.Shape, borders d2target.ShapeBorderPlan, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, err error) {
+	targetShape.ResolveGradientAngles()
 	closingTag := "</g>"
 	if c := targetShape.MotionClip; c != nil {
 		openMotionViewport(writer, c)
@@ -1760,7 +1520,19 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 	if targetShape.Opacity != 1.0 {
 		opacityStyle = fmt.Sprintf(" style='opacity:%s'", svg.FormatFloat(targetShape.Opacity))
 	}
-	writer.openGroup(classes, opacityStyle)
+	if p := targetShape.MotionOffset; p != nil && (p.X != 0 || p.Y != 0) {
+		if targetShape.Animated || len(targetShape.Classes) > 0 {
+			// A class can supply its own CSS transform, including shapeappear.
+			// Compose the position outside that independently animated group.
+			fmt.Fprint(writer, svg.OpenElement("g", motionTranslation(p)))
+			closingTag = "</g>" + closingTag
+			writer.openGroup(classes, opacityStyle)
+		} else {
+			writer.openGroup(classes, opacityStyle, motionTranslation(p))
+		}
+	} else {
+		writer.openGroup(classes, opacityStyle)
+	}
 	tl := geo.NewPoint(float64(targetShape.Pos.X), float64(targetShape.Pos.Y))
 	width := float64(targetShape.Width)
 	height := float64(targetShape.Height)
@@ -1768,57 +1540,43 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 	style := targetShape.CSSStyle()
 	s := targetShape.Geometry()
 
-	var shadowAttr string
+	writer.buf.WriteString(`<g class="shape`)
+	if targetShape.Blend {
+		writer.classes("blend")
+		writer.buf.WriteString(" blend")
+	}
+	writer.buf.WriteByte('"')
 	if targetShape.Shadow {
 		switch targetShape.Type {
-		case d2target.ShapeText,
-			d2target.ShapeCode,
-			d2target.ShapeClass,
-			d2target.ShapeSQLTable:
+		case d2target.ShapeText, d2target.ShapeCode, d2target.ShapeClass, d2target.ShapeSQLTable:
 		default:
-			shadowAttr = `filter="url(#shadow-filter)" `
+			writer.buf.WriteString(` filter="url(#shadow-filter)"`)
 		}
 	}
-
-	var blendModeClass string
-	if targetShape.Blend {
-		blendModeClass = " blend"
-	}
-
-	fmt.Fprintf(writer.buf, `<g class="shape%s" %s>`, blendModeClass, shadowAttr)
+	writer.buf.WriteByte('>')
 
 	var multipleTL *geo.Point
 	if targetShape.Multiple {
 		multipleTL = tl.AddVector(multipleOffset)
 	}
 
+	borderLabelMask := hasBorderLabel(targetShape)
+	maskHash := borderMaskID(targetShape, resourceHash)
 	switch targetShape.Type {
-	case d2target.ShapeClass:
+	case d2target.ShapeClass, d2target.ShapeSQLTable:
+		isClass := targetShape.Type == d2target.ShapeClass
 		if sketch {
-			out, err := d2sketch.Class(targetShape)
-			if err != nil {
+			sketchTable := d2sketch.Table
+			if isClass {
+				sketchTable = d2sketch.Class
+			}
+			if err := writer.sketch(sketchTable(targetShape)); err != nil {
 				return "", err
 			}
-			fmt.Fprint(writer, out)
+		} else if isClass {
+			drawClass(writer, resourceHash, targetShape, borders[0], inlineTheme, markdown.defined)
 		} else {
-			drawClass(writer, resourceHash, targetShape, inlineTheme)
-		}
-		err := addAppendixItems(appendixWriter, diagramHash, targetShape, s, markdown)
-		if err != nil {
-			return "", err
-		}
-		writer.buf.WriteString(`</g>`)
-		writer.buf.WriteString(closingTag)
-		return labelMask, nil
-	case d2target.ShapeSQLTable:
-		if sketch {
-			out, err := d2sketch.Table(targetShape)
-			if err != nil {
-				return "", err
-			}
-			fmt.Fprint(writer, out)
-		} else {
-			drawTable(writer, resourceHash, targetShape, inlineTheme)
+			drawTable(writer, resourceHash, targetShape, borders[0], inlineTheme, markdown.defined)
 		}
 		err := addAppendixItems(appendixWriter, diagramHash, targetShape, s, markdown)
 		if err != nil {
@@ -1828,32 +1586,19 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 		writer.buf.WriteString(closingTag)
 		return labelMask, nil
 	case d2target.ShapeOval:
+		sketchOval := d2sketch.Oval
 		if targetShape.DoubleBorder {
-			if targetShape.Multiple {
-				drawDoubleOval(writer, multipleTL, width, height, fill, "", stroke, style, inlineTheme)
-			}
-			if sketch {
-				out, err := d2sketch.DoubleOval(targetShape, resourceHash)
-				if err != nil {
-					return "", err
-				}
-				fmt.Fprint(writer, out)
-			} else {
-				drawDoubleOval(writer, tl, width, height, fill, targetShape.FillPattern, stroke, style, inlineTheme)
+			sketchOval = d2sketch.DoubleOval
+		}
+		if targetShape.Multiple {
+			drawOval(writer, multipleTL, width, height, fill, "", stroke, style, targetShape.DoubleBorder, d2target.ShapeBorder{}, inlineTheme)
+		}
+		if sketch {
+			if err := writer.sketch(sketchOval(targetShape, maskHash)); err != nil {
+				return "", err
 			}
 		} else {
-			if targetShape.Multiple {
-				drawOval(writer, multipleTL, width, height, fill, "", stroke, style, inlineTheme)
-			}
-			if sketch {
-				out, err := d2sketch.Oval(targetShape, resourceHash)
-				if err != nil {
-					return "", err
-				}
-				fmt.Fprint(writer, out)
-			} else {
-				drawOval(writer, tl, width, height, fill, targetShape.FillPattern, stroke, style, inlineTheme)
-			}
+			drawOval(writer, tl, width, height, fill, targetShape.FillPattern, stroke, style, targetShape.DoubleBorder, borders[0], inlineTheme)
 		}
 
 	case d2target.ShapeImage:
@@ -1897,176 +1642,85 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 			}
 			break
 		}
+		if targetShape.ThreeDee {
+			fmt.Fprint(writer, render3DRect(resourceHash, targetShape, inlineTheme))
+			break
+		}
 		borderRadius := math.MaxFloat64
 		if targetShape.BorderRadius != 0 {
 			borderRadius = float64(targetShape.BorderRadius)
 		}
-		if targetShape.ThreeDee {
-			fmt.Fprint(writer, render3DRect(resourceHash, targetShape, inlineTheme))
-		} else {
-			if !targetShape.DoubleBorder {
-				if targetShape.Multiple {
-					el := d2themes.NewThemableElement("rect", inlineTheme)
-					el.X = float64(targetShape.Pos.X + 10)
-					el.Y = float64(targetShape.Pos.Y - 10)
-					el.Width = float64(targetShape.Width)
-					el.Height = float64(targetShape.Height)
-					el.Fill = fill
-					el.Stroke = stroke
-					el.Style = style
-					el.Rx = borderRadius
-					writer.element(el)
-				}
-				if sketch {
-					out, err := d2sketch.Rect(targetShape, resourceHash)
-					if err != nil {
-						return "", err
-					}
-					fmt.Fprint(writer, out)
-				} else {
-					el := d2themes.NewThemableElement("rect", inlineTheme)
-					el.X = float64(targetShape.Pos.X)
-					el.Y = float64(targetShape.Pos.Y)
-					el.Width = float64(targetShape.Width)
-					el.Height = float64(targetShape.Height)
-					el.Fill = fill
-					el.FillPattern = targetShape.FillPattern
-					el.Stroke = stroke
-					el.Style = style
-					el.Rx = borderRadius
-
-					if targetShape.Label != "" && label.FromString(targetShape.LabelPosition).IsBorder() {
-						el.SetMaskID(svg.LiteralID(resourceHash))
-					}
-
-					writer.element(el)
-				}
-			} else {
-				if targetShape.Multiple {
-					el := d2themes.NewThemableElement("rect", inlineTheme)
-					el.X = float64(targetShape.Pos.X + 10)
-					el.Y = float64(targetShape.Pos.Y - 10)
-					el.Width = float64(targetShape.Width)
-					el.Height = float64(targetShape.Height)
-					el.Fill = fill
-					el.FillPattern = targetShape.FillPattern
-					el.Stroke = stroke
-					el.Style = style
-					el.Rx = borderRadius
-					writer.element(el)
-
-					el = d2themes.NewThemableElement("rect", inlineTheme)
-					el.X = float64(targetShape.Pos.X + 10 + d2target.INNER_BORDER_OFFSET)
-					el.Y = float64(targetShape.Pos.Y - 10 + d2target.INNER_BORDER_OFFSET)
-					el.Width = float64(targetShape.Width - 2*d2target.INNER_BORDER_OFFSET)
-					el.Height = float64(targetShape.Height - 2*d2target.INNER_BORDER_OFFSET)
-					el.Fill = fill
-					el.Stroke = stroke
-					el.Style = style
-					el.Rx = borderRadius
-					writer.element(el)
-				}
-				if sketch {
-					out, err := d2sketch.DoubleRect(targetShape, resourceHash)
-					if err != nil {
-						return "", err
-					}
-					fmt.Fprint(writer, out)
-				} else {
-					el := d2themes.NewThemableElement("rect", inlineTheme)
-					el.X = float64(targetShape.Pos.X)
-					el.Y = float64(targetShape.Pos.Y)
-					el.Width = float64(targetShape.Width)
-					el.Height = float64(targetShape.Height)
-					el.Fill = fill
-					el.FillPattern = targetShape.FillPattern
-					el.Stroke = stroke
-					el.Style = style
-					el.Rx = borderRadius
-					writer.element(el)
-
-					el = d2themes.NewThemableElement("rect", inlineTheme)
-					el.X = float64(targetShape.Pos.X + d2target.INNER_BORDER_OFFSET)
-					el.Y = float64(targetShape.Pos.Y + d2target.INNER_BORDER_OFFSET)
-					el.Width = float64(targetShape.Width - 2*d2target.INNER_BORDER_OFFSET)
-					el.Height = float64(targetShape.Height - 2*d2target.INNER_BORDER_OFFSET)
-					el.Fill = "transparent"
-					el.Stroke = stroke
-					el.Style = style
-					el.Rx = borderRadius
-					writer.element(el)
-				}
+		// rect is the shape's rectangle moved by (dx, dy) and shrunk by inset on every side.
+		rect := func(dx, dy, inset int, fill, fillPattern string) *d2themes.ThemableElement {
+			el := d2themes.NewThemableElement("rect", inlineTheme)
+			el.X = float64(targetShape.Pos.X + dx + inset)
+			el.Y = float64(targetShape.Pos.Y + dy + inset)
+			el.Width = float64(targetShape.Width - 2*inset)
+			el.Height = float64(targetShape.Height - 2*inset)
+			el.Fill, el.FillPattern, el.Stroke, el.Style, el.Rx = fill, fillPattern, stroke, style, borderRadius
+			return el
+		}
+		double := targetShape.DoubleBorder
+		if targetShape.Multiple {
+			// Only a double-bordered copy repeats the fill pattern.
+			pattern := ""
+			if double {
+				pattern = targetShape.FillPattern
+			}
+			writer.element(rect(10, -10, 0, fill, pattern))
+			if double {
+				writer.element(rect(10, -10, d2target.INNER_BORDER_OFFSET, fill, ""))
 			}
 		}
+		if sketch {
+			sketchRect := d2sketch.Rect
+			if double {
+				sketchRect = d2sketch.DoubleRect
+			}
+			if err := writer.sketch(sketchRect(targetShape, maskHash)); err != nil {
+				return "", err
+			}
+			break
+		}
+		el := rect(0, 0, 0, fill, targetShape.FillPattern)
+		if !double && borderLabelMask {
+			el.SetMaskID(svg.LiteralID(maskHash))
+		}
+		writer.borderedShape(el, borders[0], &targetShape, resourceHash, inlineTheme)
+		if double {
+			writer.element(rect(0, 0, d2target.INNER_BORDER_OFFSET, "transparent", ""))
+		}
+	case d2target.ShapeText, d2target.ShapeCode:
 	case d2target.ShapeHexagon:
 		if targetShape.ThreeDee {
 			fmt.Fprint(writer, render3DHexagon(resourceHash, targetShape, inlineTheme))
-		} else {
-			if targetShape.Multiple {
-				multiplePathData := shape.NewShape(s.GetType(), geo.NewBox(multipleTL, width, height)).GetSVGPathData()
-				el := d2themes.NewThemableElement("path", inlineTheme)
-				el.Fill = fill
-				el.Stroke = stroke
-				el.Style = style
-				for _, pathData := range multiplePathData {
-					el.D = pathData
-					writer.element(el)
-				}
-			}
-
-			if sketch {
-				out, err := d2sketch.Paths(targetShape, resourceHash, s.GetSVGPathData())
-				if err != nil {
-					return "", err
-				}
-				fmt.Fprint(writer, out)
-			} else {
-				el := d2themes.NewThemableElement("path", inlineTheme)
-				el.Fill = fill
-				el.FillPattern = targetShape.FillPattern
-				el.Stroke = stroke
-				el.Style = style
-				for _, pathData := range s.GetSVGPathData() {
-					el.D = pathData
-					writer.element(el)
-				}
-			}
+			break
 		}
-	case d2target.ShapeText, d2target.ShapeCode:
+		// Hexagons do not mask border labels.
+		borderLabelMask = false
+		fallthrough
 	default:
+		el := d2themes.NewThemableElement("path", inlineTheme)
+		el.Fill = fill
+		el.Stroke = stroke
+		el.Style = style
 		if targetShape.Multiple {
-			multiplePathData := shape.NewShape(s.GetType(), geo.NewBox(multipleTL, width, height)).GetSVGPathData()
-			el := d2themes.NewThemableElement("path", inlineTheme)
-			el.Fill = fill
-			el.Stroke = stroke
-			el.Style = style
-			for _, pathData := range multiplePathData {
-				el.D = pathData
-				writer.element(el)
-			}
+			writer.paths(el, shape.NewShape(s.GetType(), geo.NewBox(multipleTL, width, height)).GetSVGPathData())
 		}
-
 		if sketch {
-			out, err := d2sketch.Paths(targetShape, resourceHash, s.GetSVGPathData())
-			if err != nil {
+			if err := writer.sketch(d2sketch.Paths(targetShape, maskHash, s.GetSVGPathData())); err != nil {
 				return "", err
 			}
-			fmt.Fprint(writer, out)
-		} else {
-			el := d2themes.NewThemableElement("path", inlineTheme)
-			el.Fill = fill
-			el.FillPattern = targetShape.FillPattern
-			el.Stroke = stroke
-			el.Style = style
-
-			if targetShape.Label != "" && label.FromString(targetShape.LabelPosition).IsBorder() {
-				el.SetMaskID(svg.LiteralID(resourceHash))
-			}
-
-			for _, pathData := range s.GetSVGPathData() {
-				el.D = pathData
-				writer.element(el)
-			}
+			break
+		}
+		el.FillPattern = targetShape.FillPattern
+		if borderLabelMask {
+			el.SetMaskID(svg.LiteralID(maskHash))
+		}
+		for i, d := range s.GetSVGPathData() {
+			// Each contour keeps its own fill and overlay in the original order.
+			el.D = d
+			writer.borderedShape(el, borders[i], nil, "", inlineTheme)
 		}
 	}
 
@@ -2119,31 +1773,10 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 			}
 		}
 
-		fontClass := "text"
-		if targetShape.FontFamily == "mono" {
-			fontClass = "text-mono"
-		}
-		if targetShape.Bold {
-			fontClass += "-bold"
-		} else if targetShape.Italic {
-			fontClass += "-italic"
-		}
-		if targetShape.Underline {
-			fontClass += " text-underline"
-		}
+		fontClass := textClass(targetShape.Text)
 
 		if targetShape.Language == "latex" {
-			render, err := d2latex.Render(targetShape.Label)
-			if err != nil {
-				return labelMask, err
-			}
-			// Remove XML declaration and DOCTYPE from LaTeX SVG output
-			xmlDecl := `<?xml version="1.0" encoding="UTF-8"?>`
-			doctype := `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.0//EN" "http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd">`
-			render = strings.ReplaceAll(render, xmlDecl, "")
-			render = strings.ReplaceAll(render, doctype, "")
-			gEl := d2themes.NewThemableElement("g", inlineTheme)
-
+			// LaTeX labels default to the middle of the shape.
 			labelPosition := label.FromString(targetShape.LabelPosition)
 			if labelPosition == label.Unset {
 				labelPosition = label.InsideMiddleCenter
@@ -2154,14 +1787,14 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 			} else {
 				box = s.GetInnerBox()
 			}
-			labelTL := targetShape.LabelTopLeft(labelPosition, box)
-			gEl.SetTranslate(labelTL.X, labelTL.Y)
+			latexTL := targetShape.LabelTopLeft(labelPosition, box)
+			gEl, err := latexLabel(targetShape.Label, latexTL, targetShape.GetFontColor(), inlineTheme)
+			if err != nil {
+				return labelMask, err
+			}
 			if targetShape.MotionScale != 0 {
 				gEl.Transform += fmt.Sprintf(" scale(%s)", svg.FormatFloat(targetShape.MotionScale))
 			}
-
-			gEl.Color = targetShape.GetFontColor()
-			gEl.SetInnerSVG(svg.TrustedFragment(render))
 			fmt.Fprint(writer, gEl.Render())
 		} else if targetShape.Language == "markdown" {
 			layout, err := markdown.layout(targetShape.Label, targetShape.FontFamily, targetShape.FontSize, targetShape.MarkdownStrike)
@@ -2180,67 +1813,12 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 				targetShape.Underline, targetShape.UnderlineProgress,
 			))
 		} else if targetShape.Language != "" {
-			codeBox := targetShape.CodeBlockBounds()
-			lexer := lexers.Get(targetShape.Language)
-			if lexer == nil {
-				lexer = lexers.Fallback
+			origin := box.TopLeft
+			if targetShape.SequenceRole == "note" {
+				origin = targetShape.CodeBlockBounds().TopLeft
 			}
-			for _, isLight := range []bool{true, false} {
-				theme := codestyle.Light
-				if !isLight {
-					theme = codestyle.Dark
-				}
-				style := codestyle.Get(theme)
-				if style == nil {
-					return labelMask, errors.New(`code snippet style "github" not found`)
-				}
-				iterator, err := lexer.Tokenise(nil, targetShape.Label)
-				if err != nil {
-					return labelMask, err
-				}
-
-				svgStyles := styleToSVG(style)
-				class := "light-code"
-				if !isLight {
-					class = "dark-code"
-				}
-				var fontSize string
-				if targetShape.FontSize != d2fonts.FONT_SIZE_M {
-					fontSize = fmt.Sprintf(` style="font-size:%v"`, targetShape.FontSize)
-				}
-				fmt.Fprintf(writer, `<g transform="translate(%s %s)" class="%s"%s>`,
-					svg.FormatFloat(codeBox.TopLeft.X), svg.FormatFloat(codeBox.TopLeft.Y), class, fontSize,
-				)
-				rectEl := d2themes.NewThemableElement("rect", inlineTheme)
-				rectEl.Width = codeBox.Width
-				rectEl.Height = codeBox.Height
-				if targetShape.Type == d2target.ShapeCode {
-					rectEl.Stroke = targetShape.Stroke
-				}
-				rectEl.ClassName = "shape"
-				rectEl.Style = fmt.Sprintf(`fill:%s;stroke-width:%s;`,
-					style.Get(chroma.Background).Background.String(),
-					svg.FormatFloat(targetShape.RenderedStrokeWidth()),
-				)
-				writer.element(rectEl)
-				// Padding = 0.5em
-				padding := float64(targetShape.FontSize) / 2.
-				fmt.Fprintf(writer, `<g transform="translate(%s %s)">`, svg.FormatFloat(padding), svg.FormatFloat(padding))
-
-				lineHeight := textmeasure.CODE_LINE_HEIGHT
-				for index, tokens := range chroma.SplitTokensIntoLines(iterator.Tokens()) {
-					fmt.Fprintf(writer, "<text class=\"text-mono\" x=\"0\" y=\"%sem\">", svg.FormatFloat(1+float64(index)*lineHeight))
-					for _, token := range tokens {
-						text := svgEscaper.Replace(token.String())
-						attr := styleAttr(svgStyles, token.Type)
-						if attr != "" {
-							text = fmt.Sprintf("<tspan %s>%s</tspan>", attr, text)
-						}
-						fmt.Fprint(writer, text)
-					}
-					fmt.Fprint(writer, "</text>")
-				}
-				fmt.Fprint(writer, "</g></g>")
+			if err := writeCode(writer, targetShape.Text, origin, &targetShape, inlineTheme, markdown); err != nil {
+				return labelMask, err
 			}
 		} else {
 			if targetShape.LabelFill != "" {
@@ -2257,6 +1835,9 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 			// text is vertically positioned at its baseline which is at labelTL+FontSize
 			textEl.Y = labelTL.Y + float64(targetShape.FontSize)
 			textEl.Fill = targetShape.GetFontColor()
+			if strings.Contains(targetShape.Label, "\n") {
+				textEl.Fill = paintInBox(writer, markdown.defined, textEl.Fill, labelTL.X, labelTL.Y, targetShape.LabelWidth, targetShape.LabelHeight)
+			}
 			textEl.ClassName = fontClass
 			textEl.Style = fmt.Sprintf("text-anchor:%s;font-size:%vpx", "middle", targetShape.FontSize)
 			writer.animatedUnderline(textEl, targetShape.Label, float64(targetShape.LabelHeight), targetShape.UnderlineProgress)
@@ -2274,6 +1855,9 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, diagramHash, reso
 	}
 
 	writer.buf.WriteString(closingTag)
+	if strip := borders[0].Region; strip != nil {
+		writer.rectBorderRegion(strip, stroke, style, targetShape.Classes, inlineTheme)
+	}
 	return labelMask, nil
 }
 
@@ -2305,6 +1889,10 @@ func addAppendixItems(writer io.Writer, diagramHash string, targetShape d2target
 		if c := targetShape.MotionClip; c != nil {
 			openMotionViewport(writer, c)
 			defer fmt.Fprint(writer, "</svg>")
+		}
+		if p := targetShape.MotionOffset; p != nil && (p.X != 0 || p.Y != 0) {
+			fmt.Fprint(writer, svg.OpenElement("g", motionTranslation(p)))
+			defer fmt.Fprint(writer, "</g>")
 		}
 		if targetShape.Opacity != 1 {
 			fmt.Fprint(writer, svg.OpenElement("g", svg.Attr("opacity", svg.FormatFloat(targetShape.Opacity))))
@@ -2542,6 +2130,23 @@ func EmbedFonts(buf *bytes.Buffer, diagramHash, source string, fontFamily *d2fon
 }
 
 func embedFonts(buf *bytes.Buffer, diagramHash, source string, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, corpus string, corpora fontCorpora) {
+	start := buf.Len()
+	buf.WriteString(legacyStyleOpen)
+	contentStart := buf.Len()
+	writeFontCSS(buf, diagramHash, source, fontFamily, monoFontFamily, corpus, corpora, false)
+	if buf.Len() == contentStart {
+		buf.Truncate(start)
+		return
+	}
+	if css := buf.Bytes()[contentStart:]; bytes.Contains(css, []byte("]]>")) {
+		text := string(css)
+		buf.Truncate(contentStart)
+		writeCDATA(buf, text)
+	}
+	buf.WriteString(legacyStyleClose)
+}
+
+func writeFontCSS(buf *bytes.Buffer, diagramHash, source string, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, corpus string, corpora fontCorpora, compact bool) {
 	if fontFamily == nil || *fontFamily == "" {
 		family := d2fonts.SourceSansPro
 		fontFamily = &family
@@ -2559,100 +2164,55 @@ func embedFonts(buf *bytes.Buffer, diagramHash, source string, fontFamily *d2fon
 	// diagrams never contain; skip scanning the whole document for those.
 	if strings.Contains(source, "md-text") {
 		for _, match := range nativeMarkdownTextPattern.FindAllStringSubmatch(source, -1) {
-			corpus += html.UnescapeString(match[1])
+			corpus += htmlentity.Unescape(match[1])
 		}
 	}
 	corpora = restrictFontCorpora(corpora, corpus)
-	start := buf.Len()
-	buf.WriteString(`<style type="text/css"><![CDATA[`)
-	contentStart := buf.Len()
-
-	appendFontOnTrigger(
-		buf,
-		source,
-		[]string{
-			`class="text"`,
-			`class="text `,
-			`class="md"`,
-			`class="md `,
-		},
-		corpora, "text", corpus,
-		func(corpus string) string {
+	appendFace := func(class, face string, font *d2fonts.FontFamily, style d2fonts.FontStyle, triggers ...string) {
+		appendFontOnTrigger(buf, source, triggers, corpora, class, corpus, func(corpus string) string {
+			subsetFont := font.Font(0, style)
+			family := diagramHash + "-font-" + face
+			if compact {
+				return svgstyle.FontFace(diagramHash, class, family, subsetFont.GetSVGEncodedSubset(corpus))
+			}
 			return fmt.Sprintf(`
-.%s .text {
-	font-family: "%s-font-regular";
+.%s .%s {
+	font-family: "%s";
 }
 @font-face {
-	font-family: %s-font-regular;
+	font-family: %s;
 	src: url("%s");
-}`,
-				diagramHash,
-				diagramHash,
-				diagramHash,
-				fontFamily.Font(0, d2fonts.FONT_STYLE_REGULAR).GetEncodedSubset(corpus),
-			)
-		},
-	)
+}`, diagramHash, class, family, family, subsetFont.GetEncodedSubset(corpus))
+		})
+	}
+	appendRule := func(trigger, css string) {
+		if !strings.Contains(source, trigger) {
+			return
+		}
+		if compact {
+			css = compactCSS(css)
+		}
+		buf.WriteString(css)
+	}
+	appendFace("text", "regular", fontFamily, d2fonts.FONT_STYLE_REGULAR, `class="text"`, `class="text `, `class="md"`, `class="md `)
 
-	appendFontOnTrigger(
-		buf,
-		source,
-		[]string{
-			`text-semibold`,
-		},
-		corpora, "text-semibold", corpus,
-		func(corpus string) string {
-			return fmt.Sprintf(`
-.%s .text-semibold {
-	font-family: "%s-font-semibold";
-}
-@font-face {
-	font-family: %s-font-semibold;
-	src: url("%s");
-}`,
-				diagramHash,
-				diagramHash,
-				diagramHash,
-				fontFamily.Font(0, d2fonts.FONT_STYLE_SEMIBOLD).GetEncodedSubset(corpus),
-			)
-		},
-	)
+	appendFace("text-semibold", "semibold", fontFamily, d2fonts.FONT_STYLE_SEMIBOLD, `text-semibold`)
 
-	appendOnTrigger(
-		buf,
-		source,
-		[]string{
-			`text-underline`,
-		},
-		`
+	appendRule("text-underline", `
 .text-underline {
 	text-decoration: underline;
-}`,
-	)
+}`)
 
-	appendOnTrigger(
-		buf,
-		source,
-		[]string{
-			`text-link`,
-		},
-		`
+	appendRule("text-link", `
 .text-link {
 	fill: blue;
 }
 
 .text-link:visited {
 	fill: purple;
-}`,
-	)
+}`)
 
-	appendOnTrigger(
-		buf,
-		source,
-		[]string{
-			`animated-connection`,
-		},
-		fmt.Sprintf(`
+	appendRule("animated-connection", fmt.Sprintf(`
 @keyframes dashdraw {
 	from {
 		stroke-dashoffset: 0;
@@ -2663,262 +2223,75 @@ func embedFonts(buf *bytes.Buffer, diagramHash, source string, fontFamily *d2fon
 		animation: none !important;
 	}
 }
-`, diagramHash),
-	)
+`, diagramHash))
 
-	appendOnTrigger(
-		buf,
-		source,
-		[]string{
-			`animated-shape`,
-		},
-		`
+	appendRule("d2-moving-icons", fmt.Sprintf(`
+.%[1]s .d2-still-icon { display: none; }
+@media (prefers-reduced-motion: reduce) {
+	.%[1]s .d2-moving-icons { display: none; }
+	.%[1]s .d2-still-icon { display: inline; }
+}
+`, diagramHash))
+
+	appendRule("animated-shape", fmt.Sprintf(`
 @keyframes shapeappear {
-    0%, 100% { transform: translateY(0); filter: drop-shadow(0px 0px 0px rgba(0,0,0,0)); }
-    50% { transform: translateY(-4px); filter: drop-shadow(0px 12.6px 25.2px rgba(50,50,93,0.25)) drop-shadow(0px 7.56px 15.12px rgba(0,0,0,0.1)); }
+    0%%, 100%% { transform: translateY(0); filter: drop-shadow(0px 0px 0px rgba(0,0,0,0)); }
+    50%% { transform: translateY(-4px); filter: drop-shadow(0px 12.6px 25.2px rgba(50,50,93,0.25)) drop-shadow(0px 7.56px 15.12px rgba(0,0,0,0.1)); }
 }
 .animated-shape {
 	animation: shapeappear 1s linear infinite;
 }
-`,
-	)
+@media (prefers-reduced-motion: reduce) {
+	.%s .animated-shape { animation: none; }
+}
+`, diagramHash))
 
-	appendOnTrigger(
-		buf,
-		source,
-		[]string{
-			`appendix-icon`,
-		},
-		`
+	appendRule("appendix-icon", `
 .appendix-icon {
 	filter: drop-shadow(0px 0px 32px rgba(31, 36, 58, 0.1));
-}`,
-	)
+}`)
 
-	appendFontOnTrigger(
-		buf,
-		source,
-		[]string{
-			`text-bold`,
-			`<b>`,
-			`<strong>`,
-		},
-		corpora, "text-bold", corpus,
-		func(corpus string) string {
-			return fmt.Sprintf(`
-.%s .text-bold {
-	font-family: "%s-font-bold";
-}
-@font-face {
-	font-family: %s-font-bold;
-	src: url("%s");
-}`,
-				diagramHash,
-				diagramHash,
-				diagramHash,
-				fontFamily.Font(0, d2fonts.FONT_STYLE_BOLD).GetEncodedSubset(corpus),
-			)
-		},
-	)
+	appendFace("text-bold", "bold", fontFamily, d2fonts.FONT_STYLE_BOLD, `text-bold`, `<b>`, `<strong>`)
 
-	appendFontOnTrigger(
-		buf,
-		source,
-		[]string{
-			`text-italic`,
-			`<em>`,
-			`<dfn>`,
-		},
-		corpora, "text-italic", corpus,
-		func(corpus string) string {
-			return fmt.Sprintf(`
-.%s .text-italic {
-	font-family: "%s-font-italic";
-}
-@font-face {
-	font-family: %s-font-italic;
-	src: url("%s");
-}`,
-				diagramHash,
-				diagramHash,
-				diagramHash,
-				fontFamily.Font(0, d2fonts.FONT_STYLE_ITALIC).GetEncodedSubset(corpus),
-			)
-		},
-	)
+	appendFace("text-italic", "italic", fontFamily, d2fonts.FONT_STYLE_ITALIC, `text-italic`, `<em>`, `<dfn>`)
 
-	appendFontOnTrigger(
-		buf,
-		source,
-		[]string{
-			`text-mono`,
-			`<pre>`,
-			`<code>`,
-			`<kbd>`,
-			`<samp>`,
-		},
-		corpora, "text-mono", corpus,
-		func(corpus string) string {
-			return fmt.Sprintf(`
-.%s .text-mono {
-	font-family: "%s-font-mono";
-}
-@font-face {
-	font-family: %s-font-mono;
-	src: url("%s");
-}`,
-				diagramHash,
-				diagramHash,
-				diagramHash,
-				monoFontFamily.Font(0, d2fonts.FONT_STYLE_REGULAR).GetEncodedSubset(corpus),
-			)
-		},
-	)
+	appendFace("text-mono", "mono", monoFontFamily, d2fonts.FONT_STYLE_REGULAR, `text-mono`, `<pre>`, `<code>`, `<kbd>`, `<samp>`)
 
-	appendFontOnTrigger(
-		buf,
-		source,
-		[]string{
-			`text-mono-semibold`,
-		},
-		corpora, "text-mono-semibold", corpus,
-		func(corpus string) string {
-			return fmt.Sprintf(`
-.%s .text-mono-semibold {
-	font-family: "%s-font-mono-semibold";
-}
-@font-face {
-	font-family: %s-font-mono-semibold;
-	src: url("%s");
-}`,
-				diagramHash,
-				diagramHash,
-				diagramHash,
-				monoFontFamily.Font(0, d2fonts.FONT_STYLE_SEMIBOLD).GetEncodedSubset(corpus),
-			)
-		},
-	)
+	appendFace("text-mono-semibold", "mono-semibold", monoFontFamily, d2fonts.FONT_STYLE_SEMIBOLD, `text-mono-semibold`)
 
-	appendFontOnTrigger(
-		buf,
-		source,
-		[]string{
-			`text-mono-bold`,
-		},
-		corpora, "text-mono-bold", corpus,
-		func(corpus string) string {
-			return fmt.Sprintf(`
-.%s .text-mono-bold {
-	font-family: "%s-font-mono-bold";
-}
-@font-face {
-	font-family: %s-font-mono-bold;
-	src: url("%s");
-}`,
-				diagramHash,
-				diagramHash,
-				diagramHash,
-				monoFontFamily.Font(0, d2fonts.FONT_STYLE_BOLD).GetEncodedSubset(corpus),
-			)
-		},
-	)
+	appendFace("text-mono-bold", "mono-bold", monoFontFamily, d2fonts.FONT_STYLE_BOLD, `text-mono-bold`)
 
-	appendFontOnTrigger(
-		buf,
-		source,
-		[]string{
-			`text-mono-italic`,
-		},
-		corpora, "text-mono-italic", corpus,
-		func(corpus string) string {
-			return fmt.Sprintf(`
-.%s .text-mono-italic {
-	font-family: "%s-font-mono-italic";
-}
-@font-face {
-	font-family: %s-font-mono-italic;
-	src: url("%s");
-}`,
-				diagramHash,
-				diagramHash,
-				diagramHash,
-				monoFontFamily.Font(0, d2fonts.FONT_STYLE_ITALIC).GetEncodedSubset(corpus),
-			)
-		},
-	)
+	appendFace("text-mono-italic", "mono-italic", monoFontFamily, d2fonts.FONT_STYLE_ITALIC, `text-mono-italic`)
 
-	appendOnTrigger(
-		buf,
-		source,
-		[]string{
-			`sketch-overlay-bright`,
-		},
-		fmt.Sprintf(`
+	appendRule("sketch-overlay-bright", fmt.Sprintf(`
 .sketch-overlay-bright {
 	fill: url(#streaks-bright-%s);
 	mix-blend-mode: darken;
-}`, diagramHash),
-	)
+}`, diagramHash))
 
-	appendOnTrigger(
-		buf,
-		source,
-		[]string{
-			`sketch-overlay-normal`,
-		},
-		fmt.Sprintf(`
+	appendRule("sketch-overlay-normal", fmt.Sprintf(`
 .sketch-overlay-normal {
 	fill: url(#streaks-normal-%s);
 	mix-blend-mode: color-burn;
-}`, diagramHash),
-	)
+}`, diagramHash))
 
-	appendOnTrigger(
-		buf,
-		source,
-		[]string{
-			`sketch-overlay-dark`,
-		},
-		fmt.Sprintf(`
+	appendRule("sketch-overlay-dark", fmt.Sprintf(`
 .sketch-overlay-dark {
 	fill: url(#streaks-dark-%s);
 	mix-blend-mode: overlay;
-}`, diagramHash),
-	)
+}`, diagramHash))
 
-	appendOnTrigger(
-		buf,
-		source,
-		[]string{
-			`sketch-overlay-darker`,
-		},
-		fmt.Sprintf(`
+	appendRule("sketch-overlay-darker", fmt.Sprintf(`
 .sketch-overlay-darker {
 	fill: url(#streaks-darker-%s);
 	mix-blend-mode: lighten;
-}`, diagramHash),
-	)
+}`, diagramHash))
 
-	if buf.Len() == contentStart {
-		buf.Truncate(start)
-		return
-	}
-	fmt.Fprint(buf, `]]></style>`)
 }
 
 var nativeMarkdownTextPattern = regexp.MustCompile(`<text\b[^>]*\bclass="[^"]*\bmd-text\b[^"]*"[^>]*>([^<]*)</text>`)
 
-func appendOnTrigger(buf *bytes.Buffer, source string, triggers []string, newContent string) {
-	for _, trigger := range triggers {
-		if strings.Contains(source, trigger) {
-			fmt.Fprint(buf, newContent)
-			break
-		}
-	}
-}
-
 // appendOnTriggerLazy avoids constructing a font subset unless its CSS is used.
-// Match the source and trigger order used by appendOnTrigger exactly.
 func appendOnTriggerLazy(buf *bytes.Buffer, source string, triggers []string, newContent func() string) {
 	for _, trigger := range triggers {
 		if strings.Contains(source, trigger) {
@@ -2931,6 +2304,20 @@ func appendOnTriggerLazy(buf *bytes.Buffer, source string, triggers []string, ne
 var DEFAULT_DARK_THEME *int64 = nil // no theme selected
 
 func Render(diagram *d2target.Diagram, opts *RenderOpts) ([]byte, error) {
+	return RenderContext(context.Background(), diagram, opts)
+}
+
+// RenderContext renders a single board and observes cancellation between
+// render stages and individual objects.
+func RenderContext(ctx context.Context, diagram *d2target.Diagram, opts *RenderOpts) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if opts != nil {
+		if err := d2target.ValidateAnimateProgressColor(opts.AnimateProgressColor); err != nil {
+			return nil, fmt.Errorf("animateProgressColor: %w", err)
+		}
+	}
 	if diagram == nil {
 		return nil, fmt.Errorf("render target is nil")
 	}
@@ -2940,7 +2327,7 @@ func Render(diagram *d2target.Diagram, opts *RenderOpts) ([]byte, error) {
 	if err := d2target.ValidateRenderTarget(diagram); err != nil {
 		return nil, err
 	}
-	return renderValidated(diagram, opts)
+	return renderValidated(ctx, diagram, opts)
 }
 
 func validateRenderLinks(diagram *d2target.Diagram) error {
@@ -2960,14 +2347,12 @@ func validateRenderLinks(diagram *d2target.Diagram) error {
 // renderValidated renders one board after its complete target tree has been
 // validated. Keeping this internal lets RenderMultiboard avoid repeatedly
 // walking every descendant subtree.
-func renderValidated(diagram *d2target.Diagram, opts *RenderOpts) ([]byte, error) {
+func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *RenderOpts) ([]byte, error) {
+	diagram = diagram.WithIconLabelInsets()
 	if err := validateRenderPaints(diagram, opts); err != nil {
 		return nil, err
 	}
 
-	if opts != nil && opts.Isometric != nil && *opts.Isometric {
-		return renderIsometric(diagram, opts)
-	}
 	sketch := false
 	pad := DEFAULT_PADDING
 	tl, br := diagram.BoundingBox()
@@ -2995,7 +2380,7 @@ func renderValidated(diagram *d2target.Diagram, opts *RenderOpts) ([]byte, error
 	}
 
 	buf := &bytes.Buffer{}
-	writer := &objectWriter{buf: buf}
+	writer := &objectWriter{buf: buf, compactMarkerIDs: opts.MasterID == "" && UsesDefaultStylesheet()}
 	if opts.MasterID == "" && !sketch && UsesDefaultStylesheet() {
 		writer.usage = &svgUsage{classes: make(map[string]bool)}
 	}
@@ -3009,21 +2394,15 @@ func renderValidated(diagram *d2target.Diagram, opts *RenderOpts) ([]byte, error
 	}
 
 	defined := make(map[string]struct{})
-	definePaint := func(paint string) {
-		if color.IsGradient(paint) {
-			gradient, _ := color.ParseGradient(paint) // validated above
-			defineGradient(writer, gradient, defined)
-		}
-	}
+	definePaint := func(paint string) { defineGradientPaint(writer, paint, defined) }
 	definePaint(diagram.Root.Fill)
 	definePaint(diagram.Root.Stroke)
 	for _, shape := range diagram.Shapes {
-		definePaint(shape.Fill)
-		definePaint(shape.Stroke)
-		definePaint(shape.Color)
-		definePaint(shape.LabelFill)
+		defineShapeGradients(writer, shape, defined)
 	}
 	for _, connection := range diagram.Connections {
+		connection.ResolveGradientAngles()
+		definePaint(connection.Color)
 		definePaint(connection.Fill)
 	}
 
@@ -3055,41 +2434,93 @@ func renderValidated(diagram *d2target.Diagram, opts *RenderOpts) ([]byte, error
 	lightTheme := d2themescatalog.Find(themeID)
 	lightTheme.ApplyOverrides(opts.ThemeOverrides)
 	inlineTheme := &lightTheme
-	paintVisible := d2themes.PaintVisibleIn(lightTheme)
+	themes := []d2themes.Theme{lightTheme}
 	if darkThemeID != nil {
 		darkTheme := d2themescatalog.Find(*darkThemeID)
 		darkTheme.ApplyOverrides(opts.DarkThemeOverrides)
-		paintVisible = d2themes.PaintVisibleIn(lightTheme, darkTheme)
+		themes = append(themes, darkTheme)
 		// Let the responsive stylesheet select the user's palette.
 		inlineTheme = nil
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	paintVisible := d2themes.PaintVisibleIn(themes...)
 	crossings := d2target.ConnectionCrossings(diagram.Connections, idToShape, sketch, paintVisible)
 	lifelineGaps := diagram.SequenceLifelineLabelGaps(sketch, paintVisible)
+
+	left, top, w, h := dimensions(diagram, pad, tl, br)
+
+	if hasLegend(diagram) {
+		// The viewport also fits the legend without its bottom padding.
+		ruler, _ := textmeasure.NewRuler()
+		if ruler != nil {
+			legendHeight, maxLabelWidth, _ := measureLegend(diagram.Legend, ruler)
+			left, top, w, h = fitLegend(left, top, w, h, pad, tl, br, legendHeight+LEGEND_PADDING, maxLabelWidth)
+		}
+	}
+	if w < 0 || h < 0 {
+		return nil, invalidPaddingError(int64(pad))
+	}
+
+	viewport := crossingViewport{left, top, w, h}
+	effects := viewport.planCrossings(isolatedDiagramHash, crossings, diagram, opts.MasterID != "", lifelineGaps)
+	var shafts map[int]sharedShaft
+	var borderOwned map[int]bool
+	var borders map[string]d2target.ShapeBorderPlan
+	if !sketch && opts.MasterID == "" && UsesDefaultStylesheet() {
+		writer.sharedStrokeThemes = themes
+		borders, borderOwned = sharedShapeBorders(diagram, effects, themes)
+		shafts = sharedShaftPaths(diagram.Connections, idToShape, effects, themes, borderOwned)
+	}
 
 	sortObjects(allObjects)
 
 	appendixItemBuf := &bytes.Buffer{}
 
 	var labelMasks []string
+	var movingMasks []d2target.Shape
 	markdown := newMarkdownRenderer(diagram.FontFamily, diagram.MonoFontFamily, inlineTheme)
+	markdown.defined = defined
 	for _, obj := range allObjects {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if c, is := obj.(indexedConnection); is {
-			maskID := ""
-			if len(crossings[c.index]) != 0 || len(lifelineGaps[c.index]) != 0 {
-				maskID = crossingMaskID(isolatedDiagramHash, c.index)
+			shaft, shared := shafts[c.index]
+			paint := connectionEffects{labelID: isolatedDiagramHash, crossing: effects[c.index], hideShaft: shared || borderOwned[c.index]}
+			paint.skipLabelMask = !c.LabelMasksStroke(paintVisible)
+			if shared {
+				// Mask the shaft and its markers together, as SVG does when a
+				// single path owns both. Separate masks can darken their edges.
+				paint.labelID = ""
+				if len(shaft.path) != 0 {
+					writer.buf.WriteString(svg.OpenElement("g", svg.Attr("mask", svg.LocalIRI(svg.LiteralID(isolatedDiagramHash)))))
+					drawSharedShaft(writer, *c.Connection, shaft.path, inlineTheme)
+				}
 			}
-			labelMask, err := drawConnection(writer, isolatedDiagramHash, maskID, *c.Connection, defined, idToShape, sketch, inlineTheme, c.LabelMasksStroke(paintVisible), markdown)
+			labelMask, err := drawConnection(writer, isolatedDiagramHash, paint, *c.Connection, defined, idToShape, sketch, inlineTheme, markdown)
 			if err != nil {
 				return nil, err
 			}
 			if labelMask != "" {
 				labelMasks = append(labelMasks, labelMask)
 			}
+			if shared {
+				if !shaft.last {
+					continue // Finish the writer with the complete masked group.
+				}
+				writer.buf.WriteString("</g>")
+			}
 		} else if s, is := obj.(d2target.Shape); is {
-			labelMask, err := drawShape(writer, appendixItemBuf, diagramHash, isolatedDiagramHash, s, sketch, inlineTheme, markdown)
+			labelMask, err := drawShape(writer, appendixItemBuf, diagramHash, isolatedDiagramHash, s, borders[s.ID], sketch, inlineTheme, markdown)
 			if err != nil {
 				return nil, err
 			} else if labelMask != "" {
+				if p := s.MotionOffset; p != nil && (p.X != 0 || p.Y != 0) {
+					labelMask = svg.OpenElement("g", motionTranslation(p)) + labelMask + "</g>"
+					movingMasks = append(movingMasks, s)
+				}
 				labelMasks = append(labelMasks, labelMask)
 			}
 		} else {
@@ -3100,9 +2531,15 @@ func renderValidated(diagram *d2target.Diagram, opts *RenderOpts) ([]byte, error
 	// add all appendix items afterwards so they are always on top
 	fmt.Fprint(writer, appendixItemBuf)
 
-	if diagram.Legend != nil && (len(diagram.Legend.Shapes) > 0 || len(diagram.Legend.Connections) > 0) {
+	inkTL, inkBR := diagram.InkBoundingBox()
+	if err := drawAnnotations(writer, diagram, inkTL, inkBR, inlineTheme, markdown); err != nil {
+		return nil, err
+	}
+	writer.finish()
+
+	if hasLegend(diagram) {
 		legendBuf := &bytes.Buffer{}
-		err := RenderLegend(legendBuf, diagram, diagramHash, inlineTheme)
+		err := renderLegend(legendBuf, diagram, diagramHash, inlineTheme, writer.sharedStrokeThemes, defined)
 		if err != nil {
 			return nil, err
 		}
@@ -3110,92 +2547,31 @@ func renderValidated(diagram *d2target.Diagram, opts *RenderOpts) ([]byte, error
 	}
 	writer.finish()
 
-	left, top, w, h := dimensions(diagram, pad, tl, br)
-
-	if diagram.Legend != nil && (len(diagram.Legend.Shapes) > 0 || len(diagram.Legend.Connections) > 0) {
-		totalHeight := LEGEND_PADDING + LEGEND_FONT_SIZE + LEGEND_ITEM_SPACING
-		maxLabelWidth := 0
-		itemCount := 0
-		ruler, _ := textmeasure.NewRuler()
-		if ruler != nil {
-			for _, s := range diagram.Legend.Shapes {
-				if s.Label == "" {
-					continue
-				}
-				mtext := &d2target.MText{
-					Text:     s.Label,
-					FontSize: LEGEND_FONT_SIZE,
-				}
-				dims := d2graph.GetTextDimensions(nil, ruler, mtext, fontToFamily(s.FontFamily))
-				maxLabelWidth = go2.IntMax(maxLabelWidth, dims.Width)
-				totalHeight += go2.IntMax(dims.Height, LEGEND_ICON_SIZE) + LEGEND_ITEM_SPACING
-				itemCount++
-			}
-
-			for _, c := range diagram.Legend.Connections {
-				if c.Label == "" {
-					continue
-				}
-				mtext := &d2target.MText{
-					Text:     c.Label,
-					FontSize: LEGEND_FONT_SIZE,
-				}
-				dims := d2graph.GetTextDimensions(nil, ruler, mtext, fontToFamily(c.FontFamily))
-				maxLabelWidth = go2.IntMax(maxLabelWidth, dims.Width)
-				totalHeight += go2.IntMax(dims.Height, LEGEND_ICON_SIZE) + LEGEND_ITEM_SPACING
-				itemCount++
-			}
-
-			if itemCount > 0 {
-				totalHeight -= LEGEND_ITEM_SPACING / 2
-			}
-
-			totalHeight += LEGEND_PADDING
-
-			if totalHeight > 0 && maxLabelWidth > 0 {
-				legendWidth := LEGEND_PADDING*2 + LEGEND_ICON_SIZE + LEGEND_PADDING + maxLabelWidth
-
-				legendY := br.Y - totalHeight
-				if legendY < tl.Y {
-					legendY = tl.Y
-				}
-
-				legendRight := br.X + LEGEND_CORNER_PADDING + legendWidth
-				if left+w < legendRight {
-					w = legendRight - left + pad/2
-				}
-
-				if legendY < top {
-					diffY := top - legendY
-					top -= diffY
-					h += diffY
-				}
-
-				legendBottom := legendY + totalHeight
-				if top+h < legendBottom {
-					h = legendBottom - top + pad/2
-				}
-			}
-		}
-	}
-	if w < 0 || h < 0 {
-		return nil, invalidPaddingError(int64(pad))
-	}
 	// Label masks contain only fixed-color geometry and contribute no font or palette classes.
-	// Connections reference the mask even without a label. A shape or a
+	// A connection can reference this mask even without a label. A shape or a
 	// legend can also reference it without a connection on the board.
-	if !UsesDefaultStylesheet() || len(diagram.Connections) != 0 || bytes.Contains(buf.Bytes(), []byte(svg.LocalIRI(svg.LiteralID(isolatedDiagramHash)))) {
+	if !UsesDefaultStylesheet() || len(diagram.Connections) != 0 || len(movingMasks) != 0 || bytes.Contains(buf.Bytes(), []byte(svg.LocalIRI(svg.LiteralID(isolatedDiagramHash)))) {
 		bounds := []svg.Attribute{svg.IntAttr("x", left), svg.IntAttr("y", top), svg.IntAttr("width", w), svg.IntAttr("height", h)}
 		attrs := []svg.Attribute{svg.Attr("id", isolatedDiagramHash), svg.Attr("maskUnits", "userSpaceOnUse")}
 		buf.WriteString(svg.OpenElement("mask", append(attrs, bounds...)...))
-		buf.WriteString(svg.CompactEmptyElement("rect", append(bounds, svg.Attr("fill", "white"))...))
+		buf.WriteString(svg.EmptyElement("rect", append(bounds, svg.Attr("fill", "white"))...))
 		for _, label := range labelMasks {
 			buf.WriteString(label)
 		}
 		buf.WriteString(svg.CloseElement("mask"))
+		for i := range movingMasks {
+			s := &movingMasks[i]
+			p := s.MotionOffset
+			id := borderMaskID(*s, isolatedDiagramHash)
+			attrs := []svg.Attribute{svg.Attr("id", id), svg.Attr("maskUnits", "userSpaceOnUse")}
+			buf.WriteString(svg.OpenElement("mask", append(attrs, bounds...)...))
+			buf.WriteString(svg.EmptyElement("rect", append(bounds, svg.Attr("fill", "white"),
+				motionTranslation(&geo.Point{X: -p.X, Y: -p.Y}), svg.Attr("mask", svg.LocalIRI(svg.LiteralID(isolatedDiagramHash))))...))
+			buf.WriteString(svg.CloseElement("mask"))
+		}
 	}
 
-	writeConnectionMasks(buf, isolatedDiagramHash, crossings, lifelineGaps, left, top, w, h)
+	viewport.writeCrossings(buf, effects, crossings)
 
 	// Validate the theme before expanding the background, preserving error order.
 	var themeStylesheet string
@@ -3220,10 +2596,18 @@ func renderValidated(diagram *d2target.Diagram, opts *RenderOpts) ([]byte, error
 	backgroundEl.Y = float64(top)
 	backgroundEl.Width = float64(w)
 	backgroundEl.Height = float64(h)
-	backgroundEl.Fill = diagram.Root.Fill
-	backgroundEl.Stroke = diagram.Root.Stroke
+	backgroundEl.Fill = color.GradientForBox(diagram.Root.Fill, float64(w), float64(h))
+	backgroundEl.Stroke = color.GradientForBox(diagram.Root.Stroke, float64(w), float64(h))
+	if backgroundEl.Fill != diagram.Root.Fill {
+		definePaint(backgroundEl.Fill)
+	}
+	if backgroundEl.Stroke != diagram.Root.Stroke {
+		definePaint(backgroundEl.Stroke)
+	}
 	backgroundEl.FillPattern = diagram.Root.FillPattern
-	backgroundEl.Rx = float64(diagram.Root.BorderRadius)
+	if diagram.Root.BorderRadius != 0 || !UsesDefaultStylesheet() {
+		backgroundEl.Rx = float64(diagram.Root.BorderRadius)
+	}
 	if diagram.Root.StrokeDash != 0 {
 		dashSize, gapSize := svg.GetStrokeDashAttributes(strokeWidth, diagram.Root.StrokeDash)
 		backgroundEl.StrokeDashArray = fmt.Sprintf("%s, %s", svg.FormatFloat(dashSize), svg.FormatFloat(gapSize))
@@ -3264,11 +2648,16 @@ func renderValidated(diagram *d2target.Diagram, opts *RenderOpts) ([]byte, error
 	backgroundStr := backgroundEl.Render()
 
 	// generate style elements that will be appended to the SVG tag
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	bufStr := buf.String()
 	upperBuf := &bytes.Buffer{}
+	compact := UsesDefaultStylesheet()
+	styleStart := 0
+	var classes map[string]bool
 	if opts.MasterID == "" {
 		var corpora fontCorpora
-		var classes map[string]bool
 		if sketch {
 			corpora, classes, _ = collectFontCorporaAndClasses(bufStr)
 		} else {
@@ -3283,25 +2672,32 @@ func renderValidated(diagram *d2target.Diagram, opts *RenderOpts) ([]byte, error
 				break
 			}
 		}
-		embedFonts(upperBuf, diagramHash, bufStr, diagram.FontFamily, diagram.MonoFontFamily, diagram.GetCorpus()+markdown.generatedCorpus(), corpora) // Must precede DefineFillPatterns, after all text is rendered.
 
 		if classes == nil {
 			themeStylesheet = pruneThemeCSS(themeStylesheet, bufStr, backgroundStr, doubleBorderElStr)
 		} else {
 			themeStylesheet = pruneThemeCSSWithClasses(themeStylesheet, classes, backgroundStr, doubleBorderElStr)
 		}
-		writeThemeStyle(upperBuf, themeStylesheet)
+		styleStart = writeDiagramCSS(upperBuf, diagramHash, bufStr, diagram.FontFamily, diagram.MonoFontFamily,
+			diagram.GetCorpus()+markdown.generatedCorpus(), corpora, classes, themeStylesheet, compact)
 
-		if sketch {
+		if sketch && !compact {
 			writeSketchPatterns(upperBuf, diagramHash)
 		}
 	}
 
 	patternDefs := ""
+	usedPatterns := usedFillPatterns(bufStr, diagramHash, classes)
 	for _, pattern := range d2ast.FillPatterns {
-		if strings.Contains(bufStr, fmt.Sprintf("%s-overlay", pattern)) || strings.EqualFold(diagram.Root.FillPattern, pattern) {
+		if usedPatterns[pattern] || strings.EqualFold(diagram.Root.FillPattern, pattern) {
 			if patternDefs == "" {
-				fmt.Fprint(upperBuf, `<style type="text/css"><![CDATA[`)
+				if !compact {
+					upperBuf.WriteString(legacyStyleOpen)
+				} else if opts.MasterID != "" {
+					// A standalone frame supplies its own pattern rules.
+					upperBuf.WriteString("<style>")
+					styleStart = upperBuf.Len()
+				}
 			}
 			switch pattern {
 			case "dots":
@@ -3313,15 +2709,26 @@ func renderValidated(diagram *d2target.Diagram, opts *RenderOpts) ([]byte, error
 			case "paper":
 				patternDefs += fmt.Sprintf(patternassets.PaperSVG(), diagramHash)
 			}
-			fmt.Fprintf(upperBuf, `
+			if compact {
+				fmt.Fprintf(upperBuf, ".%s-overlay{fill:url(#%s-%s);mix-blend-mode:multiply}", pattern, pattern, diagramHash)
+			} else {
+				fmt.Fprintf(upperBuf, `
 .%s-overlay {
 	fill: url(#%s-%s);
 	mix-blend-mode: multiply;
 }`, pattern, pattern, diagramHash)
+			}
 		}
 	}
+	if compact && styleStart != 0 {
+		closeStyle(upperBuf, styleStart)
+	} else if patternDefs != "" {
+		upperBuf.WriteString(legacyStyleClose)
+	}
+	if compact && sketch && opts.MasterID == "" {
+		writeSketchPatterns(upperBuf, diagramHash)
+	}
 	if patternDefs != "" {
-		fmt.Fprint(upperBuf, `]]></style>`)
 		fmt.Fprint(upperBuf, "<defs>")
 		fmt.Fprint(upperBuf, patternDefs)
 		fmt.Fprint(upperBuf, "</defs>")
@@ -3343,16 +2750,18 @@ func renderValidated(diagram *d2target.Diagram, opts *RenderOpts) ([]byte, error
 	tag := "g"
 	// Many things change when this is rendering for animation
 	if opts.MasterID == "" {
-		dataD2Version := ""
-		if opts.OmitVersion == nil || !*opts.OmitVersion {
-			dataD2Version = fmt.Sprintf(`data-d2-version="%s"`, version.Version)
+		xlink := ""
+		// Links and pattern definitions can each introduce an XLink attribute.
+		// Animated frames get their namespace from the animation wrapper.
+		if !UsesDefaultStylesheet() || strings.Contains(bufStr, "xlink:") || bytes.Contains(upperBuf.Bytes(), []byte("xlink:")) {
+			xlink = ` xmlns:xlink="http://www.w3.org/1999/xlink"`
 		}
-		fitToScreenWrapperOpening = fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" %s preserveAspectRatio="%s meet" viewBox="0 0 %d %d"%s>`,
-			dataD2Version,
-			alignment,
-			w, h,
-			dimensions,
-		)
+		versionAttr := ""
+		if opts.OmitVersion == nil || !*opts.OmitVersion {
+			versionAttr = ` data-d2-version="` + svg.EscapeAttribute(version.Version) + `"`
+		}
+		fitToScreenWrapperOpening = `<svg xmlns="http://www.w3.org/2000/svg"` + xlink + versionAttr +
+			` preserveAspectRatio="` + alignment + ` meet" viewBox="0 0 ` + strconv.Itoa(w) + " " + strconv.Itoa(h) + `"` + dimensions + ">"
 		if opts.NoXMLTag == nil || !*opts.NoXMLTag {
 			xmlTag = `<?xml version="1.0" encoding="utf-8"?>`
 		}
@@ -3370,32 +2779,48 @@ func renderValidated(diagram *d2target.Diagram, opts *RenderOpts) ([]byte, error
 		doubleBorderElStr,
 		backgroundStr,
 		upperBuf.String(),
-		buf.String(),
+		bufStr,
 		tag,
 		fitToScreenWrapperClosing,
 	)
-	return []byte(docRendered), nil
+	return svgposter.Images(ctx, []byte(docRendered), 512<<20)
 }
 
 // WriteAnimationStyles embeds the font faces and theme rules used by a complete
 // animation. Source includes the shared definitions and all rendered frames.
 func WriteAnimationStyles(buf *bytes.Buffer, diagramHash, source string, diagram *d2target.Diagram, opts RenderOpts) error {
+	return WriteAnimationStylesWithTransitions(buf, diagramHash, source, diagram, opts, nil)
+}
+
+// WriteAnimationStylesWithTransitions adds the animation clock's CSS to the
+// generated stylesheet. Custom base styles retain their own stylesheet so CSS
+// imports and namespace declarations stay in their original positions.
+func WriteAnimationStylesWithTransitions(buf *bytes.Buffer, diagramHash, source string, diagram *d2target.Diagram, opts RenderOpts, transitions []byte) error {
 	stylesheet, err := ThemeCSS(diagramHash, opts.ThemeID, opts.DarkThemeID, opts.ThemeOverrides, opts.DarkThemeOverrides)
 	if err != nil {
 		return err
 	}
 	corpora, classes, _ := collectFontCorporaAndClasses(source)
-	embedFonts(buf, diagramHash, source, diagram.FontFamily, diagram.MonoFontFamily, diagram.GetNestedCorpus(), corpora)
-	if UsesDefaultStylesheet() {
+	compact := UsesDefaultStylesheet()
+	if compact {
 		if classes == nil {
 			stylesheet = pruneThemeCSS(stylesheet, source)
 		} else {
 			stylesheet = pruneThemeCSSWithClasses(stylesheet, classes)
 		}
 	}
-	writeThemeStyle(buf, stylesheet)
+	start := writeDiagramCSS(buf, diagramHash, source, diagram.FontFamily, diagram.MonoFontFamily, diagram.GetNestedCorpus(), corpora, classes, stylesheet, compact)
+	if compact {
+		buf.Write(transitions)
+		closeStyle(buf, start)
+	}
 	if opts.Sketch != nil && *opts.Sketch {
 		writeSketchPatterns(buf, diagramHash)
+	}
+	if !compact && transitions != nil {
+		buf.WriteString(legacyStyleOpen)
+		writeCDATA(buf, string(transitions))
+		buf.WriteString(legacyStyleClose)
 	}
 	return nil
 }
@@ -3408,8 +2833,30 @@ func writeSketchPatterns(buf *bytes.Buffer, diagramHash string) {
 	}
 }
 
-func writeThemeStyle(buf *bytes.Buffer, stylesheet string) {
-	fmt.Fprintf(buf, `<style type="text/css"><![CDATA[%s%s]]></style>`, BaseStylesheet, stylesheet)
+// writeDiagramCSS leaves the compact stylesheet open for pattern or animation
+// rules. Custom styles keep the original font and theme elements and ordering.
+func writeDiagramCSS(buf *bytes.Buffer, hash, source string, fontFamily, monoFamily *d2fonts.FontFamily, corpus string, corpora fontCorpora, classes map[string]bool, theme string, compact bool) int {
+	if !compact {
+		embedFonts(buf, hash, source, fontFamily, monoFamily, corpus, corpora)
+		buf.WriteString(legacyStyleOpen)
+		writeCDATA(buf, BaseStylesheet)
+		writeCDATA(buf, theme)
+		buf.WriteString(legacyStyleClose)
+		return 0
+	}
+
+	buf.WriteString("<style>")
+	start := buf.Len()
+	writeFontCSS(buf, hash, source, fontFamily, monoFamily, corpus, corpora, true)
+	// Unknown classes (e.g. scripted SVG or external references) can introduce
+	// a blend at runtime, including a user-defined D2 class with that name.
+	if classes == nil || classes["blend"] {
+		buf.WriteString(compactBaseStylesheet)
+	} else {
+		buf.WriteString(baseWithoutBlend)
+	}
+	buf.WriteString(compactCSS(theme))
+	return start
 }
 
 func ThemeCSS(diagramHash string, themeID *int64, darkThemeID *int64, overrides, darkOverrides *d2target.ThemeOverrides) (stylesheet string, err error) {
@@ -3688,11 +3135,12 @@ func fontToFamily(fontFamily string) *d2fonts.FontFamily {
 	return &ff
 }
 
-func hash(s string) string {
+func hash(s string, base int) string {
 	const secret = "lalalas"
 	h := fnv.New32a()
-	h.Write([]byte(fmt.Sprintf("%s%s", s, secret)))
-	return fmt.Sprint(h.Sum32())
+	h.Write([]byte(s))
+	h.Write([]byte(secret))
+	return strconv.FormatUint(uint64(h.Sum32()), base)
 }
 
 func RenderMultiboard(diagram *d2target.Diagram, opts *RenderOpts) ([][]byte, error) {
@@ -3730,7 +3178,7 @@ func renderMultiboard(diagram *d2target.Diagram, opts *RenderOpts) ([][]byte, er
 		if err := validateRenderLinks(diagram); err != nil {
 			return boards, err
 		}
-		out, err := renderValidated(diagram, opts)
+		out, err := renderValidated(context.Background(), diagram, opts)
 		if err != nil {
 			return boards, err
 		}

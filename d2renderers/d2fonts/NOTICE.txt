@@ -3,6 +3,14 @@ are licensed under the SIL Open Font License 1.1.
 
 Attribution and license: http://scripts.sil.org/OFL
 
+D2 Appendix Regular and Bold are subsets of Source Sans Pro designed for SVG
+footnotes and their marker numbers. Copyright 2010–2018 Adobe Systems
+Incorporated, with Reserved Font Name “Source”. The subsets are licensed under
+the SIL Open Font License 1.1 (SourceSansPro-OFL.txt). To regenerate them from
+the bundled originals, run gen_appendix_faces.py with FontTools 4.69.1 and
+Brotli 1.2.1. The renderer embeds the WOFF2 files in encoded/. Their decoded
+TTFs in testdata/ are used by the Go shaping test.
+
 Noto Color Emoji version 2.051
 Upstream license copyright: Copyright 2013 Google LLC
 Font metadata copyright: Copyright 2022 Google Inc.
@@ -18,10 +26,12 @@ directory. The OFL expressly excludes documents created with the font from its
 font-licensing requirements.
 
 The embedded stream was generated deterministically with
-github.com/andybalholm/brotli v1.2.2 at quality 11 and LGWin 22. The decoded
-and compressed size and SHA-256 checks above authenticate both
-representations. From the repository root, the following program and commands
-fetch the pinned source and reproduce the embedded stream byte for byte:
+github.com/andybalholm/brotli v1.2.2 at quality 11 and LGWin 22;
+github.com/d2lang/brotli, the trimmed fork of it that D2 now depends on,
+produces the same bytes. The decoded and compressed size and SHA-256 checks
+above authenticate both representations. From the repository root, the
+following program and commands fetch the pinned source and reproduce the
+embedded stream byte for byte:
 
     tmpdir="$(mktemp -d)"
     curl -fsSL https://raw.githubusercontent.com/googlefonts/noto-emoji/8998f5dd683424a73e2314a8c1f1e359c19e8742/fonts/Noto-COLRv1.ttf -o "$tmpdir/Noto-COLRv1.ttf"
@@ -33,7 +43,7 @@ fetch the pinned source and reproduce the embedded stream byte for byte:
         "bytes"
         "os"
 
-        "github.com/andybalholm/brotli"
+        "github.com/d2lang/brotli"
     )
 
     func main() {

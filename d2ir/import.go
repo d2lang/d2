@@ -3,6 +3,7 @@ package d2ir
 import (
 	"errors"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/d2lang/d2/d2ast"
@@ -79,13 +80,91 @@ func formatCyclicChain(cyclicChain []string) string {
 // Returns either *Map or *Field.
 func (c *compiler) _import(imp *d2ast.Import, importer Node) (Node, bool) {
 	_, fieldImport := importer.(*Field)
-	return c.__import(imp, importTemplateSafeAt(importer), fieldImport)
+	i := len(c.filterImports)
+	c.filterImports = append(c.filterImports, filterImport{site: importer, source: imp})
+	node, ok := c.__import(imp, importTemplateSafeAt(importer), fieldImport)
+	if ok && NodeBoardKind(importer) != "" {
+		switch src := node.(type) {
+		case *Map:
+			markImportedPlaybackRoot(src)
+		case *Field:
+			// Board selections retain their file ancestry. A detached, cached
+			// data field is not a board, even if its contents resemble one.
+			if src.Parent() != nil && NodeBoardKind(src) != "" {
+				markImportedPlaybackRoot(RootMap(ParentMap(src)))
+			}
+		}
+	}
+	errors := c.filterImports[i].errors
+	c.filterImports = c.filterImports[:i]
+	if !ok || len(errors) == 0 {
+		return node, ok
+	}
+	selected := importFilterPath(node)
+	destination := importFilterPath(importer)
+	reported := make(map[d2ast.Error]struct{})
+	for _, e := range errors {
+		// An error on a selected field or one of its ancestors/descendants
+		// can affect the result. A sibling export's filters cannot.
+		n := min(len(selected), len(e.path))
+		if !sameFilterPath(selected[:n], e.path[:n]) {
+			continue
+		}
+		if i > 0 {
+			// Keep the candidate's path below the attachment. An importing
+			// file may select a narrower export from this module in turn.
+			e.path = append(slices.Clip(destination), e.path[n:]...)
+			parent := &c.filterImports[i-1]
+			parent.errors = append(parent.errors, e)
+		} else if _, seen := reported[e.err]; !seen {
+			c.err.Errors = append(c.err.Errors, e.err)
+			reported[e.err] = struct{}{}
+		}
+	}
+	return node, ok
+}
+
+type filterImportError struct {
+	path []d2ast.String
+	err  d2ast.Error
+}
+
+// Use the effective field names so a path survives an import overlay or copy.
+// An edge belongs to its containing export, but cannot be selected by name.
+func importFilterPath(n Node) (path []d2ast.String) {
+	for ; n != nil; n = n.Parent() {
+		switch n := n.(type) {
+		case *Field:
+			if !n.Root() {
+				path = append(path, n.Name)
+			}
+		case *Edge:
+			path = append(path, nil)
+		}
+	}
+	slices.Reverse(path)
+	return path
+}
+
+func sameFilterPath(a, b []d2ast.String) bool {
+	return slices.EqualFunc(a, b, func(x, y d2ast.String) bool {
+		return x == y || (x != nil && y != nil && makeFieldIndexKey(x) == makeFieldIndexKey(y))
+	})
+}
+
+func (c *compiler) reportFilterImportError(site Node, err d2ast.Error) {
+	if len(c.filterImports) == 0 {
+		c.err.Errors = append(c.err.Errors, err)
+		return
+	}
+	frame := &c.filterImports[len(c.filterImports)-1]
+	frame.errors = append(frame.errors, filterImportError{importFilterPath(site), err})
 }
 
 func (c *compiler) selectImport(ir *Map, imp *d2ast.Import) (Node, bool) {
 	nilScopeMap(ir)
 	if ida := imp.IDA(); len(ida) > 0 {
-		f := ir.getFieldIndexed(ida...)
+		f := ir.getFieldIndexedMode(ida, true)
 		if f == nil {
 			c.errorf(imp, "import key %q doesn't exist inside import", ida)
 			return nil, false
@@ -117,7 +196,7 @@ func (c *compiler) __import(imp *d2ast.Import, templateSafe, fieldImport bool) (
 		if template := c.importTemplates[impPath]; template != nil {
 			c.seenImports[impPath] = struct{}{}
 			if ida := imp.IDA(); fieldImport && !imp.Spread && len(ida) > 0 && template.canSelect() {
-				selected := template.ir.getFieldIndexed(ida...)
+				selected := template.ir.getFieldIndexedMode(ida, true)
 				if selected == nil {
 					c.errorf(imp, "import key %q doesn't exist inside import", ida)
 					return nil, false
@@ -142,6 +221,7 @@ func (c *compiler) __import(imp *d2ast.Import, templateSafe, fieldImport bool) (
 	}
 
 	errCount := len(c.err.Errors)
+	filterReads := c.filterReads
 	ast, openErr, ok := c.loadImportAST(impPath, imp, c.err)
 	if !ok {
 		if openErr != nil {
@@ -171,7 +251,8 @@ func (c *compiler) __import(imp *d2ast.Import, templateSafe, fieldImport bool) (
 	}
 
 	c.seenImports[impPath] = struct{}{}
-	if cacheable && len(c.err.Errors) == errCount {
+	// A variable-dependent filter may have read a binding supplied by the caller.
+	if cacheable && len(c.err.Errors) == errCount && filterReads == c.filterReads {
 		if !c.reserveVariableCopy(imp, ir) {
 			return nil, false
 		}

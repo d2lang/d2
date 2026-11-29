@@ -59,7 +59,7 @@
       "type": "rectangle",
       "sequenceRole": "repeat",
       "pos": {
-        "x": 398,
+        "x": 414,
         "y": 330
       },
       "width": 100,
@@ -102,7 +102,7 @@
       "type": "rectangle",
       "sequenceRole": "repeat",
       "pos": {
-        "x": 558,
+        "x": 574,
         "y": 330
       },
       "width": 100,
@@ -232,7 +232,7 @@
         "x": 374,
         "y": 0
       },
-      "width": 308,
+      "width": 340,
       "height": 420,
       "opacity": 1,
       "strokeDash": 0,
@@ -272,16 +272,16 @@
       "type": "rectangle",
       "sequenceRole": "group",
       "pos": {
-        "x": 432,
+        "x": 398,
         "y": 198
       },
-      "width": 192,
+      "width": 292,
       "height": 84,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 0,
       "borderRadius": 0,
-      "fill": "N5",
+      "fill": "N6",
       "stroke": "B1",
       "animated": false,
       "shadow": false,
@@ -292,7 +292,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -306,7 +306,7 @@
       "underline": false,
       "labelWidth": 40,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "N6",
       "labelPosition": "INSIDE_TOP_LEFT",
       "zIndex": 2,
       "level": 2
@@ -316,7 +316,7 @@
       "type": "rectangle",
       "sequenceRole": "actor",
       "pos": {
-        "x": 398,
+        "x": 414,
         "y": 84
       },
       "width": 100,
@@ -359,7 +359,7 @@
       "type": "rectangle",
       "sequenceRole": "actor",
       "pos": {
-        "x": 558,
+        "x": 574,
         "y": 84
       },
       "width": 100,
@@ -465,11 +465,11 @@
       "link": "",
       "route": [
         {
-          "x": 448,
+          "x": 464,
           "y": 255.5
         },
         {
-          "x": 608,
+          "x": 624,
           "y": 255.5
         }
       ],
@@ -631,18 +631,18 @@
       "link": "",
       "route": [
         {
-          "x": 448,
+          "x": 464,
           "y": 150
         },
         {
-          "x": 448,
+          "x": 464,
           "y": 330
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(modern.y -- )[0]",
@@ -671,18 +671,18 @@
       "link": "",
       "route": [
         {
-          "x": 608,
+          "x": 624,
           "y": 150
         },
         {
-          "x": 608,
+          "x": 624,
           "y": 330
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {

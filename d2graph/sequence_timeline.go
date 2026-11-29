@@ -4,12 +4,13 @@ import (
 	"slices"
 
 	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/lib/xsort"
 )
 
 // SequenceChildren returns a participant or group's children in authored order.
 func (o *Object) SequenceChildren() []*Object {
 	children := slices.Clone(o.ChildrenArray)
-	slices.SortStableFunc(children, func(a, b *Object) int {
+	xsort.StableFunc(children, func(a, b *Object) int {
 		return slices.Compare(a.SequenceOrder, b.SequenceOrder)
 	})
 	return children
@@ -87,6 +88,6 @@ func SequenceTimeline(edges []*Edge, events, spans, frames []*Object) []Sequence
 			addObject(f, nil)
 		}
 	}
-	slices.SortStableFunc(items, func(a, b SequenceItem) int { return slices.Compare(a.Order, b.Order) })
+	xsort.StableFunc(items, func(a, b SequenceItem) int { return slices.Compare(a.Order, b.Order) })
 	return items
 }

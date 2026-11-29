@@ -1,6 +1,7 @@
 package d2ir_test
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2ir"
 	"github.com/d2lang/d2/d2parser"
+	"github.com/d2lang/d2/d2target"
 )
 
 func compileTween(t *testing.T, source string, opts d2ir.CompileOptions) (*d2ir.Map, error) {
@@ -72,18 +74,135 @@ steps: {
 			continue
 		}
 
-		if step.TweenDurationMS != 4000 || len(step.TweenFrames) != 100 {
-			t.Fatalf("timeline %d ms, %d frames", step.TweenDurationMS, len(step.TweenFrames))
+		frames := step.TweenFrames
+		if step.TweenDurationMS != 4000 || len(frames) != 240 {
+			t.Fatalf("timeline %d ms, %d frames", step.TweenDurationMS, len(frames))
 		}
-		first, quarter := step.TweenFrames[0], step.TweenFrames[25]
+		first, quarter, mid := frames[0], frames[len(frames)/4], frames[len(frames)/2]
 		if tweenText(t, first, "bar") != "65%" || tweenText(t, quarter, "bar") != "49%" ||
-			tweenText(t, quarter, "bar", "style", "fill") != "linear-gradient(to right, seagreen 49%, transparent 49%)" ||
-			tweenText(t, quarter, "counter") != "load 0.25" || tweenText(t, step.TweenFrames[50], "counter") != "load 0.50" {
+			tweenText(t, quarter, "bar", "style", "fill") != "linear-gradient(to right, seagreen 48.75%, transparent 48.75%)" ||
+			tweenText(t, quarter, "counter") != "load 0.25" || tweenText(t, mid, "counter") != "load 0.50" {
 			t.Fatalf("interpolated %q, %q, %q", tweenText(t, quarter, "bar"), tweenText(t, quarter, "bar", "style", "fill"), tweenText(t, quarter, "counter"))
 		}
 		refill := tweenField(m, "steps", "refill").Map()
 		if tweenText(t, refill.TweenFrames[0], "bar") != "0%" {
 			t.Fatal("refill should start at the preceding step's endpoint")
+		}
+	}
+}
+
+func TestTweenLabelCrossingZero(t *testing.T) {
+	const source = `
+vars: {n: -3; pct: -0.3%}
+x: "${n}, ${pct}"
+steps: {up: {vars: {n: 3; pct: 0.3%}}}
+`
+	m, err := compileTween(t, source, d2ir.CompileOptions{AnimateTweens: go2.Pointer(true), AnimateDuration: go2.Pointer(int64(1000))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	frames := tweenField(m, "steps", "up").Map().TweenFrames
+	for percent, want := range map[int]string{40: "-1, -0.1%", 44: "0, 0.0%", 50: "0, 0.0%", 52: "0, 0.0%", 60: "1, 0.1%"} {
+		i := len(frames) * percent / 100
+		if got := tweenText(t, frames[i], "x"); got != want {
+			t.Errorf("frame %d label = %q, want %q", i, got, want)
+		}
+	}
+}
+
+func TestTweenContainerVariables(t *testing.T) {
+	const source = `
+vars: {p: 10}
+panel: {
+  vArS."p": 0
+  meter: ${P}
+  child: {vars.p: 20; meter: ${p}}
+  steps: {vars.p: 30; meter: ${p}}
+}
+other: {meter: ${p}}
+steps: {
+  next: {
+    panel.vars.p: 4
+    panel.child.VARS.P: 24
+    panel.steps.vars.p: 34
+    other.vars.p: 14
+    steps.further: {panel.vars.p: 8}
+  }
+}
+`
+	m, err := compileTween(t, source, d2ir.CompileOptions{AnimateTweens: go2.Pointer(true), AnimateDuration: go2.Pointer(int64(32))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := tweenField(m, "steps", "next").Map()
+	if len(step.TweenFrames) != 2 {
+		t.Fatalf("got %d frames", len(step.TweenFrames))
+	}
+	for _, tc := range []struct {
+		path            []string
+		start, mid, end string
+	}{
+		{[]string{"panel", "meter"}, "0", "2", "4"},
+		{[]string{"panel", "child", "meter"}, "20", "22", "24"},
+		{[]string{"panel", "steps", "meter"}, "30", "32", "34"},
+		{[]string{"other", "meter"}, "10", "12", "14"},
+	} {
+		for i, frame := range []*d2ir.Map{step.TweenFrames[0], step.TweenFrames[1], step} {
+			want := []string{tc.start, tc.mid, tc.end}[i]
+			if got := tweenText(t, frame, tc.path...); got != want {
+				t.Errorf("frame %d %v = %q, want %q", i, tc.path, got, want)
+			}
+		}
+	}
+	nested := tweenField(step, "steps", "further").Map()
+	if len(nested.TweenFrames) != 2 || tweenText(t, nested.TweenFrames[1], "panel", "meter") != "6" {
+		t.Fatalf("nested step did not interpolate from its parent")
+	}
+}
+
+func TestTweenContainerVariablesWithoutBoardVariables(t *testing.T) {
+	m, err := compileTween(t, `panel: {vars.p: 0; meter: ${p}; note: |md ${p} | }
+steps: {next: {panel.vars.p: 4}}`, d2ir.CompileOptions{AnimateTweens: go2.Pointer(true), AnimateDuration: go2.Pointer(int64(32))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := tweenField(m, "steps", "next").Map()
+	if len(step.TweenFrames) != 2 {
+		t.Fatalf("got %d frames", len(step.TweenFrames))
+	}
+	for _, name := range []string{"meter", "note"} {
+		if got := tweenText(t, step.TweenFrames[1], "panel", name); got != "2" {
+			t.Errorf("midpoint %s = %q, want 2", name, got)
+		}
+	}
+}
+
+func TestTweenKeywordVariables(t *testing.T) {
+	m, err := compileTween(t, `vars: {"width": 0; height: 10; "height": 20; props."style": 30}
+read: "${width}/${"width"} ${height}/${"height"} ${props.style}"
+panel: {vars."height": 40; read: "${height}/${"height"}"}
+steps: {next: {vars: {width: 4; height: 14; "height": 24; props.style: 34}; panel.vars.height: 44}}
+`, d2ir.CompileOptions{AnimateTweens: go2.Pointer(true), AnimateDuration: go2.Pointer(int64(32))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := tweenField(m, "steps", "next").Map()
+	if len(step.TweenFrames) != 2 {
+		t.Fatalf("got %d frames", len(step.TweenFrames))
+	}
+	for i, tc := range []struct {
+		frame       *d2ir.Map
+		want, local string
+	}{
+		{step.TweenFrames[0], "0/0 10/20 30", "10/40"},
+		{step.TweenFrames[1], "2/0 12/22 32", "27/40"},
+		{step, "4/0 14/24 34", "44/40"},
+	} {
+		if got := tweenText(t, tc.frame, "read"); got != tc.want {
+			t.Errorf("frame %d = %q, want %q", i, got, tc.want)
+		}
+		if got := tweenText(t, tc.frame, "panel", "read"); got != tc.local {
+			t.Errorf("local frame %d = %q, want %q", i, got, tc.local)
 		}
 	}
 }
@@ -100,7 +219,7 @@ classes: {display: {style.opacity: ${level}}}
 steps: {drain: {vars: {level: 0.00}; steps: {next: {done}}}}
 `)}},
 	}
-	m, err := compileTween(t, `vars: {units: watts; d2-config: {animate-duration: 80ms}}
+	m, err := compileTween(t, `vars: {units: watts; d2-config: {animate-duration: 32ms}}
 layers: {
   panel: {vars: {level: 1}; ...@widget}
 }`, opts)
@@ -119,7 +238,7 @@ layers: {
 
 func TestTweenEligibleVariables(t *testing.T) {
 	m, err := compileTween(t, `vars: {
-  d2-config: {animate-interval: 1s; animate-duration: 80ms}
+  d2-config: {animate-interval: 1s; animate-duration: 32ms}
   a: 1
   b: old
   c: 1
@@ -135,6 +254,45 @@ steps: {change: {vars: {a: 1%; b: new; c: null; d: 5; group.tween: 4}}}
 	if len(step.TweenFrames) != 2 || tweenText(t, step.TweenFrames[1], "meter") != "2 new" ||
 		tweenText(t, step.TweenFrames[0], "vars", "a") != "1%" || tweenText(t, step.TweenFrames[0], "vars", "d") != "5" {
 		t.Fatal("only compatible, existing scalar variables should interpolate")
+	}
+}
+
+func TestTweenSharesSamplesAcrossLargeTours(t *testing.T) {
+	const steps = 69
+	// At 60 fps, these one-paint steps would request 16,560 frames. The
+	// diagram also has three authored boards without IR motion.
+	var src strings.Builder
+	src.WriteString("vars: {d2-config: {animate-duration: 4s; animate-interval: 5s}}\na.style.fill: black\nlayers: {static: {b}}\nsteps: {\n")
+	colors := []string{"black", "white"}
+	for i := range steps {
+		fmt.Fprintf(&src, "s%d: {a.style.fill: %s}\n", i, colors[(i+1)%2])
+	}
+	src.WriteString("hold: {}\n}")
+
+	root, err := compileTween(t, src.String(), d2ir.CompileOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Leave room for the authored boards and a possible later structural
+	// transition or annotation on each non-root board without a paint tween.
+	available := d2target.MaxRenderTargetBoards - (steps + 3) - 2
+	total := 0
+	for i := range steps {
+		step := tweenField(root, "steps", fmt.Sprintf("s%d", i)).Map()
+		n := len(step.TweenFrames)
+		if n < available/steps || n > (available+steps-1)/steps || step.TweenDurationMS != 4000 {
+			t.Fatalf("step %d has %d samples over %d ms", i, n, step.TweenDurationMS)
+		}
+		if first := tweenText(t, step.TweenFrames[0], "a", "style", "fill"); first != colors[i%2] {
+			t.Fatalf("step %d starts with %q", i, first)
+		}
+		if end := tweenText(t, step, "a", "style", "fill"); end != colors[(i+1)%2] {
+			t.Fatalf("step %d ends with %q", i, end)
+		}
+		total += n
+	}
+	if total != available || len(tweenField(root, "steps", "hold").Map().TweenFrames) != 0 {
+		t.Fatalf("tour used %d paint samples from a budget of %d", total, available)
 	}
 }
 
@@ -161,7 +319,8 @@ func TestTweenSampleBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mid := tweenField(m, "steps", "drain").Map().TweenFrames[50]
+	frames := tweenField(m, "steps", "drain").Map().TweenFrames
+	mid := frames[len(frames)/2]
 	if !mid.Root() || tweenText(t, mid, "backup") != "Battery level 32%" {
 		t.Fatal("expected an independent sampled board with a rounded numeric label")
 	}
@@ -172,7 +331,7 @@ func TestTweenSampleBudget(t *testing.T) {
 }
 
 func TestTweenDecimalPrecisionBound(t *testing.T) {
-	m, err := compileTween(t, `vars: {d2-config: {animate-duration: 80ms}; p: 0e-2147483647%}
+	m, err := compileTween(t, `vars: {d2-config: {animate-duration: 32ms}; p: 0e-2147483647%}
 meter: ${p}
 steps: {up: {vars: {p: 1%}}}`, d2ir.CompileOptions{AnimateTweens: go2.Pointer(true)})
 	if err != nil {
@@ -201,7 +360,7 @@ func TestTweenDurationPrecedenceAndScope(t *testing.T) {
 		duration int
 	}{
 		{"source", d2ir.CompileOptions{}, 160},
-		{"override", d2ir.CompileOptions{AnimateDuration: go2.Pointer(int64(80))}, 80},
+		{"override", d2ir.CompileOptions{AnimateDuration: go2.Pointer(int64(32))}, 32},
 		{"override-zero", d2ir.CompileOptions{AnimateDuration: go2.Pointer(int64(0))}, 0},
 		{"explicit-static", d2ir.CompileOptions{AnimateTweens: go2.Pointer(false)}, 0},
 	} {
@@ -211,7 +370,7 @@ func TestTweenDurationPrecedenceAndScope(t *testing.T) {
 				t.Fatal(err)
 			}
 			step := tweenField(m, "steps", "load").Map()
-			if step.TweenDurationMS != tc.duration || len(step.TweenFrames) != tc.duration/40 {
+			if step.TweenDurationMS != tc.duration || len(step.TweenFrames) != d2target.TweenFrameCount(tc.duration) {
 				t.Fatalf("got %d frames, %d ms", len(step.TweenFrames), step.TweenDurationMS)
 			}
 			if tc.duration > 0 && tweenText(t, step.TweenFrames[len(step.TweenFrames)/2], "meter") != "Progress 50" {
@@ -236,9 +395,21 @@ func TestTweenDurationPrecedenceAndScope(t *testing.T) {
 	}
 }
 
+func TestAnimateIntervalScope(t *testing.T) {
+	for _, board := range []string{"steps", "scenarios", "layers"} {
+		for _, root := range []string{"", "vars.d2-config.animate-interval: 1s\n"} {
+			src := root + board + ".one.vars.d2-config.animate-interval: 3s"
+			_, err := compileTween(t, src, d2ir.CompileOptions{})
+			if err == nil || !strings.Contains(err.Error(), `"animate-interval" can only be set in the diagram's root vars.d2-config`) {
+				t.Errorf("%s: expected a root-only interval error, got %v", src, err)
+			}
+		}
+	}
+}
+
 func TestTweenImportedConfig(t *testing.T) {
 	opts := d2ir.CompileOptions{FS: fstest.MapFS{
-		"config.d2": {Data: []byte(`vars: {ms: 80ms; d2-config: {animate-interval: 1s; animate-duration: ${ms}}}`)},
+		"config.d2": {Data: []byte(`vars: {ms: 32ms; d2-config: {animate-interval: 1s; animate-duration: ${ms}}}`)},
 	}}
 	m, err := compileTween(t, `...@config
 vars: {p: 2}
@@ -267,7 +438,7 @@ layers: {panel: {
   }}
 }}`)},
 	}}
-	m, err := compileTween(t, `vars: {d2-config: {animate-interval: 1s; animate-duration: 80ms}}
+	m, err := compileTween(t, `vars: {d2-config: {animate-interval: 1s; animate-duration: 32ms}}
 layers: {sensor: @module.layers.panel}`, opts)
 	if err != nil {
 		t.Fatal(err)
@@ -295,9 +466,81 @@ layers: {sensor: @module.layers.panel}`, opts)
 
 }
 
+func TestTweenForwardVariableInSelectedImport(t *testing.T) {
+	const module = `layers: {panel: {
+  anchor
+  vars.p: 0
+  steps: {load: {
+    vars.p: 4
+    plain: "${p} ${url}"
+    markdown: |md [${p}](${url}) |
+  }}
+}}
+vars: {url: "https://example.com/${path}"; path: runbook}`
+	for _, group := range []string{"steps", "scenarios"} {
+		t.Run(group, func(t *testing.T) {
+			opts := d2ir.CompileOptions{FS: fstest.MapFS{"module.d2": {Data: []byte(strings.Replace(module, "steps:", group+":", 1))}}}
+			m, err := compileTween(t, `vars: {url: wrong; d2-config: {animate-interval: 1s; animate-duration: 32ms}}
+layers: {sensor: @module.layers.panel}`, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			step := tweenField(m, "layers", "sensor", group, "load").Map()
+			if len(step.TweenFrames) != 2 {
+				t.Fatalf("got %d frames", len(step.TweenFrames))
+			}
+			mid := step.TweenFrames[1]
+			if got := tweenText(t, mid, "plain"); got != "2 https://example.com/runbook" {
+				t.Errorf("plain midpoint = %q", got)
+			}
+			if got := tweenText(t, mid, "markdown"); got != "[2](https://example.com/runbook)" {
+				t.Errorf("Markdown midpoint = %q", got)
+			}
+		})
+	}
+}
+
+func TestTweenImportedMarkdownResolvesStepScope(t *testing.T) {
+	opts := d2ir.CompileOptions{FS: fstest.MapFS{
+		"module.d2": {Data: []byte(`vars: {p: 99; unit: watts; formula: '${p}'; empty: ""}
+layers: {panel: {
+  vars: {p: 0}
+  steps: {load: {
+    vars: {p: 4}
+    plain: "${p}/${unit}/${formula}/${empty}"
+    markdown: |md
+      ${p}/${unit}/${formula}/${empty}
+    |
+    group: {vars: {unit: kW}; note: |md ${p} ${unit} |}
+  }}
+}}`)},
+	}}
+	m, err := compileTween(t, `vars: {unit: volts; formula: other; empty: wrong; d2-config: {animate-interval: 1s; animate-duration: 32ms}}
+layers: {sensor: @module.layers.panel}`, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := tweenField(m, "layers", "sensor", "steps", "load").Map()
+	if len(step.TweenFrames) != 2 {
+		t.Fatalf("got %d frames", len(step.TweenFrames))
+	}
+	for _, tc := range []struct {
+		board *d2ir.Map
+		value string
+	}{{step.TweenFrames[0], "0"}, {step.TweenFrames[1], "2"}, {step, "4"}} {
+		want := tc.value + "/watts/${p}/"
+		if plain, md := tweenText(t, tc.board, "plain"), tweenText(t, tc.board, "markdown"); plain != want || md != want {
+			t.Errorf("plain %q, Markdown %q, want %q", plain, md, want)
+		}
+		if got := tweenText(t, tc.board, "group", "note"); got != tc.value+" kW" {
+			t.Errorf("nested Markdown is %q, want %q", got, tc.value+" kW")
+		}
+	}
+}
+
 func TestTweenColorVariables(t *testing.T) {
 	const src = `vars: {
-  d2-config: {animate-duration: 160ms; animate-interval: 1s}
+  d2-config: {animate-duration: 64ms; animate-interval: 1s}
   palette: {signal: BlUe}
   accent: ${palette.signal}
 }
@@ -363,5 +606,180 @@ steps: {change: {vars: {paint: "` + pair[1] + `"}}}`
 				t.Fatal("expected a discrete change to the authored endpoint")
 			}
 		})
+	}
+}
+
+func TestTweenTemplateDeclarationScope(t *testing.T) {
+	const source = `
+vars.global: 10
+vars.card: {
+  vars.progress: 0
+  meter: "${progress} of ${global}"
+  note: |md ${progress} of ${global} |
+}
+panel: ${card}
+inline: {vars.progress: 0; meter: ${progress}}
+steps.next: {panel.vars.progress: 4; panel.vars.global: 100; inline.vars.progress: 4; vars.global: 14}
+`
+	m, err := compileTween(t, source, d2ir.CompileOptions{AnimateTweens: go2.Pointer(true), AnimateDuration: go2.Pointer(int64(32))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := tweenField(m, "steps", "next").Map()
+	if len(step.TweenFrames) != 2 {
+		t.Fatalf("got %d samples", len(step.TweenFrames))
+	}
+	for i, frame := range []*d2ir.Map{m, step.TweenFrames[0], step.TweenFrames[1], step} {
+		for _, name := range []string{"meter", "note"} {
+			want := []string{"0 of 10", "0 of 10", "0 of 12", "0 of 14"}[i]
+			if got := tweenText(t, frame, "panel", name); got != want {
+				t.Errorf("frame %d panel.%s = %q, want %q", i, name, got, want)
+			}
+		}
+		if got, want := tweenText(t, frame, "inline", "meter"), []string{"0", "0", "2", "4"}[i]; got != want {
+			t.Errorf("frame %d inline.meter = %q, want %q", i, got, want)
+		}
+	}
+}
+
+func TestTweenVariableWithMetadata(t *testing.T) {
+	const source = `
+vars.progress: 0 {unit: percent; capacity: 10}
+meter: "${progress}/${progress.capacity} ${progress.unit}"
+steps.next: {vars.progress: 4; vars.progress.capacity: 14}
+`
+	m, err := compileTween(t, source, d2ir.CompileOptions{AnimateTweens: go2.Pointer(true), AnimateDuration: go2.Pointer(int64(32))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := tweenField(m, "steps", "next").Map()
+	if len(step.TweenFrames) != 2 {
+		t.Fatalf("got %d samples", len(step.TweenFrames))
+	}
+	for i, frame := range []*d2ir.Map{step.TweenFrames[0], step.TweenFrames[1], step} {
+		if got, want := tweenText(t, frame, "meter"), []string{"0/10 percent", "2/12 percent", "4/14 percent"}[i]; got != want {
+			t.Errorf("frame %d meter = %q, want %q", i, got, want)
+		}
+	}
+}
+
+func TestTweenInheritedImportedTemplateRetainsItsValue(t *testing.T) {
+	const source = `vars.x: 1
+steps: {one: @lib.steps.one; two: {vars.n: 4; live: "${n}"}}`
+	const lib = `vars.x: 8
+steps.one: {vars: {n: 2; card: {meter: "${n} ${x}"; note: |md ${n} ${x} | }}; panel: ${card}}`
+	m, err := compileTween(t, source, d2ir.CompileOptions{FS: fstest.MapFS{"lib.d2": {Data: []byte(lib)}}, AnimateTweens: go2.Pointer(true), AnimateDuration: go2.Pointer(int64(32))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := tweenField(m, "steps", "two").Map()
+	if len(step.TweenFrames) != 2 {
+		t.Fatalf("got %d samples", len(step.TweenFrames))
+	}
+	for i, frame := range []*d2ir.Map{step.TweenFrames[0], step.TweenFrames[1], step} {
+		for _, name := range []string{"meter", "note"} {
+			if got := tweenText(t, frame, "panel", name); got != "2 8" {
+				t.Errorf("frame %d %s = %q, want 2 8", i, name, got)
+			}
+		}
+		if got, want := tweenText(t, frame, "live"), []string{"2", "3", "4"}[i]; got != want {
+			t.Errorf("frame %d live = %q, want %q", i, got, want)
+		}
+	}
+}
+
+func TestScenarioTweenComparisons(t *testing.T) {
+	const source = `vars: {
+  d2-config: {animate-interval: 1s; animate-duration: 32ms}
+  load: 20
+  report: "Load ${load}%"
+}
+meter: ${report} {style.fill: blue}
+scenarios: {
+  peak: {
+    vars.load: 80
+    meter.style.fill: red
+    overflow
+  }
+  ordinary: {}
+  quiet: {vars.load: 10}
+  same: {vars.load: 10}
+}
+steps: {later: {vars.load: 40}}
+`
+	root, err := compileTween(t, source, d2ir.CompileOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		group, name, start, midpoint, end, color string
+	}{
+		{"scenarios", "peak", "20", "50", "80", "#800080"},
+		{"scenarios", "ordinary", "80", "50", "20", "#800080"},
+		{"scenarios", "quiet", "20", "15", "10", "blue"},
+		{"steps", "later", "20", "30", "40", "blue"},
+	} {
+		b := tweenField(root, tc.group, tc.name).Map()
+		if b.TweenDurationMS != 32 || len(b.TweenFrames) != 2 {
+			t.Fatalf("%s: got %d samples covering %d ms", tc.name, len(b.TweenFrames), b.TweenDurationMS)
+		}
+		for i, sample := range []*d2ir.Map{b.TweenFrames[0], b.TweenFrames[1], b} {
+			load := []string{tc.start, tc.midpoint, tc.end}[i]
+			if got := tweenText(t, sample, "meter"); got != "Load "+load+"%" {
+				t.Errorf("%s, sample %d: got %s, want load %s", tc.name, i, got, load)
+			}
+		}
+		if got := tweenText(t, b.TweenFrames[1], "meter", "style", "fill"); got != tc.color {
+			t.Errorf("%s midpoint fill = %s, want %s", tc.name, got, tc.color)
+		}
+	}
+	if tweenField(root, "scenarios", "ordinary", "overflow") != nil || len(tweenField(root, "scenarios", "same").Map().TweenFrames) != 0 {
+		t.Fatal("independent scenarios inherited a sibling's shape or replayed its tween")
+	}
+	for _, opts := range []d2ir.CompileOptions{{AnimateTweens: new(false)}, {AnimateDuration: new(int64(0))}} {
+		static, err := compileTween(t, source, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range tweenField(static, "scenarios").Map().Fields {
+			if f.Map().TweenDurationMS != 0 || len(f.Map().TweenFrames) != 0 {
+				t.Fatalf("disabled tween on scenario %s produced samples", f.Name)
+			}
+		}
+	}
+}
+
+func TestScenarioTweenFollowsVisibleBoards(t *testing.T) {
+	const source = `vars: {d2-config: {animate-interval: 1s; animate-duration: 32ms}; n: 0}
+meter: ${n}
+layers: {unrelated: {meter: elsewhere}}
+scenarios: {
+  first: {
+    vars.n: 10
+    scenarios.inner: {vars.n: 12}
+  }
+  after-inner: {vars.n: 20}
+  empty: {meter: null}
+  after-empty: {vars.n: 30}
+}`
+	root, err := compileTween(t, source, d2ir.CompileOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"first", "after-inner", "empty"} {
+		if b := tweenField(root, "scenarios", name).Map(); len(b.TweenFrames) != 0 {
+			t.Errorf("%s should not animate across an unrelated or hidden board", name)
+		}
+	}
+	for _, tc := range []struct {
+		b   *d2ir.Map
+		mid string
+	}{
+		{tweenField(root, "scenarios", "first", "scenarios", "inner").Map(), "11"},
+		{tweenField(root, "scenarios", "after-empty").Map(), "25"},
+	} {
+		if len(tc.b.TweenFrames) != 2 || tweenText(t, tc.b.TweenFrames[1], "meter") != tc.mid {
+			t.Fatalf("expected transition through %s", tc.mid)
+		}
 	}
 }

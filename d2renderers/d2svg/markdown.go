@@ -23,6 +23,7 @@ type markdownRenderer struct {
 	monoFontFamily *d2fonts.FontFamily
 	inlineTheme    *d2themes.Theme
 	corpus         strings.Builder
+	defined        map[string]struct{}
 }
 
 func newMarkdownRenderer(fontFamily, monoFontFamily *d2fonts.FontFamily, inlineTheme *d2themes.Theme) *markdownRenderer {
@@ -38,6 +39,7 @@ func newMarkdownRenderer(fontFamily, monoFontFamily *d2fonts.FontFamily, inlineT
 		fontFamily:     fontFamily,
 		monoFontFamily: monoFontFamily,
 		inlineTheme:    inlineTheme,
+		defined:        make(map[string]struct{}),
 	}
 }
 
@@ -97,6 +99,7 @@ func (r *markdownRenderer) render(
 		out.WriteString(backgroundEl.Render())
 	}
 
+	foreground = paintInBox(&out, r.defined, foreground, 0, 0, width, height)
 	rolePaint := map[textmeasure.MarkdownColorRole]textmeasure.MarkdownSVGPaint{
 		textmeasure.MarkdownColorForeground:       r.fillPaint(foreground),
 		textmeasure.MarkdownColorForegroundStroke: r.strokePaint(foreground),
@@ -110,6 +113,7 @@ func (r *markdownRenderer) render(
 		textmeasure.MarkdownColorNeutralMuted:     r.fillPaint(color.N6),
 	}
 	out.WriteString(layout.SVG(textmeasure.MarkdownSVGOptions{
+		CompactNumbers:    UsesDefaultStylesheet(),
 		Class:             "md md-native",
 		RolePaint:         rolePaint,
 		DisableLinks:      disableLinks,

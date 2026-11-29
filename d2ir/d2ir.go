@@ -148,12 +148,19 @@ func (r *EdgeReference) DueToLazyGlob() bool   { return r.DueToLazyGlob_ }
 type Scalar struct {
 	order fieldOrder // Occurrence that supplied this primary value.
 	// binding retains a step expression for interpolation after its endpoint resolves.
-	binding *tweenBinding
-	parent  Node
-	Value   d2ast.Scalar `json:"value"`
-	// TweenOffset retains the fractional part lost when formatting an integer
-	// sample. Consumers such as stroke-width can paint it at subpixel precision.
+	binding  *tweenBinding
+	markdown *markdownBinding
+	// globPattern is shared read-only when an interpolated scalar is used as a filter.
+	globPattern *interpolatedGlobPattern
+	parent      Node
+	Value       d2ast.Scalar `json:"value"`
+	// BoardLinkSource retains the spelling before resolution against a declaration or import.
+	BoardLinkSource string `json:"-"`
+	// TweenOffset retains precision lost when formatting a numeric sample for
+	// text. Continuous paint properties can use it for the unrounded value.
 	TweenOffset float64 `json:"-"`
+	// NumericTween identifies interpolated numbers, including samples that land on an integer.
+	NumericTween bool `json:"-"`
 }
 
 func (s *Scalar) Copy(newParent Node) Node {
@@ -189,9 +196,10 @@ type Map struct {
 	Fields            []*Field `json:"fields"`
 	Edges             []*Edge  `json:"edges"`
 
-	sequenceDeletes *sequenceDeletion
-	globs           []*globContext
-	pendingSpreads  []*Field
+	sequenceDeletes   *sequenceDeletion
+	globs             []*globContext
+	edgePropertyRules *spreadEdgeRule
+	pendingSpreads    []*Field
 
 	// Fields and Edges retain source order. These indexes are derived lookup
 	// accelerators only; they never determine iteration order.
@@ -483,6 +491,7 @@ func (m *Map) Copy(newParent Node) Node {
 	}
 	tmp := *m
 	m = &tmp
+	m.edgePropertyRules = m.edgePropertyRules.fork()
 	m.fieldIndex = nil
 	m.fieldIndexSize = 0
 	m.edgeIndex = nil
@@ -525,6 +534,28 @@ func (m *Map) CopyBase(newParent Node) *Map {
 	// fields to layers, scenarios, steps at the end of the source map. Preserve
 	// that observable ordering without reporting a structural mutation: the
 	// field set is unchanged, and compile generations are for glob membership.
+	base, boards := m.baseCopyView()
+	for _, board := range boards {
+		if board != nil {
+			m.deleteEdgesForReferences(board.References, nil)
+		}
+	}
+	base.Edges = m.Edges
+	copy := base.Copy(newParent).(*Map)
+	m.Fields = append(m.Fields[:0], base.Fields...)
+	for _, board := range boards {
+		if board != nil {
+			m.Fields = append(m.Fields, board)
+		}
+	}
+	m.fieldIndex = nil
+	m.fieldIndexSize = 0
+	return copy
+}
+
+// baseCopyView selects the fields inherited by a board. Keeping the child
+// boards out of this view makes expansion accounting match the actual copy.
+func (m *Map) baseCopyView() (Map, [3]*Field) {
 	baseFields := make([]*Field, 0, len(m.Fields))
 	var layers, scenarios, steps *Field
 	for _, field := range m.Fields {
@@ -543,26 +574,17 @@ func (m *Map) CopyBase(newParent Node) *Map {
 		}
 		baseFields = append(baseFields, field)
 	}
-	for _, board := range []*Field{layers, scenarios, steps} {
-		if board != nil {
-			m.deleteEdgesForReferences(board.References, nil)
-		}
-	}
 	base := *m
 	base.Fields = baseFields
-	copy := base.Copy(newParent).(*Map)
-	m.Fields = append(m.Fields[:0], baseFields...)
-	for _, board := range []*Field{layers, scenarios, steps} {
-		if board != nil {
-			m.Fields = append(m.Fields, board)
-		}
-	}
-	m.fieldIndex = nil
-	m.fieldIndexSize = 0
-	return copy
+	return base, [3]*Field{layers, scenarios, steps}
 }
 
 func (m *Map) deleteEdgesForReferences(refs []*FieldReference, cutoff *fieldOrder) {
+	// An edge attribute can refer to the edge selector that assigned it, but
+	// it is never an endpoint whose removal should delete that connection.
+	if ParentEdge(m) != nil {
+		return
+	}
 	for _, fr := range refs {
 		if cutoff != nil && (!fr.InEdge() || cutoff.before(fr.order)) {
 			continue
@@ -591,6 +613,25 @@ func (m *Map) deleteEdgesForReferences(refs []*FieldReference, cutoff *fieldOrde
 			currM = ParentMap(currM)
 		}
 	}
+}
+
+// Outside their declaration contexts, board keywords can name shapes or
+// variables. A variable can also be named classes. Keep the literal name
+// in the IR and the original spelling in its source references.
+func (m *Map) fieldName(name d2ast.String, variableNames bool) d2ast.String {
+	keyword := d2ast.Keyword(name)
+	_, board := d2ast.BoardKeywords[keyword]
+	if m == nil || (!board && !(variableNames && keyword == "classes")) || NodeBoardKind(m) != "" {
+		return name
+	}
+	parent, ok := m.parent.(*Field)
+	inShape := board && ok && d2ast.Keyword(parent.Name) == ""
+	if !inShape && !(variableNames && m.inVariableData()) {
+		return name
+	}
+	literal := d2ast.FlatDoubleQuotedString(name.ScalarString())
+	literal.Range = name.GetRange()
+	return literal
 }
 
 // Root reports whether the Map is the root of the D2 tree.
@@ -644,7 +685,7 @@ func NodeBoardKind(n Node) BoardKind {
 	if f == nil {
 		return ""
 	}
-	switch f.Name.ScalarString() {
+	switch d2ast.Keyword(f.Name) {
 	case "layers":
 		return BoardLayer
 	case "scenarios":
@@ -827,6 +868,12 @@ func (eid *EdgeID) resolve(m *Map) (_ *EdgeID, _ *Map, common []d2ast.String, _ 
 	eid = eid.Copy()
 	maxUnderscores := go2.Max(countUnderscores(eid.SrcPath), countUnderscores(eid.DstPath))
 	for i := 0; i < maxUnderscores; i++ {
+		if len(eid.SrcPath) == 0 || len(eid.DstPath) == 0 {
+			// An endpoint of only underscores names no field, so
+			// countUnderscores counts none in it, but the other endpoint's
+			// underscores have used it up.
+			return nil, nil, nil, errors.New("field key must contain more than underscores")
+		}
 		if eid.SrcPath[0].ScalarString() == "_" && eid.SrcPath[0].IsUnquoted() {
 			eid.SrcPath = eid.SrcPath[1:]
 		} else {
@@ -1047,12 +1094,13 @@ func (er *EdgeReference) Primary() bool {
 }
 
 type RefContext struct {
-	order    fieldOrder  // Original key position, including its lazy glob applications.
-	Edge     *d2ast.Edge `json:"edge"`
-	Key      *d2ast.Key  `json:"key"`
-	Scope    *d2ast.Map  `json:"-"`
-	ScopeMap *Map        `json:"-"`
-	ScopeAST *d2ast.Map  `json:"-"`
+	importedPlaybackRoot bool
+	order                fieldOrder  // Original key position, including its lazy glob applications.
+	Edge                 *d2ast.Edge `json:"edge"`
+	Key                  *d2ast.Key  `json:"key"`
+	Scope                *d2ast.Map  `json:"-"`
+	ScopeMap             *Map        `json:"-"`
+	ScopeAST             *d2ast.Map  `json:"-"`
 }
 
 func (rc *RefContext) Copy() *RefContext {
@@ -1141,8 +1189,7 @@ func (c *compiler) IsContainer(m *Map) bool {
 						impn, ok := c.peekImport(n.Import)
 						if ok {
 							for _, f := range impn.Fields {
-								_, isReserved := d2ast.ReservedKeywords[f.Name.ScalarString()]
-								if !(isReserved && f.Name.IsUnquoted()) {
+								if d2ast.Keyword(f.Name) == "" {
 									return true
 								}
 							}
@@ -1154,8 +1201,7 @@ func (c *compiler) IsContainer(m *Map) bool {
 					return true
 				}
 				if n.MapKey.Key != nil {
-					_, isReserved := d2ast.ReservedKeywords[n.MapKey.Key.Path[0].Unbox().ScalarString()]
-					if !(isReserved && f.Name.IsUnquoted()) {
+					if d2ast.Keyword(m.fieldName(n.MapKey.Key.Path[0].Unbox(), true)) == "" {
 						return true
 					}
 				}
@@ -1163,8 +1209,7 @@ func (c *compiler) IsContainer(m *Map) bool {
 		}
 	}
 	for _, f := range m.Fields {
-		_, isReserved := d2ast.ReservedKeywords[f.Name.ScalarString()]
-		if !(isReserved && f.Name.IsUnquoted()) {
+		if d2ast.Keyword(f.Name) == "" {
 			return true
 		}
 	}
@@ -1208,44 +1253,66 @@ func (m *Map) GetField(ida ...d2ast.String) *Field {
 			return nil
 		}
 	}
-	return m.getFieldLinear(ida)
+	return m.getFieldLinear(true, ida...)
 }
 
 // getFieldLinear keeps the exported lookup safe for maps assembled or mutated
 // directly through the public Fields slice. Compiler-owned lookups use the
 // derived index below while the IR is being built single-threadedly.
-func (m *Map) getFieldLinear(ida []d2ast.String) *Field {
+func (m *Map) getFieldLinear(variableNames bool, ida ...d2ast.String) *Field {
 	if len(ida) == 0 {
 		return nil
 	}
 
-	s := ida[0]
+	s := m.fieldName(ida[0], false)
 	rest := ida[1:]
 
 	if s.ScalarString() == "_" && s.IsUnquoted() {
 		return nil
 	}
 
-	for _, f := range m.Fields {
-		if f == nil || f.Name == nil || !strings.EqualFold(f.Name.ScalarString(), s.ScalarString()) {
-			continue
+	for s != nil {
+		for _, f := range m.Fields {
+			if f == nil || f.Name == nil || !strings.EqualFold(f.Name.ScalarString(), s.ScalarString()) {
+				continue
+			}
+			if _, reserved := d2ast.ReservedKeywords[strings.ToLower(s.ScalarString())]; reserved &&
+				f.Name.IsUnquoted() != s.IsUnquoted() {
+				continue
+			}
+			if len(rest) == 0 {
+				return f
+			}
+			if f.Map() != nil {
+				return f.Map().getFieldLinear(variableNames, rest...)
+			}
 		}
-		if _, reserved := d2ast.ReservedKeywords[strings.ToLower(s.ScalarString())]; reserved &&
-			f.Name.IsUnquoted() != s.IsUnquoted() {
-			continue
+		if !variableNames {
+			break
 		}
-		if len(rest) == 0 {
-			return f
-		}
-		if f.Map() != nil {
-			return f.Map().getFieldLinear(rest)
-		}
-		continue
+		s = m.variableAlias(s)
 	}
 	return nil
 }
 
+// Preserve the identity of imported fields during overlays and exact variable
+// lookup. Their original board root may contain both classes and "classes".
 func (m *Map) getFieldIndexed(ida ...d2ast.String) *Field {
+	return m.getFieldIndexedMode(ida, false)
+}
+
+// Read a variable name written without quotes after looking for an exact
+// match. An imported map can still contain both spellings of a keyword.
+func (m *Map) variableAlias(name d2ast.String) d2ast.String {
+	if name.IsUnquoted() {
+		if literal := m.fieldName(name, true); !literal.IsUnquoted() {
+			return literal
+		}
+	}
+	return nil
+}
+
+func (m *Map) getFieldIndexedMode(ida []d2ast.String, variableNames bool) *Field {
 	for len(ida) > 0 && ida[0].ScalarString() == "_" && ida[0].IsUnquoted() {
 		m = ParentMap(m)
 		if m == nil {
@@ -1255,14 +1322,20 @@ func (m *Map) getFieldIndexed(ida ...d2ast.String) *Field {
 	if len(ida) == 0 {
 		return nil
 	}
-	f := m.lookupField(ida[0])
+	name := m.fieldName(ida[0], false)
+	f := m.lookupField(name)
+	if f == nil && variableNames {
+		if alias := m.variableAlias(name); alias != nil {
+			f = m.lookupField(alias)
+		}
+	}
 	if f == nil || len(ida) == 1 {
 		return f
 	}
 	if f.Map() == nil {
 		return nil
 	}
-	return f.Map().getFieldIndexed(ida[1:]...)
+	return f.Map().getFieldIndexedMode(ida[1:], variableNames)
 }
 
 // EnsureField is a bit of a misnomer. It's more of a Query/Ensure combination function at this point.
@@ -1301,12 +1374,17 @@ func (m *Map) ensureFieldMode(kp *d2ast.KeyPath, refctx *RefContext, create bool
 		}
 	}
 	if len(fa) > 0 && c != nil && len(c.globRefContextStack) == 0 {
-		if len(created) > 0 {
-			c.enqueueLazyPostTargets(fa...)
-			c.applyLazyGlobs(fa)
-		} else {
-			c.applyLazyGlobs(nil)
+		// A new board can have supplied the requested field by inheritance.
+		// Its key updates an existing shape just as it would inside a map.
+		newTarget := len(created) > 0
+		if newTarget && len(fa) == 1 {
+			last := created[len(created)-1]
+			newTarget = fa[0] == last || NodeBoardKind(last) == ""
 		}
+		if newTarget {
+			c.enqueueLazyPostTargets(fa...)
+		}
+		c.applyFieldGlobs(m, fa, newTarget)
 	}
 	return fa, err
 }
@@ -1320,27 +1398,33 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 	}
 	filter := func(f *Field, passthrough bool) bool {
 		if gctx != nil {
-			var ks string
-			if refctx.Key.HasTripleGlob() {
-				ks = d2format.FormatKeyPath(IDA(f))
-			} else {
-				ks = d2format.FormatKeyPath(BoardIDA(f))
-			}
+			ks := gctx.appliedKey(f)
+			applied := gctx.fields(ks)
 			if !kp.HasGlob() {
 				if !passthrough {
-					gctx.appliedFields[ks] = struct{}{}
+					applied[ks] = struct{}{}
 				}
 				return true
 			}
 			// For globs with edges, we only ignore duplicate fields if the glob is not at the terminal of the keypath, the glob is on the common key or the glob is on the edge key. And only for globs with edge indexes.
 			lastEl := kp.Path[len(kp.Path)-1]
 			if len(refctx.Key.Edges) == 0 || lastEl.UnquotedString == nil || len(lastEl.UnquotedString.Pattern) == 0 || kp == refctx.Key.Key || kp == refctx.Key.EdgeKey {
-				if _, ok := gctx.appliedFields[ks]; ok {
+				if _, ok := applied[ks]; ok {
+					return false
+				}
+				if !passthrough && gctx.inheritsApplication(f) {
+					// The board will start as a copy of a board the glob
+					// has already applied to.
+					applied[ks] = struct{}{}
+					if refctx.Key.Value.Map != nil || refctx.Key.Value.Import != nil {
+						// The glob makes it a board, with a map.
+						c.inheritingBoards = append(c.inheritingBoards, f)
+					}
 					return false
 				}
 			}
 			if !passthrough {
-				gctx.appliedFields[ks] = struct{}{}
+				applied[ks] = struct{}{}
 			}
 		}
 		return true
@@ -1379,9 +1463,7 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 						if !create {
 							continue
 						}
-						f.Composite = &Map{
-							parent: f,
-						}
+						c.openFieldMap(f)
 					}
 					err := f.Map().ensureField(i+1, kp, refctx, create, gctx, c, indexed, fa, created)
 					if err != nil {
@@ -1406,20 +1488,30 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 			if f.Name == nil {
 				continue
 			}
-			if matchPattern(f.Name.ScalarString(), us.Pattern) {
+			if d2ast.Keyword(f.Name) == "" && matchPattern(f.Name.ScalarString(), us.Pattern) {
 				if i == len(kp.Path)-1 {
-					faAppend(f)
+					valueMap := gctx != nil && (refctx.Key.Value.Map != nil || refctx.Key.Value.Import != nil)
+					if valueMap && c.awaitsBase(f) {
+						continue
+					}
+					if filter(f, false) {
+						*fa = append(*fa, f)
+						if valueMap {
+							c.enterStep(f)
+						}
+					}
 				} else {
 					if !filter(f, true) {
 						continue
 					}
-					if f.Map() == nil {
-						if !create {
-							continue
+					if !create && f.Map() == nil {
+						continue
+					}
+					if !c.ensurePathMap(f, gctx) {
+						if c.stopped() {
+							return nil
 						}
-						f.Composite = &Map{
-							parent: f,
-						}
+						continue
 					}
 					err := f.Map().ensureField(i+1, kp, refctx, create, gctx, c, indexed, fa, created)
 					if err != nil {
@@ -1431,33 +1523,37 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 		return nil
 	}
 
-	head := kp.Path[i].Unbox()
-	headString := head.ScalarString()
+	head := m.fieldName(kp.Path[i].Unbox(), true)
+	keyword := d2ast.Keyword(head)
 
-	if _, ok := d2ast.ReservedKeywords[strings.ToLower(head.ScalarString())]; ok && head.IsUnquoted() {
-		headString = strings.ToLower(head.ScalarString())
-		if _, ok := d2ast.CompositeReservedKeywords[headString]; !ok && i < len(kp.Path)-1 {
-			return d2parser.Errorf(kp.Path[i].Unbox(), fmt.Sprintf(`"%s" must be the last part of the key`, headString))
+	if keyword != "" && keyword != "vars" && i < len(kp.Path)-1 {
+		if _, ok := d2ast.CompositeReservedKeywords[keyword]; !ok && !m.inVariableData() {
+			return d2parser.Errorf(kp.Path[i].Unbox(), fmt.Sprintf(`"%s" must be the last part of the key`, keyword))
 		}
 	}
 
-	if headString == "_" && head.IsUnquoted() {
+	if head.ScalarString() == "_" && head.IsUnquoted() {
 		return d2parser.Errorf(kp.Path[i].Unbox(), `parent "_" can only be used in the beginning of paths, e.g. "_.x"`)
 	}
 
-	if headString == "classes" && head.IsUnquoted() && NodeBoardKind(m) == "" {
-		return d2parser.Errorf(kp.Path[i].Unbox(), "%s must be declared at a board root scope", headString)
+	if keyword == "classes" && NodeBoardKind(m) == "" {
+		return d2parser.Errorf(kp.Path[i].Unbox(), "%s must be declared at a board root scope", keyword)
 	}
 
-	if findBoardKeyword(head) != -1 && head.IsUnquoted() && NodeBoardKind(m) == "" {
-		return d2parser.Errorf(kp.Path[i].Unbox(), "%s must be declared at a board root scope", headString)
+	if _, board := d2ast.BoardKeywords[keyword]; board {
+		if NodeBoardKind(m) == "" {
+			return d2parser.Errorf(head, "%s must be declared at a board root scope", keyword)
+		}
+		if i == len(kp.Path)-1 && refctx != nil && refctx.Edge != nil && (kp == refctx.Edge.Src || kp == refctx.Edge.Dst) {
+			return d2parser.Errorf(head, "edge with board keyword alone doesn't make sense")
+		}
 	}
 
 	var existing *Field
 	if indexed {
 		existing = m.lookupField(head)
 	} else {
-		existing = m.getFieldLinear([]d2ast.String{head})
+		existing = m.getFieldLinear(false, head)
 	}
 	if f := existing; f != nil {
 		// Don't add references for fake common KeyPath from trimCommon in CreateEdge.
@@ -1483,13 +1579,12 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 		if _, ok := f.Composite.(*Array); ok {
 			return d2parser.Errorf(kp.Path[i].Unbox(), "cannot index into array")
 		}
-		if f.Map() == nil {
-			if !create {
-				return nil
-			}
-			f.Composite = &Map{
-				parent: f,
-			}
+		if !create && f.Map() == nil {
+			return nil
+		}
+		c.applyBoardEntryGlobs(f, false)
+		if !c.ensurePathMap(f, gctx) {
+			return nil
 		}
 		return f.Map().ensureField(i+1, kp, refctx, create, gctx, c, indexed, fa, created)
 	}
@@ -1497,7 +1592,7 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 	if !create {
 		return nil
 	}
-	if _, ok := d2ast.ReservedKeywords[strings.ToLower(head.ScalarString())]; !(ok && head.IsUnquoted()) && c != nil && len(c.globRefContextStack) > 0 {
+	if keyword == "" && c != nil && len(c.globRefContextStack) > 0 {
 		shape := ParentShape(m)
 		if shape == d2target.ShapeClass || shape == d2target.ShapeSQLTable {
 			return nil
@@ -1512,21 +1607,27 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 	}
 	f := &Field{
 		parent: m,
-		Name:   kp.Path[i].Unbox(),
+		Name:   head,
 	}
 	defer func() {
 		if c == nil || i < kp.FirstGlob() {
 			return
 		}
 		for _, grefctx := range c.globRefContextStack {
-			var ks string
-			if grefctx.Key.HasTripleGlob() {
-				ks = d2format.FormatKeyPath(IDA(f))
-			} else {
-				ks = d2format.FormatKeyPath(BoardIDA(f))
-			}
 			gctx2 := c.getGlobContext(grefctx)
-			gctx2.appliedFields[ks] = struct{}{}
+			if gctx2 == nil {
+				// The glob is a parent board's, such as * in layers: {*: {a}},
+				// whose value is compiled in a board of its own (here each
+				// layer), which has its own glob contexts.
+				continue
+			}
+			if gctx2.refctx.ScopeMap != nil && treeRoot(f) != treeRoot(gctx2.refctx.ScopeMap) {
+				// f is in an import compiled for the glob's value, as in
+				// *: @x, which is a tree of its own.
+				continue
+			}
+			ks := gctx2.appliedKey(f)
+			gctx2.fields(ks)[ks] = struct{}{}
 		}
 	}()
 	// Don't add references for fake common KeyPath from trimCommon in CreateEdge.
@@ -1558,12 +1659,102 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 		faAppend(f)
 		return nil
 	}
+	c.applyBoardEntryGlobs(f, true)
 	if f.Composite == nil {
-		f.Composite = &Map{
-			parent: f,
-		}
+		c.openFieldMap(f)
 	}
 	return f.Map().ensureField(i+1, kp, refctx, create, gctx, c, indexed, fa, created)
+}
+
+// A dotted declaration enters its board group and its board in sequence.
+// Give each prefix the same opportunity to apply rules as opening its map.
+func (c *compiler) applyBoardEntryGlobs(f *Field, created bool) {
+	if c == nil || len(c.globContextStack) == 0 || len(c.globContexts()) == 0 || len(c.globRefContextStack) != 0 {
+		return
+	}
+	if _, group := d2ast.BoardKeywords[d2ast.Keyword(f.Name)]; !group && !isBoardGroup(ParentMap(f)) {
+		return
+	}
+	if created {
+		c.applyLazyGlobs([]*Field{f})
+	} else {
+		c.applyLazyGlobs(nil)
+	}
+}
+
+// ensurePathMap gives existing field f, which a key path continues into, a
+// map. A scenario or step that a glob's path enters this way starts as a copy
+// of the board it builds on, as it does when its own map value is compiled
+// first. It reports false if the path stops at f: f is a step that awaitsBase,
+// or the compilation stopped.
+func (c *compiler) ensurePathMap(f *Field, gctx *globContext) bool {
+	if f.Map() == nil {
+		if gctx != nil && c.awaitsBase(f) {
+			return false
+		}
+		c.openFieldMap(f)
+		if c != nil && c.stopped() {
+			return false
+		}
+	}
+	if gctx != nil {
+		c.enterStep(f)
+	}
+	return true
+}
+
+// enterStep records that the glob being applied applies in f, if f is a step.
+func (c *compiler) enterStep(f *Field) {
+	if NodeBoardKind(f) != BoardStep {
+		return
+	}
+	if c.globSteps == nil {
+		c.globSteps = make(map[*Field]struct{})
+	}
+	c.globSteps[f] = struct{}{}
+}
+
+// awaitsBase reports whether f is a step with no map that would start as a
+// copy of a step the glob being applied has entered (see enterStep). The glob
+// has not finished applying there: its values and connections come after all
+// its matches. Rather than copy that step now and apply the glob again, f is
+// copied from it once the glob has applied (see compileKey), as it would
+// be if the steps were compiled in order. It counts as entered itself.
+func (c *compiler) awaitsBase(f *Field) bool {
+	if c == nil || len(c.globSteps) == 0 || f.Map() != nil || NodeBoardKind(f) != BoardStep {
+		return false
+	}
+	steps := ParentMap(f)
+	for j := slices.Index(steps.Fields, f) - 1; j >= 0; j-- {
+		p := steps.Fields[j]
+		if _, ok := c.globSteps[p]; ok {
+			c.globSteps[f] = struct{}{}
+			c.pendingStepCopies = append(c.pendingStepCopies, f)
+			return true
+		}
+		if p.Map() != nil {
+			return false
+		}
+	}
+	return false
+}
+
+// copyBases gives each scenario or step in boards, from start on, that still
+// has no map its map, as a copy of the board it builds on, and removes them.
+func (c *compiler) copyBases(boards *[]*Field, start int) {
+	pending := slices.Clone((*boards)[start:])
+	*boards = (*boards)[:start]
+	for _, f := range pending {
+		if c.stopped() {
+			return
+		}
+		if f.Map() == nil {
+			f.Composite = &Map{
+				parent: f,
+			}
+			c.overlayBase(f)
+		}
+	}
 }
 
 func (m *Map) DeleteEdge(eid *EdgeID) *Edge {
@@ -1618,6 +1809,41 @@ func (m *Map) DeleteField(ida ...string) *Field {
 	return nil
 }
 
+// deleteAnnotations removes the annotation of the board and of every object
+// and connection on it. Classes and variables keep theirs: those are
+// declarations, and they apply again wherever they are used.
+func givenByGlob(f *Field) bool {
+	for _, ref := range f.References {
+		if !ref.DueToGlob() {
+			return false
+		}
+	}
+	return len(f.References) > 0
+}
+
+func (m *Map) deleteAnnotations() {
+	for i := len(m.Fields) - 1; i >= 0; i-- {
+		f := m.Fields[i]
+		switch d2ast.Keyword(f.Name) {
+		case "annotation":
+			// An annotation that a glob gave the shape is a standing rule,
+			// like one a class carries: it holds on every board.
+			if !givenByGlob(f) {
+				m.deleteFieldAt(i)
+			}
+		case "":
+			if child := f.Map(); child != nil {
+				child.deleteAnnotations()
+			}
+		}
+	}
+	for _, e := range m.Edges {
+		if child := e.Map(); child != nil {
+			child.deleteAnnotations()
+		}
+	}
+}
+
 func (m *Map) deleteField(f *Field) {
 	if i := slices.Index(m.Fields, f); i >= 0 {
 		m.deleteFieldAt(i)
@@ -1633,7 +1859,7 @@ func (m *Map) deleteFieldAt(i int) {
 	if parent == nil || parent.Name == nil || !parent.Name.IsUnquoted() || len(m.Fields) != 0 {
 		return
 	}
-	if _, ok := d2ast.ReservedKeywordHolders[parent.Name.ScalarString()]; ok {
+	if _, ok := d2ast.ReservedKeywordHolders[d2ast.Keyword(parent.Name)]; ok {
 		holder := ParentMap(parent)
 		if holder != nil {
 			if i := slices.Index(holder.Fields, parent); i >= 0 {
@@ -1745,9 +1971,7 @@ func (m *Map) getEdges(eid *EdgeID, refctx *RefContext, gctx *globContext, c *co
 				return d2parser.Errorf(refctx.Edge.Src, "cannot index into array")
 			}
 			if f.Map() == nil {
-				f.Composite = &Map{
-					parent: f,
-				}
+				c.openFieldMap(f)
 			}
 			err = f.Map().getEdges(eid, refctx, gctx, c, indexed, ea)
 			if err != nil {
@@ -1792,10 +2016,10 @@ func (m *Map) getEdgesBetween(eid *EdgeID, refctx *RefContext, gctx *globContext
 			for _, e := range ea2 {
 				if gctx != nil {
 					ks := gctx.edgeKey(e)
-					if _, ok := gctx.appliedEdges[ks]; ok {
+					if _, ok := gctx.edges(ks)[ks]; ok {
 						continue
 					}
-					gctx.appliedEdges[ks] = struct{}{}
+					gctx.edges(ks)[ks] = struct{}{}
 				}
 				*ea = append(*ea, e)
 			}
@@ -1871,11 +2095,13 @@ func (m *Map) createEdge(eid *EdgeID, refctx *RefContext, gctx *globContext, c *
 				return d2parser.Errorf(refctx.Edge.Src, "cannot index into array")
 			}
 			if f.Map() == nil {
-				f.Composite = &Map{
-					parent: f,
-				}
+				c.openFieldMap(f)
 			}
 			err = f.Map().createEdge(eid, refctx, gctx, c, indexed, ea)
+			if c != nil && len(f.References) == 0 {
+				// The edge failed, or its globs matched nothing.
+				c.unreferencedFields = true
+			}
 			if err != nil {
 				return err
 			}
@@ -1883,22 +2109,11 @@ func (m *Map) createEdge(eid *EdgeID, refctx *RefContext, gctx *globContext, c *
 		return nil
 	}
 
-	ij := findProhibitedEdgeKeyword(eid.SrcPath...)
-	if ij != -1 {
-		return d2parser.Errorf(refctx.Edge.Src.Path[ij].Unbox(), "reserved keywords are prohibited in edges")
+	if err := checkEdgeKeyword(refctx.Edge.Src, eid.SrcPath); err != nil {
+		return err
 	}
-	ij = findBoardKeyword(eid.SrcPath...)
-	if ij == len(eid.SrcPath)-1 {
-		return d2parser.Errorf(refctx.Edge.Src.Path[ij].Unbox(), "edge with board keyword alone doesn't make sense")
-	}
-
-	ij = findProhibitedEdgeKeyword(eid.DstPath...)
-	if ij != -1 {
-		return d2parser.Errorf(refctx.Edge.Dst.Path[ij].Unbox(), "reserved keywords are prohibited in edges")
-	}
-	ij = findBoardKeyword(eid.DstPath...)
-	if ij == len(eid.DstPath)-1 {
-		return d2parser.Errorf(refctx.Edge.Dst.Path[ij].Unbox(), "edge with board keyword alone doesn't make sense")
+	if err := checkEdgeKeyword(refctx.Edge.Dst, eid.DstPath); err != nil {
+		return err
 	}
 
 	srcFA, err := refctx.ScopeMap.ensureFieldMode(refctx.Edge.Src, refctx, true, c, indexed)
@@ -1918,8 +2133,10 @@ func (m *Map) createEdge(eid *EdgeID, refctx *RefContext, gctx *globContext, c *
 			if c != nil && (refctx.Edge.Src.HasGlob() || refctx.Edge.Dst.HasGlob()) && !c.reserveEdgeExpansion(refctx.Edge, gctx, src, dst, false) {
 				return nil
 			}
-			if src == dst && (refctx.Edge.Src.HasGlob() || refctx.Edge.Dst.HasGlob()) {
-				// Globs do not make self edges.
+			if (refctx.Edge.Src.HasGlob() || refctx.Edge.Dst.HasGlob()) && (src == dst || ParentBoard(src) != ParentBoard(dst)) {
+				// Globs make neither self edges nor edges between boards: one
+				// over boards, as in scenarios.*.x -> scenarios.*.y, connects
+				// the objects it matches within each board.
 				continue
 			}
 
@@ -1931,7 +2148,7 @@ func (m *Map) createEdge(eid *EdgeID, refctx *RefContext, gctx *globContext, c *
 				if c.stopped() {
 					return nil
 				}
-				if NodeBoardKind(src) != "" || ParentBoard(src) != ParentBoard(dst) {
+				if NodeBoardKind(src) != "" {
 					continue
 				}
 			}
@@ -1943,7 +2160,7 @@ func (m *Map) createEdge(eid *EdgeID, refctx *RefContext, gctx *globContext, c *
 				if c.stopped() {
 					return nil
 				}
-				if NodeBoardKind(dst) != "" || ParentBoard(src) != ParentBoard(dst) {
+				if NodeBoardKind(dst) != "" {
 					continue
 				}
 			}
@@ -2001,9 +2218,7 @@ func (m *Map) createEdge2(eid *EdgeID, refctx *RefContext, gctx *globContext, c 
 				return nil, d2parser.Errorf(refctx.Edge.Src, "cannot index into array")
 			}
 			if f.Map() == nil {
-				f.Composite = &Map{
-					parent: f,
-				}
+				c.openFieldMap(f)
 			}
 			edges2, err := f.Map().createEdge2(eid, refctx, gctx, c, indexed, src, dst)
 			if err != nil {
@@ -2037,20 +2252,15 @@ func (m *Map) createEdge2(eid *EdgeID, refctx *RefContext, gctx *globContext, c 
 	}
 
 	if gctx != nil {
-		var ks string
 		// We only ever want to create one of the edge per glob so we filter without the edge index.
 		e2 := e.Copy(e.Parent()).(*Edge)
 		e2.ID = e2.ID.Copy()
 		e2.ID.Index = nil
-		if refctx.Key.HasTripleGlob() {
-			ks = d2format.FormatKeyPath(IDA(e2))
-		} else {
-			ks = d2format.FormatKeyPath(BoardIDA(e2))
-		}
-		if _, ok := gctx.appliedEdges[ks]; ok {
+		ks := gctx.appliedKey(e2)
+		if _, ok := gctx.edges(ks)[ks]; ok {
 			return nil, nil
 		}
-		gctx.appliedEdges[ks] = struct{}{}
+		gctx.edges(ks)[ks] = struct{}{}
 	}
 
 	m.appendEdge(e)
@@ -2088,8 +2298,27 @@ func (f *Field) AST() d2ast.Node {
 	return k
 }
 
+// A flattened board can be compiled again by the editor. Quoted property names
+// and the parent marker must still refer to shapes in its edge endpoints.
+func edgeEndpointAST(path []d2ast.String) *d2ast.KeyPath {
+	kp := &d2ast.KeyPath{}
+	for _, part := range path {
+		name := part.ScalarString()
+		if !part.IsUnquoted() {
+			_, keyword := d2ast.ReservedKeywords[strings.ToLower(name)]
+			if keyword || name == "_" {
+				kp.Path = append(kp.Path, d2ast.MakeValueBox(part).StringBox())
+				continue
+			}
+		}
+		part = d2ast.RawString(name, true)
+		kp.Path = append(kp.Path, d2ast.MakeValueBox(part).StringBox())
+	}
+	return kp
+}
+
 func (eid *EdgeID) AST() *d2ast.Edge {
-	edge := &d2ast.Edge{Src: d2ast.MakeKeyPathString(eid.SrcPath), Dst: d2ast.MakeKeyPathString(eid.DstPath)}
+	edge := &d2ast.Edge{Src: edgeEndpointAST(eid.SrcPath), Dst: edgeEndpointAST(eid.DstPath)}
 	if eid.SrcArrow {
 		edge.SrcArrow = "<"
 	}
@@ -2219,7 +2448,7 @@ func IsVar(n Node) bool {
 		if NodeBoardKind(n) != "" {
 			return false
 		}
-		if f, ok := n.(*Field); ok && f.Name.ScalarString() == "vars" && f.Name.IsUnquoted() {
+		if f, ok := n.(*Field); ok && d2ast.Keyword(f.Name) == "vars" {
 			return true
 		}
 		if n == (*Map)(nil) {
@@ -2227,6 +2456,27 @@ func IsVar(n Node) bool {
 		}
 		n = n.Parent()
 	}
+}
+
+// The immediate entries in vars are variable names. Their composite values
+// can be read as data or used as diagram templates. The configuration and
+// legend are interpreted by their own compilers.
+func (m *Map) inVariableData() bool {
+	var child *Field
+	for f := ParentField(m); f != nil; f = ParentField(f) {
+		if d2ast.Keyword(f.Name) == "vars" {
+			if child != nil && child.Name != nil {
+				name := child.Name.ScalarString()
+				return !strings.EqualFold(name, "d2-config") && !strings.EqualFold(name, "d2-legend")
+			}
+			return true
+		}
+		if NodeBoardKind(f) != "" {
+			break
+		}
+		child = f
+	}
+	return false
 }
 
 func ParentBoard(n Node) Node {
@@ -2280,21 +2530,35 @@ func countUnderscores(p []d2ast.String) int {
 	return 0
 }
 
-func findBoardKeyword(ida ...d2ast.String) int {
-	for i := range ida {
-		if _, ok := d2ast.BoardKeywords[strings.ToLower(ida[i].ScalarString())]; ok && ida[i].IsUnquoted() {
-			return i
-		}
+// checkEdgeKeyword reports a reserved keyword in path, the path that resolve
+// made of an edge endpoint's key kp.
+func checkEdgeKeyword(kp *d2ast.KeyPath, path []d2ast.String) error {
+	ij := findProhibitedEdgeKeyword(path...)
+	if ij == -1 {
+		return nil
 	}
-	return -1
+	// resolve only changes the front of a path (it drops underscores and a
+	// common prefix and adds the names of enclosing fields), so path ends as
+	// kp does.
+	var n d2ast.Node = kp
+	if k := len(kp.Path) - len(path) + ij; k >= 0 {
+		n = kp.Path[k].Unbox()
+	}
+	if d2ast.Keyword(path[ij]) == "annotation" {
+		// The name was an ordinary one before it became a keyword, so an
+		// existing diagram can have a shape called annotation in an edge.
+		return d2parser.Errorf(n, `reserved keywords are prohibited in edges. If "annotation" is the name of a shape here, quote it`)
+	}
+	return d2parser.Errorf(n, "reserved keywords are prohibited in edges")
 }
 
 func findProhibitedEdgeKeyword(ida ...d2ast.String) int {
 	for i := range ida {
-		if _, ok := d2ast.SimpleReservedKeywords[ida[i].ScalarString()]; ok && ida[i].IsUnquoted() {
+		keyword := d2ast.Keyword(ida[i])
+		if _, ok := d2ast.SimpleReservedKeywords[keyword]; ok {
 			return i
 		}
-		if _, ok := d2ast.ReservedKeywordHolders[ida[i].ScalarString()]; ok && ida[i].IsUnquoted() {
+		if _, ok := d2ast.ReservedKeywordHolders[keyword]; ok {
 			return i
 		}
 	}
@@ -2339,12 +2603,19 @@ func parentPrimaryKey(n Node) *d2ast.Key {
 
 // BoardIDA returns the absolute path to n from the nearest board root.
 func BoardIDA(n Node) (ida []d2ast.String) {
+	ida, _ = boardIDA(n)
+	return ida
+}
+
+// boardIDA returns BoardIDA(n) and the field of the board it is relative to,
+// which is n itself if n is a board.
+func boardIDA(n Node) (ida []d2ast.String, board *Field) {
 	for {
 		switch n := n.(type) {
 		case *Field:
 			if n.Root() || NodeBoardKind(n) != "" {
 				reverseIDA(ida)
-				return ida
+				return ida, n
 			}
 			ida = append(ida, n.Name)
 		case *Edge:
@@ -2353,9 +2624,154 @@ func BoardIDA(n Node) (ida []d2ast.String) {
 		n = n.Parent()
 		if n == nil {
 			reverseIDA(ida)
-			return ida
+			return ida, nil
 		}
 	}
+}
+
+// appliedKey is the key under which g records that it has applied to n, a
+// *Field or *Edge or the *Map of one. A triple glob uses IDA. Any other glob
+// uses BoardIDA inside the board of its scope map: the scenario or step for a
+// copy of a glob, and for a glob written in the map of a board's layers,
+// scenarios or steps, and its copies, the board that holds that map. A copy in
+// a scenario or step so recognizes the inherited copies of what it applied
+// to. A board itself, and anything in another board, gets an absolute key (see
+// fields): BoardIDA is empty for every board and repeats across boards.
+func (g *globContext) appliedKey(n Node) string {
+	if g.refctx.Key.HasTripleGlob() {
+		return d2format.FormatKeyPath(IDA(n))
+	}
+	if m, ok := n.(*Map); ok {
+		n = m.Parent()
+	}
+	scope := g.refctx.ScopeMap
+	if g.boardGroup {
+		// The copy of such a glob in a board shares what has been applied
+		// with the glob, which is declared outside the boards.
+		scope = g.root.refctx.ScopeMap
+	}
+	ida, board := boardIDA(n)
+	if board == n {
+		return absoluteAppliedKey(n)
+	}
+	if scope != nil {
+		if _, scopeBoard := boardIDA(scope); board != scopeBoard {
+			return absoluteAppliedKey(n)
+		}
+	}
+	return d2format.FormatKeyPath(ida)
+}
+
+// absoluteAppliedKey is IDA(n) behind a dot, which FormatKeyPath never writes
+// first, so it never equals a BoardIDA or IDA key.
+func absoluteAppliedKey(n Node) string {
+	return "." + d2format.FormatKeyPath(IDA(n))
+}
+
+// isAbsoluteAppliedKey reports whether k was made by absoluteAppliedKey.
+func isAbsoluteAppliedKey(k string) bool {
+	return strings.HasPrefix(k, ".")
+}
+
+// treeRoot returns the root of the tree n is in. An import compiled for a
+// glob's value, as in *: @x, is a tree of its own until it is attached.
+func treeRoot(n Node) Node {
+	for {
+		p := n.Parent()
+		if m, ok := p.(*Map); p == nil || (ok && m == nil) {
+			return n
+		}
+		n = p
+	}
+}
+
+// isBoardGroup reports whether m is the map of a board's layers, scenarios or
+// steps.
+func isBoardGroup(m *Map) bool {
+	if m == nil {
+		return false
+	}
+	f, ok := m.parent.(*Field)
+	if !ok {
+		return false
+	}
+	_, group := d2ast.BoardKeywords[d2ast.Keyword(f.Name)]
+	return group && NodeBoardKind(ParentMap(f)) != ""
+}
+
+// inheritApplications runs as scenario or step f is made a copy of board
+// base. Each glob has applied in f to the copies of what it applied to in
+// base, and to f itself if it applied to base. This copies the absolute keys
+// (see fields) under base to f, as for steps.*.x or * in steps: {*: {...}},
+// and a triple glob's keys, which are all absolute. Keys relative to a board
+// come with the board's own copies of the globs (see boardGlob and stepGlobs).
+func (c *compiler) inheritApplications(base *Map, f *Field) {
+	from, to := absoluteAppliedKey(base), absoluteAppliedKey(f)
+	tripleFrom, tripleTo := d2format.FormatKeyPath(IDA(base)), d2format.FormatKeyPath(IDA(f))
+	seen := make(map[*globContext]struct{})
+	for _, globs := range c.globContextStack {
+		for _, g := range globs {
+			if _, ok := seen[g.root]; ok {
+				continue
+			}
+			seen[g.root] = struct{}{}
+			applied, from, to := g.root, from, to
+			if g.refctx.Key.HasTripleGlob() {
+				// A triple glob keys everything by IDA, in the set its copies
+				// share (see boardGlob).
+				applied, from, to = g, tripleFrom, tripleTo
+			}
+			// Absolute keys are the root's (see fields).
+			for _, k := range inheritedKeys(applied.appliedFields, from, to) {
+				applied.appliedFields[k] = struct{}{}
+			}
+			for _, k := range inheritedKeys(applied.appliedEdges, from, to) {
+				applied.appliedEdges[k] = struct{}{}
+			}
+		}
+	}
+}
+
+// inheritedKeys returns key from and the keys under it in applied, moved to
+// key to.
+func inheritedKeys(applied map[string]struct{}, from, to string) []string {
+	var inherited []string
+	prefix := from + "."
+	for k := range applied {
+		if k == from {
+			inherited = append(inherited, to)
+		} else if strings.HasPrefix(k, prefix) && !startsInBoardGroup(k[len(prefix):]) {
+			inherited = append(inherited, to+k[len(from):])
+		}
+	}
+	return inherited
+}
+
+// startsInBoardGroup reports whether a path from a board root starts in the
+// board's layers, scenarios or steps, which a copy of the board leaves out.
+// FormatKeyPath writes keywords in lower case.
+func startsInBoardGroup(rel string) bool {
+	for keyword := range d2ast.BoardKeywords {
+		if rel == keyword || strings.HasPrefix(rel, keyword+".") {
+			return true
+		}
+	}
+	return false
+}
+
+// inheritsApplication reports whether g has applied to the board that
+// scenario or step f, which has no map yet, is about to be made a copy of.
+func (g *globContext) inheritsApplication(f *Field) bool {
+	if f.Map() != nil {
+		return false
+	}
+	base := boardBase(f)
+	if base == nil {
+		return false
+	}
+	k := g.appliedKey(base)
+	_, ok := g.fields(k)[k]
+	return ok
 }
 
 // IDA returns the absolute path to n.

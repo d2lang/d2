@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,6 +24,8 @@ import (
 	"github.com/d2lang/util-go/xmain"
 
 	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
@@ -33,7 +37,6 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2renderers/d2svg/appendix"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/d2layoutfeatures"
 	"github.com/d2lang/d2/lib/background"
@@ -45,9 +48,29 @@ import (
 	"github.com/d2lang/d2/lib/pptx"
 	"github.com/d2lang/d2/lib/simplelog"
 	"github.com/d2lang/d2/lib/textmeasure"
-	timelib "github.com/d2lang/d2/lib/time"
 	"github.com/d2lang/d2/lib/version"
 )
+
+func resolveThemeFlag(ms *xmain.State, flag, value string) (*int64, error) {
+	// The CLI's integer flags accept base prefixes, while environment variables use decimal.
+	base := 10
+	if ms.Opts.Flags.Changed(flag) {
+		base = 0
+	}
+	lookup := value
+	if id, err := strconv.ParseInt(value, base, 64); err == nil {
+		if flag == "dark-theme" && id == -1 {
+			return nil, nil
+		}
+		lookup = strconv.FormatInt(id, 10)
+	}
+	theme, err := d2themescatalog.Resolve(lookup)
+	if err != nil {
+		return nil, xmain.UsageErrorf("--%s could not be found. The available options are:\n%s\nYou provided: %s", flag, d2themescatalog.CLIString(), value)
+	}
+	ms.Log.Debug.Printf("using %s %s (ID: %d)", flag, theme.Name, theme.ID)
+	return go2.Pointer(theme.ID), nil
+}
 
 func privateNetworkEnvDefault(ms *xmain.State) (bool, error) {
 	const key = "D2_ALLOW_PRIVATE_NETWORK"
@@ -63,6 +86,17 @@ func privateNetworkEnvDefault(ms *xmain.State) (bool, error) {
 
 func Run(ctx context.Context, ms *xmain.State) (err error) {
 	ctx = log.WithDefault(ctx)
+	ctx = d2compiler.WithWarningHandler(ctx, func(w d2ast.Error) { ms.Log.Warn.Printf("%s: %s", w.Range, w.Message) })
+	// Protocol servers own stdin and stdout and parse their own flags.
+	if len(ms.Opts.Args) > 0 {
+		switch ms.Opts.Args[0] {
+		case "mcp":
+			return mcpCmd(ctx, ms, ms.Opts.Args[1:])
+		case "lsp":
+			return lspCmd(ctx, ms, ms.Opts.Args[1:])
+		}
+	}
+
 	// These should be kept up-to-date with the d2 man page
 	watchFlag, err := ms.Opts.Bool("D2_WATCH", "watch", "w", false, "watch for changes to input and live reload. Use $HOST and $PORT to specify the listening address.\n(default localhost:0, which will open on a randomly available local port).")
 	if err != nil {
@@ -86,7 +120,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	if err != nil {
 		return err
 	}
-	forceAppendixFlag, err := ms.Opts.Bool("D2_FORCE_APPENDIX", "force-appendix", "", false, "add a numbered appendix for tooltips and links to SVG exports, including each frame of an animated SVG. PNG exports include an appendix by default. Also configurable through vars.d2-config.force-appendix.")
+	forceAppendixFlag, err := ms.Opts.Bool("D2_FORCE_APPENDIX", "force-appendix", "", false, "add a numbered appendix for tooltips and links to SVG and video exports and storyboard panels. Ordinary PNG exports include an appendix by default. Also configurable through vars.d2-config.force-appendix.")
 	if err != nil {
 		return err
 	}
@@ -100,27 +134,32 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		return err
 	}
 	layoutFlag := ms.Opts.String("D2_LAYOUT", "layout", "l", "dagre", `the layout engine used`)
-	themeFlag, err := ms.Opts.Int64("D2_THEME", "theme", "t", 0, "the diagram theme ID")
-	if err != nil {
-		return err
-	}
-	darkThemeFlag, err := ms.Opts.Int64("D2_DARK_THEME", "dark-theme", "", -1, "the theme to use when the viewer's browser is in dark mode. When left unset -theme is used for both light and dark mode. Be aware that explicit styles set in D2 code will still be applied and this may produce unexpected results. We plan on resolving this by making style maps in D2 light/dark mode specific. See https://github.com/d2lang/d2/issues/831.")
-	if err != nil {
-		return err
-	}
+	themeArg := ms.Opts.String("D2_THEME", "theme", "t", "0", "the diagram theme ID or name (see d2 themes)")
+	darkThemeArg := ms.Opts.String("D2_DARK_THEME", "dark-theme", "", "-1", "the theme ID or name to use when the viewer's browser is in dark mode. When left unset -theme is used for both light and dark mode. Be aware that explicit styles set in D2 code will still be applied and this may produce unexpected results. We plan on resolving this by making style maps in D2 light/dark mode specific. See https://github.com/d2lang/d2/issues/831.")
 	padFlag, err := ms.Opts.Int64("D2_PAD", "pad", "", d2svg.DEFAULT_PADDING, "pixels padded around the rendered diagram")
 	if err != nil {
 		return err
 	}
-	animateIntervalFlag, err := ms.Opts.Int64("D2_ANIMATE_INTERVAL", "animate-interval", "", 0, "minimum milliseconds per board in an animated SVG or GIF. A positive interval packages multiple boards into one SVG. GIF exports default to 1000ms. Also configurable through vars.d2-config.animate-interval.")
+	animateIntervalFlag, err := ms.Opts.Int64("D2_ANIMATE_INTERVAL", "animate-interval", "", 0, "minimum milliseconds per board in an animated SVG, GIF, MP4, or WebM. A positive interval plays all exported boards, including linked layers, and packages multiple boards into one SVG. Videos and multiboard GIFs default to 1000ms per board. GIFs allow time for icon departures and derive a single-board loop from the animation. Also configurable through vars.d2-config.animate-interval.")
 	if err != nil {
 		return err
 	}
-	animateDurationFlag, err := ms.Opts.Int64("D2_ANIMATE_DURATION", "animate-duration", "", 0, "milliseconds to animate step changes to numeric properties, solid colors, compatible gradients, variables, grid layouts, and supported TALA structural edits (0 disables interpolation). Also configurable through vars.d2-config.animate-duration.")
+	animateDurationFlag, err := ms.Opts.Int64("D2_ANIMATE_DURATION", "animate-duration", "", 0, "milliseconds to animate transitions into and out of linked layers and step or scenario changes to numeric properties, solid colors, compatible gradients, variables, grid layouts, node additions and removals, and supported TALA structural edits (0 disables interpolation). Shape movement, resizing, entrances, and exits ease in and out. Also configurable through vars.d2-config.animate-duration.")
 	if err != nil {
 		return err
 	}
-	timeoutFlag, err := ms.Opts.Int64("D2_TIMEOUT", "timeout", "", 120, "the maximum number of seconds that D2 runs for before timing out and exiting. When rendering a large diagram, it is recommended to increase this value")
+	animateProgressFlag, err := ms.Opts.Bool("D2_ANIMATE_PROGRESS", "animate-progress", "", false, "show playback progress along the bottom of animated SVG, GIF, MP4, and WebM exports. Also configurable through vars.d2-config.animate-progress.")
+	if err != nil {
+		return err
+	}
+	if ms.Env.Getenv("D2_ANIMATE_PROGRESS") == "" {
+		ms.Opts.Flags.Lookup("animate-progress").DefValue = "on with a positive animate-interval"
+	}
+	animateProgressColor := ms.Opts.String("D2_ANIMATE_PROGRESS_COLOR", "animate-progress-color", "", "", "fill color for elapsed playback time (an opaque named color, #RGB, or #RRGGBB). Defaults to the inverse background color, with a black or white fallback for contrast. Also configurable through vars.d2-config.animate-progress-color.")
+	videoDuration := ms.Opts.Flags.Duration("video-duration", 0, "total video playback duration (e.g. 10s or 250ms). By default a video plays the board sequence once. A shorter duration cuts it, and a longer duration repeats it.")
+	videoSizeFlag := ms.Opts.Flags.String("video-size", "", "video canvas in pixels, e.g. 1920x1080. Fits and centers the diagram at this resolution.")
+	videoQualityFlag := ms.Opts.Flags.String("video-quality", "high", "video encoding quality: low, medium, high, or best.")
+	timeoutFlag, err := ms.Opts.Int64("D2_TIMEOUT", "timeout", "", 120, "the maximum number of seconds that D2 runs for before timing out and exiting. Set this option to apply a timeout to video exports.")
 	if err != nil {
 		return err
 	}
@@ -133,11 +172,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	if err != nil {
 		return err
 	}
-	isometricFlag, err := ms.Opts.Bool("D2_ISOMETRIC", "isometric", "", false, "render SVG, PNG, GIF, PDF or PPTX in isometric perspective, preserving the compiled layout; also configurable through vars.d2-config.isometric")
-	if err != nil {
-		return err
-	}
-	stdoutFormatFlag := ms.Opts.String("", "stdout-format", "", "", "output format when writing to stdout (svg, png, ascii, txt, pdf, pptx, gif). Usage: d2 input.d2 --stdout-format svg - > output.svg")
+	stdoutFormatFlag := ms.Opts.String("D2_STDOUT_FORMAT", "stdout-format", "", "", "output format when writing to stdout (svg, png, ascii, txt, pdf, pptx, gif, mp4, webm). Usage: d2 input.d2 --stdout-format svg - > output.svg")
 	if err != nil {
 		return err
 	}
@@ -151,7 +186,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	if err != nil {
 		return err
 	}
-	targetFlag := ms.Opts.String("", "target", "", "*", "target board to render. Pass an empty string to target root board. If target ends with '*', it will be rendered with all of its scenarios, steps, and layers. Otherwise, only the target board will be rendered. E.g. --target='' to render root board only or --target='layers.x.*' to render layer 'x' with all of its children.")
+	targetFlag := ms.Opts.String("", "target", "", "*", "target board to render. Pass '' for the root board alone or '*' for all boards. A plain target such as 'steps.s1' renders only that board, skipping its incoming transition. Use 'steps.s1.*' to include its children and play its incoming transition in an animated export.")
 
 	fontRegularFlag := ms.Opts.String("D2_FONT_REGULAR", "font-regular", "", "", "path to .ttf file to use for the regular font. If none provided, Source Sans Pro Regular is used.")
 	fontItalicFlag := ms.Opts.String("D2_FONT_ITALIC", "font-italic", "", "", "path to .ttf file to use for the italic font. If none provided, Source Sans Pro Regular-Italic is used.")
@@ -162,7 +197,11 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	fontMonoItalicFlag := ms.Opts.String("D2_FONT_MONO_ITALIC", "font-mono-italic", "", "", "path to .ttf file to use for the monospace italic font. If none provided, Source Code Pro Italic is used.")
 	fontMonoSemiboldFlag := ms.Opts.String("D2_FONT_MONO_SEMIBOLD", "font-mono-semibold", "", "", "path to .ttf file to use for the monospace semibold font. If none provided, Source Code Pro Semibold is used.")
 
-	checkFlag, err := ms.Opts.Bool("D2_CHECK", "check", "", false, "check that the specified files are formatted correctly.")
+	checkFlag, err := ms.Opts.Bool("D2_CHECK", "check", "", false, "with fmt, exit with status 1 if an input needs formatting")
+	if err != nil {
+		return err
+	}
+	fmtDiffFlag, err := ms.Opts.Bool("", "diff", "", false, "with fmt, print a unified diff instead of writing formatted input")
 	if err != nil {
 		return err
 	}
@@ -184,6 +223,8 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		return err
 	}
 
+	motionFlag := ms.Opts.Flags.Bool("motion", false, "with lint, check the playback timeline for motion and readability problems")
+
 	populateLayoutOpts(ms)
 
 	err = ms.Opts.Flags.Parse(ms.Opts.Args)
@@ -204,30 +245,40 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		localFiles = localfile.Policy{}
 	}
 	ctx = withLocalFiles(ctx, localFiles)
-	isometricFlag, err = resolveIsometricFlag(ms)
-	if err != nil {
-		return xmain.UsageErrorf("%v", err)
-	}
 
 	fontFamily, monoFontFamily, err := loadFonts(ms, *fontRegularFlag, *fontItalicFlag, *fontBoldFlag, *fontSemiboldFlag, *fontMonoFlag, *fontMonoBoldFlag, *fontMonoItalicFlag, *fontMonoSemiboldFlag)
 	if err != nil {
 		return xmain.UsageErrorf("failed to load specified fonts: %v", err)
 	}
 
-	if len(ms.Opts.Flags.Args()) > 0 {
-		switch ms.Opts.Flags.Arg(0) {
+	args := ms.Opts.Flags.Args()
+	review := ""
+	if *motionFlag && (len(args) == 0 || args[0] != "lint") {
+		return xmain.UsageErrorf("--motion is used with d2 lint")
+	}
+	if len(args) > 0 {
+		switch args[0] {
+		case "storyboard", "lint":
+			review = args[0]
+			args, err = motionReviewArgs(review, args[1:], *motionFlag)
+			if err != nil {
+				return err
+			}
+			if *watchFlag || *targetFlag != "*" {
+				return xmain.UsageErrorf("d2 %s reviews the complete playback and does not take --watch or --target", review)
+			}
+			if review == "storyboard" && ms.Opts.Flags.Changed("scale") {
+				return xmain.UsageErrorf("storyboard fits each frame to a fixed-size panel; omit --scale")
+			}
 		case "layout":
 			return layoutCmd(ctx, ms)
 		case "themes":
 			themesCmd(ctx, ms)
 			return nil
 		case "fmt":
-			return fmtCmd(ctx, ms, *checkFlag)
+			return fmtCmd(ctx, ms, *checkFlag, *fmtDiffFlag)
 		case "play":
-			if isometricFlag != nil && *isometricFlag {
-				return xmain.UsageErrorf("isometric images are local exports; use an output filename instead of play")
-			}
-			return playCmd(ctx, ms)
+			return playCmd(ctx, ms, *themeArg)
 		case "validate":
 			return validateCmd(ctx, ms)
 		case "version":
@@ -249,29 +300,24 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	if *browserFlag != "" {
 		ms.Env.Setenv("BROWSER", *browserFlag)
 	}
-	if timeoutFlag != nil {
-		os.Setenv("D2_TIMEOUT", fmt.Sprintf("%d", *timeoutFlag))
-	}
 
 	var inputPath string
 	var outputPath string
 
-	if len(ms.Opts.Flags.Args()) == 0 {
+	if len(args) == 0 {
 		if versionFlag != nil && *versionFlag {
 			fmt.Println(version.Version)
 			return nil
 		}
 		help(ms)
 		return nil
-	} else if len(ms.Opts.Flags.Args()) >= 3 {
+	} else if len(args) >= 3 {
 		return xmain.UsageErrorf("too many arguments passed")
 	}
 
-	if len(ms.Opts.Flags.Args()) >= 1 {
-		inputPath = ms.Opts.Flags.Arg(0)
-	}
-	if len(ms.Opts.Flags.Args()) >= 2 {
-		outputPath = ms.Opts.Flags.Arg(1)
+	inputPath = args[0]
+	if len(args) == 2 {
+		outputPath = args[1]
 	} else {
 		if inputPath == "-" {
 			outputPath = "-"
@@ -290,50 +336,65 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		return xmain.UsageErrorf("D2 does not support ppt exports, did you mean \"pptx\"?")
 	}
 
-	outputFormat, err := getOutputFormat(stdoutFormatFlag, outputPath)
-	if err != nil {
-		return xmain.UsageErrorf("%v", err)
+	// An explicit --stdout-format has historically also selected the format of
+	// named files. A shell-wide default only applies when writing to stdout.
+	if outputPath != "-" && !ms.Opts.Flags.Changed("stdout-format") {
+		stdoutFormatFlag = nil
 	}
-	if isometricFlag != nil && *isometricFlag {
-		if outputPath != "-" && *stdoutFormatFlag == "" && outputFormat == SVG && filepath.Ext(outputPath) != ".svg" {
-			return xmain.UsageErrorf("--isometric exports SVG, PNG, GIF, PDF or PPTX; use a matching filename or --stdout-format")
-		}
-		if *forceAppendixFlag {
-			return xmain.UsageErrorf("--isometric cannot be combined with --force-appendix")
-		}
-		if _, err := isometricImageQualityOptions(outputFormat, *scaleFlag); err != nil {
+	outputFormat := PNG
+	if review == "" {
+		outputFormat, err = getOutputFormat(stdoutFormatFlag, outputPath)
+		if err != nil {
 			return xmain.UsageErrorf("%v", err)
 		}
-		switch outputFormat {
-		case SVG:
-			outputFormat = isometricSVG
-		case PNG:
-			outputFormat = isometricPNG
-		case GIF:
-			outputFormat = isometricGIF
-		case PDF:
-			outputFormat = isometricPDF
-		case PPTX:
-			outputFormat = isometricPPTX
-		default:
-			return xmain.UsageErrorf("--isometric exports SVG, PNG, GIF, PDF or PPTX; use a matching filename or --stdout-format")
+	} else if ms.Opts.Flags.Changed("stdout-format") && (review != "storyboard" || !strings.EqualFold(*stdoutFormatFlag, "png")) {
+		return xmain.UsageErrorf("--stdout-format does not apply to d2 %s", review)
+	}
+	if err := d2target.ValidateAnimateProgressColor(*animateProgressColor); err != nil {
+		return xmain.UsageErrorf("--animate-progress-color: %v", err)
+	}
+	video := videoOptions{duration: *videoDuration, quality: videoQuality(*videoQualityFlag)}
+	for _, name := range []string{"video-duration", "video-size", "video-quality"} {
+		if ms.Opts.Flags.Changed(name) && !outputFormat.isVideo() {
+			return xmain.UsageErrorf("--%s requires MP4 or WebM output", name)
+		}
+	}
+	if ms.Opts.Flags.Changed("video-duration") && video.duration <= 0 {
+		return xmain.UsageErrorf("--video-duration must be positive")
+	}
+	if ms.Opts.Flags.Changed("video-size") {
+		video.size, err = parseVideoSize(*videoSizeFlag)
+		if err != nil {
+			return xmain.UsageErrorf("--video-size: %v", err)
+		}
+		if ms.Opts.Flags.Changed("scale") && *scaleFlag > 0 {
+			return xmain.UsageErrorf("--scale and --video-size both set the video resolution; choose one")
+		}
+	}
+	if ms.Opts.Flags.Changed("video-quality") {
+		if _, ok := video.quality.crf(outputFormat); !ok || video.quality == "" {
+			return xmain.UsageErrorf("--video-quality must be low, medium, high, or best")
 		}
 	}
 	if *animateDurationFlag < 0 || *animateDurationFlag > d2target.MaxTweenDurationMS {
 		return xmain.UsageErrorf("--animate-duration must be between 0 and %d milliseconds", d2target.MaxTweenDurationMS)
 	}
-	if err := validateAnimateInterval(*animateIntervalFlag, outputFormat); err != nil {
-		return err
+	if review == "" {
+		if err := validateAnimateInterval(*animateIntervalFlag, outputFormat); err != nil {
+			return err
+		}
 	}
 	if outputPath != "-" {
 		outputPath = ms.AbsPath(outputPath)
+		if inputPath != "-" && sameInputAndOutput(inputPath, outputPath) {
+			return xmain.UsageErrorf("input and output refer to the same file: %s", ms.HumanPath(inputPath))
+		}
 	}
 
-	match := d2themescatalog.Find(*themeFlag)
-	if match == (d2themes.Theme{}) {
-		return xmain.UsageErrorf("-t[heme] could not be found. The available options are:\n%s\nYou provided: %d", d2themescatalog.CLIString(), *themeFlag)
+	themeFlag, err := resolveThemeFlag(ms, "theme", *themeArg)
+	if err != nil {
+		return err
 	}
-	ms.Log.Debug.Printf("using theme %s (ID: %d)", match.Name, *themeFlag)
 
 	// If flag is not explicitly set by user, set to nil.
 	// Later, configs from D2 code will only overwrite if they weren't explicitly set by user
@@ -346,6 +407,9 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	}
 	if !ms.Opts.Flags.Changed("animate-duration") && ms.Env.Getenv("D2_ANIMATE_DURATION") == "" {
 		animateDurationFlag = nil
+	}
+	if !ms.Opts.Flags.Changed("animate-progress") && ms.Env.Getenv("D2_ANIMATE_PROGRESS") == "" {
+		animateProgressFlag = nil
 	}
 	if !ms.Opts.Flags.Changed("force-appendix") && ms.Env.Getenv("D2_FORCE_APPENDIX") == "" {
 		forceAppendixFlag = nil
@@ -379,15 +443,9 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		}
 	}
 
-	if *darkThemeFlag == -1 {
-		darkThemeFlag = nil // TODO this is a temporary solution: https://github.com/d2lang/util-go/issues/7
-	}
-	if darkThemeFlag != nil {
-		match = d2themescatalog.Find(*darkThemeFlag)
-		if match == (d2themes.Theme{}) {
-			return xmain.UsageErrorf("--dark-theme could not be found. The available options are:\n%s\nYou provided: %d", d2themescatalog.CLIString(), *darkThemeFlag)
-		}
-		ms.Log.Debug.Printf("using dark theme %s (ID: %d)", match.Name, *darkThemeFlag)
+	darkThemeFlag, err := resolveThemeFlag(ms, "dark-theme", *darkThemeArg)
+	if err != nil {
+		return err
 	}
 
 	if !outputFormat.supportsDarkTheme() {
@@ -397,16 +455,35 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		}
 	}
 	renderOpts := d2svg.RenderOpts{
-		Pad:         padFlag,
-		Sketch:      sketchFlag,
-		Isometric:   isometricFlag,
-		Center:      centerFlag,
-		ThemeID:     themeFlag,
-		DarkThemeID: darkThemeFlag,
-		Scale:       scaleFlag,
-		NoXMLTag:    noXMLTagFlag,
-		Salt:        saltFlag,
-		OmitVersion: omitVersionFlag,
+		AnimateProgress:      animateProgressFlag,
+		AnimateProgressColor: *animateProgressColor,
+		Pad:                  padFlag,
+		Sketch:               sketchFlag,
+		Center:               centerFlag,
+		ThemeID:              themeFlag,
+		DarkThemeID:          darkThemeFlag,
+		Scale:                scaleFlag,
+		NoXMLTag:             noXMLTagFlag,
+		Salt:                 saltFlag,
+		OmitVersion:          omitVersionFlag,
+	}
+
+	timeout := time.Duration(*timeoutFlag) * time.Second
+	if outputFormat.isVideo() {
+		if !ms.Opts.Flags.Changed("timeout") && ms.Env.Getenv("D2_TIMEOUT") == "" {
+			timeout = 0
+		}
+	} else if *watchFlag {
+		// Other watch formats have historically compiled without a deadline.
+		timeout = 0
+	}
+	if !*watchFlag && timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	if review != "" {
+		return runMotionReview(ctx, ms, review, inputPath, outputPath, layoutFlag, fontFamily, monoFontFamily, animateIntervalFlag, animateDurationFlag, forceAppendixFlag, renderOpts)
 	}
 
 	if *watchFlag {
@@ -421,6 +498,8 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 			renderOpts:      renderOpts,
 			animateInterval: animateIntervalFlag,
 			animateDuration: animateDurationFlag,
+			video:           video,
+			compileTimeout:  timeout,
 			host:            *hostFlag,
 			port:            *portFlag,
 			inputPath:       inputPath,
@@ -458,10 +537,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		boardPath = key.StringIDA()
 	}
 
-	ctx, cancel := timelib.WithTimeout(ctx, time.Minute*2)
-	defer cancel()
-
-	_, written, err := compile(ctx, ms, localFilesFromContext(ctx), layoutFlag, &renderOpts, fontFamily, monoFontFamily, animateIntervalFlag, animateDurationFlag, inputPath, outputPath, boardPath, noChildren, *bundleFlag, forceAppendixFlag, outputFormat, *asciiModeFlag, false)
+	_, written, err := compile(ctx, ms, localFilesFromContext(ctx), layoutFlag, &renderOpts, fontFamily, monoFontFamily, animateIntervalFlag, animateDurationFlag, video, inputPath, outputPath, boardPath, noChildren, *bundleFlag, forceAppendixFlag, outputFormat, *asciiModeFlag, nil)
 	if err != nil {
 		if written {
 			return fmt.Errorf("failed to fully compile (partial render written) %s: %w", ms.HumanPath(inputPath), err)
@@ -471,33 +547,72 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	return nil
 }
 
+func sameInputAndOutput(input, output string) bool {
+	if input == output {
+		return true
+	}
+	source, err := os.Stat(input)
+	if err != nil {
+		return false
+	}
+	destination, err := os.Stat(output)
+	return err == nil && os.SameFile(source, destination)
+}
+
 func validateAnimateInterval(animateInterval int64, ext exportExtension) error {
+	if animateInterval < 0 {
+		return xmain.UsageErrorf("--animate-interval must be non-negative")
+	}
 	if int64(int(animateInterval)) != animateInterval {
 		return xmain.UsageErrorf("animate-interval exceeds the supported range on this platform")
 	}
-	if ext.isIsometric() && (animateInterval < 0 || animateInterval > 600000 || animateInterval > 0 && ext != isometricGIF) {
-		return xmain.UsageErrorf("--isometric --animate-interval requires GIF and an interval from 1 to 600000 milliseconds")
-	}
 	if animateInterval > 0 && !ext.supportsAnimation() {
-		return xmain.UsageErrorf("--animate-interval can only be used when exporting to SVG or GIF.\nYou provided: %s", ext)
+		return xmain.UsageErrorf("--animate-interval can only be used when exporting to SVG, GIF, MP4, or WebM.\nYou provided: %s", ext)
 	}
 	return nil
 }
 
-func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, renderOptions *d2svg.RenderOpts, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, animateIntervalFlag, animateDurationFlag *int64, inputPath, outputPath string, boardPath []string, noChildren, bundle bool, forceAppendixFlag *bool, ext exportExtension, asciiMode string, wantPreview bool) (_ []byte, written bool, _ error) {
-	// Use ELK layout for ascii outputs when layout is dagre or unspecified
-	if ext == TXT {
-		if layout == nil || *layout == "dagre" {
-			if ms.Log.Debug != nil {
-				prevLayout := "unspecified"
-				if layout != nil {
-					prevLayout = *layout
-				}
-				ms.Log.Debug.Printf("switching layout engine to ELK for ASCII format (was %s)", prevLayout)
-			}
-			layout = go2.Pointer("elk")
-		}
+func cliLayoutEngine(engine string, ext exportExtension) string {
+	// Text output substitutes ELK after the compiler resolves CLI, environment
+	// and source configuration, including imported configuration.
+	if ext == TXT && strings.EqualFold(engine, "dagre") {
+		return "elk"
 	}
+	return engine
+}
+
+func newCLICompileOptions(ctx context.Context, ms *xmain.State, fs fs.FS, inputPath string, layout *string, fontFamily, monoFontFamily *d2fonts.FontFamily, animateDurationFlag *int64, ext exportExtension) (*d2lib.CompileOptions, error) {
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		return nil, err
+	}
+
+	layoutResolver := LayoutResolver(ctx, ms)
+	routerResolver := RouterResolver(ctx, ms)
+	return &d2lib.CompileOptions{
+		Ruler:           ruler,
+		FontFamily:      fontFamily,
+		MonoFontFamily:  monoFontFamily,
+		InputPath:       inputPath,
+		LayoutResolver:  func(engine string) (d2graph.LayoutGraph, error) { return layoutResolver(cliLayoutEngine(engine, ext)) },
+		Layout:          layout,
+		RouterResolver:  func(engine string) (d2graph.RouteEdges, error) { return routerResolver(cliLayoutEngine(engine, ext)) },
+		FS:              fs,
+		LayoutReuse:     true,
+		AnimateDuration: animateDurationFlag,
+
+		LayoutContinuations: map[string]d2graph.LayoutContinuation{"tala": d2talalayout.ContinueBoard},
+	}, nil
+}
+
+type videoOptions struct {
+	duration time.Duration
+	size     videoSize
+	quality  videoQuality
+}
+
+func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, renderOptions *d2svg.RenderOpts, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, animateIntervalFlag, animateDurationFlag *int64, video videoOptions, inputPath, outputPath string, boardPath []string, noChildren, bundle bool, forceAppendixFlag *bool, ext exportExtension, asciiMode string, watchURLPath *string) (_ []byte, written bool, _ error) {
+	wantPreview := watchURLPath != nil
 
 	start := time.Now()
 	input, err := ms.ReadPath(inputPath)
@@ -505,31 +620,17 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 		return nil, false, err
 	}
 
-	ruler, err := textmeasure.NewRuler()
+	opts, err := newCLICompileOptions(ctx, ms, fs, inputPath, layout, fontFamily, monoFontFamily, animateDurationFlag, ext)
 	if err != nil {
 		return nil, false, err
 	}
-
-	opts := &d2lib.CompileOptions{
-		Ruler:           ruler,
-		FontFamily:      fontFamily,
-		MonoFontFamily:  monoFontFamily,
-		InputPath:       inputPath,
-		LayoutResolver:  LayoutResolver(ctx, ms),
-		Layout:          layout,
-		RouterResolver:  RouterResolver(ctx, ms),
-		FS:              fs,
-		LayoutReuse:     true,
-		AnimateDuration: animateDurationFlag,
-
-		LayoutContinuations: map[string]d2graph.LayoutContinuation{"tala": d2talalayout.ContinueBoard},
-	}
+	ruler := opts.Ruler
 
 	// With no SVG interval override, compilation reads the interval from d2-config.
 	switch {
 	case noChildren || !ext.supportsAnimation():
 		opts.AnimateTweens = go2.Pointer(false)
-	case ext == GIF || ext == isometricGIF:
+	case ext == GIF || ext.isVideo():
 		opts.AnimateTweens = go2.Pointer(true)
 	case animateIntervalFlag != nil:
 		opts.AnimateTweens = go2.Pointer(*animateIntervalFlag > 0)
@@ -563,16 +664,6 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 	if err != nil {
 		return nil, false, err
 	}
-	if renderOptions.Isometric != nil && *renderOptions.Isometric && !ext.isIsometric() {
-		stdoutFormat, _ := ms.Opts.Flags.GetString("stdout-format")
-		if outputPath != "-" && stdoutFormat == "" && ext == SVG && filepath.Ext(outputPath) != ".svg" {
-			return nil, false, fmt.Errorf("--isometric exports SVG, PNG, GIF, PDF or PPTX; use a matching filename or --stdout-format")
-		}
-		ext, err = isometricExportExtension(ext)
-		if err != nil {
-			return nil, false, err
-		}
-	}
 	var animateInterval int64
 	if interval := rootDiagram.Config.ResolveAnimateInterval(animateIntervalFlag); interval != nil {
 		animateInterval = *interval
@@ -580,32 +671,30 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 			return nil, false, err
 		}
 	}
-	if ext == GIF && animateInterval == 0 {
+	progress := rootDiagram.Config.ResolveAnimateProgress(renderOptions.AnimateProgress, animateInterval > 0)
+	if ext.isVideo() && animateInterval == 0 {
 		animateInterval = 1000
-		ms.Log.Debug.Printf("GIF export: animate-interval not specified, defaulting to 1000ms")
+		ms.Log.Debug.Printf("%s export: defaulting animate-interval to 1000ms", ext)
 	}
 	appendixOption := rootDiagram.Config.ResolveForceAppendix(forceAppendixFlag)
 	forceAppendix := appendixOption != nil && *appendixOption
-	if ext.isIsometric() && forceAppendix {
-		return nil, false, fmt.Errorf("--isometric cannot be combined with --force-appendix")
-	}
-	if ext.isIsometric() && renderOptions.Scale != nil {
-		if _, err := isometricImageQualityOptions(ext, *renderOptions.Scale); err != nil {
-			return nil, false, err
-		}
-	}
 	// The CLI's automatic scale sentinel must survive source option resolution.
 	// Ordinary exports historically treat nonpositive values and NaN as auto.
 	if renderOptions.Scale != nil && !(*renderOptions.Scale > 0) {
 		renderOptions.Scale = nil
 	}
-	if ext.isIsometric() && renderOptions.Sketch != nil && *renderOptions.Sketch {
-		return nil, false, fmt.Errorf("sketch cannot be combined with isometric output")
+	if ext.isVideo() && video.size != (videoSize{}) {
+		renderOptions.Scale = nil
 	}
 	renderOpts := *renderOptions
+	renderOpts.AnimateProgress = &progress
 	cancel()
 
-	diagram := rootDiagram.GetBoard(boardPath)
+	engine := cliLayoutEngine(*opts.Layout, ext)
+	if (ext == GIF || ext.isVideo()) && strings.EqualFold(engine, "tala") {
+		markPinnedGIFBoards(rootDiagram, g)
+	}
+	diagram, resolvedPath := rootDiagram.ResolveBoard(boardPath)
 	if diagram == nil {
 		return nil, false, fmt.Errorf(`render target "%s" not found`, strings.Join(boardPath, "."))
 	}
@@ -615,7 +704,7 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 		diagram.Steps = nil
 	}
 
-	if animateInterval > 0 {
+	if animateInterval > 0 || ext == GIF {
 		masterID, err := diagram.HashID(renderOpts.Salt)
 		if err != nil {
 			return nil, false, err
@@ -623,43 +712,37 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 		renderOpts.MasterID = masterID
 	}
 
-	if !isBuiltinLayout(*opts.Layout) {
-		return nil, false, layoutNotFound(*opts.Layout)
+	if !isBuiltinLayout(engine) {
+		return nil, false, layoutNotFound(engine)
 	}
-	ms.Log.Debug.Printf("using layout engine %s (built-in)", strings.ToLower(*opts.Layout))
-	if err := d2layoutfeatures.Check(*opts.Layout, g); err != nil {
+	ms.Log.Debug.Printf("using layout engine %s (built-in)", strings.ToLower(engine))
+	if err := d2layoutfeatures.Check(engine, g); err != nil {
 		return nil, false, err
 	}
 
 	switch ext {
-	case isometricSVG, isometricPNG, isometricGIF, isometricPDF, isometricPPTX:
-		sourceRootID := strings.Join(append([]string{"root"}, boardPath...), ".")
-		// Prepare the watch preview before publishing files, so a failed
-		// preview cannot leave the last successful output half-updated.
-		var preview []byte
-		if wantPreview {
-			preview, err = renderIsometricPreview(ctx, ms, diagram, renderOpts, inputPath, sourceRootID, rootDiagram)
+	case GIF, MP4, WEBM:
+		layerDuration, err := d2animate.LayerDuration(rootDiagram)
+		if err != nil {
+			return nil, false, err
+		}
+		cacheImages := ms.Env.Getenv("IMG_CACHE") == "1"
+		layers := gifLayerOptions{boardPath: resolvedPath, duration: layerDuration}
+		if ext.isVideo() {
+			var preview []byte
+			written, err := writeVideoWithStatus(ctx, ms, outputPath, ext, video.quality, func(emit func(image.Image, int) error) error {
+				if wantPreview {
+					emit = withVideoWatchPreview(ctx, renderOpts.Scale, &preview, emit)
+				}
+				return renderVideoFrames(ctx, inputPath, cacheImages, diagram, renderOpts, int(animateInterval), layers, video.duration, forceAppendix, video.size, emit)
+			})
 			if err != nil {
-				return nil, false, err
-			}
-		}
-		var out []byte
-		var written bool
-		if ext == isometricPDF || ext == isometricPPTX {
-			out, written, err = renderIsometricPaged(ctx, ms, diagram, renderOpts, inputPath, outputPath, ext, sourceRootID)
-		} else {
-			out, written, err = renderIsometricImages(ctx, ms, diagram, renderOpts, inputPath, outputPath, ext, animateInterval, sourceRootID)
-		}
-		if err == nil {
-			if wantPreview {
-				out = preview
+				return nil, written, err
 			}
 			ms.Log.Success.Printf("successfully compiled %s to %s in %s", ms.HumanPath(inputPath), ms.HumanPath(outputPath), time.Since(start))
+			return preview, written, nil
 		}
-		return out, written, err
-	case GIF:
-		cacheImages := ms.Env.Getenv("IMG_CACHE") == "1"
-		out, previewSVG, err := renderGIF(ctx, inputPath, cacheImages, diagram, renderOpts, int(animateInterval), wantPreview)
+		out, previewSVG, err := renderGIF(ctx, inputPath, cacheImages, diagram, renderOpts, int(animateInterval), wantPreview, layers)
 		if err != nil {
 			return nil, false, err
 		}
@@ -760,7 +843,11 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 	default:
 		compileDur := time.Since(start)
 		if animateInterval > 0 {
-			timeline, err := d2animate.Timeline(diagram, int(animateInterval))
+			layerDuration, err := d2animate.LayerDuration(rootDiagram)
+			if err != nil {
+				return nil, false, err
+			}
+			timeline, err := d2animate.SVGTimeline(diagram, resolvedPath, int(animateInterval), layerDuration)
 			if err != nil {
 				return nil, false, err
 			}
@@ -771,20 +858,17 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 				// An explicitly selected, empty board is still a single image.
 				timeline = append(timeline, d2animate.Frame{Diagram: diagram, DurationMS: int(animateInterval)})
 			}
-			svgs := make([][]byte, 0, len(timeline))
-			durations := make([]int, 0, len(timeline))
-			for _, frame := range timeline {
+			timeline, svgs, err := d2animate.RenderSVGFrames(diagram, resolvedPath, timeline, renderOpts, layerDuration, func(picture *d2target.Diagram) ([]byte, error) {
 				if err := ctx.Err(); err != nil {
-					return nil, false, err
+					return nil, err
 				}
-				svg, _, err := _renderWithPNGEncoder(ctx, ms, renderOpts, inputPath, outputPath, bundle, forceAppendix, ruler, frame.Diagram, ext, asciiMode, wantPreview, nil)
-				if err != nil {
-					return nil, false, err
-				}
-				svgs = append(svgs, svg)
-				durations = append(durations, frame.DurationMS)
+				svg, _, err := _renderWithPNGEncoder(ctx, ms, renderOpts, inputPath, outputPath, bundle, forceAppendix, ruler, picture, ext, asciiMode, wantPreview, nil)
+				return svg, err
+			})
+			if err != nil {
+				return nil, false, err
 			}
-			out, err := d2animate.WrapTimed(diagram, svgs, renderOpts, durations)
+			out, err := d2animate.WrapTimeline(diagram, resolvedPath, timeline, svgs, renderOpts, layerDuration)
 			if err != nil {
 				return nil, false, err
 			}
@@ -810,6 +894,10 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 		}
 
 		var boards [][]byte
+		var selection *boardOutputPreview
+		if watchURLPath != nil && *watchURLPath != "" {
+			selection = &boardOutputPreview{path: watchBoardOutput(*watchURLPath, outputPath, linkToOutput)}
+		}
 		var outputWritten bool
 		if !noChildren {
 			if err := validateBoardOutputPaths(outputPath, diagram); err != nil {
@@ -828,7 +916,7 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 		if noChildren {
 			boards, outputWritten, err = renderSingle(ctx, ms, compileDur, renderOpts, inputPath, outputPath, bundle, forceAppendix, ruler, diagram, ext, asciiMode, wantPreview)
 		} else {
-			boards, outputWritten, err = renderToPaths(ctx, ms, compileDur, renderOpts, inputPath, outputPaths, bundle, forceAppendix, ruler, diagram, ext, asciiMode, wantPreview)
+			boards, outputWritten, err = renderToPaths(ctx, ms, compileDur, renderOpts, inputPath, outputPaths, bundle, forceAppendix, ruler, diagram, ext, asciiMode, wantPreview && selection == nil, selection)
 		}
 		if err != nil {
 			if outputWorkspace != nil {
@@ -843,12 +931,22 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 				return nil, outputWritten, err
 			}
 		}
+		if selection != nil {
+			if !selection.found {
+				return nil, true, fmt.Errorf("preview board %q not found", *watchURLPath)
+			}
+			return selection.data, true, nil
+		}
 		var out []byte
 		if len(boards) > 0 {
 			out = boards[0]
 		}
 		return out, true, nil
 	}
+}
+
+func boardLinkID(parent, kind, name string) string {
+	return parent + "." + kind + "." + d2format.FormatKeyPath([]d2ast.String{d2ast.RawString(name, true)})
 }
 
 func resolveLinks(currDiagramPath, outputPath string, diagram *d2target.Diagram) (linkToOutput map[string]string, err error) {
@@ -860,7 +958,7 @@ func resolveLinks(currDiagramPath, outputPath string, diagram *d2target.Diagram)
 	linkToOutput = map[string]string{currDiagramPath: plan.board.displayPath}
 
 	for _, dl := range diagram.Layers {
-		m, err := resolveLinks(strings.Join([]string{currDiagramPath, "layers", dl.Name}, "."), plan.layers.displayPath, dl)
+		m, err := resolveLinks(boardLinkID(currDiagramPath, "layers", dl.Name), plan.layers.displayPath, dl)
 		if err != nil {
 			return nil, err
 		}
@@ -869,7 +967,7 @@ func resolveLinks(currDiagramPath, outputPath string, diagram *d2target.Diagram)
 		}
 	}
 	for _, dl := range diagram.Scenarios {
-		m, err := resolveLinks(strings.Join([]string{currDiagramPath, "scenarios", dl.Name}, "."), plan.scenarios.displayPath, dl)
+		m, err := resolveLinks(boardLinkID(currDiagramPath, "scenarios", dl.Name), plan.scenarios.displayPath, dl)
 		if err != nil {
 			return nil, err
 		}
@@ -878,7 +976,7 @@ func resolveLinks(currDiagramPath, outputPath string, diagram *d2target.Diagram)
 		}
 	}
 	for _, dl := range diagram.Steps {
-		m, err := resolveLinks(strings.Join([]string{currDiagramPath, "steps", dl.Name}, "."), plan.steps.displayPath, dl)
+		m, err := resolveLinks(boardLinkID(currDiagramPath, "steps", dl.Name), plan.steps.displayPath, dl)
 		if err != nil {
 			return nil, err
 		}
@@ -891,48 +989,47 @@ func resolveLinks(currDiagramPath, outputPath string, diagram *d2target.Diagram)
 }
 
 func relink(currDiagramPath string, d *d2target.Diagram, linkToOutput map[string]string) error {
-	for i, shape := range d.Shapes {
-		if shape.Link != "" {
-			for k, v := range linkToOutput {
-				if shape.Link == k {
-					rel, err := filepath.Rel(filepath.Dir(linkToOutput[currDiagramPath]), v)
-					if err != nil {
-						return err
-					}
-					d.Shapes[i].Link = boardOutputLink(rel)
-					break
-				}
+	rewrite := func(link *string) error {
+		target, ok := linkToOutput[*link]
+		if !ok && strings.HasPrefix(*link, "root.") {
+			// References may quote ordinary names or a literal dot in a board name.
+			if key, err := d2parser.ParseKey(*link); err == nil {
+				target, ok = linkToOutput[d2format.FormatKeyPath(key.IDA())]
 			}
 		}
+		if !ok {
+			return nil
+		}
+		rel, err := filepath.Rel(filepath.Dir(linkToOutput[currDiagramPath]), target)
+		if err == nil {
+			*link = boardOutputLink(rel)
+		}
+		return err
 	}
-	for i, connection := range d.Connections {
-		if connection.Link != "" {
-			for k, v := range linkToOutput {
-				if connection.Link == k {
-					rel, err := filepath.Rel(filepath.Dir(linkToOutput[currDiagramPath]), v)
-					if err != nil {
-						return err
-					}
-					d.Connections[i].Link = boardOutputLink(rel)
-					break
-				}
-			}
+	for i := range d.Shapes {
+		if err := rewrite(&d.Shapes[i].Link); err != nil {
+			return err
+		}
+	}
+	for i := range d.Connections {
+		if err := rewrite(&d.Connections[i].Link); err != nil {
+			return err
 		}
 	}
 	for _, board := range d.Layers {
-		err := relink(strings.Join([]string{currDiagramPath, "layers", board.Name}, "."), board, linkToOutput)
+		err := relink(boardLinkID(currDiagramPath, "layers", board.Name), board, linkToOutput)
 		if err != nil {
 			return err
 		}
 	}
 	for _, board := range d.Scenarios {
-		err := relink(strings.Join([]string{currDiagramPath, "scenarios", board.Name}, "."), board, linkToOutput)
+		err := relink(boardLinkID(currDiagramPath, "scenarios", board.Name), board, linkToOutput)
 		if err != nil {
 			return err
 		}
 	}
 	for _, board := range d.Steps {
-		err := relink(strings.Join([]string{currDiagramPath, "steps", board.Name}, "."), board, linkToOutput)
+		err := relink(boardLinkID(currDiagramPath, "steps", board.Name), board, linkToOutput)
 		if err != nil {
 			return err
 		}
@@ -950,24 +1047,31 @@ func boardOutputLink(path string) string {
 	return strings.Join(parts, "/")
 }
 
-func render(ctx context.Context, ms *xmain.State, compileDur time.Duration, opts d2svg.RenderOpts, inputPath, outputPath string, bundle, forceAppendix bool, ruler *textmeasure.Ruler, diagram *d2target.Diagram, ext exportExtension, asciiMode string, wantPreview bool) (_ [][]byte, written bool, _ error) {
-	return renderToPaths(ctx, ms, compileDur, opts, inputPath, newBoardOutputPaths(outputPath), bundle, forceAppendix, ruler, diagram, ext, asciiMode, wantPreview)
+// A browser URL selects a preview from the full export. It never supplies a write path.
+type boardOutputPreview struct {
+	path  string
+	data  []byte
+	found bool
 }
 
-func renderToPaths(ctx context.Context, ms *xmain.State, compileDur time.Duration, opts d2svg.RenderOpts, inputPath string, outputPaths boardOutputPaths, bundle, forceAppendix bool, ruler *textmeasure.Ruler, diagram *d2target.Diagram, ext exportExtension, asciiMode string, wantPreview bool) (_ [][]byte, written bool, _ error) {
+func render(ctx context.Context, ms *xmain.State, compileDur time.Duration, opts d2svg.RenderOpts, inputPath, outputPath string, bundle, forceAppendix bool, ruler *textmeasure.Ruler, diagram *d2target.Diagram, ext exportExtension, asciiMode string, wantPreview bool) (_ [][]byte, written bool, _ error) {
+	return renderToPaths(ctx, ms, compileDur, opts, inputPath, newBoardOutputPaths(outputPath), bundle, forceAppendix, ruler, diagram, ext, asciiMode, wantPreview, nil)
+}
+
+func renderToPaths(ctx context.Context, ms *xmain.State, compileDur time.Duration, opts d2svg.RenderOpts, inputPath string, outputPaths boardOutputPaths, bundle, forceAppendix bool, ruler *textmeasure.Ruler, diagram *d2target.Diagram, ext exportExtension, asciiMode string, wantPreview bool, selection *boardOutputPreview) (_ [][]byte, written bool, _ error) {
 	if ext == PNG {
 		var encoder rasterPNGEncoder
 		defer encoder.close()
-		return renderWithPNGEncoderToPaths(ctx, ms, compileDur, opts, inputPath, outputPaths, bundle, forceAppendix, ruler, diagram, ext, asciiMode, wantPreview, &encoder)
+		return renderWithPNGEncoderToPaths(ctx, ms, compileDur, opts, inputPath, outputPaths, bundle, forceAppendix, ruler, diagram, ext, asciiMode, wantPreview, &encoder, selection)
 	}
-	return renderWithPNGEncoderToPaths(ctx, ms, compileDur, opts, inputPath, outputPaths, bundle, forceAppendix, ruler, diagram, ext, asciiMode, wantPreview, nil)
+	return renderWithPNGEncoderToPaths(ctx, ms, compileDur, opts, inputPath, outputPaths, bundle, forceAppendix, ruler, diagram, ext, asciiMode, wantPreview, nil, selection)
 }
 
 func renderWithPNGEncoder(ctx context.Context, ms *xmain.State, compileDur time.Duration, opts d2svg.RenderOpts, inputPath, outputPath string, bundle, forceAppendix bool, ruler *textmeasure.Ruler, diagram *d2target.Diagram, ext exportExtension, asciiMode string, wantPreview bool, pngEncoder *rasterPNGEncoder) (_ [][]byte, written bool, _ error) {
-	return renderWithPNGEncoderToPaths(ctx, ms, compileDur, opts, inputPath, newBoardOutputPaths(outputPath), bundle, forceAppendix, ruler, diagram, ext, asciiMode, wantPreview, pngEncoder)
+	return renderWithPNGEncoderToPaths(ctx, ms, compileDur, opts, inputPath, newBoardOutputPaths(outputPath), bundle, forceAppendix, ruler, diagram, ext, asciiMode, wantPreview, pngEncoder, nil)
 }
 
-func renderWithPNGEncoderToPaths(ctx context.Context, ms *xmain.State, compileDur time.Duration, opts d2svg.RenderOpts, inputPath string, outputPaths boardOutputPaths, bundle, forceAppendix bool, ruler *textmeasure.Ruler, diagram *d2target.Diagram, ext exportExtension, asciiMode string, wantPreview bool, pngEncoder *rasterPNGEncoder) (_ [][]byte, written bool, _ error) {
+func renderWithPNGEncoderToPaths(ctx context.Context, ms *xmain.State, compileDur time.Duration, opts d2svg.RenderOpts, inputPath string, outputPaths boardOutputPaths, bundle, forceAppendix bool, ruler *textmeasure.Ruler, diagram *d2target.Diagram, ext exportExtension, asciiMode string, wantPreview bool, pngEncoder *rasterPNGEncoder, selection *boardOutputPreview) (_ [][]byte, written bool, _ error) {
 	plan, err := planBoardOutput(outputPaths, diagram)
 	if err != nil {
 		return nil, false, err
@@ -982,7 +1086,7 @@ func renderWithPNGEncoderToPaths(ctx context.Context, ms *xmain.State, compileDu
 	var boards [][]byte
 	for _, dl := range diagram.Layers {
 		childPreview := wantPreview && diagram.IsFolderOnly && len(boards) == 0
-		childrenBoards, childWritten, err := renderWithPNGEncoderToPaths(ctx, ms, compileDur, opts, inputPath, plan.layers, bundle, forceAppendix, ruler, dl, ext, asciiMode, childPreview, pngEncoder)
+		childrenBoards, childWritten, err := renderWithPNGEncoderToPaths(ctx, ms, compileDur, opts, inputPath, plan.layers, bundle, forceAppendix, ruler, dl, ext, asciiMode, childPreview, pngEncoder, selection)
 		written = written || childWritten
 		if err != nil {
 			return boards, written, err
@@ -991,7 +1095,7 @@ func renderWithPNGEncoderToPaths(ctx context.Context, ms *xmain.State, compileDu
 	}
 	for _, dl := range diagram.Scenarios {
 		childPreview := wantPreview && diagram.IsFolderOnly && len(boards) == 0
-		childrenBoards, childWritten, err := renderWithPNGEncoderToPaths(ctx, ms, compileDur, opts, inputPath, plan.scenarios, bundle, forceAppendix, ruler, dl, ext, asciiMode, childPreview, pngEncoder)
+		childrenBoards, childWritten, err := renderWithPNGEncoderToPaths(ctx, ms, compileDur, opts, inputPath, plan.scenarios, bundle, forceAppendix, ruler, dl, ext, asciiMode, childPreview, pngEncoder, selection)
 		written = written || childWritten
 		if err != nil {
 			return boards, written, err
@@ -1000,7 +1104,7 @@ func renderWithPNGEncoderToPaths(ctx context.Context, ms *xmain.State, compileDu
 	}
 	for _, dl := range diagram.Steps {
 		childPreview := wantPreview && diagram.IsFolderOnly && len(boards) == 0
-		childrenBoards, childWritten, err := renderWithPNGEncoderToPaths(ctx, ms, compileDur, opts, inputPath, plan.steps, bundle, forceAppendix, ruler, dl, ext, asciiMode, childPreview, pngEncoder)
+		childrenBoards, childWritten, err := renderWithPNGEncoderToPaths(ctx, ms, compileDur, opts, inputPath, plan.steps, bundle, forceAppendix, ruler, dl, ext, asciiMode, childPreview, pngEncoder, selection)
 		written = written || childWritten
 		if err != nil {
 			return boards, written, err
@@ -1009,8 +1113,12 @@ func renderWithPNGEncoderToPaths(ctx context.Context, ms *xmain.State, compileDu
 	}
 
 	if !diagram.IsFolderOnly {
+		selected := selection != nil && selection.path == plan.board.displayPath
 		start := time.Now()
-		out, boardWritten, err := _renderWithPNGEncoder(ctx, ms, opts, inputPath, plan.board.writePath, bundle, forceAppendix, ruler, diagram, ext, asciiMode, wantPreview, pngEncoder)
+		out, boardWritten, err := _renderWithPNGEncoder(ctx, ms, opts, inputPath, plan.board.writePath, bundle, forceAppendix, ruler, diagram, ext, asciiMode, wantPreview || selected, pngEncoder)
+		if selected {
+			selection.data, selection.found = out, true
+		}
 		written = written || boardWritten
 		if err != nil {
 			return boards, written, err
@@ -1074,7 +1182,6 @@ func _renderWithPNGEncoder(ctx context.Context, ms *xmain.State, opts d2svg.Rend
 	renderOpts := &d2svg.RenderOpts{
 		Pad:                opts.Pad,
 		Sketch:             opts.Sketch,
-		Isometric:          opts.Isometric,
 		Center:             opts.Center,
 		MasterID:           opts.MasterID,
 		ThemeID:            opts.ThemeID,

@@ -74,26 +74,7 @@ func markdownShapeLabelTopLeft(targetShape d2target.Shape) *geo.Point {
 	if position == label.Unset {
 		position = label.InsideMiddleCenter
 	}
-	geometry := targetGeometry(targetShape)
-	var box *geo.Box
-	if position.IsOutside() || position.IsBorder() {
-		box = geometry.GetBox().Copy()
-		if targetShape.ThreeDee {
-			offsetY := d2target.THREE_DEE_OFFSET
-			if targetShape.Type == d2target.ShapeHexagon {
-				offsetY /= 2
-			}
-			box.TopLeft.Y -= float64(offsetY)
-			box.Height += float64(offsetY)
-			box.Width += float64(d2target.THREE_DEE_OFFSET)
-		} else if targetShape.Multiple {
-			box.TopLeft.Y -= float64(d2target.MULTIPLE_OFFSET)
-			box.Height += float64(d2target.MULTIPLE_OFFSET)
-			box.Width += float64(d2target.MULTIPLE_OFFSET)
-		}
-	} else {
-		box = geometry.GetInnerBox()
-	}
+	box := shapeLabelBox(targetShape, position)
 	return targetShape.LabelTopLeft(position, box)
 }
 
@@ -146,7 +127,7 @@ func (b *builder) buildMarkdownLabel(
 		return root, nil
 	}
 
-	paints, err := b.markdownRolePaints(foreground)
+	paints, err := b.markdownRolePaints(foreground, width, height)
 	if err != nil {
 		return nil, fmt.Errorf("scene: %s Markdown paints: %w", object, err)
 	}
@@ -219,7 +200,7 @@ func (b *builder) markdownFontFamilies(fontName string) (d2fonts.FontFamily, d2f
 	return primary, mono
 }
 
-func (b *builder) markdownRolePaints(foreground string) (map[textmeasure.MarkdownColorRole]d2scene.Paint, error) {
+func (b *builder) markdownRolePaints(foreground string, width, height int) (map[textmeasure.MarkdownColorRole]d2scene.Paint, error) {
 	values := map[textmeasure.MarkdownColorRole]string{
 		textmeasure.MarkdownColorForeground:       foreground,
 		textmeasure.MarkdownColorForegroundStroke: foreground,
@@ -238,7 +219,7 @@ func (b *builder) markdownRolePaints(foreground string) (map[textmeasure.Markdow
 		if err != nil {
 			return nil, err
 		}
-		paints[role] = paint
+		paints[role] = labelGradient(paint, 0, 0, width, height)
 	}
 	return paints, nil
 }

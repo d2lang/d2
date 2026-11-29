@@ -9,24 +9,15 @@ import (
 type exportExtension string
 
 const GIF exportExtension = ".gif"
+const MP4 exportExtension = ".mp4"
+const WEBM exportExtension = ".webm"
 const PNG exportExtension = ".png"
 const PPTX exportExtension = ".pptx"
 const PDF exportExtension = ".pdf"
 const SVG exportExtension = ".svg"
 const TXT exportExtension = ".txt"
 
-// Internal selectors keep the opt-in isometric renderer separate from 2D exports.
-const isometricSVG exportExtension = "isometric-svg"
-const isometricPNG exportExtension = "isometric-png"
-const isometricGIF exportExtension = "isometric-gif"
-const isometricPDF exportExtension = "isometric-pdf"
-const isometricPPTX exportExtension = "isometric-pptx"
-
-func (ex exportExtension) isIsometric() bool {
-	return ex == isometricSVG || ex == isometricPNG || ex == isometricGIF || ex == isometricPDF || ex == isometricPPTX
-}
-
-var SUPPORTED_EXTENSIONS = []exportExtension{SVG, PNG, PDF, PPTX, GIF, TXT}
+var SUPPORTED_EXTENSIONS = []exportExtension{SVG, PNG, PDF, PPTX, GIF, MP4, WEBM, TXT}
 
 var STDOUT_FORMAT_MAP = map[string]exportExtension{
 	"png":   PNG,
@@ -36,9 +27,11 @@ var STDOUT_FORMAT_MAP = map[string]exportExtension{
 	"pdf":   PDF,
 	"pptx":  PPTX,
 	"gif":   GIF,
+	"mp4":   MP4,
+	"webm":  WEBM,
 }
 
-var SUPPORTED_STDOUT_FORMATS = []string{"png", "svg", "ascii", "txt", "pdf", "pptx", "gif"}
+var SUPPORTED_STDOUT_FORMATS = []string{"png", "svg", "ascii", "txt", "pdf", "pptx", "gif", "mp4", "webm"}
 
 func getOutputFormat(stdoutFormatFlag *string, outputPath string) (exportExtension, error) {
 	if stdoutFormatFlag != nil && *stdoutFormatFlag != "" {
@@ -63,11 +56,13 @@ func getExportExtension(outputPath string) exportExtension {
 }
 
 func (ex exportExtension) supportsAnimation() bool {
-	return ex == SVG || ex == GIF || ex == isometricGIF
+	return ex == SVG || ex == GIF || ex.isVideo()
+}
+
+func (ex exportExtension) isVideo() bool {
+	return ex == MP4 || ex == WEBM
 }
 
 func (ex exportExtension) supportsDarkTheme() bool {
-	// Preserve a requested isometric dark theme until its renderer can issue a
-	// clear unsupported-feature error, rather than silently stripping the flag.
-	return ex == SVG || ex == isometricSVG
+	return ex == SVG
 }

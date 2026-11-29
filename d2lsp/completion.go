@@ -53,6 +53,8 @@ func getCompletionItems(text string, line, column int, utf16Pos bool) ([]Complet
 
 	keyword := completionScope{root: ast}.keywordContext(text, ast, line, column, utf16Pos)
 	switch keyword {
+	case "annotation.style.font-color:", "annotation.style.stroke:":
+		return []CompletionItem{{Label: "(color name or hex code)", Kind: KeywordCompletion, Detail: `e.g. blue or "#ff0000"`}}, nil
 	case "style", "style.":
 		return getStyleCompletions(), nil
 	case "shape", "shape:", "sequence-lane.shape:", "sequence-actor-group.shape:", "sequence-frame.shape:", "sequence-item.shape:":
@@ -96,12 +98,48 @@ func getCompletionItems(text string, line, column int, utf16Pos bool) ([]Complet
 		return getLabelCompletions(), nil
 	case "icon", "icon:":
 		return getIconCompletions(), nil
+	case "connection.icon.":
+		return []CompletionItem{
+			{Label: "near", Kind: StyleCompletion, Detail: "static icon position", InsertText: "near: "},
+			{Label: "shape", Kind: StyleCompletion, Detail: "native icon", InsertText: "shape: "},
+			{Label: "style", Kind: StyleCompletion, Detail: "icon animation and border radius", InsertText: "style."},
+		}, nil
+	case "connection.icon.near:":
+		var items []CompletionItem
+		for _, pos := range d2ast.LabelPositionsArray {
+			if d2ast.LabelPositionsMapping[pos].IsEdgePosition() {
+				items = append(items, CompletionItem{Label: pos, Kind: KeywordCompletion, InsertText: pos})
+			}
+		}
+		return items, nil
+	case "connection.icon.shape:":
+		items := make([]CompletionItem, len(d2target.ConnectionIconShapes))
+		for i, shape := range d2target.ConnectionIconShapes {
+			items[i] = CompletionItem{Label: shape, Kind: ShapeCompletion, InsertText: shape}
+		}
+		return items, nil
+	case "connection.icon.style.":
+		return []CompletionItem{
+			{Label: "animated", Kind: StyleCompletion, Detail: "loop or launch icons along the connection", InsertText: "animated: "},
+			{Label: "border-radius", Kind: StyleCompletion, Detail: "round image corners", InsertText: "border-radius: "},
+		}, nil
+	case "connection.icon.style.animated:":
+		return append(getBooleanCompletions(),
+			CompletionItem{Label: "2/s", Kind: KeywordCompletion, Detail: "launch two icons per second", InsertText: "2/s"},
+			CompletionItem{Label: "200ms", Kind: KeywordCompletion, Detail: "loop one icon every 200 milliseconds", InsertText: "200ms"},
+		), nil
 	case "icon.":
 		return getLabelCompletions(), nil
 	case "near", "near:":
 		return getNearCompletions(), nil
 	case "tooltip:", "tooltip":
 		return getTooltipCompletions(), nil
+	case "annotation", "annotation.":
+		return getAnnotationCompletions(), nil
+	case "annotation.shape:":
+		return getAnnotationShapeCompletions(), nil
+	case "annotation.near:":
+		return getAnnotationNearCompletions(), nil
 	case "direction:", "direction":
 		return getDirectionCompletions(), nil
 	default:
@@ -130,8 +168,9 @@ func getTextUntilPosition(text string, line, column int, utf16Pos bool) string {
 
 // Shape declarations can live in a different block from the property being edited.
 type completionScope struct {
-	root *d2ast.Map
-	path []*d2ast.StringBox
+	root                       *d2ast.Map
+	path                       []*d2ast.StringBox
+	edgeField, annotationField string
 }
 
 func (s completionScope) qualified(path []*d2ast.StringBox) []*d2ast.StringBox {
@@ -154,13 +193,17 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 		}
 
 		var firstPart, lastPart string
+		edgeField := s.edgeField
 		var key *d2ast.KeyPath
 		if len(n.MapKey.Edges) > 0 {
+			edgeField = "connection"
 			key = n.MapKey.EdgeKey
 		} else {
 			key = n.MapKey.Key
 		}
+		annotationField := AnnotationStylePath(s.annotationField, key)
 		if key != nil && len(key.Path) > 0 {
+			edgeField = connectionIconKey(edgeField, key)
 			firstKey := key.Path[0].Unbox()
 			if firstKey.IsUnquoted() {
 				firstPart = firstKey.ScalarString()
@@ -177,10 +220,11 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 					if !isHolderLast {
 						_, isHolderLast = d2ast.CompositeReservedKeywords[lastPart]
 					}
-					keyRange := n.MapKey.Range
-					lineText := lines[keyRange.End.Line]
-					dotColumn := columnByteOffset(lineText, column, utf16Pos)
-					if isHolderLast && keyRange.End.Line == line && isAfterDot(lineText, dotColumn) {
+					end := lastKey.GetRange().End
+					if isHolderLast && line == end.Line && column == end.Column+1 && isAfterDot(lines[line], lineColumn) {
+						if edgeField == "connection.icon" || edgeField == "connection.icon.style" {
+							return edgeField + "."
+						}
 						if lastPart == "shape" {
 							return s.shapeOptionsContext(key.Path, "")
 						}
@@ -212,6 +256,7 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 			if len(n.MapKey.Edges) == 0 && key != nil {
 				child = completionScope{root: s.root, path: s.qualified(key.Path)}
 			}
+			child.edgeField, child.annotationField = edgeField, annotationField
 			if key != nil && len(key.Path) > 0 && key.Last().Unbox().IsUnquoted() && strings.EqualFold(key.Last().Unbox().ScalarString(), "shape") {
 				prefix := s.shapeOptionsContext(key.Path, "")
 				if prefix == "" {
@@ -232,14 +277,23 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 				}
 			}
 			if nested != "" {
-				if isHolder {
+				holder, inHolder := firstPart, isHolder
+				if strings.EqualFold(lastPart, "annotation") {
+					// x.annotation: note {shape: } completes the annotation's
+					// marks, not the shapes of x.
+					holder, inHolder = "annotation", true
+				}
+				if inHolder {
 					// If we got a direct key completion from inside a holder's map,
 					// prefix it with the holder's name
 					if strings.HasSuffix(nested, ":") && !strings.Contains(nested, ".") {
-						return firstPart + "." + strings.TrimSuffix(nested, ":") + ":"
+						return holder + "." + strings.TrimSuffix(nested, ":") + ":"
 					}
 				}
 				return nested
+			}
+			if edgeField == "connection.icon" || edgeField == "connection.icon.style" {
+				return edgeField + "."
 			}
 			return firstPart
 		}
@@ -267,6 +321,12 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 		lineText := lines[keyRange.End.Line]
 
 		if isAfterColon(lineText, lineColumn) {
+			if annotationField == "annotation.style.stroke" || annotationField == "annotation.style.font-color" {
+				return annotationField + ":"
+			}
+			if edgeField == "connection.icon.near" || edgeField == "connection.icon.shape" || edgeField == "connection.icon.style.animated" {
+				return edgeField + ":"
+			}
 			if len(n.MapKey.Edges) == 0 && key != nil && key.Last().Unbox().IsUnquoted() && key.Last().ScalarString() == "shape" {
 				return s.shapeValueContext(s.qualified(key.Path[:len(key.Path)-1]))
 			}
@@ -282,6 +342,9 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 				if isHolder && (firstPart == "source-arrowhead" || firstPart == "target-arrowhead") {
 					return firstPart + "." + lastPart + ":"
 				}
+				if parent := key.Path[len(key.Path)-2].Unbox(); parent.IsUnquoted() && strings.EqualFold(parent.ScalarString(), "annotation") {
+					return "annotation." + lastPart + ":"
+				}
 
 				_, isHolder := d2ast.ReservedKeywordHolders[lastPart]
 				if !isHolder {
@@ -292,6 +355,9 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 		}
 
 		if isAfterDot(lineText, lineColumn) && isHolder {
+			if edgeField == "connection.icon" || edgeField == "connection.icon.style" {
+				return edgeField + "."
+			}
 			if firstPart == "shape" {
 				return s.shapeOptionsContext(key.Path, "")
 			}
@@ -314,6 +380,9 @@ func (s completionScope) shapeValueContext(owner []*d2ast.StringBox) string {
 	context := "shape:"
 	for i := 0; i < len(owner); i++ {
 		part := owner[i].Unbox()
+		if part.IsUnquoted() && part.ScalarString() == "annotation" {
+			return "annotation.shape:"
+		}
 		if part.IsUnquoted() && (part.ScalarString() == "source-arrowhead" || part.ScalarString() == "target-arrowhead") {
 			return part.ScalarString() + ".shape:"
 		}
@@ -411,6 +480,42 @@ func declaredShape(m *d2ast.Map, path []*d2ast.StringBox) d2ast.Scalar {
 		}
 	}
 	return nil
+}
+
+// AnnotationStylePath tracks annotation color keys across dotted and nested maps.
+func AnnotationStylePath(parent string, key *d2ast.KeyPath) string {
+	if key == nil {
+		return ""
+	}
+	for _, part := range key.Path {
+		word := d2ast.Keyword(part.Unbox())
+		switch {
+		case word == "annotation":
+			parent = word
+		case parent == "annotation" && word == "style", parent == "annotation.style" && (word == "stroke" || word == "font-color"):
+			parent += "." + word
+		default:
+			parent = ""
+		}
+	}
+	return parent
+}
+
+// Follow only the connection icon's property path. Shape maps and arrowhead
+// attributes use their own existing completion contexts.
+func connectionIconKey(parent string, key *d2ast.KeyPath) string {
+	if parent == "" {
+		return ""
+	}
+	for _, part := range key.Path {
+		switch path := parent + "." + d2ast.Keyword(part.Unbox()); path {
+		case "connection.icon", "connection.icon.style", "connection.icon.near", "connection.icon.shape", "connection.icon.style.animated":
+			parent = path
+		default:
+			return ""
+		}
+	}
+	return parent
 }
 
 func columnByteOffset(text string, column int, utf16Pos bool) int {
@@ -551,9 +656,9 @@ func getValueCompletions(property string) []CompletionItem {
 		}}
 	case "font-color", "stroke", "fill":
 		return []CompletionItem{{
-			Label:      "(color name or hex code)",
+			Label:      "(color name, hex code, or gradient)",
 			Kind:       KeywordCompletion,
-			Detail:     "e.g. blue, #ff0000",
+			Detail:     "e.g. blue, \"#ff0000\", \"linear-gradient(red, blue)\"",
 			InsertText: "",
 		}}
 	case "width", "height", "top", "left":
@@ -670,6 +775,61 @@ func getTooltipCompletions() []CompletionItem {
 			InsertText: "|md\n  # Tooltip\n  Hello world\n|",
 		},
 	}
+}
+
+func getAnnotationCompletions() []CompletionItem {
+	completions := []struct{ label, detail string }{
+		{"shape", "the mark to draw"},
+		{"near", "side of the target for the note"},
+		{"style.stroke", "color of the mark and its note"},
+		{"style.font-color", "color of the note alone"},
+	}
+	items := make([]CompletionItem, len(completions))
+	for i, c := range completions {
+		items[i] = CompletionItem{
+			Label:      c.label,
+			Kind:       StyleCompletion,
+			Detail:     c.detail,
+			InsertText: c.label + ": ",
+		}
+	}
+	return items
+}
+
+func getAnnotationShapeCompletions() []CompletionItem {
+	details := map[string]string{
+		"circle":    "ring around a shape (default)",
+		"box":       "frame around a shape",
+		"underline": "line under the shape's label (default for text)",
+		"brace":     "curly brace along one side (default for containers)",
+		"cross":     "strike a shape or connection out",
+		"trace":     "follow a connection's route (default for connections)",
+		"highlight": "highlighter over the label of a shape or connection",
+		"arrow":     "arrow from the note to the shape or connection",
+		"lasso":     "one loop round every shape a class or glob gives it to",
+	}
+	items := make([]CompletionItem, len(d2ast.AnnotationShapesArray))
+	for i, shape := range d2ast.AnnotationShapesArray {
+		items[i] = CompletionItem{
+			Label:      shape,
+			Kind:       ShapeCompletion,
+			Detail:     details[shape],
+			InsertText: shape,
+		}
+	}
+	return items
+}
+
+func getAnnotationNearCompletions() []CompletionItem {
+	items := make([]CompletionItem, len(d2ast.AnnotationPositionsArray))
+	for i, position := range d2ast.AnnotationPositionsArray {
+		items[i] = CompletionItem{
+			Label:      position,
+			Kind:       KeywordCompletion,
+			InsertText: position,
+		}
+	}
+	return items
 }
 
 func getIconCompletions() []CompletionItem {

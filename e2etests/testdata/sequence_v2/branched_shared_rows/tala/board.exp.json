@@ -17,7 +17,7 @@
       "type": "rectangle",
       "sequenceRole": "actor",
       "pos": {
-        "x": 24,
+        "x": 40,
         "y": 24
       },
       "width": 100,
@@ -60,7 +60,7 @@
       "type": "page",
       "sequenceRole": "note",
       "pos": {
-        "x": 31,
+        "x": 47,
         "y": 140
       },
       "width": 86,
@@ -103,7 +103,7 @@
       "type": "rectangle",
       "sequenceRole": "actor",
       "pos": {
-        "x": 210,
+        "x": 226,
         "y": 24
       },
       "width": 100,
@@ -146,7 +146,7 @@
       "type": "diamond",
       "sequenceRole": "event",
       "pos": {
-        "x": 184,
+        "x": 200,
         "y": 138
       },
       "width": 152,
@@ -155,7 +155,7 @@
       "strokeDash": 0,
       "strokeWidth": 2,
       "borderRadius": 0,
-      "fill": "B4",
+      "fill": "B5",
       "stroke": "B1",
       "animated": false,
       "shadow": false,
@@ -189,10 +189,10 @@
       "type": "rectangle",
       "sequenceRole": "group",
       "pos": {
-        "x": 42,
+        "x": 24,
         "y": 353
       },
-      "width": 250,
+      "width": 318,
       "height": 238,
       "opacity": 1,
       "strokeDash": 0,
@@ -209,7 +209,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -233,7 +233,7 @@
       "type": "text",
       "sequenceRole": "branch",
       "pos": {
-        "x": 120,
+        "x": 102,
         "y": 353
       },
       "width": 80,
@@ -276,7 +276,7 @@
       "type": "text",
       "sequenceRole": "branch",
       "pos": {
-        "x": 42,
+        "x": 24,
         "y": 491
       },
       "width": 68,
@@ -343,11 +343,11 @@
       "link": "",
       "route": [
         {
-          "x": 74,
+          "x": 90,
           "y": 305
         },
         {
-          "x": 260,
+          "x": 276,
           "y": 305
         }
       ],
@@ -383,11 +383,11 @@
       "link": "",
       "route": [
         {
-          "x": 260,
+          "x": 276,
           "y": 427
         },
         {
-          "x": 74,
+          "x": 90,
           "y": 427
         }
       ],
@@ -423,11 +423,11 @@
       "link": "",
       "route": [
         {
-          "x": 260,
+          "x": 276,
           "y": 548.5
         },
         {
-          "x": 74,
+          "x": 90,
           "y": 548.5
         }
       ],
@@ -463,11 +463,11 @@
       "link": "",
       "route": [
         {
-          "x": 42,
+          "x": 24,
           "y": 491
         },
         {
-          "x": 292,
+          "x": 342,
           "y": 491
         }
       ],
@@ -503,18 +503,18 @@
       "link": "",
       "route": [
         {
-          "x": 74,
+          "x": 90,
           "y": 90
         },
         {
-          "x": 74,
+          "x": 90,
           "y": 135.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(client -- )[1]",
@@ -543,18 +543,18 @@
       "link": "",
       "route": [
         {
-          "x": 74,
+          "x": 90,
           "y": 232.5
         },
         {
-          "x": 74,
+          "x": 90,
           "y": 639
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(api -- )[0]",
@@ -583,18 +583,18 @@
       "link": "",
       "route": [
         {
-          "x": 260,
+          "x": 276,
           "y": 90
         },
         {
-          "x": 260,
+          "x": 276,
           "y": 133
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(api -- )[1]",
@@ -623,18 +623,18 @@
       "link": "",
       "route": [
         {
-          "x": 260,
+          "x": 276,
           "y": 235
         },
         {
-          "x": 260,
+          "x": 276,
           "y": 639
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {

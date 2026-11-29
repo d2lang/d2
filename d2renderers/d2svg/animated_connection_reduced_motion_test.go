@@ -94,10 +94,10 @@ func TestAnimatedConnectionReducedMotion(t *testing.T) {
 			}
 
 			reducedMotionRule := fmt.Sprintf(
-				"@media (prefers-reduced-motion: reduce) {\n\t.%s .animated-connection {\n\t\tanimation: none !important;\n\t}\n}",
+				"@media (prefers-reduced-motion:reduce){.%s .animated-connection{animation:none !important}}",
 				diagramHash,
 			)
-			const unscopedReducedMotionSelector = "\t.animated-connection {"
+			const unscopedReducedMotionSelector = "{.animated-connection{"
 			if tc.animated {
 				if !strings.Contains(svg, "@keyframes dashdraw") {
 					t.Fatal("animated connection missing @keyframes dashdraw")
@@ -136,7 +136,8 @@ func TestAnimatedConnectionReducedMotionMultiboard(t *testing.T) {
 	layoutResolver := func(string) (d2graph.LayoutGraph, error) {
 		return d2dagrelayout.DefaultLayout, nil
 	}
-	script := `a -> b
+	script := `a.style.animated: true
+a -> b
 steps: {
 	1: {
 		a -> b: { style.animated: true }
@@ -168,17 +169,22 @@ steps: {
 		t.Fatalf("multiboard SVG missing expected master hash class %q", boardClass)
 	}
 	reducedMotionRule := fmt.Sprintf(
-		"@media (prefers-reduced-motion: reduce) {\n\t.%s .animated-connection {\n\t\tanimation: none !important;\n\t}\n}",
+		"@media (prefers-reduced-motion:reduce){.%s .animated-connection{animation:none !important}}",
 		masterID,
 	)
-	if !strings.Contains(svg, reducedMotionRule) {
-		t.Fatalf("multiboard animated connection missing scoped reduced-motion override %q", reducedMotionRule)
+	if got := strings.Count(svg, reducedMotionRule); got != 1 {
+		t.Fatalf("multiboard SVG emitted the scoped animated-connection reduced-motion override %d times, want 1", got)
 	}
-	const unscopedReducedMotionSelector = "\t.animated-connection {"
+	for _, selector := range []string{
+		"svg[data-d2-animation=" + masterID + "]>g,.d2-footer-" + masterID + ">*{animation-play-state:paused!important}",
+		"." + masterID + " .animated-shape{animation:none}",
+	} {
+		if !strings.Contains(svg, selector) {
+			t.Errorf("missing reduced-motion rule %q", selector)
+		}
+	}
+	const unscopedReducedMotionSelector = "{.animated-connection{"
 	if strings.Contains(svg, unscopedReducedMotionSelector) {
 		t.Fatalf("multiboard animated connection unexpectedly emitted unscoped selector %q", unscopedReducedMotionSelector)
-	}
-	if got := strings.Count(svg, "prefers-reduced-motion"); got != 1 {
-		t.Fatalf("prefers-reduced-motion count = %d, want 1", got)
 	}
 }

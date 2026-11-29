@@ -3,11 +3,14 @@ package d2lib
 import (
 	"image"
 	"math"
+	"reflect"
 	"slices"
 	"sort"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/animation"
+	"github.com/d2lang/d2/lib/color"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -16,9 +19,10 @@ import (
 // around its incoming port, so the arriving wire stays attached throughout
 // the pop. Additional branches can then grow from that leaf.
 type boardReveal struct {
-	nodes map[string]boardBirth
-	wires map[string]*boardTrace
-	end   float64
+	nodes     map[string]boardBirth
+	wires     map[string]*boardTrace
+	end       float64
+	departing bool
 }
 
 type boardBirth struct {
@@ -39,6 +43,117 @@ type boardTrace struct {
 }
 
 func planBoardReveal(prev, next *d2target.Diagram, g *d2graph.Graph) *boardReveal {
+	return buildBoardReveal(prev, next, g, false)
+}
+
+func revealTweenGeometryMatches(next *d2target.Diagram) bool {
+	for _, frame := range next.TweenFrames {
+		if len(frame.Shapes) != len(next.Shapes) || len(frame.Connections) != len(next.Connections) {
+			return false
+		}
+		for i := range frame.Shapes {
+			a, b := &frame.Shapes[i], &next.Shapes[i]
+			if a.ID != b.ID || a.Type != b.Type || !sameSlot(a, b) || a.LabelWidth != b.LabelWidth || a.LabelHeight != b.LabelHeight {
+				return false
+			}
+		}
+		for i := range frame.Connections {
+			a, b := &frame.Connections[i], &next.Connections[i]
+			if a.ID != b.ID || a.IsCurve != b.IsCurve || !slices.EqualFunc(a.Route, b.Route, func(p, q *geo.Point) bool { return p != nil && q != nil && *p == *q }) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Without layout continuity, animate a pure insertion or removal only when
+// every survivor keeps its paint, geometry and stacking order.
+func planStableLeafChange(short, full *d2target.Diagram, g *d2graph.Graph, departing bool) *boardReveal {
+	if len(full.Shapes) > 256 || len(full.Connections) > 256 ||
+		len(short.Shapes) >= len(full.Shapes) && len(short.Connections) >= len(full.Connections) ||
+		!sameBoardCanvas(short, full) || !unchangedSurvivors(full.Shapes, short.Shapes, sameSurvivingShape) ||
+		!unchangedSurvivors(full.Connections, short.Connections, sameSurvivingConnection) {
+		return nil
+	}
+	return buildBoardReveal(short, full, g, departing).ordinaryLeaves(short, full, g)
+}
+
+// Each visibly changed body needs its own animation. Containers, sequence
+// actors and renderer-owned shapes require their dedicated transitions.
+func (m *boardReveal) ordinaryLeaves(short, full *d2target.Diagram, g *d2graph.Graph) *boardReveal {
+	if m == nil {
+		return nil
+	}
+	survivors := gridEdgeShapeMap(short.Shapes)
+	for i := range full.Shapes {
+		s := &full.Shapes[i]
+		if survivors[s.ID] == nil && s.Opacity > 0 {
+			if _, planned := m.nodes[s.ID]; !planned {
+				return nil
+			}
+		}
+	}
+	for _, n := range g.Objects {
+		if _, changed := m.nodes[n.AbsID()]; changed && n.OuterSequenceDiagram() != nil {
+			return nil
+		}
+	}
+	for _, e := range g.Edges {
+		if m.wires[e.AbsID()] != nil && (e.Src.OuterSequenceDiagram() != nil || e.Dst.OuterSequenceDiagram() != nil) {
+			return nil
+		}
+	}
+	return m
+}
+
+// Keep differently spelled, visually identical gradients from suppressing a
+// reveal. Every other property of a surviving shape or wire must still match.
+func survivingPaint(from, to string) string {
+	if from != to && color.IsGradient(from) && color.IsGradient(to) {
+		a, errA := color.ParseGradient(from)
+		b, errB := color.ParseGradient(to)
+		if errA == nil && errB == nil && a.SameGeometry(b) && a.SameVisibleStops(b) {
+			return to
+		}
+	}
+	return from
+}
+
+func sameSurvivingShape(from, to *d2target.Shape) bool {
+	if from.ID != to.ID {
+		return false
+	}
+	s := *from
+	s.Fill = survivingPaint(s.Fill, to.Fill)
+	s.Stroke = survivingPaint(s.Stroke, to.Stroke)
+	s.Color = survivingPaint(s.Color, to.Color)
+	s.LabelFill = survivingPaint(s.LabelFill, to.LabelFill)
+	return reflect.DeepEqual(&s, to)
+}
+
+func sameSurvivingConnection(from, to *d2target.Connection) bool {
+	if from.ID != to.ID {
+		return false
+	}
+	c := *from
+	c.Fill = survivingPaint(c.Fill, to.Fill)
+	c.Stroke = survivingPaint(c.Stroke, to.Stroke)
+	c.Color = survivingPaint(c.Color, to.Color)
+	return reflect.DeepEqual(&c, to)
+}
+
+func unchangedSurvivors[T any](before, after []T, equal func(*T, *T) bool) bool {
+	j := 0
+	for i := range before {
+		if j < len(after) && equal(&before[i], &after[j]) {
+			j++
+		}
+	}
+	return j == len(after)
+}
+
+func buildBoardReveal(prev, next *d2target.Diagram, g *d2graph.Graph, departing bool) *boardReveal {
 	if len(next.Shapes) > 256 || len(next.Connections) > 256 || len(prev.Shapes) > len(next.Shapes) || len(prev.Connections) > len(next.Connections) {
 		return nil
 	}
@@ -101,7 +216,7 @@ func planBoardReveal(prev, next *d2target.Diagram, g *d2graph.Graph) *boardRevea
 			queue = append(queue, to)
 		}
 	}
-	m := &boardReveal{nodes: make(map[string]boardBirth), wires: make(map[string]*boardTrace)}
+	m := &boardReveal{nodes: make(map[string]boardBirth), wires: make(map[string]*boardTrace), departing: departing}
 	for _, n := range g.Objects {
 		if n.IsContainer() {
 			continue
@@ -137,7 +252,7 @@ func planBoardReveal(prev, next *d2target.Diagram, g *d2graph.Graph) *boardRevea
 		m.nodes[id] = birth
 		m.end = max(m.end, birth.end)
 	}
-	var dashWidths traceDashWidths
+	var shapeWidths traceShapeWidths
 	for _, e := range added {
 		backwards := e.DstArrow == d2target.NoArrowhead && e.SrcArrow != d2target.NoArrowhead
 		start := max(m.nodes[e.Src].end, m.nodes[e.Dst].end)
@@ -154,7 +269,7 @@ func planBoardReveal(prev, next *d2target.Diagram, g *d2graph.Graph) *boardRevea
 		if wire == nil {
 			return nil
 		}
-		wire.measureDashes(e, next.Shapes, &dashWidths)
+		wire.measure(e, next.Shapes, &shapeWidths)
 		m.wires[e.ID] = wire
 		m.end = max(m.end, end)
 	}
@@ -169,8 +284,8 @@ func planBoardReveal(prev, next *d2target.Diagram, g *d2graph.Graph) *boardRevea
 		}
 	}
 	// Only grow past the authored box after reserving the extra space.
-	// Large edits still get the damped arrival within the ordinary footprint.
-	if len(next.Shapes) <= 40 && len(next.Connections) <= 48 {
+	// Large edits still ease in within the ordinary footprint.
+	if !departing && len(next.Shapes) <= 40 && len(next.Connections) <= 48 {
 		for _, n := range g.Objects {
 			id := n.AbsID()
 			if birth, ok := m.nodes[id]; ok {
@@ -201,36 +316,49 @@ func newBoardTrace(e *d2target.Connection, backwards bool, start, end float64) *
 	dstWidth, _ := e.DstArrow.Dimensions(e.RenderedStrokeWidth())
 	return &boardTrace{
 		start: start, end: end, backwards: backwards, points: points, lengths: lengths,
-		minDraw: max(srcWidth, dstWidth, 2*e.RenderedStrokeWidth()),
+		minDraw: max(srcWidth+dstWidth, 2*e.RenderedStrokeWidth()),
 	}
 }
 
-// A backwards trace grows by moving the start of the SVG path. Keep the
-// already-drawn dashes at their authored distance from the stationary end.
-type traceDashWidths map[string]float64
+type traceShapeWidths map[string]float64
 
-func (w *boardTrace) measureDashes(e *d2target.Connection, shapes []d2target.Shape, cache *traceDashWidths) {
+func (w *boardTrace) measure(e *d2target.Connection, shapes []d2target.Shape, cache *traceShapeWidths) {
+	src, dst := cache.adjustments(e, shapes)
+	insets := math.Hypot(src.X, src.Y) + math.Hypot(dst.X, dst.Y)
+	// The inset centerline must point forward, even between thick node borders.
+	// Two markers also need room for their combined artwork inside that line.
+	shaft := e.RenderedStrokeWidth()
+	if e.SrcArrow != d2target.NoArrowhead && e.DstArrow != d2target.NoArrowhead {
+		shaft = w.minDraw
+	}
+	w.minDraw = max(w.minDraw, insets+shaft)
+
 	if w.backwards && e.StrokeDash > 0 && !e.Animated {
 		w.dashLength = cache.length(e, shapes)
 	}
 }
 
-func (w *boardTrace) pinDashes(e *d2target.Connection, shapes []d2target.Shape, cache *traceDashWidths) {
+func (w *boardTrace) pinDashes(e *d2target.Connection, shapes []d2target.Shape, cache *traceShapeWidths) {
 	if w.dashLength > 0 {
 		e.MotionDashOffset = w.dashLength - cache.length(e, shapes)
 	}
 }
 
-// Use the rendered centerline, including rounded bends and the insets at
-// both ends. An entering shape can have a different stroke width per sample.
-func (cache *traceDashWidths) length(e *d2target.Connection, shapes []d2target.Shape) float64 {
+// An entering shape can have a different stroke width per sample.
+func (cache *traceShapeWidths) adjustments(e *d2target.Connection, shapes []d2target.Shape) (*geo.Point, *geo.Point) {
 	if *cache == nil {
-		*cache = make(traceDashWidths, len(shapes))
+		*cache = make(traceShapeWidths, len(shapes))
 		for i := range shapes {
 			(*cache)[shapes[i].ID] = shapes[i].RenderedStrokeWidth()
 		}
 	}
-	src, dst := e.ArrowheadAdjustmentsForWidths((*cache)[e.Src], (*cache)[e.Dst])
+	return e.ArrowheadAdjustmentsForWidths((*cache)[e.Src], (*cache)[e.Dst])
+}
+
+// Measure the rendered centerline so the existing dashes keep their phase as
+// the start of a backward trace moves.
+func (cache *traceShapeWidths) length(e *d2target.Connection, shapes []d2target.Shape) float64 {
+	src, dst := cache.adjustments(e, shapes)
 	var prev geo.Point
 	var length float64
 	for cmd := range e.PathCommands(src, dst) {
@@ -279,7 +407,7 @@ func (b boardBirth) progress(now float64) float64 {
 	}
 	// At contact the body is already opening, even when a short route or a
 	// sparse sample schedule puts the first visible wire and node on one frame.
-	const atContact = .24
+	const atContact = 1.0 / 3
 	if now < b.start {
 		return 0
 	}
@@ -318,18 +446,18 @@ func (w *boardTrace) travel(t float64) float64 {
 }
 
 // A short scale rebound around the arrival port is limited to five pixels.
-// With a tight footprint use a critically damped approach, settling from below.
+// Without clearance, ease up to the authored footprint. Departures retrace
+// that same curve toward the port.
 func (b boardBirth) pop(t float64) (scale, opacity float64) {
-	alpha := gridEase(min(1, t/.32))
+	alpha := animation.EaseInOut(t / .32)
 	if b.rebound == 0 {
-		r := 1 - t
-		return 1 - .68*r*r*(1+7*t)*math.Exp(-5*t), alpha
+		return .32 + .68*animation.EaseInOut(t), alpha
 	}
 	const peak = .59
 	if t < peak {
-		return .32 + (.68+b.rebound)*boardStroke(t/peak), alpha
+		return .32 + (.68+b.rebound)*animation.EaseInOut(t/peak), alpha
 	}
-	return 1 + b.rebound*(1-gridEase((t-peak)/(1-peak))), alpha
+	return 1 + b.rebound*(1-animation.EaseInOut((t-peak)/(1-peak))), alpha
 }
 
 func (m *boardReveal) popClearance(n *d2graph.Object, d *d2target.Diagram, g *d2graph.Graph, shapes map[string]*d2target.Shape, arrival *d2target.Connection, b boardBirth) float64 {
@@ -411,7 +539,7 @@ func (m *boardReveal) popClearance(n *d2graph.Object, d *d2target.Diagram, g *d2
 		if w := m.wires[e.ID]; w != nil && w.start >= b.end {
 			continue
 		}
-		if e.Icon != nil || e.Label != "" || e.SrcLabel != nil || e.DstLabel != nil || e.Tooltip != "" || e.Link != "" {
+		if e.HasStaticIcon() || e.IconAnimation != nil || e.Label != "" || e.SrcLabel != nil || e.DstLabel != nil || e.Tooltip != "" || e.Link != "" {
 			return 0
 		}
 		r := area.Inset(-int(math.Ceil(boardArrowReach(e))))
@@ -475,6 +603,9 @@ func (b boardBirth) sampleShape(final d2target.Shape, now float64) d2target.Shap
 }
 
 func (m *boardReveal) apply(frame *d2target.Diagram, progress float64) {
+	if m.departing {
+		progress = 1 - progress
+	}
 	now := progress * m.end
 	for i := range frame.Shapes {
 		s := &frame.Shapes[i]
@@ -493,25 +624,22 @@ func (m *boardReveal) apply(frame *d2target.Diagram, progress float64) {
 			}
 		}
 	}
-	var dashWidths traceDashWidths
+	var shapeWidths traceShapeWidths
 	result := make([]d2target.Connection, 0, len(frame.Connections))
 	for _, e := range frame.Connections {
 		if wire := m.wires[e.ID]; wire != nil {
 			t := gridPhase(now, wire.start, wire.end)
 			lengthFraction := wire.travel(t)
-			if t < 1 {
-				path := wire.prefix(lengthFraction)
-				if len(path) < 2 {
-					continue
-				}
-				e.Route = path
+			if t < 1 && !wire.applyPrefix(&e, lengthFraction) {
+				continue
 			}
 			// Labels and badges use the full route for placement.
 			if t < 1 || now < max(m.nodes[e.Src].end, m.nodes[e.Dst].end) {
-				e.Label, e.Icon, e.SrcLabel, e.DstLabel = "", nil, nil, nil
+				e.Label, e.SrcLabel, e.DstLabel = "", nil, nil
+				e.Icon, e.IconShape, e.IconAnimation = nil, "", nil
 				// The click and hover regions belong to the caption's box.
 				e.Link, e.PrettyLink, e.Tooltip = "", "", ""
-				wire.pinDashes(&e, frame.Shapes, &dashWidths)
+				wire.pinDashes(&e, frame.Shapes, &shapeWidths)
 			}
 			if t < 1 {
 				revealed := lengthFraction * wire.lengths[len(wire.lengths)-1]
@@ -524,6 +652,15 @@ func (m *boardReveal) apply(frame *d2target.Diagram, progress float64) {
 		result = append(result, e)
 	}
 	frame.Connections = result
+}
+
+func (w *boardTrace) applyPrefix(e *d2target.Connection, fraction float64) bool {
+	e.Route = w.prefix(fraction)
+	e.MotionTip = d2target.TraceDestination
+	if w.backwards {
+		e.MotionTip = d2target.TraceSource
+	}
+	return len(e.Route) >= 2
 }
 
 func (w *boardTrace) prefix(fraction float64) []*geo.Point {
