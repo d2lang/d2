@@ -30,11 +30,13 @@ type gifSegment struct {
 	movingUntil time.Duration
 	route       []d2animate.LayerLeg
 	zoom        []gifZoomSample // Trailing samples rendered on the full canvas.
+	pullback    bool
 }
 
 type gifZoomSample struct {
-	leg      int
-	progress float64
+	leg           int
+	progress      float64
+	routeProgress float64
 }
 
 // Zooms can revisit exact boards on either side of a branch. Keep two
@@ -90,12 +92,14 @@ func gifZoomSceneBuildCount(timeline []gifSegment, indices map[*d2target.Diagram
 type rasterPlacement struct {
 	viewport *gifViewport
 	bounds   image.Rectangle
+	geometry layerGeometry
 }
 
 // Related boards share a world origin. Include decorations outside the layout
 // bounds before centering each group on the final animation canvas.
 func (s *rasterPlacement) measure(bounds image.Rectangle, document *d2scene.Document, scale float64) image.Rectangle {
 	s.bounds = bounds
+	s.geometry = layerGeometryFor(document)
 	if v := s.viewport; v != nil {
 		offset := image.Pt(
 			int(math.Round((document.ViewBox.X-float64(v.bounds.Min.X))*scale)),
@@ -123,20 +127,39 @@ type gifLayer struct {
 }
 
 func newGIFLayer(document *d2scene.Document, offset image.Point) gifLayer {
-	box := document.ViewBox
-	scale := math.Min(document.LogicalWidth/box.Width, document.LogicalHeight/box.Height)
+	return gifLayer{document, layerGeometryFor(document).placement(offset)}
+}
+
+type layerGeometry struct {
+	viewBox       d2scene.Box
+	width, height float64
+	align         d2scene.ViewportAlign
+}
+
+func layerGeometryFor(document *d2scene.Document) layerGeometry {
+	return layerGeometry{document.ViewBox, document.LogicalWidth, document.LogicalHeight, document.ViewportAlign}
+}
+
+func (g layerGeometry) placement(offset image.Point) d2scene.Matrix {
+	return layerPlacement(g.viewBox, g.width, g.height, g.align, offset)
+}
+
+func layerPlacement(viewBox d2scene.Box, width, height float64, align d2scene.ViewportAlign, offset image.Point) d2scene.Matrix {
+	scale := math.Min(width/viewBox.Width, height/viewBox.Height)
 	dx, dy := float64(offset.X), float64(offset.Y)
-	if document.ViewportAlign == d2scene.ViewportAlignXMidYMid {
-		dx += (document.LogicalWidth - box.Width*scale) / 2
-		dy += (document.LogicalHeight - box.Height*scale) / 2
+	if align == d2scene.ViewportAlignXMidYMid {
+		dx += (width - viewBox.Width*scale) / 2
+		dy += (height - viewBox.Height*scale) / 2
 	}
-	return gifLayer{document, d2scene.Matrix{A: scale, D: scale, E: dx - box.X*scale, F: dy - box.Y*scale}}
+	return d2scene.Matrix{A: scale, D: scale, E: dx - viewBox.X*scale, F: dy - viewBox.Y*scale}
 }
 
 type gifLayerCamera struct {
-	canvas        image.Rectangle
-	zoom          d2animate.LayerZoom
-	parent, child gifLayer
+	canvas                     image.Rectangle
+	zoom                       d2animate.LayerZoom
+	parent, child              gifLayer
+	pullback                   bool
+	previousPortal, nextPortal image.Rectangle
 }
 
 func newGIFLayerCamera(canvas image.Rectangle, zoom d2animate.LayerZoom, from *d2scene.Document, fromOffset image.Point, to *d2scene.Document, toOffset image.Point) *gifLayerCamera {
@@ -144,16 +167,35 @@ func newGIFLayerCamera(canvas image.Rectangle, zoom d2animate.LayerZoom, from *d
 	if !zoom.Inward {
 		parent, child = child, parent
 	}
-	// GIF independently centers boards that do not share layout coordinates.
-	// Measure the portal where the enclosing board's shape actually appears.
+	return &gifLayerCamera{canvas: canvas, zoom: projectedLayerZoom(zoom, parent.placement), parent: parent, child: child}
+}
+
+// Project the portal where the enclosing board actually draws its shape.
+func projectedLayerZoom(zoom d2animate.LayerZoom, p d2scene.Matrix) d2animate.LayerZoom {
 	focus := *zoom.Focus
-	p := parent.placement
 	focus.Pos.X = int(math.Round(float64(focus.Pos.X)*p.A + p.E))
 	focus.Pos.Y = int(math.Round(float64(focus.Pos.Y)*p.D + p.F))
 	focus.Width = max(1, int(math.Round(float64(focus.Width)*p.A)))
 	focus.Height = max(1, int(math.Round(float64(focus.Height)*p.D)))
 	zoom.Focus = &focus
-	return &gifLayerCamera{canvas, zoom, parent, child}
+	return zoom
+}
+
+func (c *gifLayerCamera) setPullback(previous, next image.Rectangle) {
+	c.pullback, c.previousPortal, c.nextPortal = true, previous, next
+}
+
+func (c *gifLayerCamera) setPullbackLeg(route []d2animate.LayerLeg, index int, placement func(*d2target.Diagram) d2scene.Matrix) {
+	var previous, next image.Rectangle
+	if index > 0 {
+		leg := route[index-1]
+		previous = projectedLayerZoom(leg.Zoom, placement(leg.To)).Portal()
+	}
+	if index+1 < len(route) {
+		leg := route[index+1]
+		next = projectedLayerZoom(leg.Zoom, placement(leg.To)).Portal()
+	}
+	c.setPullback(previous, next)
 }
 
 func (c *gifLayerCamera) render(ctx context.Context, session *d2raster.RenderSession, options d2raster.FrameOptions, progress float64, arrivalTime time.Duration) (*image.RGBA, error) {
@@ -174,10 +216,15 @@ func (c *gifLayerCamera) renderInto(ctx context.Context, session *d2raster.Rende
 		matte = color.White
 	}
 	draw.Draw(output, c.canvas, image.NewUniform(matte), image.Point{}, draw.Src)
-	parent, child := c.zoom.Poses(c.canvas, progress)
+	var parent, child d2animate.PullbackPose
+	if c.pullback {
+		parent, child = d2animate.PullbackPoses(c.canvas, c.previousPortal, c.zoom.Portal(), c.nextPortal, progress)
+	} else {
+		parent.LayerPose, child.LayerPose = c.zoom.Poses(c.canvas, progress)
+	}
 	for _, item := range []struct {
 		layer    gifLayer
-		pose     d2animate.LayerPose
+		pose     d2animate.PullbackPose
 		arriving bool
 	}{{c.parent, parent, !c.zoom.Inward}, {c.child, child, c.zoom.Inward}} {
 		layer, pose := item.layer, item.pose
@@ -197,6 +244,15 @@ func (c *gifLayerCamera) renderInto(ctx context.Context, session *d2raster.Rende
 			Width: width / scale, Height: height / scale,
 		}
 		document.ViewportFit = d2scene.ViewportStretch
+		if pose.Blur > 0 {
+			// Filter deviations are in scene coordinates. Compensate for the
+			// camera transform so the blur remains in output pixels.
+			sigma := pose.Blur / scale
+			root := d2scene.NewNode(nil)
+			root.Children = []*d2scene.Node{document.Root}
+			root.Filters = []d2scene.Filter{d2scene.GaussianBlur{SigmaX: sigma, SigmaY: sigma}}
+			document.Root = root
+		}
 		frameOptions := options
 		frameOptions.Background = nil
 		if item.arriving {

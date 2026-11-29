@@ -205,7 +205,7 @@ func TestLayerZoomPlaybackGuards(t *testing.T) {
 	}
 }
 
-func TestTransitUsesExistingFramesAndOneWindow(t *testing.T) {
+func TestTransitHoldsExistingWaypointFrames(t *testing.T) {
 	portal := func(id, link string) d2target.Shape {
 		return d2target.Shape{ID: id, Link: link, Width: 20, Height: 20}
 	}
@@ -234,12 +234,64 @@ func TestTransitUsesExistingFramesAndOneWindow(t *testing.T) {
 			t.Fatal("branch movement duplicated artwork or extended the tour")
 		}
 		if duration == 300 {
-			// Three equal hops occupy 2700..3000ms of the original 4s loop.
-			for _, midpoint := range []string{"70%", "72.5%"} {
-				if !bytes.Contains(out, []byte(midpoint+"{transform:matrix(1,0,0,1,0,0);opacity:1")) {
-					t.Fatalf("missing full intermediate artwork at %s", midpoint)
+			// Three 100 ms legs and two 250 ms holds occupy 2200..3000 ms.
+			for _, boundary := range []string{"57.5%", "63.75%", "66.25%", "72.5%"} {
+				if !bytes.Contains(out, []byte(boundary+"{transform:matrix(1,0,0,1,0,0);opacity:1")) {
+					t.Errorf("missing full intermediate artwork at the hold boundary %s", boundary)
 				}
 			}
+		}
+	}
+	root.Connections = iconTestBoard(10).Connections
+	short, err := SVGTimeline(root, nil, 300, 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if schedule := short[0].Picture().Connections[0].IconSchedule; schedule == nil || schedule.FilmMS != 1700 {
+		t.Fatalf("the SVG icon clock must include the extended slot, got %+v", schedule)
+	}
+	out, err := WrapTimeline(root, nil, short, svgs, d2svg.RenderOpts{}, 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(out, []byte("1700ms steps(1,end) infinite")) {
+		t.Fatal("the three-leg transition must extend its 300 ms slot to 800 ms")
+	}
+}
+
+func TestContinuousLayerPullbackSVG(t *testing.T) {
+	root, worker, inbox := d2target.NewDiagram(), d2target.NewDiagram(), d2target.NewDiagram()
+	worker.Name, inbox.Name = "worker", "inbox"
+	root.Layers, worker.Layers = []*d2target.Diagram{worker}, []*d2target.Diagram{inbox}
+	root.Root.Fill, worker.Root.Fill = "#efe4d5", "#d1e0ca"
+	root.Shapes = []d2target.Shape{{ID: "a", Width: 80, Height: 60, Link: "root.layers.worker"}}
+	worker.Shapes = []d2target.Shape{{ID: "b", Width: 48, Height: 30, Link: "root.layers.worker.layers.inbox"}}
+	inbox.Shapes = []d2target.Shape{{ID: "back", Width: 52, Height: 26, Link: "root"}}
+	frames, err := Timeline(root, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svgs := [][]byte{
+		[]byte(`<g><a href="root.layers.worker" xlink:href="root.layers.worker"><g class="YQ=="><rect/></g></a></g>`),
+		[]byte(`<g><a href="root.layers.worker.layers.inbox" xlink:href="root.layers.worker.layers.inbox"><g class="Yg=="><rect/></g></a></g>`),
+		[]byte(`<g><a href="root" xlink:href="root"><g class="YmFjaw=="><rect/></g></a></g>`),
+	}
+	progress := true
+	out, err := WrapTimeline(root, nil, frames, svgs, d2svg.RenderOpts{AnimateProgress: &progress}, 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"3000ms steps(1,end) infinite",
+		"90.833333333%{transform:matrix(1,0,0,1,0,0);opacity:0.55;filter:blur(1.2px);animation-timing-function:linear",
+		"50%{transform:matrix(1,0,0,1,0,0);opacity:0.55;filter:blur(1.2px);animation-timing-function:linear",
+		"33.333333333%{opacity:1;transform:none;pointer-events:inherit;--d2-link-visibility:initial;filter:none}",
+		"var(--d2-click-time,550ms)",
+		"--d2-click-time:0s;--d2-step-play:paused",
+		"[class^=d2-matte-]{filter:none!important}",
+	} {
+		if !bytes.Contains(out, []byte(want)) {
+			t.Errorf("continuous pullback is missing %s", want)
 		}
 	}
 }
