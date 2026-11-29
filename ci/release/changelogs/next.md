@@ -17,6 +17,8 @@
 
 #### Bugfixes ⛑️
 
+- Unquoted HTTP and HTTPS links keep their URL fragments, for example `guide.link: https://example.org/guide#install`. Put a space before `#` to add a trailing D2 comment.
+
 - Touching shape borders, shared connection segments, and coincident class or SQL table dividers now draw at the weight of a single stroke in static diagrams. [#3126](https://github.com/d2lang/d2/pull/3126)
 
 - Labels that mention a fill pattern class such as `paper-overlay` no longer embed an unused texture in ordinary SVG exports.

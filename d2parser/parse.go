@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"net/url"
 	"strconv"
 	"strings"
 	"unicode"
@@ -17,6 +18,7 @@ import (
 	"golang.org/x/text/transform"
 
 	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/internal/d2key"
 	"github.com/d2lang/d2/internal/d2string"
 	"github.com/d2lang/util-go/go2"
 )
@@ -149,7 +151,7 @@ func ParseValue(value string) (d2ast.Value, error) {
 		err:    &ParseError{},
 	}
 
-	v := p.parseValue(false)
+	v := p.parseValue(stringContext{})
 	if v.Unbox() != nil {
 		p.requireEnd("value")
 	}
@@ -188,7 +190,8 @@ func (p *parser) requireEnd(kind string) {
 //
 // TODO: ast struct that combines map & errors and pass that around
 type parser struct {
-	ctx context.Context
+	keyScope d2key.Scope
+	ctx      context.Context
 
 	path     string
 	pos      d2ast.Position
@@ -862,7 +865,11 @@ func (p *parser) parseMapKeyValue(mk *d2ast.Key) {
 		p.rewind()
 		return
 	}
-	mk.Value = p.parseValue(false)
+	parentScope := p.keyScope
+	valueScope, link := parentScope.Assignment(mk)
+	p.keyScope = valueScope
+	defer func() { p.keyScope = parentScope }()
+	mk.Value = p.parseValue(stringContext{link: link})
 	if mk.Value.Unbox() == nil {
 		p.errorf(p.pos.Subtract(':', p.utf16Pos), p.pos, "missing value after colon")
 	}
@@ -880,7 +887,7 @@ func (p *parser) parseMapKeyValue(mk *d2ast.Key) {
 		p.commit()
 		p.replay(r)
 		mk.Primary = sb
-		mk.Value = p.parseValue(false)
+		mk.Value = p.parseValue(stringContext{})
 	}
 }
 
@@ -1078,6 +1085,7 @@ func (p *parser) parseEdge(e *d2ast.Edge) (ok bool) {
 }
 
 type stringContext struct {
+	link       bool // value of an unquoted link field
 	inKey      bool
 	inArray    bool // a closing bracket ends this array element
 	beforeEdge bool // an edge operator can follow this endpoint
@@ -1188,6 +1196,16 @@ func (p *parser) parseString(ctx stringContext) d2ast.StringBox {
 	}
 }
 
+// A literal HTTP(S) URL in a link field can carry a fragment without quotes.
+// Only a contiguous URL qualifies. Other bare values retain their comment syntax.
+func isHTTPLinkPrefix(s string) bool {
+	if strings.Contains(s, "#") || strings.ContainsFunc(s, unicode.IsSpace) {
+		return false
+	}
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != ""
+}
+
 func (p *parser) parseUnquotedString(ctx stringContext) (s *d2ast.UnquotedString) {
 	s = &d2ast.UnquotedString{
 		Range: d2ast.Range{
@@ -1285,6 +1303,22 @@ func (p *parser) parseUnquotedString(ctx stringContext) (s *d2ast.UnquotedString
 			p.rewind()
 			return s
 		case '#':
+			if ctx.link && len(s.Value) == 0 && isHTTPLinkPrefix(sb.String()) {
+				ctx.link = false // Subsequent unescaped hashes can introduce comments.
+				next, eof := p.peek()
+				// Keep an empty fragment at a boundary (including before a
+				// trailing comment), but let "# comment" keep its old meaning.
+				space := unicode.IsSpace(next) && next != '\n'
+				for !eof && unicode.IsSpace(next) && next != '\n' {
+					next, eof = p.peek()
+				}
+				p.rewind()
+				if !space || eof || next == '\n' || next == '#' {
+					p.peek()
+					break
+				}
+				return s
+			}
 			// After a colon the first hash can introduce a label. At other
 			// positions it begins a comment, including at array-entry start.
 			if ctx.inKey || ctx.inArray || p.pos != s.Range.Start {
@@ -1743,7 +1777,7 @@ func (p *parser) parseArrayNode(r rune) d2ast.ArrayNodeBox {
 	}
 
 	p.replay(r)
-	vbox := p.parseValue(true)
+	vbox := p.parseValue(stringContext{inArray: true})
 	if vbox.UnquotedString != nil && vbox.UnquotedString.ScalarString() == "" &&
 		!(len(vbox.UnquotedString.Value) > 0 && vbox.UnquotedString.Value[0].Substitution != nil) {
 		p.errorf(p.pos, p.pos.Advance(r, p.utf16Pos), "unquoted strings cannot start on %q", r)
@@ -1762,7 +1796,7 @@ func (p *parser) parseArrayNode(r rune) d2ast.ArrayNodeBox {
 	return box
 }
 
-func (p *parser) parseValue(inArray bool) d2ast.ValueBox {
+func (p *parser) parseValue(ctx stringContext) d2ast.ValueBox {
 	var box d2ast.ValueBox
 
 	r, newlines, eof := p.peekNotSpace()
@@ -1780,12 +1814,12 @@ func (p *parser) parseValue(inArray bool) d2ast.ValueBox {
 		box.Map = p.parseMap(false)
 		return box
 	case '@':
-		box.Import = p.parseImport(false, inArray)
+		box.Import = p.parseImport(false, ctx.inArray)
 		return box
 	}
 
 	p.replay(r)
-	sb := p.parseString(stringContext{inArray: inArray})
+	sb := p.parseString(ctx)
 	if sb.DoubleQuotedString != nil {
 		box.DoubleQuotedString = sb.DoubleQuotedString
 		return box

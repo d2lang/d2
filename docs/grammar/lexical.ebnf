@@ -9,7 +9,11 @@ decimalDigit = "0" … "9" .
 
 // After a colon, a hash attached to text starts a bare scalar (including hex
 // colours). A hash at the start of a map or array entry or after a value starts
-// a comment.
+// a comment. In an unquoted link field, an attached hash on a literal HTTP(S)
+// URL with a host and no whitespace starts a fragment. A separated hash or
+// "# comment" still begins a comment. A trailing hash can be an empty fragment.
+linkURL = httpScheme valueUnit { valueUnit } "#" { valueUnit } .
+httpScheme = ( "h" | "H" ) ( "t" | "T" ) ( "t" | "T" ) ( "p" | "P" ) [ "s" | "S" ] "://" .
 hashValue = "#" ( valueStart | "[" | "'" | "\"" | "@" | "|" ) { valueUnit } .
 // Consume line comments through the last character before LF or EOF.
 lineComment = "#" { nonLF } .
