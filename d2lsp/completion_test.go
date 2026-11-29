@@ -732,8 +732,11 @@ func TestSequenceShapeSuggestions(t *testing.T) {
 		got := map[string]bool{}
 		for _, item := range items {
 			got[item.Label] = true
+			if item.Label == "sequence_diagram" && !strings.Contains(item.Detail, "Deprecated") {
+				t.Fatalf("legacy shape lacks deprecation guidance: %v", item)
+			}
 		}
-		if got["sequence_diagram"] || got["edge-group"] != tc.frame || got["sequence-diagram-checkpoint"] != tc.frame || got["actor-group"] != tc.group || got["actor"] != tc.repeat {
+		if got["sequence_diagram"] != got["sequence-diagram"] || (tc.source == "ordinary.shape:" && !got["sequence_diagram"]) || got["edge-group"] != tc.frame || got["sequence-diagram-checkpoint"] != tc.frame || got["actor-group"] != tc.group || got["actor"] != tc.repeat {
 			t.Fatalf("%s: unexpected shape completions %v", tc.source, got)
 		}
 	}

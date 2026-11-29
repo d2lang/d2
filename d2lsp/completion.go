@@ -597,7 +597,7 @@ func getShapeCompletions(context string) []CompletionItem {
 			if context != "sequence-lane.shape:" && context != "sequence-frame.shape:" && context != "sequence-actor-group.shape:" {
 				continue
 			}
-		case d2target.ShapeSequenceDiagramV2:
+		case d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2:
 			if strings.HasPrefix(context, "sequence-") {
 				continue
 			}
@@ -607,6 +607,9 @@ func getShapeCompletions(context string) []CompletionItem {
 			Kind:       ShapeCompletion,
 			Detail:     "shape",
 			InsertText: shape,
+		}
+		if shape == d2target.ShapeSequenceDiagram {
+			item.Detail = "Deprecated legacy sequence diagram. Use sequence-diagram for new diagrams."
 		}
 		items = append(items, item)
 	}

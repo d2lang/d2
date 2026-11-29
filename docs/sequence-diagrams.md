@@ -1,8 +1,9 @@
 # Sequence diagrams v2
 
-Use `shape: sequence-diagram` for sequence diagrams. The compiler reports a
-migration error at the old `sequence_diagram` spelling. See [Migrating an
-existing diagram](#migrating-an-existing-diagram) for a complete example.
+Use `shape: sequence-diagram` for new sequence diagrams. The old
+`shape: sequence_diagram` still compiles and renders with the original
+sequence rules. It emits a deprecation warning ahead of the planned cutover
+in D2 1.0. See [Migrating an existing diagram](#migrating-an-existing-diagram).
 
 Actors appear across the top, and messages and actor events follow their source
 order down the diagram. Actors do not need to be declared before messages refer
@@ -282,9 +283,10 @@ put the defaults in the class itself.
 
 ## Migrating an existing diagram
 
-When a source file uses `shape: sequence_diagram`, compilation stops at the
-shape declaration. To migrate it, use `shape: sequence-diagram` and give each
-message group `shape: edge-group`. For example, this original diagram:
+Through D2 0.x, `shape: sequence_diagram` selects the original sequence
+compiler and layout. Existing files keep their implicit message groups,
+participant ordering, and note and activation behavior. A deprecation
+warning points to the old spelling. The following diagram still works:
 
 ```d2
 shape: sequence_diagram
@@ -296,7 +298,8 @@ conversation: {
 }
 ```
 
-becomes:
+To opt into v2 ahead of D2 1.0, change the shape to `sequence-diagram` and
+mark the message group with `shape: edge-group`:
 
 ```d2
 shape: sequence-diagram

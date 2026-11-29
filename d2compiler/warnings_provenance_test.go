@@ -9,6 +9,38 @@ import (
 	"github.com/d2lang/d2/d2compiler"
 )
 
+func TestLegacySequenceWarningLocations(t *testing.T) {
+	const library = "shape: sequence_diagram\na -> b"
+	const main = "old: @legacy\ncopy: @legacy\nother: {shape: SEQUENCE_DIAGRAM}\n" +
+		"scenarios.later: {extra}\nmodern: {shape: sequence-diagram; a -> b}"
+	var warnings []d2ast.Error
+	ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) { warnings = append(warnings, w) })
+	_, _, err := d2compiler.Compile("main.d2", strings.NewReader(main), &d2compiler.CompileOptions{
+		Context: ctx,
+		FS:      fstest.MapFS{"legacy.d2": {Data: []byte(library)}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warnings) != 2 {
+		t.Fatalf("want one warning per legacy declaration: %+v", warnings)
+	}
+	for i, want := range []struct {
+		file  string
+		start int
+	}{
+		{"legacy.d2", strings.Index(library, "sequence_diagram")},
+		{"main.d2", strings.Index(main, "SEQUENCE_DIAGRAM")},
+	} {
+		w := warnings[i]
+		if w.Code != "deprecated-sequence-diagram" || w.Range.Path != want.file ||
+			w.Range.Start.Byte != want.start || w.Range.End.Byte != want.start+len("sequence_diagram") ||
+			!strings.Contains(w.Message, "D2 1.0") {
+			t.Errorf("unexpected warning: %+v", w)
+		}
+	}
+}
+
 func TestWarningProvenance(t *testing.T) {
 	for _, tc := range []struct {
 		name, source, wantAnchor string

@@ -167,7 +167,7 @@ func TestSequenceV2Invalid(t *testing.T) {
 		{`shape: sequence-diagram {numbering: true}`, "unknown sequence diagram shape option \"numbering\""},
 		{`shape: sequence-diagram {a -> b}`, "cannot contain connections"},
 		{`shape: rectangle {mirrored: true}`, "shape does not accept composite"},
-		{`shape: sequence_diagram; shape.numbered: true`, `shape "sequence_diagram" has been removed`},
+		{`shape: sequence_diagram; shape.numbered: true`, `"shape" must be the last part of the key`},
 		{`a -> b: {shape: sequence-diagram {numbered: true}}`, "connections and arrowheads cannot declare object shape options"},
 		{`shape: sequence-diagram; a -> b: {target-arrowhead.shape: diamond {mirrored: true}}`, "connections and arrowheads cannot declare object shape options"},
 		{`shape: sequence-diagram; a -> b: hi {label.near: border-left-top}`, "sequence message label.near"},
@@ -177,6 +177,7 @@ func TestSequenceV2Invalid(t *testing.T) {
 		{`shape: sequence-diagram; group.shape: edge-group; group -> b`, "can only connect actors or spans"},
 		{`shape: sequence-diagram; group.shape: actor-group; group -> b`, "can only connect actors or spans"},
 		{`shape: sequence-diagram; a.note: {shape: page; child}`, "cannot have children"},
+		{`shape: sequence-diagram; inner.shape: sequence_diagram`, "actors in sequence diagrams cannot themselves be sequence diagrams"},
 		{`a.shape: edge-group`, "edge-group must be inside"},
 		{`shape: actor-group`, "actor-group must be inside"},
 		{`a.shape: actor`, "shape actor must be a descendant"},
@@ -211,21 +212,52 @@ layers: {example: {shape: sequence-diagram; group: {shape: edge-group; x -> y}}}
 	require.Empty(t, sequenceObject(t, g.Layers[0], "group").ChildrenArray)
 }
 
-func TestRemovedSequenceShape(t *testing.T) {
+func TestLegacyAndV2SequenceRules(t *testing.T) {
 	t.Parallel()
-	const message = `shape "sequence_diagram" has been removed; use "sequence-diagram" and mark message groups with "shape: edge-group"`
-	for _, tc := range []struct{ source, at string }{
-		{"shape: sequence_diagram", "sequence.d2:1:8"},
-		{`checkout.shape: "SEQUENCE_DIAGRAM"`, "sequence.d2:1:17"},
-		{"classes.seq.shape: sequence_diagram\ncheckout.class: seq", "sequence.d2:1:20"},
-		{"...@old", "old.d2:1:8"},
-		{"shape: sequence-diagram\ninner.shape: sequence_diagram", "sequence.d2:2:14"},
-	} {
-		_, _, err := d2compiler.Compile("sequence.d2", strings.NewReader(tc.source), &d2compiler.CompileOptions{
-			FS: fstest.MapFS{"old.d2": {Data: []byte("shape: sequence_diagram")}},
-		})
-		require.EqualError(t, err, tc.at+": "+message)
+	g, _, err := d2compiler.Compile("sequence.d2", strings.NewReader(`classes.legacy.shape: sequence_diagram
+before: {
+  class: legacy
+  client; api
+  request: {client -> api: Read}
+  api.memo: Cache hit
+}
+after: {
+  shape: sequence-diagram {numbered: true}
+  request: {shape: edge-group; client -> api: Read}
+  api.memo: Cache hit {shape: page}
+}
+layers.imported: {...@old}
+`), &d2compiler.CompileOptions{
+		FS: fstest.MapFS{"old.d2": {Data: []byte("shape: sequence_diagram\na; b\npart: {a -> b}")}},
+	})
+	require.NoError(t, err)
+	require.Len(t, g.Edges, 2)
+	for _, name := range []string{"before", "after"} {
+		diagram := sequenceObject(t, g, name)
+		modern := name == "after"
+		require.True(t, diagram.IsSequenceDiagram())
+		require.Equal(t, modern, diagram.IsSequenceDiagramV2())
+		require.True(t, sequenceObject(t, g, name+".request").IsSequenceDiagramGroup())
+		require.True(t, sequenceObject(t, g, name+".api.memo").IsSequenceDiagramNote())
+		edge := g.Edges[0]
+		if modern {
+			edge = g.Edges[1]
+			require.Equal(t, 1, edge.SequenceNumber)
+			require.Equal(t, "after.request.(client -> api)[0]", edge.AbsID())
+		} else {
+			require.Nil(t, diagram.Sequence)
+			require.Equal(t, 0, edge.SequenceNumber)
+			require.Equal(t, "before.(client -> api)[0]", edge.AbsID())
+		}
+		require.Same(t, sequenceObject(t, g, name+".client"), edge.Src)
+		require.Same(t, sequenceObject(t, g, name+".api"), edge.Dst)
 	}
+	require.Len(t, g.Layers, 1)
+	board := g.Layers[0]
+	require.True(t, board.Root.IsSequenceDiagram())
+	require.False(t, board.Root.IsSequenceDiagramV2())
+	require.True(t, sequenceObject(t, board, "part").IsSequenceDiagramGroup())
+	require.Same(t, sequenceObject(t, board, "a"), board.Edges[0].Src)
 }
 
 func TestSequenceV2HoistedAttributeOrder(t *testing.T) {

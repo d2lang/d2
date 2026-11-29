@@ -13,6 +13,16 @@ const badDirection = `direction must be one of up, down, right, left, got "LR"`
 
 func TestDocumentDiagnostics(t *testing.T) {
 	const uri = "untitled:Test"
+	t.Run("LegacySequenceWarning", func(t *testing.T) {
+		c := newTestClient(t)
+		c.open(uri, "shape: sequence_diagram\na -> b\na.style.opacity: 7")
+		got := c.waitDiagnostics(uri)
+		assert.Equal(t, 2, len(got))
+		assert.Equal(t, 2, got[0].Severity)
+		assert.Equal(t, "deprecated-sequence-diagram", got[0].Code)
+		assert.Equal(t, lineRange(0, 7, 23), got[0].Range)
+		assert.Equal(t, 1, got[1].Severity)
+	})
 	t.Run("IndependentWarningAndError", func(t *testing.T) {
 		c := newTestClient(t)
 		c.open(uri, "bad.style.opacity: 7\n*: {&shape: oval; !&shape: oval; style.fill: gold}")

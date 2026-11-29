@@ -25,23 +25,16 @@ func (api *D2API) Register(name string, fn func(args []js.Value) (interface{}, e
 }
 
 func warnDeprecatedWASMCall(once *sync.Once, message string) {
-	once.Do(func() {
-		// A consumer may replace console.warn with a function that throws. A
-		// deprecation notice must never change the legacy call's response.
-		defer func() {
-			_ = recover()
-		}()
+	once.Do(func() { warnConsole(message) })
+}
 
-		console := js.Global().Get("console")
-		if console.Type() != js.TypeObject {
-			return
-		}
-		warn := console.Get("warn")
-		if warn.Type() != js.TypeFunction {
-			return
-		}
-		warn.Invoke(message)
-	})
+func warnConsole(message string) {
+	// The host can replace console.warn with a function that throws.
+	defer func() { _ = recover() }()
+	console := js.Global().Get("console")
+	if console.Type() == js.TypeObject && console.Get("warn").Type() == js.TypeFunction {
+		console.Call("warn", message)
+	}
 }
 
 func (api *D2API) ExportTo(target js.Value) {

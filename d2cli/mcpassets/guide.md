@@ -218,6 +218,11 @@ regions: "Regions" {
 
 ## Sequence diagrams
 
+Use `shape: sequence-diagram` for new diagrams. The deprecated
+`shape: sequence_diagram` still uses the original sequence rules until the
+planned D2 1.0 cutover. When migrating an implicit message group to v2, give
+it `shape: edge-group`.
+
 The order of the lines is the order of the messages. Declare the actors first to fix their order from left to right.
 
 ```d2

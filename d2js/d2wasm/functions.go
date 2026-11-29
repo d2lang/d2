@@ -468,6 +468,9 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 	}
 
 	ctx := log.WithDefault(context.Background())
+	ctx = d2compiler.WithWarningHandler(ctx, func(w d2ast.Error) {
+		warnConsole(fmt.Sprintf("%s: %s", w.Range, w.Message))
+	})
 	diagram, g, err := d2lib.Compile(ctx, input.FS[inputPath], compileOpts, renderOpts)
 	if err != nil {
 		if pe, ok := err.(*d2parser.ParseError); ok {

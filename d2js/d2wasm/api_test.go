@@ -18,6 +18,20 @@ import (
 	"github.com/d2lang/util-go/go2"
 )
 
+func TestLegacySequenceCompileWarns(t *testing.T) {
+	warnings := captureWASMWarnings(t)
+	call := wrapWASMCall(Compile)
+	defer call.Release()
+	input := `{"fs":{"main.d2":"shape: sequence_diagram\na -> b"},"inputPath":"main.d2"}`
+	var response WASMResponse
+	if err := json.Unmarshal([]byte(call.Invoke(input).String()), &response); err != nil || response.Error != nil {
+		t.Fatalf("compile: %v, %v", err, response.Error)
+	}
+	if len(*warnings) != 1 || !strings.Contains((*warnings)[0], "main.d2:1:8") || !strings.Contains((*warnings)[0], "D2 1.0") {
+		t.Fatalf("unexpected legacy compilation warnings: %v", *warnings)
+	}
+}
+
 func TestValidateReturnsDiagnosticsAsData(t *testing.T) {
 	call := wrapWASMCall(Validate)
 	defer call.Release()

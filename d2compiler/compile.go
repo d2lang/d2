@@ -1074,8 +1074,7 @@ func (c *compiler) compileShape(attrs *d2graph.Attributes, f *d2ir.Field) {
 	scalar := f.Primary().Value
 	shapeVal := strings.ToLower(scalar.ScalarString())
 	if shapeVal == d2target.ShapeSequenceDiagram {
-		c.errorf(scalar, `shape "sequence_diagram" has been removed; use "sequence-diagram" and mark message groups with "shape: edge-group"`)
-		return
+		c.warnAt("deprecated-sequence-diagram", scalar.GetRange(), `shape "sequence_diagram" uses the legacy sequence rules and will be removed in D2 1.0. To migrate, use "sequence-diagram" and mark message groups with "shape: edge-group".`)
 	}
 	_, isArrowhead := d2target.Arrowheads[shapeVal]
 	if !d2target.IsShape(shapeVal) && !isArrowhead {
@@ -1970,8 +1969,8 @@ func (c *compiler) validatePositionsCompatibility(g *d2graph.Graph) {
 					if strings.EqualFold(o.Parent.Shape.Value, d2target.ShapeHierarchy) {
 						c.errorf(pos.MapKey, `position keywords cannot be used with shape "hierarchy"`)
 					}
-					if o.OuterSequenceDiagram() != nil {
-						c.errorf(pos.MapKey, `position keywords cannot be used inside shape "sequence-diagram"`)
+					if diagram := o.OuterSequenceDiagram(); diagram != nil {
+						c.errorf(pos.MapKey, "position keywords cannot be used inside shape %q", diagram.Shape.Value)
 					}
 					if o.Parent.GridColumns != nil || o.Parent.GridRows != nil {
 						c.errorf(pos.MapKey, `position keywords cannot be used with grids`)

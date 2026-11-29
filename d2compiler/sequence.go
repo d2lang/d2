@@ -116,7 +116,7 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 			parent := canonical
 			childGroup := group
 			childShape := c.sequenceShape(f.Map())
-			if childShape == d2target.ShapeSequenceDiagramV2 {
+			if childShape == d2target.ShapeSequenceDiagramV2 || childShape == d2target.ShapeSequenceDiagram {
 				c.errorf(f.LastRef().AST(), "actors in sequence diagrams cannot themselves be sequence diagrams: %s", f.Name.ScalarString())
 				invalid = true
 				continue
