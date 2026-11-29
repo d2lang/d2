@@ -159,6 +159,8 @@ lifeline. A note moves beside a bar when the two occupy the same row.
 
 ## Spacing
 
+Plain participant headers fit their names. A single-line header at the default font size is 34 pixels high. Messages use upright 18-pixel labels. Ordinary message rows are 46 pixels apart by default, with extra room for wrapped labels and self-calls. Set `width`, `height` or `style.font-size` on a participant to adjust its header.
+
 Set spacing on the sequence diagram:
 
 - `horizontal-gap` controls the space between actors.

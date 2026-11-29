@@ -36,6 +36,11 @@ func classHeader(writer *objectWriter, diagramHash string, shape d2target.Shape,
 		textEl.Y = tl.Y + fontSize
 		textEl.Fill = shape.GetFontColor()
 		textEl.ClassName = "text-mono"
+		if shape.IsSequenceHeader() {
+			style := shape.Text
+			style.FontFamily = "mono"
+			textEl.ClassName = textClass(style)
+		}
 		textEl.Style = fmt.Sprintf(`text-anchor:%s;font-size:%vpx;`,
 			"middle", 4+fontSize,
 		)

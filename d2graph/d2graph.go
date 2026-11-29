@@ -764,7 +764,7 @@ func (obj *Object) StrokeWidth() (int, float64) {
 		width, _ := strconv.Atoi(stroke.Value)
 		return width, stroke.TweenOffset
 	}
-	if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup {
+	if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup || obj.isSequenceHeaderOrBar() {
 		return 1, 0
 	}
 	if obj.IsSequenceDiagram() || obj.IsSequenceDiagramGroup() {
@@ -774,6 +774,9 @@ func (obj *Object) StrokeWidth() (int, float64) {
 }
 
 func (obj *Object) GetStroke(dashGapSize interface{}) string {
+	if obj.isSequenceHeaderOrBar() {
+		return color.N2
+	}
 	shape := obj.Shape.Value
 	if shape == d2target.ShapeSequenceDiagramEdgeGroup {
 		return color.N3
@@ -867,6 +870,16 @@ func (obj *Object) Text() *d2target.MText {
 		}
 	} else {
 		isBold = false
+		if obj.SequenceTimelineOwner() != nil {
+			switch {
+			case obj.IsSequenceDiagramActor() && obj.Class == nil && obj.SQLTable == nil:
+				fontSize, isBold = sequenceFontSize, true
+			case obj.IsSequenceDiagramGroup():
+				isBold = true
+			case obj.IsSequenceDiagramBranch():
+				fontSize, isBold = 15, true
+			}
+		}
 	}
 	if obj.Style.FontSize != nil {
 		fontSize, _ = strconv.Atoi(obj.Style.FontSize.Value)
@@ -877,6 +890,9 @@ func (obj *Object) Text() *d2target.MText {
 	}
 	if obj.Class != nil {
 		isBold = false
+	}
+	if obj.Style.Bold != nil && obj.SequenceTimelineOwner() != nil {
+		isBold, _ = strconv.ParseBool(obj.Style.Bold.Value)
 	}
 	return &d2target.MText{
 		Text:     obj.Label.Value,
@@ -1542,6 +1558,11 @@ func (e *Edge) ArrowString() string {
 
 func (e *Edge) Text() *d2target.MText {
 	fontSize := d2fonts.FONT_SIZE_M
+	isItalic := true
+	if owner := e.Src.SequenceTimelineOwner(); owner != nil && e.Dst.SequenceTimelineOwner() == owner && !e.Dst.IsSequenceDiagramBranch() {
+		fontSize = sequenceFontSize
+		isItalic = e.Style.Italic != nil && e.Style.Italic.Value == "true"
+	}
 	if e.Style.FontSize != nil {
 		fontSize, _ = strconv.Atoi(e.Style.FontSize.Value)
 	}
@@ -1553,7 +1574,7 @@ func (e *Edge) Text() *d2target.MText {
 		Text:     e.Label.Value,
 		FontSize: fontSize,
 		IsBold:   isBold,
-		IsItalic: true,
+		IsItalic: isItalic,
 		Language: e.Language,
 
 		Dimensions: e.LabelDimensions,
@@ -1920,6 +1941,8 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		}
 
 		dslShape := strings.ToLower(obj.Shape.Value)
+		compactHeader := (dslShape == "" || dslShape == d2target.ShapeRectangle) &&
+			obj.Icon == nil && obj.IsSequenceDiagramActor() && obj.SequenceTimelineOwner() != nil
 
 		if obj.Label.Value == "" &&
 			dslShape != d2target.ShapeImage &&
@@ -1936,6 +1959,9 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			} else {
 				obj.Width = DEFAULT_SHAPE_SIZE
 				obj.Height = DEFAULT_SHAPE_SIZE
+				if compactHeader {
+					obj.Width, obj.Height = 34, 34
+				}
 				if desiredWidth != 0 {
 					obj.Width = float64(desiredWidth)
 				}
@@ -1961,7 +1987,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		obj.LabelDimensions = *labelDims
 
 		// if there is a desired width or height, fit to content box without inner label padding for smallest minimum size
-		withInnerLabelPadding := desiredWidth == 0 && desiredHeight == 0 &&
+		withInnerLabelPadding := desiredWidth == 0 && desiredHeight == 0 && !compactHeader &&
 			dslShape != d2target.ShapeText && obj.Label.Value != ""
 		defaultDims, err := obj.GetDefaultSize(mtexts, ruler, fontFamily, monoFontFamily, *labelDims, withInnerLabelPadding)
 		if err != nil {
@@ -1985,6 +2011,11 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		shapeType := d2target.DSL_SHAPE_TO_SHAPE_TYPE[dslShape]
 		s := shape.NewShape(shapeType, contentBox)
 		paddingX, paddingY := s.GetDefaultPadding()
+		if compactHeader {
+			// Sequence headers repeat along a lifeline. Size their boxes to
+			// the measured name, including multiline and custom font sizes.
+			paddingX, paddingY = 32, 11
+		}
 		if desiredWidth != 0 {
 			paddingX = 0.
 		}

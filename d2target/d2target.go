@@ -1131,6 +1131,12 @@ func validSketchFillPaint(paint string) bool {
 	return color.IsThemeColor(paint) || (!color.IsGradient(paint) && color.ValidColor(paint))
 }
 
+// IsSequenceHeader also recognizes repeated participants drawn at a checkpoint
+// or mirrored at the bottom of the diagram.
+func (s *Shape) IsSequenceHeader() bool {
+	return s.SequenceRole == "actor" || s.SequenceRole == "repeat"
+}
+
 func (s Shape) GetFontColor() string {
 	if s.Type == ShapeClass || s.Type == ShapeSQLTable {
 		if !color.IsThemeColor(s.Color) {

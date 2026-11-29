@@ -332,22 +332,8 @@ func usesSyntaxHighlighting(language string) bool {
 	return language != "" && language != "latex" && language != "markdown"
 }
 
-// A constant-near child of a sequence is laid out separately with its subtree.
-// A near placement on the sequence itself still lays out its timeline.
-func sequenceTimelineOwner(obj *d2graph.Object) *d2graph.Object {
-	for ; obj != nil && obj.Parent != nil; obj = obj.Parent {
-		if obj.Parent.IsSequenceDiagram() {
-			if obj.Parent.IsSequenceDiagramV2() && !obj.IsConstantNear() {
-				return obj.Parent
-			}
-			return nil
-		}
-	}
-	return nil
-}
-
 func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
-	sequence := sequenceTimelineOwner(obj)
+	sequence := obj.SequenceTimelineOwner()
 	if sequence != nil && obj.IsSequenceDiagramActorRepeat() {
 		// Resolve the appearance against the original participant so defaults
 		// derived from its theme, nesting, or structured content stay identical.
@@ -396,6 +382,9 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 			shape.SequenceRole = "group"
 		case obj.IsSequenceDiagramActor():
 			shape.SequenceRole = "actor"
+			if shape.Type == d2target.ShapeRectangle && (g.Theme == nil || !g.Theme.SpecialRules.NoCornerRadius) {
+				shape.BorderRadius = 3
+			}
 		case obj.IsSequenceDiagramSpan():
 			shape.SequenceRole = "span"
 		case obj.IsSequenceDiagramNote():
@@ -548,13 +537,13 @@ func toPrettyLink(g *d2graph.Graph, link string) string {
 // ToConnection builds the render-target representation of a routed edge.
 func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection {
 	connection := d2target.BaseConnection()
-	if scope := sequenceTimelineOwner(edge.Src); scope != nil {
+	if scope := edge.Src.SequenceTimelineOwner(); scope != nil {
 		switch {
 		case edge.Dst.IsSequenceDiagramBranch() && edge.Dst.Parent == edge.Src:
 			connection.SequenceRole = "divider"
 		case d2sequence.IsLifelineEnd(edge.Dst):
 			connection.SequenceRole = "lifeline"
-		case sequenceTimelineOwner(edge.Dst) == scope:
+		case edge.Dst.SequenceTimelineOwner() == scope:
 			connection.SequenceRole = "message"
 		}
 	}
@@ -605,6 +594,9 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 		connection.StrokeDash, _ = strconv.ParseFloat(edge.Style.StrokeDash.Value, 64)
 	}
 	connection.Stroke = edge.GetStroke(connection.StrokeDash)
+	if connection.SequenceRole == "divider" {
+		connection.Stroke = edge.Src.GetStroke(connection.StrokeDash)
+	}
 	if edge.Style.Stroke != nil {
 		connection.Stroke = edge.Style.Stroke.Value
 	}
@@ -619,9 +611,7 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	}
 
 	connection.FontSize = text.FontSize
-	if edge.Style.FontSize != nil {
-		connection.FontSize, _ = strconv.Atoi(edge.Style.FontSize.Value)
-	}
+	connection.Italic = text.IsItalic
 
 	if edge.Style.Animated != nil {
 		connection.Animated, _ = strconv.ParseBool(edge.Style.Animated.Value)
@@ -677,13 +667,20 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	if edge.Dst.MotionOffset != nil {
 		to = *edge.Dst.MotionOffset
 	}
-	connection.Route = make([]*geo.Point, 0, len(edge.Route))
-	for i := range edge.Route {
-		p := edge.Route[i].Copy()
+	route := edge.Route
+	if connection.SequenceRole == "divider" && len(route) == 2 {
+		// Shapes export integer bounds. Join the divider to those exact
+		// frame borders even when layout placed a participant on a half pixel.
+		x, y := float64(int(edge.Src.TopLeft.X)), float64(int(edge.Dst.TopLeft.Y))
+		route = []*geo.Point{geo.NewPoint(x, y), geo.NewPoint(x+float64(int(edge.Src.Width)), y)}
+	}
+	connection.Route = make([]*geo.Point, 0, len(route))
+	for i := range route {
+		p := route[i].Copy()
 		p.TruncateDecimals()
 		p.TruncateFloat32()
-		if (from != (geo.Point{}) || to != (geo.Point{})) && len(edge.Route) > 1 {
-			t := float64(i) / float64(len(edge.Route)-1)
+		if (from != (geo.Point{}) || to != (geo.Point{})) && len(route) > 1 {
+			t := float64(i) / float64(len(route)-1)
 			p.X += from.X + (to.X-from.X)*t
 			p.Y += from.Y + (to.Y-from.Y)*t
 		}

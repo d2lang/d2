@@ -69,6 +69,9 @@ func tableHeader(writer *objectWriter, diagramHash string, shape d2target.Shape,
 		textEl.Y = tl.Y + textHeight*3/4
 		textEl.Fill = shape.GetFontColor()
 		textEl.ClassName = "text"
+		if shape.IsSequenceHeader() {
+			textEl.ClassName = textClass(shape.Text)
+		}
 		textEl.Style = fmt.Sprintf("text-anchor:%s;font-size:%vpx",
 			"start", 4+fontSize,
 		)

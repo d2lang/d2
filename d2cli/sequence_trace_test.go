@@ -41,7 +41,9 @@ steps: {send: {(a -> c)[0].style.opacity: 0.6}}`
 		for x := box.Dx()/2 - 2; x <= box.Dx()/2+2; x++ {
 			r, g, b := rgb(before, x, y)
 			r2, g2, b2 := rgb(early, x, y)
-			firstRed, earlyRed := r > 150 && g < 50 && b < 50, r2 > 150 && g2 < 50 && b2 < 50
+			// A one-pixel lifeline centered between device pixels blends
+			// its red stroke with the white paper on both sides.
+			firstRed, earlyRed := r > max(g, b)+96, r2 > max(g2, b2)+96
 			if firstRed != earlyRed {
 				t.Fatalf("hidden caption interrupted the lifeline at (%d,%d)", x, y)
 			}

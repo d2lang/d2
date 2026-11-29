@@ -76,6 +76,100 @@ system.api.work -> "client.app": Done
 	}
 }
 
+func TestCompactSequenceTypeAndInk(t *testing.T) {
+	source := `flow: {
+  shape: sequence-diagram
+  a: Client
+  b: Service {style: {font-size: 22; bold: false; stroke: green; stroke-width: 3; border-radius: 0}}
+  a -> b.work: Read
+  b.work -> a: Result {style: {font-size: 21; italic: true; font-color: purple}}
+  cut: {shape: sequence-diagram-checkpoint}
+}
+flow.a -> outside: External
+`
+	d, err := compile(t.Context(), source)
+	require.NoError(t, err)
+	shapes := map[string]d2target.Shape{}
+	for _, s := range d.Shapes {
+		shapes[s.ID] = s
+	}
+	for _, id := range []string{"flow.a", "flow.a.cut"} {
+		s := shapes[id]
+		require.Equal(t, 18, s.FontSize, id)
+		require.True(t, s.Bold, id)
+		require.Equal(t, 1, s.StrokeWidth, id)
+		require.Equal(t, color.N2, s.Stroke, id)
+		require.Equal(t, 3, s.BorderRadius, id)
+	}
+	for _, id := range []string{"flow.b", "flow.b.cut"} {
+		s := shapes[id]
+		require.Equal(t, 22, s.FontSize, id)
+		require.False(t, s.Bold, id)
+		require.Equal(t, 3, s.StrokeWidth, id)
+		require.Equal(t, "green", s.Stroke, id)
+		require.Zero(t, s.BorderRadius, id)
+	}
+	require.Equal(t, color.N2, shapes["flow.b.work"].Stroke)
+	labels := map[string]d2target.Connection{}
+	for _, c := range d.Connections {
+		labels[c.Label] = c
+		if c.SequenceRole == "lifeline" {
+			require.Equal(t, 1, c.StrokeWidth)
+			require.Equal(t, 5.0, c.StrokeDash)
+			if c.Src == "flow.a" {
+				require.Equal(t, color.N3, c.Stroke)
+			} else {
+				require.Equal(t, "green", c.Stroke)
+			}
+		}
+	}
+	require.Equal(t, 18, labels["Read"].FontSize)
+	require.False(t, labels["Read"].Italic)
+	require.Equal(t, color.N1, labels["Read"].Color)
+	require.Equal(t, 21, labels["Result"].FontSize)
+	require.True(t, labels["Result"].Italic)
+	require.Equal(t, "purple", labels["Result"].Color)
+	require.Equal(t, 16, labels["External"].FontSize)
+	require.True(t, labels["External"].Italic)
+}
+
+func TestCompactSequenceStructuredHeaderFaces(t *testing.T) {
+	d, err := compile(t.Context(), `shape: sequence-diagram
+db: Records {shape: sql_table; style: {italic: true; font-size: 21}; id: int}
+event: Event {shape: class; style: {bold: true; font-size: 20}; id: int}
+db -> event
+cut: {shape: sequence-diagram-checkpoint}
+`)
+	require.NoError(t, err)
+	svg, err := d2svg.Render(d, nil)
+	require.NoError(t, err)
+	require.Regexp(t, `class="text-italic[^"]*"[^>]*font-size:25px[^>]*>Records</text>`, string(svg))
+	require.Regexp(t, `class="text-mono-bold[^"]*"[^>]*font-size:24px[^>]*>Event</text>`, string(svg))
+	doc, err := d2scenebuild.Build(t.Context(), d, d2scenebuild.Options{})
+	require.NoError(t, err)
+	counts := map[string]int{}
+	var visit func(*d2scene.Node)
+	visit = func(n *d2scene.Node) {
+		if run, ok := n.Primitive.(d2scene.TextRun); ok {
+			switch run.Text {
+			case "Records":
+				require.Equal(t, "italic", run.Font.Style)
+				require.EqualValues(t, 25, run.Font.Size)
+				counts[run.Text]++
+			case "Event":
+				require.Equal(t, "bold", run.Font.Style)
+				require.EqualValues(t, 24, run.Font.Size)
+				counts[run.Text]++
+			}
+		}
+		for _, child := range n.Children {
+			visit(child)
+		}
+	}
+	visit(doc.Root)
+	require.Equal(t, map[string]int{"Records": 2, "Event": 2}, counts)
+}
+
 func TestSequenceV2RepeatedActorAppearance(t *testing.T) {
 	t.Parallel()
 	for _, theme := range []int64{0, 303} {
@@ -266,6 +360,7 @@ after: {shape: edge-group; api -> client: Done}`
 				require.Equal(t, float64(frame.Pos.X), e.Route[0].X)
 				require.Equal(t, float64(frame.Pos.X+frame.Width), e.Route[1].X)
 				require.Positive(t, e.StrokeDash)
+				require.Equal(t, frame.Stroke, e.Stroke)
 				require.Positive(t, receiptY)
 				require.Greater(t, e.Route[0].Y, receiptY)
 				dividers++

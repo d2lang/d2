@@ -91,7 +91,7 @@ server.work.inner -> client: Finished
 			name: "checkpoint_redraws_participants",
 			script: `shape: sequence-diagram {numbered: true}
 client: Client
-services: {shape: actor-group; api: API}
+services: {shape: actor-group; api: API {width: 150; height: 70}}
 services.api.style.fill: "#d0eddd"
 client -> services.api: Read
 checkpoint: {shape: sequence-diagram-checkpoint}
@@ -114,8 +114,10 @@ services.api -> store: Fetch
 					require.Contains(t, repeats, name)
 					require.Equal(t, headers[name].Pos.X, repeats[name].Pos.X)
 					require.Equal(t, headers[name].Fill, repeats[name].Fill)
-					require.Equal(t, repeats["Client"].Pos.Y, repeats[name].Pos.Y)
+					require.Equal(t, repeats["Client"].Pos.Y+repeats["Client"].Height/2, repeats[name].Pos.Y+repeats[name].Height/2)
 				}
+				require.Equal(t, 150, repeats["API"].Width)
+				require.Equal(t, 70, repeats["API"].Height)
 				for _, c := range d.Connections {
 					switch c.Label {
 					case "Read":

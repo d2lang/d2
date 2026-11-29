@@ -98,6 +98,36 @@ func TestExplicitGapOverridesAutomaticOverlap(t *testing.T) {
 	}
 }
 
+func TestCompactHeadersAndMessageRows(t *testing.T) {
+	g := compile(t, `a: API
+b: "Long\nparticipant"
+c: Wide {width: 135}
+d: Tall {height: 71}
+a -> b: Read
+b -> c
+c -> d: Write
+d -> a: "Two\nlines"
+`)
+	short, multiline := obj(t, g, "a"), obj(t, g, "b")
+	if short.Height != 34 || short.Width != float64(short.LabelDimensions.Width+32) ||
+		multiline.Height <= short.Height || multiline.Height != float64(multiline.LabelDimensions.Height+11) {
+		t.Fatalf("compact headers do not fit their text: %v, %v", short.Box, multiline.Box)
+	}
+	if obj(t, g, "c").Width != 135 || obj(t, g, "d").Height != 71 {
+		t.Fatal("authored header dimensions were lost")
+	}
+	es := messages(g)
+	for i := 1; i <= 2; i++ {
+		if step := es[i].Route[0].Y - es[i-1].Route[0].Y; step != 46 {
+			t.Fatalf("message row step = %v, want 46", step)
+		}
+	}
+	if es[3].Route[0].Y-es[2].Route[0].Y <= 46 {
+		t.Fatal("wrapped message needs additional clearance")
+	}
+	finiteBounds(t, g)
+}
+
 func TestMixedSharedRowReservesTallestEvent(t *testing.T) {
 	g := compile(t, `vars: {together: 0}
 classes: {simultaneous: {vertical-gap: ${together}}}
@@ -120,8 +150,8 @@ e -> f: After`)
 	tall := obj(t, g, "b.ready")
 	after := d2exporter.ToConnection(es[2], nil)
 	afterLabel := after.GetLabelTopLeft()
-	if tall.TopLeft.Y-es[0].Route[0].Y < 48 ||
-		afterLabel.Y-(tall.TopLeft.Y+tall.Height) < 48 {
+	if tall.TopLeft.Y-es[0].Route[0].Y < 12 ||
+		afterLabel.Y-(tall.TopLeft.Y+tall.Height) < 12 {
 		t.Fatal("ordinary rows must clear the tallest shared event on both sides")
 	}
 	finiteBounds(t, g)
@@ -441,7 +471,7 @@ a -> b: on shaft {label.near: center-center}`)
 		}
 	}
 	bar := obj(t, g, "b.work")
-	if bar.Width != 12 || bar.LabelPosition == nil || *bar.LabelPosition != label.OutsideRightMiddle.String() {
+	if bar.Width != 10 || bar.LabelPosition == nil || *bar.LabelPosition != label.OutsideRightMiddle.String() {
 		t.Fatalf("default labeled activation is %v wide, position %v", bar.Width, bar.LabelPosition)
 	}
 }

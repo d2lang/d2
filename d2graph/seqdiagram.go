@@ -4,6 +4,8 @@ import (
 	"github.com/d2lang/d2/d2target"
 )
 
+const sequenceFontSize = 18
+
 func (obj *Object) IsSequenceDiagram() bool {
 	return obj != nil && (obj.Shape.Value == d2target.ShapeSequenceDiagram || obj.IsSequenceDiagramV2())
 }
@@ -17,6 +19,26 @@ func (obj *Object) IsSequenceDiagramV2() bool {
 func (obj *Object) IsSequenceDiagramActor() bool {
 	return obj != nil && (obj.Parent.IsSequenceDiagramV2() || obj.Parent.IsSequenceDiagramActorGroup()) &&
 		obj.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup && obj.Shape.Value != d2target.ShapeSequenceDiagramActorGroup && !obj.IsSequenceDiagramCheckpoint()
+}
+
+// SequenceTimelineOwner returns the v2 diagram that lays out this timeline item.
+// A constant-near child and its subtree are laid out separately.
+func (obj *Object) SequenceTimelineOwner() *Object {
+	for ; obj != nil && obj.Parent != nil; obj = obj.Parent {
+		if obj.Parent.IsSequenceDiagram() {
+			if obj.Parent.IsSequenceDiagramV2() && !obj.IsConstantNear() {
+				return obj.Parent
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
+// Plain participant headers and activation bars share a thin, neutral outline.
+func (obj *Object) isSequenceHeaderOrBar() bool {
+	return (obj.Shape.Value == "" || obj.Shape.Value == d2target.ShapeRectangle) &&
+		obj.SequenceTimelineOwner() != nil && (obj.IsSequenceDiagramActor() || obj.IsSequenceDiagramSpan())
 }
 
 func (obj *Object) IsSequenceDiagramCheckpoint() bool {

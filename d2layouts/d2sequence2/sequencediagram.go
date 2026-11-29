@@ -18,17 +18,20 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2sequence"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/color"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
 
 const (
 	padding              = 24.
-	framePadding         = 16.
-	defaultHorizontalGap = 60.
-	defaultVerticalGap   = 48.
-	spanWidth            = 12.
-	spanPadding          = 12.
+	framePadding         = 10.
+	defaultHorizontalGap = 16.
+	defaultLaneStep      = 122.
+	defaultVerticalGap   = 12.
+	defaultRowStep       = 46.
+	spanWidth            = 10.
+	spanPadding          = 10.
 )
 
 type item struct {
@@ -158,15 +161,6 @@ func (d *diagram) collect(parent, actor *d2graph.Object, depth int) error {
 				d.actors = append(d.actors, o)
 				d.lanes = append(d.lanes, o)
 				d.owner[o] = o
-				if o.WidthAttr == nil && o.Width < 100 {
-					switch o.Shape.Value {
-					case d2target.ShapeCircle, d2target.ShapeOval, d2target.ShapePerson, d2target.ShapeSquare:
-						if o.Width > 0 {
-							o.Height *= 100 / o.Width
-						}
-					}
-					o.Width = 100
-				}
 				d.actorAppearance(o)
 				if err := d.collect(o, o, 0); err != nil {
 					return err
@@ -344,8 +338,16 @@ func (d *diagram) reserveSpanExtents() {
 		below[end] = math.Max(below[end], bottom)
 	}
 	for i, it := range d.timeline {
-		it.above += above[i]
-		it.below += below[i]
+		if it.edge != nil {
+			// The message label and the end of its activation both extend
+			// from the wire. Count their union, including a self-call's return.
+			it.above = math.Max(it.above, above[i])
+			it.below = math.Max(it.below, it.loopHeight+below[i])
+		} else {
+			// An event has a body, and an enclosing activation extends past it.
+			it.above += above[i]
+			it.below += below[i]
+		}
 	}
 }
 
@@ -433,6 +435,9 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) {
 	steps := make([]float64, n-1)
 	for i := range steps {
 		steps[i] = right[i] + left[i+1] + d.hgap
+		if d.graph.Root.HorizontalGap == nil && d.graph.Root.GridGap == nil {
+			steps[i] = math.Max(steps[i], defaultLaneStep)
+		}
 	}
 	for _, it := range d.timeline {
 		if it.edge == nil {
@@ -576,6 +581,9 @@ func (d *diagram) placeTimeline() error {
 			y = bottom + gap(frameGap, d.vgap) + it.above
 		} else if !explicit {
 			y = math.Max(y, bottom+d.vgap+it.above)
+			if i > 0 && d.graph.Root.VerticalGap == nil && d.graph.Root.GridGap == nil {
+				y = math.Max(y, end+defaultRowStep)
+			}
 		} else if boundary[i] {
 			// Rows may share time within a frame. Items outside it must
 			// clear its closing border, including when its last gap is zero.
@@ -1116,7 +1124,7 @@ func (d *diagram) finishActors() {
 			end = math.Max(end, edgeBounds(it.edge).maxY)
 		}
 	}
-	end += math.Max(d.vgap, padding)
+	end += math.Max(d.vgap, spanPadding)
 	for _, a := range d.actors {
 		b := objectBounds(a)
 		x := a.Center().X
@@ -1126,7 +1134,7 @@ func (d *diagram) finishActors() {
 			margin, _ := clone.Spacing()
 			clone.TopLeft.Y = end + margin.Top
 		}
-		style := d2graph.Style{StrokeDash: &d2graph.Scalar{Value: "6"}, StrokeWidth: &d2graph.Scalar{Value: "2"}}
+		style := d2graph.Style{Stroke: &d2graph.Scalar{Value: color.N3}, StrokeDash: &d2graph.Scalar{Value: "5"}, StrokeWidth: &d2graph.Scalar{Value: "1"}}
 		if a.Style.Stroke != nil {
 			style.Stroke = a.Style.Stroke
 		}

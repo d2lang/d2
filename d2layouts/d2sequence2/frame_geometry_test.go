@@ -11,7 +11,7 @@ import (
 )
 
 func TestFrameCaptionOverlaysActiveBarAndEmptyBranchUsesSiblingLanes(t *testing.T) {
-	g := compile(t, `a; b; c; d
+	g := compile(t, `a: Client; b: Service; c; d
 a.work: Processing
 c -> a.work: start
 check: Retry on failure {shape: edge-group {branched: true}
