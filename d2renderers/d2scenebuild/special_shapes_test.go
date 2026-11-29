@@ -334,3 +334,35 @@ func equalCommands(left, right []d2scene.PathCommand) bool {
 	}
 	return true
 }
+
+func TestStructuredShapeGradientSeparators(t *testing.T) {
+	for _, kind := range []string{d2target.ShapeClass, d2target.ShapeSQLTable} {
+		for _, paint := range []string{"linear-gradient(45deg, red, blue)", "radial-gradient(red, blue)"} {
+			shape := structuredTestShape("item", kind, 10, 20, 200, 120)
+			shape.Fill = paint
+			id := "item:class-separator"
+			if kind == d2target.ShapeClass {
+				shape.Fields = []d2target.ClassField{{Name: "id", Type: "int"}}
+				shape.Methods = []d2target.ClassMethod{{Name: "reset()"}}
+			} else {
+				shape.Columns = []d2target.SQLColumn{{Name: d2target.Text{Label: "id"}}, {Name: d2target.Text{Label: "value"}}}
+				id = "item:table-row:0:separator"
+			}
+			doc := buildStructuredDocument(t, shape)
+			stroke := findSceneNode(t, doc.Root, id).Primitive.(d2scene.Path).Stroke
+			want := d2scene.Translate(10, 20).Mul(d2scene.Scale(200, 120))
+			switch g := stroke.Paint.(type) {
+			case d2scene.LinearGradient:
+				if g.Units != d2scene.UserSpaceOnUse || g.Transform != want {
+					t.Fatalf("%s linear separator = %+v", kind, g)
+				}
+			case d2scene.RadialGradient:
+				if g.Units != d2scene.UserSpaceOnUse || g.Transform != want {
+					t.Fatalf("%s radial separator = %+v", kind, g)
+				}
+			default:
+				t.Fatalf("%s separator paint = %T", kind, stroke.Paint)
+			}
+		}
+	}
+}

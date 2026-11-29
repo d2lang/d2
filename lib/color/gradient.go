@@ -54,6 +54,31 @@ func (stop ColorStop) AuthoredOffset(index, total int) (float64, error) {
 	return value / divisor, nil
 }
 
+// SameVisibleStops tests whether straight-line interpolation of the stops can
+// change the paint. Two offsets on the same side of the visible range stay
+// there throughout the transition. Keep their authored values for crossings.
+func (g Gradient) SameVisibleStops(other Gradient) bool {
+	if len(g.ColorStops) != len(other.ColorStops) {
+		return false
+	}
+	for i, a := range g.ColorStops {
+		b := other.ColorStops[i]
+		if a.Color != b.Color {
+			ac, okA := ParseRGBA(a.Color)
+			bc, okB := ParseRGBA(b.Color)
+			if !okA || !okB || ac != bc {
+				return false
+			}
+		}
+		ax, errA := a.Offset(i, len(g.ColorStops), 0)
+		bx, errB := b.Offset(i, len(other.ColorStops), 0)
+		if errA != nil || errB != nil || ax != bx {
+			return false
+		}
+	}
+	return true
+}
+
 func ParseGradient(cssGradient string) (Gradient, error) {
 	cssGradient = strings.TrimSpace(cssGradient)
 

@@ -228,11 +228,9 @@ func (b *builder) buildConnectionLabels(connection d2target.Connection) ([]*d2sc
 				if err != nil {
 					return nil, err
 				}
+				x, y, width, height := connection.LabelFillBounds(topLeft.X, topLeft.Y)
 				background := d2scene.NewNode(d2scene.Rect{
-					Box: d2scene.Box{
-						X: topLeft.X - 4, Y: topLeft.Y - 3,
-						Width: float64(connection.LabelWidth + 8), Height: float64(connection.LabelHeight + 6),
-					},
+					Box:     d2scene.Box{X: x, Y: y, Width: width, Height: height},
 					RadiusX: 10, RadiusY: 10, Fill: fill,
 				})
 				background.ID = connection.ID + ":label-fill"

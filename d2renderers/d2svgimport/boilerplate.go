@@ -5,6 +5,8 @@ import (
 	"encoding/xml"
 	"fmt"
 	"strings"
+
+	"github.com/d2lang/d2/lib/svgposter"
 )
 
 const (
@@ -54,7 +56,7 @@ var animationAttributes = map[string]struct{}{
 
 func isAnimationElement(name string) bool {
 	switch name {
-	case "animate", "animateTransform", "animateMotion", "set", "mpath":
+	case "animate", "animateColor", "animateTransform", "animateMotion", "set", "mpath":
 		return true
 	}
 	return false
@@ -77,6 +79,12 @@ func (i *svgImporter) validateAnimation(element, parent *svgElement) error {
 		}
 		if !local || !valid {
 			return i.errorf("element <%s> href must be one local #id reference", element.name)
+		}
+	}
+	if _, hasStyle := parent.attrs["style"]; !hasStyle {
+		name := element.attrs["attributeName"]
+		if to, ok := svgposter.Reveal(element.name, name, parent.attrs[name], func(k string) string { return element.attrs[k] }); ok {
+			parent.attrs[name] = to
 		}
 	}
 	return nil

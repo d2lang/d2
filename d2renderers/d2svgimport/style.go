@@ -188,6 +188,9 @@ func (i *svgImporter) declarationsFor(element *svgElement) (map[string]string, e
 			i.mathJaxRoot = element
 			continue
 		}
+		if isAnimationProperty(property) {
+			continue
+		}
 		if _, supported := presentationProperties[property]; !supported {
 			return nil, i.errorf("element <%s> has unsupported style property %q", element.name, property)
 		}

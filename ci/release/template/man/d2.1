@@ -162,7 +162,8 @@ Set the same interval in D2 source with
 .Li "vars: {d2-config: {animate-interval: 800ms}}" .
 A positive interval plays the exported boards in order, including linked layers.
 The source value accepts integer milliseconds or a duration such as 1.5s.
-The flag takes precedence over D2_ANIMATE_INTERVAL, which takes precedence over the file.
+The flag takes precedence over D2_ANIMATE_INTERVAL, which takes precedence over the entry file.
+When a standalone diagram is imported as a board, the entry diagram controls playback for the combined export.
 Zero selects ordinary SVG export.
 Video exports and multiboard GIFs default to 1000ms per board. GIFs allow time for icon departures and derive a single-board loop from the animation.
 .Ns .

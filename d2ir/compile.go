@@ -498,12 +498,36 @@ func ParseAnimateInterval(value string) (int64, bool) {
 	return duration.Milliseconds(), true
 }
 
+func rootPlaybackSetting(name string) bool {
+	switch name {
+	case "animate-interval", "animate-duration", "animate-progress", "animate-progress-color":
+		return true
+	}
+	return false
+}
+
+// A standalone file imported as a board keeps its root declarations. Track
+// their source contexts so inherited copies inside the file can validate,
+// while a new assignment at the import site still has to obey board scope.
+func markImportedPlaybackRoot(m *Map) {
+	config := m.getFieldIndexed(d2ast.FlatUnquotedString("vars"), d2ast.FlatUnquotedString("d2-config"))
+	if config.Map() == nil {
+		return
+	}
+	for _, f := range config.Map().Fields {
+		if f.Name != nil && rootPlaybackSetting(f.Name.ScalarString()) {
+			f.LastRef().Context().importedPlaybackRoot = true
+		}
+	}
+}
+
 func (c *compiler) validateConfigs(configs *Field) {
 	if configs == nil || configs.Map() == nil {
 		return
 	}
 
-	if NodeBoardKind(ParentMap(ParentMap(configs))) == "" {
+	board := ParentMap(ParentMap(configs))
+	if NodeBoardKind(board) == "" {
 		c.errorf(configs.LastRef().AST(), `"%s" can only appear at root vars`, configs.Name.ScalarString())
 		return
 	}
@@ -520,15 +544,11 @@ func (c *compiler) validateConfigs(configs *Field) {
 		}
 
 		name := f.Name.ScalarString()
-		switch name {
-		case "animate-interval", "animate-duration", "animate-progress", "animate-progress-color":
-			board := ParentMap(ParentMap(configs))
-			if !board.Root() {
-				global := RootMap(board).getFieldIndexed(d2ast.FlatUnquotedString("vars"), configs.Name, f.Name)
-				if global == nil || global.LastRef().AST() != f.LastRef().AST() {
-					c.errorf(f.LastRef().AST(), `"%s" can only be set in the diagram's root vars.d2-config`, name)
-					continue
-				}
+		if rootPlaybackSetting(name) && !board.Root() && !f.LastRef().Context().importedPlaybackRoot {
+			global := RootMap(board).getFieldIndexed(d2ast.FlatUnquotedString("vars"), configs.Name, f.Name)
+			if global == nil || global.LastRef().AST() != f.LastRef().AST() {
+				c.errorf(f.LastRef().AST(), `"%s" can only be set in the diagram's root vars.d2-config`, name)
+				continue
 			}
 		}
 		switch name {
@@ -906,6 +926,11 @@ func (c *compiler) resolveSubstitutions(varsStack []*Map, node Node) (removedFie
 	case *d2ast.BlockString:
 		if strings.Contains(s.Value, "${") {
 			s.Value = c.resolveMarkdown(node, s.Value, varsStack, markdownOuterStart)
+		}
+	}
+	if f, ok := node.(*Field); ok && !missing && f.Primary() != nil && d2ast.Keyword(f.Name) == "link" {
+		if ref := f.LastPrimaryRef(); ref != nil {
+			c.compileLink(f, ref.Context())
 		}
 	}
 	return removedField
@@ -2559,7 +2584,7 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 		}
 		c.setFieldPrimary(f, refctx.Key.Value.ScalarBox().Unbox())
 		// If the link is a board, we need to transform it into an absolute path.
-		if d2ast.Keyword(f.Name) == "link" {
+		if d2ast.Keyword(f.Name) == "link" && !hasSubstitution(f.Primary_.Value) {
 			c.compileLink(f, refctx)
 		}
 	}
@@ -2611,7 +2636,7 @@ func (c *compiler) ignoreLazyGlob(n Node) bool {
 // When importing a file, all of its board and icon links need to be extended to reflect their new path
 func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
 	nodeBoardKind := NodeBoardKind(m)
-	importIDA := IDA(importF)
+	var importBase []d2ast.String
 	for _, f := range m.Fields {
 		// A substitute or such
 		if f.Name == nil {
@@ -2622,25 +2647,18 @@ func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
 				c.errorf(f.LastRef().AST(), "a board itself cannot be linked; only objects within a board can be linked")
 				continue
 			}
-			val := f.Primary().Value.ScalarString()
-
-			u, err := url.Parse(htmlentity.Unescape(val))
-			isRemote := err == nil && (u.Scheme != "" || strings.HasPrefix(u.Path, "/"))
-			if isRemote {
+			if f.Primary() == nil || f.Primary().BoardLinkSource == "" {
 				continue
 			}
-
-			link, err := d2parser.ParseKey(val)
+			link, err := d2parser.ParseKey(f.Primary().Value.ScalarString())
 			if err != nil {
 				continue
 			}
 			linkIDA := link.IDA()
-			// compileLink normalizes board references to root or an unresolved
-			// parent. Relative URLs are relative to the exported document.
-			if len(linkIDA) == 0 || !linkIDA[0].IsUnquoted() ||
-				(linkIDA[0].ScalarString() != "root" && linkIDA[0].ScalarString() != "_") {
-				continue
+			if importBase == nil {
+				importBase = IDA(importF)
 			}
+			importIDA := importBase
 
 			for _, id := range linkIDA[1:] {
 				if id.ScalarString() == "_" && id.IsUnquoted() {
@@ -2654,7 +2672,7 @@ func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
 				}
 			}
 
-			extendedIDA := append(importIDA, linkIDA[1:]...)
+			extendedIDA := append(importIDA[:len(importIDA):len(importIDA)], linkIDA[1:]...)
 			s := formatBoardPath(extendedIDA)
 			f.Primary_.Value = d2ast.MakeValueBox(d2ast.FlatUnquotedString(s)).ScalarBox().Unbox()
 		}
@@ -2676,10 +2694,15 @@ func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
 			c.extendLinks(f.Map(), importF, importDir)
 		}
 	}
+	for _, edge := range m.Edges {
+		if edge.Map() != nil {
+			c.extendLinks(edge.Map(), importF, importDir)
+		}
+	}
 }
 
 func (c *compiler) compileLink(f *Field, refctx *RefContext) {
-	val := refctx.Key.Value.ScalarBox().Unbox().ScalarString()
+	val := f.Primary().Value.ScalarString()
 	link, err := d2parser.ParseKey(val)
 	if err != nil {
 		return
@@ -2700,10 +2723,23 @@ func (c *compiler) compileLink(f *Field, refctx *RefContext) {
 		return
 	}
 
-	// If it doesn't start with one of these reserved words, the link is definitely not a board link.
-	if !strings.EqualFold(linkIDA[0].ScalarString(), "layers") && !strings.EqualFold(linkIDA[0].ScalarString(), "scenarios") && !strings.EqualFold(linkIDA[0].ScalarString(), "steps") && linkIDA[0].ScalarString() != "_" {
+	head := linkIDA[0].ScalarString()
+	if head == "root" {
+		// root.html is a file, while root.layers.html explicitly addresses a board.
+		explicit := len(linkIDA) == 1
+		if !explicit {
+			_, explicit = d2ast.BoardKeywords[d2ast.Keyword(linkIDA[1])]
+		}
+		if explicit {
+			f.Primary_.BoardLinkSource = val
+			f.Primary_.Value = d2ast.FlatUnquotedString(formatBoardPath(linkIDA))
+		}
 		return
 	}
+	if _, board := d2ast.BoardKeywords[strings.ToLower(head)]; !board && head != "_" {
+		return
+	}
+	f.Primary_.BoardLinkSource = val
 
 	// Chop off the non-board portion of the scope, like if this is being defined on a nested object (e.g. `x.y.z`)
 	for i := len(scopeIDA) - 1; i > 0; i-- {

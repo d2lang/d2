@@ -537,3 +537,22 @@ func TestBoardRevealLeavesRoomForArrowheads(t *testing.T) {
 		})
 	}
 }
+
+func TestDagreNodeArrivalWithInvisibleGradientChange(t *testing.T) {
+	const src = `vars.d2-config: {animate-duration: 400ms; animate-interval: 1s}
+a: {style.fill: "linear-gradient(to right, red -100%, blue -100%)"}
+steps.add: {
+  a.style.fill: "linear-gradient(to right, red -50%, blue -50%)"
+  b
+}`
+	var calls int
+	d, _, err := Compile(d2log.WithDefault(t.Context()), src, dagreCompileOptions(&calls), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frames := d.Steps[0].TweenFrames
+	if len(frames) == 0 || len(frames[0].Shapes) != 1 || frames[0].Shapes[0].ID != "a" {
+		t.Fatal("new node should be absent at the start of its reveal")
+	}
+	shapeByID(t, frames[len(frames)-1], "b")
+}

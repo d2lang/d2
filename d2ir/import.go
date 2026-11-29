@@ -83,6 +83,18 @@ func (c *compiler) _import(imp *d2ast.Import, importer Node) (Node, bool) {
 	i := len(c.filterImports)
 	c.filterImports = append(c.filterImports, filterImport{site: importer, source: imp})
 	node, ok := c.__import(imp, importTemplateSafeAt(importer), fieldImport)
+	if ok && NodeBoardKind(importer) != "" {
+		switch src := node.(type) {
+		case *Map:
+			markImportedPlaybackRoot(src)
+		case *Field:
+			// Board selections retain their file ancestry. A detached, cached
+			// data field is not a board, even if its contents resemble one.
+			if src.Parent() != nil && NodeBoardKind(src) != "" {
+				markImportedPlaybackRoot(RootMap(ParentMap(src)))
+			}
+		}
+	}
 	errors := c.filterImports[i].errors
 	c.filterImports = c.filterImports[:i]
 	if !ok || len(errors) == 0 {

@@ -212,7 +212,7 @@ blank: "" {width: 112; height: 20; style: {fill: transparent; stroke-width: 0}}`
 		t.Fatalf("missing the N7 override on the SVG gradient footer")
 	}
 	decodeGIF := func(flags ...string) *gif.GIF {
-		clip, err := gif.DecodeAll(bytes.NewReader(export(t, "gif", flags...)))
+		clip, err := decodeDisplayedGIF(bytes.NewReader(export(t, "gif", flags...)))
 		if err != nil {
 			t.Fatal(err)
 		}

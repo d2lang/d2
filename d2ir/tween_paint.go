@@ -3,7 +3,6 @@ package d2ir
 import (
 	"image/color"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -79,12 +78,12 @@ func newTweenGradient(start, end string, inherited bool) (tweenValue, bool) {
 		return nil, false
 	}
 	to, err := d2color.ParseGradient(end)
-	if err != nil || len(from.ColorStops) != len(to.ColorStops) || !sameGradientGeometry(from, to) {
+	if err != nil || len(from.ColorStops) != len(to.ColorStops) || !sameGradientGeometry(from, to) || from.SameVisibleStops(to) {
 		return nil, false
 	}
 	first, okFrom := resolveTweenStops(from)
 	last, okTo := resolveTweenStops(to)
-	if !okFrom || !okTo || slices.Equal(first, last) {
+	if !okFrom || !okTo {
 		return nil, false
 	}
 	g := tweenGradient{start: start, end: end, kind: to.Type, direction: to.Direction, from: first, to: last}

@@ -106,11 +106,12 @@ func AnimateTimedOpaquePalettedImagesWithOverlay(ctx context.Context, images []*
 	compression := acquireGIFCompression(&output)
 	defer releaseGIFCompression(compression)
 	encoder := gifAssembler{
-		output: &output, totalFrames: len(images), colorTables: gifOpaqueGlobalColorTable,
+		output: &output, totalFrames: len(images), colorTables: gifOpaqueGlobalColorTable, retain: paint != nil && len(images) > 1,
 		compressor: &compression.writer, blocks: &compression.blocks,
 	}
 	canvas := image.Rect(0, 0, width, height)
 	var canvasFrame *image.Paletted
+	var deltas opaqueGIFDeltas
 	for index, frame := range images {
 		if paint != nil {
 			if index == 0 || frame != images[index-1] || offsets != nil && offsets[index] != offsets[index-1] {
@@ -136,7 +137,15 @@ func AnimateTimedOpaquePalettedImagesWithOverlay(ctx context.Context, images []*
 			if err := validateOpaqueGIFPalette(canvasFrame.Palette); err != nil {
 				return nil, fmt.Errorf("GIF frame %d overlay: %w", index, err)
 			}
-			encoder.appendFrame(canvasFrame, delays[index])
+			if encoder.retain {
+				patch, err := deltas.frame(ctx, canvasFrame)
+				if err != nil {
+					return nil, err
+				}
+				encoder.appendFrame(patch, delays[index])
+			} else {
+				encoder.appendFrame(canvasFrame, delays[index])
+			}
 		} else if frame.Bounds() == canvas {
 			logicalFrame := *frame
 			logicalFrame.Palette, _ = encoder.copyPaletteWithBackground(frame.Palette)
@@ -210,6 +219,7 @@ type gifAssembler struct {
 	totalFrames int
 	framesWrote int
 	colorTables gifPaletteMode
+	retain      bool // Disposal 1 keeps the previous canvas for opaque overlay deltas.
 	err         error
 
 	globalColorTable [3 * 256]byte
@@ -357,8 +367,11 @@ func (g *gifAssembler) openFrame(frame *image.Paletted, delay int) {
 	if g.colorTables == gifLocalColorTables {
 		transparentIndex = firstTransparentPaletteIndex(frame.Palette)
 	}
-	if delay > 0 || transparentIndex >= 0 {
+	if delay > 0 || transparentIndex >= 0 || g.retain {
 		control := [8]byte{0x21, 0xf9, 0x04}
+		if g.retain {
+			control[3] = 1 << 2 // Leave this picture in place.
+		}
 		if transparentIndex >= 0 {
 			control[3] = 0x01
 			control[6] = byte(transparentIndex)
@@ -383,6 +396,10 @@ func (g *gifAssembler) openFrame(frame *image.Paletted, delay int) {
 	}
 
 	descriptor := [10]byte{0x2c}
+	if g.retain {
+		putGIFUint16(descriptor[1:3], bounds.Min.X)
+		putGIFUint16(descriptor[3:5], bounds.Min.Y)
+	}
 	putGIFUint16(descriptor[5:7], bounds.Dx())
 	putGIFUint16(descriptor[7:9], bounds.Dy())
 	descriptor[9] = packed
