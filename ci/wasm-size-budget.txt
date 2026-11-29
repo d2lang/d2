@@ -33,22 +33,10 @@
 # With source validation, the composite-key and fitted-image paths together
 # measured 11,257,433 raw and 3,830,343 Brotli bytes using D2's pinned tools.
 # Image fitting uses lightweight raster metadata in the browser module.
-# Sequence v2 adds the opt-in layout, scoped compiler and message rendering.
-# With TinyGo 0.44.0-d2.3 and Binaryen 133, master aefd347ed measured
-# 11,152,044 raw / 3,794,229 Brotli. Sequence v2 measured 11,267,571 /
-# 3,830,770, an increase of 115,527 raw and 36,541 compressed bytes.
-# The reviewed message and frame defaults, participant routing, shape options,
-# and frame-aware globs move the pinned build from 11,273,881 / 3,833,485
-# to 11,282,034 / 3,836,590 at 7e306576a. The code section grew 8,227 bytes,
-# including matching scoped messages and retaining explicit style deletions for
-# globs. The same code with the preceding version stamp compressed to 3,834,813.
-# Repeating all participant headers at a sequence checkpoint adds 2,014 raw
-# bytes to the pinned 25c37a32d module (11,282,211 to 11,284,225). Most of
-# the increase is code for sharing header construction and placing the row.
-# The checkpoint build uses 3,837,329 bytes compressed.
-# Compact sequence labels, sizing, and terminal-row placement bring the
-# pinned module to 11,289,798 raw bytes (+5,573). The code section accounts
-# for 5,375 bytes, primarily SVG drawing and ASCII shape/caption placement.
-# The compact build is 3,837,314 bytes with Brotli (-15 from 7ac94fc98).
-raw 11292000
-brotli 3840000
+# Sequence v2 adds a layout, scoped message compilation, rendering and editing.
+# With pinned TinyGo and Binaryen, master cf762f954 measures 11,257,679 raw
+# and 3,829,310 Brotli bytes. The v2 build at f182842eb measures 11,399,125
+# raw and 3,871,377 Brotli. The code section accounts for 136,642 of the
+# 141,446 new raw bytes. Retain master's headroom over the paired builds.
+raw 11408000
+brotli 3879000
