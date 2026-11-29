@@ -110,22 +110,9 @@ leave a comment so others know that it's being worked on.
 
 D2 has extensive tests, and all code changes must include tests.
 
-With the exception of changes to the renderer, all code should include a package-specific
-test. If it's a visual change, an end-to-end (e2e) test should accompany.
-
-Let's say I make some code changes. I can easily see how this affects the end result by
-running:
-
-```
-./ci/e2ereport.sh -delta
-```
-
-This gives me a nice HTML output of what the test expected vs what it got (this was a PR
-fixing multi-byte character labels):
-
-![screencapture-file-Users-alexanderwang-dev-alixander-d2-e2etests-out-e2e-report-html-2023-02-14-10_15_07](https://user-images.githubusercontent.com/3120367/218822836-bcc517f2-ae3e-4e0d-83f6-2cbaa2fd9275.png)
-
-Run `./ci/e2ereport.sh -help` for flags, including how to get deltas for a single test.
+Write a test in the package you are changing. Run it with `go test` and the
+package path, for example `go test ./d2compiler`. For visual changes, include
+a small D2 example and its before-and-after renders in the pull request.
 
 If you're testing labels and strings, it's encouraged to use 1-letter strings (`x`) in small
 functional tests to minimally pinpoint issues. If you are testing something that exercises

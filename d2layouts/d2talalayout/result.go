@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 )
@@ -60,14 +61,14 @@ func comparePenalty(left, right float64) int {
 
 // seedResult is a successfully validated and scored local layout attempt.
 type seedResult struct {
-	horizontalSource        bool
-	directionEligible       bool
-	compactHierarchySpacing bool
-	seed                    int64
-	bindings                translation
-	graph                   *layoutgraph.Graph
-	sequenceEdges           map[layoutgraph.EntityID]struct{}
-	score                   layoutScore
+	horizontalSource  bool
+	directionEligible bool
+	hierarchyOptions  engine.LayoutOptions
+	seed              int64
+	bindings          translation
+	graph             *layoutgraph.Graph
+	sequenceEdges     map[layoutgraph.EntityID]struct{}
+	score             layoutScore
 }
 
 // evaluateSeedResult validates a completed local attempt against its immutable

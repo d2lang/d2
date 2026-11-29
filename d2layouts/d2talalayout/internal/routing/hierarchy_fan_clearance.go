@@ -14,15 +14,25 @@ import (
 
 // A default 2px-stroke D2 triangle is 10 by 12px. Reserve a 16px square
 // on the approach side, allowing for its border and clearance from neighbors.
-const fanMarkerPitch = 16.0
+const fanMarkerPitch = layoutgraph.FanCornerInset
 const fanCornerRadius = 10.0 // D2’s default connection border radius.
+
+// The source adapter checks the active theme. The geometric bounds used here
+// enclose both of D2's standard corner treatments and its ordinary shaft.
+func standardConnectionRadius(s *layoutgraph.StyleScalar) bool {
+	return s == nil || s.IsNumber(0) || s.IsNumber(fanCornerRadius)
+}
+
+func standardConnectionStroke(s *layoutgraph.StyleScalar) bool {
+	return s == nil || s.IsNumber(2)
+}
 
 func hierarchyMarkerBox(e *layoutgraph.Edge, n *layoutgraph.Node, tip, next *geo.Point) (*geo.Box, bool) {
 	return markerClearanceBox(e, e.ArrowheadTo(n), tip, next)
 }
 
 func markerClearanceBox(e *layoutgraph.Edge, arrow layoutgraph.Arrowhead, tip, next *geo.Point) (*geo.Box, bool) {
-	if e.Style.StrokeWidth != nil && e.Style.StrokeWidth.Value != "2" {
+	if !standardConnectionStroke(e.Style.StrokeWidth) {
 		return nil, false
 	}
 	switch arrow {
@@ -114,14 +124,16 @@ func refineHierarchyFanPorts(g *layoutgraph.Graph, guard *routeWorkGuard) error 
 }
 
 // The clearance checks model rectilinear shafts, ordinary triangle markers
-// and positioned labels. Unmodeled shapes of ink or missing owners veto the trial.
+// and positioned labels. Both sharp and standard rounded elbows fit the
+// reserved clearance. The adapter checks which radius the theme renders.
+// Unmodeled shapes of ink or missing owners veto the trial.
 func hierarchyRouteObstacles(g *layoutgraph.Graph, guard *routeWorkGuard) (*fanObstacles, error) {
 	for _, e := range g.Edges {
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
 		if e.IsLoop() || e.IsCurve || !shortcutOrthogonal(e.Points) ||
-			e.Style.BorderRadius != nil && e.Style.BorderRadius.Value != "10" {
+			!standardConnectionRadius(e.Style.BorderRadius) {
 			return nil, nil
 		}
 		for _, n := range []*layoutgraph.Node{e.From, e.To} {
@@ -139,7 +151,7 @@ func hierarchyRouteObstacles(g *layoutgraph.Graph, guard *routeWorkGuard) (*fanO
 	if !closed || err != nil {
 		return nil, err
 	}
-	labels, err := shortcutLabelBoxes(g, guard, true)
+	labels, err := shortcutLabelBoxes(g, guard, true, nil)
 	if err != nil {
 		return nil, err
 	}

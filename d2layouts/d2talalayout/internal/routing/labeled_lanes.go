@@ -28,7 +28,7 @@ func CanRefineLabeledLanes(g *layoutgraph.Graph) bool {
 	labeled := false
 	for _, e := range g.Edges {
 		if e.IsLoop() || e.IsInvisible || e.IsCurve || e.HasTableColumn() || (len(e.Points) != 2 && !(reciprocal && len(e.Points) == 4)) ||
-			e.Style.StrokeWidth != nil || e.Style.BorderRadius != nil {
+			!standardConnectionStroke(e.Style.StrokeWidth) || !standardConnectionRadius(e.Style.BorderRadius) {
 			return false
 		}
 		labeled = labeled || e.Label != nil || e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil

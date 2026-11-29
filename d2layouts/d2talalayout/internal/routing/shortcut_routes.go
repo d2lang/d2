@@ -95,7 +95,7 @@ func shortcutRoutesGuarded(g *layoutgraph.Graph, guard *routeWorkGuard) error {
 		}
 		if !labelsReady {
 			var err error
-			boxes, err = shortcutLabelBoxes(g, guard, false)
+			boxes, err = shortcutLabelBoxes(g, guard, false, nil)
 			if err != nil {
 				return err
 			}
@@ -521,7 +521,7 @@ func shortcutParallelClearance(g *layoutgraph.Graph, e *layoutgraph.Edge, a, b *
 	return true, nil
 }
 
-func shortcutLabelBoxes(g *layoutgraph.Graph, guard *routeWorkGuard, includePaint bool) ([]geo.Box, error) {
+func shortcutLabelBoxes(g *layoutgraph.Graph, guard *routeWorkGuard, includePaint bool, owners map[int]*layoutgraph.Node) ([]geo.Box, error) {
 	var boxes []geo.Box
 	for _, n := range g.Nodes {
 		if err := guard.add(uint64(1 + 4*len(g.Nodes))); err != nil {
@@ -531,6 +531,9 @@ func shortcutLabelBoxes(g *layoutgraph.Graph, guard *routeWorkGuard, includePain
 			continue
 		}
 		if n.Label != nil && n.Label.Position != label.Unset {
+			if owners != nil && n.IsContainer() && !n.Label.PositionFixed() {
+				owners[len(boxes)] = n
+			}
 			boxes = append(boxes, geo.Box{TopLeft: n.LabelTopLeft(n.Label.Position, n.Label.Width, n.Label.Height), Width: n.Label.Width, Height: n.Label.Height})
 		}
 		if n.Icon != nil && !n.IsImage() {

@@ -33,7 +33,7 @@ func (ctx *cancelWhenHierarchyMembershipCleared) Err() error {
 
 func mustMakeSimpleDAG(t *testing.T, ctx context.Context, g *layoutgraph.Graph) *layoutgraph.Graph {
 	t.Helper()
-	dag, err := makeSimpleDAG(ctx, g)
+	dag, err := new(feedbackOrder).makeSimpleDAG(ctx, g)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +359,7 @@ func TestMakeSimpleDAGPreservesSourcesAndSinks(t *testing.T) {
 
 func mustFindCycleEdges(t *testing.T, ctx context.Context, g *layoutgraph.Graph) map[*layoutgraph.Edge]struct{} {
 	t.Helper()
-	edges, err := findCycleEdges(ctx, g)
+	edges, err := new(feedbackOrder).findCycleEdges(ctx, g)
 	if err != nil {
 		t.Fatal(err)
 	}

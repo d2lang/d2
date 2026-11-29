@@ -1,0 +1,113 @@
+package d2talalayout
+
+import (
+	"context"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
+)
+
+func bandConnections(g *layoutgraph.Graph) (straight, bends int) {
+	for _, e := range g.Edges {
+		if len(e.Points) == 2 {
+			straight++
+		}
+		bends += max(0, len(e.Points)-2)
+	}
+	return straight, bends
+}
+
+// Charge each resized leaf to an incident connection that is newly straight
+// with that face size. A benefit elsewhere cannot justify growing its box.
+func bandGrowthEarned(fixed, expanded *layoutgraph.Graph) bool {
+	gained := map[*layoutgraph.Node]bool{}
+	for i, e := range expanded.Edges {
+		if len(e.Points) == 2 && len(fixed.Edges[i].Points) > 2 {
+			gained[e.From] = true
+			gained[e.To] = true
+		}
+	}
+	for i, n := range expanded.Nodes {
+		baseline := fixed.Nodes[i]
+		if !n.IsContainer() && (n.Width > baseline.Width || n.Height > baseline.Height) && !gained[n] {
+			return false
+		}
+	}
+	return true
+}
+
+func considerParallelBands(ctx context.Context, source *d2graph.Graph, input seedInput, best seedResult) (seedResult, error) {
+	if !hierarchy.HasParallelBands(best.graph) || !supportsRefinementStyles(source) {
+		return best, nil
+	}
+	if source.Root.GridRows != nil || source.Root.GridColumns != nil || source.Root.WidthAttr != nil || source.Root.HeightAttr != nil {
+		return best, nil
+	}
+	for _, n := range source.Objects {
+		if n.Direction.Value != "" || n.GridRows != nil || n.GridColumns != nil || n.NearKey != nil || n.LabelPosition != nil || n.Attributes.LabelPosition != nil {
+			return best, nil
+		}
+	}
+	_, turns := bandConnections(best.graph)
+	if turns == 0 {
+		return best, nil
+	}
+	return refineSeedResult(ctx, best, func() (seedResult, error) {
+		original := best.graph
+		prior, err := quality.Inspect(ctx, original)
+		if err != nil {
+			return best, err
+		}
+		shared, err := routing.UnrelatedSharedPairs(ctx, original)
+		if err != nil {
+			return best, err
+		}
+		fixedStraight := 0
+		var fixed *layoutgraph.Graph
+		for _, grow := range []bool{false, true} {
+			trial, err := engine.ParallelBandCandidate(ctx, original, grow)
+			if err != nil || trial == original {
+				return best, err
+			}
+			straight, bends := bandConnections(trial)
+			if grow && (straight <= fixedStraight || !bandGrowthEarned(fixed, trial)) {
+				continue
+			}
+			if !grow {
+				fixedStraight = straight
+				fixed = trial
+			}
+			if bends >= turns || routing.NestedWireCost(trial) >= routing.NestedWireCost(best.graph) {
+				continue
+			}
+			cur, err := quality.Inspect(ctx, trial)
+			if err != nil {
+				return best, err
+			}
+			if cur.HiddenTerminals > prior.HiddenTerminals || cur.NodeOverlaps > prior.NodeOverlaps || cur.TextOcclusions > prior.TextOcclusions || cur.RouteObstructions > prior.RouteObstructions || cur.InteriorCrossings > prior.InteriorCrossings || cur.Crossings > prior.Crossings {
+				continue
+			}
+			overlap, err := routing.UnrelatedSharedPairs(ctx, trial)
+			if err != nil {
+				return best, err
+			}
+			if overlap > shared {
+				continue
+			}
+			cand, err := evaluateSeedResult(ctx, input, trial)
+			if err != nil {
+				return best, err
+			}
+			if cand.score.area > best.score.area {
+				continue
+			}
+			cand.seed = best.seed
+			best, prior, shared, turns = cand, cur, overlap, bends
+		}
+		return best, nil
+	})
+}
