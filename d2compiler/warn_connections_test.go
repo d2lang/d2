@@ -36,8 +36,8 @@ func TestConnectionDeclarationWarnings(t *testing.T) {
 		{"labeled declaration", labeled + "a -> b: another {style.font-color: red}", "", "", ""},
 		{"mixed visible styles", labeled + "* -> *: {style: {font-size: 18; stroke: red}}", "", "", ""},
 		{"class style", "classes.big.style.font-size: 28\n" + labeled + "a -> b: {class: big}", "", "", ""},
-		{"sequence messages", "shape: sequence_diagram\n" + labeled + second, "", "", ""},
-		{"nested sequence", "seq: {shape: sequence_diagram; a -> b: send; " + second + "}", "", "", ""},
+		{"sequence messages", "shape: sequence-diagram\n" + labeled + second, "", "", ""},
+		{"nested sequence", "seq: {shape: sequence-diagram; a -> b: send; " + second + "}", "", "", ""},
 		{"inherited declaration", labeled + second + "\nscenarios: {later: {c -> a}}", second, "an unlabeled connection", "(a -> b)[0]"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

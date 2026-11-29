@@ -54,11 +54,19 @@ for (const layout of ["dagre", "elk", "tala"] as const) {
 }
 
 configured.then((response) => {
+  response.diagram.shapes.filter((shape) => shape.sequenceRole === "branch");
+  response.diagram.connections.filter((edge) => edge.sequenceRole === "lifeline");
+  const numbered: boolean | undefined =
+    response.graph.root?.attributes.sequence?.numbered;
+  const captionFill: string | undefined = response.graph.objects[0]?.labelFill?.value;
+
   const renderOptions: RenderOptions = response.renderOptions;
   d2.render(response.diagram, renderOptions);
 
   const edge = response.diagram.connections[0];
   if (edge) {
+    edge.sequenceNumber satisfies number | undefined;
+    edge.sequenceNumberWidth satisfies number | undefined;
     edge.codeFontColor satisfies boolean | undefined;
     edge.iconShape satisfies "circle" | "square" | "triangle" | "diamond" | undefined;
     edge.iconAnimation?.rate satisfies number | undefined;

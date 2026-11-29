@@ -8,13 +8,13 @@ import (
 	"github.com/d2lang/d2/d2themes"
 )
 
-func (b *builder) sharedStrokes(crossings [][]d2target.ConnectionGap) (map[int][]d2scene.PathCommand, map[string]d2target.ShapeBorderPlan) {
+func (b *builder) sharedStrokes(crossings [][]d2target.ConnectionGap, lifelineGaps map[int][]d2target.SequenceLabelGap) (map[int][]d2scene.PathCommand, map[string]d2target.ShapeBorderPlan) {
 	if b.options.Sketch {
 		return nil, nil
 	}
 	edges, shapes := b.diagram.Connections, b.diagram.Shapes
 	eligibleEdge := func(i int) bool {
-		return len(crossings[i]) == 0 && d2themes.OpaqueStrokeIn(edges[i].Stroke, b.theme)
+		return len(crossings[i]) == 0 && len(lifelineGaps[i]) == 0 && d2themes.OpaqueStrokeIn(edges[i].Stroke, b.theme)
 	}
 	eligibleShape := func(i int) bool { return b.opaqueShapeBorder(shapes[i]) }
 	var covering []*d2target.Connection

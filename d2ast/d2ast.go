@@ -1172,6 +1172,33 @@ func (kp *KeyPath) HasMultiGlob() bool {
 	return false
 }
 
+// EqualFold compares identifier paths the way object and edge lookup does.
+func (kp *KeyPath) EqualFold(other *KeyPath) bool {
+	if kp == nil || other == nil {
+		return kp == other
+	}
+	if len(kp.Path) != len(other.Path) {
+		return false
+	}
+	for i, part := range kp.Path {
+		if !strings.EqualFold(part.Unbox().ScalarString(), other.Path[i].Unbox().ScalarString()) {
+			return false
+		}
+	}
+	return true
+}
+
+// SameEdgeFamily compares scoped endpoints, including the equivalent reversed
+// spelling. Index, attribute suffix and assigned value do not identify a family.
+func (k *Key) SameEdgeFamily(other *Key) bool {
+	if len(k.Edges) != 1 || len(other.Edges) != 1 || !k.Key.EqualFold(other.Key) {
+		return false
+	}
+	a, b := k.Edges[0], other.Edges[0]
+	return a.Src.EqualFold(b.Src) && a.Dst.EqualFold(b.Dst) && a.SrcArrow == b.SrcArrow && a.DstArrow == b.DstArrow ||
+		a.Src.EqualFold(b.Dst) && a.Dst.EqualFold(b.Src) && (a.SrcArrow == "<") == (b.DstArrow == ">") && (a.DstArrow == ">") == (b.SrcArrow == "<")
+}
+
 func (kp1 *KeyPath) Equals(kp2 *KeyPath) bool {
 	if len(kp1.Path) != len(kp2.Path) {
 		return false

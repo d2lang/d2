@@ -6,7 +6,8 @@
   "shapes": [
     {
       "id": "hey",
-      "type": "sequence_diagram",
+      "type": "rectangle",
+      "sequenceRole": "container",
       "pos": {
         "x": 0,
         "y": 0
@@ -48,6 +49,7 @@
     {
       "id": "hey.a",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
         "x": 0,
         "y": 0
@@ -58,7 +60,7 @@
       "strokeDash": 0,
       "strokeWidth": 2,
       "borderRadius": 0,
-      "fill": "B5",
+      "fill": "B6",
       "stroke": "B1",
       "animated": false,
       "shadow": false,
@@ -79,16 +81,17 @@
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "hey.b",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
         "x": 0,
         "y": 0
@@ -99,7 +102,7 @@
       "strokeDash": 0,
       "strokeWidth": 2,
       "borderRadius": 0,
-      "fill": "B5",
+      "fill": "B6",
       "stroke": "B1",
       "animated": false,
       "shadow": false,
@@ -120,16 +123,17 @@
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "hey.group",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
         "x": 0,
         "y": 0
@@ -138,10 +142,10 @@
       "height": 0,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
-      "fill": "N5",
-      "stroke": "B1",
+      "fill": "N6",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -151,7 +155,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -161,18 +165,19 @@
       "language": "",
       "color": "N1",
       "italic": false,
-      "bold": false,
+      "bold": true,
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelFill": "N5",
-      "zIndex": 3,
+      "labelFill": "B4",
+      "zIndex": 2,
       "level": 2
     }
   ],
   "connections": [
     {
-      "id": "hey.(a -> b)[0]",
+      "id": "hey.group.(a -> b)[0]",
+      "sequenceRole": "message",
       "src": "hey.a",
       "srcArrow": "none",
       "dst": "hey.b",
@@ -183,11 +188,11 @@
       "stroke": "B1",
       "borderRadius": 10,
       "label": "",
-      "fontSize": 16,
+      "fontSize": 18,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N2",
-      "italic": true,
+      "italic": false,
       "bold": false,
       "underline": false,
       "labelWidth": 0,
@@ -199,18 +204,19 @@
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(hey.a -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "hey.a",
       "srcArrow": "none",
       "dst": "a-lifeline-end-2251863791",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -229,18 +235,19 @@
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(hey.b -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "hey.b",
       "srcArrow": "none",
       "dst": "b-lifeline-end-668380428",
       "dstArrow": "none",
       "opacity": 1,
-      "strokeDash": 6,
-      "strokeWidth": 2,
-      "stroke": "B2",
+      "strokeDash": 5,
+      "strokeWidth": 1,
+      "stroke": "N3",
       "borderRadius": 10,
       "label": "",
       "fontSize": 16,
@@ -259,7 +266,7 @@
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {

@@ -8,10 +8,10 @@ import (
 
 func TestSequenceReturnPreservesPaintedDashes(t *testing.T) {
 	const source = `vars: {d2-config: {layout-engine: tala; animate-interval: 400ms; animate-duration: 320ms}}
-shape: sequence_diagram
+shape: sequence-diagram
 desk; stacks
 desk -> stacks: Reserve this long book and keep it on hold
-desk <- stacks: Ready {style.stroke: red; style.stroke-dash: 5; style.opacity: 0}
+desk <- stacks: Ready {label.near: center-center; style.stroke: red; style.stroke-dash: 5; style.opacity: 0}
 steps: {answer: {(desk <- stacks)[0].style.opacity: 1}}`
 	assertTraceDashes(t, source, 56, 72, 32, 2)
 }
@@ -67,11 +67,19 @@ func assertTraceDashes(t *testing.T, source string, startCS, endCS, far, near in
 	if mostRed < 45 {
 		t.Fatalf("could not find the final dashed return (%d red pixels)", mostRed)
 	}
+	// A dash cap can land between pixels. Compare coverage so a slightly
+	// different antialias value at its edge does not register as a whole
+	// painted pixel moving from the dash into the adjacent gap.
+	redCoverage := func(f *image.Paletted, x, y int) int {
+		r, g, b, _ := f.At(x, y).RGBA()
+		return int(r>>8) - int(max(g, b)>>8)
+	}
 	cs, checked := 0, 0
 	for i, f := range animation.Image {
 		if cs >= startCS && cs < endCS {
 			for x := right - far; x < right-near; x++ {
-				if red(f, x, row) != red(end, x, row) {
+				diff := redCoverage(f, x, row) - redCoverage(end, x, row)
+				if diff < -85 || diff > 85 {
 					t.Fatalf("painted dash changed at (%d,%d), %dcs", x, row, cs)
 				}
 			}

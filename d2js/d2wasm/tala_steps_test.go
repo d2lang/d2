@@ -14,7 +14,7 @@ func TestTALAStepMotionRoundTrip(t *testing.T) {
 	const config = "vars: {d2-config: {layout-engine: tala; animate-interval: 300ms; animate-duration: 200ms}}\n"
 	for _, tc := range []struct{ name, source, markup string }{
 		{"SQL row", "catalog: {shape: sql_table; catalog_id: int; title: text}\nsteps: {next: {catalog.pages: int}}", `overflow="hidden"`},
-		{"sequence reply", "shape: sequence_diagram\na: Source; b: Catalog\na -> b: index\nsteps: {next: {a <- b: ok {style.stroke-dash: 4}}}", "stroke-dashoffset:"},
+		{"sequence reply", "shape: sequence-diagram\na: Source; b: Catalog\na -> b: index\nsteps: {next: {a <- b: ok {style.stroke-dash: 4}}}", "stroke-dashoffset:"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := CompileRequest{

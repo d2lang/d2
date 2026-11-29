@@ -84,10 +84,11 @@ func (b *builder) buildClassContents(targetShape d2target.Shape, box d2scene.Box
 		fontText := targetShape.Text
 		fontText.FontFamily = "mono"
 		fontText.FontSize = targetShape.FontSize + d2target.HeaderFontAdd
-		// Structured-shape text uses the SVG renderer's dedicated regular
-		// class faces rather than the bold default carried by BaseShape.
-		fontText.Bold = false
-		fontText.Italic = false
+		// Sequence participant headers honor their authored style. Ordinary
+		// class headers use the dedicated regular monospace face.
+		if !targetShape.IsSequenceHeader() {
+			fontText.Bold, fontText.Italic, fontText.Underline = false, false, false
+		}
 		font, err := b.font(fontText)
 		if err != nil {
 			return nil, fmt.Errorf("scene: shape %q class header: %w", targetShape.ID, err)
@@ -102,7 +103,7 @@ func (b *builder) buildClassContents(targetShape d2target.Shape, box d2scene.Box
 		headerRuns := centeredTextRuns(
 			headerID, targetShape.Label, topLeft,
 			targetShape.LabelWidth, targetShape.LabelHeight, targetShape.FontSize,
-			font, fill, false, nil,
+			font, fill, fontText.Underline, nil,
 		)
 		// Preserve the historical single-line scene ID while assigning stable,
 		// unique suffixes to additional multiline baselines.
@@ -195,8 +196,9 @@ func (b *builder) buildSQLTableContents(targetShape d2target.Shape, box d2scene.
 	if targetShape.Label != "" {
 		fontText := targetShape.Text
 		fontText.FontSize = targetShape.FontSize + d2target.HeaderFontAdd
-		fontText.Bold = false
-		fontText.Italic = false
+		if !targetShape.IsSequenceHeader() {
+			fontText.Bold, fontText.Italic, fontText.Underline = false, false, false
+		}
 		font, err := b.font(fontText)
 		if err != nil {
 			return nil, fmt.Errorf("scene: shape %q table header: %w", targetShape.ID, err)
@@ -210,7 +212,7 @@ func (b *builder) buildSQLTableContents(targetShape d2target.Shape, box d2scene.
 		nodes = append(nodes, structuredTextNode(
 			targetShape.ID+":table-header-label", targetShape.Label,
 			d2scene.Point{X: topLeft.X, Y: topLeft.Y + float64(targetShape.LabelHeight)*3/4},
-			d2scene.AnchorStart, font, fill, false, headerBox,
+			d2scene.AnchorStart, font, fill, fontText.Underline, headerBox,
 		))
 	}
 

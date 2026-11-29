@@ -196,6 +196,7 @@ type Map struct {
 	Fields            []*Field `json:"fields"`
 	Edges             []*Edge  `json:"edges"`
 
+	sequenceDeletes   *sequenceDeletion
 	globs             []*globContext
 	edgePropertyRules *spreadEdgeRule
 	pendingSpreads    []*Field
@@ -590,6 +591,11 @@ func (m *Map) deleteEdgesForReferences(refs []*FieldReference, cutoff *fieldOrde
 		}
 		currM := m
 		for currM != nil {
+			// A field in an edge's attribute map cannot be an endpoint of
+			// an outer edge, even when they share an indexed assignment.
+			if _, insideEdge := currM.parent.(*Edge); insideEdge {
+				break
+			}
 			for i := len(currM.Edges) - 1; i >= 0; i-- {
 				edge := currM.Edges[i]
 				for _, er := range edge.References {
@@ -899,6 +905,9 @@ func (eid *EdgeID) resolve(m *Map) (_ *EdgeID, _ *Map, common []d2ast.String, _ 
 }
 
 type Edge struct {
+	// SequenceKey retains the scoped, indexed source address through sequence actor hoisting.
+	SequenceKey *d2ast.Key `json:"-"`
+
 	// *Map
 	parent    Node
 	importAST d2ast.Node
@@ -1451,6 +1460,9 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 						continue
 					}
 					if f.Map() == nil {
+						if !create {
+							continue
+						}
 						c.openFieldMap(f)
 					}
 					err := f.Map().ensureField(i+1, kp, refctx, create, gctx, c, indexed, fa, created)
@@ -1468,6 +1480,9 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 			} else {
 				fields = nil
 			}
+		}
+		if c != nil && c.sequenceGlobs != nil && c.sequenceGlobs.scope == m && i == 0 && gctx != nil && refctx.Key.Key == kp {
+			fields = c.sequenceGlobs.participants
 		}
 		for _, f := range fields {
 			if !visitGlobCandidate(f) {
@@ -1490,6 +1505,9 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 					}
 				} else {
 					if !filter(f, true) {
+						continue
+					}
+					if !create && f.Map() == nil {
 						continue
 					}
 					if !c.ensurePathMap(f, gctx) {
@@ -1563,6 +1581,9 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 		}
 		if _, ok := f.Composite.(*Array); ok {
 			return d2parser.Errorf(kp.Path[i].Unbox(), "cannot index into array")
+		}
+		if !create && f.Map() == nil {
+			return nil
 		}
 		c.applyBoardEntryGlobs(f, false)
 		if !c.ensurePathMap(f, gctx) {
@@ -1897,6 +1918,9 @@ func (m *Map) getEdgesMode(eid *EdgeID, refctx *RefContext, c *compiler, indexed
 		return m.selectRecursiveEdges(eid, refctx, gctx, c)
 	}
 	var ea []*Edge
+	if c != nil && c.sequenceGlobs != nil && c.sequenceGlobs.scope == m && gctx != nil {
+		return c.sequenceGlobs.selectMessages(eid, refctx, gctx, c)
+	}
 	m.getEdges(eid, refctx, gctx, c, indexed, &ea)
 	return ea
 }
@@ -2303,21 +2327,19 @@ func edgeEndpointAST(path []d2ast.String) *d2ast.KeyPath {
 	return kp
 }
 
+func (eid *EdgeID) AST() *d2ast.Edge {
+	edge := &d2ast.Edge{Src: edgeEndpointAST(eid.SrcPath), Dst: edgeEndpointAST(eid.DstPath)}
+	if eid.SrcArrow {
+		edge.SrcArrow = "<"
+	}
+	if eid.DstArrow {
+		edge.DstArrow = ">"
+	}
+	return edge
+}
+
 func (e *Edge) AST() d2ast.Node {
-	astEdge := &d2ast.Edge{}
-
-	astEdge.Src = edgeEndpointAST(e.ID.SrcPath)
-	if e.ID.SrcArrow {
-		astEdge.SrcArrow = "<"
-	}
-	astEdge.Dst = edgeEndpointAST(e.ID.DstPath)
-	if e.ID.DstArrow {
-		astEdge.DstArrow = ">"
-	}
-
-	k := &d2ast.Key{
-		Edges: []*d2ast.Edge{astEdge},
-	}
+	k := &d2ast.Key{Edges: []*d2ast.Edge{e.ID.AST()}}
 
 	if e.Primary_ != nil {
 		k.Primary = d2ast.MakeValueBox(e.Primary_.AST().(d2ast.Value)).ScalarBox()

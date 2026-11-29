@@ -201,6 +201,16 @@ export interface Legend {
 export type Shape = (Class | SQLTable | Text) & ShapeBase;
 
 export interface ShapeBase {
+  /** Timeline role for an opt-in sequence diagram. */
+  sequenceRole?:
+    | "container"
+    | "actor"
+    | "group"
+    | "branch"
+    | "span"
+    | "note"
+    | "event"
+    | "repeat";
   /** Add to pos for a continuous translation. A zero offset marks a whole-unit sample. */
   motionOffset?: { x: number; y: number };
   motionClip?: MotionClip;
@@ -330,6 +340,11 @@ export interface Text {
 }
 
 export interface Connection extends Text {
+  /** Ordinal of a numbered sequence message, starting at 1. */
+  sequenceNumber?: number;
+  /** Width reserved for the ordinal beside a rich label, in pixels. */
+  sequenceNumberWidth?: number;
+  sequenceRole?: "message" | "lifeline" | "divider";
   motionClip?: MotionClip;
   motionLabel?: Point & { opacity: number };
   motionDashOffset?: number;
@@ -441,10 +456,10 @@ export interface Graph {
    */
   isFolderOnly: boolean;
   ast?: any /* d2ast.Map */;
-  root?: Object;
+  root?: GraphObject;
   legend?: Legend;
   edges: (Edge | undefined)[];
-  objects: (Object | undefined)[];
+  objects: (GraphObject | undefined)[];
   layers?: (Graph | undefined)[];
   scenarios?: (Graph | undefined)[];
   steps?: (Graph | undefined)[];
@@ -459,7 +474,18 @@ export interface Graph {
   data?: { [key: string]: any };
 }
 
+export interface GraphObject {
+  id: string;
+  id_val: string;
+  attributes: Attributes;
+  labelFill?: Scalar;
+}
+
 export interface Edge {
+  /** Ordinal of a numbered sequence message, starting at 1. */
+  sequenceNumber?: number;
+  /** Width reserved for the ordinal beside a rich label, in pixels. */
+  sequenceNumberWidth?: number;
   iconShape?: Scalar;
   index: number /* int */;
   srcTableColumnIndex?: number /* int */;
@@ -481,6 +507,9 @@ export interface Edge {
 }
 
 export interface Attributes {
+  sequence?: { numbered?: boolean; mirrored?: boolean; branched?: boolean };
+  sequenceOrder?: number[];
+  sequenceDeclarationIndex?: number;
   label: Scalar;
   labelDimensions: TextDimensions;
   style: Style;

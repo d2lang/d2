@@ -3016,18 +3016,18 @@ dst.id <-> src.dst_id
 			name: "basic_sequence",
 
 			text: `x: {
-  shape: sequence_diagram
+  shape: sequence-diagram
 }
 `,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
-				assert.String(t, "sequence_diagram", g.Objects[0].Shape.Value)
+				assert.String(t, "sequence-diagram", g.Objects[0].Shape.Value)
 			},
 		},
 		{
 			name: "near_sequence",
 
 			text: `x: {
-  shape: sequence_diagram
+  shape: sequence-diagram
   a
 }
 b.near: x.a
@@ -3037,13 +3037,13 @@ b.near: x.a
 		{
 			name: "sequence-timestamp",
 
-			text: `shape: sequence_diagram
+			text: `shape: sequence-diagram
 a
 b
 
-"04:20,11:20": {
-  "loop through each table": {
-    a."start_time = datetime.datetime.now"
+"04:20,11:20": {shape: edge-group
+  "loop through each table": {shape: edge-group
+    a."start_time = datetime.datetime.now": {shape: page}
     a -> b
   }
 }
@@ -3064,17 +3064,17 @@ b
 		{
 			name: "root_sequence",
 
-			text: `shape: sequence_diagram
+			text: `shape: sequence-diagram
 `,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
-				assert.String(t, "sequence_diagram", g.Root.Shape.Value)
+				assert.String(t, "sequence-diagram", g.Root.Shape.Value)
 			},
 		},
 		{
 			name: "leaky_sequence",
 
 			text: `x: {
-  shape: sequence_diagram
+  shape: sequence-diagram
   a
 }
 b -> x.a
@@ -3085,9 +3085,9 @@ b -> x.a
 			name: "sequence_scoping",
 
 			text: `x: {
-  shape: sequence_diagram
+  shape: sequence-diagram
 	a;b
-  group: {
+  group: {shape: edge-group
     a -> b
     a.t1 -> b.t1
     b.t1.t2 -> b.t1
@@ -3102,10 +3102,10 @@ b -> x.a
 		{
 			name: "sequence_grouped_note",
 
-			text: `shape: sequence_diagram
+			text: `shape: sequence-diagram
 a;d
-choo: {
-  d."this note"
+choo: {shape: edge-group
+  d."this note": {shape: page}
 }
 `,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
@@ -3116,9 +3116,9 @@ choo: {
 		{
 			name: "sequence_container",
 
-			text: `shape: sequence_diagram
+			text: `shape: sequence-diagram
 x.y.q -> j.y.p
-ok: {
+ok: {shape: edge-group
 	x.y.q -> j.y.p
 }
 `,
@@ -3130,16 +3130,16 @@ ok: {
 		{
 			name: "sequence_container_2",
 
-			text: `shape: sequence_diagram
+			text: `shape: sequence-diagram
 x.y.q
-ok: {
+ok: {shape: edge-group
 	x.y.q -> j.y.p
 	meow
 }
 `,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
 				tassert.Equal(t, 8, len(g.Objects))
-				tassert.Equal(t, 2, len(g.Root.ChildrenArray))
+				tassert.Equal(t, 4, len(g.Root.ChildrenArray))
 			},
 		},
 		{
@@ -3722,7 +3722,7 @@ grid: {
 	cell.c.d
 }
 seq: {
-	shape: sequence_diagram
+	shape: sequence-diagram
 	e.f
 }
 tl -> tl.a: no
@@ -3734,7 +3734,8 @@ grid.cell -> grid.cell.c.d: no
 seq -> seq.e: no
 seq -> seq.e.f: no
 `,
-			expErr: `d2/testdata/d2compiler/TestCompile/parent_graph_edge_to_descendant.d2:13:1: edge from constant near "tl" cannot enter itself
+			expErr: `d2/testdata/d2compiler/TestCompile/parent_graph_edge_to_descendant.d2:20:1: external sequence connections must attach to a participant header; seq.e.f is not a participant
+d2/testdata/d2compiler/TestCompile/parent_graph_edge_to_descendant.d2:13:1: edge from constant near "tl" cannot enter itself
 d2/testdata/d2compiler/TestCompile/parent_graph_edge_to_descendant.d2:14:1: edge from constant near "tl" cannot enter itself
 d2/testdata/d2compiler/TestCompile/parent_graph_edge_to_descendant.d2:17:1: edge from grid cell "grid.cell" cannot enter itself
 d2/testdata/d2compiler/TestCompile/parent_graph_edge_to_descendant.d2:18:1: edge from grid cell "grid.cell" cannot enter itself
@@ -4133,7 +4134,7 @@ object: {
 		},
 		{
 			name: "reserved-composite",
-			text: `shape: sequence_diagram {
+			text: `shape: rectangle {
   alice -> bob: What does it mean\nto be well-adjusted?
   bob -> alice: The ability to play bridge or\ngolf as if they were games.
 }
@@ -4512,7 +4513,7 @@ d2/testdata/d2compiler/TestCompile/sql-table-header-newline.d2:6:1: shape sql_ta
 		},
 		{
 			name: "sequence-diagram-icons",
-			text: `shape: sequence_diagram
+			text: `shape: sequence-diagram
 svc_1: {
   icon: https://icons.terrastruct.com/dev%2Fdocker.svg
   shape: image
@@ -4856,7 +4857,7 @@ func testSeqDiagrams(t *testing.T) {
 				run: func(t *testing.T) {
 					assertCompile(t, `
 Office chatter: {
-  shape: sequence_diagram
+  shape: sequence-diagram
   alice: Alice
   bob: Bobby
   awkward small talk: {

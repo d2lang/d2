@@ -53,9 +53,9 @@ func Create(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 	}
 
 	if edge {
-		err = _set(boardG, baseAST, key, nil, nil)
+		err = _set(boardG, boardPath, baseAST, key, nil, nil)
 	} else {
-		err = _set(boardG, baseAST, newKey, nil, nil)
+		err = _set(boardG, boardPath, baseAST, newKey, nil, nil)
 	}
 
 	if len(boardPath) > 0 {
@@ -71,6 +71,12 @@ func Create(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 	g, err = recompile(g)
 	if err != nil {
 		return nil, "", err
+	}
+	if !edge {
+		created, _ := d2parser.ParseKey(newKey)
+		if shared := sequenceParticipantKey(boardG, created); shared != created {
+			newKey = d2format.Format(&d2ast.Key{Key: shared})
+		}
 	}
 	return g, newKey, nil
 }
@@ -106,7 +112,7 @@ func Set(g *d2graph.Graph, boardPath []string, key string, tag, value *string) (
 		}
 	}
 
-	err = _set(boardG, baseAST, key, tag, value)
+	err = _set(boardG, boardPath, baseAST, key, tag, value)
 	if err != nil {
 		return nil, err
 	}
@@ -153,16 +159,7 @@ func ReconnectEdge(g *d2graph.Graph, boardPath []string, edgeKey string, srcKey,
 		}
 	}
 
-	obj := boardG.Root
-	if mk.Key != nil {
-		var ok bool
-		obj, ok = boardG.Root.HasChild(d2graph.Key(mk.Key))
-		if !ok {
-			return nil, errors.New("edge not found")
-		}
-	}
-
-	edge, ok := obj.HasEdge(mk)
+	edge, ok := editTargetEdge(boardG, mk)
 	if !ok {
 		return nil, errors.New("edge not found")
 	}
@@ -206,6 +203,16 @@ func ReconnectEdge(g *d2graph.Graph, boardPath []string, edgeKey string, srcKey,
 		}
 	}
 
+	if edge.SequenceKey != nil {
+		if err := validateSequenceReconnect(edge, src, dst); err != nil {
+			return nil, err
+		}
+		for _, r := range edge.References {
+			if r.MapKey.EdgeIndex == nil && (r.IsVar || r.ScopeAST != baseAST || r.MapKey.Range.Path != baseAST.Range.Path || r.MapKey.HasGlob()) {
+				return nil, OutsideScopeError{}
+			}
+		}
+	}
 	refs := edge.References
 	if baseAST != g.AST {
 		refs = GetWriteableEdgeRefs(edge, baseAST)
@@ -223,16 +230,22 @@ func ReconnectEdge(g *d2graph.Graph, boardPath []string, edgeKey string, srcKey,
 			refEdges = append(refEdges, ref.Edge)
 		}
 
-		if srcKey != nil {
+		if srcKey != nil && (edge.SequenceKey == nil || !hasOtherReference(edge.Src, refEdges)) {
 			ensureNode(g, refEdges, ref.ScopeObj, ref.Scope, ref.MapKey, ref.MapKey.Edges[ref.MapKeyEdgeIndex].Src, true)
 		}
-		if dstKey != nil {
+		if dstKey != nil && (edge.SequenceKey == nil || !hasOtherReference(edge.Dst, refEdges)) {
 			ensureNode(g, refEdges, ref.ScopeObj, ref.Scope, ref.MapKey, ref.MapKey.Edges[ref.MapKeyEdgeIndex].Dst, false)
 		}
 	}
 
+	if edge.SequenceKey != nil {
+		reconnectSequenceIndexes(boardG, baseAST, edge, src, dst)
+	}
 	for i := range refs {
 		ref := refs[i]
+		if edge.SequenceKey != nil && (ref.MapKey.HasGlob() || ref.IsVar || ref.ScopeAST != baseAST) {
+			continue
+		}
 		// it's a chain
 		if len(ref.MapKey.Edges) > 1 && ref.MapKey.EdgeIndex == nil {
 			splitChain := true
@@ -260,6 +273,10 @@ func ReconnectEdge(g *d2graph.Graph, boardPath []string, edgeKey string, srcKey,
 			}
 		}
 
+		if edge.SequenceKey != nil {
+			reconnectSequencePaths(ref.Edge, edge, src, dst)
+			continue
+		}
 		if src != nil {
 			srcmk, _ := d2parser.ParseMapKey(*srcKey)
 			ref.Edge.Src = srcmk.Key
@@ -333,7 +350,7 @@ func reservedField(id string, boardRoot bool) bool {
 }
 
 // TODO merge flat styles
-func _set(g *d2graph.Graph, baseAST *d2ast.Map, key string, tag, value *string) error {
+func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, tag, value *string) error {
 	if tag != nil {
 		if hasSpace(*tag) {
 			return fmt.Errorf("spaces are not allowed in blockstring tags")
@@ -361,8 +378,24 @@ func _set(g *d2graph.Graph, baseAST *d2ast.Map, key string, tag, value *string) 
 		})
 	}
 
+	if handled, err := editSequenceProperty(g, boardPath, baseAST, mk, false); handled || err != nil {
+		return err
+	}
+
 	scope := baseAST
 	edgeTrimCommon(mk)
+	edge := sequenceEditEdge(g, mk)
+	if edge != nil {
+		if variableSequenceMessage(edge) {
+			return OutsideScopeError{}
+		}
+		if !localSequenceDeclaration(edge, baseAST) {
+			writeSequenceOverride(baseAST, edge, mk)
+			return nil
+		}
+		scope = edge.References[0].Scope
+		mk.Key = nil
+	}
 	obj := g.Root
 	toSkip := 1
 
@@ -551,16 +584,17 @@ func _set(g *d2graph.Graph, baseAST *d2ast.Map, key string, tag, value *string) 
 		return err
 	}
 	attrs := obj.Attributes
-	var edge *d2graph.Edge
 	if len(mk.Edges) == 1 {
 		if mk.EdgeIndex == nil {
 			appendMapKey(scope, mk)
 			return nil
 		}
-		var ok bool
-		edge, ok = obj.HasEdge(mk)
-		if !ok {
-			return errors.New("edge not found")
+		if edge == nil {
+			var ok bool
+			edge, ok = obj.HasEdge(mk)
+			if !ok {
+				return errors.New("edge not found")
+			}
 		}
 		imported = IsImportedEdge(baseAST, edge)
 		refs := edge.References
@@ -689,7 +723,7 @@ func _set(g *d2graph.Graph, baseAST *d2ast.Map, key string, tag, value *string) 
 			}
 			switch reservedKey {
 			case "shape":
-				if inlined(&attrs.Shape) {
+				if len(mk.Key.Path[reservedIndex:]) == 1 && inlined(&attrs.Shape) {
 					attrs.Shape.MapKey.SetScalar(mk.Value.ScalarBox())
 					return nil
 				}
@@ -918,6 +952,126 @@ func _set(g *d2graph.Graph, baseAST *d2ast.Map, key string, tag, value *string) 
 	return nil
 }
 
+// editSequenceProperty uses the full IR path so frame and caption fills can
+// be edited independently. Inherited properties need a local override.
+func editSequenceProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, mk *d2ast.Key, remove bool) (bool, error) {
+	if len(mk.Edges) != 0 || mk.Key == nil {
+		return false, nil
+	}
+	path := mk.Key.IDA()
+	property := len(path)
+	for i, part := range path {
+		if _, reserved := d2ast.ReservedKeywords[strings.ToLower(part.ScalarString())]; reserved && part.IsUnquoted() {
+			property = i
+			break
+		}
+	}
+	if property == len(path) {
+		return false, nil
+	}
+	parts := d2graph.Key(mk.Key)
+	obj, ok := board.Root.HasChild(parts[:property])
+	if !ok {
+		return false, nil
+	}
+	if !remove && property+1 == len(path) && parts[property] == "shape" && obj.Sequence != nil &&
+		mk.Value.Unbox() != nil && !strings.EqualFold(mk.Value.ScalarBox().ScalarString(), obj.Shape.Value) {
+		return replaceSequenceShape(board, boardPath, baseAST, mk)
+	}
+	if property+1 >= len(path) {
+		return false, nil
+	}
+	var active bool
+	var reset d2ast.Scalar
+	key := strings.ToLower(strings.Join(parts[property:], "."))
+	switch {
+	case len(parts) == property+2 && strings.EqualFold(parts[property], "shape"):
+		option := d2target.FindShapeOption(obj.Shape.Value, parts[property+1])
+		if option == nil || option.Values.Type != "boolean" {
+			return false, nil
+		}
+		def := option.Values.Default == "true"
+		if flag := obj.ShapeOptionFlag(option.Name); flag != nil {
+			active = *flag != def
+		}
+		reset = &d2ast.Boolean{Value: def}
+	case key == "style.fill" || key == "label.style.fill":
+		if obj.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup {
+			return false, nil
+		}
+		if len(path)-property == 3 {
+			active = obj.LabelFill != nil
+		} else {
+			active = obj.Style.Fill != nil
+		}
+		reset = &d2ast.Null{}
+	default:
+		return false, nil
+	}
+	root := board.RootBoard()
+	ir, _, err := d2ir.Compile(root.AST, &d2ir.CompileOptions{FS: root.FS})
+	if err != nil {
+		return true, err
+	}
+	boardIR := ir.FindBoardRoot(boardPath)
+	if boardIR == nil {
+		return true, fmt.Errorf("board %v not found", boardPath)
+	}
+	field := boardIR.GetField(path...)
+	removed := false
+	if field != nil {
+		last := field.LastPrimaryKey()
+		for _, ref := range field.References {
+			ctx := ref.Context_
+			if !ref.Primary() || ctx.ScopeAST != baseAST || ctx.Key.Range.Path != baseAST.Range.Path ||
+				ref.DueToGlob_ || ctx.ScopeMap == nil || d2ir.IsVar(ctx.ScopeMap) {
+				continue
+			}
+			if remove {
+				if deleteFromMap(ctx.Scope, ctx.Key) {
+					removed = true
+					pruneEmptyPropertyMaps(field, ctx.Scope, len(path)-property-1)
+				}
+			} else if ctx.Key == last {
+				ctx.Key.SetScalar(mk.Value.ScalarBox())
+				return true, nil
+			}
+		}
+	}
+	if remove {
+		if removed || !active {
+			return true, nil
+		}
+		mk.Value = d2ast.MakeValueBox(reset)
+	}
+	appendMapKey(baseAST, mk)
+	return true, nil
+}
+
+// Remove empty style/label wrappers while keeping the object itself and any
+// primary label alongside its former style map.
+func pruneEmptyPropertyMaps(field *d2ir.Field, scope *d2ast.Map, levels int) {
+	for levels > 0 && len(scope.Nodes) == 0 {
+		field = d2ir.ParentField(field)
+		if field == nil {
+			return
+		}
+		for _, ref := range field.References {
+			ctx := ref.Context_
+			if ctx.Key.Value.Map == scope {
+				if ctx.Key.Primary.Unbox() != nil {
+					discardUnusedEditMap(ctx.Key, scope)
+					return
+				}
+				deleteFromMap(ctx.Scope, ctx.Key)
+				scope = ctx.Scope
+				break
+			}
+		}
+		levels--
+	}
+}
+
 // Setting an inline label can reuse its original key without writing any child
 // into the map allocated for the edit. Keep that key scalar in this case.
 func discardUnusedEditMap(key *d2ast.Key, m *d2ast.Map) {
@@ -990,6 +1144,36 @@ func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 		if baseAST == nil {
 			return nil, fmt.Errorf("board %v cannot be modified through this file", boardPath)
 		}
+	}
+
+	if handled, err := editSequenceProperty(boardG, boardPath, baseAST, mk, true); handled || err != nil {
+		if err != nil {
+			return nil, err
+		}
+		return recompile(g)
+	}
+
+	if edge := sequenceEditEdge(boardG, mk); edge != nil {
+		isVariable := variableSequenceMessage(edge)
+		if isVariable && mk.EdgeKey != nil {
+			return nil, OutsideScopeError{}
+		}
+		previous := baseAST.Nodes
+		deleteSequenceMessage(boardG, baseAST, edge, mk)
+		if len(boardPath) > 0 && !ReplaceBoardNode(g.AST, baseAST, boardPath) {
+			return nil, fmt.Errorf("board %v AST not found", boardPath)
+		}
+		g2, err := recompile(g)
+		if isVariable {
+			// Indexed deletion works after a spread, but a direct map substitution
+			// resolves later and can silently restore the edge. Keep the source
+			// intact when this occurrence cannot be edited independently.
+			baseAST.Nodes = previous
+			if err == nil && len(GetBoardGraph(g2, boardPath).Edges) == len(boardG.Edges) {
+				return nil, OutsideScopeError{}
+			}
+		}
+		return g2, err
 	}
 
 	g2, err := deleteReserved(g, boardPath, baseAST, mk)
@@ -1083,6 +1267,17 @@ func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 	obj, ok := boardG.Root.HasChild(d2graph.Key(mk.Key))
 	if !ok {
 		return g, nil
+	}
+
+	// A branch owns its timeline and a participant owns its activations,
+	// notes and messages. Hoisting those children changes their meaning.
+	if cascadeSequenceDelete(obj) {
+		mk.Value = d2ast.MakeValueBox(&d2ast.Null{})
+		appendMapKey(baseAST, mk)
+		if len(boardPath) > 0 && !ReplaceBoardNode(g.AST, baseAST, boardPath) {
+			return nil, fmt.Errorf("board %v AST not found", boardPath)
+		}
+		return recompile(g)
 	}
 
 	imported := IsImportedObj(baseAST, obj)
@@ -1254,6 +1449,13 @@ func renameConflictsToParent(g *d2graph.Graph, key *d2ast.KeyPath) (*d2graph.Gra
 			absKeyStr := strings.Join(ida, ".")
 			if _, ok := dedupedRenames[absKeyStr]; ok {
 				continue
+			}
+			// Frame-local participant declarations and message endpoints already
+			// belong to the diagram. Only actual frame children will be hoisted.
+			if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup {
+				if _, exists := g.Root.HasChild(ida); !exists {
+					continue
+				}
 			}
 			// Stale reference
 			dedupedRenames[absKeyStr] = struct{}{}
@@ -1518,6 +1720,11 @@ func deleteObjField(g *d2graph.Graph, ast *d2ast.Map, obj *d2graph.Object, path 
 }
 
 func deleteObject(g *d2graph.Graph, baseAST *d2ast.Map, key *d2ast.KeyPath, obj *d2graph.Object) (*d2graph.Graph, error) {
+	if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup {
+		if err := unwrapMessageIndexes(g, baseAST, key); err != nil {
+			return nil, err
+		}
+	}
 	var refEdges []*d2ast.Edge
 	for _, ref := range obj.References {
 		if ref.InEdge() {
@@ -1655,25 +1862,8 @@ func ensureNode(g *d2graph.Graph, excludedEdges []*d2ast.Edge, scopeObj *d2graph
 	}
 
 	obj, ok := scopeObj.HasChild(d2graph.Key(k))
-	if ok {
-		// If this key only exists as part of excludedEdges (edges that'll be deleted), we need to make a new one
-		hasPersistingRef := false
-		for _, ref := range obj.References {
-			if !ref.InEdge() {
-				hasPersistingRef = true
-				break
-			}
-			if len(ref.MapKey.Edges) == 0 {
-				continue
-			}
-			if !go2.Contains(excludedEdges, ref.MapKey.Edges[ref.MapKeyEdgeIndex]) {
-				hasPersistingRef = true
-				break
-			}
-		}
-		if hasPersistingRef {
-			return
-		}
+	if ok && hasOtherReference(obj, excludedEdges) {
+		return
 	}
 	mk := &d2ast.Key{
 		Key: k,
@@ -1690,6 +1880,16 @@ func ensureNode(g *d2graph.Graph, excludedEdges []*d2ast.Edge, scopeObj *d2graph
 	} else {
 		scope.InsertAfter(cursor, mk)
 	}
+}
+
+// An endpoint survives an edit if it has a declaration or is still used by another edge.
+func hasOtherReference(obj *d2graph.Object, excluded []*d2ast.Edge) bool {
+	for _, ref := range obj.References {
+		if !ref.InEdge() || len(ref.MapKey.Edges) > 0 && !go2.Contains(excluded, ref.MapKey.Edges[ref.MapKeyEdgeIndex]) {
+			return true
+		}
+	}
+	return false
 }
 
 func Rename(g *d2graph.Graph, boardPath []string, key, newName string) (_ *d2graph.Graph, newKey string, err error) {
@@ -1783,7 +1983,7 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 		}
 	}
 
-	newKey, _, err := generateUniqueKey(boardG, newKey, nil, nil)
+	newKey, _, err := generateUniqueKey(boardG, newKey, sequenceMoveSource(boardG, key, newKey), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -1838,7 +2038,7 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 	ak := d2graph.Key(mk.Key)
 	ak2 := d2graph.Key(mk2.Key)
 
-	isCrossScope := strings.Join(ak[:len(ak)-1], ".") != strings.Join(ak2[:len(ak2)-1], ".")
+	isCrossScope := len(ak) > 0 && len(ak2) > 0 && strings.Join(ak[:len(ak)-1], ".") != strings.Join(ak2[:len(ak2)-1], ".")
 
 	if isCrossScope && !includeDescendants {
 		boardG, err = renameConflictsToParent(boardG, mk.Key)
@@ -1864,6 +2064,26 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 		toParent, ok = boardG.Root.HasChild(ak2[:len(ak2)-1])
 		if !ok {
 			return nil, fmt.Errorf("key referenced by to parent does not exist")
+		}
+	}
+
+	edgeTarget := *mk2
+	if actor := obj.SequenceDiagramActor(); actor != nil && isCrossScope {
+		edgeTarget.Key = sequenceParticipantKey(boardG, mk2.Key)
+		diagram := actor.OuterSequenceDiagram()
+		if toParent != diagram && toParent.OuterSequenceDiagram() != diagram {
+			for _, e := range boardG.Edges {
+				for _, endpoint := range []*d2graph.Object{e.Src, e.Dst} {
+					for node := endpoint; node != nil && node != diagram; node = node.Parent {
+						if node == obj {
+							return nil, errors.New("cannot move a connected sequence participant outside its diagram")
+						}
+						if !includeDescendants {
+							break
+						}
+					}
+				}
+			}
 		}
 	}
 
@@ -2167,7 +2387,28 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 			continue
 		}
 
+		if includeDescendants && mk.Key.EqualFold(edgeTarget.Key) {
+			continue
+		}
 		if i > 0 && ref.Key == obj.References[i-1].Key {
+			continue
+		}
+
+		// A frame supplies the timeline row. Its message endpoints use
+		// participant paths relative to the diagram, including in nested frames.
+		diagram := ref.ScopeObj.OuterSequenceDiagram()
+		if ref.InEdge() && (ref.ScopeObj.IsSequenceDiagramBranch() || ref.ScopeObj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup) &&
+			obj.OuterSequenceDiagram() == diagram && (toParent == diagram || toParent.OuterSequenceDiagram() == diagram) &&
+			(includeDescendants || ref.KeyPathIndex == len(ref.Key.Path)-1) {
+			prefix := len(diagram.AbsIDArray())
+			oldKey := cloneKey(mk.Key)
+			oldKey.Path = oldKey.Path[prefix:]
+			// The rename pass has already updated the final segment.
+			oldKey.Path[len(oldKey.Path)-1] = ref.Key.Path[ref.KeyPathIndex]
+			newKey := &d2ast.KeyPath{Path: edgeTarget.Key.Path[prefix:]}
+			actorPath := &d2ast.KeyPath{Path: ref.Key.Path[:ref.KeyPathIndex+1]}
+			replacement := replaceSequencePath(actorPath, oldKey, newKey)
+			ref.Key.Path = append(replacement.Path, ref.Key.Path[ref.KeyPathIndex+1:]...)
 			continue
 		}
 
@@ -2191,7 +2432,7 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 			if err != nil {
 				return nil, err
 			}
-			newPath, err := pathFromScopeObj(boardG, mk2, ref.ScopeObj)
+			newPath, err := pathFromScopeObj(boardG, &edgeTarget, ref.ScopeObj)
 			if err != nil {
 				return nil, err
 			}
@@ -2222,7 +2463,7 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 			// When moving a node connected to an edge, we have to ensure parents continue to exist
 			// e.g. the `c` out of `a.b.c -> ...`
 			// `a.b` needs to exist
-			newPath, err := pathFromScopeObj(boardG, mk2, ref.ScopeObj)
+			newPath, err := pathFromScopeObj(boardG, &edgeTarget, ref.ScopeObj)
 			if err != nil {
 				return nil, err
 			}
@@ -2490,6 +2731,9 @@ func ReparentIDDelta(g *d2graph.Graph, boardPath []string, key, parentKey string
 		}
 	}
 
+	if obj.SequenceDiagramActor() != nil && sharedParticipantScope(parent) {
+		parent = parent.OuterSequenceDiagram()
+	}
 	prevParent := obj.Parent
 	obj.Parent = parent
 	id := obj.AbsID()
@@ -2534,15 +2778,7 @@ func ReconnectEdgeIDDeltas(g *d2graph.Graph, boardPath []string, edgeKey string,
 		}
 	}
 
-	obj := boardG.Root
-	if mk.Key != nil {
-		var ok bool
-		obj, ok = boardG.Root.HasChild(d2graph.Key(mk.Key))
-		if !ok {
-			return nil, errors.New("edge not found")
-		}
-	}
-	edge, ok := obj.HasEdge(mk)
+	edge, ok := editTargetEdge(boardG, mk)
 	if !ok {
 		return nil, errors.New("edge not found")
 	}
@@ -2590,6 +2826,12 @@ func ReconnectEdgeIDDeltas(g *d2graph.Graph, boardPath []string, edgeKey string,
 		newDst = dst
 	}
 
+	if edge.SequenceKey != nil {
+		if err := validateSequenceReconnect(edge, src, dst); err != nil {
+			return nil, err
+		}
+		return rekeyedSequenceDeltas(boardG, edge, reconnectedSequenceKey(boardG, edge, src, dst)), nil
+	}
 	// The first ref is always the definition
 	firstRef := edge.References[0]
 	line := firstRef.MapKey.Range.Start.Line
@@ -2603,7 +2845,8 @@ func ReconnectEdgeIDDeltas(g *d2graph.Graph, boardPath []string, edgeKey string,
 	for _, otherEdge := range boardG.Edges {
 		if !sameEquivalentEdge && otherEdge.IsEquivalent(newSrc, edge.SrcArrow, newDst, edge.DstArrow) {
 			firstRef := otherEdge.References[0]
-			if firstRef.MapKey.Range.Start.Line <= line {
+			before := firstRef.MapKey.Range.Start.Line <= line
+			if before {
 				newIndex++
 			}
 		}
@@ -2616,7 +2859,7 @@ func ReconnectEdgeIDDeltas(g *d2graph.Graph, boardPath []string, edgeKey string,
 		}
 	}
 
-	for _, otherEdge := range g.Edges {
+	for _, otherEdge := range boardG.Edges {
 		if !sameEquivalentEdge && otherEdge.IsEquivalent(newSrc, edge.SrcArrow, newDst, edge.DstArrow) {
 			if otherEdge.Index >= newIndex {
 				before := otherEdge.AbsID()
@@ -2665,16 +2908,8 @@ func generateUniqueKey(g *d2graph.Graph, prefix string, ignored *d2graph.Object,
 		}
 
 		edgeTrimCommon(mk)
-		obj := g.Root
-		if mk.Key != nil {
-			var ok bool
-			obj, ok = g.Root.HasChild(d2graph.Key(mk.Key))
-			if !ok {
-				return d2format.Format(mk), true, nil
-			}
-		}
 		for {
-			_, ok := obj.HasEdge(mk)
+			_, ok := editTargetEdge(g, mk)
 			if !ok {
 				return d2format.Format(mk), true, nil
 			}
@@ -2714,6 +2949,11 @@ func generateUniqueKey(g *d2graph.Graph, prefix string, ignored *d2graph.Object,
 		}
 		if !conflictsWithIncluded {
 			obj, ok := g.Root.HasChild(d2graph.Key(k2))
+			if !ok && (ignored == nil || ignored.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup) {
+				if shared := sequenceParticipantKey(g, k2); shared != k2 {
+					obj, ok = g.Root.HasChild(d2graph.Key(shared))
+				}
+			}
 			if !ok || obj == ignored {
 				return formatted, false, nil
 			}
@@ -2789,7 +3029,7 @@ func MoveIDDeltas(g *d2graph.Graph, key, newKey string, includeDescendants bool)
 		return nil, err
 	}
 
-	newKey, _, err = generateUniqueKey(g, newKey, nil, nil)
+	newKey, _, err = generateUniqueKey(g, newKey, sequenceMoveSource(g, key, newKey), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -2799,9 +3039,16 @@ func MoveIDDeltas(g *d2graph.Graph, key, newKey string, includeDescendants bool)
 		return nil, err
 	}
 
+	if obj, found := g.Root.HasChild(d2graph.Key(mk.Key)); found && obj.SequenceDiagramActor() != nil && mk2.Key != nil {
+		mk2.Key = sequenceParticipantKey(g, mk2.Key)
+		if mk.Key.EqualFold(mk2.Key) {
+			return deltas, nil
+		}
+	}
+
 	ak := d2graph.Key(mk.Key)
 	ak2 := d2graph.Key(mk2.Key)
-	isCrossScope := strings.Join(ak[:len(ak)-1], ".") != strings.Join(ak2[:len(ak2)-1], ".")
+	isCrossScope := len(ak) > 0 && len(ak2) > 0 && strings.Join(ak[:len(ak)-1], ".") != strings.Join(ak2[:len(ak2)-1], ".")
 
 	edgeTrimCommon(mk)
 	obj := g.Root
@@ -2888,13 +3135,7 @@ func MoveIDDeltas(g *d2graph.Graph, key, newKey string, includeDescendants bool)
 		if !ok {
 			return nil, nil
 		}
-		beforeID := e.AbsID()
-		tmp := *e
-		e2 := &tmp
-		e2.SrcArrow = mk2.Edges[0].SrcArrow == "<"
-		e2.DstArrow = mk2.Edges[0].DstArrow == ">"
-		deltas[beforeID] = e2.AbsID()
-		return deltas, nil
+		return arrowChangeDeltas(g, e, mk2.Edges[0]), nil
 	}
 
 	beforeObjID := obj.ID
@@ -2947,7 +3188,7 @@ func MoveIDDeltas(g *d2graph.Graph, key, newKey string, includeDescendants bool)
 
 	appendEdgeDelta := func(ch *d2graph.Object) {
 		for _, e := range obj.Graph.Edges {
-			if e.Src == ch || e.Dst == ch {
+			if e.SequenceKey == nil && (e.Src == ch || e.Dst == ch) {
 				beforeID := e.AbsID()
 				revert := tmpRenames()
 				deltas[beforeID] = e.AbsID()
@@ -2967,6 +3208,7 @@ func MoveIDDeltas(g *d2graph.Graph, key, newKey string, includeDescendants bool)
 	appendNodeDelta(obj)
 	appendEdgeDelta(obj)
 	recurse(obj)
+	movedSequenceMessageDeltas(g, deltas)
 	return deltas, nil
 }
 
@@ -2989,6 +3231,12 @@ func DeleteIDDeltas(g *d2graph.Graph, boardPath []string, key string) (deltas ma
 		}
 	}
 
+	if edge := sequenceEditEdge(boardG, mk); edge != nil {
+		if mk.EdgeKey == nil {
+			shiftSequenceDeltas(deltas, boardG, edge.SequenceKey, edge.SourceIndex()+1, -1, edge)
+		}
+		return deltas, nil
+	}
 	obj := boardG.Root
 	conflictNewIDs := make(map[*d2graph.Object]string)
 	conflictOldIDs := make(map[*d2graph.Object]string)
@@ -3004,6 +3252,10 @@ func DeleteIDDeltas(g *d2graph.Graph, boardPath []string, key string) (deltas ma
 		obj, ok = boardG.Root.HasChild(d2graph.Key(mk.Key))
 		if !ok {
 			return nil, nil
+		}
+
+		if len(mk.Edges) == 0 && cascadeSequenceDelete(obj) {
+			return cascadeSequenceDeltas(boardG, obj), nil
 		}
 
 		ignored := obj
@@ -3135,7 +3387,7 @@ func DeleteIDDeltas(g *d2graph.Graph, boardPath []string, key string) (deltas ma
 		}
 		appendEdgeDelta := func(ch2 *d2graph.Object) {
 			for _, e := range obj.Graph.Edges {
-				if e.Src == ch2 || e.Dst == ch2 {
+				if e.SequenceKey == nil && (e.Src == ch2 || e.Dst == ch2) {
 					beforeAbsID := e.AbsID()
 					revert := tmpRenames()
 					deltas[beforeAbsID] = e.AbsID()
@@ -3157,6 +3409,15 @@ func DeleteIDDeltas(g *d2graph.Graph, boardPath []string, key string) (deltas ma
 		appendNodeDelta(ch)
 		appendEdgeDelta(ch)
 		recurse(ch)
+	}
+	movedSequenceMessageDeltas(boardG, deltas)
+	if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup {
+		for message, next := range unwrappedMessageKeys(boardG, mk.Key) {
+			before, after := message.AbsID(), d2format.Format(next)
+			if before != after {
+				deltas[before] = after
+			}
+		}
 	}
 	return deltas, nil
 }
@@ -3206,13 +3467,7 @@ func RenameIDDeltas(g *d2graph.Graph, boardPath []string, key, newName string) (
 		if !ok {
 			return nil, nil
 		}
-		beforeID := e.AbsID()
-		tmp := *e
-		e2 := &tmp
-		e2.SrcArrow = mk2.Edges[0].SrcArrow == "<"
-		e2.DstArrow = mk2.Edges[0].DstArrow == ">"
-		deltas[beforeID] = e2.AbsID()
-		return deltas, nil
+		return arrowChangeDeltas(boardG, e, mk2.Edges[0]), nil
 	}
 
 	if mk.Key.Path[len(mk.Key.Path)-1].Unbox().ScalarString() == newName {
@@ -3244,7 +3499,7 @@ func RenameIDDeltas(g *d2graph.Graph, boardPath []string, key, newName string) (
 
 	appendEdgeDelta := func(ch *d2graph.Object) {
 		for _, e := range obj.Graph.Edges {
-			if e.Src == ch || e.Dst == ch {
+			if e.SequenceKey == nil && (e.Src == ch || e.Dst == ch) {
 				if obj.ID != newNameKey {
 					beforeID := e.AbsID()
 					obj.ID = newNameKey
@@ -3266,6 +3521,7 @@ func RenameIDDeltas(g *d2graph.Graph, boardPath []string, key, newName string) (
 	appendNodeDelta(obj)
 	appendEdgeDelta(obj)
 	recurse(obj)
+	movedSequenceMessageDeltas(boardG, deltas)
 	return deltas, nil
 }
 

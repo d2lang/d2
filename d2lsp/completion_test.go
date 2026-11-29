@@ -16,14 +16,155 @@ func TestGetCompletionItems(t *testing.T) {
 		wantErr bool
 	}{
 		{
+			name: "sequence options across reopened maps",
+			text: "a.shape: sequence-diagram\na: {\n  shape.\n}",
+			line: 2, column: len("  shape."), want: getShapeOptionCompletions("sequence-diagram"),
+		},
+		{
+			name: "frame caption across reopened maps",
+			text: "a.b.shape: edge-group\na: {b: {\n  label.style.\n}}",
+			line: 2, column: len("  label.style."), want: []CompletionItem{{Label: "fill", Kind: StyleCompletion, Detail: "frame caption background", InsertText: "fill: "}},
+		},
+		{
+			name: "ordinary shape does not accept branched",
+			text: "a.shape: rectangle\na.shape.branched:",
+			line: 1, column: len("a.shape.branched:"),
+		},
+		{
+			name: "quoted frame caption",
+			text: "\"payment.result\": {shape: edge-group}\n\"payment.result\".label.",
+			line: 1, column: len("\"payment.result\".label."), want: frameLabelCompletions(),
+		},
+		{
+			name: "message inside edge-group has ordinary label",
+			text: "result: {shape: edge-group\n  a -> b: {\n    label.\n  }\n}",
+			line: 2, column: len("    label."), want: getLabelCompletions(),
+		},
+		{
+			name: "edge-group dotted caption",
+			text: "result: {shape: edge-group}\nresult.label.",
+			line: 1, column: len("result.label."), want: frameLabelCompletions(),
+		},
+		{
+			name: "edge-group local caption",
+			text: "result: {\n  shape: edge-group\n  label.\n}",
+			line: 2, column: len("  label."), want: frameLabelCompletions(),
+		},
+		{
+			name: "edge-group block caption",
+			text: "result: {shape: edge-group; label: {\n  \n}}",
+			line: 1, column: 2, want: frameLabelCompletions(),
+		},
+		{
+			name: "edge-group caption paint only",
+			text: "result.shape: edge-group\nresult.label.style.",
+			line: 1, column: len("result.label.style."), want: []CompletionItem{{Label: "fill", Kind: StyleCompletion, Detail: "frame caption background", InsertText: "fill: "}},
+		},
+		{
+			name: "ordinary caption has position only",
+			text: "result.shape: rectangle\nresult.label.",
+			line: 1, column: len("result.label."), want: getLabelCompletions(),
+		},
+		{
+			name: "ordinary caption has no caption styles",
+			text: "result.shape: rectangle\nresult.label.style.",
+			line: 1, column: len("result.label.style."),
+		},
+		{
+			name: "edge-group block",
+			text: "result: {shape: edge-group {\n  \n}}",
+			line: 1, column: 2, want: getShapeOptionCompletions("edge-group"),
+		},
+		{
+			name: "edge-group option value",
+			text: "result: {shape: edge-group {\n  branched: \n}}",
+			line: 1, column: len("  branched: "), want: getBooleanCompletions(),
+		},
+		{
+			name: "edge-group dotted option",
+			text: "result.shape: edge-group\nresult.shape.",
+			line: 1, column: len("result.shape."), want: getShapeOptionCompletions("edge-group"),
+		},
+		{
+			name: "edge-group dotted value",
+			text: "result.shape: edge-group\nresult.shape.branched: ",
+			line: 1, column: len("result.shape.branched: "), want: getBooleanCompletions(),
+		},
+		{
+			name: "branched is only valid on edge-groups",
+			text: "shape: sequence-diagram {\n  branched: \n}",
+			line: 1, column: len("  branched: "),
+		},
+		{
+			name: "sequence option block",
+			text: "a.shape: sequence-diagram {\n  \n}",
+			line: 1, column: 2,
+			want: getShapeOptionCompletions("sequence-diagram"),
+		},
+		{
+			name: "sequence option boolean",
+			text: "shape: sequence-diagram {\n  numbered: \n}",
+			line: 1, column: len("  numbered: "),
+			want: getBooleanCompletions(),
+		},
+		{
+			name: "dotted sequence option",
+			text: "a.shape: sequence-diagram\na.shape.",
+			line: 1, column: len("a.shape."),
+			want: getShapeOptionCompletions("sequence-diagram"),
+		},
+		{
+			name: "ordinary shape has no dotted options",
+			text: "a.shape: rectangle\na.shape.",
+			line: 1, column: len("a.shape."),
+		},
+		{
+			name: "dotted sequence option from nested declaration",
+			text: "a: {b.shape: sequence-diagram {mirrored: true}}\na.b.shape.",
+			line: 1, column: len("a.b.shape."),
+			want: getShapeOptionCompletions("sequence-diagram"),
+		},
+		{
+			name: "dotted sequence option after nested override",
+			text: "a.shape: sequence-diagram\na: {shape: rectangle}\na.shape.",
+			line: 2, column: len("a.shape."),
+		},
+		{
+			name: "dotted sequence option inside shape filter",
+			text: "*: {\n  &shape: sequence-diagram\n  shape.\n}",
+			line: 2, column: len("  shape."),
+			want: getShapeOptionCompletions("sequence-diagram"),
+		},
+		{
+			name: "negated sequence shape filter",
+			text: "*: {\n  !&shape: sequence-diagram\n  shape.\n}",
+			line: 2, column: len("  shape."),
+		},
+		{
+			name:   "dotted sequence option boolean",
+			text:   "a.shape.mirrored:",
+			column: len("a.shape.mirrored:"),
+			want:   getBooleanCompletions(),
+		},
+		{
+			name:   "ordinary variable named mirrored",
+			text:   "vars.mirrored:",
+			column: len("vars.mirrored:"),
+		},
+		{
+			name: "legacy sequence shape has no option block",
+			text: "shape: sequence_diagram {\n  \n}",
+			line: 1, column: 2,
+		},
+		{
 			name: "completion uses current line",
 			text: "abcde.style: {fill: red}\nshape:",
-			line: 1, column: 6, want: getShapeCompletions(),
+			line: 1, column: 6, want: getShapeCompletions("shape:"),
 		},
 		{
 			name: "quoted shape owner",
 			text: `"foo".shape:`,
-			line: 0, column: 12, want: getShapeCompletions(),
+			line: 0, column: 12, want: getShapeCompletions("shape:"),
 		},
 		{
 			name:   "style dot suggestions",
@@ -52,7 +193,7 @@ func TestGetCompletionItems(t *testing.T) {
 `,
 			line:   2,
 			column: 10,
-			want:   getShapeCompletions(),
+			want:   getShapeCompletions("shape:"),
 		},
 		{
 			name: "nested style map suggestions",
@@ -117,7 +258,7 @@ layers: {
 `,
 			line:   5,
 			column: 12,
-			want:   getShapeCompletions(),
+			want:   getShapeCompletions("shape:"),
 		},
 		{
 			name:   "stroke width value",
@@ -334,14 +475,14 @@ layers: {
 			text:   "a.shape:",
 			line:   0,
 			column: 8,
-			want:   getShapeCompletions(),
+			want:   getShapeCompletions("shape:"),
 		},
 		{
 			name:   "shape suggestions",
 			text:   "a -> b: { shape: }",
 			line:   0,
 			column: 16,
-			want:   getShapeCompletions(),
+			want:   getShapeCompletions("shape:"),
 		},
 		{
 			name: "shape 2 suggestions",
@@ -350,7 +491,7 @@ layers: {
 }`,
 			line:   1,
 			column: 8,
-			want:   getShapeCompletions(),
+			want:   getShapeCompletions("shape:"),
 		},
 	}
 
@@ -409,13 +550,13 @@ func TestGetCompletionItemsUTF16(t *testing.T) {
 			name:   "shape after non-BMP key",
 			text:   "😀.shape:",
 			column: 9,
-			want:   getShapeCompletions(),
+			want:   getShapeCompletions("shape:"),
 		},
 		{
 			name:   "shape after multibyte BMP key",
 			text:   "é.shape:",
 			column: 8,
-			want:   getShapeCompletions(),
+			want:   getShapeCompletions("shape:"),
 		},
 		{
 			name:   "style after non-BMP key",
@@ -441,8 +582,8 @@ func TestGetCompletionItemsUTF16(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !equalCompletionSets(got, getShapeCompletions()) {
-		t.Fatalf("byte-based GetCompletionItems() got %d completions, want %d", len(got), len(getShapeCompletions()))
+	if !equalCompletionSets(got, getShapeCompletions("shape:")) {
+		t.Fatalf("byte-based GetCompletionItems() got %d completions, want %d", len(got), len(getShapeCompletions("shape:")))
 	}
 }
 
@@ -567,6 +708,37 @@ func TestGetValueCompletions(t *testing.T) {
 				t.Errorf("completion.InsertText = %v, want empty string", got[0].InsertText)
 			}
 		})
+	}
+}
+
+func TestSequenceShapeSuggestions(t *testing.T) {
+	for _, tc := range []struct {
+		source               string
+		frame, group, repeat bool
+	}{
+		{"ordinary.shape:", false, false, false},
+		{"s.shape: sequence_diagram\ns.a.shape:", false, false, false},
+		{"s.shape: sequence-diagram\ns.a.shape:", true, true, false},
+		{"s.shape: sequence-diagram\ns.a.note.shape:", false, false, true},
+		{"s: {shape: sequence-diagram; svc: {shape: actor-group}}\ns.svc.user.shape:", false, true, false},
+		{"shape: sequence-diagram\nf: {shape: edge-group {branched: true}}\nf.yes.shape:", false, false, false},
+		{"shape: sequence-diagram\nf: {shape: edge-group {branched: true}}\nf.yes.child.shape:", true, true, false},
+	} {
+		lines := strings.Split(tc.source, "\n")
+		items, err := GetCompletionItems(tc.source, len(lines)-1, len(lines[len(lines)-1]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]bool{}
+		for _, item := range items {
+			got[item.Label] = true
+			if item.Label == "sequence_diagram" && !strings.Contains(item.Detail, "Deprecated") {
+				t.Fatalf("legacy shape lacks deprecation guidance: %v", item)
+			}
+		}
+		if got["sequence_diagram"] != got["sequence-diagram"] || (tc.source == "ordinary.shape:" && !got["sequence_diagram"]) || got["edge-group"] != tc.frame || got["sequence-diagram-checkpoint"] != tc.frame || got["actor-group"] != tc.group || got["actor"] != tc.repeat {
+			t.Fatalf("%s: unexpected shape completions %v", tc.source, got)
+		}
 	}
 }
 

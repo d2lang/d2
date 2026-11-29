@@ -16,6 +16,7 @@ import (
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	sequencediagram "github.com/d2lang/d2/d2layouts/d2sequence2"
 	"github.com/d2lang/d2/internal/testlog"
 	"github.com/d2lang/d2/lib/log"
 	"github.com/d2lang/d2/lib/textmeasure"
@@ -123,7 +124,11 @@ func test(t *testing.T, textPath, text string) {
 		err = g.SetDimensions(nil, ruler, nil, nil)
 		assert.Nil(t, err)
 
-		err = d2dagrelayout.DefaultLayout(ctx, g)
+		if g.Root.IsSequenceDiagramV2() {
+			err = sequencediagram.Layout(ctx, g)
+		} else {
+			err = d2dagrelayout.DefaultLayout(ctx, g)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -298,12 +298,12 @@ func TestGridSequenceLifelinesFollowActors(t *testing.T) {
 	board, _ := compileGridMotionTest(t, `
 vars: {d2-config: {animate-interval: 1s; animate-duration: 900ms}}
 grid-columns: 2
-read: {shape: sequence_diagram; client -> server: request; server -> client: reply}
-write: {shape: sequence_diagram; client -> server: append; server -> client: ack}
+read: {shape: sequence-diagram; client -> server: request; server -> client: reply}
+write: {shape: sequence-diagram; client -> server: append; server -> client: ack}
 steps: {
- swap: {read: null; read: {shape: sequence_diagram; client -> server: request; server -> client: reply}}
+ swap: {read: null; read: {shape: sequence-diagram; client -> server: request; server -> client: reply}}
  remove: {read: null}
- restore: {read: {shape: sequence_diagram; client -> server: request; server -> client: reply}}
+ restore: {read: {shape: sequence-diagram; client -> server: request; server -> client: reply}}
 }
 `)
 	// Both panels use the same actor names and synthetic destination IDs.

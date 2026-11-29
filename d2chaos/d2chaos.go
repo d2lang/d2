@@ -24,6 +24,9 @@ func GenDSL(maxi int) (_ string, err error) {
 		nodeShapes:    make(map[string]string),
 		nodeContainer: make(map[string]string),
 	}
+	if gs.roll(1, 9) == 0 {
+		return gs.sequence(maxi), nil
+	}
 	gs.g.AST = &d2ast.Map{}
 	err = gs.gen(maxi)
 	if err != nil {
@@ -39,6 +42,31 @@ type dslGenState struct {
 	nodesArr      []string
 	nodeShapes    map[string]string
 	nodeContainer map[string]string
+}
+
+// Sequence roles are only valid in particular scopes. Generate timelines as a unit
+// so random diagrams exercise participant hoisting, source order and layout.
+func (gs *dslGenState) sequence(maxi int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "shape: sequence-diagram {numbered: %t; mirrored: %t}\n", gs.randBool(), gs.randBool())
+	b.WriteString("team: {shape: actor-group; api; db}\n")
+	actors := []string{"client", "team.api", "team.db", "worker"}
+	for row, n := 0, 1+gs.rand.Intn(maxi); row < n; row++ {
+		src, dst := actors[gs.rand.Intn(len(actors))], actors[gs.rand.Intn(len(actors))]
+		switch gs.rand.Intn(5) {
+		case 0:
+			fmt.Fprintf(&b, "frame%d: {shape: edge-group; %s -> %s.work}\n", row, src, dst)
+		case 1:
+			fmt.Fprintf(&b, "choice%d: {shape: edge-group {branched: true}; yes: {%s -> %s}; no: {%s -> %s}}\n", row, src, dst, dst, src)
+		case 2:
+			fmt.Fprintf(&b, "%s.repeat%d: {shape: actor}\n", src, row)
+		case 3:
+			fmt.Fprintf(&b, "%s.note%d: State {shape: page}\n", src, row)
+		default:
+			fmt.Fprintf(&b, "%s -> %s: Message %d\n", src, dst, row)
+		}
+	}
+	return b.String()
 }
 
 func (gs *dslGenState) gen(maxi int) error {
@@ -269,7 +297,13 @@ func (gs *dslGenState) randStr(n int, inKey bool) string {
 func (gs *dslGenState) randShape() string {
 	for {
 		s := shapes[gs.rand.Intn(len(shapes))]
-		if s != d2target.ShapeImage && s != d2target.ShapeText {
+		switch s {
+		case d2target.ShapeImage, d2target.ShapeText:
+			// These shapes require additional attributes.
+		case d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup,
+			d2target.ShapeSequenceDiagramActorGroup, d2target.ShapeSequenceDiagramActor, d2target.ShapeSequenceDiagramCheckpoint:
+			// The generic graph generator does not construct v2 timeline roles.
+		default:
 			return s
 		}
 	}

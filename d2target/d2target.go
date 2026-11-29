@@ -593,7 +593,7 @@ func (diagram Diagram) InkBoundingBox() (topLeft, bottomRight Point) {
 			y2 = go2.Max(y2, int(math.Ceil(point.Y))+halfStroke)
 		}
 
-		if connection.Label != "" {
+		if connection.HasLabel() {
 			labelTL := connection.GetLabelTopLeft()
 			x1 = go2.Min(x1, int(labelTL.X))
 			y1 = go2.Min(y1, int(labelTL.Y))
@@ -886,7 +886,7 @@ func (diagram Diagram) appendCorpus(corpus *strings.Builder) {
 		}
 	}
 	for _, c := range diagram.Connections {
-		corpus.WriteString(c.Label)
+		corpus.WriteString(NumberedCaption(c.SequenceNumber, c.Label))
 		if c.Annotation != nil {
 			corpus.WriteString(c.Annotation.Label)
 		}
@@ -911,7 +911,7 @@ func (diagram Diagram) appendCorpus(corpus *strings.Builder) {
 			corpus.WriteString(s.Label)
 		}
 		for _, c := range diagram.Legend.Connections {
-			corpus.WriteString(c.Label)
+			corpus.WriteString(NumberedCaption(c.SequenceNumber, c.Label))
 		}
 	}
 }
@@ -945,7 +945,9 @@ type Shape struct {
 	ID   string `json:"id"`
 	Type string `json:"type"`
 
-	Classes []string `json:"classes,omitempty"`
+	// SequenceRole preserves the v2 timeline role independently of shape geometry and paint order.
+	SequenceRole string   `json:"sequenceRole,omitempty"`
+	Classes      []string `json:"classes,omitempty"`
 
 	// MotionOffset preserves the fractional translation of a sampled shape. Pos
 	// remains the integer coordinate used by layout and static render targets.
@@ -1052,6 +1054,14 @@ func (s *Shape) geometry(pos Point, width, height int) shape.Shape {
 	return g
 }
 
+// LabelBox is the outline or inner content box anchoring an ordinary caption.
+func (s *Shape) LabelBox(position label.Position, outline shape.Shape) *geo.Box {
+	if position.IsOutside() || position.IsBorder() {
+		return s.OuterLabelBox(outline.GetBox())
+	}
+	return outline.GetInnerBox()
+}
+
 // LabelTopLeft resolves both ordinary captions and intermediate animation anchors.
 func (s *Shape) LabelTopLeft(position label.Position, box *geo.Box) *geo.Point {
 	if p := s.MotionLabelTopLeft; p != nil {
@@ -1061,6 +1071,18 @@ func (s *Shape) LabelTopLeft(position label.Position, box *geo.Box) *geo.Point {
 		box = s.geometry(b.Point, b.Width, b.Height).GetInnerBox()
 	}
 	return position.GetPointOnBox(box, label.PADDING, float64(s.LabelWidth), float64(s.LabelHeight))
+}
+
+// CodeBlockBounds places code inside a v2 page note. Other code backgrounds
+// use the dimensions of their enclosing shape.
+func (s *Shape) CodeBlockBounds() *geo.Box {
+	outline := s.Geometry()
+	position := label.FromString(s.LabelPosition)
+	if s.SequenceRole != "note" || position == label.Unset {
+		return outline.GetBox()
+	}
+	topLeft := s.LabelTopLeft(position, s.LabelBox(position, outline))
+	return geo.NewBox(topLeft, float64(s.LabelWidth), float64(s.LabelHeight))
 }
 
 // ResolveGradientAngles applies the paint box for each CSS degree angle.
@@ -1113,6 +1135,12 @@ func (s *Shape) CanShadeSketchFill() bool {
 
 func validSketchFillPaint(paint string) bool {
 	return color.IsThemeColor(paint) || (!color.IsGradient(paint) && color.ValidColor(paint))
+}
+
+// IsSequenceHeader also recognizes repeated participants drawn at a checkpoint
+// or mirrored at the bottom of the diagram.
+func (s *Shape) IsSequenceHeader() bool {
+	return s.SequenceRole == "actor" || s.SequenceRole == "repeat"
 }
 
 func (s Shape) GetFontColor() string {
@@ -1258,8 +1286,11 @@ type ConnectionIconAnimation struct {
 type Connection struct {
 	ID string `json:"id"`
 
-	MotionClip  *MotionClip  `json:"motionClip,omitempty"`
-	MotionLabel *MotionLabel `json:"motionLabel,omitempty"`
+	SequenceNumber      int          `json:"sequenceNumber,omitempty"`
+	SequenceNumberWidth int          `json:"sequenceNumberWidth,omitempty"`
+	SequenceRole        string       `json:"sequenceRole,omitempty"`
+	MotionClip          *MotionClip  `json:"motionClip,omitempty"`
+	MotionLabel         *MotionLabel `json:"motionLabel,omitempty"`
 	// MotionTip marks the free end of a partially drawn connection.
 	MotionTip TraceEndpoint `json:"motionTip,omitempty"`
 	// MotionDashOffset pins a backward trace’s dashes to its stationary end.
@@ -1316,6 +1347,31 @@ type Connection struct {
 	ZIndex int `json:"zIndex"`
 }
 
+// SequenceNumberGap separates the ordinal from a rich message label, in pixels.
+const SequenceNumberGap = 4
+
+// NumberedCaption formats an ordinal for plain text renderers without changing the authored label.
+func NumberedCaption(number int, label string) string {
+	if number <= 0 {
+		return label
+	}
+	n := strconv.Itoa(number)
+	if label == "" {
+		return n
+	}
+	return n + ". " + label
+}
+
+func (c Connection) HasLabel() bool { return c.Label != "" || c.SequenceNumber > 0 }
+
+// Rich labels reserve room for a separate number so the parser sees only the authored content.
+func (c Connection) RichNumber() string {
+	if c.SequenceNumber <= 0 || c.Language == "" {
+		return ""
+	}
+	return strconv.Itoa(c.SequenceNumber) + "."
+}
+
 const ConnectionIconTriangle = "triangle"
 
 var ConnectionIconShapes = []string{ShapeCircle, ShapeSquare, ConnectionIconTriangle, ShapeDiamond}
@@ -1334,7 +1390,7 @@ func (c *Connection) GetIconPosition() *geo.Point {
 	}
 
 	size := float64(c.IconSize())
-	if c.Label != "" {
+	if c.HasLabel() {
 		labelTL := c.GetLabelTopLeft()
 		if labelTL != nil {
 			// Position icon to the left of the label with a small gap
@@ -1642,31 +1698,36 @@ func NewPoint(x, y int) Point {
 }
 
 const (
-	ShapeRectangle       = "rectangle"
-	ShapeSquare          = "square"
-	ShapePage            = "page"
-	ShapeParallelogram   = "parallelogram"
-	ShapeDocument        = "document"
-	ShapeCylinder        = "cylinder"
-	ShapeQueue           = "queue"
-	ShapePackage         = "package"
-	ShapeStep            = "step"
-	ShapeCallout         = "callout"
-	ShapeStoredData      = "stored_data"
-	ShapePerson          = "person"
-	ShapeC4Person        = "c4-person"
-	ShapeDiamond         = "diamond"
-	ShapeOval            = "oval"
-	ShapeCircle          = "circle"
-	ShapeHexagon         = "hexagon"
-	ShapeCloud           = "cloud"
-	ShapeText            = "text"
-	ShapeCode            = "code"
-	ShapeClass           = "class"
-	ShapeSQLTable        = "sql_table"
-	ShapeImage           = "image"
-	ShapeSequenceDiagram = "sequence_diagram"
-	ShapeHierarchy       = "hierarchy"
+	ShapeRectangle                 = "rectangle"
+	ShapeSquare                    = "square"
+	ShapePage                      = "page"
+	ShapeParallelogram             = "parallelogram"
+	ShapeDocument                  = "document"
+	ShapeCylinder                  = "cylinder"
+	ShapeQueue                     = "queue"
+	ShapePackage                   = "package"
+	ShapeStep                      = "step"
+	ShapeCallout                   = "callout"
+	ShapeStoredData                = "stored_data"
+	ShapePerson                    = "person"
+	ShapeC4Person                  = "c4-person"
+	ShapeDiamond                   = "diamond"
+	ShapeOval                      = "oval"
+	ShapeCircle                    = "circle"
+	ShapeHexagon                   = "hexagon"
+	ShapeCloud                     = "cloud"
+	ShapeText                      = "text"
+	ShapeCode                      = "code"
+	ShapeClass                     = "class"
+	ShapeSQLTable                  = "sql_table"
+	ShapeImage                     = "image"
+	ShapeSequenceDiagram           = "sequence_diagram"
+	ShapeSequenceDiagramV2         = "sequence-diagram"
+	ShapeSequenceDiagramActorGroup = "actor-group"
+	ShapeSequenceDiagramActor      = "actor"
+	ShapeSequenceDiagramEdgeGroup  = "edge-group"
+	ShapeSequenceDiagramCheckpoint = "sequence-diagram-checkpoint"
+	ShapeHierarchy                 = "hierarchy"
 )
 
 var Shapes = []string{
@@ -1694,6 +1755,11 @@ var Shapes = []string{
 	ShapeSQLTable,
 	ShapeImage,
 	ShapeSequenceDiagram,
+	ShapeSequenceDiagramV2,
+	ShapeSequenceDiagramCheckpoint,
+	ShapeSequenceDiagramEdgeGroup,
+	ShapeSequenceDiagramActorGroup,
+	ShapeSequenceDiagramActor,
 	ShapeHierarchy,
 }
 
@@ -1739,32 +1805,37 @@ func (text MText) GetColor(isItalic bool) string {
 }
 
 var DSL_SHAPE_TO_SHAPE_TYPE = map[string]string{
-	"":                   shape.SQUARE_TYPE,
-	ShapeRectangle:       shape.SQUARE_TYPE,
-	ShapeSquare:          shape.REAL_SQUARE_TYPE,
-	ShapePage:            shape.PAGE_TYPE,
-	ShapeParallelogram:   shape.PARALLELOGRAM_TYPE,
-	ShapeDocument:        shape.DOCUMENT_TYPE,
-	ShapeCylinder:        shape.CYLINDER_TYPE,
-	ShapeQueue:           shape.QUEUE_TYPE,
-	ShapePackage:         shape.PACKAGE_TYPE,
-	ShapeStep:            shape.STEP_TYPE,
-	ShapeCallout:         shape.CALLOUT_TYPE,
-	ShapeStoredData:      shape.STORED_DATA_TYPE,
-	ShapePerson:          shape.PERSON_TYPE,
-	ShapeC4Person:        shape.C4_PERSON_TYPE,
-	ShapeDiamond:         shape.DIAMOND_TYPE,
-	ShapeOval:            shape.OVAL_TYPE,
-	ShapeCircle:          shape.CIRCLE_TYPE,
-	ShapeHexagon:         shape.HEXAGON_TYPE,
-	ShapeCloud:           shape.CLOUD_TYPE,
-	ShapeText:            shape.TEXT_TYPE,
-	ShapeCode:            shape.CODE_TYPE,
-	ShapeClass:           shape.CLASS_TYPE,
-	ShapeSQLTable:        shape.TABLE_TYPE,
-	ShapeImage:           shape.IMAGE_TYPE,
-	ShapeSequenceDiagram: shape.SQUARE_TYPE,
-	ShapeHierarchy:       shape.SQUARE_TYPE,
+	"":                             shape.SQUARE_TYPE,
+	ShapeRectangle:                 shape.SQUARE_TYPE,
+	ShapeSquare:                    shape.REAL_SQUARE_TYPE,
+	ShapePage:                      shape.PAGE_TYPE,
+	ShapeParallelogram:             shape.PARALLELOGRAM_TYPE,
+	ShapeDocument:                  shape.DOCUMENT_TYPE,
+	ShapeCylinder:                  shape.CYLINDER_TYPE,
+	ShapeQueue:                     shape.QUEUE_TYPE,
+	ShapePackage:                   shape.PACKAGE_TYPE,
+	ShapeStep:                      shape.STEP_TYPE,
+	ShapeCallout:                   shape.CALLOUT_TYPE,
+	ShapeStoredData:                shape.STORED_DATA_TYPE,
+	ShapePerson:                    shape.PERSON_TYPE,
+	ShapeC4Person:                  shape.C4_PERSON_TYPE,
+	ShapeDiamond:                   shape.DIAMOND_TYPE,
+	ShapeOval:                      shape.OVAL_TYPE,
+	ShapeCircle:                    shape.CIRCLE_TYPE,
+	ShapeHexagon:                   shape.HEXAGON_TYPE,
+	ShapeCloud:                     shape.CLOUD_TYPE,
+	ShapeText:                      shape.TEXT_TYPE,
+	ShapeCode:                      shape.CODE_TYPE,
+	ShapeClass:                     shape.CLASS_TYPE,
+	ShapeSQLTable:                  shape.TABLE_TYPE,
+	ShapeImage:                     shape.IMAGE_TYPE,
+	ShapeSequenceDiagram:           shape.SQUARE_TYPE,
+	ShapeSequenceDiagramV2:         shape.SQUARE_TYPE,
+	ShapeSequenceDiagramCheckpoint: shape.SQUARE_TYPE,
+	ShapeSequenceDiagramEdgeGroup:  shape.SQUARE_TYPE,
+	ShapeSequenceDiagramActorGroup: shape.SQUARE_TYPE,
+	ShapeSequenceDiagramActor:      shape.SQUARE_TYPE,
+	ShapeHierarchy:                 shape.SQUARE_TYPE,
 }
 
 var SHAPE_TYPE_TO_DSL_SHAPE map[string]string

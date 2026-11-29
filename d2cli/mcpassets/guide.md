@@ -218,10 +218,15 @@ regions: "Regions" {
 
 ## Sequence diagrams
 
+Use `shape: sequence-diagram` for new diagrams. The deprecated
+`shape: sequence_diagram` still uses the original sequence rules until the
+planned D2 1.0 cutover. When migrating an implicit message group to v2, give
+it `shape: edge-group`.
+
 The order of the lines is the order of the messages. Declare the actors first to fix their order from left to right.
 
 ```d2
-shape: sequence_diagram
+shape: sequence-diagram
 client: "Web client"
 api: "API"
 db: "Orders DB"
@@ -232,10 +237,18 @@ db -> api: "ok"
 api -> client: "201 Created"
 ```
 
-An activation span is a name under the actor. A group is a container holding messages.
+Place `checkpoint: {shape: sequence-diagram-checkpoint}` between messages to repeat every participant header on one row.
+
+For a folded note that occupies a row on the API lifeline, write
+`api.memo: Cache hit {shape: page}`. For a comment that follows a specific
+message, write `client -> api: Read {annotation: Cache hit}`. The annotation
+is placed automatically. Set `annotation.near` to `center-left` or
+`center-right` on that message to choose a side.
+
+An activation span is a name under the actor. Use `shape: edge-group` to group messages.
 
 ```d2
-shape: sequence_diagram
+shape: sequence-diagram
 client: "Web client"
 api: "API"
 db: "Orders DB"
@@ -245,6 +258,7 @@ api.handle -> db: "insert"
 db -> api.handle: "ok"
 
 retry: "if the insert fails" {
+  shape: edge-group
   api.handle -> db: "insert again"
 }
 api.handle -> client: "201 Created"

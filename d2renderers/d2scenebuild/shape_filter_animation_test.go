@@ -3,6 +3,7 @@ package d2scenebuild
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -337,6 +338,28 @@ func TestBuiltAnimatedShapeRendersConcurrentlyWithoutMutation(t *testing.T) {
 	}
 	if fmt.Sprintf("%#v", document) != original {
 		t.Fatal("concurrent rendering mutated the built scene")
+	}
+}
+
+// A stored v1 sequence preserves its container type and blended frame rectangles.
+func TestRenderStoredLegacySequence(t *testing.T) {
+	const stored = `{"shapes":[
+		{"id":"s","type":"sequence_diagram","width":160,"height":160,"opacity":1,"fill":"N7"},
+		{"id":"s.frame","type":"rectangle","pos":{"x":10,"y":40},"width":140,"height":80,
+		 "opacity":1,"fill":"N5","blend":true,"label":"Retry","fontSize":16,"fontFamily":"DEFAULT",
+		 "labelWidth":38,"labelHeight":21,"labelFill":"N5","labelPosition":"INSIDE_TOP_LEFT"}
+	]}`
+	var diagram d2target.Diagram
+	if err := json.Unmarshal([]byte(stored), &diagram); err != nil {
+		t.Fatal(err)
+	}
+	if err := d2target.ValidateRenderTarget(&diagram); err != nil {
+		t.Fatal(err)
+	}
+	document := buildCodeDocument(t, &diagram, nil)
+	frame := findSceneNode(t, document.Root, "s.frame:shape")
+	if frame.Blend != d2scene.BlendMultiply || frame.Opacity != .5 {
+		t.Fatalf("stored v1 frame has blend %v and opacity %v", frame.Blend, frame.Opacity)
 	}
 }
 

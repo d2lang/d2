@@ -196,7 +196,7 @@ func TestGradientDefinitionsForLegendAndSequenceLabel(t *testing.T) {
 	for _, src := range []string{
 		`a: A {width: 300; height: 100; style.fill: "linear-gradient(45deg, red, blue)"}
 vars.d2-legend: {k: Key {style.fill: "linear-gradient(45deg, red, blue)"}}`,
-		`shape: sequence_diagram
+		`shape: sequence-diagram
 a
 b
 g: Group {style.fill: "linear-gradient(45deg, red, blue)"; a -> b: message}`,
