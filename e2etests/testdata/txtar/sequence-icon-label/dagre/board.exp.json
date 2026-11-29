@@ -18,16 +18,16 @@
       "sequenceRole": "actor",
       "pos": {
         "x": 24,
-        "y": 57
+        "y": 55
       },
-      "width": 110,
-      "height": 96,
+      "width": 104,
+      "height": 92,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 1,
-      "borderRadius": 3,
-      "fill": "B5",
-      "stroke": "N2",
+      "strokeWidth": 2,
+      "borderRadius": 0,
+      "fill": "B6",
+      "stroke": "B1",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -54,15 +54,15 @@
       "methods": null,
       "columns": null,
       "label": "User",
-      "fontSize": 18,
+      "fontSize": 16,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
       "bold": true,
       "underline": false,
-      "labelWidth": 37,
-      "labelHeight": 23,
+      "labelWidth": 33,
+      "labelHeight": 21,
       "labelPosition": "OUTSIDE_TOP_CENTER",
       "zIndex": 3,
       "level": 1
@@ -72,17 +72,17 @@
       "type": "rectangle",
       "sequenceRole": "actor",
       "pos": {
-        "x": 150,
-        "y": 57
+        "x": 144,
+        "y": 55
       },
-      "width": 120,
-      "height": 96,
+      "width": 113,
+      "height": 92,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 1,
-      "borderRadius": 3,
-      "fill": "B5",
-      "stroke": "N2",
+      "strokeWidth": 2,
+      "borderRadius": 0,
+      "fill": "B6",
+      "stroke": "B1",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -109,15 +109,15 @@
       "methods": null,
       "columns": null,
       "label": "UserB",
-      "fontSize": 18,
+      "fontSize": 16,
       "fontFamily": "DEFAULT",
       "language": "",
       "color": "N1",
       "italic": false,
       "bold": true,
       "underline": false,
-      "labelWidth": 47,
-      "labelHeight": 23,
+      "labelWidth": 42,
+      "labelHeight": 21,
       "labelPosition": "INSIDE_BOTTOM_CENTER",
       "zIndex": 3,
       "level": 1
@@ -151,12 +151,12 @@
       "link": "",
       "route": [
         {
-          "x": 79,
-          "y": 153
+          "x": 76,
+          "y": 147
         },
         {
-          "x": 79,
-          "y": 165
+          "x": 76,
+          "y": 159
         }
       ],
       "animated": false,
@@ -191,12 +191,12 @@
       "link": "",
       "route": [
         {
-          "x": 210,
-          "y": 153
+          "x": 200.5,
+          "y": 147
         },
         {
-          "x": 210,
-          "y": 165
+          "x": 200.5,
+          "y": 159
         }
       ],
       "animated": false,
