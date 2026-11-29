@@ -169,3 +169,31 @@ func TestConnectionMarkerScopes(t *testing.T) {
 		t.Fatalf("got %d markers, want 14", got)
 	}
 }
+
+func TestShareFrameGraphicsPoolsTranslucentLabelMasks(t *testing.T) {
+	const hash = "d2-100"
+	var frames [][]byte
+	for i := 0; i < 4; i++ {
+		id := fmt.Sprintf("d2-%d", 100+i)
+		mask := fmt.Sprintf(`<mask id="%s" maskUnits="userSpaceOnUse"><rect fill="white" width="500" height="400"/><rect fill="rgba(0,0,0,0.75)" x="10" y="10" width="40" height="20"/></mask>`, id)
+		path := fmt.Sprintf(`<path d="M0 0L100 100" mask="url(#%s)" stroke-width="%d"/>`, id, i+1)
+		frames = append(frames, []byte(`<g class="d2-100">`+mask+path+`</g>`))
+	}
+	_, reduced := shareFrameGraphics(frames, hash)
+	all := bytes.Join(reduced, nil)
+	if got := bytes.Count(all, []byte("<mask ")); got != 1 {
+		t.Fatalf("expected translucent label masks to pool to 1, got %d in %s", got, all)
+	}
+	for _, badFill := range []string{"rgba(0,0,0,1.5)", "rgba(0,0,0,-0.2)", "rgba(0,0,0,0_5)", "url(#other)", "red"} {
+		var bad [][]byte
+		for i := 0; i < 3; i++ {
+			id := fmt.Sprintf("d2-%d", 200+i)
+			mask := fmt.Sprintf(`<mask id="%s"><rect fill="white"/><rect fill="%s"/></mask>`, id, badFill)
+			bad = append(bad, []byte(`<g class="d2-100">`+mask+`<path d="M0 0L10 10" mask="url(#`+id+`)"/></g>`))
+		}
+		_, out := shareFrameGraphics(bad, hash)
+		if got := bytes.Count(bytes.Join(out, nil), []byte("<mask ")); got != 3 {
+			t.Errorf("fill %q should not be pooled across mask IDs, got %d masks", badFill, got)
+		}
+	}
+}
