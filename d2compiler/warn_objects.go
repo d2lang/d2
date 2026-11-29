@@ -16,6 +16,27 @@ type objectWarningFields struct {
 	radius, constraint *d2graph.Scalar
 }
 
+type gapSetting struct {
+	name  string
+	value *d2graph.Scalar
+	used  bool
+}
+
+func objectGaps(obj *d2graph.Object) [3]gapSetting {
+	container := obj.IsGridDiagram() || obj.IsSequenceDiagramV2()
+	vertical := container
+	if !vertical && obj.VerticalGap != nil && obj.SequenceTimelineOwner() != nil {
+		vertical = obj.IsSequenceDiagramNote() || obj.IsSequenceDiagramEvent() ||
+			obj.IsSequenceDiagramActorRepeat() || obj.IsSequenceDiagramCheckpoint() ||
+			obj.IsSequenceDiagramGroup() || obj.IsSequenceDiagramBranch()
+	}
+	return [3]gapSetting{
+		{"grid-gap", obj.GridGap, container},
+		{"horizontal-gap", obj.HorizontalGap, container},
+		{"vertical-gap", obj.VerticalGap, vertical},
+	}
+}
+
 func (c *compiler) recordObjectWarningFields(obj *d2graph.Object, m *d2ir.Map) {
 	fieldScalar := func(f *d2ir.Field) *d2graph.Scalar {
 		if f == nil || f.Primary() == nil {
@@ -52,8 +73,10 @@ func (c *compiler) indexUsedSettings() {
 	}
 	for g := range c.warningBoards {
 		visit := func(obj *d2graph.Object) {
-			if obj.IsGridDiagram() {
-				mark(obj.GridGap, obj.HorizontalGap, obj.VerticalGap)
+			for _, gap := range objectGaps(obj) {
+				if gap.used {
+					mark(gap.value)
+				}
 			}
 			if obj.Icon != nil {
 				mark(obj.Attributes.IconPosition, c.objectWarningFields[&obj.Attributes].radius)
@@ -93,19 +116,9 @@ func (c *compiler) unusedObjectSetting(s *d2graph.Scalar) bool {
 
 func (c *compiler) warnObjectSettings(g *d2graph.Graph, _ *d2ir.Map) {
 	checkGaps := func(obj *d2graph.Object) {
-		if obj.IsGridDiagram() {
-			return
-		}
-		for _, gap := range []struct {
-			name string
-			s    *d2graph.Scalar
-		}{
-			{"grid-gap", obj.GridGap},
-			{"horizontal-gap", obj.HorizontalGap},
-			{"vertical-gap", obj.VerticalGap},
-		} {
-			if c.unusedObjectSetting(gap.s) {
-				c.warnAt("grid-gap-without-grid", gap.s.MapKey.Range, fmt.Sprintf("%s has no effect here. Set grid-columns or grid-rows on this container, or remove %s.", gap.name, gap.name))
+		for _, gap := range objectGaps(obj) {
+			if !gap.used && c.unusedObjectSetting(gap.value) {
+				c.warnAt("grid-gap-without-grid", gap.value.MapKey.Range, fmt.Sprintf("%s has no effect here. Set grid-columns or grid-rows on this container, or remove %s.", gap.name, gap.name))
 			}
 		}
 	}
