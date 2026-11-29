@@ -52,16 +52,16 @@ export GOTOOLCHAIN GOWORK GOFLAGS GOEXPERIMENT CGO_ENABLED
 sh_c mkdir -p "$HW_BUILD_DIR/bin"
 BINARY="$HW_BUILD_DIR/bin/d2"
 if [ "$GOOS" = windows ]; then BINARY=$BINARY.exe; fi
-sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off \
+# The standalone executable only uses the built-in light and dark code palettes.
+sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2release \
   -buildvcs=true -trimpath \
   -ldflags "'-s -w -X github.com/d2lang/d2/lib/version.Version=$VERSION'" \
   -o "$BINARY" .
 
 # Allow the bundled TALA engine and native exporters on all six release targets.
 MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-45000000}
-# With board navigation, gradient and SVG poster repairs, macOS/amd64
-# measured 19,188,697 bytes in CI (previously 19,160,617).
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19210000}
+# Keep all six downloads within the v0.10.0 archive budget.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19000000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \

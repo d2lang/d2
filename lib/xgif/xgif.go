@@ -20,7 +20,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/d2lang/d2/internal/testutil"
+	"github.com/d2lang/d2/internal/testutil/validate"
 
 	"github.com/ericpauley/go-quantize/quantize"
 
@@ -1723,5 +1723,5 @@ func findWhiteIndex(palette color.Palette) int {
 // be removed after one compatibility release. Downstream tests should decode
 // the GIF and validate the properties they rely on directly.
 func Validate(gifBytes []byte, nFrames int, intervalMS int) error {
-	return testutil.ValidateGIF(gifBytes, nFrames, intervalMS)
+	return validate.GIF(gifBytes, nFrames, intervalMS)
 }

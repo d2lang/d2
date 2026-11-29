@@ -1,4 +1,4 @@
-//go:build js && wasm
+//go:build (js && wasm) || d2release
 
 package codestyle
 
@@ -10,7 +10,7 @@ import (
 )
 
 // Chroma's styles package embeds and parses its entire registry at startup.
-// D2.js only selects these two palettes for code labels.
+// The standalone CLI and D2.js select only these two palettes for code labels.
 
 //go:embed github.xml
 var lightXML string

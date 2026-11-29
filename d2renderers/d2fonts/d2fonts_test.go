@@ -1,6 +1,7 @@
 package d2fonts
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,13 +38,28 @@ func TestBundledTTFEncodings(t *testing.T) {
 		{Font{Family: SourceCodePro, Style: FONT_STYLE_REGULAR}, "SourceCodePro-Regular.txt"},
 		{Font{Family: HandDrawn, Style: FONT_STYLE_REGULAR}, "FuzzyBubbles-Regular.txt"},
 		{Font{Family: HandDrawn, Style: FONT_STYLE_BOLD}, "FuzzyBubbles-Bold.txt"},
+		{Font{Family: HandDrawn, Style: FONT_STYLE_ITALIC}, "FuzzyBubbles-Regular.txt"},
+		{Font{Family: HandDrawn, Style: FONT_STYLE_SEMIBOLD}, "FuzzyBubbles-Bold.txt"},
 	} {
-		want, err := os.ReadFile(filepath.Join("encoded", tc.file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := FontEncodings.Get(tc.font); got != strings.TrimSuffix(string(want), "\n") {
-			t.Errorf("encoding for %v differs from %s", tc.font, tc.file)
-		}
+		checkBundledFont(t, tc.font, tc.file)
+	}
+}
+
+func checkBundledFont(t *testing.T, font Font, file string) {
+	t.Helper()
+	ttfFile := strings.TrimSuffix(file, ".txt") + ".ttf"
+	ttf, err := os.ReadFile(filepath.Join("ttf", ttfFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(FontFaces.Get(font), ttf) {
+		t.Errorf("TrueType face for %v differs from %s", font, ttfFile)
+	}
+	want, err := os.ReadFile(filepath.Join("encoded", file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := FontEncodings.Get(font); got != strings.TrimSuffix(string(want), "\n") {
+		t.Errorf("encoding for %v differs from %s", font, file)
 	}
 }

@@ -12,7 +12,7 @@ import (
 	"github.com/alecthomas/chroma/v2/styles"
 )
 
-func TestWASMPalettesMatchChroma(t *testing.T) {
+func TestBundledPalettesMatchChroma(t *testing.T) {
 	for _, name := range []string{Light, Dark} {
 		t.Run(name, func(t *testing.T) {
 			data, err := os.ReadFile(name + ".xml")

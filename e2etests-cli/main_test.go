@@ -29,6 +29,7 @@ import (
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/internal/grammartest"
 	"github.com/d2lang/d2/internal/testutil"
+	"github.com/d2lang/d2/internal/testutil/validate"
 	_ "github.com/d2lang/d2/internal/testversion"
 	"github.com/d2lang/d2/lib/compression"
 	"github.com/d2lang/d2/lib/pptx"
@@ -753,7 +754,7 @@ steps: {
 				assert.Success(t, err)
 
 				file := readFile(t, dir, "how_to_solve_problems.pptx")
-				err = testutil.ValidatePPTX(file, pptx.PPTX_TEMPLATE, 4)
+				err = validate.PPTX(file, pptx.PPTX_TEMPLATE, 4)
 				assert.Success(t, err)
 			},
 		},
@@ -784,7 +785,7 @@ steps: {
 				assert.Success(t, err)
 
 				gifBytes := readFile(t, dir, "how_to_solve_problems.gif")
-				err = testutil.ValidateGIF(gifBytes, 4, 10)
+				err = validate.GIF(gifBytes, 4, 10)
 				assert.Success(t, err)
 				validateGIF(t, gifBytes, 4, 4, true)
 			},
@@ -832,7 +833,7 @@ a.b.c.d
 				assert.Success(t, err)
 
 				gifBytes := readFile(t, dir, "out.gif")
-				err = testutil.ValidateGIF(gifBytes, 1, 10)
+				err = validate.GIF(gifBytes, 1, 10)
 				assert.Success(t, err)
 				validateGIF(t, gifBytes, 1, 1, false)
 			},
@@ -1944,7 +1945,7 @@ func validateGIF(tb testing.TB, content []byte, wantFrames, wantDurationCentisec
 
 func validatePPTX(tb testing.TB, content []byte, wantSlides int) {
 	tb.Helper()
-	assert.Success(tb, testutil.ValidatePPTX(content, pptx.PPTX_TEMPLATE, wantSlides))
+	assert.Success(tb, validate.PPTX(content, pptx.PPTX_TEMPLATE, wantSlides))
 	images, err := testutil.ExtractPPTXImages(content)
 	assert.Success(tb, err)
 	if len(images) != wantSlides {
