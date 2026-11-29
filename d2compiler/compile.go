@@ -511,6 +511,34 @@ func (c *compiler) errorf(n d2ast.Node, f string, v ...interface{}) {
 }
 
 func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
+	var shapeOptions []*d2ir.Field
+	c.compileMapFields(obj, m, &shapeOptions)
+	if c.stopped() || m.IsClass() {
+		return
+	}
+
+	switch obj.Shape.Value {
+	case d2target.ShapeClass:
+		c.compileClass(obj)
+	case d2target.ShapeSQLTable:
+		c.compileSQLTable(obj)
+	}
+	for _, options := range shapeOptions {
+		c.errorf(fieldErrorNode(options), "reserved field shape does not accept composite")
+	}
+	if c.stopped() {
+		return
+	}
+
+	for _, e := range m.Edges {
+		if c.stopped() {
+			return
+		}
+		c.compileEdge(obj, e)
+	}
+}
+
+func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptions *[]*d2ir.Field) {
 	if c.stopped() {
 		return
 	}
@@ -547,7 +575,7 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 						return
 					}
 					c.classNames = append(c.classNames, className)
-					c.compileMap(obj, classMap)
+					c.compileMapFields(obj, classMap, shapeOptions)
 					c.classNames = c.classNames[:len(c.classNames)-1]
 					c.endClass(classMap)
 				}
@@ -574,10 +602,20 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	}
 	shape := m.GetField(d2ast.FlatUnquotedString("shape"))
 	if shape != nil {
-		if shape.Composite != nil {
-			c.errorf(shape.LastPrimaryKey(), "reserved field shape does not accept composite")
-		} else {
+		switch {
+		case shape.Composite == nil:
 			c.compileField(obj, shape)
+		case shape.Map() != nil:
+			if shape.Primary() != nil {
+				c.compileShape(&obj.Attributes, shape)
+			}
+			if edges := shape.Map().Edges; len(edges) != 0 {
+				c.errorf(edges[0].LastRef().AST(), "shape options cannot contain connections")
+			} else {
+				*shapeOptions = append(*shapeOptions, shape)
+			}
+		default:
+			c.errorf(fieldErrorNode(shape), "reserved field shape does not accept composite")
 		}
 	}
 	for _, f := range m.Fields {
@@ -591,25 +629,6 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 			continue
 		}
 		c.compileField(obj, f)
-	}
-
-	if !m.IsClass() {
-		switch obj.Shape.Value {
-		case d2target.ShapeClass:
-			c.compileClass(obj)
-		case d2target.ShapeSQLTable:
-			c.compileSQLTable(obj)
-		}
-		if c.stopped() {
-			return
-		}
-
-		for _, e := range m.Edges {
-			if c.stopped() {
-				return
-			}
-			c.compileEdge(obj, e)
-		}
 	}
 }
 
@@ -995,19 +1014,11 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field) {
 		c.compileLabel(attrs, f)
 		c.compilePosition(attrs, f)
 	case "shape":
-		shapeVal := strings.ToLower(scalar.ScalarString())
-		in := d2target.IsShape(shapeVal)
-		_, isArrowhead := d2target.Arrowheads[shapeVal]
-		if !in && !isArrowhead {
-			c.errorf(scalar, "unknown shape %q", scalar.ScalarString())
+		if f.Composite != nil {
+			c.errorf(fieldErrorNode(f), "reserved field shape does not accept composite")
 			return
 		}
-		attrs.Shape.Value = shapeVal
-		if strings.EqualFold(attrs.Shape.Value, d2target.ShapeCode) {
-			// Explicit code shape is plaintext.
-			attrs.Language = d2target.ShapeText
-		}
-		attrs.Shape.MapKey = f.LastPrimaryKey()
+		c.compileShape(attrs, f)
 	case "near":
 		nearKey, err := d2parser.ParseKey(scalar.ScalarString())
 		if err != nil {
@@ -1212,6 +1223,22 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field) {
 			c.errorf(scalar, "Tooltip cannot be set to URL when link is also set (for security)")
 		}
 	}
+}
+
+func (c *compiler) compileShape(attrs *d2graph.Attributes, f *d2ir.Field) {
+	scalar := f.Primary().Value
+	shapeVal := strings.ToLower(scalar.ScalarString())
+	_, isArrowhead := d2target.Arrowheads[shapeVal]
+	if !d2target.IsShape(shapeVal) && !isArrowhead {
+		c.errorf(scalar, "unknown shape %q", scalar.ScalarString())
+		return
+	}
+	attrs.Shape.Value = shapeVal
+	if shapeVal == d2target.ShapeCode {
+		// Explicit code shape is plaintext.
+		attrs.Language = d2target.ShapeText
+	}
+	attrs.Shape.MapKey = f.LastPrimaryKey()
 }
 
 func (c *compiler) compileStyle(styles *d2graph.Style, m *d2ir.Map) {
