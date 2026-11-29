@@ -6,6 +6,7 @@ import (
 
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/color"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -111,8 +112,8 @@ group.b.event: done {shape: diamond}`)
 	if shapes["f"].Blend || shapes["f.nested"].Blend || shapes["f"].Fill == shapes["f.nested"].Fill {
 		t.Fatalf("frame fills: %v, %v", shapes["f"].Fill, shapes["f.nested"].Fill)
 	}
-	if shapes["group.b"].Fill != shapes["a"].Fill || shapes["group.b.event"].Fill != shapes["a"].Fill {
-		t.Fatal("grouped actors and events unexpectedly use activation colors")
+	if shapes["group.b"].Fill != color.B6 || shapes["a"].Fill != color.B6 || shapes["group.b.event"].Fill != color.B5 {
+		t.Fatal("grouped actors and events lost their default fill colors")
 	}
 	for _, c := range diagram.Connections {
 		if c.SequenceRole == "lifeline" && c.ZIndex < shapes["f"].ZIndex {

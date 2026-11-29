@@ -80,7 +80,7 @@ func TestCompactSequenceTypeAndInk(t *testing.T) {
 	source := `flow: {
   shape: sequence-diagram
   a: Client
-  b: Service {style: {font-size: 22; bold: false; stroke: green; stroke-width: 3; border-radius: 0}}
+  b: Service {style: {font-size: 22; bold: false; fill: yellow; stroke: green; stroke-width: 3; border-radius: 6}}
   a -> b.work: Read
   b.work -> a: Result {style: {font-size: 21; italic: true; font-color: purple}}
   cut: {shape: sequence-diagram-checkpoint}
@@ -95,11 +95,12 @@ flow.a -> outside: External
 	}
 	for _, id := range []string{"flow.a", "flow.a.cut"} {
 		s := shapes[id]
-		require.Equal(t, 18, s.FontSize, id)
+		require.Equal(t, 16, s.FontSize, id)
 		require.True(t, s.Bold, id)
-		require.Equal(t, 1, s.StrokeWidth, id)
-		require.Equal(t, color.N2, s.Stroke, id)
-		require.Equal(t, 3, s.BorderRadius, id)
+		require.Equal(t, 2, s.StrokeWidth, id)
+		require.Equal(t, color.B1, s.Stroke, id)
+		require.Equal(t, color.B6, s.Fill, id)
+		require.Zero(t, s.BorderRadius, id)
 	}
 	for _, id := range []string{"flow.b", "flow.b.cut"} {
 		s := shapes[id]
@@ -107,7 +108,8 @@ flow.a -> outside: External
 		require.False(t, s.Bold, id)
 		require.Equal(t, 3, s.StrokeWidth, id)
 		require.Equal(t, "green", s.Stroke, id)
-		require.Zero(t, s.BorderRadius, id)
+		require.Equal(t, "yellow", s.Fill, id)
+		require.Equal(t, 6, s.BorderRadius, id)
 	}
 	require.Equal(t, color.N2, shapes["flow.b.work"].Stroke)
 	labels := map[string]d2target.Connection{}
@@ -125,7 +127,7 @@ flow.a -> outside: External
 	}
 	require.Equal(t, 18, labels["Read"].FontSize)
 	require.False(t, labels["Read"].Italic)
-	require.Equal(t, color.N1, labels["Read"].Color)
+	require.Equal(t, color.N2, labels["Read"].Color)
 	require.Equal(t, 21, labels["Result"].FontSize)
 	require.True(t, labels["Result"].Italic)
 	require.Equal(t, "purple", labels["Result"].Color)

@@ -109,8 +109,8 @@ c -> d: Write
 d -> a: "Two\nlines"
 `)
 	short, multiline := obj(t, g, "a"), obj(t, g, "b")
-	if short.Height != 34 || short.Width != float64(short.LabelDimensions.Width+32) ||
-		multiline.Height <= short.Height || multiline.Height != float64(multiline.LabelDimensions.Height+11) {
+	if short.Height != 34 || short.Width != 60 || short.Width < float64(short.LabelDimensions.Width+32) ||
+		multiline.Height <= short.Height || multiline.Height < float64(multiline.LabelDimensions.Height+11) {
 		t.Fatalf("compact headers do not fit their text: %v, %v", short.Box, multiline.Box)
 	}
 	if obj(t, g, "c").Width != 135 || obj(t, g, "d").Height != 71 {
@@ -126,6 +126,32 @@ d -> a: "Two\nlines"
 		t.Fatal("wrapped message needs additional clearance")
 	}
 	finiteBounds(t, g)
+}
+
+func TestPremeasuredCompactHeader(t *testing.T) {
+	const source = "shape: sequence-diagram\nimplicit: Client\nexplicit: Client {style.font-size: 16}"
+	g, _, err := d2compiler.Compile("test.d2", strings.NewReader(source), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Embedders can measure Graph.Texts themselves and supply no native ruler.
+	texts := g.Texts()
+	for _, text := range texts {
+		text.Dimensions = *d2graph.GetTextDimensions(nil, ruler, text, nil)
+	}
+	if err := g.SetDimensions(texts, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"implicit", "explicit"} {
+		header := obj(t, g, id)
+		if header.Width != 80 || header.Height != 34 || header.Text().FontSize != 16 {
+			t.Errorf("%s header: %v at %d px", id, header.Box, header.Text().FontSize)
+		}
+	}
 }
 
 func TestMixedSharedRowReservesTallestEvent(t *testing.T) {

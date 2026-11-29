@@ -1,6 +1,7 @@
 package d2graph
 
 import (
+	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2target"
 )
 
@@ -35,10 +36,25 @@ func (obj *Object) SequenceTimelineOwner() *Object {
 	return nil
 }
 
-// Plain participant headers and activation bars share a thin, neutral outline.
-func (obj *Object) isSequenceHeaderOrBar() bool {
+func (obj *Object) isRectangularSequenceActor() bool {
 	return (obj.Shape.Value == "" || obj.Shape.Value == d2target.ShapeRectangle) &&
-		obj.SequenceTimelineOwner() != nil && (obj.IsSequenceDiagramActor() || obj.IsSequenceDiagramSpan())
+		obj.IsSequenceDiagramActor() && obj.SequenceTimelineOwner() != nil
+}
+
+// The default header keeps its compact footprint at the message font size.
+// Its name is measured separately at the ordinary D2 node font size for painting.
+func (obj *Object) sequenceHeaderSizingText(text *d2target.MText) *d2target.MText {
+	if obj.Icon != nil || text.FontSize != d2fonts.FONT_SIZE_M || text.Language != "" ||
+		(obj.WidthAttr != nil && obj.HeightAttr != nil) || !obj.isRectangularSequenceActor() {
+		return nil
+	}
+	sizing := *text
+	sizing.FontSize = sequenceFontSize
+	return &sizing
+}
+
+func (obj *Object) isSequenceActivationBar() bool {
+	return obj.SequenceTimelineOwner() != nil && obj.IsSequenceDiagramSpan()
 }
 
 func (obj *Object) IsSequenceDiagramCheckpoint() bool {

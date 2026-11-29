@@ -677,6 +677,8 @@ func (obj *Object) GetFill() string {
 				return color.N6
 			}
 			return color.N5
+		case obj.isRectangularSequenceActor():
+			return color.B6
 		case obj.IsSequenceDiagramActor(), obj.IsSequenceDiagramActorGroup(), obj.IsSequenceDiagramEvent():
 			return color.B5
 
@@ -764,7 +766,7 @@ func (obj *Object) StrokeWidth() (int, float64) {
 		width, _ := strconv.Atoi(stroke.Value)
 		return width, stroke.TweenOffset
 	}
-	if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup || obj.isSequenceHeaderOrBar() {
+	if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup || obj.isSequenceActivationBar() {
 		return 1, 0
 	}
 	if obj.IsSequenceDiagram() || obj.IsSequenceDiagramGroup() {
@@ -774,7 +776,7 @@ func (obj *Object) StrokeWidth() (int, float64) {
 }
 
 func (obj *Object) GetStroke(dashGapSize interface{}) string {
-	if obj.isSequenceHeaderOrBar() {
+	if obj.isSequenceActivationBar() {
 		return color.N2
 	}
 	shape := obj.Shape.Value
@@ -873,7 +875,10 @@ func (obj *Object) Text() *d2target.MText {
 		if obj.SequenceTimelineOwner() != nil {
 			switch {
 			case obj.IsSequenceDiagramActor() && obj.Class == nil && obj.SQLTable == nil:
-				fontSize, isBold = sequenceFontSize, true
+				isBold = true
+				if obj.Language != "" || !obj.isRectangularSequenceActor() {
+					fontSize = sequenceFontSize
+				}
 			case obj.IsSequenceDiagramGroup():
 				isBold = true
 			case obj.IsSequenceDiagramBranch():
@@ -1941,8 +1946,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		}
 
 		dslShape := strings.ToLower(obj.Shape.Value)
-		compactHeader := (dslShape == "" || dslShape == d2target.ShapeRectangle) &&
-			obj.Icon == nil && obj.IsSequenceDiagramActor() && obj.SequenceTimelineOwner() != nil
+		compactHeader := obj.Icon == nil && obj.isRectangularSequenceActor()
 
 		if obj.Label.Value == "" &&
 			dslShape != d2target.ShapeImage &&
@@ -2012,6 +2016,15 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		s := shape.NewShape(shapeType, contentBox)
 		paddingX, paddingY := s.GetDefaultPadding()
 		if compactHeader {
+			if sizing := obj.sequenceHeaderSizingText(obj.Text()); sizing != nil {
+				family := fontFamily
+				if obj.Style.Font != nil {
+					family = go2.Pointer(d2fonts.D2_FONT_TO_FAMILY[obj.Style.Font.Value])
+				}
+				if dims := GetTextDimensions(mtexts, ruler, sizing, family); dims != nil {
+					contentBox.Width, contentBox.Height = float64(dims.Width), float64(dims.Height)
+				}
+			}
 			// Sequence headers repeat along a lifeline. Size their boxes to
 			// the measured name, including multiline and custom font sizes.
 			paddingX, paddingY = 32, 11
@@ -2128,6 +2141,9 @@ func (g *Graph) Texts() []*d2target.MText {
 				}
 			}
 			texts = appendTextDedup(texts, text)
+			if sizing := obj.sequenceHeaderSizingText(text); sizing != nil {
+				texts = appendTextDedup(texts, sizing)
+			}
 		}
 		if obj.Class != nil {
 			fontSize := d2fonts.FONT_SIZE_L

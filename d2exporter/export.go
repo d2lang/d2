@@ -382,9 +382,6 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 			shape.SequenceRole = "group"
 		case obj.IsSequenceDiagramActor():
 			shape.SequenceRole = "actor"
-			if shape.Type == d2target.ShapeRectangle && (g.Theme == nil || !g.Theme.SpecialRules.NoCornerRadius) {
-				shape.BorderRadius = 3
-			}
 		case obj.IsSequenceDiagramSpan():
 			shape.SequenceRole = "span"
 		case obj.IsSequenceDiagramNote():
@@ -628,6 +625,9 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	}
 
 	connection.Color = text.GetColor(connection.Italic)
+	if connection.SequenceRole == "message" {
+		connection.Color = color.N2
+	}
 	if edge.Style.FontColor != nil {
 		connection.Color = edge.Style.FontColor.Value
 	}
