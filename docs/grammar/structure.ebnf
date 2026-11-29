@@ -16,7 +16,7 @@ Filter     = "&" | "!&" .
 
 EntryKey    = keyPath | EdgeChain | [ keyPath spaces "." spaces ] EdgeGroup .
 keyPath     = keyString { spaces "." spaces keyString } .
-Assignment  = Map | ":" spaces ( ( Scalar | hashValue ) [ spaces Map ] | Map | Array | Import ) .
+Assignment  = Map | ":" spaces ( ( Scalar | hashValue | linkURL ) [ spaces Map ] | Map | Array | Import ) .
 Value       = Scalar | Map | Array | Import .
 Scalar      = valueString .
 
