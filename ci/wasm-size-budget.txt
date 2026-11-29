@@ -31,7 +31,8 @@
 # 3,830,770, an increase of 115,527 raw and 36,541 compressed bytes.
 # The reviewed message and frame defaults, participant routing, shape options,
 # and frame-aware globs move the pinned build from 11,273,881 / 3,833,485
-# to 11,282,034 / 3,834,813. The code section grew 8,227 bytes, including
-# matching scoped messages and retaining explicit style deletions for globs.
+# to 11,282,034 / 3,836,590 at 7e306576a. The code section grew 8,227 bytes,
+# including matching scoped messages and retaining explicit style deletions for
+# globs. The same code with the preceding version stamp compressed to 3,834,813.
 raw 11284000
-brotli 3835000
+brotli 3840000
