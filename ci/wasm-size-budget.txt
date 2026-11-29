@@ -38,5 +38,9 @@
 # bytes to the pinned 25c37a32d module (11,282,211 to 11,284,225). Most of
 # the increase is code for sharing header construction and placing the row.
 # The checkpoint build uses 3,837,329 bytes compressed.
-raw 11286000
+# Compact sequence labels, sizing, and terminal-row placement bring the
+# pinned module to 11,289,798 raw bytes (+5,573). The code section accounts
+# for 5,375 bytes, primarily SVG drawing and ASCII shape/caption placement.
+# The compact build is 3,837,314 bytes with Brotli (-15 from 7ac94fc98).
+raw 11292000
 brotli 3840000
