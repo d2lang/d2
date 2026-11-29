@@ -1233,21 +1233,23 @@ func _renderWithPNGEncoder(ctx context.Context, ms *xmain.State, opts d2svg.Rend
 		return svg, false, err
 	}
 
-	svg, err := d2svg.Render(diagram, renderOpts)
-	if err != nil {
-		return nil, false, err
-	}
-
 	cacheImages := ms.Env.Getenv("IMG_CACHE") == "1"
 	l := simplelog.FromCmdLog(ms.Log)
 	assetResolver, bundleErr := svgBundleResolver(ctx, inputPath, cacheImages)
+	if bundleErr == nil {
+		defer assetResolver.CloseIdleConnections()
+		renderOpts.ImageSize = svgBundleImageSize(assetResolver, bundle)
+	}
+	svg, err := d2svg.RenderContext(ctx, diagram, renderOpts)
+	if err != nil {
+		return nil, false, err
+	}
 	if bundleErr == nil {
 		svg, bundleErr = imgbundler.BundleWithResolver(ctx, l, svg, imgbundler.BundleOptions{
 			Resolver: assetResolver,
 			Local:    true,
 			Remote:   bundle,
 		})
-		assetResolver.CloseIdleConnections()
 	}
 	if forceAppendix {
 		svg, err = appendix.AppendRendered(diagram, renderOpts, ruler, svg)

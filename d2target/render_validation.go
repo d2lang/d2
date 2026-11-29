@@ -271,6 +271,12 @@ func validateRenderShape(targetShape Shape, path string) error {
 	if targetShape.Type == ShapeImage && targetShape.Icon == nil {
 		return fmt.Errorf("render target %s image is missing an icon", path)
 	}
+	if !targetShape.ImageFit.Valid() {
+		return invalidRenderField(path, "imageFit", targetShape.ImageFit, "must be a supported image fit")
+	}
+	if _, _, ok := targetShape.ImagePosition.Alignment(); !ok {
+		return invalidRenderField(path, "imagePosition", targetShape.ImagePosition, "must be a supported image position")
+	}
 	return nil
 }
 

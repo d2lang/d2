@@ -584,6 +584,11 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	}
 
 	switch obj.Shape.Value {
+	case d2target.ShapeImage:
+		if len(shapeOptions) != 0 {
+			c.compileImageShapeOptions(obj, shapeOptions)
+			shapeOptions = nil
+		}
 	case d2target.ShapeClass:
 		c.compileClass(obj)
 	case d2target.ShapeSQLTable:
@@ -1692,6 +1697,7 @@ func (c *compiler) validateKeys(obj *d2graph.Object, m *d2ir.Map) {
 		}
 		c.validateKey(obj, f)
 	}
+	c.validateImageSource(obj, m)
 }
 
 func (c *compiler) validateKey(obj *d2graph.Object, f *d2ir.Field) {
@@ -1718,10 +1724,6 @@ func (c *compiler) validateKey(obj *d2graph.Object, f *d2ir.Field) {
 				}
 			}
 		case "shape":
-			if strings.EqualFold(obj.Shape.Value, d2target.ShapeImage) && obj.Icon == nil {
-				c.errorf(f.LastPrimaryKey(), `image shape must include an "icon" field`)
-			}
-
 			in := d2target.IsShape(obj.Shape.Value)
 			_, arrowheadIn := d2target.Arrowheads[obj.Shape.Value]
 			if !in && arrowheadIn {

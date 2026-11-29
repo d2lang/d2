@@ -3,6 +3,7 @@ package d2svg
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"slices"
 	"strings"
 	"unicode"
@@ -33,6 +34,8 @@ type objectWriter struct {
 	compactMarkerIDs bool
 	buf              *bytes.Buffer
 	usage            *svgUsage
+	imageSize        imageSizeLookup
+	ctx              context.Context
 
 	// An object may mix known elements with arbitrary nested SVG. In that
 	// case discard its pending runs and read the complete object, so that

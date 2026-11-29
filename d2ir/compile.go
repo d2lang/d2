@@ -2698,7 +2698,7 @@ func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
 			s := formatBoardPath(extendedIDA)
 			f.Primary_.Value = d2ast.MakeValueBox(d2ast.FlatUnquotedString(s)).ScalarBox().Unbox()
 		}
-		if d2ast.Keyword(f.Name) == "icon" && f.Primary() != nil {
+		if (d2ast.Keyword(f.Name) == "icon" || isImageShapeSource(f)) && f.Primary() != nil {
 			val := f.Primary().Value.ScalarString()
 			// It's likely a substitution
 			if val == "" {
@@ -2721,6 +2721,18 @@ func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
 			c.extendLinks(edge.Map(), importF, importDir)
 		}
 	}
+}
+
+func isImageShapeSource(f *Field) bool {
+	if !f.Name.IsUnquoted() || !strings.EqualFold(f.Name.ScalarString(), "src") {
+		return false
+	}
+	m, ok := f.Parent().(*Map)
+	if !ok {
+		return false
+	}
+	shape, ok := m.Parent().(*Field)
+	return ok && d2ast.Keyword(shape.Name) == "shape"
 }
 
 func (c *compiler) compileLink(f *Field, refctx *RefContext) {

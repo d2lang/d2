@@ -232,7 +232,7 @@ func (p *preflight) imageAsset(nodeID string, primitive d2scene.Image, animation
 	if err := validateBox(primitive.Box); err != nil {
 		return fail(fmt.Errorf("d2raster: node %q image: %w", nodeID, err))
 	}
-	if primitive.Aspect.Align > d2scene.AlignXMaxYMax || primitive.Aspect.Fit > d2scene.AspectSlice {
+	if primitive.Aspect.Align > d2scene.AlignXMaxYMax || primitive.Aspect.Fit > d2scene.AspectScaleDown {
 		return fail(fmt.Errorf("d2raster: node %q image has invalid aspect-ratio policy align=%d fit=%d", nodeID, primitive.Aspect.Align, primitive.Aspect.Fit))
 	}
 	if asset, ok := p.rasters[primitive.Asset]; ok {
@@ -392,10 +392,7 @@ func imagePlacement(box d2scene.Box, sourceWidth, sourceHeight int, aspect d2sce
 	}
 	sx := box.Width / float64(sourceWidth)
 	sy := box.Height / float64(sourceHeight)
-	scale := math.Min(sx, sy)
-	if aspect.Fit == d2scene.AspectSlice {
-		scale = math.Max(sx, sy)
-	}
+	scale := aspect.Fit.UniformScale(sx, sy)
 	width := float64(sourceWidth) * scale
 	height := float64(sourceHeight) * scale
 	if !finite(scale) || !finite(width) || !finite(height) || scale <= 0 {

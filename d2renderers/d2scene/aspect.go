@@ -2,8 +2,8 @@ package d2scene
 
 import "fmt"
 
-// AspectRatioMatrix maps source coordinates into destination using SVG's
-// preserveAspectRatio rules. Source must have positive dimensions;
+// AspectRatioMatrix maps source coordinates into the destination using the
+// requested fit and alignment. Source must have positive dimensions;
 // destination may be empty so zero-sized image primitives remain valid and
 // paint no pixels.
 func AspectRatioMatrix(source, destination Box, aspect AspectRatio) (Matrix, error) {
@@ -13,7 +13,7 @@ func AspectRatioMatrix(source, destination Box, aspect AspectRatio) (Matrix, err
 	if err := validateBox(destination); err != nil {
 		return Matrix{}, fmt.Errorf("d2scene: aspect-ratio destination box must have finite non-negative dimensions")
 	}
-	if aspect.Align > AlignXMaxYMax || aspect.Fit > AspectSlice {
+	if aspect.Align > AlignXMaxYMax || aspect.Fit > AspectScaleDown {
 		return Matrix{}, fmt.Errorf("d2scene: invalid aspect-ratio policy align=%d fit=%d", aspect.Align, aspect.Fit)
 	}
 
@@ -24,15 +24,7 @@ func AspectRatioMatrix(source, destination Box, aspect AspectRatio) (Matrix, err
 	}
 	offsetX, offsetY := destination.X, destination.Y
 	if aspect.Align != AlignNone {
-		scale := scaleX
-		if scaleY < scale {
-			scale = scaleY
-		}
-		if aspect.Fit == AspectSlice && scaleY > scaleX {
-			scale = scaleY
-		} else if aspect.Fit == AspectSlice {
-			scale = scaleX
-		}
+		scale := aspect.Fit.UniformScale(scaleX, scaleY)
 		scaleX, scaleY = scale, scale
 		alignX, alignY := aspectAlignmentFractions(aspect.Align)
 		// Viewport fitting commonly subtracts nearly equal dimensions. Round
@@ -55,6 +47,20 @@ func AspectRatioMatrix(source, destination Box, aspect AspectRatio) (Matrix, err
 		return Matrix{}, fmt.Errorf("d2scene: aspect-ratio transform is non-finite")
 	}
 	return matrix, nil
+}
+
+// UniformScale selects one common scale for two axis-fit ratios.
+func (fit AspectFit) UniformScale(x, y float64) float64 {
+	switch fit {
+	case AspectSlice:
+		return max(x, y)
+	case AspectNative:
+		return 1
+	case AspectScaleDown:
+		return min(1, x, y)
+	default:
+		return min(x, y)
+	}
 }
 
 func aspectAlignmentFractions(align AspectAlign) (float64, float64) {
