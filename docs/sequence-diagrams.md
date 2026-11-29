@@ -157,9 +157,35 @@ message endpoint; connect to its actor instead. To attach a message to an
 active bar, use the span's full name. Using the actor's name attaches it to the
 lifeline. A note moves beside a bar when the two occupy the same row.
 
+### Attaching a note to a message
+
+Use a named `page` under an actor when a note needs its own place in the
+timeline. To comment on a particular message, put an `annotation` on the
+message. It follows that arrow when earlier messages are added.
+
+```d2
+shape: sequence-diagram
+client -> api: Read {annotation: Cache hit}
+api.memo: Ready to reply {shape: page}
+api -> client: Result
+```
+
+Here **Cache hit** marks the Read arrow. **Ready to reply** is a folded-corner
+note on the API lifeline and reserves space between Read and Result.
+Annotations are placed after layout and leave the message spacing intact.
+Placement is automatic. To choose a side, write
+`annotation: Cache hit {near: center-left}` or use `center-right`.
+
 ## Spacing
 
-Plain participant headers fit their names. A single-line header at the default font size is 34 pixels high. Messages use upright 18-pixel labels. Ordinary message rows are 46 pixels apart by default, with extra room for wrapped labels and self-calls. Set `width`, `height` or `style.font-size` on a participant to adjust its header.
+Plain rectangular participants use the theme fill, square corners and two-pixel
+outline of ordinary D2 nodes. A single-line header fits its name in 34 pixels
+of height and uses 16-pixel bold type. Set `width`, `height` or
+`style.font-size` on a participant to adjust its header.
+
+Message captions use the theme's edge-label color in upright 18-pixel type.
+Ordinary message rows are 46 pixels apart by default, with extra room for
+wrapped labels and self-calls.
 
 Set spacing on the sequence diagram:
 
@@ -221,8 +247,9 @@ checkpoint: {shape: sequence-diagram-checkpoint}
 bob -> alice: Later exchange
 ```
 
-Each checkpoint occupies all participant lanes. Its `vertical-gap` controls the
-distance to the next item. The original actors keep their IDs and connections.
+Each checkpoint redraws the original headers with their labels and styling.
+It occupies all participant lanes. Its `vertical-gap` controls the distance
+to the next item. The original actors keep their IDs and connections.
 
 To repeat a single participant, add a child with `shape: actor` at the point
 where its header should reappear.

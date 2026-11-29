@@ -230,6 +230,12 @@ api -> client: "201 Created"
 
 Place `checkpoint: {shape: sequence-diagram-checkpoint}` between messages to repeat every participant header on one row.
 
+For a folded note that occupies a row on the API lifeline, write
+`api.memo: Cache hit {shape: page}`. For a comment that follows a specific
+message, write `client -> api: Read {annotation: Cache hit}`. The annotation
+is placed automatically. Set `annotation.near` to `center-left` or
+`center-right` on that message to choose a side.
+
 An activation span is a name under the actor. Use `shape: edge-group` to group messages.
 
 ```d2
