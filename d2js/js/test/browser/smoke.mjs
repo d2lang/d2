@@ -98,10 +98,11 @@ async function boardScreenshot(page) {
 async function checkBoundary(page) {
   for (const ms of [0, 1500, 2000]) {
     await seek(page, ms);
-    assert.equal(await footerColor(page, "tick", 0.5), "000000", `board tick at ${ms}ms`);
+    assert.equal(await footerColor(page, "bar", 0.5), "ffffff", `clear board gap at ${ms}ms`);
+    assert.equal(await footerColor(page, "bar", 0.25), ms === 1500 ? "000000" : "c2c2c2", `played and unplayed track at ${ms}ms`);
   }
   await page.emulateMedia({ reducedMotion: "reduce" });
-  assert.equal(await footerColor(page, "tick", 0.5), "ffffff", "reduced motion hides board ticks");
+  assert.equal(await footerColor(page, "bar", 0.75), "ffffff", "reduced motion hides the unplayed track");
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const pictures = new Map();
   for (const [ms, stage] of [
@@ -351,8 +352,8 @@ async function checkLayerZoom(page) {
 async function footerColor(page, surface = "matte", fraction = 0) {
   const point = await page.locator(progressSelector).evaluate((line, [surface, fraction]) => {
     const viewport = line.ownerSVGElement;
-    const x = surface === "tick" ? Math.round(line.width.baseVal.value * fraction) : 2;
-    const y = line.y.baseVal.value + ({ line: line.height.baseVal.value / 2, tick: -1.5, matte: -4 })[surface];
+    const x = surface === "bar" ? Math.round(line.width.baseVal.value * fraction) : 2;
+    const y = line.y.baseVal.value + (surface === "matte" ? -4 : line.height.baseVal.value / 2);
     const point = new DOMPoint(x, y).matrixTransform(viewport.getScreenCTM());
     return { x: Math.floor(point.x), y: Math.floor(point.y) };
   }, [surface, fraction]);
@@ -378,7 +379,7 @@ async function checkLayerSteps(page) {
     assert.equal(await footerColor(page), color, `footer below ${label} at ${ms}ms`);
     const ink = { f0cfb0: "0f304f", a0c0e0: "5f3f1f", "757575": "ffffff" }[color];
     assert.equal(await footerColor(page, "line"), ink, `progress on ${label} at ${ms}ms`);
-    assert.equal(await footerColor(page, "tick", 0.5), ink, `board tick on ${label} at ${ms}ms`);
+    assert.equal(await footerColor(page, "bar", 0.5), color, `clear board gap on ${label} at ${ms}ms`);
   }
 
   for (const [ms, label, color] of [
@@ -399,7 +400,9 @@ async function checkLayerSteps(page) {
   const matte = await footerColor(page);
   assert.ok(!["f0cfb0", "a0c0e0"].includes(matte), "footer crossfades on entry");
   const ink = Buffer.from(await footerColor(page, "line"), "hex");
-  assert.equal(await footerColor(page, "tick", 0.5), ink.toString("hex"), "board tick follows the camera's blend");
+  assert.equal(await footerColor(page, "bar", 0.5), matte, "chapter gap exposes the camera's blended matte");
+  const track = Buffer.from(await footerColor(page, "bar", 0.9), "hex");
+  assert.ok(Buffer.from(matte, "hex").every((c, i) => Math.abs(track[i] - (0.76 * c + 0.24 * ink[i])) <= 2), "the faint track follows the camera's current ink");
   assert.ok(
     Buffer.from(matte, "hex").every((v, i) => Math.abs(255 - v - ink[i]) <= 3),
     `progress follows the camera's blended background (${matte}, ${ink.toString("hex")})`
@@ -431,19 +434,18 @@ async function checkLayerRoute(page) {
   assert.equal(await footerColor(page, "line"), "000000", "transparent shipping uses the theme canvas to pick ink");
 
   // At a fractional display scale, the edge of the filter's sample band must
-  // not contribute a row of ink ahead of the actual progress marker.
+  // not contribute a row of ink through a chapter gap.
   await seek(page, 4500);
   const untouched = await page.locator(progressSelector).evaluate((line) => {
     const bounds = line.getBoundingClientRect();
     const svg = line.ownerSVGElement;
-    const point = new DOMPoint(svg.viewBox.baseVal.width - 4, 0).matrixTransform(svg.getScreenCTM());
-    const top = svg.querySelector('path[class^="d2-progress-"]').getBoundingClientRect().top;
-    return { x: Math.floor(point.x), top: Math.floor(top), bottom: Math.floor(bounds.bottom) };
+    const point = new DOMPoint(Math.round(svg.viewBox.baseVal.width * 0.8), 0).matrixTransform(svg.getScreenCTM());
+    return { x: Math.floor(point.x), top: Math.floor(bounds.top) - 2, bottom: Math.ceil(bounds.bottom) };
   });
   const strip = PNG.sync.read(await page.screenshot());
-  for (let y = untouched.top; y < untouched.bottom; y++) {
+  for (let y = untouched.top; y < Math.min(strip.height, untouched.bottom); y++) {
     const off = 4 * (y * strip.width + untouched.x);
-    assert.equal(strip.data.toString("hex", off, off + 3), "e4d0df", `ink ahead of the marker at row ${y}`);
+    assert.equal(strip.data.toString("hex", off, off + 3), pictures[2].data.toString("hex", off, off + 3), `ink inside a clear chapter gap at row ${y}`);
   }
 
   async function accessibleBoard(board) {
@@ -562,7 +564,7 @@ async function checkLayerRoute(page) {
   await accessibleBoard(3);
   assert.equal(await footerColor(page), "e3ebf2", "reduced motion immediately opens the transparent board");
   assert.equal(await footerColor(page, "line"), "e3ebf2", "reduced motion hides the line over the host");
-  assert.equal(await footerColor(page, "tick", 0.6), "e3ebf2", "reduced motion hides ticks over the host");
+  assert.equal(await footerColor(page, "bar", 0.9), "e3ebf2", "reduced motion hides the track over the host");
   await settledCamera(3);
   await page.getByRole("link", { name: "Back to overview" }).press("Enter");
   await accessibleBoard(0);

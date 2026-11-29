@@ -32,17 +32,29 @@ func progressRenderOpts() d2svg.RenderOpts {
 func checkProgressStrip(t *testing.T, frame image.Image, extent, height int, centers ...int) {
 	t.Helper()
 	bounds := frame.Bounds()
-	width, rise := d2animate.ProgressTickSize(height)
-	for y := max(bounds.Min.Y, bounds.Max.Y-height-rise-1); y < bounds.Max.Y; y++ {
+	lineY := bounds.Max.Y - height
+	footer := color.RGBAModel.Convert(frame.At(bounds.Min.X, lineY-1)).(color.RGBA)
+	track := progressTrack(footer)
+	var gaps []image.Rectangle
+	for _, center := range centers {
+		gaps = appendBoardGap(gaps, bounds, height, center)
+	}
+	for y := lineY - 1; y < bounds.Max.Y; y++ {
 		for x := bounds.Min.X; x < bounds.Max.X; x++ {
-			got := color.RGBAModel.Convert(frame.At(x, y)) == testProgressInk
-			want := y >= bounds.Max.Y-height && x < bounds.Min.X+extent
-			for _, center := range centers {
-				left := bounds.Min.X + center - width/2
-				want = want || y >= bounds.Max.Y-height-rise && x >= left && x < left+width
+			want := footer
+			if y >= lineY {
+				want = track
+				if x < bounds.Min.X+extent {
+					want = testProgressInk
+				}
+				for _, gap := range gaps {
+					if image.Pt(x, y).In(gap) {
+						want = footer
+					}
+				}
 			}
-			if got != want {
-				t.Fatalf("pixel (%d,%d) on %v is %v; want a %dx%d line with ticks at %v", x, y, bounds, frame.At(x, y), extent, height, centers)
+			if got := color.RGBAModel.Convert(frame.At(x, y)); got != want {
+				t.Fatalf("pixel (%d,%d) on %v is %v, want %v for a %dx%d line with breaks at %v", x, y, bounds, got, want, extent, height, centers)
 			}
 		}
 	}
@@ -96,12 +108,17 @@ func TestVideoDefaultProgressFollowsCameraMatte(t *testing.T) {
 		bg := color.RGBAModel.Convert(frame.At(0, h-7)).(color.RGBA)
 		ink := color.RGBAModel.Convert(frame.At(0, h-1))
 		want := d2color.InverseContrast(bg)
-		if marker := color.RGBAModel.Convert(frame.At(frame.Bounds().Dx()/2, h-3)); marker != want {
-			t.Fatalf("tick %d: board marker %v over %v, want %v", tick, marker, bg, want)
+		if gap := color.RGBAModel.Convert(frame.At(frame.Bounds().Dx()/2, h-1)); gap != bg {
+			t.Fatalf("tick %d: board break %v, want current footer %v", tick, gap, bg)
+		}
+		if tick < videoFrameCount(1200*time.Millisecond)-1 {
+			if track := color.RGBAModel.Convert(frame.At(frame.Bounds().Dx()-1, h-1)); track != progressTrack(bg) {
+				t.Fatalf("tick %d: unfilled track %v above %v", tick, track, bg)
+			}
 		}
 		if tick == 0 {
-			if ink != bg {
-				t.Fatalf("first tick already painted %v over %v", ink, bg)
+			if ink != progressTrack(bg) {
+				t.Fatalf("first picture track %v over %v", ink, bg)
 			}
 		} else if ink != want {
 			t.Fatalf("at tick %d, ink %v over %v, want %v", tick, ink, bg, want)
@@ -117,7 +134,7 @@ func TestVideoDefaultProgressFollowsCameraMatte(t *testing.T) {
 	}
 }
 
-func TestVideoBoardTicksAcrossTweenAndClipBoundaries(t *testing.T) {
+func TestVideoBoardGapsAcrossTweenAndClipBoundaries(t *testing.T) {
 	root, next := simpleRasterDiagram(), simpleRasterDiagram()
 	next.TweenDurationMS = 500
 	next.TweenFrames = []*d2target.Diagram{simpleRasterDiagram(), simpleRasterDiagram()}
@@ -142,35 +159,36 @@ func TestVideoBoardTicksAcrossTweenAndClipBoundaries(t *testing.T) {
 		canvas := image.Rect(0, 0, tc.width, 48)
 		var want []image.Rectangle
 		for _, center := range tc.centers {
-			want = append(want, image.Rect(center-1, 43, center+1, 48))
+			want = append(want, image.Rect(center-2, 46, center+2, 48))
 		}
-		if got := plan.progressTicks(canvas, 2); !slices.Equal(got, want) {
-			t.Fatalf("duration %v: board ticks %v, want %v", tc.duration, got, want)
+		if got := plan.progressGaps(canvas, 2); !slices.Equal(got, want) {
+			t.Fatalf("duration %v: board gaps %v, want %v", tc.duration, got, want)
 		}
 	}
 	soleBoard, err := planVideo(next, 100, gifLayerOptions{}, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := soleBoard.progressTicks(image.Rect(0, 0, 100, 48), 2); len(got) != 0 {
+	if got := soleBoard.progressGaps(image.Rect(0, 0, 100, 48), 2); len(got) != 0 {
 		t.Fatalf("repeating a single board with an incoming tween drew %v", got)
 	}
 }
 
-func TestVideoBoardTicksMergeDenseRepeats(t *testing.T) {
+func TestVideoBoardGapsMergeDenseRepeats(t *testing.T) {
 	root := simpleRasterDiagram()
 	root.Steps = []*d2target.Diagram{simpleRasterDiagram()}
 	plan, err := planVideo(root, 1, gifLayerOptions{}, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := plan.progressTicks(image.Rect(0, 0, 32, 40), 2)
-	if want := image.Rect(0, 35, 32, 40); len(got) != 1 || got[0] != want {
+	got := plan.progressGaps(image.Rect(0, 0, 32, 40), 2)
+	want := []image.Rectangle{image.Rect(4, 38, 8, 40), image.Rect(12, 38, 16, 40), image.Rect(20, 38, 24, 40)}
+	if !slices.Equal(got, want) {
 		t.Fatalf("3.6 million board entries on a 32-pixel canvas drew %v, want %v", got, want)
 	}
 }
 
-func TestVideoBoardTicksUseFirstDisplayedPose(t *testing.T) {
+func TestVideoBoardGapsUseFirstDisplayedPose(t *testing.T) {
 	root := simpleRasterDiagram()
 	root.Steps = []*d2target.Diagram{simpleRasterDiagram()}
 	for _, tc := range []struct {
@@ -188,10 +206,10 @@ func TestVideoBoardTicksUseFirstDisplayedPose(t *testing.T) {
 		canvas := image.Rect(0, 0, 10*tc.frames, 48)
 		var want []image.Rectangle
 		for _, entry := range tc.entries {
-			want = append(want, image.Rect(10*entry-1, 43, 10*entry+1, 48))
+			want = append(want, image.Rect(10*entry-2, 46, 10*entry+2, 48))
 		}
-		if got := plan.progressTicks(canvas, 2); !slices.Equal(got, want) {
-			t.Fatalf("duration %v: displayed ticks %v, want %v", tc.duration, got, want)
+		if got := plan.progressGaps(canvas, 2); !slices.Equal(got, want) {
+			t.Fatalf("duration %v: displayed gaps %v, want %v", tc.duration, got, want)
 		}
 	}
 	// For a one-pass export the renderer reserves the last frame for an
@@ -202,8 +220,8 @@ func TestVideoBoardTicksUseFirstDisplayedPose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := plan.progressTicks(image.Rect(0, 0, 70, 48), 2)
-	if !plan.finishOnLast || plan.frames != 7 || len(got) != 1 || got[0] != image.Rect(59, 43, 61, 48) {
+	got := plan.progressGaps(image.Rect(0, 0, 70, 48), 2)
+	if !plan.finishOnLast || plan.frames != 7 || len(got) != 1 || got[0] != image.Rect(58, 46, 62, 48) {
 		t.Fatalf("finishOnLast=%t, %d frames, ticks %v; want one tick on frame 6 of 7", plan.finishOnLast, plan.frames, got)
 	}
 }
@@ -212,9 +230,12 @@ func TestVideoProgressCancellationRestoresBorrowedCanvas(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	frame := image.NewRGBA(image.Rect(3, 7, 51, 11))
+	for i := 3; i < len(frame.Pix); i += 4 {
+		frame.Pix[i] = 255
+	}
 	original := bytes.Clone(frame.Pix)
 	p := &videoProgressOverlay{ink: func(color.RGBA) color.RGBA { return testProgressInk }, steps: frame.Rect.Dx(), height: 2}
-	p.ticks = appendProgressTick(nil, frame.Rect, 2, 24)
+	p.gaps = appendBoardGap(nil, frame.Rect, 2, 24)
 	calls := 0
 	err := p.emit(ctx, frame, color.RGBA{A: 255}, 5, 50, 60, func(im image.Image, _ int) error {
 		checkProgressStrip(t, im, 4, 2, 24)
@@ -389,6 +410,10 @@ func TestGIFProgressColorIndependentOfBoardPalette(t *testing.T) {
 		}
 		want := testProgressInk
 		if enabled {
+			first := animation.Image[0]
+			if got := color.RGBAModel.Convert(first.At(24, first.Rect.Max.Y-1)); got != (color.RGBA{194, 194, 194, 255}) {
+				t.Fatalf("custom lime fill changed the unfilled track to %v, want #C2C2C2", got)
+			}
 			want = color.RGBA{G: 255, A: 255}
 		}
 		if got := color.RGBAModel.Convert(last.At(24, last.Rect.Max.Y-1)); got != want {
@@ -441,13 +466,12 @@ func TestGIFProgressFooterPreservesBoardPlacementAndMatte(t *testing.T) {
 			if multi && board != 0 {
 				bg = color.RGBA{0x23, 0x1f, 0x40, 255}
 			}
+			if multi && color.RGBAModel.Convert(frame.At(frame.Rect.Dx()/2, frame.Rect.Max.Y-1)) != bg {
+				t.Fatal("board break did not expose the current footer")
+			}
 			for y := 0; y < original.Config.Height+8; y++ {
 				for x := 0; x < frame.Rect.Dx(); x++ {
 					want := bg
-					center := original.Config.Width / 2
-					if multi && y >= original.Config.Height+8-3 && (x == center-1 || x == center) {
-						want = testProgressInk
-					}
 					if y < original.Config.Height && color.RGBAModel.Convert(original.Image[board].At(x, y)) == red {
 						want = red
 					}
@@ -480,8 +504,13 @@ layers: {inner: {style.fill: "#304050"; b}}`
 	var atStart, atEnd, blended bool
 	for i, im := range clip.Image {
 		got := color.RGBAModel.Convert(im.At(0, im.Rect.Max.Y-7)).(color.RGBA)
-		if marker := color.RGBAModel.Convert(im.At(im.Rect.Dx()/2, im.Rect.Max.Y-3)); marker != d2color.InverseContrast(got) {
-			t.Fatalf("GIF frame %d has board marker %v over %v", i, marker, got)
+		if gap := color.RGBAModel.Convert(im.At(im.Rect.Dx()/2, im.Rect.Max.Y-1)); gap != got {
+			t.Fatalf("GIF frame %d has board break %v over %v", i, gap, got)
+		}
+		if i < len(clip.Image)-1 {
+			if track := color.RGBAModel.Convert(im.At(im.Rect.Dx()-1, im.Rect.Max.Y-1)); track != progressTrack(got) {
+				t.Fatalf("GIF frame %d has unfilled track %v above %v", i, track, got)
+			}
 		}
 		if i > 0 {
 			want := color.RGBA{255 - got.R, 255 - got.G, 255 - got.B, 255}
@@ -584,19 +613,62 @@ func TestGIFProgressReservesAccentOnFullGrayscalePalette(t *testing.T) {
 	for i := range palette {
 		palette[i] = color.Gray{Y: uint8(i)}
 	}
+	palette[194] = palette[193] // Neither the neutral track nor the custom fill is in the palette.
 	im := image.NewPaletted(image.Rect(0, 0, 256, 7), palette)
 	for i := range im.Pix {
 		im.Pix[i] = uint8(i)
 	}
 	p := gifProgressOverlay{ink: func(color.RGBA) color.RGBA { return testProgressInk }}
 	white := color.RGBA{255, 255, 255, 255}
-	p.start(gifRenderSummary{maxWidth: 256, maxHeight: 7, footerHeight: 10, delays: []int{3}, mattes: []rasterMattes{{board: white, footer: white}}}, nil)
+	matte := rasterMattes{board: white, footer: white}
+	p.start(gifRenderSummary{maxWidth: 256, maxHeight: 7, footerHeight: 10, delays: []int{3, 3, 3}, mattes: []rasterMattes{matte, matte, matte}}, nil)
 	im = p.extendSingleBoard(im)
-	if err := p.paint(t.Context(), im); err != nil {
-		t.Fatal(err)
+	for _, width := range []int{0, 85, 256} {
+		if err := p.paint(t.Context(), im); err != nil {
+			t.Fatal(err)
+		}
+		checkProgressStrip(t, im, width, 2)
 	}
-	checkProgressStrip(t, im, 256, 2)
 	if got := color.RGBAModel.Convert(im.At(255, 0)); got != (color.RGBA{255, 255, 255, 255}) {
 		t.Fatalf("white canvas slot changed to %v", got)
+	}
+}
+
+func TestGIFGlobalPaletteReservesOnlyUnusedInk(t *testing.T) {
+	for _, unused := range []bool{false, true} {
+		palette := make(color.Palette, 256)
+		for i := range palette {
+			palette[i] = color.Gray{Y: uint8(i)}
+		}
+		source := image.NewPaletted(image.Rect(0, 0, 256, 1), palette)
+		for i := range source.Pix {
+			source.Pix[i] = uint8(i)
+		}
+		if unused {
+			source.Pix[12] = 13
+		}
+		white := color.RGBA{255, 255, 255, 255}
+		matte := rasterMattes{board: white, footer: white}
+		p := gifProgressOverlay{ink: func(color.RGBA) color.RGBA { return testProgressInk }}
+		p.start(gifRenderSummary{maxWidth: 256, maxHeight: 1, footerHeight: 9, delays: []int{10, 10}, mattes: []rasterMattes{matte, matte}}, nil)
+		frame := p.extendSingleBoard(source)
+		if err := p.paint(t.Context(), frame); err != nil {
+			t.Fatal(err)
+		}
+		for x, original := range source.Pix {
+			if got := color.GrayModel.Convert(frame.At(x, 0)); got != (color.Gray{Y: original}) {
+				t.Fatalf("first picture changed artwork at %d from gray %d to %v", x, original, got)
+			}
+		}
+		if reserved := frame.Palette.Index(testProgressInk); (frame.Palette[reserved] == testProgressInk) != unused {
+			t.Fatalf("global palette should reserve the fill exactly when an unused slot exists (unused=%t)", unused)
+		}
+		initial := slices.Clone(frame.Palette)
+		if err := p.paint(t.Context(), frame); err != nil {
+			t.Fatal(err)
+		}
+		if unused && !slices.Equal(initial, frame.Palette) {
+			t.Fatal("visible fill forced the held picture to emit a local palette")
+		}
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"iter"
+	"sort"
 
 	"github.com/d2lang/d2/d2renderers/d2animate"
 	"github.com/d2lang/d2/d2renderers/d2svg"
@@ -36,20 +38,40 @@ func animationProgressWidth(width, elapsed, total int, last bool) int {
 	return int(int64(width) * int64(elapsed) / int64(total))
 }
 
-// Boundaries arrive in playback order. Merge overlapping marks so even a
-// densely repeated tour paints at most one row's worth of pixels per pose.
-func appendProgressTick(ticks []image.Rectangle, canvas image.Rectangle, lineHeight, center int) []image.Rectangle {
-	if canvas.Dx() < 2 {
-		return ticks
+func progressTrack(footer color.RGBA) color.RGBA {
+	return blendVideoMatte(footer, d2color.InverseContrast(footer), d2animate.ProgressTrackOpacity)
+}
+
+func appendBoardGap(gaps []image.Rectangle, canvas image.Rectangle, lineHeight, center int) []image.Rectangle {
+	previousEnd := 0
+	if len(gaps) != 0 {
+		previousEnd = gaps[len(gaps)-1].Max.X - canvas.Min.X
 	}
-	width, rise := d2animate.ProgressTickSize(lineHeight)
-	left := canvas.Min.X + center - width/2
-	tick := image.Rect(left, canvas.Max.Y-lineHeight-rise, left+width, canvas.Max.Y).Intersect(canvas)
-	if n := len(ticks); n > 0 && ticks[n-1].Max.X >= tick.Min.X {
-		ticks[n-1] = ticks[n-1].Union(tick)
-		return ticks
+	left, right, ok := d2animate.ProgressBoardGap(center, canvas.Dx(), lineHeight, previousEnd)
+	if !ok {
+		return gaps
 	}
-	return append(ticks, tick)
+	return append(gaps, image.Rect(canvas.Min.X+left, canvas.Max.Y-lineHeight, canvas.Min.X+right, canvas.Max.Y))
+}
+
+// Spans leave the footer exposed at board changes. A held picture only needs
+// the newly advanced columns, even when there are many gaps elsewhere.
+func progressSpans(strip image.Rectangle, gaps []image.Rectangle) iter.Seq[image.Rectangle] {
+	return func(yield func(image.Rectangle) bool) {
+		first := sort.Search(len(gaps), func(i int) bool { return gaps[i].Max.X > strip.Min.X })
+		for _, gap := range gaps[first:] {
+			if gap.Min.X >= strip.Max.X {
+				break
+			}
+			if gap.Min.X > strip.Min.X && !yield(image.Rect(strip.Min.X, strip.Min.Y, gap.Min.X, strip.Max.Y)) {
+				return
+			}
+			strip.Min.X = max(strip.Min.X, gap.Max.X)
+		}
+		if !strip.Empty() {
+			yield(strip)
+		}
+	}
 }
 
 // Static poses need a new picture only when the line reaches another
@@ -68,7 +90,7 @@ func videoProgressRun(tick, total, steps int) int {
 type videoProgressOverlay struct {
 	ink    rasterProgressInk
 	strip  *image.RGBA
-	ticks  []image.Rectangle
+	gaps   []image.Rectangle
 	steps  int
 	height int
 }
@@ -80,18 +102,17 @@ func (p *videoProgressOverlay) emit(ctx context.Context, frame draw.Image, foote
 	bounds := frame.Bounds()
 	strip := bounds
 	strip.Min.Y = strip.Max.Y - p.height
-	lineY := strip.Min.Y
-	if len(p.ticks) > 0 {
-		strip.Min.Y = p.ticks[0].Min.Y
-	}
 	if p.strip == nil {
 		p.strip = image.NewRGBA(strip)
 	}
 	draw.Draw(p.strip, strip, frame, strip.Min, draw.Src)
 	defer draw.Draw(frame, strip, p.strip, strip.Min, draw.Src)
 	paint := image.NewUniform(p.ink(footer))
-	for _, marker := range p.ticks {
-		draw.Draw(frame, marker, paint, image.Point{}, draw.Src)
+	track := image.NewUniform(progressTrack(footer))
+	remaining := strip
+	remaining.Min.X += animationProgressWidth(bounds.Dx(), start, total, start == total-1)
+	for span := range progressSpans(remaining, p.gaps) {
+		draw.Draw(frame, span, track, image.Point{}, draw.Src)
 	}
 	left := strip.Min.X
 	for tick, stop := start, start+repeats; tick < stop; {
@@ -101,7 +122,9 @@ func (p *videoProgressOverlay) emit(ctx context.Context, frame draw.Image, foote
 		extent := animationProgressWidth(bounds.Dx(), tick, total, tick == total-1)
 		run := videoProgressRun(tick, total, p.steps)
 		right := bounds.Min.X + extent
-		draw.Draw(frame, image.Rect(left, lineY, right, strip.Max.Y), paint, image.Point{}, draw.Src)
+		for span := range progressSpans(image.Rect(left, strip.Min.Y, right, strip.Max.Y), p.gaps) {
+			draw.Draw(frame, span, paint, image.Point{}, draw.Src)
+		}
 		left = right
 		run = min(run, stop-tick)
 		if err := emit(frame, run); err != nil {

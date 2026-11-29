@@ -2,6 +2,10 @@ package d2animate
 
 import "math"
 
+// ProgressTrackOpacity is the fraction of the automatic progress color shown
+// in the unplayed part of the bar.
+const ProgressTrackOpacity = 0.24
+
 // ProgressTickX places a board boundary on the output clock. An internal
 // boundary stays inside the canvas even if its time rounds to an edge.
 func ProgressTickX(elapsed, total int64, width int) int {
@@ -18,11 +22,14 @@ func ProgressTickX(elapsed, total int64, width int) int {
 	return max(1, int(x))
 }
 
-// ProgressTickSize returns the marker width and how far it rises above the
-// fill. Its tip remains visible after the fill reaches that board.
-func ProgressTickSize(lineHeight int) (width, rise int) {
-	if lineHeight <= 0 {
-		return 0, 0
+// ProgressBoardGap returns a cut at a board boundary. Leave at least one
+// gap-width of track between cuts and at the ends so a densely repeated tour
+// can still show how much time has elapsed. Coordinates are relative to the bar.
+func ProgressBoardGap(center, width, lineHeight, previousEnd int) (left, right int, ok bool) {
+	gap := min(lineHeight, 4) + 2
+	left = center - gap/2
+	if lineHeight <= 0 || left-previousEnd < gap || width-left < 2*gap {
+		return 0, 0, false
 	}
-	return 1 + min(lineHeight, ProgressHeight)/2, min(4, max(3, lineHeight))
+	return left, left + gap, true
 }
