@@ -112,14 +112,14 @@ app.consumer -> app.producer: Acknowledge
 `,
 		},
 		{
-			name: "nested_and_legacy",
+			name: "nested_sequences",
 			script: `direction: right
-legacy: {shape: sequence_diagram; a -> b: Legacy}
+first: {shape: sequence-diagram; a -> b: First}
 modern: {
   shape: sequence-diagram {mirrored: true}
   group: {shape: edge-group; x -> y: V2}
 }
-legacy -> modern
+first -> modern
 `,
 		},
 		{

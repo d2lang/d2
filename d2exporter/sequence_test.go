@@ -34,7 +34,7 @@ system.api.work -> "client.app": Done
 	for _, nested := range []bool{false, true} {
 		source, prefix := timeline, ""
 		if nested {
-			source = "modern: {\n" + timeline + "\n}\nlegacy: {shape: sequence_diagram; a -> b: Legacy}\nother -> modern: Outside"
+			source = "modern: {\n" + timeline + "\n}\nplain: {a -> b: Ordinary}\nother -> modern: Outside"
 			prefix = "modern."
 		}
 		d, err := compile(context.Background(), source)
@@ -52,7 +52,7 @@ system.api.work -> "client.app": Done
 		}
 		if nested {
 			require.Equal(t, "container", roles["modern"])
-			require.Empty(t, roles["legacy.a"])
+			require.Empty(t, roles["plain.a"])
 			require.Empty(t, roles["other"])
 		}
 		var segments int
@@ -60,12 +60,12 @@ system.api.work -> "client.app": Done
 			switch edge.Label {
 			case "Start", "Done":
 				require.Equal(t, "message", edge.SequenceRole, edge.ID)
-			case "Outside", "Legacy":
+			case "Outside", "Ordinary":
 				require.Empty(t, edge.SequenceRole)
 			default:
 				if edge.SequenceRole == "" {
 					continue
-				} // v1 lifelines carry no v2 roles.
+				}
 				require.Equal(t, "lifeline", edge.SequenceRole, edge.ID)
 				if edge.Src == prefix+"system.api" {
 					segments++

@@ -14,13 +14,14 @@
   "shapes": [
     {
       "id": "foo",
-      "type": "sequence_diagram",
+      "type": "rectangle",
+      "sequenceRole": "container",
       "pos": {
         "x": 0,
         "y": 0
       },
-      "width": 274,
-      "height": 306,
+      "width": 308,
+      "height": 270,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 0,
@@ -57,9 +58,10 @@
     {
       "id": "foo.a",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 12,
-        "y": 88
+        "x": 24,
+        "y": 84
       },
       "width": 100,
       "height": 66,
@@ -93,15 +95,16 @@
       "labelWidth": 7,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "foo.b",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 162,
-        "y": 88
+        "x": 184,
+        "y": 84
       },
       "width": 100,
       "height": 66,
@@ -135,18 +138,19 @@
       "labelWidth": 8,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "foobar",
-      "type": "sequence_diagram",
+      "type": "rectangle",
+      "sequenceRole": "container",
       "pos": {
-        "x": 0,
-        "y": 456
+        "x": 458,
+        "y": 0
       },
-      "width": 274,
-      "height": 306,
+      "width": 308,
+      "height": 270,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 0,
@@ -183,9 +187,10 @@
     {
       "id": "foobar.c",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 12,
-        "y": 544
+        "x": 482,
+        "y": 84
       },
       "width": 100,
       "height": 66,
@@ -219,15 +224,16 @@
       "labelWidth": 7,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "foobar.d",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 162,
-        "y": 544
+        "x": 642,
+        "y": 84
       },
       "width": 100,
       "height": 66,
@@ -261,13 +267,14 @@
       "labelWidth": 8,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     }
   ],
   "connections": [
     {
       "id": "foo.(a -> b)[0]",
+      "sequenceRole": "message",
       "src": "foo.a",
       "srcArrow": "none",
       "dst": "foo.b",
@@ -287,26 +294,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 224
+          "x": 74,
+          "y": 198
         },
         {
-          "x": 212,
-          "y": 224
+          "x": 234,
+          "y": 198
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "foobar.(c -> d)[0]",
+      "sequenceRole": "message",
       "src": "foobar.c",
       "srcArrow": "none",
       "dst": "foobar.d",
@@ -326,23 +334,23 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 680
+          "x": 532,
+          "y": 198
         },
         {
-          "x": 212,
-          "y": 680
+          "x": 692,
+          "y": 198
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(foo -> foobar)[0]",
@@ -370,12 +378,12 @@
       "link": "",
       "route": [
         {
-          "x": 137,
-          "y": 306
+          "x": 308,
+          "y": 135
         },
         {
-          "x": 137,
-          "y": 456
+          "x": 458,
+          "y": 135
         }
       ],
       "animated": false,
@@ -385,6 +393,7 @@
     },
     {
       "id": "(foo.a -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "foo.a",
       "srcArrow": "none",
       "dst": "a-lifeline-end-2251863791",
@@ -409,21 +418,22 @@
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 154
+          "x": 74,
+          "y": 150
         },
         {
-          "x": 62,
-          "y": 294
+          "x": 74,
+          "y": 246
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(foo.b -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "foo.b",
       "srcArrow": "none",
       "dst": "b-lifeline-end-668380428",
@@ -448,21 +458,22 @@
       "link": "",
       "route": [
         {
-          "x": 212,
-          "y": 154
+          "x": 234,
+          "y": 150
         },
         {
-          "x": 212,
-          "y": 294
+          "x": 234,
+          "y": 246
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(foobar.c -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "foobar.c",
       "srcArrow": "none",
       "dst": "c-lifeline-end-955173837",
@@ -487,21 +498,22 @@
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 610
+          "x": 532,
+          "y": 150
         },
         {
-          "x": 62,
-          "y": 750
+          "x": 532,
+          "y": 246
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(foobar.d -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "foobar.d",
       "srcArrow": "none",
       "dst": "d-lifeline-end-2106864010",
@@ -526,18 +538,18 @@
       "link": "",
       "route": [
         {
-          "x": 212,
-          "y": 610
+          "x": 692,
+          "y": 150
         },
         {
-          "x": 212,
-          "y": 750
+          "x": 692,
+          "y": 246
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {

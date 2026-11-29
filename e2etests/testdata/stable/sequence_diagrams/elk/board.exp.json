@@ -16,7 +16,7 @@
       "id": "a_shape",
       "type": "oval",
       "pos": {
-        "x": 1477,
+        "x": 1657,
         "y": 12
       },
       "width": 131,
@@ -56,13 +56,14 @@
     },
     {
       "id": "a_sequence",
-      "type": "sequence_diagram",
+      "type": "rectangle",
+      "sequenceRole": "container",
       "pos": {
         "x": 12,
         "y": 275
       },
-      "width": 974,
-      "height": 1376,
+      "width": 1094,
+      "height": 1406,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 0,
@@ -99,9 +100,10 @@
     {
       "id": "a_sequence.scorer",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 24,
-        "y": 363
+        "x": 36,
+        "y": 359
       },
       "width": 100,
       "height": 66,
@@ -135,18 +137,19 @@
       "labelWidth": 43,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "a_sequence.scorer.t",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 68,
-        "y": 499
+        "x": 80,
+        "y": 500
       },
       "width": 12,
-      "height": 1080,
+      "height": 1101,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -174,17 +177,18 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 6,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 3
     },
     {
       "id": "a_sequence.itemResponse",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 164,
-        "y": 363
+        "x": 196,
+        "y": 359
       },
       "width": 140,
       "height": 66,
@@ -218,18 +222,19 @@
       "labelWidth": 95,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "a_sequence.itemResponse.t",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 228,
-        "y": 499
+        "x": 260,
+        "y": 500
       },
       "width": 12,
-      "height": 110,
+      "height": 99,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -257,17 +262,18 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 6,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 3
     },
     {
       "id": "a_sequence.item",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 334,
-        "y": 363
+        "x": 396,
+        "y": 359
       },
       "width": 100,
       "height": 66,
@@ -301,18 +307,19 @@
       "labelWidth": 30,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "a_sequence.item.t1",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 378,
-        "y": 679
+        "x": 440,
+        "y": 674
       },
       "width": 12,
-      "height": 110,
+      "height": 99,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -340,17 +347,18 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 14,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 3
     },
     {
       "id": "a_sequence.essayRubric",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 474,
-        "y": 363
+        "x": 556,
+        "y": 359
       },
       "width": 126,
       "height": 66,
@@ -384,18 +392,19 @@
       "labelWidth": 81,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "a_sequence.essayRubric.t",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 531,
-        "y": 859
+        "x": 613,
+        "y": 848
       },
       "width": 12,
-      "height": 270,
+      "height": 258,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -423,20 +432,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 6,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 3
     },
     {
       "id": "a_sequence.essayRubric.t.c",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 527,
-        "y": 939
+        "x": 619,
+        "y": 908
       },
-      "width": 20,
-      "height": 100,
+      "width": 12,
+      "height": 111,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -464,17 +474,18 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 7,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 4
     },
     {
       "id": "a_sequence.concept",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 697,
-        "y": 363
+        "x": 785,
+        "y": 359
       },
       "width": 100,
       "height": 66,
@@ -508,18 +519,19 @@
       "labelWidth": 55,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "a_sequence.concept.t",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 741,
-        "y": 1019
+        "x": 829,
+        "y": 995
       },
       "width": 12,
-      "height": 30,
+      "height": 32,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -547,17 +559,18 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 6,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 3
     },
     {
       "id": "a_sequence.itemOutcome",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 837,
-        "y": 363
+        "x": 945,
+        "y": 359
       },
       "width": 137,
       "height": 66,
@@ -591,18 +604,19 @@
       "labelWidth": 92,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "a_sequence.itemOutcome.t1",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 899,
-        "y": 1199
+        "x": 1007,
+        "y": 1181
       },
       "width": 12,
-      "height": 30,
+      "height": 32,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -630,20 +644,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 14,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 3
     },
     {
       "id": "a_sequence.item.t2",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 378,
-        "y": 1289
+        "x": 440,
+        "y": 1280
       },
       "width": 12,
-      "height": 30,
+      "height": 32,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -671,20 +686,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 14,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 3
     },
     {
       "id": "a_sequence.item.t3",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 378,
+        "x": 440,
         "y": 1379
       },
       "width": 12,
-      "height": 30,
+      "height": 32,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -712,20 +728,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 14,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 3
     },
     {
       "id": "a_sequence.itemOutcome.t2",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 899,
-        "y": 1469
+        "x": 1007,
+        "y": 1478
       },
       "width": 12,
-      "height": 30,
+      "height": 32,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -753,20 +770,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 14,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 3
     },
     {
       "id": "a_sequence.itemOutcome.t3",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 899,
-        "y": 1559
+        "x": 1007,
+        "y": 1577
       },
       "width": 12,
-      "height": 30,
+      "height": 32,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -794,20 +812,20 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 14,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 3
     },
     {
       "id": "another",
       "type": "rectangle",
       "pos": {
-        "x": 1006,
+        "x": 1126,
         "y": 228
       },
-      "width": 1074,
-      "height": 1471,
+      "width": 1194,
+      "height": 1501,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -843,13 +861,14 @@
     },
     {
       "id": "another.sequence",
-      "type": "sequence_diagram",
+      "type": "rectangle",
+      "sequenceRole": "container",
       "pos": {
-        "x": 1056,
+        "x": 1176,
         "y": 278
       },
-      "width": 974,
-      "height": 1371,
+      "width": 1094,
+      "height": 1401,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 0,
@@ -886,9 +905,10 @@
     {
       "id": "another.sequence.scorer",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 1068,
-        "y": 361
+        "x": 1200,
+        "y": 357
       },
       "width": 100,
       "height": 66,
@@ -922,18 +942,19 @@
       "labelWidth": 43,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 3
     },
     {
       "id": "another.sequence.scorer.t",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1112,
-        "y": 497
+        "x": 1244,
+        "y": 498
       },
       "width": 12,
-      "height": 1080,
+      "height": 1101,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -961,17 +982,18 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 6,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 4
     },
     {
       "id": "another.sequence.itemResponse",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 1208,
-        "y": 361
+        "x": 1360,
+        "y": 357
       },
       "width": 140,
       "height": 66,
@@ -1005,18 +1027,19 @@
       "labelWidth": 95,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 3
     },
     {
       "id": "another.sequence.itemResponse.t",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1272,
-        "y": 497
+        "x": 1424,
+        "y": 498
       },
       "width": 12,
-      "height": 110,
+      "height": 99,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -1044,17 +1067,18 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 6,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 4
     },
     {
       "id": "another.sequence.item",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 1378,
-        "y": 361
+        "x": 1560,
+        "y": 357
       },
       "width": 100,
       "height": 66,
@@ -1088,18 +1112,19 @@
       "labelWidth": 30,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 3
     },
     {
       "id": "another.sequence.item.t1",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1422,
-        "y": 677
+        "x": 1604,
+        "y": 672
       },
       "width": 12,
-      "height": 110,
+      "height": 99,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -1127,17 +1152,18 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 14,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 4
     },
     {
       "id": "another.sequence.essayRubric",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 1518,
-        "y": 361
+        "x": 1720,
+        "y": 357
       },
       "width": 126,
       "height": 66,
@@ -1171,18 +1197,19 @@
       "labelWidth": 81,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 3
     },
     {
       "id": "another.sequence.essayRubric.t",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1575,
-        "y": 857
+        "x": 1777,
+        "y": 846
       },
       "width": 12,
-      "height": 270,
+      "height": 258,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -1210,20 +1237,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 6,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 4
     },
     {
       "id": "another.sequence.essayRubric.t.c",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1571,
-        "y": 937
+        "x": 1783,
+        "y": 906
       },
-      "width": 20,
-      "height": 100,
+      "width": 12,
+      "height": 111,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -1251,17 +1279,18 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 7,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 5
     },
     {
       "id": "another.sequence.concept",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 1741,
-        "y": 361
+        "x": 1949,
+        "y": 357
       },
       "width": 100,
       "height": 66,
@@ -1295,18 +1324,19 @@
       "labelWidth": 55,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 3
     },
     {
       "id": "another.sequence.concept.t",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1785,
-        "y": 1017
+        "x": 1993,
+        "y": 993
       },
       "width": 12,
-      "height": 30,
+      "height": 32,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -1334,17 +1364,18 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 6,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 4
     },
     {
       "id": "another.sequence.itemOutcome",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 1881,
-        "y": 361
+        "x": 2109,
+        "y": 357
       },
       "width": 137,
       "height": 66,
@@ -1378,18 +1409,19 @@
       "labelWidth": 92,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 3
     },
     {
       "id": "another.sequence.itemOutcome.t1",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1943,
-        "y": 1197
+        "x": 2171,
+        "y": 1179
       },
       "width": 12,
-      "height": 30,
+      "height": 32,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -1417,20 +1449,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 14,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 4
     },
     {
       "id": "another.sequence.item.t2",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1422,
-        "y": 1287
+        "x": 1604,
+        "y": 1278
       },
       "width": 12,
-      "height": 30,
+      "height": 32,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -1458,20 +1491,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 14,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 4
     },
     {
       "id": "another.sequence.item.t3",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1422,
+        "x": 1604,
         "y": 1377
       },
       "width": 12,
-      "height": 30,
+      "height": 32,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -1499,20 +1533,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 14,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 4
     },
     {
       "id": "another.sequence.itemOutcome.t2",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1943,
-        "y": 1467
+        "x": 2171,
+        "y": 1476
       },
       "width": 12,
-      "height": 30,
+      "height": 32,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -1540,20 +1575,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 14,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 4
     },
     {
       "id": "another.sequence.itemOutcome.t3",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1943,
-        "y": 1557
+        "x": 2171,
+        "y": 1575
       },
       "width": 12,
-      "height": 30,
+      "height": 32,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -1581,17 +1617,17 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 14,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 4
     },
     {
       "id": "sequence",
       "type": "rectangle",
       "pos": {
-        "x": 443,
-        "y": 1789
+        "x": 503,
+        "y": 1819
       },
       "width": 112,
       "height": 66,
@@ -1632,11 +1668,11 @@
       "id": "finally",
       "type": "queue",
       "pos": {
-        "x": 1309,
-        "y": 1789
+        "x": 1461,
+        "y": 1819
       },
-      "width": 1034,
-      "height": 891,
+      "width": 1151,
+      "height": 1093,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -1672,13 +1708,14 @@
     },
     {
       "id": "finally.sequence",
-      "type": "sequence_diagram",
+      "type": "rectangle",
+      "sequenceRole": "container",
       "pos": {
-        "x": 1359,
-        "y": 1839
+        "x": 1511,
+        "y": 1869
       },
-      "width": 934,
-      "height": 791,
+      "width": 1051,
+      "height": 993,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 0,
@@ -1715,9 +1752,10 @@
     {
       "id": "finally.sequence.scorer",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 1371,
-        "y": 1922
+        "x": 1535,
+        "y": 1948
       },
       "width": 100,
       "height": 66,
@@ -1751,15 +1789,16 @@
       "labelWidth": 43,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 3
     },
     {
       "id": "finally.sequence.concept",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 1521,
-        "y": 1922
+        "x": 1695,
+        "y": 1948
       },
       "width": 100,
       "height": 66,
@@ -1793,15 +1832,16 @@
       "labelWidth": 55,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 3
     },
     {
       "id": "finally.sequence.essayRubric",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 1661,
-        "y": 1922
+        "x": 1855,
+        "y": 1948
       },
       "width": 126,
       "height": 66,
@@ -1835,15 +1875,16 @@
       "labelWidth": 81,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 3
     },
     {
       "id": "finally.sequence.item",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 1824,
-        "y": 1922
+        "x": 2041,
+        "y": 1948
       },
       "width": 100,
       "height": 66,
@@ -1877,15 +1918,16 @@
       "labelWidth": 30,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 3
     },
     {
       "id": "finally.sequence.itemOutcome",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 1964,
-        "y": 1922
+        "x": 2201,
+        "y": 1948
       },
       "width": 137,
       "height": 66,
@@ -1919,15 +1961,16 @@
       "labelWidth": 92,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 3
     },
     {
       "id": "finally.sequence.itemResponse",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 2141,
-        "y": 1922
+        "x": 2398,
+        "y": 1948
       },
       "width": 140,
       "height": 66,
@@ -1961,18 +2004,19 @@
       "labelWidth": 95,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 3
     },
     {
       "id": "finally.sequence.itemResponse.a",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 2205,
-        "y": 2048
+        "x": 2462,
+        "y": 2074
       },
       "width": 12,
-      "height": 30,
+      "height": 32,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -2000,20 +2044,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 7,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 4
     },
     {
       "id": "finally.sequence.item.a",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1868,
-        "y": 2038
+        "x": 2085,
+        "y": 2062
       },
       "width": 12,
-      "height": 380,
+      "height": 540,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -2041,20 +2086,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 7,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 4
     },
     {
       "id": "finally.sequence.item.a.b",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1864,
-        "y": 2048
+        "x": 2091,
+        "y": 2074
       },
-      "width": 20,
-      "height": 90,
+      "width": 12,
+      "height": 120,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -2082,20 +2128,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 8,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 5
     },
     {
       "id": "finally.sequence.essayRubric.a",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1718,
-        "y": 2098
+        "x": 1912,
+        "y": 2146
       },
       "width": 12,
-      "height": 190,
+      "height": 228,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -2123,20 +2170,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 7,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 4
     },
     {
       "id": "finally.sequence.essayRubric.a.b",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1714,
-        "y": 2108
+        "x": 1918,
+        "y": 2158
       },
-      "width": 20,
-      "height": 170,
+      "width": 12,
+      "height": 204,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -2164,20 +2212,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 8,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 5
     },
     {
       "id": "finally.sequence.essayRubric.a.b.c",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1710,
-        "y": 2118
+        "x": 1924,
+        "y": 2170
       },
-      "width": 28,
-      "height": 90,
+      "width": 12,
+      "height": 132,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -2205,20 +2254,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 7,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 6
     },
     {
       "id": "finally.sequence.concept.a",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1565,
-        "y": 2158
+        "x": 1739,
+        "y": 2242
       },
       "width": 12,
-      "height": 220,
+      "height": 288,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -2246,20 +2296,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 7,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 4
     },
     {
       "id": "finally.sequence.concept.a.b",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1561,
-        "y": 2168
+        "x": 1745,
+        "y": 2254
       },
-      "width": 20,
-      "height": 200,
+      "width": 12,
+      "height": 264,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -2287,99 +2338,18 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 8,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 5
     },
     {
       "id": "finally.sequence.concept.a.b.c",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1557,
-        "y": 2178
-      },
-      "width": 28,
-      "height": 180,
-      "opacity": 1,
-      "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
-      "fill": "N6",
-      "stroke": "B1",
-      "animated": false,
-      "shadow": false,
-      "3d": false,
-      "multiple": false,
-      "double-border": false,
-      "tooltip": "",
-      "link": "",
-      "icon": null,
-      "iconPosition": "",
-      "blend": false,
-      "fields": null,
-      "methods": null,
-      "columns": null,
-      "label": "",
-      "fontSize": 16,
-      "fontFamily": "DEFAULT",
-      "language": "",
-      "color": "N1",
-      "italic": false,
-      "bold": false,
-      "underline": false,
-      "labelWidth": 7,
-      "labelHeight": 21,
-      "zIndex": 2,
-      "level": 6
-    },
-    {
-      "id": "finally.sequence.concept.a.b.c.d",
-      "type": "rectangle",
-      "pos": {
-        "x": 1553,
-        "y": 2188
-      },
-      "width": 36,
-      "height": 160,
-      "opacity": 1,
-      "strokeDash": 0,
-      "strokeWidth": 2,
-      "borderRadius": 0,
-      "fill": "N7",
-      "stroke": "B1",
-      "animated": false,
-      "shadow": false,
-      "3d": false,
-      "multiple": false,
-      "double-border": false,
-      "tooltip": "",
-      "link": "",
-      "icon": null,
-      "iconPosition": "",
-      "blend": false,
-      "fields": null,
-      "methods": null,
-      "columns": null,
-      "label": "",
-      "fontSize": 16,
-      "fontFamily": "DEFAULT",
-      "language": "",
-      "color": "N1",
-      "italic": false,
-      "bold": false,
-      "underline": false,
-      "labelWidth": 8,
-      "labelHeight": 21,
-      "zIndex": 2,
-      "level": 7
-    },
-    {
-      "id": "finally.sequence.itemOutcome.a",
-      "type": "rectangle",
-      "pos": {
-        "x": 2027,
-        "y": 2288
+        "x": 1751,
+        "y": 2266
       },
       "width": 12,
       "height": 240,
@@ -2387,6 +2357,90 @@
       "strokeDash": 0,
       "strokeWidth": 2,
       "borderRadius": 0,
+      "fill": "N6",
+      "stroke": "B1",
+      "animated": false,
+      "shadow": false,
+      "3d": false,
+      "multiple": false,
+      "double-border": false,
+      "tooltip": "",
+      "link": "",
+      "icon": null,
+      "iconPosition": "",
+      "blend": false,
+      "fields": null,
+      "methods": null,
+      "columns": null,
+      "label": "",
+      "fontSize": 16,
+      "fontFamily": "DEFAULT",
+      "language": "",
+      "color": "N1",
+      "italic": false,
+      "bold": false,
+      "underline": false,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
+      "level": 6
+    },
+    {
+      "id": "finally.sequence.concept.a.b.c.d",
+      "type": "",
+      "sequenceRole": "span",
+      "pos": {
+        "x": 1757,
+        "y": 2278
+      },
+      "width": 12,
+      "height": 216,
+      "opacity": 1,
+      "strokeDash": 0,
+      "strokeWidth": 2,
+      "borderRadius": 0,
+      "fill": "N7",
+      "stroke": "B1",
+      "animated": false,
+      "shadow": false,
+      "3d": false,
+      "multiple": false,
+      "double-border": false,
+      "tooltip": "",
+      "link": "",
+      "icon": null,
+      "iconPosition": "",
+      "blend": false,
+      "fields": null,
+      "methods": null,
+      "columns": null,
+      "label": "",
+      "fontSize": 16,
+      "fontFamily": "DEFAULT",
+      "language": "",
+      "color": "N1",
+      "italic": false,
+      "bold": false,
+      "underline": false,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
+      "level": 7
+    },
+    {
+      "id": "finally.sequence.itemOutcome.a",
+      "type": "",
+      "sequenceRole": "span",
+      "pos": {
+        "x": 2263,
+        "y": 2422
+      },
+      "width": 12,
+      "height": 288,
+      "opacity": 1,
+      "strokeDash": 0,
+      "strokeWidth": 2,
+      "borderRadius": 0,
       "fill": "B4",
       "stroke": "B1",
       "animated": false,
@@ -2410,20 +2464,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 7,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 4
     },
     {
       "id": "finally.sequence.itemOutcome.a.b",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 2023,
-        "y": 2298
+        "x": 2269,
+        "y": 2434
       },
-      "width": 20,
-      "height": 220,
+      "width": 12,
+      "height": 264,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -2451,20 +2506,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 8,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 5
     },
     {
       "id": "finally.sequence.itemOutcome.a.b.c",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 2019,
-        "y": 2308
+        "x": 2275,
+        "y": 2446
       },
-      "width": 28,
-      "height": 200,
+      "width": 12,
+      "height": 240,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -2492,20 +2548,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 7,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 6
     },
     {
       "id": "finally.sequence.itemOutcome.a.b.c.d",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 2015,
-        "y": 2318
+        "x": 2281,
+        "y": 2458
       },
-      "width": 36,
-      "height": 180,
+      "width": 12,
+      "height": 216,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -2533,20 +2590,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 8,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 7
     },
     {
       "id": "finally.sequence.itemOutcome.a.b.c.d.e",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 2011,
-        "y": 2328
+        "x": 2287,
+        "y": 2470
       },
-      "width": 44,
-      "height": 160,
+      "width": 12,
+      "height": 192,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -2574,20 +2632,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 8,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 8
     },
     {
       "id": "finally.sequence.scorer.abc",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 1415,
-        "y": 2398
+        "x": 1579,
+        "y": 2578
       },
       "width": 12,
-      "height": 30,
+      "height": 32,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -2615,20 +2674,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 24,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 4
     },
     {
       "id": "finally.sequence.itemResponse.c",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 2205,
-        "y": 2538
+        "x": 2462,
+        "y": 2758
       },
       "width": 12,
-      "height": 30,
+      "height": 32,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -2656,15 +2716,16 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 7,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 4
     }
   ],
   "connections": [
     {
       "id": "a_sequence.(scorer.t -> itemResponse.t)[0]",
+      "sequenceRole": "message",
       "src": "a_sequence.scorer.t",
       "srcArrow": "none",
       "dst": "a_sequence.itemResponse.t",
@@ -2684,26 +2745,27 @@
       "underline": false,
       "labelWidth": 60,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 509.5
+          "x": 92,
+          "y": 512.5
         },
         {
-          "x": 228,
-          "y": 509.5
+          "x": 260,
+          "y": 512.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "a_sequence.(scorer.t <- itemResponse.t)[0]",
+      "sequenceRole": "message",
       "src": "a_sequence.scorer.t",
       "srcArrow": "triangle",
       "dst": "a_sequence.itemResponse.t",
@@ -2723,26 +2785,27 @@
       "underline": false,
       "labelWidth": 29,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 599.5
+          "x": 92,
+          "y": 587.5
         },
         {
-          "x": 228,
-          "y": 599.5
+          "x": 260,
+          "y": 587.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "a_sequence.(scorer.t -> item.t1)[0]",
+      "sequenceRole": "message",
       "src": "a_sequence.scorer.t",
       "srcArrow": "none",
       "dst": "a_sequence.item.t1",
@@ -2762,26 +2825,27 @@
       "underline": false,
       "labelWidth": 73,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 689.5
+          "x": 92,
+          "y": 686.5
         },
         {
-          "x": 378,
-          "y": 689.5
+          "x": 440,
+          "y": 686.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "a_sequence.(scorer.t <- item.t1)[0]",
+      "sequenceRole": "message",
       "src": "a_sequence.scorer.t",
       "srcArrow": "triangle",
       "dst": "a_sequence.item.t1",
@@ -2801,26 +2865,27 @@
       "underline": false,
       "labelWidth": 39,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 779.5
+          "x": 92,
+          "y": 761.5
         },
         {
-          "x": 378,
-          "y": 779.5
+          "x": 440,
+          "y": 761.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "a_sequence.(scorer.t -> essayRubric.t)[0]",
+      "sequenceRole": "message",
       "src": "a_sequence.scorer.t",
       "srcArrow": "none",
       "dst": "a_sequence.essayRubric.t",
@@ -2840,26 +2905,27 @@
       "underline": false,
       "labelWidth": 130,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 869.5
+          "x": 92,
+          "y": 860.5
         },
         {
-          "x": 531,
-          "y": 869.5
+          "x": 613,
+          "y": 860.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "a_sequence.(itemResponse -> essayRubric.t.c)[0]",
+      "sequenceRole": "message",
       "src": "a_sequence.itemResponse",
       "srcArrow": "none",
       "dst": "a_sequence.essayRubric.t.c",
@@ -2879,26 +2945,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 234,
-          "y": 949.5
+          "x": 266,
+          "y": 920.5
         },
         {
-          "x": 527,
-          "y": 949.5
+          "x": 619,
+          "y": 920.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "a_sequence.(essayRubric.t.c -> concept.t)[0]",
+      "sequenceRole": "message",
       "src": "a_sequence.essayRubric.t.c",
       "srcArrow": "none",
       "dst": "a_sequence.concept.t",
@@ -2918,26 +2985,27 @@
       "underline": false,
       "labelWidth": 150,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 547,
-          "y": 1029.5
+          "x": 631,
+          "y": 1007.5
         },
         {
-          "x": 741,
-          "y": 1029.5
+          "x": 829,
+          "y": 1007.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "a_sequence.(scorer <- essayRubric.t)[0]",
+      "sequenceRole": "message",
       "src": "a_sequence.scorer",
       "srcArrow": "triangle",
       "dst": "a_sequence.essayRubric.t",
@@ -2957,26 +3025,27 @@
       "underline": false,
       "labelWidth": 37,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 1119.5
+          "x": 86,
+          "y": 1094.5
         },
         {
-          "x": 531,
-          "y": 1119.5
+          "x": 613,
+          "y": 1094.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "a_sequence.(scorer.t <-> itemOutcome.t1)[0]",
+      "sequenceRole": "message",
       "src": "a_sequence.scorer.t",
       "srcArrow": "triangle",
       "dst": "a_sequence.itemOutcome.t1",
@@ -2996,26 +3065,27 @@
       "underline": false,
       "labelWidth": 29,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 1209.5
+          "x": 92,
+          "y": 1193.5
         },
         {
-          "x": 899.5,
-          "y": 1209.5
+          "x": 1007.5,
+          "y": 1193.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "a_sequence.(scorer.t <-> item.t2)[0]",
+      "sequenceRole": "message",
       "src": "a_sequence.scorer.t",
       "srcArrow": "triangle",
       "dst": "a_sequence.item.t2",
@@ -3035,26 +3105,27 @@
       "underline": false,
       "labelWidth": 141,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 1299.5
+          "x": 92,
+          "y": 1292.5
         },
         {
-          "x": 378,
-          "y": 1299.5
+          "x": 440,
+          "y": 1292.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "a_sequence.(scorer.t -> item.t3)[0]",
+      "sequenceRole": "message",
       "src": "a_sequence.scorer.t",
       "srcArrow": "none",
       "dst": "a_sequence.item.t3",
@@ -3074,26 +3145,27 @@
       "underline": false,
       "labelWidth": 144,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 1389.5
+          "x": 92,
+          "y": 1391.5
         },
         {
-          "x": 378,
-          "y": 1389.5
+          "x": 440,
+          "y": 1391.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "a_sequence.(scorer.t -- itemOutcome.t2)[0]",
+      "sequenceRole": "message",
       "src": "a_sequence.scorer.t",
       "srcArrow": "none",
       "dst": "a_sequence.itemOutcome.t2",
@@ -3113,26 +3185,27 @@
       "underline": false,
       "labelWidth": 101,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 1479.5
+          "x": 92,
+          "y": 1490.5
         },
         {
-          "x": 899.5,
-          "y": 1479.5
+          "x": 1007.5,
+          "y": 1490.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "a_sequence.(scorer.t -- itemOutcome.t3)[0]",
+      "sequenceRole": "message",
       "src": "a_sequence.scorer.t",
       "srcArrow": "none",
       "dst": "a_sequence.itemOutcome.t3",
@@ -3152,26 +3225,27 @@
       "underline": false,
       "labelWidth": 203,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 80,
-          "y": 1569.5
+          "x": 92,
+          "y": 1589.5
         },
         {
-          "x": 899.5,
-          "y": 1569.5
+          "x": 1007.5,
+          "y": 1589.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "another.sequence.(scorer.t -> itemResponse.t)[0]",
+      "sequenceRole": "message",
       "src": "another.sequence.scorer.t",
       "srcArrow": "none",
       "dst": "another.sequence.itemResponse.t",
@@ -3191,26 +3265,27 @@
       "underline": false,
       "labelWidth": 60,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1124,
-          "y": 507
+          "x": 1256,
+          "y": 510
         },
         {
-          "x": 1272,
-          "y": 507
+          "x": 1424,
+          "y": 510
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "another.sequence.(scorer.t <- itemResponse.t)[0]",
+      "sequenceRole": "message",
       "src": "another.sequence.scorer.t",
       "srcArrow": "triangle",
       "dst": "another.sequence.itemResponse.t",
@@ -3230,26 +3305,27 @@
       "underline": false,
       "labelWidth": 29,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1124,
-          "y": 597
+          "x": 1256,
+          "y": 585
         },
         {
-          "x": 1272,
-          "y": 597
+          "x": 1424,
+          "y": 585
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "another.sequence.(scorer.t -> item.t1)[0]",
+      "sequenceRole": "message",
       "src": "another.sequence.scorer.t",
       "srcArrow": "none",
       "dst": "another.sequence.item.t1",
@@ -3269,26 +3345,27 @@
       "underline": false,
       "labelWidth": 73,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1124,
-          "y": 687
+          "x": 1256,
+          "y": 684
         },
         {
-          "x": 1422,
-          "y": 687
+          "x": 1604,
+          "y": 684
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "another.sequence.(scorer.t <- item.t1)[0]",
+      "sequenceRole": "message",
       "src": "another.sequence.scorer.t",
       "srcArrow": "triangle",
       "dst": "another.sequence.item.t1",
@@ -3308,26 +3385,27 @@
       "underline": false,
       "labelWidth": 39,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1124,
-          "y": 777
+          "x": 1256,
+          "y": 759
         },
         {
-          "x": 1422,
-          "y": 777
+          "x": 1604,
+          "y": 759
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "another.sequence.(scorer.t -> essayRubric.t)[0]",
+      "sequenceRole": "message",
       "src": "another.sequence.scorer.t",
       "srcArrow": "none",
       "dst": "another.sequence.essayRubric.t",
@@ -3347,26 +3425,27 @@
       "underline": false,
       "labelWidth": 130,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1124,
-          "y": 867
+          "x": 1256,
+          "y": 858
         },
         {
-          "x": 1575,
-          "y": 867
+          "x": 1777,
+          "y": 858
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "another.sequence.(itemResponse -> essayRubric.t.c)[0]",
+      "sequenceRole": "message",
       "src": "another.sequence.itemResponse",
       "srcArrow": "none",
       "dst": "another.sequence.essayRubric.t.c",
@@ -3386,26 +3465,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1278,
-          "y": 947
+          "x": 1430,
+          "y": 918
         },
         {
-          "x": 1571,
-          "y": 947
+          "x": 1783,
+          "y": 918
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "another.sequence.(essayRubric.t.c -> concept.t)[0]",
+      "sequenceRole": "message",
       "src": "another.sequence.essayRubric.t.c",
       "srcArrow": "none",
       "dst": "another.sequence.concept.t",
@@ -3425,26 +3505,27 @@
       "underline": false,
       "labelWidth": 150,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1591,
-          "y": 1027
+          "x": 1795,
+          "y": 1005
         },
         {
-          "x": 1785,
-          "y": 1027
+          "x": 1993,
+          "y": 1005
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "another.sequence.(scorer <- essayRubric.t)[0]",
+      "sequenceRole": "message",
       "src": "another.sequence.scorer",
       "srcArrow": "triangle",
       "dst": "another.sequence.essayRubric.t",
@@ -3464,26 +3545,27 @@
       "underline": false,
       "labelWidth": 37,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1118,
-          "y": 1117
+          "x": 1250,
+          "y": 1092
         },
         {
-          "x": 1575,
-          "y": 1117
+          "x": 1777,
+          "y": 1092
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "another.sequence.(scorer.t -> itemOutcome.t1)[0]",
+      "sequenceRole": "message",
       "src": "another.sequence.scorer.t",
       "srcArrow": "none",
       "dst": "another.sequence.itemOutcome.t1",
@@ -3503,26 +3585,27 @@
       "underline": false,
       "labelWidth": 29,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1124,
-          "y": 1207
+          "x": 1256,
+          "y": 1191
         },
         {
-          "x": 1943.5,
-          "y": 1207
+          "x": 2171.5,
+          "y": 1191
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "another.sequence.(scorer.t <-> item.t2)[0]",
+      "sequenceRole": "message",
       "src": "another.sequence.scorer.t",
       "srcArrow": "triangle",
       "dst": "another.sequence.item.t2",
@@ -3542,26 +3625,27 @@
       "underline": false,
       "labelWidth": 141,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1124,
-          "y": 1297
+          "x": 1256,
+          "y": 1290
         },
         {
-          "x": 1422,
-          "y": 1297
+          "x": 1604,
+          "y": 1290
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "another.sequence.(scorer.t -> item.t3)[0]",
+      "sequenceRole": "message",
       "src": "another.sequence.scorer.t",
       "srcArrow": "none",
       "dst": "another.sequence.item.t3",
@@ -3581,26 +3665,27 @@
       "underline": false,
       "labelWidth": 144,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1124,
-          "y": 1387
+          "x": 1256,
+          "y": 1389
         },
         {
-          "x": 1422,
-          "y": 1387
+          "x": 1604,
+          "y": 1389
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "another.sequence.(scorer.t -> itemOutcome.t2)[0]",
+      "sequenceRole": "message",
       "src": "another.sequence.scorer.t",
       "srcArrow": "none",
       "dst": "another.sequence.itemOutcome.t2",
@@ -3620,26 +3705,27 @@
       "underline": false,
       "labelWidth": 101,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1124,
-          "y": 1477
+          "x": 1256,
+          "y": 1488
         },
         {
-          "x": 1943.5,
-          "y": 1477
+          "x": 2171.5,
+          "y": 1488
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "another.sequence.(scorer.t -> itemOutcome.t3)[0]",
+      "sequenceRole": "message",
       "src": "another.sequence.scorer.t",
       "srcArrow": "none",
       "dst": "another.sequence.itemOutcome.t3",
@@ -3659,23 +3745,23 @@
       "underline": false,
       "labelWidth": 203,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1124,
-          "y": 1567
+          "x": 1256,
+          "y": 1587
         },
         {
-          "x": 1943.5,
-          "y": 1567
+          "x": 2171.5,
+          "y": 1587
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(a_shape -> a_sequence)[0]",
@@ -3703,19 +3789,19 @@
       "link": "",
       "route": [
         {
-          "x": 1510,
+          "x": 1690,
           "y": 134
         },
         {
-          "x": 1510.25,
+          "x": 1690.25,
           "y": 183
         },
         {
-          "x": 499,
+          "x": 559,
           "y": 183
         },
         {
-          "x": 499,
+          "x": 559,
           "y": 276
         }
       ],
@@ -3750,11 +3836,11 @@
       "link": "",
       "route": [
         {
-          "x": 1543,
+          "x": 1723,
           "y": 143
         },
         {
-          "x": 1543,
+          "x": 1723,
           "y": 278
         }
       ],
@@ -3789,12 +3875,12 @@
       "link": "",
       "route": [
         {
-          "x": 499,
-          "y": 1651
+          "x": 559,
+          "y": 1681
         },
         {
-          "x": 499,
-          "y": 1789
+          "x": 559,
+          "y": 1819
         }
       ],
       "animated": false,
@@ -3828,12 +3914,12 @@
       "link": "",
       "route": [
         {
-          "x": 1826.5,
-          "y": 1649
+          "x": 2036.5,
+          "y": 1679
         },
         {
-          "x": 1826.5,
-          "y": 1839
+          "x": 2036.5,
+          "y": 1869
         }
       ],
       "animated": false,
@@ -3867,20 +3953,20 @@
       "link": "",
       "route": [
         {
-          "x": 1576,
+          "x": 1756,
           "y": 134
         },
         {
-          "x": 1575.75,
+          "x": 1755.75,
           "y": 183
         },
         {
-          "x": 2120,
+          "x": 2360,
           "y": 183
         },
         {
-          "x": 2120,
-          "y": 1789
+          "x": 2360,
+          "y": 1819
         }
       ],
       "animated": false,
@@ -3890,6 +3976,7 @@
     },
     {
       "id": "finally.sequence.(itemResponse.a -> item.a.b)[0]",
+      "sequenceRole": "message",
       "src": "finally.sequence.itemResponse.a",
       "srcArrow": "none",
       "dst": "finally.sequence.item.a.b",
@@ -3909,26 +3996,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 2205.5,
-          "y": 2058
+          "x": 2462,
+          "y": 2086
         },
         {
-          "x": 1884.5,
-          "y": 2058
+          "x": 2103,
+          "y": 2086
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "finally.sequence.(item.a.b -> essayRubric.a.b.c)[0]",
+      "sequenceRole": "message",
       "src": "finally.sequence.item.a.b",
       "srcArrow": "none",
       "dst": "finally.sequence.essayRubric.a.b.c",
@@ -3948,26 +4036,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1864.5,
-          "y": 2128
+          "x": 2091,
+          "y": 2182
         },
         {
-          "x": 1738.5,
-          "y": 2128
+          "x": 1936,
+          "y": 2182
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "finally.sequence.(essayRubric.a.b.c -> concept.a.b.c.d)[0]",
+      "sequenceRole": "message",
       "src": "finally.sequence.essayRubric.a.b.c",
       "srcArrow": "none",
       "dst": "finally.sequence.concept.a.b.c.d",
@@ -3987,26 +4076,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1710.5,
-          "y": 2198
+          "x": 1924,
+          "y": 2290
         },
         {
-          "x": 1589.5,
-          "y": 2198
+          "x": 1769,
+          "y": 2290
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "finally.sequence.(item.a -> essayRubric.a.b)[0]",
+      "sequenceRole": "message",
       "src": "finally.sequence.item.a",
       "srcArrow": "none",
       "dst": "finally.sequence.essayRubric.a.b",
@@ -4026,26 +4116,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1868.5,
-          "y": 2268
+          "x": 2085,
+          "y": 2350
         },
         {
-          "x": 1734.5,
-          "y": 2268
+          "x": 1930,
+          "y": 2350
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "finally.sequence.(concept.a.b.c.d -> itemOutcome.a.b.c.d.e)[0]",
+      "sequenceRole": "message",
       "src": "finally.sequence.concept.a.b.c.d",
       "srcArrow": "none",
       "dst": "finally.sequence.itemOutcome.a.b.c.d.e",
@@ -4065,26 +4156,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1589.5,
-          "y": 2338
+          "x": 1769,
+          "y": 2482
         },
         {
-          "x": 2011,
-          "y": 2338
+          "x": 2287.5,
+          "y": 2482
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "finally.sequence.(scorer.abc -> item.a)[0]",
+      "sequenceRole": "message",
       "src": "finally.sequence.scorer.abc",
       "srcArrow": "none",
       "dst": "finally.sequence.item.a",
@@ -4104,26 +4196,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1427.5,
-          "y": 2408
+          "x": 1591,
+          "y": 2590
         },
         {
-          "x": 1868.5,
-          "y": 2408
+          "x": 2085,
+          "y": 2590
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "finally.sequence.(itemOutcome.a.b.c.d.e -> scorer)[0]",
+      "sequenceRole": "message",
       "src": "finally.sequence.itemOutcome.a.b.c.d.e",
       "srcArrow": "none",
       "dst": "finally.sequence.scorer",
@@ -4143,26 +4236,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 2011,
-          "y": 2478
+          "x": 2287.5,
+          "y": 2650
         },
         {
-          "x": 1421.5,
-          "y": 2478
+          "x": 1585,
+          "y": 2650
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "finally.sequence.(scorer -> itemResponse.c)[0]",
+      "sequenceRole": "message",
       "src": "finally.sequence.scorer",
       "srcArrow": "none",
       "dst": "finally.sequence.itemResponse.c",
@@ -4182,26 +4276,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1421.5,
-          "y": 2548
+          "x": 1585,
+          "y": 2770
         },
         {
-          "x": 2205.5,
-          "y": 2548
+          "x": 2462,
+          "y": 2770
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(a_sequence.scorer -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "a_sequence.scorer",
       "srcArrow": "none",
       "dst": "scorer-lifeline-end-3390057676",
@@ -4226,21 +4321,22 @@
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 429.5
+          "x": 86,
+          "y": 425.5
         },
         {
-          "x": 74,
-          "y": 1639.5
+          "x": 86,
+          "y": 1657.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(a_sequence.itemResponse -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "a_sequence.itemResponse",
       "srcArrow": "none",
       "dst": "itemResponse-lifeline-end-3886259856",
@@ -4265,21 +4361,22 @@
       "link": "",
       "route": [
         {
-          "x": 234,
-          "y": 429.5
+          "x": 266,
+          "y": 425.5
         },
         {
-          "x": 234,
-          "y": 1639.5
+          "x": 266,
+          "y": 1657.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(a_sequence.item -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "a_sequence.item",
       "srcArrow": "none",
       "dst": "item-lifeline-end-4102336625",
@@ -4304,21 +4401,22 @@
       "link": "",
       "route": [
         {
-          "x": 384,
-          "y": 429.5
+          "x": 446,
+          "y": 425.5
         },
         {
-          "x": 384,
-          "y": 1639.5
+          "x": 446,
+          "y": 1657.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(a_sequence.essayRubric -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "a_sequence.essayRubric",
       "srcArrow": "none",
       "dst": "essayRubric-lifeline-end-1632038932",
@@ -4343,21 +4441,22 @@
       "link": "",
       "route": [
         {
-          "x": 537,
-          "y": 429.5
+          "x": 619,
+          "y": 425.5
         },
         {
-          "x": 537,
-          "y": 1639.5
+          "x": 619,
+          "y": 1657.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(a_sequence.concept -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "a_sequence.concept",
       "srcArrow": "none",
       "dst": "concept-lifeline-end-1391711018",
@@ -4382,21 +4481,22 @@
       "link": "",
       "route": [
         {
-          "x": 747,
-          "y": 429.5
+          "x": 835,
+          "y": 425.5
         },
         {
-          "x": 747,
-          "y": 1639.5
+          "x": 835,
+          "y": 1657.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(a_sequence.itemOutcome -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "a_sequence.itemOutcome",
       "srcArrow": "none",
       "dst": "itemOutcome-lifeline-end-3921917181",
@@ -4421,21 +4521,22 @@
       "link": "",
       "route": [
         {
-          "x": 905.5,
-          "y": 429.5
+          "x": 1013.5,
+          "y": 425.5
         },
         {
-          "x": 905.5,
-          "y": 1639.5
+          "x": 1013.5,
+          "y": 1657.5
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(another.sequence.scorer -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "another.sequence.scorer",
       "srcArrow": "none",
       "dst": "scorer-lifeline-end-3390057676",
@@ -4460,21 +4561,22 @@
       "link": "",
       "route": [
         {
-          "x": 1118,
-          "y": 427
+          "x": 1250,
+          "y": 423
         },
         {
-          "x": 1118,
-          "y": 1637
+          "x": 1250,
+          "y": 1655
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(another.sequence.itemResponse -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "another.sequence.itemResponse",
       "srcArrow": "none",
       "dst": "itemResponse-lifeline-end-3886259856",
@@ -4499,21 +4601,22 @@
       "link": "",
       "route": [
         {
-          "x": 1278,
-          "y": 427
+          "x": 1430,
+          "y": 423
         },
         {
-          "x": 1278,
-          "y": 1637
+          "x": 1430,
+          "y": 1655
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(another.sequence.item -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "another.sequence.item",
       "srcArrow": "none",
       "dst": "item-lifeline-end-4102336625",
@@ -4538,21 +4641,22 @@
       "link": "",
       "route": [
         {
-          "x": 1428,
-          "y": 427
+          "x": 1610,
+          "y": 423
         },
         {
-          "x": 1428,
-          "y": 1637
+          "x": 1610,
+          "y": 1655
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(another.sequence.essayRubric -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "another.sequence.essayRubric",
       "srcArrow": "none",
       "dst": "essayRubric-lifeline-end-1632038932",
@@ -4577,21 +4681,22 @@
       "link": "",
       "route": [
         {
-          "x": 1581,
-          "y": 427
+          "x": 1783,
+          "y": 423
         },
         {
-          "x": 1581,
-          "y": 1637
+          "x": 1783,
+          "y": 1655
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(another.sequence.concept -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "another.sequence.concept",
       "srcArrow": "none",
       "dst": "concept-lifeline-end-1391711018",
@@ -4616,21 +4721,22 @@
       "link": "",
       "route": [
         {
-          "x": 1791,
-          "y": 427
+          "x": 1999,
+          "y": 423
         },
         {
-          "x": 1791,
-          "y": 1637
+          "x": 1999,
+          "y": 1655
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(another.sequence.itemOutcome -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "another.sequence.itemOutcome",
       "srcArrow": "none",
       "dst": "itemOutcome-lifeline-end-3921917181",
@@ -4655,21 +4761,22 @@
       "link": "",
       "route": [
         {
-          "x": 1949.5,
-          "y": 427
+          "x": 2177.5,
+          "y": 423
         },
         {
-          "x": 1949.5,
-          "y": 1637
+          "x": 2177.5,
+          "y": 1655
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(finally.sequence.scorer -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "finally.sequence.scorer",
       "srcArrow": "none",
       "dst": "scorer-lifeline-end-3390057676",
@@ -4694,21 +4801,22 @@
       "link": "",
       "route": [
         {
-          "x": 1421.5,
-          "y": 1988
+          "x": 1585,
+          "y": 2014
         },
         {
-          "x": 1421.5,
-          "y": 2618
+          "x": 1585,
+          "y": 2838
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(finally.sequence.concept -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "finally.sequence.concept",
       "srcArrow": "none",
       "dst": "concept-lifeline-end-1391711018",
@@ -4733,21 +4841,22 @@
       "link": "",
       "route": [
         {
-          "x": 1571.5,
-          "y": 1988
+          "x": 1745,
+          "y": 2014
         },
         {
-          "x": 1571.5,
-          "y": 2618
+          "x": 1745,
+          "y": 2838
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(finally.sequence.essayRubric -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "finally.sequence.essayRubric",
       "srcArrow": "none",
       "dst": "essayRubric-lifeline-end-1632038932",
@@ -4772,21 +4881,22 @@
       "link": "",
       "route": [
         {
-          "x": 1724.5,
-          "y": 1988
+          "x": 1918,
+          "y": 2014
         },
         {
-          "x": 1724.5,
-          "y": 2618
+          "x": 1918,
+          "y": 2838
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(finally.sequence.item -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "finally.sequence.item",
       "srcArrow": "none",
       "dst": "item-lifeline-end-4102336625",
@@ -4811,21 +4921,22 @@
       "link": "",
       "route": [
         {
-          "x": 1874.5,
-          "y": 1988
+          "x": 2091,
+          "y": 2014
         },
         {
-          "x": 1874.5,
-          "y": 2618
+          "x": 2091,
+          "y": 2838
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(finally.sequence.itemOutcome -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "finally.sequence.itemOutcome",
       "srcArrow": "none",
       "dst": "itemOutcome-lifeline-end-3921917181",
@@ -4850,21 +4961,22 @@
       "link": "",
       "route": [
         {
-          "x": 2033,
-          "y": 1988
+          "x": 2269.5,
+          "y": 2014
         },
         {
-          "x": 2033,
-          "y": 2618
+          "x": 2269.5,
+          "y": 2838
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(finally.sequence.itemResponse -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "finally.sequence.itemResponse",
       "srcArrow": "none",
       "dst": "itemResponse-lifeline-end-3886259856",
@@ -4889,18 +5001,18 @@
       "link": "",
       "route": [
         {
-          "x": 2211.5,
-          "y": 1988
+          "x": 2468,
+          "y": 2014
         },
         {
-          "x": 2211.5,
-          "y": 2618
+          "x": 2468,
+          "y": 2838
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {

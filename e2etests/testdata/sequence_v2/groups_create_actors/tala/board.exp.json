@@ -316,7 +316,7 @@
   ],
   "connections": [
     {
-      "id": "(client -> server)[0]",
+      "id": "request.(client -> server)[0]",
       "sequenceRole": "message",
       "src": "client",
       "srcArrow": "none",
@@ -356,7 +356,7 @@
       "zIndex": 5
     },
     {
-      "id": "(server.work -> database.query)[0]",
+      "id": "request.processing.(server.work -> database.query)[0]",
       "sequenceRole": "message",
       "src": "server.work",
       "srcArrow": "none",
@@ -396,7 +396,7 @@
       "zIndex": 5
     },
     {
-      "id": "(database.query -> server.work)[0]",
+      "id": "request.processing.(database.query -> server.work)[0]",
       "sequenceRole": "message",
       "src": "database.query",
       "srcArrow": "none",
@@ -436,7 +436,7 @@
       "zIndex": 5
     },
     {
-      "id": "(server -> client)[0]",
+      "id": "request.(server -> client)[0]",
       "sequenceRole": "message",
       "src": "server",
       "srcArrow": "none",

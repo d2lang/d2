@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/util-go/go2"
@@ -95,6 +96,13 @@ func DeserializeGraph(bytes []byte, g *Graph) error {
 			return err
 		}
 
+		if id, ok := se["sequenceKey"].(string); ok {
+			key, err := d2parser.ParseMapKey(id)
+			if err != nil || len(key.Edges) != 1 || key.EdgeIndex == nil || key.EdgeIndex.Int == nil {
+				return fmt.Errorf("invalid sequence message address %q", id)
+			}
+			e.SequenceKey = key
+		}
 		if id, ok := se["sequenceFrame"].(string); ok {
 			if i := e.SequenceDeclarationIndex; i >= 0 && i < len(e.References) {
 				e.References[i].ScopeObj = idToObj[id]
@@ -186,6 +194,9 @@ func ToSerializedEdge(e *Edge) (SerializedEdge, error) {
 		return nil, err
 	}
 
+	if e.SequenceKey != nil {
+		se["sequenceKey"] = e.AbsID()
+	}
 	if e.Src.OuterSequenceDiagram().IsSequenceDiagramV2() {
 		if i := e.SequenceDeclarationIndex; i >= 0 && i < len(e.References) {
 			if frame := containingFrame(e.References[i].ScopeObj); frame != nil {

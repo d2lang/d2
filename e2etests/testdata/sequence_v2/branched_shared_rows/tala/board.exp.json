@@ -357,7 +357,7 @@
       "zIndex": 5
     },
     {
-      "id": "(api -> client)[0]",
+      "id": "result.ok.(api -> client)[0]",
       "sequenceRole": "message",
       "src": "api",
       "srcArrow": "none",
@@ -397,7 +397,7 @@
       "zIndex": 5
     },
     {
-      "id": "(api -> client)[1]",
+      "id": "result.no.(api -> client)[0]",
       "sequenceRole": "message",
       "src": "api",
       "srcArrow": "none",

@@ -210,18 +210,18 @@ c
 		t.Fatal(err)
 	}
 	b, err := d2oracle.ReconnectEdgeIDDeltas(g, nil, graphID, nil, &dst)
-	if err != nil || !reflect.DeepEqual(a, b) || a[graphID] != "(a -> c)[0]" {
+	if err != nil || !reflect.DeepEqual(a, b) || a[graphID] != "h.(a -> c)[0]" {
 		t.Fatalf("reconnect deltas %v %v %v", a, b, err)
 	}
 	a, err = d2oracle.DeleteIDDeltas(g, nil, "f.(a -> b)[0]")
-	if err != nil || a[graphID] != "(a -> b)[0]" {
+	if err != nil || len(a) != 0 {
 		t.Fatalf("delete deltas %v %v", a, err)
 	}
 	g, err = d2oracle.ReconnectEdge(g, nil, target, nil, &dst)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := d2oracle.GetEdge(g, nil, "(a -> c)[0]"); got == nil || got.Label.Value != "Second" || got.Style.Stroke == nil || got.Style.Stroke.Value != "gold" {
+	if got := d2oracle.GetEdge(g, nil, "h.(a -> c)[0]"); got == nil || got.Label.Value != "Second" || got.Style.Stroke == nil || got.Style.Stroke.Value != "gold" {
 		t.Fatal(d2format.Format(g.AST))
 	}
 }
@@ -337,7 +337,7 @@ func TestSequenceFrameObjectEdits(t *testing.T) {
 	t.Run("delete branch", func(t *testing.T) {
 		g := compile(t, "shape: sequence-diagram\nf: {shape: edge-group {branched: true}; yes: {a -> b: Yes}; no: {a -> b: No}}")
 		deltas, err := d2oracle.DeleteIDDeltas(g, nil, "f.yes")
-		if err != nil || deltas["(a -> b)[1]"] != "(a -> b)[0]" {
+		if err != nil || len(deltas) != 0 {
 			t.Fatalf("delete branch deltas: %v, %v", deltas, err)
 		}
 		g, err = d2oracle.Delete(g, nil, "f.yes")
@@ -421,6 +421,82 @@ func TestSequenceLabelAfterStyleReset(t *testing.T) {
 		}
 		if len(g.Edges) != 1 || g.Edges[0].Style.Stroke != nil || g.Edges[0].Label.Value != label {
 			t.Fatal(d2format.Format(g.AST))
+		}
+	}
+}
+
+// The editor's selection after an operation should refer to the same message
+// as before. This exercises frame reparenting as well as participant renames.
+func TestScopedSequenceIDChanges(t *testing.T) {
+	const source = `seq: {
+	shape: sequence-diagram
+	svc: {shape: actor-group; x}
+	a -> b: Before
+	f: {shape: edge-group; a.s -> b: Active; a -> b: Framed; nested: {shape: edge-group; b -> a: Nested}}
+	a -> b: After
+}`
+	for _, op := range []string{"rename participant", "rename frame", "rename diagram", "move participant", "unwrap frame"} {
+		t.Run(op, func(t *testing.T) {
+			g, _, err := d2compiler.Compile("test.d2", strings.NewReader(source), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := make(map[string]string)
+			for _, e := range g.Edges {
+				before[e.Label.Value] = e.AbsID()
+			}
+			var deltas map[string]string
+			switch op {
+			case "move participant":
+				deltas, err = d2oracle.MoveIDDeltas(g, "seq.a", "seq.svc.worker", true)
+				if err == nil {
+					g, err = d2oracle.Move(g, nil, "seq.a", "seq.svc.worker", true)
+				}
+			case "unwrap frame":
+				deltas, err = d2oracle.DeleteIDDeltas(g, nil, "seq.f")
+				if err == nil {
+					g, err = d2oracle.Delete(g, nil, "seq.f")
+				}
+			default:
+				obj := map[string]string{"rename participant": "seq.a", "rename frame": "seq.f", "rename diagram": "seq"}[op]
+				deltas, err = d2oracle.RenameIDDeltas(g, nil, obj, "renamed")
+				if err == nil {
+					g, _, err = d2oracle.Rename(g, nil, obj, "renamed")
+				}
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range g.Edges {
+				old := before[e.Label.Value]
+				want := old
+				if next, ok := deltas[old]; ok {
+					want = next
+				}
+				if want != e.AbsID() {
+					t.Errorf("%s: %q should become %q, predicted %q", e.Label.Value, old, e.AbsID(), want)
+				}
+			}
+		})
+	}
+}
+
+func TestFrameInsertionPreservesRootMessageID(t *testing.T) {
+	g, _, err := d2compiler.Compile("test.d2", strings.NewReader("shape: sequence-diagram\ng: {shape: edge-group; a -> b: Framed}\na -> b: Root"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"(a -> b)[1]", "g.(a -> b)[1]"} {
+		if e := d2oracle.GetEdge(g, nil, want); e != nil {
+			t.Fatalf("unexpected message %s", want)
+		}
+		scope := strings.TrimSuffix(want, "[1]")
+		next, got, err := d2oracle.Create(g, nil, scope)
+		if err != nil || got != want {
+			t.Fatalf("create %s returned %q, %v", scope, got, err)
+		}
+		if e := d2oracle.GetEdge(next, nil, "(a -> b)[0]"); e == nil || e.Label.Value != "Root" {
+			t.Fatal("lost root message")
 		}
 	}
 }

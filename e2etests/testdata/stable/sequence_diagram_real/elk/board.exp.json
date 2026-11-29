@@ -14,13 +14,14 @@
   "shapes": [
     {
       "id": "How this is rendered",
-      "type": "sequence_diagram",
+      "type": "rectangle",
+      "sequenceRole": "container",
       "pos": {
         "x": 12,
         "y": 12
       },
-      "width": 1571,
-      "height": 1563,
+      "width": 1818,
+      "height": 1443,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 0,
@@ -57,9 +58,10 @@
     {
       "id": "How this is rendered.CLI",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 24,
-        "y": 100
+        "x": 36,
+        "y": 96
       },
       "width": 100,
       "height": 66,
@@ -93,15 +95,16 @@
       "labelWidth": 20,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "How this is rendered.d2ast",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
         "x": 251,
-        "y": 100
+        "y": 96
       },
       "width": 100,
       "height": 66,
@@ -135,15 +138,16 @@
       "labelWidth": 38,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "How this is rendered.d2compiler",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 404,
-        "y": 100
+        "x": 473,
+        "y": 96
       },
       "width": 122,
       "height": 66,
@@ -177,15 +181,16 @@
       "labelWidth": 77,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "How this is rendered.d2layout",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 576,
-        "y": 100
+        "x": 718,
+        "y": 96
       },
       "width": 105,
       "height": 66,
@@ -219,15 +224,16 @@
       "labelWidth": 60,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "How this is rendered.d2exporter",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 729,
-        "y": 100
+        "x": 883,
+        "y": 96
       },
       "width": 120,
       "height": 66,
@@ -261,15 +267,16 @@
       "labelWidth": 75,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "How this is rendered.d2themes",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 900,
-        "y": 100
+        "x": 1063,
+        "y": 96
       },
       "width": 113,
       "height": 66,
@@ -303,15 +310,16 @@
       "labelWidth": 68,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "How this is rendered.d2renderer",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 1057,
-        "y": 100
+        "x": 1236,
+        "y": 96
       },
       "width": 121,
       "height": 66,
@@ -345,15 +353,16 @@
       "labelWidth": 76,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "How this is rendered.d2sequencelayout",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 1218,
-        "y": 100
+        "x": 1417,
+        "y": 96
       },
       "width": 169,
       "height": 66,
@@ -387,15 +396,16 @@
       "labelWidth": 124,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "How this is rendered.d2dagrelayout",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 1427,
-        "y": 100
+        "x": 1646,
+        "y": 96
       },
       "width": 144,
       "height": 66,
@@ -429,18 +439,19 @@
       "labelWidth": 99,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "How this is rendered.d2compiler.measurements also take place",
       "type": "page",
+      "sequenceRole": "note",
       "pos": {
-        "x": 341,
-        "y": 509
+        "x": 411,
+        "y": 435
       },
       "width": 247,
-      "height": 66,
+      "height": 87,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -471,18 +482,19 @@
       "labelWidth": 202,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 5,
+      "zIndex": 6,
       "level": 3
     },
     {
       "id": "How this is rendered.d2layout.layout",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 622,
-        "y": 732
+        "x": 764,
+        "y": 672
       },
       "width": 12,
-      "height": 321,
+      "height": 312,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -510,26 +522,27 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 42,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 3
     },
     {
       "id": "How this is rendered.only if root is not sequence",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": 594,
-        "y": 899
+        "x": 702,
+        "y": 807
       },
-      "width": 944,
-      "height": 76,
+      "width": 1104,
+      "height": 90,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
-      "fill": "N5",
-      "stroke": "B1",
+      "fill": "N6",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -539,7 +552,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -553,20 +566,21 @@
       "underline": false,
       "labelWidth": 180,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 2
     },
     {
       "id": "How this is rendered.d2exporter.export",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 783,
-        "y": 1303
+        "x": 937,
+        "y": 1209
       },
       "width": 12,
-      "height": 200,
+      "height": 174,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -594,15 +608,16 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 45,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 3
     }
   ],
   "connections": [
     {
       "id": "How this is rendered.(CLI -> d2ast)[0]",
+      "sequenceRole": "message",
       "src": "How this is rendered.CLI",
       "srcArrow": "none",
       "dst": "How this is rendered.d2ast",
@@ -622,26 +637,27 @@
       "underline": false,
       "labelWidth": 167,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 246
+          "x": 86,
+          "y": 237
         },
         {
           "x": 301,
-          "y": 246
+          "y": 237
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "How this is rendered.(d2ast -> CLI)[0]",
+      "sequenceRole": "message",
       "src": "How this is rendered.d2ast",
       "srcArrow": "none",
       "dst": "How this is rendered.CLI",
@@ -661,26 +677,27 @@
       "underline": false,
       "labelWidth": 94,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 301,
-          "y": 336
+          "y": 312
         },
         {
-          "x": 74,
-          "y": 336
+          "x": 86,
+          "y": 312
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "How this is rendered.(CLI -> d2compiler)[0]",
+      "sequenceRole": "message",
       "src": "How this is rendered.CLI",
       "srcArrow": "none",
       "dst": "How this is rendered.d2compiler",
@@ -700,26 +717,27 @@
       "underline": false,
       "labelWidth": 82,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 426
+          "x": 86,
+          "y": 387
         },
         {
-          "x": 465,
-          "y": 426
+          "x": 534.5,
+          "y": 387
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "How this is rendered.(d2compiler -> CLI)[0]",
+      "sequenceRole": "message",
       "src": "How this is rendered.d2compiler",
       "srcArrow": "none",
       "dst": "How this is rendered.CLI",
@@ -739,26 +757,27 @@
       "underline": false,
       "labelWidth": 119,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 465,
-          "y": 652
+          "x": 534.5,
+          "y": 597
         },
         {
-          "x": 74,
-          "y": 652
+          "x": 86,
+          "y": 597
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "How this is rendered.(CLI -> d2layout.layout)[0]",
+      "sequenceRole": "message",
       "src": "How this is rendered.CLI",
       "srcArrow": "none",
       "dst": "How this is rendered.d2layout.layout",
@@ -778,26 +797,27 @@
       "underline": false,
       "labelWidth": 122,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 742
+          "x": 86,
+          "y": 684
         },
         {
-          "x": 622.5,
-          "y": 742
+          "x": 764.5,
+          "y": 684
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "How this is rendered.(d2layout.layout -> d2sequencelayout)[0]",
+      "sequenceRole": "message",
       "src": "How this is rendered.d2layout.layout",
       "srcArrow": "none",
       "dst": "How this is rendered.d2sequencelayout",
@@ -807,7 +827,7 @@
       "strokeWidth": 2,
       "stroke": "B1",
       "borderRadius": 10,
-      "label": "run engine on shape: sequence_diagram, temporarily remove",
+      "label": "run engine on shape: sequence-diagram, temporarily remove",
       "fontSize": 16,
       "fontFamily": "DEFAULT",
       "language": "",
@@ -815,28 +835,29 @@
       "italic": true,
       "bold": false,
       "underline": false,
-      "labelWidth": 403,
+      "labelWidth": 400,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 634.5,
-          "y": 832
+          "x": 776.5,
+          "y": 759
         },
         {
-          "x": 1302.5,
-          "y": 832
+          "x": 1501.5,
+          "y": 759
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "How this is rendered.(d2layout.layout -> d2dagrelayout)[0]",
+      "id": "How this is rendered.only if root is not sequence.(d2layout.layout -> d2dagrelayout)[0]",
+      "sequenceRole": "message",
       "src": "How this is rendered.d2layout.layout",
       "srcArrow": "none",
       "dst": "How this is rendered.d2dagrelayout",
@@ -856,26 +877,27 @@
       "underline": false,
       "labelWidth": 151,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 634.5,
-          "y": 953
+          "x": 776.5,
+          "y": 881
         },
         {
-          "x": 1499,
-          "y": 953
+          "x": 1718,
+          "y": 881
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "How this is rendered.(d2layout.layout <- d2sequencelayout)[0]",
+      "sequenceRole": "message",
       "src": "How this is rendered.d2layout.layout",
       "srcArrow": "triangle",
       "dst": "How this is rendered.d2sequencelayout",
@@ -895,26 +917,27 @@
       "underline": false,
       "labelWidth": 208,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 634.5,
-          "y": 1043
+          "x": 776.5,
+          "y": 972
         },
         {
-          "x": 1302.5,
-          "y": 1043
+          "x": 1501.5,
+          "y": 972
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "How this is rendered.(d2layout -> CLI)[0]",
+      "sequenceRole": "message",
       "src": "How this is rendered.d2layout",
       "srcArrow": "none",
       "dst": "How this is rendered.CLI",
@@ -934,26 +957,27 @@
       "underline": false,
       "labelWidth": 307,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 628.5,
-          "y": 1133
+          "x": 770.5,
+          "y": 1059
         },
         {
-          "x": 74,
-          "y": 1133
+          "x": 86,
+          "y": 1059
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "How this is rendered.(CLI -> d2exporter)[0]",
+      "sequenceRole": "message",
       "src": "How this is rendered.CLI",
       "srcArrow": "none",
       "dst": "How this is rendered.d2exporter",
@@ -973,26 +997,27 @@
       "underline": false,
       "labelWidth": 318,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 1223
+          "x": 86,
+          "y": 1134
         },
         {
-          "x": 789,
-          "y": 1223
+          "x": 943,
+          "y": 1134
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "How this is rendered.(d2exporter.export -> d2themes)[0]",
+      "sequenceRole": "message",
       "src": "How this is rendered.d2exporter.export",
       "srcArrow": "none",
       "dst": "How this is rendered.d2themes",
@@ -1012,26 +1037,27 @@
       "underline": false,
       "labelWidth": 108,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 795,
-          "y": 1313
+          "x": 949,
+          "y": 1221
         },
         {
-          "x": 956.5,
-          "y": 1313
+          "x": 1119.5,
+          "y": 1221
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "How this is rendered.(d2exporter.export -> d2renderer)[0]",
+      "sequenceRole": "message",
       "src": "How this is rendered.d2exporter.export",
       "srcArrow": "none",
       "dst": "How this is rendered.d2renderer",
@@ -1051,26 +1077,27 @@
       "underline": false,
       "labelWidth": 90,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 795,
-          "y": 1403
+          "x": 949,
+          "y": 1296
         },
         {
-          "x": 1117.5,
-          "y": 1403
+          "x": 1296.5,
+          "y": 1296
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "How this is rendered.(d2exporter.export -> CLI)[0]",
+      "sequenceRole": "message",
       "src": "How this is rendered.d2exporter.export",
       "srcArrow": "none",
       "dst": "How this is rendered.CLI",
@@ -1090,26 +1117,27 @@
       "underline": false,
       "labelWidth": 88,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 783,
-          "y": 1493
+          "x": 937,
+          "y": 1371
         },
         {
-          "x": 74,
-          "y": 1493
+          "x": 86,
+          "y": 1371
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(How this is rendered.CLI -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "How this is rendered.CLI",
       "srcArrow": "none",
       "dst": "CLI-lifeline-end-1708808208",
@@ -1134,21 +1162,22 @@
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 166
+          "x": 86,
+          "y": 162
         },
         {
-          "x": 74,
-          "y": 1563
+          "x": 86,
+          "y": 1431
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(How this is rendered.d2ast -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "How this is rendered.d2ast",
       "srcArrow": "none",
       "dst": "d2ast-lifeline-end-2301832456",
@@ -1174,20 +1203,21 @@
       "route": [
         {
           "x": 301,
-          "y": 166
+          "y": 162
         },
         {
           "x": 301,
-          "y": 1563
+          "y": 1431
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(How this is rendered.d2compiler -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "How this is rendered.d2compiler",
       "srcArrow": "none",
       "dst": "d2compiler-lifeline-end-4225513585",
@@ -1212,21 +1242,62 @@
       "link": "",
       "route": [
         {
-          "x": 465,
-          "y": 166
+          "x": 534.5,
+          "y": 162
         },
         {
-          "x": 465,
-          "y": 1563
+          "x": 534.5,
+          "y": 430
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
+    },
+    {
+      "id": "(How this is rendered.d2compiler -- )[1]",
+      "sequenceRole": "lifeline",
+      "src": "How this is rendered.d2compiler",
+      "srcArrow": "none",
+      "dst": "d2compiler-lifeline-end-4225513585",
+      "dstArrow": "none",
+      "opacity": 1,
+      "strokeDash": 6,
+      "strokeWidth": 2,
+      "stroke": "B2",
+      "borderRadius": 10,
+      "label": "",
+      "fontSize": 16,
+      "fontFamily": "DEFAULT",
+      "language": "",
+      "color": "N2",
+      "italic": true,
+      "bold": false,
+      "underline": false,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "labelPosition": "",
+      "labelPercentage": 0,
+      "link": "",
+      "route": [
+        {
+          "x": 534.5,
+          "y": 527
+        },
+        {
+          "x": 534.5,
+          "y": 1431
+        }
+      ],
+      "animated": false,
+      "tooltip": "",
+      "icon": null,
+      "zIndex": 2
     },
     {
       "id": "(How this is rendered.d2layout -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "How this is rendered.d2layout",
       "srcArrow": "none",
       "dst": "d2layout-lifeline-end-1285981920",
@@ -1251,21 +1322,22 @@
       "link": "",
       "route": [
         {
-          "x": 628.5,
-          "y": 166
+          "x": 770.5,
+          "y": 162
         },
         {
-          "x": 628.5,
-          "y": 1563
+          "x": 770.5,
+          "y": 1431
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(How this is rendered.d2exporter -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "How this is rendered.d2exporter",
       "srcArrow": "none",
       "dst": "d2exporter-lifeline-end-882815229",
@@ -1290,21 +1362,22 @@
       "link": "",
       "route": [
         {
-          "x": 789,
-          "y": 166
+          "x": 943,
+          "y": 162
         },
         {
-          "x": 789,
-          "y": 1563
+          "x": 943,
+          "y": 1431
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(How this is rendered.d2themes -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "How this is rendered.d2themes",
       "srcArrow": "none",
       "dst": "d2themes-lifeline-end-1104056036",
@@ -1329,21 +1402,22 @@
       "link": "",
       "route": [
         {
-          "x": 956.5,
-          "y": 166
+          "x": 1119.5,
+          "y": 162
         },
         {
-          "x": 956.5,
-          "y": 1563
+          "x": 1119.5,
+          "y": 1431
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(How this is rendered.d2renderer -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "How this is rendered.d2renderer",
       "srcArrow": "none",
       "dst": "d2renderer-lifeline-end-3212976943",
@@ -1368,21 +1442,22 @@
       "link": "",
       "route": [
         {
-          "x": 1117.5,
-          "y": 166
+          "x": 1296.5,
+          "y": 162
         },
         {
-          "x": 1117.5,
-          "y": 1563
+          "x": 1296.5,
+          "y": 1431
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(How this is rendered.d2sequencelayout -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "How this is rendered.d2sequencelayout",
       "srcArrow": "none",
       "dst": "d2sequencelayout-lifeline-end-3085844671",
@@ -1407,21 +1482,22 @@
       "link": "",
       "route": [
         {
-          "x": 1302.5,
-          "y": 166
+          "x": 1501.5,
+          "y": 162
         },
         {
-          "x": 1302.5,
-          "y": 1563
+          "x": 1501.5,
+          "y": 1431
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(How this is rendered.d2dagrelayout -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "How this is rendered.d2dagrelayout",
       "srcArrow": "none",
       "dst": "d2dagrelayout-lifeline-end-3371915605",
@@ -1446,18 +1522,18 @@
       "link": "",
       "route": [
         {
-          "x": 1499,
-          "y": 166
+          "x": 1718,
+          "y": 162
         },
         {
-          "x": 1499,
-          "y": 1563
+          "x": 1718,
+          "y": 1431
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {

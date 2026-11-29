@@ -66,7 +66,6 @@ func TestSequenceLegacyLabelAndEdgeShapeMaps(t *testing.T) {
 		"a -> b: {shape: circle {x: y}}",
 		"a -> b: {source-arrowhead.shape: diamond {x: y}}",
 		"a -> b: {target-arrowhead.shape: diamond {mirrored: true}}",
-		"shape: sequence_diagram\na.label.style.fill: red",
 		"seq: {shape: sequence-diagram; a -> b}\na.label.style.fill: red",
 	} {
 		compileSequence(t, source)

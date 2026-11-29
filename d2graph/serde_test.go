@@ -1,6 +1,8 @@
 package d2graph_test
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -156,4 +158,39 @@ result.yes.(a -> b)[0].style.stroke: green`), nil)
 	require.Same(t, branch, items[0].Frame)
 	require.Same(t, branch, items[1].Frame)
 	require.Equal(t, "green", items[0].Edge.Style.Stroke.Value)
+}
+
+func TestSerializedSequenceAddresses(t *testing.T) {
+	g, _, err := d2compiler.Compile("frame.d2", strings.NewReader(`shape: sequence-diagram
+f: {shape: edge-group {branched: true}; yes: {a -> b: Inside}}
+a -> b: Outside`), nil)
+	require.NoError(t, err)
+	ids := func(g *d2graph.Graph) map[string]string {
+		result := make(map[string]string)
+		for _, e := range g.Edges {
+			result[e.Label.Value] = e.AbsID()
+		}
+		return result
+	}
+	want := map[string]string{"Inside": "f.yes.(a -> b)[0]", "Outside": "(a -> b)[0]"}
+	require.Equal(t, want, ids(g))
+	data, err := d2graph.SerializeGraph(g)
+	require.NoError(t, err)
+	var restored d2graph.Graph
+	require.NoError(t, d2graph.DeserializeGraph(data, &restored))
+	require.Equal(t, want, ids(&restored))
+
+	// Older graph payloads stored only flattened endpoint indexes.
+	var old d2graph.SerializedGraph
+	require.NoError(t, json.Unmarshal(data, &old))
+	for _, e := range old.Edges {
+		delete(e, "sequenceKey")
+	}
+	data, err = json.Marshal(old)
+	require.NoError(t, err)
+	var legacy d2graph.Graph
+	require.NoError(t, d2graph.DeserializeGraph(data, &legacy))
+	for _, edge := range legacy.Edges {
+		require.Equal(t, fmt.Sprintf("(a -> b)[%d]", edge.Index), edge.AbsID())
+	}
 }

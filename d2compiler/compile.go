@@ -1013,6 +1013,10 @@ func (c *compiler) compileFrameLabelStyle(obj *d2graph.Object, style *d2ir.Field
 func (c *compiler) compileShape(attrs *d2graph.Attributes, f *d2ir.Field) {
 	scalar := f.Primary().Value
 	shapeVal := strings.ToLower(scalar.ScalarString())
+	if shapeVal == d2target.ShapeSequenceDiagram {
+		c.errorf(scalar, `shape "sequence_diagram" has been removed; use "sequence-diagram" and mark message groups with "shape: edge-group"`)
+		return
+	}
 	_, isArrowhead := d2target.Arrowheads[shapeVal]
 	if !d2target.IsShape(shapeVal) && !isArrowhead {
 		c.errorf(scalar, "unknown shape %q", scalar.ScalarString())
@@ -1897,7 +1901,7 @@ func (c *compiler) validatePositionsCompatibility(g *d2graph.Graph) {
 						c.errorf(pos.MapKey, `position keywords cannot be used with shape "hierarchy"`)
 					}
 					if o.OuterSequenceDiagram() != nil {
-						c.errorf(pos.MapKey, `position keywords cannot be used inside shape "sequence_diagram"`)
+						c.errorf(pos.MapKey, `position keywords cannot be used inside shape "sequence-diagram"`)
 					}
 					if o.Parent.GridColumns != nil || o.Parent.GridRows != nil {
 						c.errorf(pos.MapKey, `position keywords cannot be used with grids`)

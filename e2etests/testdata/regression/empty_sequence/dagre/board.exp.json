@@ -14,7 +14,8 @@
   "shapes": [
     {
       "id": "A",
-      "type": "sequence_diagram",
+      "type": "rectangle",
+      "sequenceRole": "container",
       "pos": {
         "x": 13,
         "y": 0
@@ -56,7 +57,8 @@
     },
     {
       "id": "B",
-      "type": "sequence_diagram",
+      "type": "rectangle",
+      "sequenceRole": "container",
       "pos": {
         "x": 0,
         "y": 166

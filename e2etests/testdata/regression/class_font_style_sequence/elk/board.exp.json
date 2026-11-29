@@ -15,9 +15,10 @@
     {
       "id": "a",
       "type": "class",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 12,
-        "y": 52
+        "x": 24,
+        "y": 24
       },
       "width": 117,
       "height": 92,
@@ -51,7 +52,7 @@
       "labelWidth": 12,
       "labelHeight": 31,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1,
       "primaryAccentColor": "B2",
       "secondaryAccentColor": "AA2",
@@ -61,6 +62,7 @@
   "connections": [
     {
       "id": "(a -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "a",
       "srcArrow": "none",
       "dst": "a-lifeline-end-2251863791",
@@ -85,23 +87,24 @@
       "link": "",
       "route": [
         {
-          "x": 70.5,
-          "y": 144
+          "x": 82.5,
+          "y": 116
         },
         {
-          "x": 70.5,
-          "y": 214
+          "x": 82.5,
+          "y": 164
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {
     "id": "",
     "type": "",
+    "sequenceRole": "container",
     "pos": {
       "x": 0,
       "y": 0

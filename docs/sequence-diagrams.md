@@ -1,8 +1,8 @@
 # Sequence diagrams v2
 
-Use `shape: sequence-diagram` to select the new sequence diagram layout. Existing
-diagrams with `shape: sequence_diagram` continue to use the original layout and
-syntax.
+Use `shape: sequence-diagram` for sequence diagrams. The compiler reports a
+migration error at the old `sequence_diagram` spelling. See [Migrating an
+existing diagram](#migrating-an-existing-diagram) for a complete example.
 
 Actors appear across the top, and messages and actor events follow their source
 order down the diagram. Actors do not need to be declared before messages refer
@@ -91,8 +91,10 @@ The layout sets each frame’s width from the participants it covers.
 Indexed message overrides still use the group that defines the message. For
 example, `handshake.(alice -> bob)[0].style.stroke: blue` styles the first message
 in `handshake`. Inside that group, use `(alice -> bob)[0].style.stroke: blue`.
-Exported connection IDs currently count messages by their resolved endpoints
-across frames. For a source edit, use the frame and its local index.
+An exported message ID is also its D2 source address. The first `alice -> bob`
+in `handshake` has ID `handshake.(alice -> bob)[0]`. The first such message
+outside the frame has ID `(alice -> bob)[0]`. Inserting another message in
+`handshake` preserves the root message’s ID.
 
 For a group assigned from a map variable such as `handshake: ${template}`,
 D2 resolves indexed message styles before expanding the variable. Put the
@@ -239,9 +241,9 @@ put the defaults in the class itself.
 
 ## Migrating an existing diagram
 
-Keep `shape: sequence_diagram` to retain the original behavior. To opt into v2,
-change the shape spelling and mark message groups explicitly. For example, this
-original diagram:
+When a source file uses `shape: sequence_diagram`, compilation stops at the
+shape declaration. To migrate it, use `shape: sequence-diagram` and give each
+message group `shape: edge-group`. For example, this original diagram:
 
 ```d2
 shape: sequence_diagram

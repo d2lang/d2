@@ -979,7 +979,7 @@ func (obj *Object) HasEdge(mk *d2ast.Key) (*Edge, bool) {
 		return nil, false
 	}
 	for _, e := range ea {
-		if e.Index == *mk.EdgeIndex.Int {
+		if e.SourceIndex() == *mk.EdgeIndex.Int {
 			return e, true
 		}
 	}
@@ -1058,7 +1058,17 @@ func (obj *Object) FindEdges(mk *d2ast.Key) ([]*Edge, bool) {
 	var ea []*Edge
 	srcArrow := ae.SrcArrow == "<"
 	dstArrow := ae.DstArrow == ">"
+	sourceKey := *mk
+	if sourceKey.Key == nil && obj.Parent != nil {
+		sourceKey.Key, _ = d2parser.ParseKey(obj.AbsID())
+	}
 	for _, e := range obj.Graph.Edges {
+		if e.SequenceKey != nil {
+			if e.SequenceKey.SameEdgeFamily(&sourceKey) {
+				ea = append(ea, e)
+			}
+			continue
+		}
 		direct := strings.EqualFold(src, e.Src.AbsID()) &&
 			srcArrow == e.SrcArrow &&
 			strings.EqualFold(dst, e.Dst.AbsID()) &&
@@ -1573,11 +1583,24 @@ func (e *Edge) Move(dx, dy float64) {
 	}
 }
 
-// AbsID returns "<common>(<src> <arrow> <dst>)[<index>]": the ID paths
+// SourceIndex gives the index within the address an author can use in D2.
+// Graph indexing can span multiple sequence frames that share participants.
+func (e *Edge) SourceIndex() int {
+	if e.SequenceKey != nil {
+		return *e.SequenceKey.EdgeIndex.Int
+	}
+	return e.Index
+}
+
+// AbsID returns the materialized source address for v2 messages. Other edges use
+// "<common>(<src> <arrow> <dst>)[<index>]": the ID paths
 // (AbsIDArray) of the endpoints joined with ".", without the leading IDs they
 // share (compared with strings.EqualFold, spelled as in the source; each
 // path keeps at least its last ID), which form <common>, each followed by ".".
 func (e *Edge) AbsID() string {
+	if e.SequenceKey != nil {
+		return d2format.Format(e.SequenceKey)
+	}
 	// The paths live on the stack unless an endpoint is deeply nested.
 	var srcBuf, dstBuf [16]string
 	srcIDA := appendAbsIDArray(srcBuf[:0], e.Src)

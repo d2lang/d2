@@ -319,29 +319,32 @@ start <-> end: {
 
 -- sequence-edge-group-tall-edge-label --
 Sequence: {
-  shape: sequence_diagram
+  shape: sequence-diagram
   System: System
   File: File
   A
 
   System Starts: {
+    shape: edge-group
     System <- File: One\nTwo\nThree\nFour\nFive\nSix
     System -> File: One\nTwo\nThree\nFour\nFive\nSix
     System -> File: One
     System -> File: Two
     System <- File: One\nTwo\nThree\nFour\nFive\nSix
     Alright: {
+      shape: edge-group
       System <- File: One\nTwo\nThree\nFour\nFive\nSix
     }
   }
 
   Okay: {
+    shape: edge-group
     A -> File: One\nTwo\nThree\nFour\nFive\nSix
   }
 }
 
 -- sequence-multiline-self-reference --
-shape: sequence_diagram
+shape: sequence-diagram
 x
 y
 
@@ -352,12 +355,12 @@ y -> y: self referential long description which is\nmultirow\n3 rows
 
 -- sequence-bounding-box --
 backend.client: {
-  shape: sequence_diagram
+  shape: sequence-diagram
   client -> client: BO_ID -> D2_ID
 }
 
 -- sequence-multiline-alignment --
-shape: sequence_diagram
+shape: sequence-diagram
 a
 b
 
@@ -367,7 +370,7 @@ b -> b: one\ntwo\nthree\nfour\nfive
 a.req -> b: okay then
 
 -- sequence-multiline-label --
-shape: sequence_diagram
+shape: sequence-diagram
 a
 b
 
@@ -376,7 +379,7 @@ a -> b: one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten
 a -> b: one\ntwo\nthree\nfour\nfive
 
 -- sequence-fontsize --
-shape: sequence_diagram
+shape: sequence-diagram
 (** -> **)[*].style.font-size: 24
 (** -> **)[*].style.font-color: black
 Front-End
@@ -416,7 +419,7 @@ D: "Alignment\nOf\nAlignment\nOf"{
 }
 
 -- connection-style-fill --
-shape: sequence_diagram
+shape: sequence-diagram
 customer
 employee
 rental
@@ -775,14 +778,14 @@ logs: {shape: page; style.multiple: true}
 network.data processor -> api server
 
 -- note-overlap --
-shape: sequence_diagram
+shape: sequence-diagram
 alice -> bob
 alice -> alice: "Self-messages"
 alice -> alice: "Self-messages"
 alice -> alice: "Self-messages"
 alice -> alice: "Self-messages"
 
-bob."In the eyes of my dog, I'm a man."
+bob."In the eyes of my dog, I'm a man.": {shape: page}
 
 -- elk-title-near --
 title: "diagram title : Red-line hits 'near: top-center' in elk" {near: top-center}
@@ -849,7 +852,7 @@ softwareSystem -> externalSystem
 (** -> externalSystem)[*]: unsuspend
 
 -- sequence-diagram-note-md --
-shape: sequence_diagram
+shape: sequence-diagram
 x -> y: hello
 x.x: |md
   ## A man who fishes for marlin in ponds
@@ -857,15 +860,15 @@ x.x: |md
   - ...dramatic pause
 
   will put his money in Etruscan bonds.
-|
+| {shape: page}
 
 y.z: |latex
   \\lim_{h \\rightarrow 0 } \\frac{f(x+h)-f(x)}{h}
-|
+| {shape: page}
 
 x.z: |python
   1 + 1 = 2
-|
+| {shape: page}
 
 -- md-label --
 rectangle.shape: rectangle
@@ -1239,7 +1242,7 @@ e -> f: |go
 z -> x: regular
 
 -- edge-special-text-sequence --
-shape: sequence_diagram
+shape: sequence-diagram
 
 Alice -> Bob: |latex
   f(x) = x^2 + 2x + 1
@@ -1258,7 +1261,7 @@ func main() {
 |
 
 -- sequence-icon-label --
-shape: sequence_diagram
+shape: sequence-diagram
 
 User: {
   icon: https://icons.terrastruct.com/azure/General%20Service%20Icons/User%20Icon.svg

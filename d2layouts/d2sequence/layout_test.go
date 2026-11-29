@@ -20,6 +20,8 @@ import (
 	"github.com/d2lang/d2/lib/shape"
 )
 
+// Legacy layouts can still receive in-memory graphs with the retired shape.
+// Compile explicit object and message paths, then apply the historical graph type.
 func TestBasicSequenceDiagram(t *testing.T) {
 	// ┌────────┐              ┌────────┐
 	// │   n1   │              │   n2   │
@@ -34,7 +36,6 @@ func TestBasicSequenceDiagram(t *testing.T) {
 	//      ◄───────────────────────┤
 	//      │                       │
 	input := `
-shape: sequence_diagram
 n1 -> n2: left to right
 n2 -> n1: right to left
 n1 -> n2
@@ -42,6 +43,7 @@ n2 -> n1
 `
 	g, _, err := d2compiler.Compile("", strings.NewReader(input), nil)
 	assert.Nil(t, err)
+	g.Root.Shape.Value = d2target.ShapeSequenceDiagram
 
 	n1, has := g.Root.HasChild([]string{"n1"})
 	assert.True(t, has)
@@ -171,7 +173,6 @@ func TestSpansSequenceDiagram(t *testing.T) {
 	//      ├┘◄─────────────────────┤
 
 	input := `
-shape: sequence_diagram
 a: { shape: person }
 b
 
@@ -188,6 +189,7 @@ b -> a.t2`
 	ctx := log.With(context.Background(), testlog.New(t))
 	g, _, err := d2compiler.Compile("", strings.NewReader(input), nil)
 	assert.Nil(t, err)
+	g.Root.Shape.Value = d2target.ShapeSequenceDiagram
 
 	g.Root.Shape = d2graph.Scalar{Value: d2target.ShapeSequenceDiagram}
 
@@ -297,7 +299,6 @@ func TestNestedSequenceDiagrams(t *testing.T) {
 	// |        ├┘◄──────sdEdge2───────└┤       |
 	// └────────────────────────────────────────┘
 	input := `container: {
-  shape: sequence_diagram
   a: { shape: person }
   b
   a.t1 -> b.t1: sequence diagram edge 1
@@ -309,6 +310,7 @@ container -> c: edge 1
 	ctx := log.With(context.Background(), testlog.New(t))
 	g, _, err := d2compiler.Compile("", strings.NewReader(input), nil)
 	assert.Nil(t, err)
+	g.Root.Children["container"].Shape.Value = d2target.ShapeSequenceDiagram
 
 	container, has := g.Root.HasChild([]string{"container"})
 	assert.True(t, has)
@@ -474,21 +476,20 @@ func TestSequenceToDescendant(t *testing.T) {
 
 func TestGroupStartsWithNoteOverlap(t *testing.T) {
 	input := `
-shape: sequence_diagram
-
 job
 
 group1: {
-  job.t1 -> job.t2: one
-  job.t1 -> job.t3: two
+  _.job.t1 -> _.job.t2: one
+  _.job.t1 -> _.job.t3: two
 }
 group2: {
-  job.t1."overlap with group1"
+  _.job.t1."overlap with group1"
 }
 `
 	ctx := log.With(context.Background(), testlog.New(t))
 	g, _, err := d2compiler.Compile("", strings.NewReader(input), nil)
 	assert.Nil(t, err)
+	g.Root.Shape.Value = d2target.ShapeSequenceDiagram
 
 	for _, obj := range g.Objects {
 		if obj.Box == nil {
@@ -512,23 +513,22 @@ group2: {
 
 func TestGroupStartsWithNoteFollowedByMessages(t *testing.T) {
 	input := `
-shape: sequence_diagram
-
 a
 b
 
 group1: {
-  a."step one note"
-  a -> b: step one
+  _.a."step one note"
+  _.a -> _.b: step one
 }
 group2: {
-  b."step two note"
-  b -> a: step two
+  _.b."step two note"
+  _.b -> _.a: step two
 }
 `
 	ctx := log.With(context.Background(), testlog.New(t))
 	g, _, err := d2compiler.Compile("", strings.NewReader(input), nil)
 	assert.Nil(t, err)
+	g.Root.Shape.Value = d2target.ShapeSequenceDiagram
 
 	for _, obj := range g.Objects {
 		if obj.Box == nil {
@@ -552,23 +552,22 @@ group2: {
 
 func TestMultipleGroupsStartingWithNotes(t *testing.T) {
 	input := `
-shape: sequence_diagram
-
 srv
 
 g1: {
-  srv."init config"
+  _.srv."init config"
 }
 g2: {
-  srv."start worker"
+  _.srv."start worker"
 }
 g3: {
-  srv."listen on port"
+  _.srv."listen on port"
 }
 `
 	ctx := log.With(context.Background(), testlog.New(t))
 	g, _, err := d2compiler.Compile("", strings.NewReader(input), nil)
 	assert.Nil(t, err)
+	g.Root.Shape.Value = d2target.ShapeSequenceDiagram
 
 	for _, obj := range g.Objects {
 		if obj.Box == nil {

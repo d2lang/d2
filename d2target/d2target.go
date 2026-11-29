@@ -1741,7 +1741,6 @@ var Shapes = []string{
 	ShapeClass,
 	ShapeSQLTable,
 	ShapeImage,
-	ShapeSequenceDiagram,
 	ShapeSequenceDiagramV2,
 	ShapeSequenceDiagramEdgeGroup,
 	ShapeSequenceDiagramActorGroup,

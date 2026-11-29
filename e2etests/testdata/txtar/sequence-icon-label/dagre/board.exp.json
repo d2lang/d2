@@ -15,9 +15,10 @@
     {
       "id": "User",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 12,
-        "y": 52
+        "x": 24,
+        "y": 55
       },
       "width": 101,
       "height": 92,
@@ -25,7 +26,7 @@
       "strokeDash": 0,
       "strokeWidth": 2,
       "borderRadius": 0,
-      "fill": "N7",
+      "fill": "B5",
       "stroke": "B1",
       "animated": false,
       "shadow": false,
@@ -63,15 +64,16 @@
       "labelWidth": 30,
       "labelHeight": 21,
       "labelPosition": "OUTSIDE_TOP_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "UserB",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 158,
-        "y": 52
+        "x": 185,
+        "y": 55
       },
       "width": 110,
       "height": 92,
@@ -79,7 +81,7 @@
       "strokeDash": 0,
       "strokeWidth": 2,
       "borderRadius": 0,
-      "fill": "N7",
+      "fill": "B5",
       "stroke": "B1",
       "animated": false,
       "shadow": false,
@@ -117,13 +119,14 @@
       "labelWidth": 39,
       "labelHeight": 21,
       "labelPosition": "INSIDE_BOTTOM_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     }
   ],
   "connections": [
     {
       "id": "(User -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "User",
       "srcArrow": "none",
       "dst": "User-lifeline-end-2307497357",
@@ -148,21 +151,22 @@
       "link": "",
       "route": [
         {
-          "x": 62.5,
-          "y": 144
+          "x": 74.5,
+          "y": 147
         },
         {
-          "x": 62.5,
-          "y": 214
+          "x": 74.5,
+          "y": 195
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(UserB -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "UserB",
       "srcArrow": "none",
       "dst": "UserB-lifeline-end-4194681923",
@@ -187,23 +191,24 @@
       "link": "",
       "route": [
         {
-          "x": 213,
-          "y": 144
+          "x": 240,
+          "y": 147
         },
         {
-          "x": 213,
-          "y": 214
+          "x": 240,
+          "y": 195
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {
     "id": "",
     "type": "",
+    "sequenceRole": "container",
     "pos": {
       "x": 0,
       "y": 0

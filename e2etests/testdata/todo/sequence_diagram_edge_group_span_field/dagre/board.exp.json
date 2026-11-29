@@ -14,13 +14,14 @@
   "shapes": [
     {
       "id": "Office chatter",
-      "type": "sequence_diagram",
+      "type": "rectangle",
+      "sequenceRole": "container",
       "pos": {
         "x": 0,
         "y": 0
       },
-      "width": 371,
-      "height": 679,
+      "width": 447,
+      "height": 735,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 0,
@@ -57,9 +58,10 @@
     {
       "id": "Office chatter.alice",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 12,
-        "y": 88
+        "x": 56,
+        "y": 84
       },
       "width": 100,
       "height": 66,
@@ -93,15 +95,16 @@
       "labelWidth": 33,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "Office chatter.bob",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 259,
-        "y": 88
+        "x": 291,
+        "y": 84
       },
       "width": 100,
       "height": 66,
@@ -135,18 +138,19 @@
       "labelWidth": 43,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "Office chatter.alice.a",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 56,
-        "y": 587
+        "x": 100,
+        "y": 607
       },
       "width": 12,
-      "height": 30,
+      "height": 32,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -174,26 +178,27 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 7,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 3
     },
     {
       "id": "Office chatter.awkward small talk",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": 10,
-        "y": 211
+        "x": 24,
+        "y": 198
       },
-      "width": 351,
-      "height": 420,
+      "width": 399,
+      "height": 465,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
-      "fill": "N5",
-      "stroke": "B1",
+      "fill": "N6",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -203,7 +208,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -217,26 +222,27 @@
       "underline": false,
       "labelWidth": 130,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 2
     },
     {
       "id": "Office chatter.awkward small talk.icebreaker attempt",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": 22,
-        "y": 422
+        "x": 40,
+        "y": 395
       },
-      "width": 327,
-      "height": 76,
+      "width": 367,
+      "height": 90,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "N5",
-      "stroke": "B1",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -246,7 +252,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -260,26 +266,27 @@
       "underline": false,
       "labelWidth": 129,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 3
     },
     {
       "id": "Office chatter.awkward small talk.unfortunate outcome",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": 28,
-        "y": 543
+        "x": 40,
+        "y": 533
       },
-      "width": 315,
-      "height": 76,
+      "width": 367,
+      "height": 114,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "N5",
-      "stroke": "B1",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -289,7 +296,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -303,20 +310,21 @@
       "underline": false,
       "labelWidth": 143,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 3
     },
     {
       "id": "Office chatter.bob.a",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 303,
-        "y": 587
+        "x": 335,
+        "y": 607
       },
       "width": 12,
-      "height": 30,
+      "height": 32,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -344,15 +352,16 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 7,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 3
     }
   ],
   "connections": [
     {
-      "id": "Office chatter.(alice -> bob)[1]",
+      "id": "Office chatter.awkward small talk.(alice -> bob)[0]",
+      "sequenceRole": "message",
       "src": "Office chatter.alice",
       "srcArrow": "none",
       "dst": "Office chatter.bob",
@@ -372,26 +381,27 @@
       "underline": false,
       "labelWidth": 50,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 265
+          "x": 106,
+          "y": 272
         },
         {
-          "x": 309,
-          "y": 265
+          "x": 341,
+          "y": 272
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "Office chatter.(bob -> alice)[0]",
+      "id": "Office chatter.awkward small talk.(bob -> alice)[0]",
+      "sequenceRole": "message",
       "src": "Office chatter.bob",
       "srcArrow": "none",
       "dst": "Office chatter.alice",
@@ -411,26 +421,27 @@
       "underline": false,
       "labelWidth": 56,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 309,
-          "y": 355
+          "x": 341,
+          "y": 347
         },
         {
-          "x": 62,
-          "y": 355
+          "x": 106,
+          "y": 347
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "Office chatter.(alice -> bob)[0]",
+      "id": "Office chatter.awkward small talk.icebreaker attempt.(alice -> bob)[0]",
+      "sequenceRole": "message",
       "src": "Office chatter.alice",
       "srcArrow": "none",
       "dst": "Office chatter.bob",
@@ -450,26 +461,27 @@
       "underline": false,
       "labelWidth": 187,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 476
+          "x": 106,
+          "y": 469
         },
         {
-          "x": 309,
-          "y": 476
+          "x": 341,
+          "y": 469
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "Office chatter.(bob.a -> alice.a)[0]",
+      "id": "Office chatter.awkward small talk.unfortunate outcome.(bob.a -> alice.a)[0]",
+      "sequenceRole": "message",
       "src": "Office chatter.bob.a",
       "srcArrow": "none",
       "dst": "Office chatter.alice.a",
@@ -489,26 +501,27 @@
       "underline": false,
       "labelWidth": 99,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 303,
-          "y": 597
+          "x": 335,
+          "y": 619
         },
         {
-          "x": 68,
-          "y": 597
+          "x": 112,
+          "y": 619
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(Office chatter.alice -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "Office chatter.alice",
       "srcArrow": "none",
       "dst": "alice-lifeline-end-3851299086",
@@ -533,21 +546,22 @@
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 154
+          "x": 106,
+          "y": 150
         },
         {
-          "x": 62,
-          "y": 667
+          "x": 106,
+          "y": 711
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(Office chatter.bob -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "Office chatter.bob",
       "srcArrow": "none",
       "dst": "bob-lifeline-end-3036726343",
@@ -572,18 +586,18 @@
       "link": "",
       "route": [
         {
-          "x": 309,
-          "y": 154
+          "x": 341,
+          "y": 150
         },
         {
-          "x": 309,
-          "y": 667
+          "x": 341,
+          "y": 711
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {

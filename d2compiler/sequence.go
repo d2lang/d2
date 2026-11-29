@@ -36,8 +36,7 @@ func sequenceObjectField(f *d2ir.Field) bool {
 }
 
 // Normalize v2 message groups only after imports, variables, and boards have
-// been resolved by the IR compiler. Legacy sequence_diagram scopes retain their
-// original implicit actor resolution.
+// been resolved by the IR compiler.
 func (c *compiler) sequenceDiagramMaps(m *d2ir.Map, selected map[*d2ir.Map]bool) bool {
 	if c.stopped() {
 		return false
@@ -117,7 +116,7 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 			parent := canonical
 			childGroup := group
 			childShape := c.sequenceShape(f.Map())
-			if childShape == d2target.ShapeSequenceDiagramV2 || childShape == d2target.ShapeSequenceDiagram {
+			if childShape == d2target.ShapeSequenceDiagramV2 {
 				c.errorf(f.LastRef().AST(), "actors in sequence diagrams cannot themselves be sequence diagrams: %s", f.Name.ScalarString())
 				invalid = true
 				continue

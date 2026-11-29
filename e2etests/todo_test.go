@@ -36,18 +36,23 @@ a -> a`,
 			// needs to consider the group size when computing the distance from `a` to `c`
 			// a similar effect can be seen for spans
 			name: "sequence_diagram_actor_padding_nested_groups",
-			script: `shape: sequence_diagram
+			script: `shape: sequence-diagram
 b;a;c
 b -> c
 this is a message group: {
+  shape: edge-group
     a -> b
     and this is a nested message group: {
+      shape: edge-group
         a -> b
         what about more nesting: {
+          shape: edge-group
             a -> b
             yo: {
+              shape: edge-group
                 a -> b
                 yo: {
+                  shape: edge-group
                     a -> b
                 }
             }
@@ -169,17 +174,20 @@ small code: |go
 			name: "sequence_diagram_edge_group_span_field",
 			script: `
 Office chatter: {
-  shape: sequence_diagram
+  shape: sequence-diagram
   alice: Alice
   bob: Bobby
 	alice.a
   awkward small talk: {
+    shape: edge-group
     alice -> bob: uhm, hi
     bob -> alice: oh, hello
     icebreaker attempt: {
+      shape: edge-group
       alice -> bob: what did you have for lunch?
     }
     unfortunate outcome: {
+      shape: edge-group
       bob.a -> alice.a: that's personal
     }
   }
@@ -192,17 +200,20 @@ Office chatter: {
 			name: "sequence_diagram_ambiguous_edge_group",
 			script: `
 Office chatter: {
-  shape: sequence_diagram
+  shape: sequence-diagram
   alice: Alice
   bob: Bobby
   awkward small talk: {
+    shape: edge-group
     awkward small talk.ok
     alice -> bob: uhm, hi
     bob -> alice: oh, hello
     icebreaker attempt: {
+      shape: edge-group
       alice -> bob: what did you have for lunch?
     }
     unfortunate outcome: {
+      shape: edge-group
       bob -> alice: that's personal
     }
   }

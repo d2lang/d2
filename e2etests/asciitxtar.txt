@@ -103,7 +103,7 @@ network.data processor -> api server
 **.shape: rectangle
 
 -- simple-sequence --
-shape: sequence_diagram
+shape: sequence-diagram
 alice -> bob: hello
 bob -> alice: jello
 alice -> carl: bye
@@ -264,7 +264,7 @@ a: "A\na"
 b: "A"
 
 -- sequence-newlines --
-shape: sequence_diagram
+shape: sequence-diagram
 alice -> bob: What does it mean\nto be well-adjusted?
 bob -> alice: The ability to play bridge or\ngolf as if they were games.
 
@@ -280,7 +280,7 @@ direction: right
 a -> b: sang Mỹ
 
 -- sequence-label-arrowheads --
-shape: sequence_diagram
+shape: sequence-diagram
 a -> b: initializing...
 b -> a: initializing...
 a <-> b: initializing...\n\n\nawaiting reply

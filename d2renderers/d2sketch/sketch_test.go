@@ -1343,7 +1343,7 @@ C <-> D: triangle {
 		{
 			name: "connection-style-fill",
 			script: `
-shape: sequence_diagram
+shape: sequence-diagram
 customer
 employee
 rental

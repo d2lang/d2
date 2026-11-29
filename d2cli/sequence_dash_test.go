@@ -8,10 +8,10 @@ import (
 
 func TestSequenceReturnPreservesPaintedDashes(t *testing.T) {
 	const source = `vars: {d2-config: {layout-engine: tala; animate-interval: 400ms; animate-duration: 320ms}}
-shape: sequence_diagram
+shape: sequence-diagram
 desk; stacks
 desk -> stacks: Reserve this long book and keep it on hold
-desk <- stacks: Ready {style.stroke: red; style.stroke-dash: 5; style.opacity: 0}
+desk <- stacks: Ready {label.near: center-center; style.stroke: red; style.stroke-dash: 5; style.opacity: 0}
 steps: {answer: {(desk <- stacks)[0].style.opacity: 1}}`
 	assertTraceDashes(t, source, 56, 72, 32, 2)
 }

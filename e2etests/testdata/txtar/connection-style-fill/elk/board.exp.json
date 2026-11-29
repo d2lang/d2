@@ -15,9 +15,10 @@
     {
       "id": "customer",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 12,
-        "y": 52
+        "x": 24,
+        "y": 24
       },
       "width": 109,
       "height": 66,
@@ -51,15 +52,16 @@
       "labelWidth": 64,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "employee",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 161,
-        "y": 52
+        "x": 193,
+        "y": 24
       },
       "width": 112,
       "height": 66,
@@ -93,15 +95,16 @@
       "labelWidth": 67,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "rental",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 317,
-        "y": 52
+        "x": 365,
+        "y": 24
       },
       "width": 100,
       "height": 66,
@@ -135,15 +138,16 @@
       "labelWidth": 39,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "item",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 467,
-        "y": 52
+        "x": 525,
+        "y": 24
       },
       "width": 100,
       "height": 66,
@@ -177,15 +181,16 @@
       "labelWidth": 30,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "alice",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 617,
-        "y": 52
+        "x": 685,
+        "y": 24
       },
       "width": 100,
       "height": 66,
@@ -219,15 +224,16 @@
       "labelWidth": 32,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "bob",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 858,
-        "y": 52
+        "x": 914,
+        "y": 24
       },
       "width": 100,
       "height": 66,
@@ -261,13 +267,14 @@
       "labelWidth": 26,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     }
   ],
   "connections": [
     {
       "id": "(customer -> employee)[0]",
+      "sequenceRole": "message",
       "src": "customer",
       "srcArrow": "none",
       "dst": "employee",
@@ -288,26 +295,27 @@
       "underline": false,
       "labelWidth": 86,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 66.5,
-          "y": 198
+          "x": 78.5,
+          "y": 165
         },
         {
-          "x": 217,
-          "y": 198
+          "x": 249,
+          "y": 165
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(employee -> rental)[0]",
+      "sequenceRole": "message",
       "src": "employee",
       "srcArrow": "none",
       "dst": "rental",
@@ -328,26 +336,27 @@
       "underline": false,
       "labelWidth": 87,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 217,
-          "y": 288
+          "x": 249,
+          "y": 240
         },
         {
-          "x": 367,
-          "y": 288
+          "x": 415,
+          "y": 240
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(rental -> employee)[0]",
+      "sequenceRole": "message",
       "src": "rental",
       "srcArrow": "none",
       "dst": "employee",
@@ -368,26 +377,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 367,
-          "y": 368
+          "x": 415,
+          "y": 288
         },
         {
-          "x": 217,
-          "y": 368
+          "x": 249,
+          "y": 288
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(employee -> rental)[1]",
+      "sequenceRole": "message",
       "src": "employee",
       "srcArrow": "none",
       "dst": "rental",
@@ -408,26 +418,27 @@
       "underline": false,
       "labelWidth": 52,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 217,
-          "y": 448
+          "x": 249,
+          "y": 363
         },
         {
-          "x": 367,
-          "y": 448
+          "x": 415,
+          "y": 363
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(rental -> item)[0]",
+      "sequenceRole": "message",
       "src": "rental",
       "srcArrow": "none",
       "dst": "item",
@@ -448,26 +459,27 @@
       "underline": false,
       "labelWidth": 85,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 367,
-          "y": 538
+          "x": 415,
+          "y": 438
         },
         {
-          "x": 517,
-          "y": 538
+          "x": 575,
+          "y": 438
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(item -> customer)[0]",
+      "sequenceRole": "message",
       "src": "item",
       "srcArrow": "none",
       "dst": "customer",
@@ -488,26 +500,27 @@
       "underline": false,
       "labelWidth": 54,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 517,
-          "y": 628
+          "x": 575,
+          "y": 513
         },
         {
-          "x": 66.5,
-          "y": 628
+          "x": 78.5,
+          "y": 513
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(customer -> item)[0]",
+      "sequenceRole": "message",
       "src": "customer",
       "srcArrow": "none",
       "dst": "item",
@@ -528,26 +541,27 @@
       "underline": false,
       "labelWidth": 28,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 66.5,
-          "y": 718
+          "x": 78.5,
+          "y": 588
         },
         {
-          "x": 517,
-          "y": 718
+          "x": 575,
+          "y": 588
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(alice -> bob)[0]",
+      "sequenceRole": "message",
       "src": "alice",
       "srcArrow": "none",
       "dst": "bob",
@@ -568,26 +582,27 @@
       "underline": false,
       "labelWidth": 133,
       "labelHeight": 37,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 667,
-          "y": 816
+          "x": 735,
+          "y": 679
         },
         {
-          "x": 908,
-          "y": 816
+          "x": 964,
+          "y": 679
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(bob -> alice)[0]",
+      "sequenceRole": "message",
       "src": "bob",
       "srcArrow": "none",
       "dst": "alice",
@@ -608,26 +623,27 @@
       "underline": false,
       "labelWidth": 181,
       "labelHeight": 37,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 908,
-          "y": 922
+          "x": 964,
+          "y": 770
         },
         {
-          "x": 667,
-          "y": 922
+          "x": 735,
+          "y": 770
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(customer -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "customer",
       "srcArrow": "none",
       "dst": "customer-lifeline-end-1038758816",
@@ -652,21 +668,22 @@
       "link": "",
       "route": [
         {
-          "x": 66.5,
-          "y": 118
+          "x": 78.5,
+          "y": 90
         },
         {
-          "x": 66.5,
-          "y": 992
+          "x": 78.5,
+          "y": 818
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(employee -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "employee",
       "srcArrow": "none",
       "dst": "employee-lifeline-end-1493022808",
@@ -691,21 +708,22 @@
       "link": "",
       "route": [
         {
-          "x": 217,
-          "y": 118
+          "x": 249,
+          "y": 90
         },
         {
-          "x": 217,
-          "y": 992
+          "x": 249,
+          "y": 818
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(rental -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "rental",
       "srcArrow": "none",
       "dst": "rental-lifeline-end-580282478",
@@ -730,21 +748,22 @@
       "link": "",
       "route": [
         {
-          "x": 367,
-          "y": 118
+          "x": 415,
+          "y": 90
         },
         {
-          "x": 367,
-          "y": 992
+          "x": 415,
+          "y": 818
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(item -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "item",
       "srcArrow": "none",
       "dst": "item-lifeline-end-4102336625",
@@ -769,21 +788,22 @@
       "link": "",
       "route": [
         {
-          "x": 517,
-          "y": 118
+          "x": 575,
+          "y": 90
         },
         {
-          "x": 517,
-          "y": 992
+          "x": 575,
+          "y": 818
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(alice -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "alice",
       "srcArrow": "none",
       "dst": "alice-lifeline-end-3851299086",
@@ -808,21 +828,22 @@
       "link": "",
       "route": [
         {
-          "x": 667,
-          "y": 118
+          "x": 735,
+          "y": 90
         },
         {
-          "x": 667,
-          "y": 992
+          "x": 735,
+          "y": 818
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(bob -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "bob",
       "srcArrow": "none",
       "dst": "bob-lifeline-end-3036726343",
@@ -847,23 +868,24 @@
       "link": "",
       "route": [
         {
-          "x": 908,
-          "y": 118
+          "x": 964,
+          "y": 90
         },
         {
-          "x": 908,
-          "y": 992
+          "x": 964,
+          "y": 818
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {
     "id": "",
     "type": "",
+    "sequenceRole": "container",
     "pos": {
       "x": 0,
       "y": 0

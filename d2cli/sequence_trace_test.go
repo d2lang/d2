@@ -8,7 +8,7 @@ import (
 
 func TestSequenceHiddenMessageKeepsCrossedLifeline(t *testing.T) {
 	const source = `vars: {d2-config: {layout-engine: tala; animate-interval: 1250ms; animate-duration: 700ms}}
-shape: sequence_diagram
+shape: sequence-diagram
 a: A
 b: B {style.stroke: "#D90000"}
 c: C

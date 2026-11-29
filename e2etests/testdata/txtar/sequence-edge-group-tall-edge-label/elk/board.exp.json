@@ -14,13 +14,14 @@
   "shapes": [
     {
       "id": "Sequence",
-      "type": "sequence_diagram",
+      "type": "rectangle",
+      "sequenceRole": "container",
       "pos": {
         "x": 12,
         "y": 12
       },
-      "width": 424,
-      "height": 1309,
+      "width": 516,
+      "height": 1336,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 0,
@@ -57,9 +58,10 @@
     {
       "id": "Sequence.System",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 24,
-        "y": 100
+        "x": 68,
+        "y": 96
       },
       "width": 100,
       "height": 66,
@@ -93,15 +95,16 @@
       "labelWidth": 50,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "Sequence.File",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 174,
-        "y": 100
+        "x": 228,
+        "y": 96
       },
       "width": 100,
       "height": 66,
@@ -135,15 +138,16 @@
       "labelWidth": 23,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "Sequence.A",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 324,
-        "y": 100
+        "x": 388,
+        "y": 96
       },
       "width": 100,
       "height": 66,
@@ -177,24 +181,25 @@
       "labelWidth": 9,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
       "id": "Sequence.System Starts",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": 22,
-        "y": 223
+        "x": 36,
+        "y": 210
       },
-      "width": 254,
-      "height": 889,
+      "width": 324,
+      "height": 848,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
-      "fill": "N5",
-      "stroke": "B1",
+      "fill": "N6",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -204,7 +209,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -218,26 +223,27 @@
       "underline": false,
       "labelWidth": 93,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 2
     },
     {
       "id": "Sequence.System Starts.Alright",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": 34,
-        "y": 944
+        "x": 52,
+        "y": 872
       },
-      "width": 230,
-      "height": 156,
+      "width": 292,
+      "height": 170,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "N5",
-      "stroke": "B1",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -247,7 +253,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -261,26 +267,27 @@
       "underline": false,
       "labelWidth": 46,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 3
     },
     {
       "id": "Sequence.Okay",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": 184,
-        "y": 1145
+        "x": 212,
+        "y": 1106
       },
-      "width": 230,
-      "height": 156,
+      "width": 292,
+      "height": 170,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
-      "fill": "N5",
-      "stroke": "B1",
+      "fill": "N6",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -290,7 +297,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -304,15 +311,16 @@
       "underline": false,
       "labelWidth": 35,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 2
     }
   ],
   "connections": [
     {
-      "id": "Sequence.(System <- File)[1]",
+      "id": "Sequence.System Starts.(System <- File)[0]",
+      "sequenceRole": "message",
       "src": "Sequence.System",
       "srcArrow": "triangle",
       "dst": "Sequence.File",
@@ -332,26 +340,27 @@
       "underline": false,
       "labelWidth": 38,
       "labelHeight": 101,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 317
+          "x": 118,
+          "y": 364
         },
         {
-          "x": 224,
-          "y": 317
+          "x": 278,
+          "y": 364
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "Sequence.(System -> File)[0]",
+      "id": "Sequence.System Starts.(System -> File)[0]",
+      "sequenceRole": "message",
       "src": "Sequence.System",
       "srcArrow": "none",
       "dst": "Sequence.File",
@@ -371,26 +380,27 @@
       "underline": false,
       "labelWidth": 38,
       "labelHeight": 101,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 487
+          "x": 118,
+          "y": 519
         },
         {
-          "x": 224,
-          "y": 487
+          "x": 278,
+          "y": 519
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "Sequence.(System -> File)[1]",
+      "id": "Sequence.System Starts.(System -> File)[1]",
+      "sequenceRole": "message",
       "src": "Sequence.System",
       "srcArrow": "none",
       "dst": "Sequence.File",
@@ -410,26 +420,27 @@
       "underline": false,
       "labelWidth": 27,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 617
+          "x": 118,
+          "y": 594
         },
         {
-          "x": 224,
-          "y": 617
+          "x": 278,
+          "y": 594
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "Sequence.(System -> File)[2]",
+      "id": "Sequence.System Starts.(System -> File)[2]",
+      "sequenceRole": "message",
       "src": "Sequence.System",
       "srcArrow": "none",
       "dst": "Sequence.File",
@@ -449,26 +460,27 @@
       "underline": false,
       "labelWidth": 27,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 707
+          "x": 118,
+          "y": 669
         },
         {
-          "x": 224,
-          "y": 707
+          "x": 278,
+          "y": 669
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "Sequence.(System <- File)[2]",
+      "id": "Sequence.System Starts.(System <- File)[1]",
+      "sequenceRole": "message",
       "src": "Sequence.System",
       "srcArrow": "triangle",
       "dst": "Sequence.File",
@@ -488,26 +500,27 @@
       "underline": false,
       "labelWidth": 38,
       "labelHeight": 101,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 837
+          "x": 118,
+          "y": 824
         },
         {
-          "x": 224,
-          "y": 837
+          "x": 278,
+          "y": 824
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "Sequence.(System <- File)[0]",
+      "id": "Sequence.System Starts.Alright.(System <- File)[0]",
+      "sequenceRole": "message",
       "src": "Sequence.System",
       "srcArrow": "triangle",
       "dst": "Sequence.File",
@@ -527,26 +540,27 @@
       "underline": false,
       "labelWidth": 38,
       "labelHeight": 101,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 1038
+          "x": 118,
+          "y": 1026
         },
         {
-          "x": 224,
-          "y": 1038
+          "x": 278,
+          "y": 1026
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "Sequence.(A -> File)[0]",
+      "id": "Sequence.Okay.(A -> File)[0]",
+      "sequenceRole": "message",
       "src": "Sequence.A",
       "srcArrow": "none",
       "dst": "Sequence.File",
@@ -566,26 +580,27 @@
       "underline": false,
       "labelWidth": 38,
       "labelHeight": 101,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 374,
-          "y": 1239
+          "x": 438,
+          "y": 1260
         },
         {
-          "x": 224,
-          "y": 1239
+          "x": 278,
+          "y": 1260
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(Sequence.System -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "Sequence.System",
       "srcArrow": "none",
       "dst": "System-lifeline-end-2808888031",
@@ -610,21 +625,22 @@
       "link": "",
       "route": [
         {
-          "x": 74,
-          "y": 166
+          "x": 118,
+          "y": 162
         },
         {
-          "x": 74,
-          "y": 1309
+          "x": 118,
+          "y": 1324
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(Sequence.File -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "Sequence.File",
       "srcArrow": "none",
       "dst": "File-lifeline-end-1953690906",
@@ -649,21 +665,22 @@
       "link": "",
       "route": [
         {
-          "x": 224,
-          "y": 166
+          "x": 278,
+          "y": 162
         },
         {
-          "x": 224,
-          "y": 1309
+          "x": 278,
+          "y": 1324
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(Sequence.A -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "Sequence.A",
       "srcArrow": "none",
       "dst": "A-lifeline-end-936192655",
@@ -688,18 +705,18 @@
       "link": "",
       "route": [
         {
-          "x": 374,
-          "y": 166
+          "x": 438,
+          "y": 162
         },
         {
-          "x": 374,
-          "y": 1309
+          "x": 438,
+          "y": 1324
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {

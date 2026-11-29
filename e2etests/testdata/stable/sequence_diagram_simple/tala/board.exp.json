@@ -15,9 +15,10 @@
     {
       "id": "alice",
       "type": "person",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 12,
-        "y": 32
+        "x": 24,
+        "y": 24
       },
       "width": 100,
       "height": 144,
@@ -51,15 +52,16 @@
       "labelWidth": 53,
       "labelHeight": 53,
       "labelPosition": "OUTSIDE_BOTTOM_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "bob",
       "type": "person",
+      "sequenceRole": "actor",
       "pos": {
         "x": 291,
-        "y": 59
+        "y": 50
       },
       "width": 100,
       "height": 150,
@@ -93,15 +95,16 @@
       "labelWidth": 27,
       "labelHeight": 21,
       "labelPosition": "OUTSIDE_BOTTOM_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "db",
       "type": "cylinder",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 618,
-        "y": 112
+        "x": 554,
+        "y": 113
       },
       "width": 100,
       "height": 118,
@@ -135,15 +138,16 @@
       "labelWidth": 18,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "queue",
       "type": "queue",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 925,
-        "y": 164
+        "x": 818,
+        "y": 165
       },
       "width": 140,
       "height": 66,
@@ -177,15 +181,16 @@
       "labelWidth": 43,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "service",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 1254,
-        "y": 52
+        "x": 1121,
+        "y": 53
       },
       "width": 137,
       "height": 178,
@@ -219,13 +224,14 @@
       "labelWidth": 92,
       "labelHeight": 133,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     }
   ],
   "connections": [
     {
       "id": "(alice -> bob)[0]",
+      "sequenceRole": "message",
       "src": "alice",
       "srcArrow": "none",
       "dst": "bob",
@@ -245,26 +251,27 @@
       "underline": false,
       "labelWidth": 155,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 310
+          "x": 74,
+          "y": 306.11700439453125
         },
         {
           "x": 341,
-          "y": 310
+          "y": 306.11700439453125
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(bob -> service)[0]",
+      "sequenceRole": "message",
       "src": "bob",
       "srcArrow": "none",
       "dst": "service",
@@ -284,26 +291,27 @@
       "underline": false,
       "labelWidth": 801,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 341,
-          "y": 400
+          "y": 381.11700439453125
         },
         {
-          "x": 1322.5,
-          "y": 400
+          "x": 1190,
+          "y": 381.11700439453125
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(service -> db)[0]",
+      "sequenceRole": "message",
       "src": "service",
       "srcArrow": "none",
       "dst": "db",
@@ -323,26 +331,27 @@
       "underline": false,
       "labelWidth": 131,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1322.5,
-          "y": 490
+          "x": 1190,
+          "y": 456.11700439453125
         },
         {
-          "x": 668,
-          "y": 490
+          "x": 604.5,
+          "y": 456.11700439453125
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(db -> service)[0]",
+      "sequenceRole": "message",
       "src": "db",
       "srcArrow": "none",
       "dst": "service",
@@ -362,26 +371,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 668,
-          "y": 570
+          "x": 604.5,
+          "y": 504.11700439453125
         },
         {
-          "x": 1322.5,
-          "y": 570
+          "x": 1190,
+          "y": 504.11700439453125
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(service -> bob)[0]",
+      "sequenceRole": "message",
       "src": "service",
       "srcArrow": "none",
       "dst": "bob",
@@ -401,26 +411,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 1322.5,
-          "y": 640
+          "x": 1190,
+          "y": 552.1170043945312
         },
         {
           "x": 341,
-          "y": 640
+          "y": 552.1170043945312
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(bob -> alice)[0]",
+      "sequenceRole": "message",
       "src": "bob",
       "srcArrow": "none",
       "dst": "alice",
@@ -440,26 +451,27 @@
       "underline": false,
       "labelWidth": 164,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 341,
-          "y": 720
+          "y": 627.1170043945312
         },
         {
-          "x": 62,
-          "y": 720
+          "x": 74,
+          "y": 627.1170043945312
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(alice -> bob)[1]",
+      "sequenceRole": "message",
       "src": "alice",
       "srcArrow": "none",
       "dst": "bob",
@@ -479,26 +491,27 @@
       "underline": false,
       "labelWidth": 210,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 810
+          "x": 74,
+          "y": 702.1170043945312
         },
         {
           "x": 341,
-          "y": 810
+          "y": 702.1170043945312
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(bob -> queue)[0]",
+      "sequenceRole": "message",
       "src": "bob",
       "srcArrow": "none",
       "dst": "queue",
@@ -518,26 +531,27 @@
       "underline": false,
       "labelWidth": 65,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 341,
-          "y": 900
+          "y": 777.1170043945312
         },
         {
-          "x": 995,
-          "y": 900
+          "x": 888,
+          "y": 777.1170043945312
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(queue -> bob)[0]",
+      "sequenceRole": "message",
       "src": "queue",
       "srcArrow": "none",
       "dst": "bob",
@@ -557,26 +571,27 @@
       "underline": false,
       "labelWidth": 44,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 995,
-          "y": 990
+          "x": 888,
+          "y": 853.6170043945312
         },
         {
           "x": 341,
-          "y": 990
+          "y": 853.6170043945312
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(bob -> alice)[1]",
+      "sequenceRole": "message",
       "src": "bob",
       "srcArrow": "none",
       "dst": "alice",
@@ -596,26 +611,27 @@
       "underline": false,
       "labelWidth": 219,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 341,
-          "y": 1080
+          "y": 928.6170043945312
         },
         {
-          "x": 62,
-          "y": 1080
+          "x": 74,
+          "y": 928.6170043945312
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(alice -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "alice",
       "srcArrow": "none",
       "dst": "alice-lifeline-end-3851299086",
@@ -640,21 +656,22 @@
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 235
+          "x": 74,
+          "y": 231.11700439453125
         },
         {
-          "x": 62,
-          "y": 1150
+          "x": 74,
+          "y": 976.6170043945312
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(bob -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "bob",
       "srcArrow": "none",
       "dst": "bob-lifeline-end-3036726343",
@@ -680,20 +697,21 @@
       "route": [
         {
           "x": 341,
-          "y": 235
+          "y": 231.11700439453125
         },
         {
           "x": 341,
-          "y": 1150
+          "y": 976.6170043945312
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(db -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "db",
       "srcArrow": "none",
       "dst": "db-lifeline-end-2675250554",
@@ -718,21 +736,22 @@
       "link": "",
       "route": [
         {
-          "x": 668,
-          "y": 230
+          "x": 604.5,
+          "y": 231.11700439453125
         },
         {
-          "x": 668,
-          "y": 1150
+          "x": 604.5,
+          "y": 976.6170043945312
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(queue -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "queue",
       "srcArrow": "none",
       "dst": "queue-lifeline-end-1097346683",
@@ -757,21 +776,22 @@
       "link": "",
       "route": [
         {
-          "x": 995,
-          "y": 230
+          "x": 888,
+          "y": 231.11700439453125
         },
         {
-          "x": 995,
-          "y": 1150
+          "x": 888,
+          "y": 976.6170043945312
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(service -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "service",
       "srcArrow": "none",
       "dst": "service-lifeline-end-22863415",
@@ -796,23 +816,24 @@
       "link": "",
       "route": [
         {
-          "x": 1322.5,
-          "y": 230
+          "x": 1190,
+          "y": 231.11700439453125
         },
         {
-          "x": 1322.5,
-          "y": 1150
+          "x": 1190,
+          "y": 976.6170043945312
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {
     "id": "",
     "type": "",
+    "sequenceRole": "container",
     "pos": {
       "x": 0,
       "y": 0

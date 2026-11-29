@@ -22,31 +22,31 @@ l: Left Constant Near {
     is -> grid: A {style.font-size: 24}
 
     grid: {
-      shape: sequence_diagram
+      shape: sequence-diagram
 
       with -> a -> sequence diagram.x -> you can
-
-      you can: {
-        grid-rows: 2
-        grid-columns: 2
-        grid-gap: 0
-
-        have
-        another
-        grid: {
-          grid-rows: 3
-          horizontal-gap: 10
-          vertical-gap: 20
-          1 -> 2 -> 3
-        }
-
-        here and: {
-          shape: sequence_diagram
-          continue -> nesting
-        }
-      }
-      you can.here and.nesting -> sequence diagram.x: {class: green}
     }
+
+    more: {
+      grid-rows: 2
+      grid-columns: 2
+      grid-gap: 0
+
+      have
+      another
+      grid: {
+        grid-rows: 3
+        horizontal-gap: 10
+        vertical-gap: 20
+        1 -> 2 -> 3
+      }
+
+      here and: {
+        shape: sequence-diagram
+        continue -> nesting
+      }
+    }
+    more.here and.nesting -> grid.sequence diagram: {class: green}
     this.row 2 -> is.child of is.grandchild: {class: green}
     # this.row 2 -> grid.you can
   }
@@ -127,7 +127,7 @@ r: Right Constant Near {
 center -> seq: default layout
 
 seq: {
-  shape: sequence_diagram
+  shape: sequence-diagram
   scorer: {
     style.stroke: red
     style.stroke-width: 5
@@ -194,7 +194,7 @@ more: {
   container: {
     a_shape.shape: circle
     a_sequence: {
-      shape: sequence_diagram
+      shape: sequence-diagram
 
       scorer.t -> itemResponse.t: getItem()
       scorer.t <- itemResponse.t: item
@@ -215,7 +215,7 @@ more: {
     finally: {
       shape: queue
       sequence: {
-        shape: sequence_diagram
+        shape: sequence-diagram
         # items appear in this order
         scorer: {
           style.stroke: red
@@ -247,9 +247,9 @@ more: {
 more.container.a_sequence -> directions.v.d.4: {class: green}
 directions.l.2 -> center.step: {class: green}
 center.step -> more.stylish.x: {class: green}
-directions.l.1 -> seq.item.a.b: to inside sequence diagram {class: green}
-directions.l.1 -> seq.itemResponse.a: to inside sequence diagram {class: green}
-directions.v.d.2 -> seq.scorer.abc: to inside sequence diagram {class: green}
+directions.l.1 -> seq.item: to inside sequence diagram {class: green}
+directions.l.1 -> seq.itemResponse: to inside sequence diagram {class: green}
+directions.v.d.2 -> seq.scorer: to inside sequence diagram {class: green}
 
 center.cloud -> more.stylish: {class: green}
 more.container.a_shape -> r.is: to constant near {class: green}

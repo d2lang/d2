@@ -15,9 +15,10 @@
     {
       "id": "Alice",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 12,
-        "y": 52
+        "x": 24,
+        "y": 24
       },
       "width": 100,
       "height": 66,
@@ -51,15 +52,16 @@
       "labelWidth": 33,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "Bob",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
         "x": 222,
-        "y": 52
+        "y": 24
       },
       "width": 100,
       "height": 66,
@@ -93,15 +95,16 @@
       "labelWidth": 27,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "Charlie",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 457,
-        "y": 52
+        "x": 445,
+        "y": 24
       },
       "width": 100,
       "height": 66,
@@ -135,13 +138,14 @@
       "labelWidth": 48,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     }
   ],
   "connections": [
     {
       "id": "(Alice -> Bob)[0]",
+      "sequenceRole": "message",
       "src": "Alice",
       "srcArrow": "none",
       "dst": "Bob",
@@ -161,26 +165,27 @@
       "underline": false,
       "labelWidth": 150,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 198
+          "x": 74,
+          "y": 165
         },
         {
           "x": 272,
-          "y": 198
+          "y": 165
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(Bob -> Charlie)[0]",
+      "sequenceRole": "message",
       "src": "Bob",
       "srcArrow": "none",
       "dst": "Charlie",
@@ -200,26 +205,27 @@
       "underline": false,
       "labelWidth": 175,
       "labelHeight": 64,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
           "x": 272,
-          "y": 310
+          "y": 283
         },
         {
-          "x": 507,
-          "y": 310
+          "x": 495,
+          "y": 283
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(Charlie -> Alice)[0]",
+      "sequenceRole": "message",
       "src": "Charlie",
       "srcArrow": "none",
       "dst": "Alice",
@@ -239,26 +245,27 @@
       "underline": false,
       "labelWidth": 269,
       "labelHeight": 62,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 507,
-          "y": 443
+          "x": 495,
+          "y": 399
         },
         {
-          "x": 62,
-          "y": 443
+          "x": 74,
+          "y": 399
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(Alice -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "Alice",
       "srcArrow": "none",
       "dst": "Alice-lifeline-end-1596090798",
@@ -283,21 +290,22 @@
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 118
+          "x": 74,
+          "y": 90
         },
         {
-          "x": 62,
-          "y": 513
+          "x": 74,
+          "y": 447
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(Bob -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "Bob",
       "srcArrow": "none",
       "dst": "Bob-lifeline-end-282776551",
@@ -323,20 +331,21 @@
       "route": [
         {
           "x": 272,
-          "y": 118
+          "y": 90
         },
         {
           "x": 272,
-          "y": 513
+          "y": 447
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(Charlie -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "Charlie",
       "srcArrow": "none",
       "dst": "Charlie-lifeline-end-4117355800",
@@ -361,23 +370,24 @@
       "link": "",
       "route": [
         {
-          "x": 507,
-          "y": 118
+          "x": 495,
+          "y": 90
         },
         {
-          "x": 507,
-          "y": 513
+          "x": 495,
+          "y": 447
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {
     "id": "",
     "type": "",
+    "sequenceRole": "container",
     "pos": {
       "x": 0,
       "y": 0

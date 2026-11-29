@@ -19,8 +19,8 @@
         "x": 12,
         "y": 12
       },
-      "width": 304,
-      "height": 446,
+      "width": 345,
+      "height": 425,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -56,13 +56,14 @@
     },
     {
       "id": "backend.client",
-      "type": "sequence_diagram",
+      "type": "rectangle",
+      "sequenceRole": "container",
       "pos": {
         "x": 62,
         "y": 62
       },
-      "width": 204,
-      "height": 346,
+      "width": 245,
+      "height": 325,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 0,
@@ -99,9 +100,10 @@
     {
       "id": "backend.client.client",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 74,
-        "y": 145
+        "x": 86,
+        "y": 141
       },
       "width": 100,
       "height": 66,
@@ -135,13 +137,14 @@
       "labelWidth": 38,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 3
     }
   ],
   "connections": [
     {
       "id": "backend.client.(client -> client)[0]",
+      "sequenceRole": "message",
       "src": "backend.client.client",
       "srcArrow": "none",
       "dst": "backend.client.client",
@@ -161,34 +164,35 @@
       "underline": false,
       "labelWidth": 99,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "labelPercentage": 0,
+      "labelPosition": "UNLOCKED_TOP",
+      "labelPercentage": 0.22477063536643982,
       "link": "",
       "route": [
         {
-          "x": 124,
-          "y": 281
+          "x": 136,
+          "y": 282
         },
         {
-          "x": 204,
-          "y": 281
+          "x": 283,
+          "y": 282
         },
         {
-          "x": 204,
-          "y": 326
+          "x": 283,
+          "y": 315
         },
         {
-          "x": 124,
-          "y": 326
+          "x": 136,
+          "y": 315
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(backend.client.client -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "backend.client.client",
       "srcArrow": "none",
       "dst": "client-lifeline-end-2119091193",
@@ -213,18 +217,18 @@
       "link": "",
       "route": [
         {
-          "x": 124,
-          "y": 211
+          "x": 136,
+          "y": 207
         },
         {
-          "x": 124,
-          "y": 396
+          "x": 136,
+          "y": 363
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {

@@ -15,9 +15,10 @@
     {
       "id": "Front-End",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 12,
-        "y": 52
+        "x": 24,
+        "y": 24
       },
       "width": 111,
       "height": 66,
@@ -51,15 +52,16 @@
       "labelWidth": 66,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "Libreria",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 387,
-        "y": 52
+        "x": 398,
+        "y": 24
       },
       "width": 100,
       "height": 66,
@@ -93,15 +95,16 @@
       "labelWidth": 50,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "CD",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 1269,
-        "y": 52
+        "x": 1867,
+        "y": 24
       },
       "width": 100,
       "height": 66,
@@ -109,7 +112,7 @@
       "strokeDash": 0,
       "strokeWidth": 2,
       "borderRadius": 0,
-      "fill": "N7",
+      "fill": "B5",
       "stroke": "B1",
       "animated": false,
       "shadow": false,
@@ -135,18 +138,19 @@
       "labelWidth": 20,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "Front-End.t1",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 61,
-        "y": 193
+        "x": 73,
+        "y": 175
       },
       "width": 12,
-      "height": 272,
+      "height": 285,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -174,20 +178,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 14,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 2
     },
     {
       "id": "Libreria.t1",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 431,
-        "y": 193
+        "x": 442,
+        "y": 175
       },
       "width": 12,
-      "height": 272,
+      "height": 285,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -215,15 +220,16 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 14,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 2
     }
   ],
   "connections": [
     {
       "id": "(Front-End.t1 -> Libreria.t1)[0]",
+      "sequenceRole": "message",
       "src": "Front-End.t1",
       "srcArrow": "none",
       "dst": "Libreria.t1",
@@ -243,26 +249,27 @@
       "underline": false,
       "labelWidth": 309,
       "labelHeight": 31,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 73.5,
-          "y": 203
+          "x": 85.5,
+          "y": 187
         },
         {
-          "x": 431,
-          "y": 203
+          "x": 442.5,
+          "y": 187
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "Libreria.(t1 -> t1)[0]",
+      "sequenceRole": "message",
       "src": "Libreria.t1",
       "srcArrow": "none",
       "dst": "Libreria.t1",
@@ -282,34 +289,35 @@
       "underline": false,
       "labelWidth": 862,
       "labelHeight": 55,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "labelPercentage": 0,
+      "labelPosition": "UNLOCKED_TOP",
+      "labelPercentage": 0.2411234825849533,
       "link": "",
       "route": [
         {
-          "x": 443,
-          "y": 288
+          "x": 454.5,
+          "y": 296
         },
         {
-          "x": 878,
-          "y": 288
+          "x": 1364.5,
+          "y": 296
         },
         {
-          "x": 878,
-          "y": 370.5
+          "x": 1364.5,
+          "y": 363
         },
         {
-          "x": 443,
-          "y": 370.5
+          "x": 454.5,
+          "y": 363
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(Libreria.t1 -> Front-End.t1)[0]",
+      "sequenceRole": "message",
       "src": "Libreria.t1",
       "srcArrow": "none",
       "dst": "Front-End.t1",
@@ -329,26 +337,27 @@
       "underline": false,
       "labelWidth": 217,
       "labelHeight": 31,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 431,
-          "y": 455.5
+          "x": 442.5,
+          "y": 448
         },
         {
-          "x": 73.5,
-          "y": 455.5
+          "x": 85.5,
+          "y": 448
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(Front-End -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "Front-End",
       "srcArrow": "none",
       "dst": "Front-End-lifeline-end-2397425183",
@@ -373,21 +382,22 @@
       "link": "",
       "route": [
         {
-          "x": 67.5,
-          "y": 118
+          "x": 79.5,
+          "y": 90
         },
         {
-          "x": 67.5,
-          "y": 525.5
+          "x": 79.5,
+          "y": 508
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(Libreria -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "Libreria",
       "srcArrow": "none",
       "dst": "Libreria-lifeline-end-2001012606",
@@ -412,21 +422,22 @@
       "link": "",
       "route": [
         {
-          "x": 437,
-          "y": 118
+          "x": 448.5,
+          "y": 90
         },
         {
-          "x": 437,
-          "y": 525.5
+          "x": 448.5,
+          "y": 508
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(CD -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "CD",
       "srcArrow": "none",
       "dst": "CD-lifeline-end-3941115933",
@@ -451,23 +462,24 @@
       "link": "",
       "route": [
         {
-          "x": 1319,
-          "y": 118
+          "x": 1917.5,
+          "y": 90
         },
         {
-          "x": 1319,
-          "y": 525.5
+          "x": 1917.5,
+          "y": 508
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {
     "id": "",
     "type": "",
+    "sequenceRole": "container",
     "pos": {
       "x": 0,
       "y": 0

@@ -217,7 +217,7 @@ regions: "Regions" {
 The order of the lines is the order of the messages. Declare the actors first to fix their order from left to right.
 
 ```d2
-shape: sequence_diagram
+shape: sequence-diagram
 client: "Web client"
 api: "API"
 db: "Orders DB"
@@ -228,10 +228,10 @@ db -> api: "ok"
 api -> client: "201 Created"
 ```
 
-An activation span is a name under the actor. A group is a container holding messages.
+An activation span is a name under the actor. Use `shape: edge-group` to group messages.
 
 ```d2
-shape: sequence_diagram
+shape: sequence-diagram
 client: "Web client"
 api: "API"
 db: "Orders DB"
@@ -241,6 +241,7 @@ api.handle -> db: "insert"
 db -> api.handle: "ok"
 
 retry: "if the insert fails" {
+  shape: edge-group
   api.handle -> db: "insert again"
 }
 api.handle -> client: "201 Created"

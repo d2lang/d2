@@ -13,14 +13,15 @@
   "monoFontFamily": "SourceCodePro",
   "shapes": [
     {
-      "id": "legacy",
-      "type": "sequence_diagram",
+      "id": "first",
+      "type": "rectangle",
+      "sequenceRole": "container",
       "pos": {
         "x": 0,
-        "y": 55
+        "y": 65
       },
-      "width": 274,
-      "height": 316,
+      "width": 308,
+      "height": 297,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 0,
@@ -40,7 +41,7 @@
       "fields": null,
       "methods": null,
       "columns": null,
-      "label": "legacy",
+      "label": "first",
       "fontSize": 28,
       "fontFamily": "DEFAULT",
       "language": "",
@@ -48,7 +49,7 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 74,
+      "labelWidth": 47,
       "labelHeight": 36,
       "labelPosition": "INSIDE_TOP_CENTER",
       "zIndex": 0,
@@ -141,11 +142,12 @@
       "level": 3
     },
     {
-      "id": "legacy.a",
+      "id": "first.a",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 12,
-        "y": 143
+        "x": 24,
+        "y": 149
       },
       "width": 100,
       "height": 66,
@@ -179,15 +181,16 @@
       "labelWidth": 7,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
-      "id": "legacy.b",
+      "id": "first.b",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 162,
-        "y": 143
+        "x": 184,
+        "y": 149
       },
       "width": 100,
       "height": 66,
@@ -221,7 +224,7 @@
       "labelWidth": 8,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 2
     },
     {
@@ -400,17 +403,18 @@
   ],
   "connections": [
     {
-      "id": "legacy.(a -> b)[0]",
-      "src": "legacy.a",
+      "id": "first.(a -> b)[0]",
+      "sequenceRole": "message",
+      "src": "first.a",
       "srcArrow": "none",
-      "dst": "legacy.b",
+      "dst": "first.b",
       "dstArrow": "triangle",
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
       "stroke": "B1",
       "borderRadius": 10,
-      "label": "Legacy",
+      "label": "First",
       "fontSize": 16,
       "fontFamily": "DEFAULT",
       "language": "",
@@ -418,28 +422,28 @@
       "italic": true,
       "bold": false,
       "underline": false,
-      "labelWidth": 48,
+      "labelWidth": 30,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 289
+          "x": 74,
+          "y": 290
         },
         {
-          "x": 212,
-          "y": 289
+          "x": 234,
+          "y": 290
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "modern.(x -> y)[0]",
+      "id": "modern.group.(x -> y)[0]",
       "sequenceRole": "message",
       "src": "modern.x",
       "srcArrow": "none",
@@ -479,8 +483,8 @@
       "zIndex": 5
     },
     {
-      "id": "(legacy -> modern)[0]",
-      "src": "legacy",
+      "id": "(first -> modern)[0]",
+      "src": "first",
       "srcArrow": "none",
       "dst": "modern",
       "dstArrow": "triangle",
@@ -504,7 +508,7 @@
       "link": "",
       "route": [
         {
-          "x": 274,
+          "x": 308,
           "y": 213
         },
         {
@@ -518,8 +522,9 @@
       "zIndex": 0
     },
     {
-      "id": "(legacy.a -- )[0]",
-      "src": "legacy.a",
+      "id": "(first.a -- )[0]",
+      "sequenceRole": "lifeline",
+      "src": "first.a",
       "srcArrow": "none",
       "dst": "a-lifeline-end-2251863791",
       "dstArrow": "none",
@@ -543,22 +548,23 @@
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 209
+          "x": 74,
+          "y": 215
         },
         {
-          "x": 62,
-          "y": 359
+          "x": 74,
+          "y": 338
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
-      "id": "(legacy.b -- )[0]",
-      "src": "legacy.b",
+      "id": "(first.b -- )[0]",
+      "sequenceRole": "lifeline",
+      "src": "first.b",
       "srcArrow": "none",
       "dst": "b-lifeline-end-668380428",
       "dstArrow": "none",
@@ -582,18 +588,18 @@
       "link": "",
       "route": [
         {
-          "x": 212,
-          "y": 209
+          "x": 234,
+          "y": 215
         },
         {
-          "x": 212,
-          "y": 359
+          "x": 234,
+          "y": 338
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(modern.x -- )[0]",

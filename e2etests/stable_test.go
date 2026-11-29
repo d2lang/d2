@@ -1478,7 +1478,7 @@ size XXXL -> custom 64: custom 48 {
 `,
 		}, {
 			name: "sequence_diagram_simple",
-			script: `shape: sequence_diagram
+			script: `shape: sequence-diagram
 alice: "Alice\nline\nbreaker" {
     shape: person
     style.stroke: red
@@ -1516,7 +1516,7 @@ queue -> bob: "stored" {
 bob -> alice: "Another authentication Response"`,
 		}, {
 			name: "sequence_diagram_span",
-			script: `shape: sequence_diagram
+			script: `shape: sequence-diagram
 
 scorer.t -> itemResponse.t: getItem()
 scorer.t <- itemResponse.t: item
@@ -1537,7 +1537,7 @@ scorer.t -> itemOutcome.t2: setScore(score)
 scorer.t -> itemOutcome.t3: setFeedback(missingConcepts)`,
 		}, {
 			name: "sequence_diagram_nested_span",
-			script: `shape: sequence_diagram
+			script: `shape: sequence-diagram
 
 scorer: {
     style.stroke: red
@@ -1566,7 +1566,7 @@ scorer -> itemResponse.c`,
 			name: "sequence_diagrams",
 			script: `a_shape.shape: circle
 a_sequence: {
-    shape: sequence_diagram
+    shape: sequence-diagram
 
     scorer.t -> itemResponse.t: getItem()
     scorer.t <- itemResponse.t: item
@@ -1589,7 +1589,7 @@ a_sequence: {
 
 another: {
     sequence: {
-        shape: sequence_diagram
+        shape: sequence-diagram
 
 		# scoped edges
         scorer.t -> itemResponse.t: getItem()
@@ -1622,7 +1622,7 @@ a_shape -- finally
 finally: {
     shape: queue
     sequence: {
-        shape: sequence_diagram
+        shape: sequence-diagram
 		# items appear in this order
         scorer {
 					style.stroke: red
@@ -1657,7 +1657,7 @@ foo baz -> hello
 `,
 		}, {
 			name: "sequence_diagram_all_shapes",
-			script: `shape: sequence_diagram
+			script: `shape: sequence-diagram
 
 a: "a label" {
     shape: callout
@@ -1765,7 +1765,7 @@ z -> z: hello
 `,
 		}, {
 			name: "sequence_diagram_self_edges",
-			script: `shape: sequence_diagram
+			script: `shape: sequence-diagram
 a -> a: a self edge here
 a -> b: between actors
 b -> b.1: to descendant
@@ -1784,29 +1784,32 @@ a.1 -> b.3`,
 		},
 		{
 			name: "sequence_diagram_note",
-			script: `shape: sequence_diagram
+			script: `shape: sequence-diagram
 a; b; c; d
 a -> b
-a.explanation
-a.another explanation
+a.explanation: {shape: page}
+a.another explanation: {shape: page}
 b -> c
-b."Some one who believes imaginary things\n appear right before your i's."
+b."Some one who believes imaginary things\n appear right before your i's.": {shape: page}
 c -> b: okay
-d."The earth is like a tiny grain of sand, only much, much heavier"
+d."The earth is like a tiny grain of sand, only much, much heavier": {shape: page}
 `,
 		},
 		{
 			name: "sequence_diagram_groups",
-			script: `shape: sequence_diagram
+			script: `shape: sequence-diagram
 a;b;c;d
 a -> b
 ggg: {
+  shape: edge-group
 	a -> b: lala
 }
 group 1: {
+  shape: edge-group
   b -> c
 	c -> b: ey
   nested guy: {
+    shape: edge-group
     c -> b: okay
   }
   b.t1 -> c.t1
@@ -1814,31 +1817,38 @@ group 1: {
   c.t1 -> b.t1
 }
 group b: {
+  shape: edge-group
   b -> c
-	c."what would arnold say"
+	c."what would arnold say": {shape: page}
   c -> b: okay
 }
 choo: {
-  d."this note"
+  shape: edge-group
+  d."this note": {shape: page}
 }
 `,
 		},
 		{
 			name: "sequence_diagram_nested_groups",
-			script: `shape: sequence_diagram
+			script: `shape: sequence-diagram
 
 a; b; c
 
 this is a message group: {
+  shape: edge-group
     a -> b
     and this is a nested message group: {
+      shape: edge-group
         a -> b
         what about more nesting: {
+          shape: edge-group
             a -> b
 						crazy town: {
-								a."a note"
+						  shape: edge-group
+								a."a note": {shape: page}
 								a -> b
 							whoa: {
+							  shape: edge-group
 									a -> b
 							}
             }
@@ -1847,40 +1857,46 @@ this is a message group: {
 }
 
 alt: {
+  shape: edge-group
     case 1: {
+      shape: edge-group
         b -> c
     }
     case 2: {
+      shape: edge-group
         b -> c
     }
     case 3: {
+      shape: edge-group
         b -> c
     }
     case 4: {
+      shape: edge-group
         b -> c
     }
 }
 
-b.note: "a note here to remember that padding must consider notes too"
-a.note: "just\na\nlong\nnote\nhere"
+b.note: "a note here to remember that padding must consider notes too" {shape: page}
+a.note: "just\na\nlong\nnote\nhere" {shape: page}
 c: "just an actor"
 `,
 		},
 		{
 			name: "sequence_diagram_real",
 			script: `How this is rendered: {
-  shape: sequence_diagram
+  shape: sequence-diagram
 
 	CLI; d2ast; d2compiler; d2layout; d2exporter; d2themes; d2renderer; d2sequencelayout; d2dagrelayout
 
   CLI -> d2ast: "'How this is rendered: {...}'"
   d2ast -> CLI: tokenized AST
   CLI -> d2compiler: compile AST
-  d2compiler."measurements also take place"
+  d2compiler."measurements also take place": {shape: page}
   d2compiler -> CLI: objects and edges
   CLI -> d2layout.layout: run layout engines
-  d2layout.layout -> d2sequencelayout: run engine on shape: sequence_diagram, temporarily remove
+  d2layout.layout -> d2sequencelayout: run engine on shape: sequence-diagram, temporarily remove
   only if root is not sequence: {
+    shape: edge-group
     d2layout.layout -> d2dagrelayout: run core engine on rest
   }
   d2layout.layout <- d2sequencelayout: add back in sequence diagrams
@@ -1894,7 +1910,7 @@ c: "just an actor"
 		},
 		{
 			name: "sequence_diagram_actor_distance",
-			script: `shape: sequence_diagram
+			script: `shape: sequence-diagram
 a: "an actor with a really long label that will break everything"
 c: "an\nactor\nwith\na\nreally\nlong\nlabel\nthat\nwill\nbreak\neverything"
 d: "simple"
@@ -1909,14 +1925,14 @@ d -> e: "long label for testing purposes and it must be really, really long"
 a -> f`,
 		}, {
 			name: "sequence_diagram_long_note",
-			script: `shape: sequence_diagram
+			script: `shape: sequence-diagram
 a -> b
-b.note: "a note here to remember that padding must consider notes too"
-a.note: "just\na\nlong\nnote\nhere"`,
+b.note: "a note here to remember that padding must consider notes too" {shape: page}
+a.note: "just\na\nlong\nnote\nhere" {shape: page}`,
 		},
 		{
 			name: "sequence_diagram_distance",
-			script: `shape: sequence_diagram
+			script: `shape: sequence-diagram
 alice -> bob: what does it mean to be well-adjusted
 bob -> alice: The ability to play bridge or golf as if they were games
 `,
@@ -2765,7 +2781,7 @@ Monitor: {
 		{
 			name: "sequence-inter-span-self",
 			script: `
-shape: sequence_diagram
+shape: sequence-diagram
 a: A
 b: B
 

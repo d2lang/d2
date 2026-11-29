@@ -15,9 +15,10 @@
     {
       "id": "a",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 12,
-        "y": 52
+        "x": 104,
+        "y": 24
       },
       "width": 100,
       "height": 66,
@@ -51,15 +52,16 @@
       "labelWidth": 7,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "b",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 285,
-        "y": 52
+        "x": 446,
+        "y": 24
       },
       "width": 100,
       "height": 66,
@@ -93,15 +95,16 @@
       "labelWidth": 8,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "c",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 542,
-        "y": 52
+        "x": 789,
+        "y": 24
       },
       "width": 130,
       "height": 66,
@@ -135,24 +138,25 @@
       "labelWidth": 85,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "this is a message group",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": -58,
-        "y": 173
+        "x": 24,
+        "y": 138
       },
-      "width": 481,
-      "height": 711,
+      "width": 602,
+      "height": 642,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
-      "fill": "N5",
-      "stroke": "B1",
+      "fill": "N6",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -162,7 +166,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -176,26 +180,27 @@
       "underline": false,
       "labelWidth": 155,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 1
     },
     {
       "id": "this is a message group.and this is a nested message group",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": -46,
-        "y": 274
+        "x": 40,
+        "y": 233
       },
-      "width": 457,
-      "height": 567,
+      "width": 570,
+      "height": 531,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "N5",
-      "stroke": "B1",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -205,7 +210,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -219,26 +224,27 @@
       "underline": false,
       "labelWidth": 233,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 2
     },
     {
       "id": "this is a message group.and this is a nested message group.what about more nesting",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": -34,
-        "y": 375
+        "x": 56,
+        "y": 328
       },
-      "width": 433,
-      "height": 423,
+      "width": 538,
+      "height": 420,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
-      "fill": "N5",
-      "stroke": "B1",
+      "fill": "N6",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -248,7 +254,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -262,26 +268,27 @@
       "underline": false,
       "labelWidth": 168,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 3
     },
     {
       "id": "this is a message group.and this is a nested message group.what about more nesting.crazy town",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": -22,
-        "y": 476
+        "x": 72,
+        "y": 423
       },
-      "width": 409,
-      "height": 310,
+      "width": 506,
+      "height": 309,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "N5",
-      "stroke": "B1",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -291,7 +298,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -305,20 +312,21 @@
       "underline": false,
       "labelWidth": 72,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 4
     },
     {
       "id": "a.a note",
       "type": "page",
+      "sequenceRole": "note",
       "pos": {
-        "x": 18,
-        "y": 522
+        "x": 110,
+        "y": 470
       },
       "width": 88,
-      "height": 66,
+      "height": 87,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -349,24 +357,25 @@
       "labelWidth": 43,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 5,
+      "zIndex": 6,
       "level": 2
     },
     {
       "id": "this is a message group.and this is a nested message group.what about more nesting.crazy town.whoa",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": 22,
-        "y": 713
+        "x": 88,
+        "y": 653
       },
-      "width": 353,
-      "height": 61,
+      "width": 474,
+      "height": 63,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
-      "fill": "N5",
-      "stroke": "B1",
+      "fill": "N6",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -376,7 +385,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -390,26 +399,27 @@
       "underline": false,
       "labelWidth": 36,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 5
     },
     {
       "id": "alt",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": 283,
-        "y": 802
+        "x": 414,
+        "y": 828
       },
-      "width": 376,
-      "height": 419,
+      "width": 536,
+      "height": 459,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
-      "fill": "N5",
-      "stroke": "B1",
+      "fill": "N6",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -419,7 +429,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -433,26 +443,27 @@
       "underline": false,
       "labelWidth": 19,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 1
     },
     {
       "id": "alt.case 1",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": 295,
-        "y": 845
+        "x": 430,
+        "y": 875
       },
-      "width": 352,
-      "height": 61,
+      "width": 504,
+      "height": 63,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "N5",
-      "stroke": "B1",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -462,7 +473,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -476,26 +487,27 @@
       "underline": false,
       "labelWidth": 42,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 2
     },
     {
       "id": "alt.case 2",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": 295,
-        "y": 946
+        "x": 430,
+        "y": 986
       },
-      "width": 352,
-      "height": 61,
+      "width": 504,
+      "height": 63,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "N5",
-      "stroke": "B1",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -505,7 +517,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -519,26 +531,27 @@
       "underline": false,
       "labelWidth": 42,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 2
     },
     {
       "id": "alt.case 3",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": 295,
-        "y": 1047
+        "x": 430,
+        "y": 1097
       },
-      "width": 352,
-      "height": 61,
+      "width": 504,
+      "height": 63,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "N5",
-      "stroke": "B1",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -548,7 +561,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -562,26 +575,27 @@
       "underline": false,
       "labelWidth": 42,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 2
     },
     {
       "id": "alt.case 4",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": 295,
-        "y": 1148
+        "x": 430,
+        "y": 1208
       },
-      "width": 352,
-      "height": 61,
+      "width": 504,
+      "height": 63,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "N5",
-      "stroke": "B1",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -591,7 +605,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -605,20 +619,21 @@
       "underline": false,
       "labelWidth": 42,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 2
     },
     {
       "id": "b.note",
       "type": "page",
+      "sequenceRole": "note",
       "pos": {
-        "x": 102,
-        "y": 1264
+        "x": 264,
+        "y": 1335
       },
       "width": 465,
-      "height": 66,
+      "height": 87,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -649,18 +664,19 @@
       "labelWidth": 420,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 5,
+      "zIndex": 6,
       "level": 2
     },
     {
       "id": "a.note",
       "type": "page",
+      "sequenceRole": "note",
       "pos": {
-        "x": 23,
-        "y": 1400
+        "x": 115,
+        "y": 1470
       },
       "width": 77,
-      "height": 130,
+      "height": 151,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -691,13 +707,14 @@
       "labelWidth": 32,
       "labelHeight": 85,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 5,
+      "zIndex": 6,
       "level": 2
     }
   ],
   "connections": [
     {
-      "id": "(a -> b)[4]",
+      "id": "this is a message group.(a -> b)[0]",
+      "sequenceRole": "message",
       "src": "a",
       "srcArrow": "none",
       "dst": "b",
@@ -717,26 +734,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 219
+          "x": 154,
+          "y": 185
         },
         {
-          "x": 335,
-          "y": 219
+          "x": 496.5,
+          "y": 185
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "(a -> b)[3]",
+      "id": "this is a message group.and this is a nested message group.(a -> b)[0]",
+      "sequenceRole": "message",
       "src": "a",
       "srcArrow": "none",
       "dst": "b",
@@ -756,26 +774,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 320
+          "x": 154,
+          "y": 280
         },
         {
-          "x": 335,
-          "y": 320
+          "x": 496.5,
+          "y": 280
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "(a -> b)[2]",
+      "id": "this is a message group.and this is a nested message group.what about more nesting.(a -> b)[0]",
+      "sequenceRole": "message",
       "src": "a",
       "srcArrow": "none",
       "dst": "b",
@@ -795,26 +814,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 421
+          "x": 154,
+          "y": 375
         },
         {
-          "x": 335,
-          "y": 421
+          "x": 496.5,
+          "y": 375
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "(a -> b)[1]",
+      "id": "this is a message group.and this is a nested message group.what about more nesting.crazy town.(a -> b)[0]",
+      "sequenceRole": "message",
       "src": "a",
       "srcArrow": "none",
       "dst": "b",
@@ -834,26 +854,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 658
+          "x": 154,
+          "y": 605
         },
         {
-          "x": 335,
-          "y": 658
+          "x": 496.5,
+          "y": 605
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "(a -> b)[0]",
+      "id": "this is a message group.and this is a nested message group.what about more nesting.crazy town.whoa.(a -> b)[0]",
+      "sequenceRole": "message",
       "src": "a",
       "srcArrow": "none",
       "dst": "b",
@@ -873,26 +894,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 759
+          "x": 154,
+          "y": 700
         },
         {
-          "x": 335,
-          "y": 759
+          "x": 496.5,
+          "y": 700
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "(b -> c)[0]",
+      "id": "alt.case 1.(b -> c)[0]",
+      "sequenceRole": "message",
       "src": "b",
       "srcArrow": "none",
       "dst": "c",
@@ -912,26 +934,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 335,
-          "y": 891
+          "x": 496.5,
+          "y": 922
         },
         {
-          "x": 607,
-          "y": 891
+          "x": 854,
+          "y": 922
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "(b -> c)[1]",
+      "id": "alt.case 2.(b -> c)[0]",
+      "sequenceRole": "message",
       "src": "b",
       "srcArrow": "none",
       "dst": "c",
@@ -951,26 +974,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 335,
-          "y": 992
+          "x": 496.5,
+          "y": 1033
         },
         {
-          "x": 607,
-          "y": 992
+          "x": 854,
+          "y": 1033
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "(b -> c)[2]",
+      "id": "alt.case 3.(b -> c)[0]",
+      "sequenceRole": "message",
       "src": "b",
       "srcArrow": "none",
       "dst": "c",
@@ -990,26 +1014,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 335,
-          "y": 1093
+          "x": 496.5,
+          "y": 1144
         },
         {
-          "x": 607,
-          "y": 1093
+          "x": 854,
+          "y": 1144
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "(b -> c)[3]",
+      "id": "alt.case 4.(b -> c)[0]",
+      "sequenceRole": "message",
       "src": "b",
       "srcArrow": "none",
       "dst": "c",
@@ -1029,26 +1054,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 335,
-          "y": 1194
+          "x": 496.5,
+          "y": 1255
         },
         {
-          "x": 607,
-          "y": 1194
+          "x": 854,
+          "y": 1255
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(a -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "a",
       "srcArrow": "none",
       "dst": "a-lifeline-end-2251863791",
@@ -1073,21 +1099,102 @@
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 118
+          "x": 154,
+          "y": 90
         },
         {
-          "x": 62,
-          "y": 1600
+          "x": 154,
+          "y": 465
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
+    },
+    {
+      "id": "(a -- )[1]",
+      "sequenceRole": "lifeline",
+      "src": "a",
+      "srcArrow": "none",
+      "dst": "a-lifeline-end-2251863791",
+      "dstArrow": "none",
+      "opacity": 1,
+      "strokeDash": 6,
+      "strokeWidth": 2,
+      "stroke": "B2",
+      "borderRadius": 10,
+      "label": "",
+      "fontSize": 16,
+      "fontFamily": "DEFAULT",
+      "language": "",
+      "color": "N2",
+      "italic": true,
+      "bold": false,
+      "underline": false,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "labelPosition": "",
+      "labelPercentage": 0,
+      "link": "",
+      "route": [
+        {
+          "x": 154,
+          "y": 562
+        },
+        {
+          "x": 154,
+          "y": 1465
+        }
+      ],
+      "animated": false,
+      "tooltip": "",
+      "icon": null,
+      "zIndex": 2
+    },
+    {
+      "id": "(a -- )[2]",
+      "sequenceRole": "lifeline",
+      "src": "a",
+      "srcArrow": "none",
+      "dst": "a-lifeline-end-2251863791",
+      "dstArrow": "none",
+      "opacity": 1,
+      "strokeDash": 6,
+      "strokeWidth": 2,
+      "stroke": "B2",
+      "borderRadius": 10,
+      "label": "",
+      "fontSize": 16,
+      "fontFamily": "DEFAULT",
+      "language": "",
+      "color": "N2",
+      "italic": true,
+      "bold": false,
+      "underline": false,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "labelPosition": "",
+      "labelPercentage": 0,
+      "link": "",
+      "route": [
+        {
+          "x": 154,
+          "y": 1626
+        },
+        {
+          "x": 154,
+          "y": 1669
+        }
+      ],
+      "animated": false,
+      "tooltip": "",
+      "icon": null,
+      "zIndex": 2
     },
     {
       "id": "(b -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "b",
       "srcArrow": "none",
       "dst": "b-lifeline-end-668380428",
@@ -1112,21 +1219,62 @@
       "link": "",
       "route": [
         {
-          "x": 335,
-          "y": 118
+          "x": 496.5,
+          "y": 90
         },
         {
-          "x": 335,
-          "y": 1600
+          "x": 496.5,
+          "y": 1330
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
+    },
+    {
+      "id": "(b -- )[1]",
+      "sequenceRole": "lifeline",
+      "src": "b",
+      "srcArrow": "none",
+      "dst": "b-lifeline-end-668380428",
+      "dstArrow": "none",
+      "opacity": 1,
+      "strokeDash": 6,
+      "strokeWidth": 2,
+      "stroke": "B2",
+      "borderRadius": 10,
+      "label": "",
+      "fontSize": 16,
+      "fontFamily": "DEFAULT",
+      "language": "",
+      "color": "N2",
+      "italic": true,
+      "bold": false,
+      "underline": false,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "labelPosition": "",
+      "labelPercentage": 0,
+      "link": "",
+      "route": [
+        {
+          "x": 496.5,
+          "y": 1427
+        },
+        {
+          "x": 496.5,
+          "y": 1669
+        }
+      ],
+      "animated": false,
+      "tooltip": "",
+      "icon": null,
+      "zIndex": 2
     },
     {
       "id": "(c -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "c",
       "srcArrow": "none",
       "dst": "c-lifeline-end-955173837",
@@ -1151,23 +1299,24 @@
       "link": "",
       "route": [
         {
-          "x": 607,
-          "y": 118
+          "x": 854,
+          "y": 90
         },
         {
-          "x": 607,
-          "y": 1600
+          "x": 854,
+          "y": 1669
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {
     "id": "",
     "type": "",
+    "sequenceRole": "container",
     "pos": {
       "x": 0,
       "y": 0

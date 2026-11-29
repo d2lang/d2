@@ -38,7 +38,7 @@ x -> y
 		},
 		{
 			name: "diagram_wider_than_tooltip",
-			script: `shape: sequence_diagram
+			script: `shape: sequence-diagram
 
 customer
 issuer
@@ -58,19 +58,19 @@ store bank: {
   icon: https://cdn-icons-png.flaticon.com/512/858/858170.png
 }
 
-initial transaction: {
+initial transaction: {shape: edge-group
   customer -> store: 1 banana please
   store -> customer: '$10 dollars'
 }
 customer.internal -> customer.internal: "thinking: wow, inflation"
 customer.internal -> customer bank: checks bank account
 customer bank -> customer.internal: 'Savings: $11'
-customer."An error in judgement is about to occur"
+customer."An error in judgement is about to occur": {shape: page}
 customer -> store: I can do that, here's my card
-payment processor behind the scenes: {
+payment processor behind the scenes: {shape: edge-group
   store -> acquirer: Run this card
   acquirer -> network: Process to card issuer
-  simplified: {
+  simplified: {shape: edge-group
     network -> issuer: Process this payment
     issuer -> customer bank: '$10 debit'
     acquirer -> store bank: '$10 credit'

@@ -15,9 +15,10 @@
     {
       "id": "b",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 12,
-        "y": 52
+        "x": 104,
+        "y": 24
       },
       "width": 100,
       "height": 66,
@@ -51,15 +52,16 @@
       "labelWidth": 8,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "a",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 162,
-        "y": 52
+        "x": 264,
+        "y": 24
       },
       "width": 100,
       "height": 66,
@@ -93,15 +95,16 @@
       "labelWidth": 7,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "c",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 312,
-        "y": 52
+        "x": 424,
+        "y": 24
       },
       "width": 100,
       "height": 66,
@@ -135,24 +138,25 @@
       "labelWidth": 7,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "this is a message group",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": -26,
-        "y": 243
+        "x": 24,
+        "y": 186
       },
-      "width": 326,
-      "height": 513,
+      "width": 420,
+      "height": 507,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
-      "fill": "N5",
-      "stroke": "B1",
+      "fill": "N6",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -162,7 +166,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -176,26 +180,27 @@
       "underline": false,
       "labelWidth": 155,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 1
     },
     {
       "id": "this is a message group.and this is a nested message group",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": -14,
-        "y": 344
+        "x": 40,
+        "y": 281
       },
-      "width": 302,
-      "height": 400,
+      "width": 388,
+      "height": 396,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "N5",
-      "stroke": "B1",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -205,7 +210,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -219,26 +224,27 @@
       "underline": false,
       "labelWidth": 233,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 2
     },
     {
       "id": "this is a message group.and this is a nested message group.what about more nesting",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": -2,
-        "y": 445
+        "x": 56,
+        "y": 376
       },
-      "width": 278,
-      "height": 287,
+      "width": 356,
+      "height": 285,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
-      "fill": "N5",
-      "stroke": "B1",
+      "fill": "N6",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -248,7 +254,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -262,26 +268,27 @@
       "underline": false,
       "labelWidth": 168,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 3
     },
     {
       "id": "this is a message group.and this is a nested message group.what about more nesting.yo",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": 10,
-        "y": 546
+        "x": 72,
+        "y": 471
       },
-      "width": 254,
+      "width": 324,
       "height": 174,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
       "fill": "N5",
-      "stroke": "B1",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -291,7 +298,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -305,26 +312,27 @@
       "underline": false,
       "labelWidth": 16,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 4
     },
     {
       "id": "this is a message group.and this is a nested message group.what about more nesting.yo.yo",
       "type": "rectangle",
+      "sequenceRole": "group",
       "pos": {
-        "x": 22,
-        "y": 647
+        "x": 88,
+        "y": 566
       },
-      "width": 230,
-      "height": 61,
+      "width": 292,
+      "height": 63,
       "opacity": 1,
       "strokeDash": 0,
-      "strokeWidth": 0,
+      "strokeWidth": 1,
       "borderRadius": 0,
-      "fill": "N5",
-      "stroke": "B1",
+      "fill": "N6",
+      "stroke": "N3",
       "animated": false,
       "shadow": false,
       "3d": false,
@@ -334,7 +342,7 @@
       "link": "",
       "icon": null,
       "iconPosition": "",
-      "blend": true,
+      "blend": false,
       "fields": null,
       "methods": null,
       "columns": null,
@@ -348,15 +356,16 @@
       "underline": false,
       "labelWidth": 16,
       "labelHeight": 21,
-      "labelFill": "N5",
+      "labelFill": "B4",
       "labelPosition": "INSIDE_TOP_LEFT",
-      "zIndex": 3,
+      "zIndex": 2,
       "level": 5
     }
   ],
   "connections": [
     {
       "id": "(b -> c)[0]",
+      "sequenceRole": "message",
       "src": "b",
       "srcArrow": "none",
       "dst": "c",
@@ -376,26 +385,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 188
+          "x": 154,
+          "y": 138
         },
         {
-          "x": 362,
-          "y": 188
+          "x": 474,
+          "y": 138
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "(a -> b)[4]",
+      "id": "this is a message group.(a -> b)[0]",
+      "sequenceRole": "message",
       "src": "a",
       "srcArrow": "none",
       "dst": "b",
@@ -415,26 +425,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 212,
-          "y": 289
+          "x": 314,
+          "y": 233
         },
         {
-          "x": 62,
-          "y": 289
+          "x": 154,
+          "y": 233
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "(a -> b)[3]",
+      "id": "this is a message group.and this is a nested message group.(a -> b)[0]",
+      "sequenceRole": "message",
       "src": "a",
       "srcArrow": "none",
       "dst": "b",
@@ -454,26 +465,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 212,
-          "y": 390
+          "x": 314,
+          "y": 328
         },
         {
-          "x": 62,
-          "y": 390
+          "x": 154,
+          "y": 328
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "(a -> b)[2]",
+      "id": "this is a message group.and this is a nested message group.what about more nesting.(a -> b)[0]",
+      "sequenceRole": "message",
       "src": "a",
       "srcArrow": "none",
       "dst": "b",
@@ -493,26 +505,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 212,
-          "y": 491
+          "x": 314,
+          "y": 423
         },
         {
-          "x": 62,
-          "y": 491
+          "x": 154,
+          "y": 423
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "(a -> b)[1]",
+      "id": "this is a message group.and this is a nested message group.what about more nesting.yo.(a -> b)[0]",
+      "sequenceRole": "message",
       "src": "a",
       "srcArrow": "none",
       "dst": "b",
@@ -532,26 +545,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 212,
-          "y": 592
+          "x": 314,
+          "y": 518
         },
         {
-          "x": 62,
-          "y": 592
+          "x": 154,
+          "y": 518
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
-      "id": "(a -> b)[0]",
+      "id": "this is a message group.and this is a nested message group.what about more nesting.yo.yo.(a -> b)[0]",
+      "sequenceRole": "message",
       "src": "a",
       "srcArrow": "none",
       "dst": "b",
@@ -571,26 +585,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 212,
-          "y": 693
+          "x": 314,
+          "y": 613
         },
         {
-          "x": 62,
-          "y": 693
+          "x": 154,
+          "y": 613
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(b -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "b",
       "srcArrow": "none",
       "dst": "b-lifeline-end-668380428",
@@ -615,21 +630,22 @@
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 118
+          "x": 154,
+          "y": 90
         },
         {
-          "x": 62,
-          "y": 763
+          "x": 154,
+          "y": 741
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(a -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "a",
       "srcArrow": "none",
       "dst": "a-lifeline-end-2251863791",
@@ -654,21 +670,22 @@
       "link": "",
       "route": [
         {
-          "x": 212,
-          "y": 118
+          "x": 314,
+          "y": 90
         },
         {
-          "x": 212,
-          "y": 763
+          "x": 314,
+          "y": 741
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(c -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "c",
       "srcArrow": "none",
       "dst": "c-lifeline-end-955173837",
@@ -693,23 +710,24 @@
       "link": "",
       "route": [
         {
-          "x": 362,
-          "y": 118
+          "x": 474,
+          "y": 90
         },
         {
-          "x": 362,
-          "y": 763
+          "x": 474,
+          "y": 741
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {
     "id": "",
     "type": "",
+    "sequenceRole": "container",
     "pos": {
       "x": 0,
       "y": 0

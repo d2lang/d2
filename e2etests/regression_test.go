@@ -48,27 +48,31 @@ a\\node -> there
 			name: "empty_sequence",
 			script: `
 A: hello {
-  shape: sequence_diagram
+  shape: sequence-diagram
 }
 
 B: goodbye {
-  shape: sequence_diagram
+  shape: sequence-diagram
 }
 
 A->B`,
 		},
 		{
 			name: "undeclared_nested_sequence",
-			script: `shape: sequence_diagram
-group.nested: {
-  a -> b
+			script: `shape: sequence-diagram
+group: {
+  shape: edge-group
+  shape: edge-group
+  nested: {
+    shape: edge-group
+    a -> b
+  }
 }
 `,
-			expErr: "no actors declared in sequence diagram",
 		},
 		{
 			name: "class_font_style_sequence",
-			script: `shape: sequence_diagram
+			script: `shape: sequence-diagram
 a: {
   shape: class
   style: {
@@ -100,12 +104,12 @@ c -> d
 		},
 		{
 			name: "sequence_diagram_span_cover",
-			script: `shape: sequence_diagram
+			script: `shape: sequence-diagram
 b.1 -> b.1
 b.1 -> b.1`,
 		}, {
 			name: "sequence_diagram_no_message",
-			script: `shape: sequence_diagram
+			script: `shape: sequence-diagram
 a: A
 b: B`,
 		},
@@ -124,11 +128,11 @@ root: {
 		{
 			name: "sequence_diagram_name_crash",
 			script: `foo: {
-	shape: sequence_diagram
+	shape: sequence-diagram
 	a -> b
 }
 foobar: {
-	shape: sequence_diagram
+	shape: sequence-diagram
 	c -> d
 }
 foo -> foobar`,
@@ -671,47 +675,58 @@ x -> a: {
 		{
 			name: "sequence_diagram_self_edge_group_overlap",
 			script: `
-shape: sequence_diagram
+shape: sequence-diagram
 a: A
 b: B
 c: C
 group 1: {
+  shape: edge-group
 	a -> a
 }
 group 2: {
+  shape: edge-group
 	a -> b
 }
 group 3: {
+  shape: edge-group
 	a -> a.a
 }
 group 4: {
+  shape: edge-group
 	a.a -> b
 }
 group 5: {
+  shape: edge-group
 	b -> b
 	b -> b
 }
 group 6: {
+  shape: edge-group
 	b -> a
 }
 group 7: {
+  shape: edge-group
 	a -> a
 }
 group 8: {
+  shape: edge-group
 	a -> a
 }
 a -> a
 group 9: {
+  shape: edge-group
 	a -> a
 }
 a -> a
 
 b -> c
 group 10: {
+  shape: edge-group
 	c -> c
 }
 b -> c
 group 11: {
+  shape: edge-group
 	c -> c
 }
 b -> c
@@ -742,17 +757,18 @@ class2: class without rows {
 		{
 			name: "sequence-panic",
 			script: `
-shape: sequence_diagram
+shape: sequence-diagram
 
 a
 
 group: {
+  shape: edge-group
   inner_group: {
+    shape: edge-group
     a -> b
   }
 }
 `,
-			expErr: "could not find center of b. Is it declared as an actor?",
 		},
 		{
 			name: "ampersand-escape",
@@ -789,13 +805,15 @@ y.r -> a.g.i: 1\n2\n3\n4
 		},
 		{
 			name: "sequence-note-escape-group",
-			script: `shape: sequence_diagram
+			script: `shape: sequence-diagram
 a
 b
 
 "04:20,11:20": {
+  shape: edge-group
   "loop through each table": {
-    a."start_time = datetime.datetime.now"
+    shape: edge-group
+    a."start_time = datetime.datetime.now": {shape: page}
     a -> b
   }
 }
@@ -803,13 +821,15 @@ b
 		},
 		{
 			name: "sequence-note-in-nested-group",
-			script: `shape: sequence_diagram
+			script: `shape: sequence-diagram
 
 actor: Actor
 
 outer group: {
+  shape: edge-group
   inner group: {
-    actor."Think about life"
+    shape: edge-group
+    actor."Think about life": {shape: page}
   }
 }
 `,

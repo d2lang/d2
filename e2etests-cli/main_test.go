@@ -160,18 +160,18 @@ local.code -> aws.ec2: {
 			name: "sequence-layer",
 			run: func(t *testing.T, ctx context.Context, dir string, env *xos.Env) {
 				writeFile(t, dir, "index.d2", `k; layers: { seq: @seq.d2 }`)
-				writeFile(t, dir, "seq.d2", `shape: sequence_diagram
+				writeFile(t, dir, "seq.d2", `shape: sequence-diagram
 a: me
 b: github.com/terrastruct/d2
 
 a -> b: issue about a bug
-a."some note about the bug"
+a."some note about the bug": {shape: page}
 
-if i'm right: {
+if i'm right: {shape: edge-group
 	a <- b: fix
 }
 
-if i'm wrong: {
+if i'm wrong: {shape: edge-group
 	a <- b: nah, intended
 }`)
 				err := runTestMain(t, ctx, dir, env, "index.d2")
@@ -184,18 +184,18 @@ if i'm wrong: {
 			name: "sequence-spread-layer",
 			run: func(t *testing.T, ctx context.Context, dir string, env *xos.Env) {
 				writeFile(t, dir, "index.d2", `k; layers: { seq: {...@seq.d2} }`)
-				writeFile(t, dir, "seq.d2", `shape: sequence_diagram
+				writeFile(t, dir, "seq.d2", `shape: sequence-diagram
 a: me
 b: github.com/terrastruct/d2
 
 a -> b: issue about a bug
-a."some note about the bug"
+a."some note about the bug": {shape: page}
 
-if i'm right: {
+if i'm right: {shape: edge-group
 	a <- b: fix
 }
 
-if i'm wrong: {
+if i'm wrong: {shape: edge-group
 	a <- b: nah, intended
 }`)
 				err := runTestMain(t, ctx, dir, env, "index.d2")

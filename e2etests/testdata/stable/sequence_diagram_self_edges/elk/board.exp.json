@@ -15,9 +15,10 @@
     {
       "id": "a",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 12,
-        "y": 52
+        "x": 24,
+        "y": 24
       },
       "width": 100,
       "height": 66,
@@ -51,15 +52,16 @@
       "labelWidth": 7,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "b",
       "type": "rectangle",
+      "sequenceRole": "actor",
       "pos": {
-        "x": 174,
-        "y": 52
+        "x": 348,
+        "y": 24
       },
       "width": 100,
       "height": 66,
@@ -93,18 +95,19 @@
       "labelWidth": 8,
       "labelHeight": 21,
       "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "zIndex": 0,
+      "zIndex": 3,
       "level": 1
     },
     {
       "id": "b.1",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 218,
-        "y": 428
+        "x": 392,
+        "y": 381
       },
       "width": 12,
-      "height": 215,
+      "height": 231,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -132,20 +135,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 7,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 2
     },
     {
       "id": "b.1.2",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 214,
-        "y": 543
+        "x": 398,
+        "y": 501
       },
-      "width": 20,
-      "height": 90,
+      "width": 12,
+      "height": 99,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -173,20 +177,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 8,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 3
     },
     {
       "id": "a.1",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 56,
-        "y": 728
+        "x": 68,
+        "y": 720
       },
       "width": 12,
-      "height": 110,
+      "height": 108,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -214,20 +219,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 7,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 2
     },
     {
       "id": "a.1.2",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 52,
-        "y": 738
+        "x": 74,
+        "y": 732
       },
-      "width": 20,
-      "height": 30,
+      "width": 12,
+      "height": 32,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -255,20 +261,21 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 8,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 3
     },
     {
       "id": "b.3",
-      "type": "rectangle",
+      "type": "",
+      "sequenceRole": "span",
       "pos": {
-        "x": 218,
-        "y": 818
+        "x": 392,
+        "y": 804
       },
       "width": 12,
-      "height": 30,
+      "height": 32,
       "opacity": 1,
       "strokeDash": 0,
       "strokeWidth": 2,
@@ -296,15 +303,16 @@
       "italic": false,
       "bold": false,
       "underline": false,
-      "labelWidth": 8,
-      "labelHeight": 21,
-      "zIndex": 2,
+      "labelWidth": 0,
+      "labelHeight": 0,
+      "zIndex": 4,
       "level": 2
     }
   ],
   "connections": [
     {
       "id": "(a -> a)[0]",
+      "sequenceRole": "message",
       "src": "a",
       "srcArrow": "none",
       "dst": "a",
@@ -324,34 +332,35 @@
       "underline": false,
       "labelWidth": 103,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "labelPercentage": 0,
+      "labelPosition": "UNLOCKED_TOP",
+      "labelPercentage": 0.22537313401699066,
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 188
+          "x": 74,
+          "y": 165
         },
         {
-          "x": 142,
-          "y": 188
+          "x": 225,
+          "y": 165
         },
         {
-          "x": 142,
-          "y": 233
+          "x": 225,
+          "y": 198
         },
         {
-          "x": 62,
-          "y": 233
+          "x": 74,
+          "y": 198
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(a -> b)[0]",
+      "sequenceRole": "message",
       "src": "a",
       "srcArrow": "none",
       "dst": "b",
@@ -371,26 +380,27 @@
       "underline": false,
       "labelWidth": 102,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 313
+          "x": 74,
+          "y": 273
         },
         {
-          "x": 224,
-          "y": 313
+          "x": 398.5,
+          "y": 273
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(b -> b.1)[0]",
+      "sequenceRole": "message",
       "src": "b",
       "srcArrow": "none",
       "dst": "b.1",
@@ -410,34 +420,35 @@
       "underline": false,
       "labelWidth": 94,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "labelPercentage": 0,
+      "labelPosition": "UNLOCKED_TOP",
+      "labelPercentage": 0.22910216450691223,
       "link": "",
       "route": [
         {
-          "x": 224,
+          "x": 398.5,
+          "y": 360
+        },
+        {
+          "x": 546.5,
+          "y": 360
+        },
+        {
+          "x": 546.5,
           "y": 393
         },
         {
-          "x": 304,
+          "x": 404.5,
           "y": 393
-        },
-        {
-          "x": 304,
-          "y": 438
-        },
-        {
-          "x": 230,
-          "y": 438
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "b.(1 -> 1.2)[0]",
+      "sequenceRole": "message",
       "src": "b.1",
       "srcArrow": "none",
       "dst": "b.1.2",
@@ -457,34 +468,35 @@
       "underline": false,
       "labelWidth": 143,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "labelPercentage": 0,
+      "labelPosition": "UNLOCKED_TOP",
+      "labelPercentage": 0.23396675288677216,
       "link": "",
       "route": [
         {
-          "x": 230,
-          "y": 508
+          "x": 404.5,
+          "y": 480
         },
         {
-          "x": 305.5,
-          "y": 508
+          "x": 601.5,
+          "y": 480
         },
         {
-          "x": 305.5,
-          "y": 553
+          "x": 601.5,
+          "y": 513
         },
         {
-          "x": 234,
-          "y": 553
+          "x": 410.5,
+          "y": 513
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(b.1.2 -> b)[0]",
+      "sequenceRole": "message",
       "src": "b.1.2",
       "srcArrow": "none",
       "dst": "b",
@@ -504,34 +516,35 @@
       "underline": false,
       "labelWidth": 62,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
-      "labelPercentage": 0,
+      "labelPosition": "UNLOCKED_TOP",
+      "labelPercentage": 0.2075471729040146,
       "link": "",
       "route": [
         {
-          "x": 234,
-          "y": 623
+          "x": 410.5,
+          "y": 588
         },
         {
-          "x": 304,
-          "y": 623
+          "x": 520.5,
+          "y": 588
         },
         {
-          "x": 304,
-          "y": 668
+          "x": 520.5,
+          "y": 621
         },
         {
-          "x": 224,
-          "y": 668
+          "x": 398.5,
+          "y": 621
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(b -> a.1.2)[0]",
+      "sequenceRole": "message",
       "src": "b",
       "srcArrow": "none",
       "dst": "a.1.2",
@@ -551,26 +564,27 @@
       "underline": false,
       "labelWidth": 36,
       "labelHeight": 21,
-      "labelPosition": "INSIDE_MIDDLE_CENTER",
+      "labelPosition": "OUTSIDE_BOTTOM_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 224,
-          "y": 748
+          "x": 398.5,
+          "y": 744
         },
         {
-          "x": 72,
-          "y": 748
+          "x": 86,
+          "y": 744
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(a.1 -> b.3)[0]",
+      "sequenceRole": "message",
       "src": "a.1",
       "srcArrow": "none",
       "dst": "b.3",
@@ -590,26 +604,27 @@
       "underline": false,
       "labelWidth": 0,
       "labelHeight": 0,
-      "labelPosition": "",
+      "labelPosition": "OUTSIDE_TOP_CENTER",
       "labelPercentage": 0,
       "link": "",
       "route": [
         {
-          "x": 68,
-          "y": 828
+          "x": 80,
+          "y": 816
         },
         {
-          "x": 218,
-          "y": 828
+          "x": 392.5,
+          "y": 816
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 4
+      "zIndex": 5
     },
     {
       "id": "(a -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "a",
       "srcArrow": "none",
       "dst": "a-lifeline-end-2251863791",
@@ -634,21 +649,22 @@
       "link": "",
       "route": [
         {
-          "x": 62,
-          "y": 118
+          "x": 74,
+          "y": 90
         },
         {
-          "x": 62,
-          "y": 898
+          "x": 74,
+          "y": 884
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     },
     {
       "id": "(b -- )[0]",
+      "sequenceRole": "lifeline",
       "src": "b",
       "srcArrow": "none",
       "dst": "b-lifeline-end-668380428",
@@ -673,23 +689,24 @@
       "link": "",
       "route": [
         {
-          "x": 224,
-          "y": 118
+          "x": 398.5,
+          "y": 90
         },
         {
-          "x": 224,
-          "y": 898
+          "x": 398.5,
+          "y": 884
         }
       ],
       "animated": false,
       "tooltip": "",
       "icon": null,
-      "zIndex": 1
+      "zIndex": 2
     }
   ],
   "root": {
     "id": "",
     "type": "",
+    "sequenceRole": "container",
     "pos": {
       "x": 0,
       "y": 0

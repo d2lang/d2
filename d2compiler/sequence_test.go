@@ -134,7 +134,7 @@ func TestSequenceV2ShapeOptionGlobs(t *testing.T) {
 }
 checkout: {shape: sequence-diagram; buyer -> shop: Pay}
 refund: {shape: sequence-diagram; shop -> buyer: Refund; shape.numbered: false}
-legacy: {shape: sequence_diagram; a -> b: Legacy}
+plain: {a -> b: Ordinary}
 box.shape: rectangle
 *: {&shape.numbered: true; style.stroke: red}
 *: {&shape.numbered: false; style.stroke: blue}
@@ -145,13 +145,13 @@ box.shape: rectangle
 	require.Equal(t, &d2graph.SequenceOptions{Mirrored: true}, refund.Sequence)
 	require.Equal(t, "red", checkout.Style.Stroke.Value)
 	require.Equal(t, "blue", refund.Style.Stroke.Value)
-	require.Nil(t, sequenceObject(t, g, "legacy").Style.Stroke)
+	require.Nil(t, sequenceObject(t, g, "plain").Style.Stroke)
 	require.Nil(t, sequenceObject(t, g, "box").Style.Stroke)
 	require.Len(t, g.Edges, 3)
 	require.Equal(t, "Pay", g.Edges[0].Label.Value)
 	require.Equal(t, 1, g.Edges[0].SequenceNumber)
 	require.Equal(t, "Refund", g.Edges[1].Label.Value)
-	require.Equal(t, "Legacy", g.Edges[2].Label.Value)
+	require.Equal(t, "Ordinary", g.Edges[2].Label.Value)
 }
 
 func TestSequenceV2Invalid(t *testing.T) {
@@ -167,7 +167,7 @@ func TestSequenceV2Invalid(t *testing.T) {
 		{`shape: sequence-diagram {numbering: true}`, "unknown sequence diagram shape option \"numbering\""},
 		{`shape: sequence-diagram {a -> b}`, "cannot contain connections"},
 		{`shape: rectangle {mirrored: true}`, "shape does not accept composite"},
-		{`shape: sequence_diagram; shape.numbered: true`, `"shape" must be the last part of the key`},
+		{`shape: sequence_diagram; shape.numbered: true`, `shape "sequence_diagram" has been removed`},
 		{`a -> b: {shape: sequence-diagram {numbered: true}}`, "connections and arrowheads cannot declare object shape options"},
 		{`shape: sequence-diagram; a -> b: {target-arrowhead.shape: diamond {mirrored: true}}`, "connections and arrowheads cannot declare object shape options"},
 		{`shape: sequence-diagram; a -> b: hi {label.near: border-left-top}`, "sequence message label.near"},
@@ -211,19 +211,21 @@ layers: {example: {shape: sequence-diagram; group: {shape: edge-group; x -> y}}}
 	require.Empty(t, sequenceObject(t, g.Layers[0], "group").ChildrenArray)
 }
 
-func TestSequenceLegacyCompatibility(t *testing.T) {
+func TestRemovedSequenceShape(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence_diagram
-a; b
-group: {a -> b}
-a.note: hello
-`)
-	require.Nil(t, g.Root.Sequence)
-	require.False(t, g.Root.IsSequenceDiagramV2())
-	require.Same(t, sequenceObject(t, g, "a"), g.Edges[0].Src)
-	require.Same(t, sequenceObject(t, g, "b"), g.Edges[0].Dst)
-	require.True(t, sequenceObject(t, g, "group").IsSequenceDiagramGroup())
-	require.True(t, sequenceObject(t, g, "a.note").IsSequenceDiagramNote())
+	const message = `shape "sequence_diagram" has been removed; use "sequence-diagram" and mark message groups with "shape: edge-group"`
+	for _, tc := range []struct{ source, at string }{
+		{"shape: sequence_diagram", "sequence.d2:1:8"},
+		{`checkout.shape: "SEQUENCE_DIAGRAM"`, "sequence.d2:1:17"},
+		{"classes.seq.shape: sequence_diagram\ncheckout.class: seq", "sequence.d2:1:20"},
+		{"...@old", "old.d2:1:8"},
+		{"shape: sequence-diagram\ninner.shape: sequence_diagram", "sequence.d2:2:14"},
+	} {
+		_, _, err := d2compiler.Compile("sequence.d2", strings.NewReader(tc.source), &d2compiler.CompileOptions{
+			FS: fstest.MapFS{"old.d2": {Data: []byte("shape: sequence_diagram")}},
+		})
+		require.EqualError(t, err, tc.at+": "+message)
+	}
 }
 
 func TestSequenceV2HoistedAttributeOrder(t *testing.T) {
@@ -434,11 +436,9 @@ ready: {a.note: Need input {shape: page}; a: {work -> _.b: Ask}}`
 
 func TestNestedSequenceActorError(t *testing.T) {
 	t.Parallel()
-	for _, shape := range []string{"sequence-diagram", "sequence_diagram"} {
-		src := "shape: sequence-diagram\nremote -> outer\ninner: {shape: " + shape + "; group: {a -> b}}"
-		_, _, err := d2compiler.Compile("sequence.d2", strings.NewReader(src), nil)
-		require.ErrorContains(t, err, "sequence.d2:3:1: actors in sequence diagrams cannot themselves be sequence diagrams: inner")
-	}
+	src := "shape: sequence-diagram\nremote -> outer\ninner: {shape: sequence-diagram; group: {a -> b}}"
+	_, _, err := d2compiler.Compile("sequence.d2", strings.NewReader(src), nil)
+	require.ErrorContains(t, err, "sequence.d2:3:1: actors in sequence diagrams cannot themselves be sequence diagrams: inner")
 }
 
 func TestSequenceV2InheritedBranchOptions(t *testing.T) {
