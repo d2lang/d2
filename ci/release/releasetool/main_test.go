@@ -14,6 +14,26 @@ import (
 	"time"
 )
 
+// Running this test executable as the compressor keeps the archive format tests
+// independent of the release build's pinned host tool.
+func TestMain(m *testing.M) {
+	if len(os.Args) == 3 && os.Args[1] == "-12" && os.Args[2] == "-c" {
+		if os.Getenv("D2_TEST_FAILED_COMPRESSOR") == "1" {
+			_, _ = io.WriteString(os.Stdout, "partial output")
+			os.Exit(1)
+		}
+		writer := gzip.NewWriter(os.Stdout)
+		writer.ModTime = time.Unix(1, 0)
+		writer.OS = 3
+		_, err := io.Copy(writer, os.Stdin)
+		if err != nil || writer.Close() != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	os.Exit(m.Run())
+}
+
 func TestArchiveIsReproducibleAndNormalized(t *testing.T) {
 	t.Parallel()
 	stamp := time.Unix(1_700_000_000, 0).UTC()
@@ -24,10 +44,14 @@ func TestArchiveIsReproducibleAndNormalized(t *testing.T) {
 	populateReleaseTree(t, rootB, time.Unix(20, 0))
 	archiveA := filepath.Join(base, "a.tar.gz")
 	archiveB := filepath.Join(base, "b.tar.gz")
-	if err := writeArchive(rootA, archiveA, stamp); err != nil {
+	compressor, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writeArchive(rootB, archiveB, stamp); err != nil {
+	if err := run([]string{"archive", "--root", rootA, "--output", archiveA, "--epoch", "1700000000", "--compressor", compressor}); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeArchive(rootB, archiveB, stamp, compressor); err != nil {
 		t.Fatal(err)
 	}
 	bytesA, err := os.ReadFile(archiveA)
@@ -55,6 +79,9 @@ func TestArchiveIsReproducibleAndNormalized(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer zr.Close()
+	if zr.OS != 255 || !zr.ModTime.Equal(stamp) {
+		t.Fatalf("non-normalized gzip header: %#v", zr.Header)
+	}
 	tr := tar.NewReader(zr)
 	var names []string
 	for {
@@ -72,6 +99,52 @@ func TestArchiveIsReproducibleAndNormalized(t *testing.T) {
 	}
 	if got := strings.Join(names, "\n"); !strings.Contains(got, "d2-v1.2.3/scripts/install.sh") {
 		t.Fatalf("archive names do not contain installer:\n%s", got)
+	}
+}
+
+func TestArchiveEpochZero(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	root := filepath.Join(base, "d2-v1.2.3")
+	stamp := time.Unix(0, 0)
+	populateReleaseTree(t, root, stamp)
+	archive := filepath.Join(base, "release.tar.gz")
+	compressor, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeArchive(root, archive, stamp, compressor); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyArchive(archive, filepath.Base(root), stamp, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestArchiveKeepsPreviousOutputOnCompressorFailure(t *testing.T) {
+	t.Setenv("D2_TEST_FAILED_COMPRESSOR", "1")
+	base := t.TempDir()
+	root := filepath.Join(base, "d2-v1.2.3")
+	stamp := time.Unix(1_700_000_000, 0)
+	populateReleaseTree(t, root, stamp)
+	archive := filepath.Join(base, "release.tar.gz")
+	if err := os.WriteFile(archive, []byte("previous archive"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	compressor, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeArchive(root, archive, stamp, compressor); err == nil || !strings.Contains(err.Error(), "compress release archive") {
+		t.Fatalf("writeArchive error = %v", err)
+	}
+	got, err := os.ReadFile(archive)
+	if err != nil || string(got) != "previous archive" {
+		t.Fatalf("previous archive: %q, %v", got, err)
+	}
+	entries, err := os.ReadDir(base)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("unexpected files after compression failure: %v, %v", entries, err)
 	}
 }
 
@@ -100,7 +173,7 @@ func TestArchiveRejectsOutputInsideRoot(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join(t.TempDir(), "d2-v1.2.3")
 	populateReleaseTree(t, root, time.Now())
-	err := writeArchive(root, filepath.Join(root, "release.tar.gz"), time.Unix(0, 0))
+	err := writeArchive(root, filepath.Join(root, "release.tar.gz"), time.Unix(0, 0), "libdeflate-gzip")
 	if err == nil || !strings.Contains(err.Error(), "must not be inside") {
 		t.Fatalf("writeArchive error = %v", err)
 	}

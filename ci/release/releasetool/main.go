@@ -8,6 +8,7 @@ import (
 	"debug/elf"
 	"debug/macho"
 	"debug/pe"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -15,8 +16,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net/url"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime/debug"
@@ -76,14 +79,15 @@ func archiveCommand(args []string) error {
 	fs := flag.NewFlagSet("archive", flag.ContinueOnError)
 	root := fs.String("root", "", "release directory to archive")
 	output := fs.String("output", "", "output .tar.gz path")
+	compressor := fs.String("compressor", "libdeflate-gzip", "path to the libdeflate-gzip executable")
 	epoch := fs.Int64("epoch", -1, "normalized Unix timestamp")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if fs.NArg() != 0 || *root == "" || *output == "" || *epoch < 0 {
-		return errors.New("archive requires --root, --output, and a non-negative --epoch")
+	if fs.NArg() != 0 || *root == "" || *output == "" || *epoch < 0 || *epoch > math.MaxUint32 {
+		return errors.New("archive requires --root, --output, and an --epoch in the gzip timestamp range 0..4294967295")
 	}
-	return writeArchive(*root, *output, time.Unix(*epoch, 0).UTC())
+	return writeArchive(*root, *output, time.Unix(*epoch, 0).UTC(), *compressor)
 }
 
 func checksumsCommand(args []string) error {
@@ -155,7 +159,7 @@ type archiveEntry struct {
 	link     string
 }
 
-func writeArchive(root, output string, stamp time.Time) (retErr error) {
+func writeArchive(root, output string, stamp time.Time, compressor string) (retErr error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return err
@@ -233,13 +237,53 @@ func writeArchive(root, output string, stamp time.Time) (retErr error) {
 		}
 	}()
 
-	zw, err := gzip.NewWriterLevel(tmp, gzip.BestCompression)
+	cmd := exec.Command(compressor, "-12", "-c")
+	cmd.Stdout = tmp
+	cmd.Stderr = os.Stderr
+	input, err := cmd.StdinPipe()
 	if err != nil {
 		return err
 	}
-	zw.Header.ModTime = stamp
-	zw.Header.OS = 255
-	tw := tar.NewWriter(zw)
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start release compressor: %w", err)
+	}
+	tarErr := writeTar(input, entries, stamp)
+	closeErr := input.Close()
+	if err := cmd.Wait(); err != nil {
+		return errors.Join(tarErr, fmt.Errorf("compress release archive: %w", err))
+	}
+	if err := errors.Join(tarErr, closeErr); err != nil {
+		return err
+	}
+
+	// libdeflate emits a fixed ten-byte gzip header without optional fields.
+	// Set its RFC 1952 modification time and OS byte independently of the host.
+	var header [10]byte
+	if _, err := tmp.ReadAt(header[:], 0); err != nil {
+		return fmt.Errorf("read compressor gzip header: %w", err)
+	}
+	if string(header[:4]) != "\x1f\x8b\x08\x00" {
+		return errors.New("release compressor returned an unexpected gzip header")
+	}
+	binary.LittleEndian.PutUint32(header[4:8], uint32(stamp.Unix()))
+	header[9] = 255
+	if _, err := tmp.WriteAt(header[:], 0); err != nil {
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmpName, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, output)
+}
+
+func writeTar(output io.Writer, entries []archiveEntry, stamp time.Time) error {
+	tw := tar.NewWriter(output)
 	for _, entry := range entries {
 		header, err := tar.FileInfoHeader(entry.info, entry.link)
 		if err != nil {
@@ -287,28 +331,7 @@ func writeArchive(root, output string, stamp time.Time) (retErr error) {
 			return closeErr
 		}
 	}
-	if err := tw.Close(); err != nil {
-		return err
-	}
-	if err := zw.Close(); err != nil {
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmpName, 0o644); err != nil {
-		return err
-	}
-	if err := os.Remove(output); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if err := os.Rename(tmpName, output); err != nil {
-		return err
-	}
-	return nil
+	return tw.Close()
 }
 
 func writeChecksums(output string, files []string) error {
@@ -684,8 +707,17 @@ func verifyArchive(archivePath, root string, stamp time.Time, maxSize int64) err
 		return err
 	}
 	defer zr.Close()
-	if !zr.Header.ModTime.Equal(stamp) {
-		return fmt.Errorf("gzip timestamp is %s, expected %s", zr.Header.ModTime, stamp)
+	// RFC 1952 stores zero for an unspecified timestamp, which gzip.NewReader
+	// exposes as the Go zero time. The USTAR headers still carry Unix epoch 0.
+	wantGzipTime := stamp
+	if stamp.Unix() == 0 {
+		wantGzipTime = time.Time{}
+	}
+	if !zr.ModTime.Equal(wantGzipTime) {
+		return fmt.Errorf("gzip timestamp is %s, expected %s", zr.ModTime, wantGzipTime)
+	}
+	if zr.OS != 255 {
+		return fmt.Errorf("gzip OS is %d, expected 255", zr.OS)
 	}
 
 	required := map[string]bool{
