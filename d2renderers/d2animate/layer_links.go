@@ -93,8 +93,10 @@ func writeClickZooms(css *bytes.Buffer, links []layerLink, hash string, viewport
 	}
 	type track struct {
 		arrival, departure camera
+		outer, inner       image.Rectangle
 		position, legs     int
 		origin             int
+		pullback           bool
 	}
 	keyframes := make(map[track]string)
 	for i := range links {
@@ -109,6 +111,7 @@ func writeClickZooms(css *bytes.Buffer, links []layerLink, hash string, viewport
 			leg := &legs[j]
 			leg.zoom = placedZoom(leg.zoom, offsets, leg.from, leg.to)
 		}
+		pullback := newFramePullback(legs, nil)
 		link.cameras = make([]string, len(legs)+1)
 		for pos := range link.cameras {
 			key := track{position: pos, legs: len(legs)}
@@ -123,6 +126,10 @@ func writeClickZooms(css *bytes.Buffer, links []layerLink, hash string, viewport
 			if pos < len(legs) {
 				key.departure = geometry(legs[pos].zoom)
 			}
+			if pullback != nil {
+				key.pullback = true
+				key.outer, key.inner = pullback.portal(pos-2), pullback.portal(pos+1)
+			}
 			name, ok := keyframes[key]
 			if !ok {
 				name = "d2-click-" + hash + "-" + strconv.Itoa(len(keyframes))
@@ -131,15 +138,19 @@ func writeClickZooms(css *bytes.Buffer, links []layerLink, hash string, viewport
 				if pos > 1 {
 					css.WriteString("0%{opacity:0;visibility:hidden}")
 				}
-				if pos > 0 {
-					z := legs[pos-1].zoom
-					start, duration := timing.Leg(pos - 1)
-					writeZoomSamples(css, z, viewport, !z.Inward, start, duration, total, false)
-				}
-				if pos < len(legs) {
-					z := legs[pos].zoom
-					start, duration := timing.Leg(pos)
-					writeZoomSamples(css, z, viewport, z.Inward, start, duration, total, false)
+				if pullback != nil {
+					pullback.writeSamples(css, viewport, pos, 0, total, total, false)
+				} else {
+					if pos > 0 {
+						z := legs[pos-1].zoom
+						start, duration := timing.Leg(pos - 1)
+						writeZoomSamples(css, z, viewport, !z.Inward, start, duration, total, false, false)
+					}
+					if pos < len(legs) {
+						z := legs[pos].zoom
+						start, duration := timing.Leg(pos)
+						writeZoomSamples(css, z, viewport, z.Inward, start, duration, total, false, false)
+					}
 				}
 				if pos+1 < len(legs) {
 					css.WriteString("100%{opacity:0;visibility:hidden}")

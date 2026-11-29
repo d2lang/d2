@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2renderers/d2animate"
+	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2target"
 )
 
@@ -223,5 +224,36 @@ func TestGIFZoomSceneBuildCount(t *testing.T) {
 	three := []gifSegment{segment(root, a), segment(a, root, b), segment(b, root)}
 	if n := gifZoomSceneBuildCount(three, indices); n != 6 {
 		t.Fatalf("three boards require three measurements and three rebuilds, got %d", n)
+	}
+}
+
+func TestNativeLayerPullbackBlursPassingBoard(t *testing.T) {
+	viewport := d2scene.Box{Width: 80, Height: 80}
+	shape := d2scene.NewNode(d2scene.Rect{
+		Box:  d2scene.Box{X: 30, Y: 30, Width: 20, Height: 20},
+		Fill: d2scene.SolidPaint{Color: color.NRGBA{G: 255, A: 255}},
+	})
+	from, to := d2scene.NewDocument(viewport, d2scene.NewNode(nil)), d2scene.NewDocument(viewport, shape)
+	zoom := d2animate.LayerZoom{Focus: &d2target.Shape{Width: 20, Height: 20}}
+	camera := newGIFLayerCamera(image.Rect(0, 0, 80, 80), zoom, from, image.Point{}, to, image.Point{})
+	session, err := newGIFRenderSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := gifFrameOptions(0, 1)
+	ordinary, err := camera.render(t.Context(), session, opts, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	camera.setPullback(image.Rectangle{}, image.Rect(10, 10, 30, 30))
+	passing, err := camera.render(t.Context(), session, opts, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := passing.RGBAAt(40, 40); got.R <= ordinary.RGBAAt(40, 40).R || got.R == 255 {
+		t.Fatalf("passing board should be translucent, center pixel is %v", got)
+	}
+	if got := passing.RGBAAt(29, 40); got.R >= ordinary.RGBAAt(29, 40).R || got.G <= got.R {
+		t.Fatalf("passing board should blur across its edge, adjacent pixel is %v", got)
 	}
 }

@@ -258,3 +258,40 @@ func TestTransitHoldsExistingWaypointFrames(t *testing.T) {
 		t.Fatal("the three-leg transition must extend its 300 ms slot to 800 ms")
 	}
 }
+
+func TestContinuousLayerPullbackSVG(t *testing.T) {
+	root, worker, inbox := d2target.NewDiagram(), d2target.NewDiagram(), d2target.NewDiagram()
+	worker.Name, inbox.Name = "worker", "inbox"
+	root.Layers, worker.Layers = []*d2target.Diagram{worker}, []*d2target.Diagram{inbox}
+	root.Root.Fill, worker.Root.Fill = "#efe4d5", "#d1e0ca"
+	root.Shapes = []d2target.Shape{{ID: "a", Width: 80, Height: 60, Link: "root.layers.worker"}}
+	worker.Shapes = []d2target.Shape{{ID: "b", Width: 48, Height: 30, Link: "root.layers.worker.layers.inbox"}}
+	inbox.Shapes = []d2target.Shape{{ID: "back", Width: 52, Height: 26, Link: "root"}}
+	frames, err := Timeline(root, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svgs := [][]byte{
+		[]byte(`<g><a href="root.layers.worker" xlink:href="root.layers.worker"><g class="YQ=="><rect/></g></a></g>`),
+		[]byte(`<g><a href="root.layers.worker.layers.inbox" xlink:href="root.layers.worker.layers.inbox"><g class="Yg=="><rect/></g></a></g>`),
+		[]byte(`<g><a href="root" xlink:href="root"><g class="YmFjaw=="><rect/></g></a></g>`),
+	}
+	progress := true
+	out, err := WrapTimeline(root, nil, frames, svgs, d2svg.RenderOpts{AnimateProgress: &progress}, 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"3000ms steps(1,end) infinite",
+		"90.833333333%{transform:matrix(1,0,0,1,0,0);opacity:0.55;filter:blur(1.2px);animation-timing-function:linear",
+		"50%{transform:matrix(1,0,0,1,0,0);opacity:0.55;filter:blur(1.2px);animation-timing-function:linear",
+		"33.333333333%{opacity:1;transform:none;pointer-events:inherit;--d2-link-visibility:initial;filter:none}",
+		"var(--d2-click-time,550ms)",
+		"--d2-click-time:0s;--d2-step-play:paused",
+		"[class^=d2-matte-]{filter:none!important}",
+	} {
+		if !bytes.Contains(out, []byte(want)) {
+			t.Errorf("continuous pullback is missing %s", want)
+		}
+	}
+}

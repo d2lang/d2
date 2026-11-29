@@ -49,6 +49,12 @@ type storyboardSample struct {
 	filmBounds image.Rectangle   // Includes unsampled tween geometry in this group.
 	leg        d2animate.LayerLeg
 	progress   float64
+	pullback   *storyboardPullback
+}
+
+type storyboardPullback struct {
+	route []d2animate.LayerLeg
+	index int
 }
 
 // planStoryboard seeks D2's native animation schedule. Every authored board
@@ -200,8 +206,9 @@ func planStoryboard(ctx context.Context, root *d2target.Diagram, intervalMS int)
 			add(icons.Sample(b, b, at), at)
 		}
 		if extra > 0 && routeMS > 1 {
+			pullback := d2animate.IsLayerPullback(route)
 			mid := routeMS / 2
-			if len(route) > 1 {
+			if len(route) > 1 && !pullback {
 				// Show the waypoint at rest between the two middle legs.
 				waypoint := len(route) / 2
 				previousStart, previousDuration := timing.Leg(waypoint - 1)
@@ -209,20 +216,35 @@ func planStoryboard(ctx context.Context, root *d2target.Diagram, intervalMS int)
 				mid = int((previousStart + previousDuration + nextStart) / 2)
 			}
 			n, progress := timing.Sample(float64(mid))
+			if pullback {
+				n, progress = d2animate.PullbackPosition(len(route), float64(mid)/float64(routeMS))
+			}
 			leg := route[n]
 			at := duration - routeMS + mid
 			departureMS := 0
 			if n == 0 {
 				departureMS = at
 			}
-			// On later legs the camera passes through an intermediate board
-			// at its resting pose, as it does when rendering the GIF.
+			// The authored clock of an intermediate board stays at its entry.
 			sample := add(icons.Sample(leg.From, leg.From, departureMS), at)
 			sample.arrival = icons.Sample(leg.To, leg.To, 0)
 			sample.leg, sample.progress = leg, progress
-			// The middle of a sibling transition can show the common parent.
 			// Identify the visible artwork with an exact D2 board path.
-			parent, child := leg.Zoom.Poses(sample.filmBounds, sample.progress)
+			var parent, child d2animate.LayerPose
+			if pullback {
+				sample.pullback = &storyboardPullback{route, n}
+				var previous, next image.Rectangle
+				if n > 0 {
+					previous = route[n-1].Zoom.Portal()
+				}
+				if n+1 < len(route) {
+					next = route[n+1].Zoom.Portal()
+				}
+				p, c := d2animate.PullbackPoses(sample.filmBounds, previous, leg.Zoom.Portal(), next, progress)
+				parent, child = p.LayerPose, c.LayerPose
+			} else {
+				parent, child = leg.Zoom.Poses(sample.filmBounds, progress)
+			}
 			departure, arrival := parent.Opacity, child.Opacity
 			if !leg.Zoom.Inward {
 				departure, arrival = arrival, departure
@@ -296,7 +318,11 @@ func renderStoryboard(ctx context.Context, plan []storyboardSample, opts d2svg.R
 		pad = int(*opts.Pad)
 	}
 	groups := make(map[*d2target.Diagram]image.Rectangle)
-	boardGroups := make(map[*d2target.Diagram]*d2target.Diagram)
+	type boardViewport struct {
+		group    *d2target.Diagram
+		geometry layerGeometry
+	}
+	viewports := make(map[*d2target.Diagram]boardViewport)
 	build := func(diagram *d2target.Diagram) (*d2scene.Document, error) {
 		sceneOpts := sceneOptionsForFrame(gifFrameOptions(0, paintCount))
 		sceneOpts.omitAppendix = forceAppendix == nil || !*forceAppendix
@@ -309,12 +335,12 @@ func renderStoryboard(ctx context.Context, plan []storyboardSample, opts d2svg.R
 		if sample.leg.From != nil {
 			continue
 		}
-		boardGroups[sample.board] = sample.group
 		renderOpts := gifFrameOptions(time.Duration(sample.TimeMS)*time.Millisecond, paintCount)
 		doc, err := build(sample.diagram)
 		if err != nil {
 			return nil, nil, fmt.Errorf("storyboard %s at %dms: %w", sample.Board, sample.TimeMS, err)
 		}
+		viewports[sample.board] = boardViewport{sample.group, layerGeometryFor(doc)}
 		renderOpts.Scale = storyboardScale(doc.LogicalWidth, doc.LogicalHeight)
 		renderOpts.MaxWidth, renderOpts.MaxHeight = storyboardWidth, storyboardHeight
 		pixels, err := session.Render(ctx, doc, renderOpts)
@@ -343,16 +369,25 @@ func renderStoryboard(ctx context.Context, plan []storyboardSample, opts d2svg.R
 	// Rasterize zoom poses directly on the bounded thumbnail canvas so a
 	// portal's outline and text stay sharp as they grow.
 	zoomCanvas := image.Rect(0, 0, max(1, int(math.Round(float64(canvas.Dx())*scale))), max(1, int(math.Round(float64(canvas.Dy())*scale))))
+	cameraOffset := func(group *d2target.Diagram, box d2scene.Box) image.Point {
+		shift := offset(group)
+		return image.Pt(int(math.Round((box.X+float64(shift.X))*scale)), int(math.Round((box.Y+float64(shift.Y))*scale)))
+	}
 	cameraBoard := func(board, picture *d2target.Diagram) (*d2scene.Document, image.Point, error) {
 		doc, err := build(picture)
 		if err != nil {
 			return nil, image.Point{}, err
 		}
-		shift := offset(boardGroups[board])
-		at := image.Pt(int(math.Round((doc.ViewBox.X+float64(shift.X))*scale)), int(math.Round((doc.ViewBox.Y+float64(shift.Y))*scale)))
 		doc.LogicalWidth *= scale
 		doc.LogicalHeight *= scale
-		return doc, at, nil
+		return doc, cameraOffset(viewports[board].group, doc.ViewBox), nil
+	}
+	cameraPlacement := func(board *d2target.Diagram) d2scene.Matrix {
+		viewport := viewports[board]
+		geometry := viewport.geometry
+		geometry.width *= scale
+		geometry.height *= scale
+		return geometry.placement(cameraOffset(viewport.group, geometry.viewBox))
 	}
 	for i, sample := range plan {
 		if sample.leg.From == nil {
@@ -369,7 +404,15 @@ func renderStoryboard(ctx context.Context, plan []storyboardSample, opts d2svg.R
 		}
 		camera := newGIFLayerCamera(zoomCanvas, sample.leg.Zoom, from, fromOffset, to, toOffset)
 		renderOpts := gifFrameOptions(time.Duration(sample.TimeMS)*time.Millisecond, paintCount)
-		pixels, err := camera.render(ctx, session, renderOpts, sample.progress, renderOpts.Time)
+		arrivalTime := renderOpts.Time
+		if sample.pullback != nil {
+			camera.setPullbackLeg(sample.pullback.route, sample.pullback.index, cameraPlacement)
+			arrivalTime = 0
+			if sample.pullback.index > 0 {
+				renderOpts.Time = 0
+			}
+		}
+		pixels, err := camera.render(ctx, session, renderOpts, sample.progress, arrivalTime)
 		if err != nil {
 			return nil, nil, fmt.Errorf("storyboard %s at %dms: %w", sample.Board, sample.TimeMS, err)
 		}

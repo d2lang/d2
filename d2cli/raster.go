@@ -827,7 +827,7 @@ func renderGIFWithSession(
 	showProgress := opts.AnimateProgress != nil && *opts.AnimateProgress
 	encodedCS := 0
 	var boardFrames []d2animate.Frame
-	sparseTranslation := false
+	sparseTranslation, hasPullback := false, false
 	for i, board := range boards {
 		startCS := encodedCS
 		var previous *d2target.Diagram
@@ -856,6 +856,7 @@ func renderGIFWithSession(
 			}
 			timing := d2animate.NewLayerRouteTiming(len(route), layers.duration)
 			segment.DurationMS = max(segment.DurationMS, timing.DurationMS())
+			pullback := d2animate.IsLayerPullback(route)
 			if i == len(boards)-1 && !segment.TweenSample && minimumFilmSeconds > 0 {
 				// Keep all preceding steps and camera transitions on their authored
 				// clocks. Only the final hold needs to cover any missing time.
@@ -909,8 +910,15 @@ func renderGIFWithSession(
 				elapsed := 0
 				for _, cs := range summary.delays[totalFrames:] {
 					if elapsed > start {
-						leg, progress := timing.Sample(float64(elapsed - start))
-						zoom = append(zoom, gifZoomSample{leg, progress})
+						at := float64(elapsed - start)
+						if pullback {
+							progress := at / float64(timing.DurationMS())
+							leg, local := d2animate.PullbackPosition(len(route), progress)
+							zoom = append(zoom, gifZoomSample{leg: leg, progress: local, routeProgress: progress})
+						} else {
+							leg, progress := timing.Sample(at)
+							zoom = append(zoom, gifZoomSample{leg: leg, progress: progress})
+						}
 					}
 					elapsed += cs * 10
 				}
@@ -920,7 +928,7 @@ func renderGIFWithSession(
 				tl, br := segment.Diagram.BoundingBox()
 				viewport.bounds = viewport.bounds.Union(image.Rect(tl.X, tl.Y, br.X, br.Y))
 			}
-			scheduled := gifSegment{Frame: segment, count: count, rasterPlacement: rasterPlacement{viewport: viewport}, route: route, zoom: zoom}
+			scheduled := gifSegment{Frame: segment, count: count, rasterPlacement: rasterPlacement{viewport: viewport}, route: route, zoom: zoom, pullback: pullback}
 			if segment.TweenSample {
 				scheduled.translations = tracks
 			}
@@ -928,6 +936,7 @@ func renderGIFWithSession(
 				scheduled.iconBoard = board
 			}
 			timeline = append(timeline, scheduled)
+			hasPullback = hasPullback || pullback && len(zoom) > 0
 			extraPaints += len(zoom)
 			totalFrames += count
 		}
@@ -1064,13 +1073,20 @@ func renderGIFWithSession(
 		totalFrames = len(summary.delays)
 		summary.totalFrames = totalFrames
 	}
-	if showProgress {
+	if showProgress || hasPullback {
 		theme := d2themescatalog.Find(themeID(opts))
 		theme.ApplyOverrides(opts.ThemeOverrides)
 		for _, segment := range timeline {
 			matte := boardRasterMattes(theme, segment.Diagram.Root.Fill)
 			for range segment.count - len(segment.zoom) {
 				summary.mattes = append(summary.mattes, matte)
+			}
+			if segment.pullback {
+				to := boardRasterMattes(theme, segment.route[len(segment.route)-1].To.Root.Fill)
+				for _, sample := range segment.zoom {
+					summary.mattes = append(summary.mattes, matte.blend(to, sample.routeProgress))
+				}
+				continue
 			}
 			for _, sample := range segment.zoom {
 				leg := segment.route[sample.leg]
@@ -1080,7 +1096,8 @@ func renderGIFWithSession(
 		}
 	}
 	zoomCanvas := image.Rect(0, 0, summary.maxWidth, summary.maxHeight)
-	loadCamera := func(leg d2animate.LayerLeg) (*gifLayerCamera, error) {
+	loadCamera := func(segment gifSegment, index int) (*gifLayerCamera, error) {
+		leg := segment.route[index]
 		fromIndex, toIndex := boardIndexByDiagram[leg.From], boardIndexByDiagram[leg.To]
 		from, err := loadDocument(fromIndex)
 		if err != nil {
@@ -1090,8 +1107,15 @@ func renderGIFWithSession(
 		if err != nil {
 			return nil, err
 		}
-		return newGIFLayerCamera(zoomCanvas, leg.Zoom,
-			from, timeline[fromIndex].offset(zoomCanvas), to, timeline[toIndex].offset(zoomCanvas)), nil
+		camera := newGIFLayerCamera(zoomCanvas, leg.Zoom,
+			from, timeline[fromIndex].offset(zoomCanvas), to, timeline[toIndex].offset(zoomCanvas))
+		if segment.pullback {
+			camera.setPullbackLeg(segment.route, index, func(board *d2target.Diagram) d2scene.Matrix {
+				placement := timeline[boardIndexByDiagram[board]].rasterPlacement
+				return placement.geometry.placement(placement.offset(zoomCanvas))
+			})
+		}
+		return camera, nil
 	}
 	renderedFrameCount := 0
 	for boardIndex := range timeline {
@@ -1153,7 +1177,7 @@ func renderGIFWithSession(
 					sample := segment.zoom[index]
 					if activeLeg != sample.leg {
 						var err error
-						camera, err = loadCamera(segment.route[sample.leg])
+						camera, err = loadCamera(segment, sample.leg)
 						if err != nil {
 							return err
 						}
@@ -1164,7 +1188,7 @@ func renderGIFWithSession(
 						// pose, so its own independent animation clock stays at zero.
 						frameOptions.Time = 0
 					}
-					if showProgress {
+					if showProgress || segment.pullback {
 						frameOptions.Background = summary.mattes[renderedFrameCount].board
 					}
 					frame, err := camera.render(renderCtx, session, frameOptions, sample.progress, 0)

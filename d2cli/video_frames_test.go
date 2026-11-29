@@ -178,9 +178,16 @@ func TestVideoLayerCameraHoldsAtWaypoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if repeated.period != 3750*time.Millisecond {
+		t.Fatalf("repeat period = %s, want 3.75s", repeated.period)
+	}
 	_, _, _, leg, progress = repeated.sample(videoFrameCount(3300 * time.Millisecond))
-	if repeated.period != 3750*time.Millisecond || leg == nil || leg.From != rightDetail || leg.To != right || progress != 1 {
-		t.Fatalf("repeat period %s, leg %v progress %v, want 3.75s with a hold on the return route", repeated.period, leg, progress)
+	if leg == nil || leg.From != rightDetail || leg.To != right || progress <= .8 || progress >= 1 {
+		t.Fatalf("before pullback waypoint: leg %v progress %v, want approaching intermediate board", leg, progress)
+	}
+	_, local, _, leg, progress := repeated.sample(videoFrameCount(3350 * time.Millisecond))
+	if leg == nil || leg.From != right || leg.To != root || progress <= 0 || progress >= .2 || local != 0 {
+		t.Fatalf("after pullback waypoint: leg %v progress %v clock %s, want continuing camera motion with resting intermediate artwork", leg, progress, local)
 	}
 }
 

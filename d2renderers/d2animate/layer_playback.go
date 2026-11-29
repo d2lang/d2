@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"image"
+	"slices"
 	"strconv"
 
 	"github.com/d2lang/d2/d2target"
@@ -12,6 +13,109 @@ import (
 type frameLeg struct {
 	from, to int
 	zoom     LayerZoom
+}
+
+type framePullback struct {
+	portals []image.Rectangle
+	knots   []float64
+}
+
+func isFramePullback(legs []frameLeg) bool {
+	if len(legs) < 2 {
+		return false
+	}
+	for _, leg := range legs {
+		if leg.zoom.Inward {
+			return false
+		}
+	}
+	return true
+}
+
+func newFramePullback(legs []frameLeg, offsets []image.Point) *framePullback {
+	if !isFramePullback(legs) {
+		return nil
+	}
+	p := &framePullback{portals: make([]image.Rectangle, len(legs)), knots: make([]float64, len(legs)+1)}
+	p.knots[len(legs)] = 1
+	for i, leg := range legs {
+		p.portals[i] = placedZoom(leg.zoom, offsets, leg.from, leg.to).Portal()
+		if i == 0 {
+			continue
+		}
+		// Find the exact waypoint on the eased route clock. Sampling at each
+		// boundary keeps even deep routes registered between camera tracks.
+		lo, hi := p.knots[i-1], 1.0
+		for range 40 {
+			mid := (lo + hi) / 2
+			leg, _ := PullbackPosition(len(legs), mid)
+			if leg < i {
+				lo = mid
+			} else {
+				hi = mid
+			}
+		}
+		p.knots[i] = (lo + hi) / 2
+	}
+	return p
+}
+
+func (p *framePullback) portal(i int) image.Rectangle {
+	if i < 0 || i >= len(p.portals) {
+		return image.Rectangle{}
+	}
+	return p.portals[i]
+}
+
+func (p *framePullback) writeSamples(buf *bytes.Buffer, viewport image.Rectangle, position int, start, duration, total float64, playback bool) {
+	// Each board is painted during its arrival and departure. Eight samples
+	// per leg bound the CSS size without sampling boards outside those legs.
+	const intervals = 8
+	for leg := max(0, position-1); leg <= min(position, len(p.portals)-1); leg++ {
+		first, last := p.knots[leg], p.knots[leg+1]
+		for i := 0; i <= intervals; i++ {
+			if position == leg && leg > 0 && i == 0 {
+				continue // Its arrival already wrote the common waypoint pose.
+			}
+			progress := first + (last-first)*float64(i)/intervals
+			local := float64(i) / intervals
+			if i > 0 && i < intervals {
+				_, local = PullbackPosition(len(p.portals), progress)
+			}
+			parent, child := PullbackPoses(viewport, p.portal(leg-1), p.portal(leg), p.portal(leg+1), local)
+			pose := parent
+			if position == leg {
+				pose = child
+			}
+			at := percentage(100*(start+duration*progress)/total, 9)
+			scale := poseNumber(pose.Scale)
+			fmt.Fprintf(buf, "%s{transform:matrix(%s,0,0,%s,%s,%s);opacity:%s;filter:", at, scale, scale, poseNumber(pose.DX), poseNumber(pose.DY), poseNumber(pose.Opacity))
+			if pose.Blur > 0 {
+				// CSS applies the filter in the transformed group's coordinates.
+				fmt.Fprintf(buf, "blur(%spx)", poseNumber(pose.Blur/pose.Scale))
+			} else {
+				buf.WriteString("none")
+			}
+			if i < intervals || position == leg+1 && position < len(p.portals) {
+				buf.WriteString(";animation-timing-function:linear")
+			}
+			if playback {
+				switch {
+				case pose.Opacity == 0:
+					buf.WriteString(";pointer-events:none;--d2-link-visibility:hidden")
+				case position == 0 || position == len(p.portals):
+					buf.WriteString(";pointer-events:inherit;--d2-link-visibility:initial")
+				default:
+					buf.WriteString(";pointer-events:none;--d2-link-visibility:initial")
+				}
+			} else if pose.Opacity == 0 {
+				buf.WriteString(";visibility:hidden")
+			} else {
+				buf.WriteString(";visibility:inherit")
+			}
+			buf.WriteByte('}')
+		}
+	}
 }
 
 // A caller can export a subset or use a tween sample as the click origin.
@@ -66,6 +170,8 @@ func writePlaybackZooms(buf *bytes.Buffer, hash string, durations []int, totalMS
 	type event struct {
 		at, duration float64
 		zoom         LayerZoom
+		pullback     *framePullback
+		position     int
 		parent       bool
 		visible      bool
 	}
@@ -84,12 +190,20 @@ func writePlaybackZooms(buf *bytes.Buffer, hash string, durations []int, totalMS
 		legs := routes[i]
 		timing := NewLayerRouteTiming(len(legs), zoomMS)
 		travelStart := float64(end - timing.DurationMS())
-		for j, leg := range legs {
-			legStart, length := timing.Leg(j)
-			at := travelStart + legStart
-			zoom := placedZoom(leg.zoom, offsets, leg.from, leg.to)
-			events[leg.from] = append(events[leg.from], event{at: at, duration: length, zoom: zoom, parent: zoom.Inward})
-			events[leg.to] = append(events[leg.to], event{at: at, duration: length, zoom: zoom, parent: !zoom.Inward})
+		if pullback := newFramePullback(legs, offsets); pullback != nil {
+			duration := float64(timing.DurationMS())
+			events[i] = append(events[i], event{at: travelStart, duration: duration, pullback: pullback})
+			for j, leg := range legs {
+				events[leg.to] = append(events[leg.to], event{at: travelStart, duration: duration, pullback: pullback, position: j + 1})
+			}
+		} else {
+			for j, leg := range legs {
+				legStart, length := timing.Leg(j)
+				at := travelStart + legStart
+				zoom := placedZoom(leg.zoom, offsets, leg.from, leg.to)
+				events[leg.from] = append(events[leg.from], event{at: at, duration: length, zoom: zoom, parent: zoom.Inward})
+				events[leg.to] = append(events[leg.to], event{at: at, duration: length, zoom: zoom, parent: !zoom.Inward})
+			}
 		}
 		if _, ok := events[i]; ok && len(legs) == 0 && end < totalMS {
 			events[i] = append(events[i], event{at: float64(end)})
@@ -110,23 +224,33 @@ func writePlaybackZooms(buf *bytes.Buffer, hash string, durations []int, totalMS
 		if !ok {
 			continue
 		}
-		fmt.Fprintf(buf, "@keyframes d2Transition-%s-%d{0%%%s", hash, i, hidden)
+		hiddenState, visibleState := hidden, visible
+		hasPullback := slices.ContainsFunc(track, func(e event) bool { return e.pullback != nil })
+		if hasPullback {
+			hiddenState = hidden[:len(hidden)-1] + ";filter:none}"
+			visibleState = visible[:len(visible)-1] + ";filter:none}"
+		}
+		fmt.Fprintf(buf, "@keyframes d2Transition-%s-%d{0%%%s", hash, i, hiddenState)
 		for _, e := range track {
-			if e.zoom.Focus != nil {
-				writeZoomSamples(buf, e.zoom, viewport, e.parent, e.at, e.duration, float64(totalMS), true)
+			if e.pullback != nil {
+				e.pullback.writeSamples(buf, viewport, e.position, e.at, e.duration, float64(totalMS), true)
 				continue
 			}
-			state := hidden
+			if e.zoom.Focus != nil {
+				writeZoomSamples(buf, e.zoom, viewport, e.parent, e.at, e.duration, float64(totalMS), true, hasPullback)
+				continue
+			}
+			state := hiddenState
 			if e.visible {
-				state = visible
+				state = visibleState
 			}
 			buf.WriteString(percentage(100*e.at/float64(totalMS), 9) + state)
 		}
 		// Explicit endpoints prevent CSS from interpolating the last hidden
 		// board back to its unanimated (visible) style as the clock wraps.
-		ending := hidden
+		ending := hiddenState
 		if i == lastVisible {
-			ending = visible
+			ending = visibleState
 		}
 		buf.WriteString("100%" + ending + "}")
 	}
@@ -137,7 +261,7 @@ func writePlaybackZooms(buf *bytes.Buffer, hash string, durations []int, totalMS
 	fmt.Fprintf(buf, "@media (prefers-reduced-motion:reduce){.d2-frame-%s{animation-timing-function:steps(1,jump-end)!important}}", hash)
 }
 
-func writeZoomSamples(buf *bytes.Buffer, zoom LayerZoom, viewport image.Rectangle, parent bool, start, duration, total float64, playback bool) {
+func writeZoomSamples(buf *bytes.Buffer, zoom LayerZoom, viewport image.Rectangle, parent bool, start, duration, total float64, playback, clearFilter bool) {
 	// The camera moves along a line within each phase: the parent pans, then
 	// the two boards scale and crossfade. Let the browser interpolate just
 	// these three transforms rather than writing a copy per display frame.
@@ -168,6 +292,9 @@ func writeZoomSamples(buf *bytes.Buffer, zoom LayerZoom, viewport image.Rectangl
 		p := poseAt(k.t)
 		scale := poseNumber(p.Scale)
 		fmt.Fprintf(buf, "%s{transform:matrix(%s,0,0,%s,%s,%s);opacity:%s", at(k.t), scale, scale, poseNumber(p.DX), poseNumber(p.DY), poseNumber(p.Opacity))
+		if clearFilter {
+			buf.WriteString(";filter:none")
+		}
 		if k.ease != "" {
 			buf.WriteString(";animation-timing-function:" + k.ease)
 		}

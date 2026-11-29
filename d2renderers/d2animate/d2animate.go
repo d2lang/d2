@@ -190,11 +190,25 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 	// Freeze both the artwork and the matching footer paint while keeping
 	// fragment navigation available for readers who choose another board.
 	fmt.Fprintf(&transitions, "@media(prefers-reduced-motion:reduce){svg[data-d2-animation=%[1]s]>g,.d2-footer-%[1]s>*{animation-play-state:paused!important}}", diagramHash)
+	hasPullback := false
+	for _, route := range zooms {
+		if isFramePullback(route) {
+			hasPullback = true
+			break
+		}
+	}
+	if !hasPullback && zoomMS > 0 {
+		hasPullback = slices.ContainsFunc(links, func(link layerLink) bool { return isFramePullback(link.legs) })
+	}
+	if hasPullback && len(links) > 0 {
+		// A manual camera supersedes the tour's outer transform and blur.
+		fmt.Fprintf(&transitions, ".d2-layer-link-%[1]s:target~%[2]s.d2-frame-%[1]s{filter:none!important}", diagramHash, frameSibling)
+	}
 	var footerSVG string
 	var linkedMatte bool
 	if showProgress {
 		renderOpts.AnimateProgressColor = rootDiagram.Config.ResolveAnimateProgressColor(renderOpts.AnimateProgressColor)
-		footerSVG, linkedMatte, err = svgFooter(&transitions, diagramHash, footer, totalMS, durationsMS, renderOpts, rootDiagram, frames, links, slots, hasCamera)
+		footerSVG, linkedMatte, err = svgFooter(&transitions, diagramHash, footer, totalMS, durationsMS, renderOpts, rootDiagram, frames, links, slots, hasCamera, hasPullback)
 		if err != nil {
 			return nil, err
 		}

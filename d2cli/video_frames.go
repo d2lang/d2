@@ -33,6 +33,7 @@ type videoSegment struct {
 	start, end  time.Duration
 	route       []d2animate.LayerLeg
 	routeTiming d2animate.LayerRouteTiming
+	pullback    bool
 	movingUntil time.Duration // local board clock
 	matte       rasterMattes
 }
@@ -106,6 +107,7 @@ func planVideo(root *d2target.Diagram, intervalMS int, layers gifLayerOptions, d
 			boardIndex++
 		}
 		s.routeTiming = d2animate.NewLayerRouteTiming(len(s.route), layers.duration)
+		s.pullback = d2animate.IsLayerPullback(s.route)
 		s.DurationMS = max(s.DurationMS, s.routeTiming.DurationMS())
 		if int64(s.DurationMS) > (math.MaxInt64-int64(s.start))/int64(time.Millisecond) {
 			return nil, fmt.Errorf("video timeline duration overflows at segment %d", len(p.segments))
@@ -126,6 +128,7 @@ func planVideo(root *d2target.Diagram, intervalMS int, layers gifLayerOptions, d
 		last.route = nav.Route(last.Diagram, boards[0])
 		if len(last.route) > 0 {
 			last.routeTiming = d2animate.NewLayerRouteTiming(len(last.route), layers.duration)
+			last.pullback = d2animate.IsLayerPullback(last.route)
 			last.end = max(last.end, last.start+time.Duration(last.routeTiming.DurationMS())*time.Millisecond)
 			p.period = last.end
 		}
@@ -142,6 +145,11 @@ func planVideo(root *d2target.Diagram, intervalMS int, layers gifLayerOptions, d
 	// for it when a one-pass export would otherwise end on an incoming tween.
 	p.finishOnLast = (duration == 0 || duration == p.period) && time.Duration(p.frames-1)*time.Second/videoFPS < last.start
 	return p, nil
+}
+
+func (s *videoSegment) pullbackProgress(at time.Duration) float64 {
+	duration := time.Duration(s.routeTiming.DurationMS()) * time.Millisecond
+	return float64(at-(s.end-duration)) / float64(duration)
 }
 
 func (p *videoTimeline) progressGaps(output image.Rectangle, lineHeight int) []image.Rectangle {
@@ -191,7 +199,13 @@ func (p *videoTimeline) sample(index int) (segment int, local time.Duration, rep
 	if len(s.route) > 0 {
 		stop -= time.Duration(s.routeTiming.DurationMS()) * time.Millisecond
 		if inCycle >= stop {
-			n, progress := s.routeTiming.Sample(float64(inCycle-stop) / float64(time.Millisecond))
+			var n int
+			var progress float64
+			if s.pullback {
+				n, progress = d2animate.PullbackPosition(len(s.route), s.pullbackProgress(inCycle))
+			} else {
+				n, progress = s.routeTiming.Sample(float64(inCycle-stop) / float64(time.Millisecond))
+			}
 			if n > 0 {
 				// Intermediate boards keep their local clock at zero.
 				local = 0
@@ -390,6 +404,7 @@ func renderVideoFrames(ctx context.Context, inputPath string, cacheImages bool, 
 			return err
 		}
 		boxes[i] = doc.ViewBox
+		p.segments[i].geometry = layerGeometryFor(doc)
 		p.segments[i].matte = boardRasterMattes(theme, p.segments[i].Diagram.Root.Fill)
 	}
 	framing, err := p.frameSizes(boxes, authoredScale, size, ink != nil)
@@ -447,6 +462,11 @@ func renderVideoFrames(ctx context.Context, inputPath string, cacheImages bool, 
 		index, local, repeat, leg, progress := p.sample(i)
 		options.Time = local
 		if leg != nil {
+			segment := &p.segments[index]
+			matteProgress := progress
+			if segment.pullback {
+				matteProgress = segment.pullbackProgress(time.Duration(i) * time.Second / videoFPS % p.period)
+			}
 			if leg != active {
 				from, haveFrom := p.exact[leg.From]
 				to, haveTo := p.exact[leg.To]
@@ -463,10 +483,21 @@ func renderVideoFrames(ctx context.Context, inputPath string, cacheImages bool, 
 				}
 				camera = newGIFLayerCamera(canvas, leg.Zoom, a, p.segments[from].offset(canvas), b, p.segments[to].offset(canvas))
 				fromMatte, toMatte = p.segments[from].matte, p.segments[to].matte
+				if segment.pullback {
+					n, _ := d2animate.PullbackPosition(len(segment.route), matteProgress)
+					camera.setPullbackLeg(segment.route, n, func(board *d2target.Diagram) d2scene.Matrix {
+						placement := p.segments[p.exact[board]].rasterPlacement
+						geometry := placement.geometry
+						geometry.width, geometry.height = float64(placement.bounds.Dx()), float64(placement.bounds.Dy())
+						return geometry.placement(placement.offset(canvas))
+					})
+					fromMatte = segment.matte
+					toMatte = p.segments[p.exact[segment.route[len(segment.route)-1].To]].matte
+				}
 				active = leg
 			}
 			cameraOptions := options
-			matte := fromMatte.blend(toMatte, progress)
+			matte := fromMatte.blend(toMatte, matteProgress)
 			cameraOptions.Background = matte.board
 			if padded == nil {
 				padded = image.NewRGBA(canvas)
