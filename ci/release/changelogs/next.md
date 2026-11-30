@@ -27,6 +27,8 @@
 
 #### Bugfixes ⛑️
 
+- Sketch mode draws rounded corners for rectangles with `style.border-radius`, including double-bordered shapes, instead of ignoring the radius. [#1098](https://github.com/terrastruct/d2/issues/1098)
+
 - Spreading a null edge attribute clears that attribute and preserves the connection.
 
 - Unquoted HTTP and HTTPS links keep their URL fragments, for example `guide.link: https://example.org/guide#install`. Put a space before `#` to add a trailing D2 comment.
