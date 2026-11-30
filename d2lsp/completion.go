@@ -57,15 +57,13 @@ func getCompletionItems(text string, line, column int, utf16Pos bool) ([]Complet
 			return getShapeOptionCompletions(owner), nil
 		}
 		if name, atValue := strings.CutSuffix(field, ":"); atValue {
-			if spec := d2target.FindShapeOption(owner, name); spec != nil {
-				return getShapeOptionValues(spec.Values), nil
-			}
+			return getShapeOptionValueCompletions(owner, name), nil
 		}
 		return nil, nil
 	}
 	if field, ok := strings.CutPrefix(keyword, "shape."); ok {
 		if name, atValue := strings.CutSuffix(field, ":"); atValue {
-			return getShapeOptionValues(d2target.UnqualifiedShapeOptionValues(name)), nil
+			return getShapeOptionValueCompletions("", name), nil
 		}
 	}
 	switch keyword {
@@ -235,6 +233,9 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 							return edgeField + "."
 						}
 						if lastPart == "shape" {
+							if len(n.MapKey.Edges) != 0 || s.edgeField != "" {
+								return ""
+							}
 							return s.shapeOptionsContext(key.Path, "")
 						}
 						if len(n.MapKey.Edges) == 0 {
@@ -267,6 +268,9 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 			}
 			child.edgeField, child.annotationField = edgeField, annotationField
 			if key != nil && len(key.Path) > 0 && key.Last().Unbox().IsUnquoted() && strings.EqualFold(key.Last().Unbox().ScalarString(), "shape") {
+				if len(n.MapKey.Edges) != 0 || s.edgeField != "" {
+					return ""
+				}
 				prefix := s.shapeOptionsContext(key.Path, "")
 				if prefix == "" {
 					return ""
@@ -342,6 +346,9 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 			if key != nil && len(key.Path) > 1 {
 				parent := key.Path[len(key.Path)-2].Unbox()
 				if parent.IsUnquoted() && strings.EqualFold(parent.ScalarString(), "shape") {
+					if len(n.MapKey.Edges) != 0 || s.edgeField != "" {
+						return ""
+					}
 					prefix := s.shapeOptionsContext(key.Path[:len(key.Path)-1], "shape.")
 					if prefix == "" {
 						return ""
@@ -368,6 +375,9 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 				return edgeField + "."
 			}
 			if firstPart == "shape" {
+				if len(n.MapKey.Edges) != 0 || s.edgeField != "" {
+					return ""
+				}
 				return s.shapeOptionsContext(key.Path, "")
 			}
 			if len(n.MapKey.Edges) == 0 && key != nil {
@@ -445,15 +455,36 @@ func (s completionScope) captionContext(key *d2ast.KeyPath) string {
 // Offer the options registered by the object's declared shape, including
 // declarations in a different block from the partially typed key.
 func (s completionScope) shapeOptionsContext(path []*d2ast.StringBox, unspecified string) string {
-	shape := declaredShape(s.root, s.qualified(path))
+	full := s.qualified(path)
+	for _, seg := range full {
+		if d2ast.Keyword(seg.Unbox()) == "vars" {
+			return ""
+		}
+	}
+	if len(full) >= 2 {
+		switch d2ast.Keyword(full[len(full)-2].Unbox()) {
+		case "annotation", "icon", "source-arrowhead", "target-arrowhead":
+			return ""
+		}
+	}
+	shape := declaredShape(s.root, full)
 	if shape == nil {
 		return unspecified
 	}
 	name := strings.ToLower(shape.ScalarString())
-	if len(d2target.ShapeOptions(name)) != 0 {
+	if hasShapeOptions(name) {
 		return name + ".shape."
 	}
 	return ""
+}
+
+func hasShapeOptions(shape string) bool {
+	switch shape {
+	case d2target.ShapeImage, d2target.ShapeSQLTable:
+		return true
+	default:
+		return len(d2target.ShapeOptions(shape)) != 0
+	}
 }
 
 // A declaration for a.b.shape may be split across maps or dotted keys.
@@ -617,9 +648,100 @@ func getShapeCompletions(context string) []CompletionItem {
 }
 
 func getShapeOptionCompletions(owner string) []CompletionItem {
+	switch owner {
+	case d2target.ShapeImage:
+		return []CompletionItem{
+			{Label: "src", Kind: KeywordCompletion, Detail: "image URL or file path", InsertText: "src: "},
+			{Label: "fit", Kind: KeywordCompletion, Detail: "how the image fits its shape", InsertText: "fit: "},
+			{Label: "position", Kind: KeywordCompletion, Detail: "anchor position for the fitted image", InsertText: "position: "},
+		}
+	case d2target.ShapeSQLTable:
+		return []CompletionItem{
+			{Label: "primary-key", Kind: KeywordCompletion, Detail: "composite primary key columns", InsertText: "primary-key: "},
+		}
+	}
 	var items []CompletionItem
 	for _, option := range d2target.ShapeOptions(owner) {
 		items = append(items, CompletionItem{Label: option.Name, Kind: KeywordCompletion, Detail: option.Detail, InsertText: option.Name + ": "})
+	}
+	return items
+}
+
+func getShapeOptionValueCompletions(owner, name string) []CompletionItem {
+	switch strings.ToLower(name) {
+	case "src":
+		if owner == "" || owner == d2target.ShapeImage {
+			return []CompletionItem{{
+				Label:  "(image URL or file path)",
+				Kind:   KeywordCompletion,
+				Detail: "e.g. ./image.png or https://example.com/image.svg",
+			}}
+		}
+		return nil
+	case "fit":
+		if owner == "" || owner == d2target.ShapeImage {
+			return getImageFitCompletions()
+		}
+		return nil
+	case "position":
+		if owner == "" || owner == d2target.ShapeImage {
+			return getImagePositionCompletions()
+		}
+		return nil
+	case "primary-key":
+		if owner == "" || owner == d2target.ShapeSQLTable {
+			return []CompletionItem{{
+				Label:  "(array of column names)",
+				Kind:   KeywordCompletion,
+				Detail: "e.g. [col_a; col_b] or []",
+			}}
+		}
+		return nil
+	}
+	if owner == "" {
+		return getShapeOptionValues(d2target.UnqualifiedShapeOptionValues(name))
+	}
+	if spec := d2target.FindShapeOption(owner, name); spec != nil {
+		return getShapeOptionValues(spec.Values)
+	}
+	return nil
+}
+
+func getImageFitCompletions() []CompletionItem {
+	fits := []d2target.ImageFit{
+		d2target.ImageContain,
+		d2target.ImageCover,
+		d2target.ImageFill,
+		d2target.ImageNone,
+		d2target.ImageScaleDown,
+	}
+	items := make([]CompletionItem, len(fits))
+	for i, fit := range fits {
+		items[i] = CompletionItem{
+			Label:      string(fit),
+			Kind:       KeywordCompletion,
+			Detail:     "image fit",
+			InsertText: string(fit),
+		}
+	}
+	return items
+}
+
+func getImagePositionCompletions() []CompletionItem {
+	positions := []string{
+		"center",
+		"top-left", "top-center", "top-right",
+		"center-left", "center-center", "center-right",
+		"bottom-left", "bottom-center", "bottom-right",
+	}
+	items := make([]CompletionItem, len(positions))
+	for i, pos := range positions {
+		items[i] = CompletionItem{
+			Label:      pos,
+			Kind:       KeywordCompletion,
+			Detail:     "image position",
+			InsertText: pos,
+		}
 	}
 	return items
 }

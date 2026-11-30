@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/d2lang/d2/d2target"
 )
 
 func TestGetCompletionItems(t *testing.T) {
@@ -793,6 +795,257 @@ func TestAnnotationInkCompletion(t *testing.T) {
 		items, err := GetCompletionItems(strings.Replace(tc.text, "|", "", 1), 0, at)
 		if err != nil || len(items) != 1 || !strings.Contains(items[0].Label, "hex code") || strings.Contains(items[0].Label+items[0].Detail, "gradient") != tc.gradient {
 			t.Errorf("%s: %v, %v", tc.text, items, err)
+		}
+	}
+}
+
+func TestImageAndSQLTableShapeOptionCompletions(t *testing.T) {
+	tests := []struct {
+		name   string
+		text   string
+		line   int
+		column int
+		want   []CompletionItem
+	}{
+		{
+			name:   "image dotted options",
+			text:   "a.shape: image\na.shape.",
+			line:   1,
+			column: len("a.shape."),
+			want:   getShapeOptionCompletions(d2target.ShapeImage),
+		},
+		{
+			name:   "image block options",
+			text:   "a.shape: image {\n  \n}",
+			line:   1,
+			column: 2,
+			want:   getShapeOptionCompletions(d2target.ShapeImage),
+		},
+		{
+			name:   "image reopened map options",
+			text:   "a.shape: image\na: {\n  shape.\n}",
+			line:   2,
+			column: len("  shape."),
+			want:   getShapeOptionCompletions(d2target.ShapeImage),
+		},
+		{
+			name:   "image filter options",
+			text:   "*: {\n  &shape: image\n  shape.\n}",
+			line:   2,
+			column: len("  shape."),
+			want:   getShapeOptionCompletions(d2target.ShapeImage),
+		},
+		{
+			name:   "image src dotted value",
+			text:   "a.shape: image\na.shape.src: ",
+			line:   1,
+			column: len("a.shape.src: "),
+			want:   getShapeOptionValueCompletions(d2target.ShapeImage, "src"),
+		},
+		{
+			name:   "image src block value",
+			text:   "a: {shape: image {\n  src: \n}}",
+			line:   1,
+			column: len("  src: "),
+			want:   getShapeOptionValueCompletions(d2target.ShapeImage, "src"),
+		},
+		{
+			name:   "image fit dotted value",
+			text:   "a.shape: image\na.shape.fit: ",
+			line:   1,
+			column: len("a.shape.fit: "),
+			want:   getImageFitCompletions(),
+		},
+		{
+			name:   "image fit block value",
+			text:   "a: {shape: image {\n  fit: \n}}",
+			line:   1,
+			column: len("  fit: "),
+			want:   getImageFitCompletions(),
+		},
+		{
+			name:   "image position dotted value",
+			text:   "a.shape: image\na.shape.position: ",
+			line:   1,
+			column: len("a.shape.position: "),
+			want:   getImagePositionCompletions(),
+		},
+		{
+			name:   "image position block value",
+			text:   "a: {shape: image {\n  position: \n}}",
+			line:   1,
+			column: len("  position: "),
+			want:   getImagePositionCompletions(),
+		},
+		{
+			name:   "unqualified image fit value",
+			text:   "a.shape.fit:",
+			line:   0,
+			column: len("a.shape.fit:"),
+			want:   getImageFitCompletions(),
+		},
+		{
+			name:   "unqualified image position value",
+			text:   "a.shape.position:",
+			line:   0,
+			column: len("a.shape.position:"),
+			want:   getImagePositionCompletions(),
+		},
+		{
+			name:   "unqualified image src value",
+			text:   "a.shape.src:",
+			line:   0,
+			column: len("a.shape.src:"),
+			want:   getShapeOptionValueCompletions("", "src"),
+		},
+		{
+			name:   "sql_table dotted options",
+			text:   "t.shape: sql_table\nt.shape.",
+			line:   1,
+			column: len("t.shape."),
+			want:   getShapeOptionCompletions(d2target.ShapeSQLTable),
+		},
+		{
+			name:   "sql_table block options",
+			text:   "t: {shape: sql_table {\n  \n}}",
+			line:   1,
+			column: 2,
+			want:   getShapeOptionCompletions(d2target.ShapeSQLTable),
+		},
+		{
+			name:   "sql_table filter options",
+			text:   "*: {\n  &shape: sql_table\n  shape.\n}",
+			line:   2,
+			column: len("  shape."),
+			want:   getShapeOptionCompletions(d2target.ShapeSQLTable),
+		},
+		{
+			name:   "sql_table primary-key dotted value",
+			text:   "t.shape: sql_table\nt.shape.primary-key: ",
+			line:   1,
+			column: len("t.shape.primary-key: "),
+			want:   getShapeOptionValueCompletions(d2target.ShapeSQLTable, "primary-key"),
+		},
+		{
+			name:   "sql_table primary-key block value",
+			text:   "t: {shape: sql_table {\n  primary-key: \n}}",
+			line:   1,
+			column: len("  primary-key: "),
+			want:   getShapeOptionValueCompletions(d2target.ShapeSQLTable, "primary-key"),
+		},
+		{
+			name:   "unqualified primary-key value",
+			text:   "t.shape.primary-key:",
+			line:   0,
+			column: len("t.shape.primary-key:"),
+			want:   getShapeOptionValueCompletions("", "primary-key"),
+		},
+		{
+			name:   "rectangle rejects image fit",
+			text:   "a.shape: rectangle\na.shape.fit: ",
+			line:   1,
+			column: len("a.shape.fit: "),
+		},
+		{
+			name:   "sql_table rejects image fit",
+			text:   "t.shape: sql_table\nt.shape.fit: ",
+			line:   1,
+			column: len("t.shape.fit: "),
+		},
+		{
+			name:   "image rejects sql_table primary-key",
+			text:   "a.shape: image\na.shape.primary-key: ",
+			line:   1,
+			column: len("a.shape.primary-key: "),
+		},
+		{
+			name:   "ordinary fit property has no image completions",
+			text:   "a.fit: ",
+			line:   0,
+			column: len("a.fit: "),
+		},
+		{
+			name:   "annotation shape rejects image options",
+			text:   "a.annotation.shape.fit: ",
+			line:   0,
+			column: len("a.annotation.shape.fit: "),
+		},
+		{
+			name:   "edge dotted shape option rejected",
+			text:   "a -> b: { shape.fit: }",
+			line:   0,
+			column: len("a -> b: { shape.fit: "),
+		},
+		{
+			name:   "edge indexed dotted shape option rejected",
+			text:   "(a -> b)[0].shape.fit: ",
+			line:   0,
+			column: len("(a -> b)[0].shape.fit: "),
+		},
+		{
+			name:   "edge shape option block rejected",
+			text:   "a -> b: { shape: image {\n  \n} }",
+			line:   1,
+			column: 2,
+		},
+		{
+			name:   "edge shape option block value rejected",
+			text:   "a -> b: { shape: image {\n  fit: \n} }",
+			line:   1,
+			column: len("  fit: "),
+		},
+		{
+			name:   "edge shape dot rejected",
+			text:   "a -> b: { shape. }",
+			line:   0,
+			column: len("a -> b: { shape."),
+		},
+		{
+			name:   "vars dotted shape option rejected",
+			text:   "vars.shape.fit: ",
+			line:   0,
+			column: len("vars.shape.fit: "),
+		},
+		{
+			name:   "vars nested shape option rejected",
+			text:   "vars: { shape.fit: }",
+			line:   0,
+			column: len("vars: { shape.fit: "),
+		},
+		{
+			name:   "vars shape option block rejected",
+			text:   "vars: { shape: image {\n  \n} }",
+			line:   1,
+			column: 2,
+		},
+		{
+			name:   "vars shape dot rejected",
+			text:   "vars: {\n  shape: image\n  shape.\n}",
+			line:   2,
+			column: len("  shape."),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := GetCompletionItems(tt.text, tt.line, tt.column)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !equalCompletionSets(got, tt.want) {
+				t.Fatalf("got %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+
+	for _, item := range getImageFitCompletions() {
+		if !d2target.ImageFit(item.Label).Valid() {
+			t.Errorf("invalid image fit completion %q", item.Label)
+		}
+	}
+	for _, item := range getImagePositionCompletions() {
+		if _, _, ok := d2target.ImagePosition(item.Label).Alignment(); !ok {
+			t.Errorf("invalid image position completion %q", item.Label)
 		}
 	}
 }

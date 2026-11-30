@@ -4,6 +4,7 @@ package d2cli
 
 import (
 	"fmt"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/localfile"
 	"github.com/d2lang/d2/lib/version"
 )
@@ -26,7 +28,7 @@ func TestMCPGuide(t *testing.T) {
 		contains     []string
 	}{
 		{"", "guide", []string{"## House style"}},
-		{"reference", "reference", []string{"cylinder", "stroke-width", "top-center", "tala", "\n0 Neutral Default\n"}},
+		{"reference", "reference", []string{"cylinder", "stroke-width", "top-center", "tala", "\n0 Neutral Default\n", "animate-progress", "animate-progress-color"}},
 	} {
 		t.Run(tc.title, func(t *testing.T) {
 			args := map[string]any{}
@@ -60,9 +62,15 @@ func TestMCPGuideReferenceCompleteness(t *testing.T) {
 	scalarValues := map[string]string{
 		"layout-engine": "tala", "theme-id": "0", "dark-theme-id": "200", "sketch": "true",
 		"pad": "10", "center": "true", "scale": "1.2", "animate-interval": "100",
-		"animate-duration": "2", "force-appendix": "true",
+		"animate-duration": "2", "animate-progress": "true", "animate-progress-color": "red",
+		"force-appendix": "true",
 	}
+	seen := make(map[string]bool, len(mcpConfigKeys))
 	for _, key := range mcpConfigKeys {
+		if seen[key] {
+			t.Errorf("duplicate d2-config key %q", key)
+		}
+		seen[key] = true
 		switch key {
 		case "theme-overrides", "dark-theme-overrides", "data":
 			continue // These keys take nested maps.
@@ -76,6 +84,9 @@ func TestMCPGuideReferenceCompleteness(t *testing.T) {
 		if _, _, err := d2compiler.Compile("guide.d2", strings.NewReader(source), &d2compiler.CompileOptions{FS: localfile.Policy{}}); err != nil {
 			t.Errorf("%s: %v", key, err)
 		}
+	}
+	if got, want := len(seen), reflect.TypeFor[d2target.Config]().NumField(); got != want {
+		t.Errorf("mcpConfigKeys lists %d unique keys, but d2target.Config has %d fields", got, want)
 	}
 }
 
