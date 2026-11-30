@@ -3,7 +3,7 @@ package d2lib
 import (
 	"sort"
 
-	"github.com/d2lang/d2/lib/animation"
+	"github.com/d2lang/d2/internal/animation"
 )
 
 type gridBand uint8

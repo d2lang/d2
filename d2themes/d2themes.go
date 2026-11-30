@@ -4,7 +4,7 @@ package d2themes
 
 import (
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/color"
 )
 
 type Theme struct {

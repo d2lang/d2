@@ -4,8 +4,8 @@ import (
 	"crypto/sha256"
 	"fmt"
 
-	"github.com/d2lang/d2/d2renderers/internal/fontface"
 	"github.com/d2lang/d2/internal/bundledfont"
+	"github.com/d2lang/d2/internal/d2renderers/fontface"
 )
 
 type bundledFaceSpec struct {

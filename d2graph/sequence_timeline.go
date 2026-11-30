@@ -4,7 +4,7 @@ import (
 	"slices"
 
 	"github.com/d2lang/d2/d2ast"
-	"github.com/d2lang/d2/lib/xsort"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 // SequenceChildren returns a participant or group's children in authored order.

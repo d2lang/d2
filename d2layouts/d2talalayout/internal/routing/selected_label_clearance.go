@@ -7,9 +7,9 @@ import (
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
-	"github.com/d2lang/d2/lib/xsort"
 )
 
 // labelInk indexes the same part of an edge before and after a trial. This

@@ -10,7 +10,7 @@ import (
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2parser"
-	"github.com/d2lang/d2/lib/xsort"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 // ValidationDiagnostic locates a finding in the input or an import. Lines and

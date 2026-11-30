@@ -29,7 +29,7 @@ func TestRulersShareBundledAtlases(t *testing.T) {
 		t.Fatal("a shared atlas must keep each ruler's own face")
 	}
 	// The shared metrics are exactly those of an atlas built from scratch.
-	fresh := NewAtlas(first.ttfs[sizeless].newFace(float64(spec.Size)), Runes)
+	fresh := newAtlas(first.ttfs[sizeless].newFace(float64(spec.Size)), Runes)
 	if !reflect.DeepEqual(fresh.mapping, a.mapping) || fresh.ascent != a.ascent || fresh.descent != a.descent || fresh.lineHeight != a.lineHeight {
 		t.Fatal("shared atlas differs from a freshly built one")
 	}

@@ -34,4 +34,4 @@ fi
 # module's build is covered by the go statements above and by d2.js's own
 # tests, which run the module.
 CI=1 tinygo test -target=wasm -stack-size=1MB -no-debug -timeout=30m \
-  ./d2js/d2wasm ./d2layouts/d2elklayout "$@"
+  ./d2js/internal/d2wasm ./d2layouts/d2elklayout "$@"

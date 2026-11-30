@@ -29,13 +29,13 @@ type atlas struct {
 	lineHeight float64
 }
 
-// NewAtlas creates a new atlas containing glyphs of the union of the given sets of runes (plus
+// newAtlas creates a new atlas containing glyphs of the union of the given sets of runes (plus
 // unicode.ReplacementChar) from the given font face.
 //
 // Creating an atlas is rather expensive, do not create a new atlas each frame.
 //
 // Do not destroy or close the font.Face after creating the atlas. atlas still uses it.
-func NewAtlas(face font.Face, runeSets ...[]rune) *atlas {
+func newAtlas(face font.Face, runeSets ...[]rune) *atlas {
 	seen := make(map[rune]bool)
 	runes := []rune{unicode.ReplacementChar}
 	for _, set := range runeSets {
@@ -92,7 +92,7 @@ func NewAtlas(face font.Face, runeSets ...[]rune) *atlas {
 
 // atlasMetrics is everything in an atlas except its face: the glyph mapping
 // and line metrics. They depend only on the font file, the size and Runes, and
-// nothing changes them after NewAtlas, so every Ruler can share one copy.
+// nothing changes them after newAtlas, so every Ruler can share one copy.
 type atlasMetrics struct {
 	mapping                     map[rune]glyph
 	ascent, descent, lineHeight float64
@@ -127,14 +127,14 @@ func (f *parsedFont) sharedAtlas(face font.Face, size int) *atlas {
 	// Read the set once, so that the key names the runes that are measured.
 	runes := Runes
 	if !bundledfont.Is(f.src) || len(runes) == 0 {
-		return NewAtlas(face, runes)
+		return newAtlas(face, runes)
 	}
 	key := atlasKey{src: &f.src[0], size: size, runes: &runes[0], count: len(runes)}
 	if cached, ok := sharedAtlases.Load(key); ok {
 		m := cached.(*atlasMetrics)
 		return &atlas{face: face, mapping: m.mapping, ascent: m.ascent, descent: m.descent, lineHeight: m.lineHeight}
 	}
-	a := NewAtlas(face, runes)
+	a := newAtlas(face, runes)
 	if sharedAtlasesSize.Load() < maxSharedAtlases {
 		m := &atlasMetrics{mapping: a.mapping, ascent: a.ascent, descent: a.descent, lineHeight: a.lineHeight}
 		if _, loaded := sharedAtlases.LoadOrStore(key, m); !loaded {

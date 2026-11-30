@@ -7,7 +7,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
-	"github.com/d2lang/d2/lib/animation"
+	"github.com/d2lang/d2/internal/animation"
 	d2log "github.com/d2lang/d2/lib/log"
 )
 

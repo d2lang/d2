@@ -9,7 +9,7 @@ import (
 
 	"github.com/go-text/typesetting/font/opentype"
 
-	"github.com/d2lang/d2/lib/font"
+	"github.com/d2lang/d2/internal/font"
 )
 
 func TestFullWOFFPreservesOpenTypeTables(t *testing.T) {

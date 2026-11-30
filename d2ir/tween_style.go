@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/d2lang/d2/d2ast"
-	"github.com/d2lang/d2/lib/animation"
+	"github.com/d2lang/d2/internal/animation"
 )
 
 // A sampled frame copies the destination board's fields and edge order. Use

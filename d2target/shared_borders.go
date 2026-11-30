@@ -5,12 +5,12 @@ import (
 	"iter"
 	"slices"
 
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
 	"github.com/d2lang/d2/lib/svg"
-	"github.com/d2lang/d2/lib/xsort"
 )
 
 // ShapeBorderPlan maps an original body path index to its remaining stroke.

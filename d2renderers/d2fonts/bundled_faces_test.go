@@ -11,7 +11,7 @@ import (
 	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"
 
-	"github.com/d2lang/d2/d2renderers/internal/fontface"
+	"github.com/d2lang/d2/internal/d2renderers/fontface"
 )
 
 func TestBundledFontFacesAreRegisteredCloneSources(t *testing.T) {

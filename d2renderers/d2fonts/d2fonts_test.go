@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/d2lang/d2/lib/font"
+	"github.com/d2lang/d2/internal/font"
 	"github.com/d2lang/util-go/assert"
 	"github.com/d2lang/util-go/diff"
 )

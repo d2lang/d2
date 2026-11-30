@@ -45,5 +45,5 @@ publish_if_changed d2js
 # The WASM engine consumes shared Go packages and their embedded fonts, JS and SVG.
 publish_if_changed 'd2*' internal lib go.mod go.sum LICENSE.txt THIRD_PARTY_NOTICES.txt \
   ci/build-wasm.sh ci/install-wasm-tools.sh ci/sub .gitmodules .github/workflows/npm-nightly.yml \
-  ':(exclude)d2cli' ':(exclude)d2chaos' ':(glob,exclude)**/*_test.go' ':(glob,exclude)**/testdata/**'
+  ':(exclude)internal/d2cli' ':(exclude)internal/d2chaos' ':(glob,exclude)**/*_test.go' ':(glob,exclude)**/testdata/**'
 echo false
