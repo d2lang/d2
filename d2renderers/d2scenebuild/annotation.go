@@ -71,9 +71,7 @@ func (b *builder) buildAnnotations() ([]*d2scene.Node, error) {
 		if caption == nil {
 			continue
 		}
-		board := *b.diagram
-		board.Root.Annotation = caption
-		box := board.CaptionBox(inkTL, inkBR)
+		box := caption.CaptionBox(inkTL, inkBR)
 		if box == nil || caption.CaptionOpacity() <= 0 {
 			continue
 		}
