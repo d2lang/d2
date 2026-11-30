@@ -12,7 +12,7 @@ import (
 )
 
 func TestCLIThemeNames(t *testing.T) {
-	const source = "vars: {d2-config: {theme-id: 6; dark-theme-id: 201}}\na -> b"
+	const source = "vars: {d2-config: {theme: 6; dark-theme: 201}}\na -> b"
 	want, err := imageCLI(t, t.TempDir(), source, "--theme=300", "--dark-theme=200", "-")
 	if err != nil {
 		t.Fatal(err)

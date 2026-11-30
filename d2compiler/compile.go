@@ -2328,13 +2328,19 @@ func compileConfig(ir *d2ir.Map) (*d2target.Config, error) {
 		config.ForceAppendix = &val
 	}
 
-	f = configMap.GetField(d2ast.FlatUnquotedString("theme-id"))
+	f = d2ir.LatestPrimary(
+		configMap.GetField(d2ast.FlatUnquotedString("theme")),
+		configMap.GetField(d2ast.FlatUnquotedString("theme-id")),
+	)
 	if f != nil {
 		theme, _ := d2themescatalog.Resolve(f.Primary().Value.ScalarString())
 		config.ThemeID = go2.Pointer(theme.ID)
 	}
 
-	f = configMap.GetField(d2ast.FlatUnquotedString("dark-theme-id"))
+	f = d2ir.LatestPrimary(
+		configMap.GetField(d2ast.FlatUnquotedString("dark-theme")),
+		configMap.GetField(d2ast.FlatUnquotedString("dark-theme-id")),
+	)
 	if f != nil {
 		theme, _ := d2themescatalog.Resolve(f.Primary().Value.ScalarString())
 		config.DarkThemeID = go2.Pointer(theme.ID)

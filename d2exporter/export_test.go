@@ -308,7 +308,7 @@ func TestHashID(t *testing.T) {
 	aString := `
 vars: {
   d2-config: {
-    theme-id: 3
+    theme: 3
   }
 }
 a -> b
@@ -317,7 +317,7 @@ a -> b
 	bString := `
 vars: {
   d2-config: {
-    theme-id: 4
+    theme: 4
   }
 }
 a -> b

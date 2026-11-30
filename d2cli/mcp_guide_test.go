@@ -60,7 +60,7 @@ func TestMCPGuideReferenceCompleteness(t *testing.T) {
 		}
 	}
 	scalarValues := map[string]string{
-		"layout-engine": "tala", "theme-id": "0", "dark-theme-id": "200", "sketch": "true",
+		"layout-engine": "tala", "theme": "0", "dark-theme": "200", "sketch": "true",
 		"pad": "10", "center": "true", "scale": "1.2", "animate-interval": "100",
 		"animate-duration": "2", "animate-progress": "true", "animate-progress-color": "red",
 		"force-appendix": "true",

@@ -48,6 +48,24 @@ func (o fieldOrder) path(buf []uint64) []uint64 {
 	return buf
 }
 
+// LatestPrimary returns whichever of a and b has the later primary value
+// assignment. If only one has a primary value, that field is returned.
+func LatestPrimary(a, b *Field) *Field {
+	switch {
+	case a == nil || a.Primary_ == nil:
+		if b != nil && b.Primary_ != nil {
+			return b
+		}
+		return nil
+	case b == nil || b.Primary_ == nil:
+		return a
+	case a.Primary_.order.before(b.Primary_.order):
+		return b
+	default:
+		return a
+	}
+}
+
 // Lazy globs run again when new fields appear. Their assignments still occur
 // at the rule, even when the compiler materializes a field after a spread.
 func (c *compiler) assignmentOrder() fieldOrder {
