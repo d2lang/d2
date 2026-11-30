@@ -371,11 +371,21 @@ func (c *compiler) compileLegend(g *d2graph.Graph, m *d2ir.Map) {
 
 	legendGraph := d2graph.NewGraph()
 
+	before := c.errorCount
 	c.compileMap(legendGraph.Root, legendField.Map())
 	if c.stopped() {
 		return
 	}
 	c.setDefaultShapes(legendGraph)
+	if c.stopped() {
+		return
+	}
+	if c.errorCount == before {
+		c.validateKeys(legendGraph.Root, legendField.Map())
+	}
+	if c.stopped() {
+		return
+	}
 
 	objects := make([]*d2graph.Object, 0)
 	for _, obj := range legendGraph.Objects {
@@ -554,6 +564,7 @@ type compiler struct {
 	sequenceClassValues d2ir.SequenceShapeCache
 	sequenceRefScopes   map[d2ir.Reference][]d2ast.String
 	err                 *d2parser.ParseError
+	errorCount          int
 	warn                func(d2ast.Error)
 	authored            map[*d2ast.Key]*d2ir.Map
 	warningBoards       map[*d2graph.Graph]*d2ir.Map
@@ -599,6 +610,7 @@ func fieldErrorNode(f *d2ir.Field) d2ast.Node {
 }
 
 func (c *compiler) errorf(n d2ast.Node, f string, v ...interface{}) {
+	c.errorCount++
 	err := d2parser.Errorf(n, f, v...).(d2ast.Error)
 	if c.err.ErrorsLookup == nil {
 		c.err.ErrorsLookup = make(map[d2ast.Error]struct{})

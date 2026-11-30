@@ -12,15 +12,24 @@ import (
 )
 
 func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f *d2ir.Field) {
+	hasPrimary := false
 	if f.Primary() != nil {
-		icon, err := url.Parse(f.Primary().Value.ScalarString())
-		if err != nil {
-			c.errorf(f.Primary().Value, "bad icon url %#v: %s", f.Primary().Value.ScalarString(), err)
-			return
-		}
-		attrs.Icon = icon
-		if edge != nil {
-			edge.IconShape = nil
+		if _, ok := f.Primary().Value.(*d2ast.Null); ok {
+			attrs.Icon = nil
+			if edge != nil {
+				edge.IconShape = nil
+			}
+		} else {
+			icon, err := url.Parse(f.Primary().Value.ScalarString())
+			if err != nil {
+				c.errorf(f.Primary().Value, "bad icon url %#v: %s", f.Primary().Value.ScalarString(), err)
+				return
+			}
+			attrs.Icon = icon
+			hasPrimary = true
+			if edge != nil {
+				edge.IconShape = nil
+			}
 		}
 	}
 	m := f.Map()
@@ -45,7 +54,13 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 				c.errorf(fieldErrorNode(child), "icon.shape is only supported on connections")
 				continue
 			}
-			if f.Primary() != nil {
+			if child.Primary() != nil && child.Composite == nil {
+				if _, ok := child.Primary().Value.(*d2ast.Null); ok {
+					edge.IconShape = nil
+					continue
+				}
+			}
+			if hasPrimary {
 				c.errorf(fieldErrorNode(child), "connection icon cannot specify both an image URL and a shape")
 				continue
 			}
@@ -65,7 +80,7 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 				continue
 			}
 			imageStyle := &attrs.IconStyle
-			if f.Primary() == nil && attrs.Shape.Value != d2target.ShapeImage {
+			if !hasPrimary && attrs.Shape.Value != d2target.ShapeImage {
 				// Ordinary icon styles belong to the field with the URL. Image
 				// shapes can source their artwork independently via shape.src.
 				imageStyle = &d2graph.Style{}
