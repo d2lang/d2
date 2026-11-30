@@ -81,9 +81,8 @@ jobs:
           sudo cp "$RUNNER_TEMP/binaryen-${BINARYEN_VERSION}"/bin/* /usr/local/bin/
           wasm-opt --version
 
-      - name: Build, test, and pack both package identities
+      - name: Build, test, and pack @d2lang/d2
         env:
-          NPM_PACKAGE_TARGET: both
           NPM_PACK_DIR: ${{ runner.temp }}/npm-packages
           NPM_PUBLISH_MODE: pack
           NPM_VERSION: ${{ inputs.version }}
@@ -94,7 +93,7 @@ jobs:
           bun run test:all
           git diff --exit-code
 
-      - name: Upload immutable package tarballs
+      - name: Upload immutable package tarball
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-packages
@@ -103,7 +102,7 @@ jobs:
           compression-level: 0
 
   stage:
-    name: stage-${{ matrix.package }}
+    name: stage-d2lang
     needs: pack
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -111,12 +110,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    strategy:
-      fail-fast: false
-      matrix:
-        package:
-          - d2lang
-          - terrastruct
     steps:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -129,27 +122,18 @@ jobs:
           npm install --global npm@12.2.3
           npm --version
 
-      - name: Download immutable package tarballs
+      - name: Download immutable package tarball
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: npm-packages
           path: ${{ runner.temp }}/npm-packages
 
-      - name: Verify and stage package for review
-        env:
-          PACKAGE_KEY: ${{ matrix.package }}
+      - name: Verify and stage @d2lang/d2 for review
         run: |
           set -euo pipefail
 
           manifest="$RUNNER_TEMP/npm-packages/manifest.json"
-          case "$PACKAGE_KEY" in
-            d2lang) package_name=@d2lang/d2 ;;
-            terrastruct) package_name=@terrastruct/d2 ;;
-            *)
-              echo "unexpected package key: $PACKAGE_KEY" >&2
-              exit 1
-              ;;
-          esac
+          package_name=@d2lang/d2
 
           metadata=$(node - "$manifest" "$package_name" <<'NODE'
           const fs = require('fs');
