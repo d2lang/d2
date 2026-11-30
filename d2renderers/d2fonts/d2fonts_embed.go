@@ -59,7 +59,7 @@ func registerBundledFonts(readTTF func(filename, woff string) ([]byte, error)) {
 		fontEncodings.Set(alias, fontEncodings.Get(source))
 	}
 	registerAppendixFaces()
-	if err := registerBundledfontFaces(); err != nil {
+	if err := registerBundledFontFaces(); err != nil {
 		panic(err)
 	}
 }

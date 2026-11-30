@@ -14,7 +14,7 @@ import (
 	"github.com/d2lang/d2/internal/d2renderers/fontface"
 )
 
-func TestBundledfontFacesAreRegisteredCloneSources(t *testing.T) {
+func TestBundledFontFacesAreRegisteredCloneSources(t *testing.T) {
 	for _, spec := range bundledFaceSpecs {
 		spec := spec
 		t.Run(string(spec.font.Family)+"/"+string(spec.font.Style), func(t *testing.T) {
@@ -23,7 +23,7 @@ func TestBundledfontFacesAreRegisteredCloneSources(t *testing.T) {
 				t.Fatal("bundled face is unavailable")
 			}
 			if _, privateBacking := fontface.RegisteredBundledFaceBackingDigest(data); privateBacking {
-				t.Fatal("public fontFaces entry aliases the private parser-registry backing")
+				t.Fatal("fontFaces entry aliases the private parser-registry backing")
 			}
 			source, matched, err := fontface.RegisteredBundledFace(data, 0)
 			if err != nil || !matched || source == nil {
