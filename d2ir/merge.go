@@ -1,6 +1,10 @@
 package d2ir
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/d2lang/d2/d2ast"
+)
 
 func structureCounts(m *Map) (fields, edges int) {
 	if m == nil {
@@ -114,12 +118,57 @@ func mergeMap(m, overlay *Map, indexed bool, site *spreadSite, at int) {
 	if overlay.edgePropertyRules != nil {
 		m.mergeEdgeRules(overlay.edgePropertyRules, site)
 	}
+	if len(overlay.clearedFields) > 0 && (isShapeOptionMap(m) || IsVar(m)) {
+		shapeMap := isShapeOptionMap(m)
+		reordered := false
+		for key, order := range overlay.clearedFields {
+			placed := site.place(order)
+			var bf *Field
+			name := d2ast.FlatUnquotedString(key)
+			if indexed {
+				bf = m.getFieldIndexed(name)
+			} else {
+				bf = m.getFieldLinear(false, name)
+			}
+			if bf != nil {
+				if !shapeMap {
+					continue
+				}
+				if site == nil {
+					m.deleteField(bf)
+					m.recordClearedFieldOrder(key, placed)
+				} else if bf.retainAfter(placed) {
+					reordered = true
+				} else {
+					m.deleteField(bf)
+					m.recordClearedFieldOrder(key, placed)
+				}
+			} else {
+				m.recordClearedFieldOrder(key, placed)
+			}
+		}
+		if reordered {
+			m.sortFieldsByDeclaration()
+		}
+	}
 	var spread map[*Field]bool
 	var insert []*Field
 	if site != nil {
 		spread = make(map[*Field]bool, len(overlay.Fields))
 	}
 	for _, of := range overlay.Fields {
+		if key, ok := clearedOptionKey(of.Name); ok && len(m.clearedFields) > 0 {
+			if clearOrder, cleared := m.clearedFields[key]; cleared {
+				if site.allows(clearOrder) {
+					delete(m.clearedFields, key)
+					if len(m.clearedFields) == 0 {
+						m.clearedFields = nil
+					}
+				} else {
+					continue
+				}
+			}
+		}
 		var bf *Field
 		if of.Name != nil { // An unresolved spread placeholder always has its own slot.
 			if indexed {
@@ -132,6 +181,9 @@ func mergeMap(m, overlay *Map, indexed bool, site *spreadSite, at int) {
 			bf = of.Copy(m).(*Field)
 			if site != nil {
 				bf.nestDeclarationOrder(&site.fieldOrder)
+			}
+			if !isShapeOptionField(bf) && !IsVar(bf) && bf.Map() != nil {
+				bf.Map().clearedFields = nil
 			}
 			m.appendField(bf)
 		} else {
@@ -315,6 +367,9 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 				} else {
 					bf.setComposite(of.Composite.Copy(bf).(Composite))
 				}
+				if !isShapeOptionField(bf) && !IsVar(bf) && bf.Map() != nil {
+					bf.Map().clearedFields = nil
+				}
 				bf.compositeOrder = site.place(of.compositeOrder)
 				if _, ok := bf.Composite.(*Array); ok {
 					bf.mapReset = bf.compositeOrder
@@ -378,6 +433,22 @@ func overlayEdge(be, oe *Edge, indexed bool, site *spreadSite) {
 	}
 }
 
+func latestFieldOrder(f *Field) fieldOrder {
+	order := f.declaration
+	if f.Primary_ != nil && order.before(f.Primary_.order) {
+		order = f.Primary_.order
+	}
+	if f.Composite != nil && order.before(f.compositeOrder) {
+		order = f.compositeOrder
+	}
+	for _, ref := range f.References {
+		if order.before(ref.order) {
+			order = ref.order
+		}
+	}
+	return order
+}
+
 // OverlaySequenceActor moves an actor out of a v2 message frame. Its attributes
 // may already have declarations in the diagram or another frame. Unlike a
 // normal overlay, traversal order says nothing about which declaration wins.
@@ -424,7 +495,33 @@ func OverlaySequenceActor(dst *Map, field *Field) {
 	}
 	if old.Map() != nil && field.Map() != nil {
 		for _, child := range field.Map().Fields {
+			if key, ok := clearedOptionKey(child.Name); ok && len(old.Map().clearedFields) > 0 {
+				if clearOrder, cleared := old.Map().clearedFields[key]; cleared {
+					if !clearOrder.before(latestFieldOrder(child)) {
+						continue
+					}
+					delete(old.Map().clearedFields, key)
+					if len(old.Map().clearedFields) == 0 {
+						old.Map().clearedFields = nil
+					}
+				}
+			}
 			OverlaySequenceActor(old.Map(), child)
+		}
+		reordered := false
+		for key, order := range field.Map().clearedFields {
+			existing := old.Map().GetField(d2ast.FlatUnquotedString(key))
+			if existing == nil {
+				old.Map().recordClearedFieldOrder(key, order)
+			} else if existing.retainAfter(order) {
+				reordered = true
+			} else {
+				old.Map().deleteField(existing)
+				old.Map().recordClearedFieldOrder(key, order)
+			}
+		}
+		if reordered {
+			old.Map().sortFieldsByDeclaration()
 		}
 		// Edges from distinct message groups remain distinct, even when both
 		// originated inside declarations for the same actor.

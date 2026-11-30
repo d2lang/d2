@@ -44,6 +44,91 @@ func isShapeOptionField(f *Field) bool {
 	return d2ast.Keyword(parent.Name) == ""
 }
 
+func isShapeOptionMap(m *Map) bool {
+	if m == nil {
+		return false
+	}
+	parent, ok := m.parent.(*Field)
+	return ok && isShapeOptionField(parent)
+}
+
+func clearedOptionKey(name d2ast.String) (string, bool) {
+	if name == nil || !name.IsUnquoted() {
+		return "", false
+	}
+	switch strings.ToLower(name.ScalarString()) {
+	case "src":
+		return "src", true
+	case "fit":
+		return "fit", true
+	case "position":
+		return "position", true
+	default:
+		return "", false
+	}
+}
+
+func (m *Map) recordClearedField(name d2ast.String, order fieldOrder) {
+	if !isShapeOptionMap(m) {
+		return
+	}
+	key, ok := clearedOptionKey(name)
+	if !ok {
+		return
+	}
+	m.recordClearedFieldOrder(key, order)
+}
+
+func (m *Map) recordClearedFieldOrder(key string, order fieldOrder) {
+	if m == nil {
+		return
+	}
+	if m.clearedFields == nil {
+		m.clearedFields = make(map[string]fieldOrder, 1)
+	}
+	if prev, exists := m.clearedFields[key]; !exists || prev.before(order) {
+		m.clearedFields[key] = order
+	}
+}
+
+func (m *Map) clearClearedField(name d2ast.String, order fieldOrder) {
+	if m == nil || len(m.clearedFields) == 0 {
+		return
+	}
+	key, ok := clearedOptionKey(name)
+	if !ok {
+		return
+	}
+	if clearOrder, exists := m.clearedFields[key]; exists && !order.before(clearOrder) {
+		delete(m.clearedFields, key)
+		if len(m.clearedFields) == 0 {
+			m.clearedFields = nil
+		}
+	}
+}
+
+// HasClearedField reports whether the unquoted shape option name was explicitly
+// cleared with null in this map and not subsequently reassigned.
+func (m *Map) HasClearedField(name string) bool {
+	if m == nil || len(m.clearedFields) == 0 {
+		return false
+	}
+	_, ok := m.clearedFields[strings.ToLower(name)]
+	return ok
+}
+
+func (m *Map) hasClearedFieldAfter(name d2ast.String, order fieldOrder) bool {
+	if m == nil || len(m.clearedFields) == 0 {
+		return false
+	}
+	key, ok := clearedOptionKey(name)
+	if !ok {
+		return false
+	}
+	clearOrder, exists := m.clearedFields[key]
+	return exists && order.before(clearOrder)
+}
+
 func sameShapeScalar(a, b d2ast.Scalar) (same, known bool) {
 	if a == nil || b == nil {
 		return false, false
@@ -98,7 +183,7 @@ func (f *Field) resetShapeOptionsBefore(cutoff fieldOrder) {
 		return
 	}
 	m.discardBefore(cutoff)
-	if len(m.Fields)+len(m.Edges) == 0 && f.compositeOrder.before(cutoff) {
+	if len(m.Fields)+len(m.Edges) == 0 && len(m.clearedFields) == 0 && f.compositeOrder.before(cutoff) {
 		f.setComposite(nil)
 	}
 	markStructureCountDelta(ParentMap(f), beforeFields, beforeEdges, f.Map())
@@ -115,7 +200,7 @@ func (f *Field) clearShapeOptions() {
 }
 
 func (m *Map) clearContents() {
-	if m == nil || (len(m.Fields) == 0 && len(m.Edges) == 0) {
+	if m == nil || (len(m.Fields) == 0 && len(m.Edges) == 0 && len(m.clearedFields) == 0) {
 		return
 	}
 	for len(m.Fields) > 0 {
@@ -124,6 +209,7 @@ func (m *Map) clearContents() {
 	for len(m.Edges) > 0 {
 		m.removeEdge(len(m.Edges) - 1)
 	}
+	m.clearedFields = nil
 }
 
 func (c *compiler) resolveShapeScalar(scalar *Scalar, parent *Field, varsStack []*Map) (string, bool) {
@@ -296,17 +382,27 @@ func (f *Field) ShapeOptionsAfterPrimary() *Field {
 			edges = append(edges, e)
 		}
 	}
-	if len(fields) == 0 && len(edges) == 0 && f.compositeOrder.before(cutoff) {
+	var cleared map[string]fieldOrder
+	for key, order := range m.clearedFields {
+		if !order.before(cutoff) {
+			if cleared == nil {
+				cleared = make(map[string]fieldOrder, len(m.clearedFields))
+			}
+			cleared[key] = order
+		}
+	}
+	if len(fields) == 0 && len(edges) == 0 && len(cleared) == 0 && f.compositeOrder.before(cutoff) {
 		return nil
 	}
-	if len(fields) == len(m.Fields) && len(edges) == len(m.Edges) && len(refs) == len(f.References) {
+	if len(fields) == len(m.Fields) && len(edges) == len(m.Edges) && len(cleared) == len(m.clearedFields) && len(refs) == len(f.References) {
 		return f
 	}
 	filtered := *f
 	filtered.Composite = &Map{
-		parent: &filtered,
-		Fields: fields,
-		Edges:  edges,
+		parent:        &filtered,
+		Fields:        fields,
+		Edges:         edges,
+		clearedFields: cleared,
 	}
 	if len(refs) != 0 {
 		filtered.References = refs

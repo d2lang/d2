@@ -106,6 +106,13 @@ func (m *Map) nestDeclarationOrder(site *fieldOrder) {
 	if m == nil {
 		return
 	}
+	if len(m.clearedFields) > 0 {
+		nested := make(map[string]fieldOrder, len(m.clearedFields))
+		for key, order := range m.clearedFields {
+			nested[key] = order.within(site)
+		}
+		m.clearedFields = nested
+	}
 	m.sequenceDeletes = combineSequenceDeletions(nil, m.sequenceDeletes, site)
 	m.edgePropertyRules = m.edgePropertyRules.clone(func(g *globContext) *globContext { return edgeRuleWithin(g, site) })
 	for _, field := range m.Fields {

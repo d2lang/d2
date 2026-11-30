@@ -108,6 +108,7 @@ func (c *compiler) finishSpreadNulls() {
 		if f.retainAfter(order) {
 			reorder[m] = true
 		} else {
+			m.recordClearedField(f.Name, order)
 			m.deleteField(f)
 		}
 	}
