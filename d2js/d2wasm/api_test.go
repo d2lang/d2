@@ -32,6 +32,35 @@ func TestLegacySequenceCompileWarns(t *testing.T) {
 	}
 }
 
+func TestDeprecatedShapeAndConstraintCompileWarns(t *testing.T) {
+	warnings := captureWASMWarnings(t)
+	call := wrapWASMCall(Compile)
+	defer call.Release()
+	input := `{"fs":{"main.d2":"t: {shape: sql_table; id: int {constraint: primary_key}}\nb.shape: stored_data"},"inputPath":"main.d2"}`
+	var response struct {
+		Error *WASMError
+		Data  struct {
+			Diagram d2target.Diagram
+		}
+	}
+	if err := json.Unmarshal([]byte(call.Invoke(input).String()), &response); err != nil || response.Error != nil {
+		t.Fatalf("compile: %v, %v", err, response.Error)
+	}
+	if len(*warnings) != 3 {
+		t.Fatalf("expected 3 deprecation warnings, got %v", *warnings)
+	}
+	byID := make(map[string]d2target.Shape)
+	for _, s := range response.Data.Diagram.Shapes {
+		byID[s.ID] = s
+	}
+	if byID["t"].Type != d2target.ShapeSQLTable || len(byID["t"].Columns) != 1 || len(byID["t"].Columns[0].Constraint) != 1 || byID["t"].Columns[0].Constraint[0] != d2target.SQLConstraintPrimaryKey {
+		t.Fatalf("unexpected compiled sql-table shape: %+v", byID["t"])
+	}
+	if byID["b"].Type != d2target.ShapeStoredData {
+		t.Fatalf("unexpected compiled stored-data shape: %+v", byID["b"])
+	}
+}
+
 func TestValidateReturnsDiagnosticsAsData(t *testing.T) {
 	call := wrapWASMCall(Validate)
 	defer call.Release()

@@ -109,7 +109,7 @@ func TestOrdinaryDottedShapeOptionPosition(t *testing.T) {
 
 func TestSequenceStructuredParticipantInFrame(t *testing.T) {
 	t.Parallel()
-	for _, shape := range []string{"class", "sql_table"} {
+	for _, shape := range []string{"class", "sql-table"} {
 		actor := "db: {shape: " + shape + "; id: int}"
 		for _, src := range []string{
 			actor + "\nf: {shape: edge-group; app -> db.id; db.id -> app}",
@@ -121,7 +121,7 @@ func TestSequenceStructuredParticipantInFrame(t *testing.T) {
 			require.Empty(t, db.ChildrenArray)
 			require.Same(t, db, g.Edges[0].Dst)
 			require.Same(t, db, g.Edges[1].Src)
-			if shape == "sql_table" {
+			if shape == "sql-table" {
 				require.NotNil(t, g.Edges[0].DstTableColumnIndex)
 				require.Equal(t, 0, *g.Edges[0].DstTableColumnIndex)
 				require.NotNil(t, g.Edges[1].SrcTableColumnIndex)

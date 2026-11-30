@@ -131,7 +131,7 @@ func TestValidateSerializedSQLPrimaryKey(t *testing.T) {
 	s := BaseShape()
 	s.ID, s.Type, s.Width, s.Height = "tracks", ShapeSQLTable, 160, 120
 	s.Columns = []SQLColumn{
-		{Name: Text{Label: "tenant_id"}, Constraint: []string{"foreign_key"}},
+		{Name: Text{Label: "tenant_id"}, Constraint: []string{"foreign-key"}},
 		{Name: Text{Label: "track_id"}, Constraint: []string{"unique"}},
 		{Name: Text{Label: "artist_id"}},
 	}
@@ -148,9 +148,14 @@ func TestValidateSerializedSQLPrimaryKey(t *testing.T) {
 	if err := ValidateRenderTarget(&target); err != nil {
 		t.Fatal(err)
 	}
-	target.Shapes[0].Columns[2].Constraint = []string{"primary_key"}
-	if err := ValidateRenderTarget(&target); err == nil || !strings.Contains(err.Error(), "cannot be used with a primary_key column constraint") {
+	target.Shapes[0].Columns[2].Constraint = []string{"primary-key"}
+	if err := ValidateRenderTarget(&target); err == nil || !strings.Contains(err.Error(), "cannot be used with a primary-key column constraint") {
 		t.Fatalf("legacy primary key next to composite key: %v", err)
+	}
+	// Diagrams serialized before D2 named the constraint primary-key.
+	target.Shapes[0].Columns[2].Constraint = []string{"primary_key"}
+	if err := ValidateRenderTarget(&target); err == nil || !strings.Contains(err.Error(), "cannot be used with a primary-key column constraint") {
+		t.Fatalf("serialized primary_key next to composite key: %v", err)
 	}
 	target.Shapes[0].PrimaryKey = nil
 	if err := ValidateRenderTarget(&target); err != nil {

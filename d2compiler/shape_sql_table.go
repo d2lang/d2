@@ -1,12 +1,12 @@
 package d2compiler
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2ir"
+	"github.com/d2lang/d2/d2target"
 )
 
 func (c *compiler) compileSQLTableShapeOptions(obj *d2graph.Object, fields []*d2ir.Field) {
@@ -14,7 +14,7 @@ func (c *compiler) compileSQLTableShapeOptions(obj *d2graph.Object, fields []*d2
 	for _, shape := range fields {
 		options := shape.Map()
 		if len(options.Edges) > 0 {
-			c.errorf(options.Edges[0].LastRef().AST(), "sql_table shape options cannot contain connections")
+			c.errorf(options.Edges[0].LastRef().AST(), "sql-table shape options cannot contain connections")
 			continue
 		}
 		for _, option := range options.Fields {
@@ -24,7 +24,7 @@ func (c *compiler) compileSQLTableShapeOptions(obj *d2graph.Object, fields []*d2
 			if option.Name.IsUnquoted() && strings.EqualFold(option.Name.ScalarString(), "primary-key") {
 				key = option
 			} else {
-				c.errorf(fieldErrorNode(option), "unknown sql_table shape option %q", option.Name.ScalarString())
+				c.errorf(fieldErrorNode(option), "unknown sql-table shape option %q", option.Name.ScalarString())
 			}
 		}
 	}
@@ -47,8 +47,8 @@ func (c *compiler) compileSQLTableShapeOptions(obj *d2graph.Object, fields []*d2
 		if c.stopped() {
 			return
 		}
-		if slices.Contains(column.Constraint, "primary_key") {
-			c.errorf(fieldErrorNode(key), "shape.primary-key cannot be used with a primary_key constraint on column %q", column.Name.Label)
+		if column.HasConstraint(d2target.SQLConstraintPrimaryKey) {
+			c.errorf(fieldErrorNode(key), "shape.primary-key cannot be used with a primary-key constraint on column %q", column.Name.Label)
 			return
 		}
 		columns[strings.ToLower(column.Name.Label)] = index

@@ -81,7 +81,7 @@ topic: "order-events" {shape: queue}
 user: "Customer" {shape: person}
 stripe: "Stripe" {shape: cloud}
 gateway: "API gateway" {shape: hexagon}
-bucket: "Invoices bucket" {shape: stored_data}
+bucket: "Invoices bucket" {shape: stored-data}
 decision: "In stock?" {shape: diamond}
 ```
 
@@ -268,14 +268,14 @@ api.handle -> client: "201 Created"
 
 ```d2
 orders: {
-  shape: sql_table
-  id: int {constraint: primary_key}
-  customer_id: int {constraint: foreign_key}
+  shape: sql-table
+  id: int {constraint: primary-key}
+  customer_id: int {constraint: foreign-key}
   total: decimal
 }
 customers: {
-  shape: sql_table
-  id: int {constraint: primary_key}
+  shape: sql-table
+  id: int {constraint: primary-key}
   email: varchar
 }
 orders.customer_id -> customers.id

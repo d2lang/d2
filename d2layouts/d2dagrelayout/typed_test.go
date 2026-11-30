@@ -40,8 +40,8 @@ func randomDagreSource(r *rand.Rand) string {
 	}
 	shapes := []string{
 		"", "", "", "oval", "circle", "cylinder", "diamond", "hexagon", "cloud", "person", "queue",
-		"page", "package", "step", "callout", "stored_data", "document", "parallelogram", "c4-person",
-		"sql_table", "class", "text", "square",
+		"page", "package", "step", "callout", "stored-data", "document", "parallelogram", "c4-person",
+		"sql-table", "class", "text", "square",
 	}
 	var b strings.Builder
 	if r.Intn(2) == 0 {

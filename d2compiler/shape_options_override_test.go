@@ -458,7 +458,7 @@ func TestShapeOverrideInvalidCompositesStillError(t *testing.T) {
 		{
 			name: "class override to sql_table with wrong option",
 			src:  "classes.poster: { shape: image { src: ./a.png } }\nbox: { class: poster; shape: sql_table { fit: cover }; x: int; y: int }",
-			want: `unknown sql_table shape option "fit"`,
+			want: `unknown sql-table shape option "fit"`,
 		},
 		{
 			name: "class override to array composite",

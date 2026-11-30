@@ -175,35 +175,79 @@ func (c SQLColumn) Texts(fontSize int) []*MText {
 			FontSize: fontSize,
 			IsBold:   false,
 			IsItalic: false,
-			Shape:    "sql_table",
+			Shape:    ShapeSQLTable,
 		},
 		{
 			Text:     c.Type.Label,
 			FontSize: fontSize,
 			IsBold:   false,
 			IsItalic: false,
-			Shape:    "sql_table",
+			Shape:    ShapeSQLTable,
 		},
 		{
 			Text:     c.ConstraintAbbr(),
 			FontSize: fontSize,
 			IsBold:   false,
 			IsItalic: false,
-			Shape:    "sql_table",
+			Shape:    ShapeSQLTable,
 		},
 	}
+}
+
+// SQL column constraints that render as abbreviations. Other constraints
+// render as written.
+const (
+	SQLConstraintPrimaryKey = "primary-key"
+	SQLConstraintForeignKey = "foreign-key"
+	SQLConstraintUnique     = "unique"
+)
+
+// deprecatedSQLConstraints maps the underscore spellings of constraints to
+// their hyphenated names.
+var deprecatedSQLConstraints = map[string]string{
+	"primary_key": SQLConstraintPrimaryKey,
+	"foreign_key": SQLConstraintForeignKey,
+}
+
+// CanonicalSQLConstraint returns the name D2 uses for the constraint spelled
+// s, folding deprecated underscore spellings. Constraints are free text, so
+// any other value, including other capitalizations, is returned as written.
+func CanonicalSQLConstraint(s string) string {
+	if canonical, ok := deprecatedSQLConstraints[s]; ok {
+		return canonical
+	}
+	return s
+}
+
+// DeprecatedSQLConstraint reports the hyphenated name of a deprecated
+// underscore spelling of a constraint, such as "primary-key" for
+// "primary_key".
+func DeprecatedSQLConstraint(s string) (canonical string, ok bool) {
+	canonical, ok = deprecatedSQLConstraints[s]
+	return canonical, ok
+}
+
+// HasConstraint reports whether the column has the constraint, accepting
+// deprecated spellings in diagrams serialized by earlier versions.
+func (c SQLColumn) HasConstraint(constraint string) bool {
+	for _, have := range c.Constraint {
+		if CanonicalSQLConstraint(have) == constraint {
+			return true
+		}
+	}
+	return false
 }
 
 func (c SQLColumn) ConstraintAbbr() string {
 	constraints := make([]string, len(c.Constraint))
 
 	for i, constraint := range c.Constraint {
-		switch constraint {
-		case "primary_key":
+		switch CanonicalSQLConstraint(constraint) {
+		case SQLConstraintPrimaryKey:
 			constraint = "PK"
-		case "foreign_key":
+		case SQLConstraintForeignKey:
 			constraint = "FK"
-		case "unique":
+		case SQLConstraintUnique:
 			constraint = "UNQ"
 		}
 

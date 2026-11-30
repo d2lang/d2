@@ -543,8 +543,8 @@
                 "range": "TestCompile/patterns/table-class-exception.d2,10:9:64-10:18:73",
                 "value": [
                   {
-                    "string": "sql_table",
-                    "raw_string": "sql_table"
+                    "string": "sql-table",
+                    "raw_string": "sql-table"
                   }
                 ]
               }
@@ -602,8 +602,8 @@
                         "range": "TestCompile/patterns/table-class-exception.d2,10:9:64-10:18:73",
                         "value": [
                           {
-                            "string": "sql_table",
-                            "raw_string": "sql_table"
+                            "string": "sql-table",
+                            "raw_string": "sql-table"
                           }
                         ]
                       }
@@ -999,8 +999,8 @@
                             "range": "TestCompile/patterns/table-class-exception.d2,10:9:64-10:18:73",
                             "value": [
                               {
-                                "string": "sql_table",
-                                "raw_string": "sql_table"
+                                "string": "sql-table",
+                                "raw_string": "sql-table"
                               }
                             ]
                           }

@@ -39,7 +39,7 @@ vars: {
 network: {
   cell tower: {
     satellites: {
-      shape: stored_data
+      shape: stored-data
       style.multiple: true
     }
 

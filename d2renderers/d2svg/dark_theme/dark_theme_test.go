@@ -219,7 +219,7 @@ queue: {shape: "queue"}
 package: {shape: "package"}
 step: {shape: "step"}
 callout: {shape: "callout"}
-stored_data: {shape: "stored_data"}
+stored_data: {shape: "stored-data"}
 person: {shape: "person"}
 diamond: {shape: "diamond"}
 oval: {shape: "oval"}
@@ -238,7 +238,7 @@ hexagon -> cloud
 		{
 			name: "sql_tables",
 			script: `users: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	name: string
 	email: string
@@ -247,7 +247,7 @@ hexagon -> cloud
 }
 
 products: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	price: decimal
 	sku: string
@@ -255,17 +255,17 @@ products: {
 }
 
 orders: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	user_id: int
 	product_id: int
 }
 
 shipments: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	order_id: int
-	tracking_number: string {constraint: primary_key}
+	tracking_number: string {constraint: primary-key}
 	status: string
 }
 
@@ -346,7 +346,7 @@ x -> a: {
   style.opacity: 0.4
 }
 users: {
-	shape: sql_table
+	shape: sql-table
 	last_login: datetime
 	style.opacity: 0.4
 }

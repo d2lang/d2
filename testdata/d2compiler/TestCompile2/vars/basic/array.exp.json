@@ -134,8 +134,8 @@
                           "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/array.d2,5:9:60-5:18:69",
                           "value": [
                             {
-                              "string": "sql_table",
-                              "raw_string": "sql_table"
+                              "string": "sql-table",
+                              "raw_string": "sql-table"
                             }
                           ]
                         }
@@ -334,7 +334,7 @@
           "iconStyle": {},
           "near_key": null,
           "shape": {
-            "value": "sql_table"
+            "value": "sql-table"
           },
           "direction": {
             "value": ""

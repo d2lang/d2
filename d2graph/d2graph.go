@@ -1363,7 +1363,7 @@ func (obj *Object) GetDefaultSize(mtexts []*d2target.MText, ruler *textmeasure.R
 
 			nameDims := GetTextDimensions(mtexts, ruler, ctexts[0], fontFamily)
 			if nameDims == nil {
-				return nil, fmt.Errorf("dimensions for sql_table name %#v not found", ctexts[0].Text)
+				return nil, fmt.Errorf("dimensions for sql-table name %#v not found", ctexts[0].Text)
 			}
 			c.Name.LabelWidth = nameDims.Width
 			c.Name.LabelHeight = nameDims.Height
@@ -1371,7 +1371,7 @@ func (obj *Object) GetDefaultSize(mtexts []*d2target.MText, ruler *textmeasure.R
 
 			typeDims := GetTextDimensions(mtexts, ruler, ctexts[1], fontFamily)
 			if typeDims == nil {
-				return nil, fmt.Errorf("dimensions for sql_table type %#v not found", ctexts[1].Text)
+				return nil, fmt.Errorf("dimensions for sql-table type %#v not found", ctexts[1].Text)
 			}
 			c.Type.LabelWidth = typeDims.Width
 			c.Type.LabelHeight = typeDims.Height
@@ -1380,7 +1380,7 @@ func (obj *Object) GetDefaultSize(mtexts []*d2target.MText, ruler *textmeasure.R
 			if len(c.Constraint) > 0 || constraint != "" {
 				constraintDims := GetTextDimensions(mtexts, ruler, ctexts[2], fontFamily)
 				if constraintDims == nil {
-					return nil, fmt.Errorf("dimensions for sql_table constraint %#v not found", ctexts[2].Text)
+					return nil, fmt.Errorf("dimensions for sql-table constraint %#v not found", ctexts[2].Text)
 				}
 				maxConstraintWidth = go2.Max(maxConstraintWidth, constraintDims.Width)
 				if span > 1 {

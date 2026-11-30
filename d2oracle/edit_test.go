@@ -1986,7 +1986,7 @@ He has not acquired a fortune; the fortune has acquired him.`),
 				name: "oneline_constraint",
 
 				text: `My Table: {
-					shape: sql_table
+					shape: sql-table
 					column: int
 				}
 				`,
@@ -1994,7 +1994,7 @@ He has not acquired a fortune; the fortune has acquired him.`),
 				value: utils.Pointer("PK"),
 
 				exp: `My Table: {
-					shape: sql_table
+					shape: sql-table
 					column: int {constraint: PK}
 				}
 				`,
@@ -5769,7 +5769,7 @@ z
 		{
 			name: "include_descendants_sql",
 			text: `x: {
-  shape: sql_table
+  shape: sql-table
 	a: b
 }
 z
@@ -5780,7 +5780,7 @@ z
 
 			exp: `z: {
   x: {
-    shape: sql_table
+    shape: sql-table
     a: b
   }
 }
@@ -6316,11 +6316,11 @@ y
 			name: "table_refs",
 
 			text: `a: {
-  shape: sql_table
+  shape: sql-table
   b
 }
 c: {
-  shape: sql_table
+  shape: sql-table
   d
 }
 
@@ -6330,7 +6330,7 @@ a.b -> c.d
 			key: `a`,
 
 			exp: `c: {
-  shape: sql_table
+  shape: sql-table
   d
 }
 c.d
@@ -7692,13 +7692,13 @@ a -> b
 
 			text: `cloud: {
   disks: {
-    shape: sql_table
-    id: int {constraint: primary_key}
+    shape: sql-table
+    id: int {constraint: primary-key}
   }
   blocks: {
-    shape: sql_table
-    id: int {constraint: primary_key}
-    disk: int {constraint: foreign_key}
+    shape: sql-table
+    id: int {constraint: primary-key}
+    disk: int {constraint: foreign-key}
     blob: blob
   }
   blocks.disk -> disks.id
@@ -7710,8 +7710,8 @@ a -> b
 
 			exp: `cloud: {
   disks: {
-    shape: sql_table
-    id: int {constraint: primary_key}
+    shape: sql-table
+    id: int {constraint: primary-key}
   }
   disks.id
 
@@ -9208,7 +9208,7 @@ b: {
 			name: "include_descendants_sql_table",
 
 			text: `x: {
-  shape: sql_table
+  shape: sql-table
   a: b
 }
 z

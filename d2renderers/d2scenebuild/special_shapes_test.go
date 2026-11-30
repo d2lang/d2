@@ -87,8 +87,8 @@ func TestBuildSQLTableExactColumnsAndSeparators(t *testing.T) {
 	shape.Text.Italic = true
 	shape.BorderRadius = 10
 	shape.Columns = []d2target.SQLColumn{
-		{Name: d2target.Text{Label: "id", LabelWidth: 20}, Type: d2target.Text{Label: "uuid", LabelWidth: 35}, Constraint: []string{"primary_key"}},
-		{Name: d2target.Text{Label: "owner_id", LabelWidth: 45}, Type: d2target.Text{Label: "uuid", LabelWidth: 35}, Constraint: []string{"foreign_key", "unique"}},
+		{Name: d2target.Text{Label: "id", LabelWidth: 20}, Type: d2target.Text{Label: "uuid", LabelWidth: 35}, Constraint: []string{"primary-key"}},
+		{Name: d2target.Text{Label: "owner_id", LabelWidth: 45}, Type: d2target.Text{Label: "uuid", LabelWidth: 35}, Constraint: []string{"foreign-key", "unique"}},
 	}
 	document := buildStructuredDocument(t, shape)
 	node := findSceneNode(t, document.Root, shape.ID)

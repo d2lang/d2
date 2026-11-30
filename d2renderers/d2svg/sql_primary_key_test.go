@@ -33,7 +33,7 @@ func TestRenderCompositePrimaryKey(t *testing.T) {
 		}
 	}
 	s.PrimaryKey = []int{2, 0}
-	s.Columns[0].Constraint = []string{"foreign_key"}
+	s.Columns[0].Constraint = []string{"foreign-key"}
 	out, err := d2svg.Render(d, nil)
 	if err != nil {
 		t.Fatal(err)

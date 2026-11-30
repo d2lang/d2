@@ -92,7 +92,7 @@ func sqlPrimaryKey(table *d2ir.Map) (_ *d2ir.Field, inherited bool) {
 	optionKey := d2ast.FlatUnquotedString("primary-key")
 	shape := table.GetField(shapeKey)
 	if shape != nil && shape.Primary() != nil {
-		if !strings.EqualFold(shape.Primary().Value.ScalarString(), d2target.ShapeSQLTable) {
+		if d2target.CanonicalShape(shape.Primary().Value.ScalarString()) != d2target.ShapeSQLTable {
 			return nil, false
 		}
 		if options := shape.Map(); options != nil {
@@ -139,7 +139,7 @@ func sqlPrimaryKey(table *d2ir.Map) (_ *d2ir.Field, inherited bool) {
 	if shape != nil && shape.Primary() != nil {
 		shapeType = shape.Primary().Value.ScalarString()
 	}
-	if !strings.EqualFold(shapeType, d2target.ShapeSQLTable) {
+	if d2target.CanonicalShape(shapeType) != d2target.ShapeSQLTable {
 		return nil, false
 	}
 	if shape != nil && shape.Map() != nil {

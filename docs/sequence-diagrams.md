@@ -139,7 +139,7 @@ An actor's descendants have an explicit role:
 | `shape: actor` | Repeat of the containing actor |
 | Another ordinary shape | Event on the actor's timeline |
 
-Actors with `shape: class` or `shape: sql_table` retain their ordinary member or
+Actors with `shape: class` or `shape: sql-table` retain their ordinary member or
 column syntax. Give a child an explicit shape to create a timeline item instead.
 
 Spans can nest, such as `api.request.query`. A span's identifier is hidden by

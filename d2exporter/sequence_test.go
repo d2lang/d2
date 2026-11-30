@@ -137,7 +137,7 @@ flow.a -> outside: External
 
 func TestCompactSequenceStructuredHeaderFaces(t *testing.T) {
 	d, err := compile(t.Context(), `shape: sequence-diagram
-db: Records {shape: sql_table; style: {italic: true; font-size: 21}; id: int}
+db: Records {shape: sql-table; style: {italic: true; font-size: 21}; id: int}
 event: Event {shape: class; style: {bold: true; font-size: 20}; id: int}
 db -> event
 cut: {shape: sequence-diagram-checkpoint}

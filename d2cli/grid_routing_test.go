@@ -47,8 +47,8 @@ func TestGridEdgeRouting(t *testing.T) {
 				}
 			})
 			t.Run("SQL row ports", func(t *testing.T) {
-				const users = "users: {shape: sql_table; id: int; email: text; name: text}"
-				const orders = "orders: {shape: sql_table; id: int; total: int; user_id: int}"
+				const users = "users: {shape: sql-table; id: int; email: text; name: text}"
+				const orders = "orders: {shape: sql-table; id: int; total: int; user_id: int}"
 				for _, source := range []string{
 					"grid-rows: 1\n" + users + "\n" + orders + "\nusers.id -> orders.user_id",
 					"grid-rows: 1\na: {grid-rows: 1; grid-gap: 0; " + users + "}\nb: {grid-rows: 1; grid-gap: 0; " + orders + "}\na.users.id -> b.orders.user_id",
@@ -62,7 +62,7 @@ func TestGridEdgeRouting(t *testing.T) {
 				}
 			})
 			t.Run("SQL row to circle", func(t *testing.T) {
-				const source = "grid-rows: 1\na: {shape: sql_table; id: int; email: text; name: text}\nb: {shape: circle; width: 144; height: 144}\na.id -> b"
+				const source = "grid-rows: 1\na: {shape: sql-table; id: int; email: text; name: text}\nb: {shape: circle; width: 144; height: 144}\na.id -> b"
 				e := compileGridRoutes(t, engine, source).Edges[0]
 				first, last := e.Route[0], e.Route[len(e.Route)-1]
 				if want := e.Src.TopLeft.Y + 1.5*e.Src.Height/4; math.Abs(first.Y-want) > 1 {
@@ -74,7 +74,7 @@ func TestGridEdgeRouting(t *testing.T) {
 				}
 			})
 			t.Run("reciprocal SQL ports", func(t *testing.T) {
-				const source = "grid-rows: 1\na: {shape: sql_table; id: int; more: int}\nb: {shape: sql_table; more: int; fk: int}\na.id -> b.fk\nb.fk -> a.id"
+				const source = "grid-rows: 1\na: {shape: sql-table; id: int; more: int}\nb: {shape: sql-table; more: int; fk: int}\na.id -> b.fk\nb.fk -> a.id"
 				g := compileGridRoutes(t, engine, source)
 				a, b := g.Edges[0], g.Edges[1]
 				wantA, wantB := a.Src.TopLeft.Y+a.Src.Height/2, a.Dst.TopLeft.Y+2.5*a.Dst.Height/3
@@ -318,8 +318,8 @@ func TestGridParallelCaptionsRemainDistinct(t *testing.T) {
 			"grid-columns: 1\ngrid-gap: 0\na -> b: start request\nb -> a: receive response",
 			"grid-rows: 1\na -> b: start\nb -> a: done\na -> b: again\nb -> a: stops",
 			`grid-rows: 1
-a: {shape: sql_table; id: int; more: int}
-b: {shape: sql_table; more: int; fk: int}
+a: {shape: sql-table; id: int; more: int}
+b: {shape: sql-table; more: int; fk: int}
 a.id -> b.fk: start
 b.fk -> a.id: done
 a.id -> b.fk: retry

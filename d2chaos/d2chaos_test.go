@@ -160,7 +160,7 @@ func testPinned(t *testing.T, outDir string) {
 		},
 		{
 			name: "table edge order",
-			text: "B: {shape: sql_table}\n B.C -- D\n B.C -- D\n D -- B.C\n B -- D\n A -- D",
+			text: "B: {shape: sql-table}\n B.C -- D\n B.C -- D\n D -- B.C\n B -- D\n A -- D",
 		},
 		{
 			name: "child to container edge",
