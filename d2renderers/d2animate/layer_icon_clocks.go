@@ -29,16 +29,19 @@ func writeLayerIconClocks(buf *bytes.Buffer, hash string, links []layerLink, slo
 	}
 	for _, link := range links {
 		selectTarget := "#" + link.id + ":target~" + frameSibling
-		if len(link.legs) == 0 || slots[link.to].count == 1 {
+		if !link.hasLayerSequence(slots) {
 			delay := link.duration
-			if len(link.legs) == 0 {
-				delay = 0 // Plain fragment links switch immediately.
+			if !link.hasCamera() {
+				delay = 0 // Plain and zero-zoom fragment links switch immediately.
 			}
 			fmt.Fprintf(buf, `%s#d2-frame-%s-%d .d2-icon-trips>g{--d2-icon-age:calc(var(--d2-icon-offset,0) + var(--d2-icon-free-phase) * (var(--d2-icon-end) - var(--d2-icon-offset,0)));animation:d2-icon-free var(--d2-icon-free-duration) linear calc(var(--d2-click-time,%dms) + var(--d2-icon-delay,0s)) var(--d2-icon-count,1) var(--d2-icon-fill,forwards)}`, selectTarget, hash, link.to, delay)
 			continue
 		}
 		s := slots[link.to]
-		delay := "calc(var(--d2-click-time," + strconv.Itoa(link.duration) + "ms) - " + strconv.Itoa(s.startMS) + "ms)"
+		delay := strconv.Itoa(-s.startMS) + "ms"
+		if link.hasCamera() {
+			delay = "calc(var(--d2-click-time," + strconv.Itoa(link.duration) + "ms) - " + strconv.Itoa(s.startMS) + "ms)"
+		}
 		fmt.Fprintf(buf, `%s.d2-layer-%s-%d{--d2-icon-private-clock:d2-icon-layer %dms linear %s infinite both}`, selectTarget, hash, s.id, s.totalMS, delay)
 		fmt.Fprintf(buf, `%s.d2-layer-%s-%d .d2-icon-trips{--d2-icon-elapsed:calc(var(--d2-icon-layer-phase) * var(--d2-icon-layer-duration) - var(--d2-icon-layer-start))}`, selectTarget, hash, s.id)
 	}
