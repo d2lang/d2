@@ -59,7 +59,7 @@ steps: {shuffle: {
 		t   int
 		end *d2target.Diagram
 	}{{0, board}, {1000, next}} {
-		f := m.sample(&base, tc.t, 1000)
+		f := m.sample(&base, float64(tc.t), 1000)
 		for _, s := range f.Shapes {
 			want := shapeByID(t, tc.end, s.ID)
 			if s.Pos != want.Pos || s.Width != want.Width || s.Height != want.Height {
@@ -94,7 +94,7 @@ steps: {
 		base   *d2target.Diagram
 		time   int
 	}{{add, next, 144}, {remove, last, 128}} {
-		mid := tc.motion.sample(tc.base, tc.time, 240)
+		mid := tc.motion.sample(tc.base, float64(tc.time), 240)
 		group, child := shapeByID(t, mid, "service.cold"), shapeByID(t, mid, "service.cold.stores")
 		endGroup, endChild := shapeByID(t, next, "service.cold"), shapeByID(t, next, "service.cold.stores")
 		if !(group.Opacity > 0 && group.Opacity < 1 && group.Width < endGroup.Width && child.Opacity == group.Opacity) {
@@ -156,7 +156,7 @@ steps: {promote: {
 	// direct segment to the destination, including the job that wraps rows.
 	for _, ms := range []int{150, 350, 550, 750, 950} {
 		fraction := float64(ms) / 1000
-		frame := m.sample(next, ms, 1000)
+		frame := m.sample(next, float64(ms), 1000)
 		for i, shape := range frame.Shapes {
 			if shape.ID != board.Shapes[i].ID {
 				t.Fatalf("at %.2f, paint order changed during the crossing", fraction)
@@ -194,7 +194,7 @@ steps: {drain: {service.pool.west: null; service.pool.east: null}}
 	}{{board, next, graph, graph.Steps[0]}, {next, board, graph.Steps[0], graph}} {
 		m := newGridMotion(tc.a, tc.b, tc.ag, tc.bg)
 		for ms := 0; ms <= 500; ms += 10 {
-			frame := m.sample(tc.b, ms, 500)
+			frame := m.sample(tc.b, float64(ms), 500)
 			service, pool, monitor := shapeByID(t, frame, "service"), shapeByID(t, frame, "service.pool"), shapeByID(t, frame, "monitor")
 			if pool.Pos.X < service.Pos.X || pool.Pos.X+pool.Width > service.Pos.X+service.Width || monitor.Pos.X < service.Pos.X+service.Width {
 				t.Fatalf("at %dms service %v does not contain pool or overlaps monitor (pool right %d, monitor x %d)", ms, service.Pos, pool.Pos.X+pool.Width, monitor.Pos.X)

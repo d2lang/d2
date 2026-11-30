@@ -33,7 +33,7 @@ func TestGridHandoffRollsChangedSuffix(t *testing.T) {
 		ms   int
 		want *d2target.Shape
 	}{{0, p.from}, {420, p.to}, {900, p.to}} {
-		frame := h.apply(nil, tc.ms, 900)
+		frame := h.apply(nil, float64(tc.ms), 900)
 		if len(frame) != 1 || !reflect.DeepEqual(frame[0], *tc.want) {
 			t.Fatalf("wrong authored endpoint at %d ms: %+v", tc.ms, frame)
 		}
@@ -107,7 +107,7 @@ steps: {promote: {a: null; b: pg-09 {class: cell}; service -> b}}`
 	next := prev.Steps[0]
 	m := newGridMotion(prev, next, g, g.Steps[0])
 	for _, ms := range []int{0, 105, 210, 315, 420, 900} {
-		frame := m.sample(next, ms, 900)
+		frame := m.sample(next, float64(ms), 900)
 		if err := d2target.ValidateRenderTarget(frame); err != nil {
 			t.Fatal(err)
 		}

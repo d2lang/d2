@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2renderers/internal/svgframe"
@@ -360,7 +359,7 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 }
 
 func (s frameStart) percentage(ms, total int) string {
-	at := float64(ms) + float64(s.fraction)/float64(time.Millisecond)
+	at := float64(ms) + s.ms()
 	percent := 100 * at / float64(total)
 	if s.uniform {
 		// Rounding upward can keep the previous pose visible on a display

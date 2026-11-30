@@ -386,6 +386,16 @@ func planGridTransition(prev, next *d2target.Diagram, prevGraph, nextGraph *d2gr
 
 func (p boardTransitionPlan) sample(ctx context.Context, duration int) error {
 	frames := make([]*d2target.Diagram, len(p.bounds)-1)
+	ends := p.bounds[1:]
+	uniform := len(p.board.TweenFrameEndsMS) == 0 && p.bounds[0] == 0
+	if uniform {
+		for i, end := range ends {
+			if end != int(int64(i+1)*int64(duration)/int64(len(frames))) {
+				uniform = false
+				break
+			}
+		}
+	}
 	for i, ms := range p.bounds[:len(frames)] {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -406,6 +416,11 @@ func (p boardTransitionPlan) sample(ctx context.Context, duration int) error {
 			}
 		}
 		progress := float64(ms) / float64(duration)
+		elapsed := float64(ms)
+		if uniform {
+			progress = float64(i) / float64(len(frames))
+			elapsed = float64(i) * float64(duration) / float64(len(frames))
+		}
 		if p.from != nil && ms == 0 {
 			// The first visible frame is exactly the board being left.
 			frame := *p.from
@@ -420,7 +435,7 @@ func (p boardTransitionPlan) sample(ctx context.Context, duration int) error {
 			base = p.opacity.sample(base, progress)
 		}
 		if p.motion != nil {
-			frames[i] = p.motion.sample(base, ms, duration)
+			frames[i] = p.motion.sample(base, elapsed, duration)
 		} else if p.transfer != nil {
 			frames[i] = p.transfer.sample(base, progress)
 		} else {
@@ -459,16 +474,8 @@ func (p boardTransitionPlan) sample(ctx context.Context, duration int) error {
 	p.board.TweenFrames, p.board.TweenDurationMS, p.board.GridMotion = frames, duration, p.motion != nil || p.board.GridMotion
 	// Preserve explicit clocks and sparse grid events. Leave generated
 	// uniform times implicit so SVG and video can use sub-millisecond timing.
-	ends := p.bounds[1:]
-	if len(p.board.TweenFrameEndsMS) != 0 {
+	if !uniform {
 		p.board.TweenFrameEndsMS = ends
-	} else {
-		for i, end := range ends {
-			if end != p.board.TweenFrameEndMS(i) {
-				p.board.TweenFrameEndsMS = ends
-				break
-			}
-		}
 	}
 	// A structural plan also proves the two authored boards share world
 	// coordinates. Keep that camera when a raster export fits its frames.

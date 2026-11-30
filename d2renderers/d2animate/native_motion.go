@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2renderers/d2svg"
@@ -555,7 +554,7 @@ func nativeMotionSpan(frames []Frame, svgs [][]byte, hash string, total int, spa
 			return nil, nil, false
 		}
 		rows[i], positions[i], shapes[i] = p.children, p.positions, p.shapes
-		clock[i] = motionTick{at: float64(ms) + float64(frame.start.fraction)/float64(time.Millisecond), pct: frame.start.percentage(ms, total), tween: frame.TweenSample}
+		clock[i] = motionTick{at: float64(ms) + frame.start.ms(), pct: frame.start.percentage(ms, total), tween: frame.TweenSample}
 		if !frame.TweenSample {
 			clock[i].incomingMS = frame.Diagram.TweenDurationMS
 		}
