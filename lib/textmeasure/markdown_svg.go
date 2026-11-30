@@ -160,6 +160,26 @@ func firstElement(n *html.Node, tag string) *html.Node {
 	return nil
 }
 
+// ValidateNativeMarkdownHTML reports whether rendered Markdown HTML uses only
+// elements supported by native Markdown SVG rendering.
+func ValidateNativeMarkdownHTML(rendered string) error {
+	root, err := html.Parse(strings.NewReader(rendered))
+	if err != nil {
+		return err
+	}
+	return validateMarkdownSVGNodes(root)
+}
+
+// ValidateNativeMarkdown renders Markdown and reports whether the resulting
+// HTML uses only elements supported by native Markdown SVG rendering.
+func ValidateNativeMarkdown(mdText string) error {
+	rendered, err := RenderMarkdown(mdText)
+	if err != nil {
+		return err
+	}
+	return ValidateNativeMarkdownHTML(rendered)
+}
+
 // LayoutMarkdown parses Markdown once, measures it with D2's existing box
 // model, and paints that same box model into native SVG primitives.
 func LayoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fontSize int) (*MarkdownLayout, error) {
@@ -167,10 +187,14 @@ func LayoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily,
 	if err != nil {
 		return nil, err
 	}
-	body, err := parseMarkdownBody(render)
+	root, err := html.Parse(strings.NewReader(render))
 	if err != nil {
 		return nil, err
 	}
+	if err := validateMarkdownSVGNodes(root); err != nil {
+		return nil, err
+	}
+	body := firstElement(root, "body")
 	if body == nil {
 		return &MarkdownLayout{}, nil
 	}
@@ -180,9 +204,6 @@ func LayoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily,
 	// a newline immediately after <br> in mixed-Unicode content).
 	legacyBody, err := parseMarkdownBody(render)
 	if err != nil {
-		return nil, err
-	}
-	if err := validateMarkdownSVGNodes(body); err != nil {
 		return nil, err
 	}
 	normalizeMarkdownWhitespaceTree(body)

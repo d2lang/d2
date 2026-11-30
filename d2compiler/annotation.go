@@ -47,18 +47,7 @@ func (c *compiler) compileAnnotation(attrs *d2graph.Attributes, f *d2ir.Field) {
 				return
 			}
 		}
-		rendered, err := textmeasure.RenderMarkdown(text)
-		if err != nil {
-			c.errorf(f.LastPrimaryKey(), "malformed Markdown")
-			return
-		}
-		var parsed interface{}
-		if err := xml.Unmarshal([]byte("<div>"+rendered+"</div>"), &parsed); err != nil {
-			if syntax, ok := err.(*xml.SyntaxError); ok {
-				c.errorf(f.LastPrimaryKey(), "malformed Markdown: %s", syntax.Msg)
-			} else {
-				c.errorf(f.LastPrimaryKey(), "malformed Markdown: %s", err.Error())
-			}
+		if !c.validateAnnotationMarkdown(f.LastPrimaryKey(), text) {
 			return
 		}
 		annotation.Label.Value = text
@@ -202,6 +191,33 @@ func (c *compiler) validateAnnotations(g *d2graph.Graph) {
 		c.errorf(caption.Position.MapKey, "a board's annotation is its caption and is always placed below the diagram")
 	}
 	caption.Text, caption.Cues = resolveCaptionCues(g, caption.Label.Value)
+	if caption.Text != "" {
+		if err := textmeasure.ValidateNativeMarkdown(caption.Text); err != nil {
+			c.errorf(caption.Label.MapKey, "%s", err.Error())
+		}
+	}
+}
+
+func (c *compiler) validateAnnotationMarkdown(node d2ast.Node, text string) bool {
+	rendered, err := textmeasure.RenderMarkdown(text)
+	if err != nil {
+		c.errorf(node, "malformed Markdown")
+		return false
+	}
+	if err := textmeasure.ValidateNativeMarkdownHTML(rendered); err != nil {
+		c.errorf(node, "%s", err.Error())
+		return false
+	}
+	var parsed interface{}
+	if err := xml.Unmarshal([]byte("<div>"+rendered+"</div>"), &parsed); err != nil {
+		if syntax, ok := err.(*xml.SyntaxError); ok {
+			c.errorf(node, "malformed Markdown: %s", syntax.Msg)
+		} else {
+			c.errorf(node, "malformed Markdown: %s", err.Error())
+		}
+		return false
+	}
+	return true
 }
 
 // lassoGroup names what gave a shape its lasso when that was a class or a

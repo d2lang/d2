@@ -21,6 +21,7 @@ func TestValidateCompilesInput(t *testing.T) {
 	}
 	for _, tc := range []struct{ name, source, wantError string }{
 		{"semantic_error", "a.style.opacity: 7", "opacity"},
+		{"annotation_unsupported_html", `a: Box { annotation: "hello <script>alert(1)</script> world" }`, "does not support HTML element <script>"},
 		{"valid_import", "...@child", ""},
 		{"missing_import", "...@missing", "missing"},
 	} {
@@ -64,6 +65,7 @@ func TestValidateWarningChannel(t *testing.T) {
 		{"cli_layout_override", []string{"--json", "--layout=elk"}, "vars.d2-config.layout-engine: dagre\na.elk-layer-constraint: first\na -> b", 0, 0, 0},
 		{"cli_layout_only", []string{"--json", "--layout=dagre"}, "a.elk-layer-constraint: first\na -> b", 0, 1, 0},
 		{"source_error", []string{"--json"}, "a.style.opacity: 7", 1, 0, 1},
+		{"annotation_html_error", []string{"--json"}, `a: Box { annotation: "hello <script>alert(1)</script> world" }`, 1, 0, 1},
 		{"source_warning_and_error", []string{"--json"}, "bad.style.opacity: 7\n*: {&shape: oval; !&shape: oval; style.fill: gold}", 1, 1, 1},
 		{"optional_off", []string{"--json"}, "a.style.fill: red\na.style.fill: gold\nnever*.style.stroke: red", 0, 0, 0},
 		{"two_optional", []string{"--json", "--warn", "unmatched-glob", "--warn=overwritten-style"}, "a.style.fill: red\na.style.fill: gold\nnever*.style.stroke: red", 0, 2, 0},

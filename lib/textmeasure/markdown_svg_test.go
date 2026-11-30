@@ -1058,8 +1058,67 @@ func TestLayoutMarkdownRejectsUnsupportedHTML(t *testing.T) {
 	ruler, err := textmeasure.NewRuler()
 	require.NoError(t, err)
 
-	_, err = textmeasure.LayoutMarkdown(`<video src="movie.mp4"></video>`, ruler, nil, nil, 16)
-	require.ErrorContains(t, err, "does not support HTML element <video>")
+	for _, tc := range []struct {
+		name     string
+		markdown string
+		want     string
+	}{
+		{"video", `<video src="movie.mp4"></video>`, "does not support HTML element <video>"},
+		{"inline script", `hello <script>alert(1)</script> world`, "does not support HTML element <script>"},
+		{"standalone script in head", `<script>alert(1)</script>`, "does not support HTML element <script>"},
+		{"standalone style in head", "<style>body{color:red}</style>\n\nhello", "does not support HTML element <style>"},
+		{"iframe unquoted attr", `See <iframe src=x></iframe>`, "does not support HTML element <iframe>"},
+		{"iframe quoted attr", `See <iframe src="x"></iframe>`, "does not support HTML element <iframe>"},
+		{"svg", `icon <svg><circle r="4"/></svg>`, "does not support HTML element <svg>"},
+		{"math", `<math><mi>x</mi></math>`, "does not support HTML element <math>"},
+		{"meta in head", `<meta charset="utf-8"/>`, "does not support HTML element <meta>"},
+		{"title in head", `<title>page</title>`, "does not support HTML element <title>"},
+		{"template in head", `<template><p>hi</p></template>`, "does not support HTML element <template>"},
+		{"frameset", `<frameset></frameset>`, "does not support HTML element <frameset>"},
+		{"div", `<div>block</div>`, "does not support HTML element <div>"},
+		{"span", `<span>inline</span>`, "does not support HTML element <span>"},
+		{"i tag", `<i>italic</i>`, "does not support HTML element <i>"},
+		{"sub tag", `H<sub>2</sub>O`, "does not support HTML element <sub>"},
+		{"sup tag", `x<sup>2</sup>`, "does not support HTML element <sup>"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := textmeasure.ValidateNativeMarkdown(tc.markdown)
+			require.ErrorContains(t, err, tc.want)
+
+			rendered, renderErr := textmeasure.RenderMarkdown(tc.markdown)
+			require.NoError(t, renderErr)
+			require.ErrorContains(t, textmeasure.ValidateNativeMarkdownHTML(rendered), tc.want)
+
+			_, err = textmeasure.LayoutMarkdown(tc.markdown, ruler, nil, nil, 16)
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+func TestValidateNativeMarkdownAllowsSupportedElements(t *testing.T) {
+	t.Parallel()
+	ruler, err := textmeasure.NewRuler()
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name     string
+		markdown string
+	}{
+		{"formatting", "**bold**, *italic*, ~~strike~~, `code`, [link](https://example.com)"},
+		{"allowed raw html", `<b>b</b> <strong>s</strong> <em>e</em> <code>c</code> <del>d</del> <s>s</s> <strike>st</strike> <a href="https://example.com">a</a><br/>line2`},
+		{"hard break and rule", "first  \nsecond\n\n---"},
+		{"image", `![alt](https://example.invalid/pic.png)`},
+		{"headings lists quote table", "# h1\n\n> quote\n\n- item\n\n| A | B |\n| - | - |\n| 1 | 2 |"},
+		{"code span with script tag", "Use `<script>alert(1)</script>` and ``<iframe src=x></iframe>`` safely"},
+		{"fenced code block with html", "```html\n<script>alert(1)</script>\n<svg><rect/></svg>\n```"},
+		{"escaped tags and entities", `\<script\>alert(1)\</script\> and &lt;iframe&gt;`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.NoError(t, textmeasure.ValidateNativeMarkdown(tc.markdown))
+			_, err := textmeasure.LayoutMarkdown(tc.markdown, ruler, nil, nil, 16)
+			require.NoError(t, err)
+		})
+	}
 }
 
 func TestCompactMarkdownSVGPreservesRoundedCoordinatesAndWhitespace(t *testing.T) {
