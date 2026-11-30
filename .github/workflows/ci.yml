@@ -109,7 +109,7 @@ jobs:
             ln -s /usr/bin/ffmpeg /usr/bin/ffprobe "$RUNNER_TEMP/d2-ffmpeg/"
             export PATH="$RUNNER_TEMP/d2-ffmpeg:$PATH"
           fi
-          go test -v -count=1 -run '^Test((MP4|WebM)Playback|MP4BlockedStdout|VideoTimedSamples)$' ./d2cli
+          go test -v -count=1 -run '^Test((MP4|WebM)Playback|MP4BlockedStdout|VideoTimedSamples|VideoExport(DevNull|MP4ToFIFO))$' ./d2cli
       - name: Test the MCP server with the race detector
         run: go test -race ./d2cli/ -run TestMCP
       - name: Build without the MCP server
@@ -168,7 +168,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Unable to extract FFmpeg tools" }
             $env:PATH = "$bin;$env:PATH"
           }
-          go test -v -count=1 -run '^Test((MP4|WebM)Playback|MP4BlockedStdout|VideoTimedSamples)$' ./d2cli
+          go test -v -count=1 -run '^Test((MP4|WebM)Playback|MP4BlockedStdout|VideoTimedSamples|VideoExportDevNull|PNGStreamDevNull)$' ./d2cli
       - name: Render a diagram from outside its directory
         shell: bash
         run: |
