@@ -61,6 +61,29 @@ func TestDeprecatedShapeAndConstraintCompileWarns(t *testing.T) {
 	}
 }
 
+func TestDeprecatedThemeConfigKeyCompileWarns(t *testing.T) {
+	warnings := captureWASMWarnings(t)
+	call := wrapWASMCall(Compile)
+	defer call.Release()
+	input := `{"fs":{"main.d2":"vars: {d2-config: {theme-id: Terminal; dark-theme-id: 200}}\na -> b"},"inputPath":"main.d2"}`
+	var response struct {
+		Error *WASMError
+		Data  struct {
+			RenderOptions RenderOptions
+		}
+	}
+	if err := json.Unmarshal([]byte(call.Invoke(input).String()), &response); err != nil || response.Error != nil {
+		t.Fatalf("compile: %v, %v", err, response.Error)
+	}
+	if len(*warnings) != 2 {
+		t.Fatalf("expected 2 deprecation warnings, got %v", *warnings)
+	}
+	if response.Data.RenderOptions.ThemeID == nil || *response.Data.RenderOptions.ThemeID != 300 ||
+		response.Data.RenderOptions.DarkThemeID == nil || *response.Data.RenderOptions.DarkThemeID != 200 {
+		t.Fatalf("unexpected resolved theme IDs: %+v", response.Data.RenderOptions)
+	}
+}
+
 func TestValidateReturnsDiagnosticsAsData(t *testing.T) {
 	call := wrapWASMCall(Validate)
 	defer call.Release()

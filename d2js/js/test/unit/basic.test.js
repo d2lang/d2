@@ -100,8 +100,8 @@ container.child -> outside
       `
   vars: {
     d2-config: {
-      theme-id: 4
-      dark-theme-id: 200
+      theme: 4
+      dark-theme: 200
       pad: 10
       center: true
       sketch: true
@@ -125,8 +125,8 @@ container.child -> outside
       `
   vars: {
     d2-config: {
-      theme-id: 4
-      dark-theme-id: 200
+      theme: 4
+      dark-theme: 200
       pad: 10
       center: true
       sketch: true

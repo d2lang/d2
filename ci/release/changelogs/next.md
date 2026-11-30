@@ -21,6 +21,7 @@
 
 #### Improvements 🧹
 
+- **Config theme keys.** Use `vars.d2-config.theme` and `vars.d2-config.dark-theme` (accepting either theme names or numeric IDs, matching `--theme` and `--dark-theme`). `theme-id` and `dark-theme-id` remain accepted as aliases and emit deprecation warnings ahead of D2 1.0.
 - **Hyphenated shape and SQL constraint names.** Use `sql-table`, `stored-data`, `primary-key`, and `foreign-key` to match D2's hyphenated naming convention. The underscore spellings (`sql_table`, `stored_data`, `primary_key`, `foreign_key`) remain accepted as aliases and emit deprecation warnings ahead of D2 1.0. Compiled `d2target` diagrams and JSON now emit the hyphenated shape types and constraints.
 - Step tweens now target 60 fps. Animated SVG reuses compatible artwork and lets the browser interpolate translations and supported paint changes at display refresh. TALA preserves subpixel movement between pins, including in native exports.
 - SVG exports use 28.4% fewer bytes across the 157 documentation diagrams, or 35.1% fewer with gzip. D2 embeds smaller bundled fonts and writes more compact stylesheets, code blocks, arrowhead references, textures, sketch paths, and LaTeX glyphs.
