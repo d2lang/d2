@@ -547,12 +547,15 @@ func (diagram Diagram) NestedBoundingBox() (topLeft, bottomRight Point) {
 }
 
 func (diagram Diagram) BoundingBox() (topLeft, bottomRight Point) {
-	tl, br := diagram.InkBoundingBox()
-	if caption := diagram.CaptionBox(tl, br); caption != nil {
-		tl.X = min(tl.X, int(math.Floor(caption.TopLeft.X)))
-		tl.Y = min(tl.Y, int(math.Floor(caption.TopLeft.Y)))
-		br.X = max(br.X, int(math.Ceil(caption.TopLeft.X+caption.Width)))
-		br.Y = max(br.Y, int(math.Ceil(caption.TopLeft.Y+caption.Height)))
+	inkTL, inkBR := diagram.InkBoundingBox()
+	tl, br := inkTL, inkBR
+	for _, a := range []*Annotation{diagram.Root.LeavingAnnotation, diagram.Root.Annotation} {
+		if caption := a.CaptionBox(inkTL, inkBR); caption != nil {
+			tl.X = min(tl.X, int(math.Floor(caption.TopLeft.X)))
+			tl.Y = min(tl.Y, int(math.Floor(caption.TopLeft.Y)))
+			br.X = max(br.X, int(math.Ceil(caption.TopLeft.X+caption.Width)))
+			br.Y = max(br.Y, int(math.Ceil(caption.TopLeft.Y+caption.Height)))
+		}
 	}
 	if c := diagram.Canvas; c != nil {
 		tl.X, tl.Y = min(tl.X, c.X), min(tl.Y, c.Y)

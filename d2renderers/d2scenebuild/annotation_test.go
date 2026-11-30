@@ -149,3 +149,77 @@ func TestBuildAnnotationMarkdownLinks(t *testing.T) {
 		t.Fatalf("typed links = %+v, want both annotation note link and caption link", document.Links)
 	}
 }
+
+func TestBuildLeavingCaptionBoundsViewBox(t *testing.T) {
+	pad := int64(0)
+	cases := []struct {
+		name     string
+		arriving *d2target.Annotation
+		leaving  *d2target.Annotation
+	}{
+		{
+			name:     "only leaving caption",
+			arriving: nil,
+			leaving: &d2target.Annotation{
+				Label:       "A leaving caption much wider than the board.",
+				LabelWidth:  420,
+				LabelHeight: 50,
+				Drawn:       &[2]float64{0.5, 1},
+			},
+		},
+		{
+			name: "leaving caption larger than arriving caption",
+			arriving: &d2target.Annotation{
+				Label:       "Short.",
+				LabelWidth:  60,
+				LabelHeight: 24,
+				Drawn:       &[2]float64{0, 0.25},
+			},
+			leaving: &d2target.Annotation{
+				Label:       "A much longer leaving caption.",
+				LabelWidth:  440,
+				LabelHeight: 60,
+				Drawn:       &[2]float64{0.5, 1},
+			},
+		},
+		{
+			name:     "anchored leaving caption",
+			arriving: nil,
+			leaving: &d2target.Annotation{
+				Label:       "Pinned leaving caption.",
+				LabelWidth:  320,
+				LabelHeight: 48,
+				Anchor:      &d2target.Point{X: 350, Y: 220},
+				Drawn:       &[2]float64{0.5, 1},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			diagram := d2target.NewDiagram()
+			diagram.Shapes = []d2target.Shape{metadataShape("a", 10, "", "")}
+			diagram.Canvas = nil
+			diagram.Root.Annotation = tc.arriving
+			diagram.Root.LeavingAnnotation = tc.leaving
+
+			inkTL, inkBR := diagram.InkBoundingBox()
+			leavingBox := diagram.Root.LeavingAnnotation.CaptionBox(inkTL, inkBR)
+
+			document, err := Build(context.Background(), diagram, Options{Pad: &pad})
+			if err != nil {
+				t.Fatalf("Build() error = %v", err)
+			}
+			if lookupSceneNode(document.Root, "root:caption:leaving") == nil {
+				t.Fatal("scene is missing root:caption:leaving node")
+			}
+			vb := document.ViewBox
+			if vb.X > leavingBox.TopLeft.X || vb.Y > leavingBox.TopLeft.Y ||
+				vb.X+vb.Width < leavingBox.TopLeft.X+leavingBox.Width ||
+				vb.Y+vb.Height < leavingBox.TopLeft.Y+leavingBox.Height {
+				t.Fatalf("leaving caption box (%v,%v %vx%v) clips outside scene ViewBox %+v",
+					leavingBox.TopLeft.X, leavingBox.TopLeft.Y, leavingBox.Width, leavingBox.Height, vb)
+			}
+		})
+	}
+}

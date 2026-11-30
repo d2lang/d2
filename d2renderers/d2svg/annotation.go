@@ -77,9 +77,7 @@ func drawAnnotations(writer *objectWriter, diagram *d2target.Diagram, inkTL, ink
 		if caption == nil {
 			continue
 		}
-		board := *diagram
-		board.Root.Annotation = caption
-		box := board.CaptionBox(inkTL, inkBR)
+		box := caption.CaptionBox(inkTL, inkBR)
 		if box == nil || caption.CaptionOpacity() <= 0 {
 			continue
 		}
