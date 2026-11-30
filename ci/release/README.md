@@ -273,11 +273,10 @@ prerelease or a semver prerelease.
 
 The `docker-release` GitHub environment must provide a `DOCKERHUB_USERNAME` variable set
 to `d2lang` and a `DOCKERHUB_TOKEN` secret containing a personal access token for that
-Docker ID. The Docker ID must have write access to both the canonical `d2lang/d2`
-repository and the maintained `terrastruct/d2` compatibility mirror. The environment's
-deployment branch policy must
-allow only protected branches. Docker Hub tag immutability must remain enabled on both
-repositories for version tags with
+Docker ID with write access to `d2lang/d2` (`terrastruct/d2` mirroring ended after
+`v0.10.1`). The environment's deployment branch policy must
+allow only protected branches. Docker Hub tag immutability must remain enabled on
+`d2lang/d2` for version tags with
 `^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$`; `latest` remains outside
 that rule and mutable. This repository-side rule is the final overwrite guard.
 
@@ -300,15 +299,15 @@ Before publishing a production tag, the workflow:
 6. immediately re-fetches the release and re-peels its tag, requiring the release ID,
    publication/prerelease state, tag commit, asset IDs, and asset digests to be unchanged.
 
-Only then does it create the requested version tag in the canonical repository and its
-compatibility mirror. Existing version tags are immutable, so the workflow refuses to
-overwrite one. If `publish_latest` was explicitly selected, it updates `latest` in both
-repositories from the immutable version-manifest digest only after the version manifests
-are published and verified. If verification or `latest` promotion fails after a version
-tag was created, use GitHub's **Re-run failed jobs** action: the same run accepts an
-existing version tag only when its descriptors exactly match that run's verified candidate,
-and the separate `latest` job can retry without touching the version tags. A new dispatch
-still refuses any existing version tag during preflight.
+Only then does it create the requested version tag in `d2lang/d2`. Existing version tags
+are immutable, so the workflow refuses to overwrite one. If `publish_latest` was
+explicitly selected, it updates `d2lang/d2:latest` from the immutable version-manifest
+digest only after the version manifest is published and verified. If verification or
+`latest` promotion fails after a version tag was created, use GitHub's **Re-run failed
+jobs** action: the same run accepts an existing version tag only when its descriptors
+exactly match that run's verified candidate, and the separate `latest` job can retry
+without touching the version tag. A new dispatch still refuses any existing version tag
+during preflight.
 
 ### _build.sh
 

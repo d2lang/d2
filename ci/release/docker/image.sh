@@ -24,8 +24,7 @@ case "$command" in
         args+=(--provenance=false --load --tag "${IMAGE:?local image name is required}")
         ;;
       push)
-        images="${PRIMARY_DOCKER_IMAGE:?},${LEGACY_DOCKER_IMAGE:?}"
-        args+=(--provenance=mode=max --output "type=image,\"name=$images\",push-by-digest=true,name-canonical=true,push=true")
+        args+=(--provenance=mode=max --output "type=image,name=${DOCKER_IMAGE:?},push-by-digest=true,name-canonical=true,push=true")
         ;;
       *) die "unknown image build mode: $mode" ;;
     esac
@@ -33,10 +32,8 @@ case "$command" in
     if [[ $mode == push ]]; then
       digest=$(jq -er '."containerimage.digest"' "$WORK_DIR/build.json")
       validate_digest "$digest"
-      docker buildx imagetools inspect --raw "$PRIMARY_DOCKER_IMAGE@$digest" >"$WORK_DIR/primary.json"
-      docker buildx imagetools inspect --raw "$LEGACY_DOCKER_IMAGE@$digest" >"$WORK_DIR/legacy.json"
-      cmp -s "$WORK_DIR/primary.json" "$WORK_DIR/legacy.json" || die "architecture images differ between repositories"
-      IMAGE="$PRIMARY_DOCKER_IMAGE@$digest"
+      docker buildx imagetools inspect --raw "$DOCKER_IMAGE@$digest" >"$WORK_DIR/manifest.json"
+      IMAGE="$DOCKER_IMAGE@$digest"
       printf 'digest=%s\n' "$digest" >>"$GITHUB_OUTPUT"
     else
       docker run --rm --platform "$PLATFORM" --entrypoint /usr/bin/test "$IMAGE" \

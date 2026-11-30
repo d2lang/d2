@@ -328,9 +328,8 @@ choco install d2
 
 ## Docker
 
-The canonical image is [`d2lang/d2`](https://hub.docker.com/r/d2lang/d2).
-`terrastruct/d2` remains available as a maintained compatibility mirror for existing
-installations, but new usage should use `d2lang/d2`.
+The official image is [`d2lang/d2`](https://hub.docker.com/r/d2lang/d2)
+(`terrastruct/d2` is deprecated after `v0.10.1` and has moved to `d2lang/d2`).
 
 The v0.10.1 image is based on Ubuntu 24.04 and supports Linux on `amd64` and `arm64`.
 
