@@ -72,8 +72,8 @@ steps: {
 	oldOpacity := 0.
 	var sawFade, sawClip, sawHidden bool
 	for ms := 0; ms <= 1000; ms += 5 {
-		forward := unfold.sample(&paint, ms, 1000)
-		backward := fold.sample(closed, 1000-ms, 1000)
+		forward := unfold.sample(&paint, float64(ms), 1000)
+		backward := fold.sample(closed, float64(1000-ms), 1000)
 		parent := shapeByID(t, forward, "region")
 		cells := gridEdgeShapeMap(forward.Shapes)
 		reverse := gridEdgeShapeMap(backward.Shapes)

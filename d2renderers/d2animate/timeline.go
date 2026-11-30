@@ -23,7 +23,15 @@ type Frame struct {
 
 type frameStart struct {
 	fraction time.Duration
+	remMS    float64
 	uniform  bool
+}
+
+func (s frameStart) ms() float64 {
+	if s.remMS != 0 {
+		return s.remMS
+	}
+	return float64(s.fraction) / float64(time.Millisecond)
 }
 
 // StartFraction restores the fraction of a millisecond omitted by ElapsedMS
@@ -216,8 +224,13 @@ func AppendBoardFrames(frames []Frame, board *d2target.Diagram, intervalMS int) 
 		if end > start {
 			frame := Frame{Diagram: sample, DurationMS: end - start, ElapsedMS: start, TweenSample: true}
 			if len(board.TweenFrameEndsMS) == 0 {
-				elapsed := time.Duration(duration) * time.Millisecond * time.Duration(i) / time.Duration(len(board.TweenFrames))
-				frame.start = frameStart{fraction: elapsed % time.Millisecond, uniform: true}
+				n := int64(len(board.TweenFrames))
+				rem := int64(duration) * int64(i) % n
+				frame.start = frameStart{
+					fraction: time.Duration(rem) * time.Millisecond / time.Duration(n),
+					remMS:    float64(rem) / float64(n),
+					uniform:  true,
+				}
 			}
 			frames = append(frames, frame)
 		}
