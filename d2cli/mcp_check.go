@@ -27,7 +27,10 @@ type checkInfo struct {
 }
 
 func (s *mcpServer) check(ctx context.Context, _ *mcp.CallToolRequest, in *checkInput) (*mcp.CallToolResult, any, error) {
-	opts := d2compiler.CompileOptions{FS: s.sources, CheckSourceWarnings: true, WarningLayout: in.Layout}
+	if in.Layout != "" && !isBuiltinLayout(in.Layout) {
+		return mcpFailure(layoutNotFound(in.Layout).Error())
+	}
+	opts := d2compiler.CompileOptions{FS: s.sources, CheckSourceWarnings: true, WarningLayout: strings.ToLower(in.Layout)}
 	for _, name := range in.Warn {
 		if err := opts.EnableWarning(name); err != nil {
 			return mcpFailure(err.Error())

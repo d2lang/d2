@@ -191,12 +191,18 @@ func TestMCPCheckWarningOptions(t *testing.T) {
 	res := callMCP(t, session, "check", map[string]any{
 		"source": source, "warn": []string{"unmatched-glob", "overwritten-style"}, "layout": "dagre",
 	})
-	require.False(t, res.IsError)
-	var codes []any
-	for _, d := range mcpFields(t, res)["diagnostics"].([]any) {
-		codes = append(codes, d.(map[string]any)["code"])
+	if dagreEnabled {
+		require.False(t, res.IsError)
+		var codes []any
+		for _, d := range mcpFields(t, res)["diagnostics"].([]any) {
+			codes = append(codes, d.(map[string]any)["code"])
+		}
+		require.Equal(t, []any{"overwritten-style", "unmatched-glob", "elk-constraint-with-dagre"}, codes)
+	} else {
+		require.True(t, res.IsError)
+		require.Contains(t, res.Content[0].(*mcp.TextContent).Text, `D2_LAYOUT "dagre" is not a supported built-in layout engine`)
+		require.Empty(t, mcpFields(t, res)["diagnostics"])
 	}
-	require.Equal(t, []any{"overwritten-style", "unmatched-glob", "elk-constraint-with-dagre"}, codes)
 	for _, opts := range []map[string]any{
 		{"source": source, "warn": []string{"overwritten-style", "typo"}},
 		{"source": source, "layout": "typo"},
@@ -206,6 +212,11 @@ func TestMCPCheckWarningOptions(t *testing.T) {
 		require.Contains(t, res.Content[0].(*mcp.TextContent).Text, "typo")
 		require.Empty(t, mcpFields(t, res)["diagnostics"])
 	}
+	var direct mcpServer
+	directRes, _, err := direct.check(t.Context(), nil, &checkInput{Source: new(source), Layout: "dagree"})
+	require.NoError(t, err)
+	require.True(t, directRes.IsError)
+	require.Contains(t, directRes.Content[0].(*mcp.TextContent).Text, `D2_LAYOUT "dagree" is not a supported built-in layout engine`)
 	res = callMCP(t, session, "check", map[string]any{"source": source})
 	require.False(t, res.IsError)
 	require.Empty(t, mcpFields(t, res)["diagnostics"])

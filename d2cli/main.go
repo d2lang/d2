@@ -291,7 +291,10 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		case "validate":
 			var warningOpts d2compiler.CompileOptions
 			if ms.Opts.Flags.Changed("layout") || ms.Env.Getenv("D2_LAYOUT") != "" {
-				warningOpts.WarningLayout = *layoutFlag
+				if !isBuiltinLayout(*layoutFlag) {
+					return layoutNotFound(*layoutFlag)
+				}
+				warningOpts.WarningLayout = strings.ToLower(*layoutFlag)
 			}
 			for _, rule := range *optionalWarnings {
 				if err := warningOpts.EnableWarning(rule); err != nil {

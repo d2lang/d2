@@ -56,6 +56,7 @@ func TestLegacyLayoutExecutablesAreIgnored(t *testing.T) {
 		{name: "external help", args: []string{"layout", "external"}, wantError: "External d2plugin executables are no longer supported"},
 		{name: "external flag", args: []string{"--layout=external", "input.d2", "output.svg"}, wantError: "not a supported built-in layout engine"},
 		{name: "external environment", args: []string{"input.d2", "output.svg"}, env: []string{"D2_LAYOUT=external"}, wantError: "not a supported built-in layout engine"},
+		{name: "external validate", args: []string{"validate", "--layout=external", "input.d2"}, wantError: "not a supported built-in layout engine"},
 		{name: "external source", args: []string{"external.d2", "output.svg"}, wantError: "not a supported built-in layout engine"},
 		{name: "external option", args: []string{"--external-option=value", "input.d2", "output.svg"}, wantError: "unknown flag: --external-option"},
 		{name: "dagre", args: []string{"-lDAGRE", "input.d2", "output.svg"}},
