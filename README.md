@@ -26,34 +26,6 @@ https://user-images.githubusercontent.com/3120367/206125010-bd1fea8e-248a-43e7-8
     <img width="760px" src="./docs/assets/example.gif" alt="D2 feature showcase: Normal, Sketch, Animated, Terminal, Dark Mode, and ASCII" />
 </p>
 
-<details>
-<summary>Source code</summary>
-
-```d2
-direction: right
-users: Clients {shape: person}
-platform: Cloud Platform {
-  direction: right
-  edge: Edge Gateway
-  cache: Redis Cache {shape: cylinder}
-  api: Core API
-  queue: Event Bus {shape: queue}
-  workers: Workers {style.multiple: true}
-  db: PostgreSQL {
-    shape: sql-table
-    id: uuid {constraint: primary-key}
-    job_id: uuid {constraint: foreign-key}
-  }
-  edge -> cache: 200ms
-  edge -> api: route
-  api -> queue -> workers
-  api -> db: commit
-}
-users -> platform.edge: HTTPS
-```
-
-</details>
-
 [Open in Playground](https://play.d2lang.com/?script=bVHBTsMwDL33K_wDmyaOPSDBhACJQ2GTOKKsMZ23NOkSh6mq-u84accQ4hLZzy_287MmjzWTsyV4avZcxIA-lLA2hJYDDGGvOiyhE9TZseiM4k_n28RwUUM15zAUAPpvMwDUjfx-kBceFeNZ9QLWqt4L-oaaAqxT8jOn7g1ZjX4UmupIxjiPcFc9S36KGFOzL1EG9_EqLhfSj7Pzxyz_fQqEwb3BZRsNU2eEyn5i6l0JlQvceNy8vmT1AHO7cDILVjuDGSRdQoykYaidDewVWRY_PLXK94sj9mOmHdzu43-q2IPU2At1nF2Bxe3FiJvVqg2_4Ly4d5FxciFheccUzDteK2mV2rUtcTFO50vo5VDL6QJP2221Kb4B) · [Browse more examples](https://d2lang.com/examples/overview/)
 
 ## Trusted by
