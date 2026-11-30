@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
-	"html"
 	"io"
 	"iter"
 	"regexp"
@@ -337,7 +336,7 @@ func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 		legendLabel = diagram.Legend.Label
 	}
 	fmt.Fprintf(buf, `<text class="text-bold" x="%d" y="%d" style="font-size: %dpx;">%s</text>`,
-		legendX+LEGEND_PADDING, legendY+LEGEND_PADDING+LEGEND_FONT_SIZE, LEGEND_FONT_SIZE+2, html.EscapeString(legendLabel))
+		legendX+LEGEND_PADDING, legendY+LEGEND_PADDING+LEGEND_FONT_SIZE, LEGEND_FONT_SIZE+2, svg.EscapeText(legendLabel))
 
 	currentY := legendY + LEGEND_PADDING*2 + LEGEND_FONT_SIZE
 	iconX := legendX + LEGEND_PADDING
@@ -350,7 +349,7 @@ func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 		textY := currentY + rowHeight/2 + int(float64(dims.Height)*baseline)
 		fmt.Fprintf(buf, `<text class="text" x="%d" y="%d" style="font-size: %dpx;">%s</text>`,
 			iconX+LEGEND_ICON_SIZE+LEGEND_PADDING, textY, LEGEND_FONT_SIZE,
-			html.EscapeString(text))
+			svg.EscapeText(text))
 		currentY += rowHeight + LEGEND_ITEM_SPACING
 	}
 
@@ -1214,7 +1213,7 @@ func writeCode(writer *objectWriter, text d2target.Text, tl *geo.Point, frame *d
 			}
 			fmt.Fprint(writer, svg.OpenElement("text", attrs...))
 			for _, token := range tokens {
-				text := svgEscaper.Replace(token.String())
+				text := escapeCodeText(token.String())
 				attr := styleAttr(svgStyles, token.Type)
 				if attr != "" {
 					text = fmt.Sprintf("<tspan %s>%s</tspan>", attr, text)
