@@ -7,7 +7,7 @@ type keywordDoc struct {
 
 var keywordDocs = map[string]keywordDoc{
 	"label":                {"attribute", "Text shown on the shape or connection. Also holds `label.near` to position it."},
-	"shape":                {"attribute", "What the node looks like, such as `cylinder`, `person`, `queue`, `sql_table`, `class` or `sequence-diagram`. The deprecated `sequence_diagram` selects legacy sequence rules until D2 1.0. Default `rectangle`."},
+	"shape":                {"attribute", "What the node looks like, such as `cylinder`, `person`, `queue`, `image`, `sql_table`, `class` or `sequence-diagram`. The deprecated `sequence_diagram` selects legacy sequence rules until D2 1.0. Default `rectangle`. Some shapes accept nested options: `image` accepts `shape.src`, `shape.fit`, and `shape.position`; `sql_table` accepts `shape.primary-key`; `sequence-diagram` accepts `shape.numbered` and `shape.mirrored`; `edge-group` accepts `shape.branched`."},
 	"icon":                 {"attribute", "URL or local path of an image on a shape or connection. Use `icon.near` to position it. On a connection, `icon.shape` accepts `circle`, `square`, `triangle`, or `diamond`. Use `icon.style.animated` to send icons along its route."},
 	"style":                {"attribute", "Holds style keywords such as `fill`, `stroke`, `opacity` and `font-size`."},
 	"class":                {"attribute", "Name of a class from `classes` to apply, or an array of names."},
@@ -54,4 +54,14 @@ var keywordDocs = map[string]keywordDoc{
 	"3d":                   {"style", "`true` or `false`. Rectangles and squares."},
 	"animated":             {"style", "`style.animated: true` makes a shape float or animates the dashes on a connection. Use `icon.style.animated: true` to loop one icon, `2/s` to launch two per second, `0/s` to stop launching, or `200ms` to loop one icon every 200 milliseconds."},
 	"filled":               {"style", "Fills the arrowhead. `true` or `false`. Arrowheads only."},
+}
+
+var shapeOptionDocs = map[string]keywordDoc{
+	"src":         {"shape option", "Image URL or file path for `shape: image`. Takes precedence over `icon`."},
+	"fit":         {"shape option", "How an `image` shape fits its box: `contain` (default), `cover`, `fill`, `none`, or `scale-down`."},
+	"position":    {"shape option", "Anchor position for a fitted `image` shape: `center` (default), `top-left`, `top-center`, `top-right`, `center-left`, `center-center`, `center-right`, `bottom-left`, `bottom-center`, or `bottom-right`."},
+	"primary-key": {"shape option", "Composite primary key for `shape: sql_table`: an array of at least two column names, such as `[tenant_id; project_id]`, or `[]` to clear an inherited key."},
+	"numbered":    {"shape option", "Number sequence messages on `shape: sequence-diagram`. `true` or `false`."},
+	"mirrored":    {"shape option", "Repeat actors at the bottom of `shape: sequence-diagram`. `true` or `false`."},
+	"branched":    {"shape option", "Divide a sequence `edge-group` into named branches. `true` or `false`."},
 }

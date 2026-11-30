@@ -49,7 +49,8 @@ var mcpStyleDescriptions = map[string]string{
 // d2target.Config describe the compiled diagram and use different names.
 var mcpConfigKeys = []string{
 	"layout-engine", "theme-id", "dark-theme-id", "sketch", "pad", "center", "scale",
-	"animate-interval", "animate-duration", "force-appendix", "theme-overrides", "dark-theme-overrides", "data",
+	"animate-interval", "animate-duration", "animate-progress", "animate-progress-color",
+	"force-appendix", "theme-overrides", "dark-theme-overrides", "data",
 }
 
 func (s *mcpServer) guide(_ context.Context, _ *mcp.CallToolRequest, in *guideInput) (*mcp.CallToolResult, any, error) {

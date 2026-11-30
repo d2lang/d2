@@ -3,6 +3,7 @@ package d2oracle
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -1537,6 +1538,64 @@ func renameConflictsToParent(g *d2graph.Graph, key *d2ast.KeyPath) (*d2graph.Gra
 	return g, nil
 }
 
+func isShapeOptionKey(path []*d2ast.StringBox) bool {
+	if len(path) < 2 {
+		return false
+	}
+	if d2ast.Keyword(path[len(path)-2].Unbox()) != "shape" {
+		return false
+	}
+	if len(path) >= 3 {
+		switch d2ast.Keyword(path[len(path)-3].Unbox()) {
+		case "annotation", "icon", "source-arrowhead", "target-arrowhead":
+			return false
+		}
+	}
+	last := path[len(path)-1].Unbox()
+	if !last.IsUnquoted() {
+		return false
+	}
+	switch strings.ToLower(last.ScalarString()) {
+	case "src", "fit", "position", "primary-key":
+		return true
+	default:
+		return d2target.UnqualifiedShapeOptionValues(last.ScalarString()) != nil
+	}
+}
+
+func shapeOptionValidFor(shape, opt string) bool {
+	switch strings.ToLower(shape) {
+	case d2target.ShapeImage:
+		return opt == "src" || opt == "fit" || opt == "position"
+	case d2target.ShapeSQLTable:
+		return opt == "primary-key"
+	default:
+		return d2target.FindShapeOption(shape, opt) != nil
+	}
+}
+
+func hasExternalRef(baseAST *d2ast.Map, obj *d2graph.Object) bool {
+	for _, ref := range obj.References {
+		if ref.ScopeAST != baseAST || ref.Key.Range.Path != baseAST.Range.Path || ref.MapKey.HasGlob() || ref.IsVar {
+			return true
+		}
+	}
+	return false
+}
+
+func hasBoardIRField(g *d2graph.Graph, boardPath []string, path []d2ast.String) (bool, error) {
+	root := g.RootBoard()
+	ir, _, err := d2ir.Compile(root.AST, &d2ir.CompileOptions{FS: root.FS})
+	if err != nil {
+		return false, err
+	}
+	boardIR := ir.FindBoardRoot(boardPath)
+	if boardIR == nil {
+		return false, nil
+	}
+	return boardIR.GetField(path...) != nil, nil
+}
+
 func deleteReserved(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, mk *d2ast.Key) (*d2graph.Graph, error) {
 	targetKey := mk.Key
 	if len(mk.Edges) == 1 {
@@ -1546,7 +1605,8 @@ func deleteReserved(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, mk
 		targetKey = mk.EdgeKey
 	}
 	last := targetKey.Path[len(targetKey.Path)-1].Unbox()
-	if !reservedField(d2ast.Keyword(last), len(targetKey.Path) == 1) {
+	isShapeOpt := len(mk.Edges) == 0 && isShapeOptionKey(targetKey.Path)
+	if !isShapeOpt && !reservedField(d2ast.Keyword(last), len(targetKey.Path) == 1) {
 		return g, nil
 	}
 
@@ -1586,14 +1646,54 @@ func deleteReserved(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, mk
 	parts := d2graph.Key(targetKey)
 	for i, id := range parts {
 		if keyword := d2ast.Keyword(targetKey.Path[i].Unbox()); reservedField(keyword, obj.Parent == nil) {
-			if (i < len(parts)-1 && (keyword == "style" || keyword == "label")) || keyword == "icon" ||
-				keyword == "near" || keyword == "tooltip" || keyword == "annotation" || keyword == "width" || keyword == "height" ||
-				keyword == "left" || keyword == "top" || keyword == "link" {
-				deleted, err := deleteObjField(g, baseAST, obj, targetKey.Path[i:])
+			fieldPath := targetKey.Path[i:]
+			if keyword == "shape" {
+				if len(fieldPath) > 2 {
+					break
+				}
+				if len(fieldPath) == 2 {
+					opt := strings.ToLower(fieldPath[1].Unbox().ScalarString())
+					if !shapeOptionValidFor(obj.Shape.Value, opt) {
+						break
+					}
+					deleted, err := deleteObjField(g, boardPath, baseAST, obj, fieldPath)
+					if err != nil {
+						return nil, err
+					}
+					if !deleted {
+						exists, err := hasBoardIRField(g, boardPath, targetKey.IDA())
+						if err != nil {
+							return nil, err
+						}
+						if exists {
+							mk.Value = d2ast.MakeValueBox(&d2ast.Null{})
+							appendMapKey(baseAST, mk)
+						}
+					}
+					break
+				}
+				if _, err := deleteObjField(g, boardPath, baseAST, obj, fieldPath); err != nil {
+					return nil, err
+				}
+				exists, err := hasBoardIRField(g, boardPath, targetKey.IDA())
 				if err != nil {
 					return nil, err
 				}
-				if !deleted && imported {
+				if exists {
+					mk.Value = d2ast.MakeValueBox(&d2ast.Null{})
+					appendMapKey(baseAST, mk)
+				}
+				break
+			}
+			if (i < len(parts)-1 && (keyword == "style" || keyword == "label")) || keyword == "icon" ||
+				keyword == "near" || keyword == "tooltip" || keyword == "annotation" || keyword == "width" || keyword == "height" ||
+				keyword == "left" || keyword == "top" || keyword == "link" {
+				deleted, err := deleteObjField(g, boardPath, baseAST, obj, fieldPath)
+				if err != nil {
+					return nil, err
+				}
+				inherited := imported || (obj.Parent != nil && len(boardPath) > 0 && hasExternalRef(baseAST, obj))
+				if !deleted && inherited {
 					mk.Value = d2ast.MakeValueBox(&d2ast.Null{})
 					appendMapKey(baseAST, mk)
 				}
@@ -1615,8 +1715,8 @@ func deleteReserved(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, mk
 func remainingFieldPath(target, prefix []*d2ast.StringBox) ([]*d2ast.StringBox, bool) {
 	n := min(len(target), len(prefix))
 	for i, part := range prefix[:n] {
-		keyword := d2ast.Keyword(part.Unbox())
-		if keyword == "" || keyword != d2ast.Keyword(target[i].Unbox()) {
+		lhs, rhs := part.Unbox(), target[i].Unbox()
+		if lhs == nil || rhs == nil || !lhs.IsUnquoted() || !rhs.IsUnquoted() || !strings.EqualFold(lhs.ScalarString(), rhs.ScalarString()) {
 			return nil, false
 		}
 	}
@@ -1639,7 +1739,11 @@ func deleteMapField(m *d2ast.Map, path []*d2ast.StringBox) (deleted bool) {
 				continue
 			}
 			deleted = true
-			if len(child.Nodes) != 0 || key.Primary.Unbox() != nil {
+			if len(child.Nodes) == 0 && key.Primary.Unbox() != nil {
+				discardUnusedEditMap(key, child)
+				continue
+			}
+			if len(child.Nodes) != 0 {
 				continue
 			}
 		}
@@ -1673,17 +1777,26 @@ func deleteEdgeField(ast *d2ast.Map, e *d2graph.Edge, path []*d2ast.StringBox) (
 	return deleted
 }
 
-func deleteObjField(g *d2graph.Graph, ast *d2ast.Map, obj *d2graph.Object, path []*d2ast.StringBox) (deleted bool, _ error) {
+func deleteObjField(g *d2graph.Graph, boardPath []string, ast *d2ast.Map, obj *d2graph.Object, path []*d2ast.StringBox) (deleted bool, _ error) {
+	if obj.Parent == nil {
+		return deleteMapField(ast, path), nil
+	}
 	objK, err := d2parser.ParseKey(obj.AbsID())
 	if err != nil {
 		return false, err
 	}
-	objGK := d2graph.Key(objK)
+	type removedRef struct {
+		scope *d2ast.Map
+		index int
+		node  d2ast.MapNodeBox
+		ref   d2graph.Reference
+	}
+	var removed []removedRef
 	for _, ref := range obj.References {
 		if ref.InEdge() {
 			continue
 		}
-		if ref.Key.Range.Path != ast.Range.Path {
+		if ref.ScopeAST != ast || ref.Key.Range.Path != ast.Range.Path || ref.MapKey.HasGlob() || ref.IsVar {
 			continue
 		}
 		suffix := ref.Key.Path[ref.KeyPathIndex+1:]
@@ -1694,26 +1807,43 @@ func deleteObjField(g *d2graph.Graph, ast *d2ast.Map, obj *d2graph.Object, path 
 		if len(rest) > 0 {
 			if m := ref.MapKey.Value.Map; m != nil && deleteMapField(m, rest) {
 				deleted = true
+				if len(suffix) > 0 && len(m.Nodes) == 0 && ref.MapKey.Primary.Unbox() != nil {
+					discardUnusedEditMap(ref.MapKey, m)
+				}
 			}
 		} else {
-			tmpNodes := make([]d2ast.MapNodeBox, len(ref.Scope.Nodes))
-			copy(tmpNodes, ref.Scope.Nodes)
-			// If I delete this, will the object still exist?
-			deleted2 := deleteFromMap(ref.Scope, ref.MapKey)
-			if deleted2 {
-				deleted = true
+			idx := slices.IndexFunc(ref.Scope.Nodes, func(n d2ast.MapNodeBox) bool {
+				return n.MapKey == ref.MapKey
+			})
+			if idx < 0 {
+				continue
 			}
-			g2, err := recompile(g)
-			if err != nil {
-				return false, err
-			}
-			if _, ok := g2.Root.HasChild(objGK); !ok {
-				// Nope, so can't delete it, just remove the field then
-				ref.Scope.Nodes = tmpNodes
-				ref.MapKey.Value = d2ast.ValueBox{}
-				ref.Key.Path = ref.Key.Path[:ref.KeyPathIndex+1]
-			}
-
+			removed = append(removed, removedRef{
+				scope: ref.Scope,
+				index: idx,
+				node:  ref.Scope.Nodes[idx],
+				ref:   ref,
+			})
+			ref.Scope.Nodes = append(ref.Scope.Nodes[:idx], ref.Scope.Nodes[idx+1:]...)
+			deleted = true
+		}
+	}
+	if len(removed) > 0 {
+		// Check IR presence once after removing all matching flat references so
+		// paired fields like a.shape and a.shape.src (or an inherited image
+		// missing src before a.shape: null is appended) do not fail mid-deletion.
+		exists, err := hasBoardIRField(g, boardPath, objK.IDA())
+		if err != nil {
+			return false, err
+		}
+		if !exists {
+			// The object itself disappeared; restore its first reference as a bare key.
+			first := removed[0]
+			pos := min(first.index, len(first.scope.Nodes))
+			first.scope.Nodes = slices.Insert(first.scope.Nodes, pos, first.node)
+			first.ref.MapKey.Primary = d2ast.ScalarBox{}
+			first.ref.MapKey.Value = d2ast.ValueBox{}
+			first.ref.Key.Path = first.ref.Key.Path[:first.ref.KeyPathIndex+1]
 		}
 	}
 	return deleted, nil

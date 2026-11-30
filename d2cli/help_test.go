@@ -31,6 +31,15 @@ func TestHelpWithPrivateNetworkEnvironment(t *testing.T) {
 	if output := stdout.String(); !strings.Contains(output, "--allow-private-network") || !strings.Contains(output, "$D2_ALLOW_PRIVATE_NETWORK") {
 		t.Fatalf("help does not document private-network opt-in:\n%s", output)
 	}
+	for _, want := range []string{
+		"validate [--warn rule] [--max-warnings count] [--json] file.d2|-",
+		"--animate-progress",
+		"--animate-progress-color",
+	} {
+		if output := stdout.String(); !strings.Contains(output, want) {
+			t.Fatalf("help missing %q:\n%s", want, output)
+		}
+	}
 }
 
 func TestPrivateNetworkEnvDefaultRejectsInvalidValue(t *testing.T) {

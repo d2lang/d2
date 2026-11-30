@@ -16,7 +16,8 @@ func (s *Server) keywordHover(root *d2ast.Map, pos lspPosition) *hover {
 	if len(path) < 2 {
 		return nil
 	}
-	if _, ok := path[len(path)-2].(*d2ast.KeyPath); !ok {
+	keyPath, ok := path[len(path)-2].(*d2ast.KeyPath)
+	if !ok {
 		return nil
 	}
 	word, ok := path[len(path)-1].(d2ast.String)
@@ -24,6 +25,12 @@ func (s *Server) keywordHover(root *d2ast.Map, pos lspPosition) *hover {
 		return nil
 	}
 	keyword := d2ast.Keyword(word)
+	if keyword == "" {
+		if option, doc, ok := shapeOptionHoverDoc(path, keyPath, word); ok {
+			return s.makeHover("shape."+option, doc.group, doc.text, word.GetRange())
+		}
+		return nil
+	}
 	doc, ok := keywordDocs[keyword]
 	if !ok {
 		return nil
@@ -44,6 +51,60 @@ func (s *Server) keywordHover(root *d2ast.Map, pos lspPosition) *hover {
 		}
 	}
 	return s.makeHover(keyword, doc.group, doc.text, word.GetRange())
+}
+
+func shapeOptionHoverDoc(path []d2ast.Node, keyPath *d2ast.KeyPath, word d2ast.String) (string, keywordDoc, bool) {
+	if !word.IsUnquoted() {
+		return "", keywordDoc{}, false
+	}
+	option := strings.ToLower(word.ScalarString())
+	doc, ok := shapeOptionDocs[option]
+	if !ok {
+		return "", keywordDoc{}, false
+	}
+	var segments []d2ast.String
+	for _, n := range path {
+		key, ok := n.(*d2ast.Key)
+		if !ok {
+			continue
+		}
+		if len(key.Edges) > 0 || key.Key == nil {
+			return "", keywordDoc{}, false
+		}
+		if key.Key == keyPath {
+			found := false
+			for _, part := range key.Key.Path {
+				s := part.Unbox()
+				if s == word {
+					found = true
+					break
+				}
+				segments = append(segments, s)
+			}
+			if !found {
+				return "", keywordDoc{}, false
+			}
+			break
+		}
+		for _, part := range key.Key.Path {
+			segments = append(segments, part.Unbox())
+		}
+	}
+	if len(segments) == 0 || d2ast.Keyword(segments[len(segments)-1]) != "shape" {
+		return "", keywordDoc{}, false
+	}
+	for _, seg := range segments {
+		if d2ast.Keyword(seg) == "vars" {
+			return "", keywordDoc{}, false
+		}
+	}
+	if len(segments) >= 2 {
+		switch d2ast.Keyword(segments[len(segments)-2]) {
+		case "annotation", "icon", "source-arrowhead", "target-arrowhead":
+			return "", keywordDoc{}, false
+		}
+	}
+	return option, doc, true
 }
 
 func (s *Server) makeHover(name, group, text string, r d2ast.Range) *hover {
