@@ -48,7 +48,7 @@ var mcpStyleDescriptions = map[string]string{
 // Source spellings, in the order shown by the reference. The JSON keys on
 // d2target.Config describe the compiled diagram and use different names.
 var mcpConfigKeys = []string{
-	"layout-engine", "theme-id", "dark-theme-id", "sketch", "pad", "center", "scale",
+	"layout-engine", "theme", "dark-theme", "sketch", "pad", "center", "scale",
 	"animate-interval", "animate-duration", "animate-progress", "animate-progress-color",
 	"force-appendix", "theme-overrides", "dark-theme-overrides", "data",
 }
@@ -84,7 +84,7 @@ func mcpReference() string {
 	list("Text transforms", d2ast.TextTransforms)
 	list("Positions for `near` on a top-level shape", d2ast.NearConstantsArray)
 	list("Positions for `label.near` and `icon.near`", d2ast.LabelPositionsArray)
-	b.WriteString("\n## Themes\nSet with `vars.d2-config.theme-id` or the render tool's `theme`.\n")
+	b.WriteString("\n## Themes\nSet with `vars.d2-config.theme` or the render tool's `theme`.\n")
 	for _, catalog := range [][]d2themes.Theme{d2themescatalog.LightCatalog, d2themescatalog.DarkCatalog} {
 		for _, theme := range catalog {
 			fmt.Fprintf(&b, "%d %s\n", theme.ID, theme.Name)

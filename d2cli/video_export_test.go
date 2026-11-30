@@ -197,7 +197,7 @@ steps: {next: {swatch.style.fill: blue}}`
 }
 
 func TestGradientProgressFooterMatchesSVG(t *testing.T) {
-	const source = `vars.d2-config: {animate-interval: 150ms; theme-id: 200; theme-overrides: {N7: "#163050"}; pad: 4}
+	const source = `vars.d2-config: {animate-interval: 150ms; theme: 200; theme-overrides: {N7: "#163050"}; pad: 4}
 style.fill: "linear-gradient(to bottom, transparent, #204060)"
 blank: "" {width: 112; height: 20; style: {fill: transparent; stroke-width: 0}}`
 	dir := t.TempDir()

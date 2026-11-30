@@ -126,7 +126,7 @@ service: {class: seq; checkout: {shape: edge-group; client -> api.work}}`)
 }
 
 func TestCompileRootIROwnership(t *testing.T) {
-	const source = `vars: {d2-config: {theme-id: 100; pad: 42}}
+	const source = `vars: {d2-config: {theme: 100; pad: 42}}
 classes: {red: {style.fill: red}}
 a: {class: red; b}
 a.b -> c: relation

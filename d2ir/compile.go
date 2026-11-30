@@ -616,10 +616,16 @@ func (c *compiler) validateConfigs(configs *Field) {
 				c.errorf(f.LastRef().AST(), `"%s" needs a map`, f.Name.ScalarString())
 				continue
 			}
-		case "theme-id", "dark-theme-id":
+		case "theme", "dark-theme":
 			if _, err := d2themescatalog.Resolve(val); err != nil {
 				c.errorf(f.LastRef().AST(), "%s: %v", f.Name.ScalarString(), err)
 			}
+		case "theme-id", "dark-theme-id":
+			if _, err := d2themescatalog.Resolve(val); err != nil {
+				c.errorf(f.LastRef().AST(), "%s: %v", f.Name.ScalarString(), err)
+				continue
+			}
+			c.warnDeprecatedConfigKey(f, strings.TrimSuffix(name, "-id"))
 		case "pad":
 			_, err := strconv.Atoi(val)
 			if err != nil {
@@ -630,6 +636,24 @@ func (c *compiler) validateConfigs(configs *Field) {
 		default:
 			c.errorf(f.LastRef().AST(), `"%s" is not a valid config`, f.Name.ScalarString())
 		}
+	}
+}
+
+func (c *compiler) warnDeprecatedConfigKey(f *Field, replacement string) {
+	if c.reportDeprecation == nil {
+		return
+	}
+	msg := fmt.Sprintf(`config key %q is deprecated and will be removed in D2 1.0. Use %q instead.`, f.Name.ScalarString(), replacement)
+	warned := false
+	for _, ref := range f.References {
+		if ref.String == nil || ref.DueToGlob() {
+			continue
+		}
+		c.reportDeprecation("deprecated-config-key", ref.String.GetRange(), msg)
+		warned = true
+	}
+	if !warned && f.Name != nil {
+		c.reportDeprecation("deprecated-config-key", f.Name.GetRange(), msg)
 	}
 }
 
