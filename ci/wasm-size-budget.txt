@@ -39,5 +39,8 @@
 # With TALA hierarchy and legacy sequence support, the pinned build measures
 # 11,536,426 raw / 3,919,656 Brotli, an increase of 142,171 raw and 43,315
 # compressed bytes over the hierarchy build. Retain its size headroom.
-raw 11546000
-brotli 3927000
+# Release-readiness fixes across d2ir, d2compiler, d2target, d2animate, d2svg,
+# svgposter, and textmeasure measure 11,578,773 raw / 3,935,321 Brotli bytes
+# in CI (+42,347 raw and +15,665 compressed over the sequence v2 build).
+raw 11590000
+brotli 3943000
