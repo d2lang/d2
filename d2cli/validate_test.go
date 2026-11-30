@@ -11,6 +11,7 @@ import (
 
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/util-go/xmain"
+	"github.com/d2lang/util-go/xos"
 )
 
 func TestValidateCompilesInput(t *testing.T) {
@@ -69,6 +70,12 @@ func TestValidateWarningChannel(t *testing.T) {
 		{"quiet", []string{"--json", "--max-warnings=0"}, "a -> b: docs {style.font-color: red}", 0, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "cli_layout_override" && !elkEnabled {
+				t.Skip("elk layout disabled")
+			}
+			if tc.name == "cli_layout_only" && !dagreEnabled {
+				t.Skip("dagre layout disabled")
+			}
 			var stdout, stderr bytes.Buffer
 			args := append([]string{"d2", "validate"}, tc.args...)
 			state := &xmain.TestState{Run: Run, Args: append(args, "-"), PWD: t.TempDir(),
@@ -138,5 +145,131 @@ func TestValidateWarningOptions(t *testing.T) {
 		if !errors.As(err, &usage) {
 			t.Errorf("args %v: expected usage error, got %v", args, err)
 		}
+	}
+}
+
+func TestValidateLayoutOptions(t *testing.T) {
+	const (
+		elkSource   = "vars.d2-config.layout-engine: elk\na.elk-layer-constraint: first\na -> b"
+		dagreSource = "vars.d2-config.layout-engine: dagre\na.elk-layer-constraint: first\na -> b"
+		plainSource = "a.elk-layer-constraint: first\na -> b"
+	)
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		env      []string
+		input    string
+		wantWarn int
+		enabled  bool
+		wantBad  string
+	}{
+		{"flag_dagre", []string{"validate", "--json", "--layout=dagre"}, nil, elkSource, 1, dagreEnabled, "dagre"},
+		{"flag_dagre_upper", []string{"validate", "--json", "--layout=DAGRE"}, nil, elkSource, 1, dagreEnabled, "DAGRE"},
+		{"flag_elk", []string{"validate", "--json", "--layout=elk"}, nil, dagreSource, 0, elkEnabled, "elk"},
+		{"flag_elk_upper", []string{"validate", "--json", "--layout=ELK"}, nil, dagreSource, 0, elkEnabled, "ELK"},
+		{"flag_tala", []string{"validate", "--json", "--layout=tala"}, nil, dagreSource, 0, true, ""},
+		{"flag_tala_mixed", []string{"validate", "--json", "--layout=TaLa"}, nil, dagreSource, 0, true, ""},
+		{"flag_before_validate_tala", []string{"--layout=tala", "validate", "--json"}, nil, dagreSource, 0, true, ""},
+		{"env_dagre", []string{"validate", "--json"}, []string{"D2_LAYOUT=dagre"}, elkSource, 1, dagreEnabled, "dagre"},
+		{"env_dagre_upper", []string{"validate", "--json"}, []string{"D2_LAYOUT=DAGRE"}, elkSource, 1, dagreEnabled, "DAGRE"},
+		{"env_elk_upper", []string{"validate", "--json"}, []string{"D2_LAYOUT=ELK"}, dagreSource, 0, elkEnabled, "ELK"},
+		{"env_tala", []string{"validate", "--json"}, []string{"D2_LAYOUT=tala"}, dagreSource, 0, true, ""},
+		{"flag_overrides_invalid_env", []string{"validate", "--json", "--layout=tala"}, []string{"D2_LAYOUT=dagree"}, dagreSource, 0, true, ""},
+		{"empty_env_uses_source_dagre", []string{"validate", "--json"}, []string{"D2_LAYOUT="}, dagreSource, 1, true, ""},
+		{"empty_env_omitted_source", []string{"validate", "--json"}, []string{"D2_LAYOUT="}, plainSource, 0, true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout bytes.Buffer
+			args := append([]string{"d2"}, tc.args...)
+			state := &xmain.TestState{
+				Run:    Run,
+				Env:    xos.NewEnv(tc.env),
+				Args:   append(args, "-"),
+				PWD:    t.TempDir(),
+				Stdin:  strings.NewReader(tc.input),
+				Stdout: &stdout,
+			}
+			state.Start(t, t.Context())
+			defer state.Cleanup(t)
+			err := state.Wait(t.Context())
+			if !tc.enabled {
+				var usage xmain.UsageError
+				if !errors.As(err, &usage) {
+					t.Fatalf("expected usage error for disabled layout, got %v", err)
+				}
+				want := `D2_LAYOUT "` + tc.wantBad + `" is not a supported built-in layout engine`
+				if !strings.Contains(err.Error(), want) {
+					t.Fatalf("error = %q, want substring %q", err.Error(), want)
+				}
+				if stdout.Len() != 0 {
+					t.Fatalf("expected empty stdout for disabled layout, got %q", stdout.String())
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			var report d2compiler.ValidationReport
+			if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+				t.Fatal(err)
+			}
+			if !report.Valid || report.WarningCount != tc.wantWarn {
+				t.Fatalf("got valid=%v warnings=%d, want valid=true warnings=%d (report: %s)", report.Valid, report.WarningCount, tc.wantWarn, stdout.Bytes())
+			}
+			if tc.wantWarn == 1 && (len(report.Diagnostics) != 1 || report.Diagnostics[0].Code != "elk-constraint-with-dagre") {
+				t.Fatalf("expected elk-constraint-with-dagre diagnostic, got %+v", report.Diagnostics)
+			}
+		})
+	}
+}
+
+func TestValidateInvalidLayout(t *testing.T) {
+	const input = "a.elk-layer-constraint: first\na -> b"
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		env     []string
+		wantBad string
+	}{
+		{"flag_typo", []string{"validate", "--layout=dagree"}, nil, "dagree"},
+		{"flag_before_validate_typo", []string{"--layout=dagree", "validate"}, nil, "dagree"},
+		{"short_flag_typo", []string{"validate", "-l", "dagree"}, nil, "dagree"},
+		{"json_flag_typo", []string{"validate", "--json", "--layout=dagree"}, nil, "dagree"},
+		{"flag_empty", []string{"validate", "--layout="}, nil, ""},
+		{"flag_whitespace", []string{"validate", "--layout= dagre "}, nil, " dagre "},
+		{"flag_external", []string{"validate", "--layout=external"}, nil, "external"},
+		{"env_typo", []string{"validate"}, []string{"D2_LAYOUT=dagree"}, "dagree"},
+		{"env_whitespace_only", []string{"validate"}, []string{"D2_LAYOUT= "}, " "},
+		{"env_whitespace_padded", []string{"validate"}, []string{"D2_LAYOUT= dagre "}, " dagre "},
+		{"json_env_typo", []string{"validate", "--json"}, []string{"D2_LAYOUT=dagree"}, "dagree"},
+		{"flag_typo_overrides_valid_env", []string{"validate", "--layout=dagree"}, []string{"D2_LAYOUT=tala"}, "dagree"},
+		{"flag_empty_overrides_valid_env", []string{"validate", "--layout="}, []string{"D2_LAYOUT=tala"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout bytes.Buffer
+			args := append([]string{"d2"}, tc.args...)
+			state := &xmain.TestState{
+				Run:    Run,
+				Env:    xos.NewEnv(tc.env),
+				Args:   append(args, "-"),
+				PWD:    t.TempDir(),
+				Stdin:  strings.NewReader(input),
+				Stdout: &stdout,
+			}
+			state.Start(t, t.Context())
+			defer state.Cleanup(t)
+			err := state.Wait(t.Context())
+			var usage xmain.UsageError
+			if !errors.As(err, &usage) {
+				t.Fatalf("expected usage error, got %v", err)
+			}
+			want := `D2_LAYOUT "` + tc.wantBad + `" is not a supported built-in layout engine`
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("error = %q, want substring %q", err.Error(), want)
+			}
+			if stdout.Len() != 0 {
+				t.Fatalf("expected empty stdout on invalid layout, got %q", stdout.String())
+			}
+		})
 	}
 }
