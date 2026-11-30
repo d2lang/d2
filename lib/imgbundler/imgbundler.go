@@ -21,6 +21,7 @@ import (
 	"github.com/d2lang/d2/lib/localfile"
 	"github.com/d2lang/d2/lib/netpolicy"
 	"github.com/d2lang/d2/lib/simplelog"
+	"github.com/d2lang/d2/lib/svg"
 	"github.com/d2lang/d2/lib/svgposter"
 )
 
@@ -42,7 +43,7 @@ const (
 	legacyCacheNamespace           = "imgbundler/imageasset/v2/default-http"
 )
 
-var imageRegex = regexp.MustCompile(`<image href="([^"]+)"`)
+var imageRegex = regexp.MustCompile(svg.ImageReferencePattern)
 
 // BundleOptions selects the references eligible for bundling. Resolver is one
 // cumulative-budget session, normally scoped to exactly one output document.
@@ -183,8 +184,6 @@ type repl struct {
 }
 
 type imageMatch struct {
-	start     int
-	end       int
 	hrefStart int
 	hrefEnd   int
 }
@@ -265,12 +264,10 @@ func findImageElementsForOptions(ctx context.Context, svg []byte, options Bundle
 			break
 		}
 		match := imageMatch{
-			start:     offset + indices[0],
-			end:       offset + indices[1],
 			hrefStart: offset + indices[2],
 			hrefEnd:   offset + indices[3],
 		}
-		offset = match.end
+		offset += indices[1]
 		hrefBytes := svg[match.hrefStart:match.hrefEnd]
 		href := string(hrefBytes)
 		class := classifyReference(href)
@@ -367,7 +364,7 @@ func runResolverWorkersWithLimit(ctx context.Context, l simplelog.Logger, svg []
 }
 
 func resolveReplacement(ctx context.Context, resolver *imageasset.Resolver, href string, budget *bundleBudget) ([]byte, error) {
-	resource, err := resolver.Resolve(ctx, html.UnescapeString(href))
+	resource, err := resolver.ResolveReference(ctx, html.UnescapeString(href))
 	if err != nil {
 		return nil, err
 	}
@@ -378,15 +375,10 @@ func resolveReplacement(ctx context.Context, resolver *imageasset.Resolver, href
 	if err != nil {
 		return nil, err
 	}
-	outputBytes := len(`<image href="`) + len(dataURI) + 1
-	if err := budget.reserveBundled(int64(outputBytes)); err != nil {
+	if err := budget.reserveBundled(int64(len(dataURI))); err != nil {
 		return nil, err
 	}
-	output := make([]byte, 0, outputBytes)
-	output = append(output, `<image href="`...)
-	output = append(output, dataURI...)
-	output = append(output, '"')
-	return output, nil
+	return dataURI, nil
 }
 
 func boundedLabel(label string, maxBytes int) string {
@@ -409,7 +401,7 @@ func applyReplacements(ctx context.Context, svg []byte, matches []imageMatch, re
 		if !ok {
 			continue
 		}
-		outputBytes += int64(len(replacement)) - int64(match.end-match.start)
+		outputBytes += int64(len(replacement)) - int64(match.hrefEnd-match.hrefStart)
 		if outputBytes > maxOutputBytes {
 			return svg, &bundleLimitError{name: "bundled SVG output", actual: outputBytes, limit: maxOutputBytes}
 		}
@@ -428,9 +420,9 @@ func applyReplacements(ctx context.Context, svg []byte, matches []imageMatch, re
 		if !ok {
 			continue
 		}
-		output = append(output, svg[previous:match.start]...)
+		output = append(output, svg[previous:match.hrefStart]...)
 		output = append(output, replacement...)
-		previous = match.end
+		previous = match.hrefEnd
 	}
 	output = append(output, svg[previous:]...)
 	return output, nil

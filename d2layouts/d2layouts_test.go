@@ -28,7 +28,7 @@ gridA: {
   a -> b -> c
 }
 sequenceB: {
-  shape: sequence_diagram
+  shape: sequence-diagram
   x -> y: request
 }
 ordinary: {
@@ -402,7 +402,7 @@ func TestLayoutNestedLogsShapesLazily(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A grid, a sequence diagram and ordinary shapes reach every log call.
-	g := compileLayoutTestGraph(t, "a -> b\ngrid: {\n  grid-columns: 1\n  c -> d\n}\nsequence: {\n  shape: sequence_diagram\n  e -> f\n}\n")
+	g := compileLayoutTestGraph(t, "a -> b\ngrid: {\n  grid-columns: 1\n  c -> d\n}\nsequence: {\n  shape: sequence-diagram\n  e -> f\n}\n")
 	if err := g.ApplyTheme(d2themescatalog.NeutralDefault.ID); err != nil {
 		t.Fatal(err)
 	}

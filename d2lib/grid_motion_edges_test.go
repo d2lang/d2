@@ -60,8 +60,8 @@ func TestGridMotionAttachedRouting(t *testing.T) {
 
 func TestGridMotionKeepsCenteredSQLPorts(t *testing.T) {
 	board, graph := compileGridMotionTest(t, `grid-rows: 1
-a: {shape: sql_table; id: int; value: int}
-b: {shape: sql_table; fk: int; value: int}
+a: {shape: sql-table; id: int; value: int}
+b: {shape: sql-table; fk: int; value: int}
 a.id -> b.fk`)
 	edges := newGridMotionEdges(board, board, graph, graph, map[string]bool{"b": true})
 	shapes := slices.Clone(board.Shapes)
@@ -106,16 +106,16 @@ func TestGridMotionSQLRowSwitchesFaces(t *testing.T) {
 			link := tc.link
 			peer := "shape: circle; width: 120; height: 120"
 			if link == "a.id -> b.id" {
-				peer = "shape: sql_table; id: int; name: string"
+				peer = "shape: sql-table; id: int; name: string"
 			}
 			source := `vars: {d2-config: {animate-interval: 1s; animate-duration: 600ms}}
 grid-rows: 1
-a: {shape: sql_table; id: int; name: string; value: text}
+a: {shape: sql-table; id: int; name: string; value: text}
 b: {` + peer + `}
 ` + link + `
 steps: {swap: {
  a: null
- a: {shape: sql_table; id: int; name: string; value: text}
+ a: {shape: sql-table; id: int; name: string; value: text}
  ` + link + `
 }}`
 			opts := dagreCompileOptions(new(int))
@@ -191,16 +191,16 @@ func TestGridMotionSQLAcrossSeparatedRows(t *testing.T) {
 			const source = `vars: {d2-config: {animate-interval: 1s; animate-duration: 600ms}}
 grid-rows: 2
 grid-columns: 2
-a: {shape: sql_table; id: int; name: text}
+a: {shape: sql-table; id: int; name: text}
 x
 y
-b: {shape: sql_table; key: int; other: text}
+b: {shape: sql-table; key: int; other: text}
 b.key -> a.name
 steps: {swap: {
   a: null; x: null; y: null; b: null
   x
-  a: {shape: sql_table; id: int; name: text}
-  b: {shape: sql_table; key: int; other: text}
+  a: {shape: sql-table; id: int; name: text}
+  b: {shape: sql-table; key: int; other: text}
   y
   b.key -> a.name
 }}`
@@ -298,12 +298,12 @@ func TestGridSequenceLifelinesFollowActors(t *testing.T) {
 	board, _ := compileGridMotionTest(t, `
 vars: {d2-config: {animate-interval: 1s; animate-duration: 900ms}}
 grid-columns: 2
-read: {shape: sequence_diagram; client -> server: request; server -> client: reply}
-write: {shape: sequence_diagram; client -> server: append; server -> client: ack}
+read: {shape: sequence-diagram; client -> server: request; server -> client: reply}
+write: {shape: sequence-diagram; client -> server: append; server -> client: ack}
 steps: {
- swap: {read: null; read: {shape: sequence_diagram; client -> server: request; server -> client: reply}}
+ swap: {read: null; read: {shape: sequence-diagram; client -> server: request; server -> client: reply}}
  remove: {read: null}
- restore: {read: {shape: sequence_diagram; client -> server: request; server -> client: reply}}
+ restore: {read: {shape: sequence-diagram; client -> server: request; server -> client: reply}}
 }
 `)
 	// Both panels use the same actor names and synthetic destination IDs.

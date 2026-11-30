@@ -479,10 +479,10 @@ func (b *builder) preflightConnection(connection d2target.Connection) error {
 			return err
 		}
 	}
-	if (connection.Tooltip != "" || connection.Link != "") && connection.Label == "" {
+	if (connection.Tooltip != "" || connection.Link != "") && !connection.HasLabel() {
 		return unsupported(object, "link/tooltip metadata without a label (the box-only link representation cannot encode route hit geometry)")
 	}
-	if connection.Label != "" {
+	if connection.HasLabel() {
 		position := label.FromString(connection.LabelPosition)
 		if !position.IsEdgePosition() {
 			return invalidField(object, "labelPosition", connection.LabelPosition, "must identify a connection label position")
@@ -496,6 +496,9 @@ func (b *builder) preflightConnection(connection d2target.Connection) error {
 		}
 	}
 	if connection.HasStaticIcon() {
+		if !connection.HasLabel() && !label.FromString(connection.IconPosition).IsEdgePosition() {
+			return invalidField(object, "iconPosition", connection.IconPosition, "must identify a connection icon position")
+		}
 		topLeft := connection.GetIconPosition()
 		if topLeft == nil || !finite(topLeft.X) || !finite(topLeft.Y) {
 			return invalidField(object, "iconPosition", connection.IconPosition, "must resolve to a finite point on the route")
@@ -656,8 +659,10 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 		return nil, err
 	}
 	b.connectionMask = connectionMask
-	crossings := d2target.ConnectionCrossings(b.diagram.Connections, b.idToShape, b.options.Sketch, d2themes.PaintVisibleIn(b.theme))
-	sharedShafts, sharedBorders := b.sharedStrokes(crossings)
+	paintVisible := d2themes.PaintVisibleIn(b.theme)
+	crossings := d2target.ConnectionCrossings(b.diagram.Connections, b.idToShape, b.options.Sketch, paintVisible)
+	lifelineGaps := b.diagram.SequenceLifelineLabelGaps(b.options.Sketch, paintVisible)
+	sharedShafts, sharedBorders := b.sharedStrokes(crossings, lifelineGaps)
 
 	objects := make([]diagramObject, 0, len(b.diagram.Shapes)+len(b.diagram.Connections))
 	for i, targetShape := range b.diagram.Shapes {
@@ -684,11 +689,17 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 	// delaying appendix measurement is what makes those titles part of the
 	// static raster rather than silently dropping them from paged formats.
 	renderedObjects := make([]*d2scene.Node, 0, len(objects))
+	hasActivations := b.diagram.HasSequenceActivations()
+	var captions []*d2scene.Node
 	var maskedShaftGroup *d2scene.Node
 	positionedTooltips := make([]*d2scene.Node, len(objects))
 	for index, object := range objects {
 		if err := b.ctx.Err(); err != nil {
 			return nil, err
+		}
+		if object.z > d2target.SequenceActivationZIndex && len(captions) > 0 {
+			renderedObjects = append(renderedObjects, captions...)
+			captions = nil
 		}
 		var node *d2scene.Node
 		var sharedCommands []d2scene.PathCommand
@@ -697,7 +708,15 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 		if object.shape != nil {
 			shape, clip = object.shape, object.shape.MotionClip
 			firstLink := len(b.links)
-			node, err = b.buildShape(*shape, sharedBorders[shape.ID])
+			if hasActivations && shape.OverlaySequenceCaption(b.diagram.Shapes, b.options.Sketch) {
+				var caption *d2scene.Node
+				node, err = b.buildShapeWithCaption(*shape, sharedBorders[shape.ID], &caption)
+				if caption != nil {
+					captions = append(captions, b.placeMotionNode(caption, clip, shape))
+				}
+			} else {
+				node, err = b.buildShape(*shape, sharedBorders[shape.ID])
+			}
 			if offset := shape.MotionOffset; offset != nil {
 				// Rich labels can add separate link regions while building their artwork.
 				for i := firstLink; i < len(b.links); i++ {
@@ -709,7 +728,7 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 			clip = object.connection.MotionClip
 			i := object.order - len(b.diagram.Shapes)
 			sharedCommands = sharedShafts[i]
-			node, err = b.buildConnection(*object.connection, crossingMask(viewBox, crossings[i]), sharedCommands)
+			node, err = b.buildConnection(*object.connection, connectionStrokeMask(viewBox, crossings[i], lifelineGaps[i]), sharedCommands)
 		}
 		if err != nil {
 			return nil, err
@@ -758,6 +777,7 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 	}
 
 	root.Children = append(root.Children, renderedObjects...)
+	root.Children = append(root.Children, captions...)
 	tooltipNumbers, linkNumbers := appendixIconNumbers(b.diagram)
 	var metadataNodes []*d2scene.Node
 	for index, object := range objects {
@@ -900,6 +920,11 @@ type diagramObject struct {
 }
 
 func (b *builder) buildShape(targetShape d2target.Shape, borders d2target.ShapeBorderPlan) (*d2scene.Node, error) {
+	return b.buildShapeWithCaption(targetShape, borders, nil)
+}
+
+func (b *builder) buildShapeWithCaption(targetShape d2target.Shape, borders d2target.ShapeBorderPlan, caption **d2scene.Node) (*d2scene.Node, error) {
+	targetShape.ResolveSequenceFrameFill()
 	targetShape.ResolveGradientAngles()
 	fillValue, strokeValue := d2themes.ShapeTheme(targetShape)
 	fill, err := b.paint(fillValue, fmt.Sprintf("shape %q fill", targetShape.ID))
@@ -1037,7 +1062,30 @@ func (b *builder) buildShape(targetShape d2target.Shape, borders d2target.ShapeB
 		if err != nil {
 			return nil, err
 		}
-		group.Children = append(group.Children, textNodes...)
+		if targetShape.LabelFill != "" && (targetShape.Language == "" || targetShape.SequenceRole == "group") {
+			fill, err := b.paint(targetShape.LabelFill, fmt.Sprintf("shape %q label fill", targetShape.ID))
+			if err != nil {
+				return nil, err
+			}
+			pos := label.FromString(targetShape.LabelPosition)
+			tab := targetShape.LabelFillBox(targetShape.LabelTopLeft(pos, targetShape.LabelBox(pos, targetShape.Geometry())))
+			backdrop := d2scene.NewNode(d2scene.Rect{
+				Box:  d2scene.Box{X: tab.TopLeft.X, Y: tab.TopLeft.Y, Width: tab.Width, Height: tab.Height},
+				Fill: fill,
+			})
+			backdrop.ID = targetShape.ID + ":label-fill"
+			textNodes = append([]*d2scene.Node{backdrop}, textNodes...)
+		}
+		if caption == nil {
+			group.Children = append(group.Children, textNodes...)
+		} else {
+			foreground := *group
+			foreground.ID += ":caption"
+			foreground.Children = textNodes
+			if *caption, err = b.finishShape(&foreground, targetShape); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return b.finishShape(group, targetShape)
 }
@@ -1071,18 +1119,6 @@ func (b *builder) buildShapeText(targetShape d2target.Shape) ([]*d2scene.Node, e
 		fill = labelGradient(fill, topLeft.X, topLeft.Y, targetShape.LabelWidth, targetShape.LabelHeight)
 	}
 	nodes := make([]*d2scene.Node, 0, len(lines)+1)
-	if targetShape.LabelFill != "" {
-		labelFill, err := b.paint(targetShape.LabelFill, fmt.Sprintf("shape %q label fill", targetShape.ID))
-		if err != nil {
-			return nil, err
-		}
-		fillNode := d2scene.NewNode(d2scene.Rect{
-			Box:  d2scene.Box{X: topLeft.X, Y: topLeft.Y, Width: float64(targetShape.LabelWidth), Height: float64(targetShape.LabelHeight)},
-			Fill: labelFill,
-		})
-		fillNode.ID = targetShape.ID + ":label-fill"
-		nodes = append(nodes, fillNode)
-	}
 	lineAdvance := float64(targetShape.LabelHeight) / float64(len(lines))
 	for i, line := range lines {
 		baseline := topLeft.Y + float64(targetShape.FontSize)

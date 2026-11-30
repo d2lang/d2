@@ -11,29 +11,36 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
-func compile(t *testing.T, source string, files fs.FS) (*d2target.Diagram, *d2graph.Graph) {
+func compileWithLayout(t *testing.T, source string, files fs.FS, engine string, layout d2graph.LayoutGraph) (*d2target.Diagram, *d2graph.Graph) {
 	t.Helper()
 	ruler, err := textmeasure.NewRuler()
 	if err != nil {
 		t.Fatal(err)
 	}
 	opts := &d2lib.CompileOptions{
-		InputPath: "film.d2", FS: files, AnimateTweens: new(true), Layout: new("dagre"), Ruler: ruler,
-		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
-			return func(ctx context.Context, g *d2graph.Graph) error { return d2dagrelayout.Layout(ctx, g, nil) }, nil
-		},
+		InputPath: "film.d2", FS: files, AnimateTweens: new(true), Layout: &engine, Ruler: ruler,
+		LayoutResolver: func(string) (d2graph.LayoutGraph, error) { return layout, nil },
 	}
 	d, g, err := d2lib.Compile(log.WithDefault(t.Context()), source, opts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return d, g
+}
+
+func compile(t *testing.T, source string, files fs.FS) (*d2target.Diagram, *d2graph.Graph) {
+	t.Helper()
+	return compileWithLayout(t, source, files, "dagre", func(ctx context.Context, g *d2graph.Graph) error {
+		return d2dagrelayout.Layout(ctx, g, nil)
+	})
 }
 
 func TestReviewAuthoredMotion(t *testing.T) {
@@ -287,4 +294,248 @@ scenarios: {
 	if !slices.Equal(crowded, []string{"scenarios.light"}) {
 		t.Errorf("crowded boards = %v, want the adjacent scenario comparison", crowded)
 	}
+}
+
+func TestCrowdedEasedSubpixelMoves(t *testing.T) {
+	const source = `vars: {d2-config: {animate-interval: 2500ms; animate-duration: 2s}}
+a: "" {left: 0; top: 0; width: 40; height: 40}
+b: "" {left: 0; top: 100; width: 40; height: 40}
+c: "" {left: 0; top: 200; width: 40; height: 40}
+d: "" {left: 0; top: 300; width: 40; height: 40}
+e: "" {left: 0; top: 400; width: 40; height: 40}
+f: "" {left: 0; top: 500; width: 40; height: 40}
+steps: {
+  move: {
+    a.left: 600
+    b.left: 300
+    c.left: 150
+    d.left: 60
+    e.left: 25
+    f.left: 10
+  }
+}`
+	d, g := compileWithLayout(t, source, nil, "tala", d2talalayout.DefaultLayout)
+	step := d.Steps[0]
+	if len(step.TweenFrames) < 2 {
+		t.Fatalf("expected eased tween samples, got %d", len(step.TweenFrames))
+	}
+	// Sanity-check that the first moving sample is still subpixel (integer Pos == 0)
+	// with non-zero MotionOffset on all six shapes.
+	for _, s := range step.TweenFrames[1].Shapes {
+		if s.Pos.X != 0 || s.MotionOffset == nil || s.MotionOffset.X <= 0 {
+			t.Fatalf("shape %s frame 1: Pos=%v MotionOffset=%v, want subpixel move from 0", s.ID, s.Pos, s.MotionOffset)
+		}
+	}
+	got, err := Motion(t.Context(), d, g, 2500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Code != "crowded-step" || got[0].Board != "steps.move" || !strings.HasPrefix(got[0].Message, "6 objects") {
+		t.Fatalf("expected crowded-step for 6 simultaneous eased moves, got: %+v", got)
+	}
+}
+
+func TestStationaryMotionOffsetAndSubpixelStagger(t *testing.T) {
+	cloneFrame := func(base *d2target.Diagram) *d2target.Diagram {
+		s := *base
+		s.Steps = nil
+		s.TweenFrames = nil
+		s.TweenDurationMS = 0
+		s.TweenFrameEndsMS = nil
+		s.Shapes = slices.Clone(base.Shapes)
+		return &s
+	}
+
+	t.Run("zero motion offset on stationary shapes", func(t *testing.T) {
+		d, g := compile(t, `grid-columns: 6
+a; b; c; d; e; f
+steps: {
+  hold: {}
+}`, nil)
+		step := d.Steps[0]
+		f0, f1 := cloneFrame(d), cloneFrame(d)
+		for i := range f0.Shapes {
+			f0.Shapes[i].MotionOffset = geo.NewPoint(0, 0)
+			f1.Shapes[i].MotionOffset = geo.NewPoint(0, 0)
+		}
+		step.TweenDurationMS = 400
+		step.TweenFrames = []*d2target.Diagram{f0, f1}
+		got, err := Motion(t.Context(), d, g, 1000)
+		if err != nil || len(got) != 0 {
+			t.Fatalf("stationary shapes with zero MotionOffset should not trigger warnings: %+v, %v", got, err)
+		}
+	})
+
+	t.Run("five moving plus one stationary with zero motion offset", func(t *testing.T) {
+		d, g := compile(t, `grid-columns: 6
+a; b; c; d; e; f
+steps: {
+  five: {}
+}`, nil)
+		step := d.Steps[0]
+		f0, f1 := cloneFrame(d), cloneFrame(d)
+		for i := range 6 {
+			f0.Shapes[i].MotionOffset = geo.NewPoint(0, 0)
+			f1.Shapes[i].MotionOffset = geo.NewPoint(0, 0)
+		}
+		for i := range 5 {
+			f1.Shapes[i].MotionOffset = geo.NewPoint(0.25, 0)
+			step.Shapes[i].Pos.X += 10
+		}
+		step.TweenDurationMS = 400
+		step.TweenFrames = []*d2target.Diagram{f0, f1}
+		got, err := Motion(t.Context(), d, g, 1000)
+		if err != nil || len(got) != 0 {
+			t.Fatalf("expected only 5 moving shapes (no crowded-step): %+v, %v", got, err)
+		}
+	})
+
+	t.Run("five moving plus one stationary with equivalent rendered position", func(t *testing.T) {
+		d, g := compile(t, `grid-columns: 6
+a; b; c; d; e; f
+steps: {
+  nudge: {}
+}`, nil)
+		// Give shape f a fractional base position and test an equivalent
+		// integer-anchor representation (Pos.X+1, MotionOffset.X-1) in the tween.
+		d.Shapes[5].MotionOffset = geo.NewPoint(0.5, 0)
+		step := d.Steps[0]
+		step.Shapes[5].Pos.X++
+		step.Shapes[5].MotionOffset = geo.NewPoint(-0.5, 0)
+
+		f0, f1 := cloneFrame(d), cloneFrame(d)
+		f0.Shapes[5].MotionOffset = geo.NewPoint(0.5, 0)
+		f1.Shapes[5].Pos.X++
+		f1.Shapes[5].MotionOffset = geo.NewPoint(-0.5, 0)
+		for i := range 5 {
+			f0.Shapes[i].MotionOffset = geo.NewPoint(0, 0)
+			f1.Shapes[i].MotionOffset = geo.NewPoint(0.25, 0)
+			step.Shapes[i].Pos.X += 10
+		}
+		step.TweenDurationMS = 400
+		step.TweenFrames = []*d2target.Diagram{f0, f1}
+		got, err := Motion(t.Context(), d, g, 1000)
+		if err != nil || len(got) != 0 {
+			t.Fatalf("expected only 5 moving shapes (no crowded-step): %+v, %v", got, err)
+		}
+	})
+
+	t.Run("staggered subpixel starts stay uncrowded", func(t *testing.T) {
+		d, g := compile(t, `grid-columns: 6
+a; b; c; d; e; f
+steps: {
+  stagger: {}
+}`, nil)
+		step := d.Steps[0]
+		f0, f1, f2 := cloneFrame(d), cloneFrame(d), cloneFrame(d)
+		for i := range 6 {
+			f0.Shapes[i].MotionOffset = geo.NewPoint(0, 0)
+			f1.Shapes[i].MotionOffset = geo.NewPoint(0, 0)
+			f2.Shapes[i].MotionOffset = geo.NewPoint(0, 0)
+			step.Shapes[i].Pos.X += 10
+		}
+		// First 3 start moving at 25 ms, last 3 stay at offset (0,0) until 325 ms.
+		for i := range 3 {
+			f1.Shapes[i].MotionOffset = geo.NewPoint(0.1, 0)
+			f2.Shapes[i].MotionOffset = geo.NewPoint(0.4, 0)
+		}
+		for i := 3; i < 6; i++ {
+			f2.Shapes[i].MotionOffset = geo.NewPoint(0.1, 0)
+		}
+		step.TweenDurationMS = 400
+		step.TweenFrames = []*d2target.Diagram{f0, f1, f2}
+		step.TweenFrameEndsMS = []int{25, 325, 375}
+		got, err := Motion(t.Context(), d, g, 1000)
+		if err != nil || len(got) != 0 {
+			t.Fatalf("staggered subpixel moves >200ms apart should not be crowded: %+v, %v", got, err)
+		}
+	})
+}
+
+func TestVisibleWithMotionClipAndMotionOffset(t *testing.T) {
+	clip := &d2target.MotionClip{Point: d2target.Point{X: 10, Y: 20}, Width: 30, Height: 40}
+	for _, tc := range []struct {
+		name   string
+		pos    d2target.Point
+		offset *geo.Point
+		want   bool
+	}{
+		{"outside right edge without offset", d2target.Point{X: 40, Y: 20}, nil, false},
+		{"nudged inside right edge by negative offset", d2target.Point{X: 40, Y: 20}, geo.NewPoint(-0.25, 0), true},
+		{"stays outside right edge with positive offset", d2target.Point{X: 40, Y: 20}, geo.NewPoint(0.25, 0), false},
+		{"outside left edge without offset", d2target.Point{X: 0, Y: 20}, nil, false},
+		{"nudged inside left edge by positive offset", d2target.Point{X: 0, Y: 20}, geo.NewPoint(0.25, 0), true},
+		{"stays outside left edge with negative offset", d2target.Point{X: 0, Y: 20}, geo.NewPoint(-0.25, 0), false},
+		{"outside top edge without offset", d2target.Point{X: 10, Y: 10}, nil, false},
+		{"nudged inside top edge by positive offset", d2target.Point{X: 10, Y: 10}, geo.NewPoint(0, 0.25), true},
+		{"outside bottom edge without offset", d2target.Point{X: 10, Y: 60}, nil, false},
+		{"nudged inside bottom edge by negative offset", d2target.Point{X: 10, Y: 60}, geo.NewPoint(0, -0.25), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &d2target.Shape{
+				ID: "x", Pos: tc.pos, Width: 10, Height: 10, Opacity: 1,
+				MotionClip: clip, MotionOffset: tc.offset,
+			}
+			if got := visible(s); got != tc.want {
+				t.Errorf("visible(%+v) = %v, want %v", s, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestReplacedIDUsesRenderedPosition(t *testing.T) {
+	const source = `anchor
+old: Alpha
+steps: {
+  swap: {
+    old: null
+    fresh: Beta
+  }
+}`
+	findShape := func(t *testing.T, d *d2target.Diagram, id string) *d2target.Shape {
+		t.Helper()
+		for i := range d.Shapes {
+			if d.Shapes[i].ID == id {
+				return &d.Shapes[i]
+			}
+		}
+		t.Fatalf("missing shape %s", id)
+		return nil
+	}
+
+	t.Run("distinct motion offset is not same box", func(t *testing.T) {
+		d, g := compile(t, source, nil)
+		oldShape := findShape(t, d, "old")
+		freshShape := findShape(t, d.Steps[0], "fresh")
+		oldShape.Pos, oldShape.Width, oldShape.Height = d2target.Point{X: 10, Y: 20}, 50, 40
+		oldShape.MotionOffset = geo.NewPoint(0.25, 0)
+		freshShape.Pos, freshShape.Width, freshShape.Height = d2target.Point{X: 10, Y: 20}, 50, 40
+		freshShape.MotionOffset = nil
+		got, err := Motion(t.Context(), d, g, 2000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.ContainsFunc(got, func(x Diagnostic) bool { return x.Code == "replaced-id" }) {
+			t.Fatalf("different rendered positions should not trigger replaced-id: %+v", got)
+		}
+	})
+
+	t.Run("equivalent rendered position triggers replaced-id", func(t *testing.T) {
+		d, g := compile(t, source, nil)
+		oldShape := findShape(t, d, "old")
+		freshShape := findShape(t, d.Steps[0], "fresh")
+		oldShape.Pos, oldShape.Width, oldShape.Height = d2target.Point{X: 10, Y: 20}, 50, 40
+		oldShape.MotionOffset = geo.NewPoint(0.5, 0)
+		freshShape.Pos, freshShape.Width, freshShape.Height = d2target.Point{X: 11, Y: 20}, 50, 40
+		freshShape.MotionOffset = geo.NewPoint(-0.5, 0)
+		got, err := Motion(t.Context(), d, g, 2000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(got, func(x Diagnostic) bool {
+			return x.Code == "replaced-id" && x.Board == "steps.swap" && x.Object == "old"
+		}) {
+			t.Fatalf("equivalent rendered positions should trigger replaced-id: %+v", got)
+		}
+	})
 }

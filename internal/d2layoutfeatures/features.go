@@ -39,7 +39,9 @@ func Check(name string, g *d2graph.Graph) error {
 		}
 		if (obj.WidthAttr != nil || obj.HeightAttr != nil) &&
 			len(obj.ChildrenArray) > 0 && !obj.IsGridDiagram() {
-			if supported&containerDimensions == 0 {
+			// A participant's children are timeline items. The sequence layout
+			// sizes the participant and its activations, including repeated headers.
+			if supported&containerDimensions == 0 && (obj.SequenceTimelineOwner() == nil || obj.SequenceDiagramActor() == nil) {
 				return fmt.Errorf(`Object "%s" has attribute "width" and/or "height" set, but layout engine "%s" does not support dimensions set on containers. See https://d2lang.com/tour/layouts/#layout-specific-functionality for more.`, obj.AbsID(), name)
 			}
 		}

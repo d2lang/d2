@@ -3,7 +3,7 @@
     "name": "",
     "isFolderOnly": false,
     "ast": {
-      "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,0:0:0-6:0:60",
+      "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,0:0:0-6:0:77",
       "nodes": [
         {
           "map_key": {
@@ -30,8 +30,8 @@
                 "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,0:7:7-0:23:23",
                 "value": [
                   {
-                    "string": "sequence_diagram",
-                    "raw_string": "sequence_diagram"
+                    "string": "sequence-diagram",
+                    "raw_string": "sequence-diagram"
                   }
                 ]
               }
@@ -85,7 +85,7 @@
         },
         {
           "map_key": {
-            "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,2:0:30-5:1:59",
+            "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,2:0:30-5:1:76",
             "key": {
               "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,2:0:30-2:2:32",
               "path": [
@@ -105,20 +105,53 @@
             "primary": {},
             "value": {
               "map": {
-                "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,2:4:34-5:1:59",
+                "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,2:4:34-5:1:76",
                 "nodes": [
                   {
                     "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:37-3:15:51",
+                      "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,2:5:35-2:22:52",
+                      "key": {
+                        "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,2:5:35-2:10:40",
+                        "path": [
+                          {
+                            "unquoted_string": {
+                              "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,2:5:35-2:10:40",
+                              "value": [
+                                {
+                                  "string": "shape",
+                                  "raw_string": "shape"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      },
+                      "primary": {},
+                      "value": {
+                        "unquoted_string": {
+                          "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,2:12:42-2:22:52",
+                          "value": [
+                            {
+                              "string": "edge-group",
+                              "raw_string": "edge-group"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "map_key": {
+                      "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:54-3:15:68",
                       "edges": [
                         {
-                          "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:37-3:15:51",
+                          "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:54-3:15:68",
                           "src": {
-                            "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:37-3:6:42",
+                            "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:54-3:6:59",
                             "path": [
                               {
                                 "unquoted_string": {
-                                  "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:37-3:2:38",
+                                  "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:54-3:2:55",
                                   "value": [
                                     {
                                       "string": "x",
@@ -129,7 +162,7 @@
                               },
                               {
                                 "unquoted_string": {
-                                  "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:3:39-3:4:40",
+                                  "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:3:56-3:4:57",
                                   "value": [
                                     {
                                       "string": "y",
@@ -140,7 +173,7 @@
                               },
                               {
                                 "unquoted_string": {
-                                  "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:5:41-3:6:42",
+                                  "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:5:58-3:6:59",
                                   "value": [
                                     {
                                       "string": "q",
@@ -153,11 +186,11 @@
                           },
                           "src_arrow": "",
                           "dst": {
-                            "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:10:46-3:15:51",
+                            "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:10:63-3:15:68",
                             "path": [
                               {
                                 "unquoted_string": {
-                                  "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:10:46-3:11:47",
+                                  "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:10:63-3:11:64",
                                   "value": [
                                     {
                                       "string": "j",
@@ -168,7 +201,7 @@
                               },
                               {
                                 "unquoted_string": {
-                                  "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:12:48-3:13:49",
+                                  "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:12:65-3:13:66",
                                   "value": [
                                     {
                                       "string": "y",
@@ -179,7 +212,7 @@
                               },
                               {
                                 "unquoted_string": {
-                                  "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:14:50-3:15:51",
+                                  "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:14:67-3:15:68",
                                   "value": [
                                     {
                                       "string": "p",
@@ -199,13 +232,13 @@
                   },
                   {
                     "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,4:1:53-4:5:57",
+                      "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,4:1:70-4:5:74",
                       "key": {
-                        "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,4:1:53-4:5:57",
+                        "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,4:1:70-4:5:74",
                         "path": [
                           {
                             "unquoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,4:1:53-4:5:57",
+                              "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,4:1:70-4:5:74",
                               "value": [
                                 {
                                   "string": "meow",
@@ -231,6 +264,7 @@
       "id": "",
       "id_val": "",
       "attributes": {
+        "sequence": {},
         "label": {
           "value": ""
         },
@@ -242,7 +276,7 @@
         "iconStyle": {},
         "near_key": null,
         "shape": {
-          "value": "sequence_diagram"
+          "value": "sequence-diagram"
         },
         "direction": {
           "value": ""
@@ -263,6 +297,12 @@
           }
         ],
         "attributes": {
+          "sequenceOrder": [
+            14,
+            0,
+            3,
+            1
+          ],
           "label": {
             "value": ""
           },
@@ -333,11 +373,11 @@
           },
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:37-3:6:42",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:54-3:6:59",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:37-3:2:38",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:54-3:2:55",
                     "value": [
                       {
                         "string": "x",
@@ -348,7 +388,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:3:39-3:4:40",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:3:56-3:4:57",
                     "value": [
                       {
                         "string": "y",
@@ -359,7 +399,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:5:41-3:6:42",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:5:58-3:6:59",
                     "value": [
                       {
                         "string": "q",
@@ -375,6 +415,12 @@
           }
         ],
         "attributes": {
+          "sequenceOrder": [
+            4,
+            0,
+            1,
+            0
+          ],
           "label": {
             "value": "x"
           },
@@ -443,11 +489,11 @@
           },
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:37-3:6:42",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:54-3:6:59",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:37-3:2:38",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:54-3:2:55",
                     "value": [
                       {
                         "string": "x",
@@ -458,7 +504,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:3:39-3:4:40",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:3:56-3:4:57",
                     "value": [
                       {
                         "string": "y",
@@ -469,7 +515,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:5:41-3:6:42",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:5:58-3:6:59",
                     "value": [
                       {
                         "string": "q",
@@ -485,8 +531,14 @@
           }
         ],
         "attributes": {
+          "sequenceOrder": [
+            4,
+            0,
+            1,
+            2
+          ],
           "label": {
-            "value": "y"
+            "value": ""
           },
           "labelDimensions": {
             "width": 0,
@@ -496,7 +548,7 @@
           "iconStyle": {},
           "near_key": null,
           "shape": {
-            "value": "rectangle"
+            "value": ""
           },
           "direction": {
             "value": ""
@@ -553,11 +605,11 @@
           },
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:37-3:6:42",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:54-3:6:59",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:37-3:2:38",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:1:54-3:2:55",
                     "value": [
                       {
                         "string": "x",
@@ -568,7 +620,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:3:39-3:4:40",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:3:56-3:4:57",
                     "value": [
                       {
                         "string": "y",
@@ -579,7 +631,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:5:41-3:6:42",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:5:58-3:6:59",
                     "value": [
                       {
                         "string": "q",
@@ -595,8 +647,14 @@
           }
         ],
         "attributes": {
+          "sequenceOrder": [
+            4,
+            0,
+            1,
+            4
+          ],
           "label": {
-            "value": "q"
+            "value": ""
           },
           "labelDimensions": {
             "width": 0,
@@ -606,7 +664,7 @@
           "iconStyle": {},
           "near_key": null,
           "shape": {
-            "value": "rectangle"
+            "value": ""
           },
           "direction": {
             "value": ""
@@ -641,6 +699,12 @@
           }
         ],
         "attributes": {
+          "sequenceOrder": [
+            8,
+            0,
+            2,
+            0
+          ],
           "label": {
             "value": "ok"
           },
@@ -652,7 +716,7 @@
           "iconStyle": {},
           "near_key": null,
           "shape": {
-            "value": "rectangle"
+            "value": "edge-group"
           },
           "direction": {
             "value": ""
@@ -667,11 +731,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:10:46-3:15:51",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:10:63-3:15:68",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:10:46-3:11:47",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:10:63-3:11:64",
                     "value": [
                       {
                         "string": "j",
@@ -682,7 +746,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:12:48-3:13:49",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:12:65-3:13:66",
                     "value": [
                       {
                         "string": "y",
@@ -693,7 +757,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:14:50-3:15:51",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:14:67-3:15:68",
                     "value": [
                       {
                         "string": "p",
@@ -709,6 +773,12 @@
           }
         ],
         "attributes": {
+          "sequenceOrder": [
+            14,
+            0,
+            3,
+            10
+          ],
           "label": {
             "value": "j"
           },
@@ -735,11 +805,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:10:46-3:15:51",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:10:63-3:15:68",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:10:46-3:11:47",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:10:63-3:11:64",
                     "value": [
                       {
                         "string": "j",
@@ -750,7 +820,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:12:48-3:13:49",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:12:65-3:13:66",
                     "value": [
                       {
                         "string": "y",
@@ -761,7 +831,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:14:50-3:15:51",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:14:67-3:15:68",
                     "value": [
                       {
                         "string": "p",
@@ -777,8 +847,14 @@
           }
         ],
         "attributes": {
+          "sequenceOrder": [
+            14,
+            0,
+            3,
+            12
+          ],
           "label": {
-            "value": "y"
+            "value": ""
           },
           "labelDimensions": {
             "width": 0,
@@ -788,7 +864,7 @@
           "iconStyle": {},
           "near_key": null,
           "shape": {
-            "value": "rectangle"
+            "value": ""
           },
           "direction": {
             "value": ""
@@ -803,11 +879,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:10:46-3:15:51",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:10:63-3:15:68",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:10:46-3:11:47",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:10:63-3:11:64",
                     "value": [
                       {
                         "string": "j",
@@ -818,7 +894,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:12:48-3:13:49",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:12:65-3:13:66",
                     "value": [
                       {
                         "string": "y",
@@ -829,7 +905,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:14:50-3:15:51",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,3:14:67-3:15:68",
                     "value": [
                       {
                         "string": "p",
@@ -845,8 +921,14 @@
           }
         ],
         "attributes": {
+          "sequenceOrder": [
+            14,
+            0,
+            3,
+            14
+          ],
           "label": {
-            "value": "p"
+            "value": ""
           },
           "labelDimensions": {
             "width": 0,
@@ -856,7 +938,7 @@
           "iconStyle": {},
           "near_key": null,
           "shape": {
-            "value": "rectangle"
+            "value": ""
           },
           "direction": {
             "value": ""
@@ -871,11 +953,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,4:1:53-4:5:57",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,4:1:70-4:5:74",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,4:1:53-4:5:57",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence_container_2.d2,4:1:70-4:5:74",
                     "value": [
                       {
                         "string": "meow",
@@ -891,6 +973,12 @@
           }
         ],
         "attributes": {
+          "sequenceOrder": [
+            21,
+            0,
+            4,
+            1
+          ],
           "label": {
             "value": "meow"
           },

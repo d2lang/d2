@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"sort"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/d2lang/d2/d2renderers/d2ascii/asciicanvas"
@@ -14,7 +16,9 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2ascii/asciishapes"
 	"github.com/d2lang/d2/d2renderers/d2ascii/charset"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/color"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/log"
 )
 
@@ -76,10 +80,13 @@ func (a *ASCIIartist) GetBoundary(s d2target.Shape) (Point, Point) {
 		Ctx:    a.ctx,
 	}
 	x1, y1, wC, hC := shapeCtx.Calibrate(posX, posY, width, height)
+	if s.SequenceRole == "span" {
+		return Point{X: x1, Y: y1}, Point{X: x1 + wC, Y: y1 + hC}
+	}
 
 	// Apply the same width adjustments as the drawing code
 	preserveWidth := hasConnectionsAtRightEdge(s, a.diagram.Connections, a.FW)
-	preserveHeight := hasConnectionsAtTopEdge(s, a.diagram.Connections, a.FH)
+	preserveHeight := preserveShapeHeight(s, a.diagram.Connections, a.FH)
 	if preserveWidth && s.Label != "" {
 		availableSpace := wC - utf8.RuneCountInString(s.Label)
 		if availableSpace >= asciishapes.MinLabelPadding && availableSpace%2 == 1 {
@@ -274,10 +281,56 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	}
 	a.canvas = asciicanvas.New(width, height)
 
+	// Lifelines are behind frame borders, actors and activations. Their
+	// routes already contain the gaps for notes and repeated headers.
+	for _, conn := range diagram.Connections {
+		if conn.SequenceRole == "lifeline" && conn.Opacity > 0 && len(conn.Route) == 2 {
+			x, start := a.calibrateXY(conn.Route[0].X+float64(xOffset), conn.Route[0].Y+float64(yOffset))
+			_, end := a.calibrateXY(conn.Route[1].X+float64(xOffset), conn.Route[1].Y+float64(yOffset))
+			for y := int(start); y <= int(end); y++ {
+				a.canvas.Set(int(x), y, a.chars.Vertical())
+			}
+		}
+	}
+	// A divider crosses the whole frame, behind the activation bars.
+	for _, conn := range diagram.Connections {
+		if conn.SequenceRole == "divider" && conn.Opacity > 0 && len(conn.Route) == 2 {
+			left, y := a.calibrateXY(conn.Route[0].X+float64(xOffset), conn.Route[0].Y+float64(yOffset))
+			right, _ := a.calibrateXY(conn.Route[1].X+float64(xOffset), conn.Route[1].Y+float64(yOffset))
+			for x := int(left) + 1; x < int(right); x += 2 {
+				a.canvas.Set(x, int(y), a.chars.Hyphen())
+			}
+		}
+	}
 	log.Debug(ctx, "processing shapes", slog.Int("count", len(diagram.Shapes)), slog.Int("xOffset", xOffset), slog.Int("yOffset", yOffset))
+	// Preserve ordinary shapes' positions in the paint order, while placing
+	// sequence frames below their contents regardless of declaration order.
+	var sequenceShapes []d2target.Shape
+	for _, shape := range diagram.Shapes {
+		if shape.SequenceRole != "" {
+			sequenceShapes = append(sequenceShapes, shape)
+		}
+	}
+	sort.SliceStable(sequenceShapes, func(i, j int) bool {
+		if sequenceShapes[i].ZIndex != sequenceShapes[j].ZIndex {
+			return sequenceShapes[i].ZIndex < sequenceShapes[j].ZIndex
+		}
+		return sequenceShapes[i].Level < sequenceShapes[j].Level
+	})
 	for i, shape := range diagram.Shapes {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if shape.SequenceRole != "" {
+			shape, sequenceShapes = sequenceShapes[0], sequenceShapes[1:]
+		}
+		if shape.SequenceRole == "branch" || (shape.SequenceRole != "" && shape.Opacity == 0) {
+			continue
+		}
+		// The text grid draws the frame caption at its layout anchor after the
+		// routes. The generic rectangle centers it on top of the first guard.
+		if shape.SequenceRole == "group" {
+			shape.Label = ""
 		}
 		log.Debug(ctx, "processing shape", slog.Int("index", i), slog.String("id", shape.ID), slog.String("type", shape.Type), slog.Float64("x", float64(shape.Pos.X)), slog.Float64("y", float64(shape.Pos.Y)), slog.Float64("width", float64(shape.Width)), slog.Float64("height", float64(shape.Height)))
 
@@ -287,7 +340,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		log.Debug(ctx, "position adjusted", slog.Float64("originalX", float64(originalX)), slog.Float64("originalY", float64(originalY)), slog.Int("newX", adjustedX), slog.Int("newY", adjustedY))
 
 		preserveWidth := hasConnectionsAtRightEdge(shape, diagram.Connections, a.FW)
-		preserveHeight := hasConnectionsAtTopEdge(shape, diagram.Connections, a.FH)
+		preserveHeight := preserveShapeHeight(shape, diagram.Connections, a.FH)
 		log.Debug(ctx, "edge connections", slog.Bool("preserveWidth", preserveWidth))
 
 		shapeCtx := &asciishapes.Context{
@@ -299,6 +352,17 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			Ctx:    ctx,
 		}
 
+		if shape.SequenceRole == "span" {
+			x, y, w, h := shapeCtx.Calibrate(float64(adjustedX), float64(adjustedY), float64(shape.Width), float64(shape.Height))
+			// An activation is opaque over the lifeline and the frame borders.
+			for row := max(0, y+1); row < min(a.canvas.Height(), y+h); row++ {
+				for col := max(0, x+1); col < min(a.canvas.Width(), x+w); col++ {
+					a.canvas.Set(col, row, " ")
+				}
+			}
+			asciishapes.DrawBorder(shapeCtx, x, y, x+w, y+h)
+			continue
+		}
 		originalWidth := shape.Width
 		adjustedWidth := shape.Width
 		if preserveWidth && shape.Label != "" {
@@ -380,45 +444,122 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			asciishapes.DrawRect(shapeCtx, drawX, drawY, drawWidth, drawHeight, shape.Label, shape.LabelPosition, symbol, preserveHeight)
 		}
 	}
-	for _, conn := range diagram.Connections {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		adjustedRoute := make([]*geo.Point, len(conn.Route))
-		for i, r := range conn.Route {
-			adjustedRoute[i] = &geo.Point{
-				X: r.X + float64(xOffset),
-				Y: r.Y + float64(yOffset),
+	// Paint arrowless guides before messages, then place sequence captions on
+	// top so spaces and punctuation remain legible where a lifeline crosses.
+	for _, arrows := range []bool{false, true} {
+		for _, conn := range diagram.Connections {
+			if err := ctx.Err(); err != nil {
+				return nil, err
 			}
-		}
-
-		tempConn := conn
-		tempConn.Route = adjustedRoute
-
-		if conn.DstArrow == d2target.NoArrowhead && conn.SrcArrow == d2target.NoArrowhead {
-			asciiroute.DrawRoute(a, tempConn)
+			hasArrow := conn.DstArrow != d2target.NoArrowhead || conn.SrcArrow != d2target.NoArrowhead
+			if hasArrow != arrows || conn.SequenceRole == "lifeline" || conn.SequenceRole == "divider" || conn.SequenceRole != "" && conn.Opacity == 0 {
+				continue
+			}
+			route := make([]*geo.Point, len(conn.Route))
+			for i, point := range conn.Route {
+				route[i] = geo.NewPoint(point.X+float64(xOffset), point.Y+float64(yOffset))
+			}
+			conn.Route = route
+			if conn.SequenceRole == "message" {
+				conn.Label = ""
+			}
+			asciiroute.DrawRoute(a, conn)
 		}
 	}
-	for _, conn := range diagram.Connections {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if conn.DstArrow != d2target.NoArrowhead || conn.SrcArrow != d2target.NoArrowhead {
-			adjustedRoute := make([]*geo.Point, len(conn.Route))
-			for i, r := range conn.Route {
-				adjustedRoute[i] = &geo.Point{
-					X: r.X + float64(xOffset),
-					Y: r.Y + float64(yOffset),
+	for _, s := range diagram.Shapes {
+		if (s.SequenceRole == "branch" || s.SequenceRole == "group" || s.SequenceRole == "span") && s.Opacity > 0 && s.Label != "" && color.PaintVisibleThroughout(s.GetFontColor()) {
+			pos := label.FromString(s.LabelPosition)
+			at := s.LabelTopLeft(pos, s.LabelBox(pos, s.Geometry()))
+			if at == nil {
+				continue
+			}
+			x, y := a.sequenceCaptionCell(s.Text, at, xOffset, yOffset)
+			if strings.HasPrefix(s.LabelPosition, "INSIDE_TOP_") {
+				_, border := a.calibrateXY(0, float64(s.Pos.Y+yOffset))
+				y = max(y, int(border)+1)
+			}
+			if strings.HasSuffix(s.LabelPosition, "_LEFT") {
+				x = int(math.Ceil((at.X + float64(xOffset)) / a.FW * a.SCALE))
+			}
+			if s.SequenceRole == "span" && !pos.IsOutside() {
+				left, _ := a.calibrateXY(float64(s.Pos.X+xOffset), 0)
+				spanWidth, _ := a.calibrateXY(float64(s.Width), 0)
+				captionWidth := 0
+				for _, line := range strings.Split(s.Label, "\n") {
+					captionWidth = max(captionWidth, utf8.RuneCountInString(line))
+				}
+				if captionWidth >= int(spanWidth) {
+					x = int(left+spanWidth) + 1
+				} else {
+					x = max(int(left)+1, min(x, int(left+spanWidth)-captionWidth))
 				}
 			}
-
-			tempConn := conn
-			tempConn.Route = adjustedRoute
-
-			asciiroute.DrawRoute(a, tempConn)
+			a.canvas.DrawLabel(x, y, s.Label)
+		}
+	}
+	for _, c := range diagram.Connections {
+		c.Label = d2target.NumberedCaption(c.SequenceNumber, c.Label)
+		if c.SequenceRole != "message" || c.Opacity == 0 || c.Label == "" || !color.PaintVisibleThroughout(c.GetFontColor()) || len(c.Route) < 2 {
+			continue
+		}
+		at := c.GetLabelTopLeft()
+		if at == nil {
+			continue
+		}
+		x, y := a.sequenceCaptionCell(c.Text, at, xOffset, yOffset)
+		// Preserve the chosen side of the wire even when the text and wire
+		// round into the same terminal row. This also handles self-calls.
+		first, last := c.Route[0].Y, c.Route[len(c.Route)-1].Y
+		_, top := a.calibrateXY(0, min(first, last)+float64(yOffset))
+		_, bottom := a.calibrateXY(0, max(first, last)+float64(yOffset))
+		above := at.Y+float64(c.LabelHeight) <= min(first, last)
+		below := at.Y >= max(first, last)
+		insertAt := y
+		if above {
+			y = min(y, int(top)-strings.Count(c.Label, "\n")-1)
+			insertAt = int(top)
+		} else if below {
+			y = max(y, int(bottom)+1)
+			insertAt = int(bottom) + 1
+		}
+		// An outside caption may span more terminal cells than its measured
+		// text box. Insert any extra rows against its own wire so it cannot
+		// cover a header, another arrow, or a previous message's caption.
+		if a.sequenceCaptionCollides(x, y, c.Label, above || below) {
+			a.canvas.DrawLabelAbove(x, insertAt, c.Label)
+		} else {
+			a.canvas.DrawLabel(x, y, c.Label)
 		}
 	}
 	return a.canvas.ToByteArrayContext(ctx, a.chars, opts.MaxCells)
+}
+
+// Center the terminal glyphs in the same measured text box as the graphical
+// exports. A fixed-width cell and a proportional SVG glyph have different widths.
+func (a *ASCIIartist) sequenceCaptionCell(text d2target.Text, topLeft *geo.Point, xOffset, yOffset int) (int, int) {
+	x, y := a.calibrateXY(topLeft.X+float64(xOffset)+float64(text.LabelWidth)/2, topLeft.Y+float64(yOffset)+float64(text.LabelHeight)/2)
+	lines := strings.Split(text.Label, "\n")
+	width := 0
+	for _, line := range lines {
+		width = max(width, utf8.RuneCountInString(line))
+	}
+	return int(x) - width/2, int(y) - len(lines)/2
+}
+
+func (a *ASCIIartist) sequenceCaptionCollides(x, y int, text string, outside bool) bool {
+	for i, line := range strings.Split(text, "\n") {
+		for j := range utf8.RuneCountInString(line) {
+			cell := a.canvas.Get(x+j, y+i)
+			if outside && cell != "" && cell != " " && cell != a.chars.Vertical() {
+				return true
+			}
+			switch cell {
+			case a.chars.ArrowLeft(), a.chars.ArrowRight(), a.chars.ArrowUp(), a.chars.ArrowDown():
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (a *ASCIIartist) calibrateXY(x, y float64) (float64, float64) {
@@ -456,7 +597,12 @@ func hasConnectionsAtRightEdge(shape d2target.Shape, connections []d2target.Conn
 	return false
 }
 
-func hasConnectionsAtTopEdge(shape d2target.Shape, connections []d2target.Connection, fontHeight float64) bool {
+func preserveShapeHeight(shape d2target.Shape, connections []d2target.Connection, fontHeight float64) bool {
+	// A compact header occupies two row intervals: border, name, border.
+	// Expanding it for centering exposes part of the lifeline in its body.
+	if shape.IsSequenceHeader() && (shape.Type == d2target.ShapeRectangle || shape.Type == d2target.ShapeSquare) {
+		return true
+	}
 	shapeTop := float64(shape.Pos.Y)
 	shapeLeft := float64(shape.Pos.X)
 	shapeRight := float64(shape.Pos.X + shape.Width)

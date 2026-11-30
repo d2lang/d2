@@ -71,9 +71,7 @@ func (b *builder) buildAnnotations() ([]*d2scene.Node, error) {
 		if caption == nil {
 			continue
 		}
-		board := *b.diagram
-		board.Root.Annotation = caption
-		box := board.CaptionBox(inkTL, inkBR)
+		box := caption.CaptionBox(inkTL, inkBR)
 		if box == nil || caption.CaptionOpacity() <= 0 {
 			continue
 		}
@@ -114,7 +112,7 @@ func (b *builder) buildAnnotationText(object, id, markdown, fontFamily string, f
 	return b.buildMarkdownLabel(
 		object, id,
 		d2target.Text{Label: markdown, FontFamily: fontFamily, FontSize: fontSize, LabelWidth: layout.Width, LabelHeight: layout.Height},
-		paint, "", true,
+		paint, "", false,
 		geo.NewPoint(x, y),
 	)
 }

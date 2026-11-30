@@ -231,7 +231,7 @@ func TestMergeEdgesKeepsSharedAttachmentsDuringBendCleanup(t *testing.T) {
 			t.Errorf("merge=%t: %d departures and %d arrivals, want %d each", merged, len(starts), len(ends), want)
 		}
 	}
-	table := layoutOptionFixture(t, "table: {shape: sql_table; id: int; name: text}\ntable.id -> a\ntable.name -> a", func(o *ConfigurableOpts) { o.MergeEdges = true })
+	table := layoutOptionFixture(t, "table: {shape: sql-table; id: int; name: text}\ntable.id -> a\ntable.name -> a", func(o *ConfigurableOpts) { o.MergeEdges = true })
 	if *table.Edges[0].Route[0] == *table.Edges[1].Route[0] {
 		t.Fatal("distinct SQL columns share an attachment")
 	}

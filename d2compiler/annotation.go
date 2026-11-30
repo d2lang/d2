@@ -2,7 +2,6 @@ package d2compiler
 
 import (
 	"encoding/xml"
-	"regexp"
 	"strings"
 
 	"github.com/d2lang/d2/d2ast"
@@ -48,18 +47,7 @@ func (c *compiler) compileAnnotation(attrs *d2graph.Attributes, f *d2ir.Field) {
 				return
 			}
 		}
-		rendered, err := textmeasure.RenderMarkdown(text)
-		if err != nil {
-			c.errorf(f.LastPrimaryKey(), "malformed Markdown")
-			return
-		}
-		var parsed interface{}
-		if err := xml.Unmarshal([]byte("<div>"+rendered+"</div>"), &parsed); err != nil {
-			if syntax, ok := err.(*xml.SyntaxError); ok {
-				c.errorf(f.LastPrimaryKey(), "malformed Markdown: %s", syntax.Msg)
-			} else {
-				c.errorf(f.LastPrimaryKey(), "malformed Markdown: %s", err.Error())
-			}
+		if !c.validateAnnotationMarkdown(f.LastPrimaryKey(), text) {
 			return
 		}
 		annotation.Label.Value = text
@@ -184,8 +172,8 @@ func (c *compiler) validateAnnotations(g *d2graph.Graph) {
 		switch annotation.Shape.Value {
 		case "trace", "cross", "arrow":
 		case "highlight":
-			if edge.Label.Value == "" {
-				c.errorf(annotation.Shape.MapKey, `annotation shape "highlight" runs over a label, and this connection has none; use trace to mark its route`)
+			if !c.hasPendingLinkLabel(edge) {
+				c.validateEdgeHighlight(edge)
 			}
 		default:
 			c.errorf(annotation.Shape.MapKey, `annotation shape %q marks a shape; on a connection use trace, cross, highlight or arrow`, annotation.Shape.Value)
@@ -203,6 +191,40 @@ func (c *compiler) validateAnnotations(g *d2graph.Graph) {
 		c.errorf(caption.Position.MapKey, "a board's annotation is its caption and is always placed below the diagram")
 	}
 	caption.Text, caption.Cues = resolveCaptionCues(g, caption.Label.Value)
+	if caption.Text != "" {
+		if err := textmeasure.ValidateNativeMarkdown(caption.Text); err != nil {
+			c.errorf(caption.Label.MapKey, "%s", err.Error())
+		}
+	}
+}
+
+func (c *compiler) validateAnnotationMarkdown(node d2ast.Node, text string) bool {
+	rendered, err := textmeasure.RenderMarkdown(text)
+	if err != nil {
+		c.errorf(node, "malformed Markdown")
+		return false
+	}
+	if err := textmeasure.ValidateNativeMarkdownHTML(rendered); err != nil {
+		c.errorf(node, "%s", err.Error())
+		return false
+	}
+	var parsed interface{}
+	if err := xml.Unmarshal([]byte("<div>"+rendered+"</div>"), &parsed); err != nil {
+		if syntax, ok := err.(*xml.SyntaxError); ok {
+			c.errorf(node, "malformed Markdown: %s", syntax.Msg)
+		} else {
+			c.errorf(node, "malformed Markdown: %s", err.Error())
+		}
+		return false
+	}
+	return true
+}
+
+func (c *compiler) validateEdgeHighlight(edge *d2graph.Edge) {
+	annotation := edge.Annotation
+	if annotation != nil && annotation.Shape != nil && annotation.Shape.Value == "highlight" && edge.Label.Value == "" {
+		c.errorf(annotation.Shape.MapKey, `annotation shape "highlight" runs over a label, and this connection has none; use trace to mark its route`)
+	}
 }
 
 // lassoGroup names what gave a shape its lasso when that was a class or a
@@ -224,29 +246,26 @@ func (c *compiler) lassoGroup(annotation, shape *d2ir.Field) string {
 // A key with a space in it goes in angle brackets, as Markdown asks of any
 // destination: [the balancer](<load balancer>). Destinations that are not an
 // object on this board stay ordinary links.
-var captionLink = regexp.MustCompile(`\[([^\]\n]+)\]\((?:<([^<>\n]+)>|([^()\s<>]+))\)`)
-
 func resolveCaptionCues(g *d2graph.Graph, markdown string) (text string, cues []string) {
 	seen := make(map[string]struct{})
-	text = captionLink.ReplaceAllStringFunc(markdown, func(link string) string {
-		parts := captionLink.FindStringSubmatch(link)
-		key, err := d2parser.ParseKey(parts[2] + parts[3])
+	rewritten, changed := textmeasure.EmphasizeMarkdownLinks(markdown, func(destination string) bool {
+		key, err := d2parser.ParseKey(destination)
 		if err != nil {
-			return link
+			return false
 		}
 		obj, ok := g.Root.HasChild(d2graph.Key(key))
 		if !ok {
-			return link
+			return false
 		}
 		id := obj.AbsID()
 		if _, dup := seen[id]; !dup {
 			seen[id] = struct{}{}
 			cues = append(cues, id)
 		}
-		return "**" + parts[1] + "**"
+		return true
 	})
-	if len(cues) == 0 {
+	if !changed {
 		return "", nil
 	}
-	return text, cues
+	return rewritten, cues
 }

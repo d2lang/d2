@@ -1,0 +1,227 @@
+package d2ir
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/d2format"
+	"github.com/d2lang/d2/d2target"
+)
+
+// A selector can run repeatedly during IR compilation. Observe successful
+// matches after filters pass, even if another declaration already set the value.
+type globWarningObserver struct {
+	entry     *d2ast.Map
+	report    func(string, d2ast.Range, string)
+	unmatched bool
+	byKey     map[*d2ast.Key]*observedGlob
+	inOrder   []*observedGlob
+}
+
+type observedGlob struct {
+	key             *d2ast.Key
+	selector        d2ast.Node
+	matched         bool
+	first, opposite *d2ast.Key
+}
+
+func (w *globWarningObserver) register(k *d2ast.Key, scope *Map) {
+	if w.byKey[k] != nil || k.Ampersand || k.NotAmpersand {
+		return
+	}
+	var first, opposite *d2ast.Key
+	if k.SupportsGlobFilters() {
+		first, opposite = oppositeFilters(k.Value.Map)
+	}
+	var selector d2ast.Node
+	if opposite == nil {
+		if !w.unmatched || k.HasTripleGlob() || k.Primary.Unbox() != nil {
+			return
+		}
+		for f := ParentField(scope); f != nil && NodeBoardKind(f) == ""; f = ParentField(f) {
+			// Vars, classes and other reserved values are templates or data.
+			if d2ast.Keyword(f.Name) != "" {
+				return
+			}
+		}
+		selector = globStyleSelector(k, NodeBoardKind(scope) != "")
+		if selector == nil {
+			return
+		}
+	}
+	glob := &observedGlob{key: k, selector: selector, first: first, opposite: opposite}
+	w.byKey[k] = glob
+	w.inOrder = append(w.inOrder, glob)
+}
+
+func (w *globWarningObserver) recordMatch(k *d2ast.Key) {
+	if g := w.byKey[k]; g != nil {
+		g.matched = true
+	}
+}
+
+func (w *globWarningObserver) finish(m *Map) {
+	if len(w.inOrder) == 0 {
+		return
+	}
+	checkUnmatched := w.unmatched && hasDiagramObjects(m)
+	for _, g := range w.inOrder {
+		if second := g.opposite; second != nil {
+			w.report("contradictory-glob-filters", second.Range, fmt.Sprintf("This glob both requires and excludes %s %q. Remove one of the filters. The first is at %s.", d2format.Format(second.Key), second.Value.ScalarBox().ScalarString(), g.first.Range))
+			continue
+		}
+		if checkUnmatched && !g.matched {
+			kind := "shapes"
+			if len(g.key.Edges) != 0 {
+				kind = "connections"
+			}
+			w.report("unmatched-glob", g.selector.GetRange(), fmt.Sprintf("The selector %q did not match any %s while compiling this diagram.", d2format.Format(g.selector), kind))
+		}
+	}
+}
+
+// A standalone style pack without any diagram objects has no concrete targets.
+func hasDiagramObjects(m *Map) bool {
+	if m == nil {
+		return false
+	}
+	for _, f := range m.Fields {
+		keyword := d2ast.Keyword(f.Name)
+		if keyword == "" {
+			return true
+		}
+		if _, group := d2ast.BoardKeywords[keyword]; group && f.Map() != nil {
+			for _, b := range f.Map().Fields {
+				if hasDiagramObjects(b.Map()) {
+					return true
+				}
+			}
+		}
+	}
+	return len(m.Edges) != 0
+}
+
+func globStyleSelector(k *d2ast.Key, atBoardRoot bool) d2ast.Node {
+	if len(k.Edges) != 0 {
+		if len(k.Edges) != 1 || k.EdgeIndex == nil || !globStyleValue(k.EdgeKey, k.Value, false) {
+			return nil
+		}
+		if k.Key != nil && k.Key.HasGlob() {
+			return nil
+		}
+		r := k.Range
+		r.End = k.EdgeIndex.Range.End
+		return &d2ast.Key{Range: r, Key: k.Key, Edges: k.Edges, EdgeIndex: k.EdgeIndex}
+	}
+	if k.Key == nil {
+		return nil
+	}
+	// The shape selector ends where its style property begins. Restrict the
+	// wildcard to shape IDs, so patterns creating children are left alone.
+	path := k.Key.Path
+	cut := len(path)
+	for i := 0; i < len(path); i++ {
+		keyword := d2ast.Keyword(path[i].Unbox())
+		_, boardGroup := d2ast.BoardKeywords[keyword]
+		if boardGroup && atBoardRoot {
+			// Only a named board can qualify an ordinary shape selector.
+			if i+1 >= len(path) || path[i+1].UnquotedString != nil && len(path[i+1].UnquotedString.Pattern) != 0 {
+				return nil
+			}
+			i++
+			continue
+		}
+		if keyword != "" && !boardGroup {
+			cut = i
+			break
+		}
+		atBoardRoot = false
+	}
+	if cut == 0 || path[cut-1].UnquotedString == nil || len(path[cut-1].UnquotedString.Pattern) == 0 {
+		return nil
+	}
+	if !globStyleValue(&d2ast.KeyPath{Path: path[cut:]}, k.Value, false) {
+		return nil
+	}
+	r := k.Key.Range
+	r.End = path[cut-1].Unbox().GetRange().End
+	return &d2ast.KeyPath{Range: r, Path: path[:cut]}
+}
+
+// Accept style.fill, style: {fill: ...} and filtered maps of directly
+// written style assignments. Exclude style libraries that create shapes.
+func globStyleValue(kp *d2ast.KeyPath, val d2ast.ValueBox, inStyle bool) bool {
+	var path []*d2ast.StringBox
+	if kp != nil {
+		path = kp.Path
+	}
+	if !inStyle && len(path) > 0 {
+		if d2ast.Keyword(path[0].Unbox()) != "style" {
+			return false
+		}
+		path, inStyle = path[1:], true
+	}
+	if len(path) > 0 {
+		_, ok := d2ast.StyleKeywords[d2ast.Keyword(path[0].Unbox())]
+		return inStyle && len(path) == 1 && ok && val.ScalarBox().Unbox() != nil && val.Null == nil && val.Suspension == nil
+	}
+	if val.Map == nil {
+		return false
+	}
+	hasStyle := false
+	for _, n := range val.Map.Nodes {
+		if n.Comment != nil || n.BlockComment != nil {
+			continue
+		}
+		k := n.MapKey
+		if k == nil || k.Key == nil || len(k.Edges) != 0 || k.Primary.Unbox() != nil {
+			return false
+		}
+		if k.Ampersand || k.NotAmpersand {
+			continue
+		}
+		if !globStyleValue(k.Key, k.Value, inStyle) {
+			return false
+		}
+		hasStyle = true
+	}
+	return hasStyle
+}
+
+func oppositeFilters(m *d2ast.Map) (first, second *d2ast.Key) {
+	if m == nil {
+		return nil, nil
+	}
+	type predicate struct{ property, value string }
+	var seen map[predicate]*d2ast.Key
+	for _, n := range m.Nodes {
+		k := n.MapKey
+		if k == nil || (!k.Ampersand && !k.NotAmpersand) || k.Key == nil || len(k.Edges) != 0 || k.Key.HasGlob() {
+			continue
+		}
+		value := k.Value.ScalarBox().Unbox()
+		if value == nil || hasSubstitution(value) || strings.Contains(value.ScalarString(), "*") {
+			continue
+		}
+		val := value.ScalarString()
+		switch globFilterKey(k.Key.Last().Unbox()) {
+		case "shape":
+			val = d2target.CanonicalShape(val)
+		case "constraint":
+			val = d2target.CanonicalSQLConstraint(val)
+		}
+		p := predicate{d2format.Format(k.Key), val}
+		if prior := seen[p]; prior != nil {
+			if prior.NotAmpersand != k.NotAmpersand {
+				return prior, k
+			}
+			continue
+		}
+		if seen == nil {
+			seen = make(map[predicate]*d2ast.Key)
+		}
+		seen[p] = k
+	}
+	return nil, nil
+}

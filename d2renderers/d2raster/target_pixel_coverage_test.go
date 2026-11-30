@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
@@ -56,11 +57,20 @@ func TestTargetShapePixels(t *testing.T) {
 		d2target.ShapeSQLTable,
 		d2target.ShapeImage,
 		d2target.ShapeSequenceDiagram,
+		d2target.ShapeSequenceDiagramV2,
+		d2target.ShapeSequenceDiagramEdgeGroup,
+		d2target.ShapeSequenceDiagramActorGroup,
+		d2target.ShapeSequenceDiagramActor,
 		d2target.ShapeCycleDiagram,
 		d2target.ShapeHierarchy,
 	}
-	if !reflect.DeepEqual(shapeValues, d2target.Shapes) {
-		t.Fatalf("pixel-covered shapes = %#v, want d2target.Shapes %#v", shapeValues, d2target.Shapes)
+	// A checkpoint expands into participant headers before rendering, so it has
+	// no distinct target pixels. Its rendered headers are covered in sequence_v2.
+	renderedShapes := slices.DeleteFunc(slices.Clone(d2target.Shapes), func(s string) bool {
+		return s == d2target.ShapeSequenceDiagramCheckpoint
+	})
+	if !reflect.DeepEqual(shapeValues, renderedShapes) {
+		t.Fatalf("pixel-covered shapes = %#v, want renderable shapes %#v", shapeValues, renderedShapes)
 	}
 
 	diagram := targetShapeDiagram(t, shapeValues)
@@ -188,7 +198,7 @@ func targetShapeDiagram(t *testing.T, values []string) *d2target.Diagram {
 			shape.Label, shape.LabelWidth, shape.LabelHeight = "users", 38, 18
 			shape.Columns = []d2target.SQLColumn{{
 				Name: d2target.Text{Label: "id", LabelWidth: 16}, Type: d2target.Text{Label: "uuid", LabelWidth: 30},
-				Constraint: []string{"primary_key"},
+				Constraint: []string{"primary-key"},
 			}}
 		case d2target.ShapeImage:
 			shape.Icon, shape.Fill, shape.Stroke = assetURL, "none", "none"

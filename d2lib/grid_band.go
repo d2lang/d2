@@ -24,15 +24,15 @@ func (b gridBand) window(duration int) (start, end int) {
 	return duration - pop, duration
 }
 
-func (b gridBand) sample(elapsed, duration int) (travel, scale, opacity float64) {
+func (b gridBand) sample(elapsed float64, duration int) (travel, scale, opacity float64) {
 	if b == gridBandClose {
-		elapsed = duration - elapsed
+		elapsed = float64(duration) - elapsed
 	}
 	start, end := gridBandOpen.window(duration)
 	// Overlap the end of the slide with the beginning of the pop.
 	settled := max(1, start+(end-start+3)/4)
-	travel = animation.EaseInOut(gridPhase(float64(elapsed), 0, float64(settled)))
-	scale, opacity = gridPop(gridPhase(float64(elapsed), float64(start), float64(end)))
+	travel = animation.EaseInOut(gridPhase(elapsed, 0, float64(settled)))
+	scale, opacity = gridPop(gridPhase(elapsed, float64(start), float64(end)))
 	if b == gridBandClose {
 		travel = 1 - travel
 	}

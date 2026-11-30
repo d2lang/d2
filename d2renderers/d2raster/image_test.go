@@ -145,6 +145,28 @@ func TestImageAspectPlacementAllAlignments(t *testing.T) {
 	}
 }
 
+func TestImageIntrinsicAndScaleDownPlacement(t *testing.T) {
+	frame := d2scene.Box{X: 2, Y: 3, Width: 8, Height: 8}
+	for _, tt := range []struct {
+		name          string
+		fit           d2scene.AspectFit
+		width, height int
+		want          d2scene.Box
+	}{
+		{"native crops", d2scene.AspectNative, 16, 8, d2scene.Box{X: -6, Y: 3, Width: 16, Height: 8}},
+		{"scale-down shrinks", d2scene.AspectScaleDown, 16, 8, d2scene.Box{X: 2, Y: 7, Width: 8, Height: 4}},
+		{"scale-down preserves native size", d2scene.AspectScaleDown, 4, 2, d2scene.Box{X: 6, Y: 9, Width: 4, Height: 2}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			aspect := d2scene.AspectRatio{Align: d2scene.AlignXMaxYMax, Fit: tt.fit}
+			got, err := imagePlacement(frame, tt.width, tt.height, aspect)
+			if err != nil || got != tt.want {
+				t.Fatalf("placement = %+v, %v; want %+v", got, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestImageStretchMeetSliceAndSliceClipping(t *testing.T) {
 	source := image.NewNRGBA(image.Rect(0, 0, 2, 1))
 	source.SetNRGBA(0, 0, color.NRGBA{R: 255, A: 255})

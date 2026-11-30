@@ -70,13 +70,23 @@ const (
 // bytes; native raster consumers deterministically paint the first animation
 // frame on the format's logical canvas.
 func (r *Resolver) Resolve(ctx context.Context, source string) (*Resource, error) {
+	return r.resolve(ctx, source, false)
+}
+
+// ResolveReference resolves an image URL as emitted by the renderer. Local
+// references decode URI path escapes without changing the file policy.
+func (r *Resolver) ResolveReference(ctx context.Context, source string) (*Resource, error) {
+	return r.resolve(ctx, source, true)
+}
+
+func (r *Resolver) resolve(ctx context.Context, source string, reference bool) (*Resource, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if err := checkContext(ctx); err != nil {
 		return nil, sourceError(displaySource(source), "resolve", err)
 	}
-	spec, err := r.classifySource(ctx, source)
+	spec, err := r.classifySource(ctx, source, reference)
 	if err != nil {
 		return nil, sourceError(displaySource(source), "classify source", err)
 	}
@@ -180,7 +190,7 @@ func (r *Resolver) resolveOne(ctx context.Context, spec sourceSpec) (*Resource, 
 	return resource, nil
 }
 
-func (r *Resolver) classifySource(ctx context.Context, source string) (sourceSpec, error) {
+func (r *Resolver) classifySource(ctx context.Context, source string, reference bool) (sourceSpec, error) {
 	raw := source
 	if raw == "" {
 		return sourceSpec{}, errors.New("empty source")
@@ -238,6 +248,14 @@ func (r *Resolver) classifySource(ctx context.Context, source string) (sourceSpe
 		return sourceSpec{}, fmt.Errorf("unsupported URI scheme %q", scheme)
 	}
 	localPath := raw
+	if reference {
+		if decoded, err := url.PathUnescape(raw); err == nil && decoded != raw {
+			if strings.HasPrefix(decoded, "//") || strings.HasPrefix(decoded, `\\`) {
+				return sourceSpec{}, errors.New("encoded network-path references are unsupported")
+			}
+			localPath = decoded
+		}
+	}
 	if !filepath.IsAbs(localPath) && r.baseDir != "" {
 		localPath = filepath.Join(r.baseDir, localPath)
 	}

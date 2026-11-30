@@ -1672,3 +1672,41 @@ func assertPNGPixel(t *testing.T, encoded []byte, x, y int, want color.NRGBA) {
 		t.Fatalf("PNG pixel (%d,%d) = %#v, want %#v", x, y, got, want)
 	}
 }
+
+func TestPNGExportAnimatedCSSIconWithCompanionProperties(t *testing.T) {
+	const icon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <style>
+    /* Animated spinner icon */
+    @keyframes spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .spinner {
+      fill: #127944;
+      transform-box: fill-box;
+      transform-origin: center;
+      will-change: transform;
+      transition: opacity 200ms ease;
+      animation: spin 1.2s linear infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .spinner {
+        animation: none;
+        transition: none;
+      }
+    }
+  </style>
+  <rect class="spinner" width="24" height="24"/>
+</svg>`
+	uri, err := url.Parse("data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(icon)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	diagram := rasterImageDiagram(uri)
+	opts := d2svg.RenderOpts{Pad: go2.Pointer(int64(0)), Scale: go2.Pointer(1.0)}
+	encoded, err := renderPNGWithEncoder(context.Background(), "-", false, diagram, opts, nil)
+	if err != nil {
+		t.Fatalf("PNG export of animated CSS SVG icon failed: %v", err)
+	}
+	assertPNGPixel(t, encoded, 5, 5, color.NRGBA{R: 0x12, G: 0x79, B: 0x44, A: 0xff})
+}

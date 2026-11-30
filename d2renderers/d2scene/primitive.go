@@ -121,6 +121,8 @@ type AspectFit uint8
 const (
 	AspectMeet AspectFit = iota
 	AspectSlice
+	AspectNative
+	AspectScaleDown
 )
 
 type AspectRatio struct {

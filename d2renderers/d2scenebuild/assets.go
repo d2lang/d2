@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/d2lang/d2/d2renderers/d2image"
 	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2renderers/d2svgimport"
 	"github.com/d2lang/d2/d2target"
@@ -106,7 +107,7 @@ func (b *builder) resolveImageAsset(object, source string) (d2scene.AssetID, err
 	if b.options.Assets == nil || b.options.Assets.Resolver == nil {
 		return "", unsupported(object, "image/icon asset without a configured resolver")
 	}
-	resource, err := b.options.Assets.Resolver.Resolve(b.ctx, source)
+	resource, err := b.options.Assets.Resolver.ResolveReference(b.ctx, source)
 	if err != nil {
 		if ctxErr := b.ctx.Err(); ctxErr != nil {
 			return "", ctxErr
@@ -404,10 +405,17 @@ func (b *builder) buildShapeImage(targetShape d2target.Shape) (*d2scene.Node, er
 	if targetShape.Icon == nil {
 		return nil, invalidField(object, "icon", nil, "must identify an image source for an image shape")
 	}
-	return b.buildImageNode(object, targetShape.ID+":image", targetShape.Icon.String(), d2scene.Box{
+	node, err := b.buildImageNode(object, targetShape.ID+":image", targetShape.Icon.String(), d2scene.Box{
 		X: float64(targetShape.Pos.X), Y: float64(targetShape.Pos.Y),
 		Width: float64(targetShape.Width), Height: float64(targetShape.Height),
 	}, float64(targetShape.IconBorderRadius), true)
+	if err != nil {
+		return nil, err
+	}
+	image := node.Primitive.(d2scene.Image)
+	image.Aspect = d2image.Aspect(targetShape.ImageFit, targetShape.ImagePosition)
+	node.Primitive = image
+	return node, nil
 }
 
 func (b *builder) buildShapeIcon(targetShape d2target.Shape, structured bool) (*d2scene.Node, error) {

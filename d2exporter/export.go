@@ -3,12 +3,14 @@ package d2exporter
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/d2lang/util-go/go2"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2sequence"
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2target"
@@ -35,9 +37,9 @@ func defaultAnnotationMark(obj *d2graph.Object) string {
 // first of them carries the annotation and names the others; one loop is
 // drawn round them all. A lasso declared on a shape itself holds that shape.
 // It returns the IDs of every shape a lasso holds.
-func groupLassos(g *d2graph.Graph, diagram *d2target.Diagram) (held map[string]struct{}) {
+func groupLassos(objects []*d2graph.Object, diagram *d2target.Diagram) (held map[string]struct{}) {
 	owners := make(map[string]*d2target.Annotation)
-	for i, obj := range g.Objects {
+	for i, obj := range objects {
 		a := obj.Annotation
 		mark := diagram.Shapes[i].Annotation
 		if a == nil || mark == nil || mark.Shape != d2target.AnnotationLasso {
@@ -112,6 +114,9 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 		diagram.Root.StrokeWidth, diagram.Root.StrokeWidthOffset = g.Root.StrokeWidth()
 	}
 	applyStyles(&diagram.Root, g.Root)
+	if g.Root.IsSequenceDiagramV2() {
+		diagram.Root.SequenceRole = "container"
+	}
 	if g.Root.Label.MapKey == nil {
 		diagram.Root.Label = g.Name
 	} else {
@@ -133,12 +138,18 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 		diagram.MonoFontFamily = monoFontFamily
 	}
 
-	diagram.Shapes = make([]d2target.Shape, len(g.Objects))
-	for i, obj := range g.Objects {
+	// Keep the authored checkpoint addressable in the graph. Its visible
+	// output consists of the repeated participant headers.
+	objects := g.Objects
+	if slices.ContainsFunc(objects, (*d2graph.Object).IsSequenceDiagramCheckpoint) {
+		objects = slices.DeleteFunc(slices.Clone(objects), (*d2graph.Object).IsSequenceDiagramCheckpoint)
+	}
+	diagram.Shapes = make([]d2target.Shape, len(objects))
+	for i, obj := range objects {
 		diagram.Shapes[i] = toShape(obj, g)
 	}
 
-	lassoed := groupLassos(g, diagram)
+	lassoed := groupLassos(objects, diagram)
 
 	// A caption that links to an object points at it, even when nothing else
 	// on the board annotates that object. The caption draws that mark, so it
@@ -149,7 +160,7 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 			pen = caption.Stroke.Value
 		}
 		for _, id := range caption.Cues {
-			for i, obj := range g.Objects {
+			for i, obj := range objects {
 				// A shape in a lasso is already marked, whichever shape carries the loop.
 				if _, held := lassoed[id]; held {
 					continue
@@ -322,8 +333,63 @@ func usesSyntaxHighlighting(language string) bool {
 }
 
 func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
+	sequence := obj.SequenceTimelineOwner()
+	if sequence != nil && obj.IsSequenceDiagramActorRepeat() {
+		// Resolve the appearance against the original participant so defaults
+		// derived from its theme, nesting, or structured content stay identical.
+		actor := obj.SequenceDiagramActor()
+		repeated := toShape(actor, g)
+		repeated.ID = obj.AbsID()
+		repeated.Pos = d2target.NewPoint(int(obj.TopLeft.X), int(obj.TopLeft.Y))
+		repeated.Width, repeated.Height = int(obj.Width), int(obj.Height)
+		repeated.ZIndex, repeated.Level = obj.ZIndex, int(obj.Level())
+		repeated.SequenceRole = "repeat"
+		return repeated
+	}
+	if sequence != nil && obj.IsSequenceDiagramActor() {
+		// Repeated headers are visual copies, not content that turns the actor
+		// into a themed container (for example, a dashed C4 boundary).
+		appearance := *obj
+		appearance.Children = make(map[string]*d2graph.Object, len(obj.Children))
+		appearance.ChildrenArray = nil
+		for key, child := range obj.Children {
+			if !child.IsSequenceDiagramActorRepeat() {
+				appearance.Children[key] = child
+			}
+		}
+		for _, child := range obj.ChildrenArray {
+			if !child.IsSequenceDiagramActorRepeat() {
+				appearance.ChildrenArray = append(appearance.ChildrenArray, child)
+			}
+		}
+		obj = &appearance
+	}
 	shape := d2target.BaseShape()
 	shape.SetType(obj.Shape.Value)
+	// Sequence v2 containers use ordinary rectangle geometry in every renderer.
+	switch obj.Shape.Value {
+	case d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup, d2target.ShapeSequenceDiagramActorGroup:
+		shape.SetType(d2target.ShapeRectangle)
+	}
+	if obj.IsSequenceDiagramV2() {
+		shape.SequenceRole = "container"
+	} else if sequence != nil {
+		switch {
+		case obj.IsSequenceDiagramBranch():
+			shape.SetType(d2target.ShapeText)
+			shape.SequenceRole = "branch"
+		case obj.IsSequenceDiagramActorGroup(), obj.IsSequenceDiagramGroup():
+			shape.SequenceRole = "group"
+		case obj.IsSequenceDiagramActor():
+			shape.SequenceRole = "actor"
+		case obj.IsSequenceDiagramSpan():
+			shape.SequenceRole = "span"
+		case obj.IsSequenceDiagramNote():
+			shape.SequenceRole = "note"
+		default:
+			shape.SequenceRole = "event"
+		}
+	}
 	shape.ID = obj.AbsID()
 	shape.Classes = obj.Classes
 	shape.ZIndex = obj.ZIndex
@@ -344,7 +410,9 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 
 	shape.StrokeWidth, shape.StrokeWidthOffset = obj.StrokeWidth()
 	if obj.IsSequenceDiagramGroup() {
-		shape.Blend = true
+		// An authored frame fill tints the participant groups beneath it.
+		// Unstyled v2 frames use a solid, theme-appropriate shade by depth.
+		shape.Blend = obj.Style.Fill != nil || !obj.OuterSequenceDiagram().IsSequenceDiagramV2()
 	}
 
 	applyStyles(shape, obj)
@@ -374,6 +442,12 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 			shape.ContentAspectRatio = go2.Pointer(*obj.ContentAspectRatio)
 		}
 	}
+	if obj.IsSequenceDiagramBranch() {
+		shape.StrokeWidth = 0
+		if obj.Style.Fill == nil {
+			shape.Fill = "transparent"
+		}
+	}
 	shape.Label = text.Text
 	shape.LabelWidth = text.Dimensions.Width
 
@@ -382,6 +456,12 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 		shape.LabelPosition = *obj.LabelPosition
 		if obj.IsSequenceDiagramGroup() {
 			shape.LabelFill = shape.Fill
+			if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && obj.Style.Fill == nil {
+				shape.LabelFill = color.B4
+			}
+			if obj.LabelFill != nil {
+				shape.LabelFill = obj.LabelFill.Value
+			}
 		}
 	}
 
@@ -400,6 +480,8 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 		shape.PrettyLink = toPrettyLink(g, obj.Link.Value)
 	}
 	shape.Icon = obj.Icon
+	shape.ImageFit = obj.ImageFit
+	shape.ImagePosition = obj.ImagePosition
 	if obj.IconPosition != nil {
 		shape.IconPosition = *obj.IconPosition
 	}
@@ -454,6 +536,18 @@ func toPrettyLink(g *d2graph.Graph, link string) string {
 // ToConnection builds the render-target representation of a routed edge.
 func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection {
 	connection := d2target.BaseConnection()
+	if scope := edge.Src.SequenceTimelineOwner(); scope != nil {
+		switch {
+		case edge.Dst.IsSequenceDiagramBranch() && edge.Dst.Parent == edge.Src:
+			connection.SequenceRole = "divider"
+		case d2sequence.IsLifelineEnd(edge.Dst):
+			connection.SequenceRole = "lifeline"
+		case edge.Dst.SequenceTimelineOwner() == scope:
+			connection.SequenceRole = "message"
+		}
+	}
+	connection.SequenceNumber = edge.SequenceNumber
+	connection.SequenceNumberWidth = edge.SequenceNumberWidth
 	connection.ID = edge.AbsID()
 	connection.Classes = edge.Classes
 	connection.ZIndex = edge.ZIndex
@@ -499,6 +593,9 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 		connection.StrokeDash, _ = strconv.ParseFloat(edge.Style.StrokeDash.Value, 64)
 	}
 	connection.Stroke = edge.GetStroke(connection.StrokeDash)
+	if connection.SequenceRole == "divider" {
+		connection.Stroke = edge.Src.GetStroke(connection.StrokeDash)
+	}
 	if edge.Style.Stroke != nil {
 		connection.Stroke = edge.Style.Stroke.Value
 	}
@@ -513,9 +610,7 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	}
 
 	connection.FontSize = text.FontSize
-	if edge.Style.FontSize != nil {
-		connection.FontSize, _ = strconv.Atoi(edge.Style.FontSize.Value)
-	}
+	connection.Italic = text.IsItalic
 
 	if edge.Style.Animated != nil {
 		connection.Animated, _ = strconv.ParseBool(edge.Style.Animated.Value)
@@ -532,6 +627,9 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	}
 
 	connection.Color = text.GetColor(connection.Italic)
+	if connection.SequenceRole == "message" {
+		connection.Color = color.N2
+	}
 	if edge.Style.FontColor != nil {
 		connection.Color = edge.Style.FontColor.Value
 	}
@@ -571,13 +669,20 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	if edge.Dst.MotionOffset != nil {
 		to = *edge.Dst.MotionOffset
 	}
-	connection.Route = make([]*geo.Point, 0, len(edge.Route))
-	for i := range edge.Route {
-		p := edge.Route[i].Copy()
+	route := edge.Route
+	if connection.SequenceRole == "divider" && len(route) == 2 {
+		// Shapes export integer bounds. Join the divider to those exact
+		// frame borders even when layout placed a participant on a half pixel.
+		x, y := float64(int(edge.Src.TopLeft.X)), float64(int(edge.Dst.TopLeft.Y))
+		route = []*geo.Point{geo.NewPoint(x, y), geo.NewPoint(x+float64(int(edge.Src.Width)), y)}
+	}
+	connection.Route = make([]*geo.Point, 0, len(route))
+	for i := range route {
+		p := route[i].Copy()
 		p.TruncateDecimals()
 		p.TruncateFloat32()
-		if (from != (geo.Point{}) || to != (geo.Point{})) && len(edge.Route) > 1 {
-			t := float64(i) / float64(len(edge.Route)-1)
+		if (from != (geo.Point{}) || to != (geo.Point{})) && len(route) > 1 {
+			t := float64(i) / float64(len(route)-1)
 			p.X += from.X + (to.X-from.X)*t
 			p.Y += from.Y + (to.Y-from.Y)*t
 		}

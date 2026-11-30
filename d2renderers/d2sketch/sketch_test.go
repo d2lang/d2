@@ -23,6 +23,7 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2sketch"
 	"github.com/d2lang/d2/d2renderers/d2svg"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/testlog"
 	_ "github.com/d2lang/d2/internal/testversion"
@@ -37,6 +38,20 @@ func TestSketch(t *testing.T) {
 		{
 			name: "basic",
 			script: `a -> b
+`,
+		},
+		{
+			name: "border-radius",
+			script: `plain: {style.border-radius: 20}
+square: {shape: square; style.border-radius: 20}
+double: {style.double-border: true; style.border-radius: 20}
+stacked: {style.multiple: true; style.border-radius: 20}
+pill: {width: 200; height: 30; style.border-radius: 999}
+tinted: {style.fill: "#fde"; style.border-radius: 16}
+border-label: {style.border-radius: 20; label.near: border-top-center}
+zero: {style.border-radius: 0}
+none
+plain -> none
 `,
 		},
 		{
@@ -354,7 +369,7 @@ queue: {shape: "queue"}
 package: {shape: "package"}
 step: {shape: "step"}
 callout: {shape: "callout"}
-stored_data: {shape: "stored_data"}
+stored_data: {shape: "stored-data"}
 person: {shape: "person"}
 diamond: {shape: "diamond"}
 oval: {shape: "oval"}
@@ -373,7 +388,7 @@ hexagon -> cloud
 		{
 			name: "sql_tables",
 			script: `users: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	name: string
 	email: string
@@ -382,7 +397,7 @@ hexagon -> cloud
 }
 
 products: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	price: decimal
 	sku: string
@@ -390,17 +405,17 @@ products: {
 }
 
 orders: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	user_id: int
 	product_id: int
 }
 
 shipments: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	order_id: int
-	tracking_number: string {constraint: primary_key}
+	tracking_number: string {constraint: primary-key}
 	status: string
 }
 
@@ -495,7 +510,7 @@ x -> a: {
   style.opacity: 0.4
 }
 users: {
-	shape: sql_table
+	shape: sql-table
 	last_login: datetime
 	style.opacity: 0.4
 }
@@ -531,7 +546,7 @@ darker: {
 			script: `network: {
   cell tower: {
 		satellites: {
-			shape: stored_data
+			shape: stored-data
       style.multiple: true
 		}
 
@@ -891,7 +906,7 @@ queue: {shape: "queue"}
 package: {shape: "package"}
 step: {shape: "step"}
 callout: {shape: "callout"}
-stored_data: {shape: "stored_data"}
+stored_data: {shape: "stored-data"}
 person: {shape: "person"}
 diamond: {shape: "diamond"}
 oval: {shape: "oval"}
@@ -911,7 +926,7 @@ hexagon -> cloud
 			name:    "sql_tables dark",
 			themeID: 200,
 			script: `users: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	name: string
 	email: string
@@ -920,7 +935,7 @@ hexagon -> cloud
 }
 
 products: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	price: decimal
 	sku: string
@@ -928,17 +943,17 @@ products: {
 }
 
 orders: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	user_id: int
 	product_id: int
 }
 
 shipments: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	order_id: int
-	tracking_number: string {constraint: primary_key}
+	tracking_number: string {constraint: primary-key}
 	status: string
 }
 
@@ -1022,7 +1037,7 @@ x -> a: {
   style.opacity: 0.4
 }
 users: {
-	shape: sql_table
+	shape: sql-table
 	last_login: datetime
 	style.opacity: 0.4
 }
@@ -1085,9 +1100,9 @@ something
 			name: "class_and_sqlTable_border_radius",
 			script: `
 				a: {
-					shape: sql_table
-					id: int {constraint: primary_key}
-					disk: int {constraint: foreign_key}
+					shape: sql-table
+					id: int {constraint: primary-key}
+					disk: int {constraint: foreign-key}
 
 					json: jsonb  {constraint: unique}
 					last_updated: timestamp with time zone
@@ -1117,7 +1132,7 @@ something
 				}
 
 				d: {
-					shape: sql_table
+					shape: sql-table
 					style: {
 						border-radius: 0
 					}
@@ -1144,7 +1159,7 @@ NETWORK: {
 			font: mono
 		}
 		satellites: SATELLITES {
-			shape: stored_data
+			shape: stored-data
 			style: {
 				font: mono
 				fill: white
@@ -1195,7 +1210,7 @@ NETWORK: {
 			font: mono
 		}
 		satellites: SATELLITES {
-			shape: stored_data
+			shape: stored-data
 			style: {
 				font: mono
 				fill: white
@@ -1267,7 +1282,7 @@ queue: {shape: "queue"; style.fill-pattern: dots; style.multiple: true}
 package: {shape: "package"; style.fill-pattern: dots; style.multiple: true}
 step: {shape: "step"; style.fill-pattern: dots; style.multiple: true}
 callout: {shape: "callout"; style.fill-pattern: dots; style.multiple: true}
-stored_data: {shape: "stored_data"; style.fill-pattern: dots; style.multiple: true}
+stored_data: {shape: "stored-data"; style.fill-pattern: dots; style.multiple: true}
 person: {shape: "person"; style.fill-pattern: dots; style.multiple: true}
 diamond: {shape: "diamond"; style.fill-pattern: dots; style.multiple: true}
 oval: {shape: "oval"; style.fill-pattern: dots; style.multiple: true}
@@ -1296,7 +1311,7 @@ queue: {shape: "queue"; style.fill-pattern: dots}
 package: {shape: "package"; style.fill-pattern: dots}
 step: {shape: "step"; style.fill-pattern: dots}
 callout: {shape: "callout"; style.fill-pattern: dots}
-stored_data: {shape: "stored_data"; style.fill-pattern: dots}
+stored_data: {shape: "stored-data"; style.fill-pattern: dots}
 person: {shape: "person"; style.fill-pattern: dots}
 diamond: {shape: "diamond"; style.fill-pattern: dots}
 oval: {shape: "oval"; style.fill-pattern: dots}
@@ -1343,7 +1358,7 @@ C <-> D: triangle {
 		{
 			name: "connection-style-fill",
 			script: `
-shape: sequence_diagram
+shape: sequence-diagram
 customer
 employee
 rental
@@ -1491,5 +1506,50 @@ func TestSketchFillPatternsShareTheStreakPath(t *testing.T) {
 		if count > 1 && strings.Count(defs, ` href="#streak-path-test"`) != count {
 			t.Fatalf("%d shades should all reference the shared path", count)
 		}
+	}
+}
+
+func TestSketchRectBorderRadius(t *testing.T) {
+	draw := func(t *testing.T, double bool, radius, width, height int) string {
+		t.Helper()
+		s := *d2target.BaseShape()
+		s.ID, s.Fill, s.Stroke = "x", "B1", "B2"
+		s.Width, s.Height = width, height
+		s.BorderRadius = radius
+		render := d2sketch.Rect
+		if double {
+			render = d2sketch.DoubleRect
+		}
+		out, err := render(s, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	for _, double := range []bool{false, true} {
+		name := "rect"
+		if double {
+			name = "double rect"
+		}
+		t.Run(name, func(t *testing.T) {
+			square := draw(t, double, 0, 100, 60)
+			if strings.Contains(square, ` rx="`) {
+				t.Fatalf("a shape without a border radius must keep square corners: %s", square)
+			}
+
+			rounded := draw(t, double, 12, 100, 60)
+			if rounded == square {
+				t.Fatal("border radius was ignored in sketch mode")
+			}
+			if !strings.Contains(rounded, ` rx="12"`) {
+				t.Fatalf("the texture overlay must follow the rounded corners: %s", rounded)
+			}
+
+			// A radius larger than half of the shorter side is clamped like SVG's rx.
+			if clamped, exact := draw(t, double, 1000, 100, 60), draw(t, double, 30, 100, 60); clamped != exact {
+				t.Fatalf("an oversized radius must draw like half of the shorter side:\n%s\n%s", clamped, exact)
+			}
+		})
 	}
 }

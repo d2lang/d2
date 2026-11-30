@@ -110,37 +110,38 @@ main() {
   sh_c mkdir -p "$BUILD_DIR"
   sh_c rm -f ci/release/build/latest
   sh_c ln -s "$VERSION" ci/release/build/latest
+  targets="linux/amd64 linux/arm64 macos/amd64 macos/arm64 windows/amd64 windows/arm64"
   if [ -n "${HOST_ONLY-}" ]; then
     ensure_os
     ensure_arch
-    runjob "$OS/$ARCH" "build"
-    write_checksums
-
-    if [ -n "${INSTALL-}" ]; then
-      sh_c make -sC "ci/release/build/$VERSION/$OS-$ARCH/d2-$VERSION" install
-    elif [ -n "${UNINSTALL-}" ]; then
-      sh_c make -sC "ci/release/build/$VERSION/$OS-$ARCH/d2-$VERSION" uninstall
-    fi
-    return 0
+    targets=$OS/$ARCH
   fi
 
-  if [ -n "${RELEASE_BUILD_SERIAL-}" ]; then
-    runjob linux/amd64 'OS=linux ARCH=amd64 build'
-    runjob linux/arm64 'OS=linux ARCH=arm64 build'
-    runjob macos/amd64 'OS=macos ARCH=amd64 build'
-    runjob macos/arm64 'OS=macos ARCH=arm64 build'
-    runjob windows/amd64 'OS=windows ARCH=amd64 build'
-    runjob windows/arm64 'OS=windows ARCH=arm64 build'
-  else
-    runjob_bg linux/amd64 'OS=linux ARCH=amd64 build'
-    runjob_bg linux/arm64 'OS=linux ARCH=arm64 build'
-    runjob_bg macos/amd64 'OS=macos ARCH=amd64 build'
-    runjob_bg macos/arm64 'OS=macos ARCH=arm64 build'
-    runjob_bg windows/amd64 'OS=windows ARCH=amd64 build'
-    runjob_bg windows/arm64 'OS=windows ARCH=arm64 build'
+  run_build=runjob_bg
+  if [ -n "${HOST_ONLY-}${RELEASE_BUILD_SERIAL-}" ]; then
+    run_build=runjob
+  fi
+  RELEASE_COMPRESSOR=
+  export RELEASE_COMPRESSOR
+  for target in $targets; do
+    target_os=${target%/*}
+    target_arch=${target#*/}
+    archive=$BUILD_DIR/d2-$VERSION-$target_os-$target_arch.tar.gz
+    if [ -z "$RELEASE_COMPRESSOR" ] && { [ -n "${REBUILD-}" ] || [ ! -e "$archive" ]; }; then
+      JOBNAME=${JOBNAME+$JOBNAME/}$target runjob_filter ensure_release_compressor
+    fi
+    OS=$target_os ARCH=$target_arch "$run_build" "$target" build
+  done
+  if [ "$run_build" = runjob_bg ]; then
     waitjobs
   fi
   write_checksums
+
+  if [ -n "${INSTALL-}" ]; then
+    sh_c make -sC "ci/release/build/$VERSION/$OS-$ARCH/d2-$VERSION" install
+  elif [ -n "${UNINSTALL-}" ]; then
+    sh_c make -sC "ci/release/build/$VERSION/$OS-$ARCH/d2-$VERSION" uninstall
+  fi
 }
 
 ensure_release_tool() {
@@ -156,6 +157,32 @@ ensure_release_tool() {
   sh_c GOTOOLCHAIN=local GOWORK=off GOFLAGS= GOEXPERIMENT= \
     go build -mod=readonly -pgo=off -trimpath \
     -o "'$RELEASE_TOOL'" ./ci/release/releasetool
+}
+
+ensure_release_compressor() {
+  version=1.26
+  digest=125856d4656e0feab660f94842f835923410c9281fedbcee64598c918da42b5a
+  if [ -z "${RELEASE-}${RELEASE_BUILD_IN_CI-}" ] && command -v libdeflate-gzip >/dev/null 2>&1 &&
+    [ "$(libdeflate-gzip -V | sed -n '1p')" = "gzip compression program v$version" ]; then
+    RELEASE_COMPRESSOR=$(command -v libdeflate-gzip)
+    return
+  fi
+
+  dir=$(mktempd)
+  RELEASE_COMPRESSOR=$dir/build/programs/libdeflate-gzip
+  log "building libdeflate-gzip $version for the release host"
+  if [ -n "${DRY_RUN-}" ]; then
+    return
+  fi
+  . ./ci/release/checksum.sh
+  source_archive=$dir/libdeflate-$version.tar.gz
+  curl -fsSL --retry 3 -o "$source_archive" \
+    "https://github.com/ebiggers/libdeflate/releases/download/v$version/libdeflate-$version.tar.gz"
+  verify_sha256 "$source_archive" "$digest"
+  tar -xzf "$source_archive" -C "$dir"
+  cmake -S "$dir/libdeflate-$version" -B "$dir/build" -G "Unix Makefiles" \
+    -DCMAKE_BUILD_TYPE=Release -DLIBDEFLATE_BUILD_SHARED_LIB=OFF -DLIBDEFLATE_INSTALL=OFF >&2
+  cmake --build "$dir/build" --target libdeflate-gzip --parallel 2 >&2
 }
 
 write_checksums() {

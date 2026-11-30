@@ -8,6 +8,10 @@ D2 turns text into diagrams. It is built for software diagrams: architecture, se
 2. Call `render` and look at the image.
 3. If it failed, fix the reported lines and render again. If it rendered, check that nothing overlaps, that the text is readable, and that the flow reads in the direction you intended.
 
+Call `check` to validate source without rendering. Its `diagnostics` array includes compile errors and the default source warnings from `d2 validate`. Warnings have a stable `code` and can appear alongside an error. A diagram with warnings alone still returns `ok: true`. Lines and UTF-8 byte columns start at one, and the end position is exclusive.
+
+Pass `"warn": ["unmatched-glob", "overwritten-style"]` to add checks for style selectors that match nothing and literal style assignments replaced by the next assignment. Either rule can be enabled on its own. An optional `layout` argument (`dagre`, `elk`, or `tala`) overrides the diagram’s layout engine for warning checks on that call.
+
 For animated diagrams, call `storyboard` to see the boards in playback order, with a timestamp under each frame. Call `lint_motion` to find changes that are hard to follow. Edit the reported step and review the new storyboard.
 
 ## House style
@@ -77,7 +81,7 @@ topic: "order-events" {shape: queue}
 user: "Customer" {shape: person}
 stripe: "Stripe" {shape: cloud}
 gateway: "API gateway" {shape: hexagon}
-bucket: "Invoices bucket" {shape: stored_data}
+bucket: "Invoices bucket" {shape: stored-data}
 decision: "In stock?" {shape: diamond}
 ```
 
@@ -214,10 +218,15 @@ regions: "Regions" {
 
 ## Sequence diagrams
 
+Use `shape: sequence-diagram` for new diagrams. The deprecated
+`shape: sequence_diagram` still uses the original sequence rules until the
+planned D2 1.0 cutover. When migrating an implicit message group to v2, give
+it `shape: edge-group`.
+
 The order of the lines is the order of the messages. Declare the actors first to fix their order from left to right.
 
 ```d2
-shape: sequence_diagram
+shape: sequence-diagram
 client: "Web client"
 api: "API"
 db: "Orders DB"
@@ -228,10 +237,18 @@ db -> api: "ok"
 api -> client: "201 Created"
 ```
 
-An activation span is a name under the actor. A group is a container holding messages.
+Place `checkpoint: {shape: sequence-diagram-checkpoint}` between messages to repeat every participant header on one row.
+
+For a folded note that occupies a row on the API lifeline, write
+`api.memo: Cache hit {shape: page}`. For a comment that follows a specific
+message, write `client -> api: Read {annotation: Cache hit}`. The annotation
+is placed automatically. Set `annotation.near` to `center-left` or
+`center-right` on that message to choose a side.
+
+An activation span is a name under the actor. Use `shape: edge-group` to group messages.
 
 ```d2
-shape: sequence_diagram
+shape: sequence-diagram
 client: "Web client"
 api: "API"
 db: "Orders DB"
@@ -241,6 +258,7 @@ api.handle -> db: "insert"
 db -> api.handle: "ok"
 
 retry: "if the insert fails" {
+  shape: edge-group
   api.handle -> db: "insert again"
 }
 api.handle -> client: "201 Created"
@@ -250,14 +268,14 @@ api.handle -> client: "201 Created"
 
 ```d2
 orders: {
-  shape: sql_table
-  id: int {constraint: primary_key}
-  customer_id: int {constraint: foreign_key}
+  shape: sql-table
+  id: int {constraint: primary-key}
+  customer_id: int {constraint: foreign-key}
   total: decimal
 }
 customers: {
-  shape: sql_table
-  id: int {constraint: primary_key}
+  shape: sql-table
+  id: int {constraint: primary-key}
   email: varchar
 }
 orders.customer_id -> customers.id

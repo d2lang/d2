@@ -7,8 +7,6 @@ import (
 	"image"
 	"io"
 	"math"
-	"os"
-	"path/filepath"
 
 	"github.com/d2lang/util-go/xmain"
 
@@ -99,54 +97,20 @@ func writePNGWithStatus(ctx context.Context, ms *xmain.State, path string, rende
 		}
 		return output.written, runFinalizer(ctx, ms.Stdout.Close)
 	}
-	directory := filepath.Dir(path)
-	if err := os.MkdirAll(directory, 0o755); err != nil {
-		return false, err
-	}
-	output, err := os.CreateTemp(directory, "tmp-"+filepath.Base(path)+"-")
+	staged, err := stageOutputFile(path, "d2-png-*")
 	if err != nil {
-		// A writable destination can live in a directory that does not allow
-		// creating siblings (for example a special output device). Spool to
-		// the system temporary directory before using the non-atomic fallback.
-		output, err = os.CreateTemp("", "d2-png-")
-		if err != nil {
-			return false, err
-		}
-	}
-	defer os.Remove(output.Name())
-	defer output.Close()
-	if err := render(output); err != nil {
 		return false, err
 	}
-	if err := output.Close(); err != nil {
+	defer staged.cleanup()
+	if err := render(staged.file); err != nil {
+		return false, err
+	}
+	if err := staged.close(); err != nil {
 		return false, err
 	}
 	return runStatusFinalizer(ctx, func() (bool, error) {
-		if err := os.Rename(output.Name(), path); err != nil {
-			// Match Write's fallback for destinations that cannot be replaced
-			// atomically, without buffering the compressed PNG in memory.
-			return copyPNGWithStatus(ctx, output.Name(), path)
-		}
-		return true, nil
+		return staged.publish(ctx, path)
 	})
-}
-
-func copyPNGWithStatus(ctx context.Context, sourcePath, destinationPath string) (bool, error) {
-	source, err := os.Open(sourcePath)
-	if err != nil {
-		return false, err
-	}
-	defer source.Close()
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-	destination, err := os.OpenFile(destinationPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
-	if err != nil {
-		return false, err
-	}
-	writer := &rasterPNGContextWriter{ctx: ctx, output: destination}
-	_, copyErr := io.Copy(writer, source)
-	return true, errors.Join(copyErr, destination.Close())
 }
 
 type pngStatusWriter struct {

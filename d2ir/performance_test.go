@@ -90,8 +90,8 @@ func BenchmarkCompileLeadingGlob(b *testing.B) {
 func BenchmarkCompileRecursiveEdgeSelector(b *testing.B) {
 	benchmarkCompileSource(b, `
 (*** -> ***)[*].style.italic: false
-customers: {shape: sql_table; id; name; email; created_at}
-orders: {shape: sql_table; id; customer_id; total; created_at}
+customers: {shape: sql-table; id; name; email; created_at}
+orders: {shape: sql-table; id; customer_id; total; created_at}
 orders.customer_id -> customers.id
 `)
 }

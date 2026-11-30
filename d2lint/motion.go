@@ -198,7 +198,8 @@ func visible(s *d2target.Shape) bool {
 		return false
 	}
 	if c := s.MotionClip; c != nil {
-		return c.Width > 0 && c.Height > 0 && s.Pos.X < c.X+c.Width && c.X < s.Pos.X+s.Width && s.Pos.Y < c.Y+c.Height && c.Y < s.Pos.Y+s.Height
+		p := s.RenderedPosition()
+		return c.Width > 0 && c.Height > 0 && p.X < float64(c.X)+float64(c.Width) && float64(c.X) < p.X+float64(s.Width) && p.Y < float64(c.Y)+float64(c.Height) && float64(c.Y) < p.Y+float64(s.Height)
 	}
 	return true
 }
@@ -212,7 +213,7 @@ func findStarts(before, after map[string]*d2target.Shape, ms int, starts map[str
 		}
 		old := before[id]
 		was, now := visible(old), visible(s)
-		if was != now || was && (old.Pos != s.Pos || old.Width != s.Width || old.Height != s.Height ||
+		if was != now || was && (old.RenderedPosition() != s.RenderedPosition() || old.Width != s.Width || old.Height != s.Height ||
 			old.Opacity != s.Opacity || old.Fill != s.Fill || old.Stroke != s.Stroke || old.Animated != s.Animated ||
 			old.RenderedStrokeWidth() != s.RenderedStrokeWidth() || old.StrokeDash != s.StrokeDash || old.BorderRadius != s.BorderRadius ||
 			old.Label != s.Label || s.Label != "" && (old.FontSize != s.FontSize || old.Color != s.Color)) {
@@ -285,7 +286,7 @@ func replacements(b *board, old, now map[string]*d2target.Shape) []Diagnostic {
 		from, to := removed.AbsID(), added.AbsID()
 		a, z := old[from], now[to]
 		sameLabel := a.Label != "" && a.Label == z.Label
-		sameBox := a.Pos == z.Pos && a.Width == z.Width && a.Height == z.Height
+		sameBox := a.RenderedPosition() == z.RenderedPosition() && a.Width == z.Width && a.Height == z.Height
 		onlyChild := removed.Parent.Parent != nil && len(removed.Parent.ChildrenArray) == 1 && len(added.Parent.ChildrenArray) == 1
 		if !sameLabel && !sameBox && !onlyChild {
 			continue

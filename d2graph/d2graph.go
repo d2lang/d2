@@ -211,6 +211,7 @@ type Object struct {
 	// MotionOffset is set by a layout that honored an interpolated pin.
 	MotionOffset  *geo.Point `json:"motionOffset,omitempty"`
 	LabelPosition *string    `json:"labelPosition,omitempty"`
+	LabelFill     *Scalar    `json:"labelFill,omitempty"`
 	IconPosition  *string    `json:"iconPosition,omitempty"`
 
 	ContentAspectRatio *float64 `json:"contentAspectRatio,omitempty"`
@@ -246,15 +247,51 @@ func (obj *Object) MarkLayoutFontSize() {
 	}
 }
 
+type SequenceOptions struct {
+	Branched bool `json:"branched,omitempty"`
+	Mirrored bool `json:"mirrored,omitempty"`
+	Numbered bool `json:"numbered,omitempty"`
+}
+
+// ShapeOptionFlag returns the graph field for a registered boolean option.
+// A default-only edge-group can have no allocated sequence configuration.
+func (obj *Object) ShapeOptionFlag(name string) *bool {
+	if obj.Sequence == nil {
+		return nil
+	}
+	switch obj.Shape.Value {
+	case d2target.ShapeSequenceDiagramV2:
+		switch name {
+		case "numbered":
+			return &obj.Sequence.Numbered
+		case "mirrored":
+			return &obj.Sequence.Mirrored
+		}
+	case d2target.ShapeSequenceDiagramEdgeGroup:
+		if name == "branched" {
+			return &obj.Sequence.Branched
+		}
+	}
+	return nil
+}
+
 type Attributes struct {
+	Sequence *SequenceOptions `json:"sequence,omitempty"`
+	// SequenceOrder orders v2 timeline items at their import or spread occurrence.
+	SequenceOrder []uint64 `json:"sequenceOrder,omitempty"`
+	// SequenceDeclarationIndex identifies the reference that introduced this timeline item.
+	SequenceDeclarationIndex int `json:"sequenceDeclarationIndex,omitempty"`
+
 	Label           Scalar                  `json:"label"`
 	LabelDimensions d2target.TextDimensions `json:"labelDimensions"`
 
-	Style     Style    `json:"style"`
-	Icon      *url.URL `json:"icon,omitempty"`
-	IconStyle Style    `json:"iconStyle"`
-	Tooltip   *Scalar  `json:"tooltip,omitempty"`
-	Link      *Scalar  `json:"link,omitempty"`
+	Style         Style                  `json:"style"`
+	Icon          *url.URL               `json:"icon,omitempty"`
+	IconStyle     Style                  `json:"iconStyle"`
+	ImageFit      d2target.ImageFit      `json:"imageFit,omitempty"`
+	ImagePosition d2target.ImagePosition `json:"imagePosition,omitempty"`
+	Tooltip       *Scalar                `json:"tooltip,omitempty"`
+	Link          *Scalar                `json:"link,omitempty"`
 	// Annotation is drawn over the object for the length of its board. On a
 	// board's root it is the board's caption.
 	Annotation *Annotation `json:"annotation,omitempty"`
@@ -627,6 +664,29 @@ func (obj *Object) GetFill() string {
 		return color.N1
 	}
 
+	if diagram := obj.OuterSequenceDiagram(); diagram.IsSequenceDiagramV2() {
+		switch {
+		case obj.IsSequenceDiagramGroup():
+			// Alternate neutral theme fills so nested frames remain distinct in
+			// both palettes without blending the fills of overlapping groups.
+			depth := 0
+			for p := obj.Parent; p != diagram; p = p.Parent {
+				if p.IsSequenceDiagramGroup() {
+					depth++
+				}
+			}
+			if depth%2 == 0 {
+				return color.N6
+			}
+			return color.N5
+		case obj.isRectangularSequenceActor():
+			return color.B6
+		case obj.IsSequenceDiagramActor(), obj.IsSequenceDiagramActorGroup(), obj.IsSequenceDiagramEvent():
+			return color.B5
+
+		}
+	}
+
 	if obj.IsSequenceDiagramNote() {
 		return color.N7
 	} else if obj.IsSequenceDiagramGroup() {
@@ -639,6 +699,9 @@ func (obj *Object) GetFill() string {
 	sd := obj.OuterSequenceDiagram()
 	if sd != nil {
 		level -= int(sd.Level())
+		if obj.IsSequenceDiagramSpan() {
+			level = 1 + int(obj.Level()-obj.SequenceDiagramActor().Level())
+		}
 		if level == 1 {
 			return color.B3
 		} else if level == 2 {
@@ -705,6 +768,9 @@ func (obj *Object) StrokeWidth() (int, float64) {
 		width, _ := strconv.Atoi(stroke.Value)
 		return width, stroke.TweenOffset
 	}
+	if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup || obj.isSequenceActivationBar() {
+		return 1, 0
+	}
 	if obj.IsSequenceDiagram() || obj.IsSequenceDiagramGroup() {
 		return 0, 0
 	}
@@ -712,7 +778,13 @@ func (obj *Object) StrokeWidth() (int, float64) {
 }
 
 func (obj *Object) GetStroke(dashGapSize interface{}) string {
+	if obj.isSequenceActivationBar() {
+		return color.N2
+	}
 	shape := obj.Shape.Value
+	if shape == d2target.ShapeSequenceDiagramEdgeGroup {
+		return color.N3
+	}
 	if strings.EqualFold(shape, d2target.ShapeCode) ||
 		strings.EqualFold(shape, d2target.ShapeText) {
 		return color.N1
@@ -802,6 +874,19 @@ func (obj *Object) Text() *d2target.MText {
 		}
 	} else {
 		isBold = false
+		if obj.SequenceTimelineOwner() != nil {
+			switch {
+			case obj.IsSequenceDiagramActor() && obj.Class == nil && obj.SQLTable == nil:
+				isBold = true
+				if obj.Language != "" || !obj.isRectangularSequenceActor() {
+					fontSize = sequenceFontSize
+				}
+			case obj.IsSequenceDiagramGroup():
+				isBold = true
+			case obj.IsSequenceDiagramBranch():
+				fontSize, isBold = 15, true
+			}
+		}
 	}
 	if obj.Style.FontSize != nil {
 		fontSize, _ = strconv.Atoi(obj.Style.FontSize.Value)
@@ -812,6 +897,9 @@ func (obj *Object) Text() *d2target.MText {
 	}
 	if obj.Class != nil {
 		isBold = false
+	}
+	if obj.Style.Bold != nil && obj.SequenceTimelineOwner() != nil {
+		isBold, _ = strconv.ParseBool(obj.Style.Bold.Value)
 	}
 	return &d2target.MText{
 		Text:     obj.Label.Value,
@@ -914,7 +1002,7 @@ func (obj *Object) HasEdge(mk *d2ast.Key) (*Edge, bool) {
 		return nil, false
 	}
 	for _, e := range ea {
-		if e.Index == *mk.EdgeIndex.Int {
+		if e.SourceIndex() == *mk.EdgeIndex.Int {
 			return e, true
 		}
 	}
@@ -925,7 +1013,7 @@ func (obj *Object) HasEdge(mk *d2ast.Key) (*Edge, bool) {
 func ResolveUnderscoreKey(ida []string, obj *Object) (resolvedObj *Object, resolvedIDA []string, _ error) {
 	if len(ida) > 0 && !obj.IsSequenceDiagram() {
 		objSD := obj.OuterSequenceDiagram()
-		if objSD != nil {
+		if objSD != nil && !objSD.IsSequenceDiagramV2() {
 			referencesActor := false
 			for _, c := range objSD.ChildrenArray {
 				if c.ID == ida[0] {
@@ -993,7 +1081,17 @@ func (obj *Object) FindEdges(mk *d2ast.Key) ([]*Edge, bool) {
 	var ea []*Edge
 	srcArrow := ae.SrcArrow == "<"
 	dstArrow := ae.DstArrow == ">"
+	sourceKey := *mk
+	if sourceKey.Key == nil && obj.Parent != nil {
+		sourceKey.Key, _ = d2parser.ParseKey(obj.AbsID())
+	}
 	for _, e := range obj.Graph.Edges {
+		if e.SequenceKey != nil {
+			if e.SequenceKey.SameEdgeFamily(&sourceKey) {
+				ea = append(ea, e)
+			}
+			continue
+		}
 		direct := strings.EqualFold(src, e.Src.AbsID()) &&
 			srcArrow == e.SrcArrow &&
 			strings.EqualFold(dst, e.Dst.AbsID()) &&
@@ -1010,15 +1108,23 @@ func (obj *Object) FindEdges(mk *d2ast.Key) ([]*Edge, bool) {
 }
 
 func (obj *Object) ensureChildEdge(ida []d2ast.String) *Object {
-	for i := range ida {
-		switch obj.Shape.Value {
-		case d2target.ShapeClass, d2target.ShapeSQLTable:
-			// This will only be called for connecting edges where we want to truncate to the
-			// container.
+	for i, id := range ida {
+		if obj.Shape.Value == d2target.ShapeClass || obj.Shape.Value == d2target.ShapeSQLTable {
+			// A member or column connects to its enclosing shape.
 			return obj
-		default:
-			obj = obj.EnsureChild(ida[i : i+1])
 		}
+		if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup || obj.IsSequenceDiagramBranch() {
+			// An outside edge written in a frame is stored in the enclosing
+			// graph with its original path. Its participant is now a header.
+			key := strings.ToLower(objectID(id))
+			if diagram := obj.OuterSequenceDiagram(); diagram.IsSequenceDiagramV2() && obj.Children[key] == nil {
+				if header := diagram.Children[key]; header.IsSequenceDiagramActor() || header.IsSequenceDiagramActorGroup() {
+					obj = header
+					continue
+				}
+			}
+		}
+		obj = obj.EnsureChild(ida[i : i+1])
 	}
 	return obj
 }
@@ -1030,7 +1136,7 @@ func (obj *Object) EnsureChild(ida []d2ast.String) *Object {
 		return obj
 	}
 	seq := obj.OuterSequenceDiagram()
-	if seq != nil {
+	if seq != nil && !seq.IsSequenceDiagramV2() && len(ida) > 0 {
 		for _, c := range seq.ChildrenArray {
 			if c.ID == ida[0].ScalarString() {
 				if obj.ID == ida[0].ScalarString() {
@@ -1118,6 +1224,13 @@ func (obj *Object) GetLabelSize(mtexts []*d2target.MText, ruler *textmeasure.Rul
 				return nil, err
 			}
 			dims = d2target.NewTextDimensions(width, height)
+		} else if obj.Language != "" && obj.Language != "markdown" && shapeType == d2target.ShapePage && obj.OuterSequenceDiagram().IsSequenceDiagramV2() && obj.IsSequenceDiagramNote() {
+			dims = GetTextDimensionsWithMono(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily)
+			if dims != nil {
+				// A code snippet inside a v2 note has a half-em inset on each side.
+				insets := obj.Text().FontSize
+				dims = d2target.NewTextDimensions(dims.Width+insets, dims.Height+insets)
+			}
 		} else if obj.Language != "" && shapeType != d2target.ShapeCode {
 			var err error
 			dims, err = getMarkdownDimensions(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily)
@@ -1233,6 +1346,7 @@ func (obj *Object) GetDefaultSize(mtexts []*d2target.MText, ruler *textmeasure.R
 		maxNameWidth := 0
 		maxTypeWidth := 0
 		maxConstraintWidth := 0
+		keyLayout := obj.SQLTable.PrimaryKeyLayout()
 
 		colFontSize := d2fonts.FONT_SIZE_L
 		if obj.Style.FontSize != nil {
@@ -1244,10 +1358,12 @@ func (obj *Object) GetDefaultSize(mtexts []*d2target.MText, ruler *textmeasure.R
 			c := &obj.SQLTable.Columns[i]
 
 			ctexts := c.Texts(colFontSize)
+			constraint, span := keyLayout.Constraint(i, ctexts[2].Text)
+			ctexts[2].Text = constraint
 
 			nameDims := GetTextDimensions(mtexts, ruler, ctexts[0], fontFamily)
 			if nameDims == nil {
-				return nil, fmt.Errorf("dimensions for sql_table name %#v not found", ctexts[0].Text)
+				return nil, fmt.Errorf("dimensions for sql-table name %#v not found", ctexts[0].Text)
 			}
 			c.Name.LabelWidth = nameDims.Width
 			c.Name.LabelHeight = nameDims.Height
@@ -1255,18 +1371,21 @@ func (obj *Object) GetDefaultSize(mtexts []*d2target.MText, ruler *textmeasure.R
 
 			typeDims := GetTextDimensions(mtexts, ruler, ctexts[1], fontFamily)
 			if typeDims == nil {
-				return nil, fmt.Errorf("dimensions for sql_table type %#v not found", ctexts[1].Text)
+				return nil, fmt.Errorf("dimensions for sql-table type %#v not found", ctexts[1].Text)
 			}
 			c.Type.LabelWidth = typeDims.Width
 			c.Type.LabelHeight = typeDims.Height
 			maxTypeWidth = go2.Max(maxTypeWidth, typeDims.Width)
 
-			if l := len(c.Constraint); l > 0 {
+			if len(c.Constraint) > 0 || constraint != "" {
 				constraintDims := GetTextDimensions(mtexts, ruler, ctexts[2], fontFamily)
 				if constraintDims == nil {
-					return nil, fmt.Errorf("dimensions for sql_table constraint %#v not found", ctexts[2].Text)
+					return nil, fmt.Errorf("dimensions for sql-table constraint %#v not found", ctexts[2].Text)
 				}
 				maxConstraintWidth = go2.Max(maxConstraintWidth, constraintDims.Width)
+				if span > 1 {
+					obj.SQLTable.PrimaryKeyLabelWidth = constraintDims.Width
+				}
 			}
 		}
 
@@ -1379,6 +1498,16 @@ func (obj *Object) IsConstantNear() bool {
 }
 
 type Edge struct {
+	SequenceNumber int `json:"sequenceNumber,omitempty"`
+	// SequenceNumberWidth reserves space beside a rich label for its plain-text ordinal.
+	SequenceNumberWidth int `json:"sequenceNumberWidth,omitempty"`
+
+	// SequenceKey is the v2 source address before participant hoisting and graph indexing.
+	SequenceKey *d2ast.Key `json:"-"`
+	// SequenceGraphOrder is the insertion order that assigns graph edge indexes,
+	// before the diagram's edges are sorted by their source locations.
+	SequenceGraphOrder int `json:"-"`
+
 	IconShape *Scalar `json:"iconShape,omitempty"`
 	Index     int     `json:"index"`
 
@@ -1406,7 +1535,8 @@ type Edge struct {
 }
 
 type EdgeReference struct {
-	Edge *d2ast.Edge `json:"-"`
+	IsVar bool        `json:"-"`
+	Edge  *d2ast.Edge `json:"-"`
 
 	MapKey          *d2ast.Key `json:"-"`
 	MapKeyEdgeIndex int        `json:"map_key_edge_index"`
@@ -1441,6 +1571,11 @@ func (e *Edge) ArrowString() string {
 
 func (e *Edge) Text() *d2target.MText {
 	fontSize := d2fonts.FONT_SIZE_M
+	isItalic := true
+	if owner := e.Src.SequenceTimelineOwner(); owner != nil && e.Dst.SequenceTimelineOwner() == owner && !e.Dst.IsSequenceDiagramBranch() {
+		fontSize = sequenceFontSize
+		isItalic = e.Style.Italic != nil && e.Style.Italic.Value == "true"
+	}
 	if e.Style.FontSize != nil {
 		fontSize, _ = strconv.Atoi(e.Style.FontSize.Value)
 	}
@@ -1452,11 +1587,27 @@ func (e *Edge) Text() *d2target.MText {
 		Text:     e.Label.Value,
 		FontSize: fontSize,
 		IsBold:   isBold,
-		IsItalic: true,
+		IsItalic: isItalic,
 		Language: e.Language,
 
 		Dimensions: e.LabelDimensions,
 	}
+}
+
+// measurementText includes a message ordinal only when the label is plain text.
+func (e *Edge) measurementText() *d2target.MText {
+	t := e.Text()
+	if t.Language == "" {
+		t.Text = d2target.NumberedCaption(e.SequenceNumber, t.Text)
+	}
+	return t
+}
+
+func (e *Edge) ordinalText() *d2target.MText {
+	t := e.Text()
+	t.Text = strconv.Itoa(e.SequenceNumber) + "."
+	t.Language = ""
+	return t
 }
 
 func (e *Edge) Move(dx, dy float64) {
@@ -1466,11 +1617,24 @@ func (e *Edge) Move(dx, dy float64) {
 	}
 }
 
-// AbsID returns "<common>(<src> <arrow> <dst>)[<index>]": the ID paths
+// SourceIndex gives the index within the address an author can use in D2.
+// Graph indexing can span multiple sequence frames that share participants.
+func (e *Edge) SourceIndex() int {
+	if e.SequenceKey != nil {
+		return *e.SequenceKey.EdgeIndex.Int
+	}
+	return e.Index
+}
+
+// AbsID returns the materialized source address for v2 messages. Other edges use
+// "<common>(<src> <arrow> <dst>)[<index>]": the ID paths
 // (AbsIDArray) of the endpoints joined with ".", without the leading IDs they
 // share (compared with strings.EqualFold, spelled as in the source; each
 // path keeps at least its last ID), which form <common>, each followed by ".".
 func (e *Edge) AbsID() string {
+	if e.SequenceKey != nil {
+		return d2format.Format(e.SequenceKey)
+	}
 	// The paths live on the stack unless an endpoint is deeply nested.
 	var srcBuf, dstBuf [16]string
 	srcIDA := appendAbsIDArray(srcBuf[:0], e.Src)
@@ -1763,7 +1927,9 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		fontFamily = &tmp
 	}
 
-	g.setAnnotationDimensions(mtexts, ruler, fontFamily, monoFontFamily)
+	if err := g.setAnnotationDimensions(mtexts, ruler, fontFamily, monoFontFamily); err != nil {
+		return err
+	}
 
 	for _, obj := range g.Objects {
 		obj.Box = &geo.Box{}
@@ -1790,6 +1956,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		}
 
 		dslShape := strings.ToLower(obj.Shape.Value)
+		compactHeader := obj.Icon == nil && obj.isRectangularSequenceActor()
 
 		if obj.Label.Value == "" &&
 			dslShape != d2target.ShapeImage &&
@@ -1806,6 +1973,9 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			} else {
 				obj.Width = DEFAULT_SHAPE_SIZE
 				obj.Height = DEFAULT_SHAPE_SIZE
+				if compactHeader {
+					obj.Width, obj.Height = 34, 34
+				}
 				if desiredWidth != 0 {
 					obj.Width = float64(desiredWidth)
 				}
@@ -1831,7 +2001,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		obj.LabelDimensions = *labelDims
 
 		// if there is a desired width or height, fit to content box without inner label padding for smallest minimum size
-		withInnerLabelPadding := desiredWidth == 0 && desiredHeight == 0 &&
+		withInnerLabelPadding := desiredWidth == 0 && desiredHeight == 0 && !compactHeader &&
 			dslShape != d2target.ShapeText && obj.Label.Value != ""
 		defaultDims, err := obj.GetDefaultSize(mtexts, ruler, fontFamily, monoFontFamily, *labelDims, withInnerLabelPadding)
 		if err != nil {
@@ -1855,6 +2025,20 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		shapeType := d2target.DSL_SHAPE_TO_SHAPE_TYPE[dslShape]
 		s := shape.NewShape(shapeType, contentBox)
 		paddingX, paddingY := s.GetDefaultPadding()
+		if compactHeader {
+			if sizing := obj.sequenceHeaderSizingText(obj.Text()); sizing != nil {
+				family := fontFamily
+				if obj.Style.Font != nil {
+					family = go2.Pointer(d2fonts.D2_FONT_TO_FAMILY[obj.Style.Font.Value])
+				}
+				if dims := GetTextDimensions(mtexts, ruler, sizing, family); dims != nil {
+					contentBox.Width, contentBox.Height = float64(dims.Width), float64(dims.Height)
+				}
+			}
+			// Sequence headers repeat along a lifeline. Size their boxes to
+			// the measured name, including multiline and custom font sizes.
+			paddingX, paddingY = 32, 11
+		}
 		if desiredWidth != 0 {
 			paddingX = 0.
 		}
@@ -1909,7 +2093,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			edge.DstArrowhead.LabelDimensions = *dims
 		}
 
-		if edge.Label.Value == "" {
+		if edge.Label.Value == "" && edge.SequenceNumber == 0 {
 			continue
 		}
 
@@ -1932,13 +2116,22 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 				return err
 			}
 		} else {
-			dims = GetTextDimensions(mtexts, ruler, edge.Text(), usedFont)
+			dims = GetTextDimensions(mtexts, ruler, edge.measurementText(), usedFont)
 		}
 		if dims == nil {
 			return fmt.Errorf("dimensions for edge label %#v not found", edge.Text())
 		}
 
 		edge.LabelDimensions = *dims
+		if edge.SequenceNumber > 0 && edge.Language != "" {
+			ordinal := GetTextDimensions(mtexts, ruler, edge.ordinalText(), usedFont)
+			if ordinal == nil {
+				return fmt.Errorf("dimensions for sequence number %d not found", edge.SequenceNumber)
+			}
+			edge.SequenceNumberWidth = ordinal.Width + d2target.SequenceNumberGap
+			edge.LabelDimensions.Width += edge.SequenceNumberWidth
+			edge.LabelDimensions.Height = max(edge.LabelDimensions.Height, ordinal.Height)
+		}
 	}
 	return nil
 }
@@ -1958,6 +2151,9 @@ func (g *Graph) Texts() []*d2target.MText {
 				}
 			}
 			texts = appendTextDedup(texts, text)
+			if sizing := obj.sequenceHeaderSizingText(text); sizing != nil {
+				texts = appendTextDedup(texts, sizing)
+			}
 		}
 		if obj.Class != nil {
 			fontSize := d2fonts.FONT_SIZE_L
@@ -1975,8 +2171,11 @@ func (g *Graph) Texts() []*d2target.MText {
 			if obj.Style.FontSize != nil {
 				colFontSize, _ = strconv.Atoi(obj.Style.FontSize.Value)
 			}
-			for _, column := range obj.SQLTable.Columns {
-				for _, t := range column.Texts(colFontSize) {
+			keyLayout := obj.SQLTable.PrimaryKeyLayout()
+			for index, column := range obj.SQLTable.Columns {
+				columnTexts := column.Texts(colFontSize)
+				columnTexts[2].Text, _ = keyLayout.Constraint(index, columnTexts[2].Text)
+				for _, t := range columnTexts {
 					texts = appendTextDedup(texts, t)
 				}
 			}
@@ -1994,9 +2193,12 @@ func (g *Graph) Texts() []*d2target.MText {
 		if a := edge.Annotation; a != nil && a.Markdown() != "" {
 			texts = appendTextDedup(texts, a.MText(d2target.AnnotationFontSize))
 		}
-		if edge.Label.Value != "" {
+		if edge.SequenceNumber > 0 && edge.Language != "" {
+			texts = appendTextDedup(texts, edge.ordinalText())
+		}
+		if edge.Label.Value != "" || edge.SequenceNumber > 0 {
 			edge.ApplyTextTransform()
-			text := edge.Text()
+			text := edge.measurementText()
 			if capsLock && !edge.Style.NoneTextTransform() {
 				text.Text = strings.ToUpper(text.Text)
 			}

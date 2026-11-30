@@ -116,3 +116,110 @@ func TestBuildPartlyDrawnAnnotations(t *testing.T) {
 		t.Fatalf("frames have view boxes %+v and %+v", whole.ViewBox, none.ViewBox)
 	}
 }
+
+func TestBuildAnnotationMarkdownLinks(t *testing.T) {
+	pad := int64(0)
+	diagram := annotatedSceneDiagram()
+	diagram.Shapes[0].Annotation.Label = `See [ops](https://example.com/ops "Runbook") and [bad](javascript:alert(1)).`
+	diagram.Shapes[0].Annotation.LabelWidth, diagram.Shapes[0].Annotation.LabelHeight = 260, 30
+	diagram.Root.Annotation.Label = `Read [docs](https://d2lang.com) and [evil](javascript:alert(2)).`
+	diagram.Root.Annotation.LabelWidth, diagram.Root.Annotation.LabelHeight = 360, 36
+
+	document, err := Build(context.Background(), diagram, Options{
+		Pad:        &pad,
+		LinkBudget: LinkBudget{MaxRegions: 16, MaxStringBytes: 4_096},
+	})
+	if err != nil {
+		t.Fatalf("Build() error = %v", err)
+	}
+
+	foundNote, foundCaption := false, false
+	for _, region := range document.Links {
+		if strings.HasPrefix(strings.ToLower(region.URL), "javascript:") {
+			t.Fatalf("unsafe annotation link became typed metadata: %+v", region)
+		}
+		if region.URL == "https://example.com/ops" && region.Tooltip == "Runbook" {
+			foundNote = true
+		}
+		if region.URL == "https://d2lang.com" {
+			foundCaption = true
+		}
+	}
+	if !foundNote || !foundCaption {
+		t.Fatalf("typed links = %+v, want both annotation note link and caption link", document.Links)
+	}
+}
+
+func TestBuildLeavingCaptionBoundsViewBox(t *testing.T) {
+	pad := int64(0)
+	cases := []struct {
+		name     string
+		arriving *d2target.Annotation
+		leaving  *d2target.Annotation
+	}{
+		{
+			name:     "only leaving caption",
+			arriving: nil,
+			leaving: &d2target.Annotation{
+				Label:       "A leaving caption much wider than the board.",
+				LabelWidth:  420,
+				LabelHeight: 50,
+				Drawn:       &[2]float64{0.5, 1},
+			},
+		},
+		{
+			name: "leaving caption larger than arriving caption",
+			arriving: &d2target.Annotation{
+				Label:       "Short.",
+				LabelWidth:  60,
+				LabelHeight: 24,
+				Drawn:       &[2]float64{0, 0.25},
+			},
+			leaving: &d2target.Annotation{
+				Label:       "A much longer leaving caption.",
+				LabelWidth:  440,
+				LabelHeight: 60,
+				Drawn:       &[2]float64{0.5, 1},
+			},
+		},
+		{
+			name:     "anchored leaving caption",
+			arriving: nil,
+			leaving: &d2target.Annotation{
+				Label:       "Pinned leaving caption.",
+				LabelWidth:  320,
+				LabelHeight: 48,
+				Anchor:      &d2target.Point{X: 350, Y: 220},
+				Drawn:       &[2]float64{0.5, 1},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			diagram := d2target.NewDiagram()
+			diagram.Shapes = []d2target.Shape{metadataShape("a", 10, "", "")}
+			diagram.Canvas = nil
+			diagram.Root.Annotation = tc.arriving
+			diagram.Root.LeavingAnnotation = tc.leaving
+
+			inkTL, inkBR := diagram.InkBoundingBox()
+			leavingBox := diagram.Root.LeavingAnnotation.CaptionBox(inkTL, inkBR)
+
+			document, err := Build(context.Background(), diagram, Options{Pad: &pad})
+			if err != nil {
+				t.Fatalf("Build() error = %v", err)
+			}
+			if lookupSceneNode(document.Root, "root:caption:leaving") == nil {
+				t.Fatal("scene is missing root:caption:leaving node")
+			}
+			vb := document.ViewBox
+			if vb.X > leavingBox.TopLeft.X || vb.Y > leavingBox.TopLeft.Y ||
+				vb.X+vb.Width < leavingBox.TopLeft.X+leavingBox.Width ||
+				vb.Y+vb.Height < leavingBox.TopLeft.Y+leavingBox.Height {
+				t.Fatalf("leaving caption box (%v,%v %vx%v) clips outside scene ViewBox %+v",
+					leavingBox.TopLeft.X, leavingBox.TopLeft.Y, leavingBox.Width, leavingBox.Height, vb)
+			}
+		})
+	}
+}

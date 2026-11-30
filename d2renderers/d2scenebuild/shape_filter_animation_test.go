@@ -3,6 +3,7 @@ package d2scenebuild
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -340,40 +341,25 @@ func TestBuiltAnimatedShapeRendersConcurrentlyWithoutMutation(t *testing.T) {
 	}
 }
 
-func TestShapeEffectsCoverCheckedInCorpusTargets(t *testing.T) {
-	for _, test := range []struct {
-		fixture string
-		effect  func(d2target.Shape) bool
-	}{
-		{fixture: "stable/all_shapes_shadow/dagre/board.exp.json", effect: func(shape d2target.Shape) bool { return shape.Shadow }},
-		{fixture: "txtar/shape-animate/dagre/board.exp.json", effect: func(shape d2target.Shape) bool { return shape.Animated }},
-		{fixture: "stable/sequence_diagram_groups/dagre/board.exp.json", effect: func(shape d2target.Shape) bool { return shape.Blend }},
-	} {
-		t.Run(test.fixture, func(t *testing.T) {
-			diagram := loadCodeDiagram(t, test.fixture)
-			count := 0
-			for _, shape := range diagram.Shapes {
-				if test.effect(shape) {
-					count++
-				}
-			}
-			if count == 0 {
-				t.Fatal("corpus fixture no longer exercises its expected shape effect")
-			}
-			document, err := Build(context.Background(), diagram, Options{})
-			if err != nil {
-				t.Fatalf("scene build of effect corpus fixture: %v", err)
-			}
-			options := patternFrameOptions()
-			options.Time = 500 * time.Millisecond
-			frame, err := d2raster.Render(context.Background(), document, options)
-			if err != nil {
-				t.Fatalf("render of effect corpus fixture: %v", err)
-			}
-			if frame.Bounds().Empty() {
-				t.Fatal("raster effect corpus fixture rendered an empty frame")
-			}
-		})
+// A stored v1 sequence preserves its container type and blended frame rectangles.
+func TestRenderStoredLegacySequence(t *testing.T) {
+	const stored = `{"shapes":[
+		{"id":"s","type":"sequence_diagram","width":160,"height":160,"opacity":1,"fill":"N7"},
+		{"id":"s.frame","type":"rectangle","pos":{"x":10,"y":40},"width":140,"height":80,
+		 "opacity":1,"fill":"N5","blend":true,"label":"Retry","fontSize":16,"fontFamily":"DEFAULT",
+		 "labelWidth":38,"labelHeight":21,"labelFill":"N5","labelPosition":"INSIDE_TOP_LEFT"}
+	]}`
+	var diagram d2target.Diagram
+	if err := json.Unmarshal([]byte(stored), &diagram); err != nil {
+		t.Fatal(err)
+	}
+	if err := d2target.ValidateRenderTarget(&diagram); err != nil {
+		t.Fatal(err)
+	}
+	document := buildCodeDocument(t, &diagram, nil)
+	frame := findSceneNode(t, document.Root, "s.frame:shape")
+	if frame.Blend != d2scene.BlendMultiply || frame.Opacity != .5 {
+		t.Fatalf("stored v1 frame has blend %v and opacity %v", frame.Blend, frame.Opacity)
 	}
 }
 

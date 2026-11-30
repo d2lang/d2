@@ -9,27 +9,30 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Reveal recognizes a direct, unconditional reveal with an explicit visible
 // endpoint. Other SMIL keeps the underlying authored value in a still image.
 func Reveal(element, attribute, base string, attr func(string) string) (string, bool) {
-	if attr("href") != "" || (element != "set" && (element != "animate" || attr("fill") != "freeze")) {
+	if attr("href") != "" || (element != "set" && (element != "animate" || strings.TrimSpace(attr("fill")) != "freeze")) {
 		return "", false
 	}
-	switch attr("begin") {
+	switch strings.TrimSpace(attr("begin")) {
 	case "", "0", "0s", "0ms":
 	default:
 		return "", false
 	}
-	if attr("repeatCount") == "indefinite" || attr("repeatDur") == "indefinite" {
+	if strings.TrimSpace(attr("repeatCount")) == "indefinite" || strings.TrimSpace(attr("repeatDur")) == "indefinite" {
 		return "", false
 	}
-	to := strings.TrimSpace(attr("to"))
-	if to == "" {
-		values := attr("values")
-		to = strings.TrimSpace(values[strings.LastIndex(values, ";")+1:])
+	var to string
+	if values := strings.TrimSpace(attr("values")); element == "animate" && values != "" {
+		to = lastSMILValue(values)
+	} else {
+		to = strings.TrimSpace(attr("to"))
 	}
+	base = strings.TrimSpace(base)
 	switch attribute {
 	case "opacity":
 		start, e := strconv.ParseFloat(base, 64)
@@ -47,6 +50,19 @@ func Reveal(element, attribute, base string, attr func(string) string) (string, 
 		}
 	}
 	return "", false
+}
+
+// lastSMILValue returns the final item in a SMIL semicolon-separated values
+// list, ignoring trailing semicolons and surrounding whitespace per SMIL
+// Animation §3.2.2.
+func lastSMILValue(values string) string {
+	values = strings.TrimRightFunc(values, func(r rune) bool {
+		return r == ';' || unicode.IsSpace(r)
+	})
+	if values == "" {
+		return ""
+	}
+	return strings.TrimSpace(values[strings.LastIndex(values, ";")+1:])
 }
 
 type splice struct {

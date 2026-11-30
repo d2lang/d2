@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"image"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -25,7 +26,15 @@ type layerLink struct {
 	id            string
 }
 
-func layerLinks(nav *LayerNavigation, frames []Frame, duration int) []layerLink {
+func (l layerLink) hasCamera() bool {
+	return len(l.legs) > 0 && l.duration > 0
+}
+
+func (l layerLink) hasLayerSequence(slots []layerSlot) bool {
+	return (l.hasCamera() || l.inner != nil) && len(slots) > 0 && slots[l.to].count > 1
+}
+
+func layerLinks(nav *LayerNavigation, frames []Frame, zoomMS int) []layerLink {
 	// A tween sample belongs to the next exact board on the timeline. Use its
 	// currently drawn shape as the portal, and always arrive at an exact board.
 	destinations := make(map[*d2target.Diagram]int)
@@ -65,7 +74,11 @@ func layerLinks(nav *LayerNavigation, frames []Frame, duration int) []layerLink 
 					inner = nav.boards[board].layer
 				}
 			}
-			links = append(links, layerLink{from: i, to: to, shapeID: id, href: href, connection: shape == nil, duration: duration, legs: legs, inner: inner})
+			if zoomMS <= 0 {
+				legs = nil
+			}
+			clickMS := NewLayerRouteTiming(len(legs), zoomMS).DurationMS()
+			links = append(links, layerLink{from: i, to: to, shapeID: id, href: href, connection: shape == nil, duration: clickMS, legs: legs, inner: inner})
 		}
 		for j := range frame.Diagram.Shapes {
 			shape := &frame.Diagram.Shapes[j]
@@ -79,10 +92,13 @@ func layerLinks(nav *LayerNavigation, frames []Frame, duration int) []layerLink 
 	return links
 }
 
-// Each board on a click route has at most two consecutive camera moves. An
-// intermediate board arrives at its ordinary scale and then departs through
-// the next portal. Reuse keyframes whenever the two moves have the same geometry.
-func writeClickZooms(css *bytes.Buffer, links []layerLink, hash string, viewport image.Rectangle, offsets []image.Point) {
+// Each board on a click route has at most two camera moves. An intermediate
+// board holds at its ordinary scale before departing through the next portal.
+// Reuse keyframes whenever both moves have the same geometry and timing.
+func writeClickZooms(css *bytes.Buffer, links []layerLink, hash string, viewport image.Rectangle, offsets []image.Point, zoomMS int) {
+	if zoomMS <= 0 {
+		return
+	}
 	type camera struct {
 		x, y, width, height int
 		inward              bool
@@ -92,20 +108,25 @@ func writeClickZooms(css *bytes.Buffer, links []layerLink, hash string, viewport
 	}
 	type track struct {
 		arrival, departure camera
+		outer, inner       image.Rectangle
 		position, legs     int
 		origin             int
+		pullback           bool
 	}
 	keyframes := make(map[track]string)
 	for i := range links {
 		link := &links[i]
-		legs := link.legs
-		if len(legs) == 0 {
+		if !link.hasCamera() {
 			continue
 		}
+		legs := link.legs
+		timing := NewLayerRouteTiming(len(legs), zoomMS)
+		total := float64(timing.DurationMS())
 		for j := range legs {
 			leg := &legs[j]
 			leg.zoom = placedZoom(leg.zoom, offsets, leg.from, leg.to)
 		}
+		pullback := newFramePullback(legs, nil)
 		link.cameras = make([]string, len(legs)+1)
 		for pos := range link.cameras {
 			key := track{position: pos, legs: len(legs)}
@@ -120,6 +141,10 @@ func writeClickZooms(css *bytes.Buffer, links []layerLink, hash string, viewport
 			if pos < len(legs) {
 				key.departure = geometry(legs[pos].zoom)
 			}
+			if pullback != nil {
+				key.pullback = true
+				key.outer, key.inner = pullback.portal(pos-2), pullback.portal(pos+1)
+			}
 			name, ok := keyframes[key]
 			if !ok {
 				name = "d2-click-" + hash + "-" + strconv.Itoa(len(keyframes))
@@ -128,13 +153,19 @@ func writeClickZooms(css *bytes.Buffer, links []layerLink, hash string, viewport
 				if pos > 1 {
 					css.WriteString("0%{opacity:0;visibility:hidden}")
 				}
-				if pos > 0 {
-					z := legs[pos-1].zoom
-					writeZoomSamples(css, z, viewport, !z.Inward, float64(pos-1), 1, float64(len(legs)), false)
-				}
-				if pos < len(legs) {
-					z := legs[pos].zoom
-					writeZoomSamples(css, z, viewport, z.Inward, float64(pos), 1, float64(len(legs)), false)
+				if pullback != nil {
+					pullback.writeSamples(css, viewport, pos, 0, total, total, false)
+				} else {
+					if pos > 0 {
+						z := legs[pos-1].zoom
+						start, duration := timing.Leg(pos - 1)
+						writeZoomSamples(css, z, viewport, !z.Inward, start, duration, total, false, false)
+					}
+					if pos < len(legs) {
+						z := legs[pos].zoom
+						start, duration := timing.Leg(pos)
+						writeZoomSamples(css, z, viewport, z.Inward, start, duration, total, false, false)
+					}
 				}
 				if pos+1 < len(legs) {
 					css.WriteString("100%{opacity:0;visibility:hidden}")
@@ -301,7 +332,9 @@ func writeLayerNavigation(buf *bytes.Buffer, hash string, links []layerLink, slo
 	// motion. The overrides stop at arrival and the local clock takes over.
 	const visible = "opacity:1;pointer-events:inherit;--d2-link-visibility:initial"
 	const hidden = "opacity:0;pointer-events:none;--d2-link-visibility:hidden"
-	writeCSS(buf, "@keyframes ", hide, "{from,to{", hidden, "}}")
+	if slices.ContainsFunc(links, func(link layerLink) bool { return link.hasCamera() }) {
+		writeCSS(buf, "@keyframes ", hide, "{from,to{", hidden, "}}")
+	}
 
 	for _, link := range links {
 		id := link.id
@@ -309,9 +342,17 @@ func writeLayerNavigation(buf *bytes.Buffer, hash string, links []layerLink, slo
 		frameSelector := selected + framePrefix
 		from := frameSelector + strconv.Itoa(link.from)
 		to := frameSelector + strconv.Itoa(link.to)
-		if len(link.legs) == 0 {
-			// Intra-layer links and boards without a drawable portal jump to
-			// the authored endpoint. Clearing the fragment resumes playback.
+		if !link.hasCamera() {
+			if link.hasLayerSequence(slots) {
+				slot := slots[link.to]
+				group := selected + ".d2-layer-" + hash + "-" + strconv.Itoa(slot.id)
+				writeCSS(buf, group, "{opacity:1!important;--d2-link-visibility:initial!important;pointer-events:inherit!important}")
+				writeCSS(buf, group, ">g{animation:var(--d2-slot) ", strconv.Itoa(-slot.startMS), "ms infinite;animation-play-state:var(--d2-step-play,running)}")
+				continue
+			}
+			// Intra-layer links, single-frame zero-duration links and boards without
+			// a drawable portal jump to the authored endpoint. Clearing the fragment
+			// resumes playback.
 			writeCSS(buf, to, "{opacity:1!important;--d2-link-visibility:initial!important;pointer-events:inherit!important}")
 			continue
 		}

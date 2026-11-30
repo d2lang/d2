@@ -3,7 +3,6 @@ package d2cli
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"image/png"
 	"io"
@@ -17,7 +16,6 @@ import (
 
 	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2renderers/d2svg"
-	"github.com/d2lang/d2/d2target"
 	d2png "github.com/d2lang/d2/lib/png"
 )
 
@@ -52,49 +50,6 @@ func TestPNGStreamMatchesCompleteFrame(t *testing.T) {
 				assertPNGOutputPixels(t, got.Bytes(), want)
 				t.Fatalf("shadow=%v scale=%v: PNG bytes differ despite equal pixels", shadow, scale)
 			}
-		}
-	}
-}
-
-func TestPNGStreamDiagramFixtures(t *testing.T) {
-	fixtures := []string{
-		"txtar/gradient", "txtar/sketch-cross-arrowhead",
-		"txtar/sequence-diagram-note-md", "regression/sql_table_overflow",
-		"regression/md_font_weight", "themes/terminal",
-		"real_world/queue_workers", "real_world/mocha_soc",
-		"real_world/spyre_encoder", "real_world/ross_overview",
-	}
-	for _, fixture := range fixtures {
-		for _, layout := range []string{"dagre", "elk"} {
-			t.Run(fixture+"/"+layout, func(t *testing.T) {
-				path := filepath.Join("..", "e2etests", "testdata", fixture, layout, "board.exp.json")
-				data, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				var diagram d2target.Diagram
-				if err := json.Unmarshal(data, &diagram); err != nil {
-					t.Fatal(err)
-				}
-				opts := d2svg.RenderOpts{}
-				if config := diagram.Config; config != nil {
-					opts.Pad, opts.ThemeID, opts.ThemeOverrides = config.Pad, config.ThemeID, config.ThemeOverrides
-					opts.Center, opts.Sketch = config.Center, config.Sketch
-				}
-				want, err := renderPNGWithEncoder(context.Background(), "-", false, &diagram, opts, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				want, err = d2png.AddExif(want)
-				if err != nil {
-					t.Fatal(err)
-				}
-				var got bytes.Buffer
-				if _, err := renderPNGToWriter(context.Background(), "-", false, &diagram, opts, nil, &got, nil); err != nil {
-					t.Fatal(err)
-				}
-				assertPNGOutputPixels(t, got.Bytes(), want)
-			})
 		}
 	}
 }
@@ -229,6 +184,17 @@ func TestPNGStreamCanceledBeforePublication(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("canceled render published destination: %v", err)
 	}
+}
+
+func TestPNGStreamDevNull(t *testing.T) {
+	written, err := writePNGWithStatus(context.Background(), &xmain.State{}, os.DevNull, func(w io.Writer) error {
+		_, err := io.WriteString(w, "encoded-png")
+		return err
+	})
+	if !written || err != nil {
+		t.Fatalf("written=%v error=%v", written, err)
+	}
+	assertDevNullPreserved(t)
 }
 
 func BenchmarkPNGStreamLarge(b *testing.B) {

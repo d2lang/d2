@@ -28,14 +28,18 @@ type graphic struct {
 }
 
 type paintResources struct {
-	ids    map[string]*paintResource
-	bodies map[paintKey]string
-	next   int
-	prefix string
+	ids          map[string]*paintResource
+	bodies       map[paintKey]string
+	frameSeq     map[paintKey]int
+	frameAliases map[string]bool
+	next         int
+	prefix       string
+	keepIDs      bool
 }
 
 type paintKey struct {
 	scope, markup string
+	seq           int
 }
 
 type paintResource struct {
@@ -56,18 +60,44 @@ func (r *paintResources) take(markup, id, scope string) (*paintNode, bool) {
 	resource := r.ids[id]
 	resource.pooled++
 	if resource.alias != "" {
+		if r.keepIDs {
+			if r.frameAliases[resource.alias] {
+				return nil, false
+			}
+			r.frameAliases[resource.alias] = true
+			return &paintNode{open: markup[:i] + ` id="` + resource.alias + `"` + markup[i+len(attr):]}, true
+		}
 		return nil, true
 	}
 	var key paintKey
 	if scope != "" {
 		key = paintKey{scope: scope, markup: markup[:i] + markup[i+len(attr):]}
+		if r.keepIDs {
+			key.seq = r.frameSeq[key]
+			r.frameSeq[key] = key.seq + 1
+		}
 		if alias := r.bodies[key]; alias != "" {
 			resource.alias = alias
+			if r.keepIDs {
+				if r.frameAliases[alias] {
+					return nil, false
+				}
+				r.frameAliases[alias] = true
+				return &paintNode{open: markup[:i] + ` id="` + alias + `"` + markup[i+len(attr):]}, true
+			}
 			return nil, true
 		}
 	}
-	alias := r.prefix + strconv.FormatInt(int64(r.next), 36)
-	r.next++
+	alias := id
+	if !r.keepIDs {
+		alias = r.prefix + strconv.FormatInt(int64(r.next), 36)
+		r.next++
+	} else {
+		if r.frameAliases[alias] {
+			return nil, false
+		}
+		r.frameAliases[alias] = true
+	}
 	if scope != "" {
 		r.bodies[key] = alias
 	}
@@ -286,7 +316,7 @@ func (p *frameParser) node(el xml.StartElement, start, depth int, collect, prote
 			}
 			// Only consolidate simple native rectangle masks that do not
 			// depend on inherited paint, another resource, or a CSS class.
-			if mask && (x.Name.Local != "rect" || attrValue(x, "class") != "" || attrValue(x, "style") != "" || (attrValue(x, "fill") != "white" && attrValue(x, "fill") != "black")) {
+			if mask && (x.Name.Local != "rect" || attrValue(x, "class") != "" || attrValue(x, "style") != "" || !isSimpleMaskFill(attrValue(x, "fill"))) {
 				mask = false
 			}
 		case xml.EndElement:
@@ -528,6 +558,79 @@ func (g *graphics) write(b *strings.Builder, n *paintNode) {
 		g.write(b, c)
 	}
 	b.WriteString(n.close)
+}
+
+// D2 emits "white" for the mask background, "black" for opaque label cutouts,
+// and "rgba(0,0,0,%.2f)" for semi-transparent connection-label cutouts.
+func isSimpleMaskFill(fill string) bool {
+	if fill == "white" || fill == "black" {
+		return true
+	}
+	raw, ok := strings.CutPrefix(fill, "rgba(0,0,0,")
+	if !ok || !strings.HasSuffix(raw, ")") {
+		return false
+	}
+	raw = raw[:len(raw)-1]
+	if strings.ContainsAny(raw, "_eE+-") {
+		return false
+	}
+	alpha, err := strconv.ParseFloat(raw, 64)
+	return err == nil && alpha >= 0 && alpha <= 1
+}
+
+// canonicalizeFrameResources assigns identical self-contained masks and
+// arrowheads across frames the same canonical native ID while keeping each
+// definition in its original DOM position. This allows whole-film native
+// motion to recognize static connections and label masks as unchanged.
+func canonicalizeFrameResources(frames [][]byte, hash string) ([][]byte, bool) {
+	if len(frames) < 2 || !d2svg.UsesDefaultStylesheet() {
+		return frames, false
+	}
+	res := paintResources{
+		keepIDs:      true,
+		ids:          map[string]*paintResource{},
+		bodies:       map[paintKey]string{},
+		frameSeq:     map[paintKey]int{},
+		frameAliases: map[string]bool{},
+	}
+	roots := make([]*paintNode, len(frames))
+	for i, frame := range frames {
+		clear(res.frameSeq)
+		clear(res.frameAliases)
+		n, ok := parsePaintFrame(string(frame), hash, &res)
+		if !ok {
+			return frames, false
+		}
+		roots[i] = n
+	}
+	aliased := false
+	for id, resource := range res.ids {
+		if resource.pooled != 0 && resource.pooled != resource.seen {
+			return frames, false
+		}
+		if resource.alias != "" && resource.alias != id {
+			aliased = true
+		}
+	}
+	if !aliased {
+		return frames, false
+	}
+	var rewrite func(*strings.Builder, *paintNode)
+	rewrite = func(b *strings.Builder, n *paintNode) {
+		b.WriteString(res.refs(n.open))
+		for _, c := range n.children {
+			rewrite(b, c)
+		}
+		b.WriteString(n.close)
+	}
+	out := make([][]byte, len(frames))
+	for i, root := range roots {
+		var b strings.Builder
+		b.Grow(len(frames[i]))
+		rewrite(&b, root)
+		out[i] = []byte(b.String())
+	}
+	return out, true
 }
 
 func shareFrameGraphics(frames [][]byte, hash string) (defs []byte, reduced [][]byte) {

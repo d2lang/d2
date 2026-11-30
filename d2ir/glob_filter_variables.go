@@ -352,7 +352,7 @@ func (c *compiler) collectVariableScopes(root *Map) *Map {
 		}
 	}
 	collector := compiler{
-		ctx: c.ctx, fs: c.fs, utf16Pos: c.utf16Pos, parsedImports: c.parsedImports,
+		ctx: c.ctx, fs: c.fs, utf16Pos: c.utf16Pos, fixedPositionEncoding: c.fixedPositionEncoding, parsedImports: c.parsedImports,
 		importStack:       append([]string(nil), stack...),
 		variableExpansion: c.variableExpansion, globExpansion: c.globExpansion,
 		edgeExpansion: c.edgeExpansion, edgeExpansionWork: c.edgeExpansionWork,

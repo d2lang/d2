@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -17,9 +16,13 @@ import (
 	"github.com/d2lang/util-go/xmain"
 )
 
-// Both muxers seek to finalize their index and duration. Stage stdout too so
-// a redirected export has the same metadata as a named file.
+// Both muxers seek to finalize their index and duration. Stage stdout and
+// non-regular destinations too so redirected exports have the same metadata as
+// a named file without replacing special files via rename.
 func writeVideoWithStatus(ctx context.Context, ms *xmain.State, outputPath string, format exportExtension, quality videoQuality, render func(emit func(image.Image, int) error) error) (bool, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -28,36 +31,32 @@ func writeVideoWithStatus(ctx context.Context, ms *xmain.State, outputPath strin
 		return false, fmt.Errorf("%s export requires FFmpeg 5.1 or newer with %s on PATH: %w", format, videoEncoders[format].name, err)
 	}
 
-	dir := ""
-	if outputPath != "-" {
-		dir = filepath.Dir(outputPath)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return false, err
-		}
+	var staged *stagedOutputFile
+	if outputPath == "-" {
+		staged, err = stageTempOutputFile("d2-video-*")
+	} else {
+		staged, err = stageOutputFile(outputPath, "d2-video-*")
 	}
-	staged, err := os.CreateTemp(dir, "d2-video-*")
 	if err != nil {
 		return false, err
 	}
-	defer os.Remove(staged.Name())
-	if err := staged.Close(); err != nil {
+	defer staged.cleanup()
+	if err := staged.close(); err != nil {
 		return false, err
 	}
-	if err := encodeVideo(ctx, ffmpeg, staged.Name(), format, quality, render); err != nil {
+	if err := encodeVideo(ctx, ffmpeg, staged.path, format, quality, render); err != nil {
 		return false, err
 	}
 	return runStatusFinalizer(ctx, func() (bool, error) {
-		if outputPath != "-" {
-			err := os.Rename(staged.Name(), outputPath)
-			return err == nil, err
+		if outputPath == "-" {
+			source, err := os.Open(staged.path)
+			if err != nil {
+				return false, err
+			}
+			defer source.Close()
+			return copyVideoStdout(ctx, ms.Stdout, source)
 		}
-
-		source, err := os.Open(staged.Name())
-		if err != nil {
-			return false, err
-		}
-		defer source.Close()
-		return copyVideoStdout(ctx, ms.Stdout, source)
+		return staged.publish(ctx, outputPath)
 	})
 }
 

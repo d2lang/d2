@@ -322,3 +322,58 @@ func TestAnnotationInkHover(t *testing.T) {
 		}
 	}
 }
+
+func TestShapeOptionHover(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, title, snippet string
+	}{
+		{"dotted_src", "x.shape: image\nx.shape.s¦rc: ./a.png", "**shape.src** (shape option)", "URL or file path"},
+		{"block_src", "x: {shape: image {s¦rc: ./a.png}}", "**shape.src** (shape option)", "URL or file path"},
+		{"dotted_fit", "x.shape: image\nx.shape.f¦it: cover", "**shape.fit** (shape option)", "scale-down"},
+		{"block_fit", "classes.thumb: {shape: image {F¦IT: contain}}", "**shape.fit** (shape option)", "contain"},
+		{"dotted_position", "x.shape: image\nx.shape.pos¦ition: top-left", "**shape.position** (shape option)", "top-left"},
+		{"block_position", "x: {shape: image {pos¦ition: center}}", "**shape.position** (shape option)", "center"},
+		{"dotted_primary_key", "t: {shape: sql_table; a: uuid; b: uuid}\nt.shape.pri¦mary-key: [a; b]", "**shape.primary-key** (shape option)", "Composite primary key"},
+		{"block_primary_key", "t: {shape: sql_table {pri¦mary-key: [a; b]}; a: uuid; b: uuid}", "**shape.primary-key** (shape option)", "at least two column names"},
+		{"sequence_numbered", "shape: sequence-diagram {num¦bered: true}", "**shape.numbered** (shape option)", "sequence-diagram"},
+		{"shape_doc_mentions_options", "x.sh¦ape: image {src: ./a.png}", "**shape** (attribute)", "shape.primary-key"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newTestClient(t)
+			pos := openAtCursor(t, c, "untitled:shapeopt", tc.source)
+			got := decode[*hover](t, c.request("textDocument/hover", pos))
+			assert.True(t, got != nil)
+			if !strings.HasPrefix(got.Contents.Value, tc.title+"\n\n") || !strings.Contains(got.Contents.Value, tc.snippet) {
+				t.Errorf("%s: got hover %q, want prefix %q containing %q", tc.name, got.Contents.Value, tc.title, tc.snippet)
+			}
+		})
+	}
+
+	for _, tc := range []struct{ name, source string }{
+		{"ordinary_child_src", "x: {s¦rc: hello}"},
+		{"quoted_shape", `x."shape".f¦it: cover`},
+		{"quoted_option", `x.shape."f¦it": cover`},
+		{"under_vars", "vars: {shape: {s¦rc: 1}}"},
+		{"annotation_shape", "x.annotation.shape.f¦it: cover"},
+		{"edge_shape", "a -> b: {shape.f¦it: cover}"},
+	} {
+		t.Run("not_shape_option/"+tc.name, func(t *testing.T) {
+			c := newTestClient(t)
+			pos := openAtCursor(t, c, "untitled:notshapeopt", tc.source)
+			got := decode[*hover](t, c.request("textDocument/hover", pos))
+			if got != nil && strings.Contains(got.Contents.Value, "(shape option)") {
+				t.Errorf("%s: unexpectedly got shape option hover: %q", tc.name, got.Contents.Value)
+			}
+		})
+	}
+
+	t.Run("hint_completions_do_not_insert_label", func(t *testing.T) {
+		for _, source := range []string{"x.shape.src:¦", "t.shape.primary-key:¦"} {
+			c := newTestClient(t)
+			pos := openAtCursor(t, c, "untitled:shapeopthint", source)
+			got := decode[[]completionItem](t, c.request("textDocument/completion", pos))
+			assert.Equal(t, 1, len(got))
+			assert.JSON(t, &textEdit{Range: lspRange{Start: pos.Position, End: pos.Position}}, got[0].TextEdit)
+		}
+	})
+}

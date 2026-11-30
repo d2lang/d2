@@ -172,8 +172,8 @@ func TestFontCorporaGeneratedCode(t *testing.T) {
 	style := styleAttr(map[chroma.TokenType]string{
 		chroma.Keyword: `font-weight="bold" font-style="italic" `,
 	}, chroma.Keyword)
-	source := `<text class="text-mono">` + svgEscaper.Replace("\t<& ") +
-		`<tspan ` + style + `>` + svgEscaper.Replace("é") + `</tspan>` + svgEscaper.Replace(" Ω") + `</text>`
+	source := `<text class="text-mono">` + escapeCodeText("\t<& ") +
+		`<tspan ` + style + `>` + escapeCodeText("é") + `</tspan>` + escapeCodeText(" Ω") + `</text>`
 	got, ok := collectFontCorpora(source)
 	want := fontCorpora{"text-mono": "\u00a0\u00a0\u00a0\u00a0<&\u00a0\u00a0Ω", "text-mono-italic": "é"}
 	if !ok || !reflect.DeepEqual(got, want) {
@@ -300,7 +300,7 @@ func TestEmbedFontsUsesRenderedCorpora(t *testing.T) {
 func TestCodeTokenCharacterData(t *testing.T) {
 	// Indentation, quotes and entity-looking code must survive XML parsing.
 	// A greater-than sign can close a forbidden CDATA delimiter after "]]".
-	source := svgEscaper.Replace(" \t\"&lt;<]]>")
+	source := escapeCodeText(" \t\"&lt;<]]>")
 	if source != "\u00a0\u00a0\u00a0\u00a0\u00a0\"&amp;lt;&lt;]]&gt;" {
 		t.Fatalf("unexpected code token %q", source)
 	}

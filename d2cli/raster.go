@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -29,6 +30,7 @@ import (
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/lib/imageasset"
 	"github.com/d2lang/d2/lib/netpolicy"
+	"github.com/d2lang/d2/lib/svg"
 	"github.com/d2lang/d2/lib/xgif"
 )
 
@@ -827,7 +829,7 @@ func renderGIFWithSession(
 	showProgress := opts.AnimateProgress != nil && *opts.AnimateProgress
 	encodedCS := 0
 	var boardFrames []d2animate.Frame
-	sparseTranslation := false
+	sparseTranslation, hasPullback := false, false
 	for i, board := range boards {
 		startCS := encodedCS
 		var previous *d2target.Diagram
@@ -853,10 +855,10 @@ func renderGIFWithSession(
 				if len(next.TweenFrames) == 0 {
 					route = navigation.Route(board, next)
 				}
-				if len(route) > 0 {
-					segment.DurationMS = max(segment.DurationMS, layers.duration)
-				}
 			}
+			timing := d2animate.NewLayerRouteTiming(len(route), layers.duration)
+			segment.DurationMS = max(segment.DurationMS, timing.DurationMS())
+			pullback := d2animate.IsLayerPullback(route)
 			if i == len(boards)-1 && !segment.TweenSample && minimumFilmSeconds > 0 {
 				// Keep all preceding steps and camera transitions on their authored
 				// clocks. Only the final hold needs to cover any missing time.
@@ -906,12 +908,19 @@ func renderGIFWithSession(
 			if len(route) > 0 {
 				// A zoom paints two separate scenes on the same frame. Charge
 				// that extra raster work against the shared animation budget.
+				start := segment.DurationMS - timing.DurationMS()
 				elapsed := 0
 				for _, cs := range summary.delays[totalFrames:] {
-					if elapsed > segment.DurationMS-layers.duration {
-						t := float64(elapsed-(segment.DurationMS-layers.duration)) * float64(len(route)) / float64(layers.duration)
-						leg := min(int(t), len(route)-1)
-						zoom = append(zoom, gifZoomSample{leg, t - float64(leg)})
+					if elapsed > start {
+						at := float64(elapsed - start)
+						if pullback {
+							progress := at / float64(timing.DurationMS())
+							leg, local := d2animate.PullbackPosition(len(route), progress)
+							zoom = append(zoom, gifZoomSample{leg: leg, progress: local, routeProgress: progress})
+						} else {
+							leg, progress := timing.Sample(at)
+							zoom = append(zoom, gifZoomSample{leg: leg, progress: progress})
+						}
 					}
 					elapsed += cs * 10
 				}
@@ -921,7 +930,7 @@ func renderGIFWithSession(
 				tl, br := segment.Diagram.BoundingBox()
 				viewport.bounds = viewport.bounds.Union(image.Rect(tl.X, tl.Y, br.X, br.Y))
 			}
-			scheduled := gifSegment{Frame: segment, count: count, rasterPlacement: rasterPlacement{viewport: viewport}, route: route, zoom: zoom}
+			scheduled := gifSegment{Frame: segment, count: count, rasterPlacement: rasterPlacement{viewport: viewport}, route: route, zoom: zoom, pullback: pullback}
 			if segment.TweenSample {
 				scheduled.translations = tracks
 			}
@@ -929,6 +938,7 @@ func renderGIFWithSession(
 				scheduled.iconBoard = board
 			}
 			timeline = append(timeline, scheduled)
+			hasPullback = hasPullback || pullback && len(zoom) > 0
 			extraPaints += len(zoom)
 			totalFrames += count
 		}
@@ -1065,13 +1075,20 @@ func renderGIFWithSession(
 		totalFrames = len(summary.delays)
 		summary.totalFrames = totalFrames
 	}
-	if showProgress {
+	if showProgress || hasPullback {
 		theme := d2themescatalog.Find(themeID(opts))
 		theme.ApplyOverrides(opts.ThemeOverrides)
 		for _, segment := range timeline {
 			matte := boardRasterMattes(theme, segment.Diagram.Root.Fill)
 			for range segment.count - len(segment.zoom) {
 				summary.mattes = append(summary.mattes, matte)
+			}
+			if segment.pullback {
+				to := boardRasterMattes(theme, segment.route[len(segment.route)-1].To.Root.Fill)
+				for _, sample := range segment.zoom {
+					summary.mattes = append(summary.mattes, matte.blend(to, sample.routeProgress))
+				}
+				continue
 			}
 			for _, sample := range segment.zoom {
 				leg := segment.route[sample.leg]
@@ -1081,7 +1098,8 @@ func renderGIFWithSession(
 		}
 	}
 	zoomCanvas := image.Rect(0, 0, summary.maxWidth, summary.maxHeight)
-	loadCamera := func(leg d2animate.LayerLeg) (*gifLayerCamera, error) {
+	loadCamera := func(segment gifSegment, index int) (*gifLayerCamera, error) {
+		leg := segment.route[index]
 		fromIndex, toIndex := boardIndexByDiagram[leg.From], boardIndexByDiagram[leg.To]
 		from, err := loadDocument(fromIndex)
 		if err != nil {
@@ -1091,8 +1109,15 @@ func renderGIFWithSession(
 		if err != nil {
 			return nil, err
 		}
-		return newGIFLayerCamera(zoomCanvas, leg.Zoom,
-			from, timeline[fromIndex].offset(zoomCanvas), to, timeline[toIndex].offset(zoomCanvas)), nil
+		camera := newGIFLayerCamera(zoomCanvas, leg.Zoom,
+			from, timeline[fromIndex].offset(zoomCanvas), to, timeline[toIndex].offset(zoomCanvas))
+		if segment.pullback {
+			camera.setPullbackLeg(segment.route, index, func(board *d2target.Diagram) d2scene.Matrix {
+				placement := timeline[boardIndexByDiagram[board]].rasterPlacement
+				return placement.geometry.placement(placement.offset(zoomCanvas))
+			})
+		}
+		return camera, nil
 	}
 	renderedFrameCount := 0
 	for boardIndex := range timeline {
@@ -1154,7 +1179,7 @@ func renderGIFWithSession(
 					sample := segment.zoom[index]
 					if activeLeg != sample.leg {
 						var err error
-						camera, err = loadCamera(segment.route[sample.leg])
+						camera, err = loadCamera(segment, sample.leg)
 						if err != nil {
 							return err
 						}
@@ -1165,7 +1190,7 @@ func renderGIFWithSession(
 						// pose, so its own independent animation clock stays at zero.
 						frameOptions.Time = 0
 					}
-					if showProgress {
+					if showProgress || segment.pullback {
 						frameOptions.Background = summary.mattes[renderedFrameCount].board
 					}
 					frame, err := camera.render(renderCtx, session, frameOptions, sample.progress, 0)
@@ -1290,7 +1315,7 @@ func validateRenderSession(export string, session *d2raster.RenderSession) error
 	return nil
 }
 
-var rasterImageHrefPrefix = []byte(`<image href="`)
+var rasterImageHrefPattern = regexp.MustCompile(svg.ImageReferencePattern)
 var unavailableImageURI = []byte("data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(d2scenebuild.UnavailableImageSVG)))
 
 type rasterPreviewReference struct {
@@ -1336,16 +1361,11 @@ func bundleRasterPreviewWithLimit(ctx context.Context, assets *d2scenebuild.Asse
 	searchAt := 0
 	imageCount := 0
 	for {
-		relative := bytes.Index(sourceSVG[searchAt:], rasterImageHrefPrefix)
-		if relative < 0 {
+		indices := rasterImageHrefPattern.FindSubmatchIndex(sourceSVG[searchAt:])
+		if indices == nil {
 			break
 		}
-		start := searchAt + relative + len(rasterImageHrefPrefix)
-		relativeEnd := bytes.IndexByte(sourceSVG[start:], '"')
-		if relativeEnd < 0 {
-			return nil, fmt.Errorf("unterminated image href in generated SVG")
-		}
-		end := start + relativeEnd
+		start, end := searchAt+indices[2], searchAt+indices[3]
 		imageCount++
 		if imageCount > rasterPreviewMaxImageReferences {
 			return nil, fmt.Errorf("image references %d exceed limit %d", imageCount, rasterPreviewMaxImageReferences)
@@ -1358,7 +1378,7 @@ func bundleRasterPreviewWithLimit(ctx context.Context, assets *d2scenebuild.Asse
 				resources[source] = rasterPreviewResource{uri: unavailableImageURI, uriBytes: len(unavailableImageURI)}
 			}
 		}
-		searchAt = end + 1
+		searchAt += indices[1]
 	}
 	if len(references) == 0 {
 		return sourceSVG, nil
@@ -1368,7 +1388,7 @@ func bundleRasterPreviewWithLimit(ctx context.Context, assets *d2scenebuild.Asse
 	for _, reference := range references {
 		previewResource, ok := resources[reference.source]
 		if !ok {
-			resolved, err := assets.Resolver.Resolve(ctx, reference.source)
+			resolved, err := assets.Resolver.ResolveReference(ctx, reference.source)
 			if err != nil {
 				return nil, err
 			}
@@ -1564,6 +1584,46 @@ func svgBundleResolver(ctx context.Context, inputPath string, cacheImages bool) 
 		MaxCumulativeEncodedBytes: svgBundleMaxEncodedBytes,
 		MaxCumulativeDecodedBytes: svgBundleMaxDecodedBytes,
 	})
+}
+
+// svgBundleImageSize uses the same bounded resolver and source selection as
+// the subsequent SVG bundling pass. Unbundled remote sources are left to the
+// viewer, so enabling image fit does not implicitly fetch remote files.
+func svgBundleImageSize(resolver *imageasset.Resolver, remote bool) d2svg.ImageSize {
+	type size struct{ width, height float64 }
+	sizes := make(map[string]size)
+	return func(ctx context.Context, source string) (float64, float64, bool) {
+		if known, ok := sizes[source]; ok {
+			return known.width, known.height, known.width > 0 && known.height > 0
+		}
+		if !remote {
+			lower := strings.ToLower(source[:min(len(source), len("https://"))])
+			if strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://") {
+				return 0, 0, false
+			}
+		}
+		asset, err := resolver.ResolveReference(ctx, source)
+		if err != nil || asset == nil {
+			sizes[source] = size{}
+			return 0, 0, false
+		}
+		if asset.Kind() == imageasset.KindRaster {
+			width, height := float64(asset.PixelWidth()), float64(asset.PixelHeight())
+			sizes[source] = size{width, height}
+			return width, height, width > 0 && height > 0
+		}
+		data, err := asset.BytesContext(ctx)
+		if err != nil {
+			return 0, 0, false
+		}
+		width, height, ok := svg.IntrinsicSize(bytes.NewReader(data))
+		if ok {
+			sizes[source] = size{width, height}
+		} else {
+			sizes[source] = size{}
+		}
+		return width, height, ok
+	}
 }
 
 func newImageAssetResolver(ctx context.Context, inputPath string, cacheImages bool, limits imageasset.Limits) (*imageasset.Resolver, error) {

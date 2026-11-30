@@ -30,8 +30,8 @@
                 "range": "d2/testdata/d2compiler/TestCompile/root_sequence.d2,0:7:7-0:23:23",
                 "value": [
                   {
-                    "string": "sequence_diagram",
-                    "raw_string": "sequence_diagram"
+                    "string": "sequence-diagram",
+                    "raw_string": "sequence-diagram"
                   }
                 ]
               }
@@ -44,6 +44,7 @@
       "id": "",
       "id_val": "",
       "attributes": {
+        "sequence": {},
         "label": {
           "value": ""
         },
@@ -55,7 +56,7 @@
         "iconStyle": {},
         "near_key": null,
         "shape": {
-          "value": "sequence_diagram"
+          "value": "sequence-diagram"
         },
         "direction": {
           "value": ""

@@ -120,8 +120,8 @@ steps: {
 }`
 	const schema = `vars: {d2-config: {layout-engine: tala; animate-interval: 280ms; animate-duration: 220ms}}
 direction: right
-a: Albums {shape: sql_table; style.fill: red; id: int; title: text}
-b: Tracks {shape: sql_table; style.fill: blue; id: int; album_id: int; title: text}
+a: Albums {shape: sql-table; style.fill: red; id: int; title: text}
+b: Tracks {shape: sql-table; style.fill: blue; id: int; album_id: int; title: text}
 a.id -> b.album_id
 steps: {append: {b.seconds: int}}`
 	for _, tc := range []struct {

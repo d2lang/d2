@@ -67,7 +67,7 @@ func TestSketchOrdinaryShapeFamiliesUseTypedRoughPathsDeterministically(t *testi
 		d2target.ShapeStep, d2target.ShapeCallout, d2target.ShapeStoredData,
 		d2target.ShapePerson, d2target.ShapeC4Person, d2target.ShapeDiamond,
 		d2target.ShapeHexagon, d2target.ShapeCloud,
-		d2target.ShapeSequenceDiagram, d2target.ShapeCycleDiagram, d2target.ShapeHierarchy,
+		d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup, d2target.ShapeSequenceDiagramActorGroup, d2target.ShapeSequenceDiagramActor, d2target.ShapeCycleDiagram, d2target.ShapeHierarchy,
 	}
 	for _, shapeType := range shapeTypes {
 		name := shapeType
@@ -122,7 +122,7 @@ func TestSketchStructuredShapesKeepTextAndRoughenGeometry(t *testing.T) {
 	table.Columns = []d2target.SQLColumn{{
 		Name:       d2target.Text{Label: "id", LabelWidth: 20},
 		Type:       d2target.Text{Label: "uuid", LabelWidth: 35},
-		Constraint: []string{"primary_key"},
+		Constraint: []string{"primary-key"},
 	}}
 
 	diagram := d2target.NewDiagram()

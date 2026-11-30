@@ -64,7 +64,7 @@ func TestDAGPreparationAndBrandesKopfMidLoopCancellation(t *testing.T) {
 		g.AddNodeUnchecked(node)
 		byLevel[0] = append(byLevel[0], newPlacementNode(0, node))
 	}
-	_, err := makeSimpleDAG(
+	_, err := new(feedbackOrder).makeSimpleDAG(
 		&cancelHierarchyAfterErrChecks{Context: context.Background(), remaining: 1},
 		g,
 	)

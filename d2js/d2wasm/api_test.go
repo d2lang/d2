@@ -18,6 +18,77 @@ import (
 	"github.com/d2lang/util-go/go2"
 )
 
+func TestLegacySequenceCompileWarns(t *testing.T) {
+	warnings := captureWASMWarnings(t)
+	call := wrapWASMCall(Compile)
+	defer call.Release()
+	input := `{"fs":{"main.d2":"shape: sequence_diagram\na -> b"},"inputPath":"main.d2"}`
+	var response WASMResponse
+	if err := json.Unmarshal([]byte(call.Invoke(input).String()), &response); err != nil || response.Error != nil {
+		t.Fatalf("compile: %v, %v", err, response.Error)
+	}
+	if len(*warnings) != 1 || !strings.Contains((*warnings)[0], "main.d2:1:8") || !strings.Contains((*warnings)[0], "D2 1.0") {
+		t.Fatalf("unexpected legacy compilation warnings: %v", *warnings)
+	}
+}
+
+func TestDeprecatedShapeAndConstraintCompileWarns(t *testing.T) {
+	warnings := captureWASMWarnings(t)
+	call := wrapWASMCall(Compile)
+	defer call.Release()
+	input := `{"fs":{"main.d2":"t: {shape: sql_table; id: int {constraint: primary_key}}\nb.shape: stored_data"},"inputPath":"main.d2"}`
+	var response struct {
+		Error *WASMError
+		Data  struct {
+			Diagram d2target.Diagram
+		}
+	}
+	if err := json.Unmarshal([]byte(call.Invoke(input).String()), &response); err != nil || response.Error != nil {
+		t.Fatalf("compile: %v, %v", err, response.Error)
+	}
+	if len(*warnings) != 3 {
+		t.Fatalf("expected 3 deprecation warnings, got %v", *warnings)
+	}
+	byID := make(map[string]d2target.Shape)
+	for _, s := range response.Data.Diagram.Shapes {
+		byID[s.ID] = s
+	}
+	if byID["t"].Type != d2target.ShapeSQLTable || len(byID["t"].Columns) != 1 || len(byID["t"].Columns[0].Constraint) != 1 || byID["t"].Columns[0].Constraint[0] != d2target.SQLConstraintPrimaryKey {
+		t.Fatalf("unexpected compiled sql-table shape: %+v", byID["t"])
+	}
+	if byID["b"].Type != d2target.ShapeStoredData {
+		t.Fatalf("unexpected compiled stored-data shape: %+v", byID["b"])
+	}
+}
+
+func TestValidateReturnsDiagnosticsAsData(t *testing.T) {
+	call := wrapWASMCall(Validate)
+	defer call.Release()
+	input := `{"fs":{"main.d2":"api: @shared\n🚀; api.grid-gap: 5","shared.d2":"label: API"},"inputPath":"main.d2"}`
+	var response struct {
+		Error *WASMError
+		Data  struct {
+			Valid       bool
+			Diagnostics []struct {
+				Severity, Code, File string
+				Line, Column         int
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(call.Invoke(input).String()), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Error != nil || !response.Data.Valid || len(response.Data.Diagnostics) != 1 {
+		t.Fatalf("unexpected validation response: %+v", response)
+	}
+	d := response.Data.Diagnostics[0]
+	if d.Severity != "warning" || d.Code != "grid-gap-without-grid" || d.File != "main.d2" || d.Line != 2 || d.Column != 5 {
+		t.Fatalf("unexpected warning or UTF-16 position: %+v", d)
+	}
+	assertWASMError(t, call.Invoke(`{"fs":{}}`).String(), "missing 'index' file in input fs", 400)
+	assertWASMError(t, call.Invoke(`{"fs":{"index":"a"},"options":{"layout":"missing"}}`).String(), "layout option 'missing' not recognized", 400)
+}
+
 func TestRenderRejectsMalformedDiagramBeforeBoardTraversal(t *testing.T) {
 	request := RenderRequest{
 		Diagram: &d2target.Diagram{Layers: []*d2target.Diagram{nil}},

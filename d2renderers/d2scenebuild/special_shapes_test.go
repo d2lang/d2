@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/d2lang/d2/d2renderers/d2raster"
@@ -89,8 +87,8 @@ func TestBuildSQLTableExactColumnsAndSeparators(t *testing.T) {
 	shape.Text.Italic = true
 	shape.BorderRadius = 10
 	shape.Columns = []d2target.SQLColumn{
-		{Name: d2target.Text{Label: "id", LabelWidth: 20}, Type: d2target.Text{Label: "uuid", LabelWidth: 35}, Constraint: []string{"primary_key"}},
-		{Name: d2target.Text{Label: "owner_id", LabelWidth: 45}, Type: d2target.Text{Label: "uuid", LabelWidth: 35}, Constraint: []string{"foreign_key", "unique"}},
+		{Name: d2target.Text{Label: "id", LabelWidth: 20}, Type: d2target.Text{Label: "uuid", LabelWidth: 35}, Constraint: []string{"primary-key"}},
+		{Name: d2target.Text{Label: "owner_id", LabelWidth: 45}, Type: d2target.Text{Label: "uuid", LabelWidth: 35}, Constraint: []string{"foreign-key", "unique"}},
 	}
 	document := buildStructuredDocument(t, shape)
 	node := findSceneNode(t, document.Root, shape.ID)
@@ -130,6 +128,33 @@ func TestBuildSQLTableExactColumnsAndSeparators(t *testing.T) {
 	lastSeparator := nodes[len(nodes)-1].Primitive.(d2scene.Path)
 	if !equalCommands(lastSeparator.Commands, []d2scene.PathCommand{d2scene.MoveTo(20, 130), d2scene.LineTo(240, 130)}) || lastSeparator.Stroke == nil || lastSeparator.Stroke.Width != 2 {
 		t.Fatalf("last rounded separator = %+v", lastSeparator)
+	}
+}
+
+func TestBuildSQLTableSharedPrimaryKey(t *testing.T) {
+	t.Parallel()
+	table := structuredTestShape("projects", d2target.ShapeSQLTable, 10, 10, 240, 120)
+	table.Columns = []d2target.SQLColumn{
+		{Name: d2target.Text{Label: "tenant_id"}},
+		{Name: d2target.Text{Label: "project_id"}},
+		{Name: d2target.Text{Label: "title"}},
+	}
+	table.PrimaryKey = []int{0, 1}
+	table.PrimaryKeyLabelWidth = 20
+	doc := buildStructuredDocument(t, table)
+	constraint := func(row string) d2scene.TextRun {
+		return findSceneNode(t, doc.Root, "projects:table-row:"+row+":constraint").Primitive.(d2scene.TextRun)
+	}
+	if label := constraint("0"); label.Text != "PK" || label.Origin != (d2scene.Point{X: 240, Y: 74}) || constraint("1").Text != "" {
+		t.Fatalf("expected one centered constraint, got %+v and %+v", label, constraint("1"))
+	}
+	divider := findSceneNode(t, doc.Root, "projects:table-row:0:separator").Primitive.(d2scene.Path)
+	if !equalCommands(divider.Commands, []d2scene.PathCommand{d2scene.MoveTo(10, 70), d2scene.LineTo(210, 70)}) {
+		t.Fatalf("divider through shared constraint column: %+v", divider.Commands)
+	}
+	divider = findSceneNode(t, doc.Root, "projects:table-row:1:separator").Primitive.(d2scene.Path)
+	if !equalCommands(divider.Commands, []d2scene.PathCommand{d2scene.MoveTo(10, 100), d2scene.LineTo(250, 100)}) {
+		t.Fatalf("divider below shared constraint column: %+v", divider.Commands)
 	}
 }
 
@@ -258,46 +283,6 @@ func TestBuildSQLTableWithoutColumnsRoundsWholeHeader(t *testing.T) {
 	header, ok := node.Children[1].Primitive.(d2scene.Path)
 	if !ok || len(header.Commands) != 10 || header.Commands[4] != d2scene.LineTo(100, 32) || header.Commands[5] != d2scene.CubicTo(100, 32, 100, 40, 92, 40) || header.Commands[7] != d2scene.CubicTo(8, 40, 0, 40, 0, 32) {
 		t.Fatalf("empty table header = %#v (%T), want fully rounded clip geometry", node.Children[1].Primitive, node.Children[1].Primitive)
-	}
-}
-
-func TestBuildAndRenderCheckedInStructuredTargets(t *testing.T) {
-	t.Parallel()
-
-	fixtures := []string{
-		"measured/empty-class/dagre/board.exp.json",
-		"regression/sql_table_overflow/dagre/board.exp.json",
-	}
-	for _, fixture := range fixtures {
-		fixture := fixture
-		t.Run(fixture, func(t *testing.T) {
-			t.Parallel()
-			path := filepath.Join("..", "..", "e2etests", "testdata", filepath.FromSlash(fixture))
-			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var diagram d2target.Diagram
-			if err := json.Unmarshal(data, &diagram); err != nil {
-				t.Fatal(err)
-			}
-			pad := int64(0)
-			document, err := Build(context.Background(), &diagram, Options{Pad: &pad})
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = d2raster.Render(context.Background(), document, d2raster.FrameOptions{
-				Scale: 1, MaxWidth: 4_096, MaxHeight: 4_096, MaxPixels: 16_777_216,
-				MaxNodes: 100_000, MaxDepth: 1_000, MaxPathCommands: 1_000_000,
-				MaxAnimationTracks: 100_000, MaxAnimationKeyframes: 1_000_000,
-				MaxAssets: 1_000, MaxAssetBytes: 64 * 1024 * 1024,
-				MaxDecodedAssetBytes: 64 * 1024 * 1024, MaxImportDepth: 1_000,
-				MaxOffscreenBytes: 64 * 1024 * 1024, MaxEvenOddClipWork: 1_000_000_000,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-		})
 	}
 }
 

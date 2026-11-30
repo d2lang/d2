@@ -2,10 +2,8 @@ package d2scenebuild_test
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"math"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -209,17 +207,25 @@ func parseSVGOuterDimensions(t *testing.T, svg []byte) (float64, float64) {
 	return width, height
 }
 
-func TestBuildLegendMatchesCheckedInSVGDimensionsAndStructure(t *testing.T) {
+func TestBuildLegendMatchesSVGDimensionsAndStructure(t *testing.T) {
 	t.Parallel()
+	diagram := d2target.NewDiagram()
+	mono := d2fonts.SourceCodePro
+	diagram.FontFamily, diagram.MonoFontFamily = &mono, &mono
+	main := d2target.BaseShape()
+	main.ID, main.Type, main.Width, main.Height = "box", d2target.ShapeRectangle, 55, 66
+	main.Fill, main.Stroke = "B6", "B1"
+	diagram.Shapes = []d2target.Shape{*main}
+	key := *main
+	key.ID, key.Label = "service", "Microservice"
+	key.Width, key.Height = 100, 100
+	key.FontFamily = "mono"
+	diagram.Legend = &d2target.Legend{Shapes: []d2target.Shape{key}}
+	checkMonoLegend(t, diagram)
+}
 
-	encoded, err := os.ReadFile("../../e2etests/testdata/txtar/legend-mono/dagre/board.exp.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var diagram d2target.Diagram
-	if err := json.Unmarshal(encoded, &diagram); err != nil {
-		t.Fatal(err)
-	}
+func checkMonoLegend(t *testing.T, diagram *d2target.Diagram) {
+	t.Helper()
 	pad := int64(0)
 	options := d2scenebuild.Options{Pad: &pad}
 	svgOptions := &d2svg.RenderOpts{Pad: &pad}
@@ -227,11 +233,11 @@ func TestBuildLegendMatchesCheckedInSVGDimensionsAndStructure(t *testing.T) {
 		options.ThemeID = diagram.Config.ThemeID
 		svgOptions.ThemeID = diagram.Config.ThemeID
 	}
-	document, err := d2scenebuild.Build(context.Background(), &diagram, options)
+	document, err := d2scenebuild.Build(context.Background(), diagram, options)
 	if err != nil {
 		t.Fatalf("d2scenebuild.Build() error = %v", err)
 	}
-	svg, err := d2svg.Render(&diagram, svgOptions)
+	svg, err := d2svg.Render(diagram, svgOptions)
 	if err != nil {
 		t.Fatalf("d2svg.Render() error = %v", err)
 	}

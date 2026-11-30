@@ -198,6 +198,53 @@ func TestPartialTraceFollowsArrow(t *testing.T) {
 	}
 }
 
+func TestCrowdedSequenceMessageAnnotation(t *testing.T) {
+	for _, tc := range []struct {
+		name, role, near             string
+		reverse, middle, left, right bool
+		want                         string
+	}{
+		{name: "clear midpoint", role: "message", want: "middle"},
+		{name: "crowded midpoint", role: "message", middle: true, want: "right"},
+		{name: "right obstructed on return", role: "message", reverse: true, middle: true, right: true, want: "left"},
+		{name: "both ends obstructed", role: "message", middle: true, left: true, right: true, want: "middle"},
+		{name: "explicit side", role: "message", near: "center-left", middle: true, want: "middle"},
+		{name: "ordinary edge", middle: true, want: "middle"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := &Annotation{Shape: AnnotationTrace, Label: "Cache hit", LabelWidth: 63, LabelHeight: 24, Position: tc.near}
+			c := straight("Read", 0, 50, 200, 50, a)
+			c.SequenceRole = tc.role
+			if tc.reverse {
+				c.Route[0], c.Route[1] = c.Route[1], c.Route[0]
+			}
+			d := Diagram{Connections: []Connection{c}}
+			if tc.middle {
+				d.Shapes = append(d.Shapes, annotatedShape("busy", 20, 0, 160, 100, nil))
+			}
+			if tc.right {
+				d.Shapes = append(d.Shapes, annotatedShape("busy-right", 200, 0, 80, 100, nil))
+			}
+			if tc.left {
+				d.Shapes = append(d.Shapes, annotatedShape("busy-left", -80, 0, 80, 100, nil))
+			}
+			box := d.AnnotationMarks()[0].LabelBox
+			where := "middle"
+			if box.TopLeft.X >= 200+annotationLabelGap {
+				where = "right"
+			} else if box.TopLeft.X+box.Width <= -annotationLabelGap {
+				where = "left"
+			}
+			if where != tc.want {
+				t.Fatalf("note at %v was %s, want %s", box.TopLeft, where, tc.want)
+			}
+			if where != "middle" && box.TopLeft.Y+box.Height/2 != 50 {
+				t.Fatalf("note left the message row: %+v", box)
+			}
+		})
+	}
+}
+
 func TestAnnotationOnConnection(t *testing.T) {
 	trace := &Annotation{Shape: AnnotationTrace, Label: "2 ms", LabelWidth: 30, LabelHeight: 20}
 	d := &Diagram{
@@ -426,6 +473,149 @@ func TestCaptionBox(t *testing.T) {
 	if box.TopLeft.X != 350 || box.TopLeft.Y != 400 {
 		t.Fatalf("anchored caption is at %v", box.TopLeft)
 	}
+}
+
+func TestBoundingBoxLeavingCaption(t *testing.T) {
+	newBoard := func() *Diagram {
+		return &Diagram{Shapes: []Shape{annotatedShape("a", 0, 0, 100, 60, nil)}}
+	}
+
+	t.Run("only leaving caption without anchor", func(t *testing.T) {
+		d := newBoard()
+		inkTL, inkBR := d.InkBoundingBox()
+		leaving := &Annotation{
+			Label:       "A leaving caption wider than the board.",
+			LabelWidth:  300,
+			LabelHeight: 40,
+			Drawn:       &[2]float64{0.5, 1},
+		}
+		d.Root.LeavingAnnotation = leaving
+
+		box := leaving.CaptionBox(inkTL, inkBR)
+		tl, br := d.BoundingBox()
+		wantTL := Point{
+			X: min(inkTL.X, int(math.Floor(box.TopLeft.X))),
+			Y: min(inkTL.Y, int(math.Floor(box.TopLeft.Y))),
+		}
+		wantBR := Point{
+			X: max(inkBR.X, int(math.Ceil(box.TopLeft.X+box.Width))),
+			Y: max(inkBR.Y, int(math.Ceil(box.TopLeft.Y+box.Height))),
+		}
+		if tl != wantTL || br != wantBR {
+			t.Fatalf("BoundingBox() = (%v)-(%v), want (%v)-(%v)", tl, br, wantTL, wantBR)
+		}
+	})
+
+	t.Run("leaving caption wider and taller than arriving caption without anchor", func(t *testing.T) {
+		d := newBoard()
+		inkTL, inkBR := d.InkBoundingBox()
+		d.Root.Annotation = &Annotation{
+			Label:       "Short.",
+			LabelWidth:  60,
+			LabelHeight: 24,
+			Drawn:       &[2]float64{0, 0.25},
+		}
+		d.Root.LeavingAnnotation = &Annotation{
+			Label:       "A much longer leaving caption.",
+			LabelWidth:  340,
+			LabelHeight: 60,
+			Drawn:       &[2]float64{0.5, 1},
+		}
+
+		// Both captions position against the same ink box, not stacked below one another.
+		leavingBox := d.Root.LeavingAnnotation.CaptionBox(inkTL, inkBR)
+		tl, br := d.BoundingBox()
+		wantTL := Point{
+			X: min(inkTL.X, int(math.Floor(leavingBox.TopLeft.X))),
+			Y: inkTL.Y,
+		}
+		wantBR := Point{
+			X: max(inkBR.X, int(math.Ceil(leavingBox.TopLeft.X+leavingBox.Width))),
+			Y: inkBR.Y + CaptionGap + 60,
+		}
+		if tl != wantTL || br != wantBR {
+			t.Fatalf("BoundingBox() = (%v)-(%v), want (%v)-(%v)", tl, br, wantTL, wantBR)
+		}
+	})
+
+	t.Run("leaving caption with anchor", func(t *testing.T) {
+		d := newBoard()
+		inkTL, inkBR := d.InkBoundingBox()
+		d.Root.Annotation = &Annotation{
+			Label:       "Short.",
+			LabelWidth:  80,
+			LabelHeight: 24,
+			Anchor:      &Point{X: 50, Y: 100},
+		}
+		d.Root.LeavingAnnotation = &Annotation{
+			Label:       "Pinned leaving caption.",
+			LabelWidth:  300,
+			LabelHeight: 50,
+			Anchor:      &Point{X: 500, Y: 400},
+			Drawn:       &[2]float64{0.25, 1},
+		}
+
+		tl, br := d.BoundingBox()
+		wantTL := Point{X: inkTL.X, Y: inkTL.Y}
+		wantBR := Point{X: 650, Y: 450}
+		if tl != wantTL || br != wantBR {
+			t.Fatalf("BoundingBox() = (%v)-(%v), want (%v)-(%v)", tl, br, wantTL, wantBR)
+		}
+
+		// Anchor placed above and left of ink expands top-left as well.
+		d.Root.Annotation = nil
+		d.Root.LeavingAnnotation.Anchor = &Point{X: -100, Y: -80}
+		tl, br = d.BoundingBox()
+		wantTL = Point{X: -250, Y: -80}
+		wantBR = Point{X: inkBR.X, Y: inkBR.Y}
+		if tl != wantTL || br != wantBR {
+			t.Fatalf("BoundingBox() with negative anchor = (%v)-(%v), want (%v)-(%v)", tl, br, wantTL, wantBR)
+		}
+	})
+
+	t.Run("leaving caption reserves room across fade and ignores empty dims", func(t *testing.T) {
+		d := newBoard()
+		inkTL, inkBR := d.InkBoundingBox()
+		d.Root.LeavingAnnotation = &Annotation{
+			Label:       "Fading out.",
+			LabelWidth:  260,
+			LabelHeight: 36,
+			Drawn:       &[2]float64{0.5, 1},
+		}
+		halfTL, halfBR := d.BoundingBox()
+
+		// Fully erased sampled frame reserves the same room so frames do not jump.
+		d.Root.LeavingAnnotation.Drawn = &[2]float64{1, 1}
+		if tl, br := d.BoundingBox(); tl != halfTL || br != halfBR {
+			t.Fatalf("erased frame BoundingBox() = (%v)-(%v), want (%v)-(%v)", tl, br, halfTL, halfBR)
+		}
+
+		// Empty label or non-positive dimensions do not expand bounds.
+		d.Root.LeavingAnnotation = &Annotation{Label: "", LabelWidth: 300, LabelHeight: 40}
+		if tl, br := d.BoundingBox(); tl != inkTL || br != inkBR {
+			t.Fatalf("empty label expanded bounds to (%v)-(%v), want (%v)-(%v)", tl, br, inkTL, inkBR)
+		}
+		d.Root.LeavingAnnotation = &Annotation{Label: "No size", LabelWidth: 0, LabelHeight: 40}
+		if tl, br := d.BoundingBox(); tl != inkTL || br != inkBR {
+			t.Fatalf("zero-width label expanded bounds to (%v)-(%v), want (%v)-(%v)", tl, br, inkTL, inkBR)
+		}
+	})
+
+	t.Run("empty board with only leaving caption", func(t *testing.T) {
+		d := &Diagram{}
+		d.Root.LeavingAnnotation = &Annotation{
+			Label:       "Leaving on empty board.",
+			LabelWidth:  200,
+			LabelHeight: 30,
+			Drawn:       &[2]float64{0.2, 1},
+		}
+		tl, br := d.BoundingBox()
+		wantTL := Point{X: -100, Y: 0}
+		wantBR := Point{X: 100, Y: CaptionGap + 30}
+		if tl != wantTL || br != wantBR {
+			t.Fatalf("empty board BoundingBox() = (%v)-(%v), want (%v)-(%v)", tl, br, wantTL, wantBR)
+		}
+	})
 }
 
 func TestReadingTime(t *testing.T) {

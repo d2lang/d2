@@ -15,19 +15,20 @@ import (
 // labelInk indexes the same part of an edge before and after a trial. This
 // preserves ownership when a board already has unrelated overlaps.
 type labelInk struct {
-	box  geo.Box
-	text bool
+	box   geo.Box
+	text  bool
+	shaft bool
 }
 
 func edgeLabelInk(e *layoutgraph.Edge) ([]labelInk, bool) {
 	var ink []labelInk
 	for _, box := range laneBoxes(e) {
-		ink = append(ink, labelInk{box, true})
+		ink = append(ink, labelInk{box: box, text: true})
 	}
 	p := e.Points
 	for i := 1; i < len(p); i++ {
 		a, b := p[i-1], p[i]
-		ink = append(ink, labelInk{box: geo.Box{TopLeft: geo.NewPoint(min(a.X, b.X)-1, min(a.Y, b.Y)-1), Width: math.Abs(b.X-a.X) + 2, Height: math.Abs(b.Y-a.Y) + 2}})
+		ink = append(ink, labelInk{shaft: true, box: geo.Box{TopLeft: geo.NewPoint(min(a.X, b.X)-1, min(a.Y, b.Y)-1), Width: math.Abs(b.X-a.X) + 2, Height: math.Abs(b.Y-a.Y) + 2}})
 		if corner := fanCornerBounds(p, i); corner != nil {
 			ink = append(ink, labelInk{box: *corner})
 		}
@@ -112,13 +113,13 @@ func RefineOrdinaryLabelRoutes(ctx context.Context, g *layoutgraph.Graph) error 
 		}
 		nodes = append(nodes, labelInk{box: n.Box})
 		if n.Label != nil && n.Label.Position != label.Unset {
-			nodes = append(nodes, labelInk{nodeTextBox(n), true})
+			nodes = append(nodes, labelInk{box: nodeTextBox(n), text: true})
 			hasLabels = hasLabels || n.Label.Position.IsOutside()
 		}
 	}
 	for _, e := range g.Edges {
 		if e.IsInvisible || e.IsCurve || e.HasTableColumn() || !shortcutOrthogonal(e.Points) ||
-			e.Style.BorderRadius != nil {
+			!standardConnectionRadius(e.Style.BorderRadius) {
 			return ctx.Err()
 		}
 		hasLabels = hasLabels || e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil || e.IsLoop() && e.Label != nil

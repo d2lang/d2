@@ -17,11 +17,11 @@ import (
 func TestSQLTrailingRowsKeepExistingFieldPortsStill(t *testing.T) {
 	const src = `vars: {d2-config: {animate-interval: 700ms; animate-duration: 420ms}}
 direction: right
-albums: Albums {shape: sql_table; id: int {constraint: primary_key}; title: text}
-tracks: Tracks {shape: sql_table; id: int; album_id: int {constraint: foreign_key}; title: text}
+albums: Albums {shape: sql-table; id: int {constraint: primary-key}; title: text}
+tracks: Tracks {shape: sql-table; id: int; album_id: int {constraint: foreign-key}; title: text}
 albums.id -> tracks.album_id
 steps: {
-  add: {tracks.seconds: int {constraint: foreign_key}; tracks.plays: int}
+  add: {tracks.seconds: int {constraint: foreign-key}; tracks.plays: int}
   remove: {tracks.seconds: null; tracks.plays: null}
 }`
 	root, _ := compileContinuity(t, src, d2talalayout.ContinueBoard)
@@ -95,7 +95,7 @@ steps: {
 
 func TestStandaloneSQLRowsGrowFromTheSameHeader(t *testing.T) {
 	const src = `vars: {d2-config: {animate-interval: 300ms; animate-duration: 200ms}}
-catalog: {shape: sql_table; catalog_id: int; title: text}
+catalog: {shape: sql-table; catalog_id: int; title: text}
 steps: {
   pages: {catalog.pages: int}
   copies: {catalog.copies: int}
@@ -116,8 +116,8 @@ steps: {
 
 func TestSQLRowChangesInOppositeDirections(t *testing.T) {
 	const src = `vars: {d2-config: {animate-interval: 500ms; animate-duration: 300ms}}
-a: A {shape: sql_table; top: 0; left: 0; account_id: int; old: int}
-b: B {shape: sql_table; top: 0; left: 360; account_id: int}
+a: A {shape: sql-table; top: 0; left: 0; account_id: int; old: int}
+b: B {shape: sql-table; top: 0; left: 360; account_id: int}
 steps: {
   swap: {a.old: null; b.new: int}
   restore: {a.old: int; b.new: null}
@@ -184,7 +184,7 @@ func TestSQLRowRevealRequiresStableLayout(t *testing.T) {
 func TestStructuredShapeDividersStayInsideRoundedOutline(t *testing.T) {
 	const config = "vars: {d2-config: {animate-interval: 700ms; animate-duration: 420ms}}\n"
 	for _, test := range []struct{ name, source string }{
-		{"SQL row drop", `catalog: {shape: sql_table; style.border-radius: 250; catalog_id: int; title: text}
+		{"SQL row drop", `catalog: {shape: sql-table; style.border-radius: 250; catalog_id: int; title: text}
 steps: {pages: {catalog.pages: int}}`},
 		{"class rounding", `Message: {shape: class; id: int; style.border-radius: 0}
 steps: {round: {Message.style.border-radius: 250}}`},

@@ -1,0 +1,18 @@
+classes: {
+  thumbnail: {
+    shape: image {src: ./map.png}
+    width: 180
+    height: 120
+  }
+}
+
+grid-rows: 2
+grid-columns: 3
+grid-gap: 24
+
+contain: {class: thumbnail; shape.fit: contain}
+cover: {class: thumbnail; shape.fit: cover; shape.position: center-right}
+"fill": {class: thumbnail; shape.fit: fill}
+none: {class: thumbnail; shape.fit: none}
+scale-down: {class: thumbnail; shape.fit: scale-down}
+scale-down-large: "scale-down · large source" {class: thumbnail; shape.src: ./map-large.png; shape.fit: scale-down}

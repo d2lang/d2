@@ -89,10 +89,10 @@ y: {shape: square}
 			name: "sequence_group_position",
 
 			dsl: `hey {
-  shape: sequence_diagram
+  shape: sequence-diagram
 	a
 	b
-  group: {
+  group: {shape: edge-group
     a -> b
   }
 }

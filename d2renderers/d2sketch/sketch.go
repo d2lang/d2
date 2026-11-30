@@ -96,9 +96,35 @@ func defineFillPatterns(buf *bytes.Buffer, diagramHash string, share bool) {
 	buf.WriteString("</defs>")
 }
 
+// roundedRectPath returns SVG path data for a rectangle at the origin whose
+// corners have the given radius, clamped like SVG's rx so it never exceeds half
+// of the shorter side.
+func roundedRectPath(width, height, radius float64) string {
+	r := d2themes.ClampBorderRadius(radius, width, height)
+	f := svg.FormatFloat
+	return fmt.Sprintf("M %s 0 H %s A %s %s 0 0 1 %s %s V %s A %s %s 0 0 1 %s %s H %s A %s %s 0 0 1 0 %s V %s A %s %s 0 0 1 %s 0 Z",
+		f(r), f(width-r),
+		f(r), f(r), f(width), f(r),
+		f(height-r),
+		f(r), f(r), f(width-r), f(height),
+		f(r),
+		f(r), f(r), f(height-r),
+		f(r),
+		f(r), f(r), f(r))
+}
+
+// Rectangle draws a hand-drawn rectangle. Without a border radius it is
+// the plain rough.js rectangle, and with one the corners are rounded.
+func Rectangle(g *rough.Generator, width, height float64, borderRadius int, options *rough.Options) rough.Drawable {
+	if borderRadius <= 0 {
+		return g.Rectangle(0, 0, width, height, options)
+	}
+	return g.Path(roundedRectPath(width, height, float64(borderRadius)), options)
+}
+
 func Rect(shape d2target.Shape, diagramHash string) (string, error) {
 	g := newGenerator()
-	paths, err := computeRoughPathData(g, g.Rectangle(0, 0, float64(shape.Width), float64(shape.Height), baseOptions(shape.RenderedStrokeWidth())))
+	paths, err := computeRoughPathData(g, Rectangle(g, float64(shape.Width), float64(shape.Height), shape.BorderRadius, baseOptions(shape.RenderedStrokeWidth())))
 	if err != nil {
 		return "", err
 	}
@@ -123,6 +149,9 @@ func Rect(shape d2target.Shape, diagramHash string) (string, error) {
 	sketchOEl.SetTranslate(float64(shape.Pos.X), float64(shape.Pos.Y))
 	sketchOEl.Width = float64(shape.Width)
 	sketchOEl.Height = float64(shape.Height)
+	if shape.BorderRadius > 0 {
+		sketchOEl.Rx = float64(shape.BorderRadius)
+	}
 
 	if shape.Label != "" && label.FromString(shape.LabelPosition).IsBorder() {
 		sketchOEl.SetMaskID(svg.LiteralID(diagramHash))
@@ -139,13 +168,14 @@ func Rect(shape d2target.Shape, diagramHash string) (string, error) {
 
 func DoubleRect(shape d2target.Shape, diagramHash string) (string, error) {
 	g := newGenerator()
-	pathsBigRect, err := computeRoughPathData(g, g.Rectangle(0, 0, float64(shape.Width), float64(shape.Height), baseOptions(shape.RenderedStrokeWidth())))
+	pathsBigRect, err := computeRoughPathData(g, Rectangle(g, float64(shape.Width), float64(shape.Height), shape.BorderRadius, baseOptions(shape.RenderedStrokeWidth())))
 	if err != nil {
 		return "", err
 	}
-	pathsSmallRect, err := computeRoughPathData(g, g.Rectangle(0, 0,
+	pathsSmallRect, err := computeRoughPathData(g, Rectangle(g,
 		float64(shape.Width-d2target.INNER_BORDER_OFFSET*2),
 		float64(shape.Height-d2target.INNER_BORDER_OFFSET*2),
+		shape.BorderRadius,
 		baseOptions(shape.RenderedStrokeWidth())))
 	if err != nil {
 		return "", err
@@ -190,6 +220,9 @@ func DoubleRect(shape d2target.Shape, diagramHash string) (string, error) {
 	sketchOEl.SetTranslate(float64(shape.Pos.X), float64(shape.Pos.Y))
 	sketchOEl.Width = float64(shape.Width)
 	sketchOEl.Height = float64(shape.Height)
+	if shape.BorderRadius > 0 {
+		sketchOEl.Rx = float64(shape.BorderRadius)
+	}
 
 	if shape.Label != "" && label.FromString(shape.LabelPosition).IsBorder() {
 		sketchOEl.SetMaskID(svg.LiteralID(diagramHash))
@@ -534,6 +567,7 @@ func Table(shape d2target.Shape) (string, error) {
 
 	rowBox := geo.NewBox(box.TopLeft.Copy(), box.Width, rowHeight)
 	rowBox.TopLeft.Y += headerBox.Height
+	keyLayout := shape.PrimaryKeyLayout()
 	for index, f := range shape.Columns {
 		visible := shape.SQLRowVisibleHeight(rowBox.TopLeft.Y, rowHeight)
 		if shape.RowReveal != nil && visible <= 0 {
@@ -570,10 +604,12 @@ func Table(shape d2target.Shape) (string, error) {
 		output += textEl.Render()
 
 		textEl.X = constraintTR.X
-		textEl.Y = constraintTR.Y + float64(shape.FontSize)*3/4
+		constraint, span := keyLayout.Constraint(index, f.ConstraintAbbr())
+		constraintOffset := rowHeight * float64(max(0, span-1)) / 2
+		textEl.Y = constraintTR.Y + float64(shape.FontSize)*3/4 + constraintOffset
 		textEl.Fill = shape.SecondaryAccentColor
 		textEl.Style = fmt.Sprintf("text-anchor:%s;font-size:%vpx;letter-spacing:2px", "end", float64(shape.FontSize))
-		textEl.SetText(f.ConstraintAbbr())
+		textEl.SetText(constraint)
 		output += textEl.Render()
 		if visible < rowHeight {
 			output += "</svg>"
@@ -581,9 +617,14 @@ func Table(shape d2target.Shape) (string, error) {
 		y, _, last := shape.SQLRowDivider(index, rowBox.TopLeft.Y+rowHeight, 0)
 		rowBox.TopLeft.Y = y
 
+		lineEnd := rowBox.TopLeft.X + rowBox.Width
+		if inset := keyLayout.DividerInset(index, shape.FontSize); !last && inset > 0 {
+			// Sketch constraints use additional letter spacing and right padding.
+			lineEnd = max(rowBox.TopLeft.X, lineEnd-inset-(d2target.TypePadding-d2target.NamePadding)-4)
+		}
 		paths, err = computeRoughPathData(g, g.Line(
 			rowBox.TopLeft.X, rowBox.TopLeft.Y,
-			rowBox.TopLeft.X+rowBox.Width, rowBox.TopLeft.Y,
+			lineEnd, rowBox.TopLeft.Y,
 			baseOptions(1)))
 		if err != nil {
 			return "", err

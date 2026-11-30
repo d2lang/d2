@@ -5,6 +5,7 @@ package d2ir
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -196,6 +197,8 @@ type Map struct {
 	Fields            []*Field `json:"fields"`
 	Edges             []*Edge  `json:"edges"`
 
+	sequenceDeletes   *sequenceDeletion
+	clearedFields     map[string]fieldOrder
 	globs             []*globContext
 	edgePropertyRules *spreadEdgeRule
 	pendingSpreads    []*Field
@@ -490,6 +493,9 @@ func (m *Map) Copy(newParent Node) Node {
 	}
 	tmp := *m
 	m = &tmp
+	if m.clearedFields != nil {
+		m.clearedFields = maps.Clone(m.clearedFields)
+	}
 	m.edgePropertyRules = m.edgePropertyRules.fork()
 	m.fieldIndex = nil
 	m.fieldIndexSize = 0
@@ -590,6 +596,11 @@ func (m *Map) deleteEdgesForReferences(refs []*FieldReference, cutoff *fieldOrde
 		}
 		currM := m
 		for currM != nil {
+			// A field in an edge's attribute map cannot be an endpoint of
+			// an outer edge, even when they share an indexed assignment.
+			if _, insideEdge := currM.parent.(*Edge); insideEdge {
+				break
+			}
 			for i := len(currM.Edges) - 1; i >= 0; i-- {
 				edge := currM.Edges[i]
 				for _, er := range edge.References {
@@ -705,7 +716,9 @@ type Field struct {
 	spreadDeletions *spreadDeletion
 	declaration     fieldOrder
 	compositeOrder  fieldOrder // Occurrence that supplied the map or array.
-	mapReset        fieldOrder // Last array replacement, even when the map was subsequently reopened.
+	mapReset        fieldOrder // Last array or shape-type reset, even when the map was subsequently reopened.
+	shapeStart      fieldOrder // First occurrence establishing the current shape type.
+	shapeChanges    []shapeChange
 	// *Map.
 	parent        Node
 	importAST     d2ast.Node
@@ -745,6 +758,17 @@ func (f *Field) Copy(newParent Node) Node {
 	f.References = append([]*FieldReference(nil), f.References...)
 	if f.Primary_ != nil {
 		f.Primary_ = f.Primary_.Copy(f).(*Scalar)
+	}
+	if len(f.shapeChanges) != 0 {
+		changes := make([]shapeChange, len(f.shapeChanges))
+		for i, ch := range f.shapeChanges {
+			changes[i] = shapeChange{
+				prev:  ch.prev.Copy(f).(*Scalar),
+				next:  ch.next.Copy(f).(*Scalar),
+				order: ch.order,
+			}
+		}
+		f.shapeChanges = changes
 	}
 	if old.Map() != nil && old.Map().Parent() != old {
 		f.Composite = old.copyAliasMap(f)
@@ -899,6 +923,9 @@ func (eid *EdgeID) resolve(m *Map) (_ *EdgeID, _ *Map, common []d2ast.String, _ 
 }
 
 type Edge struct {
+	// SequenceKey retains the scoped, indexed source address through sequence actor hoisting.
+	SequenceKey *d2ast.Key `json:"-"`
+
 	// *Map
 	parent    Node
 	importAST d2ast.Node
@@ -1451,6 +1478,9 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 						continue
 					}
 					if f.Map() == nil {
+						if !create {
+							continue
+						}
 						c.openFieldMap(f)
 					}
 					err := f.Map().ensureField(i+1, kp, refctx, create, gctx, c, indexed, fa, created)
@@ -1468,6 +1498,9 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 			} else {
 				fields = nil
 			}
+		}
+		if c != nil && c.sequenceGlobs != nil && c.sequenceGlobs.scope == m && i == 0 && gctx != nil && refctx.Key.Key == kp {
+			fields = c.sequenceGlobs.participants
 		}
 		for _, f := range fields {
 			if !visitGlobCandidate(f) {
@@ -1490,6 +1523,9 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 					}
 				} else {
 					if !filter(f, true) {
+						continue
+					}
+					if !create && f.Map() == nil {
 						continue
 					}
 					if !c.ensurePathMap(f, gctx) {
@@ -1564,6 +1600,9 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 		if _, ok := f.Composite.(*Array); ok {
 			return d2parser.Errorf(kp.Path[i].Unbox(), "cannot index into array")
 		}
+		if !create && f.Map() == nil {
+			return nil
+		}
 		c.applyBoardEntryGlobs(f, false)
 		if !c.ensurePathMap(f, gctx) {
 			return nil
@@ -1577,7 +1616,11 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 	if keyword == "" && c != nil && len(c.globRefContextStack) > 0 {
 		shape := ParentShape(m)
 		if shape == d2target.ShapeClass || shape == d2target.ShapeSQLTable {
-			return nil
+			// A reserved shape map holds options, not fields or columns.
+			owner, ok := m.parent.(*Field)
+			if !ok || d2ast.Keyword(owner.Name) != "shape" {
+				return nil
+			}
 		}
 	}
 	var globSource d2ast.Node
@@ -1893,6 +1936,9 @@ func (m *Map) getEdgesMode(eid *EdgeID, refctx *RefContext, c *compiler, indexed
 		return m.selectRecursiveEdges(eid, refctx, gctx, c)
 	}
 	var ea []*Edge
+	if c != nil && c.sequenceGlobs != nil && c.sequenceGlobs.scope == m && gctx != nil {
+		return c.sequenceGlobs.selectMessages(eid, refctx, gctx, c)
+	}
 	m.getEdges(eid, refctx, gctx, c, indexed, &ea)
 	return ea
 }
@@ -2299,21 +2345,19 @@ func edgeEndpointAST(path []d2ast.String) *d2ast.KeyPath {
 	return kp
 }
 
+func (eid *EdgeID) AST() *d2ast.Edge {
+	edge := &d2ast.Edge{Src: edgeEndpointAST(eid.SrcPath), Dst: edgeEndpointAST(eid.DstPath)}
+	if eid.SrcArrow {
+		edge.SrcArrow = "<"
+	}
+	if eid.DstArrow {
+		edge.DstArrow = ">"
+	}
+	return edge
+}
+
 func (e *Edge) AST() d2ast.Node {
-	astEdge := &d2ast.Edge{}
-
-	astEdge.Src = edgeEndpointAST(e.ID.SrcPath)
-	if e.ID.SrcArrow {
-		astEdge.SrcArrow = "<"
-	}
-	astEdge.Dst = edgeEndpointAST(e.ID.DstPath)
-	if e.ID.DstArrow {
-		astEdge.DstArrow = ">"
-	}
-
-	k := &d2ast.Key{
-		Edges: []*d2ast.Edge{astEdge},
-	}
+	k := &d2ast.Key{Edges: []*d2ast.Edge{e.ID.AST()}}
 
 	if e.Primary_ != nil {
 		k.Primary = d2ast.MakeValueBox(e.Primary_.AST().(d2ast.Value)).ScalarBox()
@@ -2487,6 +2531,8 @@ func ParentEdge(n Node) *Edge {
 	}
 }
 
+// ParentShape returns the canonical name of the shape of the nearest field
+// containing n that sets one (see d2target.CanonicalShape).
 func ParentShape(n Node) string {
 	for {
 		f, ok := n.(*Field)
@@ -2494,7 +2540,7 @@ func ParentShape(n Node) string {
 			if f.Map() != nil {
 				shapef := f.Map().GetField(d2ast.FlatUnquotedString("shape"))
 				if shapef != nil && shapef.Primary() != nil {
-					return shapef.Primary().Value.ScalarString()
+					return d2target.CanonicalShape(shapef.Primary().Value.ScalarString())
 				}
 			}
 		}

@@ -1,0 +1,412 @@
+package d2ir
+
+import (
+	"strings"
+
+	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/d2target"
+)
+
+// shapeChange records a shape primary transition whose old or new value still
+// contains a variable substitution, so option reset is deferred until
+// substitutions resolve.
+type shapeChange struct {
+	prev  *Scalar
+	next  *Scalar
+	order fieldOrder
+}
+
+// isShapeOptionField reports whether f is a reserved shape attribute whose
+// composite map holds options for its primary shape type, as opposed to a
+// board, class, variable, or sub-attribute (such as icon.shape) named "shape".
+func isShapeOptionField(f *Field) bool {
+	if f == nil || f.Name == nil || d2ast.Keyword(f.Name) != "shape" {
+		return false
+	}
+	m := ParentMap(f)
+	if m == nil {
+		return false
+	}
+	if NodeBoardKind(m) != "" {
+		return true
+	}
+	parent, ok := m.parent.(*Field)
+	if !ok || NodeBoardKind(f) != "" {
+		return false
+	}
+	if grandparent := ParentField(parent); grandparent != nil {
+		switch d2ast.Keyword(grandparent.Name) {
+		case "classes":
+			return NodeBoardKind(ParentMap(grandparent)) != ""
+		case "vars":
+			return d2ast.Keyword(parent.Name) != "vars"
+		}
+	}
+	return d2ast.Keyword(parent.Name) == ""
+}
+
+func isShapeOptionMap(m *Map) bool {
+	if m == nil {
+		return false
+	}
+	parent, ok := m.parent.(*Field)
+	return ok && isShapeOptionField(parent)
+}
+
+func clearedOptionKey(name d2ast.String) (string, bool) {
+	if name == nil || !name.IsUnquoted() {
+		return "", false
+	}
+	switch strings.ToLower(name.ScalarString()) {
+	case "src":
+		return "src", true
+	case "fit":
+		return "fit", true
+	case "position":
+		return "position", true
+	default:
+		return "", false
+	}
+}
+
+func (m *Map) recordClearedField(name d2ast.String, order fieldOrder) {
+	if !isShapeOptionMap(m) {
+		return
+	}
+	key, ok := clearedOptionKey(name)
+	if !ok {
+		return
+	}
+	m.recordClearedFieldOrder(key, order)
+}
+
+func (m *Map) recordClearedFieldOrder(key string, order fieldOrder) {
+	if m == nil {
+		return
+	}
+	if m.clearedFields == nil {
+		m.clearedFields = make(map[string]fieldOrder, 1)
+	}
+	if prev, exists := m.clearedFields[key]; !exists || prev.before(order) {
+		m.clearedFields[key] = order
+	}
+}
+
+func (m *Map) clearClearedField(name d2ast.String, order fieldOrder) {
+	if m == nil || len(m.clearedFields) == 0 {
+		return
+	}
+	key, ok := clearedOptionKey(name)
+	if !ok {
+		return
+	}
+	if clearOrder, exists := m.clearedFields[key]; exists && !order.before(clearOrder) {
+		delete(m.clearedFields, key)
+		if len(m.clearedFields) == 0 {
+			m.clearedFields = nil
+		}
+	}
+}
+
+// HasClearedField reports whether the unquoted shape option name was explicitly
+// cleared with null in this map and not subsequently reassigned.
+func (m *Map) HasClearedField(name string) bool {
+	if m == nil || len(m.clearedFields) == 0 {
+		return false
+	}
+	_, ok := m.clearedFields[strings.ToLower(name)]
+	return ok
+}
+
+func (m *Map) hasClearedFieldAfter(name d2ast.String, order fieldOrder) bool {
+	if m == nil || len(m.clearedFields) == 0 {
+		return false
+	}
+	key, ok := clearedOptionKey(name)
+	if !ok {
+		return false
+	}
+	clearOrder, exists := m.clearedFields[key]
+	return exists && order.before(clearOrder)
+}
+
+func sameShapeScalar(a, b d2ast.Scalar) (same, known bool) {
+	if a == nil || b == nil {
+		return false, false
+	}
+	if _, ok := a.(*d2ast.Null); ok {
+		return false, false
+	}
+	if _, ok := b.(*d2ast.Null); ok {
+		return false, false
+	}
+	if hasSubstitution(a) || hasSubstitution(b) {
+		return false, false
+	}
+	return d2target.CanonicalShape(a.ScalarString()) == d2target.CanonicalShape(b.ScalarString()), true
+}
+
+func isDeferredShapeScalar(s d2ast.Scalar) bool {
+	if s == nil {
+		return false
+	}
+	if _, ok := s.(*d2ast.Null); ok {
+		return false
+	}
+	return true
+}
+
+func (f *Field) recordShapeChange(prev, next *Scalar, order fieldOrder) {
+	if prev == nil || next == nil || !isDeferredShapeScalar(prev.Value) || !isDeferredShapeScalar(next.Value) {
+		return
+	}
+	f.shapeChanges = append(f.shapeChanges, shapeChange{
+		prev:  prev.Copy(f).(*Scalar),
+		next:  next.Copy(f).(*Scalar),
+		order: order,
+	})
+}
+
+func (f *Field) resetShapeOptionsBefore(cutoff fieldOrder) {
+	if f.mapReset.before(cutoff) {
+		f.mapReset = cutoff
+	}
+	m := f.Map()
+	if m == nil {
+		return
+	}
+	beforeFields, beforeEdges := structureCounts(m)
+	if m.Parent() != f {
+		if f.compositeOrder.before(cutoff) {
+			f.setComposite(nil)
+			markStructureCountDelta(ParentMap(f), beforeFields, beforeEdges, nil)
+		}
+		return
+	}
+	m.discardBefore(cutoff)
+	if len(m.Fields)+len(m.Edges) == 0 && len(m.clearedFields) == 0 && f.compositeOrder.before(cutoff) {
+		f.setComposite(nil)
+	}
+	markStructureCountDelta(ParentMap(f), beforeFields, beforeEdges, f.Map())
+}
+
+func (f *Field) clearShapeOptions() {
+	m := f.Map()
+	if m == nil {
+		return
+	}
+	beforeFields, beforeEdges := structureCounts(m)
+	f.setComposite(nil)
+	markStructureCountDelta(ParentMap(f), beforeFields, beforeEdges, nil)
+}
+
+func (m *Map) clearContents() {
+	if m == nil || (len(m.Fields) == 0 && len(m.Edges) == 0 && len(m.clearedFields) == 0) {
+		return
+	}
+	for len(m.Fields) > 0 {
+		m.removeField(len(m.Fields) - 1)
+	}
+	for len(m.Edges) > 0 {
+		m.removeEdge(len(m.Edges) - 1)
+	}
+	m.clearedFields = nil
+}
+
+func (c *compiler) resolveShapeScalar(scalar *Scalar, parent *Field, varsStack []*Map) (string, bool) {
+	if scalar == nil || scalar.Value == nil {
+		return "", false
+	}
+	if _, ok := scalar.Value.(*d2ast.Null); ok {
+		return "", false
+	}
+	if !hasSubstitution(scalar.Value) {
+		return scalar.Value.ScalarString(), true
+	}
+	if !c.reserveVariableExpansion(scalar.Value, variableExpansionScalarValueUnits(scalar.Value)) {
+		return "", false
+	}
+	tmp := scalar.Copy(parent).(*Scalar)
+	prevResolutions, prevVisits, prevTweens := c.scalarResolutions, c.substitutionVisits, c.retainTweenBindings
+	c.scalarResolutions = make(map[*Scalar]scalarResolution)
+	c.substitutionVisits = make(map[Node]struct{})
+	c.retainTweenBindings = false
+	before := len(c.err.Errors)
+	c.resolveSubstitutions(varsStack, tmp)
+	c.scalarResolutions, c.substitutionVisits, c.retainTweenBindings = prevResolutions, prevVisits, prevTweens
+	if len(c.err.Errors) != before {
+		c.err.Errors = c.err.Errors[:before]
+		return "", false
+	}
+	if tmp.Value == nil {
+		return "", false
+	}
+	if _, ok := tmp.Value.(*d2ast.Null); ok {
+		return "", false
+	}
+	if hasSubstitution(tmp.Value) {
+		return "", false
+	}
+	return tmp.Value.ScalarString(), true
+}
+
+func sameFieldOrder(a, b fieldOrder) bool {
+	return !a.before(b) && !b.before(a)
+}
+
+func (f *Field) shapeStartOrder() fieldOrder {
+	if f.shapeStart.sequence != 0 {
+		return f.shapeStart
+	}
+	if f.Primary_ != nil {
+		return f.Primary_.order
+	}
+	return fieldOrder{}
+}
+
+func (c *compiler) resolveShapeChanges(f *Field, varsStack []*Map) {
+	if len(f.shapeChanges) == 0 || c.stopped() {
+		return
+	}
+	if !isShapeOptionField(f) {
+		f.shapeChanges = nil
+		return
+	}
+	var resetAt fieldOrder
+	var pending []shapeChange
+	for i, ch := range f.shapeChanges {
+		if c.stopped() {
+			return
+		}
+		prevVal, prevOK := c.resolveShapeScalar(ch.prev, f, varsStack)
+		nextScalar := ch.next
+		if i == len(f.shapeChanges)-1 && f.Primary_ != nil && sameFieldOrder(f.Primary_.order, ch.order) {
+			nextScalar = f.Primary_
+		}
+		nextVal, nextOK := c.resolveShapeScalar(nextScalar, f, varsStack)
+		if !prevOK || !nextOK {
+			if len(c.importStack) > 1 {
+				if prevOK {
+					ch.prev = &Scalar{parent: f, Value: d2ast.FlatUnquotedString(prevVal), order: ch.prev.order}
+				}
+				if nextOK {
+					ch.next = &Scalar{parent: f, Value: d2ast.FlatUnquotedString(nextVal), order: ch.next.order}
+				}
+				pending = append(pending, ch)
+			}
+			continue
+		}
+		if d2target.CanonicalShape(prevVal) != d2target.CanonicalShape(nextVal) && resetAt.before(ch.order) {
+			resetAt = ch.order
+		}
+	}
+	f.shapeChanges = pending
+	if resetAt.sequence != 0 {
+		if f.shapeStart.before(resetAt) {
+			f.shapeStart = resetAt
+		}
+		f.resetShapeOptionsBefore(resetAt)
+	}
+}
+
+func fieldAssignedAfter(f *Field, cutoff fieldOrder) bool {
+	if f.Primary_ != nil && cutoff.before(f.Primary_.order) {
+		return true
+	}
+	if f.Composite != nil && cutoff.before(f.compositeOrder) {
+		return true
+	}
+	for _, ref := range f.References {
+		if cutoff.before(ref.order) {
+			return true
+		}
+	}
+	return false
+}
+
+func edgeAssignedAfter(e *Edge, cutoff fieldOrder) bool {
+	if e.Primary_ != nil && cutoff.before(e.Primary_.order) {
+		return true
+	}
+	for _, ref := range e.References {
+		if cutoff.before(ref.order) {
+			return true
+		}
+	}
+	return false
+}
+
+// ShapeOptionsAfterPrimary returns a read-only view of f containing only shape
+// options (and map literal opening) written at or after the assignment that
+// established f's current shape type, or nil if no composite options remain
+// after that assignment.
+func (f *Field) ShapeOptionsAfterPrimary() *Field {
+	if f == nil || f.Primary_ == nil || f.Map() == nil {
+		return nil
+	}
+	cutoff := f.shapeStartOrder()
+	if cutoff.sequence == 0 {
+		return f
+	}
+	m := f.Map()
+	lastPrimary := f.LastPrimaryRef()
+	var refs []*FieldReference
+	for _, ref := range f.References {
+		if ref == lastPrimary || cutoff.before(ref.order) {
+			refs = append(refs, ref)
+		}
+	}
+	if m.Parent() != f {
+		// Alias maps share their variable's children (with definition-site orders).
+		// Check when the alias itself was assigned to f.
+		if f.compositeOrder.before(cutoff) {
+			return nil
+		}
+		if len(refs) == len(f.References) {
+			return f
+		}
+		filtered := *f
+		if len(refs) != 0 {
+			filtered.References = refs
+		}
+		return &filtered
+	}
+	var fields []*Field
+	for _, child := range m.Fields {
+		if fieldAssignedAfter(child, cutoff) {
+			fields = append(fields, child)
+		}
+	}
+	var edges []*Edge
+	for _, e := range m.Edges {
+		if edgeAssignedAfter(e, cutoff) {
+			edges = append(edges, e)
+		}
+	}
+	var cleared map[string]fieldOrder
+	for key, order := range m.clearedFields {
+		if !order.before(cutoff) {
+			if cleared == nil {
+				cleared = make(map[string]fieldOrder, len(m.clearedFields))
+			}
+			cleared[key] = order
+		}
+	}
+	if len(fields) == 0 && len(edges) == 0 && len(cleared) == 0 && f.compositeOrder.before(cutoff) {
+		return nil
+	}
+	if len(fields) == len(m.Fields) && len(edges) == len(m.Edges) && len(cleared) == len(m.clearedFields) && len(refs) == len(f.References) {
+		return f
+	}
+	filtered := *f
+	filtered.Composite = &Map{
+		parent:        &filtered,
+		Fields:        fields,
+		Edges:         edges,
+		clearedFields: cleared,
+	}
+	if len(refs) != 0 {
+		filtered.References = refs
+	}
+	return &filtered
+}

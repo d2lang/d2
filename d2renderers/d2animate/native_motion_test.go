@@ -269,3 +269,125 @@ func TestNativeMotionKeepsPaintThatReturnsToItsStartingColor(t *testing.T) {
 		})
 	}
 }
+
+func TestNativeMotionDeduplicatesPerFrameMaskAndMarkerIDs(t *testing.T) {
+	const edge = "KGEgLSZndDsgYilbMF0=" // (a -&gt; b)[0]
+	var frames []Frame
+	var parts [][]byte
+	for i, fill := range []string{"#000000", "#808080", "#ffffff"} {
+		board := d2target.NewDiagram()
+		board.Shapes = []d2target.Shape{{ID: "a"}}
+		frames = append(frames, Frame{Diagram: board, TweenSample: i < 2, DurationMS: 10})
+		maskID := fmt.Sprintf("d2-%d", 1000+i)
+		startID := fmt.Sprintf("mk-d2-%d-0", 1000+i)
+		endID := fmt.Sprintf("mk-d2-%d-1", 1000+i)
+		mask := fmt.Sprintf(`<mask id="%s" maskUnits="userSpaceOnUse"><rect fill="white" width="200" height="100"/><rect fill="rgba(0,0,0,0.75)" x="40" y="10" width="30" height="12"/></mask>`, maskID)
+		// Bidirectional connection with two identical arrowheads per frame.
+		conn := fmt.Sprintf(`<g class="%s"><marker id="%s"><path d="M0 0L10 5 0 10Z" fill="#000000"/></marker><marker id="%s"><path d="M0 0L10 5 0 10Z" fill="#000000"/></marker><path d="M0 0L100 0" marker-start="url(#%s)" marker-end="url(#%s)" mask="url(#%s)"/></g>`, edge, startID, endID, startID, endID, maskID)
+		shape := fmt.Sprintf(`<g class="YQ=="><rect x="0" y="0" width="20" height="20" fill="%s"/></g>`, fill)
+		parts = append(parts, []byte(`<g class="d2-test">`+mask+shape+conn+`</g>`))
+	}
+	art, css, frameClock := nativeMotion(frames, parts, "d2-test", 30)
+	if art == nil || frameClock {
+		t.Fatalf("expected single-copy native motion without frame clock, got clock=%v art=%s", frameClock, art)
+	}
+	if hasDuplicateXMLID(art) {
+		t.Fatalf("duplicate XML ID in native motion output: %s", art)
+	}
+	if got := bytes.Count(art, []byte("<mask ")); got != 1 {
+		t.Fatalf("expected 1 mask, got %d in %s", got, art)
+	}
+	if got := bytes.Count(art, []byte("<marker ")); got != 2 {
+		t.Fatalf("expected 2 distinct markers, got %d in %s", got, art)
+	}
+	if bytes.Contains(css, []byte("d2Transition-")) {
+		t.Fatalf("unexpected fallback frame-clock keyframes in %s", css)
+	}
+	if !bytes.Contains(css, []byte("fill:#808080")) {
+		t.Fatalf("expected animated shape fill track in %s", css)
+	}
+}
+
+func TestNativeMotionMixedFallbackAvoidsDuplicateCanonicalIDs(t *testing.T) {
+	var frames []Frame
+	var parts [][]byte
+	for i := range 3 {
+		board := d2target.NewDiagram()
+		board.Shapes = []d2target.Shape{{ID: "a", Pos: d2target.Point{X: i * 10}, MotionOffset: geo.NewPoint(0, 0)}}
+		frames = append(frames, Frame{Diagram: board, TweenSample: i < 2, DurationMS: 10})
+		maskID := fmt.Sprintf("d2-%d", 3000+i)
+		mask := fmt.Sprintf(`<mask id="%s"><rect fill="white" width="200" height="100"/><rect fill="rgba(0,0,0,0.75)" x="40" y="10" width="30" height="12"/></mask>`, maskID)
+		changing := fmt.Sprintf(`<g><path d="M0 %dL100 0" mask="url(#%s)"/></g>`, i*5, maskID)
+		shape := fmt.Sprintf(`<g class="YQ=="><rect x="%d" y="0" width="20" height="20"/></g>`, i*10)
+		parts = append(parts, []byte(`<g class="d2-test">`+mask+shape+changing+`</g>`))
+	}
+	art, _, frameClock := nativeMotion(frames, parts, "d2-test", 30)
+	if art == nil || !frameClock {
+		t.Fatalf("expected mixed native motion with frame clock, got clock=%v art=%s", frameClock, art)
+	}
+	if hasDuplicateXMLID(art) {
+		t.Fatalf("duplicate XML ID in mixed native motion output: %s", art)
+	}
+	if got := bytes.Count(art, []byte("<mask ")); got != 1 {
+		t.Fatalf("expected 1 pooled mask, got %d in %s", got, art)
+	}
+}
+
+func TestNativeCubicLargeDisplacementUniformTimeline(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		duration int
+		samples  int
+		dx       float64
+	}{
+		{"300ms wide move", 300, 18, 1600},
+		{"1000ms wide move", 1000, 60, 2000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := d2target.NewDiagram()
+			root.Shapes = []d2target.Shape{{ID: "a", Pos: d2target.Point{X: 0, Y: 0}}}
+			step := d2target.NewDiagram()
+			step.Shapes = []d2target.Shape{{ID: "a", Pos: d2target.Point{X: int(tc.dx), Y: 0}}}
+			step.TweenDurationMS = tc.duration
+			for i := range tc.samples {
+				x := tc.dx * animation.EaseInOut(float64(i)/float64(tc.samples))
+				rx := math.Round(x)
+				s := d2target.Shape{ID: "a", Pos: d2target.Point{X: int(rx), Y: 0}}
+				if i > 0 {
+					s.MotionOffset = geo.NewPoint(x-rx, 0)
+				}
+				sample := d2target.NewDiagram()
+				sample.Shapes = []d2target.Shape{s}
+				step.TweenFrames = append(step.TweenFrames, sample)
+			}
+			root.Steps = []*d2target.Diagram{step}
+
+			interval := tc.duration + 500
+			frames, err := Timeline(root, interval)
+			if err != nil {
+				t.Fatal(err)
+			}
+			imgs := make([][]byte, len(frames))
+			total := 0
+			for i, f := range frames {
+				total += f.DurationMS
+				s := f.Diagram.Shapes[0]
+				offset := ""
+				if s.MotionOffset != nil {
+					offset = ` transform="translate(` + svg.FormatFloat(s.MotionOffset.X) + " " + svg.FormatFloat(s.MotionOffset.Y) + `)"`
+				}
+				imgs[i] = []byte(fmt.Sprintf(`<g class="d2-test"><g class="YQ=="%s><rect x="%d" y="0" width="10" height="5"/></g></g>`, offset, s.Pos.X))
+			}
+			art, css, frameClock := nativeMotion(frames, imgs, "d2-test", total)
+			if art == nil || frameClock {
+				t.Fatalf("unexpected fallback: art=%v frameClock=%v", art != nil, frameClock)
+			}
+			first, _, _ := strings.Cut(string(css), "}@keyframes")
+			in := strings.Count(first, "cubic-bezier(.3333333333,0,.6666666667,0)")
+			out := strings.Count(first, "cubic-bezier(.3333333333,1,.6666666667,1)")
+			if in != 1 || out != 1 || strings.Count(first, "transform:") != 5 {
+				t.Fatalf("expected 2-half cubic compression for dx=%g over %dms, got %s", tc.dx, tc.duration, first)
+			}
+		})
+	}
+}

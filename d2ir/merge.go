@@ -1,6 +1,10 @@
 package d2ir
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/d2lang/d2/d2ast"
+)
 
 func structureCounts(m *Map) (fields, edges int) {
 	if m == nil {
@@ -104,8 +108,48 @@ func expandSubstitution(m, resolved *Map, placeholder *Field, indexed bool, c *c
 // their slots, while fields first mentioned by later keys or edge endpoints go
 // in the spread's order. Apply the same rule inside overlapping containers.
 func mergeMap(m, overlay *Map, indexed bool, site *spreadSite, at int) {
+	if overlay.sequenceDeletes != nil {
+		var occurrence *fieldOrder
+		if site != nil {
+			occurrence = &site.fieldOrder
+		}
+		m.sequenceDeletes = combineSequenceDeletions(m.sequenceDeletes, overlay.sequenceDeletes, occurrence)
+	}
 	if overlay.edgePropertyRules != nil {
 		m.mergeEdgeRules(overlay.edgePropertyRules, site)
+	}
+	if len(overlay.clearedFields) > 0 && (isShapeOptionMap(m) || IsVar(m)) {
+		shapeMap := isShapeOptionMap(m)
+		reordered := false
+		for key, order := range overlay.clearedFields {
+			placed := site.place(order)
+			var bf *Field
+			name := d2ast.FlatUnquotedString(key)
+			if indexed {
+				bf = m.getFieldIndexed(name)
+			} else {
+				bf = m.getFieldLinear(false, name)
+			}
+			if bf != nil {
+				if !shapeMap {
+					continue
+				}
+				if site == nil {
+					m.deleteField(bf)
+					m.recordClearedFieldOrder(key, placed)
+				} else if bf.retainAfter(placed) {
+					reordered = true
+				} else {
+					m.deleteField(bf)
+					m.recordClearedFieldOrder(key, placed)
+				}
+			} else {
+				m.recordClearedFieldOrder(key, placed)
+			}
+		}
+		if reordered {
+			m.sortFieldsByDeclaration()
+		}
 	}
 	var spread map[*Field]bool
 	var insert []*Field
@@ -113,6 +157,18 @@ func mergeMap(m, overlay *Map, indexed bool, site *spreadSite, at int) {
 		spread = make(map[*Field]bool, len(overlay.Fields))
 	}
 	for _, of := range overlay.Fields {
+		if key, ok := clearedOptionKey(of.Name); ok && len(m.clearedFields) > 0 {
+			if clearOrder, cleared := m.clearedFields[key]; cleared {
+				if site.allows(clearOrder) {
+					delete(m.clearedFields, key)
+					if len(m.clearedFields) == 0 {
+						m.clearedFields = nil
+					}
+				} else {
+					continue
+				}
+			}
+		}
 		var bf *Field
 		if of.Name != nil { // An unresolved spread placeholder always has its own slot.
 			if indexed {
@@ -125,6 +181,9 @@ func mergeMap(m, overlay *Map, indexed bool, site *spreadSite, at int) {
 			bf = of.Copy(m).(*Field)
 			if site != nil {
 				bf.nestDeclarationOrder(&site.fieldOrder)
+			}
+			if !isShapeOptionField(bf) && !IsVar(bf) && bf.Map() != nil {
+				bf.Map().clearedFields = nil
 			}
 			m.appendField(bf)
 		} else {
@@ -205,39 +264,121 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 	if site != nil && site.before(bf.declaration) {
 		bf.declaration = of.declaration.within(&site.fieldOrder)
 	}
+	oldPrimary := bf.Primary_
+	shapeField := isShapeOptionField(bf)
+	if shapeField && len(of.shapeChanges) != 0 {
+		for _, ch := range of.shapeChanges {
+			bf.recordShapeChange(ch.prev, ch.next, site.place(ch.order))
+		}
+	}
 	applyPrimary := of.Primary_ != nil && (bf.Primary_ == nil || site.allows(bf.Primary_.order))
 	if applyPrimary {
 		bf.Primary_ = of.Primary_.Copy(bf).(*Scalar)
 		bf.Primary_.order = site.place(bf.Primary_.order)
 	}
 
-	if of.Map() != nil && site != nil && site.compiler != nil {
-		site.compiler.noteMapOpening(bf, site.fieldOrder)
+	skipComposite := false
+	if shapeField {
+		if of.Primary_ != nil {
+			ofStart := site.place(of.shapeStartOrder())
+			ofReset := of.mapReset.sequence != 0
+			if applyPrimary {
+				if oldPrimary == nil {
+					bf.shapeStart = ofStart
+					if ofReset {
+						if site == nil {
+							bf.clearShapeOptions()
+							if bf.mapReset.before(of.mapReset) {
+								bf.mapReset = of.mapReset
+							}
+						} else {
+							bf.resetShapeOptionsBefore(site.fieldOrder)
+						}
+					}
+				} else if same, known := sameShapeScalar(oldPrimary.Value, of.Primary_.Value); known {
+					if !same || ofReset {
+						bf.shapeStart = ofStart
+						if site == nil {
+							bf.clearShapeOptions()
+							if ofReset && bf.mapReset.before(of.mapReset) {
+								bf.mapReset = of.mapReset
+							}
+						} else {
+							bf.resetShapeOptionsBefore(site.fieldOrder)
+						}
+					} else if (bf.shapeStart.sequence == 0 || ofStart.before(bf.shapeStart)) && !ofStart.before(bf.mapReset) {
+						bf.shapeStart = ofStart
+					}
+				} else {
+					if ofReset {
+						if site == nil {
+							bf.clearShapeOptions()
+							if bf.mapReset.before(of.mapReset) {
+								bf.mapReset = of.mapReset
+							}
+						} else {
+							bf.resetShapeOptionsBefore(site.fieldOrder)
+						}
+					}
+					cutoff := bf.Primary_.order
+					if site != nil {
+						cutoff = site.fieldOrder
+					}
+					bf.recordShapeChange(oldPrimary, bf.Primary_, cutoff)
+				}
+			} else if oldPrimary != nil {
+				if same, known := sameShapeScalar(of.Primary_.Value, oldPrimary.Value); known {
+					if !same {
+						skipComposite = true
+						bf.resetShapeOptionsBefore(bf.shapeStartOrder())
+					} else if ofReset && site.allows(bf.mapReset) {
+						bf.shapeStart = ofStart
+						bf.resetShapeOptionsBefore(site.fieldOrder)
+					} else if (bf.shapeStart.sequence == 0 || ofStart.before(bf.shapeStart)) && site.allows(bf.mapReset) {
+						bf.shapeStart = ofStart
+					}
+				} else {
+					bf.recordShapeChange(of.Primary_, oldPrimary, bf.shapeStartOrder())
+				}
+			}
+		}
+		if site != nil && !site.allows(bf.mapReset) {
+			skipComposite = true
+		}
 	}
-	_, array := of.Composite.(*Array)
-	if of.Composite != nil && !(array && site.applyArrayReset(bf)) {
-		if bf.Map() != nil && of.Map() != nil {
-			if site.allows(bf.mapReset) {
-				mergeMap(bf.Map(), of.Map(), indexed, site, site.insertionIndex(bf.Map()))
-			}
-			if site.allows(bf.compositeOrder) {
+
+	if !skipComposite {
+		if of.Map() != nil && site != nil && site.compiler != nil {
+			site.compiler.noteMapOpening(bf, site.fieldOrder)
+		}
+		_, array := of.Composite.(*Array)
+		if of.Composite != nil && !(array && site.applyArrayReset(bf)) {
+			if bf.Map() != nil && of.Map() != nil {
+				if site.allows(bf.mapReset) {
+					mergeMap(bf.Map(), of.Map(), indexed, site, site.insertionIndex(bf.Map()))
+				}
+				if site.allows(bf.compositeOrder) {
+					bf.compositeOrder = site.place(of.compositeOrder)
+				}
+			} else if site.allows(bf.compositeOrder) {
+				beforeFields, beforeEdges := structureCounts(bf.Map())
+				if of.Map() != nil && of.Map().Parent() != of {
+					bf.setComposite(of.copyAliasMap(bf))
+				} else {
+					bf.setComposite(of.Composite.Copy(bf).(Composite))
+				}
+				if !isShapeOptionField(bf) && !IsVar(bf) && bf.Map() != nil {
+					bf.Map().clearedFields = nil
+				}
 				bf.compositeOrder = site.place(of.compositeOrder)
+				if _, ok := bf.Composite.(*Array); ok {
+					bf.mapReset = bf.compositeOrder
+				}
+				if site != nil {
+					bf.Map().nestDeclarationOrder(&site.fieldOrder)
+				}
+				markStructureCountDelta(ParentMap(bf), beforeFields, beforeEdges, bf.Map())
 			}
-		} else if site.allows(bf.compositeOrder) {
-			beforeFields, beforeEdges := structureCounts(bf.Map())
-			if of.Map() != nil && of.Map().Parent() != of {
-				bf.setComposite(of.copyAliasMap(bf))
-			} else {
-				bf.setComposite(of.Composite.Copy(bf).(Composite))
-			}
-			bf.compositeOrder = site.place(of.compositeOrder)
-			if _, ok := bf.Composite.(*Array); ok {
-				bf.mapReset = bf.compositeOrder
-			}
-			if site != nil {
-				bf.Map().nestDeclarationOrder(&site.fieldOrder)
-			}
-			markStructureCountDelta(ParentMap(bf), beforeFields, beforeEdges, bf.Map())
 		}
 	}
 
@@ -289,5 +430,122 @@ func overlayEdge(be, oe *Edge, indexed bool, site *spreadSite) {
 		be.References = insertEarlierRefs(be.References, refs, site)
 	} else {
 		be.References = append(be.References, refs...)
+	}
+}
+
+func latestFieldOrder(f *Field) fieldOrder {
+	order := f.declaration
+	if f.Primary_ != nil && order.before(f.Primary_.order) {
+		order = f.Primary_.order
+	}
+	if f.Composite != nil && order.before(f.compositeOrder) {
+		order = f.compositeOrder
+	}
+	for _, ref := range f.References {
+		if order.before(ref.order) {
+			order = ref.order
+		}
+	}
+	return order
+}
+
+// OverlaySequenceActor moves an actor out of a v2 message frame. Its attributes
+// may already have declarations in the diagram or another frame. Unlike a
+// normal overlay, traversal order says nothing about which declaration wins.
+func OverlaySequenceActor(dst *Map, field *Field) {
+	old := dst.GetField(field.Name)
+	if old == nil {
+		dst.appendField(field.Copy(dst).(*Field))
+		return
+	}
+	primary := old.Primary_
+	oldRefCount := len(old.References)
+	keepPrimary := field.Primary_ != nil && primary != nil && field.Primary_.order.before(primary.order)
+	if isShapeOptionField(old) {
+		if primary != nil && field.Primary_ != nil {
+			if same, known := sameShapeScalar(primary.Value, field.Primary_.Value); known && !same {
+				if keepPrimary {
+					cutoff := old.shapeStartOrder()
+					if cutoff.before(field.Primary_.order) {
+						cutoff = field.Primary_.order
+					}
+					if old.shapeStart.before(field.Primary_.order) {
+						old.shapeStart = primary.order
+					}
+					old.resetShapeOptionsBefore(cutoff)
+					old.References = slices.Concat(field.References, old.References)
+					return
+				}
+				old.resetShapeOptionsBefore(field.shapeStartOrder())
+				old.Primary_ = field.Primary_.Copy(old).(*Scalar)
+				old.shapeStart = field.shapeStartOrder()
+			}
+		}
+		if field.mapReset.sequence != 0 {
+			old.resetShapeOptionsBefore(field.mapReset)
+			if old.shapeStart.before(field.mapReset) {
+				old.shapeStart = field.mapReset
+			}
+		}
+		if old.mapReset.sequence != 0 && field.Map() != nil {
+			filtered := field.Copy(field.Parent()).(*Field)
+			filtered.resetShapeOptionsBefore(old.mapReset)
+			field = filtered
+		}
+	}
+	if old.Map() != nil && field.Map() != nil {
+		for _, child := range field.Map().Fields {
+			if key, ok := clearedOptionKey(child.Name); ok && len(old.Map().clearedFields) > 0 {
+				if clearOrder, cleared := old.Map().clearedFields[key]; cleared {
+					if !clearOrder.before(latestFieldOrder(child)) {
+						continue
+					}
+					delete(old.Map().clearedFields, key)
+					if len(old.Map().clearedFields) == 0 {
+						old.Map().clearedFields = nil
+					}
+				}
+			}
+			OverlaySequenceActor(old.Map(), child)
+		}
+		reordered := false
+		for key, order := range field.Map().clearedFields {
+			existing := old.Map().GetField(d2ast.FlatUnquotedString(key))
+			if existing == nil {
+				old.Map().recordClearedFieldOrder(key, order)
+			} else if existing.retainAfter(order) {
+				reordered = true
+			} else {
+				old.Map().deleteField(existing)
+				old.Map().recordClearedFieldOrder(key, order)
+			}
+		}
+		if reordered {
+			old.Map().sortFieldsByDeclaration()
+		}
+		// Edges from distinct message groups remain distinct, even when both
+		// originated inside declarations for the same actor.
+		for _, e := range field.Map().Edges {
+			old.Map().appendEdge(e.Copy(old.Map()).(*Edge))
+		}
+	}
+	if old.Map() != nil && field.Map() != nil || old.Composite != nil && field.compositeOrder.before(old.compositeOrder) {
+		// Overlapping maps were merged above; a later array also keeps its value.
+		scalarOnly := *field
+		scalarOnly.Composite = nil
+		field = &scalarOnly
+	}
+	if isShapeOptionField(old) && field.mapReset.sequence != 0 {
+		noReset := *field
+		noReset.mapReset = fieldOrder{}
+		field = &noReset
+	}
+	overlayField(old, field, false)
+	if keepPrimary {
+		old.Primary_ = primary
+		// The graph editor and diagnostics use the last primary reference.
+		// Keep it attached to the winning assignment even though the earlier
+		// frame was merged last.
+		old.References = slices.Concat(old.References[oldRefCount:], old.References[:oldRefCount])
 	}
 }

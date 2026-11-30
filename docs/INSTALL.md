@@ -272,7 +272,10 @@ fonts and icons. Furthermore, when installing a non versioned commit, installing
 will ensure that `d2 --version` works correctly by embedding the commit hash into the `d2`
 binary.
 
-Use the compiler version declared in [go.mod](../go.mod) when building release archives.
+Use the Go version declared in [go.mod](../go.mod) when building release archives.
+The build script uses `libdeflate-gzip` 1.26 from `PATH` to compress the archive.
+If that version is unavailable, install curl, tar, Make, CMake and a C compiler so the
+script can build it from verified source.
 
 ## Windows
 

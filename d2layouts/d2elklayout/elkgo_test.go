@@ -26,7 +26,7 @@ import (
 var elkGoDiagrams = []string{
 	"a -> b: hello\nb -> c\na -> c: long edge label\nc -> a",
 	"direction: right\nx: {\n  y: {\n    z -> w: inner\n  }\n  y.z -> q\n}\nx.y.w -> tip\ntip -> tip: self",
-	"direction: left\nt: {\n  shape: sql_table\n  id: int\n  name: string\n  email: string\n}\nu: {\n  shape: sql_table\n  id: int\n  t_id: int\n}\nu.t_id -> t.id\nu -> t\nx -> t\nt -> y\nt.email -> y",
+	"direction: left\nt: {\n  shape: sql-table\n  id: int\n  name: string\n  email: string\n}\nu: {\n  shape: sql-table\n  id: int\n  t_id: int\n}\nu.t_id -> t.id\nu -> t\nx -> t\nt -> y\nt.email -> y",
 	"direction: up\ncloud: {\n  icon: https://icons.terrastruct.com/essentials/087-menu.svg\n  a -> b\n}\nc: {icon: https://icons.terrastruct.com/essentials/087-menu.svg}\ncloud.a -> c\nc -> c: one\nc -> c: two",
 	"a.b.c.d -> e.f\ne.f -> a.b\na.x -> a.y: within\na -> e: between containers\nn: {width: 300; height: 20}\nn -> a.b.c",
 	"s: {shape: circle}\nd: {shape: diamond}\np: {shape: person}\ns -> d -> p\np -> s\nm: {shape: page; style.multiple: true}\nk: {style.3d: true}\nm -> k -> s",
@@ -105,7 +105,7 @@ func TestELKGoRequestMatchesJSON(t *testing.T) {
 	}()
 	for _, input := range elkGoDiagrams {
 		for vi, opts := range elkGoOptionVariants() {
-			if opts.Algorithm == "mrtree" && strings.Contains(input, "sql_table") {
+			if opts.Algorithm == "mrtree" && strings.Contains(input, "sql-table") {
 				// elk-go's Mr. Tree recurses without end on this graph, through
 				// JSON as well (fatal stack overflow in placeNodes).
 				continue

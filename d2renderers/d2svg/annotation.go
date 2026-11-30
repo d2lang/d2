@@ -77,9 +77,7 @@ func drawAnnotations(writer *objectWriter, diagram *d2target.Diagram, inkTL, ink
 		if caption == nil {
 			continue
 		}
-		board := *diagram
-		board.Root.Annotation = caption
-		box := board.CaptionBox(inkTL, inkBR)
+		box := caption.CaptionBox(inkTL, inkBR)
 		if box == nil || caption.CaptionOpacity() <= 0 {
 			continue
 		}
@@ -100,7 +98,7 @@ func drawAnnotationText(writer *objectWriter, markdown *markdownRenderer, text, 
 	// Center the laid-out text in the box that was reserved for it.
 	x := box.TopLeft.X + (box.Width-float64(layout.Width))/2
 	y := box.TopLeft.Y + (box.Height-float64(layout.Height))/2
-	rendered := markdown.render(layout, x, y, layout.Width, layout.Height, paint, "", true, false, nil)
+	rendered := markdown.render(layout, x, y, layout.Width, layout.Height, paint, "", false, false, nil)
 	if opacity < 1 {
 		fmt.Fprint(writer, svg.OpenElement("g", svg.Attr("opacity", svg.FormatFloat(float64(int(opacity*1000+0.5))/1000))))
 		fmt.Fprint(writer, rendered)

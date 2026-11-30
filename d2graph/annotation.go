@@ -17,15 +17,18 @@ func (a *Annotation) MText(fontSize int) *d2target.MText {
 }
 
 // setAnnotationDimensions measures every note and caption on the board.
-// Annotations take no part in layout, so a note that cannot be measured is
-// estimated rather than failing the diagram.
-func (g *Graph) setAnnotationDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler, fontFamily, monoFontFamily *d2fonts.FontFamily) {
-	measure := func(a *Annotation, fontSize int) {
+// Annotations take no part in layout, so a note that is not pre-measured when
+// no ruler is available is estimated rather than failing the diagram.
+func (g *Graph) setAnnotationDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler, fontFamily, monoFontFamily *d2fonts.FontFamily) error {
+	measure := func(a *Annotation, fontSize int) error {
 		if a == nil || a.Markdown() == "" {
-			return
+			return nil
 		}
 		dims, err := getMarkdownDimensions(mtexts, ruler, a.MText(fontSize), fontFamily, monoFontFamily)
-		if err != nil || dims == nil {
+		if err != nil && ruler != nil {
+			return err
+		}
+		if dims == nil {
 			lines, longest := 1, 0
 			run := 0
 			for _, r := range a.Markdown() {
@@ -40,12 +43,20 @@ func (g *Graph) setAnnotationDimensions(mtexts []*d2target.MText, ruler *textmea
 			dims = d2target.NewTextDimensions(longest*fontSize/2, lines*fontSize*3/2)
 		}
 		a.LabelDimensions = *dims
+		return nil
 	}
-	measure(g.Root.Annotation, d2target.CaptionFontSize)
+	if err := measure(g.Root.Annotation, d2target.CaptionFontSize); err != nil {
+		return err
+	}
 	for _, obj := range g.Objects {
-		measure(obj.Annotation, d2target.AnnotationFontSize)
+		if err := measure(obj.Annotation, d2target.AnnotationFontSize); err != nil {
+			return err
+		}
 	}
 	for _, edge := range g.Edges {
-		measure(edge.Annotation, d2target.AnnotationFontSize)
+		if err := measure(edge.Annotation, d2target.AnnotationFontSize); err != nil {
+			return err
+		}
 	}
+	return nil
 }
