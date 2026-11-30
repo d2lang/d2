@@ -121,6 +121,8 @@ func TestInheritedImageShapeRequiresSource(t *testing.T) {
 	for _, node := range []string{
 		"photo: {class: thumbnail}",
 		"photo: {class: thumbnail; shape.position: center}",
+		`photo: {shape: image; icon: ""}`,
+		`photo: {shape: image; icon: "   "}`,
 	} {
 		t.Run(node, func(t *testing.T) {
 			source := "classes.thumbnail: {shape: image {fit: cover}}\n" + node
@@ -131,4 +133,427 @@ func TestInheritedImageShapeRequiresSource(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLegendImageShapeValidation(t *testing.T) {
+	t.Run("invalid", func(t *testing.T) {
+		cases := []struct {
+			name       string
+			source     string
+			wantLine   int
+			wantMsg    string
+			wantErrors int
+		}{
+			{
+				name: "missing_source",
+				source: `vars.d2-legend: {
+  pic: My Pic { shape: image }
+}
+a`,
+				wantLine:   2,
+				wantMsg:    `image shape requires "shape.src" or "icon"`,
+				wantErrors: 1,
+			},
+			{
+				name:       "dotted_key_missing_source",
+				source:     "vars.d2-legend.pic.shape: image\na",
+				wantLine:   1,
+				wantMsg:    `image shape requires "shape.src" or "icon"`,
+				wantErrors: 1,
+			},
+			{
+				name: "empty_icon",
+				source: `vars.d2-legend: {
+  pic: My Pic { shape: image; icon: "" }
+}
+a`,
+				wantLine:   2,
+				wantMsg:    `image shape requires "shape.src" or "icon"`,
+				wantErrors: 1,
+			},
+			{
+				name: "whitespace_icon",
+				source: `vars.d2-legend: {
+  pic: My Pic { shape: image; icon: "   " }
+}
+a`,
+				wantLine:   2,
+				wantMsg:    `image shape requires "shape.src" or "icon"`,
+				wantErrors: 1,
+			},
+			{
+				name: "empty_shape_src",
+				source: `vars.d2-legend: {
+  pic: My Pic { shape: image { src: "" } }
+}
+a`,
+				wantLine:   2,
+				wantMsg:    "image shape.src requires an image URL or file path",
+				wantErrors: 1,
+			},
+			{
+				name: "class_without_source",
+				source: `classes.img: { shape: image }
+vars.d2-legend: {
+  pic: My Pic { class: img }
+}
+a`,
+				wantLine:   3,
+				wantMsg:    `image shape requires "shape.src" or "icon"`,
+				wantErrors: 1,
+			},
+			{
+				name: "class_with_empty_icon",
+				source: `classes.img: { shape: image; icon: "" }
+vars.d2-legend: {
+  pic: My Pic { class: img }
+}
+a`,
+				wantLine:   3,
+				wantMsg:    `image shape requires "shape.src" or "icon"`,
+				wantErrors: 1,
+			},
+			{
+				name: "class_icon_cleared_by_empty_icon",
+				source: `classes.img: { shape: image; icon: https://example.com/a.png }
+vars.d2-legend: {
+  pic: My Pic { class: img; icon: "" }
+}
+a`,
+				wantLine:   3,
+				wantMsg:    `image shape requires "shape.src" or "icon"`,
+				wantErrors: 1,
+			},
+			{
+				name: "nested_container_missing_source",
+				source: `vars.d2-legend: {
+  group: {
+    pic: My Pic { shape: image }
+  }
+}
+a`,
+				wantLine:   3,
+				wantMsg:    `image shape requires "shape.src" or "icon"`,
+				wantErrors: 1,
+			},
+			{
+				name: "layer_legend_missing_source",
+				source: `a
+layers.detail: {
+  vars.d2-legend: {
+    pic: My Pic { shape: image }
+  }
+  b
+}`,
+				wantLine:   4,
+				wantMsg:    `image shape requires "shape.src" or "icon"`,
+				wantErrors: 1,
+			},
+			{
+				name: "scenario_legend_missing_source",
+				source: `a
+scenarios.alt: {
+  vars.d2-legend: {
+    pic: My Pic { shape: image }
+  }
+}`,
+				wantLine:   4,
+				wantMsg:    `image shape requires "shape.src" or "icon"`,
+				wantErrors: 1,
+			},
+			{
+				name: "step_legend_missing_source",
+				source: `a
+steps.step1: {
+  vars.d2-legend: {
+    pic: My Pic { shape: image }
+  }
+}`,
+				wantLine:   4,
+				wantMsg:    `image shape requires "shape.src" or "icon"`,
+				wantErrors: 1,
+			},
+			{
+				name: "scenario_clears_inherited_icon",
+				source: `vars.d2-legend: {
+  pic: My Pic { shape: image; icon: https://example.com/a.png }
+}
+a
+scenarios.alt: {
+  vars.d2-legend.pic.icon: null
+}`,
+				wantLine:   6,
+				wantMsg:    `image shape requires "shape.src" or "icon"`,
+				wantErrors: 1,
+			},
+			{
+				name: "scenario_clears_inherited_src",
+				source: `vars.d2-legend: {
+  pic: My Pic { shape: image { src: https://example.com/a.png } }
+}
+a
+scenarios.alt: {
+  vars.d2-legend.pic.shape.src: null
+}`,
+				wantLine:   2,
+				wantMsg:    `image shape requires "shape.src" or "icon"`,
+				wantErrors: 1,
+			},
+			{
+				name: "alongside_main_board_error",
+				source: `bad.style.opacity: 7
+vars.d2-legend: {
+  pic: My Pic { shape: image }
+}`,
+				wantLine:   3,
+				wantMsg:    `image shape requires "shape.src" or "icon"`,
+				wantErrors: 2,
+			},
+			{
+				name: "empty_shape_src_inherited_into_scenario",
+				source: `vars.d2-legend: {
+  pic: My Pic { shape: image { src: "" } }
+}
+a
+scenarios.alt: {}`,
+				wantLine:   2,
+				wantMsg:    "image shape.src requires an image URL or file path",
+				wantErrors: 1,
+			},
+			{
+				name: "shared_broken_class_with_main_board",
+				source: `classes.bad: { shape: image { src: "" } }
+a: { class: bad }
+vars.d2-legend: {
+  pic: My Pic { class: bad }
+}`,
+				wantLine:   1,
+				wantMsg:    "image shape.src requires an image URL or file path",
+				wantErrors: 1,
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				_, _, err := d2compiler.Compile("legend.d2", strings.NewReader(tc.source), nil)
+				if err == nil || !strings.Contains(err.Error(), tc.wantMsg) {
+					t.Fatalf("Compile() err = %v, want substring %q", err, tc.wantMsg)
+				}
+
+				report, valErr := d2compiler.Validate("legend.d2", strings.NewReader(tc.source), nil)
+				if valErr != nil {
+					t.Fatalf("Validate() unexpected error: %v", valErr)
+				}
+				if report.Valid || report.ErrorCount != tc.wantErrors {
+					t.Fatalf("Validate() report = %+v, want valid=false error_count=%d", report, tc.wantErrors)
+				}
+				found := false
+				for _, d := range report.Diagnostics {
+					if d.Severity == "error" && d.File == "legend.d2" && d.Line == tc.wantLine && strings.Contains(d.Message, tc.wantMsg) {
+						found = true
+						break
+					}
+				}
+				if !found {
+					t.Fatalf("Validate() diagnostics = %+v, want error at legend.d2:%d containing %q", report.Diagnostics, tc.wantLine, tc.wantMsg)
+				}
+			})
+		}
+	})
+
+	t.Run("valid", func(t *testing.T) {
+		const wantURL = "https://example.com/a.png"
+		cases := []struct {
+			name            string
+			source          string
+			wantScenarioURL string
+		}{
+			{
+				name: "shape_src",
+				source: `vars.d2-legend: {
+  pic: My Pic { shape: image { src: https://example.com/a.png } }
+}
+a`,
+			},
+			{
+				name: "icon",
+				source: `vars.d2-legend: {
+  pic: My Pic { shape: image; icon: https://example.com/a.png }
+}
+a`,
+			},
+			{
+				name: "class_with_src",
+				source: `classes.img: { shape: image { src: https://example.com/a.png } }
+vars.d2-legend: {
+  pic: My Pic { class: img }
+}
+a`,
+			},
+			{
+				name: "class_with_icon",
+				source: `classes.img: { shape: image; icon: https://example.com/a.png }
+vars.d2-legend: {
+  pic: My Pic { class: img }
+}
+a`,
+			},
+			{
+				name: "class_shape_with_entry_src",
+				source: `classes.img: { shape: image }
+vars.d2-legend: {
+  pic: My Pic { class: img; shape.src: https://example.com/a.png }
+}
+a`,
+			},
+			{
+				name: "shape_src_overrides_empty_icon",
+				source: `vars.d2-legend: {
+  pic: My Pic { shape: image { src: https://example.com/a.png }; icon: "" }
+}
+a`,
+			},
+			{
+				name: "mixed_legend_entries",
+				source: `vars.d2-legend: "Legend Title" {
+  pic: My Pic { shape: image { src: https://example.com/a.png; fit: cover; position: top-left } }
+  box: Service { style.fill: "#eef" }
+  hidden: "" { style.opacity: 0 }
+  a -> b: Flow { style.stroke-dash: 4 }
+}
+a`,
+			},
+			{
+				name: "scenario_switches_src_to_icon",
+				source: `vars.d2-legend: {
+  pic: My Pic { shape: image { src: https://example.com/a.png } }
+}
+a
+scenarios.alt: {
+  vars.d2-legend.pic.shape.src: null
+  vars.d2-legend.pic.icon: https://example.com/b.png
+}`,
+				wantScenarioURL: "https://example.com/b.png",
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				g, _, err := d2compiler.Compile("legend.d2", strings.NewReader(tc.source), nil)
+				if err != nil {
+					t.Fatalf("Compile() unexpected error: %v", err)
+				}
+				if g.Legend == nil || len(g.Legend.Objects) == 0 {
+					t.Fatalf("expected legend objects, got %+v", g.Legend)
+				}
+				pic := g.Legend.Objects[0]
+				if pic.Shape.Value != d2target.ShapeImage || pic.Icon == nil || pic.Icon.String() != wantURL {
+					t.Fatalf("legend pic = shape %q icon %v, want image %q", pic.Shape.Value, pic.Icon, wantURL)
+				}
+				if tc.wantScenarioURL != "" {
+					if len(g.Scenarios) == 0 || g.Scenarios[0].Legend == nil || len(g.Scenarios[0].Legend.Objects) == 0 {
+						t.Fatalf("expected scenario legend objects, got %+v", g.Scenarios)
+					}
+					spic := g.Scenarios[0].Legend.Objects[0]
+					if spic.Shape.Value != d2target.ShapeImage || spic.Icon == nil || spic.Icon.String() != tc.wantScenarioURL {
+						t.Fatalf("scenario legend pic = shape %q icon %v, want image %q", spic.Shape.Value, spic.Icon, tc.wantScenarioURL)
+					}
+				}
+
+				report, valErr := d2compiler.Validate("legend.d2", strings.NewReader(tc.source), nil)
+				if valErr != nil {
+					t.Fatalf("Validate() unexpected error: %v", valErr)
+				}
+				if !report.Valid || report.ErrorCount != 0 {
+					t.Fatalf("Validate() report = %+v, want valid", report)
+				}
+			})
+		}
+	})
+}
+
+func TestLegendNullOverrides(t *testing.T) {
+	t.Run("shape_fit_and_position_null", func(t *testing.T) {
+		const source = `vars.d2-legend: {
+  pic: My Pic { shape: image { src: https://example.com/a.png; fit: cover; position: top-left } }
+}
+a
+scenarios.reset: {
+  vars.d2-legend.pic.shape.fit: null
+  vars.d2-legend.pic.shape.position: null
+}`
+		g, _, err := d2compiler.Compile("legend.d2", strings.NewReader(source), nil)
+		if err != nil {
+			t.Fatalf("Compile() unexpected error: %v", err)
+		}
+		rootPic := g.Legend.Objects[0]
+		if rootPic.ImageFit != d2target.ImageCover || rootPic.ImagePosition != "top-left" {
+			t.Fatalf("root legend pic fit=%q position=%q, want cover/top-left", rootPic.ImageFit, rootPic.ImagePosition)
+		}
+		altPic := g.Scenarios[0].Legend.Objects[0]
+		if altPic.ImageFit != "" || altPic.ImagePosition != "" {
+			t.Fatalf("scenario legend pic fit=%q position=%q, want empty/empty", altPic.ImageFit, altPic.ImagePosition)
+		}
+		if altPic.Icon == nil || altPic.Icon.String() != "https://example.com/a.png" {
+			t.Fatalf("scenario legend pic icon=%v, want https://example.com/a.png", altPic.Icon)
+		}
+	})
+
+	t.Run("connection_icon_null_and_shape_switch", func(t *testing.T) {
+		const source = `classes.packet: { icon.shape: diamond }
+vars.d2-legend: {
+  a -> b: Flow { icon: https://example.com/a.png }
+  c -> d: Packet { icon.shape: circle }
+  e -> f: Cleared { class: packet; icon: null }
+}
+x
+scenarios.alt: {
+  vars.d2-legend.(a -> b)[0].icon: null
+  vars.d2-legend.(a -> b)[0].icon.shape: circle
+  vars.d2-legend.(c -> d)[0].icon.shape: null
+  vars.d2-legend.(c -> d)[0].icon: https://example.com/b.png
+}`
+		g, _, err := d2compiler.Compile("legend.d2", strings.NewReader(source), nil)
+		if err != nil {
+			t.Fatalf("Compile() unexpected error: %v", err)
+		}
+		if g.Legend.Edges[2].Icon != nil || g.Legend.Edges[2].IconShape != nil {
+			t.Fatalf("root edge 2 = icon %v shape %+v, want nil icon and nil shape", g.Legend.Edges[2].Icon, g.Legend.Edges[2].IconShape)
+		}
+		edges := g.Scenarios[0].Legend.Edges
+		if len(edges) != 3 {
+			t.Fatalf("expected 3 scenario legend edges, got %d", len(edges))
+		}
+		if edges[0].Icon != nil || edges[0].IconShape == nil || edges[0].IconShape.Value != "circle" {
+			t.Fatalf("edge 0 = icon %v shape %+v, want nil icon and circle shape", edges[0].Icon, edges[0].IconShape)
+		}
+		if edges[1].Icon == nil || edges[1].Icon.String() != "https://example.com/b.png" || edges[1].IconShape != nil {
+			t.Fatalf("edge 1 = icon %v shape %+v, want https://example.com/b.png and nil shape", edges[1].Icon, edges[1].IconShape)
+		}
+		if edges[2].Icon != nil || edges[2].IconShape != nil {
+			t.Fatalf("edge 2 = icon %v shape %+v, want nil icon and nil shape", edges[2].Icon, edges[2].IconShape)
+		}
+	})
+
+	t.Run("non_image_icon_null_clears_border_radius", func(t *testing.T) {
+		const source = `vars.d2-legend: {
+  box: Box { icon: https://example.com/a.png { style.border-radius: 6 } }
+}
+x
+scenarios.alt: {
+  vars.d2-legend.box.icon: null
+}`
+		g, _, err := d2compiler.Compile("legend.d2", strings.NewReader(source), nil)
+		if err != nil {
+			t.Fatalf("Compile() unexpected error: %v", err)
+		}
+		rootBox := g.Legend.Objects[0]
+		if rootBox.Icon == nil || rootBox.IconStyle.BorderRadius == nil || rootBox.IconStyle.BorderRadius.Value != "6" {
+			t.Fatalf("root box = icon %v radius %+v, want icon and radius 6", rootBox.Icon, rootBox.IconStyle.BorderRadius)
+		}
+		altBox := g.Scenarios[0].Legend.Objects[0]
+		if altBox.Icon != nil || altBox.IconStyle.BorderRadius != nil {
+			t.Fatalf("scenario box = icon %v radius %+v, want nil icon and nil radius", altBox.Icon, altBox.IconStyle.BorderRadius)
+		}
+	})
 }
