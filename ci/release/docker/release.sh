@@ -19,22 +19,20 @@ fi
 
 VERSION=$(jq -er '.version' <<<"${RELEASE:?validated release snapshot is required}")
 validate_version "$VERSION"
-images=("${PRIMARY_DOCKER_IMAGE:?}" "${LEGACY_DOCKER_IMAGE:?}")
+image=${DOCKER_IMAGE:?}
 
 case "$command" in
   preflight)
     expected_rule='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$'
-    for image in "${images[@]}"; do
-      namespace=${image%%/*}
-      repository=${image#*/}
-      [[ -n $namespace && -n $repository && $repository != "$image" ]] || die "invalid image: $image"
-      curl -fsSL "https://hub.docker.com/v2/namespaces/$namespace/repositories/$repository" |
-        jq -e --arg rule "$expected_rule" \
-          '.immutable_tags_settings.enabled == true and .immutable_tags_settings.rules == [$rule]' >/dev/null
-      registry_head "$image" "$VERSION"
-      [[ $REGISTRY_STATUS == 404 ]] || die "$image:$VERSION already exists; version tags are immutable"
-      echo "$image:$VERSION is available for this release"
-    done
+    namespace=${image%%/*}
+    repository=${image#*/}
+    [[ -n $namespace && -n $repository && $repository != "$image" ]] || die "invalid image: $image"
+    curl -fsSL "https://hub.docker.com/v2/namespaces/$namespace/repositories/$repository" |
+      jq -e --arg rule "$expected_rule" \
+        '.immutable_tags_settings.enabled == true and .immutable_tags_settings.rules == [$rule]' >/dev/null
+    registry_head "$image" "$VERSION"
+    [[ $REGISTRY_STATUS == 404 ]] || die "$image:$VERSION already exists; version tags are immutable"
+    echo "$image:$VERSION is available for this release"
     ;;
   download)
     arch=${1:?architecture is required}
@@ -62,46 +60,32 @@ case "$command" in
     arm64_digest=$(cat "$digest_dir/arm64.txt")
     validate_digest "$amd64_digest"
     validate_digest "$arm64_digest"
-    existing=()
-    candidate_digest=
-    for i in "${!images[@]}"; do
-      image=${images[$i]}
-      candidate="$WORK_DIR/candidate-$i.json"
-      docker buildx imagetools create --dry-run --progress=none \
-        "$image@$amd64_digest" "$image@$arm64_digest" >"$candidate"
-      validate_candidate "$candidate"
-      digest=$(manifest_digest "$candidate")
-      if [[ -n $candidate_digest ]]; then
-        [[ $digest == "$candidate_digest" ]] || die "primary and legacy candidate manifest digests differ"
-        compare_descriptors "$WORK_DIR/candidate-0.json" "$candidate"
-      fi
-      candidate_digest=$digest
-      registry_head "$image" "$VERSION"
-      existing[$i]=$REGISTRY_STATUS
-      if [[ $REGISTRY_STATUS == 200 ]]; then
-        verify_ref "$image" "$VERSION" "$candidate_digest" "$candidate"
-      fi
-    done
+    candidate="$WORK_DIR/candidate-manifest.json"
+    docker buildx imagetools create --dry-run --progress=none \
+      "$image@$amd64_digest" "$image@$arm64_digest" >"$candidate"
+    validate_candidate "$candidate"
+    candidate_digest=$(manifest_digest "$candidate")
+    registry_head "$image" "$VERSION"
+    existing=$REGISTRY_STATUS
+    if [[ $REGISTRY_STATUS == 200 ]]; then
+      verify_ref "$image" "$VERSION" "$candidate_digest" "$candidate"
+    fi
 
-    # Recheck all mutable GitHub inputs immediately before creating either tag.
+    # Recheck all mutable GitHub inputs immediately before creating the tag.
     revalidate_release
-    for i in "${!images[@]}"; do
-      image=${images[$i]}
-      metadata="$WORK_DIR/version-$i.json"
-      if [[ ${existing[$i]} == 404 ]]; then
-        docker buildx imagetools create --tag "$image:$VERSION" --metadata-file "$metadata" \
-          "$image@$amd64_digest" "$image@$arm64_digest"
-        [[ $(jq -er '."containerimage.descriptor".digest' "$metadata") == "$candidate_digest" ]] ||
-          die "$image:$VERSION digest does not match the publication result"
-      fi
-      verify_ref "$image" "$VERSION" "$candidate_digest" "$WORK_DIR/candidate-$i.json"
-    done
+    metadata="$WORK_DIR/version.json"
+    if [[ $existing == 404 ]]; then
+      docker buildx imagetools create --tag "$image:$VERSION" --metadata-file "$metadata" \
+        "$image@$amd64_digest" "$image@$arm64_digest"
+      [[ $(jq -er '."containerimage.descriptor".digest' "$metadata") == "$candidate_digest" ]] ||
+        die "$image:$VERSION digest does not match the publication result"
+    fi
+    verify_ref "$image" "$VERSION" "$candidate_digest" "$candidate"
     printf 'digest=%s\n' "$candidate_digest" >>"$GITHUB_OUTPUT"
     {
-      echo "Published and verified both Docker Hub release images."
+      echo "Published and verified Docker Hub release image."
       echo
-      echo "- Primary: \`$PRIMARY_DOCKER_IMAGE:$VERSION\`"
-      echo "- Legacy: \`$LEGACY_DOCKER_IMAGE:$VERSION\`"
+      echo "- Image: \`$image:$VERSION\`"
       echo "- Release commit: \`$(jq -r '.commit' <<<"$RELEASE")\`"
       for arch in amd64 arm64; do
         echo "- $arch release asset: $(jq -c --arg arch "$arch" '.assets[$arch]' <<<"$RELEASE")"
@@ -116,23 +100,15 @@ case "$command" in
     require_stable
     validate_digest "$VERSION_DIGEST"
     revalidate_release
-    # Verify both immutable source manifests before moving either latest tag.
-    for i in "${!images[@]}"; do
-      docker buildx imagetools inspect --raw "${images[$i]}@$VERSION_DIGEST" >"$WORK_DIR/source-$i.json"
-      validate_candidate "$WORK_DIR/source-$i.json"
-    done
-    compare_descriptors "$WORK_DIR/source-0.json" "$WORK_DIR/source-1.json"
-    for i in "${!images[@]}"; do
-      image=${images[$i]}
-      docker buildx imagetools create --tag "$image:latest" "$image@$VERSION_DIGEST"
-      verify_ref "$image" latest "$VERSION_DIGEST" "$WORK_DIR/source-$i.json"
-    done
+    # Verify the immutable source manifest before moving the latest tag.
+    docker buildx imagetools inspect --raw "$image@$VERSION_DIGEST" >"$WORK_DIR/source.json"
+    validate_candidate "$WORK_DIR/source.json"
+    docker buildx imagetools create --tag "$image:latest" "$image@$VERSION_DIGEST"
+    verify_ref "$image" latest "$VERSION_DIGEST" "$WORK_DIR/source.json"
     {
-      echo "Updated and verified both latest tags from the immutable version digest."
+      echo "Updated and verified latest tag from the immutable version digest."
       echo
-      for image in "${images[@]}"; do
-        echo "- \`$image:latest\` from \`$image@$VERSION_DIGEST\`"
-      done
+      echo "- \`$image:latest\` from \`$image@$VERSION_DIGEST\`"
     } >>"$GITHUB_STEP_SUMMARY"
     ;;
   *) die "unknown Docker release command: $command" ;;

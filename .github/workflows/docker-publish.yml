@@ -21,8 +21,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PRIMARY_DOCKER_IMAGE: d2lang/d2
-  LEGACY_DOCKER_IMAGE: terrastruct/d2
+  DOCKER_IMAGE: d2lang/d2
 
 jobs:
   validate:
@@ -63,7 +62,7 @@ jobs:
         run: |
           test -n "$DOCKERHUB_USERNAME" && test -n "$DOCKERHUB_TOKEN"
           printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
-      - name: Verify immutability and refuse existing version tags in both repositories
+      - name: Verify immutability and refuse existing version tag
         run: ./ci/release/docker/release.sh preflight
       - name: Clean up Docker credentials
         if: always()
@@ -112,7 +111,7 @@ jobs:
         run: |
           test -n "$DOCKERHUB_USERNAME" && test -n "$DOCKERHUB_TOKEN"
           printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
-      - name: Build once and stage identical digests in both repositories with provenance
+      - name: Build and stage architecture digest with provenance
         id: image
         run: ./ci/release/docker/image.sh build push "$RUNNER_TEMP/docker-context"
       - name: Smoke-test staged CLI, SVG, TALA, and PNG natively
@@ -164,7 +163,7 @@ jobs:
         run: |
           test -n "$DOCKERHUB_USERNAME" && test -n "$DOCKERHUB_TOKEN"
           printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
-      - name: Revalidate release and candidates, then publish and verify immutable version tags
+      - name: Revalidate release and candidate, then publish and verify immutable version tag
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -195,7 +194,7 @@ jobs:
         run: |
           test -n "$DOCKERHUB_USERNAME" && test -n "$DOCKERHUB_TOKEN"
           printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
-      - name: Revalidate stable release, then publish and verify latest in both repositories
+      - name: Revalidate stable release, then publish and verify latest
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./ci/release/docker/release.sh publish-latest
