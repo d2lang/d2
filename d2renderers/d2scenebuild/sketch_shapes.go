@@ -167,7 +167,7 @@ func (b *builder) buildSketchOrdinaryShape(targetShape d2target.Shape, idPrefix 
 			drawable, d2scene.Translate(float64(targetShape.Pos.X), float64(targetShape.Pos.Y)), targetShape,
 		)
 	case d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup, d2target.ShapeSequenceDiagramActorGroup, d2target.ShapeSequenceDiagramActor, d2target.ShapeHierarchy, "":
-		drawable := newSketchGenerator().Rectangle(0, 0, float64(targetShape.Width), float64(targetShape.Height), options)
+		drawable := d2sketch.Rectangle(newSketchGenerator(), float64(targetShape.Width), float64(targetShape.Height), targetShape.BorderRadius, options)
 		nodes, err = b.compileSketchShapeDrawable(
 			object, idPrefix, fillRaw, strokeRaw, strokeWidth, dashes, dashOffset,
 			drawable, d2scene.Translate(float64(targetShape.Pos.X), float64(targetShape.Pos.Y)), targetShape,
@@ -196,7 +196,7 @@ func (b *builder) buildSketchOrdinaryShape(targetShape d2target.Shape, idPrefix 
 			RadiusY: float64(targetShape.Height) / 2,
 		})
 	case d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup, d2target.ShapeSequenceDiagramActorGroup, d2target.ShapeSequenceDiagramActor, d2target.ShapeHierarchy, "":
-		overlayPrimitives = append(overlayPrimitives, d2scene.Rect{Box: sketchShapeBox(targetShape)})
+		overlayPrimitives = append(overlayPrimitives, sketchOverlayRect(targetShape))
 	default:
 		for _, node := range roughNodes {
 			if path, ok := sketchNodePath(node); ok {
@@ -209,6 +209,14 @@ func (b *builder) buildSketchOrdinaryShape(targetShape d2target.Shape, idPrefix 
 		return nil, err
 	}
 	return append(nodes, overlays...), nil
+}
+
+// sketchOverlayRect is the texture overlay of a sketched rectangle. It follows
+// the shape's rounded corners so the texture stays inside them.
+func sketchOverlayRect(targetShape d2target.Shape) d2scene.Rect {
+	box := sketchShapeBox(targetShape)
+	radius := clampBorderRadius(float64(targetShape.BorderRadius), box.Width, box.Height)
+	return d2scene.Rect{Box: box, RadiusX: radius, RadiusY: radius}
 }
 
 func sketchStrokeValues(stroke *d2scene.Stroke) (float64, []float64, float64) {
@@ -590,7 +598,7 @@ func (b *builder) buildSketchDoubleBorderShape(targetShape d2target.Shape, fill 
 			RadiusX: box.Width / 2, RadiusY: box.Height / 2,
 		}
 	} else {
-		primitive = d2scene.Rect{Box: sketchShapeBox(targetShape)}
+		primitive = sketchOverlayRect(targetShape)
 	}
 	overlays, err := b.buildSketchStreakOverlays(targetShape, fillRaw, targetShape.ID+":double-border", []d2scene.Primitive{primitive})
 	if err != nil {
@@ -621,7 +629,7 @@ func (b *builder) buildSketchOutlineOnly(targetShape d2target.Shape, idPrefix st
 	case d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup, d2target.ShapeSequenceDiagramActorGroup, d2target.ShapeSequenceDiagramActor, d2target.ShapeHierarchy, "":
 		return b.compileSketchShapeDrawable(
 			object, idPrefix, fillRaw, strokeRaw, strokeWidth, dashes, dashOffset,
-			newSketchGenerator().Rectangle(0, 0, float64(targetShape.Width), float64(targetShape.Height), options),
+			d2sketch.Rectangle(newSketchGenerator(), float64(targetShape.Width), float64(targetShape.Height), targetShape.BorderRadius, options),
 			d2scene.Translate(float64(targetShape.Pos.X), float64(targetShape.Pos.Y)), targetShape,
 		)
 	default:
