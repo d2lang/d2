@@ -18,8 +18,6 @@
 <img src="./docs/assets/playground_button.png" alt="D2 Playground button" width="200" />
 </a>
 
-https://user-images.githubusercontent.com/3120367/206125010-bd1fea8e-248a-43e7-8f85-0bbfca0c6e2a.mp4
-
 </div>
 
 <p align="center">
