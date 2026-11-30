@@ -899,6 +899,13 @@ func TestImageAndSQLTableShapeOptionCompletions(t *testing.T) {
 			want:   getShapeOptionValueCompletions("", "src"),
 		},
 		{
+			name:   "sql-table dotted options",
+			text:   "t.shape: sql-table\nt.shape.",
+			line:   1,
+			column: len("t.shape."),
+			want:   getShapeOptionCompletions(d2target.ShapeSQLTable),
+		},
+		{
 			name:   "sql_table dotted options",
 			text:   "t.shape: sql_table\nt.shape.",
 			line:   1,

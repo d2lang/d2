@@ -471,7 +471,7 @@ func (s completionScope) shapeOptionsContext(path []*d2ast.StringBox, unspecifie
 	if shape == nil {
 		return unspecified
 	}
-	name := strings.ToLower(shape.ScalarString())
+	name := d2target.CanonicalShape(shape.ScalarString())
 	if hasShapeOptions(name) {
 		return name + ".shape."
 	}

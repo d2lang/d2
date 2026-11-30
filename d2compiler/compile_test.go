@@ -2880,7 +2880,7 @@ y
 		{
 			name: "reserved_quoted/2",
 			text: `my_table: {
-  shape: sql_table
+  shape: sql-table
   width: 200
   height: 200
   "shape": string
@@ -2935,30 +2935,30 @@ d2/testdata/d2compiler/TestCompile/errors/reserved_icon_style.d2:2:9: near key "
 			name: "edge_in_column",
 
 			text: `x: {
-  shape: sql_table
+  shape: sql-table
   x: {p -> q}
 }`,
-			expErr: `d2/testdata/d2compiler/TestCompile/edge_in_column.d2:3:7: sql_table columns cannot have children
-d2/testdata/d2compiler/TestCompile/edge_in_column.d2:3:12: sql_table columns cannot have children`,
+			expErr: `d2/testdata/d2compiler/TestCompile/edge_in_column.d2:3:7: sql-table columns cannot have children
+d2/testdata/d2compiler/TestCompile/edge_in_column.d2:3:12: sql-table columns cannot have children`,
 		},
 		{
 			name: "no-nested-columns-sql",
 
 			text: `x: {
-  shape: sql_table
+  shape: sql-table
   a -- b.b
 }`,
-			expErr: `d2/testdata/d2compiler/TestCompile/no-nested-columns-sql.d2:3:10: sql_table columns cannot have children`,
+			expErr: `d2/testdata/d2compiler/TestCompile/no-nested-columns-sql.d2:3:10: sql-table columns cannot have children`,
 		},
 		{
 			name: "no-nested-columns-sql-2",
 
 			text: `x: {
-  shape: sql_table
+  shape: sql-table
   a
 }
 x.a.b`,
-			expErr: `d2/testdata/d2compiler/TestCompile/no-nested-columns-sql-2.d2:5:5: sql_table columns cannot have children`,
+			expErr: `d2/testdata/d2compiler/TestCompile/no-nested-columns-sql-2.d2:5:5: sql-table columns cannot have children`,
 		},
 		{
 			name: "no-nested-columns-class",
@@ -3061,7 +3061,7 @@ b`, g.Objects[0].Label.Value)
 			name: "table_style",
 
 			text: `IUserProperties: {
-  shape: sql_table
+  shape: sql-table
   GetType(): string
   style.opacity: 0.4
 }
@@ -3082,7 +3082,7 @@ b`, g.Objects[0].Label.Value)
 			name: "table_style_map",
 
 			text: `IUserProperties: {
-  shape: sql_table
+  shape: sql-table
   GetType(): string
   style: {
     opacity: 0.4
@@ -3106,11 +3106,11 @@ b`, g.Objects[0].Label.Value)
 			name: "table_connection_attr",
 
 			text: `x: {
-  shape: sql_table
+  shape: sql-table
   y
 }
 a: {
-  shape: sql_table
+  shape: sql-table
   b
 }
 x.y -> a.b: {
@@ -3144,7 +3144,7 @@ x.y -> a.b: {
 			name: "sql_paren",
 
 			text: `_shape_: "shape" {
-  shape: sql_table
+  shape: sql-table
 
   GetType(): string
   Is(): bool
@@ -3161,9 +3161,9 @@ x.y -> a.b: {
 			name: "sql_column_type_matches_name",
 
 			text: `time: {
-  shape: sql_table
+  shape: sql-table
   id
-  created {constraint: primary_key}
+  created {constraint: primary-key}
   date: date
   key: key
   key {constraint: unique}
@@ -3203,7 +3203,7 @@ x.y -> a.b: {
 
 			text: `outer: {
   table: {
-    shape: sql_table
+    shape: sql-table
 
     GetType(): string
     Is(): bool
@@ -3232,13 +3232,13 @@ SVP1.style.3d: true`,
 		}, {
 			name: "edge_column_index",
 			text: `src: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	dst_id: int
 }
 
 dst: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	name: string
 }
@@ -3419,7 +3419,7 @@ ok: {shape: edge-group
   label: bar
   constraint: BIZ
 }`,
-			expErr: `d2/testdata/d2compiler/TestCompile/constraint_label.d2:3:3: "constraint" keyword can only be used in "sql_table" shapes`,
+			expErr: `d2/testdata/d2compiler/TestCompile/constraint_label.d2:3:3: "constraint" keyword can only be used in "sql-table" shapes`,
 		},
 		{
 			name: "invalid_direction",
@@ -3459,7 +3459,7 @@ ok: {shape: edge-group
     fill: lemonchiffon
   }
   b: {
-    shape: sql_table
+    shape: sql-table
     c
   }
   d
@@ -3472,20 +3472,20 @@ ok: {shape: edge-group
 		{
 			name: "sql-constraints",
 			text: `x: {
-  shape: sql_table
-  a: int {constraint: primary_key}
-  b: int {constraint: [primary_key; foreign_key]}
+  shape: sql-table
+  a: int {constraint: primary-key}
+  b: int {constraint: [primary-key; foreign-key]}
 }`,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
 				table := g.Objects[0].SQLTable
-				tassert.Equal(t, []string{"primary_key"}, table.Columns[0].Constraint)
-				tassert.Equal(t, []string{"primary_key", "foreign_key"}, table.Columns[1].Constraint)
+				tassert.Equal(t, []string{"primary-key"}, table.Columns[0].Constraint)
+				tassert.Equal(t, []string{"primary-key", "foreign-key"}, table.Columns[1].Constraint)
 			},
 		},
 		{
 			name: "sql-null-constraint",
 			text: `x: {
-  shape: sql_table
+  shape: sql-table
   a: int {constraint: null}
   b: int {constraint: [null]}
 }`,
@@ -3498,20 +3498,20 @@ ok: {shape: edge-group
 		{
 			name: "wrong_column_index",
 			text: `Chinchillas: {
-  shape: sql_table
-  id: int {constraint: primary_key}
+  shape: sql-table
+  id: int {constraint: primary-key}
   whisker_len: int
   fur_color: string
   age: int
-  server: int {constraint: foreign_key}
-  caretaker: int {constraint: foreign_key}
+  server: int {constraint: foreign-key}
+  caretaker: int {constraint: foreign-key}
 }
 
 Chinchillas_Collectibles: {
-  shape: sql_table
+  shape: sql-table
   id: int
-  collectible: id {constraint: foreign_key}
-  chinchilla: id {constraint: foreign_key}
+  collectible: id {constraint: foreign-key}
+  chinchilla: id {constraint: foreign-key}
 }
 
 Chinchillas_Collectibles.chinchilla -> Chinchillas.id`,
@@ -4743,17 +4743,17 @@ layers: {
 		{
 			name: "sql-table-header-newline",
 			text: `x: {
-  shape: sql_table
+  shape: sql-table
   label: hello\nworld
 }
 
 y: "hello\nworld" {
-  shape: sql_table
+  shape: sql-table
 	hi: there
 }
 `,
-			expErr: `d2/testdata/d2compiler/TestCompile/sql-table-header-newline.d2:3:3: shape sql_table cannot have newlines in label
-d2/testdata/d2compiler/TestCompile/sql-table-header-newline.d2:6:1: shape sql_table cannot have newlines in label`,
+			expErr: `d2/testdata/d2compiler/TestCompile/sql-table-header-newline.d2:3:3: shape sql-table cannot have newlines in label
+d2/testdata/d2compiler/TestCompile/sql-table-header-newline.d2:6:1: shape sql-table cannot have newlines in label`,
 		},
 		{
 			name: "sequence-diagram-icons",
@@ -5672,7 +5672,7 @@ vars: {
 	base-constraints: [UNQ; NOT NULL]
 }
 a: {
-  shape: sql_table
+  shape: sql-table
 	b: int {constraint: ${base-constraints}}
 }
 `, "")
@@ -5706,7 +5706,7 @@ vars: {
 	base-constraints: [UNQ; NOT NULL]
 }
 a: {
-  shape: sql_table
+  shape: sql-table
 	b: int {constraint: [PK; ...${base-constraints}]}
 }
 `, "")
@@ -6409,7 +6409,7 @@ scenarios: {
 }
 
 table: {
-  shape: sql_table
+  shape: sql-table
   a: b
 }
 

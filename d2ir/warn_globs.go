@@ -6,6 +6,7 @@ import (
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2format"
+	"github.com/d2lang/d2/d2target"
 )
 
 // A selector can run repeatedly during IR compilation. Observe successful
@@ -203,7 +204,14 @@ func oppositeFilters(m *d2ast.Map) (first, second *d2ast.Key) {
 		if value == nil || hasSubstitution(value) || strings.Contains(value.ScalarString(), "*") {
 			continue
 		}
-		p := predicate{d2format.Format(k.Key), value.ScalarString()}
+		val := value.ScalarString()
+		switch globFilterKey(k.Key.Last().Unbox()) {
+		case "shape":
+			val = d2target.CanonicalShape(val)
+		case "constraint":
+			val = d2target.CanonicalSQLConstraint(val)
+		}
+		p := predicate{d2format.Format(k.Key), val}
 		if prior := seen[p]; prior != nil {
 			if prior.NotAmpersand != k.NotAmpersand {
 				return prior, k

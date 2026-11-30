@@ -1743,7 +1743,7 @@ const (
 	ShapePackage                   = "package"
 	ShapeStep                      = "step"
 	ShapeCallout                   = "callout"
-	ShapeStoredData                = "stored_data"
+	ShapeStoredData                = "stored-data"
 	ShapePerson                    = "person"
 	ShapeC4Person                  = "c4-person"
 	ShapeDiamond                   = "diamond"
@@ -1754,7 +1754,7 @@ const (
 	ShapeText                      = "text"
 	ShapeCode                      = "code"
 	ShapeClass                     = "class"
-	ShapeSQLTable                  = "sql_table"
+	ShapeSQLTable                  = "sql-table"
 	ShapeImage                     = "image"
 	ShapeSequenceDiagram           = "sequence_diagram"
 	ShapeSequenceDiagramV2         = "sequence-diagram"
@@ -1798,13 +1798,39 @@ var Shapes = []string{
 	ShapeHierarchy,
 }
 
+// deprecatedShapeNames maps the underscore spellings of shapes to their
+// hyphenated names. The legacy sequence_diagram is not an alias: it selects
+// different rules from sequence-diagram.
+var deprecatedShapeNames = map[string]string{
+	"sql_table":   ShapeSQLTable,
+	"stored_data": ShapeStoredData,
+}
+
+// CanonicalShape returns the name D2 uses for the shape spelled s, folding
+// case and deprecated underscore spellings. Unknown names are only lowercased.
+func CanonicalShape(s string) string {
+	s = strings.ToLower(s)
+	if canonical, ok := deprecatedShapeNames[s]; ok {
+		return canonical
+	}
+	return s
+}
+
+// DeprecatedShapeName reports the hyphenated name of a deprecated underscore
+// spelling of a shape, such as "sql-table" for "sql_table".
+func DeprecatedShapeName(s string) (canonical string, ok bool) {
+	canonical, ok = deprecatedShapeNames[strings.ToLower(s)]
+	return canonical, ok
+}
+
 func IsShape(s string) bool {
 	if s == "" {
 		// Default shape is rectangle.
 		return true
 	}
+	s = CanonicalShape(s)
 	for _, s2 := range Shapes {
-		if strings.EqualFold(s, s2) {
+		if s == s2 {
 			return true
 		}
 	}

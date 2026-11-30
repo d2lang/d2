@@ -394,7 +394,7 @@ messages: {shape: edge-group; a: {work -> _.a}}
 func TestSequenceV2StructuredActorTimeline(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ shape, members string }{
-		{"sql_table", "id: int"},
+		{"sql-table", "id: int"},
 		{"class", "+name: string; +method()"},
 	} {
 		t.Run(tt.shape, func(t *testing.T) {
@@ -410,7 +410,7 @@ func TestSequenceV2StructuredActorTimeline(t *testing.T) {
 			require.True(t, sequenceObject(t, g, "a.repeat").IsSequenceDiagramActorRepeat())
 			require.True(t, sequenceObject(t, g, "a.note").IsSequenceDiagramNote())
 			require.True(t, sequenceObject(t, g, "a.event").IsSequenceDiagramEvent())
-			if tt.shape == "sql_table" {
+			if tt.shape == "sql-table" {
 				require.Len(t, a.SQLTable.Columns, 1)
 				require.Equal(t, "id", a.SQLTable.Columns[0].Name.Label)
 			} else {

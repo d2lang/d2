@@ -73,8 +73,8 @@ func TestRecursiveEdgeStylesOnSQLTables(t *testing.T) {
 (*** <-> ***)[*].style.italic: false
 `
 	const tables = `
-users: {shape: sql_table; id; name; email}
-orders: {shape: sql_table; id; user_id; total}
+users: {shape: sql-table; id; name; email}
+orders: {shape: sql-table; id; user_id; total}
 `
 	const relationship = "orders.user_id -> users.id\n"
 	for _, tc := range []struct {

@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/d2target"
 )
 
 // shapeChange records a shape primary transition whose old or new value still
@@ -142,7 +143,7 @@ func sameShapeScalar(a, b d2ast.Scalar) (same, known bool) {
 	if hasSubstitution(a) || hasSubstitution(b) {
 		return false, false
 	}
-	return strings.EqualFold(a.ScalarString(), b.ScalarString()), true
+	return d2target.CanonicalShape(a.ScalarString()) == d2target.CanonicalShape(b.ScalarString()), true
 }
 
 func isDeferredShapeScalar(s d2ast.Scalar) bool {
@@ -295,7 +296,7 @@ func (c *compiler) resolveShapeChanges(f *Field, varsStack []*Map) {
 			}
 			continue
 		}
-		if !strings.EqualFold(prevVal, nextVal) && resetAt.before(ch.order) {
+		if d2target.CanonicalShape(prevVal) != d2target.CanonicalShape(nextVal) && resetAt.before(ch.order) {
 			resetAt = ch.order
 		}
 	}

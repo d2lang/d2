@@ -579,8 +579,8 @@
                 "range": "TestCompile/patterns/alixander-review/7.d2,10:9:90-10:18:99",
                 "value": [
                   {
-                    "string": "sql_table",
-                    "raw_string": "sql_table"
+                    "string": "sql-table",
+                    "raw_string": "sql-table"
                   }
                 ]
               }
@@ -638,8 +638,8 @@
                         "range": "TestCompile/patterns/alixander-review/7.d2,10:9:90-10:18:99",
                         "value": [
                           {
-                            "string": "sql_table",
-                            "raw_string": "sql_table"
+                            "string": "sql-table",
+                            "raw_string": "sql-table"
                           }
                         ]
                       }
@@ -1079,8 +1079,8 @@
                             "range": "TestCompile/patterns/alixander-review/7.d2,10:9:90-10:18:99",
                             "value": [
                               {
-                                "string": "sql_table",
-                                "raw_string": "sql_table"
+                                "string": "sql-table",
+                                "raw_string": "sql-table"
                               }
                             ]
                           }

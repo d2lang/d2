@@ -275,7 +275,7 @@ func TestGroupsMirrorsAndIdentity(t *testing.T) {
 func TestCheckpointRepeatsEveryParticipantOnOneRow(t *testing.T) {
 	g := compile(t, `shape.numbered: true
 shape.mirrored: true
-team: {shape: actor-group; a: Alice {shape: person}; db: Database {shape: sql_table; id: int}}
+team: {shape: actor-group; a: Alice {shape: person}; db: Database {shape: sql-table; id: int}}
 team.a.phase: {shape: actor}
 team.a -> team.db: First
 decision: {shape: edge-group {branched: true}; yes: {phase: {shape: sequence-diagram-checkpoint}}}
@@ -546,7 +546,7 @@ func TestInsideNestedSpanLabelIsVisibleAboveEvents(t *testing.T) {
 
 func TestMirroredSQLTableRecreatesChildMap(t *testing.T) {
 	g := compile(t, `shape.mirrored: true
- a: {shape: sql_table; id: int}
+ a: {shape: sql-table; id: int}
  a -> b`)
 	a, mirror := obj(t, g, "a"), obj(t, g, "a.mirror")
 	if a.SQLTable == nil || mirror.SQLTable != a.SQLTable {

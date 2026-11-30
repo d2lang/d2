@@ -2531,6 +2531,8 @@ func ParentEdge(n Node) *Edge {
 	}
 }
 
+// ParentShape returns the canonical name of the shape of the nearest field
+// containing n that sets one (see d2target.CanonicalShape).
 func ParentShape(n Node) string {
 	for {
 		f, ok := n.(*Field)
@@ -2538,7 +2540,7 @@ func ParentShape(n Node) string {
 			if f.Map() != nil {
 				shapef := f.Map().GetField(d2ast.FlatUnquotedString("shape"))
 				if shapef != nil && shapef.Primary() != nil {
-					return shapef.Primary().Value.ScalarString()
+					return d2target.CanonicalShape(shapef.Primary().Value.ScalarString())
 				}
 			}
 		}

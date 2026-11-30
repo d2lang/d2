@@ -213,7 +213,7 @@ func (gs *dslGenState) randContainer() (string, error) {
 		shape := gs.nodeShapes[x]
 		return shape != "image" &&
 			shape != "code" &&
-			shape != "sql_table" &&
+			shape != d2target.ShapeSQLTable &&
 			shape != "text" &&
 			shape != "class"
 	})

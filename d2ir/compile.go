@@ -3,6 +3,7 @@ package d2ir
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"math"
 	"net/url"
@@ -52,6 +53,7 @@ type compiler struct {
 	spreadRuleCopies      map[spreadRuleScope]*globContext
 	fieldOrder            uint64
 	err                   *d2parser.ParseError
+	reportDeprecation     func(code string, r d2ast.Range, message string)
 	ctx                   context.Context
 	contextErr            error
 	expansionErr          error
@@ -125,6 +127,9 @@ type compiler struct {
 type CompileOptions struct {
 	// ReportGlobWarning receives non-fatal source findings after a successful full compile.
 	ReportGlobWarning func(code string, r d2ast.Range, message string)
+	// ReportDeprecation receives deprecation warnings discovered during IR evaluation,
+	// such as deprecated shape or constraint names in glob filters.
+	ReportDeprecation func(code string, r d2ast.Range, message string)
 	// WarnUnmatchedGlob enables diagnostics for source style selectors that never matched.
 	WarnUnmatchedGlob bool
 	// Partial returns the IR built so far together with compile errors. It is
@@ -208,6 +213,7 @@ func Compile(ast *d2ast.Map, opts *CompileOptions) (*Map, []string, error) {
 	}
 	c := &compiler{
 		ctx:                   ctx,
+		reportDeprecation:     opts.ReportDeprecation,
 		retainTweenBindings:   (opts.AnimateTweens == nil || *opts.AnimateTweens) && (opts.AnimateDuration == nil || *opts.AnimateDuration > 0),
 		fs:                    opts.FS,
 		variableExpansion:     variableExpansion,
@@ -2231,6 +2237,7 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 			return false
 		}
 	}
+	c.warnDeprecatedFilter(keyPath, filter)
 
 	owner := refctx.ScopeMap.Parent()
 	scope := refctx.ScopeMap
@@ -2297,7 +2304,7 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 		last := globFilterKey(keyPath.Last().Unbox())
 		switch last {
 		case "shape":
-			return matchesFilterValue(d2ast.FlatUnquotedString("rectangle"), filter)
+			return matchesShapeFilterValue(d2ast.FlatUnquotedString(d2target.ShapeRectangle), filter)
 		case "border-radius", "stroke-dash":
 			return matchesFilterValue(d2ast.FlatUnquotedString("0"), filter)
 		case "opacity":
@@ -2334,13 +2341,75 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 			return false
 		}
 	}
+	match := matchesFilterValue
+	switch globFilterKey(keyPath.Last().Unbox()) {
+	case "shape":
+		match = matchesShapeFilterValue
+	case "constraint":
+		match = matchesConstraintFilterValue
+	}
 	for _, f := range fa {
-		matches := evaluation.matches(f, filter)
+		matches := evaluation.matches(f, filter, match)
 		if endpoint && matches || !endpoint && !matches {
 			return matches
 		}
 	}
 	return !endpoint
+}
+
+func isFilterPattern(filter d2ast.Scalar) bool {
+	if _, ok := filter.(interpolatedGlobOperand); ok {
+		return true
+	}
+	us, ok := filter.(*d2ast.UnquotedString)
+	return ok && us.Pattern != nil
+}
+
+func (c *compiler) warnDeprecatedFilter(keyPath *d2ast.KeyPath, filter d2ast.Scalar) {
+	if c.reportDeprecation == nil || filter == nil || isFilterPattern(filter) {
+		return
+	}
+	val := filter.ScalarString()
+	switch globFilterKey(keyPath.Last().Unbox()) {
+	case "shape":
+		if canonical, ok := d2target.DeprecatedShapeName(val); ok {
+			c.reportDeprecation("deprecated-shape-name", filter.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use %q instead.`, val, canonical))
+		}
+	case "constraint":
+		if canonical, ok := d2target.DeprecatedSQLConstraint(val); ok {
+			c.reportDeprecation("deprecated-constraint-name", filter.GetRange(), fmt.Sprintf(`constraint %q is deprecated and will be removed in D2 1.0. Use %q instead.`, val, canonical))
+		}
+	}
+}
+
+// matchesShapeFilterValue matches shape names the way the compiler resolves
+// them, ignoring case and deprecated spellings: &shape: sql-table matches
+// shape: SQL_TABLE. Patterns match the written or the canonical name.
+func matchesShapeFilterValue(value, filter d2ast.Scalar) bool {
+	return matchesCanonicalFilterValue(value, filter, d2target.CanonicalShape)
+}
+
+// matchesConstraintFilterValue matches SQL constraint names the way the
+// compiler resolves them, folding deprecated underscore spellings.
+func matchesConstraintFilterValue(value, filter d2ast.Scalar) bool {
+	return matchesCanonicalFilterValue(value, filter, d2target.CanonicalSQLConstraint)
+}
+
+func matchesCanonicalFilterValue(value, filter d2ast.Scalar, canonicalize func(string) string) bool {
+	if value == nil {
+		return false
+	}
+	if matchesFilterValue(value, filter) {
+		return true
+	}
+	canonical := canonicalize(value.ScalarString())
+	if matchesFilterValue(d2ast.FlatUnquotedString(canonical), filter) {
+		return true
+	}
+	if isFilterPattern(filter) {
+		return false
+	}
+	return canonicalize(filter.ScalarString()) == canonical
 }
 
 func matchDefaultShapeOption(m *Map, keyPath *d2ast.KeyPath, filter d2ast.Scalar) bool {
@@ -2419,11 +2488,13 @@ func (evaluation *globFilter) labelMatches(node Node, filter d2ast.Scalar) bool 
 	return false
 }
 
-func (evaluation *globFilter) matches(f *Field, filter d2ast.Scalar) bool {
+// matches reports whether a value of f satisfies filter, comparing each with
+// match.
+func (evaluation *globFilter) matches(f *Field, filter d2ast.Scalar, match func(value, filter d2ast.Scalar) bool) bool {
 	array, _ := f.Composite.(*Array)
 	if f.Primary_ != nil {
 		value, resolved := evaluation.value(f.Primary_, false)
-		if matchesFilterValue(value, filter) {
+		if match(value, filter) {
 			return true
 		}
 		if resolved != nil {
@@ -2433,10 +2504,10 @@ func (evaluation *globFilter) matches(f *Field, filter d2ast.Scalar) bool {
 			array = resolved
 		}
 	}
-	return array != nil && evaluation.arrayMatches(array, filter)
+	return array != nil && evaluation.arrayMatches(array, filter, match)
 }
 
-func (evaluation *globFilter) arrayMatches(array *Array, filter d2ast.Scalar) bool {
+func (evaluation *globFilter) arrayMatches(array *Array, filter d2ast.Scalar, match func(value, filter d2ast.Scalar) bool) bool {
 	for _, v := range array.Values {
 		if evaluation.stopped() {
 			return false
@@ -2446,7 +2517,7 @@ func (evaluation *globFilter) arrayMatches(array *Array, filter d2ast.Scalar) bo
 			continue
 		}
 		value, nested := evaluation.value(s, false)
-		if matchesFilterValue(value, filter) {
+		if match(value, filter) {
 			return true
 		}
 		if nested != nil {
@@ -2458,7 +2529,7 @@ func (evaluation *globFilter) arrayMatches(array *Array, filter d2ast.Scalar) bo
 			if !evaluation.reserveVariableExpansion(s.Value, int64(len(nested.Values))) {
 				return false
 			}
-			if evaluation.arrayMatches(nested, filter) {
+			if evaluation.arrayMatches(nested, filter, match) {
 				return true
 			}
 		}

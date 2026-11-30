@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/d2target"
 )
 
 // SequenceShapeCache resolves the same class-provided shape and branch options
@@ -22,7 +23,7 @@ func (cache *SequenceShapeCache) Value(m *Map, branched bool, lookup func(*Map, 
 	}
 	if !branched {
 		if f := m.getFieldIndexed(d2ast.FlatUnquotedString("shape")); f != nil && f.Primary() != nil {
-			return strings.ToLower(f.Primary().Value.ScalarString())
+			return d2target.CanonicalShape(f.Primary().Value.ScalarString())
 		}
 	}
 	state := cache.state(m, lookup)
@@ -78,7 +79,7 @@ func (cache *SequenceShapeCache) state(m *Map, lookup func(*Map, string) *Map) s
 	if shape := m.getFieldIndexed(d2ast.FlatUnquotedString("shape")); shape != nil {
 		optField := shape
 		if shape.Primary() != nil {
-			next := strings.ToLower(shape.Primary().Value.ScalarString())
+			next := d2target.CanonicalShape(shape.Primary().Value.ScalarString())
 			if res.shape != "" && res.shape != next {
 				res.branched = ""
 				optField = shape.ShapeOptionsAfterPrimary()

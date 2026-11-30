@@ -311,7 +311,7 @@ export interface ShapeBase {
   zIndex: number /* int */;
   level: number /* int */;
   /**
-   * These are used for special shapes, sql_table and class
+   * These are used for special shapes, sql-table and class
    */
   primaryAccentColor?: string;
   secondaryAccentColor?: string;

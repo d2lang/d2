@@ -122,7 +122,7 @@ func TestSketchStructuredShapesKeepTextAndRoughenGeometry(t *testing.T) {
 	table.Columns = []d2target.SQLColumn{{
 		Name:       d2target.Text{Label: "id", LabelWidth: 20},
 		Type:       d2target.Text{Label: "uuid", LabelWidth: 35},
-		Constraint: []string{"primary_key"},
+		Constraint: []string{"primary-key"},
 	}}
 
 	diagram := d2target.NewDiagram()

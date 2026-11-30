@@ -150,7 +150,7 @@ func setSQLTableShape(shape *d2target.Shape) {
 		{
 			Name:       d2target.Text{Label: "column", LabelWidth: 48},
 			Type:       d2target.Text{Label: "string", LabelWidth: 40},
-			Constraint: []string{"primary_key"},
+			Constraint: []string{"primary-key"},
 		},
 	}
 }

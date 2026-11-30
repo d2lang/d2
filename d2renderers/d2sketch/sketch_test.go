@@ -369,7 +369,7 @@ queue: {shape: "queue"}
 package: {shape: "package"}
 step: {shape: "step"}
 callout: {shape: "callout"}
-stored_data: {shape: "stored_data"}
+stored_data: {shape: "stored-data"}
 person: {shape: "person"}
 diamond: {shape: "diamond"}
 oval: {shape: "oval"}
@@ -388,7 +388,7 @@ hexagon -> cloud
 		{
 			name: "sql_tables",
 			script: `users: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	name: string
 	email: string
@@ -397,7 +397,7 @@ hexagon -> cloud
 }
 
 products: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	price: decimal
 	sku: string
@@ -405,17 +405,17 @@ products: {
 }
 
 orders: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	user_id: int
 	product_id: int
 }
 
 shipments: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	order_id: int
-	tracking_number: string {constraint: primary_key}
+	tracking_number: string {constraint: primary-key}
 	status: string
 }
 
@@ -510,7 +510,7 @@ x -> a: {
   style.opacity: 0.4
 }
 users: {
-	shape: sql_table
+	shape: sql-table
 	last_login: datetime
 	style.opacity: 0.4
 }
@@ -546,7 +546,7 @@ darker: {
 			script: `network: {
   cell tower: {
 		satellites: {
-			shape: stored_data
+			shape: stored-data
       style.multiple: true
 		}
 
@@ -906,7 +906,7 @@ queue: {shape: "queue"}
 package: {shape: "package"}
 step: {shape: "step"}
 callout: {shape: "callout"}
-stored_data: {shape: "stored_data"}
+stored_data: {shape: "stored-data"}
 person: {shape: "person"}
 diamond: {shape: "diamond"}
 oval: {shape: "oval"}
@@ -926,7 +926,7 @@ hexagon -> cloud
 			name:    "sql_tables dark",
 			themeID: 200,
 			script: `users: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	name: string
 	email: string
@@ -935,7 +935,7 @@ hexagon -> cloud
 }
 
 products: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	price: decimal
 	sku: string
@@ -943,17 +943,17 @@ products: {
 }
 
 orders: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	user_id: int
 	product_id: int
 }
 
 shipments: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	order_id: int
-	tracking_number: string {constraint: primary_key}
+	tracking_number: string {constraint: primary-key}
 	status: string
 }
 
@@ -1037,7 +1037,7 @@ x -> a: {
   style.opacity: 0.4
 }
 users: {
-	shape: sql_table
+	shape: sql-table
 	last_login: datetime
 	style.opacity: 0.4
 }
@@ -1100,9 +1100,9 @@ something
 			name: "class_and_sqlTable_border_radius",
 			script: `
 				a: {
-					shape: sql_table
-					id: int {constraint: primary_key}
-					disk: int {constraint: foreign_key}
+					shape: sql-table
+					id: int {constraint: primary-key}
+					disk: int {constraint: foreign-key}
 
 					json: jsonb  {constraint: unique}
 					last_updated: timestamp with time zone
@@ -1132,7 +1132,7 @@ something
 				}
 
 				d: {
-					shape: sql_table
+					shape: sql-table
 					style: {
 						border-radius: 0
 					}
@@ -1159,7 +1159,7 @@ NETWORK: {
 			font: mono
 		}
 		satellites: SATELLITES {
-			shape: stored_data
+			shape: stored-data
 			style: {
 				font: mono
 				fill: white
@@ -1210,7 +1210,7 @@ NETWORK: {
 			font: mono
 		}
 		satellites: SATELLITES {
-			shape: stored_data
+			shape: stored-data
 			style: {
 				font: mono
 				fill: white
@@ -1282,7 +1282,7 @@ queue: {shape: "queue"; style.fill-pattern: dots; style.multiple: true}
 package: {shape: "package"; style.fill-pattern: dots; style.multiple: true}
 step: {shape: "step"; style.fill-pattern: dots; style.multiple: true}
 callout: {shape: "callout"; style.fill-pattern: dots; style.multiple: true}
-stored_data: {shape: "stored_data"; style.fill-pattern: dots; style.multiple: true}
+stored_data: {shape: "stored-data"; style.fill-pattern: dots; style.multiple: true}
 person: {shape: "person"; style.fill-pattern: dots; style.multiple: true}
 diamond: {shape: "diamond"; style.fill-pattern: dots; style.multiple: true}
 oval: {shape: "oval"; style.fill-pattern: dots; style.multiple: true}
@@ -1311,7 +1311,7 @@ queue: {shape: "queue"; style.fill-pattern: dots}
 package: {shape: "package"; style.fill-pattern: dots}
 step: {shape: "step"; style.fill-pattern: dots}
 callout: {shape: "callout"; style.fill-pattern: dots}
-stored_data: {shape: "stored_data"; style.fill-pattern: dots}
+stored_data: {shape: "stored-data"; style.fill-pattern: dots}
 person: {shape: "person"; style.fill-pattern: dots}
 diamond: {shape: "diamond"; style.fill-pattern: dots}
 oval: {shape: "oval"; style.fill-pattern: dots}

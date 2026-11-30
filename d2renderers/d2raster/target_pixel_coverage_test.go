@@ -197,7 +197,7 @@ func targetShapeDiagram(t *testing.T, values []string) *d2target.Diagram {
 			shape.Label, shape.LabelWidth, shape.LabelHeight = "users", 38, 18
 			shape.Columns = []d2target.SQLColumn{{
 				Name: d2target.Text{Label: "id", LabelWidth: 16}, Type: d2target.Text{Label: "uuid", LabelWidth: 30},
-				Constraint: []string{"primary_key"},
+				Constraint: []string{"primary-key"},
 			}}
 		case d2target.ShapeImage:
 			shape.Icon, shape.Fill, shape.Stroke = assetURL, "none", "none"

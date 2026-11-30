@@ -78,8 +78,8 @@
                                     "range": "d2/testdata/d2compiler/TestCompile/nested_sql.d2,2:11:31-2:20:40",
                                     "value": [
                                       {
-                                        "string": "sql_table",
-                                        "raw_string": "sql_table"
+                                        "string": "sql-table",
+                                        "raw_string": "sql-table"
                                       }
                                     ]
                                   }
@@ -333,7 +333,7 @@
           "iconStyle": {},
           "near_key": null,
           "shape": {
-            "value": "sql_table"
+            "value": "sql-table"
           },
           "direction": {
             "value": ""

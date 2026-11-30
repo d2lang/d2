@@ -29,15 +29,15 @@ func TestConnectionAndColumnWarnings(t *testing.T) {
 		{"shared class", "classes.cfg: {width: 6; style.shadow: true; source-arrowhead.shape: diamond}\na -> b: {class: cfg}", nil},
 		{"globbed properties", "a -> b\n(* -> *)[*]: {style.multiple: true; source-arrowhead.style.filled: true}", nil},
 		{"variable property", "vars.w: 6\na -> b: {width: ${w}}", nil},
-		{"column fill", "users: {shape: sql_table; id: int {style.fill: gold}}", []string{column}},
-		{"class determines table", "classes.table: {shape: sql_table}\nusers: {class: table; id: int {style.fill: gold}}", []string{column}},
+		{"column fill", "users: {shape: sql-table; id: int {style.fill: gold}}", []string{column}},
+		{"class determines table", "classes.table: {shape: sql-table}\nusers: {class: table; id: int {style.fill: gold}}", []string{column}},
 		{"ordinary child", "users: {id: int {style.fill: gold}}", nil},
-		{"table fill", "users: {shape: sql_table; style.fill: gold; id: int {constraint: primary_key}}", nil},
-		{"globbed column fill", "users: {shape: sql_table; id: int; *.style.fill: gold}", nil},
-		{"column class fill", "classes.highlight: {style.fill: gold}\nusers: {shape: sql_table; id: int {class: highlight}}", nil},
-		{"spread map", "vars.t: {style.fill: gold}\nusers: {shape: sql_table; id: int {...${t}}}", nil},
+		{"table fill", "users: {shape: sql-table; style.fill: gold; id: int {constraint: primary-key}}", nil},
+		{"globbed column fill", "users: {shape: sql-table; id: int; *.style.fill: gold}", nil},
+		{"column class fill", "classes.highlight: {style.fill: gold}\nusers: {shape: sql-table; id: int {class: highlight}}", nil},
+		{"spread map", "vars.t: {style.fill: gold}\nusers: {shape: sql-table; id: int {...${t}}}", nil},
 		{"imported site", "...@shared", nil},
-		{"inherited fill", "users: {shape: sql_table; id: int {style.fill: gold}}\nsteps: {s1: {}; s2: {}}", []string{column}},
+		{"inherited fill", "users: {shape: sql-table; id: int {style.fill: gold}}\nsteps: {s1: {}; s2: {}}", []string{column}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var got []string
@@ -49,7 +49,7 @@ func TestConnectionAndColumnWarnings(t *testing.T) {
 			})
 			_, _, err := d2compiler.Compile("test.d2", strings.NewReader(tt.src), &d2compiler.CompileOptions{
 				Context: ctx, CheckSourceWarnings: true,
-				FS: fstest.MapFS{"shared.d2": {Data: []byte("a -> b: {width: 6}\nusers: {shape: sql_table; id: int {style.fill: gold}}")}},
+				FS: fstest.MapFS{"shared.d2": {Data: []byte("a -> b: {width: 6}\nusers: {shape: sql-table; id: int {style.fill: gold}}")}},
 			})
 			if err != nil {
 				t.Fatal(err)

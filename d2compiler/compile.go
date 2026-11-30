@@ -101,6 +101,9 @@ func Compile(p string, r io.Reader, opts *CompileOptions) (*d2graph.Graph, *d2ta
 		MaxEdgeExpansionWork:  opts.MaxEdgeExpansionWork,
 		FS:                    opts.FS,
 	}
+	if c.warn != nil {
+		irOpts.ReportDeprecation = c.warnAt
+	}
 	if opts.CheckSourceWarnings && c.warn != nil {
 		c.authored = make(map[*d2ast.Key]*d2ir.Map)
 		c.warningBoards = make(map[*d2graph.Graph]*d2ir.Map)
@@ -950,7 +953,7 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconSty
 
 	if obj.Parent != nil {
 		if strings.EqualFold(obj.Parent.Shape.Value, d2target.ShapeSQLTable) {
-			c.errorf(f.LastRef().AST(), "sql_table columns cannot have children")
+			c.errorf(f.LastRef().AST(), "sql-table columns cannot have children")
 			return
 		}
 		if strings.EqualFold(obj.Parent.Shape.Value, d2target.ShapeClass) {
@@ -1105,9 +1108,12 @@ func (c *compiler) compileFrameLabelStyle(obj *d2graph.Object, style *d2ir.Field
 
 func (c *compiler) compileShape(attrs *d2graph.Attributes, f *d2ir.Field) bool {
 	scalar := f.Primary().Value
-	shapeVal := strings.ToLower(scalar.ScalarString())
+	shapeVal := d2target.CanonicalShape(scalar.ScalarString())
 	if shapeVal == d2target.ShapeSequenceDiagram {
 		c.warnAt("deprecated-sequence-diagram", scalar.GetRange(), `shape "sequence_diagram" uses the legacy sequence rules and will be removed in D2 1.0. To migrate, use "sequence-diagram" and mark message groups with "shape: edge-group".`)
+	}
+	if canonical, deprecated := d2target.DeprecatedShapeName(scalar.ScalarString()); deprecated {
+		c.warnAt("deprecated-shape-name", scalar.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use %q instead.`, scalar.ScalarString(), canonical))
 	}
 	_, isArrowhead := d2target.Arrowheads[shapeVal]
 	if !d2target.IsShape(shapeVal) && !isArrowhead {
@@ -1149,6 +1155,17 @@ func (c *compiler) compileNear(attrs *d2graph.Attributes, keyword string, f *d2i
 		return
 	}
 	*field = &d2graph.Scalar{Value: scalar.ScalarString(), MapKey: f.LastPrimaryKey()}
+}
+
+// compileConstraint returns the canonical name of an SQL column constraint,
+// warning about deprecated underscore spellings.
+func (c *compiler) compileConstraint(scalar d2ast.Scalar) string {
+	value := scalar.ScalarString()
+	if canonical, deprecated := d2target.DeprecatedSQLConstraint(value); deprecated {
+		c.warnAt("deprecated-constraint-name", scalar.GetRange(), fmt.Sprintf(`constraint %q is deprecated and will be removed in D2 1.0. Use %q instead.`, value, canonical))
+		return canonical
+	}
+	return value
 }
 
 func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj *d2graph.Object, imageIconStyle *d2graph.Style) {
@@ -1199,7 +1216,7 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 							case *d2ast.Null:
 								attrs.Constraint = append(attrs.Constraint, "null")
 							default:
-								attrs.Constraint = append(attrs.Constraint, scalar.Value.ScalarString())
+								attrs.Constraint = append(attrs.Constraint, c.compileConstraint(scalar.Value))
 							}
 						}
 					}
@@ -1329,7 +1346,7 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 			c.errorf(f.LastPrimaryKey(), "constraint value must be a string")
 			return
 		}
-		attrs.Constraint = append(attrs.Constraint, scalar.ScalarString())
+		attrs.Constraint = append(attrs.Constraint, c.compileConstraint(scalar))
 	case "grid-rows":
 		v, err := strconv.Atoi(scalar.ScalarString())
 		if err != nil {
@@ -1875,7 +1892,7 @@ func (c *compiler) validateKey(obj *d2graph.Object, f *d2ir.Field) {
 			}
 		case "constraint":
 			if !strings.EqualFold(obj.Shape.Value, d2target.ShapeSQLTable) {
-				c.errorf(fieldErrorNode(f), `"constraint" keyword can only be used in "sql_table" shapes`)
+				c.errorf(fieldErrorNode(f), `"constraint" keyword can only be used in "sql-table" shapes`)
 			}
 		}
 		return
@@ -1909,7 +1926,7 @@ func (c *compiler) validateLabels(g *d2graph.Graph) {
 			}
 		} else if strings.EqualFold(obj.Shape.Value, d2target.ShapeSQLTable) {
 			if strings.Contains(obj.Label.Value, "\n") {
-				c.errorf(obj.Label.MapKey, "shape sql_table cannot have newlines in label")
+				c.errorf(obj.Label.MapKey, "shape sql-table cannot have newlines in label")
 			}
 		}
 	}

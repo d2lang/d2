@@ -416,8 +416,8 @@ func validateRenderShapeNumbers(targetShape Shape, path string) error {
 			seen[index] = true
 		}
 		for _, column := range targetShape.Columns {
-			if slices.Contains(column.Constraint, "primary_key") {
-				return invalidRenderField(path, "primaryKey", column.Name.Label, "cannot be used with a primary_key column constraint")
+			if column.HasConstraint(SQLConstraintPrimaryKey) {
+				return invalidRenderField(path, "primaryKey", column.Name.Label, "cannot be used with a primary-key column constraint")
 			}
 		}
 	}

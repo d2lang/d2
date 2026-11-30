@@ -53,7 +53,7 @@ func TestCorpusOrderAndAppendixNumbering(t *testing.T) {
 				Methods: []ClassMethod{{Name: "method", Return: "return", Visibility: "protected"}},
 			}},
 			{Type: ShapeSQLTable, Text: Text{Label: "table"}, SQLTable: SQLTable{Columns: []SQLColumn{
-				{Name: Text{Label: "column"}, Type: Text{Label: "integer"}, Constraint: []string{"primary_key", "unique"}},
+				{Name: Text{Label: "column"}, Type: Text{Label: "integer"}, Constraint: []string{"primary-key", "unique"}},
 			}}},
 			{Text: Text{Label: "unicode🌐"}, Tooltip: "last"},
 		},

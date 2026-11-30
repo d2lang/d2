@@ -976,7 +976,7 @@ func editSequenceProperty(board *d2graph.Graph, boardPath []string, baseAST *d2a
 		return false, nil
 	}
 	if !remove && property+1 == len(path) && parts[property] == "shape" && obj.Sequence != nil &&
-		mk.Value.Unbox() != nil && !strings.EqualFold(mk.Value.ScalarBox().ScalarString(), obj.Shape.Value) {
+		mk.Value.Unbox() != nil && d2target.CanonicalShape(mk.Value.ScalarBox().ScalarString()) != d2target.CanonicalShape(obj.Shape.Value) {
 		return replaceSequenceShape(board, boardPath, baseAST, mk)
 	}
 	if property+1 >= len(path) {
@@ -1564,7 +1564,7 @@ func isShapeOptionKey(path []*d2ast.StringBox) bool {
 }
 
 func shapeOptionValidFor(shape, opt string) bool {
-	switch strings.ToLower(shape) {
+	switch d2target.CanonicalShape(shape) {
 	case d2target.ShapeImage:
 		return opt == "src" || opt == "fit" || opt == "position"
 	case d2target.ShapeSQLTable:
