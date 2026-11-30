@@ -215,6 +215,75 @@ annotation: |md Traffic enters at the [balancer](<load balancer>) and reaches th
 	}
 }
 
+func TestCaptionCuesMarkdownAware(t *testing.T) {
+	t.Parallel()
+
+	t.Run("ignores code spans, fenced blocks, images, and escaped brackets", func(t *testing.T) {
+		t.Parallel()
+
+		g := compileAnnotated(t, `api; db
+annotation: ||md
+Inline `+"`[api](api)`"+` and `+"``[db](db)``"+` stay code.
+
+`+"```"+`
+[api](api)
+`+"```"+`
+
+~~~
+[db](db)
+~~~
+
+    [api](api)
+
+Image ![alt](api) and escaped \[text](db) are not cues.
+||
+`)
+		caption := g.Root.Annotation
+		assert.Equal(t, 0, len(caption.Cues))
+		assert.String(t, "", caption.Text)
+		if !strings.Contains(caption.Markdown(), "`[api](api)`") {
+			t.Fatalf("code span was rewritten: %q", caption.Markdown())
+		}
+		if !strings.Contains(caption.Markdown(), "![alt](api)") {
+			t.Fatalf("image syntax was rewritten: %q", caption.Markdown())
+		}
+		if !strings.Contains(caption.Markdown(), `\[text](db)`) {
+			t.Fatalf("escaped bracket was rewritten: %q", caption.Markdown())
+		}
+	})
+
+	t.Run("styled link text, angle brackets, code spans, and external links together", func(t *testing.T) {
+		t.Parallel()
+
+		g := compileAnnotated(t, `api; load balancer
+annotation: ||md
+The [**api**](api) sits behind [the balancer](<load balancer>),
+calls `+"[`api`](api)"+` (`+"`[api](api)`"+` is literal),
+ignores ![icon](api) and \[nope](api),
+and links to [the docs](https://d2lang.com).
+||
+`)
+		caption := g.Root.Annotation
+		deepEqual(t, []string{"api", "load balancer"}, caption.Cues)
+		got := caption.Markdown()
+		for _, want := range []string{
+			"The **api** sits behind **the balancer**,",
+			"**`api`**",
+			"`[api](api)` is literal",
+			"![icon](api)",
+			`\[nope](api)`,
+			"[the docs](https://d2lang.com)",
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("resolved caption missing %q:\n%s", want, got)
+			}
+		}
+		if strings.Contains(got, "****") {
+			t.Errorf("already-bold cue was double-wrapped:\n%s", got)
+		}
+	})
+}
+
 func TestAnnotationErrors(t *testing.T) {
 	t.Parallel()
 

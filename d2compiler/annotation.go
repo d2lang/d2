@@ -2,7 +2,6 @@ package d2compiler
 
 import (
 	"encoding/xml"
-	"regexp"
 	"strings"
 
 	"github.com/d2lang/d2/d2ast"
@@ -224,29 +223,26 @@ func (c *compiler) lassoGroup(annotation, shape *d2ir.Field) string {
 // A key with a space in it goes in angle brackets, as Markdown asks of any
 // destination: [the balancer](<load balancer>). Destinations that are not an
 // object on this board stay ordinary links.
-var captionLink = regexp.MustCompile(`\[([^\]\n]+)\]\((?:<([^<>\n]+)>|([^()\s<>]+))\)`)
-
 func resolveCaptionCues(g *d2graph.Graph, markdown string) (text string, cues []string) {
 	seen := make(map[string]struct{})
-	text = captionLink.ReplaceAllStringFunc(markdown, func(link string) string {
-		parts := captionLink.FindStringSubmatch(link)
-		key, err := d2parser.ParseKey(parts[2] + parts[3])
+	rewritten, changed := textmeasure.EmphasizeMarkdownLinks(markdown, func(destination string) bool {
+		key, err := d2parser.ParseKey(destination)
 		if err != nil {
-			return link
+			return false
 		}
 		obj, ok := g.Root.HasChild(d2graph.Key(key))
 		if !ok {
-			return link
+			return false
 		}
 		id := obj.AbsID()
 		if _, dup := seen[id]; !dup {
 			seen[id] = struct{}{}
 			cues = append(cues, id)
 		}
-		return "**" + parts[1] + "**"
+		return true
 	})
-	if len(cues) == 0 {
+	if !changed {
 		return "", nil
 	}
-	return text, cues
+	return rewritten, cues
 }
