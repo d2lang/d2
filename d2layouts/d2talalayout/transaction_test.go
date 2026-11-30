@@ -13,8 +13,8 @@ import (
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2sequence"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 

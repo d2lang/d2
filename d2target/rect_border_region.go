@@ -6,9 +6,9 @@ import (
 	"math"
 	"slices"
 
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/svg"
-	"github.com/d2lang/d2/lib/xsort"
 )
 
 // Each side contributes two sweep events along one horizontal or vertical line.

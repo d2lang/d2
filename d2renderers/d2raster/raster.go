@@ -20,7 +20,7 @@ import (
 
 	"github.com/d2lang/d2/d2renderers/d2raster/internal/scanline"
 	"github.com/d2lang/d2/d2renderers/d2scene"
-	"github.com/d2lang/d2/d2renderers/internal/fontface"
+	"github.com/d2lang/d2/internal/d2renderers/fontface"
 )
 
 // FrameOptions defines the pixel mapping and hard resource ceilings for one

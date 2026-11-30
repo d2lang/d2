@@ -5,7 +5,7 @@ package main
 import (
 	"syscall/js"
 
-	"github.com/d2lang/d2/d2js/d2wasm"
+	"github.com/d2lang/d2/d2js/internal/d2wasm"
 )
 
 // register exports the D2 API on the JavaScript global object and tells the

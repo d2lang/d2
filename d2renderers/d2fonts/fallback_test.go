@@ -13,7 +13,7 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/d2lang/d2/d2renderers/internal/fontface"
+	"github.com/d2lang/d2/internal/d2renderers/fontface"
 )
 
 func TestSystemFallbackResolverUsesBoundedOwnedFontBytes(t *testing.T) {

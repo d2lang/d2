@@ -10,9 +10,9 @@ import (
 	"sync"
 
 	"github.com/d2lang/d2/internal/bundledfont"
-	"github.com/d2lang/d2/lib/font"
+	"github.com/d2lang/d2/internal/font"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/syncmap"
-	"github.com/d2lang/d2/lib/xsort"
 )
 
 type FontFamily string

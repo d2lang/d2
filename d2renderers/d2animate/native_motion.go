@@ -13,10 +13,10 @@ import (
 
 	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2renderers/d2svg"
-	"github.com/d2lang/d2/d2renderers/d2svgimport"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/animation"
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/animation"
+	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2renderers/d2svgimport"
 	"github.com/d2lang/d2/lib/svg"
 )
 

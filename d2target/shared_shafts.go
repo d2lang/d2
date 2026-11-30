@@ -5,9 +5,9 @@ import (
 	"math/big"
 	"slices"
 
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/xsort"
 )
 
 // SharedShaftGroups finds overlapping connections within each run of compatible

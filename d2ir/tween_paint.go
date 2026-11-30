@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	d2color "github.com/d2lang/d2/lib/color"
+	d2color "github.com/d2lang/d2/internal/color"
 )
 
 func newTweenPaint(start, end string, inherited bool) (tweenValue, bool) {

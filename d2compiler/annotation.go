@@ -9,7 +9,7 @@ import (
 	"github.com/d2lang/d2/d2ir"
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/color"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 

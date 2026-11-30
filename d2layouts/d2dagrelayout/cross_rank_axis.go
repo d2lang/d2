@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"math"
 
-	"github.com/d2lang/d2/lib/xsort"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 // axisOrder keeps the objects of g.Objects sorted by their coordinate along

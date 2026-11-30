@@ -4,7 +4,7 @@ import (
 	"cmp"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
-	"github.com/d2lang/d2/lib/xsort"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 // CommonUncleSiblings finds siblings that connect to the same node at their

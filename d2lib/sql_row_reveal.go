@@ -5,7 +5,7 @@ import (
 	"reflect"
 
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/animation"
+	"github.com/d2lang/d2/internal/animation"
 )
 
 // Add or remove trailing rows beneath a stationary table.

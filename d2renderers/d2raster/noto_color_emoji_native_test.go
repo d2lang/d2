@@ -15,7 +15,7 @@ import (
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2scene"
-	"github.com/d2lang/d2/d2renderers/internal/fontface"
+	"github.com/d2lang/d2/internal/d2renderers/fontface"
 )
 
 func TestNotoColorEmojiCOLRv1RendersPaletteAndDeterministically(t *testing.T) {

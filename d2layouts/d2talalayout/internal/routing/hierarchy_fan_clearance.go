@@ -7,9 +7,9 @@ import (
 	"slices"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/shape"
-	"github.com/d2lang/d2/lib/xsort"
 )
 
 // A default 2px-stroke D2 triangle is 10 by 12px. Reserve a 16px square

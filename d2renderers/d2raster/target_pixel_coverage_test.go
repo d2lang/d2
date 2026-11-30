@@ -19,12 +19,12 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2raster"
 	"github.com/d2lang/d2/d2renderers/d2scene"
-	"github.com/d2lang/d2/d2renderers/d2scenebuild"
-	"github.com/d2lang/d2/d2renderers/d2svgimport"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2renderers/d2scenebuild"
+	"github.com/d2lang/d2/internal/d2renderers/d2svgimport"
+	"github.com/d2lang/d2/internal/imageasset"
 	"github.com/d2lang/d2/internal/testutil/imagediff"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/imageasset"
 )
 
 const updateTargetPixelGoldens = "D2_UPDATE_TARGET_PIXEL_GOLDENS"

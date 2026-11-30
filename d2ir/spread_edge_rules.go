@@ -2,7 +2,7 @@ package d2ir
 
 import (
 	"github.com/d2lang/d2/d2ast"
-	"github.com/d2lang/d2/lib/xsort"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 // A copied board must bind any captured glob to its own scope, even when

@@ -10,7 +10,7 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
-	"github.com/d2lang/d2/lib/xsort"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 // MarkdownStrikeChanged reports whether only the struck ranges of a Markdown

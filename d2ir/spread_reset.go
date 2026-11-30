@@ -3,7 +3,7 @@ package d2ir
 import (
 	"slices"
 
-	"github.com/d2lang/d2/lib/xsort"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 // An unresolved later spread can reopen the map before an indexed access.

@@ -5,7 +5,7 @@ import (
 	"slices"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
-	"github.com/d2lang/d2/lib/xsort"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 // Larger panels use alternating barycenter sweeps. Sorting only siblings
