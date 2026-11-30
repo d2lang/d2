@@ -711,7 +711,9 @@ type Field struct {
 	spreadDeletions *spreadDeletion
 	declaration     fieldOrder
 	compositeOrder  fieldOrder // Occurrence that supplied the map or array.
-	mapReset        fieldOrder // Last array replacement, even when the map was subsequently reopened.
+	mapReset        fieldOrder // Last array or shape-type reset, even when the map was subsequently reopened.
+	shapeStart      fieldOrder // First occurrence establishing the current shape type.
+	shapeChanges    []shapeChange
 	// *Map.
 	parent        Node
 	importAST     d2ast.Node
@@ -751,6 +753,17 @@ func (f *Field) Copy(newParent Node) Node {
 	f.References = append([]*FieldReference(nil), f.References...)
 	if f.Primary_ != nil {
 		f.Primary_ = f.Primary_.Copy(f).(*Scalar)
+	}
+	if len(f.shapeChanges) != 0 {
+		changes := make([]shapeChange, len(f.shapeChanges))
+		for i, ch := range f.shapeChanges {
+			changes[i] = shapeChange{
+				prev:  ch.prev.Copy(f).(*Scalar),
+				next:  ch.next.Copy(f).(*Scalar),
+				order: ch.order,
+			}
+		}
+		f.shapeChanges = changes
 	}
 	if old.Map() != nil && old.Map().Parent() != old {
 		f.Composite = old.copyAliasMap(f)

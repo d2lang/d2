@@ -23,6 +23,7 @@ func isCaptionFill(f *Field) bool {
 }
 
 func (c *compiler) setFieldPrimary(f *Field, value d2ast.Scalar) {
+	old := f.Primary_
 	order := c.assignmentOrder()
 	f.Primary_ = &Scalar{parent: f, Value: value, order: order}
 	if _, null := value.(*d2ast.Null); null && IsVar(ParentMap(f)) {
@@ -30,6 +31,17 @@ func (c *compiler) setFieldPrimary(f *Field, value d2ast.Scalar) {
 		// vars remains a value so it can shadow a variable from an outer scope.
 		c.hasTemplateNull = true
 		f.templateNull = &order
+	} else if isShapeOptionField(f) {
+		if old == nil {
+			f.shapeStart = order
+		} else if same, known := sameShapeScalar(old.Value, value); known {
+			if !same && !order.before(old.order) {
+				f.shapeStart = order
+				f.resetShapeOptionsBefore(order)
+			}
+		} else {
+			f.recordShapeChange(old, f.Primary_, order)
+		}
 	}
 }
 

@@ -735,12 +735,25 @@ func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptio
 	}
 	shape := m.GetField(d2ast.FlatUnquotedString("shape"))
 	if shape != nil {
+		prevShape := obj.Shape.Value
 		switch {
 		case shape.Composite == nil:
 			c.compileField(obj, shape)
+			if prevShape != "" && obj.Shape.Value != prevShape {
+				*shapeOptions = nil
+			}
 		case shape.Map() != nil:
 			if shape.Primary() != nil {
-				c.compileShape(&obj.Attributes, shape)
+				if !c.compileShape(&obj.Attributes, shape) {
+					break
+				}
+				if prevShape != "" && obj.Shape.Value != prevShape {
+					*shapeOptions = nil
+					if filtered := shape.ShapeOptionsAfterPrimary(); filtered != nil {
+						*shapeOptions = append(*shapeOptions, filtered)
+					}
+					break
+				}
 			}
 			*shapeOptions = append(*shapeOptions, shape)
 		default:
@@ -1088,7 +1101,7 @@ func (c *compiler) compileFrameLabelStyle(obj *d2graph.Object, style *d2ir.Field
 	obj.LabelFill = labelStyle.Fill
 }
 
-func (c *compiler) compileShape(attrs *d2graph.Attributes, f *d2ir.Field) {
+func (c *compiler) compileShape(attrs *d2graph.Attributes, f *d2ir.Field) bool {
 	scalar := f.Primary().Value
 	shapeVal := strings.ToLower(scalar.ScalarString())
 	if shapeVal == d2target.ShapeSequenceDiagram {
@@ -1097,7 +1110,7 @@ func (c *compiler) compileShape(attrs *d2graph.Attributes, f *d2ir.Field) {
 	_, isArrowhead := d2target.Arrowheads[shapeVal]
 	if !d2target.IsShape(shapeVal) && !isArrowhead {
 		c.errorf(scalar, "unknown shape %q", scalar.ScalarString())
-		return
+		return false
 	}
 	attrs.Shape.Value = shapeVal
 	if shapeVal == d2target.ShapeCode {
@@ -1105,6 +1118,7 @@ func (c *compiler) compileShape(attrs *d2graph.Attributes, f *d2ir.Field) {
 		attrs.Language = d2target.ShapeText
 	}
 	attrs.Shape.MapKey = f.LastPrimaryKey()
+	return true
 }
 
 func (c *compiler) compileNear(attrs *d2graph.Attributes, keyword string, f *d2ir.Field) {

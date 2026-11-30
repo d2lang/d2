@@ -112,6 +112,14 @@ func (f *Field) retainAfter(site fieldOrder) bool {
 			f.Primary_ = nil
 		}
 	}
+	if f.shapeStart.sequence != 0 && !site.before(f.shapeStart) {
+		f.shapeStart = fieldOrder{}
+	}
+	if len(f.shapeChanges) != 0 {
+		f.shapeChanges = slices.DeleteFunc(f.shapeChanges, func(ch shapeChange) bool {
+			return !site.before(ch.order)
+		})
+	}
 	if f.Composite != nil {
 		remember(f.compositeOrder)
 		if m := f.Map(); m != nil && m.Parent() == f {

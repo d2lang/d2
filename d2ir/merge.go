@@ -212,39 +212,118 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 	if site != nil && site.before(bf.declaration) {
 		bf.declaration = of.declaration.within(&site.fieldOrder)
 	}
+	oldPrimary := bf.Primary_
+	shapeField := isShapeOptionField(bf)
+	if shapeField && len(of.shapeChanges) != 0 {
+		for _, ch := range of.shapeChanges {
+			bf.recordShapeChange(ch.prev, ch.next, site.place(ch.order))
+		}
+	}
 	applyPrimary := of.Primary_ != nil && (bf.Primary_ == nil || site.allows(bf.Primary_.order))
 	if applyPrimary {
 		bf.Primary_ = of.Primary_.Copy(bf).(*Scalar)
 		bf.Primary_.order = site.place(bf.Primary_.order)
 	}
 
-	if of.Map() != nil && site != nil && site.compiler != nil {
-		site.compiler.noteMapOpening(bf, site.fieldOrder)
+	skipComposite := false
+	if shapeField {
+		if of.Primary_ != nil {
+			ofStart := site.place(of.shapeStartOrder())
+			ofReset := of.mapReset.sequence != 0
+			if applyPrimary {
+				if oldPrimary == nil {
+					bf.shapeStart = ofStart
+					if ofReset {
+						if site == nil {
+							bf.clearShapeOptions()
+							if bf.mapReset.before(of.mapReset) {
+								bf.mapReset = of.mapReset
+							}
+						} else {
+							bf.resetShapeOptionsBefore(site.fieldOrder)
+						}
+					}
+				} else if same, known := sameShapeScalar(oldPrimary.Value, of.Primary_.Value); known {
+					if !same || ofReset {
+						bf.shapeStart = ofStart
+						if site == nil {
+							bf.clearShapeOptions()
+							if ofReset && bf.mapReset.before(of.mapReset) {
+								bf.mapReset = of.mapReset
+							}
+						} else {
+							bf.resetShapeOptionsBefore(site.fieldOrder)
+						}
+					} else if (bf.shapeStart.sequence == 0 || ofStart.before(bf.shapeStart)) && !ofStart.before(bf.mapReset) {
+						bf.shapeStart = ofStart
+					}
+				} else {
+					if ofReset {
+						if site == nil {
+							bf.clearShapeOptions()
+							if bf.mapReset.before(of.mapReset) {
+								bf.mapReset = of.mapReset
+							}
+						} else {
+							bf.resetShapeOptionsBefore(site.fieldOrder)
+						}
+					}
+					cutoff := bf.Primary_.order
+					if site != nil {
+						cutoff = site.fieldOrder
+					}
+					bf.recordShapeChange(oldPrimary, bf.Primary_, cutoff)
+				}
+			} else if oldPrimary != nil {
+				if same, known := sameShapeScalar(of.Primary_.Value, oldPrimary.Value); known {
+					if !same {
+						skipComposite = true
+						bf.resetShapeOptionsBefore(bf.shapeStartOrder())
+					} else if ofReset && site.allows(bf.mapReset) {
+						bf.shapeStart = ofStart
+						bf.resetShapeOptionsBefore(site.fieldOrder)
+					} else if (bf.shapeStart.sequence == 0 || ofStart.before(bf.shapeStart)) && site.allows(bf.mapReset) {
+						bf.shapeStart = ofStart
+					}
+				} else {
+					bf.recordShapeChange(of.Primary_, oldPrimary, bf.shapeStartOrder())
+				}
+			}
+		}
+		if site != nil && !site.allows(bf.mapReset) {
+			skipComposite = true
+		}
 	}
-	_, array := of.Composite.(*Array)
-	if of.Composite != nil && !(array && site.applyArrayReset(bf)) {
-		if bf.Map() != nil && of.Map() != nil {
-			if site.allows(bf.mapReset) {
-				mergeMap(bf.Map(), of.Map(), indexed, site, site.insertionIndex(bf.Map()))
-			}
-			if site.allows(bf.compositeOrder) {
+
+	if !skipComposite {
+		if of.Map() != nil && site != nil && site.compiler != nil {
+			site.compiler.noteMapOpening(bf, site.fieldOrder)
+		}
+		_, array := of.Composite.(*Array)
+		if of.Composite != nil && !(array && site.applyArrayReset(bf)) {
+			if bf.Map() != nil && of.Map() != nil {
+				if site.allows(bf.mapReset) {
+					mergeMap(bf.Map(), of.Map(), indexed, site, site.insertionIndex(bf.Map()))
+				}
+				if site.allows(bf.compositeOrder) {
+					bf.compositeOrder = site.place(of.compositeOrder)
+				}
+			} else if site.allows(bf.compositeOrder) {
+				beforeFields, beforeEdges := structureCounts(bf.Map())
+				if of.Map() != nil && of.Map().Parent() != of {
+					bf.setComposite(of.copyAliasMap(bf))
+				} else {
+					bf.setComposite(of.Composite.Copy(bf).(Composite))
+				}
 				bf.compositeOrder = site.place(of.compositeOrder)
+				if _, ok := bf.Composite.(*Array); ok {
+					bf.mapReset = bf.compositeOrder
+				}
+				if site != nil {
+					bf.Map().nestDeclarationOrder(&site.fieldOrder)
+				}
+				markStructureCountDelta(ParentMap(bf), beforeFields, beforeEdges, bf.Map())
 			}
-		} else if site.allows(bf.compositeOrder) {
-			beforeFields, beforeEdges := structureCounts(bf.Map())
-			if of.Map() != nil && of.Map().Parent() != of {
-				bf.setComposite(of.copyAliasMap(bf))
-			} else {
-				bf.setComposite(of.Composite.Copy(bf).(Composite))
-			}
-			bf.compositeOrder = site.place(of.compositeOrder)
-			if _, ok := bf.Composite.(*Array); ok {
-				bf.mapReset = bf.compositeOrder
-			}
-			if site != nil {
-				bf.Map().nestDeclarationOrder(&site.fieldOrder)
-			}
-			markStructureCountDelta(ParentMap(bf), beforeFields, beforeEdges, bf.Map())
 		}
 	}
 
@@ -311,6 +390,38 @@ func OverlaySequenceActor(dst *Map, field *Field) {
 	primary := old.Primary_
 	oldRefCount := len(old.References)
 	keepPrimary := field.Primary_ != nil && primary != nil && field.Primary_.order.before(primary.order)
+	if isShapeOptionField(old) {
+		if primary != nil && field.Primary_ != nil {
+			if same, known := sameShapeScalar(primary.Value, field.Primary_.Value); known && !same {
+				if keepPrimary {
+					cutoff := old.shapeStartOrder()
+					if cutoff.before(field.Primary_.order) {
+						cutoff = field.Primary_.order
+					}
+					if old.shapeStart.before(field.Primary_.order) {
+						old.shapeStart = primary.order
+					}
+					old.resetShapeOptionsBefore(cutoff)
+					old.References = slices.Concat(field.References, old.References)
+					return
+				}
+				old.resetShapeOptionsBefore(field.shapeStartOrder())
+				old.Primary_ = field.Primary_.Copy(old).(*Scalar)
+				old.shapeStart = field.shapeStartOrder()
+			}
+		}
+		if field.mapReset.sequence != 0 {
+			old.resetShapeOptionsBefore(field.mapReset)
+			if old.shapeStart.before(field.mapReset) {
+				old.shapeStart = field.mapReset
+			}
+		}
+		if old.mapReset.sequence != 0 && field.Map() != nil {
+			filtered := field.Copy(field.Parent()).(*Field)
+			filtered.resetShapeOptionsBefore(old.mapReset)
+			field = filtered
+		}
+	}
 	if old.Map() != nil && field.Map() != nil {
 		for _, child := range field.Map().Fields {
 			OverlaySequenceActor(old.Map(), child)
@@ -326,6 +437,11 @@ func OverlaySequenceActor(dst *Map, field *Field) {
 		scalarOnly := *field
 		scalarOnly.Composite = nil
 		field = &scalarOnly
+	}
+	if isShapeOptionField(old) && field.mapReset.sequence != 0 {
+		noReset := *field
+		noReset.mapReset = fieldOrder{}
+		field = &noReset
 	}
 	overlayField(old, field, false)
 	if keepPrimary {
