@@ -183,8 +183,8 @@ func (c *compiler) validateAnnotations(g *d2graph.Graph) {
 		switch annotation.Shape.Value {
 		case "trace", "cross", "arrow":
 		case "highlight":
-			if edge.Label.Value == "" {
-				c.errorf(annotation.Shape.MapKey, `annotation shape "highlight" runs over a label, and this connection has none; use trace to mark its route`)
+			if !c.hasPendingLinkLabel(edge) {
+				c.validateEdgeHighlight(edge)
 			}
 		default:
 			c.errorf(annotation.Shape.MapKey, `annotation shape %q marks a shape; on a connection use trace, cross, highlight or arrow`, annotation.Shape.Value)
@@ -202,6 +202,13 @@ func (c *compiler) validateAnnotations(g *d2graph.Graph) {
 		c.errorf(caption.Position.MapKey, "a board's annotation is its caption and is always placed below the diagram")
 	}
 	caption.Text, caption.Cues = resolveCaptionCues(g, caption.Label.Value)
+}
+
+func (c *compiler) validateEdgeHighlight(edge *d2graph.Edge) {
+	annotation := edge.Annotation
+	if annotation != nil && annotation.Shape != nil && annotation.Shape.Value == "highlight" && edge.Label.Value == "" {
+		c.errorf(annotation.Shape.MapKey, `annotation shape "highlight" runs over a label, and this connection has none; use trace to mark its route`)
+	}
 }
 
 // lassoGroup names what gave a shape its lasso when that was a class or a

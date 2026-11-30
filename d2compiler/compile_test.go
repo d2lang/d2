@@ -367,6 +367,12 @@ func TestEdgeLinkBecomesLabel(t *testing.T) {
 			link:      "https://empty.example",
 			wantLabel: "",
 		},
+		{
+			name:      "explicit_empty_primary_label",
+			script:    `x -> y: "" {link: https://empty.example}`,
+			link:      "https://empty.example",
+			wantLabel: "",
+		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -383,6 +389,244 @@ func TestEdgeLinkBecomesLabel(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestEdgeLinkLabelMatchesValidatedBoardLinks(t *testing.T) {
+	t.Parallel()
+
+	type edgeExpect struct {
+		wantLink  string // empty means nil link
+		wantLabel string
+	}
+	checkEdges := func(t *testing.T, board string, edges []*d2graph.Edge, want []edgeExpect) {
+		t.Helper()
+		if len(edges) != len(want) {
+			t.Fatalf("%s: edges = %d, want %d", board, len(edges), len(want))
+		}
+		for i, exp := range want {
+			gotLink := ""
+			if edges[i].Link != nil {
+				gotLink = edges[i].Link.Value
+			}
+			if exp.wantLink == "" && edges[i].Link != nil {
+				t.Errorf("%s edge[%d]: link = %q, want nil", board, i, gotLink)
+			} else if exp.wantLink != "" && (edges[i].Link == nil || gotLink != exp.wantLink) {
+				t.Errorf("%s edge[%d]: link = %v, want %q", board, i, edges[i].Link, exp.wantLink)
+			}
+			if edges[i].Label.Value != exp.wantLabel {
+				t.Errorf("%s edge[%d]: label = %q, want %q", board, i, edges[i].Label.Value, exp.wantLabel)
+			}
+		}
+	}
+
+	t.Run("repros_and_explicit_labels", func(t *testing.T) {
+		t.Parallel()
+		src := `
+classes: {
+  blank: { label: "" }
+  broken: { link: steps.missing }
+}
+a -> b: { link: steps.missing }
+c -> d: { link: "layers.html?v=1" }
+e -> f: { link: layers.docs/page.html }
+g -> h: { link: root }
+i -> j: { link: layers.target }
+k -> l: { link: https://example.com }
+m -> n: "" { link: "layers.html?v=1" }
+o -> p: "" { link: layers.target }
+q -> r: { label: ""; link: layers.target }
+s -> t: { class: blank; link: "layers.html?v=1" }
+u -> v: { class: broken }
+w -> x: "Go" { link: steps.missing }
+y -> z: "root.steps.missing" { link: steps.missing }
+aa -> ab: "root.layers.html?v=1" { link: "layers.html?v=1" }
+layers: {
+  target: { z }
+  self: {
+    e -> f: { link: root.layers.self }
+    g -> h: "root.layers.self" { link: root.layers.self }
+    i -> j: { link: root }
+  }
+}
+`
+		g, _, err := d2compiler.Compile("repros.d2", strings.NewReader(src), nil)
+		assert.Success(t, err)
+		checkEdges(t, "root", g.Edges, []edgeExpect{
+			{wantLink: "", wantLabel: ""},
+			{wantLink: "layers.html?v=1", wantLabel: "layers.html?v=1"},
+			{wantLink: "layers.docs/page.html", wantLabel: "layers.docs/page.html"},
+			{wantLink: "", wantLabel: ""},
+			{wantLink: "root.layers.target", wantLabel: "root.layers.target"},
+			{wantLink: "https://example.com", wantLabel: "https://example.com"},
+			{wantLink: "layers.html?v=1", wantLabel: ""},
+			{wantLink: "root.layers.target", wantLabel: ""},
+			{wantLink: "root.layers.target", wantLabel: ""},
+			{wantLink: "layers.html?v=1", wantLabel: ""},
+			{wantLink: "", wantLabel: ""},
+			{wantLink: "", wantLabel: "Go"},
+			{wantLink: "", wantLabel: "root.steps.missing"},
+			{wantLink: "layers.html?v=1", wantLabel: "root.layers.html?v=1"},
+		})
+		self := g.GetBoard("self")
+		if self == nil {
+			t.Fatal("missing layers.self")
+		}
+		checkEdges(t, "layers.self", self.Edges, []edgeExpect{
+			{wantLink: "", wantLabel: ""},
+			{wantLink: "", wantLabel: "root.layers.self"},
+			{wantLink: "root", wantLabel: "root"},
+		})
+	})
+
+	t.Run("nested_boards_and_inheritance", func(t *testing.T) {
+		t.Parallel()
+		src := `
+a -> b: { link: layers.target }
+c -> d: { link: scenarios.self_target }
+layers: {
+  target: { z }
+  outer: {
+    steps: {
+      one: {
+        a -> b: { link: steps.missing }
+        c -> d: { link: "layers.html?v=1" }
+        e -> f: { link: _.steps.one }
+        g -> h: { link: _ }
+      }
+    }
+  }
+}
+scenarios: {
+  self_target: { z }
+  override_missing: { (a -> b)[0].link: steps.missing }
+  override_empty: { (a -> b)[0]: "" }
+  override_custom: { (a -> b)[0]: "Custom" }
+  override_relative: { (a -> b)[0].link: "layers.html?v=1" }
+}
+`
+		g, _, err := d2compiler.Compile("boards.d2", strings.NewReader(src), nil)
+		assert.Success(t, err)
+		checkEdges(t, "root", g.Edges, []edgeExpect{
+			{wantLink: "root.layers.target", wantLabel: "root.layers.target"},
+			{wantLink: "root.scenarios.self_target", wantLabel: "root.scenarios.self_target"},
+		})
+		checkEdges(t, "layers.outer.steps.one", g.GetBoard("outer").GetBoard("one").Edges, []edgeExpect{
+			{wantLink: "", wantLabel: ""},
+			{wantLink: "layers.html?v=1", wantLabel: "layers.html?v=1"},
+			{wantLink: "", wantLabel: ""},
+			{wantLink: "root.layers.outer", wantLabel: "root.layers.outer"},
+		})
+		checkEdges(t, "scenarios.self_target", g.GetBoard("self_target").Edges, []edgeExpect{
+			{wantLink: "root.layers.target", wantLabel: "root.layers.target"},
+			{wantLink: "", wantLabel: ""},
+		})
+		checkEdges(t, "scenarios.override_missing", g.GetBoard("override_missing").Edges, []edgeExpect{
+			{wantLink: "", wantLabel: ""},
+			{wantLink: "root.scenarios.self_target", wantLabel: "root.scenarios.self_target"},
+		})
+		checkEdges(t, "scenarios.override_empty", g.GetBoard("override_empty").Edges, []edgeExpect{
+			{wantLink: "root.layers.target", wantLabel: ""},
+			{wantLink: "root.scenarios.self_target", wantLabel: "root.scenarios.self_target"},
+		})
+		checkEdges(t, "scenarios.override_custom", g.GetBoard("override_custom").Edges, []edgeExpect{
+			{wantLink: "root.layers.target", wantLabel: "Custom"},
+			{wantLink: "root.scenarios.self_target", wantLabel: "root.scenarios.self_target"},
+		})
+		checkEdges(t, "scenarios.override_relative", g.GetBoard("override_relative").Edges, []edgeExpect{
+			{wantLink: "layers.html?v=1", wantLabel: "layers.html?v=1"},
+			{wantLink: "root.scenarios.self_target", wantLabel: "root.scenarios.self_target"},
+		})
+	})
+
+	t.Run("legend_edges", func(t *testing.T) {
+		t.Parallel()
+		src := `
+a -> b
+vars: {
+  d2-legend: {
+    x -> y: { link: https://example.com }
+    p -> q: { link: "layers.html?v=1" }
+    m -> n: { link: steps.missing }
+  }
+}
+`
+		g, _, err := d2compiler.Compile("legend.d2", strings.NewReader(src), nil)
+		assert.Success(t, err)
+		if g.Legend == nil {
+			t.Fatal("missing legend")
+		}
+		checkEdges(t, "legend", g.Legend.Edges, []edgeExpect{
+			{wantLink: "https://example.com", wantLabel: "https://example.com"},
+			{wantLink: "layers.html?v=1", wantLabel: "layers.html?v=1"},
+			{wantLink: "", wantLabel: ""},
+		})
+	})
+
+	t.Run("label_dependent_validations_follow_resolved_links", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name    string
+			script  string
+			wantErr string
+		}{
+			{
+				name:   "highlight_with_external_link",
+				script: `a -> b: { link: https://example.com; annotation.shape: highlight }`,
+			},
+			{
+				name:   "highlight_with_valid_board_link",
+				script: `a -> b: { link: layers.x; annotation.shape: highlight }; layers.x: { c }`,
+			},
+			{
+				name:   "highlight_with_restored_relative_link",
+				script: `a -> b: { link: "layers.html?v=1"; annotation.shape: highlight }`,
+			},
+			{
+				name:    "highlight_with_missing_board_link",
+				script:  `a -> b: { link: steps.missing; annotation.shape: highlight }`,
+				wantErr: `this connection has none; use trace`,
+			},
+			{
+				name:    "highlight_with_self_board_link",
+				script:  `layers.self: { a -> b: { link: root.layers.self; annotation.shape: highlight } }`,
+				wantErr: `this connection has none; use trace`,
+			},
+			{
+				name:    "highlight_with_explicit_empty_label_and_link",
+				script:  `a -> b: "" { link: https://example.com; annotation.shape: highlight }`,
+				wantErr: `this connection has none; use trace`,
+			},
+			{
+				name:   "icon_near_with_external_link",
+				script: `a -> b: { link: https://example.com; icon.shape: circle; icon.near: top-left }`,
+			},
+			{
+				name:   "icon_near_with_restored_relative_link",
+				script: `a -> b: { link: "layers.html?v=1"; icon.shape: circle; icon.near: top-left }`,
+			},
+			{
+				name:    "icon_near_with_missing_board_link",
+				script:  `a -> b: { link: steps.missing; icon.shape: circle; icon.near: top-left }`,
+				wantErr: `connection icon.near`,
+			},
+			{
+				name:    "icon_near_with_self_board_link",
+				script:  `layers.self: { a -> b: { link: root.layers.self; icon.shape: circle; icon.near: top-left } }`,
+				wantErr: `connection icon.near`,
+			},
+		} {
+			tc := tc
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				_, _, err := d2compiler.Compile("validation.d2", strings.NewReader(tc.script), nil)
+				if tc.wantErr == "" {
+					assert.Success(t, err)
+				} else if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err = %v, want error containing %q", err, tc.wantErr)
+				}
+			})
+		}
+	})
 }
 
 func TestCompileRejectsDangerousOrdinaryLinks(t *testing.T) {
@@ -458,8 +702,8 @@ steps: {one: {}; two: {prev.link: _.steps.one; wrong.link: _.one}}`
 	if !ok || real.Link == nil || !strings.HasPrefix(real.Link.Value, "root.layers.") {
 		t.Fatal("quoted board name was treated as a relative URL")
 	}
-	if g.Edges[0].Link != nil || len(warnings) != 3 {
-		t.Fatalf("warnings = %v, want one per unresolved source link", warnings)
+	if g.Edges[0].Link != nil || g.Edges[0].Label.Value != "" || len(warnings) != 3 {
+		t.Fatalf("edge link/label = %v/%q, warnings = %v, want nil/\"\" and one per unresolved source link", g.Edges[0].Link, g.Edges[0].Label.Value, warnings)
 	}
 }
 

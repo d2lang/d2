@@ -213,6 +213,12 @@ func (c *compiler) compileIR(ast *d2ast.Map, m *d2ir.Map) (*d2graph.Graph, error
 		return nil, c.err
 	}
 	c.validateBoardLinks(g, g, "")
+	if c.stopped() {
+		return nil, c.fatalErr
+	}
+	if len(c.err.Errors) > 0 {
+		return nil, c.err
+	}
 	if c.authored != nil {
 		c.indexUsedSettings()
 		for graph, board := range c.warningBoards {
@@ -1493,9 +1499,6 @@ func (c *compiler) compileEdge(obj *d2graph.Object, e *d2ir.Edge) {
 	if e.Map() != nil {
 		c.compileEdgeMap(edge, e.Map())
 	}
-	if edge.Link != nil && edge.Label.Value == "" && edge.Label.MapKey == nil {
-		edge.Label.Value = edge.Link.Value
-	}
 
 	edge.Label.MapKey = e.LastPrimaryKey()
 	if e.SequenceKey != nil {
@@ -1981,19 +1984,35 @@ func (c *compiler) validatePositionsCompatibility(g *d2graph.Graph) {
 	}
 }
 
+func (c *compiler) hasPendingLinkLabel(edge *d2graph.Edge) bool {
+	return edge.Link != nil && edge.Label.Value == "" && !c.hasExplicitLabel(&edge.Attributes)
+}
+
+func (c *compiler) defaultEdgeLinkLabel(edge *d2graph.Edge) {
+	if c.hasPendingLinkLabel(edge) {
+		edge.Label.Value = edge.Link.Value
+	}
+}
+
+func (c *compiler) validateEdgeIconPosition(edge *d2graph.Edge) {
+	// A static icon without a caption is positioned on the connection itself.
+	// A caption supplies its own icon position, and moving icons follow the route.
+	if pos := edge.IconPosition; pos != nil && edge.Label.Value == "" && !d2ast.LabelPositionsMapping[pos.Value].IsEdgePosition() {
+		var icon d2target.Connection
+		edge.ExportIcon(&icon)
+		if icon.HasStaticIcon() {
+			c.errorf(pos.MapKey, "connection icon.near must be a position on the connection, such as center-center or outside-top-center")
+		}
+	}
+}
+
 func (c *compiler) validateEdges(g *d2graph.Graph) {
 	for _, edge := range g.Edges {
 		if c.stopped() {
 			return
 		}
-		// A static icon without a caption is positioned on the connection itself.
-		// A caption supplies its own icon position, and moving icons follow the route.
-		if pos := edge.IconPosition; pos != nil && edge.Label.Value == "" && !d2ast.LabelPositionsMapping[pos.Value].IsEdgePosition() {
-			var icon d2target.Connection
-			edge.ExportIcon(&icon)
-			if icon.HasStaticIcon() {
-				c.errorf(pos.MapKey, "connection icon.near must be a position on the connection, such as center-center or outside-top-center")
-			}
+		if !c.hasPendingLinkLabel(edge) {
+			c.validateEdgeIconPosition(edge)
 		}
 		// edges from a grid to something outside is ok
 		//   grid -> outside : ok
@@ -2066,6 +2085,24 @@ func (c *compiler) validateBoardLinks(g, owner *d2graph.Graph, boardKind string)
 			return
 		}
 		edge.Link = c.resolveBoardLink(owner, boardKind, edge.Link, true)
+		c.defaultEdgeLinkLabel(edge)
+		c.validateEdgeIconPosition(edge)
+		c.validateEdgeHighlight(edge)
+	}
+	if g.Legend != nil {
+		for _, obj := range g.Legend.Objects {
+			if c.stopped() {
+				return
+			}
+			obj.Link = c.resolveBoardLink(owner, boardKind, obj.Link, false)
+		}
+		for _, edge := range g.Legend.Edges {
+			if c.stopped() {
+				return
+			}
+			edge.Link = c.resolveBoardLink(owner, boardKind, edge.Link, true)
+			c.defaultEdgeLinkLabel(edge)
+		}
 	}
 	if c.boardRoot != nil {
 		c.warnConnectionDeclarations(g, c.boardRoot)
