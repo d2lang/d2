@@ -14,6 +14,7 @@ type motionSpan struct {
 	first, startMS     int
 	suffix             string
 	accepted, animated map[string]bool
+	noCanonical        bool
 }
 
 type stepArtwork struct {

@@ -526,6 +526,17 @@ func nativeMotionSpan(frames []Frame, svgs [][]byte, hash string, total int, spa
 	if len(frames) < 2 || len(frames) != len(svgs) || !d2svg.UsesDefaultStylesheet() || !slices.ContainsFunc(frames, func(f Frame) bool { return f.TweenSample }) {
 		return
 	}
+	origSVGs, origParsed := svgs, parsed
+	canonicalized := false
+	if span.suffix == "" && !span.noCanonical {
+		if pooled, ok := canonicalizeFrameResources(svgs, hash); ok {
+			svgs = pooled
+			canonicalized = true
+			// Pooled frames have different byte offsets than origSVGs; do not
+			// mix them into a parsed cache shared with partialMotion.
+			parsed = make([]parsedMotionFrame, len(frames))
+		}
+	}
 	if parsed == nil {
 		parsed = make([]parsedMotionFrame, len(frames))
 	}
@@ -717,7 +728,44 @@ func nativeMotionSpan(frames []Frame, svgs [][]byte, hash string, total int, spa
 	if needsFrameClock && span.suffix == "" {
 		out = compactMotionGaps(out, spans, hash)
 	}
+	if canonicalized && hasDuplicateXMLID(out) {
+		// Fallback chunks repeated a canonicalized native ID that compaction
+		// declined to fold. Retry safely on the original per-frame IDs.
+		retry := span
+		retry.noCanonical = true
+		if retry.accepted != nil {
+			clear(retry.accepted)
+		}
+		if retry.animated != nil {
+			clear(retry.animated)
+		}
+		return nativeMotionSpan(frames, origSVGs, hash, total, retry, origParsed)
+	}
 	return out, css.Bytes(), needsFrameClock
+}
+
+func hasDuplicateXMLID(raw []byte) bool {
+	d := xml.NewDecoder(bytes.NewReader(raw))
+	seen := make(map[string]struct{})
+	for {
+		t, err := d.Token()
+		if err == io.EOF {
+			return false
+		}
+		if err != nil {
+			return true
+		}
+		el, ok := t.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		if id := attrValue(el, "id"); id != "" {
+			if _, exists := seen[id]; exists {
+				return true
+			}
+			seen[id] = struct{}{}
+		}
+	}
 }
 
 // Compact all fallback regions in paint order, so SVG's first-ID lookup and
