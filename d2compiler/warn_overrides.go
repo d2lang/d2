@@ -70,6 +70,11 @@ func styleAssignment(k *d2ast.Key, path *d2ast.KeyPath, inStyle bool) string {
 	if path == nil || len(path.Path) == 0 || k.Primary.Unbox() != nil || k.Value.Null != nil || k.Value.Suspension != nil {
 		return ""
 	}
+	// An unindexed edge key creates a new connection on each declaration, so
+	// adjacent lines configure distinct parallel edges rather than overwriting.
+	if len(k.Edges) > 0 && (k.EdgeIndex == nil || k.EdgeIndex.Int == nil) {
+		return ""
+	}
 	last := len(path.Path) - 1
 	if _, ok := d2ast.StyleKeywords[d2ast.Keyword(path.Path[last].Unbox())]; !ok {
 		return ""
