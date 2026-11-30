@@ -7,10 +7,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/d2lang/d2/internal/d2renderers/borderplan"
+
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
-	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
@@ -285,7 +287,7 @@ func (b *builder) measureLegend(tl, br d2target.Point) (*legendLayout, error) {
 }
 
 func legendFontToFamily(fontFamily string) *d2fonts.FontFamily {
-	family, ok := d2fonts.D2_FONT_TO_FAMILY[fontFamily]
+	family, ok := d2fonts.LookupFamily(fontFamily)
 	if !ok {
 		return nil
 	}
@@ -522,9 +524,9 @@ func (b *builder) buildLegendShapeIcon(index int, targetShape d2target.Shape, x,
 		geometryTarget.Icon = nil
 	}
 	// Each legend icon has its own coordinate system and paint stack.
-	var borders map[string]d2target.ShapeBorderPlan
+	var borders map[string]borderplan.ShapeBorderPlan
 	if !b.options.Sketch && b.opaqueShapeBorder(target) {
-		borders = d2target.SharedShapeBorders([]d2target.Shape{target}, nil, nil)
+		borders = borderplan.SharedShapeBorders([]d2target.Shape{target}, nil, nil)
 	}
 	geometry, err := b.buildShape(geometryTarget, borders[target.ID])
 	if err != nil {

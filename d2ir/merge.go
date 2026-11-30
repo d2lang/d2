@@ -264,22 +264,22 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 	if site != nil && site.before(bf.declaration) {
 		bf.declaration = of.declaration.within(&site.fieldOrder)
 	}
-	oldPrimary := bf.Primary_
+	oldPrimary := bf.primary
 	shapeField := isShapeOptionField(bf)
 	if shapeField && len(of.shapeChanges) != 0 {
 		for _, ch := range of.shapeChanges {
 			bf.recordShapeChange(ch.prev, ch.next, site.place(ch.order))
 		}
 	}
-	applyPrimary := of.Primary_ != nil && (bf.Primary_ == nil || site.allows(bf.Primary_.order))
+	applyPrimary := of.primary != nil && (bf.primary == nil || site.allows(bf.primary.order))
 	if applyPrimary {
-		bf.Primary_ = of.Primary_.Copy(bf).(*Scalar)
-		bf.Primary_.order = site.place(bf.Primary_.order)
+		bf.primary = of.primary.Copy(bf).(*Scalar)
+		bf.primary.order = site.place(bf.primary.order)
 	}
 
 	skipComposite := false
 	if shapeField {
-		if of.Primary_ != nil {
+		if of.primary != nil {
 			ofStart := site.place(of.shapeStartOrder())
 			ofReset := of.mapReset.sequence != 0
 			if applyPrimary {
@@ -295,7 +295,7 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 							bf.resetShapeOptionsBefore(site.fieldOrder)
 						}
 					}
-				} else if same, known := sameShapeScalar(oldPrimary.Value, of.Primary_.Value); known {
+				} else if same, known := sameShapeScalar(oldPrimary.Value, of.primary.Value); known {
 					if !same || ofReset {
 						bf.shapeStart = ofStart
 						if site == nil {
@@ -320,14 +320,14 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 							bf.resetShapeOptionsBefore(site.fieldOrder)
 						}
 					}
-					cutoff := bf.Primary_.order
+					cutoff := bf.primary.order
 					if site != nil {
 						cutoff = site.fieldOrder
 					}
-					bf.recordShapeChange(oldPrimary, bf.Primary_, cutoff)
+					bf.recordShapeChange(oldPrimary, bf.primary, cutoff)
 				}
 			} else if oldPrimary != nil {
-				if same, known := sameShapeScalar(of.Primary_.Value, oldPrimary.Value); known {
+				if same, known := sameShapeScalar(of.primary.Value, oldPrimary.Value); known {
 					if !same {
 						skipComposite = true
 						bf.resetShapeOptionsBefore(bf.shapeStartOrder())
@@ -338,7 +338,7 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 						bf.shapeStart = ofStart
 					}
 				} else {
-					bf.recordShapeChange(of.Primary_, oldPrimary, bf.shapeStartOrder())
+					bf.recordShapeChange(of.primary, oldPrimary, bf.shapeStartOrder())
 				}
 			}
 		}
@@ -388,7 +388,7 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 	if site != nil {
 		refs = fieldRefsWithin(refs, &site.fieldOrder)
 	}
-	if of.Primary_ != nil && !applyPrimary {
+	if of.primary != nil && !applyPrimary {
 		bf.References = insertEarlierRefs(bf.References, refs, site)
 	} else {
 		bf.References = append(bf.References, refs...)
@@ -405,19 +405,19 @@ func OverlayEdge(be, oe *Edge) {
 }
 
 func overlayEdge(be, oe *Edge, indexed bool, site *spreadSite) {
-	applyPrimary := oe.Primary_ != nil && (be.Primary_ == nil || site.allows(be.Primary_.order))
+	applyPrimary := oe.primary != nil && (be.primary == nil || site.allows(be.primary.order))
 	if applyPrimary {
-		be.Primary_ = oe.Primary_.Copy(be).(*Scalar)
-		be.Primary_.order = site.place(be.Primary_.order)
+		be.primary = oe.primary.Copy(be).(*Scalar)
+		be.primary.order = site.place(be.primary.order)
 	}
-	if oe.Map_ != nil {
-		if be.Map_ != nil {
-			mergeMap(be.Map_, oe.Map_, indexed, site, site.insertionIndex(be.Map_))
+	if oe.map_ != nil {
+		if be.map_ != nil {
+			mergeMap(be.map_, oe.map_, indexed, site, site.insertionIndex(be.map_))
 		} else {
 			beforeFields, beforeEdges := structureCounts(be.Map())
-			be.Map_ = oe.Map_.Copy(be).(*Map)
+			be.map_ = oe.map_.Copy(be).(*Map)
 			if site != nil {
-				be.Map_.nestDeclarationOrder(&site.fieldOrder)
+				be.map_.nestDeclarationOrder(&site.fieldOrder)
 			}
 			markStructureCountDelta(ParentMap(be), beforeFields, beforeEdges, be.Map())
 		}
@@ -426,7 +426,7 @@ func overlayEdge(be, oe *Edge, indexed bool, site *spreadSite) {
 	if site != nil {
 		refs = edgeRefsWithin(refs, &site.fieldOrder)
 	}
-	if oe.Primary_ != nil && !applyPrimary {
+	if oe.primary != nil && !applyPrimary {
 		be.References = insertEarlierRefs(be.References, refs, site)
 	} else {
 		be.References = append(be.References, refs...)
@@ -435,8 +435,8 @@ func overlayEdge(be, oe *Edge, indexed bool, site *spreadSite) {
 
 func latestFieldOrder(f *Field) fieldOrder {
 	order := f.declaration
-	if f.Primary_ != nil && order.before(f.Primary_.order) {
-		order = f.Primary_.order
+	if f.primary != nil && order.before(f.primary.order) {
+		order = f.primary.order
 	}
 	if f.Composite != nil && order.before(f.compositeOrder) {
 		order = f.compositeOrder
@@ -458,18 +458,18 @@ func OverlaySequenceActor(dst *Map, field *Field) {
 		dst.appendField(field.Copy(dst).(*Field))
 		return
 	}
-	primary := old.Primary_
+	primary := old.primary
 	oldRefCount := len(old.References)
-	keepPrimary := field.Primary_ != nil && primary != nil && field.Primary_.order.before(primary.order)
+	keepPrimary := field.primary != nil && primary != nil && field.primary.order.before(primary.order)
 	if isShapeOptionField(old) {
-		if primary != nil && field.Primary_ != nil {
-			if same, known := sameShapeScalar(primary.Value, field.Primary_.Value); known && !same {
+		if primary != nil && field.primary != nil {
+			if same, known := sameShapeScalar(primary.Value, field.primary.Value); known && !same {
 				if keepPrimary {
 					cutoff := old.shapeStartOrder()
-					if cutoff.before(field.Primary_.order) {
-						cutoff = field.Primary_.order
+					if cutoff.before(field.primary.order) {
+						cutoff = field.primary.order
 					}
-					if old.shapeStart.before(field.Primary_.order) {
+					if old.shapeStart.before(field.primary.order) {
 						old.shapeStart = primary.order
 					}
 					old.resetShapeOptionsBefore(cutoff)
@@ -477,7 +477,7 @@ func OverlaySequenceActor(dst *Map, field *Field) {
 					return
 				}
 				old.resetShapeOptionsBefore(field.shapeStartOrder())
-				old.Primary_ = field.Primary_.Copy(old).(*Scalar)
+				old.primary = field.primary.Copy(old).(*Scalar)
 				old.shapeStart = field.shapeStartOrder()
 			}
 		}
@@ -542,7 +542,7 @@ func OverlaySequenceActor(dst *Map, field *Field) {
 	}
 	overlayField(old, field, false)
 	if keepPrimary {
-		old.Primary_ = primary
+		old.primary = primary
 		// The graph editor and diagnostics use the last primary reference.
 		// Keep it attached to the winning assignment even though the earlier
 		// frame was merged last.

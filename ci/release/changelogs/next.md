@@ -4,4 +4,10 @@
 
 #### Bugfixes ⛑️
 
+#### Breaking Changes
+
+- **Go public API cleanup ahead of D2 1.0.** Internal CLI, tooling, WASM, layout-plumbing, renderer-plumbing (`d2scene`, `d2scenebuild`, `d2sketch`, `d2svgimport`, `d2image`, `d2latex`, `d2svg/appendix`, `d2ascii/*`), and utility packages (`lib/log`, `lib/svg`, `lib/syncmap`, and 18 other `lib/*` helpers) were moved under `internal/`, and unused `lib/time` was deleted, reducing the public Go surface from 72 to 28 library packages. [#3181](https://github.com/d2lang/d2/pull/3181) · [#3183](https://github.com/d2lang/d2/pull/3183)
+- **Simplified `d2lib.Compile` and renderers.** `d2lib.Compile(ctx, input, compileOpts)` no longer takes `*d2svg.RenderOpts`, automatically initializes a default text ruler, defaults logging to silent (accepting optional `CompileOptions.Logger`), and accepts `CompileOptions.LayoutFunc`. `d2svg.Render` inherits unset options from `diagram.Config` (with `Scale: -1` forcing fit-to-screen). Added top-level `d2ascii.Render(ctx, diagram, opts)` (with `d2ascii.Unicode` / `d2ascii.ASCII`) and diagram-level `d2raster.Render` / `d2raster.RenderPNG`. [#3183](https://github.com/d2lang/d2/pull/3183)
+- **Unified layout options & Go hygiene.** `d2dagrelayout` and `d2elklayout` now expose `Options` and `DefaultOptions()` matching `d2talalayout` (`ConfigurableOpts` and `DefaultOpts` remain as deprecated aliases). `d2fonts` replaces mutable `FontFaces`/`FontEncodings`/`FontFamiliesMu`/`D2_FONT_TO_FAMILY` globals with `LookupFace`, `LookupEncoding`, `LookupFamily`, `SetFontEncoding`, and `RemoveFontFamily`. `d2ir` replaces its trailing-underscore exported fields with unexported fields + `MarshalJSON` (use the existing getter methods). `d2themes` moves internal SVG DOM builders out of the public API and removes deprecated `PatternOverlay`. `d2svg` removes deprecated `MarkdownCSS` and unexports internal assembly helpers. [#3183](https://github.com/d2lang/d2/pull/3183)
+
 <!-- When this release changes D2.js, add a “#### D2.js <npm version>” section here. -->

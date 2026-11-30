@@ -22,11 +22,11 @@ import (
 
 	"github.com/d2lang/brotli"
 
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/internal/netpolicy"
 	"github.com/d2lang/d2/internal/simplelog"
 	"github.com/d2lang/d2/internal/testlog"
 	"github.com/d2lang/d2/lib/localfile"
-	"github.com/d2lang/d2/lib/log"
 	"github.com/d2lang/util-go/go2"
 )
 

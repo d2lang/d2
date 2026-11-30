@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2renderers/d2image"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/d2renderers/d2svgimport"
 	"github.com/d2lang/d2/internal/imageasset"
 	"github.com/d2lang/d2/lib/geo"

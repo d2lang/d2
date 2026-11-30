@@ -3,8 +3,8 @@ package d2target
 import (
 	"math"
 
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/svg"
 )
 
 // A static dash pattern can leave a crossing entirely free of paint.

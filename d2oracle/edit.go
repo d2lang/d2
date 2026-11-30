@@ -1023,9 +1023,9 @@ func editSequenceProperty(board *d2graph.Graph, boardPath []string, baseAST *d2a
 	if field != nil {
 		last := field.LastPrimaryKey()
 		for _, ref := range field.References {
-			ctx := ref.Context_
+			ctx := ref.Context()
 			if !ref.Primary() || ctx.ScopeAST != baseAST || ctx.Key.Range.Path != baseAST.Range.Path ||
-				ref.DueToGlob_ || ctx.ScopeMap == nil || d2ir.IsVar(ctx.ScopeMap) {
+				ref.DueToGlob() || ctx.ScopeMap == nil || d2ir.IsVar(ctx.ScopeMap) {
 				continue
 			}
 			if remove {
@@ -1058,7 +1058,7 @@ func pruneEmptyPropertyMaps(field *d2ir.Field, scope *d2ast.Map, levels int) {
 			return
 		}
 		for _, ref := range field.References {
-			ctx := ref.Context_
+			ctx := ref.Context()
 			if ctx.Key.Value.Map == scope {
 				if ctx.Key.Primary.Unbox() != nil {
 					discardUnusedEditMap(ctx.Key, scope)

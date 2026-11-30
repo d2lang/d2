@@ -428,7 +428,7 @@ func canSelectImportNode(n Node, inArray bool) bool {
 		}
 		return n.Composite == nil || canSelectImport(n.Composite)
 	case *Edge:
-		return n.Map_ == nil || canSelectImport(n.Map_)
+		return n.map_ == nil || canSelectImport(n.map_)
 	case *Array:
 		for _, value := range n.Values {
 			if !canSelectImportNode(value, true) {
@@ -496,8 +496,8 @@ func collectMapCopies(src, dst Node, copies map[*Map]*Map) {
 		}
 	case *Edge:
 		dst := dst.(*Edge)
-		if src.Map_ != nil {
-			collectMapCopies(src.Map_, dst.Map_, copies)
+		if src.map_ != nil {
+			collectMapCopies(src.map_, dst.map_, copies)
 		}
 	case *Array:
 		dst := dst.(*Array)
@@ -524,7 +524,7 @@ func cloneNodeReferences(src, dst Node, cloneContext func(*RefContext) *RefConte
 		for i, ref := range src.References {
 			copy := *ref
 			copy.order = oldRefs[i].order
-			copy.Context_ = cloneContext(ref.Context_)
+			copy.context = cloneContext(ref.context)
 			dst.References[i] = &copy
 		}
 		if src.Composite != nil {
@@ -537,11 +537,11 @@ func cloneNodeReferences(src, dst Node, cloneContext func(*RefContext) *RefConte
 		for i, ref := range src.References {
 			copy := *ref
 			copy.order = oldRefs[i].order
-			copy.Context_ = cloneContext(ref.Context_)
+			copy.context = cloneContext(ref.context)
 			dst.References[i] = &copy
 		}
-		if src.Map_ != nil {
-			cloneNodeReferences(src.Map_, dst.Map_, cloneContext)
+		if src.map_ != nil {
+			cloneNodeReferences(src.map_, dst.map_, cloneContext)
 		}
 	case *Array:
 		dst := dst.(*Array)

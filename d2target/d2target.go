@@ -14,10 +14,10 @@ import (
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
-	"github.com/d2lang/d2/lib/svg"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -786,7 +786,7 @@ func calculateTooltipBounds(targetShape Shape, diagramFontFamily, diagramMonoFon
 		if strings.EqualFold(targetShape.FontFamily, "mono") {
 			fontFamily = monoFontFamily
 		} else if targetShape.FontFamily != "" && !strings.EqualFold(targetShape.FontFamily, "default") {
-			if family, ok := d2fonts.D2_FONT_TO_FAMILY[strings.ToLower(targetShape.FontFamily)]; ok {
+			if family, ok := d2fonts.LookupFamily(targetShape.FontFamily); ok {
 				fontFamily = &family
 			}
 		}
@@ -1605,6 +1605,12 @@ const (
 	DefaultArrowhead Arrowhead = TriangleArrowhead
 )
 
+// IsArrowhead reports whether s (case-insensitive) is a valid arrowhead shape name.
+func IsArrowhead(s string) bool {
+	_, ok := Arrowheads[strings.ToLower(s)]
+	return ok
+}
+
 // valid values for arrowhead.shape
 var Arrowheads = map[string]struct{}{
 	string(NoArrowhead):       {},
@@ -1764,6 +1770,13 @@ const (
 	ShapeSequenceDiagramCheckpoint = "sequence-diagram-checkpoint"
 	ShapeHierarchy                 = "hierarchy"
 )
+
+// AllShapes returns a fresh copy of the canonical D2 shape names.
+func AllShapes() []string {
+	out := make([]string, len(Shapes))
+	copy(out, Shapes)
+	return out
+}
 
 var Shapes = []string{
 	ShapeRectangle,

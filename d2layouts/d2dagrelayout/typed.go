@@ -70,9 +70,9 @@ func dagroInput(g *d2graph.Graph, ix *objectIndex, rootAttrs dagreOpts, resolved
 		if bothWays[i] > 1 {
 			switch g.Root.Direction.Value {
 			case "down", "up", "":
-				width += EDGE_LABEL_GAP
+				width += edgeLabelGap
 			case "left", "right":
-				height += EDGE_LABEL_GAP
+				height += edgeLabelGap
 			}
 		}
 		// Minlen 1, Weight 1 and LabelOffset 10 are the defaults the original

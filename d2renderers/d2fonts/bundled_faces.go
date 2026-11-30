@@ -28,18 +28,18 @@ var bundledFaceSpecs = []bundledFaceSpec{
 
 func registerBundledFontFaces() error {
 	for _, spec := range bundledFaceSpecs {
-		data, ok := FontFaces.Lookup(spec.font)
+		data, ok := fontFaces.Lookup(spec.font)
 		if !ok || len(data) == 0 {
 			return fmt.Errorf("bundled font %s/%s is not loaded", spec.font.Family, spec.font.Style)
 		}
-		// FontFaces is a public, mutable registry. Registration retains only
+		// fontFaces is a package-private mutable registry. Registration retains only
 		// authenticated metadata; the parser registry takes a private copy lazily
 		// if this face is actually used by the raster pipeline.
 		if err := fontface.RegisterBundledFace(data, spec.digest); err != nil {
 			return fmt.Errorf("register bundled font %s/%s: %w", spec.font.Family, spec.font.Style, err)
 		}
 		bundledfont.Register(data)
-		registerFullWoffEncoding(FontEncodings.Get(spec.font))
+		registerFullWoffEncoding(fontEncodings.Get(spec.font))
 	}
 	return nil
 }

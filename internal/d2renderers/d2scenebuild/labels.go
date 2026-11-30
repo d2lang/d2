@@ -6,9 +6,10 @@ import (
 	"math"
 	"strings"
 
-	"github.com/d2lang/d2/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/d2themes"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -43,7 +44,7 @@ func (b *builder) buildConnectionMask(viewBox d2scene.Box) (*d2scene.Mask, error
 		holes = append(holes, b.placeMotionNode(hole, nil, &targetShape))
 	}
 
-	paintVisible := d2themes.PaintVisibleIn(b.theme)
+	paintVisible := svgtheme.PaintVisibleIn(b.theme)
 	for _, connection := range b.diagram.Connections {
 		if err := b.ctx.Err(); err != nil {
 			return nil, err

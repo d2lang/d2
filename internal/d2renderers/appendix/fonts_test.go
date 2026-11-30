@@ -31,7 +31,7 @@ api -> db`
 		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
 			return d2dagrelayout.DefaultLayout, nil
 		},
-	}, opts)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,8 +11,8 @@ import (
 
 	"github.com/d2lang/d2/internal/bundledfont"
 	"github.com/d2lang/d2/internal/font"
+	"github.com/d2lang/d2/internal/syncmap"
 	"github.com/d2lang/d2/internal/xsort"
-	"github.com/d2lang/d2/lib/syncmap"
 )
 
 type FontFamily string
@@ -62,7 +62,7 @@ func registerFullWoffEncoding(uri string) {
 // GetEncodedFull returns the complete embedded face, including its shaping
 // tables, in a compressed WOFF when one is available.
 func (f Font) GetEncodedFull() string {
-	uri := FontEncodings.Get(f)
+	uri := fontEncodings.Get(f)
 	if compressed := fullWoffEncodings[uri]; compressed != nil {
 		return compressed()
 	}
@@ -92,9 +92,9 @@ func (f Font) encodedSubset(corpus string, svg bool) string {
 	xsort.Ordered(chars)
 	uniqueChars := string(chars)
 
-	FontFamiliesMu.Lock()
-	defer FontFamiliesMu.Unlock()
-	face := FontFaces.Get(f)
+	fontFamiliesMu.Lock()
+	defer fontFamiliesMu.Unlock()
+	face := fontFaces.Get(f)
 	// Only bundled fonts are remembered: a caller's font may be registered
 	// afresh for every diagram and must not be kept alive by this cache.
 	cacheable := bundledfont.Is(face)
@@ -202,14 +202,61 @@ var FontFamilies = []FontFamily{
 	HandDrawn,
 }
 
-var FontFamiliesMu sync.Mutex
+var fontFamiliesMu sync.Mutex
 
-var FontEncodings syncmap.SyncMap[Font, string]
-var FontFaces syncmap.SyncMap[Font, []byte]
+var fontEncodings syncmap.SyncMap[Font, string]
+var fontFaces syncmap.SyncMap[Font, []byte]
 
-var D2_FONT_TO_FAMILY = map[string]FontFamily{
+var d2FontToFamily = map[string]FontFamily{
 	"default": SourceSansPro,
 	"mono":    SourceCodePro,
+}
+
+// LookupFace returns the registered font bytes for f (size-agnostic).
+// Callers must treat the returned slice as read-only.
+func LookupFace(f Font) ([]byte, bool) {
+	return fontFaces.Lookup(f)
+}
+
+// LookupEncoding returns the registered stylesheet encoding (data URI or URL)
+// for f (size-agnostic).
+func LookupEncoding(f Font) (string, bool) {
+	return fontEncodings.Lookup(f)
+}
+
+// LookupFamily resolves a D2 font name (such as "default" or "mono") to its
+// built-in FontFamily. Lookup is case-insensitive.
+func LookupFamily(name string) (FontFamily, bool) {
+	family, ok := d2FontToFamily[strings.ToLower(name)]
+	return family, ok
+}
+
+// SetFontEncoding registers or overrides the stylesheet encoding (data URI or
+// URL) for f. Passing an empty uri removes the encoding entry for f.
+func SetFontEncoding(f Font, uri string) {
+	if uri == "" {
+		fontEncodings.Delete(f)
+		return
+	}
+	fontEncodings.Set(f, uri)
+}
+
+// RemoveFontFamily unregisters a previously added custom font family and all of
+// its styles. Built-in font families cannot be removed.
+func RemoveFontFamily(family FontFamily) {
+	if family == SourceSansPro || family == SourceCodePro || family == HandDrawn {
+		return
+	}
+	fontFamiliesMu.Lock()
+	defer fontFamiliesMu.Unlock()
+	for _, style := range FontStyles {
+		f := Font{Family: family, Style: style}
+		fontFaces.Delete(f)
+		fontEncodings.Delete(f)
+	}
+	FontFamilies = slices.DeleteFunc(FontFamilies, func(existing FontFamily) bool {
+		return existing == family
+	})
 }
 
 func encodeFontFace(ttf []byte) (string, error) {
@@ -223,18 +270,19 @@ func encodeFontFace(ttf []byte) (string, error) {
 }
 
 func AddFontStyle(f Font, style FontStyle, ttf []byte) error {
-	encoded, err := encodeFontFace(ttf)
+	owned := bytes.Clone(ttf)
+	encoded, err := encodeFontFace(owned)
 	if err != nil {
 		return err
 	}
-	FontFaces.Set(f, ttf)
-	FontEncodings.Set(f, encoded)
+	fontFaces.Set(f, owned)
+	fontEncodings.Set(f, encoded)
 	return nil
 }
 
 func AddFontFamily(name string, regularTTF, italicTTF, boldTTF, semiboldTTF []byte) (*FontFamily, error) {
-	FontFamiliesMu.Lock()
-	defer FontFamiliesMu.Unlock()
+	fontFamiliesMu.Lock()
+	defer fontFamiliesMu.Unlock()
 	family := FontFamily(name)
 	faces := [...]struct {
 		style    FontStyle
@@ -252,9 +300,10 @@ func AddFontFamily(name string, regularTTF, italicTTF, boldTTF, semiboldTTF []by
 		face := &faces[i]
 		if face.ttf == nil {
 			fallback := Font{Family: SourceSansPro, Style: face.style}
-			face.ttf = FontFaces.Get(fallback)
-			face.encoding = FontEncodings.Get(fallback)
+			face.ttf = fontFaces.Get(fallback)
+			face.encoding = fontEncodings.Get(fallback)
 		} else {
+			face.ttf = bytes.Clone(face.ttf)
 			encoded, err := encodeFontFace(face.ttf)
 			if err != nil {
 				return nil, err
@@ -264,8 +313,8 @@ func AddFontFamily(name string, regularTTF, italicTTF, boldTTF, semiboldTTF []by
 	}
 	for _, face := range faces {
 		f := Font{Family: family, Style: face.style}
-		FontFaces.Set(f, face.ttf)
-		FontEncodings.Set(f, face.encoding)
+		fontFaces.Set(f, face.ttf)
+		fontEncodings.Set(f, face.encoding)
 	}
 	if !slices.Contains(FontFamilies, family) {
 		FontFamilies = append(FontFamilies, family)

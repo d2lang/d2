@@ -24,12 +24,13 @@ Flags correspond to ones found at https://github.com/dagrejs/dagre/wiki.
 `
 
 func registerDagreFlags(opts *xmain.Opts) {
-	opts.Int64("", "dagre-nodesep", "", int64(d2dagrelayout.DefaultOpts.NodeSep), "number of pixels that separate nodes horizontally.")
-	opts.Int64("", "dagre-edgesep", "", int64(d2dagrelayout.DefaultOpts.EdgeSep), "number of pixels that separate edges horizontally.")
+	defaults := d2dagrelayout.DefaultOptions()
+	opts.Int64("", "dagre-nodesep", "", int64(defaults.NodeSep), "number of pixels that separate nodes horizontally.")
+	opts.Int64("", "dagre-edgesep", "", int64(defaults.EdgeSep), "number of pixels that separate edges horizontally.")
 }
 
 func dagreLayout(ms *xmain.State) (d2graph.LayoutGraph, error) {
-	opts := d2dagrelayout.DefaultOpts
+	opts := d2dagrelayout.DefaultOptions()
 	var err error
 	opts.NodeSep, err = layoutIntFlag(ms, "dagre-nodesep", opts.NodeSep)
 	if err != nil {

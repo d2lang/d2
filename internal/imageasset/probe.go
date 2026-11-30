@@ -26,7 +26,7 @@ import (
 	"github.com/d2lang/brotli"
 
 	"github.com/d2lang/d2/internal/rasterimage"
-	libsvg "github.com/d2lang/d2/lib/svg"
+	libsvg "github.com/d2lang/d2/internal/svg"
 )
 
 var errUnsupportedSVG = errors.New("unsupported SVG")

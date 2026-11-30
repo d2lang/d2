@@ -985,20 +985,20 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconSty
 			return
 		}
 		if fr.Primary() {
-			if fr.Context_.Key.Value.Map != nil {
-				obj.Map = fr.Context_.Key.Value.Map
+			if fr.Context().Key.Value.Map != nil {
+				obj.Map = fr.Context().Key.Value.Map
 			}
 		}
 		r := d2graph.Reference{
 			Key:          fr.KeyPath,
 			KeyPathIndex: fr.KeyPathIndex(),
 
-			MapKey:          fr.Context_.Key,
-			MapKeyEdgeIndex: fr.Context_.EdgeIndex(),
-			Scope:           fr.Context_.Scope,
-			ScopeAST:        fr.Context_.ScopeAST,
+			MapKey:          fr.Context().Key,
+			MapKeyEdgeIndex: fr.Context().EdgeIndex(),
+			Scope:           fr.Context().Scope,
+			ScopeAST:        fr.Context().ScopeAST,
 			ScopeObj:        parent,
-			IsVar:           d2ir.IsVar(fr.Context_.ScopeMap),
+			IsVar:           d2ir.IsVar(fr.Context().ScopeMap),
 		}
 		if scopeObjIDA, ok := c.sequenceScope(fr); ok {
 			r.ScopeObj = obj.Graph.Root.EnsureChild(scopeObjIDA)
@@ -1015,7 +1015,7 @@ func (c *compiler) compileLabel(attrs *d2graph.Attributes, f d2ir.Node) {
 			c.errorf(f.LastPrimaryKey(), "block string cannot be empty")
 		}
 		attrs.Language = scalar.Tag
-		fullTag, ok := ShortToFullLanguageAliases[scalar.Tag]
+		fullTag, ok := shortToFullLanguageAliases[scalar.Tag]
 		if ok {
 			attrs.Language = fullTag
 		}
@@ -1566,12 +1566,12 @@ func (c *compiler) compileEdge(obj *d2graph.Object, e *d2ir.Edge) {
 			return
 		}
 		r := d2graph.EdgeReference{
-			IsVar:           er.Context_.ScopeMap != nil && d2ir.IsVar(er.Context_.ScopeMap),
-			Edge:            er.Context_.Edge,
-			MapKey:          er.Context_.Key,
-			MapKeyEdgeIndex: er.Context_.EdgeIndex(),
-			Scope:           er.Context_.Scope,
-			ScopeAST:        er.Context_.ScopeAST,
+			IsVar:           er.Context().ScopeMap != nil && d2ir.IsVar(er.Context().ScopeMap),
+			Edge:            er.Context().Edge,
+			MapKey:          er.Context().Key,
+			MapKeyEdgeIndex: er.Context().EdgeIndex(),
+			Scope:           er.Context().Scope,
+			ScopeAST:        er.Context().ScopeAST,
 			ScopeObj:        obj,
 		}
 		if scopeObjIDA, ok := c.sequenceScope(er); ok {
@@ -1718,7 +1718,7 @@ func (c *compiler) compileArrowheads(edge *d2graph.Edge, f *d2ir.Field) {
 }
 
 // TODO add more, e.g. C, bash
-var ShortToFullLanguageAliases = map[string]string{
+var shortToFullLanguageAliases = map[string]string{
 	"md":  "markdown",
 	"tex": "latex",
 	"js":  "javascript",
@@ -1727,7 +1727,7 @@ var ShortToFullLanguageAliases = map[string]string{
 	"rb":  "ruby",
 	"ts":  "typescript",
 }
-var FullToShortLanguageAliases map[string]string
+var fullToShortLanguageAliases map[string]string
 
 func (c *compiler) compileClass(obj *d2graph.Object) {
 	if c.stopped() {
@@ -2274,9 +2274,9 @@ func lookupLinkBoard(board *d2graph.Graph, path []d2ast.String) *d2graph.Graph {
 }
 
 func init() {
-	FullToShortLanguageAliases = make(map[string]string, len(ShortToFullLanguageAliases))
-	for k, v := range ShortToFullLanguageAliases {
-		FullToShortLanguageAliases[v] = k
+	fullToShortLanguageAliases = make(map[string]string, len(shortToFullLanguageAliases))
+	for k, v := range shortToFullLanguageAliases {
+		fullToShortLanguageAliases[v] = k
 	}
 }
 

@@ -11,19 +11,22 @@ import (
 	"strings"
 	"time"
 
+	"github.com/d2lang/d2/internal/d2renderers/borderplan"
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2renderers/d2fonts"
-	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	libcolor "github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/d2renderers/d2svgimport"
 	"github.com/d2lang/d2/internal/d2renderers/fontface"
 	"github.com/d2lang/d2/internal/imageasset"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
-	"github.com/d2lang/d2/lib/svg"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -659,7 +662,7 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 		return nil, err
 	}
 	b.connectionMask = connectionMask
-	paintVisible := d2themes.PaintVisibleIn(b.theme)
+	paintVisible := svgtheme.PaintVisibleIn(b.theme)
 	crossings := d2target.ConnectionCrossings(b.diagram.Connections, b.idToShape, b.options.Sketch, paintVisible)
 	lifelineGaps := b.diagram.SequenceLifelineLabelGaps(b.options.Sketch, paintVisible)
 	sharedShafts, sharedBorders := b.sharedStrokes(crossings, lifelineGaps)
@@ -919,14 +922,14 @@ type diagramObject struct {
 	order       int
 }
 
-func (b *builder) buildShape(targetShape d2target.Shape, borders d2target.ShapeBorderPlan) (*d2scene.Node, error) {
+func (b *builder) buildShape(targetShape d2target.Shape, borders borderplan.ShapeBorderPlan) (*d2scene.Node, error) {
 	return b.buildShapeWithCaption(targetShape, borders, nil)
 }
 
-func (b *builder) buildShapeWithCaption(targetShape d2target.Shape, borders d2target.ShapeBorderPlan, caption **d2scene.Node) (*d2scene.Node, error) {
+func (b *builder) buildShapeWithCaption(targetShape d2target.Shape, borders borderplan.ShapeBorderPlan, caption **d2scene.Node) (*d2scene.Node, error) {
 	targetShape.ResolveSequenceFrameFill()
 	targetShape.ResolveGradientAngles()
-	fillValue, strokeValue := d2themes.ShapeTheme(targetShape)
+	fillValue, strokeValue := svgtheme.ShapeTheme(targetShape)
 	fill, err := b.paint(fillValue, fmt.Sprintf("shape %q fill", targetShape.ID))
 	if err != nil {
 		return nil, err
@@ -1185,7 +1188,7 @@ func (b *builder) font(text d2target.Text) (d2scene.Font, error) {
 			family = *b.diagram.MonoFontFamily
 		}
 	default:
-		if mapped, ok := d2fonts.D2_FONT_TO_FAMILY[strings.ToLower(text.FontFamily)]; ok {
+		if mapped, ok := d2fonts.LookupFamily(text.FontFamily); ok {
 			family = mapped
 		}
 	}
@@ -1196,7 +1199,7 @@ func (b *builder) font(text d2target.Text) (d2scene.Font, error) {
 		style = d2fonts.FONT_STYLE_ITALIC
 	}
 	fontSpec := d2fonts.Font{Family: family, Style: style}
-	fontBytes, ok := d2fonts.FontFaces.Lookup(fontSpec)
+	fontBytes, ok := d2fonts.LookupFace(fontSpec)
 	if !ok {
 		return d2scene.Font{}, fmt.Errorf("font %s/%s is not loaded", family, style)
 	}

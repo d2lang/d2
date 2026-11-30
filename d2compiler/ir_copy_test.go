@@ -232,18 +232,18 @@ func copyOracleNodes(n d2ir.Node) (nodes, parents []d2ir.Node) {
 				visit(e)
 			}
 		case *d2ir.Field:
-			if n.Primary_ != nil {
-				visit(n.Primary_)
+			if n.Primary() != nil {
+				visit(n.Primary())
 			}
 			if n.Composite != nil {
 				visit(n.Composite)
 			}
 		case *d2ir.Edge:
-			if n.Primary_ != nil {
-				visit(n.Primary_)
+			if n.Primary() != nil {
+				visit(n.Primary())
 			}
-			if n.Map_ != nil {
-				visit(n.Map_)
+			if n.Map() != nil {
+				visit(n.Map())
 			}
 		case *d2ir.Array:
 			for _, v := range n.Values {

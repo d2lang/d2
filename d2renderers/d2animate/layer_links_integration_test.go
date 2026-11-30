@@ -15,7 +15,7 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2animate"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
-	d2log "github.com/d2lang/d2/lib/log"
+	d2log "github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -35,7 +35,7 @@ func compileAndAnimateSVG(t *testing.T, source string) ([]byte, *d2target.Diagra
 			}, nil
 		},
 	}
-	diagram, _, err := d2lib.Compile(d2log.WithDefault(context.Background()), source, compileOpts, nil)
+	diagram, _, err := d2lib.Compile(d2log.WithDefault(context.Background()), source, compileOpts)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -22,21 +22,36 @@ import (
 )
 
 const (
-	MIN_RANK_SEP    = 60
-	EDGE_LABEL_GAP  = 20
-	DEFAULT_PADDING = 30.
-	MIN_SPACING     = 10.
+	minRankSep     = 60
+	edgeLabelGap   = 20
+	defaultPadding = 30.
+	minSpacing     = 10.
 )
 
-type ConfigurableOpts struct {
+// Options configures Dagre layout spacing. Use DefaultOptions to obtain an
+// independent copy of the package defaults.
+type Options struct {
 	NodeSep int `json:"nodesep"`
 	EdgeSep int `json:"edgesep"`
 }
 
-var DefaultOpts = ConfigurableOpts{
-	NodeSep: 60,
-	EdgeSep: 20,
+// ConfigurableOpts is an alias for Options.
+//
+// Deprecated: use Options.
+type ConfigurableOpts = Options
+
+// DefaultOptions returns an independent copy of the package defaults.
+func DefaultOptions() Options {
+	return Options{
+		NodeSep: 60,
+		EdgeSep: 20,
+	}
 }
+
+// DefaultOpts holds the default Dagre layout options.
+//
+// Deprecated: use DefaultOptions.
+var DefaultOpts = DefaultOptions()
 
 func diagramSpacing(data map[string]any, key string, fallback int) (int, error) {
 	raw, ok := data[key]
@@ -67,19 +82,20 @@ type dagreOpts struct {
 	// graph direction: tb (top to bottom)| bt | lr | rl
 	rankdir string
 
-	ConfigurableOpts
+	Options
 }
 
 func DefaultLayout(ctx context.Context, g *d2graph.Graph) (err error) {
 	return Layout(ctx, g, nil)
 }
 
-func Layout(ctx context.Context, g *d2graph.Graph, opts *ConfigurableOpts) (err error) {
+func Layout(ctx context.Context, g *d2graph.Graph, opts *Options) (err error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if opts == nil {
-		opts = &DefaultOpts
+		defaults := DefaultOptions()
+		opts = &defaults
 	}
 	defer xdefer.Errorf(&err, "failed to dagre layout")
 	if err := layoutguard.CheckGraph(ctx, "dagre", g); err != nil {
@@ -832,10 +848,10 @@ func fitPadding(ix *objectIndex, k int32) {
 	// we will compute a perfectly fit innerBox merging our padding with children's margin,
 	// but we need to add padding and margin together if an outside child label will overlap with our inside label
 	_, padding := ix.spacing(k)
-	padding.Top = math.Max(padding.Top, DEFAULT_PADDING)
-	padding.Bottom = math.Max(padding.Bottom, DEFAULT_PADDING)
-	padding.Left = math.Max(padding.Left, DEFAULT_PADDING)
-	padding.Right = math.Max(padding.Right, DEFAULT_PADDING)
+	padding.Top = math.Max(padding.Top, defaultPadding)
+	padding.Bottom = math.Max(padding.Bottom, defaultPadding)
+	padding.Left = math.Max(padding.Left, defaultPadding)
+	padding.Right = math.Max(padding.Right, defaultPadding)
 
 	// where we are (current*) vs where we want to fit each side to (inner*)
 	currentTop := obj.TopLeft.Y
@@ -1101,16 +1117,16 @@ func fitPadding(ix *objectIndex, k int32) {
 		}
 
 		if leftOverlap > 0 {
-			leftDelta -= leftOverlap + MIN_SPACING
+			leftDelta -= leftOverlap + minSpacing
 		}
 		if rightOverlap > 0 {
-			rightDelta -= rightOverlap + MIN_SPACING
+			rightDelta -= rightOverlap + minSpacing
 		}
 		if topOverlap > 0 {
-			topDelta -= topOverlap + MIN_SPACING
+			topDelta -= topOverlap + minSpacing
 		}
 		if bottomOverlap > 0 {
-			bottomDelta -= bottomOverlap + MIN_SPACING
+			bottomDelta -= bottomOverlap + minSpacing
 		}
 	}
 
@@ -1173,7 +1189,7 @@ func adjustDeltaForEdges(obj *d2graph.Object, objPosition, delta float64, isHori
 		if !isOnSide {
 			return false
 		}
-		buffer := MIN_SPACING
+		buffer := minSpacing
 		var isInRange bool
 		if delta > 0 {
 			if objPosition <= position && position <= objPosition+delta+buffer {
@@ -1226,11 +1242,11 @@ func adjustDeltaForEdges(obj *d2graph.Object, objPosition, delta float64, isHori
 	}
 	newMagnitude = math.Abs(delta)
 	if hasEdgeOnCollapsingSide {
-		// only reduce to outermost + DEFAULT_PADDING
+		// only reduce to outermost + defaultPadding
 		if delta < 0 {
-			newMagnitude = math.Max(0, objPosition-(outermost+DEFAULT_PADDING))
+			newMagnitude = math.Max(0, objPosition-(outermost+defaultPadding))
 		} else {
-			newMagnitude = math.Max(0, (outermost-DEFAULT_PADDING)-objPosition)
+			newMagnitude = math.Max(0, (outermost-defaultPadding)-objPosition)
 		}
 	}
 	return newMagnitude

@@ -9,8 +9,8 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -23,7 +23,7 @@ func compileGridRoutes(t *testing.T, engine, source string) *d2graph.Graph {
 	}
 	_, g, err := d2lib.Compile(ctx, source, &d2lib.CompileOptions{
 		Ruler: ruler, Layout: &engine, LayoutResolver: LayoutResolver(ctx, nil), RouterResolver: RouterResolver(ctx, nil),
-	}, nil)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

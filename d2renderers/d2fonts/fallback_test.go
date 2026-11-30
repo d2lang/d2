@@ -17,7 +17,7 @@ import (
 )
 
 func TestSystemFallbackResolverUsesBoundedOwnedFontBytes(t *testing.T) {
-	data, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
+	data, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("Source Sans Pro is not loaded")
 	}
@@ -113,7 +113,7 @@ func TestNewSystemFallbackResolverRequiresEveryLimit(t *testing.T) {
 }
 
 func TestSystemFallbackResolverBoundsInputCoverageAndOutput(t *testing.T) {
-	data, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
+	data, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("Source Sans Pro is not loaded")
 	}
@@ -147,7 +147,7 @@ func TestSystemFallbackResolverBoundsInputCoverageAndOutput(t *testing.T) {
 }
 
 func TestSystemFallbackResolverDoesNotTrustFilenameForEmojiCoverage(t *testing.T) {
-	data, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
+	data, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("Source Sans Pro is not loaded")
 	}
@@ -184,7 +184,7 @@ func TestSystemFallbackResolverDoesNotTrustFilenameForEmojiCoverage(t *testing.T
 }
 
 func TestSystemFallbackResolverIgnoresSymlinkCandidates(t *testing.T) {
-	data, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
+	data, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("Source Sans Pro is not loaded")
 	}
@@ -238,7 +238,7 @@ func TestSystemFallbackResolverSkipsGuaranteedMissingScalarsAndEmptyRoots(t *tes
 }
 
 func TestSystemFallbackResolverUsesCmapProbeForOrdinaryMiss(t *testing.T) {
-	data, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
+	data, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("Source Sans Pro is not loaded")
 	}
@@ -264,7 +264,7 @@ func TestSystemFallbackResolverUsesCmapProbeForOrdinaryMiss(t *testing.T) {
 }
 
 func TestSystemFallbackResolverChargesFailedCmapProbeBytes(t *testing.T) {
-	data, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
+	data, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("Source Sans Pro is not loaded")
 	}
@@ -321,7 +321,7 @@ func TestFallbackPathPriorityPreservesRequestedStyle(t *testing.T) {
 }
 
 func TestSystemFallbackResolverReusesOneDirectorySnapshot(t *testing.T) {
-	data, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
+	data, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("Source Sans Pro is not loaded")
 	}
@@ -368,7 +368,7 @@ func TestSystemFallbackResolverCachesEmptyDirectorySnapshot(t *testing.T) {
 }
 
 func TestSystemFallbackResolverBudgetsAreCumulativeAcrossCalls(t *testing.T) {
-	data, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
+	data, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("Source Sans Pro is not loaded")
 	}
@@ -406,7 +406,7 @@ func TestSystemFallbackResolverBudgetsAreCumulativeAcrossCalls(t *testing.T) {
 }
 
 func TestSystemFallbackResolverDoesNotRetainScannedFontData(t *testing.T) {
-	data, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
+	data, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("Source Sans Pro is not loaded")
 	}
@@ -448,7 +448,7 @@ func TestSystemFallbackResolverWaitIsContextAware(t *testing.T) {
 }
 
 func TestSystemFallbackResolverSerializesConcurrentWorkAccounting(t *testing.T) {
-	data, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
+	data, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("Source Sans Pro is not loaded")
 	}
@@ -490,11 +490,11 @@ func TestSystemFallbackResolverSerializesConcurrentWorkAccounting(t *testing.T) 
 }
 
 func TestSystemFallbackResolverSelectsStyledCollectionFace(t *testing.T) {
-	regular, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
+	regular, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("Source Sans Pro regular is not loaded")
 	}
-	bold, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_BOLD})
+	bold, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_BOLD})
 	if !ok {
 		t.Fatal("Source Sans Pro bold is not loaded")
 	}
@@ -555,11 +555,11 @@ func combineFallbackTestTTFCollection(t *testing.T, fonts ...[]byte) []byte {
 }
 
 func TestSystemFallbackResolverPrefersStyledFileOverBroadRegular(t *testing.T) {
-	regular, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
+	regular, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("Source Sans Pro regular is not loaded")
 	}
-	bold, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_BOLD})
+	bold, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_BOLD})
 	if !ok {
 		t.Fatal("Source Sans Pro bold is not loaded")
 	}

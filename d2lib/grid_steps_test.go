@@ -7,13 +7,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/d2lang/d2/internal/d2renderers/animtrack"
+
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2renderers/d2animate"
-	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/animation"
-	d2log "github.com/d2lang/d2/lib/log"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
+	d2log "github.com/d2lang/d2/internal/log"
 )
 
 // gridFrameAt requires an actual sample boundary, including for uniform clocks.
@@ -44,7 +46,7 @@ layers: {separate: {grid-columns: 1; a; b; steps: {expand: {c}}}}
 `
 	compile := func(opts *CompileOptions) *d2target.Diagram {
 		t.Helper()
-		d, _, err := Compile(d2log.WithDefault(context.Background()), input, opts, nil)
+		d, _, err := Compile(d2log.WithDefault(context.Background()), input, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -146,7 +148,7 @@ steps: {
   drain: { worker: null }
 }`
 	calls := 0
-	d, _, err := Compile(d2log.WithDefault(context.Background()), input, dagreCompileOptions(&calls), nil)
+	d, _, err := Compile(d2log.WithDefault(context.Background()), input, dagreCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +372,7 @@ steps: {wide: {grid-columns: 4}}`,
 				}
 			}
 
-			tracks := d2animate.TranslationTracks(step)
+			tracks := animtrack.TranslationTracks(step)
 			if len(tracks) != len(tc.moving) {
 				t.Fatalf("TranslationTracks returned %d tracks (%v), want %d", len(tracks), tracks, len(tc.moving))
 			}

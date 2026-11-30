@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/d2lang/d2/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 )
 
 var generousPathLimits = PathLimits{MaxBytes: 1 << 20, MaxCommands: 10_000}

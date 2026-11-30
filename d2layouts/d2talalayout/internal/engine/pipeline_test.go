@@ -22,7 +22,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/internal/env"
 
-	"github.com/d2lang/d2/lib/log"
+	"github.com/d2lang/d2/internal/log"
 )
 
 var layoutTestDir = filepath.Join("..", "testdata", "layout")

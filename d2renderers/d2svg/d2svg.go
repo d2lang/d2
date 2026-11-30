@@ -17,6 +17,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/d2lang/d2/internal/d2renderers/borderplan"
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"math"
 
 	"github.com/alecthomas/chroma/v2"
@@ -25,22 +28,23 @@ import (
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
-	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/color"
 	"github.com/d2lang/d2/internal/d2renderers/codestyle"
 	"github.com/d2lang/d2/internal/d2renderers/d2latex"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/d2renderers/d2sketch"
 	"github.com/d2lang/d2/internal/d2renderers/patternassets"
+	"github.com/d2lang/d2/internal/d2renderers/svgassets"
 	"github.com/d2lang/d2/internal/d2renderers/svgstyle"
 	"github.com/d2lang/d2/internal/htmlentity"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/internal/svgposter"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
-	"github.com/d2lang/d2/lib/svg"
 	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/d2/lib/version"
 )
@@ -51,20 +55,14 @@ const (
 	appendixIconRadius = 16
 
 	// Legend constants
-	LEGEND_PADDING        = 20
-	LEGEND_ITEM_SPACING   = 15
-	LEGEND_ICON_SIZE      = 24
-	LEGEND_FONT_SIZE      = 14
-	LEGEND_CORNER_PADDING = 10
+	legendPadding       = 20
+	legendItemSpacing   = 15
+	legendIconSize      = 24
+	legendFontSize      = 14
+	legendCornerPadding = 10
 )
 
 var multipleOffset = geo.NewVector(d2target.MULTIPLE_OFFSET, -d2target.MULTIPLE_OFFSET)
-
-//go:embed tooltip.svg
-var TooltipIcon string
-
-//go:embed link.svg
-var LinkIcon string
 
 //go:embed style.css
 var defaultBaseStylesheet string
@@ -75,14 +73,6 @@ var BaseStylesheet = defaultBaseStylesheet
 // UsesDefaultStylesheet reports whether generated markup can be optimized
 // without affecting selectors supplied by the caller.
 func UsesDefaultStylesheet() bool { return BaseStylesheet == defaultBaseStylesheet }
-
-// MarkdownCSS is retained for compatibility with callers that used the
-// browser-era Markdown stylesheet directly.
-//
-// Deprecated: native Markdown SVG does not use or inject this HTML stylesheet.
-//
-//go:embed github-markdown.css
-var MarkdownCSS string
 
 //go:embed dots.txt
 var dots string
@@ -106,7 +96,9 @@ type RenderOpts struct {
 	Font                 string
 	// ImageSize supplies metadata for fitted images before SVG drawing.
 	ImageSize ImageSize `json:"-"`
-	// the svg will be scaled by this factor, if unset the svg will fit to screen
+	// Scale multiplies the outer SVG dimensions by this factor. When nil, Render
+	// inherits diagram.Config.Scale (fitting to screen if unset). Use -1 to
+	// force fit-to-screen even when diagram.Config.Scale is set.
 	Scale *float64
 
 	// MasterID is passed when the diagram should use something other than its own hash for unique targeting
@@ -215,7 +207,7 @@ func hasLegend(diagram *d2target.Diagram) bool {
 func legendLabelSize(ruler *textmeasure.Ruler, text, fontFamily string) *d2target.TextDimensions {
 	mtext := &d2target.MText{
 		Text:     text,
-		FontSize: LEGEND_FONT_SIZE,
+		FontSize: legendFontSize,
 	}
 	return d2graph.GetTextDimensions(nil, ruler, mtext, fontToFamily(fontFamily))
 }
@@ -223,14 +215,14 @@ func legendLabelSize(ruler *textmeasure.Ruler, text, fontFamily string) *d2targe
 // measureLegend returns the height of a legend's title and labeled rows
 // (without bottom padding), its widest label and its number of labeled rows.
 func measureLegend(legend *d2target.Legend, ruler *textmeasure.Ruler) (height, maxLabelWidth, rows int) {
-	height = LEGEND_PADDING + LEGEND_FONT_SIZE + LEGEND_ITEM_SPACING
+	height = legendPadding + legendFontSize + legendItemSpacing
 	row := func(text, fontFamily string) {
 		if text == "" {
 			return
 		}
 		dims := legendLabelSize(ruler, text, fontFamily)
 		maxLabelWidth = max(maxLabelWidth, dims.Width)
-		height += max(dims.Height, LEGEND_ICON_SIZE) + LEGEND_ITEM_SPACING
+		height += max(dims.Height, legendIconSize) + legendItemSpacing
 		rows++
 	}
 	for _, s := range legend.Shapes {
@@ -240,21 +232,21 @@ func measureLegend(legend *d2target.Legend, ruler *textmeasure.Ruler) (height, m
 		row(c.Label, c.FontFamily)
 	}
 	if rows > 0 {
-		height -= LEGEND_ITEM_SPACING / 2
+		height -= legendItemSpacing / 2
 	}
 	return height, maxLabelWidth, rows
 }
 
-// legendBoxHeight adds the bottom padding RenderLegend draws below the rows.
+// legendBoxHeight adds the bottom padding renderLegend draws below the rows.
 func legendBoxHeight(legend *d2target.Legend, height, rows int) int {
 	if rows > 0 && len(legend.Connections) > 0 {
-		return height + LEGEND_PADDING*1.5
+		return height + legendPadding*1.5
 	}
-	return height + LEGEND_PADDING*1.2
+	return height + legendPadding*1.2
 }
 
 func legendWidth(maxLabelWidth int) int {
-	return LEGEND_PADDING*2 + LEGEND_ICON_SIZE + LEGEND_PADDING + maxLabelWidth
+	return legendPadding*2 + legendIconSize + legendPadding + maxLabelWidth
 }
 
 // legendY is the top of a legend of the given height, bottom-aligned with the
@@ -269,7 +261,7 @@ func fitLegend(left, top, width, height, pad int, tl, br d2target.Point, legendH
 		return left, top, width, height
 	}
 	y := legendY(tl, br, legendHeight)
-	if legendRight := br.X + LEGEND_CORNER_PADDING + legendWidth(maxLabelWidth); left+width < legendRight {
+	if legendRight := br.X + legendCornerPadding + legendWidth(maxLabelWidth); left+width < legendRight {
 		width = legendRight - left + pad/2
 	}
 	if y < top {
@@ -280,14 +272,6 @@ func fitLegend(left, top, width, height, pad int, tl, br d2target.Point, legendH
 		height = legendBottom - top + pad/2
 	}
 	return left, top, width, height
-}
-
-func RenderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash string, theme *d2themes.Theme) error {
-	var themes []d2themes.Theme
-	if UsesDefaultStylesheet() && theme != nil {
-		themes = []d2themes.Theme{*theme}
-	}
-	return renderLegend(buf, diagram, diagramHash, theme, themes, make(map[string]struct{}), nil)
 }
 
 func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash string, theme *d2themes.Theme, shareThemes []d2themes.Theme, defined map[string]struct{}, imageSize imageSizeLookup) error {
@@ -310,10 +294,10 @@ func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 	totalHeight, maxLabelWidth, rows := measureLegend(diagram.Legend, ruler)
 	totalHeight = legendBoxHeight(diagram.Legend, totalHeight, rows)
 	legendWidth := legendWidth(maxLabelWidth)
-	legendX := br.X + LEGEND_CORNER_PADDING
+	legendX := br.X + legendCornerPadding
 	legendY := legendY(tl, br, totalHeight)
 
-	legendEl := d2themes.NewThemableElement("rect", theme)
+	legendEl := svgtheme.NewThemableElement("rect", theme)
 	legendEl.Fill = "#ffffff"
 	legendEl.Stroke = "#DEE1EB"
 	legendEl.Style = "stroke-width: 1px; filter: drop-shadow(0px 2px 3px rgba(0, 0, 0, 0.1))"
@@ -336,21 +320,21 @@ func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 		legendLabel = diagram.Legend.Label
 	}
 	fmt.Fprintf(buf, `<text class="text-bold" x="%d" y="%d" style="font-size: %dpx;">%s</text>`,
-		legendX+LEGEND_PADDING, legendY+LEGEND_PADDING+LEGEND_FONT_SIZE, LEGEND_FONT_SIZE+2, svg.EscapeText(legendLabel))
+		legendX+legendPadding, legendY+legendPadding+legendFontSize, legendFontSize+2, svg.EscapeText(legendLabel))
 
-	currentY := legendY + LEGEND_PADDING*2 + LEGEND_FONT_SIZE
-	iconX := legendX + LEGEND_PADDING
+	currentY := legendY + legendPadding*2 + legendFontSize
+	iconX := legendX + legendPadding
 	// row writes one labeled legend row; baseline places the text below the
 	// row's middle by that fraction of the text height.
 	row := func(text, fontFamily, icon string, baseline float64) {
 		fmt.Fprint(buf, icon)
 		dims := legendLabelSize(ruler, text, fontFamily)
-		rowHeight := max(dims.Height, LEGEND_ICON_SIZE)
+		rowHeight := max(dims.Height, legendIconSize)
 		textY := currentY + rowHeight/2 + int(float64(dims.Height)*baseline)
 		fmt.Fprintf(buf, `<text class="text" x="%d" y="%d" style="font-size: %dpx;">%s</text>`,
-			iconX+LEGEND_ICON_SIZE+LEGEND_PADDING, textY, LEGEND_FONT_SIZE,
+			iconX+legendIconSize+legendPadding, textY, legendFontSize,
 			svg.EscapeText(text))
-		currentY += rowHeight + LEGEND_ITEM_SPACING
+		currentY += rowHeight + legendItemSpacing
 	}
 
 	shapeCount := 0
@@ -367,25 +351,25 @@ func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 	}
 
 	if shapeCount > 0 && len(diagram.Legend.Connections) > 0 {
-		currentY += LEGEND_ITEM_SPACING / 2
+		currentY += legendItemSpacing / 2
 
-		separatorEl := d2themes.NewThemableElement("line", theme)
-		separatorEl.X1 = float64(legendX + LEGEND_PADDING)
+		separatorEl := svgtheme.NewThemableElement("line", theme)
+		separatorEl.X1 = float64(legendX + legendPadding)
 		separatorEl.Y1 = float64(currentY)
-		separatorEl.X2 = float64(legendX + legendWidth - LEGEND_PADDING)
+		separatorEl.X2 = float64(legendX + legendWidth - legendPadding)
 		separatorEl.Y2 = float64(currentY)
 		separatorEl.Stroke = "#DEE1EB"
 		separatorEl.StrokeDashArray = "2,2"
 		fmt.Fprint(buf, separatorEl.Render())
 
-		currentY += LEGEND_ITEM_SPACING
+		currentY += legendItemSpacing
 	}
 
 	for _, c := range diagram.Legend.Connections {
 		if c.Label == "" {
 			continue
 		}
-		connIcon, err := renderLegendConnectionIcon(c, iconX, currentY+LEGEND_ICON_SIZE/2, theme, defined)
+		connIcon, err := renderLegendConnectionIcon(c, iconX, currentY+legendIconSize/2, theme, defined)
 		if err != nil {
 			return err
 		}
@@ -401,19 +385,19 @@ func renderLegendShapeIcon(s d2target.Shape, x, y int, diagramHash string, theme
 	const sizeFactor = 5
 	iconShape.Pos.X = 0
 	iconShape.Pos.Y = 0
-	iconShape.Width = LEGEND_ICON_SIZE * sizeFactor
-	iconShape.Height = LEGEND_ICON_SIZE * sizeFactor
+	iconShape.Width = legendIconSize * sizeFactor
+	iconShape.Height = legendIconSize * sizeFactor
 	iconShape.Label = ""
 	buf := &bytes.Buffer{}
 	appendixBuf := &bytes.Buffer{}
 	finalBuf := &bytes.Buffer{}
 	fmt.Fprintf(finalBuf, `<g transform="translate(%d, %d) scale(%s)">`,
 		x, y, svg.FormatFloat(1.0/sizeFactor))
-	var border d2target.ShapeBorderPlan
+	var border borderplan.ShapeBorderPlan
 	if len(shareThemes) != 0 {
-		_, stroke := d2themes.ShapeTheme(iconShape)
+		_, stroke := svgtheme.ShapeTheme(iconShape)
 		if shareableSVGStroke(stroke, iconShape.Classes, shareThemes) {
-			border = d2target.SharedShapeBorders([]d2target.Shape{iconShape}, nil, nil)[iconShape.ID]
+			border = borderplan.SharedShapeBorders([]d2target.Shape{iconShape}, nil, nil)[iconShape.ID]
 		}
 	}
 	writer := &objectWriter{buf: buf, sharedStrokeThemes: shareThemes, imageSize: imageSize}
@@ -456,7 +440,7 @@ func renderLegendConnectionIcon(c d2target.Connection, x, y int, theme *d2themes
 
 	startX := 0.0
 	midY := 0.0
-	width := float64(LEGEND_ICON_SIZE * sizeFactor)
+	width := float64(legendIconSize * sizeFactor)
 
 	legendConn.Route = []*geo.Point{
 		{X: startX, Y: midY},
@@ -552,8 +536,8 @@ func arrowheadMarker(isTarget bool, id string, connection d2target.Connection, i
 	// stroked creates an element drawn in the connection's stroke width. Solid
 	// elements are filled with the stroke paint; outlined ones are stroked with
 	// it over the background color.
-	stroked := func(tag string, solid bool) *d2themes.ThemableElement {
-		el := d2themes.NewThemableElement(tag, inlineTheme)
+	stroked := func(tag string, solid bool) *svgtheme.ThemableElement {
+		el := svgtheme.NewThemableElement(tag, inlineTheme)
 		el.ClassName = "connection"
 		if solid {
 			el.Fill = connection.Stroke
@@ -565,7 +549,7 @@ func arrowheadMarker(isTarget bool, id string, connection d2target.Connection, i
 		return el
 	}
 
-	var el *d2themes.ThemableElement
+	var el *svgtheme.ThemableElement
 	switch arrowhead {
 	case d2target.ArrowArrowhead:
 		el = stroked("polygon", true)
@@ -629,7 +613,7 @@ func arrowheadMarker(isTarget bool, id string, connection d2target.Connection, i
 		rotationAngle := math.Pi / 4
 		origin := geo.NewPoint(width/2, height/2)
 		newOrigin := geo.NewPoint(math.Cos(rotationAngle)*origin.X-math.Sin(rotationAngle)*origin.Y, math.Sin(rotationAngle)*origin.X+math.Cos(rotationAngle)*origin.Y)
-		crossEl := d2themes.NewThemableElement("polygon", inlineTheme)
+		crossEl := svgtheme.NewThemableElement("polygon", inlineTheme)
 		// The comma after the fourth point is historical output.
 		crossEl.Points = markerPoints(
 			0, height/2+inset,
@@ -654,13 +638,13 @@ func arrowheadMarker(isTarget bool, id string, connection d2target.Connection, i
 		if isTarget {
 			tailX = width
 		}
-		childPathEl := d2themes.NewThemableElement("path", inlineTheme)
+		childPathEl := svgtheme.NewThemableElement("path", inlineTheme)
 		childPathEl.D = "M" + markerPoints(width/2, height/2, tailX, height/2)
 		el = stroked("g", false)
 		el.SetInnerSVG(svg.Join(svg.TrustedFragment(crossEl.Render()), svg.TrustedFragment(childPathEl.Render())))
 	case d2target.CfOne, d2target.CfMany, d2target.CfOneRequired, d2target.CfManyRequired:
 		offset := 3.0 + strokeWidth*1.8
-		var modifierEl *d2themes.ThemableElement
+		var modifierEl *svgtheme.ThemableElement
 		if arrowhead == d2target.CfOneRequired || arrowhead == d2target.CfManyRequired {
 			modifierEl = stroked("path", false)
 			modifierEl.D = "M" + markerPoints(offset, 0, offset, height)
@@ -670,7 +654,7 @@ func arrowheadMarker(isTarget bool, id string, connection d2target.Connection, i
 			modifierEl.Cy = height / 2.0
 			modifierEl.R = offset / 2.0
 		}
-		childPathEl := d2themes.NewThemableElement("path", inlineTheme)
+		childPathEl := svgtheme.NewThemableElement("path", inlineTheme)
 		childPathEl.D = "M" + markerPoints(width-3.0, height/2.0, width+offset, height/2.0)
 		if arrowhead == d2target.CfMany || arrowhead == d2target.CfManyRequired {
 			childPathEl.D += " M" + markerPoints(offset+3.0, height/2.0, width+offset, 0) +
@@ -1006,7 +990,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 			fmt.Fprint(writer, svg.OpenElement("a", svg.HrefAttributes(connection.Link)...))
 		}
 		if ordinal := connection.RichNumber(); ordinal != "" {
-			number := d2themes.NewThemableElement("text", inlineTheme)
+			number := svgtheme.NewThemableElement("text", inlineTheme)
 			number.X, number.Y = labelTL.X, labelTL.Y+float64(connection.FontSize)
 			number.ClassName = "text"
 			if connection.FontFamily == "mono" {
@@ -1052,14 +1036,14 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 		} else {
 			fontClass := textClass(connection.Text)
 			if connection.Fill != color.Empty {
-				rectEl := d2themes.NewThemableElement("rect", inlineTheme)
+				rectEl := svgtheme.NewThemableElement("rect", inlineTheme)
 				rectEl.Rx = 10
 				rectEl.X, rectEl.Y, rectEl.Width, rectEl.Height = connection.LabelFillBounds(labelTL.X, labelTL.Y)
 				rectEl.Fill = connection.Fill
 				writer.element(rectEl)
 			}
 
-			textEl := d2themes.NewThemableElement("text", inlineTheme)
+			textEl := svgtheme.NewThemableElement("text", inlineTheme)
 			textEl.X = labelTL.X + float64(connection.LabelWidth)/2
 			textEl.Y = labelTL.Y + float64(connection.FontSize)
 			textEl.ClassName = fontClass
@@ -1125,7 +1109,7 @@ func textClass(t d2target.Text) string {
 
 // latexLabel renders a LaTeX label as a group translated to tl, without the
 // XML declaration and DOCTYPE of the LaTeX renderer's SVG document.
-func latexLabel(src string, tl *geo.Point, fontColor string, inlineTheme *d2themes.Theme) (*d2themes.ThemableElement, error) {
+func latexLabel(src string, tl *geo.Point, fontColor string, inlineTheme *d2themes.Theme) (*svgtheme.ThemableElement, error) {
 	render, err := d2latex.Render(src)
 	if err != nil {
 		return nil, err
@@ -1135,7 +1119,7 @@ func latexLabel(src string, tl *geo.Point, fontColor string, inlineTheme *d2them
 	if UsesDefaultStylesheet() {
 		render = compactMathJaxGlyphs(render)
 	}
-	gEl := d2themes.NewThemableElement("g", inlineTheme)
+	gEl := svgtheme.NewThemableElement("g", inlineTheme)
 	gEl.SetTranslate(tl.X, tl.Y)
 	gEl.Color = fontColor
 	gEl.SetInnerSVG(svg.TrustedFragment(render))
@@ -1187,7 +1171,7 @@ func writeCode(writer *objectWriter, text d2target.Text, tl *geo.Point, frame *d
 		)
 		closing := "</g>"
 		if frame != nil {
-			rectEl := d2themes.NewThemableElement("rect", inlineTheme)
+			rectEl := svgtheme.NewThemableElement("rect", inlineTheme)
 			box := frame.CodeBlockBounds()
 			rectEl.Width, rectEl.Height = box.Width, box.Height
 			if frame.SequenceRole != "note" {
@@ -1245,7 +1229,7 @@ func renderArrowheadLabel(connection d2target.Connection, text string, isDst boo
 		Y: labelTL.Y + float64(connection.FontSize),
 	}
 
-	textEl := d2themes.NewThemableElement("text", inlineTheme)
+	textEl := svgtheme.NewThemableElement("text", inlineTheme)
 	textEl.X = baselineCenter.X
 	textEl.Y = baselineCenter.Y
 	textEl.Fill = d2target.FG_COLOR
@@ -1260,12 +1244,12 @@ func renderArrowheadLabel(connection d2target.Connection, text string, isDst boo
 	}
 	textEl.ClassName = "text-italic"
 	textEl.Style = fmt.Sprintf("text-anchor:middle;font-size:%vpx", connection.FontSize)
-	textEl.SetInnerSVG(svg.TrustedFragment(RenderText(text, textEl.X, height)))
+	textEl.SetInnerSVG(svg.TrustedFragment(svgassets.RenderText(text, textEl.X, height)))
 	return textEl.Render()
 }
 
-func drawOval(writer *objectWriter, tl *geo.Point, width, height float64, fill, fillPattern, stroke, style string, double bool, border d2target.ShapeBorder, theme *d2themes.Theme) {
-	el := d2themes.NewThemableElement("ellipse", theme)
+func drawOval(writer *objectWriter, tl *geo.Point, width, height float64, fill, fillPattern, stroke, style string, double bool, border borderplan.ShapeBorder, theme *d2themes.Theme) {
+	el := svgtheme.NewThemableElement("ellipse", theme)
 	el.Rx, el.Ry = width/2, height/2
 	el.Cx, el.Cy = tl.X+el.Rx, tl.Y+el.Ry
 	el.Fill, el.Stroke, el.FillPattern = fill, stroke, fillPattern
@@ -1344,7 +1328,7 @@ func render3DRect(diagramHash string, targetShape d2target.Shape, inlineTheme *d
 	border = append(border, pathPoints("L", pos, d2target.Point{X: w + o, Y: -o})...)
 
 	// the main rectangle
-	face := d2themes.NewThemableElement("rect", inlineTheme)
+	face := svgtheme.NewThemableElement("rect", inlineTheme)
 	face.X = float64(pos.X)
 	face.Y = float64(pos.Y)
 	face.Width = float64(w)
@@ -1393,7 +1377,7 @@ func render3DHexagon(diagramHash string, targetShape d2target.Shape, inlineTheme
 	}
 
 	// the main hexagon
-	face := d2themes.NewThemableElement("polygon", inlineTheme)
+	face := svgtheme.NewThemableElement("polygon", inlineTheme)
 	face.X = float64(pos.X)
 	face.Y = float64(pos.Y)
 	face.Points = strings.Join(pathPoints("", pos,
@@ -1421,11 +1405,11 @@ func render3DHexagon(diagramHash string, targetShape d2target.Shape, inlineTheme
 // without stroke and cut by a mask of the border, which is drawn on top in
 // one path. border holds path commands; sides holds polygon points relative
 // to the shape.
-func render3D(diagramHash string, targetShape d2target.Shape, inlineTheme *d2themes.Theme, face *d2themes.ThemableElement, border []string, sides []d2target.Point) string {
-	fill, stroke := d2themes.ShapeTheme(targetShape)
+func render3D(diagramHash string, targetShape d2target.Shape, inlineTheme *d2themes.Theme, face *svgtheme.ThemableElement, border []string, sides []d2target.Point) string {
+	fill, stroke := svgtheme.ShapeTheme(targetShape)
 	style := targetShape.CSSStyle()
 
-	borderEl := d2themes.NewThemableElement("path", inlineTheme)
+	borderEl := svgtheme.NewThemableElement("path", inlineTheme)
 	borderEl.D = strings.Join(border, " ")
 	borderEl.Fill = color.None
 	borderEl.Stroke = stroke
@@ -1466,7 +1450,7 @@ func render3D(diagramHash string, targetShape d2target.Shape, inlineTheme *d2the
 	if err != nil {
 		darkerColor = targetShape.Fill
 	}
-	sideEl := d2themes.NewThemableElement("polygon", inlineTheme)
+	sideEl := svgtheme.NewThemableElement("polygon", inlineTheme)
 	sideEl.Fill = darkerColor
 	sideEl.Points = strings.Join(pathPoints("", targetShape.Pos, sides...), " ")
 	sideEl.SetMaskID(maskID)
@@ -1524,7 +1508,7 @@ func openShapeGroup(writer *objectWriter, targetShape d2target.Shape) string {
 	return closingTag
 }
 
-func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.Buffer, diagramHash, resourceHash string, targetShape d2target.Shape, borders d2target.ShapeBorderPlan, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, err error) {
+func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.Buffer, diagramHash, resourceHash string, targetShape d2target.Shape, borders borderplan.ShapeBorderPlan, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, err error) {
 	targetShape.ResolveSequenceFrameFill()
 	targetShape.ResolveGradientAngles()
 	if c := targetShape.MotionClip; c != nil {
@@ -1554,7 +1538,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 	tl := geo.NewPoint(float64(targetShape.Pos.X), float64(targetShape.Pos.Y))
 	width := float64(targetShape.Width)
 	height := float64(targetShape.Height)
-	fill, stroke := d2themes.ShapeTheme(targetShape)
+	fill, stroke := svgtheme.ShapeTheme(targetShape)
 	style := targetShape.CSSStyle()
 	s := targetShape.Geometry()
 
@@ -1609,7 +1593,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 			sketchOval = d2sketch.DoubleOval
 		}
 		if targetShape.Multiple {
-			drawOval(writer, multipleTL, width, height, fill, "", stroke, style, targetShape.DoubleBorder, d2target.ShapeBorder{}, inlineTheme)
+			drawOval(writer, multipleTL, width, height, fill, "", stroke, style, targetShape.DoubleBorder, borderplan.ShapeBorder{}, inlineTheme)
 		}
 		if sketch {
 			if err := writer.sketch(sketchOval(targetShape, maskHash)); err != nil {
@@ -1620,7 +1604,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 		}
 
 	case d2target.ShapeImage:
-		el := d2themes.NewThemableElement("image", inlineTheme)
+		el := svgtheme.NewThemableElement("image", inlineTheme)
 		el.X = float64(targetShape.Pos.X)
 		el.Y = float64(targetShape.Pos.Y)
 		el.Width = float64(targetShape.Width)
@@ -1643,7 +1627,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 	// TODO should standardize "" to rectangle
 	case d2target.ShapeRectangle, d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup, d2target.ShapeSequenceDiagramActorGroup, d2target.ShapeSequenceDiagramActor, d2target.ShapeHierarchy, "":
 		if !sketch && targetShape.DrawingOutline() {
-			body := d2themes.NewThemableElement("rect", inlineTheme)
+			body := svgtheme.NewThemableElement("rect", inlineTheme)
 			body.X, body.Y, body.Width, body.Height = tl.X, tl.Y, width, height
 			body.Fill, body.Stroke = fill, "none"
 			writer.element(body)
@@ -1660,7 +1644,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 					d.WriteByte(' ')
 					d.WriteString(svg.FormatFloat(p.Y))
 				}
-				line := d2themes.NewThemableElement("path", inlineTheme)
+				line := svgtheme.NewThemableElement("path", inlineTheme)
 				line.D, line.Fill, line.Stroke, line.Style = d.String(), "none", stroke, style
 				writer.element(line)
 			}
@@ -1675,8 +1659,8 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 			borderRadius = float64(targetShape.BorderRadius)
 		}
 		// rect is the shape's rectangle moved by (dx, dy) and shrunk by inset on every side.
-		rect := func(dx, dy, inset int, fill, fillPattern string) *d2themes.ThemableElement {
-			el := d2themes.NewThemableElement("rect", inlineTheme)
+		rect := func(dx, dy, inset int, fill, fillPattern string) *svgtheme.ThemableElement {
+			el := svgtheme.NewThemableElement("rect", inlineTheme)
 			el.X = float64(targetShape.Pos.X + dx + inset)
 			el.Y = float64(targetShape.Pos.Y + dy + inset)
 			el.Width = float64(targetShape.Width - 2*inset)
@@ -1724,7 +1708,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 		borderLabelMask = false
 		fallthrough
 	default:
-		el := d2themes.NewThemableElement("path", inlineTheme)
+		el := svgtheme.NewThemableElement("path", inlineTheme)
 		el.Fill = fill
 		el.Stroke = stroke
 		el.Style = style
@@ -1750,7 +1734,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 
 	// // to examine shape's innerBox
 	// innerBox := s.GetInnerBox()
-	// el := d2themes.NewThemableElement("rect", inlineTheme)
+	// el := svgtheme.NewThemableElement("rect", inlineTheme)
 	// el.X = float64(innerBox.TopLeft.X)
 	// el.Y = float64(innerBox.TopLeft.Y)
 	// el.Width = float64(innerBox.Width)
@@ -1802,7 +1786,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 		labelTL := targetShape.LabelTopLeft(labelPosition, box)
 		if targetShape.LabelFill != "" && (targetShape.Language == "" || targetShape.SequenceRole == "group") {
 			tab := targetShape.LabelFillBox(labelTL)
-			rect := d2themes.NewThemableElement("rect", inlineTheme)
+			rect := svgtheme.NewThemableElement("rect", inlineTheme)
 			rect.X, rect.Y = tab.TopLeft.X, tab.TopLeft.Y
 			rect.Width, rect.Height = tab.Width, tab.Height
 			rect.Fill = targetShape.LabelFill
@@ -1864,7 +1848,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 				return labelMask, err
 			}
 		} else {
-			textEl := d2themes.NewThemableElement("text", inlineTheme)
+			textEl := svgtheme.NewThemableElement("text", inlineTheme)
 			textEl.X = labelTL.X + float64(targetShape.LabelWidth)/2
 			// text is vertically positioned at its baseline which is at labelTL+FontSize
 			textEl.Y = labelTL.Y + float64(targetShape.FontSize)
@@ -1986,7 +1970,7 @@ func addAppendixItems(writer io.Writer, diagramHash string, targetShape d2target
 				x-appendixIconRadius,
 				y-appendixIconRadius,
 				svg.EscapeText(targetShape.Tooltip),
-				fmt.Sprintf(TooltipIcon, diagramHash, svg.SVGID(targetShape.ID)),
+				fmt.Sprintf(svgassets.TooltipIcon, diagramHash, svg.SVGID(targetShape.ID)),
 			)
 		}
 	}
@@ -1999,7 +1983,7 @@ func addAppendixItems(writer io.Writer, diagramHash string, targetShape d2target
 		fmt.Fprintf(writer, `<g transform="translate(%d %d)" class="appendix-icon">%s</g>`,
 			x-appendixIconRadius,
 			y-appendixIconRadius,
-			fmt.Sprintf(LinkIcon, diagramHash, svg.SVGID(targetShape.ID)),
+			fmt.Sprintf(svgassets.LinkIcon, diagramHash, svg.SVGID(targetShape.ID)),
 		)
 	}
 	return nil
@@ -2083,7 +2067,7 @@ func renderTooltipTail(tailDirection string, tailX, tailY float64, inlineTheme *
 	default:
 		return ""
 	}
-	tail := d2themes.NewThemableElement("path", inlineTheme)
+	tail := svgtheme.NewThemableElement("path", inlineTheme)
 	tail.D = path
 	tail.Fill = color.N7
 	tail.Stroke = color.N5
@@ -2116,7 +2100,7 @@ func renderPositionedTooltip(targetShape d2target.Shape, tooltipPosition string,
 		false, nil,
 	)
 
-	tooltipBox := d2themes.NewThemableElement("rect", markdown.inlineTheme)
+	tooltipBox := svgtheme.NewThemableElement("rect", markdown.inlineTheme)
 	tooltipBox.X = x
 	tooltipBox.Y = y
 	tooltipBox.Width = float64(tooltipWidth)
@@ -2132,39 +2116,8 @@ func renderPositionedTooltip(targetShape d2target.Shape, tooltipPosition string,
 	return fmt.Sprintf(`<g class="positioned-tooltip">%s%s%s</g>`, tooltipBox.Render(), tail, tooltipContent), nil
 }
 
-func RenderText(text string, x, height float64) string {
-	return renderText(text, x, height, nil)
-}
-
 func renderText(text string, x, height float64, visit func(string)) string {
-	if !strings.Contains(text, "\n") {
-		if visit != nil {
-			visit(text)
-		}
-		return svg.EscapeText(text)
-	}
-	rendered := []string{}
-	lines := strings.Split(text, "\n")
-	for i, line := range lines {
-		dy := height / float64(len(lines))
-		if i == 0 {
-			dy = 0
-		}
-		if line == "" {
-			// if there are multiple newlines in a row we still need text for the tspan to render
-			line = " "
-		}
-		if visit != nil {
-			visit(line)
-		}
-		escaped := svg.EscapeText(line)
-		rendered = append(rendered, fmt.Sprintf(`<tspan x="%s" dy="%s">%s</tspan>`, svg.FormatFloat(x), svg.FormatFloat(dy), escaped))
-	}
-	return strings.Join(rendered, "")
-}
-
-func EmbedFonts(buf *bytes.Buffer, diagramHash, source string, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, corpus string) {
-	embedFonts(buf, diagramHash, source, fontFamily, monoFontFamily, corpus, nil)
+	return svgassets.RenderTextVisit(text, x, height, visit)
 }
 
 func embedFonts(buf *bytes.Buffer, diagramHash, source string, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, corpus string, corpora fontCorpora) {
@@ -2339,7 +2292,50 @@ func appendOnTriggerLazy(buf *bytes.Buffer, source string, triggers []string, ne
 	}
 }
 
-var DEFAULT_DARK_THEME *int64 = nil // no theme selected
+var defaultDarkTheme *int64 = nil // no theme selected
+
+// mergeRenderOpts fills unset fields of opts from cfg (such as vars.d2-config).
+// Explicit fields in opts always take precedence.
+func mergeRenderOpts(opts *RenderOpts, cfg *d2target.Config) *RenderOpts {
+	var merged RenderOpts
+	if opts != nil {
+		merged = *opts
+	}
+	if cfg != nil {
+		if merged.Pad == nil {
+			merged.Pad = cfg.Pad
+		}
+		if merged.Sketch == nil {
+			merged.Sketch = cfg.Sketch
+		}
+		if merged.Center == nil {
+			merged.Center = cfg.Center
+		}
+		if merged.ThemeID == nil {
+			merged.ThemeID = cfg.ThemeID
+		}
+		if merged.DarkThemeID == nil {
+			merged.DarkThemeID = cfg.DarkThemeID
+		}
+		if merged.ThemeOverrides == nil {
+			merged.ThemeOverrides = cfg.ThemeOverrides
+		}
+		if merged.DarkThemeOverrides == nil {
+			merged.DarkThemeOverrides = cfg.DarkThemeOverrides
+		}
+		if merged.Scale == nil {
+			merged.Scale = cfg.Scale
+		}
+		if merged.AnimateProgress == nil {
+			merged.AnimateProgress = cfg.AnimateProgress
+		}
+		merged.AnimateProgressColor = cfg.ResolveAnimateProgressColor(merged.AnimateProgressColor)
+	}
+	if merged.Scale != nil && *merged.Scale == -1 {
+		merged.Scale = nil
+	}
+	return &merged
+}
 
 func Render(diagram *d2target.Diagram, opts *RenderOpts) ([]byte, error) {
 	return RenderContext(context.Background(), diagram, opts)
@@ -2351,13 +2347,12 @@ func RenderContext(ctx context.Context, diagram *d2target.Diagram, opts *RenderO
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if opts != nil {
-		if err := d2target.ValidateAnimateProgressColor(opts.AnimateProgressColor); err != nil {
-			return nil, fmt.Errorf("animateProgressColor: %w", err)
-		}
-	}
 	if diagram == nil {
 		return nil, fmt.Errorf("render target is nil")
+	}
+	opts = mergeRenderOpts(opts, diagram.Config)
+	if err := d2target.ValidateAnimateProgressColor(opts.AnimateProgressColor); err != nil {
+		return nil, fmt.Errorf("animateProgressColor: %w", err)
 	}
 	if err := validateRenderLinks(diagram); err != nil {
 		return nil, err
@@ -2395,7 +2390,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	pad := DEFAULT_PADDING
 	tl, br := diagram.BoundingBox()
 	themeID := d2themescatalog.NeutralDefault.ID
-	darkThemeID := DEFAULT_DARK_THEME
+	darkThemeID := defaultDarkTheme
 	var scale *float64
 	if opts != nil {
 		if opts.Pad != nil {
@@ -2488,7 +2483,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	paintVisible := d2themes.PaintVisibleIn(themes...)
+	paintVisible := svgtheme.PaintVisibleIn(themes...)
 	crossings := d2target.ConnectionCrossings(diagram.Connections, idToShape, sketch, paintVisible)
 	lifelineGaps := diagram.SequenceLifelineLabelGaps(sketch, paintVisible)
 
@@ -2499,7 +2494,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 		ruler, _ := textmeasure.NewRuler()
 		if ruler != nil {
 			legendHeight, maxLabelWidth, _ := measureLegend(diagram.Legend, ruler)
-			left, top, w, h = fitLegend(left, top, w, h, pad, tl, br, legendHeight+LEGEND_PADDING, maxLabelWidth)
+			left, top, w, h = fitLegend(left, top, w, h, pad, tl, br, legendHeight+legendPadding, maxLabelWidth)
 		}
 	}
 	if w < 0 || h < 0 {
@@ -2510,7 +2505,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	effects := viewport.planCrossings(isolatedDiagramHash, crossings, diagram, opts.MasterID != "", lifelineGaps)
 	var shafts map[int]sharedShaft
 	var borderOwned map[int]bool
-	var borders map[string]d2target.ShapeBorderPlan
+	var borders map[string]borderplan.ShapeBorderPlan
 	if !sketch && opts.MasterID == "" && UsesDefaultStylesheet() {
 		writer.sharedStrokeThemes = themes
 		borders, borderOwned = sharedShapeBorders(diagram, effects, themes)
@@ -2634,7 +2629,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	var themeStylesheet string
 	if opts.MasterID == "" {
 		var err error
-		themeStylesheet, err = ThemeCSS(diagramHash, &themeID, darkThemeID, opts.ThemeOverrides, opts.DarkThemeOverrides)
+		themeStylesheet, err = themeCSS(diagramHash, &themeID, darkThemeID, opts.ThemeOverrides, opts.DarkThemeOverrides)
 		if err != nil {
 			return nil, err
 		}
@@ -2647,7 +2642,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	if !ok {
 		return nil, invalidPaddingError(int64(pad))
 	}
-	backgroundEl := d2themes.NewThemableElement("rect", inlineTheme)
+	backgroundEl := svgtheme.NewThemableElement("rect", inlineTheme)
 	// We don't want to change the document viewbox, only the background el
 	backgroundEl.X = float64(left)
 	backgroundEl.Y = float64(top)
@@ -2853,7 +2848,10 @@ func WriteAnimationStyles(buf *bytes.Buffer, diagramHash, source string, diagram
 // generated stylesheet. Custom base styles retain their own stylesheet so CSS
 // imports and namespace declarations stay in their original positions.
 func WriteAnimationStylesWithTransitions(buf *bytes.Buffer, diagramHash, source string, diagram *d2target.Diagram, opts RenderOpts, transitions []byte) error {
-	stylesheet, err := ThemeCSS(diagramHash, opts.ThemeID, opts.DarkThemeID, opts.ThemeOverrides, opts.DarkThemeOverrides)
+	if diagram != nil {
+		opts = *mergeRenderOpts(&opts, diagram.Config)
+	}
+	stylesheet, err := themeCSS(diagramHash, opts.ThemeID, opts.DarkThemeID, opts.ThemeOverrides, opts.DarkThemeOverrides)
 	if err != nil {
 		return err
 	}
@@ -2916,7 +2914,7 @@ func writeDiagramCSS(buf *bytes.Buffer, hash, source string, fontFamily, monoFam
 	return start
 }
 
-func ThemeCSS(diagramHash string, themeID *int64, darkThemeID *int64, overrides, darkOverrides *d2target.ThemeOverrides) (stylesheet string, err error) {
+func themeCSS(diagramHash string, themeID *int64, darkThemeID *int64, overrides, darkOverrides *d2target.ThemeOverrides) (stylesheet string, err error) {
 	if err := validateThemeOverrides(overrides, "theme override"); err != nil {
 		return "", err
 	}
@@ -3159,7 +3157,7 @@ func sortObjects(allObjects []DiagramObject) {
 }
 
 func fontToFamily(fontFamily string) *d2fonts.FontFamily {
-	ff, ok := d2fonts.D2_FONT_TO_FAMILY[fontFamily]
+	ff, ok := d2fonts.LookupFamily(fontFamily)
 	if !ok {
 		return nil
 	}

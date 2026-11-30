@@ -12,7 +12,7 @@ import (
 
 	"github.com/d2lang/d2/lib/shape"
 
-	"github.com/d2lang/d2/lib/log"
+	"github.com/d2lang/d2/internal/log"
 )
 
 func TestPlaceNodesInHierarchy(t *testing.T) {

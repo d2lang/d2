@@ -9,9 +9,9 @@ import (
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
-	"github.com/d2lang/d2/lib/svg"
 )
 
 const (
@@ -388,7 +388,7 @@ func validateRenderFontFamily(family *d2fonts.FontFamily, path string) error {
 	}
 	for _, style := range d2fonts.FontStyles {
 		font := d2fonts.Font{Family: *family, Style: style}
-		face, ok := d2fonts.FontFaces.Lookup(font)
+		face, ok := d2fonts.LookupFace(font)
 		if !ok || len(face) == 0 {
 			return fmt.Errorf("render target %s %q is not a registered font family", path, *family)
 		}

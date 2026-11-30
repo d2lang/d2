@@ -9,15 +9,17 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2renderers/svgassets"
 	"github.com/d2lang/d2/internal/d2renderers/svgframe"
 	"github.com/d2lang/d2/internal/d2renderers/svgstyle"
-	svglib "github.com/d2lang/d2/lib/svg"
+	svglib "github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/util-go/go2"
 )
@@ -109,7 +111,7 @@ func appendWithError(diagram *d2target.Diagram, renderOpts *d2svg.RenderOpts, ru
 		return in, nil
 	}
 
-	separatorEl := d2themes.NewThemableElement("line", nil)
+	separatorEl := svgtheme.NewThemableElement("line", nil)
 	separatorEl.X1 = float64(tl.X - PAD_SIDES)
 	separatorEl.Y1 = float64(br.Y + PAD_TOP)
 	separatorEl.X2 = float64(go2.IntMax(rowX+w, br.X) + PAD_SIDES)
@@ -138,8 +140,14 @@ func appendWithError(diagram *d2target.Diagram, renderOpts *d2svg.RenderOpts, ru
 			return nil, err
 		}
 		scale := 1.0
+		var scaleOpt *float64
 		if renderOpts != nil && renderOpts.Scale != nil {
-			scale = *renderOpts.Scale
+			scaleOpt = renderOpts.Scale
+		} else if diagram.Config != nil {
+			scaleOpt = diagram.Config.Scale
+		}
+		if scaleOpt != nil && *scaleOpt != -1 {
+			scale = *scaleOpt
 		}
 		fontScope := ""
 		if rendered && d2svg.UsesDefaultStylesheet() {
@@ -304,9 +312,9 @@ func numberIcons(diagram *d2target.Diagram, diagramHash, svg string) string {
 		// In the existing SVG, the transform places it top-left, so we adjust
 		var iconStr string
 		if icon.isTooltip {
-			iconStr = fmt.Sprintf(d2svg.TooltipIcon, diagramHash, svglib.SVGID(icon.shape.ID))
+			iconStr = fmt.Sprintf(svgassets.TooltipIcon, diagramHash, svglib.SVGID(icon.shape.ID))
 		} else {
-			iconStr = fmt.Sprintf(d2svg.LinkIcon, diagramHash, svglib.SVGID(icon.shape.ID))
+			iconStr = fmt.Sprintf(svgassets.LinkIcon, diagramHash, svglib.SVGID(icon.shape.ID))
 		}
 		svg = strings.Replace(svg, iconStr, generateNumberedIcon(icon.number, 0, ICON_RADIUS), 1)
 	}
@@ -402,7 +410,7 @@ func generateLine(i, y int, text string, ruler *textmeasure.Ruler) (string, int,
 		0, y, generateNumberedIcon(i, 0, 0))
 
 	line += fmt.Sprintf(`<text class="text" x="%d" y="%d" style="font-size: %dpx;">%s</text>`,
-		ICON_RADIUS*3, y+5, FONT_SIZE, d2svg.RenderText(text, ICON_RADIUS*3, float64(dims.Height)))
+		ICON_RADIUS*3, y+5, FONT_SIZE, svgassets.RenderText(text, ICON_RADIUS*3, float64(dims.Height)))
 
 	return line, dims.Width + ICON_RADIUS*3, go2.IntMax(dims.Height, ICON_RADIUS*2)
 }

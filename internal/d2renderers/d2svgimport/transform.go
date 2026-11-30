@@ -6,7 +6,7 @@ import (
 	"math"
 	"strconv"
 
-	"github.com/d2lang/d2/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 )
 
 type transformLimits struct {

@@ -7,8 +7,8 @@ package shape
 import (
 	"math"
 
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/svg"
 )
 
 func legacyCalloutPath(box *geo.Box) *svg.SvgPathContext {

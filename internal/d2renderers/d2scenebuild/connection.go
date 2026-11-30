@@ -5,10 +5,12 @@ import (
 	"math"
 	"time"
 
-	"github.com/d2lang/d2/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/d2renderers/borderplan"
+
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/svg"
 )
 
 type connectionPathProvenance uint8
@@ -30,7 +32,7 @@ type connectionPathSegment struct {
 // A connection already painted by a shape border also has an empty path.
 func (b *builder) sharedShaftCommands(eligible func(int) bool, borderOwned map[int]bool) map[int][]d2scene.PathCommand {
 	connections := b.diagram.Connections
-	groups := d2target.SharedShaftGroups(connections, b.idToShape, func(i int) bool { return !borderOwned[i] && eligible(i) })
+	groups := borderplan.SharedShaftGroups(connections, b.idToShape, func(i int) bool { return !borderOwned[i] && eligible(i) })
 	if len(groups) == 0 && len(borderOwned) == 0 {
 		return nil
 	}
@@ -39,7 +41,7 @@ func (b *builder) sharedShaftCommands(eligible func(int) bool, borderOwned map[i
 		paths[i] = []d2scene.PathCommand{}
 	}
 	for first, group := range groups {
-		for _, cmd := range d2target.SharedShaftPath(connections, b.idToShape, group) {
+		for _, cmd := range borderplan.SharedShaftPath(connections, b.idToShape, group) {
 			var op d2scene.PathCommand
 			switch cmd.Kind {
 			case 'M':

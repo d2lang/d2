@@ -297,15 +297,15 @@ func walkVariableExpansion(ctx context.Context, root Node, seen map[Node]struct{
 			if n.Composite != nil {
 				stack = append(stack, n.Composite)
 			}
-			if n.Primary_ != nil {
-				stack = append(stack, n.Primary_)
+			if n.primary != nil {
+				stack = append(stack, n.primary)
 			}
 		case *Edge:
-			if n.Map_ != nil {
-				stack = append(stack, n.Map_)
+			if n.map_ != nil {
+				stack = append(stack, n.map_)
 			}
-			if n.Primary_ != nil {
-				stack = append(stack, n.Primary_)
+			if n.primary != nil {
+				stack = append(stack, n.primary)
 			}
 		case *Array:
 			for i := len(n.Values) - 1; i >= 0; i-- {

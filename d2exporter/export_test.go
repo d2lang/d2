@@ -20,9 +20,9 @@ import (
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2layouts"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/internal/testlog"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -349,6 +349,6 @@ func compile(ctx context.Context, d2 string) (*d2target.Diagram, error) {
 		LayoutResolver: layoutResolver,
 		Layout:         go2.Pointer("dagre"),
 	}
-	d, _, e := d2lib.Compile(ctx, d2, opts, nil)
+	d, _, e := d2lib.Compile(ctx, d2, opts)
 	return d, e
 }

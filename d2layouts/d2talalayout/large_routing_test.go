@@ -14,9 +14,9 @@ import (
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/internal/testlog"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -87,12 +87,19 @@ func compileRoutingDiagram(t *testing.T, ctx context.Context, source string, see
 	if err != nil {
 		t.Fatal(err)
 	}
-	diagram, _, err := d2lib.Compile(ctx, source, &d2lib.CompileOptions{
+	compileOpts := &d2lib.CompileOptions{
 		Ruler:          ruler,
 		Layout:         new("tala"),
 		LayoutResolver: func(string) (d2graph.LayoutGraph, error) { return layout, nil },
 		RouterResolver: func(string) (d2graph.RouteEdges, error) { return d2talalayout.RouteEdges, nil },
-	}, renderOpts)
+	}
+	if renderOpts != nil {
+		compileOpts.ThemeID = renderOpts.ThemeID
+		compileOpts.Sketch = renderOpts.Sketch
+		compileOpts.Pad = renderOpts.Pad
+		compileOpts.Scale = renderOpts.Scale
+	}
+	diagram, _, err := d2lib.Compile(ctx, source, compileOpts)
 	if err != nil {
 		t.Fatal(err)
 	}

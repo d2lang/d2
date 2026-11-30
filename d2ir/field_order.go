@@ -52,14 +52,14 @@ func (o fieldOrder) path(buf []uint64) []uint64 {
 // assignment. If only one has a primary value, that field is returned.
 func LatestPrimary(a, b *Field) *Field {
 	switch {
-	case a == nil || a.Primary_ == nil:
-		if b != nil && b.Primary_ != nil {
+	case a == nil || a.primary == nil:
+		if b != nil && b.primary != nil {
 			return b
 		}
 		return nil
-	case b == nil || b.Primary_ == nil:
+	case b == nil || b.primary == nil:
 		return a
-	case a.Primary_.order.before(b.Primary_.order):
+	case a.primary.order.before(b.primary.order):
 		return b
 	default:
 		return a
@@ -92,8 +92,8 @@ func (f *Field) nestDeclarationOrder(site *fieldOrder) {
 	}
 	f.declaration = f.declaration.within(site)
 	f.References = fieldRefsWithin(f.References, site)
-	if f.Primary_ != nil {
-		f.Primary_.order = f.Primary_.order.within(site)
+	if f.primary != nil {
+		f.primary.order = f.primary.order.within(site)
 	}
 	if f.Composite != nil {
 		f.compositeOrder = f.compositeOrder.within(site)
@@ -114,8 +114,8 @@ func (f *Field) nestDeclarationOrder(site *fieldOrder) {
 
 func (e *Edge) nestDeclarationOrder(site *fieldOrder) {
 	e.References = edgeRefsWithin(e.References, site)
-	if e.Primary_ != nil {
-		e.Primary_.order = e.Primary_.order.within(site)
+	if e.primary != nil {
+		e.primary.order = e.primary.order.within(site)
 	}
 	e.Map().nestDeclarationOrder(site)
 }

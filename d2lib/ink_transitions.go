@@ -53,7 +53,7 @@ func (p *labelInkPlanner) plainStrikeRanges(text d2target.Text, spans [][2]int) 
 		if p.board.MonoFontFamily != nil {
 			family = *p.board.MonoFontFamily
 		}
-	} else if override, ok := d2fonts.D2_FONT_TO_FAMILY[strings.ToLower(text.FontFamily)]; ok && !strings.EqualFold(text.FontFamily, "default") {
+	} else if override, ok := d2fonts.LookupFamily(text.FontFamily); ok && !strings.EqualFold(text.FontFamily, "default") {
 		family = override
 	}
 	style := d2fonts.FONT_STYLE_REGULAR

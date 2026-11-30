@@ -14,8 +14,8 @@ import (
 
 	"golang.org/x/text/encoding/charmap"
 
-	"github.com/d2lang/d2/d2renderers/d2scene"
-	libsvg "github.com/d2lang/d2/lib/svg"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
+	libsvg "github.com/d2lang/d2/internal/svg"
 )
 
 const (

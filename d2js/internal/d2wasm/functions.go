@@ -25,14 +25,13 @@ import (
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2renderers/d2animate"
 	"github.com/d2lang/d2/d2renderers/d2ascii"
-	"github.com/d2lang/d2/d2renderers/d2ascii/charset"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2renderers/appendix"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/internal/memfs"
 	"github.com/d2lang/d2/internal/urlenc"
-	"github.com/d2lang/d2/lib/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/d2/lib/version"
 	"github.com/d2lang/util-go/go2"
@@ -438,40 +437,24 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 		}
 	}
 
-	renderOpts := &d2svg.RenderOpts{
-		AnimateProgress:      input.Opts.AnimateProgress,
-		AnimateProgressColor: input.Opts.AnimateProgressColor,
-	}
-	if input.Opts != nil && input.Opts.Sketch != nil {
-		renderOpts.Sketch = input.Opts.Sketch
-	}
-	if input.Opts != nil && input.Opts.Pad != nil {
-		renderOpts.Pad = input.Opts.Pad
-	}
-	if input.Opts != nil && input.Opts.Center != nil {
-		renderOpts.Center = input.Opts.Center
-	}
-	if input.Opts != nil && input.Opts.ThemeID != nil {
-		renderOpts.ThemeID = input.Opts.ThemeID
-	}
-	if input.Opts != nil && input.Opts.DarkThemeID != nil {
-		renderOpts.DarkThemeID = input.Opts.DarkThemeID
-	}
-	if input.Opts != nil && input.Opts.ThemeOverrides != nil {
-		renderOpts.ThemeOverrides = input.Opts.ThemeOverrides
-	}
-	if input.Opts != nil && input.Opts.DarkThemeOverrides != nil {
-		renderOpts.DarkThemeOverrides = input.Opts.DarkThemeOverrides
-	}
-	if input.Opts != nil && input.Opts.Scale != nil {
-		renderOpts.Scale = input.Opts.Scale
+	compileOpts.AnimateProgress = input.Opts.AnimateProgress
+	compileOpts.AnimateProgressColor = input.Opts.AnimateProgressColor
+	if input.Opts != nil {
+		compileOpts.Sketch = input.Opts.Sketch
+		compileOpts.Pad = input.Opts.Pad
+		compileOpts.Center = input.Opts.Center
+		compileOpts.ThemeID = input.Opts.ThemeID
+		compileOpts.DarkThemeID = input.Opts.DarkThemeID
+		compileOpts.ThemeOverrides = input.Opts.ThemeOverrides
+		compileOpts.DarkThemeOverrides = input.Opts.DarkThemeOverrides
+		compileOpts.Scale = input.Opts.Scale
 	}
 
 	ctx := log.WithDefault(context.Background())
 	ctx = d2compiler.WithWarningHandler(ctx, func(w d2ast.Error) {
 		warnConsole(fmt.Sprintf("%s: %s", w.Range, w.Message))
 	})
-	diagram, g, err := d2lib.Compile(ctx, input.FS[inputPath], compileOpts, renderOpts)
+	diagram, g, err := d2lib.Compile(ctx, input.FS[inputPath], compileOpts)
 	if err != nil {
 		if pe, ok := err.(*d2parser.ParseError); ok {
 			errs, _ := json.Marshal(pe.Errors)
@@ -480,25 +463,34 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 		return nil, &WASMError{Message: err.Error(), Code: 500}
 	}
 
+	cfg := diagram.Config
+	pad := cfg.Pad
+	if pad == nil {
+		pad = go2.Pointer(int64(d2svg.DEFAULT_PADDING))
+	}
+	center := cfg.Center
+	if center == nil {
+		center = go2.Pointer(false)
+	}
 	return &CompileResponse{
 		FS:        input.FS,
 		InputPath: inputPath,
 		Diagram:   *diagram,
 		Graph:     *g,
 		RenderOptions: RenderOptions{
-			ThemeID:              renderOpts.ThemeID,
-			DarkThemeID:          renderOpts.DarkThemeID,
-			ThemeOverrides:       renderOpts.ThemeOverrides,
-			DarkThemeOverrides:   renderOpts.DarkThemeOverrides,
-			Sketch:               renderOpts.Sketch,
-			Pad:                  renderOpts.Pad,
-			Center:               renderOpts.Center,
-			Scale:                renderOpts.Scale,
-			ForceAppendix:        diagram.Config.ResolveForceAppendix(input.Opts.ForceAppendix),
+			ThemeID:              cfg.ThemeID,
+			DarkThemeID:          cfg.DarkThemeID,
+			ThemeOverrides:       cfg.ThemeOverrides,
+			DarkThemeOverrides:   cfg.DarkThemeOverrides,
+			Sketch:               cfg.Sketch,
+			Pad:                  pad,
+			Center:               center,
+			Scale:                cfg.Scale,
+			ForceAppendix:        cfg.ResolveForceAppendix(input.Opts.ForceAppendix),
 			Target:               input.Opts.Target,
-			AnimateInterval:      diagram.Config.ResolveAnimateInterval(input.Opts.AnimateInterval),
-			AnimateProgress:      renderOpts.AnimateProgress,
-			AnimateProgressColor: renderOpts.AnimateProgressColor,
+			AnimateInterval:      cfg.ResolveAnimateInterval(input.Opts.AnimateInterval),
+			AnimateProgress:      cfg.AnimateProgress,
+			AnimateProgressColor: cfg.AnimateProgressColor,
 			Salt:                 input.Opts.Salt,
 			NoXMLTag:             input.Opts.NoXMLTag,
 			ASCII:                input.Opts.ASCII,
@@ -635,9 +627,6 @@ func render(input RenderRequest) ([]byte, error) {
 	if scale == nil && input.Diagram.Config != nil {
 		scale = input.Diagram.Config.Scale
 	}
-	if scale != nil && *scale == -1 {
-		scale = nil
-	}
 
 	boardPath, noChildren, err := parseRenderTarget(input.Opts.Target)
 	if err != nil {
@@ -686,23 +675,26 @@ func render(input RenderRequest) ([]byte, error) {
 		}
 
 		ctx := log.WithDefault(context.Background())
-		artist := d2ascii.NewASCIIartist()
-		asciiOpts := &d2ascii.RenderOpts{Scale: scale}
+		asciiScale := scale
+		if asciiScale != nil && *asciiScale == -1 {
+			asciiScale = nil
+		}
+		asciiOpts := &d2ascii.RenderOpts{Scale: asciiScale}
 		// Set charset based on ASCII mode (default to "extended"/Unicode)
-		var charsetType charset.Type
+		var charsetType d2ascii.Charset
 		asciiMode := "extended" // Default
 		if input.Opts.ASCIIMode != nil {
 			asciiMode = *input.Opts.ASCIIMode
 		}
 		switch asciiMode {
 		case "standard":
-			charsetType = charset.ASCII
+			charsetType = d2ascii.ASCII
 		default: // "extended" or any other value defaults to Unicode
-			charsetType = charset.Unicode
+			charsetType = d2ascii.Unicode
 		}
 		asciiOpts.Charset = charsetType
 
-		out, err := artist.Render(ctx, diagram, asciiOpts)
+		out, err := d2ascii.Render(ctx, diagram, asciiOpts)
 		if err != nil {
 			return nil, &WASMError{Message: fmt.Sprintf("ASCII render failed: %s", err.Error()), Code: 500}
 		}

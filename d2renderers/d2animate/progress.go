@@ -9,6 +9,8 @@ import (
 	"math"
 	"strings"
 
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
@@ -301,7 +303,7 @@ func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS i
 	segments, clip := progressSegments(hash, footer, totalMS, durations, frames)
 	track, played := svgProgress(css, hash, footer, totalMS, lightInk, darkInk, clock, explicit, len(links) > 0)
 	strip := func(content string) string { return "<g" + clip + ">" + content + "</g>" }
-	matte := d2themes.NewThemableElement("rect", single)
+	matte := svgtheme.NewThemableElement("rect", single)
 	matte.X, matte.Y = 0, float64(footer.Min.Y)
 	matte.Width, matte.Height = float64(footer.Dx()), float64(footer.Dy())
 	paint := func(fill string) string {

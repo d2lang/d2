@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/d2lang/d2/lib/svg"
+	"github.com/d2lang/d2/internal/svg"
 )
 
 const (

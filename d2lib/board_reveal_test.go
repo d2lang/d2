@@ -12,8 +12,8 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
+	d2log "github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
-	d2log "github.com/d2lang/d2/lib/log"
 )
 
 func TestDagreStableNodeArrivalAndRemoval(t *testing.T) {
@@ -29,7 +29,7 @@ steps: {
   restore: {report: Report}
 }`
 	var calls int
-	d, _, err := Compile(d2log.WithDefault(t.Context()), src, dagreCompileOptions(&calls), nil)
+	d, _, err := Compile(d2log.WithDefault(t.Context()), src, dagreCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -551,7 +551,7 @@ func TestDagreNodeArrivalWithInvisibleGradientChange(t *testing.T) {
 a: {style.fill: %q}
 steps.add: {a.style.fill: %q; b}`, tc.from, tc.to)
 			var calls int
-			d, _, err := Compile(d2log.WithDefault(t.Context()), src, dagreCompileOptions(&calls), nil)
+			d, _, err := Compile(d2log.WithDefault(t.Context()), src, dagreCompileOptions(&calls))
 			if err != nil {
 				t.Fatal(err)
 			}

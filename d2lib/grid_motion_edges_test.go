@@ -8,8 +8,8 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/log"
 )
 
 func gridEdgeTestShape(id string, x, y int) d2target.Shape {
@@ -124,7 +124,7 @@ steps: {swap: {
 				opts.LayoutResolver = func(string) (d2graph.LayoutGraph, error) { return d2talalayout.DefaultLayout, nil }
 				opts.RouterResolver = func(string) (d2graph.RouteEdges, error) { return d2talalayout.RouteEdges, nil }
 			}
-			board, _, err := Compile(log.WithDefault(t.Context()), source, opts, nil)
+			board, _, err := Compile(log.WithDefault(t.Context()), source, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -210,7 +210,7 @@ steps: {swap: {
 				opts.LayoutResolver = func(string) (d2graph.LayoutGraph, error) { return d2talalayout.DefaultLayout, nil }
 				opts.RouterResolver = func(string) (d2graph.RouteEdges, error) { return d2talalayout.RouteEdges, nil }
 			}
-			board, _, err := Compile(log.WithDefault(t.Context()), source, opts, nil)
+			board, _, err := Compile(log.WithDefault(t.Context()), source, opts)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -10,12 +10,14 @@ import (
 	"sort"
 	"time"
 
+	"github.com/d2lang/d2/internal/d2renderers/animtrack"
+
 	"github.com/d2lang/d2/d2renderers/d2animate"
-	"github.com/d2lang/d2/d2renderers/d2raster"
-	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
+	"github.com/d2lang/d2/internal/d2renderers/d2raster"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 )
 
 const (
@@ -87,7 +89,7 @@ func planVideo(root *d2target.Diagram, intervalMS int, layers gifLayerOptions, d
 		}
 		if !f.TweenSample {
 			if len(p.segments) > firstTween && viewports[f.Diagram] != nil {
-				if tracks := d2animate.TranslationTracks(f.Diagram); tracks != nil {
+				if tracks := animtrack.TranslationTracks(f.Diagram); tracks != nil {
 					incoming := &p.segments[firstTween]
 					incoming.end = s.start
 					incoming.DurationMS = f.ElapsedMS

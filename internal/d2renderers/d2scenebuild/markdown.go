@@ -12,9 +12,9 @@ import (
 	"golang.org/x/image/math/fixed"
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
-	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2target"
 	libcolor "github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/d2renderers/d2sketch"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -193,7 +193,7 @@ func (b *builder) markdownFontFamilies(fontName string) (d2fonts.FontFamily, d2f
 	if strings.EqualFold(fontName, "mono") {
 		primary = mono
 	} else if fontName != "" && !strings.EqualFold(fontName, "default") {
-		if family, ok := d2fonts.D2_FONT_TO_FAMILY[strings.ToLower(fontName)]; ok {
+		if family, ok := d2fonts.LookupFamily(fontName); ok {
 			primary = family
 		}
 	}
@@ -353,7 +353,7 @@ func (b *builder) markdownFont(role textmeasure.MarkdownFontRole, primary, mono 
 		return d2scene.Font{}, fmt.Errorf("unknown font role %q", role)
 	}
 	fontSpec := d2fonts.Font{Family: family, Style: style}
-	fontBytes, ok := d2fonts.FontFaces.Lookup(fontSpec)
+	fontBytes, ok := d2fonts.LookupFace(fontSpec)
 	if !ok || len(fontBytes) == 0 {
 		return d2scene.Font{}, fmt.Errorf("font %s/%s is not loaded", family, style)
 	}

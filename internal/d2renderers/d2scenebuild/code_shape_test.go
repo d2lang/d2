@@ -11,10 +11,10 @@ import (
 
 	"github.com/alecthomas/chroma/v2"
 
-	"github.com/d2lang/d2/d2renderers/d2raster"
-	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
+	"github.com/d2lang/d2/internal/d2renderers/d2raster"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 )
 
 func TestBuildCodeShapeTokenGeometry(t *testing.T) {

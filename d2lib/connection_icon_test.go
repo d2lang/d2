@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	d2log "github.com/d2lang/d2/lib/log"
+	d2log "github.com/d2lang/d2/internal/log"
 )
 
 func TestMovingIconSurvivesParallelEdgeRenumbering(t *testing.T) {
@@ -18,7 +18,7 @@ steps: {
   }
 }`
 	calls := 0
-	board, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls), nil)
+	board, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}

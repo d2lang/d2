@@ -8,10 +8,10 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/internal/simplelog"
 	"github.com/d2lang/d2/internal/testlog"
 	"github.com/d2lang/d2/lib/localfile"
-	"github.com/d2lang/d2/lib/log"
 )
 
 func TestBundleLocalDeniesByDefault(t *testing.T) {

@@ -13,8 +13,8 @@ import (
 	"github.com/d2lang/d2/internal/d2layouts/d2near"
 	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
 	d2sequence2 "github.com/d2lang/d2/internal/d2layouts/d2sequence2"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/log"
 )
 
 type DiagramType string

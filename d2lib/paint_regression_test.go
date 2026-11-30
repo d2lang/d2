@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/log"
+	"github.com/d2lang/d2/internal/log"
 )
 
 func TestVariableOpacityKeepsPaintPrecision(t *testing.T) {
@@ -26,7 +26,7 @@ b.style.opacity: ${phase}
 a -> b: {style.opacity: ${alpha}}
 steps: {on: {vars: {phase: %s}}; off: {vars: {phase: %s}}}`, tc.start, tc.end, tc.start)
 			calls := 0
-			d, _, err := Compile(log.WithDefault(context.Background()), input, dagreCompileOptions(&calls), nil)
+			d, _, err := Compile(log.WithDefault(context.Background()), input, dagreCompileOptions(&calls))
 			if err != nil {
 				t.Fatal(err)
 			}

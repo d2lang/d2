@@ -7,14 +7,16 @@ import (
 	"math"
 	"strings"
 
-	"github.com/d2lang/d2/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
 	libcolor "github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/d2renderers/d2sketch"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
-	"github.com/d2lang/d2/lib/svg"
 	rough "github.com/d2lang/rough-go"
 )
 
@@ -146,7 +148,7 @@ func (b *builder) buildSketchOrdinaryShape(targetShape d2target.Shape, idPrefix 
 	if idPrefix == "" {
 		idPrefix = targetShape.ID + ":sketch"
 	}
-	fillRaw, strokeRaw := d2themes.ShapeTheme(targetShape)
+	fillRaw, strokeRaw := svgtheme.ShapeTheme(targetShape)
 	stroke, err := b.stroke(strokeRaw, targetShape.RenderedStrokeWidth(), targetShape.StrokeDash, d2scene.CapRound, d2scene.JoinRound, fmt.Sprintf("shape %q sketch stroke", targetShape.ID))
 	if err != nil {
 		return nil, err
@@ -589,7 +591,7 @@ func (b *builder) buildSketchDoubleBorderShape(targetShape d2target.Shape, fill 
 	}
 	nodes = append(nodes, innerNodes...)
 
-	fillRaw, _ := d2themes.ShapeTheme(targetShape)
+	fillRaw, _ := svgtheme.ShapeTheme(targetShape)
 	var primitive d2scene.Primitive
 	if targetShape.Type == d2target.ShapeOval || targetShape.Type == d2target.ShapeCircle {
 		box := sketchShapeBox(targetShape)
@@ -608,7 +610,7 @@ func (b *builder) buildSketchDoubleBorderShape(targetShape d2target.Shape, fill 
 }
 
 func (b *builder) buildSketchOutlineOnly(targetShape d2target.Shape, idPrefix string) ([]*d2scene.Node, error) {
-	fillRaw, strokeRaw := d2themes.ShapeTheme(targetShape)
+	fillRaw, strokeRaw := svgtheme.ShapeTheme(targetShape)
 	stroke, err := b.stroke(strokeRaw, targetShape.RenderedStrokeWidth(), targetShape.StrokeDash, d2scene.CapRound, d2scene.JoinRound, fmt.Sprintf("shape %q sketch stroke", targetShape.ID))
 	if err != nil {
 		return nil, err
@@ -645,7 +647,7 @@ func (b *builder) buildSketchStructuredShape(targetShape d2target.Shape, outerFi
 	box := sketchShapeBox(targetShape)
 	headerHeight := structuredSketchHeaderHeight(targetShape)
 	headerBox := d2scene.Box{X: box.X, Y: box.Y, Width: box.Width, Height: headerHeight}
-	outerFillRaw, outerStrokeRaw := d2themes.ShapeTheme(targetShape)
+	outerFillRaw, outerStrokeRaw := svgtheme.ShapeTheme(targetShape)
 	outerStrokeWidth, outerDashes, outerDashOffset := sketchStrokeValues(outerStroke)
 	patternTarget := targetShape
 

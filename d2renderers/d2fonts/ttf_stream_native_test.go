@@ -68,7 +68,7 @@ func TestBundledTTFStreamRejectsOtherLengths(t *testing.T) {
 }
 
 // Native builds historically register four WOFF data URLs alongside the faces
-// encoded as TTFs. FontEncodings exposes those bytes directly to callers.
+// encoded as TTFs. fontEncodings exposes those bytes directly to callers.
 func TestNativeBundledWOFFEncodings(t *testing.T) {
 	for _, tc := range []struct {
 		font Font

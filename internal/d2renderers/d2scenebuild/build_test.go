@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
-	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -322,23 +322,27 @@ func TestBuildRejectsPaddingOverflow(t *testing.T) {
 }
 
 func TestBuildUsesConfiguredPrimaryAndMonoFontAssets(t *testing.T) {
-	primary := d2fonts.FontFamily("SceneBuildPrimaryTest")
-	mono := d2fonts.FontFamily("SceneBuildMonoTest")
-	primarySpec := d2fonts.Font{Family: primary, Style: d2fonts.FONT_STYLE_REGULAR}
-	monoSpec := d2fonts.Font{Family: mono, Style: d2fonts.FONT_STYLE_REGULAR}
-	primaryBytes, ok := d2fonts.FontFaces.Lookup(d2fonts.Font{Family: d2fonts.SourceSansPro, Style: d2fonts.FONT_STYLE_REGULAR})
+	primaryBytes, ok := d2fonts.LookupFace(d2fonts.Font{Family: d2fonts.SourceSansPro, Style: d2fonts.FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("bundled primary test font is not loaded")
 	}
-	monoBytes, ok := d2fonts.FontFaces.Lookup(d2fonts.Font{Family: d2fonts.SourceCodePro, Style: d2fonts.FONT_STYLE_REGULAR})
+	monoBytes, ok := d2fonts.LookupFace(d2fonts.Font{Family: d2fonts.SourceCodePro, Style: d2fonts.FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("bundled mono test font is not loaded")
 	}
-	d2fonts.FontFaces.Set(primarySpec, append([]byte(nil), primaryBytes...))
-	d2fonts.FontFaces.Set(monoSpec, append([]byte(nil), monoBytes...))
+	primaryPtr, err := d2fonts.AddFontFamily("SceneBuildPrimaryTest", primaryBytes, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	monoPtr, err := d2fonts.AddFontFamily("SceneBuildMonoTest", monoBytes, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	primary := *primaryPtr
+	mono := *monoPtr
 	t.Cleanup(func() {
-		d2fonts.FontFaces.Delete(primarySpec)
-		d2fonts.FontFaces.Delete(monoSpec)
+		d2fonts.RemoveFontFamily(primary)
+		d2fonts.RemoveFontFamily(mono)
 	})
 
 	diagram := d2target.NewDiagram()

@@ -13,8 +13,8 @@ import (
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -570,7 +570,7 @@ The [API](api) ignores ` + "`[db](db)`" + ` and links to [docs](https://example.
 		diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), script, &d2lib.CompileOptions{
 			Ruler:          ruler,
 			LayoutResolver: layoutResolver,
-		}, nil)
+		})
 		if err != nil {
 			t.Fatal(err)
 		}

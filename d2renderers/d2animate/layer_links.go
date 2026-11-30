@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/svg"
+	"github.com/d2lang/d2/internal/svg"
 )
 
 // A fragment identifies the source shape or edge as well as the destination board.

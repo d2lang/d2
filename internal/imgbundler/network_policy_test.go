@@ -9,10 +9,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/internal/netpolicy"
 	"github.com/d2lang/d2/internal/simplelog"
 	"github.com/d2lang/d2/internal/testlog"
-	"github.com/d2lang/d2/lib/log"
 )
 
 func TestBundleRemoteNetworkPolicy(t *testing.T) {

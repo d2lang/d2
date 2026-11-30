@@ -13,7 +13,7 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/log"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/util-go/assert"
 )
@@ -74,7 +74,8 @@ a -> b: |md
 		LayoutResolver: layoutResolver,
 		FontFamily:     &fontFamily,
 		MonoFontFamily: &monoFontFamily,
-	}, renderOpts)
+		ThemeID:        renderOpts.ThemeID,
+	})
 	assert.Success(t, err)
 
 	out, err := d2svg.Render(diagram, renderOpts)

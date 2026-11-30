@@ -278,16 +278,16 @@ func TestSpacingPassesMatchLegacy(t *testing.T) {
 
 			rec := new(legacyOrders)
 			replay := newMapReplay(t, what+" rank spacing", rec, legacy, current)
-			legacyAdjustRankSpacing(legacy, MIN_RANK_SEP, isHorizontal, rec)
-			adjustRankSpacingWith(current, ix, MIN_RANK_SEP, isHorizontal, replay)
+			legacyAdjustRankSpacing(legacy, minRankSep, isHorizontal, rec)
+			adjustRankSpacingWith(current, ix, minRankSep, isHorizontal, replay)
 			replay.done()
 			sameGeometry(t, what+" rank spacing", legacy, current)
 			tiedRanks += replay.tiedRanks
 
 			rec = new(legacyOrders)
 			replay = newMapReplay(t, what+" cross-rank spacing", rec, legacy, current)
-			legacyAdjustCrossRankSpacing(legacy, MIN_RANK_SEP, !isHorizontal, rec)
-			adjustCrossRankSpacingWith(current, ix, MIN_RANK_SEP, !isHorizontal, false, replay)
+			legacyAdjustCrossRankSpacing(legacy, minRankSep, !isHorizontal, rec)
+			adjustCrossRankSpacingWith(current, ix, minRankSep, !isHorizontal, false, replay)
 			replay.done()
 			sameGeometry(t, what+" cross-rank spacing", legacy, current)
 			growPasses += replay.growPasses
@@ -332,16 +332,16 @@ func TestSpacingPassesMatchLegacyWithNaN(t *testing.T) {
 
 			rec := new(legacyOrders)
 			replay := newMapReplay(t, what+" rank spacing", rec, legacy, current)
-			legacyAdjustRankSpacing(legacy, MIN_RANK_SEP, isHorizontal, rec)
-			adjustRankSpacingWith(current, ix, MIN_RANK_SEP, isHorizontal, replay)
+			legacyAdjustRankSpacing(legacy, minRankSep, isHorizontal, rec)
+			adjustRankSpacingWith(current, ix, minRankSep, isHorizontal, replay)
 			replay.done()
 			sameGeometry(t, what+" rank spacing", legacy, current)
 			nanRanks += replay.nanRanks
 
 			rec = new(legacyOrders)
 			replay = newMapReplay(t, what+" cross-rank spacing", rec, legacy, current)
-			legacyAdjustCrossRankSpacing(legacy, MIN_RANK_SEP, !isHorizontal, rec)
-			adjustCrossRankSpacingWith(current, ix, MIN_RANK_SEP, !isHorizontal, false, replay)
+			legacyAdjustCrossRankSpacing(legacy, minRankSep, !isHorizontal, rec)
+			adjustCrossRankSpacingWith(current, ix, minRankSep, !isHorizontal, false, replay)
 			replay.done()
 			sameGeometry(t, what+" cross-rank spacing", legacy, current)
 		}
@@ -399,8 +399,8 @@ func TestCrossRankAxisOrderMatchesScan(t *testing.T) {
 			if !regularForAxisOrder(searchedIx) {
 				t.Fatalf("seed %d: test graph is not regular", seed)
 			}
-			adjustCrossRankSpacingWith(scanned, scannedIx, MIN_RANK_SEP, isHorizontal, true, seenOrderGrow{})
-			adjustCrossRankSpacingWith(searched, searchedIx, MIN_RANK_SEP, isHorizontal, false, seenOrderGrow{})
+			adjustCrossRankSpacingWith(scanned, scannedIx, minRankSep, isHorizontal, true, seenOrderGrow{})
+			adjustCrossRankSpacingWith(searched, searchedIx, minRankSep, isHorizontal, false, seenOrderGrow{})
 			for i, want := range scanned.Objects {
 				got := searched.Objects[i]
 				if *got.TopLeft != *want.TopLeft || got.Width != want.Width || got.Height != want.Height {
@@ -431,8 +431,8 @@ func TestSpacingPassesAreDeterministic(t *testing.T) {
 			var first *d2graph.Graph
 			for run := 0; run < 8; run++ {
 				g, ix := crossRankTestGraph(seed)
-				adjustRankSpacing(g, ix, MIN_RANK_SEP, isHorizontal)
-				adjustCrossRankSpacing(g, ix, MIN_RANK_SEP, !isHorizontal)
+				adjustRankSpacing(g, ix, minRankSep, isHorizontal)
+				adjustCrossRankSpacing(g, ix, minRankSep, !isHorizontal)
 				if first == nil {
 					first = g
 					continue

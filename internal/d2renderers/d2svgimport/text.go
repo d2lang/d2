@@ -8,7 +8,7 @@ import (
 	"golang.org/x/image/math/fixed"
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
-	"github.com/d2lang/d2/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/d2renderers/fontface"
 )
 
@@ -57,7 +57,7 @@ func (fonts *svgTextFonts) face(families string) (*fontface.ParsedFace, error) {
 	if face := fonts.faces[family]; face != nil {
 		return face, nil
 	}
-	data, ok := d2fonts.FontFaces.Lookup(d2fonts.Font{Family: family, Style: d2fonts.FONT_STYLE_REGULAR})
+	data, ok := d2fonts.LookupFace(d2fonts.Font{Family: family, Style: d2fonts.FONT_STYLE_REGULAR})
 	if !ok {
 		return nil, fmt.Errorf("bundled SVG text face is unavailable")
 	}

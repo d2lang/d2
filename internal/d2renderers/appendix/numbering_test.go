@@ -14,8 +14,8 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2renderers/appendix"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/internal/testlog"
-	"github.com/d2lang/d2/lib/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -59,7 +59,7 @@ func TestAppendixMixedLinkTooltipNumbering(t *testing.T) {
 		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
 			return d2dagrelayout.DefaultLayout, nil
 		},
-	}, &d2svg.RenderOpts{})
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,8 +21,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/d2lang/d2/d2renderers/d2raster"
-	"github.com/d2lang/d2/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/d2renderers/d2raster"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 )
 
 func TestImportNodeEmbeddedRasterFormatsTopologyAndPixels(t *testing.T) {

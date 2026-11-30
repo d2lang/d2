@@ -6,7 +6,7 @@ import (
 	"strconv"
 
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/svg"
+	"github.com/d2lang/d2/internal/svg"
 )
 
 // Reuse one instance for successive trips on a repeating clock. Even a long

@@ -2,8 +2,8 @@ package shape
 
 import (
 	"github.com/d2lang/d2/internal/geomath"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/svg"
 )
 
 // pathBuilder is the part of *svg.SvgPathContext the shapes draw their

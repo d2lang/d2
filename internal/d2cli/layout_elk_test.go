@@ -19,7 +19,7 @@ import (
 )
 
 func TestELKLayoutOptions(t *testing.T) {
-	wantOpts := d2elklayout.ConfigurableOpts{
+	wantOpts := d2elklayout.Options{
 		Algorithm:       "layered",
 		NodeSpacing:     123,
 		Padding:         "[top=11,left=22,bottom=33,right=44]",

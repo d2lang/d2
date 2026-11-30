@@ -10,9 +10,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
-	"github.com/d2lang/d2/d2renderers/d2raster"
-	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2renderers/d2raster"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/d2renderers/fontface"
 )
 
@@ -43,7 +43,7 @@ func (r *staticFontFallbackResolver) ResolveFallbacks(ctx context.Context, reque
 
 func TestBuildResolvesAndRendersMixedFontText(t *testing.T) {
 	primaryBytes := handDrawnFontBytes(t)
-	fallbackBytes, ok := d2fonts.FontFaces.Lookup(d2fonts.Font{Family: d2fonts.SourceSansPro, Style: d2fonts.FONT_STYLE_REGULAR})
+	fallbackBytes, ok := d2fonts.LookupFace(d2fonts.Font{Family: d2fonts.SourceSansPro, Style: d2fonts.FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("Source Sans Pro is not loaded")
 	}
@@ -82,7 +82,7 @@ func TestBuildResolvesAndRendersMixedFontText(t *testing.T) {
 
 func TestBuildKeepsFallbackBaseAndPrimaryMarkOnOneFace(t *testing.T) {
 	primaryBytes := handDrawnFontBytes(t)
-	fallbackBytes, ok := d2fonts.FontFaces.Lookup(d2fonts.Font{Family: d2fonts.SourceSansPro, Style: d2fonts.FONT_STYLE_REGULAR})
+	fallbackBytes, ok := d2fonts.LookupFace(d2fonts.Font{Family: d2fonts.SourceSansPro, Style: d2fonts.FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("Source Sans Pro is not loaded")
 	}
@@ -195,7 +195,7 @@ func TestBuildFontFallbackFailuresAreExplicitAndAtomic(t *testing.T) {
 		t.Fatalf("render missing resolver placeholder: %v", err)
 	}
 
-	fallbackBytes, ok := d2fonts.FontFaces.Lookup(d2fonts.Font{Family: d2fonts.SourceSansPro, Style: d2fonts.FONT_STYLE_REGULAR})
+	fallbackBytes, ok := d2fonts.LookupFace(d2fonts.Font{Family: d2fonts.SourceSansPro, Style: d2fonts.FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("Source Sans Pro is not loaded")
 	}
@@ -304,7 +304,7 @@ func TestBuilderSharesParsedFaceAcrossCoverageAndShaping(t *testing.T) {
 
 func TestBuildFontFallbackWorkAndResultLimits(t *testing.T) {
 	primaryBytes := handDrawnFontBytes(t)
-	fallbackBytes, ok := d2fonts.FontFaces.Lookup(d2fonts.Font{Family: d2fonts.SourceSansPro, Style: d2fonts.FONT_STYLE_REGULAR})
+	fallbackBytes, ok := d2fonts.LookupFace(d2fonts.Font{Family: d2fonts.SourceSansPro, Style: d2fonts.FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("Source Sans Pro is not loaded")
 	}
@@ -373,7 +373,7 @@ func TestBuildFontFallbackWorkAndResultLimits(t *testing.T) {
 
 func TestBuildPreservesStyleAcrossFallbackRequests(t *testing.T) {
 	primaryBytes := handDrawnFontBytes(t)
-	fallbackBytes, ok := d2fonts.FontFaces.Lookup(d2fonts.Font{Family: d2fonts.SourceSansPro, Style: d2fonts.FONT_STYLE_REGULAR})
+	fallbackBytes, ok := d2fonts.LookupFace(d2fonts.Font{Family: d2fonts.SourceSansPro, Style: d2fonts.FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("Source Sans Pro is not loaded")
 	}
@@ -409,7 +409,7 @@ func TestBuildPreservesStyleAcrossFallbackRequests(t *testing.T) {
 
 func handDrawnFontBytes(t *testing.T) []byte {
 	t.Helper()
-	data, ok := d2fonts.FontFaces.Lookup(d2fonts.Font{Family: d2fonts.HandDrawn, Style: d2fonts.FONT_STYLE_REGULAR})
+	data, ok := d2fonts.LookupFace(d2fonts.Font{Family: d2fonts.HandDrawn, Style: d2fonts.FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("hand-drawn font is not loaded")
 	}

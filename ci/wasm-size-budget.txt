@@ -42,5 +42,10 @@
 # Release-readiness fixes across d2ir, d2compiler, d2target, d2animate, d2svg,
 # svgposter, and textmeasure measure 11,578,773 raw / 3,935,321 Brotli bytes
 # in CI (+42,347 raw and +15,665 compressed over the sequence v2 build).
-raw 11590000
+# Pre-1.0 deprecation warnings, package internalization, lock-safe d2fonts
+# accessors, d2ir.MarshalJSON, and d2svg.mergeRenderOpts measure 11,590,216 raw
+# / 3,938,976 Brotli bytes in CI (+11,443 raw and +3,655 compressed over the
+# post-fix baseline; -986 Brotli bytes compared to internalization alone after
+# dropping github-markdown.css).
+raw 11600000
 brotli 3943000

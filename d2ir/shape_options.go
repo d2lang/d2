@@ -258,8 +258,8 @@ func (f *Field) shapeStartOrder() fieldOrder {
 	if f.shapeStart.sequence != 0 {
 		return f.shapeStart
 	}
-	if f.Primary_ != nil {
-		return f.Primary_.order
+	if f.primary != nil {
+		return f.primary.order
 	}
 	return fieldOrder{}
 }
@@ -280,8 +280,8 @@ func (c *compiler) resolveShapeChanges(f *Field, varsStack []*Map) {
 		}
 		prevVal, prevOK := c.resolveShapeScalar(ch.prev, f, varsStack)
 		nextScalar := ch.next
-		if i == len(f.shapeChanges)-1 && f.Primary_ != nil && sameFieldOrder(f.Primary_.order, ch.order) {
-			nextScalar = f.Primary_
+		if i == len(f.shapeChanges)-1 && f.primary != nil && sameFieldOrder(f.primary.order, ch.order) {
+			nextScalar = f.primary
 		}
 		nextVal, nextOK := c.resolveShapeScalar(nextScalar, f, varsStack)
 		if !prevOK || !nextOK {
@@ -310,7 +310,7 @@ func (c *compiler) resolveShapeChanges(f *Field, varsStack []*Map) {
 }
 
 func fieldAssignedAfter(f *Field, cutoff fieldOrder) bool {
-	if f.Primary_ != nil && cutoff.before(f.Primary_.order) {
+	if f.primary != nil && cutoff.before(f.primary.order) {
 		return true
 	}
 	if f.Composite != nil && cutoff.before(f.compositeOrder) {
@@ -325,7 +325,7 @@ func fieldAssignedAfter(f *Field, cutoff fieldOrder) bool {
 }
 
 func edgeAssignedAfter(e *Edge, cutoff fieldOrder) bool {
-	if e.Primary_ != nil && cutoff.before(e.Primary_.order) {
+	if e.primary != nil && cutoff.before(e.primary.order) {
 		return true
 	}
 	for _, ref := range e.References {
@@ -341,7 +341,7 @@ func edgeAssignedAfter(e *Edge, cutoff fieldOrder) bool {
 // established f's current shape type, or nil if no composite options remain
 // after that assignment.
 func (f *Field) ShapeOptionsAfterPrimary() *Field {
-	if f == nil || f.Primary_ == nil || f.Map() == nil {
+	if f == nil || f.primary == nil || f.Map() == nil {
 		return nil
 	}
 	cutoff := f.shapeStartOrder()

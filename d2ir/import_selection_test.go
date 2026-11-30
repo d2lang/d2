@@ -155,8 +155,8 @@ func compilePrimedImport(t *testing.T, library, source string, selective bool) (
 	}
 	root := &Map{}
 	root.initRoot()
-	root.parent.(*Field).References[0].Context_.Scope = ast
-	root.parent.(*Field).References[0].Context_.ScopeAST = ast
+	root.parent.(*Field).References[0].context.Scope = ast
+	root.parent.(*Field).References[0].context.ScopeAST = ast
 	c.compileMap(root, ast, ast)
 	c.compileSubstitutions(root, nil)
 	c.overlayClasses(root)
@@ -210,10 +210,10 @@ func TestCloneImportFieldIsolatesMutableValuesAndReferences(t *testing.T) {
 	first := cloneImportField(original)
 	second := cloneImportField(original)
 	nilScopeMap(first)
-	first.Map().Fields[0].Map().Fields[0].Primary_.Value = d2ast.FlatUnquotedString("changed")
+	first.Map().Fields[0].Map().Fields[0].primary.Value = d2ast.FlatUnquotedString("changed")
 	first.Map().Edges[0].ID.SrcPath[0] = d2ast.FlatUnquotedString("changed")
-	first.Map().Edges[0].Primary_.Value = d2ast.FlatUnquotedString("changed")
-	first.References[0].Context_.ScopeAST = nil
+	first.Map().Edges[0].primary.Value = d2ast.FlatUnquotedString("changed")
+	first.References[0].context.ScopeAST = nil
 	first.Map().Fields[2].Composite.(*Array).Values[0].(*Scalar).Value.(*d2ast.Number).Value.SetInt64(99)
 	for name, node := range map[string]Node{"template": original, "second copy": second} {
 		if got := node.Map().Edges[0].ID.SrcPath[0].ScalarString(); got != "first" {
@@ -222,7 +222,7 @@ func TestCloneImportFieldIsolatesMutableValuesAndReferences(t *testing.T) {
 		if got := node.Map().Fields[2].Composite.(*Array).Values[0].Primary().Value.ScalarString(); got != "1" {
 			t.Fatalf("%s array value = %q", name, got)
 		}
-		if node.(*Field).References[0].Context_.ScopeMap == nil {
+		if node.(*Field).References[0].context.ScopeMap == nil {
 			t.Fatalf("%s reference scope was cleared by another import", name)
 		}
 	}
@@ -306,15 +306,15 @@ func TestSelectiveImportFallbackPreservesArrayAncestry(t *testing.T) {
 			if !tc.arrayImporter {
 				firstMap := imports[0].Composite.(*Array).Values[0].(*Map)
 				secondMap := imports[1].Composite.(*Array).Values[0].(*Map)
-				ref := firstMap.Fields[0].References[0].Context_
-				if ref.ScopeMap != firstMap || secondMap.Fields[0].References[0].Context_.ScopeMap != secondMap {
+				ref := firstMap.Fields[0].References[0].context
+				if ref.ScopeMap != firstMap || secondMap.Fields[0].References[0].context.ScopeMap != secondMap {
 					t.Fatal("array map reference scope was not remapped to its private copy")
 				}
 				if !IsVar(ref.ScopeMap) {
 					t.Fatal("retained scope lost vars ancestry")
 				}
-				ref.ScopeMap.Fields[0].Primary_.Value = d2ast.FlatUnquotedString("changed")
-				if got := secondMap.Fields[0].Primary_.Value.ScalarString(); got != "original" {
+				ref.ScopeMap.Fields[0].primary.Value = d2ast.FlatUnquotedString("changed")
+				if got := secondMap.Fields[0].primary.Value.ScalarString(); got != "original" {
 					t.Fatalf("another import changed through the retained scope: %s", got)
 				}
 				third, ok := c._import(key.Value.Import, importer)
@@ -322,7 +322,7 @@ func TestSelectiveImportFallbackPreservesArrayAncestry(t *testing.T) {
 					t.Fatal(c.err)
 				}
 				thirdMap := third.(*Field).Composite.(*Array).Values[0].(*Map)
-				if got := thirdMap.Fields[0].Primary_.Value.ScalarString(); got != "original" {
+				if got := thirdMap.Fields[0].primary.Value.ScalarString(); got != "original" {
 					t.Fatalf("a subsequent import changed through the cached template: %s", got)
 				}
 			}

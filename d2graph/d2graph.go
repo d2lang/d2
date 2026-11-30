@@ -552,7 +552,7 @@ func (s *Style) Apply(key, value string) error {
 		if s.Font == nil {
 			break
 		}
-		if _, ok := d2fonts.D2_FONT_TO_FAMILY[strings.ToLower(value)]; !ok {
+		if _, ok := d2fonts.LookupFamily(value); !ok {
 			return fmt.Errorf(`"%v" is not a valid font in our system`, value)
 		}
 		s.Font.Value = strings.ToLower(value)
@@ -1209,7 +1209,7 @@ func (obj *Object) GetLabelSize(mtexts []*d2target.MText, ruler *textmeasure.Rul
 	shapeType := strings.ToLower(obj.Shape.Value)
 
 	if obj.Style.Font != nil {
-		f := d2fonts.D2_FONT_TO_FAMILY[obj.Style.Font.Value]
+		f, _ := d2fonts.LookupFamily(obj.Style.Font.Value)
 		fontFamily = &f
 	}
 
@@ -1520,11 +1520,12 @@ type Edge struct {
 	IsCurve bool         `json:"isCurve"`
 	Route   []*geo.Point `json:"route,omitempty"`
 
-	Src          *Object     `json:"-"`
+	Src *Object `json:"-"`
+	// Deprecated: use SrcArrowhead instead.
 	SrcArrow     bool        `json:"src_arrow"`
 	SrcArrowhead *Attributes `json:"srcArrowhead,omitempty"`
 	Dst          *Object     `json:"-"`
-	// TODO alixander (Mon Sep 12 2022): deprecate SrcArrow and DstArrow and just use SrcArrowhead and DstArrowhead
+	// Deprecated: use DstArrowhead instead.
 	DstArrow     bool        `json:"dst_arrow"`
 	DstArrowhead *Attributes `json:"dstArrowhead,omitempty"`
 
@@ -2029,7 +2030,8 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			if sizing := obj.sequenceHeaderSizingText(obj.Text()); sizing != nil {
 				family := fontFamily
 				if obj.Style.Font != nil {
-					family = go2.Pointer(d2fonts.D2_FONT_TO_FAMILY[obj.Style.Font.Value])
+					f, _ := d2fonts.LookupFamily(obj.Style.Font.Value)
+					family = &f
 				}
 				if dims := GetTextDimensions(mtexts, ruler, sizing, family); dims != nil {
 					contentBox.Width, contentBox.Height = float64(dims.Width), float64(dims.Height)
@@ -2076,7 +2078,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 	for _, edge := range g.Edges {
 		usedFont := fontFamily
 		if edge.Style.Font != nil {
-			f := d2fonts.D2_FONT_TO_FAMILY[edge.Style.Font.Value]
+			f, _ := d2fonts.LookupFamily(edge.Style.Font.Value)
 			usedFont = &f
 		}
 
