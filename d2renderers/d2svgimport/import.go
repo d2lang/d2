@@ -373,6 +373,7 @@ type svgImporter struct {
 	ids                    map[string]*svgElement
 	assets                 map[d2scene.AssetID]d2scene.Asset
 	stylesheetRules        []stylesheetRule
+	transformOriginRules   []transformOriginRule
 	elementNamespace       string
 	namespaceSet           bool
 	buildingMask           bool
@@ -576,7 +577,7 @@ func (i *svgImporter) parse(data []byte) (*svgElement, error) {
 			}
 		case xml.Comment:
 			if len(stack) != 0 && stack[len(stack)-1].name == "style" {
-				return nil, i.errorf("CSS comments in <style> are unsupported")
+				return nil, i.errorf("XML comments in <style> are unsupported")
 			}
 			// Comments carry no rendering semantics and remain bounded by MaxBytes.
 			declarationAllowed = false
