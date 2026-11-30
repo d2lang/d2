@@ -1040,6 +1040,38 @@ func (s *Shape) renderedBox() *geo.Box {
 	return geo.NewBox(&p, float64(s.Width), float64(s.Height))
 }
 
+// paintedBox returns the shape's rendered box expanded for top-right 3D
+// extrusions and multiple-card offsets drawn by the renderers.
+func (s *Shape) paintedBox() *geo.Box {
+	box := s.renderedBox()
+	dx, dy := s.paintedEffectOffset()
+	if dx == 0 && dy == 0 {
+		return box
+	}
+	return geo.NewBox(geo.NewPoint(box.TopLeft.X, box.TopLeft.Y-float64(dy)), box.Width+float64(dx), box.Height+float64(dy))
+}
+
+func (s *Shape) paintedEffectOffset() (dx, dy int) {
+	if s.ThreeDee {
+		switch s.Type {
+		case "", ShapeRectangle, ShapeSquare, ShapeSequenceDiagram, ShapeSequenceDiagramV2,
+			ShapeSequenceDiagramEdgeGroup, ShapeSequenceDiagramActorGroup, ShapeSequenceDiagramActor, ShapeHierarchy:
+			return THREE_DEE_OFFSET, THREE_DEE_OFFSET
+		case ShapeHexagon:
+			return THREE_DEE_OFFSET, THREE_DEE_OFFSET / 2
+		}
+	}
+	if s.Multiple {
+		switch s.Type {
+		case ShapeClass, ShapeSQLTable, ShapeImage, ShapeText, ShapeCode:
+			return 0, 0
+		default:
+			return MULTIPLE_OFFSET, MULTIPLE_OFFSET
+		}
+	}
+	return 0, 0
+}
+
 // Geometry returns the same outline and inner content box used for rendering.
 func (s *Shape) Geometry() shape.Shape {
 	return s.geometry(s.Pos, s.Width, s.Height)

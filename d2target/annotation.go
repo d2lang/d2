@@ -257,7 +257,7 @@ func (diagram *Diagram) annotationMarks(cut bool) []AnnotationMark {
 			boxes = make(map[string]*geo.Box, len(diagram.Shapes))
 			for i := range diagram.Shapes {
 				s := &diagram.Shapes[i]
-				boxes[s.ID] = s.renderedBox()
+				boxes[s.ID] = s.paintedBox()
 			}
 		}
 		return boxes[id]
@@ -269,7 +269,7 @@ func (diagram *Diagram) annotationMarks(cut bool) []AnnotationMark {
 			if a == nil {
 				continue
 			}
-			box := s.renderedBox()
+			box := s.paintedBox()
 			m := AnnotationMark{ID: s.ID, Paint: a.GetStroke(), Width: AnnotationStrokeWidth, Opacity: 1}
 			var aim *geo.Box
 			switch a.Shape {
@@ -559,7 +559,7 @@ func (diagram *Diagram) noteCollisions(note, target *geo.Box, notes []*geo.Box) 
 	score := 0.
 	for i := range diagram.Shapes {
 		s := &diagram.Shapes[i]
-		box := s.renderedBox()
+		box := s.paintedBox()
 		if target != nil && boxContains(box, target) {
 			continue
 		}
