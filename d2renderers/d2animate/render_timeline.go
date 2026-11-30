@@ -3,9 +3,10 @@ package d2animate
 import (
 	"math"
 
-	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2renderers/animtrack"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 )
 
 // RenderSVGFrames renders the artwork for WrapTimeline. A straight or eased translation
@@ -76,7 +77,7 @@ func sparseMotionFrames(frames []Frame) (indices []int, total int) {
 		sparse := n > 2 && n == len(f.Diagram.TweenFrames)
 		eased := false
 		if sparse {
-			tracks := TranslationTracks(f.Diagram)
+			tracks := animtrack.TranslationTracks(f.Diagram)
 			sparse = len(tracks) > 0
 			for _, track := range tracks {
 				if len(track.Keyframes) == 3 && track.Keyframes[0].Easing.Kind == d2scene.EaseCubicBezier {

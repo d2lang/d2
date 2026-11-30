@@ -14,7 +14,7 @@ import (
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/internal/htmlentity"
-	"github.com/d2lang/d2/lib/svg"
+	"github.com/d2lang/d2/internal/svg"
 )
 
 // MarkdownPrimitiveKind identifies the kind of native SVG primitive in a

@@ -56,7 +56,7 @@ func TestWOFF2Subsets(t *testing.T) {
 		for _, style := range d2fonts.FontStyles {
 			name := string(family) + "-" + string(style)
 			t.Run(name, func(t *testing.T) {
-				face := d2fonts.FontFaces.Get(family.Font(0, style))
+				face, _ := d2fonts.LookupFace(family.Font(0, style))
 				series := sha256.New()
 				for _, corpus := range corpora {
 					before, err := font.SubsetWOFF(face, corpus)

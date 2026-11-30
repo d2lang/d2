@@ -13,13 +13,13 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
-	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	svgappendix "github.com/d2lang/d2/internal/d2renderers/appendix"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/d2renderers/d2scenebuild"
+	d2log "github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/internal/testlog"
-	d2log "github.com/d2lang/d2/lib/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -141,8 +141,8 @@ style.fill: PaleVioletRed
 				return d2dagrelayout.DefaultLayout, nil
 			}
 			diagram, _, err := d2lib.Compile(ctx, test.script, &d2lib.CompileOptions{
-				Ruler: ruler, LayoutResolver: layoutResolver,
-			}, renderOptions)
+				Ruler: ruler, LayoutResolver: layoutResolver, ThemeID: renderOptions.ThemeID,
+			})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -1,8 +1,8 @@
 package d2image
 
 import (
-	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 )
 
 // Aspect converts validated D2 image options to the renderer's image geometry.

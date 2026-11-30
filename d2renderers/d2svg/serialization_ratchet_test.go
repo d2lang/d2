@@ -38,7 +38,7 @@ var rawSVGFormatAllowlist = map[string]int{
 	"d2renderers/d2svg/d2svg.go:\"<text class=\\\"text\\\" x=\\\"%d\\\" y=\\\"%d\\\" style=\\\"font-size: %dpx;\\\">%s</text>\"":                                        1,
 	"d2renderers/d2svg/d2svg.go:\"<title>%s</title>\"":                                                                                                                  1,
 	"d2renderers/d2svg/d2svg.go:\"<tspan %s>%s</tspan>\"":                                                                                                               1,
-	"d2renderers/d2svg/d2svg.go:\"<tspan x=\\\"%s\\\" dy=\\\"%s\\\">%s</tspan>\"":                                                                                       1,
+	"internal/d2renderers/svgassets/svgassets.go:\"<tspan x=\\\"%s\\\" dy=\\\"%s\\\">%s</tspan>\"":                                                                      1,
 	"d2renderers/d2svg/markdown.go:\"<svg x=\\\"%s\\\" y=\\\"%s\\\" width=\\\"%d\\\" height=\\\"%d\\\" viewBox=\\\"0 0 %d %d\\\" overflow=\\\"hidden\\\">\"":            1,
 	"d2renderers/d2svg/table.go:\"<path d=\\\"M %s %s L %s %s S %s %s %s %s \"":                                                                                         1,
 }
@@ -54,7 +54,9 @@ func TestSVGSerializationRatchet(t *testing.T) {
 	directories := []string{
 		filepath.Join(repositoryRoot, "d2renderers", "d2svg"),
 		filepath.Join(repositoryRoot, "internal", "d2renderers", "appendix"),
+		filepath.Join(repositoryRoot, "internal", "d2renderers", "svgassets"),
 		filepath.Join(repositoryRoot, "internal", "d2renderers", "d2sketch"),
+		filepath.Join(repositoryRoot, "internal", "d2renderers", "svgtheme"),
 		filepath.Join(repositoryRoot, "d2themes"),
 	}
 

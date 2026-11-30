@@ -54,7 +54,7 @@ func (m *Map) rememberSequenceDeletion(f *Field, order fieldOrder) {
 			if attr := f.Map().GetField(d2ast.FlatUnquotedString(name)); attr != nil {
 				selector := &Field{Name: attr.Name}
 				if scalar := attr.Primary(); scalar != nil {
-					selector.Primary_ = scalar.Copy(selector).(*Scalar)
+					selector.primary = scalar.Copy(selector).(*Scalar)
 				}
 				if arr, ok := attr.Composite.(*Array); name == "class" && ok {
 					selector.Composite = arr.Copy(selector).(*Array)

@@ -7,9 +7,9 @@ import (
 
 	"github.com/mazznoer/csscolorparser"
 
-	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2themes"
 	libcolor "github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/d2renderers/scenepaint"
 )
 

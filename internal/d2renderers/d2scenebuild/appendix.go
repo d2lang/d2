@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/shape"
 	"github.com/d2lang/d2/lib/textmeasure"

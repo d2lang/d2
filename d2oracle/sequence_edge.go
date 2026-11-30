@@ -329,8 +329,8 @@ func replaceSequenceShape(board *d2graph.Graph, boardPath []string, ast *d2ast.M
 		return false, nil
 	}
 	for _, ref := range field.References {
-		ctx := ref.Context_
-		if ctx.ScopeAST != ast || ctx.Key.Range.Path != ast.Range.Path || ref.DueToGlob_ || d2ir.IsVar(ctx.ScopeMap) {
+		ctx := ref.Context()
+		if ctx.ScopeAST != ast || ctx.Key.Range.Path != ast.Range.Path || ref.DueToGlob() || d2ir.IsVar(ctx.ScopeMap) {
 			// Clear inherited options in this occurrence before setting its new
 			// scalar. Other boards and imported declarations keep their shape.
 			reset := *change
@@ -343,16 +343,16 @@ func replaceSequenceShape(board *d2graph.Graph, boardPath []string, ast *d2ast.M
 	for _, option := range field.Map().Fields {
 		for _, ref := range option.References {
 			if ref.Primary() {
-				deleteFromMap(ref.Context_.Scope, ref.Context_.Key)
+				deleteFromMap(ref.Context().Scope, ref.Context().Key)
 			}
 		}
 	}
 	last := field.LastPrimaryKey()
 	for _, ref := range field.References {
-		key := ref.Context_.Key
+		key := ref.Context().Key
 		if ref.Primary() && key.Value.Map != nil {
 			if key.Primary.Unbox() == nil && key != last {
-				deleteFromMap(ref.Context_.Scope, key)
+				deleteFromMap(ref.Context().Scope, key)
 			} else {
 				key.Value = d2ast.MakeValueBox(key.Primary.Unbox())
 				key.Primary = d2ast.ScalarBox{}

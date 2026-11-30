@@ -360,13 +360,13 @@ func TestLazyGlobReferencesAreCanonical(t *testing.T) {
 	checkMap = func(m *Map) {
 		for _, field := range m.Fields {
 			for i, ref := range field.References {
-				if !ref.DueToLazyGlob_ {
+				if !ref.dueToLazyGlob {
 					continue
 				}
 				for _, previous := range field.References[:i] {
-					if previous.DueToLazyGlob_ && sameReferenceContext(previous.Context_, ref.Context_) &&
+					if previous.dueToLazyGlob && sameReferenceContext(previous.context, ref.context) &&
 						previous.KeyPath == ref.KeyPath && previous.String == ref.String &&
-						previous.DueToGlob_ == ref.DueToGlob_ {
+						previous.dueToGlob == ref.dueToGlob {
 						t.Fatalf("field %q contains a duplicate lazy-glob reference", field.Name.ScalarString())
 					}
 				}

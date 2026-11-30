@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/d2lang/d2/d2renderers/d2animate"
-	"github.com/d2lang/d2/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 )
 
 // Both video formats use the H.264 Level 5.2 macroblock rate. This permits

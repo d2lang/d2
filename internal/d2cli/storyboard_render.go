@@ -21,9 +21,9 @@ import (
 	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2renderers/d2animate"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
-	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/d2renderers/d2scenebuild"
 )
 
@@ -421,7 +421,7 @@ func renderStoryboard(ctx context.Context, plan []storyboardSample, opts d2svg.R
 		}
 		tiles[i] = storyboardTile{pixels, canvas}
 	}
-	faceData := d2fonts.FontFaces.Get(d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_REGULAR))
+	faceData, _ := d2fonts.LookupFace(d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_REGULAR))
 	captionFont, err := opentype.Parse(faceData)
 	if err != nil {
 		return nil, nil, err

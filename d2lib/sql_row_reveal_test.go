@@ -10,8 +10,8 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/svg"
 )
 
 func TestSQLTrailingRowsKeepExistingFieldPortsStill(t *testing.T) {

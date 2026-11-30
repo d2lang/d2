@@ -109,7 +109,7 @@ func (c *compiler) warnGenericMethodEdge(e *d2ir.Edge) {
 		return
 	}
 	ref := e.References[0]
-	k, edge := ref.Context_.Key, ref.Context_.Edge
+	k, edge := ref.Context().Key, ref.Context().Edge
 	if ref.DueToGlob() || !c.directKey(k) || edge == nil || len(k.Edges) != 1 || k.EdgeIndex != nil || k.EdgeKey != nil || k.Key != nil ||
 		edge.SrcArrow != "<" || edge.DstArrow != "" || len(edge.Src.Path) != 1 || len(edge.Dst.Path) != 1 {
 		return

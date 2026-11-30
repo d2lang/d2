@@ -27,8 +27,9 @@ func TestBundledSVGFontEncodings(t *testing.T) {
 	for _, family := range []d2fonts.FontFamily{d2fonts.SourceSansPro, d2fonts.SourceCodePro, d2fonts.HandDrawn} {
 		for _, style := range d2fonts.FontStyles {
 			f := d2fonts.Font{Family: family, Style: style}
-			ttf := d2fonts.FontFaces.Get(f)
-			if len(ttf) == 0 || d2fonts.FontEncodings.Get(f) != prefix+base64.StdEncoding.EncodeToString(ttf) {
+			ttf, _ := d2fonts.LookupFace(f)
+			encoding, _ := d2fonts.LookupEncoding(f)
+			if len(ttf) == 0 || encoding != prefix+base64.StdEncoding.EncodeToString(ttf) {
 				t.Errorf("%s %s SVG data URL differs from its bundled TTF", family, style)
 				continue
 			}
@@ -37,7 +38,7 @@ func TestBundledSVGFontEncodings(t *testing.T) {
 			}
 			subset := f.GetSVGEncodedSubset("Az09 ")
 			woff, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(subset, "data:font/woff2;base64,"))
-			if err != nil || !strings.HasPrefix(string(woff), "wOF2") || subset == f.GetEncodedFull() || subset == d2fonts.FontEncodings.Get(f) {
+			if err != nil || !strings.HasPrefix(string(woff), "wOF2") || subset == f.GetEncodedFull() || subset == encoding {
 				t.Errorf("%s %s subset fell back to the whole-font encoding", family, style)
 			}
 		}

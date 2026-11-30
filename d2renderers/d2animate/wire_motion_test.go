@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/svg"
 )
 
 func TestNativeWireUsesOneClockAndKeepsSampledFallback(t *testing.T) {

@@ -14,8 +14,8 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -29,7 +29,7 @@ func compileWithLayout(t *testing.T, source string, files fs.FS, engine string, 
 		InputPath: "film.d2", FS: files, AnimateTweens: new(true), Layout: &engine, Ruler: ruler,
 		LayoutResolver: func(string) (d2graph.LayoutGraph, error) { return layout, nil },
 	}
-	d, g, err := d2lib.Compile(log.WithDefault(t.Context()), source, opts, nil)
+	d, g, err := d2lib.Compile(log.WithDefault(t.Context()), source, opts)
 	if err != nil {
 		t.Fatal(err)
 	}

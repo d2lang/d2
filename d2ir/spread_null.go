@@ -23,9 +23,9 @@ func isCaptionFill(f *Field) bool {
 }
 
 func (c *compiler) setFieldPrimary(f *Field, value d2ast.Scalar) {
-	old := f.Primary_
+	old := f.primary
 	order := c.assignmentOrder()
-	f.Primary_ = &Scalar{parent: f, Value: value, order: order}
+	f.primary = &Scalar{parent: f, Value: value, order: order}
 	if _, null := value.(*d2ast.Null); null && IsVar(ParentMap(f)) {
 		// Ordinary nulls delete their field during compilation. A null inside
 		// vars remains a value so it can shadow a variable from an outer scope.
@@ -40,7 +40,7 @@ func (c *compiler) setFieldPrimary(f *Field, value d2ast.Scalar) {
 				f.resetShapeOptionsBefore(order)
 			}
 		} else {
-			f.recordShapeChange(old, f.Primary_, order)
+			f.recordShapeChange(old, f.primary, order)
 		}
 	}
 }
@@ -121,7 +121,7 @@ func (c *compiler) finishSpreadNulls() {
 // Retain only the creation and edits after its endpoint was recreated.
 func (e *Edge) recreatedAfter(cutoff fieldOrder) bool {
 	recreated := slices.ContainsFunc(e.References, func(ref *EdgeReference) bool {
-		return cutoff.before(ref.order) && ref.Context_.Key.EdgeIndex == nil
+		return cutoff.before(ref.order) && ref.context.Key.EdgeIndex == nil
 	})
 	if !recreated {
 		return false
@@ -129,13 +129,13 @@ func (e *Edge) recreatedAfter(cutoff fieldOrder) bool {
 	e.References = slices.DeleteFunc(e.References, func(ref *EdgeReference) bool {
 		return !cutoff.before(ref.order)
 	})
-	if e.Primary_ != nil && !cutoff.before(e.Primary_.order) {
-		e.Primary_ = nil
+	if e.primary != nil && !cutoff.before(e.primary.order) {
+		e.primary = nil
 	}
 	if m := e.Map(); m != nil {
 		m.discardBefore(cutoff)
-		if len(m.Fields)+len(m.Edges) == 0 && !slices.ContainsFunc(e.References, func(ref *EdgeReference) bool { return ref.Context_.Key.Value.Map != nil }) {
-			e.Map_ = nil
+		if len(m.Fields)+len(m.Edges) == 0 && !slices.ContainsFunc(e.References, func(ref *EdgeReference) bool { return ref.context.Key.Value.Map != nil }) {
+			e.map_ = nil
 		}
 	}
 	return true

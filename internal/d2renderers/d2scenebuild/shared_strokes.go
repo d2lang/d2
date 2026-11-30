@@ -3,36 +3,38 @@ package d2scenebuild
 import (
 	"fmt"
 
-	"github.com/d2lang/d2/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/d2renderers/borderplan"
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/d2themes"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 )
 
-func (b *builder) sharedStrokes(crossings [][]d2target.ConnectionGap, lifelineGaps map[int][]d2target.SequenceLabelGap) (map[int][]d2scene.PathCommand, map[string]d2target.ShapeBorderPlan) {
+func (b *builder) sharedStrokes(crossings [][]d2target.ConnectionGap, lifelineGaps map[int][]d2target.SequenceLabelGap) (map[int][]d2scene.PathCommand, map[string]borderplan.ShapeBorderPlan) {
 	if b.options.Sketch {
 		return nil, nil
 	}
 	edges, shapes := b.diagram.Connections, b.diagram.Shapes
 	eligibleEdge := func(i int) bool {
-		return len(crossings[i]) == 0 && len(lifelineGaps[i]) == 0 && d2themes.OpaqueStrokeIn(edges[i].Stroke, b.theme)
+		return len(crossings[i]) == 0 && len(lifelineGaps[i]) == 0 && svgtheme.OpaqueStrokeIn(edges[i].Stroke, b.theme)
 	}
 	eligibleShape := func(i int) bool { return b.opaqueShapeBorder(shapes[i]) }
 	var covering []*d2target.Connection
 	var borderOwned map[int]bool
 	if b.connectionMask == nil {
-		covering, borderOwned = d2target.SharedBorderConnections(edges, shapes, eligibleEdge, eligibleShape)
+		covering, borderOwned = borderplan.SharedBorderConnections(edges, shapes, eligibleEdge, eligibleShape)
 	}
-	return b.sharedShaftCommands(eligibleEdge, borderOwned), d2target.SharedShapeBorders(shapes, eligibleShape, covering)
+	return b.sharedShaftCommands(eligibleEdge, borderOwned), borderplan.SharedShapeBorders(shapes, eligibleShape, covering)
 }
 
 func (b *builder) opaqueShapeBorder(s d2target.Shape) bool {
-	_, stroke := d2themes.ShapeTheme(s)
-	return d2themes.OpaqueStrokeIn(stroke, b.theme)
+	_, stroke := svgtheme.ShapeTheme(s)
+	return svgtheme.OpaqueStrokeIn(stroke, b.theme)
 }
 
 // Preserve the original body primitive for its fill; return just the part
 // of its stroke which this primitive still owns.
-func splitShapeBorder(body *d2scene.Node, outline d2target.ShapeBorder) ([]*d2scene.Node, error) {
+func splitShapeBorder(body *d2scene.Node, outline borderplan.ShapeBorder) ([]*d2scene.Node, error) {
 	var stroke *d2scene.Stroke
 	switch shape := body.Primitive.(type) {
 	case d2scene.Rect:

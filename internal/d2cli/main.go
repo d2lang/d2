@@ -32,7 +32,6 @@ import (
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2renderers/d2animate"
 	"github.com/d2lang/d2/d2renderers/d2ascii"
-	"github.com/d2lang/d2/d2renderers/d2ascii/charset"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
@@ -41,12 +40,12 @@ import (
 	"github.com/d2lang/d2/internal/d2layoutfeatures"
 	"github.com/d2lang/d2/internal/d2renderers/appendix"
 	"github.com/d2lang/d2/internal/imgbundler"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/internal/netpolicy"
 	"github.com/d2lang/d2/internal/pdf"
 	"github.com/d2lang/d2/internal/pptx"
 	"github.com/d2lang/d2/internal/simplelog"
 	"github.com/d2lang/d2/lib/localfile"
-	"github.com/d2lang/d2/lib/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/d2/lib/version"
 )
@@ -681,10 +680,12 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 	}, time.Second*5)
 	defer cancel()
 
-	rootDiagram, g, err := d2lib.Compile(ctx, string(input), opts, renderOptions)
+	applyRenderOptsToCompile(opts, renderOptions)
+	rootDiagram, g, err := d2lib.Compile(ctx, string(input), opts)
 	if err != nil {
 		return nil, false, err
 	}
+	syncRenderOptsFromConfig(renderOptions, rootDiagram.Config)
 	var animateInterval int64
 	if interval := rootDiagram.Config.ResolveAnimateInterval(animateIntervalFlag); interval != nil {
 		animateInterval = *interval
@@ -703,9 +704,15 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 	// Ordinary exports historically treat nonpositive values and NaN as auto.
 	if renderOptions.Scale != nil && !(*renderOptions.Scale > 0) {
 		renderOptions.Scale = nil
+		if rootDiagram.Config != nil {
+			rootDiagram.Config.Scale = nil
+		}
 	}
 	if ext.isVideo() && video.size != (videoSize{}) {
 		renderOptions.Scale = nil
+		if rootDiagram.Config != nil {
+			rootDiagram.Config.Scale = nil
+		}
 	}
 	renderOpts := *renderOptions
 	renderOpts.AnimateProgress = &progress
@@ -1169,20 +1176,19 @@ func renderSingle(ctx context.Context, ms *xmain.State, compileDur time.Duration
 
 func _renderWithPNGEncoder(ctx context.Context, ms *xmain.State, opts d2svg.RenderOpts, inputPath, outputPath string, bundle, forceAppendix bool, ruler *textmeasure.Ruler, diagram *d2target.Diagram, outputFormat exportExtension, asciiMode string, wantPreview bool, pngEncoder *rasterPNGEncoder) ([]byte, bool, error) {
 	if outputFormat == TXT {
-		var charsetType charset.Type
+		var charsetType d2ascii.Charset
 		switch asciiMode {
 		case "standard":
-			charsetType = charset.ASCII
+			charsetType = d2ascii.ASCII
 		default: // "extended" or any other value defaults to Unicode
-			charsetType = charset.Unicode
+			charsetType = d2ascii.Unicode
 		}
 
 		renderOpts := &d2ascii.RenderOpts{
 			Scale:   opts.Scale,
 			Charset: charsetType,
 		}
-		asciiArtist := d2ascii.NewASCIIartist()
-		ascii, err := asciiArtist.Render(ctx, diagram, renderOpts)
+		ascii, err := d2ascii.Render(ctx, diagram, renderOpts)
 		if err != nil {
 			return ascii, false, err
 		}

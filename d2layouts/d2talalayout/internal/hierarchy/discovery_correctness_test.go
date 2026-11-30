@@ -14,8 +14,8 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/loops"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/trees"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/internal/testlog"
-	"github.com/d2lang/d2/lib/log"
 )
 
 type cancelWhenHierarchyMembershipCleared struct {

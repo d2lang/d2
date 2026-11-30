@@ -5,27 +5,16 @@ import (
 	"fmt"
 
 	"github.com/d2lang/d2/d2format"
-	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2oracle"
-	"github.com/d2lang/d2/lib/log"
-	"github.com/d2lang/d2/lib/textmeasure"
 )
 
 // Remember to add if err != nil checks in production.
 func main() {
-	// From one.go
-	ruler, _ := textmeasure.NewRuler()
-	layoutResolver := func(engine string) (d2graph.LayoutGraph, error) {
-		return d2dagrelayout.DefaultLayout, nil
-	}
-	compileOpts := &d2lib.CompileOptions{
-		LayoutResolver: layoutResolver,
-		Ruler:          ruler,
-	}
-	ctx := log.WithDefault(context.Background())
-	_, graph, _ := d2lib.Compile(ctx, "x -> y", compileOpts, nil)
+	_, graph, _ := d2lib.Compile(context.Background(), "x -> y", &d2lib.CompileOptions{
+		LayoutFunc: d2dagrelayout.DefaultLayout,
+	})
 
 	// Create a shape with the ID, "meow"
 	graph, _, _ = d2oracle.Create(graph, nil, "meow")

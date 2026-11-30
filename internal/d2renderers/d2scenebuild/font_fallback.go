@@ -12,7 +12,7 @@ import (
 	"golang.org/x/image/math/fixed"
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
-	"github.com/d2lang/d2/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/d2renderers/fontface"
 	"github.com/d2lang/d2/internal/d2renderers/fontfallback"
 )
@@ -755,7 +755,7 @@ func (b *builder) ensureMissingGlyphFont(retainedAssets int, retainedBytes int64
 		return id, 0, nil
 	}
 	fontSpec := d2fonts.Font{Family: d2fonts.SourceSansPro, Style: d2fonts.FONT_STYLE_REGULAR}
-	data, ok := d2fonts.FontFaces.Lookup(fontSpec)
+	data, ok := d2fonts.LookupFace(fontSpec)
 	if !ok || len(data) == 0 {
 		return "", 0, fmt.Errorf("bundled missing-glyph font is not loaded")
 	}

@@ -6,8 +6,10 @@ import (
 	"image/color"
 	"strings"
 
-	"github.com/d2lang/d2/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/d2renderers/borderplan"
+
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 )
 
 const (
@@ -266,7 +268,7 @@ func overlayPatternNode(base *d2scene.Node, pattern *builtinPattern, fallbackID 
 
 // Keep every primitive's fill, residual outline and pattern at its original
 // position in the object, including the individually filled parts of a page.
-func (b *builder) interleaveShapePaint(nodes []*d2scene.Node, borders d2target.ShapeBorderPlan, pattern *builtinPattern, idPrefix string, eligible func(*d2scene.Node) bool) ([]*d2scene.Node, error) {
+func (b *builder) interleaveShapePaint(nodes []*d2scene.Node, borders borderplan.ShapeBorderPlan, pattern *builtinPattern, idPrefix string, eligible func(*d2scene.Node) bool) ([]*d2scene.Node, error) {
 	if pattern == nil && len(borders) == 0 {
 		return nodes, nil
 	}

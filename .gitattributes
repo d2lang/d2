@@ -2,6 +2,5 @@
 **/testdata/**/*.json linguist-generated
 go.mod linguist-generated
 go.sum linguist-generated
-d2renderers/d2svg/github-markdown.css linguist-vendored
 # GitHub attests the exact bytes of each release checksum manifest.
 ci/release/checksums/*.txt text eol=lf

@@ -41,7 +41,7 @@ func TestDagreDiagramSpacing(t *testing.T) {
 }
 
 func TestDagreLayoutOptions(t *testing.T) {
-	wantOpts := d2dagrelayout.ConfigurableOpts{NodeSep: 123, EdgeSep: 67}
+	wantOpts := d2dagrelayout.Options{NodeSep: 123, EdgeSep: 67}
 	want := layoutGraphJSON(t, func(ctx context.Context, g *d2graph.Graph) error {
 		return d2dagrelayout.Layout(ctx, g, &wantOpts)
 	})

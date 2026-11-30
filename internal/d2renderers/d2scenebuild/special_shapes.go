@@ -4,9 +4,10 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/d2lang/d2/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/d2themes"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -144,7 +145,7 @@ func (b *builder) buildClassContents(targetShape d2target.Shape, box d2scene.Box
 		rowBox.Y += rowHeight
 	}
 
-	if b.options.Sketch || !d2themes.BorderCoversDivider(&targetShape, rowBox.Y, 1, b.theme) {
+	if b.options.Sketch || !svgtheme.BorderCoversDivider(&targetShape, rowBox.Y, 1, b.theme) {
 		separatorStart, separatorEnd := rowBox.X, rowBox.X+rowBox.Width
 		if radius != 0 && len(targetShape.Methods) == 0 {
 			separatorStart += radius
@@ -278,7 +279,7 @@ func (b *builder) buildSQLTableContents(targetShape d2target.Shape, box d2scene.
 		}
 		y, inset, last := targetShape.SQLRowDivider(index, rowBox.Y+rowHeight, radius)
 		rowBox.Y = y
-		if last && !b.options.Sketch && d2themes.BorderCoversDivider(&targetShape, y, 2, b.theme) {
+		if last && !b.options.Sketch && svgtheme.BorderCoversDivider(&targetShape, y, 2, b.theme) {
 			break
 		}
 		rightInset := inset

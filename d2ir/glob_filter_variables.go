@@ -254,7 +254,7 @@ func (c *compiler) applyFilterWrites(root *Map) {
 			for _, live := range field.References {
 				if live.AST().GetRange() == position {
 					if c.reserveVariableExpansion(primary.Value, variableExpansionScalarValueUnits(primary.Value)) {
-						frozen.Primary_ = primary.Copy(frozen).(*Scalar)
+						frozen.primary = primary.Copy(frozen).(*Scalar)
 					}
 					break
 				}
@@ -361,8 +361,8 @@ func (c *compiler) collectVariableScopes(root *Map) *Map {
 	collector.initCompilation()
 	values := &Map{}
 	values.initRoot()
-	values.parent.(*Field).References[0].Context_.Scope = ast
-	values.parent.(*Field).References[0].Context_.ScopeAST = ast
+	values.parent.(*Field).References[0].context.Scope = ast
+	values.parent.(*Field).References[0].context.ScopeAST = ast
 	collector.compileMap(values, ast, ast)
 	if len(c.filterWrites[root]) > 0 && !collector.stopped() {
 		if c.filterScopes == nil {

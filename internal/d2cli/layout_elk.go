@@ -59,12 +59,13 @@ func (v elkBoolValue) Set(s string) error { return v.Value.Set(strings.ToLower(s
 func (elkBoolValue) IsBoolFlag() bool     { return true }
 
 func registerELKFlags(opts *xmain.Opts) {
-	opts.String("", "elk-algorithm", "", d2elklayout.DefaultOpts.Algorithm, "layout algorithm (for connected diagrams: layered, force, stress, mrtree or radial)")
-	opts.Int64("", "elk-nodeNodeBetweenLayers", "", int64(d2elklayout.DefaultOpts.NodeSpacing), "the spacing to be preserved between any pair of nodes of two adjacent layers")
-	opts.String("", "elk-padding", "", d2elklayout.DefaultOpts.Padding, "the padding to be left to a parent element’s border when placing child elements")
-	opts.Int64("", "elk-edgeNodeBetweenLayers", "", int64(d2elklayout.DefaultOpts.EdgeNodeSpacing), "the spacing to be preserved between nodes and edges that are routed next to the node’s layer")
-	opts.Int64("", "elk-edgeEdgeBetweenLayers", "", int64(*d2elklayout.DefaultOpts.EdgeEdgeSpacing), "the spacing to be preserved between pairs of edges routed between the same pair of layers")
-	opts.Int64("", "elk-nodeSelfLoop", "", int64(d2elklayout.DefaultOpts.SelfLoopSpacing), "spacing to be preserved between a node and its self loops")
+	defaults := d2elklayout.DefaultOptions()
+	opts.String("", "elk-algorithm", "", defaults.Algorithm, "layout algorithm (for connected diagrams: layered, force, stress, mrtree or radial)")
+	opts.Int64("", "elk-nodeNodeBetweenLayers", "", int64(defaults.NodeSpacing), "the spacing to be preserved between any pair of nodes of two adjacent layers")
+	opts.String("", "elk-padding", "", defaults.Padding, "the padding to be left to a parent element’s border when placing child elements")
+	opts.Int64("", "elk-edgeNodeBetweenLayers", "", int64(defaults.EdgeNodeSpacing), "the spacing to be preserved between nodes and edges that are routed next to the node’s layer")
+	opts.Int64("", "elk-edgeEdgeBetweenLayers", "", int64(*defaults.EdgeEdgeSpacing), "the spacing to be preserved between pairs of edges routed between the same pair of layers")
+	opts.Int64("", "elk-nodeSelfLoop", "", int64(defaults.SelfLoopSpacing), "spacing to be preserved between a node and its self loops")
 	for _, f := range elkLayoutFlags {
 		switch v := f.value.(type) {
 		case float64:
@@ -80,7 +81,7 @@ func registerELKFlags(opts *xmain.Opts) {
 }
 
 func elkLayout(ms *xmain.State) (d2graph.LayoutGraph, error) {
-	opts := d2elklayout.DefaultOpts
+	opts := d2elklayout.DefaultOptions()
 	var err error
 	opts.Algorithm, err = layoutStringFlag(ms, "elk-algorithm", opts.Algorithm)
 	if err != nil {

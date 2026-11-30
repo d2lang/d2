@@ -4,12 +4,12 @@ import (
 	"encoding/base64"
 	"strings"
 
-	"github.com/d2lang/d2/lib/syncmap"
+	"github.com/d2lang/d2/internal/syncmap"
 )
 
 func registerBundledFonts(readTTF func(filename, woff string) ([]byte, error)) {
-	FontFaces = syncmap.New[Font, []byte]()
-	FontEncodings = syncmap.New[Font, string]()
+	fontFaces = syncmap.New[Font, []byte]()
+	fontEncodings = syncmap.New[Font, string]()
 
 	for _, face := range []struct {
 		filename string
@@ -44,8 +44,8 @@ func registerBundledFonts(readTTF func(filename, woff string) ([]byte, error)) {
 			uri = encoded.String()
 		}
 		font := Font{Family: face.family, Style: face.style}
-		FontFaces.Set(font, ttf)
-		FontEncodings.Set(font, uri)
+		fontFaces.Set(font, ttf)
+		fontEncodings.Set(font, uri)
 	}
 
 	// HandDrawn uses its regular and bold faces for italic and semibold.
@@ -55,11 +55,11 @@ func registerBundledFonts(readTTF func(filename, woff string) ([]byte, error)) {
 	} {
 		alias := Font{Family: HandDrawn, Style: pair.alias}
 		source := Font{Family: HandDrawn, Style: pair.source}
-		FontFaces.Set(alias, FontFaces.Get(source))
-		FontEncodings.Set(alias, FontEncodings.Get(source))
+		fontFaces.Set(alias, fontFaces.Get(source))
+		fontEncodings.Set(alias, fontEncodings.Get(source))
 	}
 	registerAppendixFaces()
-	if err := registerBundledFontFaces(); err != nil {
+	if err := registerBundledfontFaces(); err != nil {
 		panic(err)
 	}
 }

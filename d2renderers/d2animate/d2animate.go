@@ -12,7 +12,7 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2renderers/svgframe"
-	"github.com/d2lang/d2/lib/svg"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/version"
 )
 

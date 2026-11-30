@@ -45,8 +45,8 @@ func (m *Map) QueryAll(idStr string) (na []Node, _ error) {
 		for _, e := range ea {
 			if k.EdgeKey == nil {
 				na = append(na, e)
-			} else if e.Map_ != nil {
-				f := e.Map_.GetField(k.EdgeKey.IDA()...)
+			} else if e.map_ != nil {
+				f := e.map_.GetField(k.EdgeKey.IDA()...)
 				if f != nil {
 					na = append(na, f)
 				}

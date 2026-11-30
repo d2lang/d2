@@ -35,7 +35,7 @@ func (c *compiler) compileAnnotation(attrs *d2graph.Attributes, f *d2ir.Field) {
 		text := primary.Value.ScalarString()
 		if block, ok := primary.Value.(*d2ast.BlockString); ok {
 			tag := block.Tag
-			if full, ok := ShortToFullLanguageAliases[tag]; ok {
+			if full, ok := shortToFullLanguageAliases[tag]; ok {
 				tag = full
 			}
 			if tag != "markdown" {

@@ -4,13 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2lib"
-	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
-	"github.com/d2lang/d2/lib/log"
-	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/util-go/assert"
 	"github.com/d2lang/util-go/go2"
 )
@@ -20,91 +16,41 @@ func TestMain_(t *testing.T) {
 }
 
 func TestConfigHash(t *testing.T) {
-	var hash1, hash2 string
-	var err error
+	diagram1, _, err := d2lib.Compile(context.Background(), "x -> y", &d2lib.CompileOptions{
+		LayoutFunc: d2dagrelayout.DefaultLayout,
+		ThemeID:    &d2themescatalog.GrapeSoda.ID,
+	})
+	assert.Success(t, err)
+	hash1, err := diagram1.HashID(nil)
+	assert.Success(t, err)
 
-	{
-		ruler, _ := textmeasure.NewRuler()
-		layoutResolver := func(engine string) (d2graph.LayoutGraph, error) {
-			return d2dagrelayout.DefaultLayout, nil
-		}
-		renderOpts := &d2svg.RenderOpts{
-			Pad:     go2.Pointer(int64(5)),
-			ThemeID: &d2themescatalog.GrapeSoda.ID,
-		}
-		compileOpts := &d2lib.CompileOptions{
-			LayoutResolver: layoutResolver,
-			Ruler:          ruler,
-		}
-		ctx := log.WithDefault(context.Background())
-		diagram, _, _ := d2lib.Compile(ctx, "x -> y", compileOpts, renderOpts)
-		hash1, err = diagram.HashID(nil)
-		assert.Success(t, err)
-	}
-
-	{
-		ruler, _ := textmeasure.NewRuler()
-		layoutResolver := func(engine string) (d2graph.LayoutGraph, error) {
-			return d2dagrelayout.DefaultLayout, nil
-		}
-		renderOpts := &d2svg.RenderOpts{
-			Pad:     go2.Pointer(int64(5)),
-			ThemeID: &d2themescatalog.NeutralGrey.ID,
-		}
-		compileOpts := &d2lib.CompileOptions{
-			LayoutResolver: layoutResolver,
-			Ruler:          ruler,
-		}
-		ctx := log.WithDefault(context.Background())
-		diagram, _, _ := d2lib.Compile(ctx, "x -> y", compileOpts, renderOpts)
-		hash2, err = diagram.HashID(nil)
-		assert.Success(t, err)
-	}
+	diagram2, _, err := d2lib.Compile(context.Background(), "x -> y", &d2lib.CompileOptions{
+		LayoutFunc: d2dagrelayout.DefaultLayout,
+		ThemeID:    &d2themescatalog.NeutralGrey.ID,
+	})
+	assert.Success(t, err)
+	hash2, err := diagram2.HashID(nil)
+	assert.Success(t, err)
 
 	assert.NotEqual(t, hash1, hash2)
 }
 
 func TestHashSalt(t *testing.T) {
-	var hash1, hash2 string
-	var err error
+	diagram1, _, err := d2lib.Compile(context.Background(), "x -> y", &d2lib.CompileOptions{
+		LayoutFunc: d2dagrelayout.DefaultLayout,
+		ThemeID:    &d2themescatalog.GrapeSoda.ID,
+	})
+	assert.Success(t, err)
+	hash1, err := diagram1.HashID(nil)
+	assert.Success(t, err)
 
-	{
-		ruler, _ := textmeasure.NewRuler()
-		layoutResolver := func(engine string) (d2graph.LayoutGraph, error) {
-			return d2dagrelayout.DefaultLayout, nil
-		}
-		renderOpts := &d2svg.RenderOpts{
-			Pad:     go2.Pointer(int64(5)),
-			ThemeID: &d2themescatalog.GrapeSoda.ID,
-		}
-		compileOpts := &d2lib.CompileOptions{
-			LayoutResolver: layoutResolver,
-			Ruler:          ruler,
-		}
-		ctx := log.WithDefault(context.Background())
-		diagram, _, _ := d2lib.Compile(ctx, "x -> y", compileOpts, renderOpts)
-		hash1, err = diagram.HashID(nil)
-		assert.Success(t, err)
-	}
-
-	{
-		ruler, _ := textmeasure.NewRuler()
-		layoutResolver := func(engine string) (d2graph.LayoutGraph, error) {
-			return d2dagrelayout.DefaultLayout, nil
-		}
-		renderOpts := &d2svg.RenderOpts{
-			Pad:     go2.Pointer(int64(5)),
-			ThemeID: &d2themescatalog.GrapeSoda.ID,
-		}
-		compileOpts := &d2lib.CompileOptions{
-			LayoutResolver: layoutResolver,
-			Ruler:          ruler,
-		}
-		ctx := log.WithDefault(context.Background())
-		diagram, _, _ := d2lib.Compile(ctx, "x -> y", compileOpts, renderOpts)
-		hash2, err = diagram.HashID(go2.Pointer("asdf"))
-		assert.Success(t, err)
-	}
+	diagram2, _, err := d2lib.Compile(context.Background(), "x -> y", &d2lib.CompileOptions{
+		LayoutFunc: d2dagrelayout.DefaultLayout,
+		ThemeID:    &d2themescatalog.GrapeSoda.ID,
+	})
+	assert.Success(t, err)
+	hash2, err := diagram2.HashID(go2.Pointer("asdf"))
+	assert.Success(t, err)
 
 	assert.NotEqual(t, hash1, hash2)
 }

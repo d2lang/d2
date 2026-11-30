@@ -135,12 +135,13 @@ func TestRulerMetricsMatchLegacy(t *testing.T) {
 }
 
 func TestDrawRuneMetricsMatchLegacy(t *testing.T) {
-	parsed, err := parseFont(d2fonts.FontFaces.Get(d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_REGULAR)))
+	faceData, _ := d2fonts.LookupFace(d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_REGULAR))
+	parsed, err := parseFont(faceData)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, size := range []float64{0, 16.25, 65536} {
-		a := newAtlas(parsed.newFace(size), Runes)
+		a := newAtlas(parsed.newFace(size), defaultRunes)
 		for _, dot := range []geo.Point{{}, {X: .1, Y: -.3}, {X: 1 << 53, Y: -(1 << 53)}, {X: math.Inf(1), Y: math.Inf(-1)}, {X: math.NaN(), Y: math.NaN()}} {
 			for _, r := range []rune{'A', ' ', 'g', '界', unicode.ReplacementChar} {
 				for _, previous := range []rune{-1, 'A', '界'} {

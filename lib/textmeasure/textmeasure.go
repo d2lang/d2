@@ -22,25 +22,25 @@ const TAB_SIZE = 4
 const SIZELESS_FONT_SIZE = 0
 const CODE_LINE_HEIGHT = 1.3
 
-// Runes encompasses ASCII, Latin-1, and geometric shapes like black square.
+// defaultRunes encompasses ASCII, Latin-1, and geometric shapes like black square.
 // To measure a different set, assign a new slice before creating a Ruler:
 // metrics already measured for a slice are reused, so do not edit it in place.
-var Runes []rune
+var defaultRunes []rune
 
 func init() {
 	// ASCII range (U+0000 to U+007F)
 	for r := rune(0x0000); r <= rune(0x007F); r++ {
-		Runes = append(Runes, r)
+		defaultRunes = append(defaultRunes, r)
 	}
 
 	// Latin-1 Supplement (U+0080 to U+00FF)
 	for r := rune(0x0080); r <= rune(0x00FF); r++ {
-		Runes = append(Runes, r)
+		defaultRunes = append(defaultRunes, r)
 	}
 
 	// Geometric Shapes (U+25A0 to U+25FF)
 	for r := rune(0x25A0); r <= rune(0x25FF); r++ {
-		Runes = append(Runes, r)
+		defaultRunes = append(defaultRunes, r)
 	}
 }
 
@@ -140,7 +140,7 @@ func NewRuler() (*Ruler, error) {
 				Style:  fontStyle,
 			}
 			// Note: FontFaces lookup is size-agnostic
-			face, has := d2fonts.FontFaces.Lookup(font)
+			face, has := d2fonts.LookupFace(font)
 			if !has {
 				continue
 			}

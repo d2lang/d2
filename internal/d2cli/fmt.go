@@ -16,7 +16,7 @@ import (
 
 	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2parser"
-	"github.com/d2lang/d2/lib/log"
+	"github.com/d2lang/d2/internal/log"
 )
 
 func fmtCmd(ctx context.Context, ms *xmain.State, check, showDiff bool) (err error) {

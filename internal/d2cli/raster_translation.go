@@ -3,9 +3,10 @@ package d2cli
 import (
 	"image"
 
-	"github.com/d2lang/d2/d2renderers/d2animate"
-	"github.com/d2lang/d2/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/d2renderers/animtrack"
+
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/xgif"
 )
 
@@ -13,7 +14,7 @@ func rasterTranslations(board *d2target.Diagram, viewport *gifViewport) map[stri
 	if viewport == nil {
 		return nil
 	}
-	tracks := d2animate.TranslationTracks(board)
+	tracks := animtrack.TranslationTracks(board)
 	if tracks != nil {
 		for _, sample := range board.TweenFrames {
 			tl, br := sample.BoundingBox()

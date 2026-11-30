@@ -14,16 +14,16 @@ import (
 	"github.com/d2lang/d2/internal/d2renderers/fontface"
 )
 
-func TestBundledFontFacesAreRegisteredCloneSources(t *testing.T) {
+func TestBundledfontFacesAreRegisteredCloneSources(t *testing.T) {
 	for _, spec := range bundledFaceSpecs {
 		spec := spec
 		t.Run(string(spec.font.Family)+"/"+string(spec.font.Style), func(t *testing.T) {
-			data, ok := FontFaces.Lookup(spec.font)
+			data, ok := fontFaces.Lookup(spec.font)
 			if !ok || len(data) == 0 {
 				t.Fatal("bundled face is unavailable")
 			}
 			if _, privateBacking := fontface.RegisteredBundledFaceBackingDigest(data); privateBacking {
-				t.Fatal("public FontFaces entry aliases the private parser-registry backing")
+				t.Fatal("public fontFaces entry aliases the private parser-registry backing")
 			}
 			source, matched, err := fontface.RegisteredBundledFace(data, 0)
 			if err != nil || !matched || source == nil {
@@ -80,7 +80,7 @@ func TestBundledFontFacesAreRegisteredCloneSources(t *testing.T) {
 }
 
 func TestGenericParseFaceIsIsolatedFromBundledSource(t *testing.T) {
-	data, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
+	data, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("bundled face is unavailable")
 	}
@@ -111,7 +111,7 @@ func TestGenericParseFaceIsIsolatedFromBundledSource(t *testing.T) {
 }
 
 func TestBundledFontSourceCoverageMatchesParsedFace(t *testing.T) {
-	data, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
+	data, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("bundled face is unavailable")
 	}
@@ -139,7 +139,7 @@ func TestBundledFontSourceCoverageMatchesParsedFace(t *testing.T) {
 }
 
 func TestBundledFontSourceIsIsolatedFromPublicRegistryMutation(t *testing.T) {
-	data, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
+	data, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
 	if !ok || len(data) == 0 {
 		t.Fatal("bundled face is unavailable")
 	}
@@ -173,7 +173,7 @@ func TestBundledFontSourceIsIsolatedFromPublicRegistryMutation(t *testing.T) {
 }
 
 func TestRegisteredBundledFaceAuthenticatesByteIdenticalCopies(t *testing.T) {
-	data, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
+	data, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
 	if !ok || len(data) == 0 {
 		t.Fatal("bundled face is unavailable")
 	}
@@ -192,7 +192,7 @@ func TestRegisteredBundledFaceAuthenticatesByteIdenticalCopies(t *testing.T) {
 }
 
 func TestBundledFontFaceClonesAreConcurrent(t *testing.T) {
-	data, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
+	data, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("bundled face is unavailable")
 	}
@@ -247,7 +247,7 @@ func TestBundledFontFaceClonesAreConcurrent(t *testing.T) {
 }
 
 func BenchmarkRegisteredBundledFontFaceLookup(b *testing.B) {
-	data, ok := FontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
+	data, ok := fontFaces.Lookup(Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR})
 	if !ok {
 		b.Fatal("bundled face is unavailable")
 	}

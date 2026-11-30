@@ -8,8 +8,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2ascii"
-	"github.com/d2lang/d2/d2renderers/d2ascii/charset"
-	"github.com/d2lang/d2/lib/log"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -35,12 +34,19 @@ result: Outcome {
 		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
 			return d2dagrelayout.DefaultLayout, nil
 		},
-	}, nil)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, ch := range []charset.Type{charset.ASCII, charset.Unicode} {
-		output, err := d2ascii.NewASCIIartist().Render(ctx, board, &d2ascii.RenderOpts{Charset: ch})
+	for _, tc := range []struct {
+		charset    d2ascii.Charset
+		arrowLeft  string
+		arrowRight string
+	}{
+		{charset: d2ascii.ASCII, arrowLeft: "<", arrowRight: ">"},
+		{charset: d2ascii.Unicode, arrowLeft: "◀", arrowRight: "▶"},
+	} {
+		output, err := d2ascii.Render(ctx, board, &d2ascii.RenderOpts{Charset: tc.charset})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -54,7 +60,7 @@ result: Outcome {
 		if strings.Count(sep, "- ") < 8 {
 			t.Fatalf("branch divider does not span the frame:\n%s", text)
 		}
-		if strings.Count(text, charset.New(ch).ArrowLeft()) != 2 || strings.Count(text, charset.New(ch).ArrowRight()) != 1 {
+		if strings.Count(text, tc.arrowLeft) != 2 || strings.Count(text, tc.arrowRight) != 1 {
 			t.Fatalf("a message lost its arrowhead:\n%s", text)
 		}
 	}

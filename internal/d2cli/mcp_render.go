@@ -18,13 +18,12 @@ import (
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2renderers/d2ascii"
-	"github.com/d2lang/d2/d2renderers/d2ascii/charset"
-	"github.com/d2lang/d2/d2renderers/d2raster"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/d2layoutfeatures"
 	"github.com/d2lang/d2/internal/d2renderers/appendix"
+	"github.com/d2lang/d2/internal/d2renderers/d2raster"
 	"github.com/d2lang/d2/internal/d2renderers/d2scenebuild"
 	"github.com/d2lang/d2/internal/imgbundler"
 	"github.com/d2lang/d2/internal/simplelog"
@@ -114,7 +113,7 @@ func (s *mcpServer) render(ctx context.Context, _ *mcp.CallToolRequest, in *rend
 	case "txt":
 		// Each cell requires a string in the renderer's dense grid. Bound
 		// both output and temporary memory for model-supplied dimensions.
-		art, err := d2ascii.NewASCIIartist().Render(ctx, &board, &d2ascii.RenderOpts{Scale: opts.Scale, Charset: charset.Unicode, MaxCells: 1 << 20})
+		art, err := d2ascii.Render(ctx, &board, &d2ascii.RenderOpts{Scale: opts.Scale, Charset: d2ascii.Unicode, MaxCells: 1 << 20})
 		if err != nil {
 			return mcpFailure(err.Error())
 		}
@@ -194,16 +193,21 @@ func (s *mcpServer) compileForRender(ctx context.Context, path, source, layout, 
 	if layout != "" {
 		opts.Layout = &layout
 	}
-	diagram, graph, err := d2lib.Compile(ctx, source, opts, render)
+	applyRenderOptsToCompile(opts, render)
+	diagram, graph, err := d2lib.Compile(ctx, source, opts)
 	if err != nil {
 		return nil, nil, "", err
 	}
+	syncRenderOptsFromConfig(render, diagram.Config)
 	layout = engine(*opts.Layout)
 	if !isBuiltinLayout(layout) {
 		return nil, nil, "", layoutNotFound(layout)
 	}
 	if render.Scale != nil && !(*render.Scale > 0) {
 		render.Scale = nil
+		if diagram.Config != nil {
+			diagram.Config.Scale = nil
+		}
 	}
 	return diagram, graph, layout, nil
 }

@@ -21,7 +21,7 @@ func TestCompactSubsetWOFF(t *testing.T) {
 	for _, family := range d2fonts.FontFamilies {
 		for _, style := range d2fonts.FontStyles {
 			f := d2fonts.Font{Family: family, Style: style}
-			source := d2fonts.FontFaces.Get(f)
+			source, _ := d2fonts.LookupFace(f)
 			t.Run(string(family)+"/"+string(style), func(t *testing.T) {
 				t.Run("bundled", func(t *testing.T) { checkCompactSubset(t, source, "Azé 0123", true) })
 				t.Run("mixed", func(t *testing.T) { checkCompactSubset(t, source, mixed, true) })
@@ -120,7 +120,7 @@ func checkCompactSubset(t *testing.T, source []byte, corpus string, bundled bool
 
 func TestBundledSubsetMissingGlyph(t *testing.T) {
 	f := d2fonts.Font{Family: d2fonts.SourceSansPro, Style: d2fonts.FONT_STYLE_REGULAR}
-	source := d2fonts.FontFaces.Get(f)
+	source, _ := d2fonts.LookupFace(f)
 	original, err := textfont.ParseTTF(bytes.NewReader(source))
 	if err != nil {
 		t.Fatal(err)

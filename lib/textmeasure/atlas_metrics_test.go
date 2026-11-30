@@ -79,11 +79,11 @@ func legacyAtlasMapping(face font.Face, runes []rune, padding, width fixed.Int26
 func TestAtlasMetricsMatchesLegacy(t *testing.T) {
 	runeSets := [][]rune{
 		{}, {unicode.ReplacementChar}, {'A', 'g', ' ', '\t', 'A', unicode.ReplacementChar, unicode.ReplacementChar, '界', '🙂'},
-		append([]rune{unicode.ReplacementChar}, Runes...),
+		append([]rune{unicode.ReplacementChar}, defaultRunes...),
 	}
 	for _, family := range d2fonts.FontFamilies {
 		for _, style := range d2fonts.FontStyles {
-			data, ok := d2fonts.FontFaces.Lookup(d2fonts.Font{Family: family, Style: style})
+			data, ok := d2fonts.LookupFace(d2fonts.Font{Family: family, Style: style})
 			if !ok {
 				continue
 			}
@@ -122,27 +122,29 @@ func (face *atlasCountingFace) Metrics() font.Metrics {
 }
 
 func TestAtlasMetricsQueriesEachGlyphOnce(t *testing.T) {
-	parsed, err := parseFont(d2fonts.FontFaces.Get(d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_REGULAR)))
+	faceData, _ := d2fonts.LookupFace(d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_REGULAR))
+	parsed, err := parseFont(faceData)
 	if err != nil {
 		t.Fatal(err)
 	}
 	face := &atlasCountingFace{Face: parsed.newFace(16)}
-	_, _ = makeMetricsSquareMapping(face, Runes, fixed.I(2))
-	if face.boundsCalls != len(Runes) || face.metricsCalls != 1 {
+	_, _ = makeMetricsSquareMapping(face, defaultRunes, fixed.I(2))
+	if face.boundsCalls != len(defaultRunes) || face.metricsCalls != 1 {
 		t.Fatalf("bounds calls=%d, metrics calls=%d", face.boundsCalls, face.metricsCalls)
 	}
 	// Custom public faces retain the original observation/call sequence.
 	oldFace := &atlasCountingFace{Face: parsed.newFace(16)}
 	newFace := &atlasCountingFace{Face: parsed.newFace(16)}
-	oldMapping, oldBounds := legacySquareMapping(oldFace, Runes, fixed.I(2))
-	newMapping, newBounds := makeSquareMapping(newFace, Runes, fixed.I(2))
+	oldMapping, oldBounds := legacySquareMapping(oldFace, defaultRunes, fixed.I(2))
+	newMapping, newBounds := makeSquareMapping(newFace, defaultRunes, fixed.I(2))
 	if oldFace.boundsCalls != newFace.boundsCalls || oldFace.metricsCalls != newFace.metricsCalls || oldBounds != newBounds || !reflect.DeepEqual(oldMapping, newMapping) {
 		t.Fatal("custom font.Face behavior changed")
 	}
 }
 
 func TestAtlasMetricsPreservesFixedArithmetic(t *testing.T) {
-	parsed, err := parseFont(d2fonts.FontFaces.Get(d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_REGULAR)))
+	faceData, _ := d2fonts.LookupFace(d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_REGULAR))
+	parsed, err := parseFont(faceData)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +160,8 @@ func TestAtlasMetricsPreservesFixedArithmetic(t *testing.T) {
 }
 
 func BenchmarkAtlasMetrics(b *testing.B) {
-	parsed, err := parseFont(d2fonts.FontFaces.Get(d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_REGULAR)))
+	faceData, _ := d2fonts.LookupFace(d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_REGULAR))
+	parsed, err := parseFont(faceData)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -169,9 +172,9 @@ func BenchmarkAtlasMetrics(b *testing.B) {
 			b.ResetTimer()
 			for b.Loop() {
 				if legacy {
-					_, _ = legacySquareMapping(face, Runes, fixed.I(2))
+					_, _ = legacySquareMapping(face, defaultRunes, fixed.I(2))
 				} else {
-					_, _ = makeSquareMapping(face, Runes, fixed.I(2))
+					_, _ = makeSquareMapping(face, defaultRunes, fixed.I(2))
 				}
 			}
 		})

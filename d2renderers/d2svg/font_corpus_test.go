@@ -58,7 +58,7 @@ func TestCollectFontCorporaAndClasses(t *testing.T) {
 
 func TestCollectedClassesLegacyThemeParity(t *testing.T) {
 	dark := int64(200)
-	full, err := ThemeCSS("d2-test", nil, &dark, nil, nil)
+	full, err := themeCSS("d2-test", nil, &dark, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

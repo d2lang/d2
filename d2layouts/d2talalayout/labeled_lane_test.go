@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/internal/testlog"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/log"
 )
 
 // Check the text and shafts seen by consumers after translation, route

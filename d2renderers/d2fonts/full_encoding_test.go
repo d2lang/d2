@@ -15,7 +15,7 @@ import (
 func TestFullWOFFPreservesOpenTypeTables(t *testing.T) {
 	for _, style := range []FontStyle{FONT_STYLE_REGULAR, FONT_STYLE_BOLD} {
 		f := SourceSansPro.Font(0, style)
-		source := FontFaces.Get(f)
+		source := fontFaces.Get(f)
 		uri := f.GetEncodedFull()
 		woff, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(uri, woffDataPrefix))
 		if err != nil {
@@ -57,8 +57,8 @@ func TestFullWOFFPreservesOpenTypeTables(t *testing.T) {
 func TestFullWOFFRespectsRegisteredEncoding(t *testing.T) {
 	custom := Font{Family: "full WOFF test"}
 	const uri = "data:application/font-woff;base64,AAEA"
-	FontEncodings.Set(custom, uri)
-	defer FontEncodings.Delete(custom)
+	fontEncodings.Set(custom, uri)
+	defer fontEncodings.Delete(custom)
 	if got := custom.GetEncodedFull(); got != uri {
 		t.Fatal("re-encoded an unrecognized custom source")
 	}
@@ -67,8 +67,8 @@ func TestFullWOFFRespectsRegisteredEncoding(t *testing.T) {
 func TestSubsetFallsBackToFullEncoding(t *testing.T) {
 	f := Font{Family: "outline fallback"}
 	t.Cleanup(func() {
-		FontFaces.Delete(f)
-		FontEncodings.Delete(f)
+		fontFaces.Delete(f)
+		fontEncodings.Delete(f)
 	})
 
 	// Isolate the SFNT wrapper from any particular outline data. CFF stores
@@ -83,7 +83,7 @@ func TestSubsetFallsBackToFullEncoding(t *testing.T) {
 	if err := AddFontStyle(f, f.Style, face); err != nil {
 		t.Fatal(err)
 	}
-	want := FontEncodings.Get(f)
+	want := fontEncodings.Get(f)
 	got := f.GetEncodedSubset("Read pool")
 	if got != want {
 		t.Fatal("unsupported outlines did not use the registered full face")
@@ -94,7 +94,7 @@ func TestSubsetFallsBackToFullEncoding(t *testing.T) {
 	}
 
 	// Applications can register a full encoding without a source for subsets.
-	FontFaces.Delete(f)
+	fontFaces.Delete(f)
 	if got := f.GetEncodedSubset("Read pool"); got != want {
 		t.Fatal("encoding-only registration lost its full font")
 	}

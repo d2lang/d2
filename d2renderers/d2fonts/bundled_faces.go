@@ -26,20 +26,20 @@ var bundledFaceSpecs = []bundledFaceSpec{
 	{Font{Family: HandDrawn, Style: FONT_STYLE_BOLD}, [sha256.Size]byte{0x92, 0x47, 0x8c, 0xf4, 0xc0, 0x74, 0x57, 0x18, 0x1b, 0x46, 0xea, 0x7d, 0x6a, 0x55, 0x35, 0xaf, 0x98, 0x4c, 0x9f, 0x05, 0xfc, 0xcb, 0xef, 0xc8, 0xa7, 0xea, 0x34, 0x3e, 0xc6, 0x30, 0xd7, 0x11}},
 }
 
-func registerBundledFontFaces() error {
+func registerBundledfontFaces() error {
 	for _, spec := range bundledFaceSpecs {
-		data, ok := FontFaces.Lookup(spec.font)
+		data, ok := fontFaces.Lookup(spec.font)
 		if !ok || len(data) == 0 {
 			return fmt.Errorf("bundled font %s/%s is not loaded", spec.font.Family, spec.font.Style)
 		}
-		// FontFaces is a public, mutable registry. Registration retains only
+		// fontFaces is a public, mutable registry. Registration retains only
 		// authenticated metadata; the parser registry takes a private copy lazily
 		// if this face is actually used by the raster pipeline.
 		if err := fontface.RegisterBundledFace(data, spec.digest); err != nil {
 			return fmt.Errorf("register bundled font %s/%s: %w", spec.font.Family, spec.font.Style, err)
 		}
 		bundledfont.Register(data)
-		registerFullWoffEncoding(FontEncodings.Get(spec.font))
+		registerFullWoffEncoding(fontEncodings.Get(spec.font))
 	}
 	return nil
 }

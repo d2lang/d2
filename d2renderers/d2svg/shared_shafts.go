@@ -4,10 +4,14 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/d2lang/d2/internal/d2renderers/borderplan"
+
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/internal/color"
-	"github.com/d2lang/d2/lib/svg"
+	"github.com/d2lang/d2/internal/svg"
 )
 
 // A D2 class can also be a selector in the built-in SVG stylesheets. Keep
@@ -29,7 +33,7 @@ func shareableSVGClasses(classes []string) bool {
 }
 
 func shareableSVGStroke(stroke string, classes []string, themes []d2themes.Theme) bool {
-	return shareableSVGClasses(classes) && d2themes.OpaqueStrokeIn(stroke, themes...)
+	return shareableSVGClasses(classes) && svgtheme.OpaqueStrokeIn(stroke, themes...)
 }
 
 type sharedShaft struct {
@@ -38,7 +42,7 @@ type sharedShaft struct {
 }
 
 func sharedShaftPaths(connections []d2target.Connection, shapes map[string]d2target.Shape, crossings map[int]crossingEffect, themes []d2themes.Theme, borderOwned map[int]bool) map[int]sharedShaft {
-	groups := d2target.SharedShaftGroups(connections, shapes, func(i int) bool {
+	groups := borderplan.SharedShaftGroups(connections, shapes, func(i int) bool {
 		return !borderOwned[i] && crossings[i].id == "" && shareableSVGStroke(connections[i].Stroke, connections[i].Classes, themes)
 	})
 	if len(groups) == 0 {
@@ -49,15 +53,15 @@ func sharedShaftPaths(connections []d2target.Connection, shapes map[string]d2tar
 		for _, i := range members[1:] {
 			shafts[i] = sharedShaft{}
 		}
-		commands := d2target.SharedShaftPath(connections, shapes, members)
+		commands := borderplan.SharedShaftPath(connections, shapes, members)
 		shafts[first] = sharedShaft{path: commands}
 		shafts[members[len(members)-1]] = sharedShaft{last: true}
 	}
 	return shafts
 }
 
-func connectionPath(c d2target.Connection, d string, theme *d2themes.Theme) *d2themes.ThemableElement {
-	el := d2themes.NewThemableElement("path", theme)
+func connectionPath(c d2target.Connection, d string, theme *d2themes.Theme) *svgtheme.ThemableElement {
+	el := svgtheme.NewThemableElement("path", theme)
 	el.D = d
 	el.Fill = color.None
 	el.Stroke = c.Stroke
@@ -75,7 +79,7 @@ func drawSharedShaft(writer *objectWriter, c d2target.Connection, commands []d2t
 	if len(c.Classes) != 0 {
 		writer.openGroup(c.Classes, "")
 	}
-	group := d2themes.NewThemableElement("g", theme)
+	group := svgtheme.NewThemableElement("g", theme)
 	group.ClassName = "shared-shaft connection"
 	group.Stroke, group.Fill, group.Style = c.Stroke, color.None, c.CSSStyle()
 	group.AddAttributes(svg.Attr("pointer-events", "none"))

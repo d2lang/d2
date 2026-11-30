@@ -20,9 +20,9 @@ import (
 	"github.com/d2lang/d2/internal/imageasset"
 	"github.com/d2lang/d2/internal/netpolicy"
 	"github.com/d2lang/d2/internal/simplelog"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/internal/svgposter"
 	"github.com/d2lang/d2/lib/localfile"
-	"github.com/d2lang/d2/lib/svg"
 )
 
 const (

@@ -5,12 +5,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/d2lang/d2/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/label"
-	"github.com/d2lang/d2/lib/svg"
 )
 
 // PencilFill is one sampled pass of diagonal pencil strokes, in shape-local
@@ -82,7 +83,7 @@ func SamplePencilFill(s d2target.Shape) *PencilFill {
 // A user-space tile gives compound shapes a single direction of travel. A
 // cylinder's rim and walls must not each start a new set of pencil strokes.
 func pencilSVGPaint(s d2target.Shape, diagramHash string, x, y int) (defs, paint, stroke string) {
-	original, stroke := d2themes.ShapeTheme(s)
+	original, stroke := svgtheme.ShapeTheme(s)
 	fill := SamplePencilFill(s)
 	if fill == nil {
 		return "", original, stroke
@@ -105,11 +106,11 @@ func pencilSVGPaint(s d2target.Shape, diagramHash string, x, y int) (defs, paint
 		}
 		path.WriteByte('Z')
 	}
-	background := d2themes.NewThemableElement("rect", nil)
+	background := svgtheme.NewThemableElement("rect", nil)
 	background.Width, background.Height = float64(s.Width), float64(s.Height)
 	background.Fill = fill.Paper
 	outlineID := id.String() + "-strokes"
-	pencil := d2themes.NewThemableElement("use", nil)
+	pencil := svgtheme.NewThemableElement("use", nil)
 	pencil.AddAttributes(svg.HrefAttributes("#" + outlineID)...)
 	pencil.Fill = fill.Ink
 	var out strings.Builder

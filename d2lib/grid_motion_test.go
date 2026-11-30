@@ -9,13 +9,13 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/animation"
-	"github.com/d2lang/d2/lib/log"
+	"github.com/d2lang/d2/internal/log"
 )
 
 func compileGridMotionTest(t *testing.T, source string) (*d2target.Diagram, *d2graph.Graph) {
 	t.Helper()
 	var calls int
-	board, graph, err := Compile(log.WithDefault(context.Background()), source, dagreCompileOptions(&calls), nil)
+	board, graph, err := Compile(log.WithDefault(context.Background()), source, dagreCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}

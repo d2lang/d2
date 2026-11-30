@@ -33,7 +33,7 @@ func (s *spreadSite) applyArrayReset(f *Field) (keepMap bool) {
 		if !s.before(ref.order) || ref.KeyPath == nil {
 			continue
 		}
-		if ref.Primary() && ref.Context_.Key.Value.Map != nil {
+		if ref.Primary() && ref.context.Key.Value.Map != nil {
 			if reopen == nil || ref.order.before(reopen.order) {
 				reopen = ref
 			}
@@ -114,10 +114,10 @@ func (f *Field) retainAfter(site fieldOrder) bool {
 	for _, ref := range f.References {
 		remember(ref.order)
 	}
-	if s := f.Primary_; s != nil {
+	if s := f.primary; s != nil {
 		remember(s.order)
 		if !site.before(s.order) {
-			f.Primary_ = nil
+			f.primary = nil
 		}
 	}
 	if f.shapeStart.sequence != 0 && !site.before(f.shapeStart) {

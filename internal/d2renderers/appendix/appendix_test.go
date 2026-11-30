@@ -19,9 +19,9 @@ import (
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/internal/d2renderers/appendix"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/internal/testlog"
 	_ "github.com/d2lang/d2/internal/testversion"
-	"github.com/d2lang/d2/lib/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -163,7 +163,11 @@ func run(t *testing.T, tc testCase) {
 	diagram, _, err := d2lib.Compile(ctx, tc.script, &d2lib.CompileOptions{
 		Ruler:          ruler,
 		LayoutResolver: layoutResolver,
-	}, renderOpts)
+		ThemeID:        renderOpts.ThemeID,
+		Pad:            renderOpts.Pad,
+		Scale:          renderOpts.Scale,
+		Sketch:         renderOpts.Sketch,
+	})
 	if !tassert.Nil(t, err) {
 		return
 	}

@@ -91,7 +91,7 @@ func newAtlas(face font.Face, runeSets ...[]rune) *atlas {
 }
 
 // atlasMetrics is everything in an atlas except its face: the glyph mapping
-// and line metrics. They depend only on the font file, the size and Runes, and
+// and line metrics. They depend only on the font file, the size and defaultRunes, and
 // nothing changes them after newAtlas, so every Ruler can share one copy.
 type atlasMetrics struct {
 	mapping                     map[rune]glyph
@@ -99,7 +99,7 @@ type atlasMetrics struct {
 }
 
 // atlasKey identifies a bundled font file by its backing array, the size its
-// face was created at, and the rune set that was measured. Runes is exported,
+// face was created at, and the rune set that was measured. defaultRunes is exported,
 // so a caller that replaces or extends it must not be served older atlases.
 type atlasKey struct {
 	src   *byte
@@ -108,7 +108,7 @@ type atlasKey struct {
 	count int
 }
 
-// Measuring every glyph of Runes costs far more than measuring a diagram's
+// Measuring every glyph of defaultRunes costs far more than measuring a diagram's
 // labels, and each Ruler would otherwise repeat it for every face and size it
 // meets. Only D2's bundled fonts are shared: they live for the whole process,
 // whereas a caller's font may be registered afresh for every diagram and must
@@ -122,10 +122,10 @@ var (
 	sharedAtlasesSize atomic.Int32
 )
 
-// sharedAtlas returns an atlas of Runes for face, which is parsed at size.
+// sharedAtlas returns an atlas of defaultRunes for face, which is parsed at size.
 func (f *parsedFont) sharedAtlas(face font.Face, size int) *atlas {
 	// Read the set once, so that the key names the runes that are measured.
-	runes := Runes
+	runes := defaultRunes
 	if !bundledfont.Is(f.src) || len(runes) == 0 {
 		return newAtlas(face, runes)
 	}

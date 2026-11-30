@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/log"
 )
 
 func TestPartialLayoutSurvivesOlderCoreResponse(t *testing.T) {

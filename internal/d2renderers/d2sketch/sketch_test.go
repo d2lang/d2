@@ -25,9 +25,9 @@ import (
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/d2renderers/d2sketch"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/internal/testlog"
 	_ "github.com/d2lang/d2/internal/testversion"
-	"github.com/d2lang/d2/lib/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -1466,7 +1466,9 @@ func run(t *testing.T, tc testCase) {
 		Layout:         &tc.engine,
 		LayoutResolver: layoutResolver,
 		FontFamily:     go2.Pointer(d2fonts.HandDrawn),
-	}, renderOpts)
+		Sketch:         renderOpts.Sketch,
+		ThemeID:        renderOpts.ThemeID,
+	})
 	if !tassert.Nil(t, err) {
 		return
 	}

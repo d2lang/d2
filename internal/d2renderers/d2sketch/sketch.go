@@ -6,13 +6,14 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/internal/color"
 	"github.com/d2lang/d2/internal/d2renderers/patternassets"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
-	"github.com/d2lang/d2/lib/svg"
 	rough "github.com/d2lang/rough-go"
 	"github.com/d2lang/util-go/go2"
 )
@@ -100,7 +101,7 @@ func defineFillPatterns(buf *bytes.Buffer, diagramHash string, share bool) {
 // corners have the given radius, clamped like SVG's rx so it never exceeds half
 // of the shorter side.
 func roundedRectPath(width, height, radius float64) string {
-	r := d2themes.ClampBorderRadius(radius, width, height)
+	r := svgtheme.ClampBorderRadius(radius, width, height)
 	f := svg.FormatFloat
 	return fmt.Sprintf("M %s 0 H %s A %s %s 0 0 1 %s %s V %s A %s %s 0 0 1 %s %s H %s A %s %s 0 0 1 0 %s V %s A %s %s 0 0 1 %s 0 Z",
 		f(r), f(width-r),
@@ -129,7 +130,7 @@ func Rect(shape d2target.Shape, diagramHash string) (string, error) {
 		return "", err
 	}
 	output, paint, stroke := pencilSVGPaint(shape, diagramHash, 0, 0)
-	pathEl := d2themes.NewThemableElement("path", nil)
+	pathEl := svgtheme.NewThemableElement("path", nil)
 	pathEl.SetTranslate(float64(shape.Pos.X), float64(shape.Pos.Y))
 	pathEl.Fill, pathEl.Stroke = paint, stroke
 	pathEl.FillPattern = shape.FillPattern
@@ -145,7 +146,7 @@ func Rect(shape d2target.Shape, diagramHash string) (string, error) {
 		output += pathEl.Render()
 	}
 
-	sketchOEl := d2themes.NewThemableElement("rect", nil)
+	sketchOEl := svgtheme.NewThemableElement("rect", nil)
 	sketchOEl.SetTranslate(float64(shape.Pos.X), float64(shape.Pos.Y))
 	sketchOEl.Width = float64(shape.Width)
 	sketchOEl.Height = float64(shape.Height)
@@ -157,7 +158,7 @@ func Rect(shape d2target.Shape, diagramHash string) (string, error) {
 		sketchOEl.SetMaskID(svg.LiteralID(diagramHash))
 	}
 
-	renderedSO, err := d2themes.NewThemableSketchOverlay(sketchOEl, TexturePaint(shape, pathEl.Fill)).Render()
+	renderedSO, err := svgtheme.NewThemableSketchOverlay(sketchOEl, TexturePaint(shape, pathEl.Fill)).Render()
 	if err != nil {
 		return "", err
 	}
@@ -183,7 +184,7 @@ func DoubleRect(shape d2target.Shape, diagramHash string) (string, error) {
 
 	output, paint, stroke := pencilSVGPaint(shape, diagramHash, 0, 0)
 
-	pathEl := d2themes.NewThemableElement("path", nil)
+	pathEl := svgtheme.NewThemableElement("path", nil)
 	pathEl.SetTranslate(float64(shape.Pos.X), float64(shape.Pos.Y))
 	pathEl.Fill, pathEl.Stroke = paint, stroke
 	pathEl.FillPattern = shape.FillPattern
@@ -199,9 +200,9 @@ func DoubleRect(shape d2target.Shape, diagramHash string) (string, error) {
 		output += pathEl.Render()
 	}
 
-	pathEl = d2themes.NewThemableElement("path", nil)
+	pathEl = svgtheme.NewThemableElement("path", nil)
 	pathEl.SetTranslate(float64(shape.Pos.X+d2target.INNER_BORDER_OFFSET), float64(shape.Pos.Y+d2target.INNER_BORDER_OFFSET))
-	pathEl.Fill, pathEl.Stroke = d2themes.ShapeTheme(shape)
+	pathEl.Fill, pathEl.Stroke = svgtheme.ShapeTheme(shape)
 	// No need for inner to double paint
 	pathEl.Fill = "transparent"
 	pathEl.ClassName = "shape"
@@ -216,7 +217,7 @@ func DoubleRect(shape d2target.Shape, diagramHash string) (string, error) {
 		output += pathEl.Render()
 	}
 
-	sketchOEl := d2themes.NewThemableElement("rect", nil)
+	sketchOEl := svgtheme.NewThemableElement("rect", nil)
 	sketchOEl.SetTranslate(float64(shape.Pos.X), float64(shape.Pos.Y))
 	sketchOEl.Width = float64(shape.Width)
 	sketchOEl.Height = float64(shape.Height)
@@ -228,7 +229,7 @@ func DoubleRect(shape d2target.Shape, diagramHash string) (string, error) {
 		sketchOEl.SetMaskID(svg.LiteralID(diagramHash))
 	}
 
-	renderedSO, err := d2themes.NewThemableSketchOverlay(sketchOEl, TexturePaint(shape, shape.Fill)).Render()
+	renderedSO, err := svgtheme.NewThemableSketchOverlay(sketchOEl, TexturePaint(shape, shape.Fill)).Render()
 	if err != nil {
 		return "", err
 	}
@@ -246,7 +247,7 @@ func Oval(shape d2target.Shape, diagramHash string) (string, error) {
 		return "", err
 	}
 	output, paint, stroke := pencilSVGPaint(shape, diagramHash, 0, 0)
-	pathEl := d2themes.NewThemableElement("path", nil)
+	pathEl := svgtheme.NewThemableElement("path", nil)
 	pathEl.SetTranslate(float64(shape.Pos.X), float64(shape.Pos.Y))
 	pathEl.Fill, pathEl.Stroke = paint, stroke
 	pathEl.FillPattern = shape.FillPattern
@@ -262,7 +263,7 @@ func Oval(shape d2target.Shape, diagramHash string) (string, error) {
 		output += pathEl.Render()
 	}
 
-	soElement := d2themes.NewThemableElement("ellipse", nil)
+	soElement := svgtheme.NewThemableElement("ellipse", nil)
 	soElement.SetTranslate(float64(shape.Pos.X+shape.Width/2), float64(shape.Pos.Y+shape.Height/2))
 	soElement.Rx = float64(shape.Width / 2)
 	soElement.Ry = float64(shape.Height / 2)
@@ -271,7 +272,7 @@ func Oval(shape d2target.Shape, diagramHash string) (string, error) {
 		soElement.SetMaskID(svg.LiteralID(diagramHash))
 	}
 
-	renderedSO, err := d2themes.NewThemableSketchOverlay(
+	renderedSO, err := svgtheme.NewThemableSketchOverlay(
 		soElement,
 		TexturePaint(shape, pathEl.Fill),
 	).Render()
@@ -302,7 +303,7 @@ func DoubleOval(shape d2target.Shape, diagramHash string) (string, error) {
 
 	output, paint, stroke := pencilSVGPaint(shape, diagramHash, 0, 0)
 
-	pathEl := d2themes.NewThemableElement("path", nil)
+	pathEl := svgtheme.NewThemableElement("path", nil)
 	pathEl.SetTranslate(float64(shape.Pos.X), float64(shape.Pos.Y))
 	pathEl.Fill, pathEl.Stroke = paint, stroke
 	pathEl.FillPattern = shape.FillPattern
@@ -318,9 +319,9 @@ func DoubleOval(shape d2target.Shape, diagramHash string) (string, error) {
 		output += pathEl.Render()
 	}
 
-	pathEl = d2themes.NewThemableElement("path", nil)
+	pathEl = svgtheme.NewThemableElement("path", nil)
 	pathEl.SetTranslate(float64(shape.Pos.X), float64(shape.Pos.Y))
-	pathEl.Fill, pathEl.Stroke = d2themes.ShapeTheme(shape)
+	pathEl.Fill, pathEl.Stroke = svgtheme.ShapeTheme(shape)
 	// No need for inner to double paint
 	pathEl.Fill = "transparent"
 	pathEl.ClassName = "shape"
@@ -334,7 +335,7 @@ func DoubleOval(shape d2target.Shape, diagramHash string) (string, error) {
 		pathEl.D = p
 		output += pathEl.Render()
 	}
-	soElement := d2themes.NewThemableElement("ellipse", nil)
+	soElement := svgtheme.NewThemableElement("ellipse", nil)
 	soElement.SetTranslate(float64(shape.Pos.X+shape.Width/2), float64(shape.Pos.Y+shape.Height/2))
 	soElement.Rx = float64(shape.Width / 2)
 	soElement.Ry = float64(shape.Height / 2)
@@ -343,7 +344,7 @@ func DoubleOval(shape d2target.Shape, diagramHash string) (string, error) {
 		soElement.SetMaskID(svg.LiteralID(diagramHash))
 	}
 
-	renderedSO, err := d2themes.NewThemableSketchOverlay(
+	renderedSO, err := svgtheme.NewThemableSketchOverlay(
 		soElement,
 		TexturePaint(shape, shape.Fill),
 	).Render()
@@ -364,7 +365,7 @@ func Paths(shape d2target.Shape, diagramHash string, paths []string) (string, er
 		if err != nil {
 			return "", err
 		}
-		pathEl := d2themes.NewThemableElement("path", nil)
+		pathEl := svgtheme.NewThemableElement("path", nil)
 		pathEl.Fill, pathEl.Stroke = paint, stroke
 		pathEl.FillPattern = shape.FillPattern
 		pathEl.ClassName = "shape"
@@ -379,7 +380,7 @@ func Paths(shape d2target.Shape, diagramHash string, paths []string) (string, er
 			output += pathEl.Render()
 		}
 
-		soElement := d2themes.NewThemableElement("path", nil)
+		soElement := svgtheme.NewThemableElement("path", nil)
 
 		if shape.Label != "" && label.FromString(shape.LabelPosition).IsBorder() {
 			soElement.SetMaskID(svg.LiteralID(diagramHash))
@@ -387,7 +388,7 @@ func Paths(shape d2target.Shape, diagramHash string, paths []string) (string, er
 
 		for _, p := range sketchPaths {
 			soElement.D = p
-			renderedSO, err := d2themes.NewThemableSketchOverlay(
+			renderedSO, err := svgtheme.NewThemableSketchOverlay(
 				soElement,
 				TexturePaint(shape, pathEl.Fill),
 			).Render()
@@ -445,7 +446,7 @@ func ConnectionWithAttributes(connection d2target.Connection, path string, attri
 				return "", err
 			}
 
-			pathEl1 := d2themes.NewThemableElement("path", nil)
+			pathEl1 := svgtheme.NewThemableElement("path", nil)
 			pathEl1.D = path1
 			pathEl1.Fill = color.None
 			pathEl1.Stroke = connection.Stroke
@@ -454,7 +455,7 @@ func ConnectionWithAttributes(connection d2target.Connection, path string, attri
 			pathEl1.Style += "animation-direction: reverse;"
 			pathEl1.AddAttributes(attributes...)
 
-			pathEl2 := d2themes.NewThemableElement("path", nil)
+			pathEl2 := svgtheme.NewThemableElement("path", nil)
 			pathEl2.D = path2
 			pathEl2.Fill = color.None
 			pathEl2.Stroke = connection.Stroke
@@ -463,7 +464,7 @@ func ConnectionWithAttributes(connection d2target.Connection, path string, attri
 			pathEl2.AddAttributes(attributes...)
 			return pathEl1.Render() + " " + pathEl2.Render(), nil
 		} else {
-			pathEl := d2themes.NewThemableElement("path", nil)
+			pathEl := svgtheme.NewThemableElement("path", nil)
 			pathEl.D = path
 			pathEl.Fill = color.None
 			pathEl.Stroke = connection.Stroke
@@ -485,7 +486,7 @@ func ConnectionWithAttributes(connection d2target.Connection, path string, attri
 
 		output := ""
 
-		pathEl := d2themes.NewThemableElement("path", nil)
+		pathEl := svgtheme.NewThemableElement("path", nil)
 		pathEl.Fill = color.None
 		pathEl.Stroke = connection.Stroke
 		pathEl.ClassName = fmt.Sprintf("connection%s", animatedClass)
@@ -507,9 +508,9 @@ func Table(shape d2target.Shape) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	pathEl := d2themes.NewThemableElement("path", nil)
+	pathEl := svgtheme.NewThemableElement("path", nil)
 	pathEl.SetTranslate(float64(shape.Pos.X), float64(shape.Pos.Y))
-	pathEl.Fill, pathEl.Stroke = d2themes.ShapeTheme(shape)
+	pathEl.Fill, pathEl.Stroke = svgtheme.ShapeTheme(shape)
 	pathEl.FillPattern = shape.FillPattern
 	pathEl.ClassName = "shape"
 	pathEl.Style = shape.CSSStyle()
@@ -530,7 +531,7 @@ func Table(shape d2target.Shape) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	pathEl = d2themes.NewThemableElement("path", nil)
+	pathEl = svgtheme.NewThemableElement("path", nil)
 	pathEl.SetTranslate(float64(shape.Pos.X), float64(shape.Pos.Y))
 	pathEl.Fill = shape.Fill
 	pathEl.FillPattern = shape.FillPattern
@@ -548,7 +549,7 @@ func Table(shape d2target.Shape) (string, error) {
 			float64(shape.LabelHeight),
 		)
 
-		textEl := d2themes.NewThemableElement("text", nil)
+		textEl := svgtheme.NewThemableElement("text", nil)
 		textEl.X = tl.X
 		textEl.Y = tl.Y + float64(shape.LabelHeight)*3/4
 		textEl.Fill = shape.GetFontColor()
@@ -589,7 +590,7 @@ func Table(shape d2target.Shape) (string, error) {
 			float64(shape.FontSize),
 		)
 
-		textEl := d2themes.NewThemableElement("text", nil)
+		textEl := svgtheme.NewThemableElement("text", nil)
 		textEl.X = nameTL.X
 		textEl.Y = nameTL.Y + float64(shape.FontSize)*3/4
 		textEl.Fill = shape.PrimaryAccentColor
@@ -629,7 +630,7 @@ func Table(shape d2target.Shape) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		pathEl := d2themes.NewThemableElement("path", nil)
+		pathEl := svgtheme.NewThemableElement("path", nil)
 		pathEl.Fill = shape.Fill
 		pathEl.FillPattern = shape.FillPattern
 		for _, p := range paths {
@@ -641,11 +642,11 @@ func Table(shape d2target.Shape) (string, error) {
 		}
 	}
 
-	sketchOEl := d2themes.NewThemableElement("rect", nil)
+	sketchOEl := svgtheme.NewThemableElement("rect", nil)
 	sketchOEl.SetTranslate(float64(shape.Pos.X), float64(shape.Pos.Y))
 	sketchOEl.Width = float64(shape.Width)
 	sketchOEl.Height = float64(shape.Height)
-	renderedSO, err := d2themes.NewThemableSketchOverlay(sketchOEl, pathEl.Fill).Render()
+	renderedSO, err := svgtheme.NewThemableSketchOverlay(sketchOEl, pathEl.Fill).Render()
 	if err != nil {
 		return "", err
 	}
@@ -661,9 +662,9 @@ func Class(shape d2target.Shape) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	pathEl := d2themes.NewThemableElement("path", nil)
+	pathEl := svgtheme.NewThemableElement("path", nil)
 	pathEl.SetTranslate(float64(shape.Pos.X), float64(shape.Pos.Y))
-	pathEl.Fill, pathEl.Stroke = d2themes.ShapeTheme(shape)
+	pathEl.Fill, pathEl.Stroke = svgtheme.ShapeTheme(shape)
 	pathEl.FillPattern = shape.FillPattern
 	pathEl.ClassName = "shape"
 	pathEl.Style = shape.CSSStyle()
@@ -685,7 +686,7 @@ func Class(shape d2target.Shape) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	pathEl = d2themes.NewThemableElement("path", nil)
+	pathEl = svgtheme.NewThemableElement("path", nil)
 	pathEl.SetTranslate(float64(shape.Pos.X), float64(shape.Pos.Y))
 	pathEl.Fill = shape.Fill
 	pathEl.FillPattern = shape.FillPattern
@@ -695,11 +696,11 @@ func Class(shape d2target.Shape) (string, error) {
 		output += pathEl.Render()
 	}
 
-	sketchOEl := d2themes.NewThemableElement("rect", nil)
+	sketchOEl := svgtheme.NewThemableElement("rect", nil)
 	sketchOEl.SetTranslate(float64(shape.Pos.X), float64(shape.Pos.Y))
 	sketchOEl.Width = float64(shape.Width)
 	sketchOEl.Height = headerBox.Height
-	renderedSO, err := d2themes.NewThemableSketchOverlay(sketchOEl, pathEl.Fill).Render()
+	renderedSO, err := svgtheme.NewThemableSketchOverlay(sketchOEl, pathEl.Fill).Render()
 	if err != nil {
 		return "", err
 	}
@@ -713,7 +714,7 @@ func Class(shape d2target.Shape) (string, error) {
 			float64(shape.LabelHeight),
 		)
 
-		textEl := d2themes.NewThemableElement("text", nil)
+		textEl := svgtheme.NewThemableElement("text", nil)
 		textEl.X = tl.X + float64(shape.LabelWidth)/2
 		textEl.Y = tl.Y + float64(shape.LabelHeight)*3/4
 		textEl.Fill = shape.GetFontColor()
@@ -740,7 +741,7 @@ func Class(shape d2target.Shape) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	pathEl = d2themes.NewThemableElement("path", nil)
+	pathEl = svgtheme.NewThemableElement("path", nil)
 	pathEl.Fill = shape.Fill
 	pathEl.FillPattern = shape.FillPattern
 	pathEl.ClassName = "class_header"
@@ -772,7 +773,7 @@ func classRow(shape d2target.Shape, box *geo.Box, prefix, nameText, typeText str
 		fontSize,
 	)
 
-	textEl := d2themes.NewThemableElement("text", nil)
+	textEl := svgtheme.NewThemableElement("text", nil)
 	textEl.X = prefixTL.X
 	textEl.Y = prefixTL.Y + fontSize*3/4
 	textEl.Fill = shape.PrimaryAccentColor
@@ -961,7 +962,7 @@ func ArrowheadsWithPaint(connection d2target.Connection, srcAdj, dstAdj *geo.Poi
 		if extra != nil {
 			roughPaths = append(roughPaths, computeRoughPaths(g, *extra)...)
 		}
-		pathEl := d2themes.NewThemableElement("path", nil)
+		pathEl := svgtheme.NewThemableElement("path", nil)
 		pathEl.ClassName = "connection"
 		pathEl.AddAttributes(svg.Attr("transform", transform))
 		for _, rp := range roughPaths {

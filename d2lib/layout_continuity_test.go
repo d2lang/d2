@@ -8,7 +8,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2target"
-	d2log "github.com/d2lang/d2/lib/log"
+	d2log "github.com/d2lang/d2/internal/log"
 )
 
 func compileContinuity(t *testing.T, source string, adjust d2graph.LayoutContinuation) (*d2target.Diagram, *d2graph.Graph) {
@@ -20,7 +20,7 @@ func compileContinuity(t *testing.T, source string, adjust d2graph.LayoutContinu
 			return d2talalayout.DefaultLayout, nil
 		},
 		LayoutContinuations: map[string]d2graph.LayoutContinuation{"tala": adjust},
-	}, nil)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,9 +20,9 @@ import (
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/internal/testlog"
 	_ "github.com/d2lang/d2/internal/testversion"
-	"github.com/d2lang/d2/lib/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -438,7 +438,11 @@ func run(t *testing.T, tc testCase) {
 		Ruler:          ruler,
 		LayoutResolver: layoutResolver,
 		FontFamily:     go2.Pointer(d2fonts.HandDrawn),
-	}, renderOpts)
+		ThemeID:        renderOpts.ThemeID,
+		DarkThemeID:    renderOpts.DarkThemeID,
+		Sketch:         renderOpts.Sketch,
+		Pad:            renderOpts.Pad,
+	})
 	if !tassert.Nil(t, err) {
 		return
 	}

@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/svg"
+	"github.com/d2lang/d2/internal/svg"
 )
 
 func TestConnectionRejectsConflictingAttributesWithoutPanic(t *testing.T) {

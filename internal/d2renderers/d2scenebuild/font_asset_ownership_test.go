@@ -6,13 +6,13 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
-	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 )
 
 func TestBuildOwnsIndependentBundledAndCustomFontAssets(t *testing.T) {
 	bundledSpec := d2fonts.Font{Family: d2fonts.SourceSansPro, Style: d2fonts.FONT_STYLE_REGULAR}
-	bundled, ok := d2fonts.FontFaces.Lookup(bundledSpec)
+	bundled, ok := d2fonts.LookupFace(bundledSpec)
 	if !ok || len(bundled) == 0 {
 		t.Fatal("bundled primary font is unavailable")
 	}
@@ -42,11 +42,14 @@ func TestBuildOwnsIndependentBundledAndCustomFontAssets(t *testing.T) {
 	}
 	bundled[0] = wantBundled
 
-	customFamily := d2fonts.FontFamily("SceneFontOwnershipTest")
-	customSpec := d2fonts.Font{Family: customFamily, Style: d2fonts.FONT_STYLE_REGULAR}
+	customFamilyName := "SceneFontOwnershipTest"
 	custom := append([]byte(nil), bundled...)
-	d2fonts.FontFaces.Set(customSpec, custom)
-	t.Cleanup(func() { d2fonts.FontFaces.Delete(customSpec) })
+	customFamilyPtr, err := d2fonts.AddFontFamily(customFamilyName, custom, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	customFamily := *customFamilyPtr
+	t.Cleanup(func() { d2fonts.RemoveFontFamily(customFamily) })
 	firstCustomDocument := buildFontOwnershipDocument(t, &customFamily)
 	secondCustomDocument := buildFontOwnershipDocument(t, &customFamily)
 	firstCustom := firstCustomDocument.Assets["font:SceneFontOwnershipTest:regular"].(d2scene.FontAsset)
@@ -108,7 +111,7 @@ func TestMarkdownAndMissingGlyphAssetsOwnBundledFontCopies(t *testing.T) {
 			continue
 		}
 		checked++
-		bundled, ok := d2fonts.FontFaces.Lookup(spec)
+		bundled, ok := d2fonts.LookupFace(spec)
 		second := secondDocument.Assets[id].(d2scene.FontAsset)
 		if !ok || len(asset.Data) == 0 || !bytes.Equal(asset.Data, bundled) || !bytes.Equal(second.Data, bundled) {
 			t.Fatalf("markdown font asset %q differs from bundled source", id)
@@ -133,7 +136,7 @@ func TestMarkdownAndMissingGlyphAssetsOwnBundledFontCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	asset := b.assets[id].(d2scene.FontAsset)
-	bundled, ok := d2fonts.FontFaces.Lookup(d2fonts.Font{Family: d2fonts.SourceSansPro, Style: d2fonts.FONT_STYLE_REGULAR})
+	bundled, ok := d2fonts.LookupFace(d2fonts.Font{Family: d2fonts.SourceSansPro, Style: d2fonts.FONT_STYLE_REGULAR})
 	firstRegular := firstDocument.Assets["font:SourceSansPro:regular"].(d2scene.FontAsset)
 	if !ok || len(asset.Data) == 0 || !bytes.Equal(asset.Data, bundled) {
 		t.Fatal("missing-glyph font asset differs from bundled source")

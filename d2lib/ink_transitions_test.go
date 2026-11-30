@@ -5,9 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
-	d2log "github.com/d2lang/d2/lib/log"
+	d2log "github.com/d2lang/d2/internal/log"
 )
 
 func TestInkFollowsPlaybackAcrossBoards(t *testing.T) {
@@ -25,7 +24,9 @@ steps: {three: {a: Different {style.underline: true}}}
 `
 	for _, sketch := range []bool{false, true} {
 		calls := 0
-		d, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls), &d2svg.RenderOpts{Sketch: &sketch})
+		opts := dagreCompileOptions(&calls)
+		opts.Sketch = &sketch
+		d, _, err := Compile(d2log.WithDefault(context.Background()), source, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -88,7 +89,7 @@ steps: {
 }
 `
 	calls := 0
-	d, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls), nil)
+	d, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +155,7 @@ b: Retry queue {style.fill: white}
 steps: {cutover: {a: |md webhook ~~v1~~ |; b.style.fill: green; c: Dead letters}}
 `
 	calls := 0
-	d, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls), nil)
+	d, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +175,7 @@ steps: {cutover: {a: |md webhook ~~v1~~ |; b.style.fill: green; c: Dead letters}
 	off := false
 	opts := dagreCompileOptions(&calls)
 	opts.AnimateTweens = &off
-	static, _, err := Compile(d2log.WithDefault(context.Background()), source, opts, nil)
+	static, _, err := Compile(d2log.WithDefault(context.Background()), source, opts)
 	if err != nil || len(static.Steps[0].TweenFrames) != 0 {
 		t.Fatalf("static export: %v", err)
 	}
@@ -205,7 +206,7 @@ b: Retry
 steps: {ready: {a.style.fill: green; b.style.underline: true; c: Other}}
 `
 	calls := 0
-	d, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls), nil)
+	d, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +278,9 @@ steps: {stay-blue: {a.style.fill: blue}}
 	for _, late := range []bool{false, true} {
 		sketch := !late
 		calls := 0
-		d, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls), &d2svg.RenderOpts{Sketch: &sketch})
+		opts := dagreCompileOptions(&calls)
+		opts.Sketch = &sketch
+		d, _, err := Compile(d2log.WithDefault(context.Background()), source, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
