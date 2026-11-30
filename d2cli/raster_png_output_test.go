@@ -186,6 +186,17 @@ func TestPNGStreamCanceledBeforePublication(t *testing.T) {
 	}
 }
 
+func TestPNGStreamDevNull(t *testing.T) {
+	written, err := writePNGWithStatus(context.Background(), &xmain.State{}, os.DevNull, func(w io.Writer) error {
+		_, err := io.WriteString(w, "encoded-png")
+		return err
+	})
+	if !written || err != nil {
+		t.Fatalf("written=%v error=%v", written, err)
+	}
+	assertDevNullPreserved(t)
+}
+
 func BenchmarkPNGStreamLarge(b *testing.B) {
 	document := d2scene.NewDocument(d2scene.Box{Width: 2048, Height: 2048}, d2scene.NewNode(nil))
 	var encoder rasterPNGBandEncoder
