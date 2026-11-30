@@ -40,6 +40,20 @@ func TestSketch(t *testing.T) {
 `,
 		},
 		{
+			name: "border-radius",
+			script: `plain: {style.border-radius: 20}
+square: {shape: square; style.border-radius: 20}
+double: {style.double-border: true; style.border-radius: 20}
+stacked: {style.multiple: true; style.border-radius: 20}
+pill: {width: 200; height: 30; style.border-radius: 999}
+tinted: {style.fill: "#fde"; style.border-radius: 16}
+border-label: {style.border-radius: 20; label.near: outside-top-center}
+zero: {style.border-radius: 0}
+none
+plain -> none
+`,
+		},
+		{
 			name: "child to child",
 			script: `winter.snow -> summer.sun
 		`,
