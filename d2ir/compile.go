@@ -424,13 +424,20 @@ func (c *compiler) compileSubstitutionsWalk(m *Map, varsStack []*Map, source d2a
 		if !c.visitSubstitutionNode(f, f.LastRef().AST(), seen) {
 			return
 		}
+		removed := false
 		if f.Primary() != nil {
 			if !c.visitSubstitutionNode(f.Primary(), f.LastRef().AST(), seen) {
 				return
 			}
-			removed := c.resolveSubstitutions(varsStack, f)
+			removed = c.resolveSubstitutions(varsStack, f)
 			if removed {
 				i--
+			}
+		}
+		if !removed && len(f.shapeChanges) != 0 {
+			c.resolveShapeChanges(f, varsStack)
+			if c.stopped() {
+				return
 			}
 		}
 		// Whole-value aliases share their original composite, including its
@@ -1748,19 +1755,56 @@ func (c *compiler) compileMapWithChecks(dst *Map, ast, scopeAST *d2ast.Map, chec
 			if !c.reserveVariableCopy(n.Import, impn.Map()) {
 				return
 			}
-			overlayMapIndexed(dst, impn.Map())
-			c.recordImport(dst, impn.Map())
-			impDir := n.Import.Dir()
-			c.extendLinks(dst, ParentField(dst), impDir)
-
 			if impnf, ok := impn.(*Field); ok {
-				if impnf.Primary_ != nil {
-					dstf := ParentField(dst)
-					if dstf != nil {
+				if dstf := ParentField(dst); dstf != nil {
+					if isShapeOptionField(dstf) {
+						importOrder := c.assignmentOrder()
+						impnf.nestDeclarationOrder(&importOrder)
+						oldPrimary := dstf.Primary_
+						if impnf.Primary_ != nil {
+							dstf.Primary_ = impnf.Primary_.Copy(dstf).(*Scalar)
+							ofStart := impnf.shapeStartOrder()
+							ofReset := impnf.mapReset.sequence != 0
+							if oldPrimary == nil {
+								dstf.shapeStart = ofStart
+								if ofReset {
+									dst.clearContents()
+									if dstf.mapReset.before(importOrder) {
+										dstf.mapReset = importOrder
+									}
+								}
+							} else if same, known := sameShapeScalar(oldPrimary.Value, impnf.Primary_.Value); known {
+								if !same || ofReset {
+									dst.clearContents()
+									dstf.shapeStart = ofStart
+									if dstf.mapReset.before(importOrder) {
+										dstf.mapReset = importOrder
+									}
+								} else if dstf.shapeStart.sequence == 0 || ofStart.before(dstf.shapeStart) {
+									dstf.shapeStart = ofStart
+								}
+							} else {
+								if ofReset {
+									dst.clearContents()
+									if dstf.mapReset.before(importOrder) {
+										dstf.mapReset = importOrder
+									}
+								}
+								dstf.recordShapeChange(oldPrimary, dstf.Primary_, importOrder)
+							}
+						}
+						for _, ch := range impnf.shapeChanges {
+							dstf.recordShapeChange(ch.prev, ch.next, ch.order)
+						}
+					} else if impnf.Primary_ != nil {
 						dstf.Primary_ = impnf.Primary_.Copy(dstf).(*Scalar)
 					}
 				}
 			}
+			overlayMapIndexed(dst, impn.Map())
+			c.recordImport(dst, impn.Map())
+			impDir := n.Import.Dir()
+			c.extendLinks(dst, ParentField(dst), impDir)
 		}
 	}
 }
@@ -2579,6 +2623,14 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 		case *Field:
 			if n.Primary_ != nil {
 				f.Primary_ = n.Primary_.Copy(f).(*Scalar)
+			}
+			if isShapeOptionField(f) {
+				f.shapeStart = n.shapeStart
+				f.mapReset = n.mapReset
+				f.shapeChanges = nil
+				for _, ch := range n.shapeChanges {
+					f.recordShapeChange(ch.prev, ch.next, ch.order)
+				}
 			}
 			if n.Composite != nil {
 				if !c.reserveVariableCopy(refctx.Key.Value.Import, n.Composite) {

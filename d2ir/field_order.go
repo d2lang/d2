@@ -83,6 +83,12 @@ func (f *Field) nestDeclarationOrder(site *fieldOrder) {
 	if f.mapReset.sequence != 0 {
 		f.mapReset = f.mapReset.within(site)
 	}
+	if f.shapeStart.sequence != 0 {
+		f.shapeStart = f.shapeStart.within(site)
+	}
+	for i := range f.shapeChanges {
+		f.shapeChanges[i].order = f.shapeChanges[i].order.within(site)
+	}
 	if m := f.Map(); m != nil && m.Parent() == f {
 		m.nestDeclarationOrder(site)
 	}
