@@ -33,8 +33,7 @@ pnpm add @d2lang/d2
 bun add @d2lang/d2
 ```
 
-`@terrastruct/d2` remains available as a compatibility package for stable releases
-during the namespace transition. New installations should use `@d2lang/d2`.
+`@terrastruct/d2` is deprecated and has moved to `@d2lang/d2`.
 
 ### Command line
 
