@@ -140,8 +140,14 @@ func appendWithError(diagram *d2target.Diagram, renderOpts *d2svg.RenderOpts, ru
 			return nil, err
 		}
 		scale := 1.0
+		var scaleOpt *float64
 		if renderOpts != nil && renderOpts.Scale != nil {
-			scale = *renderOpts.Scale
+			scaleOpt = renderOpts.Scale
+		} else if diagram.Config != nil {
+			scaleOpt = diagram.Config.Scale
+		}
+		if scaleOpt != nil && *scaleOpt != -1 {
+			scale = *scaleOpt
 		}
 		fontScope := ""
 		if rendered && d2svg.UsesDefaultStylesheet() {

@@ -243,7 +243,7 @@ func (s *mcpServer) renderSVG(ctx context.Context, path string, board *d2target.
 // The preview is optional. Keep its budget independent of the requested
 // drawing; use an existing PNG resolver to reuse its images and placeholders.
 func mcpViewerPreview(ctx context.Context, path string, board *d2target.Diagram, opts d2svg.RenderOpts, assets *d2scenebuild.AssetOptions, ruler *textmeasure.Ruler, includeAppendix bool) (string, error) {
-	opts.Scale = nil
+	opts.Scale = new(-1.0)
 	svg, err := mcpBoardSVG(ctx, board, opts, ruler, includeAppendix)
 	if err != nil {
 		return "", err

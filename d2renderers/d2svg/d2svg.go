@@ -96,7 +96,9 @@ type RenderOpts struct {
 	Font                 string
 	// ImageSize supplies metadata for fitted images before SVG drawing.
 	ImageSize ImageSize `json:"-"`
-	// the svg will be scaled by this factor, if unset the svg will fit to screen
+	// Scale multiplies the outer SVG dimensions by this factor. When nil, Render
+	// inherits diagram.Config.Scale (fitting to screen if unset). Use -1 to
+	// force fit-to-screen even when diagram.Config.Scale is set.
 	Scale *float64
 
 	// MasterID is passed when the diagram should use something other than its own hash for unique targeting
@@ -2328,6 +2330,9 @@ func mergeRenderOpts(opts *RenderOpts, cfg *d2target.Config) *RenderOpts {
 			merged.AnimateProgress = cfg.AnimateProgress
 		}
 		merged.AnimateProgressColor = cfg.ResolveAnimateProgressColor(merged.AnimateProgressColor)
+	}
+	if merged.Scale != nil && *merged.Scale == -1 {
+		merged.Scale = nil
 	}
 	return &merged
 }

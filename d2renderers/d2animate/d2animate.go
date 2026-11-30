@@ -150,9 +150,16 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 		return nil, fmt.Errorf("animation viewport dimensions exceed the supported range")
 	}
 
+	scale := renderOpts.Scale
+	if scale == nil && rootDiagram.Config != nil {
+		scale = rootDiagram.Config.Scale
+	}
+	if scale != nil && *scale == -1 {
+		scale = nil
+	}
 	artW, artH := width, height
-	if renderOpts.Scale != nil {
-		artW, artH, err = svg.ScaledSize(width, height, *renderOpts.Scale)
+	if scale != nil {
+		artW, artH, err = svg.ScaledSize(width, height, *scale)
 		if err != nil {
 			return nil, err
 		}
@@ -182,7 +189,7 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 	}
 	var dimensions, artAlign string
 	innerW, innerH := width, height
-	if renderOpts.Scale != nil {
+	if scale != nil {
 		dimensions = svg.RenderAttributes(svg.IntAttr("width", artW), svg.IntAttr("height", artH+footer.Dy()))
 		if showProgress {
 			innerW, innerH = artW, artH

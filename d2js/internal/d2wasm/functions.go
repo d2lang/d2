@@ -627,9 +627,6 @@ func render(input RenderRequest) ([]byte, error) {
 	if scale == nil && input.Diagram.Config != nil {
 		scale = input.Diagram.Config.Scale
 	}
-	if scale != nil && *scale == -1 {
-		scale = nil
-	}
 
 	boardPath, noChildren, err := parseRenderTarget(input.Opts.Target)
 	if err != nil {
@@ -678,7 +675,11 @@ func render(input RenderRequest) ([]byte, error) {
 		}
 
 		ctx := log.WithDefault(context.Background())
-		asciiOpts := &d2ascii.RenderOpts{Scale: scale}
+		asciiScale := scale
+		if asciiScale != nil && *asciiScale == -1 {
+			asciiScale = nil
+		}
+		asciiOpts := &d2ascii.RenderOpts{Scale: asciiScale}
 		// Set charset based on ASCII mode (default to "extended"/Unicode)
 		var charsetType d2ascii.Charset
 		asciiMode := "extended" // Default
