@@ -27,7 +27,7 @@
 
 #### Bugfixes ⛑️
 
-- Sketch mode draws rounded corners for rectangles with `style.border-radius`, including double-bordered shapes, instead of ignoring the radius. [#1098](https://github.com/terrastruct/d2/issues/1098)
+- Sketch mode draws rounded corners for rectangles with `style.border-radius`, including double-bordered shapes, instead of ignoring the radius. [#1098](https://github.com/d2lang/d2/issues/1098)
 
 - Spreading a null edge attribute clears that attribute and preserves the connection.
 
