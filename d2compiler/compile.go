@@ -629,7 +629,8 @@ func (c *compiler) errorf(n d2ast.Node, f string, v ...interface{}) {
 
 func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	var shapeOptions []*d2ir.Field
-	c.compileMapFields(obj, m, &shapeOptions)
+	imageIconStyle := obj.IconStyle
+	c.compileMapFields(obj, m, &shapeOptions, &imageIconStyle)
 	if c.stopped() || m.IsClass() {
 		return
 	}
@@ -642,6 +643,7 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	}
 	switch obj.Shape.Value {
 	case d2target.ShapeImage:
+		obj.IconStyle = imageIconStyle
 		if len(shapeOptions) != 0 {
 			c.compileImageShapeOptions(obj, shapeOptions)
 			shapeOptions = nil
@@ -681,7 +683,7 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	}
 }
 
-func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptions *[]*d2ir.Field) {
+func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptions *[]*d2ir.Field, imageIconStyle *d2graph.Style) {
 	if c.stopped() {
 		return
 	}
@@ -724,7 +726,7 @@ func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptio
 						return
 					}
 					c.classNames = append(c.classNames, className)
-					c.compileMapFields(obj, classMap, shapeOptions)
+					c.compileMapFields(obj, classMap, shapeOptions, imageIconStyle)
 					c.classNames = c.classNames[:len(c.classNames)-1]
 					c.endClass(classMap)
 				}
@@ -738,7 +740,7 @@ func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptio
 		prevShape := obj.Shape.Value
 		switch {
 		case shape.Composite == nil:
-			c.compileField(obj, shape)
+			c.compileField(obj, shape, imageIconStyle)
 			if prevShape != "" && obj.Shape.Value != prevShape {
 				*shapeOptions = nil
 			}
@@ -770,7 +772,7 @@ func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptio
 		if _, ok := d2ast.BoardKeywords[d2ast.Keyword(f.Name)]; ok {
 			continue
 		}
-		c.compileField(obj, f)
+		c.compileField(obj, f, imageIconStyle)
 	}
 }
 
@@ -874,7 +876,7 @@ func foldClassName(s string) string {
 	return b.String()
 }
 
-func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field) {
+func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconStyle *d2graph.Style) {
 	if c.stopped() {
 		return
 	}
@@ -935,7 +937,7 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field) {
 		}
 		return
 	} else if isReserved {
-		c.compileReserved(&obj.Attributes, f, obj)
+		c.compileReserved(&obj.Attributes, f, obj, imageIconStyle)
 		return
 	} else if keyword == "style" {
 		if f.Map() == nil || len(f.Map().Fields) == 0 {
@@ -1149,7 +1151,7 @@ func (c *compiler) compileNear(attrs *d2graph.Attributes, keyword string, f *d2i
 	*field = &d2graph.Scalar{Value: scalar.ScalarString(), MapKey: f.LastPrimaryKey()}
 }
 
-func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj *d2graph.Object) {
+func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj *d2graph.Object, imageIconStyle *d2graph.Style) {
 	if f.Name.ScalarString() == "shape" && f.Composite != nil {
 		registeredShape := f.Primary() != nil && len(d2target.ShapeOptions(f.Primary().String())) != 0
 		if registeredShape || obj.IsSequenceDiagramV2() || obj.OuterSequenceDiagram().IsSequenceDiagramV2() {
@@ -1165,7 +1167,7 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 	}
 	keyword := d2ast.Keyword(f.Name)
 	if keyword == "icon" {
-		c.compileIcon(attrs, nil, f)
+		c.compileIcon(attrs, nil, f, imageIconStyle)
 		return
 	}
 	if keyword == "elk-layer-constraint" {
@@ -1437,15 +1439,18 @@ func (c *compiler) compileStyle(styles *d2graph.Style, m *d2ir.Map) {
 }
 
 func (c *compiler) compileStyleField(styles *d2graph.Style, f *d2ir.Field) {
+	c.compileStyleFieldTargets(f, styles)
+}
+
+func (c *compiler) compileStyleFieldTargets(f *d2ir.Field, targets ...*d2graph.Style) {
 	keyword := d2ast.Keyword(f.Name)
 	if _, ok := d2ast.StyleKeywords[keyword]; !ok {
 		c.errorf(f.LastRef().AST(), `invalid style keyword: "%s"`, f.Name.ScalarString())
 		return
 	}
-	if f.Primary() == nil {
+	if f.Primary() == nil || len(targets) == 0 {
 		return
 	}
-	compileStyleFieldInit(styles, f, keyword)
 	scalar := f.Primary().Value
 	value := scalar.ScalarString()
 	if keyword == "opacity" && f.Primary().TweenOffset != 0 {
@@ -1454,10 +1459,15 @@ func (c *compiler) compileStyleField(styles *d2graph.Style, f *d2ir.Field) {
 		rounded, _ := strconv.ParseFloat(value, 64)
 		value = strconv.FormatFloat(rounded+f.Primary().TweenOffset, 'g', -1, 64)
 	}
-	err := styles.Apply(keyword, value)
+	compileStyleFieldInit(targets[0], f, keyword)
+	err := targets[0].Apply(keyword, value)
 	if err != nil {
 		c.errorf(scalar, err.Error())
 		return
+	}
+	for _, styles := range targets[1:] {
+		compileStyleFieldInit(styles, f, keyword)
+		_ = styles.Apply(keyword, value)
 	}
 }
 
@@ -1622,12 +1632,12 @@ func (c *compiler) compileEdgeField(edge *d2graph.Edge, f *d2ir.Field) {
 		return
 	}
 	if keyword == "icon" {
-		c.compileIcon(&edge.Attributes, edge, f)
+		c.compileIcon(&edge.Attributes, edge, f, nil)
 		return
 	}
 	_, isReserved := d2ast.SimpleReservedKeywords[keyword]
 	if isReserved {
-		c.compileReserved(&edge.Attributes, f, edge.Src)
+		c.compileReserved(&edge.Attributes, f, edge.Src, nil)
 		return
 	} else if keyword == "style" {
 		if f.Map() == nil {
@@ -1674,7 +1684,7 @@ func (c *compiler) compileArrowheads(edge *d2graph.Edge, f *d2ir.Field) {
 				c.errorf(f2.LastRef().AST(), `an arrowhead cannot be annotated; annotate its connection`)
 				continue
 			} else if isReserved {
-				c.compileReserved(attrs, f2, edge.Src)
+				c.compileReserved(attrs, f2, edge.Src, nil)
 				continue
 			} else if keyword == "style" {
 				if f2.Map() == nil {

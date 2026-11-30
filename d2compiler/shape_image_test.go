@@ -42,6 +42,10 @@ clear: {
   shape.src: null
   icon: ./legacy.png
 }
+keep: {
+  class: poster
+  icon: ./ignored.png
+}
 scenarios.native: {
   primary.shape.fit: none
   primary.shape.position: center
@@ -65,7 +69,8 @@ scenarios.native: {
 	assertShape(graph.Objects[0], "./local photo.png", d2target.ImageCover, "top-left", "4")
 	assertShape(graph.Objects[1], "./art.svg", "", "bottom-center", "7")
 	assertShape(graph.Objects[2], "./fallback.png", d2target.ImageScaleDown, "", "")
-	assertShape(graph.Objects[3], "./default.png", d2target.ImageContain, "top-left", "")
+	assertShape(graph.Objects[3], "./legacy.png", d2target.ImageContain, "top-left", "")
+	assertShape(graph.Objects[4], "./default.png", d2target.ImageContain, "top-left", "")
 	assertShape(graph.Scenarios[0].Objects[0], "./local photo.png", d2target.ImageNone, "center", "4")
 	assertShape(graph.Scenarios[0].Objects[1], "./alternate.svg", "", "bottom-center", "7")
 }
@@ -554,6 +559,568 @@ scenarios.alt: {
 		altBox := g.Scenarios[0].Legend.Objects[0]
 		if altBox.Icon != nil || altBox.IconStyle.BorderRadius != nil {
 			t.Fatalf("scenario box = icon %v radius %+v, want nil icon and nil radius", altBox.Icon, altBox.IconStyle.BorderRadius)
+		}
+	})
+
+	t.Run("non_image_class_icon_null_clears_border_radius", func(t *testing.T) {
+		const source = `classes.art: { icon: https://example.com/a.png { style.border-radius: 6 } }
+vars.d2-legend: {
+  box: Box { class: art; icon: null }
+}
+x`
+		g, _, err := d2compiler.Compile("legend.d2", strings.NewReader(source), nil)
+		if err != nil {
+			t.Fatalf("Compile() unexpected error: %v", err)
+		}
+		box := g.Legend.Objects[0]
+		if box.Icon != nil || box.IconStyle.BorderRadius != nil {
+			t.Fatalf("legend box = icon %v radius %+v, want nil icon and nil radius", box.Icon, box.IconStyle.BorderRadius)
+		}
+	})
+
+	t.Run("image_class_icon_null_clears_border_radius", func(t *testing.T) {
+		const source = `classes.art: { icon: https://example.com/a.png { style.border-radius: 6 } }
+classes.rounded: { icon.style.border-radius: 7 }
+vars.d2-legend: {
+  from_art: Pic1 { class: art; shape: image { src: https://example.com/b.png }; icon: null }
+  from_rounded: Pic2 { class: rounded; shape: image { src: https://example.com/b.png }; icon: null }
+}
+x`
+		g, _, err := d2compiler.Compile("legend.d2", strings.NewReader(source), nil)
+		if err != nil {
+			t.Fatalf("Compile() unexpected error: %v", err)
+		}
+		if g.Legend == nil || len(g.Legend.Objects) != 2 {
+			t.Fatalf("expected 2 legend objects, got %+v", g.Legend)
+		}
+		for _, obj := range g.Legend.Objects {
+			if obj.Icon == nil || obj.Icon.String() != "https://example.com/b.png" {
+				t.Fatalf("%s: got icon %v, want https://example.com/b.png", obj.ID, obj.Icon)
+			}
+			if obj.IconStyle.BorderRadius != nil {
+				t.Fatalf("%s: got border-radius %+v, want nil", obj.ID, obj.IconStyle.BorderRadius)
+			}
+		}
+	})
+}
+
+func TestImageShapeMixinIconStyle(t *testing.T) {
+	const source = `
+classes.rounded: { icon.style.border-radius: 7 }
+classes.rounded12: { icon.style.border-radius: 12 }
+classes.img: { shape: image { src: https://example.com/art.png } }
+classes.art: { icon: https://example.com/old.png { style.border-radius: 4 } }
+classes.styled_img: { shape: image { src: https://example.com/art.png; fit: cover }; icon.style.border-radius: 9 }
+
+mixin_before_shape: { class: rounded; shape: image { src: https://example.com/art.png } }
+field_before_shape: { icon.style.border-radius: 7; shape: image { src: https://example.com/art.png } }
+multi_class: { class: [rounded; img] }
+multi_class_override: { class: [rounded; rounded12; img] }
+instance_override: { class: [rounded; img]; icon.style.border-radius: 15 }
+interleaved_primary: { class: [rounded; art]; shape: image { src: https://example.com/new.png } }
+interleaved_after_primary: { class: [rounded; art; rounded12]; shape: image { src: https://example.com/new.png } }
+image_with_icon: { class: rounded; shape: image; icon: https://example.com/art.png }
+non_image_no_icon: { class: rounded }
+non_image_with_icon: { class: rounded; icon: https://example.com/art.png }
+overridden_to_rect: { class: styled_img; shape: rectangle }
+plain_icon_cleared: { icon: https://example.com/art.png { style.border-radius: 6 } }
+
+vars.d2-legend: {
+  rounded_pic: Pic { class: rounded; shape: image { src: https://example.com/art.png } }
+}
+
+scenarios.clear_plain: {
+  plain_icon_cleared.icon: null
+}
+`
+	g, _, err := d2compiler.Compile("mixin.d2", strings.NewReader(source), nil)
+	if err != nil {
+		t.Fatalf("Compile() unexpected error: %v", err)
+	}
+
+	byID := make(map[string]*d2graph.Object, len(g.Objects))
+	for _, obj := range g.Objects {
+		byID[obj.ID] = obj
+	}
+	assertRadius := func(obj *d2graph.Object, want string) {
+		t.Helper()
+		if want == "" {
+			if obj.IconStyle.BorderRadius != nil {
+				t.Fatalf("%s: got radius %q, want nil", obj.ID, obj.IconStyle.BorderRadius.Value)
+			}
+			return
+		}
+		if obj.IconStyle.BorderRadius == nil || obj.IconStyle.BorderRadius.Value != want {
+			t.Fatalf("%s: got radius %+v, want %q", obj.ID, obj.IconStyle.BorderRadius, want)
+		}
+	}
+
+	assertRadius(byID["mixin_before_shape"], "7")
+	assertRadius(byID["field_before_shape"], "7")
+	assertRadius(byID["multi_class"], "7")
+	assertRadius(byID["multi_class_override"], "12")
+	assertRadius(byID["instance_override"], "15")
+	assertRadius(byID["interleaved_primary"], "4")
+	assertRadius(byID["interleaved_after_primary"], "12")
+	assertRadius(byID["image_with_icon"], "7")
+	assertRadius(byID["non_image_no_icon"], "")
+	if byID["non_image_no_icon"].Icon != nil {
+		t.Fatalf("non_image_no_icon: got icon %v, want nil", byID["non_image_no_icon"].Icon)
+	}
+	assertRadius(byID["non_image_with_icon"], "")
+	assertRadius(byID["overridden_to_rect"], "")
+	if byID["overridden_to_rect"].Icon != nil {
+		t.Fatalf("overridden_to_rect: got icon %v, want nil", byID["overridden_to_rect"].Icon)
+	}
+	assertRadius(byID["plain_icon_cleared"], "6")
+
+	if g.Legend == nil || len(g.Legend.Objects) != 1 {
+		t.Fatalf("expected 1 legend object, got %+v", g.Legend)
+	}
+	assertRadius(g.Legend.Objects[0], "7")
+
+	var clearedPlain *d2graph.Object
+	for _, obj := range g.Scenarios[0].Objects {
+		if obj.ID == "plain_icon_cleared" {
+			clearedPlain = obj
+			break
+		}
+	}
+	if clearedPlain == nil || clearedPlain.Icon != nil || clearedPlain.IconStyle.BorderRadius != nil {
+		t.Fatalf("scenario plain_icon_cleared = %+v, want nil icon and nil radius", clearedPlain)
+	}
+
+	t.Run("invalid_mixin_styles_still_error", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, src, want string
+		}{
+			{
+				name: "invalid_value",
+				src:  "classes.bad: { icon.style.border-radius: -1 }\nb: { class: bad }",
+				want: `expected "border-radius" to be a number greater or equal to 0`,
+			},
+			{
+				name: "invalid_key",
+				src:  "classes.bad: { icon.style.bogus: 5 }\nb: { class: bad }",
+				want: `invalid style keyword: "bogus"`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, _, err := d2compiler.Compile("bad.d2", strings.NewReader(tc.src), nil)
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("Compile() err = %v, want substring %q", err, tc.want)
+				}
+			})
+		}
+	})
+}
+
+func TestImageShapeNullOverrides(t *testing.T) {
+	t.Run("classes_scenarios_steps_and_options", func(t *testing.T) {
+		const source = `
+classes.poster: { shape: image { src: ./default.png; fit: cover; position: top-left } }
+classes.clear_src: { shape.src: null }
+classes.set_c: { shape.src: ./c.png }
+
+clear_instance: { class: poster; shape.src: null; icon: ./override.png }
+keep_default: { class: poster; icon: ./override.png }
+reset_opts: { class: poster; shape.fit: null; shape.position: null }
+case_insensitive: { class: poster; shape.SRC: null; shape.Fit: null; shape.POSITION: null; icon: ./upper.png }
+quoted_does_not_clear: { class: poster; shape."src": null; icon: ./override.png }
+multi_clear: { class: [poster; clear_src]; icon: ./override.png }
+multi_reoverride: { class: [poster; clear_src; set_c]; icon: ./override.png }
+reset_then_set: { class: poster; shape.src: null; shape.src: ./later.png }
+local_clear: { shape: image { src: ./a.png }; shape.src: null; icon: ./b.png }
+glob_target: { class: poster; icon: ./globbed.png }
+glob_target.shape.src: null
+
+scenarios.restore_in_scenario: {
+  clear_instance.shape.src: ./scenario.png
+  keep_default.shape.src: null
+}
+
+steps: {
+  s1: {
+    keep_default.shape.src: null
+    keep_default.shape.fit: null
+  }
+  s2: {}
+  s3: {
+    keep_default.shape.src: ./step3.png
+    keep_default.shape.fit: fill
+  }
+  s4: {
+    keep_default.shape.src: null
+  }
+}
+
+vars.d2-legend: {
+  from_class_null: Pic { class: poster; shape.src: null; shape.fit: null; icon: ./legend.png }
+  from_multi_class: Pic2 { class: [poster; clear_src]; icon: ./legend2.png }
+}
+`
+		g, _, err := d2compiler.Compile("nulls.d2", strings.NewReader(source), nil)
+		if err != nil {
+			t.Fatalf("Compile() unexpected error: %v", err)
+		}
+
+		objByID := func(board *d2graph.Graph, id string) *d2graph.Object {
+			t.Helper()
+			for _, obj := range board.Objects {
+				if obj.ID == id {
+					return obj
+				}
+			}
+			t.Fatalf("object %q not found in board %q", id, board.Name)
+			return nil
+		}
+		assertImg := func(obj *d2graph.Object, wantPath string, wantFit d2target.ImageFit, wantPos d2target.ImagePosition) {
+			t.Helper()
+			if obj.Icon == nil || obj.Icon.Path != wantPath || obj.ImageFit != wantFit || obj.ImagePosition != wantPos {
+				t.Fatalf("%s: got icon=%v fit=%q pos=%q, want path=%q fit=%q pos=%q",
+					obj.ID, obj.Icon, obj.ImageFit, obj.ImagePosition, wantPath, wantFit, wantPos)
+			}
+		}
+
+		assertImg(objByID(g, "clear_instance"), "./override.png", d2target.ImageCover, "top-left")
+		assertImg(objByID(g, "keep_default"), "./default.png", d2target.ImageCover, "top-left")
+		assertImg(objByID(g, "reset_opts"), "./default.png", "", "")
+		assertImg(objByID(g, "case_insensitive"), "./upper.png", "", "")
+		assertImg(objByID(g, "quoted_does_not_clear"), "./default.png", d2target.ImageCover, "top-left")
+		assertImg(objByID(g, "multi_clear"), "./override.png", d2target.ImageCover, "top-left")
+		assertImg(objByID(g, "multi_reoverride"), "./c.png", d2target.ImageCover, "top-left")
+		assertImg(objByID(g, "reset_then_set"), "./later.png", d2target.ImageCover, "top-left")
+		assertImg(objByID(g, "local_clear"), "./b.png", "", "")
+		assertImg(objByID(g, "glob_target"), "./globbed.png", d2target.ImageCover, "top-left")
+
+		s := g.Scenarios[0]
+		assertImg(objByID(s, "clear_instance"), "./scenario.png", d2target.ImageCover, "top-left")
+		assertImg(objByID(s, "keep_default"), "./override.png", d2target.ImageCover, "top-left")
+
+		assertImg(objByID(g.Steps[0], "keep_default"), "./override.png", "", "top-left")
+		assertImg(objByID(g.Steps[1], "keep_default"), "./override.png", "", "top-left")
+		assertImg(objByID(g.Steps[2], "keep_default"), "./step3.png", d2target.ImageFill, "top-left")
+		assertImg(objByID(g.Steps[3], "keep_default"), "./override.png", d2target.ImageFill, "top-left")
+
+		if g.Legend == nil || len(g.Legend.Objects) != 2 {
+			t.Fatalf("expected 2 legend objects, got %+v", g.Legend)
+		}
+		assertImg(g.Legend.Objects[0], "./legend.png", "", "top-left")
+		assertImg(g.Legend.Objects[1], "./legend2.png", d2target.ImageCover, "top-left")
+	})
+
+	t.Run("spreads_imports_and_globs", func(t *testing.T) {
+		files := fstest.MapFS{
+			"clear.d2": {Data: []byte("shape.src: null\n")},
+		}
+		const source = `
+vars: {
+  clear_shape: { shape.src: null }
+  clear_opt: { src: null }
+  set_shape: { shape.src: ./from_var.png }
+}
+classes.poster: { shape: image { src: ./default.png; fit: cover } }
+
+spread_clear: { class: poster; ...${clear_shape}; icon: ./override.png }
+spread_clear_opt: { class: poster; shape: image { ...${clear_opt} }; icon: ./override.png }
+spread_clear_then_set: { class: poster; ...${clear_shape}; ...${set_shape}; icon: ./override.png }
+spread_set_then_clear: { class: poster; ...${set_shape}; ...${clear_shape}; icon: ./override.png }
+spread_clear_then_local: { class: poster; ...${clear_shape}; shape.src: ./local.png; icon: ./override.png }
+sub_then_null: ${set_shape}
+sub_then_null: { class: poster; shape.src: null; icon: ./override.png }
+import_spread_clear: { class: poster; shape.src: ./local.png; ...@clear; icon: ./override.png }
+import_spread_then_local: { class: poster; ...@clear; shape.src: ./local.png; icon: ./override.png }
+glob_a: { class: poster; icon: ./glob_a.png }
+glob_*: { shape.src: null }
+`
+		g, _, err := d2compiler.Compile("spread.d2", strings.NewReader(source), &d2compiler.CompileOptions{FS: files})
+		if err != nil {
+			t.Fatalf("Compile() unexpected error: %v", err)
+		}
+		byID := make(map[string]*d2graph.Object, len(g.Objects))
+		for _, obj := range g.Objects {
+			byID[obj.ID] = obj
+		}
+		want := map[string]string{
+			"spread_clear":             "./override.png",
+			"spread_clear_opt":         "./override.png",
+			"spread_clear_then_set":    "./from_var.png",
+			"spread_set_then_clear":    "./override.png",
+			"spread_clear_then_local":  "./local.png",
+			"sub_then_null":            "./override.png",
+			"import_spread_clear":      "./override.png",
+			"import_spread_then_local": "./local.png",
+			"glob_a":                   "./glob_a.png",
+		}
+		for id, wantPath := range want {
+			obj := byID[id]
+			if obj == nil || obj.Icon == nil || obj.Icon.Path != wantPath {
+				t.Fatalf("%s: got icon %v, want %q", id, obj.Icon, wantPath)
+			}
+			if obj.ImageFit != d2target.ImageCover {
+				t.Fatalf("%s: got fit %q, want cover", id, obj.ImageFit)
+			}
+		}
+	})
+
+	t.Run("filtered_lazy_globs", func(t *testing.T) {
+		t.Run("earlier_glob_does_not_override_later_null", func(t *testing.T) {
+			const source = `
+*: { &class: poster; shape.src: ./early.png }
+classes.poster: { shape: image { src: ./default.png; fit: cover } }
+a: { class: poster; shape.src: null; icon: ./override.png }
+`
+			g, _, err := d2compiler.Compile("glob.d2", strings.NewReader(source), nil)
+			if err != nil {
+				t.Fatalf("Compile() unexpected error: %v", err)
+			}
+			a := g.Objects[0]
+			if a.Icon == nil || a.Icon.Path != "./override.png" || a.ImageFit != d2target.ImageCover {
+				t.Fatalf("a: got icon=%v fit=%q, want ./override.png cover", a.Icon, a.ImageFit)
+			}
+		})
+
+		t.Run("later_glob_overrides_earlier_null", func(t *testing.T) {
+			for _, tc := range []struct {
+				name, source string
+			}{
+				{
+					name: "eager_later_glob",
+					source: `
+classes.poster: { shape: image { src: ./default.png; fit: cover } }
+a: { class: poster; shape.src: null; icon: ./override.png }
+*: { &class: poster; shape.src: ./later.png }
+`,
+				},
+				{
+					name: "lazy_later_glob",
+					source: `
+classes.poster: { shape: image { src: ./default.png; fit: cover } }
+a: { shape.src: null; icon: ./override.png }
+*: { &class: poster; shape.src: ./later.png }
+a.class: poster
+`,
+				},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					g, _, err := d2compiler.Compile("glob.d2", strings.NewReader(tc.source), nil)
+					if err != nil {
+						t.Fatalf("Compile() unexpected error: %v", err)
+					}
+					a := g.Objects[0]
+					if a.Icon == nil || a.Icon.Path != "./later.png" || a.ImageFit != d2target.ImageCover {
+						t.Fatalf("a: got icon=%v fit=%q, want ./later.png cover", a.Icon, a.ImageFit)
+					}
+				})
+			}
+		})
+	})
+
+	t.Run("sequence_actor_spread_clear", func(t *testing.T) {
+		files := fstest.MapFS{
+			"clear.d2": {Data: []byte("x.shape.src: null\n")},
+		}
+		const source = `
+shape: sequence-diagram
+classes.poster: { shape: image { src: ./default.png; fit: cover } }
+g1: {
+  shape: edge-group
+  alice.shape.src: ./early.png
+  alice -> bob
+}
+alice: {
+  class: poster
+  shape: { ...@clear.x.shape }
+  icon: ./override.png
+}
+g2: {
+  shape: edge-group
+  carol.shape.src: ./early2.png
+  carol -> bob
+}
+carol: {
+  class: poster
+  shape: { ...@clear.x.shape }
+  icon: ./override2.png
+}
+g3: {
+  shape: edge-group
+  carol.shape.src: ./after.png
+  bob -> carol
+}
+`
+		g, _, err := d2compiler.Compile("seq.d2", strings.NewReader(source), &d2compiler.CompileOptions{FS: files})
+		if err != nil {
+			t.Fatalf("Compile() unexpected error: %v", err)
+		}
+		byID := make(map[string]*d2graph.Object, len(g.Objects))
+		for _, obj := range g.Objects {
+			byID[obj.ID] = obj
+		}
+		if alice := byID["alice"]; alice == nil || alice.Icon == nil || alice.Icon.Path != "./override.png" || alice.ImageFit != d2target.ImageCover {
+			t.Fatalf("alice: got %+v, want ./override.png cover", alice)
+		}
+		if carol := byID["carol"]; carol == nil || carol.Icon == nil || carol.Icon.Path != "./after.png" || carol.ImageFit != d2target.ImageCover {
+			t.Fatalf("carol: got %+v, want ./after.png cover", carol)
+		}
+	})
+
+	t.Run("non_shape_import_does_not_leak_cleared", func(t *testing.T) {
+		files := fstest.MapFS{
+			"mod.d2": {Data: []byte("shape.src: null\n")},
+		}
+		const source = `
+classes.poster: { shape: image { src: ./default.png; fit: cover } }
+vars: {
+  v_import: @mod.shape
+  v_spread: { ...@mod.shape }
+}
+box_spread: { src: keep_me; ...@mod.shape }
+box_import: @mod.shape
+box_var_spread: { src: keep_me; ...${v_import} }
+from_var_import: { class: poster; shape: { ...${v_import} }; icon: ./b.png }
+from_var_spread: { class: poster; shape: { ...${v_spread} }; icon: ./b2.png }
+`
+		g, _, err := d2compiler.Compile("main.d2", strings.NewReader(source), &d2compiler.CompileOptions{FS: files})
+		if err != nil {
+			t.Fatalf("Compile() unexpected error: %v", err)
+		}
+		byID := make(map[string]*d2graph.Object, len(g.Objects))
+		for _, obj := range g.Objects {
+			byID[obj.ID] = obj
+		}
+		for _, id := range []string{"box_spread", "box_var_spread"} {
+			box := byID[id]
+			if box == nil || box.Children["src"] == nil || box.Children["src"].Label.Value != "keep_me" {
+				t.Fatalf("%s: expected child src=keep_me, got %+v", id, box)
+			}
+		}
+		if byID["box_import"] == nil || byID["box_import"].Shape.Value != d2target.ShapeRectangle {
+			t.Fatalf("box_import: got %+v, want rectangle", byID["box_import"])
+		}
+		if obj := byID["from_var_import"]; obj == nil || obj.Icon == nil || obj.Icon.Path != "./b.png" || obj.ImageFit != d2target.ImageCover {
+			t.Fatalf("from_var_import: got %+v, want ./b.png cover", obj)
+		}
+		if obj := byID["from_var_spread"]; obj == nil || obj.Icon == nil || obj.Icon.Path != "./b2.png" || obj.ImageFit != d2target.ImageCover {
+			t.Fatalf("from_var_spread: got %+v, want ./b2.png cover", obj)
+		}
+	})
+
+	t.Run("errors", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, src, want string
+		}{
+			{
+				name: "class_src_null_without_icon",
+				src:  "classes.poster: { shape: image { src: ./default.png; fit: cover } }\nempty: { class: poster; shape.src: null }",
+				want: `image shape requires "shape.src" or "icon"`,
+			},
+			{
+				name: "legend_class_src_null_without_icon",
+				src:  "classes.poster: { shape: image { src: ./default.png } }\nvars.d2-legend: { pic: Pic { class: poster; shape.src: null } }\na",
+				want: `image shape requires "shape.src" or "icon"`,
+			},
+			{
+				name: "non_image_shape_src_null",
+				src:  "a: { shape: rectangle; shape.src: null }",
+				want: `"shape" must be the last part of the key`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, _, err := d2compiler.Compile("err.d2", strings.NewReader(tc.src), nil)
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("Compile() err = %v, want substring %q", err, tc.want)
+				}
+			})
+		}
+	})
+}
+
+func TestImageShapeOverrideAndMixinInteractions(t *testing.T) {
+	t.Run("image_class_overridden_to_rectangle_clears_options_and_radius", func(t *testing.T) {
+		const source = `
+classes.poster: { shape: image { src: ./a.png; fit: cover }; icon.style.border-radius: 7 }
+box: { class: poster; shape: rectangle }
+box_pre_null: { class: poster; shape.src: null; shape: rectangle }
+`
+		g, _, err := d2compiler.Compile("override.d2", strings.NewReader(source), nil)
+		if err != nil {
+			t.Fatalf("Compile() unexpected error: %v", err)
+		}
+		for _, obj := range g.Objects {
+			if obj.Shape.Value != d2target.ShapeRectangle {
+				t.Fatalf("%s: got shape %q, want rectangle", obj.ID, obj.Shape.Value)
+			}
+			if obj.Icon != nil {
+				t.Fatalf("%s: got icon %v, want nil", obj.ID, obj.Icon)
+			}
+			if obj.IconStyle.BorderRadius != nil {
+				t.Fatalf("%s: got border-radius %+v, want nil", obj.ID, obj.IconStyle.BorderRadius)
+			}
+		}
+	})
+
+	t.Run("sql_table_and_rounded_mixin_overridden_to_image", func(t *testing.T) {
+		const source = `
+classes.tbl: { shape: sql_table { primary-key: [id] } }
+classes.rounded: { icon.style.border-radius: 7 }
+box: { class: [tbl; rounded]; shape: image { src: ./a.png } }
+`
+		g, _, err := d2compiler.Compile("override.d2", strings.NewReader(source), nil)
+		if err != nil {
+			t.Fatalf("Compile() unexpected error: %v", err)
+		}
+		box := g.Objects[0]
+		if box.Shape.Value != d2target.ShapeImage {
+			t.Fatalf("got shape %q, want image", box.Shape.Value)
+		}
+		if box.Icon == nil || box.Icon.Path != "./a.png" {
+			t.Fatalf("got icon %v, want ./a.png", box.Icon)
+		}
+		if box.IconStyle.BorderRadius == nil || box.IconStyle.BorderRadius.Value != "7" {
+			t.Fatalf("got border-radius %+v, want 7", box.IconStyle.BorderRadius)
+		}
+	})
+
+	t.Run("shape_redeclared_before_null_src_preserves_tombstone", func(t *testing.T) {
+		const source = `
+classes.poster: { shape: image { src: ./a.png; fit: cover } }
+classes.tbl: { shape: sql_table { primary-key: [id] } }
+
+same_shape: { class: poster; shape: image; shape.src: null; icon: ./b.png }
+changed_shape: { class: poster; shape: rectangle; shape: image; shape.src: null; icon: ./b.png }
+from_table: { class: tbl; shape: image; shape.src: null; icon: ./b.png }
+`
+		g, _, err := d2compiler.Compile("override.d2", strings.NewReader(source), nil)
+		if err != nil {
+			t.Fatalf("Compile() unexpected error: %v", err)
+		}
+		byID := make(map[string]*d2graph.Object, len(g.Objects))
+		for _, obj := range g.Objects {
+			byID[obj.ID] = obj
+		}
+		for _, id := range []string{"same_shape", "changed_shape", "from_table"} {
+			obj := byID[id]
+			if obj.Shape.Value != d2target.ShapeImage {
+				t.Fatalf("%s: got shape %q, want image", id, obj.Shape.Value)
+			}
+			if obj.Icon == nil || obj.Icon.Path != "./b.png" {
+				t.Fatalf("%s: got icon %v, want ./b.png", id, obj.Icon)
+			}
+		}
+		if byID["same_shape"].ImageFit != d2target.ImageCover {
+			t.Fatalf("same_shape: got fit %q, want cover", byID["same_shape"].ImageFit)
+		}
+	})
+
+	t.Run("post_rectangle_shape_src_null_still_errors", func(t *testing.T) {
+		const source = `
+classes.poster: { shape: image { src: ./a.png; fit: cover } }
+box: { class: poster; shape: rectangle; shape.src: null }
+`
+		_, _, err := d2compiler.Compile("override.d2", strings.NewReader(source), nil)
+		if err == nil || !strings.Contains(err.Error(), `"shape" must be the last part of the key`) {
+			t.Fatalf("Compile() err = %v, want invalid shape option diagnostic", err)
 		}
 	})
 }

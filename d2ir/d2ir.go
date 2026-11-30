@@ -5,6 +5,7 @@ package d2ir
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -197,6 +198,7 @@ type Map struct {
 	Edges             []*Edge  `json:"edges"`
 
 	sequenceDeletes   *sequenceDeletion
+	clearedFields     map[string]fieldOrder
 	globs             []*globContext
 	edgePropertyRules *spreadEdgeRule
 	pendingSpreads    []*Field
@@ -491,6 +493,9 @@ func (m *Map) Copy(newParent Node) Node {
 	}
 	tmp := *m
 	m = &tmp
+	if m.clearedFields != nil {
+		m.clearedFields = maps.Clone(m.clearedFields)
+	}
 	m.edgePropertyRules = m.edgePropertyRules.fork()
 	m.fieldIndex = nil
 	m.fieldIndexSize = 0

@@ -43,11 +43,21 @@ func (c *compiler) validateImageSource(obj *d2graph.Object, m *d2ir.Map) {
 func (c *compiler) compileImageShapeOptions(obj *d2graph.Object, fields []*d2ir.Field) {
 	var source *url.URL
 	for _, shape := range fields {
-		if edges := shape.Map().Edges; len(edges) != 0 {
+		options := shape.Map()
+		if edges := options.Edges; len(edges) != 0 {
 			c.errorf(edges[0].LastRef().AST(), "image shape options cannot contain connections")
 			continue
 		}
-		for _, option := range shape.Map().Fields {
+		if options.HasClearedField("src") {
+			source = nil
+		}
+		if options.HasClearedField("fit") {
+			obj.ImageFit = ""
+		}
+		if options.HasClearedField("position") {
+			obj.ImagePosition = ""
+		}
+		for _, option := range options.Fields {
 			if c.stopped() {
 				return
 			}

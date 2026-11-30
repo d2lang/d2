@@ -11,13 +11,21 @@ import (
 	"github.com/d2lang/d2/d2target"
 )
 
-func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f *d2ir.Field) {
+func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f *d2ir.Field, imageIconStyle *d2graph.Style) {
 	hasPrimary := false
+	isNull := false
 	if f.Primary() != nil {
 		if _, ok := f.Primary().Value.(*d2ast.Null); ok {
+			isNull = true
 			attrs.Icon = nil
 			if edge != nil {
 				edge.IconShape = nil
+				attrs.IconStyle = d2graph.Style{Animated: attrs.IconStyle.Animated}
+			} else {
+				attrs.IconStyle = d2graph.Style{}
+				if imageIconStyle != nil {
+					*imageIconStyle = d2graph.Style{}
+				}
 			}
 		} else {
 			icon, err := url.Parse(f.Primary().Value.ScalarString())
@@ -79,18 +87,32 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 				c.errorf(fieldErrorNode(child), "icon.style requires a map of styles")
 				continue
 			}
-			imageStyle := &attrs.IconStyle
-			if !hasPrimary && attrs.Shape.Value != d2target.ShapeImage {
+			var styleTargets []*d2graph.Style
+			switch {
+			case isNull:
+				// An explicit null clears the icon and ignores leftover styles from
+				// its map (e.g. inside vars.d2-legend) while still validating them.
+				styleTargets = []*d2graph.Style{{}}
+			case edge == nil && imageIconStyle != nil:
 				// Ordinary icon styles belong to the field with the URL. Image
-				// shapes can source their artwork independently via shape.src.
-				imageStyle = &d2graph.Style{}
+				// shapes can source their artwork independently via shape.src,
+				// and their shape may be set by a later class or the object itself.
+				if hasPrimary {
+					styleTargets = []*d2graph.Style{&attrs.IconStyle, imageIconStyle}
+				} else {
+					styleTargets = []*d2graph.Style{imageIconStyle}
+				}
+			case hasPrimary:
+				styleTargets = []*d2graph.Style{&attrs.IconStyle}
+			default:
+				styleTargets = []*d2graph.Style{{}}
 			}
 			for _, style := range child.Map().Fields {
 				if c.stopped() {
 					return
 				}
 				if edge == nil || d2ast.Keyword(style.Name) != "animated" {
-					c.compileStyleField(imageStyle, style)
+					c.compileStyleFieldTargets(style, styleTargets...)
 					continue
 				}
 				if style.Primary() == nil || style.Composite != nil {

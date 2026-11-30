@@ -2528,6 +2528,7 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 			c.recordSpreadDeletion(m, &spreadMember{field: f.Name}, refctx.Key)
 			if !c.keepChildAfterGlobDeletion(f, refctx) {
 				m.rememberSequenceDeletion(f, refctx.order)
+				m.recordClearedField(f.Name, refctx.order)
 				m.deleteField(f)
 			}
 			return
@@ -2545,12 +2546,20 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 		return
 	}
 
+	if m := ParentMap(f); c.lazyGlobBeingApplied && m.hasClearedFieldAfter(f.Name, refctx.order) {
+		if f.Primary_ == nil && f.Composite == nil {
+			m.deleteField(f)
+		}
+		return
+	}
+
 	if refctx.Key.Primary.Unbox() != nil {
 		if c.ignoreLazyGlob(f) {
 			return
 		}
 		c.setFieldPrimary(f, refctx.Key.Primary.Unbox())
 	}
+	ParentMap(f).clearClearedField(f.Name, refctx.order)
 
 	if refctx.Key.Value.Array != nil {
 		a := &Array{
@@ -2638,6 +2647,9 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 				}
 				beforeFields, beforeEdges := structureCounts(f.Map())
 				f.setComposite(n.Composite.Copy(f).(Composite))
+				if !isShapeOptionField(f) && !IsVar(f) && f.Map() != nil {
+					f.Map().clearedFields = nil
+				}
 				f.compositeOrder = n.compositeOrder
 				markStructureCountDelta(ParentMap(f), beforeFields, beforeEdges, f.Map())
 			}
