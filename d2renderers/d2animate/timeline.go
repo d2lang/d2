@@ -3,6 +3,7 @@ package d2animate
 import (
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/d2lang/d2/d2target"
@@ -95,10 +96,13 @@ func SVGTimeline(root *d2target.Diagram, boardPath []string, intervalMS, zoomMS 
 	links := layerLinks(plan.nav, plan.frames, zoomMS)
 	var fixedLayers map[int]bool
 	if len(links) != 0 {
-		slots := layerSlots(plan.nav, plan.frames, links)
+		var slots []layerSlot
+		if slices.ContainsFunc(links, func(link layerLink) bool { return link.hasCamera() || link.inner != nil }) {
+			slots = layerSlots(plan.nav, plan.frames, links)
+		}
 		fixedLayers = make(map[int]bool)
 		for _, link := range links {
-			if len(link.legs) == 0 || slots[link.to].count == 1 {
+			if !link.hasLayerSequence(slots) {
 				fixedLayers[link.to] = true
 			}
 		}

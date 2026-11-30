@@ -101,11 +101,25 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 	var offsets []image.Point
 	var slots []layerSlot
 	hasCamera := len(zooms) > 0
+	hasClickCamera := false
+	hasLayerLink := false
 	for _, link := range links {
-		if len(link.legs) > 0 {
-			slots = layerSlots(nav, frames, links)
+		if link.hasCamera() {
+			hasClickCamera = true
 			hasCamera = true
-			break
+		}
+		if link.inner != nil {
+			hasLayerLink = true
+		}
+	}
+	if hasClickCamera {
+		slots = layerSlots(nav, frames, links)
+	} else if hasLayerLink {
+		candidate := layerSlots(nav, frames, links)
+		if slices.ContainsFunc(links, func(link layerLink) bool {
+			return link.hasLayerSequence(candidate)
+		}) {
+			slots = candidate
 		}
 	}
 	if hasCamera {
@@ -197,7 +211,7 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 		}
 	}
 	if !hasPullback && zoomMS > 0 {
-		hasPullback = slices.ContainsFunc(links, func(link layerLink) bool { return isFramePullback(link.legs) })
+		hasPullback = slices.ContainsFunc(links, func(link layerLink) bool { return link.hasCamera() && isFramePullback(link.legs) })
 	}
 	if hasPullback && len(links) > 0 {
 		// A manual camera supersedes the tour's outer transform and blur.
