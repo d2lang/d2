@@ -1927,7 +1927,9 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		fontFamily = &tmp
 	}
 
-	g.setAnnotationDimensions(mtexts, ruler, fontFamily, monoFontFamily)
+	if err := g.setAnnotationDimensions(mtexts, ruler, fontFamily, monoFontFamily); err != nil {
+		return err
+	}
 
 	for _, obj := range g.Objects {
 		obj.Box = &geo.Box{}
