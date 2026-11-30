@@ -213,3 +213,45 @@ func TestInvisibleEventDrivenPosterHasAnActionableError(t *testing.T) {
 	}
 	mustImport(t, strings.Replace(src, "</svg>", `<rect width="1" height="1"/></svg>`, 1))
 }
+
+func TestRasterPosterRevealsSMILValuesWithTrailingSemicolons(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "opacity",
+			src:  `<svg width="8" height="8"><rect width="8" height="8" fill="#127944" opacity="0"><animate attributeName="opacity" values="0;1;" dur="1s" fill="freeze"/></rect></svg>`,
+		},
+		{
+			name: "opacity-spaced",
+			src:  `<svg width="8" height="8"><rect width="8" height="8" fill="#127944" opacity="0"><animate attributeName="opacity" values="0; 1 ; " dur="1s" fill="freeze"/></rect></svg>`,
+		},
+		{
+			name: "visibility",
+			src:  `<svg width="8" height="8"><rect width="8" height="8" fill="#127944" visibility="hidden"><animate attributeName="visibility" values="hidden; visible ; " dur="1s" fill="freeze"/></rect></svg>`,
+		},
+		{
+			name: "display",
+			src:  `<svg width="8" height="8"><rect width="8" height="8" fill="#127944" display="none"><animate attributeName="display" values="none;block;" dur="1s" fill="freeze"/></rect></svg>`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			result := mustImport(t, tc.src)
+			if len(result.Root.Children) != 1 {
+				t.Fatalf("expected revealed rect child, got %+v", result.Root.Children)
+			}
+			node := result.Root.Children[0]
+			if node.Opacity != 1 {
+				t.Fatalf("poster opacity = %v; want 1", node.Opacity)
+			}
+			assertSolidColor(t, node.Primitive.(d2scene.Rect).Fill, color.NRGBA{R: 0x12, G: 0x79, B: 0x44, A: 255})
+		})
+	}
+
+	degenerate := `<svg width="8" height="8"><rect width="8" height="8" fill="#127944" opacity="0"><animate attributeName="opacity" values=";;;" dur="1s" fill="freeze"/></rect></svg>`
+	if _, err := ImportNode(t.Context(), "degenerate.svg", []byte(degenerate), generousImportLimits()); err == nil || !strings.Contains(err.Error(), "no visible static artwork") {
+		t.Fatalf("expected static-poster diagnostic for degenerate values, got %v", err)
+	}
+}
