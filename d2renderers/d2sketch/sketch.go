@@ -113,9 +113,9 @@ func roundedRectPath(width, height, radius float64) string {
 		f(r), f(r), f(r))
 }
 
-// sketchRectangle draws a hand-drawn rectangle. Without a border radius it is
+// Rectangle draws a hand-drawn rectangle. Without a border radius it is
 // the plain rough.js rectangle, and with one the corners are rounded.
-func sketchRectangle(g *rough.Generator, width, height float64, borderRadius int, options *rough.Options) rough.Drawable {
+func Rectangle(g *rough.Generator, width, height float64, borderRadius int, options *rough.Options) rough.Drawable {
 	if borderRadius <= 0 {
 		return g.Rectangle(0, 0, width, height, options)
 	}
@@ -124,7 +124,7 @@ func sketchRectangle(g *rough.Generator, width, height float64, borderRadius int
 
 func Rect(shape d2target.Shape, diagramHash string) (string, error) {
 	g := newGenerator()
-	paths, err := computeRoughPathData(g, sketchRectangle(g, float64(shape.Width), float64(shape.Height), shape.BorderRadius, baseOptions(shape.RenderedStrokeWidth())))
+	paths, err := computeRoughPathData(g, Rectangle(g, float64(shape.Width), float64(shape.Height), shape.BorderRadius, baseOptions(shape.RenderedStrokeWidth())))
 	if err != nil {
 		return "", err
 	}
@@ -168,11 +168,11 @@ func Rect(shape d2target.Shape, diagramHash string) (string, error) {
 
 func DoubleRect(shape d2target.Shape, diagramHash string) (string, error) {
 	g := newGenerator()
-	pathsBigRect, err := computeRoughPathData(g, sketchRectangle(g, float64(shape.Width), float64(shape.Height), shape.BorderRadius, baseOptions(shape.RenderedStrokeWidth())))
+	pathsBigRect, err := computeRoughPathData(g, Rectangle(g, float64(shape.Width), float64(shape.Height), shape.BorderRadius, baseOptions(shape.RenderedStrokeWidth())))
 	if err != nil {
 		return "", err
 	}
-	pathsSmallRect, err := computeRoughPathData(g, sketchRectangle(g,
+	pathsSmallRect, err := computeRoughPathData(g, Rectangle(g,
 		float64(shape.Width-d2target.INNER_BORDER_OFFSET*2),
 		float64(shape.Height-d2target.INNER_BORDER_OFFSET*2),
 		shape.BorderRadius,
