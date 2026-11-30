@@ -157,6 +157,363 @@ func TestVideoQualityCRF(t *testing.T) {
 	}
 }
 
+func stubVideoFFmpeg(t *testing.T, payload string) (tempDir string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell stub for FFmpeg")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\ncat >/dev/null\nfor last; do :; done\nout=${last#file:}\nprintf '%s' " + strconv.Quote(payload) + " > \"$out\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "ffmpeg"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	tempDir = t.TempDir()
+	t.Setenv("TMPDIR", tempDir)
+	return tempDir
+}
+
+func emitSingleVideoFrame(emit func(image.Image, int) error) error {
+	return emit(image.NewNRGBA(image.Rect(0, 0, 2, 2)), 1)
+}
+
+func assertDevNullPreserved(t *testing.T) {
+	t.Helper()
+	info, err := os.Lstat(os.DevNull)
+	if err != nil {
+		t.Fatalf("Lstat(%q): %v", os.DevNull, err)
+	}
+	if info.Mode().IsRegular() || info.Mode()&os.ModeCharDevice == 0 {
+		t.Fatalf("%q mode = %v, want character device", os.DevNull, info.Mode())
+	}
+}
+
+func assertDirEmpty(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("directory %q leaked entries: %v, %v", dir, entries, err)
+	}
+}
+
+func TestVideoWriteDestinations(t *testing.T) {
+	const payload = "encoded-video-payload"
+
+	t.Run("new regular file in nested directory", func(t *testing.T) {
+		tempDir := stubVideoFFmpeg(t, payload)
+		dir := t.TempDir()
+		path := filepath.Join(dir, "nested", "movie.mp4")
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, path, MP4, "high", emitSingleVideoFrame)
+		if !written || err != nil {
+			t.Fatalf("written=%v err=%v", written, err)
+		}
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != payload {
+			t.Fatalf("output = %q, %v; want %q", got, err, payload)
+		}
+		if entries, err := os.ReadDir(filepath.Dir(path)); err != nil || len(entries) != 1 {
+			t.Fatalf("unexpected files in target directory: %v, %v", entries, err)
+		}
+		assertDirEmpty(t, tempDir)
+	})
+
+	t.Run("existing regular file preserves permissions", func(t *testing.T) {
+		tempDir := stubVideoFFmpeg(t, payload)
+		dir := t.TempDir()
+		path := filepath.Join(dir, "existing.mp4")
+		if err := os.WriteFile(path, []byte("previous"), 0o640); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, 0o640); err != nil {
+			t.Fatal(err)
+		}
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, path, MP4, "high", emitSingleVideoFrame)
+		if !written || err != nil {
+			t.Fatalf("written=%v err=%v", written, err)
+		}
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != payload {
+			t.Fatalf("output = %q, %v; want %q", got, err, payload)
+		}
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o640 {
+			t.Fatalf("mode = %v, %v; want regular 0640", info.Mode(), err)
+		}
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+			t.Fatalf("temporary file leaked: %v, %v", entries, err)
+		}
+		assertDirEmpty(t, tempDir)
+	})
+
+	t.Run("stdout", func(t *testing.T) {
+		tempDir := stubVideoFFmpeg(t, payload)
+		stdout := &controlledWriteCloser{limit: -1}
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{Stdout: stdout}, "-", MP4, "high", emitSingleVideoFrame)
+		if !written || err != nil {
+			t.Fatalf("written=%v err=%v", written, err)
+		}
+		if stdout.String() != payload || stdout.closeCalls != 1 {
+			t.Fatalf("stdout = %q (close=%d), want %q (close=1)", stdout.String(), stdout.closeCalls, payload)
+		}
+		assertDirEmpty(t, tempDir)
+	})
+
+	t.Run("stdout canceled before publication", func(t *testing.T) {
+		tempDir := stubVideoFFmpeg(t, payload)
+		stdout := &controlledWriteCloser{limit: -1}
+		ctx, cancel := context.WithCancel(context.Background())
+		written, err := writeVideoWithStatus(ctx, &xmain.State{Stdout: stdout}, "-", WEBM, "high", func(emit func(image.Image, int) error) error {
+			if err := emitSingleVideoFrame(emit); err != nil {
+				return err
+			}
+			cancel()
+			return nil
+		})
+		if written || !errors.Is(err, context.Canceled) {
+			t.Fatalf("written=%v err=%v, want false / context.Canceled", written, err)
+		}
+		if stdout.Len() != 0 || stdout.closeCalls != 0 {
+			t.Fatalf("canceled stdout write escaped: %q (close=%d)", stdout.String(), stdout.closeCalls)
+		}
+		assertDirEmpty(t, tempDir)
+	})
+
+	t.Run("dev null", func(t *testing.T) {
+		tempDir := stubVideoFFmpeg(t, payload)
+		for _, format := range []exportExtension{MP4, WEBM} {
+			written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, os.DevNull, format, "high", emitSingleVideoFrame)
+			if !written || err != nil {
+				t.Fatalf("%s to %s: written=%v err=%v", format, os.DevNull, written, err)
+			}
+		}
+		assertDevNullPreserved(t)
+		assertDirEmpty(t, tempDir)
+	})
+
+	t.Run("symlink to dev null", func(t *testing.T) {
+		tempDir := stubVideoFFmpeg(t, payload)
+		dir := t.TempDir()
+		link := filepath.Join(dir, "discard.mp4")
+		if err := os.Symlink(os.DevNull, link); err != nil {
+			t.Fatal(err)
+		}
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, link, MP4, "high", emitSingleVideoFrame)
+		if !written || err != nil {
+			t.Fatalf("written=%v err=%v", written, err)
+		}
+		if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("symlink replaced: %v, %v", info, err)
+		}
+		assertDevNullPreserved(t)
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+			t.Fatalf("unexpected files in symlink dir: %v, %v", entries, err)
+		}
+		assertDirEmpty(t, tempDir)
+	})
+
+	t.Run("symlink to regular file", func(t *testing.T) {
+		tempDir := stubVideoFFmpeg(t, payload)
+		targetDir := t.TempDir()
+		target := filepath.Join(targetDir, "real.mp4")
+		if err := os.WriteFile(target, []byte("old"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		linkDir := t.TempDir()
+		link := filepath.Join(linkDir, "alias.mp4")
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, link, MP4, "high", emitSingleVideoFrame)
+		if !written || err != nil {
+			t.Fatalf("written=%v err=%v", written, err)
+		}
+		if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("symlink replaced: %v, %v", info, err)
+		}
+		if got, err := os.ReadFile(target); err != nil || string(got) != payload {
+			t.Fatalf("target = %q, %v; want %q", got, err, payload)
+		}
+		if entries, err := os.ReadDir(linkDir); err != nil || len(entries) != 1 {
+			t.Fatalf("unexpected files in link dir: %v, %v", entries, err)
+		}
+		assertDirEmpty(t, tempDir)
+	})
+
+	t.Run("directory rejected before render", func(t *testing.T) {
+		tempDir := stubVideoFFmpeg(t, payload)
+		dir := t.TempDir()
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, dir, MP4, "high", func(func(image.Image, int) error) error {
+			t.Fatal("render started for directory output")
+			return nil
+		})
+		if written || err == nil || !strings.Contains(err.Error(), "is a directory") {
+			t.Fatalf("written=%v err=%v, want directory error", written, err)
+		}
+		assertDirEmpty(t, tempDir)
+	})
+
+	t.Run("symlink to directory rejected before render", func(t *testing.T) {
+		tempDir := stubVideoFFmpeg(t, payload)
+		targetDir := t.TempDir()
+		link := filepath.Join(t.TempDir(), "dir-link")
+		if err := os.Symlink(targetDir, link); err != nil {
+			t.Fatal(err)
+		}
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, link, MP4, "high", func(func(image.Image, int) error) error {
+			t.Fatal("render started for symlink-to-directory output")
+			return nil
+		})
+		if written || err == nil || !strings.Contains(err.Error(), "is a directory") {
+			t.Fatalf("written=%v err=%v, want directory error", written, err)
+		}
+		assertDirEmpty(t, tempDir)
+	})
+
+	t.Run("dangling symlink creates target and preserves symlink", func(t *testing.T) {
+		tempDir := stubVideoFFmpeg(t, payload)
+		targetDir := t.TempDir()
+		target := filepath.Join(targetDir, "created.mp4")
+		linkDir := t.TempDir()
+		link := filepath.Join(linkDir, "dangling.mp4")
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, link, MP4, "high", emitSingleVideoFrame)
+		if !written || err != nil {
+			t.Fatalf("written=%v err=%v", written, err)
+		}
+		if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("symlink replaced: %v, %v", info, err)
+		}
+		if got, err := os.ReadFile(target); err != nil || string(got) != payload {
+			t.Fatalf("target = %q, %v; want %q", got, err, payload)
+		}
+		if entries, err := os.ReadDir(linkDir); err != nil || len(entries) != 1 {
+			t.Fatalf("unexpected files in link dir: %v, %v", entries, err)
+		}
+		assertDirEmpty(t, tempDir)
+	})
+
+	t.Run("symlink loop rejected before render", func(t *testing.T) {
+		tempDir := stubVideoFFmpeg(t, payload)
+		dir := t.TempDir()
+		linkA := filepath.Join(dir, "a.mp4")
+		linkB := filepath.Join(dir, "b.mp4")
+		if err := os.Symlink(linkB, linkA); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(linkA, linkB); err != nil {
+			t.Fatal(err)
+		}
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, linkA, MP4, "high", func(func(image.Image, int) error) error {
+			t.Fatal("render started for symlink loop")
+			return nil
+		})
+		if written || err == nil {
+			t.Fatalf("written=%v err=%v, want error", written, err)
+		}
+		assertDirEmpty(t, tempDir)
+	})
+
+	t.Run("empty path rejected before render", func(t *testing.T) {
+		tempDir := stubVideoFFmpeg(t, payload)
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, "", MP4, "high", func(func(image.Image, int) error) error {
+			t.Fatal("render started for empty path")
+			return nil
+		})
+		if written || !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("written=%v err=%v, want os.ErrNotExist", written, err)
+		}
+		assertDirEmpty(t, tempDir)
+	})
+
+	t.Run("non-existent trailing separator rejected without creating directory", func(t *testing.T) {
+		tempDir := stubVideoFFmpeg(t, payload)
+		parent := t.TempDir()
+		newDir := filepath.Join(parent, "new-dir")
+		path := newDir + string(os.PathSeparator)
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, path, MP4, "high", func(func(image.Image, int) error) error {
+			t.Fatal("render started for trailing-separator output")
+			return nil
+		})
+		if written || err == nil || !strings.Contains(err.Error(), "is a directory") {
+			t.Fatalf("written=%v err=%v, want directory error", written, err)
+		}
+		if _, err := os.Lstat(newDir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("unexpected directory created at %q: %v", newDir, err)
+		}
+		assertDirEmpty(t, tempDir)
+	})
+
+	t.Run("existing writable file in read-only directory", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root bypasses directory write permissions")
+		}
+		tempDir := stubVideoFFmpeg(t, payload)
+		roDir := t.TempDir()
+		path := filepath.Join(roDir, "movie.mp4")
+		if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(roDir, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(roDir, 0o755) })
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, path, MP4, "high", emitSingleVideoFrame)
+		if !written || err != nil {
+			t.Fatalf("written=%v err=%v", written, err)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != payload {
+			t.Fatalf("output = %q, %v; want %q", got, err, payload)
+		}
+		assertDirEmpty(t, tempDir)
+	})
+
+	t.Run("non-existent file in read-only directory fails before render", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root bypasses directory write permissions")
+		}
+		tempDir := stubVideoFFmpeg(t, payload)
+		roDir := t.TempDir()
+		if err := os.Chmod(roDir, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(roDir, 0o755) })
+		path := filepath.Join(roDir, "new.mp4")
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, path, MP4, "high", func(func(image.Image, int) error) error {
+			t.Fatal("render started for unwritable output directory")
+			return nil
+		})
+		if written || err == nil {
+			t.Fatalf("written=%v err=%v, want error", written, err)
+		}
+		assertDirEmpty(t, tempDir)
+	})
+}
+
+func TestVideoExportDevNull(t *testing.T) {
+	for _, tc := range []struct {
+		format  string
+		encoder string
+	}{
+		{"mp4", "libx264"},
+		{"webm", "libvpx-vp9"},
+	} {
+		t.Run(tc.format, func(t *testing.T) {
+			videoTestTools(t, tc.encoder)
+			env := []string{"PATH=" + os.Getenv("PATH")}
+			out, err := imageCLIWithEnv(t, t.TempDir(), "a -> b\n", env, "--stdout-format="+tc.format, "--video-duration=100ms", os.DevNull)
+			if err != nil {
+				t.Fatalf("export %s to %s failed: %v", tc.format, os.DevNull, err)
+			}
+			if len(out) != 0 {
+				t.Fatalf("unexpected stdout bytes: %d", len(out))
+			}
+			assertDevNullPreserved(t)
+		})
+	}
+}
+
 // Check timestamps and lengths of encoded samples, including the last
 // sample. A valid duration in the container header alone can mask misplaced
 // packet durations in a movie with long holds and short intervening motion.
