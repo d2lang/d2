@@ -9,7 +9,7 @@ Intake -> Review
 Intake -> Approve
 `
 	tree := hierarchyGeometry(t, fan)
-	withTable := hierarchyGeometry(t, fan+"Registry: {shape: sql_table; id: int {constraint: primary_key}; name: varchar}\n")
+	withTable := hierarchyGeometry(t, fan+"Registry: {shape: sql-table; id: int {constraint: primary-key}; name: varchar}\n")
 	for _, id := range []string{"Verify", "Review", "Approve"} {
 		a, b := tree[id], withTable[id]
 		originA, originB := tree["Intake"], withTable["Intake"]
@@ -29,7 +29,7 @@ Review -> Settle
 `
 	for _, tc := range []struct{ name, extra string }{
 		{"junction", ""},
-		{"disconnected SQL table", "Registry: {shape: sql_table; id: int {constraint: primary_key}}\n"},
+		{"disconnected SQL table", "Registry: {shape: sql-table; id: int {constraint: primary-key}}\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			positions := hierarchyGeometry(t, source+tc.extra)
@@ -50,7 +50,7 @@ Input -> Hub -> Verify
 Hub -> Audit
 Hub -> Settle
 Reference: {left: 600; top: 360}
-Registry: {shape: sql_table; id: int {constraint: primary_key}; name: varchar}
+Registry: {shape: sql-table; id: int {constraint: primary-key}; name: varchar}
 `
 	shapes := hierarchyGeometry(t, source)
 	ref := shapes["Reference"]

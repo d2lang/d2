@@ -1131,10 +1131,9 @@ func readableLength(markdown string) int {
 	return n
 }
 
-// CaptionBox places the board's caption under everything else on the board.
-// ink is the board's extent without the caption.
-func (diagram *Diagram) CaptionBox(inkTL, inkBR Point) *geo.Box {
-	a := diagram.Root.Annotation
+// CaptionBox places the caption under the board's ink extent, or at its
+// pinned Anchor when set.
+func (a *Annotation) CaptionBox(inkTL, inkBR Point) *geo.Box {
 	if a == nil || a.Label == "" || a.LabelWidth <= 0 || a.LabelHeight <= 0 {
 		return nil
 	}
@@ -1144,4 +1143,10 @@ func (diagram *Diagram) CaptionBox(inkTL, inkBR Point) *geo.Box {
 		cx, top = float64(a.Anchor.X), float64(a.Anchor.Y)
 	}
 	return geo.NewBox(geo.NewPoint(math.Round(cx-w/2), math.Round(top)), w, h)
+}
+
+// CaptionBox places the board's caption under everything else on the board.
+// ink is the board's extent without the caption.
+func (diagram *Diagram) CaptionBox(inkTL, inkBR Point) *geo.Box {
+	return diagram.Root.Annotation.CaptionBox(inkTL, inkBR)
 }

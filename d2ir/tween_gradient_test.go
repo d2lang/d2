@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2ir"
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/color"
 )
 
 func TestTweenWholeGradient(t *testing.T) {

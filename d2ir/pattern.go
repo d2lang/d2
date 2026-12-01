@@ -77,16 +77,16 @@ func _doubleGlobField(f *Field, matches *[]*Field, visit func(*Field) bool) bool
 	if visit != nil && !visit(f) {
 		return false
 	}
-	if name := d2ast.Keyword(f.Name); name != "" {
-		if skipRecursiveGlobSubtree(name, false) {
+	if NodeBoardKind(f) == "" {
+		if name := d2ast.Keyword(f.Name); name != "" {
+			if skipRecursiveGlobSubtree(name, false) {
+				return true
+			}
+			if f.Map() != nil {
+				return f.Map()._doubleGlob(matches, visit)
+			}
 			return true
 		}
-		if f.Map() != nil {
-			return f.Map()._doubleGlob(matches, visit)
-		}
-		return true
-	}
-	if NodeBoardKind(f) == "" {
 		*matches = append(*matches, f)
 	}
 	if f.Map() != nil {
@@ -101,7 +101,7 @@ func skipRecursiveGlobSubtree(name string, triple bool) bool {
 	if triple {
 		return !board
 	}
-	return board || name == "classes" || name == "vars"
+	return true
 }
 
 func _tripleGlobField(f *Field, matches *[]*Field, visit func(*Field) bool) bool {
@@ -111,16 +111,16 @@ func _tripleGlobField(f *Field, matches *[]*Field, visit func(*Field) bool) bool
 	if visit != nil && !visit(f) {
 		return false
 	}
-	if name := d2ast.Keyword(f.Name); name != "" {
-		if skipRecursiveGlobSubtree(name, true) {
+	if NodeBoardKind(f) == "" {
+		if name := d2ast.Keyword(f.Name); name != "" {
+			if skipRecursiveGlobSubtree(name, true) {
+				return true
+			}
+			if f.Map() != nil {
+				return f.Map()._tripleGlob(matches, visit)
+			}
 			return true
 		}
-		if f.Map() != nil {
-			return f.Map()._tripleGlob(matches, visit)
-		}
-		return true
-	}
-	if NodeBoardKind(f) == "" {
 		*matches = append(*matches, f)
 	}
 	if f.Map() != nil {
@@ -137,18 +137,18 @@ func (m *Map) _doubleGlob(fa *[]*Field, visit func(*Field) bool) bool {
 		if f.Name == nil {
 			continue
 		}
-		if name := d2ast.Keyword(f.Name); name != "" {
-			if skipRecursiveGlobSubtree(name, false) {
+		if NodeBoardKind(f) == "" {
+			if name := d2ast.Keyword(f.Name); name != "" {
+				if skipRecursiveGlobSubtree(name, false) {
+					continue
+				}
+				if f.Map() != nil {
+					if !f.Map()._doubleGlob(fa, visit) {
+						return false
+					}
+				}
 				continue
 			}
-			if f.Map() != nil {
-				if !f.Map()._doubleGlob(fa, visit) {
-					return false
-				}
-			}
-			continue
-		}
-		if NodeBoardKind(f) == "" {
 			*fa = append(*fa, f)
 		}
 		if f.Map() != nil {
@@ -168,19 +168,19 @@ func (m *Map) _tripleGlob(fa *[]*Field, visit func(*Field) bool) bool {
 		if f == nil || f.Name == nil {
 			continue
 		}
-		if name := d2ast.Keyword(f.Name); name != "" {
-			if skipRecursiveGlobSubtree(name, true) {
+		if NodeBoardKind(f) == "" {
+			if name := d2ast.Keyword(f.Name); name != "" {
+				if skipRecursiveGlobSubtree(name, true) {
+					continue
+				}
+				// We don't ever want to append layers, scenarios or steps directly.
+				if f.Map() != nil {
+					if !f.Map()._tripleGlob(fa, visit) {
+						return false
+					}
+				}
 				continue
 			}
-			// We don't ever want to append layers, scenarios or steps directly.
-			if f.Map() != nil {
-				if !f.Map()._tripleGlob(fa, visit) {
-					return false
-				}
-			}
-			continue
-		}
-		if NodeBoardKind(f) == "" {
 			*fa = append(*fa, f)
 		}
 		if f.Map() != nil {

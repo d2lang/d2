@@ -8,10 +8,15 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2target"
-	d2log "github.com/d2lang/d2/lib/log"
+	d2log "github.com/d2lang/d2/internal/log"
 )
 
 func compileContinuity(t *testing.T, source string, adjust d2graph.LayoutContinuation) (*d2target.Diagram, *d2graph.Graph) {
+	t.Helper()
+	return compileContinuityTween(t, source, adjust, nil)
+}
+
+func compileContinuityTween(t *testing.T, source string, adjust d2graph.LayoutContinuation, tween d2graph.LayoutTween) (*d2target.Diagram, *d2graph.Graph) {
 	t.Helper()
 	engine := "TALA"
 	d, g, err := Compile(d2log.WithDefault(t.Context()), source, &CompileOptions{
@@ -20,7 +25,8 @@ func compileContinuity(t *testing.T, source string, adjust d2graph.LayoutContinu
 			return d2talalayout.DefaultLayout, nil
 		},
 		LayoutContinuations: map[string]d2graph.LayoutContinuation{"tala": adjust},
-	}, nil)
+		LayoutTweens:        map[string]d2graph.LayoutTween{"tala": tween},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

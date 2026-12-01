@@ -10,7 +10,7 @@ import (
 
 func TestPruneThemeCSS(t *testing.T) {
 	dark := int64(0)
-	full, err := ThemeCSS("d2-test", nil, &dark, nil, nil)
+	full, err := themeCSS("d2-test", nil, &dark, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestPruneThemeCSS(t *testing.T) {
 	if len(got) >= len(full)/2 {
 		t.Fatalf("unused palette rules were not removed: %d -> %d bytes", len(full), len(got))
 	}
-	again, err := ThemeCSS("d2-test", nil, &dark, nil, nil)
+	again, err := themeCSS("d2-test", nil, &dark, nil, nil)
 	if err != nil || full != again {
 		t.Fatal("pruning changed the public full stylesheet")
 	}

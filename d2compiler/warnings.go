@@ -6,7 +6,7 @@ import (
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2ir"
-	"github.com/d2lang/d2/lib/xsort"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 type warningLocation struct {
@@ -143,7 +143,8 @@ func (c *compiler) emitWarnings(graphErrors []d2ast.Error) {
 	}
 	out := make([]d2ast.Error, 0, len(c.findings))
 	for loc, msg := range c.findings {
-		if len(graphErrors) > 0 && loc.code != "contradictory-glob-filters" && loc.code != "overwritten-style" && loc.code != "deprecated-sequence-diagram" {
+		if len(graphErrors) > 0 && loc.code != "contradictory-glob-filters" && loc.code != "overwritten-style" && loc.code != "deprecated-sequence-diagram" &&
+			loc.code != "deprecated-shape-name" && loc.code != "deprecated-constraint-name" && loc.code != "deprecated-config-key" {
 			continue
 		}
 		out = append(out, d2ast.Error{Code: loc.code, Range: loc.r, Message: msg})

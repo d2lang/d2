@@ -5,7 +5,7 @@ import (
 	"slices"
 	"sort"
 
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/color"
 	"github.com/d2lang/d2/lib/geo"
 )
 

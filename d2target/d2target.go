@@ -13,11 +13,11 @@ import (
 	"github.com/d2lang/util-go/go2"
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
-	"github.com/d2lang/d2/lib/svg"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -58,6 +58,8 @@ type Config struct {
 	Pad                  *int64          `json:"pad"`
 	Center               *bool           `json:"center"`
 	LayoutEngine         *string         `json:"layoutEngine"`
+	Title                string          `json:"title,omitempty"`
+	Description          string          `json:"description,omitempty"`
 	ThemeOverrides       *ThemeOverrides `json:"themeOverrides,omitempty"`
 	DarkThemeOverrides   *ThemeOverrides `json:"darkThemeOverrides,omitempty"`
 	// Data is a data structure for holding user-defined data
@@ -92,6 +94,22 @@ func (c *Config) ResolveAnimateProgressColor(override string) string {
 		return override
 	}
 	return c.AnimateProgressColor
+}
+
+// ResolveTitle gives a nonempty render setting precedence over the source.
+func (c *Config) ResolveTitle(override string) string {
+	if override != "" || c == nil {
+		return override
+	}
+	return c.Title
+}
+
+// ResolveDescription gives a nonempty render setting precedence over the source.
+func (c *Config) ResolveDescription(override string) string {
+	if override != "" || c == nil {
+		return override
+	}
+	return c.Description
 }
 
 // ValidateAnimateProgressColor permits an unset override or a solid, opaque
@@ -547,12 +565,15 @@ func (diagram Diagram) NestedBoundingBox() (topLeft, bottomRight Point) {
 }
 
 func (diagram Diagram) BoundingBox() (topLeft, bottomRight Point) {
-	tl, br := diagram.InkBoundingBox()
-	if caption := diagram.CaptionBox(tl, br); caption != nil {
-		tl.X = min(tl.X, int(math.Floor(caption.TopLeft.X)))
-		tl.Y = min(tl.Y, int(math.Floor(caption.TopLeft.Y)))
-		br.X = max(br.X, int(math.Ceil(caption.TopLeft.X+caption.Width)))
-		br.Y = max(br.Y, int(math.Ceil(caption.TopLeft.Y+caption.Height)))
+	inkTL, inkBR := diagram.InkBoundingBox()
+	tl, br := inkTL, inkBR
+	for _, a := range []*Annotation{diagram.Root.LeavingAnnotation, diagram.Root.Annotation} {
+		if caption := a.CaptionBox(inkTL, inkBR); caption != nil {
+			tl.X = min(tl.X, int(math.Floor(caption.TopLeft.X)))
+			tl.Y = min(tl.Y, int(math.Floor(caption.TopLeft.Y)))
+			br.X = max(br.X, int(math.Ceil(caption.TopLeft.X+caption.Width)))
+			br.Y = max(br.Y, int(math.Ceil(caption.TopLeft.Y+caption.Height)))
+		}
 	}
 	if c := diagram.Canvas; c != nil {
 		tl.X, tl.Y = min(tl.X, c.X), min(tl.Y, c.Y)
@@ -783,7 +804,7 @@ func calculateTooltipBounds(targetShape Shape, diagramFontFamily, diagramMonoFon
 		if strings.EqualFold(targetShape.FontFamily, "mono") {
 			fontFamily = monoFontFamily
 		} else if targetShape.FontFamily != "" && !strings.EqualFold(targetShape.FontFamily, "default") {
-			if family, ok := d2fonts.D2_FONT_TO_FAMILY[strings.ToLower(targetShape.FontFamily)]; ok {
+			if family, ok := d2fonts.LookupFamily(targetShape.FontFamily); ok {
 				fontFamily = &family
 			}
 		}
@@ -1339,6 +1360,8 @@ type Connection struct {
 	SequenceRole        string       `json:"sequenceRole,omitempty"`
 	MotionClip          *MotionClip  `json:"motionClip,omitempty"`
 	MotionLabel         *MotionLabel `json:"motionLabel,omitempty"`
+	// MotionCorners keeps terminal corners inside short approach segments on a moving wire.
+	MotionCorners bool `json:"motionCorners,omitempty"`
 	// MotionTip marks the free end of a partially drawn connection.
 	MotionTip TraceEndpoint `json:"motionTip,omitempty"`
 	// MotionDashOffset pins a backward trace’s dashes to its stationary end.
@@ -1618,6 +1641,12 @@ const (
 	DefaultArrowhead Arrowhead = TriangleArrowhead
 )
 
+// IsArrowhead reports whether s (case-insensitive) is a valid arrowhead shape name.
+func IsArrowhead(s string) bool {
+	_, ok := Arrowheads[strings.ToLower(s)]
+	return ok
+}
+
 // valid values for arrowhead.shape
 var Arrowheads = map[string]struct{}{
 	string(NoArrowhead):       {},
@@ -1756,7 +1785,7 @@ const (
 	ShapePackage                   = "package"
 	ShapeStep                      = "step"
 	ShapeCallout                   = "callout"
-	ShapeStoredData                = "stored_data"
+	ShapeStoredData                = "stored-data"
 	ShapePerson                    = "person"
 	ShapeC4Person                  = "c4-person"
 	ShapeDiamond                   = "diamond"
@@ -1767,7 +1796,7 @@ const (
 	ShapeText                      = "text"
 	ShapeCode                      = "code"
 	ShapeClass                     = "class"
-	ShapeSQLTable                  = "sql_table"
+	ShapeSQLTable                  = "sql-table"
 	ShapeImage                     = "image"
 	ShapeSequenceDiagram           = "sequence_diagram"
 	ShapeSequenceDiagramV2         = "sequence-diagram"
@@ -1777,6 +1806,13 @@ const (
 	ShapeSequenceDiagramCheckpoint = "sequence-diagram-checkpoint"
 	ShapeHierarchy                 = "hierarchy"
 )
+
+// AllShapes returns a fresh copy of the canonical D2 shape names.
+func AllShapes() []string {
+	out := make([]string, len(Shapes))
+	copy(out, Shapes)
+	return out
+}
 
 var Shapes = []string{
 	ShapeRectangle,
@@ -1811,13 +1847,39 @@ var Shapes = []string{
 	ShapeHierarchy,
 }
 
+// deprecatedShapeNames maps the underscore spellings of shapes to their
+// hyphenated names. The legacy sequence_diagram is not an alias: it selects
+// different rules from sequence-diagram.
+var deprecatedShapeNames = map[string]string{
+	"sql_table":   ShapeSQLTable,
+	"stored_data": ShapeStoredData,
+}
+
+// CanonicalShape returns the name D2 uses for the shape spelled s, folding
+// case and deprecated underscore spellings. Unknown names are only lowercased.
+func CanonicalShape(s string) string {
+	s = strings.ToLower(s)
+	if canonical, ok := deprecatedShapeNames[s]; ok {
+		return canonical
+	}
+	return s
+}
+
+// DeprecatedShapeName reports the hyphenated name of a deprecated underscore
+// spelling of a shape, such as "sql-table" for "sql_table".
+func DeprecatedShapeName(s string) (canonical string, ok bool) {
+	canonical, ok = deprecatedShapeNames[strings.ToLower(s)]
+	return canonical, ok
+}
+
 func IsShape(s string) bool {
 	if s == "" {
 		// Default shape is rectangle.
 		return true
 	}
+	s = CanonicalShape(s)
 	for _, s2 := range Shapes {
-		if strings.EqualFold(s, s2) {
+		if s == s2 {
 			return true
 		}
 	}

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/d2lang/d2/lib/font"
+	"github.com/d2lang/d2/internal/font"
 	"github.com/d2lang/util-go/assert"
 	"github.com/d2lang/util-go/diff"
 )
@@ -17,7 +17,7 @@ func TestCutFont(t *testing.T) {
 		Family: SourceCodePro,
 		Style:  FONT_STYLE_BOLD,
 	}
-	face := FontFaces.Get(f)
+	face := fontFaces.Get(f)
 	fontBuf := make([]byte, len(face))
 	copy(fontBuf, face)
 	fontBuf = font.UTF8CutFont(fontBuf, " 1")
@@ -52,14 +52,14 @@ func checkBundledFont(t *testing.T, font Font, file string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(FontFaces.Get(font), ttf) {
+	if !bytes.Equal(fontFaces.Get(font), ttf) {
 		t.Errorf("TrueType face for %v differs from %s", font, ttfFile)
 	}
 	want, err := os.ReadFile(filepath.Join("encoded", file))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := FontEncodings.Get(font); got != strings.TrimSuffix(string(want), "\n") {
+	if got := fontEncodings.Get(font); got != strings.TrimSuffix(string(want), "\n") {
 		t.Errorf("encoding for %v differs from %s", font, file)
 	}
 }

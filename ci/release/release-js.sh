@@ -10,7 +10,7 @@ help() {
   cat <<EOF
 usage: $0 --version=<version> [--d2-ref=<tag>]
 
-Dispatches the protected npm staging workflow for both d2.js package identities.
+Dispatches the protected npm staging workflow for @d2lang/d2.
 
 Flags:
   --version     npm version to stage (e.g., "0.1.2" or "nightly"), independent of the D2 version. Stable packages use npm's latest tag after approval.
@@ -46,7 +46,7 @@ if ! gh auth status >/dev/null 2>&1; then
   exit 1
 fi
 
-FGCOLOR=6 header "Staging JavaScript packages for npm review (version: $VERSION)"
+FGCOLOR=6 header "Staging @d2lang/d2 for npm review (version: $VERSION)"
 
 gh workflow run npm-stage.yml \
   --repo d2lang/d2 \
@@ -54,4 +54,4 @@ gh workflow run npm-stage.yml \
   --field "version=$VERSION" \
   --field "d2_ref=$D2_REF"
 
-FGCOLOR=2 header 'npm staging workflow dispatched; approve both package stages after every job succeeds'
+FGCOLOR=2 header 'npm staging workflow dispatched; approve the staged @d2lang/d2 release after every job succeeds'

@@ -21,22 +21,8 @@ sh_c bun build.js
 
 if [ -n "${NPM_VERSION:-}" ]; then
   PUBLISH_MODE="${NPM_PUBLISH_MODE:-publish}"
-  PACKAGE_TARGET="${NPM_PACKAGE_TARGET:-both}"
-  case "$PACKAGE_TARGET" in
-    both)
-      PACKAGE_NAMES="@d2lang/d2 @terrastruct/d2"
-      ;;
-    d2lang)
-      PACKAGE_NAMES="@d2lang/d2"
-      ;;
-    terrastruct)
-      PACKAGE_NAMES="@terrastruct/d2"
-      ;;
-    *)
-      echoerr "Unknown NPM_PACKAGE_TARGET: ${PACKAGE_TARGET}"
-      exit 1
-      ;;
-  esac
+  PACKAGE_NAME='@d2lang/d2'
+  PACKAGE_REGISTRY_PATH='%40d2lang%2Fd2'
 
   if [ -n "${NPM_PACK_DIR:-}" ]; then
     case "$NPM_PACK_DIR" in
@@ -129,87 +115,45 @@ if [ -n "${NPM_VERSION:-}" ]; then
     fi
   fi
 
-  set_package_name() {
-    package_name=$1
-    node - "$package_name" <<'NODE'
-const fs = require('fs');
-const packageName = process.argv[2];
-
-for (const filename of ['package.json', 'package-lock.json']) {
-  if (!fs.existsSync(filename)) {
-    continue;
-  }
-  const json = JSON.parse(fs.readFileSync(filename, 'utf8'));
-  json.name = packageName;
-  if (json.packages && json.packages['']) {
-    json.packages[''].name = packageName;
-  }
-  fs.writeFileSync(filename, `${JSON.stringify(json, null, 2)}\n`);
-}
-NODE
-  }
-
-  prepare_package() {
-    package_name=$1
-    set_package_name "$package_name"
-    pack_json=$(npm pack --json --pack-destination "$PACK_DIR")
-    pack_metadata=$(printf '%s' "$pack_json" | node -e '
-      let input = "";
-      process.stdin.setEncoding("utf8");
-      process.stdin.on("data", chunk => { input += chunk; });
-      process.stdin.on("end", () => {
-        const parsed = JSON.parse(input);
-        const record = Array.isArray(parsed) ? parsed[0] : parsed[Object.keys(parsed)[0]];
-        process.stdout.write([record.filename, record.shasum, record.integrity].join("\t"));
-      });
-    ')
-    IFS="$(printf '\t')" read -r pack_filename pack_shasum pack_integrity <<EOF
+  pack_json=$(npm pack --json --pack-destination "$PACK_DIR")
+  pack_metadata=$(printf '%s' "$pack_json" | node -e '
+    let input = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", chunk => { input += chunk; });
+    process.stdin.on("end", () => {
+      const parsed = JSON.parse(input);
+      const record = Array.isArray(parsed) ? parsed[0] : parsed[Object.keys(parsed)[0]];
+      process.stdout.write([record.filename, record.shasum, record.integrity].join("\t"));
+    });
+  ')
+  IFS="$(printf '\t')" read -r pack_filename pack_shasum pack_integrity <<EOF
 $pack_metadata
 EOF
-    if [ -z "$pack_filename" ] || [ -z "$pack_shasum" ] || [ -z "$pack_integrity" ] ||
-      [ ! -f "$PACK_DIR/$pack_filename" ]; then
-      echoerr "npm pack did not return complete metadata for ${package_name}"
-      exit 1
-    fi
-    if ! tar -xOzf "$PACK_DIR/$pack_filename" package/LICENSE.txt | cmp - LICENSE.txt; then
-      echoerr "${package_name} package does not contain the repository license"
-      exit 1
-    fi
-    if ! tar -xOzf "$PACK_DIR/$pack_filename" package/THIRD_PARTY_NOTICES.txt | cmp - THIRD_PARTY_NOTICES.txt; then
-      echoerr "${package_name} package does not contain the third-party notices"
-      exit 1
-    fi
+  if [ -z "$pack_filename" ] || [ -z "$pack_shasum" ] || [ -z "$pack_integrity" ] ||
+    [ ! -f "$PACK_DIR/$pack_filename" ]; then
+    echoerr "npm pack did not return complete metadata for ${PACKAGE_NAME}"
+    exit 1
+  fi
+  if ! tar -xOzf "$PACK_DIR/$pack_filename" package/LICENSE.txt | cmp - LICENSE.txt; then
+    echoerr "${PACKAGE_NAME} package does not contain the repository license"
+    exit 1
+  fi
+  if ! tar -xOzf "$PACK_DIR/$pack_filename" package/THIRD_PARTY_NOTICES.txt | cmp - THIRD_PARTY_NOTICES.txt; then
+    echoerr "${PACKAGE_NAME} package does not contain the third-party notices"
+    exit 1
+  fi
 
-    case "$package_name" in
-      @d2lang/d2)
-        D2LANG_TARBALL="$PACK_DIR/$pack_filename"
-        D2LANG_SHASUM="$pack_shasum"
-        D2LANG_INTEGRITY="$pack_integrity"
-        ;;
-      @terrastruct/d2)
-        TERRASTRUCT_TARBALL="$PACK_DIR/$pack_filename"
-        TERRASTRUCT_SHASUM="$pack_shasum"
-        TERRASTRUCT_INTEGRITY="$pack_integrity"
-        ;;
-    esac
-  }
-
-  for package_name in $PACKAGE_NAMES; do
-    prepare_package "$package_name"
-  done
+  PACKAGE_TARBALL="$PACK_DIR/$pack_filename"
+  PACKAGE_SHASUM="$pack_shasum"
+  PACKAGE_INTEGRITY="$pack_integrity"
+  PACKAGE_RESPONSE="$PACK_DIR/d2lang-registry.json"
 
   check_registry_version() {
-    package_name=$1
-    registry_path=$2
-    expected_shasum=$3
-    expected_integrity=$4
-    response_file=$5
-
     if ! registry_http=$(curl -sS --retry 2 --retry-all-errors \
-      -o "$response_file" \
+      -o "$PACKAGE_RESPONSE" \
       -w '%{http_code}' \
-      "https://registry.npmjs.org/${registry_path}/${ENCODED_PUBLISH_VERSION}"); then
-      echoerr "Unable to query npm registry for ${package_name}@${PUBLISH_VERSION}"
+      "https://registry.npmjs.org/${PACKAGE_REGISTRY_PATH}/${ENCODED_PUBLISH_VERSION}"); then
+      echoerr "Unable to query npm registry for ${PACKAGE_NAME}@${PUBLISH_VERSION}"
       return 1
     fi
 
@@ -218,7 +162,7 @@ EOF
         REGISTRY_STATE=absent
         ;;
       200)
-        registry_metadata=$(node - "$response_file" <<'NODE'
+        registry_metadata=$(node - "$PACKAGE_RESPONSE" <<'NODE'
 const fs = require('fs');
 const metadata = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 process.stdout.write([
@@ -230,36 +174,16 @@ NODE
         IFS="$(printf '\t')" read -r registry_shasum registry_integrity <<EOF
 $registry_metadata
 EOF
-        if [ "$registry_shasum" = "$expected_shasum" ] &&
-          [ "$registry_integrity" = "$expected_integrity" ]; then
+        if [ "$registry_shasum" = "$PACKAGE_SHASUM" ] &&
+          [ "$registry_integrity" = "$PACKAGE_INTEGRITY" ]; then
           REGISTRY_STATE=matching
         else
           REGISTRY_STATE=mismatch
         fi
         ;;
       *)
-        echoerr "npm registry returned HTTP ${registry_http} for ${package_name}@${PUBLISH_VERSION}"
+        echoerr "npm registry returned HTTP ${registry_http} for ${PACKAGE_NAME}@${PUBLISH_VERSION}"
         return 1
-        ;;
-    esac
-  }
-
-  package_details() {
-    package_name=$1
-    case "$package_name" in
-      @d2lang/d2)
-        PACKAGE_TARBALL=$D2LANG_TARBALL
-        PACKAGE_SHASUM=$D2LANG_SHASUM
-        PACKAGE_INTEGRITY=$D2LANG_INTEGRITY
-        PACKAGE_REGISTRY_PATH='%40d2lang%2Fd2'
-        PACKAGE_RESPONSE="$PACK_DIR/d2lang-registry.json"
-        ;;
-      @terrastruct/d2)
-        PACKAGE_TARBALL=$TERRASTRUCT_TARBALL
-        PACKAGE_SHASUM=$TERRASTRUCT_SHASUM
-        PACKAGE_INTEGRITY=$TERRASTRUCT_INTEGRITY
-        PACKAGE_REGISTRY_PATH='%40terrastruct%2Fd2'
-        PACKAGE_RESPONSE="$PACK_DIR/terrastruct-registry.json"
         ;;
     esac
   }
@@ -268,14 +192,9 @@ EOF
 
   case "$PUBLISH_MODE" in
     pack)
-      if [ "$PACKAGE_TARGET" != both ]; then
-        echoerr "Pack mode requires NPM_PACKAGE_TARGET=both"
-        exit 1
-      fi
       node - "$PACK_DIR/manifest.json" \
         "$PUBLISH_VERSION" "$NPM_TAG" \
-        "${D2LANG_TARBALL##*/}" "$D2LANG_SHASUM" "$D2LANG_INTEGRITY" \
-        "${TERRASTRUCT_TARBALL##*/}" "$TERRASTRUCT_SHASUM" "$TERRASTRUCT_INTEGRITY" <<'NODE'
+        "${PACKAGE_TARBALL##*/}" "$PACKAGE_SHASUM" "$PACKAGE_INTEGRITY" <<'NODE'
 const fs = require('fs');
 const [
   manifestPath,
@@ -284,9 +203,6 @@ const [
   d2langFilename,
   d2langShasum,
   d2langIntegrity,
-  terrastructFilename,
-  terrastructShasum,
-  terrastructIntegrity,
 ] = process.argv.slice(2);
 
 const manifest = {
@@ -299,28 +215,16 @@ const manifest = {
       shasum: d2langShasum,
       integrity: d2langIntegrity,
     },
-    '@terrastruct/d2': {
-      filename: terrastructFilename,
-      shasum: terrastructShasum,
-      integrity: terrastructIntegrity,
-    },
   },
 };
 fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 NODE
-      echo "Packed both npm package identities in $PACK_DIR"
+      echo "Packed ${PACKAGE_NAME} in $PACK_DIR"
       ;;
     stage)
-      if [ "$PACKAGE_TARGET" = both ]; then
-        echoerr "Stage one package identity at a time, or use npm-stage.yml"
-        exit 1
-      fi
-      for package_name in $PACKAGE_NAMES; do
-        package_details "$package_name"
-        echo "Staging ${package_name}@${PUBLISH_VERSION} with tag '${NPM_TAG}'..."
-        npm stage publish "$PACKAGE_TARBALL" --tag "$NPM_TAG"
-        echo "Successfully staged ${package_name}@${PUBLISH_VERSION} with tag '${NPM_TAG}'"
-      done
+      echo "Staging ${PACKAGE_NAME}@${PUBLISH_VERSION} with tag '${NPM_TAG}'..."
+      npm stage publish "$PACKAGE_TARBALL" --tag "$NPM_TAG"
+      echo "Successfully staged ${PACKAGE_NAME}@${PUBLISH_VERSION} with tag '${NPM_TAG}'"
       ;;
     publish)
       if [ -z "${NPM_TOKEN-}" ]; then
@@ -333,44 +237,27 @@ NODE
       # of the checkout and in a private temporary npm user configuration.
       create_npm_auth_config
 
-      # Preflight every target before publishing either one. A retry may skip a
-      # version only when the registry tarball exactly matches this run's pack.
-      for package_name in $PACKAGE_NAMES; do
-        package_details "$package_name"
-        check_registry_version "$package_name" "$PACKAGE_REGISTRY_PATH" \
-          "$PACKAGE_SHASUM" "$PACKAGE_INTEGRITY" "$PACKAGE_RESPONSE"
-        case "$REGISTRY_STATE" in
-          absent|matching)
-            ;;
-          mismatch)
-            echoerr "Refusing to reuse ${package_name}@${PUBLISH_VERSION}: registry integrity differs"
-            exit 1
-            ;;
-        esac
-        case "$package_name" in
-          @d2lang/d2) D2LANG_REGISTRY_STATE=$REGISTRY_STATE ;;
-          @terrastruct/d2) TERRASTRUCT_REGISTRY_STATE=$REGISTRY_STATE ;;
-        esac
-      done
+      # Preflight before publishing. A retry may skip an existing version only
+      # when the registry tarball exactly matches this run's pack.
+      check_registry_version
+      case "$REGISTRY_STATE" in
+        absent|matching)
+          ;;
+        mismatch)
+          echoerr "Refusing to reuse ${PACKAGE_NAME}@${PUBLISH_VERSION}: registry integrity differs"
+          exit 1
+          ;;
+      esac
 
-      for package_name in $PACKAGE_NAMES; do
-        package_details "$package_name"
-        case "$package_name" in
-          @d2lang/d2) REGISTRY_STATE=$D2LANG_REGISTRY_STATE ;;
-          @terrastruct/d2) REGISTRY_STATE=$TERRASTRUCT_REGISTRY_STATE ;;
-        esac
-        if [ "$REGISTRY_STATE" = matching ]; then
-          echo "Verified existing ${package_name}@${PUBLISH_VERSION}; skipping publish."
-          continue
-        fi
-
-        echo "Publishing ${package_name}@${PUBLISH_VERSION} with tag '${NPM_TAG}'..."
+      if [ "$REGISTRY_STATE" = matching ]; then
+        echo "Verified existing ${PACKAGE_NAME}@${PUBLISH_VERSION}; skipping publish."
+      else
+        echo "Publishing ${PACKAGE_NAME}@${PUBLISH_VERSION} with tag '${NPM_TAG}'..."
         NPM_CONFIG_USERCONFIG="$NPM_AUTH_CONFIG" npm publish "$PACKAGE_TARBALL" --tag "$NPM_TAG"
 
         published_verified=0
         for verify_attempt in 1 2 3 4 5; do
-          if ! check_registry_version "$package_name" "$PACKAGE_REGISTRY_PATH" \
-            "$PACKAGE_SHASUM" "$PACKAGE_INTEGRITY" "$PACKAGE_RESPONSE"; then
+          if ! check_registry_version; then
             if [ "$verify_attempt" != 5 ]; then
               sleep 2
               continue
@@ -389,11 +276,11 @@ NODE
           fi
         done
         if [ "$published_verified" != 1 ]; then
-          echoerr "Could not verify ${package_name}@${PUBLISH_VERSION} after publishing"
+          echoerr "Could not verify ${PACKAGE_NAME}@${PUBLISH_VERSION} after publishing"
           exit 1
         fi
-        echo "Successfully published and verified ${package_name}@${PUBLISH_VERSION} with tag '${NPM_TAG}'"
-      done
+        echo "Successfully published and verified ${PACKAGE_NAME}@${PUBLISH_VERSION} with tag '${NPM_TAG}'"
+      fi
 
       # For official direct releases, bump the checked-in canonical package
       # version after restoring the canonical manifests.

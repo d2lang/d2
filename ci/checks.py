@@ -38,7 +38,7 @@ def select_jobs(event, tag=False, paths=(), toolchain_changed=False):
             ".github/workflows/windows-msi.yml", "ci/sub", ".gitmodules", "LICENSE.txt", "THIRD_PARTY_NOTICES.txt",
         ):
             jobs["archives"] = "full"
-        elif jobs["archives"] != "full" and (path.startswith("d2layouts/") or path in ("go.mod", "go.sum")):
+        elif jobs["archives"] != "full" and (path.startswith(("d2layouts/", "internal/d2layouts/")) or path in ("go.mod", "go.sum")):
             jobs["archives"] = "size"
 
         if path.startswith("ci/release/docker/") or path in (
@@ -50,7 +50,7 @@ def select_jobs(event, tag=False, paths=(), toolchain_changed=False):
 
         wasm_specific = re.search(r"(?:^|[/_])(?:wasm|tinygo)(?:[-_.]|$)", path)
         wasm_test = path.endswith("_test.go") and (
-            path.startswith("d2js/d2wasm/") or (path.startswith("d2layouts/d2elklayout/") and wasm_specific)
+            path.startswith("d2js/internal/d2wasm/") or (path.startswith("d2layouts/d2elklayout/") and wasm_specific)
         )
         # ci/test-wasm.sh builds the module with ci/wasm-flags.sh and checks its go statements against
         # ci/wasm-goroutines.txt. The module runs the *_nosched.go variants instead of goroutines.
@@ -64,8 +64,8 @@ def select_jobs(event, tag=False, paths=(), toolchain_changed=False):
         ) or wasm_specific:
             jobs["browser"] = "packed"
         elif jobs["browser"] != "packed" and path.startswith((
-            "d2compiler/", "d2ir/", "d2lib/", "d2renderers/d2svg/", "d2renderers/d2animate/", "d2cli/", "d2target/",
-            "d2renderers/internal/svgframe/", "d2layouts/d2sequence/",
+            "d2compiler/", "d2ir/", "d2lib/", "d2renderers/d2svg/", "d2renderers/d2animate/", "internal/d2cli/", "d2target/",
+            "internal/d2renderers/svgframe/", "internal/d2layouts/d2sequence/",
             "d2layouts/d2talalayout/board_", "d2layouts/d2talalayout/step_",
         )):
             jobs["browser"] = "native"

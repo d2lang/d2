@@ -5,24 +5,28 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"strings"
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts"
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
-	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
+	"github.com/d2lang/d2/internal/d2layouts"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/util-go/go2"
 )
 
 type CompileOptions struct {
 	UTF16Pos bool
+	// Logger receives optional diagnostic logs during compilation and layout.
+	// When nil and ctx has no logger attached, internal logging is silent.
+	Logger *slog.Logger
 	// AnimateDuration overrides the root animate-duration, in milliseconds.
 	AnimateDuration *int64
 	// AnimateTweens controls sampling of scenario and step transitions. Nil follows
@@ -46,10 +50,15 @@ type CompileOptions struct {
 	// disables imports. Callers that accept untrusted input should prefer a
 	// filesystem constrained to the intended import root; lib/localfile provides
 	// rooted and explicit unrestricted host-filesystem policies.
-	FS             fs.FS
-	MeasuredTexts  []*d2target.MText
+	FS            fs.FS
+	MeasuredTexts []*d2target.MText
+	// Ruler measures text during layout. When nil and MeasuredTexts is empty,
+	// Compile automatically creates a default Ruler.
 	Ruler          *textmeasure.Ruler
 	RouterResolver func(engine string) (d2graph.RouteEdges, error)
+	// LayoutFunc specifies a single layout engine function directly. When set
+	// and LayoutResolver is nil, Compile uses LayoutFunc for all boards.
+	LayoutFunc     d2graph.LayoutGraph
 	LayoutResolver func(engine string) (d2graph.LayoutGraph, error)
 
 	// LayoutReuse allows scenarios and steps whose layout inputs are unchanged
@@ -62,8 +71,29 @@ type CompileOptions struct {
 	// LayoutContinuations supplies optional refinements for related boards,
 	// keyed by lowercase layout engine name. Independent layers start fresh.
 	LayoutContinuations map[string]d2graph.LayoutContinuation
+	// LayoutTweens supplies optional interstitial placement after both authored
+	// boards have completed the ordinary layout and continuation pipeline.
+	LayoutTweens map[string]d2graph.LayoutTween
 
 	Layout *string
+
+	// ThemeID, DarkThemeID, Sketch, ThemeOverrides, DarkThemeOverrides, Pad,
+	// Scale, Center, Title, Description, AnimateProgress, and
+	// AnimateProgressColor override the corresponding vars.d2-config settings
+	// and are recorded on diagram.Config so downstream renderers (d2svg,
+	// d2raster, etc.) inherit them automatically.
+	ThemeID              *int64
+	DarkThemeID          *int64
+	Sketch               *bool
+	ThemeOverrides       *d2target.ThemeOverrides
+	DarkThemeOverrides   *d2target.ThemeOverrides
+	Pad                  *int64
+	Scale                *float64
+	Center               *bool
+	Title                string
+	Description          string
+	AnimateProgress      *bool
+	AnimateProgressColor string
 
 	// FontFamily controls the font family used for all texts that are not the following:
 	// - code
@@ -89,19 +119,29 @@ func Parse(ctx context.Context, input string, compileOpts *CompileOptions) (*d2a
 	return ast, err
 }
 
-func Compile(ctx context.Context, input string, compileOpts *CompileOptions, renderOpts *d2svg.RenderOpts) (*d2target.Diagram, *d2graph.Graph, error) {
-	return compileInput(ctx, input, compileOpts, renderOpts)
+func Compile(ctx context.Context, input string, compileOpts *CompileOptions) (*d2target.Diagram, *d2graph.Graph, error) {
+	return compileInput(ctx, input, compileOpts)
 }
 
-func compileInput(ctx context.Context, input string, compileOpts *CompileOptions, renderOpts *d2svg.RenderOpts) (*d2target.Diagram, *d2graph.Graph, error) {
+func compileInput(ctx context.Context, input string, compileOpts *CompileOptions) (*d2target.Diagram, *d2graph.Graph, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if compileOpts == nil {
 		compileOpts = &CompileOptions{}
 	}
-	if renderOpts == nil {
-		renderOpts = &d2svg.RenderOpts{}
+	if compileOpts.Logger != nil {
+		ctx = log.With(ctx, compileOpts.Logger)
+	}
+	if compileOpts.Ruler == nil && len(compileOpts.MeasuredTexts) == 0 {
+		ruler, err := textmeasure.NewRuler()
+		if err != nil {
+			return nil, nil, err
+		}
+		compileOpts.Ruler = ruler
 	}
 
-	if err := d2target.ValidateAnimateProgressColor(renderOpts.AnimateProgressColor); err != nil {
+	if err := d2target.ValidateAnimateProgressColor(compileOpts.AnimateProgressColor); err != nil {
 		return nil, nil, fmt.Errorf("animateProgressColor: %w", err)
 	}
 	g, config, err := d2compiler.Compile(compileOpts.InputPath, strings.NewReader(input), &d2compiler.CompileOptions{
@@ -119,20 +159,22 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 		return nil, nil, err
 	}
 
-	applyConfigs(config, compileOpts, renderOpts)
-	applyDefaults(compileOpts, renderOpts)
-	if config != nil {
+	if config == nil {
+		config = &d2target.Config{}
+	}
+	applyCompileConfig(config, compileOpts)
+	if config.Data != nil {
 		applyGraphData(g, config.Data)
 	}
 
-	d, err := compile(ctx, g, compileOpts, renderOpts)
-	animated := config != nil && config.AnimateInterval != nil && *config.AnimateInterval > 0
+	d, tweenPlanned, err := compile(ctx, g, compileOpts, config)
+	animated := config.AnimateInterval != nil && *config.AnimateInterval > 0
 	if compileOpts.AnimateTweens != nil {
 		animated = *compileOpts.AnimateTweens
 	}
 	if err == nil && animated && d != nil {
 		duration := 0
-		if config != nil && config.AnimateDuration != nil {
+		if config.AnimateDuration != nil {
 			duration = int(*config.AnimateDuration)
 		}
 		// Annotations change on every step without changing the diagram under
@@ -140,7 +182,7 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 		annotations := liftAnnotations(d)
 		if duration > 0 {
 			tala := compileOpts.Layout != nil && strings.EqualFold(*compileOpts.Layout, "tala")
-			if err := sampleBoardTransitions(ctx, d, g, duration, d2target.MaxRenderTargetBoards, *renderOpts.Sketch, tala); err != nil {
+			if err := sampleBoardTransitionsWithPlanned(ctx, d, g, duration, d2target.MaxRenderTargetBoards, *config.Sketch, tala, tweenPlanned); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -151,15 +193,6 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 		shareCanvas(d)
 	}
 	if d != nil {
-		if config == nil {
-			config = &d2target.Config{}
-		}
-		// These are fields that affect a diagram's appearance, so feed them back
-		// into diagram.Config to ensure the hash computed for CSS styling purposes
-		// is unique to its appearance
-		config.ThemeID = renderOpts.ThemeID
-		config.DarkThemeID = renderOpts.DarkThemeID
-		config.Sketch = renderOpts.Sketch
 		d.Config = config
 	}
 	return d, g, err
@@ -203,48 +236,112 @@ func cloneGraphDataValue(value interface{}) interface{} {
 	}
 }
 
-func compile(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOptions, renderOpts *d2svg.RenderOpts) (*d2target.Diagram, error) {
-	d, _, err := compileBoard(ctx, g, compileOpts, renderOpts, boardLayoutBase{}, false)
-	return d, err
+func compile(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOptions, config *d2target.Config) (*d2target.Diagram, map[*d2target.Diagram]bool, error) {
+	tweenPlanned := make(map[*d2target.Diagram]bool)
+	d, _, err := compileBoard(ctx, g, compileOpts, config, boardLayoutBase{}, false, tweenPlanned)
+	return d, tweenPlanned, err
 }
 
 // Scenarios keep their parent's coordinate frame even as their paint moves
 // between alternatives. Steps can carry layout forward through their samples.
 type boardLayoutBase struct {
 	graph      *d2graph.Graph
+	tweenFrom  *d2graph.Graph // Playback predecessor of g.TweenFrames.
 	geometry   *layoutGeometry
 	cumulative bool
 }
 
-func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOptions, renderOpts *d2svg.RenderOpts, base boardLayoutBase, captureForCaller bool) (*d2target.Diagram, *layoutGeometry, error) {
-	var adjust d2graph.LayoutContinuation
-	if compileOpts.Layout != nil {
-		adjust = compileOpts.LayoutContinuations[strings.ToLower(*compileOpts.Layout)]
+// looksLikeResizeTween checks cheaply before running layout on interstitial
+// samples whether (start, end) is an automatic leaf resize that LayoutTweens
+// can place directly from the two held layouts, avoiding N wasted full layouts.
+func looksLikeResizeTween(start, end *d2graph.Graph) bool {
+	if start == nil || end == nil || start.Root == nil || end.Root == nil || start.Root == end.Root ||
+		len(end.TweenFrames) == 0 || len(end.TweenFrames) > d2target.MaxTweenFrames ||
+		!start.IsWholeLayout() || !end.IsWholeLayout() ||
+		start.Root.Direction.Value != end.Root.Direction.Value ||
+		len(start.Objects) == 0 || len(start.Objects) > 256 || len(start.Edges) > 256 ||
+		len(start.Objects) != len(end.Objects) || len(start.Edges) != len(end.Edges) ||
+		start.Root.Top != nil || start.Root.Left != nil || end.Root.Top != nil || end.Root.Left != nil ||
+		start.Root.GridRows != nil || start.Root.GridColumns != nil || start.Root.IsSequenceDiagram() ||
+		end.Root.GridRows != nil || end.Root.GridColumns != nil || end.Root.IsSequenceDiagram() ||
+		start.Legend != nil || end.Legend != nil {
+		return false
 	}
+	byID := make(map[string]*d2graph.Object, len(start.Objects))
+	for _, o := range start.Objects {
+		if o.Top != nil || o.Left != nil || o.IsGridDiagram() || o.IsSequenceDiagram() || o.Is3D() || o.IsMultiple() {
+			return false
+		}
+		byID[o.AbsID()] = o
+	}
+	resized := false
+	for _, b := range end.Objects {
+		if b.Top != nil || b.Left != nil || b.IsGridDiagram() || b.IsSequenceDiagram() || b.Is3D() || b.IsMultiple() {
+			return false
+		}
+		a := byID[b.AbsID()]
+		if a == nil || a.IsContainer() != b.IsContainer() {
+			return false
+		}
+		wChanged := (a.WidthAttr == nil) != (b.WidthAttr == nil) || a.WidthAttr != nil && a.WidthAttr.Value != b.WidthAttr.Value
+		hChanged := (a.HeightAttr == nil) != (b.HeightAttr == nil) || a.HeightAttr != nil && a.HeightAttr.Value != b.HeightAttr.Value
+		if wChanged || hChanged {
+			if b.IsContainer() {
+				return false
+			}
+			resized = true
+		}
+	}
+	return resized
+}
+
+func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOptions, config *d2target.Config, base boardLayoutBase, captureForCaller bool, tweenPlanned map[*d2target.Diagram]bool) (*d2target.Diagram, *layoutGeometry, error) {
+	var adjust d2graph.LayoutContinuation
+	var tween d2graph.LayoutTween
+	if compileOpts.Layout != nil {
+		key := strings.ToLower(*compileOpts.Layout)
+		adjust = compileOpts.LayoutContinuations[key]
+		tween = compileOpts.LayoutTweens[key]
+	}
+	// When a layout tween planner can generate interstitial geometry directly
+	// from the two held layouts, skip laying out the N interstitial samples
+	// upfront and only fall back to ordinary per-sample layout if it declines.
+	deferSamples := tween != nil && base.tweenFrom != nil && len(g.TweenFrames) > 0 && looksLikeResizeTween(base.tweenFrom, g)
+
 	// Without a continuation, identical layout inputs can reuse any sample's
 	// geometry. With one, a scenario's samples must all start at its parent.
 	reuseSamples := base.cumulative || adjust == nil
 	var frames []*d2target.Diagram
 	transitionContinuous := true
-	for _, sample := range g.TweenFrames {
-		if err := ctx.Err(); err != nil {
+	compileSamples := func(sampleBase *boardLayoutBase) error {
+		frames = make([]*d2target.Diagram, 0, len(g.TweenFrames))
+		transitionContinuous = true
+		for _, sample := range g.TweenFrames {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			frame, sampleGeom, err := compileBoard(ctx, sample, compileOpts, config, *sampleBase, reuseSamples, tweenPlanned)
+			if err != nil {
+				return err
+			}
+			frames = append(frames, frame)
+			transitionContinuous = transitionContinuous && frame.LayoutContinuity
+			if sampleBase.cumulative {
+				sampleBase.graph = sample
+			}
+			if reuseSamples {
+				sampleBase.geometry = sampleGeom
+			}
+		}
+		return nil
+	}
+	if !deferSamples {
+		if err := compileSamples(&base); err != nil {
 			return nil, nil, err
-		}
-		frame, geometry, err := compileBoard(ctx, sample, compileOpts, renderOpts, base, reuseSamples)
-		if err != nil {
-			return nil, nil, err
-		}
-		frames = append(frames, frame)
-		transitionContinuous = transitionContinuous && frame.LayoutContinuity
-		if base.cumulative {
-			base.graph = sample
-		}
-		if reuseSamples {
-			base.geometry = geometry
 		}
 	}
 
-	err := g.ApplyTheme(*renderOpts.ThemeID)
+	err := g.ApplyTheme(*config.ThemeID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -304,6 +401,48 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 		return nil, nil, err
 	}
 
+	if tween != nil && base.tweenFrom != nil && len(g.TweenFrames) > 0 {
+		if deferSamples {
+			for _, sample := range g.TweenFrames {
+				if err := ctx.Err(); err != nil {
+					return nil, nil, err
+				}
+				if err := sample.ApplyTheme(*config.ThemeID); err != nil {
+					return nil, nil, err
+				}
+				if len(sample.Objects) > 0 {
+					if err := sample.SetDimensions(compileOpts.MeasuredTexts, compileOpts.Ruler, compileOpts.FontFamily, compileOpts.MonoFontFamily); err != nil {
+						return nil, nil, err
+					}
+				}
+			}
+		}
+		changed, err := tween(ctx, base.tweenFrom, g)
+		if err != nil {
+			return nil, nil, err
+		}
+		if changed {
+			frames = make([]*d2target.Diagram, 0, len(g.TweenFrames))
+			for _, sample := range g.TweenFrames {
+				if err := ctx.Err(); err != nil {
+					return nil, nil, err
+				}
+				frame, err := d2exporter.Export(ctx, sample, compileOpts.FontFamily, compileOpts.MonoFontFamily)
+				if err != nil {
+					return nil, nil, err
+				}
+				frames = append(frames, frame)
+			}
+			transitionContinuous = true
+			tweenPlanned[d] = true
+		} else if deferSamples {
+			fallbackBase := base
+			if err := compileSamples(&fallbackBase); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+
 	// The endpoint is related to its authored predecessor only if every
 	// sampled hop, including the final hop to the endpoint, kept that frame.
 	d.LayoutContinuity = continuity && transitionContinuous
@@ -313,41 +452,53 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 	for _, l := range g.Layers {
 		// Layers are independent boards rather than overlays of their parent, so
 		// retain their existing always-layout behavior.
-		ld, _, err := compileBoard(ctx, l, compileOpts, renderOpts, boardLayoutBase{}, false)
+		ld, _, err := compileBoard(ctx, l, compileOpts, config, boardLayoutBase{}, false, tweenPlanned)
 		if err != nil {
 			return nil, nil, err
 		}
 		d.Layers = append(d.Layers, ld)
 	}
-	childBase := boardLayoutBase{graph: g, geometry: geometry}
+	scenarioFrom := g
 	for _, l := range g.Scenarios {
-		ld, _, err := compileBoard(ctx, l, compileOpts, renderOpts, childBase, false)
+		scenarioBase := boardLayoutBase{graph: g, tweenFrom: scenarioFrom, geometry: geometry}
+		ld, _, err := compileBoard(ctx, l, compileOpts, config, scenarioBase, false, tweenPlanned)
 		if err != nil {
 			return nil, nil, err
 		}
 		d.Scenarios = append(d.Scenarios, ld)
+		if len(l.Layers) != 0 || len(l.Scenarios) != 0 || len(l.Steps) != 0 {
+			scenarioFrom = nil
+		} else if !ld.IsFolderOnly {
+			scenarioFrom = l
+		}
 	}
-	childBase.cumulative = true
+	childBase := boardLayoutBase{graph: g, tweenFrom: g, geometry: geometry, cumulative: true}
 	for i, l := range g.Steps {
-		ld, stepGeometry, err := compileBoard(ctx, l, compileOpts, renderOpts, childBase, i+1 < len(g.Steps))
+		ld, stepGeometry, err := compileBoard(ctx, l, compileOpts, config, childBase, i+1 < len(g.Steps), tweenPlanned)
 		if err != nil {
 			return nil, nil, err
 		}
 		matchBoardIconStreams(childBase.graph, l, ld, false)
 		d.Steps = append(d.Steps, ld)
-		childBase.graph, childBase.geometry = l, stepGeometry
+		childBase.graph, childBase.tweenFrom, childBase.geometry = l, l, stepGeometry
 	}
 	return d, geometry, nil
 }
 
 func getLayout(opts *CompileOptions) (d2graph.LayoutGraph, error) {
+	if opts.LayoutResolver != nil {
+		if opts.Layout == nil {
+			return nil, errors.New("no available layout")
+		}
+		return opts.LayoutResolver(*opts.Layout)
+	}
+	if opts.LayoutFunc != nil {
+		return opts.LayoutFunc, nil
+	}
 	if opts.Layout == nil {
 		return nil, errors.New("no available layout")
 	}
-	if opts.LayoutResolver == nil {
-		return nil, fmt.Errorf("no layout resolver configured for layout engine %q", *opts.Layout)
-	}
-	return opts.LayoutResolver(*opts.Layout)
+	return nil, fmt.Errorf("no layout resolver configured for layout engine %q", *opts.Layout)
 }
 
 func getEdgeRouter(opts *CompileOptions) (d2graph.RouteEdges, error) {
@@ -363,65 +514,53 @@ func getEdgeRouter(opts *CompileOptions) (d2graph.RouteEdges, error) {
 	return d2layouts.DefaultRouter, nil
 }
 
-// applyConfigs applies the configs read from D2 and applies it to passed in opts
-// It will only write to opt fields that are nil, as passed-in opts have precedence
-func applyConfigs(config *d2target.Config, compileOpts *CompileOptions, renderOpts *d2svg.RenderOpts) {
-	if config == nil {
-		return
-	}
-
+// applyCompileConfig merges explicit CompileOptions overrides over vars.d2-config
+// and applies compile defaults so diagram.Config reflects the resolved appearance.
+func applyCompileConfig(config *d2target.Config, compileOpts *CompileOptions) {
 	if compileOpts.Layout == nil {
 		compileOpts.Layout = config.LayoutEngine
 	}
-
-	if renderOpts.ThemeID == nil {
-		renderOpts.ThemeID = config.ThemeID
-	}
-	if renderOpts.DarkThemeID == nil {
-		renderOpts.DarkThemeID = config.DarkThemeID
-	}
-	if renderOpts.Sketch == nil {
-		renderOpts.Sketch = config.Sketch
-	}
-	if renderOpts.AnimateProgress == nil {
-		renderOpts.AnimateProgress = config.AnimateProgress
-	}
-	renderOpts.AnimateProgressColor = config.ResolveAnimateProgressColor(renderOpts.AnimateProgressColor)
-	if renderOpts.Pad == nil {
-		renderOpts.Pad = config.Pad
-	}
-	if renderOpts.Scale == nil {
-		renderOpts.Scale = config.Scale
-	}
-	if renderOpts.Center == nil {
-		renderOpts.Center = config.Center
-	}
-	if renderOpts.ThemeOverrides == nil {
-		renderOpts.ThemeOverrides = config.ThemeOverrides
-	}
-	if renderOpts.DarkThemeOverrides == nil {
-		renderOpts.DarkThemeOverrides = config.DarkThemeOverrides
-	}
-}
-
-func applyDefaults(compileOpts *CompileOptions, renderOpts *d2svg.RenderOpts) {
 	if compileOpts.Layout == nil {
 		compileOpts.Layout = go2.Pointer("dagre")
 	}
 
-	if renderOpts.ThemeID == nil {
-		renderOpts.ThemeID = &d2themescatalog.NeutralDefault.ID
+	if compileOpts.ThemeID != nil {
+		config.ThemeID = compileOpts.ThemeID
 	}
-	if renderOpts.Sketch == nil {
-		renderOpts.Sketch = go2.Pointer(false)
+	if config.ThemeID == nil {
+		config.ThemeID = &d2themescatalog.NeutralDefault.ID
 	}
-	if *renderOpts.Sketch && compileOpts.FontFamily == nil {
+	if compileOpts.DarkThemeID != nil {
+		config.DarkThemeID = compileOpts.DarkThemeID
+	}
+	if compileOpts.Sketch != nil {
+		config.Sketch = compileOpts.Sketch
+	}
+	if config.Sketch == nil {
+		config.Sketch = go2.Pointer(false)
+	}
+	if *config.Sketch && compileOpts.FontFamily == nil {
 		compileOpts.FontFamily = go2.Pointer(d2fonts.HandDrawn)
 	}
-	if renderOpts.Pad == nil {
-		renderOpts.Pad = go2.Pointer(int64(d2svg.DEFAULT_PADDING))
+	if compileOpts.AnimateProgress != nil {
+		config.AnimateProgress = compileOpts.AnimateProgress
 	}
-	if renderOpts.Center == nil {
-		renderOpts.Center = go2.Pointer(false)
+	config.AnimateProgressColor = config.ResolveAnimateProgressColor(compileOpts.AnimateProgressColor)
+	if compileOpts.Pad != nil {
+		config.Pad = compileOpts.Pad
+	}
+	if compileOpts.Scale != nil {
+		config.Scale = compileOpts.Scale
+	}
+	if compileOpts.Center != nil {
+		config.Center = compileOpts.Center
+	}
+	config.Title = config.ResolveTitle(compileOpts.Title)
+	config.Description = config.ResolveDescription(compileOpts.Description)
+	if compileOpts.ThemeOverrides != nil {
+		config.ThemeOverrides = compileOpts.ThemeOverrides
+	}
+	if compileOpts.DarkThemeOverrides != nil {
+		config.DarkThemeOverrides = compileOpts.DarkThemeOverrides
 	}
 }

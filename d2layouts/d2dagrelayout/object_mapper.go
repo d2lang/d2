@@ -11,7 +11,7 @@ type objectMapper struct {
 	idToObj map[string]*d2graph.Object
 }
 
-func NewObjectMapper() *objectMapper {
+func newObjectMapper() *objectMapper {
 	return &objectMapper{
 		objToID: make(map[*d2graph.Object]string),
 		idToObj: make(map[string]*d2graph.Object),

@@ -143,8 +143,8 @@ func TestFallbackCoverage(t *testing.T) {
 		// Layout upper-cases the constraint, which already writes the
 		// invalid byte as U+FFFD.
 		{"invalid UTF-8 layer constraint", "a -> b", func(g *d2graph.Graph) { g.Objects[0].ELKLayerConstraint = "fi\xffrst" }, false},
-		{"invalid UTF-8 SQL column", "t: {shape: sql_table; a: int; b: int}\nt.a -> x", sqlColumns("a\xfe"), false},
-		{"invalid UTF-8 SQL columns colliding", "t: {shape: sql_table; a: int; b: int}\nt.a -> x", sqlColumns("c\xfe", "c\xff"), false},
+		{"invalid UTF-8 SQL column", "t: {shape: sql-table; a: int; b: int}\nt.a -> x", sqlColumns("a\xfe"), false},
+		{"invalid UTF-8 SQL columns colliding", "t: {shape: sql-table; a: int; b: int}\nt.a -> x", sqlColumns("c\xfe", "c\xff"), false},
 		{"NaN width", "a -> b", func(g *d2graph.Graph) { g.Objects[0].Width = math.NaN() }, false},
 		{"infinite height", "a -> b", func(g *d2graph.Graph) { g.Objects[1].Height = math.Inf(1) }, false},
 		{"negative zero width", "a -> b", func(g *d2graph.Graph) { g.Objects[1].Width = math.Copysign(0, -1) }, false},

@@ -63,7 +63,7 @@ test("the exported browser worker renders SVG and formats source with the packag
     data: {
       fs: {
         index: `projects: {
-  shape: sql_table {primary-key: [account_id; project_id]}
+  shape: sql-table {primary-key: [account_id; project_id]}
   account_id: uuid
   project_id: uuid
 }`,

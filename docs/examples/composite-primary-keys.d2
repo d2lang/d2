@@ -1,7 +1,7 @@
 direction: right
 
 projects: Projects {
-  shape: sql_table {
+  shape: sql-table {
     primary-key: [tenant_id; project_id]
   }
   tenant_id: uuid
@@ -10,10 +10,10 @@ projects: Projects {
 }
 
 jobs: Jobs {
-  shape: sql_table
+  shape: sql-table
   shape.primary-key: [tenant_id; job_id]
   tenant_id: uuid
-  project_id: uuid {constraint: foreign_key}
+  project_id: uuid {constraint: foreign-key}
   job_id: uuid
 }
 

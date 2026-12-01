@@ -18,72 +18,13 @@
 <img src="./docs/assets/playground_button.png" alt="D2 Playground button" width="200" />
 </a>
 
-https://user-images.githubusercontent.com/3120367/206125010-bd1fea8e-248a-43e7-8f85-0bbfca0c6e2a.mp4
-
 </div>
 
 <p align="center">
-    <img width="400px" src="./docs/assets/example.svg" alt="D2 render example" />
+    <img width="760px" src="./docs/assets/example.gif" alt="D2 feature showcase: Normal, Sketch, Animated, Terminal, Dark Mode, and ASCII" />
 </p>
 
-<details>
-<summary>Source code</summary>
-
-```d2
-vars: {
-  d2-config: {
-    layout-engine: elk
-    theme-id: Terminal
-  }
-}
-network: {
-  cell tower: {
-    satellites: {
-      shape: stored_data
-      style.multiple: true
-    }
-
-    transmitter
-
-    satellites -> transmitter: send
-    satellites -> transmitter: send
-    satellites -> transmitter: send
-  }
-
-  online portal: {
-    ui: {shape: hexagon}
-  }
-
-  data processor: {
-    storage: {
-      shape: cylinder
-      style.multiple: true
-    }
-  }
-
-  cell tower.transmitter -> data processor.storage: phone logs
-}
-
-user: {
-  shape: person
-  width: 130
-}
-
-user -> network.cell tower: make call
-user -> network.online portal.ui: access {
-  style.stroke-dash: 3
-}
-
-api server -> network.online portal.ui: display
-api server -> logs: persist
-logs: {shape: page; style.multiple: true}
-
-network.data processor -> api server
-```
-
-</details>
-
-[Open in Playground](https://play.d2lang.com/?script=rVLLTsQwDLznKyJxbrWwtyLxFdyR1Zg2ahpHibvLCvXfcdqGfSHthVv8yIxn7APE1OhvpbV5qVryn7ZbQ60dnGjiCn1nPTYa3bCkn_Q7xtF6cJp7HFG3ZHCpLGFlTaP3u51kZjUrj3ykOKyYLTr5REeMhSMBS84yppKRXA9B-BJTRPNhgKEU-OSwHifHNjjp4DitxLNa-SP4NFpmjOoGXVdvl2VBR2_-sWeZgLwTp3SgyOCKnsnKa5PU4xd05OfyIWvTIVKLKdHZExEOHd4Z0p4E3oi2h25s8Ge764uZs4Rr4vqXMfQkAhx1SVanplQWtU0QMCbyEh-t4b7Rz_td6cuo267ryzWPMMiFgHN3XVdu1dkmaPM8K-EiLnGkASsDScj2mQqCFcvj4RGUsSnI_d70Z2GrCptYrVHZTRADXv80VWgL0bVvGfJMoH4A) · [Browse more examples](https://d2lang.com/examples/overview/)
+[Open in Playground](https://play.d2lang.com/?script=bVHBTsMwDL33K_wDmyaOPSDBhACJQ2GTOKKsMZ23NOkSh6mq-u84accQ4hLZzy_287MmjzWTsyV4avZcxIA-lLA2hJYDDGGvOiyhE9TZseiM4k_n28RwUUM15zAUAPpvMwDUjfx-kBceFeNZ9QLWqt4L-oaaAqxT8jOn7g1ZjX4UmupIxjiPcFc9S36KGFOzL1EG9_EqLhfSj7Pzxyz_fQqEwb3BZRsNU2eEyn5i6l0JlQvceNy8vmT1AHO7cDILVjuDGSRdQoykYaidDewVWRY_PLXK94sj9mOmHdzu43-q2IPU2At1nF2Bxe3FiJvVqg2_4Ly4d5FxciFheccUzDteK2mV2rUtcTFO50vo5VDL6QJP2221Kb4B) · [Browse more examples](https://d2lang.com/examples/overview/)
 
 ## Trusted by
 
@@ -337,6 +278,7 @@ let us know and we'll be happy to include it here!
 
 ### Official plugins
 
+- **Agent skill** — Install with `npx skills add d2lang/d2` (for Claude Code, Codex, Cursor, Copilot, Gemini CLI, and other Agent Skills clients). [Skill source](./skills/d2/SKILL.md)
 - **VS Code** — Install [d2lang, the official D2 extension](https://marketplace.visualstudio.com/items?itemName=d2lang.d2lang). [Source code](https://github.com/d2lang/d2-vscode)
 - **Vim extension**: [https://github.com/d2lang/d2-vim](https://github.com/d2lang/d2-vim)
 - **Obsidian plugin**: [https://github.com/d2lang/d2-obsidian](https://github.com/d2lang/d2-obsidian)

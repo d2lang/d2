@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/d2lang/d2/d2ast"
-	"github.com/d2lang/d2/lib/animation"
+	"github.com/d2lang/d2/internal/animation"
 )
 
 // A sampled frame copies the destination board's fields and edge order. Use
@@ -352,7 +352,7 @@ func (c *compiler) applyTweenChanges(frame *Map, changes []tweenChange, fraction
 				if f == nil {
 					f = &Field{parent: m, Name: part.field, References: ParentField(change.property).References}
 					if part.inherit != nil {
-						f.Primary_ = &Scalar{parent: f, Value: &d2ast.UnquotedString{Value: []d2ast.InterpolationBox{{Substitution: part.inherit}}}}
+						f.primary = &Scalar{parent: f, Value: &d2ast.UnquotedString{Value: []d2ast.InterpolationBox{{Substitution: part.inherit}}}}
 					}
 					f.setComposite(&Map{parent: f})
 					if !c.reserveVariableCopy(change.property.Name, f) {
@@ -366,7 +366,7 @@ func (c *compiler) applyTweenChanges(frame *Map, changes []tweenChange, fraction
 		target := m.lookupField(change.property.Name)
 		if target == nil {
 			target = &Field{parent: m, Name: change.property.Name, References: change.property.References}
-			target.Primary_ = &Scalar{parent: target, Value: change.property.Primary().Value, order: change.property.Primary().order}
+			target.primary = &Scalar{parent: target, Value: change.property.Primary().Value, order: change.property.Primary().order, implicit: change.property.Primary().implicit}
 			if !c.reserveVariableCopy(change.property.Name, target) {
 				return
 			}

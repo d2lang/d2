@@ -81,7 +81,7 @@ func TestPruneThemeCSSLegacyOracle(t *testing.T) {
 	dark := int64(200)
 	for _, theme := range append(d2themescatalog.LightCatalog[:len(d2themescatalog.LightCatalog):len(d2themescatalog.LightCatalog)], d2themescatalog.DarkCatalog...) {
 		for _, hash := range []string{"d2-123456789", "d2_UNDER-score", "custom.hash", "odd hash"} {
-			full, err := ThemeCSS(hash, &theme.ID, &dark, nil, nil)
+			full, err := themeCSS(hash, &theme.ID, &dark, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -153,7 +153,7 @@ func TestPruneThemeRulesLegacyOracle(t *testing.T) {
 
 func BenchmarkPruneThemeCSS(b *testing.B) {
 	dark := int64(200)
-	full, err := ThemeCSS("d2-123456789", nil, &dark, nil, nil)
+	full, err := themeCSS("d2-123456789", nil, &dark, nil, nil)
 	if err != nil {
 		b.Fatal(err)
 	}

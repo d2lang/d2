@@ -21,8 +21,8 @@ import (
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
+	"github.com/d2lang/d2/internal/color"
 	"github.com/d2lang/d2/internal/htmlentity"
-	"github.com/d2lang/d2/lib/color"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
@@ -100,6 +100,9 @@ func Compile(p string, r io.Reader, opts *CompileOptions) (*d2graph.Graph, *d2ta
 		MaxEdgeExpansion:      opts.MaxEdgeExpansion,
 		MaxEdgeExpansionWork:  opts.MaxEdgeExpansionWork,
 		FS:                    opts.FS,
+	}
+	if c.warn != nil {
+		irOpts.ReportDeprecation = c.warnAt
 	}
 	if opts.CheckSourceWarnings && c.warn != nil {
 		c.authored = make(map[*d2ast.Key]*d2ir.Map)
@@ -213,6 +216,12 @@ func (c *compiler) compileIR(ast *d2ast.Map, m *d2ir.Map) (*d2graph.Graph, error
 		return nil, c.err
 	}
 	c.validateBoardLinks(g, g, "")
+	if c.stopped() {
+		return nil, c.fatalErr
+	}
+	if len(c.err.Errors) > 0 {
+		return nil, c.err
+	}
 	if c.authored != nil {
 		c.indexUsedSettings()
 		for graph, board := range c.warningBoards {
@@ -371,11 +380,21 @@ func (c *compiler) compileLegend(g *d2graph.Graph, m *d2ir.Map) {
 
 	legendGraph := d2graph.NewGraph()
 
+	before := c.errorCount
 	c.compileMap(legendGraph.Root, legendField.Map())
 	if c.stopped() {
 		return
 	}
 	c.setDefaultShapes(legendGraph)
+	if c.stopped() {
+		return
+	}
+	if c.errorCount == before {
+		c.validateKeys(legendGraph.Root, legendField.Map())
+	}
+	if c.stopped() {
+		return
+	}
 
 	objects := make([]*d2graph.Object, 0)
 	for _, obj := range legendGraph.Objects {
@@ -554,6 +573,7 @@ type compiler struct {
 	sequenceClassValues d2ir.SequenceShapeCache
 	sequenceRefScopes   map[d2ir.Reference][]d2ast.String
 	err                 *d2parser.ParseError
+	errorCount          int
 	warn                func(d2ast.Error)
 	authored            map[*d2ast.Key]*d2ir.Map
 	warningBoards       map[*d2graph.Graph]*d2ir.Map
@@ -568,10 +588,17 @@ type compiler struct {
 	classMapsByRoot     map[*d2ir.Map]map[string]*d2ir.Map
 	boardRoot           *d2ir.Map
 	// classNames are the classes being applied to the object now, outermost first.
-	classNames     []string
-	explicitLabels map[*d2graph.Attributes]struct{}
-	ctx            context.Context
-	fatalErr       error
+	classNames          []string
+	explicitLabels      map[*d2graph.Attributes]struct{}
+	implicitScalars     map[*d2graph.Scalar]bool
+	implicitNears       map[*d2graph.Attributes]bool
+	implicitLabels      map[*d2graph.Attributes]bool
+	explicitLabelVals   map[*d2graph.Attributes]string
+	implicitDirections  map[*d2graph.Attributes]bool
+	implicitShapes      map[*d2graph.Attributes]bool
+	implicitConstraints map[*d2graph.Attributes]bool
+	ctx                 context.Context
+	fatalErr            error
 }
 
 func (c *compiler) stopped() bool {
@@ -592,13 +619,14 @@ func (c *compiler) stopped() bool {
 // set f, or, if none did (f was only part of longer keys, as constraint is in
 // constraint.x), the last reference to it.
 func fieldErrorNode(f *d2ir.Field) d2ast.Node {
-	if k := f.LastPrimaryKey(); k != nil {
+	if k := f.PrimarySourceKey(); k != nil {
 		return k
 	}
 	return f.LastRef().AST()
 }
 
 func (c *compiler) errorf(n d2ast.Node, f string, v ...interface{}) {
+	c.errorCount++
 	err := d2parser.Errorf(n, f, v...).(d2ast.Error)
 	if c.err.ErrorsLookup == nil {
 		c.err.ErrorsLookup = make(map[d2ast.Error]struct{})
@@ -610,20 +638,26 @@ func (c *compiler) errorf(n d2ast.Node, f string, v ...interface{}) {
 }
 
 func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
-	var shapeOptions []*d2ir.Field
-	c.compileMapFields(obj, m, &shapeOptions)
+	var shapeOptions []shapeOptionEntry
+	imageIconStyle := obj.IconStyle
+	c.compileMapFields(obj, m, &shapeOptions, &imageIconStyle)
 	if c.stopped() || m.IsClass() {
 		return
 	}
 
 	if obj.LabelFill != nil && obj.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup {
-		c.errorf(obj.LabelFill.MapKey, "label.style.fill is only supported on sequence diagram edge-groups")
+		if c.isImplicitScalar(obj.LabelFill) {
+			obj.LabelFill = nil
+		} else {
+			c.errorf(obj.LabelFill.MapKey, "label.style.fill is only supported on sequence diagram edge-groups")
+		}
 	}
 	if obj.IsSequenceDiagramV2() || (obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && len(shapeOptions) > 0) {
 		obj.Sequence = &d2graph.SequenceOptions{}
 	}
 	switch obj.Shape.Value {
 	case d2target.ShapeImage:
+		obj.IconStyle = imageIconStyle
 		if len(shapeOptions) != 0 {
 			c.compileImageShapeOptions(obj, shapeOptions)
 			shapeOptions = nil
@@ -663,7 +697,7 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	}
 }
 
-func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptions *[]*d2ir.Field) {
+func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptions *[]shapeOptionEntry, imageIconStyle *d2graph.Style) {
 	if c.stopped() {
 		return
 	}
@@ -706,7 +740,7 @@ func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptio
 						return
 					}
 					c.classNames = append(c.classNames, className)
-					c.compileMapFields(obj, classMap, shapeOptions)
+					c.compileMapFields(obj, classMap, shapeOptions, imageIconStyle)
 					c.classNames = c.classNames[:len(c.classNames)-1]
 					c.endClass(classMap)
 				}
@@ -717,14 +751,27 @@ func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptio
 	}
 	shape := m.GetField(d2ast.FlatUnquotedString("shape"))
 	if shape != nil {
+		prevShape := obj.Shape.Value
 		switch {
 		case shape.Composite == nil:
-			c.compileField(obj, shape)
+			c.compileField(obj, shape, imageIconStyle)
+			if prevShape != "" && obj.Shape.Value != prevShape {
+				*shapeOptions = nil
+			}
 		case shape.Map() != nil:
 			if shape.Primary() != nil {
-				c.compileShape(&obj.Attributes, shape)
+				if !c.compileShape(&obj.Attributes, shape) {
+					break
+				}
+				if prevShape != "" && obj.Shape.Value != prevShape {
+					*shapeOptions = nil
+					if filtered := shape.ShapeOptionsAfterPrimary(); filtered != nil {
+						*shapeOptions = append(*shapeOptions, shapeOptionEntry{field: filtered, fromClass: c.inClass()})
+					}
+					break
+				}
 			}
-			*shapeOptions = append(*shapeOptions, shape)
+			*shapeOptions = append(*shapeOptions, shapeOptionEntry{field: shape, fromClass: c.inClass()})
 		default:
 			c.errorf(fieldErrorNode(shape), "reserved field shape does not accept composite")
 		}
@@ -739,7 +786,7 @@ func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptio
 		if _, ok := d2ast.BoardKeywords[d2ast.Keyword(f.Name)]; ok {
 			continue
 		}
-		c.compileField(obj, f)
+		c.compileField(obj, f, imageIconStyle)
 	}
 }
 
@@ -843,7 +890,7 @@ func foldClassName(s string) string {
 	return b.String()
 }
 
-func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field) {
+func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconStyle *d2graph.Style) {
 	if c.stopped() {
 		return
 	}
@@ -883,11 +930,14 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field) {
 	} else if keyword == "vars" {
 		return
 	} else if keyword == "source-arrowhead" || keyword == "target-arrowhead" {
+		if c.isImplicitField(f) {
+			return
+		}
 		c.errorf(f.LastRef().AST(), `%#v can only be used on connections`, f.Name.ScalarString())
 		return
 
 	} else if isReserved && keyword == "elk-layer-constraint" {
-		if obj.Parent == nil {
+		if obj.Parent == nil && !c.isImplicitPrimary(f) {
 			c.errorf(f.LastRef().AST(), "elk-layer-constraint can only be set on shapes")
 			return
 		}
@@ -898,13 +948,15 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field) {
 		value := f.Primary().Value.ScalarString()
 		switch v := strings.ToUpper(value); v {
 		case "FIRST", "LAST", "NONE":
-			obj.ELKLayerConstraint = v
+			if obj.Parent != nil {
+				obj.ELKLayerConstraint = v
+			}
 		default:
 			c.errorf(f.Primary().Value, "elk-layer-constraint expects first, last or none, got %q", value)
 		}
 		return
 	} else if isReserved {
-		c.compileReserved(&obj.Attributes, f, obj)
+		c.compileReserved(&obj.Attributes, f, obj, imageIconStyle)
 		return
 	} else if keyword == "style" {
 		if f.Map() == nil || len(f.Map().Fields) == 0 {
@@ -917,13 +969,22 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field) {
 
 	if obj.Parent != nil {
 		if strings.EqualFold(obj.Parent.Shape.Value, d2target.ShapeSQLTable) {
-			c.errorf(f.LastRef().AST(), "sql_table columns cannot have children")
+			if c.isImplicitField(f) {
+				return
+			}
+			c.errorf(f.LastRef().AST(), "sql-table columns cannot have children")
 			return
 		}
 		if strings.EqualFold(obj.Parent.Shape.Value, d2target.ShapeClass) {
+			if c.isImplicitField(f) {
+				return
+			}
 			c.errorf(f.LastRef().AST(), "class fields cannot have children")
 			return
 		}
+	}
+	if f.ImplicitNonInherited() && cannotHaveChildren(obj) {
+		return
 	}
 
 	parent := obj
@@ -949,20 +1010,20 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field) {
 			return
 		}
 		if fr.Primary() {
-			if fr.Context_.Key.Value.Map != nil {
-				obj.Map = fr.Context_.Key.Value.Map
+			if fr.Context().Key.Value.Map != nil {
+				obj.Map = fr.Context().Key.Value.Map
 			}
 		}
 		r := d2graph.Reference{
 			Key:          fr.KeyPath,
 			KeyPathIndex: fr.KeyPathIndex(),
 
-			MapKey:          fr.Context_.Key,
-			MapKeyEdgeIndex: fr.Context_.EdgeIndex(),
-			Scope:           fr.Context_.Scope,
-			ScopeAST:        fr.Context_.ScopeAST,
+			MapKey:          fr.Context().Key,
+			MapKeyEdgeIndex: fr.Context().EdgeIndex(),
+			Scope:           fr.Context().Scope,
+			ScopeAST:        fr.Context().ScopeAST,
 			ScopeObj:        parent,
-			IsVar:           d2ir.IsVar(fr.Context_.ScopeMap),
+			IsVar:           d2ir.IsVar(fr.Context().ScopeMap),
 		}
 		if scopeObjIDA, ok := c.sequenceScope(fr); ok {
 			r.ScopeObj = obj.Graph.Root.EnsureChild(scopeObjIDA)
@@ -979,7 +1040,7 @@ func (c *compiler) compileLabel(attrs *d2graph.Attributes, f d2ir.Node) {
 			c.errorf(f.LastPrimaryKey(), "block string cannot be empty")
 		}
 		attrs.Language = scalar.Tag
-		fullTag, ok := ShortToFullLanguageAliases[scalar.Tag]
+		fullTag, ok := shortToFullLanguageAliases[scalar.Tag]
 		if ok {
 			attrs.Language = fullTag
 		}
@@ -1005,7 +1066,16 @@ func (c *compiler) compileLabel(attrs *d2graph.Attributes, f d2ir.Node) {
 	default:
 		attrs.Label.Value = scalar.ScalarString()
 	}
-	attrs.Label.MapKey = f.LastPrimaryKey()
+	primaryKey := f.LastPrimaryKey()
+	if field, ok := f.(*d2ir.Field); ok {
+		primaryKey = field.PrimarySourceKey()
+	}
+	attrs.Label.MapKey = primaryKey
+	implicit := c.inClass() || f.Primary().Implicit()
+	c.setImplicitLabel(attrs, implicit)
+	if !implicit {
+		c.recordExplicitLabelValue(attrs, attrs.Label.Value)
+	}
 	if c.explicitLabels == nil {
 		c.explicitLabels = make(map[*d2graph.Attributes]struct{})
 	}
@@ -1027,14 +1097,23 @@ func (c *compiler) compilePosition(attrs *d2graph.Attributes, f *d2ir.Field, obj
 			if c.stopped() {
 				return
 			}
-			if keyword == "label" && d2ast.Keyword(f.Name) == "style" &&
-				(obj.IsSequenceDiagramV2() || obj.OuterSequenceDiagram().IsSequenceDiagramV2()) {
-				if attrs != &obj.Attributes {
-					c.errorf(f.LastRef().AST(), "label.style.fill is only supported on sequence diagram edge-groups")
-				} else {
-					c.compileFrameLabelStyle(obj, f)
+			if keyword == "label" && d2ast.Keyword(f.Name) == "style" {
+				if obj.IsSequenceDiagramV2() || obj.OuterSequenceDiagram().IsSequenceDiagramV2() {
+					if attrs != &obj.Attributes {
+						if c.isImplicitField(f) {
+							c.compileFrameLabelStyle(&d2graph.Object{}, f)
+						} else {
+							c.errorf(f.LastRef().AST(), "label.style.fill is only supported on sequence diagram edge-groups")
+						}
+					} else {
+						c.compileFrameLabelStyle(obj, f)
+					}
+					continue
 				}
-				continue
+				if c.isImplicitField(f) {
+					c.compileFrameLabelStyle(&d2graph.Object{}, f)
+					continue
+				}
 			}
 			if d2ast.Keyword(f.Name) == "near" {
 				c.compileNear(attrs, keyword, f)
@@ -1070,23 +1149,28 @@ func (c *compiler) compileFrameLabelStyle(obj *d2graph.Object, style *d2ir.Field
 	obj.LabelFill = labelStyle.Fill
 }
 
-func (c *compiler) compileShape(attrs *d2graph.Attributes, f *d2ir.Field) {
+func (c *compiler) compileShape(attrs *d2graph.Attributes, f *d2ir.Field) bool {
 	scalar := f.Primary().Value
-	shapeVal := strings.ToLower(scalar.ScalarString())
+	shapeVal := d2target.CanonicalShape(scalar.ScalarString())
 	if shapeVal == d2target.ShapeSequenceDiagram {
 		c.warnAt("deprecated-sequence-diagram", scalar.GetRange(), `shape "sequence_diagram" uses the legacy sequence rules and will be removed in D2 1.0. To migrate, use "sequence-diagram" and mark message groups with "shape: edge-group".`)
+	}
+	if canonical, deprecated := d2target.DeprecatedShapeName(scalar.ScalarString()); deprecated {
+		c.warnAt("deprecated-shape-name", scalar.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use %q instead.`, scalar.ScalarString(), canonical))
 	}
 	_, isArrowhead := d2target.Arrowheads[shapeVal]
 	if !d2target.IsShape(shapeVal) && !isArrowhead {
 		c.errorf(scalar, "unknown shape %q", scalar.ScalarString())
-		return
+		return false
 	}
 	attrs.Shape.Value = shapeVal
 	if shapeVal == d2target.ShapeCode {
 		// Explicit code shape is plaintext.
 		attrs.Language = d2target.ShapeText
 	}
-	attrs.Shape.MapKey = f.LastPrimaryKey()
+	attrs.Shape.MapKey = f.PrimarySourceKey()
+	c.setImplicitShape(attrs, c.isImplicitPrimary(f))
+	return true
 }
 
 func (c *compiler) compileNear(attrs *d2graph.Attributes, keyword string, f *d2ir.Field) {
@@ -1111,15 +1195,33 @@ func (c *compiler) compileNear(attrs *d2graph.Attributes, keyword string, f *d2i
 		return
 	}
 	if _, ok := positions[scalar.ScalarString()]; !ok {
-		c.errorf(f.LastPrimaryKey(), `invalid "near" field`)
+		c.errorf(f.PrimarySourceKey(), `invalid "near" field`)
 		return
 	}
-	*field = &d2graph.Scalar{Value: scalar.ScalarString(), MapKey: f.LastPrimaryKey()}
+	set := &d2graph.Scalar{Value: scalar.ScalarString(), MapKey: f.PrimarySourceKey()}
+	c.markImplicitScalar(set, c.isImplicitPrimary(f))
+	*field = set
 }
 
-func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj *d2graph.Object) {
-	if f.Name.ScalarString() == "shape" && f.Composite != nil {
+// compileConstraint returns the canonical name of an SQL column constraint,
+// warning about deprecated underscore spellings.
+func (c *compiler) compileConstraint(scalar d2ast.Scalar) string {
+	value := scalar.ScalarString()
+	if canonical, deprecated := d2target.DeprecatedSQLConstraint(value); deprecated {
+		c.warnAt("deprecated-constraint-name", scalar.GetRange(), fmt.Sprintf(`constraint %q is deprecated and will be removed in D2 1.0. Use %q instead.`, value, canonical))
+		return canonical
+	}
+	return value
+}
+
+func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj *d2graph.Object, imageIconStyle *d2graph.Style) {
+	keyword := d2ast.Keyword(f.Name)
+	if keyword == "shape" && f.Composite != nil {
 		registeredShape := f.Primary() != nil && len(d2target.ShapeOptions(f.Primary().String())) != 0
+		if c.isImplicitField(f) && f.Map() != nil && isKnownShapeOptionMap(f.Map()) &&
+			(f.Primary() == nil || shapeAcceptsOptions(f.Primary().String())) {
+			return
+		}
 		if registeredShape || obj.IsSequenceDiagramV2() || obj.OuterSequenceDiagram().IsSequenceDiagramV2() {
 			c.errorf(f.LastRef().AST(), "connections and arrowheads cannot declare object shape options")
 			return
@@ -1131,13 +1233,25 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 		c.errorf(fieldErrorNode(f), "reserved field shape does not accept composite")
 		return
 	}
-	keyword := d2ast.Keyword(f.Name)
 	if keyword == "icon" {
-		c.compileIcon(attrs, nil, f)
+		c.compileIcon(attrs, nil, f, imageIconStyle)
 		return
 	}
 	if keyword == "elk-layer-constraint" {
-		c.errorf(f.LastRef().AST(), "elk-layer-constraint can only be set on shapes")
+		if !c.isImplicitPrimary(f) {
+			c.errorf(f.LastRef().AST(), "elk-layer-constraint can only be set on shapes")
+			return
+		}
+		if f.Primary() == nil || f.Composite != nil {
+			c.errorf(f.LastRef().AST(), "elk-layer-constraint expects first, last or none")
+			return
+		}
+		value := f.Primary().Value.ScalarString()
+		switch strings.ToUpper(value) {
+		case "FIRST", "LAST", "NONE":
+		default:
+			c.errorf(f.Primary().Value, "elk-layer-constraint expects first, last or none, got %q", value)
+		}
 		return
 	}
 	if f.Primary() == nil {
@@ -1165,10 +1279,11 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 							case *d2ast.Null:
 								attrs.Constraint = append(attrs.Constraint, "null")
 							default:
-								attrs.Constraint = append(attrs.Constraint, scalar.Value.ScalarString())
+								attrs.Constraint = append(attrs.Constraint, c.compileConstraint(scalar.Value))
 							}
 						}
 					}
+					c.setImplicitConstraint(attrs, c.inClass() || f.CompositeImplicit())
 				}
 			case "label", "tooltip":
 				c.compilePosition(attrs, f, obj)
@@ -1197,14 +1312,15 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 		}
 		nearKey.Range = scalar.GetRange()
 		attrs.NearKey = nearKey
+		c.setImplicitNear(attrs, c.isImplicitPrimary(f))
 	case "tooltip":
 		attrs.Tooltip = &d2graph.Scalar{}
 		attrs.Tooltip.Value = scalar.ScalarString()
-		attrs.Tooltip.MapKey = f.LastPrimaryKey()
+		attrs.Tooltip.MapKey = f.PrimarySourceKey()
 
 		rendered, err := textmeasure.RenderMarkdown(scalar.ScalarString())
 		if err != nil {
-			c.errorf(f.LastPrimaryKey(), "malformed Markdown")
+			c.errorf(f.PrimarySourceKey(), "malformed Markdown")
 		}
 		rendered = "<div>" + rendered + "</div>"
 		var xmlParsed interface{}
@@ -1212,9 +1328,9 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 		if err != nil {
 			switch xmlErr := err.(type) {
 			case *xml.SyntaxError:
-				c.errorf(f.LastPrimaryKey(), "malformed Markdown: %s", xmlErr.Msg)
+				c.errorf(f.PrimarySourceKey(), "malformed Markdown: %s", xmlErr.Msg)
 			default:
-				c.errorf(f.LastPrimaryKey(), "malformed Markdown: %s", err.Error())
+				c.errorf(f.PrimarySourceKey(), "malformed Markdown: %s", err.Error())
 			}
 		}
 
@@ -1229,7 +1345,8 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 		}
 		attrs.WidthAttr = &d2graph.Scalar{}
 		attrs.WidthAttr.Value = scalar.ScalarString()
-		attrs.WidthAttr.MapKey = f.LastPrimaryKey()
+		attrs.WidthAttr.MapKey = f.PrimarySourceKey()
+		c.markImplicitScalar(attrs.WidthAttr, c.isImplicitPrimary(f))
 	case "height":
 		_, err := strconv.Atoi(scalar.ScalarString())
 		if err != nil {
@@ -1238,7 +1355,8 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 		}
 		attrs.HeightAttr = &d2graph.Scalar{}
 		attrs.HeightAttr.Value = scalar.ScalarString()
-		attrs.HeightAttr.MapKey = f.LastPrimaryKey()
+		attrs.HeightAttr.MapKey = f.PrimarySourceKey()
+		c.markImplicitScalar(attrs.HeightAttr, c.isImplicitPrimary(f))
 	case "top":
 		v, err := strconv.Atoi(scalar.ScalarString())
 		if err != nil {
@@ -1249,8 +1367,9 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 			c.errorf(scalar, "top must be a non-negative integer: %#v", scalar.ScalarString())
 			return
 		}
-		attrs.Top = &d2graph.Scalar{Value: scalar.ScalarString(), MapKey: f.LastPrimaryKey(),
+		attrs.Top = &d2graph.Scalar{Value: scalar.ScalarString(), MapKey: f.PrimarySourceKey(),
 			TweenOffset: f.Primary().TweenOffset, TweenedPin: f.Primary().NumericTween}
+		c.markImplicitScalar(attrs.Top, c.isImplicitPrimary(f))
 	case "left":
 		v, err := strconv.Atoi(scalar.ScalarString())
 		if err != nil {
@@ -1261,8 +1380,9 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 			c.errorf(scalar, "left must be a non-negative integer: %#v", scalar.ScalarString())
 			return
 		}
-		attrs.Left = &d2graph.Scalar{Value: scalar.ScalarString(), MapKey: f.LastPrimaryKey(),
+		attrs.Left = &d2graph.Scalar{Value: scalar.ScalarString(), MapKey: f.PrimarySourceKey(),
 			TweenOffset: f.Primary().TweenOffset, TweenedPin: f.Primary().NumericTween}
+		c.markImplicitScalar(attrs.Left, c.isImplicitPrimary(f))
 	case "link":
 		if textmeasure.IsDangerousLink(scalar.ScalarString()) {
 			c.errorf(scalar, "link uses an unsafe URL scheme")
@@ -1274,7 +1394,8 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 		}
 		attrs.Link = &d2graph.Scalar{}
 		attrs.Link.Value = scalar.ScalarString()
-		attrs.Link.MapKey = f.LastPrimaryKey()
+		attrs.Link.MapKey = f.PrimarySourceKey()
+		c.markImplicitScalar(attrs.Link, c.isImplicitPrimary(f))
 		if source := f.Primary().BoardLinkSource; source != "" {
 			if c.boardLinkSources == nil {
 				c.boardLinkSources = make(map[*d2graph.Scalar]string)
@@ -1289,13 +1410,15 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 			return
 		}
 		attrs.Direction.Value = val
-		attrs.Direction.MapKey = f.LastPrimaryKey()
+		attrs.Direction.MapKey = f.PrimarySourceKey()
+		c.setImplicitDirection(attrs, c.isImplicitPrimary(f))
 	case "constraint":
 		if _, ok := scalar.(d2ast.String); !ok {
-			c.errorf(f.LastPrimaryKey(), "constraint value must be a string")
+			c.errorf(f.PrimarySourceKey(), "constraint value must be a string")
 			return
 		}
-		attrs.Constraint = append(attrs.Constraint, scalar.ScalarString())
+		attrs.Constraint = append(attrs.Constraint, c.compileConstraint(scalar))
+		c.setImplicitConstraint(attrs, c.isImplicitPrimary(f))
 	case "grid-rows":
 		v, err := strconv.Atoi(scalar.ScalarString())
 		if err != nil {
@@ -1405,15 +1528,18 @@ func (c *compiler) compileStyle(styles *d2graph.Style, m *d2ir.Map) {
 }
 
 func (c *compiler) compileStyleField(styles *d2graph.Style, f *d2ir.Field) {
+	c.compileStyleFieldTargets(f, styles)
+}
+
+func (c *compiler) compileStyleFieldTargets(f *d2ir.Field, targets ...*d2graph.Style) {
 	keyword := d2ast.Keyword(f.Name)
 	if _, ok := d2ast.StyleKeywords[keyword]; !ok {
 		c.errorf(f.LastRef().AST(), `invalid style keyword: "%s"`, f.Name.ScalarString())
 		return
 	}
-	if f.Primary() == nil {
+	if f.Primary() == nil || len(targets) == 0 {
 		return
 	}
-	compileStyleFieldInit(styles, f, keyword)
 	scalar := f.Primary().Value
 	value := scalar.ScalarString()
 	if keyword == "opacity" && f.Primary().TweenOffset != 0 {
@@ -1422,56 +1548,85 @@ func (c *compiler) compileStyleField(styles *d2graph.Style, f *d2ir.Field) {
 		rounded, _ := strconv.ParseFloat(value, 64)
 		value = strconv.FormatFloat(rounded+f.Primary().TweenOffset, 'g', -1, 64)
 	}
-	err := styles.Apply(keyword, value)
+	c.compileStyleFieldInit(targets[0], f, keyword)
+	err := targets[0].Apply(keyword, value)
 	if err != nil {
 		c.errorf(scalar, err.Error())
 		return
 	}
+	for _, styles := range targets[1:] {
+		c.compileStyleFieldInit(styles, f, keyword)
+		_ = styles.Apply(keyword, value)
+	}
 }
 
-func compileStyleFieldInit(styles *d2graph.Style, f *d2ir.Field, keyword string) {
+func (c *compiler) compileStyleFieldInit(styles *d2graph.Style, f *d2ir.Field, keyword string) {
+	key := f.PrimarySourceKey()
+	implicit := c.isImplicitPrimary(f)
+	var set *d2graph.Scalar
 	switch keyword {
 	case "opacity":
-		styles.Opacity = &d2graph.Scalar{MapKey: f.LastPrimaryKey()}
+		set = &d2graph.Scalar{MapKey: key}
+		styles.Opacity = set
 	case "stroke":
-		styles.Stroke = &d2graph.Scalar{MapKey: f.LastPrimaryKey()}
+		set = &d2graph.Scalar{MapKey: key}
+		styles.Stroke = set
 	case "fill":
-		styles.Fill = &d2graph.Scalar{MapKey: f.LastPrimaryKey()}
+		set = &d2graph.Scalar{MapKey: key}
+		styles.Fill = set
 	case "fill-pattern":
-		styles.FillPattern = &d2graph.Scalar{MapKey: f.LastPrimaryKey()}
+		set = &d2graph.Scalar{MapKey: key}
+		styles.FillPattern = set
 	case "stroke-width":
-		styles.StrokeWidth = &d2graph.Scalar{MapKey: f.LastPrimaryKey(), TweenOffset: f.Primary().TweenOffset}
+		set = &d2graph.Scalar{MapKey: key, TweenOffset: f.Primary().TweenOffset}
+		styles.StrokeWidth = set
 	case "stroke-dash":
-		styles.StrokeDash = &d2graph.Scalar{MapKey: f.LastPrimaryKey()}
+		set = &d2graph.Scalar{MapKey: key}
+		styles.StrokeDash = set
 	case "border-radius":
-		styles.BorderRadius = &d2graph.Scalar{MapKey: f.LastPrimaryKey()}
+		set = &d2graph.Scalar{MapKey: key}
+		styles.BorderRadius = set
 	case "shadow":
-		styles.Shadow = &d2graph.Scalar{MapKey: f.LastPrimaryKey()}
+		set = &d2graph.Scalar{MapKey: key}
+		styles.Shadow = set
 	case "3d":
-		styles.ThreeDee = &d2graph.Scalar{MapKey: f.LastPrimaryKey()}
+		set = &d2graph.Scalar{MapKey: key}
+		styles.ThreeDee = set
 	case "multiple":
-		styles.Multiple = &d2graph.Scalar{MapKey: f.LastPrimaryKey()}
+		set = &d2graph.Scalar{MapKey: key}
+		styles.Multiple = set
 	case "font":
-		styles.Font = &d2graph.Scalar{MapKey: f.LastPrimaryKey()}
+		set = &d2graph.Scalar{MapKey: key}
+		styles.Font = set
 	case "font-size":
-		styles.FontSize = &d2graph.Scalar{MapKey: f.LastPrimaryKey()}
+		set = &d2graph.Scalar{MapKey: key}
+		styles.FontSize = set
 	case "font-color":
-		styles.FontColor = &d2graph.Scalar{MapKey: f.LastPrimaryKey()}
+		set = &d2graph.Scalar{MapKey: key}
+		styles.FontColor = set
 	case "animated":
-		styles.Animated = &d2graph.Scalar{MapKey: f.LastPrimaryKey()}
+		set = &d2graph.Scalar{MapKey: key}
+		styles.Animated = set
 	case "bold":
-		styles.Bold = &d2graph.Scalar{MapKey: f.LastPrimaryKey()}
+		set = &d2graph.Scalar{MapKey: key}
+		styles.Bold = set
 	case "italic":
-		styles.Italic = &d2graph.Scalar{MapKey: f.LastPrimaryKey()}
+		set = &d2graph.Scalar{MapKey: key}
+		styles.Italic = set
 	case "underline":
-		styles.Underline = &d2graph.Scalar{MapKey: f.LastPrimaryKey()}
+		set = &d2graph.Scalar{MapKey: key}
+		styles.Underline = set
 	case "filled":
-		styles.Filled = &d2graph.Scalar{MapKey: f.LastPrimaryKey()}
+		set = &d2graph.Scalar{MapKey: key}
+		styles.Filled = set
 	case "double-border":
-		styles.DoubleBorder = &d2graph.Scalar{MapKey: f.LastPrimaryKey()}
+		set = &d2graph.Scalar{MapKey: key}
+		styles.DoubleBorder = set
 	case "text-transform":
-		styles.TextTransform = &d2graph.Scalar{MapKey: f.LastPrimaryKey()}
+		set = &d2graph.Scalar{MapKey: key}
+		styles.TextTransform = set
 	}
+	c.markImplicitScalar(set, implicit)
 }
 
 func (c *compiler) compileEdge(obj *d2graph.Object, e *d2ir.Edge) {
@@ -1493,9 +1648,6 @@ func (c *compiler) compileEdge(obj *d2graph.Object, e *d2ir.Edge) {
 	if e.Map() != nil {
 		c.compileEdgeMap(edge, e.Map())
 	}
-	if edge.Link != nil && edge.Label.Value == "" && edge.Label.MapKey == nil {
-		edge.Label.Value = edge.Link.Value
-	}
 
 	edge.Label.MapKey = e.LastPrimaryKey()
 	if e.SequenceKey != nil {
@@ -1510,12 +1662,12 @@ func (c *compiler) compileEdge(obj *d2graph.Object, e *d2ir.Edge) {
 			return
 		}
 		r := d2graph.EdgeReference{
-			IsVar:           er.Context_.ScopeMap != nil && d2ir.IsVar(er.Context_.ScopeMap),
-			Edge:            er.Context_.Edge,
-			MapKey:          er.Context_.Key,
-			MapKeyEdgeIndex: er.Context_.EdgeIndex(),
-			Scope:           er.Context_.Scope,
-			ScopeAST:        er.Context_.ScopeAST,
+			IsVar:           er.Context().ScopeMap != nil && d2ir.IsVar(er.Context().ScopeMap),
+			Edge:            er.Context().Edge,
+			MapKey:          er.Context().Key,
+			MapKeyEdgeIndex: er.Context().EdgeIndex(),
+			Scope:           er.Context().Scope,
+			ScopeAST:        er.Context().ScopeAST,
 			ScopeObj:        obj,
 		}
 		if scopeObjIDA, ok := c.sequenceScope(er); ok {
@@ -1593,12 +1745,12 @@ func (c *compiler) compileEdgeField(edge *d2graph.Edge, f *d2ir.Field) {
 		return
 	}
 	if keyword == "icon" {
-		c.compileIcon(&edge.Attributes, edge, f)
+		c.compileIcon(&edge.Attributes, edge, f, nil)
 		return
 	}
 	_, isReserved := d2ast.SimpleReservedKeywords[keyword]
 	if isReserved {
-		c.compileReserved(&edge.Attributes, f, edge.Src)
+		c.compileReserved(&edge.Attributes, f, edge.Src, nil)
 		return
 	} else if keyword == "style" {
 		if f.Map() == nil {
@@ -1642,10 +1794,13 @@ func (c *compiler) compileArrowheads(edge *d2graph.Edge, f *d2ir.Field) {
 			keyword := d2ast.Keyword(f2.Name)
 			_, isReserved := d2ast.SimpleReservedKeywords[keyword]
 			if keyword == "annotation" {
+				if c.isImplicitField(f2) {
+					continue
+				}
 				c.errorf(f2.LastRef().AST(), `an arrowhead cannot be annotated; annotate its connection`)
 				continue
 			} else if isReserved {
-				c.compileReserved(attrs, f2, edge.Src)
+				c.compileReserved(attrs, f2, edge.Src, nil)
 				continue
 			} else if keyword == "style" {
 				if f2.Map() == nil {
@@ -1662,7 +1817,7 @@ func (c *compiler) compileArrowheads(edge *d2graph.Edge, f *d2ir.Field) {
 }
 
 // TODO add more, e.g. C, bash
-var ShortToFullLanguageAliases = map[string]string{
+var shortToFullLanguageAliases = map[string]string{
 	"md":  "markdown",
 	"tex": "latex",
 	"js":  "javascript",
@@ -1671,7 +1826,7 @@ var ShortToFullLanguageAliases = map[string]string{
 	"rb":  "ruby",
 	"ts":  "typescript",
 }
-var FullToShortLanguageAliases map[string]string
+var fullToShortLanguageAliases map[string]string
 
 func (c *compiler) compileClass(obj *d2graph.Object) {
 	if c.stopped() {
@@ -1793,6 +1948,45 @@ func (c *compiler) removeStructuredMembers(obj *d2graph.Object) {
 }
 
 func (c *compiler) validateKeys(obj *d2graph.Object, m *d2ir.Map) {
+	switch obj.Shape.Value {
+	case d2target.ShapeCircle, d2target.ShapeSquare:
+		if obj.WidthAttr != nil && obj.HeightAttr != nil && obj.WidthAttr.Value != obj.HeightAttr.Value {
+			widthImplicit := c.isImplicitScalar(obj.WidthAttr)
+			heightImplicit := c.isImplicitScalar(obj.HeightAttr)
+			if widthImplicit || heightImplicit {
+				if widthImplicit {
+					obj.WidthAttr = nil
+				}
+				if heightImplicit {
+					obj.HeightAttr = nil
+				}
+			}
+		}
+	}
+	if obj.Style.ThreeDee != nil &&
+		!strings.EqualFold(obj.Shape.Value, d2target.ShapeSquare) &&
+		!strings.EqualFold(obj.Shape.Value, d2target.ShapeRectangle) &&
+		!strings.EqualFold(obj.Shape.Value, d2target.ShapeHexagon) {
+		if c.isImplicitScalar(obj.Style.ThreeDee) {
+			obj.Style.ThreeDee = nil
+		} else {
+			c.errorf(obj.Style.ThreeDee.MapKey, `key "3d" can only be applied to squares, rectangles, and hexagons`)
+		}
+	}
+	if obj.Style.DoubleBorder != nil && obj.Shape.Value != "" &&
+		!strings.EqualFold(obj.Shape.Value, d2target.ShapeSquare) &&
+		!strings.EqualFold(obj.Shape.Value, d2target.ShapeRectangle) &&
+		!strings.EqualFold(obj.Shape.Value, d2target.ShapeCircle) &&
+		!strings.EqualFold(obj.Shape.Value, d2target.ShapeOval) {
+		if c.isImplicitScalar(obj.Style.DoubleBorder) {
+			obj.Style.DoubleBorder = nil
+		} else {
+			c.errorf(obj.Style.DoubleBorder.MapKey, `key "double-border" can only be applied to squares, rectangles, circles, ovals`)
+		}
+	}
+	if len(obj.Constraint) > 0 && !strings.EqualFold(obj.Shape.Value, d2target.ShapeSQLTable) && c.isImplicitConstraint(&obj.Attributes) {
+		obj.Constraint = nil
+	}
 	for _, f := range m.Fields {
 		if c.stopped() {
 			return
@@ -1810,39 +2004,38 @@ func (c *compiler) validateKey(obj *d2graph.Object, f *d2ir.Field) {
 	if keyword != "" {
 		switch obj.Shape.Value {
 		case d2target.ShapeCircle, d2target.ShapeSquare:
-			checkEqual := (keyword == "width" && obj.HeightAttr != nil) || (keyword == "height" && obj.WidthAttr != nil)
+			checkEqual := (keyword == "width" || keyword == "height") && obj.WidthAttr != nil && obj.HeightAttr != nil
 			if checkEqual && obj.WidthAttr.Value != obj.HeightAttr.Value {
-				c.errorf(f.LastPrimaryKey(), "width and height must be equal for %s shapes", obj.Shape.Value)
+				c.errorf(f.PrimarySourceKey(), "width and height must be equal for %s shapes", obj.Shape.Value)
 			}
 		}
 
 		switch keyword {
-		case "style":
-			if obj.Style.ThreeDee != nil {
-				if !strings.EqualFold(obj.Shape.Value, d2target.ShapeSquare) && !strings.EqualFold(obj.Shape.Value, d2target.ShapeRectangle) && !strings.EqualFold(obj.Shape.Value, d2target.ShapeHexagon) {
-					c.errorf(obj.Style.ThreeDee.MapKey, `key "3d" can only be applied to squares, rectangles, and hexagons`)
-				}
-			}
-			if obj.Style.DoubleBorder != nil {
-				if obj.Shape.Value != "" && !strings.EqualFold(obj.Shape.Value, d2target.ShapeSquare) && !strings.EqualFold(obj.Shape.Value, d2target.ShapeRectangle) && !strings.EqualFold(obj.Shape.Value, d2target.ShapeCircle) && !strings.EqualFold(obj.Shape.Value, d2target.ShapeOval) {
-					c.errorf(obj.Style.DoubleBorder.MapKey, `key "double-border" can only be applied to squares, rectangles, circles, ovals`)
-				}
-			}
 		case "shape":
 			in := d2target.IsShape(obj.Shape.Value)
 			_, arrowheadIn := d2target.Arrowheads[obj.Shape.Value]
 			if !in && arrowheadIn {
-				c.errorf(f.LastPrimaryKey(), fmt.Sprintf(`invalid shape, can only set "%s" for arrowheads`, obj.Shape.Value))
+				c.errorf(f.PrimarySourceKey(), fmt.Sprintf(`invalid shape, can only set "%s" for arrowheads`, obj.Shape.Value))
 			}
 		case "constraint":
 			if !strings.EqualFold(obj.Shape.Value, d2target.ShapeSQLTable) {
-				c.errorf(fieldErrorNode(f), `"constraint" keyword can only be used in "sql_table" shapes`)
+				if c.isImplicitConstraint(&obj.Attributes) ||
+					(f.Primary() != nil && f.PrimaryImplicit()) ||
+					(f.Primary() == nil && f.Composite != nil && f.CompositeImplicit()) ||
+					f.Implicit() {
+					obj.Constraint = nil
+				} else {
+					c.errorf(fieldErrorNode(f), `"constraint" keyword can only be used in "sql-table" shapes`)
+				}
 			}
 		}
 		return
 	}
 
 	if strings.EqualFold(obj.Shape.Value, d2target.ShapeImage) && obj.OuterSequenceDiagram() == nil {
+		if f.ImplicitNonInherited() {
+			return
+		}
 		c.errorf(f.LastRef().AST(), "image shapes cannot have children.")
 		return
 	}
@@ -1866,17 +2059,49 @@ func (c *compiler) validateLabels(g *d2graph.Graph) {
 				continue
 			}
 			if strings.TrimSpace(obj.Label.Value) == "" {
+				if c.isImplicitLabel(&obj.Attributes) {
+					if prev, ok := c.explicitLabelVals[&obj.Attributes]; ok && strings.TrimSpace(prev) != "" {
+						obj.Label.Value = prev
+						continue
+					}
+					if strings.TrimSpace(obj.IDVal) != "" {
+						obj.Label.Value = obj.IDVal
+						continue
+					}
+				}
 				c.errorf(obj.Label.MapKey, "shape text must have a non-empty label")
 			}
 		} else if strings.EqualFold(obj.Shape.Value, d2target.ShapeSQLTable) {
 			if strings.Contains(obj.Label.Value, "\n") {
-				c.errorf(obj.Label.MapKey, "shape sql_table cannot have newlines in label")
+				if c.isImplicitLabel(&obj.Attributes) {
+					if prev, ok := c.explicitLabelVals[&obj.Attributes]; ok && !strings.Contains(prev, "\n") {
+						obj.Label.Value = prev
+					} else if !strings.Contains(obj.IDVal, "\n") {
+						obj.Label.Value = obj.IDVal
+					} else {
+						obj.Label.Value = strings.ReplaceAll(obj.Label.Value, "\n", " ")
+					}
+					continue
+				}
+				c.errorf(obj.Label.MapKey, "shape sql-table cannot have newlines in label")
 			}
 		}
 	}
 }
 
 func (c *compiler) validateNear(g *d2graph.Graph) {
+	// Drop invalid implicit constant nears on nested shapes first so sibling
+	// near checks do not observe a stale constant near on their target.
+	for _, obj := range g.Objects {
+		if obj.NearKey == nil || obj.Parent == g.Root || !c.isImplicitNear(&obj.Attributes) {
+			continue
+		}
+		if _, isKey := obj.NearTarget(); !isKey {
+			if _, isConst := d2ast.NearConstants[d2graph.Key(obj.NearKey)[0]]; isConst {
+				obj.NearKey = nil
+			}
+		}
+	}
 	for _, obj := range g.Objects {
 		if c.stopped() {
 			return
@@ -1894,7 +2119,11 @@ func (c *compiler) validateNear(g *d2graph.Graph) {
 					}
 				}
 				if nearIsAncestor {
-					c.errorf(obj.NearKey, "near keys cannot be set to an ancestor")
+					if c.isImplicitNear(&obj.Attributes) {
+						obj.NearKey = nil
+					} else {
+						c.errorf(obj.NearKey, "near keys cannot be set to an ancestor")
+					}
 					continue
 				}
 				nearIsDescendant := false
@@ -1905,35 +2134,65 @@ func (c *compiler) validateNear(g *d2graph.Graph) {
 					}
 				}
 				if nearIsDescendant {
-					c.errorf(obj.NearKey, "near keys cannot be set to an descendant")
+					if c.isImplicitNear(&obj.Attributes) {
+						obj.NearKey = nil
+					} else {
+						c.errorf(obj.NearKey, "near keys cannot be set to an descendant")
+					}
 					continue
 				}
 				if nearObj.OuterSequenceDiagram() != nil {
-					c.errorf(obj.NearKey, "near keys cannot be set to an object within sequence diagrams")
+					if c.isImplicitNear(&obj.Attributes) {
+						obj.NearKey = nil
+					} else {
+						c.errorf(obj.NearKey, "near keys cannot be set to an object within sequence diagrams")
+					}
 					continue
 				}
 				if nearObj.NearKey != nil {
 					_, nearObjNearIsConst := d2ast.NearConstants[d2graph.Key(nearObj.NearKey)[0]]
 					if nearObjNearIsConst {
-						c.errorf(obj.NearKey, "near keys cannot be set to an object with a constant near key")
+						if c.isImplicitNear(&obj.Attributes) {
+							obj.NearKey = nil
+						} else if c.isImplicitNear(&nearObj.Attributes) {
+							nearObj.NearKey = nil
+						} else {
+							c.errorf(obj.NearKey, "near keys cannot be set to an object with a constant near key")
+						}
 						continue
 					}
 				}
 				if nearObj.ClosestGridCell() != nil {
-					c.errorf(obj.NearKey, "near keys cannot be set to descendants of special objects, like grid cells")
+					if c.isImplicitNear(&obj.Attributes) {
+						obj.NearKey = nil
+					} else {
+						c.errorf(obj.NearKey, "near keys cannot be set to descendants of special objects, like grid cells")
+					}
 					continue
 				}
 				if nearObj.OuterSequenceDiagram() != nil {
-					c.errorf(obj.NearKey, "near keys cannot be set to descendants of special objects, like sequence diagram actors")
+					if c.isImplicitNear(&obj.Attributes) {
+						obj.NearKey = nil
+					} else {
+						c.errorf(obj.NearKey, "near keys cannot be set to descendants of special objects, like sequence diagram actors")
+					}
 					continue
 				}
 			} else if isConst {
 				if obj.Parent != g.Root {
-					c.errorf(obj.NearKey, "constant near keys can only be set on root level shapes")
+					if c.isImplicitNear(&obj.Attributes) {
+						obj.NearKey = nil
+					} else {
+						c.errorf(obj.NearKey, "constant near keys can only be set on root level shapes")
+					}
 					continue
 				}
 			} else {
-				c.errorf(obj.NearKey, "near key %#v must be the absolute path to a shape or one of the following constants: %s", d2format.Format(obj.NearKey), strings.Join(d2ast.NearConstantsArray, ", "))
+				if c.isImplicitNear(&obj.Attributes) {
+					obj.NearKey = nil
+				} else {
+					c.errorf(obj.NearKey, "near key %#v must be the absolute path to a shape or one of the following constants: %s", d2format.Format(obj.NearKey), strings.Join(d2ast.NearConstantsArray, ", "))
+				}
 				continue
 			}
 		}
@@ -1944,11 +2203,19 @@ func (c *compiler) validateNear(g *d2graph.Graph) {
 			return
 		}
 		if edge.Src.IsConstantNear() && edge.Dst.IsDescendantOf(edge.Src) {
-			c.errorf(edge.GetAstEdge(), "edge from constant near %#v cannot enter itself", edge.Src.AbsID())
+			if c.isImplicitNear(&edge.Src.Attributes) {
+				edge.Src.NearKey = nil
+			} else {
+				c.errorf(edge.GetAstEdge(), "edge from constant near %#v cannot enter itself", edge.Src.AbsID())
+			}
 			continue
 		}
 		if edge.Dst.IsConstantNear() && edge.Src.IsDescendantOf(edge.Dst) {
-			c.errorf(edge.GetAstEdge(), "edge from constant near %#v cannot enter itself", edge.Dst.AbsID())
+			if c.isImplicitNear(&edge.Dst.Attributes) {
+				edge.Dst.NearKey = nil
+			} else {
+				c.errorf(edge.GetAstEdge(), "edge from constant near %#v cannot enter itself", edge.Dst.AbsID())
+			}
 			continue
 		}
 	}
@@ -1960,22 +2227,61 @@ func (c *compiler) validatePositionsCompatibility(g *d2graph.Graph) {
 		if c.stopped() {
 			return
 		}
-		for _, pos := range []*d2graph.Scalar{o.Top, o.Left} {
+		if o.Parent == nil {
+			continue
+		}
+		inHierarchy := strings.EqualFold(o.Parent.Shape.Value, d2target.ShapeHierarchy)
+		seqDiagram := o.OuterSequenceDiagram()
+		inGrid := o.Parent.GridColumns != nil || o.Parent.GridRows != nil
+		if !inHierarchy && seqDiagram == nil && !inGrid {
+			continue
+		}
+		for _, field := range []**d2graph.Scalar{&o.Top, &o.Left} {
 			if c.stopped() {
 				return
 			}
-			if pos != nil {
-				if o.Parent != nil {
-					if strings.EqualFold(o.Parent.Shape.Value, d2target.ShapeHierarchy) {
-						c.errorf(pos.MapKey, `position keywords cannot be used with shape "hierarchy"`)
-					}
-					if diagram := o.OuterSequenceDiagram(); diagram != nil {
-						c.errorf(pos.MapKey, "position keywords cannot be used inside shape %q", diagram.Shape.Value)
-					}
-					if o.Parent.GridColumns != nil || o.Parent.GridRows != nil {
-						c.errorf(pos.MapKey, `position keywords cannot be used with grids`)
-					}
-				}
+			pos := *field
+			if pos == nil {
+				continue
+			}
+			if c.isImplicitScalar(pos) {
+				*field = nil
+				continue
+			}
+			if inHierarchy {
+				c.errorf(pos.MapKey, `position keywords cannot be used with shape "hierarchy"`)
+			}
+			if seqDiagram != nil {
+				c.errorf(pos.MapKey, "position keywords cannot be used inside shape %q", seqDiagram.Shape.Value)
+			}
+			if inGrid {
+				c.errorf(pos.MapKey, `position keywords cannot be used with grids`)
+			}
+		}
+	}
+}
+
+func (c *compiler) hasPendingLinkLabel(edge *d2graph.Edge) bool {
+	return edge.Link != nil && edge.Label.Value == "" && !c.hasExplicitLabel(&edge.Attributes)
+}
+
+func (c *compiler) defaultEdgeLinkLabel(edge *d2graph.Edge) {
+	if c.hasPendingLinkLabel(edge) {
+		edge.Label.Value = edge.Link.Value
+	}
+}
+
+func (c *compiler) validateEdgeIconPosition(edge *d2graph.Edge) {
+	// A static icon without a caption is positioned on the connection itself.
+	// A caption supplies its own icon position, and moving icons follow the route.
+	if pos := edge.IconPosition; pos != nil && edge.Label.Value == "" && !d2ast.LabelPositionsMapping[pos.Value].IsEdgePosition() {
+		var icon d2target.Connection
+		edge.ExportIcon(&icon)
+		if icon.HasStaticIcon() {
+			if c.isImplicitScalar(pos) {
+				edge.IconPosition = nil
+			} else {
+				c.errorf(pos.MapKey, "connection icon.near must be a position on the connection, such as center-center or outside-top-center")
 			}
 		}
 	}
@@ -1986,14 +2292,8 @@ func (c *compiler) validateEdges(g *d2graph.Graph) {
 		if c.stopped() {
 			return
 		}
-		// A static icon without a caption is positioned on the connection itself.
-		// A caption supplies its own icon position, and moving icons follow the route.
-		if pos := edge.IconPosition; pos != nil && edge.Label.Value == "" && !d2ast.LabelPositionsMapping[pos.Value].IsEdgePosition() {
-			var icon d2target.Connection
-			edge.ExportIcon(&icon)
-			if icon.HasStaticIcon() {
-				c.errorf(pos.MapKey, "connection icon.near must be a position on the connection, such as center-center or outside-top-center")
-			}
+		if !c.hasPendingLinkLabel(edge) {
+			c.validateEdgeIconPosition(edge)
 		}
 		// edges from a grid to something outside is ok
 		//   grid -> outside : ok
@@ -2066,6 +2366,24 @@ func (c *compiler) validateBoardLinks(g, owner *d2graph.Graph, boardKind string)
 			return
 		}
 		edge.Link = c.resolveBoardLink(owner, boardKind, edge.Link, true)
+		c.defaultEdgeLinkLabel(edge)
+		c.validateEdgeIconPosition(edge)
+		c.validateEdgeHighlight(edge)
+	}
+	if g.Legend != nil {
+		for _, obj := range g.Legend.Objects {
+			if c.stopped() {
+				return
+			}
+			obj.Link = c.resolveBoardLink(owner, boardKind, obj.Link, false)
+		}
+		for _, edge := range g.Legend.Edges {
+			if c.stopped() {
+				return
+			}
+			edge.Link = c.resolveBoardLink(owner, boardKind, edge.Link, true)
+			c.defaultEdgeLinkLabel(edge)
+		}
 	}
 	if c.boardRoot != nil {
 		c.warnConnectionDeclarations(g, c.boardRoot)
@@ -2113,7 +2431,7 @@ func (c *compiler) resolveBoardLink(owner *d2graph.Graph, boardKind string, link
 		if err == nil && key.Path[0].Unbox().ScalarString() == "root" {
 			if target := lookupLinkBoard(owner.RootBoard(), key.IDA()[1:]); target != nil {
 				// An inherited link may resolve in another authored board.
-				if c.boardRoot != nil && c.authored[link.MapKey] != nil {
+				if c.warn != nil && link.MapKey != nil && (c.authored == nil || (c.boardRoot != nil && c.authored[link.MapKey] != nil)) {
 					if c.validBoardLinks == nil {
 						c.validBoardLinks = make(map[*d2ast.Key]bool)
 					}
@@ -2137,7 +2455,7 @@ func (c *compiler) resolveBoardLink(owner *d2graph.Graph, boardKind string, link
 			}
 		}
 	}
-	if key := link.MapKey; key != nil && c.warn != nil && (c.authored == nil || (c.directKey(key) && !c.validBoardLinks[key])) {
+	if key := link.MapKey; key != nil && c.warn != nil && !c.isImplicitScalar(link) && !c.validBoardLinks[key] && (c.authored == nil || c.directKey(key)) {
 		msg := fmt.Sprintf("board link %q has no matching board", source)
 		if scalar := key.Value.ScalarBox().Unbox(); scalar != nil {
 			if expression := d2format.Format(scalar); strings.Contains(expression, "${") && expression != source {
@@ -2184,9 +2502,9 @@ func lookupLinkBoard(board *d2graph.Graph, path []d2ast.String) *d2graph.Graph {
 }
 
 func init() {
-	FullToShortLanguageAliases = make(map[string]string, len(ShortToFullLanguageAliases))
-	for k, v := range ShortToFullLanguageAliases {
-		FullToShortLanguageAliases[v] = k
+	fullToShortLanguageAliases = make(map[string]string, len(shortToFullLanguageAliases))
+	for k, v := range shortToFullLanguageAliases {
+		fullToShortLanguageAliases[v] = k
 	}
 }
 
@@ -2238,13 +2556,19 @@ func compileConfig(ir *d2ir.Map) (*d2target.Config, error) {
 		config.ForceAppendix = &val
 	}
 
-	f = configMap.GetField(d2ast.FlatUnquotedString("theme-id"))
+	f = d2ir.LatestPrimary(
+		configMap.GetField(d2ast.FlatUnquotedString("theme")),
+		configMap.GetField(d2ast.FlatUnquotedString("theme-id")),
+	)
 	if f != nil {
 		theme, _ := d2themescatalog.Resolve(f.Primary().Value.ScalarString())
 		config.ThemeID = go2.Pointer(theme.ID)
 	}
 
-	f = configMap.GetField(d2ast.FlatUnquotedString("dark-theme-id"))
+	f = d2ir.LatestPrimary(
+		configMap.GetField(d2ast.FlatUnquotedString("dark-theme")),
+		configMap.GetField(d2ast.FlatUnquotedString("dark-theme-id")),
+	)
 	if f != nil {
 		theme, _ := d2themescatalog.Resolve(f.Primary().Value.ScalarString())
 		config.DarkThemeID = go2.Pointer(theme.ID)
@@ -2259,6 +2583,16 @@ func compileConfig(ir *d2ir.Map) (*d2target.Config, error) {
 	f = configMap.GetField(d2ast.FlatUnquotedString("layout-engine"))
 	if f != nil {
 		config.LayoutEngine = go2.Pointer(f.Primary().Value.ScalarString())
+	}
+
+	f = configMap.GetField(d2ast.FlatUnquotedString("title"))
+	if f != nil && f.Primary() != nil {
+		config.Title = f.Primary().Value.ScalarString()
+	}
+
+	f = configMap.GetField(d2ast.FlatUnquotedString("description"))
+	if f != nil && f.Primary() != nil {
+		config.Description = f.Primary().Value.ScalarString()
 	}
 
 	f = configMap.GetField(d2ast.FlatUnquotedString("center"))

@@ -9,11 +9,12 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/d2lang/d2/d2renderers/d2image"
-	"github.com/d2lang/d2/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/d2themes"
-	"github.com/d2lang/d2/lib/svg"
+	"github.com/d2lang/d2/internal/d2renderers/d2image"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/svg"
 )
 
 // ImageSize provides the intrinsic dimensions of an image source in diagram
@@ -22,7 +23,7 @@ type ImageSize func(ctx context.Context, source string) (width, height float64, 
 
 type imageSizeLookup func(source string) (width, height float64, ok bool)
 
-func appendFittedShapeImage(writer *objectWriter, image *d2themes.ThemableElement, shape d2target.Shape, clip svg.ID) error {
+func appendFittedShapeImage(writer *objectWriter, image *svgtheme.ThemableElement, shape d2target.Shape, clip svg.ID) error {
 	frame := d2scene.Box{Width: float64(shape.Width), Height: float64(shape.Height)}
 	frameAttrs := []svg.Attribute{
 		svg.IntAttr("x", shape.Pos.X), svg.IntAttr("y", shape.Pos.Y),

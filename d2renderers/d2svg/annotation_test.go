@@ -13,8 +13,8 @@ import (
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -179,6 +179,139 @@ func TestRenderCaptionCrossFade(t *testing.T) {
 	}
 	if !strings.Contains(svg, `<g opacity="0.5">`) || !strings.Contains(svg, `<g opacity="0.25">`) {
 		t.Fatal("captions are not cross-faded")
+	}
+}
+
+func TestRenderLeavingCaptionBoundsViewBox(t *testing.T) {
+	t.Parallel()
+
+	viewBoxRe := regexp.MustCompile(`class="[^"]*d2-svg"[^>]*viewBox="([^"]+)"`)
+	parseViewBox := func(t *testing.T, svg string) (x, y, w, h float64) {
+		t.Helper()
+		m := viewBoxRe.FindStringSubmatch(svg)
+		if m == nil {
+			t.Fatal("inner d2-svg viewBox not found")
+		}
+		parts := strings.Fields(m[1])
+		if len(parts) != 4 {
+			t.Fatalf("unexpected viewBox %q", m[1])
+		}
+		var err error
+		if x, err = strconv.ParseFloat(parts[0], 64); err != nil {
+			t.Fatal(err)
+		}
+		if y, err = strconv.ParseFloat(parts[1], 64); err != nil {
+			t.Fatal(err)
+		}
+		if w, err = strconv.ParseFloat(parts[2], 64); err != nil {
+			t.Fatal(err)
+		}
+		if h, err = strconv.ParseFloat(parts[3], 64); err != nil {
+			t.Fatal(err)
+		}
+		return x, y, w, h
+	}
+
+	newStandaloneBoard := func() *d2target.Diagram {
+		s := *d2target.BaseShape()
+		s.ID, s.Type = "a", d2target.ShapeRectangle
+		s.Pos, s.Width, s.Height = d2target.Point{X: 0, Y: 0}, 100, 60
+		s.Fill, s.Stroke = "#fff", "#000"
+		d := d2target.NewDiagram()
+		d.Shapes = []d2target.Shape{s}
+		return d
+	}
+
+	pad := int64(0)
+
+	cases := []struct {
+		name     string
+		arriving *d2target.Annotation
+		leaving  *d2target.Annotation
+	}{
+		{
+			name:     "only leaving caption without anchor",
+			arriving: nil,
+			leaving: &d2target.Annotation{
+				Label:       "A leaving caption much wider than the board.",
+				LabelWidth:  420,
+				LabelHeight: 50,
+				Drawn:       &[2]float64{0.5, 1},
+			},
+		},
+		{
+			name: "leaving caption wider and taller than arriving caption",
+			arriving: &d2target.Annotation{
+				Label:       "Short.",
+				LabelWidth:  60,
+				LabelHeight: 24,
+				Drawn:       &[2]float64{0, 0.25},
+			},
+			leaving: &d2target.Annotation{
+				Label:       "A much longer leaving caption.",
+				LabelWidth:  440,
+				LabelHeight: 60,
+				Drawn:       &[2]float64{0.5, 1},
+			},
+		},
+		{
+			name: "anchored leaving caption without canvas",
+			arriving: &d2target.Annotation{
+				Label:       "Short.",
+				LabelWidth:  60,
+				LabelHeight: 24,
+				Anchor:      &d2target.Point{X: 50, Y: 100},
+				Drawn:       &[2]float64{0, 0.25},
+			},
+			leaving: &d2target.Annotation{
+				Label:       "Anchored leaving caption.",
+				LabelWidth:  360,
+				LabelHeight: 54,
+				Anchor:      &d2target.Point{X: 350, Y: 220},
+				Drawn:       &[2]float64{0.5, 1},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := newStandaloneBoard()
+			d.Canvas = nil
+			d.Root.Annotation = tc.arriving
+			d.Root.LeavingAnnotation = tc.leaving
+
+			inkTL, inkBR := d.InkBoundingBox()
+			leavingBox := d.Root.LeavingAnnotation.CaptionBox(inkTL, inkBR)
+			if leavingBox == nil {
+				t.Fatal("leaving caption box is nil")
+			}
+
+			out, err := d2svg.Render(d, &d2svg.RenderOpts{Pad: &pad})
+			if err != nil {
+				t.Fatal(err)
+			}
+			svg := string(out)
+			if !strings.Contains(svg, tc.leaving.Label) {
+				t.Fatalf("rendered SVG is missing leaving caption %q", tc.leaving.Label)
+			}
+
+			vbX, vbY, vbW, vbH := parseViewBox(t, svg)
+			if vbX > leavingBox.TopLeft.X || vbY > leavingBox.TopLeft.Y ||
+				vbX+vbW < leavingBox.TopLeft.X+leavingBox.Width ||
+				vbY+vbH < leavingBox.TopLeft.Y+leavingBox.Height {
+				t.Fatalf("leaving caption box (%v,%v %vx%v) clips outside SVG viewBox (%v,%v %vx%v)",
+					leavingBox.TopLeft.X, leavingBox.TopLeft.Y, leavingBox.Width, leavingBox.Height,
+					vbX, vbY, vbW, vbH)
+			}
+			// Verify arriving and leaving captions do not stack vertically when unanchored.
+			if tc.leaving.Anchor == nil && (tc.arriving == nil || tc.arriving.Anchor == nil) {
+				wantBottom := float64(inkBR.Y + d2target.CaptionGap + tc.leaving.LabelHeight)
+				if vbY+vbH != wantBottom {
+					t.Fatalf("SVG viewBox bottom = %v, want %v", vbY+vbH, wantBottom)
+				}
+			}
+		})
 	}
 }
 
@@ -437,7 +570,7 @@ The [API](api) ignores ` + "`[db](db)`" + ` and links to [docs](https://example.
 		diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), script, &d2lib.CompileOptions{
 			Ruler:          ruler,
 			LayoutResolver: layoutResolver,
-		}, nil)
+		})
 		if err != nil {
 			t.Fatal(err)
 		}

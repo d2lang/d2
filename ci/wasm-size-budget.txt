@@ -39,5 +39,21 @@
 # With TALA hierarchy and legacy sequence support, the pinned build measures
 # 11,536,426 raw / 3,919,656 Brotli, an increase of 142,171 raw and 43,315
 # compressed bytes over the hierarchy build. Retain its size headroom.
-raw 11546000
-brotli 3927000
+# Release-readiness fixes across d2ir, d2compiler, d2target, d2animate, d2svg,
+# svgposter, and textmeasure measure 11,578,773 raw / 3,935,321 Brotli bytes
+# in CI (+42,347 raw and +15,665 compressed over the sequence v2 build).
+# Pre-1.0 deprecation warnings, package internalization, lock-safe d2fonts
+# accessors, d2ir.MarshalJSON, and d2svg.mergeRenderOpts measure 11,590,216 raw
+# / 3,938,976 Brotli bytes in CI (+11,443 raw and +3,655 compressed over the
+# post-fix baseline; -986 Brotli bytes compared to internalization alone after
+# dropping github-markdown.css).
+# Accessible SVG metadata (vars.d2-config title/description, RenderOptions,
+# and root <title>/<desc>/role/aria-labelledby emission in d2svg and d2animate)
+# measures 11,604,061 raw / 3,943,412 Brotli bytes in CI (+13,845 raw and
+# +4,436 compressed over the pre-1.0 API cleanup baseline).
+# Interstitial route, resize, and caption stabilization adds shared obstacle
+# checks, nested placement, and attached route updates in D2.js, measuring
+# 11,716,688 raw / 3,981,553 Brotli bytes in CI (+112,627 raw and +38,141
+# compressed over the accessible SVG metadata baseline).
+raw 11727000
+brotli 3986000

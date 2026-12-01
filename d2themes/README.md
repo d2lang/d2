@@ -9,8 +9,8 @@ Shirley Temple (ID 102) in a diagram and use Dark Mauve for dark mode.
 ```d2
 vars: {
   d2-config: {
-    theme-id: Shirley Temple
-    dark-theme-id: Dark Mauve
+    theme: Shirley Temple
+    dark-theme: Dark Mauve
   }
 }
 ```

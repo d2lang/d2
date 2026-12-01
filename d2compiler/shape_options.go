@@ -20,10 +20,14 @@ func (c *compiler) invalidShapeOptions(shape *d2ir.Field) {
 	c.errorf(shape.LastRef().Context().Key, "reserved field shape does not accept composite")
 }
 
-func (c *compiler) compileShapeOptions(obj *d2graph.Object, shape *d2ir.Field) {
+func (c *compiler) compileShapeOptions(obj *d2graph.Object, entry shapeOptionEntry) {
+	shape := entry.field
 	schema := d2target.ShapeOptions(obj.Shape.Value)
 	m := shape.Map()
 	if len(schema) == 0 || m == nil {
+		if canIgnoreImplicitShapeOptions(entry) {
+			return
+		}
 		c.invalidShapeOptions(shape)
 		return
 	}
@@ -41,6 +45,9 @@ func (c *compiler) compileShapeOptions(obj *d2graph.Object, shape *d2ir.Field) {
 		}
 		spec := d2target.FindShapeOption(obj.Shape.Value, f.Name.ScalarString())
 		if spec == nil {
+			if isImplicitShapeOption(entry, f) {
+				continue
+			}
 			names := make([]string, len(schema))
 			for i, option := range schema {
 				names[i] = option.Name

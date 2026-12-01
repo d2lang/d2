@@ -5,66 +5,94 @@ import (
 	"strings"
 
 	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/d2target"
 )
 
 // SequenceShapeCache resolves the same class-provided shape and branch options
 // for glob matching and for the subsequent graph normalization.
-type SequenceShapeCache map[sequenceClassProperty]string
+type SequenceShapeCache map[*Map]sequenceClassState
 
-type sequenceClassProperty struct {
-	class    *Map
-	branched bool
+type sequenceClassState struct {
+	shape    string
+	branched string
 }
 
 func (cache *SequenceShapeCache) Value(m *Map, branched bool, lookup func(*Map, string) *Map) string {
 	if m == nil {
 		return ""
 	}
-	path := []d2ast.String{d2ast.FlatUnquotedString("shape")}
+	if !branched {
+		if f := m.getFieldIndexed(d2ast.FlatUnquotedString("shape")); f != nil && f.Primary() != nil {
+			return d2target.CanonicalShape(f.Primary().Value.ScalarString())
+		}
+	}
+	state := cache.state(m, lookup)
 	if branched {
-		path = append(path, d2ast.FlatUnquotedString("branched"))
+		return state.branched
 	}
-	f := m.getFieldIndexed(path...)
-	if f != nil && f.Primary() != nil {
-		return strings.ToLower(f.Primary().Value.ScalarString())
+	return state.shape
+}
+
+func (cache *SequenceShapeCache) state(m *Map, lookup func(*Map, string) *Map) sequenceClassState {
+	if m == nil {
+		return sequenceClassState{}
 	}
-	class := m.getFieldIndexed(d2ast.FlatUnquotedString("class"))
-	if class == nil {
-		return ""
-	}
-	var names []string
-	if class.Primary() != nil {
-		names = append(names, class.Primary().String())
-	} else if array, ok := class.Composite.(*Array); ok {
-		for _, value := range array.Values {
-			if scalar, ok := value.(*Scalar); ok {
-				names = append(names, scalar.Value.ScalarString())
+	var res sequenceClassState
+	if class := m.getFieldIndexed(d2ast.FlatUnquotedString("class")); class != nil {
+		var names []string
+		if class.Primary() != nil {
+			names = append(names, class.Primary().String())
+		} else if array, ok := class.Composite.(*Array); ok {
+			for _, value := range array.Values {
+				if scalar, ok := value.(*Scalar); ok {
+					names = append(names, scalar.Value.ScalarString())
+				}
+			}
+		}
+		for _, name := range names {
+			classMap := lookup(m, name)
+			if classMap == nil {
+				continue
+			}
+			if *cache == nil {
+				*cache = make(map[*Map]sequenceClassState)
+			}
+			inherited, known := (*cache)[classMap]
+			if !known {
+				// A temporary empty value also terminates cyclic lookups. The
+				// normal class compiler reports cycles at their source keys.
+				(*cache)[classMap] = sequenceClassState{}
+				inherited = cache.state(classMap, lookup)
+				(*cache)[classMap] = inherited
+			}
+			if inherited.shape != "" {
+				if res.shape != "" && res.shape != inherited.shape {
+					res.branched = ""
+				}
+				res.shape = inherited.shape
+			}
+			if inherited.branched != "" {
+				res.branched = inherited.branched
 			}
 		}
 	}
-	shape := ""
-	for _, name := range names {
-		classMap := lookup(m, name)
-		if classMap == nil {
-			continue
+	if shape := m.getFieldIndexed(d2ast.FlatUnquotedString("shape")); shape != nil {
+		optField := shape
+		if shape.Primary() != nil {
+			next := d2target.CanonicalShape(shape.Primary().Value.ScalarString())
+			if res.shape != "" && res.shape != next {
+				res.branched = ""
+				optField = shape.ShapeOptionsAfterPrimary()
+			}
+			res.shape = next
 		}
-		if *cache == nil {
-			*cache = make(map[sequenceClassProperty]string)
-		}
-		property := sequenceClassProperty{classMap, branched}
-		inherited, known := (*cache)[property]
-		if !known {
-			// A temporary empty value also terminates cyclic lookups. The
-			// normal class compiler reports cycles at their source keys.
-			(*cache)[property] = ""
-			inherited = cache.Value(classMap, branched, lookup)
-			(*cache)[property] = inherited
-		}
-		if inherited != "" {
-			shape = inherited
+		if optField != nil && optField.Map() != nil {
+			if b := optField.Map().getFieldIndexed(d2ast.FlatUnquotedString("branched")); b != nil && b.Primary() != nil {
+				res.branched = strings.ToLower(b.Primary().Value.ScalarString())
+			}
 		}
 	}
-	return shape
+	return res
 }
 
 func (c *compiler) sequenceShapeValue(m *Map, branched bool) string {

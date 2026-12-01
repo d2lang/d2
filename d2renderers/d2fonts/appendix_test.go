@@ -23,7 +23,7 @@ func TestAppendixFacesPreserveShaping(t *testing.T) {
 		{FONT_STYLE_REGULAR, "AVATAR To Wo office ffi ffl $123.45 ﬀ ²", 18000},
 		{FONT_STYLE_BOLD, "0123456789109876543210 o H ﬀ ²", 18000},
 	} {
-		original := FontFaces.Get(SourceSansPro.Font(0, tc.style))
+		original := fontFaces.Get(SourceSansPro.Font(0, tc.style))
 		woff, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(AppendixEncoding(tc.style), woff2DataPrefix))
 		if err != nil {
 			t.Fatal(err)
@@ -76,10 +76,10 @@ func TestAppendixFacesPreserveShaping(t *testing.T) {
 
 func TestAppendixFacesRespectRegisteredEncoding(t *testing.T) {
 	f := SourceSansPro.Font(0, FONT_STYLE_REGULAR)
-	original := FontEncodings.Get(f)
-	defer FontEncodings.Set(f, original)
+	original := fontEncodings.Get(f)
+	defer fontEncodings.Set(f, original)
 	const replacement = "https://example.org/custom.woff"
-	FontEncodings.Set(f, replacement)
+	fontEncodings.Set(f, replacement)
 	if got := AppendixEncoding(f.Style); got != replacement {
 		t.Fatal("overrode custom appendix font encoding")
 	}

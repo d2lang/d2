@@ -22,11 +22,11 @@ import (
 	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
-	"github.com/d2lang/d2/d2renderers/d2latex"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2renderers/d2latex"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
@@ -176,6 +176,11 @@ func (g *Graph) IDA() []string {
 // board. It may change current geometry only and reports whether the boards
 // share coordinates for playback. Both graphs are local to one compilation.
 type LayoutContinuation func(ctx context.Context, previous, current *Graph) (bool, error)
+
+// LayoutTween may refine the interstitial graphs of a completed transition.
+// The start and end layouts are read-only. Return true when end.TweenFrames
+// must be exported again to render their updated geometry.
+type LayoutTween func(ctx context.Context, start, end *Graph) (bool, error)
 
 type LayoutGraph func(context.Context, *Graph) error
 type RouteEdges func(context.Context, *Graph, []*Edge) error
@@ -552,7 +557,7 @@ func (s *Style) Apply(key, value string) error {
 		if s.Font == nil {
 			break
 		}
-		if _, ok := d2fonts.D2_FONT_TO_FAMILY[strings.ToLower(value)]; !ok {
+		if _, ok := d2fonts.LookupFamily(value); !ok {
 			return fmt.Errorf(`"%v" is not a valid font in our system`, value)
 		}
 		s.Font.Value = strings.ToLower(value)
@@ -1209,7 +1214,7 @@ func (obj *Object) GetLabelSize(mtexts []*d2target.MText, ruler *textmeasure.Rul
 	shapeType := strings.ToLower(obj.Shape.Value)
 
 	if obj.Style.Font != nil {
-		f := d2fonts.D2_FONT_TO_FAMILY[obj.Style.Font.Value]
+		f, _ := d2fonts.LookupFamily(obj.Style.Font.Value)
 		fontFamily = &f
 	}
 
@@ -1363,7 +1368,7 @@ func (obj *Object) GetDefaultSize(mtexts []*d2target.MText, ruler *textmeasure.R
 
 			nameDims := GetTextDimensions(mtexts, ruler, ctexts[0], fontFamily)
 			if nameDims == nil {
-				return nil, fmt.Errorf("dimensions for sql_table name %#v not found", ctexts[0].Text)
+				return nil, fmt.Errorf("dimensions for sql-table name %#v not found", ctexts[0].Text)
 			}
 			c.Name.LabelWidth = nameDims.Width
 			c.Name.LabelHeight = nameDims.Height
@@ -1371,7 +1376,7 @@ func (obj *Object) GetDefaultSize(mtexts []*d2target.MText, ruler *textmeasure.R
 
 			typeDims := GetTextDimensions(mtexts, ruler, ctexts[1], fontFamily)
 			if typeDims == nil {
-				return nil, fmt.Errorf("dimensions for sql_table type %#v not found", ctexts[1].Text)
+				return nil, fmt.Errorf("dimensions for sql-table type %#v not found", ctexts[1].Text)
 			}
 			c.Type.LabelWidth = typeDims.Width
 			c.Type.LabelHeight = typeDims.Height
@@ -1380,7 +1385,7 @@ func (obj *Object) GetDefaultSize(mtexts []*d2target.MText, ruler *textmeasure.R
 			if len(c.Constraint) > 0 || constraint != "" {
 				constraintDims := GetTextDimensions(mtexts, ruler, ctexts[2], fontFamily)
 				if constraintDims == nil {
-					return nil, fmt.Errorf("dimensions for sql_table constraint %#v not found", ctexts[2].Text)
+					return nil, fmt.Errorf("dimensions for sql-table constraint %#v not found", ctexts[2].Text)
 				}
 				maxConstraintWidth = go2.Max(maxConstraintWidth, constraintDims.Width)
 				if span > 1 {
@@ -1520,11 +1525,12 @@ type Edge struct {
 	IsCurve bool         `json:"isCurve"`
 	Route   []*geo.Point `json:"route,omitempty"`
 
-	Src          *Object     `json:"-"`
+	Src *Object `json:"-"`
+	// Deprecated: use SrcArrowhead instead.
 	SrcArrow     bool        `json:"src_arrow"`
 	SrcArrowhead *Attributes `json:"srcArrowhead,omitempty"`
 	Dst          *Object     `json:"-"`
-	// TODO alixander (Mon Sep 12 2022): deprecate SrcArrow and DstArrow and just use SrcArrowhead and DstArrowhead
+	// Deprecated: use DstArrowhead instead.
 	DstArrow     bool        `json:"dst_arrow"`
 	DstArrowhead *Attributes `json:"dstArrowhead,omitempty"`
 
@@ -1927,7 +1933,9 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		fontFamily = &tmp
 	}
 
-	g.setAnnotationDimensions(mtexts, ruler, fontFamily, monoFontFamily)
+	if err := g.setAnnotationDimensions(mtexts, ruler, fontFamily, monoFontFamily); err != nil {
+		return err
+	}
 
 	for _, obj := range g.Objects {
 		obj.Box = &geo.Box{}
@@ -2027,7 +2035,8 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			if sizing := obj.sequenceHeaderSizingText(obj.Text()); sizing != nil {
 				family := fontFamily
 				if obj.Style.Font != nil {
-					family = go2.Pointer(d2fonts.D2_FONT_TO_FAMILY[obj.Style.Font.Value])
+					f, _ := d2fonts.LookupFamily(obj.Style.Font.Value)
+					family = &f
 				}
 				if dims := GetTextDimensions(mtexts, ruler, sizing, family); dims != nil {
 					contentBox.Width, contentBox.Height = float64(dims.Width), float64(dims.Height)
@@ -2074,7 +2083,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 	for _, edge := range g.Edges {
 		usedFont := fontFamily
 		if edge.Style.Font != nil {
-			f := d2fonts.D2_FONT_TO_FAMILY[edge.Style.Font.Value]
+			f, _ := d2fonts.LookupFamily(edge.Style.Font.Value)
 			usedFont = &f
 		}
 

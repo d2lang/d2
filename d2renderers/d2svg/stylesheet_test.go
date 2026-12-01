@@ -150,8 +150,8 @@ func TestRegisteredFontStylesheetURL(t *testing.T) {
 	family := d2fonts.FontFamily("compact-style-test")
 	face := family.Font(0, d2fonts.FONT_STYLE_REGULAR)
 	const uri = "https://example.org/a (one).woff?a=1&b=2]]>"
-	d2fonts.FontEncodings.Set(face, uri)
-	t.Cleanup(func() { d2fonts.FontEncodings.Delete(face) })
+	d2fonts.SetFontEncoding(face, uri)
+	t.Cleanup(func() { d2fonts.SetFontEncoding(face, "") })
 	diagram := d2target.NewDiagram()
 	diagram.FontFamily = &family
 	var buf bytes.Buffer

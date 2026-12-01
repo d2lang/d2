@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/animation"
+	"github.com/d2lang/d2/internal/animation"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/svg"
 )
 
 func TestNativeMotionUsesOneShapeAndTheAuthoredClock(t *testing.T) {
@@ -330,5 +330,64 @@ func TestNativeMotionMixedFallbackAvoidsDuplicateCanonicalIDs(t *testing.T) {
 	}
 	if got := bytes.Count(art, []byte("<mask ")); got != 1 {
 		t.Fatalf("expected 1 pooled mask, got %d in %s", got, art)
+	}
+}
+
+func TestNativeCubicLargeDisplacementUniformTimeline(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		duration int
+		samples  int
+		dx       float64
+	}{
+		{"300ms wide move", 300, 18, 1600},
+		{"1000ms wide move", 1000, 60, 2000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := d2target.NewDiagram()
+			root.Shapes = []d2target.Shape{{ID: "a", Pos: d2target.Point{X: 0, Y: 0}}}
+			step := d2target.NewDiagram()
+			step.Shapes = []d2target.Shape{{ID: "a", Pos: d2target.Point{X: int(tc.dx), Y: 0}}}
+			step.TweenDurationMS = tc.duration
+			for i := range tc.samples {
+				x := tc.dx * animation.EaseInOut(float64(i)/float64(tc.samples))
+				rx := math.Round(x)
+				s := d2target.Shape{ID: "a", Pos: d2target.Point{X: int(rx), Y: 0}}
+				if i > 0 {
+					s.MotionOffset = geo.NewPoint(x-rx, 0)
+				}
+				sample := d2target.NewDiagram()
+				sample.Shapes = []d2target.Shape{s}
+				step.TweenFrames = append(step.TweenFrames, sample)
+			}
+			root.Steps = []*d2target.Diagram{step}
+
+			interval := tc.duration + 500
+			frames, err := Timeline(root, interval)
+			if err != nil {
+				t.Fatal(err)
+			}
+			imgs := make([][]byte, len(frames))
+			total := 0
+			for i, f := range frames {
+				total += f.DurationMS
+				s := f.Diagram.Shapes[0]
+				offset := ""
+				if s.MotionOffset != nil {
+					offset = ` transform="translate(` + svg.FormatFloat(s.MotionOffset.X) + " " + svg.FormatFloat(s.MotionOffset.Y) + `)"`
+				}
+				imgs[i] = []byte(fmt.Sprintf(`<g class="d2-test"><g class="YQ=="%s><rect x="%d" y="0" width="10" height="5"/></g></g>`, offset, s.Pos.X))
+			}
+			art, css, frameClock := nativeMotion(frames, imgs, "d2-test", total)
+			if art == nil || frameClock {
+				t.Fatalf("unexpected fallback: art=%v frameClock=%v", art != nil, frameClock)
+			}
+			first, _, _ := strings.Cut(string(css), "}@keyframes")
+			in := strings.Count(first, "cubic-bezier(.3333333333,0,.6666666667,0)")
+			out := strings.Count(first, "cubic-bezier(.3333333333,1,.6666666667,1)")
+			if in != 1 || out != 1 || strings.Count(first, "transform:") != 5 {
+				t.Fatalf("expected 2-half cubic compression for dx=%g over %dms, got %s", tc.dx, tc.duration, first)
+			}
+		})
 	}
 }

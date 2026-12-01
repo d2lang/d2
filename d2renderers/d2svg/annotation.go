@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/svg"
 )
 
 func polylineData(points []geo.Point) string {
@@ -50,7 +52,7 @@ func drawAnnotations(writer *objectWriter, diagram *d2target.Diagram, inkTL, ink
 			fmt.Fprint(writer, svg.OpenElement("g", svg.Attr("style", strings.TrimPrefix(opacityStyle(mark.Opacity), ";"))))
 		}
 		for _, stroke := range mark.Strokes {
-			el := d2themes.NewThemableElement("path", inlineTheme)
+			el := svgtheme.NewThemableElement("path", inlineTheme)
 			el.D = polylineData(stroke)
 			el.Fill = color.None
 			el.Stroke = mark.Paint
@@ -77,9 +79,7 @@ func drawAnnotations(writer *objectWriter, diagram *d2target.Diagram, inkTL, ink
 		if caption == nil {
 			continue
 		}
-		board := *diagram
-		board.Root.Annotation = caption
-		box := board.CaptionBox(inkTL, inkBR)
+		box := caption.CaptionBox(inkTL, inkBR)
 		if box == nil || caption.CaptionOpacity() <= 0 {
 			continue
 		}

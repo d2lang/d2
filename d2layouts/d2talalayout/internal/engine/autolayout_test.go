@@ -9,7 +9,7 @@ import (
 
 	"log/slog"
 
-	"github.com/d2lang/d2/lib/log"
+	"github.com/d2lang/d2/internal/log"
 )
 
 func TestAutolayoutRegression(t *testing.T) {

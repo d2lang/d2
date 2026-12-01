@@ -9,11 +9,13 @@ import (
 	"math"
 	"strings"
 
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/color"
 )
 
 // ProgressHeight is the maximum playback progress line height in output pixels.
@@ -225,6 +227,41 @@ func footerFill(fill string) string {
 	return fill
 }
 
+// linkedSlotInkVaries reports whether any clicked multi-step layer sequence
+// changes progress ink color across its own steps (so a single static target
+// fill override in stepInk cannot maintain contrast across every step).
+func linkedSlotInkVaries(frames []Frame, links []layerLink, slots []layerSlot, light d2themes.Theme, dark *d2themes.Theme) bool {
+	if len(slots) == 0 {
+		return false
+	}
+	active := make(map[int]bool)
+	for _, link := range links {
+		if link.hasLayerSequence(slots) {
+			active[slots[link.to].id] = true
+		}
+	}
+	if len(active) == 0 {
+		return false
+	}
+	varies := func(theme d2themes.Theme) bool {
+		canvas := progressCanvas(theme)
+		seen := make(map[int]string, len(active))
+		for i, f := range frames {
+			id := slots[i].id
+			if !active[id] {
+				continue
+			}
+			ink := progressInk(theme, footerFill(f.Diagram.Root.Fill), canvas)
+			if prev, ok := seen[id]; ok && prev != ink {
+				return true
+			}
+			seen[id] = ink
+		}
+		return false
+	}
+	return varies(light) || (dark != nil && varies(*dark))
+}
+
 func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS int, durations []int, opts d2svg.RenderOpts, root *d2target.Diagram, frames []Frame, links []layerLink, slots []layerSlot, camera, pullback bool) (string, bool, error) {
 	explicit := opts.AnimateProgressColor
 	if err := d2target.ValidateAnimateProgressColor(explicit); err != nil {
@@ -242,22 +279,22 @@ func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS i
 		}
 	}
 	fill = footerFill(fill)
-	filtered := !uniform && camera
 	light := progressTheme(opts.ThemeID, opts.ThemeOverrides)
 	var single *d2themes.Theme
 	var dark d2themes.Theme
+	var night *d2themes.Theme
 	if opts.DarkThemeID == nil {
 		single = &light
 	} else {
 		dark = progressTheme(opts.DarkThemeID, opts.DarkThemeOverrides)
+		night = &dark
 	}
+	filtered := !uniform && (camera || linkedSlotInkVaries(frames, links, slots, light, night))
 	lightInk, darkInk, clock := "white", "", ""
 	if !filtered {
 		lightInk = progressInk(light, fill, progressCanvas(light))
-		var night *d2themes.Theme
-		if single == nil {
-			darkInk = progressInk(dark, fill, progressCanvas(dark))
-			night = &dark
+		if night != nil {
+			darkInk = progressInk(*night, fill, progressCanvas(*night))
 		}
 		if !uniform {
 			clock = stepInk(css, totalMS, frames, light, night, links)
@@ -266,7 +303,7 @@ func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS i
 	segments, clip := progressSegments(hash, footer, totalMS, durations, frames)
 	track, played := svgProgress(css, hash, footer, totalMS, lightInk, darkInk, clock, explicit, len(links) > 0)
 	strip := func(content string) string { return "<g" + clip + ">" + content + "</g>" }
-	matte := d2themes.NewThemableElement("rect", single)
+	matte := svgtheme.NewThemableElement("rect", single)
 	matte.X, matte.Y = 0, float64(footer.Min.Y)
 	matte.Width, matte.Height = float64(footer.Dx()), float64(footer.Dy())
 	paint := func(fill string) string {

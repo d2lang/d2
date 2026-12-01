@@ -33,7 +33,7 @@ var shapeOptionSchemas = map[string][]ShapeOption{
 // ShapeOptions returns the registered scalar options in completion order.
 // Rich image and SQL table options have their own parsers.
 func ShapeOptions(shape string) []ShapeOption {
-	return shapeOptionSchemas[strings.ToLower(shape)]
+	return shapeOptionSchemas[CanonicalShape(shape)]
 }
 
 func FindShapeOption(shape, name string) *ShapeOption {

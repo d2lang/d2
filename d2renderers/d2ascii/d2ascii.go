@@ -11,15 +11,15 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/d2lang/d2/d2renderers/d2ascii/asciicanvas"
-	"github.com/d2lang/d2/d2renderers/d2ascii/asciiroute"
-	"github.com/d2lang/d2/d2renderers/d2ascii/asciishapes"
-	"github.com/d2lang/d2/d2renderers/d2ascii/charset"
+	"github.com/d2lang/d2/d2renderers/d2ascii/internal/asciicanvas"
+	"github.com/d2lang/d2/d2renderers/d2ascii/internal/asciiroute"
+	"github.com/d2lang/d2/d2renderers/d2ascii/internal/asciishapes"
+	"github.com/d2lang/d2/d2renderers/d2ascii/internal/charset"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
-	"github.com/d2lang/d2/lib/log"
 )
 
 const (
@@ -28,35 +28,40 @@ const (
 	defaultScale      = 1.0
 )
 
+// Charset selects the glyph set used by the ASCII renderer.
+type Charset int
+
+const (
+	// Unicode draws box outlines and arrows using Unicode box-drawing glyphs.
+	Unicode Charset = iota
+	// ASCII restricts output to 7-bit printable ASCII characters.
+	ASCII
+)
+
 type ASCIIartist struct {
 	canvas  *asciicanvas.Canvas
-	FW      float64
-	FH      float64
+	fw      float64
+	fh      float64
 	chars   charset.Set
-	SCALE   float64
+	scale   float64
 	diagram d2target.Diagram
 	ctx     context.Context
 }
+
 type RenderOpts struct {
 	Scale   *float64
-	Charset charset.Type
+	Charset Charset
 	// MaxCells bounds the dense canvas allocation. Zero leaves the size unrestricted.
 	MaxCells int
 }
 
-type Point = asciiroute.Point
-
-type Boundary = asciiroute.Boundary
-
-// NewBoundary constructs an ASCII routing boundary.
-//
-// Deprecated: use asciiroute.NewBoundary. This forwarding function will be
-// removed after one compatibility release.
-func NewBoundary(tl, br Point) *Boundary {
-	return asciiroute.NewBoundary(tl, br)
+// Render draws diagram as plain text using either Unicode box-drawing glyphs
+// (the default) or 7-bit ASCII characters.
+func Render(ctx context.Context, diagram *d2target.Diagram, opts *RenderOpts) ([]byte, error) {
+	return NewASCIIartist().Render(ctx, diagram, opts)
 }
 
-func (a *ASCIIartist) GetBoundary(s d2target.Shape) (Point, Point) {
+func (a *ASCIIartist) getBoundary(s d2target.Shape) (asciiroute.Point, asciiroute.Point) {
 
 	// For multiple shapes, expand boundary to match the expanded rendering
 	posX := float64(s.Pos.X)
@@ -74,24 +79,24 @@ func (a *ASCIIartist) GetBoundary(s d2target.Shape) (Point, Point) {
 	shapeCtx := &asciishapes.Context{
 		Canvas: a.canvas,
 		Chars:  a.chars,
-		FW:     a.FW,
-		FH:     a.FH,
-		Scale:  a.SCALE,
+		FW:     a.fw,
+		FH:     a.fh,
+		Scale:  a.scale,
 		Ctx:    a.ctx,
 	}
 	x1, y1, wC, hC := shapeCtx.Calibrate(posX, posY, width, height)
 	if s.SequenceRole == "span" {
-		return Point{X: x1, Y: y1}, Point{X: x1 + wC, Y: y1 + hC}
+		return asciiroute.Point{X: x1, Y: y1}, asciiroute.Point{X: x1 + wC, Y: y1 + hC}
 	}
 
 	// Apply the same width adjustments as the drawing code
-	preserveWidth := hasConnectionsAtRightEdge(s, a.diagram.Connections, a.FW)
-	preserveHeight := preserveShapeHeight(s, a.diagram.Connections, a.FH)
+	preserveWidth := hasConnectionsAtRightEdge(s, a.diagram.Connections, a.fw)
+	preserveHeight := preserveShapeHeight(s, a.diagram.Connections, a.fh)
 	if preserveWidth && s.Label != "" {
 		availableSpace := wC - utf8.RuneCountInString(s.Label)
 		if availableSpace >= asciishapes.MinLabelPadding && availableSpace%2 == 1 {
 			// Adjust the original width before recalibrating
-			width += float64(int(a.FW / a.SCALE))
+			width += float64(int(a.fw / a.scale))
 			x1, y1, wC, hC = shapeCtx.Calibrate(posX, posY, width, height)
 		}
 	}
@@ -111,29 +116,32 @@ func (a *ASCIIartist) GetBoundary(s d2target.Shape) (Point, Point) {
 
 	x2, y2 := x1+wC, y1+hC
 
-	return Point{X: x1, Y: y1}, Point{X: x2, Y: y2}
+	return asciiroute.Point{X: x1, Y: y1}, asciiroute.Point{X: x2, Y: y2}
 }
 
-func (a *ASCIIartist) GetCanvas() *asciicanvas.Canvas { return a.canvas }
-func (a *ASCIIartist) GetChars() charset.Set          { return a.chars }
-func (a *ASCIIartist) GetDiagram() *d2target.Diagram  { return &a.diagram }
-func (a *ASCIIartist) GetFontWidth() float64          { return a.FW }
-func (a *ASCIIartist) GetFontHeight() float64         { return a.FH }
-func (a *ASCIIartist) GetScale() float64              { return a.SCALE }
-func (a *ASCIIartist) GetContext() context.Context    { return a.ctx }
-func (a *ASCIIartist) GetBoundaryForShape(s d2target.Shape) (asciiroute.Point, asciiroute.Point) {
-	p1, p2 := a.GetBoundary(s)
-	return asciiroute.Point{X: p1.X, Y: p1.Y}, asciiroute.Point{X: p2.X, Y: p2.Y}
+type routeDrawer struct {
+	a *ASCIIartist
 }
-func (a *ASCIIartist) CalibrateXY(x, y float64) (float64, float64) {
-	return a.calibrateXY(x, y)
+
+func (r routeDrawer) GetCanvas() *asciicanvas.Canvas { return r.a.canvas }
+func (r routeDrawer) GetChars() charset.Set          { return r.a.chars }
+func (r routeDrawer) GetDiagram() *d2target.Diagram  { return &r.a.diagram }
+func (r routeDrawer) GetFontWidth() float64          { return r.a.fw }
+func (r routeDrawer) GetFontHeight() float64         { return r.a.fh }
+func (r routeDrawer) GetScale() float64              { return r.a.scale }
+func (r routeDrawer) GetContext() context.Context    { return r.a.ctx }
+func (r routeDrawer) GetBoundaryForShape(s d2target.Shape) (asciiroute.Point, asciiroute.Point) {
+	return r.a.getBoundary(s)
+}
+func (r routeDrawer) CalibrateXY(x, y float64) (float64, float64) {
+	return r.a.calibrateXY(x, y)
 }
 
 func NewASCIIartist() *ASCIIartist {
 	artist := &ASCIIartist{
-		FW:      defaultFontWidth,
-		FH:      defaultFontHeight,
-		SCALE:   defaultScale,
+		fw:      defaultFontWidth,
+		fh:      defaultFontHeight,
+		scale:   defaultScale,
 		chars:   charset.New(charset.Unicode),
 		diagram: *d2target.NewDiagram(),
 	}
@@ -160,11 +168,11 @@ func (a *ASCIIartist) calculateExtendedBounds(diagram *d2target.Diagram) (tl, br
 					}
 				}
 			}
-			labelX := bestX - float64(utf8.RuneCountInString(conn.Label))/2*a.FW
-			labelX2 := bestX + float64(utf8.RuneCountInString(conn.Label))/2*a.FW
+			labelX := bestX - float64(utf8.RuneCountInString(conn.Label))/2*a.fw
+			labelX2 := bestX + float64(utf8.RuneCountInString(conn.Label))/2*a.fw
 			midY := (conn.Route[0].Y + conn.Route[len(conn.Route)-1].Y) / 2
-			labelY := midY - a.FH
-			labelY2 := midY + a.FH
+			labelY := midY - a.fh
+			labelY2 := midY + a.fh
 			if int(labelX) < tl.X {
 				tl.X = int(labelX)
 			}
@@ -181,10 +189,10 @@ func (a *ASCIIartist) calculateExtendedBounds(diagram *d2target.Diagram) (tl, br
 
 		if conn.DstLabel != nil && len(conn.Route) > 0 {
 			lastRoute := conn.Route[len(conn.Route)-1]
-			labelX := lastRoute.X - float64(utf8.RuneCountInString(conn.DstLabel.Label))*a.FW
-			labelX2 := lastRoute.X + float64(utf8.RuneCountInString(conn.DstLabel.Label))*a.FW
-			labelY := lastRoute.Y - a.FH
-			labelY2 := lastRoute.Y + a.FH
+			labelX := lastRoute.X - float64(utf8.RuneCountInString(conn.DstLabel.Label))*a.fw
+			labelX2 := lastRoute.X + float64(utf8.RuneCountInString(conn.DstLabel.Label))*a.fw
+			labelY := lastRoute.Y - a.fh
+			labelY2 := lastRoute.Y + a.fh
 			if int(labelX) < tl.X {
 				tl.X = int(labelX)
 			}
@@ -201,10 +209,10 @@ func (a *ASCIIartist) calculateExtendedBounds(diagram *d2target.Diagram) (tl, br
 
 		if conn.SrcLabel != nil && len(conn.Route) > 0 {
 			firstRoute := conn.Route[0]
-			labelX := firstRoute.X - float64(utf8.RuneCountInString(conn.SrcLabel.Label))*a.FW
-			labelX2 := firstRoute.X + float64(utf8.RuneCountInString(conn.SrcLabel.Label))*a.FW
-			labelY := firstRoute.Y - a.FH
-			labelY2 := firstRoute.Y + a.FH
+			labelX := firstRoute.X - float64(utf8.RuneCountInString(conn.SrcLabel.Label))*a.fw
+			labelX2 := firstRoute.X + float64(utf8.RuneCountInString(conn.SrcLabel.Label))*a.fw
+			labelY := firstRoute.Y - a.fh
+			labelY2 := firstRoute.Y + a.fh
 			if int(labelX) < tl.X {
 				tl.X = int(labelX)
 			}
@@ -236,9 +244,9 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	}
 	a.ctx = ctx
 	chars := a.chars
-	if opts.Charset == charset.ASCII {
+	if opts.Charset == ASCII {
 		chars = charset.New(charset.ASCII)
-	} else if opts.Charset == charset.Unicode {
+	} else if opts.Charset == Unicode {
 		chars = charset.New(charset.Unicode)
 	}
 	originalChars := a.chars
@@ -263,8 +271,8 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	w := int(math.Ceil(float64(br.X - tl.X)))
 	h := int(math.Ceil(float64(br.Y - tl.Y)))
 
-	w = int(math.Round((float64(w) / a.FW) * a.SCALE))
-	h = int(math.Round((float64(h) / a.FH) * a.SCALE))
+	w = int(math.Round((float64(w) / a.fw) * a.scale))
+	h = int(math.Round((float64(h) / a.fh) * a.scale))
 
 	maxLabelLen := 0
 	for _, shape := range diagram.Shapes {
@@ -339,16 +347,16 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		adjustedY := shape.Pos.Y + yOffset
 		log.Debug(ctx, "position adjusted", slog.Float64("originalX", float64(originalX)), slog.Float64("originalY", float64(originalY)), slog.Int("newX", adjustedX), slog.Int("newY", adjustedY))
 
-		preserveWidth := hasConnectionsAtRightEdge(shape, diagram.Connections, a.FW)
-		preserveHeight := preserveShapeHeight(shape, diagram.Connections, a.FH)
+		preserveWidth := hasConnectionsAtRightEdge(shape, diagram.Connections, a.fw)
+		preserveHeight := preserveShapeHeight(shape, diagram.Connections, a.fh)
 		log.Debug(ctx, "edge connections", slog.Bool("preserveWidth", preserveWidth))
 
 		shapeCtx := &asciishapes.Context{
 			Canvas: a.canvas,
 			Chars:  a.chars,
-			FW:     a.FW,
-			FH:     a.FH,
-			Scale:  a.SCALE,
+			FW:     a.fw,
+			FH:     a.fh,
+			Scale:  a.scale,
 			Ctx:    ctx,
 		}
 
@@ -366,11 +374,11 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		originalWidth := shape.Width
 		adjustedWidth := shape.Width
 		if preserveWidth && shape.Label != "" {
-			wC := int(math.Round((float64(shape.Width) / a.FW) * a.SCALE))
+			wC := int(math.Round((float64(shape.Width) / a.fw) * a.scale))
 			availableSpace := wC - utf8.RuneCountInString(shape.Label)
 			log.Debug(ctx, "width preservation check", slog.Int("calibrated", wC), slog.Int("labelChars", utf8.RuneCountInString(shape.Label)), slog.Int("available", availableSpace))
 			if availableSpace >= asciishapes.MinLabelPadding && availableSpace%2 == 1 {
-				adjustedWidth += int(a.FW / a.SCALE)
+				adjustedWidth += int(a.fw / a.scale)
 				log.Debug(ctx, "width adjusted", slog.Int("originalWidth", originalWidth), slog.Int("newWidth", adjustedWidth))
 			}
 		}
@@ -463,7 +471,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			if conn.SequenceRole == "message" {
 				conn.Label = ""
 			}
-			asciiroute.DrawRoute(a, conn)
+			asciiroute.DrawRoute(routeDrawer{a: a}, conn)
 		}
 	}
 	for _, s := range diagram.Shapes {
@@ -479,7 +487,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 				y = max(y, int(border)+1)
 			}
 			if strings.HasSuffix(s.LabelPosition, "_LEFT") {
-				x = int(math.Ceil((at.X + float64(xOffset)) / a.FW * a.SCALE))
+				x = int(math.Ceil((at.X + float64(xOffset)) / a.fw * a.scale))
 			}
 			if s.SequenceRole == "span" && !pos.IsOutside() {
 				left, _ := a.calibrateXY(float64(s.Pos.X+xOffset), 0)
@@ -563,8 +571,8 @@ func (a *ASCIIartist) sequenceCaptionCollides(x, y int, text string, outside boo
 }
 
 func (a *ASCIIartist) calibrateXY(x, y float64) (float64, float64) {
-	xC := float64(math.Round((x / a.FW) * a.SCALE))
-	yC := float64(math.Round((y / a.FH) * a.SCALE))
+	xC := float64(math.Round((x / a.fw) * a.scale))
+	yC := float64(math.Round((y / a.fh) * a.scale))
 	return xC, yC
 }
 

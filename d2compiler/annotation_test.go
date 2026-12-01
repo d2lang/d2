@@ -7,6 +7,7 @@ import (
 
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/util-go/assert"
 )
 
@@ -313,12 +314,139 @@ func TestAnnotationErrors(t *testing.T) {
 		{"container named annotation", `annotation: {child}`, `If "annotation" is the name of a shape here, quote it`},
 		{"shape named annotation in a connection", `annotation -> a`, `reserved keywords are prohibited in edges. If "annotation" is the name of a shape here, quote it`},
 		{"shape named annotation inside a connection's path", `a -> b.annotation`, `If "annotation" is the name of a shape here, quote it`},
+		{"unsupported script element on shape", `a: Box { annotation: "hello <script>alert(1)</script> world" }`, `native Markdown SVG does not support HTML element <script>`},
+		{"standalone script element", `a.annotation: "<script>alert(1)</script>"`, `native Markdown SVG does not support HTML element <script>`},
+		{"standalone style element", "a.annotation: |md\n<style>body{color:red}</style>\n|", `native Markdown SVG does not support HTML element <style>`},
+		{"unsupported iframe on board caption unquoted", `a; annotation: "See <iframe src=x></iframe>"`, `native Markdown SVG does not support HTML element <iframe>`},
+		{"unsupported iframe on board caption quoted", `a; annotation: 'See <iframe src="x"></iframe>'`, `native Markdown SVG does not support HTML element <iframe>`},
+		{"unsupported svg on connection", `a -> b: { annotation: "bad <svg><circle/></svg>" }`, `native Markdown SVG does not support HTML element <svg>`},
+		{"unsupported video element", `a.annotation: '<video src="movie.mp4"></video>'`, `native Markdown SVG does not support HTML element <video>`},
+		{"unsupported div element", `a.annotation: "<div>note</div>"`, `native Markdown SVG does not support HTML element <div>`},
+		{"unsupported span element", `a.annotation: "<span>note</span>"`, `native Markdown SVG does not support HTML element <span>`},
+		{"unsupported i element", `a.annotation: "<i>italic</i>"`, `native Markdown SVG does not support HTML element <i>`},
+		{"unsupported sub element", `a.annotation: "H<sub>2</sub>O"`, `native Markdown SVG does not support HTML element <sub>`},
+		{"unsupported sup element", `a.annotation: "x<sup>2</sup>"`, `native Markdown SVG does not support HTML element <sup>`},
+		{"unsupported html from class", `classes: { bad: { annotation: "hi <script>alert(1)</script>" } }; a.class: bad`, `native Markdown SVG does not support HTML element <script>`},
+		{"unsupported html in step", `a; steps: { one: { a.annotation: 'hi <iframe src="x"></iframe>' } }`, `native Markdown SVG does not support HTML element <iframe>`},
+		{"unsupported html via variable substitution", `vars: { x: "<script>alert(1)</script>" }; a.annotation: "hi ${x}"`, `native Markdown SVG does not support HTML element <script>`},
+		{"malformed unclosed br", `a.annotation: "foo<br>bar"`, `malformed Markdown`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, err := d2compiler.Compile("test.d2", strings.NewReader(tc.source), nil)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("got %v, want an error containing %q", err, tc.want)
+				t.Fatalf("Compile: got %v, want an error containing %q", err, tc.want)
+			}
+			report, valErr := d2compiler.Validate("test.d2", strings.NewReader(tc.source), nil)
+			if valErr != nil {
+				t.Fatalf("Validate returned unexpected error: %v", valErr)
+			}
+			if report.Valid || report.ErrorCount == 0 {
+				t.Fatalf("Validate accepted invalid annotation: %+v", report)
+			}
+			matched := false
+			for _, d := range report.Diagnostics {
+				if d.Severity == "error" && strings.Contains(d.Message, tc.want) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				t.Fatalf("Validate diagnostics %+v missing error containing %q", report.Diagnostics, tc.want)
 			}
 		})
 	}
+}
+
+func TestAnnotationValidMarkdownAndAllowedHTML(t *testing.T) {
+	t.Parallel()
+
+	ruler, err := textmeasure.NewRuler()
+	assert.Success(t, err)
+
+	source := `a: Box {
+  annotation: |md
+    **bold**, *italic*, ~~strike~~, ` + "`code`" + `, [link](https://example.com)
+    <b>b</b> <strong>s</strong> <em>e</em> <code>c</code> <del>d</del> <s>s</s> <strike>st</strike><br/>next line
+  |
+}
+b: Box {
+  annotation: "Use ` + "`<script>alert(1)</script>`" + ` and &lt;iframe&gt; safely"
+}
+c: Box {
+  annotation: ||md
+    ` + "```html" + `
+    <script>alert(1)</script>
+    <iframe src="x"></iframe>
+    ` + "```" + `
+  ||
+}
+a -> b: {
+  annotation: |md
+    Escaped \<script\>tag\</script\> and hard break  
+    second line
+  |
+}
+annotation: |md See [the box](a), [box*1](a), ![badge](https://example.invalid/b.png), and ` + "`<script>`" + `. |
+`
+	report, err := d2compiler.Validate("test.d2", strings.NewReader(source), nil)
+	assert.Success(t, err)
+	if !report.Valid || report.ErrorCount != 0 {
+		t.Fatalf("Validate rejected valid annotations: %+v", report)
+	}
+
+	g := compileAnnotated(t, source)
+	// Caption cue with '*' uses <strong>...</strong> fallback, which must remain valid.
+	if !strings.Contains(g.Root.Annotation.Markdown(), "<strong>box*1</strong>") {
+		t.Fatalf("expected <strong> fallback in resolved caption, got %q", g.Root.Annotation.Markdown())
+	}
+
+	// Every compiled annotation must also pass native Markdown SVG layout.
+	for _, note := range []string{
+		g.Root.Annotation.Markdown(),
+		object(t, g, "a").Annotation.Markdown(),
+		object(t, g, "b").Annotation.Markdown(),
+		object(t, g, "c").Annotation.Markdown(),
+		g.Edges[0].Annotation.Markdown(),
+	} {
+		if _, err := textmeasure.LayoutMarkdown(note, ruler, nil, nil, 16); err != nil {
+			t.Fatalf("LayoutMarkdown(%q) failed: %v", note, err)
+		}
+	}
+
+	// Multiple '*' cues rewrite to <strong>...</strong> fallbacks whose '*'
+	// characters can pair across tag boundaries in Goldmark; HTML5 and
+	// LayoutMarkdown handle this cleanly so Validate and Compile must accept it.
+	for _, tc := range []struct {
+		name   string
+		source string
+	}{
+		{"wildcard domains", `a; b; annotation: "Match [*.example.com](a) and [*.internal.org](b)"`},
+		{"asterisk labels", `a; b; annotation: "See [box*1](a) and [box*2](b)"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report, err := d2compiler.Validate("test.d2", strings.NewReader(tc.source), nil)
+			assert.Success(t, err)
+			if !report.Valid || report.ErrorCount != 0 {
+				t.Fatalf("Validate rejected %s: %+v", tc.name, report)
+			}
+			g := compileAnnotated(t, tc.source)
+			if _, err := textmeasure.LayoutMarkdown(g.Root.Annotation.Markdown(), ruler, nil, nil, 16); err != nil {
+				t.Fatalf("LayoutMarkdown(%q) failed: %v", g.Root.Annotation.Markdown(), err)
+			}
+		})
+	}
+
+	// A board caption with both a cue link and unsupported HTML must emit
+	// exactly one error (no duplicate diagnostic after cue resolution).
+	t.Run("caption cue and unsupported html single error", func(t *testing.T) {
+		const badCaption = `a; annotation: "See [a](a) <script>alert(1)</script>"`
+		report, err := d2compiler.Validate("test.d2", strings.NewReader(badCaption), nil)
+		assert.Success(t, err)
+		if report.Valid || report.ErrorCount != 1 || len(report.Diagnostics) != 1 {
+			t.Fatalf("expected exactly 1 error diagnostic, got %+v", report)
+		}
+		if !strings.Contains(report.Diagnostics[0].Message, "native Markdown SVG does not support HTML element <script>") {
+			t.Fatalf("unexpected diagnostic message: %+v", report.Diagnostics[0])
+		}
+	})
 }

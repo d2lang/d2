@@ -3,11 +3,14 @@ package d2svg
 import (
 	"fmt"
 
+	"github.com/d2lang/d2/internal/d2renderers/borderplan"
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
-	"github.com/d2lang/d2/lib/svg"
 	"github.com/d2lang/util-go/go2"
 )
 
@@ -19,7 +22,7 @@ func clipPathForBorderRadius(diagramHash string, shape d2target.Shape) string {
 		float64(shape.Height),
 	)
 	topX, topY := box.TopLeft.X+box.Width, box.TopLeft.Y
-	radius := d2themes.ClampBorderRadius(float64(shape.BorderRadius), box.Width, box.Height)
+	radius := svgtheme.ClampBorderRadius(float64(shape.BorderRadius), box.Width, box.Height)
 
 	id := borderRadiusClipPathID(diagramHash, shape.ID)
 	out := svg.OpenElement("clipPath", svg.Attr("id", id.String()))
@@ -45,7 +48,7 @@ func borderRadiusClipPathID(diagramHash, shapeID string) svg.ID {
 }
 
 func tableHeader(writer *objectWriter, diagramHash string, shape d2target.Shape, box *geo.Box, text string, textWidth, textHeight, fontSize float64, inlineTheme *d2themes.Theme) {
-	rectEl := d2themes.NewThemableElement("rect", inlineTheme)
+	rectEl := svgtheme.NewThemableElement("rect", inlineTheme)
 	rectEl.X, rectEl.Y = box.TopLeft.X, box.TopLeft.Y
 	rectEl.Width, rectEl.Height = box.Width, box.Height
 	rectEl.Fill = shape.Fill
@@ -64,7 +67,7 @@ func tableHeader(writer *objectWriter, diagramHash string, shape d2target.Shape,
 			textHeight,
 		)
 
-		textEl := d2themes.NewThemableElement("text", inlineTheme)
+		textEl := svgtheme.NewThemableElement("text", inlineTheme)
 		textEl.X = tl.X
 		textEl.Y = tl.Y + textHeight*3/4
 		textEl.Fill = shape.GetFontColor()
@@ -89,7 +92,7 @@ func tableRow(writer *objectWriter, shape d2target.Shape, box *geo.Box, nameText
 		fontSize,
 	)
 
-	textEl := d2themes.NewThemableElement("text", inlineTheme)
+	textEl := svgtheme.NewThemableElement("text", inlineTheme)
 	textEl.X = nameTL.X
 	textEl.Y = nameTL.Y + fontSize*3/4
 	textEl.Fill = shape.PrimaryAccentColor
@@ -112,13 +115,13 @@ func tableRow(writer *objectWriter, shape d2target.Shape, box *geo.Box, nameText
 
 }
 
-func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Shape, border d2target.ShapeBorder, inlineTheme *d2themes.Theme, defined map[string]struct{}) {
-	rectEl := d2themes.NewThemableElement("rect", inlineTheme)
+func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Shape, border borderplan.ShapeBorder, inlineTheme *d2themes.Theme, defined map[string]struct{}) {
+	rectEl := svgtheme.NewThemableElement("rect", inlineTheme)
 	rectEl.X = float64(targetShape.Pos.X)
 	rectEl.Y = float64(targetShape.Pos.Y)
 	rectEl.Width = float64(targetShape.Width)
 	rectEl.Height = float64(targetShape.Height)
-	rectEl.Fill, rectEl.Stroke = d2themes.ShapeTheme(targetShape)
+	rectEl.Fill, rectEl.Stroke = svgtheme.ShapeTheme(targetShape)
 	rectEl.FillPattern = targetShape.FillPattern
 	rectEl.ClassName = "shape"
 	rectEl.Style = targetShape.CSSStyle()
@@ -133,7 +136,7 @@ func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Sh
 		float64(targetShape.Width),
 		float64(targetShape.Height),
 	)
-	radius := d2themes.ClampBorderRadius(float64(targetShape.BorderRadius), box.Width, box.Height)
+	radius := svgtheme.ClampBorderRadius(float64(targetShape.BorderRadius), box.Width, box.Height)
 	rowHeight := targetShape.SQLRowHeight()
 	headerBox := geo.NewBox(box.TopLeft, box.Width, rowHeight)
 
@@ -164,11 +167,11 @@ func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Sh
 		}
 		y, inset, last := targetShape.SQLRowDivider(idx, rowBox.TopLeft.Y+rowHeight, radius)
 		rowBox.TopLeft.Y = y
-		if last && shareableSVGClasses(targetShape.Classes) && d2themes.BorderCoversDivider(&targetShape, y, 2, writer.sharedStrokeThemes...) {
+		if last && shareableSVGClasses(targetShape.Classes) && svgtheme.BorderCoversDivider(&targetShape, y, 2, writer.sharedStrokeThemes...) {
 			break
 		}
 
-		lineEl := d2themes.NewThemableElement("line", inlineTheme)
+		lineEl := svgtheme.NewThemableElement("line", inlineTheme)
 		lineEl.X1, lineEl.Y1 = rowBox.TopLeft.X+inset, y
 		rightInset := inset
 		if !last {

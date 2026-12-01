@@ -9,7 +9,7 @@ import (
 
 func TestEncodedSubsetsAreRememberedForBundledFontsOnly(t *testing.T) {
 	bundled := Font{Family: SourceSansPro, Style: FONT_STYLE_REGULAR}
-	data, ok := FontFaces.Lookup(bundled)
+	data, ok := fontFaces.Lookup(bundled)
 	if !ok || !bundledfont.Is(data) {
 		t.Fatal("missing bundled font")
 	}
@@ -17,16 +17,16 @@ func TestEncodedSubsetsAreRememberedForBundledFontsOnly(t *testing.T) {
 		t.Fatal("a copy of a bundled font was taken for the embedded file")
 	}
 	cache := func() (entries, size int) {
-		FontFamiliesMu.Lock()
-		defer FontFamiliesMu.Unlock()
+		fontFamiliesMu.Lock()
+		defer fontFamiliesMu.Unlock()
 		return len(encodedSubsets), encodedSubsetsSize
 	}
 
 	// The cache outlives the test, which may run more than once in a process.
-	FontFamiliesMu.Lock()
+	fontFamiliesMu.Lock()
 	clear(encodedSubsets)
 	encodedSubsetsSize = 0
-	FontFamiliesMu.Unlock()
+	fontFamiliesMu.Unlock()
 
 	// The first request is remembered, and its key counts toward the budget.
 	entries, size := cache()
@@ -51,12 +51,12 @@ func TestEncodedSubsetsAreRememberedForBundledFontsOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		FontFamiliesMu.Lock()
-		defer FontFamiliesMu.Unlock()
+		fontFamiliesMu.Lock()
+		defer fontFamiliesMu.Unlock()
 		FontFamilies = FontFamilies[:families]
 		for _, style := range FontStyles {
-			FontFaces.Delete(Font{Family: *family, Style: style})
-			FontEncodings.Delete(Font{Family: *family, Style: style})
+			fontFaces.Delete(Font{Family: *family, Style: style})
+			fontEncodings.Delete(Font{Family: *family, Style: style})
 		}
 	})
 	custom := Font{Family: *family, Style: FONT_STYLE_REGULAR}

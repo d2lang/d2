@@ -18,44 +18,38 @@ with each layout in its preview.
 
 ## npm publishing
 
-`@d2lang/d2` is the canonical JavaScript package. `@terrastruct/d2` is published from the
-same built files as a compatibility package during the namespace transition. The
-`npm-stage.yml` workflow stages both package names for review with npm trusted publishing;
-each staged package has its own stage ID and must be reviewed and approved separately. If
-one stage succeeds and the other fails, use GitHub's **Re-run failed jobs** action on the
-same workflow run. That preserves the original commit and reuses the same immutable
-package artifact; do not use **Re-run all jobs** or start a fresh workflow dispatch to
-recover only one identity.
+`@d2lang/d2` is the sole published JavaScript package (`@terrastruct/d2` was deprecated
+after `0.3.0` and moved to `@d2lang/d2`). The `npm-stage.yml` workflow builds, tests, and
+stages `@d2lang/d2` for review with npm trusted publishing. If the `stage` job fails after
+`pack` succeeds, use GitHub's **Re-run failed jobs** action on the same workflow run so it
+reuses the same immutable package artifact.
 
 Before staging an official version, bump `d2js/js/package.json` and `package-lock.json` to
 that exact version in a signed commit. Nightly stages derive their prerelease version from
-the checked-in version automatically. `@d2lang/d2` must already exist and both packages
-must separately trust the `d2lang/d2` `npm-stage.yml` workflow for stage-only publishing.
-Each trusted publisher is restricted to the `npm-release` GitHub environment, whose
-deployment branch policy accepts only protected branches. The workflow itself also
-refuses to pack from any ref other than `refs/heads/master`.
+the checked-in version automatically. `@d2lang/d2` must trust the `d2lang/d2`
+`npm-stage.yml` workflow for stage-only publishing, restricted to the `npm-release` GitHub
+environment, whose deployment branch policy accepts only protected branches. The workflow
+itself also refuses to pack from any ref other than `refs/heads/master`.
 To package a specific D2 release, dispatch from `master` with `d2_ref` set to its
 exact tag, for example `v0.9.0`. The workflow verifies that the tag is an ancestor
 of the dispatched commit, then builds that tag's source. The npm version must be
 checked into that source before the D2 release is tagged. Without `d2_ref`, the
 workflow builds the dispatched master commit. The WASM reports its exact D2 tag
 or source commit independently of the npm version.
-The canonical package was bootstrapped once from the existing `@terrastruct/d2@0.1.33`
-built artifacts because npm does not allow a brand-new package to use staged publishing.
 
 The local direct-publish script is retained for bootstrap or recovery. It requires a
-short-lived `NPM_TOKEN` that can publish every selected package and is not stored in GitHub.
-The script pre-packs and preflights every selected package before publishing; a retry skips
+short-lived `NPM_TOKEN` that can publish `@d2lang/d2` and is not stored in GitHub.
+The script pre-packs and preflights the package before publishing; a retry skips
 an existing version only when its registry tarball integrity exactly matches the local
 artifact.
 
-After the workflow finishes, confirm both matrix stage jobs are green and inspect the two
-pending records with `npm stage list` and `npm stage view <stage-id>`. Approve each only
-after their package versions and artifacts from `npm stage download <stage-id>` match.
-Use `npm stage approve <stage-id>` for each identity. If the release is abandoned, reject
-every pending half with
-`npm stage reject <stage-id>` before starting another run. A pending stage reserves its
-package/version, so list pending stages before retrying any failed job.
+After the workflow finishes, confirm the `stage` job is green and inspect the pending
+record with `npm stage list` and `npm stage view <stage-id>` (or on npmjs.com under
+**Staged Packages**). Approve it only after verifying the package version and artifact from
+`npm stage download <stage-id>`. Use `npm stage approve <stage-id>` to publish. If the
+release is abandoned, reject the pending stage with `npm stage reject <stage-id>` before
+starting another run. A pending stage reserves its package/version, so list pending stages
+before retrying any failed job.
 
 ### Automatic D2.js nightlies
 
@@ -279,11 +273,10 @@ prerelease or a semver prerelease.
 
 The `docker-release` GitHub environment must provide a `DOCKERHUB_USERNAME` variable set
 to `d2lang` and a `DOCKERHUB_TOKEN` secret containing a personal access token for that
-Docker ID. The Docker ID must have write access to both the canonical `d2lang/d2`
-repository and the maintained `terrastruct/d2` compatibility mirror. The environment's
-deployment branch policy must
-allow only protected branches. Docker Hub tag immutability must remain enabled on both
-repositories for version tags with
+Docker ID with write access to `d2lang/d2` (`terrastruct/d2` mirroring ended after
+`v0.10.1`). The environment's deployment branch policy must
+allow only protected branches. Docker Hub tag immutability must remain enabled on
+`d2lang/d2` for version tags with
 `^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$`; `latest` remains outside
 that rule and mutable. This repository-side rule is the final overwrite guard.
 
@@ -306,15 +299,15 @@ Before publishing a production tag, the workflow:
 6. immediately re-fetches the release and re-peels its tag, requiring the release ID,
    publication/prerelease state, tag commit, asset IDs, and asset digests to be unchanged.
 
-Only then does it create the requested version tag in the canonical repository and its
-compatibility mirror. Existing version tags are immutable, so the workflow refuses to
-overwrite one. If `publish_latest` was explicitly selected, it updates `latest` in both
-repositories from the immutable version-manifest digest only after the version manifests
-are published and verified. If verification or `latest` promotion fails after a version
-tag was created, use GitHub's **Re-run failed jobs** action: the same run accepts an
-existing version tag only when its descriptors exactly match that run's verified candidate,
-and the separate `latest` job can retry without touching the version tags. A new dispatch
-still refuses any existing version tag during preflight.
+Only then does it create the requested version tag in `d2lang/d2`. Existing version tags
+are immutable, so the workflow refuses to overwrite one. If `publish_latest` was
+explicitly selected, it updates `d2lang/d2:latest` from the immutable version-manifest
+digest only after the version manifest is published and verified. If verification or
+`latest` promotion fails after a version tag was created, use GitHub's **Re-run failed
+jobs** action: the same run accepts an existing version tag only when its descriptors
+exactly match that run's verified candidate, and the separate `latest` job can retry
+without touching the version tag. A new dispatch still refuses any existing version tag
+during preflight.
 
 ### _build.sh
 

@@ -11,13 +11,13 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2animate"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
-	d2log "github.com/d2lang/d2/lib/log"
+	d2log "github.com/d2lang/d2/internal/log"
 )
 
 func compileAnnotated(t *testing.T, source string) *d2target.Diagram {
 	t.Helper()
 	calls := 0
-	d, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls), nil)
+	d, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}

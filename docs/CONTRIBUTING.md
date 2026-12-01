@@ -147,7 +147,7 @@ D2 has [chaos tests](https://en.wikipedia.org/wiki/Chaos_engineering) which prod
 configurations of diagrams. It can be helpful to run a few iterations (N~=100) to spot
 cover your manual tests.
 
-`D2_CHAOS_MAXI=100 D2_CHAOS_N=100 ./ci/test.sh ./d2chaos`
+`D2_CHAOS_MAXI=100 D2_CHAOS_N=100 ./ci/test.sh ./internal/d2chaos`
 
 ### Documentation
 

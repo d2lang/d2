@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/animation"
+	"github.com/d2lang/d2/internal/animation"
 	"github.com/d2lang/d2/lib/label"
 )
 
@@ -134,11 +134,11 @@ func handoffPrefix(a, b *d2target.Shape) int {
 	return i
 }
 
-func (h *gridHandoffs) apply(shapes []d2target.Shape, elapsedMS, durationMS int) []d2target.Shape {
+func (h *gridHandoffs) apply(shapes []d2target.Shape, elapsedMS float64, durationMS int) []d2target.Shape {
 	if h == nil {
 		return shapes
 	}
-	t := gridPhase(float64(elapsedMS), 0, float64(min(gridHandoffMS, durationMS)))
+	t := gridPhase(elapsedMS, 0, float64(min(gridHandoffMS, durationMS)))
 	result := make([]d2target.Shape, 0, len(shapes)+3*len(h.pairs))
 	seen := make(map[*gridHandoff]bool, len(h.pairs))
 	for _, s := range shapes {
@@ -227,11 +227,11 @@ func (h *gridHandoffs) edgeShapes(shapes []d2target.Shape) []d2target.Shape {
 
 // Keep each exported route attached to the painted slot. Both native renderers
 // use the endpoint shape's stroke width when trimming the arrowhead.
-func (h *gridHandoffs) bindEdges(edges []d2target.Connection, elapsedMS, durationMS int) []d2target.Connection {
+func (h *gridHandoffs) bindEdges(edges []d2target.Connection, elapsedMS float64, durationMS int) []d2target.Connection {
 	if h == nil || len(edges) == 0 {
 		return edges
 	}
-	before := elapsedMS < (min(gridHandoffMS, durationMS)+1)/2
+	before := gridPhase(elapsedMS, 0, float64(min(gridHandoffMS, durationMS))) < .5
 	rebind := func(id string) string {
 		if p := h.byID[id]; p != nil {
 			if before {

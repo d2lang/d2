@@ -3,30 +3,33 @@ package d2svg
 import (
 	"strings"
 
+	"github.com/d2lang/d2/internal/d2renderers/borderplan"
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/svg"
 )
 
-func sharedShapeBorders(diagram *d2target.Diagram, effects map[int]crossingEffect, themes []d2themes.Theme) (map[string]d2target.ShapeBorderPlan, map[int]bool) {
+func sharedShapeBorders(diagram *d2target.Diagram, effects map[int]crossingEffect, themes []d2themes.Theme) (map[string]borderplan.ShapeBorderPlan, map[int]bool) {
 	eligibleShape := func(i int) bool {
 		s := diagram.Shapes[i]
-		_, stroke := d2themes.ShapeTheme(s)
+		_, stroke := svgtheme.ShapeTheme(s)
 		// drawShape renders the normalized rectangle and oval primitives.
 		// Raw target aliases do not paint a body that could cover a border.
 		return s.Type != d2target.ShapeSquare && s.Type != d2target.ShapeCircle && shareableSVGStroke(stroke, s.Classes, themes)
 	}
-	covering, borderOwned := d2target.SharedBorderConnections(diagram.Connections, diagram.Shapes, func(i int) bool {
+	covering, borderOwned := borderplan.SharedBorderConnections(diagram.Connections, diagram.Shapes, func(i int) bool {
 		return effects[i].id == "" && shareableSVGStroke(diagram.Connections[i].Stroke, diagram.Connections[i].Classes, themes)
 	}, eligibleShape)
-	return d2target.SharedShapeBorders(diagram.Shapes, eligibleShape, covering), borderOwned
+	return borderplan.SharedShapeBorders(diagram.Shapes, eligibleShape, covering), borderOwned
 }
 
 // Keep the original body as the fill and hit target. Its remaining stroke and
 // pattern stay in their original paint order, before the shape's contents.
-func (w *objectWriter) borderedShape(body *d2themes.ThemableElement, plan d2target.ShapeBorder, rect *d2target.Shape, scope string, theme *d2themes.Theme) {
+func (w *objectWriter) borderedShape(body *svgtheme.ThemableElement, plan borderplan.ShapeBorder, rect *d2target.Shape, scope string, theme *d2themes.Theme) {
 	if plan.Path == nil {
 		w.element(body)
 		return
@@ -38,7 +41,7 @@ func (w *objectWriter) borderedShape(body *d2themes.ThemableElement, plan d2targ
 	fill.AddAttributes(svg.Attr("stroke-opacity", "0"))
 	w.element(fill)
 	if len(plan.Path) != 0 {
-		var border *d2themes.ThemableElement
+		var border *svgtheme.ThemableElement
 		// Leave room for the antialias fringe on both sides of the stroke.
 		// On thin boxes the explicit path keeps the opposite border intact.
 		if rect != nil && len(plan.RectCuts) != 0 && min(body.Width, body.Height) > rect.RenderedStrokeWidth()+4 {
@@ -48,7 +51,7 @@ func (w *objectWriter) borderedShape(body *d2themes.ThemableElement, plan d2targ
 			border.FillPattern = ""
 			w.cutRectBorder(border, rect, scope, plan.RectCuts)
 		} else {
-			border = d2themes.NewThemableElement("path", theme)
+			border = svgtheme.NewThemableElement("path", theme)
 			border.D = remainingBorderPath(plan.Path)
 			border.Stroke, border.Style = body.Stroke, body.Style
 		}
@@ -63,24 +66,24 @@ func (w *objectWriter) borderedShape(body *d2themes.ThemableElement, plan d2targ
 
 // The cells retain their individual fills and hit targets. Paint their full
 // outside contour first so the sides remain continuous through each T-junction.
-func (w *objectWriter) rectBorderRegion(region *d2target.RectBorderRegion, stroke, style string, classes []string, theme *d2themes.Theme) {
+func (w *objectWriter) rectBorderRegion(region *borderplan.RectBorderRegion, stroke, style string, classes []string, theme *d2themes.Theme) {
 	// Keep the geometry outside each cell's group and link. SVG includes even
 	// pointer-inert descendants when sizing a link's keyboard focus outline.
 	w.openGroup(append([]string{"shared-border"}, classes...), "", svg.Attr("pointer-events", "none"), svg.Attr("aria-hidden", "true"))
 	x, y := float64(region.X), float64(region.Y)
 	width, height := float64(region.Width), float64(region.Height)
-	var frame *d2themes.ThemableElement
+	var frame *svgtheme.ThemableElement
 	if len(region.Outline) == 0 {
-		frame = d2themes.NewThemableElement("rect", theme)
+		frame = svgtheme.NewThemableElement("rect", theme)
 		frame.X, frame.Y, frame.Width, frame.Height = x, y, width, height
 	} else {
-		frame = d2themes.NewThemableElement("path", theme)
+		frame = svgtheme.NewThemableElement("path", theme)
 		frame.D = remainingBorderPath(region.Outline)
 	}
 	frame.Stroke, frame.Style, frame.Fill, frame.ClassName = stroke, style, color.None, "shape"
 	w.element(frame)
 
-	line := d2themes.NewThemableElement("line", theme)
+	line := svgtheme.NewThemableElement("line", theme)
 	line.Stroke, line.Style, line.ClassName = stroke, style, "shape"
 	for _, divider := range region.Dividers {
 		line.X1, line.Y1 = divider.From.X, divider.From.Y
@@ -97,7 +100,7 @@ func (b borderBox) attrs() []svg.Attribute {
 		svg.FloatAttr("width", b.x2-b.x1), svg.FloatAttr("height", b.y2-b.y1)}
 }
 
-func (w *objectWriter) cutRectBorder(body *d2themes.ThemableElement, s *d2target.Shape, scope string, cuts []d2target.BorderCut) {
+func (w *objectWriter) cutRectBorder(body *svgtheme.ThemableElement, s *d2target.Shape, scope string, cuts []borderplan.BorderCut) {
 	x, y := body.X, body.Y
 	right, bottom := x+body.Width, y+body.Height
 	half := s.RenderedStrokeWidth() / 2

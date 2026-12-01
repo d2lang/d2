@@ -14,7 +14,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
-	"github.com/d2lang/d2/lib/log"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -123,7 +123,7 @@ func TestPackageTopLabelUsesTabWhenItFits(t *testing.T) {
 				LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
 					return d2dagrelayout.DefaultLayout, nil
 				},
-			}, &d2svg.RenderOpts{})
+			})
 			assert.Success(t, err)
 
 			out, err := d2svg.Render(diagram, &d2svg.RenderOpts{})
@@ -243,7 +243,7 @@ func TestPackageCodeLabelDoesNotCoverTabNotch(t *testing.T) {
 				LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
 					return d2dagrelayout.DefaultLayout, nil
 				},
-			}, &d2svg.RenderOpts{})
+			})
 			assert.Success(t, err)
 
 			out, err := d2svg.Render(diagram, &d2svg.RenderOpts{})
@@ -323,7 +323,7 @@ func TestPackageMarkdownLabelFitsInTabWithoutCoveringNotch(t *testing.T) {
 		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
 			return d2dagrelayout.DefaultLayout, nil
 		},
-	}, &d2svg.RenderOpts{})
+	})
 	assert.Success(t, err)
 
 	out, err := d2svg.Render(diagram, &d2svg.RenderOpts{})

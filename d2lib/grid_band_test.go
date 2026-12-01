@@ -121,13 +121,13 @@ func TestGridBandStages(t *testing.T) {
 	if math.Abs(shift-4./27) > 1e-6 || alpha != 0 {
 		t.Fatalf("expected eased opening gap, got travel=%v alpha=%v", shift, alpha)
 	}
-	shift, scale, alpha := gridBandOpen.sample(start+(duration-start)/4, duration)
+	shift, scale, alpha := gridBandOpen.sample(float64(start+(duration-start)/4), duration)
 	if shift != 1 || math.Abs(scale-.390625) > 1e-12 || alpha != .5 {
 		t.Fatalf("expected band settling after neighbors arrived, got travel=%v scale=%v alpha=%v", shift, scale, alpha)
 	}
 	for ms := 0; ms <= duration; ms++ {
-		travel, scale, alpha := gridBandOpen.sample(ms, duration)
-		back, shrink, fade := gridBandClose.sample(duration-ms, duration)
+		travel, scale, alpha := gridBandOpen.sample(float64(ms), duration)
+		back, shrink, fade := gridBandClose.sample(float64(duration-ms), duration)
 		if math.Abs(back-(1-travel)) > 1e-12 || scale != shrink || alpha != fade {
 			t.Fatalf("removal not reverse at %dms: %g %g %g / %g %g %g", ms, 1-travel, scale, alpha, back, shrink, fade)
 		}
@@ -168,10 +168,10 @@ steps: {edit: {
 		if c.motion.bands["x"] == gridBandNone {
 			t.Fatal("connected stripe undetected")
 		}
-		if edges := c.motion.sample(c.base, c.hidden, 900).Connections; len(edges) != 0 {
+		if edges := c.motion.sample(c.base, float64(c.hidden), 900).Connections; len(edges) != 0 {
 			t.Fatalf("edge visible without its stripe: %v", edges)
 		}
-		frame := c.motion.sample(c.base, c.visible, 900)
+		frame := c.motion.sample(c.base, float64(c.visible), 900)
 		cell := shapeByID(t, frame, "x")
 		if len(frame.Connections) != 1 || frame.Connections[0].Opacity != cell.Opacity || cell.Opacity <= 0 || cell.Opacity >= 1 {
 			t.Fatalf("edge and band opacity disagree: %v vs %v", frame.Connections, cell.Opacity)

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/d2lang/d2/d2themes"
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
 )
 
 func TestObjectMetadata(t *testing.T) {
@@ -23,12 +23,12 @@ func TestObjectMetadata(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := &objectWriter{buf: new(bytes.Buffer), usage: &svgUsage{classes: map[string]bool{}}}
 			label := func(class, text string) {
-				el := d2themes.NewThemableElement("text", nil)
+				el := svgtheme.NewThemableElement("text", nil)
 				el.ClassName, el.Fill = class, "N1"
 				w.label(el, text, 40)
 			}
 			w.openGroup([]string{"example", "stroke-AA4"}, "")
-			shape := d2themes.NewThemableElement("rect", nil)
+			shape := svgtheme.NewThemableElement("rect", nil)
 			shape.Fill, shape.Stroke, shape.FillPattern = "B4", "B1", "dots"
 			w.element(shape)
 			label("text text-underline", "A & <B>\n\nCé中")
@@ -40,7 +40,7 @@ func TestObjectMetadata(t *testing.T) {
 
 			w.openGroup([]string{"mixed"}, "")
 			label("text-mono", "first")
-			cell := d2themes.NewThemableElement("text", nil)
+			cell := svgtheme.NewThemableElement("text", nil)
 			cell.ClassName = "text text-mono"
 			w.text(cell, "row\nwith &")
 			if tc.fragment != "" {
@@ -82,7 +82,7 @@ func TestConsecutiveRawObjects(t *testing.T) {
 			writeRaw(`<g class="text-bold"><text class="other text fill-N1">first</text></g>`)
 			writeRaw(`<text class="text-mono">code</text>`)
 			if tc.lastLabel {
-				el := d2themes.NewThemableElement("text", nil)
+				el := svgtheme.NewThemableElement("text", nil)
 				el.ClassName = "text"
 				w.label(el, "second", 12)
 				w.finish()
@@ -101,7 +101,7 @@ func TestConsecutiveRawObjects(t *testing.T) {
 
 func TestPartialUnderlineUsesEachLineWidth(t *testing.T) {
 	w := &objectWriter{buf: new(bytes.Buffer)}
-	el := d2themes.NewThemableElement("text", nil)
+	el := svgtheme.NewThemableElement("text", nil)
 	el.ClassName, el.X, el.Y, el.Fill = "text", 55, 20, "N1"
 	el.Style = "text-anchor:middle;font-size:16px"
 	fraction := .3

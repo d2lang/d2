@@ -10,13 +10,25 @@ import (
 	"github.com/d2lang/d2/d2target"
 )
 
+func hasImageSource(icon *url.URL) bool {
+	if icon == nil {
+		return false
+	}
+	if icon.Scheme != "" || icon.Opaque != "" || icon.Host != "" || icon.RawQuery != "" || icon.Fragment != "" || icon.ForceQuery {
+		return true
+	}
+	return strings.TrimSpace(icon.Path) != ""
+}
+
 func (c *compiler) validateImageSource(obj *d2graph.Object, m *d2ir.Map) {
-	if obj.Shape.Value != d2target.ShapeImage || obj.Icon != nil {
+	if obj.Shape.Value != d2target.ShapeImage || hasImageSource(obj.Icon) {
 		return
 	}
 	// Point to the object declaration even when a class supplied the shape.
 	var location d2ast.Node
-	if shape := m.GetField(d2ast.FlatUnquotedString("shape")); shape != nil {
+	if icon := m.GetField(d2ast.FlatUnquotedString("icon")); icon != nil && icon.Primary() != nil {
+		location = fieldErrorNode(icon)
+	} else if shape := m.GetField(d2ast.FlatUnquotedString("shape")); shape != nil {
 		location = fieldErrorNode(shape)
 	} else if class := m.GetField(d2ast.FlatUnquotedString("class")); class != nil {
 		location = fieldErrorNode(class)
@@ -28,19 +40,33 @@ func (c *compiler) validateImageSource(obj *d2graph.Object, m *d2ir.Map) {
 	}
 }
 
-func (c *compiler) compileImageShapeOptions(obj *d2graph.Object, fields []*d2ir.Field) {
+func (c *compiler) compileImageShapeOptions(obj *d2graph.Object, entries []shapeOptionEntry) {
 	var source *url.URL
-	for _, shape := range fields {
-		if edges := shape.Map().Edges; len(edges) != 0 {
+	for _, entry := range entries {
+		shape := entry.field
+		options := shape.Map()
+		if edges := options.Edges; len(edges) != 0 {
 			c.errorf(edges[0].LastRef().AST(), "image shape options cannot contain connections")
 			continue
 		}
-		for _, option := range shape.Map().Fields {
+		if options.HasClearedField("src") {
+			source = nil
+		}
+		if options.HasClearedField("fit") {
+			obj.ImageFit = ""
+		}
+		if options.HasClearedField("position") {
+			obj.ImagePosition = ""
+		}
+		for _, option := range options.Fields {
 			if c.stopped() {
 				return
 			}
 			name := strings.ToLower(option.Name.ScalarString())
 			if !option.Name.IsUnquoted() || (name != "src" && name != "fit" && name != "position") {
+				if isImplicitShapeOption(entry, option) {
+					continue
+				}
 				c.errorf(fieldErrorNode(option), "unknown image shape option %q", option.Name.ScalarString())
 				continue
 			}
@@ -52,6 +78,10 @@ func (c *compiler) compileImageShapeOptions(obj *d2graph.Object, fields []*d2ir.
 			value := scalar.ScalarString()
 			switch name {
 			case "src":
+				if _, ok := scalar.(*d2ast.Null); ok {
+					source = nil
+					continue
+				}
 				parsed, err := url.Parse(value)
 				if err != nil {
 					c.errorf(scalar, "bad image shape.src URL %q: %s", value, err)
@@ -61,6 +91,10 @@ func (c *compiler) compileImageShapeOptions(obj *d2graph.Object, fields []*d2ir.
 					source = parsed
 				}
 			case "fit":
+				if _, ok := scalar.(*d2ast.Null); ok {
+					obj.ImageFit = ""
+					continue
+				}
 				fit := d2target.ImageFit(strings.ToLower(value))
 				if fit == "" || !fit.Valid() {
 					c.errorf(scalar, "image shape.fit must be contain, cover, fill, none, or scale-down")
@@ -68,6 +102,10 @@ func (c *compiler) compileImageShapeOptions(obj *d2graph.Object, fields []*d2ir.
 					obj.ImageFit = fit
 				}
 			case "position":
+				if _, ok := scalar.(*d2ast.Null); ok {
+					obj.ImagePosition = ""
+					continue
+				}
 				position := d2target.ImagePosition(strings.ToLower(value))
 				if _, _, ok := position.Alignment(); position == "" || !ok {
 					c.errorf(scalar, "image shape.position must be center or a top, center, or bottom anchor such as top-left")

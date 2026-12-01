@@ -7,8 +7,8 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
-	"github.com/d2lang/d2/lib/animation"
-	d2log "github.com/d2lang/d2/lib/log"
+	"github.com/d2lang/d2/internal/animation"
+	d2log "github.com/d2lang/d2/internal/log"
 )
 
 func TestCompileFractionalPins(t *testing.T) {
@@ -54,7 +54,7 @@ func TestCompileFractionalPins(t *testing.T) {
 	still, _, err := Compile(d2log.WithDefault(t.Context()), source, &CompileOptions{
 		Layout: &engine, Ruler: layoutReuseTestRuler, AnimateTweens: new(false),
 		LayoutResolver: func(string) (d2graph.LayoutGraph, error) { return d2talalayout.DefaultLayout, nil },
-	}, nil)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestCompileFractionalPins(t *testing.T) {
 		t.Fatal("static compilation changed the authored end shapes")
 	}
 	// A layout that ignored the pin must not move the shape by its remainder.
-	ignored, _, err := Compile(d2log.WithDefault(t.Context()), source, dagreCompileOptions(new(int)), nil)
+	ignored, _, err := Compile(d2log.WithDefault(t.Context()), source, dagreCompileOptions(new(int)))
 	if err != nil {
 		t.Fatal(err)
 	}

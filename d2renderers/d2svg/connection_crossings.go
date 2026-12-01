@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/svg"
-	"github.com/d2lang/d2/lib/xsort"
+	"github.com/d2lang/d2/internal/svg"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 type crossingEffect struct {

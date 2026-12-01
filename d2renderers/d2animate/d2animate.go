@@ -8,12 +8,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/d2lang/d2/d2renderers/d2svg"
-	"github.com/d2lang/d2/d2renderers/internal/svgframe"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/svg"
+	"github.com/d2lang/d2/internal/d2renderers/svgframe"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/version"
 )
 
@@ -102,11 +101,25 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 	var offsets []image.Point
 	var slots []layerSlot
 	hasCamera := len(zooms) > 0
+	hasClickCamera := false
+	hasLayerLink := false
 	for _, link := range links {
-		if len(link.legs) > 0 {
-			slots = layerSlots(nav, frames, links)
+		if link.hasCamera() {
+			hasClickCamera = true
 			hasCamera = true
-			break
+		}
+		if link.inner != nil {
+			hasLayerLink = true
+		}
+	}
+	if hasClickCamera {
+		slots = layerSlots(nav, frames, links)
+	} else if hasLayerLink {
+		candidate := layerSlots(nav, frames, links)
+		if slices.ContainsFunc(links, func(link layerLink) bool {
+			return link.hasLayerSequence(candidate)
+		}) {
+			slots = candidate
 		}
 	}
 	if hasCamera {
@@ -137,9 +150,16 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 		return nil, fmt.Errorf("animation viewport dimensions exceed the supported range")
 	}
 
+	scale := renderOpts.Scale
+	if scale == nil && rootDiagram.Config != nil {
+		scale = rootDiagram.Config.Scale
+	}
+	if scale != nil && *scale == -1 {
+		scale = nil
+	}
 	artW, artH := width, height
-	if renderOpts.Scale != nil {
-		artW, artH, err = svg.ScaledSize(width, height, *renderOpts.Scale)
+	if scale != nil {
+		artW, artH, err = svg.ScaledSize(width, height, *scale)
 		if err != nil {
 			return nil, err
 		}
@@ -156,6 +176,13 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 		canvasW, canvasH = artW, footer.Max.Y
 	}
 
+	a11yTitle := rootDiagram.Config.ResolveTitle(renderOpts.Title)
+	a11yDesc := rootDiagram.Config.ResolveDescription(renderOpts.Description)
+	if strings.TrimSpace(a11yDesc) == "" {
+		a11yDesc = rootDiagram.Description
+	}
+	a11yAttrs, a11yElements := svg.AccessibleMetadata(diagramHash, a11yTitle, a11yDesc)
+
 	if renderOpts.NoXMLTag == nil || !*renderOpts.NoXMLTag {
 		buf.WriteString(`<?xml version="1.0" encoding="utf-8"?>`)
 	}
@@ -163,13 +190,14 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 	if renderOpts.OmitVersion == nil || !*renderOpts.OmitVersion {
 		buf.WriteString(svg.RenderAttributes(svg.Attr("d2Version", version.Version)))
 	}
+	buf.WriteString(svg.RenderAttributes(a11yAttrs...))
 	align := "xMinYMin"
 	if renderOpts.Center != nil && *renderOpts.Center {
 		align = "xMidYMid"
 	}
 	var dimensions, artAlign string
 	innerW, innerH := width, height
-	if renderOpts.Scale != nil {
+	if scale != nil {
 		dimensions = svg.RenderAttributes(svg.IntAttr("width", artW), svg.IntAttr("height", artH+footer.Dy()))
 		if showProgress {
 			innerW, innerH = artW, artH
@@ -177,6 +205,7 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 		}
 	}
 	fmt.Fprintf(buf, ` preserveAspectRatio="%s meet" viewBox="0 0 %d %d"%s>`, align, canvasW, canvasH, dimensions)
+	buf.WriteString(a11yElements)
 	frameSibling := ""
 	if showProgress && len(links) > 0 {
 		// The fragment precedes the artwork and footer so their clocks can use
@@ -198,7 +227,7 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 		}
 	}
 	if !hasPullback && zoomMS > 0 {
-		hasPullback = slices.ContainsFunc(links, func(link layerLink) bool { return isFramePullback(link.legs) })
+		hasPullback = slices.ContainsFunc(links, func(link layerLink) bool { return link.hasCamera() && isFramePullback(link.legs) })
 	}
 	if hasPullback && len(links) > 0 {
 		// A manual camera supersedes the tour's outer transform and blur.
@@ -360,7 +389,7 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 }
 
 func (s frameStart) percentage(ms, total int) string {
-	at := float64(ms) + float64(s.fraction)/float64(time.Millisecond)
+	at := float64(ms) + s.ms()
 	percent := 100 * at / float64(total)
 	if s.uniform {
 		// Rounding upward can keep the previous pose visible on a display

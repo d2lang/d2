@@ -3,8 +3,8 @@ package shape
 import (
 	"math"
 
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/svg"
 )
 
 const STEP_WEDGE_WIDTH = 35.0

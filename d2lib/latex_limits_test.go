@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/d2lang/d2/d2renderers/d2latex"
+	"github.com/d2lang/d2/internal/d2renderers/d2latex"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -30,7 +30,7 @@ func TestCompileRejectsExcessiveLatexGroupNesting(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			_, _, err := Compile(context.Background(), test.input, &CompileOptions{Ruler: ruler}, nil)
+			_, _, err := Compile(context.Background(), test.input, &CompileOptions{Ruler: ruler})
 			want := "latex group nesting depth 129 exceeds limit 128"
 			if err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("Compile() error = %v, want %q", err, want)

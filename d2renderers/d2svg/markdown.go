@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
-	"github.com/d2lang/d2/lib/color"
-	"github.com/d2lang/d2/lib/svg"
+	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -92,7 +94,7 @@ func (r *markdownRenderer) render(
 	)
 
 	if background != "" && background != color.None && background != "transparent" {
-		backgroundEl := d2themes.NewThemableElement("rect", r.inlineTheme)
+		backgroundEl := svgtheme.NewThemableElement("rect", r.inlineTheme)
 		backgroundEl.Width = float64(width)
 		backgroundEl.Height = float64(height)
 		backgroundEl.Fill = background

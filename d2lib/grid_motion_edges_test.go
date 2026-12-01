@@ -8,8 +8,8 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/log"
 )
 
 func gridEdgeTestShape(id string, x, y int) d2target.Shape {
@@ -60,8 +60,8 @@ func TestGridMotionAttachedRouting(t *testing.T) {
 
 func TestGridMotionKeepsCenteredSQLPorts(t *testing.T) {
 	board, graph := compileGridMotionTest(t, `grid-rows: 1
-a: {shape: sql_table; id: int; value: int}
-b: {shape: sql_table; fk: int; value: int}
+a: {shape: sql-table; id: int; value: int}
+b: {shape: sql-table; fk: int; value: int}
 a.id -> b.fk`)
 	edges := newGridMotionEdges(board, board, graph, graph, map[string]bool{"b": true})
 	shapes := slices.Clone(board.Shapes)
@@ -106,16 +106,16 @@ func TestGridMotionSQLRowSwitchesFaces(t *testing.T) {
 			link := tc.link
 			peer := "shape: circle; width: 120; height: 120"
 			if link == "a.id -> b.id" {
-				peer = "shape: sql_table; id: int; name: string"
+				peer = "shape: sql-table; id: int; name: string"
 			}
 			source := `vars: {d2-config: {animate-interval: 1s; animate-duration: 600ms}}
 grid-rows: 1
-a: {shape: sql_table; id: int; name: string; value: text}
+a: {shape: sql-table; id: int; name: string; value: text}
 b: {` + peer + `}
 ` + link + `
 steps: {swap: {
  a: null
- a: {shape: sql_table; id: int; name: string; value: text}
+ a: {shape: sql-table; id: int; name: string; value: text}
  ` + link + `
 }}`
 			opts := dagreCompileOptions(new(int))
@@ -124,7 +124,7 @@ steps: {swap: {
 				opts.LayoutResolver = func(string) (d2graph.LayoutGraph, error) { return d2talalayout.DefaultLayout, nil }
 				opts.RouterResolver = func(string) (d2graph.RouteEdges, error) { return d2talalayout.RouteEdges, nil }
 			}
-			board, _, err := Compile(log.WithDefault(t.Context()), source, opts, nil)
+			board, _, err := Compile(log.WithDefault(t.Context()), source, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -191,16 +191,16 @@ func TestGridMotionSQLAcrossSeparatedRows(t *testing.T) {
 			const source = `vars: {d2-config: {animate-interval: 1s; animate-duration: 600ms}}
 grid-rows: 2
 grid-columns: 2
-a: {shape: sql_table; id: int; name: text}
+a: {shape: sql-table; id: int; name: text}
 x
 y
-b: {shape: sql_table; key: int; other: text}
+b: {shape: sql-table; key: int; other: text}
 b.key -> a.name
 steps: {swap: {
   a: null; x: null; y: null; b: null
   x
-  a: {shape: sql_table; id: int; name: text}
-  b: {shape: sql_table; key: int; other: text}
+  a: {shape: sql-table; id: int; name: text}
+  b: {shape: sql-table; key: int; other: text}
   y
   b.key -> a.name
 }}`
@@ -210,7 +210,7 @@ steps: {swap: {
 				opts.LayoutResolver = func(string) (d2graph.LayoutGraph, error) { return d2talalayout.DefaultLayout, nil }
 				opts.RouterResolver = func(string) (d2graph.RouteEdges, error) { return d2talalayout.RouteEdges, nil }
 			}
-			board, _, err := Compile(log.WithDefault(t.Context()), source, opts, nil)
+			board, _, err := Compile(log.WithDefault(t.Context()), source, opts)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -5,7 +5,7 @@
 e2e_report.html
 bin
 out
-d2
+/d2
 claude.md
 *.claude.md
 claude-*
