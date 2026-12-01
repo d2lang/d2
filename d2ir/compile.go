@@ -633,6 +633,10 @@ func (c *compiler) validateConfigs(configs *Field) {
 				continue
 			}
 		case "layout-engine":
+		case "title", "description":
+			if f.Composite != nil {
+				c.errorf(f.LastRef().AST(), `"%s" needs a string`, name)
+			}
 		default:
 			c.errorf(f.LastRef().AST(), `"%s" is not a valid config`, f.Name.ScalarString())
 		}

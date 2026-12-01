@@ -49,6 +49,7 @@ var mcpStyleDescriptions = map[string]string{
 // d2target.Config describe the compiled diagram and use different names.
 var mcpConfigKeys = []string{
 	"layout-engine", "theme", "dark-theme", "sketch", "pad", "center", "scale",
+	"title", "description",
 	"animate-interval", "animate-duration", "animate-progress", "animate-progress-color",
 	"force-appendix", "theme-overrides", "dark-theme-overrides", "data",
 }
