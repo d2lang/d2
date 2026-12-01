@@ -24,9 +24,33 @@ func TestRenderConfigValues(t *testing.T) {
 		t.Fatalf("expected automatic sizing, got config %+v, error %v", config, err)
 	}
 
+	const a11ySource = `vars: {
+  svc: Payments
+  d2-config: {
+    title: "${svc} Architecture"
+    description: |
+      Checkout routes payments through a durable queue
+      to workers and Postgres.
+    |
+  }
+}`
+	_, config, err = d2compiler.Compile("a11y.d2", strings.NewReader(a11ySource), nil)
+	if err != nil || config == nil {
+		t.Fatalf("unexpected compile error: config=%+v err=%v", config, err)
+	}
+	if config.Title != "Payments Architecture" {
+		t.Fatalf("config.Title = %q, want %q", config.Title, "Payments Architecture")
+	}
+	wantDesc := "Checkout routes payments through a durable queue\nto workers and Postgres."
+	if config.Description != wantDesc {
+		t.Fatalf("config.Description = %q, want %q", config.Description, wantDesc)
+	}
+
 	for _, field := range []string{
 		"scale: 0", "scale: -2", "scale: NaN", "scale: +Inf", "scale: 1e1000",
 		"scale: 2 {subkey: 1}", "force-appendix: yes", "force-appendix: true {subkey: 1}",
+		"title: {nested: 1}", "title: [a; b]", `title: "ok" {nested: 1}`,
+		"description: {nested: 1}", "description: [a; b]", `description: "ok" {nested: 1}`,
 	} {
 		t.Run(field, func(t *testing.T) {
 			input := "vars: {d2-config: {" + field + "}}"

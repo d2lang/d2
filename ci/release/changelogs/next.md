@@ -1,5 +1,7 @@
 #### Features 🚀
 
+- **Accessible SVG metadata.** Set `vars.d2-config.title` and `vars.d2-config.description` (or `--title` / `--description`, `D2_TITLE` / `D2_DESCRIPTION`, and `RenderOpts.Title` / `RenderOpts.Description`) to emit `role="img"`, `aria-labelledby`, and diagram-scoped first-child `<title>` / `<desc>` elements on static and animated SVGs.
+
 #### Improvements 🧹
 
 #### Bugfixes ⛑️

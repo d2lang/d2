@@ -58,6 +58,8 @@ type Config struct {
 	Pad                  *int64          `json:"pad"`
 	Center               *bool           `json:"center"`
 	LayoutEngine         *string         `json:"layoutEngine"`
+	Title                string          `json:"title,omitempty"`
+	Description          string          `json:"description,omitempty"`
 	ThemeOverrides       *ThemeOverrides `json:"themeOverrides,omitempty"`
 	DarkThemeOverrides   *ThemeOverrides `json:"darkThemeOverrides,omitempty"`
 	// Data is a data structure for holding user-defined data
@@ -92,6 +94,22 @@ func (c *Config) ResolveAnimateProgressColor(override string) string {
 		return override
 	}
 	return c.AnimateProgressColor
+}
+
+// ResolveTitle gives a nonempty render setting precedence over the source.
+func (c *Config) ResolveTitle(override string) string {
+	if override != "" || c == nil {
+		return override
+	}
+	return c.Title
+}
+
+// ResolveDescription gives a nonempty render setting precedence over the source.
+func (c *Config) ResolveDescription(override string) string {
+	if override != "" || c == nil {
+		return override
+	}
+	return c.Description
 }
 
 // ValidateAnimateProgressColor permits an unset override or a solid, opaque

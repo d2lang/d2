@@ -2585,6 +2585,16 @@ func compileConfig(ir *d2ir.Map) (*d2target.Config, error) {
 		config.LayoutEngine = go2.Pointer(f.Primary().Value.ScalarString())
 	}
 
+	f = configMap.GetField(d2ast.FlatUnquotedString("title"))
+	if f != nil && f.Primary() != nil {
+		config.Title = f.Primary().Value.ScalarString()
+	}
+
+	f = configMap.GetField(d2ast.FlatUnquotedString("description"))
+	if f != nil && f.Primary() != nil {
+		config.Description = f.Primary().Value.ScalarString()
+	}
+
 	f = configMap.GetField(d2ast.FlatUnquotedString("center"))
 	if f != nil {
 		val, _ := strconv.ParseBool(f.Primary().Value.ScalarString())

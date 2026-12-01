@@ -448,6 +448,8 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 		compileOpts.ThemeOverrides = input.Opts.ThemeOverrides
 		compileOpts.DarkThemeOverrides = input.Opts.DarkThemeOverrides
 		compileOpts.Scale = input.Opts.Scale
+		compileOpts.Title = input.Opts.Title
+		compileOpts.Description = input.Opts.Description
 	}
 
 	ctx := log.WithDefault(context.Background())
@@ -491,6 +493,8 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 			AnimateInterval:      cfg.ResolveAnimateInterval(input.Opts.AnimateInterval),
 			AnimateProgress:      cfg.AnimateProgress,
 			AnimateProgressColor: cfg.AnimateProgressColor,
+			Title:                cfg.Title,
+			Description:          cfg.Description,
 			Salt:                 input.Opts.Salt,
 			NoXMLTag:             input.Opts.NoXMLTag,
 			ASCII:                input.Opts.ASCII,
@@ -654,6 +658,8 @@ func render(input RenderRequest) ([]byte, error) {
 	renderOpts := &d2svg.RenderOpts{
 		AnimateProgress:      go2.Pointer(input.Diagram.Config.ResolveAnimateProgress(input.Opts.AnimateProgress, animateInterval > 0)),
 		AnimateProgressColor: input.Diagram.Config.ResolveAnimateProgressColor(input.Opts.AnimateProgressColor),
+		Title:                input.Diagram.Config.ResolveTitle(input.Opts.Title),
+		Description:          input.Diagram.Config.ResolveDescription(input.Opts.Description),
 		Scale:                scale,
 		Salt:                 input.Opts.Salt,
 		Sketch:               input.Opts.Sketch,
