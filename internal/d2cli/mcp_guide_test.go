@@ -61,7 +61,9 @@ func TestMCPGuideReferenceCompleteness(t *testing.T) {
 	}
 	scalarValues := map[string]string{
 		"layout-engine": "tala", "theme": "0", "dark-theme": "200", "sketch": "true",
-		"pad": "10", "center": "true", "scale": "1.2", "animate-interval": "100",
+		"pad": "10", "center": "true", "scale": "1.2",
+		"title": `"Order Flow"`, "description": `"Routes orders to Postgres."`,
+		"animate-interval": "100",
 		"animate-duration": "2", "animate-progress": "true", "animate-progress-color": "red",
 		"force-appendix": "true",
 	}

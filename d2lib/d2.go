@@ -78,9 +78,10 @@ type CompileOptions struct {
 	Layout *string
 
 	// ThemeID, DarkThemeID, Sketch, ThemeOverrides, DarkThemeOverrides, Pad,
-	// Scale, Center, AnimateProgress, and AnimateProgressColor override the
-	// corresponding vars.d2-config settings and are recorded on diagram.Config
-	// so downstream renderers (d2svg, d2raster, etc.) inherit them automatically.
+	// Scale, Center, Title, Description, AnimateProgress, and
+	// AnimateProgressColor override the corresponding vars.d2-config settings
+	// and are recorded on diagram.Config so downstream renderers (d2svg,
+	// d2raster, etc.) inherit them automatically.
 	ThemeID              *int64
 	DarkThemeID          *int64
 	Sketch               *bool
@@ -89,6 +90,8 @@ type CompileOptions struct {
 	Pad                  *int64
 	Scale                *float64
 	Center               *bool
+	Title                string
+	Description          string
 	AnimateProgress      *bool
 	AnimateProgressColor string
 
@@ -552,6 +555,8 @@ func applyCompileConfig(config *d2target.Config, compileOpts *CompileOptions) {
 	if compileOpts.Center != nil {
 		config.Center = compileOpts.Center
 	}
+	config.Title = config.ResolveTitle(compileOpts.Title)
+	config.Description = config.ResolveDescription(compileOpts.Description)
 	if compileOpts.ThemeOverrides != nil {
 		config.ThemeOverrides = compileOpts.ThemeOverrides
 	}

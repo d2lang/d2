@@ -19,6 +19,8 @@ func applyRenderOptsToCompile(compileOpts *d2lib.CompileOptions, renderOpts *d2s
 	compileOpts.Pad = renderOpts.Pad
 	compileOpts.Scale = renderOpts.Scale
 	compileOpts.Center = renderOpts.Center
+	compileOpts.Title = renderOpts.Title
+	compileOpts.Description = renderOpts.Description
 	compileOpts.AnimateProgress = renderOpts.AnimateProgress
 	compileOpts.AnimateProgressColor = renderOpts.AnimateProgressColor
 }
@@ -36,6 +38,8 @@ func syncRenderOptsFromConfig(renderOpts *d2svg.RenderOpts, cfg *d2target.Config
 		renderOpts.Pad = cfg.Pad
 		renderOpts.Scale = cfg.Scale
 		renderOpts.Center = cfg.Center
+		renderOpts.Title = cfg.Title
+		renderOpts.Description = cfg.Description
 		renderOpts.AnimateProgress = cfg.AnimateProgress
 		renderOpts.AnimateProgressColor = cfg.AnimateProgressColor
 	}

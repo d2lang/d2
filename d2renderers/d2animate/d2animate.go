@@ -176,6 +176,13 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 		canvasW, canvasH = artW, footer.Max.Y
 	}
 
+	a11yTitle := rootDiagram.Config.ResolveTitle(renderOpts.Title)
+	a11yDesc := rootDiagram.Config.ResolveDescription(renderOpts.Description)
+	if strings.TrimSpace(a11yDesc) == "" {
+		a11yDesc = rootDiagram.Description
+	}
+	a11yAttrs, a11yElements := svg.AccessibleMetadata(diagramHash, a11yTitle, a11yDesc)
+
 	if renderOpts.NoXMLTag == nil || !*renderOpts.NoXMLTag {
 		buf.WriteString(`<?xml version="1.0" encoding="utf-8"?>`)
 	}
@@ -183,6 +190,7 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 	if renderOpts.OmitVersion == nil || !*renderOpts.OmitVersion {
 		buf.WriteString(svg.RenderAttributes(svg.Attr("d2Version", version.Version)))
 	}
+	buf.WriteString(svg.RenderAttributes(a11yAttrs...))
 	align := "xMinYMin"
 	if renderOpts.Center != nil && *renderOpts.Center {
 		align = "xMidYMid"
@@ -197,6 +205,7 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 		}
 	}
 	fmt.Fprintf(buf, ` preserveAspectRatio="%s meet" viewBox="0 0 %d %d"%s>`, align, canvasW, canvasH, dimensions)
+	buf.WriteString(a11yElements)
 	frameSibling := ""
 	if showProgress && len(links) > 0 {
 		// The fragment precedes the artwork and footer so their clocks can use
