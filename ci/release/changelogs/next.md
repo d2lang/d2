@@ -1,12 +1,17 @@
 #### Features 🚀
 
 - **Fill pattern colors.** Set `style.fill-pattern.color` (or `style.fill-pattern: dots { color: white }`) to customize the color of `dots` and `lines` fill patterns. [#2639](https://github.com/d2lang/d2/issues/2639)
+- **HTTP server.** Run `d2 serve` to start an HTTP daemon responding to `/render/*` requests (such as `/render/svg`, `/render/png`, `/render/txt`, `/render/gif`, `/render/pdf`, and `/render/pptx`) without external dependencies. [#1907](https://github.com/d2lang/d2/issues/1907)
 - **Official D2 Agent Skill.** Added `skills/d2/` (`npx skills add d2lang/d2`) with on-demand pattern and animation references covering the validate-render-inspect workflow, layout engine selection, dark-mode safe styling, and motion linting.
 - **Accessible SVG metadata.** Set `vars.d2-config.title` and `vars.d2-config.description` (or `--title` / `--description`, `D2_TITLE` / `D2_DESCRIPTION`, and `RenderOpts.Title` / `RenderOpts.Description`) to emit `role="img"`, `aria-labelledby`, and diagram-scoped first-child `<title>` / `<desc>` elements on static and animated SVGs.
 
 #### Improvements 🧹
 
+- `package` shapes place `top-left` and `top-center` labels inside the top tab when they fit. [#1739](https://github.com/d2lang/d2/issues/1739)
+
 #### Bugfixes ⛑️
+
+- Fixed stroke and label colors that could come from the earlier of two unfiltered connection globs when the connection was declared after both. [#2485](https://github.com/d2lang/d2/issues/2485)
 
 #### Breaking Changes
 

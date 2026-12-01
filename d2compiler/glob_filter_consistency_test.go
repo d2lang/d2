@@ -28,6 +28,69 @@ func TestFilteredEdgeDeletion(t *testing.T) {
 	}
 }
 
+func TestEdgeGlobStyleOverrides(t *testing.T) {
+	t.Parallel()
+	const rules = `(* -> **)[*]: {
+  style: {stroke: "red"; font-color: "red"; opacity: 0.5}
+}
+(* -> **)[*]: {
+  style: {stroke: "blue"; font-color: "blue"}
+}
+`
+	const fontColorFirstRules = `(* -> **)[*]: {
+  style: {font-color: "red"; stroke: "red"; opacity: 0.5}
+}
+(* -> **)[*]: {
+  style: {font-color: "blue"; stroke: "blue"}
+}
+`
+	const edge = "a: From\nb: To\na -> b: Arrow\n"
+	const lateFilter = `(* -> **)[*]: {
+  &style.stroke: blue
+  style.font-color: red
+}
+(* -> **)[*]: {
+  style: {stroke: blue; font-color: blue}
+}
+a -> b: Arrow
+`
+	const lateInverseFilter = `(* -> **)[*]: {
+  !&style.opacity: 1
+  style.font-color: red
+}
+(* -> **)[*]: {
+  style: {opacity: 0.5; font-color: blue}
+}
+a -> b: Arrow
+`
+
+	for _, tc := range []struct {
+		name, src, stroke, fontColor, opacity string
+	}{
+		{"edge after rules", rules + edge, "blue", "blue", "0.5"},
+		{"font-color first", fontColorFirstRules + edge, "blue", "blue", "0.5"},
+		{"edge before rules", edge + rules, "blue", "blue", "0.5"},
+		{"block with a label", strings.Replace(rules, "[*]: {", "[*]: Arrow {", 1) + edge, "blue", "blue", "0.5"},
+		{"explicit edge style", rules + edge + "(a -> b)[0].style.font-color: green", "blue", "green", "0.5"},
+		{"late filter", lateFilter, "blue", "blue", ""},
+		{"late inverse filter", lateInverseFilter, "", "blue", "0.5"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, _, err := d2compiler.Compile("main.d2", strings.NewReader(tc.src), nil)
+			assert.Success(t, err)
+			assert.Equal(t, 1, len(g.Edges))
+			style := g.Edges[0].Style
+			assert.String(t, tc.fontColor, style.FontColor.Value)
+			if tc.stroke != "" {
+				assert.String(t, tc.stroke, style.Stroke.Value)
+			}
+			if tc.opacity != "" {
+				assert.String(t, tc.opacity, style.Opacity.Value)
+			}
+		})
+	}
+}
+
 func TestFilteredAssignmentsUseOriginalLabel(t *testing.T) {
 	t.Parallel()
 	const src = `a: original

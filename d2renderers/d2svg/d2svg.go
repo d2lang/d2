@@ -1826,7 +1826,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 			if labelPosition.IsOutside() {
 				box = s.GetBox()
 			} else {
-				box = s.GetInnerBox()
+				box = targetShape.InsideLabelBox(s, labelPosition)
 			}
 			latexTL := targetShape.LabelTopLeft(labelPosition, box)
 			gEl, err := latexLabel(targetShape.Label, latexTL, targetShape.GetFontColor(), inlineTheme)

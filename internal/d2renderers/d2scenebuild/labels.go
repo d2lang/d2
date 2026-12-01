@@ -12,6 +12,7 @@ import (
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/shape"
 )
 
 // buildConnectionMask creates one diagram-wide label mask. A label belonging
@@ -163,9 +164,13 @@ func borderLabelMaskBox(position label.Position, topLeft *geo.Point, labelWidth,
 	return box, true
 }
 
+func shapeInsideLabelBox(geometry shape.Shape, targetShape d2target.Shape, position label.Position) *geo.Box {
+	return targetShape.InsideLabelBox(geometry, position)
+}
+
 // shapeLabelBox is the box a shape label at position is placed against:
 // the outer box, grown by a 3D or multiple offset, for outside and border
-// labels, and the inner box otherwise.
+// labels, and the inside label box otherwise.
 func shapeLabelBox(targetShape d2target.Shape, position label.Position) *geo.Box {
 	return targetShape.LabelBox(position, targetShape.Geometry())
 }
