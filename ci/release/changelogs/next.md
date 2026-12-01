@@ -1,5 +1,6 @@
 #### Features 🚀
 
+- **HTTP server.** Run `d2 serve` to start an HTTP daemon responding to `/render/*` requests (such as `/render/svg`, `/render/png`, `/render/txt`, `/render/gif`, `/render/pdf`, and `/render/pptx`) without external dependencies. [#1907](https://github.com/d2lang/d2/issues/1907)
 - **Official D2 Agent Skill.** Added `skills/d2/` (`npx skills add d2lang/d2`) with on-demand pattern and animation references covering the validate-render-inspect workflow, layout engine selection, dark-mode safe styling, and motion linting.
 - **Accessible SVG metadata.** Set `vars.d2-config.title` and `vars.d2-config.description` (or `--title` / `--description`, `D2_TITLE` / `D2_DESCRIPTION`, and `RenderOpts.Title` / `RenderOpts.Description`) to emit `role="img"`, `aria-labelledby`, and diagram-scoped first-child `<title>` / `<desc>` elements on static and animated SVGs.
 
