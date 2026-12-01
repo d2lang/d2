@@ -79,7 +79,7 @@ func TestRepeatedLayoutKeepsAutomaticFontsAdjustable(t *testing.T) {
 				_, g, err := d2lib.Compile(ctx, src, &d2lib.CompileOptions{
 					Ruler: ruler, Layout: new("tala"),
 					LayoutResolver: func(string) (d2graph.LayoutGraph, error) { return layout, nil },
-				}, &d2svg.RenderOpts{})
+				})
 				if err != nil {
 					t.Fatal(err)
 				}

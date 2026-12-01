@@ -7,7 +7,7 @@ import (
 	"testing/fstest"
 
 	"github.com/d2lang/d2/d2target"
-	d2log "github.com/d2lang/d2/lib/log"
+	d2log "github.com/d2lang/d2/internal/log"
 )
 
 func TestWildcardEdgePropertyAcrossSpread(t *testing.T) {
@@ -31,7 +31,7 @@ func TestWildcardEdgePropertyAcrossSpread(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
-			d, _, err := Compile(d2log.WithDefault(context.Background()), vars+tc.source, dagreCompileOptions(&calls), nil)
+			d, _, err := Compile(d2log.WithDefault(context.Background()), vars+tc.source, dagreCompileOptions(&calls))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -52,7 +52,7 @@ func TestWildcardEdgePropertyAcrossSpread(t *testing.T) {
 }
 
 func TestAnimatedWildcardEdgePropertyAcrossImport(t *testing.T) {
-	const source = `vars: {d2-config: {animate-interval: 200ms; animate-duration: 160ms}}
+	const source = `vars: {d2-config: {animate-interval: 200ms; animate-duration: 64ms}}
 box: @links
 other: @links
 steps: {
@@ -62,7 +62,7 @@ steps: {
 	calls := 0
 	opts := dagreCompileOptions(&calls)
 	opts.FS = fstest.MapFS{"links.d2": {Data: []byte(`vars: {t: {a -> b: wire {style.opacity: 0.2}; a -> c: spare {style.opacity: 0.3}}}; ...${t}`)}}
-	d, _, err := Compile(d2log.WithDefault(context.Background()), source, opts, nil)
+	d, _, err := Compile(d2log.WithDefault(context.Background()), source, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestInheritedWildcardSpreadProperties(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
-			d, _, err := Compile(d2log.WithDefault(context.Background()), tc.source, dagreCompileOptions(&calls), nil)
+			d, _, err := Compile(d2log.WithDefault(context.Background()), tc.source, dagreCompileOptions(&calls))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -140,7 +140,7 @@ second.box.(a -> *)[*].style.opacity: 0.9`
 	calls := 0
 	opts := dagreCompileOptions(&calls)
 	opts.FS = fstest.MapFS{"library.d2": {Data: []byte(`box: {...${t}}; box.(a -> *)[*].style.opacity: 0.6`)}}
-	diagram, _, err := Compile(d2log.WithDefault(context.Background()), source, opts, nil)
+	diagram, _, err := Compile(d2log.WithDefault(context.Background()), source, opts)
 	if err != nil {
 		t.Fatal(err)
 	}

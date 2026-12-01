@@ -6,6 +6,7 @@ package d2ast
 // Compile would continue to maintain a separate set of errors and then we'd do a
 // merge & sort to get the final list of errors for user display.
 type Error struct {
+	Code    string `json:"code,omitempty"`
 	Range   Range  `json:"range"`
 	Message string `json:"errmsg"`
 }

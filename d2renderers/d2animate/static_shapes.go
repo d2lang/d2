@@ -9,7 +9,7 @@ import (
 
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/svg"
+	"github.com/d2lang/d2/internal/svg"
 )
 
 // The first drawable board may live below a folder. Its native shape IDs

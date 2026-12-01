@@ -339,3 +339,280 @@ func TestAnnotationPenIsOneColor(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAnnotationMarksEnclosePaintedExtrusions(t *testing.T) {
+	cases := []struct {
+		name      string
+		setup     func(*Shape)
+		wantBox   geo.Box
+		checkLoop []geo.Point // rendered ink points that closed marks must enclose
+	}{
+		{
+			name:    "3d rectangle",
+			setup:   func(s *Shape) { s.ThreeDee = true },
+			wantBox: geo.Box{TopLeft: geo.NewPoint(100, 185), Width: 175, Height: 85},
+			checkLoop: []geo.Point{
+				{X: 100, Y: 200},
+				{X: 115, Y: 185},
+				{X: 275, Y: 185},
+				{X: 275, Y: 255},
+				{X: 260, Y: 270},
+				{X: 100, Y: 270},
+			},
+		},
+		{
+			name:    "3d hexagon",
+			setup:   func(s *Shape) { s.Type = ShapeHexagon; s.ThreeDee = true },
+			wantBox: geo.Box{TopLeft: geo.NewPoint(100, 193), Width: 175, Height: 77},
+			checkLoop: []geo.Point{
+				{X: 140, Y: 200},
+				{X: 155, Y: 193},
+				{X: 235, Y: 193},
+				{X: 275, Y: 228},
+				{X: 235, Y: 263},
+				{X: 100, Y: 235},
+			},
+		},
+		{
+			name:    "multiple rectangle",
+			setup:   func(s *Shape) { s.Multiple = true },
+			wantBox: geo.Box{TopLeft: geo.NewPoint(100, 190), Width: 170, Height: 80},
+			checkLoop: []geo.Point{
+				{X: 100, Y: 200},
+				{X: 110, Y: 190},
+				{X: 270, Y: 190},
+				{X: 270, Y: 260},
+				{X: 260, Y: 270},
+				{X: 100, Y: 270},
+			},
+		},
+		{
+			name:    "multiple oval",
+			setup:   func(s *Shape) { s.Type = ShapeOval; s.Width = 120; s.Height = 80; s.Multiple = true },
+			wantBox: geo.Box{TopLeft: geo.NewPoint(100, 190), Width: 130, Height: 90},
+			checkLoop: []geo.Point{
+				{X: 170, Y: 190}, // top of back oval
+				{X: 230, Y: 230}, // right of back oval
+				{X: 160, Y: 280}, // bottom of front oval
+				{X: 100, Y: 240}, // left of front oval
+			},
+		},
+		{
+			name:    "c4-person",
+			setup:   func(s *Shape) { s.Type = ShapeC4Person; s.Width = 120; s.Height = 120 },
+			wantBox: geo.Box{TopLeft: geo.NewPoint(100, 200), Width: 120, Height: 120},
+			checkLoop: []geo.Point{
+				{X: 160, Y: 200}, // top of head
+				{X: 134, Y: 226}, // left of head
+				{X: 186, Y: 226}, // right of head
+				{X: 100, Y: 320}, // bottom-left of body
+				{X: 220, Y: 320}, // bottom-right of body
+			},
+		},
+		{
+			name:    "multiple c4-person",
+			setup:   func(s *Shape) { s.Type = ShapeC4Person; s.Width = 120; s.Height = 120; s.Multiple = true },
+			wantBox: geo.Box{TopLeft: geo.NewPoint(100, 190), Width: 130, Height: 130},
+			checkLoop: []geo.Point{
+				{X: 170, Y: 190}, // top of back head
+				{X: 230, Y: 310}, // bottom-right of back body
+				{X: 160, Y: 200}, // top of front head
+				{X: 100, Y: 320}, // bottom-left of front body
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			wantLeft := tc.wantBox.TopLeft.X
+			wantTop := tc.wantBox.TopLeft.Y
+			wantRight := wantLeft + tc.wantBox.Width
+			wantBottom := wantTop + tc.wantBox.Height
+
+			for _, markShape := range []string{AnnotationBox, AnnotationCircle, AnnotationCross, AnnotationLasso} {
+				t.Run(markShape, func(t *testing.T) {
+					s := annotatedShape("a", 100, 200, 160, 70, &Annotation{Shape: markShape})
+					tc.setup(&s)
+					if got := s.paintedBox(); got.TopLeft.X != wantLeft || got.TopLeft.Y != wantTop ||
+						got.Width != tc.wantBox.Width || got.Height != tc.wantBox.Height {
+						t.Fatalf("paintedBox = (%v,%v %vx%v), want (%v,%v %vx%v)",
+							got.TopLeft.X, got.TopLeft.Y, got.Width, got.Height,
+							wantLeft, wantTop, tc.wantBox.Width, tc.wantBox.Height)
+					}
+
+					d := &Diagram{Shapes: []Shape{s}}
+					m := markOf(t, d, "a")
+					x1, y1, x2, y2 := m.Bounds()
+					if x1 >= wantLeft || y1 >= wantTop || x2 <= wantRight || y2 <= wantBottom {
+						t.Fatalf("mark bounds (%v,%v)-(%v,%v) do not enclose painted extent (%v,%v)-(%v,%v)",
+							x1, y1, x2, y2, wantLeft, wantTop, wantRight, wantBottom)
+					}
+					if markShape != AnnotationCross {
+						loop := m.Strokes[0]
+						for _, p := range tc.checkLoop {
+							if !inLoop(loop, p.X, p.Y) {
+								t.Fatalf("%s loop cuts through rendered point %v", markShape, p)
+							}
+						}
+					}
+
+					tl, br := d.BoundingBox()
+					if float64(tl.X) > x1 || float64(tl.Y) > y1 || float64(br.X) < x2 || float64(br.Y) < y2 {
+						t.Fatalf("BoundingBox (%v)-(%v) clips mark bounds (%v,%v)-(%v,%v)", tl, br, x1, y1, x2, y2)
+					}
+				})
+			}
+
+			// Top and right braces stand clear of the extruded faces.
+			for _, side := range []string{"top-center", "center-right"} {
+				t.Run("brace-"+side, func(t *testing.T) {
+					s := annotatedShape("a", 100, 200, 160, 70, &Annotation{Shape: AnnotationBrace, Position: side, Label: "note", LabelWidth: 40, LabelHeight: 20})
+					tc.setup(&s)
+					d := &Diagram{Shapes: []Shape{s}}
+					m := markOf(t, d, "a")
+					x1, y1, x2, y2 := m.Bounds()
+					if side == "top-center" && y2 >= wantTop {
+						t.Fatalf("top brace bottom %v reaches into painted top %v", y2, wantTop)
+					}
+					if side == "center-right" && x1 <= wantRight {
+						t.Fatalf("right brace left %v reaches into painted right %v", x1, wantRight)
+					}
+					if overlapArea(m.LabelBox, &tc.wantBox) > 0 {
+						t.Fatalf("brace note %v overlaps painted shape %v", m.LabelBox, tc.wantBox)
+					}
+					tl, br := d.BoundingBox()
+					if float64(tl.X) > x1 || float64(tl.Y) > y1 || float64(br.X) < x2 || float64(br.Y) < y2 {
+						t.Fatalf("BoundingBox (%v)-(%v) clips brace (%v,%v)-(%v,%v)", tl, br, x1, y1, x2, y2)
+					}
+				})
+			}
+
+			// Arrows coming from top-right stop outside the extruded faces.
+			t.Run("arrow", func(t *testing.T) {
+				s := annotatedShape("a", 100, 200, 160, 70, &Annotation{Shape: AnnotationArrow, Label: "look", LabelWidth: 40, LabelHeight: 20})
+				tc.setup(&s)
+				d := &Diagram{Shapes: []Shape{s}}
+				m := markOf(t, d, "a")
+				shaft := m.Strokes[0]
+				tip := shaft[len(shaft)-1]
+				if tip.X >= wantLeft && tip.X <= wantRight && tip.Y >= wantTop && tip.Y <= wantBottom {
+					t.Fatalf("arrow tip %v landed inside painted shape (%v,%v)-(%v,%v)", tip, wantLeft, wantTop, wantRight, wantBottom)
+				}
+				near := nearestOnBox(&tc.wantBox, tip)
+				if d := math.Hypot(tip.X-near.X, tip.Y-near.Y); d < 2 || d > 10 {
+					t.Fatalf("arrow tip %v is %v from painted shape, want 2..10", tip, d)
+				}
+				if overlapArea(m.LabelBox, &tc.wantBox) > 0 {
+					t.Fatalf("arrow note %v overlaps painted shape", m.LabelBox)
+				}
+			})
+		})
+	}
+}
+
+func TestUnderlineAndHighlightOnExtrudedAndC4Shapes(t *testing.T) {
+	// Labeled 3D shape: underline and highlight still track the front-face
+	// label, while a highlight's note stays clear of the 3D extrusion.
+	s3d := labelled(annotatedShape("a", 100, 200, 160, 70, &Annotation{Shape: AnnotationUnderline}), "API", 30, 21)
+	s3d.ThreeDee = true
+	d := &Diagram{Shapes: []Shape{s3d}}
+	_, uy1, _, uy2 := markOf(t, d, "a").Bounds()
+	// Front-face label is vertically centered in [200, 270] -> [224.5, 245.5].
+	if uy1 < 245.5-2 || uy2 > 270 {
+		t.Fatalf("3D labeled underline y=[%v,%v] did not sit under front-face label", uy1, uy2)
+	}
+
+	s3d.Annotation = &Annotation{Shape: AnnotationHighlight, Label: "note", LabelWidth: 40, LabelHeight: 20}
+	d.Shapes[0] = s3d
+	hm := markOf(t, d, "a")
+	if from := hm.Strokes[0][0]; math.Abs(from.Y-235) > 3 {
+		t.Fatalf("3D highlight started at y=%v, want over front-face label at y=235", from.Y)
+	}
+	painted3D := geo.NewBox(geo.NewPoint(100, 185), 175, 85)
+	if overlapArea(hm.LabelBox, painted3D) > 0 {
+		t.Fatalf("3D highlight note %v overlaps 3D extrusion %v", hm.LabelBox, painted3D)
+	}
+
+	// Unlabeled 3D shape: underline sits under the bottom edge and spans the
+	// painted width.
+	unlabeled3D := annotatedShape("u", 100, 200, 160, 70, &Annotation{Shape: AnnotationUnderline})
+	unlabeled3D.ThreeDee = true
+	ux1, uy1, ux2, _ := markOf(t, &Diagram{Shapes: []Shape{unlabeled3D}}, "u").Bounds()
+	if uy1 <= 270 || ux1 > 100 || ux2 < 275 {
+		t.Fatalf("unlabeled 3D underline (%v,%v)-(%v) did not sit under full 3D footprint", ux1, uy1, ux2)
+	}
+
+	// Labeled c4-person: underline and highlight track the label inside the body.
+	c4 := labelled(annotatedShape("p", 100, 200, 120, 120, &Annotation{Shape: AnnotationUnderline}), "User", 40, 21)
+	c4.Type = ShapeC4Person
+	labelBox, ok := shapeLabelBox(&c4)
+	if !ok {
+		t.Fatal("c4-person had no resolved label box")
+	}
+	_, cy1, _, cy2 := markOf(t, &Diagram{Shapes: []Shape{c4}}, "p").Bounds()
+	labelBottom := labelBox.TopLeft.Y + labelBox.Height
+	if cy1 < labelBottom-2 || cy2 > 320 {
+		t.Fatalf("c4-person underline y=[%v,%v] did not sit under body label ending at %v", cy1, cy2, labelBottom)
+	}
+
+	c4.Annotation = &Annotation{Shape: AnnotationHighlight, Label: "note", LabelWidth: 40, LabelHeight: 20}
+	c4.Multiple = true
+	c4h := markOf(t, &Diagram{Shapes: []Shape{c4}}, "p")
+	labelMidY := labelBox.TopLeft.Y + labelBox.Height/2
+	if from := c4h.Strokes[0][0]; math.Abs(from.Y-labelMidY) > 3 {
+		t.Fatalf("c4-person highlight started at y=%v, want over body label at y=%v", from.Y, labelMidY)
+	}
+	if overlapArea(c4h.LabelBox, geo.NewBox(geo.NewPoint(100, 190), 130, 130)) > 0 {
+		t.Fatalf("multiple c4-person highlight note %v overlaps stacked shape", c4h.LabelBox)
+	}
+}
+
+func TestAnnotationsRespectExtrudedNeighborsAndPrecedence(t *testing.T) {
+	// A note on shape "a" avoids a neighbor's 3D extrusion even when its base
+	// rectangle sits clear of the candidate slot.
+	a := annotatedShape("a", 200, 200, 100, 60, &Annotation{Shape: AnnotationBox, Label: "note", LabelWidth: 60, LabelHeight: 20})
+	// Right of "a" is around x=316..376, y=220..240. Place a 3D neighbor whose
+	// base top is y=245 (below the note) so only its 15px 3D top face (y=230..245)
+	// collides with the center-right note slot.
+	neighbor := annotatedShape("b", 320, 245, 100, 60, nil)
+	neighbor.ThreeDee = true
+	m := markOf(t, &Diagram{Shapes: []Shape{a, neighbor}}, "a")
+	if overlapArea(m.LabelBox, neighbor.paintedBox()) > 0 {
+		t.Fatalf("note %v overlapped neighbor's 3D extrusion %v", m.LabelBox, neighbor.paintedBox())
+	}
+
+	// A lasso holds a 3D member's extruded corners and stays clear of a
+	// non-member multiple shape's back card.
+	lassoMember := annotatedShape("b", 500, 0, 100, 60, nil)
+	lassoMember.ThreeDee = true
+	poking := annotatedShape("poking", 240, 66, 100, 100, nil)
+	poking.Multiple = true
+	lassoDiag := &Diagram{Shapes: []Shape{
+		annotatedShape("a", 0, 0, 100, 60, &Annotation{Shape: AnnotationLasso, Members: []string{"b"}}),
+		lassoMember,
+		poking,
+	}}
+	loop := markOf(t, lassoDiag, "a").Strokes[0]
+	if !inLoop(loop, 615, -15) {
+		t.Fatal("lasso left out 3D member's top-right extruded corner")
+	}
+	if inLoop(loop, 350, 56) || inLoop(loop, 290, 58) {
+		t.Fatal("lasso cut through poking multiple shape's back card")
+	}
+
+	// Non-extruded shape types ignore Multiple for annotation boxes; 3D takes
+	// precedence over Multiple on rectangles; MotionOffset is preserved.
+	text := annotatedShape("t", 10, 20, 80, 24, nil)
+	text.Type, text.Multiple = ShapeText, true
+	if got := text.paintedBox(); got.TopLeft.X != 10 || got.TopLeft.Y != 20 || got.Width != 80 || got.Height != 24 {
+		t.Fatalf("text with Multiple got paintedBox %+v, want unchanged base box", got)
+	}
+
+	both := annotatedShape("both", 10, 20, 100, 60, nil)
+	both.ThreeDee, both.Multiple = true, true
+	both.MotionOffset = geo.NewPoint(0.25, -0.5)
+	if got := both.paintedBox(); got.TopLeft.X != 10.25 || got.TopLeft.Y != 4.5 || got.Width != 115 || got.Height != 75 {
+		t.Fatalf("3D+Multiple moving rect got paintedBox (%v,%v %vx%v), want (10.25,4.5 115x75)",
+			got.TopLeft.X, got.TopLeft.Y, got.Width, got.Height)
+	}
+}

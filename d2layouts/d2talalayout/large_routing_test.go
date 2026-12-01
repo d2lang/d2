@@ -14,9 +14,9 @@ import (
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/internal/testlog"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -87,12 +87,19 @@ func compileRoutingDiagram(t *testing.T, ctx context.Context, source string, see
 	if err != nil {
 		t.Fatal(err)
 	}
-	diagram, _, err := d2lib.Compile(ctx, source, &d2lib.CompileOptions{
+	compileOpts := &d2lib.CompileOptions{
 		Ruler:          ruler,
 		Layout:         new("tala"),
 		LayoutResolver: func(string) (d2graph.LayoutGraph, error) { return layout, nil },
 		RouterResolver: func(string) (d2graph.RouteEdges, error) { return d2talalayout.RouteEdges, nil },
-	}, renderOpts)
+	}
+	if renderOpts != nil {
+		compileOpts.ThemeID = renderOpts.ThemeID
+		compileOpts.Sketch = renderOpts.Sketch
+		compileOpts.Pad = renderOpts.Pad
+		compileOpts.Scale = renderOpts.Scale
+	}
+	diagram, _, err := d2lib.Compile(ctx, source, compileOpts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,11 +114,12 @@ func TestCompactCompoundRoutes(t *testing.T) {
 		want map[string]geo.Points
 	}{
 		{"shared-source", map[string]geo.Points{
-			"g2.n0 -> g4.n1": {{X: 184, Y: 645}, {X: 298, Y: 645}, {X: 298, Y: 1164}},
-			"g2.n0 -> g4.n2": {{X: 122, Y: 678}, {X: 122, Y: 1164}},
+			"g2.n0 -> g4.n1": {{X: 184, Y: 615}, {X: 298, Y: 615}, {X: 298, Y: 1114}},
+			"g2.n0 -> g4.n2": {{X: 122, Y: 648}, {X: 122, Y: 1114}},
 		}},
 		{"shared-target", map[string]geo.Points{
-			"g0.n1 -> g1.n2": {{X: 902, Y: 126}, {X: 902, Y: 231}, {X: 422, Y: 231}, {X: 422, Y: 336}},
+			// Separate this arrowhead from g0.n0’s arrival at x=422 while retaining the two-bend corridor.
+			"g0.n1 -> g1.n2": {{X: 902, Y: 126}, {X: 902, Y: 231}, {X: 454, Y: 231}, {X: 454, Y: 336}},
 			"g0.n0 -> g1.n2": {{X: 705, Y: 93}, {X: 422, Y: 93}, {X: 422, Y: 336}},
 		}},
 	} {

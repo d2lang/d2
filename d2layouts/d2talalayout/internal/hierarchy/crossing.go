@@ -3,8 +3,8 @@ package hierarchy
 import (
 	"math"
 
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/xsort"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 )
@@ -37,16 +37,35 @@ func initializeRanks(byLevel map[int][]*placementNode) {
 }
 
 // minimizes crossings iteratively. After minimization, recomputes the nodes ranks
-func minimizeHierarchyCrossings(byLevel map[int][]*placementNode) {
+func minimizeHierarchyCrossings(byLevel map[int][]*placementNode, reverseSweep bool) {
 	widestLevel := 0
 	for _, nodes := range byLevel {
 		widestLevel = max(widestLevel, len(nodes))
 	}
+	// A full sweep depends only on the ordered ranks. Once every member
+	// (including children and long-edge dummies) ends at its previous rank,
+	// another deterministic sweep will repeat exactly the same swaps.
+	var members []*placementNode
+	for level := 0; level < len(byLevel) && widestLevel > 1; level++ {
+		iterAllDescendants(byLevel[level], func(n *placementNode) { members = append(members, n) })
+	}
+	previous := make([]int, len(members))
 	var scratch crossingScratch
-	iterCount := widestLevel
-	for n := 0; n < iterCount; n++ {
-		for level := 0; level < len(byLevel); level++ {
-			minimizeCrossings(byLevel[level], byLevel, level > 0, &scratch)
+	for n := 0; n < widestLevel; n++ {
+		for i := 0; i < len(byLevel); i++ {
+			level, fromAbove := i, i > 0
+			if reverseSweep {
+				level, fromAbove = len(byLevel)-1-i, i == 0
+			}
+			minimizeCrossings(byLevel[level], byLevel, fromAbove, &scratch)
+		}
+		stable := n > 0
+		for i, node := range members {
+			stable = stable && previous[i] == node.rank
+			previous[i] = node.rank
+		}
+		if stable {
+			break
 		}
 	}
 }
@@ -122,20 +141,7 @@ func bestIndexBySwappingNeighbors(levelNodes []*placementNode, nodeIndex int, by
 
 // adjacentLevelNodes can be either the nodes above or below, depending on the optimization direction
 func (scratch *crossingScratch) crossLevelSegments(nodes []*placementNode, aboves, belows bool) []layoutgraph.CrossingSegment {
-	segmentCount := 0
-	iterAllDescendants(nodes, func(pn *placementNode) {
-		if aboves {
-			segmentCount += len(pn.aboves)
-		}
-		if belows {
-			segmentCount += len(pn.belows)
-		}
-	})
-	if cap(scratch.segments) < segmentCount {
-		scratch.segments = make([]layoutgraph.CrossingSegment, 0, segmentCount)
-	} else {
-		scratch.segments = scratch.segments[:0]
-	}
+	scratch.segments = scratch.segments[:0]
 	iterAllDescendants(nodes, func(pn *placementNode) {
 		if aboves {
 			for connected := range pn.aboves {
@@ -285,23 +291,18 @@ func sortLevelNodesByAdacencyPosition(nodes []*placementNode, useConnectionsAbov
 	})
 }
 
-/*
-Computes the nodes rank (index) from left to right as if they were sorted by TopLeft.X.
-Ranking is performed by Depth First Search (DFS) adding nodes in reverse order.
-By adding the nodes on the right first, they get stacked first and popped only after the nodes more on the left, yielding the desired
-effect of processing the nodes on the left before the ones on the right
-*/
+// Number a level from left to right, visiting each container before its children.
 func computeLevelRanks(nodes []*placementNode) {
-	stack := make([]*placementNode, len(nodes))
-	for i := 0; i < len(nodes); i++ {
-		stack[i] = nodes[len(nodes)-i-1]
-	}
-	for rank := 0; len(stack) > 0; rank++ {
-		current := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		current.rank = rank
-		for i := len(current.children) - 1; i > -1; i-- {
-			stack = append(stack, current.children[i])
+	assignLevelRanks(nodes, 0)
+}
+
+func assignLevelRanks(nodes []*placementNode, rank int) int {
+	for _, n := range nodes {
+		n.rank = rank
+		rank++
+		if len(n.children) != 0 {
+			rank = assignLevelRanks(n.children, rank)
 		}
 	}
+	return rank
 }

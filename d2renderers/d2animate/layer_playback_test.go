@@ -3,6 +3,8 @@ package d2animate
 import (
 	"bytes"
 	"math"
+	"regexp"
+	"strconv"
 	"testing"
 
 	"github.com/d2lang/d2/d2renderers/d2svg"
@@ -40,8 +42,12 @@ func TestLayerZoomPlayback(t *testing.T) {
 			if !bytes.Contains(out, []byte(`href="#d2-layer-link-`)) {
 				t.Fatal("missing manual link during timed playback")
 			}
-			if tc.duration == 0 && bytes.Contains(out, []byte("@keyframes d2-click-")) {
-				t.Fatal("zero-duration navigation emitted unused camera keyframes")
+			if tc.duration == 0 {
+				for _, forbidden := range []string{"@keyframes d2-click-", "@keyframes d2-hold-", "@keyframes d2-hide-", "<filter"} {
+					if bytes.Contains(out, []byte(forbidden)) {
+						t.Fatalf("zero-duration navigation emitted unused %q", forbidden)
+					}
+				}
 			}
 			if got := bytes.Contains(out, []byte("@media (prefers-reduced-motion:no-preference){@keyframes d2Transition-")); got != tc.transition {
 				t.Errorf("linked layers have camera keyframes = %v", got)
@@ -108,6 +114,64 @@ func TestLayerStepTimelines(t *testing.T) {
 	}
 }
 
+// Check the emitted CSS on the 60 Hz display clock. Starting a board a
+// fraction of a display tick late used to drop and repeat poses.
+func TestSVGTweenPosesOnGlobalAndLayerClocks(t *testing.T) {
+	root, child, step := d2target.NewDiagram(), d2target.NewDiagram(), d2target.NewDiagram()
+	root.Layers, child.Steps = []*d2target.Diagram{child}, []*d2target.Diagram{step}
+	child.Name = "detail"
+	root.Shapes = []d2target.Shape{{ID: "portal", Link: "root.layers.detail", Width: 10, Height: 10}}
+	step.TweenDurationMS = 1000
+	for range 60 {
+		step.TweenFrames = append(step.TweenFrames, d2target.NewDiagram())
+	}
+	frames, err := Timeline(root, 1017)
+	if err != nil {
+		t.Fatal(err)
+	}
+	artwork := make([][]byte, len(frames))
+	for i := range artwork {
+		artwork[i] = []byte(`<g viewBox="0 0 10 10"/>`)
+	}
+	artwork[0] = []byte(`<g viewBox="0 0 10 10"><a href="root.layers.detail" xlink:href="root.layers.detail"><g class="cG9ydGFs"><rect/></g></a></g>`)
+	svg, err := WrapTimeline(root, nil, frames, artwork, d2svg.RenderOpts{}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, clock := range []struct {
+		name             string
+		startMS, totalMS int
+	}{
+		{"d2Transition", 2034, 3051}, {"d2LayerStep", 1017, 2034},
+	} {
+		rule := regexp.MustCompile(`@keyframes ` + clock.name + `-d2-[0-9]+-([0-9]+)\{0%\{[^}]+\}([0-9.]+)%\{opacity:1[^}]*\}([0-9.]+)%,100%`)
+		seen := 0
+		for _, m := range rule.FindAllStringSubmatch(string(svg), -1) {
+			index, _ := strconv.Atoi(m[1])
+			if !frames[index].TweenSample {
+				continue
+			}
+			start, _ := strconv.ParseFloat(m[2], 64)
+			end, _ := strconv.ParseFloat(m[3], 64)
+			// Two exact boards precede these sixty tween poses.
+			tick := (clock.startMS*60+999)/1000 + index - 2
+			elapsed := 100 * (float64(tick) * 1000 / 60) / float64(clock.totalMS)
+			if !(start <= elapsed && elapsed < end) {
+				t.Fatalf("%s tick %d at %f%%: pose %d is only visible from %f%% to %f%%", clock.name, tick, elapsed, index-2, start, end)
+			}
+			// A display tick exactly at the tween boundary must also reveal it.
+			aligned := 100 * (float64(clock.startMS) + float64(index-2)*1000/60) / float64(clock.totalMS)
+			if !(start <= aligned && aligned < end) {
+				t.Fatalf("%s pose %d switches after its display tick at %.12f%%", clock.name, index-2, aligned)
+			}
+			seen++
+		}
+		if seen != 60 {
+			t.Fatalf("%s: found %d tween rules, want 60", clock.name, seen)
+		}
+	}
+}
+
 func TestLayerZoomPlaybackGuards(t *testing.T) {
 	root, child, sample := d2target.NewDiagram(), d2target.NewDiagram(), d2target.NewDiagram()
 	child.Name = "child"
@@ -145,7 +209,7 @@ func TestLayerZoomPlaybackGuards(t *testing.T) {
 	}
 }
 
-func TestTransitUsesExistingFramesAndOneWindow(t *testing.T) {
+func TestTransitHoldsExistingWaypointFrames(t *testing.T) {
 	portal := func(id, link string) d2target.Shape {
 		return d2target.Shape{ID: id, Link: link, Width: 20, Height: 20}
 	}
@@ -174,12 +238,64 @@ func TestTransitUsesExistingFramesAndOneWindow(t *testing.T) {
 			t.Fatal("branch movement duplicated artwork or extended the tour")
 		}
 		if duration == 300 {
-			// Three equal hops occupy 2700..3000ms of the original 4s loop.
-			for _, midpoint := range []string{"70%", "72.5%"} {
-				if !bytes.Contains(out, []byte(midpoint+"{transform:matrix(1,0,0,1,0,0);opacity:1")) {
-					t.Fatalf("missing full intermediate artwork at %s", midpoint)
+			// Three 100 ms legs and two 250 ms holds occupy 2200..3000 ms.
+			for _, boundary := range []string{"57.5%", "63.75%", "66.25%", "72.5%"} {
+				if !bytes.Contains(out, []byte(boundary+"{transform:matrix(1,0,0,1,0,0);opacity:1")) {
+					t.Errorf("missing full intermediate artwork at the hold boundary %s", boundary)
 				}
 			}
+		}
+	}
+	root.Connections = iconTestBoard(10).Connections
+	short, err := SVGTimeline(root, nil, 300, 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if schedule := short[0].Picture().Connections[0].IconSchedule; schedule == nil || schedule.FilmMS != 1700 {
+		t.Fatalf("the SVG icon clock must include the extended slot, got %+v", schedule)
+	}
+	out, err := WrapTimeline(root, nil, short, svgs, d2svg.RenderOpts{}, 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(out, []byte("1700ms steps(1,end) infinite")) {
+		t.Fatal("the three-leg transition must extend its 300 ms slot to 800 ms")
+	}
+}
+
+func TestContinuousLayerPullbackSVG(t *testing.T) {
+	root, worker, inbox := d2target.NewDiagram(), d2target.NewDiagram(), d2target.NewDiagram()
+	worker.Name, inbox.Name = "worker", "inbox"
+	root.Layers, worker.Layers = []*d2target.Diagram{worker}, []*d2target.Diagram{inbox}
+	root.Root.Fill, worker.Root.Fill = "#efe4d5", "#d1e0ca"
+	root.Shapes = []d2target.Shape{{ID: "a", Width: 80, Height: 60, Link: "root.layers.worker"}}
+	worker.Shapes = []d2target.Shape{{ID: "b", Width: 48, Height: 30, Link: "root.layers.worker.layers.inbox"}}
+	inbox.Shapes = []d2target.Shape{{ID: "back", Width: 52, Height: 26, Link: "root"}}
+	frames, err := Timeline(root, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svgs := [][]byte{
+		[]byte(`<g><a href="root.layers.worker" xlink:href="root.layers.worker"><g class="YQ=="><rect/></g></a></g>`),
+		[]byte(`<g><a href="root.layers.worker.layers.inbox" xlink:href="root.layers.worker.layers.inbox"><g class="Yg=="><rect/></g></a></g>`),
+		[]byte(`<g><a href="root" xlink:href="root"><g class="YmFjaw=="><rect/></g></a></g>`),
+	}
+	progress := true
+	out, err := WrapTimeline(root, nil, frames, svgs, d2svg.RenderOpts{AnimateProgress: &progress}, 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"3000ms steps(1,end) infinite",
+		"90.833333333%{transform:matrix(1,0,0,1,0,0);opacity:0.55;filter:blur(1.2px);animation-timing-function:linear",
+		"50%{transform:matrix(1,0,0,1,0,0);opacity:0.55;filter:blur(1.2px);animation-timing-function:linear",
+		"33.333333333%{opacity:1;transform:none;pointer-events:inherit;--d2-link-visibility:initial;filter:none}",
+		"var(--d2-click-time,550ms)",
+		"--d2-click-time:0s;--d2-step-play:paused",
+		"[class^=d2-matte-]{filter:none!important}",
+	} {
+		if !bytes.Contains(out, []byte(want)) {
+			t.Errorf("continuous pullback is missing %s", want)
 		}
 	}
 }

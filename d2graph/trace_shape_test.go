@@ -199,8 +199,8 @@ func legacyTraceToShape(edge *Edge, points []*geo.Point, startIndex, endIndex in
 func TestTraceToShapeMatchesLegacy(t *testing.T) {
 	t.Parallel()
 	shapes := []string{"", "rectangle", "Rectangle", "square", "page", "parallelogram", "document", "cylinder",
-		"queue", "package", "step", "callout", "stored_data", "person", "c4-person", "diamond", "oval", "circle",
-		"hexagon", "cloud", "text", "code", "class", "sql_table", "image", "CLOUD", "Oval", "nope"}
+		"queue", "package", "step", "callout", "stored-data", "person", "c4-person", "diamond", "oval", "circle",
+		"hexagon", "cloud", "text", "code", "class", "sql-table", "image", "CLOUD", "Oval", "nope"}
 	positions := []string{"", "OUTSIDE_TOP_LEFT", "OUTSIDE_TOP_CENTER", "OUTSIDE_TOP_RIGHT", "OUTSIDE_LEFT_TOP",
 		"OUTSIDE_LEFT_MIDDLE", "OUTSIDE_LEFT_BOTTOM", "OUTSIDE_RIGHT_TOP", "OUTSIDE_RIGHT_MIDDLE",
 		"OUTSIDE_RIGHT_BOTTOM", "OUTSIDE_BOTTOM_LEFT", "OUTSIDE_BOTTOM_CENTER", "OUTSIDE_BOTTOM_RIGHT",

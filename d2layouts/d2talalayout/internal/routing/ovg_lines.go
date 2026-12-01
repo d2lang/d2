@@ -5,7 +5,7 @@ import (
 	"math"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/typedpool"
-	"github.com/d2lang/d2/lib/xsort"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 // ovgLineGroups lists connectNodes' lines in the order it connects them: the

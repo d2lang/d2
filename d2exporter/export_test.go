@@ -16,13 +16,13 @@ import (
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts"
 	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/internal/testlog"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -89,10 +89,10 @@ y: {shape: square}
 			name: "sequence_group_position",
 
 			dsl: `hey {
-  shape: sequence_diagram
+  shape: sequence-diagram
 	a
 	b
-  group: {
+  group: {shape: edge-group
     a -> b
   }
 }
@@ -308,7 +308,7 @@ func TestHashID(t *testing.T) {
 	aString := `
 vars: {
   d2-config: {
-    theme-id: 3
+    theme: 3
   }
 }
 a -> b
@@ -317,7 +317,7 @@ a -> b
 	bString := `
 vars: {
   d2-config: {
-    theme-id: 4
+    theme: 4
   }
 }
 a -> b
@@ -349,6 +349,6 @@ func compile(ctx context.Context, d2 string) (*d2target.Diagram, error) {
 		LayoutResolver: layoutResolver,
 		Layout:         go2.Pointer("dagre"),
 	}
-	d, _, e := d2lib.Compile(ctx, d2, opts, nil)
+	d, _, e := d2lib.Compile(ctx, d2, opts)
 	return d, e
 }

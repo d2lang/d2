@@ -10,10 +10,15 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 
-	"github.com/d2lang/d2/d2renderers/d2scene"
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/textmeasure"
 )
 
 func TestConnectionGradientCoordinates(t *testing.T) {
@@ -180,5 +185,68 @@ func TestFractionalStrokesUseDistinctArrowheads(t *testing.T) {
 		if gotWidth, gotHeight := marker.AttrOr("markerWidth", ""), marker.AttrOr("markerHeight", ""); gotWidth != fmt.Sprint(wantWidth) || gotHeight != fmt.Sprint(wantHeight) {
 			t.Errorf("%v px stroke marker is %s x %s, want %v x %v", width, gotWidth, gotHeight, wantWidth, wantHeight)
 		}
+	}
+}
+
+func TestGradientDefinitionsForLegendAndSequenceLabel(t *testing.T) {
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range []string{
+		`a: A {width: 300; height: 100; style.fill: "linear-gradient(45deg, red, blue)"}
+vars.d2-legend: {k: Key {style.fill: "linear-gradient(45deg, red, blue)"}}`,
+		`shape: sequence-diagram
+a
+b
+g: Group {style.fill: "linear-gradient(45deg, red, blue)"; a -> b: message}`,
+	} {
+		d, _, err := d2lib.Compile(log.WithTB(t.Context(), t), src, &d2lib.CompileOptions{
+			Ruler: ruler, LayoutResolver: func(string) (d2graph.LayoutGraph, error) { return d2dagrelayout.DefaultLayout, nil },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := d2svg.Render(d, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertUniqueResolvableLocalIRIs(t, out)
+	}
+}
+
+func TestPlainConnectionLabelFillAngleUsesPaddedRectangle(t *testing.T) {
+	c := *d2target.BaseConnection()
+	c.ID, c.Label, c.LabelPosition = "edge", "i", "INSIDE_MIDDLE_CENTER"
+	c.Route = []*geo.Point{{X: 0, Y: 0}, {X: 100, Y: 100}}
+	c.LabelWidth, c.LabelHeight, c.FontSize = 4, 21, 16
+	c.Fill = "linear-gradient(45deg, red, blue)"
+	d := d2target.NewDiagram()
+	d.Connections = []d2target.Connection{c}
+	out, err := d2svg.Render(d, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rect := doc.Find("rect[width='12'][height='27']")
+	ref := localIRIRegexp.FindStringSubmatch(rect.AttrOr("fill", ""))
+	if len(ref) < 2 {
+		t.Fatalf("padded caption has no gradient: %s", out)
+	}
+	g := doc.Find("#" + ref[1])
+	percentage := func(key string) float64 {
+		v, err := strconv.ParseFloat(strings.TrimSuffix(g.AttrOr(key, ""), "%"), 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	dx := (percentage("x2") - percentage("x1")) / 12
+	dy := (percentage("y2") - percentage("y1")) / 27
+	if math.Abs(dx+dy) > .001 {
+		t.Fatalf("45 degree gradient derivative = (%v, %v)", dx, dy)
 	}
 }

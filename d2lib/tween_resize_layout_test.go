@@ -194,3 +194,105 @@ steps.collapse.vars.depth: 90`
 		}
 	}
 }
+
+func TestResizeTweenSkipsInterstitialFullLayouts(t *testing.T) {
+	const source = `vars: {
+  d2-config: {animate-interval: 1500ms; animate-duration: 500ms}
+  wide: 120
+}
+direction: right
+a: "Worker" {width: ${wide}}
+b: "Store"
+a -> b: "write"
+steps.expand.vars.wide: 360`
+
+	layoutCalls := 0
+	adjusted := 0
+	engine := "TALA"
+	board, _, err := Compile(t.Context(), source, &CompileOptions{
+		Ruler:  layoutReuseTestRuler,
+		Layout: &engine,
+		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
+			return func(ctx context.Context, g *d2graph.Graph) error {
+				layoutCalls++
+				return d2talalayout.DefaultLayout(ctx, g)
+			}, nil
+		},
+		LayoutContinuations: map[string]d2graph.LayoutContinuation{"tala": d2talalayout.ContinueBoard},
+		LayoutTweens: map[string]d2graph.LayoutTween{"tala": func(ctx context.Context, start, end *d2graph.Graph) (bool, error) {
+			ok, err := d2talalayout.TweenResize(ctx, start, end)
+			if ok {
+				adjusted++
+			}
+			return ok, err
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if adjusted != 1 {
+		t.Fatalf("expected 1 TweenResize transition, got %d", adjusted)
+	}
+	if got := len(board.Steps[0].TweenFrames); got != d2target.TweenFrameCount(500) {
+		t.Fatalf("got %d tween frames, want %d", got, d2target.TweenFrameCount(500))
+	}
+	// Only the 2 held boards (root and step) should run full TALA layout;
+	// all 30 interstitial tween frames are laid out directly by TweenResize.
+	if layoutCalls != 2 {
+		t.Fatalf("full layout called %d times, want 2 (held boards only)", layoutCalls)
+	}
+	if err := d2target.ValidateRenderTarget(board); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestResizeTweenWorksOnScenarios(t *testing.T) {
+	const source = `vars: {
+  d2-config: {animate-interval: 1500ms; animate-duration: 300ms}
+  wide: 120
+}
+direction: right
+a: "Worker" {width: ${wide}}
+b: "Store"
+a -> b: "write"
+scenarios.expanded.vars.wide: 360`
+
+	layoutCalls := 0
+	adjusted := 0
+	engine := "TALA"
+	board, _, err := Compile(t.Context(), source, &CompileOptions{
+		Ruler:  layoutReuseTestRuler,
+		Layout: &engine,
+		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
+			return func(ctx context.Context, g *d2graph.Graph) error {
+				layoutCalls++
+				return d2talalayout.DefaultLayout(ctx, g)
+			}, nil
+		},
+		LayoutContinuations: map[string]d2graph.LayoutContinuation{"tala": d2talalayout.ContinueBoard},
+		LayoutTweens: map[string]d2graph.LayoutTween{"tala": func(ctx context.Context, start, end *d2graph.Graph) (bool, error) {
+			ok, err := d2talalayout.TweenResize(ctx, start, end)
+			if ok {
+				adjusted++
+			}
+			return ok, err
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if adjusted != 1 {
+		t.Fatalf("expected scenario TweenResize to run once, got %d", adjusted)
+	}
+	if layoutCalls != 2 {
+		t.Fatalf("scenario full layout called %d times, want 2", layoutCalls)
+	}
+	ordinary, _ := compileContinuity(t, source, d2talalayout.ContinueBoard)
+	if !reflect.DeepEqual(board.Scenarios[0].Shapes, ordinary.Scenarios[0].Shapes) ||
+		!reflect.DeepEqual(board.Scenarios[0].Connections, ordinary.Scenarios[0].Connections) {
+		t.Fatal("scenario TweenResize altered held scenario layout")
+	}
+	if err := d2target.ValidateRenderTarget(board); err != nil {
+		t.Fatal(err)
+	}
+}

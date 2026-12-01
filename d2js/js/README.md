@@ -33,8 +33,7 @@ pnpm add @d2lang/d2
 bun add @d2lang/d2
 ```
 
-`@terrastruct/d2` remains available as a compatibility package for stable releases
-during the namespace transition. New installations should use `@d2lang/d2`.
+`@terrastruct/d2` is deprecated and has moved to `@d2lang/d2`.
 
 ### Command line
 
@@ -171,6 +170,29 @@ are unavailable. Syntax errors reject the promise.
 const formatted = await d2.format('client->server'); // "client -> server\n"
 ```
 
+### `validate(input: string | ValidationRequest, options?: ValidationOptions): Promise<ValidationReport>`
+
+Checks D2 source and its imports without running layout. Source errors and warnings
+resolve to the same report format as `d2 validate --json`. Warnings leave `valid`
+true. A malformed request, such as a missing entry in the virtual filesystem,
+rejects the promise. Positions are one-based, with columns measured in UTF-16
+code units to match JavaScript strings.
+
+```javascript
+const report = await d2.validate({
+  fs: { "main.d2": "api: @shared", "shared.d2": "label: API" },
+  inputPath: "main.d2",
+});
+for (const { file, line, column, severity, code, message } of report.diagnostics) {
+  console.log(file, line, column, severity, code, message);
+}
+```
+
+Pass `{ warn: ["unmatched-glob", "overwritten-style"] }` to enable the two
+optional checks, or choose either one. Pass `layout` to select the engine
+for layout-specific warnings. For file-map input, `input.options` takes
+precedence over the second argument.
+
 ### `renderSVG(input: string | CompileRequest, options?: CompileOptions): Promise<string>`
 
 Compiles D2 source and returns an SVG string in one worker call. It accepts the
@@ -209,7 +231,7 @@ resources are released. Calling `dispose()` more than once is safe.
 All [RenderOptions](#renderoptions) properties in addition to:
 
 - `layout`: Layout engine to use (`'dagre' | 'elk' | 'tala'`) [default: `'dagre'`]
-- `animateDuration`: Transition duration in milliseconds (0–600000, default 0). During playback, entering a linked layer zooms through its shape on the enclosing board. Returning to that board zooms out. A move between linked branches zooms out to their nearest common ancestor and into the destination within the same transition duration. Readers can also follow the links directly in a standalone SVG. Numeric properties, solid colors, compatible gradients, variables, and grid layouts animate between steps. Underlines and Markdown strikethroughs draw or retract when the same text gains or loses its decoration across boards. Set this in `compile()` or `renderSVG()` to override `vars.d2-config.animate-duration`. A shorter transition uses the rest of the board interval to hold its final value. A longer transition extends the board.
+- `animateDuration`: Transition duration in milliseconds (0–600000, default 0). During playback, entering a linked layer zooms through its shape on the enclosing board. Returning to that board zooms out. A move between linked branches zooms out to their nearest common ancestor and into the destination within the same transition duration. Readers can also follow the links directly in a standalone SVG. Numeric properties, solid colors, compatible gradients, variables, and grid layouts animate across steps and scenarios. Each scenario inherits its parent. Its incoming tween starts at the parent or the previous sibling scenario when that board immediately precedes it in playback. Underlines and Markdown strikethroughs draw or retract when the same text gains or loses its decoration across boards. Set this in `compile()` or `renderSVG()` to override `vars.d2-config.animate-duration`. A shorter transition uses the rest of the board interval to hold its final value. A longer transition extends the board.
 - `fontRegular` A byte array containing .ttf file to use for the regular font. If none provided, Source Sans Pro Regular is used.
 - `fontItalic` A byte array containing .ttf file to use for the italic font. If none provided, Source Sans Pro Italic is used.
 - `fontBold` A byte array containing .ttf file to use for the bold font. If none provided, Source Sans Pro Bold is used.
@@ -226,8 +248,8 @@ All [RenderOptions](#renderoptions) properties in addition to:
 - `forceAppendix`: Adds a numbered SVG appendix for tooltips and links (default `false`). An explicit option overrides `vars.d2-config.force-appendix`, including `false`.
 - `target`: Target board/s to render. If target ends with '*', it will be rendered with all of its scenarios, steps, and layers. Otherwise, only the target board will be rendered. E.g. `target: 'layers.x.*'` to render layer 'x' with all of its children. Pass '*' to render all scenarios, steps, and layers. By default, only the root board is rendered. Multi-board SVG requires a positive animation interval.
 - `animateInterval`: Minimum milliseconds per board in a multiboard SVG. A positive interval loops through all exported boards, including linked layers. Defaults to the diagram’s `vars.d2-config.animate-interval` setting. An explicit option overrides the source setting, including `0` to disable animation.
-- `animateProgress`: Show a thin elapsed-time line at the bottom of an animated SVG. A positive `animateInterval` or source `animate-interval` shows the line by default. Set `animateProgress: false` or `vars.d2-config.animate-progress: false` to hide it. The render option takes precedence.
-- `animateProgressColor`: Color of an enabled progress line, such as `"orange"` or `"#e53"`. A nonempty option overrides `vars.d2-config.animate-progress-color` for both light and dark themes. The default uses the current theme’s B1 color.
+- `animateProgress`: Show elapsed time on a faint track at the bottom of an animated SVG. Gaps mark board changes. A positive `animateInterval` or source `animate-interval` shows the track by default. Set `animateProgress: false` or `vars.d2-config.animate-progress: false` to hide it. The render option takes precedence.
+- `animateProgressColor`: Fill color for the elapsed part of the track, such as `"orange"` or `"#e53"`. A nonempty option overrides `vars.d2-config.animate-progress-color` for both light and dark themes. By default, D2 inverts the background color. If the inverse has less than 3:1 contrast, D2 uses whichever of black or white has higher contrast. The unplayed track uses the automatic color at 24% opacity.
 - `salt`: Add a salt value to ensure the output uses unique IDs. This is useful when generating multiple identical diagrams to be included in the same HTML doc, so that duplicate IDs do not cause invalid HTML. The salt value is a string that will be appended to IDs in the output.
 - `noXMLTag`: Omit XML tag `(<?xml ...?>)` from output SVG files. Useful when generating SVGs for direct HTML embedding.
 

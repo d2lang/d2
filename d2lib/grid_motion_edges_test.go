@@ -8,8 +8,8 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/log"
 )
 
 func gridEdgeTestShape(id string, x, y int) d2target.Shape {
@@ -38,10 +38,12 @@ func TestGridMotionAttachedRouting(t *testing.T) {
 	m := newGridMotionEdges(before, after, nil, nil, map[string]bool{"a": true, "b": true})
 	a.Pos = d2target.Point{X: 100, Y: -60}
 	b.Pos = d2target.Point{X: 100, Y: 60}
+	a.MotionOffset = geo.NewPoint(.375, -.25)
+	b.MotionOffset = geo.NewPoint(.375, .25)
 	// The arc sends the two cells around different sides. The connection
 	// follows their vertical separation instead of collapsing at the center.
 	edges := m.sample(after.Connections, []d2target.Shape{a, b}, 0.5, 1, 1, nil)
-	if len(edges) != 1 || !edges[0].Route[0].Equals(geo.NewPoint(120, -20)) || !edges[0].Route[1].Equals(geo.NewPoint(120, 60)) {
+	if len(edges) != 1 || !edges[0].Route[0].Equals(geo.NewPoint(120.375, -20.25)) || !edges[0].Route[1].Equals(geo.NewPoint(120.375, 60.25)) {
 		t.Fatalf("sampled route = %+v", edges)
 	}
 	if err := d2target.ValidateRenderTarget(&d2target.Diagram{Shapes: []d2target.Shape{a, b}, Connections: edges}); err != nil {
@@ -58,18 +60,19 @@ func TestGridMotionAttachedRouting(t *testing.T) {
 
 func TestGridMotionKeepsCenteredSQLPorts(t *testing.T) {
 	board, graph := compileGridMotionTest(t, `grid-rows: 1
-a: {shape: sql_table; id: int; value: int}
-b: {shape: sql_table; fk: int; value: int}
+a: {shape: sql-table; id: int; value: int}
+b: {shape: sql-table; fk: int; value: int}
 a.id -> b.fk`)
 	edges := newGridMotionEdges(board, board, graph, graph, map[string]bool{"b": true})
 	shapes := slices.Clone(board.Shapes)
 	shapes[1].Pos.Y += 80
+	shapes[1].MotionOffset = geo.NewPoint(-.125, .375)
 	actual := edges.sample(board.Connections, shapes, .5, 1, 1, nil)
 	if len(actual) != 1 {
 		t.Fatalf("moving cell lost its row edge")
 	}
 	original, sampled := board.Connections[0].Route, actual[0].Route
-	want := geo.NewPoint(original[1].X, original[1].Y+80)
+	want := geo.NewPoint(original[1].X-.125, original[1].Y+80.375)
 	if !sampled[0].Equals(original[0]) || !sampled[1].Equals(want) {
 		t.Fatalf("row ports moved off their table rows: %v", sampled)
 	}
@@ -103,16 +106,16 @@ func TestGridMotionSQLRowSwitchesFaces(t *testing.T) {
 			link := tc.link
 			peer := "shape: circle; width: 120; height: 120"
 			if link == "a.id -> b.id" {
-				peer = "shape: sql_table; id: int; name: string"
+				peer = "shape: sql-table; id: int; name: string"
 			}
 			source := `vars: {d2-config: {animate-interval: 1s; animate-duration: 600ms}}
 grid-rows: 1
-a: {shape: sql_table; id: int; name: string; value: text}
+a: {shape: sql-table; id: int; name: string; value: text}
 b: {` + peer + `}
 ` + link + `
 steps: {swap: {
  a: null
- a: {shape: sql_table; id: int; name: string; value: text}
+ a: {shape: sql-table; id: int; name: string; value: text}
  ` + link + `
 }}`
 			opts := dagreCompileOptions(new(int))
@@ -121,7 +124,7 @@ steps: {swap: {
 				opts.LayoutResolver = func(string) (d2graph.LayoutGraph, error) { return d2talalayout.DefaultLayout, nil }
 				opts.RouterResolver = func(string) (d2graph.RouteEdges, error) { return d2talalayout.RouteEdges, nil }
 			}
-			board, _, err := Compile(log.WithDefault(t.Context()), source, opts, nil)
+			board, _, err := Compile(log.WithDefault(t.Context()), source, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -188,16 +191,16 @@ func TestGridMotionSQLAcrossSeparatedRows(t *testing.T) {
 			const source = `vars: {d2-config: {animate-interval: 1s; animate-duration: 600ms}}
 grid-rows: 2
 grid-columns: 2
-a: {shape: sql_table; id: int; name: text}
+a: {shape: sql-table; id: int; name: text}
 x
 y
-b: {shape: sql_table; key: int; other: text}
+b: {shape: sql-table; key: int; other: text}
 b.key -> a.name
 steps: {swap: {
   a: null; x: null; y: null; b: null
   x
-  a: {shape: sql_table; id: int; name: text}
-  b: {shape: sql_table; key: int; other: text}
+  a: {shape: sql-table; id: int; name: text}
+  b: {shape: sql-table; key: int; other: text}
   y
   b.key -> a.name
 }}`
@@ -207,7 +210,7 @@ steps: {swap: {
 				opts.LayoutResolver = func(string) (d2graph.LayoutGraph, error) { return d2talalayout.DefaultLayout, nil }
 				opts.RouterResolver = func(string) (d2graph.RouteEdges, error) { return d2talalayout.RouteEdges, nil }
 			}
-			board, _, err := Compile(log.WithDefault(t.Context()), source, opts, nil)
+			board, _, err := Compile(log.WithDefault(t.Context()), source, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -295,12 +298,12 @@ func TestGridSequenceLifelinesFollowActors(t *testing.T) {
 	board, _ := compileGridMotionTest(t, `
 vars: {d2-config: {animate-interval: 1s; animate-duration: 900ms}}
 grid-columns: 2
-read: {shape: sequence_diagram; client -> server: request; server -> client: reply}
-write: {shape: sequence_diagram; client -> server: append; server -> client: ack}
+read: {shape: sequence-diagram; client -> server: request; server -> client: reply}
+write: {shape: sequence-diagram; client -> server: append; server -> client: ack}
 steps: {
- swap: {read: null; read: {shape: sequence_diagram; client -> server: request; server -> client: reply}}
+ swap: {read: null; read: {shape: sequence-diagram; client -> server: request; server -> client: reply}}
  remove: {read: null}
- restore: {read: {shape: sequence_diagram; client -> server: request; server -> client: reply}}
+ restore: {read: {shape: sequence-diagram; client -> server: request; server -> client: reply}}
 }
 `)
 	// Both panels use the same actor names and synthetic destination IDs.

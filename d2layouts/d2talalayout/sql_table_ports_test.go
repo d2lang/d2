@@ -97,7 +97,7 @@ func TestSQLRowBindingsSurviveRouting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const table = "table: {shape: sql_table; id: int; ref: int; status: text}\n"
+	const table = "table: {shape: sql-table; id: int; ref: int; status: text}\n"
 	for _, tc := range []struct {
 		name, links string
 		// Row indices in authored endpoint order. -1 denotes a table-level or plain end.
@@ -162,7 +162,7 @@ func TestSQLRowBindingsSurviveRouting(t *testing.T) {
 }
 
 func TestPartialSQLLoopReroutingRespectsFrozenLanes(t *testing.T) {
-	const source = "table: {shape: sql_table; id: int; ref: int; status: text}\ntable.ref -> table.id: long label\ntable.status -> table.id"
+	const source = "table: {shape: sql-table; id: int; ref: int; status: text}\ntable.ref -> table.id: long label\ntable.status -> table.id"
 	ruler, err := textmeasure.NewRuler()
 	if err != nil {
 		t.Fatal(err)

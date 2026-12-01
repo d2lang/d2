@@ -209,7 +209,7 @@ https://github.com/go-text/typesetting-utils
 Version v0.0.0-20260223113751-2d88ac90dae3
 
 D2's scene-building tests embed gzip-compressed copies of two fonts from this
-pinned test corpus in `d2renderers/d2scenebuild/font_script_fallback_test.go`:
+pinned test corpus in `internal/d2renderers/d2scenebuild/font_script_fallback_test.go`:
 
   Unicode text-rendering-tests TestGVAROne.ttf
   Decoded SHA-256: 1846ff7d7d481e9bd6895123f55f73cb952b315e5c5be231ca6983af17e99d1c
@@ -982,7 +982,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 Chroma syntax-color palettes
 https://github.com/alecthomas/chroma
 
-The GitHub and Catppuccin Mocha palettes in d2renderers/internal/codestyle
+The GitHub and Catppuccin Mocha palettes in internal/d2renderers/codestyle
 are copied from Chroma's styles package.
 
 Copyright (C) 2017 Alec Thomas

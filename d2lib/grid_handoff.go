@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/animation"
 	"github.com/d2lang/d2/lib/label"
 )
 
@@ -97,7 +98,7 @@ func detectGridHandoffs(old, next map[string]*gridNode) *gridHandoffs {
 }
 
 func sameSlot(a, b *d2target.Shape) bool {
-	return a.Pos == b.Pos && a.Width == b.Width && a.Height == b.Height
+	return a.RenderedPosition() == b.RenderedPosition() && a.Width == b.Width && a.Height == b.Height
 }
 
 func handoffCompatible(from, to *d2target.Shape) bool {
@@ -133,11 +134,11 @@ func handoffPrefix(a, b *d2target.Shape) int {
 	return i
 }
 
-func (h *gridHandoffs) apply(shapes []d2target.Shape, elapsedMS, durationMS int) []d2target.Shape {
+func (h *gridHandoffs) apply(shapes []d2target.Shape, elapsedMS float64, durationMS int) []d2target.Shape {
 	if h == nil {
 		return shapes
 	}
-	t := gridEase(gridPhase(float64(elapsedMS), 0, float64(min(gridHandoffMS, durationMS))))
+	t := gridPhase(elapsedMS, 0, float64(min(gridHandoffMS, durationMS)))
 	result := make([]d2target.Shape, 0, len(shapes)+3*len(h.pairs))
 	seen := make(map[*gridHandoff]bool, len(h.pairs))
 	for _, s := range shapes {
@@ -180,13 +181,14 @@ func (p *gridHandoff) sample(shapes []d2target.Shape, t float64) []d2target.Shap
 	// The suffixes pass one another vertically. Keep the travel within the
 	// authored slot, including the glyphs' ascenders and descenders.
 	travel := max(0, min(float64(shell.LabelHeight), float64(shell.Height-shell.LabelHeight)/2))
-	out := 1 - gridEase(gridPhase(t, .18, .70))
-	in := gridEase(gridPhase(t, .30, .82))
+	position := animation.EaseInOut(t)
+	out := 1 - animation.EaseInOut(gridPhase(t, .18, .70))
+	in := animation.EaseInOut(gridPhase(t, .30, .82))
 	if out > 0 {
-		shapes = append(shapes, handoffText(p.from, p.textIDs[1], p.prefix, len(p.from.Label), -travel*t, out))
+		shapes = append(shapes, handoffText(p.from, p.textIDs[1], p.prefix, len(p.from.Label), -travel*position, out))
 	}
 	if in > 0 {
-		shapes = append(shapes, handoffText(p.to, p.textIDs[2], p.prefix, len(p.to.Label), travel*(1-t), in))
+		shapes = append(shapes, handoffText(p.to, p.textIDs[2], p.prefix, len(p.to.Label), travel*(1-position), in))
 	}
 	return shapes
 }
@@ -225,11 +227,11 @@ func (h *gridHandoffs) edgeShapes(shapes []d2target.Shape) []d2target.Shape {
 
 // Keep each exported route attached to the painted slot. Both native renderers
 // use the endpoint shape's stroke width when trimming the arrowhead.
-func (h *gridHandoffs) bindEdges(edges []d2target.Connection, elapsedMS, durationMS int) []d2target.Connection {
+func (h *gridHandoffs) bindEdges(edges []d2target.Connection, elapsedMS float64, durationMS int) []d2target.Connection {
 	if h == nil || len(edges) == 0 {
 		return edges
 	}
-	before := elapsedMS < (min(gridHandoffMS, durationMS)+1)/2
+	before := gridPhase(elapsedMS, 0, float64(min(gridHandoffMS, durationMS))) < .5
 	rebind := func(id string) string {
 		if p := h.byID[id]; p != nil {
 			if before {

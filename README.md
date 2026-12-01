@@ -18,72 +18,13 @@
 <img src="./docs/assets/playground_button.png" alt="D2 Playground button" width="200" />
 </a>
 
-https://user-images.githubusercontent.com/3120367/206125010-bd1fea8e-248a-43e7-8f85-0bbfca0c6e2a.mp4
-
 </div>
 
 <p align="center">
-    <img width="400px" src="./docs/assets/example.svg" alt="D2 render example" />
+    <img width="760px" src="./docs/assets/example.gif" alt="D2 feature showcase: Normal, Sketch, Animated, Terminal, Dark Mode, and ASCII" />
 </p>
 
-<details>
-<summary>Source code</summary>
-
-```d2
-vars: {
-  d2-config: {
-    layout-engine: elk
-    theme-id: Terminal
-  }
-}
-network: {
-  cell tower: {
-    satellites: {
-      shape: stored_data
-      style.multiple: true
-    }
-
-    transmitter
-
-    satellites -> transmitter: send
-    satellites -> transmitter: send
-    satellites -> transmitter: send
-  }
-
-  online portal: {
-    ui: {shape: hexagon}
-  }
-
-  data processor: {
-    storage: {
-      shape: cylinder
-      style.multiple: true
-    }
-  }
-
-  cell tower.transmitter -> data processor.storage: phone logs
-}
-
-user: {
-  shape: person
-  width: 130
-}
-
-user -> network.cell tower: make call
-user -> network.online portal.ui: access {
-  style.stroke-dash: 3
-}
-
-api server -> network.online portal.ui: display
-api server -> logs: persist
-logs: {shape: page; style.multiple: true}
-
-network.data processor -> api server
-```
-
-</details>
-
-[Open in Playground](https://play.d2lang.com/?script=rVLLTsQwDLznKyJxbrWwtyLxFdyR1Zg2ahpHibvLCvXfcdqGfSHthVv8yIxn7APE1OhvpbV5qVryn7ZbQ60dnGjiCn1nPTYa3bCkn_Q7xtF6cJp7HFG3ZHCpLGFlTaP3u51kZjUrj3ykOKyYLTr5REeMhSMBS84yppKRXA9B-BJTRPNhgKEU-OSwHifHNjjp4DitxLNa-SP4NFpmjOoGXVdvl2VBR2_-sWeZgLwTp3SgyOCKnsnKa5PU4xd05OfyIWvTIVKLKdHZExEOHd4Z0p4E3oi2h25s8Ge764uZs4Rr4vqXMfQkAhx1SVanplQWtU0QMCbyEh-t4b7Rz_td6cuo267ryzWPMMiFgHN3XVdu1dkmaPM8K-EiLnGkASsDScj2mQqCFcvj4RGUsSnI_d70Z2GrCptYrVHZTRADXv80VWgL0bVvGfJMoH4A) · [Browse more examples](https://d2lang.com/examples/overview/)
+[Open in Playground](https://play.d2lang.com/?script=bVHBTsMwDL33K_wDmyaOPSDBhACJQ2GTOKKsMZ23NOkSh6mq-u84accQ4hLZzy_287MmjzWTsyV4avZcxIA-lLA2hJYDDGGvOiyhE9TZseiM4k_n28RwUUM15zAUAPpvMwDUjfx-kBceFeNZ9QLWqt4L-oaaAqxT8jOn7g1ZjX4UmupIxjiPcFc9S36KGFOzL1EG9_EqLhfSj7Pzxyz_fQqEwb3BZRsNU2eEyn5i6l0JlQvceNy8vmT1AHO7cDILVjuDGSRdQoykYaidDewVWRY_PLXK94sj9mOmHdzu43-q2IPU2At1nF2Bxe3FiJvVqg2_4Ly4d5FxciFheccUzDteK2mV2rUtcTFO50vo5VDL6QJP2221Kb4B) · [Browse more examples](https://d2lang.com/examples/overview/)
 
 ## Trusted by
 
@@ -122,12 +63,16 @@ d2 hello.d2
 
 With [uv](https://docs.astral.sh/uv/), run the native CLI directly with `uvx d2lang hello.d2`.
 
+Run `d2 validate hello.d2` to check a diagram for errors and warnings. Add
+`--max-warnings 0` to fail a CI check on warnings, or `--json` to read the diagnostics programmatically.
+
 For a live preview in your browser, run `d2 --watch hello.d2` and edit the file.
 
 ## D2 as a library
 
 You can render diagrams from Go with `d2lib` or from JavaScript and TypeScript with
-`@d2lang/d2`.
+`@d2lang/d2`. To check source without rendering, call `d2compiler.Validate(path, reader, opts)`
+in Go or `await d2.validate(source)` in JavaScript. Both return a report with source ranges and rule codes.
 
 [Go examples](./docs/examples/lib) · [D2.js usage guide](./d2js/js/README.md#usage)
 
@@ -144,15 +89,40 @@ one, please see [./d2renderers/d2fonts](./d2renderers/d2fonts).
 
 ## Export file types
 
-D2 renders SVG, PNG, GIF, MP4, PDF, PowerPoint (`.pptx`), and text diagrams (`.txt`) without a browser.
+D2 renders SVG, PNG, GIF, MP4, WebM, PDF, PowerPoint (`.pptx`), and text diagrams (`.txt`) without a browser.
 For example, `d2 hello.d2 hello.txt` draws the diagram with Unicode characters.
 Use `--ascii-mode=standard` for plain ASCII. [Export guide](https://d2lang.com/tour/exports/)
 
-For animated SVG, GIF, and MP4, set `animate-interval` and `animate-duration` in
+For animated SVG, GIF, MP4, and WebM, set `animate-interval` and `animate-duration` in
 `vars.d2-config`. With TALA, newly appended SQL rows can drop into place
 while existing rows and connections stay anchored. Appending a sequence message can
 extend the activation bar and draw the arrow from sender to recipient.
 [Animated TALA example](./docs/examples/tala-step-motion/dispatch.gif) · [D2 source](./docs/examples/tala-step-motion/dispatch.d2)
+
+Animated SVG can reuse a shape, its label, and its artwork across steps and scenarios. When
+their geometry stays compatible, the browser interpolates movement and supported
+paint changes at display refresh. TALA preserves fractional positions between
+authored pins. MP4 and WebM sample motion at 60 fps. For changes that need
+separate pictures, D2 targets 60 samples per second, up to 288 per transition.
+GIF fits tween samples to its centisecond clock, using delays of at least
+20 ms wherever the authored timing allows.
+
+Scenarios let you compare independent failures on the same architecture. In this
+example, the Orders API writes each order and its outbox event in one PostgreSQL
+transaction. During a one-minute Kafka outage, all 120 orders are accepted and
+their events wait in the outbox. During a PostgreSQL primary outage, all 120
+requests receive HTTP 503, while the fulfillment worker processes the 30 events
+already waiting in Kafka.
+[Animated order-processing architecture](./docs/examples/order-outbox-failures.gif) · [D2 source](./docs/examples/order-outbox-failures.d2)
+
+Nodes moving between pinned positions, shapes changing size, and grid cells
+shifting into place use cubic ease-in-out. Adding a grid column moves the
+neighboring cells aside while the new cells grow and fade into view. Removing
+a column reverses the gesture. Individual nodes can also grow in or shrink
+away when the surrounding diagram stays in place. Fading a node or connection
+to or from zero opacity also eases. Numeric labels and continuous flows along
+connections keep their own timing.
+[Compare linear and eased CI matrix transitions](./docs/examples/ci-matrix-easing.gif) · [D2 source](https://github.com/d2lang/d2-docs/blob/9e24c10ab32e079fcbb35ecb8ddf79d2bb1476d2/static/bespoke-d2/animate-grid-ci.d2)
 
 A positive `animate-interval` cycles through all exported boards, including
 linked layers. Link a shape with `gateway.link: layers.gateway` and set
@@ -165,15 +135,26 @@ cuts to the destination. Clicking a board link in a standalone SVG pauses the
 tour for manual navigation.
 [Order fulfillment example](./docs/examples/order-fulfillment/order-fulfillment.svg) · [D2 source](./docs/examples/order-fulfillment/order-fulfillment.d2)
 
+With reduced motion enabled, the SVG holds an authored board and keeps links
+available for manual navigation. Bundled SVG icons switch to a still image.
+PNG and GIF use the icon’s base artwork, including static CSS paint. A directly
+hidden element with an immediate SMIL `set`, or a frozen `animate`, can use its
+explicit visible opacity, display or visibility endpoint. For paths drawn by
+dash offsets, motion paths and event-driven effects, give the base artwork a
+visible pose to use in static exports. An entirely hidden visibility animation
+produces a raster diagnostic asking for a visible base. Unbundled external
+assets follow the host page and the asset’s own media queries.
+
 Give a connection a stream of icons with `icon.style.animated`. For example,
 `gateway -> canary: {icon.style.animated: 0.5/s}` sends one dot every two
 seconds. Higher rates put more dots on the wire at the same travel speed,
 up to 64 icons in flight for a steady stream. On a wire that takes one second
 to cross, rates above `64/s` display as `64/s`.
 Set the rate to `0/s` in a later step to let the last dots arrive, or use
-`true` for one continuously looping icon. Supply an image with `icon` to send
-your own artwork. Labels beside a connection leave room for the icon as it
-passes. [Checkout rollout](./docs/examples/connection-icons/checkout-rollout.d2) · [Transactional outbox](./docs/examples/connection-icons/transactional-outbox.d2) · [Replica maintenance](./docs/examples/connection-icons/replica-maintenance.d2)
+`true` for one continuously looping icon. Set `icon.shape` to `circle` (the
+default), `square`, `triangle`, or `diamond`. Each takes the connection's stroke
+color. Supply an image with `icon` to send your own artwork. Labels beside a
+connection leave room for the icon as it passes. [Checkout rollout](./docs/examples/connection-icons/checkout-rollout.d2) · [Transactional outbox](./docs/examples/connection-icons/transactional-outbox.d2) · [Replica maintenance](./docs/examples/connection-icons/replica-maintenance.d2)
 
 To loop one icon with a fixed trip time, give the duration in whole
 milliseconds. The icon departs again as soon as it arrives. Each trip keeps
@@ -194,14 +175,16 @@ every four seconds. An explicit loop must last at least the time between
 departures on each active stream. For a diagram with steps, this requirement
 applies to the full loop across the exported boards.
 
-To share a tour as an H.264 video, run `d2 tour.d2 tour.mp4`. The CLI plays
-the selected boards once. It samples motion at 30 fps and records holds using
-timestamps. MP4 export requires FFmpeg 5.1 or newer with the `libx264` encoder
-on your PATH.
+To export a VP9 WebM, run `d2 tour.d2 tour.webm`. For H.264 MP4, run
+`d2 tour.d2 tour.mp4`. Both play the selected boards once, sample motion at
+60 fps, and store still poses with timestamps. Install FFmpeg 5.1 or newer
+on your PATH with the encoder for your format (`libvpx-vp9` for WebM or
+`libx264` for MP4).
 
 ```sh
 d2 --video-size=1920x1080 --video-quality=medium tour.d2 tour.mp4
-d2 --video-duration=10s flow.d2 flow.mp4
+d2 --video-duration=10s flow.d2 flow.webm
+d2 --stdout-format=webm tour.d2 - > tour.webm
 ```
 
 `--video-size` fits and centers the diagram in an exact pixel canvas, including
@@ -210,17 +193,24 @@ the requested resolution. By default, the canvas follows the diagram dimensions
 and `--scale`. The quality options are `low`, `medium`, `high` (default), and
 `best`. Lower settings produce smaller files. Use `--video-duration` to record
 a continuously animated board or to trim or repeat a tour. Durations round up
-to the next 1/30 second.
+to the next 1/60 second.
 
 A positive `animate-interval` shows a progress line along the bottom of an
-animated SVG, GIF, or MP4. Hide it with `vars.d2-config.animate-progress: false`
-or `--animate-progress=false`. GIF and MP4 exports that use their built-in
+animated SVG, GIF, MP4, or WebM. Hide it with `vars.d2-config.animate-progress: false`
+or `--animate-progress=false`. GIF and video exports that use their built-in
 interval show the line only if you pass `--animate-progress` or set
 `animate-progress: true` in the config.
 
-The line fills from left to right over the playback time, including holds, and
-stays fixed during camera moves. It uses the theme's B1 color (the usual solid
-stroke). To color the bar independently, set
+The full track is visible from the first frame. Gaps mark board changes, and
+the line fills from left to right over the playback time, including holds.
+It stays fixed during camera moves.
+The line height is 1% of the shorter canvas dimension,
+rounded to the nearest pixel and limited to 2–6 pixels, or one pixel on a single-row canvas.
+The export leaves at least 8 pixels between the diagram's existing padding and the line.
+MP4 and WebM exports with `--video-size` fit both within the requested dimensions.
+The line inverts the RGB color of its background. If the inverse has less than
+3:1 contrast, D2 uses whichever of black or white has higher contrast. The unplayed
+track shows that color at 24% opacity. To choose your own fill color, set
 `vars.d2-config.animate-progress-color: "#E35B42"` or pass
 `--animate-progress-color salmon`.
 Enabling it can increase raster export time and file size during long holds.

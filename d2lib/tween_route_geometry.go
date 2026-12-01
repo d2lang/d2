@@ -19,9 +19,58 @@ func transportTweenRoute(from, to tweenRouteSample) []*geo.Point {
 		a.src.Type != now.src.Type || a.dst.Type != now.dst.Type || !validTweenRoute(f) {
 		return nil
 	}
-	if sameTweenOutline(a.src, now.src) && sameTweenOutline(a.dst, now.dst) {
+	sameOutline := sameTweenOutline(a.src, now.src) && sameTweenOutline(a.dst, now.dst)
+	// Exported intermediate routes linearly blend endpoint MotionOffsets across
+	// vertices, which introduces a subpixel shear when endpoints move unevenly.
+	// Undo that shear on the template before identifying orthogonal rails so
+	// transporting a native detour never amplifies subpixel shear into slanted legs.
+	raw, rawNodes, unsheared := unoffsetTweenRoute(f, a)
+	if !unsheared && sameOutline {
 		return f
 	}
+	r := transportTweenRouteCore(from.edge, raw, rawNodes, now)
+	if r == nil && sameOutline {
+		return f
+	}
+	return r
+}
+
+func unoffsetTweenRoute(f []*geo.Point, a tweenRouteShapePair) ([]*geo.Point, tweenRouteShapePair, bool) {
+	var srcOff, dstOff geo.Point
+	if a.src.MotionOffset != nil {
+		srcOff = *a.src.MotionOffset
+	}
+	if a.dst.MotionOffset != nil {
+		dstOff = *a.dst.MotionOffset
+	}
+	if srcOff == dstOff || len(f) < 2 {
+		return f, a, false
+	}
+	raw := make([]*geo.Point, len(f))
+	denom := float64(len(f) - 1)
+	for i, p := range f {
+		t := float64(i) / denom
+		raw[i] = geo.NewPoint(
+			p.X-(srcOff.X+(dstOff.X-srcOff.X)*t),
+			p.Y-(srcOff.Y+(dstOff.Y-srcOff.Y)*t),
+		)
+	}
+	// Snap floating-point subtraction noise on recovered orthogonal rails so
+	// exact equality checks in tweenShiftRails treat each rail as one unit.
+	for i := 1; i < len(raw); i++ {
+		if math.Abs(raw[i].X-raw[i-1].X) <= 1e-6 {
+			raw[i].X = raw[i-1].X
+		}
+		if math.Abs(raw[i].Y-raw[i-1].Y) <= 1e-6 {
+			raw[i].Y = raw[i-1].Y
+		}
+	}
+	src0, dst0 := *a.src, *a.dst
+	src0.MotionOffset, dst0.MotionOffset = nil, nil
+	return raw, tweenRouteShapePair{&src0, &dst0}, true
+}
+
+func transportTweenRouteCore(edge *d2target.Connection, f []*geo.Point, a, now tweenRouteShapePair) []*geo.Point {
 	fractions := tweenBendFractions(f)
 	if fractions == nil {
 		return nil
@@ -34,9 +83,10 @@ func transportTweenRoute(from, to tweenRouteSample) []*geo.Point {
 		if sameTweenOutline(old, current) {
 			return point.Copy()
 		}
-		x := (point.X - float64(old.Pos.X)) * float64(current.Width) / float64(old.Width)
-		y := (point.Y - float64(old.Pos.Y)) * float64(current.Height) / float64(old.Height)
-		return tweenOutlinePort(current, geo.NewPoint(float64(current.Pos.X)+x, float64(current.Pos.Y)+y))
+		oldPos, curPos := old.RenderedPosition(), current.RenderedPosition()
+		x := (point.X - oldPos.X) * float64(current.Width) / float64(old.Width)
+		y := (point.Y - oldPos.Y) * float64(current.Height) / float64(old.Height)
+		return tweenOutlinePort(current, geo.NewPoint(curPos.X+x, curPos.Y+y))
 	}
 	last := len(f) - 1
 	start, end := port(a.src, now.src, f[0]), port(a.dst, now.dst, f[last])
@@ -49,7 +99,7 @@ func transportTweenRoute(from, to tweenRouteSample) []*geo.Point {
 				return nil
 			}
 		} else {
-			layout := gridEdgeLayout{edge: from.edge, src: a.src, dst: a.dst, srcRow: -1, dstRow: -1}
+			layout := gridEdgeLayout{edge: edge, src: a.src, dst: a.dst, srcRow: -1, dstRow: -1}
 			if layout.hasStraightPorts() {
 				s, d := straightGridPorts(now.src, now.dst, -1, -1)
 				if s == nil {
@@ -97,7 +147,8 @@ func tweenFlatFaceAlong(start, old, next *geo.Point, target *d2target.Shape) *ge
 	if target.Type != "" && target.Type != d2target.ShapeRectangle && target.Type != d2target.ShapeSquare {
 		return nil
 	}
-	x, y := float64(target.Pos.X), float64(target.Pos.Y)
+	pos := target.RenderedPosition()
+	x, y := pos.X, pos.Y
 	w, h := float64(target.Width), float64(target.Height)
 	if old.X == next.X {
 		margin := min(float64(target.BorderRadius), w/2)
@@ -142,13 +193,14 @@ func alignTweenPorts(from, now tweenRouteShapePair, a, b *geo.Point, vertical bo
 		if s.Type != "" && s.Type != d2target.ShapeRectangle && s.Type != d2target.ShapeSquare {
 			return 0, 0, false
 		}
-		base, size, face, depth, n := s.Pos.X, s.Width, s.Pos.Y, s.Height, port.Y
+		pos := s.RenderedPosition()
+		base, size, face, depth, n := pos.X, float64(s.Width), pos.Y, float64(s.Height), port.Y
 		if !vertical {
-			base, size, face, depth, n = s.Pos.Y, s.Height, s.Pos.X, s.Width, port.X
+			base, size, face, depth, n = pos.Y, float64(s.Height), pos.X, float64(s.Width), port.X
 		}
-		r := min(float64(s.BorderRadius), float64(size)/2)
-		onFace := math.Abs(n-float64(face)) < 1e-7 || math.Abs(n-float64(face+depth)) < 1e-7
-		return float64(base) + r, float64(base+size) - r, onFace
+		r := min(float64(s.BorderRadius), size/2)
+		onFace := math.Abs(n-face) < 1e-7 || math.Abs(n-(face+depth)) < 1e-7
+		return base + r, base + size - r, onFace
 	}
 	loA, hiA, okA := span(now.src, a)
 	loB, hiB, okB := span(now.dst, b)
@@ -299,4 +351,16 @@ func tweenRouteCornerRadius(edge *d2target.Connection, route []*geo.Point, now t
 		return c.BorderRadius
 	}
 	return max(0, available/2)
+}
+
+// tweenRouteNeedsMotionCorners reports whether either terminal leg is shorter
+// than its corner radius plus endpoint stroke/arrowhead inset.
+func tweenRouteNeedsMotionCorners(edge *d2target.Connection, route []*geo.Point, now tweenRouteShapePair) bool {
+	if edge.IsCurve || len(route) < 3 {
+		return false
+	}
+	insets := edge.EndpointInsets(now.src.RenderedStrokeWidth(), now.dst.RenderedStrokeWidth())
+	last := len(route) - 1
+	return route[0].VectorTo(route[1]).Length() < edge.BorderRadius+insets[0] ||
+		route[last].VectorTo(route[last-1]).Length() < edge.BorderRadius+insets[1]
 }

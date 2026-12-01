@@ -136,3 +136,94 @@ func TestReorderLaneSwitchPreservesConnectionOpacity(t *testing.T) {
 		}
 	}
 }
+
+func TestSetRouteUsesMotionCornersWithoutFlatteningBorderRadius(t *testing.T) {
+	nodes := tweenRouteShapePair{tweenTestBox(143, 110, 300, 78), tweenTestBox(44, 196, 164, 78)}
+	nodes.src.StrokeWidth, nodes.dst.StrokeWidth = 2, 2
+	edge := d2target.BaseConnection()
+	edge.BorderRadius = 10
+	edge.DstArrow = d2target.TriangleArrowhead
+	edge.Route = []*geo.Point{{X: 186, Y: 188}, {X: 186, Y: 230}, {X: 208, Y: 230}}
+	short := []*geo.Point{{X: 186, Y: 188}, {X: 186, Y: 191}, {X: 120, Y: 191}, {X: 120, Y: 196}}
+
+	sample := tweenRouteSample{edge: edge, nodes: nodes}
+	sample.setRoute(short)
+	if !edge.MotionCorners {
+		t.Fatal("expected MotionCorners to be enabled for short terminal leg")
+	}
+	if edge.BorderRadius != 10 {
+		t.Fatalf("setRoute flattened authored BorderRadius from 10 to %v", edge.BorderRadius)
+	}
+	src, dst := edge.ArrowheadAdjustmentsForWidths(2, 2)
+	var cmds []d2target.ConnectionPathCommand
+	for cmd := range edge.PathCommands(src, dst) {
+		cmds = append(cmds, cmd)
+	}
+	if len(cmds) < 4 || cmds[1].End.Y <= cmds[0].End.Y || cmds[len(cmds)-1].End.Y <= cmds[len(cmds)-2].End.Y {
+		t.Fatalf("MotionCorners failed to preserve forward terminal tangents: %+v", cmds)
+	}
+}
+
+func TestChooseTweenGroupRoutesChargesUnpinnedFrameZeroSwitch(t *testing.T) {
+	// Prior board used startID (['T', 'R']). Frame 0 is unpinned and has both
+	// startID and endID (['R', 'B']) available, with endID slightly closer to
+	// frame 0's native route. Frame 1 allows only startID (e.g. obstacle blocks
+	// endID), and frame 2 is held endID. Without frame-0 prior cost, starting on
+	// endID at frame 0 would appear to cost 0 at frame 0 (tie or win); with fair
+	// prior accounting, staying on startID through frames 0-1 has 1 switch vs 2.
+	a, b := tweenTestBox(0, 0, 40, 40), tweenTestBox(100, 100, 40, 40)
+	startRoute := []*geo.Point{{X: 20, Y: 0}, {X: 20, Y: -20}, {X: 140, Y: -20}, {X: 140, Y: 120}}
+	endRoute := []*geo.Point{{X: 40, Y: 20}, {X: 120, Y: 20}, {X: 120, Y: 140}}
+	mkSample := func(r []*geo.Point) tweenRouteSample {
+		e := d2target.BaseConnection()
+		e.Route = r
+		return tweenRouteSample{edge: e, nodes: tweenRouteShapePair{a, b}}
+	}
+	tracks := [][]tweenRouteSample{{mkSample(endRoute), mkSample(startRoute), mkSample(endRoute)}}
+	const startID, endID = -2, -1
+	choices := [][]tweenRouteGroupChoice{
+		{
+			{routes: [][]*geo.Point{startRoute}, template: startID, faces: [][2]byte{{'T', 'R'}}, deviation: 50},
+			{routes: [][]*geo.Point{endRoute}, template: endID, faces: [][2]byte{{'R', 'B'}}, deviation: 0},
+		},
+		{
+			{routes: [][]*geo.Point{startRoute}, template: startID, faces: [][2]byte{{'T', 'R'}}, deviation: 0},
+		},
+		{
+			{routes: [][]*geo.Point{endRoute}, template: endID, faces: [][2]byte{{'R', 'B'}}, deviation: 0},
+		},
+	}
+	chooseTweenGroupRoutes(tracks, choices, startID, [][2]byte{{'T', 'R'}})
+	if !reflect.DeepEqual(tracks[0][0].edge.Route, startRoute) {
+		t.Fatalf("unpinned frame 0 snapped immediately to endID instead of holding prior startID: got %v", tracks[0][0].edge.Route)
+	}
+}
+
+func TestTransportTweenRouteUnshearsMotionOffset(t *testing.T) {
+	srcFrom := tweenTestBox(200, 70, 98, 78)
+	srcFrom.MotionOffset = geo.NewPoint(-0.25, 0.35)
+	dst := tweenTestBox(44, 196, 164, 78)
+	// Simulate d2exporter linear blend of srcFrom.MotionOffset across a 3-point elbow.
+	sheared := d2target.Connection{Route: []*geo.Point{
+		geo.NewPoint(249-0.25, 148+0.35),
+		geo.NewPoint(249-0.125, 259+0.175),
+		geo.NewPoint(208, 259),
+	}}
+	srcTo := tweenTestBox(187, 80, 98, 78)
+	srcTo.MotionOffset = geo.NewPoint(0.2, -0.1)
+	got := transportTweenRoute(
+		tweenRouteSample{edge: &sheared, nodes: tweenRouteShapePair{srcFrom, dst}},
+		tweenRouteSample{nodes: tweenRouteShapePair{srcTo, dst}},
+	)
+	if len(got) != 3 {
+		t.Fatalf("expected 3-point route, got %v", got)
+	}
+	if math.Abs(got[0].X-got[1].X) > 1e-7 || math.Abs(got[1].Y-got[2].Y) > 1e-7 {
+		t.Fatalf("transport amplified MotionOffset shear into slanted route: %v", got)
+	}
+	wantStartX := srcTo.RenderedPosition().X + 49
+	wantStartY := srcTo.RenderedPosition().Y + 78
+	if math.Abs(got[0].X-wantStartX) > 1e-6 || math.Abs(got[0].Y-wantStartY) > 1e-6 {
+		t.Fatalf("start port %v detached from rendered box (want %.3f,%.3f)", got[0], wantStartX, wantStartY)
+	}
+}

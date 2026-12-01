@@ -18,6 +18,9 @@ const DefaultMaxVariableExpansion int64 = 65_536
 type variableExpansionBudget struct {
 	limit int64
 	used  int64
+	// A history shared by boards or templates only incurs expansion work
+	// when graph compilation actually visits an entry more than once.
+	sequenceDeletesSeen map[*sequenceDeletion]struct{}
 }
 
 type variableExpansionLimitError struct {
@@ -96,7 +99,7 @@ func (c *compiler) reserveVariableExpansion(n d2ast.Node, units int64) bool {
 }
 
 func (c *compiler) reserveVariableCopy(n d2ast.Node, root Node) bool {
-	err := walkVariableExpansion(c.ctx, root, nil, func(units int64) error {
+	err := walkVariableExpansion(c.ctx, root, nil, variableExpansionNodeUnits, func(units int64) error {
 		if !c.reserveVariableExpansion(n, units) {
 			if c.contextErr != nil {
 				return c.contextErr
@@ -105,6 +108,18 @@ func (c *compiler) reserveVariableCopy(n d2ast.Node, root Node) bool {
 		}
 		return nil
 	})
+	return c.handleVariableExpansionWalkError(err)
+}
+
+// Board inheritance uses the compilation-wide expansion budget. Identify
+// the board declaration if copying its inherited content exhausts it.
+func (c *compiler) reserveBoardCopy(source d2ast.Node, m *Map) bool {
+	err := walkVariableExpansion(c.ctx, m, nil, variableExpansionNodeUnits, c.variableExpansion.reserve)
+	if _, limited := err.(*variableExpansionLimitError); limited {
+		c.expansionErr = fmt.Errorf("board inheritance expansion exceeds limit of %d work units", c.variableExpansion.limit)
+		c.errorf(source, "%v", c.expansionErr)
+		c.halted = true
+	}
 	return c.handleVariableExpansionWalkError(err)
 }
 
@@ -171,7 +186,7 @@ func ReserveVariableExpansionAliases(ctx context.Context, m *Map) error {
 	}
 	budget := ensureVariableExpansionBudget(m)
 	seen := make(map[Node]struct{})
-	return walkVariableExpansion(ctx, m, seen, budget.reserve)
+	return walkVariableExpansion(ctx, m, seen, variableExpansionNodeUnits, budget.reserve)
 }
 
 // ReserveVariableExpansionCopy accounts for the logical IR nodes an automatic
@@ -185,12 +200,48 @@ func ReserveVariableExpansionCopy(ctx context.Context, m *Map) error {
 		ctx = context.Background()
 	}
 	budget := ensureVariableExpansionBudget(m)
-	return walkVariableExpansion(ctx, m, nil, budget.reserve)
+	return walkVariableExpansion(ctx, m, nil, variableExpansionNodeUnits, budget.reserve)
+}
+
+// BoardAST builds the editor's flattened source for an authored board. A
+// nested board can occur in several ancestors' ASTs, so reserve each logical
+// occurrence before allocating it. AST() shares field names and scalar values
+// and does not copy IR source-reference histories.
+func (m *Map) BoardAST(ctx context.Context) (*d2ast.Map, error) {
+	if m == nil {
+		return nil, fmt.Errorf("cannot build a board AST from a nil IR map")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	budget := ensureVariableExpansionBudget(m)
+	err := walkVariableExpansion(ctx, m, nil, boardASTNodeUnits, budget.reserve)
+	if _, limited := err.(*variableExpansionLimitError); limited {
+		return nil, fmt.Errorf("board AST expansion exceeds limit of %d work units", budget.limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return m.AST().(*d2ast.Map), nil
+}
+
+func boardASTNodeUnits(n Node) int64 {
+	switch n := n.(type) {
+	case *Map:
+		return 1 + int64(len(n.Fields)) + int64(len(n.Edges))
+	case *Array:
+		return 1 + int64(len(n.Values))
+	case *Edge:
+		// Edge.AST rebuilds the endpoint paths, but omits IR references.
+		return variableExpansionNodeUnits(n) - int64(len(n.References))
+	default:
+		return 1
+	}
 }
 
 // walkVariableExpansion walks logical occurrences rather than unique pointers.
 // When seen is non-nil, only repeated occurrences consume budget.
-func walkVariableExpansion(ctx context.Context, root Node, seen map[Node]struct{}, reserve func(int64) error) error {
+func walkVariableExpansion(ctx context.Context, root Node, seen map[Node]struct{}, units func(Node) int64, reserve func(int64) error) error {
 	stack := []Node{root}
 	var seenScalarValues map[d2ast.Scalar]struct{}
 	if seen != nil {
@@ -215,7 +266,7 @@ func walkVariableExpansion(ctx context.Context, root Node, seen map[Node]struct{
 			}
 		}
 		if charge {
-			if err := reserve(variableExpansionNodeUnits(n)); err != nil {
+			if err := reserve(units(n)); err != nil {
 				return err
 			}
 		}
@@ -246,15 +297,15 @@ func walkVariableExpansion(ctx context.Context, root Node, seen map[Node]struct{
 			if n.Composite != nil {
 				stack = append(stack, n.Composite)
 			}
-			if n.Primary_ != nil {
-				stack = append(stack, n.Primary_)
+			if n.primary != nil {
+				stack = append(stack, n.primary)
 			}
 		case *Edge:
-			if n.Map_ != nil {
-				stack = append(stack, n.Map_)
+			if n.map_ != nil {
+				stack = append(stack, n.map_)
 			}
-			if n.Primary_ != nil {
-				stack = append(stack, n.Primary_)
+			if n.primary != nil {
+				stack = append(stack, n.primary)
 			}
 		case *Array:
 			for i := len(n.Values) - 1; i >= 0; i-- {

@@ -3,12 +3,15 @@ package d2target
 import (
 	"fmt"
 	"math"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/svg"
+	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
-	"github.com/d2lang/d2/lib/svg"
 )
 
 const (
@@ -268,6 +271,12 @@ func validateRenderShape(targetShape Shape, path string) error {
 	if targetShape.Type == ShapeImage && targetShape.Icon == nil {
 		return fmt.Errorf("render target %s image is missing an icon", path)
 	}
+	if !targetShape.ImageFit.Valid() {
+		return invalidRenderField(path, "imageFit", targetShape.ImageFit, "must be a supported image fit")
+	}
+	if _, _, ok := targetShape.ImagePosition.Alignment(); !ok {
+		return invalidRenderField(path, "imagePosition", targetShape.ImagePosition, "must be a supported image position")
+	}
 	return nil
 }
 
@@ -379,7 +388,7 @@ func validateRenderFontFamily(family *d2fonts.FontFamily, path string) error {
 	}
 	for _, style := range d2fonts.FontStyles {
 		font := d2fonts.Font{Family: *family, Style: style}
-		face, ok := d2fonts.FontFaces.Lookup(font)
+		face, ok := d2fonts.LookupFace(font)
 		if !ok || len(face) == 0 {
 			return fmt.Errorf("render target %s %q is not a registered font family", path, *family)
 		}
@@ -395,6 +404,26 @@ func validateMotionClip(c *MotionClip, path string) error {
 }
 
 func validateRenderShapeNumbers(targetShape Shape, path string) error {
+	if len(targetShape.PrimaryKey) != 0 {
+		if targetShape.Type != ShapeSQLTable || len(targetShape.PrimaryKey) < 2 || len(targetShape.PrimaryKey) > len(targetShape.Columns) {
+			return invalidRenderField(path, "primaryKey length", len(targetShape.PrimaryKey), "must contain at least two distinct SQL table column indices")
+		}
+		seen := make(map[int]bool, len(targetShape.PrimaryKey))
+		for _, index := range targetShape.PrimaryKey {
+			if index < 0 || index >= len(targetShape.Columns) || seen[index] {
+				return invalidRenderField(path, "primaryKey index", index, "must name a distinct SQL table column in range")
+			}
+			seen[index] = true
+		}
+		for _, column := range targetShape.Columns {
+			if column.HasConstraint(SQLConstraintPrimaryKey) {
+				return invalidRenderField(path, "primaryKey", column.Name.Label, "cannot be used with a primary-key column constraint")
+			}
+		}
+	}
+	if targetShape.PrimaryKeyLabelWidth < 0 {
+		return invalidRenderField(path, "primaryKeyLabelWidth", targetShape.PrimaryKeyLabelWidth, "must be non-negative")
+	}
 	if r := targetShape.RowReveal; r != nil {
 		if targetShape.Type != ShapeSQLTable || r.FullHeight <= 0 || targetShape.Width <= 0 || r.FullHeight < targetShape.Height ||
 			len(targetShape.Columns) == 0 || targetShape.Height <= 0 || targetShape.SQLRowHeight() > float64(targetShape.Height) {
@@ -416,6 +445,9 @@ func validateRenderShapeNumbers(targetShape Shape, path string) error {
 		if err := validateInkProgress(path, "sketchFillTransition.progress", t.Progress); err != nil {
 			return err
 		}
+	}
+	if p := targetShape.MotionOffset; !ValidMotionOffset(p) {
+		return invalidRenderField(path, "motionOffset", p, "must be a finite subpixel translation")
 	}
 	if !finiteRenderNumber(targetShape.MotionScale) || targetShape.MotionScale < 0 || targetShape.MotionScale > 1 {
 		return invalidRenderField(path, "motionScale", targetShape.MotionScale, "must be between zero and one")
@@ -528,8 +560,13 @@ func validateRenderOpacity(path string, opacity float64) error {
 // ValidateIconMotion checks retained artwork and the bounded particles used
 // by SVG, the native scene builder, and callers constructing targets directly.
 func (connection *Connection) ValidateIconMotion(path string) error {
-	if connection.IconShape != "" && (connection.IconShape != ShapeCircle || connection.Icon != nil) {
-		return invalidRenderField(path, "iconShape", connection.IconShape, "must be a circle with no image URL")
+	if connection.IconShape != "" {
+		if !slices.Contains(ConnectionIconShapes, connection.IconShape) {
+			return invalidRenderField(path, "iconShape", connection.IconShape, "must be one of "+strings.Join(ConnectionIconShapes, ", "))
+		}
+		if connection.Icon != nil {
+			return invalidRenderField(path, "iconShape", connection.IconShape, "cannot be combined with an image URL")
+		}
 	}
 	if connection.HasStaticIcon() && connection.Label == "" && !label.FromString(connection.IconPosition).IsEdgePosition() {
 		return invalidRenderField(path, "iconPosition", connection.IconPosition, "must identify a connection icon position")
@@ -557,6 +594,12 @@ func (connection *Connection) ValidateIconMotion(path string) error {
 		}
 	}
 	return nil
+}
+
+// ValidMotionOffset reports whether a sampled translation fits inside one
+// layout unit on each axis. A nil offset uses the integer layout position.
+func ValidMotionOffset(p *geo.Point) bool {
+	return p == nil || math.Abs(p.X) < 1 && math.Abs(p.Y) < 1
 }
 
 // ValidStrokeWidthOffset checks that the fractional part of an animated stroke
@@ -634,22 +677,27 @@ func validateRenderShapeIntegerBounds(path string, targetShape Shape) error {
 	minInt := -maxInt - 1
 	stroke := StrokeWidthExtent(targetShape.StrokeWidth, targetShape.StrokeWidthOffset)
 	halfStroke := int64(stroke/2 + stroke%2)
+	dx, dy := 0., 0.
+	if p := targetShape.MotionOffset; p != nil {
+		dx, dy = p.X, p.Y
+	}
 	for _, axis := range []struct {
+		offset    float64
 		name      string
 		position  int
 		dimension int
 	}{
-		{name: "pos.x", position: targetShape.Pos.X, dimension: targetShape.Width},
-		{name: "pos.y", position: targetShape.Pos.Y, dimension: targetShape.Height},
+		{offset: dx, name: "pos.x", position: targetShape.Pos.X, dimension: targetShape.Width},
+		{offset: dy, name: "pos.y", position: targetShape.Pos.Y, dimension: targetShape.Height},
 	} {
-		if _, ok := checkedRenderSub(int64(axis.position), halfStroke, minInt, maxInt); !ok {
+		if _, ok := checkedRenderSub(int64(axis.position), halfStroke-int64(math.Floor(axis.offset)), minInt, maxInt); !ok {
 			return invalidRenderField(path, axis.name, axis.position, "must fit bounds arithmetic with strokeWidth")
 		}
 		end, ok := checkedRenderAdd(int64(axis.position), int64(axis.dimension), minInt, maxInt)
 		if !ok {
 			return invalidRenderField(path, axis.name, axis.position, "must fit bounds arithmetic with its dimension")
 		}
-		if _, ok := checkedRenderAdd(end, halfStroke, minInt, maxInt); !ok {
+		if _, ok := checkedRenderAdd(end, halfStroke+int64(math.Ceil(axis.offset)), minInt, maxInt); !ok {
 			return invalidRenderField(path, axis.name, axis.position, "must fit bounds arithmetic with strokeWidth")
 		}
 	}

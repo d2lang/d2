@@ -10,7 +10,7 @@
 .Op Fl -theme Ar theme
 .Op Fl -salt Ar string
 .Ar file.d2
-.Op Ar file.svg | file.png | file.pdf | file.pptx | file.gif | file.mp4 | file.txt
+.Op Ar file.svg | file.png | file.pdf | file.pptx | file.gif | file.mp4 | file.webm | file.txt
 .Nm d2
 .Ar layout Op Ar name
 .Nm d2
@@ -21,7 +21,11 @@
 .Nm d2
 .Ar play Ar file.d2
 .Nm d2
-.Ar validate Ar file.d2
+.Cm validate
+.Op Fl -warn Ar rule
+.Op Fl -max-warnings Ar count
+.Op Fl -json
+.Ar file.d2 | -
 .Nm d2
 .Cm storyboard
 .Ar file.d2
@@ -53,6 +57,8 @@ to
 .Ar file.gif
 |
 .Ar file.mp4
+|
+.Ar file.webm
 |
 .Ar file.txt
 .Ns .
@@ -155,57 +161,72 @@ Path to .ttf file to use for the monospace semibold font. If none provided, Sour
 Pixels padded around the rendered diagram
 .Ns .
 .It Fl -animate-interval Ar 0
-Set the minimum time each board is displayed in an animated SVG, GIF, or MP4. The flag takes milliseconds.
+Set the minimum time each board is displayed in an animated SVG, GIF, MP4, or WebM. The flag takes milliseconds.
 Set the same interval in D2 source with
 .Li "vars: {d2-config: {animate-interval: 800ms}}" .
 A positive interval plays the exported boards in order, including linked layers.
 The source value accepts integer milliseconds or a duration such as 1.5s.
-The flag takes precedence over D2_ANIMATE_INTERVAL, which takes precedence over the file.
+The flag takes precedence over D2_ANIMATE_INTERVAL, which takes precedence over the entry file.
+When a standalone diagram is imported as a board, the entry diagram controls playback for the combined export.
 Zero selects ordinary SVG export.
-MP4 and multiboard GIFs default to 1000ms per board. GIFs allow time for icon departures and derive a single-board loop from the animation.
+Video exports and multiboard GIFs default to 1000ms per board. GIFs allow time for icon departures and derive a single-board loop from the animation.
 .Ns .
 .It Fl -animate-duration Ar 0
-Set the transition duration for changes to numeric properties, colors, and grid layouts between steps.
+Set the transition duration for changes to numeric properties, colors, and grid layouts across steps and scenarios.
 For linked layers, a positive duration zooms through the enclosing shape on entry or return.
 A move between sibling layers passes through their shared parent within the same duration.
 In a standalone SVG, following a board link pauses the automatic tour.
-Changes between steps can be authored directly or through variables.
-Direct numeric changes include opacity, stroke-width, stroke-dash, border-radius, font-size, width, and height.
+A scenario inherits its parent. During playback, it can animate from the parent
+or from the preceding visible sibling scenario. An intervening layer or nested
+board breaks that comparison. A tour of scenarios cuts back to the opening
+board when the loop repeats.
+Changes can be authored directly or through variables.
+Direct numeric changes include opacity, stroke-width, stroke-dash, border-radius, font-size, left, top, width, and height.
+Pinned positions, shape dimensions, grid moves, and fades to or from zero opacity use cubic ease-in-out.
 Compatible gradients have the same kind, direction, and number of stops.
 Each stop interpolates its color and position.
 In grids, cells with the same ID move to their new positions.
-New cells grow in and removed cells shrink away.
+New cells ease into view as they grow. Removed cells ease out as they shrink.
 D2 also animates complete row or column changes, replacements in a fixed slot,
 and cells that expand or collapse a nested grid.
-In TALA steps, connections can draw toward arriving nodes, containers can form
+Individual nodes can also grow in or shrink away when surviving shapes and connections keep their positions and appearance.
+In TALA steps and scenarios, connections can draw toward arriving nodes, containers can form
 around their contents, and services can move between containers.
 Appended SQL rows can drop into place and sequence messages can trace from sender to receiver.
 The flag takes milliseconds. The file also accepts durations, for example
 .Li "vars: {d2-config: {animate-interval: 800ms; animate-duration: 300ms}}" .
 All interpolated values change together for 300ms, then hold their values for the remaining 500ms.
-A longer transition extends the step to its duration.
+A longer transition extends the board to its duration.
 The duration defaults to zero, which disables interpolation, and accepts values up to ten minutes.
 The flag takes precedence over D2_ANIMATE_DURATION, which takes precedence over the file.
 Static exports show the authored values.
 .Ns .
 .It Fl -animate-progress
-Show elapsed playback time as a thin line at the bottom of an animated SVG, GIF, or MP4.
-The line uses the theme's B1 color and stays fixed during camera moves.
-Its height is six output pixels in GIF and MP4, and six diagram units in SVG.
+Show elapsed playback time as a thin line at the bottom of an animated SVG, GIF, MP4, or WebM.
+The full track is visible from the first frame, with gaps at board changes.
+The line stays fixed during camera moves and uses the RGB inverse of its background.
+If the inverse has less than 3:1 contrast, D2 uses whichever of black or white has higher contrast.
+The unplayed track shows that color at 24% opacity.
+Its height is 1% of the shorter canvas dimension, rounded to the nearest pixel
+and limited to two through six pixels (one on a single-row canvas).
+The line sits at least eight pixels below the diagram's padded area.
+An explicit
+.Fl -video-size
+includes this space within the requested dimensions.
 The line appears by default when the effective
 .Fl -animate-interval
 or source interval is positive.
 Set
 .Li --animate-progress=false
 to hide it.
-GIF and MP4 exports using their built-in interval show the line only when explicitly enabled.
+GIF and video exports using their built-in interval show the line only when explicitly enabled.
 Set the default with
 .Ev D2_ANIMATE_PROGRESS
 or
 .Li vars.d2-config.animate-progress .
 The flag takes precedence over the environment, which takes precedence over the file.
 .It Fl -animate-progress-color Ar color
-Override the progress line's color in animated SVG, GIF, and MP4 exports.
+Override the color of the elapsed portion of the progress line in animated SVG, GIF, MP4, and WebM exports.
 Use an opaque named color or a three- or six-digit hex color.
 The explicit color applies to both light and dark themes.
 Set the color with
@@ -214,17 +235,17 @@ or
 .Li vars.d2-config.animate-progress-color .
 The flag takes precedence over the environment, which takes precedence over the file.
 .It Fl -video-duration Ar duration
-Set the total length of an MP4 export, for example
+Set the total length of an MP4 or WebM export, for example
 .Li --video-duration=10s .
-By default, MP4 plays the selected boards once.
+By default, a video plays the selected boards once.
 A shorter duration trims the tour and a longer duration repeats it.
 For a single board, independent effects animate throughout the clip.
-Motion is sampled at 30 frames per second.
+Motion is sampled at 60 frames per second.
 Still frames retain their playback duration.
-Durations round up to the next 1/30 second.
+Durations round up to the next 1/60 second.
 Encoding requires
 .Cm ffmpeg
-version 5.1 or newer with the libx264 encoder on PATH.
+version 5.1 or newer on PATH with libx264 for MP4 or libvpx-vp9 for WebM.
 .It Fl -video-size Ar WIDTHxHEIGHT
 Render into an exact canvas, preserving the diagram's aspect ratio and centering it.
 For example, use 1920x1080, 3840x2160 or 1080x1920.
@@ -234,10 +255,11 @@ Choose either a video size or a positive
 .Fl -scale
 on the command line.
 Each dimension must be even and at least 48 pixels.
-For portable H.264 playback, the coded width is at most 4096 pixels and the
-height at most 2304, subject to the High Level 5.1 limit at 30 fps.
+Both formats use the same canvas limits. The coded width
+is at most 4096 pixels and the height at most 2304, subject to the H.264
+Level 5.2 macroblock limit at 60 fps.
 .It Fl -video-quality Ar low|medium|high|best
-Select H.264 encoding quality.
+Select the encoding quality for MP4 or WebM.
 The default is high.
 Lower settings reduce file size.
 Higher settings preserve finer detail.
@@ -300,16 +322,16 @@ Allow remote image assets to access private, loopback, and link-local networks. 
 Allow the diagram to read local files: imports, and images bundled into or rendered in the output. Disable it to render untrusted diagrams
 .Ns .
 .It Fl -force-appendix Ar false
-Add a numbered appendix for tooltips and links to SVG and MP4 exports and to storyboard panels.
+Add a numbered appendix for tooltips and links to SVG and video exports and to storyboard panels.
 Ordinary PNG exports include an appendix by default.
 Set this preference in the diagram with
 .Li "vars: {d2-config: {force-appendix: true}}" .
 An explicit flag or D2_FORCE_APPENDIX environment variable overrides the diagram.
 .Ns .
 .It Fl -target
-Target board to render. Pass an empty string to target root board. If target ends with '*', it will be rendered
-with all of its scenarios, steps, and layers. Otherwise, only the target board will be rendered. E.g. --target=''
-to render root board only or --target='layers.x.*' to render layer 'x' with all of its children
+Target board to render. Pass '' for the root board alone or '*' for all boards.
+A plain target such as 'steps.s1' renders only that board, skipping its incoming transition.
+Use 'steps.s1.*' to include its children and play its incoming transition in an animated export
 .Ns .
 .It Fl d , -debug
 Print debug logs
@@ -319,10 +341,18 @@ In watch mode, images used in icons are cached for subsequent compilations. This
 .Ns .
 .It Fl -timeout Ar 120
 Set the maximum render time in seconds.
-MP4 exports have no default timeout.
+Video exports have no default timeout.
 .Ns .
 .It Fl -check Ar false
 With fmt, exit with status 1 if an input needs formatting.
+.It Fl -warn Ar rule
+With validate, enable an optional warning.
+Choose unmatched-glob or overwritten-style. Repeat to enable both.
+.It Fl -max-warnings Ar count
+With validate, fail when the number of warnings exceeds this nonnegative limit.
+By default warnings alone do not fail validation.
+.It Fl -json
+With validate, write a versioned JSON diagnostic report to standard output.
 .It Fl -diff Ar false
 With fmt, print a unified diff instead of writing formatted input.
 Combine with --check to fail if changes are needed.
@@ -336,7 +366,7 @@ Print usage information and exit
 Print version information and exit
 .Ns .
 .It Fl -stdout-format Ar string
-Set the output format when writing to stdout. Supported formats are: png, svg, ascii, txt, pdf, pptx, gif, mp4. Only used when output is set to stdout (-)
+Set the output format when writing to stdout. Supported formats are: png, svg, ascii, txt, pdf, pptx, gif, mp4, webm. Only used when output is set to stdout (-)
 .Ns .
 .It Fl -no-xml-tag Ar false
 Omit XML tag (<?xml ...?>) from output SVG files. Useful when generating SVGs for direct HTML embedding
@@ -365,8 +395,10 @@ For .md and .markdown files, format only fenced code blocks marked d2.
 Pass - to read D2 from stdin and always print the formatted source on success.
 .It Ar play Ar file.d2
 Opens the file in playground, an online web viewer (https://play.d2lang.com)
-.It Ar validate Ar file.d2
-Validates file.d2
+.It Cm validate Ar file.d2 | -
+Compile the input and report source warnings on standard error.
+Pass - to read from standard input.
+Use --warn to enable optional warnings, --max-warnings 0 to fail on any warning, or --json for structured diagnostics.
 .It Cm storyboard Ar file.d2 Op Ar board.png
 Render one PNG contact sheet with board names and playback timestamps.
 The sheet includes every drawable board and uses remaining panels for intermediate motion.
@@ -382,9 +414,11 @@ Print findings with file, line, column, board, and rule.
 The command exits with status 1 when it finds a warning and 0 when the input passes.
 .It Ar lsp Op Fl -stdio
 Runs the D2 language server on standard input and output for editors.
+Editors receive compile errors and default source warnings.
+Each warning includes a rule code and a source range.
 .It Cm mcp
 Run a Model Context Protocol server on standard input and standard output.
-AI clients can read the D2 language guide, check diagrams for errors, render PNG, SVG or text, and review animations with the storyboard and lint_motion tools.
+AI clients can read the D2 language guide, check diagrams for errors and default source warnings, render PNG, SVG or text, and review animations with the storyboard and lint_motion tools.
 The server denies local file access by default.
 Use
 .Fl -root Ar dir
@@ -450,6 +484,10 @@ See --font-mono-semibold flag.
 See --animate-interval flag.
 .It Ev D2_ANIMATE_DURATION
 See --animate-duration flag.
+.It Ev D2_ANIMATE_PROGRESS
+See --animate-progress flag.
+.It Ev D2_ANIMATE_PROGRESS_COLOR
+See --animate-progress-color flag.
 .It Ev D2_TIMEOUT
 See --timeout flag.
 .It Ev D2_CHECK

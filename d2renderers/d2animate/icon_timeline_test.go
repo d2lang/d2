@@ -181,6 +181,66 @@ func TestIconTourClockAndLayerLinks(t *testing.T) {
 	}
 }
 
+func TestIconTourClockAndLayerLinksZeroZoom(t *testing.T) {
+	root, detail, stop := iconTestBoard(2), iconTestBoard(4), iconTestBoard(0)
+	detail.Name, stop.Name = "detail", "stop"
+	root.Root.Fill, detail.Root.Fill, stop.Root.Fill = "#fff", "#111", "#111"
+	root.Layers = []*d2target.Diagram{detail}
+	detail.Steps = []*d2target.Diagram{stop}
+	root.Shapes[0].Link, detail.Shapes[1].Link = "root.layers.detail", "root"
+
+	frames, err := SVGTimeline(root, nil, 450, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(frames) != 3 {
+		t.Fatalf("got %d tour frames, want 3", len(frames))
+	}
+	hash, err := root.HashID(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := d2svg.RenderOpts{MasterID: hash}
+	var svgs [][]byte
+	for i := range frames {
+		s := frames[i].Picture().Connections[0].IconSchedule
+		// Root is a single-frame layer (FixedLayer=true), while detail has two steps
+		// and runs its private layer clock immediately at zoomMS=0 (FixedLayer=false).
+		wantFixed := i == 0
+		if s == nil || s.FilmMS != 1350 || s.FixedLayer != wantFixed {
+			t.Fatalf("frame %d schedule: %+v (want FixedLayer=%t)", i, s, wantFixed)
+		}
+		b, err := d2svg.Render(frames[i].Picture(), &opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		svgs = append(svgs, b)
+	}
+	out, err := WrapTimeline(root, nil, frames, svgs, opts, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`href="#d2-layer-link-`,
+		`--d2-icon-private-clock:d2-icon-layer 900ms linear 0ms infinite both`,
+		`animation:var(--d2-slot) 0ms infinite;animation-play-state:var(--d2-step-play,running)`,
+		`@keyframes d2LayerStep-` + hash + `-1{`,
+		`@keyframes d2LayerStep-` + hash + `-2{`,
+		`calc(var(--d2-click-time,0ms) + var(--d2-icon-delay,0s))`,
+		`@keyframes d2Ink-`,
+		`--d2-icon-film-ms:1350ms`,
+	} {
+		if !bytes.Contains(out, []byte(want)) {
+			t.Errorf("zero-zoom animated linked tour is missing %q", want)
+		}
+	}
+	for _, forbidden := range []string{"@keyframes d2-hold-", "@keyframes d2-hide-", "@keyframes d2-click-", "<filter", "calc(var(--d2-click-time,0ms) - "} {
+		if bytes.Contains(out, []byte(forbidden)) {
+			t.Errorf("zero-zoom animated linked tour unexpectedly emitted %q", forbidden)
+		}
+	}
+}
+
 func TestPlainLinkToStoppedStream(t *testing.T) {
 	root, stop := iconTestBoard(2), iconTestBoard(0)
 	stop.Name = "stop"
@@ -206,7 +266,7 @@ func TestPlainLinkToStoppedStream(t *testing.T) {
 	nav := NewLayerNavigation(root, nil)
 	links := layerLinks(nav, frames, 650)
 	var css bytes.Buffer
-	writeLayerIconClocks(&css, "test", links, layerSlots(nav, frames, links))
+	writeLayerIconClocks(&css, "test", links, layerSlots(nav, frames, links), "")
 	if !bytes.Contains(css.Bytes(), []byte("calc(var(--d2-click-time,0ms) + var(--d2-icon-delay,0s))")) {
 		t.Fatal("plain board links must start draining immediately")
 	}
@@ -424,5 +484,44 @@ func TestFullIconStreamWaitsForSlotAfterStop(t *testing.T) {
 	s := timeline.ScenePicture(resume, Frame{Diagram: resume, DurationMS: 1}).Connections[0].IconSchedule
 	if len(s.Carried) != d2target.MaxMovingIconsPerConnection || math.Abs(s.First-.008) > 1e-10 {
 		t.Fatalf("the full wire should wait for its first arrival in 8ms: carried=%d, first=%g", len(s.Carried), s.First)
+	}
+}
+
+func TestScenarioIconsCarryOnlyAcrossEligibleTweens(t *testing.T) {
+	root, stopped, later := iconTestBoard(2), iconTestBoard(0), iconTestBoard(0)
+	edgeID := root.Connections[0].ID
+	stopped.Connections[0].IconAnimation.PreviousID = &edgeID
+	later.Connections[0].IconAnimation.PreviousID = &edgeID
+	root.Scenarios = []*d2target.Diagram{stopped, later}
+	// The intervening layer has the same connection ID and moving artwork.
+	// Its icons cannot continue into the enclosing board's next scenario.
+	stopped.Layers = []*d2target.Diagram{iconTestBoard(2)}
+	// A precompiled target can explicitly continue just one of several
+	// parallel streams. The other connection has an independent clock.
+	for _, board := range []*d2target.Diagram{root, stopped} {
+		extra := board.Connections[0]
+		extra.ID = "(a -> b)[1]"
+		extra.IconAnimation = &d2target.ConnectionIconAnimation{Rate: extra.IconAnimation.Rate}
+		board.Connections = append(board.Connections, extra)
+	}
+	tl, err := NewIconTimeline(root, 650)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tl.Active(stopped) || tl.Active(later) {
+		t.Fatal("an interrupted scenario comparison inherited the wrong in-flight stream")
+	}
+	atStart := tl.Sample(stopped, stopped, 0)
+	if len(atStart.Connections[0].IconPositions) == 0 || len(atStart.Connections[1].IconPositions) != 0 {
+		t.Fatal("the two parallel scenario streams did not follow their individual origins")
+	}
+	if got := len(tl.Sample(stopped, stopped, 2200).Connections[0].IconPositions); got != 0 {
+		t.Fatalf("stopped scenario still has %d icons after its last arrival", got)
+	}
+	// The same alternatives in interval-only playback have independent clocks.
+	stopped.Connections[0].IconAnimation.PreviousID = nil
+	tl, err = NewIconTimeline(root, 650)
+	if err != nil || tl.Active(stopped) {
+		t.Fatalf("an independent scenario inherited a stream: %v", err)
 	}
 }

@@ -8,13 +8,14 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/log"
+	"github.com/d2lang/d2/internal/animation"
+	"github.com/d2lang/d2/internal/log"
 )
 
 func compileGridMotionTest(t *testing.T, source string) (*d2target.Diagram, *d2graph.Graph) {
 	t.Helper()
 	var calls int
-	board, graph, err := Compile(log.WithDefault(context.Background()), source, dagreCompileOptions(&calls), nil)
+	board, graph, err := Compile(log.WithDefault(context.Background()), source, dagreCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +59,7 @@ steps: {shuffle: {
 		t   int
 		end *d2target.Diagram
 	}{{0, board}, {1000, next}} {
-		f := m.sample(&base, tc.t, 1000)
+		f := m.sample(&base, float64(tc.t), 1000)
 		for _, s := range f.Shapes {
 			want := shapeByID(t, tc.end, s.ID)
 			if s.Pos != want.Pos || s.Width != want.Width || s.Height != want.Height {
@@ -93,7 +94,7 @@ steps: {
 		base   *d2target.Diagram
 		time   int
 	}{{add, next, 144}, {remove, last, 128}} {
-		mid := tc.motion.sample(tc.base, tc.time, 240)
+		mid := tc.motion.sample(tc.base, float64(tc.time), 240)
 		group, child := shapeByID(t, mid, "service.cold"), shapeByID(t, mid, "service.cold.stores")
 		endGroup, endChild := shapeByID(t, next, "service.cold"), shapeByID(t, next, "service.cold.stores")
 		if !(group.Opacity > 0 && group.Opacity < 1 && group.Width < endGroup.Width && child.Opacity == group.Opacity) {
@@ -107,6 +108,24 @@ steps: {
 	}
 	if len(add.sample(next, 0, 240).Shapes) != len(board.Shapes) || len(remove.sample(last, 240, 240).Shapes) != len(last.Shapes) {
 		t.Fatal("invisible bubbles leaked into endpoints")
+	}
+}
+
+func TestGridResizeAndConnectionFade(t *testing.T) {
+	board, graph := compileGridMotionTest(t, `grid-rows: 1
+a: {width: 100}
+b: {width: 100}
+steps: {expand: {a.width: 300; a -> b}}`)
+	next := board.Steps[0]
+	motion := newGridMotion(board, next, graph, graph.Steps[0])
+	frame := motion.sample(next, 250, 1000)
+	// At one quarter of the move, cubic ease-in-out covers 6.25% of the
+	// distance. The new connection fades on the same step clock.
+	if w := shapeByID(t, frame, "a").Width; w != 113 {
+		t.Fatalf("expanding cell width at 250ms = %d, want 113", w)
+	}
+	if len(frame.Connections) != 1 || frame.Connections[0].Opacity != .0625 {
+		t.Fatalf("connection fade at 250ms = %+v, want opacity 0.0625", frame.Connections)
 	}
 }
 
@@ -137,14 +156,14 @@ steps: {promote: {
 	// direct segment to the destination, including the job that wraps rows.
 	for _, ms := range []int{150, 350, 550, 750, 950} {
 		fraction := float64(ms) / 1000
-		frame := m.sample(next, ms, 1000)
+		frame := m.sample(next, float64(ms), 1000)
 		for i, shape := range frame.Shapes {
 			if shape.ID != board.Shapes[i].ID {
 				t.Fatalf("at %.2f, paint order changed during the crossing", fraction)
 			}
 			src := shapeByID(t, board, shape.ID).Pos
 			dst := shapeByID(t, next, shape.ID).Pos
-			travel := gridEase(fraction)
+			travel := animation.EaseInOut(fraction)
 			want := d2target.Point{X: gridLerpInt(src.X, dst.X, travel), Y: gridLerpInt(src.Y, dst.Y, travel)}
 			if shape.Pos != want {
 				t.Fatalf("at %.2f, %s is at %v; want %v on the direct path", fraction, shape.ID, shape.Pos, want)
@@ -175,7 +194,7 @@ steps: {drain: {service.pool.west: null; service.pool.east: null}}
 	}{{board, next, graph, graph.Steps[0]}, {next, board, graph.Steps[0], graph}} {
 		m := newGridMotion(tc.a, tc.b, tc.ag, tc.bg)
 		for ms := 0; ms <= 500; ms += 10 {
-			frame := m.sample(tc.b, ms, 500)
+			frame := m.sample(tc.b, float64(ms), 500)
 			service, pool, monitor := shapeByID(t, frame, "service"), shapeByID(t, frame, "service.pool"), shapeByID(t, frame, "monitor")
 			if pool.Pos.X < service.Pos.X || pool.Pos.X+pool.Width > service.Pos.X+service.Width || monitor.Pos.X < service.Pos.X+service.Width {
 				t.Fatalf("at %dms service %v does not contain pool or overlaps monitor (pool right %d, monitor x %d)", ms, service.Pos, pool.Pos.X+pool.Width, monitor.Pos.X)

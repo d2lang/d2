@@ -3,8 +3,8 @@ package shape
 import (
 	"math"
 
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/svg"
 )
 
 const (
@@ -66,12 +66,12 @@ type Shape interface {
 // It is separate from Shape so adding typed path access does not break external
 // implementations of Shape.
 type PathCommandProvider interface {
-	GetPathCommands() [][]svg.PathCommand
+	GetPathCommands() [][]geo.PathCommand
 }
 
 // GetPathCommands returns a shape's absolute custom path commands, or nil when
 // the shape is represented by another primitive such as a rectangle or oval.
-func GetPathCommands(s Shape) [][]svg.PathCommand {
+func GetPathCommands(s Shape) [][]geo.PathCommand {
 	provider, ok := s.(PathCommandProvider)
 	if !ok {
 		return nil
@@ -79,8 +79,8 @@ func GetPathCommands(s Shape) [][]svg.PathCommand {
 	return provider.GetPathCommands()
 }
 
-func pathCommands(paths ...*svg.SvgPathContext) [][]svg.PathCommand {
-	commands := make([][]svg.PathCommand, len(paths))
+func pathCommands(paths ...*svg.SvgPathContext) [][]geo.PathCommand {
+	commands := make([][]geo.PathCommand, len(paths))
 	for i, path := range paths {
 		commands[i] = path.PathCommands()
 	}
@@ -237,7 +237,7 @@ func (s *shape) GetSVGPathData() []string {
 	return data
 }
 
-func (s *pathShape) GetPathCommands() [][]svg.PathCommand {
+func (s *pathShape) GetPathCommands() [][]geo.PathCommand {
 	return pathCommands(s.paths()...)
 }
 

@@ -3,6 +3,7 @@ package d2target
 import (
 	"encoding/json"
 	"math"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -40,6 +41,25 @@ func TestValidateConnectionIconAnimation(t *testing.T) {
 	c.IconPositions = make([]geo.Point, MaxMovingIconsPerConnection+1)
 	if err := validateRenderConnectionNumbers(c, "edge"); err == nil || !strings.Contains(err.Error(), "iconPositions") {
 		t.Errorf("too many sampled icons: %v", err)
+	}
+}
+
+func TestValidateConnectionIconShapes(t *testing.T) {
+	c := BaseConnection()
+	c.IconPosition = "INSIDE_MIDDLE_CENTER"
+	for _, shape := range []string{"circle", "square", "triangle", "diamond"} {
+		c.IconShape = shape
+		if err := c.ValidateIconMotion("edge"); err != nil {
+			t.Errorf("shape %q: %v", shape, err)
+		}
+	}
+	c.IconShape = "rectangle"
+	if err := c.ValidateIconMotion("edge"); err == nil || !strings.Contains(err.Error(), "iconShape") {
+		t.Errorf("unsupported shape: %v", err)
+	}
+	c.IconShape, c.Icon = ShapeSquare, &url.URL{Path: "image.svg"}
+	if err := c.ValidateIconMotion("edge"); err == nil || !strings.Contains(err.Error(), "image URL") {
+		t.Errorf("shape and image: %v", err)
 	}
 }
 
@@ -103,6 +123,43 @@ func TestValidateSQLRowReveal(t *testing.T) {
 		if err := ValidateRenderTarget(d); err == nil || !strings.Contains(err.Error(), "rowReveal") {
 			t.Fatalf("accepted invalid row reveal %+v: %v", invalid, err)
 		}
+	}
+}
+
+func TestValidateSerializedSQLPrimaryKey(t *testing.T) {
+	d := NewDiagram()
+	s := BaseShape()
+	s.ID, s.Type, s.Width, s.Height = "tracks", ShapeSQLTable, 160, 120
+	s.Columns = []SQLColumn{
+		{Name: Text{Label: "tenant_id"}, Constraint: []string{"foreign-key"}},
+		{Name: Text{Label: "track_id"}, Constraint: []string{"unique"}},
+		{Name: Text{Label: "artist_id"}},
+	}
+	s.PrimaryKey = []int{0, 1}
+	d.Shapes = []Shape{*s}
+	raw, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var target Diagram
+	if err := json.Unmarshal(raw, &target); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateRenderTarget(&target); err != nil {
+		t.Fatal(err)
+	}
+	target.Shapes[0].Columns[2].Constraint = []string{"primary-key"}
+	if err := ValidateRenderTarget(&target); err == nil || !strings.Contains(err.Error(), "cannot be used with a primary-key column constraint") {
+		t.Fatalf("legacy primary key next to composite key: %v", err)
+	}
+	// Diagrams serialized before D2 named the constraint primary-key.
+	target.Shapes[0].Columns[2].Constraint = []string{"primary_key"}
+	if err := ValidateRenderTarget(&target); err == nil || !strings.Contains(err.Error(), "cannot be used with a primary-key column constraint") {
+		t.Fatalf("serialized primary_key next to composite key: %v", err)
+	}
+	target.Shapes[0].PrimaryKey = nil
+	if err := ValidateRenderTarget(&target); err != nil {
+		t.Fatalf("legacy primary key by itself: %v", err)
 	}
 }
 
@@ -235,5 +292,35 @@ func TestRenderTargetProgressColor(t *testing.T) {
 	d.Config.AnimateProgressColor = "red;stroke:blue"
 	if err := ValidateRenderTarget(d); err == nil || !strings.Contains(err.Error(), "root.config.animateProgressColor") {
 		t.Fatalf("expected invalid serialized progress color diagnostic, got %v", err)
+	}
+}
+
+func TestMotionOffsetBoundsAndValidation(t *testing.T) {
+	d := NewDiagram()
+	s := BaseShape()
+	s.ID, s.Width, s.Height, s.StrokeWidth = "moving", 10, 5, 0
+	s.MotionOffset = geo.NewPoint(-.25, .5)
+	d.Shapes = []Shape{*s}
+	if err := ValidateRenderTarget(d); err != nil {
+		t.Fatal(err)
+	}
+	if tl, br := d.InkBoundingBox(); tl != (Point{-1, 0}) || br != (Point{10, 6}) {
+		t.Fatalf("subpixel ink bounds = %v ... %v", tl, br)
+	}
+	s.Annotation = &Annotation{Shape: AnnotationCircle}
+	d.Shapes[0] = *s
+	withMotion := d.AnnotationMarks()[0]
+	d.Shapes[0].MotionOffset = nil
+	atRest := d.AnnotationMarks()[0]
+	a, b := withMotion.Strokes[0][0], atRest.Strokes[0][0]
+	// Mark strokes are snapped to tenths after their geometry is built.
+	if math.Abs((a.X-b.X)+.25) > .051 || math.Abs((a.Y-b.Y)-.5) > .051 {
+		t.Fatalf("annotation did not follow the moving shape: %v, %v", a, b)
+	}
+	for _, bad := range []float64{1, -1, math.NaN(), math.Inf(1)} {
+		d.Shapes[0].MotionOffset = geo.NewPoint(0, bad)
+		if err := ValidateRenderTarget(d); err == nil || !strings.Contains(err.Error(), "motionOffset") {
+			t.Fatalf("accepted invalid offset %v: %v", bad, err)
+		}
 	}
 }

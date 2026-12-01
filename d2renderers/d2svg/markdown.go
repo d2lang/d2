@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
-	"github.com/d2lang/d2/lib/color"
-	"github.com/d2lang/d2/lib/svg"
+	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -23,6 +25,7 @@ type markdownRenderer struct {
 	monoFontFamily *d2fonts.FontFamily
 	inlineTheme    *d2themes.Theme
 	corpus         strings.Builder
+	defined        map[string]struct{}
 }
 
 func newMarkdownRenderer(fontFamily, monoFontFamily *d2fonts.FontFamily, inlineTheme *d2themes.Theme) *markdownRenderer {
@@ -38,6 +41,7 @@ func newMarkdownRenderer(fontFamily, monoFontFamily *d2fonts.FontFamily, inlineT
 		fontFamily:     fontFamily,
 		monoFontFamily: monoFontFamily,
 		inlineTheme:    inlineTheme,
+		defined:        make(map[string]struct{}),
 	}
 }
 
@@ -90,13 +94,14 @@ func (r *markdownRenderer) render(
 	)
 
 	if background != "" && background != color.None && background != "transparent" {
-		backgroundEl := d2themes.NewThemableElement("rect", r.inlineTheme)
+		backgroundEl := svgtheme.NewThemableElement("rect", r.inlineTheme)
 		backgroundEl.Width = float64(width)
 		backgroundEl.Height = float64(height)
 		backgroundEl.Fill = background
 		out.WriteString(backgroundEl.Render())
 	}
 
+	foreground = paintInBox(&out, r.defined, foreground, 0, 0, width, height)
 	rolePaint := map[textmeasure.MarkdownColorRole]textmeasure.MarkdownSVGPaint{
 		textmeasure.MarkdownColorForeground:       r.fillPaint(foreground),
 		textmeasure.MarkdownColorForegroundStroke: r.strokePaint(foreground),

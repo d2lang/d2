@@ -14,8 +14,8 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2elklayout"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
+	d2log "github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
-	d2log "github.com/d2lang/d2/lib/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -178,7 +178,7 @@ scenarios: {
 		},
 	}
 	ctx := d2log.WithDefault(context.Background())
-	diagram, _, err := Compile(ctx, input, opts, &d2svg.RenderOpts{})
+	diagram, _, err := Compile(ctx, input, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ scenarios: {
 				}, nil
 			},
 		}
-		_, _, err := Compile(ctx, input, opts, &d2svg.RenderOpts{})
+		_, _, err := Compile(ctx, input, opts)
 		return calls, err
 	}
 
@@ -250,9 +250,8 @@ func BenchmarkCompileStyleOnlyBoards(b *testing.B) {
 			for i := 0; i < b.N; i++ {
 				calls := 0
 				opts := dagreCompileOptions(&calls)
-				renderOpts := &d2svg.RenderOpts{}
 				opts.LayoutReuse = tc.reuse
-				if _, _, err := compileInput(ctx, input, opts, renderOpts); err != nil {
+				if _, _, err := compileInput(ctx, input, opts); err != nil {
 					b.Fatal(err)
 				}
 				wantCalls := 17
@@ -278,7 +277,7 @@ func compileForLayoutReuseTestEngine(t *testing.T, input string, allowLayoutReus
 	opts.Layout = &engine
 	opts.LayoutReuse = allowLayoutReuse
 	ctx := d2log.WithDefault(context.Background())
-	diagram, _, err := compileInput(ctx, input, opts, &d2svg.RenderOpts{})
+	diagram, _, err := compileInput(ctx, input, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,6 +407,15 @@ func benchmarkStyleOnlyBoards(nodes, scenarios, steps int) string {
 
 func TestLayoutReuseIncludesConnectionIconFootprint(t *testing.T) {
 	input := `a -> b: caption { icon.style.animated: 1/s }
+scenarios: {
+  packets: {
+    (a -> b)[0].icon.shape: square
+    steps: {
+      change: { (a -> b)[0].icon.shape: triangle }
+      change-again: { (a -> b)[0].icon.shape: diamond }
+    }
+  }
+}
 steps: {
   resize: { (a -> b)[0].icon: art.svg }
   faster: { (a -> b)[0].icon.style.animated: 10/s }
@@ -416,8 +424,8 @@ steps: {
 }`
 	optimized, calls := compileForLayoutReuseTest(t, input, true)
 	baseline, _ := compileForLayoutReuseTest(t, input, false)
-	if calls != 3 {
-		t.Fatalf("got %d layouts for dot, moving image and stationary image, want 3", calls)
+	if calls != 5 {
+		t.Fatalf("got %d layouts for dot, square, tall polygons, moving image and stationary image, want 5", calls)
 	}
 	assertExactDiagramAndSVG(t, optimized, baseline)
 }

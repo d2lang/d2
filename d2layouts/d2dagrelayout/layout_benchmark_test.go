@@ -124,7 +124,7 @@ func BenchmarkAdjustCrossRankSpacing(b *testing.B) {
 				b.StartTimer()
 				ix := newObjectIndex(g)
 				ix.closeOver()
-				adjustCrossRankSpacing(g, ix, MIN_RANK_SEP, true)
+				adjustCrossRankSpacing(g, ix, minRankSep, true)
 				benchmarkGraphSink = g
 			}
 		})

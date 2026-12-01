@@ -174,16 +174,120 @@ weighted-span objective. Checked integer arithmetic, compact adjacency storage,
 stable entity ordering, context polling, and aggregate work accounting keep the
 result portable to D2's native and WASM targets.
 
-When several normalized rankings have the same minimum cost, the stable
-feasible-tree and Bland pivot choices select one deterministic optimum. The
-optional crowd-balancing pass described by Gansner et al. is deliberately not
-part of the ranker; normalization only subtracts the minimum returned rank.
+When several rankings have the same minimum cost, the stable pivot choices
+select a reproducible starting point. A later pass can move nodes as late as
+possible within the same height. Edges carrying positive certified dual flow
+must remain tight. The remaining edge slacks bound how far nodes may move.
+The adapter can try this second optimum when a long forward edge doubles
+back. It accepts the alternative when the routed result cuts both backward
+travel and normalized wire length while passing the drawing checks.
 
 The formulation follows Gansner, Koutsofios, North, and Vo's
 [DAG ranking model](https://graphviz.org/documentation/TSE93.pdf). Degenerate
 pivots use Bland's finite rule from
 [New Finite Pivoting Rules for the Simplex Method](https://doi.org/10.1287/moor.2.2.103).
 These are algorithmic references; the Go implementation is original to TALA.
+
+## Drawing hierarchies
+
+Cycle orientation considers the edges that enter and leave a strongly
+connected component. This lets a path retain its reading direction through
+a feedback loop. During crossing minimization, exchanging nodes on two
+consecutive ranks together can preserve the order of their connecting edges
+and remove crossings on the neighboring ranks. Small hierarchies can also
+try a sweep from the other end. The selection uses crossings in the routed
+drawing, where ports and bends determine what a reader sees.
+
+The compact placement tries reducing rank gaps while keeping the lateral
+corridors intact. It can then tighten gaps between neighboring leaves and
+estimate how many transverse tracks occupy each part of a planar, unlabeled
+strip. Disjoint runs can share space. The resulting orthogonal drawing must
+pass the same crossing, clearance and occlusion checks. If a smaller placement
+eliminates a crossing but shares a provisional arrowhead, the engine can retain
+it until both alternatives have finished routing. It checks the final arrowheads
+and obstructions before selecting the replacement.
+
+For rectangular boxes, the visibility solver chooses box positions and
+straight wire coordinates together. When a wire skips a rank it needs a
+clear interval at each intervening row. The incumbent route supplies an
+initial choice of which side of those boxes to pass. Measured text supplies
+the basic box dimensions. Width or height along a face can grow to fit its
+ports and captions. The adapter places the labels and checks for obstructed
+wires, overprinted text, hidden markers, crossings, area and wire length.
+
+The solver first tries both row orders at the measured sizes, including space
+needed for port separation. If both fail, adjacent leaves with a single port
+provide a lower bound on the width needed at a fork or join. A flexible box
+can grow by up to one short side to cover that span. The full visibility solve
+must then produce an unobstructed drawing with straight wires.
+
+A nested hierarchy is laid out from the leaves up. Each connection contributes
+precedence between two child blocks in their lowest common enclosing scope.
+The outer layout can then position each measured frame as a unit while its
+contents retain their internal reading direction. The channel router aligns
+compatible ports across frames. It can also give unrelated connections separate
+tracks when a shared segment would suggest a junction. A single crossing is
+sometimes easier to read than a stretch of coincident wire.
+
+Directed stages whose leaves are independent inside each frame can share rows
+across frame boundaries. The placement orders adjacent leaves by crossings
+and distance, then slides ports within the overlap between facing boxes. A
+second trial can extend a flexible leaf within its row by up to one short
+side. Each enlarged box must gain a straight connection relative to the
+aligned drawing at the previous sizes. The candidate must also reduce bends
+and routing cost without increasing drawing area or crossings.
+
+The router considers each ranked fork or join as a group. It first looks for
+compact routes with separate ports, then tries to keep an arrowhead’s width
+between each attachment and the nearest corner. On a short face the
+midpoint gives the largest possible clearance. Facing boxes can share a
+straight line through the interiors of both faces. When the preferred port
+falls outside that interval, bisecting the overlap balances the two corner
+clearances. A narrow overlap can justify a side port and one bend, or two
+bends between facing ports. All proposed routes must clear nearby geometry
+and the other branches. The first segment at a side port must point out of
+its own box. A flexible terminal can widen within the existing envelope when
+both ends of that expansion gain a straight branch. When several routes
+occupy each side face, two inner branches can instead use the forward face
+if the resulting paths reduce the busiest face and earn their extra bends
+in wire savings. When a trial cannot fit, the group keeps its previous paths. After an attachment moves, opposite ports on a one-in,
+one-out box can share a straight line when it clears all three boxes’
+corners and preserves the port order.
+
+When a final bend crowds an arrowhead in the gap between siblings, a cut
+through a box-free strip can
+open space while preserving the routes' topology. This can increase the
+canvas in exchange for a visible shaft at the arrowhead.
+
+Runs between adjacent frames can share a bend coordinate when their transverse
+intervals are disjoint. Only overlapping intervals constrain the relative order
+of their channels. Centering each bend between its earliest and latest feasible
+channel makes opposite branches of a balanced fan reflect about its center.
+
+For two facing panels whose leaves exchange directed handoffs, a direct drawing
+can express the entire graph in two columns. Each nested group must occupy
+consecutive rows. Within the search budget, the grouped handoff placement
+enumerates both panels' legal row orders and minimizes crossings between
+straight connections. It then minimizes the sum of row distances on normalized
+scales. Larger search spaces use alternating sibling-order sweeps and retain
+only improvements to the same crossing and distance costs. Edges sharing a
+leaf receive distinct ports in opposite-endpoint order. An automatic leaf
+can grow enough to separate its arrowheads. Measured captions occupy the
+space between the panel frames, clear of unrelated wires and other captions.
+For larger combinatorial searches, alternating sweeps sort siblings by the
+average rank of their neighbors and retain improvements. Measured captions
+reserve space between the columns. Declarations that paint the same geometry
+as an implicit default keep the same layout choices.
+
+Spacing, alternate rank order and nested placement share an allowance for
+complete placement and routing trials. The allowance scales with the number
+of edges and the square of the obstacle count, an estimate of the work in an
+orthogonal search. An expensive diagram gets one trial that can tighten both
+axes. Local route repairs and the requested seed search remain available.
+
+Alternate placements and route refinements have work limits. Each trial starts
+from an owned graph or records sufficient state to restore the incumbent.
+Unsupported geometry and exhausted budgets leave a complete drawing available.
 
 ## Compatibility
 

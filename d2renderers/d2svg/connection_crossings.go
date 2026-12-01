@@ -9,14 +9,15 @@ import (
 	"strings"
 
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/svg"
-	"github.com/d2lang/d2/lib/xsort"
+	"github.com/d2lang/d2/internal/svg"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 type crossingEffect struct {
 	id                string
 	mask              bool
 	replacesEmptyMask bool
+	labelGaps         []d2target.SequenceLabelGap
 }
 
 func (c crossingEffect) attribute() svg.Attribute {
@@ -36,7 +37,7 @@ type crossingViewport struct {
 // or immediately if a masked shaft or its board will animate.
 const staticCrossingMaskElements = 48
 
-func (v crossingViewport) planCrossings(boardID string, crossings [][]d2target.ConnectionGap, diagram *d2target.Diagram, frame bool) map[int]crossingEffect {
+func (v crossingViewport) planCrossings(boardID string, crossings [][]d2target.ConnectionGap, diagram *d2target.Diagram, frame bool, labelGaps map[int][]d2target.SequenceLabelGap) map[int]crossingEffect {
 	elements := 0
 	animated := frame
 	for i, gaps := range crossings {
@@ -45,7 +46,7 @@ func (v crossingViewport) planCrossings(boardID string, crossings [][]d2target.C
 			animated = animated || diagram.Connections[i].Animated
 		}
 	}
-	if elements == 0 {
+	if elements == 0 && len(labelGaps) == 0 {
 		return nil
 	}
 	defaultStyles := UsesDefaultStylesheet()
@@ -53,11 +54,11 @@ func (v crossingViewport) planCrossings(boardID string, crossings [][]d2target.C
 	// Each crossing effect covers exactly the board. Keep a separate label
 	// mask only if a caption, icon or border label could cut the shaft.
 	emptyMask := defaultStyles && !slices.ContainsFunc(diagram.Shapes, hasBorderLabel) &&
-		!slices.ContainsFunc(diagram.Connections, func(c d2target.Connection) bool { return c.Label != "" || c.HasStaticIcon() })
+		!slices.ContainsFunc(diagram.Connections, func(c d2target.Connection) bool { return c.HasLabel() || c.HasStaticIcon() })
 
 	effects := make(map[int]crossingEffect)
 	for i, gaps := range crossings {
-		if len(gaps) == 0 {
+		if len(gaps) == 0 && len(labelGaps[i]) == 0 {
 			continue
 		}
 		id := boardID + "-cg" + strconv.Itoa(i)
@@ -65,7 +66,7 @@ func (v crossingViewport) planCrossings(boardID string, crossings [][]d2target.C
 			// Custom stylesheets may select the original groups and IDs.
 			id = "crossings-" + boardID + "-" + strconv.Itoa(i)
 		}
-		effects[i] = crossingEffect{id: id, mask: !useClips || !v.canClip(gaps), replacesEmptyMask: emptyMask}
+		effects[i] = crossingEffect{id: id, mask: len(labelGaps[i]) != 0 || !useClips || !v.canClip(gaps), replacesEmptyMask: emptyMask, labelGaps: labelGaps[i]}
 	}
 	return effects
 }
@@ -78,10 +79,10 @@ func (v crossingViewport) writeCrossings(buf *bytes.Buffer, effects map[int]cros
 	var bounds []svg.Attribute
 	var backdrop, shell string
 	for i, gaps := range crossings {
-		if len(gaps) == 0 {
+		effect, ok := effects[i]
+		if !ok {
 			continue
 		}
-		effect := effects[i]
 		if effect.mask {
 			if bounds == nil {
 				bounds = []svg.Attribute{svg.IntAttr("x", v.left), svg.IntAttr("y", v.top), svg.IntAttr("width", v.width), svg.IntAttr("height", v.height)}
@@ -92,6 +93,13 @@ func (v crossingViewport) writeCrossings(buf *bytes.Buffer, effects map[int]cros
 			buf.WriteString(backdrop)
 			for _, g := range gaps {
 				buf.WriteString(svg.EmptyElement("circle", svg.FloatAttr("cx", g.Center.X), svg.FloatAttr("cy", g.Center.Y), svg.FloatAttr("r", g.Radius), svg.Attr("fill", "black")))
+			}
+			for _, g := range effect.labelGaps {
+				attrs := []svg.Attribute{svg.FloatAttr("x", g.TopLeft.X), svg.FloatAttr("y", g.TopLeft.Y), svg.FloatAttr("width", g.Width), svg.FloatAttr("height", g.Height), svg.Attr("fill", "black")}
+				if g.Opacity != 1 {
+					attrs = append(attrs, svg.FloatAttr("opacity", g.Opacity))
+				}
+				buf.WriteString(svg.EmptyElement("rect", attrs...))
 			}
 			buf.WriteString(svg.CloseElement("mask"))
 			continue

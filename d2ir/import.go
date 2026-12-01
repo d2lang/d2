@@ -83,6 +83,18 @@ func (c *compiler) _import(imp *d2ast.Import, importer Node) (Node, bool) {
 	i := len(c.filterImports)
 	c.filterImports = append(c.filterImports, filterImport{site: importer, source: imp})
 	node, ok := c.__import(imp, importTemplateSafeAt(importer), fieldImport)
+	if ok && NodeBoardKind(importer) != "" {
+		switch src := node.(type) {
+		case *Map:
+			markImportedPlaybackRoot(src)
+		case *Field:
+			// Board selections retain their file ancestry. A detached, cached
+			// data field is not a board, even if its contents resemble one.
+			if src.Parent() != nil && NodeBoardKind(src) != "" {
+				markImportedPlaybackRoot(RootMap(ParentMap(src)))
+			}
+		}
+	}
 	errors := c.filterImports[i].errors
 	c.filterImports = c.filterImports[:i]
 	if !ok || len(errors) == 0 {
@@ -220,7 +232,7 @@ func (c *compiler) __import(imp *d2ast.Import, templateSafe, fieldImport bool) (
 
 	ir := &Map{}
 	ir.initRoot()
-	ir.parent.(*Field).References[0].Context_.Scope = ast
+	ir.parent.(*Field).References[0].context.Scope = ast
 
 	c.compileMap(ir, ast, ast)
 	if c.stopped() {
@@ -291,7 +303,7 @@ func (c *compiler) peekImport(imp *d2ast.Import) (*Map, bool) {
 
 	ir := &Map{}
 	ir.initRoot()
-	ir.parent.(*Field).References[0].Context_.Scope = ast
+	ir.parent.(*Field).References[0].context.Scope = ast
 
 	c.compileMap(ir, ast, ast)
 	if c.stopped() {
@@ -324,8 +336,9 @@ func (c *compiler) loadImportAST(impPath string, source d2ast.Node, parseErr *d2
 	defer f.Close()
 
 	ast, err := d2parser.ParseContext(c.ctx, impPath, f, &d2parser.ParseOptions{
-		UTF16Pos:   c.utf16Pos,
-		ParseError: parseErr,
+		UTF16Pos:              c.utf16Pos,
+		FixedPositionEncoding: c.fixedPositionEncoding,
+		ParseError:            parseErr,
 	})
 	if err != nil {
 		return nil, nil, false
@@ -353,14 +366,14 @@ func nilScopeMap(n Node) {
 		}
 	case *Edge:
 		for _, r := range n.References {
-			r.Context_.ScopeMap = nil
+			r.context.ScopeMap = nil
 		}
 		if n.Map() != nil {
 			nilScopeMap(n.Map())
 		}
 	case *Field:
 		for _, r := range n.References {
-			r.Context_.ScopeMap = nil
+			r.context.ScopeMap = nil
 		}
 		if n.Map() != nil {
 			nilScopeMap(n.Map())

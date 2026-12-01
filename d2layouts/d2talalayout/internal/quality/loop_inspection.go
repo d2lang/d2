@@ -117,6 +117,20 @@ func (s *LoopInspection) Preserves(before *LoopInspection) bool {
 	return true
 }
 
+// HasNewNodeOverlap reports whether a proposed placement introduced a visible
+// box-on-box collision that was not present on the baseline board.
+func (s *LoopInspection) HasNewNodeOverlap(before *LoopInspection) bool {
+	if s.incomplete || before.incomplete {
+		return true
+	}
+	for pair, count := range s.pairs {
+		if count > before.pairs[pair] && pair[0].part == nodeBody && pair[1].part == nodeBody {
+			return true
+		}
+	}
+	return false
+}
+
 // CollectObstructedRoutes identifies the wires whose route or caption acquired
 // a collision on a proposed board placement. Ordinary wire crossings are legal.
 func (s *LoopInspection) CollectObstructedRoutes(before *LoopInspection, edges, labels map[layoutgraph.EntityID]bool, boxes map[layoutgraph.EntityID][]geo.Box) bool {

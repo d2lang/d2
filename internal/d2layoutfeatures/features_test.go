@@ -18,6 +18,8 @@ func TestFeatureSupport(t *testing.T) {
 		{"ordinary edges", "a -> b", true, true},
 		{"locked positions", "a: {top: 10; left: 20}", false, false},
 		{"container dimensions", "a: {width: 300; b}", false, true},
+		{"sequence actor and span dimensions", "s: {shape: sequence-diagram; api: {width: 150; work: {height: 60; inner}}; api.work.inner -> client; api.again: {shape: actor}}", true, true},
+		{"ordinary container enclosing a sequence", "box: {width: 300; s: {shape: sequence-diagram; api -> client}}", false, true},
 		{"object near", "a\nb: {near: a}", false, false},
 		{"constant near", "a: {near: top-center}", true, true},
 		{"descendant edges", "a.b\na -> a.b", false, true},

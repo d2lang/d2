@@ -35,7 +35,7 @@ type rankSimplexScratch struct {
 	computedBalance []int64
 }
 
-func (problem *rankProblem) solve(initialLevels []int64, guard *limits.OptimizationWorkGuard) ([]int64, int64, error) {
+func (problem *rankProblem) solve(initialLevels []int64, guard *limits.OptimizationWorkGuard, latest bool) ([]int64, int64, error) {
 	solver, err := newRankSimplex(problem, guard)
 	if err != nil {
 		return nil, 0, err
@@ -51,6 +51,11 @@ func (problem *rankProblem) solve(initialLevels []int64, guard *limits.Optimizat
 	dualValue, err := solver.certify(levels, tree, guard)
 	if err != nil {
 		return nil, 0, err
+	}
+	if latest {
+		if err := solver.shiftToLatest(levels, tree, guard); err != nil {
+			return nil, 0, err
+		}
 	}
 	return levels, dualValue, nil
 }
@@ -568,4 +573,61 @@ func rankSpan(edge rankEdge, levels []int64) (int64, error) {
 		return 0, errors.New("edge span overflow")
 	}
 	return span, nil
+}
+
+// shiftToLatest keeps the primary optimum and its height, choosing the latest
+// possible rank for every node. An edge with slack s imposes shift[from] <=
+// shift[to]+s. Positive dual flow also requires the edge to remain tight, so
+// its endpoints must move together. Shortest paths through these difference
+// constraints propagate the last rank's upper bounds, including whole blocks
+// that cannot move one node at a time. Integer bounds never exceed the height.
+func (solver *rankSimplex) shiftToLatest(levels []int64, tree []bool, guard *limits.OptimizationWorkGuard) error {
+	last := slices.Max(levels)
+	height := last - slices.Min(levels) + 1
+	if height <= 0 || height > int64(len(levels)) {
+		return invariant.Errorf("invalid height %d for a tight spanning tree", height)
+	}
+	shift := make([]int64, len(levels))
+	buckets := make([][]int, height)
+	for i, level := range levels {
+		shift[i] = last - level
+		buckets[shift[i]] = append(buckets[shift[i]], i)
+	}
+	for distance := range buckets {
+		for head := 0; head < len(buckets[distance]); head++ {
+			if err := guard.Step(); err != nil {
+				return err
+			}
+			node := buckets[distance][head]
+			if shift[node] != int64(distance) {
+				continue
+			}
+			for _, index := range solver.incidentEdges[solver.incidentStart[node]:solver.incidentStart[node+1]] {
+				if err := guard.Step(); err != nil {
+					return err
+				}
+				edge := solver.problem.edges[index]
+				next, bound := edge.from, shift[node]
+				if node == edge.to {
+					slack, err := rankSlack(edge, levels)
+					if err != nil {
+						return err
+					}
+					bound += slack
+				} else if tree[index] && solver.scratch.cutValue[index] > 0 {
+					next = edge.to
+				} else {
+					continue
+				}
+				if bound < shift[next] {
+					shift[next] = bound
+					buckets[bound] = append(buckets[bound], next)
+				}
+			}
+		}
+	}
+	for i := range levels {
+		levels[i] += shift[i]
+	}
+	return guard.Finish()
 }

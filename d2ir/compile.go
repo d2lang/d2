@@ -3,6 +3,7 @@ package d2ir
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"math"
 	"net/url"
@@ -38,6 +39,7 @@ type globContext struct {
 }
 
 type compiler struct {
+	globWarnings        *globWarningObserver
 	arrayAccess         []*arrayAccessCheck
 	fieldArrayAccess    map[*Field][]*arrayAccessCheck
 	hasTemplateNull     bool
@@ -51,6 +53,7 @@ type compiler struct {
 	spreadRuleCopies      map[spreadRuleScope]*globContext
 	fieldOrder            uint64
 	err                   *d2parser.ParseError
+	reportDeprecation     func(code string, r d2ast.Range, message string)
 	ctx                   context.Context
 	contextErr            error
 	expansionErr          error
@@ -81,6 +84,7 @@ type compiler struct {
 	scalarResolutions       map[*Scalar]scalarResolution
 	substitutionVisits      map[Node]struct{}
 	utf16Pos                bool
+	fixedPositionEncoding   bool
 
 	// Stack of globs that must be recomputed at each new object in and below the current scope.
 	globContextStack [][]*globContext
@@ -96,6 +100,9 @@ type compiler struct {
 	filterOperands       map[filterOperand]filterResult
 	lazyGlobBeingApplied bool
 	replayingSpreadGlobs bool
+	sequenceGlobs        *sequenceGlobTargets
+	sequenceStyleRules   map[*Map][]*globContext
+	sequenceShapeCache   SequenceShapeCache
 	// Steps that the glob being applied has entered, and steps with no map
 	// that are to be copied from them once it has applied (see awaitsBase).
 	globSteps         map[*Field]struct{}
@@ -118,18 +125,27 @@ type compiler struct {
 }
 
 type CompileOptions struct {
+	// ReportGlobWarning receives non-fatal source findings after a successful full compile.
+	ReportGlobWarning func(code string, r d2ast.Range, message string)
+	// ReportDeprecation receives deprecation warnings discovered during IR evaluation,
+	// such as deprecated shape or constraint names in glob filters.
+	ReportDeprecation func(code string, r d2ast.Range, message string)
+	// WarnUnmatchedGlob enables diagnostics for source style selectors that never matched.
+	WarnUnmatchedGlob bool
 	// Partial returns the IR built so far together with compile errors. It is
 	// for language tooling. A partial IR may be incomplete and must not be rendered.
 	Partial bool
 	// AnimateDuration overrides the root animate-duration, in milliseconds.
 	AnimateDuration *int64
-	// AnimateTweens controls sampling of step transitions. Nil follows
+	// AnimateTweens controls sampling of step and scenario transitions. Nil follows
 	// the root animate-interval. False compiles only the authored endpoints.
 	AnimateTweens *bool
 	// Context stops parsing and compilation when canceled. A nil Context is
 	// treated as context.Background().
 	Context  context.Context
 	UTF16Pos bool
+	// FixedPositionEncoding applies UTF16Pos to imports in all supported encodings.
+	FixedPositionEncoding bool
 	// MaxVariableExpansion bounds work added by substitutions and automatic
 	// copies. Zero uses DefaultMaxVariableExpansion.
 	MaxVariableExpansion int64
@@ -196,21 +212,26 @@ func Compile(ast *d2ast.Map, opts *CompileOptions) (*Map, []string, error) {
 		return nil, nil, err
 	}
 	c := &compiler{
-		ctx:                 ctx,
-		retainTweenBindings: (opts.AnimateTweens == nil || *opts.AnimateTweens) && (opts.AnimateDuration == nil || *opts.AnimateDuration > 0),
-		fs:                  opts.FS,
-		variableExpansion:   variableExpansion,
-		globExpansion:       globExpansion,
-		edgeExpansion:       edgeExpansion,
-		edgeExpansionWork:   edgeExpansionWork,
-		utf16Pos:            opts.UTF16Pos,
+		ctx:                   ctx,
+		reportDeprecation:     opts.ReportDeprecation,
+		retainTweenBindings:   (opts.AnimateTweens == nil || *opts.AnimateTweens) && (opts.AnimateDuration == nil || *opts.AnimateDuration > 0),
+		fs:                    opts.FS,
+		variableExpansion:     variableExpansion,
+		globExpansion:         globExpansion,
+		edgeExpansion:         edgeExpansion,
+		edgeExpansionWork:     edgeExpansionWork,
+		utf16Pos:              opts.UTF16Pos,
+		fixedPositionEncoding: opts.FixedPositionEncoding,
+	}
+	if opts.ReportGlobWarning != nil && !opts.Partial {
+		c.globWarnings = &globWarningObserver{entry: ast, report: opts.ReportGlobWarning, unmatched: opts.WarnUnmatchedGlob, byKey: make(map[*d2ast.Key]*observedGlob)}
 	}
 	c.initCompilation()
 	m := &Map{}
 	m.initRoot()
 	m.variableExpansion = variableExpansion
-	m.parent.(*Field).References[0].Context_.Scope = ast
-	m.parent.(*Field).References[0].Context_.ScopeAST = ast
+	m.parent.(*Field).References[0].context.Scope = ast
+	m.parent.(*Field).References[0].context.ScopeAST = ast
 
 	c.pushImportStack(&d2ast.Import{
 		Path: []*d2ast.StringBox{d2ast.RawStringBox(ast.GetRange().Path, true)},
@@ -265,6 +286,9 @@ func Compile(ast *d2ast.Map, opts *CompileOptions) (*Map, []string, error) {
 			return m, c.imports, c.err
 		}
 		return nil, nil, c.err
+	}
+	if c.globWarnings != nil {
+		c.globWarnings.finish(m)
 	}
 	return m, c.imports, nil
 }
@@ -406,13 +430,20 @@ func (c *compiler) compileSubstitutionsWalk(m *Map, varsStack []*Map, source d2a
 		if !c.visitSubstitutionNode(f, f.LastRef().AST(), seen) {
 			return
 		}
+		removed := false
 		if f.Primary() != nil {
 			if !c.visitSubstitutionNode(f.Primary(), f.LastRef().AST(), seen) {
 				return
 			}
-			removed := c.resolveSubstitutions(varsStack, f)
+			removed = c.resolveSubstitutions(varsStack, f)
 			if removed {
 				i--
+			}
+		}
+		if !removed && len(f.shapeChanges) != 0 {
+			c.resolveShapeChanges(f, varsStack)
+			if c.stopped() {
+				return
 			}
 		}
 		// Whole-value aliases share their original composite, including its
@@ -448,6 +479,9 @@ func (c *compiler) compileSubstitutionsWalk(m *Map, varsStack []*Map, source d2a
 		if e.Map() != nil {
 			c.compileSubstitutionsWalk(e.Map(), varsStack, e.LastRef().AST())
 		}
+	}
+	if c.sequenceGlobs == nil && (len(c.sequenceStyleRules[m]) > 0 || len(m.globs) > 0) && c.sequenceShapeValue(m, false) == "sequence-diagram" {
+		c.applySequenceGlobs(m)
 	}
 }
 
@@ -498,12 +532,36 @@ func ParseAnimateInterval(value string) (int64, bool) {
 	return duration.Milliseconds(), true
 }
 
+func rootPlaybackSetting(name string) bool {
+	switch name {
+	case "animate-interval", "animate-duration", "animate-progress", "animate-progress-color":
+		return true
+	}
+	return false
+}
+
+// A standalone file imported as a board keeps its root declarations. Track
+// their source contexts so inherited copies inside the file can validate,
+// while a new assignment at the import site still has to obey board scope.
+func markImportedPlaybackRoot(m *Map) {
+	config := m.getFieldIndexed(d2ast.FlatUnquotedString("vars"), d2ast.FlatUnquotedString("d2-config"))
+	if config.Map() == nil {
+		return
+	}
+	for _, f := range config.Map().Fields {
+		if f.Name != nil && rootPlaybackSetting(f.Name.ScalarString()) {
+			f.LastRef().Context().importedPlaybackRoot = true
+		}
+	}
+}
+
 func (c *compiler) validateConfigs(configs *Field) {
 	if configs == nil || configs.Map() == nil {
 		return
 	}
 
-	if NodeBoardKind(ParentMap(ParentMap(configs))) == "" {
+	board := ParentMap(ParentMap(configs))
+	if NodeBoardKind(board) == "" {
 		c.errorf(configs.LastRef().AST(), `"%s" can only appear at root vars`, configs.Name.ScalarString())
 		return
 	}
@@ -520,14 +578,11 @@ func (c *compiler) validateConfigs(configs *Field) {
 		}
 
 		name := f.Name.ScalarString()
-		if name == "animate-progress" || name == "animate-progress-color" || name == "animate-duration" {
-			board := ParentMap(ParentMap(configs))
-			if !board.Root() {
-				global := RootMap(board).getFieldIndexed(d2ast.FlatUnquotedString("vars"), configs.Name, f.Name)
-				if global == nil || global.LastRef().AST() != f.LastRef().AST() {
-					c.errorf(f.LastRef().AST(), `"%s" can only be set in the diagram's root vars.d2-config`, name)
-					continue
-				}
+		if rootPlaybackSetting(name) && !board.Root() && !f.LastRef().Context().importedPlaybackRoot {
+			global := RootMap(board).getFieldIndexed(d2ast.FlatUnquotedString("vars"), configs.Name, f.Name)
+			if global == nil || global.LastRef().AST() != f.LastRef().AST() {
+				c.errorf(f.LastRef().AST(), `"%s" can only be set in the diagram's root vars.d2-config`, name)
+				continue
 			}
 		}
 		switch name {
@@ -561,10 +616,16 @@ func (c *compiler) validateConfigs(configs *Field) {
 				c.errorf(f.LastRef().AST(), `"%s" needs a map`, f.Name.ScalarString())
 				continue
 			}
-		case "theme-id", "dark-theme-id":
+		case "theme", "dark-theme":
 			if _, err := d2themescatalog.Resolve(val); err != nil {
 				c.errorf(f.LastRef().AST(), "%s: %v", f.Name.ScalarString(), err)
 			}
+		case "theme-id", "dark-theme-id":
+			if _, err := d2themescatalog.Resolve(val); err != nil {
+				c.errorf(f.LastRef().AST(), "%s: %v", f.Name.ScalarString(), err)
+				continue
+			}
+			c.warnDeprecatedConfigKey(f, strings.TrimSuffix(name, "-id"))
 		case "pad":
 			_, err := strconv.Atoi(val)
 			if err != nil {
@@ -575,6 +636,24 @@ func (c *compiler) validateConfigs(configs *Field) {
 		default:
 			c.errorf(f.LastRef().AST(), `"%s" is not a valid config`, f.Name.ScalarString())
 		}
+	}
+}
+
+func (c *compiler) warnDeprecatedConfigKey(f *Field, replacement string) {
+	if c.reportDeprecation == nil {
+		return
+	}
+	msg := fmt.Sprintf(`config key %q is deprecated and will be removed in D2 1.0. Use %q instead.`, f.Name.ScalarString(), replacement)
+	warned := false
+	for _, ref := range f.References {
+		if ref.String == nil || ref.DueToGlob() {
+			continue
+		}
+		c.reportDeprecation("deprecated-config-key", ref.String.GetRange(), msg)
+		warned = true
+	}
+	if !warned && f.Name != nil {
+		c.reportDeprecation("deprecated-config-key", f.Name.GetRange(), msg)
 	}
 }
 
@@ -795,9 +874,9 @@ func (c *compiler) resolveSubstitutions(varsStack []*Map, node Node) (removedFie
 					}
 					switch n := node.(type) {
 					case *Field:
-						n.Primary_ = nil
+						n.primary = nil
 					case *Edge:
-						n.Primary_ = nil
+						n.primary = nil
 					}
 				} else {
 					if i == 0 && len(s.Value) == 1 {
@@ -814,6 +893,7 @@ func (c *compiler) resolveSubstitutions(varsStack []*Map, node Node) (removedFie
 						node.Primary().markdown = value.markdown
 						node.Primary().globPattern = value.globPattern
 						node.Primary().TweenOffset = value.TweenOffset
+						node.Primary().NumericTween = value.NumericTween
 					} else {
 						s.Value[i].String = go2.Pointer(resolvedField.Primary().Value.ScalarString())
 						subbed = true
@@ -834,12 +914,12 @@ func (c *compiler) resolveSubstitutions(varsStack []*Map, node Node) (removedFie
 						if !c.reserveVariableCopy(box.Substitution, m) {
 							return
 						}
-						if n.Map_ == nil {
-							n.Map_ = m.Copy(n).(*Map)
-							n.Map_.nestDeclarationOrder(&useOrder)
+						if n.map_ == nil {
+							n.map_ = m.Copy(n).(*Map)
+							n.map_.nestDeclarationOrder(&useOrder)
 						} else {
 							site := &spreadSite{fieldOrder: useOrder, compiler: c, source: n}
-							mergeMap(n.Map_, m, true, site, site.insertionIndex(n.Map_))
+							mergeMap(n.map_, m, true, site, site.insertionIndex(n.map_))
 						}
 					}
 				}
@@ -890,6 +970,7 @@ func (c *compiler) resolveSubstitutions(varsStack []*Map, node Node) (removedFie
 				s.Value[i].String = go2.Pointer(primary.Value.ScalarString())
 				if len(s.Value) == 1 {
 					node.Primary().TweenOffset = primary.TweenOffset
+					node.Primary().NumericTween = primary.NumericTween
 				}
 				subbed = true
 			}
@@ -903,6 +984,11 @@ func (c *compiler) resolveSubstitutions(varsStack []*Map, node Node) (removedFie
 	case *d2ast.BlockString:
 		if strings.Contains(s.Value, "${") {
 			s.Value = c.resolveMarkdown(node, s.Value, varsStack, markdownOuterStart)
+		}
+	}
+	if f, ok := node.(*Field); ok && !missing && f.Primary() != nil && d2ast.Keyword(f.Name) == "link" {
+		if ref := f.LastPrimaryRef(); ref != nil {
+			c.compileLink(f, ref.Context())
 		}
 	}
 	return removedField
@@ -1070,8 +1156,8 @@ func walkComposite(composite Composite, visit func(Node) bool) bool {
 				stack = append(stack, n.Composite)
 			}
 		case *Edge:
-			if n != nil && n.Map_ != nil {
-				stack = append(stack, n.Map_)
+			if n != nil && n.map_ != nil {
+				stack = append(stack, n.map_)
 			}
 		case *Array:
 			if n == nil {
@@ -1229,7 +1315,7 @@ func stepBase(stepsMap *Map, i int, f *Field) *Map {
 
 func (c *compiler) overlay(base *Map, f *Field) {
 	if f.Map() == nil {
-		c.errorf(f.References[0].Context_.Key, "invalid %s", NodeBoardKind(f))
+		c.errorf(f.References[0].context.Key, "invalid %s", NodeBoardKind(f))
 		return
 	}
 
@@ -1237,7 +1323,8 @@ func (c *compiler) overlay(base *Map, f *Field) {
 	if len(f.References) > 0 {
 		source = f.LastRef().AST()
 	}
-	if !c.reserveVariableCopy(source, base) {
+	baseView, _ := base.baseCopyView()
+	if !c.reserveBoardCopy(source, &baseView) {
 		return
 	}
 	from := base
@@ -1249,7 +1336,8 @@ func (c *compiler) overlay(base *Map, f *Field) {
 	// An annotation points at something for the length of its own board. The
 	// next step starts without the marks and caption of the one before it.
 	base.deleteAnnotations()
-	if !c.reserveVariableCopy(source, f.Map()) {
+	base.markImplicit(implicitInherited)
+	if !c.reserveBoardCopy(source, f.Map()) {
 		return
 	}
 	overlayMapIndexed(base, f.Map())
@@ -1609,6 +1697,9 @@ func (c *compiler) compileMapWithChecks(dst *Map, ast, scopeAST *d2ast.Map, chec
 		}
 		switch {
 		case n.MapKey != nil:
+			if c.globWarnings != nil && n.MapKey.Range.Path == c.globWarnings.entry.Range.Path && len(c.globRefContextStack) == 0 && n.MapKey.HasGlob() {
+				c.globWarnings.register(n.MapKey, dst)
+			}
 			c.compileKey(&RefContext{
 				Key:      n.MapKey,
 				Scope:    ast,
@@ -1625,13 +1716,13 @@ func (c *compiler) compileMapWithChecks(dst *Map, ast, scopeAST *d2ast.Map, chec
 			}
 			f := &Field{
 				parent: dst,
-				Primary_: &Scalar{
+				primary: &Scalar{
 					Value: &d2ast.UnquotedString{
 						Value: []d2ast.InterpolationBox{{Substitution: n.Substitution}},
 					},
 				},
 				References: []*FieldReference{{
-					Context_: &RefContext{
+					context: &RefContext{
 						Scope:    ast,
 						ScopeMap: dst,
 						ScopeAST: scopeAST,
@@ -1639,7 +1730,7 @@ func (c *compiler) compileMapWithChecks(dst *Map, ast, scopeAST *d2ast.Map, chec
 				}},
 			}
 			f.declaration = c.assignmentOrder()
-			f.Primary_.order = f.declaration
+			f.primary.order = f.declaration
 			f.References[0].order = f.declaration
 			dst.appendField(f)
 		case n.Import != nil:
@@ -1656,6 +1747,18 @@ func (c *compiler) compileMapWithChecks(dst *Map, ast, scopeAST *d2ast.Map, chec
 				continue
 			}
 			impn.(Importable).SetImportAST(n.Import)
+			if NodeBoardKind(dst) == "" {
+				if parent := ParentField(dst); parent != nil && d2ast.Keyword(parent.Name) != "" {
+					switch impn := impn.(type) {
+					case *Field:
+						impn.markImplicit(implicitSpreadImport)
+					case *Map:
+						impn.markImplicit(implicitSpreadImport)
+					}
+				} else {
+					impn.Map().markTopLevelAttributesImplicit(implicitSpreadImport)
+				}
+			}
 
 			for _, gctx := range impn.Map().globs {
 				if c.stopped() {
@@ -1695,19 +1798,56 @@ func (c *compiler) compileMapWithChecks(dst *Map, ast, scopeAST *d2ast.Map, chec
 			if !c.reserveVariableCopy(n.Import, impn.Map()) {
 				return
 			}
+			if impnf, ok := impn.(*Field); ok {
+				if dstf := ParentField(dst); dstf != nil {
+					if isShapeOptionField(dstf) {
+						importOrder := c.assignmentOrder()
+						impnf.nestDeclarationOrder(&importOrder)
+						oldPrimary := dstf.primary
+						if impnf.primary != nil {
+							dstf.primary = impnf.primary.Copy(dstf).(*Scalar)
+							ofStart := impnf.shapeStartOrder()
+							ofReset := impnf.mapReset.sequence != 0
+							if oldPrimary == nil {
+								dstf.shapeStart = ofStart
+								if ofReset {
+									dst.clearContents()
+									if dstf.mapReset.before(importOrder) {
+										dstf.mapReset = importOrder
+									}
+								}
+							} else if same, known := sameShapeScalar(oldPrimary.Value, impnf.primary.Value); known {
+								if !same || ofReset {
+									dst.clearContents()
+									dstf.shapeStart = ofStart
+									if dstf.mapReset.before(importOrder) {
+										dstf.mapReset = importOrder
+									}
+								} else if dstf.shapeStart.sequence == 0 || ofStart.before(dstf.shapeStart) {
+									dstf.shapeStart = ofStart
+								}
+							} else {
+								if ofReset {
+									dst.clearContents()
+									if dstf.mapReset.before(importOrder) {
+										dstf.mapReset = importOrder
+									}
+								}
+								dstf.recordShapeChange(oldPrimary, dstf.primary, importOrder)
+							}
+						}
+						for _, ch := range impnf.shapeChanges {
+							dstf.recordShapeChange(ch.prev, ch.next, ch.order)
+						}
+					} else if impnf.primary != nil {
+						dstf.primary = impnf.primary.Copy(dstf).(*Scalar)
+					}
+				}
+			}
 			overlayMapIndexed(dst, impn.Map())
 			c.recordImport(dst, impn.Map())
 			impDir := n.Import.Dir()
 			c.extendLinks(dst, ParentField(dst), impDir)
-
-			if impnf, ok := impn.(*Field); ok {
-				if impnf.Primary_ != nil {
-					dstf := ParentField(dst)
-					if dstf != nil {
-						dstf.Primary_ = impnf.Primary_.Copy(dstf).(*Scalar)
-					}
-				}
-			}
 		}
 	}
 }
@@ -1780,6 +1920,12 @@ func (c *compiler) compileKey(refctx *RefContext) {
 		}()
 		declared = c.getGlobContext(refctx) == nil
 		g = c.ensureGlobContext(refctx)
+		if declared && !c.lazyGlobBeingApplied && sequenceStyleRule(refctx.Key) {
+			if c.sequenceStyleRules == nil {
+				c.sequenceStyleRules = make(map[*Map][]*globContext)
+			}
+			c.sequenceStyleRules[refctx.ScopeMap] = append(c.sequenceStyleRules[refctx.ScopeMap], g)
+		}
 		inBoards = isBoardGroup(refctx.ScopeMap) && connectsInBoards(refctx.Key)
 		if !inBoards && !c.lazyGlobBeingApplied && replaysEdgeProperties(refctx.Key) {
 			refctx.ScopeMap.addEdgeRule(g)
@@ -2073,6 +2219,9 @@ func (c *compiler) compileField(dst *Map, kp *d2ast.KeyPath, refctx *RefContext)
 		}
 		before := f.Primary()
 		c._compileField(f, refctx)
+		if c.sequenceGlobs != nil && f.Primary() != before && f.Primary() != nil && hasSubstitution(f.Primary().Value) {
+			c.resolveSubstitutions(declarationScopes(f, nil), f)
+		}
 		if c.filterReads != 0 && f.Primary() != before && len(c.globRefContextStack) > 0 && IsVar(f) {
 			c.updateFilterVariable(f)
 		}
@@ -2118,13 +2267,14 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 		rule := c.mapRefContextStack[len(c.mapRefContextStack)-1]
 		operand := &Field{
 			parent:     rule.ScopeMap,
-			References: []*FieldReference{{Context_: refctx, String: keyPath.Last().Unbox()}},
+			References: []*FieldReference{{context: refctx, String: keyPath.Last().Unbox()}},
 		}
 		filter = evaluation.operand(&Scalar{parent: operand, Value: filter}, rule.ScopeMap)
 		if filter == nil {
 			return false
 		}
 	}
+	c.warnDeprecatedFilter(keyPath, filter)
 
 	owner := refctx.ScopeMap.Parent()
 	scope := refctx.ScopeMap
@@ -2174,6 +2324,9 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 		}
 	}
 	if len(fa) == 0 {
+		if matchDefaultShapeOption(scope, keyPath, filter) {
+			return true
+		}
 		if endpoint && len(keyPath.Path) > 1 && !(len(keyPath.Path) == 2 && d2ast.Keyword(keyPath.Path[0].Unbox()) == "style") {
 			return false
 		}
@@ -2188,7 +2341,7 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 		last := globFilterKey(keyPath.Last().Unbox())
 		switch last {
 		case "shape":
-			return matchesFilterValue(d2ast.FlatUnquotedString("rectangle"), filter)
+			return matchesShapeFilterValue(d2ast.FlatUnquotedString(d2target.ShapeRectangle), filter)
 		case "border-radius", "stroke-dash":
 			return matchesFilterValue(d2ast.FlatUnquotedString("0"), filter)
 		case "opacity":
@@ -2225,13 +2378,88 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 			return false
 		}
 	}
+	match := matchesFilterValue
+	switch globFilterKey(keyPath.Last().Unbox()) {
+	case "shape":
+		match = matchesShapeFilterValue
+	case "constraint":
+		match = matchesConstraintFilterValue
+	}
 	for _, f := range fa {
-		matches := evaluation.matches(f, filter)
+		matches := evaluation.matches(f, filter, match)
 		if endpoint && matches || !endpoint && !matches {
 			return matches
 		}
 	}
 	return !endpoint
+}
+
+func isFilterPattern(filter d2ast.Scalar) bool {
+	if _, ok := filter.(interpolatedGlobOperand); ok {
+		return true
+	}
+	us, ok := filter.(*d2ast.UnquotedString)
+	return ok && us.Pattern != nil
+}
+
+func (c *compiler) warnDeprecatedFilter(keyPath *d2ast.KeyPath, filter d2ast.Scalar) {
+	if c.reportDeprecation == nil || filter == nil || isFilterPattern(filter) {
+		return
+	}
+	val := filter.ScalarString()
+	switch globFilterKey(keyPath.Last().Unbox()) {
+	case "shape":
+		if canonical, ok := d2target.DeprecatedShapeName(val); ok {
+			c.reportDeprecation("deprecated-shape-name", filter.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use %q instead.`, val, canonical))
+		}
+	case "constraint":
+		if canonical, ok := d2target.DeprecatedSQLConstraint(val); ok {
+			c.reportDeprecation("deprecated-constraint-name", filter.GetRange(), fmt.Sprintf(`constraint %q is deprecated and will be removed in D2 1.0. Use %q instead.`, val, canonical))
+		}
+	}
+}
+
+// matchesShapeFilterValue matches shape names the way the compiler resolves
+// them, ignoring case and deprecated spellings: &shape: sql-table matches
+// shape: SQL_TABLE. Patterns match the written or the canonical name.
+func matchesShapeFilterValue(value, filter d2ast.Scalar) bool {
+	return matchesCanonicalFilterValue(value, filter, d2target.CanonicalShape)
+}
+
+// matchesConstraintFilterValue matches SQL constraint names the way the
+// compiler resolves them, folding deprecated underscore spellings.
+func matchesConstraintFilterValue(value, filter d2ast.Scalar) bool {
+	return matchesCanonicalFilterValue(value, filter, d2target.CanonicalSQLConstraint)
+}
+
+func matchesCanonicalFilterValue(value, filter d2ast.Scalar, canonicalize func(string) string) bool {
+	if value == nil {
+		return false
+	}
+	if matchesFilterValue(value, filter) {
+		return true
+	}
+	canonical := canonicalize(value.ScalarString())
+	if matchesFilterValue(d2ast.FlatUnquotedString(canonical), filter) {
+		return true
+	}
+	if isFilterPattern(filter) {
+		return false
+	}
+	return canonicalize(filter.ScalarString()) == canonical
+}
+
+func matchDefaultShapeOption(m *Map, keyPath *d2ast.KeyPath, filter d2ast.Scalar) bool {
+	path := keyPath.Path
+	if m == nil || len(path) != 2 || d2ast.Keyword(path[0].Unbox()) != "shape" || filter.ScalarString() == "*" {
+		return false
+	}
+	shape := m.getFieldIndexed(path[0].Unbox())
+	if shape == nil || shape.Primary() == nil {
+		return false
+	}
+	option := d2target.FindShapeOption(shape.Primary().Value.ScalarString(), path[1].ScalarString())
+	return option != nil && matchesFilterValue(d2ast.FlatUnquotedString(option.Values.Default), filter)
 }
 
 // handles filters that are not based on fields
@@ -2297,24 +2525,26 @@ func (evaluation *globFilter) labelMatches(node Node, filter d2ast.Scalar) bool 
 	return false
 }
 
-func (evaluation *globFilter) matches(f *Field, filter d2ast.Scalar) bool {
+// matches reports whether a value of f satisfies filter, comparing each with
+// match.
+func (evaluation *globFilter) matches(f *Field, filter d2ast.Scalar, match func(value, filter d2ast.Scalar) bool) bool {
 	array, _ := f.Composite.(*Array)
-	if f.Primary_ != nil {
-		value, resolved := evaluation.value(f.Primary_, false)
-		if matchesFilterValue(value, filter) {
+	if f.primary != nil {
+		value, resolved := evaluation.value(f.primary, false)
+		if match(value, filter) {
 			return true
 		}
 		if resolved != nil {
-			if !evaluation.reserveVariableExpansion(f.Primary_.Value, int64(len(resolved.Values))) {
+			if !evaluation.reserveVariableExpansion(f.primary.Value, int64(len(resolved.Values))) {
 				return false
 			}
 			array = resolved
 		}
 	}
-	return array != nil && evaluation.arrayMatches(array, filter)
+	return array != nil && evaluation.arrayMatches(array, filter, match)
 }
 
-func (evaluation *globFilter) arrayMatches(array *Array, filter d2ast.Scalar) bool {
+func (evaluation *globFilter) arrayMatches(array *Array, filter d2ast.Scalar, match func(value, filter d2ast.Scalar) bool) bool {
 	for _, v := range array.Values {
 		if evaluation.stopped() {
 			return false
@@ -2324,7 +2554,7 @@ func (evaluation *globFilter) arrayMatches(array *Array, filter d2ast.Scalar) bo
 			continue
 		}
 		value, nested := evaluation.value(s, false)
-		if matchesFilterValue(value, filter) {
+		if match(value, filter) {
 			return true
 		}
 		if nested != nil {
@@ -2336,7 +2566,7 @@ func (evaluation *globFilter) arrayMatches(array *Array, filter d2ast.Scalar) bo
 			if !evaluation.reserveVariableExpansion(s.Value, int64(len(nested.Values))) {
 				return false
 			}
-			if evaluation.arrayMatches(nested, filter) {
+			if evaluation.arrayMatches(nested, filter, match) {
 				return true
 			}
 		}
@@ -2392,13 +2622,21 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 		}
 	}
 
+	if c.globWarnings != nil {
+		c.globWarnings.recordMatch(refctx.Key)
+	}
+
 	if (len(refctx.Key.Edges) == 0 || refctx.Key.EdgeKey != nil) && (refctx.Key.Primary.Null != nil || refctx.Key.Value.Null != nil) {
 		// For vars, if we delete the field, it may just resolve to an outer scope var of the same name
 		// Instead we keep it around, so that resolveSubstitutions can find it
-		if !IsVar(ParentMap(f)) {
+		// A caption fill can be inherited from a class after IR resolution.
+		// Keep an explicit null to clear that inherited color.
+		if !IsVar(ParentMap(f)) && !isCaptionFill(f) {
 			m := ParentMap(f)
 			c.recordSpreadDeletion(m, &spreadMember{field: f.Name}, refctx.Key)
 			if !c.keepChildAfterGlobDeletion(f, refctx) {
+				m.rememberSequenceDeletion(f, refctx.order)
+				m.recordClearedField(f.Name, refctx.order)
 				m.deleteField(f)
 			}
 			return
@@ -2416,12 +2654,20 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 		return
 	}
 
+	if m := ParentMap(f); c.lazyGlobBeingApplied && m.hasClearedFieldAfter(f.Name, refctx.order) {
+		if f.primary == nil && f.Composite == nil {
+			m.deleteField(f)
+		}
+		return
+	}
+
 	if refctx.Key.Primary.Unbox() != nil {
 		if c.ignoreLazyGlob(f) {
 			return
 		}
 		c.setFieldPrimary(f, refctx.Key.Primary.Unbox())
 	}
+	ParentMap(f).clearClearedField(f.Name, refctx.order)
 
 	if refctx.Key.Value.Array != nil {
 		a := &Array{
@@ -2433,11 +2679,14 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 		}
 		f.Composite = a
 		f.compositeOrder = c.assignmentOrder()
+		f.compositeImplicit = c.currentImplicit(ParentMap(f))
 		f.mapReset = f.compositeOrder
 	} else if refctx.Key.Value.Map != nil {
 		f.compositeOrder = c.assignmentOrder()
+		implicit := c.currentImplicit(ParentMap(f))
 		scopeAST := refctx.Key.Value.Map
 		if f.Map() == nil {
+			f.compositeImplicit = implicit
 			c.openFieldMap(f)
 			if c.stopped() {
 				return
@@ -2446,6 +2695,9 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 				scopeAST = refctx.ScopeAST
 			}
 		} else {
+			if implicit == 0 {
+				f.compositeImplicit = 0
+			}
 			scopeAST = refctx.ScopeAST
 		}
 		c.mapRefContextStack = append(c.mapRefContextStack, refctx)
@@ -2473,6 +2725,22 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 			return
 		}
 		n.(Importable).SetImportAST(refctx.Key.Value.Import)
+		if NodeBoardKind(f) == "" {
+			switch n := n.(type) {
+			case *Field:
+				if d2ast.Keyword(f.Name) != "" {
+					n.markImplicit(implicitSpreadImport)
+				} else {
+					n.Map().markTopLevelAttributesImplicit(implicitSpreadImport)
+				}
+			case *Map:
+				if d2ast.Keyword(f.Name) != "" {
+					n.markImplicit(implicitSpreadImport)
+				} else {
+					n.markTopLevelAttributesImplicit(implicitSpreadImport)
+				}
+			}
+		}
 		// A field import supplies defaults. Existing fields are restored
 		// below; earlier variable spreads have not materialized theirs yet.
 		var fallback fieldOrder
@@ -2492,8 +2760,16 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 		originalF := f.Copy(refctx.ScopeMap).(*Field)
 		switch n := n.(type) {
 		case *Field:
-			if n.Primary_ != nil {
-				f.Primary_ = n.Primary_.Copy(f).(*Scalar)
+			if n.primary != nil {
+				f.primary = n.primary.Copy(f).(*Scalar)
+			}
+			if isShapeOptionField(f) {
+				f.shapeStart = n.shapeStart
+				f.mapReset = n.mapReset
+				f.shapeChanges = nil
+				for _, ch := range n.shapeChanges {
+					f.recordShapeChange(ch.prev, ch.next, ch.order)
+				}
 			}
 			if n.Composite != nil {
 				if !c.reserveVariableCopy(refctx.Key.Value.Import, n.Composite) {
@@ -2501,11 +2777,18 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 				}
 				beforeFields, beforeEdges := structureCounts(f.Map())
 				f.setComposite(n.Composite.Copy(f).(Composite))
+				if !isShapeOptionField(f) && !IsVar(f) && f.Map() != nil {
+					f.Map().clearedFields = nil
+				}
 				f.compositeOrder = n.compositeOrder
+				f.compositeImplicit = n.compositeImplicit
 				markStructureCountDelta(ParentMap(f), beforeFields, beforeEdges, f.Map())
 			}
 		case *Map:
 			f.compositeOrder = fallback
+			if NodeBoardKind(f) == "" && d2ast.Keyword(f.Name) != "" && f.Map() == nil {
+				f.compositeImplicit = implicitSpreadImport
+			}
 			c.openFieldMap(f)
 			if c.stopped() {
 				return
@@ -2555,7 +2838,7 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 		}
 		c.setFieldPrimary(f, refctx.Key.Value.ScalarBox().Unbox())
 		// If the link is a board, we need to transform it into an absolute path.
-		if d2ast.Keyword(f.Name) == "link" {
+		if d2ast.Keyword(f.Name) == "link" && !hasSubstitution(f.primary.Value) {
 			c.compileLink(f, refctx)
 		}
 	}
@@ -2607,7 +2890,7 @@ func (c *compiler) ignoreLazyGlob(n Node) bool {
 // When importing a file, all of its board and icon links need to be extended to reflect their new path
 func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
 	nodeBoardKind := NodeBoardKind(m)
-	importIDA := IDA(importF)
+	var importBase []d2ast.String
 	for _, f := range m.Fields {
 		// A substitute or such
 		if f.Name == nil {
@@ -2618,22 +2901,18 @@ func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
 				c.errorf(f.LastRef().AST(), "a board itself cannot be linked; only objects within a board can be linked")
 				continue
 			}
-			val := f.Primary().Value.ScalarString()
-
-			u, err := url.Parse(htmlentity.Unescape(val))
-			isRemote := err == nil && (u.Scheme != "" || strings.HasPrefix(u.Path, "/"))
-			if isRemote {
+			if f.Primary() == nil || f.Primary().BoardLinkSource == "" {
 				continue
 			}
-
-			link, err := d2parser.ParseKey(val)
+			link, err := d2parser.ParseKey(f.Primary().Value.ScalarString())
 			if err != nil {
 				continue
 			}
 			linkIDA := link.IDA()
-			if len(linkIDA) == 0 {
-				continue
+			if importBase == nil {
+				importBase = IDA(importF)
 			}
+			importIDA := importBase
 
 			for _, id := range linkIDA[1:] {
 				if id.ScalarString() == "_" && id.IsUnquoted() {
@@ -2647,11 +2926,11 @@ func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
 				}
 			}
 
-			extendedIDA := append(importIDA, linkIDA[1:]...)
+			extendedIDA := append(importIDA[:len(importIDA):len(importIDA)], linkIDA[1:]...)
 			s := formatBoardPath(extendedIDA)
-			f.Primary_.Value = d2ast.MakeValueBox(d2ast.FlatUnquotedString(s)).ScalarBox().Unbox()
+			f.primary.Value = d2ast.MakeValueBox(d2ast.FlatUnquotedString(s)).ScalarBox().Unbox()
 		}
-		if d2ast.Keyword(f.Name) == "icon" && f.Primary() != nil {
+		if (d2ast.Keyword(f.Name) == "icon" || isImageShapeSource(f)) && f.Primary() != nil {
 			val := f.Primary().Value.ScalarString()
 			// It's likely a substitution
 			if val == "" {
@@ -2663,16 +2942,33 @@ func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
 				continue
 			}
 			val = path.Join(importDir, val)
-			f.Primary_.Value = d2ast.MakeValueBox(d2ast.FlatUnquotedString(val)).ScalarBox().Unbox()
+			f.primary.Value = d2ast.MakeValueBox(d2ast.FlatUnquotedString(val)).ScalarBox().Unbox()
 		}
 		if f.Map() != nil {
 			c.extendLinks(f.Map(), importF, importDir)
 		}
 	}
+	for _, edge := range m.Edges {
+		if edge.Map() != nil {
+			c.extendLinks(edge.Map(), importF, importDir)
+		}
+	}
+}
+
+func isImageShapeSource(f *Field) bool {
+	if !f.Name.IsUnquoted() || !strings.EqualFold(f.Name.ScalarString(), "src") {
+		return false
+	}
+	m, ok := f.Parent().(*Map)
+	if !ok {
+		return false
+	}
+	shape, ok := m.Parent().(*Field)
+	return ok && d2ast.Keyword(shape.Name) == "shape"
 }
 
 func (c *compiler) compileLink(f *Field, refctx *RefContext) {
-	val := refctx.Key.Value.ScalarBox().Unbox().ScalarString()
+	val := f.Primary().Value.ScalarString()
 	link, err := d2parser.ParseKey(val)
 	if err != nil {
 		return
@@ -2693,10 +2989,23 @@ func (c *compiler) compileLink(f *Field, refctx *RefContext) {
 		return
 	}
 
-	// If it doesn't start with one of these reserved words, the link is definitely not a board link.
-	if !strings.EqualFold(linkIDA[0].ScalarString(), "layers") && !strings.EqualFold(linkIDA[0].ScalarString(), "scenarios") && !strings.EqualFold(linkIDA[0].ScalarString(), "steps") && linkIDA[0].ScalarString() != "_" {
+	head := linkIDA[0].ScalarString()
+	if head == "root" {
+		// root.html is a file, while root.layers.html explicitly addresses a board.
+		explicit := len(linkIDA) == 1
+		if !explicit {
+			_, explicit = d2ast.BoardKeywords[d2ast.Keyword(linkIDA[1])]
+		}
+		if explicit {
+			f.primary.BoardLinkSource = val
+			f.primary.Value = d2ast.FlatUnquotedString(formatBoardPath(linkIDA))
+		}
 		return
 	}
+	if _, board := d2ast.BoardKeywords[strings.ToLower(head)]; !board && head != "_" {
+		return
+	}
+	f.primary.BoardLinkSource = val
 
 	// Chop off the non-board portion of the scope, like if this is being defined on a nested object (e.g. `x.y.z`)
 	for i := len(scopeIDA) - 1; i > 0; i-- {
@@ -2727,7 +3036,7 @@ func (c *compiler) compileLink(f *Field, refctx *RefContext) {
 
 	// Create the absolute path by appending scope path with value specified
 	scopeIDA = append(scopeIDA, linkIDA...)
-	f.Primary_.Value = d2ast.FlatUnquotedString(formatBoardPath(scopeIDA))
+	f.primary.Value = d2ast.FlatUnquotedString(formatBoardPath(scopeIDA))
 }
 
 // Format a board path like a dotted declaration so a board named WIDTH keeps
@@ -2831,13 +3140,13 @@ func (c *compiler) _compileEdges(refctx *RefContext) {
 					return
 				}
 				if refctx.Key.Value.Map != nil && refctx.Key.Value.Map.HasFilter() {
-					if e.Map_ == nil {
-						e.Map_ = &Map{
+					if e.map_ == nil {
+						e.map_ = &Map{
 							parent: e,
 						}
 					}
 					c.mapRefContextStack = append(c.mapRefContextStack, refctx)
-					ok := c.ampersandFilterMap(e.Map_, refctx.Key.Value.Map, refctx.ScopeAST)
+					ok := c.ampersandFilterMap(e.map_, refctx.Key.Value.Map, refctx.ScopeAST)
 					c.mapRefContextStack = c.mapRefContextStack[:len(c.mapRefContextStack)-1]
 					if c.stopped() {
 						return
@@ -2874,11 +3183,14 @@ func (c *compiler) _compileEdges(refctx *RefContext) {
 					}
 				}
 
+				if c.globWarnings != nil {
+					c.globWarnings.recordMatch(refctx.Key)
+				}
 				matched = append(matched, e)
 				e.appendReference(&EdgeReference{
-					Context_:       refctx,
-					DueToGlob_:     len(c.globRefContextStack) > 0,
-					DueToLazyGlob_: c.lazyGlobBeingApplied,
+					context:       refctx,
+					dueToGlob:     len(c.globRefContextStack) > 0,
+					dueToLazyGlob: c.lazyGlobBeingApplied,
 				})
 				refctx.ScopeMap.appendFieldReferences(0, refctx.Edge.Src, refctx, c)
 				refctx.ScopeMap.appendFieldReferences(0, refctx.Edge.Dst, refctx, c)
@@ -2898,43 +3210,45 @@ func (c *compiler) _compileEdges(refctx *RefContext) {
 				return
 			}
 			if refctx.Key.EdgeKey != nil {
-				if e.Map_ == nil {
-					e.Map_ = &Map{
+				if e.map_ == nil {
+					e.map_ = &Map{
 						parent: e,
 					}
 				}
-				c.compileField(e.Map_, refctx.Key.EdgeKey, refctx)
+				c.compileField(e.map_, refctx.Key.EdgeKey, refctx)
 			} else {
 				if refctx.Key.Primary.Unbox() != nil && refctx.Key.Primary.Suspension == nil {
 					if c.ignoreLazyGlob(e) {
 						return
 					}
-					e.Primary_ = &Scalar{
-						order:  c.assignmentOrder(),
-						parent: e,
-						Value:  refctx.Key.Primary.Unbox(),
+					e.primary = &Scalar{
+						order:    c.assignmentOrder(),
+						implicit: c.currentImplicit(ParentMap(e)),
+						parent:   e,
+						Value:    refctx.Key.Primary.Unbox(),
 					}
 				}
 				if refctx.Key.Value.Array != nil {
 					c.errorf(refctx.Key.Value.Unbox(), "edges cannot be assigned arrays")
 					continue
 				} else if refctx.Key.Value.Map != nil {
-					if e.Map_ == nil {
-						e.Map_ = &Map{
+					if e.map_ == nil {
+						e.map_ = &Map{
 							parent: e,
 						}
 					}
 					c.mapRefContextStack = append(c.mapRefContextStack, refctx)
-					c.compileMapWithChecks(e.Map_, refctx.Key.Value.Map, refctx.ScopeAST, !selectExisting || refctx.Key.Primary.Unbox() == nil)
+					c.compileMapWithChecks(e.map_, refctx.Key.Value.Map, refctx.ScopeAST, !selectExisting || refctx.Key.Primary.Unbox() == nil)
 					c.mapRefContextStack = c.mapRefContextStack[:len(c.mapRefContextStack)-1]
 				} else if refctx.Key.Value.ScalarBox().Unbox() != nil && refctx.Key.Value.Suspension == nil {
 					if c.ignoreLazyGlob(e) {
 						return
 					}
-					e.Primary_ = &Scalar{
-						order:  c.assignmentOrder(),
-						parent: e,
-						Value:  refctx.Key.Value.ScalarBox().Unbox(),
+					e.primary = &Scalar{
+						order:    c.assignmentOrder(),
+						implicit: c.currentImplicit(ParentMap(e)),
+						parent:   e,
+						Value:    refctx.Key.Value.ScalarBox().Unbox(),
 					}
 				}
 			}
@@ -3005,7 +3319,7 @@ func (c *compiler) compileArray(dst *Array, a *d2ast.Array, scopeAST *d2ast.Map)
 				if n.Composite != nil {
 					irv = n.Composite
 				} else {
-					irv = n.Primary_
+					irv = n.primary
 				}
 			case *Map:
 				if v.Spread {

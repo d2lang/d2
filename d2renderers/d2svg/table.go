@@ -3,11 +3,14 @@ package d2svg
 import (
 	"fmt"
 
+	"github.com/d2lang/d2/internal/d2renderers/borderplan"
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
-	"github.com/d2lang/d2/lib/svg"
 	"github.com/d2lang/util-go/go2"
 )
 
@@ -19,7 +22,7 @@ func clipPathForBorderRadius(diagramHash string, shape d2target.Shape) string {
 		float64(shape.Height),
 	)
 	topX, topY := box.TopLeft.X+box.Width, box.TopLeft.Y
-	radius := d2themes.ClampBorderRadius(float64(shape.BorderRadius), box.Width, box.Height)
+	radius := svgtheme.ClampBorderRadius(float64(shape.BorderRadius), box.Width, box.Height)
 
 	id := borderRadiusClipPathID(diagramHash, shape.ID)
 	out := svg.OpenElement("clipPath", svg.Attr("id", id.String()))
@@ -45,7 +48,7 @@ func borderRadiusClipPathID(diagramHash, shapeID string) svg.ID {
 }
 
 func tableHeader(writer *objectWriter, diagramHash string, shape d2target.Shape, box *geo.Box, text string, textWidth, textHeight, fontSize float64, inlineTheme *d2themes.Theme) {
-	rectEl := d2themes.NewThemableElement("rect", inlineTheme)
+	rectEl := svgtheme.NewThemableElement("rect", inlineTheme)
 	rectEl.X, rectEl.Y = box.TopLeft.X, box.TopLeft.Y
 	rectEl.Width, rectEl.Height = box.Width, box.Height
 	rectEl.Fill = shape.Fill
@@ -64,11 +67,14 @@ func tableHeader(writer *objectWriter, diagramHash string, shape d2target.Shape,
 			textHeight,
 		)
 
-		textEl := d2themes.NewThemableElement("text", inlineTheme)
+		textEl := svgtheme.NewThemableElement("text", inlineTheme)
 		textEl.X = tl.X
 		textEl.Y = tl.Y + textHeight*3/4
 		textEl.Fill = shape.GetFontColor()
 		textEl.ClassName = "text"
+		if shape.IsSequenceHeader() {
+			textEl.ClassName = textClass(shape.Text)
+		}
 		textEl.Style = fmt.Sprintf("text-anchor:%s;font-size:%vpx",
 			"start", 4+fontSize,
 		)
@@ -76,7 +82,7 @@ func tableHeader(writer *objectWriter, diagramHash string, shape d2target.Shape,
 	}
 }
 
-func tableRow(writer *objectWriter, shape d2target.Shape, box *geo.Box, nameText, typeText, constraintText string, fontSize, longestNameWidth, longestTypeWidth float64, inlineTheme *d2themes.Theme) {
+func tableRow(writer *objectWriter, shape d2target.Shape, box *geo.Box, nameText, typeText, constraintText string, fontSize, longestNameWidth, constraintOffset float64, inlineTheme *d2themes.Theme) {
 	// Row is made up of name, type, and constraint
 	// e.g. | diagram   int   FK |
 	nameTL := label.InsideMiddleLeft.GetPointOnBox(
@@ -86,7 +92,7 @@ func tableRow(writer *objectWriter, shape d2target.Shape, box *geo.Box, nameText
 		fontSize,
 	)
 
-	textEl := d2themes.NewThemableElement("text", inlineTheme)
+	textEl := svgtheme.NewThemableElement("text", inlineTheme)
 	textEl.X = nameTL.X
 	textEl.Y = nameTL.Y + fontSize*3/4
 	textEl.Fill = shape.PrimaryAccentColor
@@ -102,19 +108,20 @@ func tableRow(writer *objectWriter, shape d2target.Shape, box *geo.Box, nameText
 		return
 	}
 	textEl.X = box.TopLeft.X + (box.Width - d2target.NamePadding)
+	textEl.Y += constraintOffset
 	textEl.Fill = shape.SecondaryAccentColor
 	textEl.Style = fmt.Sprintf("text-anchor:%s;font-size:%vpx", "end", fontSize)
 	writer.text(textEl, constraintText)
 
 }
 
-func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Shape, inlineTheme *d2themes.Theme) {
-	rectEl := d2themes.NewThemableElement("rect", inlineTheme)
+func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Shape, border borderplan.ShapeBorder, inlineTheme *d2themes.Theme, defined map[string]struct{}) {
+	rectEl := svgtheme.NewThemableElement("rect", inlineTheme)
 	rectEl.X = float64(targetShape.Pos.X)
 	rectEl.Y = float64(targetShape.Pos.Y)
 	rectEl.Width = float64(targetShape.Width)
 	rectEl.Height = float64(targetShape.Height)
-	rectEl.Fill, rectEl.Stroke = d2themes.ShapeTheme(targetShape)
+	rectEl.Fill, rectEl.Stroke = svgtheme.ShapeTheme(targetShape)
 	rectEl.FillPattern = targetShape.FillPattern
 	rectEl.ClassName = "shape"
 	rectEl.Style = targetShape.CSSStyle()
@@ -122,14 +129,14 @@ func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Sh
 		rectEl.Rx = float64(targetShape.BorderRadius)
 		rectEl.Ry = float64(targetShape.BorderRadius)
 	}
-	writer.element(rectEl)
+	writer.borderedShape(rectEl, border, &targetShape, diagramHash, inlineTheme)
 
 	box := geo.NewBox(
 		geo.NewPoint(float64(targetShape.Pos.X), float64(targetShape.Pos.Y)),
 		float64(targetShape.Width),
 		float64(targetShape.Height),
 	)
-	radius := d2themes.ClampBorderRadius(float64(targetShape.BorderRadius), box.Width, box.Height)
+	radius := svgtheme.ClampBorderRadius(float64(targetShape.BorderRadius), box.Width, box.Height)
 	rowHeight := targetShape.SQLRowHeight()
 	headerBox := geo.NewBox(box.TopLeft, box.Width, rowHeight)
 
@@ -137,12 +144,11 @@ func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Sh
 		float64(targetShape.LabelWidth), float64(targetShape.LabelHeight), float64(targetShape.FontSize), inlineTheme)
 
 	var longestNameWidth int
-	var longestTypeWidth int
 	for _, f := range targetShape.Columns {
 		longestNameWidth = go2.Max(longestNameWidth, f.Name.LabelWidth)
-		longestTypeWidth = go2.Max(longestTypeWidth, f.Type.LabelWidth)
 	}
 
+	keyLayout := targetShape.PrimaryKeyLayout()
 	rowBox := geo.NewBox(box.TopLeft.Copy(), box.Width, rowHeight)
 	rowBox.TopLeft.Y += headerBox.Height
 	for idx, f := range targetShape.Columns {
@@ -153,17 +159,26 @@ func drawTable(writer *objectWriter, diagramHash string, targetShape d2target.Sh
 		if visible < rowHeight {
 			fmt.Fprint(writer.buf, svg.OpenClippedViewport(rowBox.TopLeft.X, rowBox.TopLeft.Y, rowBox.Width, visible, rowBox.TopLeft.Y+(rowHeight-visible)))
 		}
-		tableRow(writer, targetShape, rowBox, f.Name.Label, f.Type.Label, f.ConstraintAbbr(), float64(targetShape.FontSize), float64(longestNameWidth), float64(longestTypeWidth), inlineTheme)
+		constraint, span := keyLayout.Constraint(idx, f.ConstraintAbbr())
+		constraintOffset := rowHeight * float64(max(0, span-1)) / 2
+		tableRow(writer, targetShape, rowBox, f.Name.Label, f.Type.Label, constraint, float64(targetShape.FontSize), float64(longestNameWidth), constraintOffset, inlineTheme)
 		if visible < rowHeight {
 			writer.buf.WriteString("</svg>")
 		}
 		y, inset, last := targetShape.SQLRowDivider(idx, rowBox.TopLeft.Y+rowHeight, radius)
 		rowBox.TopLeft.Y = y
+		if last && shareableSVGClasses(targetShape.Classes) && svgtheme.BorderCoversDivider(&targetShape, y, 2, writer.sharedStrokeThemes...) {
+			break
+		}
 
-		lineEl := d2themes.NewThemableElement("line", inlineTheme)
+		lineEl := svgtheme.NewThemableElement("line", inlineTheme)
 		lineEl.X1, lineEl.Y1 = rowBox.TopLeft.X+inset, y
-		lineEl.X2, lineEl.Y2 = rowBox.TopLeft.X+rowBox.Width-inset, y
-		lineEl.Stroke = targetShape.Fill
+		rightInset := inset
+		if !last {
+			rightInset = max(inset, keyLayout.DividerInset(idx, targetShape.FontSize))
+		}
+		lineEl.X2, lineEl.Y2 = max(lineEl.X1, rowBox.TopLeft.X+rowBox.Width-rightInset), y
+		lineEl.Stroke = paintInBox(writer, defined, targetShape.Fill, box.TopLeft.X, box.TopLeft.Y, targetShape.Width, targetShape.Height)
 		lineEl.Style = "stroke-width:2"
 		writer.element(lineEl)
 		if last {

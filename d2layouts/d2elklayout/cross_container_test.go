@@ -19,7 +19,7 @@ func TestNativeCrossContainerRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	const nested = "outer: {inner: {a}}\n"
-	const table = "outer: {inner: {t: {shape: sql_table; id: int; name: text; email: text}}}\n"
+	const table = "outer: {inner: {t: {shape: sql-table; id: int; name: text; email: text}}}\n"
 	for _, algorithm := range []string{"stress", "force", "mrtree", "radial"} {
 		for _, tc := range []struct{ name, input string }{
 			{"external-to-nested", nested + "external -> outer.inner.a"},

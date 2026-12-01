@@ -37,6 +37,45 @@ test("format returns canonical source without resolving imports", async (t) => {
   assert.equal(await d2.format(""), "");
 });
 
+test("validate returns source diagnostics, resolves imports, and counts UTF-16 columns", async (t) => {
+  const d2 = new D2();
+  t.after(() => d2.dispose());
+  const input = {
+    fs: { "boards/main.d2": "api: @../shared\n🚀; api.grid-gap: 5", "shared.d2": "label: API" },
+    inputPath: "boards/main.d2",
+  };
+  const report = await d2.validate(input);
+  assert.equal(report.valid, true);
+  assert.equal(report.format_version, "1.0");
+  assert.equal(report.error_count, 0);
+  assert.equal(report.warning_count, 1);
+  assert.deepEqual(
+    report.diagnostics.map(({ severity, code, file, line, column }) => ({ severity, code, file, line, column })),
+    [{ severity: "warning", code: "grid-gap-without-grid", file: input.inputPath, line: 2, column: 5 }]
+  );
+  const invalid = await d2.validate("broken: {");
+  assert.equal(invalid.valid, false);
+  assert.equal(invalid.diagnostics[0].severity, "error");
+  assert.match(invalid.diagnostics[0].message, /maps must be terminated/);
+  await assert.rejects(d2.validate({ fs: {} }), /missing 'index'/);
+  await assert.rejects(d2.validate("a", { warn: ["missing"] }), /unknown.*warning/);
+  await assert.rejects(d2.validate("a", { layout: "missing" }), /layout option 'missing' not recognized/);
+});
+
+test("validate respects explicit layout and request-level warning options", async (t) => {
+  const d2 = new D2();
+  t.after(() => d2.dispose());
+  const source = "a.elk-layer-constraint: FIRST\na.style.fill: red\na.style.fill: gold\nz*.style.stroke: blue";
+  assert.deepEqual((await d2.validate(source)).diagnostics, []);
+  const report = await d2.validate(
+    { fs: { index: source }, options: { layout: "dagre", warn: ["overwritten-style"] } },
+    { layout: "elk", warn: ["unmatched-glob"] }
+  );
+  assert.deepEqual(report.diagnostics.map((d) => d.code), ["elk-constraint-with-dagre", "overwritten-style"]);
+  const unmatched = await d2.validate(source, { warn: ["unmatched-glob"] });
+  assert.deepEqual(unmatched.diagnostics.map((d) => d.code), ["unmatched-glob"]);
+});
+
 test("renderSVG preserves imports, source configuration, and option precedence", async (t) => {
   const d2 = new D2();
   t.after(() => d2.dispose());
@@ -87,6 +126,22 @@ test("connection icon rates use the duration of the selected animation", async (
 
   const standalone = "a -> b: {icon.style.animated: 0.25/s}";
   assert.match(await d2.renderSVG(standalone, short), /animateMotion/);
+});
+
+test("connection icon shapes survive compilation and render through the public API", async (t) => {
+  const d2 = new D2();
+  t.after(() => d2.dispose());
+  const shapes = ["square", "triangle", "diamond"];
+  const source = shapes
+    .map((shape) => `a -> ${shape}: {icon.shape: ${shape}; icon.style.animated: true}`)
+    .join("\n");
+  const { diagram } = await d2.compile(source);
+  assert.deepEqual(diagram.connections.map((c) => c.iconShape), shapes);
+  const svg = await d2.render(diagram);
+  assert.equal(Array.from(svg.matchAll(/-icon"><polygon\b/g)).length, shapes.length);
+  assert.match(svg, /animateMotion/);
+  diagram.connections[0].iconShape = "rectangle";
+  await assert.rejects(d2.render(diagram), /iconShape/);
 });
 
 test("connection icon trip durations survive compilation and select the loop period", async (t) => {

@@ -1,0 +1,300 @@
+package hierarchy
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"math/rand"
+	"sort"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+// PlaceNested contracts each child frame to its measured box. Each real
+// connection appears in the sibling graph of its lowest common ancestor. Thus
+// internal precedence survives contraction and an external edge still pulls
+// its two enclosing blocks into successive ranks.
+func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgraph.EntityID]int, headers map[*layoutgraph.Node]bool) (bool, error) {
+	guard, err := limits.NewWorkGuard(ctx, "Nested hierarchy", limits.MaxEngineWorkUnits)
+	if err != nil {
+		return false, err
+	}
+	p := nestedPlacement{g: g, guard: guard, random: rand.New(rand.NewSource(0)), order: order, headers: headers}
+	// Rebuild an outer hierarchy when all its siblings already belong to it,
+	// or when the scope is forced. A separately forced nested scope can be
+	// laid out in place if its revised contents fit the established frame.
+	changed := false
+	var visit func(*layoutgraph.Node, geo.Orientation) (bool, error)
+	visit = func(parent *layoutgraph.Node, dir geo.Orientation) (bool, error) {
+		if own := g.Direction(parent); own != geo.NONE {
+			dir = own
+		}
+		children := g.Containers[parent]
+		if len(children) == 0 {
+			return true, nil
+		}
+		h := children[0].Hierarchy
+		inferred := h != nil
+		hasFrame := false
+		for _, n := range children {
+			inferred = inferred && n.Hierarchy == h
+			hasFrame = hasFrame || n.IsContainer()
+		}
+		if hasFrame && (g.ForcesHierarchy(parent) || inferred) {
+			var w, h float64
+			if parent != nil {
+				w, h = parent.Width, parent.Height
+			}
+			for _, child := range children {
+				for _, member := range append([]*layoutgraph.Node{child}, g.AllDescendantNodes(child, false)...) {
+					if prev := member.Hierarchy; prev != nil {
+						delete(prev.Levels(), member)
+						member.Hierarchy = nil
+					}
+				}
+			}
+			ok, err := p.scope(ctx, parent, dir)
+			if !ok || err != nil {
+				return false, err
+			}
+			if parent != nil && (parent.Container != nil || len(g.Containers[nil]) > 1) {
+				if parent.Width > w || parent.Height > h {
+					return false, nil
+				}
+				// Keep the exterior geometry that the surrounding layout reserved.
+				parent.Width, parent.Height = w, h
+			}
+			changed = true
+			return true, nil
+		}
+		for _, child := range children {
+			if child.IsContainer() {
+				ok, err := visit(child, dir)
+				if !ok || err != nil {
+					return false, err
+				}
+			}
+		}
+		return true, nil
+	}
+	ok, err := visit(nil, geo.Bottom)
+	return changed && ok, err
+}
+
+type nestedPlacement struct {
+	g       *layoutgraph.Graph
+	guard   *limits.WorkGuard
+	random  *rand.Rand
+	order   map[layoutgraph.EntityID]int
+	headers map[*layoutgraph.Node]bool
+}
+
+func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, dir geo.Orientation) (bool, error) {
+	g := p.g
+	if own := g.Direction(parent); own != geo.NONE {
+		dir = own
+	}
+	children := g.Containers[parent]
+	blocks := make([]*compoundBlock, 0, len(children))
+	owners := make(map[*layoutgraph.Node]*compoundBlock)
+	proxy := layoutgraph.NewGraph()
+	proxy.Directions[nil] = dir
+
+	for _, child := range children {
+		if err := p.guard.Step(); err != nil {
+			return false, err
+		}
+		if child.IsContainer() {
+			ok, err := p.scope(ctx, child, dir)
+			if err != nil || !ok {
+				return false, err
+			}
+		}
+		n := layoutgraph.NewNode(child.ID, child.Width, child.Height)
+		proxy.AddNewNodeToContainer(nil, n)
+		block := &compoundBlock{original: child, proxy: n, members: append([]*layoutgraph.Node{child}, g.AllDescendantNodes(child, false)...)}
+		blocks = append(blocks, block)
+		for _, member := range block.members {
+			owners[member] = block
+		}
+	}
+	var boundary []compoundInterface
+	for _, edge := range g.Edges {
+		if err := p.guard.Step(); err != nil {
+			return false, err
+		}
+		a, b := owners[edge.From], owners[edge.To]
+		if a == nil || b == nil || a == b {
+			continue
+		}
+		e := proxy.Connect(a.proxy, b.proxy)
+		e.ID, e.SourceArrowhead, e.TargetArrowhead = edge.ID, edge.SourceArrowhead, edge.TargetArrowhead
+		e.Label = edge.Label
+		boundary = append(boundary, compoundInterface{a, b, compoundEndpointOffset(edge.From, a.original, edge.FromTableColumnIndex), compoundEndpointOffset(edge.To, b.original, edge.ToTableColumnIndex)})
+	}
+	ranks := make(map[*layoutgraph.Hierarchy]*layoutgraph.Hierarchy)
+	if len(boundary) > 0 {
+		if err := p.placeConnectedScopes(ctx, proxy, blocks, boundary, dir, ranks); err != nil {
+			return false, err
+		}
+	} else {
+		if parent == nil && len(blocks) > 1 {
+			return false, nil
+		}
+		// These siblings have no precedence constraints. Keep their relative
+		// order on the transverse axis and remove space inherited from other ranks.
+		sort.SliceStable(blocks, func(i, j int) bool {
+			a, b := blocks[i].original.Center(), blocks[j].original.Center()
+			if dir.IsHorizontal() {
+				return a.Y < b.Y
+			}
+			return a.X < b.X
+		})
+		offset := 0.0
+		for _, b := range blocks {
+			if dir.IsHorizontal() {
+				b.proxy.TopLeft = geo.NewPoint(-b.proxy.Width/2, offset)
+				offset += b.proxy.Height + layoutgraph.NodeGap
+			} else {
+				b.proxy.TopLeft = geo.NewPoint(offset, -b.proxy.Height/2)
+				offset += b.proxy.Width + layoutgraph.NodeGap
+			}
+		}
+	}
+	tl, br := layoutgraph.Nodes(proxy.Nodes).BoundingBox()
+	if tl == nil || br == nil {
+		return false, nil
+	}
+	start := geo.Point{}
+	if parent != nil {
+		// Reserve the measured title band before fitting children. The
+		// router may still use another side if a flow enters through the top.
+		var previous label.Position
+		if title := parent.Label; title != nil && !title.PositionFixed() {
+			p.headers[parent] = true
+			previous, title.Position = title.Position, label.InsideTopCenter
+		}
+		padding := g.ContainerPadding(parent, true)
+		parent.FitToBoundingBox(tl, br, padding)
+		start = parent.InsidePlacement(br.X-tl.X, br.Y-tl.Y, padding)
+		if p.headers[parent] {
+			parent.Label.Position = previous
+		}
+	}
+	for _, block := range blocks {
+		dx := block.proxy.TopLeft.X - tl.X + start.X - block.original.TopLeft.X
+		dy := block.proxy.TopLeft.Y - tl.Y + start.Y - block.original.TopLeft.Y
+		ranked := ranks[block.proxy.Hierarchy]
+		for _, member := range block.members {
+			member.Translate(dx, dy)
+			if ranked != nil && member.Hierarchy == nil {
+				member.Hierarchy = ranked
+				ranked.Levels()[member] = block.proxy.HierarchyLevel()
+			}
+		}
+	}
+	return true, p.guard.Finish()
+}
+
+// Rank weak components independently. A disconnected note or a parallel
+// workflow must not force the connected children back to ordinary placement.
+func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, proxy *layoutgraph.Graph, blocks []*compoundBlock, boundary []compoundInterface, dir geo.Orientation, ranks map[*layoutgraph.Hierarchy]*layoutgraph.Hierarchy) error {
+	components, journal, err := proxy.SplitSubgraphsTracked(ctx, layoutgraph.SplitOptions{}, p.guard)
+	if err != nil {
+		return err
+	}
+	defer journal.Restore()
+	byNode := make(map[*layoutgraph.Node]*compoundBlock, len(blocks))
+	for _, b := range blocks {
+		byNode[b.proxy] = b
+	}
+	offset := 0.0
+	for _, component := range components {
+		component.Directions[nil] = dir
+		if len(component.Nodes) > 1 {
+			h, err := new(Discovery).build(ctx, component, true, Candidates(component), nil)
+			if err != nil {
+				return err
+			}
+			if h == nil {
+				return fmt.Errorf("connected nested component has no ranks")
+			}
+			var members []*compoundBlock
+			for _, n := range component.Nodes {
+				n.Hierarchy = h
+				members = append(members, byNode[n])
+			}
+			if err := (Placement{Random: p.random, CompactSpacing: true, CompactChannels: true}).Place(ctx, component, nil); err != nil {
+				return err
+			}
+			var interfaces []compoundInterface
+			for _, e := range boundary {
+				if e.from.proxy.Hierarchy == h {
+					interfaces = append(interfaces, e)
+				}
+			}
+			if err := orderCompoundSlots(members, interfaces, dir.IsHorizontal(), p.guard, p.order); err != nil {
+				return err
+			}
+			compactNestedRows(members, dir.IsHorizontal())
+			ranks[h] = layoutgraph.NewHierarchy()
+			ranks[h].LevelCount = h.LevelCount
+		}
+		if len(components) > 1 {
+			tl, br := layoutgraph.Nodes(component.Nodes).BoundingBox()
+			dx, dy := -tl.X, offset-tl.Y
+			size := br.Y - tl.Y
+			if !dir.IsHorizontal() {
+				dx, dy = offset-tl.X, -tl.Y
+				size = br.X - tl.X
+			}
+			for _, n := range component.Nodes {
+				n.Translate(dx, dy)
+			}
+			offset += size + layoutgraph.NodeGap
+		}
+	}
+	return nil
+}
+
+// Keep neighboring rank peers close once their actual frame sizes are known.
+// Preserve the rank's transverse center, so tightening a fan leaves its hub
+// aligned with the middle of the group.
+func compactNestedRows(blocks []*compoundBlock, horizontal bool) {
+	rows := map[int][]*layoutgraph.Node{}
+	for _, b := range blocks {
+		n := b.proxy
+		rows[n.HierarchyLevel()] = append(rows[n.HierarchyLevel()], n)
+	}
+	bounds := func(n *layoutgraph.Node) (*float64, float64) {
+		if horizontal {
+			return &n.TopLeft.Y, n.Height
+		}
+		return &n.TopLeft.X, n.Width
+	}
+	for _, row := range rows {
+		if len(row) < 2 {
+			continue
+		}
+		sort.Slice(row, func(i, j int) bool { a, _ := bounds(row[i]); b, _ := bounds(row[j]); return *a < *b })
+		first, _ := bounds(row[0])
+		last, lastSize := bounds(row[len(row)-1])
+		length := float64((len(row) - 1) * layoutgraph.NodeGap)
+		for _, n := range row {
+			_, size := bounds(n)
+			length += size
+		}
+		if length >= *last+lastSize-*first {
+			continue
+		}
+		cursor := math.Round((*first + *last + lastSize - length) / 2)
+		for _, n := range row {
+			offset, size := bounds(n)
+			*offset = cursor
+			cursor += size + layoutgraph.NodeGap
+		}
+	}
+}

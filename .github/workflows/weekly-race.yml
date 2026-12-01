@@ -26,5 +26,5 @@ jobs:
         if: always()
         with:
           name: d2chaos
-          path: ./d2chaos/out
+          path: ./internal/d2chaos/out
           retention-days: 7

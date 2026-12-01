@@ -27,12 +27,19 @@ func validTweenRoute(r []*geo.Point) bool {
 // TALA can already cross an overlapping key card or label. Only charge additional
 // occlusion, comparing each obstacle individually against this sample's native wire.
 func tweenRouteClear(frame *d2target.Diagram, edge *d2target.Connection, route []*geo.Point, endpoints tweenRouteShapePair) bool {
+	return tweenRouteClearWithPeers(frame, edge, route, "", 0, endpoints, nil)
+}
+
+// tweenRouteClearWithPeers checks a candidate route against shapes and other
+// connections, substituting candidate peer routes for edges in a parallel group.
+func tweenRouteClearWithPeers(frame *d2target.Diagram, edge *d2target.Connection, route []*geo.Point, labelPos string, labelPct float64, endpoints tweenRouteShapePair, peers map[string]*d2target.Connection) bool {
 	if frame == nil || edge == nil || endpoints.src == nil || endpoints.dst == nil || edge.IsCurve || !validTweenRoute(route) || !validTweenRoute(edge.Route) {
 		return false
 	}
-	// The router's own geometry is always a legal fallback, even where the
-	// author has pinned overlapping objects or included a dense frame.
-	if slices.EqualFunc(route, edge.Route, (*geo.Point).Equals) {
+	// The router's own geometry is always a legal fallback when no peer moved,
+	// even where the author pinned overlapping objects or included a dense frame.
+	if len(peers) == 0 && slices.EqualFunc(route, edge.Route, (*geo.Point).Equals) &&
+		(labelPos == "" || labelPos == edge.LabelPosition && labelPct == edge.LabelPercentage) {
 		return true
 	}
 	if len(frame.Shapes)+len(frame.Connections) > 512 {
@@ -40,7 +47,13 @@ func tweenRouteClear(frame *d2target.Diagram, edge *d2target.Connection, route [
 	}
 	candidate := *edge
 	candidate.Route = route
-	candidate.BorderRadius = tweenRouteCornerRadius(edge, route, endpoints)
+	if labelPos != "" {
+		candidate.LabelPosition = labelPos
+		candidate.LabelPercentage = labelPct
+	}
+	if tweenRouteNeedsMotionCorners(&candidate, route, endpoints) {
+		candidate.MotionCorners = true
+	}
 	now := tweenRouteInkFor(&candidate, endpoints)
 	var old *tweenRouteInk
 	clearWithPort := func(r image.Rectangle, port int) bool {
@@ -103,7 +116,7 @@ func tweenRouteClear(frame *d2target.Diagram, edge *d2target.Connection, route [
 	// and multiple links sharing a port remain legal.
 	var moved [][2]image.Rectangle
 	if edge.Label != "" || edge.Icon != nil || edge.SrcLabel != nil || edge.DstLabel != nil {
-		before, after := tweenRouteDecorations(edge), tweenRouteDecorations(&candidate)
+		before, after := tweenRouteDecorations(edge, true), tweenRouteDecorations(&candidate, true)
 		for i, box := range after {
 			if box != before[i] && !box.Empty() {
 				moved = append(moved, [2]image.Rectangle{before[i], box})
@@ -116,13 +129,16 @@ func tweenRouteClear(frame *d2target.Diagram, edge *d2target.Connection, route [
 		if other.ID == edge.ID || other.Opacity <= 0 {
 			continue
 		}
+		if peer := peers[other.ID]; peer != nil {
+			other = peer
+		}
 		if len(moved) == 0 && other.Label == "" && other.Icon == nil && other.SrcLabel == nil && other.DstLabel == nil {
 			continue
 		}
 		if !validTweenRoute(other.Route) || other.IsCurve && (len(other.Route)-1)%3 != 0 {
 			return false
 		}
-		for _, r := range tweenRouteDecorations(other) {
+		for _, r := range tweenRouteDecorations(other, true) {
 			if !clearBox(tweenRouteClip(r, other.MotionClip)) {
 				return false
 			}
@@ -151,14 +167,61 @@ func tweenRouteClear(frame *d2target.Diagram, edge *d2target.Connection, route [
 	return true
 }
 
+// tweenParallelRoutesSeparated rejects parallel/reciprocal candidates whose
+// shafts merge onto the same segment (e.g. after port clamping on a narrow face).
+func tweenParallelRoutesSeparated(routes [][]*geo.Point) bool {
+	for i := 0; i < len(routes); i++ {
+		a := routes[i]
+		for j := i + 1; j < len(routes); j++ {
+			b := routes[j]
+			if tweenRoutesShareSegment(a, b) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func tweenRoutesShareSegment(a, b []*geo.Point) bool {
+	for i := 1; i < len(a); i++ {
+		p1, p2 := a[i-1], a[i]
+		for j := 1; j < len(b); j++ {
+			q1, q2 := b[j-1], b[j]
+			// Collinear overlapping orthogonal segments mean merged parallel lanes.
+			if math.Abs(p1.X-p2.X) < 1e-6 && math.Abs(q1.X-q2.X) < 1e-6 && math.Abs(p1.X-q1.X) < 1.5 {
+				lo := max(min(p1.Y, p2.Y), min(q1.Y, q2.Y))
+				hi := min(max(p1.Y, p2.Y), max(q1.Y, q2.Y))
+				if hi-lo > 1 {
+					return true
+				}
+			}
+			if math.Abs(p1.Y-p2.Y) < 1e-6 && math.Abs(q1.Y-q2.Y) < 1e-6 && math.Abs(p1.Y-q1.Y) < 1.5 {
+				lo := max(min(p1.X, p2.X), min(q1.X, q2.X))
+				hi := min(max(p1.X, p2.X), max(q1.X, q2.X))
+				if hi-lo > 1 {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func tweenShapeBody(frame *d2target.Diagram, i, pad int, decorations bool) image.Rectangle {
 	s := &frame.Shapes[i]
-	body := image.Rect(s.Pos.X, s.Pos.Y, s.Pos.X+s.Width, s.Pos.Y+s.Height).Inset(-pad)
+	pos := s.RenderedPosition()
+	x0, y0 := int(math.Floor(pos.X)), int(math.Floor(pos.Y))
+	x1, y1 := int(math.Ceil(pos.X+float64(s.Width))), int(math.Ceil(pos.Y+float64(s.Height)))
+	body := image.Rect(x0, y0, x1, y1).Inset(-pad)
 	if decorations && (s.ThreeDee || s.Multiple || s.Shadow || s.Type == d2target.ShapeC4Person || s.Tooltip != "" || s.Link != "") {
 		// Stacked sheets, tilted faces and decorations extend beyond the layout rectangle.
 		one := d2target.Diagram{Shapes: frame.Shapes[i : i+1], FontFamily: frame.FontFamily, MonoFontFamily: frame.MonoFontFamily}
 		lo, hi := one.InkBoundingBox()
-		body = body.Union(image.Rect(lo.X, lo.Y, hi.X, hi.Y))
+		dx, dy := 0, 0
+		if s.MotionOffset != nil {
+			dx, dy = int(math.Round(s.MotionOffset.X)), int(math.Round(s.MotionOffset.Y))
+		}
+		body = body.Union(image.Rect(lo.X+dx, lo.Y+dy, hi.X+dx, hi.Y+dy))
 	}
 	return body
 }
@@ -168,6 +231,9 @@ func tweenShapeIconBox(s *d2target.Shape) image.Rectangle {
 		return image.Rectangle{}
 	}
 	icon := s.IconBounds(s.Geometry())
+	if s.MotionOffset != nil && icon.TopLeft != nil {
+		icon.TopLeft = geo.NewPoint(icon.TopLeft.X+s.MotionOffset.X, icon.TopLeft.Y+s.MotionOffset.Y)
+	}
 	return tweenRouteTextBox(icon.TopLeft, int(math.Ceil(icon.Width)), int(math.Ceil(icon.Height)))
 }
 
@@ -185,9 +251,9 @@ func tweenRouteTextBox(p *geo.Point, w, h int) image.Rectangle {
 	return image.Rect(int(math.Floor(p.X)), int(math.Floor(p.Y)), int(math.Ceil(p.X+float64(w))), int(math.Ceil(p.Y+float64(h))))
 }
 
-func tweenRouteDecorations(c *d2target.Connection) []image.Rectangle {
+func tweenRouteDecorations(c *d2target.Connection, includeLabel bool) []image.Rectangle {
 	var boxes []image.Rectangle
-	if c.Label != "" {
+	if includeLabel && c.Label != "" {
 		boxes = append(boxes, tweenRouteTextBox(c.GetLabelTopLeft(), c.LabelWidth, c.LabelHeight))
 	}
 	if c.Icon != nil {
@@ -214,7 +280,15 @@ type tweenRouteInk struct {
 }
 
 func tweenRouteInkFor(c *d2target.Connection, endpoints tweenRouteShapePair) tweenRouteInk {
-	ink := tweenRouteInk{decorations: tweenRouteDecorations(c), pad: int(math.Ceil(c.RenderedStrokeWidth() / 2))}
+	return buildTweenRouteInk(c, endpoints, true)
+}
+
+func tweenRouteInkWithoutLabel(c *d2target.Connection, endpoints tweenRouteShapePair) tweenRouteInk {
+	return buildTweenRouteInk(c, endpoints, false)
+}
+
+func buildTweenRouteInk(c *d2target.Connection, endpoints tweenRouteShapePair, includeLabel bool) tweenRouteInk {
+	ink := tweenRouteInk{decorations: tweenRouteDecorations(c, includeLabel), pad: int(math.Ceil(c.RenderedStrokeWidth() / 2))}
 	src, dst := c.ArrowheadAdjustmentsForWidths(endpoints.src.RenderedStrokeWidth(), endpoints.dst.RenderedStrokeWidth())
 	// Include the marker viewport at each path end. A thick arrow can brush
 	// a neighboring label even when its centerline clears the label.

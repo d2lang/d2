@@ -263,12 +263,15 @@ func TestThemeCSSRejectsUnsupportedOverrides(t *testing.T) {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			stylesheet, err := d2svg.ThemeCSS("d2-test", nil, nil, tc.overrides, tc.dark)
+			out, err := d2svg.Render(paintValidationDiagram(), &d2svg.RenderOpts{
+				ThemeOverrides:     tc.overrides,
+				DarkThemeOverrides: tc.dark,
+			})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("ThemeCSS() stylesheet/error = %q/%v, want %q", stylesheet, err, tc.want)
+				t.Fatalf("Render() error = %v, want %q", err, tc.want)
 			}
-			if stylesheet != "" {
-				t.Fatalf("ThemeCSS() returned stylesheet on error: %q", stylesheet)
+			if len(out) != 0 {
+				t.Fatalf("Render() returned output on error: %q", out)
 			}
 		})
 	}

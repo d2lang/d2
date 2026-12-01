@@ -460,6 +460,13 @@ func TestRankDAGFindsOptimalRanksForRandomWeightedDAGs(t *testing.T) {
 		if want := minimumRankCost(g, nodes); got != want {
 			t.Fatalf("case %d: rank cost = %d, want %d", testCase, got, want)
 		}
+		latest, err := rankDAGForPlacement(t.Context(), g, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cost := rankCost(t, g, nodes, latest.nodeToLevel); cost != got || latest.levelCount > result.levelCount {
+			t.Fatalf("case %d: alternate cost/height %d/%d, original %d/%d", testCase, cost, latest.levelCount, got, result.levelCount)
+		}
 	}
 }
 

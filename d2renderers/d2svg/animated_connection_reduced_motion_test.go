@@ -12,7 +12,7 @@ import (
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2animate"
 	"github.com/d2lang/d2/d2renderers/d2svg"
-	"github.com/d2lang/d2/lib/log"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/util-go/assert"
 	"github.com/d2lang/util-go/go2"
@@ -75,7 +75,10 @@ func TestAnimatedConnectionReducedMotion(t *testing.T) {
 			diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), tc.script, &d2lib.CompileOptions{
 				Ruler:          ruler,
 				LayoutResolver: layoutResolver,
-			}, renderOpts)
+				Sketch:         renderOpts.Sketch,
+				ThemeID:        renderOpts.ThemeID,
+				Pad:            renderOpts.Pad,
+			})
 			assert.Success(t, err)
 
 			diagramHash, err := diagram.HashID(renderOpts.Salt)
@@ -136,7 +139,8 @@ func TestAnimatedConnectionReducedMotionMultiboard(t *testing.T) {
 	layoutResolver := func(string) (d2graph.LayoutGraph, error) {
 		return d2dagrelayout.DefaultLayout, nil
 	}
-	script := `a -> b
+	script := `a.style.animated: true
+a -> b
 steps: {
 	1: {
 		a -> b: { style.animated: true }
@@ -146,7 +150,10 @@ steps: {
 	diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), script, &d2lib.CompileOptions{
 		Ruler:          ruler,
 		LayoutResolver: layoutResolver,
-	}, renderOpts)
+		Sketch:         renderOpts.Sketch,
+		ThemeID:        renderOpts.ThemeID,
+		Pad:            renderOpts.Pad,
+	})
 	assert.Success(t, err)
 
 	masterID, err := diagram.HashID(renderOpts.Salt)
@@ -173,6 +180,14 @@ steps: {
 	)
 	if got := strings.Count(svg, reducedMotionRule); got != 1 {
 		t.Fatalf("multiboard SVG emitted the scoped animated-connection reduced-motion override %d times, want 1", got)
+	}
+	for _, selector := range []string{
+		"svg[data-d2-animation=" + masterID + "]>g,.d2-footer-" + masterID + ">*{animation-play-state:paused!important}",
+		"." + masterID + " .animated-shape{animation:none}",
+	} {
+		if !strings.Contains(svg, selector) {
+			t.Errorf("missing reduced-motion rule %q", selector)
+		}
 	}
 	const unscopedReducedMotionSelector = "{.animated-connection{"
 	if strings.Contains(svg, unscopedReducedMotionSelector) {

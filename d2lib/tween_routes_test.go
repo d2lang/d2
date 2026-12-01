@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -30,8 +30,8 @@ leaf: "" {left: 44; top: 196; width: 164; height: 78}
 		t.Run(tc.name, func(t *testing.T) {
 			board, _ := compileContinuity(t, boxes+tc.step, d2talalayout.ContinueBoard)
 			step := board.Steps[0]
-			if len(step.TweenFrames) != 22 {
-				t.Fatalf("got %d tween frames", len(step.TweenFrames))
+			if len(step.TweenFrames) != d2target.TweenFrameCount(850) {
+				t.Fatalf("got %d tween frames, want %d", len(step.TweenFrames), d2target.TweenFrameCount(850))
 			}
 			standalone, _ := compileContinuity(t, `parent: "" {left: 251; top: 57; width: 98; height: 78}
 leaf: "" {left: 44; top: 196; width: 164; height: 78}
@@ -64,7 +64,8 @@ parent -> leaf`, d2talalayout.ContinueBoard)
 					p  *geo.Point
 				}{{"parent", r[0]}, {"leaf", r[len(r)-1]}} {
 					s := shapeByID(t, sample, port.id)
-					x, y := port.p.X-float64(s.Pos.X), port.p.Y-float64(s.Pos.Y)
+					pos := s.RenderedPosition()
+					x, y := port.p.X-pos.X, port.p.Y-pos.Y
 					if x < -0.02 || y < -0.02 || x > float64(s.Width)+0.02 || y > float64(s.Height)+0.02 ||
 						min(math.Abs(x), math.Abs(y), math.Abs(x-float64(s.Width)), math.Abs(y-float64(s.Height))) > .02 {
 						t.Fatalf("port %v detached from %s", port.p, port.id)
@@ -89,8 +90,8 @@ func TestCompileTweenRouteSplit(t *testing.T) {
 	}
 	root, _ := compileContinuity(t, string(source), d2talalayout.ContinueBoard)
 	step := root.Steps[1]
-	if len(step.TweenFrames) != 22 || len(step.Connections) != 2 {
-		t.Fatal("missing split animation")
+	if len(step.TweenFrames) != d2target.TweenFrameCount(850) || len(step.Connections) != 2 {
+		t.Fatalf("missing split animation: got %d frames, %d connections", len(step.TweenFrames), len(step.Connections))
 	}
 	for j, held := range step.Connections {
 		// Each new edge can keep the same pair of attachment sides all
@@ -121,9 +122,10 @@ func TestCompileTweenRouteSplit(t *testing.T) {
 }
 
 // The visible chart can contain several distinct wires between the same two
-// boxes. Independently smoothing them would let their assigned lanes merge.
+// boxes. Smoothing them together as a pair eliminates intermediate flickering
+// while guaranteeing their lanes never merge.
 func TestCompileTweenRouteParallelLanes(t *testing.T) {
-	root, g := compileContinuity(t, `vars: {
+	root, _ := compileContinuity(t, `vars: {
   d2-config: {layout-engine: tala; animate-interval: 2000ms; animate-duration: 850ms}
   x: 143; y: 112; w: 310
 }
@@ -132,18 +134,99 @@ b: "" {left: 44; top: 196; width: 164; height: 78}
 a -> b
 b -> a
 steps.move.vars: {x: 251; y: 57; w: 98}`, d2talalayout.ContinueBoard)
-	if len(root.Steps[0].TweenFrames) == 0 {
-		t.Fatal("expected samples")
+	step := root.Steps[0]
+	if len(step.TweenFrames) != d2target.TweenFrameCount(850) {
+		t.Fatalf("got %d tween frames, want %d", len(step.TweenFrames), d2target.TweenFrameCount(850))
 	}
-	for i, f := range root.Steps[0].TweenFrames {
-		native, err := d2exporter.Export(t.Context(), g.Steps[0].TweenFrames[i], nil, nil)
-		if err != nil {
-			t.Fatal(err)
+	standalone, _ := compileContinuity(t, `a: "" {left: 251; top: 57; width: 98; height: 78}
+b: "" {left: 44; top: 196; width: 164; height: 78}
+a -> b
+b -> a`, d2talalayout.ContinueBoard)
+	for j := range step.Connections {
+		if !reflect.DeepEqual(step.Connections[j].Route, standalone.Connections[j].Route) {
+			t.Fatalf("held parallel lane %s differs from standalone static layout", step.Connections[j].ID)
 		}
-		for j, c := range f.Connections {
-			if !reflect.DeepEqual(c.Route, native.Connections[j].Route) {
-				t.Fatalf("parallel lane %s changed in frame %d", c.ID, i)
+		if !reflect.DeepEqual(step.TweenFrames[0].Connections[j].Route, root.Connections[j].Route) {
+			t.Fatalf("first sample moved parallel lane %s at time zero", step.Connections[j].ID)
+		}
+	}
+	switches := make([]int, len(step.Connections))
+	prev := make([][]*geo.Point, len(step.Connections))
+	for j, c := range root.Connections {
+		prev[j] = c.Route
+	}
+	for i, sample := range append(slices.Clone(step.TweenFrames), step) {
+		if tweenRoutesShareSegment(sample.Connections[0].Route, sample.Connections[1].Route) {
+			t.Fatalf("frame %d merged parallel lanes %v and %v", i, sample.Connections[0].Route, sample.Connections[1].Route)
+		}
+		for j, c := range sample.Connections {
+			r := c.Route
+			if measureTweenRoute(r).displacement2(measureTweenRoute(prev[j])) > 24*24 {
+				switches[j]++
 			}
+			for k := 1; k < len(r); k++ {
+				if math.Abs(r[k].X-r[k-1].X) > 1e-7 && math.Abs(r[k].Y-r[k-1].Y) > 1e-7 {
+					t.Fatalf("frame %d lane %s invented a slanted leg: %v", i, c.ID, r)
+				}
+			}
+			for _, port := range []struct {
+				id string
+				p  *geo.Point
+			}{{c.Src, r[0]}, {c.Dst, r[len(r)-1]}} {
+				s := shapeByID(t, sample, port.id)
+				pos := s.RenderedPosition()
+				x, y := port.p.X-pos.X, port.p.Y-pos.Y
+				if x < -0.02 || y < -0.02 || x > float64(s.Width)+0.02 || y > float64(s.Height)+0.02 ||
+					min(math.Abs(x), math.Abs(y), math.Abs(x-float64(s.Width)), math.Abs(y-float64(s.Height))) > .02 {
+					t.Fatalf("frame %d lane %s port %v detached from %s", i, c.ID, port.p, port.id)
+				}
+			}
+			prev[j] = r
+		}
+	}
+	for j, s := range switches {
+		if s > 1 {
+			t.Fatalf("parallel lane %s had %d route switches, want <= 1", step.Connections[j].ID, s)
+		}
+	}
+}
+
+// Labeled reciprocal wires must transport their template's label placement
+// alongside the route so a native label-side flip on an intermediate frame does
+// not falsely reject the held lane or oscillate between lanes.
+func TestCompileTweenRouteParallelLanesWithLabels(t *testing.T) {
+	root, _ := compileContinuity(t, `vars: {
+  d2-config: {layout-engine: tala; animate-interval: 1600ms; animate-duration: 850ms}
+  x: 143; y: 112; w: 310
+}
+parent: "Root Page" {left: ${x}; top: ${y}; width: ${w}; height: 78}
+leaf: "Child Page" {left: 44; top: 196; width: 164; height: 78}
+parent -> leaf: "request"
+leaf -> parent: "ack"
+steps.move.vars: {x: 251; y: 57; w: 98}`, d2talalayout.ContinueBoard)
+	step := root.Steps[0]
+	if len(step.TweenFrames) != d2target.TweenFrameCount(850) {
+		t.Fatalf("got %d tween frames, want %d", len(step.TweenFrames), d2target.TweenFrameCount(850))
+	}
+	switches := make([]int, len(step.Connections))
+	prev := make([][]*geo.Point, len(step.Connections))
+	for j, c := range root.Connections {
+		prev[j] = c.Route
+	}
+	for i, sample := range append(slices.Clone(step.TweenFrames), step) {
+		if tweenRoutesShareSegment(sample.Connections[0].Route, sample.Connections[1].Route) {
+			t.Fatalf("frame %d merged labeled parallel lanes", i)
+		}
+		for j, c := range sample.Connections {
+			if measureTweenRoute(c.Route).displacement2(measureTweenRoute(prev[j])) > 35*35 {
+				switches[j]++
+			}
+			prev[j] = c.Route
+		}
+	}
+	for j, s := range switches {
+		if s > 1 {
+			t.Fatalf("labeled parallel lane %s had %d route switches, want <= 1", step.Connections[j].ID, s)
 		}
 	}
 }

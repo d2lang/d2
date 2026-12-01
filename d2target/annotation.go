@@ -3,6 +3,7 @@ package d2target
 import (
 	"hash/fnv"
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -227,12 +228,13 @@ func (diagram *Diagram) annotationMarks(cut bool) []AnnotationMark {
 		// they are drawn once the note has a place.
 		aim  *geo.Box
 		seed float64
+		edge *Connection
 		// leaving marks the previous board's annotation while it is erased.
 		leaving bool
 	}
 	var marks []AnnotationMark
 	var notes []pending
-	add := func(m AnnotationMark, a *Annotation, leaving bool, anchor, target, aim *geo.Box, sides []string) {
+	add := func(m AnnotationMark, a *Annotation, leaving bool, anchor, target, aim *geo.Box, sides []string, edge *Connection) {
 		seed := markSeed(m.ID)
 		if leaving {
 			m.ID += ":leaving"
@@ -242,7 +244,7 @@ func (diagram *Diagram) annotationMarks(cut bool) []AnnotationMark {
 		}
 		m.NotePaint = a.notePaint()
 		marks = append(marks, m)
-		notes = append(notes, pending{a, anchor, target, sides, aim, seed, leaving})
+		notes = append(notes, pending{a, anchor, target, sides, aim, seed, edge, leaving})
 	}
 	// An arrow reads best when it comes in at an angle.
 	arrowSides := []string{
@@ -255,7 +257,7 @@ func (diagram *Diagram) annotationMarks(cut bool) []AnnotationMark {
 			boxes = make(map[string]*geo.Box, len(diagram.Shapes))
 			for i := range diagram.Shapes {
 				s := &diagram.Shapes[i]
-				boxes[s.ID] = geo.NewBox(geo.NewPoint(float64(s.Pos.X), float64(s.Pos.Y)), float64(s.Width), float64(s.Height))
+				boxes[s.ID] = s.paintedBox()
 			}
 		}
 		return boxes[id]
@@ -267,7 +269,7 @@ func (diagram *Diagram) annotationMarks(cut bool) []AnnotationMark {
 			if a == nil {
 				continue
 			}
-			box := geo.NewBox(geo.NewPoint(float64(s.Pos.X), float64(s.Pos.Y)), float64(s.Width), float64(s.Height))
+			box := s.paintedBox()
 			m := AnnotationMark{ID: s.ID, Paint: a.GetStroke(), Width: AnnotationStrokeWidth, Opacity: 1}
 			var aim *geo.Box
 			switch a.Shape {
@@ -337,7 +339,7 @@ func (diagram *Diagram) annotationMarks(cut bool) []AnnotationMark {
 				// The note goes beside the shape, not beside the label inside it.
 				anchor = unionBox(anchor, box)
 			}
-			add(m, a, j == 0, anchor, box, aim, sides)
+			add(m, a, j == 0, anchor, box, aim, sides, nil)
 		}
 	}
 	for i := range diagram.Connections {
@@ -373,10 +375,13 @@ func (diagram *Diagram) annotationMarks(cut bool) []AnnotationMark {
 			default:
 				m.Width = c.RenderedStrokeWidth() + annotationTraceExtraWidth
 				m.Opacity = AnnotationTraceOpacity
+				if c.SrcArrow != NoArrowhead && c.DstArrow == NoArrowhead {
+					slices.Reverse(route)
+				}
 				m.Strokes = [][]geo.Point{route}
 				anchor = geo.NewBox(geo.NewPoint(mid.X-m.Width/2, mid.Y-m.Width/2), m.Width, m.Width)
 			}
-			add(m, a, j == 0, anchor, nil, aim, sides)
+			add(m, a, j == 0, anchor, nil, aim, sides, c)
 		}
 	}
 
@@ -407,21 +412,38 @@ func (diagram *Diagram) annotationMarks(cut bool) []AnnotationMark {
 			// An arrow with nothing to say still has to come from somewhere.
 			w, h = 0, 0
 		}
-		best, bestScore := (*geo.Box)(nil), math.Inf(1)
-		for _, side := range note.sides {
-			box := noteBox(note.anchor, side, w, h)
+		collisions := func(box *geo.Box) float64 {
 			score := diagram.noteCollisions(box, note.target, placed[generation])
 			for j := range marks {
 				if j != i && notes[j].leaving == note.leaving && overlapArea(inkBox(j), box) > 0 {
 					score += inkInside(marks[j].Strokes, box)
 				}
 			}
+			return score
+		}
+		best, bestScore := (*geo.Box)(nil), math.Inf(1)
+		for _, side := range note.sides {
+			box := noteBox(note.anchor, side, w, h)
+			score := collisions(box)
 			if score < bestScore {
 				best, bestScore = box, score
 			}
 			if score == 0 {
 				// Nothing in the way: no later side can do better.
 				break
+			}
+		}
+		// Close sequence rows can leave no room around the middle of a
+		// message. A clear spot past either end still identifies its row.
+		if bestScore > 0 && labelled && a.Position == "" {
+			if wire := horizontalMessageBox(note.edge); wire != nil {
+				for _, side := range []string{"center-right", "center-left"} {
+					box := noteBox(wire, side, w, h)
+					if collisions(box) == 0 {
+						best = box
+						break
+					}
+				}
 			}
 		}
 		if labelled {
@@ -439,6 +461,17 @@ func (diagram *Diagram) annotationMarks(cut bool) []AnnotationMark {
 		}
 	}
 	return marks
+}
+
+func horizontalMessageBox(c *Connection) *geo.Box {
+	if c == nil || c.SequenceRole != "message" || len(c.Route) != 2 {
+		return nil
+	}
+	start, end := c.Route[0], c.Route[1]
+	if start.Y != end.Y || start.X == end.X {
+		return nil
+	}
+	return geo.NewBox(geo.NewPoint(math.Min(start.X, end.X), start.Y), math.Abs(start.X-end.X), 0)
 }
 
 func braceSide(position string) string {
@@ -526,7 +559,7 @@ func (diagram *Diagram) noteCollisions(note, target *geo.Box, notes []*geo.Box) 
 	score := 0.
 	for i := range diagram.Shapes {
 		s := &diagram.Shapes[i]
-		box := geo.NewBox(geo.NewPoint(float64(s.Pos.X), float64(s.Pos.Y)), float64(s.Width), float64(s.Height))
+		box := s.paintedBox()
 		if target != nil && boxContains(box, target) {
 			continue
 		}
@@ -1098,10 +1131,9 @@ func readableLength(markdown string) int {
 	return n
 }
 
-// CaptionBox places the board's caption under everything else on the board.
-// ink is the board's extent without the caption.
-func (diagram *Diagram) CaptionBox(inkTL, inkBR Point) *geo.Box {
-	a := diagram.Root.Annotation
+// CaptionBox places the caption under the board's ink extent, or at its
+// pinned Anchor when set.
+func (a *Annotation) CaptionBox(inkTL, inkBR Point) *geo.Box {
 	if a == nil || a.Label == "" || a.LabelWidth <= 0 || a.LabelHeight <= 0 {
 		return nil
 	}
@@ -1111,4 +1143,10 @@ func (diagram *Diagram) CaptionBox(inkTL, inkBR Point) *geo.Box {
 		cx, top = float64(a.Anchor.X), float64(a.Anchor.Y)
 	}
 	return geo.NewBox(geo.NewPoint(math.Round(cx-w/2), math.Round(top)), w, h)
+}
+
+// CaptionBox places the board's caption under everything else on the board.
+// ink is the board's extent without the caption.
+func (diagram *Diagram) CaptionBox(inkTL, inkBR Point) *geo.Box {
+	return diagram.Root.Annotation.CaptionBox(inkTL, inkBR)
 }

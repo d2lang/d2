@@ -7,6 +7,7 @@ import (
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
 )
 
 // Metrics describe a positioned drawing for bounded repair triggers and safety
@@ -14,7 +15,7 @@ import (
 // Obstruction measurements cover rectangular shapes and polygonal routes only.
 type Metrics struct {
 	NodeOverlaps, RouteObstructions int64
-	TextOcclusions                  int64
+	TextOcclusions, HiddenTerminals int64
 	InteriorCrossings               int64 // Intersections strictly inside both straight route segments.
 	Crossings, Detour, RouteLength  float64
 }
@@ -55,6 +56,26 @@ func inspectWithIssues(ctx context.Context, graph *layoutgraph.Graph, workLimit 
 		}
 	}
 	scale = math.Max(1, scale/float64(max(1, nodeCount)))
+	// Two markers arriving at the same point along the same ray read as one.
+	// Include the owner: coincident coordinates on distinct boxes are a
+	// separate placement defect. Curves do not have polygonal end tangents.
+	type terminal struct {
+		node  *layoutgraph.Node
+		point geo.Point
+		side  geo.Orientation
+	}
+	occupied := make(map[terminal]struct{})
+	mark := func(n *layoutgraph.Node, p, adjacent *geo.Point) {
+		side := p.GetOrientation(adjacent)
+		if !side.IsHorizontal() && !side.IsVertical() {
+			return
+		}
+		key := terminal{n, *p, side}
+		if _, used := occupied[key]; used {
+			score.HiddenTerminals++
+		}
+		occupied[key] = struct{}{}
+	}
 	visible := make([]*layoutgraph.Edge, 0, len(graph.Edges))
 	for _, edge := range graph.Edges {
 		if err := guard.Step(); err != nil {
@@ -73,6 +94,14 @@ func inspectWithIssues(ctx context.Context, graph *layoutgraph.Graph, workLimit 
 			length += math.Hypot(b.X-a.X, b.Y-a.Y)
 		}
 		score.RouteLength += length / scale
+		if last := len(edge.Points) - 1; last >= 1 && !edge.IsCurve {
+			if edge.HasSourceArrow() {
+				mark(edge.From, edge.Points[0], edge.Points[1])
+			}
+			if edge.HasTargetArrow() {
+				mark(edge.To, edge.Points[last], edge.Points[last-1])
+			}
+		}
 		if len(edge.Points) < 2 || edge.IsLoop() {
 			continue
 		}

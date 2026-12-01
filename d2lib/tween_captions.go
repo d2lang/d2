@@ -8,6 +8,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
 
@@ -154,7 +155,22 @@ func tweenCaptionBox(s *d2target.Shape, pos label.Position) image.Rectangle {
 	if pos.IsOutside() || pos.IsBorder() {
 		box = s.OuterLabelBox(outline.GetBox())
 	}
-	return tweenRouteTextBox(s.LabelTopLeft(pos, box), s.LabelWidth, s.LabelHeight)
+	tl := s.LabelTopLeft(pos, box)
+	if s.MotionOffset != nil && tl != nil {
+		tl = geo.NewPoint(tl.X+s.MotionOffset.X, tl.Y+s.MotionOffset.Y)
+	}
+	return tweenRouteTextBox(tl, s.LabelWidth, s.LabelHeight)
+}
+
+// tweenShapeBadgeBox bounds the default top-right link/tooltip badge drawn at
+// a shape's corner (matching d2target.shapeInkBounds). Positioned tooltips have
+// independent text bounds and are handled conservatively by the caller.
+func tweenShapeBadgeBox(s *d2target.Shape) image.Rectangle {
+	pos := s.RenderedPosition()
+	stroke := int(math.Ceil(s.RenderedStrokeWidth()))
+	cx := int(math.Round(pos.X)) + s.Width
+	cy := int(math.Round(pos.Y))
+	return image.Rect(cx-16-stroke, cy-16-stroke, cx+16+stroke, cy+16+stroke)
 }
 
 func (f *tweenCaptionFrame) clear(owner *d2target.Shape, anchor string, budget *int) bool {
@@ -191,8 +207,12 @@ func (f *tweenCaptionFrame) clearBox(owner *d2target.Shape, edge *d2target.Conne
 		ancestor := owner != nil && strings.HasPrefix(owner.ID, s.ID+".") || edge != nil && (strings.HasPrefix(edge.Src, s.ID+".") || strings.HasPrefix(edge.Dst, s.ID+"."))
 		if s == owner || ancestor {
 			// Badges and positioned tooltips have independent renderer geometry.
+			// Positioned tooltips can appear on any side; default corner badges
+			// only occupy the top-right corner and must not reject captions elsewhere.
 			if s.Link != "" || s.Tooltip != "" {
-				return false
+				if s.TooltipPosition != "" || tweenRouteClip(tweenShapeBadgeBox(s), s.MotionClip).Overlaps(box) {
+					return false
+				}
 			}
 		}
 		if s != owner {
@@ -225,12 +245,9 @@ func (f *tweenCaptionFrame) clearBox(owner *d2target.Shape, edge *d2target.Conne
 			if src == nil || dst == nil || !validTweenRoute(e.Route) || e.IsCurve && (len(e.Route)-1)%3 != 0 {
 				return false
 			}
-			ink := tweenRouteInkFor(e, tweenRouteShapePair{src, dst})
 			// Captions may change anchors between calls. Read their current box
 			// below and cache only the immutable decorations and stroke.
-			if e.Label != "" {
-				ink.decorations = ink.decorations[1:]
-			}
+			ink := tweenRouteInkWithoutLabel(e, tweenRouteShapePair{src, dst})
 			wires = append(wires, tweenCaptionWire{e, ink, e.MotionClip})
 		}
 		f.wires = wires
@@ -259,7 +276,11 @@ func (f *tweenCaptionFrame) clearBox(owner *d2target.Shape, edge *d2target.Conne
 // part of an ancestor may serve as background for a restored title.
 func tweenCaptionFits(s *d2target.Shape, box image.Rectangle, inset int) bool {
 	inner := s.Geometry().GetInnerBox()
+	ox, oy := 0.0, 0.0
+	if s.MotionOffset != nil {
+		ox, oy = s.MotionOffset.X, s.MotionOffset.Y
+	}
 	pad := float64(inset)
-	return float64(box.Min.X) >= inner.TopLeft.X+pad && float64(box.Min.Y) >= inner.TopLeft.Y+pad &&
-		float64(box.Max.X) <= inner.TopLeft.X+inner.Width-pad && float64(box.Max.Y) <= inner.TopLeft.Y+inner.Height-pad
+	return float64(box.Min.X) >= inner.TopLeft.X+ox+pad && float64(box.Min.Y) >= inner.TopLeft.Y+oy+pad &&
+		float64(box.Max.X) <= inner.TopLeft.X+ox+inner.Width-pad && float64(box.Max.Y) <= inner.TopLeft.Y+oy+inner.Height-pad
 }

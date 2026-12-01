@@ -272,7 +272,10 @@ fonts and icons. Furthermore, when installing a non versioned commit, installing
 will ensure that `d2 --version` works correctly by embedding the commit hash into the `d2`
 binary.
 
-Use the compiler version declared in [go.mod](../go.mod) when building release archives.
+Use the Go version declared in [go.mod](../go.mod) when building release archives.
+The build script uses `libdeflate-gzip` 1.26 from `PATH` to compress the archive.
+If that version is unavailable, install curl, tar, Make, CMake and a C compiler so the
+script can build it from verified source.
 
 ## Windows
 
@@ -325,18 +328,17 @@ choco install d2
 
 ## Docker
 
-The canonical image is [`d2lang/d2`](https://hub.docker.com/r/d2lang/d2).
-`terrastruct/d2` remains available as a maintained compatibility mirror for existing
-installations, but new usage should use `d2lang/d2`.
+The official image is [`d2lang/d2`](https://hub.docker.com/r/d2lang/d2)
+(`terrastruct/d2` is deprecated after `v0.10.1` and has moved to `d2lang/d2`).
 
-The v0.10.0 image is based on Ubuntu 24.04 and supports Linux on `amd64` and `arm64`.
+The v0.10.1 image is based on Ubuntu 24.04 and supports Linux on `amd64` and `arm64`.
 
 Example usage:
 
 ```sh
 echo 'x -> y' >helloworld.d2
 docker run --rm -it -u "$(id -u):$(id -g)" -v "$PWD:/home/debian/src" \
-  -p 127.0.0.1:8080:8080 d2lang/d2:v0.10.0 --watch helloworld.d2
+  -p 127.0.0.1:8080:8080 d2lang/d2:v0.10.1 --watch helloworld.d2
 ```
 
 Open the session URL that D2 prints. Use `127.0.0.1:8080` as the host and port,

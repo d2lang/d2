@@ -5,7 +5,7 @@ import (
 	"iter"
 	"math"
 
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/color"
 )
 
 func (d *Diagram) shapeStrokeWidths() map[string]float64 {

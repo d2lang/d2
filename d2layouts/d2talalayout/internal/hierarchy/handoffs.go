@@ -7,14 +7,16 @@ import (
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
-	"github.com/d2lang/d2/lib/xsort"
 )
 
 // Six rows bound the joint ordering search to 720 arrangements. Both columns
 // share an order, so a primary connection always keeps both center ports.
 const MaxHandoffRows = 6
+
+const maxHandoffSlope = 1.4
 
 type handoffRow struct {
 	from, to *layoutgraph.Node
@@ -244,7 +246,7 @@ func PlaceHandoffs(ctx context.Context, g *layoutgraph.Graph, declaration map[la
 		a := geo.NewPoint(p.X+e.From.Width, p.Y+e.From.Height/2+slots[e].from)
 		b := geo.NewPoint(q.X, q.Y+e.To.Height/2+slots[e].to)
 		// Above this slope, separate rows begin reading like a vertical fan.
-		if math.Abs(a.Y-b.Y) > 1.4*(b.X-a.X) {
+		if math.Abs(a.Y-b.Y) > maxHandoffSlope*(b.X-a.X) {
 			return false, nil
 		}
 		if flip {

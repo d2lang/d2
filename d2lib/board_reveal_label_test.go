@@ -87,7 +87,7 @@ func TestBoardRevealKeepsVisibleLetteringStill(t *testing.T) {
 		{"container", "inbox -> queue", "audit: {review: Compliance review; archive: Archive; review -> archive}; queue -> audit.review", "audit.review", "Compliance review"},
 		{"markdown", "queue", "note: |md **Important** |; queue -> note", "note", "Important"},
 		{"markdown rectangle", "queue", "status: |md **Available** | {shape: rectangle}; queue -> status", "status", "Available"},
-		{"table row", "queue", "ledger: Ledger {shape: sql_table; account_number: int}; queue -> ledger", "ledger", "account_number"},
+		{"table row", "queue", "ledger: Ledger {shape: sql-table; account_number: int}; queue -> ledger", "ledger", "account_number"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source := "vars: {d2-config: {animate-duration: 800ms; animate-interval: 1600ms}}\ndirection: right\n" +

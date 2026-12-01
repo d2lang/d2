@@ -6,10 +6,12 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/svg"
 )
 
 // drawConnectionIcon paints upright artwork around a center in local coordinates.
@@ -17,7 +19,17 @@ func drawConnectionIcon(w *objectWriter, c d2target.Connection, center geo.Point
 	size := c.IconSize()
 	radius := float64(size) / 2
 	if c.Icon == nil {
-		dot := d2themes.NewThemableElement("circle", theme)
+		if vertices := c.IconPolygon(center); len(vertices) != 0 {
+			polygon := svgtheme.NewThemableElement("polygon", theme)
+			points := make([]string, len(vertices))
+			for i, pt := range vertices {
+				points[i] = svg.FormatFloat(pt.X) + "," + svg.FormatFloat(pt.Y)
+			}
+			polygon.Points, polygon.Fill = strings.Join(points, " "), fill
+			w.element(polygon)
+			return
+		}
+		dot := svgtheme.NewThemableElement("circle", theme)
 		dot.Cx, dot.Cy, dot.R, dot.Fill = center.X, center.Y, radius, fill
 		w.element(dot)
 		return

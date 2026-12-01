@@ -8,7 +8,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2target"
-	d2log "github.com/d2lang/d2/lib/log"
+	d2log "github.com/d2lang/d2/internal/log"
 )
 
 func compileContinuity(t *testing.T, source string, adjust d2graph.LayoutContinuation) (*d2target.Diagram, *d2graph.Graph) {
@@ -26,7 +26,7 @@ func compileContinuityTween(t *testing.T, source string, adjust d2graph.LayoutCo
 		},
 		LayoutContinuations: map[string]d2graph.LayoutContinuation{"tala": adjust},
 		LayoutTweens:        map[string]d2graph.LayoutTween{"tala": tween},
-	}, nil)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ scenarios: {
 }
 
 func TestLayoutContinuityAcrossSampledTransition(t *testing.T) {
-	const src = `vars: {n: 100%; d2-config: {animate-interval: 200ms; animate-duration: 160ms}}
+	const src = `vars: {n: 100%; d2-config: {animate-interval: 200ms; animate-duration: 64ms}}
 a: "Load ${n}"
 steps: {
   drain: {vars: {n: 0%}}

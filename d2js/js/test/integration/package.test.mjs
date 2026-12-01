@@ -56,6 +56,26 @@ test("the exported browser worker renders SVG and formats source with the packag
   assert.equal(response.type, "result");
   assert.match(response.data, /<svg\b/);
 
+  const composite = once(worker, "message");
+  worker.postMessage({
+    id: 3,
+    type: "renderSVG",
+    data: {
+      fs: {
+        index: `projects: {
+  shape: sql-table {primary-key: [account_id; project_id]}
+  account_id: uuid
+  project_id: uuid
+}`,
+      },
+      options: {},
+    },
+  });
+  const [keyResponse] = await composite;
+  assert.equal(keyResponse.id, 3);
+  assert.equal(keyResponse.type, "result");
+  assert.equal([...keyResponse.data.matchAll(/>PK<\/text>/g)].length, 1);
+
   const formatted = once(worker, "message");
   worker.postMessage({ id: 2, type: "format", data: "x-> y" });
   assert.deepEqual(await formatted, [{ id: 2, type: "result", data: "x -> y\n" }]);

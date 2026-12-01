@@ -5,6 +5,7 @@ package d2ir
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -73,8 +74,8 @@ func (n *Array) Parent() Node  { return n.parent }
 func (n *Map) Parent() Node    { return n.parent }
 
 func (n *Scalar) Primary() *Scalar { return n }
-func (n *Field) Primary() *Scalar  { return n.Primary_ }
-func (n *Edge) Primary() *Scalar   { return n.Primary_ }
+func (n *Field) Primary() *Scalar  { return n.primary }
+func (n *Edge) Primary() *Scalar   { return n.primary }
 func (n *Array) Primary() *Scalar  { return nil }
 func (n *Map) Primary() *Scalar    { return nil }
 
@@ -92,7 +93,7 @@ func (n *Edge) Map() *Map {
 	if n == nil {
 		return nil
 	}
-	return n.Map_
+	return n.map_
 }
 func (n *Array) Map() *Map { return nil }
 func (n *Map) Map() *Map   { return n }
@@ -138,15 +139,16 @@ var _ Reference = &EdgeReference{}
 
 func (r *FieldReference) reference()           {}
 func (r *EdgeReference) reference()            {}
-func (r *FieldReference) Context() *RefContext { return r.Context_ }
-func (r *EdgeReference) Context() *RefContext  { return r.Context_ }
-func (r *FieldReference) DueToGlob() bool      { return r.DueToGlob_ }
-func (r *EdgeReference) DueToGlob() bool       { return r.DueToGlob_ }
-func (r *FieldReference) DueToLazyGlob() bool  { return r.DueToLazyGlob_ }
-func (r *EdgeReference) DueToLazyGlob() bool   { return r.DueToLazyGlob_ }
+func (r *FieldReference) Context() *RefContext { return r.context }
+func (r *EdgeReference) Context() *RefContext  { return r.context }
+func (r *FieldReference) DueToGlob() bool      { return r.dueToGlob }
+func (r *EdgeReference) DueToGlob() bool       { return r.dueToGlob }
+func (r *FieldReference) DueToLazyGlob() bool  { return r.dueToLazyGlob }
+func (r *EdgeReference) DueToLazyGlob() bool   { return r.dueToLazyGlob }
 
 type Scalar struct {
-	order fieldOrder // Occurrence that supplied this primary value.
+	order    fieldOrder // Occurrence that supplied this primary value.
+	implicit implicitKind
 	// binding retains a step expression for interpolation after its endpoint resolves.
 	binding  *tweenBinding
 	markdown *markdownBinding
@@ -154,9 +156,13 @@ type Scalar struct {
 	globPattern *interpolatedGlobPattern
 	parent      Node
 	Value       d2ast.Scalar `json:"value"`
+	// BoardLinkSource retains the spelling before resolution against a declaration or import.
+	BoardLinkSource string `json:"-"`
 	// TweenOffset retains precision lost when formatting a numeric sample for
 	// text. Continuous paint properties can use it for the unrounded value.
 	TweenOffset float64 `json:"-"`
+	// NumericTween identifies interpolated numbers, including samples that land on an integer.
+	NumericTween bool `json:"-"`
 }
 
 func (s *Scalar) Copy(newParent Node) Node {
@@ -192,6 +198,8 @@ type Map struct {
 	Fields            []*Field `json:"fields"`
 	Edges             []*Edge  `json:"edges"`
 
+	sequenceDeletes   *sequenceDeletion
+	clearedFields     map[string]fieldOrder
 	globs             []*globContext
 	edgePropertyRules *spreadEdgeRule
 	pendingSpreads    []*Field
@@ -458,7 +466,7 @@ func (m *Map) initRoot() {
 	m.parent = &Field{
 		Name: d2ast.FlatUnquotedString("root"),
 		References: []*FieldReference{{
-			Context_: &RefContext{
+			context: &RefContext{
 				ScopeMap: m,
 			},
 		}},
@@ -486,6 +494,9 @@ func (m *Map) Copy(newParent Node) Node {
 	}
 	tmp := *m
 	m = &tmp
+	if m.clearedFields != nil {
+		m.clearedFields = maps.Clone(m.clearedFields)
+	}
 	m.edgePropertyRules = m.edgePropertyRules.fork()
 	m.fieldIndex = nil
 	m.fieldIndexSize = 0
@@ -529,6 +540,28 @@ func (m *Map) CopyBase(newParent Node) *Map {
 	// fields to layers, scenarios, steps at the end of the source map. Preserve
 	// that observable ordering without reporting a structural mutation: the
 	// field set is unchanged, and compile generations are for glob membership.
+	base, boards := m.baseCopyView()
+	for _, board := range boards {
+		if board != nil {
+			m.deleteEdgesForReferences(board.References, nil)
+		}
+	}
+	base.Edges = m.Edges
+	copy := base.Copy(newParent).(*Map)
+	m.Fields = append(m.Fields[:0], base.Fields...)
+	for _, board := range boards {
+		if board != nil {
+			m.Fields = append(m.Fields, board)
+		}
+	}
+	m.fieldIndex = nil
+	m.fieldIndexSize = 0
+	return copy
+}
+
+// baseCopyView selects the fields inherited by a board. Keeping the child
+// boards out of this view makes expansion accounting match the actual copy.
+func (m *Map) baseCopyView() (Map, [3]*Field) {
 	baseFields := make([]*Field, 0, len(m.Fields))
 	var layers, scenarios, steps *Field
 	for _, field := range m.Fields {
@@ -547,23 +580,9 @@ func (m *Map) CopyBase(newParent Node) *Map {
 		}
 		baseFields = append(baseFields, field)
 	}
-	for _, board := range []*Field{layers, scenarios, steps} {
-		if board != nil {
-			m.deleteEdgesForReferences(board.References, nil)
-		}
-	}
 	base := *m
 	base.Fields = baseFields
-	copy := base.Copy(newParent).(*Map)
-	m.Fields = append(m.Fields[:0], baseFields...)
-	for _, board := range []*Field{layers, scenarios, steps} {
-		if board != nil {
-			m.Fields = append(m.Fields, board)
-		}
-	}
-	m.fieldIndex = nil
-	m.fieldIndexSize = 0
-	return copy
+	return base, [3]*Field{layers, scenarios, steps}
 }
 
 func (m *Map) deleteEdgesForReferences(refs []*FieldReference, cutoff *fieldOrder) {
@@ -578,10 +597,15 @@ func (m *Map) deleteEdgesForReferences(refs []*FieldReference, cutoff *fieldOrde
 		}
 		currM := m
 		for currM != nil {
+			// A field in an edge's attribute map cannot be an endpoint of
+			// an outer edge, even when they share an indexed assignment.
+			if _, insideEdge := currM.parent.(*Edge); insideEdge {
+				break
+			}
 			for i := len(currM.Edges) - 1; i >= 0; i-- {
 				edge := currM.Edges[i]
 				for _, er := range edge.References {
-					if er.Context_ == fr.Context_ {
+					if er.context == fr.context {
 						if cutoff == nil || !edge.recreatedAfter(*cutoff) {
 							currM.removeEdge(i)
 						}
@@ -689,11 +713,14 @@ var _ Importable = &Field{}
 var _ Importable = &Map{}
 
 type Field struct {
-	templateNull    *fieldOrder // Last null assigned in a map variable, retained through later edits.
-	spreadDeletions *spreadDeletion
-	declaration     fieldOrder
-	compositeOrder  fieldOrder // Occurrence that supplied the map or array.
-	mapReset        fieldOrder // Last array replacement, even when the map was subsequently reopened.
+	templateNull      *fieldOrder // Last null assigned in a map variable, retained through later edits.
+	spreadDeletions   *spreadDeletion
+	declaration       fieldOrder
+	compositeOrder    fieldOrder // Occurrence that supplied the map or array.
+	compositeImplicit implicitKind
+	mapReset          fieldOrder // Last array or shape-type reset, even when the map was subsequently reopened.
+	shapeStart        fieldOrder // First occurrence establishing the current shape type.
+	shapeChanges      []shapeChange
 	// *Map.
 	parent        Node
 	importAST     d2ast.Node
@@ -703,9 +730,7 @@ type Field struct {
 
 	Name d2ast.String `json:"name"`
 
-	// Primary_ to avoid clashing with Primary(). We need to keep it exported for
-	// encoding/json to marshal it so cannot prefix _ instead.
-	Primary_  *Scalar   `json:"primary,omitempty"`
+	primary   *Scalar
 	Composite Composite `json:"composite,omitempty"`
 
 	References []*FieldReference `json:"references,omitempty"`
@@ -731,8 +756,19 @@ func (f *Field) Copy(newParent Node) Node {
 	f.inEdgeFields = false
 	f.parent = newParent
 	f.References = append([]*FieldReference(nil), f.References...)
-	if f.Primary_ != nil {
-		f.Primary_ = f.Primary_.Copy(f).(*Scalar)
+	if f.primary != nil {
+		f.primary = f.primary.Copy(f).(*Scalar)
+	}
+	if len(f.shapeChanges) != 0 {
+		changes := make([]shapeChange, len(f.shapeChanges))
+		for i, ch := range f.shapeChanges {
+			changes[i] = shapeChange{
+				prev:  ch.prev.Copy(f).(*Scalar),
+				next:  ch.next.Copy(f).(*Scalar),
+				order: ch.order,
+			}
+		}
+		f.shapeChanges = changes
 	}
 	if old.Map() != nil && old.Map().Parent() != old {
 		f.Composite = old.copyAliasMap(f)
@@ -751,12 +787,36 @@ func (f *Field) LastPrimaryRef() Reference {
 	return nil
 }
 
+// PrimarySourceRef returns the reference that supplied f's primary value for
+// diagnostics. When a dotted explicit key triggers an earlier lazy glob,
+// LastPrimaryRef can point to the lazy glob reference even though the explicit
+// key supplied f.primary.
+func (f *Field) PrimarySourceRef() Reference {
+	if f.primary != nil && f.primary.implicit&implicitGlob == 0 {
+		for i := len(f.References) - 1; i >= 0; i-- {
+			ref := f.References[i]
+			if ref.Primary() && !ref.dueToLazyGlob {
+				return ref
+			}
+		}
+	}
+	return f.LastPrimaryRef()
+}
+
+func (f *Field) PrimarySourceKey() *d2ast.Key {
+	fr := f.PrimarySourceRef()
+	if fr == nil {
+		return nil
+	}
+	return fr.(*FieldReference).context.Key
+}
+
 func (f *Field) LastPrimaryKey() *d2ast.Key {
 	fr := f.LastPrimaryRef()
 	if fr == nil {
 		return nil
 	}
-	return fr.(*FieldReference).Context_.Key
+	return fr.(*FieldReference).context.Key
 }
 
 func (f *Field) LastRef() Reference {
@@ -887,6 +947,9 @@ func (eid *EdgeID) resolve(m *Map) (_ *EdgeID, _ *Map, common []d2ast.String, _ 
 }
 
 type Edge struct {
+	// SequenceKey retains the scoped, indexed source address through sequence actor hoisting.
+	SequenceKey *d2ast.Key `json:"-"`
+
 	// *Map
 	parent    Node
 	importAST d2ast.Node
@@ -894,8 +957,8 @@ type Edge struct {
 
 	ID *EdgeID `json:"edge_id"`
 
-	Primary_ *Scalar `json:"primary,omitempty"`
-	Map_     *Map    `json:"map,omitempty"`
+	primary *Scalar
+	map_    *Map
 
 	References []*EdgeReference `json:"references,omitempty"`
 }
@@ -920,11 +983,11 @@ func (e *Edge) Copy(newParent Node) Node {
 		e.ID = e.ID.Copy()
 	}
 	e.References = append([]*EdgeReference(nil), e.References...)
-	if e.Primary_ != nil {
-		e.Primary_ = e.Primary_.Copy(e).(*Scalar)
+	if e.primary != nil {
+		e.primary = e.primary.Copy(e).(*Scalar)
 	}
-	if e.Map_ != nil {
-		e.Map_ = e.Map_.Copy(e).(*Map)
+	if e.map_ != nil {
+		e.map_ = e.map_.Copy(e).(*Map)
 	}
 	return e
 }
@@ -932,7 +995,7 @@ func (e *Edge) Copy(newParent Node) Node {
 func (e *Edge) LastPrimaryRef() Reference {
 	for i := len(e.References) - 1; i >= 0; i-- {
 		fr := e.References[i]
-		if fr.Context_.Key.EdgeKey == nil && !fr.DueToLazyGlob() {
+		if fr.context.Key.EdgeKey == nil && !fr.DueToLazyGlob() {
 			return fr
 		}
 	}
@@ -944,7 +1007,7 @@ func (e *Edge) LastPrimaryKey() *d2ast.Key {
 	if er == nil {
 		return nil
 	}
-	return er.(*EdgeReference).Context_.Key
+	return er.(*EdgeReference).context.Key
 }
 
 func (e *Edge) LastRef() Reference {
@@ -973,9 +1036,10 @@ type FieldReference struct {
 	String  d2ast.String   `json:"string"`
 	KeyPath *d2ast.KeyPath `json:"key_path"`
 
-	Context_       *RefContext `json:"context"`
-	DueToGlob_     bool        `json:"due_to_glob"`
-	DueToLazyGlob_ bool        `json:"due_to_lazy_glob"`
+	context       *RefContext
+	dueToGlob     bool
+	dueToLazyGlob bool
+	implicit      implicitKind
 }
 
 // appendReference records a source reference once. Lazy glob rules are
@@ -984,14 +1048,15 @@ type FieldReference struct {
 // (context, key-path element) prevents glob evaluation order from inflating
 // reference lists quadratically while preserving every distinct source.
 func (f *Field) appendReference(ref *FieldReference) {
-	ref.order = ref.Context_.order
-	if ref.DueToLazyGlob_ {
+	ref.order = ref.context.order
+	if ref.dueToLazyGlob {
 		for _, existing := range f.References {
-			if sameReferenceContext(existing.Context_, ref.Context_) &&
+			if sameReferenceContext(existing.context, ref.context) &&
 				existing.KeyPath == ref.KeyPath &&
 				existing.String == ref.String &&
-				existing.DueToGlob_ == ref.DueToGlob_ &&
-				existing.DueToLazyGlob_ == ref.DueToLazyGlob_ {
+				existing.dueToGlob == ref.dueToGlob &&
+				existing.dueToLazyGlob == ref.dueToLazyGlob &&
+				existing.implicit == ref.implicit {
 				return
 			}
 		}
@@ -1002,10 +1067,10 @@ func (f *Field) appendReference(ref *FieldReference) {
 // Primary returns true if the Value in Context.Key.Value corresponds to the Field
 // represented by String.
 func (fr *FieldReference) Primary() bool {
-	if fr.KeyPath == fr.Context_.Key.Key {
-		return len(fr.Context_.Key.Edges) == 0 && fr.KeyPathIndex() == len(fr.KeyPath.Path)-1
-	} else if fr.KeyPath == fr.Context_.Key.EdgeKey {
-		return len(fr.Context_.Key.Edges) == 1 && fr.KeyPathIndex() == len(fr.KeyPath.Path)-1
+	if fr.KeyPath == fr.context.Key.Key {
+		return len(fr.context.Key.Edges) == 0 && fr.KeyPathIndex() == len(fr.KeyPath.Path)-1
+	} else if fr.KeyPath == fr.context.Key.EdgeKey {
+		return len(fr.context.Key.Edges) == 1 && fr.KeyPathIndex() == len(fr.KeyPath.Path)-1
 	}
 	return false
 }
@@ -1020,35 +1085,35 @@ func (fr *FieldReference) KeyPathIndex() int {
 }
 
 func (fr *FieldReference) EdgeDest() bool {
-	return fr.KeyPath == fr.Context_.Edge.Dst
+	return fr.KeyPath == fr.context.Edge.Dst
 }
 
 func (fr *FieldReference) InEdge() bool {
-	return fr.Context_.Edge != nil
+	return fr.context.Edge != nil
 }
 
 func (fr *FieldReference) AST() d2ast.Node {
 	if fr.String == nil {
 		// Root map.
-		return fr.Context_.Scope
+		return fr.context.Scope
 	}
 	return fr.String
 }
 
 type EdgeReference struct {
-	order          fieldOrder
-	Context_       *RefContext `json:"context"`
-	DueToGlob_     bool        `json:"due_to_glob"`
-	DueToLazyGlob_ bool        `json:"due_to_lazy_glob"`
+	order         fieldOrder
+	context       *RefContext
+	dueToGlob     bool
+	dueToLazyGlob bool
 }
 
 func (e *Edge) appendReference(ref *EdgeReference) {
-	ref.order = ref.Context_.order
-	if ref.DueToLazyGlob_ {
+	ref.order = ref.context.order
+	if ref.dueToLazyGlob {
 		for _, existing := range e.References {
-			if sameReferenceContext(existing.Context_, ref.Context_) &&
-				existing.DueToGlob_ == ref.DueToGlob_ &&
-				existing.DueToLazyGlob_ == ref.DueToLazyGlob_ {
+			if sameReferenceContext(existing.context, ref.context) &&
+				existing.dueToGlob == ref.dueToGlob &&
+				existing.dueToLazyGlob == ref.dueToLazyGlob {
 				return
 			}
 		}
@@ -1063,22 +1128,23 @@ func sameReferenceContext(a, b *RefContext) bool {
 }
 
 func (er *EdgeReference) AST() d2ast.Node {
-	return er.Context_.Edge
+	return er.context.Edge
 }
 
 // Primary returns true if the Value in Context.Key.Value corresponds to the *Edge
 // represented by Context.Edge
 func (er *EdgeReference) Primary() bool {
-	return len(er.Context_.Key.Edges) == 1 && er.Context_.Key.EdgeKey == nil
+	return len(er.context.Key.Edges) == 1 && er.context.Key.EdgeKey == nil
 }
 
 type RefContext struct {
-	order    fieldOrder  // Original key position, including its lazy glob applications.
-	Edge     *d2ast.Edge `json:"edge"`
-	Key      *d2ast.Key  `json:"key"`
-	Scope    *d2ast.Map  `json:"-"`
-	ScopeMap *Map        `json:"-"`
-	ScopeAST *d2ast.Map  `json:"-"`
+	importedPlaybackRoot bool
+	order                fieldOrder  // Original key position, including its lazy glob applications.
+	Edge                 *d2ast.Edge `json:"edge"`
+	Key                  *d2ast.Key  `json:"key"`
+	Scope                *d2ast.Map  `json:"-"`
+	ScopeMap             *Map        `json:"-"`
+	ScopeAST             *d2ast.Map  `json:"-"`
 }
 
 func (rc *RefContext) Copy() *RefContext {
@@ -1146,8 +1212,8 @@ func (m *Map) FieldCountRecursive() int {
 		}
 	}
 	for _, e := range m.Edges {
-		if e.Map_ != nil {
-			acc += e.Map_.FieldCountRecursive()
+		if e.map_ != nil {
+			acc += e.map_.FieldCountRecursive()
 		}
 	}
 	return acc
@@ -1160,8 +1226,8 @@ func (c *compiler) IsContainer(m *Map) bool {
 	// Check references as the fields and edges may not be compiled yet
 	f := m.Parent().(*Field)
 	for _, ref := range f.References {
-		if ref.Primary() && ref.Context_.Key != nil && ref.Context_.Key.Value.Map != nil {
-			for _, n := range ref.Context_.Key.Value.Map.Nodes {
+		if ref.Primary() && ref.context.Key != nil && ref.context.Key.Value.Map != nil {
+			for _, n := range ref.context.Key.Value.Map.Nodes {
 				if n.MapKey == nil {
 					if n.Import != nil {
 						impn, ok := c.peekImport(n.Import)
@@ -1205,8 +1271,8 @@ func (m *Map) EdgeCountRecursive() int {
 		}
 	}
 	for _, e := range m.Edges {
-		if e.Map_ != nil {
-			acc += e.Map_.EdgeCountRecursive()
+		if e.map_ != nil {
+			acc += e.map_.EdgeCountRecursive()
 		}
 	}
 	return acc
@@ -1438,6 +1504,9 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 						continue
 					}
 					if f.Map() == nil {
+						if !create {
+							continue
+						}
 						c.openFieldMap(f)
 					}
 					err := f.Map().ensureField(i+1, kp, refctx, create, gctx, c, indexed, fa, created)
@@ -1455,6 +1524,9 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 			} else {
 				fields = nil
 			}
+		}
+		if c != nil && c.sequenceGlobs != nil && c.sequenceGlobs.scope == m && i == 0 && gctx != nil && refctx.Key.Key == kp {
+			fields = c.sequenceGlobs.participants
 		}
 		for _, f := range fields {
 			if !visitGlobCandidate(f) {
@@ -1477,6 +1549,9 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 					}
 				} else {
 					if !filter(f, true) {
+						continue
+					}
+					if !create && f.Map() == nil {
 						continue
 					}
 					if !c.ensurePathMap(f, gctx) {
@@ -1533,11 +1608,12 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 			dueToGlob := c != nil && len(c.globRefContextStack) > 0
 			dueToLazyGlob := c != nil && c.lazyGlobBeingApplied
 			f.appendReference(&FieldReference{
-				String:         kp.Path[i].Unbox(),
-				KeyPath:        kp,
-				Context_:       refctx,
-				DueToGlob_:     dueToGlob,
-				DueToLazyGlob_: dueToLazyGlob,
+				String:        kp.Path[i].Unbox(),
+				KeyPath:       kp,
+				context:       refctx,
+				dueToGlob:     dueToGlob,
+				dueToLazyGlob: dueToLazyGlob,
+				implicit:      c.currentImplicit(m),
 			})
 		}
 
@@ -1551,6 +1627,9 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 		if _, ok := f.Composite.(*Array); ok {
 			return d2parser.Errorf(kp.Path[i].Unbox(), "cannot index into array")
 		}
+		if !create && f.Map() == nil {
+			return nil
+		}
 		c.applyBoardEntryGlobs(f, false)
 		if !c.ensurePathMap(f, gctx) {
 			return nil
@@ -1563,8 +1642,14 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 	}
 	if keyword == "" && c != nil && len(c.globRefContextStack) > 0 {
 		shape := ParentShape(m)
-		if shape == d2target.ShapeClass || shape == d2target.ShapeSQLTable {
-			return nil
+		if shape == d2target.ShapeClass || shape == d2target.ShapeSQLTable ||
+			shape == d2target.ShapeSequenceDiagramCheckpoint ||
+			(shape == d2target.ShapeImage && !inSequenceDiagram(m)) {
+			// A reserved shape map holds options, not fields or columns.
+			owner, ok := m.parent.(*Field)
+			if !ok || d2ast.Keyword(owner.Name) != "shape" {
+				return nil
+			}
 		}
 	}
 	var globSource d2ast.Node
@@ -1604,11 +1689,12 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 		dueToGlob := c != nil && len(c.globRefContextStack) > 0
 		dueToLazyGlob := c != nil && c.lazyGlobBeingApplied
 		f.appendReference(&FieldReference{
-			String:         kp.Path[i].Unbox(),
-			KeyPath:        kp,
-			Context_:       refctx,
-			DueToGlob_:     dueToGlob,
-			DueToLazyGlob_: dueToLazyGlob,
+			String:        kp.Path[i].Unbox(),
+			KeyPath:       kp,
+			context:       refctx,
+			dueToGlob:     dueToGlob,
+			dueToLazyGlob: dueToLazyGlob,
+			implicit:      c.currentImplicit(m),
 		})
 	}
 	if !filter(f, true) {
@@ -1880,6 +1966,9 @@ func (m *Map) getEdgesMode(eid *EdgeID, refctx *RefContext, c *compiler, indexed
 		return m.selectRecursiveEdges(eid, refctx, gctx, c)
 	}
 	var ea []*Edge
+	if c != nil && c.sequenceGlobs != nil && c.sequenceGlobs.scope == m && gctx != nil {
+		return c.sequenceGlobs.selectMessages(eid, refctx, gctx, c)
+	}
 	m.getEdges(eid, refctx, gctx, c, indexed, &ea)
 	return ea
 }
@@ -2213,10 +2302,10 @@ func (m *Map) createEdge2(eid *EdgeID, refctx *RefContext, gctx *globContext, c 
 		parent: m,
 		ID:     eid,
 		References: []*EdgeReference{{
-			order:          refctx.order,
-			Context_:       refctx,
-			DueToGlob_:     len(c.globRefContextStack) > 0,
-			DueToLazyGlob_: c.lazyGlobBeingApplied,
+			order:         refctx.order,
+			context:       refctx,
+			dueToGlob:     len(c.globRefContextStack) > 0,
+			dueToLazyGlob: c.lazyGlobBeingApplied,
 		}},
 	}
 
@@ -2250,8 +2339,8 @@ func (f *Field) AST() d2ast.Node {
 		},
 	}
 
-	if f.Primary_ != nil {
-		k.Primary = d2ast.MakeValueBox(f.Primary_.AST().(d2ast.Value)).ScalarBox()
+	if f.primary != nil {
+		k.Primary = d2ast.MakeValueBox(f.primary.AST().(d2ast.Value)).ScalarBox()
 	}
 	if f.Composite != nil {
 		value := f.Composite.AST().(d2ast.Value)
@@ -2286,27 +2375,25 @@ func edgeEndpointAST(path []d2ast.String) *d2ast.KeyPath {
 	return kp
 }
 
+func (eid *EdgeID) AST() *d2ast.Edge {
+	edge := &d2ast.Edge{Src: edgeEndpointAST(eid.SrcPath), Dst: edgeEndpointAST(eid.DstPath)}
+	if eid.SrcArrow {
+		edge.SrcArrow = "<"
+	}
+	if eid.DstArrow {
+		edge.DstArrow = ">"
+	}
+	return edge
+}
+
 func (e *Edge) AST() d2ast.Node {
-	astEdge := &d2ast.Edge{}
+	k := &d2ast.Key{Edges: []*d2ast.Edge{e.ID.AST()}}
 
-	astEdge.Src = edgeEndpointAST(e.ID.SrcPath)
-	if e.ID.SrcArrow {
-		astEdge.SrcArrow = "<"
+	if e.primary != nil {
+		k.Primary = d2ast.MakeValueBox(e.primary.AST().(d2ast.Value)).ScalarBox()
 	}
-	astEdge.Dst = edgeEndpointAST(e.ID.DstPath)
-	if e.ID.DstArrow {
-		astEdge.DstArrow = ">"
-	}
-
-	k := &d2ast.Key{
-		Edges: []*d2ast.Edge{astEdge},
-	}
-
-	if e.Primary_ != nil {
-		k.Primary = d2ast.MakeValueBox(e.Primary_.AST().(d2ast.Value)).ScalarBox()
-	}
-	if e.Map_ != nil {
-		k.Value = d2ast.MakeValueBox(e.Map_.AST().(*d2ast.Map))
+	if e.map_ != nil {
+		k.Value = d2ast.MakeValueBox(e.map_.AST().(*d2ast.Map))
 	}
 
 	return k
@@ -2366,11 +2453,12 @@ func (m *Map) appendFieldReferences(i int, kp *d2ast.KeyPath, refctx *RefContext
 	}
 
 	f.appendReference(&FieldReference{
-		String:         sb.Unbox(),
-		KeyPath:        kp,
-		Context_:       refctx,
-		DueToGlob_:     len(c.globRefContextStack) > 0,
-		DueToLazyGlob_: c.lazyGlobBeingApplied,
+		String:        sb.Unbox(),
+		KeyPath:       kp,
+		context:       refctx,
+		dueToGlob:     len(c.globRefContextStack) > 0,
+		dueToLazyGlob: c.lazyGlobBeingApplied,
+		implicit:      c.currentImplicit(m),
 	})
 	if i+1 == len(kp.Path) {
 		return
@@ -2474,6 +2562,29 @@ func ParentEdge(n Node) *Edge {
 	}
 }
 
+func inSequenceDiagram(n Node) bool {
+	for cur := n; cur != nil; cur = cur.Parent() {
+		f, ok := cur.(*Field)
+		if !ok {
+			continue
+		}
+		if f.Map() != nil {
+			if shapef := f.Map().GetField(d2ast.FlatUnquotedString("shape")); shapef != nil && shapef.Primary() != nil {
+				switch d2target.CanonicalShape(shapef.Primary().Value.ScalarString()) {
+				case d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2:
+					return true
+				}
+			}
+		}
+		if NodeBoardKind(f) != "" {
+			return false
+		}
+	}
+	return false
+}
+
+// ParentShape returns the canonical name of the shape of the nearest field
+// containing n that sets one (see d2target.CanonicalShape).
 func ParentShape(n Node) string {
 	for {
 		f, ok := n.(*Field)
@@ -2481,7 +2592,7 @@ func ParentShape(n Node) string {
 			if f.Map() != nil {
 				shapef := f.Map().GetField(d2ast.FlatUnquotedString("shape"))
 				if shapef != nil && shapef.Primary() != nil {
-					return shapef.Primary().Value.ScalarString()
+					return d2target.CanonicalShape(shapef.Primary().Value.ScalarString())
 				}
 			}
 		}
@@ -2782,7 +2893,7 @@ func RelIDA(p, n Node) (ida []d2ast.String) {
 		n = n.Parent()
 		f, fok := n.(*Field)
 		e, eok := n.(*Edge)
-		if n == nil || (fok && (f.Root() || f == p || f.Composite == p)) || (eok && (e == p || e.Map_ == p)) {
+		if n == nil || (fok && (f.Root() || f == p || f.Composite == p)) || (eok && (e == p || e.map_ == p)) {
 			reverseIDA(ida)
 			return ida
 		}
@@ -2803,7 +2914,7 @@ func (f *Field) Equal(n2 Node) bool {
 	if f.Name != f2.Name {
 		return false
 	}
-	if !f.Primary_.Equal(f2.Primary_) {
+	if !f.primary.Equal(f2.primary) {
 		return false
 	}
 	if !f.Composite.Equal(f2.Composite) {
@@ -2818,10 +2929,10 @@ func (e *Edge) Equal(n2 Node) bool {
 	if !e.ID.Match(e2.ID) {
 		return false
 	}
-	if !e.Primary_.Equal(e2.Primary_) {
+	if !e.primary.Equal(e2.primary) {
 		return false
 	}
-	if !e.Map_.Equal(e2.Map_) {
+	if !e.map_.Equal(e2.map_) {
 		return false
 	}
 	return true
@@ -2883,7 +2994,7 @@ func (m *Map) InClass(key *d2ast.Key) bool {
 		}
 
 		for _, ref := range classF.References {
-			if ref.Context_.Key == key {
+			if ref.context.Key == key {
 				return true
 			}
 		}

@@ -362,7 +362,7 @@ var requestDiagrams = append([]string{
 	"a.b -> c",
 	"a: {b; d}\na.b -> a.d\nx -> a",
 	"direction: right\nouter: {inner: {leaf -> leaf2}; side}\nouter.inner.leaf -> outer.side: label\nouter -> z",
-	"t: {shape: sql_table; id: int; name: string}\nc: {t2: {shape: sql_table; k: int}}\nt.id -> c.t2.k\nt -> c\nc.t2 -> t",
+	"t: {shape: sql-table; id: int; name: string}\nc: {t2: {shape: sql-table; k: int}}\nt.id -> c.t2.k\nt -> c\nc.t2 -> t",
 	"direction: left\nbox: {label: a container with a long label; x -> y; x -> x: self}\nbox.y -> out",
 	"direction: up\ng: {icon: https://icons.terrastruct.com/essentials/087-menu.svg; m; n}\ng.m -> g.n\nk.elk-layer-constraint: first\nk -> g",
 }, elkGoDiagrams...)
@@ -595,7 +595,7 @@ func TestLargeLayoutNotRetained(t *testing.T) {
 	before := liveHeap()
 	func() {
 		var table strings.Builder
-		table.WriteString("t: {shape: sql_table\n")
+		table.WriteString("t: {shape: sql-table\n")
 		for i := 0; i < 20000; i++ {
 			fmt.Fprintf(&table, "c%d: int\n", i)
 		}

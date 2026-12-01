@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/d2lang/d2/d2renderers/internal/svgstyle"
+	"github.com/d2lang/d2/internal/d2renderers/svgstyle"
 )
 
 // compactCSS handles the grammar of D2's own rules. Caller-supplied CSS and

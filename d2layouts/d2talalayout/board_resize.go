@@ -8,16 +8,20 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/animation"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/xsort"
 )
 
 // TweenResize replaces the geometry of interstitial samples on an automatic
 // resize. Both held boards have already gone through ordinary layout and board
 // continuation. Their geometry is input only, even when another step follows.
+// Interstitial samples only need theme and text dimensions populated; they do
+// not need to have run full layout beforehand.
 func TweenResize(ctx context.Context, start, end *d2graph.Graph) (bool, error) {
 	if ctx == nil {
 		return false, errors.New("TALA tween layout requires a context")
@@ -62,14 +66,14 @@ func TweenResize(ctx context.Context, start, end *d2graph.Graph) (bool, error) {
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
-		if f == nil || roots[f.Root] || !validBoardGeometry(f, true) ||
+		if f == nil || roots[f.Root] || !validResizeSample(f) ||
 			len(f.Objects) != len(first) || len(f.Edges) != len(wires) ||
 			f.Root.Direction.Value != start.Root.Direction.Value || !reflect.DeepEqual(f.Data["tala-seeds"], start.Data["tala-seeds"]) {
 			return false, nil
 		}
 		roots[f.Root] = true
 		for _, n := range f.Objects {
-			if !sameResizeContent(first[n.AbsID()], n) {
+			if !sameResizeSampleContent(first[n.AbsID()], n) {
 				return false, nil
 			}
 		}
@@ -84,7 +88,7 @@ func TweenResize(ctx context.Context, start, end *d2graph.Graph) (bool, error) {
 	// ordinary track. A single isolated fallback can look like a layout flash.
 	switching := resizeCrossings(start, last, len(end.TweenFrames))
 	plans := make([]map[*d2graph.Object]*geo.Box, len(end.TweenFrames))
-	var saved []resizeFrame
+	saved := make([]resizeFrame, 0, len(end.TweenFrames))
 	for i, f := range end.TweenFrames {
 		saved = append(saved, saveResizeFrame(f))
 		if ctx.Err() != nil {
@@ -108,7 +112,18 @@ func TweenResize(ctx context.Context, start, end *d2graph.Graph) (bool, error) {
 			plans[i] = resizeSamplePlan(f, first, last, switching, t, i, len(end.TweenFrames))
 		}
 		if i+1 == len(end.TweenFrames) && ctx.Err() == nil && routeResizeSequence(ctx, start, end, plans) {
-			end.TweenFrames[0].TweenReorder = len(switching) != 0
+			for _, f := range end.TweenFrames {
+				for _, n := range f.Objects {
+					o := first[n.AbsID()]
+					if o.HasLayoutFontSize() && n.Style.FontSize == nil {
+						if o.Style.FontSize != nil {
+							n.Style.FontSize = &d2graph.Scalar{Value: o.Style.FontSize.Value}
+						}
+						n.LabelDimensions = o.LabelDimensions
+						n.MarkLayoutFontSize()
+					}
+				}
+			}
 			return true, nil
 		}
 	}
@@ -116,6 +131,58 @@ func TweenResize(ctx context.Context, start, end *d2graph.Graph) (bool, error) {
 		f.restore()
 	}
 	return false, ctx.Err()
+}
+
+// validResizeSample validates the graph topology and authored dimensions of an
+// interstitial sample without requiring it to have run full TALA layout first.
+func validResizeSample(g *d2graph.Graph) bool {
+	r := g.Root
+	if !g.IsWholeLayout() || r == nil || r.Parent != nil || r.Top != nil || r.Left != nil || r.NearKey != nil || r.WidthAttr != nil || r.HeightAttr != nil ||
+		r.GridRows != nil || r.GridColumns != nil || r.IsSequenceDiagram() || g.Legend != nil ||
+		len(g.Objects) == 0 || len(g.Objects) > 256 || len(g.Edges) > 256 {
+		return false
+	}
+	seen := make(map[*d2graph.Object]int, len(g.Objects)+1)
+	seen[r] = 1
+	var visit func(*d2graph.Object) bool
+	visit = func(n *d2graph.Object) bool {
+		if len(n.ChildrenArray) != len(n.Children) {
+			return false
+		}
+		for _, child := range n.ChildrenArray {
+			if child == nil || child.Parent != n || seen[child] != 0 || len(seen) > len(g.Objects) || n.Children[strings.ToLower(child.ID)] != child {
+				return false
+			}
+			seen[child] = 1
+			if !visit(child) {
+				return false
+			}
+		}
+		return true
+	}
+	if !visit(r) || len(seen) != len(g.Objects)+1 {
+		return false
+	}
+	for _, n := range g.Objects {
+		if seen[n] != 1 || n == r || n.Top != nil || n.Left != nil || n.NearKey != nil && !(len(n.NearKey.Path) > 0 && n.Parent == r && n.Graph == g && n.IsConstantNear()) ||
+			n.IsGridDiagram() || n.IsSequenceDiagram() || n.Box == nil {
+			return false
+		}
+		// Un-laid-out containers have zero dimensions until resizeSamplePlan sizes them;
+		// leaves carry their dimensions from SetDimensions.
+		if !n.IsContainer() && (!boardLeafDimension(n.Width) || !boardLeafDimension(n.Height)) {
+			return false
+		}
+		seen[n] = 2
+	}
+	edgeSeen := make(map[*d2graph.Edge]bool, len(g.Edges))
+	for _, e := range g.Edges {
+		if e == nil || edgeSeen[e] || seen[e.Src] != 2 || seen[e.Dst] != 2 {
+			return false
+		}
+		edgeSeen[e] = true
+	}
+	return true
 }
 
 // Siblings whose bodies would pass through one another switch placement while
@@ -127,7 +194,8 @@ func resizeCrossings(start *d2graph.Graph, last map[string]*d2graph.Object, coun
 	staged := make(map[string]resizeSwitch)
 	cut := float64((count+1)/2) / float64(count)
 	margin := resizeSettleTime(count)
-	poseCut := resizeMotionTime(cut, margin)
+	poseCut := animation.EaseInOut(resizeMotionTime(cut, margin))
+	easedCut := animation.EaseInOut(cut)
 	// Keep stationary context visible, then prefer showing the objects whose
 	// authored dimensions actually change. Even a wholesale permutation has
 	// a moving visual anchor rather than a blank frame.
@@ -212,14 +280,16 @@ func resizeCrossings(start *d2graph.Graph, last map[string]*d2graph.Object, coun
 				before, after := s.a.Copy(), s.b.Copy()
 				// A leaf's numeric width/height stays on its authored sample
 				// even while its placement switches under the fade.
-				width, height := resizeLerp(s.a.Width, s.b.Width, cut), resizeLerp(s.a.Height, s.b.Height, cut)
+				width, height := resizeLerp(s.a.Width, s.b.Width, easedCut), resizeLerp(s.a.Height, s.b.Height, easedCut)
 				before.Width, before.Height = max(before.Width, width), max(before.Height, height)
 				after.Width, after.Height = max(after.Width, width), max(after.Height, height)
 				if lo, _, hits := resizeOverlapInterval(s.a, before, v.a, mid); hits {
-					window.from = min(window.from, margin+lo*poseCut*(1-2*margin))
+					u := lo * poseCut
+					window.from = min(window.from, margin+invEaseInOut(u)*(1-2*margin))
 				}
 				if _, hi, hits := resizeOverlapInterval(after, s.b, mid, v.b); hits {
-					window.to = max(window.to, cut+hi*(1-poseCut)*(1-2*margin))
+					u := poseCut + hi*(1-poseCut)
+					window.to = max(window.to, margin+invEaseInOut(u)*(1-2*margin))
 				}
 			}
 			staged[s.id] = window
@@ -232,6 +302,14 @@ func resizeCrossings(start *d2graph.Graph, last map[string]*d2graph.Object, coun
 	}
 	visit(start.Root)
 	return staged
+}
+
+func invEaseInOut(u float64) float64 {
+	u = min(1, max(0, u))
+	if u < 0.5 {
+		return math.Cbrt(u / 4)
+	}
+	return 1 - math.Cbrt((1-u)/4)
 }
 
 func resizeOverlap(a, b, c, d *geo.Box) bool {
@@ -269,6 +347,7 @@ func resizeSamplePlan(f *d2graph.Graph, first, last map[string]*d2graph.Object, 
 	if len(switching) > 0 {
 		positionTime = resizeMotionTime(t, resizeSettleTime(count))
 	}
+	easedPosition := animation.EaseInOut(positionTime)
 	fading := make(map[*d2graph.Object]float64)
 	cut := (count + 1) / 2
 	var place func(*d2graph.Object, *resizeSwitch)
@@ -278,7 +357,7 @@ func resizeSamplePlan(f *d2graph.Graph, first, last map[string]*d2graph.Object, 
 		if w, ok := switching[id]; ok {
 			window = &w
 		}
-		u := positionTime
+		u := easedPosition
 		if window != nil {
 			u = 0
 			if index >= cut {
@@ -307,13 +386,21 @@ func resizeSamplePlan(f *d2graph.Graph, first, last map[string]*d2graph.Object, 
 		}
 		box := geo.NewBox(geo.NewPoint(x, y), resizeLerp(a.Width, b.Width, u), resizeLerp(a.Height, b.Height, u))
 		if !n.IsContainer() {
-			box.Width, box.Height = n.Width, n.Height
+			// Un-laid-out samples carry SetDimensions sizes, not TALA's port-expanded
+			// dimensions. Only read sampled leaf dimensions on axes whose authored
+			// width/height actually changed; unchanged axes retain their laid-out size.
+			if resizeAttrChanged(a.WidthAttr, b.WidthAttr) && n.WidthAttr != nil {
+				box.Width = max(n.Width, min(a.Width, b.Width))
+			}
+			if resizeAttrChanged(a.HeightAttr, b.HeightAttr) && n.HeightAttr != nil {
+				box.Height = max(n.Height, min(a.Height, b.Height))
+			}
 		}
 		plan[n] = box
 		for _, child := range n.ChildrenArray {
 			place(child, window)
 			// Different local motion can temporarily require more space than
-			// a simple interpolation of the parent’s two outer dimensions.
+			// a simple interpolation of the parent's two outer dimensions.
 			c := plan[child]
 			ac, bc := first[child.AbsID()], last[child.AbsID()]
 			right := min(20., a.TopLeft.X+a.Width-ac.TopLeft.X-ac.Width, b.TopLeft.X+b.Width-bc.TopLeft.X-bc.Width)
@@ -356,6 +443,10 @@ func resizeOpacity(value *d2graph.Scalar, alpha float64) *d2graph.Scalar {
 	}
 	return &d2graph.Scalar{Value: strconv.FormatFloat(opacity*alpha, 'f', -1, 64)}
 }
+func resizeAttrChanged(a, b *d2graph.Scalar) bool {
+	return (a == nil) != (b == nil) || a != nil && a.Value != b.Value
+}
+
 func resizeLerp(a, b, t float64) float64 { return a + (b-a)*t }
 
 func resizeObjectIndex(graph *d2graph.Graph) map[string]*d2graph.Object {
@@ -369,6 +460,16 @@ func resizeObjectIndex(graph *d2graph.Graph) map[string]*d2graph.Object {
 func sameResizeContent(a, b *d2graph.Object) bool {
 	return sameResizeObject(a, b) && a.LabelDimensions == b.LabelDimensions &&
 		reflect.DeepEqual(a.SQLTable, b.SQLTable) && reflect.DeepEqual(a.Class, b.Class)
+}
+
+func sameResizeSampleContent(a, n *d2graph.Object) bool {
+	if !sameResizeObject(a, n) || !reflect.DeepEqual(a.SQLTable, n.SQLTable) || !reflect.DeepEqual(a.Class, n.Class) {
+		return false
+	}
+	if a.LabelDimensions == n.LabelDimensions {
+		return true
+	}
+	return a.HasLayoutFontSize() && n.Style.FontSize == nil
 }
 
 func sameResizeWire(a, b *d2graph.Edge) bool {

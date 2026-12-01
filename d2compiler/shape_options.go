@@ -1,0 +1,69 @@
+package d2compiler
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2ir"
+	"github.com/d2lang/d2/d2target"
+)
+
+func (c *compiler) invalidShapeOptions(shape *d2ir.Field) {
+	// Keep the original diagnostic and token for ordinary dotted shape keys.
+	for _, ref := range shape.References {
+		if ref.String != nil && ref.KeyPath != nil && ref.String != ref.KeyPath.Path[len(ref.KeyPath.Path)-1].Unbox() {
+			c.errorf(ref.AST(), `"shape" must be the last part of the key`)
+			return
+		}
+	}
+	c.errorf(shape.LastRef().Context().Key, "reserved field shape does not accept composite")
+}
+
+func (c *compiler) compileShapeOptions(obj *d2graph.Object, entry shapeOptionEntry) {
+	shape := entry.field
+	schema := d2target.ShapeOptions(obj.Shape.Value)
+	m := shape.Map()
+	if len(schema) == 0 || m == nil {
+		if canIgnoreImplicitShapeOptions(entry) {
+			return
+		}
+		c.invalidShapeOptions(shape)
+		return
+	}
+	owner := obj.Shape.Value
+	if owner == d2target.ShapeSequenceDiagramV2 {
+		owner = "sequence diagram"
+	}
+	if len(m.Edges) > 0 {
+		c.errorf(m.Edges[0].LastRef().AST(), "%s shape options cannot contain connections", owner)
+		return
+	}
+	for _, f := range m.Fields {
+		if c.stopped() {
+			return
+		}
+		spec := d2target.FindShapeOption(obj.Shape.Value, f.Name.ScalarString())
+		if spec == nil {
+			if isImplicitShapeOption(entry, f) {
+				continue
+			}
+			names := make([]string, len(schema))
+			for i, option := range schema {
+				names[i] = option.Name
+			}
+			c.errorf(f.LastRef().AST(), "unknown %s shape option %q (available: %s)", owner, f.Name.ScalarString(), strings.Join(names, ", "))
+			continue
+		}
+		if f.Primary() == nil || f.Composite != nil || !slices.Contains(spec.Values.Allowed, f.Primary().Value.ScalarString()) {
+			c.errorf(f.LastRef().AST(), "%s shape.%s must be %s", owner, spec.Name, strings.Join(spec.Values.Allowed, " or "))
+			continue
+		}
+		flag := obj.ShapeOptionFlag(spec.Name)
+		if flag == nil {
+			c.errorf(f.LastRef().AST(), "unsupported %s shape option %q", owner, spec.Name)
+			continue
+		}
+		*flag = f.Primary().Value.ScalarString() == "true"
+	}
+}

@@ -24,6 +24,7 @@ import (
 	"github.com/d2lang/d2/lib/shape"
 )
 
+// Deprecated: internal ELK wire type; will be unexported when ConvertGraph is removed in D2 1.0.
 type ELKNode struct {
 	ID            string      `json:"id"`
 	X             float64     `json:"x"`
@@ -36,6 +37,7 @@ type ELKNode struct {
 	LayoutOptions *elkOpts    `json:"layoutOptions,omitempty"`
 }
 
+// Deprecated: internal ELK wire type; will be unexported when ConvertGraph is removed in D2 1.0.
 type PortSide string
 
 const (
@@ -45,6 +47,7 @@ const (
 	West  PortSide = "WEST"
 )
 
+// Deprecated: internal ELK wire type; will be unexported when ConvertGraph is removed in D2 1.0.
 type Direction string
 
 const (
@@ -54,6 +57,7 @@ const (
 	Left  Direction = "LEFT"
 )
 
+// Deprecated: internal ELK wire type; will be unexported when ConvertGraph is removed in D2 1.0.
 type ELKPort struct {
 	ID            string   `json:"id"`
 	X             float64  `json:"x"`
@@ -63,6 +67,7 @@ type ELKPort struct {
 	LayoutOptions *elkOpts `json:"layoutOptions,omitempty"`
 }
 
+// Deprecated: internal ELK wire type; will be unexported when ConvertGraph is removed in D2 1.0.
 type ELKLabel struct {
 	Text          string   `json:"text"`
 	X             float64  `json:"x"`
@@ -72,17 +77,20 @@ type ELKLabel struct {
 	LayoutOptions *elkOpts `json:"layoutOptions,omitempty"`
 }
 
+// Deprecated: internal ELK wire type; will be unexported when ConvertGraph is removed in D2 1.0.
 type ELKPoint struct {
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
 }
 
+// Deprecated: internal ELK wire type; will be unexported when ConvertGraph is removed in D2 1.0.
 type ELKEdgeSection struct {
 	Start      ELKPoint   `json:"startPoint"`
 	End        ELKPoint   `json:"endPoint"`
 	BendPoints []ELKPoint `json:"bendPoints,omitempty"`
 }
 
+// Deprecated: internal ELK wire type; will be unexported when ConvertGraph is removed in D2 1.0.
 type ELKEdge struct {
 	ID        string           `json:"id"`
 	Sources   []string         `json:"sources"`
@@ -92,6 +100,7 @@ type ELKEdge struct {
 	Container string           `json:"container"`
 }
 
+// Deprecated: internal ELK wire type; will be unexported when ConvertGraph is removed in D2 1.0.
 type ELKGraph struct {
 	ID            string     `json:"id"`
 	LayoutOptions *elkOpts   `json:"layoutOptions"`
@@ -99,7 +108,9 @@ type ELKGraph struct {
 	Edges         []*ELKEdge `json:"edges,omitempty"`
 }
 
-type ConfigurableOpts struct {
+// Options configures ELK layout behavior. Use DefaultOptions to obtain an
+// independent copy of the package defaults.
+type Options struct {
 	LayeredOptions
 	AlgorithmOptions
 	Algorithm       string `json:"elk.algorithm,omitempty"`
@@ -110,16 +121,29 @@ type ConfigurableOpts struct {
 	SelfLoopSpacing int    `json:"elk.spacing.nodeSelfLoop"`
 }
 
+// ConfigurableOpts is an alias for Options.
+//
+// Deprecated: use Options.
+type ConfigurableOpts = Options
+
 const default_edge_edge_spacing = 50
 
-var DefaultOpts = ConfigurableOpts{
-	Algorithm:       "layered",
-	NodeSpacing:     70.0,
-	Padding:         "[top=50,left=50,bottom=50,right=50]",
-	EdgeNodeSpacing: 40.0,
-	EdgeEdgeSpacing: go2.Pointer(default_edge_edge_spacing),
-	SelfLoopSpacing: 50.0,
+// DefaultOptions returns an independent copy of the package defaults.
+func DefaultOptions() Options {
+	return Options{
+		Algorithm:       "layered",
+		NodeSpacing:     70,
+		Padding:         "[top=50,left=50,bottom=50,right=50]",
+		EdgeNodeSpacing: 40,
+		EdgeEdgeSpacing: go2.Pointer(default_edge_edge_spacing),
+		SelfLoopSpacing: 50,
+	}
 }
+
+// DefaultOpts holds the default ELK layout options.
+//
+// Deprecated: use DefaultOptions.
+var DefaultOpts = DefaultOptions()
 
 var port_spacing = 40.
 

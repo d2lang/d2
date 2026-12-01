@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"math"
+	"slices"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
@@ -11,10 +12,10 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
-	"github.com/d2lang/d2/lib/xsort"
 )
 
 // routeResizeBoard keeps the preceding board's wires and captions on a proposed
@@ -22,7 +23,19 @@ import (
 // need the router. Work on a private graph until the whole board is ready.
 func routeResizeBoard(ctx context.Context, previous, current *d2graph.Graph, plan map[*d2graph.Object]*geo.Box) bool {
 	ref := newResizeReference(ctx, previous)
-	return ref != nil && ref.route(ctx, current, plan, nil)
+	if ref == nil {
+		return false
+	}
+	solver := newResizeSolver(ctx, previous)
+	if solver == nil {
+		return false
+	}
+	poses, nodeLabels, nodeIcons, ok := solver.solve(ctx, ref, current, plan, nil, nil)
+	if !ok {
+		return false
+	}
+	applyResizeSample(current, plan, nodeLabels, nodeIcons, poses)
+	return true
 }
 
 // Translating and inspecting each immutable endpoint once bounds the work per
@@ -53,7 +66,7 @@ func newResizeReference(ctx context.Context, g *d2graph.Graph) *resizeReference 
 		}
 		ref.lanes[e.ID] = e
 	}
-	if len(before.Edges) > 0 {
+	if len(before.Edges) > 0 || len(before.Nodes) > 1 {
 		var err error
 		ref.baseline, err = quality.InspectLoopClearance(ctx, before)
 		if err != nil {
@@ -63,32 +76,118 @@ func newResizeReference(ctx context.Context, g *d2graph.Graph) *resizeReference 
 	return ref
 }
 
-func (ref *resizeReference) route(ctx context.Context, current *d2graph.Graph, plan map[*d2graph.Object]*geo.Box, anchors map[string]*d2graph.Object) bool {
+// resizeSolver reuses a single translated layoutgraph across all interstitial
+// frames of a resize transition instead of re-translating d2graph -> layoutgraph
+// twice per frame. Because sameResizeContent and sameResizeWire already proved
+// identical structure, shapes, labels and arrows across the track, only node
+// boxes, visibility, and edge geometry vary per sample.
+type resizeSolver struct {
+	trial         *layoutgraph.Graph
+	nodesByAbsID  map[string]*layoutgraph.Node
+	edgesByAbsID  map[string]*layoutgraph.Edge
+	absIDByEdgeID map[layoutgraph.EntityID]string
+	baseNodeInvis map[layoutgraph.EntityID]bool
+	baseEdgeInvis map[layoutgraph.EntityID]bool
+	reversedEdge  map[layoutgraph.EntityID]bool
+}
+
+func newResizeSolver(ctx context.Context, template *d2graph.Graph) *resizeSolver {
 	trial := layoutgraph.NewGraph()
-	bindings, err := translateGraph(ctx, current, trial, true)
+	bindings, err := translateGraph(ctx, template, trial, true)
 	if err != nil {
-		return false
+		return nil
 	}
-	nodes := make(map[layoutgraph.EntityID]*layoutgraph.Node, len(trial.Nodes))
+	s := &resizeSolver{
+		trial:         trial,
+		nodesByAbsID:  make(map[string]*layoutgraph.Node, len(trial.Nodes)),
+		edgesByAbsID:  make(map[string]*layoutgraph.Edge, len(trial.Edges)),
+		absIDByEdgeID: make(map[layoutgraph.EntityID]string, len(trial.Edges)),
+		baseNodeInvis: make(map[layoutgraph.EntityID]bool, len(trial.Nodes)),
+		baseEdgeInvis: make(map[layoutgraph.EntityID]bool, len(trial.Edges)),
+		reversedEdge:  make(map[layoutgraph.EntityID]bool, len(trial.Edges)),
+	}
 	for _, n := range trial.Nodes {
-		nodes[n.ID] = n
+		if n.D2ID == nil {
+			return nil
+		}
+		s.nodesByAbsID[*n.D2ID] = n
+		s.baseNodeInvis[n.ID] = n.IsInvisible
 	}
+	for _, e := range trial.Edges {
+		if e.IsCurve || e.D2ID == nil {
+			return nil
+		}
+		s.edgesByAbsID[*e.D2ID] = e
+		s.absIDByEdgeID[e.ID] = *e.D2ID
+		s.baseEdgeInvis[e.ID] = e.IsInvisible
+	}
+	for _, e := range template.Edges {
+		if id, ok := bindings.edgeIDs[e]; ok {
+			if e.SrcArrow && !e.DstArrow {
+				s.reversedEdge[id] = true
+			}
+			if e.Attributes.LabelPosition != nil {
+				if le := s.edgesByAbsID[e.AbsID()]; le != nil && le.Label != nil {
+					le.Label.FixPosition()
+				}
+			}
+		}
+	}
+	return s
+}
+
+type resizeEdgeSnapshot struct {
+	edge layoutgraph.Edge
+	from layoutgraph.Node
+	to   layoutgraph.Node
+}
+
+func snapshotResizeEdge(e *layoutgraph.Edge) *resizeEdgeSnapshot {
+	pts := make([]*geo.Point, len(e.Points))
+	for i, p := range e.Points {
+		pts[i] = p.Copy()
+	}
+	snap := &resizeEdgeSnapshot{
+		edge: *e,
+		from: layoutgraph.Node{Box: *e.From.Box.Copy()},
+		to:   layoutgraph.Node{Box: *e.To.Box.Copy()},
+	}
+	snap.edge.From = &snap.from
+	if e.IsLoop() {
+		snap.edge.To = &snap.from
+	} else {
+		snap.edge.To = &snap.to
+	}
+	snap.edge.Points = pts
+	return snap
+}
+
+func (snap *resizeEdgeSnapshot) asEdge() *layoutgraph.Edge { return &snap.edge }
+
+func (s *resizeSolver) loadBoxes(ref *resizeReference, current *d2graph.Graph, plan map[*d2graph.Object]*geo.Box, anchors map[string]*d2graph.Object) (map[string]*string, map[string]*string, bool) {
+	nodeLabels := make(map[string]*string, len(current.Objects))
+	nodeIcons := make(map[string]*string, len(current.Objects))
 	for _, o := range current.Objects {
-		n := nodes[bindings.objectIDs[o]]
+		id := o.AbsID()
+		n := s.nodesByAbsID[id]
+		if n == nil {
+			return nil, nil, false
+		}
 		old := ref.nodes[n.ID]
 		b := plan[o]
 		if old == nil || b == nil || !boardLeafPoint(b.TopLeft) || !boardLeafDimension(b.Width) || !boardLeafDimension(b.Height) ||
 			b.TopLeft.X+b.Width > limits.MaxGraphSize || b.TopLeft.Y+b.Height > limits.MaxGraphSize {
-			return false
+			return nil, nil, false
 		}
 		n.Box = *b.Copy()
+		n.IsInvisible = s.baseNodeInvis[n.ID] || continuityHidden(o.Style)
 		if n.Label != nil && old.Label != nil {
 			n.Label.Position = old.Label.Position
 		}
 		if n.Icon != nil && old.Icon != nil {
 			n.Icon.Position = old.Icon.Position
 		}
-		if anchor := anchors[o.AbsID()]; anchor != nil {
+		if anchor := anchors[id]; anchor != nil {
 			if n.Label != nil && anchor.LabelPosition != nil {
 				n.Label.Position = label.FromString(*anchor.LabelPosition)
 			}
@@ -96,24 +195,50 @@ func (ref *resizeReference) route(ctx context.Context, current *d2graph.Graph, p
 				n.Icon.Position = label.FromString(*anchor.IconPosition)
 			}
 		}
+		if n.Label != nil {
+			nodeLabels[id] = new(n.Label.Position.String())
+		}
+		if n.Icon != nil {
+			nodeIcons[id] = new(n.Icon.Position.String())
+		}
 	}
+	return nodeLabels, nodeIcons, true
+}
+
+func (s *resizeSolver) solve(
+	ctx context.Context,
+	ref *resizeReference,
+	current *d2graph.Graph,
+	plan map[*d2graph.Object]*geo.Box,
+	anchors map[string]*d2graph.Object,
+	detours map[layoutgraph.EntityID]*resizeEdgeSnapshot,
+) (map[string]resizeWirePose, map[string]*string, map[string]*string, bool) {
+	if ctx.Err() != nil {
+		return nil, nil, nil, false
+	}
+	nodeLabels, nodeIcons, ok := s.loadBoxes(ref, current, plan, anchors)
+	if !ok {
+		return nil, nil, nil, false
+	}
+	edgesByAbsID := continuityEdges(current)
 	needsRoute := make(map[layoutgraph.EntityID]bool)
 	unplaced := make(map[*layoutgraph.Edge]bool)
 	changedLabels := make(map[layoutgraph.EntityID]bool)
-	for _, e := range trial.Edges {
+	for _, e := range s.trial.Edges {
 		old := ref.lanes[e.ID]
 		if e.IsCurve || old == nil || len(old.Points) < 2 {
-			return false
+			return nil, nil, nil, false
 		}
-		original := ref.edges[*e.D2ID]
-		if original == nil {
-			return false
+		absID := s.absIDByEdgeID[e.ID]
+		original := ref.edges[absID]
+		currEdge := edgesByAbsID[absID]
+		if original == nil || currEdge == nil {
+			return nil, nil, nil, false
 		}
+		e.IsInvisible = s.baseEdgeInvis[e.ID] || continuityHidden(currEdge.Style)
+		e.IsCurve = false
 		if e.Label != nil && old.Label != nil {
 			e.Label.Position, e.LabelPercentage = old.Label.Position, old.LabelPercentage
-			if original.Attributes.LabelPosition != nil {
-				e.Label.FixPosition()
-			}
 		}
 		if route := resizeBoardWire(old, e); route != nil {
 			e.Points = route
@@ -122,24 +247,25 @@ func (ref *resizeReference) route(ctx context.Context, current *d2graph.Graph, p
 			}
 		} else {
 			needsRoute[e.ID] = true
-			// A stale ordinary layout on a different arrangement is unrelated
-			// to the trial. Inspect the scene without this wire until routed.
+			// A stale route from another frame is unrelated to this trial.
+			// Inspect the scene without this wire until routed.
 			unplaced[e] = e.IsInvisible
 			e.IsInvisible = true
 		}
 	}
-	if len(trial.Edges) != 0 {
+
+	if len(s.trial.Edges) != 0 || len(s.trial.Nodes) > 1 {
 		baseline := ref.baseline
-		candidate, ok := clearResizeLabels(ctx, trial, baseline, changedLabels)
+		candidate, ok := clearResizeLabels(ctx, s.trial, baseline, changedLabels)
 		obstacles := make(map[layoutgraph.EntityID][]geo.Box)
-		if !ok || !candidate.CollectObstructedRoutes(baseline, needsRoute, nil, obstacles) {
-			return false
+		if !ok || candidate.HasNewNodeOverlap(baseline) || !candidate.CollectObstructedRoutes(baseline, needsRoute, nil, obstacles) {
+			return nil, nil, nil, false
 		}
 		// An obstruction in one segment does not invalidate the corridor
 		// on the other side of the drawing. Bypass the obstructed interval
 		// locally before handing unresolved attachments to the native router.
 		repaired := false
-		for _, edge := range trial.Edges {
+		for _, edge := range s.trial.Edges {
 			boxes := obstacles[edge.ID]
 			if len(boxes) == 0 || len(boxes) > 8 || len(edge.Points) > 128 {
 				continue
@@ -161,71 +287,271 @@ func (ref *resizeReference) route(ctx context.Context, current *d2graph.Graph, p
 			}
 		}
 		if repaired {
-			candidate, ok = clearResizeLabels(ctx, trial, baseline, changedLabels)
+			candidate, ok = clearResizeLabels(ctx, s.trial, baseline, changedLabels)
 			clear(needsRoute)
 			if !ok || !candidate.CollectObstructedRoutes(baseline, needsRoute, nil, nil) {
-				return false
+				return nil, nil, nil, false
 			}
 		}
 		for edge, invisible := range unplaced {
 			needsRoute[edge.ID] = true
 			edge.IsInvisible = invisible
 		}
+
+		// Clear cached detours for any wire that returned to its clean held corridor.
+		if detours != nil {
+			for id := range detours {
+				if !needsRoute[id] {
+					delete(detours, id)
+				}
+			}
+		}
+
+		// Before invoking TALA's visibility-graph router, try carrying the
+		// previous frame's clean detour for edges whose held corridor is still
+		// blocked. This avoids redundant OVG routing across adjacent 60fps frames
+		// while still snapping back to the held corridor as soon as it clears.
+		if len(needsRoute) != 0 && len(detours) != 0 {
+			carried := false
+			savedPoints := make(map[layoutgraph.EntityID][]*geo.Point)
+			for _, e := range s.trial.Edges {
+				if !needsRoute[e.ID] {
+					continue
+				}
+				snap := detours[e.ID]
+				if snap == nil {
+					continue
+				}
+				if route := resizeBoardWire(snap.asEdge(), e); route != nil {
+					savedPoints[e.ID] = e.Points
+					e.Points = route
+					carried = true
+				}
+			}
+			if carried {
+				// Hide still-unplaced edges that had no detour while inspecting.
+				tempHidden := make(map[*layoutgraph.Edge]bool)
+				for edge := range unplaced {
+					if savedPoints[edge.ID] == nil {
+						tempHidden[edge] = edge.IsInvisible
+						edge.IsInvisible = true
+					}
+				}
+				candidate, ok = clearResizeLabels(ctx, s.trial, baseline, changedLabels)
+				stillNeeds := make(map[layoutgraph.EntityID]bool)
+				if !ok || !candidate.CollectObstructedRoutes(baseline, stillNeeds, nil, nil) {
+					return nil, nil, nil, false
+				}
+				for edge, invisible := range tempHidden {
+					stillNeeds[edge.ID] = true
+					edge.IsInvisible = invisible
+				}
+				for id := range needsRoute {
+					if savedPoints[id] == nil {
+						stillNeeds[id] = true
+					}
+				}
+				needsRoute = stillNeeds
+			}
+		}
+
 		if len(needsRoute) != 0 {
 			var changed []*layoutgraph.Edge
-			for _, e := range trial.Edges {
+			for _, e := range s.trial.Edges {
 				if needsRoute[e.ID] {
 					changed = append(changed, e)
 				}
 			}
-			if err := routing.RouteEdges(ctx, trial, changed); err != nil {
-				return false
+			if err := routing.RouteEdges(ctx, s.trial, changed); err != nil {
+				return nil, nil, nil, false
 			}
 			// A replacement lane can pass through a caption on a different
 			// edge. Label placement must see those final lanes as obstacles.
-			if _, ok := clearResizeLabels(ctx, trial, baseline, changedLabels); !ok {
-				return false
+			if _, ok := clearResizeLabels(ctx, s.trial, baseline, changedLabels); !ok {
+				return nil, nil, nil, false
+			}
+			if detours != nil {
+				for _, e := range changed {
+					if len(e.Points) >= 2 && !e.IsCurve {
+						detours[e.ID] = snapshotResizeEdge(e)
+					}
+				}
 			}
 		}
 	}
-	patch, err := buildRoutePatch(ctx, current, bindings, trial.Edges)
-	if err != nil || ctx.Err() != nil {
+
+	poses := s.extractPoses(ctx, ref, edgesByAbsID, needsRoute, changedLabels)
+	if poses == nil {
+		return nil, nil, nil, false
+	}
+	return poses, nodeLabels, nodeIcons, true
+}
+
+// repairHybridLabels verifies and repairs edge captions on a frame that combines
+// forward routes from one endpoint-pair group with backward routes from another.
+func (s *resizeSolver) repairHybridLabels(
+	ctx context.Context,
+	baseline *quality.LoopInspection,
+	ref *resizeReference,
+	current *d2graph.Graph,
+	plan map[*d2graph.Object]*geo.Box,
+	anchors map[string]*d2graph.Object,
+	poses map[string]resizeWirePose,
+) bool {
+	if baseline == nil || len(s.trial.Edges) == 0 {
+		return true
+	}
+	if _, _, ok := s.loadBoxes(ref, current, plan, anchors); !ok {
 		return false
 	}
-	for i := range patch.edges {
-		update := &patch.edges[i]
-		update.route = distinctResizePoints(update.route)
-		if len(update.route) < 2 {
+	edgesByAbsID := continuityEdges(current)
+	for _, e := range s.trial.Edges {
+		absID := s.absIDByEdgeID[e.ID]
+		pose, ok := poses[absID]
+		if !ok || len(pose.route) < 2 {
 			return false
 		}
-	}
-	for _, o := range current.Objects {
-		n := nodes[bindings.objectIDs[o]]
-		o.Box = plan[o]
-		if n.Label != nil && o.LabelPosition != nil {
-			o.LabelPosition = new(n.Label.Position.String())
+		currEdge := edgesByAbsID[absID]
+		e.IsInvisible = s.baseEdgeInvis[e.ID] || continuityHidden(currEdge.Style)
+		e.IsCurve = false
+		pts := make([]*geo.Point, len(pose.route))
+		if s.reversedEdge[e.ID] {
+			for i, p := range pose.route {
+				pts[len(pose.route)-1-i] = p.Copy()
+			}
+		} else {
+			for i, p := range pose.route {
+				pts[i] = p.Copy()
+			}
 		}
-		if n.Icon != nil && o.IconPosition != nil {
-			o.IconPosition = new(n.Icon.Position.String())
+		e.Points = pts
+		if e.Label != nil && pose.label != nil {
+			pos := label.FromString(*pose.label)
+			pct := 0.5
+			if pose.percentage != nil {
+				pct = *pose.percentage
+			}
+			if s.reversedEdge[e.ID] {
+				pos = pos.Mirrored()
+				pct = 1 - pct
+			}
+			e.Label.Position, e.LabelPercentage = pos, pct
 		}
 	}
-	// Reversing a source-only arrow for layout mirrors its label percentage.
-	// Preserve the original value (including nil) on a carried wire.
-	for _, update := range patch.edges {
-		if update.label == nil || needsRoute[bindings.edgeIDs[update.edge]] || changedLabels[bindings.edgeIDs[update.edge]] {
+	changedLabels := make(map[layoutgraph.EntityID]bool)
+	if _, ok := clearResizeLabels(ctx, s.trial, baseline, changedLabels); !ok {
+		return false
+	}
+	for _, e := range s.trial.Edges {
+		if !changedLabels[e.ID] || e.Label == nil {
 			continue
 		}
-		old := ref.edges[update.edge.AbsID()]
-		update.label.position, update.label.percentage = nil, nil
-		if old.LabelPosition != nil {
-			update.label.position = new(*old.LabelPosition)
+		absID := s.absIDByEdgeID[e.ID]
+		pose := poses[absID]
+		pos, pct := e.Label.Position, e.LabelPercentage
+		if s.reversedEdge[e.ID] {
+			pos = pos.Mirrored()
+			pct = 1 - pct
 		}
-		if old.LabelPercentage != nil {
-			update.label.percentage = new(*old.LabelPercentage)
+		pose.label = new(pos.String())
+		pose.percentage = new(pct)
+		poses[absID] = pose
+	}
+	return true
+}
+
+func (s *resizeSolver) extractPoses(
+	ctx context.Context,
+	ref *resizeReference,
+	edgesByAbsID map[string]*d2graph.Edge,
+	needsRoute, changedLabels map[layoutgraph.EntityID]bool,
+) map[string]resizeWirePose {
+	poses := make(map[string]resizeWirePose, len(s.trial.Edges))
+	for _, result := range s.trial.Edges {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err := validateResultEdge(ctx, result); err != nil {
+			return nil
+		}
+		absID := s.absIDByEdgeID[result.ID]
+		currEdge := edgesByAbsID[absID]
+		if currEdge == nil {
+			return nil
+		}
+		reversed := s.reversedEdge[result.ID]
+		route := make([]*geo.Point, 0, len(result.Points))
+		for i := range result.Points {
+			idx := i
+			if reversed {
+				idx = len(result.Points) - 1 - i
+			}
+			pt := result.Points[idx]
+			if !result.IsCurve && len(route) > 0 && pt.Equals(route[len(route)-1]) {
+				continue
+			}
+			route = append(route, pt.Copy())
+		}
+		route = distinctResizePoints(route)
+		if len(route) < 2 {
+			return nil
+		}
+
+		var lblPos *string
+		var lblPct *float64
+		if result.Label != nil {
+			if !needsRoute[result.ID] && !changedLabels[result.ID] {
+				// Reversing a source-only arrow for layout mirrors its label percentage.
+				// Preserve the original value (including nil) on a carried wire.
+				old := ref.edges[absID]
+				if old.LabelPosition != nil {
+					lblPos = new(*old.LabelPosition)
+				}
+				if old.LabelPercentage != nil {
+					lblPct = new(*old.LabelPercentage)
+				}
+			} else {
+				pos, pct := result.Label.Position, result.LabelPercentage
+				if reversed {
+					pos = pos.Mirrored()
+					pct = 1 - pct
+				}
+				lblPos = new(pos.String())
+				lblPct = new(pct)
+			}
+		}
+		pose, ok := buildResizeWirePose(currEdge, route, lblPos, lblPct)
+		if !ok {
+			return nil
+		}
+		poses[absID] = pose
+	}
+	return poses
+}
+
+func applyResizeSample(
+	current *d2graph.Graph,
+	plan map[*d2graph.Object]*geo.Box,
+	nodeLabels, nodeIcons map[string]*string,
+	poses map[string]resizeWirePose,
+) {
+	for _, o := range current.Objects {
+		id := o.AbsID()
+		o.Box = plan[o]
+		if pos := nodeLabels[id]; pos != nil {
+			o.LabelPosition = new(*pos)
+		}
+		if pos := nodeIcons[id]; pos != nil {
+			o.IconPosition = new(*pos)
 		}
 	}
-	patch.apply()
-	return true
+	for _, e := range current.Edges {
+		pose := poses[e.AbsID()]
+		e.Route = pose.route
+		e.IsCurve = false
+		e.LabelPosition = pose.label
+		e.LabelPercentage = pose.percentage
+	}
 }
 
 func clearResizeLabels(ctx context.Context, trial *layoutgraph.Graph, baseline *quality.LoopInspection, changed map[layoutgraph.EntityID]bool) (*quality.LoopInspection, bool) {
@@ -477,4 +803,8 @@ func resizeBoardLabel(old, edge *layoutgraph.Edge) bool {
 	}
 	edge.LabelPercentage = along / (first + cross + last)
 	return true
+}
+
+func sameResizePoints(a, b []*geo.Point) bool {
+	return slices.EqualFunc(a, b, (*geo.Point).Equals)
 }

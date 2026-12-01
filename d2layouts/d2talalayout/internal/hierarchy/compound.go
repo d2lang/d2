@@ -8,8 +8,8 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/nodeshape"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/xsort"
 )
 
 // A compound candidate reuses already laid-out interiors as rigid blocks. The
@@ -238,6 +238,10 @@ func compoundConnected(blocks []*compoundBlock, interfaces []compoundInterface) 
 // boundary offsets. At most two adjacent-swap sweeps are attempted. Blocks keep
 // their rank and size, so accepted swaps cannot introduce node overlap.
 func orderCompoundInterfaces(blocks []*compoundBlock, interfaces []compoundInterface, horizontal bool, guard *limits.WorkGuard) error {
+	return orderCompoundSlots(blocks, interfaces, horizontal, guard, nil)
+}
+
+func orderCompoundSlots(blocks []*compoundBlock, interfaces []compoundInterface, horizontal bool, guard *limits.WorkGuard, order map[layoutgraph.EntityID]int) error {
 	levels := make(map[int][]*compoundBlock)
 	for _, block := range blocks {
 		levels[block.proxy.HierarchyLevel()] = append(levels[block.proxy.HierarchyLevel()], block)
@@ -267,7 +271,11 @@ func orderCompoundInterfaces(blocks []*compoundBlock, interfaces []compoundInter
 	if err != nil {
 		return err
 	}
-	for pass := 0; pass < 2; pass++ {
+	sweeps := 2
+	if order != nil {
+		sweeps = len(blocks)
+	}
+	for pass := 0; pass < sweeps; pass++ {
 		improved := false
 		for level := 0; level < blocks[0].proxy.Hierarchy.LevelCount; level++ {
 			row := levels[level]
@@ -284,7 +292,8 @@ func orderCompoundInterfaces(blocks []*compoundBlock, interfaces []compoundInter
 				if err != nil {
 					return err
 				}
-				if candidate.crossings < score.crossings || (candidate.crossings == score.crossings && candidate.span < score.span) {
+				tied := order != nil && candidate == score && order[a.original.ID] > order[b.original.ID]
+				if tied || candidate.crossings < score.crossings || (candidate.crossings == score.crossings && candidate.span < score.span) {
 					score = candidate
 					row[i], row[i+1] = b, a
 					improved = true

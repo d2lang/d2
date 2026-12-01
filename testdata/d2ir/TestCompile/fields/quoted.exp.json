@@ -27,8 +27,8 @@
                 "range": "TestCompile/fields/quoted.d2,1:9:21-1:18:30",
                 "value": [
                   {
-                    "string": "sql_table",
-                    "raw_string": "sql_table"
+                    "string": "sql-table",
+                    "raw_string": "sql-table"
                   }
                 ]
               }
@@ -86,8 +86,8 @@
                         "range": "TestCompile/fields/quoted.d2,1:9:21-1:18:30",
                         "value": [
                           {
-                            "string": "sql_table",
-                            "raw_string": "sql_table"
+                            "string": "sql-table",
+                            "raw_string": "sql-table"
                           }
                         ]
                       }
@@ -685,8 +685,8 @@
                             "range": "TestCompile/fields/quoted.d2,1:9:21-1:18:30",
                             "value": [
                               {
-                                "string": "sql_table",
-                                "raw_string": "sql_table"
+                                "string": "sql-table",
+                                "raw_string": "sql-table"
                               }
                             ]
                           }

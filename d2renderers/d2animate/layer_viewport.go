@@ -5,8 +5,8 @@ import (
 	"image"
 	"math"
 
-	"github.com/d2lang/d2/d2renderers/internal/svgframe"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2renderers/svgframe"
 )
 
 // Independent layers can be authored thousands of units apart. Fit each layer
