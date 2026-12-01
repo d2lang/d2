@@ -71,6 +71,9 @@ type CompileOptions struct {
 	// LayoutContinuations supplies optional refinements for related boards,
 	// keyed by lowercase layout engine name. Independent layers start fresh.
 	LayoutContinuations map[string]d2graph.LayoutContinuation
+	// LayoutTweens supplies optional interstitial placement after both authored
+	// boards have completed the ordinary layout and continuation pipeline.
+	LayoutTweens map[string]d2graph.LayoutTween
 
 	Layout *string
 
@@ -164,7 +167,7 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 		applyGraphData(g, config.Data)
 	}
 
-	d, err := compile(ctx, g, compileOpts, config)
+	d, tweenPlanned, err := compile(ctx, g, compileOpts, config)
 	animated := config.AnimateInterval != nil && *config.AnimateInterval > 0
 	if compileOpts.AnimateTweens != nil {
 		animated = *compileOpts.AnimateTweens
@@ -179,7 +182,7 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 		annotations := liftAnnotations(d)
 		if duration > 0 {
 			tala := compileOpts.Layout != nil && strings.EqualFold(*compileOpts.Layout, "tala")
-			if err := sampleBoardTransitions(ctx, d, g, duration, d2target.MaxRenderTargetBoards, *config.Sketch, tala); err != nil {
+			if err := sampleBoardTransitionsWithPlanned(ctx, d, g, duration, d2target.MaxRenderTargetBoards, *config.Sketch, tala, tweenPlanned); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -233,44 +236,108 @@ func cloneGraphDataValue(value interface{}) interface{} {
 	}
 }
 
-func compile(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOptions, config *d2target.Config) (*d2target.Diagram, error) {
-	d, _, err := compileBoard(ctx, g, compileOpts, config, boardLayoutBase{}, false)
-	return d, err
+func compile(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOptions, config *d2target.Config) (*d2target.Diagram, map[*d2target.Diagram]bool, error) {
+	tweenPlanned := make(map[*d2target.Diagram]bool)
+	d, _, err := compileBoard(ctx, g, compileOpts, config, boardLayoutBase{}, false, tweenPlanned)
+	return d, tweenPlanned, err
 }
 
 // Scenarios keep their parent's coordinate frame even as their paint moves
 // between alternatives. Steps can carry layout forward through their samples.
 type boardLayoutBase struct {
 	graph      *d2graph.Graph
+	tweenFrom  *d2graph.Graph // Playback predecessor of g.TweenFrames.
 	geometry   *layoutGeometry
 	cumulative bool
 }
 
-func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOptions, config *d2target.Config, base boardLayoutBase, captureForCaller bool) (*d2target.Diagram, *layoutGeometry, error) {
-	var adjust d2graph.LayoutContinuation
-	if compileOpts.Layout != nil {
-		adjust = compileOpts.LayoutContinuations[strings.ToLower(*compileOpts.Layout)]
+// looksLikeResizeTween checks cheaply before running layout on interstitial
+// samples whether (start, end) is an automatic leaf resize that LayoutTweens
+// can place directly from the two held layouts, avoiding N wasted full layouts.
+func looksLikeResizeTween(start, end *d2graph.Graph) bool {
+	if start == nil || end == nil || start.Root == nil || end.Root == nil || start.Root == end.Root ||
+		len(end.TweenFrames) == 0 || len(end.TweenFrames) > d2target.MaxTweenFrames ||
+		!start.IsWholeLayout() || !end.IsWholeLayout() ||
+		start.Root.Direction.Value != end.Root.Direction.Value ||
+		len(start.Objects) == 0 || len(start.Objects) > 256 || len(start.Edges) > 256 ||
+		len(start.Objects) != len(end.Objects) || len(start.Edges) != len(end.Edges) ||
+		start.Root.Top != nil || start.Root.Left != nil || end.Root.Top != nil || end.Root.Left != nil ||
+		start.Root.GridRows != nil || start.Root.GridColumns != nil || start.Root.IsSequenceDiagram() ||
+		end.Root.GridRows != nil || end.Root.GridColumns != nil || end.Root.IsSequenceDiagram() ||
+		start.Legend != nil || end.Legend != nil {
+		return false
 	}
+	byID := make(map[string]*d2graph.Object, len(start.Objects))
+	for _, o := range start.Objects {
+		if o.Top != nil || o.Left != nil || o.IsGridDiagram() || o.IsSequenceDiagram() || o.Is3D() || o.IsMultiple() {
+			return false
+		}
+		byID[o.AbsID()] = o
+	}
+	resized := false
+	for _, b := range end.Objects {
+		if b.Top != nil || b.Left != nil || b.IsGridDiagram() || b.IsSequenceDiagram() || b.Is3D() || b.IsMultiple() {
+			return false
+		}
+		a := byID[b.AbsID()]
+		if a == nil || a.IsContainer() != b.IsContainer() {
+			return false
+		}
+		wChanged := (a.WidthAttr == nil) != (b.WidthAttr == nil) || a.WidthAttr != nil && a.WidthAttr.Value != b.WidthAttr.Value
+		hChanged := (a.HeightAttr == nil) != (b.HeightAttr == nil) || a.HeightAttr != nil && a.HeightAttr.Value != b.HeightAttr.Value
+		if wChanged || hChanged {
+			if b.IsContainer() {
+				return false
+			}
+			resized = true
+		}
+	}
+	return resized
+}
+
+func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOptions, config *d2target.Config, base boardLayoutBase, captureForCaller bool, tweenPlanned map[*d2target.Diagram]bool) (*d2target.Diagram, *layoutGeometry, error) {
+	var adjust d2graph.LayoutContinuation
+	var tween d2graph.LayoutTween
+	if compileOpts.Layout != nil {
+		key := strings.ToLower(*compileOpts.Layout)
+		adjust = compileOpts.LayoutContinuations[key]
+		tween = compileOpts.LayoutTweens[key]
+	}
+	// When a layout tween planner can generate interstitial geometry directly
+	// from the two held layouts, skip laying out the N interstitial samples
+	// upfront and only fall back to ordinary per-sample layout if it declines.
+	deferSamples := tween != nil && base.tweenFrom != nil && len(g.TweenFrames) > 0 && looksLikeResizeTween(base.tweenFrom, g)
+
 	// Without a continuation, identical layout inputs can reuse any sample's
 	// geometry. With one, a scenario's samples must all start at its parent.
 	reuseSamples := base.cumulative || adjust == nil
 	var frames []*d2target.Diagram
 	transitionContinuous := true
-	for _, sample := range g.TweenFrames {
-		if err := ctx.Err(); err != nil {
+	compileSamples := func(sampleBase *boardLayoutBase) error {
+		frames = make([]*d2target.Diagram, 0, len(g.TweenFrames))
+		transitionContinuous = true
+		for _, sample := range g.TweenFrames {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			frame, sampleGeom, err := compileBoard(ctx, sample, compileOpts, config, *sampleBase, reuseSamples, tweenPlanned)
+			if err != nil {
+				return err
+			}
+			frames = append(frames, frame)
+			transitionContinuous = transitionContinuous && frame.LayoutContinuity
+			if sampleBase.cumulative {
+				sampleBase.graph = sample
+			}
+			if reuseSamples {
+				sampleBase.geometry = sampleGeom
+			}
+		}
+		return nil
+	}
+	if !deferSamples {
+		if err := compileSamples(&base); err != nil {
 			return nil, nil, err
-		}
-		frame, geometry, err := compileBoard(ctx, sample, compileOpts, config, base, reuseSamples)
-		if err != nil {
-			return nil, nil, err
-		}
-		frames = append(frames, frame)
-		transitionContinuous = transitionContinuous && frame.LayoutContinuity
-		if base.cumulative {
-			base.graph = sample
-		}
-		if reuseSamples {
-			base.geometry = geometry
 		}
 	}
 
@@ -334,6 +401,48 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 		return nil, nil, err
 	}
 
+	if tween != nil && base.tweenFrom != nil && len(g.TweenFrames) > 0 {
+		if deferSamples {
+			for _, sample := range g.TweenFrames {
+				if err := ctx.Err(); err != nil {
+					return nil, nil, err
+				}
+				if err := sample.ApplyTheme(*config.ThemeID); err != nil {
+					return nil, nil, err
+				}
+				if len(sample.Objects) > 0 {
+					if err := sample.SetDimensions(compileOpts.MeasuredTexts, compileOpts.Ruler, compileOpts.FontFamily, compileOpts.MonoFontFamily); err != nil {
+						return nil, nil, err
+					}
+				}
+			}
+		}
+		changed, err := tween(ctx, base.tweenFrom, g)
+		if err != nil {
+			return nil, nil, err
+		}
+		if changed {
+			frames = make([]*d2target.Diagram, 0, len(g.TweenFrames))
+			for _, sample := range g.TweenFrames {
+				if err := ctx.Err(); err != nil {
+					return nil, nil, err
+				}
+				frame, err := d2exporter.Export(ctx, sample, compileOpts.FontFamily, compileOpts.MonoFontFamily)
+				if err != nil {
+					return nil, nil, err
+				}
+				frames = append(frames, frame)
+			}
+			transitionContinuous = true
+			tweenPlanned[d] = true
+		} else if deferSamples {
+			fallbackBase := base
+			if err := compileSamples(&fallbackBase); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+
 	// The endpoint is related to its authored predecessor only if every
 	// sampled hop, including the final hop to the endpoint, kept that frame.
 	d.LayoutContinuity = continuity && transitionContinuous
@@ -343,29 +452,35 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 	for _, l := range g.Layers {
 		// Layers are independent boards rather than overlays of their parent, so
 		// retain their existing always-layout behavior.
-		ld, _, err := compileBoard(ctx, l, compileOpts, config, boardLayoutBase{}, false)
+		ld, _, err := compileBoard(ctx, l, compileOpts, config, boardLayoutBase{}, false, tweenPlanned)
 		if err != nil {
 			return nil, nil, err
 		}
 		d.Layers = append(d.Layers, ld)
 	}
-	childBase := boardLayoutBase{graph: g, geometry: geometry}
+	scenarioFrom := g
 	for _, l := range g.Scenarios {
-		ld, _, err := compileBoard(ctx, l, compileOpts, config, childBase, false)
+		scenarioBase := boardLayoutBase{graph: g, tweenFrom: scenarioFrom, geometry: geometry}
+		ld, _, err := compileBoard(ctx, l, compileOpts, config, scenarioBase, false, tweenPlanned)
 		if err != nil {
 			return nil, nil, err
 		}
 		d.Scenarios = append(d.Scenarios, ld)
+		if len(l.Layers) != 0 || len(l.Scenarios) != 0 || len(l.Steps) != 0 {
+			scenarioFrom = nil
+		} else if !ld.IsFolderOnly {
+			scenarioFrom = l
+		}
 	}
-	childBase.cumulative = true
+	childBase := boardLayoutBase{graph: g, tweenFrom: g, geometry: geometry, cumulative: true}
 	for i, l := range g.Steps {
-		ld, stepGeometry, err := compileBoard(ctx, l, compileOpts, config, childBase, i+1 < len(g.Steps))
+		ld, stepGeometry, err := compileBoard(ctx, l, compileOpts, config, childBase, i+1 < len(g.Steps), tweenPlanned)
 		if err != nil {
 			return nil, nil, err
 		}
 		matchBoardIconStreams(childBase.graph, l, ld, false)
 		d.Steps = append(d.Steps, ld)
-		childBase.graph, childBase.geometry = l, stepGeometry
+		childBase.graph, childBase.tweenFrom, childBase.geometry = l, l, stepGeometry
 	}
 	return d, geometry, nil
 }
