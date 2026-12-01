@@ -104,7 +104,10 @@ func (below *placementNode) connect(above *placementNode) {
 
 // Placement configures coordinate assignment for one hierarchy attempt.
 // CompactSpacing reduces the outer margin and the gap along a single unlabeled
-// connection. CompactChannels uses the local routing demand to narrow sibling and rank gaps.
+// connection. CompactChannels uses the local routing demand to narrow sibling
+// and rank gaps. DirectedMode opts explicitly directed layered scopes into
+// multi-start crossing minimization, exact variable-width Brandes-Kopf
+// compaction, and directed fan/label rank spacing.
 type Placement struct {
 	Random          *rand.Rand
 	CompactSpacing  bool
@@ -112,6 +115,8 @@ type Placement struct {
 	ReorderLayers   bool
 	SweepFromBottom bool
 	ClearLoopRanks  bool
+	DirectedMode    bool
+	ExtraSiblingGap float64
 }
 
 func Place(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Node, random *rand.Rand) error {
@@ -250,13 +255,19 @@ func (p Placement) placeNodesInHierarchy(ctx context.Context, g *layoutgraph.Gra
 	byLevel := groupPlacementNodesByLevel(placementNodes)
 	initializeRanks(byLevel)
 	breakLongConnections(placementNodes, byLevel)
-	minimizeHierarchyCrossings(byLevel, p.SweepFromBottom)
-	if err := globalSifting(byLevel); err != nil {
-		return err
-	}
-	if p.ReorderLayers {
-		if err := untangleAdjacentLevels(ctx, byLevel); err != nil {
+	if p.DirectedMode {
+		if err := optimizeDirectedCrossings(ctx, byLevel); err != nil {
 			return err
+		}
+	} else {
+		minimizeHierarchyCrossings(byLevel, p.SweepFromBottom)
+		if err := globalSifting(byLevel); err != nil {
+			return err
+		}
+		if p.ReorderLayers {
+			if err := untangleAdjacentLevels(ctx, byLevel); err != nil {
+				return err
+			}
 		}
 	}
 	if err := p.placeAndAlignLevels(ctx, g, byLevel); err != nil {
@@ -435,6 +446,7 @@ func removeTableColumnNodes(nodes []*placementNode) []*placementNode {
 }
 
 func (p Placement) placeNodesByLevel(g *layoutgraph.Graph, byLevel map[int][]*placementNode, isHorizontal bool) {
+	siblingGap := siblingSpacing + p.ExtraSiblingGap
 	yOffset := 0.0
 	for i := 0; i < len(byLevel); i++ {
 		var nodes []*layoutgraph.Node
@@ -446,9 +458,9 @@ func (p Placement) placeNodesByLevel(g *layoutgraph.Graph, byLevel map[int][]*pl
 			if !pn.isDummy {
 				placeDescendants(g, pn)
 				levelHeight = math.Max(levelHeight, pn.graphNode.Height)
-				xOffset += math.Ceil(pn.graphNode.Width) + siblingSpacing
+				xOffset += math.Ceil(pn.graphNode.Width) + siblingGap
 			} else {
-				xOffset += siblingSpacing
+				xOffset += siblingGap
 			}
 		}
 		distanceToNextLevel := p.minimumDistanceToNextLevel(byLevel[i], isHorizontal)
@@ -489,23 +501,44 @@ func (p Placement) minimumDistanceToNextLevel(levelNodes []*placementNode, isHor
 	crossingsDistance := float64(crossings) * crossingSpacing
 
 	nextLevelEdges := 0
+	labeledEdges := 0
 	maxLabelSize := 0.
+	maxFan := 0
+	var outCounts, inCounts map[*layoutgraph.Node]int
+	if p.DirectedMode {
+		outCounts = make(map[*layoutgraph.Node]int)
+		inCounts = make(map[*layoutgraph.Node]int)
+	}
 	iterAllDescendants(levelNodes, func(node *placementNode) {
 		if node.isDummy {
 			return
 		}
 		for _, edge := range node.graphNode.Edges {
-			if edge.Label == nil && !p.CompactSpacing {
+			if edge.Label == nil && !p.CompactSpacing && !p.DirectedMode {
 				continue
 			}
 			adjacent := node.graphNode.Adjacent(edge)
 			if adjacent.Hierarchy == nil || adjacent.HierarchyLevel() != node.level+1 {
 				continue
 			}
+			if p.DirectedMode {
+				outCounts[node.graphNode]++
+				inCounts[adjacent]++
+				if c := outCounts[node.graphNode]; c > maxFan {
+					maxFan = c
+				}
+				if c := inCounts[adjacent]; c > maxFan {
+					maxFan = c
+				}
+			}
+			if edge.Label == nil && !p.CompactSpacing {
+				continue
+			}
 			nextLevelEdges++
 			if edge.Label == nil {
 				continue
 			}
+			labeledEdges++
 			if isHorizontal {
 				maxLabelSize = math.Max(maxLabelSize, edge.Label.Width)
 			} else {
@@ -513,6 +546,13 @@ func (p Placement) minimumDistanceToNextLevel(levelNodes []*placementNode, isHor
 			}
 		}
 	})
+	fanDistance := 0.0
+	if p.DirectedMode && maxFan >= 4 {
+		// Multi-branch fans exiting/entering a stretched forward face need
+		// nested stepped channels between adjacent ranks.
+		nestedTracks := (maxFan + 1) / 2
+		fanDistance = math.Min(parentSpacing, float64(nestedTracks)*24.0)
+	}
 	// Parallel edges share a crossing segment, but still need separate routing lanes.
 	if p.CompactSpacing && len(segments) == 1 && nextLevelEdges == 1 && maxLabelSize == 0 {
 		return layoutgraph.ConnectedNodeGap - 2*layoutgraph.MinPortClearance
@@ -521,11 +561,28 @@ func (p Placement) minimumDistanceToNextLevel(levelNodes []*placementNode, isHor
 	// same channel. Estimate the simultaneous demand on each boundary
 	// between rank slots and leave clearance at both ends of the strip.
 	// Final placement and routing validate this estimate at actual box sizes.
-	if p.CompactChannels && crossings == 0 && nextLevelEdges <= len(segments) && maxLabelSize == 0 {
-		return compactChannelSpace(segments)
+	if p.CompactChannels && crossings == 0 && nextLevelEdges <= len(segments) {
+		if maxLabelSize == 0 {
+			return math.Max(compactChannelSpace(segments), fanDistance)
+		}
+		if p.DirectedMode {
+			// A planar labeled strip does not need crossingSpacing on top of
+			// 2*MinPortClearance; reserve comfortable margin around the label.
+			labelPad := 20.0
+			if labeledEdges >= 2 {
+				labelPad = 32.0
+			}
+			return math.Round(math.Max(math.Max(compactChannelSpace(segments), maxLabelSize+labelPad), fanDistance))
+		}
+	}
+	labelSpace := maxLabelSize + crossingSpacing
+	if p.DirectedMode && !p.CompactSpacing && labeledEdges >= 2 && maxLabelSize > 0 {
+		// Multiple labels sharing a rank gap need extra separation so crossing
+		// edge captions do not collide, without capping large single labels.
+		labelSpace = math.Max(labelSpace, math.Min(2.2*maxLabelSize+crossingSpacing, parentSpacing))
 	}
 	// Routes can share space at crossings, but the label needs its full extent.
-	return math.Round(math.Max(math.Min(crossingsDistance, parentSpacing), maxLabelSize+crossingSpacing))
+	return math.Round(math.Max(math.Max(math.Min(crossingsDistance, parentSpacing), labelSpace), fanDistance))
 }
 
 // compactChannelSpace counts the runs covering each interval between two

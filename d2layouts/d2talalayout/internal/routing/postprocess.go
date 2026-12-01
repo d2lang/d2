@@ -441,6 +441,9 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 						return err
 					}
 				}
+				if accept && !balanceKeepsEndpointsAttached(balanceBatch, proposed, isHorizontal) {
+					accept = false
+				}
 				if accept {
 					for i, segment := range balanceBatch {
 						if err := guard.step(); err != nil {
@@ -473,6 +476,59 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 		e.Points = points
 	}
 	return nil
+}
+
+// balanceKeepsEndpointsAttached rejects a candidate balance shift if moving any
+// port-attached segment would detach an edge endpoint from its owner node border
+// or slide a port off a non-rectangular shape contour.
+func balanceKeepsEndpointsAttached(batch []*layoutgraph.EdgeSegment, proposed []float64, isHorizontal bool) bool {
+	const tol = 0.5
+	for i, seg := range batch {
+		owner := seg.Owner()
+		if owner == nil || len(owner.Points) < 2 {
+			continue
+		}
+		v := proposed[i]
+		checkNode := func(n *layoutgraph.Node, pt *geo.Point) bool {
+			if n == nil || n.TopLeft == nil || (seg.Start != pt && seg.End != pt) {
+				return true
+			}
+			nx, ny := pt.X, pt.Y
+			if isHorizontal {
+				nx = v
+			} else {
+				ny = v
+			}
+			if math.Abs(nx-pt.X) <= 1e-6 && math.Abs(ny-pt.Y) <= 1e-6 {
+				return true
+			}
+			minX, maxX := n.TopLeft.X, n.TopLeft.X+n.Width
+			minY, maxY := n.TopLeft.Y, n.TopLeft.Y+n.Height
+			onPerimeter := func(x, y float64) bool {
+				onVert := (math.Abs(x-minX) <= tol || math.Abs(x-maxX) <= tol) &&
+					y >= minY-tol && y <= maxY+tol
+				onHoriz := (math.Abs(y-minY) <= tol || math.Abs(y-maxY) <= tol) &&
+					x >= minX-tol && x <= maxX+tol
+				return onVert || onHoriz
+			}
+			// If the endpoint starts on the bounding-box perimeter, shifting it
+			// must keep it on the perimeter (blocking both detaching outside the
+			// box and sliding tangentially into the node interior). Non-rectangular
+			// shapes with interior snap points are traced back to their contour by
+			// TraceEdgesToShapeBorder, so they only need to stay within the box.
+			if onPerimeter(pt.X, pt.Y) {
+				return onPerimeter(nx, ny)
+			}
+			if isHorizontal {
+				return nx >= minX-tol && nx <= maxX+tol
+			}
+			return ny >= minY-tol && ny <= maxY+tol
+		}
+		if !checkNode(owner.From, owner.Points[0]) || !checkNode(owner.To, owner.Points[len(owner.Points)-1]) {
+			return false
+		}
+	}
+	return true
 }
 
 // FixClusterEdgeBranching resolves route branching at cluster boundaries.
