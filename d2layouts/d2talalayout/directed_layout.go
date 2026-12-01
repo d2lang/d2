@@ -1,0 +1,612 @@
+package d2talalayout
+
+import (
+	"context"
+	"math"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type scopedDirectionMetrics struct {
+	directedTotal         int
+	directedSepForward    int
+	directedCenterForward int
+	directedPerp          int
+	directedBackward      int
+	neutralTotal          int
+	neutralSepForward     int
+	neutralBackward       int
+	badness               float64
+}
+
+// measureScopedDirection evaluates how well a finished layout honors every
+// explicitly directed scope (root or container), without applying any parent's
+// direction to inner container scopes. Parallel edges between the same ordered
+// pair of sibling blocks count once so repeated return arrows cannot outweigh
+// an entire forward workflow.
+func measureScopedDirection(ctx context.Context, g *layoutgraph.Graph) (scopedDirectionMetrics, error) {
+	var m scopedDirectionMetrics
+	if len(g.Directions) == 0 || len(g.Edges) == 0 {
+		return m, nil
+	}
+	guard, err := limits.NewWorkGuard(ctx, "ScopedDirection", limits.MaxEngineWorkUnits)
+	if err != nil {
+		return m, err
+	}
+
+	childInScope := func(node, scope *layoutgraph.Node) *layoutgraph.Node {
+		cur := node
+		for cur != nil && cur.Container != scope {
+			cur = cur.Container
+		}
+		return cur
+	}
+
+	scopeHasDirected := make(map[*layoutgraph.Node]bool, len(g.Directions))
+	for _, e := range g.Edges {
+		if err := guard.Step(); err != nil {
+			return m, err
+		}
+		if e.IsInvisible || e.IsLoop() {
+			continue
+		}
+		from, to, directed := e.DirectedEndpoints()
+		if !directed || from == to {
+			continue
+		}
+		lca := from.NearestSharedAncestor(to)
+		if g.Direction(lca) == geo.NONE {
+			continue
+		}
+		a, b := childInScope(from, lca), childInScope(to, lca)
+		if a != nil && b != nil && a != b {
+			scopeHasDirected[lca] = true
+		}
+	}
+
+	type scopedPair struct {
+		scope, a, b *layoutgraph.Node
+		directed    bool
+	}
+	seenPairs := make(map[scopedPair]bool)
+
+	for _, e := range g.Edges {
+		if err := guard.Step(); err != nil {
+			return m, err
+		}
+		if e.IsInvisible || e.IsLoop() || e.From == e.To {
+			continue
+		}
+		from, to, directed := e.DirectedEndpoints()
+		if !directed {
+			from, to = e.From, e.To
+		}
+		lca := from.NearestSharedAncestor(to)
+		dir := g.Direction(lca)
+		if dir == geo.NONE {
+			continue
+		}
+		if !directed && scopeHasDirected[lca] {
+			continue
+		}
+		a, b := childInScope(from, lca), childInScope(to, lca)
+		if a == nil || b == nil || a == b || a.TopLeft == nil || b.TopLeft == nil {
+			continue
+		}
+		key := scopedPair{lca, a, b, directed}
+		if seenPairs[key] {
+			continue
+		}
+		seenPairs[key] = true
+
+		ac, bc := a.Center(), b.Center()
+		var along, crossDist, sep float64
+		switch dir {
+		case geo.Right:
+			along, crossDist = bc.X-ac.X, math.Abs(bc.Y-ac.Y)
+			sep = b.TopLeft.X - (a.TopLeft.X + a.Width)
+		case geo.Left:
+			along, crossDist = ac.X-bc.X, math.Abs(bc.Y-ac.Y)
+			sep = a.TopLeft.X - (b.TopLeft.X + b.Width)
+		case geo.Top:
+			along, crossDist = ac.Y-bc.Y, math.Abs(bc.X-ac.X)
+			sep = a.TopLeft.Y - (b.TopLeft.Y + b.Height)
+		default:
+			along, crossDist = bc.Y-ac.Y, math.Abs(bc.X-ac.X)
+			sep = b.TopLeft.Y - (a.TopLeft.Y + a.Height)
+		}
+
+		if directed {
+			m.directedTotal++
+			if sep >= -2 {
+				m.directedSepForward++
+				m.directedCenterForward++
+			} else if along > 10 && along >= crossDist*0.5 {
+				m.directedCenterForward++
+			} else if along < -10 {
+				m.directedBackward++
+			} else {
+				m.directedPerp++
+			}
+		} else {
+			m.neutralTotal++
+			if sep >= -2 {
+				m.neutralSepForward++
+			} else if along < -10 {
+				m.neutralBackward++
+			}
+		}
+	}
+
+	m.badness = 4.0*float64(m.directedBackward) +
+		2.0*float64(m.directedPerp) +
+		0.75*float64(m.directedCenterForward-m.directedSepForward) +
+		1.5*float64(m.neutralBackward) +
+		0.5*float64(m.neutralTotal-m.neutralSepForward-m.neutralBackward)
+	return m, guard.Finish()
+}
+
+func countRouteDiagonals(g *layoutgraph.Graph) int {
+	n := 0
+	for _, e := range g.Edges {
+		if e.IsInvisible || e.IsCurve {
+			continue
+		}
+		for i := 0; i+1 < len(e.Points); i++ {
+			a, b := e.Points[i], e.Points[i+1]
+			if math.Abs(b.X-a.X) > 1 && math.Abs(b.Y-a.Y) > 1 {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+func graphAspect(g *layoutgraph.Graph) float64 {
+	tl, br := g.BoundingBox()
+	if tl == nil || br == nil {
+		return 1
+	}
+	w := math.Max(1, br.X-tl.X)
+	h := math.Max(1, br.Y-tl.Y)
+	if w >= h {
+		return w / h
+	}
+	return h / w
+}
+
+func graphMaxDim(g *layoutgraph.Graph) float64 {
+	tl, br := g.BoundingBox()
+	if tl == nil || br == nil {
+		return 0
+	}
+	return math.Max(br.X-tl.X, br.Y-tl.Y)
+}
+
+type evaluatedDirectedCandidate struct {
+	res   seedResult
+	dir   scopedDirectionMetrics
+	insp  quality.Metrics
+	diags int
+}
+
+// directedCandidateBetter defines a strict weak ordering over directed trials.
+func directedCandidateBetter(a, b evaluatedDirectedCandidate) bool {
+	// 1. Minimize hard geometric defects first.
+	aHard := a.insp.NodeOverlaps + a.insp.RouteObstructions + a.insp.TextOcclusions
+	bHard := b.insp.NodeOverlaps + b.insp.RouteObstructions + b.insp.TextOcclusions
+	if aHard != bHard {
+		return aHard < bHard
+	}
+	// 2. Better direction compliance (exact multiples of 0.25).
+	if a.dir.badness != b.dir.badness {
+		return a.dir.badness < b.dir.badness
+	}
+	// 3. Fewer real interior crossings, then fewer total scored crossings.
+	if a.insp.InteriorCrossings != b.insp.InteriorCrossings {
+		return a.insp.InteriorCrossings < b.insp.InteriorCrossings
+	}
+	if a.insp.Crossings != b.insp.Crossings {
+		return a.insp.Crossings < b.insp.Crossings
+	}
+	// 4. Fewer hidden terminals and diagonals.
+	if a.insp.HiddenTerminals != b.insp.HiddenTerminals {
+		return a.insp.HiddenTerminals < b.insp.HiddenTerminals
+	}
+	if a.diags != b.diags {
+		return a.diags < b.diags
+	}
+	// 5. Combine bend/label penalty, wire length, and scale-invariant log-area
+	// compactness so a wide, sparse layout does not beat a compact, well-aligned
+	// candidate over one or two minor orthogonal bends.
+	aScore := a.res.score.penalty + 0.12*a.insp.RouteLength + 10.0*math.Log(math.Max(1, a.res.score.area))
+	bScore := b.res.score.penalty + 0.12*b.insp.RouteLength + 10.0*math.Log(math.Max(1, b.res.score.area))
+	if aScore != bScore {
+		return aScore < bScore
+	}
+	if cmpScore := a.res.score.compare(b.res.score); cmpScore != 0 {
+		return cmpScore < 0
+	}
+	return a.insp.RouteLength < b.insp.RouteLength
+}
+
+// countCrowdedDirectedHubs counts stretch-eligible rectangular leaves in
+// explicitly directed scopes that were bloated by uniform prescaling or have
+// edges spilling onto non-forward side walls despite high distinct-neighbor
+// forward degree.
+func countCrowdedDirectedHubs(
+	g, measured *layoutgraph.Graph,
+	authoredNears, fixedSize map[layoutgraph.EntityID]bool,
+	requireBloated bool,
+) int {
+	if g == nil || measured == nil || g.IsRootHierarchy {
+		return 0
+	}
+	measuredByID := make(map[layoutgraph.EntityID]*layoutgraph.Node, len(measured.Nodes))
+	for _, m := range measured.Nodes {
+		if m != nil {
+			measuredByID[m.ID] = m
+		}
+	}
+	crowded := 0
+	for _, n := range g.Nodes {
+		if n == nil || n.TopLeft == nil {
+			continue
+		}
+		dir := g.Direction(n.Container)
+		if dir == geo.NONE {
+			continue
+		}
+		horizontal := dir.IsHorizontal()
+		m := measuredByID[n.ID]
+		if !hierarchy.IsStretchableDirectedLeaf(n, m, n.Container, horizontal, authoredNears, fixedSize) {
+			continue
+		}
+		inPeers := make(map[*layoutgraph.Node]struct{})
+		outPeers := make(map[*layoutgraph.Node]struct{})
+		sideEdges := 0
+		for _, e := range n.Edges {
+			if e.IsInvisible || e.IsLoop() {
+				continue
+			}
+			a, b, ok := e.DirectedEndpoints()
+			if ok && a.Container == n.Container && b.Container == n.Container {
+				if a == n {
+					outPeers[b] = struct{}{}
+				} else if b == n {
+					inPeers[a] = struct{}{}
+				}
+			}
+			if len(e.Points) >= 2 {
+				var p, q *geo.Point
+				if e.From == n {
+					p, q = e.Points[0], e.Points[1]
+				} else {
+					p, q = e.Points[len(e.Points)-1], e.Points[len(e.Points)-2]
+				}
+				const tol = 1.0
+				if horizontal && math.Abs(p.X-q.X) <= tol && (math.Abs(p.Y-n.TopLeft.Y) <= tol || math.Abs(p.Y-(n.TopLeft.Y+n.Height)) <= tol) ||
+					!horizontal && math.Abs(p.Y-q.Y) <= tol && (math.Abs(p.X-n.TopLeft.X) <= tol || math.Abs(p.X-(n.TopLeft.X+n.Width)) <= tol) {
+					sideEdges++
+				}
+			}
+		}
+		maxDeg := max(len(inPeers), len(outPeers))
+		bloatedDepth := m.DesiredWidth == nil && m.DesiredHeight == nil &&
+			((horizontal && n.Width > m.Width+4) || (!horizontal && n.Height > m.Height+4))
+		if maxDeg >= 4 && (bloatedDepth || (!requireBloated && sideEdges >= 2)) {
+			crowded++
+		}
+	}
+	return crowded
+}
+
+// considerDirectedScopes builds scoped layered candidates against the finished
+// incumbent when explicit direction settings leave meaningful room for
+// directional improvement, and adopts the cleanest finished variant when it
+// improves direction fidelity (or removes diagonals / hub crowding) without
+// making the drawing significantly uglier.
+func considerDirectedScopes(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, refineRoutes bool) (seedResult, error) {
+	if len(input.graph.Directions) == 0 || len(incumbent.graph.Nodes) < 2 || len(incumbent.graph.Edges) == 0 {
+		return incumbent, nil
+	}
+	nodeCount := len(incumbent.graph.Nodes)
+	edgeCount := len(incumbent.graph.Edges)
+	if nodeCount > 250 || edgeCount > 300 {
+		return incumbent, nil
+	}
+
+	return refineSeedResult(ctx, incumbent, func() (seedResult, error) {
+		beforeDir, err := measureScopedDirection(ctx, incumbent.graph)
+		if err != nil {
+			return incumbent, err
+		}
+		beforeDiags := countRouteDiagonals(incumbent.graph)
+
+		declOrder := make(map[layoutgraph.EntityID]int, len(source.Objects))
+		authoredNears := make(map[layoutgraph.EntityID]bool)
+		fixedSize := make(map[layoutgraph.EntityID]bool)
+		for i, obj := range source.Objects {
+			id, ok := input.bindings.objectIDs[obj]
+			if !ok {
+				continue
+			}
+			declOrder[id] = i
+			if obj.NearKey != nil {
+				authoredNears[id] = true
+			}
+			if obj.IsGridDiagram() || obj.IsSequenceDiagram() {
+				fixedSize[id] = true
+			}
+		}
+		for _, n := range input.graph.Nodes {
+			if len(n.Nears) > 0 {
+				authoredNears[n.ID] = true
+			}
+		}
+
+		beforeCrowded := 0
+		beforeCrowdedComputed := false
+		requireBloated := edgeCount > 60
+		if beforeDir.badness <= 0 && beforeDiags == 0 {
+			// When the layout is already 100% forward with zero diagonals, only
+			// consider hub stretching on graphs eligible for dynamic face ports;
+			// above 60 edges, only trigger for prescaler-bloated hubs so dense
+			// non-hub DAGs incur zero extra work.
+			if nodeCount <= 80 && edgeCount <= 100 {
+				beforeCrowded = countCrowdedDirectedHubs(incumbent.graph, input.graph, authoredNears, fixedSize, requireBloated)
+				beforeCrowdedComputed = true
+			}
+			if beforeCrowded == 0 {
+				return incumbent, nil
+			}
+		}
+
+		beforeInsp, err := quality.Inspect(ctx, incumbent.graph)
+		if err != nil {
+			return incumbent, err
+		}
+		beforeEval, err := evaluateSeedResult(ctx, input, incumbent.graph)
+		if err != nil {
+			return incumbent, err
+		}
+		beforeScore := beforeEval.score
+
+		hasContainers := false
+		for _, n := range incumbent.graph.Nodes {
+			if n.IsContainer() {
+				hasContainers = true
+				break
+			}
+		}
+
+		// Monotonic cubic routing-work budget matching hierarchyPlacementBudget:
+		// smaller graphs try compact/standard × endpoint-alignment variants;
+		// large or dense graphs run a single compact pass.
+		const routingWork = 128 * 1024
+		workCost := int64(max(1, nodeCount)) * int64(max(1, nodeCount)) * int64(max(1, edgeCount))
+		maxTrials := int(max(1, min(4, routingWork/workCost)))
+		if beforeDir.badness <= 0 && beforeDiags == 0 && (nodeCount > 45 || edgeCount > 50) {
+			maxTrials = 1
+		}
+
+		var variants []engine.DirectedCandidateOptions
+		if maxTrials == 1 {
+			variants = []engine.DirectedCandidateOptions{
+				{Compact: true, AlignEndpoints: hasContainers && edgeCount <= 80, FixedSize: fixedSize},
+			}
+		} else {
+			variants = []engine.DirectedCandidateOptions{
+				{Compact: false, FixedSize: fixedSize},
+				{Compact: true, FixedSize: fixedSize},
+			}
+			if hasContainers && maxTrials >= 3 {
+				variants = append(variants,
+					engine.DirectedCandidateOptions{Compact: false, AlignEndpoints: true, FixedSize: fixedSize},
+					engine.DirectedCandidateOptions{Compact: true, AlignEndpoints: true, FixedSize: fixedSize},
+				)
+			}
+		}
+		if len(variants) > maxTrials {
+			variants = variants[:maxTrials]
+		}
+		tryLatest := maxTrials >= 2 && nodeCount <= 40 && edgeCount <= 55
+
+		var bestCand evaluatedDirectedCandidate
+		hasBest := false
+
+		evalVariant := func(opts engine.DirectedCandidateOptions) error {
+			candGraph, err := engine.DirectedScopeCandidate(ctx, incumbent.graph, input.graph, declOrder, authoredNears, opts)
+			if err != nil || candGraph == incumbent.graph {
+				return err
+			}
+			candRes, err := evaluateSeedResult(ctx, input, candGraph)
+			if err != nil {
+				return err
+			}
+			candDir, err := measureScopedDirection(ctx, candGraph)
+			if err != nil {
+				return err
+			}
+			candInsp, err := quality.Inspect(ctx, candGraph)
+			if err != nil {
+				return err
+			}
+			ec := evaluatedDirectedCandidate{
+				res:   candRes,
+				dir:   candDir,
+				insp:  candInsp,
+				diags: countRouteDiagonals(candGraph),
+			}
+			if !hasBest || directedCandidateBetter(ec, bestCand) {
+				bestCand = ec
+				hasBest = true
+			}
+			return nil
+		}
+
+		for _, v := range variants {
+			if err := evalVariant(v); err != nil {
+				return incumbent, err
+			}
+		}
+		if tryLatest && hasBest && (bestCand.insp.InteriorCrossings > 0 || bestCand.insp.Crossings > 0) {
+			if err := evalVariant(engine.DirectedCandidateOptions{
+				Compact:     false,
+				LatestRanks: true,
+				FixedSize:   fixedSize,
+			}); err != nil {
+				return incumbent, err
+			}
+		}
+
+		if !hasBest {
+			return incumbent, nil
+		}
+
+		// Finish the single winning candidate through the exact same
+		// finishSelectedLayout pipeline already applied to incumbent so every
+		// comparison is apples-to-apples and sibling-fan refinement runs once.
+		finishedCand, err := finishSelectedLayout(ctx, source, input, bestCand.res, refineRoutes)
+		if err != nil {
+			return incumbent, err
+		}
+		candRes, err := evaluateSeedResult(ctx, input, finishedCand.graph)
+		if err != nil {
+			return incumbent, err
+		}
+		afterDir, err := measureScopedDirection(ctx, candRes.graph)
+		if err != nil {
+			return incumbent, err
+		}
+		afterInsp, err := quality.Inspect(ctx, candRes.graph)
+		if err != nil {
+			return incumbent, err
+		}
+
+		candidate := candRes
+		afterDiags := countRouteDiagonals(candidate.graph)
+		candGraph := candidate.graph
+
+		// 1. Never introduce hard geometric defects or new diagonal fallbacks.
+		if afterInsp.NodeOverlaps > beforeInsp.NodeOverlaps ||
+			afterInsp.RouteObstructions > beforeInsp.RouteObstructions ||
+			afterInsp.TextOcclusions > beforeInsp.TextOcclusions ||
+			afterDiags > beforeDiags {
+			return incumbent, nil
+		}
+		dirGain := beforeDir.badness - afterDir.badness
+		if afterInsp.HiddenTerminals > beforeInsp.HiddenTerminals && dirGain < 6 && afterDiags >= beforeDiags {
+			return incumbent, nil
+		}
+
+		beforeAR := graphAspect(incumbent.graph)
+		afterAR := graphAspect(candGraph)
+		areaRatio := candidate.score.area / math.Max(1, beforeScore.area)
+		lenRatio := 1.0
+		if beforeInsp.RouteLength > 0 {
+			lenRatio = afterInsp.RouteLength / beforeInsp.RouteLength
+		}
+
+		if dirGain <= 0 {
+			if afterDir.badness > beforeDir.badness {
+				return incumbent, nil
+			}
+			// Never trade real interior crossings or severe ribbon flattening
+			// when there is zero directional gain.
+			if afterInsp.InteriorCrossings > beforeInsp.InteriorCrossings {
+				return incumbent, nil
+			}
+			if afterAR > 3.0*beforeAR && afterAR > 4.0 {
+				return incumbent, nil
+			}
+			if !beforeCrowdedComputed {
+				beforeCrowded = countCrowdedDirectedHubs(incumbent.graph, input.graph, authoredNears, fixedSize, requireBloated)
+			}
+			afterCrowded := countCrowdedDirectedHubs(candGraph, input.graph, authoredNears, fixedSize, requireBloated)
+			betterCross := afterInsp.InteriorCrossings < beforeInsp.InteriorCrossings ||
+				(afterInsp.InteriorCrossings == beforeInsp.InteriorCrossings && afterInsp.Crossings < beforeInsp.Crossings)
+			betterDiag := afterInsp.Crossings <= beforeInsp.Crossings && afterDiags < beforeDiags
+			hubAreaCap := beforeScore.area * 1.65
+			hubLenOK := true
+			if hasContainers {
+				hubAreaCap = beforeScore.area * 1.25
+				hubLenOK = lenRatio <= 1.15
+			}
+			betterHub := afterInsp.Crossings <= beforeInsp.Crossings && afterDiags <= beforeDiags &&
+				afterInsp.HiddenTerminals <= beforeInsp.HiddenTerminals &&
+				afterCrowded < beforeCrowded && candidate.score.area <= hubAreaCap && hubLenOK
+			betterScore := afterInsp.Crossings <= beforeInsp.Crossings && afterDiags <= beforeDiags &&
+				candidate.score.compare(beforeScore) < 0 && candidate.score.area <= beforeScore.area*1.15
+			if betterCross || betterDiag || betterHub || betterScore {
+				candidate.seed = incumbent.seed
+				return candidate, nil
+			}
+			return incumbent, nil
+		}
+
+		// Positive direction gain: enforce principled, monotonic quality
+		// guardrails so direction is not forced when it makes the drawing
+		// significantly uglier.
+		extraCross := afterInsp.Crossings - beforeInsp.Crossings
+		extraInterior := float64(afterInsp.InteriorCrossings - beforeInsp.InteriorCrossings)
+		worstExtraCross := math.Max(extraCross, extraInterior)
+
+		// 2. Crossing blowup caps:
+		// - If the incumbent had zero backward edges and zero diagonals (only
+		//   perpendicular sibling edges), reject extra crossings unless a large
+		//   share of the diagram was perpendicular and crossings rise by <= 1.
+		if beforeDir.directedBackward == 0 && beforeDiags == 0 && worstExtraCross > 0 {
+			if beforeDir.directedPerp*3 < beforeDir.directedTotal || worstExtraCross > 1 {
+				return incumbent, nil
+			}
+		}
+		// - Require crossing increases >= 4 to be earned by proportionate
+		//   directional gains, and reject planar-to-tangle blowups.
+		if worstExtraCross >= 4 && (dirGain < 2.5*worstExtraCross || worstExtraCross > 40) {
+			return incumbent, nil
+		}
+		if beforeInsp.Crossings == 0 && beforeDiags == 0 &&
+			(afterInsp.Crossings >= 10 || afterInsp.InteriorCrossings >= 10) {
+			return incumbent, nil
+		}
+		if beforeDiags == 0 && worstExtraCross >= 2 && dirGain <= 6 &&
+			(afterInsp.Crossings >= beforeInsp.Crossings*2 || afterInsp.InteriorCrossings >= beforeInsp.InteriorCrossings*2) {
+			return incumbent, nil
+		}
+
+		// 3. Area and decoupled aspect-ratio bloat caps.
+		if areaRatio > 2.2 && afterDiags >= beforeDiags && beforeDir.directedSepForward > 0 &&
+			(worstExtraCross > 0 || areaRatio > 2.8) {
+			return incumbent, nil
+		}
+		if afterAR > 3.0*beforeAR && afterAR > 5.0 {
+			if areaRatio > 1.8 || (afterDir.directedBackward > 0 && afterAR > 6.0 && graphMaxDim(candGraph) > 1500) {
+				return incumbent, nil
+			}
+		}
+
+		// 4. Simultaneous crossing + wire-length/area degradation caps.
+		if worstExtraCross > 0 && beforeDiags == 0 {
+			if lenRatio > 2.2 || (areaRatio > 2.0 && lenRatio > 2.0) ||
+				(beforeInsp.InteriorCrossings <= 1 && worstExtraCross >= 2 && lenRatio > 1.8) {
+				return incumbent, nil
+			}
+		}
+
+		// 5. Undirected/bidirectional-only scopes should never double wire
+		// length or add crossings just to enforce declaration-order layering.
+		if beforeDir.directedTotal == 0 && (worstExtraCross > 0 || lenRatio > 2.0) {
+			return incumbent, nil
+		}
+
+		candidate.seed = incumbent.seed
+		return candidate, nil
+	})
+}

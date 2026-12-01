@@ -1,0 +1,269 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+// DirectedCandidateOptions configures a scoped directed-layout trial.
+type DirectedCandidateOptions struct {
+	Compact        bool
+	LatestRanks    bool
+	AlignEndpoints bool
+	FixedSize      map[layoutgraph.EntityID]bool
+}
+
+// DirectedScopeCandidate builds a scoped layered layout proposal for diagrams
+// that explicitly specify a direction on at least one scope (root or container).
+// Inner containers without their own direction keep their existing interior
+// layout untouched; only explicitly directed scopes are re-layered bottom-up.
+func DirectedScopeCandidate(
+	ctx context.Context,
+	graph *layoutgraph.Graph,
+	measured *layoutgraph.Graph,
+	declOrder map[layoutgraph.EntityID]int,
+	authoredNears map[layoutgraph.EntityID]bool,
+	opts DirectedCandidateOptions,
+) (*layoutgraph.Graph, error) {
+	if ctx == nil || graph == nil {
+		return nil, fmt.Errorf("TALA directed candidate requires a context and graph")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(graph.Directions) == 0 || len(graph.Nodes) < 2 || len(graph.Edges) == 0 {
+		return graph, nil
+	}
+	candidate, err := cloneGraphForPlacement(ctx, graph)
+	if err != nil {
+		return nil, err
+	}
+
+	var measuredByID map[layoutgraph.EntityID]*layoutgraph.Node
+	if measured != nil {
+		measuredByID = make(map[layoutgraph.EntityID]*layoutgraph.Node, len(measured.Nodes))
+		for _, n := range measured.Nodes {
+			if n != nil {
+				measuredByID[n.ID] = n
+			}
+		}
+	}
+
+	changed, err := hierarchy.PlaceDirectedScopes(ctx, candidate, declOrder, authoredNears, hierarchy.DirectedScopeOptions{
+		Compact:         opts.Compact,
+		LatestRanks:     opts.LatestRanks,
+		AlignEndpoints:  opts.AlignEndpoints,
+		EnableFacePorts: enableDirectedFacePorts(candidate),
+		Measured:        measuredByID,
+		FixedSize:       opts.FixedSize,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !changed {
+		return graph, nil
+	}
+
+	clearStaleDirectedGroupings(candidate)
+
+	if err := reroutePlacedDirected(ctx, candidate); err != nil {
+		return nil, err
+	}
+	tl, br := candidate.BoundingBox()
+	if tl != nil && br != nil && (br.X-tl.X > maxGraphSize || br.Y-tl.Y > maxGraphSize) {
+		return graph, nil
+	}
+	return candidate, nil
+}
+
+func enableDirectedFacePorts(g *layoutgraph.Graph) bool {
+	if len(g.Nodes) > 80 || len(g.Edges) > 100 {
+		return false
+	}
+	if len(g.Edges)*2 <= len(g.Nodes)*3 || len(g.Edges) <= 45 {
+		return true
+	}
+	// Symmetric fan-out / fan-in diamonds (1 -> k -> 1) have E/N -> 2.0 even
+	// though they are sparse hub-and-spoke graphs where dynamic face ports are
+	// essential. Allow E <= 2*N when at least one directed-scope leaf has >= 10
+	// distinct same-scope neighbors on a single directed side.
+	return len(g.Edges) <= len(g.Nodes)*2 && hasHighFanDirectedHub(g)
+}
+
+func hasHighFanDirectedHub(g *layoutgraph.Graph) bool {
+	for _, n := range g.Nodes {
+		if n == nil || n.IsContainer() || g.Direction(n.Container) == geo.NONE {
+			continue
+		}
+		inPeers := make(map[*layoutgraph.Node]struct{})
+		outPeers := make(map[*layoutgraph.Node]struct{})
+		for _, e := range n.Edges {
+			if e.IsInvisible || e.IsLoop() {
+				continue
+			}
+			a, b, ok := e.DirectedEndpoints()
+			if !ok || a.Container != n.Container || b.Container != n.Container {
+				continue
+			}
+			if a == n {
+				outPeers[b] = struct{}{}
+			} else if b == n {
+				inPeers[a] = struct{}{}
+			}
+		}
+		if len(inPeers) >= 10 || len(outPeers) >= 10 {
+			return true
+		}
+	}
+	return false
+}
+
+// clearStaleDirectedGroupings clears stale tree and cluster groupings only for
+// scopes that explicitly set a direction, leaving untouched undirected inner
+// containers (and undirected outer trees whose sentinel is a directed container)
+// with valid routing metadata consistent with layoutgraph.Validate.
+func clearStaleDirectedGroupings(g *layoutgraph.Graph) {
+	cleared := make(map[*layoutgraph.Node]bool)
+	for _, n := range g.Nodes {
+		if g.Direction(n.Container) == geo.NONE {
+			continue
+		}
+		n.Cluster = nil
+		cleared[n] = true
+	}
+
+	if len(g.Trees) > 0 {
+		// g.Trees is sentinel-keyed (key = sentinel node, or nil for isolated
+		// root trees). Remove a tree root iff its sentinel or any member node
+		// belongs to a cleared scope, and remove all members of removed trees
+		// from g.NodeToTree so NodeToTree stays the exact inverse of g.Trees.
+		for sentinel, roots := range g.Trees {
+			sentinelCleared := sentinel != nil && cleared[sentinel]
+			kept := roots[:0]
+			for _, root := range roots {
+				if root == nil {
+					continue
+				}
+				nodes := collectTreeNodes(root)
+				stale := sentinelCleared
+				if !stale {
+					for _, tn := range nodes {
+						if cleared[tn] {
+							stale = true
+							break
+						}
+					}
+				}
+				if stale {
+					for _, tn := range nodes {
+						delete(g.NodeToTree, tn)
+					}
+					continue
+				}
+				kept = append(kept, root)
+			}
+			if len(kept) == 0 {
+				delete(g.Trees, sentinel)
+			} else {
+				g.Trees[sentinel] = kept
+			}
+		}
+	}
+	for n := range cleared {
+		delete(g.NodeToTree, n)
+	}
+
+	if len(cleared) == 0 || len(g.Clusters) == 0 {
+		return
+	}
+	for vessel, c := range g.Clusters {
+		if c == nil {
+			delete(g.Clusters, vessel)
+			vessel.UnmarkClusterVessel()
+			continue
+		}
+		nodes := c.Nodes[:0]
+		for _, n := range c.Nodes {
+			if !cleared[n] {
+				nodes = append(nodes, n)
+			}
+		}
+		c.Nodes = nodes
+		if len(c.Nodes) == 0 {
+			delete(g.Clusters, vessel)
+			vessel.UnmarkClusterVessel()
+		}
+	}
+}
+
+func collectTreeNodes(root *layoutgraph.Tree) []*layoutgraph.Node {
+	var out []*layoutgraph.Node
+	stack := []*layoutgraph.Tree{root}
+	seen := make(map[*layoutgraph.Tree]bool)
+	for len(stack) > 0 {
+		t := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if t == nil || seen[t] {
+			continue
+		}
+		seen[t] = true
+		if t.Node != nil {
+			out = append(out, t.Node)
+		}
+		for _, ch := range t.Children {
+			if ch != nil {
+				stack = append(stack, ch)
+			}
+		}
+	}
+	return out
+}
+
+func reroutePlacedDirected(ctx context.Context, g *layoutgraph.Graph) error {
+	p := newPipeline(g, 0, false)
+	p.resetFullLayoutRouteState()
+	// On sparse directed layered graphs (where crossings are avoidable without
+	// meandering orthogonal fences), the default edge-count-scaled crossing cost
+	// can fall below a single orthogonal turn cost, causing long skip edges to
+	// slice across interior corridors. Enforce the floor on every routed subgraph
+	// via context so multi-component graphs (e.g. with near titles) inherit it.
+	routeCtx := routing.WithDirectedFlowOrder(ctx)
+	if len(g.Edges) <= len(g.Nodes) || (len(g.Edges) <= 25 && len(g.Edges)*5 <= len(g.Nodes)*7) {
+		routeCtx = routing.WithDirectedCrossingTurnFloor(routeCtx, 3.5)
+	}
+	if len(g.Edges) <= 45 {
+		routeCtx = routing.WithMultiFlavorHierarchy(routeCtx)
+	}
+	if enableDirectedFacePorts(g) {
+		routeCtx = routing.WithDirectedFacePorts(routeCtx)
+	}
+	// Deliberately omit straightEdgesFallback so explicitly directed layered
+	// layouts keep clean orthogonal routing instead of diagonal shortcuts.
+	stages := []func(context.Context) error{
+		p.edgeRoutingStage, p.simplifyEdgeRoutes, p.swapEdgePorts,
+		p.balanceEdgeSegments,
+		p.fixClusterEdgeBranching, p.traceEdgesToShapeBorder,
+		p.reorderDuplicates, p.placeLabels,
+		p.nudgeEdgeChannels, p.shortcutEdgeRoutes,
+		p.placeLabels,
+	}
+	for _, stage := range stages {
+		if err := routeCtx.Err(); err != nil {
+			return err
+		}
+		if err := stage(routeCtx); err != nil {
+			return err
+		}
+	}
+	g.ResetPlacementCosts()
+	if !g.HasFixedNode() {
+		placement.Normalize(g)
+	}
+	return ctx.Err()
+}

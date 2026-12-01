@@ -157,3 +157,42 @@ func TestBoardAlignmentRestoresGeometryWhenLocalSearchIsCanceled(t *testing.T) {
 		t.Fatal("cancellation retained modified geometry")
 	}
 }
+
+func TestContainersStackedSideBySideZeroDimensionAndOverlap(t *testing.T) {
+	// Zero-width touching boxes must not report overlap >= 0 as stacked side-by-side.
+	zeroA := geo.NewBox(geo.NewPoint(0, 0), 0, 100)
+	zeroB := geo.NewBox(geo.NewPoint(0, 120), 0, 100)
+	if containersStackedSideBySide(zeroA, zeroB, geo.Right) {
+		t.Fatal("zero-width boxes reported as stacked side-by-side under horizontal flow")
+	}
+	zeroH1 := geo.NewBox(geo.NewPoint(0, 0), 100, 0)
+	zeroH2 := geo.NewBox(geo.NewPoint(120, 0), 100, 0)
+	if containersStackedSideBySide(zeroH1, zeroH2, geo.Bottom) {
+		t.Fatal("zero-height boxes reported as stacked side-by-side under vertical flow")
+	}
+
+	// Vertically stacked containers sharing >50% X span under horizontal flow.
+	top := geo.NewBox(geo.NewPoint(0, 0), 200, 100)
+	bot := geo.NewBox(geo.NewPoint(20, 140), 180, 100)
+	if !containersStackedSideBySide(top, bot, geo.Right) {
+		t.Fatal("expected vertically stacked containers with X overlap to be detected under geo.Right")
+	}
+	if containersStackedSideBySide(top, bot, geo.Bottom) {
+		t.Fatal("vertically stacked containers must not be treated as perpendicular side-by-side under geo.Bottom")
+	}
+}
+
+func TestContinueBoardLeafRejectsSizeChangeWhenAddedIsZeroAndTranslationChecksSize(t *testing.T) {
+	old, _ := newD2TransactionGraph(false)
+	current, _ := newD2TransactionGraph(false)
+	// Same object count (added == 0), but node 0 stretched in height while keeping
+	// its TopLeft and edge routes unchanged. Both continueBoardLeaf and
+	// boardTranslation must reject the size mismatch.
+	current.Objects[0].Height += 40
+	if _, _, ok := boardTranslation(old, current, continuityEdges(old)); ok {
+		t.Fatal("boardTranslation accepted resized object with matching TopLeft")
+	}
+	if ok, err := continueBoardLeaf(t.Context(), old, current); ok || err != nil {
+		t.Fatalf("continueBoardLeaf accepted size mismatch when added == 0: ok=%v err=%v", ok, err)
+	}
+}

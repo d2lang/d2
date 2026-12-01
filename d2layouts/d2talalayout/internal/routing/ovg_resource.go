@@ -76,13 +76,21 @@ type ovgBuildGuard struct {
 	stage   *routeWorkGuard
 	pending uint64
 	room    uint64
+
+	directedFacePorts bool
 }
 
 func newOVGBuildGuard(ctx context.Context, limits ovgBuildLimits) (*ovgBuildGuard, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	guard := &ovgBuildGuard{ctx: ctx, done: ctx.Done(), aggregate: routeAggregateWorkFromContext(ctx), limits: limits}
+	guard := &ovgBuildGuard{
+		ctx:               ctx,
+		done:              ctx.Done(),
+		aggregate:         routeAggregateWorkFromContext(ctx),
+		limits:            limits,
+		directedFacePorts: useDirectedFacePorts(ctx),
+	}
 	guard.stage, _ = guard.aggregate.(*routeWorkGuard)
 	guard.syncStageRoom()
 	if err := guard.check(); err != nil {

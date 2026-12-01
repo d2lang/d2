@@ -76,7 +76,7 @@ func (p Placement) alignHierarchy(ctx context.Context, byLevel map[int][]*placem
 		if err := verticalAlignment(ctx, alignmentNodes, conflicts, d.horizontal); err != nil {
 			return err
 		}
-		if err := horizontalCompaction(ctx, alignmentNodes, d.horizontal); err != nil {
+		if err := horizontalCompactionWithWidths(ctx, alignmentNodes, d.horizontal, p.DirectedMode); err != nil {
 			return err
 		}
 		for _, n := range alignmentNodes {
@@ -85,8 +85,13 @@ func (p Placement) alignHierarchy(ctx context.Context, byLevel map[int][]*placem
 			}
 			x := n.x + (n.root.blockSize / 2.0) - (n.graphNode.Width / 2.0)
 			xs[n.placementNode] = append(xs[n.placementNode], x)
-			minX[d] = math.Min(minX[d], n.x)
-			maxX[d] = math.Max(maxX[d], n.x+n.blockSize)
+			if p.DirectedMode {
+				minX[d] = math.Min(minX[d], x)
+				maxX[d] = math.Max(maxX[d], x+n.graphNode.Width)
+			} else {
+				minX[d] = math.Min(minX[d], n.x)
+				maxX[d] = math.Max(maxX[d], n.x+n.blockSize)
+			}
 		}
 		width := maxX[d] - minX[d]
 		if width < minWidth {
@@ -222,7 +227,8 @@ func median(numbers []float64) float64 {
 }
 
 type alignmentNode struct {
-	compact bool
+	compact  bool
+	extraGap float64
 	*placementNode
 
 	prevSibling     *alignmentNode
@@ -311,6 +317,7 @@ func (p Placement) createAlignmentNodes(ctx context.Context, byLevel map[int][]*
 		}
 		node.medianNeighbors = medianNeighbors
 		node.compact = p.CompactChannels
+		node.extraGap = p.ExtraSiblingGap
 		node.prevSibling = previous
 		node.x = x
 		node.shift = shift
@@ -626,6 +633,10 @@ func verticalAlignment(ctx context.Context, nodes []*alignmentNode, conflicts ma
 }
 
 func horizontalCompaction(ctx context.Context, nodes []*alignmentNode, horizontalDirection geo.Orientation) error {
+	return horizontalCompactionWithWidths(ctx, nodes, horizontalDirection, false)
+}
+
+func horizontalCompactionWithWidths(ctx context.Context, nodes []*alignmentNode, horizontalDirection geo.Orientation, exactWidths bool) error {
 	guard, err := limits.NewWorkGuard(ctx, "HorizontalCompaction", limits.MaxEngineWorkUnits)
 	if err != nil {
 		return err
@@ -635,7 +646,7 @@ func horizontalCompaction(ctx context.Context, nodes []*alignmentNode, horizonta
 			return err
 		}
 		if n.root == n {
-			if err := placeBlock(n, horizontalDirection, guard); err != nil {
+			if err := placeBlockWithWidths(n, horizontalDirection, exactWidths, guard); err != nil {
 				return err
 			}
 		}
@@ -670,10 +681,11 @@ func horizontalCompaction(ctx context.Context, nodes []*alignmentNode, horizonta
 			prev, current := n.prevSibling.root, n.root
 			gap := alignmentGap(n.prevSibling, n, horizontalDirection)
 			offset := sink.shift + current.x - prev.x
+			sep := alignmentSeparation(n.prevSibling, n, gap, horizontalDirection, exactWidths)
 			if horizontalDirection == geo.Left {
-				prev.sink.shift = math.Min(prev.sink.shift, offset-prev.blockSize-gap)
+				prev.sink.shift = math.Min(prev.sink.shift, offset-sep)
 			} else {
-				prev.sink.shift = math.Max(prev.sink.shift, offset+current.blockSize+gap)
+				prev.sink.shift = math.Max(prev.sink.shift, offset+sep)
 			}
 		}
 	}
@@ -686,7 +698,31 @@ func horizontalCompaction(ctx context.Context, nodes []*alignmentNode, horizonta
 	return guard.Finish()
 }
 
+// alignmentSeparation returns the exact minimum distance between prev.root.x
+// and curr.root.x along the compaction sweep direction. When exactWidths is
+// enabled, it uses the actual widths of the two adjacent nodes on this level
+// (centered inside their respective blocks) rather than the full block width,
+// so a 1px dummy node aligned with a wide container does not act as a
+// container-wide phantom barrier on intermediate levels.
+func alignmentSeparation(prev, curr *alignmentNode, gap float64, horizontal geo.Orientation, exactWidths bool) float64 {
+	if !exactWidths {
+		if horizontal == geo.Left {
+			return prev.root.blockSize + gap
+		}
+		return curr.root.blockSize + gap
+	}
+	halfSum := (prev.graphNode.Width + curr.graphNode.Width) / 2.0
+	if horizontal == geo.Left {
+		return (prev.root.blockSize-curr.root.blockSize)/2.0 + halfSum + gap
+	}
+	return (curr.root.blockSize-prev.root.blockSize)/2.0 + halfSum + gap
+}
+
 func placeBlock(root *alignmentNode, horizontal geo.Orientation, guard *limits.WorkGuard) error {
+	return placeBlockWithWidths(root, horizontal, false, guard)
+}
+
+func placeBlockWithWidths(root *alignmentNode, horizontal geo.Orientation, exactWidths bool, guard *limits.WorkGuard) error {
 	if err := guard.Step(); err != nil {
 		return err
 	}
@@ -701,7 +737,7 @@ func placeBlock(root *alignmentNode, horizontal geo.Orientation, guard *limits.W
 		}
 		if n.prevSibling != nil {
 			prevRoot := n.prevSibling.root
-			if err := placeBlock(prevRoot, horizontal, guard); err != nil {
+			if err := placeBlockWithWidths(prevRoot, horizontal, exactWidths, guard); err != nil {
 				return err
 			}
 			if root.sink == root {
@@ -709,10 +745,11 @@ func placeBlock(root *alignmentNode, horizontal geo.Orientation, guard *limits.W
 			}
 			if root.sink == prevRoot.sink {
 				delta := alignmentGap(n.prevSibling, n, horizontal)
+				sep := alignmentSeparation(n.prevSibling, n, delta, horizontal, exactWidths)
 				if horizontal == geo.Left {
-					root.x = math.Max(root.x, prevRoot.x+prevRoot.blockSize+delta)
+					root.x = math.Max(root.x, prevRoot.x+sep)
 				} else {
-					root.x = math.Min(root.x, prevRoot.x-root.blockSize-delta)
+					root.x = math.Min(root.x, prevRoot.x-sep)
 				}
 			}
 		}
@@ -740,6 +777,9 @@ func alignmentGap(previous, current *alignmentNode, horizontal geo.Orientation) 
 		// With no through-lane between these neighbors, reserve the normal
 		// clearance between boxes. A dummy retains its routing corridor.
 		pad = layoutgraph.NodeGap
+	}
+	if !current.compact && current.extraGap > 0 && !current.isDummy && !previous.isDummy {
+		pad += current.extraGap
 	}
 	if horizontal == geo.Left {
 		pad += previous.root.rightPad + current.root.leftPad

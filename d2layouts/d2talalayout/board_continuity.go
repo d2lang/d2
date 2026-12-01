@@ -62,9 +62,20 @@ func continueBoardLeaf(ctx context.Context, previous, current *d2graph.Graph) (b
 				return false, nil
 			}
 			leaf = n
-		} else if other.ID != n.ID || other.Width != n.Width || other.Height != n.Height ||
-			other.Label.Value != n.Label.Value || other.LabelDimensions != n.LabelDimensions {
+		} else if other.ID != n.ID ||
+			other.Label.Value != n.Label.Value || other.LabelDimensions != n.LabelDimensions ||
+			other.Shape.Value != n.Shape.Value {
 			return false, nil
+		} else if other.Width != n.Width || other.Height != n.Height {
+			// Allow automatic layout-time stretching (e.g. sibling-fan face growth)
+			// only when adding a single leaf on an unauthored rectangular box, while
+			// still rejecting explicit user width/height attribute changes.
+			if added != 1 || current != large ||
+				other.WidthAttr != nil || n.WidthAttr != nil ||
+				other.HeightAttr != nil || n.HeightAttr != nil ||
+				n.Shape.Value == d2target.ShapeSquare {
+				return false, nil
+			}
 		}
 	}
 	var link *d2graph.Edge
@@ -212,6 +223,9 @@ func boardTranslation(previous, current *d2graph.Graph, oldEdges map[string]*d2g
 		old := previous.Root.Children[strings.ToLower(n.ID)]
 		if old == nil {
 			continue
+		}
+		if old.Width != n.Width || old.Height != n.Height {
+			return 0, 0, false
 		}
 		x, y := old.TopLeft.X-n.TopLeft.X, old.TopLeft.Y-n.TopLeft.Y
 		if ok && (x != dx || y != dy) || x != math.Trunc(x) || y != math.Trunc(y) {

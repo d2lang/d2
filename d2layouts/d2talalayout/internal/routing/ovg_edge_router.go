@@ -1,6 +1,7 @@
 package routing
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -82,6 +83,7 @@ type ovgEdgeRouter struct {
 	// independently, labels are already placed and the edges should move out of the way.
 	considerNodeLabels bool
 	labelBoxes         *routeLabelBoxes
+	activeNestedTurn   directedNestedTurn
 	work               *routeSearchWorkGuard
 }
 
@@ -166,24 +168,29 @@ func newSharingOVGEdgeRouter(
 	if err := guard.reserveSort(len(orderedEdges)); err != nil {
 		return nil, err
 	}
-	sortEdges(flavor, orderedEdges, clusterNodes)
+	flowDir := geo.NONE
+	if useDirectedFlowOrder(guard.ctx) || useDirectedFacePorts(guard.ctx) || useMultiFlavorHierarchy(guard.ctx) {
+		flowDir = directedGraphFlowDir(g)
+	}
+	sortEdgesWithFlow(flavor, orderedEdges, clusterNodes, flowDir)
 
 	router := &ovgEdgeRouter{
-		flavor:            flavor,
-		graph:             g,
-		ovg:               ovg,
-		routes:            make([]*Route, 0),
-		routedEdges:       make([]*layoutgraph.Edge, 0),
-		positionedLabels:  make([]labeling.PositionedArrowheadLabel, 0),
-		edges:             orderedEdges,
-		pointToRoute:      make(map[geo.Point][]*Route),
-		turnCost:          g.TurnCost(),
-		crossingCost:      g.CrossingCost(),
-		nonCenterPortCost: g.NonCenterPortCost(),
-		edgeSet:           newOvgEdgeSet(),
-		hasNearbyEdge:     make(map[*OVGEdge]struct{}),
-		overlappingRoutes: make(map[*OVGEdge][]*Route),
-		work:              guard,
+		flavor:             flavor,
+		graph:              g,
+		ovg:                ovg,
+		routes:             make([]*Route, 0),
+		routedEdges:        make([]*layoutgraph.Edge, 0),
+		positionedLabels:   make([]labeling.PositionedArrowheadLabel, 0),
+		edges:              orderedEdges,
+		pointToRoute:       make(map[geo.Point][]*Route),
+		turnCost:           g.TurnCost(),
+		crossingCost:       g.CrossingCost(),
+		nonCenterPortCost:  g.NonCenterPortCost(),
+		edgeSet:            newOvgEdgeSet(),
+		hasNearbyEdge:      make(map[*OVGEdge]struct{}),
+		overlappingRoutes:  make(map[*OVGEdge][]*Route),
+		considerNodeLabels: avoidNodeLabels(guard.ctx),
+		work:               guard,
 	}
 
 	router.crossings, err = newSharedOVGCrossingIndex(ovg, shared, guard)
@@ -210,7 +217,36 @@ func newSharingOVGEdgeRouter(
 	return router, nil
 }
 
+func directedGraphFlowDir(g *layoutgraph.Graph) geo.Orientation {
+	if g == nil {
+		return geo.NONE
+	}
+	if dir := g.Direction(nil); dir != geo.NONE {
+		return dir
+	}
+	flow := geo.NONE
+	for _, n := range g.Nodes {
+		if n == nil || n.Hierarchy == nil {
+			continue
+		}
+		dir := n.ContainerDirection()
+		if dir == geo.NONE {
+			continue
+		}
+		if flow == geo.NONE {
+			flow = dir
+		} else if flow != dir {
+			return geo.NONE
+		}
+	}
+	return flow
+}
+
 func sortEdges(flavor RouteGenerationFlavor, edges []*layoutgraph.Edge, clusterNodes map[*layoutgraph.Node]struct{}) {
+	sortEdgesWithFlow(flavor, edges, clusterNodes, geo.NONE)
+}
+
+func sortEdgesWithFlow(flavor RouteGenerationFlavor, edges []*layoutgraph.Edge, clusterNodes map[*layoutgraph.Node]struct{}, flowDir geo.Orientation) {
 	switch flavor {
 	case ShortestToLongest:
 		xsort.StableFunc(edges, func(a, b *layoutgraph.Edge) int {
@@ -239,60 +275,68 @@ func sortEdges(flavor RouteGenerationFlavor, edges []*layoutgraph.Edge, clusterN
 			}
 		})
 	case TopDownLeftRight:
-		xsort.StableFunc(edges, func(a, b *layoutgraph.Edge) int {
-			// Ensure that edge.From is above edge.To for both edges.
-			aFrom := a.From
-			aTo := a.To
-			if aFrom.TopLeft.Y > aTo.TopLeft.Y {
-				aFrom, aTo = aTo, aFrom
+		flowCoords := func(n *layoutgraph.Node) (primary, secondary float64) {
+			switch flowDir {
+			case geo.Top:
+				return -(n.TopLeft.Y + n.Height), n.TopLeft.X
+			case geo.Right:
+				return n.TopLeft.X, n.TopLeft.Y
+			case geo.Left:
+				return -(n.TopLeft.X + n.Width), n.TopLeft.Y
+			default:
+				return n.TopLeft.Y, n.TopLeft.X
 			}
-			bFrom := b.From
-			bTo := b.To
-			if bFrom.TopLeft.Y > bTo.TopLeft.Y {
+		}
+		xsort.StableFunc(edges, func(a, b *layoutgraph.Edge) int {
+			// Order each edge along the flow axis (upstream endpoint first).
+			aFrom, aTo := a.From, a.To
+			aFromP, aFromS := flowCoords(aFrom)
+			aToP, aToS := flowCoords(aTo)
+			if aFromP > aToP {
+				aFrom, aTo = aTo, aFrom
+				aFromP, aToP = aToP, aFromP
+				aFromS, aToS = aToS, aFromS
+			}
+			bFrom, bTo := b.From, b.To
+			bFromP, bFromS := flowCoords(bFrom)
+			bToP, bToS := flowCoords(bTo)
+			if bFromP > bToP {
 				bFrom, bTo = bTo, bFrom
+				bFromP, bToP = bToP, bFromP
+				bFromS, bToS = bToS, bFromS
 			}
 
-			if aFrom.TopLeft.Y != bFrom.TopLeft.Y {
-				switch {
-				case aFrom.TopLeft.Y < bFrom.TopLeft.Y:
+			if aFromP != bFromP {
+				if aFromP < bFromP {
 					return -1
-				case bFrom.TopLeft.Y < aFrom.TopLeft.Y:
-					return 1
-				default:
-					return 0
 				}
-			}
-			// a and b start in the same row.
-			if aFrom != bFrom {
-				switch {
-				case aFrom.TopLeft.X < bFrom.TopLeft.X:
-					return -1
-				case bFrom.TopLeft.X < aFrom.TopLeft.X:
-					return 1
-				default:
-					return 0
-				}
-			}
-			// Same from node, maybe different targets.
-			if aTo.TopLeft.Y == bTo.TopLeft.Y {
-				switch {
-				case aTo.TopLeft.X < bTo.TopLeft.X:
-					return -1
-				case bTo.TopLeft.X < aTo.TopLeft.X:
-					return 1
-				default:
-					return 0
-				}
-			}
-			// Return the top-most target.
-			switch {
-			case aTo.TopLeft.Y < bTo.TopLeft.Y:
-				return -1
-			case bTo.TopLeft.Y < aTo.TopLeft.Y:
 				return 1
-			default:
+			}
+			// a and b start in the same rank.
+			if aFrom != bFrom {
+				if aFromS < bFromS {
+					return -1
+				}
+				if bFromS < aFromS {
+					return 1
+				}
+				return cmp.Compare(aFrom.ID, bFrom.ID)
+			}
+			// Same upstream node, maybe different downstream targets.
+			if aToP == bToP {
+				if aToS < bToS {
+					return -1
+				}
+				if bToS < aToS {
+					return 1
+				}
 				return 0
 			}
+			// Route nearer-rank targets first so long skip edges yield interior corridors.
+			if aToP < bToP {
+				return -1
+			}
+			return 1
 		})
 	}
 
@@ -390,14 +434,21 @@ func (router *ovgEdgeRouter) generateRoutes(ctx context.Context, straightLineFal
 		var ovgNodes []*OVGNode
 		var err error
 
-		ovgNodes, distance, err = router.slingshot(ctx, edge)
+		skipSlingshot, err := router.skipSlingshotForDirectedFace(ctx, edge)
 		if err != nil {
-			if straightLineFallback && !errors.Is(err, errRouteStageWorkLimit) && !isContextTermination(err) {
-				ovgNodes, distance, err = router.routeLine(ctx, edge)
-			}
+			resp.Err = err
+			return resp
+		}
+		if !skipSlingshot && !avoidNodeLabels(ctx) {
+			ovgNodes, distance, err = router.slingshot(ctx, edge)
 			if err != nil {
-				resp.Err = err
-				return resp
+				if straightLineFallback && !errors.Is(err, errRouteStageWorkLimit) && !isContextTermination(err) {
+					ovgNodes, distance, err = router.routeLine(ctx, edge)
+				}
+				if err != nil {
+					resp.Err = err
+					return resp
+				}
 			}
 		}
 		if len(ovgNodes) <= 1 {
@@ -634,6 +685,10 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 		return quickRoute, distance, nil
 	}
 
+	labelBoxHitCost := router.turnCost
+	if avoidNodeLabels(ctx) {
+		labelBoxHitCost = router.turnCost * 4
+	}
 	// Quick routes need no search scratch. For the next search, clear only
 	// states reached by the previous edge on this visibility graph.
 	nodeCount := len(g.Nodes)
@@ -688,11 +743,29 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 	// When such a case arises, we want to prefer edges that make the connections face-to-face
 
 	var allowSrcPortSharing, allowDstPortSharing bool
-	preferFacingPorts := false
+	preferFromFacingPorts := false
+	preferToFacingPorts := false
+	prohibitDirectedSharedTrunk := false
+	var nestedTurn directedNestedTurn
 	nonFacingPortsCost := 0.0
-	if (isSourceCluster || isTargetCluster) && !undesirableClusterArrangement {
+	preferFromFacingPorts, preferToFacingPorts, prohibitDirectedSharedTrunk, nestedTurn, err = router.populateDirectedForwardFacingPorts(
+		ctx, gEdge, gSource, gTarget, fromFacingPorts, toFacingPorts,
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	router.activeNestedTurn = nestedTurn
+	defer func() {
+		router.activeNestedTurn = directedNestedTurn{}
+	}()
+	if prohibitDirectedSharedTrunk {
+		// Strongly prefer the dedicated forward-face slot over side walls or extra
+		// turns, without forcing Dijkstra into 2+ extra crossings if blocked.
+		nonFacingPortsCost = math.Max(router.crossingCost*1.75, math.Max(router.turnCost*4, 400.0))
+	} else if (isSourceCluster || isTargetCluster) && !undesirableClusterArrangement {
 		// use facing ports for properly arranged clusters
-		preferFacingPorts = true
+		preferFromFacingPorts = true
+		preferToFacingPorts = true
 		nonFacingPortsCost = router.turnCost * 2
 		allowSrcPortSharing = true
 		allowDstPortSharing = true
@@ -775,6 +848,12 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 	)
 	if err != nil {
 		return nil, 0, err
+	}
+	// Also suppress stale cluster port-sharing penalties when this edge has a
+	// dedicated monotonic port on a stretched directed hub.
+	if prohibitDirectedSharedTrunk {
+		clear(sharedClusterSourcePortsUsed)
+		clear(sharedClusterTargetPortsUsed)
 	}
 	nodeIsCenterSymmetricalPort, err := router.centerSymmetricalPorts(ctx, gSource, gTarget, sourcePortsUsed, targetPortsUsed)
 	if err != nil {
@@ -1011,7 +1090,7 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 						nextDistance += (2 * router.turnCost)
 					}
 				}
-				if _, is := fromFacingPorts[*adjacentNode.Point]; !is && preferFacingPorts {
+				if _, is := fromFacingPorts[*adjacentNode.Point]; !is && preferFromFacingPorts {
 					nextDistance += nonFacingPortsCost
 				}
 
@@ -1060,7 +1139,7 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 						nextDistance += (2 * router.turnCost)
 					}
 				}
-				if _, is := toFacingPorts[*leastDistanceNode.Point]; !is && preferFacingPorts {
+				if _, is := toFacingPorts[*leastDistanceNode.Point]; !is && preferToFacingPorts {
 					nextDistance += nonFacingPortsCost
 				}
 
@@ -1091,6 +1170,20 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 					canOverlap, err := edgeCanOverlapEdgesGuarded(gEdge, overlappingEdges, sourceClusterNodes, targetClusterNodes, router.work)
 					if err != nil {
 						return nil, 0, err
+					}
+					if canOverlap && len(overlappingEdges) > 0 && useDirectedFacePorts(ctx) {
+						if prohibitDirectedSharedTrunk {
+							canOverlap = false
+						} else if gEdge.TargetArrowhead != layoutgraph.NoArrowhead &&
+							(directedScopeFlowDir(gSource) != geo.NONE || directedScopeFlowDir(gTarget) != geo.NONE) {
+							for _, other := range overlappingEdges {
+								if other.To == gEdge.To && other.From != gEdge.From &&
+									(gEdge.Label != nil || other.Label != nil) {
+									canOverlap = false
+									break
+								}
+							}
+						}
 					}
 					// Only a shareable edge needs the more expensive geometric checks.
 					isProhibitedSharing = !canOverlap
@@ -1168,7 +1261,7 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 				}
 				for _, hit := range router.labelBoxes.hitsFor(e) {
 					if n := router.labelBoxes.nodes[hit]; n != gSource && n != gTarget {
-						nextDistance += router.turnCost
+						nextDistance += labelBoxHitCost
 					}
 				}
 			}
@@ -1206,25 +1299,29 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 				if turns {
 					// Knock off a few points for turning at an ideal axis
 					multiplier := 1.0
-					for _, idealTurnAxis := range idealTurnAxes {
-						if err := router.work.step(); err != nil {
-							return nil, 0, err
-						}
-						if idealTurnAxis.isX {
-							if math.Abs(adjacentNode.Point.X-idealTurnAxis.val) <= idealTurnAxisTolerance {
-								multiplier = idealTurnMultiplier
-								break
+					if nestedTurn.active {
+						multiplier = nestedTurn.turnMultiplier(leastDistanceNode.Point)
+					} else {
+						for _, idealTurnAxis := range idealTurnAxes {
+							if err := router.work.step(); err != nil {
+								return nil, 0, err
 							}
-						} else {
-							if math.Abs(adjacentNode.Point.Y-idealTurnAxis.val) <= idealTurnAxisTolerance {
-								multiplier = idealTurnMultiplier
-								break
+							if idealTurnAxis.isX {
+								if math.Abs(adjacentNode.Point.X-idealTurnAxis.val) <= idealTurnAxisTolerance {
+									multiplier = idealTurnMultiplier
+									break
+								}
+							} else {
+								if math.Abs(adjacentNode.Point.Y-idealTurnAxis.val) <= idealTurnAxisTolerance {
+									multiplier = idealTurnMultiplier
+									break
+								}
 							}
 						}
-					}
-					if multiplier != 1.0 {
-						if gEdge.From.Cluster != nil && (gSource.Cluster.Arrangement == gSource.Cluster.DesiredArrangement) && len(gEdge.From.Cluster.Nodes)%2 == 0 {
-							multiplier = idealTurnEvenClusterMultiplier
+						if multiplier != 1.0 {
+							if gEdge.From.Cluster != nil && (gSource.Cluster.Arrangement == gSource.Cluster.DesiredArrangement) && len(gEdge.From.Cluster.Nodes)%2 == 0 {
+								multiplier = idealTurnEvenClusterMultiplier
+							}
 						}
 					}
 					// Turns right or left
@@ -1551,26 +1648,29 @@ func (router *ovgEdgeRouter) bestRoute(
 				var alternativeDistance float64
 				var alternative *OVGNode
 				multiplier := 1.0
-
-				for _, idealTurnAxis := range idealTurnAxes {
-					if err := router.work.step(); err != nil {
-						return nil, err
-					}
-					if idealTurnAxis.isX {
-						if math.Abs(curr.Point.X-idealTurnAxis.val) <= idealTurnAxisTolerance {
-							multiplier = idealTurnMultiplier
-							break
+				if router.activeNestedTurn.active {
+					multiplier = router.activeNestedTurn.turnMultiplier(curr.Point)
+				} else {
+					for _, idealTurnAxis := range idealTurnAxes {
+						if err := router.work.step(); err != nil {
+							return nil, err
 						}
-					} else {
-						if math.Abs(curr.Point.Y-idealTurnAxis.val) <= idealTurnAxisTolerance {
-							multiplier = idealTurnMultiplier
-							break
+						if idealTurnAxis.isX {
+							if math.Abs(curr.Point.X-idealTurnAxis.val) <= idealTurnAxisTolerance {
+								multiplier = idealTurnMultiplier
+								break
+							}
+						} else {
+							if math.Abs(curr.Point.Y-idealTurnAxis.val) <= idealTurnAxisTolerance {
+								multiplier = idealTurnMultiplier
+								break
+							}
 						}
 					}
-				}
-				if multiplier != 1.0 {
-					if gSource.Cluster != nil && (gSource.Cluster.Arrangement == gSource.Cluster.DesiredArrangement) && len(gSource.Cluster.Nodes)%2 == 0 {
-						multiplier = idealTurnEvenClusterMultiplier
+					if multiplier != 1.0 {
+						if gSource.Cluster != nil && (gSource.Cluster.Arrangement == gSource.Cluster.DesiredArrangement) && len(gSource.Cluster.Nodes)%2 == 0 {
+							multiplier = idealTurnEvenClusterMultiplier
+						}
 					}
 				}
 				// And the margin is only by turn distance ...

@@ -334,6 +334,10 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 			return err
 		}
 	}
+	best, err = considerDirectedScopes(workCtx, graph, input, best, refineRoutes)
+	if err != nil {
+		return err
+	}
 	return applySeedResult(workCtx, graph, best)
 }
 

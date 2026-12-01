@@ -344,6 +344,11 @@ func (ovg *OVG) addPorts(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 		if _, ok := skipPathing[node]; ok {
 			continue
 		}
+		if handled, err := ovg.addDirectedFacePorts(node, guard); err != nil {
+			return err
+		} else if handled {
+			continue
+		}
 		// most shapes have 12 ports (3 on each side)
 		ovg.Ports[node] = make([]*OVGNode, 0, 12)
 		for i, relativePoints := range node.Shape.SnapPointPercentages() {
