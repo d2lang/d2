@@ -151,10 +151,7 @@ func tweenCaptionBox(s *d2target.Shape, pos label.Position) image.Rectangle {
 		pos = label.InsideMiddleCenter
 	}
 	outline := s.Geometry()
-	box := outline.GetInnerBox()
-	if pos.IsOutside() || pos.IsBorder() {
-		box = s.OuterLabelBox(outline.GetBox())
-	}
+	box := s.LabelBox(pos, outline)
 	tl := s.LabelTopLeft(pos, box)
 	if s.MotionOffset != nil && tl != nil {
 		tl = geo.NewPoint(tl.X+s.MotionOffset.X, tl.Y+s.MotionOffset.Y)
@@ -174,12 +171,14 @@ func tweenShapeBadgeBox(s *d2target.Shape) image.Rectangle {
 }
 
 func (f *tweenCaptionFrame) clear(owner *d2target.Shape, anchor string, budget *int) bool {
-	box := tweenCaptionBox(owner, label.FromString(anchor))
+	pos := label.FromString(anchor)
+	box := tweenCaptionBox(owner, pos)
 	if box.Empty() {
 		return false
 	}
 	box = box.Inset(-label.PADDING)
-	return tweenCaptionFits(owner, box, -1) && f.clearBox(owner, nil, box, budget)
+	ownerBox := owner.InsideLabelBox(owner.Geometry(), pos)
+	return tweenCaptionFitsInBox(owner, ownerBox, box, -1) && f.clearBox(owner, nil, box, budget)
 }
 
 // A caption belongs to a shape or an edge. For an edge caption its own stroke
@@ -275,7 +274,10 @@ func (f *tweenCaptionFrame) clearBox(owner *d2target.Shape, edge *d2target.Conne
 // A child can be pinned across its parent's edge. Only the fully enclosed
 // part of an ancestor may serve as background for a restored title.
 func tweenCaptionFits(s *d2target.Shape, box image.Rectangle, inset int) bool {
-	inner := s.Geometry().GetInnerBox()
+	return tweenCaptionFitsInBox(s, s.Geometry().GetInnerBox(), box, inset)
+}
+
+func tweenCaptionFitsInBox(s *d2target.Shape, inner *geo.Box, box image.Rectangle, inset int) bool {
 	ox, oy := 0.0, 0.0
 	if s.MotionOffset != nil {
 		ox, oy = s.MotionOffset.X, s.MotionOffset.Y

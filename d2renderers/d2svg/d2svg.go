@@ -1854,10 +1854,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 				targetShape.Underline, targetShape.UnderlineProgress,
 			))
 		} else if targetShape.Language != "" {
-			origin := box.TopLeft
-			if targetShape.SequenceRole == "note" {
-				origin = targetShape.CodeBlockBounds().TopLeft
-			}
+			origin := targetShape.CodeBlockBounds().TopLeft
 			if err := writeCode(writer, targetShape.Text, origin, &targetShape, inlineTheme, markdown); err != nil {
 				return labelMask, err
 			}
@@ -2781,10 +2778,12 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	}
 
 	patternDefs := ""
+	patternStyleOpen := false
 	openPatternStyle := func() {
-		if patternDefs != "" {
+		if patternStyleOpen {
 			return
 		}
+		patternStyleOpen = true
 		if !compact {
 			upperBuf.WriteString(legacyStyleOpen)
 		} else if opts.MasterID != "" {
@@ -2795,6 +2794,9 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	}
 	usedPatterns := usedFillPatterns(bufStr, diagramHash, classes)
 	for _, pattern := range d2ast.FillPatterns {
+		if pattern == "none" {
+			continue
+		}
 		rootUsesDefault := strings.EqualFold(diagram.Root.FillPattern, pattern) &&
 			(diagram.Root.FillPatternColor == "" || !svgtheme.FillPatternSupportsColor(pattern))
 		if usedPatterns[pattern] || rootUsesDefault {
@@ -2828,7 +2830,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	}
 	if compact && styleStart != 0 {
 		closeStyle(upperBuf, styleStart)
-	} else if patternDefs != "" {
+	} else if !compact && patternStyleOpen {
 		upperBuf.WriteString(legacyStyleClose)
 	}
 	if compact && sketch && opts.MasterID == "" {

@@ -10340,6 +10340,96 @@ y: ${swatch}
 		assert.Equal(t, "red", y.Style.FillPatternColor.Value)
 		assert.True(t, strings.Contains(d2format.Format(g.AST), "color: red"))
 	})
+
+	t.Run("delete_inherited_from_spread_var_clears_target_only", func(t *testing.T) {
+		t.Parallel()
+		src := `vars: {swatch: {style.fill-pattern: dots {color: red}}}
+x: {...${swatch}}
+y: {...${swatch}}
+`
+		g, _, err := d2compiler.Compile("", strings.NewReader(src), nil)
+		assert.Success(t, err)
+
+		g, err = d2oracle.Delete(g, nil, "x.style.fill-pattern.color")
+		assert.Success(t, err)
+
+		x, ok := g.Root.HasChild([]string{"x"})
+		assert.True(t, ok)
+		assert.True(t, x.Style.FillPatternColor == nil)
+
+		y, ok := g.Root.HasChild([]string{"y"})
+		assert.True(t, ok)
+		assert.Equal(t, "red", y.Style.FillPatternColor.Value)
+	})
+
+	t.Run("failed_set_preserves_graph_ast_pointers_for_next_edit", func(t *testing.T) {
+		t.Parallel()
+		src := `x: {
+  style.fill-pattern: dots
+  style.fill-pattern.color: red
+}
+`
+		g, _, err := d2compiler.Compile("", strings.NewReader(src), nil)
+		assert.Success(t, err)
+
+		_, err = d2oracle.Set(g, nil, "x.style.fill-pattern.color", nil, go2.Pointer("not-a-color"))
+		assert.Error(t, err)
+
+		// Subsequent edits on the caller's graph must still take effect.
+		g2, err := d2oracle.Set(g, nil, "x.label", nil, go2.Pointer("Updated"))
+		assert.Success(t, err)
+		x, ok := g2.Root.HasChild([]string{"x"})
+		assert.True(t, ok)
+		assert.Equal(t, "Updated", x.Label.Value)
+	})
+
+	t.Run("step_delete_clears_inherited_and_layer_delete_is_noop", func(t *testing.T) {
+		t.Parallel()
+		src := `x: {
+  style.fill-pattern: dots {color: red}
+}
+steps: {
+  1: {
+    x.style.fill-pattern.color: blue
+  }
+}
+layers: {
+  L1: {
+    x
+  }
+}
+`
+		g, _, err := d2compiler.Compile("", strings.NewReader(src), nil)
+		assert.Success(t, err)
+
+		g, err = d2oracle.Delete(g, []string{"1"}, "x.style.fill-pattern.color")
+		assert.Success(t, err)
+		stepG := d2oracle.GetBoardGraph(g, []string{"1"})
+		sx, ok := stepG.Root.HasChild([]string{"x"})
+		assert.True(t, ok)
+		assert.True(t, sx.Style.FillPatternColor == nil)
+
+		g, err = d2oracle.Delete(g, []string{"L1"}, "x.style.fill-pattern.color")
+		assert.Success(t, err)
+		layerG := d2oracle.GetBoardGraph(g, []string{"L1"})
+		assert.False(t, strings.Contains(d2format.Format(layerG.BaseAST), "null"))
+	})
+
+	t.Run("case_insensitive_set_and_reject_quoted_color", func(t *testing.T) {
+		t.Parallel()
+		src := "x.style.fill-pattern: dots\nx.style.fill-pattern.color: red\n"
+		g, _, err := d2compiler.Compile("", strings.NewReader(src), nil)
+		assert.Success(t, err)
+
+		g, err = d2oracle.Set(g, nil, "x.style.FILL-PATTERN.COLOR", nil, go2.Pointer("white"))
+		assert.Success(t, err)
+		x, ok := g.Root.HasChild([]string{"x"})
+		assert.True(t, ok)
+		assert.Equal(t, "white", x.Style.FillPatternColor.Value)
+
+		_, err = d2oracle.Set(g, nil, `x.style.fill-pattern."color"`, nil, go2.Pointer("blue"))
+		assert.Error(t, err)
+	})
 }
 
 func TestDeleteIDDeltas(t *testing.T) {

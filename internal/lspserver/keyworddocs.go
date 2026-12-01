@@ -37,7 +37,7 @@ var keywordDocs = map[string]keywordDoc{
 	"opacity":              {"style", "Transparency. Number from 0 to 1."},
 	"stroke":               {"style", "Line or border color. Use a CSS color name, a quoted hex code, or a gradient."},
 	"fill":                 {"style", "Background color: a CSS color name, a quoted hex code, or a gradient."},
-	"fill-pattern":         {"style", "Background pattern: `none`, `dots`, `lines`, `grain` or `paper`."},
+	"fill-pattern":         {"style", "Background pattern: `none`, `dots`, `lines`, `grain` or `paper`. Supports `fill-pattern.color` to customize the color of `dots` and `lines`."},
 	"stroke-width":         {"style", "Line width. Integer from 0 to 15."},
 	"stroke-dash":          {"style", "Dash length. Integer from 0 to 10. 0 is solid."},
 	"border-radius":        {"style", "Corner rounding. Integer, 0 or greater."},

@@ -7,10 +7,11 @@ import (
 
 // SerializedLabel is the fixture representation of label geometry.
 type SerializedLabel struct {
-	Text     string
-	Position string
-	Width    float64
-	Height   float64
+	Text       string
+	Position   string
+	Width      float64
+	Height     float64
+	KeepInBody bool `json:",omitempty"`
 }
 
 // SerializedIcon is the fixture representation of icon placement.

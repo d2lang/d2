@@ -36,7 +36,7 @@ func (w *globWarningObserver) register(k *d2ast.Key, scope *Map) {
 	}
 	var selector d2ast.Node
 	if opposite == nil {
-		if !w.unmatched || k.HasTripleGlob() || k.Primary.Unbox() != nil {
+		if !w.unmatched || k.HasTripleGlob() {
 			return
 		}
 		for f := ParentField(scope); f != nil && NodeBoardKind(f) == ""; f = ParentField(f) {
@@ -104,7 +104,7 @@ func hasDiagramObjects(m *Map) bool {
 
 func globStyleSelector(k *d2ast.Key, atBoardRoot bool) d2ast.Node {
 	if len(k.Edges) != 0 {
-		if len(k.Edges) != 1 || k.EdgeIndex == nil || !globStyleValue(k.EdgeKey, k.Value, false) {
+		if len(k.Edges) != 1 || k.EdgeIndex == nil || !globStyleValue(k.EdgeKey, k.Primary, k.Value, false) {
 			return nil
 		}
 		if k.Key != nil && k.Key.HasGlob() {
@@ -141,7 +141,7 @@ func globStyleSelector(k *d2ast.Key, atBoardRoot bool) d2ast.Node {
 	if cut == 0 || path[cut-1].UnquotedString == nil || len(path[cut-1].UnquotedString.Pattern) == 0 {
 		return nil
 	}
-	if !globStyleValue(&d2ast.KeyPath{Path: path[cut:]}, k.Value, false) {
+	if !globStyleValue(&d2ast.KeyPath{Path: path[cut:]}, k.Primary, k.Value, false) {
 		return nil
 	}
 	r := k.Key.Range
@@ -151,7 +151,7 @@ func globStyleSelector(k *d2ast.Key, atBoardRoot bool) d2ast.Node {
 
 // Accept style.fill, style: {fill: ...} and filtered maps of directly
 // written style assignments. Exclude style libraries that create shapes.
-func globStyleValue(kp *d2ast.KeyPath, val d2ast.ValueBox, inStyle bool) bool {
+func globStyleValue(kp *d2ast.KeyPath, primary d2ast.ScalarBox, val d2ast.ValueBox, inStyle bool) bool {
 	var path []*d2ast.StringBox
 	if kp != nil {
 		path = kp.Path
@@ -163,10 +163,41 @@ func globStyleValue(kp *d2ast.KeyPath, val d2ast.ValueBox, inStyle bool) bool {
 		path, inStyle = path[1:], true
 	}
 	if len(path) > 0 {
-		_, ok := d2ast.StyleKeywords[d2ast.Keyword(path[0].Unbox())]
-		return inStyle && len(path) == 1 && ok && val.ScalarBox().Unbox() != nil && val.Null == nil && val.Suspension == nil
+		if !inStyle {
+			return false
+		}
+		first := d2ast.Keyword(path[0].Unbox())
+		if len(path) == 2 && first == "fill-pattern" && primary.Unbox() == nil && path[1].Unbox().IsUnquoted() && strings.EqualFold(path[1].Unbox().ScalarString(), "color") {
+			return val.ScalarBox().Unbox() != nil && val.Null == nil && val.Suspension == nil
+		}
+		if len(path) == 1 && first == "fill-pattern" && val.Map != nil {
+			hasColor := false
+			for _, n := range val.Map.Nodes {
+				if n.Comment != nil || n.BlockComment != nil {
+					continue
+				}
+				k := n.MapKey
+				if k == nil || k.Key == nil || len(k.Edges) != 0 || k.Primary.Unbox() != nil || len(k.Key.Path) != 1 {
+					return false
+				}
+				sub := k.Key.Path[0].Unbox()
+				if !sub.IsUnquoted() || !strings.EqualFold(sub.ScalarString(), "color") {
+					return false
+				}
+				if k.Value.ScalarBox().Unbox() == nil || k.Value.Null != nil || k.Value.Suspension != nil {
+					return false
+				}
+				hasColor = true
+			}
+			return hasColor
+		}
+		if primary.Unbox() != nil {
+			return false
+		}
+		_, ok := d2ast.StyleKeywords[first]
+		return len(path) == 1 && ok && val.ScalarBox().Unbox() != nil && val.Null == nil && val.Suspension == nil
 	}
-	if val.Map == nil {
+	if primary.Unbox() != nil || val.Map == nil {
 		return false
 	}
 	hasStyle := false
@@ -175,13 +206,16 @@ func globStyleValue(kp *d2ast.KeyPath, val d2ast.ValueBox, inStyle bool) bool {
 			continue
 		}
 		k := n.MapKey
-		if k == nil || k.Key == nil || len(k.Edges) != 0 || k.Primary.Unbox() != nil {
+		if k == nil || k.Key == nil || len(k.Edges) != 0 {
 			return false
 		}
 		if k.Ampersand || k.NotAmpersand {
+			if k.Primary.Unbox() != nil {
+				return false
+			}
 			continue
 		}
-		if !globStyleValue(k.Key, k.Value, inStyle) {
+		if !globStyleValue(k.Key, k.Primary, k.Value, inStyle) {
 			return false
 		}
 		hasStyle = true

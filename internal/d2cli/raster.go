@@ -254,7 +254,7 @@ func buildScene(ctx context.Context, inputPath string, cacheImages bool, diagram
 }
 
 func buildSceneWithAssets(ctx context.Context, diagram *d2target.Diagram, opts d2svg.RenderOpts, assetOptions *d2scenebuild.AssetOptions) (*d2scene.Document, error) {
-	fontOptions, err := newFontFallbackOptions(1)
+	fontOptions, err := newFontFallbackOptionsForContext(ctx, 1)
 	if err != nil {
 		return nil, err
 	}
@@ -267,6 +267,16 @@ func buildSceneWithAssetsAndFonts(ctx context.Context, diagram *d2target.Diagram
 	}, sceneFrameOptions{
 		maxNodes: rasterMaxNodes, maxPathCommands: rasterMaxPathCommands,
 	})
+}
+
+func newFontFallbackOptionsForContext(ctx context.Context, totalBoards int) (*d2scenebuild.FontFallbackOptions, error) {
+	if isServeMode(ctx) && !serveAllowSystemFonts(ctx) {
+		if totalBoards <= 0 {
+			return nil, fmt.Errorf("raster export: font fallback budget requires a positive board count")
+		}
+		return bundledFontFallbackOptions(totalBoards, nil)
+	}
+	return newFontFallbackOptions(totalBoards)
 }
 
 func newFontFallbackOptions(totalBoards int) (*d2scenebuild.FontFallbackOptions, error) {
@@ -972,7 +982,7 @@ func renderGIFWithSession(
 		return summary, err
 	}
 	defer assetOptions.Resolver.CloseIdleConnections()
-	fontOptions, err := newFontFallbackOptions(buildCount)
+	fontOptions, err := newFontFallbackOptionsForContext(ctx, buildCount)
 	if err != nil {
 		return summary, err
 	}
