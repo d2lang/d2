@@ -50,6 +50,7 @@ func (c *compiler) warnConnectionAttributes(edge *d2graph.Edge) {
 		{"style.shadow", edge.Style.Shadow, "Set it on a shape to draw a shadow."},
 		{"style.multiple", edge.Style.Multiple, "Set it on a shape to draw stacked copies."},
 		{"style.fill-pattern", edge.Style.FillPattern, "Set it on a shape to draw a fill pattern."},
+		{"style.fill-pattern.color", edge.Style.FillPatternColor, "Set it on a shape with a dots or lines fill pattern."},
 	} {
 		if c.directLiteralSetting(prop.s) == nil {
 			continue

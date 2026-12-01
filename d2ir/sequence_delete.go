@@ -40,12 +40,16 @@ func (m *Map) rememberSequenceDeletion(f *Field, order fieldOrder) {
 	// An empty style holder disappears along with its last property. Anchor
 	// property deletions at the object where all of its declarations meet.
 	for p := ParentField(m); p != nil && p.Name != nil && p.Name.IsUnquoted(); p = ParentField(m) {
-		name := p.Name.ScalarString()
-		if name != "style" && name != "label" && name != "shape" && name != "icon" {
+		switch d2ast.Keyword(p.Name) {
+		case "style", "label", "shape", "icon", "fill-pattern":
+			path = append(path, p.Name)
+			m = ParentMap(p)
+		default:
+			p = nil
+		}
+		if p == nil {
 			break
 		}
-		path = append(path, p.Name)
-		m = ParentMap(p)
 	}
 	slices.Reverse(path)
 	deletion := sequenceDeletion{path: path, order: order}

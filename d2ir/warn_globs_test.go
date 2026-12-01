@@ -32,6 +32,8 @@ func TestGlobWarnings(t *testing.T) {
 		{name: "match via replay", source: "api*.style.fill: gold\napi1", unmatched: true},
 		{name: "same scalar counts", source: "api1.style.fill: gold\napi*.style.fill: gold", unmatched: true},
 		{name: "style map", source: "worker\napi*.style: {fill: gold; stroke: blue}", unmatched: true, code: "unmatched-glob", anchor: "api*", message: `"api*" did not match any shapes`},
+		{name: "fill-pattern color dotted", source: "worker\napi*.style.fill-pattern.color: red", unmatched: true, code: "unmatched-glob", anchor: "api*", message: `"api*" did not match any shapes`},
+		{name: "fill-pattern color block", source: "worker\napi*.style.fill-pattern: dots {color: red}", unmatched: true, code: "unmatched-glob", anchor: "api*", message: `"api*" did not match any shapes`},
 		{name: "ordinary child called steps", source: "box.steps.worker\nbox.steps.api*.style.fill: red", unmatched: true, code: "unmatched-glob", anchor: "box.steps.api*", message: `"box.steps.api*" did not match any shapes`},
 		{name: "explicit child path", source: "box.worker\nbox.api*.style.fill: gold", unmatched: true, code: "unmatched-glob", anchor: "box.api*", message: `"box.api*" did not match any shapes`},
 		{name: "global contradiction", source: "worker\n***: {&shape: circle; !&shape: circle; style.fill: gold}", unmatched: true, code: "contradictory-glob-filters", anchor: "!&shape"},

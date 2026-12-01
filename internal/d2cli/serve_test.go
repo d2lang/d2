@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,10 +17,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/d2lang/util-go/cmdlog"
+	"github.com/d2lang/util-go/go2"
 	"github.com/d2lang/util-go/xmain"
 	"github.com/d2lang/util-go/xos"
 
 	"github.com/d2lang/d2/d2renderers/d2svg"
+	"github.com/d2lang/d2/internal/netpolicy"
 	"github.com/d2lang/d2/internal/urlenc"
 	"github.com/d2lang/d2/lib/localfile"
 )
@@ -523,4 +527,162 @@ func TestServeCLILifecycleAndConcurrency(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("default serve local import status = %d, want 400", resp.StatusCode)
 	}
+}
+
+func TestServeHardeningAndParity(t *testing.T) {
+	t.Parallel()
+
+	t.Run("http_server_timeout_and_body_limit", func(t *testing.T) {
+		t.Parallel()
+		s := newServeHTTPServer(nil, http.NotFoundHandler(), 120*time.Second)
+		if s.WriteTimeout != 120*time.Second+serveWriteTimeoutGrace {
+			t.Fatalf("WriteTimeout = %v, want %v", s.WriteTimeout, 120*time.Second+serveWriteTimeoutGrace)
+		}
+		// Ensure bodies > 1 MiB (old xhttp.NewServer cap) and <= 16 MiB succeed.
+		srv := &diagramServer{ctx: context.Background()}
+		h := srv.loggingMiddleware(srv.handler())
+		ts := httptest.NewServer(h)
+		defer ts.Close()
+		largeComment := "# " + strings.Repeat("a", (1<<20)+1024) + "\na -> b\n"
+		resp, err := http.Post(ts.URL+"/render/svg", "text/plain", strings.NewReader(largeComment))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			body, _ := io.ReadAll(resp.Body)
+			t.Fatalf("1 MiB+ POST status = %d, want 200: %s", resp.StatusCode, string(body))
+		}
+	})
+
+	t.Run("startup_validates_timeout_and_ascii_mode", func(t *testing.T) {
+		t.Parallel()
+		for _, args := range [][]string{
+			{"d2", "serve", "--timeout=0"},
+			{"d2", "serve", "--timeout=601"},
+			{"d2", "serve", "--ascii-mode=bogus"},
+		} {
+			state := &xmain.TestState{
+				Run:  Run,
+				Env:  xos.NewEnv(nil),
+				Args: args,
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			state.Start(t, ctx)
+			err := state.Wait(ctx)
+			state.Cleanup(t)
+			cancel()
+			if err == nil {
+				t.Fatalf("args %v: expected error, got nil", args)
+			}
+		}
+	})
+
+	t.Run("logging_redacts_query_and_head_healthz_200", func(t *testing.T) {
+		t.Parallel()
+		var logBuf bytes.Buffer
+		env := xos.NewEnv(nil)
+		srv := &diagramServer{
+			ctx: context.Background(),
+			ms:  &xmain.State{Env: env, Log: cmdlog.New(env, &logBuf)},
+		}
+		h := srv.loggingMiddleware(srv.handler())
+
+		encoded, err := urlenc.Encode("secret_diagram_node -> other")
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/render/svg?script="+url.QueryEscape(encoded), nil)
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /render/svg status = %d, want 200", rec.Code)
+		}
+		if strings.Contains(logBuf.String(), encoded) || strings.Contains(logBuf.String(), "script=") {
+			t.Fatalf("access log leaked query string: %s", logBuf.String())
+		}
+		csp := rec.Header().Get("Content-Security-Policy")
+		if !strings.Contains(csp, "script-src 'none'") {
+			t.Fatalf("SVG response missing restrictive CSP, got %q", csp)
+		}
+
+		headRec := httptest.NewRecorder()
+		h.ServeHTTP(headRec, httptest.NewRequest(http.MethodHead, "/healthz", nil))
+		if headRec.Code != http.StatusOK {
+			t.Fatalf("HEAD /healthz status = %d, want 200", headRec.Code)
+		}
+		if headRec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("HEAD /healthz Cache-Control = %q, want no-store", headRec.Header().Get("Cache-Control"))
+		}
+	})
+
+	t.Run("default_animate_interval_does_not_break_non_animated_routes", func(t *testing.T) {
+		t.Parallel()
+		srv := &diagramServer{
+			ctx:             context.Background(),
+			animateInterval: go2.Pointer(int64(500)),
+		}
+		h := srv.handler()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/render/txt", strings.NewReader("a -> b")))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("POST /render/txt with server animate-interval default = %d, want 200: %s", rec.Code, rec.Body.String())
+		}
+
+		// Explicit ?animate-interval=500 on non-animated route still rejects with 400.
+		badRec := httptest.NewRecorder()
+		h.ServeHTTP(badRec, httptest.NewRequest(http.MethodPost, "/render/txt?animate-interval=500", strings.NewReader("a -> b")))
+		if badRec.Code != http.StatusBadRequest {
+			t.Fatalf("explicit animate-interval on /render/txt = %d, want 400", badRec.Code)
+		}
+	})
+
+	t.Run("query_parity_malformed_query_and_ascii_cap", func(t *testing.T) {
+		t.Parallel()
+		srv := &diagramServer{ctx: context.Background()}
+		h := srv.handler()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/render/svg?title=My+Title&description=My+Desc", strings.NewReader("a -> b")))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "My Title") || !strings.Contains(rec.Body.String(), "My Desc") {
+			t.Fatalf("expected title/description in SVG output")
+		}
+
+		badQ := httptest.NewRecorder()
+		h.ServeHTTP(badQ, httptest.NewRequest(http.MethodPost, "/render/svg?theme=%ZZ", strings.NewReader("a -> b")))
+		if badQ.Code != http.StatusBadRequest {
+			t.Fatalf("malformed query status = %d, want 400", badQ.Code)
+		}
+
+		hugeASCII := httptest.NewRecorder()
+		h.ServeHTTP(hugeASCII, httptest.NewRequest(http.MethodPost, "/render/txt", strings.NewReader("a: {width: 50000; height: 50000}")))
+		if hugeASCII.Code != http.StatusBadRequest {
+			t.Fatalf("oversized ASCII canvas status = %d, want 400: %s", hugeASCII.Code, hugeASCII.Body.String())
+		}
+
+		if got := classifyServeRenderError(fmt.Errorf("wrapped: %w", netpolicy.ErrBlockedAddress)); got != http.StatusBadRequest {
+			t.Fatalf("netpolicy.ErrBlockedAddress status = %d, want 400", got)
+		}
+		if got := classifyServeRenderError(errServeOutputTooLarge); got != http.StatusRequestEntityTooLarge {
+			t.Fatalf("errServeOutputTooLarge status = %d, want 413", got)
+		}
+	})
+
+	t.Run("output_buffer_cap_enforced", func(t *testing.T) {
+		t.Parallel()
+		srv := &diagramServer{
+			ctx:            context.Background(),
+			maxOutputBytes: 64,
+		}
+		h := srv.handler()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/render/svg", strings.NewReader("a -> b")))
+		if rec.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("capped output status = %d, want 413: %s", rec.Code, rec.Body.String())
+		}
+	})
 }

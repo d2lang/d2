@@ -6,12 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	stdlog "log"
 	"math"
 	"net"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/d2lang/util-go/cmdlog"
@@ -25,11 +28,47 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
+	"github.com/d2lang/d2/internal/imageasset"
+	"github.com/d2lang/d2/internal/netpolicy"
 	"github.com/d2lang/d2/internal/urlenc"
 	"github.com/d2lang/d2/lib/localfile"
 )
 
-const maxServeScriptBytes int64 = 16 << 20
+const (
+	maxServeScriptBytes    int64 = 16 << 20
+	maxServeOutputBytes    int   = 64 << 20
+	maxServeASCIICells     int   = 1 << 20
+	maxServeTimeoutSeconds int64 = 600
+	serveWriteTimeoutGrace       = 15 * time.Second
+)
+
+var errServeOutputTooLarge = errors.New("rendered output exceeds server size limit")
+
+type serveModeKey struct{}
+
+type serveModeState struct {
+	allowSystemFonts bool
+}
+
+func withServeMode(ctx context.Context, allowSystemFonts bool) context.Context {
+	return context.WithValue(ctx, serveModeKey{}, serveModeState{allowSystemFonts: allowSystemFonts})
+}
+
+func isServeMode(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	_, ok := ctx.Value(serveModeKey{}).(serveModeState)
+	return ok
+}
+
+func serveAllowSystemFonts(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	st, ok := ctx.Value(serveModeKey{}).(serveModeState)
+	return ok && st.allowSystemFonts
+}
 
 type serveOpts struct {
 	host            string
@@ -64,6 +103,23 @@ type diagramServer struct {
 	target          string
 	requestTimeout  time.Duration
 	allowLocalFiles bool
+	maxOutputBytes  int
+	semOnce         sync.Once
+	sem             chan struct{}
+}
+
+func (s *diagramServer) acquireSlot(ctx context.Context) (func(), error) {
+	s.semOnce.Do(func() {
+		if s.sem == nil {
+			s.sem = make(chan struct{}, max(2, runtime.GOMAXPROCS(0)))
+		}
+	})
+	select {
+	case s.sem <- struct{}{}:
+		return func() { <-s.sem }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 type serveRequest struct {
@@ -81,10 +137,14 @@ type serveRequest struct {
 }
 
 type memWriteCloser struct {
-	buf *bytes.Buffer
+	buf      *bytes.Buffer
+	maxBytes int
 }
 
 func (m *memWriteCloser) Write(p []byte) (int, error) {
+	if m.maxBytes > 0 && m.buf.Len()+len(p) > m.maxBytes {
+		return 0, errServeOutputTooLarge
+	}
 	return m.buf.Write(p)
 }
 
@@ -128,6 +188,10 @@ func serveCmd(ctx context.Context, ms *xmain.State, opts serveOpts) error {
 	}
 	ms.Log.Success.Printf("listening on http://%s", l.Addr())
 
+	timeout := opts.requestTimeout
+	if timeout <= 0 {
+		timeout = 2 * time.Minute
+	}
 	srv := &diagramServer{
 		ctx:             ctx,
 		ms:              ms,
@@ -142,19 +206,84 @@ func serveCmd(ctx context.Context, ms *xmain.State, opts serveOpts) error {
 		monoFontFamily:  opts.monoFontFamily,
 		asciiMode:       opts.asciiMode,
 		target:          opts.target,
-		requestTimeout:  opts.requestTimeout,
+		requestTimeout:  timeout,
 		allowLocalFiles: opts.allowLocalFiles,
+		maxOutputBytes:  maxServeOutputBytes,
 	}
 
-	logged := xhttp.Log(ms.Log, srv.handler())
-	s := xhttp.NewServer(ms.Log.Warn, logged)
+	s := newServeHTTPServer(ms.Log, srv.loggingMiddleware(srv.handler()), timeout)
 	return xhttp.Serve(ctx, 30*time.Second, s, l)
+}
+
+func newServeHTTPServer(logger *cmdlog.Logger, h http.Handler, requestTimeout time.Duration) *http.Server {
+	if requestTimeout <= 0 {
+		requestTimeout = 2 * time.Minute
+	}
+	var errWriter io.Writer = io.Discard
+	if logger != nil && logger.Warn != nil {
+		errWriter = logger.Warn.Writer()
+	}
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      requestTimeout + serveWriteTimeoutGrace,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+		ErrorLog:          stdlog.New(errWriter, "", 0),
+	}
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status  int
+	written bool
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	if !r.written {
+		r.status = code
+		r.written = true
+	}
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Write(p []byte) (int, error) {
+	if !r.written {
+		r.status = http.StatusOK
+		r.written = true
+	}
+	return r.ResponseWriter.Write(p)
+}
+
+func (s *diagramServer) loggingMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		defer func() {
+			if pv := recover(); pv != nil {
+				if !rec.written {
+					http.Error(rec, "internal server error", http.StatusInternalServerError)
+				}
+				if s.ms != nil && s.ms.Log != nil {
+					s.ms.Log.Error.Printf("panic serving %s %s: %v", r.Method, r.URL.Path, pv)
+				}
+				return
+			}
+			if s.ms != nil && s.ms.Log != nil && rec.written {
+				// Log Path only (not RawQuery) so ?script=... payloads are never dumped to logs.
+				s.ms.Log.Info.Printf("%s %s %d %s", r.Method, r.URL.Path, rec.status, time.Since(start).Round(time.Millisecond))
+			}
+		}()
+		next.ServeHTTP(rec, r)
+	})
 }
 
 func (s *diagramServer) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -162,6 +291,7 @@ func (s *diagramServer) handler() http.Handler {
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusOK)
 			return
 		}
 		_, _ = io.WriteString(w, "ok\n")
@@ -172,6 +302,9 @@ func (s *diagramServer) handler() http.Handler {
 
 func (s *diagramServer) handleRender(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if s.allowLocalFiles {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -207,6 +340,10 @@ func (s *diagramServer) handleRender(w http.ResponseWriter, r *http.Request) {
 
 	out, err := s.render(r.Context(), req)
 	if err != nil {
+		if s.ctx != nil && s.ctx.Err() != nil {
+			http.Error(w, "server shutting down", http.StatusServiceUnavailable)
+			return
+		}
 		if r.Context().Err() != nil {
 			return
 		}
@@ -216,6 +353,13 @@ func (s *diagramServer) handleRender(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", contentTypeForExtension(req.ext))
+	if req.ext == SVG {
+		if req.bundle {
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; script-src 'none'")
+		} else {
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data: https: http:; script-src 'none'")
+		}
+	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(out)
 }
@@ -259,7 +403,10 @@ func contentTypeForExtension(ext exportExtension) string {
 }
 
 func (s *diagramServer) parseRenderRequest(w http.ResponseWriter, r *http.Request, baseExt exportExtension) (serveRequest, error) {
-	query := r.URL.Query()
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return serveRequest{}, badRequestError("invalid query string: %v", err)
+	}
 	var script string
 	if query.Has("script") {
 		decoded, err := urlenc.Decode(query.Get("script"))
@@ -374,6 +521,28 @@ func (s *diagramServer) parseRenderRequest(w http.ResponseWriter, r *http.Reques
 		}
 		renderOpts.OmitVersion = &v
 	}
+	if query.Has("title") {
+		renderOpts.Title = query.Get("title")
+	}
+	if query.Has("description") {
+		renderOpts.Description = query.Get("description")
+	}
+	if query.Has("animate-progress") {
+		v, err := parseBoolQuery(query, "animate-progress")
+		if err != nil {
+			return serveRequest{}, err
+		}
+		renderOpts.AnimateProgress = &v
+	}
+	if query.Has("animate-progress-color") {
+		v := query.Get("animate-progress-color")
+		if v != "" {
+			if err := d2target.ValidateAnimateProgressColor(v); err != nil {
+				return serveRequest{}, badRequestError("invalid animate-progress-color parameter: %v", err)
+			}
+		}
+		renderOpts.AnimateProgressColor = v
+	}
 
 	bundle := s.bundle
 	if query.Has("bundle") {
@@ -400,6 +569,8 @@ func (s *diagramServer) parseRenderRequest(w http.ResponseWriter, r *http.Reques
 			return serveRequest{}, err
 		}
 		animateInterval = &v
+	} else if !ext.supportsAnimation() {
+		animateInterval = nil
 	}
 	if animateInterval != nil {
 		if err := validateAnimateInterval(*animateInterval, ext); err != nil {
@@ -460,7 +631,7 @@ func (s *diagramServer) render(reqCtx context.Context, req serveRequest) ([]byte
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	ctx = withNoLSP(withLocalFiles(ctx, s.localFiles))
+	ctx = withServeMode(withNoLSP(withLocalFiles(ctx, s.localFiles)), s.allowLocalFiles)
 
 	timeout := s.requestTimeout
 	if timeout <= 0 {
@@ -469,6 +640,16 @@ func (s *diagramServer) render(reqCtx context.Context, req serveRequest) ([]byte
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	release, err := s.acquireSlot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	maxOut := s.maxOutputBytes
+	if maxOut <= 0 {
+		maxOut = maxServeOutputBytes
+	}
 	var out bytes.Buffer
 	baseMS := s.ms
 	if baseMS == nil {
@@ -490,7 +671,7 @@ func (s *diagramServer) render(reqCtx context.Context, req serveRequest) ([]byte
 	reqMS := &xmain.State{
 		Name:   baseMS.Name,
 		Stdin:  strings.NewReader(req.script),
-		Stdout: &memWriteCloser{buf: &out},
+		Stdout: &memWriteCloser{buf: &out, maxBytes: maxOut},
 		Stderr: baseMS.Stderr,
 		Log:    logger,
 		Env:    env,
@@ -499,7 +680,7 @@ func (s *diagramServer) render(reqCtx context.Context, req serveRequest) ([]byte
 	}
 
 	renderOpts := req.renderOpts
-	_, _, err := compile(
+	_, _, err = compile(
 		ctx,
 		reqMS,
 		s.localFiles,
@@ -554,8 +735,15 @@ func classifyServeRenderError(err error) int {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return http.StatusGatewayTimeout
 	}
+	if errors.Is(err, errServeOutputTooLarge) {
+		return http.StatusRequestEntityTooLarge
+	}
 	var parseErr *d2parser.ParseError
-	if errors.As(err, &parseErr) || errors.Is(err, localfile.ErrDenied) {
+	if errors.As(err, &parseErr) || errors.Is(err, localfile.ErrDenied) || errors.Is(err, netpolicy.ErrBlockedAddress) {
+		return http.StatusBadRequest
+	}
+	var limitErr *imageasset.LimitError
+	if errors.As(err, &limitErr) {
 		return http.StatusBadRequest
 	}
 	var usageErr xmain.UsageError
@@ -568,7 +756,11 @@ func classifyServeRenderError(err error) int {
 		"render target",
 		"multiboard output cannot be written to stdout",
 		"not a supported",
+		"is not supported by",
 		"animate-interval",
+		"text canvas exceeds limit",
+		"produces invalid SVG dimensions",
+		"outside the supported range",
 	} {
 		if strings.Contains(msg, clientHint) {
 			return http.StatusBadRequest

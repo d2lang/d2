@@ -91,6 +91,26 @@ func TestHighlightRunsOverTheLabel(t *testing.T) {
 	}
 }
 
+func TestHighlightAndUnderlineTrackPackageTopTabLabel(t *testing.T) {
+	for _, shapeKind := range []string{AnnotationHighlight, AnnotationUnderline} {
+		pkg := annotatedShape("pkg", 100, 100, 200, 200, &Annotation{Shape: shapeKind})
+		pkg.Type = ShapePackage
+		pkg.Label, pkg.LabelWidth, pkg.LabelHeight = "Core", 40, 20
+		pkg.LabelPosition = label.InsideTopCenter.String()
+
+		d := &Diagram{Shapes: []Shape{pkg}}
+		m := markOf(t, d, "pkg")
+		if len(m.Strokes) == 0 {
+			t.Fatalf("%s: expected strokes", shapeKind)
+		}
+		_, y1, _, y2 := m.Bounds()
+		tabBottom := 100.0 + 200.0*0.2 // 140
+		if y1 >= tabBottom || y2 > tabBottom+8 {
+			t.Fatalf("%s on package top-tab label drew at y=[%v, %v], expected inside top tab (y < %v)", shapeKind, y1, y2, tabBottom)
+		}
+	}
+}
+
 func TestArrowRunsFromItsNoteToItsTarget(t *testing.T) {
 	a := &Annotation{Shape: AnnotationArrow, Label: "look", LabelWidth: 40, LabelHeight: 20}
 	d := &Diagram{Shapes: []Shape{annotatedShape("a", 100, 100, 100, 60, a)}}

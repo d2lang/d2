@@ -400,3 +400,43 @@ a -> b
 		t.Fatal("expected <radialGradient> definition for legend shape fill")
 	}
 }
+
+func TestFillPatternNoneRootWithCustomPatternProducesValidXML(t *testing.T) {
+	t.Parallel()
+
+	script := `
+style.fill-pattern: none
+a: {
+  style.fill: "#111111"
+  style.fill-pattern: dots
+  style.fill-pattern.color: white
+}
+`
+	ruler, err := textmeasure.NewRuler()
+	assert.Success(t, err)
+	diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), script, &d2lib.CompileOptions{
+		Ruler: ruler,
+		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
+			return d2dagrelayout.DefaultLayout, nil
+		},
+	})
+	assert.Success(t, err)
+
+	for _, tc := range []struct {
+		name string
+		opts *d2svg.RenderOpts
+	}{
+		{"animated master frame", &d2svg.RenderOpts{MasterID: "anim-master"}},
+		{"default static", &d2svg.RenderOpts{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := d2svg.Render(diagram, tc.opts)
+			assert.Success(t, err)
+			var parsed any
+			assert.Success(t, xml.Unmarshal(out, &parsed))
+			if strings.Contains(string(out), "none-overlay") {
+				t.Fatalf("unexpected .none-overlay rule in SVG output")
+			}
+		})
+	}
+}

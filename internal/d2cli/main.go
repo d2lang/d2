@@ -318,14 +318,16 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		ctx = log.Leveled(ctx, slog.LevelDebug)
 		ms.Env.Setenv("DEBUG", "1")
 	}
-	if *imgCacheFlag {
+	isServe := len(args) > 0 && args[0] == "serve"
+	imgCacheExplicit := ms.Opts.Flags.Changed("img-cache") || ms.Env.Getenv("IMG_CACHE") != ""
+	if isServe && !imgCacheExplicit {
+		ms.Env.Setenv("IMG_CACHE", "0")
+	} else if *imgCacheFlag {
 		ms.Env.Setenv("IMG_CACHE", "1")
 	}
 	if *browserFlag != "" {
 		ms.Env.Setenv("BROWSER", *browserFlag)
 	}
-
-	isServe := len(args) > 0 && args[0] == "serve"
 
 	var inputPath string
 	var outputPath string
@@ -520,8 +522,15 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		if _, _, err := parseTarget(*targetFlag); err != nil {
 			return err
 		}
-		var requestTimeout time.Duration
+		asciiMode := strings.ToLower(*asciiModeFlag)
+		if asciiMode != "standard" && asciiMode != "extended" {
+			return xmain.UsageErrorf("invalid --ascii-mode %q: expected \"standard\" or \"extended\"", *asciiModeFlag)
+		}
+		requestTimeout := 2 * time.Minute
 		if timeoutFlag != nil {
+			if *timeoutFlag <= 0 || *timeoutFlag > maxServeTimeoutSeconds {
+				return xmain.UsageErrorf("--timeout must be between 1 and %d seconds for serve", maxServeTimeoutSeconds)
+			}
 			requestTimeout = time.Duration(*timeoutFlag) * time.Second
 		}
 		allowLocalFiles := false
@@ -539,7 +548,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 			forceAppendix:   forceAppendixFlag,
 			fontFamily:      fontFamily,
 			monoFontFamily:  monoFontFamily,
-			asciiMode:       *asciiModeFlag,
+			asciiMode:       asciiMode,
 			target:          *targetFlag,
 			requestTimeout:  requestTimeout,
 			allowLocalFiles: allowLocalFiles,
@@ -897,8 +906,10 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 		return preview, true, nil
 	case PPTX:
 		var username string
-		if user, err := user.Current(); err == nil {
-			username = user.Username
+		if !isServeMode(ctx) {
+			if user, err := user.Current(); err == nil {
+				username = user.Username
+			}
 		}
 		description := "Presentation generated with D2 - https://d2lang.com"
 		rootName := getFileName(outputPath)
@@ -1264,6 +1275,9 @@ func _renderWithPNGEncoder(ctx context.Context, ms *xmain.State, opts d2svg.Rend
 			Scale:   opts.Scale,
 			Charset: charsetType,
 		}
+		if isServeMode(ctx) {
+			renderOpts.MaxCells = maxServeASCIICells
+		}
 		ascii, err := d2ascii.Render(ctx, diagram, renderOpts)
 		if err != nil {
 			return ascii, false, err
@@ -1283,18 +1297,22 @@ func _renderWithPNGEncoder(ctx context.Context, ms *xmain.State, opts d2svg.Rend
 		scale = go2.Pointer(1.)
 	}
 	renderOpts := &d2svg.RenderOpts{
-		Pad:                opts.Pad,
-		Sketch:             opts.Sketch,
-		Center:             opts.Center,
-		MasterID:           opts.MasterID,
-		ThemeID:            opts.ThemeID,
-		DarkThemeID:        opts.DarkThemeID,
-		ThemeOverrides:     opts.ThemeOverrides,
-		DarkThemeOverrides: opts.DarkThemeOverrides,
-		NoXMLTag:           opts.NoXMLTag,
-		Salt:               opts.Salt,
-		Scale:              scale,
-		OmitVersion:        opts.OmitVersion,
+		AnimateProgress:      opts.AnimateProgress,
+		AnimateProgressColor: opts.AnimateProgressColor,
+		Pad:                  opts.Pad,
+		Sketch:               opts.Sketch,
+		Center:               opts.Center,
+		MasterID:             opts.MasterID,
+		ThemeID:              opts.ThemeID,
+		DarkThemeID:          opts.DarkThemeID,
+		ThemeOverrides:       opts.ThemeOverrides,
+		DarkThemeOverrides:   opts.DarkThemeOverrides,
+		NoXMLTag:             opts.NoXMLTag,
+		Salt:                 opts.Salt,
+		Scale:                scale,
+		OmitVersion:          opts.OmitVersion,
+		Title:                opts.Title,
+		Description:          opts.Description,
 	}
 	if toPNG {
 		returnSVG := wantPreview || opts.MasterID != ""

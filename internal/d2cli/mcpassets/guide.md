@@ -104,7 +104,7 @@ Inside a container, `_` is the parent.
 
 ## Styles
 
-Style keys go under `style`. Colors can be CSS names or hex codes, and `fill` and `stroke` also accept gradients. Hex codes such as `#ff0000` work with or without quotes.
+Style keys go under `style`. Colors can be CSS names or hex codes, and `fill` and `stroke` also accept gradients. Hex codes such as `#ff0000` work with or without quotes. For `dots` and `lines` fill patterns, set `style.fill-pattern.color` (or `style.fill-pattern: dots { color: white }`) to customize the pattern color.
 
 ```d2
 api: "API" {

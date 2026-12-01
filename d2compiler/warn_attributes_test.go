@@ -24,6 +24,7 @@ func TestConnectionAndColumnWarnings(t *testing.T) {
 		{"marked source and target", "a <-> b: {source-arrowhead.shape: diamond; target-arrowhead.style.filled: true}", nil},
 		{"bare ends with labels and resets", "a -- b: {source-arrowhead: start; target-arrowhead: end {shape: none; style.filled: true}; source-arrowhead.style.filled: f}", nil},
 		{"edge body properties", "a -> b: {width: 6; shape: diamond; style: {shadow: true; multiple: true; fill-pattern: dots}}", []string{prop, prop, prop, prop, prop}},
+		{"edge fill-pattern color", "a -> b: {style.fill-pattern.color: red}", []string{prop}},
 		{"supported properties", "a -> b: message {style.stroke-width: 6; style.fill: red; icon.shape: diamond; target-arrowhead.shape: diamond}", nil},
 		{"neutral properties", "a -> b: {width: 0; shape: none; style: {shadow: false; multiple: 0; fill-pattern: none}}", nil},
 		{"shared class", "classes.cfg: {width: 6; style.shadow: true; source-arrowhead.shape: diamond}\na -> b: {class: cfg}", nil},

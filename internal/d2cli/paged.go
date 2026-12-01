@@ -82,7 +82,7 @@ func newPagedRenderer(ctx context.Context, inputPath string, cacheImages bool, d
 	if err != nil {
 		return nil, err
 	}
-	fonts, err := newFontFallbackOptions(boardCount)
+	fonts, err := newFontFallbackOptionsForContext(ctx, boardCount)
 	if err != nil {
 		return nil, err
 	}

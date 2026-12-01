@@ -50,3 +50,30 @@ func TestTweenCaptionExcursions(t *testing.T) {
 		})
 	}
 }
+
+func TestTweenCaptionPackageTopTab(t *testing.T) {
+	center, left := label.InsideTopCenter.String(), label.InsideTopLeft.String()
+	newPkg := func(anchor string) d2target.Shape {
+		return d2target.Shape{
+			ID: "pkg", Type: d2target.ShapePackage,
+			Pos: d2target.Point{X: 0, Y: 0}, Width: 200, Height: 200, Opacity: 1,
+			Text: d2target.Text{Label: "Core", LabelWidth: 40, LabelHeight: 20}, LabelPosition: anchor,
+		}
+	}
+
+	pkg := newPkg(center)
+	box := tweenCaptionBox(&pkg, label.InsideTopCenter)
+	// Top tab is 100x40 at (0,0), so a 40x20 centered label sits inside y < 40.
+	if box.Min.Y >= 40 || box.Max.Y > 40 {
+		t.Fatalf("tweenCaptionBox(package top-tab) = %v, want inside top tab y < 40", box)
+	}
+
+	start, end := newPkg(center), newPkg(center)
+	board := &d2target.Diagram{Shapes: []d2target.Shape{newPkg(left)}}
+	frames := []tweenCaptionFrame{{board: board, shapes: gridEdgeShapeMap(board.Shapes)}}
+	budget := 100
+	removeCaptionExcursions([]*d2target.Shape{&start, &board.Shapes[0], &end}, frames, &budget)
+	if board.Shapes[0].LabelPosition != center {
+		t.Fatalf("package top-tab excursion was not restored: got %s, want %s", board.Shapes[0].LabelPosition, center)
+	}
+}

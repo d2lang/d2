@@ -133,6 +133,10 @@ func TestPackageCodeLabelPNGKeepsNotchClear(t *testing.T) {
 				t.Fatalf("code background origin = (%v, %v), want (%v, %v)",
 					bgRect.Box.X, bgRect.Box.Y, float64(s.Pos.X), float64(s.Pos.Y)+topHeight)
 			}
+			wantBodyHeight := float64(s.Height) - topHeight
+			if bgRect.Box.Height != wantBodyHeight {
+				t.Fatalf("code background height = %v, want package body height %v", bgRect.Box.Height, wantBodyHeight)
+			}
 
 			frame, err := d2raster.Render(ctx, doc, d2raster.FrameOptions{
 				Scale: 1, Background: color.White,

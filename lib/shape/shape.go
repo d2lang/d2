@@ -80,21 +80,24 @@ func GetPathCommands(s Shape) [][]geo.PathCommand {
 	return provider.GetPathCommands()
 }
 
-// LabelBoxProvider can be implemented by shapes whose inside label placement box
-// depends on the label position and dimensions (for example, package shapes
-// placing top labels inside their top tab when they fit).
+// InsideLabelBoxProvider can be implemented by shapes whose inside label
+// placement box depends on the label position and dimensions (for example,
+// package shapes placing top labels inside their top tab when they fit).
 // It is separate from Shape so adding label-box access does not break external
 // implementations of Shape.
-type LabelBoxProvider interface {
-	GetLabelBox(position label.Position, padding, width, height float64) *geo.Box
+type InsideLabelBoxProvider interface {
+	GetInsideLabelBox(position label.Position, padding, width, height float64) *geo.Box
 }
 
 // GetInsideLabelBox returns the box used to place an inside label of size
-// (width x height) with the given padding at position.
+// (width x height) with the given padding at position. For non-inside
+// positions, it falls back to s.GetInnerBox().
 func GetInsideLabelBox(s Shape, position label.Position, padding, width, height float64) *geo.Box {
-	if provider, ok := s.(LabelBoxProvider); ok {
-		if box := provider.GetLabelBox(position, padding, width, height); box != nil {
-			return box
+	if !position.IsOutside() && !position.IsBorder() {
+		if provider, ok := s.(InsideLabelBoxProvider); ok {
+			if box := provider.GetInsideLabelBox(position, padding, width, height); box != nil {
+				return box
+			}
 		}
 	}
 	return s.GetInnerBox()
@@ -183,8 +186,8 @@ func (s *shape) GetInnerBox() *geo.Box {
 	return s.Box
 }
 
-func (s *shape) GetLabelBox(position label.Position, padding, width, height float64) *geo.Box {
-	if s.kind.labelBox != nil {
+func (s *shape) GetInsideLabelBox(position label.Position, padding, width, height float64) *geo.Box {
+	if !position.IsOutside() && !position.IsBorder() && s.kind.labelBox != nil {
 		return s.kind.labelBox(s, position, padding, width, height)
 	}
 	return s.GetInnerBox()

@@ -2,6 +2,7 @@ package d2compiler
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2format"
@@ -76,11 +77,17 @@ func styleAssignment(k *d2ast.Key, path *d2ast.KeyPath, inStyle bool) string {
 		return ""
 	}
 	last := len(path.Path) - 1
-	if _, ok := d2ast.StyleKeywords[d2ast.Keyword(path.Path[last].Unbox())]; !ok {
-		return ""
-	}
-	if !(last == 0 && inStyle) && !(last > 0 && d2ast.Keyword(path.Path[last-1].Unbox()) == "style") {
-		return ""
+	isFillPatternColor := last > 0 &&
+		path.Path[last].Unbox().IsUnquoted() && strings.EqualFold(path.Path[last].Unbox().ScalarString(), "color") &&
+		d2ast.Keyword(path.Path[last-1].Unbox()) == "fill-pattern" &&
+		((last == 1 && inStyle) || (last > 1 && d2ast.Keyword(path.Path[last-2].Unbox()) == "style"))
+	if !isFillPatternColor {
+		if _, ok := d2ast.StyleKeywords[d2ast.Keyword(path.Path[last].Unbox())]; !ok {
+			return ""
+		}
+		if !(last == 0 && inStyle) && !(last > 0 && d2ast.Keyword(path.Path[last-1].Unbox()) == "style") {
+			return ""
+		}
 	}
 	if k.Value.ScalarBox().Unbox() == nil {
 		return ""

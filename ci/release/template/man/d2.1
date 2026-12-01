@@ -472,16 +472,51 @@ When a call reaches its deadline, the server asks the renderer to stop.
 If the renderer finishes successfully, the server returns the completed diagram.
 .It Ar serve
 Runs an HTTP server responding to
+.Pa /healthz
+and
 .Pa /render/*
 requests (for example
 .Pa /render/svg ,
 .Pa /render/png ,
-.Pa /render/txt ) .
-Local-file reads remain disabled by default unless
+.Pa /render/txt ,
+.Pa /render/ascii ,
+.Pa /render/gif ,
+.Pa /render/pdf ,
+and
+.Pa /render/pptx ) .
+Send raw D2 source in a
+.Cm POST
+request body, or pass URL-encoded compressed D2 source via
+.Cm GET
+with
+.Ar ?script=<urlenc> .
+Render options can be overridden per request via query parameters (such as
+.Ar layout ,
+.Ar theme ,
+.Ar dark-theme ,
+.Ar sketch ,
+.Ar pad ,
+.Ar center ,
+.Ar scale ,
+.Ar target ,
+.Ar bundle ,
+.Ar force-appendix ,
+.Ar animate-interval ,
+.Ar animate-duration ,
+.Ar animate-progress ,
+.Ar animate-progress-color ,
+.Ar title ,
+.Ar description ,
+.Ar ascii ,
+and
+.Ar ascii-mode ) .
+Local-file reads and host system-font fallback remain disabled by default unless
 .Fl -allow-local-files
 or
 .Ev D2_ALLOW_LOCAL_FILES
-is explicitly enabled.
+is explicitly enabled, and
+.Fl -timeout
+controls the per-request render deadline (1 to 600 seconds, default 120).
 .El
 .Sh ENVIRONMENT VARIABLES
 Many flags can also be set with environment variables.

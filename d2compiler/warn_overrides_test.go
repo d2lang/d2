@@ -108,3 +108,18 @@ func TestOverwrittenStyleEdgeMapLocation(t *testing.T) {
 		t.Fatalf("want overwritten-style at byte %d, got %+v", wantStart, warnings[0])
 	}
 }
+
+func TestOverwrittenFillPatternColorWarning(t *testing.T) {
+	const src = "a.style.fill-pattern.color: red\na.style.fill-pattern.color: blue\n"
+	var warnings []d2ast.Error
+	ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) { warnings = append(warnings, w) })
+	_, _, err := d2compiler.Compile("in.d2", strings.NewReader(src), &d2compiler.CompileOptions{
+		Context: ctx, CheckSourceWarnings: true, WarnOverwrittenStyle: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warnings) != 1 || warnings[0].Code != "overwritten-style" {
+		t.Fatalf("want 1 overwritten-style warning, got %v", warnings)
+	}
+}

@@ -228,6 +228,17 @@ func TestPackageCodeLabelDoesNotCoverTabNotch(t *testing.T) {
   height: 250
 }`,
 		},
+		{
+			name: "short go code label with outside-top-left stays in package body",
+			script: `x: |go
+  hi
+| {
+  shape: package
+  label.near: outside-top-left
+  width: 250
+  height: 250
+}`,
+		},
 	}
 
 	for _, tc := range tests {
@@ -294,6 +305,10 @@ func TestPackageCodeLabelDoesNotCoverTabNotch(t *testing.T) {
 				}
 				if rectTop < notchBottom {
 					t.Fatalf("%s code background top y=%v is above package body y=%v", sub.Class, rectTop, notchBottom)
+				}
+				pkgBottom := float64(s.Pos.Y + s.Height)
+				if rectBottom > pkgBottom {
+					t.Fatalf("%s code background bottom y=%v overflows package bottom y=%v", sub.Class, rectBottom, pkgBottom)
 				}
 			}
 			if foundCodeGroups != 2 {

@@ -337,6 +337,8 @@ func TestShapeOptionHover(t *testing.T) {
 		{"block_primary_key", "t: {shape: sql_table {pri¦mary-key: [a; b]}; a: uuid; b: uuid}", "**shape.primary-key** (shape option)", "at least two column names"},
 		{"sequence_numbered", "shape: sequence-diagram {num¦bered: true}", "**shape.numbered** (shape option)", "sequence-diagram"},
 		{"shape_doc_mentions_options", "x.sh¦ape: image {src: ./a.png}", "**shape** (attribute)", "shape.primary-key"},
+		{"fill_pattern_color_dotted", "x.style.fill-pattern.co¦lor: white", "**fill-pattern.color** (style)", "dots"},
+		{"fill_pattern_color_block", "x: {style: {fill-pattern: dots {co¦lor: white}}}", "**fill-pattern.color** (style)", "dots"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newTestClient(t)

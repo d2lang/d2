@@ -77,6 +77,24 @@ func TestGraphJSONPreservesArrowheadLabelEndpoints(t *testing.T) {
 	}
 }
 
+func TestGraphJSONPreservesLabelKeepInBody(t *testing.T) {
+	graph := layoutgraph.NewGraph()
+	n := graph.AddNode(layoutgraph.NewNode(1, 200, 200))
+	n.Label = &layoutgraph.Label{Text: "code", Position: label.InsideTopCenter, Width: 40, Height: 20, KeepInBody: true}
+
+	data, err := Marshal(t.Context(), graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roundTrip layoutgraph.Graph
+	if err := Unmarshal(t.Context(), data, &roundTrip); err != nil {
+		t.Fatal(err)
+	}
+	if roundTrip.Nodes[0].Label == nil || !roundTrip.Nodes[0].Label.KeepInBody {
+		t.Fatalf("round-tripped label KeepInBody = false, want true")
+	}
+}
+
 func TestGraphJSONOmitsLongDistanceNeighborRequirements(t *testing.T) {
 	graph := layoutgraph.NewGraph()
 	from := graph.AddNode(layoutgraph.NewNode(1, 10, 10))

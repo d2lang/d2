@@ -1056,3 +1056,72 @@ func TestImageAndSQLTableShapeOptionCompletions(t *testing.T) {
 		}
 	}
 }
+
+func TestFillPatternColorCompletions(t *testing.T) {
+	wantSubfield := []CompletionItem{{Label: "color", Kind: StyleCompletion, Detail: "fill pattern foreground color (dots, lines)", InsertText: "color: "}}
+	wantColor := getValueCompletions("fill")
+	wantPattern := getFillPatternCompletions()
+
+	tests := []struct {
+		name   string
+		text   string
+		line   int
+		column int
+		want   []CompletionItem
+	}{
+		{
+			name:   "value after colon",
+			text:   "x.style.fill-pattern: ",
+			line:   0,
+			column: len("x.style.fill-pattern: "),
+			want:   wantPattern,
+		},
+		{
+			name:   "subfield inside block",
+			text:   "x: {\n  style: {\n    fill-pattern: dots {\n      \n    }\n  }\n}",
+			line:   3,
+			column: 6,
+			want:   wantSubfield,
+		},
+		{
+			name:   "subfield after dotted fill-pattern",
+			text:   "x.style.fill-pattern.",
+			line:   0,
+			column: len("x.style.fill-pattern."),
+			want:   wantSubfield,
+		},
+		{
+			name:   "subfield after fill-pattern dot in style map",
+			text:   "x: {\n  style: {\n    fill-pattern.\n  }\n}",
+			line:   2,
+			column: len("    fill-pattern."),
+			want:   wantSubfield,
+		},
+		{
+			name:   "color value dotted",
+			text:   "x.style.fill-pattern.color: ",
+			line:   0,
+			column: len("x.style.fill-pattern.color: "),
+			want:   wantColor,
+		},
+		{
+			name:   "color value inside block",
+			text:   "x.style.fill-pattern: dots {\n  color: \n}",
+			line:   1,
+			column: len("  color: "),
+			want:   wantColor,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := GetCompletionItems(tt.text, tt.line, tt.column)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !equalCompletionSets(got, tt.want) {
+				t.Fatalf("got %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}

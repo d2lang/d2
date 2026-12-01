@@ -562,10 +562,11 @@ func serializeLabel(l *layoutgraph.Label) *SerializedLabel {
 		return nil
 	}
 	return &SerializedLabel{
-		Text:     l.Text,
-		Position: l.Position.String(),
-		Width:    l.Width,
-		Height:   l.Height,
+		Text:       l.Text,
+		Position:   l.Position.String(),
+		Width:      l.Width,
+		Height:     l.Height,
+		KeepInBody: l.KeepInBody,
 	}
 }
 
@@ -586,10 +587,11 @@ func deserializeLabel(l *SerializedLabel, guard *limits.WorkGuard) (*layoutgraph
 		return nil, err
 	}
 	return &layoutgraph.Label{
-		Text:     l.Text,
-		Position: label.FromString(l.Position),
-		Width:    l.Width,
-		Height:   l.Height,
+		Text:       l.Text,
+		Position:   label.FromString(l.Position),
+		Width:      l.Width,
+		Height:     l.Height,
+		KeepInBody: l.KeepInBody,
 	}, nil
 }
 

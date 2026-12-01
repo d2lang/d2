@@ -29,6 +29,9 @@ func (s *Server) keywordHover(root *d2ast.Map, pos lspPosition) *hover {
 		if option, doc, ok := shapeOptionHoverDoc(path, keyPath, word); ok {
 			return s.makeHover("shape."+option, doc.group, doc.text, word.GetRange())
 		}
+		if fillPatternColorHover(path, keyPath, word) {
+			return s.makeHover("fill-pattern.color", "style", "Foreground color for `dots` and `lines` fill patterns. Use a CSS color name, a quoted hex code, a theme token, or a gradient.", word.GetRange())
+		}
 		return nil
 	}
 	doc, ok := keywordDocs[keyword]
@@ -105,6 +108,47 @@ func shapeOptionHoverDoc(path []d2ast.Node, keyPath *d2ast.KeyPath, word d2ast.S
 		}
 	}
 	return option, doc, true
+}
+
+func fillPatternColorHover(path []d2ast.Node, keyPath *d2ast.KeyPath, word d2ast.String) bool {
+	if !word.IsUnquoted() || !strings.EqualFold(word.ScalarString(), "color") {
+		return false
+	}
+	var segments []d2ast.String
+	for _, n := range path {
+		key, ok := n.(*d2ast.Key)
+		if !ok {
+			continue
+		}
+		part := key.Key
+		if len(key.Edges) > 0 {
+			part = key.EdgeKey
+		}
+		if part == nil {
+			return false
+		}
+		if part == keyPath {
+			found := false
+			for _, seg := range part.Path {
+				s := seg.Unbox()
+				if s == word {
+					found = true
+					break
+				}
+				segments = append(segments, s)
+			}
+			if !found {
+				return false
+			}
+			break
+		}
+		for _, seg := range part.Path {
+			segments = append(segments, seg.Unbox())
+		}
+	}
+	return len(segments) >= 2 &&
+		d2ast.Keyword(segments[len(segments)-1]) == "fill-pattern" &&
+		d2ast.Keyword(segments[len(segments)-2]) == "style"
 }
 
 func (s *Server) makeHover(name, group, text string, r d2ast.Range) *hover {

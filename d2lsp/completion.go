@@ -79,6 +79,10 @@ func getCompletionItems(text string, line, column int, utf16Pos bool) ([]Complet
 		return getBooleanCompletions(), nil
 	case "fill-pattern", "fill-pattern:", "style.fill-pattern:":
 		return getFillPatternCompletions(), nil
+	case "fill-pattern.":
+		return []CompletionItem{{Label: "color", Kind: StyleCompletion, Detail: "fill pattern foreground color (dots, lines)", InsertText: "color: "}}, nil
+	case "fill-pattern.color:", "style.fill-pattern.color:":
+		return getValueCompletions("fill"), nil
 	case "text-transform", "text-transform:", "style.text-transform:":
 		return getTextTransformCompletions(), nil
 	case "opacity", "stroke-width", "stroke-dash", "border-radius", "font-size",
@@ -295,6 +299,8 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 					// x.annotation: note {shape: } completes the annotation's
 					// marks, not the shapes of x.
 					holder, inHolder = "annotation", true
+				} else if strings.EqualFold(lastPart, "fill-pattern") {
+					holder, inHolder = "fill-pattern", true
 				}
 				if inHolder {
 					// If we got a direct key completion from inside a holder's map,
@@ -307,6 +313,9 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 			}
 			if edgeField == "connection.icon" || edgeField == "connection.icon.style" {
 				return edgeField + "."
+			}
+			if strings.EqualFold(lastPart, "fill-pattern") || strings.EqualFold(firstPart, "fill-pattern") {
+				return "fill-pattern."
 			}
 			return firstPart
 		}
@@ -361,6 +370,9 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 				if parent := key.Path[len(key.Path)-2].Unbox(); parent.IsUnquoted() && strings.EqualFold(parent.ScalarString(), "annotation") {
 					return "annotation." + lastPart + ":"
 				}
+				if parent := key.Path[len(key.Path)-2].Unbox(); parent.IsUnquoted() && strings.EqualFold(parent.ScalarString(), "fill-pattern") {
+					return "fill-pattern." + strings.ToLower(lastPart) + ":"
+				}
 
 				_, isHolder := d2ast.ReservedKeywordHolders[lastPart]
 				if !isHolder {
@@ -384,6 +396,9 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 				if caption := s.captionContext(key); caption != "" {
 					return caption
 				}
+			}
+			if strings.EqualFold(firstPart, "fill-pattern") {
+				return "fill-pattern."
 			}
 			return firstPart
 		}

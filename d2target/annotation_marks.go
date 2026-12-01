@@ -26,10 +26,7 @@ func shapeLabelBox(s *Shape) (*geo.Box, bool) {
 		position = label.InsideMiddleCenter
 	}
 	geometry := s.Geometry()
-	labelBox := geometry.GetInnerBox()
-	if position.IsOutside() || position.IsBorder() {
-		labelBox = s.OuterLabelBox(geometry.GetBox())
-	}
+	labelBox := s.LabelBox(position, geometry)
 	tl := s.LabelTopLeft(position, labelBox)
 	x, y := tl.X, tl.Y
 	if offset := s.MotionOffset; offset != nil {

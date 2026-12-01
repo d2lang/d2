@@ -1144,12 +1144,13 @@ func (s *Shape) LabelTopLeft(position label.Position, box *geo.Box) *geo.Point {
 }
 
 // CodeBlockBounds places code inside a v2 page note. Other code backgrounds
-// use the dimensions of their enclosing shape.
+// fill their enclosing shape's inner box (matching GetBox for code/rectangle
+// shapes and staying within the body below a package shape's top tab).
 func (s *Shape) CodeBlockBounds() *geo.Box {
 	outline := s.Geometry()
 	position := label.FromString(s.LabelPosition)
 	if s.SequenceRole != "note" || position == label.Unset {
-		return outline.GetBox()
+		return outline.GetInnerBox()
 	}
 	topLeft := s.LabelTopLeft(position, s.LabelBox(position, outline))
 	return geo.NewBox(topLeft, float64(s.LabelWidth), float64(s.LabelHeight))
