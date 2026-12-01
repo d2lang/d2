@@ -7,6 +7,8 @@
 
 #### Bugfixes ⛑️
 
+- Fixed stroke and label colors that could come from the earlier of two unfiltered connection globs when the connection was declared after both. [#2485](https://github.com/d2lang/d2/issues/2485)
+
 #### Breaking Changes
 
 - **Go public API cleanup ahead of D2 1.0.** Internal CLI, tooling, WASM, layout-plumbing, renderer-plumbing (`d2scene`, `d2scenebuild`, `d2sketch`, `d2svgimport`, `d2image`, `d2latex`, `d2svg/appendix`, `d2ascii/*`), and utility packages (`lib/log`, `lib/svg`, `lib/syncmap`, and 18 other `lib/*` helpers) were moved under `internal/`, and unused `lib/time` was deleted, reducing the public Go surface from 72 to 28 library packages. [#3181](https://github.com/d2lang/d2/pull/3181) · [#3183](https://github.com/d2lang/d2/pull/3183)
