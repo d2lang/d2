@@ -4,8 +4,8 @@ import (
 	"cmp"
 	"math"
 
-	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/internal/xsort"
+	"github.com/d2lang/d2/lib/geo"
 )
 
 // Replace the section inside an obstacle by the shorter walk around its
