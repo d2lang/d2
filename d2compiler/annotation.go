@@ -79,7 +79,8 @@ func (c *compiler) compileAnnotation(attrs *d2graph.Attributes, f *d2ir.Field) {
 				continue
 			}
 			value := strings.ToLower(scalar.ScalarString())
-			set := &d2graph.Scalar{Value: value, MapKey: child.LastPrimaryKey()}
+			set := &d2graph.Scalar{Value: value, MapKey: child.PrimarySourceKey()}
+			c.markImplicitScalar(set, c.isImplicitPrimary(child))
 			if keyword == "shape" {
 				if _, ok := d2ast.AnnotationShapes[value]; !ok {
 					hint := ""
@@ -109,6 +110,11 @@ func (c *compiler) compileAnnotation(attrs *d2graph.Attributes, f *d2ir.Field) {
 			for _, style := range child.Map().Fields {
 				name := d2ast.Keyword(style.Name)
 				if name != "stroke" && name != "font-color" {
+					if style.Implicit() {
+						if _, ok := d2ast.StyleKeywords[name]; ok {
+							continue
+						}
+					}
 					c.errorf(style.LastRef().AST(), `an annotation can only style its "stroke", the color of the pen, and its "font-color", the color of the text alone`)
 					continue
 				}
@@ -145,6 +151,10 @@ func (c *compiler) compileAnnotation(attrs *d2graph.Attributes, f *d2ir.Field) {
 	}
 }
 
+func annotationIsEmpty(a *d2graph.Annotation) bool {
+	return a.Label.Value == "" && a.Shape == nil && a.Position == nil && a.Stroke == nil && a.FontColor == nil
+}
+
 // validateAnnotations checks each mark against what it is drawn over. The
 // same field is compiled for shapes, connections and the board, so the rules
 // that differ between them are applied once the board is whole.
@@ -158,7 +168,14 @@ func (c *compiler) validateAnnotations(g *d2graph.Graph) {
 			continue
 		}
 		if annotation.Shape != nil && annotation.Shape.Value == "trace" {
-			c.errorf(annotation.Shape.MapKey, `annotation shape "trace" follows a connection; on a shape use circle, box, underline, brace, cross, highlight, arrow or lasso`)
+			if c.isImplicitScalar(annotation.Shape) {
+				annotation.Shape = nil
+				if annotationIsEmpty(annotation) {
+					obj.Annotation = nil
+				}
+			} else {
+				c.errorf(annotation.Shape.MapKey, `annotation shape "trace" follows a connection; on a shape use circle, box, underline, brace, cross, highlight, arrow or lasso`)
+			}
 		}
 	}
 	for _, edge := range g.Edges {
@@ -176,7 +193,15 @@ func (c *compiler) validateAnnotations(g *d2graph.Graph) {
 				c.validateEdgeHighlight(edge)
 			}
 		default:
-			c.errorf(annotation.Shape.MapKey, `annotation shape %q marks a shape; on a connection use trace, cross, highlight or arrow`, annotation.Shape.Value)
+			if c.isImplicitScalar(annotation.Shape) {
+				annotation.Shape = nil
+				annotation.Group = ""
+				if annotationIsEmpty(annotation) {
+					edge.Annotation = nil
+				}
+			} else {
+				c.errorf(annotation.Shape.MapKey, `annotation shape %q marks a shape; on a connection use trace, cross, highlight or arrow`, annotation.Shape.Value)
+			}
 		}
 	}
 
@@ -185,10 +210,23 @@ func (c *compiler) validateAnnotations(g *d2graph.Graph) {
 		return
 	}
 	if caption.Shape != nil {
-		c.errorf(caption.Shape.MapKey, "a board's annotation is its caption and has no shape")
+		if c.isImplicitScalar(caption.Shape) {
+			caption.Shape = nil
+			caption.Group = ""
+		} else {
+			c.errorf(caption.Shape.MapKey, "a board's annotation is its caption and has no shape")
+		}
 	}
 	if caption.Position != nil {
-		c.errorf(caption.Position.MapKey, "a board's annotation is its caption and is always placed below the diagram")
+		if c.isImplicitScalar(caption.Position) {
+			caption.Position = nil
+		} else {
+			c.errorf(caption.Position.MapKey, "a board's annotation is its caption and is always placed below the diagram")
+		}
+	}
+	if annotationIsEmpty(caption) {
+		g.Root.Annotation = nil
+		return
 	}
 	caption.Text, caption.Cues = resolveCaptionCues(g, caption.Label.Value)
 	if caption.Text != "" {
@@ -223,7 +261,14 @@ func (c *compiler) validateAnnotationMarkdown(node d2ast.Node, text string) bool
 func (c *compiler) validateEdgeHighlight(edge *d2graph.Edge) {
 	annotation := edge.Annotation
 	if annotation != nil && annotation.Shape != nil && annotation.Shape.Value == "highlight" && edge.Label.Value == "" {
-		c.errorf(annotation.Shape.MapKey, `annotation shape "highlight" runs over a label, and this connection has none; use trace to mark its route`)
+		if c.isImplicitScalar(annotation.Shape) {
+			annotation.Shape = nil
+			if annotationIsEmpty(annotation) {
+				edge.Annotation = nil
+			}
+		} else {
+			c.errorf(annotation.Shape.MapKey, `annotation shape "highlight" runs over a label, and this connection has none; use trace to mark its route`)
+		}
 	}
 }
 

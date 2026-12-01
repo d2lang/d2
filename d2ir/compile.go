@@ -1336,6 +1336,7 @@ func (c *compiler) overlay(base *Map, f *Field) {
 	// An annotation points at something for the length of its own board. The
 	// next step starts without the marks and caption of the one before it.
 	base.deleteAnnotations()
+	base.markImplicit(implicitInherited)
 	if !c.reserveBoardCopy(source, f.Map()) {
 		return
 	}
@@ -1746,6 +1747,18 @@ func (c *compiler) compileMapWithChecks(dst *Map, ast, scopeAST *d2ast.Map, chec
 				continue
 			}
 			impn.(Importable).SetImportAST(n.Import)
+			if NodeBoardKind(dst) == "" {
+				if parent := ParentField(dst); parent != nil && d2ast.Keyword(parent.Name) != "" {
+					switch impn := impn.(type) {
+					case *Field:
+						impn.markImplicit(implicitSpreadImport)
+					case *Map:
+						impn.markImplicit(implicitSpreadImport)
+					}
+				} else {
+					impn.Map().markTopLevelAttributesImplicit(implicitSpreadImport)
+				}
+			}
 
 			for _, gctx := range impn.Map().globs {
 				if c.stopped() {
@@ -2666,11 +2679,14 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 		}
 		f.Composite = a
 		f.compositeOrder = c.assignmentOrder()
+		f.compositeImplicit = c.currentImplicit(ParentMap(f))
 		f.mapReset = f.compositeOrder
 	} else if refctx.Key.Value.Map != nil {
 		f.compositeOrder = c.assignmentOrder()
+		implicit := c.currentImplicit(ParentMap(f))
 		scopeAST := refctx.Key.Value.Map
 		if f.Map() == nil {
+			f.compositeImplicit = implicit
 			c.openFieldMap(f)
 			if c.stopped() {
 				return
@@ -2679,6 +2695,9 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 				scopeAST = refctx.ScopeAST
 			}
 		} else {
+			if implicit == 0 {
+				f.compositeImplicit = 0
+			}
 			scopeAST = refctx.ScopeAST
 		}
 		c.mapRefContextStack = append(c.mapRefContextStack, refctx)
@@ -2706,6 +2725,22 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 			return
 		}
 		n.(Importable).SetImportAST(refctx.Key.Value.Import)
+		if NodeBoardKind(f) == "" {
+			switch n := n.(type) {
+			case *Field:
+				if d2ast.Keyword(f.Name) != "" {
+					n.markImplicit(implicitSpreadImport)
+				} else {
+					n.Map().markTopLevelAttributesImplicit(implicitSpreadImport)
+				}
+			case *Map:
+				if d2ast.Keyword(f.Name) != "" {
+					n.markImplicit(implicitSpreadImport)
+				} else {
+					n.markTopLevelAttributesImplicit(implicitSpreadImport)
+				}
+			}
+		}
 		// A field import supplies defaults. Existing fields are restored
 		// below; earlier variable spreads have not materialized theirs yet.
 		var fallback fieldOrder
@@ -2746,10 +2781,14 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 					f.Map().clearedFields = nil
 				}
 				f.compositeOrder = n.compositeOrder
+				f.compositeImplicit = n.compositeImplicit
 				markStructureCountDelta(ParentMap(f), beforeFields, beforeEdges, f.Map())
 			}
 		case *Map:
 			f.compositeOrder = fallback
+			if NodeBoardKind(f) == "" && d2ast.Keyword(f.Name) != "" && f.Map() == nil {
+				f.compositeImplicit = implicitSpreadImport
+			}
 			c.openFieldMap(f)
 			if c.stopped() {
 				return
@@ -3183,9 +3222,10 @@ func (c *compiler) _compileEdges(refctx *RefContext) {
 						return
 					}
 					e.primary = &Scalar{
-						order:  c.assignmentOrder(),
-						parent: e,
-						Value:  refctx.Key.Primary.Unbox(),
+						order:    c.assignmentOrder(),
+						implicit: c.currentImplicit(ParentMap(e)),
+						parent:   e,
+						Value:    refctx.Key.Primary.Unbox(),
 					}
 				}
 				if refctx.Key.Value.Array != nil {
@@ -3205,9 +3245,10 @@ func (c *compiler) _compileEdges(refctx *RefContext) {
 						return
 					}
 					e.primary = &Scalar{
-						order:  c.assignmentOrder(),
-						parent: e,
-						Value:  refctx.Key.Value.ScalarBox().Unbox(),
+						order:    c.assignmentOrder(),
+						implicit: c.currentImplicit(ParentMap(e)),
+						parent:   e,
+						Value:    refctx.Key.Value.ScalarBox().Unbox(),
 					}
 				}
 			}

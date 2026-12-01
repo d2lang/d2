@@ -59,7 +59,19 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 			c.compileNear(attrs, "icon", child)
 		case "shape":
 			if edge == nil {
-				c.errorf(fieldErrorNode(child), "icon.shape is only supported on connections")
+				if !c.isImplicitField(child) {
+					c.errorf(fieldErrorNode(child), "icon.shape is only supported on connections")
+					continue
+				}
+				if child.Primary() != nil && child.Composite == nil {
+					if _, ok := child.Primary().Value.(*d2ast.Null); ok {
+						continue
+					}
+					if slices.Contains(d2target.ConnectionIconShapes, strings.ToLower(child.Primary().Value.ScalarString())) {
+						continue
+					}
+				}
+				c.errorf(fieldErrorNode(child), "connection icon.shape must be one of %s", strings.Join(d2target.ConnectionIconShapes, ", "))
 				continue
 			}
 			if child.Primary() != nil && child.Composite == nil {
@@ -68,7 +80,7 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 					continue
 				}
 			}
-			if hasPrimary {
+			if hasPrimary && !f.PrimaryImplicit() && !child.Implicit() {
 				c.errorf(fieldErrorNode(child), "connection icon cannot specify both an image URL and a shape")
 				continue
 			}
@@ -80,8 +92,13 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 				c.errorf(fieldErrorNode(child), "connection icon.shape must be one of %s", strings.Join(d2target.ConnectionIconShapes, ", "))
 				continue
 			}
+			if hasPrimary && !f.PrimaryImplicit() && child.Implicit() {
+				// Explicit image URL takes precedence over an implicit icon.shape.
+				continue
+			}
 			attrs.Icon = nil
-			edge.IconShape = &d2graph.Scalar{Value: shape, MapKey: child.LastPrimaryKey()}
+			edge.IconShape = &d2graph.Scalar{Value: shape, MapKey: child.PrimarySourceKey()}
+			c.markImplicitScalar(edge.IconShape, c.isImplicitPrimary(child))
 		case "style":
 			if child.Map() == nil || len(child.Map().Fields) == 0 {
 				c.errorf(fieldErrorNode(child), "icon.style requires a map of styles")
@@ -111,6 +128,15 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 				if c.stopped() {
 					return
 				}
+				if edge == nil && d2ast.Keyword(style.Name) == "animated" && c.isImplicitPrimary(style) && style.Primary() != nil && style.Composite == nil {
+					value := style.Primary().Value.ScalarString()
+					if !strings.EqualFold(value, "true") && !strings.EqualFold(value, "false") {
+						if _, err := d2graph.ParseConnectionIconAnimation(value); err == nil {
+							// Connection icon cadences (e.g. 2s, fast) do not apply to shape icons.
+							continue
+						}
+					}
+				}
 				if edge == nil || d2ast.Keyword(style.Name) != "animated" {
 					c.compileStyleFieldTargets(style, styleTargets...)
 					continue
@@ -124,7 +150,8 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 					c.errorf(style.Primary().Value, "%s", err)
 					continue
 				}
-				edge.IconStyle.Animated = &d2graph.Scalar{Value: value, MapKey: style.LastPrimaryKey()}
+				edge.IconStyle.Animated = &d2graph.Scalar{Value: value, MapKey: style.PrimarySourceKey()}
+				c.markImplicitScalar(edge.IconStyle.Animated, c.isImplicitPrimary(style))
 			}
 		default:
 			c.errorf(fieldErrorNode(child), "unexpected field %s in icon", child.Name.ScalarString())
