@@ -55,7 +55,11 @@
 # checks, nested placement, and attached route updates in D2.js, measuring
 # 11,716,688 raw / 3,981,553 Brotli bytes in CI (+112,627 raw and +38,141
 # compressed over the accessible SVG metadata baseline).
+# TALA's scoped directed layout, multi-port hub stretching, face-port routing,
+# and compact compound alignment measure 11,824,409 raw / 4,019,255 Brotli
+# bytes in the pinned build (+107,721 raw / +37,702 Brotli over the interstitial
+# stabilization baseline; +0.9% / +0.9%).
 # style.fill-pattern.color (compiler, IR, oracle, TALA codec, SVG/scenebuild)
-# measured +28,896 raw bytes and +9,462 Brotli bytes in CI.
-raw 11756000
-brotli 3996000
+# adds ~29 KB raw / ~9.5 KB Brotli over the scoped directed layout baseline.
+raw 11868000
+brotli 4038000

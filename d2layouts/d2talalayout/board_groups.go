@@ -67,6 +67,12 @@ func improveBoardGroups(ctx context.Context, previous, current *d2graph.Graph, a
 			candidates = append(candidates, boardPlacement{side: geo.NONE, compact: true, ordinary: root})
 		}
 	}
+	type rankedBoardPlan struct {
+		plan   map[*d2graph.Object]*geo.Box
+		fixed  int
+		travel float64
+	}
+	var ranked []rankedBoardPlan
 	for _, p := range candidates {
 		p.moved = moved
 		if ctx.Err() != nil {
@@ -74,7 +80,11 @@ func improveBoardGroups(ctx context.Context, previous, current *d2graph.Graph, a
 		}
 		p.old, p.plan = old, make(map[*d2graph.Object]*geo.Box, len(current.Objects))
 		p.group(current.Root)
-		if !advanceBoardFlow(current, p.plan, flows) || !p.valid(current) || !betterBoardPlan(anchors, p.plan, p.moved) {
+		if !advanceBoardFlow(current, p.plan, flows) || !p.valid(current) {
+			continue
+		}
+		fixed, travel, ok := scoreBoardPlan(anchors, p.plan, p.moved)
+		if !ok {
 			continue
 		}
 		// Different sides can yield the same plan, especially after deleting
@@ -88,7 +98,28 @@ func improveBoardGroups(ctx context.Context, previous, current *d2graph.Graph, a
 			continue
 		}
 		tried = append(tried, snapshot)
-		if routeBoardPlan(ctx, previous, current, p.plan, movedWires) {
+		ranked = append(ranked, rankedBoardPlan{plan: p.plan, fixed: fixed, travel: travel})
+	}
+	// Try plans that keep more unchanged landmarks fixed before plans that
+	// displace familiar siblings to resolve a growing neighbor container.
+	xsort.StableFunc(ranked, func(a, b rankedBoardPlan) int {
+		if a.fixed != b.fixed {
+			return b.fixed - a.fixed
+		}
+		switch {
+		case a.travel < b.travel:
+			return -1
+		case a.travel > b.travel:
+			return 1
+		default:
+			return 0
+		}
+	})
+	for _, cand := range ranked {
+		if ctx.Err() != nil {
+			return false
+		}
+		if routeBoardPlan(ctx, previous, current, cand.plan, movedWires) {
 			return true
 		}
 	}
@@ -315,6 +346,13 @@ func advanceBoardFlow(g *d2graph.Graph, plan map[*d2graph.Object]*geo.Box, edges
 			if d >= 0 {
 				continue
 			}
+			// Two containers stacked perpendicularly with substantial flow-axis
+			// overlap (e.g. a sibling panel growing slightly wider) are alongside
+			// each other, not reversed along the flow axis; keep the untouched
+			// sibling stationary.
+			if e.from.IsContainer() && e.to.IsContainer() && containersStackedSideBySide(plan[e.from], plan[e.to], e.direction) {
+				continue
+			}
 			advance := int(math.Ceil(-d + min(24, e.progress(nil))))
 			unit := image.Point{}
 			switch e.direction {
@@ -374,6 +412,24 @@ func advanceBoardFlow(g *d2graph.Graph, plan map[*d2graph.Object]*geo.Box, edges
 		}
 	}
 	return false
+}
+
+func containersStackedSideBySide(a, b *geo.Box, dir geo.Orientation) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	if dir.IsHorizontal() {
+		if a.TopLeft.Y+a.Height > b.TopLeft.Y && b.TopLeft.Y+b.Height > a.TopLeft.Y {
+			return false
+		}
+		overlap := min(a.TopLeft.X+a.Width, b.TopLeft.X+b.Width) - max(a.TopLeft.X, b.TopLeft.X)
+		return overlap > 0 && overlap >= min(a.Width, b.Width)*0.5
+	}
+	if a.TopLeft.X+a.Width > b.TopLeft.X && b.TopLeft.X+b.Width > a.TopLeft.X {
+		return false
+	}
+	overlap := min(a.TopLeft.Y+a.Height, b.TopLeft.Y+b.Height) - max(a.TopLeft.Y, b.TopLeft.Y)
+	return overlap > 0 && overlap >= min(a.Height, b.Height)*0.5
 }
 
 func groupBoardSupported(g *d2graph.Graph) bool {
@@ -442,7 +498,7 @@ func packBoardRect(rect image.Rectangle, obstacles []image.Rectangle, gap int) i
 	return best
 }
 
-func betterBoardPlan(anchors []boardAnchor, plan map[*d2graph.Object]*geo.Box, moved map[*d2graph.Object][]boardAnchor) bool {
+func scoreBoardPlan(anchors []boardAnchor, plan map[*d2graph.Object]*geo.Box, moved map[*d2graph.Object][]boardAnchor) (int, float64, bool) {
 	var oldFixed, newFixed int
 	var oldTravel, newTravel float64
 	for _, a := range anchors {
@@ -462,10 +518,10 @@ func betterBoardPlan(anchors []boardAnchor, plan map[*d2graph.Object]*geo.Box, m
 		}
 	}
 	if newFixed < oldFixed || newTravel > oldTravel {
-		return false
+		return 0, 0, false
 	}
 	if newFixed > oldFixed || newTravel < oldTravel {
-		return true
+		return newFixed, newTravel, true
 	}
 	// Surrounding landmarks can already be fixed while a transferred team's
 	// internal spacing changes. A rigid copy can improve that tie.
@@ -475,11 +531,11 @@ func betterBoardPlan(anchors []boardAnchor, plan map[*d2graph.Object]*geo.Box, m
 		for _, a := range pairs {
 			if a.current.TopLeft.X-a.old.TopLeft.X != dx || a.current.TopLeft.Y-a.old.TopLeft.Y != dy ||
 				a.current.Width != a.old.Width || a.current.Height != a.old.Height {
-				return true
+				return newFixed, newTravel, true
 			}
 		}
 	}
-	return false
+	return 0, 0, false
 }
 
 func routeBoardPlan(ctx context.Context, previous, current *d2graph.Graph, plan map[*d2graph.Object]*geo.Box, moved map[*d2graph.Edge]*d2graph.Edge) bool {
@@ -539,22 +595,41 @@ func routeBoardPlan(ctx context.Context, previous, current *d2graph.Graph, plan 
 			changed = append(changed, edge)
 		}
 	}
-	acceptable := func() bool {
+	acceptable := func() (bool, bool) {
 		for _, e := range trial.Edges {
 			if len(e.Points) < 2 || !boardPortTouches(&e.From.Box, e.SourcePort()) || !boardPortTouches(&e.To.Box, e.TargetPort()) {
-				return false
+				return false, false
 			}
 		}
 		m, err := quality.Inspect(ctx, trial)
-		return err == nil && m.NodeOverlaps <= baseline.NodeOverlaps && m.RouteObstructions <= baseline.RouteObstructions &&
+		if err != nil {
+			return false, false
+		}
+		ok := m.NodeOverlaps <= baseline.NodeOverlaps && m.RouteObstructions <= baseline.RouteObstructions &&
 			m.TextOcclusions <= baseline.TextOcclusions && m.InteriorCrossings <= baseline.InteriorCrossings && m.Crossings <= baseline.Crossings &&
 			m.RouteLength <= baseline.RouteLength*1.6+1
+		return ok, m.TextOcclusions > baseline.TextOcclusions
 	}
 	if len(changed) > 0 && routing.RouteEdges(ctx, trial, changed) != nil {
 		return false
 	}
-	if !acceptable() {
-		if len(changed) == len(trial.Edges) || routing.RouteEdges(ctx, trial, trial.Edges) != nil || !acceptable() {
+	ok, textOccluded := acceptable()
+	if !ok && textOccluded && len(changed) > 0 {
+		if routing.RouteEdges(routing.WithAvoidNodeLabels(ctx), trial, changed) == nil {
+			ok, _ = acceptable()
+		}
+	}
+	if !ok {
+		if len(changed) == len(trial.Edges) || routing.RouteEdges(ctx, trial, trial.Edges) != nil {
+			return false
+		}
+		ok, textOccluded = acceptable()
+		if !ok && textOccluded {
+			if routing.RouteEdges(routing.WithAvoidNodeLabels(ctx), trial, trial.Edges) == nil {
+				ok, _ = acceptable()
+			}
+		}
+		if !ok {
 			return false
 		}
 	}

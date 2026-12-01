@@ -7,6 +7,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
+	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/shape"
 )
 
@@ -37,29 +38,9 @@ func NestedHierarchyCandidate(ctx context.Context, graph *layoutgraph.Graph, ord
 			return graph, nil
 		}
 	}
-	candidate, err := layoutgraph.Clone(ctx, graph)
+	candidate, err := cloneGraphForPlacement(ctx, graph)
 	if err != nil {
 		return nil, err
-	}
-	// Full-layout clones release automatically chosen decoration positions.
-	// Preserve authored fixed positions while reflowing existing boxes.
-	for i, n := range graph.Nodes {
-		if n.Hierarchy != nil && candidate.Nodes[i].Hierarchy != nil {
-			// Clone retains membership but clears discovery metadata. Local
-			// forced scopes leave neighboring, already-ranked components in place.
-			candidate.Nodes[i].Hierarchy.LevelCount = n.Hierarchy.LevelCount
-		}
-		if n.Label != nil && n.Label.PositionFixed() {
-			candidate.Nodes[i].Label.FixPosition()
-		}
-		if n.Icon != nil && n.Icon.PositionFixed() {
-			candidate.Nodes[i].Icon.FixPosition()
-		}
-	}
-	for i, e := range graph.Edges {
-		if e.Label != nil && e.Label.PositionFixed() {
-			candidate.Edges[i].Label.FixPosition()
-		}
 	}
 	headers := make(map[*layoutgraph.Node]bool)
 	changed, err := hierarchy.PlaceNested(ctx, candidate, order, headers)
@@ -79,5 +60,39 @@ func NestedHierarchyCandidate(ctx context.Context, graph *layoutgraph.Graph, ord
 		return nil, err
 	}
 	placement.Normalize(candidate)
+	return candidate, nil
+}
+
+// cloneGraphForPlacement clones graph while preserving fixed decoration
+// positions, self-loop extents, and existing hierarchy level counts for
+// untouched components.
+func cloneGraphForPlacement(ctx context.Context, graph *layoutgraph.Graph) (*layoutgraph.Graph, error) {
+	candidate, err := layoutgraph.Clone(ctx, graph)
+	if err != nil {
+		return nil, err
+	}
+	for i, n := range graph.Nodes {
+		if n.Hierarchy != nil && candidate.Nodes[i].Hierarchy != nil {
+			candidate.Nodes[i].Hierarchy.LevelCount = n.Hierarchy.LevelCount
+		}
+		if n.Label != nil && n.Label.PositionFixed() {
+			candidate.Nodes[i].Label.FixPosition()
+		}
+		if n.Icon != nil && n.Icon.PositionFixed() {
+			candidate.Nodes[i].Icon.FixPosition()
+		}
+		candidate.Nodes[i].SeparateLoopCorners = n.SeparateLoopCorners
+		if len(n.LoopOffsets) > 0 {
+			candidate.Nodes[i].LoopOffsets = make(map[geo.Orientation]float64, len(n.LoopOffsets))
+			for k, v := range n.LoopOffsets {
+				candidate.Nodes[i].LoopOffsets[k] = v
+			}
+		}
+	}
+	for i, e := range graph.Edges {
+		if e.Label != nil && e.Label.PositionFixed() {
+			candidate.Edges[i].Label.FixPosition()
+		}
+	}
 	return candidate, nil
 }

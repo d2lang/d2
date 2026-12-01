@@ -430,6 +430,125 @@ func reorderSelectedRoutes(g *layoutgraph.Graph, routes []*Route, work *routeSea
 	return work.check()
 }
 
+type multiFlavorHierarchyKey struct{}
+
+// WithMultiFlavorHierarchy opts a directed hierarchy routing call into trying
+// shortest-first and longest-first edge orderings alongside TopDownLeftRight so
+// long skip edges can route cleanly around occupied interior corridors.
+func WithMultiFlavorHierarchy(ctx context.Context) context.Context {
+	return context.WithValue(ctx, multiFlavorHierarchyKey{}, true)
+}
+
+func useMultiFlavorHierarchy(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(multiFlavorHierarchyKey{}).(bool)
+	return v
+}
+
+type directedFlowOrderKey struct{}
+
+// WithDirectedFlowOrder opts a directed hierarchy routing call into ordering
+// TopDownLeftRight along the active directed flow axis regardless of whether
+// dynamic face ports or multi-flavor routing are enabled.
+func WithDirectedFlowOrder(ctx context.Context) context.Context {
+	return context.WithValue(ctx, directedFlowOrderKey{}, true)
+}
+
+func useDirectedFlowOrder(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(directedFlowOrderKey{}).(bool)
+	return v
+}
+
+type directedFacePortsKey struct{}
+
+// WithDirectedFacePorts opts a directed hierarchy routing call into adding
+// evenly spaced ports on stretched forward faces and preferring forward-face
+// ports when a face has enough distinct slots for all its forward edges.
+func WithDirectedFacePorts(ctx context.Context) context.Context {
+	return context.WithValue(ctx, directedFacePortsKey{}, true)
+}
+
+func useDirectedFacePorts(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(directedFacePortsKey{}).(bool)
+	return v
+}
+
+type directedCrossingFloorKey struct{}
+
+// WithDirectedCrossingTurnFloor enforces a minimum crossing-to-turn cost
+// multiplier on every routed subgraph (including split components) so long
+// skip edges prefer clean orthogonal detours over interior crossings.
+func WithDirectedCrossingTurnFloor(ctx context.Context, multiplier float64) context.Context {
+	return context.WithValue(ctx, directedCrossingFloorKey{}, multiplier)
+}
+
+func directedCrossingTurnFloor(ctx context.Context) float64 {
+	if ctx == nil {
+		return 0
+	}
+	v, _ := ctx.Value(directedCrossingFloorKey{}).(float64)
+	return v
+}
+
+type avoidNodeLabelsKey struct{}
+
+// WithAvoidNodeLabels opts a routing call into bypassing slingshot and heavily
+// penalizing segments that cross node or container title boxes.
+func WithAvoidNodeLabels(ctx context.Context) context.Context {
+	return context.WithValue(ctx, avoidNodeLabelsKey{}, true)
+}
+
+func avoidNodeLabels(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(avoidNodeLabelsKey{}).(bool)
+	return v
+}
+
+// prepareDirectedRoutingPolicy caches routing costs, applies any directed
+// crossing-to-turn floor for the duration of this routing pass (returning a
+// restore hook so downstream stages see consistent costs regardless of
+// component splitting), and selects the edge-routing flavors.
+func prepareDirectedRoutingPolicy(ctx context.Context, g *layoutgraph.Graph) ([]RouteGenerationFlavor, func()) {
+	cc := g.CrossingCost()
+	tc := g.TurnCost()
+	nc := g.NonCenterPortCost()
+	restore := func() {}
+	if mult := directedCrossingTurnFloor(ctx); mult > 0 {
+		if minCC := mult * tc; cc < minCC {
+			orig := layoutgraph.RoutingCostState{
+				Crossing:      cc,
+				Turn:          tc,
+				NonCenterPort: nc,
+			}
+			g.RestoreRoutingCosts(layoutgraph.RoutingCostState{
+				Crossing:      minCC,
+				Turn:          tc,
+				NonCenterPort: nc,
+			})
+			restore = func() { g.RestoreRoutingCosts(orig) }
+		}
+	}
+	flavors := []RouteGenerationFlavor{ShortestToLongest, LongestToShortest, Default}
+	if len(g.Nodes) > 0 && g.Nodes[0].Hierarchy != nil {
+		if useMultiFlavorHierarchy(ctx) {
+			flavors = []RouteGenerationFlavor{TopDownLeftRight, ShortestToLongest, LongestToShortest}
+		} else {
+			flavors = []RouteGenerationFlavor{TopDownLeftRight}
+		}
+	}
+	return flavors, restore
+}
+
 func routeEdgesWithResourceGuards(
 	ctx context.Context,
 	g *layoutgraph.Graph,
@@ -532,15 +651,8 @@ func routeEdgesWithResourceGuards(
 		}
 	}
 
-	// cache these ahead of time
-	g.CrossingCost()
-	g.TurnCost()
-	g.NonCenterPortCost()
-
-	flavors := []RouteGenerationFlavor{ShortestToLongest, LongestToShortest, Default}
-	if g.Nodes[0].Hierarchy != nil {
-		flavors = []RouteGenerationFlavor{TopDownLeftRight}
-	}
+	flavors, restoreCosts := prepareDirectedRoutingPolicy(ctx, g)
+	defer restoreCosts()
 	routers := make([]*ovgEdgeRouter, 0, len(flavors))
 	var shared ovgRouterShared
 	var fallback []selectedRouteUpdate
@@ -881,15 +993,8 @@ func routeAdditionalEdgesWithResourceLimits(
 		return ovg, err
 	}
 
-	// cache these ahead of time
-	g.CrossingCost()
-	g.TurnCost()
-	g.NonCenterPortCost()
-
-	flavors := []RouteGenerationFlavor{ShortestToLongest, LongestToShortest, Default}
-	if g.Nodes[0].Hierarchy != nil {
-		flavors = []RouteGenerationFlavor{TopDownLeftRight}
-	}
+	flavors, restoreCosts := prepareDirectedRoutingPolicy(ctx, g)
+	defer restoreCosts()
 	routers := make([]*ovgEdgeRouter, 0, len(flavors))
 	var shared ovgRouterShared
 	for _, flavor := range flavors {
