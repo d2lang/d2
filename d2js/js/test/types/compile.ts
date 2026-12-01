@@ -96,6 +96,8 @@ configured.then((response) => {
     diagramConfig.darkThemeID satisfies number | undefined;
     diagramConfig.pad satisfies number | undefined;
     diagramConfig.center satisfies boolean | undefined;
+    diagramConfig.title satisfies string | undefined;
+    diagramConfig.description satisfies string | undefined;
     diagramConfig.layoutEngine satisfies string | null | undefined;
     diagramConfig.themeOverrides satisfies RenderOptions["themeOverrides"];
     diagramConfig.darkThemeOverrides satisfies RenderOptions["darkThemeOverrides"];

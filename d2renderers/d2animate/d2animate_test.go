@@ -124,6 +124,45 @@ func TestWrapSVGDocumentOptions(t *testing.T) {
 	}
 }
 
+func TestWrapAccessibleSVGMetadata(t *testing.T) {
+	diagram := d2target.NewDiagram()
+	diagram.Config = &d2target.Config{
+		Title:       "Cache Stampede",
+		Description: "Six edge nodes coalesce through a shield cache.",
+	}
+	salt := "anim-1"
+	out, err := Wrap(diagram, [][]byte{[]byte("<g/>"), []byte("<g/>")}, d2svg.RenderOpts{Salt: &salt}, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, err := diagram.HashID(&salt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantTitleID := hash + "-title"
+	wantDescID := hash + "-desc"
+	svgStr := string(out)
+	wantRole := ` role="img" aria-labelledby="` + wantTitleID + " " + wantDescID + `"`
+	if !strings.Contains(svgStr, wantRole) {
+		t.Fatalf("missing role/aria-labelledby %q in:\n%s", wantRole, svgStr)
+	}
+	wantChildren := `><title id="` + wantTitleID + `">Cache Stampede</title><desc id="` + wantDescID + `">Six edge nodes coalesce through a shield cache.</desc><svg class="d2-svg"`
+	if !strings.Contains(svgStr, wantChildren) {
+		t.Fatalf("expected <title> and <desc> immediately inside outer <svg>:\n%s", svgStr)
+	}
+
+	// RenderOpts overrides Config and falls back to diagram.Description.
+	fallbackDiagram := d2target.NewDiagram()
+	fallbackDiagram.Description = "From Diagram.Description"
+	out2, err := Wrap(fallbackDiagram, [][]byte{[]byte("<g/>"), []byte("<g/>")}, d2svg.RenderOpts{Title: "Override Title"}, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out2), ">Override Title</title>") || !strings.Contains(string(out2), ">From Diagram.Description</desc>") {
+		t.Fatalf("expected RenderOpts.Title + Diagram.Description fallback:\n%s", out2)
+	}
+}
+
 func TestWrapRejectsMalformedTargetBeforeTraversal(t *testing.T) {
 	diagram := d2target.NewDiagram()
 	diagram.Layers = []*d2target.Diagram{nil}

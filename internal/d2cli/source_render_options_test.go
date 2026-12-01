@@ -84,3 +84,59 @@ func TestSourceAppendixScaleOverflow(t *testing.T) {
 		t.Fatalf("got %d bytes, %v; want an SVG dimension error", len(out), err)
 	}
 }
+
+func TestAccessibleSVGOptionsPrecedence(t *testing.T) {
+	const source = `vars: {d2-config: {title: "Source Title"; description: "Source Desc"}}
+a -> b`
+	for _, tc := range []struct {
+		name      string
+		env, args []string
+		wantTitle string
+		wantDesc  string
+	}{
+		{"source", nil, nil, "Source Title", "Source Desc"},
+		{"environment", []string{"D2_TITLE=Env Title", "D2_DESCRIPTION=Env Desc"}, nil, "Env Title", "Env Desc"},
+		{"flag over environment", []string{"D2_TITLE=Env Title", "D2_DESCRIPTION=Env Desc"}, []string{"--title=Flag Title", "--description=Flag Desc"}, "Flag Title", "Flag Desc"},
+		{"partial flag override keeps source", nil, []string{"--title=Flag Title"}, "Flag Title", "Source Desc"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := imageCLIWithEnv(t, t.TempDir(), source, tc.env, append(tc.args, "--stdout-format=svg", "-")...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc struct {
+				Role       string `xml:"role,attr"`
+				LabelledBy string `xml:"aria-labelledby,attr"`
+				Title      struct {
+					ID   string `xml:"id,attr"`
+					Text string `xml:",chardata"`
+				} `xml:"title"`
+				Desc struct {
+					ID   string `xml:"id,attr"`
+					Text string `xml:",chardata"`
+				} `xml:"desc"`
+			}
+			if err := xml.Unmarshal(out, &doc); err != nil {
+				t.Fatal(err)
+			}
+			if doc.Role != "img" || doc.LabelledBy != doc.Title.ID+" "+doc.Desc.ID {
+				t.Fatalf("unexpected root accessibility attrs: %+v", doc)
+			}
+			if doc.Title.Text != tc.wantTitle || doc.Desc.Text != tc.wantDesc {
+				t.Fatalf("got (%q, %q), want (%q, %q)", doc.Title.Text, doc.Desc.Text, tc.wantTitle, tc.wantDesc)
+			}
+		})
+	}
+
+	// Animated multi-board SVG emits title/desc on the outer wrapper too.
+	const animSource = `vars: {d2-config: {animate-interval: 200ms; title: "Animated Flow"; description: "Two steps."}}
+a
+steps: {next: {a -> b}}`
+	out, err := imageCLI(t, t.TempDir(), animSource, "--stdout-format=svg", "-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(out, []byte(`role="img"`)) || !bytes.Contains(out, []byte(">Animated Flow</title>")) || !bytes.Contains(out, []byte(">Two steps.</desc>")) {
+		t.Fatalf("animated SVG missing accessible metadata:\n%s", out)
+	}
+}

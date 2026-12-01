@@ -359,6 +359,9 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 				}
 				if site.allows(bf.compositeOrder) {
 					bf.compositeOrder = site.place(of.compositeOrder)
+					if of.compositeImplicit == 0 {
+						bf.compositeImplicit = 0
+					}
 				}
 			} else if site.allows(bf.compositeOrder) {
 				beforeFields, beforeEdges := structureCounts(bf.Map())
@@ -371,6 +374,7 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 					bf.Map().clearedFields = nil
 				}
 				bf.compositeOrder = site.place(of.compositeOrder)
+				bf.compositeImplicit = of.compositeImplicit
 				if _, ok := bf.Composite.(*Array); ok {
 					bf.mapReset = bf.compositeOrder
 				}

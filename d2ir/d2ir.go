@@ -147,7 +147,8 @@ func (r *FieldReference) DueToLazyGlob() bool  { return r.dueToLazyGlob }
 func (r *EdgeReference) DueToLazyGlob() bool   { return r.dueToLazyGlob }
 
 type Scalar struct {
-	order fieldOrder // Occurrence that supplied this primary value.
+	order    fieldOrder // Occurrence that supplied this primary value.
+	implicit implicitKind
 	// binding retains a step expression for interpolation after its endpoint resolves.
 	binding  *tweenBinding
 	markdown *markdownBinding
@@ -712,13 +713,14 @@ var _ Importable = &Field{}
 var _ Importable = &Map{}
 
 type Field struct {
-	templateNull    *fieldOrder // Last null assigned in a map variable, retained through later edits.
-	spreadDeletions *spreadDeletion
-	declaration     fieldOrder
-	compositeOrder  fieldOrder // Occurrence that supplied the map or array.
-	mapReset        fieldOrder // Last array or shape-type reset, even when the map was subsequently reopened.
-	shapeStart      fieldOrder // First occurrence establishing the current shape type.
-	shapeChanges    []shapeChange
+	templateNull      *fieldOrder // Last null assigned in a map variable, retained through later edits.
+	spreadDeletions   *spreadDeletion
+	declaration       fieldOrder
+	compositeOrder    fieldOrder // Occurrence that supplied the map or array.
+	compositeImplicit implicitKind
+	mapReset          fieldOrder // Last array or shape-type reset, even when the map was subsequently reopened.
+	shapeStart        fieldOrder // First occurrence establishing the current shape type.
+	shapeChanges      []shapeChange
 	// *Map.
 	parent        Node
 	importAST     d2ast.Node
@@ -783,6 +785,30 @@ func (f *Field) LastPrimaryRef() Reference {
 		}
 	}
 	return nil
+}
+
+// PrimarySourceRef returns the reference that supplied f's primary value for
+// diagnostics. When a dotted explicit key triggers an earlier lazy glob,
+// LastPrimaryRef can point to the lazy glob reference even though the explicit
+// key supplied f.primary.
+func (f *Field) PrimarySourceRef() Reference {
+	if f.primary != nil && f.primary.implicit&implicitGlob == 0 {
+		for i := len(f.References) - 1; i >= 0; i-- {
+			ref := f.References[i]
+			if ref.Primary() && !ref.dueToLazyGlob {
+				return ref
+			}
+		}
+	}
+	return f.LastPrimaryRef()
+}
+
+func (f *Field) PrimarySourceKey() *d2ast.Key {
+	fr := f.PrimarySourceRef()
+	if fr == nil {
+		return nil
+	}
+	return fr.(*FieldReference).context.Key
 }
 
 func (f *Field) LastPrimaryKey() *d2ast.Key {
@@ -1013,6 +1039,7 @@ type FieldReference struct {
 	context       *RefContext
 	dueToGlob     bool
 	dueToLazyGlob bool
+	implicit      implicitKind
 }
 
 // appendReference records a source reference once. Lazy glob rules are
@@ -1028,7 +1055,8 @@ func (f *Field) appendReference(ref *FieldReference) {
 				existing.KeyPath == ref.KeyPath &&
 				existing.String == ref.String &&
 				existing.dueToGlob == ref.dueToGlob &&
-				existing.dueToLazyGlob == ref.dueToLazyGlob {
+				existing.dueToLazyGlob == ref.dueToLazyGlob &&
+				existing.implicit == ref.implicit {
 				return
 			}
 		}
@@ -1585,6 +1613,7 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 				context:       refctx,
 				dueToGlob:     dueToGlob,
 				dueToLazyGlob: dueToLazyGlob,
+				implicit:      c.currentImplicit(m),
 			})
 		}
 
@@ -1613,7 +1642,9 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 	}
 	if keyword == "" && c != nil && len(c.globRefContextStack) > 0 {
 		shape := ParentShape(m)
-		if shape == d2target.ShapeClass || shape == d2target.ShapeSQLTable {
+		if shape == d2target.ShapeClass || shape == d2target.ShapeSQLTable ||
+			shape == d2target.ShapeSequenceDiagramCheckpoint ||
+			(shape == d2target.ShapeImage && !inSequenceDiagram(m)) {
 			// A reserved shape map holds options, not fields or columns.
 			owner, ok := m.parent.(*Field)
 			if !ok || d2ast.Keyword(owner.Name) != "shape" {
@@ -1663,6 +1694,7 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 			context:       refctx,
 			dueToGlob:     dueToGlob,
 			dueToLazyGlob: dueToLazyGlob,
+			implicit:      c.currentImplicit(m),
 		})
 	}
 	if !filter(f, true) {
@@ -2426,6 +2458,7 @@ func (m *Map) appendFieldReferences(i int, kp *d2ast.KeyPath, refctx *RefContext
 		context:       refctx,
 		dueToGlob:     len(c.globRefContextStack) > 0,
 		dueToLazyGlob: c.lazyGlobBeingApplied,
+		implicit:      c.currentImplicit(m),
 	})
 	if i+1 == len(kp.Path) {
 		return
@@ -2527,6 +2560,27 @@ func ParentEdge(n Node) *Edge {
 			return e
 		}
 	}
+}
+
+func inSequenceDiagram(n Node) bool {
+	for cur := n; cur != nil; cur = cur.Parent() {
+		f, ok := cur.(*Field)
+		if !ok {
+			continue
+		}
+		if f.Map() != nil {
+			if shapef := f.Map().GetField(d2ast.FlatUnquotedString("shape")); shapef != nil && shapef.Primary() != nil {
+				switch d2target.CanonicalShape(shapef.Primary().Value.ScalarString()) {
+				case d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2:
+					return true
+				}
+			}
+		}
+		if NodeBoardKind(f) != "" {
+			return false
+		}
+	}
+	return false
 }
 
 // ParentShape returns the canonical name of the shape of the nearest field

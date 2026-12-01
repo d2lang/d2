@@ -1,6 +1,8 @@
 #### Features 🚀
 
-- style: add `style.fill-pattern.color` to customize the color of `dots` and `lines` fill patterns. [#2639](https://github.com/d2lang/d2/issues/2639)
+- **Fill pattern colors.** Set `style.fill-pattern.color` (or `style.fill-pattern: dots { color: white }`) to customize the color of `dots` and `lines` fill patterns. [#2639](https://github.com/d2lang/d2/issues/2639)
+- **Official D2 Agent Skill.** Added `skills/d2/` (`npx skills add d2lang/d2`) with on-demand pattern and animation references covering the validate-render-inspect workflow, layout engine selection, dark-mode safe styling, and motion linting.
+- **Accessible SVG metadata.** Set `vars.d2-config.title` and `vars.d2-config.description` (or `--title` / `--description`, `D2_TITLE` / `D2_DESCRIPTION`, and `RenderOpts.Title` / `RenderOpts.Description`) to emit `role="img"`, `aria-labelledby`, and diagram-scoped first-child `<title>` / `<desc>` elements on static and animated SVGs.
 
 #### Improvements 🧹
 

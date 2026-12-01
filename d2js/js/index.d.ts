@@ -90,6 +90,10 @@ export interface RenderOptions {
   animateProgress?: boolean;
   /** Fill color for elapsed playback time. Accepts an opaque named color, #RGB, or #RRGGBB. Overrides the diagram's animate-progress-color setting. The unplayed track uses the automatic color. */
   animateProgressColor?: string;
+  /** Accessible title emitted as a root SVG <title> element with role="img" and aria-labelledby. Overrides vars.d2-config.title. */
+  title?: string;
+  /** Accessible description emitted as a root SVG <desc> element with role="img" and aria-labelledby. Overrides vars.d2-config.description. */
+  description?: string;
   /** Add a salt value to ensure the output uses unique IDs. This is useful when generating multiple identical diagrams to be included in the same HTML doc, so that duplicate IDs do not cause invalid HTML. The salt value is a string that will be appended to IDs in the output. */
   salt?: string;
   /** Omit XML tag (<?xml ...?>) from output SVG files. Useful when generating SVGs for direct HTML embedding. */
@@ -183,6 +187,8 @@ export interface Config
       | "darkThemeID"
       | "pad"
       | "center"
+      | "title"
+      | "description"
       | "themeOverrides"
       | "darkThemeOverrides"
     >,
