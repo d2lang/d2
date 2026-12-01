@@ -1259,17 +1259,18 @@ func renderArrowheadLabel(connection d2target.Connection, text string, isDst boo
 	return textEl.Render()
 }
 
-func drawOval(writer *objectWriter, tl *geo.Point, width, height float64, fill, fillPattern, stroke, style string, double bool, border borderplan.ShapeBorder, theme *d2themes.Theme) {
+func drawOval(writer *objectWriter, tl *geo.Point, width, height float64, fill, fillPattern, fillPatternColor, stroke, style string, double bool, border borderplan.ShapeBorder, theme *d2themes.Theme) {
 	el := svgtheme.NewThemableElement("ellipse", theme)
 	el.Rx, el.Ry = width/2, height/2
 	el.Cx, el.Cy = tl.X+el.Rx, tl.Y+el.Ry
-	el.Fill, el.Stroke, el.FillPattern = fill, stroke, fillPattern
+	el.Fill, el.Stroke, el.FillPattern, el.FillPatternColor = fill, stroke, fillPattern, fillPatternColor
 	el.ClassName, el.Style = "shape", style
 	writer.borderedShape(el, border, nil, "", theme)
 	if double {
 		el.Rx -= d2target.INNER_BORDER_OFFSET
 		el.Ry -= d2target.INNER_BORDER_OFFSET
 		el.FillPattern = ""
+		el.FillPatternColor = ""
 		writer.element(el)
 	}
 }
@@ -1277,6 +1278,7 @@ func drawOval(writer *objectWriter, tl *geo.Point, width, height float64, fill, 
 func defineShapeGradients(writer io.Writer, shape d2target.Shape, defined map[string]struct{}) {
 	shape.ResolveGradientAngles()
 	defineGradientPaint(writer, shape.Fill, defined)
+	defineGradientPaint(writer, shape.FillPatternColor, defined)
 	defineGradientPaint(writer, shape.Stroke, defined)
 	defineGradientPaint(writer, shape.Color, defined)
 	defineGradientPaint(writer, shape.LabelFill, defined)
@@ -1449,10 +1451,10 @@ func render3D(diagramHash string, targetShape d2target.Shape, inlineTheme *d2the
 			svg.Attr("style", style+";stroke:#000;fill:none;opacity:1;"),
 		) + svg.CloseElement("mask") + svg.CloseElement("defs"),
 	}, "\n")
-
 	face.SetMaskID(maskID)
 	face.Fill = fill
 	face.FillPattern = targetShape.FillPattern
+	face.FillPatternColor = targetShape.FillPatternColor
 	face.Stroke = color.None
 	face.Style = style
 
@@ -1604,14 +1606,14 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 			sketchOval = d2sketch.DoubleOval
 		}
 		if targetShape.Multiple {
-			drawOval(writer, multipleTL, width, height, fill, "", stroke, style, targetShape.DoubleBorder, borderplan.ShapeBorder{}, inlineTheme)
+			drawOval(writer, multipleTL, width, height, fill, "", "", stroke, style, targetShape.DoubleBorder, borderplan.ShapeBorder{}, inlineTheme)
 		}
 		if sketch {
 			if err := writer.sketch(sketchOval(targetShape, maskHash)); err != nil {
 				return "", err
 			}
 		} else {
-			drawOval(writer, tl, width, height, fill, targetShape.FillPattern, stroke, style, targetShape.DoubleBorder, borders[0], inlineTheme)
+			drawOval(writer, tl, width, height, fill, targetShape.FillPattern, targetShape.FillPatternColor, stroke, style, targetShape.DoubleBorder, borders[0], inlineTheme)
 		}
 
 	case d2target.ShapeImage:
@@ -1670,25 +1672,25 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 			borderRadius = float64(targetShape.BorderRadius)
 		}
 		// rect is the shape's rectangle moved by (dx, dy) and shrunk by inset on every side.
-		rect := func(dx, dy, inset int, fill, fillPattern string) *svgtheme.ThemableElement {
+		rect := func(dx, dy, inset int, fill, fillPattern, fillPatternColor string) *svgtheme.ThemableElement {
 			el := svgtheme.NewThemableElement("rect", inlineTheme)
 			el.X = float64(targetShape.Pos.X + dx + inset)
 			el.Y = float64(targetShape.Pos.Y + dy + inset)
 			el.Width = float64(targetShape.Width - 2*inset)
 			el.Height = float64(targetShape.Height - 2*inset)
-			el.Fill, el.FillPattern, el.Stroke, el.Style, el.Rx = fill, fillPattern, stroke, style, borderRadius
+			el.Fill, el.FillPattern, el.FillPatternColor, el.Stroke, el.Style, el.Rx = fill, fillPattern, fillPatternColor, stroke, style, borderRadius
 			return el
 		}
 		double := targetShape.DoubleBorder
 		if targetShape.Multiple {
 			// Only a double-bordered copy repeats the fill pattern.
-			pattern := ""
+			pattern, patternColor := "", ""
 			if double {
-				pattern = targetShape.FillPattern
+				pattern, patternColor = targetShape.FillPattern, targetShape.FillPatternColor
 			}
-			writer.element(rect(10, -10, 0, fill, pattern))
+			writer.element(rect(10, -10, 0, fill, pattern, patternColor))
 			if double {
-				writer.element(rect(10, -10, d2target.INNER_BORDER_OFFSET, fill, ""))
+				writer.element(rect(10, -10, d2target.INNER_BORDER_OFFSET, fill, "", ""))
 			}
 		}
 		if sketch {
@@ -1701,13 +1703,13 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 			}
 			break
 		}
-		el := rect(0, 0, 0, fill, targetShape.FillPattern)
+		el := rect(0, 0, 0, fill, targetShape.FillPattern, targetShape.FillPatternColor)
 		if !double && borderLabelMask {
 			el.SetMaskID(svg.LiteralID(maskHash))
 		}
 		writer.borderedShape(el, borders[0], &targetShape, resourceHash, inlineTheme)
 		if double {
-			writer.element(rect(0, 0, d2target.INNER_BORDER_OFFSET, "transparent", ""))
+			writer.element(rect(0, 0, d2target.INNER_BORDER_OFFSET, "transparent", "", ""))
 		}
 	case d2target.ShapeText, d2target.ShapeCode:
 	case d2target.ShapeHexagon:
@@ -1733,6 +1735,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 			break
 		}
 		el.FillPattern = targetShape.FillPattern
+		el.FillPatternColor = targetShape.FillPatternColor
 		if borderLabelMask {
 			el.SetMaskID(svg.LiteralID(maskHash))
 		}
@@ -2447,6 +2450,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	defined := make(map[string]struct{})
 	definePaint := func(paint string) { defineGradientPaint(writer, paint, defined) }
 	definePaint(diagram.Root.Fill)
+	definePaint(diagram.Root.FillPatternColor)
 	definePaint(diagram.Root.Stroke)
 	for _, shape := range diagram.Shapes {
 		defineShapeGradients(writer, shape, defined)
@@ -2455,6 +2459,17 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 		connection.ResolveGradientAngles()
 		definePaint(connection.Color)
 		definePaint(connection.Fill)
+	}
+	if diagram.Legend != nil {
+		for _, shape := range diagram.Legend.Shapes {
+			definePaint(shape.Fill)
+			definePaint(shape.FillPatternColor)
+			definePaint(shape.Stroke)
+			definePaint(shape.Color)
+		}
+		for _, connection := range diagram.Legend.Connections {
+			definePaint(connection.Fill)
+		}
 	}
 
 	writer.finish()
@@ -2670,6 +2685,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 		definePaint(backgroundEl.Stroke)
 	}
 	backgroundEl.FillPattern = diagram.Root.FillPattern
+	backgroundEl.FillPatternColor = diagram.Root.FillPatternColor
 	if diagram.Root.BorderRadius != 0 || !UsesDefaultStylesheet() {
 		backgroundEl.Rx = float64(diagram.Root.BorderRadius)
 	}
@@ -2712,6 +2728,8 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 
 	backgroundStr := backgroundEl.Render()
 
+	customPatterns := collectCustomFillPatterns(diagram)
+
 	// generate style elements that will be appended to the SVG tag
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -2739,8 +2757,19 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 		}
 
 		if classes == nil {
-			themeStylesheet = pruneThemeCSS(themeStylesheet, bufStr, backgroundStr, doubleBorderElStr)
+			extraSources := []string{bufStr, backgroundStr, doubleBorderElStr}
+			for _, spec := range customPatterns {
+				if color.IsThemeColor(spec.color) {
+					extraSources = append(extraSources, svg.CompactEmptyElement("rect", svg.Attr("class", "fill-"+spec.color)))
+				}
+			}
+			themeStylesheet = pruneThemeCSS(themeStylesheet, extraSources...)
 		} else {
+			for _, spec := range customPatterns {
+				if color.IsThemeColor(spec.color) {
+					classes["fill-"+spec.color] = true
+				}
+			}
 			themeStylesheet = pruneThemeCSSWithClasses(themeStylesheet, classes, backgroundStr, doubleBorderElStr)
 		}
 		styleStart = writeDiagramCSS(upperBuf, diagramHash, bufStr, diagram.FontFamily, diagram.MonoFontFamily,
@@ -2752,18 +2781,24 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	}
 
 	patternDefs := ""
+	openPatternStyle := func() {
+		if patternDefs != "" {
+			return
+		}
+		if !compact {
+			upperBuf.WriteString(legacyStyleOpen)
+		} else if opts.MasterID != "" {
+			// A standalone frame supplies its own pattern rules.
+			upperBuf.WriteString("<style>")
+			styleStart = upperBuf.Len()
+		}
+	}
 	usedPatterns := usedFillPatterns(bufStr, diagramHash, classes)
 	for _, pattern := range d2ast.FillPatterns {
-		if usedPatterns[pattern] || strings.EqualFold(diagram.Root.FillPattern, pattern) {
-			if patternDefs == "" {
-				if !compact {
-					upperBuf.WriteString(legacyStyleOpen)
-				} else if opts.MasterID != "" {
-					// A standalone frame supplies its own pattern rules.
-					upperBuf.WriteString("<style>")
-					styleStart = upperBuf.Len()
-				}
-			}
+		rootUsesDefault := strings.EqualFold(diagram.Root.FillPattern, pattern) &&
+			(diagram.Root.FillPatternColor == "" || !svgtheme.FillPatternSupportsColor(pattern))
+		if usedPatterns[pattern] || rootUsesDefault {
+			openPatternStyle()
 			switch pattern {
 			case "dots":
 				patternDefs += fmt.Sprintf(dots, diagramHash)
@@ -2784,6 +2819,12 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 }`, pattern, pattern, diagramHash)
 			}
 		}
+	}
+	for _, spec := range customPatterns {
+		openPatternStyle()
+		cssRule, def := buildCustomFillPattern(spec, diagramHash, inlineTheme)
+		fmt.Fprint(upperBuf, cssRule)
+		patternDefs += def
 	}
 	if compact && styleStart != 0 {
 		closeStyle(upperBuf, styleStart)
@@ -3235,4 +3276,94 @@ func renderMultiboard(diagram *d2target.Diagram, opts *RenderOpts) ([][]byte, er
 		return boards, nil
 	}
 	return boards, nil
+}
+
+type customFillPatternSpec struct {
+	pattern string
+	color   string
+}
+
+func collectCustomFillPatterns(diagram *d2target.Diagram) []customFillPatternSpec {
+	var specs []customFillPatternSpec
+	seen := make(map[customFillPatternSpec]struct{})
+	add := func(pattern, colorValue string) {
+		p := strings.ToLower(pattern)
+		if colorValue == "" || !svgtheme.FillPatternSupportsColor(p) {
+			return
+		}
+		spec := customFillPatternSpec{pattern: p, color: colorValue}
+		if _, ok := seen[spec]; ok {
+			return
+		}
+		seen[spec] = struct{}{}
+		specs = append(specs, spec)
+	}
+	add(diagram.Root.FillPattern, diagram.Root.FillPatternColor)
+	for _, s := range diagram.Shapes {
+		add(s.FillPattern, s.FillPatternColor)
+	}
+	if diagram.Legend != nil {
+		for _, s := range diagram.Legend.Shapes {
+			add(s.FillPattern, s.FillPatternColor)
+		}
+	}
+	return specs
+}
+
+func buildCustomFillPattern(spec customFillPatternSpec, diagramHash string, inlineTheme *d2themes.Theme) (string, string) {
+	key := svgtheme.FillPatternColorKey(spec.color)
+	patternID := fmt.Sprintf("%s-%s-%s", spec.pattern, diagramHash, key)
+	className := fmt.Sprintf("%s-overlay-%s", spec.pattern, key)
+	cssRule := fmt.Sprintf("\n.%s .%s {\n\tfill: url(#%s);\n}", diagramHash, className, patternID)
+
+	var paintAttr svg.Attribute
+	if color.IsThemeColor(spec.color) {
+		if inlineTheme != nil {
+			paintAttr = svg.Attr("fill", d2themes.ResolveThemeColor(*inlineTheme, spec.color))
+		} else {
+			paintAttr = svg.Attr("class", "fill-"+spec.color)
+		}
+	} else if color.IsGradient(spec.color) {
+		paintAttr = svg.Attr("fill", fmt.Sprintf("url('#%s')", color.UniqueGradientID(spec.color)))
+	} else {
+		paintAttr = svg.Attr("fill", spec.color)
+	}
+
+	var b strings.Builder
+	b.WriteString(svg.OpenElement("pattern",
+		svg.Attr("id", patternID),
+		svg.Attr("x", "0"),
+		svg.Attr("y", "0"),
+		svg.Attr("width", "15"),
+		svg.Attr("height", "15"),
+		svg.Attr("patternUnits", "userSpaceOnUse"),
+	))
+	b.WriteByte('\n')
+	switch spec.pattern {
+	case "dots":
+		for _, pt := range [][2]int{
+			{2, 2}, {12, 2}, {12, 12}, {2, 12}, {2, 7}, {12, 7}, {7, 2}, {7, 12}, {7, 7},
+		} {
+			b.WriteString(svg.CompactEmptyElement("rect",
+				svg.IntAttr("x", pt[0]),
+				svg.IntAttr("y", pt[1]),
+				svg.Attr("width", "1"),
+				svg.Attr("height", "1"),
+				paintAttr,
+			))
+			b.WriteByte('\n')
+		}
+	case "lines":
+		for _, y := range []int{2, 7, 12} {
+			b.WriteString(svg.CompactEmptyElement("rect",
+				svg.IntAttr("y", y),
+				svg.Attr("width", "15"),
+				svg.Attr("height", "1"),
+				paintAttr,
+			))
+			b.WriteByte('\n')
+		}
+	}
+	b.WriteString(svg.CloseElement("pattern"))
+	return cssRule, b.String()
 }

@@ -1537,26 +1537,62 @@ func (c *compiler) compileStyleFieldTargets(f *d2ir.Field, targets ...*d2graph.S
 		c.errorf(f.LastRef().AST(), `invalid style keyword: "%s"`, f.Name.ScalarString())
 		return
 	}
-	if f.Primary() == nil || len(targets) == 0 {
+	if len(targets) == 0 {
 		return
 	}
-	scalar := f.Primary().Value
-	value := scalar.ScalarString()
-	if keyword == "opacity" && f.Primary().TweenOffset != 0 {
-		// A variable can also be used in a counter with coarser precision.
-		// Opacity is continuous, including during the zero-visibility check.
-		rounded, _ := strconv.ParseFloat(value, 64)
-		value = strconv.FormatFloat(rounded+f.Primary().TweenOffset, 'g', -1, 64)
+	if f.Primary() != nil {
+		scalar := f.Primary().Value
+		value := scalar.ScalarString()
+		if keyword == "opacity" && f.Primary().TweenOffset != 0 {
+			// A variable can also be used in a counter with coarser precision.
+			// Opacity is continuous, including during the zero-visibility check.
+			rounded, _ := strconv.ParseFloat(value, 64)
+			value = strconv.FormatFloat(rounded+f.Primary().TweenOffset, 'g', -1, 64)
+		}
+		c.compileStyleFieldInit(targets[0], f, keyword)
+		err := targets[0].Apply(keyword, value)
+		if err != nil {
+			c.errorf(scalar, err.Error())
+			return
+		}
+		for _, styles := range targets[1:] {
+			c.compileStyleFieldInit(styles, f, keyword)
+			_ = styles.Apply(keyword, value)
+		}
 	}
-	c.compileStyleFieldInit(targets[0], f, keyword)
-	err := targets[0].Apply(keyword, value)
-	if err != nil {
-		c.errorf(scalar, err.Error())
-		return
-	}
-	for _, styles := range targets[1:] {
-		c.compileStyleFieldInit(styles, f, keyword)
-		_ = styles.Apply(keyword, value)
+	if keyword == "fill-pattern" && f.Map() != nil {
+		for _, ff := range f.Map().Fields {
+			if c.stopped() {
+				return
+			}
+			if !strings.EqualFold(ff.Name.ScalarString(), "color") || !ff.Name.IsUnquoted() {
+				c.errorf(ff.LastRef().AST(), `invalid fill-pattern subfield: "%s"`, ff.Name.ScalarString())
+				continue
+			}
+			if ff.Map() != nil && len(ff.Map().Fields) > 0 {
+				c.errorf(ff.LastRef().AST(), `"color" cannot have subfields`)
+				continue
+			}
+			if ff.Primary() == nil {
+				c.errorf(ff.LastRef().AST(), `missing value for fill-pattern "color"`)
+				continue
+			}
+			scalar := ff.Primary().Value
+			implicit := c.isImplicitPrimary(ff)
+			set := &d2graph.Scalar{MapKey: ff.PrimarySourceKey()}
+			targets[0].FillPatternColor = set
+			c.markImplicitScalar(set, implicit)
+			if err := targets[0].Apply("fill-pattern.color", scalar.ScalarString()); err != nil {
+				c.errorf(scalar, err.Error())
+				continue
+			}
+			for _, styles := range targets[1:] {
+				s := &d2graph.Scalar{MapKey: ff.PrimarySourceKey()}
+				styles.FillPatternColor = s
+				c.markImplicitScalar(s, implicit)
+				_ = styles.Apply("fill-pattern.color", scalar.ScalarString())
+			}
+		}
 	}
 }
 
