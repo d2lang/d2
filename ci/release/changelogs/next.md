@@ -6,6 +6,8 @@
 
 #### Improvements 🧹
 
+- `package` shapes place `top-left` and `top-center` labels inside the top tab when they fit. [#1739](https://github.com/d2lang/d2/issues/1739)
+
 #### Bugfixes ⛑️
 
 - Fixed stroke and label colors that could come from the earlier of two unfiltered connection globs when the connection was declared after both. [#2485](https://github.com/d2lang/d2/issues/2485)
