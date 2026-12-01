@@ -1,6 +1,20 @@
 "use strict";
 window.addEventListener("DOMContentLoaded", () => {
   init(1000);
+  if (window.matchMedia) {
+    const darkMedia = window.matchMedia("(prefers-color-scheme: dark)");
+    const onSchemeChange = () => {
+      const svgEl = document.querySelector("#d2-svg-container .d2-svg");
+      if (svgEl) {
+        syncBodyBackground(svgEl);
+      }
+    };
+    if (darkMedia.addEventListener) {
+      darkMedia.addEventListener("change", onSchemeChange);
+    } else if (darkMedia.addListener) {
+      darkMedia.addListener(onSchemeChange);
+    }
+  }
 });
 
 function init(reconnectDelay) {
@@ -30,6 +44,7 @@ function init(reconnectDelay) {
       const svgEl = d2SVG.querySelector(".d2-svg");
       // just use inner SVG in watch mode
       svgEl.parentElement.replaceWith(svgEl);
+      syncBodyBackground(svgEl);
       const width = Number(svgEl.getAttribute("width"));
       const height = Number(svgEl.getAttribute("height"));
       const scale = msg.scale ?? null;
@@ -69,6 +84,20 @@ function init(reconnectDelay) {
       init(reconnectDelay);
     }, reconnectDelay);
   };
+}
+
+function syncBodyBackground(svgEl) {
+  const bgRect = svgEl.querySelector(":scope > rect");
+  if (!bgRect) {
+    document.body.style.backgroundColor = "";
+    return;
+  }
+  const fill = window.getComputedStyle(bgRect).fill;
+  if (!fill || fill === "none" || fill === "transparent" || fill === "rgba(0, 0, 0, 0)") {
+    document.body.style.backgroundColor = "";
+    return;
+  }
+  document.body.style.backgroundColor = fill;
 }
 
 const changeFavicon = function (iconURL) {
