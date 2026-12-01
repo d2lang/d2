@@ -132,7 +132,7 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 					value := style.Primary().Value.ScalarString()
 					if !strings.EqualFold(value, "true") && !strings.EqualFold(value, "false") {
 						if _, err := d2graph.ParseConnectionIconAnimation(value); err == nil {
-							// Connection icon cadences (e.g. 2s, fast) do not apply to shape icons.
+							// Connection icon cadences (e.g. 2/s, 200ms) do not apply to shape icons.
 							continue
 						}
 					}

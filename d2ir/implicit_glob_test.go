@@ -4,9 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/d2lang/util-go/assert"
 	"github.com/d2lang/util-go/mapfs"
-	"github.com/stretchr/testify/require"
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2ir"
