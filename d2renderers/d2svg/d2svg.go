@@ -1092,6 +1092,11 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 	if connection.DstLabel != nil && connection.DstLabel.Label != "" {
 		fmt.Fprint(writer, renderArrowheadLabel(connection, connection.DstLabel.Label, true, inlineTheme))
 	}
+	if connection.Tooltip != "" {
+		writer.buf.WriteString(`<title>`)
+		writer.buf.WriteString(svg.EscapeText(connection.Tooltip))
+		writer.buf.WriteString(`</title>`)
+	}
 	writer.buf.WriteString(`</g>`)
 	return
 }
