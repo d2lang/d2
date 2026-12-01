@@ -93,7 +93,13 @@ type RenderOpts struct {
 	AnimateProgress *bool
 	// AnimateProgressColor overrides the color of an enabled progress line.
 	AnimateProgressColor string
-	Font                 string
+	// Title sets the root SVG <title> and enables role="img" with aria-labelledby.
+	// When empty, Render inherits diagram.Config.Title.
+	Title string
+	// Description sets the root SVG <desc> and enables role="img" with aria-labelledby.
+	// When empty, Render inherits diagram.Config.Description, then diagram.Description.
+	Description string
+	Font        string
 	// ImageSize supplies metadata for fitted images before SVG drawing.
 	ImageSize ImageSize `json:"-"`
 	// Scale multiplies the outer SVG dimensions by this factor. When nil, Render
@@ -1085,6 +1091,11 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 	}
 	if connection.DstLabel != nil && connection.DstLabel.Label != "" {
 		fmt.Fprint(writer, renderArrowheadLabel(connection, connection.DstLabel.Label, true, inlineTheme))
+	}
+	if connection.Tooltip != "" {
+		writer.buf.WriteString(`<title>`)
+		writer.buf.WriteString(svg.EscapeText(connection.Tooltip))
+		writer.buf.WriteString(`</title>`)
 	}
 	writer.buf.WriteString(`</g>`)
 	return
@@ -2330,6 +2341,8 @@ func mergeRenderOpts(opts *RenderOpts, cfg *d2target.Config) *RenderOpts {
 			merged.AnimateProgress = cfg.AnimateProgress
 		}
 		merged.AnimateProgressColor = cfg.ResolveAnimateProgressColor(merged.AnimateProgressColor)
+		merged.Title = cfg.ResolveTitle(merged.Title)
+		merged.Description = cfg.ResolveDescription(merged.Description)
 	}
 	if merged.Scale != nil && *merged.Scale == -1 {
 		merged.Scale = nil
@@ -2812,8 +2825,15 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 		if opts.OmitVersion == nil || !*opts.OmitVersion {
 			versionAttr = ` data-d2-version="` + svg.EscapeAttribute(version.Version) + `"`
 		}
+		desc := opts.Description
+		if strings.TrimSpace(desc) == "" {
+			desc = diagram.Description
+		}
+		a11yAttrs, a11yElements := svg.AccessibleMetadata(diagramHash, opts.Title, desc)
 		fitToScreenWrapperOpening = `<svg xmlns="http://www.w3.org/2000/svg"` + xlink + versionAttr +
-			` preserveAspectRatio="` + alignment + ` meet" viewBox="0 0 ` + strconv.Itoa(w) + " " + strconv.Itoa(h) + `"` + dimensions + ">"
+			svg.RenderAttributes(a11yAttrs...) +
+			` preserveAspectRatio="` + alignment + ` meet" viewBox="0 0 ` + strconv.Itoa(w) + " " + strconv.Itoa(h) + `"` + dimensions + ">" +
+			a11yElements
 		if opts.NoXMLTag == nil || !*opts.NoXMLTag {
 			xmlTag = `<?xml version="1.0" encoding="utf-8"?>`
 		}

@@ -13,8 +13,8 @@ func sameRecursiveEndpoints(edge *d2ast.Edge) bool {
 		edge.Src.Path[0].ScalarString() == edge.Dst.Path[0].ScalarString()
 }
 
-// Recursive globs can pass through board keywords only for ***. Both kinds
-// skip definitions such as classes and vars.
+// Recursive globs skip reserved keyword subtrees such as shape options,
+// annotations, style, classes, and vars. Only *** passes through board keywords.
 func skipRecursiveGlobField(name d2ast.String, triple bool) bool {
 	if name == nil {
 		return true
@@ -32,7 +32,7 @@ func (m *Map) recursiveGlobContains(f *Field, triple bool) bool {
 	}
 	path := m.pathToField(f)
 	for _, part := range path {
-		if skipRecursiveGlobField(part.Name, triple) {
+		if NodeBoardKind(part) == "" && skipRecursiveGlobField(part.Name, triple) {
 			return false
 		}
 	}
@@ -84,7 +84,7 @@ func (m *Map) selectRecursiveEdges(id *EdgeID, ref *RefContext, glob *globContex
 			if !c.reserveGlobWork(ref.Edge, 1) {
 				return nil
 			}
-			if skipRecursiveGlobField(f.Name, triple) || !canTrimEdgeScope(f.Name) {
+			if (NodeBoardKind(f) == "" && skipRecursiveGlobField(f.Name, triple)) || !canTrimEdgeScope(f.Name) {
 				continue
 			}
 			if child := f.Map(); child.mayHaveEdges() {

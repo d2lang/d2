@@ -40,9 +40,10 @@ func (c *compiler) validateImageSource(obj *d2graph.Object, m *d2ir.Map) {
 	}
 }
 
-func (c *compiler) compileImageShapeOptions(obj *d2graph.Object, fields []*d2ir.Field) {
+func (c *compiler) compileImageShapeOptions(obj *d2graph.Object, entries []shapeOptionEntry) {
 	var source *url.URL
-	for _, shape := range fields {
+	for _, entry := range entries {
+		shape := entry.field
 		options := shape.Map()
 		if edges := options.Edges; len(edges) != 0 {
 			c.errorf(edges[0].LastRef().AST(), "image shape options cannot contain connections")
@@ -63,6 +64,9 @@ func (c *compiler) compileImageShapeOptions(obj *d2graph.Object, fields []*d2ir.
 			}
 			name := strings.ToLower(option.Name.ScalarString())
 			if !option.Name.IsUnquoted() || (name != "src" && name != "fit" && name != "position") {
+				if isImplicitShapeOption(entry, option) {
+					continue
+				}
 				c.errorf(fieldErrorNode(option), "unknown image shape option %q", option.Name.ScalarString())
 				continue
 			}

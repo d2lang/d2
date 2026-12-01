@@ -177,6 +177,11 @@ func (g *Graph) IDA() []string {
 // share coordinates for playback. Both graphs are local to one compilation.
 type LayoutContinuation func(ctx context.Context, previous, current *Graph) (bool, error)
 
+// LayoutTween may refine the interstitial graphs of a completed transition.
+// The start and end layouts are read-only. Return true when end.TweenFrames
+// must be exported again to render their updated geometry.
+type LayoutTween func(ctx context.Context, start, end *Graph) (bool, error)
+
 type LayoutGraph func(context.Context, *Graph) error
 type RouteEdges func(context.Context, *Graph, []*Edge) error
 

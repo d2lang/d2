@@ -702,3 +702,36 @@ layers: {
 		t.Fatal("selected subtree should cycle through both two-second boards")
 	}
 }
+
+func TestAccessibleSVGMetadata(t *testing.T) {
+	const source = `vars: {d2-config: {title: "Order Flow"; description: "Routes orders to Postgres."}}
+api -> db`
+	compiled, err := Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := compiled.(CompileResponse)
+	if resp.RenderOptions.Title != "Order Flow" || resp.RenderOptions.Description != "Routes orders to Postgres." {
+		t.Fatalf("unexpected renderOptions: %+v", resp.RenderOptions)
+	}
+	out, err := Render(wasmJSONArgument(t, RenderRequest{Diagram: &resp.Diagram}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svg := string(out.([]byte))
+	if !strings.Contains(svg, `role="img"`) || !strings.Contains(svg, ">Order Flow</title>") || !strings.Contains(svg, ">Routes orders to Postgres.</desc>") {
+		t.Fatalf("rendered SVG missing source accessible metadata:\n%s", svg)
+	}
+
+	outOverride, err := Render(wasmJSONArgument(t, RenderRequest{
+		Diagram: &resp.Diagram,
+		Opts:    &RenderOptions{Title: "Custom Title"},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svgOverride := string(outOverride.([]byte))
+	if !strings.Contains(svgOverride, ">Custom Title</title>") || !strings.Contains(svgOverride, ">Routes orders to Postgres.</desc>") {
+		t.Fatalf("render override did not preserve description or apply title:\n%s", svgOverride)
+	}
+}

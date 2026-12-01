@@ -126,8 +126,12 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 				branches[f] = true
 			}
 			if branch && childShape != "" {
-				c.errorf(f.LastRef().AST(), "a branch cannot have a shape; place nested shapes inside the branch")
-				invalid = true
+				if hasExplicitShape(f.Map()) {
+					c.errorf(f.LastRef().AST(), "a branch cannot have a shape; place nested shapes inside the branch")
+					invalid = true
+				} else {
+					childShape = ""
+				}
 			}
 			childIsGroup := childShape == d2target.ShapeSequenceDiagramEdgeGroup || branch
 			if isGroup && !childIsGroup && childShape != d2target.ShapeSequenceDiagramCheckpoint {
@@ -322,16 +326,35 @@ func (c *compiler) sequenceScope(ref d2ir.Reference) ([]d2ast.String, bool) {
 	return path, true
 }
 
+func hasExplicitShape(m *d2ir.Map) bool {
+	if m == nil {
+		return false
+	}
+	shape := m.GetField(d2ast.FlatUnquotedString("shape"))
+	return shape != nil && shape.Primary() != nil && !shape.PrimaryImplicit()
+}
+
 func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 	for _, obj := range append([]*d2graph.Object{g.Root}, g.Objects...) {
+		if obj.IsSequenceDiagramBranch() && obj.Shape.Value != "" && c.isImplicitShape(&obj.Attributes) {
+			obj.Shape = d2graph.Scalar{}
+		}
 		switch obj.Shape.Value {
 		case d2target.ShapeSequenceDiagramV2:
 			if obj.Direction.MapKey != nil && obj.Direction.Value != "down" {
-				c.errorf(obj.Direction.MapKey, "sequence-diagram lays out messages from top to bottom; direction must be down")
+				if c.isImplicitDirection(&obj.Attributes) {
+					obj.Direction = d2graph.Scalar{}
+				} else {
+					c.errorf(obj.Direction.MapKey, "sequence-diagram lays out messages from top to bottom; direction must be down")
+				}
 			}
 		case d2target.ShapeSequenceDiagramEdgeGroup:
 			if obj.WidthAttr != nil {
-				c.errorf(obj.WidthAttr.MapKey, "edge-group width is determined by its participants")
+				if c.isImplicitScalar(obj.WidthAttr) {
+					obj.WidthAttr = nil
+				} else {
+					c.errorf(obj.WidthAttr.MapKey, "edge-group width is determined by its participants")
+				}
 			}
 			if !obj.OuterSequenceDiagram().IsSequenceDiagramV2() ||
 				(!obj.Parent.IsSequenceDiagramV2() && !obj.Parent.IsSequenceDiagramGroup() && !obj.Parent.IsSequenceDiagramBranch()) {
@@ -345,7 +368,11 @@ func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 				c.errorf(obj.Shape.MapKey, "sequence-diagram-checkpoint cannot have children")
 			}
 			if obj.NearKey != nil {
-				c.errorf(obj.NearKey, "sequence-diagram-checkpoint is positioned by its declaration on the timeline")
+				if c.isImplicitNear(&obj.Attributes) {
+					obj.NearKey = nil
+				} else {
+					c.errorf(obj.NearKey, "sequence-diagram-checkpoint is positioned by its declaration on the timeline")
+				}
 			}
 		case d2target.ShapeSequenceDiagramActorGroup:
 			if !obj.Parent.IsSequenceDiagramV2() && !obj.Parent.IsSequenceDiagramActorGroup() {
@@ -404,7 +431,11 @@ func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 		}
 		byDiagram[srcDiagram] = append(byDiagram[srcDiagram], e)
 		if near := e.Attributes.LabelPosition; near != nil && !d2ast.LabelPositionsMapping[near.Value].IsEdgePosition() {
-			c.errorf(near.MapKey, "sequence message label.near must use outside-top, center, or outside-bottom with left, center, or right")
+			if c.isImplicitScalar(near) {
+				e.Attributes.LabelPosition = nil
+			} else {
+				c.errorf(near.MapKey, "sequence message label.near must use outside-top, center, or outside-bottom with left, center, or right")
+			}
 		}
 		if srcDiagram.Sequence != nil && srcDiagram.Sequence.Numbered {
 			numbers[srcDiagram]++
