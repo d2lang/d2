@@ -11,7 +11,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
-	"github.com/d2lang/d2/lib/log"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/util-go/assert"
 )
@@ -43,7 +43,7 @@ func TestRichConnectionLabelsPreserveLinks(t *testing.T) {
 			diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), script, &d2lib.CompileOptions{
 				Ruler:          ruler,
 				LayoutResolver: layoutResolver,
-			}, nil)
+			})
 			assert.Success(t, err)
 
 			out, err := d2svg.Render(diagram, nil)

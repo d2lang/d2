@@ -13,11 +13,11 @@ import (
 	"github.com/d2lang/util-go/go2"
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
-	"github.com/d2lang/d2/lib/svg"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -58,6 +58,8 @@ type Config struct {
 	Pad                  *int64          `json:"pad"`
 	Center               *bool           `json:"center"`
 	LayoutEngine         *string         `json:"layoutEngine"`
+	Title                string          `json:"title,omitempty"`
+	Description          string          `json:"description,omitempty"`
 	ThemeOverrides       *ThemeOverrides `json:"themeOverrides,omitempty"`
 	DarkThemeOverrides   *ThemeOverrides `json:"darkThemeOverrides,omitempty"`
 	// Data is a data structure for holding user-defined data
@@ -92,6 +94,22 @@ func (c *Config) ResolveAnimateProgressColor(override string) string {
 		return override
 	}
 	return c.AnimateProgressColor
+}
+
+// ResolveTitle gives a nonempty render setting precedence over the source.
+func (c *Config) ResolveTitle(override string) string {
+	if override != "" || c == nil {
+		return override
+	}
+	return c.Title
+}
+
+// ResolveDescription gives a nonempty render setting precedence over the source.
+func (c *Config) ResolveDescription(override string) string {
+	if override != "" || c == nil {
+		return override
+	}
+	return c.Description
 }
 
 // ValidateAnimateProgressColor permits an unset override or a solid, opaque
@@ -547,12 +565,15 @@ func (diagram Diagram) NestedBoundingBox() (topLeft, bottomRight Point) {
 }
 
 func (diagram Diagram) BoundingBox() (topLeft, bottomRight Point) {
-	tl, br := diagram.InkBoundingBox()
-	if caption := diagram.CaptionBox(tl, br); caption != nil {
-		tl.X = min(tl.X, int(math.Floor(caption.TopLeft.X)))
-		tl.Y = min(tl.Y, int(math.Floor(caption.TopLeft.Y)))
-		br.X = max(br.X, int(math.Ceil(caption.TopLeft.X+caption.Width)))
-		br.Y = max(br.Y, int(math.Ceil(caption.TopLeft.Y+caption.Height)))
+	inkTL, inkBR := diagram.InkBoundingBox()
+	tl, br := inkTL, inkBR
+	for _, a := range []*Annotation{diagram.Root.LeavingAnnotation, diagram.Root.Annotation} {
+		if caption := a.CaptionBox(inkTL, inkBR); caption != nil {
+			tl.X = min(tl.X, int(math.Floor(caption.TopLeft.X)))
+			tl.Y = min(tl.Y, int(math.Floor(caption.TopLeft.Y)))
+			br.X = max(br.X, int(math.Ceil(caption.TopLeft.X+caption.Width)))
+			br.Y = max(br.Y, int(math.Ceil(caption.TopLeft.Y+caption.Height)))
+		}
 	}
 	if c := diagram.Canvas; c != nil {
 		tl.X, tl.Y = min(tl.X, c.X), min(tl.Y, c.Y)
@@ -593,7 +614,7 @@ func (diagram Diagram) InkBoundingBox() (topLeft, bottomRight Point) {
 			y2 = go2.Max(y2, int(math.Ceil(point.Y))+halfStroke)
 		}
 
-		if connection.Label != "" {
+		if connection.HasLabel() {
 			labelTL := connection.GetLabelTopLeft()
 			x1 = go2.Min(x1, int(labelTL.X))
 			y1 = go2.Min(y1, int(labelTL.Y))
@@ -783,7 +804,7 @@ func calculateTooltipBounds(targetShape Shape, diagramFontFamily, diagramMonoFon
 		if strings.EqualFold(targetShape.FontFamily, "mono") {
 			fontFamily = monoFontFamily
 		} else if targetShape.FontFamily != "" && !strings.EqualFold(targetShape.FontFamily, "default") {
-			if family, ok := d2fonts.D2_FONT_TO_FAMILY[strings.ToLower(targetShape.FontFamily)]; ok {
+			if family, ok := d2fonts.LookupFamily(targetShape.FontFamily); ok {
 				fontFamily = &family
 			}
 		}
@@ -873,16 +894,20 @@ func (diagram Diagram) appendCorpus(corpus *strings.Builder) {
 			}
 		}
 		if s.Type == ShapeSQLTable {
-			for _, c := range s.Columns {
-				for _, t := range c.Texts(0) {
+			keyLayout := s.PrimaryKeyLayout()
+			for index, c := range s.Columns {
+				columnTexts := c.Texts(0)
+				constraint, _ := keyLayout.Constraint(index, columnTexts[2].Text)
+				columnTexts[2].Text = constraint
+				for _, t := range columnTexts {
 					corpus.WriteString(t.Text)
 				}
-				corpus.WriteString(c.ConstraintAbbr())
+				corpus.WriteString(constraint)
 			}
 		}
 	}
 	for _, c := range diagram.Connections {
-		corpus.WriteString(c.Label)
+		corpus.WriteString(NumberedCaption(c.SequenceNumber, c.Label))
 		if c.Annotation != nil {
 			corpus.WriteString(c.Annotation.Label)
 		}
@@ -907,7 +932,7 @@ func (diagram Diagram) appendCorpus(corpus *strings.Builder) {
 			corpus.WriteString(s.Label)
 		}
 		for _, c := range diagram.Legend.Connections {
-			corpus.WriteString(c.Label)
+			corpus.WriteString(NumberedCaption(c.SequenceNumber, c.Label))
 		}
 	}
 }
@@ -941,7 +966,9 @@ type Shape struct {
 	ID   string `json:"id"`
 	Type string `json:"type"`
 
-	Classes []string `json:"classes,omitempty"`
+	// SequenceRole preserves the v2 timeline role independently of shape geometry and paint order.
+	SequenceRole string   `json:"sequenceRole,omitempty"`
+	Classes      []string `json:"classes,omitempty"`
 
 	// MotionOffset preserves the fractional translation of a sampled shape. Pos
 	// remains the integer coordinate used by layout and static render targets.
@@ -980,12 +1007,14 @@ type Shape struct {
 	Multiple     bool `json:"multiple"`
 	DoubleBorder bool `json:"double-border"`
 
-	Tooltip          string   `json:"tooltip"`
-	Link             string   `json:"link"`
-	PrettyLink       string   `json:"prettyLink,omitempty"`
-	Icon             *url.URL `json:"icon"`
-	IconBorderRadius int      `json:"iconBorderRadius,omitempty"`
-	IconPosition     string   `json:"iconPosition"`
+	Tooltip          string        `json:"tooltip"`
+	Link             string        `json:"link"`
+	PrettyLink       string        `json:"prettyLink,omitempty"`
+	Icon             *url.URL      `json:"icon"`
+	IconBorderRadius int           `json:"iconBorderRadius,omitempty"`
+	IconPosition     string        `json:"iconPosition"`
+	ImageFit         ImageFit      `json:"imageFit,omitempty"`
+	ImagePosition    ImagePosition `json:"imagePosition,omitempty"`
 
 	// Whether the shape should allow shapes behind it to bleed through
 	// Currently just used for sequence diagram groups
@@ -1032,6 +1061,38 @@ func (s *Shape) renderedBox() *geo.Box {
 	return geo.NewBox(&p, float64(s.Width), float64(s.Height))
 }
 
+// paintedBox returns the shape's rendered box expanded for top-right 3D
+// extrusions and multiple-card offsets drawn by the renderers.
+func (s *Shape) paintedBox() *geo.Box {
+	box := s.renderedBox()
+	dx, dy := s.paintedEffectOffset()
+	if dx == 0 && dy == 0 {
+		return box
+	}
+	return geo.NewBox(geo.NewPoint(box.TopLeft.X, box.TopLeft.Y-float64(dy)), box.Width+float64(dx), box.Height+float64(dy))
+}
+
+func (s *Shape) paintedEffectOffset() (dx, dy int) {
+	if s.ThreeDee {
+		switch s.Type {
+		case "", ShapeRectangle, ShapeSquare, ShapeSequenceDiagram, ShapeSequenceDiagramV2,
+			ShapeSequenceDiagramEdgeGroup, ShapeSequenceDiagramActorGroup, ShapeSequenceDiagramActor, ShapeHierarchy:
+			return THREE_DEE_OFFSET, THREE_DEE_OFFSET
+		case ShapeHexagon:
+			return THREE_DEE_OFFSET, THREE_DEE_OFFSET / 2
+		}
+	}
+	if s.Multiple {
+		switch s.Type {
+		case ShapeClass, ShapeSQLTable, ShapeImage, ShapeText, ShapeCode:
+			return 0, 0
+		default:
+			return MULTIPLE_OFFSET, MULTIPLE_OFFSET
+		}
+	}
+	return 0, 0
+}
+
 // Geometry returns the same outline and inner content box used for rendering.
 func (s *Shape) Geometry() shape.Shape {
 	return s.geometry(s.Pos, s.Width, s.Height)
@@ -1046,6 +1107,14 @@ func (s *Shape) geometry(pos Point, width, height int) shape.Shape {
 	return g
 }
 
+// LabelBox is the outline or inner content box anchoring an ordinary caption.
+func (s *Shape) LabelBox(position label.Position, outline shape.Shape) *geo.Box {
+	if position.IsOutside() || position.IsBorder() {
+		return s.OuterLabelBox(outline.GetBox())
+	}
+	return outline.GetInnerBox()
+}
+
 // LabelTopLeft resolves both ordinary captions and intermediate animation anchors.
 func (s *Shape) LabelTopLeft(position label.Position, box *geo.Box) *geo.Point {
 	if p := s.MotionLabelTopLeft; p != nil {
@@ -1055,6 +1124,18 @@ func (s *Shape) LabelTopLeft(position label.Position, box *geo.Box) *geo.Point {
 		box = s.geometry(b.Point, b.Width, b.Height).GetInnerBox()
 	}
 	return position.GetPointOnBox(box, label.PADDING, float64(s.LabelWidth), float64(s.LabelHeight))
+}
+
+// CodeBlockBounds places code inside a v2 page note. Other code backgrounds
+// use the dimensions of their enclosing shape.
+func (s *Shape) CodeBlockBounds() *geo.Box {
+	outline := s.Geometry()
+	position := label.FromString(s.LabelPosition)
+	if s.SequenceRole != "note" || position == label.Unset {
+		return outline.GetBox()
+	}
+	topLeft := s.LabelTopLeft(position, s.LabelBox(position, outline))
+	return geo.NewBox(topLeft, float64(s.LabelWidth), float64(s.LabelHeight))
 }
 
 // ResolveGradientAngles applies the paint box for each CSS degree angle.
@@ -1074,7 +1155,19 @@ func (c *Connection) ResolveGradientAngles() {
 		c.Stroke = color.GradientForBox(c.Stroke, box.Width, box.Height)
 	}
 	lw, lh := float64(c.LabelWidth), float64(c.LabelHeight)
-	c.Color, c.Fill = color.GradientForBox(c.Color, lw, lh), color.GradientForBox(c.Fill, lw, lh)
+	c.Color = color.GradientForBox(c.Color, lw, lh)
+	_, _, width, height := c.LabelFillBounds(0, 0)
+	c.Fill = color.GradientForBox(c.Fill, width, height)
+}
+
+// LabelFillBounds returns the painted background of the connection label.
+// Plain captions have a padded rounded rectangle. Markdown paints its viewport.
+func (c *Connection) LabelFillBounds(x, y float64) (left, top, width, height float64) {
+	width, height = float64(c.LabelWidth), float64(c.LabelHeight)
+	if c.Language == "" {
+		return x - 4, y - 3, width + 8, height + 6
+	}
+	return x, y, width, height
 }
 
 func (s Shape) RenderedStrokeWidth() float64 {
@@ -1095,6 +1188,12 @@ func (s *Shape) CanShadeSketchFill() bool {
 
 func validSketchFillPaint(paint string) bool {
 	return color.IsThemeColor(paint) || (!color.IsGradient(paint) && color.ValidColor(paint))
+}
+
+// IsSequenceHeader also recognizes repeated participants drawn at a checkpoint
+// or mirrored at the bottom of the diagram.
+func (s *Shape) IsSequenceHeader() bool {
+	return s.SequenceRole == "actor" || s.SequenceRole == "repeat"
 }
 
 func (s Shape) GetFontColor() string {
@@ -1240,8 +1339,13 @@ type ConnectionIconAnimation struct {
 type Connection struct {
 	ID string `json:"id"`
 
-	MotionClip  *MotionClip  `json:"motionClip,omitempty"`
-	MotionLabel *MotionLabel `json:"motionLabel,omitempty"`
+	SequenceNumber      int          `json:"sequenceNumber,omitempty"`
+	SequenceNumberWidth int          `json:"sequenceNumberWidth,omitempty"`
+	SequenceRole        string       `json:"sequenceRole,omitempty"`
+	MotionClip          *MotionClip  `json:"motionClip,omitempty"`
+	MotionLabel         *MotionLabel `json:"motionLabel,omitempty"`
+	// MotionCorners keeps terminal corners inside short approach segments on a moving wire.
+	MotionCorners bool `json:"motionCorners,omitempty"`
 	// MotionTip marks the free end of a partially drawn connection.
 	MotionTip TraceEndpoint `json:"motionTip,omitempty"`
 	// MotionDashOffset pins a backward trace’s dashes to its stationary end.
@@ -1298,6 +1402,31 @@ type Connection struct {
 	ZIndex int `json:"zIndex"`
 }
 
+// SequenceNumberGap separates the ordinal from a rich message label, in pixels.
+const SequenceNumberGap = 4
+
+// NumberedCaption formats an ordinal for plain text renderers without changing the authored label.
+func NumberedCaption(number int, label string) string {
+	if number <= 0 {
+		return label
+	}
+	n := strconv.Itoa(number)
+	if label == "" {
+		return n
+	}
+	return n + ". " + label
+}
+
+func (c Connection) HasLabel() bool { return c.Label != "" || c.SequenceNumber > 0 }
+
+// Rich labels reserve room for a separate number so the parser sees only the authored content.
+func (c Connection) RichNumber() string {
+	if c.SequenceNumber <= 0 || c.Language == "" {
+		return ""
+	}
+	return strconv.Itoa(c.SequenceNumber) + "."
+}
+
 const ConnectionIconTriangle = "triangle"
 
 var ConnectionIconShapes = []string{ShapeCircle, ShapeSquare, ConnectionIconTriangle, ShapeDiamond}
@@ -1316,7 +1445,7 @@ func (c *Connection) GetIconPosition() *geo.Point {
 	}
 
 	size := float64(c.IconSize())
-	if c.Label != "" {
+	if c.HasLabel() {
 		labelTL := c.GetLabelTopLeft()
 		if labelTL != nil {
 			// Position icon to the left of the label with a small gap
@@ -1496,6 +1625,12 @@ const (
 	DefaultArrowhead Arrowhead = TriangleArrowhead
 )
 
+// IsArrowhead reports whether s (case-insensitive) is a valid arrowhead shape name.
+func IsArrowhead(s string) bool {
+	_, ok := Arrowheads[strings.ToLower(s)]
+	return ok
+}
+
 // valid values for arrowhead.shape
 var Arrowheads = map[string]struct{}{
 	string(NoArrowhead):       {},
@@ -1624,32 +1759,44 @@ func NewPoint(x, y int) Point {
 }
 
 const (
-	ShapeRectangle       = "rectangle"
-	ShapeSquare          = "square"
-	ShapePage            = "page"
-	ShapeParallelogram   = "parallelogram"
-	ShapeDocument        = "document"
-	ShapeCylinder        = "cylinder"
-	ShapeQueue           = "queue"
-	ShapePackage         = "package"
-	ShapeStep            = "step"
-	ShapeCallout         = "callout"
-	ShapeStoredData      = "stored_data"
-	ShapePerson          = "person"
-	ShapeC4Person        = "c4-person"
-	ShapeDiamond         = "diamond"
-	ShapeOval            = "oval"
-	ShapeCircle          = "circle"
-	ShapeHexagon         = "hexagon"
-	ShapeCloud           = "cloud"
-	ShapeText            = "text"
-	ShapeCode            = "code"
-	ShapeClass           = "class"
-	ShapeSQLTable        = "sql_table"
-	ShapeImage           = "image"
-	ShapeSequenceDiagram = "sequence_diagram"
-	ShapeHierarchy       = "hierarchy"
+	ShapeRectangle                 = "rectangle"
+	ShapeSquare                    = "square"
+	ShapePage                      = "page"
+	ShapeParallelogram             = "parallelogram"
+	ShapeDocument                  = "document"
+	ShapeCylinder                  = "cylinder"
+	ShapeQueue                     = "queue"
+	ShapePackage                   = "package"
+	ShapeStep                      = "step"
+	ShapeCallout                   = "callout"
+	ShapeStoredData                = "stored-data"
+	ShapePerson                    = "person"
+	ShapeC4Person                  = "c4-person"
+	ShapeDiamond                   = "diamond"
+	ShapeOval                      = "oval"
+	ShapeCircle                    = "circle"
+	ShapeHexagon                   = "hexagon"
+	ShapeCloud                     = "cloud"
+	ShapeText                      = "text"
+	ShapeCode                      = "code"
+	ShapeClass                     = "class"
+	ShapeSQLTable                  = "sql-table"
+	ShapeImage                     = "image"
+	ShapeSequenceDiagram           = "sequence_diagram"
+	ShapeSequenceDiagramV2         = "sequence-diagram"
+	ShapeSequenceDiagramActorGroup = "actor-group"
+	ShapeSequenceDiagramActor      = "actor"
+	ShapeSequenceDiagramEdgeGroup  = "edge-group"
+	ShapeSequenceDiagramCheckpoint = "sequence-diagram-checkpoint"
+	ShapeHierarchy                 = "hierarchy"
 )
+
+// AllShapes returns a fresh copy of the canonical D2 shape names.
+func AllShapes() []string {
+	out := make([]string, len(Shapes))
+	copy(out, Shapes)
+	return out
+}
 
 var Shapes = []string{
 	ShapeRectangle,
@@ -1676,7 +1823,37 @@ var Shapes = []string{
 	ShapeSQLTable,
 	ShapeImage,
 	ShapeSequenceDiagram,
+	ShapeSequenceDiagramV2,
+	ShapeSequenceDiagramCheckpoint,
+	ShapeSequenceDiagramEdgeGroup,
+	ShapeSequenceDiagramActorGroup,
+	ShapeSequenceDiagramActor,
 	ShapeHierarchy,
+}
+
+// deprecatedShapeNames maps the underscore spellings of shapes to their
+// hyphenated names. The legacy sequence_diagram is not an alias: it selects
+// different rules from sequence-diagram.
+var deprecatedShapeNames = map[string]string{
+	"sql_table":   ShapeSQLTable,
+	"stored_data": ShapeStoredData,
+}
+
+// CanonicalShape returns the name D2 uses for the shape spelled s, folding
+// case and deprecated underscore spellings. Unknown names are only lowercased.
+func CanonicalShape(s string) string {
+	s = strings.ToLower(s)
+	if canonical, ok := deprecatedShapeNames[s]; ok {
+		return canonical
+	}
+	return s
+}
+
+// DeprecatedShapeName reports the hyphenated name of a deprecated underscore
+// spelling of a shape, such as "sql-table" for "sql_table".
+func DeprecatedShapeName(s string) (canonical string, ok bool) {
+	canonical, ok = deprecatedShapeNames[strings.ToLower(s)]
+	return canonical, ok
 }
 
 func IsShape(s string) bool {
@@ -1684,8 +1861,9 @@ func IsShape(s string) bool {
 		// Default shape is rectangle.
 		return true
 	}
+	s = CanonicalShape(s)
 	for _, s2 := range Shapes {
-		if strings.EqualFold(s, s2) {
+		if s == s2 {
 			return true
 		}
 	}
@@ -1721,32 +1899,37 @@ func (text MText) GetColor(isItalic bool) string {
 }
 
 var DSL_SHAPE_TO_SHAPE_TYPE = map[string]string{
-	"":                   shape.SQUARE_TYPE,
-	ShapeRectangle:       shape.SQUARE_TYPE,
-	ShapeSquare:          shape.REAL_SQUARE_TYPE,
-	ShapePage:            shape.PAGE_TYPE,
-	ShapeParallelogram:   shape.PARALLELOGRAM_TYPE,
-	ShapeDocument:        shape.DOCUMENT_TYPE,
-	ShapeCylinder:        shape.CYLINDER_TYPE,
-	ShapeQueue:           shape.QUEUE_TYPE,
-	ShapePackage:         shape.PACKAGE_TYPE,
-	ShapeStep:            shape.STEP_TYPE,
-	ShapeCallout:         shape.CALLOUT_TYPE,
-	ShapeStoredData:      shape.STORED_DATA_TYPE,
-	ShapePerson:          shape.PERSON_TYPE,
-	ShapeC4Person:        shape.C4_PERSON_TYPE,
-	ShapeDiamond:         shape.DIAMOND_TYPE,
-	ShapeOval:            shape.OVAL_TYPE,
-	ShapeCircle:          shape.CIRCLE_TYPE,
-	ShapeHexagon:         shape.HEXAGON_TYPE,
-	ShapeCloud:           shape.CLOUD_TYPE,
-	ShapeText:            shape.TEXT_TYPE,
-	ShapeCode:            shape.CODE_TYPE,
-	ShapeClass:           shape.CLASS_TYPE,
-	ShapeSQLTable:        shape.TABLE_TYPE,
-	ShapeImage:           shape.IMAGE_TYPE,
-	ShapeSequenceDiagram: shape.SQUARE_TYPE,
-	ShapeHierarchy:       shape.SQUARE_TYPE,
+	"":                             shape.SQUARE_TYPE,
+	ShapeRectangle:                 shape.SQUARE_TYPE,
+	ShapeSquare:                    shape.REAL_SQUARE_TYPE,
+	ShapePage:                      shape.PAGE_TYPE,
+	ShapeParallelogram:             shape.PARALLELOGRAM_TYPE,
+	ShapeDocument:                  shape.DOCUMENT_TYPE,
+	ShapeCylinder:                  shape.CYLINDER_TYPE,
+	ShapeQueue:                     shape.QUEUE_TYPE,
+	ShapePackage:                   shape.PACKAGE_TYPE,
+	ShapeStep:                      shape.STEP_TYPE,
+	ShapeCallout:                   shape.CALLOUT_TYPE,
+	ShapeStoredData:                shape.STORED_DATA_TYPE,
+	ShapePerson:                    shape.PERSON_TYPE,
+	ShapeC4Person:                  shape.C4_PERSON_TYPE,
+	ShapeDiamond:                   shape.DIAMOND_TYPE,
+	ShapeOval:                      shape.OVAL_TYPE,
+	ShapeCircle:                    shape.CIRCLE_TYPE,
+	ShapeHexagon:                   shape.HEXAGON_TYPE,
+	ShapeCloud:                     shape.CLOUD_TYPE,
+	ShapeText:                      shape.TEXT_TYPE,
+	ShapeCode:                      shape.CODE_TYPE,
+	ShapeClass:                     shape.CLASS_TYPE,
+	ShapeSQLTable:                  shape.TABLE_TYPE,
+	ShapeImage:                     shape.IMAGE_TYPE,
+	ShapeSequenceDiagram:           shape.SQUARE_TYPE,
+	ShapeSequenceDiagramV2:         shape.SQUARE_TYPE,
+	ShapeSequenceDiagramCheckpoint: shape.SQUARE_TYPE,
+	ShapeSequenceDiagramEdgeGroup:  shape.SQUARE_TYPE,
+	ShapeSequenceDiagramActorGroup: shape.SQUARE_TYPE,
+	ShapeSequenceDiagramActor:      shape.SQUARE_TYPE,
+	ShapeHierarchy:                 shape.SQUARE_TYPE,
 }
 
 var SHAPE_TYPE_TO_DSL_SHAPE map[string]string

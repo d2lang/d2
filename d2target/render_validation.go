@@ -8,10 +8,10 @@ import (
 	"time"
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
-	"github.com/d2lang/d2/lib/svg"
 )
 
 const (
@@ -271,6 +271,12 @@ func validateRenderShape(targetShape Shape, path string) error {
 	if targetShape.Type == ShapeImage && targetShape.Icon == nil {
 		return fmt.Errorf("render target %s image is missing an icon", path)
 	}
+	if !targetShape.ImageFit.Valid() {
+		return invalidRenderField(path, "imageFit", targetShape.ImageFit, "must be a supported image fit")
+	}
+	if _, _, ok := targetShape.ImagePosition.Alignment(); !ok {
+		return invalidRenderField(path, "imagePosition", targetShape.ImagePosition, "must be a supported image position")
+	}
 	return nil
 }
 
@@ -382,7 +388,7 @@ func validateRenderFontFamily(family *d2fonts.FontFamily, path string) error {
 	}
 	for _, style := range d2fonts.FontStyles {
 		font := d2fonts.Font{Family: *family, Style: style}
-		face, ok := d2fonts.FontFaces.Lookup(font)
+		face, ok := d2fonts.LookupFace(font)
 		if !ok || len(face) == 0 {
 			return fmt.Errorf("render target %s %q is not a registered font family", path, *family)
 		}
@@ -398,6 +404,26 @@ func validateMotionClip(c *MotionClip, path string) error {
 }
 
 func validateRenderShapeNumbers(targetShape Shape, path string) error {
+	if len(targetShape.PrimaryKey) != 0 {
+		if targetShape.Type != ShapeSQLTable || len(targetShape.PrimaryKey) < 2 || len(targetShape.PrimaryKey) > len(targetShape.Columns) {
+			return invalidRenderField(path, "primaryKey length", len(targetShape.PrimaryKey), "must contain at least two distinct SQL table column indices")
+		}
+		seen := make(map[int]bool, len(targetShape.PrimaryKey))
+		for _, index := range targetShape.PrimaryKey {
+			if index < 0 || index >= len(targetShape.Columns) || seen[index] {
+				return invalidRenderField(path, "primaryKey index", index, "must name a distinct SQL table column in range")
+			}
+			seen[index] = true
+		}
+		for _, column := range targetShape.Columns {
+			if column.HasConstraint(SQLConstraintPrimaryKey) {
+				return invalidRenderField(path, "primaryKey", column.Name.Label, "cannot be used with a primary-key column constraint")
+			}
+		}
+	}
+	if targetShape.PrimaryKeyLabelWidth < 0 {
+		return invalidRenderField(path, "primaryKeyLabelWidth", targetShape.PrimaryKeyLabelWidth, "must be non-negative")
+	}
 	if r := targetShape.RowReveal; r != nil {
 		if targetShape.Type != ShapeSQLTable || r.FullHeight <= 0 || targetShape.Width <= 0 || r.FullHeight < targetShape.Height ||
 			len(targetShape.Columns) == 0 || targetShape.Height <= 0 || targetShape.SQLRowHeight() > float64(targetShape.Height) {

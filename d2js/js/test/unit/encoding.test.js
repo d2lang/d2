@@ -26,7 +26,7 @@ describe("D2 Encoding Tests", () => {
     const script = `network: {
   cell tower: {
     satellites: {
-      shape: stored_data
+      shape: stored-data
       style.multiple: true
     }
     transmitter

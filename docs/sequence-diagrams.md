@@ -1,0 +1,347 @@
+# Sequence diagrams v2
+
+Use `shape: sequence-diagram` for new sequence diagrams. The old
+`shape: sequence_diagram` still compiles and renders with the original
+sequence rules. It emits a deprecation warning ahead of the planned cutover
+in D2 1.0. See [Migrating an existing diagram](#migrating-an-existing-diagram).
+
+Actors appear across the top, and messages and actor events follow their source
+order down the diagram. Actors do not need to be declared before messages refer
+to them. Declare actors first when you want to choose their order or appearance.
+
+## Example
+
+The [light example](examples/sequence-v2/diagram.d2) gives the Outcome frame
+a blue fill and caption. The [dark example](examples/sequence-v2/diagram-dark.d2)
+imports the same timeline and resets those two fills to use theme 200’s colors.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="examples/sequence-v2/diagram-dark.svg">
+  <img src="examples/sequence-v2/diagram.svg" alt="Client, API and Database sequence with Found and Missing branches in the Outcome frame">
+</picture>
+
+The following example also demonstrates an event and messages that share a row.
+Save it as `sequence.d2` and run `d2 sequence.d2 sequence.svg`:
+
+```d2
+shape: sequence-diagram {
+  mirrored: true
+  numbered: true
+}
+grid-gap: 40
+horizontal-gap: 120
+vertical-gap: 56
+
+client: Client {shape: person}
+service: Service {
+  shape: actor-group
+  api: API
+  db: Database {shape: cylinder}
+}
+
+request: Request {
+  shape: edge-group
+  client -> service.api.work: GET /items {vertical-gap: 0}
+  service.api.work -> service.db: Read items
+  service.db -> service.api.work: Items
+}
+service.api.work: Query {label.near: top-left}
+service.api.work -> client: 200 OK
+
+client.note: Response received {shape: page}
+client.done: Complete {shape: diamond}
+client.again: {shape: actor}
+client -> service.api: Next request
+```
+
+`service` groups two actors. `request` groups messages and may introduce actors
+or spans through its connections. `service.api.work` is a labeled activation
+span. The note and diamond are events on the client's timeline. `client.again`
+repeats the client actor partway down, and `shape.mirrored` repeats all actors at the bottom.
+
+## Actors and actor groups
+
+A top-level object positioned with a constant `near` (for example, a diagram title) sits outside the timeline. A top-level `actor-group` groups participants, an `edge-group` frames messages, and a `sequence-diagram-checkpoint` repeats the participant headers. Other top-level objects are actors and can use ordinary labels, shapes, and styles.
+
+An actor group uses an ordinary D2 container with `shape: actor-group`. Refer to
+its members with qualified names, such as `service.api` and `service.db`. Actor
+groups collect participants under a shared label; they do not create separate
+timelines. Use `shape: actor-group` for nested actor groups as well.
+
+## Message groups
+
+Use `shape: edge-group` to put a box and label around a sequence of messages:
+
+```d2
+shape: sequence-diagram
+handshake: {
+  shape: edge-group
+  alice -> bob: Hello
+  bob -> alice: Welcome
+}
+```
+
+This creates the actors `alice` and `bob` without separate declarations. Message
+groups do not add a namespace to their message endpoints. Groups can nest; mark
+each nested message group with `shape: edge-group` too. Keep each frame’s
+timeline items together. A reopened group can add a message while the group is
+still consecutive. After an outside item, it can still edit an earlier message.
+The layout sets each frame’s width from the participants it covers.
+
+Indexed message overrides still use the group that defines the message. For
+example, `handshake.(alice -> bob)[0].style.stroke: blue` styles the first message
+in `handshake`. Inside that group, use `(alice -> bob)[0].style.stroke: blue`.
+An exported message ID is also its D2 source address. The first `alice -> bob`
+in `handshake` has ID `handshake.(alice -> bob)[0]`. The first such message
+outside the frame has ID `(alice -> bob)[0]`. Inserting another message in
+`handshake` preserves the root message’s ID.
+
+For a group assigned from a map variable such as `handshake: ${template}`,
+D2 resolves indexed message styles before expanding the variable. Put the
+style in the template, or import the group from a D2 file when each instance
+needs its own indexed override.
+
+### Branches
+
+Set `branched: true` on the **edge-group’s shape** to draw alternatives in one
+frame. Each direct child map provides a branch and its label. The branches
+appear in source order, separated by dashed lines. Keep the timeline items of
+each branch together. An indexed override can still style a message from an
+earlier branch. Plain branch labels such as `Approved` appear as `[Approved]`.
+Quoting an already bracketed guard keeps its single pair of brackets. Quote frame titles that contain
+brackets, for example `"loop [every 5s]"`. The frame title is ordinary text. A lifeline leaves a gap
+where it passes behind a branch label or other sequence text.
+
+```d2
+shape: sequence-diagram
+result: Payment outcome {
+  shape: edge-group {branched: true}
+  approved: Approved {api -> client: Receipt}
+  declined: Declined {api -> client: Retry}
+}
+```
+
+The dotted spelling is `result.shape.branched: true`. A nested `edge-group`
+inside a branch still has its own frame. A v2 frame has a one-pixel outline and a filled title tab. Use `style.stroke` and
+`style.stroke-width` for the outline, and `label.style.fill` for the tab. A frame with an explicit
+`style.fill` tints the areas it covers. Its caption uses that fill at full
+strength by default. Unstyled frames use solid theme colors. Frame captions
+and branch guards can overlay crossing activation bars without widening the frame.
+
+## Spans, notes, and events
+
+An actor's descendants have an explicit role:
+
+| Declaration | Role |
+| --- | --- |
+| No `shape` | Activation span; messages can attach to it |
+| `shape: page` | Note on the actor's timeline |
+| `shape: actor` | Repeat of the containing actor |
+| Another ordinary shape | Event on the actor's timeline |
+
+Actors with `shape: class` or `shape: sql-table` retain their ordinary member or
+column syntax. Give a child an explicit shape to create a timeline item instead.
+
+Spans can nest, such as `api.request.query`. A span's identifier is hidden by
+default. An explicit label sits to the right of the bar. An inside position,
+such as `top-left`, widens the bar to fit its label:
+
+```d2
+shape: sequence-diagram
+client -> api.request
+api.request: Handling request {label.near: top-left}
+api.request -> client: Done
+```
+
+Messages connect actors or spans. A note, event, or actor repeat cannot be a
+message endpoint; connect to its actor instead. To attach a message to an
+active bar, use the span's full name. Using the actor's name attaches it to the
+lifeline. A note moves beside a bar when the two occupy the same row.
+
+### Attaching a note to a message
+
+Use a named `page` under an actor when a note needs its own place in the
+timeline. To comment on a particular message, put an `annotation` on the
+message. It follows that arrow when earlier messages are added.
+
+```d2
+shape: sequence-diagram
+client -> api: Read {annotation: Cache hit}
+api.memo: Ready to reply {shape: page}
+api -> client: Result
+```
+
+Here **Cache hit** marks the Read arrow. **Ready to reply** is a folded-corner
+note on the API lifeline and reserves space between Read and Result.
+Annotations are placed after layout and leave the message spacing intact.
+Placement is automatic. To choose a side, write
+`annotation: Cache hit {near: center-left}` or use `center-right`.
+
+## Spacing
+
+Plain rectangular participants use the theme fill, square corners and two-pixel
+outline of ordinary D2 nodes. A single-line header fits its name in 34 pixels
+of height and uses 16-pixel bold type. Set `width`, `height` or
+`style.font-size` on a participant to adjust its header.
+
+Message captions use the theme's edge-label color in upright 18-pixel type.
+Ordinary message rows are 46 pixels apart by default, with extra room for
+wrapped labels and self-calls.
+
+Set spacing on the sequence diagram:
+
+- `horizontal-gap` controls the space between actors.
+- `vertical-gap` controls the space between successive messages and events.
+- `grid-gap` supplies a common gap; directional settings override it.
+
+Set `vertical-gap` on a message, note, event, checkpoint, or midway actor repeat to change
+the spacing **after** that item. A value of `0` puts the next item on the same
+row. On a message group, `vertical-gap` sets the space below the frame before
+the next item. Consecutive zeroes within a frame can join three or more items:
+
+```d2
+shape: sequence-diagram
+a.ready: Ready {shape: page; vertical-gap: 0}
+b.ready: Listening {shape: page}
+a -> b: Request {label.near: outside-top-center}
+```
+
+Messages on one row can meet at a participant. Their wires must occupy
+different segments, and a note, event, or repeated header needs a free lane.
+Opening or closing a frame always starts a new row.
+
+Message text appears above the wire by default, including on replies.
+Use `outside-bottom-center` for text below. Left and right alternatives move
+the label toward that side of the page, including on replies that point left.
+`center-center` keeps it on the wire. On a self-message the top and bottom
+positions follow the outgoing and returning legs.
+
+Choose enough spacing for your labels and events. Connections written as a chain
+still advance through the sequence; use an explicit message gap when they should
+share a row.
+
+## Repeating actors and numbering messages
+
+Set `shape.mirrored: true` to repeat every actor at the bottom of the diagram.
+Set `shape.numbered: true` to number messages in sequence order. Both options
+default to `false` and can be set separately on each v2 sequence diagram.
+
+```d2
+shape: sequence-diagram
+shape.mirrored: true
+shape.numbered: true
+alice -> bob: Hello
+bob -> alice: Welcome
+```
+
+The two messages appear as `1. Hello` and `2. Welcome`. You can also put both
+options inside `shape: sequence-diagram { … }`, as shown in the opening example.
+The available keys and their defaults are listed in [Shape options](shape-options.md).
+To redraw every participant header midway, declare a checkpoint between messages.
+Give it any object ID. Actors in groups and actors first mentioned later also
+appear on its row. The same declaration works inside a frame or a named branch.
+
+```d2
+shape: sequence-diagram
+alice -> bob: First exchange
+checkpoint: {shape: sequence-diagram-checkpoint}
+bob -> alice: Later exchange
+```
+
+Each checkpoint redraws the original headers with their labels and styling.
+It occupies all participant lanes. Its `vertical-gap` controls the distance
+to the next item. The original actors keep their IDs and connections.
+
+To repeat a single participant, add a child with `shape: actor` at the point
+where its header should reappear.
+
+```d2
+shape: sequence-diagram
+alice -> bob: First exchange
+alice.reminder: {shape: actor}
+alice -> bob: Later exchange
+```
+
+To set a shared default, filter a glob to the v2 diagrams in its scope. An
+individual diagram can override the glob. Here the checkout message is
+numbered and the refund message keeps its original label.
+
+```d2
+vars: {show-steps: true}
+*: {
+  &shape: sequence-diagram
+  shape.numbered: ${show-steps}
+  shape.mirrored: true
+}
+checkout: {shape: sequence-diagram; buyer -> shop: Pay}
+refund: {shape: sequence-diagram; shop -> buyer: Refund; shape.numbered: false}
+```
+
+Glob filters inspect fields before D2 applies classes and substitutes variables.
+If a class supplies the shape type, match the class with `&class: trace` or
+put the defaults in the class itself.
+
+## Migrating an existing diagram
+
+Through D2 0.x, `shape: sequence_diagram` selects the original sequence
+compiler and layout. Existing files keep their implicit message groups,
+participant ordering, and note and activation behavior. A deprecation
+warning points to the old spelling. The following diagram still works:
+
+```d2
+shape: sequence_diagram
+alice
+bob
+conversation: {
+  alice -> bob: Hello
+  bob -> alice: Welcome
+}
+```
+
+To opt into v2 ahead of D2 1.0, change the shape to `sequence-diagram` and
+mark the message group with `shape: edge-group`:
+
+```d2
+shape: sequence-diagram
+conversation: {
+  shape: edge-group
+  alice -> bob: Hello
+  bob -> alice: Welcome
+}
+```
+
+Actor declarations remain useful for ordering and styling, but message groups
+no longer require them. Mark notes with `shape: page`; an actor child without a
+shape is a span. Explicit span labels now appear, so remove a span's label if it
+should remain hidden. Use `shape: actor-group` when a container represents a
+group of participants rather than an activation span.
+
+When migrating, check every unmarked v1 message group. V2 can interpret it
+as a participant and its children as activations. Marking the group with
+`shape: edge-group` preserves its purpose.
+
+An outside edge such as `checkout.api -> queue: Enqueue` attaches to the
+participant’s original header. The enclosing graph routes the edge after placing
+the sequence diagram. It can also connect two participants in different sequence
+diagrams. Only internal messages take timeline rows and sequence numbers. Use
+the participant ID for an outside edge, even when a span is active or the
+diagram repeats its headers.
+
+Inside a sequence diagram, `*.style.fill: honeydew` also styles participants
+first mentioned inside a frame or branch. An existing-message selector such as
+`(* -> *)[*].style.stroke: red` reaches messages between matching participants
+across those frames. A selector written inside a frame keeps its local scope.
+Use `frame.(a -> b)[0]` to address a specific message there.
+
+## Sequence roles in JSON and D2.js
+
+The compiled diagram exposes sequence semantics through the optional
+`sequenceRole` field. A diagram uses `container`. Shapes use `actor` for
+a participant header, `group` for a participant group or message frame,
+`branch` for a branch guard, `span` for an activation, `note` for a page,
+`event` for another timeline event, and `repeat` for a repeated header.
+Connections use `message`, `lifeline`, or `divider` (a branch separator).
+Ordinary shapes and connections omit the field.
+
+With `shape.numbered: true`, each message has a one-based `sequenceNumber`.
+Its `label` holds the authored caption, including any Markdown or code.

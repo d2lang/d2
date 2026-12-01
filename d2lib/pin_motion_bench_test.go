@@ -7,7 +7,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
-	d2log "github.com/d2lang/d2/lib/log"
+	d2log "github.com/d2lang/d2/internal/log"
 )
 
 func BenchmarkCompilePinnedTween(b *testing.B) {
@@ -28,7 +28,7 @@ func BenchmarkCompilePinnedTween(b *testing.B) {
 	ctx := d2log.WithDefault(b.Context())
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, _, err := Compile(ctx, src, opts, nil); err != nil {
+		if _, _, err := Compile(ctx, src, opts); err != nil {
 			b.Fatal(err)
 		}
 	}

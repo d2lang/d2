@@ -21,7 +21,7 @@ func TestEmbedFontsMatchesLegacy(t *testing.T) {
 			mono := d2fonts.SourceCodePro
 			var want, got bytes.Buffer
 			legacyEmbedFonts(&want, "diagram-hash", source, &family, &mono, "Hello Àéß Ω Ж 中 😀 e\u0301")
-			EmbedFonts(&got, "diagram-hash", source, &family, &mono, "Hello Àéß Ω Ж 中 😀 e\u0301")
+			embedFonts(&got, "diagram-hash", source, &family, &mono, "Hello Àéß Ω Ж 中 😀 e\u0301", nil)
 			if !bytes.Equal(got.Bytes(), want.Bytes()) {
 				t.Fatalf("font CSS differs for %s and source %q", family, source)
 			}
@@ -32,7 +32,7 @@ func TestEmbedFontsMatchesLegacy(t *testing.T) {
 func TestNoEmptyFontStylesheet(t *testing.T) {
 	var buf bytes.Buffer
 	buf.WriteString("previous content")
-	EmbedFonts(&buf, "diagram", `<rect/>`, nil, nil, "")
+	embedFonts(&buf, "diagram", `<rect/>`, nil, nil, "", nil)
 	if got := buf.String(); got != "previous content" {
 		t.Fatalf("unlabeled shapes appended %q", got[len("previous content"):])
 	}
@@ -81,7 +81,7 @@ func BenchmarkEmbedFonts(b *testing.B) {
 						if legacy {
 							legacyEmbedFonts(&out, "diagram", source.text, &family, &mono, "Hello D2 diagrams 0123 -> []")
 						} else {
-							EmbedFonts(&out, "diagram", source.text, &family, &mono, "Hello D2 diagrams 0123 -> []")
+							embedFonts(&out, "diagram", source.text, &family, &mono, "Hello D2 diagrams 0123 -> []", nil)
 						}
 					}
 				})

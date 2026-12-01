@@ -13,8 +13,8 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/nodeshape"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/typedpool"
 
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/xsort"
 )
 
 // Map pools for reducing allocations in hot paths

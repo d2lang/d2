@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2target"
-	d2log "github.com/d2lang/d2/lib/log"
+	d2log "github.com/d2lang/d2/internal/log"
 )
 
 func TestCompileVariableTween(t *testing.T) {
@@ -30,7 +30,7 @@ steps: {
 		opts := dagreCompileOptions(&calls)
 		opts.AnimateTweens = &animate
 		opts.LayoutReuse = true
-		diagram, graph, err := Compile(d2log.WithDefault(context.Background()), input, opts, nil)
+		diagram, graph, err := Compile(d2log.WithDefault(context.Background()), input, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -109,7 +109,7 @@ steps: {
 	calls := 0
 	opts := dagreCompileOptions(&calls)
 	opts.LayoutReuse = true
-	board, _, err := Compile(d2log.WithDefault(context.Background()), input, opts, nil)
+	board, _, err := Compile(d2log.WithDefault(context.Background()), input, opts)
 	if err != nil {
 		t.Fatal(err)
 	}

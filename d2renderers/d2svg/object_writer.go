@@ -3,14 +3,17 @@ package d2svg
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
-	"github.com/d2lang/d2/lib/svg"
+	"github.com/d2lang/d2/internal/svg"
 )
 
 // Keep glyphs in drawing order. Changing the subset order can change embedded font bytes.
@@ -27,11 +30,14 @@ type glyphRun struct {
 }
 
 type objectWriter struct {
+	sharedStrokeThemes []d2themes.Theme // Eligible palettes for sharing static stroke paint.
 	// Only standalone default exports use compact marker IDs. Frames and
 	// legends keep the IDs used by animation compaction and custom CSS.
 	compactMarkerIDs bool
 	buf              *bytes.Buffer
 	usage            *svgUsage
+	imageSize        imageSizeLookup
+	ctx              context.Context
 
 	// An object may mix known elements with arbitrary nested SVG. In that
 	// case discard its pending runs and read the complete object, so that
@@ -79,7 +85,7 @@ func (w *objectWriter) openGroup(classes []string, opacityStyle string, attrs ..
 
 // element writes geometry or an explicitly styled label created here. Raw
 // nested markup goes through Write so it keeps the full XML semantics.
-func (w *objectWriter) element(el *d2themes.ThemableElement) {
+func (w *objectWriter) element(el *svgtheme.ThemableElement) {
 	if w.usage != nil && !w.raw {
 		w.buf.WriteString(el.RenderWithClasses(w.classes))
 	} else {
@@ -107,15 +113,15 @@ func (w *objectWriter) glyphs(classes, text string) {
 	w.runs = append(w.runs, glyphRun{face, text})
 }
 
-func (w *objectWriter) text(el *d2themes.ThemableElement, text string) {
+func (w *objectWriter) text(el *svgtheme.ThemableElement, text string) {
 	w.glyphs(el.ClassName, text)
 	el.SetText(text)
 	w.element(el)
 }
 
-func (w *objectWriter) plainStrike(el *d2themes.ThemableElement, label d2target.Text, theme *d2themes.Theme, linked bool) {
+func (w *objectWriter) plainStrike(el *svgtheme.ThemableElement, label d2target.Text, theme *d2themes.Theme, linked bool) {
 	label.MarkdownStrike.PlainRules(el.X-float64(label.LabelWidth)/2, el.Y, float64(label.LabelWidth), float64(label.FontSize), func(x, y, width, height float64) {
-		rule := d2themes.NewThemableElement("rect", theme)
+		rule := svgtheme.NewThemableElement("rect", theme)
 		rule.X, rule.Y, rule.Width, rule.Height = x, y, width, height
 		rule.Fill = el.Fill
 		if linked {
@@ -125,7 +131,7 @@ func (w *objectWriter) plainStrike(el *d2themes.ThemableElement, label d2target.
 	})
 }
 
-func (w *objectWriter) label(el *d2themes.ThemableElement, text string, height float64) {
+func (w *objectWriter) label(el *svgtheme.ThemableElement, text string, height float64) {
 	var visit func(string)
 	if w.usage != nil && !w.raw {
 		visit = func(line string) { w.glyphs(el.ClassName, line) }
@@ -204,7 +210,7 @@ func (w *objectWriter) metadata(source string) (fontCorpora, map[string]bool) {
 
 // Let the browser draw the same underline (including descender gaps) as the
 // static label. Each centered line gets its own font-relative clip.
-func (w *objectWriter) animatedUnderline(el *d2themes.ThemableElement, text string, height float64, progress *float64) {
+func (w *objectWriter) animatedUnderline(el *svgtheme.ThemableElement, text string, height float64, progress *float64) {
 	if progress == nil {
 		w.label(el, text, height)
 		return
@@ -243,7 +249,7 @@ func (w *objectWriter) sketch(out string, err error) error {
 }
 
 // paths writes el once for each piece of SVG path data.
-func (w *objectWriter) paths(el *d2themes.ThemableElement, data []string) {
+func (w *objectWriter) paths(el *svgtheme.ThemableElement, data []string) {
 	for _, d := range data {
 		el.D = d
 		w.element(el)

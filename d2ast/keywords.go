@@ -53,6 +53,7 @@ var ReservedKeywordHolders = map[string]struct{}{
 
 // CompositeReservedKeywords are reserved keywords that can hold composites
 var CompositeReservedKeywords = map[string]struct{}{
+	"shape":            {},
 	"source-arrowhead": {},
 	"target-arrowhead": {},
 	"classes":          {},
@@ -305,4 +306,28 @@ func init() {
 	for _, k := range AnnotationPositionsArray {
 		AnnotationPositions[k] = struct{}{}
 	}
+}
+
+// IsReservedKeyword reports whether k (case-insensitive) is a reserved D2 keyword.
+func IsReservedKeyword(k string) bool {
+	_, ok := ReservedKeywords[strings.ToLower(k)]
+	return ok
+}
+
+// IsStyleKeyword reports whether k (case-insensitive) is a valid style sub-keyword.
+func IsStyleKeyword(k string) bool {
+	_, ok := StyleKeywords[strings.ToLower(k)]
+	return ok
+}
+
+// IsNearConstant reports whether v (case-insensitive) is a named near-constant anchor.
+func IsNearConstant(v string) bool {
+	_, ok := NearConstants[strings.ToLower(v)]
+	return ok
+}
+
+// IsLabelPosition reports whether v (case-insensitive) is a valid label/icon near position.
+func IsLabelPosition(v string) bool {
+	_, ok := LabelPositions[strings.ToLower(v)]
+	return ok
 }

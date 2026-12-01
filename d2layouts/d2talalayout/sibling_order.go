@@ -7,9 +7,9 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
-	"github.com/d2lang/d2/lib/xsort"
 )
 
 type branchConnection struct {
@@ -65,7 +65,9 @@ func orderEquivalentBranchSlots(ctx context.Context, source *d2graph.Graph, resu
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		flags := branchEdgePresentation{decorated: edge.HasIcon() || edge.ZIndex != 0, reversed: edge.SrcArrow && !edge.DstArrow}
+		style := refinementEdgeStyle(source, edge.Style)
+		flags := branchEdgePresentation{decorated: edge.HasIcon() || edge.ZIndex != 0 ||
+			style.StrokeWidth != nil || style.BorderRadius != nil, reversed: edge.SrcArrow && !edge.DstArrow}
 		if flags.decorated || flags.reversed {
 			presentation[result.bindings.edgeIDs[edge]] = flags
 		}
@@ -76,10 +78,11 @@ func orderEquivalentBranchSlots(ctx context.Context, source *d2graph.Graph, resu
 			return err
 		}
 		n := members[result.bindings.objectIDs[obj]]
+		style := refinementShapeStyle(source, obj)
 		if n == nil || len(obj.ChildrenArray) != 0 || obj.Attributes.TooltipPosition != nil ||
 			obj.Top != nil || obj.Left != nil || obj.NearKey != nil ||
-			obj.Style.StrokeWidth != nil || obj.Style.BorderRadius != nil ||
-			obj.Style.DoubleBorder != nil || obj.Style.Shadow != nil {
+			style.StrokeWidth != nil || style.BorderRadius != nil ||
+			style.DoubleBorder != nil || style.Shadow != nil {
 			continue
 		}
 		key, slot, ok := equivalentBranchSlot(n, presentation)
@@ -154,7 +157,6 @@ func equivalentBranchSlot(n *layoutgraph.Node, presentation map[layoutgraph.Enti
 		flags := presentation[edge.ID]
 		if flags.decorated || hub.Hierarchy != n.Hierarchy || edge.Label != nil || edge.HasTableColumn() ||
 			edge.SourceArrowheadLabel != nil || edge.TargetArrowheadLabel != nil || edge.IsInvisible ||
-			edge.Style.StrokeWidth != nil || edge.Style.BorderRadius != nil ||
 			len(edge.Points) < 2 || hub.HierarchyLevel() == key.level {
 			return key, slot, false
 		}

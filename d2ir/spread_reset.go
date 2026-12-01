@@ -3,7 +3,7 @@ package d2ir
 import (
 	"slices"
 
-	"github.com/d2lang/d2/lib/xsort"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 // An unresolved later spread can reopen the map before an indexed access.
@@ -33,7 +33,7 @@ func (s *spreadSite) applyArrayReset(f *Field) (keepMap bool) {
 		if !s.before(ref.order) || ref.KeyPath == nil {
 			continue
 		}
-		if ref.Primary() && ref.Context_.Key.Value.Map != nil {
+		if ref.Primary() && ref.context.Key.Value.Map != nil {
 			if reopen == nil || ref.order.before(reopen.order) {
 				reopen = ref
 			}
@@ -81,6 +81,14 @@ func (m *Map) sortFieldsByDeclaration() {
 // A deferred null or array discarded the old map at the use site. Retain
 // each later occurrence, including a bare key that recreated a cleared field.
 func (m *Map) discardBefore(site fieldOrder) {
+	for key, order := range m.clearedFields {
+		if !site.before(order) {
+			delete(m.clearedFields, key)
+		}
+	}
+	if len(m.clearedFields) == 0 {
+		m.clearedFields = nil
+	}
 	for i := len(m.Fields) - 1; i >= 0; i-- {
 		if !m.Fields[i].retainAfter(site) {
 			m.removeField(i)
@@ -106,11 +114,19 @@ func (f *Field) retainAfter(site fieldOrder) bool {
 	for _, ref := range f.References {
 		remember(ref.order)
 	}
-	if s := f.Primary_; s != nil {
+	if s := f.primary; s != nil {
 		remember(s.order)
 		if !site.before(s.order) {
-			f.Primary_ = nil
+			f.primary = nil
 		}
+	}
+	if f.shapeStart.sequence != 0 && !site.before(f.shapeStart) {
+		f.shapeStart = fieldOrder{}
+	}
+	if len(f.shapeChanges) != 0 {
+		f.shapeChanges = slices.DeleteFunc(f.shapeChanges, func(ch shapeChange) bool {
+			return !site.before(ch.order)
+		})
 	}
 	if f.Composite != nil {
 		remember(f.compositeOrder)
@@ -119,7 +135,10 @@ func (f *Field) retainAfter(site fieldOrder) bool {
 			if len(m.Fields) != 0 {
 				remember(m.Fields[0].declaration)
 			}
-			if len(m.Fields)+len(m.Edges) == 0 && !site.before(f.compositeOrder) {
+			for _, order := range m.clearedFields {
+				remember(order)
+			}
+			if len(m.Fields)+len(m.Edges) == 0 && len(m.clearedFields) == 0 && !site.before(f.compositeOrder) {
 				f.setComposite(nil)
 			}
 		} else if !site.before(f.compositeOrder) {

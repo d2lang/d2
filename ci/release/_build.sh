@@ -52,16 +52,18 @@ export GOTOOLCHAIN GOWORK GOFLAGS GOEXPERIMENT CGO_ENABLED
 sh_c mkdir -p "$HW_BUILD_DIR/bin"
 BINARY="$HW_BUILD_DIR/bin/d2"
 if [ "$GOOS" = windows ]; then BINARY=$BINARY.exe; fi
-sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off \
+# The standalone executable only uses the built-in light and dark code palettes.
+sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2release \
   -buildvcs=true -trimpath \
   -ldflags "'-s -w -X github.com/d2lang/d2/lib/version.Version=$VERSION'" \
   -o "$BINARY" .
 
-# Allow the bundled TALA engine and native exporters on all six release targets.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-45000000}
-# The macOS/amd64 archive with automatic progress colors and the diagram fixes
-# measured 19,054,700 bytes.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19070000}
+# Allow the bundled TALA engine, native exporters, and animation route/resize
+# continuity passes on all six release targets (darwin/amd64 raw binary moves
+# from 44,706,752 B on master to ~45,015 KB while staying under the 19 MB archive limit).
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-45500000}
+# Keep all six downloads within the v0.10.0 archive budget.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19000000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
@@ -73,6 +75,7 @@ sh_c "$RELEASE_TOOL" verify-binary \
 
 ARCHIVE=$PWD/$ARCHIVE
 sh_c "$RELEASE_TOOL" archive \
+  --compressor "'$RELEASE_COMPRESSOR'" \
   --root "'$HW_BUILD_DIR'" \
   --output "'$ARCHIVE'" \
   --epoch "$SOURCE_DATE_EPOCH"

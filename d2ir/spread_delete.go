@@ -99,7 +99,7 @@ func (c *compiler) keepChildAfterGlobDeletion(f *Field, ref *RefContext) bool {
 	if key := ref.Key.Key; rule == ref && key != nil && key.FirstGlob() == len(key.Path)-1 {
 		return false
 	}
-	return (f.Primary_ != nil && rule.order.before(f.Primary_.order)) ||
+	return (f.primary != nil && rule.order.before(f.primary.order)) ||
 		(f.Composite != nil && rule.order.before(f.compositeOrder))
 }
 

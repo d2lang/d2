@@ -41,15 +41,15 @@ steps: {
 		ms, width int
 		opacity   float64
 	}{{90, 55, .4}, {180, 95, .8}, {270, 134, .8}} {
-		cell := shapeByID(t, enter.sample(up, want.ms, duration), "spare")
+		cell := shapeByID(t, enter.sample(up, float64(want.ms), duration), "spare")
 		if cell.Width != want.width || cell.Opacity != want.opacity {
 			t.Errorf("arrival at %dms: width=%d opacity=%g, want %d/%g", want.ms, cell.Width, cell.Opacity, want.width, want.opacity)
 		}
 	}
 	lastWidth, lastOpacity := 0, 0.
 	for ms := 10; ms < 360; ms += 10 {
-		in := shapeByID(t, enter.sample(up, ms, duration), "spare")
-		out := shapeByID(t, exit.sample(down, 360-ms, duration), "spare")
+		in := shapeByID(t, enter.sample(up, float64(ms), duration), "spare")
+		out := shapeByID(t, exit.sample(down, float64(360-ms), duration), "spare")
 		if in.Width != out.Width || math.Abs(in.Opacity-out.Opacity) > 1e-12 {
 			t.Fatalf("entry and reversed exit differ at %dms: width=%d/%d opacity=%g/%g", ms, in.Width, out.Width, in.Opacity, out.Opacity)
 		}
@@ -59,10 +59,10 @@ steps: {
 		lastWidth, lastOpacity = in.Width, in.Opacity
 	}
 	for _, ms := range []int{360, 400, duration} {
-		if s := shapeByID(t, enter.sample(up, ms, duration), "spare"); !reflect.DeepEqual(s, target) {
+		if s := shapeByID(t, enter.sample(up, float64(ms), duration), "spare"); !reflect.DeepEqual(s, target) {
 			t.Fatalf("arrival did not settle at %dms", ms)
 		}
-		if got := exit.sample(down, ms, duration); len(got.Shapes) != len(down.Shapes) {
+		if got := exit.sample(down, float64(ms), duration); len(got.Shapes) != len(down.Shapes) {
 			t.Fatalf("exit remained visible at %dms", ms)
 		}
 	}

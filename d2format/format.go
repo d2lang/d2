@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/internal/d2key"
 )
 
 // TODO: edges with shared path should be fmted as <rel>.(x -> y)
@@ -16,44 +17,11 @@ func Format(n d2ast.Node) string {
 	return p.sb.String()
 }
 
-// Some map keys name user data even when they happen to spell a D2 keyword.
-type keyScope int
-
-const (
-	boardKeys keyScope = iota // keys at the root of a diagram or board
-	shapeKeys
-	boardNames
-	classNames
-	variableKeys // arbitrary variable names and data, including plugin configuration
-)
-
-func (scope keyScope) child(keyword string) keyScope {
-	switch scope {
-	case variableKeys:
-		return variableKeys
-	case boardNames:
-		return boardKeys
-	case classNames:
-		return shapeKeys
-	}
-	switch keyword {
-	case "vars":
-		return variableKeys
-	case "classes":
-		return classNames
-	case "layers", "scenarios", "steps":
-		if scope == boardKeys {
-			return boardNames
-		}
-	}
-	return shapeKeys
-}
-
 type printer struct {
 	sb        strings.Builder
 	indentStr string
 	inKey     bool
-	keyScope  keyScope
+	keyScope  d2key.Scope
 }
 
 func (p *printer) indent() {
@@ -79,6 +47,7 @@ const (
 	standalone tokenPosition = iota
 	arrayItem
 	beforeMap
+	linkValue tokenPosition = 4 // can combine with beforeMap
 )
 
 func (p *printer) nodeAt(n d2ast.Node, pos tokenPosition) {
@@ -203,10 +172,10 @@ func (p *printer) interpolationBoxes(boxes []d2ast.InterpolationBox, isDoubleStr
 		default:
 			text = escapeUnquotedValue(*b.String, p.inKey, wholeToken)
 		}
-		if p.inKey && (p.keyScope == boardKeys || p.keyScope == shapeKeys) && wholeToken && !isDoubleString {
+		if p.inKey && (p.keyScope == d2key.BoardFields || p.keyScope == d2key.ShapeFields) && wholeToken && !isDoubleString {
 			lower := strings.ToLower(text)
 			_, board := d2ast.BoardKeywords[lower]
-			if _, ok := d2ast.ReservedKeywords[lower]; ok && (!board || p.keyScope == boardKeys) {
+			if _, ok := d2ast.ReservedKeywords[lower]; ok && (!board || p.keyScope == d2key.BoardFields) {
 				text = lower
 			}
 		}
@@ -363,7 +332,7 @@ func (p *printer) _map(m *d2ast.Map) {
 			if prev != m {
 				// Scenarios and steps inherit the state at their declaration.
 				// Separate board sections visually without changing their order.
-				if n.GetRange().Start.Line-prev.GetRange().End.Line > 1 || (p.keyScope == boardKeys && nb.IsBoardNode()) {
+				if n.GetRange().Start.Line-prev.GetRange().End.Line > 1 || (p.keyScope == d2key.BoardFields && nb.IsBoardNode()) {
 					p.sb.WriteByte('\n')
 				}
 			}
@@ -397,9 +366,9 @@ func (p *printer) mapKey(mk *d2ast.Key) {
 		p.sb.WriteByte('!')
 		p.sb.WriteByte('&')
 	}
-	valueScope := p.keyScope
+	valueScope, link := p.keyScope.Assignment(mk)
 	if mk.Key != nil {
-		valueScope = p.fieldPath(mk.Key)
+		p.fieldPath(mk.Key)
 	}
 
 	if len(mk.Edges) > 0 {
@@ -414,7 +383,7 @@ func (p *printer) mapKey(mk *d2ast.Key) {
 		}
 		// Edge endpoints always name shapes.
 		parent := p.keyScope
-		p.keyScope = shapeKeys
+		p.keyScope = d2key.ShapeFields
 		if mk.Edges[0].Src != nil {
 			p.key(mk.Edges[0].Src)
 			p.sb.WriteByte(' ')
@@ -439,9 +408,13 @@ func (p *printer) mapKey(mk *d2ast.Key) {
 		}
 	}
 
+	var valuePos tokenPosition
+	if link {
+		valuePos = linkValue
+	}
 	if mk.Primary.Unbox() != nil {
 		p.sb.WriteString(": ")
-		p.nodeAt(mk.Primary.Unbox(), beforeMap)
+		p.nodeAt(mk.Primary.Unbox(), beforeMap|valuePos)
 	}
 	if mk.Value.Unbox() != nil {
 		if mk.Primary.Unbox() == nil {
@@ -451,13 +424,13 @@ func (p *printer) mapKey(mk *d2ast.Key) {
 		}
 		parent := p.keyScope
 		p.keyScope = valueScope
-		p.node(mk.Value.Unbox())
+		p.nodeAt(mk.Value.Unbox(), valuePos)
 		p.keyScope = parent
 	}
 }
 
 // fieldPath follows scopes through dotted assignments just as through nested maps.
-func (p *printer) fieldPath(k *d2ast.KeyPath) keyScope {
+func (p *printer) fieldPath(k *d2ast.KeyPath) {
 	parent := p.keyScope
 	p.inKey = true
 	for i, part := range k.Path {
@@ -466,12 +439,10 @@ func (p *printer) fieldPath(k *d2ast.KeyPath) keyScope {
 		}
 		s := part.Unbox()
 		p.node(s)
-		p.keyScope = p.keyScope.child(d2ast.Keyword(s))
+		p.keyScope = p.keyScope.Child(d2ast.Keyword(s))
 	}
 	p.inKey = false
-	child := p.keyScope
 	p.keyScope = parent
-	return child
 }
 
 func (p *printer) key(k *d2ast.KeyPath) {

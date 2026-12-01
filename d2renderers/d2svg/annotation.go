@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/svg"
 )
 
 func polylineData(points []geo.Point) string {
@@ -50,7 +52,7 @@ func drawAnnotations(writer *objectWriter, diagram *d2target.Diagram, inkTL, ink
 			fmt.Fprint(writer, svg.OpenElement("g", svg.Attr("style", strings.TrimPrefix(opacityStyle(mark.Opacity), ";"))))
 		}
 		for _, stroke := range mark.Strokes {
-			el := d2themes.NewThemableElement("path", inlineTheme)
+			el := svgtheme.NewThemableElement("path", inlineTheme)
 			el.D = polylineData(stroke)
 			el.Fill = color.None
 			el.Stroke = mark.Paint
@@ -77,9 +79,7 @@ func drawAnnotations(writer *objectWriter, diagram *d2target.Diagram, inkTL, ink
 		if caption == nil {
 			continue
 		}
-		board := *diagram
-		board.Root.Annotation = caption
-		box := board.CaptionBox(inkTL, inkBR)
+		box := caption.CaptionBox(inkTL, inkBR)
 		if box == nil || caption.CaptionOpacity() <= 0 {
 			continue
 		}
@@ -100,7 +100,7 @@ func drawAnnotationText(writer *objectWriter, markdown *markdownRenderer, text, 
 	// Center the laid-out text in the box that was reserved for it.
 	x := box.TopLeft.X + (box.Width-float64(layout.Width))/2
 	y := box.TopLeft.Y + (box.Height-float64(layout.Height))/2
-	rendered := markdown.render(layout, x, y, layout.Width, layout.Height, paint, "", true, false, nil)
+	rendered := markdown.render(layout, x, y, layout.Width, layout.Height, paint, "", false, false, nil)
 	if opacity < 1 {
 		fmt.Fprint(writer, svg.OpenElement("g", svg.Attr("opacity", svg.FormatFloat(float64(int(opacity*1000+0.5))/1000))))
 		fmt.Fprint(writer, rendered)

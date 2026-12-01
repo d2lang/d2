@@ -21,7 +21,11 @@
 .Nm d2
 .Ar play Ar file.d2
 .Nm d2
-.Ar validate Ar file.d2
+.Cm validate
+.Op Fl -warn Ar rule
+.Op Fl -max-warnings Ar count
+.Op Fl -json
+.Ar file.d2 | -
 .Nm d2
 .Cm storyboard
 .Ar file.d2
@@ -162,7 +166,8 @@ Set the same interval in D2 source with
 .Li "vars: {d2-config: {animate-interval: 800ms}}" .
 A positive interval plays the exported boards in order, including linked layers.
 The source value accepts integer milliseconds or a duration such as 1.5s.
-The flag takes precedence over D2_ANIMATE_INTERVAL, which takes precedence over the file.
+The flag takes precedence over D2_ANIMATE_INTERVAL, which takes precedence over the entry file.
+When a standalone diagram is imported as a board, the entry diagram controls playback for the combined export.
 Zero selects ordinary SVG export.
 Video exports and multiboard GIFs default to 1000ms per board. GIFs allow time for icon departures and derive a single-board loop from the animation.
 .Ns .
@@ -198,8 +203,10 @@ Static exports show the authored values.
 .Ns .
 .It Fl -animate-progress
 Show elapsed playback time as a thin line at the bottom of an animated SVG, GIF, MP4, or WebM.
+The full track is visible from the first frame, with gaps at board changes.
 The line stays fixed during camera moves and uses the RGB inverse of its background.
 If the inverse has less than 3:1 contrast, D2 uses whichever of black or white has higher contrast.
+The unplayed track shows that color at 24% opacity.
 Its height is 1% of the shorter canvas dimension, rounded to the nearest pixel
 and limited to two through six pixels (one on a single-row canvas).
 The line sits at least eight pixels below the diagram's padded area.
@@ -219,7 +226,7 @@ or
 .Li vars.d2-config.animate-progress .
 The flag takes precedence over the environment, which takes precedence over the file.
 .It Fl -animate-progress-color Ar color
-Override the progress line's color in animated SVG, GIF, MP4, and WebM exports.
+Override the color of the elapsed portion of the progress line in animated SVG, GIF, MP4, and WebM exports.
 Use an opaque named color or a three- or six-digit hex color.
 The explicit color applies to both light and dark themes.
 Set the color with
@@ -338,6 +345,14 @@ Video exports have no default timeout.
 .Ns .
 .It Fl -check Ar false
 With fmt, exit with status 1 if an input needs formatting.
+.It Fl -warn Ar rule
+With validate, enable an optional warning.
+Choose unmatched-glob or overwritten-style. Repeat to enable both.
+.It Fl -max-warnings Ar count
+With validate, fail when the number of warnings exceeds this nonnegative limit.
+By default warnings alone do not fail validation.
+.It Fl -json
+With validate, write a versioned JSON diagnostic report to standard output.
 .It Fl -diff Ar false
 With fmt, print a unified diff instead of writing formatted input.
 Combine with --check to fail if changes are needed.
@@ -359,6 +374,30 @@ Omit XML tag (<?xml ...?>) from output SVG files. Useful when generating SVGs fo
 .It Fl -omit-version Ar false
 omit D2 version from generated image
 .Ns .
+.It Fl -title Ar string
+Accessible title emitted as the root SVG
+.Li <title>
+element with
+.Li role="img"
+and
+.Li aria-labelledby .
+Set with
+.Ev D2_TITLE
+or
+.Li vars.d2-config.title .
+The flag takes precedence over the environment, which takes precedence over the file.
+.It Fl -description Ar string
+Accessible description emitted as the root SVG
+.Li <desc>
+element with
+.Li role="img"
+and
+.Li aria-labelledby .
+Set with
+.Ev D2_DESCRIPTION
+or
+.Li vars.d2-config.description .
+The flag takes precedence over the environment, which takes precedence over the file.
 .It Fl -ascii-mode Ar extended
 ASCII rendering mode for text outputs. Options: 'standard' (basic ASCII chars) or 'extended' (Unicode chars)
 .Ns .
@@ -380,8 +419,10 @@ For .md and .markdown files, format only fenced code blocks marked d2.
 Pass - to read D2 from stdin and always print the formatted source on success.
 .It Ar play Ar file.d2
 Opens the file in playground, an online web viewer (https://play.d2lang.com)
-.It Ar validate Ar file.d2
-Validates file.d2
+.It Cm validate Ar file.d2 | -
+Compile the input and report source warnings on standard error.
+Pass - to read from standard input.
+Use --warn to enable optional warnings, --max-warnings 0 to fail on any warning, or --json for structured diagnostics.
 .It Cm storyboard Ar file.d2 Op Ar board.png
 Render one PNG contact sheet with board names and playback timestamps.
 The sheet includes every drawable board and uses remaining panels for intermediate motion.
@@ -397,9 +438,11 @@ Print findings with file, line, column, board, and rule.
 The command exits with status 1 when it finds a warning and 0 when the input passes.
 .It Ar lsp Op Fl -stdio
 Runs the D2 language server on standard input and output for editors.
+Editors receive compile errors and default source warnings.
+Each warning includes a rule code and a source range.
 .It Cm mcp
 Run a Model Context Protocol server on standard input and standard output.
-AI clients can read the D2 language guide, check diagrams for errors, render PNG, SVG or text, and review animations with the storyboard and lint_motion tools.
+AI clients can read the D2 language guide, check diagrams for errors and default source warnings, render PNG, SVG or text, and review animations with the storyboard and lint_motion tools.
 The server denies local file access by default.
 Use
 .Fl -root Ar dir
@@ -465,6 +508,10 @@ See --font-mono-semibold flag.
 See --animate-interval flag.
 .It Ev D2_ANIMATE_DURATION
 See --animate-duration flag.
+.It Ev D2_ANIMATE_PROGRESS
+See --animate-progress flag.
+.It Ev D2_ANIMATE_PROGRESS_COLOR
+See --animate-progress-color flag.
 .It Ev D2_TIMEOUT
 See --timeout flag.
 .It Ev D2_CHECK
@@ -489,6 +536,10 @@ See --stdout-format flag.
 See --no-xml-tag flag.
 .It Ev OMIT_VERSION
 See --omit-version
+.It Ev D2_TITLE
+See --title flag.
+.It Ev D2_DESCRIPTION
+See --description flag.
 .El
 .Sh AUTHORS
 .An "D2 contributors"

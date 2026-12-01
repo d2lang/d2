@@ -1,9 +1,17 @@
 import {
   D2,
+  type ClassField,
+  type ClassMethod,
   type CompileOptions,
   type CompileRequest,
   type CompileResponse,
+  type Config,
+  type Edge,
+  type GraphObject,
+  type ImageFit,
+  type ImagePosition,
   type RenderOptions,
+  type ValidationReport,
 } from "../../index.js";
 
 declare const d2: D2;
@@ -31,9 +39,26 @@ const overridden: Promise<CompileResponse> = d2.compile(request, options);
 const dynamic: Promise<CompileResponse> = d2.compile(input, options);
 const svg: Promise<string> = d2.renderSVG(source);
 const importedSVG: Promise<string> = d2.renderSVG(input, options);
+const validation: Promise<ValidationReport> = d2.validate(source, {
+  warn: ["overwritten-style"],
+});
+d2.validate({
+  fs: { "main.d2": source },
+  inputPath: "main.d2",
+  options: { layout: "elk" },
+});
+// @ts-expect-error Only the two opt-in checks are accepted.
+d2.validate(source, { warn: ["typo"] });
 const formattedSource: Promise<string> = d2.format(source);
 const encoded: Promise<string> = d2.encode(source);
 const decoded: Promise<string> = encoded.then((value) => d2.decode(value));
+const d2Version: Promise<string> = d2.version();
+const d2JSVersion: Promise<string> = d2.jsVersion();
+const disposed: Promise<void> = d2.dispose();
+// @ts-expect-error version() takes no arguments.
+d2.version("unexpected");
+// @ts-expect-error jsVersion() takes no arguments.
+d2.jsVersion("unexpected");
 // @ts-expect-error The formatter accepts source text.
 d2.format(request);
 
@@ -43,17 +68,126 @@ for (const layout of ["dagre", "elk", "tala"] as const) {
 }
 
 configured.then((response) => {
+  response.diagram.shapes.filter((shape) => shape.sequenceRole === "branch");
+  response.diagram.connections.filter((edge) => edge.sequenceRole === "lifeline");
+  const numbered: boolean | undefined =
+    response.graph.root?.attributes.sequence?.numbered;
+  const captionFill: string | undefined = response.graph.objects[0]?.labelFill?.value;
+
   const renderOptions: RenderOptions = response.renderOptions;
   d2.render(response.diagram, renderOptions);
 
+  const diagramConfig: Config | undefined = response.diagram.config;
+  if (diagramConfig) {
+    diagramConfig.animateProgress satisfies boolean | undefined;
+    diagramConfig.animateProgressColor satisfies string | undefined;
+    diagramConfig.animateInterval satisfies number | undefined;
+    diagramConfig.animateDuration satisfies number | undefined;
+    diagramConfig.scale satisfies number | undefined;
+    diagramConfig.forceAppendix satisfies boolean | undefined;
+    diagramConfig.sketch satisfies boolean | undefined;
+    diagramConfig.themeID satisfies number | undefined;
+    diagramConfig.darkThemeID satisfies number | undefined;
+    diagramConfig.pad satisfies number | undefined;
+    diagramConfig.center satisfies boolean | undefined;
+    diagramConfig.title satisfies string | undefined;
+    diagramConfig.description satisfies string | undefined;
+    diagramConfig.layoutEngine satisfies string | null | undefined;
+    diagramConfig.themeOverrides satisfies RenderOptions["themeOverrides"];
+    diagramConfig.darkThemeOverrides satisfies RenderOptions["darkThemeOverrides"];
+    diagramConfig.data satisfies { [key: string]: any } | undefined;
+    d2.render(response.diagram, diagramConfig);
+  }
+  d2.render({
+    ...response.diagram,
+    config: {
+      ...diagramConfig,
+      layoutEngine: "tala",
+      data: { "tala-seeds": [1] },
+    },
+  });
+  d2.render({
+    ...response.diagram,
+    config: { layoutEngine: null },
+  });
+  d2.render({
+    ...response.diagram,
+    // @ts-expect-error Render-only options do not belong on Diagram.config.
+    config: { noXMLTag: true },
+  });
+
+  response.diagram.monoFontFamily satisfies string | undefined;
+  response.diagram.legend?.label satisfies string | undefined;
+  response.graph.isPartialLayout satisfies boolean | undefined;
+  response.graph.legend?.label satisfies string | undefined;
+  response.graph.legend?.objects satisfies (GraphObject | undefined)[] | undefined;
+  response.graph.legend?.edges satisfies (Edge | undefined)[] | undefined;
+
+  const shape = response.diagram.shapes[0];
+  if (shape) {
+    shape.iconBorderRadius satisfies number | undefined;
+    shape.imageFit satisfies ImageFit | undefined;
+    shape.imagePosition satisfies ImagePosition | undefined;
+    shape.tooltipPosition satisfies string | undefined;
+    for (const imageFit of ["contain", "cover", "fill", "none", "scale-down"] as const) {
+      d2.render({ ...response.diagram, shapes: [{ ...shape, imageFit }] });
+    }
+    for (const imagePosition of [
+      "top-left",
+      "top-center",
+      "top-right",
+      "center-left",
+      "center",
+      "center-center",
+      "center-right",
+      "bottom-left",
+      "bottom-center",
+      "bottom-right",
+    ] as const) {
+      d2.render({
+        ...response.diagram,
+        shapes: [
+          { ...shape, iconBorderRadius: 6, imagePosition, tooltipPosition: "top-left" },
+        ],
+      });
+    }
+    // @ts-expect-error Unsupported image fit values are rejected.
+    d2.render({ ...response.diagram, shapes: [{ ...shape, imageFit: "stretch" }] });
+    // @ts-expect-error Unsupported image position values are rejected.
+    d2.render({ ...response.diagram, shapes: [{ ...shape, imagePosition: "middle" }] });
+    if ("columns" in shape) {
+      shape.primaryKey satisfies number[] | undefined;
+      shape.primaryKeyLabelWidth satisfies number | undefined;
+    }
+    if ("fields" in shape) {
+      shape.fields[0]?.underline satisfies boolean | undefined;
+      shape.methods[0]?.underline satisfies boolean | undefined;
+    }
+  }
+  const classField: ClassField = { name: "id", type: "int", visibility: "public" };
+  const classMethod: ClassMethod = { name: "run", return: "void", visibility: "public" };
+  classField.underline satisfies boolean | undefined;
+  classMethod.underline satisfies boolean | undefined;
+
   const edge = response.diagram.connections[0];
   if (edge) {
+    edge.sequenceNumber satisfies number | undefined;
+    edge.sequenceNumberWidth satisfies number | undefined;
+    edge.motionTip satisfies "source" | "destination" | undefined;
     edge.codeFontColor satisfies boolean | undefined;
     edge.iconShape satisfies "circle" | "square" | "triangle" | "diamond" | undefined;
     edge.iconAnimation?.rate satisfies number | undefined;
     edge.iconAnimation?.durationMs satisfies number | undefined;
     edge.iconAnimation?.previousID satisfies string | undefined;
     edge.icon?.Path satisfies string | undefined;
+    d2.render({
+      ...response.diagram,
+      connections: [{ ...edge, motionTip: "destination", dstArrow: "cross" }],
+    });
+    // @ts-expect-error Unsupported trace endpoints are rejected.
+    d2.render({ ...response.diagram, connections: [{ ...edge, motionTip: "middle" }] });
+    // @ts-expect-error Unsupported arrowheads are rejected.
+    d2.render({ ...response.diagram, connections: [{ ...edge, dstArrow: "star" }] });
     const circle = {
       ...edge,
       icon: null,
@@ -77,6 +211,28 @@ configured.then((response) => {
     const mixed = { ...circle, iconAnimation: { rate: 2, durationMs: 200 } };
     // @ts-expect-error Choose either a departure rate or a looping trip duration.
     d2.render({ ...response.diagram, connections: [mixed] });
+  }
+  const obj = response.graph.objects[0];
+  if (obj) {
+    obj.references?.[0]?.key_path_index satisfies number | undefined;
+    obj.box?.TopLeft?.x satisfies number | undefined;
+    obj.box?.Width satisfies number | undefined;
+    obj.motionOffset?.x satisfies number | undefined;
+    obj.labelPosition satisfies string | undefined;
+    obj.iconPosition satisfies string | undefined;
+    obj.contentAspectRatio satisfies number | undefined;
+    obj.elkLayerConstraint satisfies string | undefined;
+    obj.class?.fields[0]?.underline satisfies boolean | undefined;
+    obj.class?.methods[0]?.underline satisfies boolean | undefined;
+    obj.sql_table?.primaryKey satisfies number[] | undefined;
+    obj.sql_table?.primaryKeyLabelWidth satisfies number | undefined;
+    obj.zIndex satisfies number | undefined;
+    obj.attributes.imageFit satisfies ImageFit | undefined;
+    obj.attributes.imagePosition satisfies ImagePosition | undefined;
+    obj.attributes.gridRowsFirst satisfies boolean | undefined;
+    obj.attributes.tooltipPosition?.value satisfies string | undefined;
+    // @ts-expect-error imageFit is a string union on Attributes, not a Scalar.
+    obj.attributes.imageFit?.value;
   }
   response.graph.edges[0]?.iconShape?.value satisfies string | undefined;
   response.graph.edges[0]?.attributes?.iconStyle?.animated?.value satisfies

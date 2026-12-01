@@ -32,10 +32,10 @@ x  ->  y
 			in: `
 sql_example   :   sql_example   {
 board  : {
-shape:   sql_table
-id: int {constraint: primary_key}
-frame: int {constraint: foreign_key}
-diagram: int {constraint: foreign_key}
+shape:   sql-table
+id: int {constraint: primary-key}
+frame: int {constraint: foreign-key}
+diagram: int {constraint: foreign-key}
 board_objects:   jsonb
 last_updated:  		timestamp with time zone
 last_thumbgen: timestamp with time zone
@@ -53,23 +53,23 @@ dsl				: text
   diagrams.id <-> steps . diagram
 
   diagrams: {
-    shape: sql_table
-    id: {type: int  ; constraint: primary_key}
+    shape: sql-table
+    id: {type: int  ; constraint: primary-key}
     representation: {type: jsonb}
   }
 
   views: {
-    shape: sql_table
-    id: {type: int; constraint: primary_key}
+    shape: sql-table
+    id: {type: int; constraint: primary-key}
     representation: {type: jsonb}
-    diagram: int {constraint: foreign_key}
+    diagram: int {constraint: foreign-key}
 }
 
   steps: 						{
-		shape: sql_table
-id: {  type: int; constraint: primary_key  }
+		shape: sql-table
+id: {  type: int; constraint: primary-key  }
 representation: {  type: jsonb  }
-diagram: int {constraint: foreign_key}
+diagram: int {constraint: foreign-key}
   }
   meow <- diagrams.id
 }
@@ -119,10 +119,10 @@ meow
 `,
 			exp: `sql_example: sql_example {
   board: {
-    shape: sql_table
-    id: int {constraint: primary_key}
-    frame: int {constraint: foreign_key}
-    diagram: int {constraint: foreign_key}
+    shape: sql-table
+    id: int {constraint: primary-key}
+    frame: int {constraint: foreign-key}
+    diagram: int {constraint: foreign-key}
     board_objects: jsonb
     last_updated: timestamp with time zone
     last_thumbgen: timestamp with time zone
@@ -140,23 +140,23 @@ meow
   diagrams.id <-> steps.diagram
 
   diagrams: {
-    shape: sql_table
-    id: {type: int; constraint: primary_key}
+    shape: sql-table
+    id: {type: int; constraint: primary-key}
     representation: {type: jsonb}
   }
 
   views: {
-    shape: sql_table
-    id: {type: int; constraint: primary_key}
+    shape: sql-table
+    id: {type: int; constraint: primary-key}
     representation: {type: jsonb}
-    diagram: int {constraint: foreign_key}
+    diagram: int {constraint: foreign-key}
   }
 
   steps: {
-    shape: sql_table
-    id: {type: int; constraint: primary_key}
+    shape: sql-table
+    id: {type: int; constraint: primary-key}
     representation: {type: jsonb}
-    diagram: int {constraint: foreign_key}
+    diagram: int {constraint: foreign-key}
   }
   meow <- diagrams.id
 }

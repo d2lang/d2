@@ -29,14 +29,14 @@ func TestRulersShareBundledAtlases(t *testing.T) {
 		t.Fatal("a shared atlas must keep each ruler's own face")
 	}
 	// The shared metrics are exactly those of an atlas built from scratch.
-	fresh := NewAtlas(first.ttfs[sizeless].newFace(float64(spec.Size)), Runes)
+	fresh := newAtlas(first.ttfs[sizeless].newFace(float64(spec.Size)), defaultRunes)
 	if !reflect.DeepEqual(fresh.mapping, a.mapping) || fresh.ascent != a.ascent || fresh.descent != a.descent || fresh.lineHeight != a.lineHeight {
 		t.Fatal("shared atlas differs from a freshly built one")
 	}
 }
 
 func TestRuntimeFontAtlasesAreNotRetained(t *testing.T) {
-	bundled, ok := d2fonts.FontFaces.Lookup(d2fonts.Font{Family: d2fonts.SourceSansPro, Style: d2fonts.FONT_STYLE_REGULAR})
+	bundled, ok := d2fonts.LookupFace(d2fonts.Font{Family: d2fonts.SourceSansPro, Style: d2fonts.FONT_STYLE_REGULAR})
 	if !ok {
 		t.Fatal("missing bundled font")
 	}
@@ -68,17 +68,17 @@ func TestSharedAtlasesFollowRunes(t *testing.T) {
 		t.Fatal("the arrow is expected to be outside the default rune set")
 	}
 
-	// Runes is exported. A ruler created after a caller extends it measures
+	// defaultRunes is exported. A ruler created after a caller extends it measures
 	// the new set, as it did before atlases were shared.
-	runes := Runes
-	t.Cleanup(func() { Runes = runes })
-	Runes = append(append([]rune(nil), runes...), '→')
+	runes := defaultRunes
+	t.Cleanup(func() { defaultRunes = runes })
+	defaultRunes = append(append([]rune(nil), runes...), '→')
 	second, err := NewRuler()
 	if err != nil {
 		t.Fatal(err)
 	}
 	second.addFontSize(spec)
 	if !second.atlases[spec].contains('→') {
-		t.Fatal("a ruler created after Runes changed was served the old atlas")
+		t.Fatal("a ruler created after defaultRunes changed was served the old atlas")
 	}
 }

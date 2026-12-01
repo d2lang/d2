@@ -22,22 +22,41 @@ func supportsRouteRefinements(g *d2graph.Graph) bool {
 
 func supportsRefinementStyles(g *d2graph.Graph) bool {
 	for _, n := range g.Objects {
-		if n.Icon != nil || n.Link != nil || n.Tooltip != nil || n.Style.BorderRadius != nil ||
-			n.Style.DoubleBorder != nil || n.Style.StrokeWidth != nil || n.Style.Shadow != nil ||
-			n.Style.ThreeDee != nil || n.Style.Multiple != nil {
+		style := refinementShapeStyle(g, n)
+		if n.Icon != nil || n.Link != nil || n.Tooltip != nil || style.BorderRadius != nil ||
+			style.DoubleBorder != nil || style.StrokeWidth != nil || style.Shadow != nil ||
+			style.ThreeDee != nil || style.Multiple != nil {
 			return false
 		}
 	}
 	for _, e := range g.Edges {
-		if e.HasIcon() || e.Tooltip != nil || e.Link != nil || e.Style.Shadow != nil || e.Style.BorderRadius != nil || e.ZIndex != 0 ||
-			(e.Style.StrokeWidth != nil && e.Style.StrokeWidth.Value != "2") {
+		style := refinementEdgeStyle(g, e.Style)
+		if e.HasIcon() || e.Tooltip != nil || e.Link != nil || style.Shadow != nil || style.BorderRadius != nil || e.ZIndex != 0 ||
+			style.StrokeWidth != nil {
 			return false
 		}
 	}
 	return true
 }
 
-func refineSelectedRoutes(ctx context.Context, g *layoutgraph.Graph) (err error) {
+func refineSelectedRoutes(ctx context.Context, g *layoutgraph.Graph) error {
+	if err := refineSelectedGeometry(ctx, g); err != nil {
+		return err
+	}
+	if slices.ContainsFunc(g.Nodes, func(n *layoutgraph.Node) bool { return n.Hierarchy != nil }) {
+		// The optional channel pass rolls back its own graph changes on
+		// failure. A complete selected drawing survives a rejected trial.
+		if err := routing.SeparateHierarchyTracks(ctx, g); err != nil {
+			return ctx.Err()
+		}
+		if err := routing.AlignHierarchyArrivals(ctx, g); err != nil {
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+func refineSelectedGeometry(ctx context.Context, g *layoutgraph.Graph) (err error) {
 	hierarchy := slices.ContainsFunc(g.Nodes, func(n *layoutgraph.Node) bool { return n.Hierarchy != nil })
 	pair := routing.CanRefineLabeledLanes(g)
 	// Each stage installs a new slice when changing a route. Keep the old
@@ -106,11 +125,58 @@ func refineSelectedRoutes(ctx context.Context, g *layoutgraph.Graph) (err error)
 		return err
 	}
 	if after.Crossings <= before.Crossings && after.InteriorCrossings <= before.InteriorCrossings &&
-		after.RouteObstructions <= before.RouteObstructions && after.TextOcclusions <= before.TextOcclusions {
+		after.HiddenTerminals <= before.HiddenTerminals && after.RouteObstructions <= before.RouteObstructions && after.TextOcclusions <= before.TextOcclusions {
 		for i, e := range g.Edges {
 			e.Points = refined[i]
 		}
 		accepted = true
 	}
 	return nil
+}
+
+// Finish the selected placement before comparing any deferred spacing alternative.
+func finishSelectedLayout(ctx context.Context, graph *d2graph.Graph, input seedInput, best seedResult, refineRoutes bool) (seedResult, error) {
+	var err error
+	if err := orderEquivalentBranchSlots(ctx, graph, best); err != nil {
+		return seedResult{}, err
+	}
+	if refineRoutes {
+		if err := refineSelectedRoutes(ctx, best.graph); err != nil {
+			return seedResult{}, err
+		}
+	}
+	if graph.IsWholeLayout() {
+		tightenPinnedNear(graph, best)
+		clearPinnedFrameNeighbor(graph, best.graph)
+		clearIsolatedFrameDecoration(graph, best.graph)
+		clearCrowdedCaptions(graph, best.graph)
+		clearStepConnectorDecorations(graph, best.graph)
+		if refineRoutes && hasCompetingTreeCaptions(best.graph) && supportsTreeCaptionComparison(graph) {
+			if err := routing.RefineCrowdedTreeFace(ctx, best.graph); err != nil {
+				return seedResult{}, err
+			}
+			clearPackedTreeTile(graph, best.graph)
+		}
+		best, err = considerHandoffs(ctx, graph, input, best)
+		if err != nil {
+			return seedResult{}, err
+		}
+		best, err = considerCenteredBranches(ctx, graph, input, best)
+		if err != nil {
+			return seedResult{}, err
+		}
+	}
+	best, err = considerHierarchyVisibility(ctx, graph, input, best)
+	if err != nil {
+		return seedResult{}, err
+	}
+	if refineRoutes {
+		if err := routing.RefineSiblingFans(ctx, best.graph, input.graph); err != nil {
+			return seedResult{}, err
+		}
+		if err := routing.OpenHierarchyArrowTurns(ctx, best.graph); err != nil {
+			return seedResult{}, err
+		}
+	}
+	return best, nil
 }

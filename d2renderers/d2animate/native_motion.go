@@ -10,15 +10,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2renderers/d2svg"
-	"github.com/d2lang/d2/d2renderers/d2svgimport"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/animation"
-	"github.com/d2lang/d2/lib/color"
-	"github.com/d2lang/d2/lib/svg"
+	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2renderers/animtrack"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/d2renderers/d2svgimport"
+	"github.com/d2lang/d2/internal/svg"
 )
 
 type motionChild struct {
@@ -373,45 +372,6 @@ func (v motionValue) css() string {
 	return "translate(" + svg.FormatFloat(v.x) + "px," + svg.FormatFloat(v.y) + "px)"
 }
 
-// cubicMotionMidpoint recognizes the compiler's rest-to-rest curve from its
-// full sampled geometry. A midpoint alone cannot distinguish it from a line.
-func cubicMotionMidpoint(count int, sample func(int) (fraction, x, y float64), tolerance float64) int {
-	if count < 5 {
-		return -1
-	}
-	t0, x0, y0 := sample(0)
-	t1, x1, y1 := sample(count - 1)
-	if t0 != 0 || t1 != 1 || math.Hypot(x1-x0, y1-y0) <= tolerance {
-		return -1
-	}
-	mid := -1
-	left, right := false, false
-	prev := t0
-	for i := 1; i < count-1; i++ {
-		t, x, y := sample(i)
-		if !(t > prev && t < 1) {
-			return -1
-		}
-		u := animation.EaseInOut(t)
-		if !(math.Abs(x-(x0+(x1-x0)*u)) <= tolerance && math.Abs(y-(y0+(y1-y0)*u)) <= tolerance) {
-			return -1
-		}
-		switch {
-		case math.Abs(t-.5) <= 1e-12:
-			mid = i
-		case t < .5:
-			left = true
-		default:
-			right = true
-		}
-		prev = t
-	}
-	if !left || !right {
-		return -1
-	}
-	return mid
-}
-
 // Preserve every authored boundary. A verified cubic needs a timing function
 // on each half; linear and other sampled motions retain their own timings.
 func writeMotionProperty(css *bytes.Buffer, name, property string, clock []motionTick, values []motionValue, smooth []bool, reduced bool) {
@@ -434,7 +394,7 @@ func writeMotionProperty(css *bytes.Buffer, name, property string, clock []motio
 			// With no final hold the timeline intentionally shows the endpoint
 			// before the last sample period is over. Preserve that exact cut.
 			if end < len(clock) && clock[end].incomingMS > 0 && clock[end].at-clock[i].at == float64(clock[end].incomingMS) {
-				mid := cubicMotionMidpoint(end-i+1, func(j int) (float64, float64, float64) {
+				mid := animtrack.CubicMotionMidpoint(end-i+1, func(j int) (float64, float64, float64) {
 					k := i + j
 					return (clock[k].at - clock[i].at) / float64(clock[end].incomingMS), values[k].x, values[k].y
 				}, 0.000002) // Rendered SVG coordinates have six fractional digits.
@@ -447,7 +407,7 @@ func writeMotionProperty(css *bytes.Buffer, name, property string, clock []motio
 				}
 			}
 		}
-		if reduced && i > 0 && i+1 < len(values) && clock[i-1].tween && clock[i].tween {
+		if reduced && i > 0 && i+1 < len(values) && clock[i].tween {
 			continue
 		}
 		if !reduced && i > 0 && i+1 < len(values) && smooth[i-1] && smooth[i] {
@@ -526,6 +486,17 @@ func nativeMotionSpan(frames []Frame, svgs [][]byte, hash string, total int, spa
 	if len(frames) < 2 || len(frames) != len(svgs) || !d2svg.UsesDefaultStylesheet() || !slices.ContainsFunc(frames, func(f Frame) bool { return f.TweenSample }) {
 		return
 	}
+	origSVGs, origParsed := svgs, parsed
+	canonicalized := false
+	if span.suffix == "" && !span.noCanonical {
+		if pooled, ok := canonicalizeFrameResources(svgs, hash); ok {
+			svgs = pooled
+			canonicalized = true
+			// Pooled frames have different byte offsets than origSVGs; do not
+			// mix them into a parsed cache shared with partialMotion.
+			parsed = make([]parsedMotionFrame, len(frames))
+		}
+	}
 	if parsed == nil {
 		parsed = make([]parsedMotionFrame, len(frames))
 	}
@@ -544,7 +515,7 @@ func nativeMotionSpan(frames []Frame, svgs [][]byte, hash string, total int, spa
 			return nil, nil, false
 		}
 		rows[i], positions[i], shapes[i] = p.children, p.positions, p.shapes
-		clock[i] = motionTick{at: float64(ms) + float64(frame.start.fraction)/float64(time.Millisecond), pct: frame.start.percentage(ms, total), tween: frame.TweenSample}
+		clock[i] = motionTick{at: float64(ms) + frame.start.ms(), pct: frame.start.percentage(ms, total), tween: frame.TweenSample}
 		if !frame.TweenSample {
 			clock[i].incomingMS = frame.Diagram.TweenDurationMS
 		}
@@ -717,7 +688,44 @@ func nativeMotionSpan(frames []Frame, svgs [][]byte, hash string, total int, spa
 	if needsFrameClock && span.suffix == "" {
 		out = compactMotionGaps(out, spans, hash)
 	}
+	if canonicalized && hasDuplicateXMLID(out) {
+		// Fallback chunks repeated a canonicalized native ID that compaction
+		// declined to fold. Retry safely on the original per-frame IDs.
+		retry := span
+		retry.noCanonical = true
+		if retry.accepted != nil {
+			clear(retry.accepted)
+		}
+		if retry.animated != nil {
+			clear(retry.animated)
+		}
+		return nativeMotionSpan(frames, origSVGs, hash, total, retry, origParsed)
+	}
 	return out, css.Bytes(), needsFrameClock
+}
+
+func hasDuplicateXMLID(raw []byte) bool {
+	d := xml.NewDecoder(bytes.NewReader(raw))
+	seen := make(map[string]struct{})
+	for {
+		t, err := d.Token()
+		if err == io.EOF {
+			return false
+		}
+		if err != nil {
+			return true
+		}
+		el, ok := t.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		if id := attrValue(el, "id"); id != "" {
+			if _, exists := seen[id]; exists {
+				return true
+			}
+			seen[id] = struct{}{}
+		}
+	}
 }
 
 // Compact all fallback regions in paint order, so SVG's first-ID lookup and
@@ -749,29 +757,35 @@ func compactMotionGaps(art []byte, spans [][2]int, hash string) []byte {
 	return out.Bytes()
 }
 
-// Snap mixed frame regions and the footer to the same boards as the native
-// objects when the viewer requests reduced motion. Keep the first sample in
-// each incoming run because an authored board can also change at its start.
+// Hold authored boards through the incoming samples of their successors. A
+// viewer who enables reduced motion during a transition sees the last complete
+// board. A selected timeline that starts with a tween uses its first endpoint.
 func writeReducedMotionFrames(css *bytes.Buffer, hash string, frames []Frame, total int, hidden, visible string) {
 	css.WriteString("@media(prefers-reduced-motion:reduce){")
 	start := 0
 	for i := 0; i < len(frames); {
-		j := i + 1
-		duration := frames[i].DurationMS
-		if frames[i].TweenSample {
-			for j < len(frames) && frames[j].TweenSample {
+		board := i
+		for board+1 < len(frames) && frames[board].TweenSample {
+			board++
+		}
+		end := board + 1
+		for end < len(frames) && frames[end].TweenSample {
+			end++
+		}
+		duration := 0
+		for j := i; j < end; j++ {
+			duration += frames[j].DurationMS
+			if j != board {
 				fmt.Fprintf(css, "@keyframes d2Transition-%s-%d{0%%,100%%%s}", hash, j, hidden)
-				duration += frames[j].DurationMS
-				j++
 			}
 		}
-		var end frameStart
-		if j < len(frames) {
-			end = frames[j].start
+		var to frameStart
+		if end < len(frames) {
+			to = frames[end].start
 		}
-		writeFrameKeyframes(css, "d2Transition", hash, i, start, duration, total, frames[i].start, end, hidden, visible)
+		writeFrameKeyframes(css, "d2Transition", hash, board, start, duration, total, frames[i].start, to, hidden, visible)
 		start += duration
-		i = j
+		i = end
 	}
 	css.WriteByte('}')
 }

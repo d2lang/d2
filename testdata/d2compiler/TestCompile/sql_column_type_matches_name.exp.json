@@ -54,8 +54,8 @@
                           "range": "d2/testdata/d2compiler/TestCompile/sql_column_type_matches_name.d2,1:9:17-1:18:26",
                           "value": [
                             {
-                              "string": "sql_table",
-                              "raw_string": "sql_table"
+                              "string": "sql-table",
+                              "raw_string": "sql-table"
                             }
                           ]
                         }
@@ -134,8 +134,8 @@
                                     "range": "d2/testdata/d2compiler/TestCompile/sql_column_type_matches_name.d2,3:23:55-3:34:66",
                                     "value": [
                                       {
-                                        "string": "primary_key",
-                                        "raw_string": "primary_key"
+                                        "string": "primary-key",
+                                        "raw_string": "primary-key"
                                       }
                                     ]
                                   }
@@ -389,7 +389,7 @@
                 "labelHeight": 0
               },
               "constraint": [
-                "primary_key"
+                "primary-key"
               ],
               "reference": ""
             },
@@ -465,7 +465,7 @@
           "iconStyle": {},
           "near_key": null,
           "shape": {
-            "value": "sql_table"
+            "value": "sql-table"
           },
           "direction": {
             "value": ""

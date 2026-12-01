@@ -13,7 +13,7 @@ import (
 )
 
 func TestMetricPreservingFace(t *testing.T) {
-	data := d2fonts.FontFaces.Get(d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_REGULAR))
+	data, _ := d2fonts.LookupFace(d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_REGULAR))
 	parsed, err := parseFont(data)
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func TestMetricPreservingFace(t *testing.T) {
 }
 
 func TestMetricPreservingFaceLegacyKern(t *testing.T) {
-	data := d2fonts.FontFaces.Get(d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_REGULAR))
+	data, _ := d2fonts.LookupFace(d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_REGULAR))
 	base, err := parseFont(data)
 	if err != nil {
 		t.Fatal(err)

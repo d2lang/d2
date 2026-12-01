@@ -18,72 +18,13 @@
 <img src="./docs/assets/playground_button.png" alt="D2 Playground button" width="200" />
 </a>
 
-https://user-images.githubusercontent.com/3120367/206125010-bd1fea8e-248a-43e7-8f85-0bbfca0c6e2a.mp4
-
 </div>
 
 <p align="center">
-    <img width="400px" src="./docs/assets/example.svg" alt="D2 render example" />
+    <img width="760px" src="./docs/assets/example.gif" alt="D2 feature showcase: Normal, Sketch, Animated, Terminal, Dark Mode, and ASCII" />
 </p>
 
-<details>
-<summary>Source code</summary>
-
-```d2
-vars: {
-  d2-config: {
-    layout-engine: elk
-    theme-id: Terminal
-  }
-}
-network: {
-  cell tower: {
-    satellites: {
-      shape: stored_data
-      style.multiple: true
-    }
-
-    transmitter
-
-    satellites -> transmitter: send
-    satellites -> transmitter: send
-    satellites -> transmitter: send
-  }
-
-  online portal: {
-    ui: {shape: hexagon}
-  }
-
-  data processor: {
-    storage: {
-      shape: cylinder
-      style.multiple: true
-    }
-  }
-
-  cell tower.transmitter -> data processor.storage: phone logs
-}
-
-user: {
-  shape: person
-  width: 130
-}
-
-user -> network.cell tower: make call
-user -> network.online portal.ui: access {
-  style.stroke-dash: 3
-}
-
-api server -> network.online portal.ui: display
-api server -> logs: persist
-logs: {shape: page; style.multiple: true}
-
-network.data processor -> api server
-```
-
-</details>
-
-[Open in Playground](https://play.d2lang.com/?script=rVLLTsQwDLznKyJxbrWwtyLxFdyR1Zg2ahpHibvLCvXfcdqGfSHthVv8yIxn7APE1OhvpbV5qVryn7ZbQ60dnGjiCn1nPTYa3bCkn_Q7xtF6cJp7HFG3ZHCpLGFlTaP3u51kZjUrj3ykOKyYLTr5REeMhSMBS84yppKRXA9B-BJTRPNhgKEU-OSwHifHNjjp4DitxLNa-SP4NFpmjOoGXVdvl2VBR2_-sWeZgLwTp3SgyOCKnsnKa5PU4xd05OfyIWvTIVKLKdHZExEOHd4Z0p4E3oi2h25s8Ge764uZs4Rr4vqXMfQkAhx1SVanplQWtU0QMCbyEh-t4b7Rz_td6cuo267ryzWPMMiFgHN3XVdu1dkmaPM8K-EiLnGkASsDScj2mQqCFcvj4RGUsSnI_d70Z2GrCptYrVHZTRADXv80VWgL0bVvGfJMoH4A) · [Browse more examples](https://d2lang.com/examples/overview/)
+[Open in Playground](https://play.d2lang.com/?script=bVHBTsMwDL33K_wDmyaOPSDBhACJQ2GTOKKsMZ23NOkSh6mq-u84accQ4hLZzy_287MmjzWTsyV4avZcxIA-lLA2hJYDDGGvOiyhE9TZseiM4k_n28RwUUM15zAUAPpvMwDUjfx-kBceFeNZ9QLWqt4L-oaaAqxT8jOn7g1ZjX4UmupIxjiPcFc9S36KGFOzL1EG9_EqLhfSj7Pzxyz_fQqEwb3BZRsNU2eEyn5i6l0JlQvceNy8vmT1AHO7cDILVjuDGSRdQoykYaidDewVWRY_PLXK94sj9mOmHdzu43-q2IPU2At1nF2Bxe3FiJvVqg2_4Ly4d5FxciFheccUzDteK2mV2rUtcTFO50vo5VDL6QJP2221Kb4B) · [Browse more examples](https://d2lang.com/examples/overview/)
 
 ## Trusted by
 
@@ -122,12 +63,16 @@ d2 hello.d2
 
 With [uv](https://docs.astral.sh/uv/), run the native CLI directly with `uvx d2lang hello.d2`.
 
+Run `d2 validate hello.d2` to check a diagram for errors and warnings. Add
+`--max-warnings 0` to fail a CI check on warnings, or `--json` to read the diagnostics programmatically.
+
 For a live preview in your browser, run `d2 --watch hello.d2` and edit the file.
 
 ## D2 as a library
 
 You can render diagrams from Go with `d2lib` or from JavaScript and TypeScript with
-`@d2lang/d2`.
+`@d2lang/d2`. To check source without rendering, call `d2compiler.Validate(path, reader, opts)`
+in Go or `await d2.validate(source)` in JavaScript. Both return a report with source ranges and rule codes.
 
 [Go examples](./docs/examples/lib) · [D2.js usage guide](./d2js/js/README.md#usage)
 
@@ -190,6 +135,16 @@ cuts to the destination. Clicking a board link in a standalone SVG pauses the
 tour for manual navigation.
 [Order fulfillment example](./docs/examples/order-fulfillment/order-fulfillment.svg) · [D2 source](./docs/examples/order-fulfillment/order-fulfillment.d2)
 
+With reduced motion enabled, the SVG holds an authored board and keeps links
+available for manual navigation. Bundled SVG icons switch to a still image.
+PNG and GIF use the icon’s base artwork, including static CSS paint. A directly
+hidden element with an immediate SMIL `set`, or a frozen `animate`, can use its
+explicit visible opacity, display or visibility endpoint. For paths drawn by
+dash offsets, motion paths and event-driven effects, give the base artwork a
+visible pose to use in static exports. An entirely hidden visibility animation
+produces a raster diagnostic asking for a visible base. Unbundled external
+assets follow the host page and the asset’s own media queries.
+
 Give a connection a stream of icons with `icon.style.animated`. For example,
 `gateway -> canary: {icon.style.animated: 0.5/s}` sends one dot every two
 seconds. Higher rates put more dots on the wire at the same travel speed,
@@ -246,13 +201,16 @@ or `--animate-progress=false`. GIF and video exports that use their built-in
 interval show the line only if you pass `--animate-progress` or set
 `animate-progress: true` in the config.
 
-The line fills from left to right over the playback time, including holds, and
-stays fixed during camera moves. Its height is 1% of the shorter canvas dimension,
+The full track is visible from the first frame. Gaps mark board changes, and
+the line fills from left to right over the playback time, including holds.
+It stays fixed during camera moves.
+The line height is 1% of the shorter canvas dimension,
 rounded to the nearest pixel and limited to 2–6 pixels, or one pixel on a single-row canvas.
 The export leaves at least 8 pixels between the diagram's existing padding and the line.
 MP4 and WebM exports with `--video-size` fit both within the requested dimensions.
 The line inverts the RGB color of its background. If the inverse has less than
-3:1 contrast, D2 uses whichever of black or white has higher contrast. To choose your own color, set
+3:1 contrast, D2 uses whichever of black or white has higher contrast. The unplayed
+track shows that color at 24% opacity. To choose your own fill color, set
 `vars.d2-config.animate-progress-color: "#E35B42"` or pass
 `--animate-progress-color salmon`.
 Enabling it can increase raster export time and file size during long holds.
@@ -320,6 +278,7 @@ let us know and we'll be happy to include it here!
 
 ### Official plugins
 
+- **Agent skill** — Install with `npx skills add d2lang/d2` (for Claude Code, Codex, Cursor, Copilot, Gemini CLI, and other Agent Skills clients). [Skill source](./skills/d2/SKILL.md)
 - **VS Code** — Install [d2lang, the official D2 extension](https://marketplace.visualstudio.com/items?itemName=d2lang.d2lang). [Source code](https://github.com/d2lang/d2-vscode)
 - **Vim extension**: [https://github.com/d2lang/d2-vim](https://github.com/d2lang/d2-vim)
 - **Obsidian plugin**: [https://github.com/d2lang/d2-obsidian](https://github.com/d2lang/d2-obsidian)

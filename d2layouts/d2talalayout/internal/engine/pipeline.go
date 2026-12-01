@@ -27,11 +27,14 @@ const maxGraphSize = limits.MaxGraphSize
 
 // LayoutOptions configures one deterministic layout attempt.
 type LayoutOptions struct {
-	PortLengths             map[layoutgraph.EntityID]float64
-	Seed                    int64
-	CompactHierarchySpacing bool
-	LoopClearance           bool
-	skipDirectedSplitJoins  bool
+	PortLengths              map[layoutgraph.EntityID]float64
+	Seed                     int64
+	CompactHierarchySpacing  bool
+	CompactHierarchyChannels bool
+	LatestHierarchyRanks     bool
+	ReorderHierarchyLayers   bool
+	LoopClearance            bool
+	skipDirectedSplitJoins   bool
 }
 
 type pipelineStage struct {
@@ -544,6 +547,10 @@ func runLayout(ctx context.Context, graph *layoutgraph.Graph, options LayoutOpti
 		pipeline.hierarchyPlacement.ClearLoopRanks = true
 	}
 	pipeline.hierarchyPlacement.CompactSpacing = options.CompactHierarchySpacing
+	pipeline.hierarchyPlacement.CompactChannels = options.CompactHierarchyChannels
+	pipeline.hierarchyDiscovery.LatestRanks = options.LatestHierarchyRanks
+	pipeline.hierarchyPlacement.ReorderLayers = options.ReorderHierarchyLayers || options.LatestHierarchyRanks
+	pipeline.hierarchyPlacement.SweepFromBottom = options.ReorderHierarchyLayers
 	pipeline.hierarchyDiscovery.SkipDirectedSplitJoins = options.skipDirectedSplitJoins
 	if instrumentation.measureStageDurations {
 		pipeline.enableStageTiming()

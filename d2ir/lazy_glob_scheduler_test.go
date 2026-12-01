@@ -98,7 +98,7 @@ func TestEmptyGlobScopePreservesDeferredTargets(t *testing.T) {
 }
 
 func TestGlobFieldCreationRespectsNearestShape(t *testing.T) {
-	for _, shape := range []string{"class", "sql_table", "rectangle"} {
+	for _, shape := range []string{"class", "sql-table", "rectangle"} {
 		t.Run(shape, func(t *testing.T) {
 			root := compileIndexTestSource(t, `box: {
   shape: `+shape+`

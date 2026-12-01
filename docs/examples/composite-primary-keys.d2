@@ -1,0 +1,20 @@
+direction: right
+
+projects: Projects {
+  shape: sql-table {
+    primary-key: [tenant_id; project_id]
+  }
+  tenant_id: uuid
+  project_id: uuid
+  name: text
+}
+
+jobs: Jobs {
+  shape: sql-table
+  shape.primary-key: [tenant_id; job_id]
+  tenant_id: uuid
+  project_id: uuid {constraint: foreign-key}
+  job_id: uuid
+}
+
+jobs.project_id -> projects.project_id

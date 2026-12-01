@@ -203,8 +203,8 @@
                           "range": "d2/testdata/d2compiler/TestCompile2/globs/alixander-lazy-globs-review/3.d2,10:9:64-10:18:73",
                           "value": [
                             {
-                              "string": "sql_table",
-                              "raw_string": "sql_table"
+                              "string": "sql-table",
+                              "raw_string": "sql-table"
                             }
                           ]
                         }
@@ -473,7 +473,7 @@
           "iconStyle": {},
           "near_key": null,
           "shape": {
-            "value": "sql_table"
+            "value": "sql-table"
           },
           "direction": {
             "value": ""

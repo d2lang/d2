@@ -2,11 +2,20 @@ package d2lib
 
 import (
 	"context"
+	"math"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/d2lang/d2/internal/d2renderers/animtrack"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
+	"github.com/d2lang/d2/d2renderers/d2animate"
+	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
-	d2log "github.com/d2lang/d2/lib/log"
+	"github.com/d2lang/d2/internal/animation"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
+	d2log "github.com/d2lang/d2/internal/log"
 )
 
 // gridFrameAt requires an actual sample boundary, including for uniform clocks.
@@ -37,7 +46,7 @@ layers: {separate: {grid-columns: 1; a; b; steps: {expand: {c}}}}
 `
 	compile := func(opts *CompileOptions) *d2target.Diagram {
 		t.Helper()
-		d, _, err := Compile(d2log.WithDefault(context.Background()), input, opts, nil)
+		d, _, err := Compile(d2log.WithDefault(context.Background()), input, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -139,7 +148,7 @@ steps: {
   drain: { worker: null }
 }`
 	calls := 0
-	d, _, err := Compile(d2log.WithDefault(context.Background()), input, dagreCompileOptions(&calls), nil)
+	d, _, err := Compile(d2log.WithDefault(context.Background()), input, dagreCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,4 +267,329 @@ func TestGridSampleBudgetIncludesGeometry(t *testing.T) {
 	if err := fitBoardSamples(plans, 100, 8); err == nil {
 		t.Fatal("accepted a schedule whose first samples exceed the geometry limit")
 	}
+}
+
+func renderAnimatedSVGForTest(t *testing.T, root *d2target.Diagram, intervalMS int) ([]d2animate.Frame, []byte) {
+	t.Helper()
+	frames, err := d2animate.Timeline(root, intervalMS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, err := root.HashID(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := d2svg.RenderOpts{MasterID: hash}
+	projected, svgs, err := d2animate.RenderSVGFrames(root, nil, frames, opts, 0, func(d *d2target.Diagram) ([]byte, error) {
+		return d2svg.Render(d, &opts)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := d2animate.WrapTimeline(root, nil, projected, svgs, d2svg.RenderOpts{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return projected, out
+}
+
+func TestGridMotionCubicBezierCompression(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		source      string
+		intervalMS  int
+		wantSamples int
+		moving      []string
+	}{
+		{
+			name: "grid-columns 2 to 4",
+			source: `vars: {d2-config: {animate-interval: 1500ms; animate-duration: 1000ms}}
+grid-columns: 2
+a: A {width: 120; height: 60}
+b: B {width: 120; height: 60}
+c: C {width: 120; height: 60}
+d: D {width: 120; height: 60}
+steps: {wide: {grid-columns: 4}}`,
+			intervalMS:  1500,
+			wantSamples: 60,
+			moving:      []string{"b", "c", "d"},
+		},
+		{
+			name: "horizontal-gap 24 to 120",
+			source: `vars: {d2-config: {animate-interval: 1500ms; animate-duration: 1000ms}}
+grid-columns: 4
+horizontal-gap: 24
+a: A {width: 100; height: 60}
+b: B {width: 100; height: 60}
+c: C {width: 100; height: 60}
+d: D {width: 100; height: 60}
+steps: {spread: {horizontal-gap: 120}}`,
+			intervalMS:  1500,
+			wantSamples: 60,
+			moving:      []string{"b", "c", "d"},
+		},
+		{
+			name: "wide 300ms grid-columns 2 to 4",
+			source: `vars: {d2-config: {animate-interval: 500ms; animate-duration: 300ms}}
+grid-columns: 2
+horizontal-gap: 40
+a: A {width: 360; height: 60}
+b: B {width: 360; height: 60}
+c: C {width: 360; height: 60}
+d: D {width: 360; height: 60}
+steps: {wide: {grid-columns: 4}}`,
+			intervalMS:  500,
+			wantSamples: 18,
+			moving:      []string{"b", "c", "d"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			board, _ := compileGridMotionTest(t, tc.source)
+			if err := d2target.ValidateRenderTarget(board); err != nil {
+				t.Fatal(err)
+			}
+			step := board.Steps[0]
+			if len(step.TweenFrameEndsMS) != 0 {
+				t.Fatalf("expected implicit uniform clock, got explicit ends %v", step.TweenFrameEndsMS)
+			}
+			if len(step.TweenFrames) != tc.wantSamples {
+				t.Fatalf("got %d samples, want %d", len(step.TweenFrames), tc.wantSamples)
+			}
+			for _, id := range tc.moving {
+				from := shapeOf(t, board, id).RenderedPosition()
+				to := shapeOf(t, step, id).RenderedPosition()
+				if from == to {
+					t.Fatalf("expected %s to move", id)
+				}
+				for i, frame := range step.TweenFrames {
+					u := animation.EaseInOut(float64(i) / float64(tc.wantSamples))
+					got := shapeOf(t, frame, id).RenderedPosition()
+					wantX := from.X + (to.X-from.X)*u
+					wantY := from.Y + (to.Y-from.Y)*u
+					if math.Abs(got.X-wantX) > 1e-12 || math.Abs(got.Y-wantY) > 1e-12 {
+						t.Fatalf("%s frame %d: got %v, want (%g,%g) on exact uniform clock", id, i, got, wantX, wantY)
+					}
+				}
+			}
+
+			tracks := animtrack.TranslationTracks(step)
+			if len(tracks) != len(tc.moving) {
+				t.Fatalf("TranslationTracks returned %d tracks (%v), want %d", len(tracks), tracks, len(tc.moving))
+			}
+			for _, id := range tc.moving {
+				tr := tracks[id]
+				if len(tr.Keyframes) != 3 || tr.Keyframes[1].Offset != .5 ||
+					tr.Keyframes[0].Easing.Kind != d2scene.EaseCubicBezier ||
+					tr.Keyframes[1].Easing.Kind != d2scene.EaseCubicBezier {
+					t.Fatalf("%s did not compress to 2-half cubic TranslationTrack: %+v", id, tr.Keyframes)
+				}
+			}
+
+			_, out := renderAnimatedSVGForTest(t, board, tc.intervalMS)
+			svgText := string(out)
+			inCurves := strings.Count(svgText, "cubic-bezier(.3333333333,0,.6666666667,0)")
+			outCurves := strings.Count(svgText, "cubic-bezier(.3333333333,1,.6666666667,1)")
+			if inCurves != len(tc.moving) || outCurves != len(tc.moving) {
+				t.Fatalf("got %d ease-in and %d ease-out cubic curves, want %d each", inCurves, outCurves, len(tc.moving))
+			}
+			// Each compressed moving cell emits 5 transform stops in its motion track
+			// (hold, ease-in, ease-out, arrival, end) plus 3 in its reduced-motion track,
+			// instead of ~66 explicit stops for a 60fps transition.
+			if stops := strings.Count(svgText, "transform:translate("); stops != len(tc.moving)*8 {
+				t.Fatalf("got %d transform:translate stops for %d moving cells, want %d", stops, len(tc.moving), len(tc.moving)*8)
+			}
+		})
+	}
+}
+
+func TestGridMotionNonUniformAndMixedSchedules(t *testing.T) {
+	t.Run("grid move with entering cell uses explicit clock", func(t *testing.T) {
+		const source = `vars: {d2-config: {animate-interval: 1500ms; animate-duration: 1000ms}}
+grid-columns: 2
+a: A {width: 120; height: 60}
+b: B {width: 120; height: 60}
+c: C {width: 120; height: 60}
+d: D {width: 120; height: 60}
+steps: {grow: {
+  grid-columns: 5
+  e: E {width: 120; height: 60}
+}}`
+		board, _ := compileGridMotionTest(t, source)
+		step := board.Steps[0]
+		if len(step.TweenFrameEndsMS) == 0 {
+			t.Fatal("expected explicit non-uniform TweenFrameEndsMS when a cell pops in")
+		}
+		fromD, toD := shapeOf(t, board, "d").RenderedPosition(), shapeOf(t, step, "d").RenderedPosition()
+		if fromD == toD {
+			t.Fatal("expected d to move")
+		}
+		start := 0
+		sawPartialE := false
+		for i, frame := range step.TweenFrames {
+			u := animation.EaseInOut(float64(start) / 1000)
+			got := shapeOf(t, frame, "d").RenderedPosition()
+			if math.Abs(got.X-(fromD.X+(toD.X-fromD.X)*u)) > 1e-12 || math.Abs(got.Y-(fromD.Y+(toD.Y-fromD.Y)*u)) > 1e-12 {
+				t.Fatalf("frame %d (%dms): d=%v disagrees with explicit clock", i, start, got)
+			}
+			var foundE *d2target.Shape
+			for j := range frame.Shapes {
+				if frame.Shapes[j].ID == "e" {
+					foundE = &frame.Shapes[j]
+					break
+				}
+			}
+			if start <= 500 && foundE != nil {
+				t.Fatalf("frame %d (%dms): entering cell e appeared before 500ms", i, start)
+			}
+			if start > 500 && start < 860 && foundE != nil && foundE.Opacity > 0 && foundE.Opacity < 1 {
+				sawPartialE = true
+			}
+			start = step.TweenFrameEndMS(i)
+		}
+		if !sawPartialE {
+			t.Fatal("expected partially visible entering cell during pop window")
+		}
+		// Because 500ms is an explicit boundary and timestamps agree, surviving moving cells still compress.
+		_, out := renderAnimatedSVGForTest(t, board, 1500)
+		svgText := string(out)
+		if in := strings.Count(svgText, "cubic-bezier(.3333333333,0,.6666666667,0)"); in != 3 {
+			t.Fatalf("expected 3 surviving moving cells to compress to cubic-bezier, got %d", in)
+		}
+	})
+
+	t.Run("grid move with opacity and paint tween stays uniform", func(t *testing.T) {
+		const source = `vars: {d2-config: {animate-interval: 1500ms; animate-duration: 1000ms}}
+grid-columns: 2
+a: A {width: 120; height: 60; style.fill: red}
+b: B {width: 120; height: 60; style.opacity: 0}
+c: C {width: 120; height: 60}
+d: D {width: 120; height: 60}
+steps: {reveal: {
+  grid-columns: 4
+  a.style.fill: blue
+  b.style.opacity: 1
+}}`
+		board, _ := compileGridMotionTest(t, source)
+		step := board.Steps[0]
+		if len(step.TweenFrameEndsMS) != 0 || len(step.TweenFrames) != 60 {
+			t.Fatalf("expected 60 uniform frames, got len=%d ends=%v", len(step.TweenFrames), step.TweenFrameEndsMS)
+		}
+		for i, frame := range step.TweenFrames {
+			wantOpacity := animation.EaseInOut(float64(i) / 60)
+			if got := shapeByID(t, frame, "b").Opacity; math.Abs(got-wantOpacity) > 1e-12 {
+				t.Fatalf("frame %d: b opacity = %v, want %v", i, got, wantOpacity)
+			}
+		}
+		// c and d have unchanged SVG structure across all frames and compress to cubic-bezier;
+		// b omits its label at opacity 0 on the initial board so only c and d are native-motion shapes.
+		_, out := renderAnimatedSVGForTest(t, board, 1500)
+		svgText := string(out)
+		if in := strings.Count(svgText, "cubic-bezier(.3333333333,0,.6666666667,0)"); in != 2 {
+			t.Fatalf("expected 2 moving visible cells to compress to cubic-bezier, got %d", in)
+		}
+	})
+
+	t.Run("PrepareSketchTransitions preserves uniform sub-ms clock", func(t *testing.T) {
+		const source = `vars: {d2-config: {animate-interval: 1500ms; animate-duration: 1000ms}}
+grid-columns: 2
+a: A {width: 120; height: 60; style.fill: white}
+b: B {width: 120; height: 60}
+c: C {width: 120; height: 60}
+d: D {width: 120; height: 60}
+steps: {wide: {grid-columns: 4; a.style.fill: green}}`
+		board, _ := compileGridMotionTest(t, source)
+		if err := PrepareSketchTransitions(context.Background(), board, 1000); err != nil {
+			t.Fatal(err)
+		}
+		step := board.Steps[0]
+		if len(step.TweenFrameEndsMS) != 0 || len(step.TweenFrames) != 60 {
+			t.Fatalf("expected 60 uniform frames after PrepareSketchTransitions, got len=%d ends=%v", len(step.TweenFrames), step.TweenFrameEndsMS)
+		}
+		fromC, toC := shapeOf(t, board, "c").RenderedPosition(), shapeOf(t, step, "c").RenderedPosition()
+		for i, frame := range step.TweenFrames {
+			wantProgress := float64(i) / 60
+			fill := shapeByID(t, frame, "a").SketchFillTransition
+			if fill == nil || math.Abs(fill.Progress-wantProgress) > 1e-12 {
+				t.Fatalf("frame %d: sketch progress = %+v, want %v", i, fill, wantProgress)
+			}
+			u := animation.EaseInOut(wantProgress)
+			got := shapeOf(t, frame, "c").RenderedPosition()
+			if math.Abs(got.X-(fromC.X+(toC.X-fromC.X)*u)) > 1e-12 || math.Abs(got.Y-(fromC.Y+(toC.Y-fromC.Y)*u)) > 1e-12 {
+				t.Fatalf("frame %d: c position drifted after PrepareSketchTransitions", i)
+			}
+		}
+	})
+
+	t.Run("uniform board transfer uses exact fractional progress", func(t *testing.T) {
+		const timing = "vars: {d2-config: {animate-interval: 1500ms; animate-duration: 1000ms}}\n"
+		board, _ := compileContinuity(t, timing+nestedContinuityExample, d2talalayout.ContinueBoard)
+		prev, step := board.Steps[0], board.Steps[1]
+		if len(step.TweenFrameEndsMS) != 0 || len(step.TweenFrames) != 60 {
+			t.Fatalf("expected 60 uniform transfer frames, got len=%d ends=%v", len(step.TweenFrames), step.TweenFrameEndsMS)
+		}
+		fromPanel := shapeOf(t, prev, "platform.telemetry").RenderedPosition()
+		toPanel := shapeOf(t, step, "reliability.telemetry").RenderedPosition()
+		// Sample i=28 (466.666...ms) falls strictly inside [transferDepart, transferArrive] and differs from 466/1000.
+		const idx = 28
+		travel := boardGlide(gridPhase(float64(idx)/60, transferDepart, transferArrive))
+		got := shapeOf(t, step.TweenFrames[idx], "reliability.telemetry").RenderedPosition()
+		wantX := fromPanel.X + (toPanel.X-fromPanel.X)*travel
+		wantY := fromPanel.Y + (toPanel.Y-fromPanel.Y)*travel
+		if math.Abs(got.X-wantX) > 1e-12 || math.Abs(got.Y-wantY) > 1e-12 {
+			t.Fatalf("transfer frame %d: got %v, want (%g,%g)", idx, got, wantX, wantY)
+		}
+	})
+
+	t.Run("budget thinning preserves clock consistency", func(t *testing.T) {
+		const source = `grid-columns: 2
+a: A {width: 120; height: 60}
+b: B {width: 120; height: 60}
+c: C {width: 120; height: 60}
+d: D {width: 120; height: 60}
+steps: {wide: {grid-columns: 4}}`
+		for _, tc := range []struct {
+			name        string
+			boardLimit  int
+			wantFrames  int
+			wantUniform bool
+			wantCubic   int
+		}{
+			// 2 authored boards + 30 thinned frames = 32; 60->30 divides evenly so clock stays uniform.
+			{"even thin stays uniform", 32, 30, true, 3},
+			// 2 authored boards + 29 thinned frames = 31; 60->29 is non-uniform so explicit ms ends are kept.
+			{"uneven thin uses explicit ends", 31, 29, false, 0},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				board, g := compileGridMotionTest(t, source)
+				if err := sampleBoardTransitions(context.Background(), board, g, 1000, tc.boardLimit, false, false); err != nil {
+					t.Fatal(err)
+				}
+				step := board.Steps[0]
+				if len(step.TweenFrames) != tc.wantFrames {
+					t.Fatalf("got %d frames, want %d", len(step.TweenFrames), tc.wantFrames)
+				}
+				if gotUniform := len(step.TweenFrameEndsMS) == 0; gotUniform != tc.wantUniform {
+					t.Fatalf("uniform=%t, want %t (ends=%v)", gotUniform, tc.wantUniform, step.TweenFrameEndsMS)
+				}
+				fromD, toD := shapeOf(t, board, "d").RenderedPosition(), shapeOf(t, step, "d").RenderedPosition()
+				start := 0
+				for i, frame := range step.TweenFrames {
+					fraction := float64(start) / 1000
+					if tc.wantUniform {
+						fraction = float64(i) / float64(tc.wantFrames)
+					}
+					u := animation.EaseInOut(fraction)
+					got := shapeOf(t, frame, "d").RenderedPosition()
+					if math.Abs(got.X-(fromD.X+(toD.X-fromD.X)*u)) > 1e-12 || math.Abs(got.Y-(fromD.Y+(toD.Y-fromD.Y)*u)) > 1e-12 {
+						t.Fatalf("frame %d: d=%v disagrees with %s clock", i, got, tc.name)
+					}
+					start = step.TweenFrameEndMS(i)
+				}
+				_, out := renderAnimatedSVGForTest(t, board, 1500)
+				if in := strings.Count(string(out), "cubic-bezier(.3333333333,0,.6666666667,0)"); in != tc.wantCubic {
+					t.Fatalf("got %d cubic curves, want %d", in, tc.wantCubic)
+				}
+			})
+		}
+	})
 }

@@ -11,10 +11,18 @@ assert.ok(
   "usage: node smoke.mjs packed|native INPUT_DIR"
 );
 const origin = "http://localhost:4173";
+const sharedBorderFixtures = {
+  "shared-border": "shared-border.d2",
+  "shared-grid": "shared-grid.d2",
+  "shared-elbow": "shared-elbow.d2",
+};
 const fixtures = {
+  ...sharedBorderFixtures,
   playback: "playback.d2",
   "fractional-motion": "fractional-motion.d2",
+  "reduced-poster": "reduced-poster.d2",
   departure: "departure.d2",
+  "connection-navigation": "connection-navigation.d2",
   "layer-steps": "layer-steps.d2",
   "layer-route": "layer-route.d2",
   "layer-zoom": "../../../../docs/examples/layer-zoom.d2",
@@ -82,20 +90,79 @@ async function checkFractionalMotion(page) {
   await page.emulateMedia({ reducedMotion: "no-preference" });
 }
 
+// Connection labels wrap their text inside the edge group. Exercise the rendered
+// hit target in both directions and verify which board becomes accessible.
+async function checkConnectionNavigation(page) {
+  const documentURL = origin + "/connection-navigation.svg";
+  for (const reducedMotion of ["no-preference", "reduce"]) {
+    await page.emulateMedia({ reducedMotion });
+    await page.goto(documentURL);
+    const requests = [];
+    const record = (request) => {
+      if (request.isNavigationRequest()) requests.push(request.url());
+    };
+    page.on("request", record);
+    try {
+      for (const [from, to] of [
+        ["Open detail", "Return to overview"],
+        ["Return to overview", "Open detail"],
+      ]) {
+        const source = page.getByRole("link", { name: from, exact: true });
+        assert.equal(await page.getByRole("link", { name: to, exact: true }).count(), 0);
+        await source.locator("text").click();
+        await page.getByRole("link", { name: to, exact: true }).waitFor();
+        assert.equal(await source.count(), 0, "the previous board leaves the accessibility tree");
+        assert.equal(new URL(page.url()).pathname, "/connection-navigation.svg");
+        assert.equal(await page.evaluate(() => !!document.querySelector(":target")), true);
+      }
+    } finally {
+      page.off("request", record);
+    }
+    assert.deepEqual(requests, [], "board links must stay within their SVG document");
+  }
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+}
+
+async function checkReducedPoster(page) {
+  const artwork = page.locator("svg.d2-svg").first();
+  const frame = () => artwork.evaluate((svg) => [...svg.children]
+    .filter((g) => g.getAttribute("style")?.includes("d2Transition"))
+    .findIndex((g) => getComputedStyle(g).opacity === "1" && getComputedStyle(g).clipPath === "none"));
+  const moving = artwork.locator("[data-d2-moving]").first();
+  const still = artwork.locator("[data-d2-still]").first();
+  await seek(page, 1300);
+  assert.ok(await frame() > 0, "ordinary playback displays an intermediate frame");
+  assert.equal(await still.isVisible(), false);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await frame(), 0, "enabling reduced motion holds the last authored board");
+  assert.equal(await moving.isVisible(), false);
+  assert.ok(await still.isVisible(), "embedded motion has a still image on that board");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  assert.ok(await frame() > 0, "restoring the preference returns to the tween");
+}
+
 const progressSelector = 'rect[class^="d2-progress-"]';
 
-// Compare all of the board artwork, including the pixels underneath the moving line.
+// Compare all of the board artwork, including the pixels underneath the progress indicator.
 async function boardScreenshot(page) {
-  const line = page.locator(progressSelector);
-  await line.evaluate((rect) => rect.style.setProperty("visibility", "hidden"));
+  const progress = page.locator('[class^="d2-progress-"]');
+  await progress.evaluateAll((shapes) => shapes.forEach((s) => s.style.setProperty("visibility", "hidden")));
   try {
     return PNG.sync.read(await page.screenshot());
   } finally {
-    await line.evaluate((rect) => rect.style.removeProperty("visibility"));
+    await progress.evaluateAll((shapes) => shapes.forEach((s) => s.style.removeProperty("visibility")));
   }
 }
 
 async function checkBoundary(page) {
+  for (const ms of [0, 1500, 2000]) {
+    await seek(page, ms);
+    assert.equal(await footerColor(page, "bar", 0.5), "ffffff", `clear board gap at ${ms}ms`);
+    assert.equal(await footerColor(page, "bar", 0.25), ms === 1500 ? "000000" : "c2c2c2", `played and unplayed track at ${ms}ms`);
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await footerColor(page, "bar", 0.75), "ffffff", "reduced motion hides the unplayed track");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   const pictures = new Map();
   for (const [ms, stage] of [
     [500, "before"],
@@ -134,8 +201,9 @@ async function checkBoundary(page) {
         throw new Error(`Expected one visible link at ${ms}ms, found ${links.length}`);
       }
       const rect = links[0].getBoundingClientRect();
-      const x = Math.floor(rect.left + rect.width / 4);
-      const y = Math.floor(rect.top + rect.height / 2);
+      // Probe the linked header fill inside its outline, clear of the centered name.
+      const x = Math.floor(rect.left + Math.min(6, rect.width / 4));
+      const y = Math.floor(rect.top + Math.min(6, rect.height / 4));
       return { href: document.elementFromPoint(x, y)?.closest("a")?.getAttribute("href"), x, y };
     }, ms);
     assert.equal(hit.href, "https://example.org/" + stage, `active actor link at ${ms}ms`);
@@ -341,13 +409,14 @@ async function checkLayerZoom(page) {
   assert.deepEqual(await visible(), [true, false], "reduced motion returns immediately");
 }
 
-async function footerColor(page, ink = false) {
-  const point = await page.locator(progressSelector).evaluate((line, ink) => {
+async function footerColor(page, surface = "matte", fraction = 0) {
+  const point = await page.locator(progressSelector).evaluate((line, [surface, fraction]) => {
     const viewport = line.ownerSVGElement;
-    const y = line.y.baseVal.value + (ink ? line.height.baseVal.value / 2 : -4);
-    const point = new DOMPoint(2, y).matrixTransform(viewport.getScreenCTM());
+    const x = surface === "bar" ? Math.round(line.width.baseVal.value * fraction) : 2;
+    const y = line.y.baseVal.value + (surface === "matte" ? -4 : line.height.baseVal.value / 2);
+    const point = new DOMPoint(x, y).matrixTransform(viewport.getScreenCTM());
     return { x: Math.floor(point.x), y: Math.floor(point.y) };
-  }, ink);
+  }, [surface, fraction]);
   const { data, width } = PNG.sync.read(await page.screenshot());
   const pixel = 4 * (point.y * width + point.x);
   return data.toString("hex", pixel, pixel + 3);
@@ -369,7 +438,8 @@ async function checkLayerSteps(page) {
     assert.deepEqual(active, [label], `active board at ${ms}ms`);
     assert.equal(await footerColor(page), color, `footer below ${label} at ${ms}ms`);
     const ink = { f0cfb0: "0f304f", a0c0e0: "5f3f1f", "757575": "ffffff" }[color];
-    assert.equal(await footerColor(page, true), ink, `progress on ${label} at ${ms}ms`);
+    assert.equal(await footerColor(page, "line"), ink, `progress on ${label} at ${ms}ms`);
+    assert.equal(await footerColor(page, "bar", 0.5), color, `clear board gap on ${label} at ${ms}ms`);
   }
 
   for (const [ms, label, color] of [
@@ -389,7 +459,10 @@ async function checkLayerSteps(page) {
   await seek(page, 280);
   const matte = await footerColor(page);
   assert.ok(!["f0cfb0", "a0c0e0"].includes(matte), "footer crossfades on entry");
-  const ink = Buffer.from(await footerColor(page, true), "hex");
+  const ink = Buffer.from(await footerColor(page, "line"), "hex");
+  assert.equal(await footerColor(page, "bar", 0.5), matte, "chapter gap exposes the camera's blended matte");
+  const track = Buffer.from(await footerColor(page, "bar", 0.9), "hex");
+  assert.ok(Buffer.from(matte, "hex").every((c, i) => Math.abs(track[i] - (0.76 * c + 0.24 * ink[i])) <= 2), "the faint track follows the camera's current ink");
   assert.ok(
     Buffer.from(matte, "hex").every((v, i) => Math.abs(255 - v - ink[i]) <= 3),
     `progress follows the camera's blended background (${matte}, ${ink.toString("hex")})`
@@ -418,21 +491,21 @@ async function checkLayerRoute(page) {
   }
   for (const ms of [500, 2500, 4500, 6500]) pictures.push(await picture(ms));
   assert.equal(await footerColor(page), "e3ebf2", "the shipping footer preserves transparency");
-  assert.equal(await footerColor(page, true), "000000", "transparent shipping uses the theme canvas to pick ink");
+  assert.equal(await footerColor(page, "line"), "000000", "transparent shipping uses the theme canvas to pick ink");
 
   // At a fractional display scale, the edge of the filter's sample band must
-  // not contribute a row of ink ahead of the actual progress marker.
+  // not contribute a row of ink through a chapter gap.
   await seek(page, 4500);
   const untouched = await page.locator(progressSelector).evaluate((line) => {
     const bounds = line.getBoundingClientRect();
     const svg = line.ownerSVGElement;
-    const point = new DOMPoint(svg.viewBox.baseVal.width - 4, 0).matrixTransform(svg.getScreenCTM());
-    return { x: Math.floor(point.x), top: Math.floor(bounds.top), bottom: Math.floor(bounds.bottom) };
+    const point = new DOMPoint(Math.round(svg.viewBox.baseVal.width * 0.8), 0).matrixTransform(svg.getScreenCTM());
+    return { x: Math.floor(point.x), top: Math.floor(bounds.top) - 2, bottom: Math.ceil(bounds.bottom) };
   });
   const strip = PNG.sync.read(await page.screenshot());
-  for (let y = untouched.top; y < untouched.bottom; y++) {
+  for (let y = untouched.top; y < Math.min(strip.height, untouched.bottom); y++) {
     const off = 4 * (y * strip.width + untouched.x);
-    assert.equal(strip.data.toString("hex", off, off + 3), "e4d0df", `ink ahead of the marker at row ${y}`);
+    assert.equal(strip.data.toString("hex", off, off + 3), pictures[2].data.toString("hex", off, off + 3), `ink inside a clear chapter gap at row ${y}`);
   }
 
   async function accessibleBoard(board) {
@@ -493,18 +566,25 @@ async function checkLayerRoute(page) {
     assert.ok(distance < 1, `camera centers the enclosing board's ${portalLabel} portal`);
   }
 
-  // Product detail → catalog → overview → shipping, in one 900ms window.
-  await atBoard(5099, 2);
+  // Product detail → catalog → overview → shipping. Each waypoint holds
+  // for 250ms in addition to the three 300ms camera moves.
+  await atBoard(4599, 2);
   await accessibleBoard(2);
-  await checkLeg(5100, 300, 2, 1, false, "Product detail");
-  await atBoard(5400, 1);
+  await checkLeg(4600, 300, 2, 1, false, "Product detail");
+  for (const ms of [4925, 5125]) {
+    await atBoard(ms, 1);
+    assert.equal(await footerColor(page), "d1e0ca", "the catalog matte holds with its artwork");
+  }
   // Switching motion preferences mid-route preserves the tour's current time.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await accessibleBoard(2);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await accessibleBoard(1);
-  await checkLeg(5400, 300, 1, 0, false, "Catalog");
-  await atBoard(5700, 0);
+  await checkLeg(5150, 300, 1, 0, false, "Catalog");
+  for (const ms of [5475, 5675]) {
+    await atBoard(ms, 0);
+    assert.equal(await footerColor(page), "efe4d5", "the overview matte holds with its artwork");
+  }
   await checkLeg(5700, 300, 0, 3, true, "Shipping");
   await atBoard(6000, 3);
 
@@ -523,9 +603,12 @@ async function checkLayerRoute(page) {
   await page.getByText("Go to shipping", { exact: true }).click();
   await page.mouse.move(1, 1);
   await checkLeg(0, 450, 1, 0, false, "Catalog");
-  await atBoard(450, 0);
-  await checkLeg(450, 450, 0, 3, true, "Shipping");
-  await atBoard(900, 3);
+  for (const ms of [475, 675]) {
+    await atBoard(ms, 0);
+    assert.equal(await footerColor(page), "efe4d5", "the manual waypoint holds the overview matte");
+  }
+  await checkLeg(700, 450, 0, 3, true, "Shipping");
+  await atBoard(1150, 3);
   await settledCamera(3);
   await atBoard(8500, 3);
   await accessibleBoard(3);
@@ -550,7 +633,8 @@ async function checkLayerRoute(page) {
   await page.getByRole("link", { name: "Go to shipping" }).press("Enter");
   await accessibleBoard(3);
   assert.equal(await footerColor(page), "e3ebf2", "reduced motion immediately opens the transparent board");
-  assert.equal(await footerColor(page, true), "e3ebf2", "reduced motion hides the line over the host");
+  assert.equal(await footerColor(page, "line"), "e3ebf2", "reduced motion hides the line over the host");
+  assert.equal(await footerColor(page, "bar", 0.9), "e3ebf2", "reduced motion hides the track over the host");
   await settledCamera(3);
   await page.getByRole("link", { name: "Back to overview" }).press("Enter");
   await accessibleBoard(0);
@@ -562,6 +646,87 @@ async function checkLayerRoute(page) {
   await page.goForward();
   await accessibleBoard(3);
   await page.emulateMedia({ reducedMotion: "no-preference" });
+}
+
+// Compare real CLI and packed-worker output to a single uninterrupted frame.
+async function checkSharedBorder(page, svg, fixture) {
+  const diffs = await page.evaluate(async ({ source, fixture }) => {
+    const doc = new DOMParser().parseFromString(source, "image/svg+xml");
+    const board = doc.querySelector("svg.d2-svg");
+    // The link badges overlap the right-hand junction. Inspect the underlying
+    // border here and exercise the unmodified, linked SVG with Tab below.
+    for (const icon of board.querySelectorAll(".appendix-icon")) icon.remove();
+    const { x, y, width, height } = board.viewBox.baseVal;
+    const reference = doc.cloneNode(true);
+    const refBoard = reference.querySelector("svg.d2-svg");
+    // Keep the viewport and CSS. Rebuild all reference ink independently from
+    // the authored cell coordinates so the control cannot inherit a broken path.
+    const paper = refBoard.querySelector(":scope > rect").cloneNode(false);
+    refBoard.replaceChildren(paper, ...refBoard.querySelectorAll("style"));
+    const geometry = reference.createElementNS("http://www.w3.org/2000/svg", "g");
+    geometry.setAttribute("class", "shape");
+    refBoard.append(geometry);
+    function outline(tag, attributes) {
+      const el = reference.createElementNS("http://www.w3.org/2000/svg", tag);
+      el.setAttribute("fill", "none");
+      el.setAttribute("stroke", "#101010");
+      el.setAttribute("stroke-width", "1");
+      for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value);
+      geometry.append(el);
+    }
+    const probes = [[0, 40], [60, 40], [120, 40]];
+    if (fixture === "shared-elbow") {
+      outline("path", { d: "M 0 0 H 240 V 40 H 120 V 80 H 0 Z" });
+      outline("line", { x1: 0, x2: 120, y1: 40, y2: 40 });
+      outline("line", { x1: 120, x2: 120, y1: 0, y2: 40 });
+      probes.push([120, 0], [240, 40], [120, 80]);
+    } else {
+      const width = fixture === "shared-grid" ? 240 : 120;
+      outline("rect", { x: 0, y: 0, width, height: 80 });
+      outline("line", { x1: 0, x2: width, y1: 40, y2: 40 });
+      if (fixture === "shared-grid") {
+        outline("line", { x1: 120, x2: 120, y1: 0, y2: 80 });
+        probes.push([120, 0], [120, 80], [240, 40]);
+      }
+    }
+    async function load(xml) {
+      const image = new Image();
+      image.src = "data:image/svg+xml;charset=utf-8," +
+        encodeURIComponent(new XMLSerializer().serializeToString(xml));
+      await image.decode();
+      return image;
+    }
+    const images = await Promise.all([load(doc), load(reference)]);
+    const results = [];
+    for (const [scale, phase] of [[1, 0], [1, 0.375], [1.25, 0.25], [2, 0.5]]) {
+      const frames = images.map(image => {
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(width * scale) + 16;
+        canvas.height = Math.ceil(height * scale) + 16;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(image, 8 + phase, 8 + phase, width * scale, height * scale);
+        return ctx;
+      });
+      for (const [worldX, worldY] of probes) {
+        const px = 8 + Math.floor((worldX - x) * scale + phase);
+        const py = 8 + Math.floor((worldY - y) * scale + phase);
+        const [actual, control] = frames.map(ctx => ctx.getImageData(px - 3, py - 4, 7, 9).data);
+        let max = 0, darkest = 255;
+        for (let i = 0; i < actual.length; i += 4) {
+          darkest = Math.min(darkest, control[i]);
+          max = Math.max(max, Math.abs(actual[i] - control[i]));
+        }
+        results.push({ fixture, worldX, worldY, scale, phase, max, darkest });
+      }
+    }
+    return results;
+  }, { source: svg, fixture });
+  for (const result of diffs) {
+    assert.ok(result.darkest < 200, "expected ink in control crop " + JSON.stringify(result));
+    assert.ok(result.max <= 1, "shared border differs from an uninterrupted frame " + JSON.stringify(result));
+  }
 }
 
 for (const engine of [chromium, webkit]) {
@@ -591,8 +756,23 @@ for (const engine of [chromium, webkit]) {
         body: await readFile(path.join(inputDir, entry)),
       });
       const sources = await Promise.all(
-        Object.values(fixtures).map((file) => readFile(path.join(import.meta.dirname, file), "utf8"))
+        Object.entries(fixtures).map(async ([name, file]) => ({
+          source: await readFile(path.join(import.meta.dirname, file), "utf8"),
+          options: Object.hasOwn(sharedBorderFixtures, name) ? {} : { target: "*" },
+        }))
       );
+      const tile = "data:image/svg+xml," + encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10" viewBox="0 0 20 10"><rect width="20" height="10" fill="purple"/></svg>'
+      );
+      const fits = ["contain", "cover", "fill", "none", "scale-down"];
+      sources.push({
+        source: fits.map((fit) => `sample-${fit}: "" {
+  shape: image {src: "${tile}"; fit: ${fit}; position: center-right}
+  width: 90
+  height: 60
+}`).join("\n"),
+        options: {},
+      });
       await page.goto(origin);
       const workerStarted = page.waitForEvent("worker", { timeout: 30_000 });
       const [svgs] = await Promise.all([
@@ -600,9 +780,13 @@ for (const engine of [chromium, webkit]) {
           const { D2 } = await import("/d2.js");
           const d2 = new D2();
           try {
+            const report = await d2.validate("panel.grid-gap: 4");
+            if (!report.valid || report.diagnostics[0]?.code !== "grid-gap-without-grid") {
+              throw new Error("expected a non-fatal grid gap warning from the browser worker");
+            }
             const output = [];
-            // D2.js includes child steps when the target is "*".
-            for (const source of sources) output.push(await d2.renderSVG(source, { target: "*" }));
+            // A static board uses the default target. Playback includes child steps.
+            for (const { source, options } of sources) output.push(await d2.renderSVG(source, options));
             return output;
           } finally {
             await d2.dispose();
@@ -613,6 +797,19 @@ for (const engine of [chromium, webkit]) {
       for (const [i, name] of fixtureNames.entries()) {
         assets.set("/" + name + ".svg", { contentType: "image/svg+xml", body: svgs[i] });
       }
+      assets.set("/image-fit.svg", { contentType: "image/svg+xml", body: svgs.at(-1) });
+      await page.goto(origin + "/image-fit.svg");
+      const mappings = await page.locator("svg[overflow=hidden] > image").evaluateAll((images) =>
+        images.map((image) => image.getAttribute("transform"))
+      );
+      assert.deepEqual(mappings, [
+        "matrix(4.5 0 0 4.5 0 7.5)",
+        "matrix(6 0 0 6 -30 0)",
+        "matrix(4.5 0 0 6 0 0)",
+        "matrix(1 0 0 1 70 25)",
+        "matrix(1 0 0 1 70 25)",
+      ]);
+      await page.goto(origin);
     } else {
       for (const name of fixtureNames) {
         assets.set("/" + name + ".svg", {
@@ -621,12 +818,37 @@ for (const engine of [chromium, webkit]) {
         });
       }
     }
+    const linkedCells = assets.get("/shared-border.svg").body.toString();
+    for (const fixture of Object.keys(sharedBorderFixtures)) {
+      await checkSharedBorder(page, assets.get("/" + fixture + ".svg").body.toString(), fixture);
+    }
+    await page.goto(origin);
+    await page.setContent("<!DOCTYPE html><body>" + linkedCells + "</body>");
+    for (const href of ["https://example.com/a", "https://example.com/b"]) {
+      // macOS WebKit can omit links from its default Tab cycle.
+      if (engine === webkit) await page.locator(`a[href="${href}"]`).focus();
+      else await page.keyboard.press("Tab");
+      const focused = await page.evaluate(() => {
+        const link = document.activeElement;
+        if (link?.localName !== "a") return { element: link?.localName };
+        const bounds = element => {
+          const { x, y, width, height } = element.getBBox();
+          return [x, y, width, height];
+        };
+        return { href: link.getAttribute("href"), bounds: bounds(link), cell: bounds(link.querySelector("g.shape rect")) };
+      });
+      assert.equal(focused.href, href, "tab reaches each cell in draw order");
+      assert.deepEqual(focused.bounds, focused.cell, "the keyboard focus outline fits its own cell");
+    }
     await page.goto(origin + "/playback.svg");
     await checkBoundary(page);
     await page.goto(origin + "/fractional-motion.svg");
     await checkFractionalMotion(page);
+    await page.goto(origin + "/reduced-poster.svg");
+    await checkReducedPoster(page);
     await page.goto(origin + "/departure.svg");
     await checkDeparture(page);
+    await checkConnectionNavigation(page);
     await page.goto(origin + "/layer-steps.svg");
     await checkLayerSteps(page);
     await page.goto(origin + "/layer-route.svg");

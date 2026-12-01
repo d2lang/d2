@@ -1,6 +1,7 @@
 package d2svg_test
 
 import (
+	"encoding/xml"
 	"fmt"
 	"math"
 	"strings"
@@ -124,4 +125,72 @@ func TestRenderRejectsDangerousOrdinaryLinks(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRenderScaleConfigAndResponsiveOverride(t *testing.T) {
+	t.Parallel()
+
+	makeDiagram := func(cfgScale *float64) *d2target.Diagram {
+		diagram := d2target.NewDiagram()
+		diagram.Config = &d2target.Config{Scale: cfgScale}
+		diagram.Shapes = []d2target.Shape{{
+			ID:     "a",
+			Type:   d2target.ShapeRectangle,
+			Width:  100,
+			Height: 80,
+			Fill:   "#ffffff",
+			Stroke: "#000000",
+		}}
+		return diagram
+	}
+
+	outerWidth := func(t *testing.T, svgBytes []byte) string {
+		t.Helper()
+		var root struct {
+			Width string `xml:"width,attr"`
+		}
+		if err := xml.Unmarshal(svgBytes, &root); err != nil {
+			t.Fatalf("xml.Unmarshal() error = %v", err)
+		}
+		return root.Width
+	}
+
+	t.Run("inherits diagram config scale", func(t *testing.T) {
+		out, err := d2svg.Render(makeDiagram(new(0.5)), nil)
+		if err != nil {
+			t.Fatalf("Render() error = %v", err)
+		}
+		if got := outerWidth(t, out); got == "" {
+			t.Fatalf("expected explicit outer width from diagram.Config.Scale, got responsive SVG")
+		}
+	})
+
+	t.Run("negative one overrides diagram config scale to responsive", func(t *testing.T) {
+		out, err := d2svg.Render(makeDiagram(new(0.5)), &d2svg.RenderOpts{Scale: new(-1.0)})
+		if err != nil {
+			t.Fatalf("Render() error = %v", err)
+		}
+		if got := outerWidth(t, out); got != "" {
+			t.Fatalf("expected responsive SVG with Scale=-1, got width=%q", got)
+		}
+	})
+
+	t.Run("diagram config scale negative one renders responsive", func(t *testing.T) {
+		out, err := d2svg.Render(makeDiagram(new(-1.0)), nil)
+		if err != nil {
+			t.Fatalf("Render() error = %v", err)
+		}
+		if got := outerWidth(t, out); got != "" {
+			t.Fatalf("expected responsive SVG with diagram.Config.Scale=-1, got width=%q", got)
+		}
+	})
+
+	t.Run("rejects other nonpositive scales", func(t *testing.T) {
+		for _, bad := range []float64{0, -2, math.NaN()} {
+			s := bad
+			if _, err := d2svg.Render(makeDiagram(nil), &d2svg.RenderOpts{Scale: &s}); err == nil {
+				t.Errorf("Render() with Scale=%v succeeded, want error", bad)
+			}
+		}
+	})
 }

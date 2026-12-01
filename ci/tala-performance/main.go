@@ -23,7 +23,7 @@ import (
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
-	d2log "github.com/d2lang/d2/lib/log"
+	d2log "github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -140,9 +140,12 @@ func runCase(ctx context.Context, tc caseInput, iteration int, font *d2fonts.Fon
 			}, nil
 		},
 	}
+	compileOpts.Sketch = &tc.Sketch
+	compileOpts.Scale = &scale
+	compileOpts.ThemeID = tc.Theme
 	renderOpts := &d2svg.RenderOpts{Sketch: &tc.Sketch, Scale: &scale, ThemeID: tc.Theme, OmitVersion: &omit}
 	start := time.Now()
-	diagram, graph, err := d2lib.Compile(ctx, tc.Source, compileOpts, renderOpts)
+	diagram, graph, err := d2lib.Compile(ctx, tc.Source, compileOpts)
 	r.CompileNS = time.Since(start).Nanoseconds()
 	if fail(err) {
 		return

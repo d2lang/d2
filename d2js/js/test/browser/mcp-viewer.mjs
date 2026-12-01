@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { chromium, webkit } from "playwright-core";
 
 const viewer = await readFile(
-  new URL("../../../../d2cli/mcpassets/viewer.html", import.meta.url),
+  new URL("../../../../internal/d2cli/mcpassets/viewer.html", import.meta.url),
   "utf8"
 );
 

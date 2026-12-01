@@ -146,8 +146,8 @@ func TestDockerPublicationGuards(t *testing.T) {
 			if (len(writes) != 0) != wantWrites {
 				t.Fatalf("want writes=%t, got %q: %s", wantWrites, writes, output)
 			}
-			if (scenario == "publish" || scenario == "latest-enabled") && strings.Count(string(writes), "\n") != 2 {
-				t.Fatalf("expected one publication per repository, got %q", writes)
+			if (scenario == "publish" || scenario == "latest-enabled") && (strings.Count(string(writes), "\n") != 1 || !strings.Contains(string(writes), "d2lang/d2:") || strings.Contains(string(writes), "terrastruct/d2")) {
+				t.Fatalf("expected one d2lang/d2 publication, got %q", writes)
 			}
 		})
 	}
@@ -222,7 +222,7 @@ func publicationFixture(t *testing.T) (string, []string) {
 		"PATH=" + filepath.Join(directory, "bin") + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"TEST_DIR=" + directory, "WORK_DIR=" + directory, "GITHUB_OUTPUT=" + filepath.Join(directory, "output"),
 		"GITHUB_STEP_SUMMARY=" + filepath.Join(directory, "summary"), "GITHUB_REPOSITORY=d2lang/d2", "GITHUB_SHA=" + strings.Repeat("b", 40),
-		"RELEASE=" + jsonString(t, snapshot), "PRIMARY_DOCKER_IMAGE=d2lang/d2", "LEGACY_DOCKER_IMAGE=terrastruct/d2", "TEST_MANIFEST_DIGEST=" + manifestDigest,
+		"RELEASE=" + jsonString(t, snapshot), "DOCKER_IMAGE=d2lang/d2", "TEST_MANIFEST_DIGEST=" + manifestDigest,
 		"VERSION_DIGEST=" + manifestDigest, "PUBLISH_LATEST=false",
 	}
 }

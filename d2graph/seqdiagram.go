@@ -4,8 +4,97 @@ import (
 	"github.com/d2lang/d2/d2target"
 )
 
+const sequenceFontSize = 18
+
 func (obj *Object) IsSequenceDiagram() bool {
-	return obj != nil && obj.Shape.Value == d2target.ShapeSequenceDiagram
+	return obj != nil && (obj.Shape.Value == d2target.ShapeSequenceDiagram || obj.IsSequenceDiagramV2())
+}
+
+func (obj *Object) IsSequenceDiagramV2() bool {
+	return obj != nil && obj.Shape.Value == d2target.ShapeSequenceDiagramV2
+}
+
+// Actors are the direct children of a v2 diagram or an actor group. Descendants
+// of an actor have timeline semantics rather than introducing another lifeline.
+func (obj *Object) IsSequenceDiagramActor() bool {
+	return obj != nil && (obj.Parent.IsSequenceDiagramV2() || obj.Parent.IsSequenceDiagramActorGroup()) &&
+		obj.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup && obj.Shape.Value != d2target.ShapeSequenceDiagramActorGroup && !obj.IsSequenceDiagramCheckpoint()
+}
+
+// SequenceTimelineOwner returns the v2 diagram that lays out this timeline item.
+// A constant-near child and its subtree are laid out separately.
+func (obj *Object) SequenceTimelineOwner() *Object {
+	for ; obj != nil && obj.Parent != nil; obj = obj.Parent {
+		if obj.Parent.IsSequenceDiagram() {
+			if obj.Parent.IsSequenceDiagramV2() && !obj.IsConstantNear() {
+				return obj.Parent
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
+func (obj *Object) isRectangularSequenceActor() bool {
+	return (obj.Shape.Value == "" || obj.Shape.Value == d2target.ShapeRectangle) &&
+		obj.IsSequenceDiagramActor() && obj.SequenceTimelineOwner() != nil
+}
+
+// The default header keeps its compact footprint at the message font size.
+// Its name is measured separately at the ordinary D2 node font size for painting.
+func (obj *Object) sequenceHeaderSizingText(text *d2target.MText) *d2target.MText {
+	if obj.Icon != nil || obj.Style.FontSize != nil || text.Language != "" ||
+		(obj.WidthAttr != nil && obj.HeightAttr != nil) || !obj.isRectangularSequenceActor() {
+		return nil
+	}
+	sizing := *text
+	sizing.FontSize = sequenceFontSize
+	return &sizing
+}
+
+func (obj *Object) isSequenceActivationBar() bool {
+	return obj.SequenceTimelineOwner() != nil && obj.IsSequenceDiagramSpan()
+}
+
+func (obj *Object) IsSequenceDiagramCheckpoint() bool {
+	return obj != nil && obj.Shape.Value == d2target.ShapeSequenceDiagramCheckpoint
+}
+
+func (obj *Object) IsSequenceDiagramActorGroup() bool {
+	return obj != nil && obj.OuterSequenceDiagram().IsSequenceDiagramV2() && obj.Shape.Value == d2target.ShapeSequenceDiagramActorGroup
+}
+
+// IsSequenceDiagramBranch reports a named compartment of a branched message frame.
+func (obj *Object) IsSequenceDiagramBranch() bool {
+	return obj != nil && obj.Parent != nil && obj.Parent.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && obj.Parent.Sequence != nil && obj.Parent.Sequence.Branched
+}
+
+// SequenceDiagramActor returns the lifeline owning this actor or timeline item.
+func (obj *Object) SequenceDiagramActor() *Object {
+	for obj != nil && !obj.IsSequenceDiagram() {
+		if obj.IsSequenceDiagramActor() {
+			return obj
+		}
+		obj = obj.Parent
+	}
+	return nil
+}
+
+func (obj *Object) IsSequenceDiagramSpan() bool {
+	return obj != nil && obj.OuterSequenceDiagram().IsSequenceDiagramV2() && !obj.IsSequenceDiagramActor() &&
+		obj.SequenceDiagramActor() != nil && obj.Shape.Value == ""
+}
+
+func (obj *Object) IsSequenceDiagramActorRepeat() bool {
+	return obj != nil && obj.OuterSequenceDiagram().IsSequenceDiagramV2() && !obj.IsSequenceDiagramActor() &&
+		obj.SequenceDiagramActor() != nil && obj.Shape.Value == d2target.ShapeSequenceDiagramActor
+}
+
+func (obj *Object) IsSequenceDiagramEvent() bool {
+	return obj != nil && obj.OuterSequenceDiagram().IsSequenceDiagramV2() && !obj.IsSequenceDiagramActor() &&
+		obj.SequenceDiagramActor() != nil && obj.Shape.Value != "" && obj.Shape.Value != d2target.ShapePage &&
+		obj.Shape.Value != d2target.ShapeSequenceDiagramActor && obj.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup &&
+		obj.Shape.Value != d2target.ShapeSequenceDiagramActorGroup && !obj.IsSequenceDiagramCheckpoint()
 }
 
 func (obj *Object) OuterSequenceDiagram() *Object {
@@ -21,6 +110,9 @@ func (obj *Object) OuterSequenceDiagram() *Object {
 // groups are objects in sequence diagrams that have no messages connected
 // and does not have a note as a child (a note can appear within a group, but it's a child of an actor)
 func (obj *Object) IsSequenceDiagramGroup() bool {
+	if obj.OuterSequenceDiagram().IsSequenceDiagramV2() {
+		return obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup
+	}
 	if obj.OuterSequenceDiagram() == nil {
 		return false
 	}
@@ -41,6 +133,9 @@ func (obj *Object) IsSequenceDiagramGroup() bool {
 
 // notes are descendant of actors with no edges and no children
 func (obj *Object) IsSequenceDiagramNote() bool {
+	if obj.OuterSequenceDiagram().IsSequenceDiagramV2() {
+		return !obj.IsSequenceDiagramActor() && obj.SequenceDiagramActor() != nil && obj.Shape.Value == d2target.ShapePage
+	}
 	if obj.OuterSequenceDiagram() == nil {
 		return false
 	}
@@ -103,7 +198,7 @@ func (e *Edge) ContainedBy(obj *Object) bool {
 
 func (e *Edge) GetGroup() *Object {
 	for _, ref := range e.References {
-		if ref.ScopeObj.IsSequenceDiagramGroup() {
+		if ref.ScopeObj.IsSequenceDiagramGroup() || ref.ScopeObj.IsSequenceDiagramBranch() {
 			return ref.ScopeObj
 		}
 	}

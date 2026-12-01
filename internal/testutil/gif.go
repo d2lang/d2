@@ -13,45 +13,6 @@ import (
 	"github.com/d2lang/d2/internal/testutil/imagediff"
 )
 
-const infiniteLoop = 0
-
-// ValidateGIF checks the frame count, loop behavior, dimensions, and interval
-// of gifBytes against D2's expected GIF output.
-func ValidateGIF(gifBytes []byte, nFrames int, intervalMS int) error {
-	anim, err := gif.DecodeAll(bytes.NewBuffer(gifBytes))
-	if err != nil {
-		return err
-	}
-
-	if nFrames > 1 && anim.LoopCount != infiniteLoop {
-		return fmt.Errorf("expected infinite loop, got=%d", anim.LoopCount)
-	} else if nFrames == 1 && anim.LoopCount != -1 {
-		return fmt.Errorf("wrong loop count for single frame gif, got=%d", anim.LoopCount)
-	}
-
-	if len(anim.Image) != nFrames {
-		return fmt.Errorf("expected %d frames, got=%d", nFrames, len(anim.Image))
-	}
-
-	interval := intervalMS / 10
-	width, height := anim.Config.Width, anim.Config.Height
-	for i, frame := range anim.Image {
-		w := frame.Bounds().Dx()
-		if w != width {
-			return fmt.Errorf("expected all frames to have the same width=%d, got=%d at frame=%d", width, w, i)
-		}
-		h := frame.Bounds().Dy()
-		if h != height {
-			return fmt.Errorf("expected all frames to have the same height=%d, got=%d at frame=%d", height, h, i)
-		}
-		if anim.Delay[i] != interval {
-			return fmt.Errorf("expected interval between frames to be %d, got=%d at frame=%d", interval, anim.Delay[i], i)
-		}
-	}
-
-	return nil
-}
-
 // GIFInspection is the decoded, display-equivalent GIF contract used by the
 // raster E2E suite. FrameHashes are hashes of composited NRGBA
 // pixels in playback order, not hashes of palette indices or encoded bytes.
@@ -90,22 +51,6 @@ func InspectGIF(gifBytes []byte) (*GIFInspection, error) {
 	if err != nil {
 		return nil, fmt.Errorf("decode GIF: %w", err)
 	}
-	if animation.Config.Width <= 0 || animation.Config.Height <= 0 {
-		return nil, fmt.Errorf("GIF has invalid logical dimensions %dx%d", animation.Config.Width, animation.Config.Height)
-	}
-	if len(animation.Image) == 0 {
-		return nil, fmt.Errorf("GIF has no frames")
-	}
-	if len(animation.Delay) != len(animation.Image) {
-		return nil, fmt.Errorf("GIF has %d frames but %d delays", len(animation.Image), len(animation.Delay))
-	}
-	if len(animation.Disposal) != 0 && len(animation.Disposal) != len(animation.Image) {
-		return nil, fmt.Errorf("GIF has %d frames but %d disposal methods", len(animation.Image), len(animation.Disposal))
-	}
-
-	logicalBounds := image.Rect(0, 0, animation.Config.Width, animation.Config.Height)
-	canvas := image.NewNRGBA(logicalBounds)
-	background := gifBackground(animation)
 	inspection := &GIFInspection{
 		Width:       animation.Config.Width,
 		Height:      animation.Config.Height,
@@ -114,15 +59,7 @@ func InspectGIF(gifBytes []byte) (*GIFInspection, error) {
 		FrameHashes: make([][sha256.Size]byte, len(animation.Image)),
 		frames:      make([]*image.NRGBA, len(animation.Image)),
 	}
-	for frameIndex, frame := range animation.Image {
-		if frame == nil {
-			return nil, fmt.Errorf("GIF frame %d is nil", frameIndex)
-		}
-		if !frame.Bounds().In(logicalBounds) {
-			return nil, fmt.Errorf("GIF frame %d bounds %v exceed logical bounds %v", frameIndex, frame.Bounds(), logicalBounds)
-		}
-		before := cloneNRGBA(canvas)
-		draw.Draw(canvas, frame.Bounds(), frame, frame.Bounds().Min, draw.Over)
+	err = DisplayGIF(animation, func(frameIndex int, canvas *image.NRGBA) error {
 		snapshot := cloneNRGBA(canvas)
 		inspection.frames[frameIndex] = snapshot
 		inspection.FrameHashes[frameIndex] = sha256.Sum256(snapshot.Pix)
@@ -130,10 +67,51 @@ func InspectGIF(gifBytes []byte) (*GIFInspection, error) {
 		if frameIndex != 0 && inspection.FrameHashes[frameIndex] != inspection.FrameHashes[frameIndex-1] {
 			inspection.ChangedFramePairs++
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return inspection, nil
+}
 
+// DisplayGIF visits complete logical-screen images in presentation order.
+// The canvas is borrowed until the callback returns.
+func DisplayGIF(animation *gif.GIF, display func(int, *image.NRGBA) error) error {
+	if animation.Config.Width <= 0 || animation.Config.Height <= 0 {
+		return fmt.Errorf("GIF has invalid logical dimensions %dx%d", animation.Config.Width, animation.Config.Height)
+	}
+	if len(animation.Image) == 0 {
+		return fmt.Errorf("GIF has no frames")
+	}
+	if len(animation.Delay) != len(animation.Image) {
+		return fmt.Errorf("GIF has %d frames but %d delays", len(animation.Image), len(animation.Delay))
+	}
+	if len(animation.Disposal) != 0 && len(animation.Disposal) != len(animation.Image) {
+		return fmt.Errorf("GIF has %d frames but %d disposal methods", len(animation.Image), len(animation.Disposal))
+	}
+
+	logicalBounds := image.Rect(0, 0, animation.Config.Width, animation.Config.Height)
+	canvas := image.NewNRGBA(logicalBounds)
+	background := gifBackground(animation)
+	for frameIndex, frame := range animation.Image {
+		if frame == nil {
+			return fmt.Errorf("GIF frame %d is nil", frameIndex)
+		}
+		if !frame.Bounds().In(logicalBounds) {
+			return fmt.Errorf("GIF frame %d bounds %v exceed logical bounds %v", frameIndex, frame.Bounds(), logicalBounds)
+		}
 		disposal := byte(gif.DisposalNone)
 		if len(animation.Disposal) != 0 {
 			disposal = animation.Disposal[frameIndex]
+		}
+		var before *image.NRGBA
+		if disposal == gif.DisposalPrevious {
+			before = cloneNRGBA(canvas)
+		}
+		draw.Draw(canvas, frame.Bounds(), frame, frame.Bounds().Min, draw.Over)
+		if err := display(frameIndex, canvas); err != nil {
+			return err
 		}
 		switch disposal {
 		case 0, gif.DisposalNone:
@@ -142,10 +120,10 @@ func InspectGIF(gifBytes []byte) (*GIFInspection, error) {
 		case gif.DisposalPrevious:
 			canvas = before
 		default:
-			return nil, fmt.Errorf("GIF frame %d has unsupported disposal method %d", frameIndex, disposal)
+			return fmt.Errorf("GIF frame %d has unsupported disposal method %d", frameIndex, disposal)
 		}
 	}
-	return inspection, nil
+	return nil
 }
 
 // CompareGIF compares playback metadata and exact composited frame pixels.

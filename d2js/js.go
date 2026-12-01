@@ -5,7 +5,7 @@ package main
 import (
 	"syscall/js"
 
-	"github.com/d2lang/d2/d2js/d2wasm"
+	"github.com/d2lang/d2/d2js/internal/d2wasm"
 )
 
 // register exports the D2 API on the JavaScript global object and tells the
@@ -21,6 +21,7 @@ func register() {
 	// Deprecated: retained for raw WASM callers for one compatibility release.
 	api.Register("getELKGraph", d2wasm.GetELKGraph)
 	api.Register("format", d2wasm.Format)
+	api.Register("validate", d2wasm.Validate)
 	api.Register("compile", d2wasm.Compile)
 	api.Register("render", d2wasm.Render)
 	api.Register("renderSVG", d2wasm.RenderSVG)

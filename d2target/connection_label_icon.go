@@ -6,9 +6,9 @@ import (
 	"math/bits"
 	"slices"
 
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
-	"github.com/d2lang/d2/lib/xsort"
 )
 
 const connectionIconShapeSize = 10

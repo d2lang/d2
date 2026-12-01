@@ -6,7 +6,7 @@ import (
 	"sort"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/lib/xsort"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 // rankItem is an object to be ranked and the coordinate that ranks it.

@@ -75,38 +75,32 @@ func (e *Edge) LabelMinDimensions(width, height int) (minWidth, minHeight, branc
 	return
 }
 
-func (e1 *Edge) EquivalentStyles(e2 *Edge) bool {
-	return e1.stylesMatchOneWay(e2) && e2.stylesMatchOneWay(e1)
+// Numeric paint defaults affect the appearance of a shared shaft. Authored
+// presence stays on EdgeStyle for consumers where it has semantic meaning.
+func samePaintNumber(a, b *StyleScalar, fallback float64) bool {
+	if a == b {
+		return true
+	}
+	number := func(s *StyleScalar) (float64, error) {
+		if s == nil {
+			return fallback, nil
+		}
+		return strconv.ParseFloat(s.Value, 64)
+	}
+	x, errX := number(a)
+	y, errY := number(b)
+	if errX != nil || errY != nil {
+		return a != nil && b != nil && a.Value == b.Value
+	}
+	return x == y
 }
 
-func (e1 *Edge) stylesMatchOneWay(e2 *Edge) bool {
-	if e1.Style.Opacity != nil {
-		if !(e2.Style.Opacity != nil && e2.Style.Opacity.Value == e1.Style.Opacity.Value) {
-			return false
-		}
-	}
-	if e1.Style.Stroke != nil {
-		if !(e2.Style.Stroke != nil && e2.Style.Stroke.Value == e1.Style.Stroke.Value) {
-			return false
-		}
-	}
-	if e1.Style.StrokeWidth != nil {
-		if !(e2.Style.StrokeWidth != nil && e2.Style.StrokeWidth.Value == e1.Style.StrokeWidth.Value) {
-			return false
-		}
-	}
-	if e1.Style.StrokeDash != nil {
-		if !(e2.Style.StrokeDash != nil && e2.Style.StrokeDash.Value == e1.Style.StrokeDash.Value) {
-			return false
-		}
-	}
-	if e1.Style.Animated != nil {
-		if !(e2.Style.Animated != nil && e2.Style.Animated.Value == e1.Style.Animated.Value) {
-			return false
-		}
-	}
-
-	return true
+func (e1 *Edge) EquivalentStyles(e2 *Edge) bool {
+	same := func(a, b *StyleScalar) bool { return a == b || a != nil && b != nil && a.Value == b.Value }
+	return samePaintNumber(e1.Style.Opacity, e2.Style.Opacity, 1) &&
+		samePaintNumber(e1.Style.StrokeWidth, e2.Style.StrokeWidth, 2) &&
+		same(e1.Style.Stroke, e2.Style.Stroke) && same(e1.Style.StrokeDash, e2.Style.StrokeDash) &&
+		same(e1.Style.Animated, e2.Style.Animated)
 }
 
 func NewEdge(from, to *Node) *Edge {

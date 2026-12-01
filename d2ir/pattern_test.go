@@ -620,7 +620,7 @@ x -> y
 
 table: {
   style.fill: blue
-  shape: sql_table
+  shape: sql-table
   a: b
 }
 `)
@@ -794,7 +794,7 @@ b.shape: null
 }
 
 table: {
-  shape: sql_table
+  shape: sql-table
   a: b
 }
 

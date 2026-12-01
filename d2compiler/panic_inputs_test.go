@@ -22,7 +22,7 @@ func TestInputsThatPanicked(t *testing.T) {
 			// The column's map is inside the table, whose children became
 			// its columns, so the reference's scope is the table.
 			name: "underscore_from_sql_table_column",
-			text: "t: {\n  shape: sql_table\n  a: int\n}\nt.a: {\n  _._.x\n}\n",
+			text: "t: {\n  shape: sql-table\n  a: int\n}\nt.a: {\n  _._.x\n}\n",
 		},
 		{
 			name: "underscore_from_class_field",
@@ -30,7 +30,7 @@ func TestInputsThatPanicked(t *testing.T) {
 		},
 		{
 			name:  "edge_from_sql_table_column",
-			text:  "t: {\n  shape: sql_table\n  a: {\n    _._.x -> _._.y\n  }\n}\n",
+			text:  "t: {\n  shape: sql-table\n  a: {\n    _._.x -> _._.y\n  }\n}\n",
 			edges: "(x -> y)[0]",
 		},
 		{
@@ -79,7 +79,7 @@ func TestInputsThatPanicked(t *testing.T) {
 		{
 			name: "constraint_with_child",
 			text: "a: {constraint.x}\n",
-			err:  `1:5: "constraint" keyword can only be used in "sql_table" shapes`,
+			err:  `1:5: "constraint" keyword can only be used in "sql-table" shapes`,
 		},
 		{
 			name: "step_after_step_without_map",

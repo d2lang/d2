@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/d2lang/d2/d2renderers/d2animate"
 	"github.com/d2lang/d2/d2target"
 )
 
@@ -308,6 +309,32 @@ func sampleAnnotations(ctx context.Context, root *d2target.Diagram, lifted map[*
 	framesLeft := boardLimit - boards
 	elementsLeft := maxBoardSampleElements
 
+	nav := d2animate.NewLayerNavigation(root, nil)
+	hasPortals := nav.HasLayerPortal()
+	var authored []*d2target.Diagram
+	if hasPortals {
+		var collect func(*d2target.Diagram)
+		collect = func(board *d2target.Diagram) {
+			if !board.IsFolderOnly {
+				authored = append(authored, board)
+			}
+			for _, children := range [][]*d2target.Diagram{board.Layers, board.Scenarios, board.Steps} {
+				for _, child := range children {
+					collect(child)
+				}
+			}
+		}
+		collect(root)
+	}
+	hasInwardZoom := func(board *d2target.Diagram) bool {
+		for _, src := range authored {
+			if zoom, ok := nav.Zoom(src, board); ok && zoom.Inward {
+				return true
+			}
+		}
+		return false
+	}
+
 	var previous *d2target.Diagram
 	var walk func(board *d2target.Diagram, clean bool) error
 	walk = func(board *d2target.Diagram, clean bool) error {
@@ -316,8 +343,12 @@ func sampleAnnotations(ctx context.Context, root *d2target.Diagram, lifted map[*
 		}
 		if !board.IsFolderOnly {
 			now := lifted[board]
+			// A layer entered through a linked portal already transitions with
+			// the layer camera. Adding entrance tween frames would suppress the
+			// inward zoom and make clicking into that layer loop its draw-in.
+			layerZoomed := hasPortals && ((previous != nil && len(nav.Route(previous, board)) > 0) || (clean && hasInwardZoom(board)))
 			var plan *boardMarks
-			if duration > 0 && previous != nil {
+			if duration > 0 && previous != nil && !layerZoomed {
 				// A layer is a page of its own. Nothing from the board shown
 				// before it is erased on it.
 				var before *boardAnnotations
@@ -372,9 +403,15 @@ func sampleAnnotations(ctx context.Context, root *d2target.Diagram, lifted map[*
 
 // alignCaptions pins every board's caption to one lower third. An animation
 // shows all of its boards in a single viewport; without a shared anchor the
-// caption would jump whenever a step changed the diagram's extent.
+// caption would jump whenever a step changed the diagram's extent. When linked
+// layers use independent viewports, each layer aligns its own steps separately.
 func alignCaptions(root *d2target.Diagram) {
-	boards := animationBoards(root)
+	for _, boards := range annotationGroups(root) {
+		alignCaptionsIn(boards)
+	}
+}
+
+func alignCaptionsIn(boards []*d2target.Diagram) {
 	captioned := false
 	for _, board := range boards {
 		captioned = captioned || board.Root.Annotation != nil
@@ -410,6 +447,50 @@ func alignCaptions(root *d2target.Diagram) {
 	}
 }
 
+// annotationGroups groups boards that share a single coordinate system.
+// Linked-layer zooms center each layer independently, so captions and shared
+// canvases stay scoped to each layer and its own scenarios and steps.
+func annotationGroups(root *d2target.Diagram) [][]*d2target.Diagram {
+	if !d2animate.NewLayerNavigation(root, nil).HasLayerPortal() {
+		return [][]*d2target.Diagram{animationBoards(root)}
+	}
+	var groups [][]*d2target.Diagram
+	var walkLayer func(*d2target.Diagram)
+	walkLayer = func(layer *d2target.Diagram) {
+		var boards []*d2target.Diagram
+		var collect func(*d2target.Diagram)
+		collect = func(board *d2target.Diagram) {
+			if !board.IsFolderOnly {
+				boards = append(boards, board)
+				boards = append(boards, board.TweenFrames...)
+			}
+			for _, children := range [][]*d2target.Diagram{board.Scenarios, board.Steps} {
+				for _, child := range children {
+					collect(child)
+				}
+			}
+		}
+		collect(layer)
+		if len(boards) > 0 {
+			groups = append(groups, boards)
+		}
+		var walkNestedLayers func(*d2target.Diagram)
+		walkNestedLayers = func(board *d2target.Diagram) {
+			for _, child := range board.Layers {
+				walkLayer(child)
+			}
+			for _, children := range [][]*d2target.Diagram{board.Scenarios, board.Steps} {
+				for _, child := range children {
+					walkNestedLayers(child)
+				}
+			}
+		}
+		walkNestedLayers(layer)
+	}
+	walkLayer(root)
+	return groups
+}
+
 // animationBoards lists every board an animation shows, each followed by the
 // frames of its incoming transition.
 func animationBoards(root *d2target.Diagram) []*d2target.Diagram {
@@ -436,7 +517,12 @@ func animationBoards(root *d2target.Diagram) []*d2target.Diagram {
 // shared canvas the background would resize on almost every step. It shows
 // on any theme whose canvas is not the color of the page behind it.
 func shareCanvas(root *d2target.Diagram) {
-	boards := animationBoards(root)
+	for _, boards := range annotationGroups(root) {
+		shareCanvasIn(boards)
+	}
+}
+
+func shareCanvasIn(boards []*d2target.Diagram) {
 	annotated := false
 	for _, board := range boards {
 		if boardIsAnnotated(board) {

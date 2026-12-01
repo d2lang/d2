@@ -4,7 +4,7 @@ import (
 	"math"
 
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/animation"
+	"github.com/d2lang/d2/internal/animation"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )

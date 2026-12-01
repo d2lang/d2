@@ -367,6 +367,12 @@ func TestEdgeLinkBecomesLabel(t *testing.T) {
 			link:      "https://empty.example",
 			wantLabel: "",
 		},
+		{
+			name:      "explicit_empty_primary_label",
+			script:    `x -> y: "" {link: https://empty.example}`,
+			link:      "https://empty.example",
+			wantLabel: "",
+		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -383,6 +389,244 @@ func TestEdgeLinkBecomesLabel(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestEdgeLinkLabelMatchesValidatedBoardLinks(t *testing.T) {
+	t.Parallel()
+
+	type edgeExpect struct {
+		wantLink  string // empty means nil link
+		wantLabel string
+	}
+	checkEdges := func(t *testing.T, board string, edges []*d2graph.Edge, want []edgeExpect) {
+		t.Helper()
+		if len(edges) != len(want) {
+			t.Fatalf("%s: edges = %d, want %d", board, len(edges), len(want))
+		}
+		for i, exp := range want {
+			gotLink := ""
+			if edges[i].Link != nil {
+				gotLink = edges[i].Link.Value
+			}
+			if exp.wantLink == "" && edges[i].Link != nil {
+				t.Errorf("%s edge[%d]: link = %q, want nil", board, i, gotLink)
+			} else if exp.wantLink != "" && (edges[i].Link == nil || gotLink != exp.wantLink) {
+				t.Errorf("%s edge[%d]: link = %v, want %q", board, i, edges[i].Link, exp.wantLink)
+			}
+			if edges[i].Label.Value != exp.wantLabel {
+				t.Errorf("%s edge[%d]: label = %q, want %q", board, i, edges[i].Label.Value, exp.wantLabel)
+			}
+		}
+	}
+
+	t.Run("repros_and_explicit_labels", func(t *testing.T) {
+		t.Parallel()
+		src := `
+classes: {
+  blank: { label: "" }
+  broken: { link: steps.missing }
+}
+a -> b: { link: steps.missing }
+c -> d: { link: "layers.html?v=1" }
+e -> f: { link: layers.docs/page.html }
+g -> h: { link: root }
+i -> j: { link: layers.target }
+k -> l: { link: https://example.com }
+m -> n: "" { link: "layers.html?v=1" }
+o -> p: "" { link: layers.target }
+q -> r: { label: ""; link: layers.target }
+s -> t: { class: blank; link: "layers.html?v=1" }
+u -> v: { class: broken }
+w -> x: "Go" { link: steps.missing }
+y -> z: "root.steps.missing" { link: steps.missing }
+aa -> ab: "root.layers.html?v=1" { link: "layers.html?v=1" }
+layers: {
+  target: { z }
+  self: {
+    e -> f: { link: root.layers.self }
+    g -> h: "root.layers.self" { link: root.layers.self }
+    i -> j: { link: root }
+  }
+}
+`
+		g, _, err := d2compiler.Compile("repros.d2", strings.NewReader(src), nil)
+		assert.Success(t, err)
+		checkEdges(t, "root", g.Edges, []edgeExpect{
+			{wantLink: "", wantLabel: ""},
+			{wantLink: "layers.html?v=1", wantLabel: "layers.html?v=1"},
+			{wantLink: "layers.docs/page.html", wantLabel: "layers.docs/page.html"},
+			{wantLink: "", wantLabel: ""},
+			{wantLink: "root.layers.target", wantLabel: "root.layers.target"},
+			{wantLink: "https://example.com", wantLabel: "https://example.com"},
+			{wantLink: "layers.html?v=1", wantLabel: ""},
+			{wantLink: "root.layers.target", wantLabel: ""},
+			{wantLink: "root.layers.target", wantLabel: ""},
+			{wantLink: "layers.html?v=1", wantLabel: ""},
+			{wantLink: "", wantLabel: ""},
+			{wantLink: "", wantLabel: "Go"},
+			{wantLink: "", wantLabel: "root.steps.missing"},
+			{wantLink: "layers.html?v=1", wantLabel: "root.layers.html?v=1"},
+		})
+		self := g.GetBoard("self")
+		if self == nil {
+			t.Fatal("missing layers.self")
+		}
+		checkEdges(t, "layers.self", self.Edges, []edgeExpect{
+			{wantLink: "", wantLabel: ""},
+			{wantLink: "", wantLabel: "root.layers.self"},
+			{wantLink: "root", wantLabel: "root"},
+		})
+	})
+
+	t.Run("nested_boards_and_inheritance", func(t *testing.T) {
+		t.Parallel()
+		src := `
+a -> b: { link: layers.target }
+c -> d: { link: scenarios.self_target }
+layers: {
+  target: { z }
+  outer: {
+    steps: {
+      one: {
+        a -> b: { link: steps.missing }
+        c -> d: { link: "layers.html?v=1" }
+        e -> f: { link: _.steps.one }
+        g -> h: { link: _ }
+      }
+    }
+  }
+}
+scenarios: {
+  self_target: { z }
+  override_missing: { (a -> b)[0].link: steps.missing }
+  override_empty: { (a -> b)[0]: "" }
+  override_custom: { (a -> b)[0]: "Custom" }
+  override_relative: { (a -> b)[0].link: "layers.html?v=1" }
+}
+`
+		g, _, err := d2compiler.Compile("boards.d2", strings.NewReader(src), nil)
+		assert.Success(t, err)
+		checkEdges(t, "root", g.Edges, []edgeExpect{
+			{wantLink: "root.layers.target", wantLabel: "root.layers.target"},
+			{wantLink: "root.scenarios.self_target", wantLabel: "root.scenarios.self_target"},
+		})
+		checkEdges(t, "layers.outer.steps.one", g.GetBoard("outer").GetBoard("one").Edges, []edgeExpect{
+			{wantLink: "", wantLabel: ""},
+			{wantLink: "layers.html?v=1", wantLabel: "layers.html?v=1"},
+			{wantLink: "", wantLabel: ""},
+			{wantLink: "root.layers.outer", wantLabel: "root.layers.outer"},
+		})
+		checkEdges(t, "scenarios.self_target", g.GetBoard("self_target").Edges, []edgeExpect{
+			{wantLink: "root.layers.target", wantLabel: "root.layers.target"},
+			{wantLink: "", wantLabel: ""},
+		})
+		checkEdges(t, "scenarios.override_missing", g.GetBoard("override_missing").Edges, []edgeExpect{
+			{wantLink: "", wantLabel: ""},
+			{wantLink: "root.scenarios.self_target", wantLabel: "root.scenarios.self_target"},
+		})
+		checkEdges(t, "scenarios.override_empty", g.GetBoard("override_empty").Edges, []edgeExpect{
+			{wantLink: "root.layers.target", wantLabel: ""},
+			{wantLink: "root.scenarios.self_target", wantLabel: "root.scenarios.self_target"},
+		})
+		checkEdges(t, "scenarios.override_custom", g.GetBoard("override_custom").Edges, []edgeExpect{
+			{wantLink: "root.layers.target", wantLabel: "Custom"},
+			{wantLink: "root.scenarios.self_target", wantLabel: "root.scenarios.self_target"},
+		})
+		checkEdges(t, "scenarios.override_relative", g.GetBoard("override_relative").Edges, []edgeExpect{
+			{wantLink: "layers.html?v=1", wantLabel: "layers.html?v=1"},
+			{wantLink: "root.scenarios.self_target", wantLabel: "root.scenarios.self_target"},
+		})
+	})
+
+	t.Run("legend_edges", func(t *testing.T) {
+		t.Parallel()
+		src := `
+a -> b
+vars: {
+  d2-legend: {
+    x -> y: { link: https://example.com }
+    p -> q: { link: "layers.html?v=1" }
+    m -> n: { link: steps.missing }
+  }
+}
+`
+		g, _, err := d2compiler.Compile("legend.d2", strings.NewReader(src), nil)
+		assert.Success(t, err)
+		if g.Legend == nil {
+			t.Fatal("missing legend")
+		}
+		checkEdges(t, "legend", g.Legend.Edges, []edgeExpect{
+			{wantLink: "https://example.com", wantLabel: "https://example.com"},
+			{wantLink: "layers.html?v=1", wantLabel: "layers.html?v=1"},
+			{wantLink: "", wantLabel: ""},
+		})
+	})
+
+	t.Run("label_dependent_validations_follow_resolved_links", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name    string
+			script  string
+			wantErr string
+		}{
+			{
+				name:   "highlight_with_external_link",
+				script: `a -> b: { link: https://example.com; annotation.shape: highlight }`,
+			},
+			{
+				name:   "highlight_with_valid_board_link",
+				script: `a -> b: { link: layers.x; annotation.shape: highlight }; layers.x: { c }`,
+			},
+			{
+				name:   "highlight_with_restored_relative_link",
+				script: `a -> b: { link: "layers.html?v=1"; annotation.shape: highlight }`,
+			},
+			{
+				name:    "highlight_with_missing_board_link",
+				script:  `a -> b: { link: steps.missing; annotation.shape: highlight }`,
+				wantErr: `this connection has none; use trace`,
+			},
+			{
+				name:    "highlight_with_self_board_link",
+				script:  `layers.self: { a -> b: { link: root.layers.self; annotation.shape: highlight } }`,
+				wantErr: `this connection has none; use trace`,
+			},
+			{
+				name:    "highlight_with_explicit_empty_label_and_link",
+				script:  `a -> b: "" { link: https://example.com; annotation.shape: highlight }`,
+				wantErr: `this connection has none; use trace`,
+			},
+			{
+				name:   "icon_near_with_external_link",
+				script: `a -> b: { link: https://example.com; icon.shape: circle; icon.near: top-left }`,
+			},
+			{
+				name:   "icon_near_with_restored_relative_link",
+				script: `a -> b: { link: "layers.html?v=1"; icon.shape: circle; icon.near: top-left }`,
+			},
+			{
+				name:    "icon_near_with_missing_board_link",
+				script:  `a -> b: { link: steps.missing; icon.shape: circle; icon.near: top-left }`,
+				wantErr: `connection icon.near`,
+			},
+			{
+				name:    "icon_near_with_self_board_link",
+				script:  `layers.self: { a -> b: { link: root.layers.self; icon.shape: circle; icon.near: top-left } }`,
+				wantErr: `connection icon.near`,
+			},
+		} {
+			tc := tc
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				_, _, err := d2compiler.Compile("validation.d2", strings.NewReader(tc.script), nil)
+				if tc.wantErr == "" {
+					assert.Success(t, err)
+				} else if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err = %v, want error containing %q", err, tc.wantErr)
+				}
+			})
+		}
+	})
 }
 
 func TestCompileRejectsDangerousOrdinaryLinks(t *testing.T) {
@@ -458,8 +702,8 @@ steps: {one: {}; two: {prev.link: _.steps.one; wrong.link: _.one}}`
 	if !ok || real.Link == nil || !strings.HasPrefix(real.Link.Value, "root.layers.") {
 		t.Fatal("quoted board name was treated as a relative URL")
 	}
-	if g.Edges[0].Link != nil || len(warnings) != 3 {
-		t.Fatalf("warnings = %v, want one per unresolved source link", warnings)
+	if g.Edges[0].Link != nil || g.Edges[0].Label.Value != "" || len(warnings) != 3 {
+		t.Fatalf("edge link/label = %v/%q, warnings = %v, want nil/\"\" and one per unresolved source link", g.Edges[0].Link, g.Edges[0].Label.Value, warnings)
 	}
 }
 
@@ -2636,7 +2880,7 @@ y
 		{
 			name: "reserved_quoted/2",
 			text: `my_table: {
-  shape: sql_table
+  shape: sql-table
   width: 200
   height: 200
   "shape": string
@@ -2685,36 +2929,36 @@ d2/testdata/d2compiler/TestCompile/errors/reserved_icon_style.d2:2:9: near key "
 			name: "errors/missing_shape_icon",
 
 			text:   `x.shape: image`,
-			expErr: `d2/testdata/d2compiler/TestCompile/errors/missing_shape_icon.d2:1:1: image shape must include an "icon" field`,
+			expErr: `d2/testdata/d2compiler/TestCompile/errors/missing_shape_icon.d2:1:1: image shape requires "shape.src" or "icon"`,
 		},
 		{
 			name: "edge_in_column",
 
 			text: `x: {
-  shape: sql_table
+  shape: sql-table
   x: {p -> q}
 }`,
-			expErr: `d2/testdata/d2compiler/TestCompile/edge_in_column.d2:3:7: sql_table columns cannot have children
-d2/testdata/d2compiler/TestCompile/edge_in_column.d2:3:12: sql_table columns cannot have children`,
+			expErr: `d2/testdata/d2compiler/TestCompile/edge_in_column.d2:3:7: sql-table columns cannot have children
+d2/testdata/d2compiler/TestCompile/edge_in_column.d2:3:12: sql-table columns cannot have children`,
 		},
 		{
 			name: "no-nested-columns-sql",
 
 			text: `x: {
-  shape: sql_table
+  shape: sql-table
   a -- b.b
 }`,
-			expErr: `d2/testdata/d2compiler/TestCompile/no-nested-columns-sql.d2:3:10: sql_table columns cannot have children`,
+			expErr: `d2/testdata/d2compiler/TestCompile/no-nested-columns-sql.d2:3:10: sql-table columns cannot have children`,
 		},
 		{
 			name: "no-nested-columns-sql-2",
 
 			text: `x: {
-  shape: sql_table
+  shape: sql-table
   a
 }
 x.a.b`,
-			expErr: `d2/testdata/d2compiler/TestCompile/no-nested-columns-sql-2.d2:5:5: sql_table columns cannot have children`,
+			expErr: `d2/testdata/d2compiler/TestCompile/no-nested-columns-sql-2.d2:5:5: sql-table columns cannot have children`,
 		},
 		{
 			name: "no-nested-columns-class",
@@ -2817,7 +3061,7 @@ b`, g.Objects[0].Label.Value)
 			name: "table_style",
 
 			text: `IUserProperties: {
-  shape: sql_table
+  shape: sql-table
   GetType(): string
   style.opacity: 0.4
 }
@@ -2838,7 +3082,7 @@ b`, g.Objects[0].Label.Value)
 			name: "table_style_map",
 
 			text: `IUserProperties: {
-  shape: sql_table
+  shape: sql-table
   GetType(): string
   style: {
     opacity: 0.4
@@ -2862,11 +3106,11 @@ b`, g.Objects[0].Label.Value)
 			name: "table_connection_attr",
 
 			text: `x: {
-  shape: sql_table
+  shape: sql-table
   y
 }
 a: {
-  shape: sql_table
+  shape: sql-table
   b
 }
 x.y -> a.b: {
@@ -2900,7 +3144,7 @@ x.y -> a.b: {
 			name: "sql_paren",
 
 			text: `_shape_: "shape" {
-  shape: sql_table
+  shape: sql-table
 
   GetType(): string
   Is(): bool
@@ -2917,9 +3161,9 @@ x.y -> a.b: {
 			name: "sql_column_type_matches_name",
 
 			text: `time: {
-  shape: sql_table
+  shape: sql-table
   id
-  created {constraint: primary_key}
+  created {constraint: primary-key}
   date: date
   key: key
   key {constraint: unique}
@@ -2959,7 +3203,7 @@ x.y -> a.b: {
 
 			text: `outer: {
   table: {
-    shape: sql_table
+    shape: sql-table
 
     GetType(): string
     Is(): bool
@@ -2988,13 +3232,13 @@ SVP1.style.3d: true`,
 		}, {
 			name: "edge_column_index",
 			text: `src: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	dst_id: int
 }
 
 dst: {
-	shape: sql_table
+	shape: sql-table
 	id: int
 	name: string
 }
@@ -3016,18 +3260,18 @@ dst.id <-> src.dst_id
 			name: "basic_sequence",
 
 			text: `x: {
-  shape: sequence_diagram
+  shape: sequence-diagram
 }
 `,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
-				assert.String(t, "sequence_diagram", g.Objects[0].Shape.Value)
+				assert.String(t, "sequence-diagram", g.Objects[0].Shape.Value)
 			},
 		},
 		{
 			name: "near_sequence",
 
 			text: `x: {
-  shape: sequence_diagram
+  shape: sequence-diagram
   a
 }
 b.near: x.a
@@ -3037,13 +3281,13 @@ b.near: x.a
 		{
 			name: "sequence-timestamp",
 
-			text: `shape: sequence_diagram
+			text: `shape: sequence-diagram
 a
 b
 
-"04:20,11:20": {
-  "loop through each table": {
-    a."start_time = datetime.datetime.now"
+"04:20,11:20": {shape: edge-group
+  "loop through each table": {shape: edge-group
+    a."start_time = datetime.datetime.now": {shape: page}
     a -> b
   }
 }
@@ -3064,17 +3308,17 @@ b
 		{
 			name: "root_sequence",
 
-			text: `shape: sequence_diagram
+			text: `shape: sequence-diagram
 `,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
-				assert.String(t, "sequence_diagram", g.Root.Shape.Value)
+				assert.String(t, "sequence-diagram", g.Root.Shape.Value)
 			},
 		},
 		{
 			name: "leaky_sequence",
 
 			text: `x: {
-  shape: sequence_diagram
+  shape: sequence-diagram
   a
 }
 b -> x.a
@@ -3085,9 +3329,9 @@ b -> x.a
 			name: "sequence_scoping",
 
 			text: `x: {
-  shape: sequence_diagram
+  shape: sequence-diagram
 	a;b
-  group: {
+  group: {shape: edge-group
     a -> b
     a.t1 -> b.t1
     b.t1.t2 -> b.t1
@@ -3102,10 +3346,10 @@ b -> x.a
 		{
 			name: "sequence_grouped_note",
 
-			text: `shape: sequence_diagram
+			text: `shape: sequence-diagram
 a;d
-choo: {
-  d."this note"
+choo: {shape: edge-group
+  d."this note": {shape: page}
 }
 `,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
@@ -3116,9 +3360,9 @@ choo: {
 		{
 			name: "sequence_container",
 
-			text: `shape: sequence_diagram
+			text: `shape: sequence-diagram
 x.y.q -> j.y.p
-ok: {
+ok: {shape: edge-group
 	x.y.q -> j.y.p
 }
 `,
@@ -3130,16 +3374,16 @@ ok: {
 		{
 			name: "sequence_container_2",
 
-			text: `shape: sequence_diagram
+			text: `shape: sequence-diagram
 x.y.q
-ok: {
+ok: {shape: edge-group
 	x.y.q -> j.y.p
 	meow
 }
 `,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
 				tassert.Equal(t, 8, len(g.Objects))
-				tassert.Equal(t, 2, len(g.Root.ChildrenArray))
+				tassert.Equal(t, 4, len(g.Root.ChildrenArray))
 			},
 		},
 		{
@@ -3175,7 +3419,7 @@ ok: {
   label: bar
   constraint: BIZ
 }`,
-			expErr: `d2/testdata/d2compiler/TestCompile/constraint_label.d2:3:3: "constraint" keyword can only be used in "sql_table" shapes`,
+			expErr: `d2/testdata/d2compiler/TestCompile/constraint_label.d2:3:3: "constraint" keyword can only be used in "sql-table" shapes`,
 		},
 		{
 			name: "invalid_direction",
@@ -3215,7 +3459,7 @@ ok: {
     fill: lemonchiffon
   }
   b: {
-    shape: sql_table
+    shape: sql-table
     c
   }
   d
@@ -3228,20 +3472,20 @@ ok: {
 		{
 			name: "sql-constraints",
 			text: `x: {
-  shape: sql_table
-  a: int {constraint: primary_key}
-  b: int {constraint: [primary_key; foreign_key]}
+  shape: sql-table
+  a: int {constraint: primary-key}
+  b: int {constraint: [primary-key; foreign-key]}
 }`,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
 				table := g.Objects[0].SQLTable
-				tassert.Equal(t, []string{"primary_key"}, table.Columns[0].Constraint)
-				tassert.Equal(t, []string{"primary_key", "foreign_key"}, table.Columns[1].Constraint)
+				tassert.Equal(t, []string{"primary-key"}, table.Columns[0].Constraint)
+				tassert.Equal(t, []string{"primary-key", "foreign-key"}, table.Columns[1].Constraint)
 			},
 		},
 		{
 			name: "sql-null-constraint",
 			text: `x: {
-  shape: sql_table
+  shape: sql-table
   a: int {constraint: null}
   b: int {constraint: [null]}
 }`,
@@ -3254,20 +3498,20 @@ ok: {
 		{
 			name: "wrong_column_index",
 			text: `Chinchillas: {
-  shape: sql_table
-  id: int {constraint: primary_key}
+  shape: sql-table
+  id: int {constraint: primary-key}
   whisker_len: int
   fur_color: string
   age: int
-  server: int {constraint: foreign_key}
-  caretaker: int {constraint: foreign_key}
+  server: int {constraint: foreign-key}
+  caretaker: int {constraint: foreign-key}
 }
 
 Chinchillas_Collectibles: {
-  shape: sql_table
+  shape: sql-table
   id: int
-  collectible: id {constraint: foreign_key}
-  chinchilla: id {constraint: foreign_key}
+  collectible: id {constraint: foreign-key}
+  chinchilla: id {constraint: foreign-key}
 }
 
 Chinchillas_Collectibles.chinchilla -> Chinchillas.id`,
@@ -3722,7 +3966,7 @@ grid: {
 	cell.c.d
 }
 seq: {
-	shape: sequence_diagram
+	shape: sequence-diagram
 	e.f
 }
 tl -> tl.a: no
@@ -3734,7 +3978,8 @@ grid.cell -> grid.cell.c.d: no
 seq -> seq.e: no
 seq -> seq.e.f: no
 `,
-			expErr: `d2/testdata/d2compiler/TestCompile/parent_graph_edge_to_descendant.d2:13:1: edge from constant near "tl" cannot enter itself
+			expErr: `d2/testdata/d2compiler/TestCompile/parent_graph_edge_to_descendant.d2:20:1: external sequence connections must attach to a participant header; seq.e.f is not a participant
+d2/testdata/d2compiler/TestCompile/parent_graph_edge_to_descendant.d2:13:1: edge from constant near "tl" cannot enter itself
 d2/testdata/d2compiler/TestCompile/parent_graph_edge_to_descendant.d2:14:1: edge from constant near "tl" cannot enter itself
 d2/testdata/d2compiler/TestCompile/parent_graph_edge_to_descendant.d2:17:1: edge from grid cell "grid.cell" cannot enter itself
 d2/testdata/d2compiler/TestCompile/parent_graph_edge_to_descendant.d2:18:1: edge from grid cell "grid.cell" cannot enter itself
@@ -4133,7 +4378,7 @@ object: {
 		},
 		{
 			name: "reserved-composite",
-			text: `shape: sequence_diagram {
+			text: `shape: rectangle {
   alice -> bob: What does it mean\nto be well-adjusted?
   bob -> alice: The ability to play bridge or\ngolf as if they were games.
 }
@@ -4498,21 +4743,21 @@ layers: {
 		{
 			name: "sql-table-header-newline",
 			text: `x: {
-  shape: sql_table
+  shape: sql-table
   label: hello\nworld
 }
 
 y: "hello\nworld" {
-  shape: sql_table
+  shape: sql-table
 	hi: there
 }
 `,
-			expErr: `d2/testdata/d2compiler/TestCompile/sql-table-header-newline.d2:3:3: shape sql_table cannot have newlines in label
-d2/testdata/d2compiler/TestCompile/sql-table-header-newline.d2:6:1: shape sql_table cannot have newlines in label`,
+			expErr: `d2/testdata/d2compiler/TestCompile/sql-table-header-newline.d2:3:3: shape sql-table cannot have newlines in label
+d2/testdata/d2compiler/TestCompile/sql-table-header-newline.d2:6:1: shape sql-table cannot have newlines in label`,
 		},
 		{
 			name: "sequence-diagram-icons",
-			text: `shape: sequence_diagram
+			text: `shape: sequence-diagram
 svc_1: {
   icon: https://icons.terrastruct.com/dev%2Fdocker.svg
   shape: image
@@ -4856,7 +5101,7 @@ func testSeqDiagrams(t *testing.T) {
 				run: func(t *testing.T) {
 					assertCompile(t, `
 Office chatter: {
-  shape: sequence_diagram
+  shape: sequence-diagram
   alice: Alice
   bob: Bobby
   awkward small talk: {
@@ -5427,7 +5672,7 @@ vars: {
 	base-constraints: [UNQ; NOT NULL]
 }
 a: {
-  shape: sql_table
+  shape: sql-table
 	b: int {constraint: ${base-constraints}}
 }
 `, "")
@@ -5461,7 +5706,7 @@ vars: {
 	base-constraints: [UNQ; NOT NULL]
 }
 a: {
-  shape: sql_table
+  shape: sql-table
 	b: int {constraint: [PK; ...${base-constraints}]}
 }
 `, "")
@@ -6164,7 +6409,7 @@ scenarios: {
 }
 
 table: {
-  shape: sql_table
+  shape: sql-table
   a: b
 }
 

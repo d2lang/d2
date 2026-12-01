@@ -7,7 +7,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/animation"
+	"github.com/d2lang/d2/internal/animation"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -282,29 +282,28 @@ func (m *gridMotion) popWindows(durationMS int) (enterStart, enterEnd, exitEnd i
 	return enterStart, enterEnd, exitEnd
 }
 
-func (m *gridMotion) sample(base *d2target.Diagram, elapsedMS, durationMS int) *d2target.Diagram {
+func (m *gridMotion) sample(base *d2target.Diagram, elapsedMS float64, durationMS int) *d2target.Diagram {
 	result := *base
 	result.Layers, result.Scenarios, result.Steps, result.TweenFrames = nil, nil, nil, nil
 	result.TweenDurationMS = 0
 	result.TweenFrameEndsMS = nil
 	result.Shapes = make([]d2target.Shape, 0, len(base.Shapes)+len(m.removed))
-	fraction := float64(elapsedMS) / float64(durationMS)
+	fraction := elapsedMS / float64(durationMS)
 	layoutPhase := fraction
 	if len(m.folds) != 0 {
 		layoutPhase = gridPhase(fraction, m.foldStart, m.foldEnd)
 	}
 	travel := animation.EaseInOut(layoutPhase)
-	elapsed := float64(elapsedMS)
 	enterStart, enterEnd, exitEnd := m.popWindows(durationMS)
 	// A connection alone can enter or leave during a shuffle. In that case
 	// its fade follows the step clock alongside the moving endpoints.
 	enterScale, exitScale := 1., 1.
 	enterOpacity, exitOpacity := animation.EaseInOut(layoutPhase), animation.EaseInOut(1-fraction)
 	if m.hasEnter {
-		enterScale, enterOpacity = gridPop(gridPhase(elapsed, float64(enterStart), float64(enterEnd)))
+		enterScale, enterOpacity = gridPop(gridPhase(elapsedMS, float64(enterStart), float64(enterEnd)))
 	}
 	if m.hasExit {
-		exitScale, exitOpacity = gridPop(1 - gridPhase(elapsed, 0, float64(exitEnd)))
+		exitScale, exitOpacity = gridPop(1 - gridPhase(elapsedMS, 0, float64(exitEnd)))
 	}
 	// Every cell in an opening or closing band shares the same clock.
 	var bands [gridBandClose + 1]struct{ travel, scale, opacity float64 }
@@ -386,7 +385,7 @@ func (m *gridMotion) sample(base *d2target.Diagram, elapsedMS, durationMS int) *
 	}
 	result.Shapes = m.handoffs.apply(result.Shapes, elapsedMS, durationMS)
 	if m.handoffs != nil && visibility != nil {
-		t := animation.EaseInOut(gridPhase(elapsed, 0, float64(min(gridHandoffMS, durationMS))))
+		t := animation.EaseInOut(gridPhase(elapsedMS, 0, float64(min(gridHandoffMS, durationMS))))
 		for _, pair := range m.handoffs.pairs {
 			visibility[pair.from.ID] = 1 - t
 			visibility[pair.to.ID] = t

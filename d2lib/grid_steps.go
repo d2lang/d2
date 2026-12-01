@@ -9,7 +9,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/xsort"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 // A single source may have many large boards. Bound the total geometry copied
@@ -17,25 +17,32 @@ import (
 const maxBoardSampleElements = 1_000_000
 
 type boardTransitionPlan struct {
-	board      *d2target.Diagram
-	emptyAfter *d2target.Diagram // An explicitly emptied board is drawable after this board.
-	motion     *gridMotion
-	ink        *boardInk
-	opacity    *boardOpacity
-	from       *d2target.Diagram // logical predecessor required for structural effects
-	reveal     *boardReveal
-	outline    *boardOutline
-	transfer   *boardTransfer
-	sqlRows    *sqlRowReveal
-	sequence   *sequenceTrace
-	bounds     []int
-	cost       int // Geometry elements per sample.
+	board        *d2target.Diagram
+	tweenFrom    *d2target.Diagram // Authored predecessor of a numeric tween.
+	tweenGraph   *d2graph.Graph    // Preserves which caption anchors were set in D2 source.
+	tweenPlanned bool              // True when LayoutTweens already planned the transition lanes.
+	emptyAfter   *d2target.Diagram // An explicitly emptied board is drawable after this board.
+	motion       *gridMotion
+	ink          *boardInk
+	opacity      *boardOpacity
+	from         *d2target.Diagram // logical predecessor required for structural effects
+	reveal       *boardReveal
+	outline      *boardOutline
+	transfer     *boardTransfer
+	sqlRows      *sqlRowReveal
+	sequence     *sequenceTrace
+	bounds       []int
+	cost         int // Geometry elements per sample.
 }
 
 // Plan motion for related boards, then distribute the available samples across
 // the document. Steps are cumulative. A scenario compares two alternatives
 // only when its parent or a sibling is actually on screen.
 func sampleBoardTransitions(ctx context.Context, root *d2target.Diagram, graph *d2graph.Graph, duration, boardLimit int, sketch, tala bool) error {
+	return sampleBoardTransitionsWithPlanned(ctx, root, graph, duration, boardLimit, sketch, tala, nil)
+}
+
+func sampleBoardTransitionsWithPlanned(ctx context.Context, root *d2target.Diagram, graph *d2graph.Graph, duration, boardLimit int, sketch, tala bool, tweenPlanned map[*d2target.Diagram]bool) error {
 	plans := make(map[*d2target.Diagram]boardTransitionPlan)
 	var last *d2target.Diagram
 	var visit func(*d2target.Diagram, *d2graph.Graph) error
@@ -46,7 +53,7 @@ func sampleBoardTransitions(ctx context.Context, root *d2target.Diagram, graph *
 		// An empty grid can gain a visible slot when a step fills it.
 		prev, prevGraph := board, g
 		for i, step := range board.Steps {
-			planRelatedBoard(plans, prev, step, prevGraph, g.Steps[i], sketch, tala)
+			planRelatedBoard(plans, prev, step, prevGraph, g.Steps[i], sketch, tala, tweenPlanned[step])
 			prev, prevGraph = step, g.Steps[i]
 		}
 		if last != nil && plans[board].emptyAfter == last {
@@ -75,7 +82,7 @@ func sampleBoardTransitions(ctx context.Context, root *d2target.Diagram, graph *
 					child.TweenFrames, child.TweenDurationMS = nil, 0
 				}
 				if !scenario.IsFolderOnly || len(scenario.Shapes)+len(scenario.Layers)+len(scenario.Scenarios)+len(scenario.Steps) == 0 {
-					planRelatedBoard(plans, prev, scenario, prevGraph, child, sketch, tala)
+					planRelatedBoard(plans, prev, scenario, prevGraph, child, sketch, tala, tweenPlanned[scenario])
 					iconSources[i] = prevGraph
 				}
 			} else {
@@ -110,7 +117,7 @@ func sampleBoardTransitions(ctx context.Context, root *d2target.Diagram, graph *
 	return samplePlannedTransitions(ctx, root, duration, boardLimit, sketch, false, plans)
 }
 
-func planRelatedBoard(plans map[*d2target.Diagram]boardTransitionPlan, prev, next *d2target.Diagram, prevGraph, nextGraph *d2graph.Graph, sketch, tala bool) {
+func planRelatedBoard(plans map[*d2target.Diagram]boardTransitionPlan, prev, next *d2target.Diagram, prevGraph, nextGraph *d2graph.Graph, sketch, tala, planned bool) {
 	var p boardTransitionPlan
 	previousEmpty := plans[prev].emptyAfter != nil
 	emptyLeaf := next.IsFolderOnly && len(next.Shapes) == 0 && len(next.Layers)+len(next.Scenarios)+len(next.Steps) == 0
@@ -127,7 +134,10 @@ func planRelatedBoard(plans map[*d2target.Diagram]boardTransitionPlan, prev, nex
 	if !prev.IsFolderOnly && !next.IsFolderOnly && p.sequence == nil {
 		p.opacity = planBoardOpacity(prev, next, prevGraph, nextGraph)
 	}
-	if p.motion != nil || p.from != nil || p.emptyAfter != nil || p.opacity != nil {
+	if len(next.TweenFrames) > 0 {
+		p.tweenFrom, p.tweenGraph, p.tweenPlanned = prev, nextGraph, planned
+	}
+	if p.motion != nil || p.from != nil || p.emptyAfter != nil || p.opacity != nil || p.tweenFrom != nil {
 		plans[next] = p
 	}
 }
@@ -180,7 +190,7 @@ func planStructuralTransition(prev, next *d2target.Diagram, prevGraph, nextGraph
 func sameBoardCanvas(prev, next *d2target.Diagram) bool {
 	root := prev.Root
 	root.Label = next.Root.Label
-	return reflect.DeepEqual(root, next.Root) && reflect.DeepEqual(prev.Legend, next.Legend) &&
+	return sameSurvivingShape(&root, &next.Root) && reflect.DeepEqual(prev.Legend, next.Legend) &&
 		reflect.DeepEqual(prev.FontFamily, next.FontFamily) && reflect.DeepEqual(prev.MonoFontFamily, next.MonoFontFamily)
 }
 
@@ -202,6 +212,7 @@ func PrepareSketchTransitions(ctx context.Context, root *d2target.Diagram, durat
 func samplePlannedTransitions(ctx context.Context, root *d2target.Diagram, duration, boardLimit int, sketch, pencilOnly bool, boardPlans map[*d2target.Diagram]boardTransitionPlan) error {
 	var plans []boardTransitionPlan
 	available := boardLimit
+	routeBudget, captionBudget := maxBoardSampleElements, maxBoardSampleElements
 	var previous *d2target.Diagram
 	var walk func(*d2target.Diagram) error
 	walk = func(board *d2target.Diagram) error {
@@ -211,6 +222,25 @@ func samplePlannedTransitions(ctx context.Context, root *d2target.Diagram, durat
 		available -= 1 + len(board.TweenFrames)
 		if !board.IsFolderOnly {
 			p := boardPlans[board]
+			if p.tweenFrom != nil {
+				// An independent nested board can interrupt playback. Its
+				// routes do not belong to this tween, even if edge IDs match.
+				from := p.tweenFrom
+				if from != previous {
+					from = nil
+				}
+				if err := stabilizeTweenRoutes(ctx, from, board, &routeBudget, p.tweenPlanned); err != nil {
+					return err
+				}
+				if err := stabilizeTweenCaptions(ctx, from, board, p.tweenGraph, &captionBudget); err != nil {
+					return err
+				}
+				if p.tweenPlanned {
+					if err := stabilizeTweenEdgeCaptions(ctx, board, p.tweenGraph, &captionBudget); err != nil {
+						return err
+					}
+				}
+			}
 			if p.from != nil && p.from != previous {
 				// A nested board can interrupt cumulative step playback.
 				// Only draw a structural transition from the board on screen.
@@ -386,6 +416,16 @@ func planGridTransition(prev, next *d2target.Diagram, prevGraph, nextGraph *d2gr
 
 func (p boardTransitionPlan) sample(ctx context.Context, duration int) error {
 	frames := make([]*d2target.Diagram, len(p.bounds)-1)
+	ends := p.bounds[1:]
+	uniform := len(p.board.TweenFrameEndsMS) == 0 && p.bounds[0] == 0
+	if uniform {
+		for i, end := range ends {
+			if end != int(int64(i+1)*int64(duration)/int64(len(frames))) {
+				uniform = false
+				break
+			}
+		}
+	}
 	for i, ms := range p.bounds[:len(frames)] {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -406,6 +446,11 @@ func (p boardTransitionPlan) sample(ctx context.Context, duration int) error {
 			}
 		}
 		progress := float64(ms) / float64(duration)
+		elapsed := float64(ms)
+		if uniform {
+			progress = float64(i) / float64(len(frames))
+			elapsed = float64(i) * float64(duration) / float64(len(frames))
+		}
 		if p.from != nil && ms == 0 {
 			// The first visible frame is exactly the board being left.
 			frame := *p.from
@@ -420,7 +465,7 @@ func (p boardTransitionPlan) sample(ctx context.Context, duration int) error {
 			base = p.opacity.sample(base, progress)
 		}
 		if p.motion != nil {
-			frames[i] = p.motion.sample(base, ms, duration)
+			frames[i] = p.motion.sample(base, elapsed, duration)
 		} else if p.transfer != nil {
 			frames[i] = p.transfer.sample(base, progress)
 		} else {
@@ -459,16 +504,8 @@ func (p boardTransitionPlan) sample(ctx context.Context, duration int) error {
 	p.board.TweenFrames, p.board.TweenDurationMS, p.board.GridMotion = frames, duration, p.motion != nil || p.board.GridMotion
 	// Preserve explicit clocks and sparse grid events. Leave generated
 	// uniform times implicit so SVG and video can use sub-millisecond timing.
-	ends := p.bounds[1:]
-	if len(p.board.TweenFrameEndsMS) != 0 {
+	if !uniform {
 		p.board.TweenFrameEndsMS = ends
-	} else {
-		for i, end := range ends {
-			if end != p.board.TweenFrameEndMS(i) {
-				p.board.TweenFrameEndsMS = ends
-				break
-			}
-		}
 	}
 	// A structural plan also proves the two authored boards share world
 	// coordinates. Keep that camera when a raster export fits its frames.

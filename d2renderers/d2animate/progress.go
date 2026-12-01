@@ -9,11 +9,13 @@ import (
 	"math"
 	"strings"
 
+	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
+
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/color"
 )
 
 // ProgressHeight is the maximum playback progress line height in output pixels.
@@ -124,7 +126,7 @@ func stepInk(css *bytes.Buffer, totalMS int, frames []Frame, light d2themes.Them
 		// progress width stays paused while that board supplies the ink.
 		fill := footerFill(frames[link.to].Diagram.Root.Fill)
 		ink := progressInk(light, fill, progressCanvas(light))
-		selector := "#" + link.id + ":target~." + name
+		selector := "#" + link.id + ":target~g>." + name
 		fmt.Fprintf(css, "%s{fill:%s!important}", selector, ink)
 		if dark != nil {
 			other := progressInk(*dark, fill, progressCanvas(*dark))
@@ -136,37 +138,80 @@ func stepInk(css *bytes.Buffer, totalMS int, frames []Frame, light d2themes.Them
 	return name
 }
 
-// svgProgress adds CSS to the shared clock and returns the overlay that paints
-// last in the tour viewport, outside the moving camera.
-func svgProgress(buf *bytes.Buffer, hash string, footer image.Rectangle, totalMS int, light, dark, track string, links, filtered bool) string {
+// Each authored board owns its incoming tween and hold. A boundary follows
+// the previous board's final, non-tween frame. WrapTimed has one board per SVG.
+func progressSegments(hash string, footer image.Rectangle, totalMS int, durations []int, frames []Frame) (definition, clip string) {
+	lineHeight := footer.Dy() - ProgressGap
+	var path strings.Builder
+	last := 0
+	segment := func(end int) {
+		// Only the left/right edges are cuts. Keep the clip's horizontal
+		// edges outside the paint so fractional display scales antialias the
+		// line just once.
+		fmt.Fprintf(&path, "M%d %dh%dv%dH%dz", last, footer.Min.Y, end-last, footer.Dy()+ProgressGap, last)
+	}
+	elapsed := 0
+	for i, ms := range durations[:len(durations)-1] {
+		elapsed += ms
+		if len(frames) > 0 && frames[i].TweenSample {
+			continue
+		}
+		center := ProgressTickX(int64(elapsed), int64(totalMS), footer.Dx())
+		left, right, ok := ProgressBoardGap(center, footer.Dx(), lineHeight, last)
+		if ok {
+			segment(left)
+			last = right
+		}
+	}
+	if last == 0 {
+		return "", ""
+	}
+	segment(footer.Dx())
+	// Different widths and timing overrides of the same inline diagram can
+	// have different gaps. Share the clip only when its geometry matches.
+	h := fnv.New32a()
+	h.Write([]byte(path.String()))
+	id := fmt.Sprintf("d2-segments-%s-%x", hash, h.Sum32())
+	return `<defs><clipPath id="` + id + `"><path d="` + path.String() + `"/></clipPath></defs>`, ` clip-path="url(#` + id + `)"`
+}
+
+// Keep the full-width track fixed and transform only the elapsed rect. The
+// parent clips both to the same board segments after the width transform.
+func svgProgress(buf *bytes.Buffer, hash string, footer image.Rectangle, totalMS int, light, dark, inkClock, explicit string, links bool) (track, played string) {
 	line := ".d2-progress-" + hash
-	// Transform fixed geometry so static board holds do not need per-tick SVG layout.
 	fmt.Fprintf(buf, "@keyframes d2Progress-%s{from{transform:scaleX(0)}to{transform:scaleX(1)}}%s{transform-box:fill-box;transform-origin:left}", hash, line)
 	paint := "fill:" + light + ";"
 	if dark != "" && light != dark {
-		// Keep both colors on the element. Multiple inline renders of the same
-		// diagram share a hash and may each use different theme overrides.
+		// Themes on independent inline renders of the same diagram can differ.
 		paint = "--d2-progress-light:" + light + ";--d2-progress-dark:" + dark + ";"
 		fmt.Fprintf(buf, "%s{fill:var(--d2-progress-light)}@media screen and (prefers-color-scheme:dark){%s{fill:var(--d2-progress-dark)}}", line, line)
 	}
 	if links {
-		// The global clock pauses while a visitor explores a linked board.
-		sibling := ""
-		if filtered {
-			sibling = "g>"
-		}
-		fmt.Fprintf(buf, ".d2-layer-link-%s:target~%s%s{animation-play-state:paused!important}", hash, sibling, line)
+		fmt.Fprintf(buf, ".d2-layer-link-%s:target~g>%s{animation-play-state:paused!important}", hash, line)
 	}
 	fmt.Fprintf(buf, "@media(prefers-reduced-motion:reduce){%s{visibility:hidden;animation:none!important}}", line)
-	var class, clock string
-	if track != "" {
-		clock = fmt.Sprintf(",%s %dms steps(1,end) infinite", track, totalMS)
+	class := "d2-progress-" + hash
+	var inkAnimation string
+	if inkClock != "" {
+		inkAnimation = fmt.Sprintf("%s %dms steps(1,end) infinite", inkClock, totalMS)
 		if links {
-			class = " " + track
+			class += " " + inkClock
 		}
 	}
-	return fmt.Sprintf(`<rect class="d2-progress-%s%s" x="0" y="%d" width="%d" height="%d" transform="scale(0 1)" pointer-events="none" aria-hidden="true" style="%sanimation:d2Progress-%s %dms linear infinite%s"/>`,
-		hash, class, footer.Min.Y+ProgressGap, footer.Dx(), footer.Dy()-ProgressGap, paint, hash, totalMS, clock)
+	trackPaint := paint
+	if inkAnimation != "" {
+		trackPaint += "animation:" + inkAnimation
+	}
+	y, height := footer.Min.Y+ProgressGap, footer.Dy()-ProgressGap
+	track = fmt.Sprintf(`<path class="%s" d="M0 %dh%dv%dH0z" opacity="%g" aria-hidden="true" pointer-events="none" style="%s"/>`, class, y, footer.Dx(), height, ProgressTrackOpacity, trackPaint)
+	clock := fmt.Sprintf("animation:d2Progress-%s %dms linear infinite", hash, totalMS)
+	if explicit != "" {
+		class, paint = "d2-progress-"+hash, "fill:"+explicit+";"
+	} else if inkAnimation != "" {
+		clock += "," + inkAnimation
+	}
+	played = fmt.Sprintf(`<rect class="%s" x="0" y="%d" width="%d" height="%d" transform="scale(0 1)" pointer-events="none" aria-hidden="true" style="%s%s"/>`, class, y, footer.Dx(), height, paint, clock)
+	return track, played
 }
 
 // Gradients have no single footer color; the gap uses the theme canvas.
@@ -182,7 +227,42 @@ func footerFill(fill string) string {
 	return fill
 }
 
-func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS int, opts d2svg.RenderOpts, root *d2target.Diagram, frames []Frame, links []layerLink, slots []layerSlot, camera bool) (string, bool, error) {
+// linkedSlotInkVaries reports whether any clicked multi-step layer sequence
+// changes progress ink color across its own steps (so a single static target
+// fill override in stepInk cannot maintain contrast across every step).
+func linkedSlotInkVaries(frames []Frame, links []layerLink, slots []layerSlot, light d2themes.Theme, dark *d2themes.Theme) bool {
+	if len(slots) == 0 {
+		return false
+	}
+	active := make(map[int]bool)
+	for _, link := range links {
+		if link.hasLayerSequence(slots) {
+			active[slots[link.to].id] = true
+		}
+	}
+	if len(active) == 0 {
+		return false
+	}
+	varies := func(theme d2themes.Theme) bool {
+		canvas := progressCanvas(theme)
+		seen := make(map[int]string, len(active))
+		for i, f := range frames {
+			id := slots[i].id
+			if !active[id] {
+				continue
+			}
+			ink := progressInk(theme, footerFill(f.Diagram.Root.Fill), canvas)
+			if prev, ok := seen[id]; ok && prev != ink {
+				return true
+			}
+			seen[id] = ink
+		}
+		return false
+	}
+	return varies(light) || (dark != nil && varies(*dark))
+}
+
+func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS int, durations []int, opts d2svg.RenderOpts, root *d2target.Diagram, frames []Frame, links []layerLink, slots []layerSlot, camera, pullback bool) (string, bool, error) {
 	explicit := opts.AnimateProgressColor
 	if err := d2target.ValidateAnimateProgressColor(explicit); err != nil {
 		return "", false, err
@@ -199,32 +279,31 @@ func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS i
 		}
 	}
 	fill = footerFill(fill)
-	filtered := !uniform && explicit == "" && camera
 	light := progressTheme(opts.ThemeID, opts.ThemeOverrides)
 	var single *d2themes.Theme
 	var dark d2themes.Theme
+	var night *d2themes.Theme
 	if opts.DarkThemeID == nil {
 		single = &light
 	} else {
 		dark = progressTheme(opts.DarkThemeID, opts.DarkThemeOverrides)
+		night = &dark
 	}
-	lightInk, darkInk, clock := explicit, "", ""
-	if filtered {
-		// The width marker is the filter's alpha mask; only its geometry is used.
-		lightInk = "white"
-	} else if explicit == "" {
+	filtered := !uniform && (camera || linkedSlotInkVaries(frames, links, slots, light, night))
+	lightInk, darkInk, clock := "white", "", ""
+	if !filtered {
 		lightInk = progressInk(light, fill, progressCanvas(light))
-		var night *d2themes.Theme
-		if single == nil {
-			darkInk = progressInk(dark, fill, progressCanvas(dark))
-			night = &dark
+		if night != nil {
+			darkInk = progressInk(*night, fill, progressCanvas(*night))
 		}
 		if !uniform {
 			clock = stepInk(css, totalMS, frames, light, night, links)
 		}
 	}
-	line := svgProgress(css, hash, footer, totalMS, lightInk, darkInk, clock, len(links) > 0, filtered)
-	matte := d2themes.NewThemableElement("rect", single)
+	segments, clip := progressSegments(hash, footer, totalMS, durations, frames)
+	track, played := svgProgress(css, hash, footer, totalMS, lightInk, darkInk, clock, explicit, len(links) > 0)
+	strip := func(content string) string { return "<g" + clip + ">" + content + "</g>" }
+	matte := svgtheme.NewThemableElement("rect", single)
 	matte.X, matte.Y = 0, float64(footer.Min.Y)
 	matte.Width, matte.Height = float64(footer.Dx()), float64(footer.Dy())
 	paint := func(fill string) string {
@@ -239,6 +318,11 @@ func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS i
 	if uniform {
 		body.WriteString(paint(fill))
 	} else {
+		if pullback {
+			// Follow camera opacity without blurring the matte sampled by the
+			// progress contrast filter.
+			fmt.Fprintf(css, ".d2-footer-%[1]s .d2-frame-%[1]s,.d2-footer-%[1]s .d2-frame-%[1]s>g>g,.d2-footer-%[1]s [class^=d2-matte-]{filter:none!important}", hash)
+		}
 		if linkedMatte {
 			fmt.Fprintf(css, ".d2-footer-%s g{transform:none!important;pointer-events:none!important}", hash)
 		}
@@ -273,21 +357,30 @@ func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS i
 		// Keep the sample band separated from the width mask. If they touch,
 		// antialiasing at fractional scales adds the sample's edge to
 		// SourceAlpha, painting a full-width hairline ahead of the clock.
+		maskY := footer.Min.Y + ProgressGap
 		sampleY := footer.Min.Y - ProgressGap
-		filter := fmt.Sprintf(progressFilter, id, sampleY, footer.Dx(), footer.Dy()+ProgressGap, 2*ProgressGap-1, canvas, footer.Min.Y+ProgressGap, footer.Dy()-ProgressGap)
+		filter := fmt.Sprintf(progressFilter, id, sampleY, footer.Dx(), footer.Max.Y-sampleY, maskY-sampleY-1, canvas, maskY, footer.Max.Y-maskY)
 		// Keep the ordinary matte outside the filter. WebKit can cull a
 		// zero-width marker's filtered group at a navigation boundary.
 		fmt.Fprintf(css, ".%[1]s rect:not([aria-hidden]){y:%[2]dpx;height:%[3]dpx}@media(prefers-reduced-motion:reduce){.%[1]s{display:none}}", id, sampleY, ProgressGap)
-		return matteGroup + filter + group + " " + id + `" aria-hidden="true" pointer-events="none" filter="url(#` + id + `)">` + body.String() + line + "</g>", linkedMatte, nil
+		// Apply the segment clip after the inverse filter to leave the actual
+		// matte (including a transparent host) visible inside every gap.
+		var custom string
+		if explicit == "" {
+			track += played
+		} else {
+			custom = strip(played)
+		}
+		return matteGroup + segments + filter + group + " " + id + `" aria-hidden="true" pointer-events="none" filter="url(#` + id + `)"` + clip + ">" + body.String() + track + "</g>" + custom, linkedMatte, nil
 	}
 	if body.Len() == 0 {
-		return line, false, nil
+		matteGroup = ""
 	}
-	return matteGroup + line, linkedMatte, nil
+	return matteGroup + segments + strip(track+played), linkedMatte, nil
 }
 
 // Use the composed matte as the input to the ink calculation. Work is restricted
-// to the footer and one sample band; the last rows hold only the line mask.
+// to the footer and one sample band; the last rows hold only the track and elapsed masks.
 // Blend the matte with the reference canvas in sRGB before computing its ink.
 const progressFilter = `<defs><filter id="%[1]s" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB" x="0" y="%[2]d" width="%[3]d" height="%[4]d">` +
 	`<feOffset in="SourceGraphic" dy="%[5]d" result="matte"/><feFlood flood-color="%[6]s"/><feComposite in="matte" operator="over" result="bg"/>` +

@@ -5,11 +5,11 @@ import (
 	"io"
 	"math"
 
-	"github.com/d2lang/d2/d2renderers/d2scene"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/svg"
 )
 
 // An SVG marker has its own coordinate system. Project the same route-space
@@ -36,6 +36,15 @@ func newConnectionGradient(writer io.Writer, c d2target.Connection, defined map[
 
 func (g *connectionGradient) paint(worldToLocal d2scene.Matrix) string {
 	return projectedGradient(g.writer, g.defined, g.base, worldToLocal.Mul(g.box))
+}
+
+func paintInBox(writer io.Writer, defined map[string]struct{}, paint string, x, y float64, width, height int) string {
+	if !color.IsGradient(paint) || width <= 0 || height <= 0 {
+		return paint
+	}
+	base, _ := color.ParseGradient(paint) // validated before rendering
+	defineGradient(writer, base, defined)
+	return projectedGradient(writer, defined, base, d2scene.Translate(x, y).Mul(d2scene.Scale(float64(width), float64(height))))
 }
 
 func projectedGradient(writer io.Writer, defined map[string]struct{}, base color.Gradient, m d2scene.Matrix) string {

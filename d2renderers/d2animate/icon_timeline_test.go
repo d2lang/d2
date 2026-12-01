@@ -181,6 +181,66 @@ func TestIconTourClockAndLayerLinks(t *testing.T) {
 	}
 }
 
+func TestIconTourClockAndLayerLinksZeroZoom(t *testing.T) {
+	root, detail, stop := iconTestBoard(2), iconTestBoard(4), iconTestBoard(0)
+	detail.Name, stop.Name = "detail", "stop"
+	root.Root.Fill, detail.Root.Fill, stop.Root.Fill = "#fff", "#111", "#111"
+	root.Layers = []*d2target.Diagram{detail}
+	detail.Steps = []*d2target.Diagram{stop}
+	root.Shapes[0].Link, detail.Shapes[1].Link = "root.layers.detail", "root"
+
+	frames, err := SVGTimeline(root, nil, 450, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(frames) != 3 {
+		t.Fatalf("got %d tour frames, want 3", len(frames))
+	}
+	hash, err := root.HashID(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := d2svg.RenderOpts{MasterID: hash}
+	var svgs [][]byte
+	for i := range frames {
+		s := frames[i].Picture().Connections[0].IconSchedule
+		// Root is a single-frame layer (FixedLayer=true), while detail has two steps
+		// and runs its private layer clock immediately at zoomMS=0 (FixedLayer=false).
+		wantFixed := i == 0
+		if s == nil || s.FilmMS != 1350 || s.FixedLayer != wantFixed {
+			t.Fatalf("frame %d schedule: %+v (want FixedLayer=%t)", i, s, wantFixed)
+		}
+		b, err := d2svg.Render(frames[i].Picture(), &opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		svgs = append(svgs, b)
+	}
+	out, err := WrapTimeline(root, nil, frames, svgs, opts, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`href="#d2-layer-link-`,
+		`--d2-icon-private-clock:d2-icon-layer 900ms linear 0ms infinite both`,
+		`animation:var(--d2-slot) 0ms infinite;animation-play-state:var(--d2-step-play,running)`,
+		`@keyframes d2LayerStep-` + hash + `-1{`,
+		`@keyframes d2LayerStep-` + hash + `-2{`,
+		`calc(var(--d2-click-time,0ms) + var(--d2-icon-delay,0s))`,
+		`@keyframes d2Ink-`,
+		`--d2-icon-film-ms:1350ms`,
+	} {
+		if !bytes.Contains(out, []byte(want)) {
+			t.Errorf("zero-zoom animated linked tour is missing %q", want)
+		}
+	}
+	for _, forbidden := range []string{"@keyframes d2-hold-", "@keyframes d2-hide-", "@keyframes d2-click-", "<filter", "calc(var(--d2-click-time,0ms) - "} {
+		if bytes.Contains(out, []byte(forbidden)) {
+			t.Errorf("zero-zoom animated linked tour unexpectedly emitted %q", forbidden)
+		}
+	}
+}
+
 func TestPlainLinkToStoppedStream(t *testing.T) {
 	root, stop := iconTestBoard(2), iconTestBoard(0)
 	stop.Name = "stop"

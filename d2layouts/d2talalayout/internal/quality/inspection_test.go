@@ -21,6 +21,7 @@ func TestInspectFindsRepairTriggersWithoutChangingLegacyScore(t *testing.T) {
 	obstacle.TopLeft = geo.NewPoint(50, 30)
 	for range 2 {
 		edge := g.Connect(a, b)
+		edge.TargetArrowhead = layoutgraph.TriangleArrowhead
 		edge.Points = []*geo.Point{geo.NewPoint(10, 20), geo.NewPoint(10, 40), geo.NewPoint(110, 40), geo.NewPoint(110, 20)}
 		edge.Label = &layoutgraph.Label{Text: "relationship", Position: label.UnlockedMiddle, Width: 40, Height: 10}
 		edge.LabelPercentage = 0.5
@@ -33,7 +34,7 @@ func TestInspectFindsRepairTriggersWithoutChangingLegacyScore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if metrics.RouteObstructions == 0 || metrics.TextOcclusions == 0 || metrics.Detour <= 0 || metrics.RouteLength <= 0 {
+	if metrics.HiddenTerminals != 1 || metrics.RouteObstructions == 0 || metrics.TextOcclusions == 0 || metrics.Detour <= 0 || metrics.RouteLength <= 0 {
 		t.Fatalf("inspection missed repair triggers: %+v", metrics)
 	}
 	after, err := Evaluate(t.Context(), g)

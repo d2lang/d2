@@ -12,7 +12,7 @@ import (
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2animate"
 	"github.com/d2lang/d2/d2renderers/d2svg"
-	"github.com/d2lang/d2/lib/log"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/util-go/assert"
 	"github.com/d2lang/util-go/go2"
@@ -75,7 +75,10 @@ func TestAnimatedConnectionReducedMotion(t *testing.T) {
 			diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), tc.script, &d2lib.CompileOptions{
 				Ruler:          ruler,
 				LayoutResolver: layoutResolver,
-			}, renderOpts)
+				Sketch:         renderOpts.Sketch,
+				ThemeID:        renderOpts.ThemeID,
+				Pad:            renderOpts.Pad,
+			})
 			assert.Success(t, err)
 
 			diagramHash, err := diagram.HashID(renderOpts.Salt)
@@ -147,7 +150,10 @@ steps: {
 	diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), script, &d2lib.CompileOptions{
 		Ruler:          ruler,
 		LayoutResolver: layoutResolver,
-	}, renderOpts)
+		Sketch:         renderOpts.Sketch,
+		ThemeID:        renderOpts.ThemeID,
+		Pad:            renderOpts.Pad,
+	})
 	assert.Success(t, err)
 
 	masterID, err := diagram.HashID(renderOpts.Salt)

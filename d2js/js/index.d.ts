@@ -9,6 +9,12 @@ export class D2 {
   /** Formats one D2 source file without resolving imports or running layout. */
   format(source: string): Promise<string>;
 
+  /** Validates source and its imports without rendering. Source errors are returned in the report. */
+  validate(
+    input: string | ValidationRequest,
+    options?: ValidationOptions
+  ): Promise<ValidationReport>;
+
   /** Compiles and renders SVG in one worker call. Rejects if the effective options set ascii to true. */
   renderSVG(input: string | CompileRequest, options?: CompileOptions): Promise<string>;
 
@@ -25,6 +31,12 @@ export class D2 {
 
   /** Restores D2 source from the value of the Playground's script query parameter. */
   decode(encoded: string): Promise<string>;
+
+  /** Returns the D2 core version bundled in the WebAssembly module. */
+  version(): Promise<string>;
+
+  /** Returns the D2.js package version built into the WebAssembly module. */
+  jsVersion(): Promise<string>;
 
   /** Terminates the backing worker and rejects any pending operations. */
   dispose(): Promise<void>;
@@ -74,10 +86,14 @@ export interface RenderOptions {
   target?: string;
   /** Minimum milliseconds per board in a multiboard SVG. A positive interval loops through all exported boards, including linked layers. Overrides vars.d2-config.animate-interval. Set to 0 to disable animation. */
   animateInterval?: number;
-  /** Show a thin elapsed-time line at the bottom of an animated SVG. Defaults to the diagram's animate-progress setting, or true when a positive animation interval is configured. */
+  /** Show a thin playback track with gaps at board changes. Defaults to the diagram's animate-progress setting, or true when a positive animation interval is configured. */
   animateProgress?: boolean;
-  /** Color of an enabled progress line. Accepts an opaque named color, #RGB, or #RRGGBB. Overrides the diagram's animate-progress-color setting. */
+  /** Fill color for elapsed playback time. Accepts an opaque named color, #RGB, or #RRGGBB. Overrides the diagram's animate-progress-color setting. The unplayed track uses the automatic color. */
   animateProgressColor?: string;
+  /** Accessible title emitted as a root SVG <title> element with role="img" and aria-labelledby. Overrides vars.d2-config.title. */
+  title?: string;
+  /** Accessible description emitted as a root SVG <desc> element with role="img" and aria-labelledby. Overrides vars.d2-config.description. */
+  description?: string;
   /** Add a salt value to ensure the output uses unique IDs. This is useful when generating multiple identical diagrams to be included in the same HTML doc, so that duplicate IDs do not cause invalid HTML. The salt value is a string that will be appended to IDs in the output. */
   salt?: string;
   /** Omit XML tag (<?xml ...?>) from output SVG files. Useful when generating SVGs for direct HTML embedding. */
@@ -103,6 +119,42 @@ export interface CompileOptions extends RenderOptions {
   fontSemibold?: Uint8Array;
 }
 
+export interface ValidationOptions {
+  /** Explicit layout engine for engine-specific source checks. */
+  layout?: CompileOptions["layout"];
+  /** Additional warnings to report alongside the defaults. */
+  warn?: ("unmatched-glob" | "overwritten-style")[];
+}
+
+export interface ValidationRequest {
+  /** Virtual files available for resolving imports. */
+  fs: Record<string, string>;
+  /** Entry file in fs. Defaults to "index". */
+  inputPath?: string;
+  /** Takes precedence over the options passed as the second argument. */
+  options?: ValidationOptions;
+}
+
+/** Source positions are one-based. Columns count UTF-16 code units. */
+export interface ValidationDiagnostic {
+  severity: "error" | "warning";
+  code?: string;
+  file?: string;
+  line?: number;
+  column?: number;
+  end_line?: number;
+  end_column?: number;
+  message: string;
+}
+
+export interface ValidationReport {
+  format_version: string;
+  valid: boolean;
+  error_count: number;
+  warning_count: number;
+  diagnostics: ValidationDiagnostic[];
+}
+
 export interface CompileRequest {
   /** A mapping of D2 file paths to their content*/
   fs: Record<string, string>;
@@ -122,10 +174,35 @@ export interface CompileResponse {
   inputPath: string;
 }
 
+export interface Config
+  extends Pick<
+      RenderOptions,
+      | "animateProgress"
+      | "animateProgressColor"
+      | "animateInterval"
+      | "scale"
+      | "forceAppendix"
+      | "sketch"
+      | "themeID"
+      | "darkThemeID"
+      | "pad"
+      | "center"
+      | "title"
+      | "description"
+      | "themeOverrides"
+      | "darkThemeOverrides"
+    >,
+    Pick<CompileOptions, "animateDuration"> {
+  /** Layout engine configured in source (`vars.d2-config.layout-engine`). */
+  layoutEngine?: string | null;
+  /** User-defined configuration data embedded from `vars.d2-config.data`. */
+  data?: { [key: string]: any };
+}
+
 export interface Diagram {
   /** Custom TrueType faces encoded as base64. Retained on the root when serializing a compiled diagram. */
   customFonts?: { regular?: string; italic?: string; bold?: string; semibold?: string };
-  config?: RenderOptions & Pick<CompileOptions, "animateDuration">;
+  config?: Config;
   name: string;
   /**
    * See docs on the same field in d2graph to understand what it means.
@@ -133,6 +210,7 @@ export interface Diagram {
   isFolderOnly: boolean;
   description?: string;
   fontFamily?: any /* d2fonts.FontFamily */;
+  monoFontFamily?: string /* d2fonts.FontFamily */;
   shapes: Shape[];
   connections: Connection[];
   root: Shape;
@@ -152,13 +230,38 @@ export interface Diagram {
 }
 
 export interface Legend {
+  label?: string;
   shapes?: Shape[];
   connections?: Connection[];
 }
 
+export type ImageFit = "contain" | "cover" | "fill" | "none" | "scale-down";
+
+export type ImagePosition =
+  | "top-left"
+  | "top-center"
+  | "top-right"
+  | "center-left"
+  | "center"
+  | "center-center"
+  | "center-right"
+  | "bottom-left"
+  | "bottom-center"
+  | "bottom-right";
+
 export type Shape = (Class | SQLTable | Text) & ShapeBase;
 
 export interface ShapeBase {
+  /** Timeline role for an opt-in sequence diagram. */
+  sequenceRole?:
+    | "container"
+    | "actor"
+    | "group"
+    | "branch"
+    | "span"
+    | "note"
+    | "event"
+    | "repeat";
   /** Add to pos for a continuous translation. A zero offset marks a whole-unit sample. */
   motionOffset?: { x: number; y: number };
   motionClip?: MotionClip;
@@ -195,7 +298,10 @@ export interface ShapeBase {
   link: string;
   prettyLink?: string;
   icon?: IconURL | null;
+  iconBorderRadius?: number /* int */;
   iconPosition: string;
+  imageFit?: ImageFit;
+  imagePosition?: ImagePosition;
   /**
    * Whether the shape should allow shapes behind it to bleed through
    * Currently just used for sequence diagram groups
@@ -203,6 +309,7 @@ export interface ShapeBase {
   blend: boolean;
   contentAspectRatio?: number /* float64 */;
   labelPosition?: string;
+  tooltipPosition?: string;
   /** A mark and note drawn over the shape for this board. On a diagram's root, its caption. */
   annotation?: Annotation;
   /** The previous board's annotation while a sampled frame erases it. */
@@ -210,7 +317,7 @@ export interface ShapeBase {
   zIndex: number /* int */;
   level: number /* int */;
   /**
-   * These are used for special shapes, sql_table and class
+   * These are used for special shapes, sql-table and class
    */
   primaryAccentColor?: string;
   secondaryAccentColor?: string;
@@ -251,16 +358,21 @@ export interface ClassField {
   name: string;
   type: string;
   visibility: string;
+  underline?: boolean;
 }
 
 export interface ClassMethod {
   name: string;
   return: string;
   visibility: string;
+  underline?: boolean;
 }
 
 export interface SQLTable {
   columns: SQLColumn[];
+  /** Zero-based column indices in composite primary key order. */
+  primaryKey?: number[];
+  primaryKeyLabelWidth?: number /* int */;
 }
 
 export interface SQLColumn {
@@ -288,8 +400,15 @@ export interface Text {
 }
 
 export interface Connection extends Text {
+  /** Ordinal of a numbered sequence message, starting at 1. */
+  sequenceNumber?: number;
+  /** Width reserved for the ordinal beside a rich label, in pixels. */
+  sequenceNumberWidth?: number;
+  sequenceRole?: "message" | "lifeline" | "divider";
   motionClip?: MotionClip;
   motionLabel?: Point & { opacity: number };
+  /** Free end of a partially drawn polyline connection. */
+  motionTip?: "source" | "destination";
   motionDashOffset?: number;
   id: string;
   classes?: string[];
@@ -382,6 +501,7 @@ export type Arrowhead =
   | "filled-diamond"
   | "circle"
   | "filled-circle"
+  | "cross"
   | "box"
   | "filled-box"
   | "line"
@@ -399,10 +519,10 @@ export interface Graph {
    */
   isFolderOnly: boolean;
   ast?: any /* d2ast.Map */;
-  root?: Object;
-  legend?: Legend;
+  root?: GraphObject;
+  legend?: GraphLegend;
   edges: (Edge | undefined)[];
-  objects: (Object | undefined)[];
+  objects: (GraphObject | undefined)[];
   layers?: (Graph | undefined)[];
   scenarios?: (Graph | undefined)[];
   steps?: (Graph | undefined)[];
@@ -412,12 +532,53 @@ export interface Graph {
    */
   rootLevel?: number /* int */;
   /**
+   * Marks a layout input whose surrounding objects or edges were removed for a nested layout.
+   */
+  isPartialLayout?: boolean;
+  /**
    * Data embedded from source configuration variables, including layout options.
    */
   data?: { [key: string]: any };
 }
 
+export interface GraphLegend {
+  label?: string;
+  objects?: (GraphObject | undefined)[];
+  edges?: (Edge | undefined)[];
+}
+
+export interface ObjectReference {
+  key?: any /* d2ast.KeyPath */;
+  key_path_index: number /* int */;
+  map_key_edge_index: number /* int */;
+}
+
+export interface GraphObject {
+  id: string;
+  id_val: string;
+  references?: ObjectReference[];
+  box?: {
+    TopLeft?: { x: number; y: number } | null;
+    Width: number;
+    Height: number;
+  };
+  motionOffset?: { x: number; y: number };
+  labelPosition?: string;
+  labelFill?: Scalar;
+  iconPosition?: string;
+  contentAspectRatio?: number /* float64 */;
+  elkLayerConstraint?: string;
+  class?: Class;
+  sql_table?: SQLTable;
+  attributes: Attributes;
+  zIndex?: number /* int */;
+}
+
 export interface Edge {
+  /** Ordinal of a numbered sequence message, starting at 1. */
+  sequenceNumber?: number;
+  /** Width reserved for the ordinal beside a rich label, in pixels. */
+  sequenceNumberWidth?: number;
   iconShape?: Scalar;
   index: number /* int */;
   srcTableColumnIndex?: number /* int */;
@@ -439,11 +600,16 @@ export interface Edge {
 }
 
 export interface Attributes {
+  sequence?: { numbered?: boolean; mirrored?: boolean; branched?: boolean };
+  sequenceOrder?: number[];
+  sequenceDeclarationIndex?: number;
   label: Scalar;
   labelDimensions: TextDimensions;
   style: Style;
   icon?: IconURL;
   iconStyle?: Style;
+  imageFit?: ImageFit;
+  imagePosition?: ImagePosition;
   tooltip?: Scalar;
   link?: Scalar;
   annotation?: {
@@ -476,11 +642,13 @@ export interface Attributes {
   constraint: string[];
   gridRows?: Scalar;
   gridColumns?: Scalar;
+  gridRowsFirst?: boolean;
   gridGap?: Scalar;
   verticalGap?: Scalar;
   horizontalGap?: Scalar;
   labelPosition?: Scalar;
   iconPosition?: Scalar;
+  tooltipPosition?: Scalar;
   /**
    * These names are attached to the rendered elements in SVG
    * so that users can target them however they like outside of D2

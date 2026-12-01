@@ -12,7 +12,7 @@ out=${1:?expected output .wasm path}
 # is when d2js registers the API.
 # shellcheck disable=SC2086 # wasm_flags is a list of flags.
 tinygo build $wasm_flags -buildmode=c-shared \
-  -ldflags="-X github.com/d2lang/d2/lib/version.Version=$d2_version -X github.com/d2lang/d2/d2js/d2wasm.jsVersion=$js_version" \
+  -ldflags="-X github.com/d2lang/d2/lib/version.Version=$d2_version -X github.com/d2lang/d2/d2js/internal/d2wasm.jsVersion=$js_version" \
   -o "$out" ./d2js
 # -no-debug leaves the function names in the module.
 go run ./ci/wasm-strip "$out"

@@ -1,0 +1,110 @@
+package d2compiler
+
+import (
+	"strconv"
+
+	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/d2graph"
+)
+
+func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2graph.Edge) {
+	var events, spans, frames []*d2graph.Object
+	lanes := make(map[*d2graph.Object]int)
+	var visit func(*d2graph.Object)
+	visit = func(parent *d2graph.Object) {
+		for _, o := range parent.SequenceChildren() {
+			if parent == diagram && o.IsConstantNear() {
+				continue
+			}
+			switch {
+			case o.IsSequenceDiagramGroup(), o.IsSequenceDiagramBranch():
+				frames = append(frames, o)
+			case o.IsSequenceDiagramActor(), o.IsSequenceDiagramActorGroup() && len(o.ChildrenArray) == 0:
+				lanes[o] = len(lanes)
+			case o.IsSequenceDiagramSpan():
+				spans = append(spans, o)
+			case o.IsSequenceDiagramNote(), o.IsSequenceDiagramEvent(), o.IsSequenceDiagramActorRepeat(), o.IsSequenceDiagramCheckpoint():
+				events = append(events, o)
+			}
+			visit(o)
+		}
+	}
+	visit(diagram)
+	last := make(map[*d2graph.Object]int)
+	var previous *d2graph.Object
+	var share bool
+	type interval struct{ left, right int }
+	var row []interval
+	for i, it := range d2graph.SequenceTimeline(edges, events, spans, frames) {
+		for f := it.Frame; f != nil && f != diagram; f = f.Parent {
+			if end, ok := last[f]; ok && i > end+1 {
+				kind := "edge-group"
+				if f.IsSequenceDiagramBranch() {
+					kind = "branch"
+				}
+				c.errorf(frameReopening(f, it.Key), "events in sequence diagram %s %s must be consecutive", kind, f.AbsID())
+				break
+			}
+			last[f] = i
+		}
+		if !share || previous != it.Frame {
+			row = row[:0]
+		}
+		previous, share = it.Frame, false
+		if it.Gap != nil {
+			n, err := strconv.Atoi(it.Gap.Value)
+			share = err == nil && n == 0
+		}
+		// Empty frames reserve a row of their own on both sides of the border.
+		if o := it.Object; o != nil && (o.IsSequenceDiagramGroup() || o.IsSequenceDiagramBranch()) {
+			row = row[:0]
+			continue
+		}
+
+		// A message may meet another message at a participant. Only shared
+		// wire segments collide. An event occupies the participant itself.
+		var current interval
+		var self bool
+		if it.Edge != nil {
+			left := 2 * lanes[it.Edge.Src.SequenceDiagramActor()]
+			right := 2 * lanes[it.Edge.Dst.SequenceDiagramActor()]
+			self = left == right
+			if self {
+				right++ // A self-call projects to the right of its participant.
+			}
+			current = interval{min(left, right), max(left, right)}
+		} else if it.Object.IsSequenceDiagramCheckpoint() {
+			current = interval{-1, 2*len(lanes) + 1}
+		} else {
+			lane := 2 * lanes[it.Object.SequenceDiagramActor()]
+			current = interval{lane, lane}
+		}
+		for _, other := range row {
+			left, right := max(current.left, other.left), min(current.right, other.right)
+			if left < right || left == right && (current.left == current.right || other.left == other.right) {
+				c.errorf(it.Key, "sequence timeline items overlap on a shared row; give them separate rows or use disjoint participants")
+				break
+			}
+		}
+		if self {
+			// The next item joins the return leg, below the other outgoing items.
+			row = row[:0]
+		}
+		row = append(row, current)
+	}
+}
+
+// Underline the reopening key when the offending declaration is inside one
+// of the frame's maps. Flattened imports can instead point at the declaration.
+func frameReopening(frame *d2graph.Object, key *d2ast.Key) *d2ast.Key {
+	for _, ref := range frame.References {
+		k := ref.MapKey
+		if k == nil || k.Value.Map == nil || k.Range.Path != key.Range.Path {
+			continue
+		}
+		if !key.Range.Start.Before(k.Range.Start) && !k.Range.End.Before(key.Range.End) {
+			return k
+		}
+	}
+	return key
+}

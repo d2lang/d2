@@ -27,7 +27,7 @@ var appendixFaces = [...]struct {
 func registerAppendixFaces() {
 	for i := range appendixFaces {
 		f := &appendixFaces[i]
-		f.original = FontEncodings.Get(SourceSansPro.Font(0, f.style))
+		f.original = fontEncodings.Get(SourceSansPro.Font(0, f.style))
 		f.encoding = sync.OnceValue(func() string {
 			return woff2DataPrefix + base64.StdEncoding.EncodeToString(f.woff2)
 		})
@@ -40,7 +40,7 @@ func registerAppendixFaces() {
 func AppendixEncoding(style FontStyle) string {
 	f := SourceSansPro.Font(0, style)
 	for _, a := range appendixFaces {
-		if a.style == style && a.original == FontEncodings.Get(f) {
+		if a.style == style && a.original == fontEncodings.Get(f) {
 			return a.encoding()
 		}
 	}

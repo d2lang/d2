@@ -64,8 +64,8 @@
                           "range": "d2/testdata/d2compiler/TestCompile/sql_paren.d2,1:9:28-1:18:37",
                           "value": [
                             {
-                              "string": "sql_table",
-                              "raw_string": "sql_table"
+                              "string": "sql-table",
+                              "raw_string": "sql-table"
                             }
                           ]
                         }
@@ -268,7 +268,7 @@
           "iconStyle": {},
           "near_key": null,
           "shape": {
-            "value": "sql_table"
+            "value": "sql-table"
           },
           "direction": {
             "value": ""
