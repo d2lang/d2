@@ -25,7 +25,7 @@ func isCaptionFill(f *Field) bool {
 func (c *compiler) setFieldPrimary(f *Field, value d2ast.Scalar) {
 	old := f.primary
 	order := c.assignmentOrder()
-	f.primary = &Scalar{parent: f, Value: value, order: order}
+	f.primary = &Scalar{parent: f, Value: value, order: order, implicit: c.currentImplicit(ParentMap(f))}
 	if _, null := value.(*d2ast.Null); null && IsVar(ParentMap(f)) {
 		// Ordinary nulls delete their field during compilation. A null inside
 		// vars remains a value so it can shadow a variable from an outer scope.

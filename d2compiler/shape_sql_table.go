@@ -9,9 +9,11 @@ import (
 	"github.com/d2lang/d2/d2target"
 )
 
-func (c *compiler) compileSQLTableShapeOptions(obj *d2graph.Object, fields []*d2ir.Field) {
+func (c *compiler) compileSQLTableShapeOptions(obj *d2graph.Object, entries []shapeOptionEntry) {
 	var key *d2ir.Field
-	for _, shape := range fields {
+	var keyImplicit bool
+	for _, entry := range entries {
+		shape := entry.field
 		options := shape.Map()
 		if len(options.Edges) > 0 {
 			c.errorf(options.Edges[0].LastRef().AST(), "sql-table shape options cannot contain connections")
@@ -23,6 +25,9 @@ func (c *compiler) compileSQLTableShapeOptions(obj *d2graph.Object, fields []*d2
 			}
 			if option.Name.IsUnquoted() && strings.EqualFold(option.Name.ScalarString(), "primary-key") {
 				key = option
+				keyImplicit = isImplicitShapeOption(entry, option)
+			} else if isImplicitShapeOption(entry, option) {
+				continue
 			} else {
 				c.errorf(fieldErrorNode(option), "unknown sql-table shape option %q", option.Name.ScalarString())
 			}
@@ -48,6 +53,9 @@ func (c *compiler) compileSQLTableShapeOptions(obj *d2graph.Object, fields []*d2
 			return
 		}
 		if column.HasConstraint(d2target.SQLConstraintPrimaryKey) {
+			if keyImplicit {
+				return
+			}
 			c.errorf(fieldErrorNode(key), "shape.primary-key cannot be used with a primary-key constraint on column %q", column.Name.Label)
 			return
 		}
