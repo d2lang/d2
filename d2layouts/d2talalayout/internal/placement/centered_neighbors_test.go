@@ -1,6 +1,7 @@
 package placement
 
 import (
+	"math"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -50,5 +51,51 @@ func TestEquidistanceDoesNotReportAlreadyCenteredNodeAsMoved(t *testing.T) {
 	moved, err := Equidistance(t.Context(), g)
 	if err != nil || moved {
 		t.Fatalf("already centered: moved=%t, err=%v", moved, err)
+	}
+}
+
+func TestAlignAndBalanceSymmetryPreserveOppositeSideOpenFan(t *testing.T) {
+	for _, transpose := range []bool{false, true} {
+		g := layoutgraph.NewGraph()
+		add := func(id int64, x, y, w, h float64) *layoutgraph.Node {
+			if transpose {
+				x, y = y, x
+				w, h = h, w
+			}
+			n := g.AddNode(layoutgraph.NewNode(id, w, h))
+			n.TopLeft = geo.NewPoint(x, y)
+			return n
+		}
+		a := add(1, 50, 0, 54, 66)
+		hub := add(2, 0, 140, 154, 66)
+		c := add(3, 0, 280, 54, 66)
+		e := add(4, 154, 280, 54, 66)
+		f := add(5, 154, 420, 54, 66)
+		g.Connect(a, hub)
+		g.Connect(hub, c)
+		g.Connect(hub, e)
+		g.Connect(e, f)
+
+		if err := Align(t.Context(), g); err != nil {
+			t.Fatal(err)
+		}
+		if err := BalanceSymmetry(t.Context(), g); err != nil {
+			t.Fatal(err)
+		}
+
+		coord := func(n *layoutgraph.Node) float64 {
+			if transpose {
+				return n.Center().Y
+			}
+			return n.Center().X
+		}
+		fanMid := (coord(c) + coord(e)) / 2
+		if math.Abs(coord(hub)-fanMid) > 1 || math.Abs(coord(a)-coord(hub)) > 1 {
+			t.Fatalf("transpose %t: expected a, hub, and {c,e} to share centerline; got a=%.1f hub=%.1f fanMid=%.1f (c=%.1f e=%.1f)",
+				transpose, coord(a), coord(hub), fanMid, coord(c), coord(e))
+		}
+		if math.Abs(coord(e)-coord(f)) > 1 {
+			t.Fatalf("transpose %t: expected f to stay aligned with e; got e=%.1f f=%.1f", transpose, coord(e), coord(f))
+		}
 	}
 }

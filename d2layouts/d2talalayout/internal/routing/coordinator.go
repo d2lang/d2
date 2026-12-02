@@ -1963,9 +1963,186 @@ func crosshatchWithWorkLimit(ctx context.Context, g *layoutgraph.Graph, workLimi
 					}
 				}
 			}
+			if err := crosshatchFacingBipartiteSidesGuarded(g, cluster, externalEdges, guard); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
+}
+
+// crosshatchFacingBipartiteSidesGuarded converts complete bipartite edge fans
+// between a multi-node cluster and >=2 external targets positioned strictly on
+// one facing side of the cluster (above/below a Row cluster, left/right of a
+// Column cluster). Without this, orthogonal routing can send one crossing edge
+// out the back of a cluster node to detour around the diagram to avoid a
+// topologically unavoidable K_{m,n} crossing, preventing port-based grouping
+// from recognizing the crosshatch.
+func crosshatchFacingBipartiteSidesGuarded(
+	g *layoutgraph.Graph,
+	cluster *layoutgraph.Cluster,
+	externalEdges []*layoutgraph.Edge,
+	guard *routeWorkGuard,
+) error {
+	if cluster == nil || len(cluster.Nodes) < 2 || len(externalEdges) < 4 {
+		return nil
+	}
+	var horizontal bool
+	switch cluster.Arrangement {
+	case layoutgraph.Row:
+		horizontal = true
+	case layoutgraph.Column:
+		horizontal = false
+	default:
+		return nil
+	}
+
+	clusterSet := make(map[*layoutgraph.Node]struct{}, len(cluster.Nodes))
+	minFlow := math.Inf(1)
+	maxFlow := math.Inf(-1)
+	for _, node := range cluster.Nodes {
+		if err := guard.step(); err != nil {
+			return err
+		}
+		if node == nil || node.TopLeft == nil {
+			return nil
+		}
+		clusterSet[node] = struct{}{}
+		if horizontal {
+			minFlow = math.Min(minFlow, node.TopLeft.Y)
+			maxFlow = math.Max(maxFlow, node.TopLeft.Y+node.Height)
+		} else {
+			minFlow = math.Min(minFlow, node.TopLeft.X)
+			maxFlow = math.Max(maxFlow, node.TopLeft.X+node.Width)
+		}
+	}
+
+	pairCounts := make(map[unorderedNodePair]int, len(externalEdges))
+	entries := make([]clusterPortEdge, 0, len(externalEdges))
+	for _, edge := range externalEdges {
+		if err := guard.step(); err != nil {
+			return err
+		}
+		if edge == nil || edge.From == nil || edge.To == nil || edge.HasTableColumn() || edge.Label != nil {
+			continue
+		}
+		var clusterNode, externalNode *layoutgraph.Node
+		if _, ok := clusterSet[edge.From]; ok {
+			clusterNode, externalNode = edge.From, edge.To
+		} else if _, ok := clusterSet[edge.To]; ok {
+			clusterNode, externalNode = edge.To, edge.From
+		} else {
+			continue
+		}
+		if externalNode.TopLeft == nil {
+			continue
+		}
+		if _, bothInCluster := clusterSet[externalNode]; bothInCluster {
+			continue
+		}
+		pairCounts[makeUnorderedNodePair(clusterNode, externalNode)]++
+		entries = append(entries, clusterPortEdge{
+			edge:         edge,
+			clusterNode:  clusterNode,
+			externalNode: externalNode,
+		})
+	}
+
+	var sideNeg, sidePos []clusterPortEdge
+	for _, entry := range entries {
+		if err := guard.step(); err != nil {
+			return err
+		}
+		if pairCounts[makeUnorderedNodePair(entry.clusterNode, entry.externalNode)] > 1 {
+			continue
+		}
+		ext := entry.externalNode
+		if horizontal {
+			if ext.TopLeft.Y+ext.Height < minFlow {
+				sideNeg = append(sideNeg, entry)
+			} else if ext.TopLeft.Y > maxFlow {
+				sidePos = append(sidePos, entry)
+			}
+		} else {
+			if ext.TopLeft.X+ext.Width < minFlow {
+				sideNeg = append(sideNeg, entry)
+			} else if ext.TopLeft.X > maxFlow {
+				sidePos = append(sidePos, entry)
+			}
+		}
+	}
+
+	applySide := func(sideEntries []clusterPortEdge) error {
+		if len(sideEntries) < 4 {
+			return nil
+		}
+		targets := make(map[*layoutgraph.Node]struct{})
+		perCluster := make(map[*layoutgraph.Node]int, len(cluster.Nodes))
+		for _, entry := range sideEntries {
+			if err := guard.step(); err != nil {
+				return err
+			}
+			targets[entry.externalNode] = struct{}{}
+			perCluster[entry.clusterNode]++
+		}
+		if len(targets) < 2 || len(perCluster) != len(cluster.Nodes) {
+			return nil
+		}
+		for _, node := range cluster.Nodes {
+			if perCluster[node] != len(targets) {
+				return nil
+			}
+		}
+		// Require every edge in the facing K_{m,n} fan to have a clear straight
+		// line of sight so an obstructed corridor never converts only part of the fan.
+		type straightPlan struct {
+			edge       *layoutgraph.Edge
+			fromBorder *geo.Point
+			toBorder   *geo.Point
+		}
+		plans := make([]straightPlan, 0, len(sideEntries))
+		for _, entry := range sideEntries {
+			if err := guard.step(); err != nil {
+				return err
+			}
+			fromCenter := &geo.Point{
+				X: entry.edge.From.TopLeft.X + entry.edge.From.Width/2,
+				Y: entry.edge.From.TopLeft.Y + entry.edge.From.Height/2,
+			}
+			toCenter := &geo.Point{
+				X: entry.edge.To.TopLeft.X + entry.edge.To.Width/2,
+				Y: entry.edge.To.TopLeft.Y + entry.edge.To.Height/2,
+			}
+			fromBorder := findLineBorderIntersection(fromCenter, toCenter, entry.edge.From)
+			toBorder := findLineBorderIntersection(toCenter, fromCenter, entry.edge.To)
+			if fromBorder == nil || toBorder == nil {
+				return nil
+			}
+			intersects, err := straightLineIntersectsNonAncestorNodesGuarded(g, entry.edge, fromBorder, toBorder, guard)
+			if err != nil {
+				return err
+			}
+			if intersects {
+				return nil
+			}
+			plans = append(plans, straightPlan{edge: entry.edge, fromBorder: fromBorder, toBorder: toBorder})
+		}
+		for _, plan := range plans {
+			if err := guard.finish(); err != nil {
+				return err
+			}
+			plan.edge.Points = []*geo.Point{plan.fromBorder, plan.toBorder}
+			if err := guard.finish(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	if err := applySide(sideNeg); err != nil {
+		return err
+	}
+	return applySide(sidePos)
 }
 
 type clusterPortEdge struct {

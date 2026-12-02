@@ -624,8 +624,11 @@ func considerDirectedScopes(ctx context.Context, source *d2graph.Graph, input se
 			}
 		}
 		// - Require crossing increases >= 4 to be earned by proportionate
-		//   directional gains, and reject planar-to-tangle blowups.
-		if worstExtraCross >= 4 && (dirGain < 2.5*worstExtraCross || worstExtraCross > 40) {
+		//   directional gains (or eliminated hard text/terminal readability
+		//   defects), and reject planar-to-tangle blowups.
+		readabilityGain := 4*float64(max(0, beforeInsp.TextOcclusions-afterInsp.TextOcclusions)) +
+			2*float64(max(0, beforeInsp.HiddenTerminals-afterInsp.HiddenTerminals))
+		if worstExtraCross >= 4 && (dirGain+readabilityGain < 2.5*worstExtraCross || worstExtraCross > 40) {
 			return incumbent, nil
 		}
 		if beforeInsp.Crossings == 0 && beforeDiags == 0 &&

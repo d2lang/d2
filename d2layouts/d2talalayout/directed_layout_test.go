@@ -1246,7 +1246,8 @@ func TestDirectedScopePreservesClusterCrosshatch(t *testing.T) {
 		t.Fatalf("compile failed: %v", err)
 	}
 	shapes := shapeMap(d)
-	crosshatched := 0
+	straightK22 := 0
+	diagonalK22 := 0
 	for _, c := range d.Connections {
 		_, sy := shapeCenter(shapes[c.Src])
 		_, dy := shapeCenter(shapes[c.Dst])
@@ -1254,13 +1255,29 @@ func TestDirectedScopePreservesClusterCrosshatch(t *testing.T) {
 			t.Fatalf("%s -> %s not forward downward (sy=%.0f dy=%.0f)", c.Src, c.Dst, sy, dy)
 		}
 		if (c.Src == "b" || c.Src == "d") && (c.Dst == "c" || c.Dst == "e") {
-			if len(c.Route) == 2 && math.Abs(c.Route[1].X-c.Route[0].X) > 1 && math.Abs(c.Route[1].Y-c.Route[0].Y) > 1 {
-				crosshatched++
+			if len(c.Route) == 2 {
+				straightK22++
+				if math.Abs(c.Route[1].X-c.Route[0].X) > 1 && math.Abs(c.Route[1].Y-c.Route[0].Y) > 1 {
+					diagonalK22++
+				}
 			}
 		}
 	}
-	if crosshatched != 4 {
-		t.Fatalf("expected all 4 K2,2 cluster edges to remain crosshatched diagonals, got %d", crosshatched)
+	if straightK22 != 4 || diagonalK22 < 2 {
+		t.Fatalf("expected all 4 K2,2 cluster edges to be straight crosshatch routes (with >=2 crossing diagonals), got straight=%d diagonal=%d", straightK22, diagonalK22)
+	}
+	ax, _ := shapeCenter(shapes["a"])
+	bx, _ := shapeCenter(shapes["b"])
+	dx, _ := shapeCenter(shapes["d"])
+	cx, _ := shapeCenter(shapes["c"])
+	ex, _ := shapeCenter(shapes["e"])
+	clusterCenter := (bx + dx) / 2
+	childCenter := (cx + ex) / 2
+	if math.Abs(ax-clusterCenter) > 1 || math.Abs(clusterCenter-childCenter) > 1 {
+		t.Fatalf("expected {a}, {b,d}, and {c,e} to share a centerline (a=%.1f bd=%.1f ce=%.1f)", ax, clusterCenter, childCenter)
+	}
+	if math.Abs(bx-cx) > 1 || math.Abs(dx-ex) > 1 {
+		t.Fatalf("expected {b,d} and {c,e} columns to align (b=%.1f c=%.1f d=%.1f e=%.1f)", bx, cx, dx, ex)
 	}
 }
 
@@ -1293,5 +1310,99 @@ func TestDirectedBipartiteK55LabeledStaysForward(t *testing.T) {
 		if dst.Pos.Y < src.Pos.Y+src.Height {
 			t.Fatalf("%s -> %s not separated downward (src bottom=%d, dst top=%d)", c.Src, c.Dst, src.Pos.Y+src.Height, dst.Pos.Y)
 		}
+	}
+}
+
+func TestDirectedClusterFanSymmetryAndCleanCrosshatch(t *testing.T) {
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name      string
+		script    string
+		rowA      []string
+		rowB      []string
+		expectedK int
+	}{
+		{
+			name:      "k32_cluster_centered",
+			script:    "direction: down\na -> b -> c\na -> d -> c\na -> g -> c\nb -> e -> f\nd -> e\ng -> e\n",
+			rowA:      []string{"b", "d", "g"},
+			rowB:      []string{"c", "e"},
+			expectedK: 6,
+		},
+		{
+			name:      "k23_cluster_centered",
+			script:    "direction: down\na -> b\na -> d\nb -> c\nb -> e\nb -> g\nd -> c\nd -> e\nd -> g\ne -> f\n",
+			rowA:      []string{"b", "d"},
+			rowB:      []string{"c", "e", "g"},
+			expectedK: 6,
+		},
+		{
+			name:      "inverted_k22_aligned",
+			script:    "direction: down\nf -> e -> b\nc -> b\ne -> d\nc -> d\nb -> a\nd -> a\n",
+			rowA:      []string{"c", "e"},
+			rowB:      []string{"b", "d"},
+			expectedK: 4,
+		},
+		{
+			name: "k44_zero_bends",
+			script: "direction: down\n" +
+				"a0 -> b0; a0 -> b1; a0 -> b2; a0 -> b3\n" +
+				"a1 -> b0; a1 -> b1; a1 -> b2; a1 -> b3\n" +
+				"a2 -> b0; a2 -> b1; a2 -> b2; a2 -> b3\n" +
+				"a3 -> b0; a3 -> b1; a3 -> b2; a3 -> b3\n",
+			rowA:      []string{"a0", "a1", "a2", "a3"},
+			rowB:      []string{"b0", "b1", "b2", "b3"},
+			expectedK: 16,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d, _, err := d2lib.Compile(testLogCtx(t), tc.script, &d2lib.CompileOptions{
+				Ruler:          ruler,
+				LayoutResolver: func(string) (d2graph.LayoutGraph, error) { return d2talalayout.DefaultLayout, nil },
+				RouterResolver: func(string) (d2graph.RouteEdges, error) { return d2talalayout.RouteEdges, nil },
+			})
+			if err != nil {
+				t.Fatalf("compile failed: %v", err)
+			}
+			shapes := shapeMap(d)
+			rowCenter := func(ids []string) float64 {
+				minX, maxX := math.Inf(1), math.Inf(-1)
+				for _, id := range ids {
+					s := shapes[id]
+					minX = math.Min(minX, float64(s.Pos.X))
+					maxX = math.Max(maxX, float64(s.Pos.X+s.Width))
+				}
+				return (minX + maxX) / 2
+			}
+			cA, cB := rowCenter(tc.rowA), rowCenter(tc.rowB)
+			if math.Abs(cA-cB) > 1.5 {
+				t.Fatalf("expected rows %v and %v to share centerline, got %.1f vs %.1f", tc.rowA, tc.rowB, cA, cB)
+			}
+			setA := make(map[string]bool, len(tc.rowA))
+			for _, id := range tc.rowA {
+				setA[id] = true
+			}
+			setB := make(map[string]bool, len(tc.rowB))
+			for _, id := range tc.rowB {
+				setB[id] = true
+			}
+			straight := 0
+			for _, c := range d.Connections {
+				if setA[c.Src] && setB[c.Dst] {
+					if len(c.Route) != 2 {
+						t.Fatalf("expected straight crosshatch route for %s -> %s, got %d points", c.Src, c.Dst, len(c.Route))
+					}
+					straight++
+				}
+			}
+			if straight != tc.expectedK {
+				t.Fatalf("expected %d straight crosshatch edges, got %d", tc.expectedK, straight)
+			}
+		})
 	}
 }
