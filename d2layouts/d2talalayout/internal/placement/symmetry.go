@@ -229,6 +229,15 @@ func balanceOppositeSideSymmetry(
 		if !isHorizontal && side[0].Orientation(side[1]).IsHorizontal() {
 			return nil
 		}
+		// Connected peers (e.g., a K3 triangle or retry loop) are not an open
+		// sibling fan; shifting the pair breaks straight orthogonal legs.
+		for i := 0; i < len(side); i++ {
+			for j := i + 1; j < len(side); j++ {
+				if nodesShareEdge(side[i], side[j]) {
+					return nil
+				}
+			}
+		}
 	}
 
 	negSet := make(map[*layoutgraph.Node]struct{}, len(sideNeg))

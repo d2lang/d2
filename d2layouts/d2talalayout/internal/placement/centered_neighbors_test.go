@@ -99,3 +99,40 @@ func TestAlignAndBalanceSymmetryPreserveOppositeSideOpenFan(t *testing.T) {
 		}
 	}
 }
+
+func TestBalanceSymmetrySkipsConnectedTriangleLoop(t *testing.T) {
+	for _, transpose := range []bool{false, true} {
+		g := layoutgraph.NewGraph()
+		add := func(id int64, x, y, w, h float64) *layoutgraph.Node {
+			if transpose {
+				x, y = y, x
+				w, h = h, w
+			}
+			n := g.AddNode(layoutgraph.NewNode(id, w, h))
+			n.TopLeft = geo.NewPoint(x, y)
+			return n
+		}
+		// Retry loop: err500 above retry, connected pair exec -> ok -> audit below retry.
+		err500 := add(1, 0, 0, 140, 66)
+		retry := add(2, 0, 140, 140, 66)
+		exec := add(3, 0, 280, 140, 66)
+		ok := add(4, 220, 280, 140, 66)
+		audit := add(5, 440, 280, 140, 66)
+		g.Connect(retry, err500)
+		g.Connect(retry, exec)
+		g.Connect(exec, ok)
+		g.Connect(ok, retry)
+		g.Connect(ok, audit)
+
+		origExec := *exec.TopLeft
+		origOk := *ok.TopLeft
+		origRetry := *retry.TopLeft
+		if err := BalanceSymmetry(t.Context(), g); err != nil {
+			t.Fatal(err)
+		}
+		if *exec.TopLeft != origExec || *ok.TopLeft != origOk || *retry.TopLeft != origRetry {
+			t.Fatalf("transpose %t: connected triangle loop shifted: retry=%v (want %v) exec=%v (want %v) ok=%v (want %v)",
+				transpose, *retry.TopLeft, origRetry, *exec.TopLeft, origExec, *ok.TopLeft, origOk)
+		}
+	}
+}

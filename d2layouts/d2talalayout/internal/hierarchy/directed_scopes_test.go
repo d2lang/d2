@@ -887,3 +887,39 @@ func TestPlaceDirectedScopesUsesProxyOffsetsForPrescaledHubToContainers(t *testi
 		t.Fatalf("expected nil bounds for block with nil original, got %v..%v", tl, br)
 	}
 }
+
+func TestPlaceDirectedScopesRootAnchorsAtOrigin(t *testing.T) {
+	build := func(offsetX, offsetY float64) *layoutgraph.Graph {
+		g := layoutgraph.NewGraph()
+		g.Directions[nil] = geo.Bottom
+		a := layoutgraph.NewNode(1, 100, 60)
+		b := layoutgraph.NewNode(2, 100, 60)
+		c := layoutgraph.NewNode(3, 100, 60)
+		a.TopLeft = geo.NewPoint(offsetX, offsetY)
+		b.TopLeft = geo.NewPoint(offsetX+140, offsetY)
+		c.TopLeft = geo.NewPoint(offsetX+70, offsetY+120)
+		for _, n := range []*layoutgraph.Node{a, b, c} {
+			g.AddNewNodeToContainer(nil, n)
+		}
+		g.Connect(a, c).TargetArrowhead = layoutgraph.TriangleArrowhead
+		g.Connect(b, c).TargetArrowhead = layoutgraph.TriangleArrowhead
+		return g
+	}
+
+	g0 := build(0, 0)
+	gShifted := build(70, 35)
+	for _, g := range []*layoutgraph.Graph{g0, gShifted} {
+		changed, err := PlaceDirectedScopes(t.Context(), g, nil, nil, DirectedScopeOptions{})
+		if err != nil {
+			t.Fatalf("PlaceDirectedScopes error: %v", err)
+		}
+		if !changed {
+			t.Fatal("expected PlaceDirectedScopes to place root directed scope")
+		}
+	}
+	tl0, _ := layoutgraph.Nodes(g0.Nodes).BoundingBox()
+	tlS, _ := layoutgraph.Nodes(gShifted.Nodes).BoundingBox()
+	if tl0 == nil || tlS == nil || *tl0 != *tlS || tlS.X != 0 || tlS.Y != 0 {
+		t.Fatalf("root directed scope leaked incumbent offset: origin=%v shifted=%v (want both (0,0))", tl0, tlS)
+	}
+}

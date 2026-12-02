@@ -933,11 +933,6 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 		padding := g.ContainerPadding(parent, false)
 		parent.FitToBoundingBox(tl, br, padding)
 		start = parent.InsidePlacement(br.X-tl.X, br.Y-tl.Y, padding)
-	} else {
-		origTL, _ := layoutgraph.Nodes(children).BoundingBox()
-		if origTL != nil {
-			start = *origTL
-		}
 	}
 
 	for _, block := range blocks {
