@@ -1227,3 +1227,71 @@ func TestDirectedMixedDepthFanZeroCrossingsAllOrientations(t *testing.T) {
 		}
 	})
 }
+
+// TestDirectedScopePreservesClusterCrosshatch verifies that an already-forward
+// cluster crosshatch layout is preserved by considerDirectedScopes instead of
+// being treated as diagonal fallbacks and replaced with a wider orthogonal layout.
+func TestDirectedScopePreservesClusterCrosshatch(t *testing.T) {
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := "direction: down\na -> b -> c\na -> d -> c\nb -> e -> f\nd -> e\n"
+	d, _, err := d2lib.Compile(testLogCtx(t), source, &d2lib.CompileOptions{
+		Ruler:          ruler,
+		LayoutResolver: func(string) (d2graph.LayoutGraph, error) { return d2talalayout.DefaultLayout, nil },
+		RouterResolver: func(string) (d2graph.RouteEdges, error) { return d2talalayout.RouteEdges, nil },
+	})
+	if err != nil {
+		t.Fatalf("compile failed: %v", err)
+	}
+	shapes := shapeMap(d)
+	crosshatched := 0
+	for _, c := range d.Connections {
+		_, sy := shapeCenter(shapes[c.Src])
+		_, dy := shapeCenter(shapes[c.Dst])
+		if dy <= sy {
+			t.Fatalf("%s -> %s not forward downward (sy=%.0f dy=%.0f)", c.Src, c.Dst, sy, dy)
+		}
+		if (c.Src == "b" || c.Src == "d") && (c.Dst == "c" || c.Dst == "e") {
+			if len(c.Route) == 2 && math.Abs(c.Route[1].X-c.Route[0].X) > 1 && math.Abs(c.Route[1].Y-c.Route[0].Y) > 1 {
+				crosshatched++
+			}
+		}
+	}
+	if crosshatched != 4 {
+		t.Fatalf("expected all 4 K2,2 cluster edges to remain crosshatched diagonals, got %d", crosshatched)
+	}
+}
+
+// TestDirectedBipartiteK55LabeledStaysForward verifies that sideways/backward
+// cluster crosshatches do not prevent considerDirectedScopes from re-layering
+// a directed bipartite graph into a 100%-forward downward layout.
+func TestDirectedBipartiteK55LabeledStaysForward(t *testing.T) {
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	b.WriteString("direction: down\n")
+	for i := 0; i < 5; i++ {
+		for j := 0; j < 5; j++ {
+			fmt.Fprintf(&b, "a%d -> b%d: r%d_%d\n", i, j, i, j)
+		}
+	}
+	d, _, err := d2lib.Compile(testLogCtx(t), b.String(), &d2lib.CompileOptions{
+		Ruler:          ruler,
+		LayoutResolver: func(string) (d2graph.LayoutGraph, error) { return d2talalayout.DefaultLayout, nil },
+		RouterResolver: func(string) (d2graph.RouteEdges, error) { return d2talalayout.RouteEdges, nil },
+	})
+	if err != nil {
+		t.Fatalf("compile failed: %v", err)
+	}
+	shapes := shapeMap(d)
+	for _, c := range d.Connections {
+		src, dst := shapes[c.Src], shapes[c.Dst]
+		if dst.Pos.Y < src.Pos.Y+src.Height {
+			t.Fatalf("%s -> %s not separated downward (src bottom=%d, dst top=%d)", c.Src, c.Dst, src.Pos.Y+src.Height, dst.Pos.Y)
+		}
+	}
+}

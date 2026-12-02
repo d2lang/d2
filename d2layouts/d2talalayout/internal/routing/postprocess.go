@@ -116,8 +116,11 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 		return nil
 	}
 
-	eq := func(a, b float64) bool {
-		return math.Abs(a-b) <= 1
+	// sameBalanceCoord checks whether two parallel segments already occupy the
+	// same coordinate rather than sitting 1px apart (e.g., from adjacent
+	// odd/even node widths).
+	sameBalanceCoord := func(a, b float64) bool {
+		return math.Abs(a-b) <= 1e-6
 	}
 
 	for _, isHorizontal := range []bool{true, false} {
@@ -173,13 +176,13 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 					continue
 				}
 				if isHorizontal {
-					if eq(s.Start.X, ses.Start.X) {
+					if sameBalanceCoord(s.Start.X, ses.Start.X) {
 						specialEdgeSegments = append(specialEdgeSegments, &s.Segment)
 						lockedEdgeSegments[*s] = true
 						break
 					}
 				} else {
-					if eq(s.Start.Y, ses.Start.Y) {
+					if sameBalanceCoord(s.Start.Y, ses.Start.Y) {
 						specialEdgeSegments = append(specialEdgeSegments, &s.Segment)
 						lockedEdgeSegments[*s] = true
 						break
@@ -316,9 +319,9 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 						// └───────────┘                 └───────┘ | └───────────┘                 └───────┘ | └───────────┘                 └───────┘
 						var shouldBalanceTogether bool
 						if isHorizontal {
-							shouldBalanceTogether = cluster.Arrangement == layoutgraph.Column && eq(s.Start.X, otherS.Start.X)
+							shouldBalanceTogether = cluster.Arrangement == layoutgraph.Column && sameBalanceCoord(s.Start.X, otherS.Start.X)
 						} else {
-							shouldBalanceTogether = cluster.Arrangement == layoutgraph.Row && eq(s.Start.Y, otherS.Start.Y)
+							shouldBalanceTogether = cluster.Arrangement == layoutgraph.Row && sameBalanceCoord(s.Start.Y, otherS.Start.Y)
 						}
 						if shouldBalanceTogether {
 							balanceBatch = append(balanceBatch, otherS)
@@ -331,9 +334,9 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 					}
 					var shared bool
 					if isHorizontal {
-						shared = eq(s.Start.X, otherS.Start.X)
+						shared = sameBalanceCoord(s.Start.X, otherS.Start.X)
 					} else {
-						shared = eq(s.Start.Y, otherS.Start.Y)
+						shared = sameBalanceCoord(s.Start.Y, otherS.Start.Y)
 					}
 					if shared {
 						balanceBatch = append(balanceBatch, otherS)
@@ -361,21 +364,36 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 				}, guard); err != nil {
 					return err
 				}
-				// Among the overlapping segments, some may be on shared routes. They're shared intentionally, so we want to keep them shared.
-				distincts := map[float64]struct{}{}
-				for _, s := range balanceBatch {
+				// Among the overlapping segments, group only those that already occupy
+				// the exact same coordinate so distinct routes separated by 1px (e.g.,
+				// from adjacent odd/even node widths) are never merged onto one track.
+				coordOf := func(seg *layoutgraph.EdgeSegment) float64 {
+					if isHorizontal {
+						return seg.Start.X
+					}
+					return seg.Start.Y
+				}
+				slotGroups := make([][]int, 0, len(balanceBatch))
+				for runStart := 0; runStart < len(balanceBatch); {
 					if err := guard.step(); err != nil {
 						return err
 					}
-					if isHorizontal {
-						distincts[math.Round(s.Start.X)] = struct{}{}
-					} else {
-						distincts[math.Round(s.Start.Y)] = struct{}{}
+					runCoord := coordOf(balanceBatch[runStart])
+					group := []int{runStart}
+					runEnd := runStart + 1
+					for runEnd < len(balanceBatch) && sameBalanceCoord(runCoord, coordOf(balanceBatch[runEnd])) {
+						if err := guard.step(); err != nil {
+							return err
+						}
+						group = append(group, runEnd)
+						runEnd++
 					}
+					slotGroups = append(slotGroups, group)
+					runStart = runEnd
 				}
 
 				// Now we take the overlapping segments with the same range of movement, and rebalance them
-				distributionVals, err := evenlyDistributeGuarded(minRange.start, minRange.end, len(distincts), guard)
+				distributionVals, err := evenlyDistributeGuarded(minRange.start, minRange.end, len(slotGroups), guard)
 				if err != nil {
 					return err
 				}
@@ -384,44 +402,19 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 					if err := guard.step(); err != nil {
 						return err
 					}
-					proposed[i] = segment.Start.Y
-					if isHorizontal {
-						proposed[i] = segment.Start.X
-					}
+					proposed[i] = coordOf(segment)
 				}
-
-				for valIndex, segmentIndex := 0, 0; valIndex < len(distributionVals); valIndex++ {
+				for valIndex := 0; valIndex < len(distributionVals) && valIndex < len(slotGroups); valIndex++ {
 					if err := guard.step(); err != nil {
 						return err
 					}
-					sharedCount := 0
-					for segmentIndex+sharedCount < len(balanceBatch) {
-						if err := guard.step(); err != nil {
-							return err
-						}
-						if isHorizontal {
-							if eq(balanceBatch[segmentIndex].Start.X, balanceBatch[segmentIndex+sharedCount].Start.X) {
-								sharedCount++
-							} else {
-								break
-							}
-						} else {
-							if eq(balanceBatch[segmentIndex].Start.Y, balanceBatch[segmentIndex+sharedCount].Start.Y) {
-								sharedCount++
-							} else {
-								break
-							}
-						}
-					}
-
 					val := distributionVals[valIndex]
-					for i := segmentIndex; i < segmentIndex+sharedCount; i++ {
+					for _, segIndex := range slotGroups[valIndex] {
 						if err := guard.step(); err != nil {
 							return err
 						}
-						proposed[i] = val
+						proposed[segIndex] = val
 					}
-					segmentIndex += sharedCount
 				}
 				order, err := checkBalanceOrder(balanceBatch, balanceBatchSet, allEdgeSegments, proposed, isHorizontal, guard)
 				if err != nil {
