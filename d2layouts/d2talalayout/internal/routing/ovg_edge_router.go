@@ -553,6 +553,9 @@ func (router *ovgEdgeRouter) usedPorts(
 			if err := router.work.step(); err != nil {
 				return nil, nil, nil, nil, nil, nil, err
 			}
+			if route.GEdge.IsInvisible {
+				continue
+			}
 			if (route.GEdge.From != gSource) && (route.GEdge.To != gSource) && (route.GEdge.From != gTarget) && (route.GEdge.To != gTarget) {
 				continue
 			}
@@ -767,8 +770,6 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 		preferFromFacingPorts = true
 		preferToFacingPorts = true
 		nonFacingPortsCost = router.turnCost * 2
-		allowSrcPortSharing = true
-		allowDstPortSharing = true
 		for _, port := range gSource.PortsByOrientation(fromOrientation.GetOpposite()) {
 			if err := router.work.step(); err != nil {
 				return nil, 0, err
