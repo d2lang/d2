@@ -579,6 +579,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 
 		isDiagonal := false
 		isSemiDiagonal := false
+		diamondExtraCost := 0.0
 		if includeSizes {
 			edgeDir = getEdgeDirection()
 			if edgeDir == geo.NONE {
@@ -634,6 +635,15 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 				nodeVal = nodeCenter
 				adjacentNodeVal = adjacentNodeCenter
 			}
+			if nodeReplacement.Cluster == nil && adjacentNodeReplacement.Cluster == nil &&
+				nodeReplacement.Container == adjacentNodeReplacement.Container && !e.HasTableColumn() {
+				if dnVal, daVal, dExtra, ok := diamondCardinalEdgeAdjustment(edgeDir, nodeReplacement, adjacentNodeReplacement, graphTurnCost); ok {
+					nodeVal = dnVal
+					adjacentNodeVal = daVal
+					diamondExtraCost = dExtra
+					isSemiDiagonal = false
+				}
+			}
 			if nodeReplacement.Cluster != nil || adjacentNodeReplacement.Cluster != nil {
 				isSemiDiagonal = false
 				isDiagonal = false
@@ -684,7 +694,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 					distance += graphTurnCost()
 				}
 			} else {
-				distance = placementDistance(nodeReplacement, adjacentNodeReplacement, includeSizes)
+				distance = placementDistance(nodeReplacement, adjacentNodeReplacement, includeSizes) + diamondExtraCost
 			}
 		}
 
@@ -1590,6 +1600,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 	}
 	if includeSizes {
 		totalDistance += flowContinuityCost(node, s)
+		totalDistance += diamondCornerCongestionCost(node, s)
 	}
 	return totalDistance, nil
 }

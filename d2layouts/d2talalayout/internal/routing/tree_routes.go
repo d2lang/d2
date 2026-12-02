@@ -136,6 +136,9 @@ func alignedPortNodeForBuild(tree *layoutgraph.Tree, parentPort, childPort *OVGN
 	}
 	parent := tree.SentinelNode()
 	child := tree.Node
+	if child.IsDiamond() {
+		return childPort, nil
+	}
 
 	endOfNodeBuffer := 5.
 

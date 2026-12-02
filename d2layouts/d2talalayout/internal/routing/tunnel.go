@@ -260,9 +260,33 @@ func tunnelRangesBetweenChecked(g *layoutgraph.Graph,
 	return ranges, visibleHorizontally, nil
 }
 
+func isDiamondNode(n *layoutgraph.Node) bool {
+	return n.IsDiamond()
+}
+
+// diamondCornerAxisCoord returns the exact OVG port coordinate of a diamond's
+// corner along the tunnel axis (Y for horizontal tunnels, X for vertical
+// tunnels), matching addPorts rounding.
+func diamondCornerAxisCoord(n *layoutgraph.Node, visibleHorizontally bool) float64 {
+	if visibleHorizontally {
+		return n.TopLeft.Y + math.Round(n.Height*0.5)
+	}
+	return n.TopLeft.X + math.Round(n.Width*0.5)
+}
+
 func buildTunnelsBetween(g *layoutgraph.Graph, nodeA, nodeB *layoutgraph.Node, guard *ovgBuildGuard) ([]*Tunnel, error) {
 	if err := guard.check(); err != nil {
 		return nil, err
+	}
+	aDiamond := isDiamondNode(nodeA)
+	bDiamond := isDiamondNode(nodeB)
+	if aDiamond && bDiamond {
+		// Two diamonds only share a straight corner-to-corner line when their
+		// corners are already collinear, which connectNodes handles directly.
+		return nil, nil
+	}
+	if (aDiamond || bDiamond) && (nodeA.IsTable() || nodeB.IsTable()) {
+		return nil, nil
 	}
 	aBelowB, err := guard.isDescendantOf(nodeA, nodeB)
 	if err != nil {
@@ -294,6 +318,62 @@ func buildTunnelsBetween(g *layoutgraph.Graph, nodeA, nodeB *layoutgraph.Node, g
 	}
 
 	tunnels := make([]*Tunnel, 0)
+	if aDiamond || bDiamond {
+		diamond := nodeA
+		if bDiamond {
+			diamond = nodeB
+		}
+		val := diamondCornerAxisCoord(diamond, visibleHorizontally)
+		const endOfNodeBuffer = 5.0
+		for _, r := range ranges {
+			if err := guard.step(); err != nil {
+				return nil, err
+			}
+			if val < r.start+endOfNodeBuffer || val > r.end-endOfNodeBuffer {
+				continue
+			}
+			var ptA, ptB *geo.Point
+			if visibleHorizontally {
+				ptA = geo.NewPoint(0, val)
+				ptB = geo.NewPoint(0, val)
+			} else {
+				ptA = geo.NewPoint(val, 0)
+				ptB = geo.NewPoint(val, 0)
+			}
+			nodeAEntry, err := guard.newDerivedNode(ptA)
+			if err != nil {
+				return nil, err
+			}
+			nodeBEntry, err := guard.newDerivedNode(ptB)
+			if err != nil {
+				return nil, err
+			}
+			if err := guard.step(); err != nil {
+				return nil, err
+			}
+			tunnel := NewTunnel(NewTunnelEntry(nodeA, nodeAEntry), NewTunnelEntry(nodeB, nodeBEntry))
+			if visibleHorizontally {
+				if nodeA.TopLeft.X > nodeB.TopLeft.X {
+					tunnel.EntryA.OVGNode.Point.X = nodeA.TopLeft.X
+					tunnel.EntryB.OVGNode.Point.X = nodeB.TopLeft.X + nodeB.Width
+				} else {
+					tunnel.EntryA.OVGNode.Point.X = nodeA.TopLeft.X + nodeA.Width
+					tunnel.EntryB.OVGNode.Point.X = nodeB.TopLeft.X
+				}
+			} else {
+				if nodeA.TopLeft.Y > nodeB.TopLeft.Y {
+					tunnel.EntryA.OVGNode.Point.Y = nodeA.TopLeft.Y
+					tunnel.EntryB.OVGNode.Point.Y = nodeB.TopLeft.Y + nodeB.Height
+				} else {
+					tunnel.EntryA.OVGNode.Point.Y = nodeA.TopLeft.Y + nodeA.Height
+					tunnel.EntryB.OVGNode.Point.Y = nodeB.TopLeft.Y
+				}
+			}
+			tunnels = append(tunnels, tunnel)
+			break
+		}
+		return tunnels, nil
+	}
 	for _, r := range ranges {
 		if err := guard.step(); err != nil {
 			return nil, err

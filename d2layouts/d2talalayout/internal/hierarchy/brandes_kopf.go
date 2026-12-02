@@ -227,8 +227,9 @@ func median(numbers []float64) float64 {
 }
 
 type alignmentNode struct {
-	compact  bool
-	extraGap float64
+	compact    bool
+	extraGap   float64
+	diamondGap float64
 	*placementNode
 
 	prevSibling     *alignmentNode
@@ -303,6 +304,7 @@ func (p Placement) createAlignmentNodes(ctx context.Context, byLevel map[int][]*
 		x = math.Inf(1)
 		shift = math.Inf(-1)
 	}
+	downDepth := newForwardDepthMemo()
 	var previous *alignmentNode
 	for _, node := range nodes {
 		if err := guard.Step(); err != nil {
@@ -311,13 +313,14 @@ func (p Placement) createAlignmentNodes(ctx context.Context, byLevel map[int][]*
 		if previous != nil && node.level != previous.level {
 			previous = nil
 		}
-		medianNeighbors, err := medianNeighborsContext(node, vertical, horizontal, placementToAlignment, guard)
+		medianNeighbors, err := medianNeighborsContext(node, vertical, horizontal, placementToAlignment, downDepth, guard)
 		if err != nil {
 			return nil, err
 		}
 		node.medianNeighbors = medianNeighbors
 		node.compact = p.CompactChannels
 		node.extraGap = p.ExtraSiblingGap
+		node.diamondGap = diamondSiblingMinGap(previous, node, downDepth)
 		node.prevSibling = previous
 		node.x = x
 		node.shift = shift
@@ -459,10 +462,144 @@ func sortAlignmentNodes(nodes []*alignmentNode, vertical, horizontal geo.Orienta
 	}
 }
 
+func isDiamondPlacementNode(pn *placementNode) bool {
+	return pn != nil && !pn.isDummy && !pn.isContainer && pn.graphNode.IsDiamond()
+}
+
+type forwardDepthMemo struct {
+	cache map[*placementNode]int
+}
+
+func newForwardDepthMemo() *forwardDepthMemo {
+	return &forwardDepthMemo{cache: make(map[*placementNode]int)}
+}
+
+// realBranchWeight returns the longest count of real (non-dummy) nodes on a
+// downward path starting at pn along the strictly-increasing level DAG.
+func (m *forwardDepthMemo) realBranchWeight(pn *placementNode) int {
+	if pn == nil {
+		return 0
+	}
+	if w, ok := m.cache[pn]; ok {
+		return w
+	}
+	bestChild := 0
+	for below := range pn.belows {
+		if below.level <= pn.level {
+			continue
+		}
+		if w := m.realBranchWeight(below); w > bestChild {
+			bestChild = w
+		}
+	}
+	w := bestChild
+	if !pn.isDummy {
+		w++
+	}
+	m.cache[pn] = w
+	return w
+}
+
+// diamondPrimaryContinuation returns the strictly deeper direct next-level
+// child of a 2-way decision diamond so the main flowchart spine aligns straight
+// through the diamond's Top/Bottom (or Left/Right) corners while shorter side
+// branches exit perpendicular corners. Equal-depth forks return nil to preserve
+// bilateral symmetry.
+func diamondPrimaryContinuation(d *placementNode, downDepth *forwardDepthMemo) *placementNode {
+	if !isDiamondPlacementNode(d) {
+		return nil
+	}
+	var c0, c1 *placementNode
+	count := 0
+	for below := range d.belows {
+		if below.level != d.level+1 || below.isDummy {
+			continue
+		}
+		count++
+		if count == 1 {
+			c0 = below
+		} else if count == 2 {
+			c1 = below
+		} else {
+			return nil
+		}
+	}
+	if count != 2 {
+		return nil
+	}
+	w0 := downDepth.realBranchWeight(c0)
+	w1 := downDepth.realBranchWeight(c1)
+	if w0 > w1 {
+		return c0
+	}
+	if w1 > w0 {
+		return c1
+	}
+	return nil
+}
+
+func countRealLevelNeighbors(pn *placementNode, levelDelta int) int {
+	count := 0
+	targetLevel := pn.level + levelDelta
+	if levelDelta < 0 {
+		for above := range pn.aboves {
+			if above.level == targetLevel && !above.isDummy {
+				count++
+			}
+		}
+	} else {
+		for below := range pn.belows {
+			if below.level == targetLevel && !below.isDummy {
+				count++
+			}
+		}
+	}
+	return count
+}
+
+// diamondSiblingMinGap computes the minimum spacing between two adjacent
+// siblings that share a diamond parent on the preceding level so side-branch
+// edges can clear the diamond's lateral corners by at least MinPortClearance
+// before dropping straight into the child's center face.
+func diamondSiblingMinGap(previous, current *alignmentNode, downDepth *forwardDepthMemo) float64 {
+	if previous == nil || current == nil || previous.isDummy || current.isDummy ||
+		previous.container != nil || current.container != nil {
+		return 0
+	}
+	prevPN, currPN := previous.placementNode, current.placementNode
+	wSum := (previous.graphNode.Width + current.graphNode.Width) / 2.0
+	minClear := layoutgraph.MinPortClearance
+	needed := 0.0
+	for parent := range currPN.aboves {
+		if parent.level != currPN.level-1 || !isDiamondPlacementNode(parent) {
+			continue
+		}
+		if _, shared := prevPN.aboves[parent]; !shared {
+			continue
+		}
+		realChildren := countRealLevelNeighbors(parent, 1)
+		var gap float64
+		if realChildren == 2 && diamondPrimaryContinuation(parent, downDepth) == nil {
+			// Symmetric 2-way straddling fork: diamond sits centered between the
+			// two children, so each child's center clears the diamond's side corner.
+			gap = math.Ceil(parent.graphNode.Width + 2*minClear - wSum)
+		} else {
+			// Spine + side branch (or 3-way fan): one child sits under the diamond,
+			// so the adjacent side child's center clears half the diamond width.
+			gap = math.Ceil(parent.graphNode.Width/2.0 + minClear - wSum)
+		}
+		if gap > needed {
+			needed = gap
+		}
+	}
+	return needed
+}
+
 func medianNeighborsContext(
 	n *alignmentNode,
 	vertical, horizontal geo.Orientation,
 	placementToAlignment map[*placementNode]*alignmentNode,
+	downDepth *forwardDepthMemo,
 	guard *limits.WorkGuard,
 ) ([]*alignmentNode, error) {
 	var neighbors []*alignmentNode
@@ -489,6 +626,57 @@ func medianNeighborsContext(
 
 	if len(neighbors) == 0 {
 		return neighbors, nil
+	}
+
+	if !n.isDummy {
+		// Prevent shorter side branches of an asymmetric decision diamond from
+		// stealing the diamond's alignment slot away from the main spine.
+		if vertical == geo.Top {
+			filtered := neighbors[:0]
+			for _, nb := range neighbors {
+				if primary := diamondPrimaryContinuation(nb.placementNode, downDepth); primary != nil && primary != n.placementNode {
+					continue
+				}
+				filtered = append(filtered, nb)
+			}
+			neighbors = filtered
+			if len(neighbors) == 0 {
+				return nil, nil
+			}
+		} else if primary := diamondPrimaryContinuation(n.placementNode, downDepth); primary != nil {
+			if pa := placementToAlignment[primary]; pa != nil {
+				return []*alignmentNode{pa}, nil
+			}
+		}
+
+		// When a real node aligns across a diamond's single-point vertex,
+		// prefer real direct neighbors over back-edge / skip-edge dummies so
+		// the diamond tip aligns straight with its parent or continuation.
+		hasReal, hasDummy := false, false
+		preferRealOverDummy := isDiamondPlacementNode(n.placementNode)
+		oppositeDelta := -1
+		if vertical == geo.Top {
+			oppositeDelta = 1
+		}
+		for _, nb := range neighbors {
+			if nb.isDummy {
+				hasDummy = true
+			} else {
+				hasReal = true
+				if !preferRealOverDummy && isDiamondPlacementNode(nb.placementNode) && countRealLevelNeighbors(nb.placementNode, oppositeDelta) == 1 {
+					preferRealOverDummy = true
+				}
+			}
+		}
+		if hasReal && hasDummy && preferRealOverDummy {
+			realOnly := neighbors[:0]
+			for _, nb := range neighbors {
+				if !nb.isDummy {
+					realOnly = append(realOnly, nb)
+				}
+			}
+			neighbors = realOnly
+		}
 	}
 
 	sort.Slice(neighbors, func(i, j int) bool {
@@ -780,6 +968,9 @@ func alignmentGap(previous, current *alignmentNode, horizontal geo.Orientation) 
 	}
 	if !current.compact && current.extraGap > 0 && !current.isDummy && !previous.isDummy {
 		pad += current.extraGap
+	}
+	if current.diamondGap > pad {
+		pad = current.diamondGap
 	}
 	if horizontal == geo.Left {
 		pad += previous.root.rightPad + current.root.leftPad

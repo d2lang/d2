@@ -439,6 +439,9 @@ func (router *ovgEdgeRouter) generateRoutes(ctx context.Context, straightLineFal
 			resp.Err = err
 			return resp
 		}
+		if isDiamondNode(edge.From) || isDiamondNode(edge.To) {
+			skipSlingshot = true
+		}
 		if !skipSlingshot && !avoidNodeLabels(ctx) {
 			ovgNodes, distance, err = router.slingshot(ctx, edge)
 			if err != nil {
@@ -489,6 +492,192 @@ func (router *ovgEdgeRouter) generateRoutes(ctx context.Context, straightLineFal
 	resp.Routes = router.routes
 	resp.Distance = totalDistance
 	return resp
+}
+
+func diamondFanSourceCorner(gSource, gTarget *layoutgraph.Node) (geo.Orientation, bool) {
+	if !isDiamondNode(gSource) || gSource.IsContainer() || gSource.TopLeft == nil || gTarget == nil || gTarget.TopLeft == nil {
+		return geo.NONE, false
+	}
+	var outTargets []*layoutgraph.Node
+	for _, e := range gSource.Edges {
+		if e.IsInvisible || e.From != gSource || e.To == nil || e.To == gSource || e.To.TopLeft == nil {
+			continue
+		}
+		if e.To.Container != gSource.Container {
+			return geo.NONE, false
+		}
+		dup := false
+		for _, existing := range outTargets {
+			if existing == e.To {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			outTargets = append(outTargets, e.To)
+		}
+	}
+	if len(outTargets) != 2 && len(outTargets) != 3 {
+		return geo.NONE, false
+	}
+
+	dLeft, dTop := gSource.TopLeft.X, gSource.TopLeft.Y
+	dRight, dBottom := dLeft+gSource.Width, dTop+gSource.Height
+	dCX, dCY := dLeft+gSource.Width/2, dTop+gSource.Height/2
+
+	allBelow, allAbove, allRight, allLeft := true, true, true, true
+	for _, t := range outTargets {
+		if t.TopLeft.Y < dBottom {
+			allBelow = false
+		}
+		if t.TopLeft.Y+t.Height > dTop {
+			allAbove = false
+		}
+		if t.TopLeft.X < dRight {
+			allRight = false
+		}
+		if t.TopLeft.X+t.Width > dLeft {
+			allLeft = false
+		}
+	}
+
+	if allBelow || allAbove {
+		xsort.Func(outTargets, func(a, b *layoutgraph.Node) int {
+			return cmp.Compare(a.TopLeft.X+a.Width/2, b.TopLeft.X+b.Width/2)
+		})
+		if len(outTargets) == 2 {
+			c0 := outTargets[0].TopLeft.X + outTargets[0].Width/2
+			c1 := outTargets[1].TopLeft.X + outTargets[1].Width/2
+			// Only assign Left/Right when the two branches genuinely straddle
+			// the diamond's center axis; a spine-aligned child keeps Bottom/Top.
+			if c0 < dCX-layoutgraph.AxisAlignmentTolerance && c1 > dCX+layoutgraph.AxisAlignmentTolerance {
+				if gTarget == outTargets[0] {
+					return geo.Left, true
+				}
+				if gTarget == outTargets[1] {
+					return geo.Right, true
+				}
+			}
+			return geo.NONE, false
+		}
+		forward := geo.Bottom
+		if allAbove {
+			forward = geo.Top
+		}
+		switch gTarget {
+		case outTargets[0]:
+			return geo.Left, true
+		case outTargets[1]:
+			return forward, true
+		case outTargets[2]:
+			return geo.Right, true
+		}
+		return geo.NONE, false
+	}
+
+	if allRight || allLeft {
+		xsort.Func(outTargets, func(a, b *layoutgraph.Node) int {
+			return cmp.Compare(a.TopLeft.Y+a.Height/2, b.TopLeft.Y+b.Height/2)
+		})
+		if len(outTargets) == 2 {
+			c0 := outTargets[0].TopLeft.Y + outTargets[0].Height/2
+			c1 := outTargets[1].TopLeft.Y + outTargets[1].Height/2
+			if c0 < dCY-layoutgraph.AxisAlignmentTolerance && c1 > dCY+layoutgraph.AxisAlignmentTolerance {
+				if gTarget == outTargets[0] {
+					return geo.Top, true
+				}
+				if gTarget == outTargets[1] {
+					return geo.Bottom, true
+				}
+			}
+			return geo.NONE, false
+		}
+		forward := geo.Right
+		if allLeft {
+			forward = geo.Left
+		}
+		switch gTarget {
+		case outTargets[0]:
+			return geo.Top, true
+		case outTargets[1]:
+			return forward, true
+		case outTargets[2]:
+			return geo.Bottom, true
+		}
+		return geo.NONE, false
+	}
+
+	return geo.NONE, false
+}
+
+// diamondTargetEntryPreferences reports corners of a target diamond that are
+// reserved for its own symmetric outgoing decision fan, along with a shared
+// entry corner when multiple incoming edges arrive opposite that fan (e.g. two
+// upstream sources merging into Top while Left and Right carry Yes/No branches).
+func diamondTargetEntryPreferences(gSource, gTarget *layoutgraph.Node) (reserved [4]bool, sharedEntry geo.Orientation) {
+	sharedEntry = geo.NONE
+	if !isDiamondNode(gTarget) || gTarget.IsContainer() || gTarget.TopLeft == nil || gSource == nil || gSource.TopLeft == nil {
+		return reserved, sharedEntry
+	}
+	hasReserved := false
+	hasBelow, hasAbove, hasRight, hasLeft := false, false, false, false
+	dLeft, dTop := gTarget.TopLeft.X, gTarget.TopLeft.Y
+	dRight, dBottom := dLeft+gTarget.Width, dTop+gTarget.Height
+	for _, e := range gTarget.Edges {
+		if e.IsInvisible || e.From != gTarget || e.To == nil || e.To == gTarget || e.To.TopLeft == nil {
+			continue
+		}
+		corner, ok := diamondFanSourceCorner(gTarget, e.To)
+		if !ok {
+			continue
+		}
+		hasReserved = true
+		switch corner {
+		case geo.Top:
+			reserved[0] = true
+		case geo.Left:
+			reserved[1] = true
+		case geo.Bottom:
+			reserved[2] = true
+		case geo.Right:
+			reserved[3] = true
+		}
+		if e.To.TopLeft.Y >= dBottom {
+			hasBelow = true
+		}
+		if e.To.TopLeft.Y+e.To.Height <= dTop {
+			hasAbove = true
+		}
+		if e.To.TopLeft.X >= dRight {
+			hasRight = true
+		}
+		if e.To.TopLeft.X+e.To.Width <= dLeft {
+			hasLeft = true
+		}
+	}
+	if !hasReserved {
+		return reserved, sharedEntry
+	}
+	// If this incoming edge arrives from the side opposite the outgoing fan,
+	// allow multiple same-side incoming edges to merge cleanly on that entry corner.
+	switch {
+	case hasBelow && gSource.TopLeft.Y+gSource.Height <= dTop:
+		sharedEntry = geo.Top
+	case hasAbove && gSource.TopLeft.Y >= dBottom:
+		sharedEntry = geo.Bottom
+	case hasRight && gSource.TopLeft.X+gSource.Width <= dLeft:
+		sharedEntry = geo.Left
+	case hasLeft && gSource.TopLeft.X >= dRight:
+		sharedEntry = geo.Right
+	}
+	return reserved, sharedEntry
+}
+
+func diamondOrientationReserved(reserved [4]bool, port *OVGNode, owner *layoutgraph.Node) bool {
+	return (reserved[0] && port.hasPortDirection(owner, geo.Top)) ||
+		(reserved[1] && port.hasPortDirection(owner, geo.Left)) ||
+		(reserved[2] && port.hasPortDirection(owner, geo.Bottom)) ||
+		(reserved[3] && port.hasPortDirection(owner, geo.Right))
 }
 
 // Among center ports, slightly favor going through center ports where the mirrored center port is occupied
@@ -767,14 +956,19 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 		nonFacingPortsCost = math.Max(router.crossingCost*1.75, math.Max(router.turnCost*4, 400.0))
 	} else if (isSourceCluster || isTargetCluster) && !undesirableClusterArrangement {
 		// use facing ports for properly arranged clusters
-		preferFromFacingPorts = true
+		// Diamond hubs with <= 4 incident edges fan branches out distinct corners
+		// rather than collapsing all outgoing decisions onto one corner stem.
+		diamondSourceFan := isDiamondNode(gSource) && !isSourceCluster && len(gSource.Edges) <= 4
+		preferFromFacingPorts = !diamondSourceFan
 		preferToFacingPorts = true
 		nonFacingPortsCost = router.turnCost * 2
-		for _, port := range gSource.PortsByOrientation(fromOrientation.GetOpposite()) {
-			if err := router.work.step(); err != nil {
-				return nil, 0, err
+		if preferFromFacingPorts {
+			for _, port := range gSource.PortsByOrientation(fromOrientation.GetOpposite()) {
+				if err := router.work.step(); err != nil {
+					return nil, 0, err
+				}
+				fromFacingPorts[port] = true
 			}
-			fromFacingPorts[port] = true
 		}
 		for _, port := range gTarget.PortsByOrientation(toOrientation.GetOpposite()) {
 			if err := router.work.step(); err != nil {
@@ -851,10 +1045,41 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 		return nil, 0, err
 	}
 	// Also suppress stale cluster port-sharing penalties when this edge has a
-	// dedicated monotonic port on a stretched directed hub.
+	// dedicated monotonic port on a stretched directed hub, or when a diamond
+	// hub's outgoing branches fit onto its distinct corners.
 	if prohibitDirectedSharedTrunk {
 		clear(sharedClusterSourcePortsUsed)
 		clear(sharedClusterTargetPortsUsed)
+	}
+	if isDiamondNode(gSource) && !isSourceCluster && len(gSource.Edges) <= 4 {
+		clear(sharedClusterSourcePortsUsed)
+	}
+	var diamondMirroredSourcePorts map[*OVGNode]struct{}
+	var diamondPreferredSourceCorner geo.Orientation
+	hasDiamondPreferredSourceCorner := false
+	if isDiamondNode(gSource) {
+		diamondPreferredSourceCorner, hasDiamondPreferredSourceCorner = diamondFanSourceCorner(gSource, gTarget)
+		sameRoleUsed := make(map[geo.Point]bool)
+		for _, route := range router.routesAtNode(source) {
+			if route.GEdge.IsInvisible || route.GEdge.From != gSource {
+				continue
+			}
+			sameRoleUsed[route.FromPort] = true
+		}
+		if len(sameRoleUsed) > 0 {
+			diamondMirroredSourcePorts = make(map[*OVGNode]struct{})
+			mirrored := gSource.MirroredPorts()
+			for _, port := range router.ovg.Ports[gSource] {
+				if m, ok := mirrored[*port.Point]; ok && sameRoleUsed[m] {
+					diamondMirroredSourcePorts[port] = struct{}{}
+				}
+			}
+		}
+	}
+	var diamondTargetReserved [4]bool
+	diamondTargetSharedEntry := geo.NONE
+	if isDiamondNode(gTarget) {
+		diamondTargetReserved, diamondTargetSharedEntry = diamondTargetEntryPreferences(gSource, gTarget)
 	}
 	nodeIsCenterSymmetricalPort, err := router.centerSymmetricalPorts(ctx, gSource, gTarget, sourcePortsUsed, targetPortsUsed)
 	if err != nil {
@@ -1105,6 +1330,20 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 						nextDistance += 1
 					}
 				}
+				if isDiamondNode(gSource) {
+					if sourcePortsUsed[*adjacentNode.Point] && !sharedClusterSourcePortsUsed[*adjacentNode.Point] {
+						nextDistance += router.turnCost * 2
+					}
+					if hasDiamondPreferredSourceCorner {
+						if !adjacentNode.hasPortDirection(gSource, diamondPreferredSourceCorner) {
+							nextDistance += math.Max(router.turnCost*1.5, 200.0)
+						}
+					} else if len(diamondMirroredSourcePorts) > 0 {
+						if _, isMirror := diamondMirroredSourcePorts[adjacentNode]; !isMirror {
+							nextDistance += router.turnCost * 0.5
+						}
+					}
+				}
 			} else {
 				nextDistance = e.Distance
 			}
@@ -1150,6 +1389,15 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 					} else {
 						if _, is := nodeIsCenterSymmetricalPort[leastDistanceNode]; !is {
 							nextDistance += 1
+						}
+					}
+					if isDiamondNode(gTarget) {
+						if diamondOrientationReserved(diamondTargetReserved, leastDistanceNode, gTarget) {
+							nextDistance += math.Max(router.turnCost*2.5, 250.0)
+						}
+						isSharedEntry := diamondTargetSharedEntry != geo.NONE && leastDistanceNode.hasPortDirection(gTarget, diamondTargetSharedEntry)
+						if targetPortsUsed[*leastDistanceNode.Point] && !sharedClusterTargetPortsUsed[*leastDistanceNode.Point] && !isSharedEntry {
+							nextDistance += router.turnCost * 2
 						}
 					}
 				}
@@ -1491,6 +1739,11 @@ func (router *ovgEdgeRouter) quickRoute(ctx context.Context, gEdge *layoutgraph.
 	target := g.Centers[gTarget]
 	// The shortcut considers every facing port. A column-bound SQL edge
 	// must use the specified row even when another port is directly across.
+	// Diamonds keep orthogonal corner routes rather than slanted straight-line
+	// shortcuts when slightly off-center from a nearby neighbor.
+	if isDiamondNode(gSource) || isDiamondNode(gTarget) {
+		return nil, 0, nil
+	}
 	if !gEdge.HasTableColumn() && !overlap && !fromOrientation.IsDiagonal() && gSource.DistanceTo(gTarget, true) < 2*(layoutgraph.MinRouteNodeClearance+1) && (gSource.DistanceTo(gTarget, true) > layoutgraph.MinArrowheadClearance) {
 		edges := make([]*layoutgraph.Edge, 0)
 		for _, route := range router.routes {
