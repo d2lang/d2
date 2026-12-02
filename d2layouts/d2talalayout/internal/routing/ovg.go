@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"sync"
 
@@ -950,6 +951,14 @@ func (ovg *OVG) addTunnels(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 		if err := guard.step(); err != nil {
 			return err
 		}
+		involvesDiamond := isDiamondNode(tunnel.EntryA.Node) || isDiamondNode(tunnel.EntryB.Node)
+		if involvesDiamond {
+			_, aExists := ovg.OccupiedPoints[*tunnel.EntryA.OVGNode.Point]
+			_, bExists := ovg.OccupiedPoints[*tunnel.EntryB.OVGNode.Point]
+			if aExists && bExists {
+				continue
+			}
+		}
 		for _, entry := range []*TunnelEntry{tunnel.EntryA, tunnel.EntryB} {
 			if err := guard.step(); err != nil {
 				return err
@@ -968,8 +977,12 @@ func (ovg *OVG) addTunnels(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 				}
 				entry.OVGNode = canonical
 			}
-			entry.OVGNode.IsTunnel = true
-			ovg.Ports[entry.Node] = append(ovg.Ports[entry.Node], entry.OVGNode)
+			if !involvesDiamond || canonical == candidate {
+				entry.OVGNode.IsTunnel = true
+			}
+			if !involvesDiamond || !slices.Contains(ovg.Ports[entry.Node], entry.OVGNode) {
+				ovg.Ports[entry.Node] = append(ovg.Ports[entry.Node], entry.OVGNode)
+			}
 		}
 
 		if _, err := guard.connect(ovg, tunnel.EntryA.OVGNode, tunnel.EntryB.OVGNode); err != nil {

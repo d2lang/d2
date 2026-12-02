@@ -79,6 +79,34 @@ func extractTreesInContainer(g *layoutgraph.Graph, container *layoutgraph.Node, 
 			isTerminal[n] = true
 		}
 	}
+	// Keep branching diamonds whose incident edges fit on their 4 corners
+	// (<= 4 edges) and their direct neighbors out of single-port tree extraction
+	// so each decision branch attaches to its own corner, while larger subtrees
+	// hanging off those neighbors still extract normally.
+	for _, n := range containerNodes {
+		if err := guard.Step(); err != nil {
+			return nil, err
+		}
+		if !n.IsDiamond() || len(n.Edges) < 2 || len(n.Edges) > 4 {
+			continue
+		}
+		if len(n.Edges) == 2 {
+			// A degree-2 pass-through diamond (1 in, 1 out) lays out cleanly as a
+			// straight chain in a tree; only keep 2-way forks/joins out of trees.
+			if treeEdgeDirection(n, n.Edges[0]) != treeEdgeDirection(n, n.Edges[1]) {
+				continue
+			}
+		}
+		isTerminal[n] = true
+		for _, e := range n.Edges {
+			if err := guard.Step(); err != nil {
+				return nil, err
+			}
+			if adj := n.Adjacent(e); adj != nil && adj.Container == container {
+				isTerminal[adj] = true
+			}
+		}
+	}
 
 	for {
 		fringeNodes := make([]*layoutgraph.Node, 0)

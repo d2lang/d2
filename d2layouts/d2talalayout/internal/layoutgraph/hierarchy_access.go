@@ -223,6 +223,10 @@ func (node *Node) IsTable() bool {
 	return node.shapeType == tableType
 }
 
+func (node *Node) IsDiamond() bool {
+	return node != nil && node.shapeType == diamondType
+}
+
 func (node *Node) SetClusterVessel(value bool) {
 	node.isClusterVessel = value
 }

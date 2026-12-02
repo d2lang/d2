@@ -553,6 +553,9 @@ func fixClusterEdgeBranchingGuarded(g *layoutgraph.Graph, guard *routeWorkGuard)
 		if n.Cluster != nil {
 			continue
 		}
+		if isDiamondNode(n) && len(n.Edges) <= 4 {
+			continue
+		}
 		isFrom := make(map[*layoutgraph.Cluster]bool)
 		clusterEdges := make(map[*layoutgraph.Cluster][]*layoutgraph.Edge)
 		for _, e := range n.Edges {

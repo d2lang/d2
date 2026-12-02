@@ -686,6 +686,9 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 		}
 		members := childMembers[i]
 		n := layoutgraph.NewNode(child.ID, child.Width, child.Height)
+		if child.ShapeType() == shape.DIAMOND_TYPE {
+			n.SetShape(shape.DIAMOND_TYPE)
+		}
 		n.TopLeft = child.TopLeft.Copy()
 		proxy.AddNewNodeToContainer(nil, n)
 		block := &compoundBlock{original: child, proxy: n, members: members}

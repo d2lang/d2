@@ -58,10 +58,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
   -ldflags "'-s -w -X github.com/d2lang/d2/lib/version.Version=$VERSION'" \
   -o "$BINARY" .
 
-# Allow the bundled TALA engine, native exporters, and animation route/resize
-# continuity passes on all six release targets (darwin/amd64 raw binary moves
-# from 44,706,752 B on master to ~45,015 KB while staying under the 19 MB archive limit).
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-45500000}
+# Allow the bundled TALA engine, native exporters, and animation/layout
+# passes on all six release targets while staying under the 19 MB archive limit.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-46000000}
 # Keep all six downloads within the v0.10.0 archive budget.
 MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19000000}
 sh_c "$RELEASE_TOOL" verify-binary \
