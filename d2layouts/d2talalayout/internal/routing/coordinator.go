@@ -1623,14 +1623,30 @@ func edgeCanOverlapEdges(edge *layoutgraph.Edge, otherEdges []*layoutgraph.Edge,
 	return hasSharedNode
 }
 
-// Directed edges may share a segment when their styles, arrowheads and
-// corresponding source or target agree. Each existing edge is examined once.
+func sameOptionalInt(a, b *int) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func sameDirectedSource(a, b *layoutgraph.Edge) bool {
+	return a.From == b.From && sameOptionalInt(a.FromTableColumnIndex, b.FromTableColumnIndex)
+}
+
+func sameDirectedTarget(a, b *layoutgraph.Edge) bool {
+	return a.To == b.To && sameOptionalInt(a.ToTableColumnIndex, b.ToTableColumnIndex)
+}
+
+// Directed edges may share a segment when their styles and arrowheads agree and
+// they form a fan-in or fan-out (sharing exactly one endpoint, not both — exact
+// parallel duplicates must remain distinct). Each existing edge is examined once.
 func directedEdgesCanOverlap(edge *layoutgraph.Edge, others []*layoutgraph.Edge) bool {
 	if edge.TargetArrowheadLabel != nil || edge.SourceArrowheadLabel != nil {
 		return false
 	}
 	for _, other := range others {
-		if !other.IsDirected() || (edge.From != other.From && edge.To != other.To) ||
+		if !other.IsDirected() || sameDirectedSource(edge, other) == sameDirectedTarget(edge, other) ||
 			edge.SourceArrowhead != other.SourceArrowhead || edge.TargetArrowhead != other.TargetArrowhead ||
 			other.SourceArrowheadLabel != nil || other.TargetArrowheadLabel != nil || !edge.EquivalentStyles(other) {
 			return false
@@ -1933,11 +1949,15 @@ func crosshatchWithWorkLimit(ctx context.Context, g *layoutgraph.Graph, workLimi
 				return ports[i].Y < ports[j].Y
 			})
 			for _, port := range ports {
-				edges := portToEdges[port]
-				if len(edges) < 2 {
+				entries := portToEdges[port]
+				if len(entries) < 2 {
 					continue
 				}
-				for _, edge := range edges {
+				eligible, err := crosshatchEligibleEdgesGuarded(entries, guard)
+				if err != nil {
+					return err
+				}
+				for _, edge := range eligible {
 					if err := convertToStraightLineGuarded(g, edge, guard); err != nil {
 						return err
 					}
@@ -1946,6 +1966,54 @@ func crosshatchWithWorkLimit(ctx context.Context, g *layoutgraph.Graph, workLimi
 		}
 		return nil
 	})
+}
+
+type clusterPortEdge struct {
+	edge         *layoutgraph.Edge
+	clusterNode  *layoutgraph.Node
+	externalNode *layoutgraph.Node
+}
+
+type unorderedNodePair struct {
+	first, second *layoutgraph.Node
+}
+
+func makeUnorderedNodePair(a, b *layoutgraph.Node) unorderedNodePair {
+	if a != nil && b != nil && b.ID < a.ID {
+		return unorderedNodePair{first: b, second: a}
+	}
+	return unorderedNodePair{first: a, second: b}
+}
+
+// crosshatchEligibleEdgesGuarded returns the edges at a shared cluster port that
+// form a true multi-target crosshatch fan. Parallel or opposite edges between the
+// same (clusterNode, externalNode) pair are excluded because center-to-center
+// conversion would stack them collinearly, and at least two distinct external
+// nodes must remain.
+func crosshatchEligibleEdgesGuarded(entries []clusterPortEdge, guard *routeWorkGuard) ([]*layoutgraph.Edge, error) {
+	pairCounts := make(map[unorderedNodePair]int, len(entries))
+	for _, entry := range entries {
+		if err := guard.step(); err != nil {
+			return nil, err
+		}
+		pairCounts[makeUnorderedNodePair(entry.clusterNode, entry.externalNode)]++
+	}
+	externalNodes := make(map[*layoutgraph.Node]struct{}, len(entries))
+	eligible := make([]*layoutgraph.Edge, 0, len(entries))
+	for _, entry := range entries {
+		if err := guard.step(); err != nil {
+			return nil, err
+		}
+		if pairCounts[makeUnorderedNodePair(entry.clusterNode, entry.externalNode)] > 1 {
+			continue
+		}
+		externalNodes[entry.externalNode] = struct{}{}
+		eligible = append(eligible, entry.edge)
+	}
+	if len(externalNodes) < 2 {
+		return nil, nil
+	}
+	return eligible, nil
 }
 
 func externalEdgesForClusterGuarded(cluster *layoutgraph.Cluster, guard *routeWorkGuard) ([]*layoutgraph.Edge, error) {
@@ -1957,13 +2025,16 @@ func externalEdgesForClusterGuarded(cluster *layoutgraph.Cluster, guard *routeWo
 		if edgeAbduction == nil || edgeAbduction.Edge == nil {
 			return nil, invariant.New("nil cluster edge abduction while crosshatching routes")
 		}
+		if edgeAbduction.Edge.IsInvisible {
+			continue
+		}
 		externalEdges = append(externalEdges, edgeAbduction.Edge)
 	}
 	return externalEdges, nil
 }
 
-func groupEdgesByClusterPortGuarded(cluster *layoutgraph.Cluster, edges []*layoutgraph.Edge, guard *routeWorkGuard) (map[geo.Point][]*layoutgraph.Edge, error) {
-	portToEdges := make(map[geo.Point][]*layoutgraph.Edge)
+func groupEdgesByClusterPortGuarded(cluster *layoutgraph.Cluster, edges []*layoutgraph.Edge, guard *routeWorkGuard) (map[geo.Point][]clusterPortEdge, error) {
+	portToEdges := make(map[geo.Point][]clusterPortEdge)
 
 	for _, edge := range edges {
 		if err := guard.step(); err != nil {
@@ -1974,21 +2045,30 @@ func groupEdgesByClusterPortGuarded(cluster *layoutgraph.Cluster, edges []*layou
 		}
 		// Find which cluster node this edge connects to and get the port
 		var clusterPort *geo.Point
-		for _, clusterNode := range cluster.Nodes {
+		var clusterNode, externalNode *layoutgraph.Node
+		for _, node := range cluster.Nodes {
 			if err := guard.step(); err != nil {
 				return nil, err
 			}
-			if edge.From == clusterNode {
+			if edge.From == node {
 				clusterPort = edge.SourcePort()
+				clusterNode = node
+				externalNode = edge.To
 				break
-			} else if edge.To == clusterNode {
+			} else if edge.To == node {
 				clusterPort = edge.TargetPort()
+				clusterNode = node
+				externalNode = edge.From
 				break
 			}
 		}
 
 		if clusterPort != nil {
-			portToEdges[*clusterPort] = append(portToEdges[*clusterPort], edge)
+			portToEdges[*clusterPort] = append(portToEdges[*clusterPort], clusterPortEdge{
+				edge:         edge,
+				clusterNode:  clusterNode,
+				externalNode: externalNode,
+			})
 		}
 	}
 
