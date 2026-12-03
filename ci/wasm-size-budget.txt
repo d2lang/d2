@@ -61,5 +61,7 @@
 # stabilization baseline; +0.9% / +0.9%).
 # style.fill-pattern.color (compiler, IR, oracle, TALA codec, SVG/scenebuild)
 # adds ~29 KB raw / ~9.5 KB Brotli over the scoped directed layout baseline.
-raw 11868000
-brotli 4038000
+# On master 3db1135c with endpoint label transfers, CI measured 11,939,439 raw
+# and 4,054,408 Brotli bytes. This includes the routed label tracks in D2.js.
+raw 11945000
+brotli 4057000
