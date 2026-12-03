@@ -696,9 +696,9 @@ seq -> out4
 }
 
 // TestDirectedParallelMultiEdgesNoSpuriousCrowding verifies that many parallel
-// edges between two nodes do not trigger hub stretching (and preserve TALA's
-// square prescaling rather than stripping it without replacement stretching)
-// even when an unrelated cycle causes considerDirectedScopes to run.
+// edges between two nodes do not trigger hub stretching, keep prescaled room on
+// the loaded face (width for direction: down), and trim the unloaded axis
+// (height) even when an unrelated cycle causes considerDirectedScopes to run.
 func TestDirectedParallelMultiEdgesNoSpuriousCrowding(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("direction: down\n")
@@ -713,8 +713,8 @@ func TestDirectedParallelMultiEdgesNoSpuriousCrowding(t *testing.T) {
 	if a.Pos.Y >= bShape.Pos.Y {
 		t.Fatalf("expected a (Y=%d) above b (Y=%d)", a.Pos.Y, bShape.Pos.Y)
 	}
-	if a.Width != a.Height || a.Width < 200 || a.Width > 300 {
-		t.Fatalf("expected 6 parallel edges on single peer to preserve square prescaling without hub-stretching or stripping, got a=%dx%d", a.Width, a.Height)
+	if a.Width < 240 || a.Width > 300 || a.Height >= 100 {
+		t.Fatalf("expected 6 vertical parallel edges on single peer to keep loaded width in [240,300] and trim unloaded height < 100, got a=%dx%d", a.Width, a.Height)
 	}
 	if len(d.Connections) != 10 {
 		t.Fatalf("got %d connections, want 10", len(d.Connections))
@@ -1025,7 +1025,7 @@ func TestDirectedContainerWrappingStretchedHubHasNoPhantomVoid(t *testing.T) {
 
 // TestDirectedCrossContainerFanoutLeafPreservesPrescaling verifies end-to-end
 // that a root leaf fanning out into sibling containers' descendants keeps its
-// TALA prescaling instead of being bloat-stripped without dynamic face ports.
+// loaded-axis prescaling instead of being stripped down to its natural size.
 func TestDirectedCrossContainerFanoutLeafPreservesPrescaling(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("direction: down\n")
@@ -1038,8 +1038,8 @@ func TestDirectedCrossContainerFanoutLeafPreservesPrescaling(t *testing.T) {
 	d := compileRoutingDiagram(t, testLogCtx(t), b.String(), 1, nil)
 	shapes := shapeMap(d)
 	gw := shapes["gateway"]
-	if gw.Width != gw.Height || gw.Width < 100 {
-		t.Fatalf("expected cross-container fanout gateway to preserve square prescaling (not stripped without face ports), got %dx%d",
+	if max(gw.Width, gw.Height) < 120 || min(gw.Width, gw.Height) < 60 {
+		t.Fatalf("expected cross-container fanout gateway to preserve loaded-axis prescaling (not stripped to natural height), got %dx%d",
 			gw.Width, gw.Height)
 	}
 }

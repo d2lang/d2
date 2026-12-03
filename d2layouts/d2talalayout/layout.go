@@ -265,6 +265,7 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		return err
 	}
 	ordinary := best
+	structuralRefined := input.graph.IsRootHierarchy
 	best, err = considerSeedCandidate(workCtx, best, func() (seedResult, error) {
 		candidate, err := engine.CompoundCandidate(workCtx, best.graph)
 		if err != nil {
@@ -282,6 +283,7 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	budget := hierarchyPlacementBudget(input.graph)
 	var pending seedResult
 	if best.graph != ordinary.graph {
+		structuralRefined = true
 		selected := best
 		best, err = refineSeedResult(workCtx, selected, func() (seedResult, error) {
 			candidate, err := engine.PreserveCompoundRoutes(workCtx, ordinary.graph, selected.graph)
@@ -315,13 +317,18 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 			}
 		}
 	}
+	preNested := best.graph
 	best, err = considerNestedHierarchy(workCtx, graph, input, best, &budget)
 	if err != nil {
 		return err
 	}
+	preBands := best.graph
 	best, err = considerParallelBands(workCtx, graph, input, best)
 	if err != nil {
 		return err
+	}
+	if best.graph != ordinary.graph || best.graph != preNested || best.graph != preBands {
+		structuralRefined = true
 	}
 
 	best, err = finishSelectedLayout(workCtx, graph, input, best, refineRoutes)
@@ -334,7 +341,17 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 			return err
 		}
 	}
+	preDirected := best.graph
 	best, err = considerDirectedScopes(workCtx, graph, input, best, refineRoutes)
+	if err != nil {
+		return err
+	}
+	directedWon := best.graph != preDirected
+	if directedWon {
+		structuralRefined = true
+	}
+	allowRelayout := !structuralRefined && len(best.graph.Nodes) <= 45 && len(best.graph.Edges) <= 75
+	best, err = considerPrescaleTrim(workCtx, graph, input, best, allowRelayout, directedWon, refineRoutes)
 	if err != nil {
 		return err
 	}
