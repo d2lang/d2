@@ -208,7 +208,30 @@ func balanceOppositeSideSymmetry(
 		return nil
 	}
 
-	for _, side := range []layoutgraph.Nodes{sideNeg, sidePos} {
+	nCenter := axisCenterCoord(n, isHorizontal)
+	deltaNeg := centerAlignDelta(nCenter, groupAxisCenter(sideNeg, isHorizontal))
+	deltaPos := centerAlignDelta(nCenter, groupAxisCenter(sidePos, isHorizontal))
+	if deltaNeg == 0 && deltaPos == 0 {
+		return nil
+	}
+
+	negSet := make(map[*layoutgraph.Node]struct{}, len(sideNeg))
+	for _, s := range sideNeg {
+		negSet[s] = struct{}{}
+	}
+	posSet := make(map[*layoutgraph.Node]struct{}, len(sidePos))
+	for _, s := range sidePos {
+		posSet[s] = struct{}{}
+	}
+
+	for _, entry := range []struct {
+		side layoutgraph.Nodes
+		set  map[*layoutgraph.Node]struct{}
+	}{
+		{sideNeg, negSet},
+		{sidePos, posSet},
+	} {
+		side := entry.side
 		if len(side) < 2 {
 			continue
 		}
@@ -231,23 +254,11 @@ func balanceOppositeSideSymmetry(
 		}
 		// Connected peers (e.g., a K3 triangle or retry loop) are not an open
 		// sibling fan; shifting the pair breaks straight orthogonal legs.
-		for i := 0; i < len(side); i++ {
-			for j := i + 1; j < len(side); j++ {
-				if nodesShareEdge(side[i], side[j]) {
-					return nil
-				}
-			}
+		if anyPeersShareEdge(side, entry.set) {
+			return nil
 		}
 	}
 
-	negSet := make(map[*layoutgraph.Node]struct{}, len(sideNeg))
-	for _, s := range sideNeg {
-		negSet[s] = struct{}{}
-	}
-	posSet := make(map[*layoutgraph.Node]struct{}, len(sidePos))
-	for _, s := range sidePos {
-		posSet[s] = struct{}{}
-	}
 	excluded := []*layoutgraph.Node{n}
 	compNeg, negOK := movableSideComponent(g, sideNeg, excluded, posSet)
 	compPos, posOK := movableSideComponent(g, sidePos, excluded, negSet)
@@ -267,17 +278,16 @@ func balanceOppositeSideSymmetry(
 		}
 	}
 
-	nCenter := axisCenterCoord(n, isHorizontal)
-	deltaNeg := centerAlignDelta(nCenter, groupAxisCenter(sideNeg, isHorizontal))
-	deltaPos := centerAlignDelta(nCenter, groupAxisCenter(sidePos, isHorizontal))
-	if deltaNeg == 0 && deltaPos == 0 {
-		return nil
-	}
-
+	beforeLenComputed := false
+	var beforeLen float64
 	tryShift := func(move func()) (bool, error) {
-		beforeLen, err := placementcost.EdgeLength(ctx, g, placementcost.EdgeLengthOptions{IncludeNodeSizes: true, EnforceMinimumGap: false, PenalizeDirection: true})
-		if err != nil {
-			return false, err
+		if !beforeLenComputed {
+			var err error
+			beforeLen, err = placementcost.EdgeLength(ctx, g, placementcost.EdgeLengthOptions{IncludeNodeSizes: true, EnforceMinimumGap: false, PenalizeDirection: true})
+			if err != nil {
+				return false, err
+			}
+			beforeLenComputed = true
 		}
 		txn, err := g.NewRequestTransactionWithWorkGuard(ctx, guard, layoutgraph.TransactionOptions{AffectContainers: true})
 		if err != nil {

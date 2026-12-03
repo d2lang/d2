@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"math"
-	"slices"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"
@@ -335,6 +334,7 @@ func isNonMedianAlignedFanPeer(g *layoutgraph.Graph, hub, peer *layoutgraph.Node
 		return false
 	}
 	peers := []*layoutgraph.Node{peer}
+	peerSet := map[*layoutgraph.Node]struct{}{peer: {}}
 	for _, edge := range hub.Edges {
 		if edge.HasTableColumn() {
 			continue
@@ -357,7 +357,8 @@ func isNonMedianAlignedFanPeer(g *layoutgraph.Graph, hub, peer *layoutgraph.Node
 		if other.Container != peer.Container {
 			return false
 		}
-		if !slices.Contains(peers, other) {
+		if _, exists := peerSet[other]; !exists {
+			peerSet[other] = struct{}{}
 			peers = append(peers, other)
 		}
 	}
@@ -374,12 +375,8 @@ func isNonMedianAlignedFanPeer(g *layoutgraph.Graph, hub, peer *layoutgraph.Node
 	// If peers are directly connected to one another (e.g. a K3 triangle
 	// hub-p1-p2), axis-aligning one leg produces a clean right-angle triangle
 	// with fewer bends rather than breaking a symmetric open fan.
-	for i := 0; i < len(peers); i++ {
-		for j := i + 1; j < len(peers); j++ {
-			if nodesShareEdge(peers[i], peers[j]) {
-				return false
-			}
-		}
+	if anyPeersShareEdge(peers, peerSet) {
+		return false
 	}
 	if len(peers)%2 == 0 {
 		return true
@@ -429,10 +426,16 @@ func withinAlignedRowBand(a, b *layoutgraph.Node, shiftHorizontal bool) bool {
 	return math.Abs(a.Center().X-b.Center().X) <= 0.5*math.Min(a.Width, b.Width)
 }
 
-func nodesShareEdge(a, b *layoutgraph.Node) bool {
-	for _, edge := range a.Edges {
-		if a.Adjacent(edge) == b {
-			return true
+func anyPeersShareEdge(peers []*layoutgraph.Node, peerSet map[*layoutgraph.Node]struct{}) bool {
+	for _, p := range peers {
+		for _, edge := range p.Edges {
+			other := p.Adjacent(edge)
+			if other == nil || other == p {
+				continue
+			}
+			if _, ok := peerSet[other]; ok {
+				return true
+			}
 		}
 	}
 	return false

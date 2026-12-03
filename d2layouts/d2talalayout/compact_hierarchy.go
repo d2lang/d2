@@ -48,12 +48,15 @@ func considerCompactHierarchy(ctx context.Context, input seedInput, incumbent se
 			}
 			candidate.seed = incumbent.seed
 			candidate.hierarchyOptions = opts
-			separate, err := routing.PreservesSharedShafts(ctx, incumbent.graph, graph)
-			if err != nil {
-				return seedResult{}, err
+			deferCandidate := after.HiddenTerminals > before.HiddenTerminals
+			if !deferCandidate && after.HiddenTerminals == before.HiddenTerminals {
+				separate, err := routing.PreservesSharedShafts(ctx, incumbent.graph, graph)
+				if err != nil {
+					return seedResult{}, err
+				}
+				deferCandidate = !separate
 			}
-			if after.HiddenTerminals > before.HiddenTerminals ||
-				(!separate && after.HiddenTerminals >= before.HiddenTerminals) {
+			if deferCandidate {
 				// Shared provisional arrowheads or shafts may separate during the normal
 				// routing pass. Keep one already-built smaller placement with fewer
 				// interior crossings for a comparison after both sets of routes are finished.
