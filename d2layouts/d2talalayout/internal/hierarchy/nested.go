@@ -212,12 +212,25 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, proxy *layou
 		byNode[b.proxy] = b
 	}
 	offset := 0.0
+	var placed, loose []*compoundBlock
 	for _, component := range components {
 		component.Directions[nil] = dir
 		// The split shares one container map between its components. Give each
 		// its own children, so placing one leaves the others where they are.
 		component.Containers = map[*layoutgraph.Node][]*layoutgraph.Node{nil: component.Nodes}
-		if len(component.Nodes) > 1 {
+		if len(component.Nodes) == 1 {
+			// A lone block has no connection to rank it by, so it has no
+			// position yet. Start it at the origin: the strip below moves it,
+			// and packIsolatedDirectedBlocks measures its loops and outside
+			// labels from there. Only a block linked outside this scope keeps
+			// a place of its own in the strip, for a clear way out.
+			block := byNode[component.Nodes[0]]
+			block.proxy.TopLeft = geo.NewPoint(0, 0)
+			if !linkedOutside(block) {
+				loose = append(loose, block)
+				continue
+			}
+		} else {
 			h, err := new(Discovery).build(ctx, component, true, Candidates(component), nil)
 			if err != nil {
 				return err
@@ -259,8 +272,32 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, proxy *layou
 			}
 			offset += size + layoutgraph.NodeGap
 		}
+		for _, n := range component.Nodes {
+			placed = append(placed, byNode[n])
+		}
+	}
+	if len(loose) > 0 {
+		// A place of its own across the flow for each loose block would
+		// stretch the scope into a long ribbon. Pack them in a compact grid
+		// after the groups, as the directed pass does.
+		tl, br := blocksBoundingBoxWithLoops(placed)
+		packIsolatedDirectedBlocks(loose, dir.IsHorizontal(), br.X-tl.X, br.Y-tl.Y, offset)
 	}
 	return nil
+}
+
+// linkedOutside reports whether a connection joins one of b's shapes to a
+// shape outside b. For a block that no connection joins to a sibling, such a
+// connection leaves the scope.
+func linkedOutside(b *compoundBlock) bool {
+	for _, member := range b.members {
+		for _, e := range member.Edges {
+			if !member.Adjacent(e).IsDescendantOf(b.original) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Keep neighboring rank peers close once their actual frame sizes are known.

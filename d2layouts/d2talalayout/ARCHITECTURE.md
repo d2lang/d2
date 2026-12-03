@@ -235,10 +235,15 @@ must then produce an unobstructed drawing with straight wires.
 A nested hierarchy is laid out from the leaves up. Each connection contributes
 precedence between two child blocks in their lowest common enclosing scope.
 The outer layout can then position each measured frame as a unit while its
-contents retain their internal reading direction. The channel router aligns
-compatible ports across frames. It can also give unrelated connections separate
-tracks when a shared segment would suggest a junction. A single crossing is
-sometimes easier to read than a stretch of coincident wire.
+contents retain their internal reading direction. Within a scope, children
+joined by connections form groups. Each group is ranked on its own, and the
+groups are placed side by side across the flow. A child connected to none of
+its siblings has no rank. It takes a place beside the groups when one of its
+connections leaves the scope, and otherwise goes to a compact grid after them.
+The channel router aligns compatible ports across frames. It can also give
+unrelated connections separate tracks when a shared segment would suggest a
+junction. A single crossing is sometimes easier to read than a stretch of
+coincident wire.
 The nested drawing must not raise the count of crossings between visible
 connections, which also takes in some places where one route touches another,
 such as the ends of a stretch of coincident wire. Within that count, it may

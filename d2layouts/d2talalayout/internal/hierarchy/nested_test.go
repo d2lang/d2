@@ -63,3 +63,44 @@ func TestPlaceNestedKeepsFinishedComponents(t *testing.T) {
 		})
 	}
 }
+
+// A child connected to no sibling has no rank. It still needs a place of its
+// own, and the ranked children keep their order.
+func TestPlaceNestedPlacesLooseChildren(t *testing.T) {
+	for _, dir := range []geo.Orientation{geo.Right, geo.Left, geo.Bottom, geo.Top} {
+		t.Run(dir.ToString(), func(t *testing.T) {
+			g, order, add := nestedTestGraph()
+			g.IsRootHierarchy = true
+			g.Directions[nil] = dir
+			add(nil, 80, 40)
+			frame := add(nil, 400, 400)
+			first, last := add(frame, 60, 60), add(frame, 60, 60)
+			sink := add(nil, 60, 60)
+			add(nil, 120, 40)
+			connectFixedHierarchyTestEdge(g, first, last)
+			connectFixedHierarchyTestEdge(g, last, sink)
+			changed, err := PlaceNested(t.Context(), g, order, map[*layoutgraph.Node]bool{})
+			if err != nil || !changed {
+				t.Fatalf("changed %v, err %v", changed, err)
+			}
+			children := g.Containers[nil]
+			for i, a := range children {
+				for _, b := range children[i+1:] {
+					if a.TopLeft.X < b.TopLeft.X+b.Width && b.TopLeft.X < a.TopLeft.X+a.Width &&
+						a.TopLeft.Y < b.TopLeft.Y+b.Height && b.TopLeft.Y < a.TopLeft.Y+a.Height {
+						t.Fatalf("children %d and %d overlap at %v and %v", a.ID, b.ID, *a.TopLeft, *b.TopLeft)
+					}
+				}
+			}
+			gap := map[geo.Orientation]float64{
+				geo.Right:  sink.TopLeft.X - frame.TopLeft.X - frame.Width,
+				geo.Left:   frame.TopLeft.X - sink.TopLeft.X - sink.Width,
+				geo.Bottom: sink.TopLeft.Y - frame.TopLeft.Y - frame.Height,
+				geo.Top:    frame.TopLeft.Y - sink.TopLeft.Y - sink.Height,
+			}[dir]
+			if gap < 0 {
+				t.Fatalf("the sink is not after its frame: gap %v", gap)
+			}
+		})
+	}
+}

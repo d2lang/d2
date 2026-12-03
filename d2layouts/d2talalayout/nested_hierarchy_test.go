@@ -183,6 +183,46 @@ input.web.private -> worker.batch.task
 	})
 }
 
+// A shape without a connection to its siblings must not cost them their ranks.
+// Fully unconnected shapes share one compact grid instead of a place each
+// across the flow; beside this chain the grid is a single line along it. Those
+// connected outside their frame stay side by side, where each keeps a clear way
+// out.
+func TestNestedHierarchyKeepsRanksBesideLooseShapes(t *testing.T) {
+	const source = `shape: hierarchy
+direction: right
+n
+e -> a.x
+e -> b.x
+a: {l; m; n; x -> y -> z}
+b: {p; q; x -> y -> z}
+b.p -> c
+b.q -> d
+`
+	for _, d := range []string{"right", "left", "down", "up"} {
+		t.Run(d, func(t *testing.T) {
+			input := strings.Replace(source, "direction: right", "direction: "+d, 1)
+			diagram := compileRoutingDiagram(t, t.Context(), input, 1, &d2svg.RenderOpts{})
+			for _, e := range diagram.Connections {
+				assertNestedMonotone(t, d, e.ID, e.Route)
+			}
+			along, across := map[string]int{}, map[string]int{}
+			for _, s := range diagram.Shapes {
+				along[s.ID], across[s.ID] = s.Pos.X, s.Pos.Y
+				if d == "down" || d == "up" {
+					along[s.ID], across[s.ID] = s.Pos.Y, s.Pos.X
+				}
+			}
+			if across["a.l"] != across["a.m"] || across["a.m"] != across["a.n"] {
+				t.Errorf("unconnected shapes spread across the flow: %d, %d, %d", across["a.l"], across["a.m"], across["a.n"])
+			}
+			if along["b.p"] != along["b.q"] {
+				t.Errorf("shapes connected outside their frame start at %d and %d", along["b.p"], along["b.q"])
+			}
+		})
+	}
+}
+
 func TestNestedHierarchyRoundedTerminalClearance(t *testing.T) {
 	const source = `shape: hierarchy
 direction: right

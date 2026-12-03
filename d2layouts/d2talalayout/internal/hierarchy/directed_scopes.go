@@ -1097,10 +1097,14 @@ func packPlacedDirectedComponents(
 	return chosen.w, chosen.h, chosen.w + compGap
 }
 
-// packIsolatedDirectedBlocks places disconnected single-node blocks alongside
-// the ranked components in a compact 2D shelf grid using loop- and
-// outside-label-aware bounding boxes so isolated decorations never collide with
-// adjacent blocks or placed components.
+// packIsolatedDirectedBlocks places blocks that no connection joins to a
+// sibling next to the components already placed in a scope, in a compact
+// shelf grid. compW and compH are the extent of those components, and
+// crossOffset is where the next component would start across the flow. The
+// boxes include the loops and outside labels of every block whose proxy
+// already has a TopLeft, so isolated decorations do not collide with each
+// other or with the placed components. The directed and nested passes both
+// use it.
 func packIsolatedDirectedBlocks(isolated []*compoundBlock, horizontal bool, compW, compH, crossOffset float64) {
 	if len(isolated) == 0 {
 		return
