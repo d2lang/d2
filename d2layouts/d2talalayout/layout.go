@@ -355,6 +355,10 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if err != nil {
 		return err
 	}
+	best, err = considerParallelLabelLanes(workCtx, graph, input, best)
+	if err != nil {
+		return err
+	}
 	return applySeedResult(workCtx, graph, best)
 }
 
