@@ -28,6 +28,7 @@ const maxGraphSize = limits.MaxGraphSize
 // LayoutOptions configures one deterministic layout attempt.
 type LayoutOptions struct {
 	PortLengths              map[layoutgraph.EntityID]float64
+	PrescaleCaps             map[layoutgraph.EntityID]placement.AxisPrescale
 	Seed                     int64
 	CompactHierarchySpacing  bool
 	CompactHierarchyChannels bool
@@ -82,6 +83,7 @@ type pipeline struct {
 	forceReroute        bool
 	edgeRoutingComplete bool
 	alignAxesNeeded     bool
+	prescaleCaps        map[layoutgraph.EntityID]placement.AxisPrescale
 }
 
 // defaultPipelineStages is immutable after initialization. Tests that wrap or
@@ -160,7 +162,7 @@ func newPipeline(graph *layoutgraph.Graph, randSeed int64, storeSnapshots bool) 
 
 // prescaleStage takes trivial time, so it does not poll the context itself.
 func (p *pipeline) prescaleStage(ctx context.Context) error {
-	placement.Prescale(p.graph)
+	placement.PrescaleWithCaps(p.graph, p.prescaleCaps)
 	return nil
 }
 
@@ -540,6 +542,7 @@ func runLayout(ctx context.Context, graph *layoutgraph.Graph, options LayoutOpti
 		placement.ReservePortLengths(graph, options.PortLengths)
 	}
 	pipeline := newPipeline(graph, options.Seed, instrumentation.storeSnapshots)
+	pipeline.prescaleCaps = options.PrescaleCaps
 	if options.LoopClearance {
 		if err := loops.EnableSeparateCorners(workCtx, graph); err != nil {
 			return nil, err

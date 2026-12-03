@@ -5,6 +5,7 @@ import (
 	"context"
 	"math"
 
+	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
@@ -13,6 +14,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/shape"
 )
 
 // At most one trial of the selected seed, regardless of the number of ports
@@ -224,4 +226,423 @@ func preservesPortClearance(guard *limits.WorkGuard, before, after *layoutgraph.
 		}
 	}
 	return true, guard.Finish()
+}
+
+// countDistinctFacePorts counts distinct routed port coordinates on each of
+// node n's four sides (top, bottom, left, right) in a completed routed graph.
+func countDistinctFacePorts(n *layoutgraph.Node) (top, bottom, left, right int) {
+	if n == nil || n.TopLeft == nil {
+		return 0, 0, 0, 0
+	}
+	var faces [4][]float64 // 0=top, 1=bottom, 2=left, 3=right
+	addEnd := func(p, next *geo.Point) {
+		if p == nil || next == nil {
+			return
+		}
+		side, coord := classifyEndpointFace(n, p, next)
+		faces[side] = append(faces[side], coord)
+	}
+	for _, e := range n.Edges {
+		if e.IsInvisible || e.IsLoop() || len(e.Points) < 2 {
+			continue
+		}
+		if e.From == n {
+			addEnd(e.Points[0], e.Points[1])
+		}
+		if e.To == n {
+			addEnd(e.Points[len(e.Points)-1], e.Points[len(e.Points)-2])
+		}
+	}
+	distinct := func(coords []float64) int {
+		if len(coords) <= 1 {
+			return len(coords)
+		}
+		xsort.Ordered(coords)
+		cnt := 1
+		prev := coords[0]
+		for _, c := range coords[1:] {
+			if c-prev > 1.0 {
+				cnt++
+				prev = c
+			}
+		}
+		return cnt
+	}
+	return distinct(faces[0]), distinct(faces[1]), distinct(faces[2]), distinct(faces[3])
+}
+
+// considerPrescaleTrim inspects the finished winning layout's actual routed
+// port distribution per face. When Prescale inflated a node symmetrically on an
+// axis carrying <=1 distinct port:
+//   - If allowRelayout is true, it tries a clean axis-informed Pass 2 on the
+//     same seed first (optimal CellSize & native spacing).
+//   - Whenever Pass 2 flips orientation, perturbs crossings, or allowRelayout
+//     is false (e.g. after DirectedScopes), it falls back to in-place trimming
+//     via TrimPrescaledCandidate (preserving exact placement topology).
+func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, allowRelayout, directedMode, refineRoutes bool) (seedResult, error) {
+	// Skip very large graphs where an extra reroute pass would burn budget,
+	// and preserve exact fork-join symmetry on centered-branch layouts.
+	if len(incumbent.graph.Nodes) > 120 || len(incumbent.graph.Edges) > 180 || incumbent.centeredBranches {
+		return incumbent, nil
+	}
+	// Preserve undirected tree orientation by trimming in place instead of
+	// re-running full undirected placement (which may transpose the tree 90°).
+	if len(incumbent.graph.NodeToTree) > 0 && len(incumbent.graph.Directions) == 0 {
+		allowRelayout = false
+	}
+	measuredByID := make(map[layoutgraph.EntityID]*layoutgraph.Node, len(input.graph.Nodes))
+	for _, m := range input.graph.Nodes {
+		if m != nil {
+			measuredByID[m.ID] = m
+		}
+	}
+	var caps map[layoutgraph.EntityID]placement.AxisPrescale
+	var affected map[layoutgraph.EntityID]*layoutgraph.Node
+	for _, n := range incumbent.graph.Nodes {
+		if err := ctx.Err(); err != nil {
+			return incumbent, err
+		}
+		if n == nil || n.IsContainer() || n.FixedTopLeft != nil || n.DesiredWidth != nil || n.DesiredHeight != nil ||
+			n.IsTable() || n.IsClass() || n.IsImage() || n.IsInvisible || n.Shape.AspectRatio1() ||
+			n.ShapeType() == shape.STEP_TYPE || n.Sequence != nil || len(n.Edges) < 2 {
+			continue
+		}
+		orig := measuredByID[n.ID]
+		if orig == nil {
+			continue
+		}
+		if n.Width <= orig.Width+1.0 && n.Height <= orig.Height+1.0 {
+			continue
+		}
+		top, bot, left, right := countDistinctFacePorts(n)
+		tb := max(top, bot)
+		lr := max(left, right)
+		wantW := orig.Width
+		if tb >= 2 {
+			wantW = max(wantW, float64(tb+1)*placementcost.SideEdgeSpacing)
+			// Never shrink a loaded face that was intentionally stretched wider
+			// than the cross axis (e.g. HierarchyVisibility / directed fan stretch).
+			if n.Width > n.Height+1.0 {
+				wantW = n.Width
+			}
+		}
+		wantH := orig.Height
+		if lr >= 2 {
+			wantH = max(wantH, float64(lr+1)*placementcost.SideEdgeSpacing)
+			if n.Height > n.Width+1.0 {
+				wantH = n.Height
+			}
+		}
+		// Keep ovals wider than tall when they started horizontal so a multi-port
+		// left/right face does not turn an oval into a tall skinny vertical pill.
+		if n.ShapeType() == shape.OVAL_TYPE && orig.Width >= orig.Height {
+			wantW = max(wantW, wantH)
+		}
+		wantW = min(wantW, n.Width)
+		wantH = min(wantH, n.Height)
+		if wantW >= n.Width-1.0 && wantH >= n.Height-1.0 {
+			continue
+		}
+		if caps == nil {
+			caps = make(map[layoutgraph.EntityID]placement.AxisPrescale)
+			affected = make(map[layoutgraph.EntityID]*layoutgraph.Node)
+		}
+		caps[n.ID] = placement.AxisPrescale{Width: wantW, Height: wantH}
+		affected[n.ID] = n
+	}
+	if len(caps) == 0 {
+		return incumbent, nil
+	}
+
+	before, err := quality.Inspect(ctx, incumbent.graph)
+	if err != nil {
+		return incumbent, err
+	}
+	beforeDiags := countRouteDiagonals(incumbent.graph)
+	beforeCollinear := countCollinearRoutePairs(incumbent.graph)
+	beforeBends := countRouteBends(incumbent.graph)
+
+	admit := func(label string, graph *layoutgraph.Graph) (seedResult, bool, error) {
+		if graph == nil || graph == incumbent.graph {
+			return incumbent, false, nil
+		}
+		candidate, err := evaluateSeedResult(ctx, input, graph)
+		if err != nil {
+			return incumbent, false, err
+		}
+		candidate.seed = incumbent.seed
+		finished, err := finishSelectedLayout(ctx, source, input, candidate, refineRoutes)
+		if err != nil {
+			return incumbent, false, err
+		}
+		candidate, err = evaluateSeedResult(ctx, input, finished.graph)
+		if err != nil {
+			return incumbent, false, err
+		}
+		graph = candidate.graph
+		after, err := quality.Inspect(ctx, graph)
+		if err != nil {
+			return incumbent, false, err
+		}
+		afterDiags := countRouteDiagonals(graph)
+		afterCollinear := countCollinearRoutePairs(graph)
+		afterBends := countRouteBends(graph)
+		if after.NodeOverlaps > before.NodeOverlaps ||
+			after.TextOcclusions > before.TextOcclusions ||
+			after.RouteObstructions > before.RouteObstructions ||
+			after.HiddenTerminals > before.HiddenTerminals ||
+			after.InteriorCrossings > before.InteriorCrossings ||
+			after.Crossings > before.Crossings ||
+			afterDiags > beforeDiags ||
+			afterCollinear > beforeCollinear ||
+			(label == "trim" && afterBends > beforeBends && candidate.score.area >= incumbent.score.area*0.99) {
+			return incumbent, false, nil
+		}
+		var failedIDs []layoutgraph.EntityID
+		for _, n := range graph.Nodes {
+			prior := affected[n.ID]
+			if prior == nil {
+				continue
+			}
+			if !preservesSameFacePortClearance(prior, n) {
+				failedIDs = append(failedIDs, n.ID)
+			}
+		}
+		if len(failedIDs) > 0 {
+			return incumbent, false, &trimmedPortFailure{nodeIDs: failedIDs}
+		}
+		if candidate.score.area > incumbent.score.area+1.0 {
+			return incumbent, false, nil
+		}
+		candidate.seed = incumbent.seed
+		return candidate, true, nil
+	}
+
+	return refineSeedResult(ctx, incumbent, func() (seedResult, error) {
+		if allowRelayout {
+			graphA, err := engine.Layout(ctx, input.graph, engine.LayoutOptions{Seed: incumbent.seed, PrescaleCaps: caps})
+			if err == nil {
+				if cand, ok, admitErr := admit("2pass", graphA); ok {
+					return cand, nil
+				} else if admitErr != nil {
+					if _, isPort := admitErr.(*trimmedPortFailure); !isPort {
+						return incumbent, admitErr
+					}
+				}
+			}
+		}
+		trimCaps := caps
+		for attempt := 0; attempt < 2 && len(trimCaps) > 0; attempt++ {
+			graphB, err := engine.TrimPrescaledCandidate(ctx, incumbent.graph, input.graph, trimCaps, directedMode)
+			if err != nil {
+				return incumbent, err
+			}
+			cand, ok, admitErr := admit("trim", graphB)
+			if ok {
+				return cand, nil
+			}
+			if pf, isPort := admitErr.(*trimmedPortFailure); isPort && attempt == 0 && len(pf.nodeIDs) < len(trimCaps) {
+				nextCaps := make(map[layoutgraph.EntityID]placement.AxisPrescale, len(trimCaps)-len(pf.nodeIDs))
+				drop := make(map[layoutgraph.EntityID]bool, len(pf.nodeIDs))
+				for _, id := range pf.nodeIDs {
+					drop[id] = true
+				}
+				for id, c := range trimCaps {
+					if !drop[id] {
+						nextCaps[id] = c
+					}
+				}
+				trimCaps = nextCaps
+				continue
+			}
+			if admitErr != nil {
+				if _, isPort := admitErr.(*trimmedPortFailure); !isPort {
+					return incumbent, admitErr
+				}
+			}
+			break
+		}
+		return incumbent, nil
+	})
+}
+
+type trimmedPortFailure struct {
+	nodeIDs []layoutgraph.EntityID
+}
+
+func (e *trimmedPortFailure) Error() string { return "trimmed port clearance failure" }
+
+func countRouteBends(g *layoutgraph.Graph) int {
+	if g == nil {
+		return 0
+	}
+	bends := 0
+	for _, e := range g.Edges {
+		if e != nil && !e.IsInvisible && len(e.Points) > 2 {
+			bends += len(e.Points) - 2
+		}
+	}
+	return bends
+}
+
+// countCollinearRoutePairs counts pairs of distinct edges whose orthogonal
+// segments overlap collinearly by more than 2px (guards against turning crisp
+// separate wires into merged trunks during axis trimming).
+func countCollinearRoutePairs(g *layoutgraph.Graph) int {
+	if g == nil || len(g.Edges) < 2 {
+		return 0
+	}
+	type orthoSeg struct {
+		edge       int
+		horizontal bool
+		coord      float64
+		lo, hi     float64
+	}
+	var segs []orthoSeg
+	for ei, e := range g.Edges {
+		if e == nil || e.IsInvisible || len(e.Points) < 2 {
+			continue
+		}
+		for i := 1; i < len(e.Points); i++ {
+			a, b := e.Points[i-1], e.Points[i]
+			if math.Abs(a.Y-b.Y) <= 0.5 && math.Abs(a.X-b.X) > 2.0 {
+				segs = append(segs, orthoSeg{edge: ei, horizontal: true, coord: a.Y, lo: min(a.X, b.X), hi: max(a.X, b.X)})
+			} else if math.Abs(a.X-b.X) <= 0.5 && math.Abs(a.Y-b.Y) > 2.0 {
+				segs = append(segs, orthoSeg{edge: ei, horizontal: false, coord: a.X, lo: min(a.Y, b.Y), hi: max(a.Y, b.Y)})
+			}
+		}
+	}
+	seen := make(map[[2]int]struct{})
+	for i := 0; i < len(segs); i++ {
+		a := segs[i]
+		for j := i + 1; j < len(segs); j++ {
+			b := segs[j]
+			if a.edge == b.edge || a.horizontal != b.horizontal {
+				continue
+			}
+			if math.Abs(a.coord-b.coord) > 0.5 {
+				continue
+			}
+			if min(a.hi, b.hi)-max(a.lo, b.lo) > 2.0 {
+				k := [2]int{a.edge, b.edge}
+				if k[0] > k[1] {
+					k[0], k[1] = k[1], k[0]
+				}
+				seen[k] = struct{}{}
+			}
+		}
+	}
+	return len(seen)
+}
+
+func classifyEndpointFace(n *layoutgraph.Node, p, next *geo.Point) (side int, coord float64) {
+	adx := math.Abs(p.X - next.X)
+	ady := math.Abs(p.Y - next.Y)
+	cx := n.TopLeft.X + n.Width/2
+	cy := n.TopLeft.Y + n.Height/2
+	if adx < ady {
+		if p.Y <= cy {
+			return 0, p.X
+		}
+		return 1, p.X
+	}
+	if ady < adx {
+		if p.X <= cx {
+			return 2, p.Y
+		}
+		return 3, p.Y
+	}
+	dt := math.Abs(p.Y-n.TopLeft.Y) / max(1, n.Height)
+	db := math.Abs(p.Y-(n.TopLeft.Y+n.Height)) / max(1, n.Height)
+	dl := math.Abs(p.X-n.TopLeft.X) / max(1, n.Width)
+	dr := math.Abs(p.X-(n.TopLeft.X+n.Width)) / max(1, n.Width)
+	mn := min(min(dt, db), min(dl, dr))
+	switch mn {
+	case dt:
+		return 0, p.X
+	case db:
+		return 1, p.X
+	case dl:
+		return 2, p.Y
+	default:
+		return 3, p.Y
+	}
+}
+
+// preservesSameFacePortClearance checks that trimming a node's unloaded axis
+// did not squeeze or fuse ports sharing the same face below SideEdgeSpacing.
+func preservesSameFacePortClearance(before, after *layoutgraph.Node) bool {
+	if before == nil || after == nil || before.TopLeft == nil || after.TopLeft == nil {
+		return false
+	}
+	priorEdge := make(map[layoutgraph.EntityID]*layoutgraph.Edge, len(before.Edges))
+	for _, e := range before.Edges {
+		priorEdge[e.ID] = e
+	}
+	type facePort struct {
+		coord float64
+		old   *geo.Point
+		edge  *layoutgraph.Edge
+	}
+	var faces [4][]facePort
+	add := func(e *layoutgraph.Edge, isSource bool) bool {
+		old := priorEdge[e.ID]
+		if old == nil || len(old.Points) < 2 || len(e.Points) < 2 {
+			return false
+		}
+		var p, next, oldP *geo.Point
+		if isSource {
+			p, next, oldP = e.Points[0], e.Points[1], old.Points[0]
+		} else {
+			p, next, oldP = e.Points[len(e.Points)-1], e.Points[len(e.Points)-2], old.Points[len(old.Points)-1]
+		}
+		side, coord := classifyEndpointFace(after, p, next)
+		faces[side] = append(faces[side], facePort{coord: coord, old: oldP, edge: e})
+		return true
+	}
+	for _, e := range after.Edges {
+		if e.IsInvisible || e.IsLoop() {
+			continue
+		}
+		if e.From == after && !add(e, true) {
+			return false
+		}
+		if e.To == after && !add(e, false) {
+			return false
+		}
+	}
+	const parallelSpacing = 36.0
+	const distinctSpacing = 15.0
+	for side, list := range faces {
+		if len(list) < 2 {
+			continue
+		}
+		// Top/Bottom (sides 0, 1) depend on Width; Left/Right (sides 2, 3) depend on Height.
+		faceShrank := (side <= 1 && after.Width < before.Width-0.5) ||
+			(side >= 2 && after.Height < before.Height-0.5)
+		xsort.Func(list, func(a, b facePort) int { return cmp.Compare(a.coord, b.coord) })
+		for i, a := range list {
+			for _, b := range list[i+1:] {
+				d := b.coord - a.coord
+				if d >= parallelSpacing-1e-6 {
+					break
+				}
+				oldD := math.Hypot(b.old.X-a.old.X, b.old.Y-a.old.Y)
+				// Never fuse two previously distinct ports into the same point.
+				if oldD >= 1.0 && d < 1.0 {
+					return false
+				}
+				minSpacing := distinctSpacing
+				if a.edge.IsDuplicateOf(b.edge) && faceShrank {
+					minSpacing = parallelSpacing
+				} else if a.edge.IsDuplicateOf(b.edge) {
+					minSpacing = 24.0
+				}
+				if d < minSpacing-1e-6 && d+1.0 < oldD {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }

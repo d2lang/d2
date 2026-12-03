@@ -17,7 +17,9 @@ import (
 func TestPrescaleRetainsAuthoredFont(t *testing.T) {
 	for _, size := range []int{11, 48} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
-			source := fmt.Sprintf("hub: Gateway {style.font-size: %d}\npeer: API\n", size) + strings.Repeat("hub -> peer\n", 4)
+			// Square shapes preserve 1:1 aspect ratio so prescaling enlarges both
+			// axes, exercising automatic font growth vs pinned authored font sizes.
+			source := fmt.Sprintf("hub: Gateway {shape: square; style.font-size: %d}\npeer: API {shape: square}\n", size) + strings.Repeat("hub -> peer\n", 4)
 			d := compileRoutingDiagram(t, t.Context(), source, 1, &d2svg.RenderOpts{})
 			if len(d.Shapes) != 2 {
 				t.Fatalf("got %d shapes, want hub and peer", len(d.Shapes))
@@ -64,7 +66,7 @@ func TestRepeatedLayoutKeepsAutomaticFontsAdjustable(t *testing.T) {
 	for _, serialized := range []bool{false, true} {
 		for _, edit := range []string{"automatic", "authored", "replace", "edit value", "shared scalar"} {
 			t.Run(fmt.Sprintf("%s/serialized=%t", edit, serialized), func(t *testing.T) {
-				src := "hub: Gateway\npeer: API\nhub -> peer"
+				src := "hub: Gateway {shape: square}\npeer: API {shape: square}\nhub -> peer"
 				if edit == "authored" {
 					src += "\nhub.style.font-size: 19"
 				}

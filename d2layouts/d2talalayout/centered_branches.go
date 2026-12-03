@@ -36,6 +36,7 @@ func considerCenteredBranches(ctx context.Context, graph *d2graph.Graph, input s
 			return incumbent, err
 		}
 		candidate.seed = incumbent.seed
+		candidate.centeredBranches = true
 		return candidate, nil
 	})
 }
