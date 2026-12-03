@@ -285,6 +285,16 @@ of edges and the square of the obstacle count, an estimate of the work in an
 orthogonal search. An expensive diagram gets one trial that can tighten both
 axes. Local route repairs and the requested seed search remain available.
 
+After the seed search the selected seed is laid out once more as a tight-gap
+trial. Gap normalization may then leave two connected nodes closer than its
+fixed target of 150, down to the minimum of 60. The tighter drawing replaces
+the selection only when the completed-layout score prefers it, and every later
+trial then places with the same option, so candidates are compared like for
+like. A pair keeps the fixed target when a connection between the two carries
+a label, when moving it would break up a fan or a rank, when the graph has a
+near or an outside label or icon that overhangs its node, or when a direction
+is declared and the gap is already within the target.
+
 A rigid-container trial that loses as placed is not dropped at once. It is
 first finished the way a winning one is, nested placement included, and kept
 when that scores better than the selection. This look-ahead has an allowance

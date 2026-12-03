@@ -260,6 +260,10 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if err != nil {
 		return err
 	}
+	workCtx, best, err = considerTightGaps(workCtx, input, best)
+	if err != nil {
+		return err
+	}
 	best, err = considerPlacementAxes(workCtx, input, best)
 	if err != nil {
 		return err

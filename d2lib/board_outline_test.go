@@ -15,7 +15,7 @@ import (
 func TestBoardOutlineWrapsSurvivingNodes(t *testing.T) {
 	const src = `vars: {d2-config: {animate-interval: 1600ms; animate-duration: 800ms}}
 direction: right
-intake: Intake
+intake: Order intake
 check: Verify order
 ledger: Ledger
 intake -> check -> ledger
