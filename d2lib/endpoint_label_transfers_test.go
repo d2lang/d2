@@ -3,10 +3,12 @@ package d2lib
 import (
 	"context"
 	"math"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2target"
 	d2log "github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
@@ -120,20 +122,114 @@ steps: {send: {(a -> b)[0]: {style.font-size: 32; source-arrowhead: null; target
 }
 
 func TestEndpointLabelTransferClearsCaptions(t *testing.T) {
+	for _, tc := range []struct {
+		name, example string
+		steps         []int
+		moving        int
+		reverseWire   bool
+	}{
+		{"request and reply", "session-handshake", []int{0, 2}, 1, false},
+		{"caption below wire", "session-handshake", []int{0, 2}, 1, true},
+		{"two passing hashes", "peer-sync", []int{0}, 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source, err := os.ReadFile("../docs/examples/endpoint-label-transfers/" + tc.example + ".d2")
+			if err != nil {
+				t.Fatal(err)
+			}
+			input := string(source)
+			if tc.reverseWire {
+				// Reverse the edge between the same two pinned nodes. TALA places
+				// the caption on the other side of this horizontal wire.
+				input = strings.ReplaceAll(input, "browser -> auth", "auth -> browser")
+			}
+			board, _ := compileContinuity(t, input, d2talalayout.ContinueBoard)
+			for _, index := range tc.steps {
+				step := board.Steps[index]
+				if len(step.TweenFrames) < 2 {
+					t.Fatalf("%s: missing transfer samples", step.Name)
+				}
+				passed := make([]bool, tc.moving)
+				for i, frame := range step.TweenFrames {
+					edge := &frame.Connections[0]
+					boxes := tweenRouteDecorations(edge, true)
+					if len(boxes) != 1+tc.moving {
+						t.Fatalf("%s sample %d: expected caption and %d messages, got %v", step.Name, i, tc.moving, boxes)
+					}
+					caption := boxes[0]
+					wireY := edge.Route[0].Y
+					captionAbove := float64(caption.Max.Y) < wireY
+					captionBelow := float64(caption.Min.Y) > wireY
+					if tc.reverseWire && !captionBelow || !tc.reverseWire && !captionAbove {
+						t.Fatalf("%s sample %d: unexpected caption %v for wire y=%.1f", step.Name, i, caption, wireY)
+					}
+					for j, message := range boxes[1:] {
+						for _, other := range boxes[:j+1] {
+							if message.Overlaps(other) {
+								t.Fatalf("%s sample %d: message %v overlaps %v", step.Name, i, message, other)
+							}
+						}
+						if message.Min.X >= caption.Max.X || message.Max.X <= caption.Min.X {
+							continue
+						}
+						passed[j] = true
+						if captionAbove && float64(message.Min.Y) < wireY || captionBelow && float64(message.Max.Y) > wireY {
+							t.Fatalf("%s sample %d: message %v passes on the occupied side of wire y=%.1f, caption %v", step.Name, i, message, wireY, caption)
+						}
+					}
+				}
+				for _, ok := range passed {
+					if !ok {
+						t.Fatalf("%s: expected each message to pass the caption", step.Name)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestEndpointLabelTransferAnticipatesArrivingCaption(t *testing.T) {
+	const source = `vars.d2-config: {animate-duration: 1s; animate-interval: 2s}
+browser: {left: 0; top: 0; width: 100; height: 60}
+auth: {left: 520; top: 0; width: 100; height: 60}
+browser -> auth: {source-arrowhead.label: verify}
+steps.send: {(browser -> auth)[0]: HTTPS {source-arrowhead.label: ""; target-arrowhead.label: verify}}`
+	board, graph := compileContinuity(t, source, d2talalayout.ContinueBoard)
+	arrival := board.Steps[0]
+	plan := planEndpointLabelTransfers(board, arrival, graph, graph.Steps[0])
+	// A structural transition can render outgoing geometry while the transfer
+	// is already underway. Choose the clear lane before the caption appears.
+	frame := *board
+	plan.apply(&frame, .4, true)
+	moving, arrived := &frame.Connections[0], &arrival.Connections[0]
+	wireY := moving.Route[0].Y
+	caption := tweenRouteTextBox(arrived.GetLabelTopLeft(), arrived.LabelWidth, arrived.LabelHeight)
+	if moving.HasLabel() || float64(caption.Max.Y) >= wireY {
+		t.Fatalf("expected an arriving caption above the wire: %v, wire y=%.1f", caption, wireY)
+	}
+	if pos := moving.GetArrowheadLabelPosition(true); pos.Y < wireY {
+		t.Fatalf("message left on the side where the caption will appear: %v, wire y=%.1f", pos, wireY)
+	}
+}
+
+func TestEndpointLabelSwapClearsInlineCaption(t *testing.T) {
 	d := compileEndpointLabels(t, `vars.d2-config: {animate-duration: 200ms; animate-interval: 1s}
 direction: right
 a -> b: HTTPS {source-arrowhead: GET; target-arrowhead: ACK}
 steps: {exchange: {(a -> b)[0]: {source-arrowhead: ACK; target-arrowhead: GET}}}`)
-	f := d.Steps[0].TweenFrames
-	c := &f[len(f)/2].Connections[0]
-	type rect struct{ x, y, w, h float64 }
-	box := func(p *geo.Point, w, h int) rect { return rect{p.X, p.Y, float64(w), float64(h)} }
-	overlaps := func(a, b rect) bool { return a.x < b.x+b.w && b.x < a.x+a.w && a.y < b.y+b.h && b.y < a.y+a.h }
-	caption := box(c.GetLabelTopLeft(), c.LabelWidth, c.LabelHeight)
-	src := box(c.GetArrowheadLabelPosition(false), c.SrcLabel.LabelWidth, c.SrcLabel.LabelHeight)
-	dst := box(c.GetArrowheadLabelPosition(true), c.DstLabel.LabelWidth, c.DstLabel.LabelHeight)
-	if overlaps(caption, src) || overlaps(caption, dst) || overlaps(src, dst) {
-		t.Fatalf("midflight text overlaps: HTTPS=%+v, ACK=%+v, GET=%+v", caption, src, dst)
+	frames := d.Steps[0].TweenFrames
+	c := &frames[len(frames)/2].Connections[0]
+	boxes := tweenRouteDecorations(c, true)
+	caption, first, second := boxes[0], boxes[1], boxes[2]
+	wireY := c.Route[0].Y
+	if float64(caption.Min.Y) > wireY || float64(caption.Max.Y) < wireY {
+		t.Fatalf("expected inline caption, got %v for wire y=%.1f", caption, wireY)
+	}
+	if first.Min.Y > second.Min.Y {
+		first, second = second, first
+	}
+	if first.Max.Y > caption.Min.Y || second.Min.Y < caption.Max.Y {
+		t.Fatalf("expected messages to pass above and below the inline caption: %v, %v, %v", first, caption, second)
 	}
 }
 
@@ -219,7 +315,7 @@ func TestEndpointLabelTransferFollowsBends(t *testing.T) {
 		c.IsCurve, c.BorderRadius, c.SrcArrow = curved, 14, d2target.TriangleArrowhead
 		label := &d2target.Text{Label: "GET", LabelWidth: 32, LabelHeight: 16}
 		path := c.EndpointMotionPath(2, 2)
-		tl := travelingEndpointLabel(c, path, label, .5, false).MotionTopLeft
+		tl := travelingEndpointLabel(c, path, label, .5, false, nil).MotionTopLeft
 		y := tl.Y + 8
 		if curved && (y < 70 || y > 81) || !curved && (y < 100 || y > 110) {
 			t.Fatalf("middle of bent route (curved=%v) landed at y=%v", curved, y)
@@ -231,7 +327,7 @@ func TestEndpointLabelTransferFollowsBends(t *testing.T) {
 				progress = 1
 			}
 			rest := c.GetArrowheadLabelPosition(dst)
-			moving := travelingEndpointLabel(c, path, label, progress, false).MotionTopLeft
+			moving := travelingEndpointLabel(c, path, label, progress, false, nil).MotionTopLeft
 			if math.Hypot(rest.X-moving.X, rest.Y-moving.Y) > 1e-8 {
 				t.Fatalf("label moved away from resting endpoint: %v, %v", rest, moving)
 			}

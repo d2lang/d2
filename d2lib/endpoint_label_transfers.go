@@ -20,6 +20,9 @@ type endpointLabelTransfers struct {
 
 type endpointLabelTransfer struct {
 	toSource, toTarget *d2target.Text
+	// Relative to the written source-to-target route. Pin it for the trip
+	// so a bend, moving caption, or newly visible label cannot flip lanes.
+	captionSide int
 }
 
 func endpointText(t *d2target.Text) string {
@@ -48,6 +51,7 @@ func planEndpointLabelTransfers(prev, next *d2target.Diagram, oldGraph, newGraph
 	before, after := byID(prev.Connections), byID(next.Connections)
 	oldIDs := opacityEdgeIDs(oldGraph)
 	var plan *endpointLabelTransfers
+	var oldShapes, newShapes map[string]*d2target.Shape
 	for origin, id := range opacityEdgeIDs(newGraph) {
 		old, dest := before[oldIDs[origin]], after[id]
 		if old == nil || dest == nil {
@@ -70,6 +74,16 @@ func planEndpointLabelTransfers(prev, next *d2target.Diagram, oldGraph, newGraph
 				from: prev, before: make(map[string]endpointLabelTransfer), after: make(map[string]endpointLabelTransfer),
 			}
 		}
+		caption, board, shapes := old, prev, &oldShapes
+		if !old.HasLabel() {
+			caption, board, shapes = dest, next, &newShapes
+		}
+		if caption.HasLabel() {
+			if *shapes == nil {
+				*shapes = gridEdgeShapeMap(board.Shapes)
+			}
+			change.captionSide = change.occupiedCaptionSide(caption, endpointLabelPath(caption, *shapes))
+		}
 		plan.before[old.ID], plan.after[dest.ID] = change, change
 	}
 	return plan
@@ -85,16 +99,10 @@ func (p *endpointLabelTransfers) apply(frame *d2target.Diagram, progress float64
 	for i := range frame.Connections {
 		edge := &frame.Connections[i]
 		change, ok := matches[edge.ID]
-		if !ok || len(edge.Route) < 2 || edge.IsCurve && (len(edge.Route)-1)%3 != 0 || slices.Contains(edge.Route, nil) {
+		if !ok {
 			continue
 		}
-		width := func(id string) float64 {
-			if s := shapes[id]; s != nil {
-				return s.RenderedStrokeWidth()
-			}
-			return 0
-		}
-		path := edge.EndpointMotionPath(width(edge.Src), width(edge.Dst))
+		path := endpointLabelPath(edge, shapes)
 		if path.Length() == 0 {
 			continue
 		}
@@ -124,19 +132,85 @@ func (p *endpointLabelTransfers) apply(frame *d2target.Diagram, progress float64
 		}
 		t := animation.EaseInOut(progress)
 		if change.toSource != nil {
-			// Returning traffic uses the opposite side when two labels pass.
-			edge.SrcLabel = travelingEndpointLabel(*edge, path, change.toSource, 1-t, change.toTarget != nil)
+			opposite := change.captionSide > 0
+			var inner *d2target.Text
+			if change.captionSide == 0 {
+				opposite = change.toTarget != nil
+			} else {
+				// Two messages passing an off-wire caption share the clear side.
+				// Leave the lane nearest the wire to the outgoing message.
+				inner = change.toTarget
+			}
+			edge.SrcLabel = travelingEndpointLabel(*edge, path, change.toSource, 1-t, opposite, inner)
 		}
 		if change.toTarget != nil {
-			edge.DstLabel = travelingEndpointLabel(*edge, path, change.toTarget, t, false)
+			edge.DstLabel = travelingEndpointLabel(*edge, path, change.toTarget, t, change.captionSide > 0, nil)
 		}
 	}
+}
+
+func endpointLabelPath(edge *d2target.Connection, shapes map[string]*d2target.Shape) d2target.IconMotionPath {
+	if len(edge.Route) < 2 || edge.IsCurve && (len(edge.Route)-1)%3 != 0 || slices.Contains(edge.Route, nil) {
+		return d2target.IconMotionPath{}
+	}
+	width := func(id string) float64 {
+		if s := shapes[id]; s != nil {
+			return s.RenderedStrokeWidth()
+		}
+		return 0
+	}
+	return edge.EndpointMotionPath(width(edge.Src), width(edge.Dst))
+}
+
+// An offset caption occupies one of the two ordinary lanes. Measure it against
+// the nearest segment of the painted route, including curves and rounded bends.
+// An inline caption or a caption well away from either lane leaves both usable.
+func (change *endpointLabelTransfer) occupiedCaptionSide(edge *d2target.Connection, path d2target.IconMotionPath) int {
+	if path.Length() == 0 {
+		return 0
+	}
+	topLeft := edge.GetLabelTopLeft()
+	if topLeft == nil {
+		return 0
+	}
+	center := geo.Point{X: topLeft.X + float64(edge.LabelWidth)/2, Y: topLeft.Y + float64(edge.LabelHeight)/2}
+	closest, distance := 1, math.Inf(1)
+	for i := 1; i < len(path.Points); i++ {
+		if d := center.DistanceToLine(&path.Points[i-1], &path.Points[i]); d < distance {
+			distance, closest = d, i
+		}
+	}
+	a, b := path.Points[closest-1], path.Points[closest]
+	nx, ny := geo.GetUnitNormalVector(b.X, b.Y, a.X, a.Y)
+	signed := (center.X-a.X)*nx + (center.Y-a.Y)*ny
+	extent := func(w, h int) float64 {
+		return float64(w)*math.Abs(nx) + float64(h)*math.Abs(ny)
+	}
+	// Centered captions are rounded to whole pixels by the labeler.
+	if math.Abs(signed) <= 1 {
+		return 0
+	}
+	var messageDepth float64
+	for _, text := range [...]*d2target.Text{change.toSource, change.toTarget} {
+		if text != nil {
+			messageDepth = max(messageDepth, extent(text.LabelWidth, text.LabelHeight))
+		}
+	}
+	captionRadius := extent(edge.LabelWidth, edge.LabelHeight) / 2
+	laneDepth := edge.RenderedStrokeWidth()/2 + 2*label.PADDING + messageDepth
+	if math.Abs(signed)-captionRadius > laneDepth || distance > math.Hypot(float64(edge.LabelWidth), float64(edge.LabelHeight))/2+laneDepth {
+		return 0
+	}
+	if signed > 0 {
+		return 1
+	}
+	return -1
 }
 
 // Join the endpoint labels' resting positions to a path beside the painted wire.
 // Text stays upright as it rounds a corner. At each point the gap accounts for
 // the projected width and height of the lettering along the local normal.
-func travelingEndpointLabel(edge d2target.Connection, path d2target.IconMotionPath, text *d2target.Text, t float64, opposite bool) *d2target.Text {
+func travelingEndpointLabel(edge d2target.Connection, path d2target.IconMotionPath, text *d2target.Text, t float64, opposite bool, inner *d2target.Text) *d2target.Text {
 	edge.SrcLabel, edge.DstLabel = text, text
 	w, h := float64(text.LabelWidth)/2, float64(text.LabelHeight)/2
 	dock := func(dst bool) geo.Point {
@@ -165,6 +239,12 @@ func travelingEndpointLabel(edge d2target.Connection, path d2target.IconMotionPa
 		nx, ny = -nx, -ny
 	}
 	offset := endpointLabelClearance(&edge, center, nx, ny, w, h)
+	if inner != nil {
+		iw, ih := float64(inner.LabelWidth)/2, float64(inner.LabelHeight)/2
+		innerOffset := endpointLabelClearance(&edge, center, nx, ny, iw, ih)
+		separation := (iw+w)*math.Abs(nx) + (ih+h)*math.Abs(ny) + label.PADDING
+		offset = max(offset, innerOffset+separation)
+	}
 	// Blend the lateral displacement near the two docks. This also lets
 	// opposite-side traffic depart and arrive in the ordinary resting position.
 	lead, tail := path.PointAt(start), path.PointAt(end)

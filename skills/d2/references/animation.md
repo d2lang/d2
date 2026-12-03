@@ -85,7 +85,7 @@ Animate flowing traffic on any connection without extra steps:
 
 ### Send a label once
 
-Move the same text from one end of a connection to the other in a step. With a positive `animate-duration`, the text follows the wire once and stays at the receiving end. Swap the source and target assignments to send it back. The main connection label can describe the channel throughout.
+Move the same text from one end of a connection to the other in a step. With a positive `animate-duration`, the text follows the wire once and stays at the receiving end. Swap the source and target assignments to send it back. If the connection caption sits just above the wire, the moving text passes below it. Two messages exchanging ends use separate lanes.
 
 ```d2
 vars.d2-config.animate-interval: 1800ms
