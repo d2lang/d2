@@ -104,3 +104,55 @@ func TestPlaceNestedPlacesLooseChildren(t *testing.T) {
 		})
 	}
 }
+
+// The nears and clusters that the ordinary placement derived for the shapes of
+// a scope describe the arrangement it replaces, so they go with it. Those
+// outside that scope stay.
+func TestPlaceNestedDropsOnlyReplacedNearsAndClusters(t *testing.T) {
+	g, order, add := nestedTestGraph()
+	// Like a cluster after placement: its vessel has left the graph.
+	cluster := func(id layoutgraph.EntityID, container *layoutgraph.Node, members ...*layoutgraph.Node) *layoutgraph.Cluster {
+		vessel := layoutgraph.NewNode(id, 140, 60)
+		vessel.SetClusterVessel(true)
+		c := &layoutgraph.Cluster{Vessel: vessel, Nodes: members, Container: container, Graph: g}
+		g.Clusters[vessel] = c
+		for _, n := range members {
+			n.Cluster = c
+		}
+		return c
+	}
+	// Only x asks for a hierarchy, and its frame y gives it a scope to lay out.
+	x := add(nil, 1000, 1000)
+	x.ForceHierarchy = true
+	y := add(x, 400, 400)
+	d, e := add(y, 60, 60), add(y, 60, 60)
+	j, k := add(x, 60, 60), add(x, 60, 60)
+	a, b := add(nil, 60, 60), add(nil, 60, 60)
+	connectFixedHierarchyTestEdge(g, d, e)
+	connectFixedHierarchyTestEdge(g, e, j)
+	connectFixedHierarchyTestEdge(g, e, k)
+	j.AddNear(k)
+	a.AddNear(b)
+	inside, outside := cluster(100, x, j, k), cluster(101, nil, a, b)
+
+	changed, err := PlaceNested(t.Context(), g, order, map[*layoutgraph.Node]bool{})
+	if err != nil || !changed {
+		t.Fatalf("changed %v, err %v", changed, err)
+	}
+	for _, n := range []*layoutgraph.Node{j, k} {
+		if len(n.Nears) > 0 || n.Cluster != nil {
+			t.Errorf("child %d of x kept %d nears and cluster %v", n.ID, len(n.Nears), n.Cluster != nil)
+		}
+	}
+	if g.Clusters[inside.Vessel] != nil || inside.Vessel.IsClusterVessel() {
+		t.Error("the graph kept the cluster of x")
+	}
+	for _, n := range []*layoutgraph.Node{a, b} {
+		if len(n.Nears) != 1 || n.Cluster != outside {
+			t.Errorf("node %d outside x lost its near or its cluster", n.ID)
+		}
+	}
+	if g.Clusters[outside.Vessel] != outside || !outside.Vessel.IsClusterVessel() {
+		t.Error("the graph lost the cluster outside x")
+	}
+}

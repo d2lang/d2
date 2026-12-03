@@ -20,8 +20,11 @@ func considerNestedHierarchy(ctx context.Context, source *d2graph.Graph, input s
 		}
 		order := make(map[layoutgraph.EntityID]int, len(source.Objects))
 		for i, n := range source.Objects {
-			// Constant near positions are handled outside the core engine and
-			// do not produce a node-to-node Nears entry in its layout graph.
+			// Any near written in the source keeps the ordinary layout. A near
+			// to a shape becomes a Nears entry, and the engine takes every
+			// Nears entry for one the ordinary placement derived and drops it.
+			// A constant near leaves no Nears entry; it is placed outside the
+			// core engine.
 			if n.NearKey != nil {
 				return incumbent, nil
 			}

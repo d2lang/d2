@@ -16,7 +16,9 @@ import (
 // PlaceNested contracts each child frame to its measured box. Each real
 // connection appears in the sibling graph of its lowest common ancestor. Thus
 // internal precedence survives contraction and an external edge still pulls
-// its two enclosing blocks into successive ranks.
+// its two enclosing blocks into successive ranks. It drops the nears and
+// clusters of every shape in a scope it lays out again, so the caller must
+// refuse authored nears first.
 func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgraph.EntityID]int, headers map[*layoutgraph.Node]bool) (bool, error) {
 	guard, err := limits.NewWorkGuard(ctx, "Nested hierarchy", limits.MaxEngineWorkUnits)
 	if err != nil {
@@ -54,6 +56,7 @@ func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgrap
 						delete(prev.Levels(), member)
 						member.Hierarchy = nil
 					}
+					forgetDerivedNearsAndCluster(g, member)
 				}
 			}
 			ok, err := p.scope(ctx, parent, dir)
@@ -82,6 +85,25 @@ func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgrap
 	}
 	ok, err := visit(nil, geo.Bottom)
 	return changed && ok, err
+}
+
+// forgetDerivedNearsAndCluster drops every near of n, on both sides, and n's
+// cluster. It does not check where they came from: the caller has refused
+// authored nears, so all of them are hints that the ordinary placement derived
+// for the arrangement being replaced, and a cluster would also bundle its
+// members' routes. Derived nears and clusters only join siblings, so a scope
+// that is laid out again loses its own and the rest of the drawing keeps the
+// others.
+func forgetDerivedNearsAndCluster(g *layoutgraph.Graph, n *layoutgraph.Node) {
+	for near := range n.Nears {
+		delete(near.Nears, n)
+	}
+	clear(n.Nears)
+	if c := n.Cluster; c != nil {
+		delete(g.Clusters, c.Vessel)
+		c.Vessel.UnmarkClusterVessel()
+		n.Cluster = nil
+	}
 }
 
 type nestedPlacement struct {

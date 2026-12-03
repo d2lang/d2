@@ -262,3 +262,71 @@ ingest.job.style.border-radius: 32
 		}
 	}
 }
+
+// The ordinary placement derives nears and clusters that nobody wrote. They
+// must not keep a requested hierarchy from being laid out, nor bundle the new
+// routes so that the candidate loses the comparison.
+func TestNestedHierarchyReplacesDerivedNearsAndClusters(t *testing.T) {
+	for _, tc := range []struct{ name, source string }{
+		{"clusters", `shape: hierarchy
+a -> x.c
+b -> x.c
+x: {
+  c -> d
+  c -> e
+  c -> f
+}
+x.d -> g
+`},
+		{"nears", `shape: hierarchy
+a -> x.b
+a -> x.c
+x: {
+  b -> d
+  c -> d
+  c -> e
+}
+x.d -> f
+`},
+		{"cluster outside", `a -> b
+a -> c
+x: {
+  shape: hierarchy
+  y: {d -> e}
+  z: {f -> g}
+  w: {h -> i}
+  y.e -> j
+  z.g -> j
+  w.i -> j
+}
+x.j -> a
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			diagram := compileRoutingDiagram(t, t.Context(), tc.source, 1, &d2svg.RenderOpts{})
+			shapes := make(map[string]d2target.Shape)
+			for _, s := range diagram.Shapes {
+				shapes[s.ID] = s
+			}
+			var fan []*geo.Point
+			for _, e := range diagram.Connections {
+				if e.Src == "a" {
+					fan = append(fan, e.Route[0])
+				}
+				// In "cluster outside" only x asks for a hierarchy.
+				if tc.name == "cluster outside" && !strings.HasPrefix(e.ID, "x.") {
+					continue
+				}
+				assertNestedMonotone(t, "down", e.ID, e.Route)
+				if src, dst := shapes[e.Src], shapes[e.Dst]; dst.Pos.Y < src.Pos.Y+src.Height {
+					t.Errorf("%s does not reach a lower rank", e.ID)
+				}
+			}
+			// Only x is laid out again here, so the cluster of b and c outside
+			// it survives and a's two arrows still leave on one shared shaft.
+			if tc.name == "cluster outside" && !fan[0].Equals(fan[1]) {
+				t.Errorf("a no longer starts one shaft for its fan: %v, %v", fan[0], fan[1])
+			}
+		})
+	}
+}

@@ -29,12 +29,17 @@ func HasNestedHierarchy(graph *layoutgraph.Graph) bool {
 }
 
 // NestedHierarchyCandidate evaluates the containment tree on a private graph.
+// The caller must refuse authored nears first: every near and cluster in a
+// scope that is laid out again is taken for one the ordinary placement
+// derived, and dropped.
 func NestedHierarchyCandidate(ctx context.Context, graph *layoutgraph.Graph, order map[layoutgraph.EntityID]int) (*layoutgraph.Graph, error) {
 	if !HasNestedHierarchy(graph) {
 		return graph, nil
 	}
+	// Nears and clusters do not stop the route: PlaceNested drops those of
+	// the scopes it lays out again.
 	for _, n := range graph.Nodes {
-		if n.FixedTopLeft != nil || len(n.Nears) > 0 || n.Sequence != nil || n.Cluster != nil || n.IsInvisible || (n.IsContainer() && n.ShapeType() != shape.SQUARE_TYPE && n.ShapeType() != "") {
+		if n.FixedTopLeft != nil || n.Sequence != nil || n.IsInvisible || (n.IsContainer() && n.ShapeType() != shape.SQUARE_TYPE && n.ShapeType() != "") {
 			return graph, nil
 		}
 	}
