@@ -313,10 +313,18 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, proxy *layou
 	}
 	if len(loose) > 0 {
 		// A place of its own across the flow for each loose block would
-		// stretch the scope into a long ribbon. Pack them in a compact grid
-		// after the groups, as the directed pass does.
+		// stretch the scope into a long ribbon. Pack them in a compact grid,
+		// as the directed pass does. In a vertical flow the packer puts rows
+		// under groups wider than tall. A connection between their bottom
+		// rank and a shape outside the scope would have to cross those rows,
+		// so then the grid goes beside the groups: with no width to fill,
+		// the packer makes columns there.
 		tl, br := blocksBoundingBoxWithLoops(placed)
-		packIsolatedDirectedBlocks(loose, dir.IsHorizontal(), br.X-tl.X, br.Y-tl.Y, offset)
+		w := br.X - tl.X
+		if !dir.IsHorizontal() && leavesUnder(placed) {
+			w = 0
+		}
+		packIsolatedDirectedBlocks(loose, dir.IsHorizontal(), w, br.Y-tl.Y, offset)
 	}
 	return nil
 }
@@ -329,6 +337,36 @@ func linkedOutside(b *compoundBlock) bool {
 		for _, e := range member.Edges {
 			if !member.Adjacent(e).IsDescendantOf(b.original) {
 				return true
+			}
+		}
+	}
+	return false
+}
+
+// leavesUnder reports whether a connection joins a shape of the bottom rank of
+// the placed blocks to a shape outside their scope.
+func leavesUnder(placed []*compoundBlock) bool {
+	if len(placed) == 0 || placed[0].original.Container == nil {
+		return false
+	}
+	scope := placed[0].original.Container
+	// The lowest box lies in the bottom rank, and so does every block that
+	// reaches below its top.
+	var lowest *layoutgraph.Node
+	for _, b := range placed {
+		if lowest == nil || b.proxy.TopLeft.Y+b.proxy.Height > lowest.TopLeft.Y+lowest.Height {
+			lowest = b.proxy
+		}
+	}
+	for _, b := range placed {
+		if b.proxy.TopLeft.Y+b.proxy.Height <= lowest.TopLeft.Y {
+			continue
+		}
+		for _, member := range b.members {
+			for _, e := range member.Edges {
+				if !member.Adjacent(e).IsDescendantOf(scope) {
+					return true
+				}
 			}
 		}
 	}

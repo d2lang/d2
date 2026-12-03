@@ -216,3 +216,55 @@ func TestPlaceNestedKeepsRoomForLoops(t *testing.T) {
 		}
 	}
 }
+
+// In a vertical flow, the loose children of a frame go in rows under a group
+// that is wider than tall, which keeps the frame compact. A connection between
+// the group's bottom rank and a shape outside the frame would have to cross
+// those rows, so then the loose children go beside the group.
+func TestPlaceNestedKeepsLooseChildrenOffExits(t *testing.T) {
+	for _, dir := range []geo.Orientation{geo.Bottom, geo.Top} {
+		for _, exit := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/exit=%t", dir.ToString(), exit), func(t *testing.T) {
+				g, order, add := nestedTestGraph()
+				g.IsRootHierarchy = true
+				g.Directions[nil] = dir
+				frame := add(nil, 800, 800)
+				hub := add(frame, 60, 60)
+				group := []*layoutgraph.Node{hub}
+				for range 4 {
+					leaf := add(frame, 60, 60)
+					connectFixedHierarchyTestEdge(g, hub, leaf)
+					group = append(group, leaf)
+				}
+				loose := []*layoutgraph.Node{add(frame, 60, 60), add(frame, 60, 60), add(frame, 60, 60)}
+				outside := add(nil, 60, 60)
+				switch {
+				case !exit:
+					connectFixedHierarchyTestEdge(g, frame, outside)
+				case dir == geo.Bottom:
+					// The leaves are the bottom rank of a downward flow.
+					connectFixedHierarchyTestEdge(g, group[1], outside)
+				default:
+					// The hub is the bottom rank of an upward flow.
+					connectFixedHierarchyTestEdge(g, outside, hub)
+				}
+				changed, err := PlaceNested(t.Context(), g, order, map[*layoutgraph.Node]bool{})
+				if err != nil || !changed {
+					t.Fatalf("changed %v, err %v", changed, err)
+				}
+				right, bottom := math.Inf(-1), math.Inf(-1)
+				for _, n := range group {
+					right, bottom = max(right, n.TopLeft.X+n.Width), max(bottom, n.TopLeft.Y+n.Height)
+				}
+				for _, n := range loose {
+					if exit && n.TopLeft.X < right {
+						t.Errorf("loose child %d at %v is not beside the group, which ends at x=%v", n.ID, *n.TopLeft, right)
+					}
+					if !exit && n.TopLeft.Y < bottom {
+						t.Errorf("loose child %d at %v is not under the group, which ends at y=%v", n.ID, *n.TopLeft, bottom)
+					}
+				}
+			})
+		}
+	}
+}

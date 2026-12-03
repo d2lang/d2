@@ -232,41 +232,56 @@ input.web.private -> worker.batch.task
 
 // A shape without a connection to its siblings must not cost them their ranks.
 // Fully unconnected shapes share one compact grid instead of a place each
-// across the flow; beside this chain the grid is a single line along it. Those
-// connected outside their frame stay side by side, where each keeps a clear way
-// out.
+// across the flow. Here it lies beside the ranked shapes, across the flow from
+// them. A chain leaves room there. A fan is wider than tall, but connections
+// enter its first rank and leave its last, and rows of loose shapes under it
+// would stand in their way. Shapes connected outside their frame stay side by
+// side, where each keeps a clear way out.
 func TestNestedHierarchyKeepsRanksBesideLooseShapes(t *testing.T) {
-	const source = `shape: hierarchy
-direction: right
-n
-e -> a.x
-e -> b.x
-a: {l; m; n; x -> y -> z}
-b: {p; q; x -> y -> z}
-b.p -> c
-b.q -> d
-`
-	for _, d := range []string{"right", "left", "down", "up"} {
-		t.Run(d, func(t *testing.T) {
-			input := strings.Replace(source, "direction: right", "direction: "+d, 1)
-			diagram := compileRoutingDiagram(t, t.Context(), input, 1, &d2svg.RenderOpts{})
-			for _, e := range diagram.Connections {
-				assertNestedMonotone(t, d, e.ID, e.Route)
-			}
-			along, across := map[string]int{}, map[string]int{}
-			for _, s := range diagram.Shapes {
-				along[s.ID], across[s.ID] = s.Pos.X, s.Pos.Y
-				if d == "down" || d == "up" {
-					along[s.ID], across[s.ID] = s.Pos.Y, s.Pos.X
+	for _, frame := range []struct{ name, source string }{
+		// A chain is longer along the flow than across it.
+		{"chain", "a: {l; m; n; x -> y -> z}\n"},
+		// A fan is wider across the flow than along it, and its connections
+		// leave the frame on the far side.
+		{"fan", "a: {l; m; n; x -> y; x -> z; x -> w}\na.y -> g\na.z -> g\na.w -> g\n"},
+	} {
+		source := "shape: hierarchy\nn\ne -> a.x\ne -> b.x\n" + frame.source + "b: {p; q; x -> y -> z}\nb.p -> c\nb.q -> d\n"
+		for _, d := range []string{"right", "left", "down", "up"} {
+			t.Run(frame.name+"/"+d, func(t *testing.T) {
+				diagram := compileRoutingDiagram(t, t.Context(), source+"direction: "+d+"\n", 1, &d2svg.RenderOpts{})
+				for _, e := range diagram.Connections {
+					assertNestedMonotone(t, d, e.ID, e.Route)
 				}
-			}
-			if across["a.l"] != across["a.m"] || across["a.m"] != across["a.n"] {
-				t.Errorf("unconnected shapes spread across the flow: %d, %d, %d", across["a.l"], across["a.m"], across["a.n"])
-			}
-			if along["b.p"] != along["b.q"] {
-				t.Errorf("shapes connected outside their frame start at %d and %d", along["b.p"], along["b.q"])
-			}
-		})
+				along, across := map[string]int{}, map[string]int{}
+				for _, s := range diagram.Shapes {
+					along[s.ID], across[s.ID] = s.Pos.X, s.Pos.Y
+					if d == "down" || d == "up" {
+						along[s.ID], across[s.ID] = s.Pos.Y, s.Pos.X
+					}
+				}
+				// Across the flow, the unconnected shapes of a start after its
+				// ranked shapes end.
+				loose, ranked := math.MaxInt, math.MinInt
+				for _, s := range diagram.Shapes {
+					if !strings.HasPrefix(s.ID, "a.") {
+						continue
+					}
+					if s.ID == "a.l" || s.ID == "a.m" || s.ID == "a.n" {
+						loose = min(loose, across[s.ID])
+					} else if d == "down" || d == "up" {
+						ranked = max(ranked, s.Pos.X+s.Width)
+					} else {
+						ranked = max(ranked, s.Pos.Y+s.Height)
+					}
+				}
+				if loose <= ranked {
+					t.Errorf("unconnected shapes start at %d across the flow, before the ranked shapes end at %d", loose, ranked)
+				}
+				if along["b.p"] != along["b.q"] {
+					t.Errorf("shapes connected outside their frame start at %d and %d", along["b.p"], along["b.q"])
+				}
+			})
+		}
 	}
 }
 
