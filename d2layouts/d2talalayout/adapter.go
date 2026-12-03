@@ -395,13 +395,14 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		talaEdge.MinWidth = int(minWidth)
 		talaEdge.MinHeight = int(minHeight)
 
-		if e.Label.Value != "" {
-			if e.IconStyle.Animated != nil {
-				conn := d2exporter.ToConnection(e, g.Theme)
-				if footprint := conn.MovingIconFootprint(); footprint != 0 {
-					talaEdge.MovingIcon = labelgeom.MovingIconGeometry{Footprint: footprint, StrokeWidth: conn.RenderedStrokeWidth(), BorderRadius: conn.BorderRadius, Insets: conn.IconLabelInsets}
-				}
+		if e.IconStyle.Animated != nil {
+			conn := d2exporter.ToConnection(e, g.Theme)
+			if footprint := conn.MovingIconFootprint(); footprint != 0 {
+				talaEdge.MovingIcon = labelgeom.MovingIconGeometry{Footprint: footprint, StrokeWidth: conn.RenderedStrokeWidth(), BorderRadius: conn.BorderRadius, Insets: conn.IconLabelInsets}
 			}
+		}
+
+		if e.Label.Value != "" {
 			talaEdge.Label = &layoutgraph.Label{
 				Text:   e.Label.Value,
 				Width:  float64(e.LabelDimensions.Width),

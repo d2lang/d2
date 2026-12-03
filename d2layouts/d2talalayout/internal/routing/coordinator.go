@@ -568,7 +568,9 @@ func routeEdgesWithResourceGuards(
 
 	var parentByAnnotation map[*layoutgraph.Edge]*layoutgraph.Node
 	var annotationCount map[*layoutgraph.Node]int
-	existingPortArrowheads := make(map[*OVGNode]map[layoutgraph.Arrowhead]struct{})
+	var treeFaceByEdge map[*layoutgraph.Edge]treeParentFaceKey
+	treePlan := buildTreeFacePlan(g, ovg.Ports)
+	existingPortEdges := make(map[*OVGNode][]*layoutgraph.Edge)
 	isRouted := map[*layoutgraph.Edge]struct{}{}
 	for _, node := range g.Nodes {
 		// we route each tree edge by iterating over the tree nodes, and routing with its sentinel edge
@@ -579,7 +581,7 @@ func routeEdgesWithResourceGuards(
 				continue
 			}
 
-			route, err := routeSentinelEdge(tree, ovg.Ports, ovg.Centers, existingPortArrowheads)
+			route, err := routeSentinelEdge(tree, ovg.Ports, ovg.Centers, existingPortEdges, treePlan)
 			if err != nil {
 				continue
 			}
@@ -593,18 +595,18 @@ func routeEdgesWithResourceGuards(
 				parentByAnnotation[e] = parent
 				annotationCount[parent]++
 			}
+			if len(treePlan.overflowFaces) > 0 {
+				if treeFaceByEdge == nil {
+					treeFaceByEdge = make(map[*layoutgraph.Edge]treeParentFaceKey)
+				}
+				treeFaceByEdge[e] = treeParentFaceKey{parent: parent, orientation: tree.Orientation}
+			}
 
 			existingRoutes = append(existingRoutes, route)
 			fromPort := route.OVGNodes[1]
 			toPort := route.OVGNodes[len(route.OVGNodes)-2]
-			if _, has := existingPortArrowheads[fromPort]; !has {
-				existingPortArrowheads[fromPort] = make(map[layoutgraph.Arrowhead]struct{})
-			}
-			if _, has := existingPortArrowheads[toPort]; !has {
-				existingPortArrowheads[toPort] = make(map[layoutgraph.Arrowhead]struct{})
-			}
-			existingPortArrowheads[fromPort][tree.SentinelEdge.SourceArrowhead] = struct{}{}
-			existingPortArrowheads[toPort][tree.SentinelEdge.TargetArrowhead] = struct{}{}
+			existingPortEdges[fromPort] = append(existingPortEdges[fromPort], e)
+			existingPortEdges[toPort] = append(existingPortEdges[toPort], e)
 			isRouted[tree.SentinelEdge] = struct{}{}
 		} else {
 			for _, routedEdge := range loops.Route(node) {
@@ -614,8 +616,9 @@ func routeEdgesWithResourceGuards(
 		}
 	}
 	// Keep a complete tree drawing as a fallback. A shared trunk cannot
-	// show multiple annotations anchored at the same port. Let the router
-	// score alternate ports for those branches while the tree stays put.
+	// show multiple annotations anchored at the same port, nor fit more
+	// style-distinct sibling branches than ports on the parent's facing side.
+	// Let the OVG router score alternate ports for those overflow branches.
 	var treeFallback []*Route
 	competingAnnotations := false
 	for parent, count := range annotationCount {
@@ -629,19 +632,26 @@ func routeEdgesWithResourceGuards(
 			competingAnnotations = true
 		}
 	}
-	if competingAnnotations && len(existingRoutes) == len(g.Edges) {
-		treeFallback = existingRoutes
-		existingRoutes = make([]*Route, 0, len(treeFallback))
-		for _, route := range treeFallback {
+	unrouteAnnotations := competingAnnotations && len(existingRoutes) == len(g.Edges)
+	unrouteOverflowStyles := len(treePlan.overflowFaces) > 0
+	if unrouteAnnotations || unrouteOverflowStyles {
+		if len(existingRoutes) == len(g.Edges) {
+			treeFallback = existingRoutes
+		}
+		kept := make([]*Route, 0, len(existingRoutes))
+		for _, route := range existingRoutes {
 			if err := ovgGuard.step(); err != nil {
 				return ovg, err
 			}
-			if annotationCount[parentByAnnotation[route.GEdge]] > 1 {
+			drop := (unrouteAnnotations && annotationCount[parentByAnnotation[route.GEdge]] > 1) ||
+				(unrouteOverflowStyles && treePlan.overflowFaces[treeFaceByEdge[route.GEdge]])
+			if drop {
 				delete(isRouted, route.GEdge)
 			} else {
-				existingRoutes = append(existingRoutes, route)
+				kept = append(kept, route)
 			}
 		}
+		existingRoutes = kept
 	}
 
 	unroutedEdges := make([]*layoutgraph.Edge, 0, len(g.Edges))
@@ -1058,11 +1068,12 @@ func routeAdditionalEdgesWithResourceLimits(
 func routeSentinelEdge(tree *layoutgraph.Tree,
 	portNodes map[*layoutgraph.Node][]*OVGNode,
 	centers map[*layoutgraph.Node]*OVGNode,
-	portArrowheads map[*OVGNode]map[layoutgraph.Arrowhead]struct{},
+	portEdges map[*OVGNode][]*layoutgraph.Edge,
+	plan *treeFacePlan,
 ) (*Route, error) {
 	// Note: we are the child node since we are considering the sentinel edge
 	edge := tree.SentinelEdge
-	treePath := treeEdgePath(tree, portNodes, portArrowheads)
+	treePath := treeEdgePath(tree, portNodes, portEdges, plan)
 
 	nodesFromSourcePortToTargetPort, err := routeInSShape(treePath)
 	if err != nil {
@@ -1527,11 +1538,11 @@ func edgeCanOverlapEdges(edge *layoutgraph.Edge, otherEdges []*layoutgraph.Edge,
 	if edge.IsDirected() {
 		return directedEdgesCanOverlap(edge, otherEdges)
 	}
-	if edge.TargetArrowheadLabel != nil || edge.SourceArrowheadLabel != nil {
+	if edge.TargetArrowheadLabel != nil || edge.SourceArrowheadLabel != nil || edge.MovingIcon.Footprint != 0 {
 		return false
 	}
 	for _, e := range otherEdges {
-		if e.TargetArrowheadLabel != nil || e.SourceArrowheadLabel != nil {
+		if e.TargetArrowheadLabel != nil || e.SourceArrowheadLabel != nil || e.MovingIcon.Footprint != 0 {
 			return false
 		}
 		if !edge.EquivalentStyles(e) {
@@ -1642,13 +1653,14 @@ func sameDirectedTarget(a, b *layoutgraph.Edge) bool {
 // they form a fan-in or fan-out (sharing exactly one endpoint, not both — exact
 // parallel duplicates must remain distinct). Each existing edge is examined once.
 func directedEdgesCanOverlap(edge *layoutgraph.Edge, others []*layoutgraph.Edge) bool {
-	if edge.TargetArrowheadLabel != nil || edge.SourceArrowheadLabel != nil {
+	if edge.TargetArrowheadLabel != nil || edge.SourceArrowheadLabel != nil || edge.MovingIcon.Footprint != 0 {
 		return false
 	}
 	for _, other := range others {
 		if !other.IsDirected() || sameDirectedSource(edge, other) == sameDirectedTarget(edge, other) ||
 			edge.SourceArrowhead != other.SourceArrowhead || edge.TargetArrowhead != other.TargetArrowhead ||
-			other.SourceArrowheadLabel != nil || other.TargetArrowheadLabel != nil || !edge.EquivalentStyles(other) {
+			other.SourceArrowheadLabel != nil || other.TargetArrowheadLabel != nil ||
+			other.MovingIcon.Footprint != 0 || !edge.EquivalentStyles(other) {
 			return false
 		}
 	}
