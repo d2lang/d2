@@ -191,3 +191,95 @@ func TestDirectedEdgesCanOverlapRejectsExactDuplicates(t *testing.T) {
 		})
 	}
 }
+
+func TestCrosshatchFacingBipartiteSideConvertsDetouredEdge(t *testing.T) {
+	makeRowK22 := func(labeled, obstructed bool) (*layoutgraph.Graph, []*layoutgraph.Edge) {
+		g := layoutgraph.NewGraph()
+		b := layoutgraph.NewNode(1, 54, 66)
+		d := layoutgraph.NewNode(2, 54, 66)
+		c := layoutgraph.NewNode(3, 53, 66)
+		e := layoutgraph.NewNode(4, 53, 66)
+		b.TopLeft = geo.NewPoint(0, 128)
+		d.TopLeft = geo.NewPoint(74, 128)
+		c.TopLeft = geo.NewPoint(1, 256)
+		e.TopLeft = geo.NewPoint(74, 256)
+		for _, n := range []*layoutgraph.Node{b, d, c, e} {
+			g.AddNewNodeToContainer(nil, n)
+		}
+		if obstructed {
+			blocker := layoutgraph.NewNode(9, 40, 20)
+			blocker.TopLeft = geo.NewPoint(44, 215)
+			g.AddNewNodeToContainer(nil, blocker)
+		}
+
+		vessel := layoutgraph.NewNode(5, 128, 66)
+		vessel.TopLeft = geo.NewPoint(0, 128)
+		vessel.Graph = g
+		cluster := &layoutgraph.Cluster{
+			Vessel:             vessel,
+			Nodes:              []*layoutgraph.Node{b, d},
+			Arrangement:        layoutgraph.Row,
+			DesiredArrangement: layoutgraph.Row,
+			Graph:              g,
+		}
+		b.Cluster = cluster
+		d.Cluster = cluster
+		g.Clusters[vessel] = cluster
+
+		bc := g.Connect(b, c)
+		be := g.Connect(b, e)
+		dc := g.Connect(d, c)
+		de := g.Connect(d, e)
+		edges := []*layoutgraph.Edge{bc, be, dc, de}
+		if labeled {
+			for _, edge := range edges {
+				edge.Label = &layoutgraph.Label{Text: "r", Width: 20, Height: 14}
+			}
+		}
+		// Simulate orthogonal routing sending b->e out b's top face around the diagram
+		// to dodge the crossing with d->c, leaving distinct ports on b.
+		bc.Points = []*geo.Point{geo.NewPoint(27, 194), geo.NewPoint(27, 256)}
+		be.Points = []*geo.Point{geo.NewPoint(12, 128), geo.NewPoint(12, 10), geo.NewPoint(188, 10), geo.NewPoint(188, 289), geo.NewPoint(127, 289)}
+		dc.Points = []*geo.Point{geo.NewPoint(101, 194), geo.NewPoint(101, 225), geo.NewPoint(27, 225), geo.NewPoint(27, 256)}
+		de.Points = []*geo.Point{geo.NewPoint(101, 194), geo.NewPoint(101, 256)}
+		cluster.EdgeAbductions = []*layoutgraph.EdgeAbduction{
+			{Edge: bc, OriginallyFrom: b, CurrentFrom: b, CurrentTo: c},
+			{Edge: be, OriginallyFrom: b, CurrentFrom: b, CurrentTo: e},
+			{Edge: dc, OriginallyFrom: d, CurrentFrom: d, CurrentTo: c},
+			{Edge: de, OriginallyFrom: d, CurrentFrom: d, CurrentTo: e},
+		}
+		return g, edges
+	}
+
+	t.Run("unlabeled unobstructed facing K2,2 converts all 4 edges including detoured edge", func(t *testing.T) {
+		g, edges := makeRowK22(false, false)
+		if err := Crosshatch(t.Context(), g); err != nil {
+			t.Fatalf("Crosshatch error: %v", err)
+		}
+		for i, edge := range edges {
+			if len(edge.Points) != 2 {
+				t.Fatalf("edge %d expected 2-point straight crosshatch route, got %d points: %v", i, len(edge.Points), edge.Points)
+			}
+		}
+	})
+
+	t.Run("labeled facing K2,2 skips detoured conversion to protect label readability", func(t *testing.T) {
+		g, edges := makeRowK22(true, false)
+		if err := Crosshatch(t.Context(), g); err != nil {
+			t.Fatalf("Crosshatch error: %v", err)
+		}
+		if len(edges[1].Points) != 5 {
+			t.Fatalf("expected labeled detoured edge to remain orthogonal, got %d points", len(edges[1].Points))
+		}
+	})
+
+	t.Run("obstructed corridor leaves detoured edge orthogonal", func(t *testing.T) {
+		g, edges := makeRowK22(false, true)
+		if err := Crosshatch(t.Context(), g); err != nil {
+			t.Fatalf("Crosshatch error: %v", err)
+		}
+		if len(edges[1].Points) != 5 {
+			t.Fatalf("expected obstructed detoured edge to remain orthogonal, got %d points", len(edges[1].Points))
+		}
+	})
+}

@@ -1,11 +1,13 @@
 package placement
 
 import (
+	"cmp"
 	"context"
 	"math"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"
+	"github.com/d2lang/d2/internal/xsort"
 
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -247,6 +249,9 @@ func tryMove(ctx context.Context, txn *layoutgraph.Transaction, g *layoutgraph.G
 	}
 
 	for _, attempt := range attempts {
+		if e != nil && !e.HasTableColumn() && attemptBreaksFanSymmetry(g, e, attempt.X != 0) {
+			continue
+		}
 		txn.AddOp(func() error {
 			if !attemptShift(g, e, connectedNodes, attempt.X, attempt.Y) {
 				return layoutgraph.ErrInvalidCandidate
@@ -301,4 +306,137 @@ func attemptShift(g *layoutgraph.Graph, aligningEdge *layoutgraph.Edge, nodes []
 	}
 
 	return true
+}
+
+// attemptBreaksFanSymmetry reports whether center-aligning e along the given
+// shift axis would pull a single non-median spoke of a symmetric multi-neighbor
+// fan onto its hub's centerline. It uses the same geometric fan criteria as
+// BalanceSymmetry and alignClusterSides (no sideways neighbors, same container,
+// aligned row/column, comparable neighbor areas) so AlignAxes only defers when
+// the subsequent symmetry stages will actually center the fan.
+func attemptBreaksFanSymmetry(g *layoutgraph.Graph, e *layoutgraph.Edge, shiftHorizontal bool) bool {
+	return isNonMedianAlignedFanPeer(g, e.From, e.To, shiftHorizontal) ||
+		isNonMedianAlignedFanPeer(g, e.To, e.From, shiftHorizontal)
+}
+
+func isNonMedianAlignedFanPeer(g *layoutgraph.Graph, hub, peer *layoutgraph.Node, shiftHorizontal bool) bool {
+	if hub == nil || peer == nil || hub.TopLeft == nil || peer.TopLeft == nil {
+		return false
+	}
+	if !(isSimple(g, hub) || hub.IsClusterVessel()) {
+		return false
+	}
+	if hub.Container != peer.Container {
+		return false
+	}
+	side := strictSideAlongFlow(hub, peer, shiftHorizontal)
+	if side == 0 {
+		return false
+	}
+	peers := []*layoutgraph.Node{peer}
+	peerSet := map[*layoutgraph.Node]struct{}{peer: {}}
+	for _, edge := range hub.Edges {
+		if edge.HasTableColumn() {
+			continue
+		}
+		other := hub.Adjacent(edge)
+		if other == nil || other == hub || other.TopLeft == nil {
+			continue
+		}
+		if hub.IsDescendantOf(other) || other.IsDescendantOf(hub) {
+			continue
+		}
+		otherSide := strictSideAlongFlow(hub, other, shiftHorizontal)
+		if otherSide == 0 {
+			// Sideways neighbor along the shift axis: hub is not a pure single-axis fan.
+			return false
+		}
+		if other == peer || otherSide != side {
+			continue
+		}
+		if other.Container != peer.Container {
+			return false
+		}
+		if _, exists := peerSet[other]; !exists {
+			peerSet[other] = struct{}{}
+			peers = append(peers, other)
+		}
+	}
+	if len(peers) < 2 {
+		return false
+	}
+	peerNodes := layoutgraph.Nodes(peers)
+	if placementcost.AxisScore(peerNodes) != 1 && !shareCenterAxis(peerNodes) {
+		return false
+	}
+	if hasUnevenAreas(peerNodes) {
+		return false
+	}
+	// If peers are directly connected to one another (e.g. a K3 triangle
+	// hub-p1-p2), axis-aligning one leg produces a clean right-angle triangle
+	// with fewer bends rather than breaking a symmetric open fan.
+	if anyPeersShareEdge(peers, peerSet) {
+		return false
+	}
+	if len(peers)%2 == 0 {
+		return true
+	}
+	xsort.Func(peers, func(a, b *layoutgraph.Node) int {
+		var ca, cb float64
+		if shiftHorizontal {
+			ca, cb = a.Center().X, b.Center().X
+		} else {
+			ca, cb = a.Center().Y, b.Center().Y
+		}
+		if order := cmp.Compare(ca, cb); order != 0 {
+			return order
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+	return peer != peers[len(peers)/2]
+}
+
+// strictSideAlongFlow returns -1 if other is strictly on the negative flow side
+// of hub (Top when shiftHorizontal, Left otherwise), +1 if strictly on the
+// positive flow side (Bottom when shiftHorizontal, Right otherwise), and 0 if
+// their projections overlap along the flow axis.
+func strictSideAlongFlow(hub, other *layoutgraph.Node, shiftHorizontal bool) int {
+	if shiftHorizontal {
+		if other.TopLeft.Y+other.Height < hub.TopLeft.Y {
+			return -1
+		}
+		if other.TopLeft.Y > hub.TopLeft.Y+hub.Height {
+			return 1
+		}
+		return 0
+	}
+	if other.TopLeft.X+other.Width < hub.TopLeft.X {
+		return -1
+	}
+	if other.TopLeft.X > hub.TopLeft.X+hub.Width {
+		return 1
+	}
+	return 0
+}
+
+func withinAlignedRowBand(a, b *layoutgraph.Node, shiftHorizontal bool) bool {
+	if shiftHorizontal {
+		return math.Abs(a.Center().Y-b.Center().Y) <= 0.5*math.Min(a.Height, b.Height)
+	}
+	return math.Abs(a.Center().X-b.Center().X) <= 0.5*math.Min(a.Width, b.Width)
+}
+
+func anyPeersShareEdge(peers []*layoutgraph.Node, peerSet map[*layoutgraph.Node]struct{}) bool {
+	for _, p := range peers {
+		for _, edge := range p.Edges {
+			other := p.Adjacent(edge)
+			if other == nil || other == p {
+				continue
+			}
+			if _, ok := peerSet[other]; ok {
+				return true
+			}
+		}
+	}
+	return false
 }

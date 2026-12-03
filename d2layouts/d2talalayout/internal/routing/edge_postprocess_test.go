@@ -800,3 +800,105 @@ func TestClusterBalancing(t *testing.T) {
 	assert.Equal(t, distributionVals[0], bf.Points[1].X)
 	assert.Equal(t, distributionVals[0], bf.Points[2].X)
 }
+
+func TestBalanceEdgeSegmentsDoesNotMergeOnePixelApartTracks(t *testing.T) {
+	ctx := withTestLogger(context.Background(), t)
+
+	t.Run("vertical_tracks_1px_apart", func(t *testing.T) {
+		g := layoutgraph.NewGraph()
+		d := layoutgraph.NewNode(1, 54, 66)
+		d.TopLeft = geo.NewPoint(0, 156)
+		b := layoutgraph.NewNode(2, 54, 66)
+		b.TopLeft = geo.NewPoint(204, 156)
+		e := layoutgraph.NewNode(3, 53, 66)
+		e.TopLeft = geo.NewPoint(0, 312)
+		c := layoutgraph.NewNode(4, 53, 66)
+		c.TopLeft = geo.NewPoint(205, 312)
+		for _, n := range []*layoutgraph.Node{d, b, e, c} {
+			g.AddNewNodeToContainer(nil, n)
+		}
+
+		de := g.Connect(d, e)
+		de.TargetArrowhead = layoutgraph.TriangleArrowhead
+		de.Points = []*geo.Point{geo.NewPoint(27, 222), geo.NewPoint(27, 312)}
+
+		be := g.Connect(b, e)
+		be.TargetArrowhead = layoutgraph.TriangleArrowhead
+		be.Points = []*geo.Point{
+			geo.NewPoint(218, 222),
+			geo.NewPoint(218, 252),
+			geo.NewPoint(40, 252),
+			geo.NewPoint(40, 312),
+		}
+
+		dc := g.Connect(d, c)
+		dc.TargetArrowhead = layoutgraph.TriangleArrowhead
+		dc.Points = []*geo.Point{
+			geo.NewPoint(41, 222),
+			geo.NewPoint(41, 272),
+			geo.NewPoint(218, 272),
+			geo.NewPoint(218, 312),
+		}
+
+		if err := BalanceEdgeSegments(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+
+		if overlap := balanceCollinearOverlap(be.Points[2], be.Points[3], dc.Points[0], dc.Points[1]); overlap > 0 {
+			t.Fatalf("BalanceEdgeSegments fused 1px-apart disjoint tracks onto X=%.0f (overlap=%.1f): b->e=%v d->c=%v",
+				be.Points[2].X, overlap, be.Points, dc.Points)
+		}
+		if be.Points[2].X == dc.Points[0].X {
+			t.Fatalf("expected distinct X coordinates for b->e and d->c, both landed at %.1f", be.Points[2].X)
+		}
+	})
+
+	t.Run("horizontal_tracks_1px_apart", func(t *testing.T) {
+		g := layoutgraph.NewGraph()
+		d := layoutgraph.NewNode(1, 66, 54)
+		d.TopLeft = geo.NewPoint(156, 0)
+		b := layoutgraph.NewNode(2, 66, 54)
+		b.TopLeft = geo.NewPoint(156, 204)
+		e := layoutgraph.NewNode(3, 66, 53)
+		e.TopLeft = geo.NewPoint(312, 0)
+		c := layoutgraph.NewNode(4, 66, 53)
+		c.TopLeft = geo.NewPoint(312, 205)
+		for _, n := range []*layoutgraph.Node{d, b, e, c} {
+			g.AddNewNodeToContainer(nil, n)
+		}
+
+		de := g.Connect(d, e)
+		de.TargetArrowhead = layoutgraph.TriangleArrowhead
+		de.Points = []*geo.Point{geo.NewPoint(222, 27), geo.NewPoint(312, 27)}
+
+		be := g.Connect(b, e)
+		be.TargetArrowhead = layoutgraph.TriangleArrowhead
+		be.Points = []*geo.Point{
+			geo.NewPoint(222, 218),
+			geo.NewPoint(252, 218),
+			geo.NewPoint(252, 40),
+			geo.NewPoint(312, 40),
+		}
+
+		dc := g.Connect(d, c)
+		dc.TargetArrowhead = layoutgraph.TriangleArrowhead
+		dc.Points = []*geo.Point{
+			geo.NewPoint(222, 41),
+			geo.NewPoint(272, 41),
+			geo.NewPoint(272, 218),
+			geo.NewPoint(312, 218),
+		}
+
+		if err := BalanceEdgeSegments(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+
+		if overlap := balanceCollinearOverlap(be.Points[2], be.Points[3], dc.Points[0], dc.Points[1]); overlap > 0 {
+			t.Fatalf("BalanceEdgeSegments fused 1px-apart disjoint horizontal tracks onto Y=%.0f (overlap=%.1f): b->e=%v d->c=%v",
+				be.Points[2].Y, overlap, be.Points, dc.Points)
+		}
+		if be.Points[2].Y == dc.Points[0].Y {
+			t.Fatalf("expected distinct Y coordinates for b->e and d->c, both landed at %.1f", be.Points[2].Y)
+		}
+	})
+}

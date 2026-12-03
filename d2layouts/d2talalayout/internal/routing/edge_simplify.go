@@ -44,6 +44,7 @@ func simplifyPoints(g *layoutgraph.Graph, edge *layoutgraph.Edge, guard *routeWo
 	// Make a copy of the points to avoid modifying the original
 	result := []*geo.Point{points[0]}
 	i := 0
+	simplified := false
 
 	/*
 			We want to find these and just simplify to L-shape
@@ -81,27 +82,37 @@ func simplifyPoints(g *layoutgraph.Graph, edge *layoutgraph.Edge, guard *routeWo
 		isHorizontal4 := isHorizontalSegment(p4, p5)
 		isVertical4 := isVerticalSegment(p4, p5)
 
-		// Pattern detection for special case:
-		// 1. p2→p3 and p4→p5 are both vertical and going in opposite directions
-		// 2. p1→p2 and p3→p4 are both horizontal and going in the same direction
-		isOppositeVerticals := isVertical2 && isVertical4 &&
+		// Pattern detection for 4-segment hook detours that can collapse to an L-turn:
+		// Forward orientation:
+		//   1. p1→p2 and p3→p4 are parallel in the same direction
+		//   2. p2→p3 and p4→p5 are parallel in opposite directions
+		isOppositeVerticals24 := isVertical2 && isVertical4 &&
 			((vec2Y > 0 && vec4Y < 0) || (vec2Y < 0 && vec4Y > 0))
-
-		isSameHorizontals := isHorizontal1 && isHorizontal3 &&
+		isSameHorizontals13 := isHorizontal1 && isHorizontal3 &&
 			((vec1X > 0 && vec3X > 0) || (vec1X < 0 && vec3X < 0))
 
-		// Alternative pattern:
-		// 1. p2→p3 and p4→p5 are both horizontal and going in opposite directions
-		// 2. p1→p2 and p3→p4 are both vertical and going in the same direction
-		isOppositeHorizontals := isHorizontal2 && isHorizontal4 &&
+		isOppositeHorizontals24 := isHorizontal2 && isHorizontal4 &&
 			((vec2X > 0 && vec4X < 0) || (vec2X < 0 && vec4X > 0))
-
-		isSameVerticals := isVertical1 && isVertical3 &&
+		isSameVerticals13 := isVertical1 && isVertical3 &&
 			((vec1Y > 0 && vec3Y > 0) || (vec1Y < 0 && vec3Y < 0))
 
-		// Check for the pattern described
-		patternFound := (isOppositeVerticals && isSameHorizontals) ||
-			(isOppositeHorizontals && isSameVerticals)
+		// Reverse orientation (exact mirror when traversing the same route backward):
+		//   1. p1→p2 and p3→p4 are parallel in opposite directions
+		//   2. p2→p3 and p4→p5 are parallel in the same direction
+		isOppositeVerticals13 := isVertical1 && isVertical3 &&
+			((vec1Y > 0 && vec3Y < 0) || (vec1Y < 0 && vec3Y > 0))
+		isSameHorizontals24 := isHorizontal2 && isHorizontal4 &&
+			((vec2X > 0 && vec4X > 0) || (vec2X < 0 && vec4X < 0))
+
+		isOppositeHorizontals13 := isHorizontal1 && isHorizontal3 &&
+			((vec1X > 0 && vec3X < 0) || (vec1X < 0 && vec3X > 0))
+		isSameVerticals24 := isVertical2 && isVertical4 &&
+			((vec2Y > 0 && vec4Y > 0) || (vec2Y < 0 && vec4Y < 0))
+
+		patternFound := (isOppositeVerticals24 && isSameHorizontals13) ||
+			(isOppositeHorizontals24 && isSameVerticals13) ||
+			(isOppositeVerticals13 && isSameHorizontals24) ||
+			(isOppositeHorizontals13 && isSameVerticals24)
 
 		var intersection *geo.Point
 		hasObstruction := false
@@ -121,7 +132,38 @@ func simplifyPoints(g *layoutgraph.Graph, edge *layoutgraph.Edge, guard *routeWo
 				if i+4 == len(points)-1 && edge.To.ContainsPoint(p5, 1) && !sameRouteDirection(p4, p5, intersection, p5) {
 					hasObstruction = true
 				}
-				for _, leg := range [][2]*geo.Point{{p1, intersection}, {intersection, p5}} {
+				collapsedToP1 := *intersection == *p1
+				collapsedToP5 := *intersection == *p5
+				firstNext := intersection
+				if collapsedToP1 {
+					firstNext = p5
+				}
+				lastPrev := intersection
+				if collapsedToP5 {
+					lastPrev = p1
+				}
+				if i > 0 && oppositeRouteDirection(result[len(result)-2], p1, p1, firstNext) {
+					hasObstruction = true
+				}
+				if i+4 < len(points)-1 && oppositeRouteDirection(lastPrev, p5, p5, points[i+5]) {
+					hasObstruction = true
+				}
+
+				var legs [][2]*geo.Point
+				if collapsedToP1 || collapsedToP5 {
+					if *p1 == *p5 {
+						hasObstruction = true
+					} else {
+						legs = [][2]*geo.Point{{p1, p5}}
+					}
+				} else {
+					legs = [][2]*geo.Point{{p1, intersection}, {intersection, p5}}
+				}
+
+				for legIdx, leg := range legs {
+					if hasObstruction {
+						break
+					}
 					blocked, err := lineIntersectsUnrelatedNode(g, edge, leg[0], leg[1], guard)
 					if err != nil {
 						return nil, err
@@ -132,6 +174,28 @@ func simplifyPoints(g *layoutgraph.Graph, edge *layoutgraph.Edge, guard *routeWo
 						return nil, err
 					}
 					hasObstruction = hasObstruction || blocked
+					if !hasObstruction {
+						for j := 0; j < len(points)-1; j++ {
+							if err := guard.step(); err != nil {
+								return nil, err
+							}
+							// Skip the replaced window [i, i+4] and the single
+							// neighbor segment legitimately sharing leg's endpoint.
+							if j >= i && j < i+4 {
+								continue
+							}
+							if j == i-1 && (len(legs) == 1 || legIdx == 0) {
+								continue
+							}
+							if j == i+4 && (len(legs) == 1 || legIdx == 1) {
+								continue
+							}
+							if intersects(leg[0], leg[1], points[j], points[j+1]) {
+								hasObstruction = true
+								break
+							}
+						}
+					}
 				}
 			}
 		}
@@ -139,12 +203,22 @@ func simplifyPoints(g *layoutgraph.Graph, edge *layoutgraph.Edge, guard *routeWo
 		canBeSimplified := patternFound && !hasObstruction
 
 		if canBeSimplified {
-			// For a simplified route, we want: p1 → intersection → p5
-			// p1 is already in the result array, so just add intersection and p5
-			result = append(result, intersection)
-			result = append(result, p5)
+			// For a simplified route, we want: p1 → intersection → p5, omitting
+			// intersection when it coincides with p1 or p5 (and dropping any
+			// newly collinear join point).
+			if *intersection == *p1 {
+				if len(result) >= 2 && sameRouteDirection(result[len(result)-2], p1, p1, p5) {
+					result = result[:len(result)-1]
+				}
+				result = append(result, p5)
+			} else if *intersection == *p5 {
+				result = append(result, p5)
+			} else {
+				result = append(result, intersection, p5)
+			}
 
 			i += 4
+			simplified = true
 
 			// Assume 1 simplification per edge
 			break
@@ -161,6 +235,13 @@ func simplifyPoints(g *layoutgraph.Graph, edge *layoutgraph.Edge, guard *routeWo
 		for j := remainingStart; j < len(points); j++ {
 			if err := guard.step(); err != nil {
 				return nil, err
+			}
+			// Drop a redundant collinear vertex created when a collapsed hook
+			// landed on p5 and continues straight into points[i+5].
+			if simplified && j == remainingStart && len(result) >= 2 &&
+				sameRouteDirection(result[len(result)-2], result[len(result)-1], result[len(result)-1], points[j]) {
+				result[len(result)-1] = points[j]
+				continue
 			}
 			result = append(result, points[j])
 		}
@@ -199,6 +280,11 @@ func isVerticalSegment(p1, p2 *geo.Point) bool {
 // merely the axis. A zero-length replacement cannot preserve a port approach.
 func sameRouteDirection(a, b, c, d *geo.Point) bool {
 	return (b.X-a.X)*(d.X-c.X)+(b.Y-a.Y)*(d.Y-c.Y) > 0 &&
+		(b.X-a.X)*(d.Y-c.Y) == (b.Y-a.Y)*(d.X-c.X)
+}
+
+func oppositeRouteDirection(a, b, c, d *geo.Point) bool {
+	return (b.X-a.X)*(d.X-c.X)+(b.Y-a.Y)*(d.Y-c.Y) < 0 &&
 		(b.X-a.X)*(d.Y-c.Y) == (b.Y-a.Y)*(d.X-c.X)
 }
 

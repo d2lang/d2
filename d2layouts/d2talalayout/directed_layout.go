@@ -25,6 +25,14 @@ type scopedDirectionMetrics struct {
 	badness               float64
 }
 
+func childInScope(node, scope *layoutgraph.Node) *layoutgraph.Node {
+	cur := node
+	for cur != nil && cur.Container != scope {
+		cur = cur.Container
+	}
+	return cur
+}
+
 // measureScopedDirection evaluates how well a finished layout honors every
 // explicitly directed scope (root or container), without applying any parent's
 // direction to inner container scopes. Parallel edges between the same ordered
@@ -38,14 +46,6 @@ func measureScopedDirection(ctx context.Context, g *layoutgraph.Graph) (scopedDi
 	guard, err := limits.NewWorkGuard(ctx, "ScopedDirection", limits.MaxEngineWorkUnits)
 	if err != nil {
 		return m, err
-	}
-
-	childInScope := func(node, scope *layoutgraph.Node) *layoutgraph.Node {
-		cur := node
-		for cur != nil && cur.Container != scope {
-			cur = cur.Container
-		}
-		return cur
 	}
 
 	scopeHasDirected := make(map[*layoutgraph.Node]bool, len(g.Directions))
@@ -152,10 +152,66 @@ func measureScopedDirection(ctx context.Context, g *layoutgraph.Graph) (scopedDi
 	return m, guard.Finish()
 }
 
+// isForwardCrosshatchEdge reports whether a 2-point straight abducted cluster
+// edge respects its enclosing directed scope's forward orientation (or sits in
+// an undirected scope). Crosshatches that run sideways or backward against an
+// explicit direction remain eligible for directed re-layering.
+func isForwardCrosshatchEdge(g *layoutgraph.Graph, e *layoutgraph.Edge) bool {
+	if e == nil || len(e.Points) != 2 || e.From == nil || e.To == nil || e.From == e.To {
+		return false
+	}
+	from, to, directed := e.DirectedEndpoints()
+	if !directed {
+		return true
+	}
+	lca := from.NearestSharedAncestor(to)
+	dir := g.Direction(lca)
+	if dir == geo.NONE {
+		return true
+	}
+	a, b := childInScope(from, lca), childInScope(to, lca)
+	if a == nil || b == nil || a == b || a.TopLeft == nil || b.TopLeft == nil {
+		return false
+	}
+	var sep float64
+	switch dir {
+	case geo.Right:
+		sep = b.TopLeft.X - (a.TopLeft.X + a.Width)
+	case geo.Left:
+		sep = a.TopLeft.X - (b.TopLeft.X + b.Width)
+	case geo.Top:
+		sep = a.TopLeft.Y - (b.TopLeft.Y + b.Height)
+	default:
+		sep = b.TopLeft.Y - (a.TopLeft.Y + a.Height)
+	}
+	return sep >= -2
+}
+
 func countRouteDiagonals(g *layoutgraph.Graph) int {
+	var crosshatchEdges map[*layoutgraph.Edge]bool
+	if len(g.Clusters) > 0 {
+		crosshatchEdges = make(map[*layoutgraph.Edge]bool)
+		for _, c := range g.Clusters {
+			if c == nil {
+				continue
+			}
+			for _, abd := range c.EdgeAbductions {
+				if abd != nil && abd.Edge != nil {
+					crosshatchEdges[abd.Edge] = true
+				}
+			}
+		}
+	}
 	n := 0
 	for _, e := range g.Edges {
 		if e.IsInvisible || e.IsCurve {
+			continue
+		}
+		// Intentional cluster crosshatching converts multi-target cluster fans
+		// into 2-point straight lines; StraightEdgesFallback explicitly skips
+		// cluster nodes, so a forward-aligned 2-point abducted cluster edge is
+		// an intentional crosshatch rather than a diagonal fallback.
+		if crosshatchEdges[e] && isForwardCrosshatchEdge(g, e) {
 			continue
 		}
 		for i := 0; i+1 < len(e.Points); i++ {
@@ -568,8 +624,11 @@ func considerDirectedScopes(ctx context.Context, source *d2graph.Graph, input se
 			}
 		}
 		// - Require crossing increases >= 4 to be earned by proportionate
-		//   directional gains, and reject planar-to-tangle blowups.
-		if worstExtraCross >= 4 && (dirGain < 2.5*worstExtraCross || worstExtraCross > 40) {
+		//   directional gains (or eliminated hard text/terminal readability
+		//   defects), and reject planar-to-tangle blowups.
+		readabilityGain := 4*float64(max(0, beforeInsp.TextOcclusions-afterInsp.TextOcclusions)) +
+			2*float64(max(0, beforeInsp.HiddenTerminals-afterInsp.HiddenTerminals))
+		if worstExtraCross >= 4 && (dirGain+readabilityGain < 2.5*worstExtraCross || worstExtraCross > 40) {
 			return incumbent, nil
 		}
 		if beforeInsp.Crossings == 0 && beforeDiags == 0 &&

@@ -54,3 +54,63 @@ Build -> Ship`,
 		})
 	}
 }
+
+// Compacting a dense skip-layer hierarchy must not be accepted directly when it
+// merges previously separate shafts without reducing hidden terminals; deferring
+// to finished-route comparison keeps all arrivals distinct.
+func TestCompactHierarchyDefersSharedShaftRegression(t *testing.T) {
+	const source = `direction: right
+L0_0: L0.0
+L0_1: L0.1
+L0_2: L0.2
+L1_0: L1.0
+L1_1: L1.1
+L1_2: L1.2
+L2_0: L2.0
+L2_1: L2.1
+L2_2: L2.2
+L3_0: L3.0
+L3_1: L3.1
+L3_2: L3.2
+L4_0: L4.0
+L4_1: L4.1
+L4_2: L4.2
+L0_0 -> L1_0
+L0_0 -> L1_1
+L0_0 -> L2_2
+L0_1 -> L1_1
+L0_1 -> L1_2
+L0_2 -> L1_2
+L0_2 -> L1_0
+L0_2 -> L2_1
+L1_0 -> L2_0
+L1_0 -> L2_1
+L1_1 -> L2_1
+L1_1 -> L2_2
+L1_1 -> L3_0
+L1_2 -> L2_2
+L1_2 -> L2_0
+L2_0 -> L3_0
+L2_0 -> L3_1
+L2_0 -> L4_2
+L2_1 -> L3_1
+L2_1 -> L3_2
+L2_2 -> L3_2
+L2_2 -> L3_0
+L2_2 -> L4_1
+L3_0 -> L4_0
+L3_0 -> L4_1
+L3_1 -> L4_1
+L3_1 -> L4_2
+L3_2 -> L4_2
+L3_2 -> L4_0`
+	diagram := compileRoutingDiagram(t, t.Context(), source, 1, nil)
+	tips := make(map[geo.Point]string)
+	for _, edge := range diagram.Connections {
+		tip := *edge.Route[len(edge.Route)-1]
+		if previous, ok := tips[tip]; ok {
+			t.Fatalf("%s and %s share a hidden arrival at %v", previous, edge.ID, tip)
+		}
+		tips[tip] = edge.ID
+	}
+}
