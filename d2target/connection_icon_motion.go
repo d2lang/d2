@@ -22,14 +22,7 @@ type IconMotionPath struct {
 }
 
 func (c *Connection) IconMotionPath(srcWidth, dstWidth float64) IconMotionPath {
-	if len(c.Route) < 2 {
-		return IconMotionPath{}
-	}
-	src, dst := c.ArrowheadAdjustmentsForWidths(srcWidth, dstWidth)
-	var p IconMotionPath
-	for point := range c.iconMotionPoints(src, dst) {
-		p.appendPoint(point)
-	}
+	p := c.EndpointMotionPath(srcWidth, dstWidth)
 	if c.SrcArrow != NoArrowhead && c.DstArrow == NoArrowhead {
 		length := p.Length()
 		slices.Reverse(p.Points)
@@ -37,6 +30,20 @@ func (c *Connection) IconMotionPath(srcWidth, dstWidth float64) IconMotionPath {
 		for i := range p.Distances {
 			p.Distances[i] = length - p.Distances[i]
 		}
+	}
+	return p
+}
+
+// EndpointMotionPath follows the painted wire from its written source to target,
+// independent of which ends have arrowheads.
+func (c *Connection) EndpointMotionPath(srcWidth, dstWidth float64) IconMotionPath {
+	if len(c.Route) < 2 {
+		return IconMotionPath{}
+	}
+	src, dst := c.ArrowheadAdjustmentsForWidths(srcWidth, dstWidth)
+	var p IconMotionPath
+	for point := range c.iconMotionPoints(src, dst) {
+		p.appendPoint(point)
 	}
 	return p
 }

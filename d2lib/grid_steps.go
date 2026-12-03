@@ -24,6 +24,7 @@ type boardTransitionPlan struct {
 	emptyAfter   *d2target.Diagram // An explicitly emptied board is drawable after this board.
 	motion       *gridMotion
 	ink          *boardInk
+	labels       *endpointLabelTransfers
 	opacity      *boardOpacity
 	from         *d2target.Diagram // logical predecessor required for structural effects
 	reveal       *boardReveal
@@ -134,10 +135,13 @@ func planRelatedBoard(plans map[*d2target.Diagram]boardTransitionPlan, prev, nex
 	if !prev.IsFolderOnly && !next.IsFolderOnly && p.sequence == nil {
 		p.opacity = planBoardOpacity(prev, next, prevGraph, nextGraph)
 	}
+	if !prev.IsFolderOnly && !next.IsFolderOnly {
+		p.labels = planEndpointLabelTransfers(prev, next, prevGraph, nextGraph)
+	}
 	if len(next.TweenFrames) > 0 {
 		p.tweenFrom, p.tweenGraph, p.tweenPlanned = prev, nextGraph, planned
 	}
-	if p.motion != nil || p.from != nil || p.emptyAfter != nil || p.opacity != nil || p.tweenFrom != nil {
+	if p.motion != nil || p.from != nil || p.emptyAfter != nil || p.opacity != nil || p.labels != nil || p.tweenFrom != nil {
 		plans[next] = p
 	}
 }
@@ -251,11 +255,14 @@ func samplePlannedTransitions(ctx context.Context, root *d2target.Diagram, durat
 				// describe a different object and a different starting opacity.
 				p.opacity = nil
 			}
+			if p.labels != nil && p.labels.from != previous {
+				p.labels = nil
+			}
 			p.ink = planBoardInk(previous, board, sketch, pencilOnly)
-			if p.motion != nil || p.ink != nil || p.opacity != nil || p.from != nil {
+			if p.motion != nil || p.ink != nil || p.opacity != nil || p.labels != nil || p.from != nil {
 				p.board = board
 				count := len(board.TweenFrames)
-				if p.from != nil || p.ink != nil || p.opacity != nil {
+				if p.from != nil || p.ink != nil || p.opacity != nil || p.labels != nil {
 					count = d2target.TweenFrameCount(duration)
 				}
 				if p.motion != nil {
@@ -266,6 +273,18 @@ func samplePlannedTransitions(ctx context.Context, root *d2target.Diagram, durat
 						p.cost = max(p.cost, gridFrameElements(frame))
 					}
 					p.bounds = inkBoundaries(board, duration, count)
+				}
+				if p.labels != nil {
+					p.cost = max(p.cost, gridFrameElements(p.labels.from))
+					// Each flight copies its endpoint text and stores a sampled point.
+					for _, change := range p.labels.after {
+						if change.toSource != nil {
+							p.cost += 2
+						}
+						if change.toTarget != nil {
+							p.cost += 2
+						}
+					}
 				}
 				plans = append(plans, p)
 				available += len(board.TweenFrames)
@@ -451,9 +470,13 @@ func (p boardTransitionPlan) sample(ctx context.Context, duration int) error {
 			progress = float64(i) / float64(len(frames))
 			elapsed = float64(i) * float64(duration) / float64(len(frames))
 		}
-		if p.from != nil && ms == 0 {
+		first := p.from
+		if first == nil && p.labels != nil {
+			first = p.labels.from
+		}
+		if first != nil && ms == 0 {
 			// The first visible frame is exactly the board being left.
-			frame := *p.from
+			frame := *first
 			frame.Steps, frame.Layers, frame.Scenarios, frame.TweenFrames = nil, nil, nil, nil
 			frame.TweenDurationMS, frame.TweenFrameEndsMS, frame.GridMotion = 0, nil, false
 			frame.Shapes = slices.Clone(frame.Shapes)
@@ -492,6 +515,10 @@ func (p boardTransitionPlan) sample(ctx context.Context, duration int) error {
 			if p.sequence != nil {
 				p.sequence.apply(&sample, progress)
 			}
+		}
+		if p.labels != nil {
+			outgoing := p.reveal != nil && p.reveal.departing || p.transfer != nil && progress < transferDepart
+			p.labels.apply(frames[i], progress, outgoing)
 		}
 		if p.ink != nil {
 			// Grid motion may share an unchanged edge slice with its authored endpoint.

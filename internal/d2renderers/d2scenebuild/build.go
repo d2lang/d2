@@ -521,6 +521,9 @@ func (b *builder) preflightConnection(connection d2target.Connection) error {
 		text *d2target.Text
 	}{{name: "srcLabel", text: connection.SrcLabel}, {name: "dstLabel", text: connection.DstLabel}} {
 		arrowLabel := endpoint.text
+		if err := arrowLabel.ValidateEndpointLabelPosition(object + "." + endpoint.name); err != nil {
+			return err
+		}
 		if arrowLabel == nil || arrowLabel.Label == "" {
 			continue
 		}

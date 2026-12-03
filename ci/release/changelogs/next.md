@@ -1,5 +1,6 @@
 #### Features 🚀
 
+- **Traveling endpoint labels.** Move the same text from one arrowhead label to the other in a step or scenario. During the transition, the label follows the connection and settles at the receiving end.
 - **Fill pattern colors.** Set `style.fill-pattern.color` (or `style.fill-pattern: dots { color: white }`) to customize the color of `dots` and `lines` fill patterns. [#2639](https://github.com/d2lang/d2/issues/2639)
 - **HTTP server.** Run `d2 serve` to start an HTTP daemon responding to `/render/*` requests (such as `/render/svg`, `/render/png`, `/render/txt`, `/render/gif`, `/render/pdf`, and `/render/pptx`) without external dependencies. [#1907](https://github.com/d2lang/d2/issues/1907)
 - **Official D2 Agent Skill.** Added `skills/d2/` (`npx skills add d2lang/d2`) with on-demand pattern and animation references covering the validate-render-inspect workflow, layout engine selection, dark-mode safe styling, and motion linting.

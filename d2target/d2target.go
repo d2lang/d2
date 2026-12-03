@@ -1313,6 +1313,9 @@ type Text struct {
 	LabelWidth  int    `json:"labelWidth"`
 	LabelHeight int    `json:"labelHeight"`
 	LabelFill   string `json:"labelFill,omitempty"`
+
+	// MotionTopLeft places an endpoint label in transit on a sampled connection.
+	MotionTopLeft *geo.Point `json:"motionTopLeft,omitempty"`
 }
 
 func BaseShape() *Shape {
@@ -1547,14 +1550,14 @@ func (c *Connection) GetLabelTopLeft() *geo.Point {
 }
 
 func (connection *Connection) GetArrowheadLabelPosition(isDst bool) *geo.Point {
-	var width, height float64
+	text := connection.SrcLabel
 	if isDst {
-		width = float64(connection.DstLabel.LabelWidth)
-		height = float64(connection.DstLabel.LabelHeight)
-	} else {
-		width = float64(connection.SrcLabel.LabelWidth)
-		height = float64(connection.SrcLabel.LabelHeight)
+		text = connection.DstLabel
 	}
+	if text.MotionTopLeft != nil {
+		return text.MotionTopLeft.Copy()
+	}
+	width, height := float64(text.LabelWidth), float64(text.LabelHeight)
 
 	// get the start/end points of edge segment with arrowhead
 	index := 0

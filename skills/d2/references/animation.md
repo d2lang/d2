@@ -83,6 +83,22 @@ Animate flowing traffic on any connection without extra steps:
 - `icon.style.animated: 0/s` — drains an active stream in a later step.
 - `icon.shape`: `circle` (default), `square`, `triangle`, or `diamond` (inherits the edge stroke color).
 
+### Send a label once
+
+Move the same text from one end of a connection to the other in a step. With a positive `animate-duration`, the text follows the wire once and stays at the receiving end. Swap the source and target assignments to send it back. The main connection label can describe the channel throughout.
+
+```d2
+vars.d2-config.animate-interval: 1800ms
+vars.d2-config.animate-duration: 700ms
+client -> api: HTTPS {source-arrowhead.label: GET}
+steps.delivered: {
+  (client -> api)[0]: {
+    source-arrowhead.label: null
+    target-arrowhead.label: GET
+  }
+}
+```
+
 ---
 
 ## 4. Mandatory Motion Review Loop

@@ -346,6 +346,9 @@ func validateRenderConnection(connection Connection, path string) error {
 		{name: "srcLabel", label: connection.SrcLabel},
 		{name: "dstLabel", label: connection.DstLabel, isDst: true},
 	} {
+		if err := endpoint.label.ValidateEndpointLabelPosition(path + "." + endpoint.name); err != nil {
+			return err
+		}
 		if endpoint.label == nil || endpoint.label.Label == "" {
 			continue
 		}
@@ -634,6 +637,22 @@ func validateInkProgress(path, field string, progress float64) error {
 		return invalidRenderField(path, field, progress, "must be finite and within [0,1]")
 	}
 	return nil
+}
+
+// ValidateEndpointLabelPosition checks sampled positions before a renderer uses
+// them to compute integer canvas bounds.
+func (text *Text) ValidateEndpointLabelPosition(path string) error {
+	if text == nil || text.MotionTopLeft == nil {
+		return nil
+	}
+	pos := text.MotionTopLeft
+	if !finiteRenderNumber(pos.X) || !finiteRenderNumber(pos.Y) {
+		return invalidRenderField(path, "motionTopLeft", pos, "must contain finite coordinates")
+	}
+	if err := validateRenderRouteCoordinate(path, "motionTopLeft.x", pos.X, 2*float64(text.LabelWidth)); err != nil {
+		return err
+	}
+	return validateRenderRouteCoordinate(path, "motionTopLeft.y", pos.Y, 2*float64(text.LabelHeight))
 }
 
 func validateRenderTextNumbers(path, prefix string, text Text) error {

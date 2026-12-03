@@ -1,0 +1,50 @@
+# Render all boards with: d2 session-handshake.d2 session-handshake.svg
+vars.d2-config: {
+  layout-engine: tala
+  animate-interval: 2100ms
+  animate-duration: 1450ms
+  animate-progress: false
+  pad: 36
+}
+direction: right
+style.fill: "#F3F6FA"
+
+classes.service: {
+  width: 158
+  height: 82
+  style: {fill: "#FFFFFF"; stroke: "#203956"; font-color: "#182D48"; stroke-width: 2; border-radius: 14; font-size: 22; bold: true}
+}
+browser: Browser {
+  class: service
+  left: 0
+  top: 0
+}
+auth: Auth service {
+  class: service
+  left: 530
+  top: 0
+  style.fill: "#DFEBFF"
+}
+
+browser -> auth: HTTPS {
+  source-arrowhead.label: verify
+  style: {stroke: "#2455A4"; font-color: "#163B77"; stroke-width: 3; font-size: 20}
+}
+
+steps: {
+  verify: {
+    (browser -> auth)[0]: {
+      source-arrowhead.label: ""
+      target-arrowhead.label: verify
+    }
+  }
+  issue: {
+    (browser -> auth)[0].target-arrowhead.label: OK
+  }
+  reply: {
+    (browser -> auth)[0]: {
+      source-arrowhead.label: OK
+      target-arrowhead.label: ""
+    }
+  }
+}
