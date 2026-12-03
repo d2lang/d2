@@ -61,7 +61,8 @@
 # stabilization baseline; +0.9% / +0.9%).
 # style.fill-pattern.color (compiler, IR, oracle, TALA codec, SVG/scenebuild)
 # adds ~29 KB raw / ~9.5 KB Brotli over the scoped directed layout baseline.
-# On master 3db1135c with caption-aware endpoint label transfers, CI measured
-# 11,945,964 raw and 4,055,742 Brotli bytes.
-raw 11948000
-brotli 4057000
+# On master 3db1135c with shared static and animated endpoint placement, CI
+# measured 11,955,726 raw and 4,058,747 Brotli bytes. Sharing the new defaults
+# with layout and static rendering adds 2,855 compressed bytes over 450cd65d6.
+raw 11958000
+brotli 4061000
