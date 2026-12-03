@@ -285,6 +285,11 @@ of edges and the square of the obstacle count, an estimate of the work in an
 orthogonal search. An expensive diagram gets one trial that can tighten both
 axes. Local route repairs and the requested seed search remain available.
 
+A rigid-container trial that loses as placed is not dropped at once. It is
+first finished the way a winning one is, nested placement included, and kept
+when that scores better than the selection. This look-ahead has an allowance
+of its own, so a diagram where it does not win is drawn as if it had not run.
+
 Alternate placements and route refinements have work limits. Each trial starts
 from an owned graph or records sufficient state to restore the incumbent.
 Unsupported geometry and exhausted budgets leave a complete drawing available.
