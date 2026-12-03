@@ -85,11 +85,12 @@ Animate flowing traffic on any connection without extra steps:
 
 ### Send a label once
 
-Move the same text from one end of a connection to the other in a step. With a positive `animate-duration`, the text follows the wire once and stays at the receiving end. Swap the source and target assignments to send it back. If the connection caption sits just above the wire, the moving text passes below it. Two messages exchanging ends use separate lanes.
+Move the same text from one end of a connection to the other in a step. With a positive `animate-duration`, the text follows the wire once and stays at the receiving end. On a straight horizontal connection, endpoint labels default to the bottom even in a static diagram. A caption below the wire puts the endpoints above it. In the example below, `GET` starts below the wire and stays at the same height all the way to the API. Swap the source and target assignments to send it back. Two messages exchanging ends use separate lanes.
 
 ```d2
 vars.d2-config.animate-interval: 1800ms
 vars.d2-config.animate-duration: 700ms
+direction: right
 client -> api: HTTPS {source-arrowhead.label: GET}
 steps.delivered: {
   (client -> api)[0]: {

@@ -9,8 +9,9 @@ import (
 
 func TestArrowheadTopLeftPreservesHistoricalTruncation(t *testing.T) {
 	route := geo.Route{geo.NewPoint(0, 0), geo.NewPoint(100, 0)}
-	got := ArrowheadTopLeft(route, false, "triangle", "none", 30.9, 12.9, nil)
-	want := geo.NewPoint(5, -20)
+	g := RouteLabels{Source: Endpoint{"triangle", 30.9, 12.9}, Target: Endpoint{Arrow: "none"}}
+	got := g.ArrowheadTopLeft(route, false, nil)
+	want := geo.NewPoint(5, 8)
 	if !got.Equals(want) {
 		t.Fatalf("top-left = %v, want %v", got, want)
 	}
@@ -67,15 +68,13 @@ func TestArrowheadTopLeftMatchesRendererGeometry(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got := ArrowheadTopLeft(
-				test.route,
-				test.isTarget,
-				test.sourceArrow,
-				test.targetArrow,
-				test.width,
-				test.height,
-				nil,
-			)
+			g := RouteLabels{Source: Endpoint{Arrow: test.sourceArrow}, Target: Endpoint{Arrow: test.targetArrow}}
+			end := &g.Source
+			if test.isTarget {
+				end = &g.Target
+			}
+			end.Width, end.Height = test.width, test.height
+			got := g.ArrowheadTopLeft(test.route, test.isTarget, nil)
 			want := rendererArrowheadTopLeft(
 				test.route,
 				test.isTarget,

@@ -12,6 +12,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 	d2log "github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 func compileEndpointLabels(t *testing.T, source string) *d2target.Diagram {
@@ -149,6 +150,13 @@ func TestEndpointLabelTransferClearsCaptions(t *testing.T) {
 				if len(step.TweenFrames) < 2 {
 					t.Fatalf("%s: missing transfer samples", step.Name)
 				}
+				if tc.moving == 1 {
+					from := board
+					if index > 0 {
+						from = board.Steps[index-1]
+					}
+					checkLevelTransfer(t, from, step)
+				}
 				passed := make([]bool, tc.moving)
 				for i, frame := range step.TweenFrames {
 					edge := &frame.Connections[0]
@@ -188,6 +196,53 @@ func TestEndpointLabelTransferClearsCaptions(t *testing.T) {
 	}
 }
 
+// Check both resting boards and every frame. Checking the midpoint alone
+// misses a message that crosses the wire on departure and arrival.
+func checkLevelTransfer(t *testing.T, from, to *d2target.Diagram) {
+	t.Helper()
+	labelY := func(b *d2target.Diagram) float64 {
+		edge := &b.Connections[0]
+		return edge.GetArrowheadLabelPosition(endpointText(edge.SrcLabel) == "").Y
+	}
+	y := labelY(from)
+	for i, frame := range append([]*d2target.Diagram{to}, to.TweenFrames...) {
+		if got := labelY(frame); math.Abs(got-y) > 0.5 {
+			t.Fatalf("%s: label left its starting height %.2f for %.2f (sample %d)", to.Name, y, got, i)
+		}
+	}
+}
+
+func TestEndpointLabelStaticPlacement(t *testing.T) {
+	const nodes = `a: {left: 0; top: 0; width: 100; height: 60}
+b: {left: 520; top: 0; width: 100; height: 60}
+`
+	for _, tc := range []struct {
+		name, edge string
+		below      bool
+	}{
+		{"rightward wire", "a -> b:", true},
+		{"leftward wire", "b -> a:", true},
+		{"caption above", "a -> b: HTTPS", true},
+		{"caption below", "b -> a: HTTPS", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			board, _ := compileContinuity(t, nodes+tc.edge+" {source-arrowhead.label: from; target-arrowhead.label: to}", nil)
+			edge := &board.Connections[0]
+			wireY := edge.Route[0].Y
+			for _, dst := range []bool{false, true} {
+				message := edge.SrcLabel
+				if dst {
+					message = edge.DstLabel
+				}
+				y := edge.GetArrowheadLabelPosition(dst).Y
+				if tc.below && y <= wireY || !tc.below && y+float64(message.LabelHeight) >= wireY {
+					t.Errorf("%s rests at y=%.2f..%.2f, wire y=%.2f, want below=%t", message.Label, y, y+float64(message.LabelHeight), wireY, tc.below)
+				}
+			}
+		})
+	}
+}
+
 func TestEndpointLabelTransferAnticipatesArrivingCaption(t *testing.T) {
 	const source = `vars.d2-config: {animate-duration: 1s; animate-interval: 2s}
 browser: {left: 0; top: 0; width: 100; height: 60}
@@ -209,6 +264,29 @@ steps.send: {(browser -> auth)[0]: HTTPS {source-arrowhead.label: ""; target-arr
 	}
 	if pos := moving.GetArrowheadLabelPosition(true); pos.Y < wireY {
 		t.Fatalf("message left on the side where the caption will appear: %v, wire y=%.1f", pos, wireY)
+	}
+
+	// A lower caption on the receiving board changes the settled dock.
+	// The first and last samples must still meet their respective boards.
+	arrived.LabelPosition = label.OutsideBottomCenter.String()
+	plan = planEndpointLabelTransfers(board, arrival, graph, graph.Steps[0])
+	for _, tc := range []struct {
+		board    *d2target.Diagram
+		progress float64
+		outgoing bool
+	}{
+		{board, 0, true},
+		{arrival, 1, false},
+	} {
+		sample := *tc.board
+		rest := sample.Connections[0].GetArrowheadLabelPosition(!tc.outgoing)
+		if (rest.Y > wireY) != tc.outgoing {
+			t.Fatalf("expected docks on opposite sides, got y=%.2f on %q", rest.Y, sample.Name)
+		}
+		plan.apply(&sample, tc.progress, tc.outgoing)
+		if got := sample.Connections[0].GetArrowheadLabelPosition(true); !got.Equals(rest) {
+			t.Fatalf("progress %.0f: message at %v, settled dock at %v", tc.progress, got, rest)
+		}
 	}
 }
 
@@ -315,7 +393,9 @@ func TestEndpointLabelTransferFollowsBends(t *testing.T) {
 		c.IsCurve, c.BorderRadius, c.SrcArrow = curved, 14, d2target.TriangleArrowhead
 		label := &d2target.Text{Label: "GET", LabelWidth: 32, LabelHeight: 16}
 		path := c.EndpointMotionPath(2, 2)
-		tl := travelingEndpointLabel(c, path, label, .5, false, nil).MotionTopLeft
+		bottom, _ := c.EndpointLabelLane()
+		docks := endpointLabelDocks{bottom, bottom}
+		tl := travelingEndpointLabel(c, path, label, .5, docks, false, nil).MotionTopLeft
 		y := tl.Y + 8
 		if curved && (y < 70 || y > 81) || !curved && (y < 100 || y > 110) {
 			t.Fatalf("middle of bent route (curved=%v) landed at y=%v", curved, y)
@@ -327,7 +407,7 @@ func TestEndpointLabelTransferFollowsBends(t *testing.T) {
 				progress = 1
 			}
 			rest := c.GetArrowheadLabelPosition(dst)
-			moving := travelingEndpointLabel(c, path, label, progress, false, nil).MotionTopLeft
+			moving := travelingEndpointLabel(c, path, label, progress, docks, false, nil).MotionTopLeft
 			if math.Hypot(rest.X-moving.X, rest.Y-moving.Y) > 1e-8 {
 				t.Fatalf("label moved away from resting endpoint: %v, %v", rest, moving)
 			}

@@ -7,6 +7,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 )
@@ -27,8 +28,8 @@ func TestPositionArrowheadLabelOwnsRenderedRecord(t *testing.T) {
 		height   float64
 		want     *geo.Point
 	}{
-		{name: "source", text: "source", width: 30, height: 12, want: geo.NewPoint(5, -20)},
-		{name: "target", isTarget: true, text: "target", width: 40, height: 14, want: geo.NewPoint(55, -22)},
+		{name: "source", text: "source", width: 30, height: 12, want: geo.NewPoint(5, 8)},
+		{name: "target", isTarget: true, text: "target", width: 40, height: 14, want: geo.NewPoint(55, 8)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			positioned := PositionArrowheadLabel(edge, test.isTarget, edge.Points)
@@ -93,6 +94,28 @@ func TestReversedArrowheadLabelMatchesAuthoredRoute(t *testing.T) {
 		}
 		if !slices.Equal(points, original) {
 			t.Fatal("label measurement mutated the routing candidate")
+		}
+	}
+}
+
+func TestArrowheadLabelBoundsRespectLowerCaption(t *testing.T) {
+	edge := layoutgraph.NewEdge(nil, nil)
+	edge.Points = geo.Route{geo.NewPoint(0, 0), geo.NewPoint(240, 0)}
+	edge.Label = &layoutgraph.Label{Text: "HTTPS", Position: label.OutsideBottomCenter, Width: 54, Height: 20}
+	edge.SourceArrowheadLabel = &layoutgraph.Label{Text: "verify", Width: 41, Height: 20}
+	edge.TargetArrowheadLabel = &layoutgraph.Label{Text: "OK", Width: 24, Height: 20}
+
+	c := d2target.BaseConnection()
+	c.Route = edge.Points
+	c.Label, c.LabelWidth, c.LabelHeight = "HTTPS", 54, 20
+	c.LabelPosition = label.OutsideBottomCenter.String()
+	c.SrcLabel = &d2target.Text{Label: "verify", LabelWidth: 41, LabelHeight: 20}
+	c.DstLabel = &d2target.Text{Label: "OK", LabelWidth: 24, LabelHeight: 20}
+	for _, dst := range []bool{false, true} {
+		bounds := PositionArrowheadLabel(edge, dst, edge.Points)
+		p := c.GetArrowheadLabelPosition(dst)
+		if p.Y+bounds.Height >= 0 || !p.Equals(bounds.TopLeft) {
+			t.Fatalf("%s: layout top-left %v, rendered top-left %v with caption below y=0", bounds.Text, bounds.TopLeft, p)
 		}
 	}
 }

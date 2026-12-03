@@ -74,8 +74,8 @@ func TestEdgeBoundingBoxIncludesRendererCompatibleArrowheadLabels(t *testing.T) 
 	edge.TargetArrowheadLabel = &Label{Text: "target", Width: 40, Height: 14}
 
 	topLeft, bottomRight := edge.bounds()
-	if !topLeft.Equals(geo.NewPoint(0, -22)) || !bottomRight.Equals(geo.NewPoint(100, 0)) {
-		t.Fatalf("bounding box = %v to %v, want (0, -22) to (100, 0)", topLeft, bottomRight)
+	if !topLeft.Equals(geo.NewPoint(0, 0)) || !bottomRight.Equals(geo.NewPoint(100, 22)) {
+		t.Fatalf("bounding box = %v to %v, want (0, 0) to (100, 22)", topLeft, bottomRight)
 	}
 }
 

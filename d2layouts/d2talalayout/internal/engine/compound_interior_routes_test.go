@@ -169,8 +169,8 @@ func TestCompoundCandidatePreservesInteriorBusNestedAndLoopRoutes(t *testing.T) 
 				l = original.TargetArrowheadLabel
 			}
 			if l != nil {
-				a := original.ArrowheadLabelTopLeft(original.Points, target, l)
-				b := moved.ArrowheadLabelTopLeft(moved.Points, target, l)
+				a := original.ArrowheadLabelTopLeft(original.Points, target)
+				b := moved.ArrowheadLabelTopLeft(moved.Points, target)
 				requireCompoundTranslatedPoint(t, a, b, delta)
 			}
 		}

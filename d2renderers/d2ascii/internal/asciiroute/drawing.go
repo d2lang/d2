@@ -109,27 +109,23 @@ func drawRoutePoint(rd RouteDrawer, x, y int, sx, sy float64, segmentIndex, rout
 		return Point{}, false
 	}
 
-	// Check for destination arrow
-	if segmentIndex == routeLen-1 && x == int(math.Round(cx)) && y == int(math.Round(cy)) && conn.DstArrow != d2target.NoArrowhead {
-		log.Debug(rd.GetContext(), "drawing destination arrow", slog.Int("x", x), slog.Int("y", y))
-		arrow := drawArrowhead(rd, x, y, sx, sy, arrows)
+	if segmentIndex == routeLen-1 && x == int(math.Round(cx)) && y == int(math.Round(cy)) {
 		if conn.DstLabel != nil {
-			log.Debug(rd.GetContext(), "drawing destination label", slog.String("label", conn.DstLabel.Label))
-			drawDestinationLabel(rd, conn.DstLabel.Label, cx, cy, sx, sy)
+			drawEndpointLabel(rd, &conn, conn.DstLabel.Label, true, int(cx), int(cy), sx)
 		}
-		return arrow, true
+		if conn.DstArrow != d2target.NoArrowhead {
+			return drawArrowhead(rd, x, y, sx, sy, arrows), true
+		}
 	}
-
-	// Check for source arrow
-	if segmentIndex == 1 && x == int(math.Round(ax)) && y == int(math.Round(ay)) && conn.SrcArrow != d2target.NoArrowhead {
-		log.Debug(rd.GetContext(), "drawing source arrow", slog.Int("x", x), slog.Int("y", y))
-		arrowKey := fmt.Sprintf("%d%d", geo.Sign(sx)*-1, geo.Sign(sy)*-1)
-		canvas.Set(x, y, arrows[arrowKey])
+	if segmentIndex == 1 && x == int(math.Round(ax)) && y == int(math.Round(ay)) {
 		if conn.SrcLabel != nil {
-			log.Debug(rd.GetContext(), "drawing source label", slog.String("label", conn.SrcLabel.Label))
-			drawSourceLabel(rd, conn.SrcLabel.Label, ax, cy, cx, sx, sy)
+			drawEndpointLabel(rd, &conn, conn.SrcLabel.Label, false, int(ax), int(ay), sx)
 		}
-		return Point{X: x, Y: y}, true
+		if conn.SrcArrow != d2target.NoArrowhead {
+			arrowKey := fmt.Sprintf("%d%d", geo.Sign(sx)*-1, geo.Sign(sy)*-1)
+			canvas.Set(x, y, arrows[arrowKey])
+			return Point{X: x, Y: y}, true
+		}
 	}
 
 	// Default: draw route segment
