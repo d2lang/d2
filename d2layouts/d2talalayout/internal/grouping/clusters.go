@@ -505,6 +505,12 @@ func AddClusters(ctx context.Context, graph *layoutgraph.Graph, randomSeed int64
 			if len(clusterNodes) <= 1 {
 				continue
 			}
+			if len(clusterNodes) == 2 && len(info.neighbors) == 1 && len(node.Edges) >= 2 {
+				// Two leaves that each share several connections with one hub draw
+				// straight on opposite sides of it. Stacked on one side, all of
+				// their connections crowd a single face of the hub and bend.
+				continue
+			}
 			cluster := &layoutgraph.Cluster{Nodes: clusterNodes, Container: container, Graph: graph}
 			for _, clusterNode := range clusterNodes {
 				if err := guard.Step(); err != nil {
