@@ -162,6 +162,54 @@ func abductClusterEdges(cluster *layoutgraph.Cluster, edges []*layoutgraph.Edge,
 	return guard.Finish()
 }
 
+// neighborDirections counts, for each neighbor of node, the arrows node sends
+// to it and the arrows node receives from it.
+func neighborDirections(node *layoutgraph.Node, guard *limits.WorkGuard) (map[*layoutgraph.Node][2]int, error) {
+	directions := make(map[*layoutgraph.Node][2]int, len(node.Edges))
+	for _, edge := range node.Edges {
+		if err := guard.Step(); err != nil {
+			return nil, err
+		}
+		from, to, ok := edge.DirectedEndpoints()
+		if !ok || from == to {
+			continue
+		}
+		counts := directions[node.Adjacent(edge)]
+		if from == node {
+			counts[0]++
+		} else {
+			counts[1]++
+		}
+		directions[node.Adjacent(edge)] = counts
+	}
+	return directions, nil
+}
+
+// sameNeighborDirections reports whether two nodes with the same neighbors
+// also point the same way at each of them. Equal in- and out-degree is not
+// enough: opposite corners of a directed four-cycle share both neighbors and
+// both degrees, yet one feeds the neighbor the other is fed by, so they are
+// consecutive steps rather than interchangeable siblings.
+func sameNeighborDirections(first, second *layoutgraph.Node, guard *limits.WorkGuard) (bool, error) {
+	firstDirections, err := neighborDirections(first, guard)
+	if err != nil {
+		return false, err
+	}
+	secondDirections, err := neighborDirections(second, guard)
+	if err != nil {
+		return false, err
+	}
+	if len(firstDirections) != len(secondDirections) {
+		return false, nil
+	}
+	for neighbor, counts := range firstDirections {
+		if secondDirections[neighbor] != counts {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // AddClusters discovers interchangeable sibling nodes and replaces accepted
 // groups with temporary vessels for node placement.
 func AddClusters(ctx context.Context, graph *layoutgraph.Graph, randomSeed int64, random *rand.Rand) (err error) {
@@ -444,6 +492,13 @@ func AddClusters(ctx context.Context, graph *layoutgraph.Graph, randomSeed int64
 					}
 				}
 				if sameAdjacentNodes && info.edgeSignature.matches(otherInfo.edgeSignature) {
+					same, err := sameNeighborDirections(node, otherNode, guard)
+					if err != nil {
+						return err
+					}
+					if !same {
+						continue
+					}
 					clusterNodes = append(clusterNodes, otherNode)
 				}
 			}
