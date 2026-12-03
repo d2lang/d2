@@ -214,6 +214,9 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, proxy *layou
 	offset := 0.0
 	for _, component := range components {
 		component.Directions[nil] = dir
+		// The split shares one container map between its components. Give each
+		// its own children, so placing one leaves the others where they are.
+		component.Containers = map[*layoutgraph.Node][]*layoutgraph.Node{nil: component.Nodes}
 		if len(component.Nodes) > 1 {
 			h, err := new(Discovery).build(ctx, component, true, Candidates(component), nil)
 			if err != nil {

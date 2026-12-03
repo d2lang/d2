@@ -54,11 +54,69 @@ func assertNestedMonotone(t *testing.T, dir, id string, points []*geo.Point) {
 	}
 	n := len(points)
 	if n < 2 || axis(points[n-1]) <= axis(points[0]) {
-		t.Fatalf("%s does not advance %s: %v", id, dir, points)
+		t.Fatalf("%s does not advance %s: %s", id, dir, geo.Points(points).ToString())
 	}
 	for i := 1; i < n; i++ {
 		if axis(points[i])+0.01 < axis(points[i-1]) {
 			t.Fatalf("%s backtracks %s at %v -> %v", id, dir, points[i-1], points[i])
+		}
+	}
+}
+
+// Separate workflows are ranked one after another. Each must keep its place
+// when the next one is laid out, whatever their sizes and the flow direction.
+func TestNestedHierarchySeparatesUnconnectedGroups(t *testing.T) {
+	for _, test := range []struct {
+		name, source string
+		directions   []string
+	}{
+		{"frames", `shape: hierarchy
+a: {x -> y -> z}
+a.z -> b
+c: {x -> y -> z}
+c.z -> d
+e -> f
+`, []string{"right", "left", "down", "up"}},
+		// Only rectangles count as overlaps when a candidate is compared with
+		// the incumbent, so with other shapes a wrong placement would reach the
+		// drawing. Not down: there the ordinary drawing is as good and smaller,
+		// so the nested route is not under test.
+		{"round", `shape: hierarchy
+a -> b
+a.shape: circle
+b.shape: circle
+c -> d
+c.shape: queue
+d.shape: cylinder
+e: {x -> y -> z}
+e.z -> f
+`, []string{"right", "left", "up"}},
+	} {
+		for _, d := range test.directions {
+			t.Run(test.name+"/"+d, func(t *testing.T) {
+				diagram := compileRoutingDiagram(t, t.Context(), test.source+"direction: "+d+"\n", 1, &d2svg.RenderOpts{})
+				for _, e := range diagram.Connections {
+					assertNestedMonotone(t, d, e.ID, e.Route)
+				}
+				// The groups lie next to each other across the flow, in source order.
+				end := 0
+				for i, group := range [][]string{{"a", "b"}, {"c", "d"}, {"e", "f"}} {
+					start, next := math.MaxInt, math.MinInt
+					for _, s := range diagram.Shapes {
+						if slices.Contains(group, s.ID) {
+							offset, length := s.Pos.Y, s.Height
+							if d == "down" || d == "up" {
+								offset, length = s.Pos.X, s.Width
+							}
+							start, next = min(start, offset), max(next, offset+length)
+						}
+					}
+					if i > 0 && start <= end {
+						t.Fatalf("group %v starts at %d, but the group before it ends at %d", group, start, end)
+					}
+					end = next
+				}
+			})
 		}
 	}
 }
