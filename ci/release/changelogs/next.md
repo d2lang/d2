@@ -12,6 +12,7 @@
 #### Bugfixes ⛑️
 
 - Fixed stroke and label colors that could come from the earlier of two unfiltered connection globs when the connection was declared after both. [#2485](https://github.com/d2lang/d2/issues/2485)
+- Imports: `near` keys of a shape imported into another shape (`a: @b`, `a: {...@b}`) now keep pointing at the right shape. Fixes [#1744](https://github.com/terrastruct/d2/issues/1744).
 
 #### Breaking Changes
 
