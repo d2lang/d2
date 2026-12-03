@@ -721,6 +721,7 @@ func (router *ovgEdgeRouter) centerSymmetricalPorts(ctx context.Context, gSource
 
 func (router *ovgEdgeRouter) usedPorts(
 	ctx context.Context,
+	gEdge *layoutgraph.Edge,
 	gSource, gTarget *layoutgraph.Node,
 	source, target *OVGNode,
 	sourceClusterNodes, targetClusterNodes map[*layoutgraph.Node]bool,
@@ -760,7 +761,7 @@ func (router *ovgEdgeRouter) usedPorts(
 			// routes
 			// ClusterPortSharing Step 1.
 			// we want the same port if a cluster route has the same source or target so record it here
-			if !undesirableClusterArrangement {
+			if !undesirableClusterArrangement && edgesCanShareStem(gEdge, route.GEdge) {
 				if route.GEdge.To == gTarget {
 					if _, is := sourceClusterNodes[route.GEdge.From]; is {
 						sharedClusterTargetPortsUsed[route.ToPort] = true
@@ -1039,7 +1040,7 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 	idealTurnAxes := idealTurnAxes(gSource, gTarget)
 
 	sourcePortsUsed, targetPortsUsed, duplicateSourcePortsUsed, duplicateTargetPortsUsed, sharedClusterSourcePortsUsed, sharedClusterTargetPortsUsed, err := router.usedPorts(
-		ctx, gSource, gTarget, source, target, sourceClusterNodes, targetClusterNodes, undesirableClusterArrangement,
+		ctx, gEdge, gSource, gTarget, source, target, sourceClusterNodes, targetClusterNodes, undesirableClusterArrangement,
 	)
 	if err != nil {
 		return nil, 0, err
@@ -1753,7 +1754,8 @@ func (router *ovgEdgeRouter) quickRoute(ctx context.Context, gEdge *layoutgraph.
 			edge := layoutgraph.NewEdge(route.GEdge.From, route.GEdge.To)
 			edge.Points = route.createSegmentEndpoints()
 			edge.ReversedForLayout = route.GEdge.ReversedForLayout
-			edge.Style.StrokeWidth = route.GEdge.Style.StrokeWidth
+			edge.Style = route.GEdge.Style
+			edge.MovingIcon = route.GEdge.MovingIcon
 			edge.SourceArrowhead = route.GEdge.SourceArrowhead
 			edge.TargetArrowhead = route.GEdge.TargetArrowhead
 			edge.SourceArrowheadLabel = route.GEdge.SourceArrowheadLabel

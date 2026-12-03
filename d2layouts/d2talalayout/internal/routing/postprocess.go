@@ -580,6 +580,17 @@ func fixClusterEdgeBranchingGuarded(g *layoutgraph.Graph, guard *routeWorkGuard)
 			if err := guard.step(); err != nil {
 				return err
 			}
+			// Do not merge cluster stems across differently-styled, marker-mismatched,
+			// or moving-icon edges.
+			canMerge := len(edges) >= 2
+			for i := 1; i < len(edges) && canMerge; i++ {
+				if !edgesCanShareStem(edges[0], edges[i]) {
+					canMerge = false
+				}
+			}
+			if !canMerge {
+				continue
+			}
 			backOfCenterFound := false
 			frontOfCenterFound := false
 			for _, e := range edges {

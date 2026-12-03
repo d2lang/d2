@@ -778,14 +778,15 @@ func (ovg *OVG) addTreeNodes(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 	if err := guard.check(); err != nil {
 		return err
 	}
-	portArrowheads := make(map[*OVGNode]map[layoutgraph.Arrowhead]struct{})
+	plan := buildTreeFacePlan(g, ovg.Ports)
+	portEdges := make(map[*OVGNode][]*layoutgraph.Edge)
 	// If there are trees in this subgraph, we need to add ovg nodes for the specific tree edge routes
 	for _, node := range g.Nodes {
 		if err := guard.step(); err != nil {
 			return err
 		}
 		if tree, has := g.NodeToTree[node]; has {
-			treePath, err := treeEdgePathForBuild(tree, ovg.Ports, portArrowheads, guard)
+			treePath, err := treeEdgePathForBuild(tree, ovg.Ports, portEdges, plan, guard)
 			if err != nil {
 				return err
 			}
@@ -807,10 +808,7 @@ func (ovg *OVG) addTreeNodes(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 					port.addPortOwner(node, treePath.SourceOrientationToTarget.GetOpposite(), false)
 				}
 
-				if _, has := portArrowheads[treePath.TargetPortNode]; !has {
-					portArrowheads[treePath.TargetPortNode] = make(map[layoutgraph.Arrowhead]struct{})
-				}
-				portArrowheads[treePath.TargetPortNode][tree.SentinelEdge.TargetArrowhead] = struct{}{}
+				portEdges[treePath.TargetPortNode] = append(portEdges[treePath.TargetPortNode], tree.SentinelEdge)
 			} else {
 				port, err := guard.addNode(ovg, treePath.TargetPortNode)
 				if err != nil {
@@ -821,10 +819,7 @@ func (ovg *OVG) addTreeNodes(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 					port.addPortOwner(node, treePath.SourceOrientationToTarget, false)
 				}
 
-				if _, has := portArrowheads[treePath.SourcePortNode]; !has {
-					portArrowheads[treePath.SourcePortNode] = make(map[layoutgraph.Arrowhead]struct{})
-				}
-				portArrowheads[treePath.SourcePortNode][tree.SentinelEdge.SourceArrowhead] = struct{}{}
+				portEdges[treePath.SourcePortNode] = append(portEdges[treePath.SourcePortNode], tree.SentinelEdge)
 			}
 		}
 	}

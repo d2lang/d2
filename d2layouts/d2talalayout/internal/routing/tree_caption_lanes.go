@@ -131,7 +131,7 @@ func RefineCrowdedTreeFace(ctx context.Context, g *layoutgraph.Graph) error {
 		// Rectangles supply three ports on each side, independent of body size.
 		for _, port := range branch.parent.PortsByOrientation(direction) {
 			for _, offset := range [...]float64{0, -fanMarkerPitch, fanMarkerPitch} {
-				first, last := treeEdgeMidpoints(branch.parent, direction, &port, tip)
+				first, last := treeEdgeMidpoints(branch.parent, direction, &port, tip, 0)
 				first.X += offset
 				last.X += offset
 				if fanFace(branch.parent, &port, first) != direction || fanFace(child, tip, last) != childFace || first.Y == last.Y {
