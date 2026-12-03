@@ -73,12 +73,28 @@ func considerNestedHierarchy(ctx context.Context, source *d2graph.Graph, input s
 		// the flow axis. Prefer a smaller drawing that gives more edges a
 		// genuine forward rank boundary at the same number of forward pairs.
 		clearerRanks := separatedAfter > separatedBefore && candidate.score.area < incumbent.score.area
-		if to > from || clearerRanks || candidate.score.compare(incumbent.score) < 0 || (candidate.score.area < incumbent.score.area && routing.NestedWireCost(g) <= routing.NestedWireCost(incumbent.graph)) {
+		moreForward := to > from
+		if candidate.score.penalty > incumbent.score.penalty && !declaresDirection(g) {
+			// With no direction declared, "forward" is only an assumed downward
+			// reading order. It does not justify a drawing that scores worse on
+			// bends, crossings and labels.
+			moreForward, clearerRanks = false, false
+		}
+		if moreForward || clearerRanks || candidate.score.compare(incumbent.score) < 0 || (candidate.score.area < incumbent.score.area && routing.NestedWireCost(g) <= routing.NestedWireCost(incumbent.graph)) {
 			candidate.seed = incumbent.seed
 			return candidate, nil
 		}
 		return incumbent, nil
 	})
+}
+
+func declaresDirection(g *layoutgraph.Graph) bool {
+	for _, direction := range g.Directions {
+		if direction != geo.NONE {
+			return true
+		}
+	}
+	return false
 }
 
 // A cross-frame arrow follows the direction in its lowest enclosing scope,

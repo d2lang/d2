@@ -13,6 +13,7 @@ import (
 
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 type gapNormalizationOptions struct {
@@ -525,127 +526,143 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 			continue
 		}
 
-		// TODO 150 seems a bit large for ideal gap size
-		delta := placementcost.IdealGapSize - gapSize
-		if !forwards {
-			delta = -delta
-		}
-		if delta == 0 {
-			continue
-		}
+		// The fixed target is the only one unless this layout is a tight-gap
+		// trial. There the pair lands on the smallest gap it is allowed: a
+		// pair that may not sit that close (a table, say) falls back to the
+		// next rung.
+		targets := gapTargets(ctx, node.Graph, candidateNode, nearestAhead, connectedNodes, gapSize, isHorizontal)
+		settled := false
+		for rung, target := range targets {
+			delta := target - gapSize
+			if !forwards {
+				delta = -delta
+			}
+			if delta == 0 {
+				continue
+			}
 
-		var candidateEdgeLength float64
-		if txn == nil {
-			var transactionErr error
-			txn, transactionErr = node.Graph.NewRequestTransaction(ctx, layoutgraph.TransactionOptions{AffectContainers: true})
-			if transactionErr != nil {
-				return false, newEdgeLength, transactionErr
-			}
-		} else {
-			txn.Clear()
-			if err := txn.UpdateState(); err != nil {
-				return false, newEdgeLength, err
-			}
-		}
-		txn.AddOp(func() error {
-			for _, n := range connectedNodes {
-				if isHorizontal {
-					n.Translate(delta, 0)
-				} else {
-					n.Translate(0, delta)
+			var candidateEdgeLength float64
+			if txn == nil {
+				var transactionErr error
+				txn, transactionErr = node.Graph.NewRequestTransaction(ctx, layoutgraph.TransactionOptions{AffectContainers: true})
+				if transactionErr != nil {
+					return false, newEdgeLength, transactionErr
+				}
+			} else {
+				txn.Clear()
+				if err := txn.UpdateState(); err != nil {
+					return false, newEdgeLength, err
 				}
 			}
-			node.Graph.SyncClusters()
-			node.Graph.SyncSequences()
-			var err error
-			candidateEdgeLength, err = placementcost.EdgeLength(ctx, node.Graph, placementcost.EdgeLengthOptions{EdgeAbductions: nil, IncludeNodeSizes: true, EnforceMinimumGap: false, PenalizeDirection: false})
-			if err != nil {
-				return err
-			}
+			txn.AddOp(func() error {
+				for _, n := range connectedNodes {
+					if isHorizontal {
+						n.Translate(delta, 0)
+					} else {
+						n.Translate(0, delta)
+					}
+				}
+				node.Graph.SyncClusters()
+				node.Graph.SyncSequences()
+				var err error
+				candidateEdgeLength, err = placementcost.EdgeLength(ctx, node.Graph, placementcost.EdgeLengthOptions{EdgeAbductions: nil, IncludeNodeSizes: true, EnforceMinimumGap: false, PenalizeDirection: false})
+				if err != nil {
+					return err
+				}
 
-			// Before we commit to anything, we try to "recover symmetry" by running gap reduction on the opposite side
-			// E.g. if running on b, c might be brought closer and lose symmetry. But bringing a closer recovers that symmetry
-			// ┌───────────────────────────────────────────────────┐
-			// │                                                   │
-			// │  ┌──┐                 ┌──┐                  ┌──┐  │
-			// │  │a │---------------->│b │<-----------------│c │  │
-			// │  └──┘                 └┬─┘                  └──┘  │
-			// │                        │                          │
-			// │                        │                          │
-			// │                        │                          │
-			// │                       ┌┴─┐                        │
-			// │                       │d │                        │
-			// │                       └──┘                        │
-			// │                                                   │
-			// └───────────────────────────────────────────────────┘
-			// There are 3 scenarios:
-			// 1. The gap reduction without backwards run is best
-			// 2. The gap reduction plus backwards run is best
-			// 3. No gap reduction is best
-			// There is a fourth, which is that gap reduction backwards is best, but that's checked in outer
-			if attemptRecoverSymmetry {
-				if backwardTxn == nil {
-					var cloneErr error
-					backwardTxn, cloneErr = txn.CloneGeometryContext()
+				// Before we commit to anything, we try to "recover symmetry" by running gap reduction on the opposite side
+				// E.g. if running on b, c might be brought closer and lose symmetry. But bringing a closer recovers that symmetry
+				// ┌───────────────────────────────────────────────────┐
+				// │                                                   │
+				// │  ┌──┐                 ┌──┐                  ┌──┐  │
+				// │  │a │---------------->│b │<-----------------│c │  │
+				// │  └──┘                 └┬─┘                  └──┘  │
+				// │                        │                          │
+				// │                        │                          │
+				// │                        │                          │
+				// │                       ┌┴─┐                        │
+				// │                       │d │                        │
+				// │                       └──┘                        │
+				// │                                                   │
+				// └───────────────────────────────────────────────────┘
+				// There are 3 scenarios:
+				// 1. The gap reduction without backwards run is best
+				// 2. The gap reduction plus backwards run is best
+				// 3. No gap reduction is best
+				// There is a fourth, which is that gap reduction backwards is best, but that's checked in outer
+				if attemptRecoverSymmetry {
+					if backwardTxn == nil {
+						var cloneErr error
+						backwardTxn, cloneErr = txn.CloneGeometryContext()
+						if cloneErr != nil {
+							return cloneErr
+						}
+					}
+					backwardTxn.Clear()
+					if err := backwardTxn.UpdateState(); err != nil {
+						return err
+					}
+					mirroredTxn, cloneErr := backwardTxn.CloneGeometryContext()
 					if cloneErr != nil {
 						return cloneErr
 					}
-				}
-				backwardTxn.Clear()
-				if err := backwardTxn.UpdateState(); err != nil {
-					return err
-				}
-				mirroredTxn, cloneErr := backwardTxn.CloneGeometryContext()
-				if cloneErr != nil {
-					return cloneErr
-				}
-				backwardTxn.AddOp(func() error {
-					moved, mirroredEdgeLength, err := reduceGapToNeighbors(ctx, node, mirroredTxn, gapReductionOptions{
-						axis:      options.axis,
-						direction: options.direction.opposite(),
-						costTxn:   options.costTxn,
-					})
-					if err != nil {
-						return err
-					}
+					backwardTxn.AddOp(func() error {
+						moved, mirroredEdgeLength, err := reduceGapToNeighbors(ctx, node, mirroredTxn, gapReductionOptions{
+							axis:      options.axis,
+							direction: options.direction.opposite(),
+							costTxn:   options.costTxn,
+						})
+						if err != nil {
+							return err
+						}
 
-					if moved && (mirroredEdgeLength < candidateEdgeLength && mirroredEdgeLength < oldEdgeLength) {
+						if moved && (mirroredEdgeLength < candidateEdgeLength && mirroredEdgeLength < oldEdgeLength) {
+							return nil
+						}
+						return layoutgraph.ErrNonImprovingCandidate
+					})
+					if err := backwardTxn.Commit(ctx); err != nil {
+						if !layoutgraph.IsCandidateRejection(err) {
+							return err
+						}
+					} else {
+						// If the backward commit was successful, it means it was optimal
 						return nil
 					}
-					return layoutgraph.ErrNonImprovingCandidate
-				})
-				if err := backwardTxn.Commit(ctx); err != nil {
-					if !layoutgraph.IsCandidateRejection(err) {
-						return err
-					}
-				} else {
-					// If the backward commit was successful, it means it was optimal
-					return nil
 				}
-			}
 
-			if candidateEdgeLength >= oldEdgeLength {
-				return layoutgraph.ErrNonImprovingCandidate
-			}
+				if candidateEdgeLength >= oldEdgeLength {
+					return layoutgraph.ErrNonImprovingCandidate
+				}
 
-			return nil
-		})
-		if err := txn.Commit(ctx); err != nil {
-			txn.Clear()
-			// Continue searching after an invalid candidate. A non-improving
-			// candidate cannot get better by searching farther forward.
-			if errors.Is(err, layoutgraph.ErrNonImprovingCandidate) {
+				return nil
+			})
+			if err := txn.Commit(ctx); err != nil {
+				txn.Clear()
+				// Continue searching after an invalid candidate. A non-improving
+				// candidate cannot get better by searching farther forward, but a
+				// wider rung still can.
+				if errors.Is(err, layoutgraph.ErrNonImprovingCandidate) {
+					if rung == len(targets)-1 {
+						settled = true
+						break
+					}
+					continue
+				}
+				if !errors.Is(err, layoutgraph.ErrInvalidCandidate) {
+					return false, newEdgeLength, err
+				}
+			} else {
+				newEdgeLength = candidateEdgeLength
+				txn.Clear()
+				if err := txn.UpdateState(); err != nil {
+					return false, newEdgeLength, err
+				}
+				settled = true
 				break
 			}
-			if !errors.Is(err, layoutgraph.ErrInvalidCandidate) {
-				return false, newEdgeLength, err
-			}
-		} else {
-			newEdgeLength = candidateEdgeLength
-			txn.Clear()
-			if err := txn.UpdateState(); err != nil {
-				return false, newEdgeLength, err
-			}
+		}
+		if settled {
 			break
 		}
 	}
@@ -835,4 +852,187 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 		}
 	}
 	return newEdgeLength != oldEdgeLength, newEdgeLength, nil
+}
+
+type tightGapsKey struct{}
+
+// WithTightGaps marks a layout as a tight-gap trial: gap normalization may
+// then leave a pair closer than placementcost.IdealGapSize. The coordinator
+// lays the selected seed out this way once and keeps the drawing only when
+// the completed-layout score prefers it.
+func WithTightGaps(ctx context.Context) context.Context {
+	return context.WithValue(ctx, tightGapsKey{}, true)
+}
+
+func tightGaps(ctx context.Context) bool {
+	return ctx.Value(tightGapsKey{}) == true
+}
+
+// smallestIdealGap is the first gap a tight-gap trial tries between a pair,
+// and gapRungStep the step from there up to placementcost.IdealGapSize.
+const (
+	smallestIdealGap = float64(layoutgraph.ConnectedNodeGap)
+	gapRungStep      = 20
+)
+
+// gapTargets lists the gaps gap normalization tries between a and b, smallest
+// first and ending with the fixed target. moved is the set that would be
+// translated to close the gap. Outside a tight-gap trial the fixed target is
+// the only one.
+//
+// Inside a trial it is still the only one where a smaller gap is not safe to
+// ask for:
+//   - the move would separate nodes that are lined up (see splitsRow);
+//   - the graph holds something the minimum-gap rule does not model (see
+//     keepsFixedGap);
+//   - a direction is declared and the gap is not wider than the fixed target:
+//     the ranks of a layered candidate are spaced on purpose, and the directed
+//     pass weighs that candidate against the default drawing as it is.
+//
+// A pair joined by a labelled connection keeps the fixed target too (see
+// crossingLabelRoom).
+func gapTargets(ctx context.Context, g *layoutgraph.Graph, a, b *layoutgraph.Node, moved []*layoutgraph.Node, gapSize float64, isHorizontal bool) []float64 {
+	fixed := []float64{placementcost.IdealGapSize}
+	if !tightGaps(ctx) || gapSize <= smallestIdealGap {
+		return fixed
+	}
+	if gapSize <= placementcost.IdealGapSize && declaresDirection(g) {
+		return fixed
+	}
+	if keepsFixedGap(g) || splitsRow(moved, isHorizontal) {
+		return fixed
+	}
+	room := crossingLabelRoom(g, a, b, isHorizontal)
+	var targets []float64
+	for target := smallestIdealGap; target < placementcost.IdealGapSize; target += gapRungStep {
+		if target < gapSize && target >= room {
+			targets = append(targets, target)
+		}
+	}
+	return append(targets, placementcost.IdealGapSize)
+}
+
+// crossingLabelRoom is the room the connections between two nodes, or between
+// anything inside them, need in the gap that separates the two along the given
+// axis. It is infinite when one of them carries a label: the label shares the
+// gap with bends and branches that the minimum dimensions do not count, so a
+// labelled pair keeps the fixed target.
+func crossingLabelRoom(g *layoutgraph.Graph, a, b *layoutgraph.Node, isHorizontal bool) float64 {
+	within := func(n, ancestor *layoutgraph.Node) bool {
+		return n == ancestor || n.IsDescendantOf(ancestor)
+	}
+	room := 0
+	for _, e := range g.Edges {
+		if e == nil || e.From == nil || e.To == nil {
+			continue
+		}
+		if !(within(e.From, a) && within(e.To, b)) && !(within(e.From, b) && within(e.To, a)) {
+			continue
+		}
+		if e.Label != nil || e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil {
+			return math.Inf(1)
+		}
+		if isHorizontal {
+			room = max(room, e.MinWidth)
+		} else {
+			room = max(room, e.MinHeight)
+		}
+	}
+	return float64(room)
+}
+
+// splitsRow reports whether translating moved along the given axis would
+// separate two nodes that share a neighbour and are lined up on that axis: the
+// children of a fan, or the members of a rank. Gap normalization moves the
+// nearest neighbour and what hangs off it, not its equidistant siblings.
+func splitsRow(moved []*layoutgraph.Node, isHorizontal bool) bool {
+	in := make(map[*layoutgraph.Node]struct{}, len(moved))
+	for _, n := range moved {
+		in[n] = struct{}{}
+	}
+	at := func(n *layoutgraph.Node) float64 {
+		if isHorizontal {
+			return n.TopLeft.X + n.Width/2
+		}
+		return n.TopLeft.Y + n.Height/2
+	}
+	other := func(e *layoutgraph.Edge, n *layoutgraph.Node) *layoutgraph.Node {
+		if e.From == n {
+			return e.To
+		}
+		return e.From
+	}
+	for _, m := range moved {
+		if m.TopLeft == nil {
+			continue
+		}
+		for _, e := range m.Edges {
+			hub := other(e, m)
+			if hub == nil || hub == m {
+				continue
+			}
+			for _, e2 := range hub.Edges {
+				sibling := other(e2, hub)
+				if sibling == nil || sibling == m || sibling.TopLeft == nil {
+					continue
+				}
+				if _, movesToo := in[sibling]; movesToo {
+					continue
+				}
+				if math.Abs(at(m)-at(sibling)) <= 0.5 {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// keepsFixedGap reports whether a graph holds something the minimum-gap rule
+// does not model: a node asked to sit near another, or a label or icon drawn
+// outside its node that sticks out past the node's body along the side it
+// sits on. The rule reserves room for an outside decoration on its own side
+// only.
+func keepsFixedGap(g *layoutgraph.Graph) bool {
+	for _, n := range g.Nodes {
+		if n == nil {
+			continue
+		}
+		if len(n.Nears) > 0 {
+			return true
+		}
+		if n.Label != nil && overhangsSideways(n, n.Label.Position, n.Label.Width, n.Label.Height) {
+			return true
+		}
+		if n.HasIconDecoration() && n.Icon.Position.IsOutside() {
+			size := math.Ceil(n.IconSize(n.Icon.Position))
+			if overhangsSideways(n, n.Icon.Position, size, size) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func overhangsSideways(n *layoutgraph.Node, p label.Position, width, height float64) bool {
+	if !p.IsOutside() || width <= 0 || height <= 0 {
+		return false
+	}
+	body := geo.Box{TopLeft: &geo.Point{}, Width: n.Width, Height: n.Height}
+	tl := p.GetPointOnBox(&body, label.PADDING, width, height)
+	switch p {
+	case label.OutsideLeftTop, label.OutsideLeftMiddle, label.OutsideLeftBottom,
+		label.OutsideRightTop, label.OutsideRightMiddle, label.OutsideRightBottom:
+		return tl.Y < 0 || tl.Y+height > n.Height
+	}
+	return tl.X < 0 || tl.X+width > n.Width
+}
+
+func declaresDirection(g *layoutgraph.Graph) bool {
+	for _, direction := range g.Directions {
+		if direction != geo.NONE {
+			return true
+		}
+	}
+	return false
 }

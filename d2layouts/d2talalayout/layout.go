@@ -260,12 +260,18 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if err != nil {
 		return err
 	}
+	workCtx, best, err = considerTightGaps(workCtx, input, best)
+	if err != nil {
+		return err
+	}
 	best, err = considerPlacementAxes(workCtx, input, best)
 	if err != nil {
 		return err
 	}
 	ordinary := best
 	structuralRefined := input.graph.IsRootHierarchy
+	// The rigid-container trial as placed, kept even when it loses.
+	var compound seedResult
 	best, err = considerSeedCandidate(workCtx, best, func() (seedResult, error) {
 		candidate, err := engine.CompoundCandidate(workCtx, best.graph)
 		if err != nil {
@@ -274,7 +280,11 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		if candidate == best.graph {
 			return best, nil
 		}
-		return evaluateSeedResult(workCtx, input, candidate)
+		result, err := evaluateSeedResult(workCtx, input, candidate)
+		if err == nil {
+			compound = result
+		}
+		return result, err
 	})
 	if err != nil {
 		return err
@@ -282,6 +292,7 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	refineRoutes := supportsRouteRefinements(graph)
 	budget := hierarchyPlacementBudget(input.graph)
 	var pending seedResult
+	nestedDone := false
 	if best.graph != ordinary.graph {
 		structuralRefined = true
 		selected := best
@@ -316,11 +327,41 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 				return err
 			}
 		}
+		if compound.graph != nil {
+			// The rigid-container trial lost as placed. The nested refinement
+			// runs only on a drawing that already has a hierarchy, so the trial
+			// never got it. Finish the trial the way a winning one is finished
+			// and compare that with the selection.
+			placed := compound
+			trial, err := refineSeedResult(workCtx, placed, func() (seedResult, error) {
+				candidate, err := engine.PreserveCompoundRoutes(workCtx, ordinary.graph, placed.graph)
+				if err != nil {
+					return seedResult{}, err
+				}
+				return evaluateSeedResult(workCtx, input, candidate)
+			})
+			if err != nil {
+				return err
+			}
+			look := hierarchyPlacementBudget(input.graph)
+			refined, err := considerNestedHierarchy(workCtx, graph, input, trial, &look)
+			if err != nil {
+				return err
+			}
+			if refined.graph != trial.graph && refined.score.compare(best.score) < 0 {
+				best = refined
+				structuralRefined = true
+				nestedDone = true
+				pending = seedResult{}
+			}
+		}
 	}
 	preNested := best.graph
-	best, err = considerNestedHierarchy(workCtx, graph, input, best, &budget)
-	if err != nil {
-		return err
+	if !nestedDone {
+		best, err = considerNestedHierarchy(workCtx, graph, input, best, &budget)
+		if err != nil {
+			return err
+		}
 	}
 	preBands := best.graph
 	best, err = considerParallelBands(workCtx, graph, input, best)

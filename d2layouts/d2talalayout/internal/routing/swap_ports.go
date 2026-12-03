@@ -582,6 +582,12 @@ func swapEdgesOnAdjacentSides(n *layoutgraph.Node, orientationToEdges map[geo.Or
 			if intersection == nil {
 				continue
 			}
+			if (*intersection == *a2 || *intersection == *a3) && (*intersection == *b2 || *intersection == *b3) {
+				// The two routes turn away from each other at a shared corner.
+				// They touch there but do not cross; exchanging their ports
+				// would straighten both through that point and make them cross.
+				continue
+			}
 
 			aPoints, err := copyEdgePointsGuarded(aEdge, guard)
 			if err != nil {

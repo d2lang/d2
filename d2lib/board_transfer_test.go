@@ -209,10 +209,10 @@ checkout: Checkout
 queue: Order queue
 checkout -> queue
 steps: {
-  accept: {worker: Order worker; queue -> worker}
+  accept: {worker: Worker; queue -> worker}
   group: {
     queue: null; worker: null
-    intake: Order intake {queue: Order queue; worker: Order worker; queue -> worker}
+    intake: Order intake {queue: Order queue; worker: Worker; queue -> worker}
     checkout -> intake.queue
   }
   fulfill: {
@@ -221,7 +221,7 @@ steps: {
   }
   handoff: {
     intake.worker: null
-    fulfillment.worker: Order worker
+    fulfillment.worker: Worker
     intake.queue -> fulfillment.worker -> fulfillment.pack
   }
 }`
