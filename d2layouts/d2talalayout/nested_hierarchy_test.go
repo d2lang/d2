@@ -10,6 +10,7 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 // Independently ranked interiors must retain their direction when the outer
@@ -63,6 +64,37 @@ func assertNestedMonotone(t *testing.T, dir, id string, points []*geo.Point) {
 	}
 }
 
+// nestedExtent returns the box of s, grown by its label when that is drawn
+// outside the shape.
+func nestedExtent(s d2target.Shape) (x0, y0, x1, y1 float64) {
+	x0, y0 = float64(s.Pos.X), float64(s.Pos.Y)
+	x1, y1 = x0+float64(s.Width), y0+float64(s.Height)
+	if lx0, ly0, lx1, ly1, ok := nestedOutsideLabel(s); ok {
+		x0, y0, x1, y1 = min(x0, lx0), min(y0, ly0), max(x1, lx1), max(y1, ly1)
+	}
+	return x0, y0, x1, y1
+}
+
+// nestedOutsideLabel returns the box of the label of s if it is drawn outside
+// the shape or on its border.
+func nestedOutsideLabel(s d2target.Shape) (x0, y0, x1, y1 float64, ok bool) {
+	position := label.FromString(s.LabelPosition)
+	if s.Label == "" || !(position.IsOutside() || position.IsBorder()) {
+		return 0, 0, 0, 0, false
+	}
+	box := geo.NewBox(geo.NewPoint(float64(s.Pos.X), float64(s.Pos.Y)), float64(s.Width), float64(s.Height))
+	tl := s.LabelTopLeft(position, s.OuterLabelBox(box))
+	return tl.X, tl.Y, tl.X + float64(s.LabelWidth), tl.Y + float64(s.LabelHeight), true
+}
+
+// nestedAcross is an outside label position that sticks out across a flow.
+func nestedAcross(dir string) string {
+	if dir == "down" || dir == "up" {
+		return "outside-right-center"
+	}
+	return "outside-bottom-center"
+}
+
 // Separate workflows are ranked one after another. Each must keep its place
 // when the next one is laid out, whatever their sizes and the flow direction.
 func TestNestedHierarchySeparatesUnconnectedGroups(t *testing.T) {
@@ -91,28 +123,43 @@ d.shape: cylinder
 e: {x -> y -> z}
 e.z -> f
 `, []string{"right", "left", "up"}},
+		// Each group must also clear the outside labels of the one before.
+		// Not down, for the same reason as above.
+		{"labels", `shape: hierarchy
+a -> b
+a.label: a long label beside a
+a.label.near: ACROSS
+c -> d
+c.label: a long label beside c
+c.label.near: ACROSS
+e: {x -> y -> z}
+e.z -> f
+`, []string{"right", "left", "up"}},
 	} {
 		for _, d := range test.directions {
 			t.Run(test.name+"/"+d, func(t *testing.T) {
-				diagram := compileRoutingDiagram(t, t.Context(), test.source+"direction: "+d+"\n", 1, &d2svg.RenderOpts{})
+				source := strings.ReplaceAll(test.source, "ACROSS", nestedAcross(d)) + "direction: " + d + "\n"
+				diagram := compileRoutingDiagram(t, t.Context(), source, 1, &d2svg.RenderOpts{})
 				for _, e := range diagram.Connections {
 					assertNestedMonotone(t, d, e.ID, e.Route)
 				}
-				// The groups lie next to each other across the flow, in source order.
-				end := 0
+				// The groups lie next to each other across the flow, in source
+				// order, with their outside labels.
+				end := math.Inf(-1)
 				for i, group := range [][]string{{"a", "b"}, {"c", "d"}, {"e", "f"}} {
-					start, next := math.MaxInt, math.MinInt
+					start, next := math.Inf(1), math.Inf(-1)
 					for _, s := range diagram.Shapes {
 						if slices.Contains(group, s.ID) {
-							offset, length := s.Pos.Y, s.Height
+							x0, y0, x1, y1 := nestedExtent(s)
 							if d == "down" || d == "up" {
-								offset, length = s.Pos.X, s.Width
+								start, next = min(start, x0), max(next, x1)
+							} else {
+								start, next = min(start, y0), max(next, y1)
 							}
-							start, next = min(start, offset), max(next, offset+length)
 						}
 					}
 					if i > 0 && start <= end {
-						t.Fatalf("group %v starts at %d, but the group before it ends at %d", group, start, end)
+						t.Fatalf("group %v starts at %v, but the group before it ends at %v", group, start, end)
 					}
 					end = next
 				}
@@ -219,6 +266,103 @@ b.q -> d
 			if along["b.p"] != along["b.q"] {
 				t.Errorf("shapes connected outside their frame start at %d and %d", along["b.p"], along["b.q"])
 			}
+		})
+	}
+}
+
+// A loose shape keeps clear of the outside labels of the ranked shapes. The
+// comparison with the ordinary layout would not notice a round one on a label.
+func TestNestedHierarchyKeepsLooseShapesOffLabels(t *testing.T) {
+	const source = `shape: hierarchy
+x: {
+  a -> b
+  a.label: a rather long label for a
+  a.label.near: ACROSS
+  c.shape: circle
+  c.label: ""
+}
+x.b -> y
+`
+	for _, d := range []string{"right", "left", "down", "up"} {
+		t.Run(d, func(t *testing.T) {
+			input := strings.ReplaceAll(source, "ACROSS", nestedAcross(d)) + "direction: " + d + "\n"
+			diagram := compileRoutingDiagram(t, t.Context(), input, 1, &d2svg.RenderOpts{})
+			shapes := make(map[string]d2target.Shape)
+			for _, s := range diagram.Shapes {
+				shapes[s.ID] = s
+			}
+			lx0, ly0, lx1, ly1, ok := nestedOutsideLabel(shapes["x.a"])
+			if !ok {
+				t.Fatalf("x.a has no outside label: %q", shapes["x.a"].LabelPosition)
+			}
+			c := shapes["x.c"]
+			if float64(c.Pos.X) < lx1 && lx0 < float64(c.Pos.X+c.Width) && float64(c.Pos.Y) < ly1 && ly0 < float64(c.Pos.Y+c.Height) {
+				t.Errorf("x.c at %v covers the label of x.a, %v,%v to %v,%v", c.Pos, lx0, ly0, lx1, ly1)
+			}
+		})
+	}
+}
+
+// A self-loop needs room beside its shape. The nested placement keeps the room
+// that each loop took in the ordinary layout, in the strips, between the peers
+// of a rank and between ranks. In the second source the loop sits between the
+// peers of a rank. Each loop here used to run through a neighbor that is not a
+// rectangle, and only rectangles count as obstructions when the candidate is
+// compared. The generated sources are kept as reduced, empty frames included,
+// because their names seed the layout.
+func TestNestedHierarchyKeepsLoopsClear(t *testing.T) {
+	for _, tc := range []struct{ name, source string }{
+		{"room", `lodin: {
+}
+zofil: {
+  dumar: Nepo Sipel Meso {shape: queue}
+}
+zidi: {
+  subo: {shape: circle}
+  neko: {shape: queue}
+}
+lodin.maba <- zofil.dumar
+lodin -> zidi.siper
+lodin.maba -> lodin.rega
+zofil.dumar <-> zofil.nini
+zofil.nini -> zofil.kirer
+zidi.siper -> zidi.subo
+zofil.sufun -> zofil.sufun
+zidi.neko -> zidi.neko
+`},
+		{"ranked", `zema: {
+  rimus: {
+    foza: {
+    }
+  }
+  rovul: {
+  }
+}
+tiga: {
+  shape: hierarchy
+  vunen: {
+    palel: {shape: circle}
+  }
+  ziva: {
+  }
+  debo: Piru {shape: person}
+}
+fona: {
+}
+zekan: {
+}
+zema.mules -> zema.rimus: zipur
+tiga.ziva.niti -> tiga.debo
+tiga.vunen.palel -> tiga.vunen.turi
+tiga.vunen.fefe -> tiga.vunen.turi
+tiga.vunen.vapil -> tiga.vunen.bepa
+tiga.ziva.gazes -> tiga.ziva.niti
+zekan.vanon -> zekan.bisel
+tiga.vunen.fefe -> tiga.vunen.fefe
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assertLoopsClear(t, compileWithDefaults(t, tc.source))
 		})
 	}
 }

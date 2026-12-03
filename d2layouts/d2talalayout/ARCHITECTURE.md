@@ -240,13 +240,15 @@ joined by connections form groups. Each group is ranked on its own, and the
 groups are placed side by side across the flow. A child connected to none of
 its siblings has no rank. It takes a place beside the groups when one of its
 connections leaves the scope, and otherwise goes to a compact grid after them.
-When a scope is laid out again, the near hints and clusters that the ordinary
-placement derived inside it are dropped, and those elsewhere are kept. A near
-written anywhere in the source keeps the ordinary layout for the whole
-diagram. The channel router aligns compatible ports across frames. It can also
-give unrelated connections separate tracks when a shared segment would suggest
-a junction. A single crossing is sometimes easier to read than a stretch of
-coincident wire.
+The spacing keeps room for the self-loops of each child and, except between
+ranks, for its outside label and 3D or multiple decoration. If a rerouted loop
+still runs through another shape, the ordinary layout is kept. When a scope is
+laid out again, the near hints and clusters that the ordinary placement derived
+inside it are dropped, and those elsewhere are kept. A near written anywhere in
+the source keeps the ordinary layout for the whole diagram. The channel router
+aligns compatible ports across frames. It can also give unrelated connections
+separate tracks when a shared segment would suggest a junction. A single
+crossing is sometimes easier to read than a stretch of coincident wire.
 The nested drawing must not raise the count of crossings between visible
 connections, which also takes in some places where one route touches another,
 such as the ends of a stretch of coincident wire. Within that count, it may

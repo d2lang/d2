@@ -5,6 +5,7 @@ import (
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/loops"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
 	"github.com/d2lang/d2/lib/geo"
@@ -47,6 +48,10 @@ func NestedHierarchyCandidate(ctx context.Context, graph *layoutgraph.Graph, ord
 	if err != nil {
 		return nil, err
 	}
+	// The graph of a finished layout is a clone, which keeps no loop extents.
+	// Measure them, as the layout pipeline does before placement, so the
+	// nested placement keeps room for the loops. Every route is redrawn below.
+	loops.ComputeOffsets(candidate)
 	headers := make(map[*layoutgraph.Node]bool)
 	changed, err := hierarchy.PlaceNested(ctx, candidate, order, headers)
 	if err != nil {

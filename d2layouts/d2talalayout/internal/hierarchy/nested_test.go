@@ -1,6 +1,7 @@
 package hierarchy
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -154,5 +155,64 @@ func TestPlaceNestedDropsOnlyReplacedNearsAndClusters(t *testing.T) {
 	}
 	if g.Clusters[outside.Vessel] != outside || !outside.Vessel.IsClusterVessel() {
 		t.Error("the graph lost the cluster outside x")
+	}
+}
+
+// A child's self-loops need room beside it, which its loop offsets record. The
+// nested placement keeps that room clear between the children of a scope
+// without connections, between the peers of a rank, and between ranks.
+func TestPlaceNestedKeepsRoomForLoops(t *testing.T) {
+	const room = 100.0
+	for _, dir := range []geo.Orientation{geo.Right, geo.Left, geo.Bottom, geo.Top} {
+		for _, arrangement := range []string{"strip", "rank", "flow"} {
+			t.Run(fmt.Sprintf("%s/%s", dir.ToString(), arrangement), func(t *testing.T) {
+				g, order, add := nestedTestGraph()
+				g.IsRootHierarchy = true
+				g.Directions[nil] = dir
+				frame := add(nil, 800, 800)
+				connectFixedHierarchyTestEdge(g, frame, add(nil, 60, 60))
+				var looped *layoutgraph.Node
+				var peers []*layoutgraph.Node
+				switch arrangement {
+				case "strip":
+					// No connection joins these children.
+					peers = []*layoutgraph.Node{add(frame, 60, 60)}
+					looped = add(frame, 60, 60)
+					peers = append(peers, add(frame, 60, 60))
+				case "rank":
+					hub := add(frame, 60, 60)
+					for range 3 {
+						leaf := add(frame, 60, 60)
+						connectFixedHierarchyTestEdge(g, hub, leaf)
+						peers = append(peers, leaf)
+					}
+					looped, peers = peers[1], []*layoutgraph.Node{peers[0], peers[2]}
+				case "flow":
+					first, last := add(frame, 60, 60), add(frame, 60, 60)
+					looped = add(frame, 60, 60)
+					connectFixedHierarchyTestEdge(g, first, looped)
+					connectFixedHierarchyTestEdge(g, looped, last)
+					peers = []*layoutgraph.Node{first, last}
+				}
+				// The strip and the rank run across the flow, the ranks along it.
+				sides := []geo.Orientation{geo.Left, geo.Right}
+				if dir.IsHorizontal() == (arrangement != "flow") {
+					sides = []geo.Orientation{geo.Top, geo.Bottom}
+				}
+				looped.LoopOffsets = map[geo.Orientation]float64{sides[0]: room, sides[1]: room}
+				changed, err := PlaceNested(t.Context(), g, order, map[*layoutgraph.Node]bool{})
+				if err != nil || !changed {
+					t.Fatalf("changed %v, err %v", changed, err)
+				}
+				o := looped.LoopOffsets
+				x0, y0 := looped.TopLeft.X-o[geo.Left], looped.TopLeft.Y-o[geo.Top]
+				x1, y1 := looped.TopLeft.X+looped.Width+o[geo.Right], looped.TopLeft.Y+looped.Height+o[geo.Bottom]
+				for _, n := range peers {
+					if n.TopLeft.X < x1 && x0 < n.TopLeft.X+n.Width && n.TopLeft.Y < y1 && y0 < n.TopLeft.Y+n.Height {
+						t.Errorf("node %d at %v stands in the room of the loops of node %d at %v", n.ID, *n.TopLeft, looped.ID, *looped.TopLeft)
+					}
+				}
+			})
+		}
 	}
 }

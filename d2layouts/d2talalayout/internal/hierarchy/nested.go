@@ -3,6 +3,7 @@ package hierarchy
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"math/rand"
 	"sort"
@@ -136,6 +137,9 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 			}
 		}
 		n := layoutgraph.NewNode(child.ID, child.Width, child.Height)
+		// The proxy keeps the room of the child's own loops, so the ranks and
+		// the frame keep clear of them.
+		n.LoopOffsets = maps.Clone(child.LoopOffsets)
 		proxy.AddNewNodeToContainer(nil, n)
 		block := &compoundBlock{original: child, proxy: n, members: append([]*layoutgraph.Node{child}, g.AllDescendantNodes(child, false)...)}
 		blocks = append(blocks, block)
@@ -175,14 +179,16 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 			}
 			return a.X < b.X
 		})
+		// Keep each clear of the loops and outside label of the last.
 		offset := 0.0
 		for _, b := range blocks {
+			left, top, right, bottom := b.margins()
 			if dir.IsHorizontal() {
-				b.proxy.TopLeft = geo.NewPoint(-b.proxy.Width/2, offset)
-				offset += b.proxy.Height + layoutgraph.NodeGap
+				b.proxy.TopLeft = geo.NewPoint(-b.proxy.Width/2, offset+top)
+				offset += top + b.proxy.Height + bottom + layoutgraph.NodeGap
 			} else {
-				b.proxy.TopLeft = geo.NewPoint(offset, -b.proxy.Height/2)
-				offset += b.proxy.Width + layoutgraph.NodeGap
+				b.proxy.TopLeft = geo.NewPoint(offset+left, -b.proxy.Height/2)
+				offset += left + b.proxy.Width + right + layoutgraph.NodeGap
 			}
 		}
 	}
@@ -265,7 +271,7 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, proxy *layou
 				n.Hierarchy = h
 				members = append(members, byNode[n])
 			}
-			if err := (Placement{Random: p.random, CompactSpacing: true, CompactChannels: true}).Place(ctx, component, nil); err != nil {
+			if err := (Placement{Random: p.random, CompactSpacing: true, CompactChannels: true, ClearLoopRanks: true}).Place(ctx, component, nil); err != nil {
 				return err
 			}
 			var interfaces []compoundInterface
@@ -282,12 +288,19 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, proxy *layou
 			ranks[h].LevelCount = h.LevelCount
 		}
 		if len(components) > 1 {
-			tl, br := layoutgraph.Nodes(component.Nodes).BoundingBox()
-			dx, dy := -tl.X, offset-tl.Y
-			size := br.Y - tl.Y
+			// Line the groups up along the flow by their boxes. Across it,
+			// keep each clear of the loops and outside labels of the last.
+			own := make([]*compoundBlock, len(component.Nodes))
+			for i, n := range component.Nodes {
+				own[i] = byNode[n]
+			}
+			tl, _ := layoutgraph.Nodes(component.Nodes).BoundingBox()
+			otl, obr := blocksBoundingBoxWithLoops(own)
+			dx, dy := -tl.X, offset-otl.Y
+			size := obr.Y - otl.Y
 			if !dir.IsHorizontal() {
-				dx, dy = offset-tl.X, -tl.Y
-				size = br.X - tl.X
+				dx, dy = offset-otl.X, -tl.Y
+				size = obr.X - otl.X
 			}
 			for _, n := range component.Nodes {
 				n.Translate(dx, dy)
@@ -322,41 +335,85 @@ func linkedOutside(b *compoundBlock) bool {
 	return false
 }
 
-// Keep neighboring rank peers close once their actual frame sizes are known.
-// Preserve the rank's transverse center, so tightening a fan leaves its hub
-// aligned with the middle of the group.
-func compactNestedRows(blocks []*compoundBlock, horizontal bool) {
-	rows := map[int][]*layoutgraph.Node{}
-	for _, b := range blocks {
-		n := b.proxy
-		rows[n.HierarchyLevel()] = append(rows[n.HierarchyLevel()], n)
-	}
-	bounds := func(n *layoutgraph.Node) (*float64, float64) {
-		if horizontal {
-			return &n.TopLeft.Y, n.Height
+// margins returns how far the loops, outside label and 3D or multiple
+// decoration of b's shape reach past its box on each side.
+func (b *compoundBlock) margins() (left, top, right, bottom float64) {
+	n := b.original
+	dx, dy := n.ModifierElementAdjustments()
+	left, top = n.LoopOffsets[geo.Left], dy+n.LoopOffsets[geo.Top]
+	right, bottom = dx+n.LoopOffsets[geo.Right], n.LoopOffsets[geo.Bottom]
+	if l := n.Label; l != nil && l.Position.IsOutside() && n.TopLeft != nil {
+		// Twice the label's padding, as in the bounding box, keeps the label
+		// closer to its own shape than to the next one.
+		at := n.LabelTopLeft(l.Position, l.Width, l.Height)
+		pad := 2 * float64(label.PADDING)
+		x0, y0 := n.TopLeft.X, n.TopLeft.Y
+		x1, y1 := x0+n.Width, y0+n.Height
+		if at.X < x0 {
+			left = max(left, x0-at.X+pad)
 		}
-		return &n.TopLeft.X, n.Width
+		if at.Y < y0 {
+			top = max(top, y0-at.Y+pad)
+		}
+		if at.X+l.Width > x1 {
+			right = max(right, at.X+l.Width-x1+pad)
+		}
+		if at.Y+l.Height > y1 {
+			bottom = max(bottom, at.Y+l.Height-y1+pad)
+		}
+	}
+	return left, top, right, bottom
+}
+
+// Keep neighboring rank peers close once their actual frame sizes are known,
+// but clear of each other's loops and outside labels. The ranked placement
+// spaces peers by their boxes, so a row in which a peer comes closer to that
+// room than the gap between peers is spread instead. Preserve the rank's
+// transverse center, so tightening or spreading a fan leaves its hub aligned
+// with the middle of the group.
+func compactNestedRows(blocks []*compoundBlock, horizontal bool) {
+	type peer struct {
+		start               *float64
+		size, before, after float64
+	}
+	crowded := func(row []peer) bool {
+		for i := 1; i < len(row); i++ {
+			a, b := row[i-1], row[i]
+			room := a.after + b.before
+			if room > 0 && *b.start-*a.start-a.size < room+layoutgraph.NodeGap {
+				return true
+			}
+		}
+		return false
+	}
+	rows := map[int][]peer{}
+	for _, b := range blocks {
+		left, top, right, bottom := b.margins()
+		p := peer{&b.proxy.TopLeft.X, b.proxy.Width, left, right}
+		if horizontal {
+			p = peer{&b.proxy.TopLeft.Y, b.proxy.Height, top, bottom}
+		}
+		level := b.proxy.HierarchyLevel()
+		rows[level] = append(rows[level], p)
 	}
 	for _, row := range rows {
 		if len(row) < 2 {
 			continue
 		}
-		sort.Slice(row, func(i, j int) bool { a, _ := bounds(row[i]); b, _ := bounds(row[j]); return *a < *b })
-		first, _ := bounds(row[0])
-		last, lastSize := bounds(row[len(row)-1])
+		sort.Slice(row, func(i, j int) bool { return *row[i].start < *row[j].start })
+		first, last := row[0], row[len(row)-1]
+		lo, hi := *first.start-first.before, *last.start+last.size+last.after
 		length := float64((len(row) - 1) * layoutgraph.NodeGap)
-		for _, n := range row {
-			_, size := bounds(n)
-			length += size
+		for _, p := range row {
+			length += p.before + p.size + p.after
 		}
-		if length >= *last+lastSize-*first {
+		if length >= hi-lo && !crowded(row) {
 			continue
 		}
-		cursor := math.Round((*first + *last + lastSize - length) / 2)
-		for _, n := range row {
-			offset, size := bounds(n)
-			*offset = cursor
-			cursor += size + layoutgraph.NodeGap
+		cursor := math.Round((lo + hi - length) / 2)
+		for _, p := range row {
+			*p.start = cursor + p.before
+			cursor += p.before + p.size + p.after + layoutgraph.NodeGap
 		}
 	}
 }

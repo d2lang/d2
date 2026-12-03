@@ -20,11 +20,11 @@ func considerNestedHierarchy(ctx context.Context, source *d2graph.Graph, input s
 		}
 		order := make(map[layoutgraph.EntityID]int, len(source.Objects))
 		for i, n := range source.Objects {
-			// Any near written in the source keeps the ordinary layout. A near
+			// A near written in the source keeps the ordinary layout. A near
 			// to a shape becomes a Nears entry, and the engine takes every
 			// Nears entry for one the ordinary placement derived and drops it.
-			// A constant near leaves no Nears entry; it is placed outside the
-			// core engine.
+			// A constant near leaves no Nears entry; D2 usually lays such a
+			// shape out on its own before TALA runs.
 			if n.NearKey != nil {
 				return incumbent, nil
 			}
@@ -47,6 +47,12 @@ func considerNestedHierarchy(ctx context.Context, source *d2graph.Graph, input s
 			return incumbent, err
 		}
 		if after.HiddenTerminals > before.HiddenTerminals || after.NodeOverlaps > before.NodeOverlaps || after.RouteObstructions > before.RouteObstructions || after.TextOcclusions > before.TextOcclusions || after.Crossings > before.Crossings {
+			return incumbent, nil
+		}
+		// The placement keeps room for the loops on the sides they took
+		// before. Rerouted, a loop can take another side, where a neighbor
+		// may stand.
+		if countLoopCollisions(g) > countLoopCollisions(incumbent.graph) {
 			return incumbent, nil
 		}
 		if more := after.InteriorCrossings - before.InteriorCrossings; more > 0 {
