@@ -204,7 +204,10 @@ component has such a connection, discovery also ranks it with them pointed
 along the order that takes the longest chain of arrows first, and keeps that
 ranking when its weighted span is smaller. A two-way link between the first
 two steps of a flow then leaves the head of the flow instead of pushing the
-whole flow a rank down.
+whole flow a rank down. Automatic discovery needs a shape where the arrows
+start and one where they end, and such a link takes that role from both of its
+ends. A flow that has none only because of such links is ranked in a trial
+after the seed search.
 
 The compact placement tries reducing rank gaps while keeping the lateral
 corridors intact. It can then tighten gaps between neighboring leaves and
@@ -339,6 +342,19 @@ it. A top level without a direction keeps each container where the star
 drawing put it, so when it holds nothing but containers laid out this way,
 their gaps are normalized before routing; the containers would otherwise keep
 the extent of the larger star drawing between them.
+
+Discovery leaves a flow to free placement when two-way or undirected links take
+away its start or its end, even when the shapes at their other ends carry
+arrows of their own. When discovery left such a flow free during the layout,
+the seeds are laid out once more with such flows ranked, and the best of them
+is finished the way the selection was. Ranking can turn a column that free
+placement stacked into rows, and it can bend connections that free placement
+drew straight, so the two finished drawings are compared. The ranked one
+replaces the selection when it adds no overlap, obstruction, hidden text or
+hidden end, and no crossing, and either the completed-layout score prefers it
+or it removes a crossing without growing the area or the wire. A link to a
+store without arrows of its own still keeps a flow free, and no trial runs for
+it.
 
 Alternate placements and route refinements have work limits. Each trial starts
 from an owned graph or records sufficient state to restore the incumbent.

@@ -8,6 +8,7 @@ import (
 	"math"
 	"math/bits"
 	"slices"
+	"sync/atomic"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/invariant"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -215,6 +216,14 @@ func (d *Discovery) build(ctx context.Context, g *layoutgraph.Graph, force bool,
 		}
 	}
 
+	// Two-way and undirected links keep both their ends from being a source or
+	// a sink. Ranking a component that has none only because of such links is
+	// left to a scored trial (WithTwoWayFlows).
+	cutOff := !force && !allNodesAreTable && (sourceCount == 0 || sinkCount == 0)
+	found, flows := ctx.Value(twoWayFlowsKey{}).(*atomic.Bool)
+	if cutOff && flows {
+		sourceCount, sinkCount = flowEnds(g)
+	}
 	if !force && (allNodesAreTable || sourceCount == 0 || sinkCount == 0) {
 		return nil, nil
 	}
@@ -232,6 +241,10 @@ func (d *Discovery) build(ctx context.Context, g *layoutgraph.Graph, force bool,
 		h.ReplaceLevels(mapDAGToGraphLevels(g, ranks.nodeToLevel))
 		h.LevelCount = ranks.levelCount
 		if force || d.isValid(h, g, edgeAbductions, sourceCount, sinkCount) {
+			if cutOff && found != nil {
+				found.Store(true)
+				return nil, nil
+			}
 			return h, nil
 		}
 		if !order.boundaryTie {
@@ -240,6 +253,69 @@ func (d *Discovery) build(ctx context.Context, g *layoutgraph.Graph, force bool,
 	}
 
 	return nil, nil
+}
+
+type twoWayFlowsKey struct{}
+
+// WithTwoWayFlows concerns a component that has no source or no sink only
+// because two-way or undirected links join shapes that carry arrows of their
+// own, such as a flow whose first step has a two-way link to the next
+// (main <-> a, main -> b, a -> c). Automatic discovery leaves such a component
+// to free placement, and with this option it sets found when ranking the
+// component would pass its checks. With a nil found, it ranks the component.
+// Ranking can turn a column that free placement stacked into rows, but it can
+// also bend connections that free placement drew straight, so the coordinator
+// ranks such components only in a scored trial.
+func WithTwoWayFlows(ctx context.Context, found *atomic.Bool) context.Context {
+	return context.WithValue(ctx, twoWayFlowsKey{}, found)
+}
+
+// flowEnds counts sources and sinks as build does, except that a two-way or
+// undirected link is skipped when its other end carries arrows:
+// makeSimpleDAG ranks such a link along them. A link to a shape without
+// arrows, such as a store hung off a service, still rejects its other end.
+func flowEnds(g *layoutgraph.Graph) (sources, sinks int) {
+	for _, n := range g.Nodes {
+		if endsArrows(n, false) {
+			sources++
+		} else if endsArrows(n, true) {
+			sinks++
+		}
+	}
+	return sources, sinks
+}
+
+// endsArrows reports whether n is where the arrows of its component start,
+// or with sink where they end: at least one arrow leaves (enters) n, none
+// enters (leaves) it, and its other links lead to shapes with arrows.
+func endsArrows(n *layoutgraph.Node, sink bool) bool {
+	ends := false
+	for _, e := range n.Edges {
+		if !isHierarchyStructuralEdge(e) {
+			continue
+		}
+		from, _, directed := e.DirectedEndpoints()
+		if !directed {
+			if carriesArrows(n.Adjacent(e)) {
+				continue
+			}
+			return false
+		}
+		if (from == n) == sink {
+			return false
+		}
+		ends = true
+	}
+	return ends
+}
+
+func carriesArrows(n *layoutgraph.Node) bool {
+	for _, e := range n.Edges {
+		if isHierarchyStructuralEdge(e) && e.IsDirected() {
+			return true
+		}
+	}
+	return false
 }
 
 // isValid prefers compact hierarchies with a dominant edge direction. Fully
