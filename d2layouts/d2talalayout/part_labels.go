@@ -3,9 +3,11 @@ package d2talalayout
 import (
 	"cmp"
 	"context"
+	"math"
 	"slices"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -14,9 +16,15 @@ import (
 const (
 	// partGap is the gap packing leaves between separate parts.
 	partGap = 20.
-	// Bound the pairwise item comparisons of the sweep.
+	// The trial considers diagrams of up to this many shapes and connections.
 	maxPartLabelNodes = 120
 	maxPartLabelEdges = 180
+	// maxPartLabelWork bounds the comparisons of one item with another that the
+	// trial makes: the check that starts it and the moves of both candidates.
+	// A candidate compares each pair of items at most once, so a diagram of n
+	// items needs at most 2n² comparisons besides the check: about 400,000 for
+	// a diagram at the caps above with routes of a few bends, some 450 items.
+	maxPartLabelWork = 4_000_000
 )
 
 // considerPartLabelClearance moves the separate parts of the root apart when
@@ -25,35 +33,54 @@ const (
 // Packing arranges the parts (groups of shapes that no connection joins to
 // one another) before routes and connection labels exist, so the extent it
 // gives a part holds the part's shapes but not its connection labels, and it
-// leaves partGap between parts.
-// A label placed beside its connection afterwards can reach over the next
-// part.
+// leaves partGap between parts. A label placed beside its connection
+// afterwards can reach over the next part.
 //
-// Each part moves as a unit, with its routes and labels, in one direction:
-// either every part keeps its row and moves right, or every part keeps its
-// column and moves down. Parts are taken in order along that direction, and
-// each moves only as far as it must to keep its labels partGap from the parts
-// before it, and its other items as far from those parts as they were, or
-// partGap if they were farther. The drawing with the better completed-layout
-// score replaces the selection only when that score is better than the
-// selection's.
+// Two candidates move whole parts, with their routes and labels, and keep the
+// arrangement packing chose: one keeps its rows of parts and the other its
+// columns (see separateParts). A candidate replaces the selection only when
+// its completed-layout score is better than the selection's; of two that are
+// equally better, the one that keeps more of packing's alignments wins. When
+// the comparisons reach maxPartLabelWork the selection stands.
 func considerPartLabelClearance(ctx context.Context, input seedInput, incumbent seedResult) (seedResult, error) {
 	g := incumbent.graph
 	if g == nil || len(g.Nodes) > maxPartLabelNodes || len(g.Edges) > maxPartLabelEdges {
 		return incumbent, nil
 	}
-	if !partLabelsCollide(rootParts(g)) {
+	return clearPartLabels(ctx, input, incumbent, maxPartLabelWork)
+}
+
+// clearPartLabels is the trial of considerPartLabelClearance within a limit
+// of comparisons, which the check and both candidates share.
+func clearPartLabels(ctx context.Context, input seedInput, incumbent seedResult, workLimit int64) (seedResult, error) {
+	g := incumbent.graph
+	guard, err := limits.NewWorkGuard(ctx, "PartLabelClearance", workLimit)
+	if err != nil {
+		return incumbent, err
+	}
+	collide, err := partLabelsCollide(rootParts(g), guard)
+	if err != nil {
+		// Past the work limit the selection stands; a cancelled layout stops.
+		return incumbent, ctx.Err()
+	}
+	if !collide {
 		return incumbent, nil
 	}
-	best := incumbent
-	for _, vertical := range [...]bool{false, true} {
+	best, bestKept := incumbent, -1
+	for _, rows := range [...]bool{true, false} {
+		kept := 0
 		candidate, err := refineSeedResult(ctx, incumbent, func() (seedResult, error) {
 			clone, err := layoutgraph.Clone(ctx, g)
 			if err != nil {
 				return incumbent, err
 			}
-			if !separateParts(rootParts(clone), vertical) {
-				return incumbent, nil
+			parts := rootParts(clone)
+			moved, err := separateParts(parts, rows, guard)
+			if err != nil || !moved {
+				return incumbent, err
+			}
+			if kept, err = keptAlignments(parts, guard); err != nil {
+				return incumbent, err
 			}
 			evaluated, err := evaluateSeedResult(ctx, input, clone)
 			if err != nil {
@@ -68,11 +95,39 @@ func considerPartLabelClearance(ctx context.Context, input seedInput, incumbent 
 		if err != nil {
 			return incumbent, err
 		}
-		if candidate.score.compare(best.score) < 0 {
-			best = candidate
+		// A candidate that ties with the selection never replaces it, but of
+		// two that beat it equally, the one keeping more alignments wins.
+		if c := candidate.score.compare(best.score); c < 0 || c == 0 && bestKept >= 0 && kept > bestKept {
+			best, bestKept = candidate, kept
 		}
 	}
+	// A candidate that reached the limit was dropped, and the guard rejects
+	// all work after it. The other may have finished first; it is dropped too.
+	if guard.Used() > workLimit {
+		return incumbent, nil
+	}
 	return best, nil
+}
+
+// keptAlignments counts the pairs of parts that packing lined up, by the top
+// or the left edges of their shapes, and that are still lined up after the
+// moves.
+func keptAlignments(parts []*diagramPart, guard *limits.WorkGuard) (int, error) {
+	kept := 0
+	for i, p := range parts {
+		if err := guard.Add(int64(len(parts) - i)); err != nil {
+			return 0, err
+		}
+		for _, q := range parts[i+1:] {
+			if math.Abs(p.shapes.y0-q.shapes.y0) < 0.5 && p.dy == q.dy {
+				kept++
+			}
+			if math.Abs(p.shapes.x0-q.shapes.x0) < 0.5 && p.dx == q.dx {
+				kept++
+			}
+		}
+	}
+	return kept, nil
 }
 
 // partSpan is an axis-aligned box by its edges.
@@ -86,6 +141,11 @@ func (a partSpan) gap(b partSpan) float64 {
 
 func (a partSpan) shifted(dx, dy float64) partSpan {
 	return partSpan{a.x0 + dx, a.y0 + dy, a.x1 + dx, a.y1 + dy}
+}
+
+// transposed reflects the span across the diagonal x = y.
+func (a partSpan) transposed() partSpan {
+	return partSpan{a.y0, a.x0, a.y1, a.x1}
 }
 
 func boxSpan(topLeft *geo.Point, width, height float64) partSpan {
@@ -104,9 +164,19 @@ type diagramPart struct {
 	nodes []*layoutgraph.Node
 	edges []*layoutgraph.Edge
 	items []partItem
-	// shapes is the extent of the part's shapes, which orders the sweep.
+	// shapes is the extent of the part's shapes, which places the part in its
+	// row and column.
 	shapes partSpan
 	dx, dy float64
+}
+
+// transpose reflects the part across the diagonal x = y, its move included.
+func (p *diagramPart) transpose() {
+	for i := range p.items {
+		p.items[i].span = p.items[i].span.transposed()
+	}
+	p.shapes = p.shapes.transposed()
+	p.dx, p.dy = p.dy, p.dx
 }
 
 // rootParts groups the root's shapes into parts: a shape belongs to the part
@@ -265,7 +335,7 @@ func edgePartItems(e *layoutgraph.Edge) []partItem {
 // partLabelsCollide reports whether text along a connection of one part
 // overlaps, or comes within label padding of, something another part draws.
 // The completed-layout score counts that much as a label collision.
-func partLabelsCollide(parts []*diagramPart) bool {
+func partLabelsCollide(parts []*diagramPart, guard *limits.WorkGuard) (bool, error) {
 	for i, p := range parts {
 		for _, a := range p.items {
 			if !a.text {
@@ -275,84 +345,52 @@ func partLabelsCollide(parts []*diagramPart) bool {
 				if i == j {
 					continue
 				}
+				if err := guard.Add(int64(len(q.items))); err != nil {
+					return false, err
+				}
 				for _, b := range q.items {
 					if a.span.gap(b.span) < label.PADDING {
-						return true
+						return true, nil
 					}
 				}
 			}
 		}
 	}
-	return false
+	return false, nil
 }
 
-// separateParts sweeps the parts right (or down) in order of the left (or
-// top) edges of their shapes, so that the parts keep the order packing gave
-// them along the sweep. Each part moves as far as it must to keep its text
-// partGap from every item of the parts already swept, and its other items at
-// least as far from theirs as they were, up to partGap. It translates the
-// shapes and routes of the parts that move and reports whether any did; when
-// the sweep does not settle, nothing moves.
-func separateParts(parts []*diagramPart, vertical bool) bool {
+// separateParts moves whole parts, with their shapes and routes, until text
+// along a connection of one part is partGap from every other part, and every
+// other item is at least as far from other parts' items as it was, up to
+// partGap. It keeps the arrangement packing chose, by rows or by columns.
+//
+// A row is a run of parts whose shape extents overlap vertically, directly or
+// through other parts of the row. Each part moves right, within its row, as
+// far as it must to clear the parts before it in the row; then each row moves
+// down as a whole, as far as it must to clear the rows above it. The parts of
+// a row keep their common line, and a part moves down only with its row.
+// Without rows, columns do the same: parts move down within their column, and
+// then each column moves right as a whole.
+//
+// It reports whether any part moved.
+func separateParts(parts []*diagramPart, rows bool, guard *limits.WorkGuard) (bool, error) {
 	if len(parts) < 2 {
-		return false
+		return false, nil
 	}
-	order := slices.Clone(parts)
-	xsort.StableFunc(order, func(a, b *diagramPart) int {
-		if vertical {
-			return cmp.Or(cmp.Compare(a.shapes.y0, b.shapes.y0), cmp.Compare(a.shapes.x0, b.shapes.x0))
+	// The columns of a drawing are the rows of its reflection across x = y.
+	if !rows {
+		for _, p := range parts {
+			p.transpose()
 		}
-		return cmp.Or(cmp.Compare(a.shapes.x0, b.shapes.x0), cmp.Compare(a.shapes.y0, b.shapes.y0))
-	})
-	// A round leaves at least one pair of items apart for good, so the sweep
-	// settles. Cap the rounds at the number of items, and give up past that
-	// rather than search further.
-	rounds := 1
-	for _, p := range parts {
-		rounds += len(p.items)
 	}
-	for k, p := range order {
-		shift := 0.
-		for round := 0; ; round++ {
-			if round > rounds {
-				return false
-			}
-			need := 0.
-			for _, q := range order[:k] {
-				for _, a := range p.items {
-					current := a.span
-					if vertical {
-						current = current.shifted(0, shift)
-					} else {
-						current = current.shifted(shift, 0)
-					}
-					for _, b := range q.items {
-						required := partGap
-						if !a.text && !b.text {
-							required = min(partGap, a.span.gap(b.span))
-						}
-						other := b.span.shifted(q.dx, q.dy)
-						if current.gap(other) >= required {
-							continue
-						}
-						if vertical {
-							need = max(need, other.y1+required-current.y0)
-						} else {
-							need = max(need, other.x1+required-current.x0)
-						}
-					}
-				}
-			}
-			if need <= 0 {
-				break
-			}
-			shift += need
+	err := separateRows(parts, guard)
+	if !rows {
+		for _, p := range parts {
+			p.transpose()
 		}
-		if vertical {
-			p.dy = shift
-		} else {
-			p.dx = shift
-		}
+	}
+	if err != nil {
+		return false, err
 	}
 	moved := false
 	for _, p := range parts {
@@ -370,5 +408,109 @@ func separateParts(parts []*diagramPart, vertical bool) bool {
 			}
 		}
 	}
-	return moved
+	return moved, nil
+}
+
+// separateRows sets the moves of separateParts for its rows.
+func separateRows(parts []*diagramPart, guard *limits.WorkGuard) error {
+	var above []*diagramPart
+	for _, row := range partRows(parts) {
+		xsort.StableFunc(row, func(a, b *diagramPart) int {
+			return cmp.Or(cmp.Compare(a.shapes.x0, b.shapes.x0), cmp.Compare(a.shapes.y0, b.shapes.y0))
+		})
+		for k, p := range row {
+			dx, err := clearance(row[k:k+1], row[:k], false, guard)
+			if err != nil {
+				return err
+			}
+			p.dx = dx
+		}
+		dy, err := clearance(row, above, true, guard)
+		if err != nil {
+			return err
+		}
+		for _, p := range row {
+			p.dy = dy
+		}
+		above = append(above, row...)
+	}
+	return nil
+}
+
+// partRows groups parts into rows, from the top: a part joins the row above
+// it when its shape extent overlaps the extent of the row's shapes vertically.
+func partRows(parts []*diagramPart) [][]*diagramPart {
+	order := slices.Clone(parts)
+	xsort.StableFunc(order, func(a, b *diagramPart) int {
+		return cmp.Or(cmp.Compare(a.shapes.y0, b.shapes.y0), cmp.Compare(a.shapes.x0, b.shapes.x0))
+	})
+	var rows [][]*diagramPart
+	bottom := 0.
+	for _, p := range order {
+		if len(rows) == 0 || p.shapes.y0 >= bottom {
+			rows = append(rows, nil)
+			bottom = p.shapes.y1
+		}
+		rows[len(rows)-1] = append(rows[len(rows)-1], p)
+		bottom = max(bottom, p.shapes.y1)
+	}
+	return rows
+}
+
+// clearance is the shortest move, right (or down), of the moving parts
+// together that keeps each of their items the gap separateParts requires from
+// every item of the fixed parts. Both sets keep their moves so far.
+//
+// Each pair of items that is too close across the direction of travel rules
+// out an open range of moves; the answer is the first move, from zero, that
+// falls in none of them.
+func clearance(moving, fixed []*diagramPart, down bool, guard *limits.WorkGuard) (float64, error) {
+	var blocked [][2]float64
+	for _, p := range moving {
+		for _, q := range fixed {
+			if err := guard.Add(int64(len(p.items)) * int64(len(q.items))); err != nil {
+				return 0, err
+			}
+			for _, a := range p.items {
+				// Work along x: a move down is a move right in the reflection.
+				current := a.span.shifted(p.dx, p.dy)
+				if down {
+					current = current.transposed()
+				}
+				for _, b := range q.items {
+					required := partGap
+					if !a.text && !b.text {
+						required = min(partGap, a.span.gap(b.span))
+					}
+					other := b.span.shifted(q.dx, q.dy)
+					if down {
+						other = other.transposed()
+					}
+					// Only a pair too close across the direction of travel can
+					// block a move, and only one that ends past zero matters.
+					if max(other.y0-current.y1, current.y0-other.y1) >= required {
+						continue
+					}
+					if end := other.x1 - current.x0 + required; end > 0 {
+						blocked = append(blocked, [2]float64{other.x0 - current.x1 - required, end})
+					}
+				}
+			}
+		}
+	}
+	// Sort pointers to the ranges: the binary already has a sorter for slices
+	// of pointers, and a slice of [2]float64 would add one of its own.
+	order := make([]*[2]float64, len(blocked))
+	for i := range blocked {
+		order[i] = &blocked[i]
+	}
+	xsort.Func(order, func(a, b *[2]float64) int { return cmp.Compare(a[0], b[0]) })
+	move := 0.
+	for _, r := range order {
+		if r[0] >= move {
+			break
+		}
+		move = max(move, r[1])
+	}
+	return move, nil
 }

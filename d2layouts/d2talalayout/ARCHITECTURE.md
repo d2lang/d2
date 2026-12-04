@@ -300,22 +300,27 @@ first finished the way a winning one is, nested placement included, and kept
 when that scores better than the selection. This look-ahead has an allowance
 of its own, so a diagram where it does not win is drawn as if it had not run.
 
+Alternate placements and route refinements have work limits. Each trial starts
+from an owned graph or records sufficient state to restore the incumbent.
+Unsupported geometry and exhausted budgets leave a complete drawing available.
+
 Packing arranges the separate parts of a diagram before routes and connection
 labels exist, so the extent it gives a part holds the part's shapes but not
 its connection labels, and it leaves 20 between parts. A label placed beside
 its connection can then reach over the next part. The last trial runs only
 when a connection or arrowhead label of one part of the root overlaps another
-part or comes within label padding of it. Every part moves as a unit, with its
-routes and labels, either right along its row or down along its column. Parts
-are taken in the order of their shapes, and each moves only as far as it must
-to keep its labels 20 from the parts before it, and its other items as far
-from them as they were, or 20 if they were farther. The better of the two
-drawings replaces the selection when the completed-layout score prefers it.
-Parts inside a container are not moved.
-
-Alternate placements and route refinements have work limits. Each trial starts
-from an owned graph or records sufficient state to restore the incumbent.
-Unsupported geometry and exhausted budgets leave a complete drawing available.
+part or comes within label padding of it. Parts move as units, with their
+routes and labels, and keep the arrangement packing chose. One candidate keeps
+the rows: a row is a run of parts whose shapes overlap vertically. Each part
+moves right within its row, and then each row moves down as a whole. The
+other candidate keeps the columns the same way, moving parts down within their
+column and then each column right. Every move is the least that keeps each
+label 20 from the parts it must clear, and each other item as far from them as
+it was, or 20 if it was farther. A candidate replaces the selection when the
+completed-layout score prefers it, and between two candidates that score the
+same, the one that keeps more parts lined up as packing lined them up wins.
+The comparisons have a work limit, past which the selection stands. Parts
+inside a container are not moved.
 
 ## Compatibility
 
