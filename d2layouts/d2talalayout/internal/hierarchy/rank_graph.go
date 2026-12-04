@@ -181,7 +181,7 @@ func newRankProblem(g *layoutgraph.Graph, guard *limits.OptimizationWorkGuard) (
 		if err := guard.Step(); err != nil {
 			return nil, err
 		}
-		problemEdges[i] = rankEdge{from: edge.from, to: edge.to, weight: int64(edge.edge.HierarchyRankWeight()), id: edge.edge.ID}
+		problemEdges[i] = rankEdge{from: edge.from, to: edge.to, weight: int64(edge.edge.HierarchyRankWeight()), minSpan: rankMinSpan, id: edge.edge.ID}
 		outgoingStart[edge.from+1]++
 	}
 	for node := range nodes {
@@ -203,7 +203,7 @@ func newRankProblem(g *layoutgraph.Graph, guard *limits.OptimizationWorkGuard) (
 	xsort.Func(pivotOrder, func(a, b int) int {
 		return cmp.Compare(problemEdges[a].id, problemEdges[b].id)
 	})
-	return &rankProblem{nodes: nodes, edges: problemEdges, outgoingStart: outgoingStart, pivotOrder: pivotOrder}, nil
+	return &rankProblem{nodeCount: len(nodes), nodes: nodes, edges: problemEdges, outgoingStart: outgoingStart, pivotOrder: pivotOrder}, nil
 }
 
 func (problem *rankProblem) longestPathLevels(guard *limits.OptimizationWorkGuard) ([]int64, error) {
@@ -241,7 +241,7 @@ func (problem *rankProblem) longestPathLevels(guard *limits.OptimizationWorkGuar
 				return nil, err
 			}
 			edge := problem.edges[edgeIndex]
-			candidate, ok := checkedAddInt64(levels[u], rankMinSpan)
+			candidate, ok := checkedAddInt64(levels[u], edge.minSpan)
 			if !ok {
 				return nil, errors.New("initial level overflow")
 			}
