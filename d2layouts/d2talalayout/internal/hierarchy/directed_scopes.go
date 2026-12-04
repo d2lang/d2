@@ -877,7 +877,7 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 			// Optionally align compound blocks along the cross axis toward their
 			// real interior endpoint offsets via exact 1D PAVA centering.
 			if p.opts.AlignEndpoints {
-				if err := alignCompoundBlocksPAVA(members, compIfaces, dir.IsHorizontal(), p.guard); err != nil {
+				if err := alignCompoundBlocksPAVA(members, compIfaces, dir.IsHorizontal(), pavaOptions{}, p.guard); err != nil {
 					return false, nil, err
 				}
 				if len(members) <= 16 && len(compIfaces) <= 120 {
@@ -886,7 +886,7 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 					if err := orderCompoundSlots(members, compIfaces, dir.IsHorizontal(), p.guard, slotOrder); err != nil {
 						return false, nil, err
 					}
-					if err := alignCompoundBlocksPAVA(members, compIfaces, dir.IsHorizontal(), p.guard); err != nil {
+					if err := alignCompoundBlocksPAVA(members, compIfaces, dir.IsHorizontal(), pavaOptions{}, p.guard); err != nil {
 						return false, nil, err
 					}
 				}
@@ -896,7 +896,7 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 						return false, nil, err
 					}
 					if refined {
-						if err := alignCompoundBlocksPAVA(members, compIfaces, dir.IsHorizontal(), p.guard); err != nil {
+						if err := alignCompoundBlocksPAVA(members, compIfaces, dir.IsHorizontal(), pavaOptions{}, p.guard); err != nil {
 							return false, nil, err
 						}
 					}
@@ -1097,10 +1097,14 @@ func packPlacedDirectedComponents(
 	return chosen.w, chosen.h, chosen.w + compGap
 }
 
-// packIsolatedDirectedBlocks places disconnected single-node blocks alongside
-// the ranked components in a compact 2D shelf grid using loop- and
-// outside-label-aware bounding boxes so isolated decorations never collide with
-// adjacent blocks or placed components.
+// packIsolatedDirectedBlocks places blocks that no connection joins to a
+// sibling next to the components already placed in a scope, in a compact
+// shelf grid. compW and compH are the extent of those components, and
+// crossOffset is where the next component would start across the flow. The
+// boxes include the loops and outside labels of every block whose proxy
+// already has a TopLeft, so isolated decorations do not collide with each
+// other or with the placed components. The directed and nested passes both
+// use it.
 func packIsolatedDirectedBlocks(isolated []*compoundBlock, horizontal bool, compW, compH, crossOffset float64) {
 	if len(isolated) == 0 {
 		return
@@ -2116,13 +2120,39 @@ func (p *directedScopePlacer) makeAuthoringOrderDAG(ctx context.Context, comp *l
 	return dag, backCount, hasSources, nil
 }
 
+// pavaOptions adapt alignCompoundBlocksPAVA to the nested placement. The
+// directed pass uses the zero value.
+type pavaOptions struct {
+	// room, when not nil, gives the least gap that two neighbors of a row, a
+	// before b, need; the minimum gap between them widens to it.
+	room func(a, b *compoundBlock) float64
+	// keep keeps a block where it is unless the links that a pass aligns it
+	// by agree on one place, more than half a pixel away. A pass aligns a
+	// block by its links to the ranks on one side, the last pass by all of
+	// them. The mean of several places would cost the connections that run
+	// straight there now, and half a pixel is where two middles round
+	// apart: following it would move the blocks a pixel each pass.
+	keep bool
+	// held, when not nil, marks the interfaces, by index, that must not
+	// move their blocks: both blocks of such a link stay where they are in
+	// every pass that aligns them by a link. A pass that aligns a block by
+	// none weighs it next to nothing, held or not, so it gives way to a
+	// neighbor that lines up: a held link cannot run straight between the
+	// middles of its blocks anyway.
+	held []bool
+}
+
+// pavaStay is the weight of a block that stays where it is: its neighbors in
+// the row give way to it rather than drag it along.
+const pavaStay = 1e6
+
 // alignCompoundBlocksPAVA aligns compound blocks along the cross axis toward
 // the actual interior endpoint coordinates of their connected neighbors using
 // weighted isotonic regression (Pooled Adjacent Violators Algorithm). Unlike
 // greedy left-to-right pushing, PAVA centers colliding sibling groups
 // symmetrically around their mean target while strictly preserving sibling
 // ordering, minimum gaps, and dummy-node corridor separations.
-func alignCompoundBlocksPAVA(blocks []*compoundBlock, interfaces []compoundInterface, horizontal bool, guard *limits.WorkGuard) error {
+func alignCompoundBlocksPAVA(blocks []*compoundBlock, interfaces []compoundInterface, horizontal bool, opts pavaOptions, guard *limits.WorkGuard) error {
 	if len(blocks) < 2 || len(interfaces) == 0 {
 		return nil
 	}
@@ -2181,6 +2211,9 @@ func alignCompoundBlocksPAVA(blocks []*compoundBlock, interfaces []compoundInter
 			if existing >= siblingSpacing-1 {
 				g = siblingSpacing
 			}
+			if opts.room != nil {
+				g = max(g, opts.room(row[i], row[i+1]))
+			}
 			gaps[i] = g
 		}
 		rowGaps[lvl] = gaps
@@ -2193,9 +2226,13 @@ func alignCompoundBlocksPAVA(blocks []*compoundBlock, interfaces []compoundInter
 		peerLvl int
 	}
 	adj := make(map[*compoundBlock][]link, len(blocks))
-	for _, e := range interfaces {
+	held := make(map[*compoundBlock]bool)
+	for i, e := range interfaces {
 		adj[e.from] = append(adj[e.from], link{e.to, offOf(e.fromOffset), offOf(e.toOffset), e.to.proxy.HierarchyLevel()})
 		adj[e.to] = append(adj[e.to], link{e.from, offOf(e.toOffset), offOf(e.fromOffset), e.from.proxy.HierarchyLevel()})
+		if opts.held != nil && opts.held[i] {
+			held[e.from], held[e.to] = true, true
+		}
 	}
 
 	alignRow := func(lvl int, side int) error {
@@ -2216,20 +2253,27 @@ func alignCompoundBlocksPAVA(blocks []*compoundBlock, interfaces []compoundInter
 				return err
 			}
 			var sum, wSum float64
+			lo, hi := math.Inf(1), math.Inf(-1)
 			for _, l := range adj[b] {
 				if (side < 0 && l.peerLvl >= lvl) || (side > 0 && l.peerLvl <= lvl) || l.peerLvl == lvl {
 					continue
 				}
 				w := 1.0 / math.Abs(float64(l.peerLvl-lvl))
-				sum += w * (posOf(l.peer) + l.peerOff - l.selfOff)
+				t := posOf(l.peer) + l.peerOff - l.selfOff
+				sum += w * t
 				wSum += w
+				lo, hi = min(lo, t), max(hi, t)
 			}
-			if wSum > 0 {
-				targets[i] = sum / wSum
-				weights[i] = wSum
-			} else {
+			switch {
+			case wSum == 0:
 				targets[i] = posOf(b)
 				weights[i] = 0.05
+			case held[b] || (opts.keep && (hi-lo > 1 || math.Abs(sum/wSum-posOf(b)) <= 0.5)):
+				targets[i] = posOf(b)
+				weights[i] = pavaStay
+			default:
+				targets[i] = sum / wSum
+				weights[i] = wSum
 			}
 		}
 		solved := solveWeightedPAVA(targets, weights, cum)
