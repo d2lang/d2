@@ -121,7 +121,7 @@ func drawConnectionLabel(rd RouteDrawer, labelPos *RouteLabelPosition, label, la
 			xPos = int(routes[labelPos.I+((geo.Sign(sx)+1)/2)].X) - maxLineLen/2
 		}
 
-		labelY := y + horizontalCaptionOffset(labelPosition)
+		labelY := y + horizontalCaptionOffset(labelPosition, len(lines))
 		for _, arrow := range arrowheads {
 			row := arrow.Y - labelY
 			if row >= 0 && row < len(lines) && arrow.X >= xPos && arrow.X-xPos < utf8.RuneCountInString(lines[row]) {
@@ -141,10 +141,10 @@ func drawConnectionLabel(rd RouteDrawer, labelPos *RouteLabelPosition, label, la
 	}
 }
 
-func horizontalCaptionOffset(position string) int {
+func horizontalCaptionOffset(position string, height int) int {
 	switch {
 	case strings.Contains(position, "TOP"):
-		return -1
+		return -height
 	case strings.Contains(position, "BOTTOM"):
 		return 1
 	default:
@@ -157,7 +157,9 @@ func drawEndpointLabel(rd RouteDrawer, conn *d2target.Connection, text string, d
 	if sx != 0 {
 		// Horizontal endpoint labels use the lower row unless the grid
 		// actually draws the connection caption there.
-		if conn.HasLabel() && horizontalCaptionOffset(conn.LabelPosition) > 0 {
+		captionHeight := 1 + strings.Count(conn.Label, "\n")
+		lastCaptionRow := horizontalCaptionOffset(conn.LabelPosition, captionHeight) + captionHeight - 1
+		if conn.HasLabel() && lastCaptionRow > 0 {
 			y -= len(lines)
 		} else {
 			y++
