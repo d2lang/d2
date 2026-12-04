@@ -90,19 +90,28 @@ func rankDAGWithOptions(ctx context.Context, g *layoutgraph.Graph, workLimit uin
 }
 
 type rankEdge struct {
-	from   int
-	to     int
-	weight int64
-	id     layoutgraph.EntityID
+	from    int
+	to      int
+	weight  int64
+	minSpan int64
+	id      layoutgraph.EntityID
 }
 
 const rankMinSpan int64 = 1
 
 type rankProblem struct {
+	nodeCount     int
 	nodes         []*layoutgraph.Node
 	edges         []rankEdge
 	outgoingStart []int
 	pivotOrder    []int
+}
+
+func (problem *rankProblem) numNodes() int {
+	if problem.nodeCount > 0 {
+		return problem.nodeCount
+	}
+	return len(problem.nodes)
 }
 
 func (problem *rankProblem) makeResult(levels []int64, guard *limits.OptimizationWorkGuard) (rankResult, int64, error) {
@@ -125,7 +134,7 @@ func (problem *rankProblem) makeResult(levels []int64, guard *limits.Optimizatio
 		if !ok {
 			return rankResult{}, 0, errors.New("edge span overflow")
 		}
-		if span < rankMinSpan {
+		if span < edge.minSpan {
 			return rankResult{}, 0, invariant.Errorf("infeasible span %d", span)
 		}
 		weightedSpan, ok := checkedMulInt64(edge.weight, span)

@@ -1,0 +1,139 @@
+package d2talalayout_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2target"
+)
+
+func buildDenseMeshD2(dir string, ranks, cols int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "direction: %s\n", dir)
+	for r := 0; r < ranks-1; r++ {
+		for c := 0; c < cols; c++ {
+			fmt.Fprintf(&b, "L%d_%d -> L%d_%d\n", r, c, r+1, c)
+			fmt.Fprintf(&b, "L%d_%d -> L%d_%d\n", r, c, r+1, (c+1)%cols)
+		}
+	}
+	return b.String()
+}
+
+func TestDenseDirectedTriggersOnlyAboveDensityThreshold(t *testing.T) {
+	t.Run("sparse_tree_63n_stays_orthogonal", func(t *testing.T) {
+		var b strings.Builder
+		b.WriteString("direction: down\n")
+		for i := 1; i < 63; i++ {
+			fmt.Fprintf(&b, "n%d -> n%d\n", (i-1)/2, i)
+		}
+		d := compileRoutingDiagram(t, t.Context(), b.String(), 1, nil)
+		for _, c := range d.Connections {
+			if c.IsCurve {
+				t.Fatalf("63-node sparse tree unexpectedly switched to spline curve on %s->%s", c.Src, c.Dst)
+			}
+		}
+	})
+
+	t.Run("medium_dag_30n_stays_orthogonal", func(t *testing.T) {
+		var b strings.Builder
+		b.WriteString("direction: down\n")
+		for r := 0; r < 5; r++ {
+			for c := 0; c < 6; c++ {
+				fmt.Fprintf(&b, "L%d_%d -> L%d_%d\n", r, c, r+1, c)
+				if c%2 == 0 {
+					fmt.Fprintf(&b, "L%d_%d -> L%d_%d\n", r, c, r+1, (c+1)%6)
+				}
+			}
+		}
+		d := compileRoutingDiagram(t, t.Context(), b.String(), 1, nil)
+		for _, c := range d.Connections {
+			if c.IsCurve {
+				t.Fatalf("medium sparse DAG unexpectedly switched to spline curve on %s->%s", c.Src, c.Dst)
+			}
+		}
+	})
+
+	t.Run("disconnected_small_clusters_stay_orthogonal", func(t *testing.T) {
+		// 10 disconnected small 6-node components (60 nodes, 90 edges total,
+		// but each component is only 6n/9e -> must not trigger dense fast path).
+		var b strings.Builder
+		b.WriteString("direction: down\n")
+		for k := 0; k < 10; k++ {
+			for i := 0; i < 3; i++ {
+				for j := 0; j < 3; j++ {
+					fmt.Fprintf(&b, "c%d_a%d -> c%d_b%d\n", k, i, k, j)
+				}
+			}
+		}
+		d := compileRoutingDiagram(t, t.Context(), b.String(), 1, nil)
+		for _, c := range d.Connections {
+			if c.IsCurve {
+				t.Fatalf("small disconnected components unexpectedly triggered dense spline on %s->%s", c.Src, c.Dst)
+			}
+		}
+	})
+
+	t.Run("dense_200n_uses_spline_and_succeeds", func(t *testing.T) {
+		src := buildDenseMeshD2("down", 20, 10) + "L0_0 -> L2_2\n"
+		d := compileRoutingDiagram(t, t.Context(), src, 1, nil)
+		if len(d.Shapes) != 200 || len(d.Connections) != 381 {
+			t.Fatalf("got %d shapes and %d connections, want 200 and 381", len(d.Shapes), len(d.Connections))
+		}
+		curved := 0
+		for _, c := range d.Connections {
+			if c.IsCurve {
+				curved++
+				if (len(c.Route)-1)%3 != 0 {
+					t.Fatalf("edge %s->%s has invalid cubic route length %d", c.Src, c.Dst, len(c.Route))
+				}
+			}
+		}
+		if curved != len(d.Connections) {
+			t.Fatalf("expected all %d connections to use dense spline curves, got %d", len(d.Connections), curved)
+		}
+	})
+
+	t.Run("dense_260n_right_succeeds_deterministically", func(t *testing.T) {
+		src := buildDenseMeshD2("right", 26, 10) + "L0_0 -> L2_2\n"
+		d1 := compileRoutingDiagram(t, t.Context(), src, 1, nil)
+		d2 := compileRoutingDiagram(t, t.Context(), src, 2, nil)
+		if len(d1.Shapes) != 260 || len(d1.Connections) != 501 {
+			t.Fatalf("got %d shapes and %d connections, want 260 and 501", len(d1.Shapes), len(d1.Connections))
+		}
+		pos1 := make(map[string]d2target.Point, len(d1.Shapes))
+		for _, s := range d1.Shapes {
+			pos1[s.ID] = s.Pos
+		}
+		for _, s := range d2.Shapes {
+			if pos1[s.ID] != s.Pos {
+				t.Fatalf("non-deterministic placement for %s: %v vs %v", s.ID, pos1[s.ID], s.Pos)
+			}
+		}
+	})
+
+	t.Run("dense_with_self_loop_labels_and_shapes", func(t *testing.T) {
+		src := buildDenseMeshD2("down", 10, 6) + `
+L0_0.shape: cylinder
+L3_2.shape: queue
+L5_5 -> L5_5: retry
+L9_0 -> L2_0: feedback
+`
+		d := compileRoutingDiagram(t, t.Context(), src, 1, nil)
+		if len(d.Shapes) != 60 || len(d.Connections) != 110 {
+			t.Fatalf("got %d shapes and %d connections, want 60 and 110", len(d.Shapes), len(d.Connections))
+		}
+		var sawLoop bool
+		for _, c := range d.Connections {
+			if c.Src == "L5_5" && c.Dst == "L5_5" {
+				sawLoop = true
+				if len(c.Route) < 2 {
+					t.Fatalf("self-loop has degenerate route")
+				}
+			}
+		}
+		if !sawLoop {
+			t.Fatal("self-loop connection missing")
+		}
+	})
+}
