@@ -69,5 +69,9 @@
 # separate parts moved apart so their connection labels clear. With the three
 # merged on master 57f7fcbc3, CI measured 11,992,565 raw and 4,071,391 Brotli
 # bytes (+34,628 raw and +11,509 Brotli over master's 11,957,937 and 4,059,882).
-raw 11995000
+# A fourth trial ranks a small flow that two-way links leave free and keeps it
+# only where the finished drawing is better. On top of the three, the WASM
+# workflow measured 11,995,736 raw and 4,070,645 Brotli bytes (+3,171 raw and
+# -746 Brotli over 11,992,565 and 4,071,391).
+raw 11998000
 brotli 4074000
