@@ -842,12 +842,20 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 		cacheImages := ms.Env.Getenv("IMG_CACHE") == "1"
 		layers := gifLayerOptions{boardPath: resolvedPath, duration: layerDuration}
 		if ext.isVideo() {
+			plan, err := planVideo(diagram, int(animateInterval), layers, video.duration)
+			if err != nil {
+				return nil, false, err
+			}
+			work, err := plan.work(ctx)
+			if err != nil {
+				return nil, false, err
+			}
 			var preview []byte
-			written, err := writeVideoWithStatus(ctx, ms, outputPath, ext, video.quality, func(emit func(image.Image, int) error) error {
+			written, err := writeVideoWithStatus(ctx, ms, outputPath, ext, video.quality, work.steadyTicks(plan.frames), func(emit func(image.Image, int) error) error {
 				if wantPreview {
 					emit = withVideoWatchPreview(ctx, renderOpts.Scale, &preview, emit)
 				}
-				return renderVideoFrames(ctx, inputPath, cacheImages, diagram, renderOpts, int(animateInterval), layers, video.duration, forceAppendix, video.size, emit)
+				return plan.renderFrames(ctx, work, inputPath, cacheImages, renderOpts, forceAppendix, video.size, emit)
 			})
 			if err != nil {
 				return nil, written, err

@@ -108,7 +108,8 @@ steps: {next: {swatch.style.fill: blue}}`
 	}
 	s := info.Streams[0]
 	frames, err := strconv.Atoi(s.Frames)
-	if err != nil || frames < 2 || frames >= 24 || info.Format.Duration != "0.400000" ||
+	if err != nil || (format == MP4 && frames != 24) || (format == WEBM && (frames < 2 || frames >= 24)) ||
+		info.Format.Duration != "0.400000" ||
 		s.Codec != codec || s.Format != "yuv420p" || s.Width != 320 || s.Height != 180 ||
 		s.ColorSpace != "bt709" || s.Primaries != "bt709" || s.Transfer != "iec61966-2-1" || s.ColorRange != "tv" {
 		t.Fatalf("unexpected video metadata: %+v", info)

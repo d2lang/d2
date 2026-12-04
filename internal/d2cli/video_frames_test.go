@@ -2,6 +2,7 @@ package d2cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image"
 	"image/color"
@@ -15,6 +16,18 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 )
+
+func renderVideoFrames(ctx context.Context, inputPath string, cacheImages bool, diagram *d2target.Diagram, opts d2svg.RenderOpts, intervalMS int, layers gifLayerOptions, duration time.Duration, forceAppendix bool, size videoSize, emit func(image.Image, int) error) error {
+	p, err := planVideo(diagram, intervalMS, layers, duration)
+	if err != nil {
+		return err
+	}
+	work, err := p.work(ctx)
+	if err != nil {
+		return err
+	}
+	return p.renderFrames(ctx, work, inputPath, cacheImages, opts, forceAppendix, size, emit)
+}
 
 func TestVideoStaticHoldAndStablePlacement(t *testing.T) {
 	// The additional box grows a related board to the left. Both the first
@@ -354,6 +367,30 @@ func TestVideoWorkUsesActualPaintsAndPreservesTrimFraming(t *testing.T) {
 	}
 	if work.builds != 1 || work.paints != 7200 || videoWorkDivisor(work.paints) <= 1 {
 		t.Fatalf("unbudgeted continuous motion: %+v", work)
+	}
+}
+
+func TestVideoWorkOnlyCountsVisibleMotion(t *testing.T) {
+	root := simpleRasterDiagram()
+	root.Layers = []*d2target.Diagram{animatedConnectionRasterDiagram()}
+	for _, tc := range []struct {
+		duration time.Duration
+		moving   bool
+	}{
+		{200 * time.Millisecond, false},
+		{2 * time.Second, true},
+	} {
+		plan, err := planVideo(root, 1000, gifLayerOptions{}, tc.duration)
+		if err != nil {
+			t.Fatal(err)
+		}
+		work, err := plan.work(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if work.hasMotion != tc.moving {
+			t.Fatalf("%s clip has motion = %t, want %t", tc.duration, work.hasMotion, tc.moving)
+		}
 	}
 }
 

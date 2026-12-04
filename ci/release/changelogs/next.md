@@ -12,6 +12,7 @@
 
 #### Bugfixes ⛑️
 
+- Animated MP4 exports use a steady frame rate when the motion and holds fit the encoder's work limits. This prevents Chromium from skipping moving frames after an opening hold. Static slideshows and long, sparse videos retain their compact encoding.
 - Fixed stroke and label colors that could come from the earlier of two unfiltered connection globs when the connection was declared after both. [#2485](https://github.com/d2lang/d2/issues/2485)
 
 #### Breaking Changes

@@ -62,7 +62,7 @@ func TestVideoMissingFFmpeg(t *testing.T) {
 		t.Run(string(tc.format), func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "movie"+string(tc.format))
-			written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, path, tc.format, "high", func(func(image.Image, int) error) error {
+			written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, path, tc.format, "high", 0, func(func(image.Image, int) error) error {
 				t.Fatal("render started before checking FFmpeg")
 				return nil
 			})
@@ -109,7 +109,7 @@ func TestVideoEncoderFailuresPreserveDestination(t *testing.T) {
 			defer stop()
 			ctx, cancel := context.WithCancel(ctx)
 			defer cancel()
-			written, err := writeVideoWithStatus(ctx, &xmain.State{}, path, tc.format, "high", func(emit func(image.Image, int) error) error {
+			written, err := writeVideoWithStatus(ctx, &xmain.State{}, path, tc.format, "high", 0, func(emit func(image.Image, int) error) error {
 				if err := emit(image.NewNRGBA(image.Rect(0, 0, 2, 2)), 1); err != nil {
 					return err
 				}
@@ -203,7 +203,7 @@ func TestVideoWriteDestinations(t *testing.T) {
 		tempDir := stubVideoFFmpeg(t, payload)
 		dir := t.TempDir()
 		path := filepath.Join(dir, "nested", "movie.mp4")
-		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, path, MP4, "high", emitSingleVideoFrame)
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, path, MP4, "high", 0, emitSingleVideoFrame)
 		if !written || err != nil {
 			t.Fatalf("written=%v err=%v", written, err)
 		}
@@ -227,7 +227,7 @@ func TestVideoWriteDestinations(t *testing.T) {
 		if err := os.Chmod(path, 0o640); err != nil {
 			t.Fatal(err)
 		}
-		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, path, MP4, "high", emitSingleVideoFrame)
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, path, MP4, "high", 0, emitSingleVideoFrame)
 		if !written || err != nil {
 			t.Fatalf("written=%v err=%v", written, err)
 		}
@@ -248,7 +248,7 @@ func TestVideoWriteDestinations(t *testing.T) {
 	t.Run("stdout", func(t *testing.T) {
 		tempDir := stubVideoFFmpeg(t, payload)
 		stdout := &controlledWriteCloser{limit: -1}
-		written, err := writeVideoWithStatus(context.Background(), &xmain.State{Stdout: stdout}, "-", MP4, "high", emitSingleVideoFrame)
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{Stdout: stdout}, "-", MP4, "high", 0, emitSingleVideoFrame)
 		if !written || err != nil {
 			t.Fatalf("written=%v err=%v", written, err)
 		}
@@ -262,7 +262,7 @@ func TestVideoWriteDestinations(t *testing.T) {
 		tempDir := stubVideoFFmpeg(t, payload)
 		stdout := &controlledWriteCloser{limit: -1}
 		ctx, cancel := context.WithCancel(context.Background())
-		written, err := writeVideoWithStatus(ctx, &xmain.State{Stdout: stdout}, "-", WEBM, "high", func(emit func(image.Image, int) error) error {
+		written, err := writeVideoWithStatus(ctx, &xmain.State{Stdout: stdout}, "-", WEBM, "high", 0, func(emit func(image.Image, int) error) error {
 			if err := emitSingleVideoFrame(emit); err != nil {
 				return err
 			}
@@ -281,7 +281,7 @@ func TestVideoWriteDestinations(t *testing.T) {
 	t.Run("dev null", func(t *testing.T) {
 		tempDir := stubVideoFFmpeg(t, payload)
 		for _, format := range []exportExtension{MP4, WEBM} {
-			written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, os.DevNull, format, "high", emitSingleVideoFrame)
+			written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, os.DevNull, format, "high", 0, emitSingleVideoFrame)
 			if !written || err != nil {
 				t.Fatalf("%s to %s: written=%v err=%v", format, os.DevNull, written, err)
 			}
@@ -297,7 +297,7 @@ func TestVideoWriteDestinations(t *testing.T) {
 		if err := os.Symlink(os.DevNull, link); err != nil {
 			t.Fatal(err)
 		}
-		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, link, MP4, "high", emitSingleVideoFrame)
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, link, MP4, "high", 0, emitSingleVideoFrame)
 		if !written || err != nil {
 			t.Fatalf("written=%v err=%v", written, err)
 		}
@@ -323,7 +323,7 @@ func TestVideoWriteDestinations(t *testing.T) {
 		if err := os.Symlink(target, link); err != nil {
 			t.Fatal(err)
 		}
-		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, link, MP4, "high", emitSingleVideoFrame)
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, link, MP4, "high", 0, emitSingleVideoFrame)
 		if !written || err != nil {
 			t.Fatalf("written=%v err=%v", written, err)
 		}
@@ -342,7 +342,7 @@ func TestVideoWriteDestinations(t *testing.T) {
 	t.Run("directory rejected before render", func(t *testing.T) {
 		tempDir := stubVideoFFmpeg(t, payload)
 		dir := t.TempDir()
-		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, dir, MP4, "high", func(func(image.Image, int) error) error {
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, dir, MP4, "high", 0, func(func(image.Image, int) error) error {
 			t.Fatal("render started for directory output")
 			return nil
 		})
@@ -359,7 +359,7 @@ func TestVideoWriteDestinations(t *testing.T) {
 		if err := os.Symlink(targetDir, link); err != nil {
 			t.Fatal(err)
 		}
-		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, link, MP4, "high", func(func(image.Image, int) error) error {
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, link, MP4, "high", 0, func(func(image.Image, int) error) error {
 			t.Fatal("render started for symlink-to-directory output")
 			return nil
 		})
@@ -378,7 +378,7 @@ func TestVideoWriteDestinations(t *testing.T) {
 		if err := os.Symlink(target, link); err != nil {
 			t.Fatal(err)
 		}
-		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, link, MP4, "high", emitSingleVideoFrame)
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, link, MP4, "high", 0, emitSingleVideoFrame)
 		if !written || err != nil {
 			t.Fatalf("written=%v err=%v", written, err)
 		}
@@ -405,7 +405,7 @@ func TestVideoWriteDestinations(t *testing.T) {
 		if err := os.Symlink(linkA, linkB); err != nil {
 			t.Fatal(err)
 		}
-		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, linkA, MP4, "high", func(func(image.Image, int) error) error {
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, linkA, MP4, "high", 0, func(func(image.Image, int) error) error {
 			t.Fatal("render started for symlink loop")
 			return nil
 		})
@@ -417,7 +417,7 @@ func TestVideoWriteDestinations(t *testing.T) {
 
 	t.Run("empty path rejected before render", func(t *testing.T) {
 		tempDir := stubVideoFFmpeg(t, payload)
-		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, "", MP4, "high", func(func(image.Image, int) error) error {
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, "", MP4, "high", 0, func(func(image.Image, int) error) error {
 			t.Fatal("render started for empty path")
 			return nil
 		})
@@ -432,7 +432,7 @@ func TestVideoWriteDestinations(t *testing.T) {
 		parent := t.TempDir()
 		newDir := filepath.Join(parent, "new-dir")
 		path := newDir + string(os.PathSeparator)
-		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, path, MP4, "high", func(func(image.Image, int) error) error {
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, path, MP4, "high", 0, func(func(image.Image, int) error) error {
 			t.Fatal("render started for trailing-separator output")
 			return nil
 		})
@@ -459,7 +459,7 @@ func TestVideoWriteDestinations(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = os.Chmod(roDir, 0o755) })
-		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, path, MP4, "high", emitSingleVideoFrame)
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, path, MP4, "high", 0, emitSingleVideoFrame)
 		if !written || err != nil {
 			t.Fatalf("written=%v err=%v", written, err)
 		}
@@ -480,7 +480,7 @@ func TestVideoWriteDestinations(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = os.Chmod(roDir, 0o755) })
 		path := filepath.Join(roDir, "new.mp4")
-		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, path, MP4, "high", func(func(image.Image, int) error) error {
+		written, err := writeVideoWithStatus(context.Background(), &xmain.State{}, path, MP4, "high", 0, func(func(image.Image, int) error) error {
 			t.Fatal("render started for unwritable output directory")
 			return nil
 		})
@@ -514,6 +514,33 @@ func TestVideoExportDevNull(t *testing.T) {
 	}
 }
 
+func TestVideoMotionCadence(t *testing.T) {
+	const uhdBudget = int(videoMaxTotalPixels / (4096 * 2160))
+	size := image.Pt(4096, 2160)
+	for _, tc := range []struct {
+		name           string
+		format         exportExtension
+		samples, ticks int
+		moving, steady bool
+	}{
+		{"mixed at expansion limit", MP4, 60, 240, true, true},
+		{"sparse mixed clip", MP4, 60, 241, true, false},
+		{"static cuts", MP4, 60, 240, false, false},
+		{"at pixel budget", MP4, uhdBudget / 2, uhdBudget, true, true},
+		{"over pixel budget", MP4, uhdBudget / 2, uhdBudget + 1, true, false},
+		{"WebM", WEBM, 60, 240, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			work := videoWork{samples: tc.samples, hasMotion: tc.moving}
+			args := videoEncoderArgs(tc.format, 18, "clip", work.steadyTicks(tc.ticks), size)
+			wantFilter := ",fps=" + strconv.Itoa(videoFPS)
+			if got := strings.Contains(strings.Join(args, " "), wantFilter); got != tc.steady {
+				t.Fatalf("steady cadence = %t, want %t", got, tc.steady)
+			}
+		})
+	}
+}
+
 // Check timestamps and lengths of encoded samples, including the last
 // sample. A valid duration in the container header alone can mask misplaced
 // packet durations in a movie with long holds and short intervening motion.
@@ -525,18 +552,24 @@ func TestVideoTimedSamples(t *testing.T) {
 func testVideoTimedSamples(t *testing.T, format exportExtension, encoder string) {
 	t.Helper()
 	ffmpeg, ffprobe := videoTestTools(t, encoder)
+	mixedDurations := []int{4, 1, 1, 3, 1}
+	if format == MP4 {
+		mixedDurations = []int{1, 1, 1, 1, 1, 1, 1, 1, 1, 1}
+	}
 	for _, tc := range []struct {
 		name             string
 		holds, durations []int
+		steadyTicks      int
 	}{
-		{"one tick", []int{1}, []int{1}},
-		{"one static minute", []int{3600}, []int{3599, 1}},
-		{"cuts and holds", []int{1800, 1, 1, 90, 1, 2, 300}, []int{1800, 1, 1, 90, 1, 2, 299, 1}},
-		{"constant frame rate", []int{1, 1, 1, 1, 1}, []int{1, 1, 1, 1, 1}},
+		{"one tick", []int{1}, []int{1}, 0},
+		{"one static minute", []int{3600}, []int{3599, 1}, 0},
+		{"cuts and holds", []int{1800, 1, 1, 90, 1, 2, 300}, []int{1800, 1, 1, 90, 1, 2, 299, 1}, 0},
+		{"constant frame rate", []int{1, 1, 1, 1, 1}, []int{1, 1, 1, 1, 1}, 0},
+		{"motion between holds", []int{4, 1, 1, 4}, mixedDurations, 10},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "samples"+string(format))
-			if err := encodeVideo(t.Context(), ffmpeg, path, format, "high", func(emit func(image.Image, int) error) error {
+			if err := encodeVideo(t.Context(), ffmpeg, path, format, "high", tc.steadyTicks, func(emit func(image.Image, int) error) error {
 				frame := image.NewNRGBA(image.Rect(0, 0, 64, 48))
 				for i, hold := range tc.holds {
 					for j := 0; j < len(frame.Pix); j += 4 {
