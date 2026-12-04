@@ -64,5 +64,10 @@
 # On master 3db1135c with shared static and animated endpoint placement, CI
 # measured 11,955,726 raw and 4,058,747 Brotli bytes. Sharing the new defaults
 # with layout and static rendering adds 2,855 compressed bytes over 450cd65d6.
-raw 11958000
-brotli 4061000
+# TALA's default-mode follow-ups each add a scored trial: a tree stacked around
+# its root drawn in layers, staggered rows of repeated pairs lined up, and
+# separate parts moved apart so their connection labels clear. With the three
+# merged on master 57f7fcbc3, CI measured 11,992,565 raw and 4,071,391 Brotli
+# bytes (+34,628 raw and +11,509 Brotli over master's 11,957,937 and 4,059,882).
+raw 11995000
+brotli 4074000
