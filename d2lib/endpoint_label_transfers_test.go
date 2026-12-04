@@ -429,7 +429,19 @@ func TestEndpointLabelTransferRoundsFanoutCorners(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	board, _ := compileContinuity(t, string(source), d2talalayout.ContinueBoard)
+	t.Run("showcase", func(t *testing.T) {
+		checkFanoutCorners(t, string(source))
+	})
+	t.Run("tight turns", func(t *testing.T) {
+		// A label wider than the bend radius used to reverse at the inside turn.
+		input := strings.Replace(string(source), "animate-duration: 2600ms", "animate-duration: 1700ms", 1)
+		checkFanoutCorners(t, input+"\nclasses.replication.style.border-radius: 10\n")
+	})
+}
+
+func checkFanoutCorners(t *testing.T, source string) {
+	t.Helper()
+	board, _ := compileContinuity(t, source, d2talalayout.ContinueBoard)
 	step := board.Steps[0]
 	if len(step.TweenFrames) < 2 {
 		t.Fatal("missing publish transition")
