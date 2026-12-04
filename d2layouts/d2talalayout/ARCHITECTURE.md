@@ -300,6 +300,16 @@ first finished the way a winning one is, nested placement included, and kept
 when that scores better than the selection. This look-ahead has an allowance
 of its own, so a diagram where it does not win is drawn as if it had not run.
 
+Tree placement gives each group of an isolated tree's branches a side of the
+root to itself, a group being the branches that point the same way and end in
+the same arrowhead at the root. A root has four sides, so a fifth group is
+placed beyond a group already on a side, and its connections detour around
+that group. When no direction is declared and the selection stacks a group
+this way, each scope holding such a tree is laid out once more in layers, as
+a declared direction down would place it. The direction is removed before the
+layered drawing is finished and scored, and the layered drawing replaces the
+selection only when the completed-layout score prefers it.
+
 Alternate placements and route refinements have work limits. Each trial starts
 from an owned graph or records sufficient state to restore the incumbent.
 Unsupported geometry and exhausted budgets leave a complete drawing available.

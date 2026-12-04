@@ -363,6 +363,34 @@ func countCrowdedDirectedHubs(
 	return crowded
 }
 
+// directedScopeInputs collects what a scoped layered layout reads from the D2
+// graph: the declaration order of objects, the objects placed near another,
+// and the grid and sequence diagrams, whose size is fixed.
+func directedScopeInputs(source *d2graph.Graph, input seedInput) (declOrder map[layoutgraph.EntityID]int, authoredNears, fixedSize map[layoutgraph.EntityID]bool) {
+	declOrder = make(map[layoutgraph.EntityID]int, len(source.Objects))
+	authoredNears = make(map[layoutgraph.EntityID]bool)
+	fixedSize = make(map[layoutgraph.EntityID]bool)
+	for i, obj := range source.Objects {
+		id, ok := input.bindings.objectIDs[obj]
+		if !ok {
+			continue
+		}
+		declOrder[id] = i
+		if obj.NearKey != nil {
+			authoredNears[id] = true
+		}
+		if obj.IsGridDiagram() || obj.IsSequenceDiagram() {
+			fixedSize[id] = true
+		}
+	}
+	for _, n := range input.graph.Nodes {
+		if len(n.Nears) > 0 {
+			authoredNears[n.ID] = true
+		}
+	}
+	return declOrder, authoredNears, fixedSize
+}
+
 // considerDirectedScopes builds scoped layered candidates against the finished
 // incumbent when explicit direction settings leave meaningful room for
 // directional improvement, and adopts the cleanest finished variant when it
@@ -385,27 +413,7 @@ func considerDirectedScopes(ctx context.Context, source *d2graph.Graph, input se
 		}
 		beforeDiags := countRouteDiagonals(incumbent.graph)
 
-		declOrder := make(map[layoutgraph.EntityID]int, len(source.Objects))
-		authoredNears := make(map[layoutgraph.EntityID]bool)
-		fixedSize := make(map[layoutgraph.EntityID]bool)
-		for i, obj := range source.Objects {
-			id, ok := input.bindings.objectIDs[obj]
-			if !ok {
-				continue
-			}
-			declOrder[id] = i
-			if obj.NearKey != nil {
-				authoredNears[id] = true
-			}
-			if obj.IsGridDiagram() || obj.IsSequenceDiagram() {
-				fixedSize[id] = true
-			}
-		}
-		for _, n := range input.graph.Nodes {
-			if len(n.Nears) > 0 {
-				authoredNears[n.ID] = true
-			}
-		}
+		declOrder, authoredNears, fixedSize := directedScopeInputs(source, input)
 
 		beforeCrowded := 0
 		beforeCrowdedComputed := false
