@@ -43,6 +43,36 @@ func TestSeparatePartsMovesTheLeastDistance(t *testing.T) {
 	}
 }
 
+// A part wider than the two below it overlaps both horizontally, so the three
+// make one column. Moving down within that column, the right-hand part must
+// not step below the label of the part beside it, out of their row: it only
+// keeps its distance from that part. Moving right within their row clears the
+// label as before.
+func TestSeparatePartsMoveOnlyPastPartsInTheirWay(t *testing.T) {
+	for _, rows := range []bool{true, false} {
+		parts := append(twoPartsInARow(), &diagramPart{
+			items:  []partItem{{span: partSpan{0, -70, 200, -20}}},
+			shapes: partSpan{0, -70, 200, -20},
+		})
+		guard, err := limits.NewWorkGuard(t.Context(), "test", 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		moved, err := separateParts(parts, rows, guard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := 0.
+		if rows {
+			want = 90
+		}
+		if moved != rows || parts[1].dx != want || parts[1].dy != 0 || parts[0].dx != 0 || parts[0].dy != 0 || parts[2].dx != 0 || parts[2].dy != 0 {
+			t.Fatalf("rows %v: moved %v, moves (%v, %v), (%v, %v) and (%v, %v); want the right-hand part %v right and nothing else",
+				rows, moved, parts[0].dx, parts[0].dy, parts[1].dx, parts[1].dy, parts[2].dx, parts[2].dy, want)
+		}
+	}
+}
+
 // Past its work limit the separation gives up and reports it, so the trial
 // keeps the selection.
 func TestSeparatePartsStopsAtItsWorkLimit(t *testing.T) {

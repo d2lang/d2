@@ -10,8 +10,9 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
-// connectionLabelCollisions lists each connection label that overlaps a shape,
-// a segment of another connection, or another connection's label.
+// connectionLabelCollisions lists each connection label that overlaps a shape
+// other than a container of its connection, a segment of another connection,
+// or another connection's label.
 func connectionLabelCollisions(diagram *d2target.Diagram) []string {
 	type text struct {
 		id  string
@@ -27,6 +28,9 @@ func connectionLabelCollisions(diagram *d2target.Diagram) []string {
 	var collisions []string
 	for i, l := range labels {
 		for _, s := range diagram.Shapes {
+			if strings.HasPrefix(l.id, s.ID+".") {
+				continue
+			}
 			body := geo.NewBox(geo.NewPoint(float64(s.Pos.X), float64(s.Pos.Y)), float64(s.Width), float64(s.Height))
 			if l.box.Overlaps(*body) {
 				collisions = append(collisions, fmt.Sprintf("the label of %s is over %s", l.id, s.ID))
@@ -147,5 +151,78 @@ a12 -> b12: label number twelve is fairly long
 		if strings.HasPrefix(shape.ID, "a") && shape.Pos.Y != top && !firstRow[shape.Pos.X] {
 			t.Errorf("%s is not under a pair of the first row", shape.ID)
 		}
+	}
+}
+
+// rootPositions maps the ID of each root-level shape to its top-left corner.
+func rootPositions(diagram *d2target.Diagram) map[string]d2target.Point {
+	positions := make(map[string]d2target.Point)
+	for _, shape := range diagram.Shapes {
+		if !strings.Contains(shape.ID, ".") {
+			positions[shape.ID] = shape.Pos
+		}
+	}
+	return positions
+}
+
+// Packing put three pairs side by side under a wide pair, and each of two
+// labels reached sideways over the next pair. The wide pair overlaps all three
+// horizontally, so the three fell into one column with it, and moving parts
+// down within that column stepped each pair below the label of the pair
+// beside it: a staircase, smaller than moving the pairs sideways, so it won.
+// A part now moves within its column only to clear the parts above it, so the
+// pairs move apart sideways and keep their row.
+func TestSeparatePartsBesideEachOtherKeepTheirRow(t *testing.T) {
+	diagram := compileDefaultMode(t, `x0 -> x1: waits for a free slot
+x2 -> x3
+x4 -> x5: sends the nightly batch
+x6: {
+  x7 -> x8
+}
+x9: {
+  x10 -> x11
+}
+x12
+x13 -> x14: ok
+`)
+	if collisions := connectionLabelCollisions(diagram); len(collisions) != 0 {
+		t.Fatalf("connection labels collide: %v", collisions)
+	}
+	at := rootPositions(diagram)
+	if at["x0"].Y != at["x4"].Y || at["x2"].Y != at["x4"].Y {
+		t.Fatalf("the pairs start at heights %d (x4), %d (x0) and %d (x2), want one row",
+			at["x4"].Y, at["x0"].Y, at["x2"].Y)
+	}
+}
+
+// Packing put two pairs and a lone shape in a column at the right. Moving
+// parts sideways within their rows cleared the labels with the smallest
+// drawing, but moved only the top pair, out of the column. Moving whole
+// columns cleared the same labels and kept the column, so it now wins, though
+// it is larger: of two candidates that clear the same, the one keeping more
+// of packing's lines is preferred.
+func TestSeparatePartsKeepTheirLinesWhenTheyCan(t *testing.T) {
+	diagram := compileDefaultMode(t, `y0: {
+  y1 -> y2: a reasonably long connection label
+}
+y3 -> y4
+y5: {
+  y6 -> y7: checks in every minute
+}
+y8 -> y9
+y10 -> y11: a reasonably long connection label
+y11 -> y12: ok
+y13 -> y14: waits for a free slot
+y15
+y16 -> y17: sync
+y18 -> y19: gives up after three tries
+`)
+	if collisions := connectionLabelCollisions(diagram); len(collisions) != 0 {
+		t.Fatalf("connection labels collide: %v", collisions)
+	}
+	at := rootPositions(diagram)
+	if at["y18"].X != at["y13"].X || at["y15"].X != at["y13"].X {
+		t.Fatalf("y13, y18 and y15 have left edges %d, %d and %d, want one column",
+			at["y13"].X, at["y18"].X, at["y15"].X)
 	}
 }

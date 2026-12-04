@@ -39,9 +39,12 @@ const (
 // Two candidates move whole parts, with their routes and labels, and keep the
 // arrangement packing chose: one keeps its rows of parts and the other its
 // columns (see separateParts). A candidate replaces the selection only when
-// its completed-layout score is better than the selection's; of two that are
-// equally better, the one that keeps more of packing's alignments wins. When
-// the comparisons reach maxPartLabelWork the selection stands.
+// its completed-layout score is better than the selection's. Of two that are,
+// the one with the smaller penalty wins; with equal penalties, the one that
+// keeps more of packing's alignments, even if it is larger, and then the
+// smaller. So parts stay lined up whenever a candidate clears as much without
+// moving them out of line. When the comparisons reach maxPartLabelWork the
+// selection stands.
 func considerPartLabelClearance(ctx context.Context, input seedInput, incumbent seedResult) (seedResult, error) {
 	g := incumbent.graph
 	if g == nil || len(g.Nodes) > maxPartLabelNodes || len(g.Edges) > maxPartLabelEdges {
@@ -95,9 +98,18 @@ func clearPartLabels(ctx context.Context, input seedInput, incumbent seedResult,
 		if err != nil {
 			return incumbent, err
 		}
-		// A candidate that ties with the selection never replaces it, but of
-		// two that beat it equally, the one keeping more alignments wins.
-		if c := candidate.score.compare(best.score); c < 0 || c == 0 && bestKept >= 0 && kept > bestKept {
+		// A candidate replaces the selection only when it scores better. Of
+		// two that do, the one with the smaller penalty wins; with equal
+		// penalties, the one keeping more alignments, and then the smaller.
+		if candidate.score.compare(incumbent.score) >= 0 {
+			continue
+		}
+		c := -1
+		if bestKept >= 0 {
+			c = cmp.Or(comparePenalty(candidate.score.penalty, best.score.penalty),
+				cmp.Compare(bestKept, kept), compareArea(candidate.score.area, best.score.area))
+		}
+		if c < 0 {
 			best, bestKept = candidate, kept
 		}
 	}
@@ -137,6 +149,12 @@ type partSpan struct{ x0, y0, x1, y1 float64 }
 // most; it is negative when they overlap on both axes.
 func (a partSpan) gap(b partSpan) float64 {
 	return max(b.x0-a.x1, a.x0-b.x1, b.y0-a.y1, a.y0-b.y1)
+}
+
+// beside reports whether two spans overlap vertically, so that one stands
+// beside the other rather than above it.
+func (a partSpan) beside(b partSpan) bool {
+	return a.y0 < b.y1 && b.y0 < a.y1
 }
 
 func (a partSpan) shifted(dx, dy float64) partSpan {
@@ -360,17 +378,20 @@ func partLabelsCollide(parts []*diagramPart, guard *limits.WorkGuard) (bool, err
 }
 
 // separateParts moves whole parts, with their shapes and routes, until text
-// along a connection of one part is partGap from every other part, and every
-// other item is at least as far from other parts' items as it was, up to
+// along a connection of one part is partGap from the parts it must clear, and
+// every other item is at least as far from other parts' items as it was, up to
 // partGap. It keeps the arrangement packing chose, by rows or by columns.
 //
 // A row is a run of parts whose shape extents overlap vertically, directly or
 // through other parts of the row. Each part moves right, within its row, as
-// far as it must to clear the parts before it in the row; then each row moves
-// down as a whole, as far as it must to clear the rows above it. The parts of
-// a row keep their common line, and a part moves down only with its row.
-// Without rows, columns do the same: parts move down within their column, and
-// then each column moves right as a whole.
+// far as it must to clear the parts before it that stand beside it, whose
+// shape extents overlap its own vertically. A wide or tall part can join parts
+// that stand above one another into one row; a part never moves right to clear
+// those, which would push it out of line with them, and keeps only its
+// distance from them. Then each row moves down as a whole, as far as it must
+// to clear the rows above it. The parts of a row keep their common line, and a
+// part moves down only with its row. Without rows, columns do the same: parts
+// move down within their column, and then each column moves right as a whole.
 //
 // It reports whether any part moved.
 func separateParts(parts []*diagramPart, rows bool, guard *limits.WorkGuard) (bool, error) {
@@ -413,19 +434,33 @@ func separateParts(parts []*diagramPart, rows bool, guard *limits.WorkGuard) (bo
 
 // separateRows sets the moves of separateParts for its rows.
 func separateRows(parts []*diagramPart, guard *limits.WorkGuard) error {
-	var above []*diagramPart
+	var above, fixed []*diagramPart
 	for _, row := range partRows(parts) {
 		xsort.StableFunc(row, func(a, b *diagramPart) int {
 			return cmp.Or(cmp.Compare(a.shapes.x0, b.shapes.x0), cmp.Compare(a.shapes.y0, b.shapes.y0))
 		})
 		for k, p := range row {
-			dx, err := clearance(row[k:k+1], row[:k], false, guard)
+			// The parts before p that stand beside it come first: p clears
+			// those, and only keeps its distance from the others.
+			fixed = fixed[:0]
+			for _, q := range row[:k] {
+				if q.shapes.beside(p.shapes) {
+					fixed = append(fixed, q)
+				}
+			}
+			cleared := len(fixed)
+			for _, q := range row[:k] {
+				if !q.shapes.beside(p.shapes) {
+					fixed = append(fixed, q)
+				}
+			}
+			dx, err := clearance(row[k:k+1], fixed, cleared, false, guard)
 			if err != nil {
 				return err
 			}
 			p.dx = dx
 		}
-		dy, err := clearance(row, above, true, guard)
+		dy, err := clearance(row, above, len(above), true, guard)
 		if err != nil {
 			return err
 		}
@@ -459,15 +494,17 @@ func partRows(parts []*diagramPart) [][]*diagramPart {
 
 // clearance is the shortest move, right (or down), of the moving parts
 // together that keeps each of their items the gap separateParts requires from
-// every item of the fixed parts. Both sets keep their moves so far.
+// every item of the fixed parts. Both sets keep their moves so far. The first
+// cleared of the fixed parts are the ones to clear: text along a connection
+// ends partGap from them. From the others every item only keeps its distance.
 //
 // Each pair of items that is too close across the direction of travel rules
 // out an open range of moves; the answer is the first move, from zero, that
 // falls in none of them.
-func clearance(moving, fixed []*diagramPart, down bool, guard *limits.WorkGuard) (float64, error) {
+func clearance(moving, fixed []*diagramPart, cleared int, down bool, guard *limits.WorkGuard) (float64, error) {
 	var blocked [][2]float64
 	for _, p := range moving {
-		for _, q := range fixed {
+		for j, q := range fixed {
 			if err := guard.Add(int64(len(p.items)) * int64(len(q.items))); err != nil {
 				return 0, err
 			}
@@ -479,7 +516,7 @@ func clearance(moving, fixed []*diagramPart, down bool, guard *limits.WorkGuard)
 				}
 				for _, b := range q.items {
 					required := partGap
-					if !a.text && !b.text {
+					if j >= cleared || !a.text && !b.text {
 						required = min(partGap, a.span.gap(b.span))
 					}
 					other := b.span.shifted(q.dx, q.dy)
