@@ -362,6 +362,7 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 	beforeCollinear := countCollinearRoutePairs(incumbent.graph)
 	beforeBends := countRouteBends(incumbent.graph)
 	beforeEscapes := countContainerEscapes(incumbent.graph)
+	beforeOverlaps := countBoxOverlaps(incumbent.graph)
 	beforeLoops := countLoopCollisions(incumbent.graph)
 
 	admit := func(label string, graph *layoutgraph.Graph) (seedResult, bool, error) {
@@ -398,6 +399,7 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 			afterDiags > beforeDiags ||
 			afterCollinear > beforeCollinear ||
 			countContainerEscapes(graph) > beforeEscapes ||
+			countBoxOverlaps(graph) > beforeOverlaps ||
 			countLoopCollisions(graph) > beforeLoops ||
 			(label == "trim" && afterBends > beforeBends && candidate.score.area >= incumbent.score.area*0.99) {
 			return incumbent, false, nil
@@ -489,6 +491,31 @@ func countContainerEscapes(g *layoutgraph.Graph) int {
 		if n.TopLeft.X < c.TopLeft.X-1 || n.TopLeft.Y < c.TopLeft.Y-1 ||
 			n.TopLeft.X+n.Width > c.TopLeft.X+c.Width+1 || n.TopLeft.Y+n.Height > c.TopLeft.Y+c.Height+1 {
 			count++
+		}
+	}
+	return count
+}
+
+// countBoxOverlaps counts the pairs of shapes, neither inside the other, whose
+// boxes overlap. Quality inspection counts overlaps only between rectangles.
+// Fitting the containers of a trimmed layout again can grow one over a
+// neighbor, whatever its shape: the nested placement fits a container around
+// the boxes of its shapes, with no room for an outside label at its edge. The
+// axis-informed Pass 2 is held to the same count as the trim.
+func countBoxOverlaps(g *layoutgraph.Graph) int {
+	count := 0
+	for i, a := range g.Nodes {
+		if a.TopLeft == nil || a.IsInvisible {
+			continue
+		}
+		for _, b := range g.Nodes[i+1:] {
+			if b.TopLeft == nil || b.IsInvisible || a.IsDescendantOf(b) || b.IsDescendantOf(a) {
+				continue
+			}
+			if a.TopLeft.X+a.Width > b.TopLeft.X+1 && b.TopLeft.X+b.Width > a.TopLeft.X+1 &&
+				a.TopLeft.Y+a.Height > b.TopLeft.Y+1 && b.TopLeft.Y+b.Height > a.TopLeft.Y+1 {
+				count++
+			}
 		}
 	}
 	return count

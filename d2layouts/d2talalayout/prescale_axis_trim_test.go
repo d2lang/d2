@@ -203,6 +203,44 @@ fore.kades.pubo -> fore.kades.pubo
 	}
 }
 
+// When a trimmed shape sits in a container, as zibi does in betur, closing the
+// gaps of the trimmed layout fits every container to its contents again. The
+// nested placement fits a container around the boxes of its shapes, so the
+// label under the person at the bottom of zodu gets less than the usual room.
+// Fitting zodu again makes it taller, over the hexagon under it, and quality
+// inspection counts overlaps only between rectangles. The generated source is
+// kept as reduced, because its names seed the layout.
+func TestPrescaleTrimKeepsContainersClearOfNeighbors(t *testing.T) {
+	diagram := compileWithDefaults(t, `direction: right
+kuve: {
+  betur: {
+    riri
+    rakin: Pisin Bemil
+  }
+  rebes: Desi {shape: hexagon}
+  zodu: {
+    ranu
+    faril
+    vorer: {shape: person}
+  }
+}
+koru -> kuve.betur.riri
+kuve.fodas -> bone: gagos putar
+kuve -> bone: sadu mofa
+kuve.betur.nome -> kuve.zoti
+kuve.betur.nome -> kuve.zodu.ranu
+kuve.betur.zibi -> kuve.loza
+kuve.betur.nome -> kuve.rebes
+kuve.betur.riri -> kuve.betur.nome
+kuve.betur.zibi <-> kuve.betur.rakin: mili modo
+kuve.betur.rakin -> kuve.betur.zibi
+kuve.zodu.faril -> kuve.zodu.ranu
+kuve.zodu.ranu -> kuve.zodu.vorer
+kuve.zodu.faril <-> kuve.zodu.vorer
+`)
+	assertNoOverlaps(t, diagram)
+}
+
 // compileWithDefaults lays source out with TALA's default options, every seed
 // included, as the CLI does.
 func compileWithDefaults(t *testing.T, source string) *d2target.Diagram {
@@ -244,6 +282,23 @@ func assertInsideContainers(t *testing.T, diagram *d2target.Diagram) {
 		if s.Pos.X < c.Pos.X-1 || s.Pos.Y < c.Pos.Y-1 ||
 			s.Pos.X+s.Width > c.Pos.X+c.Width+1 || s.Pos.Y+s.Height > c.Pos.Y+c.Height+1 {
 			t.Errorf("%s at %v, %dx%d, crosses the border of %s at %v, %dx%d", s.ID, s.Pos, s.Width, s.Height, c.ID, c.Pos, c.Width, c.Height)
+		}
+	}
+}
+
+// assertNoOverlaps fails for each pair of shapes, neither inside the other,
+// whose boxes overlap.
+func assertNoOverlaps(t *testing.T, diagram *d2target.Diagram) {
+	t.Helper()
+	for i, a := range diagram.Shapes {
+		for _, b := range diagram.Shapes[i+1:] {
+			if strings.HasPrefix(a.ID, b.ID+".") || strings.HasPrefix(b.ID, a.ID+".") {
+				continue
+			}
+			if a.Pos.X+a.Width > b.Pos.X+1 && b.Pos.X+b.Width > a.Pos.X+1 &&
+				a.Pos.Y+a.Height > b.Pos.Y+1 && b.Pos.Y+b.Height > a.Pos.Y+1 {
+				t.Errorf("%s at %v, %dx%d, overlaps %s at %v, %dx%d", a.ID, a.Pos, a.Width, a.Height, b.ID, b.Pos, b.Width, b.Height)
+			}
 		}
 	}
 }
