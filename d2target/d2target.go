@@ -1387,9 +1387,9 @@ type Connection struct {
 	StrokeDash   float64 `json:"strokeDash"`
 	StrokeWidth  float64 `json:"strokeWidth"`
 	Stroke       string  `json:"stroke"`
-	Fill              string  `json:"fill,omitempty"`
-	FillOpacity       float64 `json:"fillOpacity,omitempty"`
-	BorderRadius      float64 `json:"borderRadius,omitempty"`
+	Fill         string  `json:"fill,omitempty"`
+	FillOpacity  float64 `json:"fillOpacity,omitempty"`
+	BorderRadius float64 `json:"borderRadius,omitempty"`
 
 	Text
 	LabelPosition   string  `json:"labelPosition"`
