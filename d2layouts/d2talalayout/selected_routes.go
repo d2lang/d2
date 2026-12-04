@@ -21,9 +21,16 @@ func supportsRouteRefinements(g *d2graph.Graph) bool {
 }
 
 func supportsRefinementStyles(g *d2graph.Graph) bool {
+	return supportsStyles(g, false)
+}
+
+// supportsStyles reports whether g has none of the decorations the optional
+// moves cannot see. With shapeIcons, shapes may have icons, images included:
+// the nested placement keeps their room.
+func supportsStyles(g *d2graph.Graph, shapeIcons bool) bool {
 	for _, n := range g.Objects {
 		style := refinementShapeStyle(g, n)
-		if n.Icon != nil || n.Link != nil || n.Tooltip != nil || style.BorderRadius != nil ||
+		if (n.Icon != nil && !shapeIcons) || n.Link != nil || n.Tooltip != nil || style.BorderRadius != nil ||
 			style.DoubleBorder != nil || style.StrokeWidth != nil || style.Shadow != nil ||
 			style.ThreeDee != nil || style.Multiple != nil {
 			return false

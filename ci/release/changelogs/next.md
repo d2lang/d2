@@ -14,6 +14,7 @@
 
 - Animated MP4 exports use a steady frame rate when the motion and holds fit the encoder's work limits. This prevents Chromium from skipping moving frames after an opening hold. Static slideshows and long, sparse videos retain their compact encoding.
 - Fixed TALA ignoring `shape: hierarchy` next to a note or another shape without connections to its siblings, or around a fan of similar shapes, and drawing separate groups of connected shapes on top of each other.
+- Fixed TALA ignoring `shape: hierarchy` around containers when any shape had an icon or was an image. The layered layout now keeps room for icons between shapes, between ranks and inside containers.
 - Fixed TALA lining shapes up with the middle of a layered container, such as one under `shape: hierarchy`, instead of with the shapes they connect to inside it, which drew those connections off center or bent.
 - Fixed TALA sometimes drawing a self-loop through a neighboring shape, a shape across the border of its container, or a container over a neighboring shape, after shrinking shapes that it had enlarged for their connections.
 - Fixed stroke and label colors that could come from the earlier of two unfiltered connection globs when the connection was declared after both. [#2485](https://github.com/d2lang/d2/issues/2485)

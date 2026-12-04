@@ -318,6 +318,184 @@ x.b -> y
 	}
 }
 
+// Icons no longer keep a requested hierarchy from being laid out in ranks. The
+// labels pass places them, and the nested placement keeps the room the
+// ordinary one keeps for them. Each source is drawn in ranks, every connection
+// advancing and each pair of shapes listed in order along the flow, and no
+// icon or label covers a shape, another icon or label, or a connection, or
+// leaves its frame. While icons were refused, the ordinary layout ran some of
+// these connections against the flow in every direction.
+func TestNestedHierarchyKeepsIconsClear(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		order        [][2]string
+		directions   []string
+	}{
+		// Icons on leaves, which the labels pass puts inside them.
+		{"leaves", `shape: hierarchy
+svc: Services {
+  gw: Gateway {icon: status.svg}
+  a: Accounts {icon: status.svg}
+  b: Billing {icon: status.svg}
+  c: Catalog {icon: status.svg}
+  d: Delivery {icon: status.svg}
+  gw -> a
+  gw -> b
+  gw -> c
+  gw -> d
+}
+store: Storage {
+  pg: Postgres {icon: status.svg}
+  s3: Object store {icon: status.svg}
+}
+svc.a -> store.pg
+svc.b -> store.pg
+svc.c -> store.s3
+svc.d -> store.s3
+`, [][2]string{{"svc", "store"}, {"svc.gw", "svc.a"}, {"svc.gw", "svc.d"}}, nil},
+		// Icons on frames, one inside the other, which the labels pass
+		// puts in their padding.
+		{"frames", `shape: hierarchy
+cloud: Cloud {
+  icon: status.svg
+  vpc: VPC {
+    icon: status.svg
+    gw: Gateway
+    a: Accounts
+    b: Billing
+    c: Catalog
+    gw -> a
+    gw -> b
+    gw -> c
+  }
+  q: Queue
+  vpc.a -> q
+  vpc.c -> q
+}
+user: User
+user -> cloud.vpc.gw
+`, [][2]string{{"user", "cloud"}, {"cloud.vpc", "cloud.q"}, {"cloud.vpc.gw", "cloud.vpc.b"}}, nil},
+		// Icons the source puts outside frames, one of them between two
+		// ranks when the flow runs right. Not left or up: there the candidate
+		// covers an icon, so the ordinary layout is kept.
+		{"outside", `shape: hierarchy
+web: Web tier {
+  icon: status.svg
+  icon.near: outside-top-left
+  lb: Load balancer
+  app: App server
+  lb -> app
+}
+data: Data tier {
+  icon: status.svg
+  icon.near: outside-right-center
+  db: Database
+  cache: Cache
+  db -> cache
+}
+ops: Ops {
+  icon: status.svg
+  icon.near: outside-bottom-right
+  mon: Monitor
+}
+web.app -> data.db
+web.app -> data.cache
+data.db -> ops.mon
+`, [][2]string{{"web", "data"}, {"data", "ops"}, {"web.lb", "web.app"}}, []string{"right", "down"}},
+	} {
+		directions := tc.directions
+		if directions == nil {
+			directions = []string{"right", "left", "down", "up"}
+		}
+		for _, d := range directions {
+			t.Run(tc.name+"/"+d, func(t *testing.T) {
+				diagram := compileRoutingDiagram(t, t.Context(), tc.source+"direction: "+d+"\n", 1, &d2svg.RenderOpts{})
+				for _, e := range diagram.Connections {
+					assertNestedMonotone(t, d, e.ID, e.Route)
+				}
+				// Where each shape starts and ends along the flow.
+				starts, ends := map[string]float64{}, map[string]float64{}
+				for _, s := range diagram.Shapes {
+					start, length := float64(s.Pos.X), float64(s.Width)
+					if d == "down" || d == "up" {
+						start, length = float64(s.Pos.Y), float64(s.Height)
+					}
+					starts[s.ID], ends[s.ID] = start, start+length
+					if d == "left" || d == "up" {
+						starts[s.ID], ends[s.ID] = -start-length, -start
+					}
+				}
+				for _, pair := range tc.order {
+					if ends[pair[0]] > starts[pair[1]] {
+						t.Errorf("%s ends at %v along the flow, after %s starts at %v", pair[0], ends[pair[0]], pair[1], starts[pair[1]])
+					}
+				}
+				assertNestedDecorationsClear(t, diagram)
+			})
+		}
+	}
+}
+
+// assertNestedDecorationsClear fails when the label or icon of a shape covers
+// a shape that is not its ancestor, another label or icon, or a connection, or
+// leaves the frame of its shape. A box may touch what it must not cover.
+func assertNestedDecorationsClear(t *testing.T, diagram *d2target.Diagram) {
+	t.Helper()
+	type decoration struct {
+		name, owner string
+		box         geo.Box
+	}
+	bodies := make(map[string]geo.Box, len(diagram.Shapes))
+	var decorations []decoration
+	for _, s := range diagram.Shapes {
+		bodies[s.ID] = *geo.NewBox(geo.NewPoint(float64(s.Pos.X), float64(s.Pos.Y)), float64(s.Width), float64(s.Height))
+		outline := s.Geometry()
+		if s.Label != "" {
+			position := label.FromString(s.LabelPosition)
+			at := s.LabelTopLeft(position, s.LabelBox(position, outline))
+			decorations = append(decorations, decoration{"label of " + s.ID, s.ID, *geo.NewBox(at, float64(s.LabelWidth), float64(s.LabelHeight))})
+		}
+		if s.Icon != nil && s.Type != d2target.ShapeImage {
+			decorations = append(decorations, decoration{"icon of " + s.ID, s.ID, *s.IconBounds(outline)})
+		}
+	}
+	// A pixel of slack on each side, for rounding.
+	inset := func(b geo.Box) geo.Box {
+		return *geo.NewBox(geo.NewPoint(b.TopLeft.X+1, b.TopLeft.Y+1), b.Width-2, b.Height-2)
+	}
+	for i, dec := range decorations {
+		box := inset(dec.box)
+		for id, body := range bodies {
+			if id != dec.owner && !strings.HasPrefix(dec.owner, id+".") && box.Overlaps(body) {
+				t.Errorf("the %s covers %s", dec.name, id)
+			}
+		}
+		if dot := strings.LastIndex(dec.owner, "."); dot >= 0 {
+			frame := bodies[dec.owner[:dot]]
+			if box.TopLeft.X < frame.TopLeft.X || box.TopLeft.Y < frame.TopLeft.Y ||
+				box.TopLeft.X+box.Width > frame.TopLeft.X+frame.Width || box.TopLeft.Y+box.Height > frame.TopLeft.Y+frame.Height {
+				t.Errorf("the %s leaves %s", dec.name, dec.owner[:dot])
+			}
+		}
+		for _, other := range decorations[i+1:] {
+			if box.Overlaps(other.box) {
+				t.Errorf("the %s covers the %s", dec.name, other.name)
+			}
+		}
+		// The routes run in horizontal and vertical segments, each the box
+		// of its ends.
+		for _, e := range diagram.Connections {
+			for j := 1; j < len(e.Route); j++ {
+				p, q := e.Route[j-1], e.Route[j]
+				if box.Overlaps(*geo.NewBox(geo.NewPoint(min(p.X, q.X), min(p.Y, q.Y)), math.Abs(p.X-q.X), math.Abs(p.Y-q.Y))) {
+					t.Errorf("%s runs through the %s", e.ID, dec.name)
+					break
+				}
+			}
+		}
+	}
+}
+
 // A self-loop needs room beside its shape. The nested placement keeps the room
 // that each loop took in the ordinary layout, in the strips, between the peers
 // of a rank and between ranks. In the second source the loop sits between the

@@ -218,6 +218,77 @@ func TestPlaceNestedKeepsRoomForLoops(t *testing.T) {
 	}
 }
 
+// An icon the source puts outside its shape needs room there, like loops. The
+// nested placement keeps that room clear between the children of a scope
+// without connections, between the peers of a rank and between ranks, and
+// fits the frame around it. Every child here has its icon on the same side,
+// across the flow or after its rank off the middle, where its connection
+// leaves, so one icon faces a neighbor and one the border of the frame. The
+// icons are 64 wide, more than the frame's padding.
+func TestPlaceNestedKeepsRoomForIcons(t *testing.T) {
+	for _, dir := range []geo.Orientation{geo.Right, geo.Left, geo.Bottom, geo.Top} {
+		for _, arrangement := range []string{"strip", "rank", "flow"} {
+			t.Run(fmt.Sprintf("%s/%s", dir.ToString(), arrangement), func(t *testing.T) {
+				g, order, add := nestedTestGraph()
+				g.IsRootHierarchy = true
+				g.Directions[nil] = dir
+				frame := add(nil, 800, 800)
+				connectFixedHierarchyTestEdge(g, frame, add(nil, 60, 60))
+				var iconed []*layoutgraph.Node
+				switch arrangement {
+				case "strip":
+					// No connection joins these children.
+					for range 3 {
+						iconed = append(iconed, add(frame, 130, 130))
+					}
+				case "rank":
+					hub := add(frame, 60, 60)
+					for range 3 {
+						leaf := add(frame, 130, 130)
+						connectFixedHierarchyTestEdge(g, hub, leaf)
+						iconed = append(iconed, leaf)
+					}
+				case "flow":
+					for i := range 3 {
+						iconed = append(iconed, add(frame, 130, 130))
+						if i > 0 {
+							connectFixedHierarchyTestEdge(g, iconed[i-1], iconed[i])
+						}
+					}
+				}
+				position := map[geo.Orientation]label.Position{geo.Bottom: label.OutsideRightMiddle, geo.Top: label.OutsideRightMiddle, geo.Right: label.OutsideBottomCenter, geo.Left: label.OutsideBottomCenter}[dir]
+				if arrangement == "flow" {
+					position = map[geo.Orientation]label.Position{geo.Bottom: label.OutsideBottomLeft, geo.Top: label.OutsideTopLeft, geo.Right: label.OutsideRightTop, geo.Left: label.OutsideLeftTop}[dir]
+				}
+				for _, n := range iconed {
+					n.Icon = &layoutgraph.Icon{Position: position}
+					n.Icon.FixPosition()
+				}
+				changed, _, err := PlaceNested(t.Context(), g, order, map[*layoutgraph.Node]bool{}, true)
+				if err != nil || !changed {
+					t.Fatalf("changed %v, err %v", changed, err)
+				}
+				for _, n := range iconed {
+					size := n.IconSize(position)
+					at := n.IconTopLeft(position, size, size)
+					x0, y0, x1, y1 := at.X, at.Y, at.X+size, at.Y+size
+					for _, other := range g.Nodes {
+						if other == n || other == frame {
+							continue
+						}
+						if other.TopLeft.X < x1 && x0 < other.TopLeft.X+other.Width && other.TopLeft.Y < y1 && y0 < other.TopLeft.Y+other.Height {
+							t.Errorf("node %d at %v stands on the icon of node %d at %v", other.ID, *other.TopLeft, n.ID, *at)
+						}
+					}
+					if x0 < frame.TopLeft.X || y0 < frame.TopLeft.Y || x1 > frame.TopLeft.X+frame.Width || y1 > frame.TopLeft.Y+frame.Height {
+						t.Errorf("the icon of node %d at %v leaves the frame at %v, %v by %v", n.ID, *at, *frame.TopLeft, frame.Width, frame.Height)
+					}
+				}
+			})
+		}
+	}
+}
+
 // A connection into a frame reaches a shape inside it, which an unconnected
 // sibling puts off the frame's middle. With align, the shapes outside line up
 // with the shape they connect to, not with the frame, and PlaceNested reports
@@ -390,8 +461,9 @@ func TestPlaceNestedKeepsRankedPlacementWithNothingToLineUp(t *testing.T) {
 
 // A connection runs straight between the middles of its two shapes, once they
 // line up, only between neighboring ranks, to no table column, and when
-// nothing else in either block, loops included, stands in its way, nor the
-// label of the shape it connects, outside it or on its border.
+// nothing else in either block, loops and outside icons included, stands in
+// its way, nor the label of the shape it connects, outside it or on its
+// border, nor its outside icon.
 func TestStraightBetweenMiddles(t *testing.T) {
 	// A box as its start and length along the flow, then across it. The end
 	// spans 40 to 100 across the flow, so its middle is at 70.
@@ -402,9 +474,10 @@ func TestStraightBetweenMiddles(t *testing.T) {
 		// the end's middle across the flow, along the room on its side that
 		// faces the peer along the flow.
 		across, along float64
-		// label gives the shape an outside label, 60 by 60, on its side
-		// that faces the end's middle across the flow.
-		label bool
+		// label gives the shape an outside label, 60 by 60, and icon an
+		// outside icon, on its side that faces the end's middle across the
+		// flow.
+		label, icon bool
 		// inEnd puts the shape inside the end, and group puts the end
 		// inside the shape.
 		inEnd, group bool
@@ -428,8 +501,11 @@ func TestStraightBetweenMiddles(t *testing.T) {
 			// the flow, or one 10 by 10 toward the peer at a corner, clear
 			// of the shape's middle, or a label on its border toward the
 			// peer or away from it.
-			own  string
-			want bool
+			own string
+			// ownIcon gives the connected shape an outside icon toward the
+			// peer, away from it, or beside the shape across the flow.
+			ownIcon string
+			want    bool
 		}{
 			{name: "clear", apart: 1, want: true},
 			{name: "shape in the way", others: []other{{box: box{200, 50, 40, 60}}}, apart: 1},
@@ -437,6 +513,7 @@ func TestStraightBetweenMiddles(t *testing.T) {
 			{name: "shape within the clearance", others: []other{{box: box{200, 79, 40, 60}}}, apart: 1},
 			{name: "loops in the way", others: []other{{box: box{200, 120, 40, 60}, across: 60}}, apart: 1},
 			{name: "label in the way", others: []other{{box: box{200, 120, 40, 60}, label: true}}, apart: 1},
+			{name: "icon in the way", others: []other{{box: box{200, 120, 40, 60}, icon: true}}, apart: 1},
 			{name: "shape behind the end", others: []other{{box: box{20, 50, 40, 60}}}, apart: 1, want: true},
 			{name: "shape in the way of a peer before", others: []other{{box: box{20, 50, 40, 60}}}, before: true, apart: 1},
 			{name: "group around the end", others: []other{{box: box{100, 20, 180, 200}, group: true}}, apart: 1, want: true},
@@ -454,6 +531,10 @@ func TestStraightBetweenMiddles(t *testing.T) {
 			{name: "own border label toward the peer", apart: 1, own: "border"},
 			{name: "own border label toward a peer before", before: true, apart: 1, own: "border"},
 			{name: "own border label away from the peer", apart: 1, own: "border away", want: true},
+			{name: "own icon toward the peer", apart: 1, ownIcon: "toward"},
+			{name: "own icon toward a peer before", before: true, apart: 1, ownIcon: "toward"},
+			{name: "own icon away from the peer", apart: 1, ownIcon: "away", want: true},
+			{name: "own icon beside", apart: 1, ownIcon: "beside", want: true},
 		} {
 			t.Run(fmt.Sprintf("horizontal=%t/%s", horizontal, tc.name), func(t *testing.T) {
 				g, _, add := nestedTestGraph()
@@ -496,12 +577,16 @@ func TestStraightBetweenMiddles(t *testing.T) {
 						along = map[geo.Orientation]geo.Orientation{geo.Top: geo.Left, geo.Bottom: geo.Right}[along]
 					}
 					n.LoopOffsets = map[geo.Orientation]float64{across: o.across, along: o.along}
+					position := label.OutsideLeftMiddle
+					if horizontal {
+						position = label.OutsideTopCenter
+					}
 					if o.label {
-						position := label.OutsideLeftMiddle
-						if horizontal {
-							position = label.OutsideTopCenter
-						}
 						n.Label = &layoutgraph.Label{Text: "lbl", Position: position, Width: 60, Height: 60}
+					}
+					if o.icon {
+						n.Icon = &layoutgraph.Icon{Position: position}
+						n.Icon.FixPosition()
 					}
 				}
 				peer := add(nil, 0, 0)
@@ -542,6 +627,17 @@ func TestStraightBetweenMiddles(t *testing.T) {
 						width, height = 10, 10
 					}
 					inner.Label = &layoutgraph.Label{Text: "lbl", Position: position, Width: width, Height: height}
+				}
+				if tc.ownIcon != "" {
+					toward, away, beside := label.OutsideBottomCenter, label.OutsideTopCenter, label.OutsideRightMiddle
+					if horizontal {
+						toward, away, beside = label.OutsideRightMiddle, label.OutsideLeftMiddle, label.OutsideBottomCenter
+					}
+					if tc.before {
+						toward, away = away, toward
+					}
+					inner.Icon = &layoutgraph.Icon{Position: map[string]label.Position{"toward": toward, "away": away, "beside": beside}[tc.ownIcon]}
+					inner.Icon.FixPosition()
 				}
 				fb, pb := block(frame, 2), block(peer, level)
 				e, edge := compoundInterface{from: fb, to: pb}, g.Connect(inner, peer)

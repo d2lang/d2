@@ -204,6 +204,10 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 	}
 	start := geo.Point{}
 	if parent != nil {
+		// The proxies keep the room of their loops but not of their icons.
+		// Fit the frame round the outside icons whose place is authored too.
+		// Its padding keeps room for the icons the labels pass places.
+		tl, br = withAuthoredIcons(blocks, tl, br)
 		// Reserve the measured title band before fitting children. The
 		// router may still use another side if a flow enters through the top.
 		var previous label.Position
@@ -281,6 +285,7 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, proxy *layou
 			if err := (Placement{Random: p.random, CompactSpacing: true, CompactChannels: true, ClearLoopRanks: true}).Place(ctx, component, nil); err != nil {
 				return err
 			}
+			clearIconRanks(members, dir)
 			var interfaces []compoundInterface
 			var edges []*layoutgraph.Edge
 			for i, e := range boundary {
@@ -394,8 +399,8 @@ func offCenterPorts(interfaces []compoundInterface, held []bool, horizontal bool
 // shapes once they line up: the blocks are in neighboring ranks, it ends at
 // no table column, and nothing stands between an end and the border of its
 // block that faces the other block, neither the end's own label, outside it or
-// on its border, nor another shape of the block with its loops, outside label
-// and decoration.
+// on its border, nor its outside icon, nor another shape of the block with its
+// loops, outside label and icon and decoration.
 func straightBetweenMiddles(e compoundInterface, edge *layoutgraph.Edge, horizontal bool) bool {
 	if d := e.from.proxy.HierarchyLevel() - e.to.proxy.HierarchyLevel(); d != 1 && d != -1 {
 		return false
@@ -408,22 +413,28 @@ func straightBetweenMiddles(e compoundInterface, edge *layoutgraph.Edge, horizon
 
 // clearToBorder reports whether the way from the middle of end, a shape of
 // block b, along the flow to the border of b that faces block peer is clear of
-// end's own label, outside it or on its border, of b's other shapes and of
-// what reaches past their boxes.
+// end's own label, outside it or on its border, and outside icon, of b's other
+// shapes and of what reaches past their boxes.
 func clearToBorder(b *compoundBlock, end *layoutgraph.Node, peer *compoundBlock, horizontal bool) bool {
 	pc, bc := peer.proxy.Center(), b.proxy.Center()
 	after := (horizontal && pc.X > bc.X) || (!horizontal && pc.Y > bc.Y)
 	clearance := layoutgraph.MinPortClearance / 2
-	if l := end.Label; l != nil && (l.Position.IsOutside() || l.Position.IsBorder()) {
-		// The end's own label, outside it or on its border, on the side
-		// that faces the peer and across its middle, stands in the way of a
-		// straight connection.
-		at := l.Position.GetPointOnBox(geo.NewBox(geo.NewPoint(0, 0), end.Width, end.Height), float64(label.PADDING), l.Width, l.Height)
-		lf0, lf1, lc0, lc1, size, mid := at.Y, at.Y+l.Height, at.X, at.X+l.Width, end.Height, end.Width/2
+	// The end's own label, outside it or on its border, or its outside icon,
+	// on the side that faces the peer and across its middle, stands in the
+	// way of a straight connection.
+	inWay := func(position label.Position, width, height float64) bool {
+		at := position.GetPointOnBox(geo.NewBox(geo.NewPoint(0, 0), end.Width, end.Height), float64(label.PADDING), width, height)
+		f0, f1, c0, c1, size, mid := at.Y, at.Y+height, at.X, at.X+width, end.Height, end.Width/2
 		if horizontal {
-			lf0, lf1, lc0, lc1, size, mid = at.X, at.X+l.Width, at.Y, at.Y+l.Height, end.Width, end.Height/2
+			f0, f1, c0, c1, size, mid = at.X, at.X+width, at.Y, at.Y+height, end.Width, end.Height/2
 		}
-		if ((after && lf1 > size) || (!after && lf0 < 0)) && lc0-clearance < mid && mid < lc1+clearance {
+		return ((after && f1 > size) || (!after && f0 < 0)) && c0-clearance < mid && mid < c1+clearance
+	}
+	if l := end.Label; l != nil && (l.Position.IsOutside() || l.Position.IsBorder()) && inWay(l.Position, l.Width, l.Height) {
+		return false
+	}
+	if end.HasIconDecoration() && end.Icon.Position.IsOutside() {
+		if size := end.IconSize(end.Icon.Position); inWay(end.Icon.Position, size, size) {
 			return false
 		}
 	}
@@ -521,39 +532,133 @@ func leavesUnder(placed []*compoundBlock) bool {
 	return false
 }
 
-// margins returns how far the loops, outside label and 3D or multiple
-// decoration of b's shape reach past its box on each side.
+// margins returns how far the loops, outside label and icon and 3D or
+// multiple decoration of b's shape reach past its box on each side.
 func (b *compoundBlock) margins() (left, top, right, bottom float64) {
 	return shapeMargins(b.original)
 }
 
-// shapeMargins returns how far the loops, outside label and 3D or multiple
-// decoration of n reach past its box on each side.
+// shapeMargins returns how far the loops, outside label and icon and 3D or
+// multiple decoration of n reach past its box on each side.
 func shapeMargins(n *layoutgraph.Node) (left, top, right, bottom float64) {
 	dx, dy := n.ModifierElementAdjustments()
 	left, top = n.LoopOffsets[geo.Left], dy+n.LoopOffsets[geo.Top]
 	right, bottom = dx+n.LoopOffsets[geo.Right], n.LoopOffsets[geo.Bottom]
 	if l := n.Label; l != nil && l.Position.IsOutside() && n.TopLeft != nil {
-		// Twice the label's padding, as in the bounding box, keeps the label
-		// closer to its own shape than to the next one.
-		at := n.LabelTopLeft(l.Position, l.Width, l.Height)
-		pad := 2 * float64(label.PADDING)
-		x0, y0 := n.TopLeft.X, n.TopLeft.Y
-		x1, y1 := x0+n.Width, y0+n.Height
-		if at.X < x0 {
-			left = max(left, x0-at.X+pad)
-		}
-		if at.Y < y0 {
-			top = max(top, y0-at.Y+pad)
-		}
-		if at.X+l.Width > x1 {
-			right = max(right, at.X+l.Width-x1+pad)
-		}
-		if at.Y+l.Height > y1 {
-			bottom = max(bottom, at.Y+l.Height-y1+pad)
-		}
+		ll, lt, lr, lb := boxReach(n, n.LabelTopLeft(l.Position, l.Width, l.Height), l.Width, l.Height)
+		left, top, right, bottom = max(left, ll), max(top, lt), max(right, lr), max(bottom, lb)
+	}
+	il, it, ir, ib := iconMargins(n)
+	return max(left, il), max(top, it), max(right, ir), max(bottom, ib)
+}
+
+// iconMargins returns how far the outside icon of n reaches past its box on
+// each side. It keeps the room the bounding box keeps for the icon: that of
+// the largest icon, unless the icon's place and size are settled.
+func iconMargins(n *layoutgraph.Node) (left, top, right, bottom float64) {
+	if n.TopLeft == nil || !n.HasIconDecoration() || !n.Icon.Position.IsOutside() {
+		return 0, 0, 0, 0
+	}
+	size := n.OutsideIconReserve()
+	return boxReach(n, n.IconTopLeft(n.Icon.Position, size, size), size, size)
+}
+
+// boxReach returns how far the box at, width by height, reaches past the box
+// of n on each side. Twice the label padding, as in the bounding box, keeps an
+// outside label or icon closer to its own shape than to the next one.
+func boxReach(n *layoutgraph.Node, at *geo.Point, width, height float64) (left, top, right, bottom float64) {
+	pad := 2 * float64(label.PADDING)
+	x0, y0 := n.TopLeft.X, n.TopLeft.Y
+	x1, y1 := x0+n.Width, y0+n.Height
+	if at.X < x0 {
+		left = x0 - at.X + pad
+	}
+	if at.Y < y0 {
+		top = y0 - at.Y + pad
+	}
+	if at.X+width > x1 {
+		right = at.X + width - x1 + pad
+	}
+	if at.Y+height > y1 {
+		bottom = at.Y + height - y1 + pad
 	}
 	return left, top, right, bottom
+}
+
+// withAuthoredIcons grows the box tl, br of the blocks of a scope by the
+// outside icons of their shapes that have an authored position.
+func withAuthoredIcons(blocks []*compoundBlock, tl, br *geo.Point) (*geo.Point, *geo.Point) {
+	x0, y0, x1, y1 := tl.X, tl.Y, br.X, br.Y
+	for _, b := range blocks {
+		if b.original.Icon == nil || !b.original.Icon.PositionFixed() {
+			continue
+		}
+		left, top, right, bottom := iconMargins(b.original)
+		p := b.proxy
+		x0, y0 = min(x0, p.TopLeft.X-left), min(y0, p.TopLeft.Y-top)
+		x1, y1 = max(x1, p.TopLeft.X+p.Width+right), max(y1, p.TopLeft.Y+p.Height+bottom)
+	}
+	return geo.NewPoint(x0, y0), geo.NewPoint(x1, y1)
+}
+
+// clearIconRanks moves ranks apart along the flow so that the outside icons
+// on either side of the gap between two ranks keep clear of the other rank, as
+// the loops of the proxies do. The ranked placement spaces ranks by their
+// boxes, and between ranks with a single connection that gap is narrower than
+// an icon.
+func clearIconRanks(members []*compoundBlock, dir geo.Orientation) {
+	levels := map[int][]*compoundBlock{}
+	last := -1
+	for _, b := range members {
+		level := b.proxy.HierarchyLevel()
+		levels[level] = append(levels[level], b)
+		last = max(last, level)
+	}
+	horizontal, reverse := dir.IsHorizontal(), dir == geo.Left || dir == geo.Top
+	// The extent of a block along the flow, before and after its icon is
+	// counted, both measured in the direction of the flow.
+	extent := func(b *compoundBlock) (lo, hi, before, after float64) {
+		left, top, right, bottom := iconMargins(b.original)
+		lo, hi, before, after = b.proxy.TopLeft.Y, b.proxy.TopLeft.Y+b.proxy.Height, top, bottom
+		if horizontal {
+			lo, hi, before, after = b.proxy.TopLeft.X, b.proxy.TopLeft.X+b.proxy.Width, left, right
+		}
+		if reverse {
+			lo, hi, before, after = -hi, -lo, after, before
+		}
+		return lo, hi, lo - before, hi + after
+	}
+	shift := 0.0
+	previous, previousIcons := math.Inf(-1), false
+	for level := 0; level <= last; level++ {
+		rank := levels[level]
+		if len(rank) == 0 {
+			continue
+		}
+		start, end, icons := math.Inf(1), math.Inf(-1), false
+		for _, b := range rank {
+			lo, hi, from, to := extent(b)
+			start, end = min(start, from), max(end, to)
+			icons = icons || from < lo || to > hi
+		}
+		if icons || previousIcons {
+			shift = max(shift, previous+layoutgraph.MinPortClearance-start)
+		}
+		previous, previousIcons = end+shift, icons
+		if shift == 0 {
+			continue
+		}
+		dx, dy := 0.0, shift
+		if reverse {
+			dy = -dy
+		}
+		if horizontal {
+			dx, dy = dy, 0
+		}
+		for _, b := range rank {
+			b.proxy.Translate(dx, dy)
+		}
+	}
 }
 
 // Keep neighboring rank peers close once their actual frame sizes are known,
