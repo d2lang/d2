@@ -1,7 +1,7 @@
 package hierarchy
 
 // nodeMinHeap is a small, allocation-free priority queue for stable Kahn
-// traversal. Node indexes already follow entity-ID order.
+// traversal. Node indexes already follow the caller's priority order.
 type nodeMinHeap []int
 
 func (h *nodeMinHeap) push(node int) {

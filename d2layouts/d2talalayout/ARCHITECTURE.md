@@ -198,6 +198,14 @@ and remove crossings on the neighboring ranks. Small hierarchies can also
 try a sweep from the other end. The selection uses crossings in the routed
 drawing, where ports and bends determine what a reader sees.
 
+Undirected and two-way connections give the ranker no direction. They follow
+a topological order of the arrows whose ties fall to the stable IDs. When a
+component has such a connection, discovery also ranks it with them pointed
+along the order that takes the longest chain of arrows first, and keeps that
+ranking when its weighted span is smaller. A two-way link between the first
+two steps of a flow then leaves the head of the flow instead of pushing the
+whole flow a rank down.
+
 The compact placement tries reducing rank gaps while keeping the lateral
 corridors intact. It can then tighten gaps between neighboring leaves and
 estimate how many transverse tracks occupy each part of a planar, unlabeled
