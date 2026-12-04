@@ -394,6 +394,10 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if err != nil {
 		return err
 	}
+	best, err = considerStackedTreeLayers(workCtx, graph, input, best, refineRoutes)
+	if err != nil {
+		return err
+	}
 	directedWon := best.graph != preDirected
 	if directedWon {
 		structuralRefined = true

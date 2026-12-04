@@ -1140,8 +1140,8 @@ func Place(ctx context.Context, g *layoutgraph.Graph, container *layoutgraph.Nod
 
 // sortedTreeDirections returns the directions of an isolated tree's roots in
 // a fixed order (Outwards, Inwards, Bidirectional, then any other by name).
-// buildPlacementTrees creates the placement trees in this order, and the
-// order decides which tree undirected roots merge with on ties and how the
+// isolatedPlacementGroups creates the placement groups in this order, and the
+// order decides which group undirected roots merge with on ties and how the
 // trees are laid out: in map order the layout varied from run to run (in the
 // original too).
 func sortedTreeDirections(byDirection map[TreeEdgeDirection][]*layoutgraph.Tree) []TreeEdgeDirection {
@@ -1175,7 +1175,6 @@ func buildPlacementTrees(g *layoutgraph.Graph, guard *limits.WorkGuard) ([]*layo
 		if err := guard.Step(); err != nil {
 			return nil, err
 		}
-		firstPlacementTree := len(placementTrees)
 		roots, has := g.Trees[rootSentinel]
 		if !has {
 			// not actually a rootSentinel
@@ -1188,58 +1187,18 @@ func buildPlacementTrees(g *layoutgraph.Graph, guard *limits.WorkGuard) ([]*layo
 		}
 		if isIsolated {
 			// for an isolated tree and we should try to place all the matching roots together
-			byDirection, err := rootsByTreeDirection(roots, guard)
+			groups, err := isolatedPlacementGroups(rootSentinel, roots, guard)
 			if err != nil {
 				return nil, err
 			}
-			undirected := byDirection[Undirected]
-			delete(byDirection, Undirected)
-			for _, direction := range sortedTreeDirections(byDirection) {
-				matchingRoots := byDirection[direction]
-				arrowheadSentinels := make(map[layoutgraph.Arrowhead]*layoutgraph.Tree)
-
-				for _, root := range matchingRoots {
-					if err := guard.Step(); err != nil {
-						return nil, err
-					}
-					if root == nil || root.SentinelEdge == nil {
-						return nil, treePreprocessBadState("tree placement encountered an incomplete root")
-					}
-					arrowhead := root.SentinelEdge.ArrowheadTo(rootSentinel)
-					if _, has := arrowheadSentinels[arrowhead]; !has {
-						arrowheadSentinels[arrowhead] = layoutgraph.NewTree(rootSentinel)
-						placementTrees = append(placementTrees, arrowheadSentinels[arrowhead])
-					}
-					if err := addTreeChild(arrowheadSentinels[arrowhead], root, guard); err != nil {
+			for _, group := range groups {
+				placementTree := layoutgraph.NewTree(rootSentinel)
+				for _, root := range group {
+					if err := addTreeChild(placementTree, root, guard); err != nil {
 						return nil, err
 					}
 				}
-			}
-			if len(undirected) > 0 {
-				// merges undirected trees to the largest one that has no arrowhead in the sentinel edge
-				var mergeWith *layoutgraph.Tree
-				for _, tree := range placementTrees[firstPlacementTree:] {
-					if err := guard.Step(); err != nil {
-						return nil, err
-					}
-					if mergeWith != nil && len(tree.Children) <= len(mergeWith.Children) {
-						continue
-					}
-					// all children should have compatible edges, so we just need to check the first one
-					if len(tree.Children) > 0 && !tree.Children[0].SentinelEdge.HasArrowTo(rootSentinel) {
-						mergeWith = tree
-					}
-				}
-				if mergeWith == nil {
-					// if it could not fit with any of the existing trees, we need to create a new for undirected trees
-					mergeWith = layoutgraph.NewTree(rootSentinel)
-					placementTrees = append(placementTrees, mergeWith)
-				}
-				for _, root := range undirected {
-					if err := addTreeChild(mergeWith, root, guard); err != nil {
-						return nil, err
-					}
-				}
+				placementTrees = append(placementTrees, placementTree)
 			}
 		} else {
 			for _, root := range roots {
@@ -1256,6 +1215,110 @@ func buildPlacementTrees(g *layoutgraph.Graph, guard *limits.WorkGuard) ([]*layo
 		}
 	}
 	return placementTrees, guard.Check()
+}
+
+// isolatedPlacementGroups divides the roots of an isolated tree into the
+// groups that are placed together, each on one side of rootSentinel. Roots
+// share a group when their branches point the same way and their connections
+// end in the same arrowhead at rootSentinel. Undirected roots join the largest
+// group whose connections have no arrowhead there, or form a group of their own.
+func isolatedPlacementGroups(rootSentinel *layoutgraph.Node, roots []*layoutgraph.Tree, guard *limits.WorkGuard) ([][]*layoutgraph.Tree, error) {
+	byDirection, err := rootsByTreeDirection(roots, guard)
+	if err != nil {
+		return nil, err
+	}
+	undirected := byDirection[Undirected]
+	delete(byDirection, Undirected)
+	var groups [][]*layoutgraph.Tree
+	for _, direction := range sortedTreeDirections(byDirection) {
+		byArrowhead := make(map[layoutgraph.Arrowhead]int)
+		for _, root := range byDirection[direction] {
+			if err := guard.Step(); err != nil {
+				return nil, err
+			}
+			if root == nil || root.SentinelEdge == nil {
+				return nil, treePreprocessBadState("tree placement encountered an incomplete root")
+			}
+			arrowhead := root.SentinelEdge.ArrowheadTo(rootSentinel)
+			index, has := byArrowhead[arrowhead]
+			if !has {
+				index = len(groups)
+				byArrowhead[arrowhead] = index
+				groups = append(groups, nil)
+			}
+			groups[index] = append(groups[index], root)
+		}
+	}
+	if len(undirected) > 0 {
+		// merges undirected trees to the largest one that has no arrowhead in the sentinel edge
+		mergeWith := -1
+		for i, group := range groups {
+			if err := guard.Step(); err != nil {
+				return nil, err
+			}
+			if mergeWith >= 0 && len(group) <= len(groups[mergeWith]) {
+				continue
+			}
+			// all children should have compatible edges, so we just need to check the first one
+			if len(group) > 0 && !group[0].SentinelEdge.HasArrowTo(rootSentinel) {
+				mergeWith = i
+			}
+		}
+		if mergeWith < 0 {
+			// if it could not fit with any of the existing trees, we need to create a new for undirected trees
+			mergeWith = len(groups)
+			groups = append(groups, nil)
+		}
+		groups[mergeWith] = append(groups[mergeWith], undirected...)
+	}
+	return groups, nil
+}
+
+// placementSides is the number of sides of a root on which tree placement
+// puts the groups of an isolated tree.
+const placementSides = 4
+
+// StackedTreeScopes returns the scopes (nil for the root of the drawing) that
+// hold an isolated tree with more placement groups than its root has sides.
+// Tree placement gives each group a side of its own while one is free and
+// places every further group beyond a group already on that side, so the
+// further group's connections to the root detour around the nearer group.
+// Scopes are returned once each, in the order of g.Nodes.
+func StackedTreeScopes(ctx context.Context, g *layoutgraph.Graph) ([]*layoutgraph.Node, error) {
+	if len(g.Trees) == 0 {
+		return nil, nil
+	}
+	guard, err := newWorkGuard(ctx, "StackedTreeScopes")
+	if err != nil {
+		return nil, err
+	}
+	var scopes []*layoutgraph.Node
+	seen := make(map[*layoutgraph.Node]bool)
+	for _, rootSentinel := range g.Nodes {
+		if err := guard.Step(); err != nil {
+			return nil, err
+		}
+		roots := g.Trees[rootSentinel]
+		if len(roots) <= placementSides || seen[rootSentinel.Container] {
+			continue
+		}
+		isolated, err := isIsolatedTreeGuarded(g, rootSentinel, guard)
+		if err != nil {
+			return nil, err
+		}
+		if !isolated {
+			continue
+		}
+		groups, err := isolatedPlacementGroups(rootSentinel, roots, guard)
+		if err != nil {
+			return nil, err
+		}
+		if len(groups) > placementSides {
+			seen[rootSentinel.Container] = true
+			scopes = append(scopes, rootSentinel.Container)
+		}
+	}
+	return scopes, guard.Finish()
 }
 
 // dejitter performs micro-movements on nodes to remove the jittery connections that can be straightened out with slight adjustments in one direction
