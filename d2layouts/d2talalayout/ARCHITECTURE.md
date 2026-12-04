@@ -336,6 +336,27 @@ Alternate placements and route refinements have work limits. Each trial starts
 from an owned graph or records sufficient state to restore the incumbent.
 Unsupported geometry and exhausted budgets leave a complete drawing available.
 
+Packing arranges the separate parts of a diagram before routes and connection
+labels exist, so the extent it gives a part holds the part's shapes but not
+its connection labels, and it leaves 20 between parts. A label placed beside
+its connection can then reach over the next part. The last trial runs only
+when a connection or arrowhead label of one part of the root overlaps another
+part or comes within label padding of it. Parts move as units, with their
+routes and labels, and keep the arrangement packing chose. One candidate keeps
+the rows: a row is a run of parts whose shapes overlap vertically. Each part
+moves right within its row as far as the parts beside it need, and then each
+row moves down as a whole. A tall part can join parts that stand one above
+another into a row; a part never moves right to clear those, and only keeps
+its distance from them. The other candidate keeps the columns the same way,
+moving parts down within their column and then each column right. Every move
+is the least that keeps each label 20 from the parts it must clear, and each
+other item as far from them as it was, or 20 if it was farther. A candidate
+replaces the selection when the completed-layout score prefers it. Of two
+that do, the one with the smaller penalty wins, and with equal penalties the
+one that keeps more parts lined up as packing lined them up, even if larger.
+The comparisons have a work limit, past which the selection stands. Parts
+inside a container are not moved.
+
 ## Compatibility
 
 The supported Go boundary is `Options`, `DefaultOptions`, `DefaultLayout`,
