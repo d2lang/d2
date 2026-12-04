@@ -308,7 +308,11 @@ that group. When no direction is declared and the selection stacks a group
 this way, each scope holding such a tree is laid out once more in layers, as
 a declared direction down would place it. The direction is removed before the
 layered drawing is finished and scored, and the layered drawing replaces the
-selection only when the completed-layout score prefers it.
+selection only when the completed-layout score prefers it. A top level without
+a direction keeps each container where the star drawing put it, so when it
+holds nothing but containers laid out this way, their gaps are normalized
+before routing; the containers would otherwise keep the extent of the larger
+star drawing between them.
 
 Alternate placements and route refinements have work limits. Each trial starts
 from an owned graph or records sufficient state to restore the incumbent.

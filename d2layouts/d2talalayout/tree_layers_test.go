@@ -40,3 +40,30 @@ func TestStackedTreeIsDrawnInLayers(t *testing.T) {
 		})
 	}
 }
+
+// Two containers holding the stacked hub and joined by a connection have
+// their trees drawn in layers, which makes them smaller. The top level has no
+// direction, so each container kept the corner it had in the larger star
+// drawing and an empty band, over 500 high, separated them. They now stand as
+// close as in the star drawing.
+func TestStackedTreeContainersStayClose(t *testing.T) {
+	diagram := compileDefaultMode(t, "west: {\n"+stackedHub()+"}\neast: {\n"+stackedHub()+"}\nwest -> east\n")
+	box := func(id string) (x, y, w, h int) {
+		for _, s := range diagram.Shapes {
+			if s.ID == id {
+				return s.Pos.X, s.Pos.Y, s.Width, s.Height
+			}
+		}
+		t.Fatalf("no shape %q", id)
+		return
+	}
+	wx, wy, ww, wh := box("west")
+	ex, ey, ew, eh := box("east")
+	gap := max(ey-(wy+wh), wy-(ey+eh), ex-(wx+ww), wx-(ex+ew))
+	if gap > 200 {
+		t.Errorf("the containers stand %d apart, want at most 200", gap)
+	}
+	if crossings := fanRouteCrossings(diagram.Connections); crossings != 0 {
+		t.Errorf("the drawing has %d crossings, want none", crossings)
+	}
+}

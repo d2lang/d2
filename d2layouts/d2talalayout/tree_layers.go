@@ -42,15 +42,28 @@ func considerStackedTreeLayers(ctx context.Context, source *d2graph.Graph, input
 		}
 		// The candidate is a clone, so the incumbent carries the directions
 		// only while the candidate is built.
+		layered := make(map[*layoutgraph.Node]bool, len(scopes))
 		for _, scope := range scopes {
 			g.Directions[scope] = geo.Bottom
+			layered[scope] = true
+		}
+		// A top level without a direction keeps each container where the star
+		// drawing put it. When it holds nothing but containers laid out here,
+		// closing the gaps moves only those containers.
+		normalizeRootGaps := !layered[nil] && len(g.Containers[nil]) > 0
+		for _, child := range g.Containers[nil] {
+			if !layered[child] {
+				normalizeRootGaps = false
+				break
+			}
 		}
 		candidate, err := func() (*layoutgraph.Graph, error) {
 			defer clear(g.Directions)
 			return engine.DirectedScopeCandidate(ctx, g, input.graph, declOrder, authoredNears, engine.DirectedCandidateOptions{
-				Compact:        true,
-				AlignEndpoints: hasContainers && len(g.Edges) <= 80,
-				FixedSize:      fixedSize,
+				Compact:           true,
+				AlignEndpoints:    hasContainers && len(g.Edges) <= 80,
+				FixedSize:         fixedSize,
+				NormalizeRootGaps: normalizeRootGaps,
 			})
 		}()
 		if err != nil || candidate == g {
