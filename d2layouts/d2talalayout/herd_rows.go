@@ -11,8 +11,10 @@ import (
 // sibling container) offered the free places at the ends of the row its
 // fellow members form, and keeps that drawing when the completed-layout score
 // prefers it. Placement looks for such a member's place around the middle of
-// the row, so one of several equal members can be left a row behind. The
-// trial runs only when the selected placement left a member there.
+// the row, so one of several equal members can be left a row behind. After
+// each alignment pass the trial also closes the gaps alignment leaves in
+// lined-up rows (placement.CloseHerdRowHoles). The trial runs only when the
+// selected placement left a member there.
 //
 // When the lined-up drawing wins, the returned context carries the option
 // into every later placement, as the tight-gap trial does.

@@ -370,7 +370,10 @@ func (p *pipeline) alignAxes(ctx context.Context) error {
 		return nil
 	}
 	p.alignAxesNeeded = false
-	return placement.Align(ctx, p.graph)
+	if err := placement.Align(ctx, p.graph); err != nil {
+		return err
+	}
+	return placement.CloseHerdRowHoles(ctx, p.graph)
 }
 
 func (p *pipeline) normalizeStage(ctx context.Context) error {
