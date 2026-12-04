@@ -42,7 +42,7 @@ func refinementShapeStyle(g *d2graph.Graph, o *d2graph.Object) d2graph.Style {
 			if o.Shape.Value == "" || o.Shape.Value == d2target.ShapeRectangle {
 				radius = 10
 			}
-		} else if o.Shape.Value == "" || o.Shape.Value == d2target.ShapeRectangle || o.Shape.Value == d2target.ShapeSQLTable || o.Shape.Value == d2target.ShapeClass {
+		} else if o.Shape.Value == "" || o.Shape.Value == d2target.ShapeRectangle {
 			radius = 6
 		}
 	}

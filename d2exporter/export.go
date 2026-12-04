@@ -420,7 +420,7 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 				shape.StrokeOpacity = 0.30
 			}
 		} else {
-			if shape.Type == "" || shape.Type == d2target.ShapeRectangle || shape.Type == d2target.ShapeSQLTable || shape.Type == d2target.ShapeClass {
+			if shape.Type == "" || shape.Type == d2target.ShapeRectangle {
 				shape.BorderRadius = 6
 			}
 		}
