@@ -10,6 +10,7 @@ import (
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/animation"
 	d2log "github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -411,6 +412,62 @@ func TestEndpointLabelTransferFollowsBends(t *testing.T) {
 			if math.Hypot(rest.X-moving.X, rest.Y-moving.Y) > 1e-8 {
 				t.Fatalf("label moved away from resting endpoint: %v, %v", rest, moving)
 			}
+			// Even a caption covering the dock should only shift in-flight samples.
+			c.Label, c.LabelWidth, c.LabelHeight = "caption", 70, 20
+			c.MotionLabel = &d2target.MotionLabel{Point: d2target.Point{X: int(rest.X), Y: int(rest.Y)}}
+			moving = travelingEndpointLabel(c, path, label, progress, docks, bottom, nil).MotionTopLeft
+			if !moving.Equals(rest) {
+				t.Fatalf("caption shifted the dock at t=%.0f: got %v, want %v", progress, moving, rest)
+			}
+			c.Label, c.MotionLabel = "", nil
 		}
+	}
+}
+
+func TestEndpointLabelTransferRoundsFanoutCorners(t *testing.T) {
+	source, err := os.ReadFile("../docs/examples/endpoint-label-transfers/regional-fanout.d2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	board, _ := compileContinuity(t, string(source), d2talalayout.ContinueBoard)
+	step := board.Steps[0]
+	if len(step.TweenFrames) < 2 {
+		t.Fatal("missing publish transition")
+	}
+	bends := 0
+	for i, edge := range board.Connections {
+		if len(edge.Route) == 2 {
+			continue
+		}
+		bends++
+		start := edge.GetArrowheadLabelPosition(false)
+		end := step.Connections[i].GetArrowheadLabelPosition(true)
+		xDirection, yDirection := math.Copysign(1, end.X-start.X), math.Copysign(1, end.Y-start.Y)
+		prev := start
+		distances := []float64{0}
+		for j := 1; j <= len(step.TweenFrames); j++ {
+			p := end
+			if j < len(step.TweenFrames) {
+				p = step.TweenFrames[j].Connections[i].GetArrowheadLabelPosition(true)
+			}
+			dx, dy := p.X-prev.X, p.Y-prev.Y
+			if dx*xDirection < -1e-8 || dy*yDirection < -1e-8 {
+				t.Fatalf("%s sample %d reversed around the bend: %v to %v", edge.ID, j, prev, p)
+			}
+			distances = append(distances, distances[j-1]+math.Hypot(dx, dy))
+			prev = p
+		}
+		// Progress along both the inner and outer bend should follow the board's easing.
+		// Frame-to-frame chords undercount the distance traveled around a curved corner.
+		length := distances[len(distances)-1]
+		for j, d := range distances {
+			want := length * animation.EaseInOut(float64(j)/float64(len(step.TweenFrames)))
+			if math.Abs(d-want) > .5 {
+				t.Fatalf("%s sample %d traveled %.2f along the label path, want %.2f", edge.ID, j, d, want)
+			}
+		}
+	}
+	if bends != 2 {
+		t.Fatalf("expected an inner and an outer turn, saw %d bent routes", bends)
 	}
 }

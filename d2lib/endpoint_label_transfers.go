@@ -176,12 +176,20 @@ func travelingEndpointLabel(edge d2target.Connection, path d2target.IconMotionPa
 		return geo.Point{X: p.X + w, Y: p.Y + h}
 	}
 	src, dst := dock(false, docks.sourceBottom), dock(true, docks.targetBottom)
+	// On orthogonal wires the label follows its own rounded path. An inside
+	// offset larger than the wire's bend radius would otherwise fold back.
+	track := orthogonalLabelTrack(&edge, src, dst, w, h, travelBottom, inner)
+	onTrack := track.Length() > 0
+	if onTrack {
+		path = track
+	}
 	length := path.Length()
-	first, last := path.Points[0], path.Points[len(path.Points)-1]
-	// Advance along the wire between the two inset label anchors. A very short
-	// wire can put both at its midpoint; their resting offsets still interpolate.
-	start := min(length/2, math.Hypot(src.X-first.X, src.Y-first.Y))
-	end := length - min(length/2, math.Hypot(dst.X-last.X, dst.Y-last.Y))
+	start, end := 0., length
+	if !onTrack {
+		first, last := path.Points[0], path.Points[len(path.Points)-1]
+		start = min(length/2, math.Hypot(src.X-first.X, src.Y-first.Y))
+		end -= min(length/2, math.Hypot(dst.X-last.X, dst.Y-last.Y))
+	}
 	d := (1-t)*start + t*end
 	center := path.PointAt(d)
 	// A short secant rotates smoothly through sharp elbows. On a route that
@@ -196,13 +204,27 @@ func travelingEndpointLabel(edge d2target.Connection, path d2target.IconMotionPa
 	if travelBottom {
 		nx, ny = -nx, -ny
 	}
-	offset := endpointLabelClearance(&edge, center, nx, ny, w, h)
+	// The track already includes the ordinary clearance from the wire.
+	// Measure any caption detour from the corresponding point on the wire,
+	// so the same box-clearance calculation works for both kinds of path.
+	wire := center
+	builtIn := 0.
+	if onTrack {
+		builtIn = edge.ArrowheadLabelGap() + w*math.Abs(nx) + h*math.Abs(ny)
+		if inner != nil {
+			builtIn += float64(inner.LabelWidth)*math.Abs(nx) + float64(inner.LabelHeight)*math.Abs(ny) + label.PADDING
+		}
+		wire.X -= nx * builtIn
+		wire.Y -= ny * builtIn
+	}
+	offset := endpointLabelClearance(&edge, wire, nx, ny, w, h)
 	if inner != nil {
 		iw, ih := float64(inner.LabelWidth)/2, float64(inner.LabelHeight)/2
-		innerOffset := endpointLabelClearance(&edge, center, nx, ny, iw, ih)
+		innerOffset := endpointLabelClearance(&edge, wire, nx, ny, iw, ih)
 		separation := (iw+w)*math.Abs(nx) + (ih+h)*math.Abs(ny) + label.PADDING
 		offset = max(offset, innerOffset+separation)
 	}
+	offset -= builtIn
 	// Blend the lateral displacement near the two docks. This also lets
 	// opposite-side traffic depart and arrive in the ordinary resting position.
 	lead, tail := path.PointAt(start), path.PointAt(end)
@@ -214,6 +236,64 @@ func travelingEndpointLabel(edge d2target.Connection, path d2target.IconMotionPa
 	copy.MotionTopLeft = geo.NewPoint(center.X-w+lane*nx*offset+departure*(src.X-lead.X)+arrival*(dst.X-tail.X),
 		center.Y-h+lane*ny*offset+departure*(src.Y-lead.Y)+arrival*(dst.Y-tail.Y))
 	return &copy
+}
+
+// orthogonalLabelTrack constructs the route of the upright label center. On
+// a horizontal leg its y is fixed, on a vertical leg its x is fixed. At their
+// join those same coordinates locate the corner of the shifted route.
+func orthogonalLabelTrack(edge *d2target.Connection, src, dst geo.Point, w, h float64, bottom bool, inner *d2target.Text) d2target.IconMotionPath {
+	if edge.IsCurve || len(edge.Route) < 3 {
+		return d2target.IconMotionPath{}
+	}
+	gap := edge.ArrowheadLabelGap()
+	xOffset, yOffset := gap+w, gap+h
+	if inner != nil {
+		xOffset += float64(inner.LabelWidth) + label.PADDING
+		yOffset += float64(inner.LabelHeight) + label.PADDING
+	}
+	if !bottom {
+		xOffset, yOffset = -xOffset, -yOffset
+	}
+	points := make([]geo.Point, len(edge.Route))
+	points[0], points[len(points)-1] = src, dst
+	var horizontal, vertical bool
+	for i := 1; i < len(points); i++ {
+		a, b := edge.Route[i-1], edge.Route[i]
+		if i < len(points)-1 {
+			points[i] = *b
+		}
+		switch {
+		case a.Y == b.Y && a.X != b.X:
+			horizontal = true
+			y := a.Y + yOffset*math.Copysign(1, b.X-a.X)
+			points[i-1].Y, points[i].Y = y, y
+		case a.X == b.X && a.Y != b.Y:
+			vertical = true
+			x := a.X - xOffset*math.Copysign(1, b.Y-a.Y)
+			points[i-1].X, points[i].X = x, x
+		default:
+			return d2target.IconMotionPath{}
+		}
+	}
+	if !horizontal || !vertical {
+		return d2target.IconMotionPath{}
+	}
+	// If the letters cannot fit between consecutive bends, retain the wire
+	// sampler instead of introducing a reversed or collapsed leg.
+	for i := 1; i < len(points); i++ {
+		a, b := edge.Route[i-1], edge.Route[i]
+		p, q := points[i-1], points[i]
+		if (b.X-a.X)*(q.X-p.X)+(b.Y-a.Y)*(q.Y-p.Y) <= 0 ||
+			(a.X == b.X && p.X != q.X) || (a.Y == b.Y && p.Y != q.Y) {
+			return d2target.IconMotionPath{}
+		}
+	}
+	route := make([]*geo.Point, len(points))
+	for i := range points {
+		route[i] = &points[i]
+	}
+	track := d2target.Connection{Route: route, BorderRadius: edge.BorderRadius, MotionCorners: true, SrcArrow: d2target.NoArrowhead, DstArrow: d2target.NoArrowhead}
+	return track.EndpointMotionPath(0, 0)
 }
 
 // As the message approaches the stationary caption, widen its lane far enough
