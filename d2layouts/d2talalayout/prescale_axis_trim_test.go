@@ -1,10 +1,17 @@
 package d2talalayout_test
 
 import (
+	"context"
 	"math"
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
+	"github.com/d2lang/d2/d2lib"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/textmeasure"
 )
 
 func TestAxisAwarePrescaleTrimsUnloadedAxis(t *testing.T) {
@@ -148,4 +155,177 @@ box: {
 			t.Fatalf("expected enclosing container to refit tightly after trimming children, got box=%dx%d", box.Width, box.Height)
 		}
 	})
+}
+
+// The layout enlarges shapes to make room for their connections, then trims
+// the axes that did not need it and closes the gaps. That must not move a
+// container away from its children, nor leave a self-loop routed for the old
+// sizes through a neighbor. The comparison with the untrimmed layout counts
+// obstructions only between rectangles. The generated sources are kept as
+// reduced, empty containers included, because their names seed the layout.
+func TestPrescaleTrimKeepsChildrenInsideAndLoopsClear(t *testing.T) {
+	for _, tc := range []struct{ name, source string }{
+		{"children", `direction: right
+ribi: {
+  zure: {shape: diamond}
+  nedu: {shape: person}
+}
+sudi: {shape: cylinder}
+pofer -> saves
+saves -> pofer
+ribi.zure -> sudi: gozu
+ribi.zure -> ribi.kuful
+pofer -> ribi.pisir
+`},
+		{"loop", `fore: {
+  lika: {
+  }
+  kades: {
+    livor: {shape: diamond}
+  }
+}
+vani: {
+  puko: {
+  }
+  tenor: {
+  }
+}
+vani.puko.pofan -> vani.puko.niba
+vani.puko.pofan -> vani.puko.niba
+fore.kades.pubo -> fore.kades.pubo
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			diagram := compileWithDefaults(t, tc.source)
+			assertInsideContainers(t, diagram)
+			assertLoopsClear(t, diagram)
+		})
+	}
+}
+
+// When a trimmed shape sits in a container, as zibi does in betur, closing the
+// gaps of the trimmed layout fits every container to its contents again. The
+// nested placement fits a container around the boxes of its shapes, so the
+// label under the person at the bottom of zodu gets less than the usual room.
+// Fitting zodu again makes it taller, over the hexagon under it, and quality
+// inspection counts overlaps only between rectangles. The generated source is
+// kept as reduced, because its names seed the layout.
+func TestPrescaleTrimKeepsContainersClearOfNeighbors(t *testing.T) {
+	diagram := compileWithDefaults(t, `direction: right
+kuve: {
+  betur: {
+    riri
+    rakin: Pisin Bemil
+  }
+  rebes: Desi {shape: hexagon}
+  zodu: {
+    ranu
+    faril
+    vorer: {shape: person}
+  }
+}
+koru -> kuve.betur.riri
+kuve.fodas -> bone: gagos putar
+kuve -> bone: sadu mofa
+kuve.betur.nome -> kuve.zoti
+kuve.betur.nome -> kuve.zodu.ranu
+kuve.betur.zibi -> kuve.loza
+kuve.betur.nome -> kuve.rebes
+kuve.betur.riri -> kuve.betur.nome
+kuve.betur.zibi <-> kuve.betur.rakin: mili modo
+kuve.betur.rakin -> kuve.betur.zibi
+kuve.zodu.faril -> kuve.zodu.ranu
+kuve.zodu.ranu -> kuve.zodu.vorer
+kuve.zodu.faril <-> kuve.zodu.vorer
+`)
+	assertNoOverlaps(t, diagram)
+}
+
+// compileWithDefaults lays source out with TALA's default options, every seed
+// included, as the CLI does.
+func compileWithDefaults(t *testing.T, source string) *d2target.Diagram {
+	t.Helper()
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout := func(ctx context.Context, g *d2graph.Graph) error {
+		opts := d2talalayout.DefaultOptions()
+		return d2talalayout.Layout(ctx, g, &opts)
+	}
+	diagram, _, err := d2lib.Compile(t.Context(), source, &d2lib.CompileOptions{
+		Ruler:          ruler,
+		Layout:         new("tala"),
+		LayoutResolver: func(string) (d2graph.LayoutGraph, error) { return layout, nil },
+		RouterResolver: func(string) (d2graph.RouteEdges, error) { return d2talalayout.RouteEdges, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return diagram
+}
+
+// assertInsideContainers fails for each shape that is not drawn wholly inside
+// its container.
+func assertInsideContainers(t *testing.T, diagram *d2target.Diagram) {
+	t.Helper()
+	shapes := make(map[string]d2target.Shape, len(diagram.Shapes))
+	for _, s := range diagram.Shapes {
+		shapes[s.ID] = s
+	}
+	for _, s := range diagram.Shapes {
+		i := strings.LastIndex(s.ID, ".")
+		if i < 0 {
+			continue
+		}
+		c := shapes[s.ID[:i]]
+		if s.Pos.X < c.Pos.X-1 || s.Pos.Y < c.Pos.Y-1 ||
+			s.Pos.X+s.Width > c.Pos.X+c.Width+1 || s.Pos.Y+s.Height > c.Pos.Y+c.Height+1 {
+			t.Errorf("%s at %v, %dx%d, crosses the border of %s at %v, %dx%d", s.ID, s.Pos, s.Width, s.Height, c.ID, c.Pos, c.Width, c.Height)
+		}
+	}
+}
+
+// assertNoOverlaps fails for each pair of shapes, neither inside the other,
+// whose boxes overlap.
+func assertNoOverlaps(t *testing.T, diagram *d2target.Diagram) {
+	t.Helper()
+	for i, a := range diagram.Shapes {
+		for _, b := range diagram.Shapes[i+1:] {
+			if strings.HasPrefix(a.ID, b.ID+".") || strings.HasPrefix(b.ID, a.ID+".") {
+				continue
+			}
+			if a.Pos.X+a.Width > b.Pos.X+1 && b.Pos.X+b.Width > a.Pos.X+1 &&
+				a.Pos.Y+a.Height > b.Pos.Y+1 && b.Pos.Y+b.Height > a.Pos.Y+1 {
+				t.Errorf("%s at %v, %dx%d, overlaps %s at %v, %dx%d", a.ID, a.Pos, a.Width, a.Height, b.ID, b.Pos, b.Width, b.Height)
+			}
+		}
+	}
+}
+
+// assertLoopsClear fails for each self-loop that enters the box of a shape
+// other than its own shape and that shape's containers.
+func assertLoopsClear(t *testing.T, diagram *d2target.Diagram) {
+	t.Helper()
+	for _, e := range diagram.Connections {
+		if e.Src != e.Dst {
+			continue
+		}
+		for _, s := range diagram.Shapes {
+			if s.ID == e.Src || strings.HasPrefix(e.Src, s.ID+".") {
+				continue
+			}
+			// The box inset by 2, so that a loop along the border passes.
+			x0, y0 := float64(s.Pos.X)+2, float64(s.Pos.Y)+2
+			x1, y1 := float64(s.Pos.X+s.Width)-2, float64(s.Pos.Y+s.Height)-2
+			for i := 1; i < len(e.Route); i++ {
+				a, b := e.Route[i-1], e.Route[i]
+				// Exact for the vertical and horizontal segments of a loop.
+				if min(a.X, b.X) < x1 && max(a.X, b.X) > x0 && min(a.Y, b.Y) < y1 && max(a.Y, b.Y) > y0 {
+					t.Errorf("the self-loop of %s enters %s from (%v, %v) to (%v, %v)", e.Src, s.ID, a.X, a.Y, b.X, b.Y)
+					break
+				}
+			}
+		}
+	}
 }

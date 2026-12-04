@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -105,12 +106,6 @@ func drawConnectionLabel(rd RouteDrawer, labelPos *RouteLabelPosition, label, la
 		}
 	} else if sx != 0 {
 		// Horizontal segment - draw label above or below
-		yFactor := 0
-		if strings.Contains(labelPosition, "TOP") {
-			yFactor = -1
-		} else if strings.Contains(labelPosition, "BOTTOM") {
-			yFactor = 1
-		}
 
 		// Adjust X position based on LEFT/RIGHT preference
 		xPos := labelPos.X
@@ -126,7 +121,7 @@ func drawConnectionLabel(rd RouteDrawer, labelPos *RouteLabelPosition, label, la
 			xPos = int(routes[labelPos.I+((geo.Sign(sx)+1)/2)].X) - maxLineLen/2
 		}
 
-		labelY := y + yFactor
+		labelY := y + horizontalCaptionOffset(labelPosition, len(lines))
 		for _, arrow := range arrowheads {
 			row := arrow.Y - labelY
 			if row >= 0 && row < len(lines) && arrow.X >= xPos && arrow.X-xPos < utf8.RuneCountInString(lines[row]) {
@@ -146,70 +141,46 @@ func drawConnectionLabel(rd RouteDrawer, labelPos *RouteLabelPosition, label, la
 	}
 }
 
-func drawDestinationLabel(rd RouteDrawer, label string, cx, cy, sx, sy float64) {
-	canvas := rd.GetCanvas()
-	lines := strings.Split(label, "\n")
-	ly := 0
-	lx := 0
-
-	maxLineLen := 0
-	for _, line := range lines {
-		if utf8.RuneCountInString(line) > maxLineLen {
-			maxLineLen = utf8.RuneCountInString(line)
-		}
-	}
-
-	if math.Abs(sx) > 0 {
-		ly = int(cy - 1)
-		if sx > 0 {
-			lx = int(cx) - 1 - maxLineLen
-		} else {
-			lx = int(cx)
-		}
-	} else if math.Abs(sy) > 0 {
-		ly = int(cy - 1)
-		lx = int(cx + 1)
-	}
-
-	for lineIdx, line := range lines {
-		col := 0
-		for _, ch := range line {
-			canvas.Set(lx+col+LabelOffsetX, ly+lineIdx, string(ch))
-			col++
-		}
+func horizontalCaptionOffset(position string, height int) int {
+	switch {
+	case strings.Contains(position, "TOP"):
+		return -height
+	case strings.Contains(position, "BOTTOM"):
+		return 1
+	default:
+		return 0
 	}
 }
 
-func drawSourceLabel(rd RouteDrawer, label string, ax, cy, cx, sx, sy float64) {
-	canvas := rd.GetCanvas()
-	lines := strings.Split(label, "\n")
-	ly := 0
-	lx := 0
-
-	maxLineLen := 0
-	for _, line := range lines {
-		if utf8.RuneCountInString(line) > maxLineLen {
-			maxLineLen = utf8.RuneCountInString(line)
-		}
-	}
-
-	if math.Abs(sx) > 0 {
-		ly = int(cy - 1)
-		if sx > 0 {
-			lx = int(ax)
+func drawEndpointLabel(rd RouteDrawer, conn *d2target.Connection, text string, dst bool, x, y int, sx float64) {
+	lines := strings.Split(text, "\n")
+	if sx != 0 {
+		// Horizontal endpoint labels use the lower row unless the grid
+		// actually draws the connection caption there.
+		captionHeight := 1 + strings.Count(conn.Label, "\n")
+		lastCaptionRow := horizontalCaptionOffset(conn.LabelPosition, captionHeight) + captionHeight - 1
+		if conn.HasLabel() && lastCaptionRow > 0 {
+			y -= len(lines)
 		} else {
-			lx = int(ax) - 1 - maxLineLen
+			y++
 		}
-	} else if math.Abs(sy) > 0 {
-		ly = int(cy - 1)
-		lx = int(cx + 1)
+		if dst == (sx > 0) {
+			width := 0
+			for _, line := range lines {
+				width = max(width, utf8.RuneCountInString(line))
+			}
+			x -= width + 1
+		}
+	} else {
+		x++
+		y--
 	}
-
-	for lineIdx, line := range lines {
-		col := 0
-		for _, ch := range line {
-			canvas.Set(lx+col, ly+lineIdx, string(ch))
-			col++
+	if dst {
+		x += LabelOffsetX
+	}
+	for i, line := range lines {
+		for j, ch := range []rune(line) {
+			rd.GetCanvas().Set(x+j, y+i, string(ch))
 		}
 	}
 }

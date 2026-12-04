@@ -150,7 +150,7 @@ func compoundEnclosedRoute(edge *layoutgraph.Edge, guard *limits.WorkGuard) (boo
 		if err := guard.Add(int64(len(edge.Points))); err != nil {
 			return false, err
 		}
-		point := edge.ArrowheadLabelTopLeft(edge.Points, i == 1, arrowLabel)
+		point := edge.ArrowheadLabelTopLeft(edge.Points, i == 1)
 		if !inside(point, arrowLabel.Width, arrowLabel.Height) {
 			return false, nil
 		}

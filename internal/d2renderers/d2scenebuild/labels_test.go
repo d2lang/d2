@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"math"
 	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
+	"github.com/d2lang/d2/lib/geo"
 )
 
 func TestBuildConnectionLabelsAndDiagramWideMask(t *testing.T) {
@@ -176,6 +178,9 @@ func TestBuildRejectsInvalidConnectionLabelContracts(t *testing.T) {
 			c.FontSize = 16
 			c.SrcLabel = &d2target.Text{Label: "src", LabelHeight: 10}
 		}, want: "srcLabelDimensions"},
+		{name: "traveling label position", edit: func(c *d2target.Connection) {
+			c.SrcLabel = &d2target.Text{Label: "request", LabelWidth: 60, LabelHeight: 20, MotionTopLeft: geo.NewPoint(math.NaN(), 5)}
+		}, want: "srcLabel"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

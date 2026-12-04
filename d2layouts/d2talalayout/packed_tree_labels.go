@@ -48,7 +48,7 @@ func packedTreeCaptionBoxes(g *layoutgraph.Graph) (endpoints, other []geo.Box, o
 		}
 		for target, l := range []*layoutgraph.Label{e.SourceArrowheadLabel, e.TargetArrowheadLabel} {
 			if l != nil && l.Width >= 1 && l.Height >= 1 {
-				tl := e.ArrowheadLabelTopLeft(route, target == 1, l)
+				tl := e.ArrowheadLabelTopLeft(route, target == 1)
 				endpoints = append(endpoints, *geo.NewBox(tl, math.Trunc(l.Width), math.Trunc(l.Height)))
 			}
 		}

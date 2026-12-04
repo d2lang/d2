@@ -885,7 +885,7 @@ const (
 //   - the move would separate nodes that are lined up (see splitsRow);
 //   - the graph holds something the minimum-gap rule does not model (see
 //     keepsFixedGap);
-//   - a direction is declared and the gap is not wider than the fixed target:
+//   - a direction is written and the gap is not wider than the fixed target:
 //     the ranks of a layered candidate are spaced on purpose, and the directed
 //     pass weighs that candidate against the default drawing as it is.
 //
@@ -1028,6 +1028,13 @@ func overhangsSideways(n *layoutgraph.Node, p label.Position, width, height floa
 	return tl.X < 0 || tl.X+width > n.Width
 }
 
+// declaresDirection reports whether a direction is written anywhere in the
+// source, on a shape with nothing inside too. It ignores shape: hierarchy on
+// purpose, unlike the nested-hierarchy check of the same name: the fixed
+// target keeps the spacing that the directed pass weighs, and that pass runs
+// only when a direction is written. It lays out only a diagram or container
+// that carries one, though, so a direction on a shape with nothing inside
+// gives it nothing to weigh, yet counts here as well.
 func declaresDirection(g *layoutgraph.Graph) bool {
 	for _, direction := range g.Directions {
 		if direction != geo.NONE {

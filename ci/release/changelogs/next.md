@@ -1,5 +1,6 @@
 #### Features 🚀
 
+- **Traveling endpoint labels.** Move the same text from one arrowhead label to the other in a step or scenario. On straight horizontal connections, endpoint labels now default to the bottom, including in static diagrams. A nearby connection caption can put them on the other side. During a transfer, the text follows the wire from its resting position to the receiving end.
 - **Fill pattern colors.** Set `style.fill-pattern.color` (or `style.fill-pattern: dots { color: white }`) to customize the color of `dots` and `lines` fill patterns. [#2639](https://github.com/d2lang/d2/issues/2639)
 - **HTTP server.** Run `d2 serve` to start an HTTP daemon responding to `/render/*` requests (such as `/render/svg`, `/render/png`, `/render/txt`, `/render/gif`, `/render/pdf`, and `/render/pptx`) without external dependencies. [#1907](https://github.com/d2lang/d2/issues/1907)
 - **Official D2 Agent Skill.** Added `skills/d2/` (`npx skills add d2lang/d2`) with on-demand pattern and animation references covering the validate-render-inspect workflow, layout engine selection, dark-mode safe styling, and motion linting.
@@ -11,6 +12,11 @@
 
 #### Bugfixes ⛑️
 
+- Animated MP4 exports use a steady frame rate when the motion and holds fit the encoder's work limits. This prevents Chromium from skipping moving frames after an opening hold. Static slideshows and long, sparse videos retain their compact encoding.
+- Fixed TALA ignoring `shape: hierarchy` next to a note or another shape without connections to its siblings, or around a fan of similar shapes, and drawing separate groups of connected shapes on top of each other.
+- Fixed TALA ignoring `shape: hierarchy` around containers when any shape had an icon or was an image. The layered layout now keeps room for icons between shapes, between ranks and inside containers.
+- Fixed TALA lining shapes up with the middle of a layered container, such as one under `shape: hierarchy`, instead of with the shapes they connect to inside it, which drew those connections off center or bent.
+- Fixed TALA sometimes drawing a self-loop through a neighboring shape, a shape across the border of its container, or a container over a neighboring shape, after shrinking shapes that it had enlarged for their connections.
 - Fixed stroke and label colors that could come from the earlier of two unfiltered connection globs when the connection was declared after both. [#2485](https://github.com/d2lang/d2/issues/2485)
 
 #### Breaking Changes

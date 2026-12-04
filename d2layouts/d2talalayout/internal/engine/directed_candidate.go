@@ -17,6 +17,12 @@ type DirectedCandidateOptions struct {
 	LatestRanks    bool
 	AlignEndpoints bool
 	FixedSize      map[layoutgraph.EntityID]bool
+	// NormalizeRootGaps normalizes gaps once the scopes are layered, when the
+	// top level has no direction. Such a scope keeps its children at their
+	// corners, so a container that layering made smaller leaves the rest of
+	// its old extent empty. Gap normalization skips shapes in trees and
+	// layers, so set this only when the top level holds nothing else.
+	NormalizeRootGaps bool
 }
 
 // DirectedScopeCandidate builds a scoped layered layout proposal for diagrams
@@ -71,6 +77,12 @@ func DirectedScopeCandidate(
 	}
 
 	clearStaleDirectedGroupings(candidate)
+
+	if opts.NormalizeRootGaps && candidate.Direction(nil) == geo.NONE {
+		if err := normalizeRootGaps(ctx, candidate); err != nil {
+			return nil, err
+		}
+	}
 
 	if err := reroutePlacedDirected(ctx, candidate); err != nil {
 		return nil, err
@@ -223,6 +235,19 @@ func collectTreeNodes(root *layoutgraph.Tree) []*layoutgraph.Node {
 		}
 	}
 	return out
+}
+
+// normalizeRootGaps prepares a placed candidate as the prescale trim does
+// before it normalizes gaps, then normalizes them. It clears the routes, which
+// the caller computes again.
+func normalizeRootGaps(ctx context.Context, g *layoutgraph.Graph) error {
+	newPipeline(g, 0, false).resetFullLayoutRouteState()
+	g.ComputeCellSize()
+	g.ComputeNodeSpacing()
+	g.ResetTurnCost()
+	g.ResetPlacementCosts()
+	_, err := placement.NormalizeGaps(ctx, g)
+	return err
 }
 
 func reroutePlacedDirected(ctx context.Context, g *layoutgraph.Graph) error {

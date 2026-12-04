@@ -7,9 +7,11 @@ import (
 	"reflect"
 	"runtime"
 	"strconv"
+	"sync/atomic"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
 )
 
@@ -156,7 +158,9 @@ func runLocalSeed(
 	}()
 
 	orientation := placement.OrientationTrial{}
-	laidOut, err := runSeed(placement.WithOrientationTrial(ctx, &orientation), input, seed)
+	var herds placement.HerdRowsProbe
+	trialCtx := placement.WithHerdRowsProbe(placement.WithOrientationTrial(ctx, &orientation), &herds)
+	laidOut, err := runSeed(trialCtx, input, seed)
 	if err != nil {
 		attempt.err = err
 		return attempt
@@ -164,6 +168,7 @@ func runLocalSeed(
 	attempt.result, attempt.err = evaluateSeedResult(ctx, input, laidOut)
 	attempt.result.horizontalSource = orientation.SourceEligible
 	attempt.result.directionEligible = orientation.DirectionEligible
+	attempt.result.staggeredHerd = herds.Staggered
 	return attempt
 }
 
@@ -256,11 +261,28 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		workCtx, cancelWork = context.WithCancel(ctx)
 	}
 	defer cancelWork()
+	var twoWayFlows atomic.Bool
+	workCtx = hierarchy.WithTwoWayFlows(workCtx, &twoWayFlows)
 	best, err := runLocalSeeds(workCtx, input, seeds, concurrency)
 	if err != nil {
 		return err
 	}
-	workCtx, best, err = considerTightGaps(workCtx, input, best)
+	if err = finishLayout(workCtx, graph, input, &best); err != nil {
+		return err
+	}
+	if twoWayFlows.Load() {
+		best = considerTwoWayFlows(workCtx, graph, input, seeds, concurrency, best)
+	}
+	return applySeedResult(workCtx, graph, best)
+}
+
+// finishLayout runs every pass that follows the seeds on the selected result.
+func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput, selected *seedResult) error {
+	workCtx, best, err := considerTightGaps(workCtx, input, *selected)
+	if err != nil {
+		return err
+	}
+	workCtx, best, err = considerHerdRows(workCtx, input, best)
 	if err != nil {
 		return err
 	}
@@ -387,6 +409,10 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if err != nil {
 		return err
 	}
+	best, err = considerStackedTreeLayers(workCtx, graph, input, best, refineRoutes)
+	if err != nil {
+		return err
+	}
 	directedWon := best.graph != preDirected
 	if directedWon {
 		structuralRefined = true
@@ -400,7 +426,12 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if err != nil {
 		return err
 	}
-	return applySeedResult(workCtx, graph, best)
+	best, err = considerPartLabelClearance(workCtx, input, best)
+	if err != nil {
+		return err
+	}
+	*selected = best
+	return nil
 }
 
 // Optional strategies may reject a geometry or exhaust their own search. They

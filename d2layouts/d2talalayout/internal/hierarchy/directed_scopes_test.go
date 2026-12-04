@@ -923,3 +923,145 @@ func TestPlaceDirectedScopesRootAnchorsAtOrigin(t *testing.T) {
 		t.Fatalf("root directed scope leaked incumbent offset: origin=%v shifted=%v (want both (0,0))", tl0, tlS)
 	}
 }
+
+// The nested placement's options to the PAVA alignment: a held link keeps both
+// its blocks where they are in every pass that aligns them by a link, and with
+// keep a block whose links in a pass ask for different positions, or for one
+// within half a pixel, stays where it is. A block that stays is not pushed by
+// its neighbors. A block that a pass aligns by no link gives way, held or not.
+// Without options, as in the directed pass, the blocks move.
+func TestAlignCompoundBlocksPAVAOptions(t *testing.T) {
+	type spec struct {
+		x, width float64
+		level    int
+	}
+	type link struct {
+		from, to       int
+		fromOff, toOff float64
+		held           bool
+	}
+	for _, tc := range []struct {
+		name   string
+		blocks []spec
+		links  []link
+		// nested gives the options of the nested placement.
+		nested bool
+		want   []float64
+	}{
+		{
+			// A frame with two ports: B's link is held, C's is not.
+			name:   "held",
+			blocks: []spec{{0, 400, 0}, {0, 60, 1}, {250, 60, 1}},
+			links:  []link{{0, 1, 100, 30, true}, {0, 2, 330, 30, false}},
+			nested: true,
+			want:   []float64{0, 0, 300},
+		},
+		{
+			name:   "not held",
+			blocks: []spec{{0, 400, 0}, {0, 60, 1}, {250, 60, 1}},
+			links:  []link{{0, 1, 100, 30, false}, {0, 2, 330, 30, false}},
+			nested: true,
+			want:   []float64{0, 70, 300},
+		},
+		{
+			name:   "held without options",
+			blocks: []spec{{0, 400, 0}, {0, 60, 1}, {250, 60, 1}},
+			links:  []link{{0, 1, 100, 30, true}, {0, 2, 330, 30, false}},
+			want:   []float64{0, 70, 300},
+		},
+		{
+			// P and Q, joined only by a held link: neither moves.
+			name:   "held alone",
+			blocks: []spec{{0, 60, 0}, {100, 60, 1}},
+			links:  []link{{0, 1, 30, 30, true}},
+			nested: true,
+			want:   []float64{0, 100},
+		},
+		{
+			// D under two parents, P and Q.
+			name:   "split",
+			blocks: []spec{{0, 60, 0}, {200, 60, 0}, {40, 60, 1}},
+			links:  []link{{0, 2, 30, 30, false}, {1, 2, 30, 30, false}},
+			nested: true,
+			want:   []float64{-20, 100, 40},
+		},
+		{
+			name:   "split without options",
+			blocks: []spec{{0, 60, 0}, {200, 60, 0}, {40, 60, 1}},
+			links:  []link{{0, 2, 30, 30, false}, {1, 2, 30, 30, false}},
+			want:   []float64{40, 160, 100},
+		},
+		{
+			// A, B, F and C: B's link to A is held, so B stays even in the
+			// passes that align it by C. C stays, as B and F pull it to
+			// different places, and F lines up with C.
+			name:   "held in every pass",
+			blocks: []spec{{0, 400, 0}, {0, 60, 1}, {400, 60, 1}, {250, 60, 2}},
+			links:  []link{{0, 1, 30, 30, true}, {1, 3, 30, 30, false}, {2, 3, 30, 30, false}},
+			nested: true,
+			want:   []float64{0, 0, 250, 250},
+		},
+		{
+			// A, B, X, E and F: B's link to A is held, and so is E's to F.
+			// The passes toward the rank after align B by no link, so there
+			// B gives way to X, which lines up under E.
+			name:   "held without a link on that side",
+			blocks: []spec{{0, 400, 0}, {0, 60, 1}, {100, 60, 1}, {0, 60, 2}, {0, 60, 3}},
+			links:  []link{{0, 1, 30, 30, true}, {2, 3, 30, 30, false}, {3, 4, 30, 30, true}},
+			nested: true,
+			want:   []float64{0, -80, 0, 0, 0},
+		},
+		{
+			// H, U, E and L: L stays, as H and U pull it to different places.
+			// H pulls E toward L, and E gives way rather than push L.
+			name:   "not pushed",
+			blocks: []spec{{0, 100, 0}, {300, 60, 0}, {0, 100, 1}, {120, 200, 1}},
+			links:  []link{{0, 2, 80, 50, false}, {0, 3, 20, 100, false}, {1, 3, 30, 100, false}},
+			nested: true,
+			want:   []float64{0, 190, 0, 120},
+		},
+		{
+			// The middles of U and W are half a pixel apart wherever the two
+			// stand. Neither moves, where rounding would move both each pass.
+			name:   "half a pixel",
+			blocks: []spec{{222, 48, 0}, {91, 310, 1}},
+			links:  []link{{0, 1, 24, 155.5, false}},
+			nested: true,
+			want:   []float64{222, 91},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := layoutgraph.NewHierarchy()
+			var blocks []*compoundBlock
+			for i, s := range tc.blocks {
+				proxy := layoutgraph.NewNode(layoutgraph.EntityID(i+1), s.width, 60)
+				proxy.TopLeft = geo.NewPoint(s.x, float64(s.level)*120)
+				proxy.Hierarchy = h
+				h.Levels()[proxy] = s.level
+				blocks = append(blocks, &compoundBlock{original: proxy, proxy: proxy})
+			}
+			var interfaces []compoundInterface
+			var held []bool
+			for _, l := range tc.links {
+				interfaces = append(interfaces, compoundInterface{blocks[l.from], blocks[l.to], geo.Point{X: l.fromOff, Y: 60}, geo.Point{X: l.toOff}})
+				held = append(held, l.held)
+			}
+			opts := pavaOptions{}
+			if tc.nested {
+				opts = pavaOptions{keep: true, held: held}
+			}
+			guard, err := limits.NewWorkGuard(t.Context(), "TestAlignCompoundBlocksPAVAOptions", limits.MaxEngineWorkUnits)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := alignCompoundBlocksPAVA(blocks, interfaces, false, opts, guard); err != nil {
+				t.Fatal(err)
+			}
+			for i, b := range blocks {
+				if b.proxy.TopLeft.X != tc.want[i] {
+					t.Errorf("block %d at x=%v, want %v", i, b.proxy.TopLeft.X, tc.want[i])
+				}
+			}
+		})
+	}
+}

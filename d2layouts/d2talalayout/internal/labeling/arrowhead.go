@@ -28,7 +28,7 @@ func PositionArrowheadLabel(edge *layoutgraph.Edge, isTarget bool, route geo.Rou
 	if value == nil {
 		return nil
 	}
-	topLeft := edge.ArrowheadLabelTopLeft(route, isTarget, value)
+	topLeft := edge.ArrowheadLabelTopLeft(route, isTarget)
 	return &PositionedArrowheadLabel{
 		Box:      *geo.NewBox(topLeft, value.Width, value.Height),
 		Edge:     edge,

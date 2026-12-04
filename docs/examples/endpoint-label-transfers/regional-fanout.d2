@@ -1,0 +1,43 @@
+# Render all boards with: d2 regional-fanout.d2 regional-fanout.svg
+vars.d2-config: {
+  layout-engine: tala
+  animate-interval: 3200ms
+  animate-duration: 2600ms
+  animate-progress: false
+  pad: 34
+}
+direction: right
+style.fill: "#F0F6F3"
+
+classes.replica: {
+  width: 145
+  height: 62
+  style: {fill: "#FFFFFF"; stroke: "#5A8678"; font-color: "#1A473B"; stroke-width: 2; border-radius: 10; font-size: 19; bold: true}
+}
+primary: Primary {
+  shape: hexagon
+  left: 0
+  top: 90
+  width: 145
+  height: 74
+  style: {fill: "#CDE9DD"; stroke: "#386B5B"; font-color: "#183F33"; stroke-width: 2; border-radius: 12; font-size: 22; bold: true}
+}
+east: US East {class: replica; left: 490; top: 0}
+west: US West {class: replica; left: 490; top: 96}
+eu: Europe {class: replica; left: 490; top: 192}
+
+classes.replication: {
+  source-arrowhead.label: v42
+  style: {stroke: "#3B7864"; font-color: "#154C3A"; stroke-width: 2; font-size: 18; border-radius: 28}
+}
+primary -> east: {class: replication}
+primary -> west: {class: replication}
+primary -> eu: {class: replication}
+
+steps: {
+  publish: {
+    (primary -> east)[0]: {source-arrowhead.label: ""; target-arrowhead.label: v42}
+    (primary -> west)[0]: {source-arrowhead.label: ""; target-arrowhead.label: v42}
+    (primary -> eu)[0]: {source-arrowhead.label: ""; target-arrowhead.label: v42}
+  }
+}

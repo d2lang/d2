@@ -3,9 +3,12 @@ package hierarchy
 import (
 	"cmp"
 	"context"
+	"errors"
+	"fmt"
 	"math"
 	"math/bits"
 	"slices"
+	"sync/atomic"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/invariant"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -213,6 +216,14 @@ func (d *Discovery) build(ctx context.Context, g *layoutgraph.Graph, force bool,
 		}
 	}
 
+	// Two-way and undirected links keep both their ends from being a source or
+	// a sink. Ranking a component that has none only because of such links is
+	// left to a scored trial (WithTwoWayFlows).
+	cutOff := !force && !allNodesAreTable && (sourceCount == 0 || sinkCount == 0)
+	found, flows := ctx.Value(twoWayFlowsKey{}).(*atomic.Bool)
+	if cutOff && flows {
+		sourceCount, sinkCount = flowEnds(g)
+	}
 	if !force && (allNodesAreTable || sourceCount == 0 || sinkCount == 0) {
 		return nil, nil
 	}
@@ -222,11 +233,7 @@ func (d *Discovery) build(ctx context.Context, g *layoutgraph.Graph, force bool,
 	// case so a usable hierarchy is not lost to ordinary free placement.
 	for _, degreeOnly := range []bool{false, true} {
 		order := feedbackOrder{degreeOnly: degreeOnly}
-		dag, err := order.makeSimpleDAG(ctx, g)
-		if err != nil {
-			return nil, err
-		}
-		ranks, err := rankDAGForPlacement(ctx, dag, d.LatestRanks)
+		ranks, err := order.rank(ctx, g, d.LatestRanks)
 		if err != nil {
 			return nil, err
 		}
@@ -234,6 +241,10 @@ func (d *Discovery) build(ctx context.Context, g *layoutgraph.Graph, force bool,
 		h.ReplaceLevels(mapDAGToGraphLevels(g, ranks.nodeToLevel))
 		h.LevelCount = ranks.levelCount
 		if force || d.isValid(h, g, edgeAbductions, sourceCount, sinkCount) {
+			if cutOff && found != nil {
+				found.Store(true)
+				return nil, nil
+			}
 			return h, nil
 		}
 		if !order.boundaryTie {
@@ -242,6 +253,69 @@ func (d *Discovery) build(ctx context.Context, g *layoutgraph.Graph, force bool,
 	}
 
 	return nil, nil
+}
+
+type twoWayFlowsKey struct{}
+
+// WithTwoWayFlows concerns a component that has no source or no sink only
+// because two-way or undirected links join shapes that carry arrows of their
+// own, such as a flow whose first step has a two-way link to the next
+// (main <-> a, main -> b, a -> c). Automatic discovery leaves such a component
+// to free placement, and with this option it sets found when ranking the
+// component would pass its checks. With a nil found, it ranks the component.
+// Ranking can turn a column that free placement stacked into rows, but it can
+// also bend connections that free placement drew straight, so the coordinator
+// ranks such components only in a scored trial.
+func WithTwoWayFlows(ctx context.Context, found *atomic.Bool) context.Context {
+	return context.WithValue(ctx, twoWayFlowsKey{}, found)
+}
+
+// flowEnds counts sources and sinks as build does, except that a two-way or
+// undirected link is skipped when its other end carries arrows:
+// makeSimpleDAG ranks such a link along them. A link to a shape without
+// arrows, such as a store hung off a service, still rejects its other end.
+func flowEnds(g *layoutgraph.Graph) (sources, sinks int) {
+	for _, n := range g.Nodes {
+		if endsArrows(n, false) {
+			sources++
+		} else if endsArrows(n, true) {
+			sinks++
+		}
+	}
+	return sources, sinks
+}
+
+// endsArrows reports whether n is where the arrows of its component start,
+// or with sink where they end: at least one arrow leaves (enters) n, none
+// enters (leaves) it, and its other links lead to shapes with arrows.
+func endsArrows(n *layoutgraph.Node, sink bool) bool {
+	ends := false
+	for _, e := range n.Edges {
+		if !isHierarchyStructuralEdge(e) {
+			continue
+		}
+		from, _, directed := e.DirectedEndpoints()
+		if !directed {
+			if carriesArrows(n.Adjacent(e)) {
+				continue
+			}
+			return false
+		}
+		if (from == n) == sink {
+			return false
+		}
+		ends = true
+	}
+	return ends
+}
+
+func carriesArrows(n *layoutgraph.Node) bool {
+	for _, e := range n.Edges {
+		if isHierarchyStructuralEdge(e) && e.IsDirected() {
+			return true
+		}
+	}
+	return false
 }
 
 // isValid prefers compact hierarchies with a dominant edge direction. Fully
@@ -497,6 +571,72 @@ func is1N1(h *layoutgraph.Hierarchy, edgeAbductions []*layoutgraph.EdgeAbduction
 type feedbackOrder struct {
 	degreeOnly  bool
 	boundaryTie bool
+	// criticalPath points neutral edges along criticalPathOrder instead of
+	// the ID order.
+	criticalPath bool
+}
+
+// rank ranks the simple DAG of g. Neutral edges follow the ID order, a hash
+// of the names, which can point a two-way link at the start of a flow
+// (main <-> a beside main -> b, a -> c) from a to main: a then sits on top and
+// pushes main and everything after it a rank down. When g has neutral edges
+// they are also pointed along criticalPathOrder, and that ranking is kept
+// when its weighted span is strictly smaller.
+func (order *feedbackOrder) rank(ctx context.Context, g *layoutgraph.Graph, latest bool) (rankResult, error) {
+	return order.rankWithAlternativeLimit(ctx, g, latest, limits.MaxOptimizationWorkUnits)
+}
+
+// rankWithAlternativeLimit is rank with its own work limit for the second
+// ranking. That ranking is optional: when it runs out of budget the first is
+// kept, so a component that ranks within budget never fails because of it.
+// Cancellation still fails. Only the ranking can run out where the first did
+// not, since its simplex pivots differ; the second DAG repeats the first one's
+// work under fresh guards, plus a few linear passes.
+func (order *feedbackOrder) rankWithAlternativeLimit(ctx context.Context, g *layoutgraph.Graph, latest bool, alternativeLimit uint64) (rankResult, error) {
+	dag, err := order.makeSimpleDAG(ctx, g)
+	if err != nil {
+		return rankResult{}, err
+	}
+	ranks, err := rankDAGForPlacement(ctx, dag, latest)
+	if err != nil || !hasNeutralEdges(g) {
+		return ranks, err
+	}
+	alternative := *order
+	alternative.criticalPath = true
+	alternativeDAG, err := alternative.makeSimpleDAG(ctx, g)
+	if err != nil {
+		return rankResult{}, err
+	}
+	alternativeRanks, err := rankDAGWithOptions(ctx, alternativeDAG, alternativeLimit, latest)
+	if errors.Is(err, limits.ErrOptimizationResourceLimit) {
+		return ranks, nil
+	}
+	if err != nil {
+		return rankResult{}, fmt.Errorf("TALA RankDAG failed: %w", err)
+	}
+	if weightedSpan(alternativeDAG, alternativeRanks) < weightedSpan(dag, ranks) {
+		return alternativeRanks, nil
+	}
+	return ranks, nil
+}
+
+func hasNeutralEdges(g *layoutgraph.Graph) bool {
+	for _, edge := range g.Edges {
+		if isHierarchyStructuralEdge(edge) && !edge.IsDirected() {
+			return true
+		}
+	}
+	return false
+}
+
+// weightedSpan is the objective the ranker minimizes: the sum over DAG edges
+// of rank weight times the number of levels spanned.
+func weightedSpan(dag *layoutgraph.Graph, ranks rankResult) int {
+	span := 0
+	for _, edge := range dag.Edges {
+		span += edge.HierarchyRankWeight() * (ranks.nodeToLevel[edge.To] - ranks.nodeToLevel[edge.From])
+	}
+	return span
 }
 
 // makeSimpleDAG preserves the directed component order and gives every
@@ -545,7 +685,11 @@ func (order *feedbackOrder) makeSimpleDAG(ctx context.Context, g *layoutgraph.Gr
 		return nil, err
 	}
 	if len(neutral) > 0 {
-		order, err := topologicalOrder(dag, guard)
+		topological := topologicalOrder
+		if order.criticalPath {
+			topological = criticalPathOrder
+		}
+		order, err := topological(dag, guard)
 		if err != nil {
 			return nil, err
 		}
@@ -602,6 +746,49 @@ func topologicalOrder(dag *layoutgraph.Graph, guard *limits.WorkGuard) (map[*lay
 	}
 	nodes := slices.Clone(dag.Nodes)
 	layoutgraph.SortNodesByID(nodes)
+	return readyOrder(dag, nodes, guard)
+}
+
+// criticalPathOrder is a topological order that takes, among the nodes whose
+// predecessors are placed, the one with the longest directed path still ahead
+// of it, then the lower ID. A neutral edge pointed along it leaves the end of
+// the longer chain, so that chain is not pushed a rank down.
+func criticalPathOrder(dag *layoutgraph.Graph, guard *limits.WorkGuard) (map[*layoutgraph.Node]int, error) {
+	order, err := topologicalOrder(dag, guard)
+	if err != nil {
+		return nil, err
+	}
+	sequence := make([]*layoutgraph.Node, len(order))
+	for n, i := range order {
+		sequence[i] = n
+	}
+	ahead := make(map[*layoutgraph.Node]int, len(sequence))
+	for i := len(sequence) - 1; i >= 0; i-- {
+		n := sequence[i]
+		for _, edge := range n.Edges {
+			if err := guard.Step(); err != nil {
+				return nil, err
+			}
+			if edge.From == n {
+				ahead[n] = max(ahead[n], ahead[edge.To]+1)
+			}
+		}
+	}
+	if err := chargeHierarchySort(guard, len(sequence)); err != nil {
+		return nil, err
+	}
+	xsort.Func(sequence, func(a, b *layoutgraph.Node) int {
+		if longer := cmp.Compare(ahead[b], ahead[a]); longer != 0 {
+			return longer
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+	return readyOrder(dag, sequence, guard)
+}
+
+// readyOrder runs Kahn's algorithm and takes the ready node that comes first
+// in nodes.
+func readyOrder(dag *layoutgraph.Graph, nodes []*layoutgraph.Node, guard *limits.WorkGuard) (map[*layoutgraph.Node]int, error) {
 	index := make(map[*layoutgraph.Node]int, len(nodes))
 	indegree := make([]int, len(nodes))
 	for i, node := range nodes {

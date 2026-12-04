@@ -88,7 +88,7 @@ func TestVideoWriteToFIFO(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	written, err := writeVideoWithStatus(ctx, &xmain.State{}, fifoPath, MP4, "high", emitSingleVideoFrame)
+	written, err := writeVideoWithStatus(ctx, &xmain.State{}, fifoPath, MP4, "high", 0, emitSingleVideoFrame)
 	if !written || err != nil {
 		t.Fatalf("written=%v err=%v", written, err)
 	}

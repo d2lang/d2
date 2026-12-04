@@ -1,0 +1,41 @@
+# Render all boards with: d2 job-handoff.d2 job-handoff.svg
+vars.d2-config: {
+  layout-engine: tala
+  animate-interval: 2000ms
+  animate-duration: 1400ms
+  animate-progress: false
+  pad: 30
+}
+direction: right
+style.fill: "#FBF5F1"
+
+classes.service: {
+  width: 118
+  height: 65
+  style: {fill: "#FFFCFA"; stroke: "#855849"; font-color: "#512C24"; stroke-width: 2; border-radius: 10; font-size: 20; bold: true}
+}
+ingest: Ingest {class: service; left: 0; top: 0}
+queue: Queue {class: service; shape: queue; label.near: center-center; left: 315; top: 0; style.fill: "#F5DBCB"}
+worker: Worker {class: service; left: 630; top: 0}
+
+classes.handoff: {
+  style: {stroke: "#A85C43"; font-color: "#743D2A"; stroke-width: 2; font-size: 18}
+}
+ingest -> queue: {
+  class: handoff
+  source-arrowhead.label: job-17
+}
+queue -> worker: {class: handoff}
+
+steps: {
+  enqueue: {
+    (ingest -> queue)[0]: {source-arrowhead.label: ""; target-arrowhead.label: job-17}
+  }
+  dequeue: {
+    (ingest -> queue)[0].target-arrowhead.label: ""
+    (queue -> worker)[0].source-arrowhead.label: job-17
+  }
+  deliver: {
+    (queue -> worker)[0]: {source-arrowhead.label: ""; target-arrowhead.label: job-17}
+  }
+}

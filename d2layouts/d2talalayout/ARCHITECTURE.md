@@ -198,6 +198,17 @@ and remove crossings on the neighboring ranks. Small hierarchies can also
 try a sweep from the other end. The selection uses crossings in the routed
 drawing, where ports and bends determine what a reader sees.
 
+Undirected and two-way connections give the ranker no direction. They follow
+a topological order of the arrows whose ties fall to the stable IDs. When a
+component has such a connection, discovery also ranks it with them pointed
+along the order that takes the longest chain of arrows first, and keeps that
+ranking when its weighted span is smaller. A two-way link between the first
+two steps of a flow then leaves the head of the flow instead of pushing the
+whole flow a rank down. Automatic discovery needs a shape where the arrows
+start and one where they end, and such a link takes that role from both of its
+ends. A flow that has none only because of such links is ranked in a trial
+after the seed search.
+
 The compact placement tries reducing rank gaps while keeping the lateral
 corridors intact. It can then tighten gaps between neighboring leaves and
 estimate how many transverse tracks occupy each part of a planar, unlabeled
@@ -224,10 +235,62 @@ must then produce an unobstructed drawing with straight wires.
 A nested hierarchy is laid out from the leaves up. Each connection contributes
 precedence between two child blocks in their lowest common enclosing scope.
 The outer layout can then position each measured frame as a unit while its
-contents retain their internal reading direction. The channel router aligns
-compatible ports across frames. It can also give unrelated connections separate
-tracks when a shared segment would suggest a junction. A single crossing is
-sometimes easier to read than a stretch of coincident wire.
+contents retain their internal reading direction. Within a scope, children
+joined by connections form groups. Each group is ranked on its own, and the
+groups are placed side by side across the flow. A child connected to none of
+its siblings has no rank. It takes a place beside the groups when one of its
+connections leaves the scope. Otherwise it goes to a compact grid beside the
+groups. In a vertical flow, the grid goes in rows under groups that are wider
+than tall, unless a connection joins their bottom rank to a shape outside the
+scope. The ranked placement lines up the children of a group by their middles.
+When a connection reaches a shape inside a frame away from the frame's middle
+across the flow, the children are then moved across the flow toward the shapes
+they connect to, so that those connections run straight where they can. A
+connection pulls a child this way only between neighboring ranks, and only when
+nothing stands in its way: no other shape inside either child, no label outside
+or on the border of the shapes it joins, and no icon outside them. The children
+are lined up in passes, each by their connections to the ranks on one side, the
+last by all of them. A child that a pass lines up by none of its connections
+gives way to
+those that line up. Otherwise the pass leaves a child where it is when the
+child is an end of any other connection, or when its connections in that pass
+pull it to different places, or to one no more than half a pixel away, and a
+child left there is not pushed by the others. When lining up moves a child, the
+ranked placement as it is takes another trial from the shared allowance, and
+each candidate must beat the incumbent; if only one does, it is kept. When both
+do, the lined-up one is kept unless it adds a defect, a crossing or a self-loop
+through another shape, has longer wire, runs fewer connections forward, or
+scores worse on bends, diagonal segments, crossings and label placement taken
+together: the score does not count the connections it runs into the middles of
+their shapes. With only one trial left, only the ranked placement is tried. The
+spacing keeps room for the self-loops of each child and, except between ranks,
+for its outside label and 3D or multiple decoration. An icon outside a child
+keeps its room between ranks too, and a frame is fitted around the outside
+icons the source places; the frame's padding holds the icons the labels pass
+places. Shapes may have icons, but other decorations the router cannot see,
+such as rounded corners, badges and shadows, keep the ordinary layout. If a
+rerouted loop still runs through another shape, the ordinary layout is kept.
+When a scope is laid out again, the near hints and clusters that the ordinary
+placement derived inside it are dropped, and those elsewhere are kept. A near
+written anywhere in the source keeps the ordinary layout for the whole diagram.
+The channel router aligns compatible ports across frames. It can also give
+unrelated connections separate tracks when a shared segment would suggest a
+junction. A single crossing is sometimes easier to read than a stretch of
+coincident wire.
+The nested drawing must not raise the count of crossings between visible
+connections, which also takes in some places where one route touches another,
+such as the ends of a stretch of coincident wire. Within that count, it may
+turn such touches into crossings that lie inside a straight segment of each
+route only when, for each one, a pair of unrelated connections stops sharing a
+stretch and both the drawing and its wire get smaller. It must also add no
+defect and run at least as many connections forward. It then replaces the
+ordinary one when it runs more of them forward, separates the ends of more of
+them along the flow in a smaller drawing, scores better, or is smaller without
+more wire. Running more forward or separating more ends may score worse on
+bends, diagonal segments, crossings and label placement taken together only
+when the source declares a direction: a written direction or `shape: hierarchy`
+on the diagram or on a container. Forward is down unless a written direction
+says otherwise, and a hierarchy that TALA picks on its own declares none.
 
 Directed stages whose leaves are independent inside each frame can share rows
 across frame boundaries. The placement orders adjacent leaves by crossings
@@ -293,16 +356,84 @@ trial then places with the same option, so candidates are compared like for
 like. A pair keeps the fixed target when a connection between the two carries
 a label, when moving it would break up a fan or a rank, when the graph has a
 near or an outside label or icon that overhangs its node, or when a direction
-is declared and the gap is already within the target.
+is written and the gap is already within the target. Unlike for the nested
+drawing, a direction on a shape with nothing inside counts here, and
+`shape: hierarchy` alone does not.
+
+Children of a container that connect into the same sibling container form a
+herd. Placement draws its members toward the side that faces the sibling and
+keeps them near one another, but the local search looks for a member's place
+around the middle of the others. The free places at the ends of their row are
+out of its reach, so one of several equal members can stay a row behind. When
+the selected placement leaves a member there, a herd-row trial lays the seed
+out once more and offers each such member the places along the row, where it
+moves when its own placement score is lower. Two facing rows come out of
+placement evenly spaced but each in its own order, and axis alignment merges
+the orders by moving single members onto their partners' lines, which can
+leave a gap a member would fit in. In the trial each such gap is narrowed to
+the row's usual gap after alignment, in both rows together, when nothing
+stands in it and the move adds no length to the connections. That drawing
+replaces the selection only when the completed-layout score prefers it, and
+later trials then place with the same option.
 
 A rigid-container trial that loses as placed is not dropped at once. It is
 first finished the way a winning one is, nested placement included, and kept
 when that scores better than the selection. This look-ahead has an allowance
 of its own, so a diagram where it does not win is drawn as if it had not run.
 
+Tree placement gives each group of an isolated tree's branches a side of the
+root to itself, a group being the branches that point the same way and end in
+the same arrowhead at the root. A root has four sides, so a fifth group is
+placed beyond a group already on a side, and its connections detour around
+that group. When no direction is declared and the selection stacks a group
+this way, each scope holding such a tree is laid out once more in layers, as a
+declared direction down would place it. The layers are compact; when two of
+their connections cross, the layers with the usual gaps are tried as well, as
+for a declared direction, and kept if they cross less. The direction is
+removed before the layered drawing is finished and scored, and the layered
+drawing replaces the selection only when the completed-layout score prefers
+it. A top level without a direction keeps each container where the star
+drawing put it, so when it holds nothing but containers laid out this way,
+their gaps are normalized before routing; the containers would otherwise keep
+the extent of the larger star drawing between them.
+
+Discovery leaves a flow to free placement when two-way or undirected links take
+away its start or its end, even when the shapes at their other ends carry
+arrows of their own. When discovery left such a flow free during the layout,
+the seeds are laid out once more with such flows ranked, and the best of them
+is finished the way the selection was. Ranking can turn a column that free
+placement stacked into rows, and it can bend connections that free placement
+drew straight, so the two finished drawings are compared. The ranked one
+replaces the selection when it adds no overlap, obstruction, hidden text or
+hidden end, and no crossing, and either the completed-layout score prefers it
+or it removes a crossing without growing the area or the wire. A link to a
+store without arrows of its own still keeps a flow free, and no trial runs for
+it.
+
 Alternate placements and route refinements have work limits. Each trial starts
 from an owned graph or records sufficient state to restore the incumbent.
 Unsupported geometry and exhausted budgets leave a complete drawing available.
+
+Packing arranges the separate parts of a diagram before routes and connection
+labels exist, so the extent it gives a part holds the part's shapes but not
+its connection labels, and it leaves 20 between parts. A label placed beside
+its connection can then reach over the next part. The last trial runs only
+when a connection or arrowhead label of one part of the root overlaps another
+part or comes within label padding of it. Parts move as units, with their
+routes and labels, and keep the arrangement packing chose. One candidate keeps
+the rows: a row is a run of parts whose shapes overlap vertically. Each part
+moves right within its row as far as the parts beside it need, and then each
+row moves down as a whole. A tall part can join parts that stand one above
+another into a row; a part never moves right to clear those, and only keeps
+its distance from them. The other candidate keeps the columns the same way,
+moving parts down within their column and then each column right. Every move
+is the least that keeps each label 20 from the parts it must clear, and each
+other item as far from them as it was, or 20 if it was farther. A candidate
+replaces the selection when the completed-layout score prefers it. Of two
+that do, the one with the smaller penalty wins, and with equal penalties the
+one that keeps more parts lined up as packing lined them up, even if larger.
+The comparisons have a work limit, past which the selection stands. Parts
+inside a container are not moved.
 
 ## Compatibility
 

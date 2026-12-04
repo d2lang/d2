@@ -383,6 +383,8 @@ export interface SQLColumn {
 }
 
 export interface Text {
+  /** Top-left corner of an endpoint label during a board transition. */
+  motionTopLeft?: { x: number; y: number };
   label: string;
   fontSize: number /* int */;
   fontFamily: string;

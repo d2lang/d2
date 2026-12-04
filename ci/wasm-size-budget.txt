@@ -61,5 +61,21 @@
 # stabilization baseline; +0.9% / +0.9%).
 # style.fill-pattern.color (compiler, IR, oracle, TALA codec, SVG/scenebuild)
 # adds ~29 KB raw / ~9.5 KB Brotli over the scoped directed layout baseline.
-raw 11868000
-brotli 4038000
+# On master 3db1135c with shared static and animated endpoint placement, CI
+# measured 11,955,726 raw and 4,058,747 Brotli bytes. Sharing the new defaults
+# with layout and static rendering adds 2,855 compressed bytes over 450cd65d6.
+# TALA's default-mode follow-ups each add a scored trial: a tree stacked around
+# its root drawn in layers, staggered rows of repeated pairs lined up, and
+# separate parts moved apart so their connection labels clear. With the three
+# merged on master 57f7fcbc3, CI measured 11,992,565 raw and 4,071,391 Brotli
+# bytes (+34,628 raw and +11,509 Brotli over master's 11,957,937 and 4,059,882).
+# A fourth trial ranks a small flow that two-way links leave free and keeps it
+# only where the finished drawing is better. On top of the three, the WASM
+# workflow measured 11,995,736 raw and 4,070,645 Brotli bytes (+3,171 raw and
+# -746 Brotli over 11,992,565 and 4,071,391).
+# Making shape: hierarchy hold in containers fixes the nested-hierarchy route,
+# lines shapes up with what they connect to and keeps room for icons. With the
+# fourth trial, the WASM workflow measured 12,011,127 raw and 4,076,847 Brotli
+# bytes (+15,391 raw and +6,202 Brotli over 11,995,736 and 4,070,645).
+raw 12014000
+brotli 4079000

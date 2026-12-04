@@ -228,7 +228,20 @@ func (p *videoTimeline) sample(index int) (segment int, local time.Duration, rep
 	return segment, local, max(1, end-index), nil, 0
 }
 
-type videoWork struct{ builds, paints, samples int }
+type videoWork struct {
+	builds, paints, samples int
+	hasMotion               bool
+}
+
+// Densely sampled animations play more reliably at a steady rate in browser
+// MP4 players. Keep sparse slideshows and long holds inexpensive: never encode
+// more than four times the original number of pictures for this optimization.
+func (w videoWork) steadyTicks(ticks int) int {
+	if w.hasMotion && ticks <= 4*w.samples {
+		return ticks
+	}
+	return 0
+}
 
 func (w videoWork) checkPixels(output image.Rectangle) error {
 	if int64(output.Dx())*int64(output.Dy()) > videoMaxTotalPixels/int64(w.samples) {
@@ -265,7 +278,11 @@ func (p *videoTimeline) work(ctx context.Context) (videoWork, error) {
 		if err := ctx.Err(); err != nil {
 			return videoWork{}, err
 		}
-		index, _, repeat, leg, _ := p.sample(i)
+		index, local, repeat, leg, _ := p.sample(i)
+		seg := &p.segments[index]
+		if seg.TweenSample || len(seg.translations) > 0 || local < seg.movingUntil || leg != nil {
+			w.hasMotion = true
+		}
 		w.samples++
 		if i+repeat == p.frames && repeat > 1 {
 			w.samples++ // The final hold has an explicit last tick.
@@ -328,7 +345,7 @@ func placeVideoFrame(dst *image.RGBA, frame draw.Image, origin image.Point, matt
 
 // emit consumes opaque, fixed-size images synchronously. The backing pixels
 // are reused after it returns. No encoded or full-frame history is retained.
-func renderVideoFrames(ctx context.Context, inputPath string, cacheImages bool, diagram *d2target.Diagram, opts d2svg.RenderOpts, intervalMS int, layers gifLayerOptions, duration time.Duration, forceAppendix bool, size videoSize, emit func(image.Image, int) error) error {
+func (p *videoTimeline) renderFrames(ctx context.Context, work videoWork, inputPath string, cacheImages bool, opts d2svg.RenderOpts, forceAppendix bool, size videoSize, emit func(image.Image, int) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -337,16 +354,8 @@ func renderVideoFrames(ctx context.Context, inputPath string, cacheImages bool, 
 		return err
 	}
 	overlay := videoProgressOverlay{ink: ink}
-	p, err := planVideo(diagram, intervalMS, layers, duration)
-	if err != nil {
-		return err
-	}
 	// The measurement and playback passes share the asset resolver and a
 	// two-entry cache of complete scenes, including intermediate camera legs.
-	work, err := p.work(ctx)
-	if err != nil {
-		return err
-	}
 	buildDivisor := videoWorkDivisor(work.builds)
 	// Leave at least one declared resource and one expanded use available to
 	// each SVG importer. Even the longest clip can visit at most two scenes

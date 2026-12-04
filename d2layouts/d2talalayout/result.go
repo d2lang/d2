@@ -63,6 +63,7 @@ func comparePenalty(left, right float64) int {
 type seedResult struct {
 	horizontalSource  bool
 	directionEligible bool
+	staggeredHerd     bool
 	centeredBranches  bool
 	hierarchyOptions  engine.LayoutOptions
 	seed              int64

@@ -59,10 +59,11 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
   -o "$BINARY" .
 
 # Allow the bundled TALA engine, native exporters, and animation/layout
-# passes on all six release targets while staying under the 19 MB archive limit.
+# passes on all six release targets while staying under the archive limit below.
 MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-46000000}
-# Keep all six downloads within the v0.10.0 archive budget.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19000000}
+# The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
+# default-mode layout fixes. macOS/amd64 is the largest of the six downloads.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19050000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
