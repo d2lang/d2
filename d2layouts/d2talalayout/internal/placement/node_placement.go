@@ -472,6 +472,11 @@ func placeNodesOrthogonally(ctx context.Context, root *layoutgraph.Node, subgrap
 			break
 		}
 	}
+	if !idle {
+		if err := sized.settleHerds(ctx); err != nil {
+			return err
+		}
+	}
 
 	if len(fixed) > 0 {
 		dx := fixed[0].FixedTopLeft.X - fixed[0].TopLeft.X
