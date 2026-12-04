@@ -130,13 +130,13 @@ steps: {
 				name      string
 				got, want float64
 			}{
-				{"class variable", a.RenderedStrokeWidth(), progress},
-				{"shared variable", shapeByID(t, frame, "b").RenderedStrokeWidth(), progress},
-				{"board", frame.Root.RenderedStrokeWidth(), 5 - progress},
-				{"first edge", frame.Connections[0].RenderedStrokeWidth(), 2 + 6*progress},
-				{"parallel edge", frame.Connections[1].RenderedStrokeWidth(), 7},
-				{"new shape", shapeByID(t, frame, "fresh").RenderedStrokeWidth(), 8},
-				{"class switch", shapeByID(t, frame, "mode").RenderedStrokeWidth(), 6},
+				{"class variable", a.StrokeWidth, progress},
+				{"shared variable", shapeByID(t, frame, "b").StrokeWidth, progress},
+				{"board", frame.Root.StrokeWidth, 5 - progress},
+				{"first edge", frame.Connections[0].StrokeWidth, 2 + 6*progress},
+				{"parallel edge", frame.Connections[1].StrokeWidth, 7},
+				{"new shape", shapeByID(t, frame, "fresh").StrokeWidth, 8},
+				{"class switch", shapeByID(t, frame, "mode").StrokeWidth, 6},
 			} {
 				if stroke.got != stroke.want {
 					t.Errorf("step %d frame %d: %s stroke width %v, want %v", i, j, stroke.name, stroke.got, stroke.want)
@@ -145,6 +145,52 @@ steps: {
 			wantLabel := "Count " + strconv.Itoa(int(math.RoundToEven(progress)))
 			if a.Label != wantLabel {
 				t.Errorf("step %d frame %d: shared variable label %q, want %q", i, j, a.Label, wantLabel)
+			}
+		}
+	}
+}
+
+func TestCompileDecimalStrokeWidthTweens(t *testing.T) {
+	const input = `vars: {d2-config: {animate-interval: 200ms; animate-duration: 64ms}}
+a: {style.stroke-width: 1.5}
+b: {style.stroke-width: 0.5}
+a -> b: {style.stroke-width: 1.5}
+steps: {
+  grow: {
+    a.style.stroke-width: 4
+    b.style.stroke-width: 2.5
+    (a -> b)[0].style.stroke-width: 3.5
+    entrant: {style.stroke-width: 0.99}
+    near_two: {style.stroke-width: 1.99}
+  }
+}
+`
+	calls := 0
+	opts := dagreCompileOptions(&calls)
+	opts.LayoutReuse = true
+	board, _, err := Compile(d2log.WithDefault(context.Background()), input, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d2target.ValidateRenderTarget(board); err != nil {
+		t.Fatal(err)
+	}
+	step := board.Steps[0]
+	if len(step.TweenFrames) != 4 {
+		t.Fatalf("step has %d frames, want 4", len(step.TweenFrames))
+	}
+	for j, frame := range append(slices.Clone(step.TweenFrames), step) {
+		progress := float64(j) / 4
+		for _, tc := range []struct {
+			name      string
+			got, want float64
+		}{
+			{"shape a", shapeByID(t, frame, "a").StrokeWidth, 1.5 + 2.5*progress},
+			{"shape b", shapeByID(t, frame, "b").StrokeWidth, 0.5 + 2.0*progress},
+			{"edge", frame.Connections[0].StrokeWidth, 1.5 + 2.0*progress},
+		} {
+			if math.Abs(tc.got-tc.want) > 1e-9 {
+				t.Errorf("frame %d: %s stroke width %v, want %v", j, tc.name, tc.got, tc.want)
 			}
 		}
 	}

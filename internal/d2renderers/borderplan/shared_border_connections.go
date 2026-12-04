@@ -48,7 +48,7 @@ func SharedBorderConnections(connections []d2target.Connection, shapes []d2targe
 		if widths == nil {
 			widths = make(map[string]float64, len(shapes))
 			for i := range shapes {
-				widths[shapes[i].ID] = shapes[i].RenderedStrokeWidth()
+				widths[shapes[i].ID] = shapes[i].StrokeWidth
 			}
 		}
 		return widths[id]
@@ -70,7 +70,7 @@ func SharedBorderConnections(connections []d2target.Connection, shapes []d2targe
 			continue
 		}
 		if !canShareShaft(c) || (eligibleEdge != nil && !eligibleEdge(i)) || (seen && (c.Stroke != connections[first].Stroke ||
-			c.RenderedStrokeWidth() != connections[first].RenderedStrokeWidth() || !slices.Equal(c.Classes, connections[first].Classes))) {
+			c.StrokeWidth != connections[first].StrokeWidth || !slices.Equal(c.Classes, connections[first].Classes))) {
 			firstAtZ[c.ZIndex] = -1
 			continue
 		}
@@ -94,7 +94,7 @@ func SharedBorderConnections(connections []d2target.Connection, shapes []d2targe
 }
 
 func rectContainsShaft(s *d2target.Shape, c *d2target.Connection, shapeWidth func(string) float64) bool {
-	if len(c.Route) != 2 || c.IsCurve || c.Stroke != s.Stroke || c.RenderedStrokeWidth() != s.RenderedStrokeWidth() || !slices.Equal(c.Classes, s.Classes) {
+	if len(c.Route) != 2 || c.IsCurve || c.Stroke != s.Stroke || c.StrokeWidth != s.StrokeWidth || !slices.Equal(c.Classes, s.Classes) {
 		return false
 	}
 	a, b := c.Route[0], c.Route[1]
@@ -120,12 +120,12 @@ func borderWireCommands(s *d2target.Shape, wires []*d2target.Connection, shapes 
 	return func(yield func(geo.Point, d2target.ConnectionPathCommand) bool) {
 		width := func(id string) float64 {
 			if i, ok := byID[id]; ok {
-				return shapes[i].RenderedStrokeWidth()
+				return shapes[i].StrokeWidth
 			}
 			return 0
 		}
 		for _, c := range wires {
-			if c.Stroke != borderInk(s) || c.RenderedStrokeWidth() != s.RenderedStrokeWidth() || !slices.Equal(c.Classes, s.Classes) {
+			if c.Stroke != borderInk(s) || c.StrokeWidth != s.StrokeWidth || !slices.Equal(c.Classes, s.Classes) {
 				continue
 			}
 			var from geo.Point

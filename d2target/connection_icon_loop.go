@@ -12,7 +12,7 @@ func (d *Diagram) shapeStrokeWidths() map[string]float64 {
 	widths := make(map[string]float64, len(d.Shapes))
 	for i := range d.Shapes {
 		s := &d.Shapes[i]
-		widths[s.ID] = s.RenderedStrokeWidth()
+		widths[s.ID] = s.StrokeWidth
 	}
 	return widths
 }

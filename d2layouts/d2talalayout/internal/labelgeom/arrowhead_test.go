@@ -98,8 +98,7 @@ func rendererArrowheadTopLeft(
 	width, height float64,
 ) *geo.Point {
 	connection := d2target.BaseConnection()
-	connection.StrokeWidth = 1
-	connection.StrokeWidthOffset = 0.5
+	connection.StrokeWidth = 1.5
 	connection.Route = route
 	connection.SrcArrow = d2target.Arrowhead(sourceArrowhead)
 	connection.DstArrow = d2target.Arrowhead(targetArrowhead)

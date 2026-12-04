@@ -403,7 +403,7 @@ func TestBuildFilledDiamondArrowheadVertices(t *testing.T) {
 	if len(connection.Children) != 3 {
 		t.Fatalf("connection children = %d, want route + src/dst arrowheads", len(connection.Children))
 	}
-	width, height := d2target.FilledDiamondArrowhead.Dimensions(float64(diagram.Connections[0].StrokeWidth))
+	width, height := d2target.FilledDiamondArrowhead.Dimensions(diagram.Connections[0].StrokeWidth)
 	want := []d2scene.PathCommand{
 		d2scene.MoveTo(0, height/2),
 		d2scene.LineTo(width/2, 0),

@@ -98,7 +98,7 @@ func iconStrokeWidths(board *d2target.Diagram) map[string]float64 {
 	widths := make(map[string]float64, len(board.Shapes))
 	for i := range board.Shapes {
 		s := &board.Shapes[i]
-		widths[s.ID] = s.RenderedStrokeWidth()
+		widths[s.ID] = s.StrokeWidth
 	}
 	return widths
 }

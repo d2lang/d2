@@ -314,11 +314,11 @@ func newBoardTrace(e *d2target.Connection, backwards bool, start, end float64) *
 			return nil
 		}
 	}
-	srcWidth, _ := e.SrcArrow.Dimensions(e.RenderedStrokeWidth())
-	dstWidth, _ := e.DstArrow.Dimensions(e.RenderedStrokeWidth())
+	srcWidth, _ := e.SrcArrow.Dimensions(e.StrokeWidth)
+	dstWidth, _ := e.DstArrow.Dimensions(e.StrokeWidth)
 	return &boardTrace{
 		start: start, end: end, backwards: backwards, points: points, lengths: lengths,
-		minDraw: max(srcWidth+dstWidth, 2*e.RenderedStrokeWidth()),
+		minDraw: max(srcWidth+dstWidth, 2*e.StrokeWidth),
 	}
 }
 
@@ -329,7 +329,7 @@ func (w *boardTrace) measure(e *d2target.Connection, shapes []d2target.Shape, ca
 	insets := math.Hypot(src.X, src.Y) + math.Hypot(dst.X, dst.Y)
 	// The inset centerline must point forward, even between thick node borders.
 	// Two markers also need room for their combined artwork inside that line.
-	shaft := e.RenderedStrokeWidth()
+	shaft := e.StrokeWidth
 	if e.SrcArrow != d2target.NoArrowhead && e.DstArrow != d2target.NoArrowhead {
 		shaft = w.minDraw
 	}
@@ -351,7 +351,7 @@ func (cache *traceShapeWidths) adjustments(e *d2target.Connection, shapes []d2ta
 	if *cache == nil {
 		*cache = make(traceShapeWidths, len(shapes))
 		for i := range shapes {
-			(*cache)[shapes[i].ID] = shapes[i].RenderedStrokeWidth()
+			(*cache)[shapes[i].ID] = shapes[i].StrokeWidth
 		}
 	}
 	return e.ArrowheadAdjustmentsForWidths((*cache)[e.Src], (*cache)[e.Dst])
@@ -478,7 +478,7 @@ func (m *boardReveal) popClearance(n *d2graph.Object, d *d2target.Diagram, g *d2
 	extra := min(.045, 5/float64(max(s.Width, s.Height)))
 	// Include the growing stroke, pixel rounding, and a second entrant's
 	// five-pixel rebound when two leaves are introduced together.
-	pad := int(math.Ceil(extra*float64(max(s.Width, s.Height))+(1+extra)*s.RenderedStrokeWidth()/2)) + 2
+	pad := int(math.Ceil(extra*float64(max(s.Width, s.Height))+(1+extra)*s.StrokeWidth/2)) + 2
 	area := body.Inset(-pad)
 	for _, other := range g.Objects {
 		if n == other {
@@ -492,7 +492,7 @@ func (m *boardReveal) popClearance(n *d2graph.Object, d *d2target.Diagram, g *d2
 			if !o.CanDrawOutline() {
 				return 0
 			}
-			r := image.Rect(o.Pos.X, o.Pos.Y, o.Pos.X+o.Width, o.Pos.Y+o.Height).Inset(2 + int(math.Ceil(o.RenderedStrokeWidth()/2)))
+			r := image.Rect(o.Pos.X, o.Pos.Y, o.Pos.X+o.Width, o.Pos.Y+o.Height).Inset(2 + int(math.Ceil(o.StrokeWidth/2)))
 			if o.Label != "" {
 				switch label.FromString(o.LabelPosition) {
 				case label.InsideTopCenter:
@@ -591,7 +591,7 @@ func (b boardBirth) sampleShape(final d2target.Shape, now float64) d2target.Shap
 			}
 			room := s.InsideLabelBox(s.Geometry(), b.labelPos)
 			p := b.labelAt
-			pad := math.Max(label.PADDING, s.RenderedStrokeWidth()/2)
+			pad := math.Max(label.PADDING, s.StrokeWidth/2)
 			if p.X >= room.TopLeft.X+pad && p.Y >= room.TopLeft.Y+pad &&
 				p.X+float64(s.LabelWidth) <= room.TopLeft.X+room.Width-pad &&
 				p.Y+float64(s.LabelHeight) <= room.TopLeft.Y+room.Height-pad {

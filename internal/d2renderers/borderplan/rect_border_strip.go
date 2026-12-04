@@ -58,7 +58,7 @@ func stripCell(s *d2target.Shape) bool {
 	}
 	box := geo.NewBox(geo.NewPoint(float64(s.Pos.X), float64(s.Pos.Y)), float64(s.Width), float64(s.Height))
 	p := s.LabelTopLeft(pos, box)
-	pad := s.RenderedStrokeWidth()/2 + 1
+	pad := s.StrokeWidth/2 + 1
 	return p.X-pad >= box.TopLeft.X && p.Y-pad >= box.TopLeft.Y &&
 		p.X+float64(s.LabelWidth)+pad <= box.TopLeft.X+box.Width &&
 		p.Y+float64(s.LabelHeight)+pad <= box.TopLeft.Y+box.Height

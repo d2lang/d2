@@ -10,13 +10,29 @@ import (
 
 func TestGridPopStrokeScaleAtIntegerWidth(t *testing.T) {
 	const scale = 0.6
-	shape := d2target.Shape{StrokeWidth: 4}
+	shape := d2target.Shape{}
 	item := gridMotionItem{pivot: &shape}
 	for _, width := range []float64{3.9, 4, 4.1} {
-		shape.StrokeWidthOffset = width - 4
+		shape.StrokeWidth = width
 		frame := item.bubble(shape, scale, 1, 0)
-		if got, want := frame.RenderedStrokeWidth(), width*scale; got != want {
+		if got, want := frame.StrokeWidth, width*scale; got != want {
 			t.Errorf("scaled stroke width %v = %v, want %v", width, got, want)
+		}
+	}
+}
+
+func TestGridPopStrokeScaleSubpixelRebound(t *testing.T) {
+	const reboundScale = 1.045
+	shape := d2target.Shape{}
+	item := gridMotionItem{pivot: &shape}
+	for _, width := range []float64{0.5, 0.99, 1.5, 1.99} {
+		shape.StrokeWidth = width
+		frame := item.bubble(shape, reboundScale, 1, 0)
+		if !d2target.ValidStrokeWidth(frame.StrokeWidth) {
+			t.Errorf("rebound stroke width %v * %v = %v failed validation", width, reboundScale, frame.StrokeWidth)
+		}
+		if math.Abs(frame.StrokeWidth-width*reboundScale) > 1e-12 {
+			t.Errorf("rebound stroke width %v = %v, want %v", width, frame.StrokeWidth, width*reboundScale)
 		}
 	}
 }

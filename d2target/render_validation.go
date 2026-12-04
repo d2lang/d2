@@ -3,6 +3,7 @@ package d2target
 import (
 	"fmt"
 	"math"
+	"math/bits"
 	"slices"
 	"strings"
 	"time"
@@ -188,7 +189,6 @@ func validateRenderLegendConnection(connection Connection, path string) error {
 	legendConnection.DstArrow = connection.DstArrow
 	legendConnection.StrokeDash = connection.StrokeDash
 	legendConnection.StrokeWidth = connection.StrokeWidth
-	legendConnection.StrokeWidthOffset = connection.StrokeWidthOffset
 	legendConnection.BorderRadius = connection.BorderRadius
 	legendConnection.Opacity = connection.Opacity
 	if err := validateRenderConnectionNumbers(legendConnection, path); err != nil {
@@ -296,7 +296,7 @@ func validateRenderConnection(connection Connection, path string) error {
 	if connection.IsCurve && (len(connection.Route)-1)%3 != 0 {
 		return fmt.Errorf("render target %s.route must contain 1+3n points for a cubic connection", path)
 	}
-	routeExtent := connection.RenderedStrokeWidth()
+	routeExtent := connection.StrokeWidth
 	if connection.IconAnimation != nil {
 		routeExtent = max(routeExtent, float64(connection.IconSize()))
 	}
@@ -461,7 +461,6 @@ func validateRenderShapeNumbers(targetShape Shape, path string) error {
 	}{
 		{name: "width", value: targetShape.Width},
 		{name: "height", value: targetShape.Height},
-		{name: "strokeWidth", value: targetShape.StrokeWidth},
 		{name: "borderRadius", value: targetShape.BorderRadius},
 		{name: "iconBorderRadius", value: targetShape.IconBorderRadius},
 	} {
@@ -472,10 +471,10 @@ func validateRenderShapeNumbers(targetShape Shape, path string) error {
 	if err := validateRenderOpacity(path, targetShape.Opacity); err != nil {
 		return err
 	}
-	if !ValidStrokeWidthOffset(targetShape.StrokeWidth, targetShape.StrokeWidthOffset) {
-		return invalidRenderField(path, "strokeWidthOffset", targetShape.StrokeWidthOffset, "must be subpixel and keep stroke width in range")
+	if !ValidStrokeWidth(targetShape.StrokeWidth) {
+		return invalidRenderField(path, "strokeWidth", targetShape.StrokeWidth, "must be finite, non-negative, and in range")
 	}
-	if err := validateRenderDash(path, targetShape.StrokeDash, targetShape.RenderedStrokeWidth()); err != nil {
+	if err := validateRenderDash(path, targetShape.StrokeDash, targetShape.StrokeWidth); err != nil {
 		return err
 	}
 	if targetShape.ContentAspectRatio != nil && (!finiteRenderNumber(*targetShape.ContentAspectRatio) || *targetShape.ContentAspectRatio <= 0) {
@@ -510,16 +509,13 @@ func validateRenderConnectionNumbers(connection Connection, path string) error {
 	if err := validateMotionClip(connection.MotionClip, path); err != nil {
 		return err
 	}
-	if connection.StrokeWidth < 0 {
-		return invalidRenderField(path, "strokeWidth", connection.StrokeWidth, "must be non-negative")
+	if !ValidStrokeWidth(connection.StrokeWidth) {
+		return invalidRenderField(path, "strokeWidth", connection.StrokeWidth, "must be finite, non-negative, and in range")
 	}
 	if err := validateRenderOpacity(path, connection.Opacity); err != nil {
 		return err
 	}
-	if !ValidStrokeWidthOffset(connection.StrokeWidth, connection.StrokeWidthOffset) {
-		return invalidRenderField(path, "strokeWidthOffset", connection.StrokeWidthOffset, "must be subpixel and keep stroke width in range")
-	}
-	if err := validateRenderDash(path, connection.StrokeDash, connection.RenderedStrokeWidth()); err != nil {
+	if err := validateRenderDash(path, connection.StrokeDash, connection.StrokeWidth); err != nil {
 		return err
 	}
 	if !finiteRenderNumber(connection.BorderRadius) || connection.BorderRadius < 0 {
@@ -602,18 +598,15 @@ func ValidMotionOffset(p *geo.Point) bool {
 	return p == nil || math.Abs(p.X) < 1 && math.Abs(p.Y) < 1
 }
 
-// ValidStrokeWidthOffset checks that the fractional part of an animated stroke
-// preserves a nonnegative width and an outward bound representable as an int.
-func ValidStrokeWidthOffset(width int, offset float64) bool {
-	return offset > -1 && offset < 1 && (width > 0 || width == 0 && offset >= 0) && (width < math.MaxInt || offset <= 0)
+// ValidStrokeWidth checks that a stroke width is finite, nonnegative, and
+// produces an outward integer extent representable as an int.
+func ValidStrokeWidth(width float64) bool {
+	return finiteRenderNumber(width) && width >= 0 && math.Ceil(width) < float64(uint(1)<<(bits.UintSize-1))
 }
 
 // StrokeWidthExtent rounds a validated stroke outward for integer layout bounds.
-func StrokeWidthExtent(width int, offset float64) int {
-	if offset > 0 {
-		return width + 1
-	}
-	return width
+func StrokeWidthExtent(width float64) int {
+	return int(math.Ceil(width))
 }
 
 func validateRenderDash(path string, dash, strokeWidth float64) error {
@@ -675,7 +668,7 @@ func validateRenderTextNumbers(path, prefix string, text Text) error {
 func validateRenderShapeIntegerBounds(path string, targetShape Shape) error {
 	maxInt := int64(^uint(0) >> 1)
 	minInt := -maxInt - 1
-	stroke := StrokeWidthExtent(targetShape.StrokeWidth, targetShape.StrokeWidthOffset)
+	stroke := StrokeWidthExtent(targetShape.StrokeWidth)
 	halfStroke := int64(stroke/2 + stroke%2)
 	dx, dy := 0., 0.
 	if p := targetShape.MotionOffset; p != nil {

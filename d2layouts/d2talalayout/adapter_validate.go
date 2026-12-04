@@ -196,7 +196,7 @@ func validateD2Style(owner string, style d2graph.Style) error {
 	}
 	if style.StrokeWidth != nil {
 		value, err := strconv.ParseFloat(style.StrokeWidth.Value, 64)
-		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 || value > maxResultCoordinate {
+		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || strings.ContainsAny(style.StrokeWidth.Value, "_xXpP") || value < 0 || value > maxResultCoordinate {
 			return fmt.Errorf("%s has invalid stroke-width %q", owner, style.StrokeWidth.Value)
 		}
 	}

@@ -36,7 +36,7 @@ func (b *builder) buildConnectionMask(viewBox d2scene.Box) (*d2scene.Mask, error
 			continue
 		}
 		box, topLeft := shapeLabelPlacement(targetShape)
-		holeBox, ok := borderLabelMaskBox(position, topLeft, targetShape.LabelWidth, targetShape.LabelHeight, box, targetShape.RenderedStrokeWidth())
+		holeBox, ok := borderLabelMaskBox(position, topLeft, targetShape.LabelWidth, targetShape.LabelHeight, box, targetShape.StrokeWidth)
 		if !ok || holeBox.Width <= 0 || holeBox.Height <= 0 {
 			continue
 		}

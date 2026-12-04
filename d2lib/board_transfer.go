@@ -234,7 +234,7 @@ func transferWireCrosses(wire *d2target.Connection, dx, dy int, old, next *d2tar
 		return true
 	}
 	// Allow clearance for the rounded dimensions and the measured stroke widths.
-	pad := 1.5 + (wire.RenderedStrokeWidth()+old.RenderedStrokeWidth())/2
+	pad := 1.5 + (wire.StrokeWidth+old.StrokeWidth)/2
 	var last geo.Point
 	for cmd := range wire.PathCommands(&geo.Point{}, &geo.Point{}) {
 		start := last

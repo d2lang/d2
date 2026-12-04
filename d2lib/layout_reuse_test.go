@@ -72,7 +72,7 @@ steps: {
 		t.Fatalf("scenario style output was not preserved: fill = %q, want red", got)
 	}
 	if got := shapeByID(t, optimized.Steps[1], "a").StrokeWidth; got != 5 {
-		t.Fatalf("step style output was not preserved: stroke width = %d, want 5", got)
+		t.Fatalf("step style output was not preserved: stroke width = %v, want 5", got)
 	}
 }
 

@@ -116,7 +116,7 @@ func (b *builder) shapeLinkRegion(object string, targetShape d2target.Shape) (d2
 	}
 	urlValue, target := linkDestination(targetShape.Link)
 	pos := targetShape.RenderedPosition()
-	strokeWidth := targetShape.RenderedStrokeWidth()
+	strokeWidth := targetShape.StrokeWidth
 	region := d2scene.LinkRegion{
 		// PDF/PPTX annotations expand a shape by its full stroke width on every
 		// side.

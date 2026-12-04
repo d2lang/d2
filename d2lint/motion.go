@@ -215,7 +215,7 @@ func findStarts(before, after map[string]*d2target.Shape, ms int, starts map[str
 		was, now := visible(old), visible(s)
 		if was != now || was && (old.RenderedPosition() != s.RenderedPosition() || old.Width != s.Width || old.Height != s.Height ||
 			old.Opacity != s.Opacity || old.Fill != s.Fill || old.Stroke != s.Stroke || old.Animated != s.Animated ||
-			old.RenderedStrokeWidth() != s.RenderedStrokeWidth() || old.StrokeDash != s.StrokeDash || old.BorderRadius != s.BorderRadius ||
+			old.StrokeWidth != s.StrokeWidth || old.StrokeDash != s.StrokeDash || old.BorderRadius != s.BorderRadius ||
 			old.Label != s.Label || s.Label != "" && (old.FontSize != s.FontSize || old.Color != s.Color)) {
 			starts[id] = ms
 		}

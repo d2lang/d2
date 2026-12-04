@@ -2358,7 +2358,7 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 		case "opacity":
 			return matchesFilterValue(d2ast.FlatUnquotedString("1"), filter)
 		case "stroke-width":
-			return matchesFilterValue(d2ast.FlatUnquotedString("2"), filter)
+			return matchesFilterValue(d2ast.FlatUnquotedString("1.5"), filter)
 		case "icon", "tooltip", "link", "annotation":
 			return matchesFilterValue(d2ast.FlatUnquotedString(""), filter)
 		case "shadow", "multiple", "3d", "animated", "filled":

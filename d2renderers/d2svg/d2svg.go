@@ -437,7 +437,6 @@ func renderLegendConnectionIcon(c d2target.Connection, x, y int, theme *d2themes
 	legendConn.DstArrow = c.DstArrow
 	legendConn.StrokeDash = c.StrokeDash
 	legendConn.StrokeWidth = c.StrokeWidth
-	legendConn.StrokeWidthOffset = c.StrokeWidthOffset
 	legendConn.Stroke = c.Stroke
 	legendConn.Fill = c.Fill
 	legendConn.BorderRadius = c.BorderRadius
@@ -486,7 +485,7 @@ func arrowheadMarkerID(diagramHash string, isTarget bool, connection d2target.Co
 	if compact {
 		scope, base, end = strings.TrimPrefix(diagramHash, "d2-"), 36, "_"
 	}
-	paint := fmt.Sprintf("%s,%t,%s,%s", arrowhead, isTarget, strconv.FormatFloat(connection.RenderedStrokeWidth(), 'f', -1, 64), connection.Stroke)
+	paint := fmt.Sprintf("%s,%t,%s,%s", arrowhead, isTarget, strconv.FormatFloat(connection.StrokeWidth, 'f', -1, 64), connection.Stroke)
 	id := "mk-" + scope + "-" + hash(paint, base)
 	if placement != "" {
 		id += "-" + hash(placement, base)
@@ -508,7 +507,7 @@ func arrowheadMarker(isTarget bool, id string, connection d2target.Connection, i
 	if !isTarget {
 		arrowhead = connection.SrcArrow
 	}
-	strokeWidth := connection.RenderedStrokeWidth()
+	strokeWidth := connection.StrokeWidth
 	width, height := arrowhead.Dimensions(strokeWidth)
 
 	markerWidth := width
@@ -1204,7 +1203,7 @@ func writeCode(writer *objectWriter, text d2target.Text, tl *geo.Point, frame *d
 			rectEl.ClassName = "shape"
 			rectEl.Style = fmt.Sprintf(`fill:%s;stroke-width:%s;`,
 				style.Get(chroma.Background).Background.String(),
-				svg.FormatFloat(frame.RenderedStrokeWidth()),
+				svg.FormatFloat(frame.StrokeWidth),
 			)
 			writer.element(rectEl)
 			// Padding = 0.5em
@@ -1824,9 +1823,9 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 		}
 		if labelPosition.IsBorder() {
 			if sketch {
-				labelMask = makeBorderLabelMask(labelPosition, labelTL, targetShape.LabelWidth, targetShape.LabelHeight, box, targetShape.RenderedStrokeWidth(), 1.0, tl)
+				labelMask = makeBorderLabelMask(labelPosition, labelTL, targetShape.LabelWidth, targetShape.LabelHeight, box, targetShape.StrokeWidth, 1.0, tl)
 			} else {
-				labelMask = makeBorderLabelMask(labelPosition, labelTL, targetShape.LabelWidth, targetShape.LabelHeight, box, targetShape.RenderedStrokeWidth(), 1.0, nil)
+				labelMask = makeBorderLabelMask(labelPosition, labelTL, targetShape.LabelWidth, targetShape.LabelHeight, box, targetShape.StrokeWidth, 1.0, nil)
 			}
 		}
 
@@ -2677,7 +2676,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	}
 
 	// This shift is for background el to envelop the diagram
-	strokeWidth := diagram.Root.RenderedStrokeWidth()
+	strokeWidth := diagram.Root.StrokeWidth
 	strokePadding := int(math.Ceil(strokeWidth / 2.))
 	left, top, w, h, ok := expandDimensions(left, top, w, h, strokePadding)
 	if !ok {

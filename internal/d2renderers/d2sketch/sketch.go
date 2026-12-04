@@ -125,7 +125,7 @@ func Rectangle(g *rough.Generator, width, height float64, borderRadius int, opti
 
 func Rect(shape d2target.Shape, diagramHash string) (string, error) {
 	g := newGenerator()
-	paths, err := computeRoughPathData(g, Rectangle(g, float64(shape.Width), float64(shape.Height), shape.BorderRadius, baseOptions(shape.RenderedStrokeWidth())))
+	paths, err := computeRoughPathData(g, Rectangle(g, float64(shape.Width), float64(shape.Height), shape.BorderRadius, baseOptions(shape.StrokeWidth)))
 	if err != nil {
 		return "", err
 	}
@@ -170,7 +170,7 @@ func Rect(shape d2target.Shape, diagramHash string) (string, error) {
 
 func DoubleRect(shape d2target.Shape, diagramHash string) (string, error) {
 	g := newGenerator()
-	pathsBigRect, err := computeRoughPathData(g, Rectangle(g, float64(shape.Width), float64(shape.Height), shape.BorderRadius, baseOptions(shape.RenderedStrokeWidth())))
+	pathsBigRect, err := computeRoughPathData(g, Rectangle(g, float64(shape.Width), float64(shape.Height), shape.BorderRadius, baseOptions(shape.StrokeWidth)))
 	if err != nil {
 		return "", err
 	}
@@ -178,7 +178,7 @@ func DoubleRect(shape d2target.Shape, diagramHash string) (string, error) {
 		float64(shape.Width-d2target.INNER_BORDER_OFFSET*2),
 		float64(shape.Height-d2target.INNER_BORDER_OFFSET*2),
 		shape.BorderRadius,
-		baseOptions(shape.RenderedStrokeWidth())))
+		baseOptions(shape.StrokeWidth)))
 	if err != nil {
 		return "", err
 	}
@@ -244,7 +244,7 @@ func Oval(shape d2target.Shape, diagramHash string) (string, error) {
 	g := newGenerator()
 	paths, err := computeRoughPathData(g, g.Ellipse(
 		float64(shape.Width/2), float64(shape.Height/2),
-		float64(shape.Width), float64(shape.Height), baseOptions(shape.RenderedStrokeWidth())))
+		float64(shape.Width), float64(shape.Height), baseOptions(shape.StrokeWidth)))
 	if err != nil {
 		return "", err
 	}
@@ -291,7 +291,7 @@ func DoubleOval(shape d2target.Shape, diagramHash string) (string, error) {
 	g := newGenerator()
 	pathsBigCircle, err := computeRoughPathData(g, g.Ellipse(
 		float64(shape.Width/2), float64(shape.Height/2),
-		float64(shape.Width), float64(shape.Height), baseOptions(shape.RenderedStrokeWidth())))
+		float64(shape.Width), float64(shape.Height), baseOptions(shape.StrokeWidth)))
 	if err != nil {
 		return "", err
 	}
@@ -299,7 +299,7 @@ func DoubleOval(shape d2target.Shape, diagramHash string) (string, error) {
 		float64(shape.Width/2), float64(shape.Height/2),
 		float64(shape.Width-d2target.INNER_BORDER_OFFSET*2),
 		float64(shape.Height-d2target.INNER_BORDER_OFFSET*2),
-		baseOptions(shape.RenderedStrokeWidth())))
+		baseOptions(shape.StrokeWidth)))
 	if err != nil {
 		return "", err
 	}
@@ -365,7 +365,7 @@ func Paths(shape d2target.Shape, diagramHash string, paths []string) (string, er
 	output, paint, stroke := pencilSVGPaint(shape, diagramHash, shape.Pos.X, shape.Pos.Y)
 	for _, path := range paths {
 		g := newGenerator()
-		sketchPaths, err := computeRoughPathData(g, g.Path(path, baseOptions(shape.RenderedStrokeWidth())))
+		sketchPaths, err := computeRoughPathData(g, g.Path(path, baseOptions(shape.StrokeWidth)))
 		if err != nil {
 			return "", err
 		}
@@ -509,7 +509,7 @@ func ConnectionWithAttributes(connection d2target.Connection, path string, attri
 func Table(shape d2target.Shape) (string, error) {
 	output := ""
 	g := newGenerator()
-	paths, err := computeRoughPathData(g, g.Rectangle(0, 0, float64(shape.Width), float64(shape.Height), baseOptions(shape.RenderedStrokeWidth())))
+	paths, err := computeRoughPathData(g, g.Rectangle(0, 0, float64(shape.Width), float64(shape.Height), baseOptions(shape.StrokeWidth)))
 	if err != nil {
 		return "", err
 	}
@@ -666,7 +666,7 @@ func Table(shape d2target.Shape) (string, error) {
 func Class(shape d2target.Shape) (string, error) {
 	output := ""
 	g := newGenerator()
-	paths, err := computeRoughPathData(g, g.Rectangle(0, 0, float64(shape.Width), float64(shape.Height), baseOptions(shape.RenderedStrokeWidth())))
+	paths, err := computeRoughPathData(g, g.Rectangle(0, 0, float64(shape.Width), float64(shape.Height), baseOptions(shape.StrokeWidth)))
 	if err != nil {
 		return "", err
 	}
@@ -963,7 +963,7 @@ func ArrowheadsWithPaint(connection d2target.Connection, srcAdj, dstAdj *geo.Poi
 			continue
 		}
 		g := newGenerator()
-		arrow, extra, ok := arrowheadDrawable(g, end.arrow, end.stroke, connection.RenderedStrokeWidth())
+		arrow, extra, ok := arrowheadDrawable(g, end.arrow, end.stroke, connection.StrokeWidth)
 		if !ok {
 			return "", nil
 		}

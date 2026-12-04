@@ -604,7 +604,7 @@ func (diagram Diagram) InkBoundingBox() (topLeft, bottomRight Point) {
 	}
 
 	for _, connection := range diagram.Connections {
-		stroke := StrokeWidthExtent(connection.StrokeWidth, connection.StrokeWidthOffset)
+		stroke := StrokeWidthExtent(connection.StrokeWidth)
 		halfStroke := stroke/2 + stroke%2
 		if connection.IconAnimation != nil {
 			// Reserve the entire trip so playback keeps the same viewport across emissions.
@@ -664,7 +664,7 @@ func (diagram Diagram) InkBoundingBox() (topLeft, bottomRight Point) {
 // shapeInkBounds includes the complete painted group before enclosing it in
 // integer viewport coordinates. Only this shape moves with its translation.
 func (diagram *Diagram) shapeInkBounds(targetShape *Shape) (x1, y1, x2, y2 int) {
-	stroke := StrokeWidthExtent(targetShape.StrokeWidth, targetShape.StrokeWidthOffset)
+	stroke := StrokeWidthExtent(targetShape.StrokeWidth)
 	halfStroke := stroke/2 + stroke%2
 	x1, y1 = targetShape.Pos.X-halfStroke, targetShape.Pos.Y-halfStroke
 	x2, y2 = targetShape.Pos.X+targetShape.Width+halfStroke, targetShape.Pos.Y+targetShape.Height+halfStroke
@@ -991,12 +991,10 @@ type Shape struct {
 	Width  int   `json:"width"`
 	Height int   `json:"height"`
 
-	Opacity     float64 `json:"opacity"`
-	StrokeDash  float64 `json:"strokeDash"`
-	StrokeWidth int     `json:"strokeWidth"`
-	// Tween frames retain the subpixel difference from the integer layout width.
-	StrokeWidthOffset float64 `json:"strokeWidthOffset,omitempty"`
-	StrokeOpacity     float64 `json:"strokeOpacity,omitempty"`
+	Opacity       float64 `json:"opacity"`
+	StrokeDash    float64 `json:"strokeDash"`
+	StrokeWidth   float64 `json:"strokeWidth"`
+	StrokeOpacity float64 `json:"strokeOpacity,omitempty"`
 
 	BorderRadius int `json:"borderRadius"`
 
@@ -1192,10 +1190,6 @@ func (c *Connection) LabelFillBounds(x, y float64) (left, top, width, height flo
 	return x, y, width, height
 }
 
-func (s Shape) RenderedStrokeWidth() float64 {
-	return float64(s.StrokeWidth) + s.StrokeWidthOffset
-}
-
 // CanShadeSketchFill reports whether the shape has a single solid sketch surface.
 func (s *Shape) CanShadeSketchFill() bool {
 	if s.ThreeDee || s.Multiple || (s.FillPattern != "" && s.FillPattern != "none") {
@@ -1235,12 +1229,12 @@ func (s Shape) GetFontColor() string {
 func (s Shape) CSSStyle() string {
 	out := ""
 
-	out += "stroke-width:" + svg.FormatFloat(s.RenderedStrokeWidth()) + ";"
+	out += "stroke-width:" + svg.FormatFloat(s.StrokeWidth) + ";"
 	if s.StrokeOpacity > 0 && s.StrokeOpacity < 1 {
 		out += "stroke-opacity:" + svg.FormatFloat(s.StrokeOpacity) + ";"
 	}
 	if s.StrokeDash != 0 {
-		dashSize, gapSize := svg.GetStrokeDashAttributes(s.RenderedStrokeWidth(), s.StrokeDash)
+		dashSize, gapSize := svg.GetStrokeDashAttributes(s.StrokeWidth, s.StrokeDash)
 		out += "stroke-dasharray:" + svg.FormatFloat(dashSize) + "," + svg.FormatFloat(gapSize) + ";"
 	}
 
@@ -1386,12 +1380,10 @@ type Connection struct {
 	DstArrow Arrowhead `json:"dstArrow"`
 	DstLabel *Text     `json:"dstLabel,omitempty"`
 
-	Opacity     float64 `json:"opacity"`
-	StrokeDash  float64 `json:"strokeDash"`
-	StrokeWidth int `json:"strokeWidth"`
-	// Tween frames retain the subpixel difference from the integer layout width.
-	StrokeWidthOffset float64 `json:"strokeWidthOffset,omitempty"`
-	Stroke            string  `json:"stroke"`
+	Opacity      float64 `json:"opacity"`
+	StrokeDash   float64 `json:"strokeDash"`
+	StrokeWidth  float64 `json:"strokeWidth"`
+	Stroke       string  `json:"stroke"`
 	Fill              string  `json:"fill,omitempty"`
 	FillOpacity       float64 `json:"fillOpacity,omitempty"`
 	BorderRadius      float64 `json:"borderRadius,omitempty"`
@@ -1484,7 +1476,7 @@ func (c *Connection) GetIconPosition() *geo.Point {
 
 	point, _ := label.FromString(c.IconPosition).GetPointOnRoute(
 		c.Route,
-		c.RenderedStrokeWidth(),
+		c.StrokeWidth,
 		-1,
 		size,
 		size,
@@ -1508,10 +1500,6 @@ func BaseConnection() *Connection {
 	}
 }
 
-func (c Connection) RenderedStrokeWidth() float64 {
-	return float64(c.StrokeWidth) + c.StrokeWidthOffset
-}
-
 func (c Connection) GetFontColor() string {
 	if c.Color != color.Empty {
 		return c.Color
@@ -1522,13 +1510,13 @@ func (c Connection) GetFontColor() string {
 func (c Connection) CSSStyle() string {
 	out := ""
 
-	out += "stroke-width:" + svg.FormatFloat(c.RenderedStrokeWidth()) + ";"
+	out += "stroke-width:" + svg.FormatFloat(c.StrokeWidth) + ";"
 	strokeDash := c.StrokeDash
 	if strokeDash == 0 && c.Animated {
 		strokeDash = 5
 	}
 	if strokeDash != 0 {
-		dashSize, gapSize := svg.GetStrokeDashAttributes(c.RenderedStrokeWidth(), strokeDash)
+		dashSize, gapSize := svg.GetStrokeDashAttributes(c.StrokeWidth, strokeDash)
 		out += "stroke-dasharray:" + svg.FormatFloat(dashSize) + "," + svg.FormatFloat(gapSize) + ";"
 
 		if c.MotionDashOffset != 0 {
@@ -1592,7 +1580,7 @@ func (connection *Connection) GetArrowheadLabelPosition(isDst bool) *geo.Point {
 		}
 	}
 
-	strokeWidth := connection.RenderedStrokeWidth()
+	strokeWidth := connection.StrokeWidth
 
 	labelTL, _ := label.UnlockedTop.GetPointOnRoute(connection.Route, strokeWidth, position, width, height)
 

@@ -72,7 +72,7 @@ func TestBuildSupportsEveryArrowheadAtBothEndpoints(t *testing.T) {
 			route := connection.Children[0].Primitive.(d2scene.Path)
 			strokePaint := route.Stroke.Paint
 			background := document.Root.Children[0].Primitive.(d2scene.Rect).Fill
-			width, height := arrowhead.Dimensions(float64(diagram.Connections[0].StrokeWidth))
+			width, height := arrowhead.Dimensions(diagram.Connections[0].StrokeWidth)
 			for _, endpoint := range []struct {
 				name     string
 				index    int
@@ -105,9 +105,9 @@ func TestBuildSupportsEveryArrowheadAtBothEndpoints(t *testing.T) {
 
 func TestFractionalStrokeWidthMatchesShapeRouteAndArrowhead(t *testing.T) {
 	diagram := validDiagram()
-	diagram.Shapes[1].StrokeWidthOffset = .25
+	diagram.Shapes[1].StrokeWidth = 2.25
 	conn := &diagram.Connections[0]
-	conn.StrokeWidthOffset = .5
+	conn.StrokeWidth = 2.5
 	conn.DstArrow = d2target.UnfilledTriangleArrowhead
 	conn.StrokeDash = 3
 

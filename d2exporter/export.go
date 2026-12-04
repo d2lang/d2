@@ -111,7 +111,7 @@ func toAnnotation(a *d2graph.Annotation, defaultShape string) *d2target.Annotati
 func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily) (*d2target.Diagram, error) {
 	diagram := d2target.NewDiagram()
 	if g.Root.Style.StrokeWidth != nil {
-		diagram.Root.StrokeWidth, diagram.Root.StrokeWidthOffset = g.Root.StrokeWidth()
+		diagram.Root.StrokeWidth = g.Root.StrokeWidth()
 	}
 	applyStyles(&diagram.Root, g.Root)
 	if g.Root.IsSequenceDiagramV2() {
@@ -426,7 +426,7 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 		}
 	}
 
-	shape.StrokeWidth, shape.StrokeWidthOffset = obj.StrokeWidth()
+	shape.StrokeWidth = obj.StrokeWidth()
 	if obj.IsSequenceDiagramGroup() {
 		// An authored frame fill tints the participant groups beneath it.
 		// Unstyled v2 frames use a solid, theme-appropriate shade by depth.
@@ -625,10 +625,9 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	}
 
 	if edge.Style.StrokeWidth != nil {
-		connection.StrokeWidth, connection.StrokeWidthOffset = d2graph.ParseStrokeWidth(edge.Style.StrokeWidth)
+		connection.StrokeWidth = d2graph.ParseStrokeWidth(edge.Style.StrokeWidth)
 	} else {
-		connection.StrokeWidth = 1
-		connection.StrokeWidthOffset = 0.5
+		connection.StrokeWidth = 1.5
 	}
 
 	if edge.Style.Fill != nil {

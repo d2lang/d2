@@ -92,7 +92,7 @@ func SharedShapeBorders(shapes []d2target.Shape, eligible func(int) bool, coveri
 				i := order[end]
 				next := &shapes[i]
 				if duplicate[next.ID] || !canShareBorder(next, opaque) || (eligible != nil && !eligible(i)) || s.ZIndex != next.ZIndex ||
-					borderInk(s) != borderInk(next) || s.RenderedStrokeWidth() != next.RenderedStrokeWidth() || !slices.Equal(s.Classes, next.Classes) {
+					borderInk(s) != borderInk(next) || s.StrokeWidth != next.StrokeWidth || !slices.Equal(s.Classes, next.Classes) {
 					break
 				}
 				end++
@@ -126,7 +126,7 @@ func borderInk(s *d2target.Shape) string {
 }
 
 func canShareBorder(s *d2target.Shape, opaque map[string]bool) bool {
-	if s.Opacity != 1 || s.RenderedStrokeWidth() <= 0 || s.Width <= 0 || s.Height <= 0 || s.StrokeDash != 0 ||
+	if s.Opacity != 1 || s.StrokeWidth <= 0 || s.Width <= 0 || s.Height <= 0 || s.StrokeDash != 0 ||
 		s.Animated || s.Multiple || s.DoubleBorder || s.Shadow || s.ThreeDee || s.Blend || s.SketchFillTransition != nil ||
 		s.MotionOffset != nil || s.MotionScale != 0 || s.MotionClip != nil || s.MotionLabelTopLeft != nil ||
 		s.MotionLabelBox != nil || s.RowReveal != nil || s.OutlineProgress != nil || s.Annotation != nil || s.LeavingAnnotation != nil ||

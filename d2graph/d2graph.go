@@ -401,9 +401,7 @@ func (e *Edge) Arrowheads() (d2target.Arrowhead, d2target.Arrowhead) {
 
 // EndpointStrokeWidths includes the subpixel width of tweened shapes.
 func (e *Edge) EndpointStrokeWidths() (float64, float64) {
-	src, srcOffset := e.Src.StrokeWidth()
-	dst, dstOffset := e.Dst.StrokeWidth()
-	return float64(src) + srcOffset, float64(dst) + dstOffset
+	return e.Src.StrokeWidth(), e.Dst.StrokeWidth()
 }
 
 func (a *Attributes) ToArrowhead() d2target.Arrowhead {
@@ -514,7 +512,7 @@ func (s *Style) Apply(key, value string) error {
 			break
 		}
 		f, err := strconv.ParseFloat(value, 64)
-		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > 15 {
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || strings.ContainsAny(value, "_xXpP") || f < 0 || f > 15 {
 			return errors.New(`expected "stroke-width" to be a number between 0 and 15`)
 		}
 		s.StrokeWidth.Value = value
@@ -777,38 +775,37 @@ func (obj *Object) GetFill() string {
 	return color.N7
 }
 
-// ParseStrokeWidth splits an authored stroke-width scalar (integer or decimal)
-// and any tween offset into whole and fractional parts.
-func ParseStrokeWidth(stroke *Scalar) (int, float64) {
+// ParseStrokeWidth returns an authored stroke-width scalar (integer or decimal)
+// combined with any subpixel tween offset.
+func ParseStrokeWidth(stroke *Scalar) float64 {
 	if stroke == nil {
-		return 0, 0
+		return 0
 	}
 	f, err := strconv.ParseFloat(stroke.Value, 64)
 	if err != nil {
-		return 0, stroke.TweenOffset
+		return stroke.TweenOffset
 	}
-	whole := math.Floor(f)
-	return int(whole), (f - whole) + stroke.TweenOffset
+	return f + stroke.TweenOffset
 }
 
-// StrokeWidth gives the rendered whole and subpixel parts of a shape stroke.
-func (obj *Object) StrokeWidth() (int, float64) {
+// StrokeWidth gives the rendered width of a shape stroke.
+func (obj *Object) StrokeWidth() float64 {
 	if stroke := obj.Style.StrokeWidth; stroke != nil {
 		return ParseStrokeWidth(stroke)
 	}
 	if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup || obj.isSequenceActivationBar() {
-		return 1, 0
+		return 1
 	}
 	if obj.IsSequenceDiagram() || obj.IsSequenceDiagramGroup() {
-		return 0, 0
+		return 0
 	}
 	if obj.OuterSequenceDiagram() != nil {
-		return d2target.DEFAULT_SHAPE_STROKE_WIDTH, 0
+		return d2target.DEFAULT_SHAPE_STROKE_WIDTH
 	}
 	if obj.IsContainer() {
-		return 1, 0
+		return 1
 	}
-	return 1, 0.5
+	return 1.5
 }
 
 func (obj *Object) GetStroke(dashGapSize interface{}) string {

@@ -45,7 +45,7 @@ func SharedShaftGroups(connections []d2target.Connection, shapes map[string]d2ta
 		}
 		if run := runs[c.ZIndex]; len(run) > 0 {
 			prev := &connections[run[len(run)-1]]
-			if c.Stroke != prev.Stroke || c.RenderedStrokeWidth() != prev.RenderedStrokeWidth() || !slices.Equal(c.Classes, prev.Classes) {
+			if c.Stroke != prev.Stroke || c.StrokeWidth != prev.StrokeWidth || !slices.Equal(c.Classes, prev.Classes) {
 				flush(c.ZIndex)
 			}
 		}
@@ -120,7 +120,7 @@ func groupShaftRun(connections []d2target.Connection, shapes map[string]d2target
 }
 
 func canShareShaft(c *d2target.Connection) bool {
-	return c.Opacity == 1 && c.RenderedStrokeWidth() > 0 && c.StrokeDash == 0 && !c.Animated &&
+	return c.Opacity == 1 && c.StrokeWidth > 0 && c.StrokeDash == 0 && !c.Animated &&
 		c.Label == "" && c.SrcLabel == nil && c.DstLabel == nil && c.Tooltip == "" &&
 		!c.HasStaticIcon() && c.IconAnimation == nil && c.Annotation == nil && c.LeavingAnnotation == nil &&
 		c.MotionClip == nil && c.MotionLabel == nil && c.MotionTip == "" && c.MotionDashOffset == 0

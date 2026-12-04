@@ -281,9 +281,8 @@ export interface ShapeBase {
   height: number /* int */;
   opacity: number /* float64 */;
   strokeDash: number /* float64 */;
-  strokeWidth: number /* int */;
-  /** Add to strokeWidth for the visible width of a sampled frame. */
-  strokeWidthOffset?: number;
+  strokeWidth: number /* float64 */;
+  strokeOpacity?: number /* float64 */;
   borderRadius: number /* int */;
   fill: string;
   fillPattern?: string;
@@ -421,11 +420,10 @@ export interface Connection extends Text {
   dstLabel?: Text;
   opacity: number /* float64 */;
   strokeDash: number /* float64 */;
-  strokeWidth: number /* int */;
-  /** Add to strokeWidth for the visible width of a sampled frame. */
-  strokeWidthOffset?: number;
+  strokeWidth: number /* float64 */;
   stroke: string;
   fill?: string;
+  fillOpacity?: number /* float64 */;
   borderRadius?: number /* float64 */;
   labelPosition: string;
   labelPercentage: number /* float64 */;

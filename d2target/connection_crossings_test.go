@@ -76,7 +76,7 @@ func TestConnectionCrossings(t *testing.T) {
 				}
 				for _, point := range want {
 					found := slices.ContainsFunc(got, func(gap ConnectionGap) bool {
-						return math.Hypot(gap.Center.X-point.X, gap.Center.Y-point.Y) < 0.5 && gap.Radius > float64(tt.edges[i].StrokeWidth)/2
+						return math.Hypot(gap.Center.X-point.X, gap.Center.Y-point.Y) < 0.5 && gap.Radius > tt.edges[i].StrokeWidth/2
 					})
 					if !found {
 						t.Errorf("missing gap at %v on %s: %v", point, tt.edges[i].ID, got)

@@ -164,7 +164,7 @@ func tweenCaptionBox(s *d2target.Shape, pos label.Position) image.Rectangle {
 // independent text bounds and are handled conservatively by the caller.
 func tweenShapeBadgeBox(s *d2target.Shape) image.Rectangle {
 	pos := s.RenderedPosition()
-	stroke := int(math.Ceil(s.RenderedStrokeWidth()))
+	stroke := int(math.Ceil(s.StrokeWidth))
 	cx := int(math.Round(pos.X)) + s.Width
 	cy := int(math.Round(pos.Y))
 	return image.Rect(cx-16-stroke, cy-16-stroke, cx+16+stroke, cy+16+stroke)
@@ -215,7 +215,7 @@ func (f *tweenCaptionFrame) clearBox(owner *d2target.Shape, edge *d2target.Conne
 			}
 		}
 		if s != owner {
-			pad := int(math.Ceil(s.RenderedStrokeWidth() / 2))
+			pad := int(math.Ceil(s.StrokeWidth / 2))
 			body := tweenShapeBody(f.board, i, pad, !ancestor)
 			if tweenRouteClip(body, s.MotionClip).Overlaps(box) && (!ancestor || !tweenCaptionFits(s, box, pad)) {
 				return false

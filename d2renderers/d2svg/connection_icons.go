@@ -55,7 +55,7 @@ func drawMovingConnectionIcons(w *objectWriter, scope string, c d2target.Connect
 		}
 		scope += "-t" + strconv.Itoa(s.StartMS)
 	}
-	path := c.IconMotionPath(shapes[c.Src].RenderedStrokeWidth(), shapes[c.Dst].RenderedStrokeWidth())
+	path := c.IconMotionPath(shapes[c.Src].StrokeWidth, shapes[c.Dst].StrokeWidth)
 	period := path.LaunchPeriod(c.IconAnimation)
 	if path.Length() <= 0 || c.IconSchedule == nil && c.IconPositions == nil && (math.IsInf(period, 1) || !(period > 0)) {
 		return

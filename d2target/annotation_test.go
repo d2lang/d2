@@ -253,7 +253,7 @@ func TestAnnotationOnConnection(t *testing.T) {
 	}
 	mark := d.AnnotationMarks()[0]
 	// A trace is a highlighter over the whole route.
-	if mark.Opacity >= 1 || mark.Width <= float64(d.Connections[0].StrokeWidth) {
+	if mark.Opacity >= 1 || mark.Width <= d.Connections[0].StrokeWidth {
 		t.Fatalf("trace has width %v and opacity %v", mark.Width, mark.Opacity)
 	}
 	if first, last := mark.Strokes[0][0], mark.Strokes[0][len(mark.Strokes[0])-1]; first.X != 100 || last.X != 300 {

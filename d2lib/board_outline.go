@@ -228,7 +228,7 @@ const (
 func (o *boardOutline) canTraceDuringGather(panel *d2graph.Object, wrapped map[*d2graph.Object]*d2graph.Object, shapes map[string]*d2target.Shape) bool {
 	s := shapes[panel.AbsID()]
 	border := image.Rect(s.Pos.X, s.Pos.Y, s.Pos.X+s.Width, s.Pos.Y+s.Height)
-	pad := int(math.Ceil(s.RenderedStrokeWidth()/2)) + 1
+	pad := int(math.Ceil(s.StrokeWidth/2)) + 1
 	inside, outside := border.Inset(pad), border.Inset(-pad)
 	var title image.Rectangle
 	if s.Label != "" {
@@ -264,7 +264,7 @@ func (o *boardOutline) canTraceDuringGather(panel *d2graph.Object, wrapped map[*
 		}
 		start := pickup(child)
 		final := image.Rect(child.Pos.X, child.Pos.Y, child.Pos.X+child.Width, child.Pos.Y+child.Height)
-		sweep := final.Union(image.Rect(0, 0, child.Width, child.Height).Add(start)).Inset(-int(math.Ceil(child.RenderedStrokeWidth() / 2)))
+		sweep := final.Union(image.Rect(0, 0, child.Width, child.Height).Add(start)).Inset(-int(math.Ceil(child.StrokeWidth / 2)))
 		if members[id] {
 			if !sweep.In(inside) {
 				return false
@@ -299,7 +299,7 @@ func gatherWireSweep(wire gridEdgeLayout, pickup func(*d2target.Shape) image.Poi
 		center := image.Rect(end.Width/2, end.Height/2, end.Width/2+1, end.Height/2+1)
 		sweep = sweep.Union(center.Add(start)).Union(center.Add(last))
 	}
-	return sweep.Inset(-int(math.Ceil(boardArrowReach(wire.edge) + wire.edge.RenderedStrokeWidth()/2 + 1)))
+	return sweep.Inset(-int(math.Ceil(boardArrowReach(wire.edge) + wire.edge.StrokeWidth/2 + 1)))
 }
 
 // Both pen tips cover w+h: half the top, a side, and half the bottom.

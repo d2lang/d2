@@ -73,7 +73,7 @@ func (m *gridMotion) planGridFolds(old, next map[string]*gridNode) {
 			// Use the child's actual slot, so cards in the same row appear
 			// together and deeper rows wait until the shell can contain them.
 			s := child.shape
-			pad := (s.StrokeWidth + f.open.StrokeWidth + 2) / 2
+			pad := int(math.Ceil((s.StrokeWidth+f.open.StrokeWidth)/2)) + 1
 			required := func(closed, expanded, farEdge int) float64 {
 				if expanded <= closed {
 					return 0
@@ -139,7 +139,7 @@ func (d gridFoldDetail) sample(s d2target.Shape, fraction, travel float64) (d2ta
 	s.Width, s.Height = d.endpoint.Width, d.endpoint.Height
 	s.Opacity *= visible
 	if t < 1 {
-		inset := (max(f.closed.StrokeWidth, f.open.StrokeWidth) + 1) / 2
+		inset := int(math.Ceil(max(f.closed.StrokeWidth, f.open.StrokeWidth) / 2))
 		w := gridLerpInt(f.closed.Width, f.open.Width, t) - 2*inset
 		h := gridLerpInt(f.closed.Height, f.open.Height, t) - 2*inset
 		if w <= 0 || h <= 0 {

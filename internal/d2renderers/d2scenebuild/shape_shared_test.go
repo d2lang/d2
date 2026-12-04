@@ -277,7 +277,7 @@ func TestConnectionSharesShapeBorderPixels(t *testing.T) {
 }
 
 func TestShortConnectionOnLongerShapeBorder(t *testing.T) {
-	for _, width := range []int{1, 2, 5} {
+	for _, width := range []float64{1, 1.5, 2, 5} {
 		d := validDiagram()
 		box := effectTestShape("box", d2target.ShapeRectangle, 35, 10, 50, 30)
 		box.Fill, box.Stroke, box.StrokeWidth = "transparent", "#000", width
@@ -291,7 +291,7 @@ func TestShortConnectionOnLongerShapeBorder(t *testing.T) {
 		for y := 6; y <= 14; y++ {
 			for x := 35; x < 77; x++ {
 				if actual, expected := got(x, y), want(x, y); actual != expected {
-					t.Fatalf("width %d at (%d,%d) = %v, uninterrupted border = %v", width, x, y, actual, expected)
+					t.Fatalf("width %g at (%d,%d) = %v, uninterrupted border = %v", width, x, y, actual, expected)
 				}
 			}
 		}

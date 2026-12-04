@@ -15,7 +15,7 @@ func (s *Shape) CanDrawOutline() bool {
 		return false
 	}
 	return (s.Type == ShapeRectangle || s.Type == "") && s.Width > 0 && s.Height > 0 &&
-		s.Opacity > 0 && s.RenderedStrokeWidth() > 0 && s.Stroke != "" && !color.IsGradient(s.Stroke) &&
+		s.Opacity > 0 && s.StrokeWidth > 0 && s.Stroke != "" && !color.IsGradient(s.Stroke) &&
 		s.StrokeDash == 0 && s.Link == "" && s.Icon == nil && s.Tooltip == "" && !s.Blend && !s.ThreeDee && !s.Multiple && !s.DoubleBorder && !s.Shadow && !s.Animated &&
 		(s.FillPattern == "" || s.FillPattern == "none") && (s.Label == "" || !label.FromString(s.LabelPosition).IsBorder())
 }

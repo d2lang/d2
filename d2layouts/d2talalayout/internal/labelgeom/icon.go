@@ -21,6 +21,6 @@ type MovingIconGeometry struct {
 }
 
 func (icon MovingIconGeometry) LabelTopLeft(route geo.Route, curve bool, pos label.Position, fraction, width, height float64, charge func(int64) bool) *geo.Point {
-	c := &d2target.Connection{Route: route, IsCurve: curve, BorderRadius: icon.BorderRadius, StrokeWidthOffset: icon.StrokeWidth, IconLabelInsets: icon.Insets}
+	c := &d2target.Connection{Route: route, IsCurve: curve, BorderRadius: icon.BorderRadius, StrokeWidth: icon.StrokeWidth, IconLabelInsets: icon.Insets}
 	return icon.Footprint.LabelTopLeft(c, pos, fraction, width, height, charge)
 }

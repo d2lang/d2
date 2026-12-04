@@ -257,7 +257,13 @@ func appendDirectChange(changes []tweenChange, path []propertyPathPart, start, e
 		// Opacity is continuous even when authored simply as 0 and 1.
 		number.precision = -1
 		value = number
-	case "stroke-width", "stroke-dash", "border-radius", "font-size":
+	case "stroke-width":
+		number, ok := newTweenNumber(from, to)
+		if !ok || number.unit != "" {
+			return changes
+		}
+		value = number
+	case "stroke-dash", "border-radius", "font-size":
 		value = newIntegerTween(from, to)
 		if value == nil {
 			return changes

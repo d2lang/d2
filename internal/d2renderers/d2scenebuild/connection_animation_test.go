@@ -62,7 +62,7 @@ func TestBuildAnimatedConnectionDashTimingAndDirection(t *testing.T) {
 			group := findSceneNode(t, document.Root, connection.ID)
 			assertChildIDs(t, group, test.wantIDs)
 
-			dashSize, gapSize := svg.GetStrokeDashAttributes(float64(connection.StrokeWidth), 5)
+			dashSize, gapSize := svg.GetStrokeDashAttributes(connection.StrokeWidth, 5)
 			baseOffset := test.baseSign * 10 * (dashSize + gapSize)
 			duration := time.Duration(gapSize * .5 * float64(time.Second))
 			split := (connection.SrcArrow == d2target.NoArrowhead) == (connection.DstArrow == d2target.NoArrowhead)

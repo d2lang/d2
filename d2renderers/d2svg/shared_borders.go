@@ -48,7 +48,7 @@ func (w *objectWriter) borderedShape(body *svgtheme.ThemableElement, plan border
 		var border *svgtheme.ThemableElement
 		// Leave room for the antialias fringe on both sides of the stroke.
 		// On thin boxes the explicit path keeps the opposite border intact.
-		if rect != nil && len(plan.RectCuts) != 0 && min(body.Width, body.Height) > rect.RenderedStrokeWidth()+4 {
+		if rect != nil && len(plan.RectCuts) != 0 && min(body.Width, body.Height) > rect.StrokeWidth+4 {
 			// The browser rasterizes native rectangles differently from generic
 			// paths, even at corners far from the shared side. Keep the primitive.
 			border = body.Copy()
@@ -108,7 +108,7 @@ func (b borderBox) attrs() []svg.Attribute {
 func (w *objectWriter) cutRectBorder(body *svgtheme.ThemableElement, s *d2target.Shape, scope string, cuts []borderplan.BorderCut) {
 	x, y := body.X, body.Y
 	right, bottom := x+body.Width, y+body.Height
-	half := s.RenderedStrokeWidth() / 2
+	half := s.StrokeWidth / 2
 	pad := half + 2
 	bounds := borderBox{x - pad, y - pad, right + pad, bottom + pad}
 	id := svg.LiteralID(scope + "-border-" + svg.SVGID(s.ID))

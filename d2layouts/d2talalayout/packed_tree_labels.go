@@ -55,7 +55,9 @@ func packedTreeCaptionBoxes(g *layoutgraph.Graph) (endpoints, other []geo.Box, o
 		if l := e.Label; l != nil {
 			conn := d2target.BaseConnection()
 			if w := e.Style.StrokeWidth; w != nil {
-				conn.StrokeWidth, _ = strconv.Atoi(w.Value)
+				conn.StrokeWidth, _ = strconv.ParseFloat(w.Value, 64)
+			} else {
+				conn.StrokeWidth = 1.5
 			}
 			pos, pct := l.Position, e.LabelPercentage
 			if e.ReversedForLayout {
@@ -68,7 +70,7 @@ func packedTreeCaptionBoxes(g *layoutgraph.Graph) (endpoints, other []geo.Box, o
 			if e.MovingIcon.Footprint != 0 {
 				p = e.MovingIcon.LabelTopLeft(route, false, pos, pct, w, h, nil)
 			} else {
-				p, _ = pos.GetPointOnRoute(route, conn.RenderedStrokeWidth(), pct, w, h)
+				p, _ = pos.GetPointOnRoute(route, conn.StrokeWidth, pct, w, h)
 			}
 			other = append(other, *geo.NewBox(p, w, h))
 		}

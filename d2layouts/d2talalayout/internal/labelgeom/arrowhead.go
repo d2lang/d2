@@ -3,8 +3,6 @@
 package labelgeom
 
 import (
-	"math"
-
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -22,12 +20,9 @@ func ArrowheadTopLeft(
 ) *geo.Point {
 	connection := d2target.BaseConnection()
 	if strokeWidth != nil {
-		whole := math.Floor(*strokeWidth)
-		connection.StrokeWidth = int(whole)
-		connection.StrokeWidthOffset = *strokeWidth - whole
+		connection.StrokeWidth = *strokeWidth
 	} else {
-		connection.StrokeWidth = 1
-		connection.StrokeWidthOffset = 0.5
+		connection.StrokeWidth = 1.5
 	}
 	connection.Route = route
 	connection.SrcArrow = d2target.Arrowhead(sourceArrowhead)

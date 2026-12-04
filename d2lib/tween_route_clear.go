@@ -83,7 +83,7 @@ func tweenRouteClearWithPeers(frame *d2target.Diagram, edge *d2target.Connection
 		if !ancestor {
 			// Boundary contact is required at each port. Interior crossings after
 			// departure or before arrival still obscure the endpoint.
-			pad := int(math.Ceil(s.RenderedStrokeWidth() / 2))
+			pad := int(math.Ceil(s.StrokeWidth / 2))
 			port := -1
 			if self {
 				pad = -2 - now.pad
@@ -288,8 +288,8 @@ func tweenRouteInkWithoutLabel(c *d2target.Connection, endpoints tweenRouteShape
 }
 
 func buildTweenRouteInk(c *d2target.Connection, endpoints tweenRouteShapePair, includeLabel bool) tweenRouteInk {
-	ink := tweenRouteInk{decorations: tweenRouteDecorations(c, includeLabel), pad: int(math.Ceil(c.RenderedStrokeWidth() / 2))}
-	src, dst := c.ArrowheadAdjustmentsForWidths(endpoints.src.RenderedStrokeWidth(), endpoints.dst.RenderedStrokeWidth())
+	ink := tweenRouteInk{decorations: tweenRouteDecorations(c, includeLabel), pad: int(math.Ceil(c.StrokeWidth / 2))}
+	src, dst := c.ArrowheadAdjustmentsForWidths(endpoints.src.StrokeWidth, endpoints.dst.StrokeWidth)
 	// Include the marker viewport at each path end. A thick arrow can brush
 	// a neighboring label even when its centerline clears the label.
 	marker := func(arrow d2target.Arrowhead, port, next, inset *geo.Point, target bool) {
@@ -302,12 +302,12 @@ func buildTweenRouteInk(c *d2target.Connection, endpoints tweenRouteShapePair, i
 			return
 		}
 		dx, dy = dx/l, dy/l
-		w, h := arrow.Dimensions(c.RenderedStrokeWidth())
-		overhang := 1.5 * c.RenderedStrokeWidth()
+		w, h := arrow.Dimensions(c.StrokeWidth)
+		overhang := 1.5 * c.StrokeWidth
 		if arrow == d2target.DiamondArrowhead {
-			overhang = w/8 + .6*c.RenderedStrokeWidth()
+			overhang = w/8 + .6*c.StrokeWidth
 			if target {
-				overhang = .1*w + .6*c.RenderedStrokeWidth()
+				overhang = .1*w + .6*c.StrokeWidth
 			}
 			w *= 1.1
 		}
