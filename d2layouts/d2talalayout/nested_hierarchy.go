@@ -11,12 +11,101 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
+// considerNestedHierarchy tries the nested placement (hierarchy.PlaceNested) in
+// place of the incumbent, its blocks lined up with the shapes they connect to.
+// Lining up runs those connections into the middles of their shapes but can
+// cost a bend, a crossing or covered text elsewhere. So when it moves a block,
+// the ranked placement as it is takes the next trial. Each candidate must beat
+// the incumbent, and when only one does, it is kept. When both do, the
+// lined-up one is kept unless it costs more than the ranked one
+// (linedUpHolds). With one trial left, only the ranked placement is tried.
 func considerNestedHierarchy(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, budget *hierarchyTrialBudget) (seedResult, error) {
-	return refineSeedResult(ctx, incumbent, func() (seedResult, error) {
+	var lined seedResult
+	if *budget > 1 {
+		var moved bool
+		var err error
+		lined, moved, err = buildNestedPlacement(ctx, source, input, incumbent, budget, true)
+		if err != nil {
+			return incumbent, err
+		}
+		if !moved {
+			return judgeNestedPlacement(ctx, incumbent, lined)
+		}
+	}
+	plain, _, err := buildNestedPlacement(ctx, source, input, incumbent, budget, false)
+	if err != nil {
+		return incumbent, err
+	}
+	best, err := judgeNestedPlacement(ctx, incumbent, plain)
+	if err != nil || lined.graph == nil {
+		return best, err
+	}
+	kept, err := judgeNestedPlacement(ctx, incumbent, lined)
+	switch {
+	case err != nil:
+		return kept, err
+	case kept.graph != lined.graph:
+		return best, nil
+	case best.graph != plain.graph:
+		return kept, nil
+	}
+	holds, err := linedUpHolds(ctx, plain, lined)
+	if err != nil || !holds {
+		return best, err
+	}
+	return kept, nil
+}
+
+// linedUpHolds reports whether the lined-up candidate scores no worse than the
+// ranked one on bends, crossings and label placement taken together, adds no
+// defect, crossing or self-loop through another shape, has no longer wire and
+// runs no fewer connections forward. Then it wins even when it is larger: the
+// score does not count the connections it runs into the middles of their
+// shapes.
+func linedUpHolds(ctx context.Context, plain, lined seedResult) (holds bool, err error) {
+	defer func() {
+		if recover() != nil {
+			holds, err = false, nil
+		}
+	}()
+	if comparePenalty(lined.score.penalty, plain.score.penalty) > 0 {
+		return false, nil
+	}
+	before, err := quality.Inspect(ctx, plain.graph)
+	if err != nil {
+		return false, err
+	}
+	after, err := quality.Inspect(ctx, lined.graph)
+	if err != nil {
+		return false, err
+	}
+	if after.HiddenTerminals > before.HiddenTerminals || after.NodeOverlaps > before.NodeOverlaps || after.RouteObstructions > before.RouteObstructions || after.TextOcclusions > before.TextOcclusions || after.Crossings > before.Crossings || after.InteriorCrossings > before.InteriorCrossings {
+		return false, nil
+	}
+	// Lining up shortens the connections it straightens. Longer wire
+	// overall means it sent another one around a shape.
+	if after.RouteLength > before.RouteLength {
+		return false, nil
+	}
+	if countLoopCollisions(lined.graph) > countLoopCollisions(plain.graph) {
+		return false, nil
+	}
+	from, _ := nestedForwardEdges(plain.graph)
+	to, _ := nestedForwardEdges(lined.graph)
+	return to >= from, nil
+}
+
+// buildNestedPlacement lays the incumbent out again with the nested placement,
+// lined up or not, and scores it. It reports whether lining up moved a block.
+// The candidate has no graph when the route does not apply, when the trials
+// are spent and when the placement changes nothing.
+func buildNestedPlacement(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, budget *hierarchyTrialBudget, align bool) (seedResult, bool, error) {
+	var moved bool
+	candidate, err := refineSeedResult(ctx, seedResult{}, func() (seedResult, error) {
 		// The channel solver places terminals on rectangular faces. Corners,
 		// badges, icons and paint outside those faces need their rendered geometry.
 		if !engine.HasNestedHierarchy(incumbent.graph) || !supportsRefinementStyles(source) || !budget.take() {
-			return incumbent, nil
+			return seedResult{}, nil
 		}
 		order := make(map[layoutgraph.EntityID]int, len(source.Objects))
 		for i, n := range source.Objects {
@@ -26,18 +115,33 @@ func considerNestedHierarchy(ctx context.Context, source *d2graph.Graph, input s
 			// A constant near leaves no Nears entry; D2 usually lays such a
 			// shape out on its own before TALA runs.
 			if n.NearKey != nil {
-				return incumbent, nil
+				return seedResult{}, nil
 			}
 			order[input.bindings.objectIDs[n]] = i
 		}
-		g, err := engine.NestedHierarchyCandidate(ctx, incumbent.graph, order)
+		g, aligned, err := engine.NestedHierarchyCandidate(ctx, incumbent.graph, order, align)
 		if err != nil || g == incumbent.graph {
-			return incumbent, err
+			return seedResult{}, err
 		}
 		candidate, err := evaluateSeedResult(ctx, input, g)
 		if err != nil {
-			return incumbent, err
+			return seedResult{}, err
 		}
+		moved = aligned
+		return candidate, nil
+	})
+	return candidate, moved && candidate.graph != nil, err
+}
+
+// judgeNestedPlacement keeps a nested candidate in place of the incumbent when
+// it adds no defect the inspection counts and does better in one of the ways
+// below. A candidate without a graph keeps the incumbent.
+func judgeNestedPlacement(ctx context.Context, incumbent, candidate seedResult) (seedResult, error) {
+	if candidate.graph == nil {
+		return incumbent, nil
+	}
+	return refineSeedResult(ctx, incumbent, func() (seedResult, error) {
+		g := candidate.graph
 		before, err := quality.Inspect(ctx, incumbent.graph)
 		if err != nil {
 			return incumbent, err

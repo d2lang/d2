@@ -422,6 +422,217 @@ ingest.job.style.border-radius: 32
 	}
 }
 
+// A shape connected to a shape inside a frame lines up with that shape, not
+// with the frame, so the connection runs straight between their middles. The
+// unconnected cache puts web and api off the middle of their frame. Before the
+// fix, these connections ran straight too, but over 20 off the middles.
+func TestNestedHierarchyLinesUpPorts(t *testing.T) {
+	const source = `shape: hierarchy
+user -> app.web
+app: {
+  web -> api
+  cache
+}
+app.api -> db
+`
+	for _, d := range []string{"right", "left", "down", "up"} {
+		t.Run(d, func(t *testing.T) {
+			diagram := compileRoutingDiagram(t, t.Context(), source+"direction: "+d+"\n", 1, &d2svg.RenderOpts{})
+			across := make(map[string]float64)
+			for _, s := range diagram.Shapes {
+				across[s.ID] = float64(s.Pos.Y) + float64(s.Height)/2
+				if d == "down" || d == "up" {
+					across[s.ID] = float64(s.Pos.X) + float64(s.Width)/2
+				}
+			}
+			if off := math.Abs(across["app"] - across["app.web"]); off < 10 {
+				t.Fatalf("app.web is only %.1f off the middle of app", off)
+			}
+			for _, pair := range [][2]string{{"user", "app.web"}, {"db", "app.api"}} {
+				if off := math.Abs(across[pair[0]] - across[pair[1]]); off > 1 {
+					t.Errorf("%s is %.1f off the middle of %s", pair[0], off, pair[1])
+				}
+			}
+			for _, e := range diagram.Connections {
+				assertNestedMonotone(t, d, e.ID, e.Route)
+				for _, p := range e.Route[1:] {
+					bend := math.Abs(p.Y - e.Route[0].Y)
+					if d == "down" || d == "up" {
+						bend = math.Abs(p.X - e.Route[0].X)
+					}
+					if bend > 1 {
+						t.Errorf("%s bends: %s", e.ID, geo.Points(e.Route).ToString())
+						break
+					}
+				}
+				at := e.Route[0].Y
+				if d == "down" || d == "up" {
+					at = e.Route[0].X
+				}
+				for _, end := range []string{e.Src, e.Dst} {
+					if off := math.Abs(at - across[end]); off > 1 {
+						t.Errorf("%s runs %.1f off the middle of %s", e.ID, off, end)
+					}
+				}
+			}
+		})
+	}
+}
+
+// Nini and kirer stand between dumar and the border of zofil that faces lodin,
+// so the connection from dumar to maba could not run straight between their
+// middles. Lining maba up with dumar would only send it around zofil.
+func TestNestedHierarchyLeavesBlockedPorts(t *testing.T) {
+	const source = `shape: hierarchy
+lodin: {
+  maba -> rega
+}
+zofil: {
+  dumar: Nepo Sipel Meso {shape: queue}
+  dumar <-> nini
+  nini -> kirer
+  sufun -> sufun
+}
+zofil.dumar -> lodin.maba
+`
+	for _, d := range []string{"down", "up", "right", "left"} {
+		t.Run(d, func(t *testing.T) {
+			diagram := compileRoutingDiagram(t, t.Context(), source+"direction: "+d+"\n", 1, &d2svg.RenderOpts{})
+			found := false
+			for _, e := range diagram.Connections {
+				if e.Src != "zofil.dumar" || e.Dst != "lodin.maba" {
+					continue
+				}
+				found = true
+				bends := 0
+				for i := 1; i+1 < len(e.Route); i++ {
+					a, b, c := e.Route[i-1], e.Route[i], e.Route[i+1]
+					if math.Abs((b.X-a.X)*(c.Y-b.Y)-(b.Y-a.Y)*(c.X-b.X)) > 0.01 {
+						bends++
+					}
+				}
+				if bends > 1 {
+					t.Errorf("%s bends %d times: %s", e.ID, bends, geo.Points(e.Route).ToString())
+				}
+			}
+			if !found {
+				t.Fatal("no connection from zofil.dumar to lodin.maba")
+			}
+		})
+	}
+}
+
+// Lined up with the shapes they connect to, the blocks of these diagrams cost
+// a crossing (posk) or cover text (kesto), so that candidate is refused. The
+// ranked placement as it is, tried next, wins: every connection advances.
+func TestNestedHierarchyRetriesRankedPlacement(t *testing.T) {
+	const posk = `shape: hierarchy
+tavi -> mirol
+mirol -> posk.elun
+tavi -> posk.barit
+tavi -> quso
+posk: {
+  elun -> barit
+  fendo
+}
+posk.barit -> quso
+mirol -> posk.fendo
+`
+	const kesto = `shape: hierarchy
+kesto: {
+  vamir: a wide label of vamir
+  vamir.width: 60
+  vamir.height: 60
+  vamir.label.near: outside-left-center
+  vamir -> tolu.pera
+  tolu: {
+    pera -> duno
+    sile
+    gavo
+  }
+}
+`
+	for _, tc := range []struct{ name, source, dir string }{
+		{"posk", posk, "down"},
+		{"kesto", kesto, "down"},
+		{"kesto", kesto, "up"},
+	} {
+		t.Run(tc.name+"/"+tc.dir, func(t *testing.T) {
+			diagram := compileRoutingDiagram(t, t.Context(), tc.source+"direction: "+tc.dir+"\n", 1, &d2svg.RenderOpts{})
+			if len(diagram.Connections) == 0 {
+				t.Fatal("no connections")
+			}
+			for _, e := range diagram.Connections {
+				assertNestedMonotone(t, tc.dir, e.ID, e.Route)
+			}
+		})
+	}
+}
+
+// Lined up with the shapes they connect to, the blocks of these diagrams beat
+// the ordinary layout but cost more than the ranked placement as it is: a bend
+// more and a long way around the top for pemba's connection to kalv.orla, or a
+// crossing of odrena's connections to yaro. The ranked placement is kept.
+func TestNestedHierarchyKeepsRankedPlacementWhenLiningUpCosts(t *testing.T) {
+	const pemba = `shape: hierarchy
+direction: left
+pemba -> suro
+suro -> kalv.meti
+pemba -> kalv.orla
+pemba -> vasko
+kalv: {
+  meti -> orla
+  tunik
+}
+kalv.orla -> vasko
+suro -> lirr
+`
+	const odrena = `shape: hierarchy
+direction: down
+odrena -> rulas
+rulas -> yaro.dove
+odrena -> yaro.crima
+odrena -> tilo
+yaro: {
+  dove -> crima
+  shom
+}
+yaro.crima -> tilo
+odrena -> yaro.shom
+odrena -> yaro.dove
+`
+	for _, tc := range []struct {
+		name, source, dir string
+		bends, crossings  int
+	}{
+		{"pemba", pemba, "left", 7, 0},
+		{"odrena", odrena, "down", 8, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			diagram := compileRoutingDiagram(t, t.Context(), tc.source, 1, &d2svg.RenderOpts{})
+			if len(diagram.Connections) == 0 {
+				t.Fatal("no connections")
+			}
+			bends := 0
+			for _, e := range diagram.Connections {
+				assertNestedMonotone(t, tc.dir, e.ID, e.Route)
+				for i := 1; i+1 < len(e.Route); i++ {
+					a, b, c := e.Route[i-1], e.Route[i], e.Route[i+1]
+					if math.Abs((b.X-a.X)*(c.Y-b.Y)-(b.Y-a.Y)*(c.X-b.X)) > 0.01 {
+						bends++
+					}
+				}
+			}
+			if bends > tc.bends {
+				t.Errorf("bends: %d, want at most %d", bends, tc.bends)
+			}
+			if n := fanRouteCrossings(diagram.Connections); n > tc.crossings {
+				t.Errorf("crossings: %d, want at most %d", n, tc.crossings)
+			}
+		})
+	}
+}
+
 // The ordinary placement derives nears and clusters that nobody wrote. They
 // must not keep a requested hierarchy from being laid out, nor bundle the new
 // routes so that the candidate loses the comparison.

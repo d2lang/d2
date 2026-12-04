@@ -19,17 +19,18 @@ import (
 // internal precedence survives contraction and an external edge still pulls
 // its two enclosing blocks into successive ranks. It drops the nears and
 // clusters of every shape in a scope it lays out again, so the caller must
-// refuse authored nears first.
-func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgraph.EntityID]int, headers map[*layoutgraph.Node]bool) (bool, error) {
+// refuse authored nears first. With align, it lines blocks up with the shapes
+// they connect to where that helps (see placeConnectedScopes), and reports
+// whether that moved any.
+func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgraph.EntityID]int, headers map[*layoutgraph.Node]bool, align bool) (changed, aligned bool, err error) {
 	guard, err := limits.NewWorkGuard(ctx, "Nested hierarchy", limits.MaxEngineWorkUnits)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
-	p := nestedPlacement{g: g, guard: guard, random: rand.New(rand.NewSource(0)), order: order, headers: headers}
+	p := nestedPlacement{g: g, guard: guard, random: rand.New(rand.NewSource(0)), order: order, headers: headers, align: align}
 	// Rebuild an outer hierarchy when all its siblings already belong to it,
 	// or when the scope is forced. A separately forced nested scope can be
 	// laid out in place if its revised contents fit the established frame.
-	changed := false
 	var visit func(*layoutgraph.Node, geo.Orientation) (bool, error)
 	visit = func(parent *layoutgraph.Node, dir geo.Orientation) (bool, error) {
 		if own := g.Direction(parent); own != geo.NONE {
@@ -85,7 +86,7 @@ func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgrap
 		return true, nil
 	}
 	ok, err := visit(nil, geo.Bottom)
-	return changed && ok, err
+	return changed && ok, changed && ok && p.aligned, err
 }
 
 // forgetDerivedNearsAndCluster drops every near of n, on both sides, and n's
@@ -113,6 +114,9 @@ type nestedPlacement struct {
 	random  *rand.Rand
 	order   map[layoutgraph.EntityID]int
 	headers map[*layoutgraph.Node]bool
+	// align lines blocks up with the shapes they connect to, and aligned
+	// records that this moved one.
+	align, aligned bool
 }
 
 func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, dir geo.Orientation) (bool, error) {
@@ -148,6 +152,7 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 		}
 	}
 	var boundary []compoundInterface
+	var crossing []*layoutgraph.Edge
 	for _, edge := range g.Edges {
 		if err := p.guard.Step(); err != nil {
 			return false, err
@@ -160,10 +165,11 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 		e.ID, e.SourceArrowhead, e.TargetArrowhead = edge.ID, edge.SourceArrowhead, edge.TargetArrowhead
 		e.Label = edge.Label
 		boundary = append(boundary, compoundInterface{a, b, compoundEndpointOffset(edge.From, a.original, edge.FromTableColumnIndex), compoundEndpointOffset(edge.To, b.original, edge.ToTableColumnIndex)})
+		crossing = append(crossing, edge)
 	}
 	ranks := make(map[*layoutgraph.Hierarchy]*layoutgraph.Hierarchy)
 	if len(boundary) > 0 {
-		if err := p.placeConnectedScopes(ctx, proxy, blocks, boundary, dir, ranks); err != nil {
+		if err := p.placeConnectedScopes(ctx, proxy, blocks, boundary, crossing, dir, ranks); err != nil {
 			return false, err
 		}
 	} else {
@@ -229,7 +235,8 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 
 // Rank weak components independently. A disconnected note or a parallel
 // workflow must not force the connected children back to ordinary placement.
-func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, proxy *layoutgraph.Graph, blocks []*compoundBlock, boundary []compoundInterface, dir geo.Orientation, ranks map[*layoutgraph.Hierarchy]*layoutgraph.Hierarchy) error {
+// crossing holds the connection of each boundary interface.
+func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, proxy *layoutgraph.Graph, blocks []*compoundBlock, boundary []compoundInterface, crossing []*layoutgraph.Edge, dir geo.Orientation, ranks map[*layoutgraph.Hierarchy]*layoutgraph.Hierarchy) error {
 	components, journal, err := proxy.SplitSubgraphsTracked(ctx, layoutgraph.SplitOptions{}, p.guard)
 	if err != nil {
 		return err
@@ -275,15 +282,48 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, proxy *layou
 				return err
 			}
 			var interfaces []compoundInterface
-			for _, e := range boundary {
+			var edges []*layoutgraph.Edge
+			for i, e := range boundary {
 				if e.from.proxy.Hierarchy == h {
 					interfaces = append(interfaces, e)
+					edges = append(edges, crossing[i])
 				}
 			}
 			if err := orderCompoundSlots(members, interfaces, dir.IsHorizontal(), p.guard, p.order); err != nil {
 				return err
 			}
 			compactNestedRows(members, dir.IsHorizontal())
+			held := make([]bool, len(interfaces))
+			for i, e := range interfaces {
+				held[i] = !straightBetweenMiddles(e, edges[i], dir.IsHorizontal())
+			}
+			if p.align && offCenterPorts(interfaces, held, dir.IsHorizontal()) {
+				// The ranked placement lines blocks up by their middles, so a
+				// connection to a shape inside a frame runs off center or
+				// bends. Move a block toward the shape it connects to, as the
+				// directed pass does when it aligns endpoints, but only where
+				// that connection can then run straight between the middles of
+				// its two shapes, and only when at least one such connection
+				// reaches a shape off the middle of its frame; otherwise the
+				// ranked placement stays as it is. The blocks of any other
+				// connection keep their places, and so does a block whose
+				// connections on one side ask for different places: the mean
+				// of several would cost the connections that run straight
+				// there now. A block that keeps its place is not pushed by the
+				// others. Peers keep their order and the room for their loops
+				// and outside labels.
+				opts := pavaOptions{room: nestedRoom(dir.IsHorizontal()), keep: true, held: held}
+				was := make([]geo.Point, len(members))
+				for i, b := range members {
+					was[i] = *b.proxy.TopLeft
+				}
+				if err := alignCompoundBlocksPAVA(members, interfaces, dir.IsHorizontal(), opts, p.guard); err != nil {
+					return err
+				}
+				for i, b := range members {
+					p.aligned = p.aligned || *b.proxy.TopLeft != was[i]
+				}
+			}
 			ranks[h] = layoutgraph.NewHierarchy()
 			ranks[h].LevelCount = h.LevelCount
 		}
@@ -327,6 +367,114 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, proxy *layou
 		packIsolatedDirectedBlocks(loose, dir.IsHorizontal(), w, br.Y-tl.Y, offset)
 	}
 	return nil
+}
+
+// offCenterPorts reports whether a connection that is not held reaches a shape
+// inside a frame away from the frame's middle across the flow.
+func offCenterPorts(interfaces []compoundInterface, held []bool, horizontal bool) bool {
+	off := func(b *compoundBlock, at geo.Point) bool {
+		if !b.original.IsContainer() {
+			return false
+		}
+		if horizontal {
+			return math.Abs(at.Y-b.proxy.Height/2) > 0.5
+		}
+		return math.Abs(at.X-b.proxy.Width/2) > 0.5
+	}
+	for i, e := range interfaces {
+		if !held[i] && (off(e.from, e.fromOffset) || off(e.to, e.toOffset)) {
+			return true
+		}
+	}
+	return false
+}
+
+// straightBetweenMiddles reports whether connection edge, the interface e
+// between two blocks, could run straight between the middles of its two
+// shapes once they line up: the blocks are in neighboring ranks, it ends at
+// no table column, and nothing stands between an end and the border of its
+// block that faces the other block, neither the end's own label, outside it or
+// on its border, nor another shape of the block with its loops, outside label
+// and decoration.
+func straightBetweenMiddles(e compoundInterface, edge *layoutgraph.Edge, horizontal bool) bool {
+	if d := e.from.proxy.HierarchyLevel() - e.to.proxy.HierarchyLevel(); d != 1 && d != -1 {
+		return false
+	}
+	if edge.FromTableColumnIndex != nil || edge.ToTableColumnIndex != nil {
+		return false
+	}
+	return clearToBorder(e.from, edge.From, e.to, horizontal) && clearToBorder(e.to, edge.To, e.from, horizontal)
+}
+
+// clearToBorder reports whether the way from the middle of end, a shape of
+// block b, along the flow to the border of b that faces block peer is clear of
+// end's own label, outside it or on its border, of b's other shapes and of
+// what reaches past their boxes.
+func clearToBorder(b *compoundBlock, end *layoutgraph.Node, peer *compoundBlock, horizontal bool) bool {
+	pc, bc := peer.proxy.Center(), b.proxy.Center()
+	after := (horizontal && pc.X > bc.X) || (!horizontal && pc.Y > bc.Y)
+	clearance := layoutgraph.MinPortClearance / 2
+	if l := end.Label; l != nil && (l.Position.IsOutside() || l.Position.IsBorder()) {
+		// The end's own label, outside it or on its border, on the side
+		// that faces the peer and across its middle, stands in the way of a
+		// straight connection.
+		at := l.Position.GetPointOnBox(geo.NewBox(geo.NewPoint(0, 0), end.Width, end.Height), float64(label.PADDING), l.Width, l.Height)
+		lf0, lf1, lc0, lc1, size, mid := at.Y, at.Y+l.Height, at.X, at.X+l.Width, end.Height, end.Width/2
+		if horizontal {
+			lf0, lf1, lc0, lc1, size, mid = at.X, at.X+l.Width, at.Y, at.Y+l.Height, end.Width, end.Height/2
+		}
+		if ((after && lf1 > size) || (!after && lf0 < 0)) && lc0-clearance < mid && mid < lc1+clearance {
+			return false
+		}
+	}
+	if end == b.original {
+		return true
+	}
+	// Each box as its start and end along the flow, then across it.
+	extent := func(n *layoutgraph.Node, reach bool) (f0, f1, c0, c1 float64) {
+		x0, y0 := n.TopLeft.X, n.TopLeft.Y
+		x1, y1 := x0+n.Width, y0+n.Height
+		if reach {
+			left, top, right, bottom := shapeMargins(n)
+			x0, y0, x1, y1 = x0-left, y0-top, x1+right, y1+bottom
+		}
+		if horizontal {
+			return x0, x1, y0, y1
+		}
+		return y0, y1, x0, x1
+	}
+	ef0, ef1, ec0, ec1 := extent(end, false)
+	bf0, bf1, _, _ := extent(b.original, false)
+	mid := (ec0 + ec1) / 2
+	from, to := bf0, ef0
+	if after {
+		from, to = ef1, bf1
+	}
+	for _, m := range b.members {
+		if m == end || end.IsDescendantOf(m) || m.IsDescendantOf(end) {
+			continue
+		}
+		mf0, mf1, mc0, mc1 := extent(m, true)
+		if mf0 < to && mf1 > from && mc0-clearance < mid && mid < mc1+clearance {
+			return false
+		}
+	}
+	return true
+}
+
+// nestedRoom returns the room function of alignCompoundBlocksPAVA for the
+// nested placement: the least gap across the flow between two peers of a rank,
+// a before b, that keeps them clear of each other's loops, outside labels and
+// decoration, as compactNestedRows spaces them.
+func nestedRoom(horizontal bool) func(a, b *compoundBlock) float64 {
+	return func(a, b *compoundBlock) float64 {
+		_, _, right, bottom := a.margins()
+		left, top, _, _ := b.margins()
+		if horizontal {
+			return bottom + layoutgraph.NodeGap + top
+		}
+		return right + layoutgraph.NodeGap + left
+	}
 }
 
 // linkedOutside reports whether a connection joins one of b's shapes to a
@@ -376,7 +524,12 @@ func leavesUnder(placed []*compoundBlock) bool {
 // margins returns how far the loops, outside label and 3D or multiple
 // decoration of b's shape reach past its box on each side.
 func (b *compoundBlock) margins() (left, top, right, bottom float64) {
-	n := b.original
+	return shapeMargins(b.original)
+}
+
+// shapeMargins returns how far the loops, outside label and 3D or multiple
+// decoration of n reach past its box on each side.
+func shapeMargins(n *layoutgraph.Node) (left, top, right, bottom float64) {
 	dx, dy := n.ModifierElementAdjustments()
 	left, top = n.LoopOffsets[geo.Left], dy+n.LoopOffsets[geo.Top]
 	right, bottom = dx+n.LoopOffsets[geo.Right], n.LoopOffsets[geo.Bottom]

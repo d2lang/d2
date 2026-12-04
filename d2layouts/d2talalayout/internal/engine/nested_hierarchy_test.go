@@ -40,7 +40,7 @@ func TestNestedHierarchyCandidateKeepsRoomForLoops(t *testing.T) {
 				leaves = append(leaves, leaf)
 			}
 			connect(leaves[1], leaves[1])
-			candidate, err := NestedHierarchyCandidate(t.Context(), g, order)
+			candidate, _, err := NestedHierarchyCandidate(t.Context(), g, order, true)
 			if err != nil {
 				t.Fatal(err)
 			}

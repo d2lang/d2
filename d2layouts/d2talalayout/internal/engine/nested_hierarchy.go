@@ -32,45 +32,46 @@ func HasNestedHierarchy(graph *layoutgraph.Graph) bool {
 // NestedHierarchyCandidate evaluates the containment tree on a private graph.
 // The caller must refuse authored nears first: every near and cluster in a
 // scope that is laid out again is taken for one the ordinary placement
-// derived, and dropped.
-func NestedHierarchyCandidate(ctx context.Context, graph *layoutgraph.Graph, order map[layoutgraph.EntityID]int) (*layoutgraph.Graph, error) {
+// derived, and dropped. Align, and the report that lining up moved a block,
+// are those of hierarchy.PlaceNested.
+func NestedHierarchyCandidate(ctx context.Context, graph *layoutgraph.Graph, order map[layoutgraph.EntityID]int, align bool) (*layoutgraph.Graph, bool, error) {
 	if !HasNestedHierarchy(graph) {
-		return graph, nil
+		return graph, false, nil
 	}
 	// Nears and clusters do not stop the route: PlaceNested drops those of
 	// the scopes it lays out again.
 	for _, n := range graph.Nodes {
 		if n.FixedTopLeft != nil || n.Sequence != nil || n.IsInvisible || (n.IsContainer() && n.ShapeType() != shape.SQUARE_TYPE && n.ShapeType() != "") {
-			return graph, nil
+			return graph, false, nil
 		}
 	}
 	candidate, err := cloneGraphForPlacement(ctx, graph)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	// The graph of a finished layout is a clone, which keeps no loop extents.
 	// Measure them, as the layout pipeline does before placement, so the
 	// nested placement keeps room for the loops. Every route is redrawn below.
 	loops.ComputeOffsets(candidate)
 	headers := make(map[*layoutgraph.Node]bool)
-	changed, err := hierarchy.PlaceNested(ctx, candidate, order, headers)
+	changed, aligned, err := hierarchy.PlaceNested(ctx, candidate, order, headers, align)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if !changed {
-		return graph, nil
+		return graph, false, nil
 	}
 	if err := reroutePlaced(ctx, candidate); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if err := routing.RouteNestedChannels(ctx, candidate, headers, false); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if err := routing.PreferNestedHeaders(ctx, candidate, headers); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	placement.Normalize(candidate)
-	return candidate, nil
+	return candidate, aligned, nil
 }
 
 // cloneGraphForPlacement clones graph while preserving fixed decoration

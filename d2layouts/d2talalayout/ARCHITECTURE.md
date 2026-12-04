@@ -242,12 +242,32 @@ its siblings has no rank. It takes a place beside the groups when one of its
 connections leaves the scope. Otherwise it goes to a compact grid beside the
 groups. In a vertical flow, the grid goes in rows under groups that are wider
 than tall, unless a connection joins their bottom rank to a shape outside the
-scope. The spacing keeps room for the self-loops of each child and, except
-between ranks, for its outside label and 3D or multiple decoration. If a
-rerouted loop still runs through another shape, the ordinary layout is kept.
-When a scope is laid out again, the near hints and clusters that the ordinary
-placement derived inside it are dropped, and those elsewhere are kept. A near
-written anywhere in the source keeps the ordinary layout for the whole diagram.
+scope. The ranked placement lines up the children of a group by their middles.
+When a connection reaches a shape inside a frame away from the frame's middle
+across the flow, the children are then moved across the flow toward the shapes
+they connect to, so that those connections run straight where they can. A
+connection pulls a child this way only between neighboring ranks, and only when
+nothing stands in its way: no other shape inside either child, and no label
+outside or on the border of the shapes it joins. The children are lined up in
+passes, each by their connections to the ranks on one side, the last by all of
+them. A child that a pass lines up by none of its connections gives way to
+those that line up. Otherwise the pass leaves a child where it is when the
+child is an end of any other connection, or when its connections in that pass
+pull it to different places, or to one no more than half a pixel away, and a
+child left there is not pushed by the others. When lining up moves a child, the
+ranked placement as it is takes another trial from the shared allowance, and
+each candidate must beat the incumbent; if only one does, it is kept. When both
+do, the lined-up one is kept unless it adds a defect, a crossing or a self-loop
+through another shape, has longer wire, runs fewer connections forward, or
+scores worse on bends, diagonal segments, crossings and label placement taken
+together: the score does not count the connections it runs into the middles of
+their shapes. With only one trial left, only the ranked placement is tried. The
+spacing keeps room for the self-loops of each child and, except between ranks,
+for its outside label and 3D or multiple decoration. If a rerouted loop still
+runs through another shape, the ordinary layout is kept. When a scope is laid
+out again, the near hints and clusters that the ordinary placement derived
+inside it are dropped, and those elsewhere are kept. A near written anywhere in
+the source keeps the ordinary layout for the whole diagram.
 The channel router aligns compatible ports across frames. It can also give
 unrelated connections separate tracks when a shared segment would suggest a
 junction. A single crossing is sometimes easier to read than a stretch of
