@@ -88,9 +88,26 @@ func considerNestedHierarchy(ctx context.Context, source *d2graph.Graph, input s
 	})
 }
 
+// declaresDirection reports whether the source asks for a flow anywhere: a
+// direction or shape: hierarchy written on the diagram or on a container. The
+// keyword asks for layers that run one way, down unless a direction says
+// otherwise, so a drawing that runs more connections that way gives it what it
+// asks for. On a shape with nothing inside, neither orders any connection:
+// nestedForwardEdges reads the direction of the scopes that hold both ends. A
+// hierarchy that TALA picks on its own declares nothing. The tight-gap trial's
+// check of the same name counts a direction written on any shape and ignores
+// the keyword.
 func declaresDirection(g *layoutgraph.Graph) bool {
-	for _, direction := range g.Directions {
-		if direction != geo.NONE {
+	if g.IsRootHierarchy {
+		return true
+	}
+	for n, direction := range g.Directions {
+		if direction != geo.NONE && (n == nil || n.IsContainer()) {
+			return true
+		}
+	}
+	for _, n := range g.Nodes {
+		if n.ForceHierarchy && n.IsContainer() {
 			return true
 		}
 	}

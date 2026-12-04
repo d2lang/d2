@@ -239,6 +239,20 @@ contents retain their internal reading direction. The channel router aligns
 compatible ports across frames. It can also give unrelated connections separate
 tracks when a shared segment would suggest a junction. A single crossing is
 sometimes easier to read than a stretch of coincident wire.
+The nested drawing must not raise the count of crossings between visible
+connections, which also takes in some places where one route touches another,
+such as the ends of a stretch of coincident wire. Within that count, it may
+turn such touches into crossings that lie inside a straight segment of each
+route only when, for each one, a pair of unrelated connections stops sharing a
+stretch and both the drawing and its wire get smaller. It must also add no
+defect and run at least as many connections forward. It then replaces the
+ordinary one when it runs more of them forward, separates the ends of more of
+them along the flow in a smaller drawing, scores better, or is smaller without
+more wire. Running more forward or separating more ends may score worse on
+bends, diagonal segments, crossings and label placement taken together only
+when the source declares a direction: a written direction or `shape: hierarchy`
+on the diagram or on a container. Forward is down unless a written direction
+says otherwise, and a hierarchy that TALA picks on its own declares none.
 
 Directed stages whose leaves are independent inside each frame can share rows
 across frame boundaries. The placement orders adjacent leaves by crossings
@@ -304,7 +318,9 @@ trial then places with the same option, so candidates are compared like for
 like. A pair keeps the fixed target when a connection between the two carries
 a label, when moving it would break up a fan or a rank, when the graph has a
 near or an outside label or icon that overhangs its node, or when a direction
-is declared and the gap is already within the target.
+is written and the gap is already within the target. Unlike for the nested
+drawing, a direction on a shape with nothing inside counts here, and
+`shape: hierarchy` alone does not.
 
 Children of a container that connect into the same sibling container form a
 herd. Placement draws its members toward the side that faces the sibling and
