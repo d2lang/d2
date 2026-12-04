@@ -7,6 +7,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -109,14 +110,15 @@ func herdRowHoles(g *layoutgraph.Graph, container *layoutgraph.Node, guard *limi
 	if err != nil || len(row) < 3 {
 		return nil, err
 	}
-	sortSliceExact(row, func(a, b *layoutgraph.Node) bool {
+	byLow := func(a, b *layoutgraph.Node) bool {
 		low, _ := spanAlong(a, horizontal)
 		otherLow, _ := spanAlong(b, horizontal)
 		if low == otherLow {
 			return a.ID < b.ID
 		}
 		return low < otherLow
-	})
+	}
+	sortSliceExact(row, byLow)
 	gaps := make([]float64, 0, len(row)-1)
 	narrowest := math.Inf(1)
 	for i, member := range row {
@@ -127,7 +129,7 @@ func herdRowHoles(g *layoutgraph.Graph, container *layoutgraph.Node, guard *limi
 			gaps = append(gaps, low-previousHigh)
 		}
 	}
-	sortSliceExact(gaps, func(a, b float64) bool { return a < b })
+	xsort.Ordered(gaps)
 	usual := gaps[(len(gaps)-1)/2]
 	if usual < 0 {
 		return nil, nil
@@ -137,24 +139,21 @@ func herdRowHoles(g *layoutgraph.Graph, container *layoutgraph.Node, guard *limi
 
 	// The free stretches between what the container's children cover along
 	// the row.
-	spans := make([][2]float64, 0, len(children))
-	for _, child := range children {
+	sorted := append([]*layoutgraph.Node(nil), children...)
+	sortSliceExact(sorted, byLow)
+	var holes []rowHole
+	_, reach := spanAlong(sorted[0], horizontal)
+	for _, child := range sorted[1:] {
 		if err := guard.Step(); err != nil {
 			return nil, err
 		}
 		low, high := spanAlong(child, horizontal)
-		spans = append(spans, [2]float64{low, high})
-	}
-	sortSliceExact(spans, func(a, b [2]float64) bool { return a[0] < b[0] })
-	var holes []rowHole
-	reach := spans[0][1]
-	for _, span := range spans[1:] {
-		if span[0] > reach && reach >= rowLow && span[0] <= rowHigh {
-			if free := span[0] - reach; free-usual >= math.Max(narrowest, 1) {
-				holes = append(holes, rowHole{horizontal: horizontal, low: reach, high: span[0], shift: free - usual})
+		if low > reach && reach >= rowLow && low <= rowHigh {
+			if free := low - reach; free-usual >= math.Max(narrowest, 1) {
+				holes = append(holes, rowHole{horizontal: horizontal, low: reach, high: low, shift: free - usual})
 			}
 		}
-		reach = math.Max(reach, span[1])
+		reach = math.Max(reach, high)
 	}
 	return holes, nil
 }
