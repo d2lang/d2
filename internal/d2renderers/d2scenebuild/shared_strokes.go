@@ -28,6 +28,9 @@ func (b *builder) sharedStrokes(crossings [][]d2target.ConnectionGap, lifelineGa
 }
 
 func (b *builder) opaqueShapeBorder(s d2target.Shape) bool {
+	if s.StrokeOpacity > 0 && s.StrokeOpacity < 1 {
+		return false
+	}
 	_, stroke := svgtheme.ShapeTheme(s)
 	return svgtheme.OpaqueStrokeIn(stroke, b.theme)
 }

@@ -288,10 +288,23 @@ func StraightVisibility(ctx context.Context, g, measured *layoutgraph.Graph, cor
 				}
 				xsort.StableFunc(face, func(a, b int) int { return cmp.Or(cmp.Compare(neighbor(a), neighbor(b)), cmp.Compare(a, b)) })
 				if len(face) > 1 && n.flexibleWidth(horizontal) {
+					isThrough := func(j int) bool {
+						e := g.Edges[j]
+						other := index[e.From]
+						if other == i {
+							other = index[e.To]
+						}
+						dl := nodes[other].level - n.level
+						return dl > 1 || dl < -1
+					}
 					ends := 2 * max(layoutgraph.MinArrowheadClearance/2, math.Ceil(n.inset))
 					needed := ends
 					for p := 1; p < len(face); p++ {
-						needed += visibilityPitch(face, p, g.Edges, horizontal)
+						pitch := visibilityPitch(face, p, g.Edges, horizontal)
+						if isThrough(face[p-1]) != isThrough(face[p]) {
+							pitch = max(pitch, layoutgraph.MinArrowheadClearance/2+layoutgraph.NodeGap)
+						}
+						needed += pitch
 					}
 					n.cross = max(n.cross, needed)
 					if stretch {

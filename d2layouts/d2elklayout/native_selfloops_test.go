@@ -49,8 +49,8 @@ func TestNativeSelfLoopGeometry(t *testing.T) {
 						if edge.Src.Shape.Value == "diamond" {
 							boundary = dx + dy
 						}
-						// Shape tracing rounds diamond intersection coordinates.
-						if math.Abs(boundary-1) > 2/box.Width+2/box.Height {
+						// Shape tracing rounds intersection coordinates on the beveled diamond outline.
+						if math.Abs(boundary-1) > 3/box.Width+3/box.Height {
 							t.Fatalf("endpoint %v misses %s outline %v", end, edge.Src.Shape.Value, box)
 						}
 					}

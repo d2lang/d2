@@ -172,7 +172,7 @@ func endpointLabelPath(edge *d2target.Connection, shapes map[string]*d2target.Sh
 	}
 	width := func(id string) float64 {
 		if s := shapes[id]; s != nil {
-			return s.RenderedStrokeWidth()
+			return s.StrokeWidth
 		}
 		return 0
 	}

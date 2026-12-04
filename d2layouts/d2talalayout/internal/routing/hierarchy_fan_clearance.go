@@ -15,7 +15,7 @@ import (
 // A default 2px-stroke D2 triangle is 10 by 12px. Reserve a 16px square
 // on the approach side, allowing for its border and clearance from neighbors.
 const fanMarkerPitch = layoutgraph.FanCornerInset
-const fanCornerRadius = 10.0 // D2’s default connection border radius.
+const fanCornerRadius = 8.0 // D2’s default connection border radius.
 
 // The source adapter checks the active theme. The geometric bounds used here
 // enclose both of D2's standard corner treatments and its ordinary shaft.
@@ -24,7 +24,7 @@ func standardConnectionRadius(s *layoutgraph.StyleScalar) bool {
 }
 
 func standardConnectionStroke(s *layoutgraph.StyleScalar) bool {
-	return s == nil || s.IsNumber(2)
+	return s == nil || s.IsNumber(1.5) || s.IsNumber(2)
 }
 
 func hierarchyMarkerBox(e *layoutgraph.Edge, n *layoutgraph.Node, tip, next *geo.Point) (*geo.Box, bool) {

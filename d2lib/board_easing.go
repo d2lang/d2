@@ -38,7 +38,7 @@ func boardCorner(distance, corner, radius float64) float64 {
 
 // A rotated arrowhead stays within its diagonal of the port.
 func boardArrowReach(e *d2target.Connection) float64 {
-	stroke := e.RenderedStrokeWidth()
+	stroke := e.StrokeWidth
 	aw, ah := e.SrcArrow.Dimensions(stroke)
 	bw, bh := e.DstArrow.Dimensions(stroke)
 	return max(math.Hypot(aw, ah), math.Hypot(bw, bh))

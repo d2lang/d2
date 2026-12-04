@@ -167,7 +167,7 @@ func TestSelfMessageTracePointsAroundItsBends(t *testing.T) {
 						continue
 					}
 					actor := shapeByID(t, frame, "agent")
-					src, dst := e.ArrowheadAdjustmentsForWidths(actor.RenderedStrokeWidth(), actor.RenderedStrokeWidth())
+					src, dst := e.ArrowheadAdjustmentsForWidths(actor.StrokeWidth, actor.StrokeWidth)
 					commands := slices.Collect(e.PathCommands(src, dst))
 					i := len(e.Route) - 1
 					raw := e.Route[i-1].VectorTo(e.Route[i])

@@ -181,7 +181,7 @@ func planRectRegions(out map[string]ShapeBorderPlan, shapes []d2target.Shape, ru
 	for _, r := range regions {
 		if r.cells[len(r.cells)-1]-r.cells[0]+1 != len(r.cells) {
 			paintBounds := make([]tileBounds, 0, len(regions))
-			pad := int(math.Ceil(shapes[run[0]].RenderedStrokeWidth()/2)) + 1
+			pad := int(math.Ceil(shapes[run[0]].StrokeWidth/2)) + 1
 			for _, component := range regions {
 				b := component.bounds
 				expanded := tileBounds{b.left - pad, b.top - pad, b.right + pad, b.bottom + pad}

@@ -36,7 +36,7 @@ func (b *builder) buildConnectionMask(viewBox d2scene.Box) (*d2scene.Mask, error
 			continue
 		}
 		box, topLeft := shapeLabelPlacement(targetShape)
-		holeBox, ok := borderLabelMaskBox(position, topLeft, targetShape.LabelWidth, targetShape.LabelHeight, box, targetShape.RenderedStrokeWidth())
+		holeBox, ok := borderLabelMaskBox(position, topLeft, targetShape.LabelWidth, targetShape.LabelHeight, box, targetShape.StrokeWidth)
 		if !ok || holeBox.Width <= 0 || holeBox.Height <= 0 {
 			continue
 		}
@@ -62,14 +62,22 @@ func (b *builder) buildConnectionMask(viewBox d2scene.Box) (*d2scene.Mask, error
 				return nil, invalidField(fmt.Sprintf("connection %q", connection.ID), "labelPosition", connection.LabelPosition, "does not resolve on the route")
 			}
 			x := math.Round(topLeft.X) - 2
+			y := math.Round(topLeft.Y)
 			width := connection.LabelWidth + 4
+			height := connection.LabelHeight
+			if connection.FillOpacity > 0 && connection.FillOpacity < 1 {
+				x -= 2
+				width += 4
+				y -= 1
+				height += 2
+			}
 			if connection.HasStaticIcon() {
 				x -= float64(d2target.CONNECTION_ICON_LABEL_GAP + connection.IconSize())
 				width += d2target.CONNECTION_ICON_LABEL_GAP + connection.IconSize()
 			}
 			holeBox = d2scene.Box{
-				X: x, Y: math.Round(topLeft.Y),
-				Width: float64(width), Height: float64(connection.LabelHeight),
+				X: x, Y: y,
+				Width: float64(width), Height: float64(height),
 			}
 			position = connection.LabelPosition
 		} else {
@@ -239,16 +247,23 @@ func (b *builder) buildConnectionLabels(connection d2target.Connection) ([]*d2sc
 			}
 			nodes = append(nodes, runs...)
 		} else {
-			if connection.Fill != "" {
+			if connection.Fill != "" && connection.Opacity != 0 {
 				fill, err := b.paint(connection.Fill, fmt.Sprintf("connection %q label fill", connection.ID))
 				if err != nil {
 					return nil, err
 				}
 				x, y, width, height := connection.LabelFillBounds(topLeft.X, topLeft.Y)
+				rx := d2target.DEFAULT_LABEL_FILL_RADIUS
+				if connection.BorderRadius == 0 {
+					rx = 0
+				}
 				background := d2scene.NewNode(d2scene.Rect{
 					Box:     d2scene.Box{X: x, Y: y, Width: width, Height: height},
-					RadiusX: 10, RadiusY: 10, Fill: fill,
+					RadiusX: rx, RadiusY: rx, Fill: fill,
 				})
+				if connection.FillOpacity > 0 && connection.FillOpacity < 1 {
+					background.Opacity = connection.FillOpacity
+				}
 				background.ID = connection.ID + ":label-fill"
 				nodes = append(nodes, background)
 			}

@@ -123,7 +123,7 @@ func plainStepConnections(g *d2graph.Graph) bool {
 		if e.DstArrow == e.SrcArrow || e.DstArrowhead != nil || e.SrcArrowhead != nil || e.Label.Value != "" ||
 			e.HasIcon() || e.Link != nil || e.Tooltip != nil || e.ZIndex != 0 || len(e.Classes) > 0 ||
 			e.Style != (d2graph.Style{StrokeWidth: e.Style.StrokeWidth}) ||
-			e.Style.StrokeWidth != nil && (e.Style.StrokeWidth.Value != "2" || e.Style.StrokeWidth.TweenOffset != 0) {
+			e.Style.StrokeWidth != nil && (defaultNumber(e.Style.StrokeWidth, 1.5) != nil && defaultNumber(e.Style.StrokeWidth, 2) != nil || e.Style.StrokeWidth.TweenOffset != 0) {
 			return false
 		}
 	}

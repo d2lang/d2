@@ -156,10 +156,10 @@ func TestConnectionsCanShareGradientDefinitions(t *testing.T) {
 
 func TestFractionalStrokesUseDistinctArrowheads(t *testing.T) {
 	d := d2target.NewDiagram()
-	for i, offset := range []float64{0.25, 0.5} {
+	for i, width := range []float64{2.25, 2.5} {
 		c := *d2target.BaseConnection()
 		c.ID = strconv.Itoa(i)
-		c.StrokeWidth, c.StrokeWidthOffset = 2, offset
+		c.StrokeWidth = width
 		c.DstArrow = d2target.TriangleArrowhead
 		y := float64(i * 25)
 		c.Route = []*geo.Point{{Y: y}, {X: 100, Y: y}}
@@ -174,7 +174,7 @@ func TestFractionalStrokesUseDistinctArrowheads(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range d.Connections {
-		width := c.RenderedStrokeWidth()
+		width := c.StrokeWidth
 		shaft := doc.Find(fmt.Sprintf(`path[style="stroke-width:%v;"][marker-end]`, width))
 		ref := localIRIRegexp.FindStringSubmatch(shaft.AttrOr("marker-end", ""))
 		if len(ref) != 2 {
@@ -231,7 +231,7 @@ func TestPlainConnectionLabelFillAngleUsesPaddedRectangle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rect := doc.Find("rect[width='12'][height='27']")
+	rect := doc.Find("rect[width='14'][height='25']")
 	ref := localIRIRegexp.FindStringSubmatch(rect.AttrOr("fill", ""))
 	if len(ref) < 2 {
 		t.Fatalf("padded caption has no gradient: %s", out)
@@ -244,8 +244,8 @@ func TestPlainConnectionLabelFillAngleUsesPaddedRectangle(t *testing.T) {
 		}
 		return v
 	}
-	dx := (percentage("x2") - percentage("x1")) / 12
-	dy := (percentage("y2") - percentage("y1")) / 27
+	dx := (percentage("x2") - percentage("x1")) / 14
+	dy := (percentage("y2") - percentage("y1")) / 25
 	if math.Abs(dx+dy) > .001 {
 		t.Fatalf("45 degree gradient derivative = (%v, %v)", dx, dy)
 	}

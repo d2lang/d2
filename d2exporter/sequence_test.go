@@ -97,7 +97,7 @@ flow.a -> outside: External
 		s := shapes[id]
 		require.Equal(t, 16, s.FontSize, id)
 		require.True(t, s.Bold, id)
-		require.Equal(t, 2, s.StrokeWidth, id)
+		require.Equal(t, float64(2), s.StrokeWidth, id)
 		require.Equal(t, color.B1, s.Stroke, id)
 		require.Equal(t, color.B6, s.Fill, id)
 		require.Zero(t, s.BorderRadius, id)
@@ -106,7 +106,7 @@ flow.a -> outside: External
 		s := shapes[id]
 		require.Equal(t, 22, s.FontSize, id)
 		require.False(t, s.Bold, id)
-		require.Equal(t, 3, s.StrokeWidth, id)
+		require.Equal(t, float64(3), s.StrokeWidth, id)
 		require.Equal(t, "green", s.Stroke, id)
 		require.Equal(t, "yellow", s.Fill, id)
 		require.Equal(t, 6, s.BorderRadius, id)
@@ -116,7 +116,7 @@ flow.a -> outside: External
 	for _, c := range d.Connections {
 		labels[c.Label] = c
 		if c.SequenceRole == "lifeline" {
-			require.Equal(t, 1, c.StrokeWidth)
+			require.Equal(t, float64(1), c.StrokeWidth)
 			require.Equal(t, 5.0, c.StrokeDash)
 			if c.Src == "flow.a" {
 				require.Equal(t, color.N3, c.Stroke)
@@ -131,8 +131,8 @@ flow.a -> outside: External
 	require.Equal(t, 21, labels["Result"].FontSize)
 	require.True(t, labels["Result"].Italic)
 	require.Equal(t, "purple", labels["Result"].Color)
-	require.Equal(t, 16, labels["External"].FontSize)
-	require.True(t, labels["External"].Italic)
+	require.Equal(t, 13, labels["External"].FontSize)
+	require.False(t, labels["External"].Italic)
 }
 
 func TestCompactSequenceStructuredHeaderFaces(t *testing.T) {
@@ -233,7 +233,7 @@ outer: {shape: edge-group; inner: {shape: edge-group; a -> b}}`
 	require.NotEqual(t, -1, inner)
 	require.Equal(t, color.N5, d.Shapes[inner].Fill)
 	require.Equal(t, color.B4, d.Shapes[inner].LabelFill)
-	require.Equal(t, 1, d.Shapes[inner].StrokeWidth)
+	require.Equal(t, float64(1), d.Shapes[inner].StrokeWidth)
 	require.Equal(t, color.N3, d.Shapes[inner].Stroke)
 	light, dark := int64(0), int64(200)
 	lightPaint, darkPaint := "#dee4ec", "#1c1d29"

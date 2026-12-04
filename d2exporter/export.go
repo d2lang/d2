@@ -111,7 +111,7 @@ func toAnnotation(a *d2graph.Annotation, defaultShape string) *d2target.Annotati
 func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily) (*d2target.Diagram, error) {
 	diagram := d2target.NewDiagram()
 	if g.Root.Style.StrokeWidth != nil {
-		diagram.Root.StrokeWidth, diagram.Root.StrokeWidthOffset = g.Root.StrokeWidth()
+		diagram.Root.StrokeWidth = g.Root.StrokeWidth()
 	}
 	applyStyles(&diagram.Root, g.Root)
 	if g.Root.IsSequenceDiagramV2() {
@@ -411,7 +411,22 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	shape.Italic = text.IsItalic
 	shape.FontSize = text.FontSize
 
-	shape.StrokeWidth, shape.StrokeWidthOffset = obj.StrokeWidth()
+	if !obj.IsSequenceDiagram() && obj.OuterSequenceDiagram() == nil {
+		if obj.IsContainer() {
+			if shape.Type == "" || shape.Type == d2target.ShapeRectangle {
+				shape.BorderRadius = 10
+			}
+			if obj.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup && obj.Style.Stroke == nil && obj.Style.Opacity == nil {
+				shape.StrokeOpacity = 0.30
+			}
+		} else {
+			if shape.Type == "" || shape.Type == d2target.ShapeRectangle {
+				shape.BorderRadius = 6
+			}
+		}
+	}
+
+	shape.StrokeWidth = obj.StrokeWidth()
 	if obj.IsSequenceDiagramGroup() {
 		// An authored frame fill tints the participant groups beneath it.
 		// Unstyled v2 frames use a solid, theme-appropriate shade by depth.
@@ -420,6 +435,12 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 
 	applyStyles(shape, obj)
 	applyTheme(shape, obj, g.Theme)
+	if g.Theme != nil && g.Theme.SpecialRules.NoCornerRadius && obj.Style.BorderRadius == nil {
+		shape.BorderRadius = 0
+	}
+	if g.Theme != nil && ((g.Theme.SpecialRules.OuterContainerDoubleBorder && obj.Level() == 1 && obj.IsContainer()) || g.Theme.SpecialRules.C4) {
+		shape.StrokeOpacity = 0
+	}
 	shape.Color = text.GetColor(shape.Italic)
 	if g.Theme != nil && g.Theme.SpecialRules.C4 {
 		if obj.Style.FontColor == nil {
@@ -604,12 +625,18 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	}
 
 	if edge.Style.StrokeWidth != nil {
-		connection.StrokeWidth, _ = strconv.Atoi(edge.Style.StrokeWidth.Value)
-		connection.StrokeWidthOffset = edge.Style.StrokeWidth.TweenOffset
+		connection.StrokeWidth = d2graph.ParseStrokeWidth(edge.Style.StrokeWidth)
+	} else {
+		connection.StrokeWidth = 1.5
 	}
 
 	if edge.Style.Fill != nil {
-		connection.Fill = edge.Style.Fill.Value
+		if !isTransparentPaint(edge.Style.Fill.Value) {
+			connection.Fill = edge.Style.Fill.Value
+		}
+	} else if edge.Language == "" && connection.SequenceRole != "divider" && connection.SequenceRole != "lifeline" && !isRootFillTransparent(edge) {
+		connection.Fill = color.N7
+		connection.FillOpacity = d2target.DEFAULT_LABEL_FILL_OPACITY
 	}
 
 	connection.FontSize = text.FontSize
@@ -629,10 +656,7 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 		connection.Italic, _ = strconv.ParseBool(edge.Style.Italic.Value)
 	}
 
-	connection.Color = text.GetColor(connection.Italic)
-	if connection.SequenceRole == "message" {
-		connection.Color = color.N2
-	}
+	connection.Color = color.N2
 	if edge.Style.FontColor != nil {
 		connection.Color = edge.Style.FontColor.Value
 	}
@@ -713,4 +737,18 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 		connection.IconLabelInsets = connection.EndpointInsets(edge.EndpointStrokeWidths())
 	}
 	return *connection
+}
+
+func isTransparentPaint(paint string) bool {
+	return strings.EqualFold(paint, color.None) || strings.EqualFold(paint, "transparent")
+}
+
+func isRootFillTransparent(edge *d2graph.Edge) bool {
+	if edge == nil || edge.Src == nil || edge.Src.Graph == nil || edge.Src.Graph.Root == nil {
+		return false
+	}
+	if edge.Src.Graph.Root.Style.Fill == nil {
+		return false
+	}
+	return isTransparentPaint(edge.Src.Graph.Root.Style.Fill.Value)
 }

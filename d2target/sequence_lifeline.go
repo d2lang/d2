@@ -37,7 +37,7 @@ func (d *Diagram) SequenceLifelineLabelGaps(sketch bool, paintVisible func(strin
 	var maxRadius float64
 	for i := range d.Connections {
 		c := &d.Connections[i]
-		if c.SequenceRole != "lifeline" || c.Opacity <= 0 || len(c.Route) != 2 || c.RenderedStrokeWidth() <= 0 || !paintVisible(c.Stroke) {
+		if c.SequenceRole != "lifeline" || c.Opacity <= 0 || len(c.Route) != 2 || c.StrokeWidth <= 0 || !paintVisible(c.Stroke) {
 			continue
 		}
 		a, b := c.Route[0], c.Route[1]
@@ -47,7 +47,7 @@ func (d *Diagram) SequenceLifelineLabelGaps(sketch bool, paintVisible func(strin
 		if _, ok := columns[a.X]; !ok {
 			xs = append(xs, a.X)
 		}
-		radius := c.RenderedStrokeWidth() / 2
+		radius := c.StrokeWidth / 2
 		if sketch {
 			radius += sketchLineDeviation(math.Abs(b.Y-a.Y), c.Animated)
 		}

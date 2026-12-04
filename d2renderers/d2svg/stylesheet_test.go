@@ -65,11 +65,40 @@ func TestCompactStylesheet(t *testing.T) {
 			if strings.Contains(styles[0], ".blend{") != tc.wantBlend {
 				t.Fatalf("blend rule presence must match %s", tc.name)
 			}
+			if strings.Contains(styles[0], ".edge-label-wash{") {
+				t.Fatalf("unexpected edge-label-wash rule without labeled edges (%s)", tc.name)
+			}
 			if bytes.Contains(out, []byte("<![CDATA[")) {
 				t.Fatal("unexpected CDATA for generated rules")
 			}
 		})
 	}
+
+	t.Run("edge label wash", func(t *testing.T) {
+		edge := d2target.BaseConnection()
+		edge.ID, edge.Src, edge.Dst = "(one -> two)[0]", "one", "two"
+		edge.Label = "HTTPS"
+		edge.LabelWidth, edge.LabelHeight = 44, 19
+		edge.LabelPosition = "INSIDE_MIDDLE_CENTER"
+		edge.LabelPercentage = 0.5
+		edge.Fill = "N7"
+		edge.FillOpacity = d2target.DEFAULT_LABEL_FILL_OPACITY
+		edge.DstArrow = d2target.TriangleArrowhead
+		edge.Route = []*geo.Point{geo.NewPoint(100, 40), geo.NewPoint(200, 40)}
+		diagram := d2target.NewDiagram()
+		second := first
+		second.ID, second.Pos.X = "two", 200
+		diagram.Shapes = []d2target.Shape{first, second}
+		diagram.Connections = []d2target.Connection{*edge}
+		out, err := Render(diagram, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		styles := readStyles(t, out)
+		if len(styles) != 1 || !strings.Contains(styles[0], ".edge-label-wash{fill-opacity:0.86}") {
+			t.Fatalf("expected .edge-label-wash rule in stylesheet, got %q", styles)
+		}
+	})
 
 	t.Run("connection class", func(t *testing.T) {
 		edge := d2target.BaseConnection()

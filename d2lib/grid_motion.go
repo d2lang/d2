@@ -455,9 +455,7 @@ func scaleMotionShape(s d2target.Shape, x, y, scale, opacity float64) d2target.S
 		s.MotionScale = scale
 	}
 	if scale != 1 {
-		stroke := s.RenderedStrokeWidth() * scale
-		s.StrokeWidth = scaled(s.StrokeWidth)
-		s.StrokeWidthOffset = stroke - float64(s.StrokeWidth)
+		s.StrokeWidth *= scale
 	}
 	s.BorderRadius, s.IconBorderRadius = scaled(s.BorderRadius), scaled(s.IconBorderRadius)
 	if len(s.Columns) > 0 && scale != 1 {

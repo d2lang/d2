@@ -259,6 +259,8 @@ func (gd *gridDiagram) fitRoutes(edges []*d2graph.Edge) {
 		left, top = min(left, x1), min(top, y1)
 		right, bottom = max(right, x2), max(bottom, y2)
 	}
+	left, top = math.Floor(left), math.Floor(top)
+	right, bottom = math.Ceil(right), math.Ceil(bottom)
 	gd.width, gd.height = right-left, bottom-top
 	if left != 0 || top != 0 {
 		gd.shift(-left, -top)

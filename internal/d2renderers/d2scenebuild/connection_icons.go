@@ -39,7 +39,7 @@ func (b *builder) addMovingConnectionIcons(group *d2scene.Node, c d2target.Conne
 		}
 		return nil
 	}
-	path := c.IconMotionPath(b.idToShape[c.Src].RenderedStrokeWidth(), b.idToShape[c.Dst].RenderedStrokeWidth())
+	path := c.IconMotionPath(b.idToShape[c.Src].StrokeWidth, b.idToShape[c.Dst].StrokeWidth)
 	if path.Length() <= 0 {
 		return nil
 	}

@@ -437,7 +437,6 @@ func renderLegendConnectionIcon(c d2target.Connection, x, y int, theme *d2themes
 	legendConn.DstArrow = c.DstArrow
 	legendConn.StrokeDash = c.StrokeDash
 	legendConn.StrokeWidth = c.StrokeWidth
-	legendConn.StrokeWidthOffset = c.StrokeWidthOffset
 	legendConn.Stroke = c.Stroke
 	legendConn.Fill = c.Fill
 	legendConn.BorderRadius = c.BorderRadius
@@ -486,7 +485,7 @@ func arrowheadMarkerID(diagramHash string, isTarget bool, connection d2target.Co
 	if compact {
 		scope, base, end = strings.TrimPrefix(diagramHash, "d2-"), 36, "_"
 	}
-	paint := fmt.Sprintf("%s,%t,%s,%s", arrowhead, isTarget, strconv.FormatFloat(connection.RenderedStrokeWidth(), 'f', -1, 64), connection.Stroke)
+	paint := fmt.Sprintf("%s,%t,%s,%s", arrowhead, isTarget, strconv.FormatFloat(connection.StrokeWidth, 'f', -1, 64), connection.Stroke)
 	id := "mk-" + scope + "-" + hash(paint, base)
 	if placement != "" {
 		id += "-" + hash(placement, base)
@@ -508,7 +507,7 @@ func arrowheadMarker(isTarget bool, id string, connection d2target.Connection, i
 	if !isTarget {
 		arrowhead = connection.SrcArrow
 	}
-	strokeWidth := connection.RenderedStrokeWidth()
+	strokeWidth := connection.StrokeWidth
 	width, height := arrowhead.Dimensions(strokeWidth)
 
 	markerWidth := width
@@ -887,6 +886,12 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 	if labelTL != nil && !effects.skipLabelMask {
 		maskTL = labelTL.Copy()
 		maskWidth, maskHeight = connection.LabelWidth, connection.LabelHeight
+		if connection.FillOpacity > 0 && connection.FillOpacity < 1 {
+			maskTL.X -= 2
+			maskWidth += 4
+			maskTL.Y -= 1
+			maskHeight += 2
+		}
 		maskPosition = connection.LabelPosition
 		if connection.HasStaticIcon() {
 			maskWidth += d2target.CONNECTION_ICON_LABEL_GAP + connection.IconSize()
@@ -1041,11 +1046,18 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 			}
 		} else {
 			fontClass := textClass(connection.Text)
-			if connection.Fill != color.Empty {
+			if connection.Fill != color.Empty && connection.Opacity != 0 {
 				rectEl := svgtheme.NewThemableElement("rect", inlineTheme)
-				rectEl.Rx = 10
+				if connection.BorderRadius != 0 {
+					rectEl.Rx = d2target.DEFAULT_LABEL_FILL_RADIUS
+				}
 				rectEl.X, rectEl.Y, rectEl.Width, rectEl.Height = connection.LabelFillBounds(labelTL.X, labelTL.Y)
 				rectEl.Fill = connection.Fill
+				if connection.FillOpacity == d2target.DEFAULT_LABEL_FILL_OPACITY {
+					rectEl.ClassName = "edge-label-wash"
+				} else if connection.FillOpacity > 0 && connection.FillOpacity < 1 {
+					rectEl.Style = "fill-opacity:" + svg.FormatFloat(connection.FillOpacity) + ";"
+				}
 				writer.element(rectEl)
 			}
 
@@ -1191,7 +1203,7 @@ func writeCode(writer *objectWriter, text d2target.Text, tl *geo.Point, frame *d
 			rectEl.ClassName = "shape"
 			rectEl.Style = fmt.Sprintf(`fill:%s;stroke-width:%s;`,
 				style.Get(chroma.Background).Background.String(),
-				svg.FormatFloat(frame.RenderedStrokeWidth()),
+				svg.FormatFloat(frame.StrokeWidth),
 			)
 			writer.element(rectEl)
 			// Padding = 0.5em
@@ -1643,6 +1655,9 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 			body := svgtheme.NewThemableElement("rect", inlineTheme)
 			body.X, body.Y, body.Width, body.Height = tl.X, tl.Y, width, height
 			body.Fill, body.Stroke = fill, "none"
+			if targetShape.BorderRadius != 0 {
+				body.Rx = float64(targetShape.BorderRadius)
+			}
 			writer.element(body)
 			points := targetShape.DrawnOutline()
 			if len(points) > 0 {
@@ -1808,9 +1823,9 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 		}
 		if labelPosition.IsBorder() {
 			if sketch {
-				labelMask = makeBorderLabelMask(labelPosition, labelTL, targetShape.LabelWidth, targetShape.LabelHeight, box, targetShape.RenderedStrokeWidth(), 1.0, tl)
+				labelMask = makeBorderLabelMask(labelPosition, labelTL, targetShape.LabelWidth, targetShape.LabelHeight, box, targetShape.StrokeWidth, 1.0, tl)
 			} else {
-				labelMask = makeBorderLabelMask(labelPosition, labelTL, targetShape.LabelWidth, targetShape.LabelHeight, box, targetShape.RenderedStrokeWidth(), 1.0, nil)
+				labelMask = makeBorderLabelMask(labelPosition, labelTL, targetShape.LabelWidth, targetShape.LabelHeight, box, targetShape.StrokeWidth, 1.0, nil)
 			}
 		}
 
@@ -2661,7 +2676,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	}
 
 	// This shift is for background el to envelop the diagram
-	strokeWidth := diagram.Root.RenderedStrokeWidth()
+	strokeWidth := diagram.Root.StrokeWidth
 	strokePadding := int(math.Ceil(strokeWidth / 2.))
 	left, top, w, h, ok := expandDimensions(left, top, w, h, strokePadding)
 	if !ok {
@@ -2967,12 +2982,8 @@ func writeDiagramCSS(buf *bytes.Buffer, hash, source string, fontFamily, monoFam
 	start := buf.Len()
 	writeFontCSS(buf, hash, source, fontFamily, monoFamily, corpus, corpora, true)
 	// Unknown classes (e.g. scripted SVG or external references) can introduce
-	// a blend at runtime, including a user-defined D2 class with that name.
-	if classes == nil || classes["blend"] {
-		buf.WriteString(compactBaseStylesheet)
-	} else {
-		buf.WriteString(baseWithoutBlend)
-	}
+	// a blend or edge-label-wash at runtime, including a user-defined D2 class.
+	buf.WriteString(compactBaseStyle(classes))
 	buf.WriteString(compactCSS(theme))
 	return start
 }

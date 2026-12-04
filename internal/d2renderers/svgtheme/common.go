@@ -61,7 +61,7 @@ func OpaqueStrokeIn(stroke string, themes ...d2themes.Theme) bool {
 // solid bottom border. Both primitives use the header fill as their stroke.
 // Keep the divider if the header itself reaches the bottom and covers the frame.
 func BorderCoversDivider(s *d2target.Shape, y, width float64, themes ...d2themes.Theme) bool {
-	if len(themes) == 0 || y != float64(s.Pos.Y)+float64(s.Height) || width != s.RenderedStrokeWidth() ||
+	if len(themes) == 0 || y != float64(s.Pos.Y)+float64(s.Height) || width != s.StrokeWidth ||
 		s.StrokeDash != 0 || s.Opacity != 1 || s.RowReveal != nil ||
 		s.Animated || s.MotionClip != nil || s.MotionScale != 0 || s.MotionOffset != nil ||
 		(s.FillPattern != "" && s.FillPattern != "none") {

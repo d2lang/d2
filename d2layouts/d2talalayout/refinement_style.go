@@ -29,12 +29,24 @@ func inactiveStyle(s *d2graph.Scalar) *d2graph.Scalar {
 
 func refinementShapeStyle(g *d2graph.Graph, o *d2graph.Object) d2graph.Style {
 	s := o.Style
-	stroke := d2target.DEFAULT_SHAPE_STROKE_WIDTH
-	if s.StrokeWidth != nil && (o.IsSequenceDiagram() || o.IsSequenceDiagramGroup()) {
+	stroke := 1.5
+	if o.IsSequenceDiagram() || o.IsSequenceDiagramGroup() {
 		stroke = 0
+	} else if o.IsContainer() {
+		stroke = 1
 	}
-	s.StrokeWidth = defaultNumber(s.StrokeWidth, float64(stroke))
-	s.BorderRadius = defaultNumber(s.BorderRadius, 0)
+	s.StrokeWidth = defaultNumber(s.StrokeWidth, stroke)
+	radius := 0.
+	if !o.IsSequenceDiagram() && o.OuterSequenceDiagram() == nil && (g.Theme == nil || !g.Theme.SpecialRules.NoCornerRadius) {
+		if o.IsContainer() {
+			if o.Shape.Value == "" || o.Shape.Value == d2target.ShapeRectangle {
+				radius = 10
+			}
+		} else if o.Shape.Value == "" || o.Shape.Value == d2target.ShapeRectangle {
+			radius = 6
+		}
+	}
+	s.BorderRadius = defaultNumber(s.BorderRadius, radius)
 	s.Opacity = defaultNumber(s.Opacity, 1)
 	s.Shadow, s.Multiple, s.ThreeDee = inactiveStyle(s.Shadow), inactiveStyle(s.Multiple), inactiveStyle(s.ThreeDee)
 	if g.Theme == nil || !g.Theme.SpecialRules.OuterContainerDoubleBorder || len(o.ChildrenArray) == 0 || o.Level() != 1 {
@@ -44,11 +56,11 @@ func refinementShapeStyle(g *d2graph.Graph, o *d2graph.Object) d2graph.Style {
 }
 
 func refinementEdgeStyle(g *d2graph.Graph, s d2graph.Style) d2graph.Style {
-	radius := 10.
+	radius := 8.
 	if g.Theme != nil && g.Theme.SpecialRules.NoCornerRadius {
 		radius = 0
 	}
-	s.StrokeWidth = defaultNumber(s.StrokeWidth, 2)
+	s.StrokeWidth = defaultNumber(s.StrokeWidth, 1.5)
 	s.BorderRadius = defaultNumber(s.BorderRadius, radius)
 	s.Opacity = defaultNumber(s.Opacity, 1)
 	s.Shadow = inactiveStyle(s.Shadow)

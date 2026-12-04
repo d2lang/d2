@@ -119,3 +119,20 @@ func TestReversedEquivalentEdgeIndexes(t *testing.T) {
 		})
 	}
 }
+
+func TestStyleApplyDecimalStrokeWidth(t *testing.T) {
+	t.Parallel()
+
+	for _, valid := range []string{"0", "0.5", "1.5", "2.25", "15", "15.0"} {
+		s := d2graph.Style{StrokeWidth: &d2graph.Scalar{}}
+		if err := s.Apply("stroke-width", valid); err != nil {
+			t.Errorf("stroke-width %q: unexpected error: %v", valid, err)
+		}
+	}
+	for _, invalid := range []string{"-0.5", "15.1", "1_2", "0x1p2", "NaN", "Inf", "abc"} {
+		s := d2graph.Style{StrokeWidth: &d2graph.Scalar{}}
+		if err := s.Apply("stroke-width", invalid); err == nil {
+			t.Errorf("stroke-width %q: expected error, got nil", invalid)
+		}
+	}
+}

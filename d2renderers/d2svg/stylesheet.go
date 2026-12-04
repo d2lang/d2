@@ -47,7 +47,19 @@ func compactCSS(css string) string {
 }
 
 var compactBaseStylesheet = compactCSS(defaultBaseStylesheet)
-var baseWithoutBlend = regexp.MustCompile(`\.blend\{[^{}]*\}`).ReplaceAllString(compactBaseStylesheet, "")
+var baseBlendRe = regexp.MustCompile(`\.blend\{[^{}]*\}`)
+var baseWashRe = regexp.MustCompile(`\.edge-label-wash\{[^{}]*\}`)
+
+func compactBaseStyle(classes map[string]bool) string {
+	out := compactBaseStylesheet
+	if classes != nil && !classes["blend"] {
+		out = baseBlendRe.ReplaceAllString(out, "")
+	}
+	if classes != nil && !classes["edge-label-wash"] {
+		out = baseWashRe.ReplaceAllString(out, "")
+	}
+	return out
+}
 
 const legacyStyleOpen = `<style type="text/css"><![CDATA[`
 const legacyStyleClose = `]]></style>`

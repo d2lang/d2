@@ -65,7 +65,7 @@ func (s *Shape) OverlaySequenceCaption(shapes []Shape, sketch bool) bool {
 			continue
 		}
 		box := bar.renderedBox()
-		r := bar.RenderedStrokeWidth() / 2
+		r := bar.StrokeWidth / 2
 		if sketch {
 			r += sketchLineDeviation(box.Height, bar.Animated)
 		}

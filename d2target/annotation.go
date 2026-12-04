@@ -373,7 +373,7 @@ func (diagram *Diagram) annotationMarks(cut bool) []AnnotationMark {
 				x1, y1, x2, y2 := m.Bounds()
 				anchor = geo.NewBox(geo.NewPoint(x1, y1), x2-x1, y2-y1)
 			default:
-				m.Width = c.RenderedStrokeWidth() + annotationTraceExtraWidth
+				m.Width = c.StrokeWidth + annotationTraceExtraWidth
 				m.Opacity = AnnotationTraceOpacity
 				if c.SrcArrow != NoArrowhead && c.DstArrow == NoArrowhead {
 					slices.Reverse(route)

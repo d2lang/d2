@@ -398,7 +398,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		if e.IconStyle.Animated != nil {
 			conn := d2exporter.ToConnection(e, g.Theme)
 			if footprint := conn.MovingIconFootprint(); footprint != 0 {
-				talaEdge.MovingIcon = labelgeom.MovingIconGeometry{Footprint: footprint, StrokeWidth: conn.RenderedStrokeWidth(), BorderRadius: conn.BorderRadius, Insets: conn.IconLabelInsets}
+				talaEdge.MovingIcon = labelgeom.MovingIconGeometry{Footprint: footprint, StrokeWidth: conn.StrokeWidth, BorderRadius: conn.BorderRadius, Insets: conn.IconLabelInsets}
 			}
 		}
 
@@ -477,8 +477,8 @@ func paintAlphaRange(paint *d2graph.Scalar) (uint8, uint8) {
 
 func invisibleOutline(obj *d2graph.Object) bool {
 	if obj.Style.StrokeWidth != nil {
-		width, err := strconv.Atoi(obj.Style.StrokeWidth.Value)
-		if err == nil && float64(width)+obj.Style.StrokeWidth.TweenOffset <= 0 {
+		width, err := strconv.ParseFloat(obj.Style.StrokeWidth.Value, 64)
+		if err == nil && width+obj.Style.StrokeWidth.TweenOffset <= 0 {
 			return true
 		}
 	}

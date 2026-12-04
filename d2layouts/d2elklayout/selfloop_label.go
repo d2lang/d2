@@ -51,7 +51,9 @@ func loopLabelConnection(g *d2graph.Graph, edge *d2graph.Edge) *d2target.Connect
 		c.LabelPercentage = *edge.LabelPercentage
 	}
 	if edge.Style.StrokeWidth != nil {
-		c.StrokeWidth, _ = strconv.Atoi(edge.Style.StrokeWidth.Value)
+		c.StrokeWidth = d2graph.ParseStrokeWidth(edge.Style.StrokeWidth)
+	} else {
+		c.StrokeWidth = 1.5
 	}
 	if c.IconAnimation != nil && edge.Label.Value != "" {
 		c.SrcArrow, c.DstArrow = edge.Arrowheads()
@@ -85,7 +87,7 @@ func walkLoopLabelPath(c *d2target.Connection, visit func(spatialBounds, bool)) 
 	// Use the same corner geometry as rendering. The control-point bounds
 	// enclose the whole cubic, even when two short bends form one curve.
 	// Keeping the full terminal segments also reserves the attachments.
-	halfStroke := float64(c.StrokeWidth) / 2
+	halfStroke := c.StrokeWidth / 2
 	var previous, zero geo.Point
 	for cmd := range c.PathCommands(&zero, &zero) {
 		switch cmd.Kind {

@@ -462,10 +462,10 @@ func (b *builder) preflightConnection(connection d2target.Connection) error {
 		if !finite(point.Y) {
 			return invalidField(object, field+".y", point.Y, "must be finite")
 		}
-		if err := validateRouteCoordinate(object, field+".x", point.X, connection.RenderedStrokeWidth()); err != nil {
+		if err := validateRouteCoordinate(object, field+".x", point.X, connection.StrokeWidth); err != nil {
 			return err
 		}
-		if err := validateRouteCoordinate(object, field+".y", point.Y, connection.RenderedStrokeWidth()); err != nil {
+		if err := validateRouteCoordinate(object, field+".y", point.Y, connection.StrokeWidth); err != nil {
 			return err
 		}
 		if i > 0 {
@@ -612,7 +612,7 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 		return nil, err
 	}
 
-	strokePadding := int(math.Ceil(b.diagram.Root.RenderedStrokeWidth() / 2))
+	strokePadding := int(math.Ceil(b.diagram.Root.StrokeWidth / 2))
 	backgroundLeft, backgroundTop, backgroundWidth, backgroundHeight, ok := expandDimensions(left, top, width, height, strokePadding)
 	if !ok {
 		return nil, invalidPaddingError(pad)
@@ -621,7 +621,7 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	rootStroke, err := b.stroke(libcolor.GradientForBox(b.diagram.Root.Stroke, float64(backgroundWidth), float64(backgroundHeight)), b.diagram.Root.RenderedStrokeWidth(), b.diagram.Root.StrokeDash, d2scene.CapButt, d2scene.JoinMiter, "root stroke")
+	rootStroke, err := b.stroke(libcolor.GradientForBox(b.diagram.Root.Stroke, float64(backgroundWidth), float64(backgroundHeight)), b.diagram.Root.StrokeWidth, b.diagram.Root.StrokeDash, d2scene.CapButt, d2scene.JoinMiter, "root stroke")
 	if err != nil {
 		return nil, err
 	}
@@ -943,9 +943,12 @@ func (b *builder) buildShapeWithCaption(targetShape d2target.Shape, borders bord
 	if err != nil {
 		return nil, err
 	}
-	stroke, err := b.stroke(strokeValue, targetShape.RenderedStrokeWidth(), targetShape.StrokeDash, d2scene.CapButt, d2scene.JoinRound, fmt.Sprintf("shape %q stroke", targetShape.ID))
+	stroke, err := b.stroke(strokeValue, targetShape.StrokeWidth, targetShape.StrokeDash, d2scene.CapButt, d2scene.JoinRound, fmt.Sprintf("shape %q stroke", targetShape.ID))
 	if err != nil {
 		return nil, err
+	}
+	if stroke != nil {
+		stroke.Paint = scalePaintOpacity(stroke.Paint, targetShape.StrokeOpacity)
 	}
 
 	group := d2scene.NewNode(nil)
@@ -1261,7 +1264,6 @@ func validateShapeNumbers(object string, targetShape d2target.Shape) error {
 	}{
 		{name: "width", value: targetShape.Width},
 		{name: "height", value: targetShape.Height},
-		{name: "strokeWidth", value: targetShape.StrokeWidth},
 		{name: "borderRadius", value: targetShape.BorderRadius},
 		{name: "iconBorderRadius", value: targetShape.IconBorderRadius},
 	} {
@@ -1269,13 +1271,13 @@ func validateShapeNumbers(object string, targetShape d2target.Shape) error {
 			return invalidField(object, field.name, field.value, "must be non-negative")
 		}
 	}
-	if !d2target.ValidStrokeWidthOffset(targetShape.StrokeWidth, targetShape.StrokeWidthOffset) {
-		return invalidField(object, "strokeWidthOffset", targetShape.StrokeWidthOffset, "must be subpixel and keep stroke width in range")
+	if !d2target.ValidStrokeWidth(targetShape.StrokeWidth) {
+		return invalidField(object, "strokeWidth", targetShape.StrokeWidth, "must be finite, non-negative, and in range")
 	}
 	if err := validateOpacity(object, targetShape.Opacity); err != nil {
 		return err
 	}
-	if err := validateDash(object, targetShape.StrokeDash, targetShape.RenderedStrokeWidth()); err != nil {
+	if err := validateDash(object, targetShape.StrokeDash, targetShape.StrokeWidth); err != nil {
 		return err
 	}
 	if targetShape.ContentAspectRatio != nil && (!finite(*targetShape.ContentAspectRatio) || *targetShape.ContentAspectRatio <= 0) {
@@ -1288,16 +1290,13 @@ func validateShapeNumbers(object string, targetShape d2target.Shape) error {
 }
 
 func validateConnectionNumbers(object string, connection d2target.Connection) error {
-	if connection.StrokeWidth < 0 {
-		return invalidField(object, "strokeWidth", connection.StrokeWidth, "must be non-negative")
-	}
-	if !d2target.ValidStrokeWidthOffset(connection.StrokeWidth, connection.StrokeWidthOffset) {
-		return invalidField(object, "strokeWidthOffset", connection.StrokeWidthOffset, "must be subpixel and keep stroke width in range")
+	if !d2target.ValidStrokeWidth(connection.StrokeWidth) {
+		return invalidField(object, "strokeWidth", connection.StrokeWidth, "must be finite, non-negative, and in range")
 	}
 	if err := validateOpacity(object, connection.Opacity); err != nil {
 		return err
 	}
-	if err := validateDash(object, connection.StrokeDash, connection.RenderedStrokeWidth()); err != nil {
+	if err := validateDash(object, connection.StrokeDash, connection.StrokeWidth); err != nil {
 		return err
 	}
 	if !finite(connection.BorderRadius) || connection.BorderRadius < 0 {
@@ -1361,7 +1360,7 @@ func validateTextNumbers(object, prefix string, text d2target.Text) error {
 func validateShapeIntegerBounds(object string, targetShape d2target.Shape) error {
 	maxInt := int64(^uint(0) >> 1)
 	minInt := -maxInt - 1
-	extent := d2target.StrokeWidthExtent(targetShape.StrokeWidth, targetShape.StrokeWidthOffset)
+	extent := d2target.StrokeWidthExtent(targetShape.StrokeWidth)
 	halfStroke := int64(extent/2 + extent%2)
 	dx, dy := 0., 0.
 	if offset := targetShape.MotionOffset; offset != nil {

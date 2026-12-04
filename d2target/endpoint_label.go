@@ -90,7 +90,7 @@ func (icon MovingIconFootprint) EndpointLabelLane(c *Connection) (bottom, offset
 // ArrowheadLabelGap clears the wider arrowhead along the whole lane so a
 // message on a straight connection can reach either endpoint at the same height.
 func (c *Connection) ArrowheadLabelGap() float64 {
-	stroke := c.RenderedStrokeWidth()
+	stroke := c.StrokeWidth
 	_, src := c.SrcArrow.Dimensions(stroke)
 	_, dst := c.DstArrow.Dimensions(stroke)
 	return max(stroke/2+label.PADDING, max(src, dst)/2+ARROWHEAD_PADDING)

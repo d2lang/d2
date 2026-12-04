@@ -341,7 +341,7 @@ func tweenRouteCornerRadius(edge *d2target.Connection, route []*geo.Point, now t
 	}
 	c := *edge
 	c.Route = route
-	a, b := c.ArrowheadAdjustmentsForWidths(now.src.RenderedStrokeWidth(), now.dst.RenderedStrokeWidth())
+	a, b := c.ArrowheadAdjustmentsForWidths(now.src.StrokeWidth, now.dst.StrokeWidth)
 	last := len(route) - 1
 	free := func(p, q, adjust *geo.Point) float64 {
 		return math.Hypot(q.X-p.X, q.Y-p.Y) - math.Hypot(adjust.X, adjust.Y)
@@ -359,7 +359,7 @@ func tweenRouteNeedsMotionCorners(edge *d2target.Connection, route []*geo.Point,
 	if edge.IsCurve || len(route) < 3 {
 		return false
 	}
-	insets := edge.EndpointInsets(now.src.RenderedStrokeWidth(), now.dst.RenderedStrokeWidth())
+	insets := edge.EndpointInsets(now.src.StrokeWidth, now.dst.StrokeWidth)
 	last := len(route) - 1
 	return route[0].VectorTo(route[1]).Length() < edge.BorderRadius+insets[0] ||
 		route[last].VectorTo(route[last-1]).Length() < edge.BorderRadius+insets[1]

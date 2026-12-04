@@ -87,7 +87,7 @@ func renderedLabelMaskBox(c d2target.Connection) *geo.Box {
 // corners. The route's polyline alone misses the Bézier between two short legs.
 func renderedPathEntersMask(c d2target.Connection, shapes map[string]d2target.Shape, mask *geo.Box, bendsOnly bool) bool {
 	src, dst := c.ArrowheadAdjustments(shapes)
-	stroke := float64(c.StrokeWidth) / 2
+	stroke := c.StrokeWidth / 2
 	box := geo.NewBox(geo.NewPoint(mask.TopLeft.X-stroke, mask.TopLeft.Y-stroke), mask.Width+2*stroke, mask.Height+2*stroke)
 	left, top := box.TopLeft.X, box.TopLeft.Y
 	right, bottom := left+box.Width, top+box.Height

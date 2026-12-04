@@ -131,12 +131,13 @@ func TestConnectionIconReservationContainsArtwork(t *testing.T) {
 
 func TestOutsideCaptionClearsPaintedEndpoints(t *testing.T) {
 	for _, tc := range []struct {
-		name                               string
-		route                              geo.Route
-		pos                                label.Position
-		width, height, stroke, shapeStroke int
-		fraction                           float64
-		curve                              bool
+		name                string
+		route               geo.Route
+		pos                 label.Position
+		width, height       int
+		stroke, shapeStroke float64
+		fraction            float64
+		curve               bool
 	}{
 		// The arrow's 30px inset extends beyond the last 19px leg.
 		{"short TALA elbow", geo.Route{{X: 129, Y: 278}, {X: 202, Y: 278}, {X: 202, Y: 259}}, label.OutsideBottomCenter, 47, 21, 15, 15, 0, false},
@@ -159,7 +160,7 @@ func TestOutsideCaptionClearsPaintedEndpoints(t *testing.T) {
 			}
 			topLeft := resolved.Connections[0].GetLabelTopLeft()
 			x, y := math.Round(topLeft.X)-2, math.Round(topLeft.Y)
-			path := c.IconMotionPath(float64(tc.shapeStroke), float64(tc.shapeStroke))
+			path := c.IconMotionPath(tc.shapeStroke, tc.shapeStroke)
 			for distance := 0.; distance <= path.Length(); distance += 0.25 {
 				pt := path.PointAt(distance)
 				dx := max(0., x-pt.X, pt.X-(x+float64(tc.width)+4))

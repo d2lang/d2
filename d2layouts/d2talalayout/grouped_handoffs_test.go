@@ -163,9 +163,12 @@ archive.c -> pool.zones.cool.c
 }
 
 func TestHandoffAndHierarchyEffectiveStyles(t *testing.T) {
-	for _, scenario := range []struct{ key, source, node, edge string }{
-		{"grouped", "a.first.one -> b.fast.x\na.first.two -> b.slow.y\na.last.one -> b.fast.x\na.last.two -> b.slow.y\n", "a", "(a.first.one -> b.fast.x)[0]"},
-		{"fork", "h -> a -> z\nh -> b -> z\nh -> c -> z\nh -> d -> z\n*.width: 96\n*.height: 52\n", "b", "(h -> a)[0]"},
+	for _, scenario := range []struct {
+		key, source, node, edge  string
+		shapeStroke, shapeRadius string
+	}{
+		{"grouped", "a.first.one -> b.fast.x\na.first.two -> b.slow.y\na.last.one -> b.fast.x\na.last.two -> b.slow.y\n", "a", "(a.first.one -> b.fast.x)[0]", "1", "10"},
+		{"fork", "h -> a -> z\nh -> b -> z\nh -> c -> z\nh -> d -> z\n*.width: 96\n*.height: 52\n", "b", "(h -> a)[0]", "1.5", "6"},
 	} {
 		for _, root := range []string{"", "shape: hierarchy\n"} {
 			t.Run(scenario.key+"/"+root, func(t *testing.T) {
@@ -174,12 +177,12 @@ func TestHandoffAndHierarchyEffectiveStyles(t *testing.T) {
 					return handoffGeometry(t, g)
 				}
 				want := draw("")
-				for _, css := range []string{"stroke-width: 2", "border-radius: 0", "shadow: false", "multiple: false", "3d: false", "double-border: false", "opacity: 1.0"} {
+				for _, css := range []string{"stroke-width: " + scenario.shapeStroke, "border-radius: " + scenario.shapeRadius, "shadow: false", "multiple: false", "3d: false", "double-border: false", "opacity: 1.0"} {
 					if got := draw(scenario.node + ".style." + css); !reflect.DeepEqual(got, want) {
 						t.Errorf("shape %s changed geometry", css)
 					}
 				}
-				for _, css := range []string{"stroke-width: 2", "border-radius: 10", "opacity: 1.0"} {
+				for _, css := range []string{"stroke-width: 1.5", "border-radius: 8", "opacity: 1.0"} {
 					if got := draw(scenario.edge + ".style." + css); !reflect.DeepEqual(got, want) {
 						t.Errorf("edge %s changed geometry", css)
 					}
@@ -271,7 +274,7 @@ func handoffGeometry(t *testing.T, g *d2graph.Graph) []float64 {
 func TestHierarchyThemePaintDefaults(t *testing.T) {
 	for _, themeID := range []int64{0, 301, 302} {
 		theme := d2themescatalog.Find(themeID)
-		radius := 10
+		radius := 8
 		if theme.SpecialRules.NoCornerRadius {
 			radius = 0
 		}
@@ -286,7 +289,7 @@ func TestHierarchyThemePaintDefaults(t *testing.T) {
 					return handoffGeometry(t, g)
 				}
 				want := draw("")
-				for _, style := range []string{"stroke-width: 02", fmt.Sprintf("border-radius: 0%d", radius)} {
+				for _, style := range []string{"stroke-width: 01.5", fmt.Sprintf("border-radius: 0%d", radius)} {
 					if got := draw(test.firstEdge + ".style." + style); !reflect.DeepEqual(want, got) {
 						t.Fatalf("%s changed geometry", style)
 					}

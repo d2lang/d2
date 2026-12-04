@@ -10,3 +10,6 @@
   mix-blend-mode: multiply;
   opacity: 0.5;
 }
+.edge-label-wash {
+  fill-opacity: 0.86;
+}

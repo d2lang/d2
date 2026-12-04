@@ -337,7 +337,7 @@ func TestIconRateToTimedLoopAndBack(t *testing.T) {
 	for i, b := range boards {
 		wire := &b.Connections[0]
 		length := []float64{54, 54, 90, 90}[i]
-		insets := wire.EndpointInsets(b.Shapes[0].RenderedStrokeWidth(), b.Shapes[1].RenderedStrokeWidth())
+		insets := wire.EndpointInsets(b.Shapes[0].StrokeWidth, b.Shapes[1].StrokeWidth)
 		wire.Route[1].X = wire.Route[0].X + length + insets[0] + insets[1]
 	}
 	stream.Steps = boards[1:]
@@ -424,7 +424,7 @@ func TestTimedStreamHandoffKeepsCarriedIconsAtCapacity(t *testing.T) {
 	// At default speed the new wire takes 64ms to cross, so 1000/s
 	// fills all 64 slots. The timed icon still has 800ms left.
 	wire := &burst.Connections[0]
-	insets := wire.EndpointInsets(burst.Shapes[0].RenderedStrokeWidth(), burst.Shapes[1].RenderedStrokeWidth())
+	insets := wire.EndpointInsets(burst.Shapes[0].StrokeWidth, burst.Shapes[1].StrokeWidth)
 	wire.Route[1].X = wire.Route[0].X + .064*d2target.IconMotionSpeed + insets[0] + insets[1]
 	root.Steps = []*d2target.Diagram{burst}
 	timeline, err := NewIconTimeline(root, 1000)
@@ -473,7 +473,7 @@ func TestFullIconStreamWaitsForSlotAfterStop(t *testing.T) {
 	root, stop, resume := iconTestBoard(100), iconTestBoard(0), iconTestBoard(100)
 	for _, b := range []*d2target.Diagram{root, stop, resume} {
 		wire := &b.Connections[0]
-		insets := wire.EndpointInsets(b.Shapes[0].RenderedStrokeWidth(), b.Shapes[1].RenderedStrokeWidth())
+		insets := wire.EndpointInsets(b.Shapes[0].StrokeWidth, b.Shapes[1].StrokeWidth)
 		wire.Route[1].X = wire.Route[0].X + .64*d2target.IconMotionSpeed + insets[0] + insets[1]
 	}
 	root.Steps = []*d2target.Diagram{stop, resume}

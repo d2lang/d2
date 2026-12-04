@@ -375,10 +375,10 @@ steps: {grow: {vars: {n: 1}}}`
 	for _, board := range d.Steps {
 		for _, frame := range board.TweenFrames {
 			b := frame.Shapes[1]
-			if b.StrokeWidth == 0 && b.StrokeWidthOffset > 0 {
+			if b.StrokeWidth > 0 && b.StrokeWidth < 1 {
 				checked++
 				if len(frame.Connections) != 0 {
-					t.Errorf("visible %.2f pixel wedge lost fusion", b.StrokeWidthOffset)
+					t.Errorf("visible %.2f pixel wedge lost fusion", b.StrokeWidth)
 				}
 			}
 		}

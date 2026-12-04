@@ -3,6 +3,7 @@ package d2scenebuild
 import (
 	"fmt"
 	"image/color"
+	"math"
 	"strings"
 
 	"github.com/mazznoer/csscolorparser"
@@ -41,3 +42,36 @@ func (b *builder) paint(raw, description string) (d2scene.Paint, error) {
 }
 
 func gradientPaint(raw string) (d2scene.Paint, error) { return scenepaint.Gradient(raw) }
+
+func scalePaintOpacity(paint d2scene.Paint, opacity float64) d2scene.Paint {
+	if paint == nil || opacity <= 0 || opacity >= 1 {
+		return paint
+	}
+	scaleColor := func(c color.NRGBA) color.NRGBA {
+		c.A = uint8(math.Round(float64(c.A) * opacity))
+		return c
+	}
+	switch p := paint.(type) {
+	case d2scene.SolidPaint:
+		p.Color = scaleColor(p.Color)
+		return p
+	case d2scene.LinearGradient:
+		stops := make([]d2scene.GradientStop, len(p.Stops))
+		for i, s := range p.Stops {
+			s.Color = scaleColor(s.Color)
+			stops[i] = s
+		}
+		p.Stops = stops
+		return p
+	case d2scene.RadialGradient:
+		stops := make([]d2scene.GradientStop, len(p.Stops))
+		for i, s := range p.Stops {
+			s.Color = scaleColor(s.Color)
+			stops[i] = s
+		}
+		p.Stops = stops
+		return p
+	default:
+		return paint
+	}
+}

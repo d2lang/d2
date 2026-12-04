@@ -169,10 +169,10 @@ func (g *GoFPDF) AddPDFPage(png []byte, titlePath []BoardTitle, themeID int64, f
 			continue
 		}
 
-		linkX := imageX + float64(shape.Pos.X) - viewboxX - float64(shape.StrokeWidth)
-		linkY := imageY + float64(shape.Pos.Y) - viewboxY - float64(shape.StrokeWidth)
-		linkWidth := float64(shape.Width) + float64(shape.StrokeWidth*2)
-		linkHeight := float64(shape.Height) + float64(shape.StrokeWidth*2)
+		linkX := imageX + float64(shape.Pos.X) - viewboxX - shape.StrokeWidth
+		linkY := imageY + float64(shape.Pos.Y) - viewboxY - shape.StrokeWidth
+		linkWidth := float64(shape.Width) + shape.StrokeWidth*2
+		linkHeight := float64(shape.Height) + shape.StrokeWidth*2
 
 		if pageNum, ok := pageMap[shape.Link]; ok {
 			linkID := g.pdf.AddLink()

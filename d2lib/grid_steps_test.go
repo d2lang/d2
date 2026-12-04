@@ -129,13 +129,13 @@ steps: {grow: {vars: {n: 2}; b: {style.stroke-width: ${n}}}}
 `)
 	step := board.Steps[0]
 	sample := gridFrameAt(t, step, 80)
-	if got := shapeByID(t, sample, "a").RenderedStrokeWidth(); got != 1.5 {
+	if got := shapeByID(t, sample, "a").StrokeWidth; got != 1.5 {
 		t.Fatalf("existing cell has width %v, want 1.5", got)
 	}
 	motion := newGridMotion(board, step, graph, graph.Steps[0])
 	start, end, _ := motion.popWindows(160)
 	scale, _ := gridPop(gridPhase(80, float64(start), float64(end)))
-	if got := shapeByID(t, sample, "b").RenderedStrokeWidth(); got != 1.5*scale {
+	if got := shapeByID(t, sample, "b").StrokeWidth; got != 1.5*scale {
 		t.Errorf("entering cell has width %v, want %v", got, 1.5*scale)
 	}
 }

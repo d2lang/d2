@@ -26,11 +26,13 @@ type RouteLabels struct {
 	MovingIcon                  MovingIconGeometry
 }
 
-func (g RouteLabels) ArrowheadTopLeft(route geo.Route, isTarget bool, strokeWidth *int) *geo.Point {
+func (g RouteLabels) ArrowheadTopLeft(route geo.Route, isTarget bool, strokeWidth *float64) *geo.Point {
 	c := d2target.BaseConnection()
 	c.Route, c.IsCurve = route, g.IsCurve
 	if strokeWidth != nil {
 		c.StrokeWidth = *strokeWidth
+	} else {
+		c.StrokeWidth = 1.5
 	}
 	if g.BorderRadius != nil {
 		c.BorderRadius = float64(*g.BorderRadius)

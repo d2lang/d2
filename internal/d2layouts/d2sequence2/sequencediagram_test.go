@@ -576,7 +576,7 @@ frame.(a -> b)[1].label.near: center-right
 		conn := d2exporter.ToConnection(e, nil)
 		text := conn.GetLabelTopLeft()
 		cx := text.X + float64(conn.LabelWidth)/2
-		stroke := conn.RenderedStrokeWidth()
+		stroke := conn.StrokeWidth
 		first, last := conn.Route[0], conn.Route[len(conn.Route)-1]
 		mid := (first.X + last.X) / 2
 		bottom := text.Y + float64(conn.LabelHeight)

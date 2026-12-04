@@ -84,7 +84,7 @@ func PaintAnimationPeriods(board *d2target.Diagram) iter.Seq[time.Duration] {
 			}
 			for i := range connections {
 				c := &connections[i]
-				if c.Animated && c.Opacity > 0 && c.RenderedStrokeWidth() > 0 && (!legend || c.Label != "") {
+				if c.Animated && c.Opacity > 0 && c.StrokeWidth > 0 && (!legend || c.Label != "") {
 					_, duration, err := animatedConnectionTiming(*c)
 					if period := duration / dashPeriodsPerCycle; err == nil && period > 0 && !yield(period) {
 						return false
@@ -279,7 +279,7 @@ func validateShapeEffectIntegerBounds(object string, targetShape d2target.Shape)
 		}
 		return nil
 	}
-	strokeExtent := d2target.StrokeWidthExtent(targetShape.StrokeWidth, targetShape.StrokeWidthOffset)
+	strokeExtent := d2target.StrokeWidthExtent(targetShape.StrokeWidth)
 	if targetShape.ThreeDee {
 		offsetY := d2target.THREE_DEE_OFFSET
 		if targetShape.Type == d2target.ShapeHexagon {
@@ -361,7 +361,8 @@ func (b *builder) buildOrdinaryShapeOutline(targetShape d2target.Shape, fill d2s
 		}))
 	case d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup, d2target.ShapeSequenceDiagramActorGroup, d2target.ShapeSequenceDiagramActor, d2target.ShapeHierarchy, "":
 		if targetShape.DrawingOutline() {
-			nodes = append(nodes, d2scene.NewNode(d2scene.Rect{Box: box, Fill: fill}))
+			radius := clampBorderRadius(float64(targetShape.BorderRadius), box.Width, box.Height)
+			nodes = append(nodes, d2scene.NewNode(d2scene.Rect{Box: box, RadiusX: radius, RadiusY: radius, Fill: fill}))
 			points := targetShape.DrawnOutline()
 			if len(points) > 0 {
 				path := d2scene.Path{Stroke: stroke, Commands: []d2scene.PathCommand{d2scene.MoveTo(points[0].X, points[0].Y)}}

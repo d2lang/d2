@@ -338,6 +338,49 @@ a -> b
 	assert.NotEqual(t, hashA, hashB)
 }
 
+func TestDefaultBorderRadius(t *testing.T) {
+	ctx := context.Background()
+	ctx = log.With(ctx, testlog.New(t))
+	ctx = log.Leveled(ctx, slog.LevelDebug)
+
+	diagram, err := compile(ctx, `
+container: {
+  leaf
+}
+tbl: {
+  shape: sql-table
+  id: int {constraint: primary-key}
+}
+rounded_tbl: {
+  shape: sql-table
+  style.border-radius: 6
+  id: int {constraint: primary-key}
+}
+cls: {
+  shape: class
+  field: string
+}
+rounded_cls: {
+  shape: class
+  style.border-radius: 4
+  field: string
+}
+`)
+	assert.Success(t, err)
+
+	byID := make(map[string]d2target.Shape, len(diagram.Shapes))
+	for _, s := range diagram.Shapes {
+		byID[s.ID] = s
+	}
+
+	tassert.Equal(t, 10, byID["container"].BorderRadius)
+	tassert.Equal(t, 6, byID["container.leaf"].BorderRadius)
+	tassert.Equal(t, 0, byID["tbl"].BorderRadius)
+	tassert.Equal(t, 6, byID["rounded_tbl"].BorderRadius)
+	tassert.Equal(t, 0, byID["cls"].BorderRadius)
+	tassert.Equal(t, 4, byID["rounded_cls"].BorderRadius)
+}
+
 func layoutResolver(engine string) (d2graph.LayoutGraph, error) {
 	return d2dagrelayout.DefaultLayout, nil
 }

@@ -516,16 +516,16 @@ func TestBoardRevealLeavesRoomForArrowheads(t *testing.T) {
 						continue
 					}
 					visible = true
-					src, dst := e.ArrowheadAdjustmentsForWidths(shapeByID(t, frame, e.Src).RenderedStrokeWidth(), shapeByID(t, frame, e.Dst).RenderedStrokeWidth())
+					src, dst := e.ArrowheadAdjustmentsForWidths(shapeByID(t, frame, e.Src).StrokeWidth, shapeByID(t, frame, e.Dst).StrokeWidth)
 					cmd := slices.Collect(e.PathCommands(src, dst))
 					separation := cmd[len(cmd)-1].End.X - cmd[0].End.X
 					if separation <= 0 {
 						t.Fatalf("rightward trace points left by %.2f px", -separation)
 					}
 					if e.SrcArrow != d2target.NoArrowhead {
-						width, _ := e.DstArrow.Dimensions(e.RenderedStrokeWidth())
+						width, _ := e.DstArrow.Dimensions(e.StrokeWidth)
 						// Each triangle extends inward from its marker reference point.
-						inward := width - 1.5*e.RenderedStrokeWidth()
+						inward := width - 1.5*e.StrokeWidth
 						if separation < 2*inward {
 							t.Fatalf("marker origins are %.2f apart; triangles occupy %.2f", separation, 2*inward)
 						}

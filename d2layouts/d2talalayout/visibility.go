@@ -21,7 +21,7 @@ func considerHierarchyVisibility(ctx context.Context, g *d2graph.Graph, input se
 			return best, nil
 		}
 		if stroke := o.Style.StrokeWidth; stroke != nil {
-			width, err := strconv.Atoi(stroke.Value)
+			width, err := strconv.ParseFloat(stroke.Value, 64)
 			if err != nil || width > 2 {
 				return best, nil
 			}
@@ -36,7 +36,7 @@ func considerHierarchyVisibility(ctx context.Context, g *d2graph.Graph, input se
 	}
 	for _, edge := range g.Edges {
 		if edge.SrcArrowhead != nil || edge.DstArrowhead != nil || edge.HasIcon() || edge.Tooltip != nil || edge.Link != nil ||
-			inactiveStyle(edge.Style.Shadow) != nil || defaultNumber(edge.Style.StrokeWidth, 2) != nil {
+			inactiveStyle(edge.Style.Shadow) != nil || defaultNumber(edge.Style.StrokeWidth, 1.5) != nil {
 			return best, nil
 		}
 	}

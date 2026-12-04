@@ -106,6 +106,7 @@ func TestArrowheadLabelBoundsRespectLowerCaption(t *testing.T) {
 	edge.TargetArrowheadLabel = &layoutgraph.Label{Text: "OK", Width: 24, Height: 20}
 
 	c := d2target.BaseConnection()
+	c.StrokeWidth = 1.5
 	c.Route = edge.Points
 	c.Label, c.LabelWidth, c.LabelHeight = "HTTPS", 54, 20
 	c.LabelPosition = label.OutsideBottomCenter.String()

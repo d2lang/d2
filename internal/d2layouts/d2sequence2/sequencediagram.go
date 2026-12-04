@@ -859,10 +859,9 @@ func bottomMessageLabel(position label.Position) bool {
 
 func messageStrokeWidth(e *d2graph.Edge) float64 {
 	if width := e.Style.StrokeWidth; width != nil {
-		value, _ := strconv.Atoi(width.Value)
-		return float64(value) + width.TweenOffset
+		return d2graph.ParseStrokeWidth(width)
 	}
-	return 2
+	return 1.5
 }
 
 type bounds struct{ minX, minY, maxX, maxY float64 }

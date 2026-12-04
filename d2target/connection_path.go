@@ -17,7 +17,7 @@ type ConnectionPathCommand struct {
 
 // ArrowheadAdjustments inset the centerline's endpoints for the strokes and markers.
 func (c Connection) ArrowheadAdjustments(shapes map[string]Shape) (src, dst *geo.Point) {
-	return c.ArrowheadAdjustmentsForWidths(shapes[c.Src].RenderedStrokeWidth(), shapes[c.Dst].RenderedStrokeWidth())
+	return c.ArrowheadAdjustmentsForWidths(shapes[c.Src].StrokeWidth, shapes[c.Dst].StrokeWidth)
 }
 
 // ArrowheadAdjustmentsForWidths uses the current stroke widths of the two endpoint shapes.
@@ -27,7 +27,7 @@ func (c Connection) ArrowheadAdjustmentsForWidths(srcWidth, dstWidth float64) (s
 
 // EndpointInsets gives the two distances that trim the painted centerline.
 func (c *Connection) EndpointInsets(srcWidth, dstWidth float64) [2]float64 {
-	width := c.RenderedStrokeWidth()
+	width := c.StrokeWidth
 	src, dst := (width+srcWidth)/2, (width+dstWidth)/2
 	if c.SrcArrow != NoArrowhead {
 		src += width
@@ -141,7 +141,7 @@ func (c *Connection) walkPathCommands(srcAdj, dstAdj *geo.Point, yield func(Conn
 // connection needs a paintable cross section for its stroke and markers.
 func (c Connection) GradientBounds() *geo.Box {
 	tl, br := geo.Route(c.Route).GetBoundingBox()
-	stroke := c.RenderedStrokeWidth()
+	stroke := c.StrokeWidth
 	_, srcHeight := c.SrcArrow.Dimensions(stroke)
 	_, dstHeight := c.DstArrow.Dimensions(stroke)
 	minSize := max(1, stroke, srcHeight, dstHeight)

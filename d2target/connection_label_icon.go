@@ -65,7 +65,7 @@ func (icon MovingIconFootprint) size() int {
 // for painting. Inline captions retain their intentional gap in the connection.
 // A layout work guard can stop the measurement by returning false from charge.
 func (icon MovingIconFootprint) LabelTopLeft(c *Connection, pos label.Position, fraction, width, height float64, charge func(int64) bool) *geo.Point {
-	topLeft, segment := pos.GetPointOnRoute(c.Route, c.RenderedStrokeWidth(), fraction, width, height)
+	topLeft, segment := pos.GetPointOnRoute(c.Route, c.StrokeWidth, fraction, width, height)
 	if icon == noMovingIcon || topLeft == nil || pos.IsOnEdge() || segment < 0 {
 		return topLeft
 	}
@@ -87,7 +87,7 @@ func (icon MovingIconFootprint) LabelTopLeft(c *Connection, pos label.Position, 
 			// Images and polygons stay upright inside their reserved square.
 			radius *= x + y
 		}
-		return (width/2+2)*x + height/2*y + max(radius, c.RenderedStrokeWidth()/2) + label.PADDING
+		return (width/2+2)*x + height/2*y + max(radius, c.StrokeWidth/2) + label.PADDING
 	}
 	normalGap := extent(nx, ny) - ((cx-a.X)*nx + (cy-a.Y)*ny)
 	if normalGap > 0 {

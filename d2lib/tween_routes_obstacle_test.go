@@ -40,7 +40,7 @@ steps.move.vars: {obstacle-y: 200}
 		}
 		edge := f.Connections[0]
 		var last geo.Point
-		src, dst := edge.ArrowheadAdjustmentsForWidths(a.RenderedStrokeWidth(), b.RenderedStrokeWidth())
+		src, dst := edge.ArrowheadAdjustmentsForWidths(a.StrokeWidth, b.StrokeWidth)
 		detour := false
 		for cmd := range edge.PathCommands(src, dst) {
 			if cmd.Kind != 'M' {
