@@ -6,6 +6,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/trees"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -59,12 +60,40 @@ func considerStackedTreeLayers(ctx context.Context, source *d2graph.Graph, input
 		}
 		candidate, err := func() (*layoutgraph.Graph, error) {
 			defer clear(g.Directions)
-			return engine.DirectedScopeCandidate(ctx, g, input.graph, declOrder, authoredNears, engine.DirectedCandidateOptions{
+			opts := engine.DirectedCandidateOptions{
 				Compact:           true,
 				AlignEndpoints:    hasContainers && len(g.Edges) <= 80,
 				FixedSize:         fixedSize,
 				NormalizeRootGaps: normalizeRootGaps,
-			})
+			}
+			compact, err := engine.DirectedScopeCandidate(ctx, g, input.graph, declOrder, authoredNears, opts)
+			if err != nil || compact == g {
+				return compact, err
+			}
+			// In compact layers, two connections into a hub can reach it in
+			// the other order from their branches and cross beside it. Then,
+			// as for a declared direction, the layers with the usual gaps are
+			// tried too, and kept when they cross less.
+			compactInsp, err := quality.Inspect(ctx, compact)
+			if err != nil || (compactInsp.InteriorCrossings == 0 && compactInsp.Crossings == 0) {
+				return compact, err
+			}
+			// Those layers are optional: when they cannot be built or
+			// inspected, the compact layers stand. A cancellation still ends
+			// the layout, since considerSeedCandidate checks the context.
+			opts.Compact = false
+			usual, err := engine.DirectedScopeCandidate(ctx, g, input.graph, declOrder, authoredNears, opts)
+			if err != nil || usual == g {
+				return compact, nil
+			}
+			usualInsp, err := quality.Inspect(ctx, usual)
+			if err != nil {
+				return compact, nil
+			}
+			if crossesLess(usualInsp, countRouteDiagonals(usual), compactInsp, countRouteDiagonals(compact)) {
+				return usual, nil
+			}
+			return compact, nil
 		}()
 		if err != nil || candidate == g {
 			return incumbent, err
@@ -85,4 +114,18 @@ func considerStackedTreeLayers(ctx context.Context, source *d2graph.Graph, input
 		result.seed = incumbent.seed
 		return result, nil
 	})
+}
+
+// crossesLess reports whether drawing a crosses less than drawing b, counting
+// crossings as directedCandidateBetter does, while adding no defect, hidden
+// terminal or diagonal.
+func crossesLess(a quality.Metrics, aDiags int, b quality.Metrics, bDiags int) bool {
+	if a.NodeOverlaps+a.RouteObstructions+a.TextOcclusions > b.NodeOverlaps+b.RouteObstructions+b.TextOcclusions ||
+		a.HiddenTerminals > b.HiddenTerminals || aDiags > bDiags {
+		return false
+	}
+	if a.InteriorCrossings != b.InteriorCrossings {
+		return a.InteriorCrossings < b.InteriorCrossings
+	}
+	return a.Crossings < b.Crossings
 }

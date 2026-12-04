@@ -41,6 +41,26 @@ func TestStackedTreeIsDrawnInLayers(t *testing.T) {
 	}
 }
 
+// A hub with nine bare branches, each ending in its own arrowhead. In compact
+// layers two of its connections reached the hub in the other order from their
+// branches and crossed beside it. Of hubs with five to nine branches, only
+// hubs with nine did, and this is the smallest of them. The layers with the
+// usual gaps draw it without a crossing.
+func TestStackedTreeLayersAvoidCrossing(t *testing.T) {
+	arrowheads := []string{"triangle", "diamond", "circle", "box", "cross", "arrow", "cf-one", "cf-many", "cf-one-required"}
+	var tree strings.Builder
+	for i, arrowhead := range arrowheads {
+		fmt.Fprintf(&tree, "b%d -> hub: {target-arrowhead.shape: %s}\n", i, arrowhead)
+	}
+	diagram := compileDefaultMode(t, tree.String())
+	if crossings := fanRouteCrossings(diagram.Connections); crossings != 0 {
+		t.Errorf("the tree has %d crossings, want none", crossings)
+	}
+	if bends := routeBends(diagram); bends > 2*9 {
+		t.Errorf("the tree has %d bends, want at most %d", bends, 2*9)
+	}
+}
+
 // Two containers holding the stacked hub and joined by a connection have
 // their trees drawn in layers, which makes them smaller. The top level has no
 // direction, so each container kept the corner it had in the larger star
