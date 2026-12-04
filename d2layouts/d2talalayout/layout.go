@@ -156,7 +156,9 @@ func runLocalSeed(
 	}()
 
 	orientation := placement.OrientationTrial{}
-	laidOut, err := runSeed(placement.WithOrientationTrial(ctx, &orientation), input, seed)
+	var herds placement.HerdRowsProbe
+	trialCtx := placement.WithHerdRowsProbe(placement.WithOrientationTrial(ctx, &orientation), &herds)
+	laidOut, err := runSeed(trialCtx, input, seed)
 	if err != nil {
 		attempt.err = err
 		return attempt
@@ -164,6 +166,7 @@ func runLocalSeed(
 	attempt.result, attempt.err = evaluateSeedResult(ctx, input, laidOut)
 	attempt.result.horizontalSource = orientation.SourceEligible
 	attempt.result.directionEligible = orientation.DirectionEligible
+	attempt.result.staggeredHerd = herds.Staggered
 	return attempt
 }
 
@@ -261,6 +264,10 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		return err
 	}
 	workCtx, best, err = considerTightGaps(workCtx, input, best)
+	if err != nil {
+		return err
+	}
+	workCtx, best, err = considerHerdRows(workCtx, input, best)
 	if err != nil {
 		return err
 	}

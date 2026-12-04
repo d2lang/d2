@@ -295,6 +295,17 @@ a label, when moving it would break up a fan or a rank, when the graph has a
 near or an outside label or icon that overhangs its node, or when a direction
 is declared and the gap is already within the target.
 
+Children of a container that connect into the same sibling container form a
+herd. Placement draws its members toward the side that faces the sibling and
+keeps them near one another, but the local search looks for a member's place
+around the middle of the others. The free places at the ends of their row are
+out of its reach, so one of several equal members can stay a row behind. When
+the selected placement leaves a member there, a herd-row trial lays the seed
+out once more and offers each such member the places along the row, where it
+moves when its own placement score is lower. That drawing replaces the
+selection only when the completed-layout score prefers it, and later trials
+then place with the same option.
+
 A rigid-container trial that loses as placed is not dropped at once. It is
 first finished the way a winning one is, nested placement included, and kept
 when that scores better than the selection. This look-ahead has an allowance
