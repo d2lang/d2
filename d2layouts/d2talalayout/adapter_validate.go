@@ -194,12 +194,17 @@ func validateD2Style(owner string, style d2graph.Style) error {
 			return fmt.Errorf("%s has invalid opacity %q", owner, style.Opacity.Value)
 		}
 	}
+	if style.StrokeWidth != nil {
+		value, err := strconv.ParseFloat(style.StrokeWidth.Value, 64)
+		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 || value > maxResultCoordinate {
+			return fmt.Errorf("%s has invalid stroke-width %q", owner, style.StrokeWidth.Value)
+		}
+	}
 	for _, attribute := range []struct {
 		name  string
 		value *d2graph.Scalar
 		min   int
 	}{
-		{name: "stroke-width", value: style.StrokeWidth, min: 0},
 		{name: "font-size", value: style.FontSize, min: 1},
 	} {
 		if attribute.value == nil {

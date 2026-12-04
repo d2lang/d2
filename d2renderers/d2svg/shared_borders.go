@@ -16,6 +16,9 @@ import (
 func sharedShapeBorders(diagram *d2target.Diagram, effects map[int]crossingEffect, themes []d2themes.Theme) (map[string]borderplan.ShapeBorderPlan, map[int]bool) {
 	eligibleShape := func(i int) bool {
 		s := diagram.Shapes[i]
+		if s.StrokeOpacity > 0 && s.StrokeOpacity < 1 {
+			return false
+		}
 		_, stroke := svgtheme.ShapeTheme(s)
 		// drawShape renders the normalized rectangle and oval primitives.
 		// Raw target aliases do not paint a body that could cover a border.

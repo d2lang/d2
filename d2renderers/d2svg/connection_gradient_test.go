@@ -231,7 +231,7 @@ func TestPlainConnectionLabelFillAngleUsesPaddedRectangle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rect := doc.Find("rect[width='12'][height='27']")
+	rect := doc.Find("rect[width='14'][height='25']")
 	ref := localIRIRegexp.FindStringSubmatch(rect.AttrOr("fill", ""))
 	if len(ref) < 2 {
 		t.Fatalf("padded caption has no gradient: %s", out)
@@ -244,8 +244,8 @@ func TestPlainConnectionLabelFillAngleUsesPaddedRectangle(t *testing.T) {
 		}
 		return v
 	}
-	dx := (percentage("x2") - percentage("x1")) / 12
-	dy := (percentage("y2") - percentage("y1")) / 27
+	dx := (percentage("x2") - percentage("x1")) / 14
+	dy := (percentage("y2") - percentage("y1")) / 25
 	if math.Abs(dx+dy) > .001 {
 		t.Fatalf("45 degree gradient derivative = (%v, %v)", dx, dy)
 	}

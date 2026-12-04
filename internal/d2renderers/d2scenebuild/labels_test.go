@@ -59,7 +59,7 @@ func TestBuildConnectionLabelsAndDiagramWideMask(t *testing.T) {
 	}
 
 	background := node.Children[1].Primitive.(d2scene.Rect)
-	if background.Box != (d2scene.Box{X: 26, Y: -13, Width: 48, Height: 46}) || background.RadiusX != 10 || background.RadiusY != 10 {
+	if background.Box != (d2scene.Box{X: 25, Y: -12, Width: 50, Height: 44}) || background.RadiusX != 4 || background.RadiusY != 4 {
 		t.Fatalf("connection label fill = %+v", background)
 	}
 	first := node.Children[2].Primitive.(d2scene.TextRun)

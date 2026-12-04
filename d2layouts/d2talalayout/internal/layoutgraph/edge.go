@@ -98,7 +98,7 @@ func samePaintNumber(a, b *StyleScalar, fallback float64) bool {
 func (e1 *Edge) EquivalentStyles(e2 *Edge) bool {
 	same := func(a, b *StyleScalar) bool { return a == b || a != nil && b != nil && a.Value == b.Value }
 	return samePaintNumber(e1.Style.Opacity, e2.Style.Opacity, 1) &&
-		samePaintNumber(e1.Style.StrokeWidth, e2.Style.StrokeWidth, 2) &&
+		samePaintNumber(e1.Style.StrokeWidth, e2.Style.StrokeWidth, 1.5) &&
 		same(e1.Style.Stroke, e2.Style.Stroke) && same(e1.Style.StrokeDash, e2.Style.StrokeDash) &&
 		same(e1.Style.Animated, e2.Style.Animated)
 }
@@ -410,9 +410,9 @@ func (e *Edge) ArrowheadLabelTopLeft(route geo.Route, isTarget bool, value *Labe
 			slices.Reverse(route)
 		}
 	}
-	var strokeWidth *int
+	var strokeWidth *float64
 	if e.Style.StrokeWidth != nil {
-		if n, err := strconv.Atoi(e.Style.StrokeWidth.Value); err == nil {
+		if n, err := strconv.ParseFloat(e.Style.StrokeWidth.Value, 64); err == nil {
 			strokeWidth = &n
 		}
 	}

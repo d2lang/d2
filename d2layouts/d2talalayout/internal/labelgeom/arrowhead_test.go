@@ -10,7 +10,7 @@ import (
 func TestArrowheadTopLeftPreservesHistoricalTruncation(t *testing.T) {
 	route := geo.Route{geo.NewPoint(0, 0), geo.NewPoint(100, 0)}
 	got := ArrowheadTopLeft(route, false, "triangle", "none", 30.9, 12.9, nil)
-	want := geo.NewPoint(5, -20)
+	want := geo.NewPoint(5, -20.25)
 	if !got.Equals(want) {
 		t.Fatalf("top-left = %v, want %v", got, want)
 	}
@@ -98,6 +98,8 @@ func rendererArrowheadTopLeft(
 	width, height float64,
 ) *geo.Point {
 	connection := d2target.BaseConnection()
+	connection.StrokeWidth = 1
+	connection.StrokeWidthOffset = 0.5
 	connection.Route = route
 	connection.SrcArrow = d2target.Arrowhead(sourceArrowhead)
 	connection.DstArrow = d2target.Arrowhead(targetArrowhead)

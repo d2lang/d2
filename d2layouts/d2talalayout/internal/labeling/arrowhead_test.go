@@ -27,8 +27,8 @@ func TestPositionArrowheadLabelOwnsRenderedRecord(t *testing.T) {
 		height   float64
 		want     *geo.Point
 	}{
-		{name: "source", text: "source", width: 30, height: 12, want: geo.NewPoint(5, -20)},
-		{name: "target", isTarget: true, text: "target", width: 40, height: 14, want: geo.NewPoint(55, -22)},
+		{name: "source", text: "source", width: 30, height: 12, want: geo.NewPoint(5, -20.25)},
+		{name: "target", isTarget: true, text: "target", width: 40, height: 14, want: geo.NewPoint(55, -22.25)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			positioned := PositionArrowheadLabel(edge, test.isTarget, edge.Points)

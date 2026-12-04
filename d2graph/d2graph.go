@@ -36,6 +36,7 @@ import (
 const INNER_LABEL_PADDING int = 5
 const DEFAULT_SHAPE_SIZE = 100.
 const MIN_SHAPE_SIZE = 5
+const defaultEdgeLabelFontSize = 13
 
 type Graph struct {
 	FS     fs.FS  `json:"-"`
@@ -512,8 +513,8 @@ func (s *Style) Apply(key, value string) error {
 		if s.StrokeWidth == nil {
 			break
 		}
-		f, err := strconv.Atoi(value)
-		if err != nil || (f < 0 || f > 15) {
+		f, err := strconv.ParseFloat(value, 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > 15 {
 			return errors.New(`expected "stroke-width" to be a number between 0 and 15`)
 		}
 		s.StrokeWidth.Value = value
@@ -776,11 +777,24 @@ func (obj *Object) GetFill() string {
 	return color.N7
 }
 
+// ParseStrokeWidth splits an authored stroke-width scalar (integer or decimal)
+// and any tween offset into whole and fractional parts.
+func ParseStrokeWidth(stroke *Scalar) (int, float64) {
+	if stroke == nil {
+		return 0, 0
+	}
+	f, err := strconv.ParseFloat(stroke.Value, 64)
+	if err != nil {
+		return 0, stroke.TweenOffset
+	}
+	whole := math.Floor(f)
+	return int(whole), (f - whole) + stroke.TweenOffset
+}
+
 // StrokeWidth gives the rendered whole and subpixel parts of a shape stroke.
 func (obj *Object) StrokeWidth() (int, float64) {
 	if stroke := obj.Style.StrokeWidth; stroke != nil {
-		width, _ := strconv.Atoi(stroke.Value)
-		return width, stroke.TweenOffset
+		return ParseStrokeWidth(stroke)
 	}
 	if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup || obj.isSequenceActivationBar() {
 		return 1, 0
@@ -788,7 +802,13 @@ func (obj *Object) StrokeWidth() (int, float64) {
 	if obj.IsSequenceDiagram() || obj.IsSequenceDiagramGroup() {
 		return 0, 0
 	}
-	return d2target.DEFAULT_SHAPE_STROKE_WIDTH, 0
+	if obj.OuterSequenceDiagram() != nil {
+		return d2target.DEFAULT_SHAPE_STROKE_WIDTH, 0
+	}
+	if obj.IsContainer() {
+		return 1, 0
+	}
+	return 1, 0.5
 }
 
 func (obj *Object) GetStroke(dashGapSize interface{}) string {
@@ -1585,11 +1605,13 @@ func (e *Edge) ArrowString() string {
 }
 
 func (e *Edge) Text() *d2target.MText {
-	fontSize := d2fonts.FONT_SIZE_M
-	isItalic := true
+	fontSize := defaultEdgeLabelFontSize
+	isItalic := false
 	if owner := e.Src.SequenceTimelineOwner(); owner != nil && e.Dst.SequenceTimelineOwner() == owner && !e.Dst.IsSequenceDiagramBranch() {
 		fontSize = sequenceFontSize
-		isItalic = e.Style.Italic != nil && e.Style.Italic.Value == "true"
+	}
+	if e.Style.Italic != nil {
+		isItalic, _ = strconv.ParseBool(e.Style.Italic.Value)
 	}
 	if e.Style.FontSize != nil {
 		fontSize, _ = strconv.Atoi(e.Style.FontSize.Value)

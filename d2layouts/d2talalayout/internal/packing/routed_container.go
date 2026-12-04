@@ -28,7 +28,7 @@ const (
 	// D2 renders an edge with this corner radius when no explicit edge style
 	// overrides it. TALA retains nil style provenance, so the safety proof must
 	// account for the renderer default instead of treating nil as a straight path.
-	routedContainerDefaultEdgeBorderRadius  = 10.
+	routedContainerDefaultEdgeBorderRadius  = 8.
 	routedContainerMaxBorderRadiusTextBytes = 64
 )
 

@@ -131,8 +131,8 @@ flow.a -> outside: External
 	require.Equal(t, 21, labels["Result"].FontSize)
 	require.True(t, labels["Result"].Italic)
 	require.Equal(t, "purple", labels["Result"].Color)
-	require.Equal(t, 16, labels["External"].FontSize)
-	require.True(t, labels["External"].Italic)
+	require.Equal(t, 13, labels["External"].FontSize)
+	require.False(t, labels["External"].Italic)
 }
 
 func TestCompactSequenceStructuredHeaderFaces(t *testing.T) {

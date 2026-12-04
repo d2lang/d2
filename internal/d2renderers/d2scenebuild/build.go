@@ -944,6 +944,9 @@ func (b *builder) buildShapeWithCaption(targetShape d2target.Shape, borders bord
 	if err != nil {
 		return nil, err
 	}
+	if stroke != nil {
+		stroke.Paint = scalePaintOpacity(stroke.Paint, targetShape.StrokeOpacity)
+	}
 
 	group := d2scene.NewNode(nil)
 	group.ID = targetShape.ID

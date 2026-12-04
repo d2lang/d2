@@ -51,7 +51,10 @@ func loopLabelConnection(g *d2graph.Graph, edge *d2graph.Edge) *d2target.Connect
 		c.LabelPercentage = *edge.LabelPercentage
 	}
 	if edge.Style.StrokeWidth != nil {
-		c.StrokeWidth, _ = strconv.Atoi(edge.Style.StrokeWidth.Value)
+		c.StrokeWidth, c.StrokeWidthOffset = d2graph.ParseStrokeWidth(edge.Style.StrokeWidth)
+	} else {
+		c.StrokeWidth = 1
+		c.StrokeWidthOffset = 0.5
 	}
 	if c.IconAnimation != nil && edge.Label.Value != "" {
 		c.SrcArrow, c.DstArrow = edge.Arrowheads()

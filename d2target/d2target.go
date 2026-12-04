@@ -40,6 +40,9 @@ const (
 	MIN_ARROWHEAD_STROKE_WIDTH = 2
 	ARROWHEAD_PADDING          = 2.
 
+	DEFAULT_LABEL_FILL_OPACITY = 0.86
+	DEFAULT_LABEL_FILL_RADIUS  = 4.0
+
 	CONNECTION_ICON_LABEL_GAP = 8
 )
 
@@ -993,6 +996,7 @@ type Shape struct {
 	StrokeWidth int     `json:"strokeWidth"`
 	// Tween frames retain the subpixel difference from the integer layout width.
 	StrokeWidthOffset float64 `json:"strokeWidthOffset,omitempty"`
+	StrokeOpacity     float64 `json:"strokeOpacity,omitempty"`
 
 	BorderRadius int `json:"borderRadius"`
 
@@ -1183,7 +1187,7 @@ func (c *Connection) ResolveGradientAngles() {
 func (c *Connection) LabelFillBounds(x, y float64) (left, top, width, height float64) {
 	width, height = float64(c.LabelWidth), float64(c.LabelHeight)
 	if c.Language == "" {
-		return x - 4, y - 3, width + 8, height + 6
+		return x - 5, y - 2, width + 10, height + 4
 	}
 	return x, y, width, height
 }
@@ -1232,6 +1236,9 @@ func (s Shape) CSSStyle() string {
 	out := ""
 
 	out += "stroke-width:" + svg.FormatFloat(s.RenderedStrokeWidth()) + ";"
+	if s.StrokeOpacity > 0 && s.StrokeOpacity < 1 {
+		out += "stroke-opacity:" + svg.FormatFloat(s.StrokeOpacity) + ";"
+	}
 	if s.StrokeDash != 0 {
 		dashSize, gapSize := svg.GetStrokeDashAttributes(s.RenderedStrokeWidth(), s.StrokeDash)
 		out += "stroke-dasharray:" + svg.FormatFloat(dashSize) + "," + svg.FormatFloat(gapSize) + ";"
@@ -1381,11 +1388,12 @@ type Connection struct {
 
 	Opacity     float64 `json:"opacity"`
 	StrokeDash  float64 `json:"strokeDash"`
-	StrokeWidth int     `json:"strokeWidth"`
+	StrokeWidth int `json:"strokeWidth"`
 	// Tween frames retain the subpixel difference from the integer layout width.
 	StrokeWidthOffset float64 `json:"strokeWidthOffset,omitempty"`
 	Stroke            string  `json:"stroke"`
 	Fill              string  `json:"fill,omitempty"`
+	FillOpacity       float64 `json:"fillOpacity,omitempty"`
 	BorderRadius      float64 `json:"borderRadius,omitempty"`
 
 	Text
@@ -1492,9 +1500,9 @@ func BaseConnection() *Connection {
 		Opacity:      1,
 		StrokeDash:   0,
 		StrokeWidth:  2,
-		BorderRadius: 10,
+		BorderRadius: 8,
 		Text: Text{
-			Italic:     true,
+			Italic:     false,
 			FontFamily: "DEFAULT",
 		},
 	}

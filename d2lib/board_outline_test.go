@@ -177,7 +177,15 @@ steps: {section: {group: {nested: {one: Entry}}}}`, d2talalayout.ContinueBoard)
 			step.Shapes[i].BorderRadius = 12
 		}
 	}
+	if planBoardOutline(d, step, g, g.Steps[0]) == nil {
+		t.Fatal("rounded outline should be drawn progressively")
+	}
+	for i := range step.Shapes {
+		if step.Shapes[i].ID == "group" {
+			step.Shapes[i].StrokeDash = 4
+		}
+	}
 	if planBoardOutline(d, step, g, g.Steps[0]) != nil {
-		t.Fatal("rounded outline requires its native renderer")
+		t.Fatal("dashed outline requires its native renderer")
 	}
 }

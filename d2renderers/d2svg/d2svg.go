@@ -887,6 +887,12 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 	if labelTL != nil && !effects.skipLabelMask {
 		maskTL = labelTL.Copy()
 		maskWidth, maskHeight = connection.LabelWidth, connection.LabelHeight
+		if connection.FillOpacity > 0 && connection.FillOpacity < 1 {
+			maskTL.X -= 2
+			maskWidth += 4
+			maskTL.Y -= 1
+			maskHeight += 2
+		}
 		maskPosition = connection.LabelPosition
 		if connection.HasStaticIcon() {
 			maskWidth += d2target.CONNECTION_ICON_LABEL_GAP + connection.IconSize()
@@ -1041,11 +1047,18 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 			}
 		} else {
 			fontClass := textClass(connection.Text)
-			if connection.Fill != color.Empty {
+			if connection.Fill != color.Empty && connection.Opacity != 0 {
 				rectEl := svgtheme.NewThemableElement("rect", inlineTheme)
-				rectEl.Rx = 10
+				if connection.BorderRadius != 0 {
+					rectEl.Rx = d2target.DEFAULT_LABEL_FILL_RADIUS
+				}
 				rectEl.X, rectEl.Y, rectEl.Width, rectEl.Height = connection.LabelFillBounds(labelTL.X, labelTL.Y)
 				rectEl.Fill = connection.Fill
+				if connection.FillOpacity == d2target.DEFAULT_LABEL_FILL_OPACITY {
+					rectEl.ClassName = "edge-label-wash"
+				} else if connection.FillOpacity > 0 && connection.FillOpacity < 1 {
+					rectEl.Style = "fill-opacity:" + svg.FormatFloat(connection.FillOpacity) + ";"
+				}
 				writer.element(rectEl)
 			}
 
@@ -1643,6 +1656,9 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 			body := svgtheme.NewThemableElement("rect", inlineTheme)
 			body.X, body.Y, body.Width, body.Height = tl.X, tl.Y, width, height
 			body.Fill, body.Stroke = fill, "none"
+			if targetShape.BorderRadius != 0 {
+				body.Rx = float64(targetShape.BorderRadius)
+			}
 			writer.element(body)
 			points := targetShape.DrawnOutline()
 			if len(points) > 0 {
@@ -2967,12 +2983,8 @@ func writeDiagramCSS(buf *bytes.Buffer, hash, source string, fontFamily, monoFam
 	start := buf.Len()
 	writeFontCSS(buf, hash, source, fontFamily, monoFamily, corpus, corpora, true)
 	// Unknown classes (e.g. scripted SVG or external references) can introduce
-	// a blend at runtime, including a user-defined D2 class with that name.
-	if classes == nil || classes["blend"] {
-		buf.WriteString(compactBaseStylesheet)
-	} else {
-		buf.WriteString(baseWithoutBlend)
-	}
+	// a blend or edge-label-wash at runtime, including a user-defined D2 class.
+	buf.WriteString(compactBaseStyle(classes))
 	buf.WriteString(compactCSS(theme))
 	return start
 }
