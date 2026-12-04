@@ -1,0 +1,32 @@
+# Render all boards with: d2 peer-sync.d2 peer-sync.svg
+vars.d2-config: {
+  layout-engine: tala
+  animate-interval: 2400ms
+  animate-duration: 1700ms
+  animate-progress: false
+  pad: 34
+}
+direction: right
+style.fill: "#F7F3FB"
+
+classes.peer: {
+  shape: circle
+  width: 112
+  height: 112
+  style: {fill: "#F0E4FC"; stroke: "#78518E"; font-color: "#4B2C61"; stroke-width: 2; font-size: 21; bold: true}
+}
+a: Peer A {class: peer; left: 0; top: 0}
+b: Peer B {class: peer; left: 530; top: 0; style.fill: "#EBE6FA"}
+
+a <-> b: Gossip {
+  source-arrowhead.label: hash a17c
+  target-arrowhead.label: hash f923
+  style: {stroke: "#8459A2"; font-color: "#624279"; stroke-width: 2; font-size: 19}
+}
+
+steps.exchanged: {
+  (a <-> b)[0]: {
+    source-arrowhead.label: hash f923
+    target-arrowhead.label: hash a17c
+  }
+}

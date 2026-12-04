@@ -143,7 +143,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	if err != nil {
 		return err
 	}
-	animateDurationFlag, err := ms.Opts.Int64("D2_ANIMATE_DURATION", "animate-duration", "", 0, "milliseconds to animate transitions into and out of linked layers and step or scenario changes to numeric properties, solid colors, compatible gradients, variables, grid layouts, node additions and removals, and supported TALA structural edits (0 disables interpolation). Shape movement, resizing, entrances, and exits ease in and out. Also configurable through vars.d2-config.animate-duration.")
+	animateDurationFlag, err := ms.Opts.Int64("D2_ANIMATE_DURATION", "animate-duration", "", 0, "milliseconds to animate transitions into and out of linked layers and step or scenario changes to numeric properties, solid colors, compatible gradients, variables, grid layouts, endpoint labels that switch ends, node additions and removals, and supported TALA structural edits (0 disables interpolation). Shape movement, resizing, entrances, and exits ease in and out. Also configurable through vars.d2-config.animate-duration.")
 	if err != nil {
 		return err
 	}
@@ -842,12 +842,20 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 		cacheImages := ms.Env.Getenv("IMG_CACHE") == "1"
 		layers := gifLayerOptions{boardPath: resolvedPath, duration: layerDuration}
 		if ext.isVideo() {
+			plan, err := planVideo(diagram, int(animateInterval), layers, video.duration)
+			if err != nil {
+				return nil, false, err
+			}
+			work, err := plan.work(ctx)
+			if err != nil {
+				return nil, false, err
+			}
 			var preview []byte
-			written, err := writeVideoWithStatus(ctx, ms, outputPath, ext, video.quality, func(emit func(image.Image, int) error) error {
+			written, err := writeVideoWithStatus(ctx, ms, outputPath, ext, video.quality, work.steadyTicks(plan.frames), func(emit func(image.Image, int) error) error {
 				if wantPreview {
 					emit = withVideoWatchPreview(ctx, renderOpts.Scale, &preview, emit)
 				}
-				return renderVideoFrames(ctx, inputPath, cacheImages, diagram, renderOpts, int(animateInterval), layers, video.duration, forceAppendix, video.size, emit)
+				return plan.renderFrames(ctx, work, inputPath, cacheImages, renderOpts, forceAppendix, video.size, emit)
 			})
 			if err != nil {
 				return nil, written, err

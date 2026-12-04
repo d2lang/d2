@@ -1,0 +1,137 @@
+package d2target
+
+import (
+	"math"
+	"slices"
+
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+// EndpointLabelLane chooses a side of the written route for both resting and
+// traveling arrowhead labels. Bottom is relative to the source-to-target tangent.
+// With no offset caption, horizontal routes default to the visual bottom.
+// Bent and vertical routes keep their route-relative side.
+func (c *Connection) EndpointLabelLane() (bottom, offsetCaption bool) {
+	return c.MovingIconFootprint().EndpointLabelLane(c)
+}
+
+// EndpointLabelLane also serves layout, where the icon footprint is available
+// before a render target for the entire connection has been assembled.
+func (icon MovingIconFootprint) EndpointLabelLane(c *Connection) (bottom, offsetCaption bool) {
+	if len(c.Route) < 2 || slices.Contains(c.Route, nil) {
+		return true, false
+	}
+	src, dst := c.Route[0], c.Route[len(c.Route)-1]
+	bottom = dst.X > src.X && !slices.ContainsFunc(c.Route[1:], func(p *geo.Point) bool {
+		return p.Y != src.Y
+	})
+	if !c.HasLabel() {
+		return bottom, false
+	}
+
+	// On a straight wire, the normal label positions already describe the
+	// caption's side. A moving caption can have an independent position.
+	if len(c.Route) == 2 && c.MotionLabel == nil && icon == noMovingIcon {
+		switch label.FromString(c.LabelPosition) {
+		case label.OutsideTopLeft, label.OutsideTopCenter, label.OutsideTopRight, label.UnlockedTop:
+			return true, true
+		case label.OutsideBottomLeft, label.OutsideBottomCenter, label.OutsideBottomRight, label.UnlockedBottom:
+			return false, true
+		default:
+			return bottom, false
+		}
+	}
+
+	// On bends, use the painted segment nearest the actual caption. An inline
+	// caption or one well away from either lane leaves both sides available.
+	if c.IsCurve && (len(c.Route)-1)%3 != 0 {
+		return bottom, false
+	}
+	topLeft := icon.connectionLabelTopLeft(c)
+	if topLeft == nil {
+		return bottom, false
+	}
+	path := c.EndpointMotionPath(0, 0)
+	if path.Length() == 0 {
+		return bottom, false
+	}
+	center := geo.Point{X: topLeft.X + float64(c.LabelWidth)/2, Y: topLeft.Y + float64(c.LabelHeight)/2}
+	closest, distance := 1, math.Inf(1)
+	for i := 1; i < len(path.Points); i++ {
+		if d := center.DistanceToLine(&path.Points[i-1], &path.Points[i]); d < distance {
+			distance, closest = d, i
+		}
+	}
+	a, b := path.Points[closest-1], path.Points[closest]
+	nx, ny := geo.GetUnitNormalVector(a.X, a.Y, b.X, b.Y)
+	signed := (center.X-a.X)*nx + (center.Y-a.Y)*ny
+	extent := func(w, h int) float64 {
+		return float64(w)*math.Abs(nx) + float64(h)*math.Abs(ny)
+	}
+	// Centered captions are rounded to whole pixels by the labeler.
+	if math.Abs(signed) <= 1 {
+		return bottom, false
+	}
+	var messageDepth float64
+	for _, text := range [...]*Text{c.SrcLabel, c.DstLabel} {
+		if text != nil {
+			messageDepth = max(messageDepth, extent(text.LabelWidth, text.LabelHeight))
+		}
+	}
+	captionRadius := extent(c.LabelWidth, c.LabelHeight) / 2
+	laneDepth := c.ArrowheadLabelGap() + label.PADDING + messageDepth
+	if math.Abs(signed)-captionRadius > laneDepth || distance > math.Hypot(float64(c.LabelWidth), float64(c.LabelHeight))/2+laneDepth {
+		return bottom, false
+	}
+	return signed < 0, true
+}
+
+// ArrowheadLabelGap clears the wider arrowhead along the whole lane so a
+// message on a straight connection can reach either endpoint at the same height.
+func (c *Connection) ArrowheadLabelGap() float64 {
+	stroke := c.RenderedStrokeWidth()
+	_, src := c.SrcArrow.Dimensions(stroke)
+	_, dst := c.DstArrow.Dimensions(stroke)
+	return max(stroke/2+label.PADDING, max(src, dst)/2+ARROWHEAD_PADDING)
+}
+
+func (c *Connection) GetArrowheadLabelPosition(dst bool) *geo.Point {
+	text := c.SrcLabel
+	if dst {
+		text = c.DstLabel
+	}
+	if text.MotionTopLeft != nil {
+		return text.MotionTopLeft.Copy()
+	}
+	bottom, _ := c.EndpointLabelLane()
+	return c.ArrowheadLabelDock(dst, bottom, text)
+}
+
+// ArrowheadLabelDock locates resting text on a chosen side. A transfer can use
+// its settled lane choice throughout without measuring the caption on each frame.
+func (c *Connection) ArrowheadLabelDock(dst, bottom bool, text *Text) *geo.Point {
+	w, h := float64(text.LabelWidth)/2, float64(text.LabelHeight)/2
+	route := geo.Route(c.Route)
+	seg := 0
+	if dst {
+		seg = len(route) - 2
+	}
+	normal := func(i int) (float64, float64) {
+		a, b := route[i], route[i+1]
+		return geo.GetUnitNormalVector(a.X, a.Y, b.X, b.Y)
+	}
+	nx, ny := normal(seg)
+	length := route.Length()
+	d := math.Abs(nx)*(h+label.PADDING) + math.Abs(ny)*(w+label.PADDING)
+	if dst {
+		d = length - d
+	}
+	p, i := route.GetPointAtDistance(d)
+	nx, ny = normal(i)
+	if !bottom {
+		nx, ny = -nx, -ny
+	}
+	offset := c.ArrowheadLabelGap() + math.Abs(nx)*w + math.Abs(ny)*h
+	return geo.NewPoint(p.X+nx*offset-w, p.Y+ny*offset-h)
+}

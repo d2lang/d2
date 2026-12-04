@@ -398,11 +398,27 @@ func (edge *Edge) LabelTopLeftWithWork(labelPosition label.Position, width, heig
 // ArrowheadLabelTopLeft receives TALA's normalized endpoint and route. D2
 // places the text on the authored side of the line and measures the offset
 // along that traversal, including across bends when the terminal leg is short.
-func (e *Edge) ArrowheadLabelTopLeft(route geo.Route, isTarget bool, value *Label) *geo.Point {
-	source, target := e.SourceArrowhead, e.TargetArrowhead
+func (e *Edge) ArrowheadLabelTopLeft(route geo.Route, isTarget bool) *geo.Point {
+	endpoint := func(arrow Arrowhead, text *Label) labelgeom.Endpoint {
+		end := labelgeom.Endpoint{Arrow: string(arrow)}
+		if text != nil {
+			end.Width, end.Height = text.Width, text.Height
+		}
+		return end
+	}
+	g := labelgeom.RouteLabels{
+		Source:  endpoint(e.SourceArrowhead, e.SourceArrowheadLabel),
+		Target:  endpoint(e.TargetArrowhead, e.TargetArrowheadLabel),
+		IsCurve: e.IsCurve, MovingIcon: e.MovingIcon,
+	}
+	if e.Label != nil {
+		g.Caption, g.CaptionWidth, g.CaptionHeight = e.Label.Text, e.Label.Width, e.Label.Height
+		g.CaptionPosition, g.CaptionPercentage = e.Label.Position, e.LabelPercentage
+	}
 	if e.ReversedForLayout {
 		isTarget = !isTarget
-		source, target = target, source
+		g.Source, g.Target = g.Target, g.Source
+		g.CaptionPosition, g.CaptionPercentage = g.CaptionPosition.Mirrored(), 1-g.CaptionPercentage
 		if len(route) == 2 {
 			route = geo.Route{route[1], route[0]}
 		} else {
@@ -410,13 +426,16 @@ func (e *Edge) ArrowheadLabelTopLeft(route geo.Route, isTarget bool, value *Labe
 			slices.Reverse(route)
 		}
 	}
-	var strokeWidth *int
-	if e.Style.StrokeWidth != nil {
-		if n, err := strconv.Atoi(e.Style.StrokeWidth.Value); err == nil {
-			strokeWidth = &n
+	styleInt := func(field *StyleScalar) *int {
+		if field != nil {
+			if n, err := strconv.Atoi(field.Value); err == nil {
+				return &n
+			}
 		}
+		return nil
 	}
-	return labelgeom.ArrowheadTopLeft(route, isTarget, string(source), string(target), value.Width, value.Height, strokeWidth)
+	g.BorderRadius = styleInt(e.Style.BorderRadius)
+	return g.ArrowheadTopLeft(route, isTarget, styleInt(e.Style.StrokeWidth))
 }
 
 func (e *Edge) bounds() (*geo.Point, *geo.Point) {
@@ -444,14 +463,14 @@ func (e *Edge) boundingBoxValues() (geo.Point, geo.Point) {
 	}
 	if len(e.Points) > 0 {
 		if label := e.SourceArrowheadLabel; label != nil {
-			labelTL := e.ArrowheadLabelTopLeft(e.Points, false, label)
+			labelTL := e.ArrowheadLabelTopLeft(e.Points, false)
 			tl.X = math.Min(tl.X, labelTL.X)
 			tl.Y = math.Min(tl.Y, labelTL.Y)
 			br.X = math.Max(br.X, labelTL.X+label.Width)
 			br.Y = math.Max(br.Y, labelTL.Y+label.Height)
 		}
 		if label := e.TargetArrowheadLabel; label != nil {
-			labelTL := e.ArrowheadLabelTopLeft(e.Points, true, label)
+			labelTL := e.ArrowheadLabelTopLeft(e.Points, true)
 			tl.X = math.Min(tl.X, labelTL.X)
 			tl.Y = math.Min(tl.Y, labelTL.Y)
 			br.X = math.Max(br.X, labelTL.X+label.Width)

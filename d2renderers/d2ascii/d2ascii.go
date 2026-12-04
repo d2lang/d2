@@ -149,6 +149,15 @@ func NewASCIIartist() *ASCIIartist {
 	return artist
 }
 
+func (a *ASCIIartist) labelGridSize(text string) (width, height float64) {
+	columns, rows := 0, 0
+	for line := range strings.SplitSeq(text, "\n") {
+		columns = max(columns, utf8.RuneCountInString(line))
+		rows++
+	}
+	return float64(columns) * a.fw, float64(rows) * a.fh
+}
+
 func (a *ASCIIartist) calculateExtendedBounds(diagram *d2target.Diagram) (tl, br d2target.Point) {
 	tl, br = diagram.NestedBoundingBox()
 
@@ -156,6 +165,8 @@ func (a *ASCIIartist) calculateExtendedBounds(diagram *d2target.Diagram) (tl, br
 		if conn.Label != "" && len(conn.Route) > 1 {
 			maxDiff := 0.0
 			bestX := 0.0
+			width, height := a.labelGridSize(conn.Label)
+			midY := (conn.Route[0].Y + conn.Route[len(conn.Route)-1].Y) / 2
 			for i := 0; i < len(conn.Route)-1; i++ {
 				diffY := math.Abs(conn.Route[i].Y - conn.Route[i+1].Y)
 				diffX := math.Abs(conn.Route[i].X - conn.Route[i+1].X)
@@ -163,16 +174,18 @@ func (a *ASCIIartist) calculateExtendedBounds(diagram *d2target.Diagram) (tl, br
 				if diff > maxDiff {
 					maxDiff = diff
 					bestX = conn.Route[i].X
+					if height > a.fh {
+						midY = (conn.Route[i].Y + conn.Route[i+1].Y) / 2
+					}
 					if diff == diffX {
 						bestX = conn.Route[i].X + (math.Copysign(1, conn.Route[i+1].X-conn.Route[i].X) * diff / 2)
 					}
 				}
 			}
-			labelX := bestX - float64(utf8.RuneCountInString(conn.Label))/2*a.fw
-			labelX2 := bestX + float64(utf8.RuneCountInString(conn.Label))/2*a.fw
-			midY := (conn.Route[0].Y + conn.Route[len(conn.Route)-1].Y) / 2
-			labelY := midY - a.fh
-			labelY2 := midY + a.fh
+			labelX := bestX - width/2
+			labelX2 := bestX + width/2
+			labelY := midY - height
+			labelY2 := midY + height
 			if int(labelX) < tl.X {
 				tl.X = int(labelX)
 			}
@@ -189,10 +202,11 @@ func (a *ASCIIartist) calculateExtendedBounds(diagram *d2target.Diagram) (tl, br
 
 		if conn.DstLabel != nil && len(conn.Route) > 0 {
 			lastRoute := conn.Route[len(conn.Route)-1]
-			labelX := lastRoute.X - float64(utf8.RuneCountInString(conn.DstLabel.Label))*a.fw
-			labelX2 := lastRoute.X + float64(utf8.RuneCountInString(conn.DstLabel.Label))*a.fw
-			labelY := lastRoute.Y - a.fh
-			labelY2 := lastRoute.Y + a.fh
+			width, height := a.labelGridSize(conn.DstLabel.Label)
+			labelX := lastRoute.X - width
+			labelX2 := lastRoute.X + width
+			labelY := lastRoute.Y - height
+			labelY2 := lastRoute.Y + height
 			if int(labelX) < tl.X {
 				tl.X = int(labelX)
 			}
@@ -209,10 +223,11 @@ func (a *ASCIIartist) calculateExtendedBounds(diagram *d2target.Diagram) (tl, br
 
 		if conn.SrcLabel != nil && len(conn.Route) > 0 {
 			firstRoute := conn.Route[0]
-			labelX := firstRoute.X - float64(utf8.RuneCountInString(conn.SrcLabel.Label))*a.fw
-			labelX2 := firstRoute.X + float64(utf8.RuneCountInString(conn.SrcLabel.Label))*a.fw
-			labelY := firstRoute.Y - a.fh
-			labelY2 := firstRoute.Y + a.fh
+			width, height := a.labelGridSize(conn.SrcLabel.Label)
+			labelX := firstRoute.X - width
+			labelX2 := firstRoute.X + width
+			labelY := firstRoute.Y - height
+			labelY2 := firstRoute.Y + height
 			if int(labelX) < tl.X {
 				tl.X = int(labelX)
 			}

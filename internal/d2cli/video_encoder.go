@@ -19,7 +19,7 @@ import (
 // Both muxers seek to finalize their index and duration. Stage stdout and
 // non-regular destinations too so redirected exports have the same metadata as
 // a named file without replacing special files via rename.
-func writeVideoWithStatus(ctx context.Context, ms *xmain.State, outputPath string, format exportExtension, quality videoQuality, render func(emit func(image.Image, int) error) error) (bool, error) {
+func writeVideoWithStatus(ctx context.Context, ms *xmain.State, outputPath string, format exportExtension, quality videoQuality, steadyTicks int, render func(emit func(image.Image, int) error) error) (bool, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -44,7 +44,7 @@ func writeVideoWithStatus(ctx context.Context, ms *xmain.State, outputPath strin
 	if err := staged.close(); err != nil {
 		return false, err
 	}
-	if err := encodeVideo(ctx, ffmpeg, staged.path, format, quality, render); err != nil {
+	if err := encodeVideo(ctx, ffmpeg, staged.path, format, quality, steadyTicks, render); err != nil {
 		return false, err
 	}
 	return runStatusFinalizer(ctx, func() (bool, error) {
@@ -79,15 +79,21 @@ func (q videoQuality) crf(format exportExtension) (int, bool) {
 	return crf, ok
 }
 
-func videoEncoderArgs(format exportExtension, crf int, path string) []string {
+func videoEncoderArgs(format exportExtension, crf int, path string, steadyTicks int, size image.Point) []string {
+	// Convert a held picture once, then let FFmpeg repeat the converted
+	// picture at the motion cadence. Keep D2's rasterizer and pipe sparse.
+	filter := "scale=in_range=full:out_range=limited:out_color_matrix=bt709,format=yuv420p," +
+		"setparams=range=limited:color_primaries=bt709:color_trc=iec61966-2-1:colorspace=bt709"
+	// Chromium can skip moving pictures after a long MP4 sample. The
+	// optional output ticks count toward the same budget as native samples.
+	if format == MP4 && steadyTicks > 0 && int64(steadyTicks) <= videoMaxTotalPixels/(int64(size.X)*int64(size.Y)) {
+		filter += ",fps=" + strconv.Itoa(videoFPS)
+	}
 	args := []string{
 		"-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-filter_threads", "1",
 		"-f", "matroska", "-i", "pipe:0", "-an",
 		"-c:v", videoEncoders[format].name, "-threads", "4", "-crf", strconv.Itoa(crf),
-		// Tag the converted frames themselves so the sRGB transfer function
-		// survives the filter/encoder boundary.
-		"-vf", "scale=in_range=full:out_range=limited:out_color_matrix=bt709,format=yuv420p," +
-			"setparams=range=limited:color_primaries=bt709:color_trc=iec61966-2-1:colorspace=bt709",
+		"-vf", filter,
 		"-enc_time_base", fmt.Sprintf("1:%d", videoFPS), "-fps_mode", "passthrough",
 	}
 	switch format {
@@ -105,7 +111,7 @@ func videoEncoderArgs(format exportExtension, crf int, path string) []string {
 	return append(args, "file:"+path)
 }
 
-func encodeVideo(ctx context.Context, ffmpeg, path string, format exportExtension, quality videoQuality, render func(func(image.Image, int) error) error) error {
+func encodeVideo(ctx context.Context, ffmpeg, path string, format exportExtension, quality videoQuality, steadyTicks int, render func(func(image.Image, int) error) error) error {
 	crf, ok := quality.crf(format)
 	if !ok {
 		return fmt.Errorf("invalid video format %q or quality %q", format, quality)
@@ -130,7 +136,7 @@ func encodeVideo(ctx context.Context, ffmpeg, path string, format exportExtensio
 		}
 		if cmd == nil {
 			size = dimensions
-			cmd = exec.CommandContext(encoderCtx, ffmpeg, videoEncoderArgs(format, crf, path)...)
+			cmd = exec.CommandContext(encoderCtx, ffmpeg, videoEncoderArgs(format, crf, path, steadyTicks, size)...)
 			cmd.Stderr = &diagnostics
 			cmd.WaitDelay = 2 * time.Second
 			var err error
