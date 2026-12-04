@@ -434,8 +434,8 @@ func TestEndpointLabelTransferRoundsFanoutCorners(t *testing.T) {
 	})
 	t.Run("tight turns", func(t *testing.T) {
 		// A label wider than the bend radius used to reverse at the inside turn.
-		input := strings.Replace(string(source), "animate-duration: 2600ms", "animate-duration: 1700ms", 1)
-		checkFanoutCorners(t, input+"\nclasses.replication.style.border-radius: 10\n")
+		input := strings.Replace(string(source), "\nsteps:", "\nclasses.replication.style.border-radius: 10\nsteps:", 1)
+		checkFanoutCorners(t, input)
 	})
 }
 
