@@ -123,6 +123,60 @@ steps: {send: {(a -> b)[0]: {style.font-size: 32; source-arrowhead: null; target
 	}
 }
 
+func TestEndpointLabelReplacementWaitsForDepartingMessage(t *testing.T) {
+	const source = `vars.d2-config: {animate-duration: 1s; animate-interval: 2s}
+a: {left: 0; top: 0; width: 100; height: 60}
+b: {left: 430; top: 0; width: 100; height: 60}
+a -> b: {source-arrowhead.label: GET; target-arrowhead.label: OLD}
+steps: {
+  send: {(a -> b)[0]: {source-arrowhead.label: NEW; target-arrowhead.label: GET}}
+  reply: {(a -> b)[0]: {source-arrowhead.label: GET; target-arrowhead.label: NEXT}}
+}`
+	d, _ := compileContinuity(t, source, d2talalayout.ContinueBoard)
+	for i, step := range d.Steps {
+		toSource := i == 1
+		prev := d
+		if toSource {
+			prev = d.Steps[0]
+		}
+		frames := step.TweenFrames
+		if len(frames) < 3 || !reflect.DeepEqual(frames[0].Connections, prev.Connections) {
+			t.Fatalf("%s: departing board changed", step.Name)
+		}
+		final := &step.Connections[0]
+		nextLabel, message := final.SrcLabel, final.DstLabel
+		want := "NEW"
+		if toSource {
+			nextLabel, message, want = final.DstLabel, final.SrcLabel, "NEXT"
+		}
+		if endpointText(nextLabel) != want || endpointText(message) != "GET" || message.MotionTopLeft != nil || nextLabel.MotionTopLeft != nil {
+			t.Fatalf("%s: arriving board lost its resting labels", step.Name)
+		}
+		for j, frame := range frames[1:] {
+			c := frame.Connections[0]
+			visible, flight := c.SrcLabel, c.DstLabel
+			if toSource {
+				visible, flight = c.DstLabel, c.SrcLabel
+				c.DstLabel = nextLabel
+			} else {
+				c.SrcLabel = nextLabel
+			}
+			if endpointText(flight) != "GET" || flight.MotionTopLeft == nil {
+				t.Fatalf("%s sample %d: missing traveling GET", step.Name, j+1)
+			}
+			dock := tweenRouteTextBox(c.GetArrowheadLabelPosition(toSource), nextLabel.LabelWidth, nextLabel.LabelHeight)
+			moving := tweenRouteTextBox(flight.MotionTopLeft, flight.LabelWidth, flight.LabelHeight)
+			covered := dock.Overlaps(moving)
+			if (visible == nil) != covered || visible != nil && visible.Label != want {
+				t.Fatalf("%s sample %d: dock covered=%t, visible label=%q", step.Name, j+1, covered, endpointText(visible))
+			}
+			if j == 0 && !covered || j == len(frames)-2 && covered {
+				t.Fatalf("%s: expected departure overlap and clearance before arrival", step.Name)
+			}
+		}
+	}
+}
+
 func TestEndpointLabelTransferClearsCaptions(t *testing.T) {
 	for _, tc := range []struct {
 		name, example string

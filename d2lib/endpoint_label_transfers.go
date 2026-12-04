@@ -150,6 +150,19 @@ func (p *endpointLabelTransfers) apply(frame *d2target.Diagram, progress float64
 			docks := endpointLabelDocks{sourceBottom: change.beforeBottom, targetBottom: change.afterBottom}
 			edge.DstLabel = travelingEndpointLabel(*edge, path, change.toTarget, t, docks, change.travelBottom, nil)
 		}
+		// A new label can take the departing message's place in the same
+		// step. Show it once the moving text has cleared the dock.
+		if edge.SrcLabel != nil && edge.DstLabel != nil && (change.toSource == nil || change.toTarget == nil) {
+			src := tweenRouteTextBox(edge.GetArrowheadLabelPosition(false), edge.SrcLabel.LabelWidth, edge.SrcLabel.LabelHeight)
+			dst := tweenRouteTextBox(edge.GetArrowheadLabelPosition(true), edge.DstLabel.LabelWidth, edge.DstLabel.LabelHeight)
+			if src.Overlaps(dst) {
+				if change.toTarget != nil {
+					edge.SrcLabel = nil
+				} else {
+					edge.DstLabel = nil
+				}
+			}
+		}
 	}
 }
 
