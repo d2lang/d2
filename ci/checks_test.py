@@ -13,9 +13,17 @@ class SelectionTests(unittest.TestCase):
     def test_pull_request_paths(self):
         cases = [
             (["README.md", "ci/release/changelogs/next.md", "d2layouts/d2talalayout/README.md"], {}),
-            (["d2layouts/d2talalayout/internal/placement/place.go"], {"archives": "size", "fuzz": True}),
+            (["d2layouts/d2talalayout/internal/placement/place.go"], {
+                "archives": "size", "fuzz": True, "go-build-variants": True, "tala-race": True,
+            }),
+            (["internal/geomath/geometry.go"], {"go-build-variants": True, "tala-race": True}),
+            (["internal/xsort/xsort_small.go"], {"go-build-variants": True, "tala-race": True}),
+            ([".github/workflows/go-build-variants.yml"], {"go-build-variants": True}),
+            ([".github/workflows/weekly-archives.yml"], {"archives": "full"}),
             (["d2layouts/d2elklayout/layout.go"], {"archives": "size"}),
-            (["go.sum"], {"archives": "size", "fuzz": True, "browser": "packed"}),
+            (["go.sum"], {
+                "archives": "size", "fuzz": True, "browser": "packed", "go-build-variants": True, "tala-race": True,
+            }),
             (["d2lib/board_reveal.go"], {"browser": "native"}),
             (["d2compiler/compile.go"], {"browser": "native"}),
             (["d2ir/compile.go"], {"browser": "native"}),
@@ -23,24 +31,26 @@ class SelectionTests(unittest.TestCase):
             (["d2renderers/d2animate/d2animate.go"], {"browser": "native"}),
             (["internal/d2renderers/svgframe/frame.go"], {"browser": "native"}),
             (["d2js/js/src/worker.browser.js", "d2lib/board_reveal.go"], {"browser": "packed"}),
-            (["ci/install-wasm-tools.sh"], {"browser": "packed"}),
-            (["ci/wasm-strip/main.go"], {"browser": "packed"}),
-            (["ci/wasm-flags.sh"], {"wasm": True}),
-            (["ci/wasm-goroutines.txt"], {"wasm": True}),
-            (["d2js/js_nosched.go"], {"wasm": True}),
-            (["d2layouts/d2talalayout/seeds_nosched.go"], {"archives": "size", "fuzz": True, "wasm": True}),
+            (["ci/install-wasm-tools.sh"], {"browser": "packed", "go-build-variants": True}),
+            (["ci/wasm-strip/main.go"], {"browser": "packed", "go-build-variants": True}),
+            (["ci/wasm-flags.sh"], {"wasm": True, "go-build-variants": True}),
+            (["ci/wasm-goroutines.txt"], {"wasm": True, "go-build-variants": True}),
+            (["d2js/js_nosched.go"], {"wasm": True, "go-build-variants": True}),
+            (["d2layouts/d2talalayout/seeds_nosched.go"], {
+                "archives": "size", "fuzz": True, "wasm": True, "go-build-variants": True, "tala-race": True,
+            }),
             (["ci/sub"], {"archives": "full", "browser": "packed"}),
             ([".gitmodules"], {"archives": "full", "browser": "packed"}),
-            (["ci/test-wasm.sh", "d2lib/d2.go"], {"wasm": True}),
-            ([".github/workflows/wasm.yml", "d2js/js/src/worker.browser.js"], {"wasm": True}),
+            (["ci/test-wasm.sh", "d2lib/d2.go"], {"wasm": True, "go-build-variants": True}),
+            ([".github/workflows/wasm.yml", "d2js/js/src/worker.browser.js"], {"wasm": True, "go-build-variants": True}),
             (["d2js/internal/d2wasm/api_test.go"], {"wasm": True}),
-            (["d2layouts/d2elklayout/wasm_test.go"], {"archives": "size", "wasm": True}),
+            (["d2layouts/d2elklayout/wasm_test.go"], {"archives": "size", "wasm": True, "go-build-variants": True}),
             (["install.sh"], {"archives": "full", "windows-installer": True}),
             (["lib/localfile/open_unix.go"], {"archives": "full"}),
             (["ci/release/docker/Dockerfile"], {"archives": "full", "docker": True}),
             ([".github/workflows/windows-msi.yml", "d2layouts/d2dagrelayout/layout.go"], {"archives": "full"}),
             (["ci/checks.py"], {"archives": "full", "wasm": True, "docker": True,
-                                "fuzz": True, "windows-installer": True}),
+                                "fuzz": True, "go-build-variants": True, "tala-race": True, "windows-installer": True}),
         ]
         for paths, expected in cases:
             for order in [paths, list(reversed(paths))]:
@@ -51,13 +61,15 @@ class SelectionTests(unittest.TestCase):
     def test_non_pr_jobs(self):
         def selected(*args, **kwargs):
             return {key: mode for key, mode in select_jobs(*args, **kwargs).items() if mode}
-        self.assertEqual(selected("push", tag=True), {"wasm": True})
+        self.assertEqual(selected("push", tag=True), {"go-build-variants": True, "tala-race": True, "wasm": True})
+        self.assertEqual(selected("push", paths=["d2layouts/d2talalayout/layout.go"]), {})
         self.assertEqual(selected("push", paths=["ci/release/build.sh"]), {})
         self.assertEqual(selected("push", paths=["install.sh"]), {"windows-installer": True})
         for tag in (False, True):
             with self.subTest(tag=tag):
                 self.assertEqual(selected("workflow_dispatch", tag=tag), {
-                    "archives": "full", "docker": True, "fuzz": True, "wasm": True, "windows-installer": True,
+                    "archives": "full", "docker": True, "fuzz": True, "go-build-variants": True,
+                    "tala-race": True, "wasm": True, "windows-installer": True,
                 })
 
     def test_manifest_changes_and_renames(self):
@@ -112,7 +124,7 @@ class SelectionTests(unittest.TestCase):
 
 class GateTests(unittest.TestCase):
     def setUp(self):
-        plan = select_jobs("pull_request", paths=["d2lib/board_reveal.go"])
+        plan = select_jobs("pull_request", paths=["d2lib/board_reveal.go", "internal/geomath/geometry.go"])
         self.needs = {
             "select": {"result": "success", "outputs": {"jobs": json.dumps(plan)}},
             **{job: {"result": "success"} for job in ("native", "signed", "windows-imports")},
@@ -123,7 +135,7 @@ class GateTests(unittest.TestCase):
         verify(self.needs)
 
     def test_missing_or_unexpected_results_fail(self):
-        for job in ("select", "native", "windows-imports", "signed", "browser"):
+        for job in ("select", "native", "windows-imports", "signed", "browser", "tala-race", "go-build-variants"):
             for result in ("failure", "cancelled", "skipped"):
                 with self.subTest(job=job, result=result), self.assertRaises(ValueError):
                     verify({**self.needs, job: {**self.needs[job], "result": result}})

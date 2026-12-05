@@ -24,6 +24,7 @@ jobs:
     uses: ./.github/workflows/archive-checks.yml
     with:
       full: true
+      reproducible: true
 
   attest:
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'd2lang/d2'

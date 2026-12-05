@@ -8,14 +8,15 @@ import sys
 
 
 def select_jobs(event, tag=False, paths=(), toolchain_changed=False):
-    jobs = dict.fromkeys(("archives", "browser", "docker", "fuzz", "wasm", "windows-installer"), False)
+    jobs = dict.fromkeys(("archives", "browser", "docker", "fuzz", "go-build-variants",
+                         "tala-race", "wasm", "windows-installer"), False)
     if event == "push" and tag:
         # The release workflow already builds the full archives. WASM includes the browser smoke.
-        jobs["wasm"] = True
+        jobs["go-build-variants"] = jobs["tala-race"] = jobs["wasm"] = True
         return jobs
     if event == "workflow_dispatch":
         jobs.update(archives="full", docker=True, fuzz=True, wasm=True)
-        jobs["windows-installer"] = True
+        jobs["go-build-variants"] = jobs["tala-race"] = jobs["windows-installer"] = True
         return jobs
 
     for path in paths:
@@ -35,6 +36,7 @@ def select_jobs(event, tag=False, paths=(), toolchain_changed=False):
         platform_source = re.search(r"_(?:windows|linux|darwin|unix|portable|amd64|arm64)(?:_[a-z0-9]+)*\.(?:go|s)$", path)
         if ci_policy or packaging or installer or platform_source or path in (
             ".github/workflows/release-archives.yml", ".github/workflows/archive-checks.yml",
+            ".github/workflows/weekly-archives.yml",
             ".github/workflows/windows-msi.yml", "ci/sub", ".gitmodules", "LICENSE.txt", "THIRD_PARTY_NOTICES.txt",
         ):
             jobs["archives"] = "full"
@@ -49,6 +51,17 @@ def select_jobs(event, tag=False, paths=(), toolchain_changed=False):
             jobs["fuzz"] = True
 
         wasm_specific = re.search(r"(?:^|[/_])(?:wasm|tinygo)(?:[-_.]|$)", path)
+        go_dependencies = path in ("go.mod", "go.sum")
+        tala_core = path.startswith(("d2layouts/d2talalayout/", "internal/geomath/", "d2graph/",
+                                     "lib/geo/", "lib/shape/", "internal/xsort/"))
+        # The scheduled suites cover changes outside these premerge checks.
+        if ci_policy or go_dependencies or tala_core:
+            jobs["tala-race"] = True
+        if ci_policy or go_dependencies or tala_core or wasm_specific or path.endswith(("_sched.go", "_nosched.go")) or path in (
+            ".github/workflows/go-build-variants.yml", "ci/build-wasm.sh", "ci/install-wasm-tools.sh", "ci/test-wasm.sh",
+        ):
+            jobs["go-build-variants"] = True
+
         wasm_test = path.endswith("_test.go") and (
             path.startswith("d2js/internal/d2wasm/") or (path.startswith("d2layouts/d2elklayout/") and wasm_specific)
         )
