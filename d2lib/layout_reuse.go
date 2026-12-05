@@ -347,6 +347,7 @@ func (b *layoutSignatureBuilder) writeAttributes(attrs *d2graph.Attributes) {
 	b.writeInt(attrs.LabelDimensions.Width)
 	b.writeInt(attrs.LabelDimensions.Height)
 	b.writeString(attrs.Shape.Value)
+	b.writeBool(attrs.Hierarchy != nil && !attrs.Hierarchy.Orthogonal)
 	b.writeString(attrs.Direction.Value)
 	b.writeStrings(attrs.Constraint)
 	b.writeString(attrs.Language)

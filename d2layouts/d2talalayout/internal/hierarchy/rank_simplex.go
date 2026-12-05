@@ -61,7 +61,7 @@ func (problem *rankProblem) solve(initialLevels []int64, guard *limits.Optimizat
 }
 
 func newRankSimplex(problem *rankProblem, guard *limits.OptimizationWorkGuard) (*rankSimplex, error) {
-	nodeCount := len(problem.nodes)
+	nodeCount := problem.numNodes()
 	degree := make([]int, nodeCount)
 	balance := make([]int64, nodeCount)
 	for _, edge := range problem.edges {
@@ -139,7 +139,7 @@ func newRankSimplex(problem *rankProblem, guard *limits.OptimizationWorkGuard) (
 // that tree does not span, it shifts the tree by the minimum boundary slack so
 // at least one more edge becomes tight. The graph stays feasible throughout.
 func (solver *rankSimplex) feasibleTree(levels []int64, guard *limits.OptimizationWorkGuard) ([]bool, error) {
-	nodeCount := len(solver.problem.nodes)
+	nodeCount := solver.problem.numNodes()
 	tree := make([]bool, len(solver.problem.edges))
 	inTree := make([]bool, nodeCount)
 	inTree[0] = true
@@ -357,7 +357,7 @@ func (solver *rankSimplex) optimize(levels []int64, tree []bool, guard *limits.O
 // the prescribed dual supplies from the leaves inward gives every tree edge's
 // cut value in linear time and stores the result in solver.scratch.cutValue.
 func (solver *rankSimplex) computeCutValues(tree []bool, guard *limits.OptimizationWorkGuard) error {
-	nodeCount := len(solver.problem.nodes)
+	nodeCount := solver.problem.numNodes()
 	treeEdgeCount := 0
 	for _, present := range tree {
 		if err := guard.Step(); err != nil {
@@ -488,7 +488,7 @@ func (solver *rankSimplex) computeHeadComponent(tree []bool, leaving int, guard 
 			}
 		}
 	}
-	if len(queue) == len(solver.problem.nodes) {
+	if len(queue) == solver.problem.numNodes() {
 		return invariant.Errorf("leaving edge %d does not cut the tree", solver.problem.edges[leaving].id)
 	}
 	return nil
@@ -521,7 +521,7 @@ func (solver *rankSimplex) certify(levels []int64, tree []bool, guard *limits.Op
 			if err != nil {
 				return 0, err
 			}
-			if span != rankMinSpan {
+			if span != edge.minSpan {
 				return 0, invariant.Errorf("final tree edge %d is not tight", edge.id)
 			}
 		}
@@ -533,7 +533,7 @@ func (solver *rankSimplex) certify(levels []int64, tree []bool, guard *limits.Op
 		if !ok {
 			return 0, errors.New("certificate balance overflow")
 		}
-		contribution, ok := checkedMulInt64(flow, rankMinSpan)
+		contribution, ok := checkedMulInt64(flow, edge.minSpan)
 		if ok {
 			dualValue, ok = checkedAddInt64(dualValue, contribution)
 		}
@@ -546,7 +546,10 @@ func (solver *rankSimplex) certify(levels []int64, tree []bool, guard *limits.Op
 			return 0, err
 		}
 		if computedBalance[node] != want {
-			return 0, invariant.Errorf("certificate balance mismatch on node %s: got %d, want %d", solver.problem.nodes[node].DebugID(), computedBalance[node], want)
+			if node < len(solver.problem.nodes) && solver.problem.nodes[node] != nil {
+				return 0, invariant.Errorf("certificate balance mismatch on node %s: got %d, want %d", solver.problem.nodes[node].DebugID(), computedBalance[node], want)
+			}
+			return 0, invariant.Errorf("certificate balance mismatch on node %d: got %d, want %d", node, computedBalance[node], want)
 		}
 	}
 	return dualValue, nil
@@ -557,7 +560,7 @@ func rankSlack(edge rankEdge, levels []int64) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	slack, ok := checkedSubInt64(span, rankMinSpan)
+	slack, ok := checkedSubInt64(span, edge.minSpan)
 	if !ok {
 		return 0, errors.New("edge slack overflow")
 	}
