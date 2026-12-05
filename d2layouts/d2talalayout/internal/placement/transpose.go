@@ -61,6 +61,9 @@ func transpose(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph.Node
 	if len(node.Edges) != 2 && len(node.Edges) != 1 {
 		return false, nil
 	}
+	if edgeAbductions == nil && g.Direction(node.Container) == geo.NONE && isSmallForwardPeerChain(g, node) {
+		return false, nil
+	}
 	reachabilityGuard, err := limits.NewWorkGuard(ctx, "TransposeReachability", limits.MaxEngineWorkUnits)
 	if err != nil {
 		return false, err
@@ -99,6 +102,15 @@ func transpose(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph.Node
 			curr := node
 			for curr.OwningContainer() != ancestor {
 				curr = curr.OwningContainer()
+			}
+			centerRoot := nodeA
+			for centerRoot.OwningContainer() != ancestor {
+				centerRoot = centerRoot.OwningContainer()
+			}
+			if g.Direction(ancestor) == geo.NONE && curr != centerRoot &&
+				curr.IsContainer() && centerRoot.IsContainer() &&
+				isIsolatedSwapPair(g, curr, centerRoot) {
+				return false, nil
 			}
 
 			transposeNodes, err = reachableFrom(curr, false, map[*layoutgraph.Node]struct{}{nodeA: {}})
@@ -280,6 +292,76 @@ func transpose(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph.Node
 	}
 
 	return false, nil
+}
+
+// isSmallForwardPeerChain reports whether node belongs to a small (2..6 node)
+// non-branching straight chain of leaves in an undirected container that has
+// other disconnected sibling components, and every edge in the chain already
+// flows forward along a single axis (all Top->Bottom or all Left->Right).
+// Skipping transpose on such chains preserves sibling orientation harmony and
+// prevents rotating clean catalog chains into L-shapes or backwards arrows
+// without restricting transpose on larger or branching graphs.
+func isSmallForwardPeerChain(g *layoutgraph.Graph, start *layoutgraph.Node) bool {
+	if start == nil || start.IsContainer() {
+		return false
+	}
+	container := start.Container
+	siblings := g.Containers[container]
+	if len(siblings) <= 2 {
+		return false
+	}
+	comp := make([]*layoutgraph.Node, 0, 6)
+	seen := make(map[*layoutgraph.Node]struct{}, 6)
+	queue := []*layoutgraph.Node{start}
+	seen[start] = struct{}{}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		if cur.IsContainer() || len(cur.Edges) == 0 || len(cur.Edges) > 2 {
+			return false
+		}
+		comp = append(comp, cur)
+		if len(comp) > 6 {
+			return false
+		}
+		for _, e := range cur.Edges {
+			adj := cur.Adjacent(e)
+			if adj == nil || adj == cur || adj.Container != container {
+				return false
+			}
+			if _, ok := seen[adj]; !ok {
+				seen[adj] = struct{}{}
+				queue = append(queue, adj)
+			}
+		}
+	}
+	if len(comp) < 2 || len(siblings) <= len(comp) {
+		return false
+	}
+	seenEdges := make(map[*layoutgraph.Edge]struct{}, len(comp))
+	var axis geo.Orientation
+	for _, n := range comp {
+		for _, e := range n.Edges {
+			if _, ok := seenEdges[e]; ok {
+				continue
+			}
+			seenEdges[e] = struct{}{}
+			from, to, directed := e.DirectedEndpoints()
+			if !directed {
+				return false
+			}
+			dir := from.Orientation(to).GetOpposite()
+			if dir != geo.Bottom && dir != geo.Right {
+				return false
+			}
+			if axis == geo.NONE {
+				axis = dir
+			} else if axis != dir {
+				return false
+			}
+		}
+	}
+	return axis != geo.NONE
 }
 
 func rotateAround(n *layoutgraph.Node, g *layoutgraph.Graph, centerNode *layoutgraph.Node, times int, round bool) {

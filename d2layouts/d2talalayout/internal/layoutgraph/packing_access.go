@@ -61,3 +61,7 @@ func (node *Node) OverlapsLine(start, end *geo.Point, delta float64) bool {
 func (node *Node) ModifierElementAdjustments() (dx, dy float64) {
 	return node.modifierElementAdjustments()
 }
+
+func (node *Node) FittedDimensions(width, height float64, padding Spacing) (float64, float64) {
+	return node.fittedDimensions(width, height, padding)
+}

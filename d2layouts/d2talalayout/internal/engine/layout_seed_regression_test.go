@@ -22,12 +22,12 @@ func TestLayoutOutputAcrossSeeds(t *testing.T) {
 		seed    int64
 		sha256  string
 	}{
-		{fixture: "clusters", seed: 1, sha256: "bcf99447349a3053b7eafd0fd257e8462aa41b8583a4f6274a3d820fb20b986c"},
-		{fixture: "clusters", seed: 123, sha256: "a7c8a0c80712a10754d0925c84ccd6cd880bb7497fefca69c86a286fb19cd7d1"},
-		{fixture: "clusters", seed: 8675309, sha256: "4f742ab0d3199a66b716e873fdba4c8bb9313d62c0a7a0102d710b7e82faf60f"},
-		{fixture: "hierarchy_subgraphs", seed: 1, sha256: "7f7413f41fc82de7ecc00ff9db943b77bb35b48502916a409df65080db4344bb"},
-		{fixture: "hierarchy_subgraphs", seed: 123, sha256: "7a70f1af44050630ee7df5975ca5cc3965dfa8389013143da970b2f0187fde49"},
-		{fixture: "hierarchy_subgraphs", seed: 8675309, sha256: "3b033ca8cfc0b15d9827fe7728b907cd10feacb348ff5eb64e07437ff2dd9f28"},
+		{fixture: "clusters", seed: 1, sha256: "34475fac97c2d51ff370557aab023dd45b5a0ff4cae822cf4ea62f7aab3b9435"},
+		{fixture: "clusters", seed: 123, sha256: "0387d0507c6c7396fad2812d31b0ef081fb928581e93e8396afcaf7440f7f6e4"},
+		{fixture: "clusters", seed: 8675309, sha256: "cd2fc16d31d9e63d070e0561fa4bec68c1f41c8391680c25456e606c341c8201"},
+		{fixture: "hierarchy_subgraphs", seed: 1, sha256: "c22943e373f749e9ed1c0dd24144d8cf4b81caadeb971807cf331542d08d40ea"},
+		{fixture: "hierarchy_subgraphs", seed: 123, sha256: "3be91927f5411ad4f9fbe5a22ec0fd5aaaa25a2e09f1a22dc24319d9b9d2a197"},
+		{fixture: "hierarchy_subgraphs", seed: 8675309, sha256: "2c45dcdf15e36361ca1931225f683ef40267ce9010ceffcb12fac5f4eef516dc"},
 		{fixture: "simple_container_hierarchy", seed: 1, sha256: "c0acc7c6967e39fe42d1caca89812e907e316e6067e601af1d9032a3d064714b"},
 		{fixture: "simple_container_hierarchy", seed: 123, sha256: "41372d36020e12c44bdf9135fe42cb565dcce5a8cdb69c3ae3c4647a49574121"},
 		{fixture: "simple_container_hierarchy", seed: 8675309, sha256: "d7e4ef56bef99c4ae854a5a44d45dcffd93513a09b1b88719a5c5cb261101485"},

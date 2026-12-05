@@ -120,6 +120,106 @@ func nearestSwapCandidates(g *layoutgraph.Graph, node *layoutgraph.Node, sibling
 	return out
 }
 
+// isSymmetricFlowSwap reports whether swapping a and b would merely reflect a
+// symmetric 2-node pair or 3-node path endpoints (e.g. A -> B -> C swapping A
+// and C across B), which cannot reduce crossings or external edge length and
+// can flip a clean forward flow backwards due to unequal node dimensions.
+func isSymmetricFlowSwap(g *layoutgraph.Graph, a, b *layoutgraph.Node) bool {
+	if isIsolatedSwapPair(g, a, b) {
+		return true
+	}
+	// Check 3-node directed path endpoints A -> B -> C (degree-1 leaves sharing
+	// a degree-2 non-container midpoint B, with one directed edge entering B and
+	// one leaving B).
+	if !a.IsContainer() && !b.IsContainer() && len(a.Edges) == 1 && len(b.Edges) == 1 && len(a.Nears) == 0 && len(b.Nears) == 0 {
+		ea, eb := a.Edges[0], b.Edges[0]
+		midA, midB := a.Adjacent(ea), b.Adjacent(eb)
+		if midA == midB && midA != nil && midA != a && midA != b && !midA.IsContainer() && len(midA.Edges) == 2 {
+			fromA, toA, dirA := ea.DirectedEndpoints()
+			fromB, toB, dirB := eb.DirectedEndpoints()
+			if dirA && dirB && ((fromA == a && toA == midA && fromB == midB && toB == b) ||
+				(fromB == b && toB == midB && fromA == midA && toA == a)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isIsolatedSwapPair reports whether a and b (including their nested container
+// descendants) only have edges connecting each other. Swapping an isolated
+// 2-node pair is topologically a reflection that cannot reduce crossings or
+// external edge lengths, and can spuriously reverse a clean forward flow when
+// the two boxes have different heights or widths.
+func isIsolatedSwapPair(g *layoutgraph.Graph, a, b *layoutgraph.Node) bool {
+	if a == nil || b == nil || a == b {
+		return false
+	}
+	// Fast zero-allocation path for plain leaf pairs.
+	if !a.IsContainer() && !b.IsContainer() {
+		if len(a.Edges) == 0 || len(b.Edges) == 0 {
+			return false
+		}
+		hasBetween := false
+		for _, e := range a.Edges {
+			adj := a.Adjacent(e)
+			if adj == a {
+				continue
+			}
+			if adj == b {
+				hasBetween = true
+				continue
+			}
+			return false
+		}
+		if !hasBetween {
+			return false
+		}
+		for _, e := range b.Edges {
+			adj := b.Adjacent(e)
+			if adj == b || adj == a {
+				continue
+			}
+			return false
+		}
+		return true
+	}
+	inA := make(map[*layoutgraph.Node]struct{}, 4)
+	inB := make(map[*layoutgraph.Node]struct{}, 4)
+	inA[a] = struct{}{}
+	for _, d := range g.AllDescendantNodes(a, true) {
+		inA[d] = struct{}{}
+	}
+	if _, nested := inA[b]; nested {
+		return false
+	}
+	inB[b] = struct{}{}
+	for _, d := range g.AllDescendantNodes(b, true) {
+		inB[d] = struct{}{}
+	}
+	if _, nested := inB[a]; nested {
+		return false
+	}
+	hasBetween := false
+	check := func(own, other map[*layoutgraph.Node]struct{}) bool {
+		for n := range own {
+			for _, e := range n.Edges {
+				adj := n.Adjacent(e)
+				if _, ok := own[adj]; ok {
+					continue
+				}
+				if _, ok := other[adj]; ok {
+					hasBetween = true
+					continue
+				}
+				return false
+			}
+		}
+		return true
+	}
+	return check(inA, inB) && check(inB, inA) && hasBetween
+}
+
 // swapOptimize swaps node positions when doing so lowers placement cost.
 func swapOptimize(ctx context.Context, nodes layoutgraph.Nodes, g *layoutgraph.Graph) (bool, error) {
 	ctx, _, err := layoutgraph.EnsureTransactionWorkGuard(ctx, "SwapOptimizeTransactions")
@@ -204,6 +304,9 @@ func swapOptimize(ctx context.Context, nodes layoutgraph.Nodes, g *layoutgraph.G
 				continue
 			}
 			if swapCandidate.FixedTopLeft != nil {
+				continue
+			}
+			if g.Direction(node.Container) == geo.NONE && isSymmetricFlowSwap(g, node, swapCandidate) {
 				continue
 			}
 

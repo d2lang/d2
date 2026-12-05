@@ -23,9 +23,23 @@ func (counts *directionCounts) add(other directionCounts) {
 }
 
 func edgeDirectionCounts(edge *layoutgraph.Edge) directionCounts {
-	var counts directionCounts
 	from, to, directed := edge.DirectedEndpoints()
 	if !directed {
+		return directionCounts{}
+	}
+	return endpointDirectionCounts(from, to)
+}
+
+func authoredEdgeDirectionCounts(edge *layoutgraph.Edge) directionCounts {
+	if edge == nil || edge.From == nil || edge.To == nil || edge.From == edge.To {
+		return directionCounts{}
+	}
+	return endpointDirectionCounts(edge.From, edge.To)
+}
+
+func endpointDirectionCounts(from, to *layoutgraph.Node) directionCounts {
+	var counts directionCounts
+	if from == nil || to == nil || from == to {
 		return counts
 	}
 	switch from.Orientation(to).GetOpposite() {
@@ -119,20 +133,76 @@ func (counts directionCounts) transformsTo(direction geo.Orientation) directionT
 	return transforms
 }
 
-func containerEdgeDirections(graph *layoutgraph.Graph, container *layoutgraph.Node) (directionCounts, map[*layoutgraph.Edge]struct{}) {
+func containerEdgeDirections(graph *layoutgraph.Graph, container *layoutgraph.Node, abductions []*layoutgraph.EdgeAbduction) (directionCounts, map[*layoutgraph.Edge]struct{}) {
 	counted := make(map[*layoutgraph.Edge]struct{})
 	var counts directionCounts
-	for _, node := range graph.Containers[container] {
-		if node.Graph != graph {
+	var undirectedCounts directionCounts
+	var inContainer map[*layoutgraph.Node]struct{}
+	hasContainer := false
+	if len(abductions) > 0 {
+		inContainer = make(map[*layoutgraph.Node]struct{}, len(graph.Nodes))
+	}
+	for _, node := range graph.Nodes {
+		if node == nil || node.Graph != graph || node.Container != container {
 			continue
+		}
+		if inContainer != nil {
+			inContainer[node] = struct{}{}
+			if node.IsContainer() {
+				hasContainer = true
+			}
 		}
 		for _, edge := range node.Edges {
 			if _, seen := counted[edge]; seen {
 				continue
 			}
 			counted[edge] = struct{}{}
-			counts.add(edgeDirectionCounts(edge))
+			dc := edgeDirectionCounts(edge)
+			counts.add(dc)
+			if dc == (directionCounts{}) {
+				undirectedCounts.add(authoredEdgeDirectionCounts(edge))
+			}
 		}
+	}
+	// Cross-container edges temporarily abducted onto direct container children
+	// are restored before mirroring so reachability can recurse into containers.
+	// Include their directions here so container-to-container flows still orient
+	// consistently (e.g. top-to-bottom / left-to-right).
+	if hasContainer && len(abductions) > 0 {
+		seenAbducted := make(map[*layoutgraph.Edge]struct{})
+		for _, abd := range abductions {
+			if abd == nil || abd.Edge == nil {
+				continue
+			}
+			if _, seen := counted[abd.Edge]; seen {
+				continue
+			}
+			if _, seen := seenAbducted[abd.Edge]; seen {
+				continue
+			}
+			_, fromIn := inContainer[abd.CurrentFrom]
+			_, toIn := inContainer[abd.CurrentTo]
+			if !fromIn || !toIn || abd.CurrentFrom == abd.CurrentTo {
+				continue
+			}
+			seenAbducted[abd.Edge] = struct{}{}
+			_, _, directed := abd.Edge.DirectedEndpoints()
+			if directed {
+				from, to := abd.CurrentFrom, abd.CurrentTo
+				if abd.Edge.HasSourceArrow() {
+					from, to = to, from
+				}
+				counts.add(endpointDirectionCounts(from, to))
+			} else {
+				undirectedCounts.add(endpointDirectionCounts(abd.CurrentFrom, abd.CurrentTo))
+			}
+		}
+	}
+	// When every edge in the component is bidirectional or undirected (e.g.
+	// a1 <-> b1), fall back to authored From -> To order so peer pairs orient
+	// consistently instead of flipping randomly.
+	if counts == (directionCounts{}) && undirectedCounts != (directionCounts{}) {
+		counts = undirectedCounts
 	}
 	return counts, counted
 }
@@ -292,6 +362,7 @@ func mirrorAxes(ctx context.Context, graph *layoutgraph.Graph, mirrorX, mirrorY 
 // doing so preserves or improves the placement cost.
 type directOptions struct {
 	checkEdgeLength bool
+	edgeAbductions  []*layoutgraph.EdgeAbduction
 }
 
 func direct(ctx context.Context, graph *layoutgraph.Graph, nodes layoutgraph.Nodes, container *layoutgraph.Node, options directOptions) error {
@@ -314,7 +385,7 @@ func direct(ctx context.Context, graph *layoutgraph.Graph, nodes layoutgraph.Nod
 	}
 	direction := graph.Direction(container)
 	trial, _ := ctx.Value(orientationTrialKey{}).(*OrientationTrial)
-	counts, counted := containerEdgeDirections(graph, container)
+	counts, counted := containerEdgeDirections(graph, container, options.edgeAbductions)
 	transforms := counts.transformsTo(direction)
 	// A connected tree cannot contain parallel returns. An uncontested axis
 	// gives the same vote whichever way the relationships are counted.

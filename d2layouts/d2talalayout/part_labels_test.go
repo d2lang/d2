@@ -221,8 +221,17 @@ y18 -> y19: gives up after three tries
 		t.Fatalf("connection labels collide: %v", collisions)
 	}
 	at := rootPositions(diagram)
-	if at["y18"].X != at["y13"].X || at["y15"].X != at["y13"].X {
-		t.Fatalf("y13, y18 and y15 have left edges %d, %d and %d, want one column",
-			at["y13"].X, at["y18"].X, at["y15"].X)
+	// Row 2 pairs and column-aligned parts keep packing's shared lines after
+	// connection labels are cleared.
+	for _, id := range []string{"y18", "y3", "y8", "y16"} {
+		if at[id].Y != at["y13"].Y {
+			t.Fatalf("%s starts at y=%d, want row alignment with y13 at y=%d", id, at[id].Y, at["y13"].Y)
+		}
+	}
+	if at["y13"].X != at["y0"].X {
+		t.Fatalf("y0 and y13 have left edges %d and %d, want one column", at["y0"].X, at["y13"].X)
+	}
+	if at["y15"].X != at["y10"].X {
+		t.Fatalf("y10 and y15 have left edges %d and %d, want one column", at["y10"].X, at["y15"].X)
 	}
 }
