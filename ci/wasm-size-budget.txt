@@ -77,5 +77,8 @@
 # lines shapes up with what they connect to and keeps room for icons. With the
 # fourth trial, the WASM workflow measured 12,011,127 raw and 4,076,847 Brotli
 # bytes (+15,391 raw and +6,202 Brotli over 11,995,736 and 4,070,645).
-raw 12014000
-brotli 4079000
+# Theme-aware endpoint label pills honoring style.*, direct cross-node handoffs,
+# and TALA/Dagre/ELK union-reserved layout reuse measured 12,054,534 raw and
+# 4,094,806 Brotli bytes in PR #3219 CI (+43,407 raw and +17,959 Brotli).
+raw 12058000
+brotli 4098000

@@ -108,18 +108,26 @@ func textClearanceGain(before, after, obstacles []labelInk) int {
 	return gain
 }
 
+func boxIntersectsSegment(box geo.Box, seg geo.Segment, buf float64) bool {
+	if box.Intersects(seg, buf) {
+		return true
+	}
+	return seg.Start.X >= box.TopLeft.X-buf && seg.Start.X <= box.TopLeft.X+box.Width+buf &&
+		seg.Start.Y >= box.TopLeft.Y-buf && seg.Start.Y <= box.TopLeft.Y+box.Height+buf
+}
+
 func inkOverlap(a, b labelInk) float64 {
 	if a.segment != nil && b.segment != nil {
 		return overlapArea(a.box, b.box)
 	}
 	if a.segment != nil {
-		if b.box.Intersects(*a.segment, 1) {
+		if boxIntersectsSegment(b.box, *a.segment, 1) {
 			return 1
 		}
 		return 0
 	}
 	if b.segment != nil {
-		if a.box.Intersects(*b.segment, 1) {
+		if boxIntersectsSegment(a.box, *b.segment, 1) {
 			return 1
 		}
 		return 0

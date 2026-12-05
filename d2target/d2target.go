@@ -631,25 +631,19 @@ func (diagram Diagram) InkBoundingBox() (topLeft, bottomRight Point) {
 			x1, y1 = min(x1, int(math.Floor(icon.X))), min(y1, int(math.Floor(icon.Y)))
 			x2, y2 = max(x2, int(math.Ceil(icon.X))+connection.IconSize()), max(y2, int(math.Ceil(icon.Y))+connection.IconSize())
 		}
-		for _, end := range []struct {
-			label *Text
-			isDst bool
-		}{
-			{connection.SrcLabel, false},
-			{connection.DstLabel, true},
-		} {
-			if end.label == nil || end.label.Label == "" {
+		for i, end := range [2]*Text{connection.SrcLabel, connection.DstLabel} {
+			if end == nil || end.Label == "" {
 				continue
 			}
-			labelTL := connection.GetArrowheadLabelPosition(end.isDst)
+			labelTL := connection.GetArrowheadLabelPosition(i == 1)
 			strokePad := 0
-			if end.label.HasEndpointLabelStroke() {
-				strokePad = StrokeWidthExtent(end.label.LabelStrokeWidth / 2)
+			if end.HasEndpointLabelStroke() {
+				strokePad = StrokeWidthExtent(end.LabelStrokeWidth / 2)
 			}
 			x1 = min(x1, int(math.Floor(labelTL.X))-strokePad)
 			y1 = min(y1, int(math.Floor(labelTL.Y))-strokePad)
-			x2 = max(x2, int(math.Ceil(labelTL.X))+end.label.LabelWidth+strokePad)
-			y2 = max(y2, int(math.Ceil(labelTL.Y))+end.label.LabelHeight+strokePad)
+			x2 = max(x2, int(math.Ceil(labelTL.X))+end.LabelWidth+strokePad)
+			y2 = max(y2, int(math.Ceil(labelTL.Y))+end.LabelHeight+strokePad)
 		}
 	}
 

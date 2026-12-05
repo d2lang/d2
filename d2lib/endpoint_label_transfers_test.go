@@ -955,15 +955,51 @@ a -> b: {source-arrowhead: "very wide unreserved endpoint label"}`), nil)
 		if union1 != union2 {
 			t.Fatalf("expected matching union signatures")
 		}
-		geom := captureLayoutGeometry(g1, union1, true, map[string]endpointLabelBounds{
-			g1.Edges[0].AbsID(): {
-				maxSrcW: g1.Edges[0].SrcArrowhead.LabelDimensions.Width,
-				maxSrcH: g1.Edges[0].SrcArrowhead.LabelDimensions.Height,
-			},
-		})
+		geom := captureLayoutGeometry(g1, union1, true, []endpointLabelBounds{{
+			maxSrcW: g1.Edges[0].SrcArrowhead.LabelDimensions.Width,
+			maxSrcH: g1.Edges[0].SrcArrowhead.LabelDimensions.Height,
+		}})
 		if geom.apply(g2, exact2, union2) {
 			t.Fatalf("union geometry must reject board whose endpoint label exceeds reserved bounds")
 		}
 		_ = exact1
+	})
+
+	t.Run("fanout branch style split rejects reuse", func(t *testing.T) {
+		const source = `direction: right
+a -> b
+a -> c
+a -> d
+steps.highlight: {
+  (a -> c)[0].style.stroke: blue
+}`
+		_, calls := compileTALA(t, source)
+		if calls != 2 {
+			t.Fatalf("diverging fan-out branch stroke reused layout (calls=%d, want 2)", calls)
+		}
+	})
+
+	t.Run("non-endpoint-label differences do not trigger union reuse", func(t *testing.T) {
+		const source = `direction: right
+a -> b: {target-arrowhead.shape: triangle}
+steps.reset: {
+  (a -> b)[0].target-arrowhead: null
+}`
+		_, calls := compileTALA(t, source)
+		if calls != 2 {
+			t.Fatalf("arrowhead marker removal without endpoint labels falsely reused layout (calls=%d, want 2)", calls)
+		}
+	})
+
+	t.Run("non-one opacity rejects tala reuse", func(t *testing.T) {
+		const source = `direction: right
+a -> b
+steps.fade: {
+  a.style.opacity: 0.4
+}`
+		_, calls := compileTALA(t, source)
+		if calls != 2 {
+			t.Fatalf("opacity change on TALA falsely reused layout (calls=%d, want 2)", calls)
+		}
 	})
 }

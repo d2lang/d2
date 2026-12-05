@@ -336,8 +336,9 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 		frames = make([]*d2target.Diagram, 0, len(g.TweenFrames))
 		transitionContinuous = true
 		var sampleRemainingSteps []*d2graph.Graph
-		if reuseSamples && (len(g.Steps) > 0 || len(g.Scenarios) > 0 || len(sampleBase.remainingSteps) > 0) {
-			sampleRemainingSteps = make([]*d2graph.Graph, 0, 1+len(sampleBase.remainingSteps))
+		if reuseSamples && len(g.TweenFrames) > 0 {
+			sampleRemainingSteps = make([]*d2graph.Graph, 0, len(g.TweenFrames)+1+len(sampleBase.remainingSteps))
+			sampleRemainingSteps = append(sampleRemainingSteps, g.TweenFrames...)
 			sampleRemainingSteps = append(sampleRemainingSteps, g)
 			sampleRemainingSteps = append(sampleRemainingSteps, sampleBase.remainingSteps...)
 		}
@@ -399,12 +400,12 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 		// every board. Do not let geometry replay bypass that error path.
 		reused := ctx.Err() == nil && reusable && compileOpts.LayoutReuse && base.geometry.apply(g, exactSig, unionSig)
 		var reservation *endpointLabelReservation
-		var reservedEndpoints map[string]endpointLabelBounds
+		var reservedEndpoints []endpointLabelBounds
 		usedUnionReservation := false
 		if !reused {
 			if reusable && compileOpts.LayoutReuse && ctx.Err() == nil {
 				var err error
-				reservation, reservedEndpoints, usedUnionReservation, err = reserveUnionEndpointLabels(ctx, g, base.remainingSteps, engine, exactSig, unionSig, prepareGraph)
+				reservation, reservedEndpoints, usedUnionReservation, err = reserveUnionEndpointLabels(ctx, g, base.remainingSteps, engine, unionSig, prepareGraph)
 				if err != nil {
 					return nil, nil, err
 				}

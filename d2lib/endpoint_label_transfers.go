@@ -57,13 +57,15 @@ func planEndpointLabelTransfers(prev, next *d2target.Diagram, oldGraph, newGraph
 
 	// Record nodes where a resting endpoint label departed on this step so an
 	// adjacent idle edge can launch a direct cross-node handoff without staging
-	// the next hop prematurely on the preceding board.
-	departedByNode := make(map[string]map[string]bool)
+	// the next hop prematurely on the preceding board. Empty string marks a
+	// node where multiple distinct edges departed.
+	departedByNode := make(map[string]string)
 	recordDeparture := func(nodeID, edgeID string) {
-		if departedByNode[nodeID] == nil {
-			departedByNode[nodeID] = make(map[string]bool)
+		if prevEdge, ok := departedByNode[nodeID]; !ok {
+			departedByNode[nodeID] = edgeID
+		} else if prevEdge != edgeID {
+			departedByNode[nodeID] = ""
 		}
-		departedByNode[nodeID][edgeID] = true
 	}
 	for origin, oldID := range oldIDs {
 		old := before[oldID]
@@ -90,12 +92,8 @@ func planEndpointLabelTransfers(prev, next *d2target.Diagram, oldGraph, newGraph
 		}
 	}
 	hasOtherDeparture := func(nodeID, edgeID string) bool {
-		for other := range departedByNode[nodeID] {
-			if other != edgeID {
-				return true
-			}
-		}
-		return false
+		other, ok := departedByNode[nodeID]
+		return ok && other != edgeID
 	}
 
 	var plan *endpointLabelTransfers

@@ -62,8 +62,10 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # passes on all six release targets while staying under the archive limit below.
 MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-46000000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
-# default-mode layout fixes. macOS/amd64 is the largest of the six downloads.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19050000}
+# default-mode layout fixes and 50,000 for endpoint label pills, direct
+# cross-node handoffs, and union-reserved layout reuse. macOS/amd64 is the
+# largest of the six downloads.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19100000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
