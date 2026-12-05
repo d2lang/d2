@@ -286,6 +286,7 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		best = considerTwoWayFlows(workCtx, graph, input, seeds, concurrency, best)
 	}
 	best = considerDenseQualityFallback(workCtx, graph, input, best)
+	applyNonOrthogonalHierarchyContainers(graph, input, best)
 	return applySeedResult(workCtx, graph, best)
 }
 

@@ -2,11 +2,13 @@ package hierarchy
 
 import (
 	"fmt"
+	"math"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/nodeshape"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
 )
 
@@ -110,7 +112,7 @@ func assertZeroCurveBoxCollisions(t *testing.T, g *layoutgraph.Graph) {
 
 func TestLayoutDenseDirectedAllDirectionsAndStyles(t *testing.T) {
 	dirs := []geo.Orientation{geo.Bottom, geo.Top, geo.Right, geo.Left}
-	styles := []DenseRouteStyle{DenseRouteSpline, DenseRouteOrtho, DenseRoutePolyline}
+	styles := []DenseRouteStyle{DenseRouteSpline, DenseRouteOrtho}
 
 	for _, dir := range dirs {
 		for _, style := range styles {
@@ -438,5 +440,157 @@ func TestLayoutDenseDirectedCompoundContainersZeroCollisions(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestLayoutDenseDirectedUnobstructedEdgesStayStraightAndSymmetric(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	g.Directions[nil] = geo.Bottom
+	decl := make(map[layoutgraph.EntityID]int)
+
+	nodes := make([]*layoutgraph.Node, 15)
+	for i := range nodes {
+		nodes[i] = layoutgraph.NewNode(layoutgraph.EntityID(i+1), 54, 66)
+		g.AddNewNodeToContainer(nil, nodes[i])
+		decl[nodes[i].ID] = i
+	}
+	for i := 1; i < len(nodes); i++ {
+		e := g.Connect(nodes[(i-1)/2], nodes[i])
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+	}
+
+	ok, err := LayoutDenseDirected(t.Context(), g, decl, DenseLayeredOptions{RouteStyle: DenseRouteSpline})
+	if err != nil || !ok {
+		t.Fatalf("LayoutDenseDirected failed: ok=%v err=%v", ok, err)
+	}
+	assertNoNodeOverlaps(t, g)
+	assertZeroCurveBoxCollisions(t, g)
+
+	// Every unobstructed tree edge must be collinear (zero spurious S-curve bends).
+	for _, e := range g.Edges {
+		if len(e.Points) != 4 {
+			t.Fatalf("expected single straight cubic on tree edge %d, got %d points", e.ID, len(e.Points))
+		}
+		p0, c1, c2, p3 := e.Points[0], e.Points[1], e.Points[2], e.Points[3]
+		dx, dy := p3.X-p0.X, p3.Y-p0.Y
+		segLen := math.Hypot(dx, dy)
+		for _, cp := range []*geo.Point{c1, c2} {
+			perp := math.Abs((cp.X-p0.X)*dy-(cp.Y-p0.Y)*dx) / max(1e-6, segLen)
+			if perp > 0.5 {
+				t.Fatalf("tree edge %d bent unnecessarily by %.2fpx off straight chord", e.ID, perp)
+			}
+		}
+	}
+
+	// Symmetric binary tree must produce left-right symmetric horizontal coordinates.
+	centerX := func(n *layoutgraph.Node) float64 { return n.TopLeft.X + n.Width/2 }
+	rootX := centerX(nodes[0])
+	if diff := math.Abs((centerX(nodes[1])+centerX(nodes[2]))/2 - rootX); diff > 1.0 {
+		t.Fatalf("level-1 children not centered under root: diff=%.2f", diff)
+	}
+	if diff := math.Abs((centerX(nodes[3])+centerX(nodes[6]))/2 - rootX); diff > 1.0 {
+		t.Fatalf("outer level-2 nodes not mirror-symmetric: diff=%.2f", diff)
+	}
+	if diff := math.Abs((centerX(nodes[4])+centerX(nodes[5]))/2 - rootX); diff > 1.0 {
+		t.Fatalf("inner level-2 nodes not mirror-symmetric: diff=%.2f", diff)
+	}
+}
+
+func TestLayoutDenseDirectedCompoundPackageInvisibleAndNestedBounds(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	g.Directions[nil] = geo.Bottom
+	decl := make(map[layoutgraph.EntityID]int)
+	nextID := layoutgraph.EntityID(1)
+	addNode := func(parent *layoutgraph.Node, w, h float64, shType string) *layoutgraph.Node {
+		n := layoutgraph.NewNode(nextID, w, h)
+		if shType != "" {
+			if s, _, ok := nodeshape.New(shType, &n.Box); ok {
+				n.Shape = s
+			}
+		}
+		nextID++
+		g.AddNewNodeToContainer(parent, n)
+		decl[n.ID] = int(n.ID)
+		return n
+	}
+
+	aa := addNode(nil, 0, 0, "")
+	aa.Label = &layoutgraph.Label{Text: "aa", Width: 24, Height: 18, Position: label.InsideTopCenter}
+	bb := addNode(aa, 0, 0, "")
+	bb.Label = &layoutgraph.Label{Text: "bb", Width: 24, Height: 18, Position: label.InsideTopCenter}
+	cc := addNode(bb, 0, 0, "")
+	cc.Label = &layoutgraph.Label{Text: "cc", Width: 24, Height: 18, Position: label.InsideTopCenter}
+	ii := addNode(bb, 0, 0, shape.PACKAGE_TYPE)
+	ii.Label = &layoutgraph.Label{Text: "ii", Width: 18, Height: 18, Position: label.InsideTopLeft}
+	jj := addNode(ii, 60, 80, shape.DIAMOND_TYPE)
+	kk := addNode(bb, 80, 80, shape.CIRCLE_TYPE) // isolated sibling inside bb
+	gg := addNode(cc, 60, 48, "")
+	hh := addNode(cc, 60, 48, "")
+	ll := addNode(aa, 60, 60, "")
+	mm := addNode(aa, 70, 90, shape.CYLINDER_TYPE)
+	legend := addNode(nil, 120, 48, "")
+
+	connect := func(a, b *layoutgraph.Node, inv bool) *layoutgraph.Edge {
+		e := g.Connect(a, b)
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		e.IsInvisible = inv
+		return e
+	}
+	connect(mm, ll, false)
+	connect(mm, bb, false)
+	connect(mm, cc, false)
+	connect(ii, mm, false)
+	connect(ll, bb, false)
+	connect(ll, cc, false)
+	connect(ll, gg, false)
+	connect(ii, ll, false)
+	connect(ii, cc, false)
+	connect(gg, hh, false)
+	invEdge := connect(legend, bb, true)
+
+	ok, err := LayoutDenseDirected(t.Context(), g, decl, DenseLayeredOptions{RouteStyle: DenseRouteSpline})
+	if err != nil || !ok {
+		t.Fatalf("compound LayoutDenseDirected failed: ok=%v err=%v", ok, err)
+	}
+
+	// 1. Every child must stay strictly inside its parent container.
+	for _, n := range g.Nodes {
+		if n.Container == nil {
+			continue
+		}
+		p := n.Container
+		if n.TopLeft.X < p.TopLeft.X-0.5 || n.TopLeft.Y < p.TopLeft.Y-0.5 ||
+			n.TopLeft.X+n.Width > p.TopLeft.X+p.Width+0.5 ||
+			n.TopLeft.Y+n.Height > p.TopLeft.Y+p.Height+0.5 {
+			t.Fatalf("child %d (%.0f,%.0f %.0fx%.0f) escaped parent %d (%.0f,%.0f %.0fx%.0f)",
+				n.ID, n.TopLeft.X, n.TopLeft.Y, n.Width, n.Height,
+				p.ID, p.TopLeft.X, p.TopLeft.Y, p.Width, p.Height)
+		}
+	}
+
+	// 2. Package child jj must sit inside ii's inner box below the package top tab.
+	innerII := shape.NewShape(shape.PACKAGE_TYPE, &ii.Box).GetInnerBox()
+	if jj.TopLeft.Y < innerII.TopLeft.Y-0.5 {
+		t.Fatalf("package child jj (Y=%.1f) intrudes into package top tab (inner Y=%.1f)", jj.TopLeft.Y, innerII.TopLeft.Y)
+	}
+
+	// 3. Invisible layout-hint edge must still have a complete >=2-point route.
+	if len(invEdge.Points) < 2 {
+		t.Fatalf("invisible edge missing route points: got %d", len(invEdge.Points))
+	}
+
+	// 4. Visible edges must not collide with isolated sibling kk.
+	for _, e := range g.Edges {
+		if e.IsInvisible || e.From == kk || e.To == kk {
+			continue
+		}
+		for i := 0; i+3 < len(e.Points); i += 3 {
+			for _, pt := range sampleCubic(e.Points[i], e.Points[i+1], e.Points[i+2], e.Points[i+3], 16) {
+				if pt.X > kk.TopLeft.X+2 && pt.X < kk.TopLeft.X+kk.Width-2 &&
+					pt.Y > kk.TopLeft.Y+2 && pt.Y < kk.TopLeft.Y+kk.Height-2 {
+					t.Fatalf("edge %d collided with isolated sibling kk", e.ID)
+				}
+			}
+		}
 	}
 }

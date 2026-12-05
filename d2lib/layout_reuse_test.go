@@ -136,6 +136,28 @@ scenarios: {
 		t.Fatalf("style-only layout calls = %d, want 1", calls)
 	}
 
+	hierarchyToggle := `shape: hierarchy
+a -> b
+scenarios: {
+  explicit_default: {
+    shape.orthogonal: true
+  }
+}
+steps: {
+  non_ortho: {
+    shape.orthogonal: false
+  }
+  non_ortho_recolor: {
+    a.style.fill: red
+  }
+}`
+	_, hierarchyCalls := compileForLayoutReuseTest(t, hierarchyToggle, true)
+	// Base + explicit_default share one layout; non_ortho forces a fresh layout
+	// that the style-only non_ortho_recolor step then reuses.
+	if hierarchyCalls != 2 {
+		t.Fatalf("hierarchy orthogonal toggle layout calls = %d, want 2", hierarchyCalls)
+	}
+
 	modifier := `a -> b
 scenarios: {
   changed: {

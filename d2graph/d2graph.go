@@ -259,14 +259,24 @@ type SequenceOptions struct {
 	Numbered bool `json:"numbered,omitempty"`
 }
 
+type HierarchyOptions struct {
+	Orthogonal bool `json:"orthogonal"`
+}
+
+// IsNonOrthogonalHierarchy reports whether obj explicitly opts into
+// non-orthogonal (direct/curved) hierarchy routing via `shape: hierarchy { orthogonal: false }`.
+func (obj *Object) IsNonOrthogonalHierarchy() bool {
+	return obj != nil && obj.Shape.Value == d2target.ShapeHierarchy && obj.Hierarchy != nil && !obj.Hierarchy.Orthogonal
+}
+
 // ShapeOptionFlag returns the graph field for a registered boolean option.
-// A default-only edge-group can have no allocated sequence configuration.
+// A default-only edge-group or hierarchy can have no allocated options struct.
 func (obj *Object) ShapeOptionFlag(name string) *bool {
-	if obj.Sequence == nil {
-		return nil
-	}
 	switch obj.Shape.Value {
 	case d2target.ShapeSequenceDiagramV2:
+		if obj.Sequence == nil {
+			return nil
+		}
 		switch name {
 		case "numbered":
 			return &obj.Sequence.Numbered
@@ -274,15 +284,26 @@ func (obj *Object) ShapeOptionFlag(name string) *bool {
 			return &obj.Sequence.Mirrored
 		}
 	case d2target.ShapeSequenceDiagramEdgeGroup:
+		if obj.Sequence == nil {
+			return nil
+		}
 		if name == "branched" {
 			return &obj.Sequence.Branched
+		}
+	case d2target.ShapeHierarchy:
+		if obj.Hierarchy == nil {
+			return nil
+		}
+		if name == "orthogonal" {
+			return &obj.Hierarchy.Orthogonal
 		}
 	}
 	return nil
 }
 
 type Attributes struct {
-	Sequence *SequenceOptions `json:"sequence,omitempty"`
+	Sequence  *SequenceOptions  `json:"sequence,omitempty"`
+	Hierarchy *HierarchyOptions `json:"hierarchy,omitempty"`
 	// SequenceOrder orders v2 timeline items at their import or spread occurrence.
 	SequenceOrder []uint64 `json:"sequenceOrder,omitempty"`
 	// SequenceDeclarationIndex identifies the reference that introduced this timeline item.

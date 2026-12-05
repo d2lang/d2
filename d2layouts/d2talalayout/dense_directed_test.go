@@ -264,4 +264,86 @@ a.z -> b.q
 			}
 		}
 	})
+
+	t.Run("hierarchy_orthogonal_false_forces_direct_curved_on_regular_tree", func(t *testing.T) {
+		// No direction specified: should default to down just like shape: hierarchy.
+		tree := `
+a -> b
+a -> c
+b -> d
+b -> e
+c -> f
+c -> g
+`
+		dDirect := compileRoutingDiagram(t, t.Context(), "shape: hierarchy {orthogonal: false}\n"+tree, 1, nil)
+		for _, c := range dDirect.Connections {
+			if !c.IsCurve || (len(c.Route)-1)%3 != 0 {
+				t.Fatalf("expected non-orthogonal hierarchy route on %s->%s, got isCurve=%v pts=%d", c.Src, c.Dst, c.IsCurve, len(c.Route))
+			}
+		}
+		// Plain shape: hierarchy and explicit orthogonal: true must stay strictly orthogonal.
+		for _, prefix := range []string{"shape: hierarchy\n", "shape: hierarchy {orthogonal: true}\n"} {
+			dOrtho := compileRoutingDiagram(t, t.Context(), prefix+tree, 1, nil)
+			for _, c := range dOrtho.Connections {
+				if c.IsCurve {
+					t.Fatalf("prefix %q unexpectedly emitted curved edge on %s->%s", prefix, c.Src, c.Dst)
+				}
+			}
+		}
+	})
+
+	t.Run("hierarchy_orthogonal_false_supports_persons_containers_and_right_dir", func(t *testing.T) {
+		src := `shape: hierarchy {orthogonal: false}
+direction: right
+u: User {shape: person}
+svc: Service {
+  api -> worker: Enqueue
+  worker -> db: Write
+  db: DB {shape: cylinder}
+}
+u -> svc.api: Request
+`
+		d := compileRoutingDiagram(t, t.Context(), src, 1, nil)
+		if len(d.Connections) != 3 {
+			t.Fatalf("got %d connections, want 3", len(d.Connections))
+		}
+		for _, c := range d.Connections {
+			if !c.IsCurve {
+				t.Fatalf("expected non-orthogonal route on %s->%s", c.Src, c.Dst)
+			}
+		}
+	})
+
+	t.Run("nested_container_hierarchy_orthogonal_false_keeps_outer_wires_orthogonal", func(t *testing.T) {
+		src := `direction: down
+client -> sub
+sub: {
+  shape: hierarchy {orthogonal: false}
+  a -> b
+  a -> c
+  b -> d
+  c -> d
+}
+sub -> sink
+`
+		d := compileRoutingDiagram(t, t.Context(), src, 1, nil)
+		innerCurved, outerOrtho := 0, 0
+		for _, c := range d.Connections {
+			inSub := strings.HasPrefix(c.Src, "sub.") && strings.HasPrefix(c.Dst, "sub.")
+			if inSub {
+				if !c.IsCurve {
+					t.Fatalf("expected inner edge %s->%s to use non-orthogonal routing", c.Src, c.Dst)
+				}
+				innerCurved++
+			} else {
+				if c.IsCurve {
+					t.Fatalf("expected outer edge %s->%s to remain orthogonal", c.Src, c.Dst)
+				}
+				outerOrtho++
+			}
+		}
+		if innerCurved != 4 || outerOrtho != 2 {
+			t.Fatalf("got innerCurved=%d outerOrtho=%d, want 4 and 2", innerCurved, outerOrtho)
+		}
+	})
 }

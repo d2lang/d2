@@ -115,39 +115,49 @@ func analyzeDenseComponents(g *layoutgraph.Graph) denseComponentStats {
 	return stats
 }
 
-func baseEligibleForDenseDirected(source *d2graph.Graph, g *layoutgraph.Graph, isFallback bool) bool {
+func baseEligibleForDenseDirected(source *d2graph.Graph, g *layoutgraph.Graph, isFallback, explicitNonOrtho bool) bool {
 	if source == nil || g == nil || source.Root == nil {
 		return false
 	}
-	if !source.IsWholeLayout() || source.Root.IsGridDiagram() || source.Root.IsSequenceDiagram() || g.IsRootHierarchy {
+	if !source.IsWholeLayout() || source.Root.IsGridDiagram() || source.Root.IsSequenceDiagram() {
+		return false
+	}
+	if !explicitNonOrtho && g.IsRootHierarchy {
 		return false
 	}
 	rootDir := g.Direction(nil)
-	if rootDir == geo.NONE {
+	if !explicitNonOrtho && rootDir == geo.NONE {
 		return false
 	}
-	nodeCount := len(g.Nodes)
-	if nodeCount < 2 || len(g.Edges) == 0 {
+	if len(g.Nodes) < 2 || len(g.Edges) == 0 {
 		return false
+	}
+	effRootDir := rootDir
+	if effRootDir == geo.NONE {
+		effRootDir = geo.Bottom
 	}
 	for _, n := range g.Nodes {
-		if n == nil || n.FixedTopLeft != nil || n.Sequence != nil ||
-			n.IsTable() || n.Icon != nil || len(n.Nears) > 0 || n.IsInvisible {
+		if n == nil || n.FixedTopLeft != nil || n.Sequence != nil || len(n.Nears) > 0 {
 			return false
 		}
 		if n.IsContainer() {
-			if cDir := g.Direction(n); cDir != geo.NONE && cDir != rootDir {
+			if cDir := g.Direction(n); cDir != geo.NONE && cDir != effRootDir {
 				return false
 			}
 		}
-		if !isFallback {
-			if n.Label != nil && n.Label.Position.IsOutside() {
+		if !explicitNonOrtho {
+			if n.IsTable() || n.Icon != nil || n.IsInvisible {
 				return false
 			}
-			if n.Shape != nil {
-				switch n.Shape.GetType() {
-				case shape.PERSON_TYPE, shape.C4_PERSON_TYPE, shape.IMAGE_TYPE:
+			if !isFallback {
+				if n.Label != nil && n.Label.Position.IsOutside() {
 					return false
+				}
+				if n.Shape != nil {
+					switch n.Shape.GetType() {
+					case shape.PERSON_TYPE, shape.C4_PERSON_TYPE, shape.IMAGE_TYPE:
+						return false
+					}
 				}
 			}
 		}
@@ -161,9 +171,12 @@ func baseEligibleForDenseDirected(source *d2graph.Graph, g *layoutgraph.Graph, i
 		return false
 	}
 	for _, e := range g.Edges {
-		if e == nil || e.IsInvisible ||
+		if e == nil {
+			return false
+		}
+		if !explicitNonOrtho && (e.IsInvisible ||
 			e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil ||
-			e.MovingIcon.Footprint != 0 {
+			e.MovingIcon.Footprint != 0) {
 			return false
 		}
 		if e.From != nil && e.To != nil && e.From != e.To && (isAncestor(e.From, e.To) || isAncestor(e.To, e.From)) {
@@ -179,7 +192,13 @@ func baseEligibleForDenseDirected(source *d2graph.Graph, g *layoutgraph.Graph, i
 }
 
 func eligibleForDenseDirected(source *d2graph.Graph, g *layoutgraph.Graph, isFallback bool) (hierarchy.DenseRouteStyle, bool) {
-	if !baseEligibleForDenseDirected(source, g, isFallback) {
+	if !isFallback && source != nil && source.Root.IsNonOrthogonalHierarchy() {
+		if baseEligibleForDenseDirected(source, g, false, true) {
+			return hierarchy.DenseRouteSpline, true
+		}
+		return hierarchy.DenseRouteSpline, false
+	}
+	if !baseEligibleForDenseDirected(source, g, isFallback, false) {
 		return hierarchy.DenseRouteSpline, false
 	}
 	stats := analyzeDenseComponents(g)
@@ -223,6 +242,9 @@ func runDenseDirectedWithStyle(
 	g, err := layoutgraph.Clone(ctx, input.graph)
 	if err != nil {
 		return seedResult{}, hierarchy.DenseLayoutStats{}, false, err
+	}
+	if g.Direction(nil) == geo.NONE {
+		g.Directions[nil] = geo.Bottom
 	}
 	for _, n := range g.Nodes {
 		if n.Label != nil && n.Label.Position == label.Unset {
@@ -272,7 +294,7 @@ func considerDenseQualityFallback(
 	input seedInput,
 	orthoResult seedResult,
 ) seedResult {
-	if orthoResult.graph == nil || !baseEligibleForDenseDirected(source, input.graph, false) {
+	if orthoResult.graph == nil || !baseEligibleForDenseDirected(source, input.graph, false, false) {
 		return orthoResult
 	}
 	compStats := analyzeDenseComponents(input.graph)
@@ -330,4 +352,78 @@ func layoutGraphAreas(g *layoutgraph.Graph) (bboxArea, leafArea float64) {
 		}
 	}
 	return bboxArea, leafArea
+}
+
+// applyNonOrthogonalHierarchyContainers re-routes edges strictly enclosed by
+// any container declaring `shape: hierarchy { orthogonal: false }` inside an
+// otherwise orthogonal layout, preserving node positions and external wires.
+func applyNonOrthogonalHierarchyContainers(source *d2graph.Graph, input seedInput, selected seedResult) {
+	if source == nil || selected.graph == nil {
+		return
+	}
+	var nonOrthoIDs map[layoutgraph.EntityID]bool
+	var explicitOrthoIDs map[layoutgraph.EntityID]bool
+	for _, obj := range source.Objects {
+		if obj == nil || obj == source.Root || obj.Hierarchy == nil {
+			continue
+		}
+		id, ok := input.bindings.objectIDs[obj]
+		if !ok {
+			continue
+		}
+		if obj.IsNonOrthogonalHierarchy() {
+			if nonOrthoIDs == nil {
+				nonOrthoIDs = make(map[layoutgraph.EntityID]bool)
+			}
+			nonOrthoIDs[id] = true
+		} else if obj.Hierarchy.Orthogonal {
+			if explicitOrthoIDs == nil {
+				explicitOrthoIDs = make(map[layoutgraph.EntityID]bool)
+			}
+			explicitOrthoIDs[id] = true
+		}
+	}
+	if len(nonOrthoIDs) == 0 {
+		return
+	}
+
+	g := selected.graph
+	byOwner := make(map[*layoutgraph.Node][]*layoutgraph.Edge)
+	var ownerOrder []*layoutgraph.Node
+	for _, e := range g.Edges {
+		if e == nil || e.IsLoop() || e.IsInvisible || e.From == nil || e.To == nil {
+			continue
+		}
+		lca := e.From.NearestSharedAncestor(e.To)
+		var owner *layoutgraph.Node
+		for cur := lca; cur != nil; cur = cur.Container {
+			if explicitOrthoIDs[cur.ID] {
+				break
+			}
+			if nonOrthoIDs[cur.ID] {
+				owner = cur
+				break
+			}
+		}
+		if owner == nil {
+			continue
+		}
+		if _, seen := byOwner[owner]; !seen {
+			ownerOrder = append(ownerOrder, owner)
+		}
+		byOwner[owner] = append(byOwner[owner], e)
+	}
+	for _, owner := range ownerOrder {
+		dir := g.Direction(owner)
+		for p := owner.Container; dir == geo.NONE && p != nil; p = p.Container {
+			dir = g.Direction(p)
+		}
+		if dir == geo.NONE {
+			dir = g.Direction(nil)
+		}
+		if dir == geo.NONE {
+			dir = geo.Bottom
+		}
+		hierarchy.RouteNonOrthogonalSubgraphEdges(g, byOwner[owner], dir)
+	}
 }
