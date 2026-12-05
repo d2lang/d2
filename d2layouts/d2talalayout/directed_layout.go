@@ -406,14 +406,32 @@ func considerDirectedScopes(ctx context.Context, source *d2graph.Graph, input se
 		return incumbent, nil
 	}
 
+	declOrder, authoredNears, fixedSize := directedScopeInputs(source, input)
+	base, err := selectDirectedScopes(ctx, source, input, incumbent, declOrder, authoredNears, fixedSize, refineRoutes)
+	if err != nil {
+		return incumbent, err
+	}
+	return considerAlignedHierarchicalContainers(ctx, source, input, incumbent, base, declOrder, authoredNears, fixedSize, refineRoutes)
+}
+
+func selectDirectedScopes(
+	ctx context.Context,
+	source *d2graph.Graph,
+	input seedInput,
+	incumbent seedResult,
+	declOrder map[layoutgraph.EntityID]int,
+	authoredNears, fixedSize map[layoutgraph.EntityID]bool,
+	refineRoutes bool,
+) (seedResult, error) {
+	nodeCount := len(incumbent.graph.Nodes)
+	edgeCount := len(incumbent.graph.Edges)
+
 	return refineSeedResult(ctx, incumbent, func() (seedResult, error) {
 		beforeDir, err := measureScopedDirection(ctx, incumbent.graph)
 		if err != nil {
 			return incumbent, err
 		}
 		beforeDiags := countRouteDiagonals(incumbent.graph)
-
-		declOrder, authoredNears, fixedSize := directedScopeInputs(source, input)
 
 		beforeCrowded := 0
 		beforeCrowdedComputed := false
