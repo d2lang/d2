@@ -185,4 +185,83 @@ L9_0 -> L2_0: feedback
 			t.Fatalf("rescued 44n layout unexpectedly bloated: %.0fx%.0f", w, h)
 		}
 	})
+
+	t.Run("dense_nested_containers_60n_uses_compound_spline", func(t *testing.T) {
+		zones := []string{"ingress", "compute", "streaming", "storage"}
+		var b strings.Builder
+		b.WriteString("direction: down\n")
+		for _, z := range zones {
+			fmt.Fprintf(&b, "%s: %q {\n", z, z+" zone")
+			for r := 0; r < 3; r++ {
+				for c := 0; c < 5; c++ {
+					if z == "storage" {
+						fmt.Fprintf(&b, "  n%d_%d { shape: cylinder }\n", r, c)
+					} else {
+						fmt.Fprintf(&b, "  n%d_%d\n", r, c)
+					}
+				}
+			}
+			for r := 0; r < 2; r++ {
+				for c := 0; c < 5; c++ {
+					fmt.Fprintf(&b, "  n%d_%d -> n%d_%d\n", r, c, r+1, c)
+					fmt.Fprintf(&b, "  n%d_%d -> n%d_%d\n", r, c, r+1, (c+1)%5)
+				}
+			}
+			b.WriteString("}\n")
+		}
+		for zi := 0; zi < len(zones)-1; zi++ {
+			z1, z2 := zones[zi], zones[zi+1]
+			for c := 0; c < 5; c++ {
+				fmt.Fprintf(&b, "%s.n2_%d -> %s.n0_%d\n", z1, c, z2, c)
+				fmt.Fprintf(&b, "%s.n2_%d -> %s.n0_%d\n", z1, c, z2, (c+1)%5)
+				fmt.Fprintf(&b, "%s.n1_%d -> %s.n0_%d\n", z1, c, z2, (c+2)%5)
+			}
+		}
+		for _, c := range []int{0, 2, 4} {
+			fmt.Fprintf(&b, "ingress.n2_%d -> streaming.n0_%d\n", c, (c+1)%5)
+			fmt.Fprintf(&b, "compute.n2_%d -> storage.n0_%d\n", c, (c+2)%5)
+		}
+
+		d := compileRoutingDiagram(t, t.Context(), b.String(), 1, nil)
+		if len(d.Shapes) != 64 || len(d.Connections) != 131 {
+			t.Fatalf("got %d shapes and %d connections, want 64 and 131", len(d.Shapes), len(d.Connections))
+		}
+		curved := 0
+		for _, c := range d.Connections {
+			if c.IsCurve {
+				curved++
+				if (len(c.Route)-1)%3 != 0 {
+					t.Fatalf("edge %s->%s has invalid cubic route length %d", c.Src, c.Dst, len(c.Route))
+				}
+			}
+		}
+		if curved != len(d.Connections) {
+			t.Fatalf("expected all %d container connections to use compound dense splines, got %d", len(d.Connections), curved)
+		}
+		tl, br := d.BoundingBox()
+		w, h := float64(br.X-tl.X), float64(br.Y-tl.Y)
+		if w > 1400 || h > 2800 {
+			t.Fatalf("compound dense container layout unexpectedly bloated: %.0fx%.0f", w, h)
+		}
+	})
+
+	t.Run("normal_small_containers_stay_orthogonal", func(t *testing.T) {
+		src := `direction: down
+a: "Zone A" {
+  x -> y
+  x -> z
+}
+b: "Zone B" {
+  p -> q
+}
+a.y -> b.p
+a.z -> b.q
+`
+		d := compileRoutingDiagram(t, t.Context(), src, 1, nil)
+		for _, c := range d.Connections {
+			if c.IsCurve {
+				t.Fatalf("small normal container diagram unexpectedly switched to spline on %s->%s", c.Src, c.Dst)
+			}
+		}
+	})
 }

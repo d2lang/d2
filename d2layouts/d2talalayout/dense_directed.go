@@ -122,17 +122,23 @@ func baseEligibleForDenseDirected(source *d2graph.Graph, g *layoutgraph.Graph, i
 	if !source.IsWholeLayout() || source.Root.IsGridDiagram() || source.Root.IsSequenceDiagram() || g.IsRootHierarchy {
 		return false
 	}
-	if g.Direction(nil) == geo.NONE {
+	rootDir := g.Direction(nil)
+	if rootDir == geo.NONE {
 		return false
 	}
 	nodeCount := len(g.Nodes)
-	if nodeCount < 2 || len(g.Edges) == 0 || len(g.Containers[nil]) != nodeCount {
+	if nodeCount < 2 || len(g.Edges) == 0 {
 		return false
 	}
 	for _, n := range g.Nodes {
-		if n == nil || n.IsContainer() || n.FixedTopLeft != nil || n.Sequence != nil ||
+		if n == nil || n.FixedTopLeft != nil || n.Sequence != nil ||
 			n.IsTable() || n.Icon != nil || len(n.Nears) > 0 || n.IsInvisible {
 			return false
+		}
+		if n.IsContainer() {
+			if cDir := g.Direction(n); cDir != geo.NONE && cDir != rootDir {
+				return false
+			}
 		}
 		if !isFallback {
 			if n.Label != nil && n.Label.Position.IsOutside() {
@@ -146,10 +152,21 @@ func baseEligibleForDenseDirected(source *d2graph.Graph, g *layoutgraph.Graph, i
 			}
 		}
 	}
+	isAncestor := func(anc, desc *layoutgraph.Node) bool {
+		for cur := desc; cur != nil; cur = cur.Container {
+			if cur == anc {
+				return true
+			}
+		}
+		return false
+	}
 	for _, e := range g.Edges {
 		if e == nil || e.IsInvisible ||
 			e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil ||
 			e.MovingIcon.Footprint != 0 {
+			return false
+		}
+		if e.From != nil && e.To != nil && e.From != e.To && (isAncestor(e.From, e.To) || isAncestor(e.To, e.From)) {
 			return false
 		}
 	}
@@ -209,7 +226,9 @@ func runDenseDirectedWithStyle(
 	}
 	for _, n := range g.Nodes {
 		if n.Label != nil && n.Label.Position == label.Unset {
-			if n.Shape != nil && (n.Shape.GetType() == shape.PERSON_TYPE || n.Shape.GetType() == shape.C4_PERSON_TYPE || n.Shape.GetType() == shape.IMAGE_TYPE) {
+			if n.IsContainer() {
+				n.Label.Position = label.InsideTopCenter
+			} else if n.Shape != nil && (n.Shape.GetType() == shape.PERSON_TYPE || n.Shape.GetType() == shape.C4_PERSON_TYPE || n.Shape.GetType() == shape.IMAGE_TYPE) {
 				n.Label.Position = label.OutsideBottomCenter
 			} else {
 				n.Label.Position = label.InsideMiddleCenter
