@@ -194,6 +194,7 @@ func (optim *sizedOptimizer) fenceRowOf(node *layoutgraph.Node, guard *limits.Op
 	herd := node.HerdAssignment
 	cell := optim.cellSize
 	if herd == nil || node.TopLeft == nil || node.FixedTopLeft != nil ||
+		(node.Container != nil && node.Container.Shape.AspectRatio1()) ||
 		node.Width > 100*cell || node.Height > 100*cell || fenceGap(node) < cell {
 		return fenceRow{}, nil
 	}

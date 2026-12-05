@@ -227,4 +227,41 @@ a -> b: 4. send heartbeat
 			}
 		}
 	})
+
+	t.Run("self_contained_sibling_containers_widen_and_shift", func(t *testing.T) {
+		source := `
+one: {
+  direction: down
+  a -> b: labeled edge should go on outside
+  a -> b
+  a -> b
+}
+two: {
+  direction: down
+  a -> b: labeled edge should go on outside
+  a -> b: another
+  a -> b
+  a -> b
+}
+three: {
+  direction: down
+  a -> b: labeled edge should go on outside
+  a -> b: another
+  a -> b: yet another
+  a -> b
+  a -> b
+}
+`
+		d := compileRoutingDiagram(t, testLogCtx(t), source, 1, nil)
+		assertZeroBundleLabelOverlaps(t, d)
+		shapes := shapeMap(d)
+		for _, pair := range [][2]string{{"one", "two"}, {"two", "three"}, {"one", "three"}} {
+			s1, s2 := shapes[pair[0]], shapes[pair[1]]
+			b1 := geo.Box{TopLeft: geo.NewPoint(float64(s1.Pos.X), float64(s1.Pos.Y)), Width: float64(s1.Width), Height: float64(s1.Height)}
+			b2 := geo.Box{TopLeft: geo.NewPoint(float64(s2.Pos.X), float64(s2.Pos.Y)), Width: float64(s2.Width), Height: float64(s2.Height)}
+			if b1.Overlaps(b2) {
+				t.Fatalf("sibling containers %s (%+v) and %s (%+v) overlap after horizontal widening", pair[0], b1, pair[1], b2)
+			}
+		}
+	})
 }

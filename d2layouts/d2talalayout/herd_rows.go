@@ -30,6 +30,13 @@ func considerHerdRows(ctx context.Context, input seedInput, incumbent seedResult
 	if attempt.err != nil || attempt.result.score.compare(incumbent.score) >= 0 {
 		return ctx, incumbent, nil
 	}
+	ok, err := structuralTrialImproves(ctx, incumbent, attempt.result)
+	if err != nil {
+		return ctx, incumbent, err
+	}
+	if !ok {
+		return ctx, incumbent, nil
+	}
 	attempt.result.seed = incumbent.seed
 	return lined, attempt.result, nil
 }

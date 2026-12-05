@@ -9,6 +9,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/shape"
 )
 
 func TestInspectFindsRepairTriggersWithoutChangingLegacyScore(t *testing.T) {
@@ -101,5 +102,52 @@ func TestInteriorCrossingsDistinguishForksFromThroughCrossings(t *testing.T) {
 				t.Fatalf("segment interior intersection in forward/reversed order = %t/%t, want %t", forward, reverse, tc.interior)
 			}
 		})
+	}
+}
+
+func TestInspectCountsNonRectangularShapeInnerBoxOcclusions(t *testing.T) {
+	// 1. Edge label intruding into a Cylinder's vertical barrel (GetInnerBox)
+	// must increment TextOcclusions.
+	gHit := layoutgraph.NewGraph()
+	src := gHit.AddNode(layoutgraph.NewNode(1, 100, 60))
+	src.TopLeft = geo.NewPoint(0, 70)
+	cyl := gHit.AddNode(layoutgraph.NewNode(2, 140, 140))
+	cyl.TopLeft = geo.NewPoint(160, 0)
+	cyl.SetShape(shape.CYLINDER_TYPE)
+	edge := gHit.Connect(src, cyl)
+	edge.Points = []*geo.Point{geo.NewPoint(100, 90), geo.NewPoint(160, 90)}
+	// Midpoint is (130, 90); a 100px-wide label spans x=[80, 180], cutting 20px
+	// deep into cyl.GetInnerBox() (x=[160,300], y=[48,116]).
+	edge.Label = &layoutgraph.Label{Text: "Create position", Position: label.UnlockedMiddle, Width: 100, Height: 20}
+	edge.LabelPercentage = 0.5
+	mHit, err := Inspect(t.Context(), gHit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mHit.TextOcclusions == 0 {
+		t.Fatalf("expected cylinder inner-box label overlap to increment TextOcclusions, got %+v", mHit)
+	}
+
+	// 2. Edge label sitting in the empty corner outside a Diamond's inner box
+	// (inside its outer bounding box, clear of GetInnerBox) must not falsely
+	// increment TextOcclusions.
+	gMiss := layoutgraph.NewGraph()
+	s2 := gMiss.AddNode(layoutgraph.NewNode(10, 60, 40))
+	s2.TopLeft = geo.NewPoint(0, 0)
+	dia := gMiss.AddNode(layoutgraph.NewNode(11, 160, 160))
+	dia.TopLeft = geo.NewPoint(100, 0)
+	dia.SetShape(shape.DIAMOND_TYPE)
+	// Diamond GetInnerBox is centered at [140,220] x [40,120]; place a small
+	// label strictly inside the empty top-left corner [102,122] x [2,16].
+	e2 := gMiss.Connect(s2, dia)
+	e2.Points = []*geo.Point{geo.NewPoint(60, 9), geo.NewPoint(164, 9)}
+	e2.Label = &layoutgraph.Label{Text: "ok", Position: label.UnlockedMiddle, Width: 20, Height: 14}
+	e2.LabelPercentage = 0.5
+	mMiss, err := Inspect(t.Context(), gMiss)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mMiss.TextOcclusions != 0 {
+		t.Fatalf("label in empty diamond corner outside GetInnerBox falsely incremented TextOcclusions: %+v", mMiss)
 	}
 }
