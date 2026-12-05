@@ -323,3 +323,120 @@ func TestLayoutDenseDirectedLabelDeconflictionAndParallelFlatEdges(t *testing.T)
 		t.Fatalf("parallel adjacent flat edges still have identical control points: %v", flat1.Points[1])
 	}
 }
+
+func TestLayoutDenseDirectedCompoundContainersZeroCollisions(t *testing.T) {
+	for _, dir := range []geo.Orientation{geo.Bottom, geo.Right} {
+		t.Run(fmt.Sprintf("dir_%d", dir), func(t *testing.T) {
+			g := layoutgraph.NewGraph()
+			g.Directions[nil] = dir
+			decl := make(map[layoutgraph.EntityID]int)
+			nextID := layoutgraph.EntityID(1)
+
+			// 3 containers x (2 ranks x 4 leaves) with intra-, cross-, and skip-container edges.
+			conts := make([]*layoutgraph.Node, 3)
+			leaves := make([][][]*layoutgraph.Node, 3)
+			for ci := 0; ci < 3; ci++ {
+				cn := layoutgraph.NewNode(nextID, 0, 0)
+				cn.Label = &layoutgraph.Label{Text: fmt.Sprintf("Zone %d", ci), Width: 72, Height: 20}
+				nextID++
+				g.AddNewNodeToContainer(nil, cn)
+				decl[cn.ID] = int(cn.ID)
+				conts[ci] = cn
+				leaves[ci] = make([][]*layoutgraph.Node, 2)
+				for r := 0; r < 2; r++ {
+					leaves[ci][r] = make([]*layoutgraph.Node, 4)
+					for c := 0; c < 4; c++ {
+						ln := layoutgraph.NewNode(nextID, 76, 48)
+						nextID++
+						g.AddNewNodeToContainer(cn, ln)
+						decl[ln.ID] = int(ln.ID)
+						leaves[ci][r][c] = ln
+					}
+				}
+				for c := 0; c < 4; c++ {
+					e1 := g.Connect(leaves[ci][0][c], leaves[ci][1][c])
+					e1.TargetArrowhead = layoutgraph.TriangleArrowhead
+					e2 := g.Connect(leaves[ci][0][c], leaves[ci][1][(c+1)%4])
+					e2.TargetArrowhead = layoutgraph.TriangleArrowhead
+				}
+			}
+			for ci := 0; ci < 2; ci++ {
+				for c := 0; c < 4; c++ {
+					e1 := g.Connect(leaves[ci][1][c], leaves[ci+1][0][c])
+					e1.TargetArrowhead = layoutgraph.TriangleArrowhead
+					e2 := g.Connect(leaves[ci][0][c], leaves[ci+1][0][(c+1)%4])
+					e2.TargetArrowhead = layoutgraph.TriangleArrowhead
+				}
+			}
+			// Skip-container edges bypassing Zone 1.
+			for _, c := range []int{0, 3} {
+				es := g.Connect(leaves[0][1][c], leaves[2][0][c])
+				es.TargetArrowhead = layoutgraph.TriangleArrowhead
+			}
+
+			ok, err := LayoutDenseDirected(t.Context(), g, decl, DenseLayeredOptions{RouteStyle: DenseRouteSpline})
+			if err != nil || !ok {
+				t.Fatalf("compound LayoutDenseDirected failed: ok=%v err=%v", ok, err)
+			}
+
+			// Verify containers enclose all their children and don't overlap each other.
+			for ci, cn := range conts {
+				if cn.Width <= 0 || cn.Height <= 0 {
+					t.Fatalf("container %d has invalid size %.0fx%.0f", ci, cn.Width, cn.Height)
+				}
+				for r := 0; r < 2; r++ {
+					for _, ln := range leaves[ci][r] {
+						if ln.TopLeft.X < cn.TopLeft.X || ln.TopLeft.Y < cn.TopLeft.Y ||
+							ln.TopLeft.X+ln.Width > cn.TopLeft.X+cn.Width+0.5 ||
+							ln.TopLeft.Y+ln.Height > cn.TopLeft.Y+cn.Height+0.5 {
+							t.Fatalf("leaf %d escapes container %d", ln.ID, cn.ID)
+						}
+					}
+				}
+			}
+			for i := 0; i < len(conts); i++ {
+				for j := i + 1; j < len(conts); j++ {
+					a, b := conts[i], conts[j]
+					if a.TopLeft.X < b.TopLeft.X+b.Width-0.5 && b.TopLeft.X < a.TopLeft.X+a.Width-0.5 &&
+						a.TopLeft.Y < b.TopLeft.Y+b.Height-0.5 && b.TopLeft.Y < a.TopLeft.Y+a.Height-0.5 {
+						t.Fatalf("containers %d and %d overlap", i, j)
+					}
+				}
+			}
+			// Verify zero leaf-box and zero unrelated-container curve collisions.
+			isAnc := func(anc, desc *layoutgraph.Node) bool {
+				for cur := desc; cur != nil; cur = cur.Container {
+					if cur == anc {
+						return true
+					}
+				}
+				return false
+			}
+			const inset = 1.5
+			for _, e := range g.Edges {
+				if !e.IsCurve || (len(e.Points)-1)%3 != 0 {
+					t.Fatalf("edge %d invalid curve: isCurve=%v pts=%d", e.ID, e.IsCurve, len(e.Points))
+				}
+				var samples []*geo.Point
+				for i := 0; i+3 < len(e.Points); i += 3 {
+					samples = append(samples, sampleCubic(e.Points[i], e.Points[i+1], e.Points[i+2], e.Points[i+3], 16)...)
+				}
+				for _, n := range g.Nodes {
+					if n == e.From || n == e.To {
+						continue
+					}
+					if n.IsContainer() && (isAnc(n, e.From) || isAnc(n, e.To)) {
+						continue
+					}
+					minX, maxX := n.TopLeft.X+inset, n.TopLeft.X+n.Width-inset
+					minY, maxY := n.TopLeft.Y+inset, n.TopLeft.Y+n.Height-inset
+					for _, pt := range samples {
+						if pt.X > minX && pt.X < maxX && pt.Y > minY && pt.Y < maxY {
+							t.Fatalf("edge %d intrudes into node %d (container=%v)", e.ID, n.ID, n.IsContainer())
+						}
+					}
+				}
+			}
+		})
+	}
+}

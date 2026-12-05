@@ -106,6 +106,10 @@ func LayoutDenseDirectedWithStats(
 		opts.RankGap = 68.0
 	}
 
+	if len(g.Containers[nil]) != len(g.Nodes) {
+		return layoutDenseCompound(ctx, g, declOrder, opts, guard)
+	}
+
 	horizontal := dir.IsHorizontal()
 	reversedFlow := dir == geo.Top || dir == geo.Left
 
