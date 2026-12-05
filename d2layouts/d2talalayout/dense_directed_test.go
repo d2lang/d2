@@ -136,4 +136,53 @@ L9_0 -> L2_0: feedback
 			t.Fatal("self-loop connection missing")
 		}
 	})
+
+	t.Run("below_threshold_tangled_44n_rescued_by_quality_gate", func(t *testing.T) {
+		// 44 nodes, 82 edges (Cyc = 39): deliberately below Layer 1 proactive thresholds
+		// (N < 45, E < 85, Cyc < 40), yet regular orthogonal TALA blows up to >6M px^2
+		// with ~59 crossings. Layer 3 quality gate must detect and rescue it cleanly.
+		rowSizes := []int{6, 6, 6, 6, 5, 5, 5, 5}
+		var b strings.Builder
+		b.WriteString("direction: down\n")
+		for r, sz := range rowSizes {
+			for c := 0; c < sz; c++ {
+				fmt.Fprintf(&b, "B%d_%d\n", r, c)
+			}
+		}
+		seen := make(map[string]bool)
+		addEdge := func(u, v string) {
+			k := u + "->" + v
+			if !seen[k] {
+				seen[k] = true
+				fmt.Fprintf(&b, "%s -> %s\n", u, v)
+			}
+		}
+		for r := 0; r < len(rowSizes)-1; r++ {
+			sz1, sz2 := rowSizes[r], rowSizes[r+1]
+			for c := 0; c < sz1; c++ {
+				addEdge(fmt.Sprintf("B%d_%d", r, c), fmt.Sprintf("B%d_%d", r+1, c%sz2))
+				addEdge(fmt.Sprintf("B%d_%d", r, c), fmt.Sprintf("B%d_%d", r+1, (c+1)%sz2))
+			}
+		}
+		addEdge("B0_0", "B2_2")
+		addEdge("B1_1", "B3_3")
+		addEdge("B2_2", "B4_0")
+		addEdge("B3_3", "B5_1")
+
+		d := compileRoutingDiagram(t, t.Context(), b.String(), 1, nil)
+		curved := 0
+		for _, c := range d.Connections {
+			if c.IsCurve {
+				curved++
+			}
+		}
+		if curved != len(d.Connections) {
+			t.Fatalf("expected Layer 3 quality gate to rescue tangled 44n layout with spline curves, got %d/%d curved", curved, len(d.Connections))
+		}
+		tl, br := d.BoundingBox()
+		w, h := float64(br.X-tl.X), float64(br.Y-tl.Y)
+		if w > 1400 || h > 1500 {
+			t.Fatalf("rescued 44n layout unexpectedly bloated: %.0fx%.0f", w, h)
+		}
+	})
 }

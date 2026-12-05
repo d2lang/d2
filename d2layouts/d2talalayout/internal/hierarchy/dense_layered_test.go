@@ -202,3 +202,124 @@ func TestLayoutDenseDirected200NodeScaleCompactAndFast(t *testing.T) {
 		t.Fatalf("200-node dense layout unexpectedly bloated: %.0fx%.0f", w, h)
 	}
 }
+
+func TestLayoutDenseDirectedLongSkipSmoothFunnelSplines(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	g.Directions[nil] = geo.Bottom
+	decl := make(map[layoutgraph.EntityID]int)
+
+	const ranks, cols = 12, 4
+	grid := make([][]*layoutgraph.Node, ranks)
+	nextID := layoutgraph.EntityID(1)
+	for r := 0; r < ranks; r++ {
+		grid[r] = make([]*layoutgraph.Node, cols)
+		for c := 0; c < cols; c++ {
+			n := layoutgraph.NewNode(nextID, 84, 48)
+			nextID++
+			g.AddNewNodeToContainer(nil, n)
+			decl[n.ID] = int(n.ID)
+			grid[r][c] = n
+		}
+	}
+	add := func(a, b *layoutgraph.Node) *layoutgraph.Edge {
+		e := g.Connect(a, b)
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		return e
+	}
+	for r := 0; r < ranks-1; r++ {
+		for c := 0; c < cols; c++ {
+			add(grid[r][c], grid[r+1][c])
+			if (r+c)%2 == 0 {
+				add(grid[r][c], grid[r+1][(c+1)%cols])
+			}
+		}
+	}
+	// Long 6..10 rank skip edges that used to generate 12..20 staircase cubic segments.
+	var longSkips []*layoutgraph.Edge
+	skipPairs := [][4]int{
+		{0, 0, 8, 0}, {0, 1, 9, 2}, {0, 3, 10, 3}, {1, 0, 11, 1},
+		{1, 2, 8, 3}, {2, 1, 10, 0}, {2, 3, 11, 2}, {3, 0, 11, 3},
+	}
+	for _, sp := range skipPairs {
+		longSkips = append(longSkips, add(grid[sp[0]][sp[1]], grid[sp[2]][sp[3]]))
+	}
+
+	ok, err := LayoutDenseDirected(t.Context(), g, decl, DenseLayeredOptions{RouteStyle: DenseRouteSpline})
+	if err != nil || !ok {
+		t.Fatalf("LayoutDenseDirected failed: ok=%v err=%v", ok, err)
+	}
+	assertNoNodeOverlaps(t, g)
+	assertZeroCurveBoxCollisions(t, g)
+
+	totalSegs := 0
+	for _, e := range longSkips {
+		if !e.IsCurve || (len(e.Points)-1)%3 != 0 {
+			t.Fatalf("long skip edge %d has invalid cubic curve: isCurve=%v pts=%d", e.ID, e.IsCurve, len(e.Points))
+		}
+		totalSegs += (len(e.Points) - 1) / 3
+	}
+	avgSegs := float64(totalSegs) / float64(len(longSkips))
+	if avgSegs > 6.0 {
+		t.Fatalf("expected funnel-guided smooth splines to average <= 6 cubic segments on 8-10 rank skips, got %.2f", avgSegs)
+	}
+}
+
+func TestLayoutDenseDirectedLabelDeconflictionAndParallelFlatEdges(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	g.Directions[nil] = geo.Bottom
+	decl := make(map[layoutgraph.EntityID]int)
+
+	// 2 ranks x 5 nodes with densely labeled crossing edges + 2 parallel same-rank edges.
+	top := make([]*layoutgraph.Node, 5)
+	bot := make([]*layoutgraph.Node, 5)
+	nextID := layoutgraph.EntityID(1)
+	for i := 0; i < 5; i++ {
+		top[i] = layoutgraph.NewNode(nextID, 100, 48)
+		nextID++
+		g.AddNewNodeToContainer(nil, top[i])
+		decl[top[i].ID] = int(top[i].ID)
+	}
+	for i := 0; i < 5; i++ {
+		bot[i] = layoutgraph.NewNode(nextID, 100, 48)
+		nextID++
+		g.AddNewNodeToContainer(nil, bot[i])
+		decl[bot[i].ID] = int(bot[i].ID)
+	}
+	var labeled []*layoutgraph.Edge
+	for i := 0; i < 5; i++ {
+		for _, j := range []int{i, (i + 1) % 5, (i + 2) % 5} {
+			e := g.Connect(top[i], bot[j])
+			e.TargetArrowhead = layoutgraph.TriangleArrowhead
+			e.Label = &layoutgraph.Label{Width: 72, Height: 20}
+			labeled = append(labeled, e)
+		}
+	}
+	flat1 := g.Connect(top[0], top[1])
+	flat1.TargetArrowhead = layoutgraph.TriangleArrowhead
+	flat2 := g.Connect(top[0], top[1])
+	flat2.TargetArrowhead = layoutgraph.TriangleArrowhead
+
+	ok, err := LayoutDenseDirected(t.Context(), g, decl, DenseLayeredOptions{RouteStyle: DenseRouteSpline})
+	if err != nil || !ok {
+		t.Fatalf("LayoutDenseDirected failed: ok=%v err=%v", ok, err)
+	}
+	assertNoNodeOverlaps(t, g)
+	assertZeroCurveBoxCollisions(t, g)
+
+	staggered := 0
+	for _, e := range labeled {
+		if e.LabelPercentage != 0.5 {
+			staggered++
+		}
+	}
+	if staggered == 0 {
+		t.Fatalf("expected edge-label deconfliction to stagger LabelPercentage off 0.5 for crowded labeled edges")
+	}
+	if !flat1.IsCurve || !flat2.IsCurve || len(flat1.Points) != 4 || len(flat2.Points) != 4 {
+		t.Fatalf("expected parallel adjacent flat edges to bow into distinct cubic curves, got (%v,%d) and (%v,%d)",
+			flat1.IsCurve, len(flat1.Points), flat2.IsCurve, len(flat2.Points))
+	}
+	if flat1.Points[1].Y == flat2.Points[1].Y && flat1.Points[1].X == flat2.Points[1].X {
+		t.Fatalf("parallel adjacent flat edges still have identical control points: %v", flat1.Points[1])
+	}
+}
