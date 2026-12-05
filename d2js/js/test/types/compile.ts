@@ -186,6 +186,14 @@ configured.then((response) => {
     edge.iconAnimation?.durationMs satisfies number | undefined;
     edge.iconAnimation?.previousID satisfies string | undefined;
     edge.icon?.Path satisfies string | undefined;
+    edge.srcLabel?.labelStroke satisfies string | undefined;
+    edge.srcLabel?.labelStrokeWidth satisfies number | undefined;
+    edge.srcLabel?.labelBorderRadius satisfies number | undefined;
+    edge.srcLabel?.labelOpacity satisfies number | undefined;
+    edge.dstLabel?.labelStroke satisfies string | undefined;
+    edge.dstLabel?.labelStrokeWidth satisfies number | undefined;
+    edge.dstLabel?.labelBorderRadius satisfies number | undefined;
+    edge.dstLabel?.labelOpacity satisfies number | undefined;
     d2.render({
       ...response.diagram,
       connections: [{ ...edge, motionTip: "destination", dstArrow: "cross" }],

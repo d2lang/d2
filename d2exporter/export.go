@@ -578,29 +578,11 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	text := edge.Text()
 
 	connection.SrcArrow, connection.DstArrow = edge.Arrowheads()
-	if edge.SrcArrowhead != nil {
-		if edge.SrcArrowhead.Label.Value != "" {
-			connection.SrcLabel = &d2target.Text{
-				Label:       edge.SrcArrowhead.Label.Value,
-				LabelWidth:  edge.SrcArrowhead.LabelDimensions.Width,
-				LabelHeight: edge.SrcArrowhead.LabelDimensions.Height,
-			}
-			if edge.SrcArrowhead.Style.FontColor != nil {
-				connection.SrcLabel.Color = edge.SrcArrowhead.Style.FontColor.Value
-			}
-		}
+	if edge.SrcArrowhead != nil && edge.SrcArrowhead.Label.Value != "" {
+		connection.SrcLabel = exportArrowheadLabel(edge, edge.SrcArrowhead, theme)
 	}
-	if edge.DstArrowhead != nil {
-		if edge.DstArrowhead.Label.Value != "" {
-			connection.DstLabel = &d2target.Text{
-				Label:       edge.DstArrowhead.Label.Value,
-				LabelWidth:  edge.DstArrowhead.LabelDimensions.Width,
-				LabelHeight: edge.DstArrowhead.LabelDimensions.Height,
-			}
-			if edge.DstArrowhead.Style.FontColor != nil {
-				connection.DstLabel.Color = edge.DstArrowhead.Style.FontColor.Value
-			}
-		}
+	if edge.DstArrowhead != nil && edge.DstArrowhead.Label.Value != "" {
+		connection.DstLabel = exportArrowheadLabel(edge, edge.DstArrowhead, theme)
 	}
 	if theme != nil && theme.SpecialRules.NoCornerRadius {
 		connection.BorderRadius = 0
@@ -739,8 +721,75 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	return *connection
 }
 
+func exportArrowheadLabel(edge *d2graph.Edge, attrs *d2graph.Attributes, theme *d2themes.Theme) *d2target.Text {
+	mText := edge.ArrowheadText(attrs)
+	label := &d2target.Text{
+		Label:       attrs.Label.Value,
+		FontSize:    mText.FontSize,
+		FontFamily:  "default",
+		Color:       d2target.FG_COLOR,
+		Bold:        mText.IsBold,
+		Italic:      mText.IsItalic,
+		LabelWidth:  attrs.LabelDimensions.Width,
+		LabelHeight: attrs.LabelDimensions.Height,
+	}
+	if theme != nil && theme.SpecialRules.Mono {
+		label.FontFamily = "mono"
+	}
+	if attrs.Style.Font != nil {
+		label.FontFamily = attrs.Style.Font.Value
+	}
+	if attrs.Style.Underline != nil {
+		label.Underline, _ = strconv.ParseBool(attrs.Style.Underline.Value)
+	}
+	if attrs.Style.FontColor != nil {
+		label.Color = attrs.Style.FontColor.Value
+	}
+
+	fillExplicit := attrs.Style.Fill != nil
+	fillTransparent := fillExplicit && isTransparentPaint(attrs.Style.Fill.Value)
+	strokeExplicit := attrs.Style.Stroke != nil
+	strokeTransparent := strokeExplicit && isTransparentPaint(attrs.Style.Stroke.Value)
+
+	strokeWidth := d2target.DEFAULT_ENDPOINT_LABEL_STROKE_WIDTH
+	if attrs.Style.StrokeWidth != nil {
+		strokeWidth = d2graph.ParseStrokeWidth(attrs.Style.StrokeWidth)
+	}
+
+	if !fillExplicit {
+		label.LabelFill = color.B5
+	} else if !fillTransparent {
+		label.LabelFill = attrs.Style.Fill.Value
+	}
+
+	if strokeExplicit {
+		if !strokeTransparent && strokeWidth > 0 {
+			label.LabelStroke = attrs.Style.Stroke.Value
+			label.LabelStrokeWidth = strokeWidth
+		}
+	} else if !fillExplicit && strokeWidth > 0 {
+		label.LabelStroke = color.B2
+		label.LabelStrokeWidth = strokeWidth
+	}
+
+	if attrs.Style.BorderRadius != nil {
+		r, _ := strconv.ParseFloat(attrs.Style.BorderRadius.Value, 64)
+		label.LabelBorderRadius = &r
+	} else if theme != nil && theme.SpecialRules.NoCornerRadius {
+		r := 0.0
+		label.LabelBorderRadius = &r
+	}
+
+	if attrs.Style.Opacity != nil {
+		o, _ := strconv.ParseFloat(attrs.Style.Opacity.Value, 64)
+		label.LabelOpacity = &o
+	}
+
+	return label
+}
+
 func isTransparentPaint(paint string) bool {
-	return strings.EqualFold(paint, color.None) || strings.EqualFold(paint, "transparent")
+	return paint == "" || strings.EqualFold(paint, color.None) || strings.EqualFold(paint, "transparent")
 }
 
 func isRootFillTransparent(edge *d2graph.Edge) bool {

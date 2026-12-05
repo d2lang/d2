@@ -40,8 +40,11 @@ const (
 	MIN_ARROWHEAD_STROKE_WIDTH = 2
 	ARROWHEAD_PADDING          = 2.
 
-	DEFAULT_LABEL_FILL_OPACITY = 0.86
-	DEFAULT_LABEL_FILL_RADIUS  = 4.0
+	DEFAULT_LABEL_FILL_OPACITY          = 0.86
+	DEFAULT_LABEL_FILL_RADIUS           = 4.0
+	ENDPOINT_LABEL_PAD_X                = 7
+	ENDPOINT_LABEL_PAD_Y                = 2
+	DEFAULT_ENDPOINT_LABEL_STROKE_WIDTH = 1.0
 
 	CONNECTION_ICON_LABEL_GAP = 8
 )
@@ -628,19 +631,19 @@ func (diagram Diagram) InkBoundingBox() (topLeft, bottomRight Point) {
 			x1, y1 = min(x1, int(math.Floor(icon.X))), min(y1, int(math.Floor(icon.Y)))
 			x2, y2 = max(x2, int(math.Ceil(icon.X))+connection.IconSize()), max(y2, int(math.Ceil(icon.Y))+connection.IconSize())
 		}
-		if connection.SrcLabel != nil && connection.SrcLabel.Label != "" {
-			labelTL := connection.GetArrowheadLabelPosition(false)
-			x1 = go2.Min(x1, int(labelTL.X))
-			y1 = go2.Min(y1, int(labelTL.Y))
-			x2 = go2.Max(x2, int(labelTL.X)+connection.SrcLabel.LabelWidth)
-			y2 = go2.Max(y2, int(labelTL.Y)+connection.SrcLabel.LabelHeight)
-		}
-		if connection.DstLabel != nil && connection.DstLabel.Label != "" {
-			labelTL := connection.GetArrowheadLabelPosition(true)
-			x1 = go2.Min(x1, int(labelTL.X))
-			y1 = go2.Min(y1, int(labelTL.Y))
-			x2 = go2.Max(x2, int(labelTL.X)+connection.DstLabel.LabelWidth)
-			y2 = go2.Max(y2, int(labelTL.Y)+connection.DstLabel.LabelHeight)
+		for i, end := range [2]*Text{connection.SrcLabel, connection.DstLabel} {
+			if end == nil || end.Label == "" {
+				continue
+			}
+			labelTL := connection.GetArrowheadLabelPosition(i == 1)
+			strokePad := 0
+			if end.HasEndpointLabelStroke() {
+				strokePad = StrokeWidthExtent(end.LabelStrokeWidth / 2)
+			}
+			x1 = min(x1, int(math.Floor(labelTL.X))-strokePad)
+			y1 = min(y1, int(math.Floor(labelTL.Y))-strokePad)
+			x2 = max(x2, int(math.Ceil(labelTL.X))+end.LabelWidth+strokePad)
+			y2 = max(y2, int(math.Ceil(labelTL.Y))+end.LabelHeight+strokePad)
 		}
 	}
 
@@ -1178,6 +1181,27 @@ func (c *Connection) ResolveGradientAngles() {
 	c.Color = color.GradientForBox(c.Color, lw, lh)
 	_, _, width, height := c.LabelFillBounds(0, 0)
 	c.Fill = color.GradientForBox(c.Fill, width, height)
+	resolveEnd := func(end *Text) *Text {
+		if end == nil {
+			return nil
+		}
+		padX, padY := end.EndpointLabelPadding()
+		tw, th := float64(end.LabelWidth-2*padX), float64(end.LabelHeight-2*padY)
+		ew, eh := float64(end.LabelWidth), float64(end.LabelHeight)
+		resolvedColor := color.GradientForBox(end.Color, tw, th)
+		resolvedFill := color.GradientForBox(end.LabelFill, ew, eh)
+		resolvedStroke := color.GradientForBox(end.LabelStroke, ew, eh)
+		if resolvedColor == end.Color && resolvedFill == end.LabelFill && resolvedStroke == end.LabelStroke {
+			return end
+		}
+		cloned := *end
+		cloned.Color = resolvedColor
+		cloned.LabelFill = resolvedFill
+		cloned.LabelStroke = resolvedStroke
+		return &cloned
+	}
+	c.SrcLabel = resolveEnd(c.SrcLabel)
+	c.DstLabel = resolveEnd(c.DstLabel)
 }
 
 // LabelFillBounds returns the painted background of the connection label.
@@ -1311,12 +1335,72 @@ type Text struct {
 	UnderlineProgress *float64                  `json:"underlineProgress,omitempty"`
 	MarkdownStrike    *MarkdownStrikeTransition `json:"markdownStrike,omitempty"`
 
-	LabelWidth  int    `json:"labelWidth"`
-	LabelHeight int    `json:"labelHeight"`
-	LabelFill   string `json:"labelFill,omitempty"`
+	LabelWidth        int      `json:"labelWidth"`
+	LabelHeight       int      `json:"labelHeight"`
+	LabelFill         string   `json:"labelFill,omitempty"`
+	LabelStroke       string   `json:"labelStroke,omitempty"`
+	LabelStrokeWidth  float64  `json:"labelStrokeWidth,omitempty"`
+	LabelBorderRadius *float64 `json:"labelBorderRadius,omitempty"`
+	LabelOpacity      *float64 `json:"labelOpacity,omitempty"`
 
 	// MotionTopLeft places an endpoint label in transit on a sampled connection.
 	MotionTopLeft *geo.Point `json:"motionTopLeft,omitempty"`
+}
+
+// HasEndpointLabelStroke reports whether an endpoint label paints a visible
+// pill border.
+func (t *Text) HasEndpointLabelStroke() bool {
+	if t == nil {
+		return false
+	}
+	return t.LabelStroke != "" && !strings.EqualFold(t.LabelStroke, color.None) && !strings.EqualFold(t.LabelStroke, "transparent") && t.LabelStrokeWidth > 0
+}
+
+// HasEndpointLabelPill reports whether an endpoint label paints a background
+// pill or border.
+func (t *Text) HasEndpointLabelPill() bool {
+	if t == nil {
+		return false
+	}
+	hasFill := t.LabelFill != "" && !strings.EqualFold(t.LabelFill, color.None) && !strings.EqualFold(t.LabelFill, "transparent")
+	return hasFill || t.HasEndpointLabelStroke()
+}
+
+// EndpointLabelPadding returns the horizontal and vertical inset between a
+// painted endpoint label pill and its inner text box.
+func (t *Text) EndpointLabelPadding() (padX, padY int) {
+	if !t.HasEndpointLabelPill() {
+		return 0, 0
+	}
+	if t.LabelWidth <= 2*ENDPOINT_LABEL_PAD_X || t.LabelHeight <= 2*ENDPOINT_LABEL_PAD_Y {
+		return 0, 0
+	}
+	return ENDPOINT_LABEL_PAD_X, ENDPOINT_LABEL_PAD_Y
+}
+
+// EndpointLabelPillRadius resolves the corner radius for a painted endpoint
+// label pill. Nil defaults to a full capsule for single-line labels, and
+// explicit values are clamped uniformly to half the shorter side so SVG and
+// native raster renderers draw matching circular corners.
+func (t *Text) EndpointLabelPillRadius(fontSize int) float64 {
+	if t == nil {
+		return 0
+	}
+	maxR := math.Min(float64(t.LabelWidth)/2, float64(t.LabelHeight)/2)
+	if maxR < 0 {
+		maxR = 0
+	}
+	if t.LabelBorderRadius != nil {
+		if *t.LabelBorderRadius <= 0 {
+			return 0
+		}
+		return math.Min(*t.LabelBorderRadius, maxR)
+	}
+	r := maxR
+	if fontSize > 0 {
+		r = math.Min(r, float64(fontSize))
+	}
+	return r
 }
 
 func BaseShape() *Shape {

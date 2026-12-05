@@ -77,6 +77,21 @@ func TestSequenceLifelineLabelGaps(t *testing.T) {
 		if gaps := d.SequenceLifelineLabelGaps(false, nil); len(gaps) != 1 || len(gaps[0]) != 1 {
 			t.Fatalf("endpoint caption did not clear its lifeline: %+v", gaps)
 		}
+		zero := 0.0
+		m.SrcLabel.LabelOpacity = &zero
+		d = Diagram{Connections: []Connection{line(x, 0, 300), m}}
+		if gaps := d.SequenceLifelineLabelGaps(false, nil); len(gaps) != 0 {
+			t.Fatalf("zero-opacity endpoint caption left lifeline hole: %+v", gaps)
+		}
+		half := 0.5
+		m.SrcLabel.LabelOpacity = &half
+		m.SrcLabel.Color = "transparent"
+		m.SrcLabel.LabelFill = "B5"
+		d = Diagram{Connections: []Connection{line(x, 0, 300), m}}
+		gaps := d.SequenceLifelineLabelGaps(false, nil)
+		if len(gaps) != 1 || len(gaps[0]) != 1 || gaps[0][0].Opacity != 0.5 {
+			t.Fatalf("opaque endpoint pill gap = %+v, want single gap at opacity 0.5", gaps)
+		}
 	})
 
 	t.Run("sketch bow", func(t *testing.T) {

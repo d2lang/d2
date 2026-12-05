@@ -58,7 +58,11 @@ func TestRenderRejectsTargetColorAttributeInjection(t *testing.T) {
 		{name: "connection-fill", configure: func(d *d2target.Diagram) { d.Connections[0].Fill = payload }},
 		{name: "connection-color", configure: func(d *d2target.Diagram) { d.Connections[0].Color = payload }},
 		{name: "connection-source-label-color", configure: func(d *d2target.Diagram) { d.Connections[0].SrcLabel.Color = payload }},
+		{name: "connection-source-label-fill", configure: func(d *d2target.Diagram) { d.Connections[0].SrcLabel.LabelFill = payload }},
+		{name: "connection-source-label-stroke", configure: func(d *d2target.Diagram) { d.Connections[0].SrcLabel.LabelStroke = payload }},
 		{name: "connection-destination-label-color", configure: func(d *d2target.Diagram) { d.Connections[0].DstLabel.Color = payload }},
+		{name: "connection-destination-label-fill", configure: func(d *d2target.Diagram) { d.Connections[0].DstLabel.LabelFill = payload }},
+		{name: "connection-destination-label-stroke", configure: func(d *d2target.Diagram) { d.Connections[0].DstLabel.LabelStroke = payload }},
 	}
 
 	for _, test := range tests {

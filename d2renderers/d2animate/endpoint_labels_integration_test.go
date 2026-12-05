@@ -77,7 +77,7 @@ steps.delivered: {
 			t.Fatalf("expected one moving message and one wire caption, got %v", painted)
 		}
 		msg := painted[0]
-		if msg.Fill != "#ff0000" || !strings.Contains(msg.Class, "text-italic") {
+		if msg.Fill != "#ff0000" || !slices.Contains(strings.Fields(msg.Class), "text") {
 			t.Fatalf("lost endpoint style: %+v", msg)
 		}
 		centers = append(centers, msg.X)
@@ -110,5 +110,40 @@ steps.delivered: {
 	}
 	if !(centers[0]+1 < centers[1] && centers[1]+1 < centers[2]) {
 		t.Fatalf("message must advance between the two parked positions: %v", centers)
+	}
+}
+
+func TestEndpointLabelPillOpacityAndDarkThemeAnimation(t *testing.T) {
+	const source = `direction: right
+vars.d2-config: {
+  animate-interval: 400ms
+  animate-duration: 160ms
+  dark-theme-id: 200
+}
+client -> gateway: HTTPS {
+  source-arrowhead: {
+    label: pay_941
+    style.opacity: 0.75
+  }
+}
+steps.delivered: {
+  (client -> gateway)[0]: {
+    source-arrowhead.label: null
+    target-arrowhead: {
+      label: pay_941
+      style.opacity: 0.75
+    }
+  }
+}`
+	film, _, _ := compileAndAnimateSVG(t, source)
+	svgStr := string(film)
+	if !strings.Contains(svgStr, `opacity:0.75`) {
+		t.Fatalf("animated SVG lost endpoint pill opacity wrapper")
+	}
+	if !strings.Contains(svgStr, `fill-B5`) || !strings.Contains(svgStr, `stroke-B2`) {
+		t.Fatalf("animated SVG lost theme-aware endpoint pill classes")
+	}
+	if !strings.Contains(svgStr, `prefers-color-scheme:dark`) {
+		t.Fatalf("animated SVG lost dark-theme media query for endpoint pills")
 	}
 }

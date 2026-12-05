@@ -104,9 +104,21 @@ func validateConnectionPaints(connection *d2target.Connection, object string) er
 		if err := validatePaint(connection.SrcLabel.Color, object+" source label color"); err != nil {
 			return err
 		}
+		if err := validatePaint(connection.SrcLabel.LabelFill, object+" source label fill"); err != nil {
+			return err
+		}
+		if err := validatePaint(connection.SrcLabel.LabelStroke, object+" source label stroke"); err != nil {
+			return err
+		}
 	}
 	if connection.DstLabel != nil {
 		if err := validatePaint(connection.DstLabel.Color, object+" destination label color"); err != nil {
+			return err
+		}
+		if err := validatePaint(connection.DstLabel.LabelFill, object+" destination label fill"); err != nil {
+			return err
+		}
+		if err := validatePaint(connection.DstLabel.LabelStroke, object+" destination label stroke"); err != nil {
 			return err
 		}
 	}

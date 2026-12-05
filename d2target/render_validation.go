@@ -681,6 +681,15 @@ func validateRenderTextNumbers(path, prefix string, text Text) error {
 			return invalidRenderField(path, field.name, field.value, "must be non-negative")
 		}
 	}
+	if !ValidStrokeWidth(text.LabelStrokeWidth) {
+		return invalidRenderField(path, prefix+"labelStrokeWidth", text.LabelStrokeWidth, "must be finite and non-negative")
+	}
+	if r := text.LabelBorderRadius; r != nil && (!finiteRenderNumber(*r) || *r < 0) {
+		return invalidRenderField(path, prefix+"labelBorderRadius", *r, "must be finite and non-negative")
+	}
+	if o := text.LabelOpacity; o != nil && (!finiteRenderNumber(*o) || *o < 0 || *o > 1) {
+		return invalidRenderField(path, prefix+"labelOpacity", *o, "must be finite and within [0,1]")
+	}
 	return nil
 }
 

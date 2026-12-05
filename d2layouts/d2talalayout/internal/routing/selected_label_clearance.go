@@ -15,9 +15,10 @@ import (
 // labelInk indexes the same part of an edge before and after a trial. This
 // preserves ownership when a board already has unrelated overlaps.
 type labelInk struct {
-	box   geo.Box
-	text  bool
-	shaft bool
+	box     geo.Box
+	segment *geo.Segment
+	text    bool
+	shaft   bool
 }
 
 func edgeLabelInk(e *layoutgraph.Edge) ([]labelInk, bool) {
@@ -28,7 +29,14 @@ func edgeLabelInk(e *layoutgraph.Edge) ([]labelInk, bool) {
 	p := e.Points
 	for i := 1; i < len(p); i++ {
 		a, b := p[i-1], p[i]
-		ink = append(ink, labelInk{shaft: true, box: geo.Box{TopLeft: geo.NewPoint(min(a.X, b.X)-1, min(a.Y, b.Y)-1), Width: math.Abs(b.X-a.X) + 2, Height: math.Abs(b.Y-a.Y) + 2}})
+		item := labelInk{
+			shaft: true,
+			box:   geo.Box{TopLeft: geo.NewPoint(min(a.X, b.X)-1, min(a.Y, b.Y)-1), Width: math.Abs(b.X-a.X) + 2, Height: math.Abs(b.Y-a.Y) + 2},
+		}
+		if a.X != b.X && a.Y != b.Y {
+			item.segment = &geo.Segment{Start: a, End: b}
+		}
+		ink = append(ink, item)
 		if corner := fanCornerBounds(p, i); corner != nil {
 			ink = append(ink, labelInk{box: *corner})
 		}
@@ -42,7 +50,18 @@ func edgeLabelInk(e *layoutgraph.Edge) ([]labelInk, bool) {
 	} {
 		marker, ok := markerClearanceBox(e, end.arrow, end.tip, end.next)
 		if !ok {
-			return nil, false
+			if end.tip.X != end.next.X && end.tip.Y != end.next.Y && (end.arrow == "" || end.arrow == layoutgraph.NoArrowhead || end.arrow == layoutgraph.TriangleArrowhead) {
+				if end.arrow == layoutgraph.TriangleArrowhead {
+					dx, dy := end.next.X-end.tip.X, end.next.Y-end.tip.Y
+					if d := math.Hypot(dx, dy); d > 0 {
+						r := fanMarkerPitch / 2
+						cx, cy := end.tip.X+r*dx/d, end.tip.Y+r*dy/d
+						marker = geo.NewBox(geo.NewPoint(cx-r, cy-r), fanMarkerPitch, fanMarkerPitch)
+					}
+				}
+			} else {
+				return nil, false
+			}
 		}
 		if marker != nil {
 			ink = append(ink, labelInk{box: *marker})
@@ -77,7 +96,7 @@ func textClearanceGain(before, after, obstacles []labelInk) int {
 			continue
 		}
 		for _, o := range obstacles {
-			was, now := overlapArea(b.box, o.box), overlapArea(a.box, o.box)
+			was, now := inkOverlap(b, o), inkOverlap(a, o)
 			if now > was {
 				return -1
 			}
@@ -87,6 +106,33 @@ func textClearanceGain(before, after, obstacles []labelInk) int {
 		}
 	}
 	return gain
+}
+
+func boxIntersectsSegment(box geo.Box, seg geo.Segment, buf float64) bool {
+	if box.Intersects(seg, buf) {
+		return true
+	}
+	return seg.Start.X >= box.TopLeft.X-buf && seg.Start.X <= box.TopLeft.X+box.Width+buf &&
+		seg.Start.Y >= box.TopLeft.Y-buf && seg.Start.Y <= box.TopLeft.Y+box.Height+buf
+}
+
+func inkOverlap(a, b labelInk) float64 {
+	if a.segment != nil && b.segment != nil {
+		return overlapArea(a.box, b.box)
+	}
+	if a.segment != nil {
+		if boxIntersectsSegment(b.box, *a.segment, 1) {
+			return 1
+		}
+		return 0
+	}
+	if b.segment != nil {
+		if boxIntersectsSegment(a.box, *b.segment, 1) {
+			return 1
+		}
+		return 0
+	}
+	return overlapArea(a.box, b.box)
 }
 
 func overlapArea(a, b geo.Box) float64 {
@@ -118,7 +164,7 @@ func RefineOrdinaryLabelRoutes(ctx context.Context, g *layoutgraph.Graph) error 
 		}
 	}
 	for _, e := range g.Edges {
-		if e.IsInvisible || e.IsCurve || e.HasTableColumn() || !shortcutOrthogonal(e.Points) ||
+		if e.IsInvisible || e.IsCurve || e.HasTableColumn() || (!shortcutOrthogonal(e.Points) && len(e.Points) != 2) ||
 			!standardConnectionRadius(e.Style.BorderRadius) {
 			return ctx.Err()
 		}
@@ -146,7 +192,7 @@ func RefineOrdinaryLabelRoutes(ctx context.Context, g *layoutgraph.Graph) error 
 			var candidates [][]*geo.Point
 			if loops {
 				candidates = labelLoopCorners(e)
-			} else {
+			} else if shortcutOrthogonal(e.Points) {
 				candidates = labelPortLanes(e)
 			}
 			if len(candidates) == 0 {
@@ -196,7 +242,7 @@ func labelLoopCorners(e *layoutgraph.Edge) [][]*geo.Point {
 	}
 	c := e.From.Box.Center()
 	var candidates [][]*geo.Point
-	for _, flip := range [][2]bool{{false, true}, {true, false}, {true, true}} {
+	for _, flip := range [][2]bool{{false, false}, {false, true}, {true, false}, {true, true}} {
 		p := make([]*geo.Point, len(e.Points))
 		for i, old := range e.Points {
 			p[i] = old.Copy()
@@ -207,25 +253,33 @@ func labelLoopCorners(e *layoutgraph.Edge) [][]*geo.Point {
 				p[i].Y = 2*c.Y - old.Y
 			}
 		}
-		candidates = append(candidates, p)
-		// A turn near a long annotation can consume the space beside the
-		// final approach. Give that side one more corner radius if needed,
-		// keeping both attachment points and their directions.
-		for _, target := range []bool{false, true} {
-			first, elbow := 0, 1
-			if target {
-				first, elbow = 4, 3
-			}
-			if target && e.TargetArrowheadLabel == nil || !target && e.SourceArrowheadLabel == nil {
+		rev := slices.Clone(p)
+		slices.Reverse(rev)
+		orientations := [][]*geo.Point{p, rev}
+		for oi, cand := range orientations {
+			if oi == 0 && !flip[0] && !flip[1] {
 				continue
 			}
-			x := p[first].Y == p[elbow].Y
-			lane := channelCoordinate(p[elbow], x)
-			lane += math.Copysign(fanCornerRadius, lane-channelCoordinate(p[first], x))
-			extended := slices.Clone(p)
-			extended[elbow] = atCorridorCoordinate(p[elbow], x, lane)
-			extended[2] = atCorridorCoordinate(p[2], x, lane)
-			candidates = append(candidates, extended)
+			candidates = append(candidates, cand)
+			// A turn near a long annotation can consume the space beside the
+			// final approach. Give that side one more corner radius if needed,
+			// keeping both attachment points and their directions.
+			for _, target := range []bool{false, true} {
+				first, elbow := 0, 1
+				if target {
+					first, elbow = 4, 3
+				}
+				if target && e.TargetArrowheadLabel == nil || !target && e.SourceArrowheadLabel == nil {
+					continue
+				}
+				x := cand[first].Y == cand[elbow].Y
+				lane := channelCoordinate(cand[elbow], x)
+				lane += math.Copysign(fanCornerRadius, lane-channelCoordinate(cand[first], x))
+				extended := slices.Clone(cand)
+				extended[elbow] = atCorridorCoordinate(cand[elbow], x, lane)
+				extended[2] = atCorridorCoordinate(cand[2], x, lane)
+				candidates = append(candidates, extended)
+			}
 		}
 	}
 	return candidates

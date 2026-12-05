@@ -309,13 +309,15 @@ func (b *builder) buildConnectionLabels(connection d2target.Connection) ([]*d2sc
 		if endpoint.text == nil || endpoint.text.Label == "" {
 			continue
 		}
-		fontText := connection.Text
-		fontText.Bold = false
-		fontText.Italic = true
-		fontText.Underline = false
-		// Arrowhead labels use the primary italic face independently of the main
-		// connection label's optional mono face.
-		fontText.FontFamily = "default"
+		fontSize := endpoint.text.FontSize
+		if fontSize <= 0 {
+			fontSize = connection.FontSize
+		}
+		fontText := *endpoint.text
+		fontText.FontSize = fontSize
+		if fontText.FontFamily == "" {
+			fontText.FontFamily = "default"
+		}
 		font, err := b.font(fontText)
 		if err != nil {
 			return nil, fmt.Errorf("scene: connection %q %s arrowhead label: %w", connection.ID, endpoint.name, err)
@@ -329,11 +331,56 @@ func (b *builder) buildConnectionLabels(connection d2target.Connection) ([]*d2sc
 			return nil, err
 		}
 		topLeft := connection.GetArrowheadLabelPosition(endpoint.isDst)
-		nodes = append(nodes, centeredTextRuns(
-			fmt.Sprintf("%s:%s-label", connection.ID, endpoint.name), endpoint.text.Label, topLeft,
-			endpoint.text.LabelWidth, endpoint.text.LabelHeight, connection.FontSize,
-			font, fill, false, nil,
+		var endpointNodes []*d2scene.Node
+		if endpoint.text.HasEndpointLabelPill() {
+			var pillFill d2scene.Paint
+			if endpoint.text.LabelFill != "" && !strings.EqualFold(endpoint.text.LabelFill, "none") && !strings.EqualFold(endpoint.text.LabelFill, "transparent") {
+				pillFill, err = b.paint(endpoint.text.LabelFill, fmt.Sprintf("connection %q %s arrowhead label fill", connection.ID, endpoint.name))
+				if err != nil {
+					return nil, err
+				}
+			}
+			var pillStroke *d2scene.Stroke
+			if endpoint.text.LabelStroke != "" && !strings.EqualFold(endpoint.text.LabelStroke, "none") && !strings.EqualFold(endpoint.text.LabelStroke, "transparent") && endpoint.text.LabelStrokeWidth > 0 {
+				strokePaint, err := b.paint(endpoint.text.LabelStroke, fmt.Sprintf("connection %q %s arrowhead label stroke", connection.ID, endpoint.name))
+				if err != nil {
+					return nil, err
+				}
+				pillStroke = &d2scene.Stroke{
+					Paint:      strokePaint,
+					Width:      endpoint.text.LabelStrokeWidth,
+					Cap:        d2scene.CapButt,
+					Join:       d2scene.JoinRound,
+					MiterLimit: 4,
+				}
+			}
+			rx := endpoint.text.EndpointLabelPillRadius(fontSize)
+			pill := d2scene.NewNode(d2scene.Rect{
+				Box:     d2scene.Box{X: topLeft.X, Y: topLeft.Y, Width: float64(endpoint.text.LabelWidth), Height: float64(endpoint.text.LabelHeight)},
+				RadiusX: rx,
+				RadiusY: rx,
+				Fill:    pillFill,
+				Stroke:  pillStroke,
+			})
+			pill.ID = fmt.Sprintf("%s:%s-label-fill", connection.ID, endpoint.name)
+			endpointNodes = append(endpointNodes, pill)
+		}
+		padX, padY := endpoint.text.EndpointLabelPadding()
+		textTopLeft := geo.NewPoint(topLeft.X+float64(padX), topLeft.Y+float64(padY))
+		endpointNodes = append(endpointNodes, centeredTextRuns(
+			fmt.Sprintf("%s:%s-label", connection.ID, endpoint.name), endpoint.text.Label, textTopLeft,
+			endpoint.text.LabelWidth-2*padX, endpoint.text.LabelHeight-2*padY, fontSize,
+			font, fill, endpoint.text.Underline, nil,
 		)...)
+		if endpoint.text.LabelOpacity != nil && *endpoint.text.LabelOpacity != 1 {
+			group := d2scene.NewNode(nil)
+			group.ID = fmt.Sprintf("%s:%s-label-group", connection.ID, endpoint.name)
+			group.Opacity = *endpoint.text.LabelOpacity
+			group.Children = endpointNodes
+			nodes = append(nodes, group)
+		} else {
+			nodes = append(nodes, endpointNodes...)
+		}
 	}
 	return nodes, nil
 }

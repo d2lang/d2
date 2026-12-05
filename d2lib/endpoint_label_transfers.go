@@ -45,18 +45,59 @@ func planEndpointLabelTransfers(prev, next *d2target.Diagram, oldGraph, newGraph
 		return nil
 	}
 	byID := func(edges []d2target.Connection) map[string]*d2target.Connection {
-		m := make(map[string]*d2target.Connection)
+		m := make(map[string]*d2target.Connection, len(edges))
 		for i := range edges {
-			if hasLabel(edges[i]) {
-				m[edges[i].ID] = &edges[i]
-			}
+			m[edges[i].ID] = &edges[i]
 		}
 		return m
 	}
 	before, after := byID(prev.Connections), byID(next.Connections)
 	oldIDs := opacityEdgeIDs(oldGraph)
+	newIDs := opacityEdgeIDs(newGraph)
+
+	// Record nodes where a resting endpoint label departed on this step so an
+	// adjacent idle edge can launch a direct cross-node handoff without staging
+	// the next hop prematurely on the preceding board. Empty string marks a
+	// node where multiple distinct edges departed.
+	departedByNode := make(map[string]string)
+	recordDeparture := func(nodeID, edgeID string) {
+		if prevEdge, ok := departedByNode[nodeID]; !ok {
+			departedByNode[nodeID] = edgeID
+		} else if prevEdge != edgeID {
+			departedByNode[nodeID] = ""
+		}
+	}
+	for origin, oldID := range oldIDs {
+		old := before[oldID]
+		if old == nil {
+			continue
+		}
+		oldSource, oldTarget := endpointText(old.SrcLabel), endpointText(old.DstLabel)
+		dest := after[newIDs[origin]]
+		if dest == nil {
+			if oldTarget != "" {
+				recordDeparture(old.Dst, old.ID)
+			}
+			if oldSource != "" {
+				recordDeparture(old.Src, old.ID)
+			}
+			continue
+		}
+		newSource, newTarget := endpointText(dest.SrcLabel), endpointText(dest.DstLabel)
+		if oldTarget != "" && newTarget == "" && newSource != oldTarget {
+			recordDeparture(old.Dst, old.ID)
+		}
+		if oldSource != "" && newSource == "" && newTarget != oldSource {
+			recordDeparture(old.Src, old.ID)
+		}
+	}
+	hasOtherDeparture := func(nodeID, edgeID string) bool {
+		other, ok := departedByNode[nodeID]
+		return ok && other != edgeID
+	}
+
 	var plan *endpointLabelTransfers
-	for origin, id := range opacityEdgeIDs(newGraph) {
+	for origin, id := range newIDs {
 		old, dest := before[oldIDs[origin]], after[id]
 		if old == nil || dest == nil {
 			continue
@@ -64,11 +105,21 @@ func planEndpointLabelTransfers(prev, next *d2target.Diagram, oldGraph, newGraph
 		oldSource, oldTarget := endpointText(old.SrcLabel), endpointText(old.DstLabel)
 		newSource, newTarget := endpointText(dest.SrcLabel), endpointText(dest.DstLabel)
 		var change endpointLabelTransfer
+		handoff := false
 		if newSource != "" && newSource == oldTarget && newSource != oldSource && newSource != newTarget {
 			change.toSource = dest.SrcLabel
 		}
 		if newTarget != "" && newTarget == oldSource && newTarget != oldTarget && newTarget != newSource {
 			change.toTarget = dest.DstLabel
+		}
+		if change.toSource == nil && change.toTarget == nil && oldSource == "" && oldTarget == "" {
+			if newTarget != "" && newSource == "" && hasOtherDeparture(dest.Src, old.ID) {
+				change.toTarget = dest.DstLabel
+				handoff = true
+			} else if newSource != "" && newTarget == "" && hasOtherDeparture(dest.Dst, old.ID) {
+				change.toSource = dest.SrcLabel
+				handoff = true
+			}
 		}
 		if change.toSource == nil && change.toTarget == nil {
 			continue
@@ -80,10 +131,15 @@ func planEndpointLabelTransfers(prev, next *d2target.Diagram, oldGraph, newGraph
 		}
 		beforeBottom, beforeOffset := old.EndpointLabelLane()
 		afterBottom, afterOffset := dest.EndpointLabelLane()
-		change.beforeBottom, change.afterBottom = beforeBottom, afterBottom
-		change.travelBottom, change.offsetCaption = beforeBottom, beforeOffset
-		if !old.HasLabel() && dest.HasLabel() {
+		if handoff {
+			change.beforeBottom, change.afterBottom = afterBottom, afterBottom
 			change.travelBottom, change.offsetCaption = afterBottom, afterOffset
+		} else {
+			change.beforeBottom, change.afterBottom = beforeBottom, afterBottom
+			change.travelBottom, change.offsetCaption = beforeBottom, beforeOffset
+			if !old.HasLabel() && dest.HasLabel() {
+				change.travelBottom, change.offsetCaption = afterBottom, afterOffset
+			}
 		}
 		plan.before[old.ID], plan.after[dest.ID] = change, change
 	}

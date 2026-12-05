@@ -2,12 +2,18 @@ package d2lib
 
 import (
 	"bytes"
+	"cmp"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"math"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -26,41 +32,137 @@ type layoutSignatureBuilder struct {
 	scratch [8]byte
 }
 
-func newLayoutInputSignature(g *d2graph.Graph, engine string) (layoutInputSignature, bool, error) {
+type talaSignatureFlags struct {
+	enabled     bool
+	noEdges     bool
+	anyPinned   bool
+	hasSelfLoop bool
+}
+
+func talaEdgeStyleKey(s d2graph.Style) string {
+	normNum := func(sc *d2graph.Scalar, fallback float64) string {
+		if sc == nil {
+			return strconv.FormatFloat(fallback, 'g', -1, 64)
+		}
+		if v, err := strconv.ParseFloat(sc.Value, 64); err == nil {
+			return strconv.FormatFloat(v, 'g', -1, 64)
+		}
+		return "raw:" + sc.Value
+	}
+	optStr := func(sc *d2graph.Scalar) string {
+		if sc == nil {
+			return ""
+		}
+		return "v:" + sc.Value
+	}
+	return normNum(s.Opacity, 1) + "\x00" +
+		normNum(s.StrokeWidth, 1.5) + "\x00" +
+		optStr(s.Stroke) + "\x00" +
+		optStr(s.StrokeDash) + "\x00" +
+		optStr(s.Animated)
+}
+
+func newLayoutInputSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels bool) (layoutInputSignature, bool, error) {
+	engine = strings.ToLower(engine)
 	if !supportsLayoutReuse(g, engine) {
 		return "", false, nil
 	}
 
+	talaFlags := talaSignatureFlags{
+		enabled: engine == "tala",
+		noEdges: len(g.Edges) == 0,
+	}
+	if talaFlags.enabled {
+		for _, obj := range g.Objects {
+			if obj.Left != nil || obj.Top != nil {
+				talaFlags.anyPinned = true
+				break
+			}
+		}
+		for _, edge := range g.Edges {
+			if edge.Src == edge.Dst {
+				talaFlags.hasSelfLoop = true
+				break
+			}
+		}
+	}
+
 	b := &layoutSignatureBuilder{}
 	b.writeString(engine)
+	b.writeBool(ignoreEndpointLabels)
 	b.writeInt(g.RootLevel)
-	if err := b.writeObject(g.Root); err != nil {
+	if talaFlags.enabled {
+		if err := b.writeJSON(g.Data["tala-seeds"]); err != nil {
+			return "", false, err
+		}
+		if g.Theme != nil {
+			r := g.Theme.SpecialRules
+			b.writeBool(r.Mono)
+			b.writeBool(r.NoCornerRadius)
+			b.writeBool(r.OuterContainerDoubleBorder)
+			b.writeBool(r.ContainerDots)
+			b.writeBool(r.CapsLock)
+			b.writeBool(r.C4)
+			b.writeBool(r.AllPaper)
+		} else {
+			for range 7 {
+				b.writeBool(false)
+			}
+		}
+	}
+	if err := b.writeObject(g.Root, talaFlags, ignoreEndpointLabels); err != nil {
 		return "", false, err
 	}
 	b.writeInt(len(g.Objects))
 	for _, obj := range g.Objects {
-		if err := b.writeObject(obj); err != nil {
+		if err := b.writeObject(obj, talaFlags, ignoreEndpointLabels); err != nil {
 			return "", false, err
 		}
 	}
-	b.writeInt(len(g.Edges))
-	for _, edge := range g.Edges {
-		if err := b.writeEdge(edge); err != nil {
+	edges := g.Edges
+	if ignoreEndpointLabels && len(edges) > 1 {
+		edges = slices.Clone(edges)
+		xsort.Func(edges, func(a, b *d2graph.Edge) int {
+			return cmp.Compare(a.AbsID(), b.AbsID())
+		})
+	}
+	var edgeStyleClasses map[string]int
+	if talaFlags.enabled && len(edges) > 0 {
+		edgeStyleClasses = make(map[string]int, 4)
+	}
+	b.writeInt(len(edges))
+	for _, edge := range edges {
+		styleClass := 0
+		if edgeStyleClasses != nil {
+			key := talaEdgeStyleKey(edge.Style)
+			var ok bool
+			if styleClass, ok = edgeStyleClasses[key]; !ok {
+				styleClass = len(edgeStyleClasses)
+				edgeStyleClasses[key] = styleClass
+			}
+		}
+		if err := b.writeEdge(edge, talaFlags, ignoreEndpointLabels, styleClass); err != nil {
 			return "", false, err
 		}
 	}
 	return layoutInputSignature(b.String()), true, nil
 }
 
-// Sequence, grid, and constant-near layouts can synthesize or temporarily
-// restructure graph topology. Geometry-only replay is intentionally disabled
-// for those graph types until their generated topology can be snapshotted too.
+// Sequence, grid, constant-near, and TALA sequence-step layouts can synthesize
+// or temporarily restructure graph topology. Geometry-only replay is
+// intentionally disabled for those graph types until their generated topology
+// can be snapshotted too.
 func supportsLayoutReuse(g *d2graph.Graph, engine string) bool {
-	// The built-in Dagre and ELK adapters consume the geometry inputs encoded
-	// below. Custom layout functions receive the whole graph and may choose to
-	// make render-only styling affect geometry, so they remain opt-out by
-	// default until the layout API exposes an explicit reuse capability.
-	if engine != "dagre" && engine != "elk" {
+	// The built-in Dagre, ELK, and TALA adapters consume the geometry inputs
+	// encoded below. Custom layout functions receive the whole graph and may
+	// choose to make render-only styling affect geometry, so they remain
+	// opt-out by default until the layout API exposes an explicit capability.
+	tala := false
+	switch strings.ToLower(engine) {
+	case "dagre", "elk":
+	case "tala":
+		tala = true
+	default:
 		return false
 	}
 	objects := make([]*d2graph.Object, 0, len(g.Objects)+1)
@@ -70,11 +172,37 @@ func supportsLayoutReuse(g *d2graph.Graph, engine string) bool {
 		if obj.IsSequenceDiagram() || obj.IsGridDiagram() || obj.IsConstantNear() {
 			return false
 		}
+		if tala && strings.EqualFold(obj.Shape.Value, d2target.ShapeStep) {
+			return false
+		}
 	}
 	return true
 }
 
-func (b *layoutSignatureBuilder) writeObject(obj *d2graph.Object) error {
+func isZeroOpacityScalar(s *d2graph.Scalar) bool {
+	if s == nil {
+		return false
+	}
+	v, err := strconv.ParseFloat(s.Value, 64)
+	return err == nil && (v == 0 || v+s.TweenOffset <= 0)
+}
+
+func isDefaultOpacityOne(s *d2graph.Scalar) bool {
+	if s == nil {
+		return true
+	}
+	if s.TweenOffset != 0 {
+		return false
+	}
+	v, err := strconv.ParseFloat(s.Value, 64)
+	return err == nil && v == 1
+}
+
+func isTransparentStrokeScalar(s *d2graph.Scalar) bool {
+	return s != nil && strings.EqualFold(s.Value, "transparent")
+}
+
+func (b *layoutSignatureBuilder) writeObject(obj *d2graph.Object, tala talaSignatureFlags, ignoreEndpointLabels bool) error {
 	b.writeString(obj.AbsID())
 	if obj.Parent == nil {
 		b.writeOptionalString(nil)
@@ -98,6 +226,38 @@ func (b *layoutSignatureBuilder) writeObject(obj *d2graph.Object) error {
 	b.writeBool(obj.Is3D())
 	b.writeBool(obj.IsMultiple())
 
+	if tala.enabled {
+		b.writeInt(obj.ZIndex)
+		b.writeBool(obj.Style.FontSize == nil || obj.HasLayoutFontSize())
+		b.writeInt(obj.Text().FontSize)
+		b.writeString(obj.Label.Value)
+		b.writeBool(obj.Link != nil)
+		b.writeBool(obj.Link != nil && obj.Link.Value != "")
+		b.writeBool(obj.Tooltip != nil)
+		b.writeBool(obj.Tooltip != nil && obj.Tooltip.Value != "")
+		b.writeOptionalScalar(obj.Attributes.TooltipPosition)
+		b.writeBool(len(obj.Classes) > 0)
+		b.writeBool(obj.IconStyle != (d2graph.Style{}))
+		b.writeOptionalScalar(obj.Style.StrokeWidth)
+		b.writeOptionalScalar(obj.Style.BorderRadius)
+		b.writeOptionalScalar(obj.Style.DoubleBorder)
+		b.writeOptionalScalar(obj.Style.Shadow)
+		b.writeBool(isZeroOpacityScalar(obj.Style.Opacity))
+		b.writeBool(isDefaultOpacityOne(obj.Style.Opacity))
+		if obj.Label.Value == "" && obj.Icon == nil {
+			b.writeOptionalScalar(obj.Style.Fill)
+			b.writeOptionalScalar(obj.Style.Stroke)
+			b.writeOptionalScalar(obj.Style.Opacity)
+			b.writeOptionalScalar(obj.Style.FillPattern)
+		}
+		if tala.noEdges || tala.anyPinned || tala.hasSelfLoop {
+			b.writeBool(obj.Style == (d2graph.Style{FontSize: obj.Style.FontSize}))
+		}
+		if !ignoreEndpointLabels && !tala.noEdges {
+			b.writeBool(obj.Style == (d2graph.Style{FontSize: obj.Style.FontSize, StrokeWidth: obj.Style.StrokeWidth}))
+		}
+	}
+
 	if err := b.writeJSON(obj.Class); err != nil {
 		return err
 	}
@@ -108,7 +268,7 @@ func (b *layoutSignatureBuilder) writeObject(obj *d2graph.Object) error {
 	return nil
 }
 
-func (b *layoutSignatureBuilder) writeEdge(edge *d2graph.Edge) error {
+func (b *layoutSignatureBuilder) writeEdge(edge *d2graph.Edge, tala talaSignatureFlags, ignoreEndpointLabels bool, styleClass int) error {
 	b.writeString(edge.AbsID())
 	b.writeString(edge.Src.AbsID())
 	b.writeString(edge.Dst.AbsID())
@@ -121,6 +281,7 @@ func (b *layoutSignatureBuilder) writeEdge(edge *d2graph.Edge) error {
 	b.writePoints(edge.Route)
 	b.writeOptionalString(edge.LabelPosition)
 	b.writeOptionalFloat(edge.LabelPercentage)
+	b.writeInt(edge.Text().FontSize)
 	b.writeAttributes(&edge.Attributes)
 	var icon d2target.Connection
 	edge.ExportIcon(&icon)
@@ -138,18 +299,45 @@ func (b *layoutSignatureBuilder) writeEdge(edge *d2graph.Edge) error {
 		b.writeFloat(dstWidth)
 		b.writeOptionalScalar(edge.Style.BorderRadius)
 		b.writeOptionalScalar(edge.Style.StrokeWidth)
-		if edge.Style.StrokeWidth != nil {
-			b.writeFloat(edge.Style.StrokeWidth.TweenOffset)
+	}
+
+	if tala.enabled {
+		b.writeInt(edge.ZIndex)
+		b.writeInt(styleClass)
+		b.writeBool(edge.Tooltip != nil)
+		b.writeBool(edge.Link != nil)
+		b.writeBool(len(edge.Classes) > 0)
+		b.writeBool(edge.Style.Fill != nil && edge.Style.Fill.Value != "")
+		b.writeOptionalScalar(edge.Style.StrokeWidth)
+		b.writeOptionalScalar(edge.Style.BorderRadius)
+		b.writeOptionalScalar(edge.Style.Shadow)
+		b.writeBool(isZeroOpacityScalar(edge.Style.Opacity))
+		b.writeBool(isDefaultOpacityOne(edge.Style.Opacity))
+		b.writeBool(isTransparentStrokeScalar(edge.Style.Stroke))
+		if tala.anyPinned || tala.hasSelfLoop {
+			b.writeBool(edge.Style == (d2graph.Style{}))
+		}
+		if !ignoreEndpointLabels {
+			b.writeBool(edge.Style == (d2graph.Style{FontSize: edge.Style.FontSize, StrokeWidth: edge.Style.StrokeWidth}))
 		}
 	}
 
-	b.writeBool(edge.SrcArrowhead != nil)
-	if edge.SrcArrowhead != nil {
-		b.writeAttributes(edge.SrcArrowhead)
-	}
-	b.writeBool(edge.DstArrowhead != nil)
-	if edge.DstArrowhead != nil {
-		b.writeAttributes(edge.DstArrowhead)
+	if ignoreEndpointLabels {
+		srcArrow, dstArrow := edge.Arrowheads()
+		b.writeString(string(srcArrow))
+		b.writeString(string(dstArrow))
+	} else {
+		for _, attrs := range [2]*d2graph.Attributes{edge.SrcArrowhead, edge.DstArrowhead} {
+			b.writeBool(attrs != nil)
+			if attrs != nil {
+				b.writeAttributes(attrs)
+				b.writeOptionalScalar(attrs.Style.Filled)
+				if tala.enabled {
+					b.writeString(attrs.Label.Value)
+					b.writeBool(attrs.Style == (d2graph.Style{FontSize: attrs.Style.FontSize, StrokeWidth: attrs.Style.StrokeWidth}))
+				}
+			}
+		}
 	}
 	return nil
 }
@@ -253,6 +441,8 @@ func (b *layoutSignatureBuilder) writeOptionalScalar(value *d2graph.Scalar) {
 	b.writeBool(value != nil)
 	if value != nil {
 		b.writeString(value.Value)
+		b.writeFloat(value.TweenOffset)
+		b.writeBool(value.TweenedPin)
 	}
 }
 
@@ -285,47 +475,71 @@ func (b *layoutSignatureBuilder) writePoints(points []*geo.Point) {
 	}
 }
 
+type endpointLabelBounds struct {
+	maxSrcW, maxSrcH int
+	maxDstW, maxDstH int
+}
+
 type layoutGeometry struct {
-	signature layoutInputSignature
-	root      objectGeometry
-	objects   map[string]objectGeometry
-	edges     map[string]edgeGeometry
+	signature            layoutInputSignature
+	ignoreEndpointLabels bool
+	root                 objectGeometry
+	objects              map[string]objectGeometry
+	edges                map[string]edgeGeometry
 }
 
 type objectGeometry struct {
-	box           *geo.Box
-	labelPosition *string
-	iconPosition  *string
+	box             *geo.Box
+	motionOffset    *geo.Point
+	labelPosition   *string
+	labelDimensions d2target.TextDimensions
+	iconPosition    *string
+	layoutFontSize  *string
 }
 
 type edgeGeometry struct {
 	route           []*geo.Point
 	labelPosition   *string
 	labelPercentage *float64
+	labelDimensions d2target.TextDimensions
+	reserved        endpointLabelBounds
 	isCurve         bool
 }
 
-func captureLayoutGeometry(g *d2graph.Graph, signature layoutInputSignature) *layoutGeometry {
+func captureLayoutGeometry(g *d2graph.Graph, signature layoutInputSignature, ignoreEndpointLabels bool, reserved []endpointLabelBounds) *layoutGeometry {
 	geometry := &layoutGeometry{
-		signature: signature,
-		root:      captureObjectGeometry(g.Root),
-		objects:   make(map[string]objectGeometry, len(g.Objects)),
-		edges:     make(map[string]edgeGeometry, len(g.Edges)),
+		signature:            signature,
+		ignoreEndpointLabels: ignoreEndpointLabels,
+		root:                 captureObjectGeometry(g.Root),
+		objects:              make(map[string]objectGeometry, len(g.Objects)),
+		edges:                make(map[string]edgeGeometry, len(g.Edges)),
 	}
 	for _, obj := range g.Objects {
 		geometry.objects[obj.AbsID()] = captureObjectGeometry(obj)
 	}
-	for _, edge := range g.Edges {
-		geometry.edges[edge.AbsID()] = captureEdgeGeometry(edge)
+	for i, edge := range g.Edges {
+		eg := captureEdgeGeometry(edge)
+		if i < len(reserved) {
+			eg.reserved = reserved[i]
+		}
+		geometry.edges[edge.AbsID()] = eg
 	}
 	return geometry
 }
 
 func captureObjectGeometry(obj *d2graph.Object) objectGeometry {
+	var layoutFontSize *string
+	if obj.HasLayoutFontSize() && obj.Style.FontSize != nil {
+		v := obj.Style.FontSize.Value
+		layoutFontSize = &v
+	}
 	return objectGeometry{
-		box:           copyBox(obj.Box),
-		labelPosition: copyString(obj.LabelPosition),
-		iconPosition:  copyString(obj.IconPosition),
+		box:             copyBox(obj.Box),
+		motionOffset:    copyPoint(obj.MotionOffset),
+		labelPosition:   copyString(obj.LabelPosition),
+		labelDimensions: obj.LabelDimensions,
+		iconPosition:    copyString(obj.IconPosition),
+		layoutFontSize:  layoutFontSize,
 	}
 }
 
@@ -334,15 +548,30 @@ func captureEdgeGeometry(edge *d2graph.Edge) edgeGeometry {
 		route:           copyPoints(edge.Route),
 		labelPosition:   copyString(edge.LabelPosition),
 		labelPercentage: copyFloat(edge.LabelPercentage),
+		labelDimensions: edge.LabelDimensions,
 		isCurve:         edge.IsCurve,
 	}
 }
 
+func endpointLabelDims(attrs *d2graph.Attributes) (string, int, int) {
+	if attrs == nil || attrs.Label.Value == "" {
+		return "", 0, 0
+	}
+	return attrs.Label.Value, attrs.LabelDimensions.Width, attrs.LabelDimensions.Height
+}
+
 // apply replays only geometry and layout-selected label/icon placement. Every
-// structural key must be present; otherwise the caller falls back to layout.
-func (geometry *layoutGeometry) apply(g *d2graph.Graph, signature layoutInputSignature) bool {
-	if geometry == nil || geometry.signature != signature ||
-		len(geometry.objects) != len(g.Objects) || len(geometry.edges) != len(g.Edges) {
+// structural key must be present, and union-reserved reuse also verifies that
+// every edge's actual endpoint labels fit within the reserved bounds.
+func (geometry *layoutGeometry) apply(g *d2graph.Graph, exactSignature, unionSignature layoutInputSignature) bool {
+	if geometry == nil || len(geometry.objects) != len(g.Objects) || len(geometry.edges) != len(g.Edges) {
+		return false
+	}
+	wantSignature := exactSignature
+	if geometry.ignoreEndpointLabels {
+		wantSignature = unionSignature
+	}
+	if geometry.signature != wantSignature {
 		return false
 	}
 	for _, obj := range g.Objects {
@@ -351,8 +580,16 @@ func (geometry *layoutGeometry) apply(g *d2graph.Graph, signature layoutInputSig
 		}
 	}
 	for _, edge := range g.Edges {
-		if _, ok := geometry.edges[edge.AbsID()]; !ok {
+		eg, ok := geometry.edges[edge.AbsID()]
+		if !ok {
 			return false
+		}
+		if geometry.ignoreEndpointLabels {
+			_, srcW, srcH := endpointLabelDims(edge.SrcArrowhead)
+			_, dstW, dstH := endpointLabelDims(edge.DstArrowhead)
+			if srcW > eg.reserved.maxSrcW || srcH > eg.reserved.maxSrcH || dstW > eg.reserved.maxDstW || dstH > eg.reserved.maxDstH {
+				return false
+			}
 		}
 	}
 
@@ -368,15 +605,206 @@ func (geometry *layoutGeometry) apply(g *d2graph.Graph, signature layoutInputSig
 
 func applyObjectGeometry(obj *d2graph.Object, geometry objectGeometry) {
 	obj.Box = copyBox(geometry.box)
+	obj.MotionOffset = copyPoint(geometry.motionOffset)
 	obj.LabelPosition = copyString(geometry.labelPosition)
+	obj.LabelDimensions = geometry.labelDimensions
 	obj.IconPosition = copyString(geometry.iconPosition)
+	if geometry.layoutFontSize != nil {
+		obj.Style.FontSize = &d2graph.Scalar{Value: *geometry.layoutFontSize}
+		obj.MarkLayoutFontSize()
+	}
 }
 
 func applyEdgeGeometry(edge *d2graph.Edge, geometry edgeGeometry) {
 	edge.Route = copyPoints(geometry.route)
 	edge.LabelPosition = copyString(geometry.labelPosition)
 	edge.LabelPercentage = copyFloat(geometry.labelPercentage)
+	edge.LabelDimensions = geometry.labelDimensions
 	edge.IsCurve = geometry.isCurve
+}
+
+type endpointLabelReservationEntry struct {
+	edge    *d2graph.Edge
+	origSrc *d2graph.Attributes
+	origDst *d2graph.Attributes
+}
+
+type endpointLabelReservation struct {
+	entries []endpointLabelReservationEntry
+}
+
+func (r *endpointLabelReservation) restore() {
+	if r == nil {
+		return
+	}
+	for _, entry := range r.entries {
+		entry.edge.SrcArrowhead = entry.origSrc
+		entry.edge.DstArrowhead = entry.origDst
+	}
+}
+
+// reserveUnionEndpointLabels inspects reachable steps, tween samples, and
+// scenarios that share g's endpoint-label-agnostic layout signature. When at
+// least one edge actually varies its endpoint labels across peers, it
+// temporarily reserves the union maximum endpoint label dimensions on g so a
+// single layout produces stable boxes and routes across the entire sequence
+// with zero layout jumps.
+func reserveUnionEndpointLabels(
+	ctx context.Context,
+	g *d2graph.Graph,
+	peerSteps []*d2graph.Graph,
+	engine string,
+	unionSig layoutInputSignature,
+	prepare func(*d2graph.Graph) error,
+) (*endpointLabelReservation, []endpointLabelBounds, bool, error) {
+	if len(g.Steps) == 0 && len(peerSteps) == 0 && len(g.Scenarios) == 0 && len(g.TweenFrames) == 0 {
+		return nil, nil, false, nil
+	}
+
+	var peers []*d2graph.Graph
+
+	var scanBoard func(board *d2graph.Graph) (bool, error)
+	var scanChildren func(board *d2graph.Graph) error
+	scanSteps := func(steps []*d2graph.Graph) error {
+		for _, step := range steps {
+			matched, err := scanBoard(step)
+			if err != nil {
+				return err
+			}
+			if !matched {
+				break
+			}
+		}
+		return nil
+	}
+	scanChildren = func(board *d2graph.Graph) error {
+		for _, frame := range board.TweenFrames {
+			if _, err := scanBoard(frame); err != nil {
+				return err
+			}
+		}
+		if err := scanSteps(board.Steps); err != nil {
+			return err
+		}
+		for _, scenario := range board.Scenarios {
+			if _, err := scanBoard(scenario); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	scanBoard = func(board *d2graph.Graph) (bool, error) {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		if board == nil || board == g || slices.Contains(peers, board) {
+			return true, nil
+		}
+		if len(board.Objects) != len(g.Objects) || len(board.Edges) != len(g.Edges) {
+			return false, nil
+		}
+		if err := prepare(board); err != nil {
+			return false, err
+		}
+		bUnion, ok, err := newLayoutInputSignature(board, engine, true)
+		if err != nil {
+			return false, err
+		}
+		if !ok || bUnion != unionSig {
+			return false, nil
+		}
+		peers = append(peers, board)
+		if err := scanChildren(board); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+
+	if err := scanChildren(g); err != nil {
+		return nil, nil, false, err
+	}
+	if err := scanSteps(peerSteps); err != nil {
+		return nil, nil, false, err
+	}
+
+	if len(peers) == 0 {
+		return nil, nil, false, nil
+	}
+
+	bounds := make([]endpointLabelBounds, len(g.Edges))
+	baseSrcLabels := make([]string, len(g.Edges))
+	baseDstLabels := make([]string, len(g.Edges))
+	changed := make([]bool, len(g.Edges))
+	edgeIndex := make(map[string]int, len(g.Edges))
+	for i, edge := range g.Edges {
+		edgeIndex[edge.AbsID()] = i
+		var sw, sh, dw, dh int
+		baseSrcLabels[i], sw, sh = endpointLabelDims(edge.SrcArrowhead)
+		baseDstLabels[i], dw, dh = endpointLabelDims(edge.DstArrowhead)
+		bounds[i] = endpointLabelBounds{maxSrcW: sw, maxSrcH: sh, maxDstW: dw, maxDstH: dh}
+	}
+
+	anyEdgeChanged := false
+	for _, peer := range peers {
+		for _, pe := range peer.Edges {
+			i, ok := edgeIndex[pe.AbsID()]
+			if !ok {
+				continue
+			}
+			pSrcLabel, pSrcW, pSrcH := endpointLabelDims(pe.SrcArrowhead)
+			pDstLabel, pDstW, pDstH := endpointLabelDims(pe.DstArrowhead)
+			b := &bounds[i]
+			if !changed[i] && (pSrcLabel != baseSrcLabels[i] || pSrcW != b.maxSrcW || pSrcH != b.maxSrcH ||
+				pDstLabel != baseDstLabels[i] || pDstW != b.maxDstW || pDstH != b.maxDstH) {
+				changed[i] = true
+				anyEdgeChanged = true
+			}
+			b.maxSrcW = max(b.maxSrcW, pSrcW)
+			b.maxSrcH = max(b.maxSrcH, pSrcH)
+			b.maxDstW = max(b.maxDstW, pDstW)
+			b.maxDstH = max(b.maxDstH, pDstH)
+		}
+	}
+	if !anyEdgeChanged {
+		return nil, nil, false, nil
+	}
+
+	res := &endpointLabelReservation{
+		entries: make([]endpointLabelReservationEntry, len(g.Edges)),
+	}
+	cloneWithDims := func(orig *d2graph.Attributes, w, h int) *d2graph.Attributes {
+		if w <= 0 || h <= 0 {
+			return orig
+		}
+		var clone d2graph.Attributes
+		if orig != nil {
+			clone = *orig
+		}
+		if clone.Label.Value == "" {
+			clone.Label.Value = "x"
+		}
+		clone.LabelDimensions = d2target.TextDimensions{Width: w, Height: h}
+		return &clone
+	}
+	for i, edge := range g.Edges {
+		res.entries[i] = endpointLabelReservationEntry{
+			edge:    edge,
+			origSrc: edge.SrcArrowhead,
+			origDst: edge.DstArrowhead,
+		}
+		if !changed[i] {
+			continue
+		}
+		// Reserve the widest and tallest pill on both ends of any edge whose
+		// endpoint labels change across steps so launching, traveling, and
+		// docking pills all have full layout clearance.
+		w := max(bounds[i].maxSrcW, bounds[i].maxDstW)
+		h := max(bounds[i].maxSrcH, bounds[i].maxDstH)
+		edge.SrcArrowhead = cloneWithDims(edge.SrcArrowhead, w, h)
+		edge.DstArrowhead = cloneWithDims(edge.DstArrowhead, w, h)
+		bounds[i] = endpointLabelBounds{maxSrcW: w, maxSrcH: h, maxDstW: w, maxDstH: h}
+	}
+	return res, bounds, true, nil
 }
 
 func copyBox(box *geo.Box) *geo.Box {

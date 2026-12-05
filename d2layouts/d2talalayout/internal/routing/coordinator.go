@@ -769,10 +769,12 @@ func routeEdgesWithResourceGuards(
 // would make the two captions overlap, and the shared routes clear all bodies.
 func obscuresOpposingTreeCaptions(ctx context.Context, ready, selected []*Route, parents map[*layoutgraph.Edge]*layoutgraph.Node, counts map[*layoutgraph.Node]int, nodes, nearby []*layoutgraph.Node, work *routeSearchWorkGuard) (bool, error) {
 	reversed := 0
+	minEdges := math.MaxInt
 	for e, parent := range parents {
-		if len(parent.Edges) < 3 || e.Label != nil || (e.From == parent && e.TargetArrowheadLabel != nil) || (e.To == parent && e.SourceArrowheadLabel != nil) {
+		if len(parent.Edges) < 2 || e.Label != nil || (e.From == parent && e.TargetArrowheadLabel != nil) || (e.To == parent && e.SourceArrowheadLabel != nil) {
 			return false, nil
 		}
+		minEdges = min(minEdges, len(parent.Edges))
 		if e.ReversedForLayout {
 			reversed++
 		}
@@ -797,8 +799,9 @@ func obscuresOpposingTreeCaptions(ctx context.Context, ready, selected []*Route,
 			}
 			points := r.createSegmentEndpoints()
 			// Straightening and segment balancing can still move doglegs and
-			// centered ports. Only compare two off-center, one-bend exits.
-			if pass == 0 && len(points) != 3 {
+			// centered ports on larger fans. Only compare off-center one-bend
+			// exits when additional unannotated branches share the parent.
+			if pass == 0 && minEdges >= 3 && len(points) != 3 {
 				return false, nil
 			}
 			target := e.To == parent
@@ -816,10 +819,14 @@ func obscuresOpposingTreeCaptions(ctx context.Context, ready, selected []*Route,
 			}
 			overlap := first.Box.Overlaps(caption.Box)
 			if pass == 0 {
-				center := parent.Center()
-				straddle := func(a, b, mid float64) bool { return min(a, b) < mid-1 && max(a, b) > mid+1 }
-				sameFace := port.X == firstPort.X && straddle(port.Y, firstPort.Y, center.Y) ||
-					port.Y == firstPort.Y && straddle(port.X, firstPort.X, center.X)
+				sameFace := port.X == firstPort.X && (port.X == parent.TopLeft.X || port.X == parent.TopLeft.X+parent.Width) ||
+					port.Y == firstPort.Y && (port.Y == parent.TopLeft.Y || port.Y == parent.TopLeft.Y+parent.Height)
+				if minEdges >= 3 {
+					center := parent.Center()
+					straddle := func(a, b, mid float64) bool { return min(a, b) < mid-1 && max(a, b) > mid+1 }
+					sameFace = port.X == firstPort.X && straddle(port.Y, firstPort.Y, center.Y) ||
+						port.Y == firstPort.Y && straddle(port.X, firstPort.X, center.X)
+				}
 				if !sameFace || !overlap {
 					return false, nil
 				}

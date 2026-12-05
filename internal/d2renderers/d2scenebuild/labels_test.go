@@ -83,8 +83,8 @@ func TestBuildConnectionLabelsAndDiagramWideMask(t *testing.T) {
 		run := node.Children[endpoint.child].Primitive.(d2scene.TextRun)
 		topLeft := connection.GetArrowheadLabelPosition(endpoint.isDst)
 		wantOrigin := d2scene.Point{X: topLeft.X + float64(endpoint.text.LabelWidth)/2, Y: topLeft.Y + float64(connection.FontSize)}
-		if run.Text != endpoint.text.Label || run.Origin != wantOrigin || run.Font.Style != "italic" {
-			t.Errorf("endpoint %d label = %+v, want text %q origin %+v italic", index, run, endpoint.text.Label, wantOrigin)
+		if run.Text != endpoint.text.Label || run.Origin != wantOrigin || run.Font.Style != "regular" {
+			t.Errorf("endpoint %d label = %+v, want text %q origin %+v regular", index, run, endpoint.text.Label, wantOrigin)
 		}
 	}
 }
@@ -256,5 +256,107 @@ func TestTransparentSequenceCaptionLeavesWireVisible(t *testing.T) {
 	hole := mask.Root.Children[1].Primitive.(d2scene.Rect).Box
 	if hole.Width != d2target.DEFAULT_ICON_SIZE+4 || hole.X != c.GetIconPosition().X-2 {
 		t.Fatalf("icon mask includes the transparent caption: %+v", hole)
+	}
+}
+
+func TestBuildEndpointLabelPillAndStyles(t *testing.T) {
+	t.Parallel()
+
+	diagram := validDiagram()
+	connection := &diagram.Connections[0]
+	radius := 6.0
+	opacity := 0.85
+	connection.SrcLabel = &d2target.Text{
+		Label:             "200 OK",
+		FontSize:          12,
+		FontFamily:        "mono",
+		Bold:              true,
+		Underline:         true,
+		Color:             "#065F46",
+		LabelWidth:        64,
+		LabelHeight:       20,
+		LabelFill:         "#ECFDF5",
+		LabelStroke:       "#10B981",
+		LabelStrokeWidth:  1.5,
+		LabelBorderRadius: &radius,
+		LabelOpacity:      &opacity,
+	}
+	document, err := Build(context.Background(), diagram, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := findSceneNode(t, document.Root, "a-b:src-label-group")
+	if group.Opacity != opacity {
+		t.Fatalf("endpoint pill group opacity = %v, want %v", group.Opacity, opacity)
+	}
+	assertChildIDs(t, group, []string{"a-b:src-label-fill", "a-b:src-label:0"})
+	pill := group.Children[0].Primitive.(d2scene.Rect)
+	if pill.Box.Width != 64 || pill.Box.Height != 20 || pill.RadiusX != 6 || pill.RadiusY != 6 || pill.Fill == nil || pill.Stroke == nil || pill.Stroke.Width != 1.5 {
+		t.Fatalf("endpoint pill rect = %+v", pill)
+	}
+	run := group.Children[1].Primitive.(d2scene.TextRun)
+	if run.Text != "200 OK" || run.Font.Family != "SourceCodePro" || run.Font.Weight != 700 || !run.Underline {
+		t.Fatalf("endpoint pill text run = %+v", run)
+	}
+	topLeft := connection.GetArrowheadLabelPosition(false)
+	wantOrigin := d2scene.Point{
+		X: topLeft.X + 32,
+		Y: topLeft.Y + float64(d2target.ENDPOINT_LABEL_PAD_Y) + 12,
+	}
+	if run.Origin != wantOrigin {
+		t.Fatalf("endpoint pill text origin = %+v, want %+v", run.Origin, wantOrigin)
+	}
+}
+
+func TestBuildEndpointLabelPillClampingHollowAndMultiline(t *testing.T) {
+	t.Parallel()
+
+	diagram := validDiagram()
+	connection := &diagram.Connections[0]
+	hugeRadius := 50.0
+	connection.SrcLabel = &d2target.Text{
+		Label:             "line 1\nline 2",
+		FontSize:          12,
+		Color:             "linear-gradient(45deg, #1E3A8A, #7C3AED)",
+		LabelWidth:        64,
+		LabelHeight:       36,
+		LabelFill:         "linear-gradient(45deg, #EFF6FF, #DBEAFE)",
+		LabelStroke:       "linear-gradient(135deg, #3B82F6, #1D4ED8)",
+		LabelStrokeWidth:  1,
+		LabelBorderRadius: &hugeRadius,
+	}
+	connection.DstLabel = &d2target.Text{
+		Label:            "hollow",
+		FontSize:         12,
+		Color:            "#065F46",
+		LabelWidth:       56,
+		LabelHeight:      20,
+		LabelFill:        "transparent",
+		LabelStroke:      "#10B981",
+		LabelStrokeWidth: 1.5,
+	}
+
+	origSrc := *connection.SrcLabel
+	document, err := Build(context.Background(), diagram, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *connection.SrcLabel != origSrc {
+		t.Fatalf("Build mutated caller SrcLabel:\ngot  %+v\nwant %+v", *connection.SrcLabel, origSrc)
+	}
+
+	// Clamped circular corner radius (min(50, 64/2, 36/2) == 18).
+	srcPill := findSceneNode(t, document.Root, "a-b:src-label-fill").Primitive.(d2scene.Rect)
+	if srcPill.RadiusX != 18 || srcPill.RadiusY != 18 {
+		t.Fatalf("src pill radius = (%v, %v), want circular (18, 18)", srcPill.RadiusX, srcPill.RadiusY)
+	}
+	// Multiline endpoint text emits two runs.
+	_ = findSceneNode(t, document.Root, "a-b:src-label:0")
+	_ = findSceneNode(t, document.Root, "a-b:src-label:1")
+
+	// Hollow pill has nil fill and non-nil stroke with capsule radius (20/2 == 10).
+	dstPill := findSceneNode(t, document.Root, "a-b:dst-label-fill").Primitive.(d2scene.Rect)
+	if dstPill.Fill != nil || dstPill.Stroke == nil || dstPill.RadiusX != 10 || dstPill.RadiusY != 10 {
+		t.Fatalf("hollow dst pill = %+v", dstPill)
 	}
 }

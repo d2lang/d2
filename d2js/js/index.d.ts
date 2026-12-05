@@ -399,6 +399,10 @@ export interface Text {
   labelWidth: number /* int */;
   labelHeight: number /* int */;
   labelFill?: string;
+  labelStroke?: string;
+  labelStrokeWidth?: number;
+  labelBorderRadius?: number;
+  labelOpacity?: number;
 }
 
 export interface Connection extends Text {
