@@ -1002,4 +1002,22 @@ steps.fade: {
 			t.Fatalf("opacity change on TALA falsely reused layout (calls=%d, want 2)", calls)
 		}
 	})
+
+	t.Run("later tween samples still look ahead past non-matching frame 0", func(t *testing.T) {
+		const source = `vars.d2-config: {animate-interval: 1s; animate-duration: 200ms}
+direction: right
+a: {style.opacity: 0}
+a -> b
+steps.appear: {
+  a.style.opacity: 1
+  (a -> b)[0].source-arrowhead: "hi"
+}
+steps.deliver: {
+  (a -> b)[0]: {source-arrowhead: null; target-arrowhead: "hello world"}
+}`
+		d, _ := compileTALA(t, source)
+		if got, want := diagramGeometryOf(d.Steps[1]), diagramGeometryOf(d.Steps[0]); !reflect.DeepEqual(got, want) {
+			t.Fatalf("deliver step jumped layout after opacity-0 -> 1 tween:\ngot  %#v\nwant %#v", got, want)
+		}
+	})
 }

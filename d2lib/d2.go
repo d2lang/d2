@@ -342,12 +342,16 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 			sampleRemainingSteps = append(sampleRemainingSteps, g)
 			sampleRemainingSteps = append(sampleRemainingSteps, sampleBase.remainingSteps...)
 		}
-		for _, sample := range g.TweenFrames {
+		for i, sample := range g.TweenFrames {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
 			sampleCallBase := *sampleBase
-			sampleCallBase.remainingSteps = sampleRemainingSteps
+			if len(sampleRemainingSteps) > 0 {
+				sampleCallBase.remainingSteps = sampleRemainingSteps[i+1:]
+			} else {
+				sampleCallBase.remainingSteps = nil
+			}
 			frame, sampleGeom, err := compileBoard(ctx, sample, compileOpts, config, sampleCallBase, reuseSamples, tweenPlanned, prepared)
 			if err != nil {
 				return err
