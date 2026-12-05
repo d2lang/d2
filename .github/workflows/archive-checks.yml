@@ -4,8 +4,12 @@ on:
   workflow_call:
     inputs:
       full:
-        description: Check reproducibility and test native archives, Linux packages, and Windows installers
+        description: Test native archives, Linux packages, and Windows installers
         required: true
+        type: boolean
+      reproducible:
+        description: Rebuild and compare the archives and, in full mode, the Linux packages
+        default: false
         type: boolean
     outputs:
       version:
@@ -75,7 +79,7 @@ jobs:
         run: ./ci/release/build.sh --rebuild --version="$VERSION"
 
       - name: Prove archive reproducibility
-        if: inputs.full
+        if: inputs.reproducible
         env:
           RELEASE: "1"
           RELEASE_BUILD_IN_CI: "1"
@@ -96,19 +100,26 @@ jobs:
           digest=$(sha256sum "ci/release/build/$VERSION/d2-$VERSION-windows-amd64.tar.gz" | cut -d ' ' -f 1)
           echo "windows_sha256=$digest" >>"$GITHUB_OUTPUT"
 
-      - name: Build reproducible Debian packages from the verified archives
+      - name: Build Debian packages from the verified archives
         if: inputs.full
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          REPRODUCIBLE: ${{ inputs.reproducible }}
         run: |
           set -euo pipefail
           python3 -B ci/release/debian/build_test.py
+          outputs=(release-debs)
+          if [[ "$REPRODUCIBLE" == "true" ]]; then
+            outputs+=(rebuilt-debs)
+          fi
           for arch in amd64 arm64; do
-            for out in release-debs rebuilt-debs; do
+            for out in "${outputs[@]}"; do
               python3 ci/release/debian/build.py "$VERSION" "$arch" "ci/release/build/$VERSION" "$RUNNER_TEMP/$out"
             done
           done
-          diff --brief --recursive "$RUNNER_TEMP/release-debs" "$RUNNER_TEMP/rebuilt-debs"
+          if [[ "$REPRODUCIBLE" == "true" ]]; then
+            diff --brief --recursive "$RUNNER_TEMP/release-debs" "$RUNNER_TEMP/rebuilt-debs"
+          fi
 
       - name: Upload Debian packages
         if: inputs.full
@@ -120,21 +131,28 @@ jobs:
           compression-level: 0
           retention-days: 30
 
-      - name: Build reproducible RPMs from the verified archives
+      - name: Build RPMs from the verified archives
         if: inputs.full
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          REPRODUCIBLE: ${{ inputs.reproducible }}
         run: |
           set -euo pipefail
           sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get install -y --no-install-recommends rpm rpm2cpio cpio
           python3 -B ci/release/rpm/build_test.py
+          outputs=(release-rpms)
+          if [[ "$REPRODUCIBLE" == "true" ]]; then
+            outputs+=(rebuilt-rpms)
+          fi
           for arch in amd64 arm64; do
-            for out in release-rpms rebuilt-rpms; do
+            for out in "${outputs[@]}"; do
               python3 ci/release/rpm/build.py "$VERSION" "$arch" "ci/release/build/$VERSION" "$RUNNER_TEMP/$out"
             done
           done
-          diff --brief --recursive "$RUNNER_TEMP/release-rpms" "$RUNNER_TEMP/rebuilt-rpms"
+          if [[ "$REPRODUCIBLE" == "true" ]]; then
+            diff --brief --recursive "$RUNNER_TEMP/release-rpms" "$RUNNER_TEMP/rebuilt-rpms"
+          fi
 
       - name: Upload RPMs
         if: inputs.full

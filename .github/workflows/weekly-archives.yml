@@ -1,0 +1,20 @@
+name: Weekly archive checks
+
+on:
+  schedule:
+    - cron: "41 9 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-archives-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  archives:
+    uses: ./.github/workflows/archive-checks.yml
+    with:
+      full: true
+      reproducible: true

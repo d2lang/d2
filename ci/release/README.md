@@ -197,10 +197,11 @@ within that window. Run recovery without another uploader modifying the same dra
 
 For layout and dependency changes, CI cross-builds the six archives once on Linux and checks
 their binary and compressed sizes. Packaging, installer, platform-specific source and Go
-toolchain changes also exercise reproducibility and the six native smoke tests. When the WiX
-gate below is enabled, these PRs build both Windows installers and test upgrading and
-uninstalling them. Release tags run the full archive workflow and CI on the tagged source.
-Only the tag workflow attests and attaches release assets.
+toolchain changes also build the Linux packages and run the six native smoke tests. When the
+WiX gate below is enabled, these PRs build both Windows installers and test upgrading and
+uninstalling them. The weekly archive workflow and manually dispatched CI rebuild and compare
+the archives and Linux packages. Release tags also verify reproducibility and run CI on the
+tagged source. Only the tag workflow attests and attaches release assets.
 
 After publishing a release, update `manifests/t/Terrastruct/D2/<version>/Terrastruct.D2.installer.yaml`
 in `microsoft/winget-pkgs`. Add both x64 installers, each with its own URL, SHA-256,

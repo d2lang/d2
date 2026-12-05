@@ -1,0 +1,29 @@
+name: Go build variants
+on:
+  schedule:
+    - cron: "43 9 * * *"
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [scheduler.none, xsort_small]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ./go.mod
+          cache: true
+      - name: Test TALA with the goroutine-free variants the WebAssembly module runs
+        if: matrix.variant == 'scheduler.none'
+        run: go test -tags scheduler.none ./d2layouts/d2talalayout/... -count=1 -timeout=15m
+      - name: Test the sort callers with the TinyGo-only shared sorter compiled in
+        if: matrix.variant == 'xsort_small'
+        run: go test -tags xsort_small ./internal/xsort ./lib/textmeasure ./d2ir ./d2lib ./d2renderers/d2fonts ./d2layouts/... ./internal/d2layouts/... -count=1 -timeout=30m
