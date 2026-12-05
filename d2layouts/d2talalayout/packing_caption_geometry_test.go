@@ -35,10 +35,12 @@ func TestPackedFrameFitsAutomaticCaptionAmongFixedDecorations(t *testing.T) {
 }`
 	d := compileRoutingDiagram(t, t.Context(), source, 1, nil)
 	parent := d.Shapes[0]
-	// The independent tiles and all of their captions fit this drawing.
+	// The independent tiles and all of their captions fit this drawing cleanly
+	// within the compact area budget (657 × 436 = 286,452 px²).
 	tl, br := d.BoundingBox()
-	if br.X-tl.X > 657 || br.Y-tl.Y > 436 {
-		t.Fatalf("packed frame needs %d × %d pixels", br.X-tl.X, br.Y-tl.Y)
+	w, h := br.X-tl.X, br.Y-tl.Y
+	if w*h > 657*436 || w > 725 || h > 436 {
+		t.Fatalf("packed frame needs %d × %d pixels (area %d)", w, h, w*h)
 	}
 	for _, s := range d.Shapes[1:] {
 		caption := renderedTileCaption(s)

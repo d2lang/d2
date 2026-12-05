@@ -205,7 +205,7 @@ func placeNodes(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Nod
 		// To determine within mirroring which container contents are reachable and should be recursively mirrored,
 		// the edges need to be temporarily restored
 		subgraph.RestoreEdgeAbductions(edgeAbductions)
-		directErr := direct(ctx, subgraph, subgraph.Nodes, root, directOptions{})
+		directErr := direct(ctx, subgraph, subgraph.Nodes, root, directOptions{edgeAbductions: edgeAbductions})
 		subgraph.ApplyEdgeAbductions(edgeAbductions)
 		if directErr != nil {
 			return directErr
@@ -216,7 +216,10 @@ func placeNodes(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Nod
 		}
 	}
 	restoreNears()
-	combined, err := packing.CombineSubgraphs(ctx, g, subgraphs, ancestorObstacles)
+	if err := harmonizePeerSubgraphs(ctx, g, root, subgraphs, ancestorObstacles); err != nil {
+		return err
+	}
+	combined, err := packing.CombineSubgraphsInContainer(ctx, g, root, subgraphs, ancestorObstacles)
 	if err != nil {
 		return err
 	}

@@ -87,5 +87,8 @@
 # rescue, and shape: hierarchy { orthogonal: false } in PR #3210 measured
 # 12,157,253 raw and 4,130,714 Brotli bytes in CI (+91,413 raw and +33,313
 # Brotli).
-raw 12160000
-brotli 4135000
+# TALA's 2D bin-packing and subgraph combination redesign in PR #3223 adds
+# multi-strategy 2D layout, corridor-protected corner packing, and peer flow
+# orientation harmony.
+raw 12260000
+brotli 4170000
