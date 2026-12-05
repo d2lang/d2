@@ -261,10 +261,22 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		workCtx, cancelWork = context.WithCancel(ctx)
 	}
 	defer cancelWork()
+	if denseResult, ok, err := tryDenseDirectedLayout(workCtx, graph, input, false); err != nil {
+		if workCtx.Err() != nil {
+			return err
+		}
+	} else if ok {
+		return applySeedResult(workCtx, graph, denseResult)
+	}
 	var twoWayFlows atomic.Bool
 	workCtx = hierarchy.WithTwoWayFlows(workCtx, &twoWayFlows)
 	best, err := runLocalSeeds(workCtx, input, seeds, concurrency)
 	if err != nil {
+		if workCtx.Err() == nil && isOVGOrRouteLimitError(err) {
+			if fallback, ok, fbErr := tryDenseDirectedLayout(workCtx, graph, input, true); fbErr == nil && ok {
+				return applySeedResult(workCtx, graph, fallback)
+			}
+		}
 		return err
 	}
 	if err = finishLayout(workCtx, graph, input, &best); err != nil {
@@ -273,6 +285,7 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if twoWayFlows.Load() {
 		best = considerTwoWayFlows(workCtx, graph, input, seeds, concurrency, best)
 	}
+	best = considerDenseQualityFallback(workCtx, graph, input, best)
 	return applySeedResult(workCtx, graph, best)
 }
 
