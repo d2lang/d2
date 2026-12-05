@@ -83,5 +83,9 @@
 # TALA's directed hierarchy alignment in PR #3220 lets containers with a clear
 # hierarchy follow their parent's flow. CI measured 12,065,840 raw and
 # 4,097,401 Brotli bytes with the change (+9,646 raw and +3,520 Brotli).
-raw 12068000
-brotli 4100000
+# TALA's dense directed Sugiyama fast path (flat + compound), tangled-ortho
+# rescue, and shape: hierarchy { orthogonal: false } in PR #3210 measured
+# 12,157,253 raw and 4,130,714 Brotli bytes in CI (+91,413 raw and +33,313
+# Brotli).
+raw 12160000
+brotli 4135000

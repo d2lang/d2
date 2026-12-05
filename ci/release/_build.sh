@@ -60,14 +60,16 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 
 # Allow the bundled TALA engine, native exporters, and animation/layout
 # passes on all six release targets while staying under the archive limit below.
-# Includes 50,000 bytes above the 46,000,000-byte baseline for TALA's directed
-# hierarchical container alignment trial (macos/amd64 measures 46,003,760 bytes).
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-46050000}
+# Includes 250,000 bytes above the 46,050,000-byte baseline for TALA's dense
+# directed fast path and shape: hierarchy { orthogonal: false } (macos/amd64
+# measures 46,255,824 bytes).
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-46300000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
-# default-mode layout fixes and 50,000 for endpoint label pills, direct
-# cross-node handoffs, and union-reserved layout reuse. macOS/amd64 is the
-# largest of the six downloads.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19100000}
+# default-mode layout fixes, 50,000 for endpoint label pills, direct
+# cross-node handoffs, and union-reserved layout reuse, and 100,000 for TALA's
+# dense directed fast path and shape: hierarchy { orthogonal: false }.
+# macOS/amd64 is the largest of the six downloads.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19200000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
