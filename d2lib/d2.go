@@ -62,10 +62,11 @@ type CompileOptions struct {
 	LayoutResolver func(engine string) (d2graph.LayoutGraph, error)
 
 	// LayoutReuse allows scenarios and steps whose layout inputs are unchanged
+	// (or differ only in endpoint labels, via union-reserved endpoint bounds)
 	// to reuse the geometry of their base board. Callers should enable this only
-	// when LayoutResolver and RouterResolver return a stable built-in Dagre or
-	// ELK configuration for the duration of Compile. It is disabled by default
-	// so custom resolvers retain their existing per-board behavior.
+	// when LayoutResolver and RouterResolver return a stable built-in Dagre,
+	// ELK, or TALA configuration for the duration of Compile. It is disabled by
+	// default so custom resolvers retain their existing per-board behavior.
 	LayoutReuse bool
 
 	// LayoutContinuations supplies optional refinements for related boards,
@@ -238,17 +239,19 @@ func cloneGraphDataValue(value interface{}) interface{} {
 
 func compile(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOptions, config *d2target.Config) (*d2target.Diagram, map[*d2target.Diagram]bool, error) {
 	tweenPlanned := make(map[*d2target.Diagram]bool)
-	d, _, err := compileBoard(ctx, g, compileOpts, config, boardLayoutBase{}, false, tweenPlanned)
+	prepared := make(map[*d2graph.Graph]bool)
+	d, _, err := compileBoard(ctx, g, compileOpts, config, boardLayoutBase{}, false, tweenPlanned, prepared)
 	return d, tweenPlanned, err
 }
 
 // Scenarios keep their parent's coordinate frame even as their paint moves
 // between alternatives. Steps can carry layout forward through their samples.
 type boardLayoutBase struct {
-	graph      *d2graph.Graph
-	tweenFrom  *d2graph.Graph // Playback predecessor of g.TweenFrames.
-	geometry   *layoutGeometry
-	cumulative bool
+	graph          *d2graph.Graph
+	tweenFrom      *d2graph.Graph // Playback predecessor of g.TweenFrames.
+	geometry       *layoutGeometry
+	remainingSteps []*d2graph.Graph // Subsequent sibling steps for union endpoint-label lookahead.
+	cumulative     bool
 }
 
 // looksLikeResizeTween checks cheaply before running layout on interstitial
@@ -295,7 +298,23 @@ func looksLikeResizeTween(start, end *d2graph.Graph) bool {
 	return resized
 }
 
-func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOptions, config *d2target.Config, base boardLayoutBase, captureForCaller bool, tweenPlanned map[*d2target.Diagram]bool) (*d2target.Diagram, *layoutGeometry, error) {
+func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOptions, config *d2target.Config, base boardLayoutBase, captureForCaller bool, tweenPlanned map[*d2target.Diagram]bool, prepared map[*d2graph.Graph]bool) (*d2target.Diagram, *layoutGeometry, error) {
+	prepareGraph := func(board *d2graph.Graph) error {
+		if prepared[board] {
+			return nil
+		}
+		if err := board.ApplyTheme(*config.ThemeID); err != nil {
+			return err
+		}
+		if len(board.Objects) > 0 {
+			if err := board.SetDimensions(compileOpts.MeasuredTexts, compileOpts.Ruler, compileOpts.FontFamily, compileOpts.MonoFontFamily); err != nil {
+				return err
+			}
+		}
+		prepared[board] = true
+		return nil
+	}
+
 	var adjust d2graph.LayoutContinuation
 	var tween d2graph.LayoutTween
 	if compileOpts.Layout != nil {
@@ -316,11 +335,19 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 	compileSamples := func(sampleBase *boardLayoutBase) error {
 		frames = make([]*d2target.Diagram, 0, len(g.TweenFrames))
 		transitionContinuous = true
+		var sampleRemainingSteps []*d2graph.Graph
+		if reuseSamples && (len(g.Steps) > 0 || len(g.Scenarios) > 0 || len(sampleBase.remainingSteps) > 0) {
+			sampleRemainingSteps = make([]*d2graph.Graph, 0, 1+len(sampleBase.remainingSteps))
+			sampleRemainingSteps = append(sampleRemainingSteps, g)
+			sampleRemainingSteps = append(sampleRemainingSteps, sampleBase.remainingSteps...)
+		}
 		for _, sample := range g.TweenFrames {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			frame, sampleGeom, err := compileBoard(ctx, sample, compileOpts, config, *sampleBase, reuseSamples, tweenPlanned)
+			sampleCallBase := *sampleBase
+			sampleCallBase.remainingSteps = sampleRemainingSteps
+			frame, sampleGeom, err := compileBoard(ctx, sample, compileOpts, config, sampleCallBase, reuseSamples, tweenPlanned, prepared)
 			if err != nil {
 				return err
 			}
@@ -341,58 +368,81 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 		}
 	}
 
-	err := g.ApplyTheme(*config.ThemeID)
-	if err != nil {
+	if err := prepareGraph(g); err != nil {
 		return nil, nil, err
 	}
 
 	var geometry *layoutGeometry
 	var continuity bool
 	if len(g.Objects) > 0 {
-		err := g.SetDimensions(compileOpts.MeasuredTexts, compileOpts.Ruler, compileOpts.FontFamily, compileOpts.MonoFontFamily)
-		if err != nil {
-			return nil, nil, err
-		}
-
-		needsGeometry := compileOpts.LayoutReuse && (base.geometry != nil || captureForCaller || len(g.Scenarios) > 0 || len(g.Steps) > 0)
-		var signature layoutInputSignature
+		needsGeometry := compileOpts.LayoutReuse && (base.geometry != nil || captureForCaller || len(g.Scenarios) > 0 || len(g.Steps) > 0 || len(base.remainingSteps) > 0)
+		var exactSig, unionSig layoutInputSignature
+		engine := ""
 		reusable := false
 		if needsGeometry {
-			engine := ""
 			if compileOpts.Layout != nil {
 				engine = *compileOpts.Layout
 			}
-			signature, reusable, err = newLayoutInputSignature(g, engine)
+			var err error
+			exactSig, reusable, err = newLayoutInputSignature(g, engine, false)
 			if err != nil {
 				return nil, nil, err
+			}
+			if reusable {
+				unionSig, reusable, err = newLayoutInputSignature(g, engine, true)
+				if err != nil {
+					return nil, nil, err
+				}
 			}
 		}
 		// A built-in layout may surface context cancellation at the start of
 		// every board. Do not let geometry replay bypass that error path.
-		reused := ctx.Err() == nil && reusable && compileOpts.LayoutReuse && base.geometry.apply(g, signature)
+		reused := ctx.Err() == nil && reusable && compileOpts.LayoutReuse && base.geometry.apply(g, exactSig, unionSig)
+		var reservation *endpointLabelReservation
+		var reservedEndpoints map[string]endpointLabelBounds
+		usedUnionReservation := false
 		if !reused {
+			if reusable && compileOpts.LayoutReuse && ctx.Err() == nil {
+				var err error
+				reservation, reservedEndpoints, usedUnionReservation, err = reserveUnionEndpointLabels(ctx, g, base.remainingSteps, engine, exactSig, unionSig, prepareGraph)
+				if err != nil {
+					return nil, nil, err
+				}
+			}
 			coreLayout, err := getLayout(compileOpts)
 			if err != nil {
+				reservation.restore()
 				return nil, nil, err
 			}
 			edgeRouter, err := getEdgeRouter(compileOpts)
 			if err != nil {
+				reservation.restore()
 				return nil, nil, err
 			}
 			graphInfo := d2layouts.NestedGraphInfo(g.Root)
 			err = d2layouts.LayoutNested(ctx, g, graphInfo, coreLayout, edgeRouter)
 			if err != nil {
+				reservation.restore()
 				return nil, nil, err
 			}
 		}
 		if base.graph != nil && adjust != nil {
+			var err error
 			continuity, err = adjust(ctx, base.graph, g)
 			if err != nil {
+				reservation.restore()
 				return nil, nil, err
 			}
 		}
-		if reusable && (captureForCaller || len(g.Scenarios) > 0 || len(g.Steps) > 0) {
-			geometry = captureLayoutGeometry(g, signature)
+		reservation.restore()
+		if reusable && (captureForCaller || len(g.Scenarios) > 0 || len(g.Steps) > 0 || len(base.remainingSteps) > 0) {
+			if reused {
+				geometry = base.geometry
+			} else if usedUnionReservation {
+				geometry = captureLayoutGeometry(g, unionSig, true, reservedEndpoints)
+			} else {
+				geometry = captureLayoutGeometry(g, exactSig, false, nil)
+			}
 		}
 	}
 
@@ -407,13 +457,8 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 				if err := ctx.Err(); err != nil {
 					return nil, nil, err
 				}
-				if err := sample.ApplyTheme(*config.ThemeID); err != nil {
+				if err := prepareGraph(sample); err != nil {
 					return nil, nil, err
-				}
-				if len(sample.Objects) > 0 {
-					if err := sample.SetDimensions(compileOpts.MeasuredTexts, compileOpts.Ruler, compileOpts.FontFamily, compileOpts.MonoFontFamily); err != nil {
-						return nil, nil, err
-					}
 				}
 			}
 		}
@@ -452,7 +497,7 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 	for _, l := range g.Layers {
 		// Layers are independent boards rather than overlays of their parent, so
 		// retain their existing always-layout behavior.
-		ld, _, err := compileBoard(ctx, l, compileOpts, config, boardLayoutBase{}, false, tweenPlanned)
+		ld, _, err := compileBoard(ctx, l, compileOpts, config, boardLayoutBase{}, false, tweenPlanned, prepared)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -461,7 +506,7 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 	scenarioFrom := g
 	for _, l := range g.Scenarios {
 		scenarioBase := boardLayoutBase{graph: g, tweenFrom: scenarioFrom, geometry: geometry}
-		ld, _, err := compileBoard(ctx, l, compileOpts, config, scenarioBase, false, tweenPlanned)
+		ld, _, err := compileBoard(ctx, l, compileOpts, config, scenarioBase, false, tweenPlanned, prepared)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -474,7 +519,8 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 	}
 	childBase := boardLayoutBase{graph: g, tweenFrom: g, geometry: geometry, cumulative: true}
 	for i, l := range g.Steps {
-		ld, stepGeometry, err := compileBoard(ctx, l, compileOpts, config, childBase, i+1 < len(g.Steps), tweenPlanned)
+		childBase.remainingSteps = g.Steps[i+1:]
+		ld, stepGeometry, err := compileBoard(ctx, l, compileOpts, config, childBase, i+1 < len(g.Steps), tweenPlanned, prepared)
 		if err != nil {
 			return nil, nil, err
 		}

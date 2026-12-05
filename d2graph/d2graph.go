@@ -1628,6 +1628,52 @@ func (e *Edge) Text() *d2target.MText {
 	}
 }
 
+// ArrowheadText returns the measurement text for a source or target endpoint
+// label. Endpoint labels default to upright regular text and honor explicit
+// typography overrides on the arrowhead.
+func (e *Edge) ArrowheadText(attrs *Attributes) *d2target.MText {
+	t := e.Text()
+	t.Language = ""
+	t.IsBold = false
+	t.IsItalic = false
+	if attrs == nil {
+		t.Text = ""
+		return t
+	}
+	t.Text = attrs.Label.Value
+	t.Dimensions = attrs.LabelDimensions
+	if attrs.Style.FontSize != nil {
+		t.FontSize, _ = strconv.Atoi(attrs.Style.FontSize.Value)
+	}
+	if attrs.Style.Bold != nil {
+		t.IsBold, _ = strconv.ParseBool(attrs.Style.Bold.Value)
+	}
+	if attrs.Style.Italic != nil {
+		t.IsItalic, _ = strconv.ParseBool(attrs.Style.Italic.Value)
+	}
+	return t
+}
+
+// HasEndpointLabelPill reports whether a non-empty arrowhead label will render
+// with a pill background or border and therefore needs pill padding reserved.
+func (a *Attributes) HasEndpointLabelPill() bool {
+	if a == nil || a.Label.Value == "" {
+		return false
+	}
+	isTransparent := func(v string) bool {
+		return v == "" || strings.EqualFold(v, color.None) || strings.EqualFold(v, "transparent")
+	}
+	if a.Style.Fill != nil && isTransparent(a.Style.Fill.Value) {
+		if a.Style.Stroke == nil || isTransparent(a.Style.Stroke.Value) {
+			return false
+		}
+		if a.Style.StrokeWidth != nil && ParseStrokeWidth(a.Style.StrokeWidth) <= 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // measurementText includes a message ordinal only when the label is plain text.
 func (e *Edge) measurementText() *d2target.MText {
 	t := e.Text()
@@ -2115,17 +2161,46 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			usedFont = &f
 		}
 
-		if edge.SrcArrowhead != nil && edge.SrcArrowhead.Label.Value != "" {
-			t := edge.Text()
-			t.Text = edge.SrcArrowhead.Label.Value
-			dims := GetTextDimensions(mtexts, ruler, t, usedFont)
-			edge.SrcArrowhead.LabelDimensions = *dims
+		measureArrowhead := func(attrs *Attributes) error {
+			if attrs == nil || attrs.Label.Value == "" {
+				return nil
+			}
+			if g.Theme != nil && g.Theme.SpecialRules.CapsLock && !attrs.Style.NoneTextTransform() {
+				attrs.Label.Value = strings.ToUpper(attrs.Label.Value)
+			}
+			attrs.ApplyTextTransform()
+			arrowFont := fontFamily
+			if attrs.Style.Font != nil {
+				if strings.EqualFold(attrs.Style.Font.Value, "mono") {
+					if monoFontFamily != nil {
+						arrowFont = monoFontFamily
+					} else {
+						f := d2fonts.SourceCodePro
+						arrowFont = &f
+					}
+				} else if f, ok := d2fonts.LookupFamily(attrs.Style.Font.Value); ok {
+					arrowFont = &f
+				}
+			}
+			t := edge.ArrowheadText(attrs)
+			dims := GetTextDimensions(mtexts, ruler, t, arrowFont)
+			if dims == nil {
+				return fmt.Errorf("dimensions for arrowhead label %#v not found", t)
+			}
+			if attrs.HasEndpointLabelPill() {
+				dims = d2target.NewTextDimensions(
+					dims.Width+2*d2target.ENDPOINT_LABEL_PAD_X,
+					dims.Height+2*d2target.ENDPOINT_LABEL_PAD_Y,
+				)
+			}
+			attrs.LabelDimensions = *dims
+			return nil
 		}
-		if edge.DstArrowhead != nil && edge.DstArrowhead.Label.Value != "" {
-			t := edge.Text()
-			t.Text = edge.DstArrowhead.Label.Value
-			dims := GetTextDimensions(mtexts, ruler, t, usedFont)
-			edge.DstArrowhead.LabelDimensions = *dims
+		if err := measureArrowhead(edge.SrcArrowhead); err != nil {
+			return err
+		}
+		if err := measureArrowhead(edge.DstArrowhead); err != nil {
+			return err
 		}
 
 		if edge.Label.Value == "" && edge.SequenceNumber == 0 {
@@ -2239,15 +2314,24 @@ func (g *Graph) Texts() []*d2target.MText {
 			}
 			texts = appendTextDedup(texts, text)
 		}
-		if edge.SrcArrowhead != nil && edge.SrcArrowhead.Label.Value != "" {
-			t := edge.Text()
-			t.Text = edge.SrcArrowhead.Label.Value
-			texts = appendTextDedup(texts, t)
-		}
-		if edge.DstArrowhead != nil && edge.DstArrowhead.Label.Value != "" {
-			t := edge.Text()
-			t.Text = edge.DstArrowhead.Label.Value
-			texts = appendTextDedup(texts, t)
+		for _, attrs := range []*Attributes{edge.SrcArrowhead, edge.DstArrowhead} {
+			if attrs != nil && attrs.Label.Value != "" {
+				t := edge.ArrowheadText(attrs)
+				if capsLock && !attrs.Style.NoneTextTransform() {
+					t.Text = strings.ToUpper(t.Text)
+				}
+				if attrs.Style.TextTransform != nil && !attrs.Style.NoneTextTransform() {
+					switch attrs.Style.TextTransform.Value {
+					case "uppercase":
+						t.Text = strings.ToUpper(t.Text)
+					case "lowercase":
+						t.Text = strings.ToLower(t.Text)
+					case "capitalize":
+						t.Text = cases.Title(language.Und).String(t.Text)
+					}
+				}
+				texts = appendTextDedup(texts, t)
+			}
 		}
 	}
 

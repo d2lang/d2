@@ -127,8 +127,22 @@ func (d *Diagram) SequenceLifelineLabelGaps(sketch bool, paintVisible func(strin
 			}
 		}
 		for end, t := range []*Text{c.SrcLabel, c.DstLabel} {
-			if t != nil && t.Label != "" && (t.Color == "" || paintVisible(t.Color)) {
-				add(c.GetArrowheadLabelPosition(end == 1), t, c.Opacity, c.MotionClip)
+			if t == nil || t.Label == "" {
+				continue
+			}
+			labelOpacity := c.Opacity
+			if t.LabelOpacity != nil {
+				labelOpacity *= *t.LabelOpacity
+			}
+			if labelOpacity <= 0 {
+				continue
+			}
+			textVisible := t.Color == "" || paintVisible(t.Color)
+			pillVisible := t.HasEndpointLabelPill() &&
+				((t.LabelFill != "" && paintVisible(t.LabelFill)) ||
+					(t.HasEndpointLabelStroke() && paintVisible(t.LabelStroke)))
+			if textVisible || pillVisible {
+				add(c.GetArrowheadLabelPosition(end == 1), t, labelOpacity, c.MotionClip)
 			}
 		}
 	}

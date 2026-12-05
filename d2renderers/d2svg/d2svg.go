@@ -1099,10 +1099,10 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 	}
 
 	if connection.SrcLabel != nil && connection.SrcLabel.Label != "" {
-		fmt.Fprint(writer, renderArrowheadLabel(connection, connection.SrcLabel.Label, false, inlineTheme))
+		renderArrowheadLabel(writer, connection, false, inlineTheme, markdown.defined)
 	}
 	if connection.DstLabel != nil && connection.DstLabel.Label != "" {
-		fmt.Fprint(writer, renderArrowheadLabel(connection, connection.DstLabel.Label, true, inlineTheme))
+		renderArrowheadLabel(writer, connection, true, inlineTheme, markdown.defined)
 	}
 	if connection.Tooltip != "" {
 		writer.buf.WriteString(`<title>`)
@@ -1234,41 +1234,75 @@ func writeCode(writer *objectWriter, text d2target.Text, tl *geo.Point, frame *d
 	return nil
 }
 
-func renderArrowheadLabel(connection d2target.Connection, text string, isDst bool, inlineTheme *d2themes.Theme) string {
-	var width, height float64
+func renderArrowheadLabel(writer *objectWriter, connection d2target.Connection, isDst bool, inlineTheme *d2themes.Theme, defined map[string]struct{}) {
+	labelText := connection.SrcLabel
 	if isDst {
-		width = float64(connection.DstLabel.LabelWidth)
-		height = float64(connection.DstLabel.LabelHeight)
-	} else {
-		width = float64(connection.SrcLabel.LabelWidth)
-		height = float64(connection.SrcLabel.LabelHeight)
+		labelText = connection.DstLabel
+	}
+	width := float64(labelText.LabelWidth)
+	height := float64(labelText.LabelHeight)
+	fontSize := labelText.FontSize
+	if fontSize <= 0 {
+		fontSize = connection.FontSize
 	}
 
 	labelTL := connection.GetArrowheadLabelPosition(isDst)
+	opacityOpen := labelText.LabelOpacity != nil && *labelText.LabelOpacity != 1
+	if opacityOpen {
+		writer.buf.WriteString(svg.OpenElement("g", svg.Attr("style", "opacity:"+svg.FormatFloat(*labelText.LabelOpacity))))
+	}
+
+	if labelText.HasEndpointLabelPill() {
+		pillEl := svgtheme.NewThemableElement("rect", inlineTheme)
+		pillEl.X = labelTL.X
+		pillEl.Y = labelTL.Y
+		pillEl.Width = width
+		pillEl.Height = height
+		pillEl.Rx = labelText.EndpointLabelPillRadius(fontSize)
+		pillEl.ClassName = "shape"
+		if labelText.LabelFill != "" && !strings.EqualFold(labelText.LabelFill, color.None) && !strings.EqualFold(labelText.LabelFill, "transparent") {
+			pillEl.Fill = labelText.LabelFill
+		} else {
+			pillEl.Fill = color.None
+		}
+		if labelText.HasEndpointLabelStroke() {
+			pillEl.Stroke = labelText.LabelStroke
+			pillEl.Style = fmt.Sprintf("stroke-width:%s", svg.FormatFloat(labelText.LabelStrokeWidth))
+		}
+		writer.element(pillEl)
+	}
+
+	padX, padY := labelText.EndpointLabelPadding()
+	textWidth := labelText.LabelWidth - 2*padX
+	textHeight := height - float64(2*padY)
 
 	// svg text is positioned with the center of its baseline
 	baselineCenter := geo.Point{
 		X: labelTL.X + width/2.,
-		Y: labelTL.Y + float64(connection.FontSize),
+		Y: labelTL.Y + float64(padY) + float64(fontSize),
 	}
 
 	textEl := svgtheme.NewThemableElement("text", inlineTheme)
 	textEl.X = baselineCenter.X
 	textEl.Y = baselineCenter.Y
 	textEl.Fill = d2target.FG_COLOR
-	if isDst {
-		if connection.DstLabel.Color != "" {
-			textEl.Fill = connection.DstLabel.Color
-		}
-	} else {
-		if connection.SrcLabel.Color != "" {
-			textEl.Fill = connection.SrcLabel.Color
-		}
+	if labelText.Color != "" {
+		textEl.Fill = labelText.Color
 	}
-	textEl.ClassName = "text-italic"
-	textEl.Style = fmt.Sprintf("text-anchor:middle;font-size:%vpx", connection.FontSize)
-	textEl.SetInnerSVG(svg.TrustedFragment(svgassets.RenderText(text, textEl.X, height)))
-	return textEl.Render()
+	if strings.Contains(labelText.Label, "\n") {
+		textEl.Fill = paintInBox(writer, defined, textEl.Fill, labelTL.X+float64(padX), labelTL.Y+float64(padY), textWidth, labelText.LabelHeight-2*padY)
+	}
+	styleText := *labelText
+	if styleText.FontFamily == "" {
+		styleText.FontFamily = "default"
+	}
+	textEl.ClassName = textClass(styleText)
+	textEl.Style = fmt.Sprintf("text-anchor:middle;font-size:%vpx", fontSize)
+	writer.label(textEl, labelText.Label, textHeight)
+
+	if opacityOpen {
+		writer.buf.WriteString(`</g>`)
+	}
 }
 
 func drawOval(writer *objectWriter, tl *geo.Point, width, height float64, fill, fillPattern, fillPatternColor, stroke, style string, double bool, border borderplan.ShapeBorder, theme *d2themes.Theme) {
@@ -2471,6 +2505,14 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 		connection.ResolveGradientAngles()
 		definePaint(connection.Color)
 		definePaint(connection.Fill)
+		for _, end := range []*d2target.Text{connection.SrcLabel, connection.DstLabel} {
+			if end == nil {
+				continue
+			}
+			definePaint(end.Color)
+			definePaint(end.LabelFill)
+			definePaint(end.LabelStroke)
+		}
 	}
 	if diagram.Legend != nil {
 		for _, shape := range diagram.Legend.Shapes {

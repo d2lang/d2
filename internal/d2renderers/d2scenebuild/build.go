@@ -527,8 +527,12 @@ func (b *builder) preflightConnection(connection d2target.Connection) error {
 		if arrowLabel == nil || arrowLabel.Label == "" {
 			continue
 		}
-		if connection.FontSize <= 0 {
-			return invalidField(object, "fontSize", connection.FontSize, "must be positive for an arrowhead label")
+		fontSize := arrowLabel.FontSize
+		if fontSize <= 0 {
+			fontSize = connection.FontSize
+		}
+		if fontSize <= 0 {
+			return invalidField(object, "fontSize", fontSize, "must be positive for an arrowhead label")
 		}
 		if arrowLabel.LabelWidth <= 0 || arrowLabel.LabelHeight <= 0 {
 			return invalidField(object, endpoint.name+"Dimensions", fmt.Sprintf("%dx%d", arrowLabel.LabelWidth, arrowLabel.LabelHeight), "must be positive for an arrowhead label")
@@ -1353,6 +1357,15 @@ func validateTextNumbers(object, prefix string, text d2target.Text) error {
 	}
 	if text.LabelHeight < 0 {
 		return invalidField(object, prefix+"labelHeight", text.LabelHeight, "must be non-negative")
+	}
+	if !d2target.ValidStrokeWidth(text.LabelStrokeWidth) {
+		return invalidField(object, prefix+"labelStrokeWidth", text.LabelStrokeWidth, "must be finite and non-negative")
+	}
+	if r := text.LabelBorderRadius; r != nil && (!finite(*r) || *r < 0) {
+		return invalidField(object, prefix+"labelBorderRadius", *r, "must be finite and non-negative")
+	}
+	if o := text.LabelOpacity; o != nil && (!finite(*o) || *o < 0 || *o > 1) {
+		return invalidField(object, prefix+"labelOpacity", *o, "must be finite and within [0,1]")
 	}
 	return nil
 }

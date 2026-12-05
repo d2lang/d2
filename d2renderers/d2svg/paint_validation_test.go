@@ -56,8 +56,20 @@ func TestRenderRejectsExternalPaintServersFromRawJSON(t *testing.T) {
 		{name: "source arrowhead label", wantField: `connection "edge" source label color`, configure: func(d *d2target.Diagram, _ *d2svg.RenderOpts) {
 			d.Connections[0].SrcLabel = &d2target.Text{Label: "source", Color: externalPaintServer}
 		}},
+		{name: "source arrowhead label fill", wantField: `connection "edge" source label fill`, configure: func(d *d2target.Diagram, _ *d2svg.RenderOpts) {
+			d.Connections[0].SrcLabel = &d2target.Text{Label: "source", LabelFill: externalPaintServer}
+		}},
+		{name: "source arrowhead label stroke", wantField: `connection "edge" source label stroke`, configure: func(d *d2target.Diagram, _ *d2svg.RenderOpts) {
+			d.Connections[0].SrcLabel = &d2target.Text{Label: "source", LabelStroke: externalPaintServer}
+		}},
 		{name: "destination arrowhead label", wantField: `connection "edge" destination label color`, configure: func(d *d2target.Diagram, _ *d2svg.RenderOpts) {
 			d.Connections[0].DstLabel = &d2target.Text{Label: "destination", Color: externalPaintServer}
+		}},
+		{name: "destination arrowhead label fill", wantField: `connection "edge" destination label fill`, configure: func(d *d2target.Diagram, _ *d2svg.RenderOpts) {
+			d.Connections[0].DstLabel = &d2target.Text{Label: "destination", LabelFill: externalPaintServer}
+		}},
+		{name: "destination arrowhead label stroke", wantField: `connection "edge" destination label stroke`, configure: func(d *d2target.Diagram, _ *d2svg.RenderOpts) {
+			d.Connections[0].DstLabel = &d2target.Text{Label: "destination", LabelStroke: externalPaintServer}
 		}},
 		{name: "legend shape", wantField: `legend shape "legend-shape" fill`, configure: func(d *d2target.Diagram, _ *d2svg.RenderOpts) {
 			d.Legend = &d2target.Legend{Shapes: []d2target.Shape{{ID: "legend-shape", Fill: externalPaintServer}}}

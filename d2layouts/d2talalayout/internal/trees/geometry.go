@@ -126,7 +126,7 @@ func spacingToChildren(t *layoutgraph.Tree, childRankHeight float64, guard *limi
 	// mirrors the order. A sparse or uneven row can require a staggered leaf.
 	pitch := 0.0
 	if annotated > 1 && annotated == len(t.Children) && uniform &&
-		widest-narrowest <= label.PADDING && narrowest > maxBodyWidth+siblingSpacing {
+		widest-narrowest <= label.PADDING && widest+label.PADDING > maxBodyWidth+siblingSpacing {
 		pitch = widest + 2*label.PADDING
 	}
 	// Horizontal flow also evaluates provisional vertical placements. Its
