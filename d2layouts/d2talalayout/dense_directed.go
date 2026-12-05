@@ -2,12 +2,14 @@ package d2talalayout
 
 import (
 	"context"
+	"math"
 	"strings"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/loops"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
@@ -24,11 +26,23 @@ const (
 	denseProactiveMinCyclomatic = 40
 	denseProactiveMinRatioPct   = 145 // E/N >= 1.45
 	denseProactiveMinBranching  = 15  // nodes with degree >= 3 (excludes 1->k->1 planar diamond fans)
+
+	// Post-layout quality-gate thresholds (Layer 3): rescue below-threshold flat
+	// directed diagrams whose regular orthogonal layout becomes an unusable tangled
+	// mess (massive crossings and/or severe wire-channel area bloat), while keeping
+	// normal everyday diagrams (<= 3 crossings across the entire corpus) untouched.
+	denseQualityMinEdges      = 20
+	denseQualityMinCyclomatic = 12
+	denseQualityMinRatioPct   = 125 // E/N >= 1.25
+	denseQualityMinBranching  = 8   // nodes with degree >= 3 (excludes planar 1->k->1 diamond fans)
+	denseQualityMinCrossings  = 24
 )
 
 type denseComponentStats struct {
-	proactiveDense bool
-	preferSpline   bool
+	proactiveDense  bool
+	preferSpline    bool
+	qualityEligible bool
+	nonLoopEdges    int
 }
 
 func analyzeDenseComponents(g *layoutgraph.Graph) denseComponentStats {
@@ -84,6 +98,7 @@ func analyzeDenseComponents(g *layoutgraph.Graph) denseComponentStats {
 			}
 		}
 		compEdges := compDegSum / 2
+		stats.nonLoopEdges += compEdges
 		cyc := compEdges - compNodes + 1
 		isMesh := compBranching >= denseProactiveMinBranching && compBranching*3 >= compNodes
 		if isMesh && cyc >= denseProactiveMinCyclomatic && compEdges*100 >= compNodes*denseProactiveMinRatioPct {
@@ -92,37 +107,41 @@ func analyzeDenseComponents(g *layoutgraph.Graph) denseComponentStats {
 				stats.proactiveDense = true
 			}
 		}
+		isQualityMesh := compBranching >= denseQualityMinBranching && compBranching*3 >= compNodes
+		if isQualityMesh && compEdges >= denseQualityMinEdges && cyc >= denseQualityMinCyclomatic && compEdges*100 >= compNodes*denseQualityMinRatioPct {
+			stats.qualityEligible = true
+		}
 	}
 	return stats
 }
 
-func eligibleForDenseDirected(source *d2graph.Graph, g *layoutgraph.Graph, isFallback bool) (hierarchy.DenseRouteStyle, bool) {
+func baseEligibleForDenseDirected(source *d2graph.Graph, g *layoutgraph.Graph, isFallback bool) bool {
 	if source == nil || g == nil || source.Root == nil {
-		return hierarchy.DenseRouteSpline, false
+		return false
 	}
 	if !source.IsWholeLayout() || source.Root.IsGridDiagram() || source.Root.IsSequenceDiagram() || g.IsRootHierarchy {
-		return hierarchy.DenseRouteSpline, false
+		return false
 	}
 	if g.Direction(nil) == geo.NONE {
-		return hierarchy.DenseRouteSpline, false
+		return false
 	}
 	nodeCount := len(g.Nodes)
 	if nodeCount < 2 || len(g.Edges) == 0 || len(g.Containers[nil]) != nodeCount {
-		return hierarchy.DenseRouteSpline, false
+		return false
 	}
 	for _, n := range g.Nodes {
 		if n == nil || n.IsContainer() || n.FixedTopLeft != nil || n.Sequence != nil ||
 			n.IsTable() || n.Icon != nil || len(n.Nears) > 0 || n.IsInvisible {
-			return hierarchy.DenseRouteSpline, false
+			return false
 		}
 		if !isFallback {
 			if n.Label != nil && n.Label.Position.IsOutside() {
-				return hierarchy.DenseRouteSpline, false
+				return false
 			}
 			if n.Shape != nil {
 				switch n.Shape.GetType() {
 				case shape.PERSON_TYPE, shape.C4_PERSON_TYPE, shape.IMAGE_TYPE:
-					return hierarchy.DenseRouteSpline, false
+					return false
 				}
 			}
 		}
@@ -131,15 +150,21 @@ func eligibleForDenseDirected(source *d2graph.Graph, g *layoutgraph.Graph, isFal
 		if e == nil || e.IsInvisible ||
 			e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil ||
 			e.MovingIcon.Footprint != 0 {
-			return hierarchy.DenseRouteSpline, false
+			return false
 		}
 	}
 	for _, obj := range source.Objects {
 		if obj.NearKey != nil || obj.IsGridDiagram() || obj.IsSequenceDiagram() {
-			return hierarchy.DenseRouteSpline, false
+			return false
 		}
 	}
+	return true
+}
 
+func eligibleForDenseDirected(source *d2graph.Graph, g *layoutgraph.Graph, isFallback bool) (hierarchy.DenseRouteStyle, bool) {
+	if !baseEligibleForDenseDirected(source, g, isFallback) {
+		return hierarchy.DenseRouteSpline, false
+	}
 	stats := analyzeDenseComponents(g)
 	if !isFallback {
 		if !stats.proactiveDense {
@@ -166,11 +191,12 @@ func isOVGOrRouteLimitError(err error) bool {
 	return strings.Contains(msg, "OVG resource limit") || strings.Contains(msg, "route search work limit")
 }
 
-func tryDenseDirectedLayout(ctx context.Context, source *d2graph.Graph, input seedInput, isFallback bool) (seedResult, bool, error) {
-	routeStyle, eligible := eligibleForDenseDirected(source, input.graph, isFallback)
-	if !eligible {
-		return seedResult{}, false, nil
-	}
+func runDenseDirectedWithStyle(
+	ctx context.Context,
+	source *d2graph.Graph,
+	input seedInput,
+	routeStyle hierarchy.DenseRouteStyle,
+) (seedResult, hierarchy.DenseLayoutStats, bool, error) {
 	declOrder := make(map[layoutgraph.EntityID]int, len(source.Objects))
 	for i, obj := range source.Objects {
 		if id, ok := input.bindings.objectIDs[obj]; ok {
@@ -179,7 +205,7 @@ func tryDenseDirectedLayout(ctx context.Context, source *d2graph.Graph, input se
 	}
 	g, err := layoutgraph.Clone(ctx, input.graph)
 	if err != nil {
-		return seedResult{}, false, err
+		return seedResult{}, hierarchy.DenseLayoutStats{}, false, err
 	}
 	for _, n := range g.Nodes {
 		if n.Label != nil && n.Label.Position == label.Unset {
@@ -190,11 +216,11 @@ func tryDenseDirectedLayout(ctx context.Context, source *d2graph.Graph, input se
 			}
 		}
 	}
-	ok, err := hierarchy.LayoutDenseDirected(ctx, g, declOrder, hierarchy.DenseLayeredOptions{
+	stats, ok, err := hierarchy.LayoutDenseDirectedWithStats(ctx, g, declOrder, hierarchy.DenseLayeredOptions{
 		RouteStyle: routeStyle,
 	})
 	if err != nil || !ok {
-		return seedResult{}, false, err
+		return seedResult{}, stats, false, err
 	}
 	// Route any self-loops cleanly at final placed coordinates.
 	for _, n := range g.Nodes {
@@ -205,5 +231,84 @@ func tryDenseDirectedLayout(ctx context.Context, source *d2graph.Graph, input se
 			}
 		}
 	}
-	return seedResult{graph: g, bindings: input.bindings}, true, nil
+	return seedResult{graph: g, bindings: input.bindings}, stats, true, nil
+}
+
+func tryDenseDirectedLayout(ctx context.Context, source *d2graph.Graph, input seedInput, isFallback bool) (seedResult, bool, error) {
+	routeStyle, eligible := eligibleForDenseDirected(source, input.graph, isFallback)
+	if !eligible {
+		return seedResult{}, false, nil
+	}
+	res, _, ok, err := runDenseDirectedWithStyle(ctx, source, input, routeStyle)
+	return res, ok, err
+}
+
+// considerDenseQualityFallback implements Layer 3: if a below-threshold flat
+// directed diagram finishes regular orthogonal TALA in a heavily tangled or
+// severely routing-bloated state, run the ~1-3ms dense spline layout as a
+// challenger and adopt it only when it produces a materially cleaner result.
+func considerDenseQualityFallback(
+	ctx context.Context,
+	source *d2graph.Graph,
+	input seedInput,
+	orthoResult seedResult,
+) seedResult {
+	if orthoResult.graph == nil || !baseEligibleForDenseDirected(source, input.graph, false) {
+		return orthoResult
+	}
+	compStats := analyzeDenseComponents(input.graph)
+	if !compStats.qualityEligible {
+		return orthoResult
+	}
+	metrics, err := quality.Inspect(ctx, orthoResult.graph)
+	if err != nil {
+		return orthoResult
+	}
+	orthoCross := max(metrics.InteriorCrossings, int64(math.Round(metrics.Crossings)))
+	if orthoCross < denseQualityMinCrossings {
+		return orthoResult
+	}
+	if orthoCross*5 < int64(compStats.nonLoopEdges)*2 && orthoCross < 40 {
+		return orthoResult
+	}
+
+	denseRes, denseStats, ok, err := runDenseDirectedWithStyle(ctx, source, input, hierarchy.DenseRouteSpline)
+	if err != nil || !ok || denseRes.graph == nil {
+		return orthoResult
+	}
+
+	orthoArea, orthoLeafArea := layoutGraphAreas(orthoResult.graph)
+	denseArea, _ := layoutGraphAreas(denseRes.graph)
+	if orthoArea <= 0 || denseArea <= 0 {
+		return orthoResult
+	}
+	denseCross := denseStats.Crossings
+	crossTol := max(int64(4), orthoCross/8)
+
+	// 1. Severe orthogonal wire-channel bloat (e.g. 2.2x-8x area expansion) with comparable/fewer crossings.
+	if orthoArea >= denseArea*2.2 && denseCross <= orthoCross+crossTol {
+		return denseRes
+	}
+	// 2. Severe crossing tangle rescued by >=25% fewer crossings without bloating area.
+	if orthoCross >= 35 && denseCross*4 <= orthoCross*3 && denseArea <= orthoArea*1.15 {
+		return denseRes
+	}
+	// 3. Extreme wire-sea layout (<5% of canvas occupied by nodes) with heavy crossings.
+	if orthoCross >= 45 && orthoLeafArea/orthoArea < 0.05 && denseArea <= orthoArea*0.70 {
+		return denseRes
+	}
+	return orthoResult
+}
+
+func layoutGraphAreas(g *layoutgraph.Graph) (bboxArea, leafArea float64) {
+	tl, br := g.BoundingBox()
+	if tl != nil && br != nil && br.X > tl.X && br.Y > tl.Y {
+		bboxArea = (br.X - tl.X) * (br.Y - tl.Y)
+	}
+	for _, n := range g.Nodes {
+		if n != nil && !n.IsContainer() && !n.IsInvisible && n.Width > 0 && n.Height > 0 {
+			leafArea += n.Width * n.Height
+		}
+	}
+	return bboxArea, leafArea
 }
