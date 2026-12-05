@@ -23,8 +23,6 @@ function init(reconnectDelay) {
 
   const devMode = document.body.dataset.d2DevMode === "true";
   const ws = new WebSocket(`ws://${window.location.host}/watch`);
-  let previousScale;
-  let ratio;
   ws.onopen = () => {
     reconnectDelay = 1000;
     console.info("watch websocket opened");
@@ -47,18 +45,14 @@ function init(reconnectDelay) {
       syncBodyBackground(svgEl);
       const width = Number(svgEl.getAttribute("width"));
       const height = Number(svgEl.getAttribute("height"));
-      const scale = msg.scale ?? null;
-      if (scale !== previousScale) {
-        previousScale = scale;
-        // Automatic sizing fits inside the body's 8px margin on each side.
-        ratio =
-          scale ??
-          Math.min(
-            1,
-            Math.max(1, window.innerWidth - 16) / width,
-            Math.max(1, window.innerHeight - 16) / height
-          );
-      }
+      // Fit the new diagram inside the body's 8px margin on each side.
+      const ratio =
+        msg.scale ??
+        Math.min(
+          1,
+          Math.max(1, window.innerWidth - 16) / width,
+          Math.max(1, window.innerHeight - 16) / height
+        );
       svgEl.setAttribute("width", Math.ceil(width * ratio));
       svgEl.setAttribute("height", Math.ceil(height * ratio));
 
