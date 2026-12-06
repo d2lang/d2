@@ -158,6 +158,25 @@ func (p *directedScopePlacer) visit(ctx context.Context, parent *layoutgraph.Nod
 	changedOrigTL := make(map[*layoutgraph.Node]geo.Point)
 	childRepacked := make(map[*layoutgraph.Node][]*layoutgraph.Node)
 	needSnap := len(children) > 1 || (parent != nil && !canRefit)
+	var origRects map[*layoutgraph.Node]effectiveRect
+	var immovableSiblings map[*layoutgraph.Node]bool
+	if len(children) > 1 && canRefit {
+		origRects = make(map[*layoutgraph.Node]effectiveRect, len(children))
+		immovableSiblings = make(map[*layoutgraph.Node]bool, len(children))
+		for _, child := range children {
+			if err := p.guard.Step(); err != nil {
+				return false, nil, err
+			}
+			if r, ok := nodeEffectiveRect(child); ok {
+				origRects[child] = r
+			}
+			imm, err := p.isImmovableSibling(child)
+			if err != nil {
+				return false, nil, err
+			}
+			immovableSiblings[child] = imm
+		}
+	}
 	for _, child := range children {
 		if !child.IsContainer() || child.TopLeft == nil {
 			continue
@@ -259,6 +278,37 @@ func (p *directedScopePlacer) visit(ctx context.Context, parent *layoutgraph.Nod
 		return nil
 	}
 
+	resolveGrown := func(forceAll bool) error {
+		if forceAll || len(grown) == 0 {
+			return rollbackGrown(forceAll)
+		}
+		if len(children) > 1 && canRefit {
+			// Anchor every grown child back at its original TopLeft before
+			// attempting minimum-displacement sibling separation.
+			for _, gs := range grown {
+				if gs.child.TopLeft == nil {
+					continue
+				}
+				dx, dy := gs.origTL.X-gs.child.TopLeft.X, gs.origTL.Y-gs.child.TopLeft.Y
+				if dx != 0 || dy != 0 {
+					translateSubtree(p.g, gs.child, dx, dy)
+				}
+			}
+			grownSet := make(map[*layoutgraph.Node]bool, len(grown))
+			for _, gs := range grown {
+				grownSet[gs.child] = true
+			}
+			pushed, err := p.pushSiblingsForGrown(children, grownSet, origRects, immovableSiblings)
+			if err != nil {
+				return err
+			}
+			if pushed {
+				return nil
+			}
+		}
+		return rollbackGrown(false)
+	}
+
 	collectRepacked := func(extra []*layoutgraph.Node) []*layoutgraph.Node {
 		var out []*layoutgraph.Node
 		for _, child := range children {
@@ -271,9 +321,10 @@ func (p *directedScopePlacer) visit(ctx context.Context, parent *layoutgraph.Nod
 	}
 
 	// If this scope has no explicit direction, never bleed an ancestor direction
-	// into it. Only refit its container frame if a directed descendant changed.
+	// into it. Push movable siblings to make room for grown directed children
+	// and refit the container frame when permitted.
 	if parentDir == geo.NONE {
-		if err := rollbackGrown(parent != nil && !canRefit); err != nil {
+		if err := resolveGrown(parent != nil && !canRefit); err != nil {
 			return false, nil, err
 		}
 		descendantChanged := len(changedChildren) > 0
@@ -288,7 +339,7 @@ func (p *directedScopePlacer) visit(ctx context.Context, parent *layoutgraph.Nod
 		return false, nil, err
 	}
 	if !placed {
-		if err := rollbackGrown(parent != nil && !canRefit); err != nil {
+		if err := resolveGrown(parent != nil && !canRefit); err != nil {
 			return false, nil, err
 		}
 		descendantChanged := len(changedChildren) > 0
@@ -298,6 +349,252 @@ func (p *directedScopePlacer) visit(ctx context.Context, parent *layoutgraph.Nod
 		return descendantChanged, collectRepacked(nil), nil
 	}
 	return true, collectRepacked(scopeRepacked), nil
+}
+
+type effectiveRect struct {
+	x0, y0, x1, y1 float64
+}
+
+func nodeEffectiveRect(n *layoutgraph.Node) (effectiveRect, bool) {
+	if n == nil || n.TopLeft == nil {
+		return effectiveRect{}, false
+	}
+	return effectiveRect{
+		x0: n.TopLeft.X - n.LoopOffsets[geo.Left],
+		y0: n.TopLeft.Y - n.LoopOffsets[geo.Top],
+		x1: n.TopLeft.X + n.Width + n.LoopOffsets[geo.Right],
+		y1: n.TopLeft.Y + n.Height + n.LoopOffsets[geo.Bottom],
+	}, true
+}
+
+func (p *directedScopePlacer) isImmovableSibling(n *layoutgraph.Node) (bool, error) {
+	if n == nil {
+		return true, nil
+	}
+	if n.FixedTopLeft != nil || p.authoredNears[n.ID] ||
+		n.Sequence != nil || p.g.IsSequenceVessel(n) || n.IsClusterVessel() ||
+		n.Cluster != nil || p.g.NodeToTree[n] != nil || isTreeSentinelNode(p.g, n) {
+		return true, nil
+	}
+	for _, desc := range p.g.AllDescendantNodes(n, false) {
+		if err := p.guard.Step(); err != nil {
+			return false, err
+		}
+		if desc.FixedTopLeft != nil || p.authoredNears[desc.ID] {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// pushSiblingsForGrown resolves overlaps caused by grown directed children
+// inside a refittable undirected scope by pushing movable siblings outward
+// along their side-preserving minimum-displacement axis. It either reaches a
+// completely overlap-free state for all touched siblings or atomically restores
+// all sibling positions and returns false.
+func (p *directedScopePlacer) pushSiblingsForGrown(
+	children []*layoutgraph.Node,
+	grownSet map[*layoutgraph.Node]bool,
+	origRects map[*layoutgraph.Node]effectiveRect,
+	immovable map[*layoutgraph.Node]bool,
+) (bool, error) {
+	allSnaps := make([][]nodePosSnap, 0, len(children))
+	snapByChild := make(map[*layoutgraph.Node][]nodePosSnap, len(children))
+	grownList := make([]*layoutgraph.Node, 0, len(grownSet))
+	for _, c := range children {
+		if err := p.guard.Step(); err != nil {
+			return false, err
+		}
+		snap := snapshotSubtree(p.g, c)
+		if err := p.guard.Add(int64(len(snap))); err != nil {
+			return false, err
+		}
+		allSnaps = append(allSnaps, snap)
+		snapByChild[c] = snap
+		if grownSet[c] {
+			grownList = append(grownList, c)
+		}
+	}
+	restoreAll := func() {
+		for _, snap := range allSnaps {
+			restoreSubtree(snap)
+		}
+	}
+
+	touched := make(map[*layoutgraph.Node]bool, len(children))
+	distToGrown := make(map[*layoutgraph.Node]float64, len(children))
+	for _, c := range children {
+		if grownSet[c] {
+			touched[c] = true
+			distToGrown[c] = 0
+			continue
+		}
+		cr, okC := origRects[c]
+		if !okC {
+			distToGrown[c] = math.Inf(1)
+			continue
+		}
+		bestD := math.Inf(1)
+		for _, gNode := range grownList {
+			if err := p.guard.Step(); err != nil {
+				restoreAll()
+				return false, err
+			}
+			gr, okG := origRects[gNode]
+			if !okG {
+				continue
+			}
+			dx := math.Max(0, math.Max(gr.x0-cr.x1, cr.x0-gr.x1))
+			dy := math.Max(0, math.Max(gr.y0-cr.y1, cr.y0-gr.y1))
+			d := dx*dx + dy*dy
+			if d < bestD {
+				bestD = d
+			}
+		}
+		distToGrown[c] = bestD
+	}
+
+	// Sort a working copy into strict static outward priority order:
+	// immovable < grown < movable ordered by original distance from grownSet,
+	// breaking ties by node ID. Iterating pairs in this order makes the push
+	// cascade monotonic and completely independent of g.Containers[parent]
+	// slice order.
+	ordered := append([]*layoutgraph.Node(nil), children...)
+	xsort.Func(ordered, func(a, b *layoutgraph.Node) int {
+		if immovable[a] != immovable[b] {
+			if immovable[a] {
+				return -1
+			}
+			return 1
+		}
+		if grownSet[a] != grownSet[b] {
+			if grownSet[a] {
+				return -1
+			}
+			return 1
+		}
+		if d := cmp.Compare(distToGrown[a], distToGrown[b]); d != 0 {
+			return d
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+
+	maxPasses := max(8, len(ordered)*4)
+	for range maxPasses {
+		if err := p.guard.Step(); err != nil {
+			restoreAll()
+			return false, err
+		}
+		anyPushed := false
+		for i := 0; i < len(ordered); i++ {
+			anchor := ordered[i]
+			for j := i + 1; j < len(ordered); j++ {
+				if err := p.guard.Step(); err != nil {
+					restoreAll()
+					return false, err
+				}
+				mover := ordered[j]
+				if !touched[anchor] && !touched[mover] {
+					continue
+				}
+				if !nodesOverlapWithGap(anchor, mover, layoutgraph.NodeGap) {
+					continue
+				}
+				if immovable[anchor] && immovable[mover] {
+					restoreAll()
+					return false, nil
+				}
+				ar, okA := nodeEffectiveRect(anchor)
+				br, okB := nodeEffectiveRect(mover)
+				if !okA || !okB {
+					continue
+				}
+				origA, hasOrigA := origRects[anchor]
+				origB, hasOrigB := origRects[mover]
+				if !hasOrigA {
+					origA = ar
+				}
+				if !hasOrigB {
+					origB = br
+				}
+				dx, dy := minSiblingPushVector(ar, br, origA, origB, layoutgraph.NodeGap)
+				if dx == 0 && dy == 0 {
+					restoreAll()
+					return false, nil
+				}
+				moverSnap := snapByChild[mover]
+				if err := p.guard.Add(int64(len(moverSnap))); err != nil {
+					restoreAll()
+					return false, err
+				}
+				for _, s := range moverSnap {
+					if s.node.TopLeft != nil {
+						s.node.Translate(dx, dy)
+					}
+				}
+				touched[mover] = true
+				anyPushed = true
+			}
+		}
+		if !anyPushed {
+			return true, nil
+		}
+	}
+	restoreAll()
+	return false, nil
+}
+
+// minSiblingPushVector returns the smallest axis-aligned translation (dx, dy)
+// moving br clear of ar with margin gap, preferring directions that preserve
+// the siblings' original relative side so topological ordering stays intact.
+func minSiblingPushVector(ar, br, origA, origB effectiveRect, gap float64) (float64, float64) {
+	type pushOption struct {
+		dx, dy    float64
+		cost      float64
+		preserved bool
+	}
+	rightDX := math.Ceil((ar.x1 + gap) - br.x0)
+	if rightDX < 1 {
+		rightDX = 1
+	}
+	downDY := math.Ceil((ar.y1 + gap) - br.y0)
+	if downDY < 1 {
+		downDY = 1
+	}
+	leftDX := math.Floor((ar.x0 - gap) - br.x1)
+	if leftDX > -1 {
+		leftDX = -1
+	}
+	upDY := math.Floor((ar.y0 - gap) - br.y1)
+	if upDY > -1 {
+		upDY = -1
+	}
+	options := [4]pushOption{
+		{dx: rightDX, dy: 0, cost: math.Abs(rightDX), preserved: origB.x0 >= origA.x1-1},
+		{dx: 0, dy: downDY, cost: math.Abs(downDY), preserved: origB.y0 >= origA.y1-1},
+		{dx: leftDX, dy: 0, cost: math.Abs(leftDX), preserved: origB.x1 <= origA.x0+1},
+		{dx: 0, dy: upDY, cost: math.Abs(upDY), preserved: origB.y1 <= origA.y0+1},
+	}
+	anyPreserved := false
+	for _, opt := range options {
+		if opt.preserved {
+			anyPreserved = true
+			break
+		}
+	}
+	bestIdx := -1
+	for i, opt := range options {
+		if anyPreserved && !opt.preserved {
+			continue
+		}
+		if bestIdx < 0 || opt.cost < options[bestIdx].cost {
+			bestIdx = i
+		}
+	}
+	if bestIdx < 0 {
+		return 0, 0
+	}
+	return options[bestIdx].dx, options[bestIdx].dy
 }
 
 func nodesOverlapWithGap(a, b *layoutgraph.Node, gap float64) bool {
