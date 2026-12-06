@@ -1,6 +1,8 @@
 package d2talalayout_test
 
 import (
+	"fmt"
+	"math"
 	"testing"
 
 	"github.com/d2lang/d2/d2target"
@@ -229,5 +231,155 @@ container: {
 	}
 	if len(labelBoxes) != 6 {
 		t.Fatalf("expected 6 border-labeled containers, got %d", len(labelBoxes))
+	}
+}
+
+func TestGridLabelPositionsOrderAlignmentAndNoOverlap(t *testing.T) {
+	const source = `
+vars: {
+  grid: {
+    grid-rows: 2
+    grid-columns: 5
+    a; b; c; d; e; f; g; h; i; j
+    grid-gap: 0
+  }
+}
+direction: down
+**.blank*: {
+  label: ""
+  style: {stroke: transparent; fill: transparent}
+}
+blank*: {
+  label: ""
+  style: {stroke: transparent; fill: transparent}
+}
+blank_ot -> blank_t -> blank_c -> blank_b -> blank_ob
+blank_ot: {
+  blank1
+  OutsideTopLeft: {label.near: outside-top-left; ...${grid}}
+  OutsideTopCenter: {label.near: outside-top-center; ...${grid}}
+  OutsideTopRight: {label.near: outside-top-right; ...${grid}}
+  blank2
+}
+blank_t: {
+  OutsideLeftTop: {label.near: outside-left-top; ...${grid}}
+  TopLeft: {label.near: top-left; ...${grid}}
+  TopCenter: {label.near: top-center; ...${grid}}
+  TopRight: {label.near: top-right; ...${grid}}
+  OutsideRightTop: {label.near: outside-right-top; ...${grid}}
+}
+blank_c: {
+  OutsideLeftCenter: {label.near: outside-left-center; ...${grid}}
+  CenterLeft: {label.near: center-left; ...${grid}}
+  CenterCenter: {label.near: center-center; ...${grid}}
+  CenterRight: {label.near: center-right; ...${grid}}
+  OutsideRightCenter: {label.near: outside-right-center; ...${grid}}
+}
+blank_b: {
+  OutsideLeftBottom: {label.near: outside-left-bottom; ...${grid}}
+  BottomLeft: {label.near: bottom-left; ...${grid}}
+  BottomCenter: {label.near: bottom-center; ...${grid}}
+  BottomRight: {label.near: bottom-right; ...${grid}}
+  OutsideRightBottom: {label.near: outside-right-bottom; ...${grid}}
+}
+blank_ob: {
+  blank3
+  OutsideBottomLeft: {label.near: outside-bottom-left; ...${grid}}
+  OutsideBottomCenter: {label.near: outside-bottom-center; ...${grid}}
+  OutsideBottomRight: {label.near: outside-bottom-right; ...${grid}}
+  blank4
+}
+`
+	rows := []struct {
+		container string
+		children  []string
+	}{
+		{"blank_ot", []string{"blank_ot.blank1", "blank_ot.OutsideTopLeft", "blank_ot.OutsideTopCenter", "blank_ot.OutsideTopRight", "blank_ot.blank2"}},
+		{"blank_t", []string{"blank_t.OutsideLeftTop", "blank_t.TopLeft", "blank_t.TopCenter", "blank_t.TopRight", "blank_t.OutsideRightTop"}},
+		{"blank_c", []string{"blank_c.OutsideLeftCenter", "blank_c.CenterLeft", "blank_c.CenterCenter", "blank_c.CenterRight", "blank_c.OutsideRightCenter"}},
+		{"blank_b", []string{"blank_b.OutsideLeftBottom", "blank_b.BottomLeft", "blank_b.BottomCenter", "blank_b.BottomRight", "blank_b.OutsideRightBottom"}},
+		{"blank_ob", []string{"blank_ob.blank3", "blank_ob.OutsideBottomLeft", "blank_ob.OutsideBottomCenter", "blank_ob.OutsideBottomRight", "blank_ob.blank4"}},
+	}
+
+	for _, seed := range []int64{1, 2, 123} {
+		t.Run(fmt.Sprintf("seed_%d", seed), func(t *testing.T) {
+			d := compileRoutingDiagram(t, t.Context(), source, seed, nil)
+			byID := shapesByID(d)
+
+			// 1. Every row preserves strict left-to-right declaration order on a single row.
+			var rowCenters []float64
+			for _, row := range rows {
+				c, ok := byID[row.container]
+				if !ok {
+					t.Fatalf("missing container %s", row.container)
+				}
+				rowCenters = append(rowCenters, float64(c.Pos.X)+float64(c.Width)/2)
+
+				firstY := byID[row.children[1]].Pos.Y
+				for i, id := range row.children {
+					s, ok := byID[id]
+					if !ok {
+						t.Fatalf("missing shape %s", id)
+					}
+					if i > 0 {
+						prev := byID[row.children[i-1]]
+						if !(prev.Pos.X < s.Pos.X) {
+							t.Fatalf("declaration order broken in %s between %s (%v) and %s (%v)", row.container, row.children[i-1], prev.Pos, id, s.Pos)
+						}
+					}
+					if math.Abs(float64(s.Pos.Y-firstY)) > 5 {
+						t.Fatalf("shape %s misaligned or wrapped (Y=%d vs row Y=%d)", id, s.Pos.Y, firstY)
+					}
+				}
+			}
+
+			// Specifically assert blank_ot's unlabeled spacers align their body tops
+			// with OutsideTopLeft (verifying alignRowBodyTops held end-to-end).
+			if got, want := byID["blank_ot.blank1"].Pos.Y, byID["blank_ot.OutsideTopLeft"].Pos.Y; got != want {
+				t.Fatalf("blank_ot.blank1 Y=%d != blank_ot.OutsideTopLeft Y=%d", got, want)
+			}
+
+			// 2. All 5 rows share one centered vertical spine.
+			midCenter := rowCenters[2]
+			for i, cx := range rowCenters {
+				if math.Abs(cx-midCenter) > 25 {
+					t.Fatalf("row %s center X=%.1f misaligned from middle row center X=%.1f", rows[i].container, cx, midCenter)
+				}
+			}
+
+			// 3. No outside label overlaps any sibling grid body or other outside label.
+			type rectBox struct {
+				id  string
+				box geo.Box
+			}
+			var outsideLabels, gridBodies []rectBox
+			for _, row := range rows {
+				for _, id := range row.children {
+					s := byID[id]
+					body := geo.Box{TopLeft: geo.NewPoint(float64(s.Pos.X), float64(s.Pos.Y)), Width: float64(s.Width), Height: float64(s.Height)}
+					gridBodies = append(gridBodies, rectBox{id, body})
+					if s.LabelPosition != "" && label.FromString(s.LabelPosition).IsOutside() {
+						w, h := float64(s.LabelWidth), float64(s.LabelHeight)
+						p := label.FromString(s.LabelPosition).GetPointOnBox(&body, label.PADDING, w, h)
+						outsideLabels = append(outsideLabels, rectBox{id, geo.Box{TopLeft: p, Width: w, Height: h}})
+					}
+				}
+			}
+			for i, lbl := range outsideLabels {
+				for _, body := range gridBodies {
+					if lbl.id == body.id {
+						continue
+					}
+					if lbl.box.Overlaps(body.box) {
+						t.Fatalf("outside label of %s (%v) overlaps %s (%v)", lbl.id, lbl.box, body.id, body.box)
+					}
+				}
+				for j := i + 1; j < len(outsideLabels); j++ {
+					if lbl.box.Overlaps(outsideLabels[j].box) {
+						t.Fatalf("outside label of %s (%v) overlaps outside label of %s (%v)", lbl.id, lbl.box, outsideLabels[j].id, outsideLabels[j].box)
+					}
+				}
+			}
+		})
 	}
 }
