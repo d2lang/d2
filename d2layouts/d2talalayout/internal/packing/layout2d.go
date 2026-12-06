@@ -18,11 +18,59 @@ const (
 
 // packItem describes one rigid movable component for 2D layout generation.
 type packItem struct {
-	index  int
-	width  float64
-	height float64
-	gapX   float64
-	gapY   float64
+	index       int
+	width       float64
+	height      float64
+	gapX        float64
+	gapY        float64
+	topOverhang float64
+}
+
+// alignRowBodyTops shifts items with smaller topOverhang downward within their
+// row band so sibling bodies align cleanly beneath any neighbor's outside/border
+// top label without expanding rowH or encroaching on the next row's gapY.
+func alignRowBodyTops(pos []geo.Point, rowItems []packItem, rowH float64, guard *limits.WorkGuard) error {
+	if guard != nil {
+		if err := guard.Add(int64(len(rowItems))); err != nil {
+			return err
+		}
+	}
+	if !(rowH > 0) || math.IsInf(rowH, 0) {
+		return nil
+	}
+	maxTopOver := 0.0
+	for _, it := range rowItems {
+		if it.topOverhang > maxTopOver && !math.IsInf(it.topOverhang, 0) {
+			maxTopOver = it.topOverhang
+		}
+	}
+	if !(maxTopOver > 0) {
+		return nil
+	}
+	for _, it := range rowItems {
+		over := it.topOverhang
+		if !(over > 0) || math.IsInf(over, 0) {
+			over = 0
+		}
+		shift := maxTopOver - over
+		if !(shift > 0) || math.IsInf(shift, 0) {
+			continue
+		}
+		slack := rowH - it.height
+		if !(slack > 0) || math.IsInf(slack, 0) {
+			continue
+		}
+		if shift > slack {
+			shift = slack
+		}
+		// Floor guarantees delta <= slack = rowH - it.height so aligned items
+		// never extend past rowH or violate gapY against the following row.
+		delta := math.Floor(shift)
+		if delta > 0 {
+			pos[it.index].Y += delta
+		}
+	}
+	return nil
 }
 
 // packCandidateLayout holds one complete non-overlapping 2D placement of all
@@ -344,6 +392,9 @@ func packSingleRow(items []packItem, guard *limits.WorkGuard) ([]geo.Point, floa
 			maxH = it.height
 		}
 	}
+	if err := alignRowBodyTops(pos, items, maxH, guard); err != nil {
+		return nil, 0, 0, err
+	}
 	return pos, totalW, maxH, nil
 }
 
@@ -422,6 +473,13 @@ func packAlignedGrid(items []packItem, cols int, guard *limits.WorkGuard) ([]geo
 		}
 		if y+it.height > totalH {
 			totalH = y + it.height
+		}
+	}
+	for r := 0; r < rows; r++ {
+		start := r * cols
+		end := min(start+cols, n)
+		if err := alignRowBodyTops(pos, items[start:end], rowH[r], guard); err != nil {
+			return nil, 0, 0, err
 		}
 	}
 	return pos, totalW, totalH, nil
@@ -528,6 +586,9 @@ func packBalancedRowShelves(items []packItem, maxWidth float64, guard *limits.Wo
 				rowH = items[k].height
 			}
 		}
+		if err := alignRowBodyTops(pos, items[rowStart:rowEnd], rowH, guard); err != nil {
+			return nil, 0, 0, false, err
+		}
 		y = py + rowH
 		if y > totalH {
 			totalH = y
@@ -588,6 +649,9 @@ func packGreedyRowShelves(items []packItem, maxWidth float64, guard *limits.Work
 			if items[k].height > rowH {
 				rowH = items[k].height
 			}
+		}
+		if err := alignRowBodyTops(pos, items[rowStart:rowEnd], rowH, guard); err != nil {
+			return nil, 0, 0, false, err
 		}
 		y = py + rowH
 		if y > totalH {

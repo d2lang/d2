@@ -596,3 +596,271 @@ func TestBinPackInPaddedContainerPreservesPaddingAndLabelRoom(t *testing.T) {
 		}
 	}
 }
+
+func TestAlignRowBodyTopsPreservesRowHeightAndAlignsBodies(t *testing.T) {
+	items := []packItem{
+		{index: 0, width: 100, height: 142, gapX: subgraphPadding, gapY: subgraphPadding, topOverhang: 0},
+		{index: 1, width: 160, height: 173, gapX: subgraphPadding, gapY: subgraphPadding, topOverhang: 31},
+		{index: 2, width: 160, height: 173, gapX: subgraphPadding, gapY: subgraphPadding, topOverhang: 31},
+		{index: 3, width: 100, height: 142, gapX: subgraphPadding, gapY: subgraphPadding, topOverhang: 0},
+	}
+	guard, err := limits.NewWorkGuard(t.Context(), "TestAlignRowBodyTops", limits.MaxEngineWorkUnits)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pos, _, h, err := packSingleRow(items, guard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h != 173 {
+		t.Fatalf("packSingleRow height = %v, want 173 (must not expand row height)", h)
+	}
+	assertNoItemOverlaps(t, items, pos)
+	for i, it := range items {
+		bodyY := pos[it.index].Y + it.topOverhang
+		if bodyY != 31 {
+			t.Fatalf("item %d body top = %v (pos.Y=%v, overhang=%v), want 31", i, bodyY, pos[it.index].Y, it.topOverhang)
+		}
+	}
+
+	gridPos, _, gridH, err := packAlignedGrid(items, 4, guard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gridH != 173 {
+		t.Fatalf("packAlignedGrid height = %v, want 173", gridH)
+	}
+	assertNoItemOverlaps(t, items, gridPos)
+	for i, it := range items {
+		if bodyY := gridPos[it.index].Y + it.topOverhang; bodyY != 31 {
+			t.Fatalf("grid item %d body top = %v, want 31", i, bodyY)
+		}
+	}
+}
+
+func TestNodeTopDecorationOverhangIgnoresSelfEdgeLoops(t *testing.T) {
+	loopOnly := layoutgraph.NewNode(1, 100, 100)
+	loopOnly.TopLeft = geo.NewPoint(100, 100)
+	loopOnly.LoopOffsets = map[geo.Orientation]float64{geo.Top: 60}
+	if got := nodeTopDecorationOverhang(loopOnly); got != 0 {
+		t.Fatalf("self-edge loop nodeTopDecorationOverhang = %v, want 0", got)
+	}
+
+	labeled := layoutgraph.NewNode(2, 120, 100)
+	labeled.TopLeft = geo.NewPoint(100, 100)
+	labeled.Label = &layoutgraph.Label{Text: "OutsideTopCenter", Width: 110, Height: 21, Position: label.OutsideTopCenter}
+	if got := nodeTopDecorationOverhang(labeled); got <= 0 {
+		t.Fatalf("outside-top labeled nodeTopDecorationOverhang = %v, want > 0", got)
+	}
+
+	bottomLabeled := layoutgraph.NewNode(3, 120, 100)
+	bottomLabeled.TopLeft = geo.NewPoint(100, 100)
+	bottomLabeled.Label = &layoutgraph.Label{Text: "OutsideBottomCenter", Width: 110, Height: 21, Position: label.OutsideBottomCenter}
+	if got := nodeTopDecorationOverhang(bottomLabeled); got != 0 {
+		t.Fatalf("outside-bottom labeled nodeTopDecorationOverhang = %v, want 0", got)
+	}
+
+	borderTop := layoutgraph.NewNode(4, 120, 100)
+	borderTop.TopLeft = geo.NewPoint(100, 100)
+	borderTop.Label = &layoutgraph.Label{Text: "BorderTopCenter", Width: 110, Height: 21, Position: label.BorderTopCenter}
+	if got := nodeTopDecorationOverhang(borderTop); got <= 0 {
+		t.Fatalf("border-top labeled nodeTopDecorationOverhang = %v, want > 0", got)
+	}
+}
+
+func TestAlignRowBodyTopsFractionalSlackAndMultiRowGap(t *testing.T) {
+	// Fractional height (89.4 vs rowH=100.0 -> slack=10.6) would overshoot rowH
+	// and violate gapY with the second row if math.Round were used instead of Floor.
+	items := []packItem{
+		{index: 0, width: 100, height: 100.0, gapX: subgraphPadding, gapY: subgraphPadding, topOverhang: 20},
+		{index: 1, width: 100, height: 89.4, gapX: subgraphPadding, gapY: subgraphPadding, topOverhang: 0},
+		{index: 2, width: 100, height: 100.0, gapX: subgraphPadding, gapY: subgraphPadding, topOverhang: 20},
+		{index: 3, width: 100, height: 89.4, gapX: subgraphPadding, gapY: subgraphPadding, topOverhang: 0},
+	}
+	guard, err := limits.NewWorkGuard(t.Context(), "TestAlignRowBodyTopsFractional", limits.MaxEngineWorkUnits)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gridPos, _, gridH, err := packAlignedGrid(items, 2, guard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gridH != 220 {
+		t.Fatalf("packAlignedGrid totalH = %v, want 220", gridH)
+	}
+	assertNoItemOverlaps(t, items, gridPos)
+	for _, it := range items {
+		if gridPos[it.index].Y+it.height > gridH+1e-9 {
+			t.Fatalf("grid item %d bottom %v exceeds totalH %v", it.index, gridPos[it.index].Y+it.height, gridH)
+		}
+	}
+
+	balPos, _, balH, ok, err := packBalancedRowShelves(items, 240, guard)
+	if err != nil || !ok {
+		t.Fatalf("packBalancedRowShelves failed: ok=%v err=%v", ok, err)
+	}
+	assertNoItemOverlaps(t, items, balPos)
+	for _, it := range items {
+		if balPos[it.index].Y+it.height > balH+1e-9 {
+			t.Fatalf("balanced shelf item %d bottom %v exceeds totalH %v", it.index, balPos[it.index].Y+it.height, balH)
+		}
+	}
+
+	greedyPos, _, greedyH, ok, err := packGreedyRowShelves(items, 240, guard)
+	if err != nil || !ok {
+		t.Fatalf("packGreedyRowShelves failed: ok=%v err=%v", ok, err)
+	}
+	assertNoItemOverlaps(t, items, greedyPos)
+	for _, it := range items {
+		if greedyPos[it.index].Y+it.height > greedyH+1e-9 {
+			t.Fatalf("greedy shelf item %d bottom %v exceeds totalH %v", it.index, greedyPos[it.index].Y+it.height, greedyH)
+		}
+	}
+
+	// Column shelves transpose items without copying topOverhang, so X must not shift.
+	colPos, _, _, ok, err := packBalancedColumnShelves(items, 240, guard)
+	if err != nil || !ok {
+		t.Fatalf("packBalancedColumnShelves failed: ok=%v err=%v", ok, err)
+	}
+	assertNoItemOverlaps(t, items, colPos)
+	if colPos[0].X != colPos[1].X {
+		t.Fatalf("column shelf unexpectedly shifted X: item0.X=%v item1.X=%v", colPos[0].X, colPos[1].X)
+	}
+
+	// Non-finite topOverhang values must never poison coordinates with NaN/Inf.
+	badItems := []packItem{
+		{index: 0, width: 100, height: 100, gapX: subgraphPadding, gapY: subgraphPadding, topOverhang: math.NaN()},
+		{index: 1, width: 100, height: 80, gapX: subgraphPadding, gapY: subgraphPadding, topOverhang: math.Inf(1)},
+	}
+	badPos := []geo.Point{{X: 0, Y: 0}, {X: 120, Y: 0}}
+	if err := alignRowBodyTops(badPos, badItems, 100, guard); err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range badPos {
+		if math.IsNaN(p.X) || math.IsNaN(p.Y) || math.IsInf(p.X, 0) || math.IsInf(p.Y, 0) {
+			t.Fatalf("non-finite coordinate at item %d: %v", i, p)
+		}
+	}
+}
+
+func TestBinPackOversizedFlatConvexContainerShrinksOnScoreTie(t *testing.T) {
+	// Container (900x240) is much wider than its 2 edge-free children (120x120),
+	// which already sit at exact subgraphPadding spacing in the only layout that
+	// fits within maxH (120), so best2DScore.compare(originalScore) == 0.
+	// Pack must preserve child positions and still shrink container.Width tightly.
+	g := layoutgraph.NewGraph()
+	container := layoutgraph.NewNode(1, 900, 240)
+	container.TopLeft = geo.NewPoint(0, 0)
+	g.AddNewNodeToContainer(nil, container)
+
+	children := make([]*layoutgraph.Node, 2)
+	for i := range children {
+		n := layoutgraph.NewNode(layoutgraph.EntityID(10+i), 120, 120)
+		n.TopLeft = geo.NewPoint(60+float64(i)*(120+subgraphPadding), 60)
+		g.AddNewNodeToContainer(container, n)
+		children[i] = n
+	}
+	g.ComputeCellSize()
+
+	if err := Pack(t.Context(), g, container); err != nil {
+		t.Fatalf("Pack failed: %v", err)
+	}
+	if container.Width >= 900 {
+		t.Fatalf("expected oversized container width 900 to shrink on score tie, got %v", container.Width)
+	}
+	if !(children[0].TopLeft.X < children[1].TopLeft.X) || children[0].TopLeft.Y != children[1].TopLeft.Y {
+		t.Fatalf("expected tie wrap to preserve 1x2 order, got %v and %v", children[0].TopLeft, children[1].TopLeft)
+	}
+}
+
+func TestBinPackMultiNodeInteriorOverhangDoesNotShiftSiblings(t *testing.T) {
+	// Subgraph 0 has two connected nodes stacked vertically: n1 (Y=0) and
+	// n2 (Y=200) where ONLY interior n2 carries an OutsideTopCenter label.
+	// Subgraph 1 is a single plain node. Because n2's label sits well below
+	// n1.TopLeft.Y, subgraph 0's effective topOverhang is 0 and subgraph 1
+	// must not be shifted downward by n2's overhang.
+	g := layoutgraph.NewGraph()
+	container := layoutgraph.NewNode(1, 1000, 460)
+	container.TopLeft = geo.NewPoint(0, 0)
+	g.AddNodeUnchecked(container)
+
+	n1 := layoutgraph.NewNode(2, 100, 60)
+	n1.TopLeft = geo.NewPoint(60, 60)
+	n1.Container = container
+	n2 := layoutgraph.NewNode(3, 100, 60)
+	n2.TopLeft = geo.NewPoint(60, 260)
+	n2.Container = container
+	n2.Label = &layoutgraph.Label{Text: "InteriorTop", Width: 80, Height: 21, Position: label.OutsideTopCenter}
+	g.AddNodeUnchecked(n1)
+	g.AddNodeUnchecked(n2)
+	g.Connect(n1, n2)
+
+	sib := layoutgraph.NewNode(4, 100, 60)
+	sib.TopLeft = geo.NewPoint(600, 60)
+	sib.Container = container
+	g.AddNodeUnchecked(sib)
+
+	g.Containers[nil] = []*layoutgraph.Node{container}
+	g.Containers[container] = []*layoutgraph.Node{n1, n2, sib}
+
+	if err := Pack(t.Context(), g, container); err != nil {
+		t.Fatalf("Pack failed: %v", err)
+	}
+	if sib.TopLeft.Y != n1.TopLeft.Y {
+		t.Fatalf("sibling Y=%v shifted away from top node n1 Y=%v due to interior node label", sib.TopLeft.Y, n1.TopLeft.Y)
+	}
+}
+
+func TestBinPackContainerWithOutsideTopLabelsPreservesRowAndOrder(t *testing.T) {
+	// Container with 5 edge-free single children arranged in a single horizontal
+	// row (blank, 3 outside-top labeled boxes, blank), mirroring blank_ot in
+	// grid_label_positions. Pack must keep the single-row declaration order and
+	// must not grow the container height.
+	g := layoutgraph.NewGraph()
+	container := layoutgraph.NewNode(1, 1200, 293)
+	container.TopLeft = geo.NewPoint(0, 0)
+	g.AddNewNodeToContainer(nil, container)
+
+	specs := []struct {
+		w, h     float64
+		hasLabel bool
+		pos      label.Position
+	}{
+		{80, 142, false, 0},
+		{200, 142, true, label.OutsideTopLeft},
+		{200, 142, true, label.OutsideTopCenter},
+		{200, 142, true, label.OutsideTopRight},
+		{80, 142, false, 0},
+	}
+	children := make([]*layoutgraph.Node, len(specs))
+	x := 60.0
+	for i, sp := range specs {
+		n := layoutgraph.NewNode(layoutgraph.EntityID(10+i), sp.w, sp.h)
+		n.TopLeft = geo.NewPoint(x, 91)
+		if sp.hasLabel {
+			n.Label = &layoutgraph.Label{Text: "OutsideTop", Width: 90, Height: 21, Position: sp.pos}
+		}
+		g.AddNewNodeToContainer(container, n)
+		children[i] = n
+		x += sp.w + 40
+	}
+	g.ComputeCellSize()
+
+	beforeHeight := container.Height
+	if err := Pack(t.Context(), g, container); err != nil {
+		t.Fatalf("Pack failed: %v", err)
+	}
+	if container.Height > beforeHeight {
+		t.Fatalf("container grew vertically from %v to %v", beforeHeight, container.Height)
+	}
+	for i := 1; i < len(children); i++ {
+		if !(children[i-1].TopLeft.X < children[i].TopLeft.X) {
+			t.Fatalf("declaration order broken between child %d (%v) and %d (%v)", i-1, children[i-1].TopLeft, i, children[i].TopLeft)
+		}
+		if children[i].TopLeft.Y != children[0].TopLeft.Y {
+			t.Fatalf("child %d body Y=%v misaligned with child 0 body Y=%v", i, children[i].TopLeft.Y, children[0].TopLeft.Y)
+		}
+	}
+}
