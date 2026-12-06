@@ -952,7 +952,7 @@ func (obj *Object) Text() *d2target.MText {
 	if obj.Class != nil {
 		isBold = false
 	}
-	if obj.Style.Bold != nil && obj.OuterSequenceDiagram() != nil && obj.Class == nil {
+	if obj.Style.Bold != nil && obj.OuterSequenceDiagram() != nil && (obj.Class == nil || obj.SequenceTimelineOwner() != nil) {
 		isBold, _ = strconv.ParseBool(obj.Style.Bold.Value)
 	}
 	return &d2target.MText{

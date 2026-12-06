@@ -548,7 +548,7 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 						block.height += lineHeightPx
 					}
 				} else if childBlock.isNotEmpty() {
-					if !isCode && child.Type == html.TextNode && strings.TrimSpace(child.Data) == "" && endedWithBreak {
+					if !isCode && child.Type == html.TextNode && strings.Trim(child.Data, " \t\n\r\f") == "" && endedWithBreak {
 						// Collapsible whitespace right after <br> does not cancel the line break.
 						continue
 					}
