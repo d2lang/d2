@@ -573,6 +573,14 @@ func (t *Ruler) MeasureMono(font d2fonts.Font, s string) (width, height int) {
 }
 
 func (t *Ruler) Measure(font d2fonts.Font, s string) (width, height int) {
+	if strings.ContainsRune(s, '\r') {
+		// Renderers split lines only on '\n' and SVG renders bare '\r' (&#xD;)
+		// as whitespace rather than resetting the cursor to column 0. Normalize
+		// CRLF pairs and measure remaining bare '\r' as spaces so box widths
+		// bound rendered labels.
+		s = strings.ReplaceAll(s, "\r\n", "\n")
+		s = strings.ReplaceAll(s, "\r", " ")
+	}
 	w, h := t.MeasurePrecise(font, s)
 	w = t.scaleUnicode(w, font, s)
 	return int(math.Ceil(w)), int(math.Ceil(h))

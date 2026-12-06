@@ -77,6 +77,27 @@ func TestMeasurePreservesOrdinaryUnicodeDimensions(t *testing.T) {
 	}
 }
 
+func TestMeasureCarriageReturn(t *testing.T) {
+	t.Parallel()
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	font := d2fonts.SourceSansPro.Font(d2fonts.FONT_SIZE_M, d2fonts.FONT_STYLE_BOLD)
+
+	// Bare '\r' renders as inline whitespace in SVG, not a cursor reset.
+	wCR, hCR := ruler.Measure(font, "eighty\reight")
+	wSp, hSp := ruler.Measure(font, "eighty eight")
+	assert.Equal(t, wSp, wCR)
+	assert.Equal(t, hSp, hCR)
+
+	// CRLF pairs break lines without adding trailing width.
+	wCRLF, hCRLF := ruler.Measure(font, "seventy\r\nseven")
+	wLF, hLF := ruler.Measure(font, "seventy\nseven")
+	assert.Equal(t, wLF, wCRLF)
+	assert.Equal(t, hLF, hCRLF)
+}
+
 func TestFontMeasure(t *testing.T) {
 	ruler, err := textmeasure.NewRuler()
 	if err != nil {
