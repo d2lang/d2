@@ -422,8 +422,16 @@ func labelGradient(paint d2scene.Paint, x, y float64, width, height int) d2scene
 	return gradientInSpace(paint, d2scene.Translate(x, y).Mul(d2scene.Scale(float64(width), float64(height))))
 }
 
+func normalizeLabelCarriageReturns(text string) string {
+	if !strings.ContainsRune(text, '\r') {
+		return text
+	}
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	return strings.ReplaceAll(text, "\r", " ")
+}
+
 func centeredTextRuns(idPrefix, text string, topLeft *geo.Point, width, height, fontSize int, font d2scene.Font, fill d2scene.Paint, underline bool, progress *float64) []*d2scene.Node {
-	lines := strings.Split(text, "\n")
+	lines := strings.Split(normalizeLabelCarriageReturns(text), "\n")
 	if len(lines) > 1 {
 		fill = labelGradient(fill, topLeft.X, topLeft.Y, width, height)
 	}

@@ -600,16 +600,18 @@ func (ctx markdownPaintContext) fontRole() MarkdownFontRole {
 }
 
 type markdownPainter struct {
-	ruler  *Ruler
-	layout *MarkdownLayout
+	ruler     *Ruler
+	layout    *MarkdownLayout
+	probeOnly bool
 }
 
 func (p *markdownPainter) measure(n *html.Node, ctx markdownPaintContext) blockAttrs {
 	original := p.ruler.LineHeightFactor
 	p.ruler.LineHeightFactor = ctx.lineHeightFactor
-	attrs := p.ruler.measureCSSNode(0, n, ctx.fontFamily, ctx.monoFontFamily, ctx.fontSize, ctx.fontScale, ctx.fontStyle, ctx.bold, ctx.italic)
-	p.ruler.LineHeightFactor = original
-	return attrs
+	defer func() {
+		p.ruler.LineHeightFactor = original
+	}()
+	return p.ruler.measureCSSNode(0, n, ctx.fontFamily, ctx.monoFontFamily, ctx.fontSize, ctx.fontScale, ctx.fontStyle, ctx.bold, ctx.italic)
 }
 
 func (p *markdownPainter) childContext(n *html.Node, ctx markdownPaintContext) markdownPaintContext {
@@ -694,10 +696,8 @@ func (p *markdownPainter) paintBlock(n *html.Node, x, y float64, parentCtx markd
 	contentHeight := p.paintFlow(n, contentX, contentY, ctx, availableWidth)
 	paintedHeight := goMax(attrs.height, contentHeight)
 	if n.Data == "h1" || n.Data == "h2" {
-		lineHeight := ctx.cssFontSize() * ctx.lineHeightFactor
-		if contentHeight > lineHeight {
-			paintedHeight = attrs.height + contentHeight - lineHeight
-		}
+		extra := PaddingBottom_h1_h2_em*ctx.cssFontSize() + BorderBottom_h1_h2
+		paintedHeight = goMax(attrs.height, contentHeight+extra)
 	}
 
 	if n.Data == "blockquote" {
@@ -905,7 +905,7 @@ func (p *markdownPainter) paintInlineNodes(nodes []*html.Node, x, y float64, ctx
 
 		cursorX = lineX
 		for _, token := range line {
-			if token.padding {
+			if token.padding || token.text == "" {
 				cursorX += token.width
 				continue
 			}
@@ -1332,8 +1332,10 @@ func (p *markdownPainter) atomizeInlineTokens(tokens []markdownInlineToken) []ma
 				atom.breakBefore = breakOffsets[pieceStart]
 				atom.breakAfterSoftHyphen = atom.breakBefore && strings.HasSuffix(combinedText[:pieceStart], "\u00ad")
 				if strings.HasSuffix(piece, "\u00ad") {
-					piece = strings.TrimSuffix(piece, "\u00ad")
 					atom.softHyphenEnd = true
+				}
+				if strings.ContainsRune(piece, '\u00ad') {
+					piece = strings.ReplaceAll(piece, "\u00ad", "")
 				}
 				p.appendInlineTextAtoms(&atoms, atom, piece)
 				pieceStart = offset
@@ -1347,6 +1349,7 @@ func (p *markdownPainter) atomizeInlineTokens(tokens []markdownInlineToken) []ma
 
 func (p *markdownPainter) appendInlineTextAtoms(atoms *[]markdownInlineToken, token markdownInlineToken, text string) {
 	if text == "" && token.softHyphenEnd {
+		token.text = ""
 		token.width = 0
 		*atoms = append(*atoms, token)
 		return
@@ -1480,7 +1483,7 @@ func (p *markdownPainter) paintPre(n *html.Node, x, y float64, attrs blockAttrs,
 		Kind: MarkdownRectPrimitive, X: x, Y: y, Width: backgroundWidth, Height: attrs.height,
 		Radius: 6, FillRole: MarkdownColorCanvasSubtle,
 	})
-	text := markdownNodeText(n)
+	text := normalizeCarriageReturns(markdownNodeText(n))
 	var lines []string
 	if text != "" {
 		lines = strings.Split(text, "\n")
@@ -1576,7 +1579,7 @@ func (p *markdownPainter) paintTable(n *html.Node, x, y float64, attrs blockAttr
 		for cellIndex, cell := range rows[i].cells {
 			cellCtx := markdownTableCellContext(ctx, rows[i], cell)
 			contentWidth := goMax(0, columnWidths[cellIndex]-26)
-			probe := markdownPainter{ruler: p.ruler, layout: &MarkdownLayout{}}
+			probe := markdownPainter{ruler: p.ruler, layout: &MarkdownLayout{}, probeOnly: true}
 			contentHeight := probe.paintFlow(cell, 0, 0, cellCtx, contentWidth)
 			rows[i].heights = append(rows[i].heights, contentHeight)
 			maxCellHeight = goMax(maxCellHeight, contentHeight+12)
@@ -1595,6 +1598,9 @@ func (p *markdownPainter) paintTable(n *html.Node, x, y float64, attrs blockAttr
 	bottomBorderY := markdownSnap(finalBoundaryY)
 	gridWidth := rightBorderX - leftBorderX + 1
 	gridHeight := bottomBorderY - topBorderY + 1
+	if p.probeOnly {
+		return gridHeight
+	}
 
 	p.layout.Primitives = append(p.layout.Primitives, MarkdownPrimitive{
 		Kind: MarkdownRectPrimitive, X: leftBorderX, Y: topBorderY, Width: gridWidth, Height: gridHeight,
@@ -2109,7 +2115,9 @@ func (p *markdownPainter) textBaseline(ctx markdownPaintContext, top, lineHeight
 		return top + leading/2 + ascent
 	}
 	if _, ok := p.ruler.atlases[font]; !ok {
-		p.ruler.addFontSize(font)
+		if !p.ruler.addFontSize(font) {
+			return top + lineHeight
+		}
 	}
 	atlas := p.ruler.atlases[font]
 	fontHeight := atlas.lineHeight * scale

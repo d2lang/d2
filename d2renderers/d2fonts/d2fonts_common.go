@@ -231,6 +231,14 @@ func LookupFamily(name string) (FontFamily, bool) {
 	return family, ok
 }
 
+// RegisteredFontFamilies returns a snapshot of the currently registered font
+// families safe to iterate concurrently with AddFontFamily and RemoveFontFamily.
+func RegisteredFontFamilies() []FontFamily {
+	fontFamiliesMu.Lock()
+	defer fontFamiliesMu.Unlock()
+	return slices.Clone(FontFamilies)
+}
+
 // SetFontEncoding registers or overrides the stylesheet encoding (data URI or
 // URL) for f. Passing an empty uri removes the encoding entry for f.
 func SetFontEncoding(f Font, uri string) {
