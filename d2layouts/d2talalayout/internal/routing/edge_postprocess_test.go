@@ -16,25 +16,56 @@ func TestBalanceBoundsReuseUnchangedSegments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vertical := func(x float64) *geo.Segment {
-		return &geo.Segment{Start: geo.NewPoint(x, 20), End: geo.NewPoint(x, 80)}
+	vertical := func(x, y0, y1 float64) balanceBoundSegment {
+		return balanceBoundSegment{segment: &geo.Segment{Start: geo.NewPoint(x, y0), End: geo.NewPoint(x, y1)}}
 	}
-	moving := vertical(10)
-	locked := []*geo.Segment{vertical(0), vertical(30)}
+	moving := vertical(10, 20, 80)
+	locked := []balanceBoundSegment{vertical(0, 20, 80), vertical(30, 20, 80)}
 	var bounds balanceSegmentBounds
 	check := func(known int, wantFloor, wantCeil float64, wantWork uint64) {
 		t.Helper()
 		before := guard.used
-		floor, ceil, err := bounds.update(*moving, locked, known, guard)
+		floor, ceil, err := bounds.updateBound(moving, locked, known, guard)
 		if err != nil || floor != wantFloor || ceil != wantCeil || guard.used-before != wantWork {
 			t.Fatalf("bounds (%g, %g), work %d, err %v", floor, ceil, guard.used-before, err)
 		}
 	}
 	check(0, 0, 30, 2)
-	locked = append(locked, vertical(15))
+	locked = append(locked, vertical(15, 20, 80))
 	check(2, 0, 15, 1)
-	moving.Start.X, moving.End.X = 20, 20
+	moving.segment.Start.X, moving.segment.End.X = 20, 20
 	check(3, 15, 30, 3)
+
+	// Flipping startBlocked/endBlocked on the same coordinates must invalidate
+	// the cached bounds so segments inside segmentSpacingBuffer are re-evaluated.
+	locked = append(locked, vertical(25, 0, 10))
+	check(3, 15, 25, 1)
+	moving.startBlocked = true
+	check(4, 15, 30, 4)
+
+	// A port sitting within balancePortTouchTolerance (0.5px) of a fractional
+	// owner node face must still retain the owner node's own walls as bounds.
+	node := layoutgraph.NewNode(1, 100, 37.5)
+	node.TopLeft = geo.NewPoint(0, 0)
+	dst := layoutgraph.NewNode(2, 100, 40)
+	dst.TopLeft = geo.NewPoint(0, 80)
+	edge := &layoutgraph.Edge{
+		From:   node,
+		To:     dst,
+		Points: []*geo.Point{geo.NewPoint(50, 38), geo.NewPoint(50, 80)},
+	}
+	es := layoutgraph.NewEdgeSegment(edge.Points[0], edge.Points[1], edge)
+	target := makeBalanceBoundSegment(es, true)
+	assert.True(t, target.startBlocked)
+	assert.True(t, target.endBlocked)
+	walls := []balanceBoundSegment{
+		vertical(0, 0, 37.5),
+		vertical(100, 0, 37.5),
+	}
+	floor, ceil, err := balanceBoundSegmentBounds(target, walls, segmentSpacingBuffer, guard)
+	assert.NoError(t, err)
+	assert.Equal(t, 0.0, floor)
+	assert.Equal(t, 100.0, ceil)
 }
 
 // evenlyDistribute returns a list of positions of length num, where the values are evenly distributed between floor and ceiling

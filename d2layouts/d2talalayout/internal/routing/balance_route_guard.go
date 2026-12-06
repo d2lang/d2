@@ -85,39 +85,28 @@ func edgeSegmentsGuarded(edges layoutgraph.Edges, isHorizontal bool, guard *rout
 	return out, nil
 }
 
-const balancePortTouchEpsilon = 1e-6
+const (
+	balancePortTouchTolerance = 0.5
+	balancePortTouchBuffer    = balancePortTouchTolerance + 1e-6
+)
 
 type balanceBoundSegment struct {
 	segment      *geo.Segment
+	edgeSegment  *layoutgraph.EdgeSegment
 	startBlocked bool
 	endBlocked   bool
 }
 
 type balanceSegmentBounds struct {
-	position    [2]geo.Point
-	floor, ceil float64
-}
-
-func (bounds *balanceSegmentBounds) update(segment geo.Segment, locked []*geo.Segment, known int, guard *routeWorkGuard) (float64, float64, error) {
-	position := [2]geo.Point{*segment.Start, *segment.End}
-	if bounds.position != position {
-		known = 0
-	}
-	floor, ceil, err := routeSegmentBounds(segment, locked[known:], segmentSpacingBuffer, guard)
-	if err != nil {
-		return 0, 0, err
-	}
-	if known > 0 {
-		floor = max(floor, bounds.floor)
-		ceil = min(ceil, bounds.ceil)
-	}
-	bounds.position, bounds.floor, bounds.ceil = position, floor, ceil
-	return floor, ceil, nil
+	position     [2]geo.Point
+	startBlocked bool
+	endBlocked   bool
+	floor, ceil  float64
 }
 
 func (bounds *balanceSegmentBounds) updateBound(target balanceBoundSegment, locked []balanceBoundSegment, known int, guard *routeWorkGuard) (float64, float64, error) {
 	position := [2]geo.Point{*target.segment.Start, *target.segment.End}
-	if bounds.position != position {
+	if bounds.position != position || bounds.startBlocked != target.startBlocked || bounds.endBlocked != target.endBlocked {
 		known = 0
 	}
 	floor, ceil, err := balanceBoundSegmentBounds(target, locked[known:], segmentSpacingBuffer, guard)
@@ -128,7 +117,10 @@ func (bounds *balanceSegmentBounds) updateBound(target balanceBoundSegment, lock
 		floor = max(floor, bounds.floor)
 		ceil = min(ceil, bounds.ceil)
 	}
-	bounds.position, bounds.floor, bounds.ceil = position, floor, ceil
+	bounds.position = position
+	bounds.startBlocked = target.startBlocked
+	bounds.endBlocked = target.endBlocked
+	bounds.floor, bounds.ceil = floor, ceil
 	return floor, ceil, nil
 }
 
@@ -142,7 +134,7 @@ func balanceSegmentEndBlocked(es *layoutgraph.EdgeSegment, isHorizontal bool) (s
 	if owner == nil || len(owner.Points) < 2 {
 		return false, false
 	}
-	const tol = 0.5
+	const tol = balancePortTouchTolerance
 	check := func(node *layoutgraph.Node, pt *geo.Point, checkStart bool) bool {
 		if node == nil || node.TopLeft == nil {
 			return false
@@ -152,7 +144,7 @@ func balanceSegmentEndBlocked(es *layoutgraph.EdgeSegment, isHorizontal bool) (s
 		insideBox := pt.X > minX+tol && pt.X < maxX-tol && pt.Y > minY+tol && pt.Y < maxY-tol
 		if isHorizontal {
 			// Vertical segment (Start.Y <= End.Y) balancing horizontally.
-			if node.Height <= tol {
+			if node.Height <= 2*tol {
 				return false
 			}
 			inSpan := pt.X >= minX-tol && pt.X <= maxX+tol
@@ -162,7 +154,7 @@ func balanceSegmentEndBlocked(es *layoutgraph.EdgeSegment, isHorizontal bool) (s
 			return insideBox || (inSpan && math.Abs(pt.Y-minY) <= tol)
 		}
 		// Horizontal segment (Start.X <= End.X) balancing vertically.
-		if node.Width <= tol {
+		if node.Width <= 2*tol {
 			return false
 		}
 		inSpan := pt.Y >= minY-tol && pt.Y <= maxY+tol
@@ -189,6 +181,7 @@ func makeBalanceBoundSegment(es *layoutgraph.EdgeSegment, isHorizontal bool) bal
 	startBlocked, endBlocked := balanceSegmentEndBlocked(es, isHorizontal)
 	return balanceBoundSegment{
 		segment:      &es.Segment,
+		edgeSegment:  es,
 		startBlocked: startBlocked,
 		endBlocked:   endBlocked,
 	}
@@ -209,11 +202,11 @@ func balanceBoundSegmentBounds(target balanceBoundSegment, segments []balanceBou
 		otherSegment := other.segment
 		startBuf := buffer
 		if target.startBlocked || other.endBlocked {
-			startBuf = balancePortTouchEpsilon
+			startBuf = balancePortTouchBuffer
 		}
 		endBuf := buffer
 		if target.endBlocked || other.startBlocked {
-			endBuf = balancePortTouchEpsilon
+			endBuf = balancePortTouchBuffer
 		}
 		if isHorizontal {
 			if otherSegment.End.Y < segment.Start.Y-startBuf {
@@ -248,23 +241,33 @@ func balanceBoundSegmentBounds(target balanceBoundSegment, segments []balanceBou
 
 func balanceSegmentsOverlap(a, b balanceBoundSegment, isHorizontal bool, buffer float64) bool {
 	var aStart, aEnd, bStart, bEnd float64
+	aStartBlocked, aEndBlocked := a.startBlocked, a.endBlocked
+	bStartBlocked, bEndBlocked := b.startBlocked, b.endBlocked
 	if isHorizontal {
-		aStart, aEnd = math.Min(a.segment.Start.Y, a.segment.End.Y), math.Max(a.segment.Start.Y, a.segment.End.Y)
-		bStart, bEnd = math.Min(b.segment.Start.Y, b.segment.End.Y), math.Max(b.segment.Start.Y, b.segment.End.Y)
+		aStart, aEnd = a.segment.Start.Y, a.segment.End.Y
+		bStart, bEnd = b.segment.Start.Y, b.segment.End.Y
 	} else {
-		aStart, aEnd = math.Min(a.segment.Start.X, a.segment.End.X), math.Max(a.segment.Start.X, a.segment.End.X)
-		bStart, bEnd = math.Min(b.segment.Start.X, b.segment.End.X), math.Max(b.segment.Start.X, b.segment.End.X)
+		aStart, aEnd = a.segment.Start.X, a.segment.End.X
+		bStart, bEnd = b.segment.Start.X, b.segment.End.X
+	}
+	if aStart > aEnd {
+		aStart, aEnd = aEnd, aStart
+		aStartBlocked, aEndBlocked = aEndBlocked, aStartBlocked
+	}
+	if bStart > bEnd {
+		bStart, bEnd = bEnd, bStart
+		bStartBlocked, bEndBlocked = bEndBlocked, bStartBlocked
 	}
 	startBuf := buffer
-	if startBuf > 0 && (a.startBlocked || b.endBlocked) {
-		startBuf = balancePortTouchEpsilon
+	if startBuf > 0 && (aStartBlocked || bEndBlocked) {
+		startBuf = balancePortTouchBuffer
 	}
 	if aStart-bEnd >= startBuf {
 		return false
 	}
 	endBuf := buffer
-	if endBuf > 0 && (a.endBlocked || b.startBlocked) {
-		endBuf = balancePortTouchEpsilon
+	if endBuf > 0 && (aEndBlocked || bStartBlocked) {
+		endBuf = balancePortTouchBuffer
 	}
 	if bStart-aEnd >= endBuf {
 		return false

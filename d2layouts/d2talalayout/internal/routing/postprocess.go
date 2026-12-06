@@ -216,6 +216,9 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 					previousLocks = append(previousLocks, position)
 				} else if previousLocks[i] != position {
 					previousLocks[i] = position
+					if locked.edgeSegment != nil {
+						lockedSegments[i] = makeBalanceBoundSegment(locked.edgeSegment, isHorizontal)
+					}
 					known = 0
 				}
 			}
