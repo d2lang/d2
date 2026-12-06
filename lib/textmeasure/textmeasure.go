@@ -133,7 +133,7 @@ func NewRuler() (*Ruler, error) {
 		faces:            make(map[d2fonts.Font]font.Face),
 	}
 
-	for _, fontFamily := range d2fonts.FontFamilies {
+	for _, fontFamily := range d2fonts.RegisteredFontFamilies() {
 		for _, fontStyle := range d2fonts.FontStyles {
 			font := d2fonts.Font{
 				Family: fontFamily,
@@ -175,14 +175,35 @@ func (r *Ruler) HasFontFamilyLoaded(fontFamily *d2fonts.FontFamily) bool {
 	return true
 }
 
-func (r *Ruler) addFontSize(font d2fonts.Font) {
+func (r *Ruler) addFontSize(font d2fonts.Font) bool {
 	sizeless := font
 	sizeless.Size = SIZELESS_FONT_SIZE
-	parsed := r.ttfs[sizeless]
+	parsed, ok := r.ttfs[sizeless]
+	if !ok {
+		if face, has := d2fonts.LookupFace(sizeless); has {
+			if p, err := parseFont(face); err == nil {
+				r.ttfs[sizeless] = p
+				parsed = p
+				ok = true
+			}
+		}
+	}
+	if !ok {
+		fallback := d2fonts.Font{
+			Family: d2fonts.SourceSansPro,
+			Style:  d2fonts.FONT_STYLE_REGULAR,
+			Size:   SIZELESS_FONT_SIZE,
+		}
+		parsed, ok = r.ttfs[fallback]
+		if !ok {
+			return false
+		}
+	}
 	atlas := parsed.sharedAtlas(r.fontFace(font, parsed), font.Size)
 	r.atlases[font] = atlas
 	r.lineHeights[font] = atlas.lineHeight
 	r.tabWidths[font] = atlas.glyph(' ').advance * TAB_SIZE
+	return true
 }
 
 // fontFace retains the per-size scratch buffers used by immutable font metrics.
@@ -290,8 +311,8 @@ func (t *Ruler) scaleUnicode(w float64, font d2fonts.Font, s string) float64 {
 				if graphemes.Width() == 1 {
 					continue
 				}
-				var previous rune
-				dot := t.Orig.Copy()
+				previous := rune(-1)
+				dot := geo.NewPoint(0, 0)
 				bounds := newRect()
 				for _, r := range graphemes.Runes() {
 					var control bool
@@ -330,7 +351,6 @@ func (t *Ruler) scaleUnicodeFallback(w float64, font d2fonts.Font, s string, css
 	if uniseg.GraphemeClusterCount(s) != len(s) {
 		w = 0
 		for _, line := range strings.Split(s, "\n") {
-			lineW, _ := t.MeasurePrecise(font, line)
 			// Font subsets omit layout tables such as GPOS. Use the original
 			// glyph advances so supported Unicode runes are not measured as the
 			// replacement glyph used by the fixed-size atlas.
@@ -339,7 +359,7 @@ func (t *Ruler) scaleUnicodeFallback(w float64, font d2fonts.Font, s string, css
 				continue
 			}
 			gr := newGraphemes(line)
-			lineW = 0
+			lineW := 0.0
 			for gr.Next() {
 				grapheme := gr.Str()
 				originalWidth, supported := t.measureFontWidth(font, grapheme)
@@ -406,7 +426,7 @@ func isColorEmojiGrapheme(s string) bool {
 	hasEmojiBase := false
 	hasKeycap := false
 	for _, r := range s {
-		if r == '\ufe0f' {
+		if r == '\ufe0f' || (r >= 0x1F3FB && r <= 0x1F3FF) {
 			hasEmojiVariation = true
 			continue
 		}
@@ -472,8 +492,8 @@ func (t *Ruler) scaleUnicodeLegacy(w float64, fontSpec d2fonts.Font, s string) f
 			if graphemes.Width() == 1 {
 				continue
 			}
-			var previous rune
-			dot := t.Orig.Copy()
+			previous := rune(-1)
+			dot := geo.NewPoint(0, 0)
 			bounds := newRect()
 			for _, r := range graphemes.Runes() {
 				var control bool
@@ -567,20 +587,78 @@ func isDefaultIgnorableRune(r rune) bool {
 func (t *Ruler) MeasureMono(font d2fonts.Font, s string) (width, height int) {
 	originalBoundsWithDot := t.boundsWithDot
 	t.boundsWithDot = true
+	defer func() {
+		t.boundsWithDot = originalBoundsWithDot
+	}()
+	// Code block renderers (SVG and native raster) unconditionally expand each
+	// tab to TAB_SIZE spaces regardless of column.
+	if strings.ContainsRune(s, '\t') {
+		s = strings.ReplaceAll(s, "\t", strings.Repeat(" ", TAB_SIZE))
+	}
 	width, height = t.Measure(font, s)
-	t.boundsWithDot = originalBoundsWithDot
 	return width, height
 }
 
+func normalizeCarriageReturns(s string) string {
+	if !strings.ContainsRune(s, '\r') {
+		return s
+	}
+	// Renderers split lines only on '\n' and SVG/raster treat bare '\r' as
+	// inline whitespace rather than resetting the cursor to column 0.
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	return strings.ReplaceAll(s, "\r", " ")
+}
+
 func (t *Ruler) Measure(font d2fonts.Font, s string) (width, height int) {
+	s = normalizeCarriageReturns(s)
+	if !utf8.ValidString(s) {
+		// SVG XML escaping replaces invalid UTF-8 sequences (including truncated
+		// trailing bytes) with U+FFFD.
+		s = strings.ToValidUTF8(s, "\uFFFD")
+	}
 	w, h := t.MeasurePrecise(font, s)
 	w = t.scaleUnicode(w, font, s)
+	if !t.boundsWithDot {
+		if a := t.atlases[font]; a != nil {
+			if strings.ContainsRune(s, '\n') {
+				// Leading, trailing, or space-only lines still allocate vertical
+				// line slots during rendering even when glyph ink bounds omit them.
+				nLines := 1 + strings.Count(s, "\n")
+				minH := a.ascent + a.descent + float64(nLines-1)*t.LineHeightFactor*t.lineHeights[font]
+				h = math.Max(h, minH)
+			}
+			if strings.ContainsRune(s, '\u00a0') {
+				// Non-breaking spaces are non-collapsible in SVG and raster; when a
+				// line begins or ends with NBSP (after trimming collapsible ASCII
+				// spaces/tabs), measure that line with dot advances so leading/trailing
+				// NBSP and any interior spaces they anchor are accounted for.
+				for _, line := range strings.Split(s, "\n") {
+					trimmed := strings.Trim(line, " \t")
+					if trimmed == "" || (!strings.HasPrefix(trimmed, "\u00a0") && !strings.HasSuffix(trimmed, "\u00a0")) {
+						continue
+					}
+					t.boundsWithDot = true
+					lineW, lineH := t.MeasurePrecise(font, trimmed)
+					lineW = t.scaleUnicode(lineW, font, trimmed)
+					t.boundsWithDot = false
+					w = math.Max(w, lineW)
+					if lineH == 0 {
+						h = math.Max(h, a.ascent+a.descent)
+					} else {
+						h = math.Max(h, lineH)
+					}
+				}
+			}
+		}
+	}
 	return int(math.Ceil(w)), int(math.Ceil(h))
 }
 
 func (t *Ruler) MeasurePrecise(font d2fonts.Font, s string) (width, height float64) {
 	if _, ok := t.atlases[font]; !ok {
-		t.addFontSize(font)
+		if !t.addFontSize(font) {
+			return 0, 0
+		}
 	}
 	t.clear()
 	t.buf = append(t.buf, s...)
@@ -591,8 +669,9 @@ func (t *Ruler) MeasurePrecise(font d2fonts.Font, s string) (width, height float
 
 // clear removes all written text from the Ruler. The Dot field is reset to Orig.
 func (txt *Ruler) clear() {
+	txt.buf = txt.buf[:0]
 	txt.prevR = -1
-	txt.bounds = newRect()
+	txt.bounds = &rect{tl: txt.Orig.Copy(), br: txt.Orig.Copy()}
 	txt.Dot = txt.Orig.Copy()
 }
 
@@ -606,12 +685,14 @@ func (txt *Ruler) controlRune(r rune, dot *geo.Point, font d2fonts.Font) (newDot
 	case '\r':
 		dot.X = txt.Orig.X
 	case '\t':
-		rem := math.Mod(dot.X-txt.Orig.X, txt.tabWidths[font])
-		rem = math.Mod(rem, rem+txt.tabWidths[font])
-		if rem == 0 {
-			rem = txt.tabWidths[font]
+		tabW := txt.tabWidths[font]
+		if tabW > 0 {
+			rem := math.Mod(dot.X-txt.Orig.X, tabW)
+			if rem < 0 {
+				rem += tabW
+			}
+			dot.X += tabW - rem
 		}
-		dot.X += rem
 	default:
 		return dot, false
 	}
@@ -654,7 +735,9 @@ func (txt *Ruler) drawBuf(font d2fonts.Font) {
 
 func (ruler *Ruler) spaceWidth(font d2fonts.Font) float64 {
 	if _, has := ruler.atlases[font]; !has {
-		ruler.addFontSize(font)
+		if !ruler.addFontSize(font) {
+			return 0
+		}
 	}
 	spaceRune, _ := utf8.DecodeRuneInString(" ")
 	return ruler.atlases[font].glyph(spaceRune).advance

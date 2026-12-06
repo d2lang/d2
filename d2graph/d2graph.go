@@ -907,8 +907,10 @@ func (obj *Object) AbsIDArray() []string {
 func (obj *Object) Text() *d2target.MText {
 	isBold := !obj.IsContainer() && obj.Shape.Value != "text"
 	isItalic := false
-	if obj.Style.Bold != nil && obj.Style.Bold.Value == "true" {
-		isBold = true
+	if obj.Style.Bold != nil {
+		if b, err := strconv.ParseBool(obj.Style.Bold.Value); err == nil {
+			isBold = b
+		}
 	}
 	if obj.Style.Italic != nil && obj.Style.Italic.Value == "true" {
 		isItalic = true
@@ -1257,18 +1259,36 @@ func (obj *Object) AppendReferences(ida []string, ref Reference, unresolvedObj *
 	}
 }
 
+func resolveStyleFont(styleFont *Scalar, fontFamily, monoFontFamily *d2fonts.FontFamily) *d2fonts.FontFamily {
+	if styleFont == nil || strings.EqualFold(styleFont.Value, "default") {
+		return fontFamily
+	}
+	if strings.EqualFold(styleFont.Value, "mono") {
+		if monoFontFamily != nil {
+			return monoFontFamily
+		}
+		f := d2fonts.SourceCodePro
+		return &f
+	}
+	if f, ok := d2fonts.LookupFamily(styleFont.Value); ok {
+		return &f
+	}
+	return fontFamily
+}
+
 func (obj *Object) GetLabelSize(mtexts []*d2target.MText, ruler *textmeasure.Ruler, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily) (*d2target.TextDimensions, error) {
 	shapeType := strings.ToLower(obj.Shape.Value)
 
-	if obj.Style.Font != nil {
-		f, _ := d2fonts.LookupFamily(obj.Style.Font.Value)
-		fontFamily = &f
-	}
+	fontFamily = resolveStyleFont(obj.Style.Font, fontFamily, monoFontFamily)
 
 	var dims *d2target.TextDimensions
 	switch shapeType {
 	case d2target.ShapeClass:
-		dims = GetTextDimensionsWithMono(mtexts, ruler, obj.Text(), go2.Pointer(d2fonts.SourceCodePro), monoFontFamily)
+		classFont := monoFontFamily
+		if classFont == nil {
+			classFont = go2.Pointer(d2fonts.SourceCodePro)
+		}
+		dims = GetTextDimensionsWithMono(mtexts, ruler, obj.Text(), classFont, monoFontFamily)
 	default:
 		if obj.Language == "latex" {
 			width, height, err := d2latex.Measure(obj.Text().Text)
@@ -1290,7 +1310,7 @@ func (obj *Object) GetLabelSize(mtexts []*d2target.MText, ruler *textmeasure.Rul
 				return nil, err
 			}
 		} else {
-			dims = GetTextDimensions(mtexts, ruler, obj.Text(), fontFamily)
+			dims = GetTextDimensionsWithMono(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily)
 		}
 	}
 
@@ -1348,6 +1368,10 @@ func (obj *Object) GetDefaultSize(mtexts []*d2target.MText, ruler *textmeasure.R
 
 	case d2target.ShapeClass:
 		maxWidth := go2.Max(12, labelDims.Width)
+		classFont := monoFontFamily
+		if classFont == nil {
+			classFont = go2.Pointer(d2fonts.SourceCodePro)
+		}
 
 		fontSize := d2fonts.FONT_SIZE_L
 		if obj.Style.FontSize != nil {
@@ -1356,7 +1380,7 @@ func (obj *Object) GetDefaultSize(mtexts []*d2target.MText, ruler *textmeasure.R
 
 		for _, f := range obj.Class.Fields {
 			var fdims *d2target.TextDimensions
-			fdims = GetTextDimensionsWithMono(mtexts, ruler, f.Text(fontSize), go2.Pointer(d2fonts.SourceCodePro), monoFontFamily)
+			fdims = GetTextDimensionsWithMono(mtexts, ruler, f.Text(fontSize), classFont, monoFontFamily)
 			if fdims == nil {
 				return nil, fmt.Errorf("dimensions for class field %#v not found", f.Text(fontSize))
 			}
@@ -1364,7 +1388,7 @@ func (obj *Object) GetDefaultSize(mtexts []*d2target.MText, ruler *textmeasure.R
 		}
 		for _, m := range obj.Class.Methods {
 			var mdims *d2target.TextDimensions
-			mdims = GetTextDimensionsWithMono(mtexts, ruler, m.Text(fontSize), go2.Pointer(d2fonts.SourceCodePro), monoFontFamily)
+			mdims = GetTextDimensionsWithMono(mtexts, ruler, m.Text(fontSize), classFont, monoFontFamily)
 			if mdims == nil {
 				return nil, fmt.Errorf("dimensions for class method %#v not found", m.Text(fontSize))
 			}
@@ -1387,7 +1411,7 @@ func (obj *Object) GetDefaultSize(mtexts []*d2target.MText, ruler *textmeasure.R
 		}
 		if anyRowText != nil {
 			var rowTextDims *d2target.TextDimensions
-			rowTextDims = GetTextDimensionsWithMono(mtexts, ruler, anyRowText, go2.Pointer(d2fonts.SourceCodePro), monoFontFamily)
+			rowTextDims = GetTextDimensionsWithMono(mtexts, ruler, anyRowText, classFont, monoFontFamily)
 			rowHeight := rowTextDims.Height + d2target.VerticalPadding
 			dims.Height = rowHeight*(len(obj.Class.Fields)+len(obj.Class.Methods)) + go2.Max(2*rowHeight, labelDims.Height+2*label.PADDING)
 		} else {
@@ -1961,12 +1985,14 @@ func GetTextDimensionsWithMono(mtexts []*d2target.MText, ruler *textmeasure.Rule
 		if t.Language != "" {
 			originalLineHeight := ruler.LineHeightFactor
 			ruler.LineHeightFactor = textmeasure.CODE_LINE_HEIGHT
+			defer func() {
+				ruler.LineHeightFactor = originalLineHeight
+			}()
 			if monoFontFamily != nil {
 				w, h = ruler.MeasureMono(monoFontFamily.Font(t.FontSize, d2fonts.FONT_STYLE_REGULAR), t.Text)
 			} else {
 				w, h = ruler.MeasureMono(d2fonts.SourceCodePro.Font(t.FontSize, d2fonts.FONT_STYLE_REGULAR), t.Text)
 			}
-			ruler.LineHeightFactor = originalLineHeight
 
 			// count empty leading and trailing lines since ruler will not be able to measure it
 			lines := strings.Split(t.Text, "\n")
@@ -1976,7 +2002,10 @@ func GetTextDimensionsWithMono(mtexts []*d2target.MText, ruler *textmeasure.Rule
 			}
 			numTrailing := 0
 			for i := len(lines) - 1; i >= 0; i-- {
-				if strings.TrimSpace(lines[i]) == "" {
+				// MeasureMono sets boundsWithDot=true, so a trailing line containing
+				// spaces/tabs already extends bounds to its Dot.Y; only truly empty
+				// trailing lines (or lines containing only '\r') are unmeasured.
+				if strings.Trim(lines[i], "\r") == "" {
 					numTrailing++
 				} else {
 					break
@@ -2128,12 +2157,8 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		paddingX, paddingY := s.GetDefaultPadding()
 		if compactHeader {
 			if sizing := obj.sequenceHeaderSizingText(obj.Text()); sizing != nil {
-				family := fontFamily
-				if obj.Style.Font != nil {
-					f, _ := d2fonts.LookupFamily(obj.Style.Font.Value)
-					family = &f
-				}
-				if dims := GetTextDimensions(mtexts, ruler, sizing, family); dims != nil {
+				family := resolveStyleFont(obj.Style.Font, fontFamily, monoFontFamily)
+				if dims := GetTextDimensionsWithMono(mtexts, ruler, sizing, family, monoFontFamily); dims != nil {
 					contentBox.Width, contentBox.Height = float64(dims.Width), float64(dims.Height)
 				}
 			}
@@ -2176,11 +2201,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		obj.SizeToContent(contentBox.Width, contentBox.Height, paddingX, paddingY)
 	}
 	for _, edge := range g.Edges {
-		usedFont := fontFamily
-		if edge.Style.Font != nil {
-			f, _ := d2fonts.LookupFamily(edge.Style.Font.Value)
-			usedFont = &f
-		}
+		usedFont := resolveStyleFont(edge.Style.Font, fontFamily, monoFontFamily)
 
 		measureArrowhead := func(attrs *Attributes) error {
 			if attrs == nil || attrs.Label.Value == "" {
@@ -2190,21 +2211,9 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 				attrs.Label.Value = strings.ToUpper(attrs.Label.Value)
 			}
 			attrs.ApplyTextTransform()
-			arrowFont := fontFamily
-			if attrs.Style.Font != nil {
-				if strings.EqualFold(attrs.Style.Font.Value, "mono") {
-					if monoFontFamily != nil {
-						arrowFont = monoFontFamily
-					} else {
-						f := d2fonts.SourceCodePro
-						arrowFont = &f
-					}
-				} else if f, ok := d2fonts.LookupFamily(attrs.Style.Font.Value); ok {
-					arrowFont = &f
-				}
-			}
+			arrowFont := resolveStyleFont(attrs.Style.Font, fontFamily, monoFontFamily)
 			t := edge.ArrowheadText(attrs)
-			dims := GetTextDimensions(mtexts, ruler, t, arrowFont)
+			dims := GetTextDimensionsWithMono(mtexts, ruler, t, arrowFont, monoFontFamily)
 			if dims == nil {
 				return fmt.Errorf("dimensions for arrowhead label %#v not found", t)
 			}
@@ -2247,7 +2256,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 				return err
 			}
 		} else {
-			dims = GetTextDimensions(mtexts, ruler, edge.measurementText(), usedFont)
+			dims = GetTextDimensionsWithMono(mtexts, ruler, edge.measurementText(), usedFont, monoFontFamily)
 		}
 		if dims == nil {
 			return fmt.Errorf("dimensions for edge label %#v not found", edge.Text())

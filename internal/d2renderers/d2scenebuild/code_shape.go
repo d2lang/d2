@@ -241,6 +241,9 @@ func cloneCodeStrokeWithoutDashes(stroke *d2scene.Stroke) *d2scene.Stroke {
 func codeTokenText(value string) string {
 	value = strings.TrimSuffix(value, "\n")
 	value = strings.TrimSuffix(value, "\r")
+	if strings.ContainsRune(value, '\r') {
+		value = strings.ReplaceAll(value, "\r", " ")
+	}
 	return strings.ReplaceAll(value, "\t", "    ")
 }
 

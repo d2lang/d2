@@ -607,9 +607,10 @@ type markdownPainter struct {
 func (p *markdownPainter) measure(n *html.Node, ctx markdownPaintContext) blockAttrs {
 	original := p.ruler.LineHeightFactor
 	p.ruler.LineHeightFactor = ctx.lineHeightFactor
-	attrs := p.ruler.measureCSSNode(0, n, ctx.fontFamily, ctx.monoFontFamily, ctx.fontSize, ctx.fontScale, ctx.fontStyle, ctx.bold, ctx.italic)
-	p.ruler.LineHeightFactor = original
-	return attrs
+	defer func() {
+		p.ruler.LineHeightFactor = original
+	}()
+	return p.ruler.measureCSSNode(0, n, ctx.fontFamily, ctx.monoFontFamily, ctx.fontSize, ctx.fontScale, ctx.fontStyle, ctx.bold, ctx.italic)
 }
 
 func (p *markdownPainter) childContext(n *html.Node, ctx markdownPaintContext) markdownPaintContext {
@@ -1332,7 +1333,7 @@ func (p *markdownPainter) atomizeInlineTokens(tokens []markdownInlineToken) []ma
 				atom.breakBefore = breakOffsets[pieceStart]
 				atom.breakAfterSoftHyphen = atom.breakBefore && strings.HasSuffix(combinedText[:pieceStart], "\u00ad")
 				if strings.HasSuffix(piece, "\u00ad") {
-					piece = strings.TrimSuffix(piece, "\u00ad")
+					piece = strings.TrimRight(piece, "\u00ad")
 					atom.softHyphenEnd = true
 				}
 				p.appendInlineTextAtoms(&atoms, atom, piece)
@@ -1347,6 +1348,7 @@ func (p *markdownPainter) atomizeInlineTokens(tokens []markdownInlineToken) []ma
 
 func (p *markdownPainter) appendInlineTextAtoms(atoms *[]markdownInlineToken, token markdownInlineToken, text string) {
 	if text == "" && token.softHyphenEnd {
+		token.text = ""
 		token.width = 0
 		*atoms = append(*atoms, token)
 		return

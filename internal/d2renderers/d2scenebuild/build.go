@@ -1133,7 +1133,7 @@ func (b *builder) buildShapeText(targetShape d2target.Shape) ([]*d2scene.Node, e
 	if err != nil {
 		return nil, err
 	}
-	lines := strings.Split(targetShape.Label, "\n")
+	lines := strings.Split(normalizeLabelCarriageReturns(targetShape.Label), "\n")
 	if len(lines) > 1 {
 		fill = labelGradient(fill, topLeft.X, topLeft.Y, targetShape.LabelWidth, targetShape.LabelHeight)
 	}
