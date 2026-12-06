@@ -41,6 +41,16 @@ func simplifyPoints(g *layoutgraph.Graph, edge *layoutgraph.Edge, guard *routeWo
 		return points, guard.step()
 	}
 
+	if !edge.IsLoop() && !edge.IsCurve {
+		unlooped, changed, err := unloopSelfCrossingOrthogonal(edge, points, guard)
+		if err != nil {
+			return nil, err
+		}
+		if changed {
+			return unlooped, nil
+		}
+	}
+
 	// Make a copy of the points to avoid modifying the original
 	result := []*geo.Point{points[0]}
 	i := 0
@@ -248,6 +258,125 @@ func simplifyPoints(g *layoutgraph.Graph, edge *layoutgraph.Edge, guard *routeWo
 	}
 
 	return result, nil
+}
+
+// unloopSelfCrossingOrthogonal removes self-crossing orthogonal loops by
+// cutting directly through the intersection of two non-adjacent perpendicular
+// segments. Both emitted legs are strict sub-segments of the existing route and
+// therefore cannot introduce new node obstructions or edge crossings.
+func unloopSelfCrossingOrthogonal(edge *layoutgraph.Edge, points []*geo.Point, guard *routeWorkGuard) ([]*geo.Point, bool, error) {
+	for i := 0; i < len(points)-4; i++ {
+		if err := guard.step(); err != nil {
+			return nil, false, err
+		}
+		p1, p2 := points[i], points[i+1]
+		if *p1 == *p2 || (!isHorizontalSegment(p1, p2) && !isVerticalSegment(p1, p2)) {
+			continue
+		}
+		for j := i + 3; j < len(points)-1; j++ {
+			if err := guard.step(); err != nil {
+				return nil, false, err
+			}
+			p3, p4 := points[j], points[j+1]
+			if *p3 == *p4 {
+				continue
+			}
+			ix := findIntersectionPoint(p1, p2, p3, p4)
+			if ix == nil {
+				continue
+			}
+			if !pointOnOrthogonalSegment(ix, p1, p2) || !pointOnOrthogonalSegment(ix, p3, p4) {
+				continue
+			}
+			// Preserve port departure/approach when collapsing touches an endpoint.
+			if i == 0 && edge.From != nil && edge.From.TopLeft != nil && edge.From.ContainsPoint(p1, 1) {
+				if *ix == *p1 {
+					continue
+				}
+				if !sameRouteDirection(p1, p2, p1, ix) {
+					continue
+				}
+			}
+			if j == len(points)-2 && edge.To != nil && edge.To.TopLeft != nil && edge.To.ContainsPoint(p4, 1) {
+				if *ix == *p4 {
+					continue
+				}
+				if !sameRouteDirection(p3, p4, ix, p4) {
+					continue
+				}
+			}
+			// Validate splice-boundary backtracking in O(1) before allocating so
+			// rejected cuts never do O(P) work and untouched tail segments cannot
+			// interfere with unlooping an earlier self-crossing.
+			if i > 0 && *ix != *p1 && oppositeRouteDirection(points[i-1], p1, p1, ix) {
+				continue
+			}
+			nextIdx := j + 1
+			for nextIdx < len(points) && *points[nextIdx] == *ix {
+				if err := guard.step(); err != nil {
+					return nil, false, err
+				}
+				nextIdx++
+			}
+			var inPrev *geo.Point
+			if *ix != *p1 {
+				inPrev = p1
+			} else if i > 0 {
+				inPrev = points[i-1]
+			}
+			if inPrev != nil && nextIdx < len(points) && oppositeRouteDirection(inPrev, ix, ix, points[nextIdx]) {
+				continue
+			}
+
+			// Accepted cut: charge the splice build once and construct out.
+			if err := guard.add(uint64(i + 1 + (len(points) - nextIdx))); err != nil {
+				return nil, false, err
+			}
+			out := make([]*geo.Point, 0, i+2+(len(points)-nextIdx))
+			out = append(out, points[:i+1]...)
+			if *ix != *out[len(out)-1] {
+				if len(out) >= 2 && sameRouteDirection(out[len(out)-2], out[len(out)-1], out[len(out)-1], ix) {
+					out[len(out)-1] = ix
+				} else {
+					out = append(out, ix)
+				}
+			}
+			if nextIdx < len(points) {
+				firstTail := points[nextIdx]
+				if len(out) >= 2 && sameRouteDirection(out[len(out)-2], out[len(out)-1], out[len(out)-1], firstTail) {
+					out[len(out)-1] = firstTail
+				} else {
+					out = append(out, firstTail)
+				}
+				out = append(out, points[nextIdx+1:]...)
+			}
+			if len(out) >= 2 && len(out) < len(points) {
+				return out, true, nil
+			}
+		}
+	}
+	return points, false, nil
+}
+
+func pointOnOrthogonalSegment(p, a, b *geo.Point) bool {
+	if p == nil || a == nil || b == nil {
+		return false
+	}
+	if a.Y == b.Y {
+		minX, maxX := a.X, b.X
+		if minX > maxX {
+			minX, maxX = maxX, minX
+		}
+		return p.Y == a.Y && p.X >= minX && p.X <= maxX
+	}
+	if a.X == b.X {
+		minY, maxY := a.Y, b.Y
+		if minY > maxY {
+			minY, maxY = maxY, minY
+		}
+		return p.X == a.X && p.Y >= minY && p.Y <= maxY
+	}
+	return false
 }
 
 // findIntersectionPoint calculates the intersection point of the lines p1→p2 and p3→p4

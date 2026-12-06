@@ -63,7 +63,7 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # Includes 50,000 bytes above the 46,550,000-byte baseline for TALA's refinement
 # fixes and hierarchy order/overhang/2D packing guards (macos/amd64 measures
 # 46,552,928 bytes).
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-46600000}
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-46650000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
