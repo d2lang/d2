@@ -231,3 +231,53 @@ func TestFlowContinuityPreservesBoundedAllocationFreeEvaluation(t *testing.T) {
 		t.Fatalf("degree-nine node has cost %v", got)
 	}
 }
+
+func TestFlowContinuityPrefersCardinalOverSlantedSpine(t *testing.T) {
+	if flowSpineWeight == 0 {
+		t.Skip("branch-only experiment")
+	}
+	for rotation := range 4 {
+		rotate := func(p geo.Point) geo.Point {
+			for range rotation {
+				p.X, p.Y = -p.Y, p.X
+			}
+			return p
+		}
+		slantedNode, slantedScratch := flowFixture([]geo.Point{
+			rotate(geo.Point{X: 21, Y: -112}),
+			rotate(geo.Point{X: -22, Y: 112}),
+		}, []bool{true, false})
+		kinkedNode, kinkedScratch := flowFixture([]geo.Point{
+			rotate(geo.Point{X: 21, Y: -112}),
+			rotate(geo.Point{X: 22, Y: 112}),
+		}, []bool{true, false})
+		halfAlignedNode, halfAlignedScratch := flowFixture([]geo.Point{
+			rotate(geo.Point{X: 0, Y: -112}),
+			rotate(geo.Point{X: -22, Y: 112}),
+		}, []bool{true, false})
+		cardinalNode, cardinalScratch := flowFixture([]geo.Point{
+			rotate(geo.Point{X: 0, Y: -112}),
+			rotate(geo.Point{X: 0, Y: 112}),
+		}, []bool{true, false})
+		diag45Node, diag45Scratch := flowFixture([]geo.Point{
+			rotate(geo.Point{X: 100, Y: -100}),
+			rotate(geo.Point{X: -100, Y: 100}),
+		}, []bool{true, false})
+
+		slanted := flowContinuityCost(slantedNode, slantedScratch)
+		kinked := flowContinuityCost(kinkedNode, kinkedScratch)
+		halfAligned := flowContinuityCost(halfAlignedNode, halfAlignedScratch)
+		cardinal := flowContinuityCost(cardinalNode, cardinalScratch)
+		diag45 := flowContinuityCost(diag45Node, diag45Scratch)
+
+		if math.Abs(slanted-kinked) > 1e-8 {
+			t.Fatalf("rotation %d: slanted=%v kinked=%v should match symmetrically", rotation, slanted, kinked)
+		}
+		if !(cardinal == 0 && cardinal < halfAligned && halfAligned < slanted) {
+			t.Fatalf("rotation %d: expected 0 == cardinal(%v) < halfAligned(%v) < slanted(%v)", rotation, cardinal, halfAligned, slanted)
+		}
+		if want := flowSpineWeight * diag45Node.Graph.TurnCost(); math.Abs(diag45-want) > 1e-8 {
+			t.Fatalf("rotation %d: 45-degree diagonal cost=%v want=%v", rotation, diag45, want)
+		}
+	}
+}

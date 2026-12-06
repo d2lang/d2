@@ -90,3 +90,58 @@ func TestPortSizingKeepsDistinctArrivalsAtUnchangedPeer(t *testing.T) {
 		})
 	}
 }
+
+func TestVaryingWidthChainAlignsNodesAndArrows(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+	}{
+		{
+			name: "default_height",
+			source: `
+gm: Become a Grandmaster
+qualify: Qualify for the Candidates Tournament
+win: Win the Candidates Tournament
+match: Beat the current World Champion
+
+gm -> qualify
+qualify -> win
+win -> match
+`,
+		},
+		{
+			name: "compact_37px_height",
+			source: `
+gm: Become a Grandmaster (GM) { height: 37 }
+qualify: Qualify for the Candidates Tournament { height: 37 }
+win: Win the Candidates Tournament { height: 37 }
+match: Defeat the former Champion { height: 37 }
+
+gm -> qualify -> win -> match
+`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, seed := range []int64{1, 2, 3} {
+				t.Run(fmt.Sprintf("seed_%d", seed), func(t *testing.T) {
+					d := compileRoutingDiagram(t, t.Context(), tc.source, seed, &d2svg.RenderOpts{})
+					require.Len(t, d.Shapes, 4)
+					require.Len(t, d.Connections, 3)
+
+					refCX := float64(d.Shapes[0].Pos.X) + float64(d.Shapes[0].Width)/2
+					for _, s := range d.Shapes[1:] {
+						cx := float64(s.Pos.X) + float64(s.Width)/2
+						require.InDelta(t, refCX, cx, 1.0, "shape %q center X=%v drifted from %v", s.ID, cx, refCX)
+					}
+					for _, e := range d.Connections {
+						require.GreaterOrEqual(t, len(e.Route), 2)
+						for _, pt := range e.Route {
+							require.InDelta(t, refCX, pt.X, 1.0, "connection %s->%s point X=%v drifted from spine %v", e.Src, e.Dst, pt.X, refCX)
+						}
+					}
+				})
+			}
+		})
+	}
+}
