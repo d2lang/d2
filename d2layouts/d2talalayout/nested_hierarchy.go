@@ -188,11 +188,17 @@ func judgeNestedPlacement(ctx context.Context, incumbent, candidate seedResult) 
 		// genuine forward rank boundary at the same number of forward pairs.
 		clearerRanks := separatedAfter > separatedBefore && candidate.score.area < incumbent.score.area
 		moreForward := to > from
-		if candidate.score.penalty > incumbent.score.penalty && !declaresDirection(g) {
-			// With no direction declared, "forward" is only an assumed downward
-			// reading order. It does not justify a drawing that scores worse on
-			// bends, crossings and labels.
-			moreForward, clearerRanks = false, false
+		if !declaresDirection(g) {
+			if candidate.score.penalty > incumbent.score.penalty {
+				// With no direction declared, "forward" is only an assumed downward
+				// reading order. It does not justify a drawing that scores worse on
+				// bends, crossings and labels.
+				moreForward, clearerRanks = false, false
+			} else if before.RouteLength > 0 && after.RouteLength > before.RouteLength*1.35 {
+				// Undeclared reading order also must not accept a large external wire
+				// explosion (e.g. leaving an external sibling stranded at the wrong end).
+				moreForward, clearerRanks = false, false
+			}
 		}
 		if moreForward || clearerRanks || candidate.score.compare(incumbent.score) < 0 || (candidate.score.area < incumbent.score.area && routing.NestedWireCost(g) <= routing.NestedWireCost(incumbent.graph)) {
 			candidate.seed = incumbent.seed
