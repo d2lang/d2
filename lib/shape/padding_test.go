@@ -81,7 +81,7 @@ func TestDefaultPaddingFitsInsideLabelsForAllShapes(t *testing.T) {
 	}
 }
 
-func TestCylinderAndQueuePreserveClassicPadding(t *testing.T) {
+func TestClassicAspectRatioShapesPreservePadding(t *testing.T) {
 	t.Parallel()
 
 	cyl := NewShape(CYLINDER_TYPE, geo.NewBox(geo.NewPoint(0, 0), 100, 100))
@@ -91,5 +91,9 @@ func TestCylinderAndQueuePreserveClassicPadding(t *testing.T) {
 	q := NewShape(QUEUE_TYPE, geo.NewBox(geo.NewPoint(0, 0), 100, 100))
 	if px, py := q.GetDefaultPadding(); px != 20 || py != 40 {
 		t.Fatalf("queue default padding = (%v, %v), want (20, 40)", px, py)
+	}
+	p := NewShape(PERSON_TYPE, geo.NewBox(geo.NewPoint(0, 0), 100, 100))
+	if px, py := p.GetDefaultPadding(); px != 10 || py != 40 {
+		t.Fatalf("person default padding = (%v, %v), want (10, 40)", px, py)
 	}
 }
