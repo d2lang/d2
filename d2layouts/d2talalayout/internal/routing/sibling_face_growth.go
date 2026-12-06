@@ -24,12 +24,12 @@ func (s *siblingFaceGrowth) restore() {
 // Grow a terminal's transverse face only when both added strips pay for a
 // new straight branch. Stay inside the existing envelope and preserve the
 // measured-size cap used by the flat visibility solver.
-func (env fanObstacles) fitSiblingFace(hub *layoutgraph.Node, edges []*layoutgraph.Edge, t nestedTrack, s *siblingFaceGrowth) error {
+func (env fanObstacles) fitSiblingFace(hub *layoutgraph.Node, edges []*layoutgraph.Edge, t *nestedTrack, s *siblingFaceGrowth) error {
 	if s == nil || len(hub.Edges) != len(edges) || hub.IsContainer() || hub.FixedTopLeft != nil || len(hub.Nears) > 0 || hub.Shape.AspectRatio1() || hub.Icon != nil ||
 		hub.Label != nil && (hub.Label.Position != label.InsideMiddleCenter || hub.Label.Width > hub.Width || hub.Label.Height > hub.Height) {
 		return nil
 	}
-	lo, hi := t.face(hub, true, 0).Y, t.face(hub, true, 1).Y
+	lo, hi := fanFaceSpan(hub, t.dir)
 	center := (lo + hi) / 2
 	hubLo, hubHi := siblingPortInterior(lo, hi)
 	targets := [2]bool{}
@@ -39,7 +39,7 @@ func (env fanObstacles) fitSiblingFace(hub *layoutgraph.Node, edges []*layoutgra
 			continue
 		}
 		peer := hub.Adjacent(e)
-		begin, end := t.face(peer, false, 0).Y, t.face(peer, false, 1).Y
+		begin, end := fanFaceSpan(peer, t.dir)
 		// Only a partially facing peer can justify a wider face. Distant
 		// branches belong on the side of the box regardless of its size.
 		if begin >= hi || end <= lo {
