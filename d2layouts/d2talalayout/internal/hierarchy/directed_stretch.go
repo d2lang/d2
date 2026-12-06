@@ -73,7 +73,7 @@ func IsStretchableDirectedLeaf(
 }
 
 func (p *directedScopePlacer) canStretchDirectedLeaf(n *layoutgraph.Node, parent *layoutgraph.Node, horizontal bool) (*layoutgraph.Node, bool) {
-	if p.measured == nil || n == nil {
+	if p.measured == nil || n == nil || n.Graph != p.g {
 		return nil, false
 	}
 	m := p.measured[n.ID]
