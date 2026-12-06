@@ -123,7 +123,10 @@ func (p *nestedPlacement) realignExternalSiblings(parent *layoutgraph.Node, oldW
 	}
 	parentMembers := make(map[*layoutgraph.Node]bool)
 	parentMembers[parent] = true
-	for _, desc := range g.AllDescendantNodes(parent, false) {
+	for _, desc := range g.AllDescendantNodes(parent, true) {
+		if err := p.guard.Step(); err != nil {
+			return err
+		}
 		parentMembers[desc] = true
 	}
 
@@ -137,23 +140,71 @@ func (p *nestedPlacement) realignExternalSiblings(parent *layoutgraph.Node, oldW
 		outerMaxY = outer.TopLeft.Y + outer.Height - pad.Bottom()
 	}
 
+	_, _, pMargR, pMargB := shapeMargins(parent)
 	shrunkW := math.Max(0, oldW-parent.Width)
 	shrunkH := math.Max(0, oldH-parent.Height)
+
+	type alignPair struct {
+		src, dst *layoutgraph.Node
+	}
 
 	for _, sib := range siblings {
 		if err := p.guard.Step(); err != nil {
 			return err
 		}
-		if sib == nil || sib == parent || sib.TopLeft == nil || sib.FixedTopLeft != nil || len(sib.Nears) > 0 {
+		if sib == nil || sib == parent || sib.TopLeft == nil || sib.FixedTopLeft != nil ||
+			len(sib.Nears) > 0 || sib.Cluster != nil || sib.IsClusterVessel() ||
+			sib.Sequence != nil || g.Sequences[sib] != nil {
 			continue
 		}
-		sibMembers := make(map[*layoutgraph.Node]bool)
+		sibDescendants := g.AllDescendantNodes(sib, true)
+		sibMembers := make(map[*layoutgraph.Node]bool, len(sibDescendants)+1)
 		sibMembers[sib] = true
-		for _, desc := range g.AllDescendantNodes(sib, false) {
+		descBlocked := false
+		for _, desc := range sibDescendants {
+			if err := p.guard.Step(); err != nil {
+				return err
+			}
+			if desc == nil || desc.TopLeft == nil || desc.FixedTopLeft != nil || desc.Sequence != nil || g.Sequences[desc] != nil {
+				descBlocked = true
+				break
+			}
 			sibMembers[desc] = true
 		}
+		if descBlocked {
+			continue
+		}
+		for _, desc := range sibDescendants {
+			for nearNode := range desc.Nears {
+				if !sibMembers[nearNode] {
+					descBlocked = true
+					break
+				}
+			}
+			if descBlocked {
+				break
+			}
+			if desc.Cluster != nil {
+				if desc.Cluster.Vessel != nil && !sibMembers[desc.Cluster.Vessel] {
+					descBlocked = true
+					break
+				}
+				for _, cm := range desc.Cluster.Nodes {
+					if !sibMembers[cm] {
+						descBlocked = true
+						break
+					}
+				}
+				if descBlocked {
+					break
+				}
+			}
+		}
+		if descBlocked {
+			continue
+		}
 
-		var targets []*layoutgraph.Node
+		var pairs []alignPair
 		hasOtherExternalEdge := false
 		for _, e := range g.Edges {
 			if err := p.guard.Step(); err != nil {
@@ -167,20 +218,20 @@ func (p *nestedPlacement) realignExternalSiblings(parent *layoutgraph.Node, oldW
 			if fromInSib == toInSib {
 				continue
 			}
-			other := e.To
+			src, dst := e.From, e.To
 			if toInSib {
-				other = e.From
+				src, dst = e.To, e.From
 			}
-			if parentMembers[other] {
-				if other.TopLeft != nil {
-					targets = append(targets, other)
+			if parentMembers[dst] {
+				if src.TopLeft != nil && dst.TopLeft != nil {
+					pairs = append(pairs, alignPair{src: src, dst: dst})
 				}
 			} else {
 				hasOtherExternalEdge = true
 				break
 			}
 		}
-		if hasOtherExternalEdge || len(targets) == 0 {
+		if hasOtherExternalEdge || len(pairs) == 0 {
 			continue
 		}
 
@@ -192,6 +243,7 @@ func (p *nestedPlacement) realignExternalSiblings(parent *layoutgraph.Node, oldW
 		oldRight, oldBottom := pLeft+oldW, pTop+oldH
 		sLeft, sTop := sib.TopLeft.X, sib.TopLeft.Y
 		sRight, sBottom := sLeft+sib.Width, sTop+sib.Height
+		sMargL, sMargT, sMargR, sMargB := shapeMargins(sib)
 
 		leftOf := sRight <= pLeft
 		rightOf := sLeft >= pRight
@@ -205,31 +257,31 @@ func (p *nestedPlacement) realignExternalSiblings(parent *layoutgraph.Node, oldW
 		dx, dy := 0.0, 0.0
 		switch {
 		case (leftOf || rightOf) && !origAboveOf && !origBelowOf:
-			minY, maxY := math.Inf(1), math.Inf(-1)
-			for _, t := range targets {
-				cy := t.TopLeft.Y + t.Height/2
-				minY = math.Min(minY, cy)
-				maxY = math.Max(maxY, cy)
+			minDY, maxDY := math.Inf(1), math.Inf(-1)
+			for _, pair := range pairs {
+				srcCY := pair.src.TopLeft.Y + pair.src.Height/2
+				dstCY := pair.dst.TopLeft.Y + pair.dst.Height/2
+				delta := dstCY - srcCY
+				minDY = math.Min(minDY, delta)
+				maxDY = math.Max(maxDY, delta)
 			}
-			targetY := (minY + maxY) / 2
-			candY := math.Round(targetY - sib.Height/2)
-			dy = candY - sTop
+			dy = math.Round((minDY + maxDY) / 2)
 			if rightOf && shrunkW > 0 {
-				candX := math.Max(pRight+layoutgraph.NodeGap, sLeft-shrunkW)
+				candX := math.Max(pRight+pMargR+sMargL+layoutgraph.NodeGap, sLeft-shrunkW)
 				dx = math.Round(candX - sLeft)
 			}
 		case (aboveOf || belowOf) && !origLeftOf && !origRightOf:
-			minX, maxX := math.Inf(1), math.Inf(-1)
-			for _, t := range targets {
-				cx := t.TopLeft.X + t.Width/2
-				minX = math.Min(minX, cx)
-				maxX = math.Max(maxX, cx)
+			minDX, maxDX := math.Inf(1), math.Inf(-1)
+			for _, pair := range pairs {
+				srcCX := pair.src.TopLeft.X + pair.src.Width/2
+				dstCX := pair.dst.TopLeft.X + pair.dst.Width/2
+				delta := dstCX - srcCX
+				minDX = math.Min(minDX, delta)
+				maxDX = math.Max(maxDX, delta)
 			}
-			targetX := (minX + maxX) / 2
-			candX := math.Round(targetX - sib.Width/2)
-			dx = candX - sLeft
+			dx = math.Round((minDX + maxDX) / 2)
 			if belowOf && shrunkH > 0 {
-				candY := math.Max(pBottom+layoutgraph.NodeGap, sTop-shrunkH)
+				candY := math.Max(pBottom+pMargB+sMargT+layoutgraph.NodeGap, sTop-shrunkH)
 				dy = math.Round(candY - sTop)
 			}
 		default:
@@ -242,12 +294,14 @@ func (p *nestedPlacement) realignExternalSiblings(parent *layoutgraph.Node, oldW
 		candLeft, candTop := sLeft+dx, sTop+dy
 		candRight, candBottom := candLeft+sib.Width, candTop+sib.Height
 		if outer != nil && outer.TopLeft != nil {
-			if candLeft < outerMinX || candTop < outerMinY || candRight > outerMaxX || candBottom > outerMaxY {
+			if candLeft-sMargL < outerMinX || candTop-sMargT < outerMinY ||
+				candRight+sMargR > outerMaxX || candBottom+sMargB > outerMaxY {
 				continue
 			}
 		}
 
-		// Check collision against every sibling including parent with NodeGap clearance.
+		// Check collision against every sibling including parent with decoration
+		// margins and NodeGap clearance.
 		collides := false
 		for _, other := range siblings {
 			if err := p.guard.Step(); err != nil {
@@ -256,10 +310,11 @@ func (p *nestedPlacement) realignExternalSiblings(parent *layoutgraph.Node, oldW
 			if other == nil || other == sib || other.TopLeft == nil {
 				continue
 			}
-			oLeft, oTop := other.TopLeft.X, other.TopLeft.Y
-			oRight, oBottom := oLeft+other.Width, oTop+other.Height
-			if candLeft < oRight+layoutgraph.NodeGap && candRight+layoutgraph.NodeGap > oLeft &&
-				candTop < oBottom+layoutgraph.NodeGap && candBottom+layoutgraph.NodeGap > oTop {
+			oMargL, oMargT, oMargR, oMargB := shapeMargins(other)
+			oLeft, oTop := other.TopLeft.X-oMargL, other.TopLeft.Y-oMargT
+			oRight, oBottom := other.TopLeft.X+other.Width+oMargR, other.TopLeft.Y+other.Height+oMargB
+			if candLeft-sMargL < oRight+layoutgraph.NodeGap && candRight+sMargR+layoutgraph.NodeGap > oLeft &&
+				candTop-sMargT < oBottom+layoutgraph.NodeGap && candBottom+sMargB+layoutgraph.NodeGap > oTop {
 				collides = true
 				break
 			}
@@ -268,22 +323,20 @@ func (p *nestedPlacement) realignExternalSiblings(parent *layoutgraph.Node, oldW
 			continue
 		}
 
-		// Require that moving sib does not increase total L1 distance to targets.
+		// Require that moving sib strictly reduces total L1 distance across its
+		// incident endpoint pairs into parent.
 		beforeDist, afterDist := 0.0, 0.0
-		oldCX, oldCY := sLeft+sib.Width/2, sTop+sib.Height/2
-		newCX, newCY := candLeft+sib.Width/2, candTop+sib.Height/2
-		for _, t := range targets {
-			tx, ty := t.TopLeft.X+t.Width/2, t.TopLeft.Y+t.Height/2
-			beforeDist += math.Abs(oldCX-tx) + math.Abs(oldCY-ty)
-			afterDist += math.Abs(newCX-tx) + math.Abs(newCY-ty)
+		for _, pair := range pairs {
+			srcCX, srcCY := pair.src.TopLeft.X+pair.src.Width/2, pair.src.TopLeft.Y+pair.src.Height/2
+			dstCX, dstCY := pair.dst.TopLeft.X+pair.dst.Width/2, pair.dst.TopLeft.Y+pair.dst.Height/2
+			beforeDist += math.Abs(srcCX-dstCX) + math.Abs(srcCY-dstCY)
+			afterDist += math.Abs(srcCX+dx-dstCX) + math.Abs(srcCY+dy-dstCY)
 		}
 		if afterDist >= beforeDist {
 			continue
 		}
 
-		for member := range sibMembers {
-			member.Translate(dx, dy)
-		}
+		sib.MoveWithChildren(dx, dy)
 	}
 	return nil
 }

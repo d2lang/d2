@@ -18,21 +18,26 @@ pc -> aws.cloudfront -> aws.public.alb
 pc -> aws.public.ec2: ssh`
 
 	d := compileRoutingDiagram(t, t.Context(), source, 1, nil)
-	var awsWidth, pcY int
-	foundAWS, foundPC := false, false
+	posY := make(map[string]int, len(d.Shapes))
+	var awsWidth int
+	foundAWS := false
 	for _, s := range d.Shapes {
-		switch s.ID {
-		case "aws":
+		posY[s.ID] = s.Pos.Y
+		if s.ID == "aws" {
 			awsWidth = s.Width
 			foundAWS = true
-		case "pc":
-			pcY = s.Pos.Y
-			foundPC = true
 		}
 	}
-	require.True(t, foundAWS && foundPC)
+	require.True(t, foundAWS)
+	for _, id := range []string{"pc", "aws.cloudfront", "aws.public.alb", "aws.public.ec2", "aws.rds"} {
+		_, ok := posY[id]
+		require.Truef(t, ok, "missing shape %s", id)
+	}
 	assert.Less(t, awsWidth, 650, "aws container should refit without 200px dead right margin (was 775)")
-	assert.Less(t, pcY, 350, "pc should align near aws.cloudfront/aws.public.ec2 instead of stranding at y=812")
+	assert.Less(t, posY["pc"], 350, "pc should align near aws.cloudfront/aws.public.ec2 instead of stranding at y=812")
+	assert.Less(t, posY["aws.cloudfront"], posY["aws.public.alb"], "aws.cloudfront -> aws.public.alb should flow downward")
+	assert.Less(t, posY["aws.public.alb"], posY["aws.rds"], "aws.public.alb -> aws.rds should flow downward")
+	assert.Less(t, posY["aws.public.ec2"], posY["aws.rds"], "aws.public.ec2 -> aws.rds should flow downward")
 
 	totalWire := 0.0
 	for _, c := range d.Connections {

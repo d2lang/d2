@@ -197,7 +197,7 @@ func judgeNestedPlacement(ctx context.Context, incumbent, candidate seedResult) 
 			} else if before.RouteLength > 0 && after.RouteLength > before.RouteLength*1.35 {
 				// Undeclared reading order also must not accept a large external wire
 				// explosion (e.g. leaving an external sibling stranded at the wrong end).
-				moreForward = false
+				moreForward, clearerRanks = false, false
 			}
 		}
 		if moreForward || clearerRanks || candidate.score.compare(incumbent.score) < 0 || (candidate.score.area < incumbent.score.area && routing.NestedWireCost(g) <= routing.NestedWireCost(incumbent.graph)) {

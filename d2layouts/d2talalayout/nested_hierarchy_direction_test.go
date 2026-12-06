@@ -7,6 +7,7 @@ import (
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/textmeasure"
@@ -129,6 +130,84 @@ func TestNestedJudgeTradesScoreOnlyForDeclaredDirection(t *testing.T) {
 		g.Directions[nil] = geo.Bottom
 	}
 	judge("direction: down", true)
+}
+
+func TestNestedJudgeRejectsUndeclaredWireBlowup(t *testing.T) {
+	source, input := directionTestInput(t, "shape: hierarchy\n"+judgeScoreSource)
+	incumbent, err := runLocalSeeds(t.Context(), input, []int64{3}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget := hierarchyPlacementBudget(input.graph)
+	candidate, _, err := buildNestedPlacement(t.Context(), source, input, incumbent, &budget, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if candidate.graph == nil {
+		t.Fatal("no nested candidate")
+	}
+	// Make candidate match incumbent's penalty with slightly larger area so only
+	// moreForward can admit it, and lengthen its edge routes relative to node
+	// scale (> 1.35x) without introducing any obstructions, crossings, or label hits.
+	candidate.score.penalty = incumbent.score.penalty
+	candidate.score.area = incumbent.score.area + 1
+	// Shift the topmost outer node upward far above the canvas and extend its
+	// outgoing routes vertically so scale stays fixed while RouteLength doubles.
+	var topNode *layoutgraph.Node
+	for _, n := range candidate.graph.Nodes {
+		if n.Container == nil && !n.IsContainer() && n.TopLeft != nil && len(n.Edges) > 0 {
+			if topNode == nil || n.TopLeft.Y < topNode.TopLeft.Y {
+				topNode = n
+			}
+		}
+	}
+	if topNode == nil {
+		t.Fatal("missing top-level leaf node")
+	}
+	const lift = 3000.0
+	topNode.TopLeft.Y -= lift
+	for _, e := range topNode.Edges {
+		if len(e.Points) < 2 {
+			continue
+		}
+		if e.From == topNode {
+			p0 := e.Points[0].Copy()
+			e.Points = append([]*geo.Point{geo.NewPoint(p0.X, p0.Y-lift)}, e.Points...)
+		} else if e.To == topNode {
+			pN := e.Points[len(e.Points)-1].Copy()
+			e.Points = append(e.Points, geo.NewPoint(pN.X, pN.Y-lift))
+		}
+	}
+	beforeMetrics, err := quality.Inspect(t.Context(), incumbent.graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterMetrics, err := quality.Inspect(t.Context(), candidate.graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterMetrics.RouteLength <= beforeMetrics.RouteLength*1.35 {
+		t.Fatalf("expected inflated RouteLength > 1.35x incumbent, got before=%v after=%v", beforeMetrics.RouteLength, afterMetrics.RouteLength)
+	}
+	// With an explicit direction declared, moreForward/clearerRanks still admits the candidate.
+	keptDeclared, err := judgeNestedPlacement(t.Context(), incumbent, candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keptDeclared.graph != candidate.graph {
+		t.Fatal("with declared direction, judge should still admit forward-flow candidate despite wire growth")
+	}
+	// Without a declared direction, >1.35x wire blowup must reject both moreForward and clearerRanks.
+	for _, g := range []*layoutgraph.Graph{incumbent.graph, candidate.graph} {
+		g.IsRootHierarchy = false
+	}
+	keptUndeclared, err := judgeNestedPlacement(t.Context(), incumbent, candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keptUndeclared.graph != incumbent.graph {
+		t.Fatal("without declared direction, judge must reject candidate whose route length exceeds 1.35x incumbent")
+	}
 }
 
 func directionTestInput(t *testing.T, source string) (*d2graph.Graph, seedInput) {
