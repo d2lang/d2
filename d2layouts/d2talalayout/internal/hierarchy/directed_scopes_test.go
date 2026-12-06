@@ -87,6 +87,297 @@ func TestMakeMinFASDAGNeutralEdgesInCycle(t *testing.T) {
 	}
 }
 
+func TestMakeMinFASDAGWeightedPrefersHeavyForwardBundle(t *testing.T) {
+	t.Parallel()
+
+	g := layoutgraph.NewGraph()
+	server := g.AddNode(layoutgraph.NewNode(1, 100, 60))
+	client := g.AddNode(layoutgraph.NewNode(2, 100, 60))
+	hooks := g.AddNode(layoutgraph.NewNode(3, 100, 60))
+	ui := g.AddNode(layoutgraph.NewNode(4, 100, 60))
+
+	addDir := func(u, v *layoutgraph.Node) {
+		e := g.Connect(u, v)
+		e.SourceArrowhead = layoutgraph.NoArrowhead
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+	}
+	// Modeled after lion_reader_frontend where client is declared before hooks,
+	// yet hooks->client carries 3 distinct leaf edges vs ui->hooks carrying 2.
+	addDir(server, client)
+	addDir(server, hooks)
+	addDir(hooks, server)
+	addDir(hooks, client)
+	addDir(client, ui)
+	addDir(ui, hooks)
+
+	pairWeights := map[directedNodePair]int{
+		{server, client}: 1,
+		{server, hooks}:  2,
+		{hooks, server}:  1,
+		{hooks, client}:  3,
+		{client, ui}:     3,
+		{ui, hooks}:      2,
+	}
+
+	guard, err := limits.NewWorkGuard(t.Context(), "TestWeightedFAS", limits.MaxEngineWorkUnits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	placer := &directedScopePlacer{
+		g:         g,
+		declOrder: map[layoutgraph.EntityID]int{1: 0, 2: 1, 3: 2, 4: 3},
+		guard:     guard,
+	}
+
+	h, ok, err := placer.rankDirectedComponentWeighted(t.Context(), g, pairWeights)
+	if err != nil {
+		t.Fatalf("rankDirectedComponentWeighted error: %v", err)
+	}
+	if !ok || h == nil {
+		t.Fatal("expected valid hierarchy from weighted FAS")
+	}
+	lvl := h.Levels()
+	if !(lvl[server] < lvl[hooks] && lvl[hooks] < lvl[client] && lvl[client] < lvl[ui]) {
+		t.Fatalf("expected server < hooks < client < ui, got levels server=%d hooks=%d client=%d ui=%d",
+			lvl[server], lvl[hooks], lvl[client], lvl[ui])
+	}
+}
+
+func TestBuildDirectedPairWeightsDeduplicatesIdenticalLeafPairsAndCaps(t *testing.T) {
+	t.Parallel()
+
+	a := layoutgraph.NewNode(1, 50, 50)
+	b := layoutgraph.NewNode(2, 50, 50)
+	c := layoutgraph.NewNode(3, 50, 50)
+	orig := map[directedNodePair]map[[2]layoutgraph.EntityID]struct{}{
+		// 5 duplicate arrows between the same two leaves collapse to 1 pair.
+		{b, a}: {
+			{20, 10}: {},
+		},
+		// 6 distinct leaf pairs between a and b are capped at maxDirectedPairWeight (4).
+		{a, b}: {
+			{10, 20}: {}, {10, 21}: {}, {11, 20}: {}, {11, 21}: {}, {12, 20}: {}, {12, 21}: {},
+		},
+		// 2 distinct leaf pairs between b and c stay 2.
+		{b, c}: {
+			{20, 30}: {}, {21, 31}: {},
+		},
+	}
+	w := buildDirectedPairWeights(orig)
+	if w[directedNodePair{b, a}] != 1 {
+		t.Fatalf("duplicate return arc weight = %d, want 1", w[directedNodePair{b, a}])
+	}
+	if w[directedNodePair{a, b}] != maxDirectedPairWeight {
+		t.Fatalf("capped forward bundle weight = %d, want %d", w[directedNodePair{a, b}], maxDirectedPairWeight)
+	}
+	if w[directedNodePair{b, c}] != 2 {
+		t.Fatalf("2-pair bundle weight = %d, want 2", w[directedNodePair{b, c}])
+	}
+}
+
+func TestMakeMinFASDAGWeighted1OptMutualTwoCycle(t *testing.T) {
+	t.Parallel()
+
+	g := layoutgraph.NewGraph()
+	// Decl order [n2, n0, n1, n3, n4] causes greedy ELS to tie-break on n2 and
+	// produce [n2, n3, n4, n1, n0] (backWeight=5), forcing weighted 1-opt to move
+	// n0 across the mutual 2-cycle n0<->n1 to [n0, n2, n3, n4, n1] (backWeight=4).
+	n2 := g.AddNode(layoutgraph.NewNode(2, 60, 40))
+	n0 := g.AddNode(layoutgraph.NewNode(0, 60, 40))
+	n1 := g.AddNode(layoutgraph.NewNode(1, 60, 40))
+	n3 := g.AddNode(layoutgraph.NewNode(3, 60, 40))
+	n4 := g.AddNode(layoutgraph.NewNode(4, 60, 40))
+
+	weights := make(map[directedNodePair]int)
+	addDir := func(u, v *layoutgraph.Node, w int) {
+		e := g.Connect(u, v)
+		e.SourceArrowhead = layoutgraph.NoArrowhead
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		weights[directedNodePair{u, v}] = w
+	}
+	addDir(n0, n1, 1)
+	addDir(n1, n0, 3)
+	addDir(n0, n2, 4)
+	addDir(n2, n1, 1)
+	addDir(n2, n3, 4)
+	addDir(n3, n1, 1)
+	addDir(n3, n4, 4)
+	addDir(n4, n0, 1)
+	addDir(n4, n1, 1)
+
+	guard, err := limits.NewWorkGuard(t.Context(), "TestWeighted1Opt", limits.MaxEngineWorkUnits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	placer := &directedScopePlacer{
+		g:         g,
+		declOrder: map[layoutgraph.EntityID]int{2: 0, 0: 1, 1: 2, 3: 3, 4: 4},
+		guard:     guard,
+	}
+
+	dag, backCount, backWeight, err := placer.makeMinFASDAGWeighted(t.Context(), g, weights)
+	if err != nil {
+		t.Fatalf("makeMinFASDAGWeighted error: %v", err)
+	}
+	if backCount != 2 || backWeight != 4 {
+		t.Fatalf("got backCount=%d backWeight=%d, want 2 and 4 after 1-opt move", backCount, backWeight)
+	}
+	topo, err := topologicalOrder(dag, guard)
+	if err != nil {
+		t.Fatalf("topologicalOrder error: %v", err)
+	}
+	if len(topo) != len(dag.Nodes) {
+		t.Fatalf("expected acyclic DAG with %d nodes, got %d", len(dag.Nodes), len(topo))
+	}
+	byID := make(map[layoutgraph.EntityID]*layoutgraph.Node, len(dag.Nodes))
+	for _, n := range dag.Nodes {
+		byID[n.ID] = n
+	}
+	if !(topo[byID[0]] < topo[byID[2]] && topo[byID[2]] < topo[byID[3]] && topo[byID[3]] < topo[byID[4]] && topo[byID[4]] < topo[byID[1]]) {
+		t.Fatalf("expected topo order n0 < n2 < n3 < n4 < n1, got %v", topo)
+	}
+}
+
+func TestRankDirectedComponentWeightedWithSourcesGuard(t *testing.T) {
+	t.Parallel()
+
+	addDir := func(g *layoutgraph.Graph, weights map[directedNodePair]int, u, v *layoutgraph.Node, w int) {
+		e := g.Connect(u, v)
+		e.SourceArrowhead = layoutgraph.NoArrowhead
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		weights[directedNodePair{u, v}] = w
+	}
+
+	t.Run("adopts FAS when true source feeds cycle with heavy back-bundle", func(t *testing.T) {
+		g := layoutgraph.NewGraph()
+		s := g.AddNode(layoutgraph.NewNode(1, 60, 40))
+		b := g.AddNode(layoutgraph.NewNode(2, 60, 40))
+		a := g.AddNode(layoutgraph.NewNode(3, 60, 40))
+		w := make(map[directedNodePair]int)
+		// Authoring DFS visits s -> b -> a, reversing a->b (weight 4).
+		// FAS orders s -> a -> b, reversing b->a (weight 1): saves 3 weight with same backPairs=1.
+		addDir(g, w, s, b, 1)
+		addDir(g, w, s, a, 1)
+		addDir(g, w, b, a, 1)
+		addDir(g, w, a, b, 4)
+
+		guard, err := limits.NewWorkGuard(t.Context(), "TestSourcesAdopt", limits.MaxEngineWorkUnits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		placer := &directedScopePlacer{g: g, declOrder: map[layoutgraph.EntityID]int{1: 0, 2: 1, 3: 2}, guard: guard}
+		h, ok, err := placer.rankDirectedComponentWeighted(t.Context(), g, w)
+		if err != nil || !ok {
+			t.Fatalf("rankDirectedComponentWeighted failed: ok=%v err=%v", ok, err)
+		}
+		lvl := h.Levels()
+		if !(lvl[s] < lvl[a] && lvl[a] < lvl[b]) {
+			t.Fatalf("expected FAS order s < a < b, got s=%d a=%d b=%d", lvl[s], lvl[a], lvl[b])
+		}
+	})
+
+	t.Run("keeps authoring DFS when FAS would increase unique back-pairs", func(t *testing.T) {
+		g := layoutgraph.NewGraph()
+		s := g.AddNode(layoutgraph.NewNode(1, 60, 40))
+		a := g.AddNode(layoutgraph.NewNode(2, 60, 40))
+		b := g.AddNode(layoutgraph.NewNode(3, 60, 40))
+		c := g.AddNode(layoutgraph.NewNode(4, 60, 40))
+		w := make(map[directedNodePair]int)
+		// Authoring DFS: s -> a -> b -> c with c -> a (weight 4, backPairs=1).
+		// Putting c before a saves weight (4 -> 2) only by turning BOTH a->c (1)
+		// and b->c (1) backward (backPairs=2 > 1), so source-anchored DFS is kept.
+		addDir(g, w, s, a, 1)
+		addDir(g, w, a, b, 1)
+		addDir(g, w, a, c, 1)
+		addDir(g, w, b, c, 1)
+		addDir(g, w, c, a, 4)
+
+		guard, err := limits.NewWorkGuard(t.Context(), "TestSourcesKeepDFS", limits.MaxEngineWorkUnits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		placer := &directedScopePlacer{g: g, declOrder: map[layoutgraph.EntityID]int{1: 0, 2: 1, 3: 2, 4: 3}, guard: guard}
+		h, ok, err := placer.rankDirectedComponentWeighted(t.Context(), g, w)
+		if err != nil || !ok {
+			t.Fatalf("rankDirectedComponentWeighted failed: ok=%v err=%v", ok, err)
+		}
+		lvl := h.Levels()
+		if !(lvl[s] < lvl[a] && lvl[a] < lvl[b] && lvl[b] < lvl[c]) {
+			t.Fatalf("expected DFS order s < a < b < c, got s=%d a=%d b=%d c=%d", lvl[s], lvl[a], lvl[b], lvl[c])
+		}
+	})
+}
+
+func TestRankScopeChildrenWeightedAndDeclOrder(t *testing.T) {
+	t.Parallel()
+
+	g := layoutgraph.NewGraph()
+	cMid := g.AddNode(layoutgraph.NewNode(1, 120, 80))
+	cMid.SetContainer(true)
+	cSink := g.AddNode(layoutgraph.NewNode(2, 120, 80))
+	cSink.SetContainer(true)
+	cSrc := g.AddNode(layoutgraph.NewNode(3, 120, 80))
+	cSrc.SetContainer(true)
+
+	m1, m2 := g.AddNode(layoutgraph.NewNode(11, 40, 30)), g.AddNode(layoutgraph.NewNode(12, 40, 30))
+	k1, k2 := g.AddNode(layoutgraph.NewNode(21, 40, 30)), g.AddNode(layoutgraph.NewNode(22, 40, 30))
+	s1, s2 := g.AddNode(layoutgraph.NewNode(31, 40, 30)), g.AddNode(layoutgraph.NewNode(32, 40, 30))
+	g.AddNodeToContainer(nil, cMid)
+	g.AddNodeToContainer(nil, cSink)
+	g.AddNodeToContainer(nil, cSrc)
+	g.AddNodeToContainer(cMid, m1)
+	g.AddNodeToContainer(cMid, m2)
+	g.AddNodeToContainer(cSink, k1)
+	g.AddNodeToContainer(cSink, k2)
+	g.AddNodeToContainer(cSrc, s1)
+	g.AddNodeToContainer(cSrc, s2)
+
+	var scopeEdges []*layoutgraph.Edge
+	addRev := func(to, from *layoutgraph.Node) {
+		// Reverse arrow: to <- from (logical from -> to)
+		e := g.Connect(to, from)
+		e.SourceArrowhead = layoutgraph.TriangleArrowhead
+		e.TargetArrowhead = layoutgraph.NoArrowhead
+		scopeEdges = append(scopeEdges, e)
+	}
+	addFwd := func(from, to *layoutgraph.Node) {
+		e := g.Connect(from, to)
+		e.SourceArrowhead = layoutgraph.NoArrowhead
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		scopeEdges = append(scopeEdges, e)
+	}
+	// 2 distinct leaf edges src -> mid (using <- syntax), 2 distinct mid -> sink,
+	// and 4 duplicate parallel feedback arrows between the SAME two leaves k1 -> s1.
+	addRev(m1, s1)
+	addRev(m2, s2)
+	addFwd(m1, k1)
+	addFwd(m2, k2)
+	for range 4 {
+		addFwd(k1, s1)
+	}
+
+	guard, err := limits.NewWorkGuard(t.Context(), "TestRankScopeChildren", limits.MaxEngineWorkUnits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decl := map[layoutgraph.EntityID]int{1: 0, 2: 1, 3: 2}
+	ranks, err := rankScopeChildren(t.Context(), []*layoutgraph.Node{cMid, cSink, cSrc}, scopeEdges, func(n, scope *layoutgraph.Node) *layoutgraph.Node {
+		for cur := n; cur != nil; cur = cur.Container {
+			if cur.Container == scope {
+				return cur
+			}
+		}
+		return nil
+	}, nil, decl, guard)
+	if err != nil {
+		t.Fatalf("rankScopeChildren error: %v", err)
+	}
+	if !(ranks[cSrc] < ranks[cMid] && ranks[cMid] < ranks[cSink]) {
+		t.Fatalf("expected weighted ranks src < mid < sink, got src=%d mid=%d sink=%d",
+			ranks[cSrc], ranks[cMid], ranks[cSink])
+	}
+}
+
 func TestCanSafelyReflectContainerGuards(t *testing.T) {
 	makeBase := func() (*layoutgraph.Graph, *layoutgraph.Node, *layoutgraph.Node, *layoutgraph.Node) {
 		g := layoutgraph.NewGraph()
