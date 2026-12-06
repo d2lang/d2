@@ -189,29 +189,43 @@ func (snapshot labelPlacementSnapshot) restore() {
 }
 
 func nodeOverlapCount(node *layoutgraph.Node, nodes layoutgraph.Nodes, delta float64, guard *labelPlacementWorkGuard) (int, error) {
-	count := 0
+	padded, _, err := nodeOverlapCounts(node, nodes, delta, guard)
+	return padded, err
+}
+
+func nodeOverlapCounts(node *layoutgraph.Node, nodes layoutgraph.Nodes, delta float64, guard *labelPlacementWorkGuard) (padded, exact int, err error) {
 	for _, otherNode := range nodes {
 		if err := guard.step(); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		if node.LabelBoxesOverlap(otherNode, delta) {
-			count++
+			padded++
+			if delta == 0 || node.LabelBoxesOverlap(otherNode, 0) {
+				exact++
+			}
 		}
 	}
-	return count, nil
+	return padded, exact, nil
 }
 
 func partialNodeOverlapCount(node *layoutgraph.Node, nodes layoutgraph.Nodes, delta float64, guard *labelPlacementWorkGuard) (int, error) {
-	count := 0
+	padded, _, err := partialNodeOverlapCounts(node, nodes, delta, guard)
+	return padded, err
+}
+
+func partialNodeOverlapCounts(node *layoutgraph.Node, nodes layoutgraph.Nodes, delta float64, guard *labelPlacementWorkGuard) (padded, exact int, err error) {
 	for _, otherNode := range nodes {
 		if err := guard.step(); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		if node.LabelBoxesOverlap(otherNode, delta) && !otherNode.Covers(node) {
-			count++
+			padded++
+			if delta == 0 || node.LabelBoxesOverlap(otherNode, 0) {
+				exact++
+			}
 		}
 	}
-	return count, nil
+	return padded, exact, nil
 }
 
 type nodeOverlapStats struct {
@@ -262,21 +276,28 @@ func nodeOverlapArea(node *layoutgraph.Node, nodes layoutgraph.Nodes, delta floa
 }
 
 func edgeOverlapCount(node *layoutgraph.Node, edges layoutgraph.Edges, delta float64, guard *labelPlacementWorkGuard) (int, error) {
-	count := 0
+	padded, _, err := edgeOverlapCounts(node, edges, delta, guard)
+	return padded, err
+}
+
+func edgeOverlapCounts(node *layoutgraph.Node, edges layoutgraph.Edges, delta float64, guard *labelPlacementWorkGuard) (padded, exact int, err error) {
 	for _, edge := range edges {
 		if err := guard.step(); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		for pointIndex := 1; pointIndex < len(edge.Points); pointIndex++ {
 			if err := guard.step(); err != nil {
-				return 0, err
+				return 0, 0, err
 			}
 			if node.OverlapsLine(edge.Points[pointIndex-1], edge.Points[pointIndex], delta) {
-				count++
+				padded++
+				if delta == 0 || node.OverlapsLine(edge.Points[pointIndex-1], edge.Points[pointIndex], 0) {
+					exact++
+				}
 			}
 		}
 	}
-	return count, nil
+	return padded, exact, nil
 }
 
 type edgeOverlapStats struct {

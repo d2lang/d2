@@ -146,8 +146,8 @@ var (
 		outCorners,
 	}
 	parallelogramLabels = [4]LabelSet{
-		inTopLeft | inMiddleCenter | inBottomRight | outTopRight | outBottomLeft,
-		outTopCenter | inTopCenter | inBottomCenter | outBottomCenter,
+		inTopLeft | inMiddleCenter | inBottomRight | outTopCenter | outBottomCenter,
+		outTopRight | outBottomLeft | inTopCenter | inBottomCenter,
 		outLeftMiddle | outLeftBottom | outRightTop | outRightMiddle | inTopRight | inMiddleLeft | inMiddleRight | inBottomLeft,
 		outTopLeft | outLeftTop | outRightBottom | outBottomRight,
 	}

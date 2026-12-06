@@ -154,7 +154,7 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 		bestScore := math.Inf(1)
 		if node.Icon != nil && !node.IsImage() {
 			if !node.Icon.PositionFixed() {
-				iconPositions := labelPositionPreferences(node)
+				iconPositions := iconPositionPreferences(node)
 				for _, iconPosition := range iconPositions {
 					if err := checkCanceled(); err != nil {
 						return err
@@ -231,7 +231,8 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 			siblingsAndChildren = append(siblingsAndChildren, fakeIconNode)
 		}
 
-		bestScore = math.Inf(1)
+		bestExactScore := math.Inf(1)
+		bestPaddedScore := math.Inf(1)
 		var bestLabelPosition label.Position
 		tranches := labelPositionPreferenceTranches(node)
 		for _, tranch := range tranches {
@@ -275,15 +276,15 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 				// │  label   │
 				// │          │
 				// └──────────┘
-				siblingOverlaps, err := nodeOverlapCount(fakeLabelNode, siblingsAndChildren, label.PADDING, guard)
+				siblingOverlaps, exactSiblings, err := nodeOverlapCounts(fakeLabelNode, siblingsAndChildren, label.PADDING, guard)
 				if err != nil {
 					return err
 				}
-				ancestorOverlaps, err := partialNodeOverlapCount(fakeLabelNode, ancestors, label.PADDING, guard)
+				ancestorOverlaps, exactAncestors, err := partialNodeOverlapCounts(fakeLabelNode, ancestors, label.PADDING, guard)
 				if err != nil {
 					return err
 				}
-				edgeOverlaps, err := edgeOverlapCount(fakeLabelNode, g.Edges, label.PADDING-1, guard)
+				edgeOverlaps, exactEdges, err := edgeOverlapCounts(fakeLabelNode, g.Edges, label.PADDING-1, guard)
 				if err != nil {
 					return err
 				}
@@ -298,16 +299,25 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 				if err != nil {
 					return err
 				}
-				labelOverlaps, err := nodeOverlapCount(fakeLabelNode, placedFakeNodes[fixed:], label.PADDING, guard)
-				labelOverlaps += fixedOverlaps
+				unfixedLabelOverlaps, exactUnfixedLabels, err := nodeOverlapCounts(fakeLabelNode, placedFakeNodes[fixed:], label.PADDING, guard)
 				if err != nil {
 					return err
 				}
-				score := scoreNodeLabelOverlaps(siblingOverlaps+ancestorOverlaps, edgeOverlaps, labelOverlaps)
-				if score < bestScore {
+				labelOverlaps := fixedOverlaps + unfixedLabelOverlaps
+				exactLabels := fixedOverlaps + exactUnfixedLabels
+				paddedScore := scoreNodeLabelOverlaps(siblingOverlaps+ancestorOverlaps, edgeOverlaps, labelOverlaps)
+				// Distinguish true zero-padding overlaps from 5px padding
+				// near-misses lexicographically so an unoccluded snug slot
+				// always beats an exact text/shape/wire collision.
+				exactScore := 0.0
+				if paddedScore > 0 {
+					exactScore = scoreNodeLabelOverlaps(exactSiblings+exactAncestors, exactEdges, exactLabels)
+				}
+				if exactScore < bestExactScore || (exactScore == bestExactScore && paddedScore < bestPaddedScore) {
 					bestLabelPosition = labelPosition
 					bestFakeNode = fakeLabelNode
-					bestScore = score
+					bestExactScore = exactScore
+					bestPaddedScore = paddedScore
 					if labelPosition.IsOutside() && bestLabelPosition.IsOutside() {
 						tiedBest = []label.Position{labelPosition}
 						tiedBestFakeLabelNodes = []*layoutgraph.Node{fakeLabelNode}
@@ -315,7 +325,7 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 						tiedBest = []label.Position{}
 						tiedBestFakeLabelNodes = []*layoutgraph.Node{}
 					}
-				} else if score == bestScore && compareLabelPositions(node, labelPosition, bestLabelPosition) == 0 && bestLabelPosition.IsOutside() && labelPosition.IsOutside() {
+				} else if exactScore == bestExactScore && paddedScore == bestPaddedScore && compareLabelPositions(node, labelPosition, bestLabelPosition) == 0 && bestLabelPosition.IsOutside() && labelPosition.IsOutside() {
 					tiedBest = append(tiedBest, labelPosition)
 					tiedBestFakeLabelNodes = append(tiedBestFakeLabelNodes, fakeLabelNode)
 				}

@@ -1452,9 +1452,35 @@ func (g *Graph) containerPadding(container *Node, considerChildren bool) Spacing
 		padding /= 4.
 	}
 
+	iconPad := float64(MaxIconSize + 2*label.PADDING)
+	var iconSpacing Spacing
 	if container.Icon != nil && container.shapeType != imageType && !(container.Icon.PositionFixed() && container.Icon.Position.IsOutside()) {
-		// Reserve an interior position only if the icon can use one.
-		padding = float64(MaxIconSize + 2*label.PADDING)
+		// Reserve an interior icon band directionally on the icon's side rather
+		// than inflating all four sides to 74px per nesting level. A centered
+		// icon still needs clearance on all four sides.
+		if container.Icon.PositionFixed() {
+			switch container.Icon.Position {
+			case label.InsideMiddleCenter:
+				iconSpacing.top = math.Max(iconSpacing.top, iconPad)
+				iconSpacing.bottom = math.Max(iconSpacing.bottom, iconPad)
+				iconSpacing.left = math.Max(iconSpacing.left, iconPad)
+				iconSpacing.right = math.Max(iconSpacing.right, iconPad)
+			case label.InsideBottomLeft, label.InsideBottomCenter, label.InsideBottomRight:
+				iconSpacing.bottom = math.Max(iconSpacing.bottom, iconPad)
+			case label.InsideMiddleLeft:
+				iconSpacing.left = math.Max(iconSpacing.left, iconPad)
+			case label.InsideMiddleRight:
+				iconSpacing.right = math.Max(iconSpacing.right, iconPad)
+			default:
+				iconSpacing.top = math.Max(iconSpacing.top, iconPad)
+			}
+		} else {
+			iconSpacing.top = math.Max(iconSpacing.top, iconPad)
+		}
+		spacing.top = math.Max(spacing.top, iconSpacing.top)
+		spacing.bottom = math.Max(spacing.bottom, iconSpacing.bottom)
+		spacing.left = math.Max(spacing.left, iconSpacing.left)
+		spacing.right = math.Max(spacing.right, iconSpacing.right)
 	}
 
 	if container.Label != nil && !container.Label.Position.IsOutside() {
@@ -1490,11 +1516,14 @@ func (g *Graph) containerPadding(container *Node, considerChildren bool) Spacing
 	}
 
 	if considerChildren {
-		var hasChildWithIcon bool
+		var hasLeafChildWithIcon bool
 		var childrenMargin Spacing
 		for _, child := range g.Containers[container] {
-			if !hasChildWithIcon && child.Icon != nil && child.shapeType != imageType && !child.Icon.PositionFixed() {
-				hasChildWithIcon = true
+			// Child containers place their own icons inside themselves; only
+			// non-container leaf children can place an unfixed icon outside
+			// into the parent's top band.
+			if !hasLeafChildWithIcon && !child.isContainer && child.Icon != nil && child.shapeType != imageType && !child.Icon.PositionFixed() {
+				hasLeafChildWithIcon = true
 			}
 			childrenMargin.left = math.Max(childrenMargin.left, child.margin.left)
 			childrenMargin.right = math.Max(childrenMargin.right, child.margin.right)
@@ -1506,10 +1535,9 @@ func (g *Graph) containerPadding(container *Node, considerChildren bool) Spacing
 		spacing.top = math.Max(spacing.top, container.padding.top+childrenMargin.top)
 		spacing.bottom = math.Max(spacing.bottom, container.padding.bottom+childrenMargin.bottom)
 
-		if hasChildWithIcon {
-			// we don't know if the icon will be placed at an inside position, but leave enough padding so it has that option
-			// Note: we don't know what the exact icon size will be until the final layout size so we use max
-			padding = float64(MaxIconSize + 2*label.PADDING)
+		if hasLeafChildWithIcon {
+			iconSpacing.top = math.Max(iconSpacing.top, iconPad)
+			spacing.top = math.Max(spacing.top, iconSpacing.top)
 		}
 	}
 
@@ -1520,10 +1548,10 @@ func (g *Graph) containerPadding(container *Node, considerChildren bool) Spacing
 		spacing.right /= 4.
 	}
 
-	spacing.left = math.Max(spacing.left, math.Max(container.padding.left, padding))
-	spacing.right = math.Max(spacing.right, math.Max(container.padding.right, padding))
-	spacing.top = math.Max(spacing.top, math.Max(container.padding.top, padding))
-	spacing.bottom = math.Max(spacing.bottom, math.Max(container.padding.bottom, padding))
+	spacing.left = math.Max(spacing.left, math.Max(iconSpacing.left, math.Max(container.padding.left, padding)))
+	spacing.right = math.Max(spacing.right, math.Max(iconSpacing.right, math.Max(container.padding.right, padding)))
+	spacing.top = math.Max(spacing.top, math.Max(iconSpacing.top, math.Max(container.padding.top, padding)))
+	spacing.bottom = math.Max(spacing.bottom, math.Max(iconSpacing.bottom, math.Max(container.padding.bottom, padding)))
 
 	// The center belongs to the authored title. With a single plain child
 	// the fitted frame and title position are known before placing the child.

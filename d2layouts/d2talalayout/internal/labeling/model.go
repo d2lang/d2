@@ -55,6 +55,30 @@ var nodeLabelPositionOrder = []label.Position{
 	label.OutsideRightBottom,
 }
 
+var containerIconPositionOrder = []label.Position{
+	label.InsideTopLeft,
+	label.InsideTopRight,
+	label.InsideBottomLeft,
+	label.InsideBottomRight,
+	label.OutsideTopLeft,
+	label.OutsideTopRight,
+	label.OutsideBottomLeft,
+	label.OutsideBottomRight,
+	label.InsideTopCenter,
+	label.OutsideTopCenter,
+	label.InsideBottomCenter,
+	label.OutsideBottomCenter,
+	label.OutsideLeftMiddle,
+	label.OutsideRightMiddle,
+	label.OutsideLeftTop,
+	label.OutsideLeftBottom,
+	label.OutsideRightTop,
+	label.OutsideRightBottom,
+	label.InsideMiddleLeft,
+	label.InsideMiddleRight,
+	label.InsideMiddleCenter,
+}
+
 var containerLabelPositionOrder = []label.Position{
 	label.InsideTopCenter,
 	label.OutsideTopCenter,
@@ -126,6 +150,23 @@ func compareLabelPositions(node *layoutgraph.Node, first, second label.Position)
 		return -1
 	}
 	return 0
+}
+
+func iconPositionPreferences(node *layoutgraph.Node) []label.Position {
+	if node.IsContainer() && node.Label != nil && node.Label.Width > 0 && node.Label.Height > 0 &&
+		(!node.Label.PositionFixed() || node.Label.Position == label.InsideTopCenter) {
+		var preferences []label.Position
+		for _, tier := range []nodeshape.LabelTier{nodeshape.Good, nodeshape.OK, nodeshape.Unideal, nodeshape.Bad} {
+			allowed := node.Shape.LabelPositionPreferences(tier)
+			for _, position := range containerIconPositionOrder {
+				if allowed.Has(position) {
+					preferences = append(preferences, position)
+				}
+			}
+		}
+		return preferences
+	}
+	return labelPositionPreferences(node)
 }
 
 func labelPositionPreferences(node *layoutgraph.Node) []label.Position {
