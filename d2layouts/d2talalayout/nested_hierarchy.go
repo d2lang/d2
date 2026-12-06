@@ -68,7 +68,7 @@ func linedUpHolds(ctx context.Context, plain, lined seedResult) (holds bool, err
 			holds, err = false, nil
 		}
 	}()
-	if comparePenalty(lined.score.penalty, plain.score.penalty) > 0 {
+	if lined.score.compareBeforeArea(plain.score) > 0 {
 		return false, nil
 	}
 	before, err := quality.Inspect(ctx, plain.graph)

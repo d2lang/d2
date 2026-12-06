@@ -106,7 +106,7 @@ func clearPartLabels(ctx context.Context, input seedInput, incumbent seedResult,
 		}
 		c := -1
 		if bestKept >= 0 {
-			c = cmp.Or(comparePenalty(candidate.score.penalty, best.score.penalty),
+			c = cmp.Or(candidate.score.compareBeforeArea(best.score),
 				cmp.Compare(bestKept, kept), compareArea(candidate.score.area, best.score.area))
 		}
 		if c < 0 {

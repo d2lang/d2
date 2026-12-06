@@ -10,18 +10,43 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 )
 
-// layoutScore is the stable ordering value for a completed layout attempt. Lower
-// penalty is better; area breaks otherwise equal penalties.
+// layoutScore is the stable ordering value for a completed layout attempt.
+// Hard geometric defects (shape overlaps and route obstructions through shapes)
+// rank strictly ahead of soft penalty (crossings, bends, diagonals, and label
+// overlaps), and area breaks exact penalty ties.
 type layoutScore struct {
-	penalty float64
-	area    float64
+	hardDefects int64
+	penalty     float64
+	area        float64
+}
+
+// compareBeforeArea compares hard defects and soft penalty without breaking
+// ties by area.
+func (score layoutScore) compareBeforeArea(other layoutScore) int {
+	leftFinite := isFiniteResultNumber(score.penalty)
+	rightFinite := isFiniteResultNumber(other.penalty)
+	if leftFinite != rightFinite {
+		if leftFinite {
+			return -1
+		}
+		return 1
+	}
+	if !leftFinite {
+		return 0
+	}
+	if comparison := cmp.Compare(score.hardDefects, other.hardDefects); comparison != 0 {
+		return comparison
+	}
+	// Approximate equality is not transitive, so using a tolerance here can
+	// make the selected seed depend on the order that workers finish.
+	return cmp.Compare(score.penalty, other.penalty)
 }
 
 // compare reports whether score sorts before, with, or after other. It returns
 // -1 when score is better, 0 when both scores are equivalent, and 1 when score
 // is worse.
 func (score layoutScore) compare(other layoutScore) int {
-	if comparison := comparePenalty(score.penalty, other.penalty); comparison != 0 {
+	if comparison := score.compareBeforeArea(other); comparison != 0 {
 		return comparison
 	}
 	return compareArea(score.area, other.area)
@@ -39,23 +64,6 @@ func compareArea(left, right float64) int {
 	if !leftValid {
 		return 0
 	}
-	return cmp.Compare(left, right)
-}
-
-func comparePenalty(left, right float64) int {
-	leftFinite := isFiniteResultNumber(left)
-	rightFinite := isFiniteResultNumber(right)
-	if leftFinite && !rightFinite {
-		return -1
-	}
-	if !leftFinite && rightFinite {
-		return 1
-	}
-	if !leftFinite {
-		return 0
-	}
-	// Approximate equality is not transitive, so using a tolerance here can
-	// make the selected seed depend on the order that workers finish.
 	return cmp.Compare(left, right)
 }
 
@@ -102,10 +110,15 @@ func evaluateSeedResult(ctx context.Context, input seedInput, graph *layoutgraph
 	if !isFiniteResultNumber(penalty) {
 		return seedResult{}, fmt.Errorf("TALA seed result has a non-finite score")
 	}
+	metrics, err := quality.Inspect(ctx, graph)
+	if err != nil {
+		return seedResult{}, err
+	}
+	hardDefects := metrics.NodeOverlaps + metrics.RouteObstructions
 	return seedResult{
 		bindings:      input.bindings,
 		graph:         graph,
 		sequenceEdges: sequenceEdges,
-		score:         layoutScore{penalty: penalty, area: area},
+		score:         layoutScore{hardDefects: hardDefects, penalty: penalty, area: area},
 	}, nil
 }
