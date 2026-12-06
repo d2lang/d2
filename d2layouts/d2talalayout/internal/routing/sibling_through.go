@@ -28,8 +28,8 @@ func (env fanObstacles) alignStraightFanBranches(eligible map[*layoutgraph.Edge]
 		if unchangedStraightFanEdge(a, compact[a]) && unchangedStraightFanEdge(b, compact[b]) {
 			continue
 		}
-		_, toA, _ := a.DirectedEndpoints()
-		_, toB, _ := b.DirectedEndpoints()
+		_, toA, _ := fanTraversal(a, a.From, a.To)
+		_, toB, _ := fanTraversal(b, b.From, b.To)
 		if (toA == middle) == (toB == middle) {
 			continue
 		}

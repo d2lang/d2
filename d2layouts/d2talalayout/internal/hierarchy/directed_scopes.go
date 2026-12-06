@@ -2300,5 +2300,36 @@ func alignCompoundBlocksPAVA(blocks []*compoundBlock, interfaces []compoundInter
 			return err
 		}
 	}
+	if opts.keep {
+		// The two branches of a fork cost the same total wire anywhere
+		// between their terminals. Once the peer rows have settled, center
+		// a lone hub in that interval. Use the real endpoints inside the
+		// frames, and keep any overlap that could carry a straight wire.
+		for _, b := range blocks {
+			if err := guard.Step(); err != nil {
+				return err
+			}
+			links := adj[b]
+			if len(links) != 2 || len(b.original.Edges) != 2 || b.original.IsContainer() || held[b] ||
+				len(rows[b.proxy.HierarchyLevel()]) != 1 || links[0].peerLvl != links[1].peerLvl {
+				continue
+			}
+			span := 0.
+			for _, e := range b.original.Edges {
+				peer := b.original.Adjacent(e)
+				if horizontal {
+					span = max(span, peer.Height)
+				} else {
+					span = max(span, peer.Width)
+				}
+			}
+			first := posOf(links[0].peer) + links[0].peerOff - links[0].selfOff
+			second := posOf(links[1].peer) + links[1].peerOff - links[1].selfOff
+			clearance := (span + sizeOf(b)) / 2
+			if min(first, second)+clearance < posOf(b) && posOf(b) < max(first, second)-clearance {
+				setPos(b, (first+second)/2)
+			}
+		}
+	}
 	return nil
 }

@@ -48,19 +48,19 @@ func RouteNestedChannels(ctx context.Context, g *layoutgraph.Graph, frames map[*
 			if err := guard.step(); err != nil {
 				return err
 			}
-			a, b, directed := e.DirectedEndpoints()
-			if !directed || e.IsCurve || e.IsInvisible || e.HasTableColumn() || e.Label != nil || e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil || a.Container == b.Container || !automaticFanFace(a) || !automaticFanFace(b) {
+			if e.IsCurve || e.IsInvisible || e.HasTableColumn() || e.Label != nil || e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil || e.From.Container == e.To.Container || !automaticFanFace(e.From) || !automaticFanFace(e.To) {
 				continue
 			}
-			parent := a.NearestSharedAncestor(b)
-			left, right := a, b
-			for left.Container != parent {
-				left = left.Container
+			left, right := fanRankBlocks(e)
+			parent := left.Container
+			a, b, ok := fanTraversal(e, left, right)
+			if !ok {
+				continue
 			}
-			for right.Container != parent {
-				right = right.Container
+			if a != e.From {
+				left, right = right, left
 			}
-			if left == right || left.Hierarchy == nil || left.Hierarchy != right.Hierarchy || right.HierarchyLevel() != left.HierarchyLevel()+1 {
+			if left.Hierarchy == nil || left.Hierarchy != right.Hierarchy || right.HierarchyLevel() != left.HierarchyLevel()+1 {
 				continue
 			}
 			dir := g.Direction(parent)
@@ -90,6 +90,54 @@ func RouteNestedChannels(ctx context.Context, g *layoutgraph.Graph, frames map[*
 	return err
 }
 
+// A nested branch takes its rank from the two blocks in the common drawn
+// frame. Follow direct containers throughout, even if placement has grouped
+// an endpoint into a temporary vessel.
+func fanRankBlocks(e *layoutgraph.Edge) (left, right *layoutgraph.Node) {
+	left, right = e.From, e.To
+	if left.Container == right.Container {
+		return left, right
+	}
+	depth := func(n *layoutgraph.Node) int {
+		d := 0
+		for n.Container != nil {
+			n = n.Container
+			d++
+		}
+		return d
+	}
+	l, r := depth(left), depth(right)
+	for ; l > r; l-- {
+		left = left.Container
+	}
+	for ; r > l; r-- {
+		right = right.Container
+	}
+	for left.Container != right.Container {
+		left, right = left.Container, right.Container
+	}
+	return left, right
+}
+
+// Two-way and undirected branches still occupy ports in a ranked fan. If
+// neither arrowhead establishes a unique direction, traverse the branch
+// from the earlier adjacent rank. fromBlock and toBlock are the ranked
+// owners of the authored endpoints: the shapes themselves, or their frames.
+func fanTraversal(e *layoutgraph.Edge, fromBlock, toBlock *layoutgraph.Node) (*layoutgraph.Node, *layoutgraph.Node, bool) {
+	if a, b, ok := e.DirectedEndpoints(); ok {
+		return a, b, true
+	}
+	if fromBlock.Hierarchy != nil && fromBlock.Hierarchy == toBlock.Hierarchy {
+		switch toBlock.HierarchyLevel() - fromBlock.HierarchyLevel() {
+		case 1:
+			return e.From, e.To, true
+		case -1:
+			return e.To, e.From, true
+		}
+	}
+	return nil, nil, false
+}
+
 type nestedTrack struct {
 	edge                         *layoutgraph.Edge
 	from, to                     *layoutgraph.Node
@@ -101,6 +149,9 @@ type nestedTrack struct {
 }
 
 // In the local coordinate system all connections advance toward positive X.
+// Keep one copy of this transform across the port and channel planners.
+//
+//go:noinline
 func (t *nestedTrack) face(n *layoutgraph.Node, outgoing bool, fraction float64) geo.Point {
 	x, y, w, h := n.TopLeft.X, n.TopLeft.Y, n.Width, n.Height
 	if t.dir.IsVertical() {
@@ -116,12 +167,20 @@ func (t *nestedTrack) face(n *layoutgraph.Node, outgoing bool, fraction float64)
 }
 
 func (t *nestedTrack) route() []*geo.Point {
-	points := []geo.Point{t.fromPort}
-	if t.fromPort.Y != t.toPort.Y {
-		points = append(points, geo.Point{X: t.channel, Y: t.fromPort.Y}, geo.Point{X: t.channel, Y: t.toPort.Y})
+	return t.branchRoute(t.fromPort, t.toPort, t.channel, t.edge.From != t.from)
+}
+
+// In flow coordinates, the transverse leg lies at x=channel. A side
+// exit begins on the channel itself, so its first corner drops out.
+func (t *nestedTrack) branchRoute(start, end geo.Point, channel float64, reverse bool) []*geo.Point {
+	if start.Y == end.Y {
+		return fromFlowCoordinates([]geo.Point{start, end}, t.dir, reverse)
 	}
-	points = append(points, t.toPort)
-	return fromFlowCoordinates(points, t.dir, t.edge.From != t.from)
+	points := []geo.Point{start, {X: channel, Y: start.Y}, {X: channel, Y: end.Y}, end}
+	if start.X == channel {
+		points = points[1:]
+	}
+	return fromFlowCoordinates(points, t.dir, reverse)
 }
 
 // Map a polyline with flow along +X into its orientation on the diagram.
@@ -171,7 +230,8 @@ func allocateNestedTracks(g *layoutgraph.Graph, tracks []*nestedTrack, labels *n
 			span := group[0].face(n, out, 1).Y - group[0].face(n, out, 0).Y
 			step := 1.0 / float64(len(group)+1)
 			margin := layoutgraph.MinPortClearance / 4
-			if !out && len(group) > 1 && step*span < fanMarkerPitch && span >= float64(len(group))*fanMarkerPitch {
+			if len(group) > 1 && step*span < fanMarkerPitch && span >= float64(len(group))*fanMarkerPitch &&
+				slices.ContainsFunc(group, func(t *nestedTrack) bool { return t.edge.HasArrowTo(n) }) {
 				// Arrowheads need a full pitch between middle ports; the two
 				// end margins each need only half a pitch.
 				step = max(step, fanMarkerPitch/span)
@@ -254,11 +314,13 @@ func allocateNestedTracks(g *layoutgraph.Graph, tracks []*nestedTrack, labels *n
 	planned := make(map[*layoutgraph.Edge]bool, len(tracks))
 	for _, t := range tracks {
 		planned[t.edge] = true
-		q := *t.edge
-		q.Points = t.route()
+	}
+	blocked := make(map[int]*layoutgraph.Node)
+	for _, t := range tracks {
+		p := t.route()
 		for _, n := range []*layoutgraph.Node{t.from, t.to} {
-			tip, next := fanEndpoint(&q, n)
-			marker, ok := hierarchyMarkerBox(&q, n, tip, next)
+			tip, next := routeEndpoint(p, t.edge.From == n)
+			marker, ok := hierarchyMarkerBox(t.edge, n, tip, next)
 			if !ok {
 				return nil
 			}
@@ -270,31 +332,11 @@ func allocateNestedTracks(g *layoutgraph.Graph, tracks []*nestedTrack, labels *n
 				}
 				markers = append(markers, *marker)
 			}
-		}
-	}
-	// Other scope boundaries and fixed/labelled edges keep their ports.
-	for _, t := range tracks {
-		q := *t.edge
-		q.Points = t.route()
-		for _, n := range []*layoutgraph.Node{t.from, t.to} {
-			tip, _ := fanEndpoint(&q, n)
-			for _, other := range n.Edges {
-				if err := guard.step(); err != nil {
-					return err
-				}
-				if planned[other] || len(other.Points) < 2 {
-					continue
-				}
-				port, _ := fanEndpoint(other, n)
-				if math.Hypot(tip.X-port.X, tip.Y-port.Y) < layoutgraph.MinPortClearance/2 {
-					return nil
-				}
+			// Other scope boundaries and fixed/labelled edges keep their ports.
+			if clear, err := fanPortAvailable(n, tip, planned, guard); err != nil || !clear {
+				return err
 			}
 		}
-	}
-	blocked := make(map[int]*layoutgraph.Node)
-	for _, t := range tracks {
-		p := t.route()
 		for _, n := range g.Nodes {
 			if err := guard.step(); err != nil {
 				return err
@@ -327,6 +369,22 @@ func allocateNestedTracks(g *layoutgraph.Graph, tracks []*nestedTrack, labels *n
 		}
 	}
 	return labels.installTracks(g, tracks, blocked, guard)
+}
+
+func fanPortAvailable(n *layoutgraph.Node, tip *geo.Point, planned map[*layoutgraph.Edge]bool, guard *routeWorkGuard) (bool, error) {
+	for _, other := range n.Edges {
+		if err := guard.step(); err != nil {
+			return false, err
+		}
+		if planned[other] || len(other.Points) < 2 {
+			continue
+		}
+		port, _ := fanEndpoint(other, n)
+		if math.Hypot(tip.X-port.X, tip.Y-port.Y) < layoutgraph.MinPortClearance/2 {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 func (labels *nestedLabelObstacles) installTracks(g *layoutgraph.Graph, tracks []*nestedTrack, blocked map[int]*layoutgraph.Node, guard *routeWorkGuard) error {

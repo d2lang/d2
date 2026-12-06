@@ -228,13 +228,17 @@ func shortenSharedExit(e *layoutgraph.Edge, guard *routeWorkGuard) ([]*geo.Point
 // painted shaft and any moved arrowhead against nearby ink. Crossed corridors
 // are deliberately left in place, even when the same crossing could be kept.
 func clearHierarchyCorridor(env *fanObstacles, e *layoutgraph.Edge, points []*geo.Point) (bool, error) {
+	return env.clearFanPaint(e, e.Points, points, points)
+}
+
+// Corners and markers use the full proposal. A branch entering a frame may
+// shorten a shaft check to the part whose paint changes.
+func (env *fanObstacles) clearFanPaint(e *layoutgraph.Edge, original, points, shafts []*geo.Point) (bool, error) {
 	ignore := map[*layoutgraph.Edge]bool{e: true}
-	proposal := *e
-	proposal.Points = points
 	for _, endpoint := range []*layoutgraph.Node{e.From, e.To} {
-		old, _ := fanEndpoint(e, endpoint)
-		tip, next := fanEndpoint(&proposal, endpoint)
-		if *tip == *old {
+		old, oldNext := routeEndpoint(original, e.From == endpoint)
+		tip, next := routeEndpoint(points, e.From == endpoint)
+		if *tip == *old && sameRouteDirection(old, oldNext, tip, next) {
 			continue
 		}
 		marker, supported := hierarchyMarkerBox(e, endpoint, tip, next)
@@ -249,10 +253,8 @@ func clearHierarchyCorridor(env *fanObstacles, e *layoutgraph.Edge, points []*ge
 		}
 	}
 	for i := 1; i < len(points); i++ {
-		a, b := points[i-1], points[i]
-		// The supported 2px stroke occupies 1px on either side of its axis.
-		strip := geo.NewBox(geo.NewPoint(math.Min(a.X, b.X)-1, math.Min(a.Y, b.Y)-1), math.Abs(b.X-a.X)+2, math.Abs(b.Y-a.Y)+2)
-		clear, err := env.clear(strip, e.From, e.To, ignore)
+		strip := fanShaftBounds(shafts[i-1], shafts[i])
+		clear, err := env.clear(&strip, e.From, e.To, ignore)
 		if err != nil || !clear {
 			return clear, err
 		}

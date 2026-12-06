@@ -14,6 +14,18 @@ type Endpoint struct {
 	Width, Height float64
 }
 
+// StationaryMarkerBounds reserves a fixed marker for the standard 1.5px and
+// 2px strokes. The renderer sizes both markers at 2px. An outlined diamond
+// uses up to 1.1 times its nominal width, and the shaft inset is at most 4px.
+func StationaryMarkerBounds(arrow string, port *geo.Point) *geo.Box {
+	w, h := d2target.Arrowhead(arrow).Dimensions(2)
+	if w == 0 && h == 0 {
+		return nil
+	}
+	r := 1.1*max(w, h) + 4
+	return geo.NewBox(geo.NewPoint(port.X-r, port.Y-r), 2*r, 2*r)
+}
+
 // RouteLabels supplies the caption and both ends in authored route order.
 type RouteLabels struct {
 	Source, Target              Endpoint

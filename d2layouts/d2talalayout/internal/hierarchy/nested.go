@@ -314,9 +314,10 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, proxy *layou
 				// connection keep their places, and so does a block whose
 				// connections on one side ask for different places: the mean
 				// of several would cost the connections that run straight
-				// there now. A block that keeps its place is not pushed by the
-				// others. Peers keep their order and the room for their loops
-				// and outside labels.
+				// there now. A lone fork or join with no straight branch can
+				// center between its two terminals after the rows settle.
+				// Peers keep their order and the room for their loops and
+				// outside labels.
 				opts := pavaOptions{room: nestedRoom(dir.IsHorizontal()), keep: true, held: held}
 				was := make([]geo.Point, len(members))
 				for i, b := range members {
