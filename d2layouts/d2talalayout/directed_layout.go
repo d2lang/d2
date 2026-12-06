@@ -19,6 +19,7 @@ type scopedDirectionMetrics struct {
 	directedCenterForward int
 	directedPerp          int
 	directedBackward      int
+	directedLeafBackward  int
 	neutralTotal          int
 	neutralSepForward     int
 	neutralBackward       int
@@ -70,11 +71,17 @@ func measureScopedDirection(ctx context.Context, g *layoutgraph.Graph) (scopedDi
 		}
 	}
 
+	const maxScopedLeafPairWeight = 4
 	type scopedPair struct {
 		scope, a, b *layoutgraph.Node
 		directed    bool
 	}
+	type scopedEndpointPair struct {
+		from, to *layoutgraph.Node
+	}
 	seenPairs := make(map[scopedPair]bool)
+	var seenEndpoints map[scopedEndpointPair]bool
+	var leafBackCounts map[scopedPair]int
 
 	for _, e := range g.Edges {
 		if err := guard.Step(); err != nil {
@@ -99,12 +106,6 @@ func measureScopedDirection(ctx context.Context, g *layoutgraph.Graph) (scopedDi
 		if a == nil || b == nil || a == b || a.TopLeft == nil || b.TopLeft == nil {
 			continue
 		}
-		key := scopedPair{lca, a, b, directed}
-		if seenPairs[key] {
-			continue
-		}
-		seenPairs[key] = true
-
 		ac, bc := a.Center(), b.Center()
 		var along, crossDist, sep float64
 		switch dir {
@@ -121,6 +122,24 @@ func measureScopedDirection(ctx context.Context, g *layoutgraph.Graph) (scopedDi
 			along, crossDist = bc.Y-ac.Y, math.Abs(bc.X-ac.X)
 			sep = b.TopLeft.Y - (a.TopLeft.Y + a.Height)
 		}
+
+		key := scopedPair{lca, a, b, directed}
+		if directed && sep < -2 && along < -10 && leafBackCounts[key] < maxScopedLeafPairWeight {
+			epKey := scopedEndpointPair{from, to}
+			if !seenEndpoints[epKey] {
+				if seenEndpoints == nil {
+					seenEndpoints = make(map[scopedEndpointPair]bool)
+					leafBackCounts = make(map[scopedPair]int)
+				}
+				seenEndpoints[epKey] = true
+				leafBackCounts[key]++
+				m.directedLeafBackward++
+			}
+		}
+		if seenPairs[key] {
+			continue
+		}
+		seenPairs[key] = true
 
 		if directed {
 			m.directedTotal++
@@ -260,9 +279,13 @@ func directedCandidateBetter(a, b evaluatedDirectedCandidate) bool {
 	if aHard != bHard {
 		return aHard < bHard
 	}
-	// 2. Better direction compliance (exact multiples of 0.25).
+	// 2. Better direction compliance (exact multiples of 0.25), breaking ties on
+	// fewer backward distinct leaf-to-leaf cross-container edges.
 	if a.dir.badness != b.dir.badness {
 		return a.dir.badness < b.dir.badness
+	}
+	if a.dir.directedLeafBackward != b.dir.directedLeafBackward {
+		return a.dir.directedLeafBackward < b.dir.directedLeafBackward
 	}
 	// 3. Fewer real interior crossings, then fewer total scored crossings.
 	if a.insp.InteriorCrossings != b.insp.InteriorCrossings {
@@ -626,7 +649,11 @@ func selectDirectedScopes(
 				afterCrowded < beforeCrowded && candidate.score.area <= hubAreaCap && hubLenOK
 			betterScore := afterInsp.Crossings <= beforeInsp.Crossings && afterDiags <= beforeDiags &&
 				candidate.score.compare(beforeScore) < 0 && candidate.score.area <= beforeScore.area*1.15
-			if betterCross || betterDiag || betterHub || betterScore {
+			betterLeafDir := afterInsp.Crossings <= beforeInsp.Crossings && afterDiags <= beforeDiags &&
+				afterInsp.HiddenTerminals <= beforeInsp.HiddenTerminals &&
+				afterDir.directedLeafBackward < beforeDir.directedLeafBackward &&
+				candidate.score.area <= beforeScore.area*1.25 && lenRatio <= 1.25
+			if betterCross || betterDiag || betterHub || betterScore || betterLeafDir {
 				candidate.seed = incumbent.seed
 				return candidate, nil
 			}

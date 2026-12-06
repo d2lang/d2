@@ -812,7 +812,11 @@ func rankScopeChildren(
 		}
 	}
 	hasEdge := false
+	pairOrigEndpoints := make(map[directedNodePair]map[[2]layoutgraph.EntityID]struct{})
 	for _, e := range scopeEdges {
+		if err := guard.Step(); err != nil {
+			return nil, err
+		}
 		u := childToTmp[directChildUnder(e.From, scope)]
 		v := childToTmp[directChildUnder(e.To, scope)]
 		if u == nil || v == nil || u == v {
@@ -821,10 +825,24 @@ func rankScopeChildren(
 		te := tmp.Connect(u, v)
 		te.SourceArrowhead, te.TargetArrowhead = e.SourceArrowhead, e.TargetArrowhead
 		hasEdge = true
+		if origFrom, origTo, directed := e.DirectedEndpoints(); directed && origFrom != origTo {
+			fu, tv := u, v
+			if origFrom == e.To {
+				fu, tv = v, u
+			}
+			dp := directedNodePair{fu, tv}
+			seenOrig := pairOrigEndpoints[dp]
+			if seenOrig == nil {
+				seenOrig = make(map[[2]layoutgraph.EntityID]struct{})
+				pairOrigEndpoints[dp] = seenOrig
+			}
+			seenOrig[[2]layoutgraph.EntityID{origFrom.ID, origTo.ID}] = struct{}{}
+		}
 	}
 	if !hasEdge {
 		return ranks, nil
 	}
+	pairWeights := buildDirectedPairWeights(pairOrigEndpoints)
 	components, journal, err := tmp.SplitSubgraphsTracked(ctx, layoutgraph.SplitOptions{}, guard)
 	if err != nil {
 		return nil, err
@@ -836,7 +854,16 @@ func rankScopeChildren(
 		if len(comp.Nodes) <= 1 {
 			continue
 		}
-		h, ok, err := placer.rankDirectedComponent(ctx, comp)
+		if err := chargeHierarchySort(guard, len(comp.Nodes)); err != nil {
+			return nil, err
+		}
+		xsort.Func(comp.Nodes, func(a, b *layoutgraph.Node) int {
+			if d := cmp.Compare(placer.orderOf(a.ID), placer.orderOf(b.ID)); d != 0 {
+				return d
+			}
+			return cmp.Compare(a.ID, b.ID)
+		})
+		h, ok, err := placer.rankDirectedComponentWeighted(ctx, comp, pairWeights)
 		if err != nil {
 			return nil, err
 		}
