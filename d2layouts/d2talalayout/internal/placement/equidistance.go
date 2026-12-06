@@ -3,7 +3,6 @@ package placement
 import (
 	"context"
 	"math"
-	"slices"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
@@ -175,6 +174,7 @@ func equidistanceNodeGuarded(ctx context.Context, n *layoutgraph.Node, g *layout
 	}
 
 	var otherConnected []*layoutgraph.Node
+	seenConnected := make(map[*layoutgraph.Node]struct{})
 	for _, e := range n.Edges {
 		adj := n.Adjacent(e)
 		if adj == nearestBack || adj == nearestFront {
@@ -206,28 +206,14 @@ func equidistanceNodeGuarded(ctx context.Context, n *layoutgraph.Node, g *layout
 		}
 
 		for _, reachableN := range reachable {
-			if n.IsDescendantOf(reachableN) {
+			if err := reachabilityGuard.Step(); err != nil {
+				return false, err
+			}
+			if _, seen := seenConnected[reachableN]; seen {
 				continue
 			}
-			if reachableN.IsDescendantOf(nearestBack) || nearestBack.IsDescendantOf(reachableN) {
-				continue
-			}
-			if reachableN.IsDescendantOf(nearestFront) || nearestFront.IsDescendantOf(reachableN) {
-				continue
-			}
-		}
-
-		for _, reachableN := range reachable {
-			if !slices.Contains(otherConnected, reachableN) {
-				otherConnected = append(otherConnected, reachableN)
-			}
-		}
-	}
-
-	for _, c := range otherConnected {
-		if c.FixedTopLeft != nil {
-			otherConnected = []*layoutgraph.Node{}
-			break
+			seenConnected[reachableN] = struct{}{}
+			otherConnected = append(otherConnected, reachableN)
 		}
 	}
 
@@ -247,6 +233,9 @@ func equidistanceNodeGuarded(ctx context.Context, n *layoutgraph.Node, g *layout
 	*/
 	for n.OwningContainer() != nil && !nearestBack.IsDescendantOf(n.OwningContainer()) && !nearestFront.IsDescendantOf(n.OwningContainer()) {
 		n = n.OwningContainer()
+	}
+	if n.FixedTopLeft != nil {
+		return false, nil
 	}
 
 	/*
@@ -322,6 +311,14 @@ func equidistanceNodeGuarded(ctx context.Context, n *layoutgraph.Node, g *layout
 				break
 			}
 		}
+	}
+
+	// Filter connected nodes after n, nearestBack, and nearestFront have finished
+	// container promotion so we never translate an anchor, a descendant of a
+	// promoted anchor, an ancestor/descendant of n, or a nested descendant twice.
+	otherConnected, err := filterEquidistanceConnected(g, n, nearestBack, nearestFront, otherConnected, reachabilityGuard)
+	if err != nil {
+		return false, err
 	}
 
 	diffX := 0.
@@ -441,4 +438,120 @@ func equidistanceNodeGuarded(ctx context.Context, n *layoutgraph.Node, g *layout
 		}
 	}
 	return true, nil
+}
+
+func equidistanceParent(node *layoutgraph.Node) *layoutgraph.Node {
+	if node == nil {
+		return nil
+	}
+	if node.Container != nil {
+		return node.Container
+	}
+	if node.Cluster != nil {
+		return node.Cluster.Vessel
+	}
+	if node.Sequence != nil {
+		return node.Sequence.Vessel
+	}
+	return nil
+}
+
+func filterEquidistanceConnected(
+	g *layoutgraph.Graph,
+	n, nearestBack, nearestFront *layoutgraph.Node,
+	candidates []*layoutgraph.Node,
+	guard *limits.WorkGuard,
+) ([]*layoutgraph.Node, error) {
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	surviving := make([]*layoutgraph.Node, 0, len(candidates))
+	keptSet := make(map[*layoutgraph.Node]struct{}, len(candidates))
+	for _, c := range candidates {
+		if err := guard.Step(); err != nil {
+			return nil, err
+		}
+		if n.IsDescendantOf(c) || c.IsDescendantOf(n) {
+			continue
+		}
+		if c.IsDescendantOf(nearestBack) || nearestBack.IsDescendantOf(c) {
+			continue
+		}
+		if c.IsDescendantOf(nearestFront) || nearestFront.IsDescendantOf(c) {
+			continue
+		}
+		surviving = append(surviving, c)
+		keptSet[c] = struct{}{}
+	}
+	if len(surviving) == 0 {
+		return nil, nil
+	}
+
+	// Check fixed constraints across all surviving nodes (before dropping covered
+	// descendants) and descendants of kept containers/vessels, while removing any
+	// node whose ancestor is also in keptSet so MoveWithChildren never translates
+	// a descendant twice.
+	deduped := make([]*layoutgraph.Node, 0, len(surviving))
+	for _, c := range surviving {
+		if c.FixedTopLeft != nil {
+			return nil, nil
+		}
+		covered := false
+		for anc, depth := equidistanceParent(c), 0; anc != nil && depth < layoutgraph.MaxTopologyDepth; anc, depth = equidistanceParent(anc), depth+1 {
+			if err := guard.Step(); err != nil {
+				return nil, err
+			}
+			if _, in := keptSet[anc]; in {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			deduped = append(deduped, c)
+		}
+	}
+
+	// Reject the connected group if any kept node owns a fixed descendant that
+	// MoveWithChildren would translate (containers, clusters, or sequences).
+	for _, root := range deduped {
+		queue := []*layoutgraph.Node{root}
+		for len(queue) > 0 {
+			cur := queue[0]
+			queue = queue[1:]
+			for _, child := range g.Containers[cur] {
+				if err := guard.Step(); err != nil {
+					return nil, err
+				}
+				if child.FixedTopLeft != nil {
+					return nil, nil
+				}
+				queue = append(queue, child)
+			}
+			if cur.IsClusterVessel() {
+				if cl := g.Clusters[cur]; cl != nil {
+					for _, child := range cl.Nodes {
+						if err := guard.Step(); err != nil {
+							return nil, err
+						}
+						if child.FixedTopLeft != nil {
+							return nil, nil
+						}
+						queue = append(queue, child)
+					}
+				}
+			}
+			if seq := g.Sequences[cur]; seq != nil {
+				for _, child := range seq.Nodes {
+					if err := guard.Step(); err != nil {
+						return nil, err
+					}
+					if child.FixedTopLeft != nil {
+						return nil, nil
+					}
+					queue = append(queue, child)
+				}
+			}
+		}
+	}
+	return deduped, nil
 }
