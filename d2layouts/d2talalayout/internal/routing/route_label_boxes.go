@@ -14,9 +14,10 @@ import (
 // endpoints; the per-edge intersection lists below are computed once for all
 // labelled nodes and filtered per search.
 type routeLabelBoxes struct {
-	nodes  []*layoutgraph.Node
-	boxes  []geo.Box
-	bounds []routeLabelBoxBounds
+	includesLabels bool
+	nodes          []*layoutgraph.Node
+	boxes          []geo.Box
+	bounds         []routeLabelBoxBounds
 	// edges is the OVG's edge list; spans, indexed like it, locate each
 	// edge's hit list (the indices of the boxes segmentIntersectsBox reports
 	// for it, in node order) in pool once computed.
@@ -42,20 +43,9 @@ type routeLabelBoxBounds struct {
 	valid bool
 }
 
-func newRouteLabelBoxes(nodes []*layoutgraph.Node, edges []*OVGEdge) *routeLabelBoxes {
-	index := &routeLabelBoxes{edges: edges, spans: make([]routeLabelHitSpan, len(edges))}
-	for i := range index.spans {
-		index.spans[i].count = -1
-	}
-	for _, n := range nodes {
-		if n.Label == nil || n.Label.Text == "" {
-			continue
-		}
-		box := geo.Box{
-			TopLeft: n.LabelTopLeft(n.Label.Position, n.Label.Width, n.Label.Height),
-			Width:   n.Label.Width,
-			Height:  n.Label.Height,
-		}
+func newRouteLabelBoxes(nodes []*layoutgraph.Node, edges []*OVGEdge, includeLabels bool) *routeLabelBoxes {
+	index := &routeLabelBoxes{includesLabels: includeLabels}
+	addBox := func(n *layoutgraph.Node, box geo.Box) {
 		var bounds routeLabelBoxBounds
 		if box.TopLeft != nil {
 			bounds = routeLabelBoxBounds{
@@ -70,33 +60,59 @@ func newRouteLabelBoxes(nodes []*layoutgraph.Node, edges []*OVGEdge) *routeLabel
 		index.boxes = append(index.boxes, box)
 		index.bounds = append(index.bounds, bounds)
 	}
+	for _, n := range nodes {
+		if includeLabels && n.Label != nil && n.Label.Text != "" {
+			addBox(n, geo.Box{
+				TopLeft: n.LabelTopLeft(n.Label.Position, n.Label.Width, n.Label.Height),
+				Width:   n.Label.Width,
+				Height:  n.Label.Height,
+			})
+		}
+		if n.HasIconDecoration() && n.Icon.Position.IsOutside() {
+			size := n.IconSize(n.Icon.Position)
+			addBox(n, geo.Box{
+				TopLeft: n.IconTopLeft(n.Icon.Position, size, size),
+				Width:   size,
+				Height:  size,
+			})
+		}
+	}
+	if len(index.boxes) > 0 {
+		index.edges = edges
+		index.spans = make([]routeLabelHitSpan, len(edges))
+		for i := range index.spans {
+			index.spans[i].count = -1
+		}
+	}
 	return index
 }
 
 // hitsFor returns the indices of the boxes e intersects according to
-// segmentIntersectsBox. A box failing segmentIntersectsBox's own bounding-box
-// rejection, computed from the same values, is skipped without the call.
-func (index *routeLabelBoxes) hitsFor(e *OVGEdge) []int32 {
+// segmentIntersectsBox, along with whether the list had to be computed on this
+// call (cache miss) versus served from the per-edge cache. A box failing
+// segmentIntersectsBox's own bounding-box rejection, computed from the same
+// values, is skipped without the call.
+func (index *routeLabelBoxes) hitsFor(e *OVGEdge) ([]int32, bool) {
 	if i := int(e.index); i < len(index.edges) && index.edges[i] == e {
 		span := &index.spans[i]
 		if span.count >= 0 {
 			end := span.start + span.count
-			return index.pool[span.start:end:end]
+			return index.pool[span.start:end:end], false
 		}
 		start := len(index.pool)
 		index.pool = index.appendHits(index.pool, e)
 		*span = routeLabelHitSpan{start: int32(start), count: int32(len(index.pool) - start)}
-		return index.pool[start:len(index.pool):len(index.pool)]
+		return index.pool[start:len(index.pool):len(index.pool)], true
 	}
 	if hits, ok := index.other[e]; ok {
-		return hits
+		return hits, false
 	}
 	if index.other == nil {
 		index.other = make(map[*OVGEdge][]int32)
 	}
 	hits := index.appendHits(nil, e)
 	index.other[e] = hits
-	return hits
+	return hits, true
 }
 
 func (index *routeLabelBoxes) appendHits(hits []int32, e *OVGEdge) []int32 {

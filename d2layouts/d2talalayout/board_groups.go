@@ -68,10 +68,13 @@ func improveBoardGroups(ctx context.Context, previous, current *d2graph.Graph, a
 		}
 	}
 	type rankedBoardPlan struct {
-		plan   map[*d2graph.Object]*geo.Box
-		fixed  int
-		travel float64
+		plan        map[*d2graph.Object]*geo.Box
+		fixed       int
+		travel      float64
+		movedClear  bool
+		movedTravel float64
 	}
+	freshClear := movedPanelsGlideClear(current, nil, moved)
 	var ranked []rankedBoardPlan
 	for _, p := range candidates {
 		p.moved = moved
@@ -83,7 +86,8 @@ func improveBoardGroups(ctx context.Context, previous, current *d2graph.Graph, a
 		if !advanceBoardFlow(current, p.plan, flows) || !p.valid(current) {
 			continue
 		}
-		fixed, travel, ok := scoreBoardPlan(anchors, p.plan, p.moved)
+		planClear := movedPanelsGlideClear(current, p.plan, p.moved)
+		fixed, travel, ok := scoreBoardPlan(anchors, p.plan, p.moved, freshClear, planClear)
 		if !ok {
 			continue
 		}
@@ -98,7 +102,13 @@ func improveBoardGroups(ctx context.Context, previous, current *d2graph.Graph, a
 			continue
 		}
 		tried = append(tried, snapshot)
-		ranked = append(ranked, rankedBoardPlan{plan: p.plan, fixed: fixed, travel: travel})
+		ranked = append(ranked, rankedBoardPlan{
+			plan:        p.plan,
+			fixed:       fixed,
+			travel:      travel,
+			movedClear:  planClear,
+			movedTravel: movedPanelsTravel(p.plan, p.moved),
+		})
 	}
 	// Try plans that keep more unchanged landmarks fixed before plans that
 	// displace familiar siblings to resolve a growing neighbor container.
@@ -110,6 +120,15 @@ func improveBoardGroups(ctx context.Context, previous, current *d2graph.Graph, a
 		case a.travel < b.travel:
 			return -1
 		case a.travel > b.travel:
+			return 1
+		case a.movedClear != b.movedClear:
+			if a.movedClear {
+				return -1
+			}
+			return 1
+		case a.movedTravel < b.movedTravel:
+			return -1
+		case a.movedTravel > b.movedTravel:
 			return 1
 		default:
 			return 0
@@ -447,7 +466,15 @@ func groupBoardSupported(g *d2graph.Graph) bool {
 		if n.LabelPosition != nil {
 			p := label.FromString(*n.LabelPosition)
 			if n.IsContainer() {
-				if p != label.InsideTopCenter && p != label.InsideBottomCenter {
+				switch p {
+				case label.InsideTopLeft, label.InsideTopCenter, label.InsideTopRight,
+					label.InsideBottomLeft, label.InsideBottomCenter, label.InsideBottomRight:
+				case label.OutsideTopLeft, label.OutsideTopCenter, label.OutsideTopRight,
+					label.OutsideBottomLeft, label.OutsideBottomCenter, label.OutsideBottomRight:
+					if n.Attributes.LabelPosition != nil {
+						return false
+					}
+				default:
 					return false
 				}
 			} else if p != label.InsideMiddleCenter {
@@ -498,7 +525,7 @@ func packBoardRect(rect image.Rectangle, obstacles []image.Rectangle, gap int) i
 	return best
 }
 
-func scoreBoardPlan(anchors []boardAnchor, plan map[*d2graph.Object]*geo.Box, moved map[*d2graph.Object][]boardAnchor) (int, float64, bool) {
+func scoreBoardPlan(anchors []boardAnchor, plan map[*d2graph.Object]*geo.Box, moved map[*d2graph.Object][]boardAnchor, freshClear, planClear bool) (int, float64, bool) {
 	var oldFixed, newFixed int
 	var oldTravel, newTravel float64
 	for _, a := range anchors {
@@ -523,6 +550,9 @@ func scoreBoardPlan(anchors []boardAnchor, plan map[*d2graph.Object]*geo.Box, mo
 	if newFixed > oldFixed || newTravel < oldTravel {
 		return newFixed, newTravel, true
 	}
+	if len(moved) > 0 && planClear && !freshClear {
+		return newFixed, newTravel, true
+	}
 	// Surrounding landmarks can already be fixed while a transferred team's
 	// internal spacing changes. A rigid copy can improve that tie.
 	for _, pairs := range moved {
@@ -536,6 +566,75 @@ func scoreBoardPlan(anchors []boardAnchor, plan map[*d2graph.Object]*geo.Box, mo
 		}
 	}
 	return 0, 0, false
+}
+
+func movedPanelsTravel(plan map[*d2graph.Object]*geo.Box, moved map[*d2graph.Object][]boardAnchor) float64 {
+	var total float64
+	for _, pairs := range moved {
+		root := pairs[0]
+		b := plan[root.current]
+		total += math.Abs(b.TopLeft.X-root.old.TopLeft.X) + math.Abs(b.TopLeft.Y-root.old.TopLeft.Y)
+	}
+	return total
+}
+
+func movedPanelsGlideClear(g *d2graph.Graph, plan map[*d2graph.Object]*geo.Box, moved map[*d2graph.Object][]boardAnchor) bool {
+	if len(moved) == 0 {
+		return true
+	}
+	boxOf := func(o *d2graph.Object) *geo.Box {
+		if plan != nil {
+			return plan[o]
+		}
+		return o.Box
+	}
+	boxesCross := func(a, b, c, d *geo.Box) bool {
+		lo, hi := 0., 1.
+		for _, s := range [][2]float64{
+			{a.TopLeft.X + a.Width - c.TopLeft.X, b.TopLeft.X + b.Width - d.TopLeft.X},
+			{c.TopLeft.X + c.Width - a.TopLeft.X, d.TopLeft.X + d.Width - b.TopLeft.X},
+			{a.TopLeft.Y + a.Height - c.TopLeft.Y, b.TopLeft.Y + b.Height - d.TopLeft.Y},
+			{c.TopLeft.Y + c.Height - a.TopLeft.Y, d.TopLeft.Y + d.Height - b.TopLeft.Y},
+		} {
+			if s[0] <= 0 && s[1] <= 0 {
+				return false
+			}
+			if s[0] <= 0 {
+				lo = max(lo, s[0]/(s[0]-s[1]))
+			} else if s[1] <= 0 {
+				hi = min(hi, s[0]/(s[0]-s[1]))
+			}
+		}
+		return lo < hi
+	}
+	for _, pairs := range moved {
+		root := pairs[0]
+		srcBox, dstBox := root.old.Box, boxOf(root.current)
+		if srcBox == nil || dstBox == nil {
+			continue
+		}
+		for _, other := range g.Objects {
+			if other == root.current || other.IsDescendantOf(root.current) || root.current.IsDescendantOf(other) {
+				continue
+			}
+			// Skip old ancestors of root.old (departing host).
+			isOldAncestor := false
+			for p := root.old.Parent; p != nil; p = p.Parent {
+				if strings.EqualFold(p.AbsID(), other.AbsID()) {
+					isOldAncestor = true
+					break
+				}
+			}
+			if isOldAncestor {
+				continue
+			}
+			ob := boxOf(other)
+			if ob != nil && boxesCross(srcBox, dstBox, ob, ob) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func routeBoardPlan(ctx context.Context, previous, current *d2graph.Graph, plan map[*d2graph.Object]*geo.Box, moved map[*d2graph.Edge]*d2graph.Edge) bool {
@@ -552,11 +651,23 @@ func routeBoardPlan(ctx context.Context, previous, current *d2graph.Graph, plan 
 	for _, n := range trial.Nodes {
 		nodes[n.ID] = n
 	}
+	oldObjects := make(map[string]*d2graph.Object, len(previous.Objects))
+	for _, o := range previous.Objects {
+		oldObjects[strings.ToLower(o.AbsID())] = o
+	}
+	restoredLabels := make(map[*d2graph.Object]*string)
 	var fresh, planned image.Rectangle
 	for _, o := range current.Objects {
 		n := nodes[bindings.objectIDs[o]]
 		b := plan[o]
 		n.Box = *b.Copy()
+		if o.IsContainer() && o.Attributes.LabelPosition == nil && n.Label != nil {
+			if peer := oldObjects[strings.ToLower(o.AbsID())]; peer != nil && peer.IsContainer() && peer.LabelPosition != nil && peer.Label.Value == o.Label.Value {
+				n.Label.Position = label.FromString(*peer.LabelPosition)
+				pos := *peer.LabelPosition
+				restoredLabels[o] = &pos
+			}
+		}
 		fresh = fresh.Union(boardOuterPixels(o.Box))
 		planned = planned.Union(boardOuterPixels(b))
 	}
@@ -607,7 +718,7 @@ func routeBoardPlan(ctx context.Context, previous, current *d2graph.Graph, plan 
 		}
 		ok := m.NodeOverlaps <= baseline.NodeOverlaps && m.RouteObstructions <= baseline.RouteObstructions &&
 			m.TextOcclusions <= baseline.TextOcclusions && m.InteriorCrossings <= baseline.InteriorCrossings && m.Crossings <= baseline.Crossings &&
-			m.RouteLength <= baseline.RouteLength*1.6+1
+			m.RouteLength <= baseline.RouteLength*2.0+1
 		return ok, m.TextOcclusions > baseline.TextOcclusions
 	}
 	if len(changed) > 0 && routing.RouteEdges(ctx, trial, changed) != nil {
@@ -646,6 +757,9 @@ func routeBoardPlan(ctx context.Context, previous, current *d2graph.Graph, plan 
 	}
 	for _, o := range current.Objects {
 		o.Box = plan[o]
+		if pos, ok := restoredLabels[o]; ok {
+			o.LabelPosition = pos
+		}
 	}
 	patch.apply()
 	return true

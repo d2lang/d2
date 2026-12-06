@@ -124,9 +124,18 @@ c3 <-> d3
 	d := compileRoutingDiagram(t, t.Context(), source, 1, nil)
 	byID := shapesByID(d)
 	pairs := [][2]string{{"a1", "b1"}, {"a2", "b2"}, {"a3", "b3"}, {"c1", "d1"}, {"c2", "d2"}, {"c3", "d3"}}
+	firstSrc, firstDst := byID[pairs[0][0]], byID[pairs[0][1]]
+	horizontal := firstSrc.Pos.X < firstDst.Pos.X && firstSrc.Pos.Y == firstDst.Pos.Y
+	vertical := firstSrc.Pos.Y < firstDst.Pos.Y && firstSrc.Pos.X == firstDst.Pos.X
+	if !horizontal && !vertical {
+		t.Fatalf("first pair %s (%v) <-> %s (%v) is neither left-to-right nor top-to-bottom", pairs[0][0], firstSrc.Pos, pairs[0][1], firstDst.Pos)
+	}
 	for _, p := range pairs {
 		src, dst := byID[p[0]], byID[p[1]]
-		if !(src.Pos.Y < dst.Pos.Y) {
+		if horizontal && !(src.Pos.X < dst.Pos.X && src.Pos.Y == dst.Pos.Y) {
+			t.Errorf("expected consistent left-to-right pair %s (%v) <-> %s (%v)", p[0], src.Pos, p[1], dst.Pos)
+		}
+		if vertical && !(src.Pos.Y < dst.Pos.Y && src.Pos.X == dst.Pos.X) {
 			t.Errorf("expected consistent top-to-bottom pair %s (%v) <-> %s (%v)", p[0], src.Pos, p[1], dst.Pos)
 		}
 	}

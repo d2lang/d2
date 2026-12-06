@@ -52,9 +52,9 @@ func TestNearTargetsOrdinaryCompoundMember(t *testing.T) {
 
 func TestPinnedNearClosesOnlyTheRequestedGap(t *testing.T) {
 	const source = `Anchor: Here {left: 300; top: 350; width: 90; height: 62}
-Job: Main {near: Anchor}
-t0: Tile 0
-t1: Tile 1`
+Job: Main {near: Anchor; width: 79; height: 66}
+t0: Tile 0 {width: 83; height: 66}
+t1: Tile 1 {width: 83; height: 66}`
 	d := compileRoutingDiagram(t, t.Context(), source, 3, nil)
 	want := map[string]d2target.Point{
 		"Anchor": {X: 300, Y: 350},

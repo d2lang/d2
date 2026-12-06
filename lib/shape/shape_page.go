@@ -15,8 +15,8 @@ const (
 
 var pageKind = shapeKind{
 	typ:             PAGE_TYPE,
-	paddingX:        defaultPadding,
-	paddingY:        pageCornerHeight + defaultPadding,
+	paddingX:        defaultPaddingX,
+	paddingY:        pageCornerHeight + defaultPaddingY,
 	innerBox:        pageInnerBox,
 	dimensionsToFit: pageDimensionsToFit,
 	path:            pageOuterPath,

@@ -385,12 +385,19 @@ func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput
 			if err != nil {
 				return err
 			}
-			if refined.graph != trial.graph && refined.score.compare(best.score) < 0 {
+			betterDirection := false
+			if refined.graph != trial.graph {
+				betterDirection, err = prefersNestedDirection(workCtx, best, refined)
+				if err != nil {
+					return err
+				}
+			}
+			if refined.graph != trial.graph && (betterDirection || refined.score.compare(best.score) < 0) {
 				ok, err := structuralTrialImproves(workCtx, best, refined)
 				if err != nil {
 					return err
 				}
-				if ok {
+				if ok || betterDirection {
 					best = refined
 					structuralRefined = true
 					nestedDone = true

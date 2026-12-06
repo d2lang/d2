@@ -64,6 +64,9 @@ func IsStretchableDirectedLeaf(
 		if e.IsInvisible || e.IsLoop() {
 			continue
 		}
+		if (e.From == n && e.SourceArrowheadLabel != nil) || (e.To == n && e.TargetArrowheadLabel != nil) {
+			return false
+		}
 		adj := n.Adjacent(e)
 		if adj == nil || adj.Container != parent {
 			return false

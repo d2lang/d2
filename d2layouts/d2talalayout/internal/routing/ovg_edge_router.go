@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/invariant"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
@@ -839,12 +840,14 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 	overlappingEdges := make([]*layoutgraph.Edge, 0, 32)
 
 	// When node labels are obstacles, every labelled node other than the
-	// edge's endpoints contributes one label box. The boxes and their
-	// per-edge intersections are cached on the router (see routeLabelBoxes).
+	// edge's endpoints contributes one label box. Outside icons are already
+	// positioned before routing, so they are included whenever present. The
+	// boxes and their per-edge intersections are cached on the router (see
+	// routeLabelBoxes).
 	nodeLabelBoxCount := 0
 	if router.considerNodeLabels {
-		if router.labelBoxes == nil {
-			router.labelBoxes = newRouteLabelBoxes(originalGraph.Nodes, g.Edges)
+		if router.labelBoxes == nil || !router.labelBoxes.includesLabels {
+			router.labelBoxes = newRouteLabelBoxes(originalGraph.Nodes, g.Edges, true)
 		}
 		for _, n := range originalGraph.Nodes {
 			if err := router.work.step(); err != nil {
@@ -854,6 +857,24 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 				continue
 			}
 			if n.Label != nil && n.Label.Text != "" {
+				nodeLabelBoxCount++
+			}
+			if n.HasIconDecoration() && n.Icon.Position.IsOutside() {
+				nodeLabelBoxCount++
+			}
+		}
+	} else {
+		if router.labelBoxes == nil {
+			router.labelBoxes = newRouteLabelBoxes(originalGraph.Nodes, g.Edges, false)
+		}
+		if len(router.labelBoxes.boxes) > 0 {
+			for _, n := range router.labelBoxes.nodes {
+				if err := router.work.step(); err != nil {
+					return nil, 0, err
+				}
+				if n == gSource || n == gTarget {
+					continue
+				}
 				nodeLabelBoxCount++
 			}
 		}
@@ -913,6 +934,28 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 
 	sourceContainer := gSource.Container
 	targetContainer := gTarget.Container
+	var allowedContainersBuf [8]*layoutgraph.Node
+	allowedContainers := allowedContainersBuf[:0]
+	for _, start := range []*layoutgraph.Node{sourceContainer, targetContainer} {
+		for cur := start; cur != nil; {
+			if err := router.work.step(); err != nil {
+				return nil, 0, err
+			}
+			if !slices.Contains(allowedContainers, cur) {
+				allowedContainers = append(allowedContainers, cur)
+			}
+			switch {
+			case cur.Container != nil:
+				cur = cur.Container
+			case cur.Cluster != nil:
+				cur = cur.Cluster.Vessel
+			case cur.Sequence != nil:
+				cur = cur.Sequence.Vessel
+			default:
+				cur = nil
+			}
+		}
+	}
 	isSourceDescendantOfTarget, err := routeSearchIsDescendantOf(router.work, gSource, gTarget)
 	if err != nil {
 		return nil, 0, err
@@ -1272,19 +1315,9 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 				!adjacentNode.isPortOf(gSource) &&
 				!adjacentNode.isPortOf(gTarget) {
 				// Cannot go through a container unless the target or source is a descendant of that container (or is that container)
-				if adjacentNode.Container != nil {
-					sourceInside, err := routeSearchIsDescendantOf(router.work, sourceContainer, adjacentNode.Container)
-					if err != nil {
-						return nil, 0, err
-					}
-					targetInside, err := routeSearchIsDescendantOf(router.work, targetContainer, adjacentNode.Container)
-					if err != nil {
-						return nil, 0, err
-					}
-					if !sourceInside && !targetInside {
-						if _, in := fixedOverlaps[adjacentNode.Container]; !in {
-							continue
-						}
+				if adjacentNode.Container != nil && !slices.Contains(allowedContainers, adjacentNode.Container) {
+					if _, in := fixedOverlaps[adjacentNode.Container]; !in {
+						continue
 					}
 				}
 			}
@@ -1400,6 +1433,9 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 						if targetPortsUsed[*leastDistanceNode.Point] && !sharedClusterTargetPortsUsed[*leastDistanceNode.Point] && !isSharedEntry {
 							nextDistance += router.turnCost * 2
 						}
+					} else if useDirectedFacePorts(ctx) && !allowDstPortSharing && gEdge.HasTargetArrow() &&
+						targetPortsUsed[*leastDistanceNode.Point] && !sharedClusterTargetPortsUsed[*leastDistanceNode.Point] {
+						nextDistance += math.Max(router.nonCenterPortCost*2, router.turnCost*2)
 					}
 				}
 			} else if adjacentNode.IsNodeCenter {
@@ -1503,13 +1539,19 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 				}
 			}
 
-			// Check intersection with node label boxes: one step per box and one
-			// turn cost per intersected box, added one at a time as before.
+			// Check intersection with node label and outside-icon boxes. Charge the
+			// full box scan when an OVG edge's hit list is computed for the first
+			// time, and the lookup plus hit iterations on cached lookups.
 			if nodeLabelBoxCount > 0 {
-				if err := router.work.stepN(nodeLabelBoxCount); err != nil {
+				hits, computed := router.labelBoxes.hitsFor(e)
+				workUnits := 1 + len(hits)
+				if computed {
+					workUnits = len(router.labelBoxes.boxes) + len(hits)
+				}
+				if err := router.work.stepN(workUnits); err != nil {
 					return nil, 0, err
 				}
-				for _, hit := range router.labelBoxes.hitsFor(e) {
+				for _, hit := range hits {
 					if n := router.labelBoxes.nodes[hit]; n != gSource && n != gTarget {
 						nextDistance += labelBoxHitCost
 					}

@@ -16,7 +16,7 @@ const (
 var personKind = shapeKind{
 	typ:             PERSON_TYPE,
 	paddingX:        10,
-	paddingY:        defaultPadding,
+	paddingY:        20,
 	innerBox:        personInnerBox,
 	dimensionsToFit: personDimensionsToFit,
 	path:            personPath,

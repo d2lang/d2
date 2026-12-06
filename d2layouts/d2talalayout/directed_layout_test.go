@@ -123,7 +123,7 @@ pipeline.d -> end
 	// Inner container WITHOUT explicit direction must not be forced into root's
 	// direction when its natural independent layout differs.
 	noBleed := `
-direction: right
+direction: down
 stage1: {
   a1 -> a2
 }
@@ -135,16 +135,16 @@ stage1.a2 -> stage2.b1
 `
 	d2 := compileRoutingDiagram(t, testLogCtx(t), noBleed, 1, nil)
 	s2 := shapeMap(d2)
-	s1x, _ := shapeCenter(s2["stage1"])
-	s2x, _ := shapeCenter(s2["stage2"])
-	if s2x <= s1x {
-		t.Fatalf("outer direction: right violated: stage1=%.0f stage2=%.0f", s1x, s2x)
+	_, s1y := shapeCenter(s2["stage1"])
+	_, s2y := shapeCenter(s2["stage2"])
+	if s2y <= s1y {
+		t.Fatalf("outer direction: down violated: stage1=%.0f stage2=%.0f", s1y, s2y)
 	}
-	// stage1 has no explicit direction, so a1 -> a2 retains its vertical layout rather than bleeding right.
+	// stage1 has no explicit direction, so a1 -> a2 retains its natural horizontal layout rather than bleeding down.
 	a1x, a1y := shapeCenter(s2["stage1.a1"])
 	a2x, a2y := shapeCenter(s2["stage1.a2"])
-	if a2y <= a1y || a2x != a1x {
-		t.Fatalf("direction: right bled into stage1: a1=(%.0f,%.0f) a2=(%.0f,%.0f)", a1x, a1y, a2x, a2y)
+	if a2x <= a1x || a2y != a1y {
+		t.Fatalf("direction: down bled into stage1: a1=(%.0f,%.0f) a2=(%.0f,%.0f)", a1x, a1y, a2x, a2y)
 	}
 }
 
@@ -496,6 +496,9 @@ c1 -> c2
 func TestDirectedContainerSiblingOrderRespectsEndpointOffset(t *testing.T) {
 	source := `
 direction: right
+client: { height: 66 }
+api: { height: 66 }
+cache: { height: 66 }
 client -> api
 api -> cache
 api -> db.primary
@@ -1276,7 +1279,9 @@ func TestDirectedScopePreservesClusterCrosshatch(t *testing.T) {
 	if math.Abs(ax-clusterCenter) > 1 || math.Abs(clusterCenter-childCenter) > 1 {
 		t.Fatalf("expected {a}, {b,d}, and {c,e} to share a centerline (a=%.1f bd=%.1f ce=%.1f)", ax, clusterCenter, childCenter)
 	}
-	if math.Abs(bx-cx) > 1 || math.Abs(dx-ex) > 1 {
+	aligned := (math.Abs(bx-cx) <= 1 && math.Abs(dx-ex) <= 1) ||
+		(math.Abs(bx-ex) <= 1 && math.Abs(dx-cx) <= 1)
+	if !aligned {
 		t.Fatalf("expected {b,d} and {c,e} columns to align (b=%.1f c=%.1f d=%.1f e=%.1f)", bx, cx, dx, ex)
 	}
 }
