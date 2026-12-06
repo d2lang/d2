@@ -11,6 +11,7 @@ import (
 
 	"github.com/d2lang/d2/internal/testlog"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/shape"
 
 	"github.com/d2lang/d2/internal/log"
 
@@ -851,6 +852,71 @@ func TestAssignHerdsReconcilesOverlappingGroups(t *testing.T) {
 			}
 			assert.Equal(t, wantFirstSame, firstCousin.HerdAssignment.SameSidePairCount())
 			assert.Equal(t, wantLastSame, lastCousin.HerdAssignment.SameSidePairCount())
+		})
+	}
+}
+
+func TestAssignHerdsSkipsAspectRatio1ContainerAndDescendants(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name      string
+		nested    bool
+		clustered bool
+		shapeType string
+		wantHerd  bool
+	}{
+		{name: "rectangle root container assigns herd (control)", shapeType: shape.SQUARE_TYPE, wantHerd: true},
+		{name: "square root container", shapeType: shape.REAL_SQUARE_TYPE, wantHerd: false},
+		{name: "circle root container", shapeType: shape.CIRCLE_TYPE, wantHerd: false},
+		{name: "rectangle container inside square ancestor", nested: true, shapeType: shape.REAL_SQUARE_TYPE, wantHerd: false},
+		{name: "clustered rectangle container inside square ancestor", nested: true, clustered: true, shapeType: shape.REAL_SQUARE_TYPE, wantHerd: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := layoutgraph.NewGraph()
+			outer := layoutgraph.NewNode(1, 200, 200)
+			outer.SetContainer(true)
+			outer.SetShape(tc.shapeType)
+			root := outer
+			if tc.nested {
+				inner := layoutgraph.NewNode(2, 100, 100)
+				inner.SetContainer(true)
+				if tc.clustered {
+					vessel := layoutgraph.NewNode(10, 120, 120)
+					vessel.Container = outer
+					vessel.Graph = g
+					inner.Cluster = &layoutgraph.Cluster{Vessel: vessel, Nodes: []*layoutgraph.Node{inner}}
+					inner.Container = nil
+				} else {
+					inner.Container = outer
+				}
+				root = inner
+			}
+			a := layoutgraph.NewNode(3, 40, 40)
+			b := layoutgraph.NewNode(4, 40, 40)
+			a.Container = root
+			b.Container = root
+			g.Containers[root] = []*layoutgraph.Node{a, b}
+
+			uncle := layoutgraph.NewNode(5, 100, 100)
+			uncle.SetContainer(true)
+			cousin := layoutgraph.NewNode(6, 40, 40)
+			cousin.Container = uncle
+			cousin.TopLeft = geo.NewPoint(0, 0)
+			g.Containers[uncle] = []*layoutgraph.Node{cousin}
+
+			err := proximity.AssignHerds(context.Background(), g, root, []*layoutgraph.EdgeAbduction{
+				{OriginallyFrom: a, OriginallyTo: cousin, CurrentTo: uncle},
+				{OriginallyFrom: b, OriginallyTo: cousin, CurrentTo: uncle},
+			})
+			assert.NoError(t, err)
+			if tc.wantHerd {
+				assert.NotNil(t, a.HerdAssignment)
+				assert.NotNil(t, b.HerdAssignment)
+			} else {
+				assert.Nil(t, a.HerdAssignment)
+				assert.Nil(t, b.HerdAssignment)
+			}
 		})
 	}
 }

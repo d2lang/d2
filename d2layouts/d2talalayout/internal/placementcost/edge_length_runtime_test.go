@@ -292,8 +292,8 @@ func TestGraphEdgeCrossingsCanceledDuringGroupingReleasesScratch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if crossings != 2 {
-		t.Fatalf("crossings after canceled grouping scratch reuse = %d; want 2", crossings)
+	if crossings != 3 {
+		t.Fatalf("crossings after canceled grouping scratch reuse = %d; want 3", crossings)
 	}
 }
 
@@ -323,7 +323,8 @@ func newGraphEdgeCrossingLevelsGraph() *layoutgraph.Graph {
 	g.AddNewNodeToContainer(nil, container)
 	nestedNodes := addGraphEdgeCrossingLevel(g, container, 11, 100)
 
-	// Cross-level and incomplete edges are ignored by GraphEdgeCrossings.
+	// Cross-level edges are included (rootNodes[0]->nestedNodes[0] crosses
+	// rootNodes[2]->rootNodes[3]); incomplete edges are ignored.
 	g.Connect(rootNodes[0], nestedNodes[0])
 	g.Edges = append(g.Edges, &layoutgraph.Edge{From: rootNodes[1]})
 	return g
@@ -336,8 +337,8 @@ func TestGraphEdgeCrossingsGroupsByContainerLevelAndReusesScratch(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		if crossings != 2 {
-			t.Fatalf("iteration %d crossings = %d; want 2", i, crossings)
+		if crossings != 3 {
+			t.Fatalf("iteration %d crossings = %d; want 3", i, crossings)
 		}
 
 		emptyCrossings, err := GraphEdgeCrossings(t.Context(), layoutgraph.NewGraph())
@@ -385,8 +386,8 @@ func TestGraphEdgeCrossingsReleasesScratchAfterPanic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if crossings != 2 {
-		t.Fatalf("crossings after panic = %d; want 2", crossings)
+	if crossings != 3 {
+		t.Fatalf("crossings after panic = %d; want 3", crossings)
 	}
 }
 
@@ -405,8 +406,8 @@ func TestGraphEdgeCrossingsConcurrentScratch(t *testing.T) {
 					errs <- err
 					return
 				}
-				if crossings != 2 {
-					errs <- fmt.Errorf("crossings = %d; want 2", crossings)
+				if crossings != 3 {
+					errs <- fmt.Errorf("crossings = %d; want 3", crossings)
 					return
 				}
 			}

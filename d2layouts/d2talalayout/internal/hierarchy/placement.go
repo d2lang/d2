@@ -11,6 +11,7 @@ import (
 
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 const (
@@ -302,10 +303,24 @@ func (p Placement) placeAndAlignLevels(ctx context.Context, g *layoutgraph.Graph
 
 // create placement nodes recursively and set the container whenever required
 func createPlacementNodes(g *layoutgraph.Graph, nodes []*layoutgraph.Node, rand *rand.Rand) []*placementNode {
+	placementNodes, _ := createPlacementNodesWithEdges(g, nodes, rand)
+	return placementNodes
+}
+
+// createPlacementNodesWithEdges builds placement nodes bottom-up in O(N) time
+// and tracks whether any node in the returned slice (or any descendant) carries
+// at least one graph edge. When false, crossing minimization cannot reorder the
+// slice, so preserving declaration order avoids arbitrary shuffling of
+// unconnected container children.
+func createPlacementNodesWithEdges(g *layoutgraph.Graph, nodes []*layoutgraph.Node, rand *rand.Rand) ([]*placementNode, bool) {
 	var placementNodes []*placementNode
+	hasEdges := false
 	for _, node := range nodes {
 		pn := newPlacementNode(node.HierarchyLevel(), node)
 		placementNodes = append(placementNodes, pn)
+		if len(node.Edges) > 0 {
+			hasEdges = true
+		}
 		if node.IsTable() {
 			pn.children = make([]*placementNode, node.NumColumns())
 			pn.optimizeChildrenCrossings = false
@@ -318,7 +333,11 @@ func createPlacementNodes(g *layoutgraph.Graph, nodes []*layoutgraph.Node, rand 
 		} else {
 			pn.optimizeChildrenCrossings = true
 			pn.children = make([]*placementNode, 0, len(g.Containers[node]))
-			for _, child := range createPlacementNodes(g, g.Containers[node], rand) {
+			children, childHasEdges := createPlacementNodesWithEdges(g, g.Containers[node], rand)
+			if childHasEdges {
+				hasEdges = true
+			}
+			for _, child := range children {
 				if child.container == nil {
 					child.container = pn
 					pn.children = append(pn.children, child)
@@ -327,12 +346,12 @@ func createPlacementNodes(g *layoutgraph.Graph, nodes []*layoutgraph.Node, rand 
 			pn.isContainer = len(pn.children) > 0
 		}
 	}
-	if rand != nil {
+	if rand != nil && hasEdges {
 		rand.Shuffle(len(placementNodes), func(i, j int) {
 			placementNodes[i], placementNodes[j] = placementNodes[j], placementNodes[i]
 		})
 	}
-	return placementNodes
+	return placementNodes, hasEdges
 }
 
 func connectPlacementNodes(g *layoutgraph.Graph, nodes []*placementNode) {
@@ -452,13 +471,18 @@ func (p Placement) placeNodesByLevel(g *layoutgraph.Graph, byLevel map[int][]*pl
 		var nodes []*layoutgraph.Node
 		levelHeight := 0.0
 		xOffset := 0.0
-		for _, pn := range byLevel[i] {
+		for j, pn := range byLevel[i] {
 			nodes = append(nodes, pn.graphNode)
 			pn.graphNode.TopLeft = geo.NewPoint(xOffset, yOffset)
 			if !pn.isDummy {
 				placeDescendants(g, pn)
+				leftOver, rightOver := nodeLateralDecorationOverhang(pn.graphNode)
+				if j > 0 && leftOver > 0 {
+					pn.graphNode.MoveWithChildren(leftOver, 0)
+					xOffset += leftOver
+				}
 				levelHeight = math.Max(levelHeight, pn.graphNode.Height)
-				xOffset += math.Ceil(pn.graphNode.Width) + siblingGap
+				xOffset += math.Ceil(pn.graphNode.Width) + rightOver + siblingGap
 			} else {
 				xOffset += siblingGap
 			}
@@ -484,13 +508,50 @@ func placeDescendants(g *layoutgraph.Graph, root *placementNode) {
 	padding := g.ContainerPadding(root.graphNode, true)
 	tl := root.graphNode.InsidePlacement(1, 1, padding)
 	x := tl.X
-	for _, child := range root.children {
+	for i, child := range root.children {
 		child.graphNode.TopLeft = geo.NewPoint(x, tl.Y)
 		placeDescendants(g, child)
-		x += math.Ceil(child.graphNode.Width) + siblingSpacing
+		leftOver, rightOver := nodeLateralDecorationOverhang(child.graphNode)
+		if i > 0 && leftOver > 0 {
+			child.graphNode.MoveWithChildren(leftOver, 0)
+			x += leftOver
+		}
+		x += math.Ceil(child.graphNode.Width) + rightOver + siblingSpacing
 	}
 	childrenTL, childrenBR := layoutgraph.Nodes(g.Containers[root.graphNode]).BoundingBox()
 	root.graphNode.FitToBoundingBox(childrenTL, childrenBR, padding)
+}
+
+// nodeLateralDecorationOverhang returns how far a node's outside/border label
+// and outside icon extend past its left and right body edges in the current
+// (possibly transposed) coordinate system.
+func nodeLateralDecorationOverhang(node *layoutgraph.Node) (left, right float64) {
+	if node == nil {
+		return 0, 0
+	}
+	hasLabel := node.Label != nil && (node.Label.Position.IsOutside() || node.Label.Position.IsBorder())
+	hasIcon := node.Icon != nil && !node.IsImage() && node.Icon.Position.IsOutside()
+	if !hasLabel && !hasIcon {
+		return 0, 0
+	}
+	box := geo.NewBox(geo.NewPoint(0, 0), node.Width, node.Height)
+	extend := func(pos label.Position, width, height float64) {
+		p := pos.GetPointOnBox(box, label.PADDING, width, height)
+		if p.X < 0 {
+			left = math.Max(left, math.Ceil(-p.X))
+		}
+		if overRight := p.X + width - node.Width; overRight > 0 {
+			right = math.Max(right, math.Ceil(overRight))
+		}
+	}
+	if hasLabel {
+		extend(node.Label.Position, node.Label.Width, node.Label.Height)
+	}
+	if hasIcon {
+		size := node.OutsideIconReserve()
+		extend(node.Icon.Position, size, size)
+	}
+	return left, right
 }
 
 // minimumDistanceToNextLevel reserves room for crossings and labels between adjacent ranks.

@@ -51,6 +51,26 @@ func nodeSegmentsGuarded(nodes layoutgraph.Nodes, isHorizontal bool, guard *rout
 	return out, nil
 }
 
+func boxSegmentsGuarded(boxes []geo.Box, isHorizontal bool, guard *routeWorkGuard) ([]*geo.Segment, error) {
+	out := make([]*geo.Segment, 0, len(boxes)*2)
+	for _, box := range boxes {
+		if err := guard.step(); err != nil {
+			return nil, err
+		}
+		if box.TopLeft == nil || box.Width <= 0 || box.Height <= 0 {
+			continue
+		}
+		if isHorizontal {
+			out = append(out, &geo.Segment{Start: box.TopLeft, End: geo.NewPoint(box.TopLeft.X+box.Width, box.TopLeft.Y)})
+			out = append(out, &geo.Segment{Start: geo.NewPoint(box.TopLeft.X, box.TopLeft.Y+box.Height), End: geo.NewPoint(box.TopLeft.X+box.Width, box.TopLeft.Y+box.Height)})
+		} else {
+			out = append(out, &geo.Segment{Start: box.TopLeft, End: geo.NewPoint(box.TopLeft.X, box.TopLeft.Y+box.Height)})
+			out = append(out, &geo.Segment{Start: geo.NewPoint(box.TopLeft.X+box.Width, box.TopLeft.Y), End: geo.NewPoint(box.TopLeft.X+box.Width, box.TopLeft.Y+box.Height)})
+		}
+	}
+	return out, nil
+}
+
 func edgeSegmentsGuarded(edges layoutgraph.Edges, isHorizontal bool, guard *routeWorkGuard) ([]*layoutgraph.EdgeSegment, error) {
 	var out []*layoutgraph.EdgeSegment
 	for _, edge := range edges {
@@ -85,17 +105,31 @@ func edgeSegmentsGuarded(edges layoutgraph.Edges, isHorizontal bool, guard *rout
 	return out, nil
 }
 
-type balanceSegmentBounds struct {
-	position    [2]geo.Point
-	floor, ceil float64
+const (
+	balancePortTouchTolerance = 0.5
+	balancePortTouchBuffer    = balancePortTouchTolerance + 1e-6
+)
+
+type balanceBoundSegment struct {
+	segment      *geo.Segment
+	edgeSegment  *layoutgraph.EdgeSegment
+	startBlocked bool
+	endBlocked   bool
 }
 
-func (bounds *balanceSegmentBounds) update(segment geo.Segment, locked []*geo.Segment, known int, guard *routeWorkGuard) (float64, float64, error) {
-	position := [2]geo.Point{*segment.Start, *segment.End}
-	if bounds.position != position {
+type balanceSegmentBounds struct {
+	position     [2]geo.Point
+	startBlocked bool
+	endBlocked   bool
+	floor, ceil  float64
+}
+
+func (bounds *balanceSegmentBounds) updateBound(target balanceBoundSegment, locked []balanceBoundSegment, known int, guard *routeWorkGuard) (float64, float64, error) {
+	position := [2]geo.Point{*target.segment.Start, *target.segment.End}
+	if bounds.position != position || bounds.startBlocked != target.startBlocked || bounds.endBlocked != target.endBlocked {
 		known = 0
 	}
-	floor, ceil, err := routeSegmentBounds(segment, locked[known:], segmentSpacingBuffer, guard)
+	floor, ceil, err := balanceBoundSegmentBounds(target, locked[known:], segmentSpacingBuffer, guard)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -103,8 +137,162 @@ func (bounds *balanceSegmentBounds) update(segment geo.Segment, locked []*geo.Se
 		floor = max(floor, bounds.floor)
 		ceil = min(ceil, bounds.ceil)
 	}
-	bounds.position, bounds.floor, bounds.ceil = position, floor, ceil
+	bounds.position = position
+	bounds.startBlocked = target.startBlocked
+	bounds.endBlocked = target.endBlocked
+	bounds.floor, bounds.ceil = floor, ceil
 	return floor, ceil, nil
+}
+
+// balanceSegmentEndBlocked reports whether the Start (-run) or End (+run) of
+// an orthogonal edge segment is backed by its owner node's body. A solid node
+// behind a port prevents the longitudinal spacing buffer from reaching through
+// the node to collide with unrelated segments on the opposite side (for example,
+// consecutive edges in a vertical chain of nodes shorter than segmentSpacingBuffer).
+func balanceSegmentEndBlocked(es *layoutgraph.EdgeSegment, isHorizontal bool) (startBlocked, endBlocked bool) {
+	owner := es.Owner()
+	if owner == nil || len(owner.Points) < 2 {
+		return false, false
+	}
+	const tol = balancePortTouchTolerance
+	check := func(node *layoutgraph.Node, pt *geo.Point, checkStart bool) bool {
+		if node == nil || node.TopLeft == nil {
+			return false
+		}
+		minX, maxX := node.TopLeft.X, node.TopLeft.X+node.Width
+		minY, maxY := node.TopLeft.Y, node.TopLeft.Y+node.Height
+		insideBox := pt.X > minX+tol && pt.X < maxX-tol && pt.Y > minY+tol && pt.Y < maxY-tol
+		if isHorizontal {
+			// Vertical segment (Start.Y <= End.Y) balancing horizontally.
+			if node.Height <= 2*tol {
+				return false
+			}
+			inSpan := pt.X >= minX-tol && pt.X <= maxX+tol
+			if checkStart {
+				return insideBox || (inSpan && math.Abs(pt.Y-maxY) <= tol)
+			}
+			return insideBox || (inSpan && math.Abs(pt.Y-minY) <= tol)
+		}
+		// Horizontal segment (Start.X <= End.X) balancing vertically.
+		if node.Width <= 2*tol {
+			return false
+		}
+		inSpan := pt.Y >= minY-tol && pt.Y <= maxY+tol
+		if checkStart {
+			return insideBox || (inSpan && math.Abs(pt.X-maxX) <= tol)
+		}
+		return insideBox || (inSpan && math.Abs(pt.X-minX) <= tol)
+	}
+	p0, pLast := owner.Points[0], owner.Points[len(owner.Points)-1]
+	if es.Start == p0 {
+		startBlocked = check(owner.From, es.Start, true)
+	} else if es.Start == pLast {
+		startBlocked = check(owner.To, es.Start, true)
+	}
+	if es.End == p0 {
+		endBlocked = check(owner.From, es.End, false)
+	} else if es.End == pLast {
+		endBlocked = check(owner.To, es.End, false)
+	}
+	return startBlocked, endBlocked
+}
+
+func makeBalanceBoundSegment(es *layoutgraph.EdgeSegment, isHorizontal bool) balanceBoundSegment {
+	startBlocked, endBlocked := balanceSegmentEndBlocked(es, isHorizontal)
+	return balanceBoundSegment{
+		segment:      &es.Segment,
+		edgeSegment:  es,
+		startBlocked: startBlocked,
+		endBlocked:   endBlocked,
+	}
+}
+
+func balanceBoundSegmentBounds(target balanceBoundSegment, segments []balanceBoundSegment, buffer float64, guard *routeWorkGuard) (float64, float64, error) {
+	segment := *target.segment
+	ceil := math.Inf(1)
+	floor := math.Inf(-1)
+	if segment.Start.X == segment.End.X && segment.Start.Y == segment.End.Y {
+		return floor, ceil, guard.step()
+	}
+	isHorizontal := segment.Start.X == segment.End.X
+	for _, other := range segments {
+		if err := guard.step(); err != nil {
+			return 0, 0, err
+		}
+		otherSegment := other.segment
+		startBuf := buffer
+		if target.startBlocked || other.endBlocked {
+			startBuf = balancePortTouchBuffer
+		}
+		endBuf := buffer
+		if target.endBlocked || other.startBlocked {
+			endBuf = balancePortTouchBuffer
+		}
+		if isHorizontal {
+			if otherSegment.End.Y < segment.Start.Y-startBuf {
+				continue
+			}
+			if otherSegment.Start.Y > segment.End.Y+endBuf {
+				continue
+			}
+			if otherSegment.Start.X <= segment.Start.X {
+				floor = math.Max(floor, otherSegment.Start.X)
+			}
+			if otherSegment.Start.X > segment.Start.X {
+				ceil = math.Min(ceil, otherSegment.Start.X)
+			}
+		} else {
+			if otherSegment.End.X < segment.Start.X-startBuf {
+				continue
+			}
+			if otherSegment.Start.X > segment.End.X+endBuf {
+				continue
+			}
+			if otherSegment.Start.Y <= segment.Start.Y {
+				floor = math.Max(floor, otherSegment.Start.Y)
+			}
+			if otherSegment.Start.Y > segment.Start.Y {
+				ceil = math.Min(ceil, otherSegment.Start.Y)
+			}
+		}
+	}
+	return floor, ceil, nil
+}
+
+func balanceSegmentsOverlap(a, b balanceBoundSegment, isHorizontal bool, buffer float64) bool {
+	var aStart, aEnd, bStart, bEnd float64
+	aStartBlocked, aEndBlocked := a.startBlocked, a.endBlocked
+	bStartBlocked, bEndBlocked := b.startBlocked, b.endBlocked
+	if isHorizontal {
+		aStart, aEnd = a.segment.Start.Y, a.segment.End.Y
+		bStart, bEnd = b.segment.Start.Y, b.segment.End.Y
+	} else {
+		aStart, aEnd = a.segment.Start.X, a.segment.End.X
+		bStart, bEnd = b.segment.Start.X, b.segment.End.X
+	}
+	if aStart > aEnd {
+		aStart, aEnd = aEnd, aStart
+		aStartBlocked, aEndBlocked = aEndBlocked, aStartBlocked
+	}
+	if bStart > bEnd {
+		bStart, bEnd = bEnd, bStart
+		bStartBlocked, bEndBlocked = bEndBlocked, bStartBlocked
+	}
+	startBuf := buffer
+	if startBuf > 0 && (aStartBlocked || bEndBlocked) {
+		startBuf = balancePortTouchBuffer
+	}
+	if aStart-bEnd >= startBuf {
+		return false
+	}
+	endBuf := buffer
+	if endBuf > 0 && (aEndBlocked || bStartBlocked) {
+		endBuf = balancePortTouchBuffer
+	}
+	if bStart-aEnd >= endBuf {
+		return false
+	}
+	return true
 }
 
 // routeSegmentBounds is the cancellable equivalent of geo.Segment.GetBounds.

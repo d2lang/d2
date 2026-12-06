@@ -19,37 +19,49 @@ func scoreExistingLabelPlacements(g *layoutgraph.Graph, guard *limits.WorkGuard)
 	}
 
 	var placedBoxes []geo.Box
-	totalScore := 0.0
+	exactPenalty := 0.0
+	paddingScore := 0.0
 
+	visibleEdges := make([]*layoutgraph.Edge, 0, len(g.Edges))
 	// Arrowhead labels and loop labels reserve space before ordinary node and
 	// edge labels are scored.
 	for _, edge := range g.Edges {
 		if err := guard.Step(); err != nil {
 			return 0, err
 		}
+		if edge.IsInvisible {
+			continue
+		}
+		visibleEdges = append(visibleEdges, edge)
 		if edge.SourceArrowheadLabel != nil {
 			if err := chargeEvaluationWork(guard, len(edge.Points)); err != nil {
 				return 0, err
 			}
-			placedBoxes = append(placedBoxes, labeling.PositionArrowheadLabel(edge, false, edge.Points).Box)
+			if pal := labeling.PositionArrowheadLabel(edge, false, edge.Points); pal != nil && pal.Box.TopLeft != nil {
+				placedBoxes = append(placedBoxes, pal.Box)
+			}
 		}
 		if edge.TargetArrowheadLabel != nil {
 			if err := chargeEvaluationWork(guard, len(edge.Points)); err != nil {
 				return 0, err
 			}
-			placedBoxes = append(placedBoxes, labeling.PositionArrowheadLabel(edge, true, edge.Points).Box)
+			if pal := labeling.PositionArrowheadLabel(edge, true, edge.Points); pal != nil && pal.Box.TopLeft != nil {
+				placedBoxes = append(placedBoxes, pal.Box)
+			}
 		}
 	}
 
-	for _, edge := range g.Edges {
+	for _, edge := range visibleEdges {
 		if err := guard.Step(); err != nil {
 			return 0, err
 		}
-		if edge.IsLoop() && edge.Label != nil {
+		if edge.IsLoop() && edge.Label != nil && edge.Label.Position != label.Unset && len(edge.Points) >= 2 {
 			if err := chargeEvaluationWork(guard, len(edge.Points)); err != nil {
 				return 0, err
 			}
-			placedBoxes = append(placedBoxes, labelBox(edge))
+			if box := labelBox(edge); box.TopLeft != nil {
+				placedBoxes = append(placedBoxes, box)
+			}
 		}
 	}
 
@@ -57,37 +69,13 @@ func scoreExistingLabelPlacements(g *layoutgraph.Graph, guard *limits.WorkGuard)
 		if err := guard.Step(); err != nil {
 			return 0, err
 		}
-
-		if node.Icon != nil && !node.IsImage() {
-			iconSize := node.IconSize(node.Icon.Position)
-			iconBox := geo.Box{
-				TopLeft: node.IconTopLeft(node.Icon.Position, iconSize, iconSize),
-				Width:   iconSize,
-				Height:  iconSize,
-			}
-			nodeOverlaps, err := nodeOverlapCount(iconBox, g.Nodes, 0, guard)
-			if err != nil {
-				return 0, err
-			}
-			edgeOverlaps, err := edgeOverlapCount(iconBox, g.Edges, 0, guard)
-			if err != nil {
-				return 0, err
-			}
-			labelOverlaps, err := boxOverlapCount(iconBox, placedBoxes, 0, guard)
-			if err != nil {
-				return 0, err
-			}
-			totalScore += scoreNodeLabelOverlaps(nodeOverlaps, edgeOverlaps, labelOverlaps)
-			placedBoxes = append(placedBoxes, iconBox)
-		}
-
-		if node.Label == nil {
+		if node.IsInvisible {
 			continue
 		}
-		nodeLabelBox := geo.Box{
-			TopLeft: node.LabelTopLeft(node.Label.Position, node.Label.Width, node.Label.Height),
-			Width:   node.Label.Width,
-			Height:  node.Label.Height,
+		hasIcon := node.Icon != nil && !node.IsImage() && node.Icon.Position != label.Unset
+		hasLabel := node.Label != nil && node.Label.Position != label.Unset
+		if !hasIcon && !hasLabel {
+			continue
 		}
 
 		var siblingsAndChildren []*layoutgraph.Node
@@ -95,7 +83,7 @@ func scoreExistingLabelPlacements(g *layoutgraph.Graph, guard *limits.WorkGuard)
 			if err := guard.Step(); err != nil {
 				return 0, err
 			}
-			if sibling != node {
+			if sibling != node && !sibling.IsInvisible {
 				siblingsAndChildren = append(siblingsAndChildren, sibling)
 			}
 		}
@@ -104,11 +92,14 @@ func scoreExistingLabelPlacements(g *layoutgraph.Graph, guard *limits.WorkGuard)
 				if err := guard.Step(); err != nil {
 					return 0, err
 				}
-				siblingsAndChildren = append(siblingsAndChildren, child)
+				if !child.IsInvisible {
+					siblingsAndChildren = append(siblingsAndChildren, child)
+				}
 			}
 		}
 
 		var ancestors []*layoutgraph.Node
+		var parentAncestors []*layoutgraph.Node
 		for current, depth := node, 0; current != nil; current, depth = current.EffectiveContainer(), depth+1 {
 			if err := guard.Step(); err != nil {
 				return 0, err
@@ -116,18 +107,92 @@ func scoreExistingLabelPlacements(g *layoutgraph.Graph, guard *limits.WorkGuard)
 			if depth >= layoutgraph.MaxTopologyDepth {
 				return 0, fmt.Errorf("TALA Evaluate container depth exceeds limit %d", layoutgraph.MaxTopologyDepth)
 			}
-			ancestors = append(ancestors, current)
+			if !current.IsInvisible {
+				ancestors = append(ancestors, current)
+				if current != node {
+					parentAncestors = append(parentAncestors, current)
+				}
+			}
 		}
+
+		if hasIcon {
+			iconSize := node.IconSize(node.Icon.Position)
+			iconBox := geo.Box{
+				TopLeft: node.IconTopLeft(node.Icon.Position, iconSize, iconSize),
+				Width:   iconSize,
+				Height:  iconSize,
+			}
+			if iconBox.TopLeft != nil {
+				siblingOverlaps, err := nodeOverlapCount(iconBox, siblingsAndChildren, 0, guard)
+				if err != nil {
+					return 0, err
+				}
+				// Border icons intentionally straddle node's own border; other
+				// icon positions are checked against node as well as ancestors.
+				iconAncestors := ancestors
+				if node.Icon.Position.IsBorder() {
+					iconAncestors = parentAncestors
+				}
+				ancestorOverlaps, err := partialNodeOverlapCount(iconBox, iconAncestors, 0, guard)
+				if err != nil {
+					return 0, err
+				}
+				edgeOverlaps, err := edgeInteriorOverlapCount(iconBox, visibleEdges, guard)
+				if err != nil {
+					return 0, err
+				}
+				labelOverlaps, err := boxOverlapCount(iconBox, placedBoxes, 0, guard)
+				if err != nil {
+					return 0, err
+				}
+				exactPenalty += scoreExactLabelOverlaps(siblingOverlaps+ancestorOverlaps, edgeOverlaps, labelOverlaps)
+				placedBoxes = append(placedBoxes, iconBox)
+			}
+		}
+
+		if !hasLabel || node.Label.Position == label.Unset {
+			continue
+		}
+		nodeLabelBox := geo.Box{
+			TopLeft: node.LabelTopLeft(node.Label.Position, node.Label.Width, node.Label.Height),
+			Width:   node.Label.Width,
+			Height:  node.Label.Height,
+		}
+		if nodeLabelBox.TopLeft == nil {
+			continue
+		}
+
+		labelAncestors := ancestors
+		if node.Label.Position.IsBorder() {
+			labelAncestors = parentAncestors
+		}
+		exactSiblings, err := nodeOverlapCount(nodeLabelBox, siblingsAndChildren, 0, guard)
+		if err != nil {
+			return 0, err
+		}
+		exactAncestors, err := partialNodeOverlapCount(nodeLabelBox, labelAncestors, 0, guard)
+		if err != nil {
+			return 0, err
+		}
+		exactEdges, err := edgeInteriorOverlapCount(nodeLabelBox, visibleEdges, guard)
+		if err != nil {
+			return 0, err
+		}
+		exactLabels, err := boxOverlapCount(nodeLabelBox, placedBoxes, 0, guard)
+		if err != nil {
+			return 0, err
+		}
+		exactPenalty += scoreExactLabelOverlaps(exactSiblings+exactAncestors, exactEdges, exactLabels)
 
 		siblingOverlaps, err := nodeOverlapCount(nodeLabelBox, siblingsAndChildren, label.PADDING, guard)
 		if err != nil {
 			return 0, err
 		}
-		ancestorOverlaps, err := partialNodeOverlapCount(nodeLabelBox, ancestors, label.PADDING, guard)
+		ancestorOverlaps, err := partialNodeOverlapCount(nodeLabelBox, labelAncestors, label.PADDING, guard)
 		if err != nil {
 			return 0, err
 		}
-		edgeOverlaps, err := edgeOverlapCount(nodeLabelBox, g.Edges, label.PADDING-1, guard)
+		edgeOverlaps, err := edgeOverlapCount(nodeLabelBox, visibleEdges, label.PADDING-1, guard)
 		if err != nil {
 			return 0, err
 		}
@@ -135,11 +200,11 @@ func scoreExistingLabelPlacements(g *layoutgraph.Graph, guard *limits.WorkGuard)
 		if err != nil {
 			return 0, err
 		}
-		totalScore += scoreNodeLabelOverlaps(siblingOverlaps+ancestorOverlaps, edgeOverlaps, labelOverlaps)
+		paddingScore += scoreNodeLabelOverlaps(siblingOverlaps+ancestorOverlaps, edgeOverlaps, labelOverlaps)
 		placedBoxes = append(placedBoxes, nodeLabelBox)
 	}
 
-	sharedSegments, err := findSharedSegments(g.Edges, guard)
+	sharedSegments, err := findSharedSegments(visibleEdges, guard)
 	if err != nil {
 		return 0, err
 	}
@@ -161,20 +226,23 @@ func scoreExistingLabelPlacements(g *layoutgraph.Graph, guard *limits.WorkGuard)
 		sharedSegmentBoxes = append(sharedSegmentBoxes, geo.Box{TopLeft: topLeft, Width: width, Height: height})
 	}
 
-	for _, edge := range g.Edges {
+	for _, edge := range visibleEdges {
 		if err := guard.Step(); err != nil {
 			return 0, err
 		}
-		if edge.Label == nil || edge.IsLoop() {
+		if edge.Label == nil || edge.IsLoop() || edge.Label.Position == label.Unset || len(edge.Points) < 2 {
 			continue
 		}
 		if err := chargeEvaluationWork(guard, len(edge.Points)); err != nil {
 			return 0, err
 		}
 		edgeLabelBox := labelBox(edge)
+		if edgeLabelBox.TopLeft == nil {
+			continue
+		}
 
-		otherEdges := make([]*layoutgraph.Edge, 0, len(g.Edges)-1)
-		for _, other := range g.Edges {
+		otherEdges := make([]*layoutgraph.Edge, 0, max(0, len(visibleEdges)-1))
+		for _, other := range visibleEdges {
 			if err := guard.Step(); err != nil {
 				return 0, err
 			}
@@ -187,6 +255,9 @@ func scoreExistingLabelPlacements(g *layoutgraph.Graph, guard *limits.WorkGuard)
 		for _, node := range g.Nodes {
 			if err := guard.Step(); err != nil {
 				return 0, err
+			}
+			if node.IsInvisible {
+				continue
 			}
 			fromDescendant, err := evaluationIsDescendantOf(edge.From, node, guard)
 			if err != nil {
@@ -203,6 +274,18 @@ func scoreExistingLabelPlacements(g *layoutgraph.Graph, guard *limits.WorkGuard)
 			}
 		}
 
+		exactAncestors, err := partialNodeOverlapCount(edgeLabelBox, ancestors, 0, guard)
+		if err != nil {
+			return 0, err
+		}
+		exactNonAncestors, err := nodeOverlapCount(edgeLabelBox, nonAncestors, 0, guard)
+		if err != nil {
+			return 0, err
+		}
+		exactEdgeOverlaps, err := edgeInteriorOverlapCount(edgeLabelBox, otherEdges, guard)
+		if err != nil {
+			return 0, err
+		}
 		ancestorOverlapArea, err := nodeOverlapArea(edgeLabelBox, ancestors, label.PADDING, true, guard)
 		if err != nil {
 			return 0, err
@@ -228,7 +311,8 @@ func scoreExistingLabelPlacements(g *layoutgraph.Graph, guard *limits.WorkGuard)
 			return 0, err
 		}
 
-		totalScore += labeling.ScoreEdgeLabelOverlaps(
+		exactPenalty += scoreExactLabelOverlaps(exactAncestors+exactNonAncestors, exactEdgeOverlaps, labelOverlaps)
+		paddingScore += labeling.ScoreEdgeLabelOverlaps(
 			edgeLabelBox.Width*edgeLabelBox.Height,
 			ancestorOverlapArea+nonAncestorOverlapArea,
 			0,
@@ -240,7 +324,10 @@ func scoreExistingLabelPlacements(g *layoutgraph.Graph, guard *limits.WorkGuard)
 		placedBoxes = append(placedBoxes, edgeLabelBox)
 	}
 
-	return 1 / (1 + totalScore), nil
+	// Exact visual collisions (padding == 0) accumulate linearly without cap so
+	// multiple collisions cannot hide beneath a single crossing or two bends,
+	// while near-miss padding clearance remains a bounded [0, 1) tie-breaker.
+	return exactPenalty + (1 - 1/(1+paddingScore)), nil
 }
 
 func labelBox(edge *layoutgraph.Edge) geo.Box {
@@ -397,6 +484,32 @@ func closedIntervalsOverlap(firstStart, firstEnd, secondStart, secondEnd float64
 	return firstMin <= secondMax && secondMin <= firstMax
 }
 
+func edgeInteriorOverlapCount(box geo.Box, edges []*layoutgraph.Edge, guard *limits.WorkGuard) (int, error) {
+	count := 0
+	for _, edge := range edges {
+		if err := guard.Step(); err != nil {
+			return 0, err
+		}
+		if edge.IsCurve {
+			continue
+		}
+		for pointIndex := 1; pointIndex < len(edge.Points); pointIndex++ {
+			if err := guard.Step(); err != nil {
+				return 0, err
+			}
+			if segmentEntersBox(box, edge.Points[pointIndex-1], edge.Points[pointIndex]) {
+				count++
+				break
+			}
+		}
+	}
+	return count, nil
+}
+
+func scoreExactLabelOverlaps(nodeOverlaps, edgeOverlaps, labelOverlaps int) float64 {
+	return float64(nodeOverlaps) + 0.5*float64(edgeOverlaps) + 2*float64(labelOverlaps)
+}
+
 func scoreNodeLabelOverlaps(nodeOverlaps, edgeOverlaps, labelOverlaps int) float64 {
 	return float64(nodeOverlaps + edgeOverlaps + 2*labelOverlaps)
 }
@@ -416,6 +529,9 @@ func findSharedSegments(edges []*layoutgraph.Edge, guard *limits.WorkGuard) ([]*
 				return nil, err
 			}
 			segment := geo.NewSegment(edge.Points[i].Copy(), edge.Points[i+1].Copy())
+			if segment.Start.X == segment.End.X && segment.Start.Y == segment.End.Y {
+				continue
+			}
 			if segment.Start.X == segment.End.X {
 				if segment.End.Y < segment.Start.Y {
 					segment.End.Y, segment.Start.Y = segment.Start.Y, segment.End.Y
@@ -465,11 +581,15 @@ func findSharedSegments(edges []*layoutgraph.Edge, guard *limits.WorkGuard) ([]*
 				}
 				current := segments[i]
 				if coordinate(previous.End) > coordinate(current.Start) {
+					minimumOverlap := math.Min(coordinate(previous.End), coordinate(current.End))
+					if overlap != nil && coordinate(current.Start) > coordinate(overlap.End) {
+						shared = append(shared, overlap)
+						overlap = nil
+					}
 					if overlap == nil {
 						overlap = geo.NewSegment(current.Start.Copy(), current.Start.Copy())
-						setCoordinate(overlap.End, math.Min(coordinate(previous.End), coordinate(current.End)))
+						setCoordinate(overlap.End, minimumOverlap)
 					} else {
-						minimumOverlap := math.Min(coordinate(previous.End), coordinate(current.End))
 						setCoordinate(overlap.End, math.Max(coordinate(overlap.End), minimumOverlap))
 					}
 				} else if overlap != nil {

@@ -80,7 +80,13 @@ func flowContinuityCost(node *layoutgraph.Node, s *edgeScratch) float64 {
 			a, b := rays[i].directions, rays[j].directions
 			if a&incomingDirection != 0 && b&outgoingDirection != 0 ||
 				a&outgoingDirection != 0 && b&incomingDirection != 0 {
-				spine = math.Min(spine, 1+dot)
+				// Reward cardinal continuation (horizontal or vertical) rather than
+				// arbitrary diagonal slants: for opposite-quadrant rays within 45°
+				// of a cardinal axis this equals 1 - cos(|θ| + |φ|), so straightening
+				// either leg toward an axis strictly lowers cost and cannot trap
+				// AlignAxes in a slanted staircase.
+				offAxis := math.Min(math.Max(0, -rays[i].x*rays[j].x), math.Max(0, -rays[i].y*rays[j].y))
+				spine = math.Min(spine, 1+dot+2*offAxis)
 			}
 			if a&b != 0 {
 				// Directions less than 60 degrees apart compete for a small

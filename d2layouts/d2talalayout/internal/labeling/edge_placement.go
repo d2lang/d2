@@ -6,6 +6,7 @@ import (
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/shape"
 )
 
 type edgeLabelLocation struct {
@@ -25,19 +26,36 @@ func (loc edgeLabelLocation) apply(edge *layoutgraph.Edge) {
 type edgeLabelPlacement struct {
 	edgeLabelLocation
 	box       *layoutgraph.Node
+	ahBoxes   [2]*layoutgraph.Node
 	score     float64
 	conflicts int
 	blocker   *layoutgraph.Node
 }
 
-// Only positions clear of all shapes are eligible. During repair look for a
+// Only positions clear of all shapes and edges are eligible. During repair look for a
 // position blocked by a single label, then a collision-free home for that label.
 type edgeLabelAlternatives struct {
 	conflicts int
 	choices   []edgeLabelPlacement
 }
 
-func placeMovableEdgeLabels(g *layoutgraph.Graph, edges []*layoutgraph.Edge, obstacles, shared []*layoutgraph.Node, guard *labelPlacementWorkGuard) error {
+func syncEdgeArrowheadNodes(edge *layoutgraph.Edge, ahBoxes [2]*layoutgraph.Node, arrowheadNodes map[*layoutgraph.Edge][2]*layoutgraph.Node) {
+	if edge == nil || arrowheadNodes == nil {
+		return
+	}
+	pair, ok := arrowheadNodes[edge]
+	if !ok {
+		return
+	}
+	for i := range pair {
+		if pair[i] != nil && ahBoxes[i] != nil {
+			pair[i].Box = ahBoxes[i].Box
+			pair[i].SetShape(shape.SQUARE_TYPE)
+		}
+	}
+}
+
+func placeMovableEdgeLabels(g *layoutgraph.Graph, edges []*layoutgraph.Edge, obstacles, shared []*layoutgraph.Node, arrowheadNodes map[*layoutgraph.Edge][2]*layoutgraph.Node, guard *labelPlacementWorkGuard) error {
 	edges, err := sortLabelPlacementEdges(edges, guard)
 	if err != nil {
 		return err
@@ -50,12 +68,13 @@ func placeMovableEdgeLabels(g *layoutgraph.Graph, edges []*layoutgraph.Edge, obs
 			return err
 		}
 		hints[i] = locationOf(edge)
-		best, err := findBestEdgeLabelPosition(edge, g, obstacles, shared, nil, guard)
+		best, err := findBestEdgeLabelPosition(edge, g, obstacles, shared, arrowheadNodes, nil, guard)
 		if err != nil {
 			return err
 		}
 		obstacles = append(obstacles, best.box)
 		best.apply(edge)
+		syncEdgeArrowheadNodes(edge, best.ahBoxes, arrowheadNodes)
 		if best.conflicts != 0 {
 			collisions = append(collisions, i)
 		}
@@ -71,7 +90,7 @@ func placeMovableEdgeLabels(g *layoutgraph.Graph, edges []*layoutgraph.Edge, obs
 	repair.exhaustion = exhausted
 	search := edgeLabelRepair{
 		graph: g, edges: edges, hints: hints,
-		obstacles: obstacles, shared: shared, fixed: fixed, guard: &repair,
+		obstacles: obstacles, shared: shared, arrowheadNodes: arrowheadNodes, fixed: fixed, guard: &repair,
 	}
 	for _, i := range collisions {
 		err := search.resolve(i)
@@ -91,6 +110,7 @@ type edgeLabelRepair struct {
 	edges             []*layoutgraph.Edge
 	hints             []edgeLabelLocation
 	obstacles, shared []*layoutgraph.Node
+	arrowheadNodes    map[*layoutgraph.Edge][2]*layoutgraph.Node
 	fixed             int // The remaining obstacle boxes correspond to edges, in placement order.
 	guard             *labelPlacementWorkGuard
 }
@@ -112,7 +132,7 @@ func (r *edgeLabelRepair) choices(index, conflicts int, partner *layoutgraph.Nod
 		}
 	}
 	alternatives := edgeLabelAlternatives{conflicts: conflicts}
-	best, err := findBestEdgeLabelPosition(edge, r.graph, obstacles, r.shared, &alternatives, r.guard)
+	best, err := findBestEdgeLabelPosition(edge, r.graph, obstacles, r.shared, r.arrowheadNodes, &alternatives, r.guard)
 	return best, alternatives.choices, err
 }
 
@@ -123,6 +143,7 @@ func (r *edgeLabelRepair) resolve(index int) error {
 	}
 	if best.conflicts == 0 {
 		best.apply(r.edges[index])
+		syncEdgeArrowheadNodes(r.edges[index], best.ahBoxes, r.arrowheadNodes)
 		r.obstacles[r.fixed+index] = best.box
 		return nil
 	}
@@ -154,11 +175,38 @@ func (r *edgeLabelRepair) resolve(index int) error {
 		if a.box != nil {
 			a.apply(r.edges[index])
 			b.apply(r.edges[j])
+			syncEdgeArrowheadNodes(r.edges[index], a.ahBoxes, r.arrowheadNodes)
+			syncEdgeArrowheadNodes(r.edges[j], b.ahBoxes, r.arrowheadNodes)
 			r.obstacles[r.fixed+index], r.obstacles[r.fixed+j] = a.box, b.box
 			return nil
 		}
 	}
 	return nil
+}
+
+func placementsExactOverlap(a, b edgeLabelPlacement) bool {
+	if a.box.DoesOverlapExact(b.box) {
+		return true
+	}
+	for _, ah := range a.ahBoxes {
+		if ah == nil {
+			continue
+		}
+		if ah.DoesOverlapExact(b.box) {
+			return true
+		}
+		for _, bh := range b.ahBoxes {
+			if bh != nil && ah.DoesOverlapExact(bh) {
+				return true
+			}
+		}
+	}
+	for _, bh := range b.ahBoxes {
+		if bh != nil && bh.DoesOverlapExact(a.box) {
+			return true
+		}
+	}
+	return false
 }
 
 func bestClearLabelPair(choices, other []edgeLabelPlacement, guard *labelPlacementWorkGuard) (a, b edgeLabelPlacement, err error) {
@@ -168,7 +216,7 @@ func bestClearLabelPair(choices, other []edgeLabelPlacement, guard *labelPlaceme
 			if err := guard.step(); err != nil {
 				return a, b, err
 			}
-			if prev.box.DoesOverlapExact(next.box) {
+			if placementsExactOverlap(prev, next) {
 				continue
 			}
 			score := prev.score + next.score

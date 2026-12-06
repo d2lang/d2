@@ -120,6 +120,106 @@ func nearestSwapCandidates(g *layoutgraph.Graph, node *layoutgraph.Node, sibling
 	return out
 }
 
+// isSymmetricFlowSwap reports whether swapping a and b would merely reflect a
+// symmetric 2-node pair or 3-node path endpoints (e.g. A -> B -> C swapping A
+// and C across B), which cannot reduce crossings or external edge length and
+// can flip a clean forward flow backwards due to unequal node dimensions.
+func isSymmetricFlowSwap(g *layoutgraph.Graph, a, b *layoutgraph.Node) bool {
+	if isIsolatedSwapPair(g, a, b) {
+		return true
+	}
+	// Check 3-node directed path endpoints A -> B -> C (degree-1 leaves sharing
+	// a degree-2 non-container midpoint B, with one directed edge entering B and
+	// one leaving B).
+	if !a.IsContainer() && !b.IsContainer() && len(a.Edges) == 1 && len(b.Edges) == 1 && len(a.Nears) == 0 && len(b.Nears) == 0 {
+		ea, eb := a.Edges[0], b.Edges[0]
+		midA, midB := a.Adjacent(ea), b.Adjacent(eb)
+		if midA == midB && midA != nil && midA != a && midA != b && !midA.IsContainer() && len(midA.Edges) == 2 {
+			fromA, toA, dirA := ea.DirectedEndpoints()
+			fromB, toB, dirB := eb.DirectedEndpoints()
+			if dirA && dirB && ((fromA == a && toA == midA && fromB == midB && toB == b) ||
+				(fromB == b && toB == midB && fromA == midA && toA == a)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isIsolatedSwapPair reports whether a and b (including their nested container
+// descendants) only have edges connecting each other. Swapping an isolated
+// 2-node pair is topologically a reflection that cannot reduce crossings or
+// external edge lengths, and can spuriously reverse a clean forward flow when
+// the two boxes have different heights or widths.
+func isIsolatedSwapPair(g *layoutgraph.Graph, a, b *layoutgraph.Node) bool {
+	if a == nil || b == nil || a == b {
+		return false
+	}
+	// Fast zero-allocation path for plain leaf pairs.
+	if !a.IsContainer() && !b.IsContainer() {
+		if len(a.Edges) == 0 || len(b.Edges) == 0 {
+			return false
+		}
+		hasBetween := false
+		for _, e := range a.Edges {
+			adj := a.Adjacent(e)
+			if adj == a {
+				continue
+			}
+			if adj == b {
+				hasBetween = true
+				continue
+			}
+			return false
+		}
+		if !hasBetween {
+			return false
+		}
+		for _, e := range b.Edges {
+			adj := b.Adjacent(e)
+			if adj == b || adj == a {
+				continue
+			}
+			return false
+		}
+		return true
+	}
+	inA := make(map[*layoutgraph.Node]struct{}, 4)
+	inB := make(map[*layoutgraph.Node]struct{}, 4)
+	inA[a] = struct{}{}
+	for _, d := range g.AllDescendantNodes(a, true) {
+		inA[d] = struct{}{}
+	}
+	if _, nested := inA[b]; nested {
+		return false
+	}
+	inB[b] = struct{}{}
+	for _, d := range g.AllDescendantNodes(b, true) {
+		inB[d] = struct{}{}
+	}
+	if _, nested := inB[a]; nested {
+		return false
+	}
+	hasBetween := false
+	check := func(own, other map[*layoutgraph.Node]struct{}) bool {
+		for n := range own {
+			for _, e := range n.Edges {
+				adj := n.Adjacent(e)
+				if _, ok := own[adj]; ok {
+					continue
+				}
+				if _, ok := other[adj]; ok {
+					hasBetween = true
+					continue
+				}
+				return false
+			}
+		}
+		return true
+	}
+	return check(inA, inB) && check(inB, inA) && hasBetween
+}
+
 // swapOptimize swaps node positions when doing so lowers placement cost.
 func swapOptimize(ctx context.Context, nodes layoutgraph.Nodes, g *layoutgraph.Graph) (bool, error) {
 	ctx, _, err := layoutgraph.EnsureTransactionWorkGuard(ctx, "SwapOptimizeTransactions")
@@ -173,21 +273,52 @@ func swapOptimize(ctx context.Context, nodes layoutgraph.Nodes, g *layoutgraph.G
 			continue
 		}
 
-		bestSmartSwapped := false
-		var bestSwapCandidate *layoutgraph.Node
-		bestSwapEdgeLength := math.Inf(1)
-
 		currentGlobalL, err := scores.EdgeLengthBase(ctx)
 		if err != nil {
 			return false, err
 		}
-		currentL1, err := measure(node)
-		if err != nil {
-			return false, err
+		hasDirectEdges := false
+		for _, e := range node.Edges {
+			if e != nil && !e.IsInvisible && !e.IsLoop() {
+				hasDirectEdges = true
+				break
+			}
+		}
+		var currentL1 float64
+		if hasDirectEdges {
+			currentL1, err = measure(node)
+			if err != nil {
+				return false, err
+			}
 		}
 		currentCrossings, err := scores.GraphEdgeCrossings(ctx)
 		if err != nil {
 			return false, err
+		}
+
+		bestSmartSwapped := false
+		var bestSwapCandidate *layoutgraph.Node
+		bestSwapEdgeLength := currentGlobalL
+
+		considerVariant := func(ok bool, smart bool, candidate *layoutgraph.Node, localL1 float64, globalL float64, crossings int64) {
+			if !ok || math.IsNaN(globalL) {
+				return
+			}
+			// Never accept a move that increases crossings or fails to reduce
+			// global placement cost. Any move that strictly reduces crossings
+			// bypasses the local-L1 check; same-crossing moves on nodes with
+			// direct edges still require local improvement to avoid churn.
+			if crossings > currentCrossings || geo.PrecisionCompare(globalL, currentGlobalL, geo.PRECISION) >= 0 {
+				return
+			}
+			if crossings == currentCrossings && hasDirectEdges && geo.PrecisionCompare(localL1, currentL1, geo.PRECISION) >= 0 {
+				return
+			}
+			if bestSwapCandidate == nil || geo.PrecisionCompare(globalL, bestSwapEdgeLength, geo.PRECISION) < 0 {
+				bestSwapCandidate = candidate
+				bestSmartSwapped = smart
+				bestSwapEdgeLength = globalL
+			}
 		}
 
 		// Only the nearest siblings are tried: a swap with a distant node
@@ -206,6 +337,9 @@ func swapOptimize(ctx context.Context, nodes layoutgraph.Nodes, g *layoutgraph.G
 			if swapCandidate.FixedTopLeft != nil {
 				continue
 			}
+			if g.Direction(node.Container) == geo.NONE && isSymmetricFlowSwap(g, node, swapCandidate) {
+				continue
+			}
 
 			txn.AddOp(func() error {
 				swapPositions(node, swapCandidate)
@@ -213,12 +347,16 @@ func swapOptimize(ctx context.Context, nodes layoutgraph.Nodes, g *layoutgraph.G
 				return nil
 			})
 
+			swappedOK := false
 			var swappedL1 float64
 			var swappedGlobalL float64
 			var swappedCrossings int64
 			err = txn.Commit(ctx)
 			if err == nil {
-				swappedL1, err = measure(node)
+				swappedOK = true
+				if hasDirectEdges {
+					swappedL1, err = measure(node)
+				}
 				if err == nil {
 					swappedGlobalL, err = scores.EdgeLength(ctx)
 				}
@@ -231,6 +369,8 @@ func swapOptimize(ctx context.Context, nodes layoutgraph.Nodes, g *layoutgraph.G
 					return false, err
 				}
 			} else if !layoutgraph.IsCandidateRejection(err) {
+				txn.Rollback()
+				txn.Clear()
 				return false, err
 			}
 
@@ -243,13 +383,16 @@ func swapOptimize(ctx context.Context, nodes layoutgraph.Nodes, g *layoutgraph.G
 				return nil
 			})
 
-			err = txn.Commit(ctx)
-
+			smartOK := false
 			var smartSwappedL1 float64
 			var smartSwappedGlobalL float64
 			var smartSwappedCrossings int64
+			err = txn.Commit(ctx)
 			if err == nil {
-				smartSwappedL1, err = measure(node)
+				smartOK = true
+				if hasDirectEdges {
+					smartSwappedL1, err = measure(node)
+				}
 				if err == nil {
 					smartSwappedGlobalL, err = scores.EdgeLength(ctx)
 				}
@@ -262,71 +405,16 @@ func swapOptimize(ctx context.Context, nodes layoutgraph.Nodes, g *layoutgraph.G
 					return false, err
 				}
 			} else if !layoutgraph.IsCandidateRejection(err) {
+				txn.Rollback()
+				txn.Clear()
 				return false, err
 			}
 
 			txn.Rollback()
 			txn.Clear()
 
-			if swappedGlobalL == 0 && smartSwappedGlobalL == 0 {
-				continue
-			}
-			if swappedL1 != 0 && smartSwappedL1 == 0 {
-				if swappedCrossings <= currentCrossings && geo.PrecisionCompare(swappedL1, currentL1, geo.PRECISION) < 0 && geo.PrecisionCompare(swappedGlobalL, currentGlobalL, geo.PRECISION) < 0 && geo.PrecisionCompare(swappedGlobalL, bestSwapEdgeLength, geo.PRECISION) < 0 {
-					bestSwapEdgeLength = swappedGlobalL
-					bestSmartSwapped = false
-					bestSwapCandidate = swapCandidate
-				}
-			} else if smartSwappedL1 != 0 && swappedL1 == 0 {
-				if smartSwappedCrossings <= currentCrossings && geo.PrecisionCompare(smartSwappedL1, currentL1, geo.PRECISION) < 0 && geo.PrecisionCompare(smartSwappedGlobalL, currentGlobalL, geo.PRECISION) < 0 && geo.PrecisionCompare(smartSwappedGlobalL, bestSwapEdgeLength, geo.PRECISION) < 0 {
-					bestSwapEdgeLength = smartSwappedGlobalL
-					bestSmartSwapped = true
-					bestSwapCandidate = swapCandidate
-				}
-			} else if swappedL1 != 0 && smartSwappedL1 != 0 {
-				if geo.PrecisionCompare(smartSwappedL1, swappedL1, geo.PRECISION) < 0 {
-					if smartSwappedCrossings <= currentCrossings && geo.PrecisionCompare(smartSwappedL1, currentL1, geo.PRECISION) < 0 && geo.PrecisionCompare(smartSwappedGlobalL, currentGlobalL, geo.PRECISION) < 0 && geo.PrecisionCompare(smartSwappedGlobalL, bestSwapEdgeLength, geo.PRECISION) < 0 {
-						bestSwapEdgeLength = smartSwappedGlobalL
-						bestSmartSwapped = true
-						bestSwapCandidate = swapCandidate
-					}
-				} else {
-					if swappedCrossings <= currentCrossings && geo.PrecisionCompare(swappedL1, currentL1, geo.PRECISION) < 0 && geo.PrecisionCompare(swappedGlobalL, currentGlobalL, geo.PRECISION) < 0 && geo.PrecisionCompare(swappedGlobalL, bestSwapEdgeLength, geo.PRECISION) < 0 {
-						bestSwapEdgeLength = swappedGlobalL
-						bestSmartSwapped = false
-						bestSwapCandidate = swapCandidate
-					}
-				}
-			} else {
-				// They can both be 0 if the node is just a container, in which case we compare globals
-				if swappedGlobalL != 0 && smartSwappedGlobalL == 0 {
-					if swappedCrossings <= currentCrossings && geo.PrecisionCompare(swappedGlobalL, currentGlobalL, geo.PRECISION) < 0 && geo.PrecisionCompare(swappedGlobalL, bestSwapEdgeLength, geo.PRECISION) < 0 {
-						bestSwapEdgeLength = swappedGlobalL
-						bestSmartSwapped = false
-						bestSwapCandidate = swapCandidate
-					}
-				} else if swappedGlobalL == 0 && smartSwappedGlobalL != 0 {
-					if smartSwappedCrossings <= currentCrossings && geo.PrecisionCompare(smartSwappedGlobalL, currentGlobalL, geo.PRECISION) < 0 && geo.PrecisionCompare(smartSwappedGlobalL, bestSwapEdgeLength, geo.PRECISION) < 0 {
-						bestSwapEdgeLength = smartSwappedGlobalL
-						bestSmartSwapped = true
-						bestSwapCandidate = swapCandidate
-					}
-				} else {
-					if geo.PrecisionCompare(swappedGlobalL, smartSwappedGlobalL, geo.PRECISION) < 0 {
-						if swappedCrossings <= currentCrossings && geo.PrecisionCompare(swappedGlobalL, currentGlobalL, geo.PRECISION) < 0 && geo.PrecisionCompare(swappedGlobalL, bestSwapEdgeLength, geo.PRECISION) < 0 {
-							bestSwapEdgeLength = swappedGlobalL
-							bestSmartSwapped = false
-							bestSwapCandidate = swapCandidate
-						}
-					} else {
-						if smartSwappedCrossings <= currentCrossings && geo.PrecisionCompare(smartSwappedGlobalL, currentGlobalL, geo.PRECISION) < 0 && geo.PrecisionCompare(smartSwappedGlobalL, bestSwapEdgeLength, geo.PRECISION) < 0 {
-							bestSwapEdgeLength = smartSwappedGlobalL
-							bestSmartSwapped = true
-							bestSwapCandidate = swapCandidate
-						}
-					}
-				}
-			}
+			considerVariant(swappedOK, false, swapCandidate, swappedL1, swappedGlobalL, swappedCrossings)
+			considerVariant(smartOK, true, swapCandidate, smartSwappedL1, smartSwappedGlobalL, smartSwappedCrossings)
 		}
 
 		if bestSwapCandidate != nil {

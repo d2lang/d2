@@ -104,11 +104,20 @@ func measureLabels(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGuard
 			if err := guard.Step(); err != nil {
 				return err
 			}
-			rectangular := node.Shape.IsRectangular()
-			if node.IsInvisible || (!rectangular && issues == nil) {
+			if node.IsInvisible {
 				continue
 			}
 			if !boxesOverlapWithPadding(placed.box, node.Box, 0) {
+				continue
+			}
+			rectangular := node.Shape.IsRectangular()
+			occludesShape := rectangular
+			if !rectangular {
+				if inner := node.Shape.GetInnerBox(); inner != nil && inner.TopLeft != nil && inner.Width > 0 && inner.Height > 0 {
+					occludesShape = boxesOverlapWithPadding(placed.box, *inner, 0)
+				}
+			}
+			if !occludesShape && issues == nil {
 				continue
 			}
 			ancestor := false
@@ -127,10 +136,10 @@ func measureLabels(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGuard
 			if ancestor && boxCovers(node.Box, placed.box) {
 				continue
 			}
-			if rectangular {
+			if occludesShape {
 				score.TextOcclusions++
 			}
-			issues.add(placed.item, nodeItem(node), 1, rectangular && (placed.onLoop() || len(node.LoopOffsets) != 0))
+			issues.add(placed.item, nodeItem(node), 1, occludesShape && (placed.onLoop() || len(node.LoopOffsets) != 0))
 		}
 		for _, edge := range visibleEdges {
 			if err := guard.Step(); err != nil {

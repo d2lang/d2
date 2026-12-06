@@ -44,7 +44,7 @@ func balancePortInteriorsGuarded(g *layoutgraph.Graph, guard *routeWorkGuard) er
 	if err != nil {
 		return err
 	}
-	if err := balanceRegularEdgesGuarded(g, locked, selected, guard); err != nil {
+	if err := balanceRegularEdgesGuarded(g, locked, selected, nil, guard); err != nil {
 		return err
 	}
 	for _, e := range selected {

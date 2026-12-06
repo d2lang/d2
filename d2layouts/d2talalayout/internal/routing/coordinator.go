@@ -1245,6 +1245,26 @@ func routeLine(ctx context.Context, g *layoutgraph.Graph, edge *layoutgraph.Edge
 	return routeLineGuarded(g, edge, allEdges, routes, guard)
 }
 
+type straightLineResult struct {
+	fromPort     *geo.Point
+	toPort       *geo.Point
+	geoCost      float64
+	crossingCost float64
+}
+
+func (r straightLineResult) totalCost() float64 {
+	return r.geoCost + r.crossingCost
+}
+
+func isAxisAlignedLine(from, to *geo.Point) bool {
+	if from == nil || to == nil {
+		return false
+	}
+	return from.X == to.X || from.Y == to.Y ||
+		geo.PrecisionCompare(from.X, to.X, layoutgraph.AxisAlignmentTolerance) == 0 ||
+		geo.PrecisionCompare(from.Y, to.Y, layoutgraph.AxisAlignmentTolerance) == 0
+}
+
 func routeLineGuarded(
 	g *layoutgraph.Graph,
 	edge *layoutgraph.Edge,
@@ -1252,28 +1272,43 @@ func routeLineGuarded(
 	routes []*Route,
 	guard workBudget,
 ) (*geo.Point, *geo.Point, float64, error) {
-	if err := guard.step(); err != nil {
+	res, _, err := routeLineBreakdownGuarded(g, edge, allEdges, routes, true, guard)
+	if err != nil {
 		return nil, nil, 0, err
+	}
+	return res.fromPort, res.toPort, res.totalCost(), nil
+}
+
+func routeLineBreakdownGuarded(
+	g *layoutgraph.Graph,
+	edge *layoutgraph.Edge,
+	allEdges []*layoutgraph.Edge,
+	routes []*Route,
+	penalizeNonOrthogonal bool,
+	guard workBudget,
+) (straightLineResult, straightLineResult, error) {
+	if err := guard.step(); err != nil {
+		return straightLineResult{}, straightLineResult{}, err
 	}
 	fromOrientation := edge.From.Orientation(edge.To)
 	if fromOrientation == geo.NONE {
-		return nil, nil, 0.0, layoutgraph.ErrInvalidCandidate
+		return straightLineResult{}, straightLineResult{}, layoutgraph.ErrInvalidCandidate
 	}
 	fromPorts := edge.From.PortsByOrientation(fromOrientation.GetOpposite())
 
 	toOrientation := edge.To.Orientation(edge.From)
 	if toOrientation == geo.NONE {
-		return nil, nil, 0.0, layoutgraph.ErrInvalidCandidate
+		return straightLineResult{}, straightLineResult{}, layoutgraph.ErrInvalidCandidate
 	}
 	toPorts := edge.To.PortsByOrientation(toOrientation.GetOpposite())
 
 	fromPortEdges, err := portEdgesGuarded(layoutgraph.Edges(allEdges), edge.From, guard)
 	if err != nil {
-		return nil, nil, 0, err
+		return straightLineResult{}, straightLineResult{}, err
 	}
 	toPortEdges, err := portEdgesGuarded(layoutgraph.Edges(allEdges), edge.To, guard)
 	if err != nil {
-		return nil, nil, 0, err
+		return straightLineResult{}, straightLineResult{}, err
 	}
 	// we filter out the current edge here to keep the logic for arrowhead matching simpler
 	filterEdge := func(portEdges []*layoutgraph.Edge) ([]*layoutgraph.Edge, error) {
@@ -1291,14 +1326,14 @@ func routeLineGuarded(
 	for fromPort, portEdges := range fromPortEdges {
 		filteredEdges, err := filterEdge(portEdges)
 		if err != nil {
-			return nil, nil, 0, err
+			return straightLineResult{}, straightLineResult{}, err
 		}
 		fromPortEdges[fromPort] = filteredEdges
 	}
 	for toPort, portEdges := range toPortEdges {
 		filteredEdges, err := filterEdge(portEdges)
 		if err != nil {
-			return nil, nil, 0, err
+			return straightLineResult{}, straightLineResult{}, err
 		}
 		toPortEdges[toPort] = filteredEdges
 	}
@@ -1313,21 +1348,21 @@ func routeLineGuarded(
 	}
 	sourceClusterNodes, targetClusterNodes, err := sourceAndTargetClusterNodesGuarded(g, edge.From, edge.To, guard)
 	if err != nil {
-		return nil, nil, 0, err
+		return straightLineResult{}, straightLineResult{}, err
 	}
 
 	var nonAncestors layoutgraph.Nodes
 	if edge.SourceArrowheadLabel != nil || edge.TargetArrowheadLabel != nil {
 		nonAncestors, err = filterEdgeAncestorsGuarded(edge, g.Nodes, guard)
 		if err != nil {
-			return nil, nil, 0, err
+			return straightLineResult{}, straightLineResult{}, err
 		}
 	}
 
 	var positionedLabels []labeling.PositionedArrowheadLabel
 	for i, e := range allEdges {
 		if err := guard.step(); err != nil {
-			return nil, nil, 0, err
+			return straightLineResult{}, straightLineResult{}, err
 		}
 		if e == edge {
 			continue
@@ -1342,7 +1377,7 @@ func routeLineGuarded(
 			continue
 		}
 		if err := guard.add(uint64(len(route))); err != nil {
-			return nil, nil, 0, err
+			return straightLineResult{}, straightLineResult{}, err
 		}
 		if pal := labeling.PositionArrowheadLabel(e, false, route); pal != nil {
 			positionedLabels = append(positionedLabels, *pal)
@@ -1353,12 +1388,15 @@ func routeLineGuarded(
 	}
 
 	bestCost := math.Inf(1)
-	var bestFromPort, bestToPort *geo.Point
+	bestAxisCost := math.Inf(1)
+	var best, bestAxis straightLineResult
+	crossingCostLoaded := false
+	crossingCost := 0.0
 
 	// for each pair, place an edge, get the cost, but multiply it by some penalty factor for being non-orthogonal
 	for fromI, fromPort := range fromPorts {
 		if err := guard.step(); err != nil {
-			return nil, nil, 0, err
+			return straightLineResult{}, straightLineResult{}, err
 		}
 		fromPortCost := 0.0
 		// Note: remove fromPortEdges could be empty if there are no edges after filtering
@@ -1366,7 +1404,7 @@ func routeLineGuarded(
 			// we don't consider ports used by a duplicate edge
 			duplicate, err := edgeHasDuplicateInGuarded(edge, fromPortEdges, guard)
 			if err != nil {
-				return nil, nil, 0, err
+				return straightLineResult{}, straightLineResult{}, err
 			}
 			if duplicate {
 				// Edge case option: consider ports used by a duplicate edge, as long
@@ -1378,7 +1416,7 @@ func routeLineGuarded(
 			allMatch := true
 			for _, otherFromPortEdge := range fromPortEdges {
 				if err := guard.step(); err != nil {
-					return nil, nil, 0, err
+					return straightLineResult{}, straightLineResult{}, err
 				}
 				if otherFromPortEdge.From == edge.From {
 					// other edge source arrow must match
@@ -1406,13 +1444,13 @@ func routeLineGuarded(
 
 		for toI, toPort := range toPorts {
 			if err := guard.step(); err != nil {
-				return nil, nil, 0, err
+				return straightLineResult{}, straightLineResult{}, err
 			}
 			toPortCost := 0.0
 			if toPortEdges, has := toPortEdges[toPort]; has && len(toPortEdges) > 0 {
 				duplicate, err := edgeHasDuplicateInGuarded(edge, toPortEdges, guard)
 				if err != nil {
-					return nil, nil, 0, err
+					return straightLineResult{}, straightLineResult{}, err
 				}
 				if duplicate {
 					continue
@@ -1421,7 +1459,7 @@ func routeLineGuarded(
 				allMatch := true
 				for _, otherToPortEdge := range toPortEdges {
 					if err := guard.step(); err != nil {
-						return nil, nil, 0, err
+						return straightLineResult{}, straightLineResult{}, err
 					}
 					if otherToPortEdge.To == edge.To {
 						if edge.TargetArrowhead != otherToPortEdge.TargetArrowhead {
@@ -1448,7 +1486,7 @@ func routeLineGuarded(
 			// don't consider option if edge crosses over another node
 			intersectsNode, err := routeIntersectsNodeGuarded(layoutgraph.Nodes(g.Nodes), edgeOption, guard)
 			if err != nil {
-				return nil, nil, 0, err
+				return straightLineResult{}, straightLineResult{}, err
 			}
 			if intersectsNode {
 				continue
@@ -1456,41 +1494,36 @@ func routeLineGuarded(
 
 			otherEdges, err := filterEdge(allEdges)
 			if err != nil {
-				return nil, nil, 0, err
+				return straightLineResult{}, straightLineResult{}, err
 			}
 
 			overlappingEdges, err := overlappingEdgesGuarded(&fromPorts[fromI], &toPorts[toI], otherEdges, guard)
 			if err != nil {
-				return nil, nil, 0, err
+				return straightLineResult{}, straightLineResult{}, err
 			}
 			if len(overlappingEdges) > 0 {
 				canOverlap, err := edgeCanOverlapEdgesGuarded(edge, overlappingEdges, sourceClusterNodes, targetClusterNodes, guard)
 				if err != nil {
-					return nil, nil, 0, err
+					return straightLineResult{}, straightLineResult{}, err
 				}
 				if !canOverlap {
 					continue
 				}
 			}
 
-			routeCost, err := estimateRouteCostGuarded(layoutgraph.Edges(otherEdges), edgeOption, guard)
-			if err != nil {
-				return nil, nil, 0, err
+			if !crossingCostLoaded {
+				crossingCost = g.CrossingCost()
+				crossingCostLoaded = true
 			}
-			cost := fromPortCost + toPortCost + routeCost
+			routeGeoCost, routeCrossingCost, err := estimateRouteCostBreakdownGuarded(layoutgraph.Edges(otherEdges), edgeOption, crossingCost, guard)
+			if err != nil {
+				return straightLineResult{}, straightLineResult{}, err
+			}
+			geoCost := fromPortCost + toPortCost + routeGeoCost
+			axisAligned := isAxisAlignedLine(&fromPort, &toPort)
 
-			if fromPort.X != toPort.X && fromPort.Y != toPort.Y {
-				isAxisAligned := false
-				// Reward axis-aligned lines
-				if geo.PrecisionCompare(fromPort.X, toPort.X, layoutgraph.AxisAlignmentTolerance) == 0 {
-					isAxisAligned = true
-				}
-				if geo.PrecisionCompare(fromPort.Y, toPort.Y, layoutgraph.AxisAlignmentTolerance) == 0 {
-					isAxisAligned = true
-				}
-				if !isAxisAligned {
-					cost *= nonOrthogonalFactor
-				}
+			if penalizeNonOrthogonal && !axisAligned {
+				geoCost *= nonOrthogonalFactor
 			}
 
 			// skip straight edges with sharp angles with source or target node
@@ -1503,10 +1536,10 @@ func routeLineGuarded(
 
 			// Reward lines that go through center
 			if _, is := fromNodeCenterPorts[fromPort]; !is {
-				cost += g.NonCenterPortCost()
+				geoCost += g.NonCenterPortCost()
 			}
 			if _, is := toNodeCenterPorts[toPort]; !is {
-				cost += g.NonCenterPortCost()
+				geoCost += g.NonCenterPortCost()
 			}
 
 			for _, isTarget := range [2]bool{false, true} {
@@ -1517,24 +1550,35 @@ func routeLineGuarded(
 				pal := labeling.PositionArrowheadLabel(edge, isTarget, routePoints)
 				labelCost, err := positionedArrowheadLabelCostGuarded(*pal, nonAncestors, positionedLabels, nil, otherEdges, guard)
 				if err != nil {
-					return nil, nil, 0, err
+					return straightLineResult{}, straightLineResult{}, err
 				}
-				cost += labelCost
+				geoCost += labelCost
 			}
 
+			cost := geoCost + routeCrossingCost
+			cand := straightLineResult{
+				fromPort:     &(fromPorts[fromI]),
+				toPort:       &(toPorts[toI]),
+				geoCost:      geoCost,
+				crossingCost: routeCrossingCost,
+			}
 			// get the best cost of these pairs
 			if cost < bestCost {
-				bestFromPort, bestToPort = &(fromPorts[fromI]), &(toPorts[toI])
+				best = cand
 				bestCost = cost
+			}
+			if axisAligned && cost < bestAxisCost {
+				bestAxis = cand
+				bestAxisCost = cost
 			}
 		}
 	}
 
 	if bestCost == math.Inf(1) {
-		return nil, nil, 0.0, layoutgraph.ErrInvalidCandidate
+		return straightLineResult{}, straightLineResult{}, layoutgraph.ErrInvalidCandidate
 	}
 
-	return bestFromPort, bestToPort, bestCost, nil
+	return best, bestAxis, nil
 }
 
 // return true if gEdge can overlap with the other edges provided
@@ -1967,6 +2011,13 @@ func crosshatchWithWorkLimit(ctx context.Context, g *layoutgraph.Graph, workLimi
 				}
 				return ports[i].Y < ports[j].Y
 			})
+			clusterExternalSet := make(map[*layoutgraph.Edge]bool, len(externalEdges))
+			for _, edge := range externalEdges {
+				if err := guard.step(); err != nil {
+					return err
+				}
+				clusterExternalSet[edge] = true
+			}
 			for _, port := range ports {
 				entries := portToEdges[port]
 				if len(entries) < 2 {
@@ -1977,7 +2028,7 @@ func crosshatchWithWorkLimit(ctx context.Context, g *layoutgraph.Graph, workLimi
 					return err
 				}
 				for _, edge := range eligible {
-					if err := convertToStraightLineGuarded(g, edge, guard); err != nil {
+					if err := convertToStraightLineGuarded(g, edge, clusterExternalSet, guard); err != nil {
 						return err
 					}
 				}
@@ -2146,6 +2197,29 @@ func crosshatchFacingBipartiteSidesGuarded(
 			}
 			plans = append(plans, straightPlan{edge: entry.edge, fromBorder: fromBorder, toBorder: toBorder})
 		}
+		sideSet := make(map[*layoutgraph.Edge]bool, len(plans))
+		for _, plan := range plans {
+			if err := guard.step(); err != nil {
+				return err
+			}
+			sideSet[plan.edge] = true
+		}
+		var oldUnrelated, newUnrelated int64
+		for _, plan := range plans {
+			oldC, err := countUnrelatedRouteCrossingsGuarded(g, plan.edge, plan.edge.Points, sideSet, guard)
+			if err != nil {
+				return err
+			}
+			newC, err := countUnrelatedRouteCrossingsGuarded(g, plan.edge, []*geo.Point{plan.fromBorder, plan.toBorder}, sideSet, guard)
+			if err != nil {
+				return err
+			}
+			oldUnrelated += oldC
+			newUnrelated += newC
+		}
+		if newUnrelated > oldUnrelated {
+			return nil
+		}
 		for _, plan := range plans {
 			if err := guard.finish(); err != nil {
 				return err
@@ -2271,7 +2345,7 @@ func groupEdgesByClusterPortGuarded(cluster *layoutgraph.Cluster, edges []*layou
 	return portToEdges, nil
 }
 
-func convertToStraightLineGuarded(g *layoutgraph.Graph, edge *layoutgraph.Edge, guard *routeWorkGuard) error {
+func convertToStraightLineGuarded(g *layoutgraph.Graph, edge *layoutgraph.Edge, fanSet map[*layoutgraph.Edge]bool, guard *routeWorkGuard) error {
 	if err := guard.step(); err != nil {
 		return err
 	}
@@ -2298,6 +2372,17 @@ func convertToStraightLineGuarded(g *layoutgraph.Graph, edge *layoutgraph.Edge, 
 		if intersects {
 			return nil
 		}
+		oldCrossings, err := countUnrelatedRouteCrossingsGuarded(g, edge, edge.Points, fanSet, guard)
+		if err != nil {
+			return err
+		}
+		newCrossings, err := countUnrelatedRouteCrossingsGuarded(g, edge, []*geo.Point{fromBorder, toBorder}, fanSet, guard)
+		if err != nil {
+			return err
+		}
+		if newCrossings > oldCrossings {
+			return nil
+		}
 		if err := guard.finish(); err != nil {
 			return err
 		}
@@ -2307,6 +2392,47 @@ func convertToStraightLineGuarded(g *layoutgraph.Graph, edge *layoutgraph.Edge, 
 		}
 	}
 	return nil
+}
+
+func countUnrelatedRouteCrossingsGuarded(
+	g *layoutgraph.Graph,
+	edge *layoutgraph.Edge,
+	candidatePoints []*geo.Point,
+	fanSet map[*layoutgraph.Edge]bool,
+	guard *routeWorkGuard,
+) (int64, error) {
+	if len(candidatePoints) < 2 {
+		return 0, nil
+	}
+	candidate := &layoutgraph.Edge{Points: candidatePoints}
+	var count int64
+	for _, other := range g.Edges {
+		if err := guard.step(); err != nil {
+			return 0, err
+		}
+		if other == nil || other == edge || other.IsInvisible || fanSet[other] || len(other.Points) < 2 {
+			continue
+		}
+		for i := 0; i < len(candidatePoints)-1; i++ {
+			p0, p1 := candidatePoints[i], candidatePoints[i+1]
+			if p0 == nil || p1 == nil {
+				continue
+			}
+			for j := 0; j < len(other.Points)-1; j++ {
+				if err := guard.step(); err != nil {
+					return 0, err
+				}
+				q0, q1 := other.Points[j], other.Points[j+1]
+				if q0 == nil || q1 == nil {
+					continue
+				}
+				if isNonSharedCrossing(candidate, other, i, j) {
+					count++
+				}
+			}
+		}
+	}
+	return count, nil
 }
 
 // findLineBorderIntersection finds where a line from nodeCenter towards targetPoint intersects the node's border

@@ -1,6 +1,9 @@
 package routing
 
-import "sort"
+import (
+	"math"
+	"sort"
+)
 
 // Keeps OVG edges as one set for vertical edges and other set of horizontal ones.
 // Can quickly check for intersections/overlaps
@@ -126,12 +129,26 @@ func (set *ovgEdgeSet) intersectsWithGuarded(edge *OVGEdge, guard workBudget) (b
 }
 
 func (set *ovgEdgeSet) intersectsWithChecked(edge *OVGEdge, guard workBudget) (bool, error) {
+	count, err := set.countIntersectionsChecked(edge, guard, 1)
+	return count > 0, err
+}
+
+func (set *ovgEdgeSet) countIntersectionsGuarded(edge *OVGEdge, guard workBudget) (int, error) {
+	return set.countIntersectionsChecked(edge, guard, math.MaxInt)
+}
+
+func (set *ovgEdgeSet) countIntersectionsUpToGuarded(edge *OVGEdge, guard workBudget, limit int) (int, error) {
+	return set.countIntersectionsChecked(edge, guard, limit)
+}
+
+func (set *ovgEdgeSet) countIntersectionsChecked(edge *OVGEdge, guard workBudget, limit int) (int, error) {
 	step := func() error {
 		if guard == nil {
 			return nil
 		}
 		return guard.step()
 	}
+	count := 0
 	if edge.isHorizontal() {
 		minX, maxX := edge.From.X, edge.To.X
 		if maxX < minX {
@@ -141,7 +158,7 @@ func (set *ovgEdgeSet) intersectsWithChecked(edge *OVGEdge, guard workBudget) (b
 		// check for overlaps
 		for _, e := range set.horizontalEdges[edge.From.Y] {
 			if err := step(); err != nil {
-				return false, err
+				return 0, err
 			}
 			if e.From.X < e.To.X {
 				if maxX <= e.From.X {
@@ -160,7 +177,11 @@ func (set *ovgEdgeSet) intersectsWithChecked(edge *OVGEdge, guard workBudget) (b
 				}
 			}
 			if !edge.sharePoints(e) {
-				return true, nil
+				count++
+				if count >= limit {
+					return count, nil
+				}
+				break
 			}
 		}
 
@@ -169,12 +190,12 @@ func (set *ovgEdgeSet) intersectsWithChecked(edge *OVGEdge, guard workBudget) (b
 		// geometry checks at the first line that can cross this segment.
 		start := sort.Search(len(set.verticals), func(i int) bool { return !(set.verticals[i] < minX) })
 		if err := chargeSkippedRouteWork(guard, start); err != nil {
-			return false, err
+			return 0, err
 		}
 		// check for crossings
 		for _, lineCoordinate := range set.verticals[start:] {
 			if err := step(); err != nil {
-				return false, err
+				return 0, err
 			}
 			// when edge is horizontal, lineCoordinate is the X of vertical lines
 			// so we filter out the vertical lines outside the span of edge as they won't intersect
@@ -187,7 +208,7 @@ func (set *ovgEdgeSet) intersectsWithChecked(edge *OVGEdge, guard workBudget) (b
 			}
 			for _, e := range set.verticalEdges[lineCoordinate] {
 				if err := step(); err != nil {
-					return false, err
+					return 0, err
 				}
 				if e.From.Y < e.To.Y {
 					if y < e.From.Y {
@@ -205,7 +226,11 @@ func (set *ovgEdgeSet) intersectsWithChecked(edge *OVGEdge, guard workBudget) (b
 					}
 				}
 				if !edge.sharePoints(e) {
-					return true, nil
+					count++
+					if count >= limit {
+						return count, nil
+					}
+					break
 				}
 			}
 		}
@@ -217,7 +242,7 @@ func (set *ovgEdgeSet) intersectsWithChecked(edge *OVGEdge, guard workBudget) (b
 		// check for overlaps
 		for _, e := range set.verticalEdges[edge.From.X] {
 			if err := step(); err != nil {
-				return false, err
+				return 0, err
 			}
 			if e.From.Y < e.To.Y {
 				if maxY <= e.From.Y {
@@ -236,18 +261,22 @@ func (set *ovgEdgeSet) intersectsWithChecked(edge *OVGEdge, guard workBudget) (b
 				}
 			}
 			if !edge.sharePoints(e) {
-				return true, nil
+				count++
+				if count >= limit {
+					return count, nil
+				}
+				break
 			}
 		}
 
 		x := edge.From.X
 		start := sort.Search(len(set.horizontals), func(i int) bool { return !(set.horizontals[i] < minY) })
 		if err := chargeSkippedRouteWork(guard, start); err != nil {
-			return false, err
+			return 0, err
 		}
 		for _, lineCoordinate := range set.horizontals[start:] {
 			if err := step(); err != nil {
-				return false, err
+				return 0, err
 			}
 			if lineCoordinate < minY {
 				continue
@@ -257,7 +286,7 @@ func (set *ovgEdgeSet) intersectsWithChecked(edge *OVGEdge, guard workBudget) (b
 			}
 			for _, e := range set.horizontalEdges[lineCoordinate] {
 				if err := step(); err != nil {
-					return false, err
+					return 0, err
 				}
 				if e.From.X < e.To.X {
 					if x < e.From.X {
@@ -275,12 +304,16 @@ func (set *ovgEdgeSet) intersectsWithChecked(edge *OVGEdge, guard workBudget) (b
 					}
 				}
 				if !edge.sharePoints(e) {
-					return true, nil
+					count++
+					if count >= limit {
+						return count, nil
+					}
+					break
 				}
 			}
 		}
 	}
-	return false, nil
+	return count, nil
 }
 
 func (set *ovgEdgeSet) overlappingEdgesGuarded(edge *OVGEdge, guard workBudget) ([]OVGEdge, error) {

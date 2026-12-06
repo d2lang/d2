@@ -159,6 +159,18 @@ func TestGetCompletionItems(t *testing.T) {
 			line: 1, column: 2,
 		},
 		{
+			name: "hierarchy option inside block",
+			text: "shape: hierarchy {\n  \n}",
+			line: 1, column: 2,
+			want: getShapeOptionCompletions("hierarchy"),
+		},
+		{
+			name:   "dotted hierarchy option boolean",
+			text:   "a.shape.orthogonal:",
+			column: len("a.shape.orthogonal:"),
+			want:   getBooleanCompletions(),
+		},
+		{
 			name: "completion uses current line",
 			text: "abcde.style: {fill: red}\nshape:",
 			line: 1, column: 6, want: getShapeCompletions("shape:"),

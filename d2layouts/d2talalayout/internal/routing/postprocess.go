@@ -38,7 +38,7 @@ func balanceEdgeSegmentsGuarded(g *layoutgraph.Graph, guard *routeWorkGuard) err
 		regularEdges = append(regularEdges, e)
 	}
 
-	if err := balanceRegularEdgesGuarded(g, specialEdges, regularEdges, guard); err != nil {
+	if err := balanceRegularEdgesGuarded(g, specialEdges, regularEdges, nil, guard); err != nil {
 		return err
 	}
 	return balancePortInteriorsGuarded(g, guard)
@@ -67,7 +67,7 @@ func isSpecialEdgeForBalancing(g *layoutgraph.Graph, e *layoutgraph.Edge) bool {
 	return math.Abs(first.X-last.X) == 1 || math.Abs(first.Y-last.Y) == 1
 }
 
-func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges []*layoutgraph.Edge, guard *routeWorkGuard) error {
+func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges []*layoutgraph.Edge, obstacleBoxes []geo.Box, guard *routeWorkGuard) error {
 	// Row and diamond ports fix the endpoint and its short approach segment,
 	// while longer interior corridors can still be balanced.
 	fixedPortPoints := make(map[*geo.Point]bool)
@@ -124,9 +124,20 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 	}
 
 	for _, isHorizontal := range []bool{true, false} {
-		lockedSegments, err := nodeSegmentsGuarded(layoutgraph.Nodes(g.Nodes), !isHorizontal, guard)
+		rawNodeSegments, err := nodeSegmentsGuarded(layoutgraph.Nodes(g.Nodes), !isHorizontal, guard)
 		if err != nil {
 			return err
+		}
+		rawBoxSegments, err := boxSegmentsGuarded(obstacleBoxes, !isHorizontal, guard)
+		if err != nil {
+			return err
+		}
+		lockedSegments := make([]balanceBoundSegment, 0, len(rawNodeSegments)+len(rawBoxSegments))
+		for _, ns := range rawNodeSegments {
+			lockedSegments = append(lockedSegments, balanceBoundSegment{segment: ns})
+		}
+		for _, bs := range rawBoxSegments {
+			lockedSegments = append(lockedSegments, balanceBoundSegment{segment: bs})
 		}
 		lockedEdgeSegments := make(map[layoutgraph.EdgeSegment]bool)
 		// When we balance vertical segments horizontally, we get the vertical segments
@@ -136,10 +147,10 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 		}
 
 		edgeSegments := make([]*layoutgraph.EdgeSegment, 0, len(allEdgeSegments))
-		var fixedSegments []*geo.Segment
+		var fixedSegments []balanceBoundSegment
 		for _, segment := range allEdgeSegments {
 			if fixedPortPoints[segment.Start] || fixedPortPoints[segment.End] {
-				fixedSegments = append(fixedSegments, &segment.Segment)
+				fixedSegments = append(fixedSegments, makeBalanceBoundSegment(segment, isHorizontal))
 				continue
 			}
 			startConnected, err := isConnectedToUnitNode(segment.Start)
@@ -164,7 +175,7 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 			if err := guard.step(); err != nil {
 				return err
 			}
-			specialEdgeSegments = append(specialEdgeSegments, &specialEdgeSegment.Segment)
+			specialEdgeSegments = append(specialEdgeSegments, makeBalanceBoundSegment(specialEdgeSegment, isHorizontal))
 		}
 		// Regular edges shared with special edges should also be locked
 		for _, s := range edgeSegments {
@@ -172,18 +183,18 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 				if err := guard.step(); err != nil {
 					return err
 				}
-				if !s.Segment.Overlaps(*ses, isHorizontal, 1) {
+				if !s.Segment.Overlaps(*ses.segment, isHorizontal, 1) {
 					continue
 				}
 				if isHorizontal {
-					if sameBalanceCoord(s.Start.X, ses.Start.X) {
-						specialEdgeSegments = append(specialEdgeSegments, &s.Segment)
+					if sameBalanceCoord(s.Start.X, ses.segment.Start.X) {
+						specialEdgeSegments = append(specialEdgeSegments, makeBalanceBoundSegment(s, isHorizontal))
 						lockedEdgeSegments[*s] = true
 						break
 					}
 				} else {
-					if sameBalanceCoord(s.Start.Y, ses.Start.Y) {
-						specialEdgeSegments = append(specialEdgeSegments, &s.Segment)
+					if sameBalanceCoord(s.Start.Y, ses.segment.Start.Y) {
+						specialEdgeSegments = append(specialEdgeSegments, makeBalanceBoundSegment(s, isHorizontal))
 						lockedEdgeSegments[*s] = true
 						break
 					}
@@ -203,15 +214,18 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 			// Each round only adds locked segments. If a shared endpoint has
 			// moved, its previous contribution to the bounds must be recomputed.
 			known := len(previousLocks)
-			for i, segment := range lockedSegments {
+			for i, locked := range lockedSegments {
 				if err := guard.step(); err != nil {
 					return err
 				}
-				position := [2]geo.Point{*segment.Start, *segment.End}
+				position := [2]geo.Point{*locked.segment.Start, *locked.segment.End}
 				if i == len(previousLocks) {
 					previousLocks = append(previousLocks, position)
 				} else if previousLocks[i] != position {
 					previousLocks[i] = position
+					if locked.edgeSegment != nil {
+						lockedSegments[i] = makeBalanceBoundSegment(locked.edgeSegment, isHorizontal)
+					}
 					known = 0
 				}
 			}
@@ -222,7 +236,7 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 				if _, ok := lockedEdgeSegments[*es]; ok {
 					continue
 				}
-				floor, ceil, err := bounds[i].update(es.Segment, lockedSegments, known, guard)
+				floor, ceil, err := bounds[i].updateBound(makeBalanceBoundSegment(es, isHorizontal), lockedSegments, known, guard)
 				if err != nil {
 					return err
 				}
@@ -260,6 +274,7 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 				if _, ok := lockedEdgeSegments[*s]; ok {
 					continue
 				}
+				sBound := makeBalanceBoundSegment(s, isHorizontal)
 				balanceBatch := []*layoutgraph.EdgeSegment{s}
 				balanceBatchSet := map[*layoutgraph.EdgeSegment]bool{s: true}
 				for _, otherS := range segmentRanges[minRange] {
@@ -277,7 +292,7 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 					if s.Owner() == otherS.Owner() {
 						buffer = 0
 					}
-					if s.Segment.Overlaps(otherS.Segment, isHorizontal, buffer) {
+					if balanceSegmentsOverlap(sBound, makeBalanceBoundSegment(otherS, isHorizontal), isHorizontal, buffer) {
 						balanceBatch = append(balanceBatch, otherS)
 						balanceBatchSet[otherS] = true
 					}
@@ -456,7 +471,7 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 						return err
 					}
 					lockedEdgeSegments[*s] = true
-					lockedSegments = append(lockedSegments, &s.Segment)
+					lockedSegments = append(lockedSegments, makeBalanceBoundSegment(s, isHorizontal))
 				}
 			}
 		}
@@ -653,6 +668,7 @@ func fixClusterEdgeBranchingGuarded(g *layoutgraph.Graph, guard *routeWorkGuard)
 
 			var bestPoint *geo.Point
 			var bestPointCost float64
+			crossingCost := g.CrossingCost()
 
 		OUTER:
 			for _, p := range potentialMovePoints {
@@ -671,7 +687,7 @@ func fixClusterEdgeBranchingGuarded(g *layoutgraph.Graph, guard *routeWorkGuard)
 					if err := guard.step(); err != nil {
 						return err
 					}
-					originalCost, err := estimateRouteCostGuarded(layoutgraph.Edges(g.Edges), e, guard)
+					originalCost, err := estimateRouteCostGuarded(layoutgraph.Edges(g.Edges), e, crossingCost, guard)
 					if err != nil {
 						return err
 					}
@@ -711,7 +727,7 @@ func fixClusterEdgeBranchingGuarded(g *layoutgraph.Graph, guard *routeWorkGuard)
 						revert = true
 					}
 					if !revert {
-						newCost, err := estimateRouteCostGuarded(layoutgraph.Edges(g.Edges), e, guard)
+						newCost, err := estimateRouteCostGuarded(layoutgraph.Edges(g.Edges), e, crossingCost, guard)
 						if err != nil {
 							return err
 						}

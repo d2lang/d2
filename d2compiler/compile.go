@@ -655,6 +655,9 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	if obj.IsSequenceDiagramV2() || (obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && len(shapeOptions) > 0) {
 		obj.Sequence = &d2graph.SequenceOptions{}
 	}
+	if obj.Shape.Value == d2target.ShapeHierarchy && len(shapeOptions) > 0 {
+		obj.Hierarchy = &d2graph.HierarchyOptions{Orthogonal: true}
+	}
 	switch obj.Shape.Value {
 	case d2target.ShapeImage:
 		obj.IconStyle = imageIconStyle

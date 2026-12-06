@@ -12,6 +12,7 @@
 
 #### Bugfixes ⛑️
 
+- TALA now uses fewer bends when two connections entering or leaving the same shape can stay equally symmetric and clear.
 - The watch preview refits each updated diagram when automatic scaling is enabled.
 - Animated MP4 exports use a steady frame rate when the motion and holds fit the encoder's work limits. This prevents Chromium from skipping moving frames after an opening hold. Static slideshows and long, sparse videos retain their compact encoding.
 - Fixed TALA ignoring `shape: hierarchy` next to a note or another shape without connections to its siblings, or around a fan of similar shapes, and drawing separate groups of connected shapes on top of each other.

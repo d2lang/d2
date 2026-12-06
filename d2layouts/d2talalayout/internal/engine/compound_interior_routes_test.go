@@ -201,6 +201,44 @@ func TestCompoundCandidatePreservesInteriorBusNestedAndLoopRoutes(t *testing.T) 
 	requireGraphsSerializeEqual(t.Context(), t, candidate, again)
 }
 
+func TestPreserveCompoundInteriorsResetsUnlockedLabelPositionAndPercentage(t *testing.T) {
+	f := newCompoundInteriorFixture()
+	unlocked := f.interior[0]
+	unlocked.Label = &layoutgraph.Label{
+		Text:     "recenter",
+		Position: label.UnlockedTop,
+		Width:    48,
+		Height:   16,
+	}
+	// Pin at an off-center unlocked percentage in the pre-compound graph;
+	// preserveCompoundInteriors must clear both Position and LabelPercentage
+	// so labeling.Place re-centers it rather than sweeping from r.start ≈ 0.
+	unlocked.LabelPercentage = 0.85
+
+	selected, err := CompoundCandidate(t.Context(), f.graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selected == f.graph {
+		t.Fatal("fixture did not produce a compound candidate")
+	}
+	refined, err := PreserveCompoundRoutes(t.Context(), f.graph, selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := compoundEdgeByID(t, refined, unlocked.ID)
+	if moved.Label == nil {
+		t.Fatal("expected preserved interior edge to keep its label")
+	}
+	if moved.Label.Position.IsUnlocked() && moved.LabelPercentage < 0.25 {
+		t.Fatalf("unlocked interior label was glued near source (pos=%v, pct=%.3f); expected full reset to centered placement",
+			moved.Label.Position, moved.LabelPercentage)
+	}
+	if moved.LabelPercentage == 0.85 {
+		t.Fatalf("unlocked interior label retained stale pre-compound percentage %.3f", moved.LabelPercentage)
+	}
+}
+
 func TestCompoundCandidateKeepsSelectedRouteForUnsafeInterior(t *testing.T) {
 	for _, test := range []struct {
 		name   string

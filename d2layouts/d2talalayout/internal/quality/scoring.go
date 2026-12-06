@@ -33,10 +33,15 @@ func evaluateWithAreaLimit(ctx context.Context, graph *layoutgraph.Graph, workLi
 		return 0, 0, 0, err
 	}
 	score := 0.0
+	visibleEdges := make([]*layoutgraph.Edge, 0, len(graph.Edges))
 	for _, e := range graph.Edges {
 		if err := guard.Step(); err != nil {
 			return 0, 0, guard.Used(), err
 		}
+		if e.IsInvisible {
+			continue
+		}
+		visibleEdges = append(visibleEdges, e)
 		if e.From.Cluster != nil || e.To.Cluster != nil {
 			continue
 		}
@@ -55,16 +60,16 @@ func evaluateWithAreaLimit(ctx context.Context, graph *layoutgraph.Graph, workLi
 			}
 		}
 	}
-	crossings, err := countNonSharedCrossings(graph.Edges, guard)
+	crossings, err := countNonSharedCrossings(visibleEdges, guard)
 	if err != nil {
 		return 0, 0, guard.Used(), err
 	}
 	score += float64(crossings)
-	labelScore, err := scoreExistingLabelPlacements(graph, guard)
+	labelPenalty, err := scoreExistingLabelPlacements(graph, guard)
 	if err != nil {
 		return 0, 0, guard.Used(), err
 	}
-	score += 1.0 - labelScore
+	score += labelPenalty
 	if err := chargeEvaluationAreaWork(graph, guard); err != nil {
 		return 0, 0, guard.Used(), err
 	}

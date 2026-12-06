@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
 
 	"github.com/d2lang/d2/internal/log"
@@ -680,4 +682,160 @@ func TestRemoveDummyChainNodesForTables(t *testing.T) {
 	assert.Contains(t, pns[0].belows, dummies[0])
 	assert.Equal(t, 1, len(pns[1].aboves))
 	assert.Contains(t, pns[1].aboves, dummies[1])
+}
+
+func TestCreatePlacementNodesPreservesUnconnectedContainerOrderAcrossSeeds(t *testing.T) {
+	for _, seed := range []int64{1, 2, 123, 8675309} {
+		g := layoutgraph.NewGraph()
+		top := g.AddNode(layoutgraph.NewNode(1, 200, 100))
+		bottom := g.AddNode(layoutgraph.NewNode(2, 200, 100))
+		g.Connect(top, bottom)
+
+		var children []*layoutgraph.Node
+		for i := 0; i < 5; i++ {
+			c := g.AddNode(layoutgraph.NewNode(layoutgraph.EntityID(10+i), 60, 40))
+			c.Container = top
+			children = append(children, c)
+		}
+		g.Containers[nil] = []*layoutgraph.Node{top, bottom}
+		g.Containers[top] = children
+
+		h := layoutgraph.NewHierarchy()
+		h.Levels()[top] = 0
+		h.Levels()[bottom] = 1
+		top.Hierarchy = h
+		bottom.Hierarchy = h
+		for _, c := range children {
+			c.Hierarchy = h
+			h.Levels()[c] = 0
+		}
+
+		rng := rand.New(rand.NewSource(seed))
+		pns := createPlacementNodes(g, g.Containers[nil], rng)
+		var topPN *placementNode
+		for _, pn := range pns {
+			if pn.graphNode == top {
+				topPN = pn
+				break
+			}
+		}
+		if assert.NotNil(t, topPN) && assert.Len(t, topPN.children, 5) {
+			for i, childPN := range topPN.children {
+				assert.Equal(t, children[i], childPN.graphNode, "seed %d reordered unconnected child %d", seed, i)
+			}
+		}
+	}
+}
+
+func TestPlaceDescendantsReservesLateralDecorationOverhang(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	parent := g.AddNode(layoutgraph.NewNode(1, 100, 100))
+
+	leftLab := g.AddNode(layoutgraph.NewNode(2, 100, 60))
+	leftLab.Label = &layoutgraph.Label{Text: "OutsideRightLabel", Width: 110, Height: 20, Position: label.OutsideRightMiddle}
+
+	midLab := g.AddNode(layoutgraph.NewNode(3, 100, 60))
+	midLab.Label = &layoutgraph.Label{Text: "OutsideLeftLabel", Width: 105, Height: 20, Position: label.OutsideLeftMiddle}
+
+	iconNode := g.AddNode(layoutgraph.NewNode(4, 100, 60))
+	iconNode.Icon = &layoutgraph.Icon{Position: label.OutsideRightMiddle}
+
+	rightLab := g.AddNode(layoutgraph.NewNode(5, 100, 60))
+	rightLab.Label = &layoutgraph.Label{Text: "BorderLeftLabel", Width: 90, Height: 20, Position: label.BorderLeftMiddle}
+
+	children := []*layoutgraph.Node{leftLab, midLab, iconNode, rightLab}
+	for _, c := range children {
+		c.Container = parent
+	}
+	g.Containers[nil] = []*layoutgraph.Node{parent}
+	g.Containers[parent] = children
+
+	parent.TopLeft = geo.NewPoint(0, 0)
+	rootPN := &placementNode{graphNode: parent, isContainer: true}
+	for _, c := range children {
+		rootPN.children = append(rootPN.children, &placementNode{graphNode: c})
+	}
+	placeDescendants(g, rootPN)
+
+	// Verify adjacent outside/border decoration boxes do not overlap neighbor bodies or each other.
+	for i := 0; i < len(children); i++ {
+		bodyI := geo.Box{TopLeft: children[i].TopLeft, Width: children[i].Width, Height: children[i].Height}
+		for j := i + 1; j < len(children); j++ {
+			bodyJ := geo.Box{TopLeft: children[j].TopLeft, Width: children[j].Width, Height: children[j].Height}
+			assert.False(t, bodyI.Overlaps(bodyJ), "bodies %d and %d overlap", i, j)
+			if children[i].Label != nil {
+				p := children[i].Label.Position.GetPointOnBox(&bodyI, label.PADDING, children[i].Label.Width, children[i].Label.Height)
+				lBox := geo.Box{TopLeft: p, Width: children[i].Label.Width, Height: children[i].Label.Height}
+				assert.False(t, lBox.Overlaps(bodyJ), "label %d overlaps body %d", i, j)
+				if children[j].Label != nil {
+					pj := children[j].Label.Position.GetPointOnBox(&bodyJ, label.PADDING, children[j].Label.Width, children[j].Label.Height)
+					lBoxJ := geo.Box{TopLeft: pj, Width: children[j].Label.Width, Height: children[j].Label.Height}
+					assert.False(t, lBox.Overlaps(lBoxJ), "label %d overlaps label %d", i, j)
+				}
+			}
+			if children[j].Label != nil {
+				pj := children[j].Label.Position.GetPointOnBox(&bodyJ, label.PADDING, children[j].Label.Width, children[j].Label.Height)
+				lBoxJ := geo.Box{TopLeft: pj, Width: children[j].Label.Width, Height: children[j].Label.Height}
+				assert.False(t, lBoxJ.Overlaps(bodyI), "label %d overlaps body %d", j, i)
+			}
+			if children[i].Icon != nil {
+				sz := children[i].OutsideIconReserve()
+				p := children[i].Icon.Position.GetPointOnBox(&bodyI, label.PADDING, sz, sz)
+				iBox := geo.Box{TopLeft: p, Width: sz, Height: sz}
+				assert.False(t, iBox.Overlaps(bodyJ), "icon %d overlaps body %d", i, j)
+				if children[j].Label != nil {
+					pj := children[j].Label.Position.GetPointOnBox(&bodyJ, label.PADDING, children[j].Label.Width, children[j].Label.Height)
+					lBoxJ := geo.Box{TopLeft: pj, Width: children[j].Label.Width, Height: children[j].Label.Height}
+					assert.False(t, iBox.Overlaps(lBoxJ), "icon %d overlaps label %d", i, j)
+				}
+			}
+		}
+	}
+}
+
+func TestHorizontalHierarchyPreservesOrderAndReservesOutsideLabelOverhang(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	g.Directions[nil] = geo.Right
+	left := g.AddNode(layoutgraph.NewNode(1, 100, 100))
+	right := g.AddNode(layoutgraph.NewNode(2, 100, 100))
+	g.Connect(left, right)
+
+	// In direction: right, container children stack vertically; OutsideBottomCenter
+	// and OutsideTopCenter labels become lateral overhangs in transposed space.
+	c0 := g.AddNode(layoutgraph.NewNode(10, 100, 60))
+	c0.Label = &layoutgraph.Label{Text: "BottomLabel", Width: 90, Height: 40, Position: label.OutsideBottomCenter}
+	c1 := g.AddNode(layoutgraph.NewNode(11, 100, 60))
+	c1.Label = &layoutgraph.Label{Text: "TopLabel", Width: 90, Height: 40, Position: label.OutsideTopCenter}
+	c2 := g.AddNode(layoutgraph.NewNode(12, 100, 60))
+	c2.Label = &layoutgraph.Label{Text: "PlainLabel", Width: 70, Height: 20, Position: label.InsideMiddleCenter}
+
+	children := []*layoutgraph.Node{c0, c1, c2}
+	setContainerChildrenForTest(g, nil, []*layoutgraph.Node{left, right})
+	setContainerChildrenForTest(g, left, children)
+	g.IsRootHierarchy = true
+
+	ctx := log.With(t.Context(), testlog.New(t))
+	assert.NoError(t, Assign(ctx, g, nil, Candidates(g)))
+	assert.NoError(t, Place(ctx, g, nil, rand.New(rand.NewSource(1))))
+
+	// Unconnected children preserve vertical declaration order in direction: right.
+	assert.Less(t, c0.TopLeft.Y, c1.TopLeft.Y)
+	assert.Less(t, c1.TopLeft.Y, c2.TopLeft.Y)
+
+	// c0's OutsideBottomCenter label and c1's OutsideTopCenter label must not overlap.
+	b0 := geo.Box{TopLeft: c0.TopLeft, Width: c0.Width, Height: c0.Height}
+	b1 := geo.Box{TopLeft: c1.TopLeft, Width: c1.Width, Height: c1.Height}
+	l0 := geo.Box{
+		TopLeft: c0.Label.Position.GetPointOnBox(&b0, label.PADDING, c0.Label.Width, c0.Label.Height),
+		Width:   c0.Label.Width,
+		Height:  c0.Label.Height,
+	}
+	l1 := geo.Box{
+		TopLeft: c1.Label.Position.GetPointOnBox(&b1, label.PADDING, c1.Label.Width, c1.Label.Height),
+		Width:   c1.Label.Width,
+		Height:  c1.Label.Height,
+	}
+	assert.False(t, l0.Overlaps(b1), "c0 bottom label %v overlaps c1 body %v", l0, b1)
+	assert.False(t, l1.Overlaps(b0), "c1 top label %v overlaps c0 body %v", l1, b0)
+	assert.False(t, l0.Overlaps(l1), "c0 bottom label %v overlaps c1 top label %v", l0, l1)
 }

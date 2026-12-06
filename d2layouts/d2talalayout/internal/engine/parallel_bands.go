@@ -43,3 +43,32 @@ func ParallelBandCandidate(ctx context.Context, g *layoutgraph.Graph, grow bool)
 	placement.Normalize(candidate)
 	return candidate, nil
 }
+
+func LeafBankPipelineCandidate(ctx context.Context, g *layoutgraph.Graph) (*layoutgraph.Graph, error) {
+	candidate, err := layoutgraph.Clone(ctx, g)
+	if err != nil {
+		return nil, err
+	}
+	headers := make(map[*layoutgraph.Node]bool)
+	for i, n := range g.Nodes {
+		dst := candidate.Nodes[i]
+		if n.Label != nil && n.Label.PositionFixed() {
+			dst.Label.FixPosition()
+		}
+		if n.IsContainer() && n.Label != nil && !n.Label.PositionFixed() {
+			headers[dst] = true
+		}
+	}
+	ok, err := hierarchy.PlaceLeafBankPipeline(ctx, candidate)
+	if err != nil || !ok {
+		return g, err
+	}
+	if err = reroutePlaced(ctx, candidate); err != nil {
+		return nil, err
+	}
+	if err = routing.PreferNestedHeaders(ctx, candidate, headers); err != nil {
+		return nil, err
+	}
+	placement.Normalize(candidate)
+	return candidate, nil
+}

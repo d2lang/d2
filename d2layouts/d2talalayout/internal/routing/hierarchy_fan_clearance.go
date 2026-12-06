@@ -6,14 +6,15 @@ import (
 	"math"
 	"slices"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labelgeom"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/shape"
 )
 
-// A default 2px-stroke D2 triangle is 10 by 12px. Reserve a 16px square
-// on the approach side, allowing for its border and clearance from neighbors.
+// The triangle for either standard stroke is 10 by 12px. Reserve a 16px
+// square on the approach side for its border and clearance from neighbors.
 const fanMarkerPitch = layoutgraph.FanCornerInset
 const fanCornerRadius = 8.0 // D2’s default connection border radius.
 
@@ -31,16 +32,16 @@ func hierarchyMarkerBox(e *layoutgraph.Edge, n *layoutgraph.Node, tip, next *geo
 	return markerClearanceBox(e, e.ArrowheadTo(n), tip, next)
 }
 
+func movableFanMarker(arrow layoutgraph.Arrowhead) bool {
+	return arrow == "" || arrow == layoutgraph.NoArrowhead || arrow == layoutgraph.TriangleArrowhead
+}
+
 func markerClearanceBox(e *layoutgraph.Edge, arrow layoutgraph.Arrowhead, tip, next *geo.Point) (*geo.Box, bool) {
-	if !standardConnectionStroke(e.Style.StrokeWidth) {
+	if !standardConnectionStroke(e.Style.StrokeWidth) || !movableFanMarker(arrow) {
 		return nil, false
 	}
-	switch arrow {
-	case "", layoutgraph.NoArrowhead:
+	if arrow != layoutgraph.TriangleArrowhead {
 		return nil, true
-	case layoutgraph.TriangleArrowhead:
-	default:
-		return nil, false
 	}
 	dx, dy := next.X-tip.X, next.Y-tip.Y
 	x, y := tip.X, tip.Y
@@ -128,19 +129,35 @@ func refineHierarchyFanPorts(g *layoutgraph.Graph, guard *routeWorkGuard) error 
 // reserved clearance. The adapter checks which radius the theme renders.
 // Unmodeled shapes of ink or missing owners veto the trial.
 func hierarchyRouteObstacles(g *layoutgraph.Graph, guard *routeWorkGuard) (*fanObstacles, error) {
+	return collectFanObstacles(g, guard, false)
+}
+
+// A caller that only moves edges with movableFanMarker at both ends can
+// reserve other markers like fixed labels instead of declining the graph.
+func collectFanObstacles(g *layoutgraph.Graph, guard *routeWorkGuard, allowFixedMarkers bool) (*fanObstacles, error) {
+	var markers []geo.Box
 	for _, e := range g.Edges {
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
 		if e.IsLoop() || e.IsCurve || !shortcutOrthogonal(e.Points) ||
-			!standardConnectionRadius(e.Style.BorderRadius) {
+			!standardConnectionRadius(e.Style.BorderRadius) || !standardConnectionStroke(e.Style.StrokeWidth) {
 			return nil, nil
 		}
 		for _, n := range []*layoutgraph.Node{e.From, e.To} {
-			p, q := fanEndpoint(e, n)
-			if _, ok := hierarchyMarkerBox(e, n, p, q); !ok {
+			arrow := e.ArrowheadTo(n)
+			if movableFanMarker(arrow) {
+				continue
+			}
+			if !allowFixedMarkers {
 				return nil, nil
 			}
+			port, _ := fanEndpoint(e, n)
+			box := labelgeom.StationaryMarkerBounds(string(arrow), port)
+			if box == nil {
+				return nil, nil
+			}
+			markers = append(markers, *box)
 		}
 	}
 	snapshot, err := captureRouteMutations(g, nil, guard)
@@ -155,7 +172,7 @@ func hierarchyRouteObstacles(g *layoutgraph.Graph, guard *routeWorkGuard) (*fanO
 	if err != nil {
 		return nil, err
 	}
-	return &fanObstacles{g, labels, guard}, nil
+	return &fanObstacles{g, append(labels, markers...), guard}, nil
 }
 
 func automaticFanFace(n *layoutgraph.Node) bool {
@@ -169,11 +186,19 @@ func freeFanEdge(e *layoutgraph.Edge) bool {
 }
 
 func fanEndpoint(e *layoutgraph.Edge, n *layoutgraph.Node) (*geo.Point, *geo.Point) {
-	if e.From == n {
-		return e.Points[0], e.Points[1]
+	return routeEndpoint(e.Points, e.From == n)
+}
+
+// Share the endpoint and approach lookup across the clearance checks for
+// installed and proposed routes, rather than duplicating the bounds checks.
+//
+//go:noinline
+func routeEndpoint(points []*geo.Point, atStart bool) (*geo.Point, *geo.Point) {
+	if atStart {
+		return points[0], points[1]
 	}
-	i := len(e.Points) - 1
-	return e.Points[i], e.Points[i-1]
+	i := len(points) - 1
+	return points[i], points[i-1]
 }
 
 func fanFace(n *layoutgraph.Node, p, q *geo.Point) geo.Orientation {
@@ -407,6 +432,10 @@ func (env fanObstacles) clear(strip *geo.Box, a, b *layoutgraph.Node, ignore map
 			return false, nil
 		}
 	}
+	// Neither a rounded corner nor a movable marker reaches farther than a
+	// marker pitch from its vertex. Only build their boxes near this strip.
+	nearby := geo.NewBox(geo.NewPoint(strip.TopLeft.X-fanMarkerPitch, strip.TopLeft.Y-fanMarkerPitch),
+		strip.Width+2*fanMarkerPitch, strip.Height+2*fanMarkerPitch)
 	for _, e := range env.g.Edges {
 		if err := env.guard.add(uint64(len(e.Points) + 2)); err != nil {
 			return false, err
@@ -415,8 +444,11 @@ func (env fanObstacles) clear(strip *geo.Box, a, b *layoutgraph.Node, ignore map
 			continue
 		}
 		for i := 1; i < len(e.Points); i++ {
-			if segmentIntersectsBox(e.Points[i-1], e.Points[i], strip) {
+			if fanShaftBounds(e.Points[i-1], e.Points[i]).Overlaps(*strip) {
 				return false, nil
+			}
+			if !nearby.Contains(e.Points[i]) {
+				continue
 			}
 			if corner := fanCornerBounds(e.Points, i); corner != nil && corner.Overlaps(*strip) {
 				return false, nil
@@ -424,6 +456,9 @@ func (env fanObstacles) clear(strip *geo.Box, a, b *layoutgraph.Node, ignore map
 		}
 		for _, n := range []*layoutgraph.Node{e.From, e.To} {
 			p, q := fanEndpoint(e, n)
+			if !nearby.Contains(p) {
+				continue
+			}
 			box, _ := hierarchyMarkerBox(e, n, p, q)
 			if box != nil && box.Overlaps(*strip) {
 				return false, nil
@@ -431,6 +466,11 @@ func (env fanObstacles) clear(strip *geo.Box, a, b *layoutgraph.Node, ignore map
 		}
 	}
 	return true, nil
+}
+
+// Both the proposed shaft and its neighbors can have a 2px stroke.
+func fanShaftBounds(a, b *geo.Point) geo.Box {
+	return geo.Box{TopLeft: geo.NewPoint(min(a.X, b.X)-1, min(a.Y, b.Y)-1), Width: math.Abs(b.X-a.X) + 2, Height: math.Abs(b.Y-a.Y) + 2}
 }
 
 // The SVG draws a rounded turn inside the quadrant between its two legs.

@@ -223,6 +223,12 @@ func alignmentDeltas(e *layoutgraph.Edge, g *layoutgraph.Graph) (float64, float6
 		yDiff = 0
 	} else {
 		xDiff2, yDiff2 := e.From.OrthogonalDistanceTo(e.To)
+		if fromAnc, toAnc := siblingAncestors(e.From, e.To); fromAnc != nil && toAnc != nil &&
+			(fromAnc != e.From || toAnc != e.To) && fromAnc.TopLeft != nil && toAnc.TopLeft != nil {
+			ax, ay := fromAnc.OrthogonalDistanceTo(toAnc)
+			xDiff2 = math.Min(xDiff2, ax)
+			yDiff2 = math.Min(yDiff2, ay)
+		}
 		if xDiff2 < layoutgraph.ConnectedNodeGap {
 			yDiff = 0
 		}
@@ -231,6 +237,30 @@ func alignmentDeltas(e *layoutgraph.Edge, g *layoutgraph.Graph) (float64, float6
 		}
 	}
 	return xDiff, yDiff
+}
+
+// siblingAncestors returns the distinct direct children of the lowest common
+// owning container enclosing a and b (or a, b themselves when they share one).
+func siblingAncestors(a, b *layoutgraph.Node) (*layoutgraph.Node, *layoutgraph.Node) {
+	if a == nil || b == nil || a == b {
+		return nil, nil
+	}
+	if a.OwningContainer() == b.OwningContainer() {
+		return a, b
+	}
+	lca := a.NearestSharedAncestor(b)
+	curA := a
+	for depth := 0; curA != nil && curA.OwningContainer() != lca && depth < layoutgraph.MaxTopologyDepth; depth++ {
+		curA = curA.OwningContainer()
+	}
+	curB := b
+	for depth := 0; curB != nil && curB.OwningContainer() != lca && depth < layoutgraph.MaxTopologyDepth; depth++ {
+		curB = curB.OwningContainer()
+	}
+	if curA == nil || curB == nil || curA == curB || curA.OwningContainer() != lca || curB.OwningContainer() != lca {
+		return nil, nil
+	}
+	return curA, curB
 }
 
 func tryMove(ctx context.Context, txn *layoutgraph.Transaction, g *layoutgraph.Graph, e *layoutgraph.Edge, connectedNodes []*layoutgraph.Node, edgeAbductions []*layoutgraph.EdgeAbduction, xDiff, yDiff float64) (bestLen, dx, dy float64, err error) {

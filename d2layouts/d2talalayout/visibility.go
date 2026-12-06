@@ -9,6 +9,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
+	"github.com/d2lang/d2/lib/label"
 )
 
 func considerHierarchyVisibility(ctx context.Context, g *d2graph.Graph, input seedInput, best seedResult) (seedResult, error) {
@@ -48,8 +49,11 @@ func considerHierarchyVisibility(ctx context.Context, g *d2graph.Graph, input se
 		var labels []*layoutgraph.Edge
 		for i, e := range trial.Edges {
 			if e.Label != nil {
-				if best.graph.Edges[i].Label.PositionFixed() {
+				if best.graph.Edges[i].Label.PositionFixed() || e.IsLoop() {
 					e.Label.FixPosition()
+				} else {
+					e.Label.Position = label.Unset
+					e.LabelPercentage = 0
 				}
 				labels = append(labels, e)
 			}

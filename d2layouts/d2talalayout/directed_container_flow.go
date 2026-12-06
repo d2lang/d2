@@ -13,8 +13,8 @@ import (
 
 // perpHierarchicalContainers finds unconstrained containers inside explicitly
 // directed scopes whose internal direct-child graph is a clear acyclic flow
-// oriented perpendicular to the parent's direction and fed by at least one
-// cross-boundary edge from the parent scope.
+// oriented perpendicular or 180-degrees reversed relative to the parent's
+// direction and fed by at least one cross-boundary edge from the parent scope.
 //
 // Containers with cycles, disconnected-only children (e.g. stacked sequence
 // diagrams or port banks), fixed positions, authored near constraints, or
@@ -81,7 +81,7 @@ func perpHierarchicalContainers(
 		hasBoundaryFlow := false
 
 		for _, e := range g.Edges {
-			if e == nil || e.IsInvisible || e.IsLoop() || e.From == nil || e.To == nil || e.From == e.To {
+			if e == nil || e.IsLoop() || e.From == nil || e.To == nil || e.From == e.To {
 				continue
 			}
 			fromIn := e.From.IsDescendantOf(c)
@@ -92,7 +92,7 @@ func perpHierarchicalContainers(
 				}
 				continue
 			}
-			if !fromIn {
+			if e.IsInvisible || !fromIn {
 				continue
 			}
 			from, to, directed := e.DirectedEndpoints()
@@ -155,10 +155,11 @@ func perpHierarchicalContainers(
 		}
 
 		// Check whether the container's current internal directed flow is
-		// predominantly perpendicular to parentDir and consistent in direction
-		// along that perpendicular axis (supporting both chains and branching DAGs).
+		// predominantly perpendicular (consistent along the perpendicular axis)
+		// or 180-degrees reversed relative to parentDir (supporting both chains
+		// and branching DAGs).
 		horizontalParent := parentDir.IsHorizontal()
-		sumAlong, sumPerp, netPerp := 0.0, 0.0, 0.0
+		sumAlong, netAlong, sumPerp, netPerp := 0.0, 0.0, 0.0, 0.0
 		counted := 0
 		for p := range seenPairs {
 			a, b := p.from.Center(), p.to.Center()
@@ -171,6 +172,16 @@ func perpHierarchicalContainers(
 				continue
 			}
 			counted++
+			switch parentDir {
+			case geo.Right:
+				netAlong += dx / length
+			case geo.Left:
+				netAlong -= dx / length
+			case geo.Bottom:
+				netAlong += dy / length
+			case geo.Top:
+				netAlong -= dy / length
+			}
 			if horizontalParent {
 				sumAlong += math.Abs(dx) / length
 				sumPerp += math.Abs(dy) / length
@@ -181,7 +192,9 @@ func perpHierarchicalContainers(
 				netPerp += dx / length
 			}
 		}
-		if counted == 0 || sumPerp <= sumAlong || math.Abs(netPerp) < 0.7*sumPerp {
+		isPerp := sumPerp > sumAlong && math.Abs(netPerp) >= 0.7*sumPerp
+		isReversed := sumAlong >= sumPerp && netAlong < -0.5*sumAlong
+		if counted == 0 || (!isPerp && !isReversed) {
 			continue
 		}
 

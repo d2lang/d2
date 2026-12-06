@@ -26,7 +26,7 @@ func RefineSiblingFans(ctx context.Context, g, measured *layoutgraph.Graph) erro
 		}
 	}()
 	err := runAtomicRouteStage(ctx, "RefineSiblingFans", g, nil, maxRouteStageWorkUnits, func(guard *routeWorkGuard) error {
-		env, err := hierarchyRouteObstacles(g, guard)
+		env, err := collectFanObstacles(g, guard, true)
 		if err != nil || env == nil {
 			return err
 		}
@@ -77,7 +77,8 @@ func (env fanObstacles) refineSiblingFans(interior bool, eligible map[*layoutgra
 		}
 		var groups [2][]*layoutgraph.Edge
 		for _, e := range hub.Edges {
-			a, b, ok := e.DirectedEndpoints()
+			left, right := fanRankBlocks(e)
+			a, b, ok := fanTraversal(e, left, right)
 			if !ok {
 				continue
 			}
@@ -116,33 +117,44 @@ func (env fanObstacles) refineSiblingFan(hub *layoutgraph.Node, es []*layoutgrap
 		return nil
 	}
 	peers := make(map[*layoutgraph.Node]bool, len(es))
+	nested := false
 	for _, e := range es {
 		peer := hub.Adjacent(e)
-		if len(e.Points) < 2 || !fanRectangle(peer) || hub.Container != peer.Container || peers[peer] || e.IsInvisible || e.IsCurve || e.HasTableColumn() || e.Label != nil || e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil {
+		if len(e.Points) < 2 || !fanRectangle(peer) || peers[peer] || e.IsInvisible || e.IsCurve || e.HasTableColumn() || e.Label != nil || e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil ||
+			!movableFanMarker(e.SourceArrowhead) || !movableFanMarker(e.TargetArrowhead) {
 			return nil
 		}
+		nested = nested || hub.Container != peer.Container
 		peers[peer] = true
+	}
+	if nested && (!interior || len(es) != 2) {
+		return nil
 	}
 	for _, dir := range []geo.Orientation{geo.Bottom, geo.Top, geo.Right, geo.Left} {
 		if err := env.guard.add(uint64(2 * len(es))); err != nil {
 			return err
 		}
-		t := nestedTrack{dir: dir}
+		t := &nestedTrack{dir: dir}
 		front := t.face(hub, true, .5)
 		near, far := math.Inf(-1), math.Inf(1)
 		for _, e := range es {
 			peer := hub.Adjacent(e)
-			near = max(near, t.face(peer, false, .5).X)
-			far = min(far, t.face(peer, true, .5).X)
-			if t.face(peer, false, .5).X <= front.X {
+			peerNear := t.face(peer, false, .5).X
+			if peerNear <= front.X {
 				far = math.Inf(-1)
 				break
 			}
+			near = max(near, peerNear)
+			far = min(far, t.face(peer, true, .5).X)
 		}
 		// Each leaf must lie beyond the hub and the leaves must share
 		// an open band along the flow axis (their sizes need not match).
 		if near >= far {
 			continue
+		}
+		if nested {
+			// Handoffs already have their slots at the frame entrances.
+			return env.preferSingleElbows(hub, es, t)
 		}
 		if eligible != nil {
 			for _, e := range es {
@@ -154,6 +166,9 @@ func (env fanObstacles) refineSiblingFan(hub *layoutgraph.Node, es []*layoutgrap
 		}
 		if err := env.fitSiblingFace(hub, es, t, growth); err != nil {
 			return err
+		}
+		if interior && len(es) == 2 {
+			return env.preferSingleElbows(hub, es, t)
 		}
 		if interior && len(es) == len(hub.Edges) && len(es) >= 4 {
 			// Moving one branch from each side onto the forward face can
@@ -207,7 +222,7 @@ type siblingBranch struct {
 
 // A middle box with one port on each facing side can carry the same lane
 // through the box. Preserve that axis when it also fits the peer's interior.
-func siblingPeerLane(peer *layoutgraph.Node, e *layoutgraph.Edge, t nestedTrack, lo, hi float64) float64 {
+func siblingPeerLane(peer *layoutgraph.Node, e *layoutgraph.Edge, t *nestedTrack, lo, hi float64) float64 {
 	mid := t.face(peer, false, .5).Y
 	if len(peer.Edges) != 2 {
 		return mid
@@ -294,15 +309,16 @@ func siblingPeakFaceLoad(hub *layoutgraph.Node, edges []*layoutgraph.Edge) int {
 
 // Give the nearest partially facing peer on each side an independent
 // forward exit if redistributing those two ports relieves the busiest face.
-func spreadSiblingPair(hub *layoutgraph.Node, edges []*layoutgraph.Edge, t nestedTrack, branches []siblingBranch, counts *[4]int, oldPeak int) bool {
-	lo, hi := t.face(hub, true, 0).Y, t.face(hub, true, 1).Y
+func spreadSiblingPair(hub *layoutgraph.Node, edges []*layoutgraph.Edge, t *nestedTrack, branches []siblingBranch, counts *[4]int, oldPeak int) bool {
+	lo, hi := fanFaceSpan(hub, t.dir)
 	left, right := -1, -1
 	for i, b := range branches { // ordered from the farthest in on either side
 		if b.side != fanLeft && b.side != fanRight {
 			continue
 		}
 		peer := hub.Adjacent(edges[i])
-		if t.face(peer, false, 0).Y >= hi || t.face(peer, false, 1).Y <= lo {
+		peerLo, peerHi := fanFaceSpan(peer, t.dir)
+		if peerLo >= hi || peerHi <= lo {
 			continue
 		}
 		if b.side == fanLeft {
@@ -320,18 +336,18 @@ func spreadSiblingPair(hub *layoutgraph.Node, edges []*layoutgraph.Edge, t neste
 		b.side = fanDogleg
 		counts[fanDogleg]++
 		peer := hub.Adjacent(edges[i])
-		lo, hi := siblingPortInterior(t.face(peer, false, 0).Y, t.face(peer, false, 1).Y)
+		lo, hi := siblingPortInterior(fanFaceSpan(peer, t.dir))
 		b.end.Y = siblingPeerLane(peer, edges[i], t, lo, hi)
 	}
 	return true
 }
 
-func (env fanObstacles) allBranchesOnForwardFace(hub *layoutgraph.Node, es []*layoutgraph.Edge, t nestedTrack) bool {
+func (env fanObstacles) allBranchesOnForwardFace(hub *layoutgraph.Node, es []*layoutgraph.Edge, t *nestedTrack) bool {
 	if len(es) < 3 || env.g.Direction(hub.Container) == geo.NONE {
 		return false
 	}
-	hubNear, hubFar := t.face(hub, false, 0), t.face(hub, true, 1)
-	hubSpan := hubFar.Y - hubNear.Y
+	lo, hi := fanFaceSpan(hub, t.dir)
+	hubSpan := hi - lo
 	inset := directedFacePortInset(hubSpan, len(es))
 	if hubSpan-2*inset < float64(len(es)-1)*fanMarkerPitch-0.5 {
 		return false
@@ -350,19 +366,15 @@ func (env fanObstacles) allBranchesOnForwardFace(hub *layoutgraph.Node, es []*la
 	return true
 }
 
-// routeForwardSiblingFan polishes a sibling fan whose branches already attach
-// to the hub's forward face into a symmetric, evenly spaced, crossing-free
-// nested orthogonal staircase (or straight lanes when all peers fit inside the
-// hub face). It never moves branches back onto the hub's side walls.
-func (env fanObstacles) routeForwardSiblingFan(hub *layoutgraph.Node, es []*layoutgraph.Edge, t nestedTrack) error {
-	if len(es) < 2 {
-		return nil
-	}
+// Try straight lanes or nested elbows on the facing edge of the hub. A
+// directed fan already using this face keeps it. For other fans the same
+// proposal must improve the reflection of the routes about the hub.
+func (env fanObstacles) routeForwardSiblingFan(hub *layoutgraph.Node, es []*layoutgraph.Edge, t *nestedTrack, requireMirror bool) (bool, error) {
 	ordered := append([]*layoutgraph.Edge(nil), es...)
 	if err := stableSortRouteValues(ordered, func(a, b *layoutgraph.Edge) bool {
 		return t.face(hub.Adjacent(a), false, .5).Y < t.face(hub.Adjacent(b), false, .5).Y
 	}, env.guard); err != nil {
-		return err
+		return false, err
 	}
 	hubNear, hubFar := t.face(hub, false, 0), t.face(hub, true, 1)
 	hubSpan := hubFar.Y - hubNear.Y
@@ -370,7 +382,7 @@ func (env fanObstacles) routeForwardSiblingFan(hub *layoutgraph.Node, es []*layo
 	inset := directedFacePortInset(hubSpan, n)
 	hubLo, hubHi := hubNear.Y+inset, hubFar.Y-inset
 	if hubHi-hubLo < float64(n-1)*fanMarkerPitch-0.5 {
-		return nil
+		return false, nil
 	}
 
 	ends := make([]geo.Point, n)
@@ -378,8 +390,7 @@ func (env fanObstacles) routeForwardSiblingFan(hub *layoutgraph.Node, es []*layo
 	allFitStraight := true
 	for i, e := range ordered {
 		peer := hub.Adjacent(e)
-		peerNear, peerFar := t.face(peer, false, 0).Y, t.face(peer, false, 1).Y
-		peerLo, peerHi := siblingPortInterior(peerNear, peerFar)
+		peerLo, peerHi := siblingPortInterior(fanFaceSpan(peer, t.dir))
 		end := t.face(peer, false, .5)
 		end.Y = siblingPeerLane(peer, e, t, peerLo, peerHi)
 		ends[i] = end
@@ -392,119 +403,114 @@ func (env fanObstacles) routeForwardSiblingFan(hub *layoutgraph.Node, es []*layo
 		}
 	}
 
+	beforeMirror := 0.
+	if requireMirror {
+		mid := (hubNear.Y + hubFar.Y) / 2
+		if ends[0].Y >= mid || ends[n-1].Y <= mid {
+			return false, nil
+		}
+		beforeMirror = fanReflectionError(hub, ordered, nil, t)
+		// Different-width peers need not have mirrored centers for their
+		// facing edges to admit a pair of mirrored straight lines.
+		if fitReflectedStraightLanes(hub, ordered, t, ends) {
+			allFitStraight = true
+		}
+	}
+
 	frontSlots := make([]float64, n)
-	if allFitStraight {
-		for i := range ordered {
-			frontSlots[i] = ends[i].Y
+	leftJogs, rightJogs := 0, 0
+	for i, end := range ends {
+		slot := end.Y
+		if !allFitStraight {
+			slot = math.Round(hubLo + (hubHi-hubLo)*float64(i)/float64(n-1))
+			switch {
+			case end.Y < slot-0.5:
+				// A left turn after a right turn would cross it.
+				if rightJogs != 0 {
+					return false, nil
+				}
+				leftJogs++
+			case end.Y > slot+0.5:
+				rightJogs++
+			default:
+				slot = end.Y
+			}
 		}
-	} else {
-		for i := range ordered {
-			frontSlots[i] = math.Round(hubLo + (hubHi-hubLo)*float64(i)/float64(n-1))
-		}
+		frontSlots[i] = slot
 	}
 
-	var leftIdxs, rightIdxs []int
-	for i := range ordered {
-		if ends[i].Y < frontSlots[i]-0.5 {
-			leftIdxs = append(leftIdxs, i)
-		} else if ends[i].Y > frontSlots[i]+0.5 {
-			rightIdxs = append(rightIdxs, i)
-		}
-	}
-	// Guarantee left-stepping branches precede right-stepping branches so
-	// nested channels are provably crossing-free.
-	if len(leftIdxs) > 0 && len(rightIdxs) > 0 && rightIdxs[0] < leftIdxs[len(leftIdxs)-1] {
-		return nil
-	}
-
-	maxJogs := max(len(leftIdxs), len(rightIdxs))
+	maxJogs := max(leftJogs, rightJogs)
 	avail := nearestPeer - hubFar.X - 2*layoutgraph.MinPortClearance
 	if maxJogs > 0 && avail < 0 {
-		return nil
+		return false, nil
 	}
 	if maxJogs > 1 && avail < float64(maxJogs-1)*fanMarkerPitch {
-		return nil
+		return false, nil
 	}
 	channelPitch := fanMarkerPitch
 	if maxJogs > 1 {
 		channelPitch = min(28.0, max(fanMarkerPitch, math.Floor(avail/float64(maxJogs-1))))
 	}
 
-	jogRank := make([]int, n)
-	isJog := make([]bool, n)
-	for rank, idx := range leftIdxs {
-		isJog[idx] = true
-		jogRank[idx] = rank
-	}
-	for k := range rightIdxs {
-		idx := rightIdxs[len(rightIdxs)-1-k]
-		isJog[idx] = true
-		jogRank[idx] = k
-	}
-
-	original := make([][]*geo.Point, n)
 	proposals := make([][]*geo.Point, n)
 	oldBends, newBends := 0, 0
 	oldLen, newLen := 0.0, 0.0
+	// Count channels from the outside in on each side of the fan.
+	nextLeft, nextRight := 0, rightJogs-1
 	for i, e := range ordered {
-		original[i] = e.Points
-		oldBends += max(0, len(e.Points)-2)
+		bends := shortcutBends(e.Points)
+		oldBends += bends
 		oldLen += shortcutLength(e.Points)
 		start := geo.Point{X: hubFar.X, Y: frontSlots[i]}
-		var points []geo.Point
-		if isJog[i] {
-			channel := math.Round((hubFar.X+nearestPeer)/2 + (float64(jogRank[i])-float64(maxJogs-1)/2)*channelPitch)
+		channel := start.X
+		if start.Y != ends[i].Y {
+			if requireMirror && bends == 0 {
+				return false, nil
+			}
+			rank := nextLeft
+			if ends[i].Y < start.Y {
+				nextLeft++
+			} else {
+				rank = nextRight
+				nextRight--
+			}
+			channel = math.Round((hubFar.X+nearestPeer)/2 + (float64(rank)-float64(maxJogs-1)/2)*channelPitch)
 			if min(channel-start.X, ends[i].X-channel) < layoutgraph.MinPortClearance-0.5 {
-				return nil
+				return false, nil
 			}
-			points = append(points, start, geo.Point{X: channel, Y: start.Y}, geo.Point{X: channel, Y: ends[i].Y}, ends[i])
-		} else {
-			if ends[i].X-start.X < layoutgraph.MinArrowheadClearance {
-				return nil
-			}
-			points = append(points, geo.Point{X: hubFar.X, Y: ends[i].Y}, ends[i])
+		} else if ends[i].X-start.X < layoutgraph.MinArrowheadClearance {
+			return false, nil
 		}
-		proposals[i] = fromFlowCoordinates(points, t.dir, e.From != hub)
-		newBends += max(0, len(proposals[i])-2)
+		proposals[i] = t.branchRoute(start, ends[i], channel, e.From != hub)
+		newBends += len(proposals[i]) - 2
 		newLen += shortcutLength(proposals[i])
 	}
 	// Do not replace an already cleaner forward fan with more bends or excessive detour.
 	if !allFitStraight && (newBends > oldBends+2 || (oldLen > 0 && newLen > oldLen*1.25)) {
-		return nil
+		return false, nil
 	}
-
-	accepted := false
-	defer func() {
-		if !accepted {
-			for i, e := range ordered {
-				e.Points = original[i]
-			}
+	if requireMirror {
+		after := fanReflectionError(hub, ordered, proposals, t)
+		improvesMirror := after+layoutgraph.AxisAlignmentTolerance < beforeMirror
+		tiedWithFewerBends := newBends < oldBends && after <= beforeMirror+layoutgraph.AxisAlignmentTolerance
+		if after > fanMarkerPitch || !(improvesMirror || tiedWithFewerBends) {
+			return false, nil
 		}
-	}()
-	for i, e := range ordered {
-		e.Points = proposals[i]
 	}
-	for i, e := range ordered {
-		e.Points = original[i]
-		clear, err := clearHierarchyCorridor(&env, e, proposals[i])
-		if !clear || err != nil {
-			return err
-		}
-		e.Points = proposals[i]
-	}
-	accepted = true
-	return nil
+	return env.installSiblingFan(ordered, proposals)
 }
 
-func (env fanObstacles) routeSiblingFan(hub *layoutgraph.Node, es []*layoutgraph.Edge, t nestedTrack, interior bool, oldPeak int) error {
-	if env.allBranchesOnForwardFace(hub, es, t) {
-		if !interior || oldPeak > 0 {
-			return nil
+func (env fanObstacles) routeSiblingFan(hub *layoutgraph.Node, es []*layoutgraph.Edge, t *nestedTrack, interior bool, oldPeak int) error {
+	onForwardFace := env.allBranchesOnForwardFace(hub, es, t)
+	if interior && oldPeak == 0 {
+		if accepted, err := env.routeForwardSiblingFan(hub, es, t, !onForwardFace); accepted || err != nil {
+			return err
 		}
-		return env.routeForwardSiblingFan(hub, es, t)
+	}
+	if onForwardFace {
+		return nil
 	}
 	counts := [4]int{}
-	original := make([][]*geo.Point, len(es))
 	oldBends, oldLength := 0, 0.
 	branches := make([]siblingBranch, len(es))
 	hubNear, hubFar := t.face(hub, false, 0), t.face(hub, true, 1)
@@ -525,7 +531,7 @@ func (env fanObstacles) routeSiblingFan(hub *layoutgraph.Node, es []*layoutgraph
 	occupied := map[geo.Point]bool{}
 	for i, e := range es {
 		peer := hub.Adjacent(e)
-		peerNear, peerFar := t.face(peer, false, 0).Y, t.face(peer, false, 1).Y
+		peerNear, peerFar := fanFaceSpan(peer, t.dir)
 		peerLo, peerHi := siblingPortInterior(peerNear, peerFar)
 		lo, hi := max(hubLo, peerLo), min(hubHi, peerHi)
 		end := t.face(peer, false, .5)
@@ -579,7 +585,6 @@ func (env fanObstacles) routeSiblingFan(hub *layoutgraph.Node, es []*layoutgraph
 		}
 		needsRepair = needsRepair || occupied[*port] || (side == fanForward && bends > 0)
 		occupied[*port] = true
-		original[i] = e.Points
 		oldBends += bends
 		oldLength += shortcutLength(e.Points)
 	}
@@ -617,20 +622,18 @@ func (env fanObstacles) routeSiblingFan(hub *layoutgraph.Node, es []*layoutgraph
 	newLength := 0.
 	for i, b := range branches {
 		start := geo.Point{X: hubFar.X, Y: b.end.Y}
-		var points []geo.Point
+		channel := start.X
 		if b.side == fanDogleg {
 			direction := 0
 			if b.end.Y > b.frontSlot {
 				direction = 1
 			}
 			start.Y = b.frontSlot
-			channel := (hubFar.X+nearestPeer)/2 + (float64(jogIndex[direction])-float64(jogs[direction]-1)/2)*fanMarkerPitch
+			channel = (hubFar.X+nearestPeer)/2 + (float64(jogIndex[direction])-float64(jogs[direction]-1)/2)*fanMarkerPitch
 			jogIndex[direction]++
 			if min(channel-start.X, b.end.X-channel) < layoutgraph.MinPortClearance {
 				return nil
 			}
-			points = append(points, start, geo.Point{X: channel, Y: start.Y})
-			start = geo.Point{X: channel, Y: b.end.Y}
 		} else if b.side != fanForward {
 			start.Y = hubNear.Y
 			if b.side == fanRight {
@@ -638,15 +641,13 @@ func (env fanObstacles) routeSiblingFan(hub *layoutgraph.Node, es []*layoutgraph
 			}
 			start.X = (hubNear.X+hubFar.X)/2 + (float64(allocated[b.side])-float64(counts[b.side]-1)/2)*fanMarkerPitch
 			allocated[b.side]++
-			points = append(points, start)
-			start.Y = b.end.Y
+			channel = start.X
 		}
-		if b.end.X-start.X < layoutgraph.MinArrowheadClearance {
+		if b.end.X-channel < layoutgraph.MinArrowheadClearance {
 			return nil
 		}
-		points = append(points, start, b.end)
-		proposals[i] = fromFlowCoordinates(points, t.dir, es[i].From != hub)
-		if spread && len(original[i]) == 2 && len(proposals[i]) != 2 {
+		proposals[i] = t.branchRoute(start, b.end, channel, es[i].From != hub)
+		if spread && len(es[i].Points) == 2 && len(proposals[i]) != 2 {
 			return nil
 		}
 		newLength += shortcutLength(proposals[i])
@@ -662,27 +663,26 @@ func (env fanObstacles) routeSiblingFan(hub *layoutgraph.Node, es []*layoutgraph
 	if cost > clearanceBudget || (spread && cost >= 0) {
 		return nil
 	}
-	// Validate each candidate against the other branches at their proposed
-	// positions, including painted terminals and the insides of rounded turns.
-	accepted := false
-	defer func() {
-		if !accepted {
-			for i, e := range es {
-				e.Points = original[i]
-			}
-		}
-	}()
+	_, err := env.installSiblingFan(es, proposals)
+	return err
+}
+
+// Validate each candidate against the other branches at their proposed
+// positions, including painted terminals and the insides of rounded turns.
+func (env fanObstacles) installSiblingFan(es []*layoutgraph.Edge, proposals [][]*geo.Point) (bool, error) {
+	original := make([][]*geo.Point, len(es))
 	for i, e := range es {
+		original[i] = e.Points
 		e.Points = proposals[i]
 	}
 	for i, e := range es {
-		e.Points = original[i]
-		clear, err := clearHierarchyCorridor(&env, e, proposals[i])
+		clear, err := env.clearSiblingRoute(e, original[i])
 		if !clear || err != nil {
-			return err
+			for j, other := range es {
+				other.Points = original[j]
+			}
+			return false, err
 		}
-		e.Points = proposals[i]
 	}
-	accepted = true
-	return nil
+	return true, nil
 }

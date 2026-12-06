@@ -19,6 +19,7 @@ type ShapeOptionValues struct {
 }
 
 var boolShapeOption = ShapeOptionValues{Type: "boolean", Allowed: []string{"true", "false"}, Default: "false"}
+var defaultTrueBoolShapeOption = ShapeOptionValues{Type: "boolean", Allowed: []string{"true", "false"}, Default: "true"}
 
 var shapeOptionSchemas = map[string][]ShapeOption{
 	ShapeSequenceDiagramV2: {
@@ -27,6 +28,9 @@ var shapeOptionSchemas = map[string][]ShapeOption{
 	},
 	ShapeSequenceDiagramEdgeGroup: {
 		{Name: "branched", Detail: "Divide an edge-group into named branches", Values: &boolShapeOption},
+	},
+	ShapeHierarchy: {
+		{Name: "orthogonal", Detail: "Route hierarchy connections orthogonally", Values: &defaultTrueBoolShapeOption},
 	},
 }
 

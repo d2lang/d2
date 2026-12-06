@@ -771,55 +771,60 @@ func Preprocess(ctx context.Context, g *layoutgraph.Graph) error {
 // if width >= height this is the aspect ratio, otherwise it is 1/the aspect ratio
 // this way the value is always >= 1, and 1:10 has the same value as 10:1
 func normalizedAspectRatio(g *layoutgraph.Graph, guard *limits.WorkGuard) (float64, error) {
+	ratio, _, _, err := normalizedAspectRatioAndBounds(g, guard)
+	return ratio, err
+}
+
+func normalizedAspectRatioAndBounds(g *layoutgraph.Graph, guard *limits.WorkGuard) (float64, *geo.Point, *geo.Point, error) {
 	// BoundingBox has no guard parameter and may inspect every peer node while
 	// resolving outside labels. Charge its node-pair and route-point traversal
 	// here so cancellation and the aggregate work limit cover the calculation.
 	for _, node := range g.Nodes {
 		if err := guard.Step(); err != nil {
-			return 0, err
+			return 0, nil, nil, err
 		}
 		if node == nil || node.TopLeft == nil {
-			return 0, treePreprocessBadState("tree placement encountered an incomplete graph node")
+			return 0, nil, nil, treePreprocessBadState("tree placement encountered an incomplete graph node")
 		}
 		for range g.Nodes {
 			if err := guard.Step(); err != nil {
-				return 0, err
+				return 0, nil, nil, err
 			}
 		}
 	}
 	for _, edge := range g.Edges {
 		if err := guard.Step(); err != nil {
-			return 0, err
+			return 0, nil, nil, err
 		}
 		if edge == nil {
-			return 0, treePreprocessBadState("tree placement encountered a nil graph edge")
+			return 0, nil, nil, treePreprocessBadState("tree placement encountered a nil graph edge")
 		}
 		for _, point := range edge.Points {
 			if err := guard.Step(); err != nil {
-				return 0, err
+				return 0, nil, nil, err
 			}
 			if point == nil {
-				return 0, treePreprocessBadState("tree placement encountered a nil route point")
+				return 0, nil, nil, treePreprocessBadState("tree placement encountered a nil route point")
 			}
 		}
 	}
 	tl, br := g.BoundingBox()
 	if tl == nil || br == nil {
-		return 0, treePreprocessBadState("tree placement could not compute a graph bounding box")
+		return 0, nil, nil, treePreprocessBadState("tree placement could not compute a graph bounding box")
 	}
 	if err := guard.Finish(); err != nil {
-		return 0, err
+		return 0, nil, nil, err
 	}
 	width := br.X - tl.X
 	height := br.Y - tl.Y
 	if width >= height {
-		return width / height, nil
+		return width / height, tl, br, nil
 	}
-	return height / width, nil
+	return height / width, tl, br, nil
 }
 
 // reconnect tree to the graph with the best placement we can find
-func placeTree(ctx context.Context, g *layoutgraph.Graph, placementTree *layoutgraph.Tree, container *layoutgraph.Node, existingPlacements map[geo.Orientation]bool, guard *limits.WorkGuard) (geo.Orientation, error) {
+func placeTree(ctx context.Context, g *layoutgraph.Graph, placementTree *layoutgraph.Tree, container *layoutgraph.Node, existingPlacements map[geo.Orientation]bool, obstacles []geo.Box, guard *limits.WorkGuard) (geo.Orientation, error) {
 	// 0. initialize TopLeft to non-nil for placement
 	descendants, err := treeDescendants(placementTree, guard)
 	if err != nil {
@@ -842,6 +847,8 @@ func placeTree(ctx context.Context, g *layoutgraph.Graph, placementTree *layoutg
 
 	// 2. find the best orientation to place the tree close to the root node
 	var bestOrientation geo.Orientation
+	hasBest := false
+	bestOverlaps := math.MaxInt
 	bestDistance := math.Inf(1)
 	bestRatio := math.Inf(1)
 
@@ -852,7 +859,7 @@ func placeTree(ctx context.Context, g *layoutgraph.Graph, placementTree *layoutg
 	if err != nil {
 		return bestOrientation, err
 	}
-	if len(existingPlacements) == 1 {
+	if len(existingPlacements) == 1 && len(obstacles) == 0 {
 		for _, o := range defaultOrder {
 			if _, in := existingPlacements[o]; in {
 				bestOrientation = o.GetOpposite()
@@ -877,8 +884,8 @@ func placeTree(ctx context.Context, g *layoutgraph.Graph, placementTree *layoutg
 		}
 
 		direction := g.Direction(container)
-		if direction != geo.NONE && isIsolatedTree && placementTree.Node.FixedTopLeft != nil {
-			// The orientation places the neighbors relative to the fixed root.
+		if direction != geo.NONE {
+			// The orientation places the tree branches relative to the root.
 			// An incoming branch therefore sits upstream of the root.
 			incoming := len(placementTree.Children) > 0
 			for _, child := range placementTree.Children {
@@ -894,6 +901,13 @@ func placeTree(ctx context.Context, g *layoutgraph.Graph, placementTree *layoutg
 				direction = direction.GetOpposite()
 			}
 		}
+		var fixedOrigin *geo.Point
+		if len(obstacles) > 0 {
+			fixedOrigin, err = treePlacementFixedOrigin(g, placementTree.Node.EffectiveContainer(), guard)
+			if err != nil {
+				return bestOrientation, err
+			}
+		}
 		for _, orientation := range order {
 			if err := guard.Step(); err != nil {
 				return bestOrientation, err
@@ -905,9 +919,39 @@ func placeTree(ctx context.Context, g *layoutgraph.Graph, placementTree *layoutg
 			if err != nil {
 				return bestOrientation, err
 			}
-			ratio, err := normalizedAspectRatio(g, guard)
+			ratio, tl, br, err := normalizedAspectRatioAndBounds(g, guard)
 			if err != nil {
 				return bestOrientation, err
+			}
+			obstacleOverlaps := 0
+			if len(obstacles) > 0 && tl != nil && br != nil {
+				var boxX, boxY, boxW, boxH float64
+				if fixedOrigin == nil {
+					// Without a fixed child anchoring local coordinates, FitToGraph
+					// shifts the container's children to start at (0, 0).
+					boxX, boxY = 0, 0
+					boxW, boxH = br.X-tl.X, br.Y-tl.Y
+				} else {
+					// Project graph bounds into the container's local frame anchored
+					// at fixedOrigin so obstacles match FitToGraph's fixedBounds().
+					boxX = math.Min(0, tl.X-fixedOrigin.X)
+					boxY = math.Min(0, tl.Y-fixedOrigin.Y)
+					boxW = (br.X - fixedOrigin.X) - boxX
+					boxH = (br.Y - fixedOrigin.Y) - boxY
+				}
+				boundsBox := geo.Box{
+					TopLeft: geo.NewPoint(boxX, boxY),
+					Width:   boxW,
+					Height:  boxH,
+				}
+				for _, o := range obstacles {
+					if err := guard.Step(); err != nil {
+						return bestOrientation, err
+					}
+					if o.TopLeft != nil && o.Width > 0 && o.Height > 0 && boundsBox.Overlaps(o) {
+						obstacleOverlaps++
+					}
+				}
 			}
 
 			// slightly favor the container direction
@@ -915,13 +959,17 @@ func placeTree(ctx context.Context, g *layoutgraph.Graph, placementTree *layoutg
 				distance += directionPenalty
 			}
 
-			if distance < bestDistance {
+			valid := !math.IsInf(distance, 1)
+			bestValid := !math.IsInf(bestDistance, 1)
+			if !hasBest ||
+				(valid && !bestValid) ||
+				(valid == bestValid && obstacleOverlaps < bestOverlaps) ||
+				(valid == bestValid && obstacleOverlaps == bestOverlaps && distance < bestDistance) ||
+				(valid == bestValid && obstacleOverlaps == bestOverlaps && distance == bestDistance && ratio < bestRatio) {
+				hasBest = true
 				bestOrientation = orientation
+				bestOverlaps = obstacleOverlaps
 				bestDistance = distance
-				bestRatio = ratio
-			} else if distance == bestDistance && ratio < bestRatio {
-				// break ties with width & height ratio closest to 1 (most square)
-				bestOrientation = orientation
 				bestRatio = ratio
 			}
 		}
@@ -993,6 +1041,10 @@ func positionTreeEdgeLabels(placementTree *layoutgraph.Tree, isIsolatedTree bool
 }
 
 func placeTrees(ctx context.Context, g *layoutgraph.Graph, container *layoutgraph.Node, guard *limits.WorkGuard) error {
+	return placeTreesWithObstacles(ctx, g, container, nil, guard)
+}
+
+func placeTreesWithObstacles(ctx context.Context, g *layoutgraph.Graph, container *layoutgraph.Node, obstacles []geo.Box, guard *limits.WorkGuard) error {
 	placementTrees, err := buildPlacementTrees(g, guard)
 	if err != nil {
 		return err
@@ -1036,7 +1088,7 @@ func placeTrees(ctx context.Context, g *layoutgraph.Graph, container *layoutgrap
 		if _, in := rootSentinelPlacements[placementTree.Node]; !in {
 			rootSentinelPlacements[placementTree.Node] = make(map[geo.Orientation]bool)
 		}
-		placedOrientation, err := placeTree(ctx, g, placementTree, container, rootSentinelPlacements[placementTree.Node], guard)
+		placedOrientation, err := placeTree(ctx, g, placementTree, container, rootSentinelPlacements[placementTree.Node], obstacles, guard)
 		if err != nil {
 			return err
 		}
@@ -1064,6 +1116,10 @@ func placeTrees(ctx context.Context, g *layoutgraph.Graph, container *layoutgrap
 }
 
 func placeTreesWithWorkLimit(ctx context.Context, g *layoutgraph.Graph, container *layoutgraph.Node, workLimit int64) error {
+	return placeTreesWithObstaclesWorkLimit(ctx, g, container, nil, workLimit)
+}
+
+func placeTreesWithObstaclesWorkLimit(ctx context.Context, g *layoutgraph.Graph, container *layoutgraph.Node, obstacles []geo.Box, workLimit int64) error {
 	if err := layoutgraph.Validate(ctx, "PlaceTrees", g); err != nil {
 		return err
 	}
@@ -1084,7 +1140,7 @@ func placeTreesWithWorkLimit(ctx context.Context, g *layoutgraph.Graph, containe
 		if container != nil && !tracked {
 			return treePreprocessBadState("cannot place trees into an unknown container")
 		}
-		if err := placeTrees(ctx, g, container, guard); err != nil {
+		if err := placeTreesWithObstacles(ctx, g, container, obstacles, guard); err != nil {
 			return err
 		}
 		return guard.Finish()
@@ -1110,7 +1166,7 @@ func placeTreesWithWorkLimit(ctx context.Context, g *layoutgraph.Graph, containe
 		}
 	}()
 
-	if err := placeTrees(ctx, g, container, guard); err != nil {
+	if err := placeTreesWithObstacles(ctx, g, container, obstacles, guard); err != nil {
 		return err
 	}
 	if err := guard.Finish(); err != nil {
@@ -1135,7 +1191,11 @@ func hasTreeRootSentinel(g *layoutgraph.Graph) bool {
 }
 
 func Place(ctx context.Context, g *layoutgraph.Graph, container *layoutgraph.Node) error {
-	return placeTreesWithWorkLimit(ctx, g, container, limits.MaxPlaceTreesWorkUnits)
+	return placeTreesWithObstaclesWorkLimit(ctx, g, container, nil, limits.MaxPlaceTreesWorkUnits)
+}
+
+func PlaceWithObstacles(ctx context.Context, g *layoutgraph.Graph, container *layoutgraph.Node, obstacles []geo.Box) error {
+	return placeTreesWithObstaclesWorkLimit(ctx, g, container, obstacles, limits.MaxPlaceTreesWorkUnits)
 }
 
 // sortedTreeDirections returns the directions of an isolated tree's roots in

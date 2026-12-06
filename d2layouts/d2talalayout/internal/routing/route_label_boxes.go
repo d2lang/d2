@@ -3,23 +3,28 @@ package routing
 import (
 	"math"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
-// routeLabelBoxes holds the node-label obstacles of one router's searches.
-// Route flavors search concurrently against a shared graph that no flavor
-// mutates, so a node's label box is the same in every search of a router.
-// Each search avoids the boxes of every labelled node except the edge's
-// endpoints; the per-edge intersection lists below are computed once for all
-// labelled nodes and filtered per search.
+// routeLabelBoxes holds the node-label and pre-existing edge-label obstacles of
+// one router's searches. Route flavors search concurrently against a shared
+// graph that no flavor mutates, so pre-existing label boxes are identical in
+// every search of a router. Each search avoids the boxes of every labelled node
+// except the edge's endpoints and every pre-existing edge except the edge being
+// routed; the per-edge intersection lists below are computed once and filtered
+// per search.
 type routeLabelBoxes struct {
-	nodes  []*layoutgraph.Node
-	boxes  []geo.Box
-	bounds []routeLabelBoxBounds
+	nodes        []*layoutgraph.Node
+	ownerEdges   []*layoutgraph.Edge
+	boxes        []geo.Box
+	bounds       []routeLabelBoxBounds
+	edgeBoxStart int
 	// edges is the OVG's edge list; spans, indexed like it, locate each
 	// edge's hit list (the indices of the boxes segmentIntersectsBox reports
-	// for it, in node order) in pool once computed.
+	// for it, in insertion order) in pool once computed.
 	edges []*OVGEdge
 	spans []routeLabelHitSpan
 	pool  []int32
@@ -42,13 +47,31 @@ type routeLabelBoxBounds struct {
 	valid bool
 }
 
-func newRouteLabelBoxes(nodes []*layoutgraph.Node, edges []*OVGEdge) *routeLabelBoxes {
+func makeRouteLabelBoxBounds(box geo.Box) routeLabelBoxBounds {
+	if box.TopLeft == nil {
+		return routeLabelBoxBounds{}
+	}
+	return routeLabelBoxBounds{
+		left:   math.Min(box.TopLeft.X, box.TopLeft.X+box.Width),
+		right:  math.Max(box.TopLeft.X, box.TopLeft.X+box.Width),
+		top:    math.Min(box.TopLeft.Y, box.TopLeft.Y+box.Height),
+		bottom: math.Max(box.TopLeft.Y, box.TopLeft.Y+box.Height),
+		valid:  true,
+	}
+}
+
+func newRouteLabelBoxes(nodes []*layoutgraph.Node, existingEdges []*layoutgraph.Edge, edges []*OVGEdge, guard workBudget) (*routeLabelBoxes, error) {
 	index := &routeLabelBoxes{edges: edges, spans: make([]routeLabelHitSpan, len(edges))}
 	for i := range index.spans {
 		index.spans[i].count = -1
 	}
 	for _, n := range nodes {
-		if n.Label == nil || n.Label.Text == "" {
+		if guard != nil {
+			if err := guard.step(); err != nil {
+				return nil, err
+			}
+		}
+		if n == nil || n.IsInvisible || n.Label == nil || n.Label.Text == "" {
 			continue
 		}
 		box := geo.Box{
@@ -56,21 +79,146 @@ func newRouteLabelBoxes(nodes []*layoutgraph.Node, edges []*OVGEdge) *routeLabel
 			Width:   n.Label.Width,
 			Height:  n.Label.Height,
 		}
-		var bounds routeLabelBoxBounds
-		if box.TopLeft != nil {
-			bounds = routeLabelBoxBounds{
-				left:   math.Min(box.TopLeft.X, box.TopLeft.X+box.Width),
-				right:  math.Max(box.TopLeft.X, box.TopLeft.X+box.Width),
-				top:    math.Min(box.TopLeft.Y, box.TopLeft.Y+box.Height),
-				bottom: math.Max(box.TopLeft.Y, box.TopLeft.Y+box.Height),
-				valid:  true,
+		index.nodes = append(index.nodes, n)
+		index.ownerEdges = append(index.ownerEdges, nil)
+		index.boxes = append(index.boxes, box)
+		index.bounds = append(index.bounds, makeRouteLabelBoxBounds(box))
+	}
+	index.edgeBoxStart = len(index.boxes)
+	for _, e := range existingEdges {
+		if guard != nil {
+			if err := guard.step(); err != nil {
+				return nil, err
 			}
 		}
-		index.nodes = append(index.nodes, n)
-		index.boxes = append(index.boxes, box)
-		index.bounds = append(index.bounds, bounds)
+		if e == nil || e.IsInvisible || !hasCompleteEdgeRoute(e) {
+			continue
+		}
+		if e.Label != nil && e.Label.Text != "" && e.Label.Position != label.Unset && e.Label.Width > 0 && e.Label.Height > 0 {
+			if tl := e.LabelTopLeft(e.Label.Position, e.Label.Width, e.Label.Height); tl != nil {
+				box := geo.Box{
+					TopLeft: tl,
+					Width:   e.Label.Width,
+					Height:  e.Label.Height,
+				}
+				index.nodes = append(index.nodes, nil)
+				index.ownerEdges = append(index.ownerEdges, e)
+				index.boxes = append(index.boxes, box)
+				index.bounds = append(index.bounds, makeRouteLabelBoxBounds(box))
+			}
+		}
+		if e.SourceArrowheadLabel != nil {
+			if pal := labeling.PositionArrowheadLabel(e, false, e.Points); pal != nil && pal.Box.TopLeft != nil {
+				index.nodes = append(index.nodes, nil)
+				index.ownerEdges = append(index.ownerEdges, e)
+				index.boxes = append(index.boxes, pal.Box)
+				index.bounds = append(index.bounds, makeRouteLabelBoxBounds(pal.Box))
+			}
+		}
+		if e.TargetArrowheadLabel != nil {
+			if pal := labeling.PositionArrowheadLabel(e, true, e.Points); pal != nil && pal.Box.TopLeft != nil {
+				index.nodes = append(index.nodes, nil)
+				index.ownerEdges = append(index.ownerEdges, e)
+				index.boxes = append(index.boxes, pal.Box)
+				index.bounds = append(index.bounds, makeRouteLabelBoxBounds(pal.Box))
+			}
+		}
 	}
-	return index
+	return index, nil
+}
+
+func (index *routeLabelBoxes) edgeLabelBoxes() []geo.Box {
+	if index == nil || index.edgeBoxStart >= len(index.boxes) {
+		return nil
+	}
+	return index.boxes[index.edgeBoxStart:]
+}
+
+func (index *routeLabelBoxes) appliesTo(boxIndex int, gEdge *layoutgraph.Edge) bool {
+	if gEdge == nil {
+		return true
+	}
+	if n := index.nodes[boxIndex]; n != nil && (n == gEdge.From || n == gEdge.To) {
+		return false
+	}
+	if owner := index.ownerEdges[boxIndex]; owner != nil && owner == gEdge {
+		return false
+	}
+	return true
+}
+
+func (index *routeLabelBoxes) segmentEdgeLabelHitCount(first, second *geo.Point, gEdge *layoutgraph.Edge, guard workBudget) (int, error) {
+	if index == nil || first == nil || second == nil || index.edgeBoxStart >= len(index.boxes) {
+		return 0, nil
+	}
+	minX, maxX := math.Min(first.X, second.X), math.Max(first.X, second.X)
+	minY, maxY := math.Min(first.Y, second.Y), math.Max(first.Y, second.Y)
+	hits := 0
+	for i := index.edgeBoxStart; i < len(index.boxes); i++ {
+		if guard != nil {
+			if err := guard.step(); err != nil {
+				return 0, err
+			}
+		}
+		bounds := &index.bounds[i]
+		if !bounds.valid || !index.appliesTo(i, gEdge) {
+			continue
+		}
+		if maxX < bounds.left || bounds.right < minX || maxY < bounds.top || bounds.bottom < minY {
+			continue
+		}
+		if segmentIntersectsBox(first, second, &index.boxes[i]) {
+			hits++
+		}
+	}
+	return hits, nil
+}
+
+// routeIntersectsEdgeLabel reports whether any drawn segment of an OVG route
+// [sourceCenter, sourcePort, ..., targetPort, targetCenter] intersects a
+// pre-existing edge-label box applicable to gEdge.
+func (index *routeLabelBoxes) routeIntersectsEdgeLabel(ovgNodes []*OVGNode, gEdge *layoutgraph.Edge, guard workBudget) (bool, error) {
+	if index == nil || index.edgeBoxStart >= len(index.boxes) || len(ovgNodes) < 4 {
+		return false, nil
+	}
+	for i := 1; i+1 < len(ovgNodes)-1; i++ {
+		if guard != nil {
+			if err := guard.step(); err != nil {
+				return false, err
+			}
+		}
+		if ovgNodes[i] == nil || ovgNodes[i+1] == nil {
+			continue
+		}
+		hits, err := index.segmentEdgeLabelHitCount(ovgNodes[i].Point, ovgNodes[i+1].Point, gEdge, guard)
+		if err != nil {
+			return false, err
+		}
+		if hits > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (index *routeLabelBoxes) pointsEdgeLabelHitCount(points []*geo.Point, gEdge *layoutgraph.Edge, guard workBudget) (int, error) {
+	if index == nil || index.edgeBoxStart >= len(index.boxes) || len(points) < 2 {
+		return 0, nil
+	}
+	total := 0
+	for i := 0; i+1 < len(points); i++ {
+		if guard != nil {
+			if err := guard.step(); err != nil {
+				return 0, err
+			}
+		}
+		hits, err := index.segmentEdgeLabelHitCount(points[i], points[i+1], gEdge, guard)
+		if err != nil {
+			return 0, err
+		}
+		total += hits
+	}
+	return total, nil
 }
 
 // hitsFor returns the indices of the boxes e intersects according to

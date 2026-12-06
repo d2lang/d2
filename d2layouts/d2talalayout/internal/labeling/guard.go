@@ -189,29 +189,43 @@ func (snapshot labelPlacementSnapshot) restore() {
 }
 
 func nodeOverlapCount(node *layoutgraph.Node, nodes layoutgraph.Nodes, delta float64, guard *labelPlacementWorkGuard) (int, error) {
-	count := 0
+	padded, _, err := nodeOverlapCounts(node, nodes, delta, guard)
+	return padded, err
+}
+
+func nodeOverlapCounts(node *layoutgraph.Node, nodes layoutgraph.Nodes, delta float64, guard *labelPlacementWorkGuard) (padded, exact int, err error) {
 	for _, otherNode := range nodes {
 		if err := guard.step(); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		if node.LabelBoxesOverlap(otherNode, delta) {
-			count++
+			padded++
+			if delta == 0 || node.LabelBoxesOverlap(otherNode, 0) {
+				exact++
+			}
 		}
 	}
-	return count, nil
+	return padded, exact, nil
 }
 
 func partialNodeOverlapCount(node *layoutgraph.Node, nodes layoutgraph.Nodes, delta float64, guard *labelPlacementWorkGuard) (int, error) {
-	count := 0
+	padded, _, err := partialNodeOverlapCounts(node, nodes, delta, guard)
+	return padded, err
+}
+
+func partialNodeOverlapCounts(node *layoutgraph.Node, nodes layoutgraph.Nodes, delta float64, guard *labelPlacementWorkGuard) (padded, exact int, err error) {
 	for _, otherNode := range nodes {
 		if err := guard.step(); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		if node.LabelBoxesOverlap(otherNode, delta) && !otherNode.Covers(node) {
-			count++
+			padded++
+			if delta == 0 || node.LabelBoxesOverlap(otherNode, 0) {
+				exact++
+			}
 		}
 	}
-	return count, nil
+	return padded, exact, nil
 }
 
 type nodeOverlapStats struct {
@@ -262,21 +276,99 @@ func nodeOverlapArea(node *layoutgraph.Node, nodes layoutgraph.Nodes, delta floa
 }
 
 func edgeOverlapCount(node *layoutgraph.Node, edges layoutgraph.Edges, delta float64, guard *labelPlacementWorkGuard) (int, error) {
-	count := 0
+	padded, _, err := edgeOverlapCounts(node, edges, delta, guard)
+	return padded, err
+}
+
+func edgeOverlapCounts(node *layoutgraph.Node, edges layoutgraph.Edges, delta float64, guard *labelPlacementWorkGuard) (padded, exact int, err error) {
 	for _, edge := range edges {
 		if err := guard.step(); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		for pointIndex := 1; pointIndex < len(edge.Points); pointIndex++ {
 			if err := guard.step(); err != nil {
-				return 0, err
+				return 0, 0, err
 			}
 			if node.OverlapsLine(edge.Points[pointIndex-1], edge.Points[pointIndex], delta) {
-				count++
+				padded++
+				if delta == 0 || node.OverlapsLine(edge.Points[pointIndex-1], edge.Points[pointIndex], 0) {
+					exact++
+				}
 			}
 		}
 	}
-	return count, nil
+	return padded, exact, nil
+}
+
+type edgeOverlapStats struct {
+	paddingOverlaps int
+	exactOverlaps   int
+	exactConflicts  int
+}
+
+// edgeLabelEdgeOverlaps computes padding-band segment overlaps and exact segment
+// overlaps (doubling cluster-sibling edges on both counts to match
+// ScoreEdgeLabelOverlaps), plus exactConflicts (distinct edges whose segments
+// intersect node's exact box at delta == 0) in a single pass without copying
+// edge slices. Invisible edges are ignored when ownerEdge is visible, while
+// invisible owner edges still avoid other invisible edges (e.g. step diagrams).
+// Callers must pass delta >= 0 so the exact check is a strict subset of the
+// padding check.
+func edgeLabelEdgeOverlaps(
+	node *layoutgraph.Node,
+	ownerEdge *layoutgraph.Edge,
+	edges layoutgraph.Edges,
+	delta float64,
+	guard *labelPlacementWorkGuard,
+) (edgeOverlapStats, error) {
+	if delta < 0 {
+		delta = 0
+	}
+	var stats edgeOverlapStats
+	var cluster *layoutgraph.Cluster
+	matchFrom := false
+	if ownerEdge != nil {
+		if ownerEdge.From != nil && ownerEdge.From.Cluster != nil {
+			cluster = ownerEdge.From.Cluster
+			matchFrom = true
+		} else if ownerEdge.To != nil && ownerEdge.To.Cluster != nil {
+			cluster = ownerEdge.To.Cluster
+		}
+	}
+	for _, edge := range edges {
+		if err := guard.step(); err != nil {
+			return edgeOverlapStats{}, err
+		}
+		if edge == nil || (ownerEdge != nil && !ownerEdge.IsInvisible && edge.IsInvisible) {
+			continue
+		}
+		weight := 1
+		if cluster != nil && edge != ownerEdge {
+			if (matchFrom && edge.From != nil && edge.From.Cluster == cluster) ||
+				(!matchFrom && edge.To != nil && edge.To.Cluster == cluster) {
+				weight = 2
+			}
+		}
+		hitExact := false
+		for pointIndex := 1; pointIndex < len(edge.Points); pointIndex++ {
+			if err := guard.step(); err != nil {
+				return edgeOverlapStats{}, err
+			}
+			p0, p1 := edge.Points[pointIndex-1], edge.Points[pointIndex]
+			if !node.OverlapsLine(p0, p1, delta) {
+				continue
+			}
+			stats.paddingOverlaps += weight
+			if delta == 0 || node.OverlapsLine(p0, p1, 0) {
+				stats.exactOverlaps += weight
+				hitExact = true
+			}
+		}
+		if hitExact {
+			stats.exactConflicts++
+		}
+	}
+	return stats, nil
 }
 
 func collectLabelPlacementAncestors(node *layoutgraph.Node, guard *labelPlacementWorkGuard) (layoutgraph.Nodes, error) {

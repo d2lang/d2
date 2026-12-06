@@ -116,14 +116,60 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 		}
 
 		for _, edge := range edges {
+			if err := guard.step(); err != nil {
+				return err
+			}
+			if edge.IsLoop() || edge.IsCurve || len(edge.Points) < 5 {
+				continue
+			}
+			for changed := true; changed; {
+				unlooped, ok, err := unloopSelfCrossingOrthogonal(edge, edge.Points, guard)
+				if err != nil {
+					return err
+				}
+				changed = ok
+				if ok {
+					edge.Points = unlooped
+				}
+			}
+		}
+		unselectedEdges := make([]*layoutgraph.Edge, 0, len(g.Edges))
+		for _, edge := range g.Edges {
+			if err := guard.step(); err != nil {
+				return err
+			}
+			if _, isSelected := selected[edge]; !isSelected {
+				unselectedEdges = append(unselectedEdges, edge)
+			}
+		}
+		existingLabelBoxes, err := newRouteLabelBoxes(nil, unselectedEdges, nil, guard)
+		if err != nil {
+			return err
+		}
+		for _, edge := range edges {
 			if edge.IsLoop() || edge.HasTableColumn() {
 				if err := guard.step(); err != nil {
 					return err
 				}
 				continue
 			}
-			if _, err := tryStraightEdgeFallbackGuarded(g, edge, guard); err != nil {
+			prevPoints := edge.Points
+			prevHits, err := existingLabelBoxes.pointsEdgeLabelHitCount(prevPoints, edge, guard)
+			if err != nil {
 				return err
+			}
+			changed, err := tryStraightEdgeFallbackGuarded(g, edge, guard)
+			if err != nil {
+				return err
+			}
+			if changed {
+				afterHits, err := existingLabelBoxes.pointsEdgeLabelHitCount(edge.Points, edge, guard)
+				if err != nil {
+					return err
+				}
+				if afterHits > prevHits {
+					edge.Points = prevPoints
+				}
 			}
 		}
 
@@ -147,7 +193,7 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 			}
 			regularEdges = append(regularEdges, edge)
 		}
-		if err := balanceRegularEdgesGuarded(g, lockedEdges, regularEdges, guard); err != nil {
+		if err := balanceRegularEdgesGuarded(g, lockedEdges, regularEdges, existingLabelBoxes.edgeLabelBoxes(), guard); err != nil {
 			return err
 		}
 		for _, edge := range edges {

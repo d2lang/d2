@@ -1406,3 +1406,38 @@ func TestDirectedClusterFanSymmetryAndCleanCrosshatch(t *testing.T) {
 		})
 	}
 }
+
+func TestDirectedWeightedFASOrientsMultiEdgeContainerFlow(t *testing.T) {
+	// Declare containers in scrambled order (mid, sink, src) with a 3-cycle where
+	// src->mid and mid->sink carry 3 distinct leaf edges each while sink->src
+	// carries a single feedback edge. Weighted FAS must keep src -> mid -> sink
+	// flowing downward rather than reversing a 3-edge bundle.
+	// Also include repeated parallel return arrows between the exact same two
+	// leaf nodes (sink.k1 -> src.s1); these must collapse to weight 1 and never
+	// overturn the 3-leaf distinct forward bundles.
+	source := `
+direction: down
+mid: { m1; m2; m3 }
+sink: { k1; k2; k3 }
+src: { s1; s2; s3 }
+
+src.s1 -> mid.m1
+src.s2 -> mid.m2
+src.s3 -> mid.m3
+mid.m1 -> sink.k1
+mid.m2 -> sink.k2
+mid.m3 -> sink.k3
+sink.k1 -> src.s1: feedback 1
+sink.k1 -> src.s1: feedback 2
+sink.k1 -> src.s1: feedback 3
+sink.k1 -> src.s1: feedback 4
+`
+	d := compileRoutingDiagram(t, testLogCtx(t), source, 1, nil)
+	shapes := shapeMap(d)
+	_, srcY := shapeCenter(shapes["src"])
+	_, midY := shapeCenter(shapes["mid"])
+	_, sinkY := shapeCenter(shapes["sink"])
+	if !(srcY < midY && midY < sinkY) {
+		t.Fatalf("expected src (%.0f) < mid (%.0f) < sink (%.0f) for weighted 3-edge forward flow", srcY, midY, sinkY)
+	}
+}

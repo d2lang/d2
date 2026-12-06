@@ -1,30 +1,37 @@
 package routing
 
 import (
+	"math"
+
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/lib/geo"
 )
 
+func pointsNearlyEqual(a, b *geo.Point) bool {
+	return a != nil && b != nil &&
+		math.Abs(a.X-b.X) <= geo.PRECISION &&
+		math.Abs(a.Y-b.Y) <= geo.PRECISION
+}
+
 func isNonSharedCrossing(edge, otherEdge *layoutgraph.Edge, edgeSegment, otherSegment int) bool {
-	if !nonParallelIntersection(
-		edge.Points[edgeSegment],
-		edge.Points[edgeSegment+1],
-		otherEdge.Points[otherSegment],
-		otherEdge.Points[otherSegment+1],
-	) {
+	p0, p1 := edge.Points[edgeSegment], edge.Points[edgeSegment+1]
+	q0, q1 := otherEdge.Points[otherSegment], otherEdge.Points[otherSegment+1]
+	if pointsNearlyEqual(p0, q0) || pointsNearlyEqual(p0, q1) ||
+		pointsNearlyEqual(p1, q0) || pointsNearlyEqual(p1, q1) {
+		return false
+	}
+	if !nonParallelIntersection(p0, p1, q0, q1) {
 		return false
 	}
 
 	// Skip intersections at the exact end of the segment to avoid counting
 	// bends off shared edges.
-	segmentStartX := edge.Points[edgeSegment].X
-	segmentStartY := edge.Points[edgeSegment].Y
-	if segmentStartX == edge.Points[edgeSegment+1].X &&
-		(segmentStartX == otherEdge.Points[otherSegment].X || segmentStartX == otherEdge.Points[otherSegment+1].X) {
+	segmentStartX := p0.X
+	segmentStartY := p0.Y
+	if segmentStartX == p1.X && (segmentStartX == q0.X || segmentStartX == q1.X) {
 		return false
 	}
-	if segmentStartY == edge.Points[edgeSegment+1].Y &&
-		(segmentStartY == otherEdge.Points[otherSegment].Y || segmentStartY == otherEdge.Points[otherSegment+1].Y) {
+	if segmentStartY == p1.Y && (segmentStartY == q0.Y || segmentStartY == q1.Y) {
 		return false
 	}
 	return true

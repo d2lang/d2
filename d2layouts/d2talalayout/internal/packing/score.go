@@ -10,6 +10,57 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
+const (
+	targetAspectRatio       = 1.35
+	landscapeFreeAspect     = 1.65
+	portraitFreeAspect      = 1.25
+	landscapeGentleSlope    = 0.05
+	portraitGentleSlope     = 0.06
+	landscapeExcessWeight   = 0.16
+	portraitExcessWeight    = 0.20
+	reorderedFootprintScale = 1.08
+	alignedGridScale        = 0.97
+	columnMajorScale        = 1.04
+)
+
+func scaleCandidateFootprint(footprint float64, reordered, aligned, columnMajor bool) float64 {
+	if reordered {
+		return footprint * reorderedFootprintScale
+	}
+	if aligned {
+		return footprint * alignedGridScale
+	}
+	if columnMajor {
+		return footprint * columnMajorScale
+	}
+	return footprint
+}
+
+// footprintScore evaluates the visual compactness of a bounding box (w, h).
+// Area is always preserved as the primary factor while extreme aspect ratios
+// outside a comfortable landscape band are smoothly penalized.
+func footprintScore(w, h float64) float64 {
+	if math.IsNaN(w) || math.IsNaN(h) || math.IsInf(w, 0) || math.IsInf(h, 0) || w < 0 || h < 0 {
+		return math.Inf(1)
+	}
+	if w == 0 || h == 0 {
+		return w + h
+	}
+	area := w * h
+	ratio := w / h
+	d := math.Log(ratio / targetAspectRatio)
+	var penalty float64
+	if d >= 0 {
+		excess := math.Max(0, ratio-landscapeFreeAspect)
+		penalty = landscapeGentleSlope*d + landscapeExcessWeight*excess*excess
+	} else {
+		inv := h / w
+		excess := math.Max(0, inv-portraitFreeAspect)
+		penalty = portraitGentleSlope*(-d) + portraitExcessWeight*excess*excess
+	}
+	return area * (1.0 + penalty)
+}
+
 // Readability and an attainable authored frame take precedence over compactness.
 // Keep these as independent criteria so coordinate magnitude cannot change
 // their priority or hide differences between footprint scores.
@@ -43,13 +94,23 @@ type packingFrame struct {
 	useCanvasBounds       bool
 	decoratedCanvas       bool
 	horizontal            bool
-	desired, reserved     float64
+	hasSingleDesiredAxis  bool
+	desired, available    float64
 	gridWidth, gridHeight float64
+	container             *layoutgraph.Node
+	containerPadding      layoutgraph.Spacing
 	decorations           decorationComparisons
 }
 
 func newPackingFrame(root *layoutgraph.Node, children layoutgraph.Nodes, edgeless bool, guard *limits.WorkGuard) (packingFrame, error) {
-	frame := packingFrame{useCanvasBounds: root == nil, decoratedCanvas: root == nil && edgeless}
+	frame := packingFrame{
+		useCanvasBounds: root == nil,
+		decoratedCanvas: root == nil && edgeless,
+	}
+	if root != nil && root.Graph != nil {
+		frame.container = root
+		frame.containerPadding = root.Graph.ContainerPadding(root, false)
+	}
 	// Fixed decorations are sufficient for comparing these positions only
 	// while unplaced captions cannot compete for space around multiple tiles.
 	if frame.decoratedCanvas {
@@ -86,47 +147,32 @@ func newPackingFrame(root *layoutgraph.Node, children layoutgraph.Nodes, edgeles
 			break
 		}
 	}
-	if root == nil || root.DesiredWidth == nil && root.DesiredHeight == nil {
+	validDesired := func(p *float64) bool {
+		return p != nil && !math.IsNaN(*p) && !math.IsInf(*p, 0) && *p > 0
+	}
+	hasW := root != nil && validDesired(root.DesiredWidth)
+	hasH := root != nil && validDesired(root.DesiredHeight)
+	if !hasW && !hasH {
 		return frame, nil
 	}
-	both := root.DesiredWidth != nil && root.DesiredHeight != nil
+	both := hasW && hasH
 	if !both {
-		frame.horizontal = root.DesiredWidth != nil
+		frame.hasSingleDesiredAxis = true
+		frame.horizontal = hasW
 		if frame.horizontal {
 			frame.desired = *root.DesiredWidth
 		} else {
 			frame.desired = *root.DesiredHeight
 		}
 	}
-	if root.Graph == nil || !root.Shape.IsRectangular() || len(children) < 2 {
+	if root.Graph == nil {
 		return frame, nil
 	}
-	needed := float64(len(children)-1) * layoutgraph.NodeGap
-	first := children[0]
-	for _, child := range children {
-		if err := guard.Step(); err != nil {
-			return packingFrame{}, err
-		}
-		if !plainTile(child) || child.FixedTopLeft != nil ||
-			child.Label != nil && child.Label.Position.IsOutside() {
-			return frame, nil
-		}
-		if both && (child.Width != first.Width || child.Height != first.Height) {
-			return frame, nil
-		}
-		if frame.horizontal {
-			needed += child.Width
-		} else {
-			needed += child.Height
-		}
-	}
-	padding := root.Graph.ContainerPadding(root, false)
+	padding := frame.containerPadding
 	if both {
 		width := *root.DesiredWidth - padding.Left() - padding.Right()
 		height := *root.DesiredHeight - padding.Top() - padding.Bottom()
-		columns := math.Floor((width + layoutgraph.NodeGap) / (first.Width + layoutgraph.NodeGap))
-		rows := math.Floor((height + layoutgraph.NodeGap) / (first.Height + layoutgraph.NodeGap))
-		if columns >= 1 && rows >= 1 && columns*rows >= float64(len(children)) {
+		if width > 0 && height > 0 {
 			frame.gridWidth, frame.gridHeight = width, height
 		}
 		return frame, nil
@@ -135,8 +181,10 @@ func newPackingFrame(root *layoutgraph.Node, children layoutgraph.Nodes, edgeles
 	if frame.horizontal {
 		available = frame.desired - padding.Left() - padding.Right()
 	}
-	if needed <= available {
-		frame.reserved = available
+	if available > 0 {
+		frame.available = available
+	} else {
+		frame.hasSingleDesiredAxis = false
 	}
 	return frame, nil
 }
@@ -159,6 +207,55 @@ func captionTile(n *layoutgraph.Node) bool {
 		!n.Is3D && !n.IsMultiple && n.Shape.IsRectangular()
 }
 
+// scoreDimensions computes the frame's excess area and footprint for a content
+// bounding box of size (width, height), without examining node decorations.
+func (frame packingFrame) scoreDimensions(width, height float64) (excessArea, footprint float64) {
+	if math.IsNaN(width) || math.IsNaN(height) || math.IsInf(width, 0) || math.IsInf(height, 0) || width < 0 || height < 0 {
+		return math.Inf(1), math.Inf(1)
+	}
+	if frame.gridWidth > 0 && frame.gridHeight > 0 {
+		gridArea := frame.gridWidth * frame.gridHeight
+		coveredArea := math.Max(width, frame.gridWidth) * math.Max(height, frame.gridHeight)
+		excessArea = coveredArea - gridArea
+		if math.IsNaN(excessArea) || math.IsInf(excessArea, 0) {
+			return math.Inf(1), math.Inf(1)
+		}
+		return excessArea, footprintScore(width, height)
+	}
+	if frame.hasSingleDesiredAxis {
+		target := frame.available
+		if target <= 0 {
+			target = frame.desired
+		}
+		if frame.horizontal {
+			if frame.available > 0 && width > frame.available {
+				excessArea = (width - frame.available) * math.Max(height, 1)
+			}
+			effW := math.Max(width, target)
+			shortfall := math.Max(0, target-width)
+			// Respect the authored width without fighting it via aspect ratio,
+			// favoring arrangements that utilize the requested axis cleanly.
+			footprint = effW*height + 0.05*shortfall*shortfall
+			return excessArea, footprint
+		}
+		if frame.available > 0 && height > frame.available {
+			excessArea = (height - frame.available) * math.Max(width, 1)
+		}
+		effH := math.Max(height, target)
+		shortfall := math.Max(0, target-height)
+		footprint = width*effH + 0.05*shortfall*shortfall
+		return excessArea, footprint
+	}
+	if frame.container != nil && frame.container.Shape != nil {
+		fitW, fitH := frame.container.FittedDimensions(width, height, frame.containerPadding)
+		// Score the true outer container footprint (incorporating padding,
+		// inside container label width, and square/circle shape constraints)
+		// with a tiny raw-content tie-breaker.
+		return 0, footprintScore(fitW, fitH) + 1e-4*width*height
+	}
+	return 0, footprintScore(width, height)
+}
+
 func (frame packingFrame) score(nodes layoutgraph.Nodes, guard *limits.WorkGuard) (packingScore, error) {
 	bounds := packFixedBoundingBox
 	if frame.useCanvasBounds {
@@ -170,22 +267,11 @@ func (frame packingFrame) score(nodes layoutgraph.Nodes, guard *limits.WorkGuard
 	}
 	width := bottomRight.X - topLeft.X
 	height := bottomRight.Y - topLeft.Y
-	score := packingScore{}
-	if frame.gridWidth > 0 {
-		score.excessArea = math.Max(width, frame.gridWidth)*math.Max(height, frame.gridHeight) - frame.gridWidth*frame.gridHeight
+	excessArea, footprint := frame.scoreDimensions(width, height)
+	score := packingScore{
+		excessArea: excessArea,
+		footprint:  footprint,
 	}
-	extent := &height
-	if frame.horizontal {
-		extent = &width
-	}
-	shortfall := 0.
-	if frame.reserved > 0 {
-		*extent = math.Max(*extent, frame.reserved)
-	} else if frame.desired > 0 {
-		shortfall = math.Max(0, frame.desired-*extent)
-	}
-	score.footprint = width*height + math.Pow(width-height, 2)*subgraphSquareDampener +
-		math.Pow(shortfall, 2)*subgraphSquareDampener
 	score.decorationBodyOverlaps, err = frame.decorations.count(guard)
 	if err != nil {
 		return packingScore{}, err

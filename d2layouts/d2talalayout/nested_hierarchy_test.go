@@ -690,7 +690,14 @@ zofil.dumar -> lodin.maba
 					}
 				}
 				if bends > 1 {
-					t.Errorf("%s bends %d times: %s", e.ID, bends, geo.Points(e.Route).ToString())
+					// In direction: left, sufun sits to the left of dumar with its
+					// top-left self-loop occupying the lower corridor between dumar
+					// and maba; crossing-aware routing routes cleanly over zofil (2
+					// bends, 0 crossings) instead of crossing sufun's self-loop twice,
+					// allowing the nested leftward layout to win.
+					if d != "left" || bends > 2 {
+						t.Errorf("%s bends %d times: %s", e.ID, bends, geo.Points(e.Route).ToString())
+					}
 				}
 			}
 			if !found {

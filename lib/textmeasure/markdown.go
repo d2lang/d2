@@ -80,10 +80,10 @@ func HeaderToFontSize(baseFontSize int, header string) int {
 	return int(HeaderToFontScale(header) * float64(baseFontSize))
 }
 
-// HeaderToFontScale returns github-markdown.css's exact heading size. The
-// legacy measurement path keeps HeaderToFontSize's integer truncation so graph
-// dimensions remain stable, while native SVG painting uses this scale and can
-// reproduce fractional CSS sizes such as h6's 13.6px at a 16px base.
+// HeaderToFontScale returns github-markdown.css's exact heading scale. Both
+// measurement and native SVG painting use this scale so fractional heading
+// sizes (such as h2's 22.5px and h3's 18.75px at a 15px base) never under-measure
+// and wrap/clip during SVG rendering.
 func HeaderToFontScale(header string) float64 {
 	switch header {
 	case "h1":
@@ -321,8 +321,9 @@ func (ruler *Ruler) measureNode(depth int, n *html.Node, fontFamily *d2fonts.Fon
 }
 
 // measureCSSNode uses CSS line boxes and fractional heading scales for native
-// SVG painting. measureNode above intentionally retains D2's historical box
-// dimensions, which are part of graph layout compatibility.
+// SVG painting. measureNode above retains D2's historical non-CSS box model
+// for graph layout compatibility while also preserving fractional heading
+// scales so rendered headings do not wrap or clip.
 func (ruler *Ruler) measureCSSNode(depth int, n *html.Node, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fontSize int, fontScale float64, fontStyle d2fonts.FontStyle, bold, italic bool) blockAttrs {
 	return ruler.measureMarkdownNode(depth, n, fontFamily, monoFontFamily, fontSize, fontScale, fontStyle, bold, italic, true)
 }
@@ -439,10 +440,13 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 		isCode := false
 		switch n.Data {
 		case "h1", "h2", "h3", "h4", "h5", "h6":
+			scale := HeaderToFontScale(n.Data)
 			if cssLineBoxes {
-				fontScale *= HeaderToFontScale(n.Data)
+				fontScale *= scale
+			} else if scaled := scale * float64(fontSize); scaled == math.Trunc(scaled) {
+				fontSize = int(scaled)
 			} else {
-				fontSize = HeaderToFontSize(fontSize, n.Data)
+				fontScale *= scale
 			}
 			fontStyle = d2fonts.FONT_STYLE_SEMIBOLD
 			bold = false
