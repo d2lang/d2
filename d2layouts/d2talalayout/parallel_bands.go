@@ -41,8 +41,11 @@ func bandGrowthEarned(fixed, expanded *layoutgraph.Graph) bool {
 }
 
 func considerParallelBands(ctx context.Context, source *d2graph.Graph, input seedInput, best seedResult) (seedResult, error) {
-	if !hierarchy.HasParallelBands(best.graph) || !supportsRefinementStyles(source) {
+	if !supportsRefinementStyles(source) {
 		return best, nil
+	}
+	if !hierarchy.HasParallelBands(best.graph) {
+		return considerLeafBankPipeline(ctx, source, input, best)
 	}
 	if source.Root.GridRows != nil || source.Root.GridColumns != nil || source.Root.WidthAttr != nil || source.Root.HeightAttr != nil {
 		return best, nil
@@ -109,5 +112,74 @@ func considerParallelBands(ctx context.Context, source *d2graph.Graph, input see
 			best, prior, shared, turns = cand, cur, overlap, bends
 		}
 		return best, nil
+	})
+}
+
+func considerLeafBankPipeline(ctx context.Context, source *d2graph.Graph, input seedInput, best seedResult) (seedResult, error) {
+	if !hierarchy.HasLeafBankPipeline(best.graph) {
+		return best, nil
+	}
+	if source.Root.GridRows != nil || source.Root.GridColumns != nil || source.Root.WidthAttr != nil || source.Root.HeightAttr != nil {
+		return best, nil
+	}
+	for _, n := range source.Objects {
+		if n.Direction.Value != "" || n.GridRows != nil || n.GridColumns != nil || n.NearKey != nil || n.LabelPosition != nil || n.Attributes.LabelPosition != nil {
+			return best, nil
+		}
+	}
+	_, turns := bandConnections(best.graph)
+	if turns == 0 {
+		return best, nil
+	}
+	return refineSeedResult(ctx, best, func() (seedResult, error) {
+		original := best.graph
+		prior, err := quality.Inspect(ctx, original)
+		if err != nil {
+			return best, err
+		}
+		shared, err := routing.UnrelatedSharedPairs(ctx, original)
+		if err != nil {
+			return best, err
+		}
+		trial, err := engine.LeafBankPipelineCandidate(ctx, original)
+		if err != nil || trial == original {
+			return best, err
+		}
+		cur, err := quality.Inspect(ctx, trial)
+		if err != nil {
+			return best, err
+		}
+		if cur.HiddenTerminals > prior.HiddenTerminals ||
+			cur.NodeOverlaps > prior.NodeOverlaps ||
+			cur.TextOcclusions > prior.TextOcclusions ||
+			cur.RouteObstructions > prior.RouteObstructions ||
+			cur.InteriorCrossings > prior.InteriorCrossings ||
+			cur.Crossings > prior.Crossings {
+			return best, nil
+		}
+		overlap, err := routing.UnrelatedSharedPairs(ctx, trial)
+		if err != nil {
+			return best, err
+		}
+		if overlap > shared {
+			return best, nil
+		}
+		cand, err := evaluateSeedResult(ctx, input, trial)
+		if err != nil {
+			return best, err
+		}
+		improvedCross := cur.Crossings < prior.Crossings || cur.InteriorCrossings < prior.InteriorCrossings
+		_, bends := bandConnections(trial)
+		if improvedCross {
+			if cand.score.area > best.score.area*1.15 {
+				return best, nil
+			}
+		} else {
+			if bends >= turns || routing.NestedWireCost(trial) >= routing.NestedWireCost(best.graph) || cand.score.area > best.score.area {
+				return best, nil
+			}
+		}
+		cand.seed = best.seed
+		return cand, nil
 	})
 }
