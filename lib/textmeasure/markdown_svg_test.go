@@ -260,10 +260,7 @@ func TestLayoutMarkdownHeadingListMarkerUsesFirstLineBaseline(t *testing.T) {
 		assert.Equal(t, "Heading item", strings.Join(headingText, " "), markdown)
 		assert.Equal(t, want.markerY, marker.Y, markdown)
 		assert.Equal(t, want.baselineY, headingLines[0].Y, markdown)
-		if i == 5 {
-			require.Len(t, headingLines, 2)
-			assert.Equal(t, 54.0, headingLines[1].Y, markdown)
-		}
+		require.Len(t, headingLines, 1, markdown)
 	}
 
 	ordered, err := textmeasure.LayoutMarkdown("1. # Heading item", ruler, nil, nil, 16)
@@ -1417,6 +1414,35 @@ func TestLayoutMarkdownRealAndHistoricalRegressionCorpus(t *testing.T) {
 				var parsed any
 				require.NoError(t, xml.Unmarshal([]byte(`<svg xmlns="http://www.w3.org/2000/svg">`+fragment+`</svg>`), &parsed))
 			})
+		}
+	}
+}
+
+func TestLayoutMarkdownFractionalHeadingNoWrapClip(t *testing.T) {
+	ruler, err := textmeasure.NewRuler()
+	require.NoError(t, err)
+
+	headings := []string{
+		"# Tweet/user content hydration, visibility filtering",
+		"## Tweet/user content hydration, visibility filtering",
+		"### Tweet/user content hydration, visibility filtering",
+		"##### Tweet/user content hydration, visibility filtering",
+		"###### Tweet/user content hydration, visibility filtering",
+	}
+	for _, baseSize := range []int{15, textmeasure.MarkdownFontSize, 17} {
+		for _, md := range headings {
+			layout, err := textmeasure.LayoutMarkdown(md, ruler, nil, nil, baseSize)
+			require.NoError(t, err)
+			var firstY float64
+			for _, primitive := range layout.Primitives {
+				if primitive.Kind == textmeasure.MarkdownTextPrimitive {
+					if firstY == 0 {
+						firstY = primitive.Y
+					}
+					assert.InDeltaf(t, firstY, primitive.Y, 0.01, "base=%d heading %q wrapped onto multiple lines", baseSize, md)
+				}
+				assert.LessOrEqualf(t, primitive.Y, float64(layout.Height)+0.5, "base=%d heading %q clipped vertically: %+v (height=%d)", baseSize, md, primitive, layout.Height)
+			}
 		}
 	}
 }
