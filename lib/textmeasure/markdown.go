@@ -321,8 +321,9 @@ func (ruler *Ruler) measureNode(depth int, n *html.Node, fontFamily *d2fonts.Fon
 }
 
 // measureCSSNode uses CSS line boxes and fractional heading scales for native
-// SVG painting. measureNode above intentionally retains D2's historical box
-// dimensions, which are part of graph layout compatibility.
+// SVG painting. measureNode above retains D2's historical non-CSS box model
+// for graph layout compatibility while also preserving fractional heading
+// scales so rendered headings do not wrap or clip.
 func (ruler *Ruler) measureCSSNode(depth int, n *html.Node, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fontSize int, fontScale float64, fontStyle d2fonts.FontStyle, bold, italic bool) blockAttrs {
 	return ruler.measureMarkdownNode(depth, n, fontFamily, monoFontFamily, fontSize, fontScale, fontStyle, bold, italic, true)
 }

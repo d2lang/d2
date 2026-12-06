@@ -1419,6 +1419,8 @@ func TestLayoutMarkdownRealAndHistoricalRegressionCorpus(t *testing.T) {
 }
 
 func TestLayoutMarkdownFractionalHeadingNoWrapClip(t *testing.T) {
+	t.Parallel()
+
 	ruler, err := textmeasure.NewRuler()
 	require.NoError(t, err)
 
@@ -1428,22 +1430,45 @@ func TestLayoutMarkdownFractionalHeadingNoWrapClip(t *testing.T) {
 		"### Tweet/user content hydration, visibility filtering",
 		"##### Tweet/user content hydration, visibility filtering",
 		"###### Tweet/user content hydration, visibility filtering",
+		"## Tweet/user **content** *hydration*, visibility filtering",
 	}
 	for _, baseSize := range []int{15, textmeasure.MarkdownFontSize, 17} {
 		for _, md := range headings {
 			layout, err := textmeasure.LayoutMarkdown(md, ruler, nil, nil, baseSize)
 			require.NoError(t, err)
+			require.NotEmpty(t, layout.Primitives, "base=%d heading %q produced no primitives", baseSize, md)
 			var firstY float64
 			for _, primitive := range layout.Primitives {
-				if primitive.Kind == textmeasure.MarkdownTextPrimitive {
+				switch primitive.Kind {
+				case textmeasure.MarkdownTextPrimitive:
 					if firstY == 0 {
 						firstY = primitive.Y
 					}
 					assert.InDeltaf(t, firstY, primitive.Y, 0.01, "base=%d heading %q wrapped onto multiple lines", baseSize, md)
+					assert.LessOrEqualf(t, primitive.Y, float64(layout.Height)+0.5, "base=%d heading %q clipped vertically: %+v (height=%d)", baseSize, md, primitive, layout.Height)
+				case textmeasure.MarkdownRectPrimitive:
+					assert.LessOrEqualf(t, primitive.Y+primitive.Height, float64(layout.Height)+0.5, "base=%d heading %q rect clipped vertically: %+v (height=%d)", baseSize, md, primitive, layout.Height)
 				}
-				assert.LessOrEqualf(t, primitive.Y, float64(layout.Height)+0.5, "base=%d heading %q clipped vertically: %+v (height=%d)", baseSize, md, primitive, layout.Height)
+			}
+			assert.Positive(t, firstY, "base=%d heading %q produced no text primitives", baseSize, md)
+		}
+	}
+
+	// Regression: an earlier fractional h2 wrap must not push a trailing h6
+	// past the measured box height.
+	multi := "## Tweet/user content hydration, visibility filtering\n\n###### Secondary replica staleness budget (p99 < 250ms)"
+	for _, baseSize := range []int{15, textmeasure.MarkdownFontSize} {
+		layout, err := textmeasure.LayoutMarkdown(multi, ruler, nil, nil, baseSize)
+		require.NoError(t, err)
+		require.NotEmpty(t, layout.Primitives)
+		var texts []string
+		for _, primitive := range layout.Primitives {
+			if primitive.Kind == textmeasure.MarkdownTextPrimitive {
+				texts = append(texts, primitive.Text)
+				assert.LessOrEqualf(t, primitive.Y, float64(layout.Height)+0.5, "base=%d trailing heading clipped: %+v (height=%d)", baseSize, primitive, layout.Height)
 			}
 		}
+		assert.Contains(t, strings.Join(texts, " "), "Secondary replica staleness budget")
 	}
 }
 
