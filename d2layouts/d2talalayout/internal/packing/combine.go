@@ -1211,12 +1211,36 @@ func countAncestorOverlaps(nodes []*layoutgraph.Node, ancestorObstacles []geo.Bo
 			if err := guard.Step(); err != nil {
 				return 0, err
 			}
-			if o.TopLeft.X == -layoutgraph.ContainerPadding && o.TopLeft.Y == -layoutgraph.ContainerPadding {
+			if o.TopLeft == nil || o.Width <= 0 || o.Height <= 0 {
 				continue
 			}
 			if node.Box.Overlaps(o) {
 				overlaps++
 			}
+		}
+	}
+	return overlaps, nil
+}
+
+func countBoundsAncestorOverlaps(minX, minY, maxX, maxY float64, ancestorObstacles []geo.Box, guard *limits.WorkGuard) (int, error) {
+	if math.IsInf(minX, 0) || math.IsInf(minY, 0) || math.IsInf(maxX, 0) || math.IsInf(maxY, 0) {
+		return 0, nil
+	}
+	box := geo.Box{
+		TopLeft: geo.NewPoint(minX, minY),
+		Width:   maxX - minX,
+		Height:  maxY - minY,
+	}
+	overlaps := 0
+	for _, o := range ancestorObstacles {
+		if err := guard.Step(); err != nil {
+			return 0, err
+		}
+		if o.TopLeft == nil || o.Width <= 0 || o.Height <= 0 {
+			continue
+		}
+		if box.Overlaps(o) {
+			overlaps++
 		}
 	}
 	return overlaps, nil
@@ -1245,6 +1269,14 @@ func combineObstacleSubgraphs(
 	placedDecos := make([]geo.Box, 0, len(movable))
 	placedCorridors := make([]geo.Box, 0, len(movable))
 	checkFullBounds := !compactCorners
+	checkBoundsObstacles := len(ancestorObstacles) > 0 && frame.container != nil && frame.container.FixedTopLeft != nil
+	if fixedGraph == nil && checkBoundsObstacles {
+		// Ancestor obstacles are projected into the fixed container's local frame
+		// starting at (0, 0). Allowing negative packing coordinates would falsely
+		// dodge obstacles above/left of (0, 0) only for FitToGraph to shift the
+		// combined bounding box back into the obstacle.
+		hasMinOrigin = true
+	}
 	if fixedGraph != nil {
 		var err error
 		fixedTL, fixedBR, err = packBoundingBox(layoutgraph.Nodes(fixedGraph.Nodes), guard)
@@ -1464,6 +1496,21 @@ func combineObstacleSubgraphs(
 				}
 				ancOverlaps += ov
 			}
+			if checkBoundsObstacles {
+				bMinX, bMinY, bMaxX, bMaxY := fixedTL.X, fixedTL.Y, fixedBR.X, fixedBR.Y
+				for i := range movable {
+					bMinX = math.Min(bMinX, bounds[i].fullTL.X+trialOffsets[i].X)
+					bMinY = math.Min(bMinY, bounds[i].fullTL.Y+trialOffsets[i].Y)
+					bMaxX = math.Max(bMaxX, bounds[i].fullBR.X+trialOffsets[i].X)
+					bMaxY = math.Max(bMaxY, bounds[i].fullBR.Y+trialOffsets[i].Y)
+				}
+				bOv, err := countBoundsAncestorOverlaps(bMinX, bMinY, bMaxX, bMaxY, ancestorObstacles, guard)
+				if err != nil {
+					rollbackOffsets(movable, trialOffsets, len(movable))
+					return err
+				}
+				ancOverlaps += bOv
+			}
 			var sc packingScore
 			var scoreErr error
 			if ancOverlaps <= blockAncOverlaps {
@@ -1498,7 +1545,6 @@ func combineObstacleSubgraphs(
 
 	stepOffsets := make([]geo.Point, n)
 	stepPlacedOrder := make([]int, 0, n)
-	stepAncOverlaps := 0
 	stepFailed := false
 
 	// Precompute each movable subgraph's near targets once with WorkGuard so
@@ -1605,7 +1651,7 @@ func combineObstacleSubgraphs(
 		if err != nil {
 			return err
 		}
-		if hasMinOrigin && frame.container != nil {
+		if hasMinOrigin && frame.container != nil && fixedGraph != nil {
 			// Inside a fixed-origin container, allow placing at the container's
 			// local origin (e.g. (0, 0)) and along the top/left edges aligned
 			// with that origin.
@@ -1627,7 +1673,14 @@ func combineObstacleSubgraphs(
 			}
 		}
 		if len(candidates) == 0 {
-			candidates = append(candidates, geo.Point{X: minOriginX, Y: minOriginY})
+			if hasMinOrigin {
+				candidates = append(candidates, geo.Point{
+					X: minOriginX - cornerToFullMinX,
+					Y: minOriginY - cornerToFullMinY,
+				})
+			} else {
+				candidates = append(candidates, geo.Point{X: minOriginX, Y: minOriginY})
+			}
 		}
 		var nearCenter *geo.Point
 		if hasNears && len(combined.Nodes) != 0 {
@@ -1676,6 +1729,11 @@ func combineObstacleSubgraphs(
 			escapeX := math.Ceil(math.Max(minOriginX-cornerToFullMinX, combinedBR.X+maxGapX-cornerToFullMinX))
 			escapeY := math.Ceil(math.Max(minOriginY-cornerToFullMinY, combinedTL.Y-cornerToFullMinY))
 			candidates = append(candidates, geo.Point{X: escapeX, Y: escapeY})
+			if len(ancestorObstacles) > 0 && !math.IsInf(combinedBR.Y, -1) && !math.IsInf(combinedTL.X, 1) {
+				escapeBelowX := math.Ceil(math.Max(minOriginX-cornerToFullMinX, combinedTL.X-cornerToFullMinX))
+				escapeBelowY := math.Ceil(math.Max(minOriginY-cornerToFullMinY, combinedBR.Y+b.gapY-cornerToFullMinY))
+				candidates = append(candidates, geo.Point{X: escapeBelowX, Y: escapeBelowY})
+			}
 		}
 
 		minOverlaps := math.MaxInt
@@ -1721,13 +1779,21 @@ func combineObstacleSubgraphs(
 				node.MoveWithChildren(dx, dy)
 			}
 			ancOverlaps, ancErr := countAncestorOverlaps(g.Nodes, ancestorObstacles, guard)
+			newMinX := math.Min(combinedTL.X, cand.X+cornerToFullMinX)
+			newMinY := math.Min(combinedTL.Y, cand.Y+cornerToFullMinY)
+			newMaxX := math.Max(combinedBR.X, cand.X+cornerToFullMaxX)
+			newMaxY := math.Max(combinedBR.Y, cand.Y+cornerToFullMaxY)
+			if ancErr == nil && checkBoundsObstacles {
+				boundsOverlaps, bErr := countBoundsAncestorOverlaps(newMinX, newMinY, newMaxX, newMaxY, ancestorObstacles, guard)
+				if bErr != nil {
+					ancErr = bErr
+				} else {
+					ancOverlaps += boundsOverlaps
+				}
+			}
 			var sc packingScore
 			var scoreErr error
 			if ancErr == nil && ancOverlaps <= minOverlaps {
-				newMinX := math.Min(combinedTL.X, cand.X+cornerToFullMinX)
-				newMinY := math.Min(combinedTL.Y, cand.Y+cornerToFullMinY)
-				newMaxX := math.Max(combinedBR.X, cand.X+cornerToFullMaxX)
-				newMaxY := math.Max(combinedBR.Y, cand.Y+cornerToFullMaxY)
 				ex, fp := candFrame.scoreDimensions(newMaxX-newMinX, newMaxY-newMinY)
 				sc = packingScore{excessArea: ex, footprint: fp}
 				sc.decorationBodyOverlaps, scoreErr = candFrame.decorations.count(guard)
@@ -1791,9 +1857,6 @@ func combineObstacleSubgraphs(
 		dy := bestCand.Y - cTL.Y
 		stepOffsets[idx] = geo.Point{X: dx, Y: dy}
 		stepPlacedOrder = append(stepPlacedOrder, idx)
-		if found {
-			stepAncOverlaps += minOverlaps
-		}
 		for _, node := range g.Nodes {
 			stepMovedNodes = append(stepMovedNodes, node)
 			stepNodeGraphs = append(stepNodeGraphs, node.Graph)
@@ -1845,16 +1908,29 @@ func combineObstacleSubgraphs(
 	if blockOffsets != nil {
 		allDirectNodes := make(layoutgraph.Nodes, 0, len(fixedGraph.Nodes)+len(movable))
 		allDirectNodes = append(allDirectNodes, fixedGraph.Nodes...)
+		stepFinalAncOverlaps := 0
 		for _, g := range movable {
 			allDirectNodes = append(allDirectNodes, g.Nodes...)
+			ov, err := countAncestorOverlaps(g.Nodes, ancestorObstacles, guard)
+			if err != nil {
+				return err
+			}
+			stepFinalAncOverlaps += ov
+		}
+		if checkBoundsObstacles {
+			bOv, err := countBoundsAncestorOverlaps(combinedTL.X, combinedTL.Y, combinedBR.X, combinedBR.Y, ancestorObstacles, guard)
+			if err != nil {
+				return err
+			}
+			stepFinalAncOverlaps += bOv
 		}
 		stepFinalScore, err := frame.score(allDirectNodes, guard)
 		if err != nil {
 			return err
 		}
 		blockWins := stepFailed ||
-			blockAncOverlaps < stepAncOverlaps ||
-			(blockAncOverlaps == stepAncOverlaps && blockScore.compare(stepFinalScore) < 0)
+			blockAncOverlaps < stepFinalAncOverlaps ||
+			(blockAncOverlaps == stepFinalAncOverlaps && blockScore.compare(stepFinalScore) < 0)
 		if blockWins {
 			// Restore node.Graph pointers BEFORE rolling back MoveWithChildren
 			// so container/descendant lookups walk each subgraph cleanly.

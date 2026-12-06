@@ -44,6 +44,14 @@ func (optim *sizedOptimizer) moveNodeToBestStepped(ctx context.Context, node *la
 		}
 		leastDistance += columnCrossingCost
 		leastDistance -= symmetry * symmetryCost
+		for _, o := range optim.obstacles {
+			if err := guard.Step(); err != nil {
+				return false, err
+			}
+			if o.TopLeft != nil && o.Width > 0 && o.Height > 0 && node.Box.Overlaps(o) {
+				leastDistance += 3 * optim.g.TurnCost()
+			}
+		}
 	}
 	leastDistancePoint := node.TopLeft.Copy()
 	currentNodeX := node.TopLeft.X
@@ -118,10 +126,7 @@ func (optim *sizedOptimizer) moveNodeToBestStepped(ctx context.Context, node *la
 					restoreNodePositions(originalPositions)
 					return false, err
 				}
-				if o.TopLeft.X == -layoutgraph.ContainerPadding && o.TopLeft.Y == -layoutgraph.ContainerPadding {
-					continue
-				}
-				if node.Box.Overlaps(o) {
+				if o.TopLeft != nil && o.Width > 0 && o.Height > 0 && node.Box.Overlaps(o) {
 					edgeLength += 3 * optim.g.TurnCost()
 				}
 			}
