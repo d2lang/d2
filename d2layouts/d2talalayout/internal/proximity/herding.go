@@ -18,6 +18,11 @@ func AssignHerds(ctx context.Context, graph *layoutgraph.Graph, root *layoutgrap
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("AssignHerds: %w", err)
 	}
+	for anc, depth := root, 0; anc != nil && depth < layoutgraph.MaxTopologyDepth; anc, depth = anc.OwningContainer(), depth+1 {
+		if anc.Shape != nil && anc.Shape.AspectRatio1() {
+			return nil
+		}
+	}
 	grouped, cousins, err := GroupSheep(ctx, graph, root, abductions)
 	if err != nil {
 		return err

@@ -206,13 +206,17 @@ func referenceEvaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, opt
 			containerAlignmentPenalty := 0.
 			// If the widths are roughly equal in size, we want alignment on either one of the sides or the center
 			if math.Min(node.Width, adjacentNode.Width) > math.Max(node.Width, adjacentNode.Width)*0.75 {
-				if (node.TopLeft.X != adjacentNode.TopLeft.X) && (node.TopLeft.X+node.Width != adjacentNode.TopLeft.X+adjacentNode.Width) && ((node.TopLeft.X+node.Width)/2 != (adjacentNode.TopLeft.X+adjacentNode.Width)/2) {
+				if geo.PrecisionCompare(node.TopLeft.X, adjacentNode.TopLeft.X, geo.PRECISION) != 0 &&
+					geo.PrecisionCompare(node.TopLeft.X+node.Width, adjacentNode.TopLeft.X+adjacentNode.Width, geo.PRECISION) != 0 &&
+					geo.PrecisionCompare(node.TopLeft.X+node.Width/2, adjacentNode.TopLeft.X+adjacentNode.Width/2, geo.PRECISION) != 0 {
 					containerAlignmentPenalty = node.Graph.TurnCost()
 				}
 			}
 
 			if math.Min(node.Height, adjacentNode.Height) > math.Max(node.Height, adjacentNode.Height)*0.75 {
-				if (node.TopLeft.Y != adjacentNode.TopLeft.Y) && (node.TopLeft.Y+node.Height != adjacentNode.TopLeft.Y+adjacentNode.Height) && ((node.TopLeft.Y+node.Height)/2 != (adjacentNode.TopLeft.Y+adjacentNode.Height)/2) {
+				if geo.PrecisionCompare(node.TopLeft.Y, adjacentNode.TopLeft.Y, geo.PRECISION) != 0 &&
+					geo.PrecisionCompare(node.TopLeft.Y+node.Height, adjacentNode.TopLeft.Y+adjacentNode.Height, geo.PRECISION) != 0 &&
+					geo.PrecisionCompare(node.TopLeft.Y+node.Height/2, adjacentNode.TopLeft.Y+adjacentNode.Height/2, geo.PRECISION) != 0 {
 					containerAlignmentPenalty = node.Graph.TurnCost()
 				}
 			}
