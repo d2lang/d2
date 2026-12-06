@@ -21,7 +21,11 @@ func considerCompactHierarchy(ctx context.Context, input seedInput, incumbent se
 	try := func(incumbent seedResult, compactChannels bool) (seedResult, error) {
 		return refineSeedResult(ctx, incumbent, func() (seedResult, error) {
 			opts := engine.LayoutOptions{Seed: incumbent.seed, CompactHierarchySpacing: true, CompactHierarchyChannels: compactChannels}
-			graph, err := engine.Layout(ctx, input.graph, opts)
+			trialCtx := ctx
+			if len(input.graph.Edges) <= 45 {
+				trialCtx = routing.WithMultiFlavorHierarchy(ctx)
+			}
+			graph, err := engine.Layout(trialCtx, input.graph, opts)
 			if err != nil {
 				return seedResult{}, err
 			}

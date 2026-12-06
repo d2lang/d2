@@ -879,7 +879,7 @@ func TestPackIsolatedDirectedBlocksRespectsLoopsAndOutsideLabels(t *testing.T) {
 		proxy.TopLeft = geo.NewPoint(0, 0)
 		blocks = append(blocks, &compoundBlock{original: orig, proxy: proxy})
 	}
-	packIsolatedDirectedBlocks(blocks, true, 300, 100, 140)
+	packIsolatedDirectedBlocks(blocks, geo.Right, 300, 100, 140)
 	for i, b := range blocks {
 		tl, br := blocksBoundingBoxWithLoops([]*compoundBlock{b})
 		if tl.Y < 140-0.5 {

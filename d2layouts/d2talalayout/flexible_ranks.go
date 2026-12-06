@@ -34,6 +34,24 @@ func considerFlexibleRanks(ctx context.Context, input seedInput, incumbent seedR
 			canReorder = true
 		}
 	}
+	if !canReorder {
+		for _, e := range incumbent.graph.Edges {
+			if e.From == nil || e.To == nil || e.From.Hierarchy == nil || e.From.Hierarchy != e.To.Hierarchy {
+				continue
+			}
+			a, b := e.From.HierarchyLevel(), e.To.HierarchyLevel()
+			if a > b {
+				a, b = b, a
+			}
+			row := ranks[e.From.Hierarchy]
+			for l := a + 1; l < b; l++ {
+				row[l]++
+				if row[l] > 1 && (row[l-1] > 1 || row[l+1] > 1) {
+					canReorder = true
+				}
+			}
+		}
+	}
 	if len(ranks) == 0 {
 		return incumbent, ctx.Err()
 	}
@@ -61,7 +79,23 @@ func considerFlexibleRanks(ctx context.Context, input seedInput, incumbent seedR
 				return best, err
 			}
 			after, err := quality.Inspect(ctx, candidate)
-			if err != nil || after.HiddenTerminals > before.HiddenTerminals || after.NodeOverlaps > before.NodeOverlaps || after.RouteObstructions > before.RouteObstructions ||
+			if err != nil {
+				return best, err
+			}
+			if after.HiddenTerminals > before.HiddenTerminals {
+				if err := refineSelectedRoutes(ctx, candidate); err != nil {
+					return best, err
+				}
+				after, err = quality.Inspect(ctx, candidate)
+				if err != nil {
+					return best, err
+				}
+				backtrack, hasLong, err = rankBacktracking(ctx, candidate)
+				if err != nil || backtrack > beforeBacktrack {
+					return best, err
+				}
+			}
+			if after.HiddenTerminals > before.HiddenTerminals || after.NodeOverlaps > before.NodeOverlaps || after.RouteObstructions > before.RouteObstructions ||
 				after.TextOcclusions > before.TextOcclusions || after.Crossings > before.Crossings || after.InteriorCrossings > before.InteriorCrossings {
 				return best, err
 			}
@@ -94,7 +128,15 @@ func considerFlexibleRanks(ctx context.Context, input seedInput, incumbent seedR
 	}
 	if long {
 		opts.LatestHierarchyRanks = true
-		return try(best, opts)
+		next, err := try(best, opts)
+		if err != nil {
+			return next, err
+		}
+		if next.graph == best.graph && opts.CompactHierarchyChannels {
+			opts.CompactHierarchyChannels = false
+			return try(best, opts)
+		}
+		return next, nil
 	}
 	return best, ctx.Err()
 }

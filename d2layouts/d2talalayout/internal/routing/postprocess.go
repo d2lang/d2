@@ -132,6 +132,24 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 		for _, ns := range rawNodeSegments {
 			lockedSegments = append(lockedSegments, balanceBoundSegment{segment: ns})
 		}
+		for _, n := range g.Nodes {
+			if n == nil || n.TopLeft == nil || !n.HasIconDecoration() || !n.Icon.Position.IsOutside() {
+				continue
+			}
+			size := n.IconSize(n.Icon.Position)
+			tl := n.IconTopLeft(n.Icon.Position, size, size)
+			if isHorizontal {
+				lockedSegments = append(lockedSegments,
+					balanceBoundSegment{segment: geo.NewSegment(geo.NewPoint(tl.X, tl.Y), geo.NewPoint(tl.X, tl.Y+size))},
+					balanceBoundSegment{segment: geo.NewSegment(geo.NewPoint(tl.X+size, tl.Y), geo.NewPoint(tl.X+size, tl.Y+size))},
+				)
+			} else {
+				lockedSegments = append(lockedSegments,
+					balanceBoundSegment{segment: geo.NewSegment(geo.NewPoint(tl.X, tl.Y), geo.NewPoint(tl.X+size, tl.Y))},
+					balanceBoundSegment{segment: geo.NewSegment(geo.NewPoint(tl.X, tl.Y+size), geo.NewPoint(tl.X+size, tl.Y+size))},
+				)
+			}
+		}
 		lockedEdgeSegments := make(map[layoutgraph.EdgeSegment]bool)
 		// When we balance vertical segments horizontally, we get the vertical segments
 		allEdgeSegments, err := edgeSegmentsGuarded(layoutgraph.Edges(regularEdges), !isHorizontal, guard)

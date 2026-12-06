@@ -179,11 +179,22 @@ func PlaceParallelBands(ctx context.Context, g *layoutgraph.Graph, grow bool) (b
 				need := h
 				for _, peer := range neighbors[n] {
 					if t := spans[peer]; max(s.lo, t.lo) < min(s.hi, t.hi) {
-						need = max(need, 2*math.Abs(baseCenter(peer)-center)+layoutgraph.MinArrowheadClearance)
+						peerCenter := baseCenter(peer)
+						outer := 0
+						for _, other := range neighbors[n] {
+							if other == peer || other.Container != peer.Container {
+								continue
+							}
+							oc := baseCenter(other)
+							if (peerCenter < center && oc < peerCenter) || (peerCenter > center && oc > peerCenter) {
+								outer++
+							}
+						}
+						need = max(need, 2*(math.Abs(peerCenter-center)+float64(outer)*layoutgraph.FanCornerInset)+layoutgraph.MinArrowheadClearance)
 					}
 				}
-				// Limit optional growth to one short side, as for a flat hierarchy.
-				full := min(pos[s.hi]-pos[s.lo]-layoutgraph.NodeGap, need, h+min(n.Width, n.Height))
+				// Limit optional growth to one short side (or the minimum face budget on compact pills).
+				full := min(pos[s.hi]-pos[s.lo]-layoutgraph.NodeGap, need, h+max(min(n.Width, n.Height), layoutgraph.MinFaceGrowthBudget))
 				grew = grew || full > h
 				h = full
 			}

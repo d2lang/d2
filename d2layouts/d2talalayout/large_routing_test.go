@@ -114,13 +114,13 @@ func TestCompactCompoundRoutes(t *testing.T) {
 		want map[string]geo.Points
 	}{
 		{"shared-source", map[string]geo.Points{
-			"g2.n0 -> g4.n1": {{X: 184, Y: 701}, {X: 298, Y: 701}, {X: 298, Y: 1200}},
-			"g2.n0 -> g4.n2": {{X: 122, Y: 734}, {X: 122, Y: 1200}},
+			"g2.n0 -> g4.n1": {{X: 170, Y: 624}, {X: 277, Y: 624}, {X: 277, Y: 1090}},
+			"g2.n0 -> g4.n2": {{X: 115, Y: 646}, {X: 115, Y: 1090}},
 		}},
 		{"shared-target", map[string]geo.Points{
-			// Separate this arrowhead from g0.n0’s arrival at x=422 while retaining the two-bend corridor.
-			"g0.n1 -> g1.n2": {{X: 902, Y: 126}, {X: 902, Y: 231}, {X: 454, Y: 231}, {X: 454, Y: 336}},
-			"g0.n0 -> g1.n2": {{X: 705, Y: 93}, {X: 422, Y: 93}, {X: 422, Y: 336}},
+			// Separate this arrowhead from g0.n0's arrival at (189, 336) while retaining a clean corridor.
+			"g0.n1 -> g1.n2": {{X: 612, Y: 82}, {X: 249, Y: 82}, {X: 249, Y: 314}},
+			"g0.n0 -> g1.n2": {{X: 159, Y: 104}, {X: 159, Y: 336}, {X: 189, Y: 336}},
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

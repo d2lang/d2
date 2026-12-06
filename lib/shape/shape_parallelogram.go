@@ -11,8 +11,8 @@ const parallelWedgeWidth = 26.
 
 var parallelogramKind = shapeKind{
 	typ:             PARALLELOGRAM_TYPE,
-	paddingX:        defaultPadding,
-	paddingY:        defaultPadding,
+	paddingX:        22,
+	paddingY:        defaultPaddingY,
 	innerBox:        parallelogramInnerBox,
 	dimensionsToFit: parallelogramDimensionsToFit,
 	path:            parallelogramPath,

@@ -98,40 +98,74 @@ func alignAxes(ctx context.Context, g *layoutgraph.Graph, txn *layoutgraph.Trans
 		}
 		bestEdgeLength += containerAlignment
 		// Try to move e.From
+		var fromConnected, toConnected []*layoutgraph.Node
 		{
 			excluded[len(excluded)-1] = e.To
-			connectedNodes := e.From.ConnectedNodeSet(excluded, g)
-			edgeLength, dx, dy, err := tryMove(ctx, txn, g, e, connectedNodes, edgeAbductions, xDiff, yDiff)
+			fromConnected = e.From.ConnectedNodeSet(excluded, g)
+			edgeLength, dx, dy, err := tryMove(ctx, txn, g, e, fromConnected, edgeAbductions, xDiff, yDiff)
 			if err != nil {
 				return false, err
 			}
 			if geo.PrecisionCompare(edgeLength, bestEdgeLength, geo.PRECISION) < 0 {
 				bestEdgeLength = edgeLength
 				dxBest, dyBest = dx, dy
-				bestNodes = connectedNodes
+				bestNodes = fromConnected
 			} else if e.HasTableColumn() && geo.PrecisionCompare(edgeLength, bestEdgeLength, geo.PRECISION) == 0 {
 				// aligning ports in tables might be a sort of micromovement that doesn't change that much and it results in
 				// the new length being equal to the old one at our precision level, but still, the aligned ports look better
 				bestEdgeLength = edgeLength
 				dxBest, dyBest = dx, dy
-				bestNodes = connectedNodes
+				bestNodes = fromConnected
 			}
 		}
 
 		// Try to move e.To
 		{
 			excluded[len(excluded)-1] = e.From
-			connectedNodes := e.To.ConnectedNodeSet(excluded, g)
-			edgeLength, dx, dy, err := tryMove(ctx, txn, g, e, connectedNodes, edgeAbductions, -xDiff, -yDiff)
+			toConnected = e.To.ConnectedNodeSet(excluded, g)
+			edgeLength, dx, dy, err := tryMove(ctx, txn, g, e, toConnected, edgeAbductions, -xDiff, -yDiff)
 			if err != nil {
 				return false, err
 			}
 			if geo.PrecisionCompare(edgeLength, bestEdgeLength, geo.PRECISION) < 0 {
 				dxBest, dyBest = dx, dy
-				bestNodes = connectedNodes
+				bestNodes = toConnected
 			} else if e.HasTableColumn() && geo.PrecisionCompare(edgeLength, bestEdgeLength, geo.PRECISION) == 0 {
 				dxBest, dyBest = dx, dy
-				bestNodes = connectedNodes
+				bestNodes = toConnected
+			}
+		}
+
+		// When a cross-container facing edge overlaps by less than a straight
+		// routing tunnel's minimum width (40px), placementcost treats it as
+		// cardinal (zero turn cost) even though routing must bend it. If a
+		// cycle pulled extra nodes into ConnectedNodeSet and prevented aligning
+		// the containers, try shifting just the endpoint's enclosing sibling
+		// unit and credit the unmodeled turn savings.
+		if len(bestNodes) == 0 && !e.HasTableColumn() && e.From.Container != e.To.Container && hasUnroutableSliverOverlap(e) {
+			fromAnc, toAnc := siblingAncestors(e.From, e.To)
+			sliverCredit := 2 * g.TurnCost()
+			for _, candidate := range []struct {
+				root      *layoutgraph.Node
+				connected []*layoutgraph.Node
+				dx, dy    float64
+			}{
+				{fromAnc, fromConnected, xDiff, yDiff},
+				{toAnc, toConnected, -xDiff, -yDiff},
+			} {
+				unit := alignableUnit(g, candidate.root)
+				if len(unit) == 0 || len(unit) >= len(candidate.connected) {
+					continue
+				}
+				edgeLength, dx, dy, err := tryMove(ctx, txn, g, e, unit, edgeAbductions, candidate.dx, candidate.dy)
+				if err != nil {
+					return false, err
+				}
+				if geo.PrecisionCompare(edgeLength, bestEdgeLength+sliverCredit, geo.PRECISION) < 0 {
+					bestEdgeLength = edgeLength - sliverCredit
+					dxBest, dyBest = dx, dy
+					bestNodes = unit
+				}
 			}
 		}
 
@@ -261,6 +295,63 @@ func siblingAncestors(a, b *layoutgraph.Node) (*layoutgraph.Node, *layoutgraph.N
 		return nil, nil
 	}
 	return curA, curB
+}
+
+// straightTunnelMinOverlap matches routing's segmentSpacingBuffer (40px).
+const straightTunnelMinOverlap = 2 * layoutgraph.MinArrowheadClearance
+
+// hasUnroutableSliverOverlap reports whether e's endpoints face each other
+// cardinally with non-negative shared span smaller than a straight routing
+// tunnel (so placementcost charges zero turn cost while routing must bend e),
+// even though both endpoints are wide/tall enough to host a straight tunnel
+// once aligned.
+func hasUnroutableSliverOverlap(e *layoutgraph.Edge) bool {
+	if e == nil || e.From == nil || e.To == nil || e.From.TopLeft == nil || e.To.TopLeft == nil {
+		return false
+	}
+	a, b := e.From, e.To
+	if a.IsDescendantOf(b) || b.IsDescendantOf(a) {
+		return false
+	}
+	// Vertically separated: check shared horizontal span.
+	if a.TopLeft.Y+a.Height <= b.TopLeft.Y || b.TopLeft.Y+b.Height <= a.TopLeft.Y {
+		if a.Width < straightTunnelMinOverlap || b.Width < straightTunnelMinOverlap {
+			return false
+		}
+		overlap := math.Min(a.TopLeft.X+a.Width, b.TopLeft.X+b.Width) - math.Max(a.TopLeft.X, b.TopLeft.X)
+		return overlap >= 0 && overlap < straightTunnelMinOverlap
+	}
+	// Horizontally separated: check shared vertical span.
+	if a.TopLeft.X+a.Width <= b.TopLeft.X || b.TopLeft.X+b.Width <= a.TopLeft.X {
+		if a.Height < straightTunnelMinOverlap || b.Height < straightTunnelMinOverlap {
+			return false
+		}
+		overlap := math.Min(a.TopLeft.Y+a.Height, b.TopLeft.Y+b.Height) - math.Max(a.TopLeft.Y, b.TopLeft.Y)
+		return overlap >= 0 && overlap < straightTunnelMinOverlap
+	}
+	return false
+}
+
+func alignableUnit(g *layoutgraph.Graph, root *layoutgraph.Node) []*layoutgraph.Node {
+	if root == nil || root.FixedTopLeft != nil || root.Hierarchy != nil || root.Cluster != nil || root.Sequence != nil {
+		return nil
+	}
+	if _, inTree := g.NodeToTree[root]; inTree {
+		return nil
+	}
+	unit := []*layoutgraph.Node{root}
+	if root.IsContainer() {
+		for _, desc := range g.AllDescendantNodes(root, false) {
+			if desc.FixedTopLeft != nil || desc.Hierarchy != nil || desc.Cluster != nil || desc.Sequence != nil {
+				return nil
+			}
+			if _, inTree := g.NodeToTree[desc]; inTree {
+				return nil
+			}
+			unit = append(unit, desc)
+		}
+	}
+	return unit
 }
 
 func tryMove(ctx context.Context, txn *layoutgraph.Transaction, g *layoutgraph.Graph, e *layoutgraph.Edge, connectedNodes []*layoutgraph.Node, edgeAbductions []*layoutgraph.EdgeAbduction, xDiff, yDiff float64) (bestLen, dx, dy float64, err error) {

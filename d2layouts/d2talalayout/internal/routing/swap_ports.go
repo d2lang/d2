@@ -41,7 +41,9 @@ func swapEdgePortsGuarded(n *layoutgraph.Node, guard *routeWorkGuard) (bool, err
 		if e.IsLoop() || len(e.Points) < 3 || e.HasTableColumn() {
 			continue
 		}
-		if e.HasLargeArrowheadLabel() {
+		if e.HasLargeArrowheadLabel() ||
+			(e.From == n && e.SourceArrowheadLabel != nil) ||
+			(e.To == n && e.TargetArrowheadLabel != nil) {
 			continue
 		}
 		p1, p2, _ := pointsAt(e, n)

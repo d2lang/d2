@@ -9,8 +9,8 @@ import (
 var circleKind = shapeKind{
 	typ:             CIRCLE_TYPE,
 	aspectRatio1:    true,
-	paddingX:        defaultPadding / math.Sqrt2,
-	paddingY:        defaultPadding / math.Sqrt2,
+	paddingX:        20,
+	paddingY:        20,
 	innerBox:        ellipseInnerBox,
 	insidePlacement: circleInsidePlacement,
 	dimensionsToFit: circleDimensionsToFit,

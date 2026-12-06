@@ -12,6 +12,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/shape"
 )
 
 // PlaceNested contracts each child frame to its measured box. Each real
@@ -67,10 +68,40 @@ func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgrap
 			}
 			if parent != nil && (parent.Container != nil || len(g.Containers[nil]) > 1) {
 				if parent.Width > w || parent.Height > h {
-					return false, nil
+					if parent.Container != nil {
+						return false, nil
+					}
+					// Top-level containers may grow into free canvas space when no
+					// sibling top-level node overlaps the centered expansion.
+					newW, newH := max(parent.Width, w), max(parent.Height, h)
+					dx := math.Round((w - newW) / 2)
+					dy := math.Round((h - newH) / 2)
+					expanded := geo.NewBox(
+						geo.NewPoint(parent.TopLeft.X+dx-layoutgraph.NodeGap, parent.TopLeft.Y+dy-layoutgraph.NodeGap),
+						newW+2*layoutgraph.NodeGap,
+						newH+2*layoutgraph.NodeGap,
+					)
+					for _, sib := range g.Containers[nil] {
+						if sib == parent || sib.TopLeft == nil {
+							continue
+						}
+						if expanded.Overlaps(sib.Box) {
+							return false, nil
+						}
+					}
+					parent.TopLeft.X += dx
+					parent.TopLeft.Y += dy
+					for _, desc := range g.AllDescendantNodes(parent, false) {
+						if desc.TopLeft != nil {
+							desc.TopLeft.X += dx
+							desc.TopLeft.Y += dy
+						}
+					}
+					parent.Width, parent.Height = newW, newH
+				} else {
+					// Keep the exterior geometry that the surrounding layout reserved.
+					parent.Width, parent.Height = w, h
 				}
-				// Keep the exterior geometry that the surrounding layout reserved.
-				parent.Width, parent.Height = w, h
 			}
 			changed = true
 			return true, nil
@@ -149,6 +180,42 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 		blocks = append(blocks, block)
 		for _, member := range block.members {
 			owners[member] = block
+		}
+	}
+	// Grow an unconstrained rectangular leaf face just enough to fit distinct
+	// incoming boundary arrowheads when nested channel routing needs them.
+	incoming := make(map[*layoutgraph.Node]int)
+	for _, edge := range g.Edges {
+		a, b := owners[edge.From], owners[edge.To]
+		if a == nil || b == nil || a == b {
+			continue
+		}
+		if _, dst, directed := edge.DirectedEndpoints(); directed && !dst.IsContainer() && dst.Container == parent &&
+			!edge.IsCurve && !edge.IsInvisible && !edge.HasTableColumn() &&
+			edge.Label == nil && edge.SourceArrowheadLabel == nil && edge.TargetArrowheadLabel == nil {
+			incoming[dst]++
+		}
+	}
+	for _, block := range blocks {
+		n := block.original
+		count := incoming[n]
+		if count <= 1 || n.IsContainer() || n.IsInvisible || n.Is3D || n.IsMultiple || n.FixedTopLeft != nil ||
+			n.IsTable() || n.IsClass() || n.IsImage() || n.Shape.AspectRatio1() ||
+			(n.ShapeType() != "" && n.ShapeType() != shape.SQUARE_TYPE && n.ShapeType() != shape.REAL_SQUARE_TYPE) {
+			continue
+		}
+		needed := float64(count) * layoutgraph.FanCornerInset
+		budget := max(min(n.Width, n.Height), layoutgraph.MinFaceGrowthBudget)
+		if dir.IsHorizontal() {
+			if n.DesiredHeight == nil && n.Height < needed && needed <= n.Height+budget {
+				n.Height = needed
+				block.proxy.Height = needed
+			}
+		} else {
+			if n.DesiredWidth == nil && n.Width < needed && needed <= n.Width+budget {
+				n.Width = needed
+				block.proxy.Width = needed
+			}
 		}
 	}
 	var boundary []compoundInterface
@@ -370,7 +437,7 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, proxy *layou
 		if !dir.IsHorizontal() && leavesUnder(placed) {
 			w = 0
 		}
-		packIsolatedDirectedBlocks(loose, dir.IsHorizontal(), w, br.Y-tl.Y, offset)
+		packIsolatedDirectedBlocks(loose, dir, w, br.Y-tl.Y, offset)
 	}
 	return nil
 }

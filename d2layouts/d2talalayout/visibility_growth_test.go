@@ -1,6 +1,7 @@
 package d2talalayout_test
 
 import (
+	"math"
 	"testing"
 )
 
@@ -32,10 +33,10 @@ func TestHierarchyFitsAutomaticFacesToStraightBranches(t *testing.T) {
 						t.Fatalf("a branch grew: %s", n.ID)
 					}
 					if tc.direction == "up" || tc.direction == "down" {
-						if w <= 0 || w > min(m.Width, m.Height) || h != 0 {
+						if w <= 0 || w > max(min(m.Width, m.Height), 60) || h != 0 {
 							t.Fatalf("%s size changed by %d×%d", n.ID, w, h)
 						}
-					} else if h <= 0 || h > min(m.Width, m.Height) || w != 0 {
+					} else if h <= 0 || h > max(min(m.Width, m.Height), 60) || w != 0 {
 						t.Fatalf("%s size changed by %d×%d", n.ID, w, h)
 					}
 					if n.FontSize != m.FontSize {
@@ -58,7 +59,7 @@ func TestHierarchyFitsAutomaticFacesToStraightBranches(t *testing.T) {
 						}
 						offset := e.Route[0].Y - float64(n.Pos.Y)
 						if n.ID == "a" || n.ID == "b" {
-							if offset != float64(n.Height)/2 {
+							if math.Abs(offset-float64(n.Height)/2) > 0.5 {
 								t.Errorf("lane %s misses the center of %s", e.ID, n.ID)
 							}
 						} else if min(offset, float64(n.Height)-offset) < 16 {

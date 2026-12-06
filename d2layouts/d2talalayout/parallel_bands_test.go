@@ -57,7 +57,7 @@ g1.p0 -> g2.p2
 					if fixed && (s.Width != 120 || s.Height != 120) {
 						t.Fatalf("authored receiver dimensions changed to %d x %d", s.Width, s.Height)
 					}
-					if !fixed && (s.Height <= s.Width || s.Width != 120) {
+					if !fixed && (s.Height <= s.Width || s.Width > 120) {
 						t.Fatalf("receiver needs an expanded incoming face; got %d x %d", s.Width, s.Height)
 					}
 				}

@@ -25,6 +25,7 @@ type OVG struct {
 	HorizontalEdges        map[float64][]*OVGEdge
 	Ports                  map[*layoutgraph.Node][]*OVGNode
 	Centers                map[*layoutgraph.Node]*OVGNode
+	directedUniformFaces   map[*layoutgraph.Node]portDirectionSet
 
 	fixedOverlapsMu    sync.Mutex
 	fixedOverlapsCache []fixedOverlapsCacheEntry
@@ -934,6 +935,32 @@ func (ovg *OVG) addCornerNodes(g *layoutgraph.Graph, tl, br *geo.Point, guard *o
 	return guard.check()
 }
 
+func (ovg *OVG) entryOnDirectedUniformFace(entry *TunnelEntry) bool {
+	if entry == nil || entry.Node == nil || entry.OVGNode == nil || entry.OVGNode.Point == nil {
+		return false
+	}
+	faces := ovg.directedUniformFaces[entry.Node]
+	if faces == 0 {
+		return false
+	}
+	n := entry.Node
+	pt := entry.OVGNode.Point
+	const eps = 0.5
+	if faces.has(geo.Top) && math.Abs(pt.Y-n.TopLeft.Y) <= eps {
+		return true
+	}
+	if faces.has(geo.Bottom) && math.Abs(pt.Y-(n.TopLeft.Y+n.Height)) <= eps {
+		return true
+	}
+	if faces.has(geo.Left) && math.Abs(pt.X-n.TopLeft.X) <= eps {
+		return true
+	}
+	if faces.has(geo.Right) && math.Abs(pt.X-(n.TopLeft.X+n.Width)) <= eps {
+		return true
+	}
+	return false
+}
+
 func (ovg *OVG) addTunnels(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 	if err := guard.check(); err != nil {
 		return err
@@ -946,8 +973,14 @@ func (ovg *OVG) addTunnels(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 		if err := guard.step(); err != nil {
 			return err
 		}
+		// Never inject stray tunnel endpoints onto a directed uniform multi-port
+		// face whose ports are evenly spaced and reserved monotonically.
+		if ovg.entryOnDirectedUniformFace(tunnel.EntryA) || ovg.entryOnDirectedUniformFace(tunnel.EntryB) {
+			continue
+		}
 		involvesDiamond := isDiamondNode(tunnel.EntryA.Node) || isDiamondNode(tunnel.EntryB.Node)
-		if involvesDiamond {
+		preserveExistingPort := involvesDiamond || guard.directedFacePorts
+		if preserveExistingPort {
 			_, aExists := ovg.OccupiedPoints[*tunnel.EntryA.OVGNode.Point]
 			_, bExists := ovg.OccupiedPoints[*tunnel.EntryB.OVGNode.Point]
 			if aExists && bExists {
@@ -972,10 +1005,10 @@ func (ovg *OVG) addTunnels(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 				}
 				entry.OVGNode = canonical
 			}
-			if !involvesDiamond || canonical == candidate {
+			if !preserveExistingPort || canonical == candidate {
 				entry.OVGNode.IsTunnel = true
 			}
-			if !involvesDiamond || !slices.Contains(ovg.Ports[entry.Node], entry.OVGNode) {
+			if !preserveExistingPort || !slices.Contains(ovg.Ports[entry.Node], entry.OVGNode) {
 				ovg.Ports[entry.Node] = append(ovg.Ports[entry.Node], entry.OVGNode)
 			}
 		}

@@ -228,6 +228,38 @@ func declaresDirection(g *layoutgraph.Graph) bool {
 	return false
 }
 
+// prefersNestedDirection reports whether a nested-hierarchy lookahead candidate
+// honors a declared direction strictly better than the incumbent without
+// sacrificing a clean drawing: it must keep the canvas smaller, add no defects,
+// and stay within a half-point of the incumbent's penalty (never trading a
+// zero-penalty drawing for extra bends).
+func prefersNestedDirection(ctx context.Context, incumbent, candidate seedResult) (bool, error) {
+	if !declaresDirection(candidate.graph) {
+		return false, nil
+	}
+	if incumbent.score.penalty == 0 || candidate.score.penalty > incumbent.score.penalty+1.0 || candidate.score.area >= incumbent.score.area {
+		return false, nil
+	}
+	from, _ := nestedForwardEdges(incumbent.graph)
+	to, _ := nestedForwardEdges(candidate.graph)
+	if to <= from {
+		return false, nil
+	}
+	before, err := quality.Inspect(ctx, incumbent.graph)
+	if err != nil {
+		return false, err
+	}
+	after, err := quality.Inspect(ctx, candidate.graph)
+	if err != nil {
+		return false, err
+	}
+	return after.HiddenTerminals <= before.HiddenTerminals &&
+		after.NodeOverlaps <= before.NodeOverlaps &&
+		after.RouteObstructions <= before.RouteObstructions &&
+		after.TextOcclusions <= before.TextOcclusions &&
+		after.Crossings <= before.Crossings, nil
+}
+
 // A cross-frame arrow follows the direction in its lowest enclosing scope,
 // inheriting the direction of the nearest ancestor with an explicit setting.
 func nestedForwardEdges(g *layoutgraph.Graph) (forward, separated int) {

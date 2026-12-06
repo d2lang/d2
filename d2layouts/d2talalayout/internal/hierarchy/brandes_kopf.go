@@ -739,6 +739,45 @@ func medianNeighborsContext(
 		return neighbors, nil
 	}
 
+	if n.isDummy {
+		// Mirror the real-over-dummy preference below: a dummy node must not
+		// steal a real neighbor in the opposite sweep when that neighbor feeds
+		// a single-entry diamond vertex on this level.
+		delta := 1
+		if vertical == geo.Bottom {
+			delta = -1
+		}
+		filtered := neighbors[:0]
+		for _, nb := range neighbors {
+			if !nb.isDummy {
+				stolen := false
+				if delta == 1 {
+					for peer := range nb.belows {
+						if peer.level == n.level && isDiamondPlacementNode(peer) && countRealLevelNeighbors(peer, -1) == 1 {
+							stolen = true
+							break
+						}
+					}
+				} else {
+					for peer := range nb.aboves {
+						if peer.level == n.level && isDiamondPlacementNode(peer) && countRealLevelNeighbors(peer, 1) == 1 {
+							stolen = true
+							break
+						}
+					}
+				}
+				if stolen {
+					continue
+				}
+			}
+			filtered = append(filtered, nb)
+		}
+		neighbors = filtered
+		if len(neighbors) == 0 {
+			return nil, nil
+		}
+	}
+
 	if !n.isDummy {
 		// Prevent shorter side branches of an asymmetric decision diamond from
 		// stealing the diamond's alignment slot away from the main spine.

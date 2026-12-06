@@ -10,8 +10,8 @@ var realSquareKind = shapeKind{
 	typ:             REAL_SQUARE_TYPE,
 	aspectRatio1:    true,
 	rectangular:     true,
-	paddingX:        defaultPadding,
-	paddingY:        defaultPadding,
+	paddingX:        24,
+	paddingY:        24,
 	dimensionsToFit: realSquareDimensionsToFit,
 }
 
