@@ -264,4 +264,22 @@ three: {
 			}
 		}
 	})
+
+	t.Run("aspect_ratio_1_container_preserves_square_dimensions", func(t *testing.T) {
+		source := `
+box: {
+  shape: square
+  direction: down
+  a -> b: first long edge label
+  a -> b: second long edge label
+  a -> b: third long edge label
+  a -> b: fourth long edge label
+}
+`
+		d := compileRoutingDiagram(t, testLogCtx(t), source, 1, nil)
+		box := shapeMap(d)["box"]
+		if box.Width != box.Height {
+			t.Fatalf("square container distorted by parallel lane refit: %dx%d", box.Width, box.Height)
+		}
+	})
 }

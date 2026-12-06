@@ -502,16 +502,25 @@ func structuralTrialImproves(ctx context.Context, incumbent, candidate seedResul
 	}
 	before, err := quality.Inspect(ctx, incumbent.graph)
 	if err != nil {
-		if ctx.Err() != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return false, ctxErr
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return false, err
 		}
-		return true, nil
+		return false, nil
 	}
 	after, err := quality.Inspect(ctx, candidate.graph)
 	if err != nil {
-		if ctx.Err() != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return false, ctxErr
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return false, err
 		}
+		return false, nil
+	}
+	if !isFiniteResultNumber(candidate.score.area) {
 		return false, nil
 	}
 	if after.HiddenTerminals > before.HiddenTerminals ||
@@ -522,7 +531,8 @@ func structuralTrialImproves(ctx context.Context, incumbent, candidate seedResul
 	}
 	beforeHard := before.HiddenTerminals + before.NodeOverlaps + before.RouteObstructions + before.TextOcclusions
 	afterHard := after.HiddenTerminals + after.NodeOverlaps + after.RouteObstructions + after.TextOcclusions
-	if afterHard >= beforeHard && incumbent.score.area > 0 && candidate.score.area > incumbent.score.area*structuralTrialMaxAreaRatio {
+	if afterHard >= beforeHard && isFiniteResultNumber(incumbent.score.area) && incumbent.score.area > 0 &&
+		candidate.score.area > incumbent.score.area*structuralTrialMaxAreaRatio {
 		return false, nil
 	}
 	return true, nil

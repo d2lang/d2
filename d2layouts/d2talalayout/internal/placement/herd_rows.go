@@ -194,9 +194,13 @@ func (optim *sizedOptimizer) fenceRowOf(node *layoutgraph.Node, guard *limits.Op
 	herd := node.HerdAssignment
 	cell := optim.cellSize
 	if herd == nil || node.TopLeft == nil || node.FixedTopLeft != nil ||
-		(node.Container != nil && node.Container.Shape.AspectRatio1()) ||
 		node.Width > 100*cell || node.Height > 100*cell || fenceGap(node) < cell {
 		return fenceRow{}, nil
+	}
+	for anc, depth := node.Container, 0; anc != nil && depth < layoutgraph.MaxTopologyDepth; anc, depth = anc.Container, depth+1 {
+		if anc.Shape.AspectRatio1() {
+			return fenceRow{}, nil
+		}
 	}
 	if _, inTree := optim.g.NodeToTree[node]; inTree {
 		return fenceRow{}, nil

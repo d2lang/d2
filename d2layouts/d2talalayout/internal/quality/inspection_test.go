@@ -150,4 +150,59 @@ func TestInspectCountsNonRectangularShapeInnerBoxOcclusions(t *testing.T) {
 	if mMiss.TextOcclusions != 0 {
 		t.Fatalf("label in empty diamond corner outside GetInnerBox falsely incremented TextOcclusions: %+v", mMiss)
 	}
+
+	// 3. Child label inside a non-rectangular container's inner box must not
+	// false-positive against its own enclosing ancestor.
+	gNested := layoutgraph.NewGraph()
+	cloud := gNested.AddNode(layoutgraph.NewNode(20, 300, 300))
+	cloud.TopLeft = geo.NewPoint(0, 0)
+	cloud.SetShape(shape.CIRCLE_TYPE)
+	cloud.SetContainer(true)
+	cloud.Label = &layoutgraph.Label{Text: "Cluster", Position: label.InsideTopCenter, Width: 50, Height: 16}
+	child := layoutgraph.NewNode(21, 80, 40)
+	child.TopLeft = geo.NewPoint(110, 130)
+	child.Label = &layoutgraph.Label{Text: "Node", Position: label.InsideMiddleCenter, Width: 40, Height: 16}
+	gNested.AddNewNodeToContainer(cloud, child)
+	mNested, err := Inspect(t.Context(), gNested)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mNested.TextOcclusions != 0 {
+		t.Fatalf("child label inside circle container falsely incremented TextOcclusions: %+v", mNested)
+	}
+
+	// 4. InspectLoopClearance increments LoopConflicts when a loop label hits a
+	// non-rectangular shape's GetInnerBox, but keeps LoopConflicts == 0 (while
+	// still recording the bounding-box veto pair) when only an empty corner is touched.
+	gLoopHit := layoutgraph.NewGraph()
+	loopCyl := gLoopHit.AddNode(layoutgraph.NewNode(30, 140, 140))
+	loopCyl.TopLeft = geo.NewPoint(160, 0)
+	loopCyl.SetShape(shape.CYLINDER_TYPE)
+	leHit := gLoopHit.Connect(loopCyl, loopCyl)
+	leHit.Points = []*geo.Point{geo.NewPoint(160, 90), geo.NewPoint(130, 90), geo.NewPoint(160, 90)}
+	leHit.Label = &layoutgraph.Label{Text: "retry", Position: label.UnlockedMiddle, Width: 100, Height: 20}
+	leHit.LabelPercentage = 0.5
+	issuesHit, err := InspectLoopClearance(t.Context(), gLoopHit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issuesHit.LoopConflicts == 0 {
+		t.Fatalf("expected InspectLoopClearance to count LoopConflicts for cylinder GetInnerBox hit, got %+v", issuesHit)
+	}
+
+	gLoopMiss := layoutgraph.NewGraph()
+	loopDia := gLoopMiss.AddNode(layoutgraph.NewNode(31, 160, 160))
+	loopDia.TopLeft = geo.NewPoint(100, 0)
+	loopDia.SetShape(shape.DIAMOND_TYPE)
+	leMiss := gLoopMiss.Connect(loopDia, loopDia)
+	leMiss.Points = []*geo.Point{geo.NewPoint(100, 9), geo.NewPoint(124, 9), geo.NewPoint(100, 9)}
+	leMiss.Label = &layoutgraph.Label{Text: "ok", Position: label.UnlockedMiddle, Width: 20, Height: 14}
+	leMiss.LabelPercentage = 0.5
+	issuesMiss, err := InspectLoopClearance(t.Context(), gLoopMiss)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issuesMiss.LoopConflicts != 0 {
+		t.Fatalf("expected LoopConflicts == 0 for empty diamond corner overlap, got %+v", issuesMiss)
+	}
 }

@@ -343,11 +343,23 @@ func bundleHorizontalObstacles(g *layoutgraph.Graph, b parallelVerticalBundle) (
 	bandTop := b.yTopMax - 8
 	bandBot := b.yBotMin + 8
 
+	var topAnc *layoutgraph.Node
+	for anc := b.upper.Container; anc != nil; anc = anc.Container {
+		if !isAncestorOf(anc, b.lower) {
+			break
+		}
+		topAnc = anc
+	}
+	canWidenTop := isSelfContainedTopContainer(g, topAnc)
+
 	for _, n := range g.Nodes {
 		if n == nil || n.IsInvisible || n.TopLeft == nil || n == b.upper || n == b.lower {
 			continue
 		}
 		if isAncestorOf(n, b.upper) && isAncestorOf(n, b.lower) {
+			continue
+		}
+		if canWidenTop && n != topAnc && !isAncestorOf(topAnc, n) {
 			continue
 		}
 		if n.TopLeft.Y+n.Height <= bandTop || n.TopLeft.Y >= bandBot {
@@ -361,6 +373,9 @@ func bundleHorizontalObstacles(g *layoutgraph.Graph, b parallelVerticalBundle) (
 	}
 	for _, e := range g.Edges {
 		if e == nil || inBundle[e] || e.IsInvisible || len(e.Points) < 2 {
+			continue
+		}
+		if canWidenTop && (e.From == nil || (e.From != topAnc && !isAncestorOf(topAnc, e.From))) {
 			continue
 		}
 		for i := 1; i < len(e.Points); i++ {
@@ -379,16 +394,25 @@ func bundleHorizontalObstacles(g *layoutgraph.Graph, b parallelVerticalBundle) (
 	}
 	// If inside an enclosing container, also respect siblings outside the container
 	// unless the top-level enclosing container is self-contained and can widen by
-	// shifting disconnected exterior siblings cleanly rightward.
+	// shifting disconnected exterior siblings cleanly rightward. AspectRatio1
+	// containers cannot be widened horizontally without distorting their shape.
 	for anc := b.upper.Container; anc != nil; anc = anc.Container {
 		if !isAncestorOf(anc, b.lower) {
 			break
 		}
-		if isSelfContainedTopContainer(g, anc) {
+		if anc.Shape.AspectRatio1() && anc.TopLeft != nil {
+			limitLo = max(limitLo, anc.TopLeft.X+24)
+			limitHi = min(limitHi, anc.TopLeft.X+anc.Width-24)
+			continue
+		}
+		if canWidenTop && anc == topAnc {
 			continue
 		}
 		for _, n := range g.Nodes {
 			if n == nil || n.IsInvisible || n.TopLeft == nil || n == anc || isAncestorOf(anc, n) || isAncestorOf(n, anc) {
+				continue
+			}
+			if canWidenTop && n != topAnc && !isAncestorOf(topAnc, n) {
 				continue
 			}
 			if n.TopLeft.Y+n.Height <= anc.TopLeft.Y-8 || n.TopLeft.Y >= anc.TopLeft.Y+anc.Height+8 {
@@ -845,6 +869,9 @@ func canExpandVerticalGap(g *layoutgraph.Graph, b parallelVerticalBundle, deltaY
 			continue
 		}
 		if isAncestorOf(n, b.upper) && isAncestorOf(n, b.lower) {
+			if n.Shape.AspectRatio1() {
+				return false
+			}
 			continue
 		}
 		// Reject if any non-ancestor node straddles the cut line vertically.
@@ -897,14 +924,14 @@ func isSelfContainedTopContainer(g *layoutgraph.Graph, anc *layoutgraph.Node) bo
 	if anc == nil || anc.Container != nil || anc.TopLeft == nil || anc.Shape.AspectRatio1() || hasFixedTopLeftNode(g) {
 		return false
 	}
-	inAnc := func(n *layoutgraph.Node) bool {
-		return n == anc || isAncestorOf(anc, n)
-	}
 	for _, e := range g.Edges {
 		if e == nil || e.From == nil || e.To == nil {
 			continue
 		}
-		if inAnc(e.From) != inAnc(e.To) {
+		if e.From == anc || e.To == anc {
+			return false
+		}
+		if isAncestorOf(anc, e.From) != isAncestorOf(anc, e.To) {
 			return false
 		}
 	}
@@ -917,25 +944,53 @@ func refitEnclosingContainersHorizontally(g *layoutgraph.Graph, upper, lower *la
 		if !isAncestorOf(anc, lower) || anc.TopLeft == nil {
 			break
 		}
+		if anc.Shape.AspectRatio1() {
+			minX = min(minX, anc.TopLeft.X)
+			maxX = max(maxX, anc.TopLeft.X+anc.Width)
+			continue
+		}
 		origLeft := anc.TopLeft.X
 		origRight := anc.TopLeft.X + anc.Width
 		wantLeft := min(origLeft, math.Floor(minX-pad))
 		wantRight := max(origRight, math.Ceil(maxX+pad))
 		if isSelfContainedTopContainer(g, anc) && (wantLeft < origLeft || wantRight > origRight) {
-			// If widening leftward would encroach on a sibling to the left,
-			// shift anc's interior rightward so anc stays clear of left siblings
+			// If widening leftward would encroach on a sibling or wire to the left,
+			// shift anc's interior rightward so anc stays clear of left obstacles
 			// and only expands rightward.
 			if wantLeft < origLeft {
 				minAllowedLeft := math.Inf(-1)
+				yLo, yHi := anc.TopLeft.Y-8, anc.TopLeft.Y+anc.Height+8
+				considerLeft := func(y0, x1, y1 float64) {
+					if y1 <= yLo || y0 >= yHi {
+						return
+					}
+					if x1 <= origLeft+1 {
+						minAllowedLeft = max(minAllowedLeft, x1+float64(layoutgraph.NodeGap))
+					}
+				}
 				for _, n := range g.Nodes {
 					if n == nil || n.IsInvisible || n.TopLeft == nil || n == anc || isAncestorOf(anc, n) {
 						continue
 					}
-					if n.TopLeft.Y+n.Height <= anc.TopLeft.Y-8 || n.TopLeft.Y >= anc.TopLeft.Y+anc.Height+8 {
+					considerLeft(n.TopLeft.Y, n.TopLeft.X+n.Width, n.TopLeft.Y+n.Height)
+					if n.Label != nil && n.Label.Position != label.Unset && n.Label.Width > 0 && n.Label.Height > 0 {
+						if tl := n.LabelTopLeft(n.Label.Position, n.Label.Width, n.Label.Height); tl != nil {
+							considerLeft(tl.Y, tl.X+n.Label.Width, tl.Y+n.Label.Height)
+						}
+					}
+				}
+				for _, e := range g.Edges {
+					if e == nil || e.IsInvisible || e.From == nil || e.From == anc || isAncestorOf(anc, e.From) {
 						continue
 					}
-					if n.TopLeft.X+n.Width <= origLeft+1 {
-						minAllowedLeft = max(minAllowedLeft, n.TopLeft.X+n.Width+float64(layoutgraph.NodeGap))
+					for i := 1; i < len(e.Points); i++ {
+						p0, p1 := e.Points[i-1], e.Points[i]
+						if p0 != nil && p1 != nil {
+							considerLeft(min(p0.Y, p1.Y), max(p0.X, p1.X), max(p0.Y, p1.Y))
+						}
+					}
+					if box, ok := edgePaintedLabelBox(e); ok {
+						considerLeft(box.TopLeft.Y, box.TopLeft.X+box.Width, box.TopLeft.Y+box.Height)
 					}
 				}
 				if wantLeft < minAllowedLeft {
@@ -1030,12 +1085,21 @@ func pushExteriorSiblingsRight(g *layoutgraph.Graph, widenedAnc *layoutgraph.Nod
 	}
 
 	type compBox struct {
-		nodes              []*layoutgraph.Node
-		edges              []*layoutgraph.Edge
-		minX, minY         float64
-		maxX, maxY         float64
-		origMinX, origMaxX float64
-		isWidened          bool
+		nodes      []*layoutgraph.Node
+		edges      []*layoutgraph.Edge
+		boxes      [][4]float64
+		minX, minY float64
+		maxX, maxY float64
+		dx         float64
+		isWidened  bool
+		pushed     bool
+	}
+	addRect := func(cb *compBox, x0, y0, x1, y1 float64) {
+		cb.boxes = append(cb.boxes, [4]float64{x0, y0, x1, y1})
+		cb.minX = min(cb.minX, x0)
+		cb.minY = min(cb.minY, y0)
+		cb.maxX = max(cb.maxX, x1)
+		cb.maxY = max(cb.maxY, y1)
 	}
 	compMap := make(map[int]*compBox)
 	var comps []*compBox
@@ -1051,6 +1115,7 @@ func pushExteriorSiblingsRight(g *layoutgraph.Graph, widenedAnc *layoutgraph.Nod
 				minX: math.Inf(1), minY: math.Inf(1),
 				maxX: math.Inf(-1), maxY: math.Inf(-1),
 				isWidened: cid == widenedCompID,
+				pushed:    cid == widenedCompID,
 			}
 			compMap[cid] = cb
 			comps = append(comps, cb)
@@ -1067,10 +1132,12 @@ func pushExteriorSiblingsRight(g *layoutgraph.Graph, widenedAnc *layoutgraph.Nod
 		cb := compMap[find(ri)]
 		cb.nodes = append(cb.nodes, n)
 		if !n.IsInvisible {
-			cb.minX = min(cb.minX, n.TopLeft.X)
-			cb.minY = min(cb.minY, n.TopLeft.Y)
-			cb.maxX = max(cb.maxX, n.TopLeft.X+n.Width)
-			cb.maxY = max(cb.maxY, n.TopLeft.Y+n.Height)
+			addRect(cb, n.TopLeft.X, n.TopLeft.Y, n.TopLeft.X+n.Width, n.TopLeft.Y+n.Height)
+			if n.Label != nil && n.Label.Position != label.Unset && n.Label.Width > 0 && n.Label.Height > 0 {
+				if tl := n.LabelTopLeft(n.Label.Position, n.Label.Width, n.Label.Height); tl != nil {
+					addRect(cb, tl.X, tl.Y, tl.X+n.Label.Width, tl.Y+n.Label.Height)
+				}
+			}
 		}
 	}
 	for _, e := range g.Edges {
@@ -1084,21 +1151,15 @@ func pushExteriorSiblingsRight(g *layoutgraph.Graph, widenedAnc *layoutgraph.Nod
 		cb := compMap[find(ri)]
 		cb.edges = append(cb.edges, e)
 		if !e.IsInvisible {
-			for _, pt := range e.Points {
-				if pt != nil {
-					cb.minX = min(cb.minX, pt.X)
-					cb.minY = min(cb.minY, pt.Y)
-					cb.maxX = max(cb.maxX, pt.X)
-					cb.maxY = max(cb.maxY, pt.Y)
+			for i := 1; i < len(e.Points); i++ {
+				p0, p1 := e.Points[i-1], e.Points[i]
+				if p0 != nil && p1 != nil {
+					addRect(cb, min(p0.X, p1.X), min(p0.Y, p1.Y), max(p0.X, p1.X), max(p0.Y, p1.Y))
 				}
 			}
-		}
-	}
-	for _, cb := range comps {
-		cb.origMinX = cb.minX
-		cb.origMaxX = cb.maxX
-		if cb.isWidened {
-			cb.origMaxX = origAncRight
+			if box, ok := edgePaintedLabelBox(e); ok {
+				addRect(cb, box.TopLeft.X, box.TopLeft.Y, box.TopLeft.X+box.Width, box.TopLeft.Y+box.Height)
+			}
 		}
 	}
 
@@ -1106,33 +1167,53 @@ func pushExteriorSiblingsRight(g *layoutgraph.Graph, widenedAnc *layoutgraph.Nod
 	for range len(comps) {
 		movedAny := false
 		for _, a := range comps {
-			if math.IsInf(a.minX, 1) {
+			if !a.pushed || math.IsInf(a.minX, 1) {
 				continue
 			}
 			for _, b := range comps {
 				if a == b || b.isWidened || math.IsInf(b.minX, 1) {
 					continue
 				}
-				if b.origMinX < a.origMaxX-1 {
+				if b.maxY <= a.minY-8 || b.minY >= a.maxY+8 || b.minX >= a.maxX+gap {
 					continue
 				}
-				if b.maxY <= a.minY-8 || b.minY >= a.maxY+8 {
-					continue
+				needDx := 0.0
+				for _, ra := range a.boxes {
+					origRightA := ra[2] - a.dx
+					if a.isWidened {
+						origRightA = origAncRight
+					}
+					for _, rb := range b.boxes {
+						if rb[3] <= ra[1]-8 || rb[1] >= ra[3]+8 {
+							continue
+						}
+						if rb[0]-b.dx < origRightA-1 {
+							continue
+						}
+						if rb[0] < ra[2]+gap {
+							needDx = max(needDx, math.Ceil(ra[2]+gap-rb[0]))
+						}
+					}
 				}
-				if b.minX < a.maxX+gap {
-					dx := math.Ceil(a.maxX + gap - b.minX)
+				if needDx > 0 {
 					for _, n := range b.nodes {
-						n.TopLeft.X += dx
+						n.TopLeft.X += needDx
 					}
 					for _, e := range b.edges {
 						for _, pt := range e.Points {
 							if pt != nil {
-								pt.X += dx
+								pt.X += needDx
 							}
 						}
 					}
-					b.minX += dx
-					b.maxX += dx
+					for i := range b.boxes {
+						b.boxes[i][0] += needDx
+						b.boxes[i][2] += needDx
+					}
+					b.minX += needDx
+					b.maxX += needDx
+					b.dx += needDx
+					b.pushed = true
 					movedAny = true
 				}
 			}

@@ -683,7 +683,7 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 					if isHorizontal {
 						perpGap = perpY
 					}
-					if perpGap < float64(layoutgraph.ConnectedNodeGap) {
+					if perpGap > 0 && perpGap < float64(layoutgraph.ConnectedNodeGap) {
 						break
 					}
 				}
