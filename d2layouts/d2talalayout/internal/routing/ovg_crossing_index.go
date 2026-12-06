@@ -26,39 +26,79 @@ type gridLines []gridLine
 
 type ovgCrossingIndex struct {
 	horizontal, vertical gridLines
-	// The crossed grid edges: by position in edges (the OVG's Edges when the
-	// index was made) for edges at that position, else in crossedOther.
-	edges        []*OVGEdge
-	crossedSlots []bool
-	crossedOther map[*OVGEdge]struct{}
+	// Crossing counts per grid edge: by position in edges (the OVG's Edges when
+	// the index was made) for edges at that position, else in crossedOther.
+	// routeGen / markedGen deduplicate multiple segments of the same routed wire
+	// touching the same grid edge (e.g., two colinear OVG steps meeting at a
+	// vertex that splits one wire across an unsplit perpendicular grid edge).
+	edges          []*OVGEdge
+	crossedSlots   []uint16
+	crossedOther   map[*OVGEdge]uint16
+	routeGen       uint32
+	markedSlotsGen []uint32
+	markedOtherGen map[*OVGEdge]uint32
 }
 
 func newCrossingIndexState(ovg *OVG, horizontal, vertical gridLines) *ovgCrossingIndex {
 	return &ovgCrossingIndex{
-		horizontal:   horizontal,
-		vertical:     vertical,
-		edges:        ovg.Edges,
-		crossedSlots: make([]bool, len(ovg.Edges)),
+		horizontal:     horizontal,
+		vertical:       vertical,
+		edges:          ovg.Edges,
+		crossedSlots:   make([]uint16, len(ovg.Edges)),
+		markedSlotsGen: make([]uint32, len(ovg.Edges)),
+	}
+}
+
+// beginRoute starts a new route registration so multiple OVG segments from one
+// routed wire increment any given grid edge's crossing count at most once.
+func (index *ovgCrossingIndex) beginRoute() {
+	index.routeGen++
+	if index.routeGen == 0 {
+		clear(index.markedSlotsGen)
+		clear(index.markedOtherGen)
+		index.routeGen = 1
 	}
 }
 
 func (index *ovgCrossingIndex) markCrossed(edge *OVGEdge) {
 	if slot := ovgEdgeSlot(index.edges, edge); slot >= 0 {
-		index.crossedSlots[slot] = true
+		if index.routeGen != 0 {
+			if index.markedSlotsGen[slot] == index.routeGen {
+				return
+			}
+			index.markedSlotsGen[slot] = index.routeGen
+		}
+		if index.crossedSlots[slot] < math.MaxUint16 {
+			index.crossedSlots[slot]++
+		}
 		return
 	}
-	if index.crossedOther == nil {
-		index.crossedOther = make(map[*OVGEdge]struct{})
+	if index.routeGen != 0 {
+		if index.markedOtherGen == nil {
+			index.markedOtherGen = make(map[*OVGEdge]uint32)
+		}
+		if index.markedOtherGen[edge] == index.routeGen {
+			return
+		}
+		index.markedOtherGen[edge] = index.routeGen
 	}
-	index.crossedOther[edge] = struct{}{}
+	if index.crossedOther == nil {
+		index.crossedOther = make(map[*OVGEdge]uint16)
+	}
+	if index.crossedOther[edge] < math.MaxUint16 {
+		index.crossedOther[edge]++
+	}
+}
+
+func (index *ovgCrossingIndex) crossingsFor(edge *OVGEdge) int {
+	if slot := ovgEdgeSlot(index.edges, edge); slot >= 0 {
+		return int(index.crossedSlots[slot])
+	}
+	return int(index.crossedOther[edge])
 }
 
 func (index *ovgCrossingIndex) isCrossed(edge *OVGEdge) bool {
-	if slot := ovgEdgeSlot(index.edges, edge); slot >= 0 {
-		return index.crossedSlots[slot]
-	}
-	_, ok := index.crossedOther[edge]
-	return ok
+	return index.crossingsFor(edge) > 0
 }
 
 func indexGridLines(lines map[float64][]*OVGEdge, vertical bool, guard *routeSearchWorkGuard) (gridLines, error) {

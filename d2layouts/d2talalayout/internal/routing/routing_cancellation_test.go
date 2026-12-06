@@ -293,7 +293,8 @@ func TestSlingshotCanceledDuringSEnumeration(t *testing.T) {
 	// Allow the S-search preflight and orientation check, then cancel as its
 	// port enumeration begins.
 	ctx := &cancelAfterErrChecks{Context: context.Background(), remaining: 2}
-	path, distance, err := router.findSShapedRoute(ctx, order, vertical, strong, edge, orientation, clearRoute, clearRoute)
+	clearCrossings := newRouteCrossingCounter(func(_, _ *OVGNode) (int, error) { return 0, nil })
+	path, distance, err := router.findSShapedRoute(ctx, order, vertical, strong, edge, orientation, clearRoute, clearCrossings)
 	if path != nil || distance != 0 {
 		t.Fatalf("canceled S route = (%v, %v), want zero result", path, distance)
 	}

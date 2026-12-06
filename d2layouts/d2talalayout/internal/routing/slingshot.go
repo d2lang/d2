@@ -478,6 +478,101 @@ func (checker RouteChecker) check(from, to *OVGNode) (isShared bool, err error) 
 	return checker.mem[from][to], nil
 }
 
+type routeCrossingCounter struct {
+	mem     map[*OVGNode]map[*OVGNode]int
+	compute func(from, to *OVGNode) (int, error)
+}
+
+func newRouteCrossingCounter(compute func(from, to *OVGNode) (int, error)) *routeCrossingCounter {
+	return &routeCrossingCounter{
+		mem:     make(map[*OVGNode]map[*OVGNode]int),
+		compute: compute,
+	}
+}
+
+func (counter *routeCrossingCounter) count(from, to *OVGNode) (int, error) {
+	if inner, ok := counter.mem[from]; ok {
+		if c, ok := inner[to]; ok {
+			return c, nil
+		}
+	}
+	c, err := counter.compute(from, to)
+	if err != nil {
+		return 0, err
+	}
+	if _, ok := counter.mem[from]; !ok {
+		counter.mem[from] = make(map[*OVGNode]int)
+	}
+	counter.mem[from][to] = c
+	return c, nil
+}
+
+// countPathCrossings counts actual unshareable crossings along a constructed
+// OVG slingshot path [source, sPort, ..., tPort, target] using the same
+// disjoint Case 1 (occupied interior OVG vertices) + Case 2 (mid-span crossing
+// index) model as Dijkstra search. Shareable fan trunks therefore count as 0,
+// while both OVG-split and unsplit crossing wires count exactly once each.
+func (router *ovgEdgeRouter) countPathCrossings(gEdge *layoutgraph.Edge, path []*OVGNode) (int, error) {
+	crossings := 0
+	var occupied []*layoutgraph.Edge
+	for i := 1; i < len(path)-2; i++ {
+		if err := router.work.step(); err != nil {
+			return 0, err
+		}
+		u, v := path[i], path[i+1]
+		if i > 1 {
+			routes := router.routesAtNode(u)
+			if len(routes) > 0 {
+				occupied = occupied[:0]
+				for _, r := range routes {
+					if err := router.work.step(); err != nil {
+						return 0, err
+					}
+					if !r.GEdge.IsInvisible {
+						occupied = append(occupied, r.GEdge)
+					}
+				}
+				if len(occupied) > 0 {
+					allShareable, err := edgeCanOverlapEdgesGuarded(gEdge, occupied, nil, nil, router.work)
+					if err != nil {
+						return 0, err
+					}
+					if !allShareable {
+						if len(occupied) == 1 {
+							crossings++
+						} else {
+							unshareable := 0
+							for idx := range occupied {
+								shareable, err := edgeCanOverlapEdgesGuarded(gEdge, occupied[idx:idx+1], nil, nil, router.work)
+								if err != nil {
+									return 0, err
+								}
+								if !shareable {
+									unshareable++
+								}
+							}
+							if unshareable == 0 {
+								unshareable = 1
+							}
+							crossings += unshareable
+						}
+					}
+				}
+			}
+		}
+		for _, e := range u.Edges {
+			if err := router.work.step(); err != nil {
+				return 0, err
+			}
+			if u.Adjacent(e) == v {
+				crossings += router.crossings.crossingsFor(e)
+				break
+			}
+		}
+	}
+	return crossings, nil
+}
+
 func (router *ovgEdgeRouter) arrowheadLabelOverlapPenalty(gEdge *layoutgraph.Edge, route []*OVGNode) (penalty float64, err error) {
 	if gEdge.SourceArrowheadLabel == nil && gEdge.TargetArrowheadLabel == nil {
 		return 0, nil
@@ -566,12 +661,13 @@ func (router *ovgEdgeRouter) slingshot(ctx context.Context, gEdge *layoutgraph.E
 		return len(overlappingEdges) > 0 && !canOverlap, nil
 	})
 
-	crossedRouteChecker := newFallibleRouteChecker(func(from, to *OVGNode) (bool, error) {
-		return router.edgeSet.intersectsWithGuarded(NewOVGEdge(from, to), router.work)
+	crossedRouteCounter := newRouteCrossingCounter(func(from, to *OVGNode) (int, error) {
+		return router.edgeSet.countIntersectionsUpToGuarded(NewOVGEdge(from, to), router.work, 8)
 	})
 
 	var shortestPath []*OVGNode
-	var shortestFlight float64
+	shortestFlight := math.Inf(1)
+	bestCrossings := 0
 
 	order := []bool{false, true}
 	if err := router.work.reserveSum(uint64(len(gSource.Edges)), uint64(len(gTarget.Edges))); err != nil {
@@ -584,8 +680,7 @@ func (router *ovgEdgeRouter) slingshot(ctx context.Context, gEdge *layoutgraph.E
 
 	if !gEdge.IsBetweenTableColumns() {
 		// as we route column to column, there's no way to get L shaped routes between tables
-		var err error
-		shortestPath, shortestFlight, err = router.findLShapedRoute(
+		lPath, lFlight, err := router.findLShapedRoute(
 			ctx,
 			router.routes,
 			order,
@@ -594,18 +689,30 @@ func (router *ovgEdgeRouter) slingshot(ctx context.Context, gEdge *layoutgraph.E
 			gEdge,
 			orientation,
 			occupiedRouteChecker,
-			crossedRouteChecker,
+			crossedRouteCounter,
 		)
 		if err != nil {
 			return nil, 0, err
 		}
-		if shortestFlight != math.Inf(1) {
-			shortestFlight += router.turnCost
-			return shortestPath, shortestFlight, nil
+		if lFlight != math.Inf(1) {
+			lFlight += router.turnCost
+			if router.work.used >= router.work.limit/8 {
+				return lPath, lFlight, nil
+			}
+			lCrossings, err := router.countPathCrossings(gEdge, lPath)
+			if err != nil {
+				return nil, 0, err
+			}
+			if lCrossings == 0 {
+				return lPath, lFlight, nil
+			}
+			shortestPath = lPath
+			shortestFlight = lFlight
+			bestCrossings = lCrossings
 		}
 	}
 
-	shortestPath, shortestFlight, err := router.findSShapedRoute(
+	sPath, sFlight, err := router.findSShapedRoute(
 		ctx,
 		order,
 		verticalPref,
@@ -613,9 +720,38 @@ func (router *ovgEdgeRouter) slingshot(ctx context.Context, gEdge *layoutgraph.E
 		gEdge,
 		orientation,
 		occupiedRouteChecker,
-		crossedRouteChecker,
+		crossedRouteCounter,
 	)
-	return shortestPath, shortestFlight, err
+	if err != nil {
+		return nil, 0, err
+	}
+	if sPath != nil && sFlight < shortestFlight {
+		sCrossings := 0
+		if router.work.used < router.work.limit/8 {
+			sCrossings, err = router.countPathCrossings(gEdge, sPath)
+			if err != nil {
+				return nil, 0, err
+			}
+		}
+		// Only replace an existing 1-bend L-shape with a 2-bend S-shape if it
+		// strictly reduces real unshareable crossings.
+		if shortestPath == nil || sCrossings < bestCrossings {
+			shortestPath = sPath
+			shortestFlight = sFlight
+			bestCrossings = sCrossings
+		}
+	}
+	// When even the best L- or S-shaped slingshot route crosses >= 3 existing
+	// wires (crossing penalty >= 4.5*turnCost, exceeding a 4-bend detour), defer
+	// to full OVG Dijkstra search while work headroom remains. Keep adjacent-rank
+	// same-hierarchy edges in their inter-rank corridor so downstream hierarchy
+	// corridor refinement can stagger them rather than wrapping behind a rank.
+	adjacentHierarchyRank := gSource.Hierarchy != nil && gSource.Hierarchy == gTarget.Hierarchy &&
+		math.Abs(float64(gSource.HierarchyLevel()-gTarget.HierarchyLevel())) == 1
+	if !adjacentHierarchyRank && bestCrossings >= 3 && router.work.used < router.work.limit/8 {
+		return nil, 0, nil
+	}
+	return shortestPath, shortestFlight, nil
 }
 
 func (router *ovgEdgeRouter) findLShapedRoute(
@@ -627,7 +763,7 @@ func (router *ovgEdgeRouter) findLShapedRoute(
 	gEdge *layoutgraph.Edge,
 	orientation geo.Orientation,
 	occupiedRouteChecker *RouteChecker,
-	crossedRouteChecker *RouteChecker,
+	crossedRouteCounter *routeCrossingCounter,
 ) ([]*OVGNode, float64, error) {
 	if err := router.bindWork(ctx); err != nil {
 		return nil, 0, err
@@ -734,19 +870,16 @@ func (router *ovgEdgeRouter) findLShapedRoute(
 						continue
 					}
 
-					crossed, err := crossedRouteChecker.check(sPort, next)
+					cross1, err := crossedRouteCounter.count(sPort, next)
 					if err != nil {
 						return nil, 0, err
 					}
-					if crossed {
-						d += router.crossingCost
-					}
-					crossed, err = crossedRouteChecker.check(next, tPort)
+					cross2, err := crossedRouteCounter.count(next, tPort)
 					if err != nil {
 						return nil, 0, err
 					}
-					if crossed {
-						d += router.crossingCost
+					if totalCrossings := cross1 + cross2; totalCrossings > 0 {
+						d += float64(totalCrossings) * router.crossingCost
 					}
 
 					if strongLaunchPref {
@@ -851,7 +984,7 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 	gEdge *layoutgraph.Edge,
 	orientation geo.Orientation,
 	occupiedRouteChecker *RouteChecker,
-	crossedRouteChecker *RouteChecker,
+	crossedRouteCounter *routeCrossingCounter,
 ) ([]*OVGNode, float64, error) {
 	if err := router.bindWork(ctx); err != nil {
 		return nil, 0, err
@@ -1063,12 +1196,12 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 						break
 					}
 					d += geo.EuclideanDistance(pair[0].X, pair[0].Y, pair[1].X, pair[1].Y)
-					crossed, err := crossedRouteChecker.check(pair[0], pair[1])
+					crossCount, err := crossedRouteCounter.count(pair[0], pair[1])
 					if err != nil {
 						return nil, 0, err
 					}
-					if crossed {
-						d += router.crossingCost
+					if crossCount > 0 {
+						d += float64(crossCount) * router.crossingCost
 					}
 				}
 				if intersects {

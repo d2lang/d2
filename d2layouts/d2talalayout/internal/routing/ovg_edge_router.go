@@ -184,7 +184,7 @@ func newSharingOVGEdgeRouter(
 		edges:              orderedEdges,
 		pointToRoute:       make(map[geo.Point][]*Route),
 		turnCost:           g.TurnCost(),
-		crossingCost:       g.CrossingCost(),
+		crossingCost:       math.Max(g.CrossingCost(), g.TurnCost()*1.5),
 		nonCenterPortCost:  g.NonCenterPortCost(),
 		edgeSet:            newOvgEdgeSet(),
 		hasNearbyEdge:      make(map[*OVGEdge]struct{}),
@@ -1174,6 +1174,25 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 		if err != nil {
 			return nil, 0, err
 		}
+		unshareableOccupiedCount := 0
+		if isOnNodeOfRoute && !areAllOccupiedRoutesShareable {
+			if len(occupiedEdges) == 1 {
+				unshareableOccupiedCount = 1
+			} else {
+				for idx := range occupiedEdges {
+					shareable, err := edgeCanOverlapEdgesGuarded(gEdge, occupiedEdges[idx:idx+1], sourceClusterNodes, targetClusterNodes, router.work)
+					if err != nil {
+						return nil, 0, err
+					}
+					if !shareable {
+						unshareableOccupiedCount++
+					}
+				}
+				if unshareableOccupiedCount == 0 {
+					unshareableOccupiedCount = 1
+				}
+			}
+		}
 
 		for _, e := range leastDistanceNode.Edges {
 			if err := router.work.step(); err != nil {
@@ -1460,35 +1479,30 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 				if isProhibitedSharing {
 					nextDistance = sharedRouteCost
 				} else {
-					isCrossing := false
-					// There's two cases of crossing:
-					// 1. When an OVG node is at the intersection
-					// 2. When there isn't
+					crossings := 0
+					// There's two disjoint cases of crossing:
+					// 1. Passing through unshareable route(s) at leastDistanceNode
+					// 2. Crossing perpendicular route segment(s) in the open interior of e
 
-					// Case 1
-					if isOnNodeOfRoute && !isAdjacentNodeOnRoute && !areAllOccupiedRoutesShareable {
-						isCrossing = true
+					// Case 1: charge every unshareable route occupying leastDistanceNode
+					// (without suppressing adjacent parallel tracks where adjacentNode
+					// also lies on another route).
+					if leastDistanceNode != source && unshareableOccupiedCount > 0 {
+						crossings += unshareableOccupiedCount
 					}
 
-					// Case 2
-					if !isCrossing && (leastDistanceNode != source) {
-						// If coming from source or going towards target, it'll intersect with other edges, and that's fine
-						// Even if node is not on a route, still have to check for if it's crossing while not sharing a node.
-						//       +
-						//       |
-						//       |
-						// +-----------+
-						//       |
-						//       |
-						//       +
+					// Case 2: add all mid-span crossings along e (ovgCrossingIndex
+					// excludes segments sharing a vertex with e, so this is disjoint
+					// from Case 1).
+					if leastDistanceNode != source {
 						if err := router.work.step(); err != nil {
 							return nil, 0, err
 						}
-						isCrossing = router.crossings.isCrossed(e)
+						crossings += router.crossings.crossingsFor(e)
 					}
 
-					if isCrossing {
-						nextDistance += router.crossingCost
+					if crossings > 0 {
+						nextDistance += float64(crossings) * router.crossingCost
 					}
 				}
 			}
@@ -2053,6 +2067,7 @@ func (router *ovgEdgeRouter) addRoute(route *Route) error {
 
 	router.routes = append(router.routes, route)
 	router.routedEdges = append(router.routedEdges, route.GEdge)
+	router.crossings.beginRoute()
 	for i := 0; i < len(route.OVGNodes); i++ {
 		if err := router.work.step(); err != nil {
 			return err
