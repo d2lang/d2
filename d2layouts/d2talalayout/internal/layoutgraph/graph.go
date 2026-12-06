@@ -1452,13 +1452,36 @@ func (g *Graph) containerPadding(container *Node, considerChildren bool) Spacing
 		padding /= 4.
 	}
 
+	iconPad := float64(MaxIconSize + 2*label.PADDING)
 	if container.Icon != nil && container.shapeType != imageType && !(container.Icon.PositionFixed() && container.Icon.Position.IsOutside()) {
-		// Reserve an interior position only if the icon can use one.
-		padding = float64(MaxIconSize + 2*label.PADDING)
+		// Reserve an interior icon band directionally on the icon's side rather
+		// than inflating all four sides to 74px per nesting level. A centered
+		// icon still needs clearance on all four sides.
+		if container.Icon.PositionFixed() {
+			switch container.Icon.Position {
+			case label.InsideMiddleCenter:
+				spacing.top = math.Max(spacing.top, iconPad)
+				spacing.bottom = math.Max(spacing.bottom, iconPad)
+				spacing.left = math.Max(spacing.left, iconPad)
+				spacing.right = math.Max(spacing.right, iconPad)
+			case label.InsideBottomLeft, label.InsideBottomCenter, label.InsideBottomRight:
+				spacing.bottom = math.Max(spacing.bottom, iconPad)
+			case label.InsideMiddleLeft:
+				spacing.left = math.Max(spacing.left, iconPad)
+			case label.InsideMiddleRight:
+				spacing.right = math.Max(spacing.right, iconPad)
+			default:
+				spacing.top = math.Max(spacing.top, iconPad)
+			}
+		} else {
+			spacing.top = math.Max(spacing.top, iconPad)
+		}
 	}
 
 	if container.Label != nil && !container.Label.Position.IsOutside() {
-		// First ensure total container width/height can accommodate label
+		// Reserve interior band on the side the label occupies and ensure total
+		// width/height can accommodate wide or tall labels without double-counting
+		// spacing on top of the label span.
 		labelWidth := container.Label.Width + 2*label.PADDING
 		labelHeight := container.Label.Height + 2*label.PADDING
 
@@ -1473,7 +1496,6 @@ func (g *Graph) containerPadding(container *Node, considerChildren bool) Spacing
 			spacing.right = math.Max(spacing.right, labelWidth)
 		}
 
-		// Ensure total width/height can accommodate label
 		minContainerWidth := labelWidth + spacing.left + spacing.right
 		if container.Width < minContainerWidth {
 			extraPadding := math.Ceil((minContainerWidth - container.Width) / 2)
@@ -1490,11 +1512,14 @@ func (g *Graph) containerPadding(container *Node, considerChildren bool) Spacing
 	}
 
 	if considerChildren {
-		var hasChildWithIcon bool
+		var hasLeafChildWithIcon bool
 		var childrenMargin Spacing
 		for _, child := range g.Containers[container] {
-			if !hasChildWithIcon && child.Icon != nil && child.shapeType != imageType && !child.Icon.PositionFixed() {
-				hasChildWithIcon = true
+			// Child containers place their own icons inside themselves; only
+			// non-container leaf children can place an unfixed icon outside
+			// into the parent's top band.
+			if !hasLeafChildWithIcon && !child.isContainer && child.Icon != nil && child.shapeType != imageType && !child.Icon.PositionFixed() {
+				hasLeafChildWithIcon = true
 			}
 			childrenMargin.left = math.Max(childrenMargin.left, child.margin.left)
 			childrenMargin.right = math.Max(childrenMargin.right, child.margin.right)
@@ -1506,10 +1531,8 @@ func (g *Graph) containerPadding(container *Node, considerChildren bool) Spacing
 		spacing.top = math.Max(spacing.top, container.padding.top+childrenMargin.top)
 		spacing.bottom = math.Max(spacing.bottom, container.padding.bottom+childrenMargin.bottom)
 
-		if hasChildWithIcon {
-			// we don't know if the icon will be placed at an inside position, but leave enough padding so it has that option
-			// Note: we don't know what the exact icon size will be until the final layout size so we use max
-			padding = float64(MaxIconSize + 2*label.PADDING)
+		if hasLeafChildWithIcon {
+			spacing.top = math.Max(spacing.top, iconPad)
 		}
 	}
 
