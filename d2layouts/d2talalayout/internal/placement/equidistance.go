@@ -11,6 +11,16 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
+const (
+	// maxEquidistanceGap caps the equalized half-gap at which equidistance may
+	// pull a node a large distance away from a nearby neighbor.
+	maxEquidistanceGap = 2.5 * placementcost.IdealGapSize
+	// maxEquidistanceShift permits modest centering nudges between neighbors
+	// that are already widely separated, while preventing large displacements
+	// that strand a close neighbor across an empty span.
+	maxEquidistanceShift = placementcost.IdealGapSize
+)
+
 // Equidistance centers nodes between aligned neighbors.
 //
 // A ---------------- B ------ C
@@ -316,15 +326,23 @@ func equidistanceNodeGuarded(ctx context.Context, n *layoutgraph.Node, g *layout
 
 	diffX := 0.
 	diffY := 0.
+	var halfGap, shift float64
 	if isHorizontal {
 		x := math.Round((nearestBack.TopLeft.X+nearestBack.Width+nearestFront.TopLeft.X)/2. - n.Width/2.)
 		diffX = x - n.TopLeft.X
+		halfGap = (nearestFront.TopLeft.X - (nearestBack.TopLeft.X + nearestBack.Width) - n.Width) / 2.
+		shift = math.Abs(diffX)
 	} else {
 		y := math.Round((nearestBack.TopLeft.Y+nearestBack.Height+nearestFront.TopLeft.Y)/2. - n.Height/2.)
 		diffY = y - n.TopLeft.Y
+		halfGap = (nearestFront.TopLeft.Y - (nearestBack.TopLeft.Y + nearestBack.Height) - n.Height) / 2.
+		shift = math.Abs(diffY)
 	}
 
 	if diffX == 0 && diffY == 0 {
+		return false, ctx.Err()
+	}
+	if halfGap > maxEquidistanceGap && shift > maxEquidistanceShift {
 		return false, ctx.Err()
 	}
 	originalLength, err := scores.EdgeLengthBase(ctx)

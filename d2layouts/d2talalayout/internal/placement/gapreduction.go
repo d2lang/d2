@@ -494,6 +494,7 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 	}
 
 	var backwardTxn *layoutgraph.Transaction
+	leafContainer := leafOnlyExternalContainer(node, nearestAhead)
 	// We try pulling the nearest ahead to any nodes in between
 	for _, candidateNode := range append([]*layoutgraph.Node{node}, nodesInBetween...) {
 		// if nearest ahead is less nested, we only want move it to the candidate's ancestor in the same container
@@ -554,6 +555,7 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 					return false, newEdgeLength, err
 				}
 			}
+			beforeSpan, checkLeafTear := containerChildSpan(node.Graph, leafContainer, isHorizontal)
 			txn.AddOp(func() error {
 				for _, n := range connectedNodes {
 					if isHorizontal {
@@ -564,6 +566,11 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 				}
 				node.Graph.SyncClusters()
 				node.Graph.SyncSequences()
+				if checkLeafTear {
+					if afterSpan, ok := containerChildSpan(node.Graph, leafContainer, isHorizontal); ok && afterSpan > beforeSpan+maxLeafContainerGapGrowth {
+						return layoutgraph.ErrInvalidCandidate
+					}
+				}
 				var err error
 				candidateEdgeLength, err = placementcost.EdgeLength(ctx, node.Graph, placementcost.EdgeLengthOptions{EdgeAbductions: nil, IncludeNodeSizes: true, EnforceMinimumGap: false, PenalizeDirection: false})
 				if err != nil {
@@ -626,6 +633,11 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 							return err
 						}
 					} else {
+						if checkLeafTear {
+							if afterSpan, ok := containerChildSpan(node.Graph, leafContainer, isHorizontal); ok && afterSpan > beforeSpan+maxLeafContainerGapGrowth {
+								return layoutgraph.ErrInvalidCandidate
+							}
+						}
 						// If the backward commit was successful, it means it was optimal
 						return nil
 					}
@@ -888,9 +900,61 @@ func tightGaps(ctx context.Context) bool {
 // smallestIdealGap is the first gap a tight-gap trial tries between a pair,
 // and gapRungStep the step from there up to placementcost.IdealGapSize.
 const (
-	smallestIdealGap = float64(layoutgraph.ConnectedNodeGap)
-	gapRungStep      = 20
+	smallestIdealGap          = float64(layoutgraph.ConnectedNodeGap)
+	gapRungStep               = 20
+	maxLeafContainerGapGrowth = 2 * placementcost.IdealGapSize
 )
+
+// leafOnlyExternalContainer returns node's direct container when nearestAhead
+// lies outside it and the container holds no nested containers. Pulling an
+// outside connected set across an external cycle must not tear siblings inside
+// such a container far apart.
+func leafOnlyExternalContainer(node, nearestAhead *layoutgraph.Node) *layoutgraph.Node {
+	c := node.OwningContainer()
+	if c == nil || nearestAhead == nil || nearestAhead.IsDescendantOf(c) {
+		return nil
+	}
+	children := node.Graph.Containers[c]
+	if len(children) < 2 {
+		return nil
+	}
+	for _, ch := range children {
+		if ch.IsContainer() || len(node.Graph.Containers[ch]) > 0 {
+			return nil
+		}
+		if cl := node.Graph.Clusters[ch]; cl != nil {
+			for _, m := range cl.Nodes {
+				if m.IsContainer() || len(node.Graph.Containers[m]) > 0 {
+					return nil
+				}
+			}
+		}
+	}
+	return c
+}
+
+func containerChildSpan(g *layoutgraph.Graph, container *layoutgraph.Node, isHorizontal bool) (float64, bool) {
+	if container == nil {
+		return 0, false
+	}
+	minCoord, maxCoord := math.Inf(1), math.Inf(-1)
+	for _, ch := range g.Containers[container] {
+		if ch.TopLeft == nil {
+			continue
+		}
+		if isHorizontal {
+			minCoord = math.Min(minCoord, ch.TopLeft.X)
+			maxCoord = math.Max(maxCoord, ch.TopLeft.X+ch.Width)
+		} else {
+			minCoord = math.Min(minCoord, ch.TopLeft.Y)
+			maxCoord = math.Max(maxCoord, ch.TopLeft.Y+ch.Height)
+		}
+	}
+	if math.IsInf(minCoord, 1) || math.IsInf(maxCoord, -1) {
+		return 0, false
+	}
+	return maxCoord - minCoord, true
+}
 
 // gapTargets lists the gaps gap normalization tries between a and b, smallest
 // first and ending with the fixed target. moved is the set that would be
