@@ -51,6 +51,26 @@ func nodeSegmentsGuarded(nodes layoutgraph.Nodes, isHorizontal bool, guard *rout
 	return out, nil
 }
 
+func boxSegmentsGuarded(boxes []geo.Box, isHorizontal bool, guard *routeWorkGuard) ([]*geo.Segment, error) {
+	out := make([]*geo.Segment, 0, len(boxes)*2)
+	for _, box := range boxes {
+		if err := guard.step(); err != nil {
+			return nil, err
+		}
+		if box.TopLeft == nil || box.Width <= 0 || box.Height <= 0 {
+			continue
+		}
+		if isHorizontal {
+			out = append(out, &geo.Segment{Start: box.TopLeft, End: geo.NewPoint(box.TopLeft.X+box.Width, box.TopLeft.Y)})
+			out = append(out, &geo.Segment{Start: geo.NewPoint(box.TopLeft.X, box.TopLeft.Y+box.Height), End: geo.NewPoint(box.TopLeft.X+box.Width, box.TopLeft.Y+box.Height)})
+		} else {
+			out = append(out, &geo.Segment{Start: box.TopLeft, End: geo.NewPoint(box.TopLeft.X, box.TopLeft.Y+box.Height)})
+			out = append(out, &geo.Segment{Start: geo.NewPoint(box.TopLeft.X+box.Width, box.TopLeft.Y), End: geo.NewPoint(box.TopLeft.X+box.Width, box.TopLeft.Y+box.Height)})
+		}
+	}
+	return out, nil
+}
+
 func edgeSegmentsGuarded(edges layoutgraph.Edges, isHorizontal bool, guard *routeWorkGuard) ([]*layoutgraph.EdgeSegment, error) {
 	var out []*layoutgraph.EdgeSegment
 	for _, edge := range edges {

@@ -38,7 +38,7 @@ func balanceEdgeSegmentsGuarded(g *layoutgraph.Graph, guard *routeWorkGuard) err
 		regularEdges = append(regularEdges, e)
 	}
 
-	if err := balanceRegularEdgesGuarded(g, specialEdges, regularEdges, guard); err != nil {
+	if err := balanceRegularEdgesGuarded(g, specialEdges, regularEdges, nil, guard); err != nil {
 		return err
 	}
 	return balancePortInteriorsGuarded(g, guard)
@@ -67,7 +67,7 @@ func isSpecialEdgeForBalancing(g *layoutgraph.Graph, e *layoutgraph.Edge) bool {
 	return math.Abs(first.X-last.X) == 1 || math.Abs(first.Y-last.Y) == 1
 }
 
-func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges []*layoutgraph.Edge, guard *routeWorkGuard) error {
+func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges []*layoutgraph.Edge, obstacleBoxes []geo.Box, guard *routeWorkGuard) error {
 	// Row and diamond ports fix the endpoint and its short approach segment,
 	// while longer interior corridors can still be balanced.
 	fixedPortPoints := make(map[*geo.Point]bool)
@@ -128,9 +128,16 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 		if err != nil {
 			return err
 		}
-		lockedSegments := make([]balanceBoundSegment, 0, len(rawNodeSegments))
+		rawBoxSegments, err := boxSegmentsGuarded(obstacleBoxes, !isHorizontal, guard)
+		if err != nil {
+			return err
+		}
+		lockedSegments := make([]balanceBoundSegment, 0, len(rawNodeSegments)+len(rawBoxSegments))
 		for _, ns := range rawNodeSegments {
 			lockedSegments = append(lockedSegments, balanceBoundSegment{segment: ns})
+		}
+		for _, bs := range rawBoxSegments {
+			lockedSegments = append(lockedSegments, balanceBoundSegment{segment: bs})
 		}
 		lockedEdgeSegments := make(map[layoutgraph.EdgeSegment]bool)
 		// When we balance vertical segments horizontally, we get the vertical segments
