@@ -1403,7 +1403,8 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 					}
 				}
 			} else if adjacentNode.IsNodeCenter {
-				nextDistance = basicallyInfinity
+				// Never traverse a non-target node's center (routing through an unrelated shape).
+				continue
 			} else {
 				// Reset overlappingEdges array for reuse
 				overlappingEdges = overlappingEdges[:0]

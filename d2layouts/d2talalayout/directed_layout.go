@@ -682,7 +682,17 @@ func selectDirectedScopes(
 		readabilityGain := 4*float64(max(0, beforeInsp.TextOcclusions-afterInsp.TextOcclusions)) +
 			2*float64(max(0, beforeInsp.HiddenTerminals-afterInsp.HiddenTerminals)) +
 			4*float64(max(0, beforeDiags-afterDiags))
-		if worstExtraCross >= 4 && (dirGain+readabilityGain < 2.5*worstExtraCross || worstExtraCross > 40) {
+		// For dense, already-crossing graphs where the incumbent violates the
+		// explicit direction on a large share of edges (>=40% backward) and the
+		// candidate achieves 100% forward compliance, use a lighter crossing-to-
+		// direction ratio so improvements to the sideways incumbent do not block
+		// explicit direction on non-planar bipartite DAGs like K_{5,5}.
+		crossRatio := 2.5
+		if afterDir.badness == 0 && beforeInsp.Crossings >= 10 &&
+			beforeDir.directedTotal > 0 && beforeDir.directedBackward*5 >= beforeDir.directedTotal*2 {
+			crossRatio = 1.25
+		}
+		if worstExtraCross >= 4 && (dirGain+readabilityGain < crossRatio*worstExtraCross || worstExtraCross > 40) {
 			return incumbent, nil
 		}
 		if beforeInsp.Crossings == 0 && beforeDiags == 0 &&
