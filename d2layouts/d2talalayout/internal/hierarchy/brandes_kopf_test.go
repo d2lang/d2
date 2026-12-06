@@ -11,6 +11,7 @@ import (
 
 	"github.com/d2lang/d2/internal/testlog"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 
 	"github.com/d2lang/d2/internal/log"
 
@@ -675,4 +676,166 @@ func TestWrappedContainersKeepSiblingSeparation(t *testing.T) {
 		require.GreaterOrEqual(t, child.TopLeft.X, parent.TopLeft.X)
 		require.LessOrEqual(t, child.TopLeft.X+child.Width, parent.TopLeft.X+parent.Width)
 	}
+}
+
+func TestContainerEdgeRewiringTargetsNormalizedCenter(t *testing.T) {
+	// Stack of 3 containers: 3 children -> 5 children -> 3 children.
+	// Normalized level positions must center each single-container level at 0.5
+	// so container-to-container edges rewire onto the middle children rather than
+	// skewing toward rank-0 leftmost children.
+	mkLeaf := func(id layoutgraph.EntityID, level int) *placementNode {
+		return &placementNode{
+			graphNode: layoutgraph.NewNode(id, 100, 60),
+			level:     level,
+			aboves:    map[*placementNode]struct{}{},
+			belows:    map[*placementNode]struct{}{},
+		}
+	}
+	mkContainer := func(id layoutgraph.EntityID, level int, children ...*placementNode) *placementNode {
+		return &placementNode{
+			graphNode:   layoutgraph.NewNode(id, 100, 60),
+			level:       level,
+			isContainer: true,
+			children:    children,
+			aboves:      map[*placementNode]struct{}{},
+			belows:      map[*placementNode]struct{}{},
+		}
+	}
+
+	a0, a1, a2 := mkLeaf(10, 0), mkLeaf(11, 0), mkLeaf(12, 0)
+	b0, b1, b2, b3, b4 := mkLeaf(20, 1), mkLeaf(21, 1), mkLeaf(22, 1), mkLeaf(23, 1), mkLeaf(24, 1)
+	d0, d1, d2 := mkLeaf(30, 2), mkLeaf(31, 2), mkLeaf(32, 2)
+
+	c0 := mkContainer(1, 0, a0, a1, a2)
+	c1 := mkContainer(2, 1, b0, b1, b2, b3, b4)
+	c2 := mkContainer(3, 2, d0, d1, d2)
+
+	c0.belows[c1] = struct{}{}
+	c1.aboves[c0] = struct{}{}
+	c1.belows[c2] = struct{}{}
+	c2.aboves[c1] = struct{}{}
+
+	byLevel := map[int][]*placementNode{
+		0: {c0},
+		1: {c1},
+		2: {c2},
+	}
+	initializeRanks(byLevel)
+
+	ctx := log.With(t.Context(), testlog.New(t))
+	guard := mustWorkGuard(t, ctx, "test")
+	positions, err := computeNormalizedLevelPositions(byLevel, guard)
+	require.NoError(t, err)
+	assert.InDelta(t, 0.5, positions[c0], 1e-9)
+	assert.InDelta(t, 0.5, positions[c1], 1e-9)
+	assert.InDelta(t, 0.5, positions[c2], 1e-9)
+	assert.InDelta(t, 0.5, positions[a1], 1e-9)
+	assert.InDelta(t, 0.5, positions[b2], 1e-9)
+	assert.InDelta(t, 0.5, positions[d1], 1e-9)
+
+	_, err = (Placement{}).createAlignmentNodes(ctx, byLevel, geo.Top, geo.Left)
+	require.NoError(t, err)
+	assert.Contains(t, a1.belows, b2, "c0->c1 should rewire between middle children a1 and b2")
+	assert.Contains(t, b2.aboves, a1)
+	assert.Contains(t, b2.belows, d1, "c1->c2 should rewire between middle children b2 and d1")
+	assert.Contains(t, d1.aboves, b2)
+	assert.Empty(t, a0.belows, "leftmost child a0 must not absorb centered container edge")
+	assert.Empty(t, b0.aboves, "leftmost child b0 must not absorb centered container edge")
+}
+
+func TestBrandesKopfReservesLateralOutsideLabelOverhang(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	top := g.AddNode(layoutgraph.NewNode(1, 100, 60))
+	bottom := g.AddNode(layoutgraph.NewNode(2, 100, 60))
+	g.Connect(top, bottom)
+
+	c0 := g.AddNode(layoutgraph.NewNode(10, 120, 60))
+	c0.Label = &layoutgraph.Label{Text: "OutsideLeftTop", Width: 110, Height: 20, Position: label.OutsideLeftTop}
+	c1 := g.AddNode(layoutgraph.NewNode(11, 120, 60))
+	c1.Label = &layoutgraph.Label{Text: "OutsideRightTop", Width: 110, Height: 20, Position: label.OutsideRightTop}
+	c2 := g.AddNode(layoutgraph.NewNode(12, 120, 60))
+	c2.Label = &layoutgraph.Label{Text: "OutsideLeftMid", Width: 110, Height: 20, Position: label.OutsideLeftMiddle}
+
+	setContainerChildrenForTest(g, nil, []*layoutgraph.Node{top, bottom})
+	setContainerChildrenForTest(g, top, []*layoutgraph.Node{c0, c1, c2})
+	g.IsRootHierarchy = true
+
+	require.NoError(t, Assign(t.Context(), g, nil, Candidates(g)))
+	require.NoError(t, Place(t.Context(), g, nil, nil))
+
+	// c1 has OutsideRightTop (110px wide) and c2 has OutsideLeftCenter (110px wide);
+	// Brandes-Kopf must keep enough gap between c1 and c2 so their labels don't collide.
+	b1 := geo.Box{TopLeft: c1.TopLeft, Width: c1.Width, Height: c1.Height}
+	b2 := geo.Box{TopLeft: c2.TopLeft, Width: c2.Width, Height: c2.Height}
+	l1 := geo.Box{
+		TopLeft: c1.Label.Position.GetPointOnBox(&b1, label.PADDING, c1.Label.Width, c1.Label.Height),
+		Width:   c1.Label.Width,
+		Height:  c1.Label.Height,
+	}
+	l2 := geo.Box{
+		TopLeft: c2.Label.Position.GetPointOnBox(&b2, label.PADDING, c2.Label.Width, c2.Label.Height),
+		Width:   c2.Label.Width,
+		Height:  c2.Label.Height,
+	}
+	assert.False(t, l1.Overlaps(b2), "c1 outside-right label %v overlaps c2 body %v", l1, b2)
+	assert.False(t, l2.Overlaps(b1), "c2 outside-left label %v overlaps c1 body %v", l2, b1)
+	assert.False(t, l1.Overlaps(l2), "c1 label %v overlaps c2 label %v", l1, l2)
+}
+
+func TestFitSiblingContainersReservesLateralOutsideLabelOverhang(t *testing.T) {
+	// Two sibling containers on the same level expand via DesiredWidth inside
+	// fitSiblingContainers; left carries OutsideRightMiddle and right carries
+	// OutsideLeftMiddle. fitSiblingContainers must separate them enough that
+	// neither label collides with the sibling body or label.
+	g := flowRuleGraph(4, [][2]int{{0, 1}, {0, 2}, {1, 3}, {2, 3}, {0, 3}})
+	left, right := g.Nodes[1], g.Nodes[2]
+	setContainerChildrenForTest(g, nil, g.Nodes)
+	width := 360.0
+	left.DesiredWidth, right.DesiredWidth = &width, &width
+	left.Label = &layoutgraph.Label{Text: "LeftOutsideRight", Width: 120, Height: 20, Position: label.OutsideRightMiddle}
+	right.Label = &layoutgraph.Label{Text: "RightOutsideLeft", Width: 120, Height: 20, Position: label.OutsideLeftMiddle}
+	leftChild, rightChild := layoutgraph.NewNode(20, 50, 40), layoutgraph.NewNode(21, 50, 40)
+	g.AddNodeUnchecked(leftChild)
+	g.AddNodeUnchecked(rightChild)
+	setContainerChildrenForTest(g, left, []*layoutgraph.Node{leftChild})
+	setContainerChildrenForTest(g, right, []*layoutgraph.Node{rightChild})
+	g.IsRootHierarchy = true
+
+	require.NoError(t, Assign(t.Context(), g, nil, Candidates(g)))
+	require.NoError(t, Place(t.Context(), g, nil, nil))
+
+	if left.TopLeft.X > right.TopLeft.X {
+		left, right = right, left
+	}
+	bL := geo.Box{TopLeft: left.TopLeft, Width: left.Width, Height: left.Height}
+	bR := geo.Box{TopLeft: right.TopLeft, Width: right.Width, Height: right.Height}
+	lblL := geo.Box{
+		TopLeft: left.Label.Position.GetPointOnBox(&bL, label.PADDING, left.Label.Width, left.Label.Height),
+		Width:   left.Label.Width,
+		Height:  left.Label.Height,
+	}
+	lblR := geo.Box{
+		TopLeft: right.Label.Position.GetPointOnBox(&bR, label.PADDING, right.Label.Width, right.Label.Height),
+		Width:   right.Label.Width,
+		Height:  right.Label.Height,
+	}
+	assert.False(t, lblL.Overlaps(bR), "left container outside label %v overlaps right container %v", lblL, bR)
+	assert.False(t, lblR.Overlaps(bL), "right container outside label %v overlaps left container %v", lblR, bL)
+	assert.False(t, lblL.Overlaps(lblR), "left container label %v overlaps right container label %v", lblL, lblR)
+}
+
+func TestComputeNormalizedLevelPositionsWorkGuardExhaustion(t *testing.T) {
+	// A budget of 2 steps must abort inside computeNormalizedLevelPositions
+	// rather than walking an arbitrary level unguarded.
+	guard, err := limits.NewWorkGuard(t.Context(), "test", 2)
+	require.NoError(t, err)
+	byLevel := map[int][]*placementNode{
+		0: {
+			{graphNode: layoutgraph.NewNode(1, 50, 50)},
+			{graphNode: layoutgraph.NewNode(2, 50, 50)},
+			{graphNode: layoutgraph.NewNode(3, 50, 50)},
+		},
+	}
+	_, err = computeNormalizedLevelPositions(byLevel, guard)
+	require.Error(t, err)
 }

@@ -239,7 +239,7 @@ acceptance before the draft can be uploaded.
 
 ## build.sh
 
-Release verification limits each binary to 46,650,000 bytes and each archive to
+Release verification limits each binary to 46,700,000 bytes and each archive to
 19,350,000 bytes across all six release targets.
 
 The build host compresses each tar archive with `libdeflate-gzip` 1.26 at level 12.

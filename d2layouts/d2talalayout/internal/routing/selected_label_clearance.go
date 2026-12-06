@@ -31,7 +31,7 @@ func edgeLabelInk(e *layoutgraph.Edge) ([]labelInk, bool) {
 		a, b := p[i-1], p[i]
 		item := labelInk{
 			shaft: true,
-			box:   geo.Box{TopLeft: geo.NewPoint(min(a.X, b.X)-1, min(a.Y, b.Y)-1), Width: math.Abs(b.X-a.X) + 2, Height: math.Abs(b.Y-a.Y) + 2},
+			box:   fanShaftBounds(a, b),
 		}
 		if a.X != b.X && a.Y != b.Y {
 			item.segment = &geo.Segment{Start: a, End: b}

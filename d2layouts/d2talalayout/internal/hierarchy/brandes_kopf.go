@@ -176,7 +176,14 @@ func fitSiblingContainers(row []*placementNode, guard *limits.WorkGuard) error {
 		if prev.isDummy || curr.isDummy {
 			gap = siblingDummySpacing
 		}
-		minX := prev.graphNode.TopLeft.X + shifts[i-1] + prev.graphNode.Width + gap
+		var prevRightOver, currLeftOver float64
+		if !prev.isDummy {
+			_, prevRightOver = nodeLateralDecorationOverhang(prev.graphNode)
+		}
+		if !curr.isDummy {
+			currLeftOver, _ = nodeLateralDecorationOverhang(curr.graphNode)
+		}
+		minX := prev.graphNode.TopLeft.X + shifts[i-1] + prev.graphNode.Width + prevRightOver + currLeftOver + gap
 		shifts[i] = math.Max(0, math.Ceil(minX-curr.graphNode.TopLeft.X))
 	}
 	// The first sibling stayed in place. When the last moved too, share
@@ -246,6 +253,10 @@ type alignmentNode struct {
 
 func newAlignmentNode(pn *placementNode) *alignmentNode {
 	blockSize := pn.graphNode.Width
+	var leftPad, rightPad float64
+	if !pn.isDummy {
+		leftPad, rightPad = nodeLateralDecorationOverhang(pn.graphNode)
+	}
 
 	node := &alignmentNode{
 		placementNode:   pn,
@@ -257,8 +268,8 @@ func newAlignmentNode(pn *placementNode) *alignmentNode {
 		blockSize:       blockSize,
 		prevSibling:     nil,
 		medianNeighbors: nil,
-		rightPad:        0,
-		leftPad:         0,
+		rightPad:        rightPad,
+		leftPad:         leftPad,
 	}
 
 	node.root = node
@@ -274,13 +285,17 @@ func (p Placement) createAlignmentNodes(ctx context.Context, byLevel map[int][]*
 	if err != nil {
 		return nil, err
 	}
+	levelPositions, err := computeNormalizedLevelPositions(byLevel, guard)
+	if err != nil {
+		return nil, err
+	}
 	placementToAlignment := make(map[*placementNode]*alignmentNode)
 	var nodes []*alignmentNode
 	for l := 0; l < len(byLevel); l++ {
 		if err := guard.Step(); err != nil {
 			return nil, err
 		}
-		leaves, err := leafNodesContext(byLevel[l], !p.CompactSpacing, guard)
+		leaves, err := leafNodesContext(byLevel[l], !p.CompactSpacing, levelPositions, guard)
 		if err != nil {
 			return nil, err
 		}
@@ -332,14 +347,85 @@ func (p Placement) createAlignmentNodes(ctx context.Context, byLevel map[int][]*
 	return nodes, nil
 }
 
-func absInt(a int) int {
-	if a < 0 {
-		return -a
+// computeNormalizedLevelPositions maps every placementNode on each level to its
+// normalized horizontal center in [0, 1] across the level's flattened leaves.
+// Single-node and single-container levels map to 0.5, so rewiring container
+// edges across levels of different widths targets a container's horizontal
+// center instead of biasing toward its leftmost child.
+func computeNormalizedLevelPositions(byLevel map[int][]*placementNode, guard *limits.WorkGuard) (map[*placementNode]float64, error) {
+	positions := make(map[*placementNode]float64)
+	for l := 0; l < len(byLevel); l++ {
+		if err := guard.Step(); err != nil {
+			return nil, err
+		}
+		var countLeaves func(nodes []*placementNode) (int, error)
+		countLeaves = func(nodes []*placementNode) (int, error) {
+			total := 0
+			for _, n := range nodes {
+				if err := guard.Step(); err != nil {
+					return 0, err
+				}
+				if !n.isContainer {
+					total++
+					continue
+				}
+				sub, err := countLeaves(n.children)
+				if err != nil {
+					return 0, err
+				}
+				total += sub
+			}
+			return total, nil
+		}
+		totalLeaves, err := countLeaves(byLevel[l])
+		if err != nil {
+			return nil, err
+		}
+		if totalLeaves == 0 {
+			continue
+		}
+		leafIdx := 0
+		var assign func(nodes []*placementNode) (int, int, error)
+		assign = func(nodes []*placementNode) (int, int, error) {
+			first, last := -1, -1
+			for _, n := range nodes {
+				if err := guard.Step(); err != nil {
+					return 0, 0, err
+				}
+				var nFirst, nLast int
+				if !n.isContainer {
+					nFirst, nLast = leafIdx, leafIdx
+					leafIdx++
+					positions[n] = (float64(nFirst) + 0.5) / float64(totalLeaves)
+				} else {
+					var err error
+					nFirst, nLast, err = assign(n.children)
+					if err != nil {
+						return 0, 0, err
+					}
+					if nFirst >= 0 {
+						positions[n] = ((float64(nFirst)+float64(nLast))/2.0 + 0.5) / float64(totalLeaves)
+					} else {
+						positions[n] = 0.5
+					}
+				}
+				if nFirst >= 0 {
+					if first < 0 {
+						first = nFirst
+					}
+					last = nLast
+				}
+			}
+			return first, last, nil
+		}
+		if _, _, err := assign(byLevel[l]); err != nil {
+			return nil, err
+		}
 	}
-	return a
+	return positions, nil
 }
 
-func leafNodesContext(nodes []*placementNode, padOutside bool, guard *limits.WorkGuard) ([]*alignmentNode, error) {
+func leafNodesContext(nodes []*placementNode, padOutside bool, levelPositions map[*placementNode]float64, guard *limits.WorkGuard) ([]*alignmentNode, error) {
 	var leaves []*alignmentNode
 	for i := 0; i < len(nodes); i++ {
 		if err := guard.Step(); err != nil {
@@ -350,23 +436,42 @@ func leafNodesContext(nodes []*placementNode, padOutside bool, guard *limits.Wor
 			leaves = append(leaves, newAlignmentNode(node))
 			continue
 		}
-		// Instead of picking a single 'middle' child, distribute container edges
-		// among children whose rank is closest to the other endpoint's rank.
-		descendants, err := leafNodesContext(node.children, true, guard)
+		// Distribute container edges among children whose normalized level
+		// position is closest to the other endpoint's normalized level center.
+		descendants, err := leafNodesContext(node.children, true, levelPositions, guard)
 		if err != nil {
 			return nil, err
 		}
+		if len(descendants) > 0 {
+			contLeftOver, contRightOver := nodeLateralDecorationOverhang(node.graphNode)
+			descendants[0].leftPad += contLeftOver
+			descendants[len(descendants)-1].rightPad += contRightOver
+		}
 
 		pickChildForEdge := func(edgeEndpoint *placementNode, possible []*alignmentNode) (*alignmentNode, error) {
-			// simple heuristic: pick child with rank closest to edgeEndpoint's rank
+			if len(possible) == 0 {
+				return nil, nil
+			}
+			targetPos, ok := levelPositions[edgeEndpoint]
+			if !ok {
+				targetPos = 0.5
+			}
 			best := possible[0]
-			minDiff := absInt(edgeEndpoint.rank - best.placementNode.rank)
-			for _, cand := range possible {
+			bestPos, ok := levelPositions[best.placementNode]
+			if !ok {
+				bestPos = 0.5
+			}
+			minDiff := math.Abs(targetPos - bestPos)
+			for _, cand := range possible[1:] {
 				if err := guard.Step(); err != nil {
 					return nil, err
 				}
-				diff := absInt(edgeEndpoint.rank - cand.placementNode.rank)
-				if diff < minDiff {
+				candPos, ok := levelPositions[cand.placementNode]
+				if !ok {
+					candPos = 0.5
+				}
+				diff := math.Abs(targetPos - candPos)
+				if diff+1e-9 < minDiff {
 					minDiff = diff
 					best = cand
 				}
@@ -385,6 +490,9 @@ func leafNodesContext(nodes []*placementNode, padOutside bool, guard *limits.Wor
 			if err != nil {
 				return nil, err
 			}
+			if bestChild == nil {
+				continue
+			}
 			above.belows[bestChild.placementNode] = struct{}{}
 			bestChild.aboves[above] = struct{}{}
 		}
@@ -399,6 +507,9 @@ func leafNodesContext(nodes []*placementNode, padOutside bool, guard *limits.Wor
 			bestChild, err := pickChildForEdge(below, descendants)
 			if err != nil {
 				return nil, err
+			}
+			if bestChild == nil {
+				continue
 			}
 			below.aboves[bestChild.placementNode] = struct{}{}
 			bestChild.belows[below] = struct{}{}

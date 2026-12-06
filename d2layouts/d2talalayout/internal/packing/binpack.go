@@ -10,6 +10,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 const (
@@ -374,6 +375,45 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 		if err != nil {
 			return err
 		}
+		// Inside a container whose movable children are all single edge-free
+		// direct children (no multi-node concave subgraphs or self-edge loops
+		// to interlock) and whose pre-pack layout has no decoration overlaps or
+		// authored-frame excess, the 2D layout portfolio is authoritative.
+		// Skipping the greedy sequential corner packer preserves row-major
+		// declaration order and enforces evaluateBinPack2DLayouts' padded
+		// container bounds.
+		if root != nil && originalScore.decorationBodyOverlaps == 0 && originalScore.decorationPairs == 0 && originalScore.excessArea == 0 {
+			flatConvex, err := allSingleEdgeFreeRootChild(toPack, root, guard)
+			if err != nil {
+				return err
+			}
+			if flatConvex {
+				if best2DOffsets == nil || !best2DScore.usable() || best2DScore.compare(originalScore) > 0 {
+					return guard.Finish()
+				}
+				// Apply the 2D layout only when its raw score strictly improves
+				// on originalScore; on exact ties (== 0), preserve the original
+				// child positions while still letting container wrapping shrink
+				// an oversized container tightly around its children.
+				if best2DScore.compare(originalScore) < 0 {
+					if err := applyBinPack2DOffsets(containedSubgraphs, best2DOffsets, edgesPlaced, originalPos, guard); err != nil {
+						return err
+					}
+				}
+				canMoveLeft, canMoveRight, canMoveTop, canMoveBottom, err := binPackMovableSides(root, edgesPlaced, guard)
+				if err != nil {
+					return err
+				}
+				if err := binPackWrapAndValidateContainer(
+					g, root, edgesPlaced, graphIncidentEdges,
+					canMoveLeft, canMoveRight, canMoveTop, canMoveBottom,
+					originalPos, originalPosOrder, originalRouteOrder, originalRoute, guard,
+				); err != nil {
+					return err
+				}
+				return guard.Finish()
+			}
+		}
 	}
 
 	// Move out of the way for sequential concave-aware corner packing.
@@ -526,45 +566,9 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 
 	occupied := make(map[geo.Point]struct{})
 
-	canMoveLeft := true
-	canMoveRight := true
-	canMoveTop := true
-	canMoveBottom := true
-
-	if edgesPlaced && root != nil {
-		for _, e := range root.Edges {
-			if err := guard.Step(); err != nil {
-				return err
-			}
-			var seg *geo.Segment
-			if e.From == root {
-				seg = geo.NewSegment(e.Points[0], e.Points[1])
-			} else {
-				seg = geo.NewSegment(e.Points[len(e.Points)-1], e.Points[len(e.Points)-2])
-			}
-			if seg.Start.Y == seg.End.Y {
-				if seg.Start.X < seg.End.X {
-					canMoveRight = false
-				}
-				if seg.Start.X > seg.End.X {
-					canMoveLeft = false
-				}
-			} else if seg.Start.X == seg.End.X {
-				if seg.Start.Y < seg.End.Y {
-					canMoveBottom = false
-				}
-				if seg.Start.Y > seg.End.Y {
-					canMoveTop = false
-				}
-			} else {
-				// It's a diagonal line, can't risk any movement
-				canMoveRight = false
-				canMoveLeft = false
-				canMoveTop = false
-				canMoveBottom = false
-				break
-			}
-		}
+	canMoveLeft, canMoveRight, canMoveTop, canMoveBottom, err := binPackMovableSides(root, edgesPlaced, guard)
+	if err != nil {
+		return err
 	}
 
 	failed := false
@@ -1072,19 +1076,8 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 		if err := restoreOriginalPackState(g, originalPosOrder, originalPos, originalRouteOrder, originalRoute, guard); err != nil {
 			return err
 		}
-		for i, ns := range containedSubgraphs {
-			dx, dy := best2DOffsets[i].X, best2DOffsets[i].Y
-			for _, n := range ns {
-				if err := guard.Step(); err != nil {
-					return err
-				}
-				n.Translate(dx, dy)
-			}
-			if edgesPlaced {
-				if err := translateSubgraphRoutes(ns, originalPos, guard); err != nil {
-					return err
-				}
-			}
+		if err := applyBinPack2DOffsets(containedSubgraphs, best2DOffsets, edgesPlaced, originalPos, guard); err != nil {
+			return err
 		}
 		afterBinPackScore = best2DScore
 		failed = false
@@ -1103,118 +1096,277 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 		}
 	}
 
-	if root != nil && root.Cluster == nil {
-		// record state to revert to if fitting to the children's packed position causes a bad state
-		// we need to save positions of packed children not in toPack
-		descendants, err := g.AllDescendantNodesWithWorkGuard(root, true, guard)
-		if err != nil {
+	if err := binPackWrapAndValidateContainer(
+		g, root, edgesPlaced, graphIncidentEdges,
+		canMoveLeft, canMoveRight, canMoveTop, canMoveBottom,
+		originalPos, originalPosOrder, originalRouteOrder, originalRoute, guard,
+	); err != nil {
+		return err
+	}
+	return guard.Finish()
+}
+
+func binPackMovableSides(
+	root *layoutgraph.Node,
+	edgesPlaced bool,
+	guard *limits.WorkGuard,
+) (canMoveLeft, canMoveRight, canMoveTop, canMoveBottom bool, err error) {
+	canMoveLeft, canMoveRight, canMoveTop, canMoveBottom = true, true, true, true
+	if !edgesPlaced || root == nil {
+		return canMoveLeft, canMoveRight, canMoveTop, canMoveBottom, nil
+	}
+	for _, e := range root.Edges {
+		if err := guard.Step(); err != nil {
+			return false, false, false, false, err
+		}
+		var seg *geo.Segment
+		if e.From == root {
+			seg = geo.NewSegment(e.Points[0], e.Points[1])
+		} else {
+			seg = geo.NewSegment(e.Points[len(e.Points)-1], e.Points[len(e.Points)-2])
+		}
+		if seg.Start.Y == seg.End.Y {
+			if seg.Start.X < seg.End.X {
+				canMoveRight = false
+			}
+			if seg.Start.X > seg.End.X {
+				canMoveLeft = false
+			}
+		} else if seg.Start.X == seg.End.X {
+			if seg.Start.Y < seg.End.Y {
+				canMoveBottom = false
+			}
+			if seg.Start.Y > seg.End.Y {
+				canMoveTop = false
+			}
+		} else {
+			// It's a diagonal line, can't risk any movement
+			return false, false, false, false, nil
+		}
+	}
+	return canMoveLeft, canMoveRight, canMoveTop, canMoveBottom, nil
+}
+
+func applyBinPack2DOffsets(
+	containedSubgraphs []layoutgraph.Nodes,
+	offsets []geo.Point,
+	edgesPlaced bool,
+	originalPos map[*layoutgraph.Node]pointerSnapshot[geo.Point],
+	guard *limits.WorkGuard,
+) error {
+	for i, ns := range containedSubgraphs {
+		if err := guard.Step(); err != nil {
 			return err
 		}
-		for _, node := range descendants {
+		dx, dy := offsets[i].X, offsets[i].Y
+		for _, n := range ns {
 			if err := guard.Step(); err != nil {
 				return err
 			}
-			if _, in := originalPos[node]; !in {
-				originalPos[node] = snapshotPointer(node.TopLeft)
-				originalPosOrder = append(originalPosOrder, node)
+			n.Translate(dx, dy)
+		}
+		if edgesPlaced {
+			if err := translateSubgraphRoutes(ns, originalPos, guard); err != nil {
+				return err
 			}
 		}
+	}
+	return nil
+}
 
-		rootX := root.TopLeft.X
-		rootY := root.TopLeft.Y
-		rootWidth, rootHeight := root.Width, root.Height
-		originalRootBox := geo.Box{
-			TopLeft: geo.NewPoint(rootX, rootY),
-			Width:   rootWidth,
-			Height:  rootHeight,
-		}
-
-		if err := binPackWrapChildren(root, guard); err != nil {
+func binPackWrapAndValidateContainer(
+	g *layoutgraph.Graph,
+	root *layoutgraph.Node,
+	edgesPlaced bool,
+	graphIncidentEdges []*layoutgraph.Edge,
+	canMoveLeft, canMoveRight, canMoveTop, canMoveBottom bool,
+	originalPos map[*layoutgraph.Node]pointerSnapshot[geo.Point],
+	originalPosOrder []*layoutgraph.Node,
+	originalRouteOrder []*layoutgraph.Edge,
+	originalRoute map[*layoutgraph.Edge][]*geo.Point,
+	guard *limits.WorkGuard,
+) error {
+	if root == nil || root.Cluster != nil {
+		return nil
+	}
+	// record state to revert to if fitting to the children's packed position causes a bad state
+	// we need to save positions of packed children not in toPack
+	descendants, err := g.AllDescendantNodesWithWorkGuard(root, true, guard)
+	if err != nil {
+		return err
+	}
+	for _, node := range descendants {
+		if err := guard.Step(); err != nil {
 			return err
 		}
-		routedContainerHandled := false
-		if edgesPlaced {
-			decision, err := binPackCanUseRoutedContainerBox(
-				g, root, &originalRootBox, graphIncidentEdges, guard,
-			)
-			if err != nil {
-				return err
-			}
-			switch decision {
-			case routedContainerDeferToSideConstraints:
-			case routedContainerUseProposedBox:
-				routedContainerHandled = true
-			case routedContainerKeepOriginalBox:
-				routedContainerHandled = true
-				root.TopLeft.X = rootX
-				root.TopLeft.Y = rootY
-				root.Width = rootWidth
-				root.Height = rootHeight
-			default:
-				return fmt.Errorf("TALA BinPack received an invalid routed-container decision")
-			}
+		if _, in := originalPos[node]; !in {
+			originalPos[node] = snapshotPointer(node.TopLeft)
+			originalPosOrder = append(originalPosOrder, node)
 		}
-		if !routedContainerHandled {
-			// Preserve each immovable border coordinate independently instead of
-			// resetting width/height after shifting TopLeft.
-			newLeft := root.TopLeft.X
-			newRight := root.TopLeft.X + root.Width
-			newTop := root.TopLeft.Y
-			newBottom := root.TopLeft.Y + root.Height
-			if !canMoveLeft {
-				newLeft = rootX
-			}
-			if !canMoveRight {
-				newRight = rootX + rootWidth
-			}
-			if !canMoveTop {
-				newTop = rootY
-			}
-			if !canMoveBottom {
-				newBottom = rootY + rootHeight
-			}
-			root.TopLeft.X = newLeft
-			root.TopLeft.Y = newTop
-			root.Width = newRight - newLeft
-			root.Height = newBottom - newTop
-			if root.Shape.AspectRatio1() {
-				size := math.Max(root.Width, root.Height)
-				root.Width = size
-				root.Height = size
-			}
-		}
+	}
 
-		childrenFit := root.Width > 0 && root.Height > 0
-		if childrenFit {
-			innerBox := root.InnerBox()
-			for _, child := range g.Containers[root] {
-				if err := guard.Step(); err != nil {
-					return err
-				}
-				if !layoutgraph.Covers(innerBox, &child.Box) {
-					childrenFit = false
-					break
-				}
-			}
+	rootX := root.TopLeft.X
+	rootY := root.TopLeft.Y
+	rootWidth, rootHeight := root.Width, root.Height
+	originalRootBox := geo.Box{
+		TopLeft: geo.NewPoint(rootX, rootY),
+		Width:   rootWidth,
+		Height:  rootHeight,
+	}
+
+	if err := binPackWrapChildren(root, guard); err != nil {
+		return err
+	}
+	routedContainerHandled := false
+	if edgesPlaced {
+		decision, err := binPackCanUseRoutedContainerBox(
+			g, root, &originalRootBox, graphIncidentEdges, guard,
+		)
+		if err != nil {
+			return err
 		}
-		badState := false
-		if childrenFit {
-			badState, err = g.IsBadStateWithWorkGuard(root, nil, false, guard)
-			if err != nil {
-				return err
-			}
-		}
-		if !childrenFit || badState {
-			if err := restoreOriginalPackState(g, originalPosOrder, originalPos, originalRouteOrder, originalRoute, guard); err != nil {
-				return err
-			}
+		switch decision {
+		case routedContainerDeferToSideConstraints:
+		case routedContainerUseProposedBox:
+			routedContainerHandled = true
+		case routedContainerKeepOriginalBox:
+			routedContainerHandled = true
 			root.TopLeft.X = rootX
 			root.TopLeft.Y = rootY
 			root.Width = rootWidth
 			root.Height = rootHeight
+		default:
+			return fmt.Errorf("TALA BinPack received an invalid routed-container decision")
 		}
 	}
-	return guard.Finish()
+	if !routedContainerHandled {
+		// Preserve each immovable border coordinate independently instead of
+		// resetting width/height after shifting TopLeft.
+		newLeft := root.TopLeft.X
+		newRight := root.TopLeft.X + root.Width
+		newTop := root.TopLeft.Y
+		newBottom := root.TopLeft.Y + root.Height
+		if !canMoveLeft {
+			newLeft = rootX
+		}
+		if !canMoveRight {
+			newRight = rootX + rootWidth
+		}
+		if !canMoveTop {
+			newTop = rootY
+		}
+		if !canMoveBottom {
+			newBottom = rootY + rootHeight
+		}
+		root.TopLeft.X = newLeft
+		root.TopLeft.Y = newTop
+		root.Width = newRight - newLeft
+		root.Height = newBottom - newTop
+		if root.Shape.AspectRatio1() {
+			size := math.Max(root.Width, root.Height)
+			root.Width = size
+			root.Height = size
+		}
+	}
+
+	childrenFit := root.Width > 0 && root.Height > 0
+	if childrenFit {
+		innerBox := root.InnerBox()
+		for _, child := range g.Containers[root] {
+			if err := guard.Step(); err != nil {
+				return err
+			}
+			if !layoutgraph.Covers(innerBox, &child.Box) {
+				childrenFit = false
+				break
+			}
+		}
+	}
+	badState := false
+	if childrenFit {
+		badState, err = g.IsBadStateWithWorkGuard(root, nil, false, guard)
+		if err != nil {
+			return err
+		}
+	}
+	if !childrenFit || badState {
+		if err := restoreOriginalPackState(g, originalPosOrder, originalPos, originalRouteOrder, originalRoute, guard); err != nil {
+			return err
+		}
+		root.TopLeft.X = rootX
+		root.TopLeft.Y = rootY
+		root.Width = rootWidth
+		root.Height = rootHeight
+	}
+	return nil
+}
+
+// nodeTopDecorationOverhang returns how far node's outside-top or border-top
+// label or outside-top icon extends above node.TopLeft.Y (matching
+// packNodeBounds and expandBorderLabelBounds). Self-edge loop offsets and
+// 3d/multiple modifier offsets are excluded so only top decorations trigger
+// row body-top alignment.
+func nodeTopDecorationOverhang(node *layoutgraph.Node) float64 {
+	if node == nil || node.TopLeft == nil {
+		return 0
+	}
+	top := node.TopLeft.Y
+	if node.Label != nil {
+		if node.Label.Position.IsOutside() {
+			labelTL := packOutsideLabelTopLeft(node, node.Label.Position, node.Label.Width, node.Label.Height)
+			if labelTL.Y < node.TopLeft.Y {
+				top = math.Min(top, math.Floor(labelTL.Y-float64(label.PADDING)))
+			}
+		} else if node.Label.Position.IsBorder() {
+			if labelTL := node.LabelTopLeft(node.Label.Position, node.Label.Width, node.Label.Height); labelTL != nil && labelTL.Y < node.TopLeft.Y {
+				top = math.Min(top, math.Floor(labelTL.Y-float64(label.PADDING)))
+			}
+		}
+	}
+	if node.Icon != nil && !node.IsImage() && node.Icon.Position.IsOutside() {
+		iconSize := node.OutsideIconReserve()
+		iconTL := packOutsideLabelTopLeft(node, node.Icon.Position, iconSize, iconSize)
+		outsidePadding := 2. * label.PADDING
+		top = math.Min(top, math.Floor(iconTL.Y-outsidePadding))
+	}
+	if node.TopLeft.Y > top {
+		return node.TopLeft.Y - top
+	}
+	return 0
+}
+
+// allSingleEdgeFreeRootChild reports whether every subgraph in subgraphs is a
+// single direct child of root with no edges (including self-edges), so each
+// movable item is a simple convex box with no multi-node concave corners or
+// loop overhangs to interlock.
+func allSingleEdgeFreeRootChild(subgraphs []layoutgraph.Nodes, root *layoutgraph.Node, guard *limits.WorkGuard) (bool, error) {
+	for _, ns := range subgraphs {
+		if err := guard.Step(); err != nil {
+			return false, err
+		}
+		direct := 0
+		for _, n := range ns {
+			if err := guard.Step(); err != nil {
+				return false, err
+			}
+			if n == nil {
+				return false, nil
+			}
+			if n.Container == root {
+				if len(n.Edges) > 0 {
+					return false, nil
+				}
+				direct++
+				if direct > 1 {
+					return false, nil
+				}
+			}
+		}
+		if direct != 1 {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 func restoreOriginalPackState(
@@ -1316,25 +1468,48 @@ func evaluateBinPack2DLayouts(
 		if err != nil {
 			return nil, worstPackingScore, worstPackingScore, err
 		}
+		minBodyTop := math.Inf(1)
 		gapX := subgraphPadding
 		for _, node := range ns {
 			if err := guard.Step(); err != nil {
 				return nil, worstPackingScore, worstPackingScore, err
 			}
 			if node.Container == root {
+				if node.TopLeft != nil && node.TopLeft.Y < minBodyTop {
+					minBodyTop = node.TopLeft.Y
+				}
 				expandBorderLabelBounds(node, &tl, &br)
 				if node.IsTable() {
 					gapX = layoutgraph.TableNodeGap
 				}
 			}
 		}
+		topOverhang := 0.0
+		if !math.IsInf(minBodyTop, 0) {
+			for _, node := range ns {
+				if err := guard.Step(); err != nil {
+					return nil, worstPackingScore, worstPackingScore, err
+				}
+				if node.Container != root || node.TopLeft == nil {
+					continue
+				}
+				if over := nodeTopDecorationOverhang(node); over > 0 {
+					// Measure only the portion of the decoration that actually
+					// extends above the subgraph's topmost body edge.
+					if eff := minBodyTop - (node.TopLeft.Y - over); eff > topOverhang {
+						topOverhang = eff
+					}
+				}
+			}
+		}
 		itemTLs[i] = tl
 		items[i] = packItem{
-			index:  i,
-			width:  br.X - tl.X,
-			height: br.Y - tl.Y,
-			gapX:   gapX,
-			gapY:   subgraphPadding,
+			index:       i,
+			width:       br.X - tl.X,
+			height:      br.Y - tl.Y,
+			gapX:        gapX,
+			gapY:        subgraphPadding,
+			topOverhang: topOverhang,
 		}
 	}
 

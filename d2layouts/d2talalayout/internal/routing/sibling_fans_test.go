@@ -178,6 +178,119 @@ func TestSiblingFanStraightSetback(t *testing.T) {
 	}
 }
 
+// The same mixed pair admits two reflected Ls or two reflected doglegs.
+// The lower side exit and the forward turn can be blocked independently.
+func TestSiblingFanPrefersFewerClearBends(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		markerX   float64
+		blockSide bool
+		twoWay    bool
+		wantBends int // -1 keeps the asymmetric original.
+	}{
+		{"both clear", 400, false, false, 1},
+		{"reversed two-way branch", 400, false, true, 1},
+		{"diamond blocks dogleg", 128, false, false, 1},
+		{"side exit blocked", 400, true, false, 2},
+		{"both blocked", 128, true, false, -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, add := corridorFixture()
+			hub := add(0, -45, 60, 90)
+			up := g.Connect(add(180, -130, 44, 40), hub)
+			down := g.Connect(hub, add(180, 90, 44, 40))
+			up.SourceArrowhead, down.TargetArrowhead = layoutgraph.TriangleArrowhead, layoutgraph.TriangleArrowhead
+			hub.Hierarchy.Levels()[up.From], hub.Hierarchy.Levels()[down.To] = 1, 1
+			if tc.twoWay {
+				up.TargetArrowhead = layoutgraph.TriangleArrowhead
+			}
+			up.Points = shortcutTestPoints(180, -110, 30, -110, 30, -45)
+			down.Points = shortcutTestPoints(60, 20, 120, 20, 120, 110, 180, 110)
+			x := tc.markerX
+			other := g.Connect(add(x-3, -95, 6, 6), add(x-3, -60, 6, 6))
+			other.TargetArrowhead = "diamond"
+			other.Points = shortcutTestPoints(x, -89, x, -60)
+			if tc.blockSide {
+				add(-4, 66, 68, 12)
+			}
+			u, d, fixed := captureExactRouteTest(up), captureExactRouteTest(down), captureExactRouteTest(other)
+
+			if err := RefineSiblingFans(t.Context(), g, nil); err != nil {
+				t.Fatal(err)
+			}
+			if fixed.changed() {
+				t.Fatal("moved the wire carrying the diamond")
+			}
+			if tc.wantBends < 0 {
+				if u.changed() || d.changed() {
+					t.Fatal("installed part of an obstructed fan")
+				}
+				return
+			}
+			if shortcutBends(up.Points) != tc.wantBends || shortcutBends(down.Points) != tc.wantBends || len(up.Points) != len(down.Points) {
+				t.Fatalf("want %d bend(s) per branch, got %s and %s", tc.wantBends, geo.Points(up.Points).ToString(), geo.Points(down.Points).ToString())
+			}
+			for i, p := range up.Points {
+				q := down.Points[len(down.Points)-1-i] // the first branch was declared in reverse
+				if p.X != q.X || p.Y != -q.Y {
+					t.Errorf("vertices %s and %s are not reflected", p.ToString(), q.ToString())
+				}
+			}
+		})
+	}
+}
+
+func TestSiblingFanBalancesWireAndBendsAtEqualReflection(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		hubDepth, lowerY float64
+		wantBends        int
+	}{
+		// The off-center peers give both pairs the same reflection error.
+		{"off-center peers", 60, 160, 1},
+		// The pairs reflect perfectly, but two side exits on this deep hub
+		// would add 136px of wire to save only two bends.
+		{"deep hub", 180, 110, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, add := corridorFixture()
+			hub := add(0, -45, tc.hubDepth, 90)
+			for _, y := range []float64{-110, tc.lowerY} {
+				e := g.Connect(add(300, y-20, 44, 40), hub)
+				e.TargetArrowhead = layoutgraph.TriangleArrowhead
+				slot := math.Copysign(23, y)
+				e.Points = shortcutTestPoints(300, y, 240, y, 240, slot, tc.hubDepth, slot)
+			}
+			if err := RefineSiblingFans(t.Context(), g, nil); err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range g.Edges {
+				if bends := shortcutBends(e.Points); bends != tc.wantBends {
+					t.Errorf("want %d bends, got %v", tc.wantBends, geo.Points(e.Points))
+				}
+			}
+		})
+	}
+}
+
+func TestFanReflectionIgnoresStraightWaypoints(t *testing.T) {
+	g, add := corridorFixture()
+	hub := add(0, -45, 60, 90)
+	up := g.Connect(add(180, -130, 44, 40), hub)
+	down := g.Connect(hub, add(180, 90, 44, 40))
+	up.Points = shortcutTestPoints(180, -110, 30, -110, 30, -45)
+	down.Points = shortcutTestPoints(30, 45, 30, 80, 30, 110, 80, 110, 180, 110)
+	edges := []*layoutgraph.Edge{up, down}
+	track := &nestedTrack{dir: geo.Right}
+	if got := fanReflectionError(hub, edges, nil, track); got != 0 {
+		t.Fatalf("reflected Ls with different waypoints: error %g, want 0", got)
+	}
+	down.Points = shortcutTestPoints(60, 20, 120, 20, 120, 110, 180, 110)
+	if got := fanReflectionError(hub, edges, nil, track); !math.IsInf(got, 1) {
+		t.Fatalf("one elbow and two elbows: error %g, want +Inf", got)
+	}
+}
+
 // A narrow peer can sit within a taller hub's transverse span and still have
 // no space for the compact planner's marker. An elbow from the top face must
 // turn above that face even if a different branch blocks the interior trial.
@@ -252,5 +365,32 @@ func TestSiblingFanDistributesCrowdedFaces(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Already-straight branches on a compact hub whose incumbent port sits closer
+// than fanMarkerPitch (but at least fanMarkerPitch/2) to one corner still
+// reflect symmetrically instead of staying lopsided.
+func TestFitReflectedStraightLanesCompactStraightHub(t *testing.T) {
+	g, add := corridorFixture()
+	hub := add(62, 104, 71, 44)
+	left := add(0, 0, 94, 44)
+	right := add(114, 0, 70, 44)
+	e1 := g.Connect(hub, left)
+	e1.SourceArrowhead = layoutgraph.TriangleArrowhead
+	e1.Points = shortcutTestPoints(86, 104, 86, 44)
+	e2 := g.Connect(hub, right)
+	e2.SourceArrowhead = layoutgraph.TriangleArrowhead
+	e2.Points = shortcutTestPoints(122, 104, 122, 44)
+
+	if err := RefineSiblingFans(t.Context(), g, nil); err != nil {
+		t.Fatal(err)
+	}
+	center := hub.TopLeft.X + hub.Width/2
+	if len(e1.Points) != 2 || len(e2.Points) != 2 {
+		t.Fatalf("want straight branches, got %v and %v", geo.Points(e1.Points), geo.Points(e2.Points))
+	}
+	if math.Abs(e1.Points[0].X+e2.Points[0].X-2*center) > 1 {
+		t.Fatalf("compact hub branches %v and %v do not reflect about x=%g", e1.Points[0], e2.Points[0], center)
 	}
 }
