@@ -177,8 +177,9 @@ func TestMeasureMarkdownNestedTablesLinearTime(t *testing.T) {
 	ruler, err := textmeasure.NewRuler()
 	require.NoError(t, err)
 
-	// 12-level nested HTML table previously triggered 16^12 redundant recursive calls.
-	const depth = 12
+	// 30-level nested HTML table previously triggered 16^30 calls in
+	// measureMarkdownNode and 2^30 calls in paintTable.
+	const depth = 30
 	var b strings.Builder
 	for range depth {
 		b.WriteString("<table><tbody><tr><td>")
@@ -196,16 +197,31 @@ func TestMeasureMarkdownNestedTablesLinearTime(t *testing.T) {
 	assert.Less(t, time.Since(start), 2*time.Second)
 }
 
-func TestMeasureMarkdownPreCarriageReturn(t *testing.T) {
+func TestMeasureMarkdownPreAndParagraphCarriageReturn(t *testing.T) {
 	t.Parallel()
 	ruler, err := textmeasure.NewRuler()
 	require.NoError(t, err)
 
-	wCR, _, err := textmeasure.MeasureMarkdown("<pre>eighty&#13;eight</pre>", ruler, nil, nil, 16)
+	layoutPreCR, err := textmeasure.LayoutMarkdown("<pre>eighty&#13;eight</pre>", ruler, nil, nil, 16)
 	require.NoError(t, err)
-	wSp, _, err := textmeasure.MeasureMarkdown("<pre>eighty eight</pre>", ruler, nil, nil, 16)
+	layoutPreSp, err := textmeasure.LayoutMarkdown("<pre>eighty eight</pre>", ruler, nil, nil, 16)
 	require.NoError(t, err)
-	assert.Equal(t, wSp, wCR)
+	assert.Equal(t, layoutPreSp.Width, layoutPreCR.Width)
+	var preTexts []string
+	for _, p := range layoutPreCR.Primitives {
+		if p.Kind == textmeasure.MarkdownTextPrimitive {
+			assert.False(t, strings.ContainsRune(p.Text, '\r'), "paintPre leaked raw CR: %q", p.Text)
+			preTexts = append(preTexts, p.Text)
+		}
+	}
+	assert.Contains(t, preTexts, "eighty eight")
+
+	// Non-code paragraphs must also normalize bare '\r' in legacy outer-box measurement.
+	wParaCR, _, err := textmeasure.MeasureMarkdown("<p>eighty&#13;eight</p>", ruler, nil, nil, 16)
+	require.NoError(t, err)
+	wParaSp, _, err := textmeasure.MeasureMarkdown("<p>eighty eight</p>", ruler, nil, nil, 16)
+	require.NoError(t, err)
+	assert.Equal(t, wParaSp, wParaCR)
 }
 
 func TestMeasureMarkdownBlockquoteTrailingComment(t *testing.T) {
@@ -215,9 +231,12 @@ func TestMeasureMarkdownBlockquoteTrailingComment(t *testing.T) {
 
 	_, hPlain, err := textmeasure.MeasureMarkdown("<blockquote><p>hello</p></blockquote>", ruler, nil, nil, 16)
 	require.NoError(t, err)
-	_, hComment, err := textmeasure.MeasureMarkdown("<blockquote><p>hello</p><!-- -->\n</blockquote>", ruler, nil, nil, 16)
+	_, hEmptyComment, err := textmeasure.MeasureMarkdown("<blockquote><p>hello</p><!-- -->\n</blockquote>", ruler, nil, nil, 16)
 	require.NoError(t, err)
-	assert.Equal(t, hPlain, hComment)
+	_, hTextComment, err := textmeasure.MeasureMarkdown("<blockquote><p>hello</p><!-- trailing note -->\n</blockquote>", ruler, nil, nil, 16)
+	require.NoError(t, err)
+	assert.Equal(t, hPlain, hEmptyComment)
+	assert.Equal(t, hPlain, hTextComment)
 }
 
 func TestMeasureMarkdownInlineTrailingBR(t *testing.T) {
@@ -225,14 +244,31 @@ func TestMeasureMarkdownInlineTrailingBR(t *testing.T) {
 	ruler, err := textmeasure.NewRuler()
 	require.NoError(t, err)
 
-	layout, err := textmeasure.LayoutMarkdown("**a<br>**b", ruler, nil, nil, 16)
+	for _, md := range []string{"**a<br>**b", "<strong>a<br> </strong>b"} {
+		layout, err := textmeasure.LayoutMarkdown(md, ruler, nil, nil, 16)
+		require.NoError(t, err)
+		// Two rendered lines at 16px * 1.5 = 24px each require at least 48px height so
+		// "b" is not clipped off the bottom.
+		assert.GreaterOrEqual(t, layout.Height, 48, md)
+	}
+
+	// Heading with inline trailing <br> must not double-count lineHeight in paintBlock.
+	h1Inline, err := textmeasure.LayoutMarkdown("# **a<br>**b", ruler, nil, nil, 16)
 	require.NoError(t, err)
-	// Two rendered lines at 16px * 1.5 = 24px each require at least 48px height so
-	// "b" is not clipped off the bottom.
-	assert.GreaterOrEqual(t, layout.Height, 48)
+	h1Plain, err := textmeasure.LayoutMarkdown("# a<br>b", ruler, nil, nil, 16)
+	require.NoError(t, err)
+	assert.Equal(t, h1Plain.Height, h1Inline.Height)
+	var borderY float64
+	for _, p := range h1Inline.Primitives {
+		if p.Kind == textmeasure.MarkdownRectPrimitive && p.FillRole == textmeasure.MarkdownColorBorderMuted {
+			borderY = p.Y
+		}
+	}
+	// 2 lines at 32px * 1.25 = 80px + 0.3*32px padding = ~90px (must not jump to ~130px).
+	assert.InDelta(t, 90, borderY, 4)
 }
 
-func TestLayoutMarkdownConsecutiveSoftHyphensDoNotDuplicateText(t *testing.T) {
+func TestLayoutMarkdownSoftHyphensDoNotLeakOrEmitEmptyPrimitives(t *testing.T) {
 	t.Parallel()
 	ruler, err := textmeasure.NewRuler()
 	require.NoError(t, err)
@@ -243,18 +279,40 @@ func TestLayoutMarkdownConsecutiveSoftHyphensDoNotDuplicateText(t *testing.T) {
 	}{
 		{"# `long\u00ad\u00adlonglonglonglong`", "long-longlonglonglong"},
 		{"# `long \u00adlonglonglonglong`", "long -longlonglonglong"},
+		// Space after \u00ad wraps the line (consuming the break space) without leaking \u00ad.
+		{"# `long\u00ad longlonglonglong`", "longlonglonglonglong"},
+		{"# `long\u00ad!longlonglonglong`", "long!longlonglonglong"},
 	} {
 		layout, err := textmeasure.LayoutMarkdown(tc.md, ruler, nil, nil, 16)
 		require.NoError(t, err)
 		var rendered strings.Builder
 		for _, p := range layout.Primitives {
 			if p.Kind == textmeasure.MarkdownTextPrimitive {
+				assert.NotEmpty(t, p.Text, "emitted empty MarkdownTextPrimitive for %q", tc.md)
 				assert.False(t, strings.Contains(p.Text, "\u00ad"), "soft-hyphen atom leaked raw token text: %q", p.Text)
 				rendered.WriteString(p.Text)
 			}
 		}
 		assert.Equal(t, tc.want, rendered.String(), tc.md)
 	}
+}
+
+func TestLayoutMarkdownSkinToneEmojiAdvance(t *testing.T) {
+	t.Parallel()
+	ruler, err := textmeasure.NewRuler()
+	require.NoError(t, err)
+
+	// U+270C (VICTORY HAND) with skin-tone modifier U+1F3FD is a color emoji
+	// cluster and must receive the 1.25em color-emoji advance rather than 1em.
+	layout, err := textmeasure.LayoutMarkdown("\u270c\U0001f3fd", ruler, nil, nil, 16)
+	require.NoError(t, err)
+	var width float64
+	for _, p := range layout.Primitives {
+		if p.Kind == textmeasure.MarkdownTextPrimitive {
+			width += p.Width
+		}
+	}
+	assert.GreaterOrEqual(t, width, 16*1.25)
 }
 
 func TestNewRulerConcurrentWithFontRegistration(t *testing.T) {

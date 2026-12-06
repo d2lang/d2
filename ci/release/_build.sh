@@ -62,7 +62,7 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # passes on all six release targets while staying under the archive limit below.
 # Includes 50,000 bytes above the 46,600,000-byte baseline for textmeasure,
 # markdown, d2graph, and d2scenebuild measurement parity fixes (macos/amd64
-# measures 46,602,912 bytes).
+# measures 46,607,040 bytes).
 MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-46650000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct

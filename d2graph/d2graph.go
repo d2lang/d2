@@ -952,7 +952,7 @@ func (obj *Object) Text() *d2target.MText {
 	if obj.Class != nil {
 		isBold = false
 	}
-	if obj.Style.Bold != nil && obj.SequenceTimelineOwner() != nil {
+	if obj.Style.Bold != nil && obj.OuterSequenceDiagram() != nil && obj.Class == nil {
 		isBold, _ = strconv.ParseBool(obj.Style.Bold.Value)
 	}
 	return &d2target.MText{
@@ -1259,9 +1259,12 @@ func (obj *Object) AppendReferences(ida []string, ref Reference, unresolvedObj *
 	}
 }
 
-func resolveStyleFont(styleFont *Scalar, fontFamily, monoFontFamily *d2fonts.FontFamily) *d2fonts.FontFamily {
-	if styleFont == nil || strings.EqualFold(styleFont.Value, "default") {
-		return fontFamily
+func resolveStyleFont(styleFont *Scalar, effectiveFontFamily, defaultFontFamily, monoFontFamily *d2fonts.FontFamily) *d2fonts.FontFamily {
+	if styleFont == nil {
+		return effectiveFontFamily
+	}
+	if strings.EqualFold(styleFont.Value, "default") {
+		return defaultFontFamily
 	}
 	if strings.EqualFold(styleFont.Value, "mono") {
 		if monoFontFamily != nil {
@@ -1273,13 +1276,13 @@ func resolveStyleFont(styleFont *Scalar, fontFamily, monoFontFamily *d2fonts.Fon
 	if f, ok := d2fonts.LookupFamily(styleFont.Value); ok {
 		return &f
 	}
-	return fontFamily
+	return effectiveFontFamily
 }
 
 func (obj *Object) GetLabelSize(mtexts []*d2target.MText, ruler *textmeasure.Ruler, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily) (*d2target.TextDimensions, error) {
 	shapeType := strings.ToLower(obj.Shape.Value)
 
-	fontFamily = resolveStyleFont(obj.Style.Font, fontFamily, monoFontFamily)
+	fontFamily = resolveStyleFont(obj.Style.Font, fontFamily, fontFamily, monoFontFamily)
 
 	var dims *d2target.TextDimensions
 	switch shapeType {
@@ -1995,7 +1998,9 @@ func GetTextDimensionsWithMono(mtexts []*d2target.MText, ruler *textmeasure.Rule
 			}
 
 			// count empty leading and trailing lines since ruler will not be able to measure it
-			lines := strings.Split(t.Text, "\n")
+			normalized := strings.ReplaceAll(t.Text, "\r\n", "\n")
+			normalized = strings.ReplaceAll(normalized, "\r", " ")
+			lines := strings.Split(normalized, "\n")
 			hasLeading := false
 			if len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
 				hasLeading = true
@@ -2003,9 +2008,9 @@ func GetTextDimensionsWithMono(mtexts []*d2target.MText, ruler *textmeasure.Rule
 			numTrailing := 0
 			for i := len(lines) - 1; i >= 0; i-- {
 				// MeasureMono sets boundsWithDot=true, so a trailing line containing
-				// spaces/tabs already extends bounds to its Dot.Y; only truly empty
-				// trailing lines (or lines containing only '\r') are unmeasured.
-				if strings.Trim(lines[i], "\r") == "" {
+				// spaces, tabs, or normalized bare '\r' already extends bounds to its
+				// Dot.Y; only truly empty trailing lines are unmeasured.
+				if lines[i] == "" {
 					numTrailing++
 				} else {
 					break
@@ -2052,9 +2057,14 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		}
 	}
 
+	baseFontFamily := fontFamily
 	if g.Theme != nil && g.Theme.SpecialRules.Mono {
-		tmp := d2fonts.SourceCodePro
-		fontFamily = &tmp
+		if monoFontFamily != nil {
+			fontFamily = monoFontFamily
+		} else {
+			tmp := d2fonts.SourceCodePro
+			fontFamily = &tmp
+		}
 	}
 
 	if err := g.setAnnotationDimensions(mtexts, ruler, fontFamily, monoFontFamily); err != nil {
@@ -2124,7 +2134,11 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		}
 		obj.ApplyTextTransform()
 
-		labelDims, err := obj.GetLabelSize(mtexts, ruler, fontFamily, monoFontFamily)
+		objFontFamily := fontFamily
+		if obj.Style.Font != nil && strings.EqualFold(obj.Style.Font.Value, "default") {
+			objFontFamily = baseFontFamily
+		}
+		labelDims, err := obj.GetLabelSize(mtexts, ruler, objFontFamily, monoFontFamily)
 		if err != nil {
 			return err
 		}
@@ -2157,7 +2171,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		paddingX, paddingY := s.GetDefaultPadding()
 		if compactHeader {
 			if sizing := obj.sequenceHeaderSizingText(obj.Text()); sizing != nil {
-				family := resolveStyleFont(obj.Style.Font, fontFamily, monoFontFamily)
+				family := resolveStyleFont(obj.Style.Font, fontFamily, baseFontFamily, monoFontFamily)
 				if dims := GetTextDimensionsWithMono(mtexts, ruler, sizing, family, monoFontFamily); dims != nil {
 					contentBox.Width, contentBox.Height = float64(dims.Width), float64(dims.Height)
 				}
@@ -2201,7 +2215,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		obj.SizeToContent(contentBox.Width, contentBox.Height, paddingX, paddingY)
 	}
 	for _, edge := range g.Edges {
-		usedFont := resolveStyleFont(edge.Style.Font, fontFamily, monoFontFamily)
+		usedFont := resolveStyleFont(edge.Style.Font, fontFamily, baseFontFamily, monoFontFamily)
 
 		measureArrowhead := func(attrs *Attributes) error {
 			if attrs == nil || attrs.Label.Value == "" {
@@ -2211,7 +2225,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 				attrs.Label.Value = strings.ToUpper(attrs.Label.Value)
 			}
 			attrs.ApplyTextTransform()
-			arrowFont := resolveStyleFont(attrs.Style.Font, fontFamily, monoFontFamily)
+			arrowFont := resolveStyleFont(attrs.Style.Font, fontFamily, baseFontFamily, monoFontFamily)
 			t := edge.ArrowheadText(attrs)
 			dims := GetTextDimensionsWithMono(mtexts, ruler, t, arrowFont, monoFontFamily)
 			if dims == nil {

@@ -142,11 +142,15 @@ func MeasureMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily
 	return layout.Width, layout.Height, nil
 }
 
+func isIgnorableMarkdownSibling(n *html.Node) bool {
+	return n.Type == html.CommentNode || (n.Type == html.TextNode && strings.TrimSpace(n.Data) == "")
+}
+
 func hasPrev(n *html.Node) bool {
 	if n.PrevSibling == nil {
 		return false
 	}
-	if strings.TrimSpace(n.PrevSibling.Data) == "" {
+	if isIgnorableMarkdownSibling(n.PrevSibling) {
 		return hasPrev(n.PrevSibling)
 	}
 	return true
@@ -156,8 +160,8 @@ func hasNext(n *html.Node) bool {
 	if n.NextSibling == nil {
 		return false
 	}
-	// skip over empty text nodes
-	if strings.TrimSpace(n.NextSibling.Data) == "" {
+	// skip over empty text and comment nodes
+	if isIgnorableMarkdownSibling(n.NextSibling) {
 		return hasNext(n.NextSibling)
 	}
 	return true
@@ -167,7 +171,7 @@ func getPrev(n *html.Node) *html.Node {
 	if n == nil {
 		return nil
 	}
-	if strings.TrimSpace(n.Data) == "" {
+	if isIgnorableMarkdownSibling(n) {
 		if prev := getPrev(n.PrevSibling); prev != nil {
 			return prev
 		}
@@ -179,7 +183,7 @@ func getNext(n *html.Node) *html.Node {
 	if n == nil {
 		return nil
 	}
-	if strings.TrimSpace(n.Data) == "" {
+	if isIgnorableMarkdownSibling(n) {
 		if next := getNext(n.NextSibling); next != nil {
 			return next
 		}
@@ -218,6 +222,7 @@ func hasAncestorElement(n *html.Node, elType string) bool {
 type blockAttrs struct {
 	width, height, marginTop, marginBottom float64
 	trailingBreak                          bool
+	hasLineBreak                           bool
 	extraData                              interface{}
 }
 
@@ -384,6 +389,7 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 					spaceWidths += spaceWidth
 				}
 			} else {
+				str = normalizeCarriageReturns(str)
 				str = strings.ReplaceAll(str, "\n", " ")
 				str = strings.ReplaceAll(str, "\t", " ")
 				if strings.HasPrefix(str, " ") {
@@ -492,12 +498,17 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 			var blocks []blockAttrs
 			var inlineBlock *blockAttrs
 			endedWithBreak := false
+			sawBreak := false
 			// first create blocks from combined inline elements, then combine all blocks
 			// inlineBlock will be non-nil while inline elements are being combined into a block
 			endInlineBlock := func() {
 				if !isCode && inlineBlock.height > 0 {
 					if cssLineBoxes {
-						inlineBlock.height = lineHeightPx
+						if inlineBlock.hasLineBreak {
+							inlineBlock.height = go2.Max(inlineBlock.height, lineHeightPx)
+						} else {
+							inlineBlock.height = lineHeightPx
+						}
 					} else if inlineBlock.height < lineHeightPx {
 						inlineBlock.height = lineHeightPx
 					}
@@ -530,13 +541,21 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 					blocks = append(blocks, *newBlock)
 				} else if child.Type == html.ElementNode && child.Data == "br" {
 					endedWithBreak = true
+					sawBreak = true
 					if inlineBlock != nil {
 						endInlineBlock()
 					} else {
 						block.height += lineHeightPx
 					}
 				} else if childBlock.isNotEmpty() {
+					if !isCode && child.Type == html.TextNode && strings.TrimSpace(child.Data) == "" && endedWithBreak {
+						// Collapsible whitespace right after <br> does not cancel the line break.
+						continue
+					}
 					endedWithBreak = childBlock.trailingBreak
+					if childBlock.hasLineBreak {
+						sawBreak = true
+					}
 					if inlineBlock == nil {
 						// start inline block with child
 						inlineBlock = &childBlock
@@ -547,6 +566,7 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 
 						inlineBlock.marginTop = go2.Max(inlineBlock.marginTop, childBlock.marginTop)
 						inlineBlock.marginBottom = go2.Max(inlineBlock.marginBottom, childBlock.marginBottom)
+						inlineBlock.hasLineBreak = inlineBlock.hasLineBreak || childBlock.hasLineBreak
 					}
 					if childBlock.trailingBreak {
 						endInlineBlock()
@@ -556,8 +576,13 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 			if inlineBlock != nil {
 				endInlineBlock()
 			}
-			if endedWithBreak && !isBlockElement(n.Data) {
-				block.trailingBreak = true
+			if !isBlockElement(n.Data) {
+				if endedWithBreak {
+					block.trailingBreak = true
+				}
+				if sawBreak {
+					block.hasLineBreak = true
+				}
 			}
 
 			var prevMarginBottom float64
@@ -630,7 +655,7 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 			// bounds alone undercount leading and blank lines. The compatibility
 			// measurement keeps its historical glyph-bound height; only native
 			// painting uses the exact CSS content height.
-			if lineCount := markdownPreLineCount(markdownNodeText(n)); cssLineBoxes && lineCount > 0 {
+			if lineCount := markdownPreLineCount(normalizeCarriageReturns(markdownNodeText(n))); cssLineBoxes && lineCount > 0 {
 				cssContentHeight := float64(lineCount) * LineHeight_pre * FontSize_pre_code_em * cssFontSize
 				block.height = go2.Max(block.height, cssContentHeight)
 			}

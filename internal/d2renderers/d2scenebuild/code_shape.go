@@ -121,7 +121,7 @@ func (b *builder) buildCodeTextRuns(object, idPrefix string, targetText d2target
 	if lexer == nil {
 		lexer = lexers.Fallback
 	}
-	iterator, err := tokeniseCode(lexer, targetText.Label)
+	iterator, err := tokeniseCode(lexer, normalizeLabelCarriageReturns(targetText.Label))
 	if err != nil {
 		return nil, fmt.Errorf("scene: %s tokenize %s code: %w", object, targetText.Language, err)
 	}
@@ -239,8 +239,11 @@ func cloneCodeStrokeWithoutDashes(stroke *d2scene.Stroke) *d2scene.Stroke {
 }
 
 func codeTokenText(value string) string {
-	value = strings.TrimSuffix(value, "\n")
-	value = strings.TrimSuffix(value, "\r")
+	if strings.HasSuffix(value, "\r\n") {
+		value = strings.TrimSuffix(value, "\r\n")
+	} else {
+		value = strings.TrimSuffix(value, "\n")
+	}
 	if strings.ContainsRune(value, '\r') {
 		value = strings.ReplaceAll(value, "\r", " ")
 	}

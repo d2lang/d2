@@ -302,6 +302,10 @@ func (t *Ruler) scaleUnicode(w float64, font d2fonts.Font, s string) float64 {
 	// Markdown has a separate CSS fallback path below; changing this function
 	// would resize unrelated diagrams that happen to contain Unicode text.
 	if uniseg.GraphemeClusterCount(s) != len(s) {
+		atlas := t.atlases[font]
+		if atlas == nil {
+			return w
+		}
 		for _, line := range strings.Split(s, "\n") {
 			lineW, _ := t.MeasurePrecise(font, line)
 			graphemes := newGraphemes(line)
@@ -322,7 +326,7 @@ func (t *Ruler) scaleUnicode(w float64, font d2fonts.Font, s string) float64 {
 					}
 
 					var glyphBounds *rect
-					_, _, glyphBounds, dot = t.atlases[font].DrawRune(previous, r, dot)
+					_, _, glyphBounds, dot = atlas.DrawRune(previous, r, dot)
 					bounds = bounds.union(glyphBounds)
 					previous = r
 				}
@@ -483,6 +487,10 @@ func (t *Ruler) scaleUnicodeLegacy(w float64, fontSpec d2fonts.Font, s string) f
 	if filteredIgnorables {
 		w = 0
 	}
+	atlas := t.atlases[fontSpec]
+	if atlas == nil {
+		return w
+	}
 	for _, line := range strings.Split(measurementText, "\n") {
 		lineW, _ := t.MeasurePrecise(fontSpec, line)
 		lineFloor := lineW
@@ -502,7 +510,7 @@ func (t *Ruler) scaleUnicodeLegacy(w float64, fontSpec d2fonts.Font, s string) f
 					continue
 				}
 				var glyphBounds *rect
-				_, _, glyphBounds, dot = t.atlases[fontSpec].DrawRune(previous, r, dot)
+				_, _, glyphBounds, dot = atlas.DrawRune(previous, r, dot)
 				bounds = bounds.union(glyphBounds)
 				previous = r
 			}
