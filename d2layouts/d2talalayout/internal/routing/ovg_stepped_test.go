@@ -603,7 +603,7 @@ func (ovgNode *OVGNode) hasUnobstructedLineToPorts(ovg *OVG, portIndex *ovgPortI
 				if gNode == otherGNode {
 					continue
 				}
-				if gNode.IsInvisible {
+				if gNode.IsInvisible || otherGNode.IsInvisible {
 					continue
 				}
 				// don't count nodes of the same sequence as blocking each other

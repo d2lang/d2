@@ -265,7 +265,7 @@ func (view *ovgPortView) unobstructedCounted(point *geo.Point, byX, byY []int, n
 				if owner.node == otherGNode {
 					continue
 				}
-				if owner.invisible {
+				if owner.invisible || otherGNode.IsInvisible {
 					continue
 				}
 				if owner.sequence != nil && otherGNode.Sequence != nil && owner.sequence == otherGNode.Sequence {

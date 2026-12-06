@@ -116,6 +116,24 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 		}
 
 		for _, edge := range edges {
+			if err := guard.step(); err != nil {
+				return err
+			}
+			if edge.IsLoop() || edge.IsCurve || len(edge.Points) < 5 {
+				continue
+			}
+			for changed := true; changed; {
+				unlooped, ok, err := unloopSelfCrossingOrthogonal(edge, edge.Points, guard)
+				if err != nil {
+					return err
+				}
+				changed = ok
+				if ok {
+					edge.Points = unlooped
+				}
+			}
+		}
+		for _, edge := range edges {
 			if edge.IsLoop() || edge.HasTableColumn() {
 				if err := guard.step(); err != nil {
 					return err
