@@ -30,7 +30,7 @@ type edgeLabelPlacement struct {
 	blocker   *layoutgraph.Node
 }
 
-// Only positions clear of all shapes are eligible. During repair look for a
+// Only positions clear of all shapes and edges are eligible. During repair look for a
 // position blocked by a single label, then a collision-free home for that label.
 type edgeLabelAlternatives struct {
 	conflicts int
