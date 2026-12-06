@@ -902,3 +902,122 @@ func TestBalanceEdgeSegmentsDoesNotMergeOnePixelApartTracks(t *testing.T) {
 		}
 	})
 }
+
+func TestBalanceEdgeSegmentsDoesNotCollideAcrossShortNode(t *testing.T) {
+	ctx := withTestLogger(context.Background(), t)
+
+	t.Run("vertical_varying_widths_short_nodes", func(t *testing.T) {
+		g := layoutgraph.NewGraph()
+		// 37px-tall nodes (< segmentSpacingBuffer=40) centered at X=140.5.
+		a := layoutgraph.NewNode(1, 211, 37)
+		a.TopLeft = geo.NewPoint(35, 0)
+		b := layoutgraph.NewNode(2, 281, 37)
+		b.TopLeft = geo.NewPoint(0, 79)
+		c := layoutgraph.NewNode(3, 237, 37)
+		c.TopLeft = geo.NewPoint(22, 158)
+		d := layoutgraph.NewNode(4, 211, 37)
+		d.TopLeft = geo.NewPoint(35, 237)
+		for _, n := range []*layoutgraph.Node{a, b, c, d} {
+			g.AddNewNodeToContainer(nil, n)
+		}
+
+		ab := g.Connect(a, b)
+		ab.Points = []*geo.Point{geo.NewPoint(141, 37), geo.NewPoint(141, 79)}
+		bc := g.Connect(b, c)
+		bc.Points = []*geo.Point{geo.NewPoint(141, 116), geo.NewPoint(141, 158)}
+		cd := g.Connect(c, d)
+		cd.Points = []*geo.Point{geo.NewPoint(141, 195), geo.NewPoint(141, 237)}
+
+		if err := BalanceEdgeSegments(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+		for name, e := range map[string]*layoutgraph.Edge{"a->b": ab, "b->c": bc, "c->d": cd} {
+			assert.Equal(t, 140.0, e.Points[0].X, "%s start X", name)
+			assert.Equal(t, 140.0, e.Points[1].X, "%s end X", name)
+		}
+	})
+
+	t.Run("vertical_equal_widths_short_nodes_not_bundled", func(t *testing.T) {
+		g := layoutgraph.NewGraph()
+		a := layoutgraph.NewNode(1, 200, 37)
+		a.TopLeft = geo.NewPoint(0, 0)
+		b := layoutgraph.NewNode(2, 200, 37)
+		b.TopLeft = geo.NewPoint(0, 79)
+		c := layoutgraph.NewNode(3, 200, 37)
+		c.TopLeft = geo.NewPoint(0, 158)
+		for _, n := range []*layoutgraph.Node{a, b, c} {
+			g.AddNewNodeToContainer(nil, n)
+		}
+
+		ab := g.Connect(a, b)
+		ab.Points = []*geo.Point{geo.NewPoint(80, 37), geo.NewPoint(80, 79)}
+		bc := g.Connect(b, c)
+		bc.Points = []*geo.Point{geo.NewPoint(120, 116), geo.NewPoint(120, 158)}
+
+		if err := BalanceEdgeSegments(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+		assert.Equal(t, 100.0, ab.Points[0].X)
+		assert.Equal(t, 100.0, ab.Points[1].X)
+		assert.Equal(t, 100.0, bc.Points[0].X)
+		assert.Equal(t, 100.0, bc.Points[1].X)
+	})
+
+	t.Run("parallel_edges_same_gap_still_distribute_without_affecting_next_gap", func(t *testing.T) {
+		g := layoutgraph.NewGraph()
+		a := layoutgraph.NewNode(1, 300, 37)
+		a.TopLeft = geo.NewPoint(0, 0)
+		b := layoutgraph.NewNode(2, 300, 37)
+		b.TopLeft = geo.NewPoint(0, 79)
+		c := layoutgraph.NewNode(3, 300, 37)
+		c.TopLeft = geo.NewPoint(0, 158)
+		for _, n := range []*layoutgraph.Node{a, b, c} {
+			g.AddNewNodeToContainer(nil, n)
+		}
+
+		ab1 := g.Connect(a, b)
+		ab1.Points = []*geo.Point{geo.NewPoint(100, 37), geo.NewPoint(100, 79)}
+		ab2 := g.Connect(a, b)
+		ab2.Points = []*geo.Point{geo.NewPoint(200, 37), geo.NewPoint(200, 79)}
+		bc := g.Connect(b, c)
+		bc.Points = []*geo.Point{geo.NewPoint(100, 116), geo.NewPoint(100, 158)}
+
+		if err := BalanceEdgeSegments(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+		assert.Equal(t, 100.0, ab1.Points[0].X)
+		assert.Equal(t, 200.0, ab2.Points[0].X)
+		assert.Equal(t, 150.0, bc.Points[0].X)
+		assert.Equal(t, 150.0, bc.Points[1].X)
+	})
+
+	t.Run("horizontal_varying_heights_narrow_nodes", func(t *testing.T) {
+		g := layoutgraph.NewGraph()
+		a := layoutgraph.NewNode(1, 37, 200)
+		a.TopLeft = geo.NewPoint(0, 40)
+		b := layoutgraph.NewNode(2, 37, 280)
+		b.TopLeft = geo.NewPoint(79, 0)
+		c := layoutgraph.NewNode(3, 37, 240)
+		c.TopLeft = geo.NewPoint(158, 20)
+		d := layoutgraph.NewNode(4, 37, 200)
+		d.TopLeft = geo.NewPoint(237, 40)
+		for _, n := range []*layoutgraph.Node{a, b, c, d} {
+			g.AddNewNodeToContainer(nil, n)
+		}
+
+		ab := g.Connect(a, b)
+		ab.Points = []*geo.Point{geo.NewPoint(37, 141), geo.NewPoint(79, 141)}
+		bc := g.Connect(b, c)
+		bc.Points = []*geo.Point{geo.NewPoint(116, 141), geo.NewPoint(158, 141)}
+		cd := g.Connect(c, d)
+		cd.Points = []*geo.Point{geo.NewPoint(195, 141), geo.NewPoint(237, 141)}
+
+		if err := BalanceEdgeSegments(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+		for name, e := range map[string]*layoutgraph.Edge{"a->b": ab, "b->c": bc, "c->d": cd} {
+			assert.Equal(t, 140.0, e.Points[0].Y, "%s start Y", name)
+			assert.Equal(t, 140.0, e.Points[1].Y, "%s end Y", name)
+		}
+	})
+}
