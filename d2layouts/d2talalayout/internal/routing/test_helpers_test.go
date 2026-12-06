@@ -81,7 +81,7 @@ func (snapshot exactTestSlice[T]) assertRestored(t *testing.T, got []T, name str
 func (index *ovgCrossingIndex) crossedCount() int {
 	count := len(index.crossedOther)
 	for _, crossed := range index.crossedSlots {
-		if crossed {
+		if crossed > 0 {
 			count++
 		}
 	}
