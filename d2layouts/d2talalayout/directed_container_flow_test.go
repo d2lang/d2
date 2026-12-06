@@ -7,6 +7,7 @@ import (
 
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
@@ -201,4 +202,120 @@ db: {
 				graphAspect(bestL.graph), ar)
 		}
 	}
+}
+
+func TestPerpHierarchicalContainersDetectsReversedAndInvisibleBoundaryFlows(t *testing.T) {
+	ctx := t.Context()
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	buildGraph := func(script string) (*d2graph.Graph, seedInput) {
+		g, _, err := d2compiler.Compile("", strings.NewReader(script), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := g.SetDimensions(nil, ruler, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		in, err := newSeedInput(ctx, g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g, in
+	}
+
+	nodeByAbsID := func(g *d2graph.Graph, in seedInput, absID string) *layoutgraph.Node {
+		for o, id := range in.bindings.objectIDs {
+			if o.AbsID() == absID {
+				for _, n := range in.graph.Nodes {
+					if n.ID == id {
+						return n
+					}
+				}
+			}
+		}
+		t.Fatalf("node %q not found", absID)
+		return nil
+	}
+
+	t.Run("detects-180-degree-reversed-internal-dag", func(t *testing.T) {
+		script := `direction: right
+ext -> box.a
+box: {
+  a -> b
+  b -> c
+}
+`
+		g, in := buildGraph(script)
+		nodeByAbsID(g, in, "ext").TopLeft = geo.NewPoint(0, 100)
+		box := nodeByAbsID(g, in, "box")
+		box.TopLeft = geo.NewPoint(200, 0)
+		box.Width, box.Height = 500, 200
+		// Place a -> b -> c flowing 180 degrees backwards (right-to-left) inside direction: right.
+		nodeByAbsID(g, in, "box.a").TopLeft = geo.NewPoint(580, 70)
+		nodeByAbsID(g, in, "box.b").TopLeft = geo.NewPoint(410, 70)
+		nodeByAbsID(g, in, "box.c").TopLeft = geo.NewPoint(240, 70)
+
+		_, authoredNears, fixedSize := directedScopeInputs(g, in)
+		got := perpHierarchicalContainers(in.graph, authoredNears, fixedSize)
+		if got[box.ID] != geo.Right {
+			t.Fatalf("expected 180-degree reversed internal DAG to be flagged with geo.Right, got %v", got)
+		}
+
+		// Negative control: forward-aligned left-to-right flow must NOT be flagged.
+		nodeByAbsID(g, in, "box.a").TopLeft = geo.NewPoint(240, 70)
+		nodeByAbsID(g, in, "box.b").TopLeft = geo.NewPoint(410, 70)
+		nodeByAbsID(g, in, "box.c").TopLeft = geo.NewPoint(580, 70)
+		if gotFwd := perpHierarchicalContainers(in.graph, authoredNears, fixedSize); len(gotFwd) != 0 {
+			t.Fatalf("expected forward-aligned internal DAG not to be flagged, got %v", gotFwd)
+		}
+	})
+
+	t.Run("detects-invisible-cross-boundary-flow", func(t *testing.T) {
+		script := `direction: right
+ext -> box.a: { style.opacity: 0 }
+box: {
+  a -> b
+  b -> c
+}
+`
+		g, in := buildGraph(script)
+		nodeByAbsID(g, in, "ext").TopLeft = geo.NewPoint(0, 100)
+		box := nodeByAbsID(g, in, "box")
+		box.TopLeft = geo.NewPoint(200, 0)
+		box.Width, box.Height = 220, 420
+		// Place a -> b -> c perpendicular (top-to-bottom) inside direction: right.
+		nodeByAbsID(g, in, "box.a").TopLeft = geo.NewPoint(250, 60)
+		nodeByAbsID(g, in, "box.b").TopLeft = geo.NewPoint(250, 180)
+		nodeByAbsID(g, in, "box.c").TopLeft = geo.NewPoint(250, 300)
+
+		_, authoredNears, fixedSize := directedScopeInputs(g, in)
+		got := perpHierarchicalContainers(in.graph, authoredNears, fixedSize)
+		if got[box.ID] != geo.Right {
+			t.Fatalf("expected container fed by invisible cross-boundary edge to be flagged with geo.Right, got %v", got)
+		}
+
+		// Negative control: container with zero cross-boundary edges must NOT be flagged.
+		disconnectedScript := `direction: right
+ext
+box: {
+  a -> b
+  b -> c
+}
+`
+		gd, inD := buildGraph(disconnectedScript)
+		nodeByAbsID(gd, inD, "ext").TopLeft = geo.NewPoint(0, 100)
+		boxD := nodeByAbsID(gd, inD, "box")
+		boxD.TopLeft = geo.NewPoint(200, 0)
+		boxD.Width, boxD.Height = 220, 420
+		nodeByAbsID(gd, inD, "box.a").TopLeft = geo.NewPoint(250, 60)
+		nodeByAbsID(gd, inD, "box.b").TopLeft = geo.NewPoint(250, 180)
+		nodeByAbsID(gd, inD, "box.c").TopLeft = geo.NewPoint(250, 300)
+		_, authoredNearsD, fixedSizeD := directedScopeInputs(gd, inD)
+		if gotD := perpHierarchicalContainers(inD.graph, authoredNearsD, fixedSizeD); len(gotD) != 0 {
+			t.Fatalf("expected disconnected container without boundary flow not to be flagged, got %v", gotD)
+		}
+	})
 }

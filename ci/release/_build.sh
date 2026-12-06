@@ -61,18 +61,20 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # Allow the bundled TALA engine, native exporters, and animation/layout
 # passes on all six release targets while staying under the archive limit below.
 # Includes 50,000 bytes above the 46,650,000-byte baseline for TALA's arrowhead
-# dedup, label co-evaluation, and RouteEdges label-avoidance fixes (macos/amd64
-# measures 46,673,792 bytes).
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-46700000}
+# dedup, label co-evaluation, and RouteEdges label-avoidance fixes, plus
+# 100,000 bytes for TALA's multi-rank cyclic container split and incoming tree
+# direction fixes (macos/amd64 measures 46,794,960 bytes).
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-46800000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
 # dense directed fast path and shape: hierarchy { orthogonal: false },
-# 100,000 for TALA's 2D bin-packing and subgraph combination redesign, and
-# 50,000 for TALA's route symmetry and placement correctness fixes
-# (macos/amd64 measures 19,300,510 bytes).
+# 100,000 for TALA's 2D bin-packing and subgraph combination redesign, 50,000
+# for TALA's route symmetry and placement correctness fixes, and 50,000 for
+# TALA's directed container split, child growth push, and tiered scoring fixes
+# (macos/amd64 measures 19,382,392 bytes).
 # macOS/amd64 is the largest of the six downloads.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19350000}
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19400000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \

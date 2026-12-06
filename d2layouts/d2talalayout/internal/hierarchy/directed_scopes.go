@@ -14,12 +14,13 @@ import (
 
 // DirectedScopeOptions configures one scoped directed-layout trial.
 type DirectedScopeOptions struct {
-	Compact         bool
-	LatestRanks     bool
-	AlignEndpoints  bool
-	EnableFacePorts bool
-	Measured        map[layoutgraph.EntityID]*layoutgraph.Node
-	FixedSize       map[layoutgraph.EntityID]bool
+	Compact               bool
+	LatestRanks           bool
+	AlignEndpoints        bool
+	EnableFacePorts       bool
+	SplitCyclicContainers bool
+	Measured              map[layoutgraph.EntityID]*layoutgraph.Node
+	FixedSize             map[layoutgraph.EntityID]bool
 }
 
 // PlaceDirectedScopes lays out the direct children of every scope (root or
@@ -782,7 +783,7 @@ func translateSubtree(g *layoutgraph.Graph, root *layoutgraph.Node, dx, dy float
 // simply presents a clean port bank facing the outer flow.
 func (p *directedScopePlacer) isPortBankContainer(c *layoutgraph.Node, scopeSiblings map[*layoutgraph.Node]bool) (bool, error) {
 	g := p.g
-	if !c.IsContainer() || g.Direction(c) != geo.NONE || c.Sequence != nil || c.IsInvisible {
+	if !c.IsContainer() || g.Direction(c) != geo.NONE || c.Sequence != nil || c.IsInvisible || p.opts.FixedSize[c.ID] {
 		return false, nil
 	}
 	kids := g.Containers[c]
@@ -1043,9 +1044,65 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 		return false, nil, nil
 	}
 
+	if p.opts.SplitCyclicContainers {
+		splitPlan, err := p.buildSplitProxyPlan(children, childMembers, blocks, proxy, pairWeights, dir)
+		if err != nil {
+			return false, nil, err
+		}
+		if splitPlan != nil {
+			// Snapshot child subtrees (post-packPortBank) before attempting the
+			// split placement so any in-place refineContainerInterfaces edits
+			// are rolled back cleanly if the split attempt rejects and falls
+			// back to rigid placement.
+			preSplitSnaps := make([][]nodePosSnap, 0, len(children))
+			for _, child := range children {
+				if err := p.guard.Step(); err != nil {
+					return false, nil, err
+				}
+				snap := snapshotSubtree(g, child)
+				if err := p.guard.Add(int64(len(snap))); err != nil {
+					return false, nil, err
+				}
+				preSplitSnaps = append(preSplitSnaps, snap)
+			}
+			ok, err := p.placeScopeBlocks(ctx, parent, dir, splitPlan.blocks, splitPlan.proxy, splitPlan.edgeRefs, splitPlan.interfaces, splitPlan.pairWeight, portBanks, splitPlan)
+			if err != nil {
+				return false, nil, err
+			}
+			if ok {
+				committed = true
+				return true, repackedBanks, nil
+			}
+			for _, snap := range preSplitSnaps {
+				restoreSubtree(snap)
+			}
+		}
+	}
+
+	ok, err := p.placeScopeBlocks(ctx, parent, dir, blocks, proxy, edgeRefs, interfaces, pairWeights, portBanks, nil)
+	if err != nil || !ok {
+		return false, nil, err
+	}
+	committed = true
+	return true, repackedBanks, nil
+}
+
+func (p *directedScopePlacer) placeScopeBlocks(
+	ctx context.Context,
+	parent *layoutgraph.Node,
+	dir geo.Orientation,
+	blocks []*compoundBlock,
+	proxy *layoutgraph.Graph,
+	edgeRefs []scopedEdgeRef,
+	interfaces []compoundInterface,
+	pairWeights map[directedNodePair]int,
+	portBanks map[*layoutgraph.Node]bool,
+	splitPlan *splitProxyPlan,
+) (bool, error) {
+	g := p.g
 	components, journal, err := proxy.SplitSubgraphsTracked(ctx, layoutgraph.SplitOptions{}, p.guard)
 	if err != nil {
-		return false, nil, err
+		return false, err
 	}
 	defer journal.Restore()
 
@@ -1079,10 +1136,15 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 	sizedLeaves := make(map[*compoundBlock]*directedLeafSize)
 	var placedComps []*layoutgraph.Graph
 	var isolatedBlocks []*compoundBlock
+	roomFn := nestedRoom(dir.IsHorizontal())
 
 	for _, comp := range components {
 		if len(comp.Nodes) == 1 {
-			isolatedBlocks = append(isolatedBlocks, byProxy[comp.Nodes[0]])
+			blk := byProxy[comp.Nodes[0]]
+			if splitPlan != nil && splitPlan.byPiece[blk] != nil {
+				return false, nil
+			}
+			isolatedBlocks = append(isolatedBlocks, blk)
 			continue
 		}
 		comp.Directions[nil] = dir
@@ -1101,9 +1163,16 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 
 		h, ok, err := p.rankDirectedComponentWeighted(ctx, comp, pairWeights)
 		if err != nil {
-			return false, nil, err
+			return false, err
 		}
 		if !ok || h == nil || h.LevelCount < 2 {
+			if splitPlan != nil {
+				for _, n := range comp.Nodes {
+					if splitPlan.byPiece[byProxy[n]] != nil {
+						return false, nil
+					}
+				}
+			}
 			placedComps = append(placedComps, comp)
 			continue
 		}
@@ -1115,7 +1184,7 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 			n.Hierarchy = h
 			blk := byProxy[n]
 			members = append(members, blk)
-			if blk.original.IsContainer() {
+			if blk.original.IsContainer() || (splitPlan != nil && splitPlan.byPiece[blk] != nil) {
 				hasContainer = true
 			}
 		}
@@ -1147,11 +1216,12 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 			ExtraSiblingGap: extraSiblingGap,
 		}
 		if err := placement.Place(ctx, comp, nil); err != nil {
-			return false, nil, err
+			return false, err
 		}
+		clearIconRanks(members, dir)
 
+		var compIfaces []compoundInterface
 		if hasContainer {
-			var compIfaces []compoundInterface
 			var compEdgeRefs []scopedEdgeRef
 			for i, iface := range interfaces {
 				if iface.from.proxy.Hierarchy == h {
@@ -1169,7 +1239,7 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 			}
 			if len(compIfaces) <= 120 {
 				if err := orderCompoundSlots(members, compIfaces, dir.IsHorizontal(), p.guard, slotOrder); err != nil {
-					return false, nil, err
+					return false, err
 				}
 				// Refine unconstrained container port alignment without ever bleeding
 				// direction into inner scopes:
@@ -1178,45 +1248,54 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 				//    internal edges to remove stale pre-directed orientation artifacts.
 				refined, err := p.refineContainerInterfaces(members, compIfaces, compEdgeRefs, portBanks, sizedLeaves, dir)
 				if err != nil {
-					return false, nil, err
+					return false, err
 				}
 				if refined {
 					if err := orderCompoundSlots(members, compIfaces, dir.IsHorizontal(), p.guard, slotOrder); err != nil {
-						return false, nil, err
+						return false, err
 					}
 				}
 			}
 			// Optionally align compound blocks along the cross axis toward their
 			// real interior endpoint offsets via exact 1D PAVA centering.
 			if p.opts.AlignEndpoints {
-				if err := alignCompoundBlocksPAVA(members, compIfaces, dir.IsHorizontal(), pavaOptions{}, p.guard); err != nil {
-					return false, nil, err
+				if err := alignCompoundBlocksPAVA(members, compIfaces, dir.IsHorizontal(), pavaOptions{room: roomFn}, p.guard); err != nil {
+					return false, err
 				}
 				if len(members) <= 16 && len(compIfaces) <= 120 {
 					// Re-check sibling slot order now that neighbors reflect real
 					// interior endpoint heights, then re-align.
 					if err := orderCompoundSlots(members, compIfaces, dir.IsHorizontal(), p.guard, slotOrder); err != nil {
-						return false, nil, err
+						return false, err
 					}
-					if err := alignCompoundBlocksPAVA(members, compIfaces, dir.IsHorizontal(), pavaOptions{}, p.guard); err != nil {
-						return false, nil, err
+					if err := alignCompoundBlocksPAVA(members, compIfaces, dir.IsHorizontal(), pavaOptions{room: roomFn}, p.guard); err != nil {
+						return false, err
 					}
 				}
 				if len(portBanks) > 0 && len(compIfaces) <= 120 {
 					refined, err := p.refineContainerInterfaces(members, compIfaces, compEdgeRefs, portBanks, sizedLeaves, dir)
 					if err != nil {
-						return false, nil, err
+						return false, err
 					}
 					if refined {
-						if err := alignCompoundBlocksPAVA(members, compIfaces, dir.IsHorizontal(), pavaOptions{}, p.guard); err != nil {
-							return false, nil, err
+						if err := alignCompoundBlocksPAVA(members, compIfaces, dir.IsHorizontal(), pavaOptions{room: roomFn}, p.guard); err != nil {
+							return false, err
 						}
 					}
 				}
 			}
 		}
 		if err := p.alignStretchedLeaves(comp, byProxy, dir, sizedLeaves); err != nil {
-			return false, nil, err
+			return false, err
+		}
+		if splitPlan != nil {
+			ok, err := p.reconcileSplitContainersInComp(comp, byProxy, compIfaces, splitPlan, dir)
+			if err != nil {
+				return false, err
+			}
+			if !ok {
+				return false, nil
+			}
 		}
 
 		outH := layoutgraph.NewHierarchy()
@@ -1226,18 +1305,39 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 	}
 
 	if !anyRanked {
-		return false, nil, nil
+		return false, nil
+	}
+
+	commitBlocks := blocks
+	if splitPlan != nil {
+		for _, sg := range splitPlan.groups {
+			if sg.outerBlock == nil {
+				return false, nil
+			}
+		}
+		emitted := make(map[*splitContainerGroup]bool, len(splitPlan.groups))
+		commitBlocks = make([]*compoundBlock, 0, len(blocks))
+		for _, b := range blocks {
+			if pi := splitPlan.byPiece[b]; pi != nil {
+				if !emitted[pi.group] {
+					emitted[pi.group] = true
+					commitBlocks = append(commitBlocks, pi.group.outerBlock)
+				}
+				continue
+			}
+			commitBlocks = append(commitBlocks, b)
+		}
 	}
 
 	compMaxW, compMaxH, crossOffset := packPlacedDirectedComponents(placedComps, byProxy, dir.IsHorizontal())
 	packIsolatedDirectedBlocks(isolatedBlocks, dir.IsHorizontal(), compMaxW, compMaxH, crossOffset)
 
-	tl, br := blocksBoundingBoxWithLoops(blocks)
+	tl, br := blocksBoundingBoxWithLoops(commitBlocks)
 	if tl == nil || br == nil {
-		return false, nil, nil
+		return false, nil
 	}
 	if br.X-tl.X > limits.MaxGraphSize || br.Y-tl.Y > limits.MaxGraphSize {
-		return false, nil, nil
+		return false, nil
 	}
 
 	start := geo.Point{}
@@ -1247,7 +1347,32 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 		start = parent.InsidePlacement(br.X-tl.X, br.Y-tl.Y, padding)
 	}
 
-	for _, block := range blocks {
+	for _, block := range commitBlocks {
+		if splitPlan != nil {
+			if sg := splitPlan.byOuter[block]; sg != nil {
+				c := sg.container
+				c.TopLeft = geo.NewPoint(
+					block.proxy.TopLeft.X-tl.X+start.X,
+					block.proxy.TopLeft.Y-tl.Y+start.Y,
+				)
+				c.Width = block.proxy.Width
+				c.Height = block.proxy.Height
+				if prev := c.Hierarchy; prev != nil {
+					delete(prev.Levels(), c)
+					c.Hierarchy = nil
+				}
+				for _, pi := range sg.pieces {
+					dx := (c.TopLeft.X + pi.relToContainer.X) - pi.origTL.X
+					dy := (c.TopLeft.Y + pi.relToContainer.Y) - pi.origTL.Y
+					for _, member := range pi.members {
+						if member.TopLeft != nil {
+							member.Translate(dx, dy)
+						}
+					}
+				}
+				continue
+			}
+		}
 		dx := block.proxy.TopLeft.X - tl.X + start.X - block.original.TopLeft.X
 		dy := block.proxy.TopLeft.Y - tl.Y + start.Y - block.original.TopLeft.Y
 		for _, member := range block.members {
@@ -1274,8 +1399,7 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 		}
 	}
 
-	committed = true
-	return true, repackedBanks, nil
+	return true, nil
 }
 
 // packPlacedDirectedComponents arranges disconnected multi-node components in

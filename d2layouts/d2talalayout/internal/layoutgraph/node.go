@@ -2564,6 +2564,28 @@ func (n *Node) transpose() {
 	n.padding.right, n.padding.bottom = n.padding.bottom, n.padding.right
 	n.margin.left, n.margin.top = n.margin.top, n.margin.left
 	n.margin.right, n.margin.bottom = n.margin.bottom, n.margin.right
+	if len(n.LoopOffsets) > 0 {
+		l, hasL := n.LoopOffsets[geo.Left]
+		t, hasT := n.LoopOffsets[geo.Top]
+		r, hasR := n.LoopOffsets[geo.Right]
+		b, hasB := n.LoopOffsets[geo.Bottom]
+		delete(n.LoopOffsets, geo.Left)
+		delete(n.LoopOffsets, geo.Top)
+		delete(n.LoopOffsets, geo.Right)
+		delete(n.LoopOffsets, geo.Bottom)
+		if hasT {
+			n.LoopOffsets[geo.Left] = t
+		}
+		if hasL {
+			n.LoopOffsets[geo.Top] = l
+		}
+		if hasB {
+			n.LoopOffsets[geo.Right] = b
+		}
+		if hasR {
+			n.LoopOffsets[geo.Bottom] = r
+		}
+	}
 }
 
 // ContainerDirection reports the layout direction of n's owning container.
