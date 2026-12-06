@@ -198,6 +198,37 @@ func containerEdgeDirections(graph *layoutgraph.Graph, container *layoutgraph.No
 			}
 		}
 	}
+	// Include internal directed edges inside already-ranked descendant
+	// hierarchy containers (strictly same-container, same-hierarchy edges so
+	// abducted cross-container edges are never double-counted) so direct() at
+	// an outer undirected scope does not flip an already-oriented nested
+	// hierarchy upside-down based solely on a couple of cross-boundary edges.
+	if graph.Direction(container) == geo.NONE {
+		for _, node := range graph.Nodes {
+			if node == nil || node.Graph != graph || node.Container == container || node.Hierarchy == nil {
+				continue
+			}
+			if container != nil && !node.IsDescendantOf(container) {
+				continue
+			}
+			for _, edge := range node.Edges {
+				if _, seen := counted[edge]; seen {
+					continue
+				}
+				if edge == nil || edge.From == nil || edge.To == nil || edge.From == edge.To {
+					continue
+				}
+				if edge.From.Container != node.Container || edge.To.Container != node.Container {
+					continue
+				}
+				if edge.From.Hierarchy != node.Hierarchy || edge.To.Hierarchy != node.Hierarchy {
+					continue
+				}
+				counted[edge] = struct{}{}
+				counts.add(edgeDirectionCounts(edge))
+			}
+		}
+	}
 	// When every edge in the component is bidirectional or undirected (e.g.
 	// a1 <-> b1), fall back to authored From -> To order so peer pairs orient
 	// consistently instead of flipping randomly.
@@ -261,7 +292,34 @@ func hasFixedDescendant(node *layoutgraph.Node) bool {
 	return false
 }
 
+// containerProtectedMirrorAxes reports which axes must not be mirrored inside a
+// proper descendant container c (c != nil && c != rootContainer) because c
+// carries an explicit author-declared direction or sequence diagram (which
+// always flows left-to-right). Inferred hierarchies without an explicit
+// direction are respected via containerEdgeDirections instead of frozen inside
+// mirrorAxes, so outer mirrors never twist cross-container wires into crossings.
+func containerProtectedMirrorAxes(graph *layoutgraph.Graph, rootContainer, c *layoutgraph.Node) (protectX, protectY bool) {
+	if c == nil || c == rootContainer {
+		return false, false
+	}
+	if graph.Sequences[c] != nil {
+		protectX = true
+	}
+	if ownDir, ok := graph.Directions[c]; ok && ownDir != geo.NONE {
+		if ownDir.IsHorizontal() {
+			protectX = true
+		} else {
+			protectY = true
+		}
+	}
+	return protectX, protectY
+}
+
 func mirrorAxes(ctx context.Context, graph *layoutgraph.Graph, mirrorX, mirrorY bool) error {
+	return mirrorAxesInContainer(ctx, graph, nil, mirrorX, mirrorY)
+}
+
+func mirrorAxesInContainer(ctx context.Context, graph *layoutgraph.Graph, rootContainer *layoutgraph.Node, mirrorX, mirrorY bool) error {
 	guard, err := limits.NewWorkGuard(ctx, "MirrorAxesReachability", limits.MaxEngineWorkUnits)
 	if err != nil {
 		return err
@@ -283,6 +341,28 @@ func mirrorAxes(ctx context.Context, graph *layoutgraph.Graph, mirrorX, mirrorY 
 	}
 	if err := guard.Finish(); err != nil {
 		return err
+	}
+
+	type axisMask struct{ x, y bool }
+	containerMirror := make(map[*layoutgraph.Node]axisMask, len(reachableContainers))
+	for c := range reachableContainers {
+		mx, my := mirrorX, mirrorY
+		for cur, depth := c, 0; cur != nil && cur != rootContainer && depth < layoutgraph.MaxTopologyDepth; cur, depth = cur.EffectiveContainer(), depth+1 {
+			if err := guard.Step(); err != nil {
+				return err
+			}
+			px, py := containerProtectedMirrorAxes(graph, rootContainer, cur)
+			if px {
+				mx = false
+			}
+			if py {
+				my = false
+			}
+			if !mx && !my {
+				break
+			}
+		}
+		containerMirror[c] = axisMask{x: mx, y: my}
 	}
 
 	originalPositions, err := snapshotNodePositionsContext(ctx, "MirrorAxes", graph.Nodes)
@@ -319,19 +399,21 @@ func mirrorAxes(ctx context.Context, graph *layoutgraph.Graph, mirrorX, mirrorY 
 		if _, seen := mirrored[node]; seen {
 			return
 		}
-		if _, reachable := reachableContainers[node.EffectiveContainer()]; reachable {
-			node.Mirror(mirrorX, mirrorY)
+		if mask, reachable := containerMirror[node.EffectiveContainer()]; reachable {
 			mirrored[node] = struct{}{}
-			if err := guard.Finish(); err != nil {
-				mutationErr = err
-				return
-			}
-			if tree := graph.NodeToTree[node]; tree != nil &&
-				(mirrorX && tree.Orientation.IsHorizontal() || mirrorY && tree.Orientation.IsVertical()) {
-				tree.Orientation = tree.Orientation.GetOpposite()
+			if mask.x || mask.y {
+				node.Mirror(mask.x, mask.y)
 				if err := guard.Finish(); err != nil {
 					mutationErr = err
 					return
+				}
+				if tree := graph.NodeToTree[node]; tree != nil &&
+					(mask.x && tree.Orientation.IsHorizontal() || mask.y && tree.Orientation.IsVertical()) {
+					tree.Orientation = tree.Orientation.GetOpposite()
+					if err := guard.Finish(); err != nil {
+						mutationErr = err
+						return
+					}
 				}
 			}
 		}
@@ -409,7 +491,7 @@ func direct(ctx context.Context, graph *layoutgraph.Graph, nodes layoutgraph.Nod
 		return nil
 	}
 	if !options.checkEdgeLength {
-		return mirrorAxes(ctx, graph, transforms.mirrorX, transforms.mirrorY)
+		return mirrorAxesInContainer(ctx, graph, container, transforms.mirrorX, transforms.mirrorY)
 	}
 	currentLength, err := placementcost.EdgeLength(ctx, graph, placementcost.EdgeLengthOptions{EdgeAbductions: nil, IncludeNodeSizes: true, EnforceMinimumGap: false, PenalizeDirection: true})
 	if err != nil {
@@ -419,7 +501,9 @@ func direct(ctx context.Context, graph *layoutgraph.Graph, nodes layoutgraph.Nod
 	if err != nil {
 		return err
 	}
-	transaction.AddOp(func() error { return mirrorAxes(ctx, graph, transforms.mirrorX, transforms.mirrorY) })
+	transaction.AddOp(func() error {
+		return mirrorAxesInContainer(ctx, graph, container, transforms.mirrorX, transforms.mirrorY)
+	})
 	if err := transaction.Commit(ctx); err != nil {
 		if layoutgraph.IsCandidateRejection(err) {
 			return nil
