@@ -7,11 +7,19 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
-func estimateRouteCostGuarded(edges layoutgraph.Edges, edge *layoutgraph.Edge, guard workBudget) (float64, error) {
+func estimateRouteCostGuarded(edges layoutgraph.Edges, edge *layoutgraph.Edge, crossingCost float64, guard workBudget) (float64, error) {
+	geoCost, crossingPenalty, err := estimateRouteCostBreakdownGuarded(edges, edge, crossingCost, guard)
+	if err != nil {
+		return 0, err
+	}
+	return geoCost + crossingPenalty, nil
+}
+
+func estimateRouteCostBreakdownGuarded(edges layoutgraph.Edges, edge *layoutgraph.Edge, crossingCost float64, guard workBudget) (float64, float64, error) {
 	length := 0.0
 	for index := 0; index < len(edge.Points)-1; index++ {
 		if err := guard.step(); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		length += geo.EuclideanDistance(
 			edge.Points[index].X,
@@ -20,20 +28,20 @@ func estimateRouteCostGuarded(edges layoutgraph.Edges, edge *layoutgraph.Edge, g
 			edge.Points[index+1].Y,
 		)
 	}
-	cost := length * math.Pow(turnPenalty, float64(len(edge.Points)-2))
+	geoCost := length * math.Pow(turnPenalty, float64(len(edge.Points)-2))
 
 	var crossingCount int64
 	for _, otherEdge := range edges {
 		if err := guard.step(); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
-		if otherEdge == edge {
+		if otherEdge == nil || otherEdge == edge || otherEdge.IsInvisible {
 			continue
 		}
 		for edgeSegment := 0; edgeSegment < len(edge.Points)-1; edgeSegment++ {
 			for otherSegment := 0; otherSegment < len(otherEdge.Points)-1; otherSegment++ {
 				if err := guard.step(); err != nil {
-					return 0, err
+					return 0, 0, err
 				}
 				if isNonSharedCrossing(edge, otherEdge, edgeSegment, otherSegment) {
 					crossingCount++
@@ -41,8 +49,7 @@ func estimateRouteCostGuarded(edges layoutgraph.Edges, edge *layoutgraph.Edge, g
 			}
 		}
 	}
-	cost += layoutgraph.CrossingCostWeight * float64(crossingCount)
-	return cost, nil
+	return geoCost, crossingCost * float64(crossingCount), nil
 }
 
 func routeIntersectsNodeGuarded(nodes layoutgraph.Nodes, edge *layoutgraph.Edge, guard workBudget) (bool, error) {

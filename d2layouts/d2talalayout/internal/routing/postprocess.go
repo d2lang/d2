@@ -661,6 +661,7 @@ func fixClusterEdgeBranchingGuarded(g *layoutgraph.Graph, guard *routeWorkGuard)
 
 			var bestPoint *geo.Point
 			var bestPointCost float64
+			crossingCost := g.CrossingCost()
 
 		OUTER:
 			for _, p := range potentialMovePoints {
@@ -679,7 +680,7 @@ func fixClusterEdgeBranchingGuarded(g *layoutgraph.Graph, guard *routeWorkGuard)
 					if err := guard.step(); err != nil {
 						return err
 					}
-					originalCost, err := estimateRouteCostGuarded(layoutgraph.Edges(g.Edges), e, guard)
+					originalCost, err := estimateRouteCostGuarded(layoutgraph.Edges(g.Edges), e, crossingCost, guard)
 					if err != nil {
 						return err
 					}
@@ -719,7 +720,7 @@ func fixClusterEdgeBranchingGuarded(g *layoutgraph.Graph, guard *routeWorkGuard)
 						revert = true
 					}
 					if !revert {
-						newCost, err := estimateRouteCostGuarded(layoutgraph.Edges(g.Edges), e, guard)
+						newCost, err := estimateRouteCostGuarded(layoutgraph.Edges(g.Edges), e, crossingCost, guard)
 						if err != nil {
 							return err
 						}

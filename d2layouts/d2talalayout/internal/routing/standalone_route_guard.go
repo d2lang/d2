@@ -69,11 +69,18 @@ func tryStraightEdgeFallbackGuarded(g *layoutgraph.Graph, edge *layoutgraph.Edge
 	if err := guard.step(); err != nil {
 		return false, err
 	}
-	originalCost, err := estimateRouteCostGuarded(layoutgraph.Edges(g.Edges), edge, guard)
+	origGeoCost, origCrossingCost, err := estimateRouteCostBreakdownGuarded(layoutgraph.Edges(g.Edges), edge, g.CrossingCost(), guard)
 	if err != nil {
 		return false, err
 	}
-	fromPort, toPort, lineCost, err := routeLineGuarded(g, edge, g.Edges, nil, guard)
+	// If dejitter fails but the segment is really short, we would prefer a straight line (all else equivalent)
+	penalizeNonOrthogonal := !(len(edge.Points) == 4 && geo.EuclideanDistance(
+		edge.Points[1].X,
+		edge.Points[1].Y,
+		edge.Points[2].X,
+		edge.Points[2].Y,
+	) <= lowerJitterThreshold)
+	best, bestAxis, err := routeLineBreakdownGuarded(g, edge, g.Edges, nil, penalizeNonOrthogonal, guard)
 	if err != nil {
 		if layoutgraph.IsCandidateRejection(err) {
 			// A straight replacement is optional. Preserve the current route
@@ -82,22 +89,29 @@ func tryStraightEdgeFallbackGuarded(g *layoutgraph.Graph, edge *layoutgraph.Edge
 		}
 		return false, err
 	}
-
-	// If dejitter fails but the segment is really short, we would prefer a straight line (all else equivalent)
-	if len(edge.Points) == 4 && geo.EuclideanDistance(
-		edge.Points[1].X,
-		edge.Points[1].Y,
-		edge.Points[2].X,
-		edge.Points[2].Y,
-	) <= lowerJitterThreshold {
-		// remove the straight line penalty from this line
-		lineCost /= nonOrthogonalFactor
-	}
 	if err := guard.step(); err != nil {
 		return false, err
 	}
-	if lineCost < originalCost {
-		edge.Points = []*geo.Point{fromPort, toPort}
+	// Axis-aligned replacements remain orthogonal and compare full route cost
+	// (geometry + crossings). Diagonal fallbacks should only replace an
+	// orthogonal route when they neither add crossings nor lose on penalized
+	// geometry (i.e. genuine roundabout detours or tiny 4-point jitter).
+	origTotal := origGeoCost + origCrossingCost
+	var chosen straightLineResult
+	hasChosen := false
+	if bestAxis.fromPort != nil && bestAxis.totalCost() < origTotal {
+		chosen = bestAxis
+		hasChosen = true
+	}
+	if best.fromPort != nil && !isAxisAlignedLine(best.fromPort, best.toPort) &&
+		best.crossingCost <= origCrossingCost && best.geoCost < origGeoCost {
+		if !hasChosen || (best.crossingCost < chosen.crossingCost && best.totalCost() < chosen.totalCost()) {
+			chosen = best
+			hasChosen = true
+		}
+	}
+	if hasChosen {
+		edge.Points = []*geo.Point{chosen.fromPort, chosen.toPort}
 		return true, nil
 	}
 	return false, nil
