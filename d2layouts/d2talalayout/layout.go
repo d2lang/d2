@@ -13,6 +13,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 )
 
 const (
@@ -308,7 +309,7 @@ func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput
 	structuralRefined := input.graph.IsRootHierarchy
 	// The rigid-container trial as placed, kept even when it loses.
 	var compound seedResult
-	best, err = considerSeedCandidate(workCtx, best, func() (seedResult, error) {
+	best, err = considerStructuralCandidate(workCtx, best, func() (seedResult, error) {
 		candidate, err := engine.CompoundCandidate(workCtx, best.graph)
 		if err != nil {
 			return seedResult{}, err
@@ -385,10 +386,16 @@ func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput
 				return err
 			}
 			if refined.graph != trial.graph && refined.score.compare(best.score) < 0 {
-				best = refined
-				structuralRefined = true
-				nestedDone = true
-				pending = seedResult{}
+				ok, err := structuralTrialImproves(workCtx, best, refined)
+				if err != nil {
+					return err
+				}
+				if ok {
+					best = refined
+					structuralRefined = true
+					nestedDone = true
+					pending = seedResult{}
+				}
 			}
 		}
 	}
@@ -460,6 +467,75 @@ func considerSeedCandidate(ctx context.Context, incumbent seedResult, build func
 		return candidate, nil
 	}
 	return incumbent, nil
+}
+
+// structuralTrialMaxAreaRatio bounds how much a structural post-seed trial
+// (herd-row alignment or rigid-container compound placement) may inflate total
+// canvas area when it does not eliminate any hard readability defect.
+const structuralTrialMaxAreaRatio = 1.35
+
+func considerStructuralCandidate(ctx context.Context, incumbent seedResult, build func() (seedResult, error)) (seedResult, error) {
+	candidate, err := refineSeedResult(ctx, incumbent, build)
+	if err != nil {
+		return incumbent, err
+	}
+	if candidate.graph == incumbent.graph || candidate.score.compare(incumbent.score) >= 0 {
+		return incumbent, nil
+	}
+	ok, err := structuralTrialImproves(ctx, incumbent, candidate)
+	if err != nil {
+		return incumbent, err
+	}
+	if ok {
+		return candidate, nil
+	}
+	return incumbent, nil
+}
+
+// structuralTrialImproves verifies that a lower-penalty structural candidate
+// does not introduce new hard readability regressions (hidden terminals, node
+// overlaps, route obstructions, or text occlusions) or inflate canvas area
+// beyond structuralTrialMaxAreaRatio without resolving a hard defect.
+func structuralTrialImproves(ctx context.Context, incumbent, candidate seedResult) (bool, error) {
+	if incumbent.graph == nil || candidate.graph == nil {
+		return false, nil
+	}
+	before, err := quality.Inspect(ctx, incumbent.graph)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return false, ctxErr
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return false, err
+		}
+		return false, nil
+	}
+	after, err := quality.Inspect(ctx, candidate.graph)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return false, ctxErr
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return false, err
+		}
+		return false, nil
+	}
+	if !isFiniteResultNumber(candidate.score.area) {
+		return false, nil
+	}
+	if after.HiddenTerminals > before.HiddenTerminals ||
+		after.NodeOverlaps > before.NodeOverlaps ||
+		after.RouteObstructions > before.RouteObstructions ||
+		after.TextOcclusions > before.TextOcclusions {
+		return false, nil
+	}
+	beforeHard := before.HiddenTerminals + before.NodeOverlaps + before.RouteObstructions + before.TextOcclusions
+	afterHard := after.HiddenTerminals + after.NodeOverlaps + after.RouteObstructions + after.TextOcclusions
+	if afterHard >= beforeHard && isFiniteResultNumber(incumbent.score.area) && incumbent.score.area > 0 &&
+		candidate.score.area > incumbent.score.area*structuralTrialMaxAreaRatio {
+		return false, nil
+	}
+	return true, nil
 }
 
 // A routing refinement preserves the selected placement. Its enclosure checks

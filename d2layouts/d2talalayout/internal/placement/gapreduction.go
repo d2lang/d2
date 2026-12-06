@@ -670,7 +670,24 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 	// try moving non-fixed node to the side of its container
 
 	if node.Container != nil && node.Container != nearestAhead.Container && node.FixedTopLeft == nil {
+		stopContainer := node.NearestSharedAncestor(nearestAhead)
 		for node.OwningContainer() != nearestAhead.OwningContainer() {
+			if node.OwningContainer() == stopContainer {
+				otherAnc := nearestAhead
+				for depth := 0; otherAnc != nil && otherAnc.OwningContainer() != stopContainer && depth < layoutgraph.MaxTopologyDepth; depth++ {
+					otherAnc = otherAnc.OwningContainer()
+				}
+				if otherAnc != nil && otherAnc != node && node.TopLeft != nil && otherAnc.TopLeft != nil {
+					perpX, perpY := node.OrthogonalDistanceTo(otherAnc)
+					perpGap := perpX
+					if isHorizontal {
+						perpGap = perpY
+					}
+					if perpGap > 0 && perpGap < float64(layoutgraph.ConnectedNodeGap) {
+						break
+					}
+				}
+			}
 			innerBox := node.Container.InnerBox()
 
 			var gapSize float64

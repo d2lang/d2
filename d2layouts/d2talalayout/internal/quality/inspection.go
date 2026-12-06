@@ -12,7 +12,8 @@ import (
 
 // Metrics describe a positioned drawing for bounded repair triggers and safety
 // checks. They are not weights or ordering components in the layout score.
-// Obstruction measurements cover rectangular shapes and polygonal routes only.
+// Obstruction measurements cover rectangular shapes and polygonal routes only,
+// except TextOcclusions which also inspects GetInnerBox() on non-rectangular shapes.
 type Metrics struct {
 	NodeOverlaps, RouteObstructions int64
 	TextOcclusions, HiddenTerminals int64

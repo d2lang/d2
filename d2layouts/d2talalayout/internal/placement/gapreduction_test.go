@@ -193,3 +193,95 @@ func TestGapContainerExpansionPushing(t *testing.T) {
 
 // TODO: add bidirectional gap-normalization coverage proving both outer nodes
 // move toward a connected center node.
+
+func TestGapNormalizationCrossContainerPerpGap(t *testing.T) {
+	t.Run("diagonal_narrow_corridor_blocks_container_slide", func(t *testing.T) {
+		ctx := withTestLogger(context.Background(), t)
+		g := layoutgraph.NewGraph()
+
+		outer := layoutgraph.NewNode(1, 700, 1000)
+		outer.TopLeft = geo.NewPoint(0, 0)
+		outer.SetContainer(true)
+
+		// cA sits diagonally above-left of cB with perpGap = 27 (< ConnectedNodeGap=60)
+		// and vertical gap = 250 (> largeGapThreshold). Sliding cA downward toward
+		// outer's bottom wall must be blocked so cA does not squeeze 27px beside cB.
+		cA := layoutgraph.NewNode(2, 252, 186)
+		cA.TopLeft = geo.NewPoint(60, 60)
+		cA.SetContainer(true)
+		cB := layoutgraph.NewNode(3, 259, 400)
+		cB.TopLeft = geo.NewPoint(339, 496)
+		cB.SetContainer(true)
+
+		leafA := layoutgraph.NewNode(4, 132, 66)
+		leafA.TopLeft = geo.NewPoint(120, 120)
+		leafB := layoutgraph.NewNode(5, 139, 280)
+		leafB.TopLeft = geo.NewPoint(399, 556)
+
+		g.AddNewNodeToContainer(nil, outer)
+		g.AddNewNodeToContainer(outer, cA)
+		g.AddNewNodeToContainer(outer, cB)
+		g.AddNewNodeToContainer(cA, leafA)
+		g.AddNewNodeToContainer(cB, leafB)
+		g.Connect(leafA, leafB)
+
+		origCAY := cA.TopLeft.Y
+		txn := mustNewTransaction(t, g, layoutgraph.TransactionOptions{AffectContainers: true})
+		_, err := gapNormalization(ctx, layoutgraph.Nodes{leafA}, txn, g, gapNormalizationOptions{
+			axis:      verticalAxis,
+			direction: forwardDirection,
+		})
+		if err != nil {
+			t.Fatalf("gapNormalization error: %v", err)
+		}
+		if cA.TopLeft.Y != origCAY {
+			t.Fatalf("expected diagonal sibling container cA (perpGap=27) not to slide down, moved from %g to %g", origCAY, cA.TopLeft.Y)
+		}
+	})
+
+	t.Run("aligned_containers_still_slide_via_least_distance_fallback", func(t *testing.T) {
+		ctx := withTestLogger(context.Background(), t)
+		g := layoutgraph.NewGraph()
+
+		outer := layoutgraph.NewNode(1, 500, 1100)
+		outer.TopLeft = geo.NewPoint(0, 0)
+		outer.SetContainer(true)
+
+		// cA sits directly above cB (perpGap == 0) with a large 400px vertical gap.
+		// Moving cA to outer's bottom wall collides with cB, so the leastDistance
+		// fallback must still slide cA down to cB.Top - IdealGapSize.
+		cA := layoutgraph.NewNode(2, 220, 180)
+		cA.TopLeft = geo.NewPoint(100, 60)
+		cA.SetContainer(true)
+		cB := layoutgraph.NewNode(3, 220, 240)
+		cB.TopLeft = geo.NewPoint(100, 640)
+		cB.SetContainer(true)
+
+		leafA := layoutgraph.NewNode(4, 100, 60)
+		leafA.TopLeft = geo.NewPoint(160, 120)
+		leafB := layoutgraph.NewNode(5, 100, 120)
+		leafB.TopLeft = geo.NewPoint(160, 700)
+
+		g.AddNewNodeToContainer(nil, outer)
+		g.AddNewNodeToContainer(outer, cA)
+		g.AddNewNodeToContainer(outer, cB)
+		g.AddNewNodeToContainer(cA, leafA)
+		g.AddNewNodeToContainer(cB, leafB)
+		g.Connect(leafA, leafB)
+
+		origGap := cB.TopLeft.Y - (cA.TopLeft.Y + cA.Height)
+		txn := mustNewTransaction(t, g, layoutgraph.TransactionOptions{AffectContainers: true})
+		_, err := gapNormalization(ctx, layoutgraph.Nodes{leafA}, txn, g, gapNormalizationOptions{
+			axis:      verticalAxis,
+			direction: forwardDirection,
+		})
+		if err != nil {
+			t.Fatalf("gapNormalization error: %v", err)
+		}
+		afterGap := cB.TopLeft.Y - (cA.TopLeft.Y + cA.Height)
+		if afterGap >= origGap {
+			t.Fatalf("expected aligned sibling containers (perpGap=0) to close gap, remained %g -> %g", origGap, afterGap)
+		}
+		assert.Equal(t, placementcost.IdealGapSize, afterGap)
+	})
+}
