@@ -282,4 +282,104 @@ func TestCrosshatchFacingBipartiteSideConvertsDetouredEdge(t *testing.T) {
 			t.Fatalf("expected obstructed detoured edge to remain orthogonal, got %d points", len(edges[1].Points))
 		}
 	})
+
+	t.Run("unrelated wire across corridor blocks facing K2,2 crosshatch when crossings increase", func(t *testing.T) {
+		g, edges := makeRowK22(false, false)
+		u := layoutgraph.NewNode(10, 40, 40)
+		v := layoutgraph.NewNode(11, 40, 40)
+		u.TopLeft = geo.NewPoint(-120, 215)
+		v.TopLeft = geo.NewPoint(140, 215)
+		g.AddNewNodeToContainer(nil, u)
+		g.AddNewNodeToContainer(nil, v)
+		// Route unrelated wire through the corridor at y=235 ending at x=140:
+		// orthogonal bc, dc, and de cross it (3), while be detours around the
+		// outside at x=188 (0) -> total old unrelated crossings = 3.
+		// Converting all 4 edges to straight lines makes all 4 cross y=235 -> 4 > 3.
+		unrelated := g.Connect(u, v)
+		unrelated.Points = []*geo.Point{geo.NewPoint(-80, 235), geo.NewPoint(140, 235)}
+		if err := Crosshatch(t.Context(), g); err != nil {
+			t.Fatalf("Crosshatch error: %v", err)
+		}
+		if len(edges[1].Points) != 5 {
+			t.Fatalf("expected facing K2,2 crosshatch to abort when unrelated crossings increase, got %d points", len(edges[1].Points))
+		}
+	})
+}
+
+func TestCrosshatchPortGroupSkipsRayAddingUnrelatedCrossings(t *testing.T) {
+	build := func(withUnrelatedWire bool) (*layoutgraph.Graph, *layoutgraph.Edge) {
+		g := layoutgraph.NewGraph()
+		c1 := layoutgraph.NewNode(1, 60, 60)
+		c2 := layoutgraph.NewNode(2, 60, 60)
+		t1 := layoutgraph.NewNode(3, 60, 60)
+		t2 := layoutgraph.NewNode(4, 60, 60)
+		c1.TopLeft = geo.NewPoint(0, 0)
+		c2.TopLeft = geo.NewPoint(80, 0)
+		t1.TopLeft = geo.NewPoint(0, 220)
+		t2.TopLeft = geo.NewPoint(260, 220)
+		for _, n := range []*layoutgraph.Node{c1, c2, t1, t2} {
+			g.AddNewNodeToContainer(nil, n)
+		}
+
+		vessel := layoutgraph.NewNode(7, 140, 60)
+		vessel.TopLeft = geo.NewPoint(0, 0)
+		vessel.Graph = g
+		cluster := &layoutgraph.Cluster{
+			Vessel:      vessel,
+			Nodes:       []*layoutgraph.Node{c1, c2},
+			Arrangement: layoutgraph.Row,
+			Graph:       g,
+		}
+		c1.Cluster = cluster
+		c2.Cluster = cluster
+		g.Clusters[vessel] = cluster
+
+		// Both edges share port (30, 60) on c1.
+		// The straight ray from c1 center (30,30) to t2 center (290,250) passes
+		// x=170 at y≈148.5, completely clear of u=[150,190]x[0,40] and v=[150,190]x[200,240].
+		e1 := g.Connect(c1, t1)
+		e1.Points = []*geo.Point{geo.NewPoint(30, 60), geo.NewPoint(30, 220)}
+		e2 := g.Connect(c1, t2)
+		e2.Points = []*geo.Point{
+			geo.NewPoint(30, 60),
+			geo.NewPoint(30, 210),
+			geo.NewPoint(290, 210),
+			geo.NewPoint(290, 220),
+		}
+		if withUnrelatedWire {
+			u := layoutgraph.NewNode(5, 40, 40)
+			v := layoutgraph.NewNode(6, 40, 40)
+			u.TopLeft = geo.NewPoint(150, 0)
+			v.TopLeft = geo.NewPoint(150, 200)
+			g.AddNewNodeToContainer(nil, u)
+			g.AddNewNodeToContainer(nil, v)
+			unrelated := g.Connect(u, v)
+			unrelated.Points = []*geo.Point{geo.NewPoint(170, 40), geo.NewPoint(170, 200)}
+		}
+
+		cluster.EdgeAbductions = []*layoutgraph.EdgeAbduction{
+			{Edge: e1, OriginallyFrom: c1, CurrentFrom: c1, CurrentTo: t1},
+			{Edge: e2, OriginallyFrom: c1, CurrentFrom: c1, CurrentTo: t2},
+		}
+		return g, e2
+	}
+
+	// Control: with clear line of sight and no unrelated wire, e2 converts to a 2-point straight ray.
+	gCtrl, e2Ctrl := build(false)
+	if err := Crosshatch(t.Context(), gCtrl); err != nil {
+		t.Fatalf("control Crosshatch error: %v", err)
+	}
+	if len(e2Ctrl.Points) != 2 {
+		t.Fatalf("control without unrelated wire should convert e2 to 2 points, got %v", e2Ctrl.Points)
+	}
+
+	// With unrelated vertical wire at x=170, y=[40,200], line of sight clears nodes u and v
+	// but the ray slices the unrelated wire (1 > 0 crossings), so e2 stays orthogonal.
+	g, e2 := build(true)
+	if err := Crosshatch(t.Context(), g); err != nil {
+		t.Fatalf("Crosshatch error: %v", err)
+	}
+	if len(e2.Points) != 4 {
+		t.Fatalf("expected e2 to stay orthogonal instead of slicing unrelated wire u->v, got %v", e2.Points)
+	}
 }

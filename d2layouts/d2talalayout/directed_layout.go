@@ -677,10 +677,11 @@ func selectDirectedScopes(
 			}
 		}
 		// - Require crossing increases >= 4 to be earned by proportionate
-		//   directional gains (or eliminated hard text/terminal readability
-		//   defects), and reject planar-to-tangle blowups.
+		//   directional gains (or eliminated hard text/terminal/diagonal
+		//   readability defects), and reject planar-to-tangle blowups.
 		readabilityGain := 4*float64(max(0, beforeInsp.TextOcclusions-afterInsp.TextOcclusions)) +
-			2*float64(max(0, beforeInsp.HiddenTerminals-afterInsp.HiddenTerminals))
+			2*float64(max(0, beforeInsp.HiddenTerminals-afterInsp.HiddenTerminals)) +
+			4*float64(max(0, beforeDiags-afterDiags))
 		if worstExtraCross >= 4 && (dirGain+readabilityGain < 2.5*worstExtraCross || worstExtraCross > 40) {
 			return incumbent, nil
 		}
