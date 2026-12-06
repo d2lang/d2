@@ -79,10 +79,17 @@ func preserveCompoundInteriors(ctx context.Context, before, after *layoutgraph.G
 				edge.Points[i] = geo.NewPoint(point.X+dx, point.Y+dy)
 			}
 			edge.IsCurve = original.IsCurve
-			edge.LabelPercentage = original.LabelPercentage
 			if original.Label != nil {
 				copied := *original.Label
 				edge.Label = &copied
+				if original.Label.PositionFixed() || original.IsLoop() {
+					edge.LabelPercentage = original.LabelPercentage
+				} else {
+					edge.Label.Position = label.Unset
+					edge.LabelPercentage = 0
+				}
+			} else {
+				edge.LabelPercentage = 0
 			}
 			continue
 		}

@@ -126,7 +126,7 @@ func TestParallelLabelRepairKeepsCompletedPlacementWhenBudgetRunsOut(t *testing.
 		if err := guard.step(); err != nil {
 			t.Fatal(err)
 		}
-		best, err := findBestEdgeLabelPosition(edge, graph, obstacles, nil, nil, guard)
+		best, err := findBestEdgeLabelPosition(edge, graph, obstacles, nil, nil, nil, guard)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -142,7 +142,7 @@ func TestParallelLabelRepairKeepsCompletedPlacementWhenBudgetRunsOut(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := placeMovableEdgeLabels(limited, limited.Edges, nil, nil, limitedGuard); err != nil {
+	if err := placeMovableEdgeLabels(limited, limited.Edges, nil, nil, nil, limitedGuard); err != nil {
 		t.Fatal(err)
 	}
 	for i, edge := range limited.Edges {

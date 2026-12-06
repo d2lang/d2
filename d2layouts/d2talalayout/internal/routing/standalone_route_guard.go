@@ -245,7 +245,16 @@ func positionedArrowheadLabelCostGuarded(
 			continue
 		}
 		if positioned.Box.Overlaps(other.Box) {
-			if positioned.Text == other.Text {
+			// Allow identical arrowhead badges only when they share the exact
+			// same anchor and box dimensions (within 1px) so they read as a
+			// single merged badge; offset or differently-sized same-text badges
+			// create garbled double-vision stacks.
+			if positioned.Text == other.Text &&
+				positioned.Box.TopLeft != nil && other.Box.TopLeft != nil &&
+				math.Abs(positioned.Box.TopLeft.X-other.Box.TopLeft.X) <= 1 &&
+				math.Abs(positioned.Box.TopLeft.Y-other.Box.TopLeft.Y) <= 1 &&
+				math.Abs(positioned.Box.Width-other.Box.Width) <= 1 &&
+				math.Abs(positioned.Box.Height-other.Box.Height) <= 1 {
 				continue
 			}
 			return math.Inf(1), nil

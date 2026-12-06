@@ -103,6 +103,38 @@ type searchNodeContext struct {
 	verticalEntry, horizontalEntry       *priorityQueueEntry
 }
 
+func (router *ovgEdgeRouter) ensureLabelBoxes() (*routeLabelBoxes, error) {
+	if router.labelBoxes != nil {
+		return router.labelBoxes, nil
+	}
+	selected := make(map[*layoutgraph.Edge]struct{}, len(router.edges))
+	for _, e := range router.edges {
+		if err := router.work.step(); err != nil {
+			return nil, err
+		}
+		selected[e] = struct{}{}
+	}
+	var existingEdges []*layoutgraph.Edge
+	for _, e := range router.graph.Edges {
+		if err := router.work.step(); err != nil {
+			return nil, err
+		}
+		if _, isSelected := selected[e]; !isSelected {
+			existingEdges = append(existingEdges, e)
+		}
+	}
+	var ovgEdges []*OVGEdge
+	if router.ovg != nil {
+		ovgEdges = router.ovg.Edges
+	}
+	boxes, err := newRouteLabelBoxes(router.graph.Nodes, existingEdges, ovgEdges, router.work)
+	if err != nil {
+		return nil, err
+	}
+	router.labelBoxes = boxes
+	return router.labelBoxes, nil
+}
+
 func (router *ovgEdgeRouter) bindWork(ctx context.Context) error {
 	if router.work == nil {
 		guard, err := newRouteSearchWorkGuard(ctx, router.flavor, maxRouteSearchWorkUnits)
@@ -451,6 +483,22 @@ func (router *ovgEdgeRouter) generateRoutes(ctx context.Context, straightLineFal
 				if err != nil {
 					resp.Err = err
 					return resp
+				}
+			}
+			if router.considerNodeLabels && len(ovgNodes) > 1 {
+				boxes, err := router.ensureLabelBoxes()
+				if err != nil {
+					resp.Err = err
+					return resp
+				}
+				intersects, err := boxes.routeIntersectsEdgeLabel(ovgNodes, edge, router.work)
+				if err != nil {
+					resp.Err = err
+					return resp
+				}
+				if intersects {
+					ovgNodes = nil
+					distance = 0
 				}
 			}
 		}
@@ -838,22 +886,21 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 	occupiedEdges := make([]*layoutgraph.Edge, 0, 32)
 	overlappingEdges := make([]*layoutgraph.Edge, 0, 32)
 
-	// When node labels are obstacles, every labelled node other than the
-	// edge's endpoints contributes one label box. The boxes and their
-	// per-edge intersections are cached on the router (see routeLabelBoxes).
+	// When labels are obstacles (incremental RouteEdges or explicit label
+	// avoidance), every labelled node other than the edge's endpoints and every
+	// pre-existing placed edge label contribute an obstacle box. The boxes and
+	// their per-edge intersections are cached on the router (see routeLabelBoxes).
 	nodeLabelBoxCount := 0
 	if router.considerNodeLabels {
-		if router.labelBoxes == nil {
-			router.labelBoxes = newRouteLabelBoxes(originalGraph.Nodes, g.Edges)
+		boxes, err := router.ensureLabelBoxes()
+		if err != nil {
+			return nil, 0, err
 		}
-		for _, n := range originalGraph.Nodes {
+		for i := range boxes.boxes {
 			if err := router.work.step(); err != nil {
 				return nil, 0, err
 			}
-			if n == gSource || n == gTarget {
-				continue
-			}
-			if n.Label != nil && n.Label.Text != "" {
+			if boxes.appliesTo(i, gEdge) {
 				nodeLabelBoxCount++
 			}
 		}
@@ -875,13 +922,26 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 		return nil, 0, err
 	}
 	if quickRoute != nil {
-		return quickRoute, distance, nil
+		intersects := false
+		if router.considerNodeLabels {
+			intersects, err = router.labelBoxes.routeIntersectsEdgeLabel(quickRoute, gEdge, router.work)
+			if err != nil {
+				return nil, 0, err
+			}
+		}
+		if !intersects {
+			return quickRoute, distance, nil
+		}
 	}
 
 	labelBoxHitCost := router.turnCost
 	if avoidNodeLabels(ctx) {
 		labelBoxHitCost = router.turnCost * 4
 	}
+	// Detouring around an already-placed edge label between aligned endpoints
+	// requires a 4-turn U-detour plus detour wire length, so price pre-existing
+	// edge-label hits above 4 turns.
+	edgeLabelBoxHitCost := router.turnCost * 8
 	// Quick routes need no search scratch. For the next search, clear only
 	// states reached by the previous edge on this visibility graph.
 	nodeCount := len(g.Nodes)
@@ -1518,15 +1578,19 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 				}
 			}
 
-			// Check intersection with node label boxes: one step per box and one
-			// turn cost per intersected box, added one at a time as before.
+			// Check intersection with label boxes: one step per box and
+			// labelBoxHitCost per intersected box.
 			if nodeLabelBoxCount > 0 {
 				if err := router.work.stepN(nodeLabelBoxCount); err != nil {
 					return nil, 0, err
 				}
 				for _, hit := range router.labelBoxes.hitsFor(e) {
-					if n := router.labelBoxes.nodes[hit]; n != gSource && n != gTarget {
-						nextDistance += labelBoxHitCost
+					if router.labelBoxes.appliesTo(int(hit), gEdge) {
+						if router.labelBoxes.ownerEdges[hit] != nil {
+							nextDistance += edgeLabelBoxHitCost
+						} else {
+							nextDistance += labelBoxHitCost
+						}
 					}
 				}
 			}
