@@ -66,10 +66,19 @@ panel: Case Management {
 }`
 
 	d := compileRoutingDiagram(t, t.Context(), source, 1, nil)
+	seen := 0
 	for _, s := range d.Shapes {
 		if s.ID == "panel.siem" || s.ID == "panel.crimes" {
+			seen++
 			assert.NotEqual(t, label.OutsideTopRight.String(), s.LabelPosition,
 				"parallelogram %s should not pick right-overhanging OutsideTopRight ahead of centered slots", s.ID)
+			assert.Contains(t, []string{
+				label.InsideTopCenter.String(),
+				label.OutsideTopCenter.String(),
+				label.InsideBottomCenter.String(),
+				label.OutsideBottomCenter.String(),
+			}, s.LabelPosition, "parallelogram %s should prefer a centered title slot", s.ID)
 		}
 	}
+	assert.Equal(t, 2, seen, "expected both panel.siem and panel.crimes shapes in compiled diagram")
 }

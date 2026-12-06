@@ -231,7 +231,8 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 			siblingsAndChildren = append(siblingsAndChildren, fakeIconNode)
 		}
 
-		bestScore = math.Inf(1)
+		bestExactScore := math.Inf(1)
+		bestPaddedScore := math.Inf(1)
 		var bestLabelPosition label.Position
 		tranches := labelPositionPreferenceTranches(node)
 		for _, tranch := range tranches {
@@ -305,18 +306,18 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 				labelOverlaps := fixedOverlaps + unfixedLabelOverlaps
 				exactLabels := fixedOverlaps + exactUnfixedLabels
 				paddedScore := scoreNodeLabelOverlaps(siblingOverlaps+ancestorOverlaps, edgeOverlaps, labelOverlaps)
-				score := paddedScore
+				// Distinguish true zero-padding overlaps from 5px padding
+				// near-misses lexicographically so an unoccluded snug slot
+				// always beats an exact text/shape/wire collision.
+				exactScore := 0.0
 				if paddedScore > 0 {
-					// Distinguish true zero-padding overlaps from 5px padding
-					// near-misses so an unoccluded snug slot always beats an
-					// exact text/shape/wire collision.
-					exactScore := scoreNodeLabelOverlaps(exactSiblings+exactAncestors, exactEdges, exactLabels)
-					score = exactScore*100 + paddedScore
+					exactScore = scoreNodeLabelOverlaps(exactSiblings+exactAncestors, exactEdges, exactLabels)
 				}
-				if score < bestScore {
+				if exactScore < bestExactScore || (exactScore == bestExactScore && paddedScore < bestPaddedScore) {
 					bestLabelPosition = labelPosition
 					bestFakeNode = fakeLabelNode
-					bestScore = score
+					bestExactScore = exactScore
+					bestPaddedScore = paddedScore
 					if labelPosition.IsOutside() && bestLabelPosition.IsOutside() {
 						tiedBest = []label.Position{labelPosition}
 						tiedBestFakeLabelNodes = []*layoutgraph.Node{fakeLabelNode}
@@ -324,7 +325,7 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 						tiedBest = []label.Position{}
 						tiedBestFakeLabelNodes = []*layoutgraph.Node{}
 					}
-				} else if score == bestScore && compareLabelPositions(node, labelPosition, bestLabelPosition) == 0 && bestLabelPosition.IsOutside() && labelPosition.IsOutside() {
+				} else if exactScore == bestExactScore && paddedScore == bestPaddedScore && compareLabelPositions(node, labelPosition, bestLabelPosition) == 0 && bestLabelPosition.IsOutside() && labelPosition.IsOutside() {
 					tiedBest = append(tiedBest, labelPosition)
 					tiedBestFakeLabelNodes = append(tiedBestFakeLabelNodes, fakeLabelNode)
 				}

@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/shape"
 )
 
 func TestContainerPaddingDirectionalIconReserve(t *testing.T) {
@@ -95,5 +96,36 @@ func TestContainerPaddingDirectionalIconReserve(t *testing.T) {
 		assert.Equal(t, base, innerPad.Bottom())
 		assert.Equal(t, base, innerPad.Left())
 		assert.Equal(t, base, innerPad.Right())
+	})
+
+	t.Run("circle container preserves full directional iconPad floor after quartering", func(t *testing.T) {
+		t.Parallel()
+
+		circleBase := base / 4.
+
+		g := NewGraph()
+		c := NewNode(1, 300, 300)
+		c.SetShape(shape.CIRCLE_TYPE)
+		c.SetContainer(true)
+		c.Icon = &Icon{Position: label.InsideBottomCenter}
+		c.Icon.FixPosition()
+		g.AddNewNodeToContainer(nil, c)
+
+		pad := g.ContainerPadding(c, false)
+		assert.Equal(t, circleBase, pad.Top())
+		assert.Equal(t, iconPad, pad.Bottom(), "circle container must not quarter icon clearance")
+		assert.Equal(t, circleBase, pad.Left())
+		assert.Equal(t, circleBase, pad.Right())
+
+		// Leaf child with unfixed icon inside a circle container also retains full top iconPad.
+		leaf := NewNode(2, 60, 40)
+		leaf.Icon = &Icon{}
+		g.AddNewNodeToContainer(c, leaf)
+
+		padWithLeaf := g.ContainerPadding(c, true)
+		assert.Equal(t, iconPad, padWithLeaf.Top())
+		assert.Equal(t, iconPad, padWithLeaf.Bottom())
+		assert.Equal(t, circleBase, padWithLeaf.Left())
+		assert.Equal(t, circleBase, padWithLeaf.Right())
 	})
 }

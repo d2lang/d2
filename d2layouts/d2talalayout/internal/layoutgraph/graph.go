@@ -1453,6 +1453,7 @@ func (g *Graph) containerPadding(container *Node, considerChildren bool) Spacing
 	}
 
 	iconPad := float64(MaxIconSize + 2*label.PADDING)
+	var iconSpacing Spacing
 	if container.Icon != nil && container.shapeType != imageType && !(container.Icon.PositionFixed() && container.Icon.Position.IsOutside()) {
 		// Reserve an interior icon band directionally on the icon's side rather
 		// than inflating all four sides to 74px per nesting level. A centered
@@ -1460,28 +1461,30 @@ func (g *Graph) containerPadding(container *Node, considerChildren bool) Spacing
 		if container.Icon.PositionFixed() {
 			switch container.Icon.Position {
 			case label.InsideMiddleCenter:
-				spacing.top = math.Max(spacing.top, iconPad)
-				spacing.bottom = math.Max(spacing.bottom, iconPad)
-				spacing.left = math.Max(spacing.left, iconPad)
-				spacing.right = math.Max(spacing.right, iconPad)
+				iconSpacing.top = math.Max(iconSpacing.top, iconPad)
+				iconSpacing.bottom = math.Max(iconSpacing.bottom, iconPad)
+				iconSpacing.left = math.Max(iconSpacing.left, iconPad)
+				iconSpacing.right = math.Max(iconSpacing.right, iconPad)
 			case label.InsideBottomLeft, label.InsideBottomCenter, label.InsideBottomRight:
-				spacing.bottom = math.Max(spacing.bottom, iconPad)
+				iconSpacing.bottom = math.Max(iconSpacing.bottom, iconPad)
 			case label.InsideMiddleLeft:
-				spacing.left = math.Max(spacing.left, iconPad)
+				iconSpacing.left = math.Max(iconSpacing.left, iconPad)
 			case label.InsideMiddleRight:
-				spacing.right = math.Max(spacing.right, iconPad)
+				iconSpacing.right = math.Max(iconSpacing.right, iconPad)
 			default:
-				spacing.top = math.Max(spacing.top, iconPad)
+				iconSpacing.top = math.Max(iconSpacing.top, iconPad)
 			}
 		} else {
-			spacing.top = math.Max(spacing.top, iconPad)
+			iconSpacing.top = math.Max(iconSpacing.top, iconPad)
 		}
+		spacing.top = math.Max(spacing.top, iconSpacing.top)
+		spacing.bottom = math.Max(spacing.bottom, iconSpacing.bottom)
+		spacing.left = math.Max(spacing.left, iconSpacing.left)
+		spacing.right = math.Max(spacing.right, iconSpacing.right)
 	}
 
 	if container.Label != nil && !container.Label.Position.IsOutside() {
-		// Reserve interior band on the side the label occupies and ensure total
-		// width/height can accommodate wide or tall labels without double-counting
-		// spacing on top of the label span.
+		// First ensure total container width/height can accommodate label
 		labelWidth := container.Label.Width + 2*label.PADDING
 		labelHeight := container.Label.Height + 2*label.PADDING
 
@@ -1496,6 +1499,7 @@ func (g *Graph) containerPadding(container *Node, considerChildren bool) Spacing
 			spacing.right = math.Max(spacing.right, labelWidth)
 		}
 
+		// Ensure total width/height can accommodate label
 		minContainerWidth := labelWidth + spacing.left + spacing.right
 		if container.Width < minContainerWidth {
 			extraPadding := math.Ceil((minContainerWidth - container.Width) / 2)
@@ -1532,7 +1536,8 @@ func (g *Graph) containerPadding(container *Node, considerChildren bool) Spacing
 		spacing.bottom = math.Max(spacing.bottom, container.padding.bottom+childrenMargin.bottom)
 
 		if hasLeafChildWithIcon {
-			spacing.top = math.Max(spacing.top, iconPad)
+			iconSpacing.top = math.Max(iconSpacing.top, iconPad)
+			spacing.top = math.Max(spacing.top, iconSpacing.top)
 		}
 	}
 
@@ -1543,10 +1548,10 @@ func (g *Graph) containerPadding(container *Node, considerChildren bool) Spacing
 		spacing.right /= 4.
 	}
 
-	spacing.left = math.Max(spacing.left, math.Max(container.padding.left, padding))
-	spacing.right = math.Max(spacing.right, math.Max(container.padding.right, padding))
-	spacing.top = math.Max(spacing.top, math.Max(container.padding.top, padding))
-	spacing.bottom = math.Max(spacing.bottom, math.Max(container.padding.bottom, padding))
+	spacing.left = math.Max(spacing.left, math.Max(iconSpacing.left, math.Max(container.padding.left, padding)))
+	spacing.right = math.Max(spacing.right, math.Max(iconSpacing.right, math.Max(container.padding.right, padding)))
+	spacing.top = math.Max(spacing.top, math.Max(iconSpacing.top, math.Max(container.padding.top, padding)))
+	spacing.bottom = math.Max(spacing.bottom, math.Max(iconSpacing.bottom, math.Max(container.padding.bottom, padding)))
 
 	// The center belongs to the authored title. With a single plain child
 	// the fitted frame and title position are known before placing the child.
