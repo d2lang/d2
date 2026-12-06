@@ -582,7 +582,7 @@ func TestOVGCrossingIndexBeginRouteDeduplicatesSplitWire(t *testing.T) {
 	vBot := ovg.AddNode(NewOVGNode(geo.NewPoint(50, 100)))
 	vEdge := ovg.Connect(vTop, vBot)
 
-	guard, err := newRouteSearchWorkGuard(context.Background(), Default, maxRouteStageWorkUnits)
+	guard, err := newRouteSearchWorkGuard(context.Background(), Default, maxRouteSearchWorkUnits)
 	require.NoError(t, err)
 	idx, err := newOVGCrossingIndex(ovg, guard)
 	require.NoError(t, err)

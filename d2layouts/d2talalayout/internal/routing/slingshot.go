@@ -726,7 +726,7 @@ func (router *ovgEdgeRouter) slingshot(ctx context.Context, gEdge *layoutgraph.E
 		return nil, 0, err
 	}
 	if sPath != nil && sFlight < shortestFlight {
-		sCrossings := 0
+		sCrossings := bestCrossings
 		if router.work.used < router.work.limit/8 {
 			sCrossings, err = router.countPathCrossings(gEdge, sPath)
 			if err != nil {
@@ -883,11 +883,12 @@ func (router *ovgEdgeRouter) findLShapedRoute(
 					}
 
 					if strongLaunchPref {
+						launchPenalty := router.graph.CrossingCost() / 2.0
 						if verticalPref && !isVerticalLaunch {
-							d += router.crossingCost / 2.0
+							d += launchPenalty
 						}
 						if !verticalPref && isVerticalLaunch {
-							d += router.crossingCost / 2.0
+							d += launchPenalty
 						}
 					}
 					if d < shortestFlight {
@@ -1208,11 +1209,12 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 					continue
 				}
 				if strongLaunchPref {
+					launchPenalty := router.graph.CrossingCost() / 2.0
 					if verticalPref && !isVerticalLaunch {
-						d += router.crossingCost / 2.0
+						d += launchPenalty
 					}
 					if !verticalPref && isVerticalLaunch {
-						d += router.crossingCost / 2.0
+						d += launchPenalty
 					}
 				}
 				if d < shortestFlight {
