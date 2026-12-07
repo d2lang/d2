@@ -355,6 +355,7 @@ func (ovg *OVG) addBoundaryNodesAboveLevelNodes(nodesAbove, nodesBelow []*layout
 	}
 	nodesBelowMinY := math.Inf(1)
 	nEdgesAbove := 1.0
+	seenEdges := make(map[*layoutgraph.Edge]struct{})
 	for _, node := range nodesBelow {
 		if err := guard.step(); err != nil {
 			return nil, err
@@ -365,13 +366,26 @@ func (ovg *OVG) addBoundaryNodesAboveLevelNodes(nodesAbove, nodesBelow []*layout
 			if err := guard.step(); err != nil {
 				return nil, err
 			}
+			if e.IsLoop() || e.IsInvisible {
+				continue
+			}
 			adj := node.Adjacent(e)
 			level, local := levels[adj]
-			if e.IsLoop() || !local {
+			if !local {
+				adjBlock, err := directedScopePeerBlockGuarded(node, adj, guard.step)
+				if err != nil {
+					return nil, err
+				}
+				if adjBlock != nil {
+					level, local = levels[adjBlock]
+				}
+			}
+			if !local {
 				// hierarchical nodes can be connected to nodes outside the hierarchy
 				continue
 			}
 			if level < levels[node] {
+				seenEdges[e] = struct{}{}
 				nEdgesAbove++
 			}
 		}
@@ -383,6 +397,32 @@ func (ovg *OVG) addBoundaryNodesAboveLevelNodes(nodesAbove, nodesBelow []*layout
 			return nil, err
 		}
 		nodesAboveMaxY = math.Max(nodesAboveMaxY, node.TopLeft.Y+node.Height)
+		for _, e := range node.Edges {
+			if err := guard.step(); err != nil {
+				return nil, err
+			}
+			if e.IsLoop() || e.IsInvisible {
+				continue
+			}
+			if _, counted := seenEdges[e]; counted {
+				continue
+			}
+			adj := node.Adjacent(e)
+			if _, alreadyLocal := levels[adj]; alreadyLocal {
+				// Direct hierarchy edges are counted when their downstream endpoint is in nodesBelow.
+				continue
+			}
+			adjBlock, err := directedScopePeerBlockGuarded(node, adj, guard.step)
+			if err != nil {
+				return nil, err
+			}
+			if adjBlock != nil {
+				if adjLvl, ok := levels[adjBlock]; ok && adjLvl > levels[node] {
+					seenEdges[e] = struct{}{}
+					nEdgesAbove++
+				}
+			}
+		}
 	}
 
 	levelDistance := (nodesBelowMinY - nodesAboveMaxY)

@@ -110,6 +110,17 @@ func enableDirectedFacePorts(g *layoutgraph.Graph) bool {
 	return len(g.Edges) <= len(g.Nodes)*2 && hasHighFanDirectedHub(g)
 }
 
+func childBlockInScope(node, scope *layoutgraph.Node) *layoutgraph.Node {
+	cur := node
+	for depth := 0; cur != nil && cur.Container != scope && depth < layoutgraph.MaxTopologyDepth; depth++ {
+		cur = cur.Container
+	}
+	if cur != nil && cur.Container != scope {
+		return nil
+	}
+	return cur
+}
+
 func hasHighFanDirectedHub(g *layoutgraph.Graph) bool {
 	for _, n := range g.Nodes {
 		if n == nil || n.IsContainer() || g.Direction(n.Container) == geo.NONE {
@@ -122,7 +133,11 @@ func hasHighFanDirectedHub(g *layoutgraph.Graph) bool {
 				continue
 			}
 			a, b, ok := e.DirectedEndpoints()
-			if !ok || a.Container != n.Container || b.Container != n.Container {
+			if !ok {
+				continue
+			}
+			aBlock, bBlock := childBlockInScope(a, n.Container), childBlockInScope(b, n.Container)
+			if aBlock == nil || bBlock == nil || aBlock == bBlock {
 				continue
 			}
 			if a == n {

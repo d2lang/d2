@@ -28,8 +28,11 @@ type scopedDirectionMetrics struct {
 
 func childInScope(node, scope *layoutgraph.Node) *layoutgraph.Node {
 	cur := node
-	for cur != nil && cur.Container != scope {
+	for depth := 0; cur != nil && cur.Container != scope && depth < layoutgraph.MaxTopologyDepth; depth++ {
 		cur = cur.Container
+	}
+	if cur != nil && cur.Container != scope {
+		return nil
 	}
 	return cur
 }
@@ -397,11 +400,14 @@ func countCrowdedDirectedHubs(
 				continue
 			}
 			a, b, ok := e.DirectedEndpoints()
-			if ok && a.Container == n.Container && b.Container == n.Container {
-				if a == n {
-					outPeers[b] = struct{}{}
-				} else if b == n {
-					inPeers[a] = struct{}{}
+			if ok {
+				aBlock, bBlock := childInScope(a, n.Container), childInScope(b, n.Container)
+				if aBlock != nil && bBlock != nil && aBlock != bBlock {
+					if a == n {
+						outPeers[b] = struct{}{}
+					} else if b == n {
+						inPeers[a] = struct{}{}
+					}
 				}
 			}
 			if len(e.Points) >= 2 {

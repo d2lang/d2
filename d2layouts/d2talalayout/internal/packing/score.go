@@ -61,6 +61,49 @@ func footprintScore(w, h float64) float64 {
 	return area * (1.0 + penalty)
 }
 
+type flowBandAxis uint8
+
+const (
+	flowBandNone flowBandAxis = iota
+	flowBandHorizontalStage
+	flowBandVerticalStage
+)
+
+// footprintScoreForFlow evaluates a container's outer footprint (w, h),
+// orienting edgeless workflow stage containers transversely to their enclosing
+// directed flow (wide horizontal bands in vertical flows, stacked vertical
+// banks in horizontal flows) while preserving the default undirected scoring
+// verbatim when flowBand is flowBandNone.
+func footprintScoreForFlow(w, h float64, flowBand flowBandAxis) float64 {
+	if flowBand == flowBandNone {
+		return footprintScore(w, h)
+	}
+	if math.IsNaN(w) || math.IsNaN(h) || math.IsInf(w, 0) || math.IsInf(h, 0) || w < 0 || h < 0 {
+		return math.Inf(1)
+	}
+	if w == 0 || h == 0 {
+		return w + h
+	}
+	area := w * h
+	ratio := w / h
+	var target, freeLo, freeHi float64
+	if flowBand == flowBandHorizontalStage {
+		target, freeLo, freeHi = 3.5, 2.4, 5.5
+	} else {
+		target, freeLo, freeHi = 0.75, 0.40, 1.15
+	}
+	d := math.Log(ratio / target)
+	var penalty float64
+	if d >= 0 {
+		excess := math.Max(0, ratio-freeHi)
+		penalty = landscapeGentleSlope*d + landscapeExcessWeight*excess*excess
+	} else {
+		excess := math.Max(0, freeLo/ratio-1.0)
+		penalty = portraitGentleSlope*(-d) + portraitExcessWeight*excess*excess
+	}
+	return area * (1.0 + penalty)
+}
+
 // Readability and an attainable authored frame take precedence over compactness.
 // Keep these as independent criteria so coordinate magnitude cannot change
 // their priority or hide differences between footprint scores.
@@ -97,6 +140,7 @@ type packingFrame struct {
 	hasSingleDesiredAxis  bool
 	desired, available    float64
 	gridWidth, gridHeight float64
+	flowBand              flowBandAxis
 	container             *layoutgraph.Node
 	containerPadding      layoutgraph.Spacing
 	decorations           decorationComparisons
@@ -153,6 +197,23 @@ func newPackingFrame(root *layoutgraph.Node, children layoutgraph.Nodes, edgeles
 	hasW := root != nil && validDesired(root.DesiredWidth)
 	hasH := root != nil && validDesired(root.DesiredHeight)
 	if !hasW && !hasH {
+		if root != nil && root.Graph != nil && root.Shape != nil && !root.Shape.AspectRatio1() &&
+			root.Sequence == nil && !root.Graph.IsSequenceVessel(root) && !root.IsClusterVessel() &&
+			len(children) >= 2 && root.Graph.Direction(root) == geo.NONE {
+			band, err := directedStageFlowBand(root, guard)
+			if err != nil {
+				return packingFrame{}, err
+			}
+			if band != flowBandNone {
+				disconnected, err := childrenAreDisconnectedLeaves(children, guard)
+				if err != nil {
+					return packingFrame{}, err
+				}
+				if disconnected {
+					frame.flowBand = band
+				}
+			}
+		}
 		return frame, nil
 	}
 	both := hasW && hasH
@@ -187,6 +248,64 @@ func newPackingFrame(root *layoutgraph.Node, children layoutgraph.Nodes, edgeles
 		frame.hasSingleDesiredAxis = false
 	}
 	return frame, nil
+}
+
+// directedStageFlowBand resolves the flow-stage packing axis for container root
+// from the explicitly directed LCA scopes of root's visible non-loop external
+// edges. Walking only via edge LCAs prevents an ancestor direction from
+// bleeding through an intermediate undirected container whose edges stay local.
+func directedStageFlowBand(root *layoutgraph.Node, guard *limits.WorkGuard) (flowBandAxis, error) {
+	if root == nil || root.Graph == nil || len(root.Edges) == 0 || len(root.Graph.Directions) == 0 {
+		return flowBandNone, nil
+	}
+	band := flowBandNone
+	for _, e := range root.Edges {
+		if err := guard.Step(); err != nil {
+			return flowBandNone, err
+		}
+		if e == nil || e.IsInvisible || e.IsLoop() {
+			continue
+		}
+		adj := root.Adjacent(e)
+		if adj == nil || adj == root || adj.IsDescendantOf(root) {
+			continue
+		}
+		lca := root.NearestSharedAncestor(adj)
+		dir := root.Graph.Direction(lca)
+		if dir == geo.NONE {
+			continue
+		}
+		var edgeBand flowBandAxis
+		switch dir {
+		case geo.Top, geo.Bottom:
+			edgeBand = flowBandHorizontalStage
+		case geo.Left, geo.Right:
+			edgeBand = flowBandVerticalStage
+		default:
+			continue
+		}
+		if band == flowBandNone {
+			band = edgeBand
+		} else if band != edgeBand {
+			return flowBandNone, nil
+		}
+	}
+	return band, nil
+}
+
+func childrenAreDisconnectedLeaves(children layoutgraph.Nodes, guard *limits.WorkGuard) (bool, error) {
+	if len(children) < 2 {
+		return false, nil
+	}
+	for _, c := range children {
+		if err := guard.Step(); err != nil {
+			return false, err
+		}
+		if c == nil || c.IsContainer() || len(c.Edges) > 0 || len(c.Nears) > 0 || c.FixedTopLeft != nil {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // A frame's walls constrain label positions that are still automatic. Score
@@ -251,7 +370,7 @@ func (frame packingFrame) scoreDimensions(width, height float64) (excessArea, fo
 		// Score the true outer container footprint (incorporating padding,
 		// inside container label width, and square/circle shape constraints)
 		// with a tiny raw-content tie-breaker.
-		return 0, footprintScore(fitW, fitH) + 1e-4*width*height
+		return 0, footprintScoreForFlow(fitW, fitH, frame.flowBand) + 1e-4*width*height
 	}
 	return 0, footprintScore(width, height)
 }
