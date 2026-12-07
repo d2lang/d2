@@ -52,7 +52,7 @@ func ElasticStretchBounds(origW, origH float64) (maxW, maxH float64) {
 // invade container titles or interior icons, even on non-rectangular shapes
 // like circles where containerPadding scales down.
 func ContainerInsideDecorationBoxes(c *layoutgraph.Node) []*geo.Box {
-	if c == nil || c.TopLeft == nil || c.Shape == nil {
+	if c == nil || c.IsInvisible || c.TopLeft == nil || c.Shape == nil {
 		return nil
 	}
 	pad := float64(label.PADDING)

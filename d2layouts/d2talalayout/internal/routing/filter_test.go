@@ -15,12 +15,15 @@ func TestFilterEdgeAncestorsOwnsRoutingObstaclePolicy(t *testing.T) {
 	from := layoutgraph.NewNode(2, 10, 10)
 	to := layoutgraph.NewNode(3, 10, 10)
 	unrelated := layoutgraph.NewNode(4, 10, 10)
+	invisible := layoutgraph.NewNode(5, 10, 10)
+	invisible.IsInvisible = true
 	graph.AddNewNodeToContainer(nil, ancestor)
 	graph.AddNewNodeToContainer(ancestor, from)
 	graph.AddNewNodeToContainer(nil, to)
 	graph.AddNewNodeToContainer(nil, unrelated)
+	graph.AddNewNodeToContainer(nil, invisible)
 	edge := graph.Connect(from, to)
-	nodes := layoutgraph.Nodes{ancestor, from, to, unrelated}
+	nodes := layoutgraph.Nodes{ancestor, from, to, unrelated, invisible}
 
 	want := layoutgraph.Nodes{from, to, unrelated}
 	if got := filterEdgeAncestors(edge, nodes); !slices.Equal(got, want) {
@@ -52,7 +55,7 @@ func TestFilterEdgeAncestorsOwnsRoutingObstaclePolicy(t *testing.T) {
 func filterEdgeAncestors(edge *layoutgraph.Edge, nodes layoutgraph.Nodes) (nonAncestors layoutgraph.Nodes) {
 	for _, node := range nodes {
 		if node != edge.From && node != edge.To &&
-			(edge.From.IsDescendantOf(node) || edge.To.IsDescendantOf(node)) {
+			(node.IsInvisible || edge.From.IsDescendantOf(node) || edge.To.IsDescendantOf(node)) {
 			continue
 		}
 		nonAncestors = append(nonAncestors, node)

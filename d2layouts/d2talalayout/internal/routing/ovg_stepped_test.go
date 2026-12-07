@@ -166,6 +166,9 @@ func (ovg *OVG) addPortConnectionNodesAtBoundariesStepped(g *layoutgraph.Graph, 
 								directionErr = err
 								return true
 							}
+							if rectangle.IsInvisible {
+								continue
+							}
 							passesThrough, err := guard.passesThroughAllowingPorts(rectangle, portNode.Point, boundaryPoint, portDirection, ovg.Ports[rectangle])
 							if err != nil {
 								directionErr = err
@@ -340,7 +343,7 @@ func (ovg *OVG) connectNodesOnSameLineStepped(nodes []*OVGNode, linePosition flo
 		if err := guard.step(); err != nil {
 			return err
 		}
-		if _, in := fixedOverlaps[node]; in {
+		if _, in := fixedOverlaps[node]; in || node.IsInvisible {
 			continue
 		}
 		if isHorizontal && node.TopLeft.Y <= linePosition && node.TopLeft.Y+node.Height >= linePosition {

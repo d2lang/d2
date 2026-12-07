@@ -2504,7 +2504,10 @@ func straightLineIntersectsNonAncestorNodesGuarded(g *layoutgraph.Graph, edge *l
 		if err := guard.step(); err != nil {
 			return false, err
 		}
-		// Skip if this node is an ancestor of either endpoint
+		// Skip invisible nodes and ancestors of either endpoint
+		if node.IsInvisible {
+			continue
+		}
 		fromDescendant, err := isDescendantOfWithRouteGuard(edge.From, node, guard)
 		if err != nil {
 			return false, err

@@ -139,7 +139,7 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 			if err := checkCanceled(); err != nil {
 				return err
 			}
-			if n != node {
+			if n != node && !n.IsInvisible {
 				siblingsAndChildren = append(siblingsAndChildren, n)
 			}
 		}
@@ -148,7 +148,9 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 				if err := checkCanceled(); err != nil {
 					return err
 				}
-				siblingsAndChildren = append(siblingsAndChildren, child)
+				if !child.IsInvisible {
+					siblingsAndChildren = append(siblingsAndChildren, child)
+				}
 			}
 		}
 
@@ -217,7 +219,9 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 			if err := checkCanceled(); err != nil {
 				return err
 			}
-			placedFakeNodes = append(placedFakeNodes, bestFakeNode)
+			if !node.IsInvisible {
+				placedFakeNodes = append(placedFakeNodes, bestFakeNode)
+			}
 			node.Icon.Position = bestIconPosition
 		}
 
@@ -396,7 +400,9 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 		if err := checkCanceled(); err != nil {
 			return err
 		}
-		placedFakeNodes = append(placedFakeNodes, bestFakeNode)
+		if !node.IsInvisible {
+			placedFakeNodes = append(placedFakeNodes, bestFakeNode)
+		}
 
 		node.Label.Position = bestLabelPosition
 	}
@@ -779,6 +785,9 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		toDescendant, err := isLabelPlacementDescendantOf(edge.To, n, guard)
 		if err != nil {
 			return edgeLabelPlacement{}, err
+		}
+		if n != edge.From && n != edge.To && n.IsInvisible {
+			continue
 		}
 		if n != edge.From && n != edge.To && (fromDescendant || toDescendant) {
 			ancestors = append(ancestors, n)

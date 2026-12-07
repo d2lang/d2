@@ -379,8 +379,8 @@ func (guard *ovgBuildGuard) pointNearGraphNode(graph *layoutgraph.Graph, point *
 		if err := guard.step(); err != nil {
 			return false, err
 		}
-		// It is valid for visibility nodes to lie on container boundaries.
-		if node.IsContainer() {
+		// It is valid for visibility nodes to lie on container boundaries or inside invisible spacers.
+		if node.IsContainer() || node.IsInvisible {
 			continue
 		}
 		if node.IsPointNear(point) {
@@ -411,7 +411,7 @@ func newOVGPointProximityIndex(graph *layoutgraph.Graph, xs []float64, guard *ov
 			if err := guard.step(); err != nil {
 				return nil, err
 			}
-			if node.IsContainer() {
+			if node.IsContainer() || node.IsInvisible {
 				continue
 			}
 			if node.TopLeft.X-layoutgraph.MinRouteNodeClearance <= x &&

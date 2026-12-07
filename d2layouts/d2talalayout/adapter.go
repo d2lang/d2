@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	imagecolor "image/color"
 	"math"
 	"slices"
 	"strconv"
@@ -167,6 +168,11 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 	if err != nil {
 		return bindings, err
 	}
+	hasEdges := make(map[*d2graph.Object]bool, len(g.Edges)*2)
+	for _, edge := range g.Edges {
+		hasEdges[edge.Src] = true
+		hasEdges[edge.Dst] = true
+	}
 
 	toNode := make(map[*d2graph.Object]*layoutgraph.Node)
 	if g.Root.Direction.Value != "" {
@@ -261,7 +267,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 				n.IsInvisible = true
 			}
 		}
-		if obj.Label.Value == "" && obj.Icon == nil && unpaintedBody(obj, g) {
+		if !n.IsInvisible && invisibleLabel(obj) && !hasNonBodyVisuals(obj) && (unpaintedBody(obj, g) || camouflagedSpacer(obj, g, hasEdges)) {
 			n.IsInvisible = true
 		}
 
@@ -497,6 +503,115 @@ func hasFillPattern(obj *d2graph.Object, g *d2graph.Graph) bool {
 		return theme.SpecialRules.AllPaper
 	}
 	return false
+}
+
+func invisibleLabel(obj *d2graph.Object) bool {
+	if obj.Label.Value == "" {
+		return true
+	}
+	if obj.Language != "" || obj.SQLTable != nil || obj.Class != nil || obj.LabelFill != nil {
+		return false
+	}
+	_, high := paintAlphaRange(obj.Style.FontColor)
+	return high == 0
+}
+
+func hasNonBodyVisuals(obj *d2graph.Object) bool {
+	if obj.Icon != nil || obj.Annotation != nil || obj.LabelFill != nil {
+		return true
+	}
+	if obj.Link != nil && obj.Link.Value != "" {
+		return true
+	}
+	if obj.Tooltip != nil && obj.Tooltip.Value != "" {
+		return true
+	}
+	if obj.SQLTable != nil || obj.Class != nil || obj.Language != "" {
+		return true
+	}
+	switch strings.ToLower(obj.Shape.Value) {
+	case d2target.ShapeImage, d2target.ShapeClass, d2target.ShapeSQLTable, d2target.ShapeCode:
+		return true
+	}
+	return false
+}
+
+func isTrueScalar(scalar *d2graph.Scalar) bool {
+	if scalar == nil {
+		return false
+	}
+	v, err := strconv.ParseBool(scalar.Value)
+	return err == nil && v
+}
+
+func solidOpaqueRGBA(paint *d2graph.Scalar) (imagecolor.NRGBA, bool) {
+	if paint == nil || color.IsGradient(paint.Value) {
+		return imagecolor.NRGBA{}, false
+	}
+	rgba, ok := color.ParseRGBA(paint.Value)
+	if !ok || rgba.A != 255 {
+		return imagecolor.NRGBA{}, false
+	}
+	return rgba, true
+}
+
+// camouflagedSpacer reports whether an edgeless, unlabelled leaf has an opaque
+// fill and outline indistinguishable from its enclosing painted background.
+// Grid diagrams frequently insert such cells as layout spacers between columns;
+// treating them as invisible prevents orthogonal routing from detouring around
+// the entire container perimeter.
+func camouflagedSpacer(obj *d2graph.Object, g *d2graph.Graph, hasEdges map[*d2graph.Object]bool) bool {
+	if obj.IsContainer() || hasEdges[obj] {
+		return false
+	}
+	if obj.NearKey != nil || obj.OuterSequenceDiagram() != nil || obj.IsSequenceDiagram() {
+		return false
+	}
+	if hasFillPattern(obj, g) || obj.Is3D() || obj.IsMultiple() || isTrueScalar(obj.Style.Shadow) || isTrueScalar(obj.Style.DoubleBorder) {
+		return false
+	}
+	if obj.Style.Opacity != nil {
+		f, err := strconv.ParseFloat(obj.Style.Opacity.Value, 64)
+		if err != nil || !(f >= 1) {
+			return false
+		}
+	}
+	fillRGBA, ok := solidOpaqueRGBA(obj.Style.Fill)
+	if !ok {
+		return false
+	}
+	bg := obj.Parent
+	for bg != nil {
+		if bg.ZIndex != 0 {
+			return false
+		}
+		if bg.Style.Fill != nil {
+			_, high := paintAlphaRange(bg.Style.Fill)
+			if high == 0 && !hasFillPattern(bg, g) {
+				bg = bg.Parent
+				continue
+			}
+		}
+		break
+	}
+	if bg == nil || hasFillPattern(bg, g) || obj.ZIndex != 0 {
+		return false
+	}
+	if bg.Style.Opacity != nil {
+		f, err := strconv.ParseFloat(bg.Style.Opacity.Value, 64)
+		if err != nil || !(f >= 1) {
+			return false
+		}
+	}
+	bgRGBA, ok := solidOpaqueRGBA(bg.Style.Fill)
+	if !ok || fillRGBA != bgRGBA {
+		return false
+	}
+	if invisibleOutline(obj) {
+		return true
+	}
+	strokeRGBA, ok := solidOpaqueRGBA(obj.Style.Stroke)
+	return ok && strokeRGBA == bgRGBA
 }
 
 func unpaintedBody(obj *d2graph.Object, g *d2graph.Graph) bool {

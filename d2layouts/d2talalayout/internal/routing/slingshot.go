@@ -37,6 +37,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 // launch simulates the route blasting off from source, going around the anchor, and landing on target
@@ -971,7 +972,11 @@ func (router *ovgEdgeRouter) findLShapedRoute(
 						if err != nil {
 							return nil, 0, err
 						}
-						d += labelPenalty
+						containerLabelPenalty, err := router.placedContainerLabelPenalty(gEdge, path)
+						if err != nil {
+							return nil, 0, err
+						}
+						d += labelPenalty + containerLabelPenalty
 						if d < axisBestFlight {
 							axisBestFlight = d
 							axisBestPath = path
@@ -1300,7 +1305,11 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 					if err != nil {
 						return nil, 0, err
 					}
-					d += labelPenalty
+					containerLabelPenalty, err := router.placedContainerLabelPenalty(gEdge, path)
+					if err != nil {
+						return nil, 0, err
+					}
+					d += labelPenalty + containerLabelPenalty
 					if d < axisBestFlight {
 						axisBestFlight = d
 						axisBestPath = path
@@ -1328,4 +1337,47 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 	}
 
 	return shortestPath, shortestFlight, nil
+}
+
+// placedContainerLabelPenalty penalizes slingshot paths that slice across an
+// already-positioned visible container title (such as a pre-laid-out grid
+// container's INSIDE_TOP_CENTER header), preferring equivalent clear launches.
+func (router *ovgEdgeRouter) placedContainerLabelPenalty(gEdge *layoutgraph.Edge, path []*OVGNode) (float64, error) {
+	if gEdge == nil || len(path) < 4 {
+		return 0, nil
+	}
+	checked := make(map[*layoutgraph.Node]struct{}, 4)
+	hits := 0
+	for _, end := range []*layoutgraph.Node{gEdge.From, gEdge.To} {
+		if end == nil {
+			continue
+		}
+		for anc := end.Container; anc != nil; anc = anc.Container {
+			if err := router.work.step(); err != nil {
+				return 0, err
+			}
+			if _, seen := checked[anc]; seen {
+				break
+			}
+			checked[anc] = struct{}{}
+			if anc.IsInvisible || anc.TopLeft == nil || anc.Shape == nil || anc.Label == nil || anc.Label.Text == "" || anc.Label.Position == label.Unset || (!anc.Label.PositionFixed() && !router.considerNodeLabels) || anc.Label.Width <= 0 || anc.Label.Height <= 0 {
+				continue
+			}
+			tl := anc.LabelTopLeft(anc.Label.Position, anc.Label.Width, anc.Label.Height)
+			if tl == nil {
+				continue
+			}
+			box := geo.Box{TopLeft: tl, Width: anc.Label.Width, Height: anc.Label.Height}
+			for i := 1; i+1 < len(path)-1; i++ {
+				if err := router.work.step(); err != nil {
+					return 0, err
+				}
+				if path[i] != nil && path[i+1] != nil && segmentIntersectsBox(path[i].Point, path[i+1].Point, &box) {
+					hits++
+					break
+				}
+			}
+		}
+	}
+	return float64(hits) * router.turnCost, nil
 }
