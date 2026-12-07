@@ -70,6 +70,9 @@ func NestedHierarchyCandidate(ctx context.Context, graph *layoutgraph.Graph, ord
 	if err := routing.RouteNestedChannels(ctx, candidate, headers, false); err != nil {
 		return nil, false, err
 	}
+	if err := routing.SeparateHierarchyTracks(ctx, candidate); err != nil {
+		return nil, false, err
+	}
 	if err := routing.PreferNestedHeaders(ctx, candidate, headers); err != nil {
 		return nil, false, err
 	}

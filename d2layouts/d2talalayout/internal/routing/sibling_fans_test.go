@@ -367,3 +367,30 @@ func TestSiblingFanDistributesCrowdedFaces(t *testing.T) {
 		})
 	}
 }
+
+// Already-straight branches on a compact hub whose incumbent port sits closer
+// than fanMarkerPitch (but at least fanMarkerPitch/2) to one corner still
+// reflect symmetrically instead of staying lopsided.
+func TestFitReflectedStraightLanesCompactStraightHub(t *testing.T) {
+	g, add := corridorFixture()
+	hub := add(62, 104, 71, 44)
+	left := add(0, 0, 94, 44)
+	right := add(114, 0, 70, 44)
+	e1 := g.Connect(hub, left)
+	e1.SourceArrowhead = layoutgraph.TriangleArrowhead
+	e1.Points = shortcutTestPoints(86, 104, 86, 44)
+	e2 := g.Connect(hub, right)
+	e2.SourceArrowhead = layoutgraph.TriangleArrowhead
+	e2.Points = shortcutTestPoints(122, 104, 122, 44)
+
+	if err := RefineSiblingFans(t.Context(), g, nil); err != nil {
+		t.Fatal(err)
+	}
+	center := hub.TopLeft.X + hub.Width/2
+	if len(e1.Points) != 2 || len(e2.Points) != 2 {
+		t.Fatalf("want straight branches, got %v and %v", geo.Points(e1.Points), geo.Points(e2.Points))
+	}
+	if math.Abs(e1.Points[0].X+e2.Points[0].X-2*center) > 1 {
+		t.Fatalf("compact hub branches %v and %v do not reflect about x=%g", e1.Points[0], e2.Points[0], center)
+	}
+}

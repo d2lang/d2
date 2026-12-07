@@ -77,7 +77,7 @@ func (env fanObstacles) fitSiblingFace(hub *layoutgraph.Node, edges []*layoutgra
 	if t.dir.IsVertical() {
 		natural = n.Width
 	}
-	limit := natural + min(n.Width, n.Height)
+	limit := natural + max(min(n.Width, n.Height), layoutgraph.MinFaceGrowthBudget)
 	if hi-lo >= limit {
 		return nil
 	}

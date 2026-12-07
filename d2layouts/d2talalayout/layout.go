@@ -297,12 +297,12 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if best.elasticHerdRows {
 		elasticCtx = placement.WithHerdRows(elasticCtx)
 	}
-	preElastic := best.graph
+	preElastic := best
 	best, err = considerElasticStretch(elasticCtx, graph, input, best)
 	if err != nil {
 		return err
 	}
-	if best.graph != preElastic {
+	if best.graph != preElastic.graph {
 		best, err = considerParallelLabelLanes(elasticCtx, graph, input, best)
 		if err != nil {
 			return err
@@ -338,7 +338,7 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 			return err
 		}
 	}
-	best, err = considerSightlines(workCtx, graph, input, best)
+	best, err = considerSightlines(workCtx, graph, input, best, preElastic)
 	if err != nil {
 		return err
 	}
@@ -461,6 +461,12 @@ func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput
 						return err
 					}
 					accept = kept.graph == refined.graph
+				}
+				if !accept {
+					accept, err = prefersNestedDirection(workCtx, best, refined)
+					if err != nil {
+						return err
+					}
 				}
 				if accept {
 					best = refined

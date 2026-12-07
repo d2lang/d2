@@ -123,41 +123,99 @@ func (env fanObstacles) openTrack(e *layoutgraph.Edge, i int, conflict *layoutgr
 	old := e.Points
 	x := old[i].X == old[i+1].X
 	t := channelCoordinate(old[i], x)
-	var best []*geo.Point
-	var bestLabel *layoutgraph.Label
-	bestLength := math.Inf(1)
-	for _, d := range []float64{-fanMarkerPitch, fanMarkerPitch, -2 * fanMarkerPitch, 2 * fanMarkerPitch} {
-		lane := t + d
-		if i == 0 && !corridorSlidingPort(e.From, old[0], x, lane) || i+2 == len(old) && !corridorSlidingPort(e.To, old[i+1], x, lane) {
-			continue
-		}
-		pts := slices.Clone(old)
-		pts[i] = atCorridorCoordinate(old[i], x, lane)
-		pts[i+1] = atCorridorCoordinate(old[i+1], x, lane)
-		if i > 0 && !sameRouteDirection(old[i-1], old[i], pts[i-1], pts[i]) || i+2 < len(old) && !sameRouteDirection(old[i+1], old[i+2], pts[i+1], pts[i+2]) {
-			continue
-		}
-		length := shortcutLength(pts)
-		if length >= bestLength {
-			continue
-		}
-		candidate := *e
-		candidate.Points = pts
-		for _, caption := range trackLabels(e.Label) {
-			candidate.Label = caption
-			clear, err := env.safeTrack(e, &candidate, conflict)
-			if err != nil {
-				return err
+	tryOffsets := func() ([]*geo.Point, *layoutgraph.Label, error) {
+		var candBest []*geo.Point
+		var candLabel *layoutgraph.Label
+		candLen := math.Inf(1)
+		for _, d := range []float64{-fanMarkerPitch, fanMarkerPitch, -2 * fanMarkerPitch, 2 * fanMarkerPitch} {
+			lane := t + d
+			if i == 0 && !corridorSlidingPort(e.From, old[0], x, lane) || i+2 == len(old) && !corridorSlidingPort(e.To, old[i+1], x, lane) {
+				continue
 			}
-			if clear {
-				best, bestLength, bestLabel = pts, length, caption
-				break
+			pts := slices.Clone(old)
+			pts[i] = atCorridorCoordinate(old[i], x, lane)
+			pts[i+1] = atCorridorCoordinate(old[i+1], x, lane)
+			if i > 0 && !sameRouteDirection(old[i-1], old[i], pts[i-1], pts[i]) || i+2 < len(old) && !sameRouteDirection(old[i+1], old[i+2], pts[i+1], pts[i+2]) {
+				continue
+			}
+			length := shortcutLength(pts)
+			if length >= candLen {
+				continue
+			}
+			candidate := *e
+			candidate.Points = pts
+			for _, caption := range trackLabels(e.Label) {
+				candidate.Label = caption
+				clear, err := env.safeTrack(e, &candidate, conflict)
+				if err != nil {
+					return nil, nil, err
+				}
+				if clear {
+					candBest, candLen, candLabel = pts, length, caption
+					break
+				}
 			}
 		}
+		return candBest, candLabel, nil
+	}
+	best, bestLabel, err := tryOffsets()
+	if err != nil {
+		return err
 	}
 	if best != nil {
 		e.Points, e.Label = best, bestLabel
 		return nil
+	}
+	// If an adjacent straight lane on the same face crowds out the only corner
+	// room for a coincident marked arrival, try sliding that straight lane away
+	// by up to one marker pitch so both arrivals get distinct slots.
+	if i+2 == len(old) && e.HasArrowTo(e.To) && conflict != nil && conflict.To == e.To {
+		faceCoord := channelCoordinate(old[i+1], !x)
+		for _, other := range env.g.Edges {
+			if other == e || other == conflict || other.IsInvisible || other.To != e.To || len(other.Points) != 2 {
+				continue
+			}
+			if (other.Points[0].X == other.Points[1].X) != x {
+				continue
+			}
+			if math.Abs(channelCoordinate(other.Points[1], !x)-faceCoord) > shortcutEpsilon {
+				continue
+			}
+			ot := channelCoordinate(other.Points[1], x)
+			if math.Abs(ot-t) > 2*fanMarkerPitch {
+				continue
+			}
+			shift := -fanMarkerPitch
+			if ot > t {
+				shift = fanMarkerPitch
+			}
+			slot := ot + shift
+			if !corridorSlidingPort(other.From, other.Points[0], x, slot) || !corridorSlidingPort(other.To, other.Points[1], x, slot) {
+				continue
+			}
+			savedPts, savedLbl := other.Points, other.Label
+			shifted := []*geo.Point{
+				atCorridorCoordinate(savedPts[0], x, slot),
+				atCorridorCoordinate(savedPts[1], x, slot),
+			}
+			clear, err := env.installClearTrack(other, shifted)
+			if err != nil {
+				return err
+			}
+			if !clear {
+				continue
+			}
+			best, bestLabel, err = tryOffsets()
+			if err != nil {
+				other.Points, other.Label = savedPts, savedLbl
+				return err
+			}
+			if best != nil {
+				e.Points, e.Label = best, bestLabel
+				return nil
+			}
+			other.Points, other.Label = savedPts, savedLbl
+		}
 	}
 	// When a straight bypass and a shorter approach share a port,
 	// separating the bypass onto an exterior track can keep both arrivals

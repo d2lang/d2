@@ -45,7 +45,7 @@ func findPathLanes(g *layoutgraph.Graph) *pathLanes {
 			}
 			continue
 		}
-		if min(s.Width, s.Height) < 40 || len(s.Edges) == 0 || s.ShapeType() != shape.SQUARE_TYPE && s.ShapeType() != shape.QUEUE_TYPE ||
+		if min(s.Width, s.Height) < 32 || len(s.Edges) == 0 || s.ShapeType() != shape.SQUARE_TYPE && s.ShapeType() != shape.QUEUE_TYPE ||
 			s.Label != nil && (s.Label.Position.IsOutside() || s.Label.Position.IsBorder()) {
 			return nil
 		}
@@ -144,7 +144,49 @@ func considerPathLanes(ctx context.Context, source *d2graph.Graph, input seedInp
 			return best, err
 		}
 		plan := findPathLanes(trial)
-		if plan == nil || !plan.place(trial) {
+		if plan == nil {
+			return best, nil
+		}
+		// Elastic stretching may have expanded 1-in/1-out intermediate lane
+		// leaves to work around crossings in the incumbent layout. Restore
+		// their natural dimensions before placing straight private lanes so
+		// stale stretch bloat does not inflate row pitch or canvas area.
+		origByID := make(map[layoutgraph.EntityID]*layoutgraph.Node, len(input.graph.Nodes))
+		for _, orig := range input.graph.Nodes {
+			if orig != nil {
+				origByID[orig.ID] = orig
+			}
+		}
+		restoreLaneLeaf := func(n *layoutgraph.Node) {
+			if n == nil || n == plan.split || n == plan.join {
+				return
+			}
+			orig := origByID[n.ID]
+			if orig == nil || orig.Width <= 0 || orig.Height <= 0 {
+				return
+			}
+			if n.Width > orig.Width+0.5 || n.Height > orig.Height+0.5 {
+				n.Width = orig.Width
+				n.Height = orig.Height
+				if n.FontSize != nil && orig.FontSize != nil {
+					fs := *orig.FontSize
+					n.FontSize = &fs
+				}
+				if n.Label != nil && orig.Label != nil {
+					n.Label.Width = orig.Label.Width
+					n.Label.Height = orig.Label.Height
+				}
+			}
+		}
+		if plan.entry != nil {
+			restoreLaneLeaf(plan.entry.From)
+		}
+		for _, path := range plan.paths {
+			for _, e := range path[:len(path)-1] {
+				restoreLaneLeaf(e.To)
+			}
+		}
+		if !plan.place(trial) {
 			return best, nil
 		}
 		after, err := quality.Inspect(ctx, trial)
@@ -196,6 +238,17 @@ func (p *pathLanes) measure(g *layoutgraph.Graph) (pitch, right, joinGap float64
 	}
 	split, join := p.split, p.join
 	n := len(p.paths)
+	// For an even split fan with feedback, a compact split hub can be just
+	// shy of hosting the two innermost lanes straight off its right face,
+	// which would otherwise nearly double the row pitch to clear the top and
+	// bottom corners. Grow a flexible split hub modestly so those inner lanes
+	// exit straight.
+	if p.feedback != nil && n >= 4 && n%2 == 0 && split.DesiredHeight == nil && !split.RigidSize && !split.Shape.AspectRatio1() {
+		wantH := math.Ceil(pitch + 2*pathInset)
+		if wantH > split.Height && wantH <= split.Height+36 {
+			split.Height = wantH
+		}
+	}
 	// A row just outside a hub would need a tiny stub at its first
 	// elbow. Open the pitch until the turn can clear the box instead.
 	minHeight, maxHeight := split.Height, split.Height

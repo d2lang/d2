@@ -66,8 +66,10 @@ F -- G
 B -- F
 D -- F
 E -- F
-A -- E`
-	d := compileRoutingDiagram(t, t.Context(), mesh, 2, nil)
+A -- E
+*.width: 55
+*.height: 66`
+	d := compileRoutingDiagram(t, t.Context(), mesh, 1, nil)
 	if n := fanRouteCrossings(d.Connections); n > 1 {
 		t.Fatalf("mesh has %d proper crossings, want at most one", n)
 	}

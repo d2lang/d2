@@ -14,9 +14,10 @@ const (
 )
 
 var personKind = shapeKind{
-	typ:             PERSON_TYPE,
+	typ: PERSON_TYPE,
+	// Preserve classic 10x40 padding so the 68.3x77.4 person silhouette keeps its natural aspect ratio.
 	paddingX:        10,
-	paddingY:        defaultPadding,
+	paddingY:        40,
 	innerBox:        personInnerBox,
 	dimensionsToFit: personDimensionsToFit,
 	path:            personPath,

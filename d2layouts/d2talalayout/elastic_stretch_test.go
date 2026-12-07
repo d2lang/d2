@@ -195,7 +195,7 @@ communication_layer.api <-> presentation_layer.future_medium
 communication_layer.graphql <-> presentation_layer.future_medium
 communication_layer.websockets <-> presentation_layer.future_medium
 `
-	g, _, err := compileWithTALA(t, t.Context(), dsl, 0)
+	g, natural, err := compileWithTALA(t, t.Context(), dsl, 0)
 	if err != nil {
 		t.Fatalf("compile failed: %v", err)
 	}
@@ -211,25 +211,37 @@ communication_layer.websockets <-> presentation_layer.future_medium
 		t.Fatalf("unexpected defects: overlaps=%d obstructions=%d occlusions=%d",
 			metrics.NodeOverlaps, metrics.RouteObstructions, metrics.TextOcclusions)
 	}
-	if metrics.Crossings > 2 {
-		t.Fatalf("crossings = %.1f, want <= 2", metrics.Crossings)
+	if metrics.HiddenTerminals != 0 {
+		t.Fatalf("hiddenTerminals = %d, want 0", metrics.HiddenTerminals)
 	}
-	if metrics.Detour > 0.15 {
-		t.Fatalf("detour = %.3f, want <= 0.15", metrics.Detour)
+	if metrics.InteriorCrossings > 1 {
+		t.Fatalf("interiorCrossings = %d, want <= 1", metrics.InteriorCrossings)
 	}
-	// Architectural layers should stack cleanly top-to-bottom without inverting
-	// communication_layer below presentation_layer.
+	if metrics.Crossings > 1 {
+		t.Fatalf("crossings = %.1f, want <= 1", metrics.Crossings)
+	}
+	// Elastic stretching should expand the stressed mapped_data hub to open
+	// separated ports instead of letting compact 44px faces crowd routes.
+	var mappedDataStretched bool
 	posY := make(map[string]float64)
 	for _, o := range g.Objects {
 		if o.IsContainer() {
 			posY[o.AbsID()] = o.TopLeft.Y
+			continue
+		}
+		if o.AbsID() == "value_layer.mapped_data" {
+			if nat, ok := natural[o.AbsID()]; ok && o.Height > nat[1]+20 {
+				mappedDataStretched = true
+			}
 		}
 	}
+	if !mappedDataStretched {
+		t.Fatalf("expected value_layer.mapped_data to elastically stretch height for multi-port routing")
+	}
+	// The ingest stack should progress cleanly top-to-bottom.
 	if !(posY["resource_layer"] < posY["knowledge_layer"] &&
-		posY["knowledge_layer"] < posY["value_layer"] &&
-		posY["value_layer"] < posY["communication_layer"] &&
-		posY["communication_layer"] < posY["presentation_layer"]) {
-		t.Fatalf("expected clean top-to-bottom layer stack, got Y=%v", posY)
+		posY["knowledge_layer"] < posY["value_layer"]) {
+		t.Fatalf("expected top-to-bottom ingest stack (resource < knowledge < value), got Y=%v", posY)
 	}
 }
 

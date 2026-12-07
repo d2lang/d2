@@ -19,6 +19,9 @@ const (
 
 	// MinArrowheadClearance is the minimum route length needed to fit an arrowhead.
 	MinArrowheadClearance = 20.0
+	// MinFaceGrowthBudget is the minimum extra face length a compact automatic
+	// box may add to fit straight branches or distinct arrowheads.
+	MinFaceGrowthBudget = 3 * MinArrowheadClearance
 	// FanCornerInset leaves a full default triangle-marker width between
 	// a branch connection and the corner of its rectangular face.
 	FanCornerInset = 16.0

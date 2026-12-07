@@ -1684,7 +1684,7 @@ func (p *directedScopePlacer) placeScopeBlocks(
 	}
 
 	compMaxW, compMaxH, crossOffset := packPlacedDirectedComponents(placedComps, byProxy, dir.IsHorizontal())
-	packIsolatedDirectedBlocks(isolatedBlocks, dir.IsHorizontal(), compMaxW, compMaxH, crossOffset)
+	packIsolatedDirectedBlocks(isolatedBlocks, dir, compMaxW, compMaxH, crossOffset)
 
 	tl, br := blocksBoundingBoxWithLoops(commitBlocks)
 	if tl == nil || br == nil {
@@ -1895,10 +1895,11 @@ func packPlacedDirectedComponents(
 // already has a TopLeft, so isolated decorations do not collide with each
 // other or with the placed components. The directed and nested passes both
 // use it.
-func packIsolatedDirectedBlocks(isolated []*compoundBlock, horizontal bool, compW, compH, crossOffset float64) {
+func packIsolatedDirectedBlocks(isolated []*compoundBlock, dir geo.Orientation, compW, compH, crossOffset float64) {
 	if len(isolated) == 0 {
 		return
 	}
+	horizontal := dir.IsHorizontal()
 	const gap = float64(layoutgraph.NodeGap)
 	type isoBox struct {
 		blk        *compoundBlock
@@ -1921,9 +1922,17 @@ func packIsolatedDirectedBlocks(isolated []*compoundBlock, horizontal bool, comp
 	if len(entries) == 1 {
 		e := entries[0]
 		if horizontal {
-			e.blk.proxy.TopLeft = geo.NewPoint(math.Round(e.padL), math.Round(crossOffset+e.padT))
+			x := e.padL
+			if dir == geo.Left && compW > e.w {
+				x = compW - e.w + e.padL
+			}
+			e.blk.proxy.TopLeft = geo.NewPoint(math.Round(x), math.Round(crossOffset+e.padT))
 		} else {
-			e.blk.proxy.TopLeft = geo.NewPoint(math.Round(crossOffset+e.padL), math.Round(e.padT))
+			y := e.padT
+			if dir == geo.Top && compH > e.h {
+				y = compH - e.h + e.padT
+			}
+			e.blk.proxy.TopLeft = geo.NewPoint(math.Round(crossOffset+e.padL), math.Round(y))
 		}
 		return
 	}

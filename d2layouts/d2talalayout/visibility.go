@@ -2,6 +2,7 @@ package d2talalayout
 
 import (
 	"context"
+	"math"
 	"strconv"
 
 	"github.com/d2lang/d2/d2graph"
@@ -11,6 +12,20 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/lib/label"
 )
+
+func rawRouteLength(g *layoutgraph.Graph) float64 {
+	total := 0.0
+	for _, e := range g.Edges {
+		if e.IsInvisible {
+			continue
+		}
+		for i := 1; i < len(e.Points); i++ {
+			a, b := e.Points[i-1], e.Points[i]
+			total += math.Hypot(b.X-a.X, b.Y-a.Y)
+		}
+	}
+	return total
+}
 
 func considerHierarchyVisibility(ctx context.Context, g *d2graph.Graph, input seedInput, best seedResult) (seedResult, error) {
 	if len(best.graph.Nodes) == 0 || best.graph.Nodes[0].Hierarchy == nil {
@@ -67,8 +82,7 @@ func considerHierarchyVisibility(ctx context.Context, g *d2graph.Graph, input se
 		if err != nil || after.HiddenTerminals != 0 || after.TextOcclusions != 0 || after.RouteObstructions != 0 || after.NodeOverlaps != 0 || after.InteriorCrossings != 0 {
 			return best, err
 		}
-		before, err := quality.Inspect(ctx, best.graph)
-		if err != nil || after.RouteLength > before.RouteLength {
+		if err != nil || rawRouteLength(trial) > rawRouteLength(best.graph) {
 			return best, err
 		}
 		candidate, err := evaluateSeedResult(ctx, input, trial)

@@ -29,8 +29,8 @@ const CLOUD_SQUARE_INNER_HEIGHT = 0.663
 
 var cloudKind = shapeKind{
 	typ:                CLOUD_TYPE,
-	paddingX:           defaultPadding,
-	paddingY:           defaultPadding / 2,
+	paddingX:           defaultPaddingX,
+	paddingY:           14,
 	innerBox:           cloudInnerBox,
 	innerBoxForContent: cloudInnerBoxForContent,
 	insidePlacement:    cloudInsidePlacement,

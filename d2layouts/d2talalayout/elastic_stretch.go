@@ -101,21 +101,49 @@ func countAllCrowdedPorts(g *layoutgraph.Graph) int {
 }
 
 type elasticQualitySnapshot struct {
-	hardDefects int64
-	nodeOv      int64
-	routeObs    int64
-	textOcc     int64
-	hidden      int64
-	intCross    int64
-	crossings   float64
-	diags       int
-	crowded     int
-	escapes     int
-	boxOv       int
-	loops       int
-	detour      float64
-	penalty     float64
-	area        float64
+	hardDefects  int64
+	nodeOv       int64
+	routeObs     int64
+	textOcc      int64
+	hidden       int64
+	intCross     int64
+	crossings    float64
+	diags        int
+	crosshatches int
+	crowded      int
+	escapes      int
+	boxOv        int
+	loops        int
+	detour       float64
+	penalty      float64
+	area         float64
+}
+
+func countForwardCrosshatches(g *layoutgraph.Graph) int {
+	if g == nil || len(g.Clusters) == 0 {
+		return 0
+	}
+	crosshatchEdges := make(map[*layoutgraph.Edge]bool)
+	for _, cl := range g.Clusters {
+		if cl == nil {
+			continue
+		}
+		for _, abd := range cl.EdgeAbductions {
+			if abd != nil && abd.Edge != nil {
+				crosshatchEdges[abd.Edge] = true
+			}
+		}
+	}
+	count := 0
+	for _, e := range g.Edges {
+		if e == nil || e.IsInvisible || e.IsLoop() || e.IsCurve || len(e.Points) != 2 {
+			continue
+		}
+		if crosshatchEdges[e] && isForwardCrosshatchEdge(g, e) {
+			count++
+		}
+	}
+	return count
 }
 
 func snapshotElasticQuality(ctx context.Context, res seedResult) (elasticQualitySnapshot, error) {
@@ -124,21 +152,22 @@ func snapshotElasticQuality(ctx context.Context, res seedResult) (elasticQuality
 		return elasticQualitySnapshot{}, err
 	}
 	return elasticQualitySnapshot{
-		hardDefects: m.NodeOverlaps + m.RouteObstructions,
-		nodeOv:      m.NodeOverlaps,
-		routeObs:    m.RouteObstructions,
-		textOcc:     m.TextOcclusions,
-		hidden:      m.HiddenTerminals,
-		intCross:    m.InteriorCrossings,
-		crossings:   m.Crossings,
-		diags:       countRouteDiagonals(res.graph),
-		crowded:     countAllCrowdedPorts(res.graph),
-		escapes:     countContainerEscapes(res.graph),
-		boxOv:       countBoxOverlaps(res.graph),
-		loops:       countLoopCollisions(res.graph),
-		detour:      m.Detour,
-		penalty:     res.score.penalty,
-		area:        res.score.area,
+		hardDefects:  m.NodeOverlaps + m.RouteObstructions,
+		nodeOv:       m.NodeOverlaps,
+		routeObs:     m.RouteObstructions,
+		textOcc:      m.TextOcclusions,
+		hidden:       m.HiddenTerminals,
+		intCross:     m.InteriorCrossings,
+		crossings:    m.Crossings,
+		diags:        countRouteDiagonals(res.graph),
+		crosshatches: countForwardCrosshatches(res.graph),
+		crowded:      countAllCrowdedPorts(res.graph),
+		escapes:      countContainerEscapes(res.graph),
+		boxOv:        countBoxOverlaps(res.graph),
+		loops:        countLoopCollisions(res.graph),
+		detour:       m.Detour,
+		penalty:      res.score.penalty,
+		area:         res.score.area,
 	}, nil
 }
 
@@ -181,7 +210,7 @@ func elasticStretchImproves(baselineArea float64, best, cand elasticQualitySnaps
 	if cand.hardDefects < best.hardDefects {
 		return true
 	}
-	if cand.diags > best.diags {
+	if cand.diags > best.diags || cand.crosshatches < best.crosshatches {
 		return false
 	}
 	// Never worsen TALA's own layout penalty unless a diagonal is eliminated.
@@ -242,6 +271,7 @@ func considerElasticStretch(
 	}
 
 	inPlaceExpansions := make(map[layoutgraph.EntityID]engine.ElasticNodeExpansion)
+	crowdedExpansions := make(map[layoutgraph.EntityID]engine.ElasticNodeExpansion)
 	feedbackCaps := make(map[layoutgraph.EntityID]placement.AxisPrescale)
 	anyFeedbackStretch := false
 	hasBusyMultiPortFace := false
@@ -304,7 +334,11 @@ func considerElasticStretch(
 				wantH = n.Height
 			}
 			if lrRaw >= 2 {
-				wantH = math.Max(wantH, float64(lrRaw+1)*portPitch)
+				lrNeed := float64(lrRaw+1) * portPitch
+				if n.ShapeType() == shape.PACKAGE_TYPE || n.ShapeType() == shape.DOCUMENT_TYPE {
+					lrNeed = math.Ceil(lrNeed / 0.80)
+				}
+				wantH = math.Max(wantH, lrNeed)
 			}
 			if lrCrowd > 0 {
 				wantH = math.Max(wantH, math.Max(64, n.Height+22))
@@ -379,36 +413,32 @@ func considerElasticStretch(
 			pcx, pcy := (px0+px1)/2, (py0+py1)/2
 			vertSep := py1 <= y0 || py0 >= y1
 			horizSep := px1 <= x0 || px0 >= x1
-			if vertSep && !horizSep && n.DesiredWidth == nil {
-				ov := math.Min(x1, px1) - math.Max(x0, px0)
-				if ov < tunnelOverlap && ov > -maxAlignReach {
-					need := tunnelOverlap - ov
-					if pcx < cx && px0 < x0 {
-						ext := math.Min(need, x0-px0)
-						if ext > 0 && ext <= maxAlignReach {
-							exp.ExtendLeft = math.Max(exp.ExtendLeft, ext)
-						}
-					} else if pcx > cx && px1 > x1 {
-						ext := math.Min(need, px1-x1)
-						if ext > 0 && ext <= maxAlignReach {
-							exp.ExtendRight = math.Max(exp.ExtendRight, ext)
-						}
+			ovX := math.Min(x1, px1) - math.Max(x0, px0)
+			ovY := math.Min(y1, py1) - math.Max(y0, py0)
+			if vertSep && ovX < tunnelOverlap && ovX > -maxAlignReach && (!horizSep || -ovY > -ovX) && n.DesiredWidth == nil {
+				need := tunnelOverlap - ovX
+				if pcx < cx && px0 < x0 {
+					ext := math.Min(need, x0-px0)
+					if ext > 0 && ext <= maxAlignReach {
+						exp.ExtendLeft = math.Max(exp.ExtendLeft, ext)
+					}
+				} else if pcx > cx && px1 > x1 {
+					ext := math.Min(need, px1-x1)
+					if ext > 0 && ext <= maxAlignReach {
+						exp.ExtendRight = math.Max(exp.ExtendRight, ext)
 					}
 				}
-			} else if horizSep && !vertSep && n.DesiredHeight == nil {
-				ov := math.Min(y1, py1) - math.Max(y0, py0)
-				if ov < tunnelOverlap && ov > -maxAlignReach {
-					need := tunnelOverlap - ov
-					if pcy < cy && py0 < y0 {
-						ext := math.Min(need, y0-py0)
-						if ext > 0 && ext <= maxAlignReach {
-							exp.ExtendTop = math.Max(exp.ExtendTop, ext)
-						}
-					} else if pcy > cy && py1 > y1 {
-						ext := math.Min(need, py1-y1)
-						if ext > 0 && ext <= maxAlignReach {
-							exp.ExtendBottom = math.Max(exp.ExtendBottom, ext)
-						}
+			} else if horizSep && ovY < tunnelOverlap && ovY > -maxAlignReach && (!vertSep || -ovX > -ovY) && n.DesiredHeight == nil {
+				need := tunnelOverlap - ovY
+				if pcy < cy && py0 < y0 {
+					ext := math.Min(need, y0-py0)
+					if ext > 0 && ext <= maxAlignReach {
+						exp.ExtendTop = math.Max(exp.ExtendTop, ext)
+					}
+				} else if pcy > cy && py1 > y1 {
+					ext := math.Min(need, py1-y1)
+					if ext > 0 && ext <= maxAlignReach {
+						exp.ExtendBottom = math.Max(exp.ExtendBottom, ext)
 					}
 				}
 			}
@@ -425,6 +455,9 @@ func considerElasticStretch(
 
 		if exp.ExtendLeft+exp.ExtendRight >= 2 || exp.ExtendTop+exp.ExtendBottom >= 2 {
 			inPlaceExpansions[n.ID] = exp
+			if tbCrowd > 0 || lrCrowd > 0 {
+				crowdedExpansions[n.ID] = exp
+			}
 		}
 	}
 
@@ -585,6 +618,29 @@ func considerElasticStretch(
 			}
 		}
 
+		// Candidate B3: Isolated crowded/hidden-terminal stretch when combined
+		// expansions did not improve (prevents speculative high-detour stretches
+		// on uncrowded leaves from introducing crossings and blocking hub relief).
+		if !cleanWithoutBus && len(crowdedExpansions) > 0 && len(candBExp) > len(crowdedExpansions) {
+			if err := ctx.Err(); err != nil {
+				return seedResult{}, err
+			}
+			graphB3, err := engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, crowdedExpansions, incumbent.elasticDirected)
+			if err != nil {
+				if isContextCancelErr(ctx, err) {
+					return seedResult{}, err
+				}
+			} else {
+				cand, snap, ok, evalErr := evaluateCandidate(graphB3)
+				if evalErr != nil {
+					return seedResult{}, evalErr
+				}
+				if ok {
+					best, bestSnap = cand, snap
+				}
+			}
+		}
+
 		// Candidate C: Routing-driven axis-aware Pass-2 relayout.
 		canRelayout := !cleanWithoutBus && incumbent.elasticAllowRelayout
 		if len(incumbent.graph.NodeToTree) > 0 && len(incumbent.graph.Directions) == 0 {
@@ -678,8 +734,12 @@ func computeBusBarExpansion(n, orig *layoutgraph.Node) (engine.ElasticNodeExpans
 	allAbove, allBelow, allLeft, allRight := true, true, true, true
 	visCount := 0
 	bentCount := 0
-	minDropX, maxDropX := math.Inf(1), math.Inf(-1)
-	minDropY, maxDropY := math.Inf(1), math.Inf(-1)
+	const (
+		margin        = 28.0
+		tunnelOverlap = 44.0
+	)
+	minTargetX, maxTargetX := math.Inf(1), math.Inf(-1)
+	minTargetY, maxTargetY := math.Inf(1), math.Inf(-1)
 
 	for _, e := range n.Edges {
 		if e == nil || e.IsInvisible || e.IsLoop() || len(e.Points) < 2 {
@@ -693,44 +753,67 @@ func computeBusBarExpansion(n, orig *layoutgraph.Node) (engine.ElasticNodeExpans
 		if len(e.Points) >= 3 {
 			bentCount++
 		}
+		// When n is inside a container that does not enclose peer, check the
+		// cardinal side against n's highest non-enclosing container as well so
+		// leaves in side-by-side containers are never misclassified as bus bars.
+		sx0, sy0, sx1, sy1 := x0, y0, x1, y1
+		for anc := n.Container; anc != nil && !peer.IsDescendantOf(anc); anc = anc.Container {
+			if anc.TopLeft != nil {
+				sx0, sy0 = anc.TopLeft.X, anc.TopLeft.Y
+				sx1, sy1 = sx0+anc.Width, sy0+anc.Height
+			}
+		}
 		px0, py0 := peer.TopLeft.X, peer.TopLeft.Y
 		px1, py1 := px0+peer.Width, py0+peer.Height
-		if py1 > y0+1 {
+		if py1 > y0+1 || py1 > sy0+1 {
 			allAbove = false
 		}
-		if py0 < y1-1 {
+		if py0 < y1-1 || py0 < sy1-1 {
 			allBelow = false
 		}
-		if px1 > x0+1 {
+		if px1 > x0+1 || px1 > sx0+1 {
 			allLeft = false
 		}
-		if px0 < x1-1 {
+		if px0 < x1-1 || px0 < sx1-1 {
 			allRight = false
 		}
-		// Use the route's departure point on the peer side as the straight drop coordinate.
+		// Use the route's departure point on the peer side as the straight drop
+		// coordinate, and ensure at least tunnelOverlap overlap with each peer so
+		// buildTunnels can actually construct a 0-bend straight tunnel.
 		peerPt := e.Points[0]
 		if e.From == n {
 			peerPt = e.Points[len(e.Points)-1]
 		}
 		if peerPt != nil {
-			minDropX = math.Min(minDropX, peerPt.X)
-			maxDropX = math.Max(maxDropX, peerPt.X)
-			minDropY = math.Min(minDropY, peerPt.Y)
-			maxDropY = math.Max(maxDropY, peerPt.Y)
+			minTargetX = math.Min(minTargetX, peerPt.X-margin)
+			maxTargetX = math.Max(maxTargetX, peerPt.X+margin)
+			minTargetY = math.Min(minTargetY, peerPt.Y-margin)
+			maxTargetY = math.Max(maxTargetY, peerPt.Y+margin)
+		}
+		if px0 < x0 {
+			minTargetX = math.Min(minTargetX, math.Max(px0, px1-tunnelOverlap))
+		}
+		if px1 > x1 {
+			maxTargetX = math.Max(maxTargetX, math.Min(px1, px0+tunnelOverlap))
+		}
+		if py0 < y0 {
+			minTargetY = math.Min(minTargetY, math.Max(py0, py1-tunnelOverlap))
+		}
+		if py1 > y1 {
+			maxTargetY = math.Max(maxTargetY, math.Min(py1, py0+tunnelOverlap))
 		}
 	}
 	if visCount < 3 || bentCount == 0 {
 		return engine.ElasticNodeExpansion{}, false
 	}
 
-	const margin = 28.0
 	var exp engine.ElasticNodeExpansion
-	if (allAbove || allBelow) && n.DesiredWidth == nil && !math.IsInf(minDropX, 0) {
+	if (allAbove || allBelow) && n.DesiredWidth == nil && !math.IsInf(minTargetX, 0) {
 		maxBusW := math.Ceil(math.Min(orig.Width*3.2, orig.Width+360))
-		if needL := x0 - (minDropX - margin); needL > 2 {
+		if needL := x0 - minTargetX; needL > 2 {
 			exp.ExtendLeft = math.Ceil(needL)
 		}
-		if needR := (maxDropX + margin) - x1; needR > 2 {
+		if needR := maxTargetX - x1; needR > 2 {
 			exp.ExtendRight = math.Ceil(needR)
 		}
 		if exp.ExtendLeft+exp.ExtendRight >= 2 && n.Width+exp.ExtendLeft+exp.ExtendRight <= maxBusW {
@@ -738,12 +821,12 @@ func computeBusBarExpansion(n, orig *layoutgraph.Node) (engine.ElasticNodeExpans
 			return exp, true
 		}
 	}
-	if (allLeft || allRight) && n.DesiredHeight == nil && !math.IsInf(minDropY, 0) {
+	if (allLeft || allRight) && n.DesiredHeight == nil && !math.IsInf(minTargetY, 0) {
 		maxBusH := math.Ceil(math.Min(orig.Height*3.2, orig.Height+240))
-		if needT := y0 - (minDropY - margin); needT > 2 {
+		if needT := y0 - minTargetY; needT > 2 {
 			exp.ExtendTop = math.Ceil(needT)
 		}
-		if needB := (maxDropY + margin) - y1; needB > 2 {
+		if needB := maxTargetY - y1; needB > 2 {
 			exp.ExtendBottom = math.Ceil(needB)
 		}
 		if exp.ExtendTop+exp.ExtendBottom >= 2 && n.Height+exp.ExtendTop+exp.ExtendBottom <= maxBusH {

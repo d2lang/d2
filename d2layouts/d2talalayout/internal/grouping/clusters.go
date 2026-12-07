@@ -21,6 +21,16 @@ func AssignArrangement(cluster *layoutgraph.Cluster, isConnectedToSequence bool,
 	if isConnectedToSequence {
 		return layoutgraph.Row
 	}
+	if cluster.Graph != nil {
+		if dir := cluster.Graph.Direction(cluster.Container); dir != geo.NONE {
+			if dir.IsVertical() && averageWidth <= averageHeight*1.5 {
+				return layoutgraph.Row
+			}
+			if dir.IsHorizontal() && averageHeight <= averageWidth*1.5 {
+				return layoutgraph.Column
+			}
+		}
+	}
 	if averageWidth > averageHeight {
 		return layoutgraph.Column
 	}

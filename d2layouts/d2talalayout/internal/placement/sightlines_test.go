@@ -104,7 +104,7 @@ func TestSightlinesCancelAndSkipSparseComponents(t *testing.T) {
 	g := sightlineMesh()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := newMesh(g).search(ctx); !errors.Is(err, context.Canceled) {
+	if _, err := newMesh(g).search(ctx, 0); !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v instead of cancellation", err)
 	}
 	g = layoutgraph.NewGraph()

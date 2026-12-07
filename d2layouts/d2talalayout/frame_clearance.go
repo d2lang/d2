@@ -94,7 +94,15 @@ func clearIsolatedFrameDecoration(source *d2graph.Graph, g *layoutgraph.Graph) {
 		}
 		obstacle = framePaint.icon
 	}
-	if obstacle == nil || (!obstacle.Overlaps(*childPaint.body) && (childPaint.caption == nil || !obstacle.Overlaps(*childPaint.caption))) {
+	if obstacle == nil {
+		return
+	}
+	padded := geo.NewBox(
+		geo.NewPoint(obstacle.TopLeft.X-label.PADDING, obstacle.TopLeft.Y-label.PADDING),
+		obstacle.Width+2*label.PADDING,
+		obstacle.Height+2*label.PADDING,
+	)
+	if !padded.Overlaps(*childPaint.body) && (childPaint.caption == nil || !padded.Overlaps(*childPaint.caption)) {
 		return
 	}
 
