@@ -8,6 +8,7 @@
 
 #### Improvements 🧹
 
+- `d2 fmt` accepts a directory and formats every `.d2` file beneath it, recursively, skipping hidden files and directories like `gofmt`. It works with `--check` and `--diff`. [#1526](https://github.com/d2lang/d2/issues/1526)
 - `package` shapes place `top-left` and `top-center` labels inside the top tab when they fit. [#1739](https://github.com/d2lang/d2/issues/1739)
 
 #### Bugfixes ⛑️

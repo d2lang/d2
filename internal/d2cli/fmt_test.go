@@ -148,3 +148,255 @@ func TestFmtHonorsCanceledContextBeforeWriting(t *testing.T) {
 		t.Fatalf("d2 fmt rewrote input after cancellation: got %q, want %q", got, input)
 	}
 }
+
+const (
+	fmtUnformatted = "client->api\n"
+	fmtFormatted   = "client -> api\n"
+)
+
+func writeFmtTree(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func readFmtTree(t *testing.T, root string, names []string) map[string]string {
+	t.Helper()
+	got := make(map[string]string, len(names))
+	for _, name := range names {
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got[name] = string(b)
+	}
+	return got
+}
+
+func TestFmtDirectory(t *testing.T) {
+	// Every file here needs formatting, so a file that is left alone was
+	// skipped on purpose.
+	tree := map[string]string{
+		"a.d2":                  fmtUnformatted,
+		"B.D2":                  fmtUnformatted,
+		"sub/c.d2":              fmtUnformatted,
+		"sub/deep/er/d.d2":      fmtUnformatted,
+		"notes.txt":             fmtUnformatted,
+		"README.md":             "```d2\nclient->api\n```\n",
+		"sub/data.d2.bak":       fmtUnformatted,
+		".hidden.d2":            fmtUnformatted,
+		".hidden/e.d2":          fmtUnformatted,
+		"sub/.cache/f.d2":       fmtUnformatted,
+		"sub/deep/.dot/g.d2":    fmtUnformatted,
+		"sub/not-a-dir.d2/h.d2": fmtUnformatted,
+	}
+	formatted := []string{"a.d2", "B.D2", "sub/c.d2", "sub/deep/er/d.d2", "sub/not-a-dir.d2/h.d2"}
+	untouched := []string{"notes.txt", "README.md", "sub/data.d2.bak", ".hidden.d2", ".hidden/e.d2", "sub/.cache/f.d2", "sub/deep/.dot/g.d2"}
+
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{name: "dot", args: []string{"."}},
+		{name: "relative", args: []string{"./"}},
+	} {
+		t.Run("format "+tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFmtTree(t, root, tree)
+			if stdout, err := runFmt(t, root, "", tc.args...); err != nil || stdout != "" {
+				t.Fatalf("result = (%q, %v), want no output or error", stdout, err)
+			}
+			got := readFmtTree(t, root, append(append([]string{}, formatted...), untouched...))
+			for _, name := range formatted {
+				if got[name] != fmtFormatted {
+					t.Errorf("%s = %q, want it formatted", name, got[name])
+				}
+			}
+			for _, name := range untouched {
+				if got[name] != tree[name] {
+					t.Errorf("%s = %q, want it left alone", name, got[name])
+				}
+			}
+		})
+	}
+
+	t.Run("subdirectory only", func(t *testing.T) {
+		root := t.TempDir()
+		writeFmtTree(t, root, tree)
+		if _, err := runFmt(t, root, "", "sub"); err != nil {
+			t.Fatal(err)
+		}
+		got := readFmtTree(t, root, []string{"a.d2", "sub/c.d2", "sub/deep/er/d.d2"})
+		if got["a.d2"] != fmtUnformatted {
+			t.Errorf("a.d2 = %q, want it outside of sub and left alone", got["a.d2"])
+		}
+		if got["sub/c.d2"] != fmtFormatted || got["sub/deep/er/d.d2"] != fmtFormatted {
+			t.Errorf("files under sub = %q, want them formatted", got)
+		}
+	})
+
+	t.Run("check counts every file and writes nothing", func(t *testing.T) {
+		root := t.TempDir()
+		writeFmtTree(t, root, tree)
+		stdout, err := runFmt(t, root, "", "--check", ".")
+		want := "found 5 unformatted files"
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("error = %v, want %q", err, want)
+		}
+		if stdout != "" {
+			t.Fatalf("stdout = %q, want no output", stdout)
+		}
+		for name, content := range readFmtTree(t, root, formatted) {
+			if content != fmtUnformatted {
+				t.Errorf("%s = %q, --check must not write", name, content)
+			}
+		}
+	})
+
+	t.Run("check passes once formatted", func(t *testing.T) {
+		root := t.TempDir()
+		writeFmtTree(t, root, tree)
+		if _, err := runFmt(t, root, "", "."); err != nil {
+			t.Fatal(err)
+		}
+		if stdout, err := runFmt(t, root, "", "--check", "."); err != nil || stdout != "" {
+			t.Fatalf("--check after formatting = (%q, %v), want no output or error", stdout, err)
+		}
+	})
+
+	t.Run("diff lists files in lexical order", func(t *testing.T) {
+		root := t.TempDir()
+		writeFmtTree(t, root, tree)
+		stdout, err := runFmt(t, root, "", "--diff", ".")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var headers []string
+		for _, line := range strings.Split(stdout, "\n") {
+			if strings.HasPrefix(line, "--- a/") {
+				headers = append(headers, strings.TrimPrefix(line, "--- a/"))
+			}
+		}
+		want := []string{"B.D2", "a.d2", "sub/c.d2", "sub/deep/er/d.d2", "sub/not-a-dir.d2/h.d2"}
+		if strings.Join(headers, ",") != strings.Join(want, ",") {
+			t.Fatalf("diffed files = %v, want %v", headers, want)
+		}
+	})
+}
+
+func TestFmtDirectoryEdgeCases(t *testing.T) {
+	t.Run("empty directory is not an error", func(t *testing.T) {
+		root := t.TempDir()
+		if err := os.Mkdir(filepath.Join(root, "empty"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if stdout, err := runFmt(t, root, "", "empty"); err != nil || stdout != "" {
+			t.Fatalf("result = (%q, %v), want no output or error", stdout, err)
+		}
+		if stdout, err := runFmt(t, root, "", "--check", "empty"); err != nil || stdout != "" {
+			t.Fatalf("--check result = (%q, %v), want no output or error", stdout, err)
+		}
+	})
+
+	t.Run("directory with only index.d2 still formats it", func(t *testing.T) {
+		root := t.TempDir()
+		writeFmtTree(t, root, map[string]string{"proj/index.d2": fmtUnformatted})
+		if _, err := runFmt(t, root, "", "proj"); err != nil {
+			t.Fatal(err)
+		}
+		if got := readFmtTree(t, root, []string{"proj/index.d2"})["proj/index.d2"]; got != fmtFormatted {
+			t.Fatalf("index.d2 = %q, want it formatted", got)
+		}
+	})
+
+	t.Run("hidden directory can be named explicitly", func(t *testing.T) {
+		root := t.TempDir()
+		writeFmtTree(t, root, map[string]string{".hidden/e.d2": fmtUnformatted, ".hidden/.nested/f.d2": fmtUnformatted})
+		if _, err := runFmt(t, root, "", ".hidden"); err != nil {
+			t.Fatal(err)
+		}
+		got := readFmtTree(t, root, []string{".hidden/e.d2", ".hidden/.nested/f.d2"})
+		if got[".hidden/e.d2"] != fmtFormatted {
+			t.Errorf(".hidden/e.d2 = %q, want it formatted", got[".hidden/e.d2"])
+		}
+		if got[".hidden/.nested/f.d2"] != fmtUnformatted {
+			t.Errorf(".hidden/.nested/f.d2 = %q, want nested hidden directory skipped", got[".hidden/.nested/f.d2"])
+		}
+	})
+
+	t.Run("hidden file can be named explicitly", func(t *testing.T) {
+		root := t.TempDir()
+		writeFmtTree(t, root, map[string]string{".x.d2": fmtUnformatted})
+		if _, err := runFmt(t, root, "", ".x.d2"); err != nil {
+			t.Fatal(err)
+		}
+		if got := readFmtTree(t, root, []string{".x.d2"})[".x.d2"]; got != fmtFormatted {
+			t.Fatalf(".x.d2 = %q, want it formatted", got)
+		}
+	})
+
+	t.Run("files and directories can be mixed", func(t *testing.T) {
+		root := t.TempDir()
+		writeFmtTree(t, root, map[string]string{"one.d2": fmtUnformatted, "dir/two.d2": fmtUnformatted, "three.d2": fmtUnformatted})
+		if _, err := runFmt(t, root, "", "one.d2", "dir"); err != nil {
+			t.Fatal(err)
+		}
+		got := readFmtTree(t, root, []string{"one.d2", "dir/two.d2", "three.d2"})
+		if got["one.d2"] != fmtFormatted || got["dir/two.d2"] != fmtFormatted {
+			t.Errorf("named inputs = %q, want them formatted", got)
+		}
+		if got["three.d2"] != fmtUnformatted {
+			t.Errorf("three.d2 = %q, want it left alone", got["three.d2"])
+		}
+	})
+
+	t.Run("a missing path is still an error", func(t *testing.T) {
+		root := t.TempDir()
+		if _, err := runFmt(t, root, "", "nope"); err == nil {
+			t.Fatal("expected an error for a path that does not exist")
+		}
+	})
+
+	t.Run("invalid file reports its path and stops", func(t *testing.T) {
+		root := t.TempDir()
+		writeFmtTree(t, root, map[string]string{"a.d2": "client ->\n", "b.d2": fmtUnformatted})
+		stdout, err := runFmt(t, root, "", ".")
+		if err == nil || !strings.Contains(err.Error(), "a.d2:1:") || !strings.Contains(err.Error(), "connection missing destination") {
+			t.Fatalf("error = %v, want a diagnostic in a.d2", err)
+		}
+		if stdout != "" {
+			t.Fatalf("stdout = %q, want no output", stdout)
+		}
+	})
+
+	t.Run("symlinks are not followed", func(t *testing.T) {
+		root := t.TempDir()
+		outside := t.TempDir()
+		writeFmtTree(t, outside, map[string]string{"linked.d2": fmtUnformatted, "dir/inside.d2": fmtUnformatted})
+		writeFmtTree(t, root, map[string]string{"real.d2": fmtUnformatted})
+		if err := os.Symlink(filepath.Join(outside, "linked.d2"), filepath.Join(root, "link.d2")); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		if err := os.Symlink(filepath.Join(outside, "dir"), filepath.Join(root, "linkdir")); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		if _, err := runFmt(t, root, "", "."); err != nil {
+			t.Fatal(err)
+		}
+		if got := readFmtTree(t, root, []string{"real.d2"})["real.d2"]; got != fmtFormatted {
+			t.Errorf("real.d2 = %q, want it formatted", got)
+		}
+		for name, content := range readFmtTree(t, outside, []string{"linked.d2", "dir/inside.d2"}) {
+			if content != fmtUnformatted {
+				t.Errorf("%s outside the tree = %q, want it left alone", name, content)
+			}
+		}
+	})
+}
