@@ -274,6 +274,63 @@ func diamondCornerAxisCoord(n *layoutgraph.Node, visibleHorizontally bool) float
 	return n.TopLeft.X + math.Round(n.Width*0.5)
 }
 
+func openTunnelBounds(nodeA, nodeB *layoutgraph.Node, visibleHorizontally bool) (float64, float64) {
+	if visibleHorizontally {
+		aLo, aHi := layoutgraph.OpenSideRange(nodeA.TopLeft.Y, nodeA.TopLeft.Y+nodeA.Height)
+		bLo, bHi := layoutgraph.OpenSideRange(nodeB.TopLeft.Y, nodeB.TopLeft.Y+nodeB.Height)
+		return math.Max(aLo, bLo), math.Min(aHi, bHi)
+	}
+	nodeARight := nodeA.TopLeft.X + nodeA.Width
+	nodeBRight := nodeB.TopLeft.X + nodeB.Width
+	if nodeA.Sequence != nil && nodeA.Sequence.Last() != nodeA {
+		nodeARight -= shape.StepWedgeWidth(nodeA.Width)
+	}
+	if nodeB.Sequence != nil && nodeB.Sequence.Last() != nodeB {
+		nodeBRight -= shape.StepWedgeWidth(nodeB.Width)
+	}
+	aLo, aHi := layoutgraph.OpenSideRange(nodeA.TopLeft.X, nodeARight)
+	bLo, bHi := layoutgraph.OpenSideRange(nodeB.TopLeft.X, nodeBRight)
+	return math.Max(aLo, bLo), math.Min(aHi, bHi)
+}
+
+func tunnelCoordsInRange(r *Range, openLo, openHi, numEdgesToFit float64) []float64 {
+	openStart := math.Max(r.start, openLo)
+	openEnd := math.Min(r.end, openHi)
+	if openStart > openEnd || numEdgesToFit <= 0 {
+		return nil
+	}
+	numTunnelsFit := math.Min(math.Floor((r.end-r.start)/segmentSpacingBuffer), numEdgesToFit)
+	if numTunnelsFit <= 0 {
+		return nil
+	}
+	coords := make([]float64, 0, int(numTunnelsFit))
+	allOpen := true
+	for i := 1.0; i <= numTunnelsFit; i++ {
+		val := math.Round(r.start + i*(r.end-r.start)/(numTunnelsFit+1))
+		if val < openLo || val > openHi {
+			allOpen = false
+			break
+		}
+		coords = append(coords, val)
+	}
+	if allOpen {
+		return coords
+	}
+	openSpan := openEnd - openStart
+	if openSpan < segmentSpacingBuffer {
+		return nil
+	}
+	openFit := math.Min(math.Floor(openSpan/segmentSpacingBuffer), numTunnelsFit)
+	coords = coords[:0]
+	for i := 1.0; i <= openFit; i++ {
+		val := math.Round(openStart + i*openSpan/(openFit+1))
+		if val >= openLo && val <= openHi {
+			coords = append(coords, val)
+		}
+	}
+	return coords
+}
+
 func buildTunnelsBetween(g *layoutgraph.Graph, nodeA, nodeB *layoutgraph.Node, guard *ovgBuildGuard) ([]*Tunnel, error) {
 	if err := guard.check(); err != nil {
 		return nil, err
@@ -317,6 +374,11 @@ func buildTunnelsBetween(g *layoutgraph.Graph, nodeA, nodeB *layoutgraph.Node, g
 		}
 	}
 
+	openLo, openHi := openTunnelBounds(nodeA, nodeB, visibleHorizontally)
+	if openLo > openHi {
+		return nil, nil
+	}
+
 	tunnels := make([]*Tunnel, 0)
 	if aDiamond || bDiamond {
 		diamond := nodeA
@@ -329,7 +391,7 @@ func buildTunnelsBetween(g *layoutgraph.Graph, nodeA, nodeB *layoutgraph.Node, g
 			if err := guard.step(); err != nil {
 				return nil, err
 			}
-			if val < r.start+endOfNodeBuffer || val > r.end-endOfNodeBuffer {
+			if val < r.start+endOfNodeBuffer || val > r.end-endOfNodeBuffer || val < openLo || val > openHi {
 				continue
 			}
 			var ptA, ptB *geo.Point
@@ -378,14 +440,12 @@ func buildTunnelsBetween(g *layoutgraph.Graph, nodeA, nodeB *layoutgraph.Node, g
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
+		coords := tunnelCoordsInRange(r, openLo, openHi, numEdgesToFit)
 		if visibleHorizontally {
-			numTunnelsFit := math.Min(math.Floor((r.end-r.start)/segmentSpacingBuffer), numEdgesToFit)
-
-			for i := 1.0; i <= numTunnelsFit; i++ {
+			for _, val := range coords {
 				if err := guard.step(); err != nil {
 					return nil, err
 				}
-				val := math.Round(r.start + i*(r.end-r.start)/(numTunnelsFit+1))
 				nodeAEntry, err := guard.newDerivedNode(geo.NewPoint(0, val))
 				if err != nil {
 					return nil, err
@@ -409,13 +469,10 @@ func buildTunnelsBetween(g *layoutgraph.Graph, nodeA, nodeB *layoutgraph.Node, g
 				numEdgesToFit--
 			}
 		} else {
-			numTunnelsFit := math.Min(math.Floor((r.end-r.start)/segmentSpacingBuffer), numEdgesToFit)
-
-			for i := 1.0; i <= numTunnelsFit; i++ {
+			for _, val := range coords {
 				if err := guard.step(); err != nil {
 					return nil, err
 				}
-				val := math.Round(r.start + i*(r.end-r.start)/(numTunnelsFit+1))
 				nodeAEntry, err := guard.newDerivedNode(geo.NewPoint(val, 0))
 				if err != nil {
 					return nil, err

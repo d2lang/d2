@@ -144,7 +144,8 @@ func (env fanObstacles) splitArrivalTrack(es []*layoutgraph.Edge) error {
 	for _, e := range es[1:] {
 		sharedTip = sharedTip && channelCoordinate(e.Points[3], axis) == anchor
 	}
-	pitch := min(3*fanMarkerPitch, (hi-lo-fanMarkerPitch)/float64(len(es)-1))
+	dstMargin := faceCornerMargin(hi-lo, fanMarkerPitch/2)
+	pitch := min(3*fanMarkerPitch, (hi-lo-2*dstMargin)/float64(len(es)-1))
 	if pitch < fanMarkerPitch {
 		return nil
 	}
@@ -156,18 +157,19 @@ func (env fanObstacles) splitArrivalTrack(es []*layoutgraph.Edge) error {
 		src := channelCoordinate(p[0], axis)
 		if count > 1 {
 			low, high := fanFaceSpan(e.From, key.face)
+			srcMargin := faceCornerMargin(high-low, fanMarkerPitch/2)
 			width := float64(count-1) * fanMarkerPitch
-			firstSlot := max(low+fanMarkerPitch/2, min(src-width/2, high-fanMarkerPitch/2-width))
+			firstSlot := max(low+srcMargin, min(src-width/2, high-srcMargin-width))
 			src = firstSlot + float64(rank)*fanMarkerPitch
-			if src > high-fanMarkerPitch/2 {
+			if src > high-srcMargin {
 				return nil
 			}
 		}
 		track := key.track + order*fanCornerRadius*(float64(i)-float64(len(es)-1)/2)
 		// Start on the side nearer the sources. Allow a few offsets inside
 		// each slot to clear captions while leaving room for later arrivals.
-		low := max(lo+fanMarkerPitch/2, lastTarget+fanMarkerPitch)
-		high := hi - fanMarkerPitch/2 - float64(len(es)-1-i)*fanMarkerPitch
+		low := max(lo+dstMargin, lastTarget+fanMarkerPitch)
+		high := hi - dstMargin - float64(len(es)-1-i)*fanMarkerPitch
 		if high < low {
 			return nil
 		}

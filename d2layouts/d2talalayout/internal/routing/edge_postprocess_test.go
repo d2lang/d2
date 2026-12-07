@@ -1052,3 +1052,93 @@ func TestBalanceEdgeSegmentsDoesNotCollideAcrossShortNode(t *testing.T) {
 		}
 	})
 }
+
+func TestBalanceEdgeSegmentsOpenSideBounds(t *testing.T) {
+	ctx := withTestLogger(context.Background(), t)
+
+	t.Run("asymmetric_corner_setback", func(t *testing.T) {
+		// Models regression/disconnect_direction_right with compact 44px nodes:
+		// container wall a.top = 92 squeezes against c.d's bottom corner at y = 104.
+		g := layoutgraph.NewGraph()
+		a := layoutgraph.NewNode(1, 159, 164)
+		a.TopLeft = geo.NewPoint(0, 92)
+		b := layoutgraph.NewNode(2, 39, 44)
+		b.TopLeft = geo.NewPoint(60, 152)
+		d := layoutgraph.NewNode(3, 40, 44)
+		d.TopLeft = geo.NewPoint(278, 60)
+		g.AddNewNodeToContainer(nil, a)
+		g.AddNewNodeToContainer(a, b)
+		g.AddNewNodeToContainer(nil, d)
+
+		e := g.Connect(b, d)
+		e.Points = []*geo.Point{
+			geo.NewPoint(79, 152),
+			geo.NewPoint(79, 93),
+			geo.NewPoint(278, 93),
+		}
+
+		if err := BalanceEdgeSegments(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+		// Without open-side clamping, [92, 104] balances to y = 98 (6px from corner).
+		// With the closed corner margin (y > 96) excluded, y clamps to 96 (8px clear).
+		assert.Equal(t, 96.0, e.Points[2].Y)
+		assert.Equal(t, 96.0, e.Points[1].Y)
+	})
+
+	t.Run("high_multiplicity_bundle", func(t *testing.T) {
+		// 20 parallel edges on a 400px face: raw evenlyDistribute(0, 400, 20)
+		// places the first port at x = 19 (4.75% < 5%). Open-side redistribution
+		// must keep every port inside [20, 380] while remaining distinct.
+		g := layoutgraph.NewGraph()
+		a := layoutgraph.NewNode(1, 400, 60)
+		a.TopLeft = geo.NewPoint(0, 0)
+		b := layoutgraph.NewNode(2, 400, 60)
+		b.TopLeft = geo.NewPoint(0, 200)
+		g.AddNodeUnchecked(a)
+		g.AddNodeUnchecked(b)
+
+		edges := make([]*layoutgraph.Edge, 20)
+		for i := range edges {
+			x := 20.0 + float64(i)*18.0
+			e := g.Connect(a, b)
+			e.Points = []*geo.Point{geo.NewPoint(x, 60), geo.NewPoint(x, 200)}
+			edges[i] = e
+		}
+
+		if err := BalanceEdgeSegments(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+		prev := -1.0
+		for i, e := range edges {
+			x := e.Points[0].X
+			assert.Equal(t, x, e.Points[1].X, "edge %d must remain straight", i)
+			assert.GreaterOrEqual(t, x, 20.0, "edge %d left of 5%% open bound", i)
+			assert.LessOrEqual(t, x, 380.0, "edge %d right of 95%% open bound", i)
+			assert.Greater(t, x, prev, "edge %d must remain strictly distinct", i)
+			prev = x
+		}
+	})
+
+	t.Run("narrow_to_wide_clamps_into_open_side", func(t *testing.T) {
+		// Narrow node [0, 80] above wide node [0, 1000]: midpoint x = 40 is only 4%
+		// of the wide node, so balancing must move into the shared open span [50, 72].
+		g := layoutgraph.NewGraph()
+		a := layoutgraph.NewNode(1, 80, 100)
+		a.TopLeft = geo.NewPoint(0, 0)
+		b := layoutgraph.NewNode(2, 1000, 100)
+		b.TopLeft = geo.NewPoint(0, 200)
+		g.AddNodeUnchecked(a)
+		g.AddNodeUnchecked(b)
+
+		e := g.Connect(a, b)
+		e.Points = []*geo.Point{geo.NewPoint(60, 100), geo.NewPoint(60, 200)}
+
+		if err := BalanceEdgeSegments(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+		assert.Equal(t, e.Points[0].X, e.Points[1].X)
+		assert.GreaterOrEqual(t, e.Points[0].X, 50.0)
+		assert.LessOrEqual(t, e.Points[0].X, 72.0)
+	})
+}

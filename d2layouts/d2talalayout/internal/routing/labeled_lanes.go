@@ -179,7 +179,8 @@ func RefineLabeledLanes(g *layoutgraph.Graph) {
 	pack := func(growth int) bool {
 		for i := n - 1; i >= 0; i-- {
 			a := lanes[i]
-			minimum, upper := lo+fanMarkerPitch/2+padding, hi-fanMarkerPitch/2-padding
+			margin := faceCornerMargin(hi-lo, fanMarkerPitch/2+padding)
+			minimum, upper := lo+margin, hi-margin
 			for _, box := range a.labels {
 				u, v := boxInterval(box, x)
 				minimum = max(minimum, left-float64(growth)-u+a.slot)

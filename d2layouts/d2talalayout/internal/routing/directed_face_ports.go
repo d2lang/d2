@@ -29,7 +29,8 @@ func directedScopeFlowDir(node *layoutgraph.Node) geo.Orientation {
 }
 
 func directedFacePortInset(faceLen float64, count int) float64 {
-	return math.Min(22.0, math.Max(fanMarkerPitch, (faceLen-float64(count-1)*28.0)/2.0))
+	minInset := math.Ceil(faceCornerMargin(faceLen, fanMarkerPitch))
+	return math.Min(math.Max(22.0, minInset), math.Max(minInset, (faceLen-float64(count-1)*28.0)/2.0))
 }
 
 func countDirectedForwardLoads(node *layoutgraph.Node) (inFwd, outFwd int, upCenters, downCenters []float64) {
@@ -122,8 +123,9 @@ func (ovg *OVG) addDirectedFacePorts(node *layoutgraph.Node, guard *ovgBuildGuar
 	exitCount := min(outFwd, maxDynamicFacePorts)
 	entryMulti := entryCount > 3 && faceLen >= float64(entryCount-1)*fanMarkerPitch+2*fanMarkerPitch
 	exitMulti := exitCount > 3 && faceLen >= float64(exitCount-1)*fanMarkerPitch+2*fanMarkerPitch
-	entryAligned := !entryMulti && inFwd >= 2 && inFwd <= 3 && allCentersFitFace(upCenters, faceLo+fanMarkerPitch, faceHi-fanMarkerPitch)
-	exitAligned := !exitMulti && outFwd >= 2 && outFwd <= 3 && allCentersFitFace(downCenters, faceLo+fanMarkerPitch, faceHi-fanMarkerPitch)
+	faceInset := faceCornerMargin(faceLen, fanMarkerPitch)
+	entryAligned := !entryMulti && inFwd >= 2 && inFwd <= 3 && allCentersFitFace(upCenters, faceLo+faceInset, faceHi-faceInset)
+	exitAligned := !exitMulti && outFwd >= 2 && outFwd <= 3 && allCentersFitFace(downCenters, faceLo+faceInset, faceHi-faceInset)
 	if !entryMulti && !exitMulti && !entryAligned && !exitAligned {
 		return false, nil
 	}
@@ -205,7 +207,7 @@ func (ovg *OVG) addDirectedFacePorts(node *layoutgraph.Node, guard *ovgBuildGuar
 				return err
 			}
 			coord := math.Round(c)
-			if coord < faceLo+fanMarkerPitch-0.5 || coord > faceHi-fanMarkerPitch+0.5 {
+			if coord < faceLo+faceInset-0.5 || coord > faceHi-faceInset+0.5 {
 				continue
 			}
 			dup := false

@@ -234,6 +234,15 @@ func declaresDirection(g *layoutgraph.Graph) bool {
 	return false
 }
 
+func hasNestedContainer(g *layoutgraph.Graph) bool {
+	for _, n := range g.Nodes {
+		if n.IsContainer() && n.Container != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // A cross-frame arrow follows the direction in its lowest enclosing scope,
 // inheriting the direction of the nearest ancestor with an explicit setting.
 func nestedForwardEdges(g *layoutgraph.Graph) (forward, separated int) {

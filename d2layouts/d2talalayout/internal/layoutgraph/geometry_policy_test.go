@@ -25,3 +25,24 @@ func TestCostWeightBits(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenSideRange(t *testing.T) {
+	tests := []struct {
+		name           string
+		lo, hi         float64
+		wantLo, wantHi float64
+	}{
+		{name: "standard_span", lo: 60, hi: 104, wantLo: 62.2, wantHi: 101.8},
+		{name: "negative_coords", lo: -100, hi: 100, wantLo: -90, wantHi: 90},
+		{name: "zero_span", lo: 50, hi: 50, wantLo: 50, wantHi: 50},
+		{name: "inverted_span", lo: 80, hi: 40, wantLo: 80, wantHi: 40},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			gotLo, gotHi := OpenSideRange(tc.lo, tc.hi)
+			if math.Abs(gotLo-tc.wantLo) > 1e-9 || math.Abs(gotHi-tc.wantHi) > 1e-9 {
+				t.Fatalf("OpenSideRange(%v, %v) = (%v, %v), want (%v, %v)", tc.lo, tc.hi, gotLo, gotHi, tc.wantLo, tc.wantHi)
+			}
+		})
+	}
+}

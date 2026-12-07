@@ -373,7 +373,10 @@ func alignedPortNodeForBuild(tree *layoutgraph.Tree, parentPort, childPort *OVGN
 	nodesAreVerticallyAligned := isWithinThreshold(parent.Center().X, child.Center().X, treeChildAlignmentTolerance)
 	portsAreVerticallyMisaligned := parentPort.X != childPort.X
 	if tree.Orientation.IsVertical() && nodesAreVerticallyAligned && portsAreVerticallyMisaligned {
-		if child.TopLeft.X+endOfNodeBuffer < parentPort.X && parentPort.X < child.TopLeft.X+child.Width-endOfNodeBuffer {
+		openLo, openHi := layoutgraph.OpenSideRange(child.TopLeft.X, child.TopLeft.X+child.Width)
+		lo := max(child.TopLeft.X+endOfNodeBuffer, openLo)
+		hi := min(child.TopLeft.X+child.Width-endOfNodeBuffer, openHi)
+		if lo < parentPort.X && parentPort.X < hi {
 			if guard != nil {
 				return guard.newDerivedNode(geo.NewPoint(parentPort.X, childPort.Y))
 			}
@@ -384,7 +387,10 @@ func alignedPortNodeForBuild(tree *layoutgraph.Tree, parentPort, childPort *OVGN
 	nodesAreHorizontallyAligned := isWithinThreshold(parent.Center().Y, child.Center().Y, treeChildAlignmentTolerance)
 	portsAreHorizontallyMisaligned := parentPort.Y != childPort.Y
 	if tree.Orientation.IsHorizontal() && nodesAreHorizontallyAligned && portsAreHorizontallyMisaligned {
-		if child.TopLeft.Y+endOfNodeBuffer < parentPort.Y && parentPort.Y < child.TopLeft.Y+child.Height-endOfNodeBuffer {
+		openLo, openHi := layoutgraph.OpenSideRange(child.TopLeft.Y, child.TopLeft.Y+child.Height)
+		lo := max(child.TopLeft.Y+endOfNodeBuffer, openLo)
+		hi := min(child.TopLeft.Y+child.Height-endOfNodeBuffer, openHi)
+		if lo < parentPort.Y && parentPort.Y < hi {
 			if guard != nil {
 				return guard.newDerivedNode(geo.NewPoint(childPort.X, parentPort.Y))
 			}

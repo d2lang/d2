@@ -92,8 +92,10 @@ func RefineCrowdedTreeFace(ctx context.Context, g *layoutgraph.Graph) error {
 		if fanFace(child, childTip, next) != direction.GetOpposite() {
 			continue
 		}
-		lo := max(parent.TopLeft.Y, child.TopLeft.Y) + fanMarkerPitch/2
-		hi := min(parent.TopLeft.Y+parent.Height, child.TopLeft.Y+child.Height) - fanMarkerPitch/2
+		parentMargin := faceCornerMargin(parent.Height, fanMarkerPitch/2)
+		childMargin := faceCornerMargin(child.Height, fanMarkerPitch/2)
+		lo := max(parent.TopLeft.Y+parentMargin, child.TopLeft.Y+childMargin)
+		hi := min(parent.TopLeft.Y+parent.Height-parentMargin, child.TopLeft.Y+child.Height-childMargin)
 		if math.Ceil(lo) > math.Floor(hi) {
 			continue
 		}

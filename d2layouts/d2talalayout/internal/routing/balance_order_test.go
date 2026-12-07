@@ -290,3 +290,199 @@ func TestBalanceReversalDoesNotTradeCrossingsOrAddSharedRuns(t *testing.T) {
 		})
 	}
 }
+
+// A narrow-range segment sitting right next to a node wall may be prevented
+// from centering across its full node-bounded channel by an unlocked wider-range
+// parallel route. Balancing inside the order-safe sub-range still pulls the
+// segment away from the obstacle wall without crossing the parallel route.
+func TestBalanceEdgeSegmentsBalancesInsideOrderSafeSubRange(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	longNode := layoutgraph.NewNode(1, 500, 61)
+	longNode.TopLeft = geo.NewPoint(288, 574)
+	eNode := layoutgraph.NewNode(2, 254, 113)
+	eNode.TopLeft = geo.NewPoint(360, 205)
+	another := layoutgraph.NewNode(3, 420, 317)
+	another.TopLeft = geo.NewPoint(720, 0)
+	zWall := layoutgraph.NewNode(4, 52, 66)
+	zWall.TopLeft = geo.NewPoint(432, 355)
+	aWall := layoutgraph.NewNode(5, 53, 66)
+	aWall.TopLeft = geo.NewPoint(648, 427)
+	for _, n := range []*layoutgraph.Node{longNode, eNode, another, zWall, aWall} {
+		g.AddNewNodeToContainer(nil, n)
+	}
+
+	// long -> another has a wider horizontal movement range [484, 648] than
+	// long -> e's top leg [484, 614]. Without order-safe sub-range balancing,
+	// long -> e's top leg proposes 549, gets rejected for crossing 538, and
+	// stays pinned at x=487 (3px from zWall's right border at x=484).
+	longToAnother := g.Connect(longNode, another)
+	longToAnother.Points = []*geo.Point{
+		geo.NewPoint(538, 574),
+		geo.NewPoint(538, 372),
+		geo.NewPoint(930, 372),
+		geo.NewPoint(930, 317),
+	}
+	longToE := g.Connect(longNode, eNode)
+	longToE.Points = []*geo.Point{
+		geo.NewPoint(538, 574),
+		geo.NewPoint(538, 497),
+		geo.NewPoint(487, 497),
+		geo.NewPoint(487, 318),
+	}
+
+	if err := BalanceEdgeSegments(context.Background(), g); err != nil {
+		t.Fatal(err)
+	}
+	if got := balanceOrderCrossings(g); got != 0 {
+		t.Fatalf("balancing introduced %d crossings", got)
+	}
+	topLegX := longToE.Points[len(longToE.Points)-1].X
+	anotherLegX := longToAnother.Points[0].X
+	if gap := topLegX - (zWall.TopLeft.X + zWall.Width); gap < 20 {
+		t.Fatalf("long -> e top leg stayed too close to z wall: x=%.0f (%.0fpx from z.right=%.0f)", topLegX, gap, zWall.TopLeft.X+zWall.Width)
+	}
+	if topLegX >= anotherLegX {
+		t.Fatalf("long -> e top leg x=%.0f crossed long -> another x=%.0f", topLegX, anotherLegX)
+	}
+}
+
+// Opposing or independent horizontal/vertical legs from unrelated edges (no
+// shared endpoint or cluster) that arrive on the exact same coordinate (e.g.
+// after port swapping between side-by-side boxes) must be split into distinct
+// balancing tracks rather than welded onto one collinear segment.
+func TestBalanceEdgeSegmentsSeparatesUnrelatedCollinearSegments(t *testing.T) {
+	t.Run("same_range_opposing_arrivals", func(t *testing.T) {
+		g := layoutgraph.NewGraph()
+		orders := layoutgraph.NewNode(1, 92, 66)
+		orders.TopLeft = geo.NewPoint(607, 702)
+		logging := layoutgraph.NewNode(2, 98, 66)
+		logging.TopLeft = geo.NewPoint(984, 702)
+		sqlPkgs := layoutgraph.NewNode(3, 108, 66)
+		sqlPkgs.TopLeft = geo.NewPoint(847, 426)
+		datasources := layoutgraph.NewNode(4, 132, 66)
+		datasources.TopLeft = geo.NewPoint(1075, 426)
+		for _, n := range []*layoutgraph.Node{orders, logging, sqlPkgs, datasources} {
+			g.AddNewNodeToContainer(nil, n)
+		}
+
+		// Both orders -> datasources and logging -> sql_pkgs arrive on y=459
+		// with overlapping X spans [969..1075] and [955..1014].
+		ordersToDS := g.Connect(orders, datasources)
+		ordersToDS.Points = []*geo.Point{
+			geo.NewPoint(699, 746),
+			geo.NewPoint(969, 746),
+			geo.NewPoint(969, 459),
+			geo.NewPoint(1075, 459),
+		}
+		loggingToSQL := g.Connect(logging, sqlPkgs)
+		loggingToSQL.Points = []*geo.Point{
+			geo.NewPoint(1014, 702),
+			geo.NewPoint(1014, 459),
+			geo.NewPoint(955, 459),
+		}
+		loggingToDS := g.Connect(logging, datasources)
+		loggingToDS.Points = []*geo.Point{
+			geo.NewPoint(1044, 702),
+			geo.NewPoint(1044, 475),
+			geo.NewPoint(1075, 475),
+		}
+
+		if err := BalanceEdgeSegments(context.Background(), g); err != nil {
+			t.Fatal(err)
+		}
+		yOrdersDS := ordersToDS.Points[len(ordersToDS.Points)-1].Y
+		yLogSQL := loggingToSQL.Points[len(loggingToSQL.Points)-1].Y
+		yLogDS := loggingToDS.Points[len(loggingToDS.Points)-1].Y
+		if math.Abs(yOrdersDS-yLogSQL) < 10 {
+			t.Fatalf("unrelated opposing arrivals remained merged: orders->ds y=%.1f, logging->sql_pkgs y=%.1f", yOrdersDS, yLogSQL)
+		}
+		if math.Abs(yOrdersDS-yLogDS) < 10 || math.Abs(yLogSQL-yLogDS) < 10 {
+			t.Fatalf("arrivals crowded: orders->ds y=%.1f, logging->sql_pkgs y=%.1f, logging->ds y=%.1f", yOrdersDS, yLogSQL, yLogDS)
+		}
+	})
+
+	t.Run("different_range_opposing_arrivals", func(t *testing.T) {
+		g := layoutgraph.NewGraph()
+		iNetHD := layoutgraph.NewNode(1, 96, 66)
+		iNetHD.TopLeft = geo.NewPoint(2200, 1155)
+		iNetAgent := layoutgraph.NewNode(2, 121, 120)
+		iNetAgent.TopLeft = geo.NewPoint(2372, 1128)
+		gisai := layoutgraph.NewNode(3, 128, 128)
+		gisai.TopLeft = geo.NewPoint(2184, 1380)
+		iNetWeb := layoutgraph.NewNode(4, 120, 120)
+		iNetWeb.TopLeft = geo.NewPoint(2373, 1384)
+		verkl := layoutgraph.NewNode(5, 100, 66)
+		verkl.TopLeft = geo.NewPoint(2000, 900)
+		for _, n := range []*layoutgraph.Node{iNetHD, iNetAgent, gisai, iNetWeb, verkl} {
+			g.AddNewNodeToContainer(nil, n)
+		}
+
+		// iNet-web has range [1384, 1504], GISAI has wider range [1380, 1508].
+		// Both iNetHD -> iNet-web and iNet-Agent -> GISAI arrive on y=1444
+		// with overlapping X spans [2327..2373] and [2312..2342].
+		verklToWeb := g.Connect(verkl, iNetWeb)
+		verklToWeb.Points = []*geo.Point{
+			geo.NewPoint(2357, 966),
+			geo.NewPoint(2357, 1414),
+			geo.NewPoint(2373, 1414),
+		}
+		hdToWeb := g.Connect(iNetHD, iNetWeb)
+		hdToWeb.Points = []*geo.Point{
+			geo.NewPoint(2296, 1188),
+			geo.NewPoint(2327, 1188),
+			geo.NewPoint(2327, 1444),
+			geo.NewPoint(2373, 1444),
+		}
+		agentToGIS := g.Connect(iNetAgent, gisai)
+		agentToGIS.Points = []*geo.Point{
+			geo.NewPoint(2372, 1218),
+			geo.NewPoint(2342, 1218),
+			geo.NewPoint(2342, 1444),
+			geo.NewPoint(2312, 1444),
+		}
+
+		if err := BalanceEdgeSegments(context.Background(), g); err != nil {
+			t.Fatal(err)
+		}
+		yHDWeb := hdToWeb.Points[len(hdToWeb.Points)-1].Y
+		yAgentGIS := agentToGIS.Points[len(agentToGIS.Points)-1].Y
+		if math.Abs(yHDWeb-yAgentGIS) < 10 {
+			t.Fatalf("different-range unrelated arrivals remained merged: hd->web y=%.1f, agent->gisai y=%.1f", yHDWeb, yAgentGIS)
+		}
+	})
+
+	t.Run("preserves_legitimate_shared_source_trunk", func(t *testing.T) {
+		g := layoutgraph.NewGraph()
+		src := layoutgraph.NewNode(1, 100, 100)
+		src.TopLeft = geo.NewPoint(0, 100)
+		dstA := layoutgraph.NewNode(2, 100, 60)
+		dstA.TopLeft = geo.NewPoint(300, 40)
+		dstB := layoutgraph.NewNode(3, 100, 60)
+		dstB.TopLeft = geo.NewPoint(300, 200)
+		for _, n := range []*layoutgraph.Node{src, dstA, dstB} {
+			g.AddNewNodeToContainer(nil, n)
+		}
+
+		eA := g.Connect(src, dstA)
+		eA.Points = []*geo.Point{
+			geo.NewPoint(100, 150),
+			geo.NewPoint(200, 150),
+			geo.NewPoint(200, 70),
+			geo.NewPoint(300, 70),
+		}
+		eB := g.Connect(src, dstB)
+		eB.Points = []*geo.Point{
+			geo.NewPoint(100, 150),
+			geo.NewPoint(200, 150),
+			geo.NewPoint(200, 230),
+			geo.NewPoint(300, 230),
+		}
+
+		if err := BalanceEdgeSegments(context.Background(), g); err != nil {
+			t.Fatal(err)
+		}
+		if eA.Points[0].Y != eB.Points[0].Y {
+			t.Fatalf("shared-source trunk was unexpectedly split: eA y=%.1f, eB y=%.1f", eA.Points[0].Y, eB.Points[0].Y)
+		}
+	})
+}

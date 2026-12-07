@@ -186,7 +186,7 @@ func (env fanObstacles) refineSiblingFan(hub *layoutgraph.Node, es []*layoutgrap
 // separately. A face narrower than two marker pitches has one usable port
 // at its midpoint, the largest achievable setback on that face.
 func siblingPortInterior(lo, hi float64) (float64, float64) {
-	inset := min(fanMarkerPitch, (hi-lo)/2)
+	inset := faceCornerMargin(hi-lo, fanMarkerPitch)
 	return lo + inset, hi - inset
 }
 
@@ -539,8 +539,10 @@ func (env fanObstacles) routeSiblingFan(hub *layoutgraph.Node, es []*layoutgraph
 		if interior {
 			end.Y = siblingPeerLane(peer, e, t, peerLo, peerHi)
 		} else {
-			lo = max(hubNear.Y, peerNear) + fanMarkerPitch/2
-			hi = min(hubFar.Y, peerFar) - fanMarkerPitch/2
+			hubMargin := faceCornerMargin(hubFar.Y-hubNear.Y, fanMarkerPitch/2)
+			peerMargin := faceCornerMargin(peerFar-peerNear, fanMarkerPitch/2)
+			lo = max(hubNear.Y+hubMargin, peerNear+peerMargin)
+			hi = min(hubFar.Y-hubMargin, peerFar-peerMargin)
 		}
 		side := fanForward
 		if lo <= hi {

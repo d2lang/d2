@@ -22,6 +22,9 @@ const (
 	// FanCornerInset leaves a full default triangle-marker width between
 	// a branch connection and the corner of its rectangular face.
 	FanCornerInset = 16.0
+	// SidePortMarginFraction reserves 5% at each end of a node side so
+	// connections only attach within the middle 5%–95% of a face.
+	SidePortMarginFraction = 0.05
 	// MinPortClearance keeps the first route bend away from its port.
 	MinPortClearance = 20.0
 	// MinRouteNodeClearance keeps visibility-graph points away from node bounds.
@@ -32,3 +35,14 @@ const (
 	// CrossingCostWeight is the shared penalty for one edge crossing.
 	CrossingCostWeight = 0.48 * 0.48 * 0.48
 )
+
+// OpenSideRange returns the middle [5%, 95%] span of a node side [lo, hi]
+// that is open to connections.
+func OpenSideRange(lo, hi float64) (float64, float64) {
+	span := hi - lo
+	if span <= 0 {
+		return lo, hi
+	}
+	margin := span * SidePortMarginFraction
+	return lo + margin, hi - margin
+}

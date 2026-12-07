@@ -36,7 +36,9 @@ func straightenLabeledReciprocal(g *layoutgraph.Graph, bent *layoutgraph.Edge) {
 	x := face.IsVertical()
 	lo, hi := fanFaceSpan(straight.From, face)
 	u, v := fanFaceSpan(straight.To, face.GetOpposite())
-	lo, hi = math.Ceil(max(lo, u)+fanMarkerPitch/2), math.Floor(min(hi, v)-fanMarkerPitch/2)
+	fromMargin := faceCornerMargin(hi-lo, fanMarkerPitch/2)
+	toMargin := faceCornerMargin(v-u, fanMarkerPitch/2)
+	lo, hi = math.Ceil(max(lo+fromMargin, u+toMargin)), math.Floor(min(hi-fromMargin, v-toMargin))
 	if hi-lo < fanMarkerPitch {
 		return
 	}

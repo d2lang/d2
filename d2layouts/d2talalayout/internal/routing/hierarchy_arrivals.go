@@ -150,7 +150,8 @@ func (env fanObstacles) alignArrivals(sink *layoutgraph.Node) error {
 
 // Usable slots stay in source order with one marker pitch between incoming rays.
 func arrivalSlotRange(arrivals []rankArrival, i int, lo, hi float64) (float64, float64) {
-	left, right := lo+fanMarkerPitch/2, hi-fanMarkerPitch/2
+	margin := faceCornerMargin(hi-lo, fanMarkerPitch/2)
+	left, right := lo+margin, hi-margin
 	for j, b := range arrivals {
 		if !b.facing {
 			continue

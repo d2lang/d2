@@ -300,12 +300,13 @@ func (env fanObstacles) refineFace(n *layoutgraph.Node, face geo.Orientation) er
 		gap = fanMarkerPitch
 	}
 	width := float64(len(lanes)-1) * gap
-	if repeated && width+fanMarkerPitch <= hi-lo {
+	margin := faceCornerMargin(hi-lo, fanMarkerPitch/2)
+	if repeated && width+2*margin <= hi-lo {
 		start := lo + (hi-lo-width)/2
 		if lanes[0].positive {
-			start = hi - fanMarkerPitch/2 - width
+			start = hi - margin - width
 		} else if !lanes[len(lanes)-1].positive {
-			start = lo + fanMarkerPitch/2
+			start = lo + margin
 		}
 		spaced := make([]float64, len(slots))
 		for i := range spaced {
@@ -515,10 +516,13 @@ func (env fanObstacles) slideStraightFanLane(e *layoutgraph.Edge) error {
 	if face == geo.NONE || fanFace(e.To, q, p) != face.GetOpposite() {
 		return nil
 	}
-	lo, hi := fanFaceSpan(e.From, face)
+	fromLo, fromHi := fanFaceSpan(e.From, face)
 	toLo, toHi := fanFaceSpan(e.To, face)
-	lo, hi = max(lo, toLo), min(hi, toHi)
-	if hi-lo < fanMarkerPitch {
+	lo, hi := max(fromLo, toLo), min(fromHi, toHi)
+	fromOpenLo, fromOpenHi := layoutgraph.OpenSideRange(fromLo, fromHi)
+	toOpenLo, toOpenHi := layoutgraph.OpenSideRange(toLo, toHi)
+	openLo, openHi := max(fromOpenLo, toOpenLo), min(fromOpenHi, toOpenHi)
+	if hi-lo < fanMarkerPitch || openLo > openHi {
 		return nil
 	}
 	slots := []float64{lo, hi}
@@ -555,6 +559,14 @@ func (env fanObstacles) slideStraightFanLane(e *layoutgraph.Edge) error {
 			continue
 		}
 		t := (slots[i] + slots[i-1]) / 2
+		if t < openLo {
+			t = openLo
+		} else if t > openHi {
+			t = openHi
+		}
+		if (i > 1 && t-slots[i-1] < fanMarkerPitch) || (i < len(slots)-1 && slots[i]-t < fanMarkerPitch) {
+			continue
+		}
 		a, b := *p, *q
 		if face.IsVertical() {
 			a.X, b.X = t, t
