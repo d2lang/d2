@@ -2614,3 +2614,73 @@ func (n *Node) modifierElementAdjustments() (dx, dy float64) {
 	}
 	return dx, dy
 }
+
+// OuterVisualMargins returns conservative outward clearance (top, right,
+// bottom, left) beyond n's shape box needed for outside/border labels, outside
+// icons, 3D/multiple extrusions, and self-loop corridors.
+func (n *Node) OuterVisualMargins() (top, right, bottom, left float64) {
+	if n == nil {
+		return 0, 0, 0, 0
+	}
+	top, right, bottom, left = n.margin.top, n.margin.right, n.margin.bottom, n.margin.left
+	if n.LoopOffsets != nil {
+		top = math.Max(top, n.LoopOffsets[geo.Top])
+		right = math.Max(right, n.LoopOffsets[geo.Right])
+		bottom = math.Max(bottom, n.LoopOffsets[geo.Bottom])
+		left = math.Max(left, n.LoopOffsets[geo.Left])
+	}
+	dx, dy := n.modifierElementAdjustments()
+	if dx > 0 {
+		right = math.Max(right, dx)
+	}
+	if dy > 0 {
+		top = math.Max(top, dy)
+	}
+	pad := float64(label.PADDING)
+	extendFromBox := func(tl *geo.Point, w, h float64) {
+		if tl == nil || n.TopLeft == nil {
+			return
+		}
+		x0, y0 := n.TopLeft.X, n.TopLeft.Y
+		x1, y1 := x0+n.Width, y0+n.Height
+		if tl.X < x0 {
+			left = math.Max(left, x0-tl.X+pad)
+		}
+		if tl.X+w > x1 {
+			right = math.Max(right, (tl.X+w)-x1+pad)
+		}
+		if tl.Y < y0 {
+			top = math.Max(top, y0-tl.Y+pad)
+		}
+		if tl.Y+h > y1 {
+			bottom = math.Max(bottom, (tl.Y+h)-y1+pad)
+		}
+	}
+	if n.Label != nil && (n.Label.Width > 0 || n.Label.Height > 0) {
+		if n.TopLeft != nil && n.Shape != nil && n.Label.Position != label.Unset {
+			// Inside labels never protrude outside the node box unless wider/taller
+			// than the box, which extendFromBox measures directly.
+			extendFromBox(n.LabelTopLeft(n.Label.Position, n.Label.Width, n.Label.Height), n.Label.Width, n.Label.Height)
+		} else if n.IsImage() || n.ShapeType() == shape.PERSON_TYPE {
+			// Unplaced image/person captions default to outside-bottom-center.
+			lh := n.Label.Height + 2*pad
+			lw := n.Label.Width + 2*pad
+			extraX := math.Max(0, (lw-n.Width)/2)
+			bottom = math.Max(bottom, lh)
+			left = math.Max(left, extraX)
+			right = math.Max(right, extraX)
+		}
+	}
+	if n.Icon != nil && n.shapeType != imageType {
+		iconSize := float64(MaxIconSize)
+		if n.TopLeft != nil && n.Shape != nil && n.Icon.Position != label.Unset {
+			if n.Icon.Position.IsOutside() || n.Icon.Position.IsBorder() {
+				extendFromBox(n.IconTopLeft(n.Icon.Position, iconSize, iconSize), iconSize, iconSize)
+			}
+		} else if !n.Icon.PositionFixed() {
+			// Unfixed icons without an assigned position may be placed above the node.
+			top = math.Max(top, iconSize+2*pad)
+		}
+	}
+	return top, right, bottom, left
+}

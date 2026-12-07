@@ -69,16 +69,21 @@ func compareArea(left, right float64) int {
 
 // seedResult is a successfully validated and scored local layout attempt.
 type seedResult struct {
-	horizontalSource  bool
-	directionEligible bool
-	staggeredHerd     bool
-	centeredBranches  bool
-	hierarchyOptions  engine.LayoutOptions
-	seed              int64
-	bindings          translation
-	graph             *layoutgraph.Graph
-	sequenceEdges     map[layoutgraph.EntityID]struct{}
-	score             layoutScore
+	horizontalSource     bool
+	directionEligible    bool
+	staggeredHerd        bool
+	centeredBranches     bool
+	elasticAllowRelayout bool
+	elasticDirected      bool
+	elasticRefineRoutes  bool
+	elasticTightGaps     bool
+	elasticHerdRows      bool
+	hierarchyOptions     engine.LayoutOptions
+	seed                 int64
+	bindings             translation
+	graph                *layoutgraph.Graph
+	sequenceEdges        map[layoutgraph.EntityID]struct{}
+	score                layoutScore
 }
 
 // evaluateSeedResult validates a completed local attempt against its immutable

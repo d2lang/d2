@@ -283,8 +283,34 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if err = finishLayout(workCtx, graph, input, &best); err != nil {
 		return err
 	}
+	elasticCtx := workCtx
 	if twoWayFlows.Load() {
+		preTwoWay := best.graph
 		best = considerTwoWayFlows(workCtx, graph, input, seeds, concurrency, best)
+		if best.graph != preTwoWay {
+			elasticCtx = hierarchy.WithTwoWayFlows(workCtx, nil)
+		}
+	}
+	if best.elasticTightGaps {
+		elasticCtx = placement.WithTightGaps(elasticCtx)
+	}
+	if best.elasticHerdRows {
+		elasticCtx = placement.WithHerdRows(elasticCtx)
+	}
+	preElastic := best.graph
+	best, err = considerElasticStretch(elasticCtx, graph, input, best)
+	if err != nil {
+		return err
+	}
+	if best.graph != preElastic {
+		best, err = considerParallelLabelLanes(elasticCtx, graph, input, best)
+		if err != nil {
+			return err
+		}
+		best, err = considerPartLabelClearance(elasticCtx, input, best)
+		if err != nil {
+			return err
+		}
 	}
 	best = considerDenseQualityFallback(workCtx, graph, input, best)
 	applyNonOrthogonalHierarchyContainers(graph, input, best)
@@ -293,14 +319,18 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 
 // finishLayout runs every pass that follows the seeds on the selected result.
 func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput, selected *seedResult) error {
+	preTight := workCtx
 	workCtx, best, err := considerTightGaps(workCtx, input, *selected)
 	if err != nil {
 		return err
 	}
+	tightGapsWon := workCtx != preTight
+	preHerd := workCtx
 	workCtx, best, err = considerHerdRows(workCtx, input, best)
 	if err != nil {
 		return err
 	}
+	herdRowsWon := workCtx != preHerd
 	best, err = considerPlacementAxes(workCtx, input, best)
 	if err != nil {
 		return err
@@ -451,6 +481,11 @@ func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput
 	if err != nil {
 		return err
 	}
+	best.elasticAllowRelayout = allowRelayout
+	best.elasticDirected = directedWon
+	best.elasticRefineRoutes = refineRoutes
+	best.elasticTightGaps = tightGapsWon
+	best.elasticHerdRows = herdRowsWon
 	*selected = best
 	return nil
 }

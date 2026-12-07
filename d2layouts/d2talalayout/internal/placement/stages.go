@@ -15,8 +15,9 @@ import (
 // AxisPrescale bounds per-axis prescaling for a node whose actual routed face
 // demand is known from a prior pass.
 type AxisPrescale struct {
-	Width  float64
-	Height float64
+	Width        float64
+	Height       float64
+	KeepFontSize bool
 }
 
 func Prescale(graph *layoutgraph.Graph) {
@@ -39,21 +40,21 @@ func PrescaleWithCaps(graph *layoutgraph.Graph, caps map[layoutgraph.EntityID]Ax
 }
 
 func scaleBasedOnAxisCap(node *layoutgraph.Node, capSize AxisPrescale) {
-	if node.FixedTopLeft != nil || node.DesiredWidth != nil || node.DesiredHeight != nil || node.IsTable() || node.IsClass() || len(node.Edges) == 0 || node.Shape.AspectRatio1() {
+	if node.FixedTopLeft != nil || (node.DesiredWidth != nil && node.DesiredHeight != nil) || node.IsTable() || node.IsClass() || len(node.Edges) == 0 || node.Shape.AspectRatio1() {
 		scaleBasedOnEdges(node)
 		return
 	}
 	origW, origH := node.Width, node.Height
 	xRatio, yRatio := 1.0, 1.0
-	if capSize.Width > origW {
+	if node.DesiredWidth == nil && origW > 0 && capSize.Width > origW {
 		xRatio = capSize.Width / origW
 		node.Width = capSize.Width
 	}
-	if capSize.Height > origH {
+	if node.DesiredHeight == nil && origH > 0 && capSize.Height > origH {
 		yRatio = capSize.Height / origH
 		node.Height = capSize.Height
 	}
-	if node.FontSize == nil {
+	if node.FontSize == nil || capSize.KeepFontSize {
 		return
 	}
 	minRatio := math.Min(xRatio, yRatio)
