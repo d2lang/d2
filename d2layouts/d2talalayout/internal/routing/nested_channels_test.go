@@ -99,3 +99,40 @@ func TestNestedChannelsFollowRankInEitherDeclarationOrder(t *testing.T) {
 		})
 	}
 }
+
+func TestNestedChannelsAvoidSiblingModifierExtrusion(t *testing.T) {
+	run := func(sibling3D bool) []*geo.Point {
+		g, add := corridorFixture()
+		hub := add(0, 0, 80, 60)
+		frame := add(150, 140, 80, 100)
+		target := add(170, 160, 40, 40)
+		g.AddNodeToContainer(frame, target)
+		frame.Hierarchy.Levels()[frame] = 1
+
+		// Place a sibling leaf just below the channel midpoint y=100: its base
+		// box starts at y=106 (clear of y=100), while its 15px 3D roof reaches
+		// y=91..106 right across the horizontal channel leg at y=100.
+		sib := add(80, 106, 50, 40)
+		sib.Is3D = sibling3D
+
+		edge := g.Connect(hub, target)
+		edge.TargetArrowhead = layoutgraph.TriangleArrowhead
+		orig := shortcutTestPoints(80, 30, 190, 30, 190, 160)
+		edge.Points = orig
+
+		if err := RouteNestedChannels(t.Context(), g, nil, false); err != nil {
+			t.Fatal(err)
+		}
+		return edge.Points
+	}
+
+	// Non-vacuous control: without 3D roof, the channel installs at y=100 (4 points).
+	if ctrl := run(false); len(ctrl) != 4 {
+		t.Fatalf("control without 3D sibling expected 4-point channel route, got %s", geo.Points(ctrl).ToString())
+	}
+	// With 3D roof spanning y=91..106, RouteNestedChannels must reject the
+	// colliding channel and leave the original 3-point route untouched.
+	if got := run(true); len(got) != 3 {
+		t.Fatalf("channel sliced through sibling 3D extrusion: got %s", geo.Points(got).ToString())
+	}
+}

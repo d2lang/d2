@@ -206,3 +206,152 @@ func TestStraightFallbackRevertsOnVisibleContainerTitleHit(t *testing.T) {
 		t.Fatalf("expected unguarded straight fallback %+v to intersect container title %+v", edge.Points, titleBox)
 	}
 }
+
+func TestContainerInsideLabelBoxPadsHorizontalMargin(t *testing.T) {
+	t.Parallel()
+
+	t.Run("inside container title pads horizontally while border, outside, overflowing, and invalid labels stay safe", func(t *testing.T) {
+		g := layoutgraph.NewGraph()
+
+		// 1. Inside container title: [360, 558] -> padded horizontally by label.PADDING (5) to [355, 563].
+		insideBox := layoutgraph.NewNode(1, 218, 190)
+		insideBox.TopLeft = geo.NewPoint(350, 254)
+		insideBox.Label = &layoutgraph.Label{Text: "ONLINE PORTALLLL", Width: 198, Height: 31, Position: label.InsideTopCenter}
+		g.AddNewNodeToContainer(nil, insideBox)
+		child1 := layoutgraph.NewNode(11, 40, 40)
+		child1.TopLeft = geo.NewPoint(410, 314)
+		g.AddNewNodeToContainer(insideBox, child1)
+
+		// 2. BorderLeftMiddle container title must NOT have its exterior left half truncated.
+		borderLeft := layoutgraph.NewNode(2, 120, 120)
+		borderLeft.TopLeft = geo.NewPoint(100, 100)
+		borderLeft.Label = &layoutgraph.Label{Text: "BorderLeft", Width: 60, Height: 20, Position: label.BorderLeftMiddle}
+		g.AddNewNodeToContainer(nil, borderLeft)
+		child2 := layoutgraph.NewNode(12, 30, 30)
+		child2.TopLeft = geo.NewPoint(140, 140)
+		g.AddNewNodeToContainer(borderLeft, child2)
+
+		// 3. BorderRightMiddle container title must NOT have its exterior right half truncated.
+		borderRight := layoutgraph.NewNode(3, 120, 120)
+		borderRight.TopLeft = geo.NewPoint(700, 100)
+		borderRight.Label = &layoutgraph.Label{Text: "BorderRight", Width: 60, Height: 20, Position: label.BorderRightMiddle}
+		g.AddNewNodeToContainer(nil, borderRight)
+		child3 := layoutgraph.NewNode(13, 30, 30)
+		child3.TopLeft = geo.NewPoint(740, 140)
+		g.AddNewNodeToContainer(borderRight, child3)
+
+		// 4. Overflowing inside container label (wider than container) must NOT shrink below actual label width.
+		overflowBox := layoutgraph.NewNode(4, 100, 120)
+		overflowBox.TopLeft = geo.NewPoint(900, 100)
+		overflowBox.Label = &layoutgraph.Label{Text: "VeryVeryWideTitle", Width: 160, Height: 20, Position: label.InsideTopCenter}
+		g.AddNewNodeToContainer(nil, overflowBox)
+		child4 := layoutgraph.NewNode(14, 30, 30)
+		child4.TopLeft = geo.NewPoint(930, 150)
+		g.AddNewNodeToContainer(overflowBox, child4)
+
+		// 5. Degenerate / unset / nil-TopLeft / zero-size labels must be skipped cleanly without panicking.
+		unsetNode := layoutgraph.NewNode(5, 60, 40)
+		unsetNode.TopLeft = geo.NewPoint(0, 0)
+		unsetNode.Label = &layoutgraph.Label{Text: "unset", Width: 30, Height: 14, Position: label.Unset}
+		g.AddNewNodeToContainer(nil, unsetNode)
+
+		nilTL := layoutgraph.NewNode(6, 60, 40)
+		nilTL.Label = &layoutgraph.Label{Text: "nil-tl", Width: 30, Height: 14, Position: label.InsideTopCenter}
+		g.AddNewNodeToContainer(nil, nilTL)
+
+		zeroSize := layoutgraph.NewNode(7, 80, 60)
+		zeroSize.TopLeft = geo.NewPoint(0, 80)
+		zeroSize.Label = &layoutgraph.Label{Text: "zero", Width: 0, Height: 14, Position: label.InsideTopCenter}
+		g.AddNewNodeToContainer(nil, zeroSize)
+
+		boxes, err := newRouteLabelBoxes(g.Nodes, nil, nil, nil)
+		if err != nil {
+			t.Fatalf("newRouteLabelBoxes error: %v", err)
+		}
+		if len(boxes.boxes) != 4 {
+			t.Fatalf("expected 4 valid label boxes, got %d", len(boxes.boxes))
+		}
+		byNode := make(map[*layoutgraph.Node]geo.Box, len(boxes.boxes))
+		for i, n := range boxes.nodes {
+			byNode[n] = boxes.boxes[i]
+		}
+
+		// Inside container title padded horizontally to [355, 563].
+		ib := byNode[insideBox]
+		if ib.TopLeft.X > 355.1 || ib.TopLeft.X+ib.Width < 562.9 {
+			t.Fatalf("insideBox padded label = [%.1f, %.1f], want [355, 563]", ib.TopLeft.X, ib.TopLeft.X+ib.Width)
+		}
+		// BorderLeft preserves exterior left half [70, 130].
+		bl := byNode[borderLeft]
+		if bl.TopLeft.X > 70.1 || bl.Width < 59.9 {
+			t.Fatalf("BorderLeft truncated: x=%.1f w=%.1f, want x=70 w=60", bl.TopLeft.X, bl.Width)
+		}
+		// BorderRight preserves exterior right half [790, 850].
+		br := byNode[borderRight]
+		if br.TopLeft.X+br.Width < 849.9 || br.Width < 59.9 {
+			t.Fatalf("BorderRight truncated: x=%.1f w=%.1f, want x=790 w=60", br.TopLeft.X, br.Width)
+		}
+		// Overflowing inside label retains full 160px width [870, 1030].
+		ob := byNode[overflowBox]
+		if ob.Width < 159.9 || ob.TopLeft.X > 870.1 || ob.TopLeft.X+ob.Width < 1029.9 {
+			t.Fatalf("overflowing inside label shrunk: x=%.1f w=%.1f, want [870, 1030]", ob.TopLeft.X, ob.Width)
+		}
+	})
+
+	t.Run("RouteEdges with WithAvoidNodeLabels steps completely outside container right wall instead of grazing 5px title crack", func(t *testing.T) {
+		g := layoutgraph.NewGraph()
+		// Mirror elk_shim's geometry: network wraps blocker [60,330] and container
+		// [350,568] (198px title [360,558]), while src sits offset above [249,379]
+		// so the straight L-route hits the title and the right corridor outside x=568
+		// is the clean label-avoiding path (whereas unpadded [360,558] would squeeze
+		// through the 5px hairline crack at x=563 inside container's right wall).
+		network := layoutgraph.NewNode(9, 700, 520)
+		network.TopLeft = geo.NewPoint(0, 194)
+		g.AddNewNodeToContainer(nil, network)
+
+		blocker := layoutgraph.NewNode(10, 270, 360)
+		blocker.TopLeft = geo.NewPoint(60, 254)
+		g.AddNewNodeToContainer(network, blocker)
+
+		container := layoutgraph.NewNode(1, 218, 190)
+		container.TopLeft = geo.NewPoint(350, 254)
+		container.Label = &layoutgraph.Label{
+			Text:     "ONLINE PORTALLLL",
+			Width:    198,
+			Height:   31,
+			Position: label.InsideTopCenter,
+		}
+		container.Label.FixPosition()
+		g.AddNewNodeToContainer(network, container)
+
+		ui := layoutgraph.NewNode(2, 60, 70)
+		ui.TopLeft = geo.NewPoint(410, 314)
+		g.AddNewNodeToContainer(container, ui)
+
+		// Place src above the right edge of container (X=[510, 610]): without
+		// horizontal padding on ONLINE PORTALLLL ([360, 558]), OVG drops through
+		// the 5px crack at x=563 inside container's right wall (x=568); with
+		// padding ([355, 563]), OVG must step cleanly outside x >= 568.
+		src := layoutgraph.NewNode(4, 100, 60)
+		src.TopLeft = geo.NewPoint(510, 0)
+		g.AddNewNodeToContainer(nil, src)
+
+		edge := g.Connect(src, ui)
+		g.ComputeNodeSpacing()
+		g.ComputeCellSize()
+
+		if err := RouteEdges(WithAvoidNodeLabels(context.Background()), g, []*layoutgraph.Edge{edge}); err != nil {
+			t.Fatalf("RouteEdges error: %v", err)
+		}
+		// Every vertical segment crossing container's title band y=[254, 290] must
+		// lie strictly outside container's right wall (x >= 568) or left wall (x <= 350).
+		for i := 0; i+1 < len(edge.Points); i++ {
+			a, b := edge.Points[i], edge.Points[i+1]
+			if a.X == b.X && math.Min(a.Y, b.Y) < 290 && math.Max(a.Y, b.Y) > 254 {
+				if a.X > 350 && a.X < 568 {
+					t.Fatalf("vertical segment at x=%.1f grazed inside container wall [350, 568] through title band: pts=%+v", a.X, edge.Points)
+				}
+			}
+		}
+	})
+}

@@ -7,7 +7,6 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/label"
 )
 
 func hasCompleteEdgeRoute(edge *layoutgraph.Edge) bool {
@@ -245,15 +244,13 @@ func collectVisibleContainerTitleBoxes(g *layoutgraph.Graph, guard *routeWorkGua
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
-		if node == nil || !node.IsContainer() || node.IsInvisible || node.TopLeft == nil || node.Shape == nil ||
-			node.Label == nil || node.Label.Text == "" || node.Label.Position == label.Unset ||
-			node.Label.Width <= 0 || node.Label.Height <= 0 {
+		if node == nil || !node.IsContainer() {
 			continue
 		}
-		if tl := node.LabelTopLeft(node.Label.Position, node.Label.Width, node.Label.Height); tl != nil {
+		if box, ok := nodeLabelObstacleBox(node); ok {
 			titles = append(titles, containerTitleBox{
 				owner: node,
-				box:   geo.Box{TopLeft: tl, Width: node.Label.Width, Height: node.Label.Height},
+				box:   box,
 			})
 		}
 	}

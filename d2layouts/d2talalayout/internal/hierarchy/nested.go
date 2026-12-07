@@ -820,16 +820,21 @@ func boxReach(n *layoutgraph.Node, at *geo.Point, width, height float64) (left, 
 	return left, top, right, bottom
 }
 
-// withAuthoredIcons grows the box tl, br of the blocks of a scope by the
-// outside icons of their shapes that have an authored position.
+// withAuthoredIcons grows the box tl, br of the blocks of a scope by their
+// 3D/multiple modifier extrusions (stacking with any loop offsets, matching
+// layoutgraph.Node.bounds) and the outside icons whose position is authored.
 func withAuthoredIcons(blocks []*compoundBlock, tl, br *geo.Point) (*geo.Point, *geo.Point) {
 	x0, y0, x1, y1 := tl.X, tl.Y, br.X, br.Y
 	for _, b := range blocks {
+		p := b.proxy
+		if dx, dy := b.original.ModifierElementAdjustments(); dx != 0 || dy != 0 {
+			y0 = min(y0, p.TopLeft.Y-dy-b.original.LoopOffsets[geo.Top])
+			x1 = max(x1, p.TopLeft.X+p.Width+dx+b.original.LoopOffsets[geo.Right])
+		}
 		if b.original.Icon == nil || !b.original.Icon.PositionFixed() {
 			continue
 		}
 		left, top, right, bottom := iconMargins(b.original)
-		p := b.proxy
 		x0, y0 = min(x0, p.TopLeft.X-left), min(y0, p.TopLeft.Y-top)
 		x1, y1 = max(x1, p.TopLeft.X+p.Width+right), max(y1, p.TopLeft.Y+p.Height+bottom)
 	}
@@ -837,10 +842,10 @@ func withAuthoredIcons(blocks []*compoundBlock, tl, br *geo.Point) (*geo.Point, 
 }
 
 // clearIconRanks moves ranks apart along the flow so that the outside icons
-// on either side of the gap between two ranks keep clear of the other rank, as
-// the loops of the proxies do. The ranked placement spaces ranks by their
-// boxes, and between ranks with a single connection that gap is narrower than
-// an icon.
+// and 3D/multiple modifier extrusions on either side of the gap between two
+// ranks keep clear of the other rank, as the loops of the proxies do. The
+// ranked placement spaces ranks by their boxes, and between ranks with a single
+// connection that gap is narrower than an icon or modifier extrusion.
 func clearIconRanks(members []*compoundBlock, dir geo.Orientation) {
 	levels := map[int][]*compoundBlock{}
 	last := -1
@@ -850,18 +855,28 @@ func clearIconRanks(members []*compoundBlock, dir geo.Orientation) {
 		last = max(last, level)
 	}
 	horizontal, reverse := dir.IsHorizontal(), dir == geo.Left || dir == geo.Top
-	// The extent of a block along the flow, before and after its icon is
-	// counted, both measured in the direction of the flow.
-	extent := func(b *compoundBlock) (lo, hi, before, after float64) {
-		left, top, right, bottom := iconMargins(b.original)
-		lo, hi, before, after = b.proxy.TopLeft.Y, b.proxy.TopLeft.Y+b.proxy.Height, top, bottom
+	// The extent of a block along the flow, counting loops, outside icons, and
+	// 3D/multiple extrusions. hasExtra reports whether an outside icon or
+	// 3D/multiple extrusion extends along the flow axis (so pure-loop ranks keep
+	// ClearLoopRanks's spacing untouched while loop-vs-icon/modifier gaps get
+	// full MinPortClearance).
+	extent := func(b *compoundBlock) (from, to float64, hasExtra bool) {
+		icL, icT, icR, icB := iconMargins(b.original)
+		dx, dy := b.original.ModifierElementAdjustments()
+		left := max(icL, b.original.LoopOffsets[geo.Left])
+		top := max(icT, dy+b.original.LoopOffsets[geo.Top])
+		right := max(icR, dx+b.original.LoopOffsets[geo.Right])
+		bottom := max(icB, b.original.LoopOffsets[geo.Bottom])
+		lo, hi, before, after := b.proxy.TopLeft.Y, b.proxy.TopLeft.Y+b.proxy.Height, top, bottom
+		hasExtra = icT > 0 || icB > 0 || dy > 0
 		if horizontal {
 			lo, hi, before, after = b.proxy.TopLeft.X, b.proxy.TopLeft.X+b.proxy.Width, left, right
+			hasExtra = icL > 0 || icR > 0 || dx > 0
 		}
 		if reverse {
 			lo, hi, before, after = -hi, -lo, after, before
 		}
-		return lo, hi, lo - before, hi + after
+		return lo - before, hi + after, hasExtra
 	}
 	shift := 0.0
 	previous, previousIcons := math.Inf(-1), false
@@ -872,9 +887,9 @@ func clearIconRanks(members []*compoundBlock, dir geo.Orientation) {
 		}
 		start, end, icons := math.Inf(1), math.Inf(-1), false
 		for _, b := range rank {
-			lo, hi, from, to := extent(b)
+			from, to, extra := extent(b)
 			start, end = min(start, from), max(end, to)
-			icons = icons || from < lo || to > hi
+			icons = icons || extra
 		}
 		if icons || previousIcons {
 			shift = max(shift, previous+layoutgraph.MinPortClearance-start)

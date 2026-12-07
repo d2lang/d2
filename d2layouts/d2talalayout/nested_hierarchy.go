@@ -104,8 +104,9 @@ func buildNestedPlacement(ctx context.Context, source *d2graph.Graph, input seed
 	candidate, err := refineSeedResult(ctx, seedResult{}, func() (seedResult, error) {
 		// The channel solver places terminals on rectangular faces. Corners,
 		// badges and paint outside those faces need their rendered geometry.
-		// Shape icons may stay: the placement keeps their room.
-		if !engine.HasNestedHierarchy(incumbent.graph) || !supportsStyles(source, true) || !budget.take() {
+		// Shape icons and leaf 3D/multiple modifiers may stay: nested placement
+		// reserves their margins and automaticFanFace excludes modifier faces.
+		if !engine.HasNestedHierarchy(incumbent.graph) || !supportsNestedStyles(source) || !budget.take() {
 			return seedResult{}, nil
 		}
 		order := make(map[layoutgraph.EntityID]int, len(source.Objects))

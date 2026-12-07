@@ -21,18 +21,26 @@ func supportsRouteRefinements(g *d2graph.Graph) bool {
 }
 
 func supportsRefinementStyles(g *d2graph.Graph) bool {
-	return supportsStyles(g, false)
+	return supportsStyles(g, false, false)
+}
+
+func supportsNestedStyles(g *d2graph.Graph) bool {
+	return supportsStyles(g, true, true)
 }
 
 // supportsStyles reports whether g has none of the decorations the optional
 // moves cannot see. With shapeIcons, shapes may have icons, images included:
-// the nested placement keeps their room.
-func supportsStyles(g *d2graph.Graph, shapeIcons bool) bool {
+// the nested placement keeps their room. With shapeModifiers, leaf shapes may
+// carry style.3d or style.multiple: nested placement reserves their extrusion
+// margins, automaticFanFace excludes modifier endpoints, and nested channels
+// clear modifier sibling obstacles.
+func supportsStyles(g *d2graph.Graph, shapeIcons, shapeModifiers bool) bool {
 	for _, n := range g.Objects {
 		style := refinementShapeStyle(g, n)
+		allowModifier := shapeModifiers && len(n.ChildrenArray) == 0
 		if (n.Icon != nil && !shapeIcons) || n.Link != nil || n.Tooltip != nil || style.BorderRadius != nil ||
 			style.DoubleBorder != nil || style.StrokeWidth != nil || style.Shadow != nil ||
-			style.ThreeDee != nil || style.Multiple != nil {
+			(!allowModifier && (style.ThreeDee != nil || style.Multiple != nil)) {
 			return false
 		}
 	}

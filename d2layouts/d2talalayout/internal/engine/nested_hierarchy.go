@@ -2,13 +2,16 @@ package engine
 
 import (
 	"context"
+	"math"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/loops"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
 )
 
@@ -70,8 +73,196 @@ func NestedHierarchyCandidate(ctx context.Context, graph *layoutgraph.Graph, ord
 	if err := routing.PreferNestedHeaders(ctx, candidate, headers); err != nil {
 		return nil, false, err
 	}
+	candidate, err = rerouteOccludedContainerTitles(ctx, candidate, headers)
+	if err != nil {
+		return nil, false, err
+	}
 	placement.Normalize(candidate)
 	return candidate, aligned, nil
+}
+
+// rerouteOccludedContainerTitles retries routing only edges that slice through
+// a placed container title (for example, a narrow container whose wide title
+// spans both top and bottom faces while external flows enter from both ends).
+// It runs only when quality.Inspect reports TextOcclusions > 0 and keeps the
+// trial only when it strictly lowers TextOcclusions without introducing any
+// overlap, obstruction, hidden terminal, or crossing regression.
+func rerouteOccludedContainerTitles(ctx context.Context, candidate *layoutgraph.Graph, headers map[*layoutgraph.Node]bool) (*layoutgraph.Graph, error) {
+	before, err := quality.Inspect(ctx, candidate)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return candidate, nil
+	}
+	if before.TextOcclusions == 0 {
+		return candidate, nil
+	}
+	type containerTitleBox struct {
+		owner *layoutgraph.Node
+		box   geo.Box
+	}
+	var titleBoxes []containerTitleBox
+	for _, n := range candidate.Nodes {
+		if n.IsInvisible || !n.IsContainer() || n.TopLeft == nil || n.Label == nil || n.Label.Text == "" ||
+			n.Label.Position == label.Unset || n.Label.Width <= 0 || n.Label.Height <= 0 {
+			continue
+		}
+		if tl := n.LabelTopLeft(n.Label.Position, n.Label.Width, n.Label.Height); tl != nil {
+			titleBoxes = append(titleBoxes, containerTitleBox{
+				owner: n,
+				box:   geo.Box{TopLeft: tl, Width: n.Label.Width, Height: n.Label.Height},
+			})
+		}
+	}
+	if len(titleBoxes) == 0 {
+		return candidate, nil
+	}
+	var offendingIndices []int
+	for idx, e := range candidate.Edges {
+		if e.IsInvisible || e.IsCurve || e.IsLoop() || len(e.Points) < 2 {
+			continue
+		}
+		hit := false
+		for _, tb := range titleBoxes {
+			if e.From == tb.owner || e.To == tb.owner {
+				continue
+			}
+			if routeIntersectsBox(e.Points, tb.box) {
+				hit = true
+				break
+			}
+		}
+		if hit {
+			offendingIndices = append(offendingIndices, idx)
+		}
+	}
+	if len(offendingIndices) == 0 {
+		return candidate, nil
+	}
+
+	trial, err := cloneGraphForPlacement(ctx, candidate)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return candidate, nil
+	}
+	for i, e := range candidate.Edges {
+		trial.Edges[i].IsCurve = e.IsCurve
+	}
+	trialHeaders := make(map[*layoutgraph.Node]bool, len(headers))
+	for i, n := range candidate.Nodes {
+		if headers[n] {
+			trialHeaders[trial.Nodes[i]] = true
+		}
+	}
+	trialEdges := make([]*layoutgraph.Edge, len(offendingIndices))
+	for i, idx := range offendingIndices {
+		trialEdges[i] = trial.Edges[idx]
+	}
+	// RouteEdges already runs unlooping, straight fallback, segment balancing,
+	// and traceToShapeBorderGuarded on trialEdges; untouched edges in trial
+	// already have traced endpoints. Avoid re-running simplifyEdgeRoutes (which
+	// is blind to container titles) or traceEdgesToShapeBorder (which would
+	// double-trace non-rectangular 3D/multiple endpoints inward).
+	if err := routing.RouteEdges(routing.WithAvoidNodeLabels(ctx), trial, trialEdges); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return candidate, nil
+	}
+	p := newPipeline(trial, 0, false)
+	for _, stage := range []func(context.Context) error{
+		p.reorderDuplicates,
+		p.placeLabels,
+	} {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := stage(ctx); err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return candidate, nil
+		}
+	}
+	if err := routing.PreferNestedHeaders(ctx, trial, trialHeaders); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return candidate, nil
+	}
+	after, err := quality.Inspect(ctx, trial)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return candidate, nil
+	}
+	if after.TextOcclusions < before.TextOcclusions &&
+		after.NodeOverlaps <= before.NodeOverlaps &&
+		after.RouteObstructions <= before.RouteObstructions &&
+		after.HiddenTerminals <= before.HiddenTerminals &&
+		after.Crossings <= before.Crossings &&
+		after.InteriorCrossings <= before.InteriorCrossings &&
+		after.RouteLength <= before.RouteLength*2+6 {
+		return trial, nil
+	}
+	return candidate, nil
+}
+
+func routeIntersectsBox(pts []*geo.Point, box geo.Box) bool {
+	if box.TopLeft == nil || box.Width <= 0 || box.Height <= 0 {
+		return false
+	}
+	left, top := box.TopLeft.X, box.TopLeft.Y
+	right, bottom := left+box.Width, top+box.Height
+	for i := 1; i < len(pts); i++ {
+		a, b := pts[i-1], pts[i]
+		if a == nil || b == nil {
+			continue
+		}
+		if segmentEntersBox(a, b, left, top, right, bottom) {
+			return true
+		}
+	}
+	return false
+}
+
+// segmentEntersBox matches quality.Inspect's open-interior Liang-Barsky slab
+// test, handling wholly-contained, collinear, and crossing segments consistently.
+func segmentEntersBox(a, b *geo.Point, left, top, right, bottom float64) bool {
+	if math.Max(a.X, b.X) <= left || math.Min(a.X, b.X) >= right ||
+		math.Max(a.Y, b.Y) <= top || math.Min(a.Y, b.Y) >= bottom {
+		return false
+	}
+	t0, t1 := 0.0, 1.0
+	dx, dy := b.X-a.X, b.Y-a.Y
+	clip := func(p, q float64) bool {
+		if p == 0 {
+			return q > 0
+		}
+		r := q / p
+		if p < 0 {
+			if r >= t1 {
+				return false
+			}
+			if r > t0 {
+				t0 = r
+			}
+		} else {
+			if r <= t0 {
+				return false
+			}
+			if r < t1 {
+				t1 = r
+			}
+		}
+		return true
+	}
+	return clip(-dx, a.X-left) && clip(dx, right-a.X) &&
+		clip(-dy, a.Y-top) && clip(dy, bottom-a.Y) && t0 < t1
 }
 
 // cloneGraphForPlacement clones graph while preserving fixed decoration

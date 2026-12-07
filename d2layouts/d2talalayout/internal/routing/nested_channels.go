@@ -357,8 +357,18 @@ func allocateNestedTracks(g *layoutgraph.Graph, tracks []*nestedTrack, labels *n
 			if n == t.from || n == t.to || t.from.IsDescendantOf(n) || t.to.IsDescendantOf(n) {
 				continue
 			}
+			obstacle := n
+			if dx, dy := n.ModifierElementAdjustments(); (dx != 0 || dy != 0) && n.TopLeft != nil {
+				obstacle = &layoutgraph.Node{
+					Box: geo.Box{
+						TopLeft: geo.NewPoint(n.TopLeft.X, n.TopLeft.Y-dy),
+						Width:   n.Width + dx,
+						Height:  n.Height + dy,
+					},
+				}
+			}
 			for j := 1; j < len(p); j++ {
-				if orthogonalSegmentEntersNode(n, p[j-1], p[j]) {
+				if orthogonalSegmentEntersNode(obstacle, p[j-1], p[j]) {
 					return nil
 				}
 			}
