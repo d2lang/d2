@@ -520,9 +520,9 @@ func sortEdgesWithFlow(flavor RouteGenerationFlavor, edges []*layoutgraph.Edge, 
 	})
 }
 
-func (router *ovgEdgeRouter) routeLine(ctx context.Context, edge *layoutgraph.Edge) ([]*OVGNode, float64, error) {
+func (router *ovgEdgeRouter) routeLine(ctx context.Context, edge *layoutgraph.Edge) ([]*OVGNode, float64, bool, error) {
 	if err := router.bindWork(ctx); err != nil {
-		return nil, 0, err
+		return nil, 0, false, err
 	}
 	fromPort, toPort, cost, err := routeLineGuarded(router.graph, edge, router.routedEdges, router.routes, router.work)
 
@@ -547,9 +547,9 @@ func (router *ovgEdgeRouter) routeLine(ctx context.Context, edge *layoutgraph.Ed
 				toPort = toCenter.Point
 			}
 			ovgNodes := []*OVGNode{fromCenter, NewOVGNode(fromPort), NewOVGNode(toPort), toCenter}
-			return ovgNodes, geo.EuclideanDistance(fromCenter.X, fromCenter.Y, toCenter.X, toCenter.Y), nil
+			return ovgNodes, geo.EuclideanDistance(fromCenter.X, fromCenter.Y, toCenter.X, toCenter.Y), true, nil
 		}
-		return nil, 0, err
+		return nil, 0, false, err
 	}
 	ovgNodes := []*OVGNode{
 		router.ovg.Centers[edge.From],
@@ -557,7 +557,7 @@ func (router *ovgEdgeRouter) routeLine(ctx context.Context, edge *layoutgraph.Ed
 		router.ovg.OccupiedPoints[*toPort],
 		router.ovg.Centers[edge.To],
 	}
-	return ovgNodes, cost, nil
+	return ovgNodes, cost, false, nil
 }
 
 func (router *ovgEdgeRouter) generateRoutes(ctx context.Context, straightLineFallback bool) (resp GenerateRouteResponse) {
@@ -586,6 +586,7 @@ func (router *ovgEdgeRouter) generateRoutes(ctx context.Context, straightLineFal
 		var distance float64
 		var ovgNodes []*OVGNode
 		var err error
+		usedBlindFallback := false
 
 		skipSlingshot, err := router.skipSlingshotForDirectedFace(ctx, edge)
 		if err != nil {
@@ -598,8 +599,12 @@ func (router *ovgEdgeRouter) generateRoutes(ctx context.Context, straightLineFal
 		if !skipSlingshot && !avoidNodeLabels(ctx) {
 			ovgNodes, distance, err = router.slingshot(ctx, edge)
 			if err != nil {
-				if straightLineFallback && !errors.Is(err, errRouteStageWorkLimit) && !isContextTermination(err) {
-					ovgNodes, distance, err = router.routeLine(ctx, edge)
+				if straightLineFallback && !errors.Is(err, errRouteStageWorkLimit) && !errors.Is(err, errRouteSearchWorkLimit) && !isContextTermination(err) {
+					var blind bool
+					ovgNodes, distance, blind, err = router.routeLine(ctx, edge)
+					if err == nil {
+						usedBlindFallback = blind
+					}
 				}
 				if err != nil {
 					resp.Err = err
@@ -620,18 +625,34 @@ func (router *ovgEdgeRouter) generateRoutes(ctx context.Context, straightLineFal
 				if intersects {
 					ovgNodes = nil
 					distance = 0
+					usedBlindFallback = false
 				}
 			}
 		}
 		if len(ovgNodes) <= 1 {
 			ovgNodes, distance, err = router.search(ctx, edge)
-			if isContextTermination(err) || errors.Is(err, errRouteStageWorkLimit) {
+			if isContextTermination(err) || errors.Is(err, errRouteStageWorkLimit) || errors.Is(err, errRouteSearchWorkLimit) {
 				resp.Err = err
 				return resp
 			}
 			if err != nil {
 				if straightLineFallback {
-					ovgNodes, distance, err = router.routeLine(ctx, edge)
+					// Phase 2: before resorting to an obstacle-blind straight line,
+					// retry orthogonal OVG search allowing traversal through
+					// unrelated container whitespace at a steep penalty while
+					// still blocking all leaf shapes and avoiding labels.
+					ovgNodes, distance, err = router.searchWithOptions(ctx, edge, true)
+					if isContextTermination(err) || errors.Is(err, errRouteStageWorkLimit) || errors.Is(err, errRouteSearchWorkLimit) {
+						resp.Err = err
+						return resp
+					}
+					if err != nil {
+						var blind bool
+						ovgNodes, distance, blind, err = router.routeLine(ctx, edge)
+						if err == nil {
+							usedBlindFallback = blind
+						}
+					}
 				}
 				if err != nil {
 					resp.Err = err
@@ -646,6 +667,9 @@ func (router *ovgEdgeRouter) generateRoutes(ctx context.Context, straightLineFal
 		}
 
 		totalDistance += distance
+		if usedBlindFallback {
+			resp.BlindFallbackCount++
+		}
 		err = router.addRoute(&Route{
 			GEdge:    edge,
 			OVGNodes: ovgNodes,
@@ -986,6 +1010,10 @@ func (router *ovgEdgeRouter) usedPorts(
 
 // Basically Dijkstra's shortest path with some other checks for overlap and alternative routes
 func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge) ([]*OVGNode, float64, error) {
+	return router.searchWithOptions(ctx, gEdge, false)
+}
+
+func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layoutgraph.Edge, allowUnrelatedContainers bool) ([]*OVGNode, float64, error) {
 	if err := router.bindWork(ctx); err != nil {
 		return nil, 0, err
 	}
@@ -1038,20 +1066,23 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 		overlap = true
 	}
 
-	quickRoute, distance, err := router.quickRoute(ctx, gEdge, overlap, fromOrientation)
-	if err != nil {
-		return nil, 0, err
-	}
-	if quickRoute != nil {
-		intersects := false
-		if router.considerNodeLabels {
-			intersects, err = router.labelBoxes.routeIntersectsEdgeLabel(quickRoute, gEdge, router.work)
-			if err != nil {
-				return nil, 0, err
-			}
+	var err error
+	if !allowUnrelatedContainers {
+		quickRoute, distance, quickErr := router.quickRoute(ctx, gEdge, overlap, fromOrientation)
+		if quickErr != nil {
+			return nil, 0, quickErr
 		}
-		if !intersects {
-			return quickRoute, distance, nil
+		if quickRoute != nil {
+			intersects := false
+			if router.considerNodeLabels {
+				intersects, err = router.labelBoxes.routeIntersectsEdgeLabel(quickRoute, gEdge, router.work)
+				if err != nil {
+					return nil, 0, err
+				}
+			}
+			if !intersects {
+				return quickRoute, distance, nil
+			}
 		}
 	}
 
@@ -1468,6 +1499,7 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 				}
 			}
 
+			entersUnrelatedContainer := false
 			if leastDistanceNode != source && adjacentNode != target &&
 				!adjacentNode.isPortOf(gSource) &&
 				!adjacentNode.isPortOf(gTarget) {
@@ -1483,7 +1515,10 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 					}
 					if !sourceInside && !targetInside {
 						if _, in := fixedOverlaps[adjacentNode.Container]; !in {
-							continue
+							if !allowUnrelatedContainers {
+								continue
+							}
+							entersUnrelatedContainer = true
 						}
 					}
 				}
@@ -1547,6 +1582,15 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 				}
 			} else {
 				nextDistance = e.Distance
+			}
+
+			if entersUnrelatedContainer {
+				if leastDistanceNode.Container != adjacentNode.Container &&
+					(leastDistanceNode.Container == nil || leastDistanceNode.Container.Container != adjacentNode.Container) {
+					nextDistance += math.Max(router.crossingCost*4, router.turnCost*8)
+				} else {
+					nextDistance += router.turnCost
+				}
 			}
 
 			// Cannot go outside a container if both the source and target are inside that container

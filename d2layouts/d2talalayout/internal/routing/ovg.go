@@ -1,6 +1,7 @@
 package routing
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -695,15 +696,426 @@ func (ovg *OVG) addEdgesNodes(g *layoutgraph.Graph, hierarchies map[*layoutgraph
 	if err != nil {
 		return err
 	}
-	return ovg.addEdgeFillPoints(g, hierarchies, portIndex, guard)
+	view := newOVGPortView(ovg, portIndex)
+	near := newOVGNearScan(g.Nodes)
+	if err := ovg.addEdgeFillPointsWithViews(g, hierarchies, portIndex, view, &near, guard); err != nil {
+		return err
+	}
+	return ovg.addCorridorLanePoints(g, hierarchies, portIndex, view, &near, guard)
+}
+
+func isFiniteFloat(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0)
+}
+
+type corridorBandKey struct {
+	horizontal bool
+	lo, hi     float64
+}
+
+type corridorEdgeSpan struct {
+	from, to *layoutgraph.Node
+	minSpan  float64
+	maxSpan  float64
+}
+
+type corridorBand struct {
+	lo, hi float64
+	edges  []corridorEdgeSpan
+	coords map[float64]struct{}
+}
+
+// corridorDisjointOverlapDemand counts how many endpoint-disjoint edges in
+// edges compete for overlapping transverse intervals (requiring separate
+// parallel lanes rather than a shared fan-in/fan-out bus), bounded by
+// maxDemand and charged to guard.
+func corridorDisjointOverlapDemand(edges []corridorEdgeSpan, maxDemand int, guard *ovgBuildGuard) (int, error) {
+	if len(edges) < 2 {
+		return 0, guard.check()
+	}
+	demand := 0
+	for i := range edges {
+		if err := guard.step(); err != nil {
+			return 0, err
+		}
+		a := edges[i]
+		overlapping := 1
+		for j := range edges {
+			if err := guard.step(); err != nil {
+				return 0, err
+			}
+			if i == j {
+				continue
+			}
+			b := edges[j]
+			if a.from == b.from || a.from == b.to || a.to == b.from || a.to == b.to {
+				continue
+			}
+			if a.maxSpan+pathNodeProximityFloor >= b.minSpan && b.maxSpan+pathNodeProximityFloor >= a.minSpan {
+				overlapping++
+				if overlapping >= maxDemand {
+					return maxDemand, nil
+				}
+			}
+		}
+		if overlapping > demand {
+			demand = overlapping
+		}
+	}
+	if demand < 2 {
+		return 0, nil
+	}
+	return demand, nil
+}
+
+// disjointSeparatedContainers walks up from a and b while staying disjoint from
+// the other node and returns the highest pair of disjoint ancestor containers
+// whose bounds leave a clear finite positive gap along the requested axis
+// (vertical=true checks Y separation, vertical=false checks X separation).
+func disjointSeparatedContainers(a, b *layoutgraph.Node, vertical bool, guard *ovgBuildGuard) (lo, hi float64, ok bool, err error) {
+	if a == nil || b == nil || a.TopLeft == nil || b.TopLeft == nil {
+		return 0, 0, false, nil
+	}
+	gapOf := func(n1, n2 *layoutgraph.Node) (float64, float64, bool) {
+		if n1 == nil || n2 == nil || !n1.IsContainer() || !n2.IsContainer() ||
+			n1.TopLeft == nil || n2.TopLeft == nil ||
+			n1.Width <= 0 || n1.Height <= 0 || n2.Width <= 0 || n2.Height <= 0 {
+			return 0, 0, false
+		}
+		var lo1, hi1, lo2, hi2 float64
+		if vertical {
+			lo1, hi1 = n1.TopLeft.Y, n1.TopLeft.Y+n1.Height
+			lo2, hi2 = n2.TopLeft.Y, n2.TopLeft.Y+n2.Height
+		} else {
+			lo1, hi1 = n1.TopLeft.X, n1.TopLeft.X+n1.Width
+			lo2, hi2 = n2.TopLeft.X, n2.TopLeft.X+n2.Width
+		}
+		if !isFiniteFloat(lo1) || !isFiniteFloat(hi1) || !isFiniteFloat(lo2) || !isFiniteFloat(hi2) {
+			return 0, 0, false
+		}
+		if hi1 < lo2 && isFiniteFloat(lo2-hi1) {
+			return hi1, lo2, true
+		}
+		if hi2 < lo1 && isFiniteFloat(lo1-hi2) {
+			return hi2, lo1, true
+		}
+		return 0, 0, false
+	}
+
+	// Collect full ancestor sets in O(depth) so disjointness is checked in O(1)
+	// and every traversal step is charged to guard.
+	ancASet := make(map[*layoutgraph.Node]struct{}, 4)
+	for cur := a; cur != nil; cur = cur.OwningContainer() {
+		if err := guard.step(); err != nil {
+			return 0, 0, false, err
+		}
+		ancASet[cur] = struct{}{}
+	}
+	ancBSet := make(map[*layoutgraph.Node]struct{}, 4)
+	for cur := b; cur != nil; cur = cur.OwningContainer() {
+		if err := guard.step(); err != nil {
+			return 0, 0, false, err
+		}
+		ancBSet[cur] = struct{}{}
+	}
+
+	var ancA []*layoutgraph.Node
+	for cur := a; cur != nil; cur = cur.OwningContainer() {
+		if err := guard.step(); err != nil {
+			return 0, 0, false, err
+		}
+		if _, shared := ancBSet[cur]; shared {
+			break
+		}
+		if cur.IsContainer() {
+			ancA = append(ancA, cur)
+		}
+	}
+	var ancB []*layoutgraph.Node
+	for cur := b; cur != nil; cur = cur.OwningContainer() {
+		if err := guard.step(); err != nil {
+			return 0, 0, false, err
+		}
+		if _, shared := ancASet[cur]; shared {
+			break
+		}
+		if cur.IsContainer() {
+			ancB = append(ancB, cur)
+		}
+	}
+	// Prefer the highest disjoint ancestor container pair (largest ia+ib, symmetric
+	// under swapping a and b, breaking ties by smaller span then lower lo).
+	bestRank := -1
+	bestSpan := math.Inf(1)
+	var bestLo, bestHi float64
+	for ia, ca := range ancA {
+		for ib, cb := range ancB {
+			if err := guard.step(); err != nil {
+				return 0, 0, false, err
+			}
+			cLo, cHi, sep := gapOf(ca, cb)
+			if !sep {
+				continue
+			}
+			rank := ia + ib
+			span := cHi - cLo
+			if rank > bestRank || (rank == bestRank && (span < bestSpan || (span == bestSpan && cLo < bestLo))) {
+				bestRank = rank
+				bestSpan = span
+				bestLo, bestHi = cLo, cHi
+			}
+		}
+	}
+	if bestRank >= 0 {
+		return bestLo, bestHi, true, nil
+	}
+	return 0, 0, false, nil
+}
+
+// hasMultipleCorridorTracks reports whether at least two well-separated
+// (> 2*pathNodeProximityFloor apart) parallel OVG tracks already exist
+// strictly inside (lo, hi) within the transverse span [spanLo, spanHi].
+func (ovg *OVG) hasMultipleCorridorTracks(horizontal bool, lo, hi, spanLo, spanHi float64, guard *ovgBuildGuard) (bool, error) {
+	innerLo := lo + pathNodeProximityFloor
+	innerHi := hi - pathNodeProximityFloor
+	if innerLo >= innerHi {
+		return false, guard.check()
+	}
+	minTrack, maxTrack := math.Inf(1), math.Inf(-1)
+	for _, n := range ovg.Nodes {
+		if err := guard.step(); err != nil {
+			return false, err
+		}
+		if n == nil || n.Point == nil {
+			continue
+		}
+		var primary, secondary float64
+		if horizontal {
+			primary, secondary = n.Point.Y, n.Point.X
+		} else {
+			primary, secondary = n.Point.X, n.Point.Y
+		}
+		if primary <= innerLo || primary >= innerHi || secondary < spanLo || secondary > spanHi {
+			continue
+		}
+		if primary < minTrack {
+			minTrack = primary
+		}
+		if primary > maxTrack {
+			maxTrack = primary
+		}
+		if maxTrack-minTrack > 2*pathNodeProximityFloor {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// addCorridorLanePoints populates multiple parallel orthogonal tracks inside
+// spacious lane-starved inter-container gaps shared by >= 2 endpoint-disjoint
+// edges with overlapping transverse spans when fewer than 2 well-separated
+// tracks already exist inside the gap.
+func (ovg *OVG) addCorridorLanePoints(g *layoutgraph.Graph, hierarchies map[*layoutgraph.Node]*layoutgraph.Hierarchy, portIndex *ovgPortIndex, view *ovgPortView, near *ovgNearScan, guard *ovgBuildGuard) error {
+	if err := guard.check(); err != nil {
+		return err
+	}
+	const minCorridorSpan = 2 * layoutgraph.MinRouteNodeClearance
+	const maxCorridorLanes = 4
+
+	bands := make(map[corridorBandKey]*corridorBand)
+	addBand := func(horizontal bool, lo, hi float64, from, to *layoutgraph.Node) error {
+		if !isFiniteFloat(lo) || !isFiniteFloat(hi) || !isFiniteFloat(hi-lo) || hi-lo < minCorridorSpan {
+			return nil
+		}
+		key := corridorBandKey{horizontal: horizontal, lo: math.Round(lo), hi: math.Round(hi)}
+		b := bands[key]
+		if b == nil {
+			b = &corridorBand{lo: lo, hi: hi, coords: make(map[float64]struct{})}
+			bands[key] = b
+		} else {
+			b.lo = math.Max(b.lo, lo)
+			b.hi = math.Min(b.hi, hi)
+		}
+		spanMin, spanMax := math.Inf(1), math.Inf(-1)
+		for _, endpoint := range [2]*layoutgraph.Node{from, to} {
+			for _, port := range ovg.Ports[endpoint] {
+				if err := guard.step(); err != nil {
+					return err
+				}
+				if port == nil || port.Point == nil {
+					continue
+				}
+				var c float64
+				if horizontal {
+					c = port.Point.X
+				} else {
+					c = port.Point.Y
+				}
+				if !isFiniteFloat(c) {
+					continue
+				}
+				b.coords[c] = struct{}{}
+				if c < spanMin {
+					spanMin = c
+				}
+				if c > spanMax {
+					spanMax = c
+				}
+			}
+		}
+		if spanMin <= spanMax {
+			b.edges = append(b.edges, corridorEdgeSpan{from: from, to: to, minSpan: spanMin, maxSpan: spanMax})
+		}
+		return nil
+	}
+
+	for _, edge := range g.Edges {
+		if err := guard.step(); err != nil {
+			return err
+		}
+		if edge == nil || edge.IsLoop() || edge.IsInvisible {
+			continue
+		}
+		if group := hierarchies[edge.From]; group != nil && group == hierarchies[edge.To] {
+			continue
+		}
+		lo, hi, ok, err := disjointSeparatedContainers(edge.From, edge.To, true, guard)
+		if err != nil {
+			return err
+		}
+		if ok {
+			if err := addBand(true, lo, hi, edge.From, edge.To); err != nil {
+				return err
+			}
+		}
+		lo, hi, ok, err = disjointSeparatedContainers(edge.From, edge.To, false, guard)
+		if err != nil {
+			return err
+		}
+		if ok {
+			if err := addBand(false, lo, hi, edge.From, edge.To); err != nil {
+				return err
+			}
+		}
+	}
+	if len(bands) == 0 {
+		return guard.check()
+	}
+
+	// Sort all band keys before guarded demand checks so budget consumption is
+	// independent of Go map iteration order.
+	if err := guard.reserveWork(uint64(len(bands))); err != nil {
+		return err
+	}
+	keys := make([]corridorBandKey, 0, len(bands))
+	for k := range bands {
+		keys = append(keys, k)
+	}
+	if err := guard.reserveSortWork(len(keys)); err != nil {
+		return err
+	}
+	xsort.Func(keys, func(a, b corridorBandKey) int {
+		if a.horizontal != b.horizontal {
+			if a.horizontal {
+				return -1
+			}
+			return 1
+		}
+		if c := cmp.Compare(a.lo, b.lo); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.hi, b.hi)
+	})
+
+	for _, k := range keys {
+		if err := guard.step(); err != nil {
+			return err
+		}
+		b := bands[k]
+		span := b.hi - b.lo
+		if !isFiniteFloat(b.lo) || !isFiniteFloat(b.hi) || !isFiniteFloat(span) || span < minCorridorSpan || len(b.coords) == 0 {
+			continue
+		}
+		demand, err := corridorDisjointOverlapDemand(b.edges, maxCorridorLanes, guard)
+		if err != nil {
+			return err
+		}
+		if demand < 2 {
+			continue
+		}
+		maxLanes := int(math.Floor(span/ovgPadding)) - 1
+		if maxLanes < 2 {
+			maxLanes = 2
+		}
+		lanes := min(demand, min(maxLanes, maxCorridorLanes))
+		step := span / float64(lanes+1)
+		if !isFiniteFloat(step) || step <= pathNodeProximityFloor+1 {
+			continue
+		}
+		if err := guard.reserveWork(uint64(len(b.coords))); err != nil {
+			return err
+		}
+		coords := make([]float64, 0, len(b.coords))
+		for c := range b.coords {
+			coords = append(coords, c)
+		}
+		if err := guard.reserveSortWork(len(coords)); err != nil {
+			return err
+		}
+		xsort.Ordered(coords)
+
+		hasMultiple, err := ovg.hasMultipleCorridorTracks(k.horizontal, b.lo, b.hi, coords[0], coords[len(coords)-1], guard)
+		if err != nil {
+			return err
+		}
+		if hasMultiple {
+			continue
+		}
+
+		for lane := 1; lane <= lanes; lane++ {
+			lanePos := b.lo + step*float64(lane)
+			if !isFiniteFloat(lanePos) {
+				continue
+			}
+			for _, c := range coords {
+				var pt *geo.Point
+				if k.horizontal {
+					pt = geo.NewPoint(c, lanePos)
+				} else {
+					pt = geo.NewPoint(lanePos, c)
+				}
+				nearNode, units := near.nearCounted(pt)
+				units++
+				if nearNode {
+					if err := guard.stepN(units); err != nil {
+						return err
+					}
+					continue
+				}
+				unobstructed, more := view.unobstructedCounted(pt, portIndex.ownersByX[pt.X], portIndex.ownersByY[pt.Y], 1)
+				if err := guard.stepN(units + more); err != nil {
+					return err
+				}
+				if unobstructed {
+					if _, err := guard.addNode(ovg, NewOVGNode(pt)); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	return guard.check()
 }
 
 // addEdgeFillPoints is the edge loop of addEdgesNodes. Each fill point's
 // proximity and port visibility are evaluated without the guard, and their
 // steps charged with one stepN before the point is added.
 func (ovg *OVG) addEdgeFillPoints(g *layoutgraph.Graph, hierarchies map[*layoutgraph.Node]*layoutgraph.Hierarchy, portIndex *ovgPortIndex, guard *ovgBuildGuard) error {
-	view := newOVGPortView(ovg, portIndex)
 	near := newOVGNearScan(g.Nodes)
+	return ovg.addEdgeFillPointsWithViews(g, hierarchies, portIndex, newOVGPortView(ovg, portIndex), &near, guard)
+}
+
+func (ovg *OVG) addEdgeFillPointsWithViews(g *layoutgraph.Graph, hierarchies map[*layoutgraph.Node]*layoutgraph.Hierarchy, portIndex *ovgPortIndex, view *ovgPortView, near *ovgNearScan, guard *ovgBuildGuard) error {
 	for _, edge := range g.Edges {
 		if err := guard.step(); err != nil {
 			return err

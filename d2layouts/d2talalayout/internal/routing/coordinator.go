@@ -19,11 +19,22 @@ import (
 )
 
 type GenerateRouteResponse struct {
-	Routes   []*Route
-	Distance float64
-	Err      error
-	Flavor   RouteGenerationFlavor
-	work     *routeSearchWorkGuard
+	Routes             []*Route
+	Distance           float64
+	BlindFallbackCount int
+	Err                error
+	Flavor             RouteGenerationFlavor
+	work               *routeSearchWorkGuard
+}
+
+// isBetterRouteFlavorResponse ranks route flavor responses lexicographically:
+// strictly fewer obstacle-blind fallbacks always win, breaking ties by lower
+// penalized routing distance within geo.PRECISION.
+func isBetterRouteFlavorResponse(candidate GenerateRouteResponse, bestBlindFallbacks int, leastDistance float64) bool {
+	if candidate.BlindFallbackCount != bestBlindFallbacks {
+		return candidate.BlindFallbackCount < bestBlindFallbacks
+	}
+	return geo.PrecisionCompare(candidate.Distance, leastDistance, geo.PRECISION) < 0
 }
 
 // routeWorkerPanic records a panic from a route-flavor worker for its
@@ -714,6 +725,7 @@ func routeEdgesWithResourceGuards(
 
 	var bestRoutes []*Route
 	var bestWork *routeSearchWorkGuard
+	bestBlindFallbacks := math.MaxInt
 	leastDistance := math.Inf(1)
 
 	if fallback != nil {
@@ -732,11 +744,12 @@ func routeEdgesWithResourceGuards(
 		}
 	}
 
-	// Compare responses in fixed order. If changed ports would hide text
-	// behind a node, leave those routes out of the comparison.
+	// Compare responses in fixed order. Prefer flavors with fewer obstacle-blind
+	// straight-line fallbacks before comparing penalized distance. If changed
+	// ports would hide text behind a node, leave those routes out of the comparison.
 	for _, flavor := range flavors {
 		response, has := flavorToResponse[flavor]
-		if !has || geo.PrecisionCompare(response.Distance, leastDistance, geo.PRECISION) >= 0 {
+		if !has || !isBetterRouteFlavorResponse(response, bestBlindFallbacks, leastDistance) {
 			continue
 		}
 		if fallback != nil {
@@ -751,6 +764,7 @@ func routeEdgesWithResourceGuards(
 				continue
 			}
 		}
+		bestBlindFallbacks = response.BlindFallbackCount
 		leastDistance, bestRoutes, bestWork = response.Distance, response.Routes, response.work
 	}
 
@@ -1051,6 +1065,7 @@ func routeAdditionalEdgesWithResourceLimits(
 
 	var bestRoutes []*Route
 	var bestWork *routeSearchWorkGuard
+	bestBlindFallbacks := math.MaxInt
 	leastDistance := math.Inf(1)
 
 	flavorToResponse, err := successfulRouteFlavorResponses(responses)
@@ -1058,10 +1073,11 @@ func routeAdditionalEdgesWithResourceLimits(
 		return ovg, err
 	}
 
-	// compare responses in fixed order
+	// compare responses in fixed order, preferring fewer obstacle-blind fallbacks
 	for _, flavor := range flavors {
 		if response, has := flavorToResponse[flavor]; has {
-			if geo.PrecisionCompare(response.Distance, leastDistance, geo.PRECISION) < 0 {
+			if isBetterRouteFlavorResponse(response, bestBlindFallbacks, leastDistance) {
+				bestBlindFallbacks = response.BlindFallbackCount
 				leastDistance = response.Distance
 				bestRoutes = response.Routes
 				bestWork = response.work

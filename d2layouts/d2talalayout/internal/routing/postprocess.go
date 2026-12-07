@@ -123,6 +123,11 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 		return math.Abs(a-b) <= 1e-6
 	}
 
+	diagonalEdges, err := collectDiagonalEdgesGuarded(g.Edges, guard)
+	if err != nil {
+		return err
+	}
+
 	for _, isHorizontal := range []bool{true, false} {
 		rawNodeSegments, err := nodeSegmentsGuarded(layoutgraph.Nodes(g.Nodes), !isHorizontal, guard)
 		if err != nil {
@@ -530,6 +535,15 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 				if accept && (!balanceKeepsEndpointsAttached(balanceBatch, proposed, isHorizontal) || !splitFitsOwnRange(proposed)) {
 					accept = false
 				}
+				if accept && len(diagonalEdges) > 0 {
+					worsens, err := balanceWorsensDiagonalCrossings(g, balanceBatch, proposed, diagonalEdges, isHorizontal, guard)
+					if err != nil {
+						return err
+					}
+					if worsens {
+						accept = false
+					}
+				}
 				if !accept && order != balanceOrderPreserved {
 					orderLo, orderHi, ok, err := balanceOrderSafeRange(balanceBatch, balanceBatchSet, allEdgeSegments, minRange.start, minRange.end, isHorizontal, guard)
 					if err != nil {
@@ -558,8 +572,17 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 							fbOrder = max(fbOrder, fbSpecial)
 						}
 						if fbOrder == balanceOrderPreserved && balanceKeepsEndpointsAttached(balanceBatch, fallbackProposed, isHorizontal) && splitFitsOwnRange(fallbackProposed) {
-							proposed = fallbackProposed
-							accept = true
+							worsens := false
+							if len(diagonalEdges) > 0 {
+								worsens, err = balanceWorsensDiagonalCrossings(g, balanceBatch, fallbackProposed, diagonalEdges, isHorizontal, guard)
+								if err != nil {
+									return err
+								}
+							}
+							if !worsens {
+								proposed = fallbackProposed
+								accept = true
+							}
 						}
 					}
 				}

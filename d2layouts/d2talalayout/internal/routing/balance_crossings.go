@@ -147,3 +147,163 @@ func balanceCollinearOverlap(a, b, c, d *geo.Point) float64 {
 	}
 	return 0
 }
+
+func collectDiagonalEdgesGuarded(edges []*layoutgraph.Edge, guard *routeWorkGuard) ([]*layoutgraph.Edge, error) {
+	var diagonal []*layoutgraph.Edge
+	for _, edge := range edges {
+		if err := guard.step(); err != nil {
+			return nil, err
+		}
+		if edge == nil || edge.IsInvisible || edge.IsLoop() || edge.IsCurve || len(edge.Points) < 2 {
+			continue
+		}
+		for i := 0; i+1 < len(edge.Points); i++ {
+			if err := guard.step(); err != nil {
+				return nil, err
+			}
+			a, b := edge.Points[i], edge.Points[i+1]
+			if a != nil && b != nil && a.X != b.X && a.Y != b.Y {
+				diagonal = append(diagonal, edge)
+				break
+			}
+		}
+	}
+	return diagonal, nil
+}
+
+// balanceWorsensDiagonalCrossings reports whether sliding batch to proposed
+// introduces any new non-shared crossing involving a non-axis-aligned edge in
+// diagonalEdges (which edgeSegmentsGuarded otherwise omits from order checks).
+func balanceWorsensDiagonalCrossings(g *layoutgraph.Graph, batch []*layoutgraph.EdgeSegment, proposed []float64, diagonalEdges []*layoutgraph.Edge, isHorizontal bool, guard *routeWorkGuard) (bool, error) {
+	if len(diagonalEdges) == 0 {
+		return false, nil
+	}
+	pointCopies := make(map[*geo.Point]*geo.Point, len(batch)*2)
+	for i, segment := range batch {
+		if err := guard.step(); err != nil {
+			return false, err
+		}
+		if segment == nil || segment.Start == nil || segment.End == nil {
+			continue
+		}
+		for _, point := range [2]*geo.Point{segment.Start, segment.End} {
+			if err := guard.step(); err != nil {
+				return false, err
+			}
+			candidate := *point
+			if isHorizontal {
+				candidate.X = proposed[i]
+			} else {
+				candidate.Y = proposed[i]
+			}
+			if previous, exists := pointCopies[point]; exists && *previous != candidate {
+				return true, nil
+			}
+			pointCopies[point] = &candidate
+		}
+	}
+
+	if err := guard.add(uint64(len(g.Edges))); err != nil {
+		return false, err
+	}
+	isDiagonal := make(map[*layoutgraph.Edge]bool, len(diagonalEdges))
+	for _, diag := range diagonalEdges {
+		if err := guard.step(); err != nil {
+			return false, err
+		}
+		isDiagonal[diag] = true
+	}
+
+	candidates := make([]*layoutgraph.Edge, len(g.Edges))
+	var affected []int
+	for i, edge := range g.Edges {
+		if err := guard.step(); err != nil {
+			return false, err
+		}
+		if edge == nil || edge.IsInvisible || edge.IsCurve || len(edge.Points) < 2 {
+			continue
+		}
+		changed := false
+		for _, point := range edge.Points {
+			if err := guard.step(); err != nil {
+				return false, err
+			}
+			if point == nil {
+				continue
+			}
+			if candidate, exists := pointCopies[point]; exists && *candidate != *point {
+				changed = true
+			}
+		}
+		if !changed {
+			continue
+		}
+		if err := guard.add(uint64(len(edge.Points))); err != nil {
+			return false, err
+		}
+		candidate := *edge
+		candidate.Points = make([]*geo.Point, len(edge.Points))
+		for j, point := range edge.Points {
+			if err := guard.step(); err != nil {
+				return false, err
+			}
+			if replacement, exists := pointCopies[point]; exists {
+				candidate.Points[j] = replacement
+			} else {
+				candidate.Points[j] = point
+			}
+		}
+		candidates[i] = &candidate
+		affected = append(affected, i)
+	}
+
+	for _, i := range affected {
+		if err := guard.step(); err != nil {
+			return false, err
+		}
+		edge := g.Edges[i]
+		edgeIsDiag := isDiagonal[edge]
+		for j, other := range g.Edges {
+			if err := guard.step(); err != nil {
+				return false, err
+			}
+			if i == j || (candidates[j] != nil && j < i) {
+				continue
+			}
+			if other == nil || other.IsInvisible || other.IsCurve || len(other.Points) < 2 {
+				continue
+			}
+			if !edgeIsDiag && !isDiagonal[other] {
+				continue
+			}
+			otherCandidate := candidates[j]
+			if otherCandidate == nil {
+				otherCandidate = other
+			}
+			before, after := 0, 0
+			for a := 0; a+1 < len(edge.Points); a++ {
+				if edge.Points[a] == nil || edge.Points[a+1] == nil || candidates[i].Points[a] == nil || candidates[i].Points[a+1] == nil {
+					continue
+				}
+				for b := 0; b+1 < len(other.Points); b++ {
+					if err := guard.step(); err != nil {
+						return false, err
+					}
+					if other.Points[b] == nil || other.Points[b+1] == nil || otherCandidate.Points[b] == nil || otherCandidate.Points[b+1] == nil {
+						continue
+					}
+					if isNonSharedCrossing(edge, other, a, b) {
+						before++
+					}
+					if isNonSharedCrossing(candidates[i], otherCandidate, a, b) {
+						after++
+					}
+				}
+			}
+			if after > before {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
