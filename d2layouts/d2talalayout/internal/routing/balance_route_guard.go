@@ -110,6 +110,137 @@ const (
 	balancePortTouchBuffer    = balancePortTouchTolerance + 1e-6
 )
 
+// faceCornerMargin returns the corner setback for a face of length span,
+// enforcing at least minMargin and at least SidePortMarginFraction of span
+// (never exceeding half the face).
+func faceCornerMargin(span, minMargin float64) float64 {
+	if span <= 0 {
+		return 0
+	}
+	return min(max(minMargin, span*layoutgraph.SidePortMarginFraction), span/2)
+}
+
+// openBalanceSideBounds returns the integer-snapped open span along a node face
+// [lo, hi]. Faces >= 160px use the exact middle [5%, 95%] span; smaller faces
+// add up to half a standard arrowhead pitch (8px, capped at 20% per side so
+// 25%/75% snap points remain open) to keep arrowheads off rounded corners.
+func openBalanceSideBounds(lo, hi float64) (float64, float64) {
+	span := hi - lo
+	if span <= 0 {
+		return lo, hi
+	}
+	margin := math.Min(math.Max(span*layoutgraph.SidePortMarginFraction, fanMarkerPitch/2), span*0.20)
+	openLo, openHi := lo+margin, hi-margin
+	cLo, fHi := math.Ceil(openLo), math.Floor(openHi)
+	if cLo <= fHi {
+		return cLo, fHi
+	}
+	return openLo, openHi
+}
+
+// balancePortSideBounds returns the open-side clamping bounds along the balance
+// axis for any port endpoint of es that slides along its owner node's face.
+// Returns bounded=false for interior corridor segments, table-row ports, and
+// diamond ports.
+func balancePortSideBounds(es *layoutgraph.EdgeSegment, isHorizontal bool) (minBound, maxBound float64, bounded bool) {
+	owner := es.Owner()
+	if owner == nil || len(owner.Points) < 2 {
+		return 0, 0, false
+	}
+	const tol = balancePortTouchTolerance
+	minBound, maxBound = math.Inf(-1), math.Inf(1)
+	apply := func(n *layoutgraph.Node, pt *geo.Point, isTableCol bool) {
+		if n == nil || n.TopLeft == nil || isTableCol || n.IsDiamond() || (es.Start != pt && es.End != pt) {
+			return
+		}
+		minX, maxX := n.TopLeft.X, n.TopLeft.X+n.Width
+		minY, maxY := n.TopLeft.Y, n.TopLeft.Y+n.Height
+		insideBox := pt.X > minX+tol && pt.X < maxX-tol && pt.Y > minY+tol && pt.Y < maxY-tol
+		var lo, hi, curr float64
+		if isHorizontal {
+			if n.Width <= 0 {
+				return
+			}
+			onHorizFace := math.Abs(pt.Y-minY) <= tol || math.Abs(pt.Y-maxY) <= tol
+			if !onHorizFace && !insideBox {
+				return
+			}
+			lo, hi, curr = minX, maxX, pt.X
+		} else {
+			if n.Height <= 0 {
+				return
+			}
+			onVertFace := math.Abs(pt.X-minX) <= tol || math.Abs(pt.X-maxX) <= tol
+			if !onVertFace && !insideBox {
+				return
+			}
+			lo, hi, curr = minY, maxY, pt.Y
+		}
+		openLo, openHi := openBalanceSideBounds(lo, hi)
+		rawLo, rawHi := layoutgraph.OpenSideRange(lo, hi)
+		rectangular := n.Shape == nil || n.Shape.IsRectangular()
+		if !rectangular {
+			if curr < rawLo-1e-6 {
+				openLo = math.Min(openLo, curr)
+			}
+			if curr > rawHi+1e-6 {
+				openHi = math.Max(openHi, curr)
+			}
+		}
+		minBound = math.Max(minBound, openLo)
+		maxBound = math.Min(maxBound, openHi)
+		bounded = true
+	}
+	p0, pLast := owner.Points[0], owner.Points[len(owner.Points)-1]
+	apply(owner.From, p0, owner.FromTableColumnIndex != nil)
+	apply(owner.To, pLast, owner.ToTableColumnIndex != nil)
+	return minBound, maxBound, bounded
+}
+
+// distributeWithinOpenBounds redistributes count slot groups inside [effLo, effHi]
+// when evenlyDistributeGuarded over [minStart, minEnd] would place a port outside
+// its node's open side span. For a single slot group, clamping rawVal directly
+// onto [effLo, effHi] keeps maximal clearance from obstacle walls while staying
+// inside the open side. For multiple slot groups, bounds clamped inward from the
+// node's own corners may be occupied directly while obstacle bounds keep a gap.
+func distributeWithinOpenBounds(minStart, minEnd, effLo, effHi float64, rawVals []float64, count int, guard *routeWorkGuard) ([]float64, error) {
+	if count <= 0 || effLo > effHi {
+		return []float64{}, guard.step()
+	}
+	if count == 1 && len(rawVals) == 1 {
+		if err := guard.step(); err != nil {
+			return nil, err
+		}
+		val := math.Max(effLo, math.Min(effHi, rawVals[0]))
+		if (effLo <= minStart && val <= minStart) || (effHi >= minEnd && val >= minEnd) {
+			return []float64{}, nil
+		}
+		return []float64{val}, nil
+	}
+	leftGap := 0
+	if effLo <= minStart {
+		leftGap = 1
+	}
+	rightGap := 0
+	if effHi >= minEnd {
+		rightGap = 1
+	}
+	denom := float64(count - 1 + leftGap + rightGap)
+	if effHi-effLo < denom {
+		return []float64{}, guard.step()
+	}
+	out := make([]float64, 0, count)
+	for i := 0; i < count; i++ {
+		if err := guard.step(); err != nil {
+			return nil, err
+		}
+		val := math.Round(effLo + (effHi-effLo)*float64(i+leftGap)/denom)
+		val = math.Max(effLo, math.Min(effHi, val))
+		out = append(out, val)
+	}
+	return out, nil
+}
+
 type balanceBoundSegment struct {
 	segment      *geo.Segment
 	edgeSegment  *layoutgraph.EdgeSegment
@@ -439,4 +570,212 @@ func checkBalanceOrder(batch []*layoutgraph.EdgeSegment, batchSet map[*layoutgra
 		}
 	}
 	return status, nil
+}
+
+// balanceOrderSafeRange narrows [lo, hi] to the widest sub-range that keeps
+// every member of batch strictly on its current side of all overlapping outside
+// segments. When a wider-range unlocked route blocks balancing across the full
+// node-bounded channel, balancing inside the narrowed range still pulls segments
+// away from adjacent node walls without crossing or touching the outside route.
+func balanceOrderSafeRange(
+	batch []*layoutgraph.EdgeSegment,
+	batchSet map[*layoutgraph.EdgeSegment]bool,
+	segments []*layoutgraph.EdgeSegment,
+	lo, hi float64,
+	isHorizontal bool,
+	guard *routeWorkGuard,
+) (float64, float64, bool, error) {
+	for _, other := range segments {
+		if err := guard.step(); err != nil {
+			return 0, 0, false, err
+		}
+		if batchSet[other] {
+			continue
+		}
+		for _, segment := range batch {
+			if err := guard.step(); err != nil {
+				return 0, 0, false, err
+			}
+			if segment.Owner() == other.Owner() {
+				continue
+			}
+			old, position := segment.Start.Y, other.Start.Y
+			start, end := segment.Start.X, segment.End.X
+			otherStart, otherEnd := other.Start.X, other.End.X
+			if isHorizontal {
+				old, position = segment.Start.X, other.Start.X
+				start, end = segment.Start.Y, segment.End.Y
+				otherStart, otherEnd = other.Start.Y, other.End.Y
+			}
+			if math.Max(start, end) < math.Min(otherStart, otherEnd) || math.Max(otherStart, otherEnd) < math.Min(start, end) {
+				continue
+			}
+			if old == position {
+				return 0, 0, false, nil
+			}
+			if position < old {
+				lo = math.Max(lo, position)
+			} else {
+				hi = math.Min(hi, position)
+			}
+		}
+	}
+	if lo >= hi {
+		return 0, 0, false, nil
+	}
+	return lo, hi, true, nil
+}
+
+// balanceSegmentsCanShareTrack reports whether two parallel segments belonging
+// to different edges may legitimately occupy the same coordinate when their
+// run spans overlap. Shared trunks belong to edges that share an endpoint or
+// a cluster; unrelated edges must be placed on separate tracks so opposing or
+// independent arrows do not merge collinearly.
+func balanceSegmentsCanShareTrack(a, b *layoutgraph.EdgeSegment) bool {
+	ea, eb := a.Owner(), b.Owner()
+	if ea == nil || eb == nil || ea == eb {
+		return true
+	}
+	if ea.From == eb.From || ea.To == eb.To || ea.From == eb.To || ea.To == eb.From {
+		return true
+	}
+	if ea.From != nil && ea.From.Cluster != nil &&
+		((eb.From != nil && ea.From.Cluster == eb.From.Cluster) || (eb.To != nil && ea.From.Cluster == eb.To.Cluster)) {
+		return true
+	}
+	if ea.To != nil && ea.To.Cluster != nil &&
+		((eb.From != nil && ea.To.Cluster == eb.From.Cluster) || (eb.To != nil && ea.To.Cluster == eb.To.Cluster)) {
+		return true
+	}
+	return false
+}
+
+// balanceParallelSpanOverlap returns the overlap length along the run axis of
+// two parallel segments (Y when moving horizontally, X when moving vertically).
+func balanceParallelSpanOverlap(a, b *layoutgraph.EdgeSegment, isHorizontal bool) float64 {
+	var aLo, aHi, bLo, bHi float64
+	if isHorizontal {
+		aLo, aHi = math.Min(a.Start.Y, a.End.Y), math.Max(a.Start.Y, a.End.Y)
+		bLo, bHi = math.Min(b.Start.Y, b.End.Y), math.Max(b.Start.Y, b.End.Y)
+	} else {
+		aLo, aHi = math.Min(a.Start.X, a.End.X), math.Max(a.Start.X, a.End.X)
+		bLo, bHi = math.Min(b.Start.X, b.End.X), math.Max(b.Start.X, b.End.X)
+	}
+	return math.Max(0, math.Min(aHi, bHi)-math.Max(aLo, bLo))
+}
+
+// balanceSegmentElbowDir reports whether adjacent perpendicular legs attached
+// to seg pull toward smaller coordinates (-1), larger coordinates (+1), or
+// neither/both (0). Used to order separated collinear segments so opposite-side
+// turns avoid introducing crossings.
+func balanceSegmentElbowDir(seg *layoutgraph.EdgeSegment, isHorizontal bool) int {
+	owner := seg.Owner()
+	if owner == nil || len(owner.Points) < 3 {
+		return 0
+	}
+	coord := func(p *geo.Point) float64 {
+		if isHorizontal {
+			return p.X
+		}
+		return p.Y
+	}
+	segCoord := coord(seg.Start)
+	dir := 0
+	for i := 0; i < len(owner.Points)-1; i++ {
+		a, b := owner.Points[i], owner.Points[i+1]
+		if (a == seg.Start && b == seg.End) || (a == seg.End && b == seg.Start) {
+			if i > 0 {
+				if d := coord(owner.Points[i-1]) - segCoord; d < -1e-6 {
+					dir--
+				} else if d > 1e-6 {
+					dir++
+				}
+			}
+			if i+2 < len(owner.Points) {
+				if d := coord(owner.Points[i+2]) - segCoord; d < -1e-6 {
+					dir--
+				} else if d > 1e-6 {
+					dir++
+				}
+			}
+			break
+		}
+	}
+	switch {
+	case dir < 0:
+		return -1
+	case dir > 0:
+		return 1
+	default:
+		return 0
+	}
+}
+
+// splitUnrelatedCollinearRun partitions indices [runStart, runEnd) of batch
+// (all occupying the same coordinate) into slot groups so no single slot group
+// holds two strictly overlapping segments from unrelated edges. When no
+// unrelated overlap exists, it returns a single group preserving existing
+// behavior byte-for-byte.
+func splitUnrelatedCollinearRun(batch []*layoutgraph.EdgeSegment, runStart, runEnd int, isHorizontal bool, guard *routeWorkGuard) ([][]int, bool, error) {
+	if runEnd-runStart <= 1 {
+		return [][]int{{runStart}}, false, nil
+	}
+	hasConflict := false
+	for i := runStart; i < runEnd && !hasConflict; i++ {
+		for j := i + 1; j < runEnd; j++ {
+			if err := guard.step(); err != nil {
+				return nil, false, err
+			}
+			if !balanceSegmentsCanShareTrack(batch[i], batch[j]) &&
+				balanceParallelSpanOverlap(batch[i], batch[j], isHorizontal) > 1e-6 {
+				hasConflict = true
+				break
+			}
+		}
+	}
+	if !hasConflict {
+		group := make([]int, 0, runEnd-runStart)
+		for i := runStart; i < runEnd; i++ {
+			group = append(group, i)
+		}
+		return [][]int{group}, false, nil
+	}
+	// Order the conflicting run by elbow pull direction first so segments
+	// turning toward smaller coordinates take earlier slots and segments
+	// turning toward larger coordinates take later slots.
+	ordered := make([]int, 0, runEnd-runStart)
+	for i := runStart; i < runEnd; i++ {
+		ordered = append(ordered, i)
+	}
+	if err := stableSortRouteValues(ordered, func(a, b int) bool {
+		return balanceSegmentElbowDir(batch[a], isHorizontal) < balanceSegmentElbowDir(batch[b], isHorizontal)
+	}, guard); err != nil {
+		return nil, false, err
+	}
+	var groups [][]int
+	for _, idx := range ordered {
+		placed := false
+		for gi, grp := range groups {
+			conflict := false
+			for _, member := range grp {
+				if err := guard.step(); err != nil {
+					return nil, false, err
+				}
+				if !balanceSegmentsCanShareTrack(batch[idx], batch[member]) &&
+					balanceParallelSpanOverlap(batch[idx], batch[member], isHorizontal) > 1e-6 {
+					conflict = true
+					break
+				}
+			}
+			if !conflict {
+				groups[gi] = append(groups[gi], idx)
+				placed = true
+				break
+			}
+		}
+		if !placed {
+			groups = append(groups, []int{idx})
+		}
+	}
+	return groups, true, nil
 }

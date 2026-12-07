@@ -249,6 +249,127 @@ func newSharingOVGEdgeRouter(
 	return router, nil
 }
 
+// portOffsetFromFaceCenter returns how far port sits from the midpoint of its
+// attached face on owner along that face's axis.
+func portOffsetFromFaceCenter(port *OVGNode, owner *layoutgraph.Node) float64 {
+	if port == nil || port.Point == nil || owner == nil || owner.TopLeft == nil {
+		return 0
+	}
+	offset := 0.0
+	if port.hasPortDirection(owner, geo.Top) || port.hasPortDirection(owner, geo.Bottom) {
+		centerX := owner.TopLeft.X + math.Round(owner.Width*0.5)
+		offset = math.Max(offset, math.Abs(port.X-centerX))
+	}
+	if port.hasPortDirection(owner, geo.Left) || port.hasPortDirection(owner, geo.Right) {
+		centerY := owner.TopLeft.Y + math.Round(owner.Height*0.5)
+		offset = math.Max(offset, math.Abs(port.Y-centerY))
+	}
+	return offset
+}
+
+// peerCanUseSide reports whether peer's center lies beyond owner's face dir,
+// meaning an incident edge between owner and peer can plausibly attach to that
+// face (while ignoring a wider node directly above/below whose center stays
+// aligned with owner).
+func peerCanUseSide(owner, peer *layoutgraph.Node, dir geo.Orientation) bool {
+	if owner == nil || peer == nil || owner.TopLeft == nil || peer.TopLeft == nil {
+		return false
+	}
+	peerCenterX := peer.TopLeft.X + peer.Width*0.5
+	peerCenterY := peer.TopLeft.Y + peer.Height*0.5
+	switch dir {
+	case geo.Top:
+		return peerCenterY < owner.TopLeft.Y
+	case geo.Bottom:
+		return peerCenterY > owner.TopLeft.Y+owner.Height
+	case geo.Left:
+		return peerCenterX < owner.TopLeft.X
+	case geo.Right:
+		return peerCenterX > owner.TopLeft.X+owner.Width
+	default:
+		return false
+	}
+}
+
+// portFaceIsUncontested reports whether gEdge is the only incident edge on
+// owner whose opposite endpoint extends beyond the face of port, and no routed
+// edge already occupies that face's center port. Multi-edge fan/merge faces
+// intentionally spread across off-center ports to avoid shared trunks and
+// crossings, whereas an uncontested single-edge face should strongly prefer its
+// center port.
+func (router *ovgEdgeRouter) portFaceIsUncontested(owner *layoutgraph.Node, gEdge *layoutgraph.Edge, port *OVGNode) bool {
+	if owner == nil || port == nil {
+		return false
+	}
+	dirs, ok := port.portDirectionsFor(owner)
+	if !ok {
+		return false
+	}
+	for _, dir := range [...]geo.Orientation{geo.Top, geo.Bottom, geo.Left, geo.Right} {
+		if !dirs.has(dir) {
+			continue
+		}
+		for _, other := range owner.Edges {
+			if other == nil || other == gEdge || other.IsLoop() {
+				continue
+			}
+			peer := other.From
+			if peer == owner {
+				peer = other.To
+			}
+			if peer == nil || peer == owner {
+				continue
+			}
+			if peerCanUseSide(owner, peer, dir) {
+				return false
+			}
+		}
+		for _, candidate := range router.ovg.Ports[owner] {
+			if candidate.isCenterPortOf(owner) && candidate.hasPortDirection(owner, dir) {
+				if len(router.pointToRoute[*candidate.Point]) > 0 {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
+// slingshotNonCenterPortPenalty returns the non-center port penalty used when
+// comparing equal-bend L- or S-shaped slingshot candidates. Multi-edge fan or
+// merge faces keep zero extra penalty so sibling branches can spread across
+// off-center ports without sharing trunks or crossing; uncontested single-edge
+// faces strongly prefer their center port over small length savings.
+func (router *ovgEdgeRouter) slingshotNonCenterPortPenalty(port *OVGNode, owner *layoutgraph.Node, gEdge *layoutgraph.Edge) float64 {
+	if port.isCenterPortOf(owner) {
+		return 0
+	}
+	if !router.portFaceIsUncontested(owner, gEdge, port) {
+		return 0
+	}
+	penalty := router.nonCenterPortCost
+	if offset := portOffsetFromFaceCenter(port, owner); offset > 0 {
+		if boost := offset + 2.0; boost > penalty {
+			penalty = boost
+		}
+	}
+	return penalty
+}
+
+// slingshotCrossingPenalty ensures a crossing penalty inside findLShapedRoute
+// and findSShapedRoute always dominates any pair of non-center port penalties
+// plus their face-offset shortcuts.
+func (router *ovgEdgeRouter) slingshotCrossingPenalty(gSource, gTarget *layoutgraph.Node) float64 {
+	maxDim := 0.0
+	if gSource != nil {
+		maxDim = math.Max(maxDim, math.Max(gSource.Width, gSource.Height))
+	}
+	if gTarget != nil {
+		maxDim = math.Max(maxDim, math.Max(gTarget.Width, gTarget.Height))
+	}
+	return math.Max(router.crossingCost, 2*router.nonCenterPortCost+2*maxDim+8.0)
+}
+
 func directedGraphFlowDir(g *layoutgraph.Graph) geo.Orientation {
 	if g == nil {
 		return geo.NONE

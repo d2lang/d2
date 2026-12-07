@@ -130,8 +130,16 @@ func TestTunnelMultiple(t *testing.T) {
 		assert.Equal(t, 3, len(tunnels))
 	}
 
-	// Moved down to only have room for 2 tunnels
-	b.TopLeft.Y = b.Height - 2*segmentSpacingBuffer
+	// Overlap restricted to the closed outer 5% corners produces no tunnels.
+	cornerMargin := b.Height * layoutgraph.SidePortMarginFraction
+	b.TopLeft.Y = b.Height - cornerMargin
+	{
+		tunnels := buildTunnelsForTest(t, g)
+		assert.Equal(t, 0, len(tunnels))
+	}
+
+	// Moved down so only 2*segmentSpacingBuffer of the open [5%, 95%] span overlaps.
+	b.TopLeft.Y = b.Height - 2*cornerMargin - 2*segmentSpacingBuffer
 
 	{
 		tunnels := buildTunnelsForTest(t, g)
@@ -140,7 +148,16 @@ func TestTunnelMultiple(t *testing.T) {
 
 	b.TopLeft.Y = 0
 
-	// Obscures middle just enough to allow 2 tunnels
+	// Obscures middle leaving only the closed outer corners open: no tunnels.
+	c := layoutgraph.NewNode(2, 1000, b.Height-cornerMargin*2)
+	c.TopLeft = geo.NewPoint(3000, cornerMargin)
+	g.AddNodeUnchecked(c)
+	{
+		tunnels := buildTunnelsForTest(t, g)
+		assert.Equal(t, 0, len(tunnels))
+	}
+
+	// Obscures middle just enough to allow 2 tunnels inside the open [5%, 95%] span.
 	// ┌─────┐                ┌──────┐
 	// │     ├───────────────►│      │
 	// │     │                │      │
@@ -150,9 +167,8 @@ func TestTunnelMultiple(t *testing.T) {
 	// │     │                │      │
 	// │     ├───────────────►│      │
 	// └─────┘                └──────┘
-	c := layoutgraph.NewNode(2, 1000, b.Height-segmentSpacingBuffer*2)
-	c.TopLeft = geo.NewPoint(3000, segmentSpacingBuffer)
-	g.AddNodeUnchecked(c)
+	c.Height = b.Height - 2*(cornerMargin+segmentSpacingBuffer)
+	c.TopLeft = geo.NewPoint(3000, cornerMargin+segmentSpacingBuffer)
 	{
 		tunnels := buildTunnelsForTest(t, g)
 		assert.Equal(t, 2, len(tunnels))
@@ -169,7 +185,7 @@ func TestTunnelMultiple(t *testing.T) {
 	// │     │                │      │
 	// │     ├───────────────►│      │
 	// └─────┘                └──────┘
-	d := layoutgraph.NewNode(3, 1000, segmentSpacingBuffer)
+	d := layoutgraph.NewNode(3, 1000, cornerMargin+segmentSpacingBuffer)
 	d.TopLeft = geo.NewPoint(3000, 0)
 	g.AddNodeUnchecked(d)
 	{
@@ -198,4 +214,68 @@ func TestNarrowSequenceStepKeepsVerticalTunnel(t *testing.T) {
 			t.Fatalf("vertical tunnel on 30 px step = %v (horizontal %v, err %v)", ranges, horizontal, err)
 		}
 	}
+}
+
+func TestMakeStraightLineRespectsOpenSideBounds(t *testing.T) {
+	t.Run("rejects_corner_only_overlap", func(t *testing.T) {
+		g := layoutgraph.NewGraph()
+		a := layoutgraph.NewNode(0, 200, 100)
+		a.TopLeft = geo.NewPoint(0, 0)
+		b := layoutgraph.NewNode(1, 200, 100)
+		// Overlap is [192, 200] (outer 4% of both sides), outside [5%, 95%].
+		b.TopLeft = geo.NewPoint(192, 200)
+		g.AddNodeUnchecked(a)
+		g.AddNodeUnchecked(b)
+
+		e := g.Connect(a, b)
+		e.Points = []*geo.Point{
+			geo.NewPoint(100, 100),
+			geo.NewPoint(100, 150),
+			geo.NewPoint(292, 150),
+			geo.NewPoint(292, 200),
+		}
+
+		guard, err := newRouteWorkGuard(t.Context(), "test", 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		made, err := makeStraightLineGuarded(g, e, map[geo.Point]struct{}{}, guard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assert.False(t, made, "should not straighten into outer 5%% corner overlap")
+		assert.Len(t, e.Points, 4)
+	})
+
+	t.Run("accepts_open_side_overlap", func(t *testing.T) {
+		g := layoutgraph.NewGraph()
+		a := layoutgraph.NewNode(0, 200, 100)
+		a.TopLeft = geo.NewPoint(0, 0)
+		b := layoutgraph.NewNode(1, 200, 100)
+		// Open ranges: a=[10, 190], b=[140, 320] -> overlap [140, 190].
+		b.TopLeft = geo.NewPoint(130, 200)
+		g.AddNodeUnchecked(a)
+		g.AddNodeUnchecked(b)
+
+		e := g.Connect(a, b)
+		e.Points = []*geo.Point{
+			geo.NewPoint(100, 100),
+			geo.NewPoint(100, 150),
+			geo.NewPoint(230, 150),
+			geo.NewPoint(230, 200),
+		}
+
+		guard, err := newRouteWorkGuard(t.Context(), "test", 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		made, err := makeStraightLineGuarded(g, e, map[geo.Point]struct{}{}, guard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assert.True(t, made)
+		assert.Len(t, e.Points, 2)
+		assert.GreaterOrEqual(t, e.Points[0].X, 140.0)
+		assert.LessOrEqual(t, e.Points[0].X, 190.0)
+	})
 }

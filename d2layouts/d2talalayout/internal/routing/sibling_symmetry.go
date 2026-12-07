@@ -149,6 +149,7 @@ func fitReflectedStraightLanes(hub *layoutgraph.Node, ordered []*layoutgraph.Edg
 		if e.HasArrowTo(n) {
 			inset = fanMarkerPitch
 		}
+		inset = faceCornerMargin(hi-lo, inset)
 		return lo + inset, hi - inset
 	}
 	interval := func(i int) (float64, float64) {

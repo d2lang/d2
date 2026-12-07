@@ -370,14 +370,21 @@ func makeStraightLineGuarded(g *layoutgraph.Graph, e *layoutgraph.Edge, occupied
 	if err != nil {
 		return false, err
 	}
+	openLo, openHi := openTunnelBounds(e.From, e.To, isHorizontal)
+	if openLo > openHi {
+		return false, nil
+	}
 	for _, r := range ranges {
 		if err := guard.step(); err != nil {
 			return false, err
 		}
-		// avoid having edges alined with the node boundaries
+		// avoid having edges aligned with the node boundaries or outer 5% corners
 		for v := r.start + step; v <= r.end-step; v += step {
 			if err := guard.step(); err != nil {
 				return false, err
+			}
+			if v < openLo || v > openHi {
+				continue
 			}
 			var from, to *geo.Point
 			if isHorizontal {

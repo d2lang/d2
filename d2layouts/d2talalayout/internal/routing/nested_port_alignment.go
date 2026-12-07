@@ -59,8 +59,9 @@ func alignNestedPorts(tracks []*nestedTrack, guard *routeWorkGuard) error {
 			sort.SliceStable(r.list, func(i, j int) bool { return *r.list[i].p < *r.list[j].p })
 			for _, s := range r.list {
 				if !s.fixed {
-					s.lo += layoutgraph.MinPortClearance / 2
-					s.hi -= layoutgraph.MinPortClearance / 2
+					margin := faceCornerMargin(s.hi-s.lo, layoutgraph.MinPortClearance/2)
+					s.lo += margin
+					s.hi -= margin
 				}
 			}
 		}

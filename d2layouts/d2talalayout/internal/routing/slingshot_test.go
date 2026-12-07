@@ -166,3 +166,79 @@ func TestSlingshot(t *testing.T) {
 	assert.Nil(t, err)
 	assert.Equal(t, math.Inf(1), distance4)
 }
+
+func TestSlingshotPrefersCenterPortsOnUncontestedFaces(t *testing.T) {
+	t.Run("l_shape_tall_target_exceeds_minsize_third", func(t *testing.T) {
+		graph := layoutgraph.NewGraph()
+		// Mirror disconnect_direction_right default geometry: 53x66 source
+		// connecting up-right to 54x66 target and down-right to 51x66 target.
+		// minSize/3 = 17.0 ties the 75% port offset (17px), so slingshot must
+		// still pick the 50% center port on both targets.
+		src := layoutgraph.NewNode(1, 53, 66)
+		src.TopLeft = geo.NewPoint(60, 163)
+		topDst := layoutgraph.NewNode(2, 54, 66)
+		topDst.TopLeft = geo.NewPoint(292, 60)
+		botDst := layoutgraph.NewNode(3, 51, 66)
+		botDst.TopLeft = geo.NewPoint(294, 266)
+		graph.AddNode(src)
+		graph.AddNode(topDst)
+		graph.AddNode(botDst)
+		eTop := graph.Connect(src, topDst)
+		eBot := graph.Connect(src, botDst)
+
+		ovg, err := buildOVGFromGraph(context.Background(), graph, nil)
+		assert.Nil(t, err)
+		router, err := newOVGEdgeRouter(context.Background(), Default, ovg, graph, nil, graph.Edges)
+		assert.Nil(t, err)
+
+		ctx := withTestLogger(context.Background(), t)
+		for _, tc := range []struct {
+			name string
+			edge *layoutgraph.Edge
+			dst  *layoutgraph.Node
+		}{
+			{"top", eTop, topDst},
+			{"bottom", eBot, botDst},
+		} {
+			path, dist, err := router.slingshot(ctx, tc.edge)
+			assert.Nil(t, err)
+			assert.Greater(t, len(path), 2)
+			assert.False(t, math.IsInf(dist, 1))
+			sPort := path[1]
+			tPort := path[len(path)-2]
+			assert.True(t, sPort.isCenterPortOf(src), "%s: source port %v should be center port", tc.name, sPort.Point)
+			assert.True(t, tPort.isCenterPortOf(tc.dst), "%s: target port %v should be center port", tc.name, tPort.Point)
+		}
+	})
+
+	t.Run("s_shape_prefers_center_ports", func(t *testing.T) {
+		graph := layoutgraph.NewGraph()
+		a := layoutgraph.NewNode(1, 160, 60)
+		b := layoutgraph.NewNode(2, 160, 60)
+		a.TopLeft = geo.NewPoint(0, 0)
+		b.TopLeft = geo.NewPoint(220, 140)
+		// Block both L-shaped corners so slingshot must use an S-shape.
+		blockTopRight := layoutgraph.NewNode(3, 40, 60)
+		blockTopRight.TopLeft = geo.NewPoint(240, 0)
+		blockBotLeft := layoutgraph.NewNode(4, 60, 60)
+		blockBotLeft.TopLeft = geo.NewPoint(0, 140)
+		graph.AddNode(a)
+		graph.AddNode(b)
+		graph.AddNode(blockTopRight)
+		graph.AddNode(blockBotLeft)
+		edge := graph.Connect(a, b)
+
+		ovg, err := buildOVGFromGraph(context.Background(), graph, nil)
+		assert.Nil(t, err)
+		router, err := newOVGEdgeRouter(context.Background(), Default, ovg, graph, nil, graph.Edges)
+		assert.Nil(t, err)
+
+		ctx := withTestLogger(context.Background(), t)
+		path, dist, err := router.slingshot(ctx, edge)
+		assert.Nil(t, err)
+		assert.Greater(t, len(path), 2)
+		assert.False(t, math.IsInf(dist, 1))
+		assert.True(t, path[1].isCenterPortOf(a), "source port %v should be center port", path[1].Point)
+		assert.True(t, path[len(path)-2].isCenterPortOf(b), "target port %v should be center port", path[len(path)-2].Point)
+	})
+}

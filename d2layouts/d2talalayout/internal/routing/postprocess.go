@@ -210,6 +210,7 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 			}
 			minRange := Range{start: math.Inf(-1), end: math.Inf(1)}
 			segmentRanges := map[Range][]*layoutgraph.EdgeSegment{}
+			segmentRangeBySeg := make(map[*layoutgraph.EdgeSegment]Range, len(edgeSegments))
 
 			// Each round only adds locked segments. If a shared endpoint has
 			// moved, its previous contribution to the bounds must be recomputed.
@@ -255,10 +256,10 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 						ceil = es.Start.Y + unboundedSegmentMove
 					}
 				}
-
 				movementRange := Range{start: floor, end: ceil}
 
 				segmentRanges[movementRange] = append(segmentRanges[movementRange], es)
+				segmentRangeBySeg[es] = movementRange
 				if movementRange.length() < minRange.length() {
 					minRange = movementRange
 				}
@@ -358,6 +359,37 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 						balanceBatchSet[otherS] = true
 					}
 				}
+				// Also include any unlocked unrelated segment that strictly
+				// overlaps collinearly at the same coordinate with any batch
+				// member (not just the seed s), so balancing separates them
+				// into distinct tracks regardless of iteration order.
+				for bi := 0; bi < len(balanceBatch); bi++ {
+					member := balanceBatch[bi]
+					for _, otherS := range edgeSegments {
+						if err := guard.step(); err != nil {
+							return err
+						}
+						if _, ok := balanceBatchSet[otherS]; ok {
+							continue
+						}
+						if _, ok := lockedEdgeSegments[*otherS]; ok {
+							continue
+						}
+						var shared bool
+						if isHorizontal {
+							shared = sameBalanceCoord(member.Start.X, otherS.Start.X)
+						} else {
+							shared = sameBalanceCoord(member.Start.Y, otherS.Start.Y)
+						}
+						if !shared || balanceSegmentsCanShareTrack(member, otherS) {
+							continue
+						}
+						if balanceParallelSpanOverlap(member, otherS, isHorizontal) > 1e-6 {
+							balanceBatch = append(balanceBatch, otherS)
+							balanceBatchSet[otherS] = true
+						}
+					}
+				}
 				if err := stableSortRouteValues(balanceBatch, func(a, b *layoutgraph.EdgeSegment) bool {
 					var primaryDimensionI, primaryDimensionJ float64
 					var secondaryDimensionI, secondaryDimensionJ float64
@@ -389,47 +421,80 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 					return seg.Start.Y
 				}
 				slotGroups := make([][]int, 0, len(balanceBatch))
+				splitUnrelated := false
 				for runStart := 0; runStart < len(balanceBatch); {
 					if err := guard.step(); err != nil {
 						return err
 					}
 					runCoord := coordOf(balanceBatch[runStart])
-					group := []int{runStart}
 					runEnd := runStart + 1
 					for runEnd < len(balanceBatch) && sameBalanceCoord(runCoord, coordOf(balanceBatch[runEnd])) {
 						if err := guard.step(); err != nil {
 							return err
 						}
-						group = append(group, runEnd)
 						runEnd++
 					}
-					slotGroups = append(slotGroups, group)
+					groups, didSplit, err := splitUnrelatedCollinearRun(balanceBatch, runStart, runEnd, isHorizontal, guard)
+					if err != nil {
+						return err
+					}
+					if didSplit {
+						splitUnrelated = true
+					}
+					slotGroups = append(slotGroups, groups...)
 					runStart = runEnd
 				}
 
 				// Now we take the overlapping segments with the same range of movement, and rebalance them
-				distributionVals, err := evenlyDistributeGuarded(minRange.start, minRange.end, len(slotGroups), guard)
+				proposeInRange := func(rangeLo, rangeHi float64) ([]float64, error) {
+					distributionVals, err := evenlyDistributeGuarded(rangeLo, rangeHi, len(slotGroups), guard)
+					if err != nil {
+						return nil, err
+					}
+					needsOpenRedist := false
+					effLo, effHi := rangeLo, rangeHi
+					for valIndex := 0; valIndex < len(distributionVals) && valIndex < len(slotGroups); valIndex++ {
+						val := distributionVals[valIndex]
+						for _, segIndex := range slotGroups[valIndex] {
+							if portMin, portMax, bounded := balancePortSideBounds(balanceBatch[segIndex], isHorizontal); bounded {
+								effLo = math.Max(effLo, portMin)
+								effHi = math.Min(effHi, portMax)
+								if val < portMin-1e-6 || val > portMax+1e-6 {
+									needsOpenRedist = true
+								}
+							}
+						}
+					}
+					if needsOpenRedist {
+						distributionVals, err = distributeWithinOpenBounds(rangeLo, rangeHi, effLo, effHi, distributionVals, len(slotGroups), guard)
+						if err != nil {
+							return nil, err
+						}
+					}
+					candidate := make([]float64, len(balanceBatch))
+					for i, segment := range balanceBatch {
+						if err := guard.step(); err != nil {
+							return nil, err
+						}
+						candidate[i] = coordOf(segment)
+					}
+					for valIndex := 0; valIndex < len(distributionVals) && valIndex < len(slotGroups); valIndex++ {
+						if err := guard.step(); err != nil {
+							return nil, err
+						}
+						val := distributionVals[valIndex]
+						for _, segIndex := range slotGroups[valIndex] {
+							if err := guard.step(); err != nil {
+								return nil, err
+							}
+							candidate[segIndex] = val
+						}
+					}
+					return candidate, nil
+				}
+				proposed, err := proposeInRange(minRange.start, minRange.end)
 				if err != nil {
 					return err
-				}
-				proposed := make([]float64, len(balanceBatch))
-				for i, segment := range balanceBatch {
-					if err := guard.step(); err != nil {
-						return err
-					}
-					proposed[i] = coordOf(segment)
-				}
-				for valIndex := 0; valIndex < len(distributionVals) && valIndex < len(slotGroups); valIndex++ {
-					if err := guard.step(); err != nil {
-						return err
-					}
-					val := distributionVals[valIndex]
-					for _, segIndex := range slotGroups[valIndex] {
-						if err := guard.step(); err != nil {
-							return err
-						}
-						proposed[segIndex] = val
-					}
 				}
 				order, err := checkBalanceOrder(balanceBatch, balanceBatchSet, allEdgeSegments, proposed, isHorizontal, guard)
 				if err != nil {
@@ -449,8 +514,54 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 						return err
 					}
 				}
-				if accept && !balanceKeepsEndpointsAttached(balanceBatch, proposed, isHorizontal) {
+				splitFitsOwnRange := func(candidate []float64) bool {
+					if !splitUnrelated {
+						return true
+					}
+					for i, seg := range balanceBatch {
+						if r, ok := segmentRangeBySeg[seg]; ok && r != minRange {
+							if candidate[i] <= r.start || candidate[i] >= r.end {
+								return false
+							}
+						}
+					}
+					return true
+				}
+				if accept && (!balanceKeepsEndpointsAttached(balanceBatch, proposed, isHorizontal) || !splitFitsOwnRange(proposed)) {
 					accept = false
+				}
+				if !accept && order != balanceOrderPreserved {
+					orderLo, orderHi, ok, err := balanceOrderSafeRange(balanceBatch, balanceBatchSet, allEdgeSegments, minRange.start, minRange.end, isHorizontal, guard)
+					if err != nil {
+						return err
+					}
+					if ok {
+						orderLo, orderHi, ok, err = balanceOrderSafeRange(balanceBatch, balanceBatchSet, guardedSpecialEdgeSegments, orderLo, orderHi, isHorizontal, guard)
+						if err != nil {
+							return err
+						}
+					}
+					if ok && (orderLo > minRange.start || orderHi < minRange.end) {
+						fallbackProposed, err := proposeInRange(orderLo, orderHi)
+						if err != nil {
+							return err
+						}
+						fbOrder, err := checkBalanceOrder(balanceBatch, balanceBatchSet, allEdgeSegments, fallbackProposed, isHorizontal, guard)
+						if err != nil {
+							return err
+						}
+						if fbOrder == balanceOrderPreserved {
+							fbSpecial, err := checkBalanceOrder(balanceBatch, balanceBatchSet, guardedSpecialEdgeSegments, fallbackProposed, isHorizontal, guard)
+							if err != nil {
+								return err
+							}
+							fbOrder = max(fbOrder, fbSpecial)
+						}
+						if fbOrder == balanceOrderPreserved && balanceKeepsEndpointsAttached(balanceBatch, fallbackProposed, isHorizontal) && splitFitsOwnRange(fallbackProposed) {
+							proposed = fallbackProposed
+							accept = true
+						}
+					}
 				}
 				if accept {
 					for i, segment := range balanceBatch {
@@ -487,17 +598,36 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 }
 
 // balanceKeepsEndpointsAttached rejects a candidate balance shift if moving any
-// port-attached segment would detach an edge endpoint from its owner node border
-// or slide a port off a non-rectangular shape contour.
+// port-attached segment would detach an edge endpoint from its owner node border,
+// slide a port off a non-rectangular shape contour, or push a port outside the
+// open [5%, 95%] span of its attached side.
 func balanceKeepsEndpointsAttached(batch []*layoutgraph.EdgeSegment, proposed []float64, isHorizontal bool) bool {
 	const tol = 0.5
+	withinOpenSide := func(v, cur, lo, hi float64, rectangular bool) bool {
+		openLo, openHi := layoutgraph.OpenSideRange(lo, hi)
+		if v >= openLo-1e-6 && v <= openHi+1e-6 {
+			return true
+		}
+		// Preserve bespoke non-rectangular snap points (e.g. cloud lobe,
+		// package tab) that start outside 5%–95%, as long as balancing does
+		// not slide them closer to the corner.
+		if !rectangular {
+			if cur < openLo && v >= cur-1e-6 && v <= openHi+1e-6 {
+				return true
+			}
+			if cur > openHi && v <= cur+1e-6 && v >= openLo-1e-6 {
+				return true
+			}
+		}
+		return false
+	}
 	for i, seg := range batch {
 		owner := seg.Owner()
 		if owner == nil || len(owner.Points) < 2 {
 			continue
 		}
 		v := proposed[i]
-		checkNode := func(n *layoutgraph.Node, pt *geo.Point) bool {
+		checkNode := func(n *layoutgraph.Node, pt *geo.Point, isTableCol bool) bool {
 			if n == nil || n.TopLeft == nil || (seg.Start != pt && seg.End != pt) {
 				return true
 			}
@@ -525,14 +655,27 @@ func balanceKeepsEndpointsAttached(batch []*layoutgraph.EdgeSegment, proposed []
 			// shapes with interior snap points are traced back to their contour by
 			// TraceEdgesToShapeBorder, so they only need to stay within the box.
 			if onPerimeter(pt.X, pt.Y) {
-				return onPerimeter(nx, ny)
+				if !onPerimeter(nx, ny) {
+					return false
+				}
+			} else if isHorizontal {
+				if nx < minX-tol || nx > maxX+tol {
+					return false
+				}
+			} else if ny < minY-tol || ny > maxY+tol {
+				return false
 			}
+			if isTableCol || n.IsDiamond() {
+				return true
+			}
+			rectangular := n.Shape == nil || n.Shape.IsRectangular()
 			if isHorizontal {
-				return nx >= minX-tol && nx <= maxX+tol
+				return withinOpenSide(nx, pt.X, minX, maxX, rectangular)
 			}
-			return ny >= minY-tol && ny <= maxY+tol
+			return withinOpenSide(ny, pt.Y, minY, maxY, rectangular)
 		}
-		if !checkNode(owner.From, owner.Points[0]) || !checkNode(owner.To, owner.Points[len(owner.Points)-1]) {
+		if !checkNode(owner.From, owner.Points[0], owner.FromTableColumnIndex != nil) ||
+			!checkNode(owner.To, owner.Points[len(owner.Points)-1], owner.ToTableColumnIndex != nil) {
 			return false
 		}
 	}

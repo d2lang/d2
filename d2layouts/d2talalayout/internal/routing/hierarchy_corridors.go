@@ -132,8 +132,9 @@ func corridorSlidingPort(n *layoutgraph.Node, p *geo.Point, xAxis bool, coordina
 	lo, hi := corridorSideRange(n, xAxis)
 	near, far := corridorSideRange(n, !xAxis)
 	face := channelCoordinate(p, !xAxis)
-	// Half a standard 16px attachment lane leaves room for a default arrowhead.
-	return (face == near || face == far) && coordinate >= lo+fanMarkerPitch/2 && coordinate <= hi-fanMarkerPitch/2
+	// Keep at least half a 16px attachment lane and 5% of the face clear of corners.
+	margin := faceCornerMargin(hi-lo, fanMarkerPitch/2)
+	return (face == near || face == far) && coordinate >= lo+margin && coordinate <= hi-margin
 }
 
 // The two terminal runs of a dogleg already point in the same direction.

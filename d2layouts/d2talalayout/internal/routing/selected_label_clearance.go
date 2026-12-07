@@ -326,7 +326,8 @@ func labelPortLanes(e *layoutgraph.Edge) [][]*geo.Point {
 		for _, s := range slices.Compact(slots) {
 			lane := math.Round(s)
 			lo, hi := fanFaceSpan(n, face)
-			if lane < lo+fanMarkerPitch/2 || lane > hi-fanMarkerPitch/2 {
+			margin := faceCornerMargin(hi-lo, fanMarkerPitch/2)
+			if lane < lo+margin || lane > hi-margin {
 				continue
 			}
 			p := slices.Clone(e.Points)
@@ -342,7 +343,8 @@ func labelPortLanes(e *layoutgraph.Edge) [][]*geo.Point {
 				}
 				otherFace := fanFace(other, p[second], p[first])
 				lo, hi = fanFaceSpan(other, otherFace)
-				if otherFace == geo.NONE || lane < lo+fanMarkerPitch/2 || lane > hi-fanMarkerPitch/2 {
+				otherMargin := faceCornerMargin(hi-lo, fanMarkerPitch/2)
+				if otherFace == geo.NONE || lane < lo+otherMargin || lane > hi-otherMargin {
 					continue
 				}
 			} else {

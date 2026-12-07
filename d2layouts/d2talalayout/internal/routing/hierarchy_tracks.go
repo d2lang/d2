@@ -308,7 +308,9 @@ func (env fanObstacles) straightenParallelTrack(e *layoutgraph.Edge) error {
 	x := !hierarchy.IsHorizontal([]*layoutgraph.Node{e.From, e.To})
 	a, b := corridorSideRange(e.From, x)
 	c, d := corridorSideRange(e.To, x)
-	lo, hi := max(a, c)+fanMarkerPitch/2, min(b, d)-fanMarkerPitch/2
+	fromMargin := faceCornerMargin(b-a, fanMarkerPitch/2)
+	toMargin := faceCornerMargin(d-c, fanMarkerPitch/2)
+	lo, hi := max(a+fromMargin, c+toMargin), min(b-fromMargin, d-toMargin)
 	if hi < lo {
 		return nil
 	}

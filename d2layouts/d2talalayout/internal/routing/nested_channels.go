@@ -227,31 +227,44 @@ func allocateNestedTracks(g *layoutgraph.Graph, tracks []*nestedTrack, labels *n
 				}
 				return a.face(a.from, true, 0.5).Y < b.face(b.from, true, 0.5).Y
 			})
-			span := group[0].face(n, out, 1).Y - group[0].face(n, out, 0).Y
+			faceLo := group[0].face(n, out, 0).Y
+			faceHi := group[0].face(n, out, 1).Y
+			span := faceHi - faceLo
 			step := 1.0 / float64(len(group)+1)
-			margin := layoutgraph.MinPortClearance / 4
+			slotMargin := layoutgraph.MinPortClearance / 4
 			if len(group) > 1 && step*span < fanMarkerPitch && span >= float64(len(group))*fanMarkerPitch &&
 				slices.ContainsFunc(group, func(t *nestedTrack) bool { return t.edge.HasArrowTo(n) }) {
 				// Arrowheads need a full pitch between middle ports; the two
-				// end margins each need only half a pitch.
+				// end margins each need only half a pitch (and at least 5% of the face).
 				step = max(step, fanMarkerPitch/span)
-				margin = fanMarkerPitch / 2
+				slotMargin = fanMarkerPitch / 2
 			}
+			cornerMargin := faceCornerMargin(span, slotMargin)
 			for i, t := range group {
 				t.sharedFace = t.sharedFace || len(group) > 1
 				center := .5 + (float64(i)-float64(len(group)-1)/2)*step
 				p := t.face(n, out, center)
 				// Slot edges are halfway to the adjacent default ports; inset
-				// each by half the marker clearance so separated arrivals stay visible.
+				// each by half the marker clearance so separated arrivals stay visible,
+				// while keeping the outer face ends clear of the closed 5% corners.
 				l, h := t.face(n, out, center-step/2).Y, t.face(n, out, center+step/2).Y
+				loMargin, hiMargin := slotMargin, slotMargin
 				if i == 0 {
-					l = t.face(n, out, 0).Y
+					l = faceLo
+					loMargin = cornerMargin
 				}
 				if i == len(group)-1 {
-					h = t.face(n, out, 1).Y
+					h = faceHi
+					hiMargin = cornerMargin
 				}
-				inset := min((h-l)/2, margin)
-				slot := [2]float64{l + inset, h - inset}
+				slotLo := l + min((h-l)/2, loMargin)
+				slotHi := h - min((h-l)/2, hiMargin)
+				if slotLo > slotHi {
+					mid := (l + h) / 2
+					slotLo, slotHi = mid, mid
+				}
+				slot := [2]float64{slotLo, slotHi}
+				p.Y = min(slot[1], max(slot[0], p.Y))
 				if out {
 					t.fromPort, t.fromSlot = p, slot
 				} else {

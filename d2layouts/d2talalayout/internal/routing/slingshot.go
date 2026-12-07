@@ -779,8 +779,10 @@ func (router *ovgEdgeRouter) findLShapedRoute(
 
 	var shortestPath []*OVGNode
 	shortestFlight := math.Inf(1)
+	bestLaunchScore := math.Inf(1)
 
 	gEdgeCopy := layoutgraph.NewEdge(gSource, gTarget)
+	crossingPenalty := router.slingshotCrossingPenalty(gSource, gTarget)
 
 	for _, isVerticalLaunch := range order {
 		if err := router.work.step(); err != nil {
@@ -790,6 +792,9 @@ func (router *ovgEdgeRouter) findLShapedRoute(
 			// this can't happen
 			continue
 		}
+		var axisBestPath []*OVGNode
+		axisBestFlight := math.Inf(1)
+		axisBestLaunchScore := math.Inf(1)
 		var sourcePorts, targetPorts []*OVGNode
 		if gEdge.FromTableColumnIndex == nil {
 			if err := router.work.add(uint64(len(router.ovg.Ports[gSource]))); err != nil {
@@ -879,7 +884,7 @@ func (router *ovgEdgeRouter) findLShapedRoute(
 						return nil, 0, err
 					}
 					if totalCrossings := cross1 + cross2; totalCrossings > 0 {
-						d += float64(totalCrossings) * router.crossingCost
+						d += float64(totalCrossings) * crossingPenalty
 					}
 
 					if strongLaunchPref {
@@ -891,7 +896,10 @@ func (router *ovgEdgeRouter) findLShapedRoute(
 							d += launchPenalty
 						}
 					}
-					if d < shortestFlight {
+					sPenalty := router.slingshotNonCenterPortPenalty(sPort, gSource, gEdge)
+					tPenalty := router.slingshotNonCenterPortPenalty(tPort, gTarget, gEdge)
+					d += sPenalty + tPenalty
+					if d < axisBestFlight {
 						path := []*OVGNode{source}
 						p, ok, err := router.fillPathGuarded(sPort, next)
 						if err != nil {
@@ -964,13 +972,26 @@ func (router *ovgEdgeRouter) findLShapedRoute(
 							return nil, 0, err
 						}
 						d += labelPenalty
-						if d < shortestFlight {
-							shortestFlight = d
-							shortestPath = path
+						if d < axisBestFlight {
+							axisBestFlight = d
+							axisBestPath = path
+							contestedOffset := 0.0
+							if sPenalty == 0 && !sPort.isCenterPortOf(gSource) {
+								contestedOffset += portOffsetFromFaceCenter(sPort, gSource)
+							}
+							if tPenalty == 0 && !tPort.isCenterPortOf(gTarget) {
+								contestedOffset += portOffsetFromFaceCenter(tPort, gTarget)
+							}
+							axisBestLaunchScore = d + contestedOffset
 						}
 					}
 				}
 			}
+		}
+		if axisBestPath != nil && axisBestLaunchScore < bestLaunchScore {
+			bestLaunchScore = axisBestLaunchScore
+			shortestFlight = axisBestFlight
+			shortestPath = axisBestPath
 		}
 	}
 
@@ -1001,8 +1022,10 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 
 	var shortestPath []*OVGNode
 	shortestFlight := math.Inf(1)
+	bestLaunchScore := math.Inf(1)
 
 	gEdgeCopy := layoutgraph.NewEdge(gSource, gTarget)
+	crossingPenalty := router.slingshotCrossingPenalty(gSource, gTarget)
 
 	nodes := layoutgraph.Nodes(router.ovg.NodesInsideBoundingBox)
 	for _, isVerticalLaunch := range order {
@@ -1014,6 +1037,9 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 			// this can't happen
 			continue
 		}
+		var axisBestPath []*OVGNode
+		axisBestFlight := math.Inf(1)
+		axisBestLaunchScore := math.Inf(1)
 		if gEdge.FromTableColumnIndex == nil {
 			if err := router.work.add(uint64(len(router.ovg.Ports[gSource]))); err != nil {
 				return nil, 0, err
@@ -1202,7 +1228,7 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 						return nil, 0, err
 					}
 					if crossCount > 0 {
-						d += float64(crossCount) * router.crossingCost
+						d += float64(crossCount) * crossingPenalty
 					}
 				}
 				if intersects {
@@ -1217,7 +1243,10 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 						d += launchPenalty
 					}
 				}
-				if d < shortestFlight {
+				sPenalty := router.slingshotNonCenterPortPenalty(sPort, gSource, gEdge)
+				tPenalty := router.slingshotNonCenterPortPenalty(tPort, gTarget, gEdge)
+				d += sPenalty + tPenalty
+				if d < axisBestFlight {
 					path := []*OVGNode{source}
 					p, ok, err := router.fillPathGuarded(sPort, sAnchor)
 					if err != nil {
@@ -1272,12 +1301,25 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 						return nil, 0, err
 					}
 					d += labelPenalty
-					if d < shortestFlight {
-						shortestFlight = d
-						shortestPath = path
+					if d < axisBestFlight {
+						axisBestFlight = d
+						axisBestPath = path
+						contestedOffset := 0.0
+						if sPenalty == 0 && !sPort.isCenterPortOf(gSource) {
+							contestedOffset += portOffsetFromFaceCenter(sPort, gSource)
+						}
+						if tPenalty == 0 && !tPort.isCenterPortOf(gTarget) {
+							contestedOffset += portOffsetFromFaceCenter(tPort, gTarget)
+						}
+						axisBestLaunchScore = d + contestedOffset
 					}
 				}
 			}
+		}
+		if axisBestPath != nil && axisBestLaunchScore < bestLaunchScore {
+			bestLaunchScore = axisBestLaunchScore
+			shortestFlight = axisBestFlight
+			shortestPath = axisBestPath
 		}
 	}
 
