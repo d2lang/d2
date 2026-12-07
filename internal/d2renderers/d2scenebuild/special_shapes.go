@@ -336,7 +336,7 @@ func structuredHeaderPrimitive(header, outer d2scene.Box, radius float64, fill d
 
 func structuredTextNode(id, text string, origin d2scene.Point, anchor d2scene.TextAnchor, font d2scene.Font, fill d2scene.Paint, underline bool, ink d2scene.Box) *d2scene.Node {
 	node := d2scene.NewNode(d2scene.TextRun{
-		Text: text, Origin: origin, Anchor: anchor, Font: font, Fill: fill, Underline: underline, Ink: ink.Bounds(),
+		Text: normalizeLabelCarriageReturns(text), Origin: origin, Anchor: anchor, Font: font, Fill: fill, Underline: underline, Ink: ink.Bounds(),
 	})
 	node.ID = id
 	return node
