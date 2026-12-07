@@ -506,7 +506,7 @@ func newOVGNearScan(nodes []*layoutgraph.Node) ovgNearScan {
 	scan := ovgNearScan{nodes: nodes, bounded: true}
 	first := true
 	for _, node := range nodes {
-		if node.IsContainer() {
+		if node.IsContainer() || node.IsInvisible {
 			continue
 		}
 		if node.TopLeft == nil {
@@ -552,8 +552,8 @@ func (scan *ovgNearScan) nearCounted(point *geo.Point) (bool, uint64) {
 	var units uint64
 	for _, node := range scan.nodes {
 		units++
-		// It is valid for visibility nodes to lie on container boundaries.
-		if node.IsContainer() {
+		// It is valid for visibility nodes to lie on container boundaries or inside invisible spacers.
+		if node.IsContainer() || node.IsInvisible {
 			continue
 		}
 		if node.IsPointNear(point) {
@@ -584,6 +584,9 @@ func rayBlockedCounted(owner *layoutgraph.Node, p1, p2 *geo.Point, direction geo
 	var units uint64
 	for k, rectangle := range rects {
 		units++
+		if rectangle.IsInvisible {
+			continue
+		}
 		exempt := false
 		if ports := rectPorts[k]; len(ports) > 0 && allowsPort {
 			for _, port := range ports {
@@ -832,7 +835,7 @@ func (ovg *OVG) connectNodesOnSameLine(nodes []*OVGNode, linePosition float64, i
 	}
 	candidates := view.candidates[:0]
 	for k := range view.rects {
-		if view.fixed[k] {
+		if view.fixed[k] || view.rects[k].node.IsInvisible {
 			continue
 		}
 		node := view.rects[k].node

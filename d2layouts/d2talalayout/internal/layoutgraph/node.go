@@ -624,6 +624,9 @@ func (nodes Nodes) unroundedFixedBounds() (*geo.Point, *geo.Point) {
 func (ns Nodes) intersectsNode(edge *Edge) bool {
 	// Check for intersections on other nodes
 	for _, otherNode := range ns {
+		if otherNode.IsInvisible {
+			continue
+		}
 		// Can intersect with a container if one endpoint is inside it
 		if edge.From.isDescendantOf(otherNode) {
 			continue

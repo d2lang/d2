@@ -2325,7 +2325,7 @@ func funnelShortestPath(start, end cuPt, portals []cuPortal) []cuPt {
 func collectLabelAvoidBoxes(g *layoutgraph.Graph) []*layoutgraph.Node {
 	var avoid []*layoutgraph.Node
 	for _, n := range g.Nodes {
-		if n == nil || n.TopLeft == nil {
+		if n == nil || n.TopLeft == nil || n.IsInvisible {
 			continue
 		}
 		if !n.IsContainer() {

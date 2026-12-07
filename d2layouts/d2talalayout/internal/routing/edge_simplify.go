@@ -429,7 +429,7 @@ func lineIntersectsUnrelatedNode(g *layoutgraph.Graph, edge *layoutgraph.Edge, p
 			continue
 		}
 		if node != edge.From && node != edge.To &&
-			(edge.From.IsDescendantOf(node) || edge.To.IsDescendantOf(node)) {
+			(node.IsInvisible || edge.From.IsDescendantOf(node) || edge.To.IsDescendantOf(node)) {
 			continue
 		}
 		if orthogonalSegmentEntersNode(node, p1, p2) {

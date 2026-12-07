@@ -57,7 +57,7 @@ func routeIntersectsNodeGuarded(nodes layoutgraph.Nodes, edge *layoutgraph.Edge,
 		if err := guard.step(); err != nil {
 			return false, err
 		}
-		if edge.From.IsDescendantOf(otherNode) || edge.To.IsDescendantOf(otherNode) {
+		if otherNode.IsInvisible || edge.From.IsDescendantOf(otherNode) || edge.To.IsDescendantOf(otherNode) {
 			continue
 		}
 		for index := 0; index < len(edge.Points)-1; index++ {

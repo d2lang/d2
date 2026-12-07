@@ -6,6 +6,8 @@ import (
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 func hasCompleteEdgeRoute(edge *layoutgraph.Edge) bool {
@@ -146,6 +148,10 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 		if err != nil {
 			return err
 		}
+		containerTitles, err := collectVisibleContainerTitleBoxes(g, guard)
+		if err != nil {
+			return err
+		}
 		for _, edge := range edges {
 			if edge.IsLoop() || edge.HasTableColumn() {
 				if err := guard.step(); err != nil {
@@ -154,20 +160,29 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 				continue
 			}
 			prevPoints := edge.Points
-			prevHits, err := existingLabelBoxes.pointsEdgeLabelHitCount(prevPoints, edge, guard)
+			prevEdgeLabelHits, err := existingLabelBoxes.pointsEdgeLabelHitCount(prevPoints, edge, guard)
 			if err != nil {
 				return err
 			}
+			prevTitleHits, err := pointsContainerTitleHitCount(prevPoints, edge, containerTitles, guard)
+			if err != nil {
+				return err
+			}
+			prevHits := prevEdgeLabelHits + prevTitleHits
 			changed, err := tryStraightEdgeFallbackGuarded(g, edge, guard)
 			if err != nil {
 				return err
 			}
 			if changed {
-				afterHits, err := existingLabelBoxes.pointsEdgeLabelHitCount(edge.Points, edge, guard)
+				afterEdgeLabelHits, err := existingLabelBoxes.pointsEdgeLabelHitCount(edge.Points, edge, guard)
 				if err != nil {
 					return err
 				}
-				if afterHits > prevHits {
+				afterTitleHits, err := pointsContainerTitleHitCount(edge.Points, edge, containerTitles, guard)
+				if err != nil {
+					return err
+				}
+				if afterEdgeLabelHits+afterTitleHits > prevHits {
 					edge.Points = prevPoints
 				}
 			}
@@ -193,7 +208,12 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 			}
 			regularEdges = append(regularEdges, edge)
 		}
-		if err := balanceRegularEdgesGuarded(g, lockedEdges, regularEdges, existingLabelBoxes.edgeLabelBoxes(), guard); err != nil {
+		balanceObstacles := make([]geo.Box, 0, len(existingLabelBoxes.edgeLabelBoxes())+len(containerTitles))
+		balanceObstacles = append(balanceObstacles, existingLabelBoxes.edgeLabelBoxes()...)
+		for i := range containerTitles {
+			balanceObstacles = append(balanceObstacles, containerTitles[i].box)
+		}
+		if err := balanceRegularEdgesGuarded(g, lockedEdges, regularEdges, balanceObstacles, guard); err != nil {
 			return err
 		}
 		for _, edge := range edges {
@@ -212,4 +232,57 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 		}
 		return guard.finish()
 	})
+}
+
+type containerTitleBox struct {
+	owner *layoutgraph.Node
+	box   geo.Box
+}
+
+func collectVisibleContainerTitleBoxes(g *layoutgraph.Graph, guard *routeWorkGuard) ([]containerTitleBox, error) {
+	titles := make([]containerTitleBox, 0)
+	for _, node := range g.Nodes {
+		if err := guard.step(); err != nil {
+			return nil, err
+		}
+		if node == nil || !node.IsContainer() || node.IsInvisible || node.TopLeft == nil || node.Shape == nil ||
+			node.Label == nil || node.Label.Text == "" || node.Label.Position == label.Unset ||
+			node.Label.Width <= 0 || node.Label.Height <= 0 {
+			continue
+		}
+		if tl := node.LabelTopLeft(node.Label.Position, node.Label.Width, node.Label.Height); tl != nil {
+			titles = append(titles, containerTitleBox{
+				owner: node,
+				box:   geo.Box{TopLeft: tl, Width: node.Label.Width, Height: node.Label.Height},
+			})
+		}
+	}
+	return titles, nil
+}
+
+func pointsContainerTitleHitCount(points []*geo.Point, edge *layoutgraph.Edge, titles []containerTitleBox, guard *routeWorkGuard) (int, error) {
+	if len(points) < 2 || len(titles) == 0 {
+		return 0, nil
+	}
+	hits := 0
+	for i := 0; i+1 < len(points); i++ {
+		if err := guard.step(); err != nil {
+			return 0, err
+		}
+		if points[i] == nil || points[i+1] == nil {
+			continue
+		}
+		for j := range titles {
+			if err := guard.step(); err != nil {
+				return 0, err
+			}
+			if edge != nil && (titles[j].owner == edge.From || titles[j].owner == edge.To) {
+				continue
+			}
+			if segmentIntersectsBox(points[i], points[i+1], &titles[j].box) {
+				hits++
+			}
+		}
+	}
+	return hits, nil
 }

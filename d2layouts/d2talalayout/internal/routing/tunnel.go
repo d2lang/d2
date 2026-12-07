@@ -142,7 +142,7 @@ func tunnelRangesBetweenChecked(g *layoutgraph.Graph,
 		if err := step(); err != nil {
 			return nil, false, err
 		}
-		if otherN == nodeA || otherN == nodeB {
+		if otherN == nodeA || otherN == nodeB || otherN.IsInvisible {
 			continue
 		}
 		otherBelowA, err := isDescendant(otherN, nodeA)

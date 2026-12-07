@@ -40,6 +40,9 @@ func nodeSegmentsGuarded(nodes layoutgraph.Nodes, isHorizontal bool, guard *rout
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
+		if node.IsInvisible && len(node.Edges) == 0 {
+			continue
+		}
 		if isHorizontal {
 			out = append(out, &geo.Segment{Start: node.TopLeft, End: geo.NewPoint(node.TopLeft.X+node.Width, node.TopLeft.Y)})
 			out = append(out, &geo.Segment{Start: geo.NewPoint(node.TopLeft.X, node.TopLeft.Y+node.Height), End: geo.NewPoint(node.TopLeft.X+node.Width, node.TopLeft.Y+node.Height)})

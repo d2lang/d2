@@ -123,7 +123,7 @@ func filterEdgeAncestorsGuarded(edge *layoutgraph.Edge, nodes layoutgraph.Nodes,
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
-		if node != edge.From && node != edge.To && (edge.From.IsDescendantOf(node) || edge.To.IsDescendantOf(node)) {
+		if node != edge.From && node != edge.To && (node.IsInvisible || edge.From.IsDescendantOf(node) || edge.To.IsDescendantOf(node)) {
 			continue
 		}
 		nonAncestors = append(nonAncestors, node)
