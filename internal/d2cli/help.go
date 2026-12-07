@@ -17,7 +17,7 @@ func help(ms *xmain.State) {
 Usage:
   %[1]s [--watch=false] [--theme=0] file.d2 [file.svg | file.png | file.pdf | file.pptx | file.gif | file.mp4 | file.webm | file.txt]
   %[1]s layout [name]
-  %[1]s fmt [--check] [--diff] file.d2|file.md|- ...
+  %[1]s fmt [--check] [--diff] file.d2|file.md|dir|- ...
   %[1]s play [--theme=0] [--sketch] file.d2
   %[1]s validate [--warn rule] [--max-warnings count] [--json] file.d2|-
   %[1]s storyboard file.d2 [board.png]
@@ -43,7 +43,7 @@ Subcommands:
   %[1]s layout - Lists available layout engine options with short help
   %[1]s layout [name] - Display long help for a particular layout engine, including its configuration options
   %[1]s themes - Lists available themes
-  %[1]s fmt file.d2|file.md|- ... - Format D2 files, D2 code fences in Markdown, or D2 from stdin
+  %[1]s fmt file.d2|file.md|dir|- ... - Format D2 files, D2 code fences in Markdown, every .d2 file under a directory, or D2 from stdin
 	%[1]s play file.d2 - Opens the file in playground, an online web viewer (https://play.d2lang.com)
   %[1]s validate file.d2|- - Checks source errors and warnings. Use --warn for optional warnings, --max-warnings 0 to fail on warnings, or --json for JSON output.
   %[1]s storyboard - Render playback frames with board names and timestamps to a single PNG
