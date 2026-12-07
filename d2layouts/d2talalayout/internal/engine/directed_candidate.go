@@ -13,10 +13,11 @@ import (
 
 // DirectedCandidateOptions configures a scoped directed-layout trial.
 type DirectedCandidateOptions struct {
-	Compact        bool
-	LatestRanks    bool
-	AlignEndpoints bool
-	FixedSize      map[layoutgraph.EntityID]bool
+	Compact               bool
+	LatestRanks           bool
+	AlignEndpoints        bool
+	SplitCyclicContainers bool
+	FixedSize             map[layoutgraph.EntityID]bool
 	// NormalizeRootGaps normalizes gaps once the scopes are layered, when the
 	// top level has no direction. Such a scope keeps its children at their
 	// corners, so a container that layering made smaller leaves the rest of
@@ -62,12 +63,13 @@ func DirectedScopeCandidate(
 	}
 
 	changed, err := hierarchy.PlaceDirectedScopes(ctx, candidate, declOrder, authoredNears, hierarchy.DirectedScopeOptions{
-		Compact:         opts.Compact,
-		LatestRanks:     opts.LatestRanks,
-		AlignEndpoints:  opts.AlignEndpoints,
-		EnableFacePorts: enableDirectedFacePorts(candidate),
-		Measured:        measuredByID,
-		FixedSize:       opts.FixedSize,
+		Compact:               opts.Compact,
+		LatestRanks:           opts.LatestRanks,
+		AlignEndpoints:        opts.AlignEndpoints,
+		EnableFacePorts:       enableDirectedFacePorts(candidate),
+		SplitCyclicContainers: opts.SplitCyclicContainers,
+		Measured:              measuredByID,
+		FixedSize:             opts.FixedSize,
 	})
 	if err != nil {
 		return nil, err

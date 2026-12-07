@@ -29,6 +29,9 @@ func TestScoreCompare(t *testing.T) {
 		right layoutScore
 		want  int
 	}{
+		{name: "lower hard defects beats lower penalty", left: layoutScore{hardDefects: 0, penalty: 20, area: 500}, right: layoutScore{hardDefects: 1, penalty: 1, area: 10}, want: -1},
+		{name: "higher hard defects loses to higher penalty", left: layoutScore{hardDefects: 2, penalty: 1, area: 10}, right: layoutScore{hardDefects: 1, penalty: 20, area: 500}, want: 1},
+		{name: "finite with hard defects before NaN without", left: layoutScore{hardDefects: 3, penalty: 1}, right: layoutScore{hardDefects: 0, penalty: math.NaN()}, want: -1},
 		{name: "lower penalty", left: layoutScore{penalty: 1, area: 100}, right: layoutScore{penalty: 2, area: 1}, want: -1},
 		{name: "higher penalty", left: layoutScore{penalty: 2, area: 1}, right: layoutScore{penalty: 1, area: 100}, want: 1},
 		{name: "smaller area", left: layoutScore{penalty: 1, area: 10}, right: layoutScore{penalty: 1, area: 20}, want: -1},
@@ -669,5 +672,46 @@ func TestRunSeedLeavesInputUnchanged(t *testing.T) {
 				t.Fatal("RunSeed mutated its input")
 			}
 		})
+	}
+}
+
+func TestEvaluateSeedResultRanksHardGeometricDefectsAheadOfPenalty(t *testing.T) {
+	d2Graph, _ := newD2TransactionGraph(false)
+	input, err := newSeedInput(t.Context(), d2Graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clean, err := runSeed(t.Context(), input, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanRes, err := evaluateSeedResult(t.Context(), input, clean)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleanRes.score.hardDefects != 0 {
+		t.Fatalf("clean seed hardDefects = %d; want 0", cleanRes.score.hardDefects)
+	}
+
+	// Clone and overlap two sibling shapes so NodeOverlaps > 0.
+	overlapping, err := layoutgraph.Clone(t.Context(), clean)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(overlapping.Nodes) < 2 {
+		t.Fatal("expected at least 2 nodes in fixture")
+	}
+	overlapping.Nodes[1].TopLeft = overlapping.Nodes[0].TopLeft.Copy()
+	overlapRes, err := evaluateSeedResult(t.Context(), input, overlapping)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if overlapRes.score.hardDefects == 0 {
+		t.Fatal("overlapping seed hardDefects = 0; want > 0")
+	}
+	// Even if clean had a higher soft penalty, hardDefects == 0 must win strictly.
+	cleanRes.score.penalty = overlapRes.score.penalty + 100
+	if cleanRes.score.compare(overlapRes.score) >= 0 {
+		t.Fatalf("expected clean score %+v to beat overlapping score %+v", cleanRes.score, overlapRes.score)
 	}
 }

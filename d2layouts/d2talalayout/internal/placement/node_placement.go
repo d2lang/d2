@@ -51,46 +51,11 @@ func placeNodes(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Nod
 		return nil
 	}
 
-	// When performing layout for a fixed child A, if child B is also fixed it creates an obstacle to try to avoid for A's children layout
-	// .     ┌─A@(10,0)───────────────────┐  │    ┌─A@(10,0)─┐
-	// .     │                            │  │    │          │
-	// .     │  ┌────┐   ┌────┐   ┌────┐  │  │    │  ┌────┐  │
-	// .     │  │    ├───►    ├───►    │  │  │    │  │    │  │
-	// .     │  └────┘   └────┘   └────┘  │  │    │  └─┬──┘  │
-	// .     │                            │  │    │  ┌─▼──┐  │
-	// .     └────────────────────────────┘  │    │  │    │  │
-	// .                                     │    │  └──┬─┘  │
-	// . ┌─B@(0,100)─┐                       │ ┌─B@(0,100)─┐ │
-	// . │           │                       │ │  │  ┌──▼─┐│ │
-	// . │           │ A's PREFERRED LAYOUT  │ │  │  │    ││ │ A's LAYOUT TO AVOID
-	// . │           │                       │ │  │  └────┘│ │
-	// . └───────────┘                       │ └──└────────┘─┘
-	// we want to pass each child these other obstacles to try to avoid
-	// Note: it isn't always possible to avoid overlaps depending on the fixed positions
-	// Note: we don't know final sizes of A and B (dependencies: B size -> B children layout -> A size -> A children layout -> B size -> ...)
-	var fixedObstacles []geo.Box
-	for _, n := range layoutgraph.Nodes(g.Containers[root]).FixedNodes() {
-		// TODO improve by computing minimum width/height (width >= widest child + padding, width >= rightmost fixed child)
-		box := geo.Box{TopLeft: n.FixedTopLeft.Copy(), Width: n.Width, Height: n.Height}
-		fixedObstacles = append(fixedObstacles, box)
-	}
-
-	// we want to take the ancestor obstacles for layout at this level, and translate them to be relative to this root node
-	if root != nil && root.FixedTopLeft != nil && len(ancestorObstacles) > 1 {
-		dx, dy := -root.FixedTopLeft.X-layoutgraph.ContainerPadding, -root.FixedTopLeft.Y-layoutgraph.ContainerPadding
-		if dx != 0 || dy != 0 {
-			for _, b := range ancestorObstacles {
-				b.TopLeft.X += dx
-				b.TopLeft.Y += dy
-			}
-			defer func() {
-				for _, b := range ancestorObstacles {
-					b.TopLeft.X -= dx
-					b.TopLeft.Y -= dy
-				}
-			}()
-		}
-	}
+	// Project any obstacles from ancestor scopes into root's local interior
+	// coordinate frame once (with a fresh slice, never mutating caller boxes).
+	// Movable containers (root.FixedTopLeft == nil) have no fixed parent origin,
+	// so parent-frame obstacles do not map to their local frame.
+	localObstacles := projectAncestorObstacles(root, g.ContainerPadding(root, false), ancestorObstacles)
 
 	edgeAbductions := g.AbductEdges(root, childrenGraph)
 	abductionsRestored := false
@@ -113,7 +78,8 @@ func placeNodes(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Nod
 		// If the direct child is a container with more children, then recurse first
 		// So we go from most nested to least (root)
 		if child.IsContainer() {
-			if err := placeNodes(ctx, g, child, randomSeed, edgeAbductions, fixedObstacles); err != nil {
+			childObstacles := collectChildObstacles(g, root, child, localObstacles)
+			if err := placeNodes(ctx, g, child, randomSeed, edgeAbductions, childObstacles); err != nil {
 				return err
 			}
 			loops.UpdateOffsets(child)
@@ -123,7 +89,8 @@ func placeNodes(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Nod
 		if child.IsClusterVessel() {
 			for _, n := range g.Clusters[child].Nodes {
 				if n.IsContainer() {
-					if err := placeNodes(ctx, g, n, randomSeed, edgeAbductions, fixedObstacles); err != nil {
+					childObstacles := collectChildObstacles(g, root, n, localObstacles)
+					if err := placeNodes(ctx, g, n, randomSeed, edgeAbductions, childObstacles); err != nil {
 						return err
 					}
 					childrenGraph.Containers = g.Containers
@@ -177,7 +144,7 @@ func placeNodes(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Nod
 		// probably, we want to skip placing nodes that were already placed
 		if subgraph.Nodes[0].Hierarchy == nil {
 			rng := rand.New(rand.NewSource(randomSeed))
-			if err := placeNodesOrthogonally(ctx, root, subgraph, edgeAbductions, rng, ancestorObstacles, randomSeed); err != nil {
+			if err := placeNodesOrthogonally(ctx, root, subgraph, edgeAbductions, rng, localObstacles, randomSeed); err != nil {
 				return err
 			}
 			for _, n := range subgraph.Nodes {
@@ -189,7 +156,7 @@ func placeNodes(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Nod
 			}
 		}
 
-		if err := trees.Place(ctx, subgraph, root); err != nil {
+		if err := trees.PlaceWithObstacles(ctx, subgraph, root, localObstacles); err != nil {
 			return err
 		}
 		// Tree nodes and edges have been restored within subgraph but we need to also add these back to g
@@ -216,15 +183,15 @@ func placeNodes(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Nod
 		}
 	}
 	restoreNears()
-	if err := harmonizePeerSubgraphs(ctx, g, root, subgraphs, ancestorObstacles); err != nil {
+	if err := harmonizePeerSubgraphs(ctx, g, root, subgraphs, localObstacles); err != nil {
 		return err
 	}
-	combined, err := packing.CombineSubgraphsInContainer(ctx, g, root, subgraphs, ancestorObstacles)
+	combined, err := packing.CombineSubgraphsInContainer(ctx, g, root, subgraphs, localObstacles)
 	if err != nil {
 		return err
 	}
 
-	if err := orientSourceInterior(ctx, combined, root, ancestorObstacles); err != nil {
+	if err := orientSourceInterior(ctx, combined, root, localObstacles); err != nil {
 		return err
 	}
 	// Set the dimensions of the root according to outcome of node placement
@@ -245,6 +212,117 @@ func placeNodes(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Nod
 	splitCommitted = true
 
 	return nil
+}
+
+// ancestorObstacleExtent is a finite extent used to represent semi-infinite
+// forbidden half-planes / quadrants in a fixed container's local interior frame.
+// It avoids Inf arithmetic while remaining far larger than any valid layout coordinate.
+const ancestorObstacleExtent = 1e6
+
+// projectAncestorObstacles transforms obstacles expressed in root's parent
+// coordinate frame into root's local interior coordinate frame.
+//
+// Because root is pinned at FixedTopLeft = (rx, ry) and FitToGraph wraps its
+// local children [0..W] x [0..H] with pad=(pL, pT, pR, pB), root's outer box
+// spans [rx, rx+pL+W+pR] x [ry, ry+pT+H+pB]. That outer box overlaps obstacle
+// o=[ox, ox+ow] x [oy, oy+oh] iff:
+//   - rx < ox+ow and ry < oy+oh (otherwise root can never grow left/up into o), and
+//   - W > ox - rx - pL - pR and H > oy - ry - pT - pB.
+//
+// Returning a fresh slice avoids in-place mutation of caller boxes, drops
+// unreachable obstacles strictly left/above root, and composes associatively
+// across nested fixed containers.
+func projectAncestorObstacles(root *layoutgraph.Node, pad layoutgraph.Spacing, parentObstacles []geo.Box) []geo.Box {
+	if root == nil || root.FixedTopLeft == nil || len(parentObstacles) == 0 {
+		return nil
+	}
+	rx, ry := root.FixedTopLeft.X, root.FixedTopLeft.Y
+	pL, pT, pR, pB := pad.Left(), pad.Top(), pad.Right(), pad.Bottom()
+	out := make([]geo.Box, 0, len(parentObstacles))
+	for _, o := range parentObstacles {
+		if o.TopLeft == nil || o.Width <= 0 || o.Height <= 0 {
+			continue
+		}
+		if o.TopLeft.X+o.Width <= rx || o.TopLeft.Y+o.Height <= ry {
+			continue
+		}
+		var localX, localW float64
+		if o.TopLeft.X <= rx {
+			localX = -ancestorObstacleExtent
+			localW = 2 * ancestorObstacleExtent
+		} else {
+			localX = o.TopLeft.X - rx - pL - pR
+			localW = ancestorObstacleExtent
+		}
+		var localY, localH float64
+		if o.TopLeft.Y <= ry {
+			localY = -ancestorObstacleExtent
+			localH = 2 * ancestorObstacleExtent
+		} else {
+			localY = o.TopLeft.Y - ry - pT - pB
+			localH = ancestorObstacleExtent
+		}
+		out = append(out, geo.Box{
+			TopLeft: geo.NewPoint(localX, localY),
+			Width:   localW,
+			Height:  localH,
+		})
+	}
+	return out
+}
+
+// collectChildObstacles builds the obstacle list in root's local frame for a
+// fixed child container right before recursing into it:
+//   - returns nil when child is movable (no fixed origin in root's frame),
+//   - merges root's already-projected localObstacles (propagating ancestor
+//     constraints down to grandchildren), and
+//   - adds every other fixed sibling n != child using n's live dimensions
+//     (reflecting already-laid-out siblings and excluding child itself).
+func collectChildObstacles(g *layoutgraph.Graph, root, child *layoutgraph.Node, localObstacles []geo.Box) []geo.Box {
+	if child == nil || child.FixedTopLeft == nil {
+		return nil
+	}
+	siblings := g.Containers[root]
+	out := make([]geo.Box, 0, len(localObstacles)+len(siblings))
+	out = append(out, localObstacles...)
+	for _, n := range siblings {
+		if n == child || n == nil || n.FixedTopLeft == nil {
+			continue
+		}
+		w, h := fixedObstacleSize(g, n)
+		out = append(out, geo.Box{
+			TopLeft: n.FixedTopLeft.Copy(),
+			Width:   w,
+			Height:  h,
+		})
+	}
+	return out
+}
+
+func fixedObstacleSize(g *layoutgraph.Graph, n *layoutgraph.Node) (float64, float64) {
+	w, h := n.Width, n.Height
+	if n.DesiredWidth != nil && *n.DesiredWidth > w {
+		w = *n.DesiredWidth
+	}
+	if n.DesiredHeight != nil && *n.DesiredHeight > h {
+		h = *n.DesiredHeight
+	}
+	if n.IsContainer() {
+		pad := g.ContainerPadding(n, false)
+		if minW := pad.Left() + pad.Right(); minW > w {
+			w = minW
+		}
+		if minH := pad.Top() + pad.Bottom(); minH > h {
+			h = minH
+		}
+	}
+	if w <= 0 {
+		w = 1
+	}
+	if h <= 0 {
+		h = 1
+	}
+	return w, h
 }
 
 // skipIdlePasses lets placeNodesOrthogonally skip the passes of levels

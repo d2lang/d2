@@ -82,7 +82,7 @@ func TestNewOVGEdgeRouter(t *testing.T) {
 			assert.Equal(t, graph, router.graph)
 			assert.Equal(t, tc.flavor, router.flavor)
 			assert.Equal(t, graph.TurnCost(), router.turnCost)
-			assert.Equal(t, graph.CrossingCost(), router.crossingCost)
+			assert.Equal(t, math.Max(graph.CrossingCost(), graph.TurnCost()*1.5), router.crossingCost)
 			assert.Equal(t, graph.NonCenterPortCost(), router.nonCenterPortCost)
 			// check routes were copied
 			assert.False(t, &existingRoutes == &router.routes, "Existing routes should be copied to avoid slice reference sharing")

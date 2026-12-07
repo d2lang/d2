@@ -171,7 +171,41 @@ type edgeCenters struct {
 	from, to geo.Point
 }
 
-func countEdgeCrossingsExcludingSharedNodes(p *scoringPoll, edges []*layoutgraph.Edge, centers []edgeCenters) (int64, error) {
+func isStrictDescendant(node, ancestor *layoutgraph.Node) bool {
+	return node != nil && ancestor != nil && node != ancestor && node.IsDescendantOf(ancestor)
+}
+
+// edgeCrossingScope returns the innermost container enclosing edge's endpoints.
+// When one endpoint is a container and the other is its descendant, the edge
+// runs inside that container rather than in the container's parent scope.
+func edgeCrossingScope(e *layoutgraph.Edge) *layoutgraph.Node {
+	if e.To.IsDescendantOf(e.From) {
+		return e.From
+	}
+	if e.From.IsDescendantOf(e.To) {
+		return e.To
+	}
+	return e.From.NearestSharedAncestor(e.To)
+}
+
+func edgesCanCross(e1, e2 *layoutgraph.Edge, scope1, scope2 *layoutgraph.Node) bool {
+	if e1.From == e2.From || e1.From == e2.To ||
+		e1.To == e2.From || e1.To == e2.To {
+		return false
+	}
+	// An edge strictly inside container scope1 cannot cross an edge whose
+	// endpoints both lie outside scope1 (including terminating on scope1's outer
+	// border), because orthogonal routing keeps unrelated edges out of scope1.
+	if scope1 != nil && scope1 != scope2 && !isStrictDescendant(e2.From, scope1) && !isStrictDescendant(e2.To, scope1) {
+		return false
+	}
+	if scope2 != nil && scope2 != scope1 && !isStrictDescendant(e1.From, scope2) && !isStrictDescendant(e1.To, scope2) {
+		return false
+	}
+	return true
+}
+
+func countEdgeCrossingsExcludingSharedNodes(p *scoringPoll, edges []*layoutgraph.Edge, scopes []*layoutgraph.Node, centers []edgeCenters) (int64, error) {
 	centers = centers[:len(edges)]
 	var crossings int64
 	for i := 0; i < len(edges)-1; i++ {
@@ -179,6 +213,7 @@ func countEdgeCrossingsExcludingSharedNodes(p *scoringPoll, edges []*layoutgraph
 			return 0, err
 		}
 		edge1 := edges[i]
+		scope1 := scopes[i]
 		segment1 := &centers[i]
 		for j := i + 1; j < len(edges); j++ {
 			if err := p.at(j - i - 1); err != nil {
@@ -186,9 +221,7 @@ func countEdgeCrossingsExcludingSharedNodes(p *scoringPoll, edges []*layoutgraph
 			}
 			edge2 := edges[j]
 
-			// Skip if edges share a common node
-			if edge1.From == edge2.From || edge1.From == edge2.To ||
-				edge1.To == edge2.From || edge1.To == edge2.To {
+			if !edgesCanCross(edge1, edge2, scope1, scopes[j]) {
 				continue
 			}
 
@@ -206,42 +239,33 @@ func countEdgeCrossingsExcludingSharedNodes(p *scoringPoll, edges []*layoutgraph
 }
 
 type graphEdgeCrossingScratch struct {
-	levelGroup map[int]int
-	groups     [][]*layoutgraph.Edge
-	active     int
-	centers    []edgeCenters
+	edges   []*layoutgraph.Edge
+	scopes  []*layoutgraph.Node
+	centers []edgeCenters
 }
 
 const maxPooledGraphEdgeCrossingEntries = 4096
 
 var graphEdgeCrossingScratchPool = typedpool.New(func() *graphEdgeCrossingScratch {
-	return &graphEdgeCrossingScratch{levelGroup: make(map[int]int)}
+	return &graphEdgeCrossingScratch{}
 })
 
 func putGraphEdgeCrossingScratch(scratch *graphEdgeCrossingScratch) {
-	if len(scratch.levelGroup) > maxPooledGraphEdgeCrossingEntries ||
-		cap(scratch.groups) > maxPooledGraphEdgeCrossingEntries ||
+	if cap(scratch.edges) > maxPooledGraphEdgeCrossingEntries ||
+		cap(scratch.scopes) > maxPooledGraphEdgeCrossingEntries ||
 		cap(scratch.centers) > maxPooledGraphEdgeCrossingEntries {
 		return
 	}
-	remaining := maxPooledGraphEdgeCrossingEntries - cap(scratch.groups)
-	for _, edges := range scratch.groups {
-		if cap(edges) > remaining {
-			return
-		}
-		remaining -= cap(edges)
-	}
-
-	for i := 0; i < scratch.active; i++ {
-		clear(scratch.groups[i][:cap(scratch.groups[i])])
-		scratch.groups[i] = scratch.groups[i][:0]
-	}
-	clear(scratch.levelGroup)
-	scratch.active = 0
+	clear(scratch.edges[:cap(scratch.edges)])
+	clear(scratch.scopes[:cap(scratch.scopes)])
+	scratch.edges = scratch.edges[:0]
+	scratch.scopes = scratch.scopes[:0]
+	scratch.centers = scratch.centers[:0]
 	graphEdgeCrossingScratchPool.Put(scratch)
 }
 
-// GraphEdgeCrossings counts crossings between edges that do not share a node.
+// GraphEdgeCrossings counts crossings between placed visible edges across all
+// container depths that do not share an endpoint and can enter a shared scope.
 func GraphEdgeCrossings(ctx context.Context, graph *layoutgraph.Graph) (int64, error) {
 	p := newScoringPoll(ctx)
 	if err := p.entry(); err != nil {
@@ -261,44 +285,24 @@ func GraphEdgeCrossings(ctx context.Context, graph *layoutgraph.Graph) (int64, e
 		if err := p.at(i); err != nil {
 			return 0, err
 		}
-		if edge.From == nil || edge.To == nil || edge.From.TopLeft == nil || edge.To.TopLeft == nil {
+		if edge.From == nil || edge.To == nil || edge.From == edge.To || edge.From.TopLeft == nil || edge.To.TopLeft == nil || edge.IsInvisible {
 			continue
 		}
-		fromLevel := edge.From.ContainerLevel()
-		toLevel := edge.To.ContainerLevel()
-		if fromLevel != toLevel {
-			continue
-		}
-
-		groupIndex, exists := scratch.levelGroup[fromLevel]
-		if !exists {
-			groupIndex = scratch.active
-			if groupIndex == len(scratch.groups) {
-				scratch.groups = append(scratch.groups, nil)
-			} else {
-				scratch.groups[groupIndex] = scratch.groups[groupIndex][:0]
-			}
-			scratch.active++
-			scratch.levelGroup[fromLevel] = groupIndex
-		}
-		scratch.groups[groupIndex] = append(scratch.groups[groupIndex], edge)
+		scratch.edges = append(scratch.edges, edge)
+		scratch.scopes = append(scratch.scopes, edgeCrossingScope(edge))
 	}
 
-	var totalCrossings int64
-	for _, groupIndex := range scratch.levelGroup {
-		edges := scratch.groups[groupIndex]
-		if cap(scratch.centers) < len(edges) {
-			scratch.centers = make([]edgeCenters, len(edges))
-		}
-		centers := scratch.centers[:len(edges)]
-		for k, edge := range edges {
-			centers[k] = edgeCenters{from: *edge.From.Center(), to: *edge.To.Center()}
-		}
-		crossings, err := countEdgeCrossingsExcludingSharedNodes(&p, edges, centers)
-		if err != nil {
-			return 0, err
-		}
-		totalCrossings += crossings
+	edges := scratch.edges
+	if cap(scratch.centers) < len(edges) {
+		scratch.centers = make([]edgeCenters, len(edges))
+	}
+	centers := scratch.centers[:len(edges)]
+	for k, edge := range edges {
+		centers[k] = edgeCenters{from: *edge.From.Center(), to: *edge.To.Center()}
+	}
+	totalCrossings, err := countEdgeCrossingsExcludingSharedNodes(&p, edges, scratch.scopes, centers)
+	if err != nil {
+		return 0, err
 	}
 
 	if err := p.check(); err != nil {

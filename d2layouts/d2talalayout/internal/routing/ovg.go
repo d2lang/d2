@@ -1229,16 +1229,24 @@ func (ovg *OVG) createPortsConnectionsToBoundaries(owner *layoutgraph.Node, port
 				directionErr = err
 				return true
 			}
+			offset, err := ovg.portEscapeClearance(owner, port, portDirection, guard)
+			if err != nil {
+				directionErr = err
+				return true
+			}
+			if offset <= geo.PRECISION {
+				return false
+			}
 			var newPoint *geo.Point
 			switch portDirection {
 			case geo.Top:
-				newPoint = geo.NewPoint(port.X, port.Y-layoutgraph.MinPortClearance)
+				newPoint = geo.NewPoint(port.X, port.Y-offset)
 			case geo.Bottom:
-				newPoint = geo.NewPoint(port.X, port.Y+layoutgraph.MinPortClearance)
+				newPoint = geo.NewPoint(port.X, port.Y+offset)
 			case geo.Left:
-				newPoint = geo.NewPoint(port.X-layoutgraph.MinPortClearance, port.Y)
+				newPoint = geo.NewPoint(port.X-offset, port.Y)
 			case geo.Right:
-				newPoint = geo.NewPoint(port.X+layoutgraph.MinPortClearance, port.Y)
+				newPoint = geo.NewPoint(port.X+offset, port.Y)
 			default:
 				return false
 			}
@@ -1286,6 +1294,91 @@ func (ovg *OVG) createPortsConnectionsToBoundaries(owner *layoutgraph.Node, port
 		}
 	}
 	return guard.check()
+}
+
+// portEscapeClearance chooses the escape offset along dir out of port so the
+// boundary-escape node sits clear of nearby facing shapes. In spacious gaps
+// (>= 2*MinPortClearance) it uses MinPortClearance (20px); in tighter corridors
+// (e.g. a 20px NodeGap) it bisects the gap (nearest/2) instead of landing on or
+// inside the neighboring wall. If a non-ancestor obstacle sits flush against
+// port (d == 0 within geo.PRECISION), it returns 0 so no inside-wall escape
+// point is added.
+func (ovg *OVG) portEscapeClearance(owner *layoutgraph.Node, port *OVGNode, dir geo.Orientation, guard *ovgBuildGuard) (float64, error) {
+	if owner == nil || owner.TopLeft == nil || port == nil || port.Point == nil {
+		return layoutgraph.MinPortClearance, nil
+	}
+	switch dir {
+	case geo.Top, geo.Bottom, geo.Left, geo.Right:
+	default:
+		return layoutgraph.MinPortClearance, nil
+	}
+	nearest := math.Inf(1)
+	spanMinX := math.Min(owner.TopLeft.X, port.X)
+	spanMaxX := math.Max(owner.TopLeft.X+owner.Width, port.X)
+	spanMinY := math.Min(owner.TopLeft.Y, port.Y)
+	spanMaxY := math.Max(owner.TopLeft.Y+owner.Height, port.Y)
+	for _, other := range ovg.NodesInsideBoundingBox {
+		if err := guard.step(); err != nil {
+			return 0, err
+		}
+		if other == nil || other == owner || other.IsInvisible || other.TopLeft == nil {
+			continue
+		}
+		var d float64
+		var blocksPort bool
+		switch dir {
+		case geo.Top:
+			if other.TopLeft.X+other.Width <= spanMinX || other.TopLeft.X >= spanMaxX {
+				continue
+			}
+			d = port.Y - (other.TopLeft.Y + other.Height)
+			blocksPort = other.Height > 0 && other.TopLeft.X < port.X && port.X < other.TopLeft.X+other.Width
+		case geo.Bottom:
+			if other.TopLeft.X+other.Width <= spanMinX || other.TopLeft.X >= spanMaxX {
+				continue
+			}
+			d = other.TopLeft.Y - port.Y
+			blocksPort = other.Height > 0 && other.TopLeft.X < port.X && port.X < other.TopLeft.X+other.Width
+		case geo.Left:
+			if other.TopLeft.Y+other.Height <= spanMinY || other.TopLeft.Y >= spanMaxY {
+				continue
+			}
+			d = port.X - (other.TopLeft.X + other.Width)
+			blocksPort = other.Width > 0 && other.TopLeft.Y < port.Y && port.Y < other.TopLeft.Y+other.Height
+		case geo.Right:
+			if other.TopLeft.Y+other.Height <= spanMinY || other.TopLeft.Y >= spanMaxY {
+				continue
+			}
+			d = other.TopLeft.X - port.X
+			blocksPort = other.Width > 0 && other.TopLeft.Y < port.Y && port.Y < other.TopLeft.Y+other.Height
+		}
+		flushBlocked := blocksPort && math.Abs(d) <= geo.PRECISION
+		if !flushBlocked && (d <= 0 || d >= nearest) {
+			continue
+		}
+		ownerInside, err := guard.isDescendantOf(owner, other)
+		if err != nil {
+			return 0, err
+		}
+		if ownerInside {
+			continue
+		}
+		otherInside, err := guard.isDescendantOf(other, owner)
+		if err != nil {
+			return 0, err
+		}
+		if otherInside {
+			continue
+		}
+		if flushBlocked {
+			return 0, nil
+		}
+		nearest = d
+	}
+	if nearest < 2*layoutgraph.MinPortClearance {
+		return nearest / 2, nil
+	}
+	return layoutgraph.MinPortClearance, nil
 }
 
 // flagNodesNearPorts finds OVG Nodes that are lined up and too close to ports as they should be penalized during edge routing

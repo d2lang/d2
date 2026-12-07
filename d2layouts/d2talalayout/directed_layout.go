@@ -79,7 +79,31 @@ func measureScopedDirection(ctx context.Context, g *layoutgraph.Graph) (scopedDi
 	type scopedEndpointPair struct {
 		from, to *layoutgraph.Node
 	}
-	seenPairs := make(map[scopedPair]bool)
+	type pairAgg struct {
+		directed     bool
+		along        float64
+		crossDist    float64
+		sep          float64
+		hasChildDesc bool
+		allEpSepFwd  bool
+		minEpSep     float64
+	}
+	flowMetrics := func(u, v *layoutgraph.Node, dir geo.Orientation) (along, crossDist, sep float64) {
+		uc, vc := u.Center(), v.Center()
+		switch dir {
+		case geo.Right:
+			return vc.X - uc.X, math.Abs(vc.Y - uc.Y), v.TopLeft.X - (u.TopLeft.X + u.Width)
+		case geo.Left:
+			return uc.X - vc.X, math.Abs(vc.Y - uc.Y), u.TopLeft.X - (v.TopLeft.X + v.Width)
+		case geo.Top:
+			return uc.Y - vc.Y, math.Abs(vc.X - uc.X), u.TopLeft.Y - (v.TopLeft.Y + v.Height)
+		default:
+			return vc.Y - uc.Y, math.Abs(vc.X - uc.X), v.TopLeft.Y - (u.TopLeft.Y + u.Height)
+		}
+	}
+
+	pairOrder := make([]scopedPair, 0, len(g.Edges))
+	pairs := make(map[scopedPair]*pairAgg)
 	var seenEndpoints map[scopedEndpointPair]bool
 	var leafBackCounts map[scopedPair]int
 
@@ -106,25 +130,16 @@ func measureScopedDirection(ctx context.Context, g *layoutgraph.Graph) (scopedDi
 		if a == nil || b == nil || a == b || a.TopLeft == nil || b.TopLeft == nil {
 			continue
 		}
-		ac, bc := a.Center(), b.Center()
-		var along, crossDist, sep float64
-		switch dir {
-		case geo.Right:
-			along, crossDist = bc.X-ac.X, math.Abs(bc.Y-ac.Y)
-			sep = b.TopLeft.X - (a.TopLeft.X + a.Width)
-		case geo.Left:
-			along, crossDist = ac.X-bc.X, math.Abs(bc.Y-ac.Y)
-			sep = a.TopLeft.X - (b.TopLeft.X + b.Width)
-		case geo.Top:
-			along, crossDist = ac.Y-bc.Y, math.Abs(bc.X-ac.X)
-			sep = a.TopLeft.Y - (b.TopLeft.Y + b.Height)
-		default:
-			along, crossDist = bc.Y-ac.Y, math.Abs(bc.X-ac.X)
-			sep = b.TopLeft.Y - (a.TopLeft.Y + a.Height)
+		along, crossDist, sep := flowMetrics(a, b, dir)
+		epSepFwd := false
+		epSep := sep
+		if (from != a || to != b) && from.TopLeft != nil && to.TopLeft != nil {
+			_, _, epSep = flowMetrics(from, to, dir)
+			epSepFwd = epSep >= -2
 		}
 
 		key := scopedPair{lca, a, b, directed}
-		if directed && sep < -2 && along < -10 && leafBackCounts[key] < maxScopedLeafPairWeight {
+		if directed && sep < -2 && !epSepFwd && along < -10 && leafBackCounts[key] < maxScopedLeafPairWeight {
 			epKey := scopedEndpointPair{from, to}
 			if !seenEndpoints[epKey] {
 				if seenEndpoints == nil {
@@ -136,19 +151,46 @@ func measureScopedDirection(ctx context.Context, g *layoutgraph.Graph) (scopedDi
 				m.directedLeafBackward++
 			}
 		}
-		if seenPairs[key] {
-			continue
+		agg := pairs[key]
+		if agg == nil {
+			agg = &pairAgg{
+				directed:     directed,
+				along:        along,
+				crossDist:    crossDist,
+				sep:          sep,
+				hasChildDesc: from != a || to != b,
+				allEpSepFwd:  epSepFwd,
+				minEpSep:     epSep,
+			}
+			pairs[key] = agg
+			pairOrder = append(pairOrder, key)
+		} else {
+			if from != a || to != b {
+				agg.hasChildDesc = true
+			}
+			if !epSepFwd {
+				agg.allEpSepFwd = false
+			}
+			if epSep < agg.minEpSep {
+				agg.minEpSep = epSep
+			}
 		}
-		seenPairs[key] = true
+	}
 
-		if directed {
+	for _, key := range pairOrder {
+		agg := pairs[key]
+		sep := agg.sep
+		if sep < -2 && agg.hasChildDesc && agg.allEpSepFwd {
+			sep = agg.minEpSep
+		}
+		if agg.directed {
 			m.directedTotal++
 			if sep >= -2 {
 				m.directedSepForward++
 				m.directedCenterForward++
-			} else if along > 10 && along >= crossDist*0.5 {
+			} else if agg.along > 10 && agg.along >= agg.crossDist*0.5 {
 				m.directedCenterForward++
-			} else if along < -10 {
+			} else if agg.along < -10 {
 				m.directedBackward++
 			} else {
 				m.directedPerp++
@@ -157,7 +199,7 @@ func measureScopedDirection(ctx context.Context, g *layoutgraph.Graph) (scopedDi
 			m.neutralTotal++
 			if sep >= -2 {
 				m.neutralSepForward++
-			} else if along < -10 {
+			} else if agg.along < -10 {
 				m.neutralBackward++
 			}
 		}
@@ -526,28 +568,35 @@ func selectDirectedScopes(
 		var bestCand evaluatedDirectedCandidate
 		hasBest := false
 
-		evalVariant := func(opts engine.DirectedCandidateOptions) error {
+		evalOne := func(opts engine.DirectedCandidateOptions) (evaluatedDirectedCandidate, bool, error) {
 			candGraph, err := engine.DirectedScopeCandidate(ctx, incumbent.graph, input.graph, declOrder, authoredNears, opts)
 			if err != nil || candGraph == incumbent.graph {
-				return err
+				return evaluatedDirectedCandidate{}, false, err
 			}
 			candRes, err := evaluateSeedResult(ctx, input, candGraph)
 			if err != nil {
-				return err
+				return evaluatedDirectedCandidate{}, false, err
 			}
 			candDir, err := measureScopedDirection(ctx, candGraph)
 			if err != nil {
-				return err
+				return evaluatedDirectedCandidate{}, false, err
 			}
 			candInsp, err := quality.Inspect(ctx, candGraph)
 			if err != nil {
-				return err
+				return evaluatedDirectedCandidate{}, false, err
 			}
-			ec := evaluatedDirectedCandidate{
+			return evaluatedDirectedCandidate{
 				res:   candRes,
 				dir:   candDir,
 				insp:  candInsp,
 				diags: countRouteDiagonals(candGraph),
+			}, true, nil
+		}
+
+		evalVariant := func(opts engine.DirectedCandidateOptions) error {
+			ec, ok, err := evalOne(opts)
+			if err != nil || !ok {
+				return err
 			}
 			if !hasBest || directedCandidateBetter(ec, bestCand) {
 				bestCand = ec
@@ -575,151 +624,204 @@ func selectDirectedScopes(
 			return incumbent, nil
 		}
 
-		// Finish the single winning candidate through the exact same
-		// finishSelectedLayout pipeline already applied to incumbent so every
-		// comparison is apples-to-apples and sibling-fan refinement runs once.
-		finishedCand, err := finishSelectedLayout(ctx, source, input, bestCand.res, refineRoutes)
-		if err != nil {
-			return incumbent, err
-		}
-		candRes, err := evaluateSeedResult(ctx, input, finishedCand.graph)
-		if err != nil {
-			return incumbent, err
-		}
-		afterDir, err := measureScopedDirection(ctx, candRes.graph)
-		if err != nil {
-			return incumbent, err
-		}
-		afterInsp, err := quality.Inspect(ctx, candRes.graph)
-		if err != nil {
-			return incumbent, err
-		}
-
-		candidate := candRes
-		afterDiags := countRouteDiagonals(candidate.graph)
-		candGraph := candidate.graph
-
-		// 1. Never introduce hard geometric defects or new diagonal fallbacks.
-		if afterInsp.NodeOverlaps > beforeInsp.NodeOverlaps ||
-			afterInsp.RouteObstructions > beforeInsp.RouteObstructions ||
-			afterInsp.TextOcclusions > beforeInsp.TextOcclusions ||
-			afterDiags > beforeDiags {
-			return incumbent, nil
-		}
-		dirGain := beforeDir.badness - afterDir.badness
-		if afterInsp.HiddenTerminals > beforeInsp.HiddenTerminals && dirGain < 6 && afterDiags >= beforeDiags {
-			return incumbent, nil
-		}
-
-		beforeAR := graphAspect(incumbent.graph)
-		afterAR := graphAspect(candGraph)
-		areaRatio := candidate.score.area / math.Max(1, beforeScore.area)
-		lenRatio := 1.0
-		if beforeInsp.RouteLength > 0 {
-			lenRatio = afterInsp.RouteLength / beforeInsp.RouteLength
-		}
-
-		if dirGain <= 0 {
-			if afterDir.badness > beforeDir.badness {
-				return incumbent, nil
+		finishAndAccept := func(pick evaluatedDirectedCandidate) (seedResult, bool, error) {
+			// Finish the winning candidate through the exact same
+			// finishSelectedLayout pipeline already applied to incumbent so every
+			// comparison is apples-to-apples and sibling-fan refinement runs once.
+			finishedCand, err := finishSelectedLayout(ctx, source, input, pick.res, refineRoutes)
+			if err != nil {
+				return incumbent, false, err
 			}
-			// Never trade real interior crossings or severe ribbon flattening
-			// when there is zero directional gain.
-			if afterInsp.InteriorCrossings > beforeInsp.InteriorCrossings {
-				return incumbent, nil
+			candRes, err := evaluateSeedResult(ctx, input, finishedCand.graph)
+			if err != nil {
+				return incumbent, false, err
 			}
-			if afterAR > 3.0*beforeAR && afterAR > 4.0 {
-				return incumbent, nil
+			afterDir, err := measureScopedDirection(ctx, candRes.graph)
+			if err != nil {
+				return incumbent, false, err
 			}
-			if !beforeCrowdedComputed {
-				beforeCrowded = countCrowdedDirectedHubs(incumbent.graph, input.graph, authoredNears, fixedSize, requireBloated)
+			afterInsp, err := quality.Inspect(ctx, candRes.graph)
+			if err != nil {
+				return incumbent, false, err
 			}
-			afterCrowded := countCrowdedDirectedHubs(candGraph, input.graph, authoredNears, fixedSize, requireBloated)
-			betterCross := afterInsp.InteriorCrossings < beforeInsp.InteriorCrossings ||
-				(afterInsp.InteriorCrossings == beforeInsp.InteriorCrossings && afterInsp.Crossings < beforeInsp.Crossings)
-			betterDiag := afterInsp.Crossings <= beforeInsp.Crossings && afterDiags < beforeDiags
-			hubAreaCap := beforeScore.area * 1.65
-			hubLenOK := true
-			if hasContainers {
-				hubAreaCap = beforeScore.area * 1.25
-				hubLenOK = lenRatio <= 1.15
+
+			candidate := candRes
+			afterDiags := countRouteDiagonals(candidate.graph)
+			candGraph := candidate.graph
+
+			// 1. Never introduce hard geometric defects or new diagonal fallbacks.
+			if afterInsp.NodeOverlaps > beforeInsp.NodeOverlaps ||
+				afterInsp.RouteObstructions > beforeInsp.RouteObstructions ||
+				afterInsp.TextOcclusions > beforeInsp.TextOcclusions ||
+				afterDiags > beforeDiags {
+				return incumbent, false, nil
 			}
-			betterHub := afterInsp.Crossings <= beforeInsp.Crossings && afterDiags <= beforeDiags &&
-				afterInsp.HiddenTerminals <= beforeInsp.HiddenTerminals &&
-				afterCrowded < beforeCrowded && candidate.score.area <= hubAreaCap && hubLenOK
-			betterScore := afterInsp.Crossings <= beforeInsp.Crossings && afterDiags <= beforeDiags &&
-				candidate.score.compare(beforeScore) < 0 && candidate.score.area <= beforeScore.area*1.15
-			betterLeafDir := afterInsp.Crossings <= beforeInsp.Crossings && afterDiags <= beforeDiags &&
-				afterInsp.HiddenTerminals <= beforeInsp.HiddenTerminals &&
-				afterDir.directedLeafBackward < beforeDir.directedLeafBackward &&
-				candidate.score.area <= beforeScore.area*1.25 && lenRatio <= 1.25
-			if betterCross || betterDiag || betterHub || betterScore || betterLeafDir {
-				candidate.seed = incumbent.seed
-				return candidate, nil
+			dirGain := beforeDir.badness - afterDir.badness
+			if afterInsp.HiddenTerminals > beforeInsp.HiddenTerminals && dirGain < 6 && afterDiags >= beforeDiags {
+				return incumbent, false, nil
 			}
-			return incumbent, nil
+
+			beforeAR := graphAspect(incumbent.graph)
+			afterAR := graphAspect(candGraph)
+			areaRatio := candidate.score.area / math.Max(1, beforeScore.area)
+			lenRatio := 1.0
+			if beforeInsp.RouteLength > 0 {
+				lenRatio = afterInsp.RouteLength / beforeInsp.RouteLength
+			}
+
+			if dirGain <= 0 {
+				if afterDir.badness > beforeDir.badness {
+					return incumbent, false, nil
+				}
+				// Never trade real interior crossings or severe ribbon flattening
+				// when there is zero directional gain.
+				if afterInsp.InteriorCrossings > beforeInsp.InteriorCrossings {
+					return incumbent, false, nil
+				}
+				if afterAR > 3.0*beforeAR && afterAR > 4.0 {
+					return incumbent, false, nil
+				}
+				if !beforeCrowdedComputed {
+					beforeCrowded = countCrowdedDirectedHubs(incumbent.graph, input.graph, authoredNears, fixedSize, requireBloated)
+					beforeCrowdedComputed = true
+				}
+				afterCrowded := countCrowdedDirectedHubs(candGraph, input.graph, authoredNears, fixedSize, requireBloated)
+				betterCross := afterInsp.InteriorCrossings < beforeInsp.InteriorCrossings ||
+					(afterInsp.InteriorCrossings == beforeInsp.InteriorCrossings && afterInsp.Crossings < beforeInsp.Crossings)
+				betterDiag := afterInsp.Crossings <= beforeInsp.Crossings && afterDiags < beforeDiags
+				hubAreaCap := beforeScore.area * 1.65
+				hubLenOK := true
+				if hasContainers {
+					hubAreaCap = beforeScore.area * 1.25
+					hubLenOK = lenRatio <= 1.15
+				}
+				betterHub := afterInsp.Crossings <= beforeInsp.Crossings && afterDiags <= beforeDiags &&
+					afterInsp.HiddenTerminals <= beforeInsp.HiddenTerminals &&
+					afterCrowded < beforeCrowded && candidate.score.area <= hubAreaCap && hubLenOK
+				betterScore := afterInsp.Crossings <= beforeInsp.Crossings && afterDiags <= beforeDiags &&
+					candidate.score.compare(beforeScore) < 0 && candidate.score.area <= beforeScore.area*1.15
+				betterLeafDir := afterInsp.Crossings <= beforeInsp.Crossings && afterDiags <= beforeDiags &&
+					afterInsp.HiddenTerminals <= beforeInsp.HiddenTerminals &&
+					afterDir.directedLeafBackward < beforeDir.directedLeafBackward &&
+					candidate.score.area <= beforeScore.area*1.25 && lenRatio <= 1.25
+				if betterCross || betterDiag || betterHub || betterScore || betterLeafDir {
+					candidate.seed = incumbent.seed
+					return candidate, true, nil
+				}
+				return incumbent, false, nil
+			}
+
+			// Positive direction gain: enforce principled, monotonic quality
+			// guardrails so direction is not forced when it makes the drawing
+			// significantly uglier.
+			extraCross := afterInsp.Crossings - beforeInsp.Crossings
+			extraInterior := float64(afterInsp.InteriorCrossings - beforeInsp.InteriorCrossings)
+			worstExtraCross := math.Max(extraCross, extraInterior)
+
+			// 2. Crossing blowup caps:
+			// - If the incumbent had zero backward edges and zero diagonals (only
+			//   perpendicular sibling edges), reject extra crossings unless a large
+			//   share of the diagram was perpendicular and crossings rise by <= 1.
+			if beforeDir.directedBackward == 0 && beforeDiags == 0 && worstExtraCross > 0 {
+				if beforeDir.directedPerp*3 < beforeDir.directedTotal || worstExtraCross > 1 {
+					return incumbent, false, nil
+				}
+			}
+			// - Require crossing increases >= 4 to be earned by proportionate
+			//   directional gains (or eliminated hard text/terminal/diagonal
+			//   readability defects), and reject planar-to-tangle blowups.
+			readabilityGain := 4*float64(max(0, beforeInsp.TextOcclusions-afterInsp.TextOcclusions)) +
+				2*float64(max(0, beforeInsp.HiddenTerminals-afterInsp.HiddenTerminals)) +
+				4*float64(max(0, beforeDiags-afterDiags))
+			// For dense, already-crossing graphs where the incumbent violates the
+			// explicit direction on a large share of edges (>=40% backward) and the
+			// candidate achieves 100% forward compliance, use a lighter crossing-to-
+			// direction ratio so improvements to the sideways incumbent do not block
+			// explicit direction on non-planar bipartite DAGs like K_{5,5}.
+			crossRatio := 2.5
+			if afterDir.badness == 0 && beforeInsp.Crossings >= 10 &&
+				beforeDir.directedTotal > 0 && beforeDir.directedBackward*5 >= beforeDir.directedTotal*2 {
+				crossRatio = 1.25
+			}
+			if worstExtraCross >= 4 && (dirGain+readabilityGain < crossRatio*worstExtraCross || worstExtraCross > 40) {
+				return incumbent, false, nil
+			}
+			if beforeInsp.Crossings == 0 && beforeDiags == 0 &&
+				(afterInsp.Crossings >= 10 || afterInsp.InteriorCrossings >= 10) {
+				return incumbent, false, nil
+			}
+			if beforeDiags == 0 && worstExtraCross >= 2 && dirGain <= 6 &&
+				(afterInsp.Crossings >= beforeInsp.Crossings*2 || afterInsp.InteriorCrossings >= beforeInsp.InteriorCrossings*2) {
+				return incumbent, false, nil
+			}
+
+			// 3. Area and decoupled aspect-ratio bloat caps.
+			if areaRatio > 2.2 && afterDiags >= beforeDiags && beforeDir.directedSepForward > 0 &&
+				(worstExtraCross > 0 || areaRatio > 2.8) {
+				return incumbent, false, nil
+			}
+			if afterAR > 3.0*beforeAR && afterAR > 5.0 {
+				if areaRatio > 1.8 || (afterDir.directedBackward > 0 && afterAR > 6.0 && graphMaxDim(candGraph) > 1500) {
+					return incumbent, false, nil
+				}
+			}
+
+			// 4. Simultaneous crossing + wire-length/area degradation caps.
+			if worstExtraCross > 0 && beforeDiags == 0 {
+				if lenRatio > 2.2 || (areaRatio > 2.0 && lenRatio > 2.0) ||
+					(beforeInsp.InteriorCrossings <= 1 && worstExtraCross >= 2 && lenRatio > 1.8) {
+					return incumbent, false, nil
+				}
+			}
+
+			// 5. Undirected/bidirectional-only scopes should never double wire
+			// length or add crossings just to enforce declaration-order layering.
+			if beforeDir.directedTotal == 0 && (worstExtraCross > 0 || lenRatio > 2.0) {
+				return incumbent, false, nil
+			}
+
+			candidate.seed = incumbent.seed
+			return candidate, true, nil
 		}
 
-		// Positive direction gain: enforce principled, monotonic quality
-		// guardrails so direction is not forced when it makes the drawing
-		// significantly uglier.
-		extraCross := afterInsp.Crossings - beforeInsp.Crossings
-		extraInterior := float64(afterInsp.InteriorCrossings - beforeInsp.InteriorCrossings)
-		worstExtraCross := math.Max(extraCross, extraInterior)
-
-		// 2. Crossing blowup caps:
-		// - If the incumbent had zero backward edges and zero diagonals (only
-		//   perpendicular sibling edges), reject extra crossings unless a large
-		//   share of the diagram was perpendicular and crossings rise by <= 1.
-		if beforeDir.directedBackward == 0 && beforeDiags == 0 && worstExtraCross > 0 {
-			if beforeDir.directedPerp*3 < beforeDir.directedTotal || worstExtraCross > 1 {
-				return incumbent, nil
+		// When the best rigid directed layout still has a backward edge across
+		// containers, test splitting disconnected interior subcomponents of
+		// multi-rank cyclic containers across ranks. Promote the split layout
+		// only if it improves direction/quality AND passes all acceptance caps,
+		// otherwise fall back cleanly to the best rigid candidate.
+		if hasContainers && bestCand.dir.directedBackward > 0 {
+			splitOpts := []engine.DirectedCandidateOptions{
+				{Compact: true, AlignEndpoints: true, SplitCyclicContainers: true, FixedSize: fixedSize},
 			}
-		}
-		// - Require crossing increases >= 4 to be earned by proportionate
-		//   directional gains (or eliminated hard text/terminal/diagonal
-		//   readability defects), and reject planar-to-tangle blowups.
-		readabilityGain := 4*float64(max(0, beforeInsp.TextOcclusions-afterInsp.TextOcclusions)) +
-			2*float64(max(0, beforeInsp.HiddenTerminals-afterInsp.HiddenTerminals)) +
-			4*float64(max(0, beforeDiags-afterDiags))
-		if worstExtraCross >= 4 && (dirGain+readabilityGain < 2.5*worstExtraCross || worstExtraCross > 40) {
-			return incumbent, nil
-		}
-		if beforeInsp.Crossings == 0 && beforeDiags == 0 &&
-			(afterInsp.Crossings >= 10 || afterInsp.InteriorCrossings >= 10) {
-			return incumbent, nil
-		}
-		if beforeDiags == 0 && worstExtraCross >= 2 && dirGain <= 6 &&
-			(afterInsp.Crossings >= beforeInsp.Crossings*2 || afterInsp.InteriorCrossings >= beforeInsp.InteriorCrossings*2) {
-			return incumbent, nil
-		}
-
-		// 3. Area and decoupled aspect-ratio bloat caps.
-		if areaRatio > 2.2 && afterDiags >= beforeDiags && beforeDir.directedSepForward > 0 &&
-			(worstExtraCross > 0 || areaRatio > 2.8) {
-			return incumbent, nil
-		}
-		if afterAR > 3.0*beforeAR && afterAR > 5.0 {
-			if areaRatio > 1.8 || (afterDir.directedBackward > 0 && afterAR > 6.0 && graphMaxDim(candGraph) > 1500) {
-				return incumbent, nil
+			if maxTrials >= 3 {
+				splitOpts = append(splitOpts, engine.DirectedCandidateOptions{
+					Compact: false, AlignEndpoints: true, SplitCyclicContainers: true, FixedSize: fixedSize,
+				})
+			}
+			var bestSplit evaluatedDirectedCandidate
+			hasSplit := false
+			for _, so := range splitOpts {
+				ec, ok, err := evalOne(so)
+				if err != nil {
+					return incumbent, err
+				}
+				if ok && (!hasSplit || directedCandidateBetter(ec, bestSplit)) {
+					bestSplit = ec
+					hasSplit = true
+				}
+			}
+			if hasSplit && directedCandidateBetter(bestSplit, bestCand) {
+				res, accepted, err := finishAndAccept(bestSplit)
+				if err != nil {
+					return incumbent, err
+				}
+				if accepted {
+					return res, nil
+				}
 			}
 		}
 
-		// 4. Simultaneous crossing + wire-length/area degradation caps.
-		if worstExtraCross > 0 && beforeDiags == 0 {
-			if lenRatio > 2.2 || (areaRatio > 2.0 && lenRatio > 2.0) ||
-				(beforeInsp.InteriorCrossings <= 1 && worstExtraCross >= 2 && lenRatio > 1.8) {
-				return incumbent, nil
-			}
-		}
-
-		// 5. Undirected/bidirectional-only scopes should never double wire
-		// length or add crossings just to enforce declaration-order layering.
-		if beforeDir.directedTotal == 0 && (worstExtraCross > 0 || lenRatio > 2.0) {
-			return incumbent, nil
-		}
-
-		candidate.seed = incumbent.seed
-		return candidate, nil
+		res, _, err := finishAndAccept(bestCand)
+		return res, err
 	})
 }

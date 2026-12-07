@@ -103,6 +103,38 @@ type searchNodeContext struct {
 	verticalEntry, horizontalEntry       *priorityQueueEntry
 }
 
+func (router *ovgEdgeRouter) ensureLabelBoxes() (*routeLabelBoxes, error) {
+	if router.labelBoxes != nil {
+		return router.labelBoxes, nil
+	}
+	selected := make(map[*layoutgraph.Edge]struct{}, len(router.edges))
+	for _, e := range router.edges {
+		if err := router.work.step(); err != nil {
+			return nil, err
+		}
+		selected[e] = struct{}{}
+	}
+	var existingEdges []*layoutgraph.Edge
+	for _, e := range router.graph.Edges {
+		if err := router.work.step(); err != nil {
+			return nil, err
+		}
+		if _, isSelected := selected[e]; !isSelected {
+			existingEdges = append(existingEdges, e)
+		}
+	}
+	var ovgEdges []*OVGEdge
+	if router.ovg != nil {
+		ovgEdges = router.ovg.Edges
+	}
+	boxes, err := newRouteLabelBoxes(router.graph.Nodes, existingEdges, ovgEdges, router.work)
+	if err != nil {
+		return nil, err
+	}
+	router.labelBoxes = boxes
+	return router.labelBoxes, nil
+}
+
 func (router *ovgEdgeRouter) bindWork(ctx context.Context) error {
 	if router.work == nil {
 		guard, err := newRouteSearchWorkGuard(ctx, router.flavor, maxRouteSearchWorkUnits)
@@ -184,7 +216,7 @@ func newSharingOVGEdgeRouter(
 		edges:              orderedEdges,
 		pointToRoute:       make(map[geo.Point][]*Route),
 		turnCost:           g.TurnCost(),
-		crossingCost:       g.CrossingCost(),
+		crossingCost:       math.Max(g.CrossingCost(), g.TurnCost()*1.5),
 		nonCenterPortCost:  g.NonCenterPortCost(),
 		edgeSet:            newOvgEdgeSet(),
 		hasNearbyEdge:      make(map[*OVGEdge]struct{}),
@@ -451,6 +483,22 @@ func (router *ovgEdgeRouter) generateRoutes(ctx context.Context, straightLineFal
 				if err != nil {
 					resp.Err = err
 					return resp
+				}
+			}
+			if router.considerNodeLabels && len(ovgNodes) > 1 {
+				boxes, err := router.ensureLabelBoxes()
+				if err != nil {
+					resp.Err = err
+					return resp
+				}
+				intersects, err := boxes.routeIntersectsEdgeLabel(ovgNodes, edge, router.work)
+				if err != nil {
+					resp.Err = err
+					return resp
+				}
+				if intersects {
+					ovgNodes = nil
+					distance = 0
 				}
 			}
 		}
@@ -838,22 +886,21 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 	occupiedEdges := make([]*layoutgraph.Edge, 0, 32)
 	overlappingEdges := make([]*layoutgraph.Edge, 0, 32)
 
-	// When node labels are obstacles, every labelled node other than the
-	// edge's endpoints contributes one label box. The boxes and their
-	// per-edge intersections are cached on the router (see routeLabelBoxes).
+	// When labels are obstacles (incremental RouteEdges or explicit label
+	// avoidance), every labelled node other than the edge's endpoints and every
+	// pre-existing placed edge label contribute an obstacle box. The boxes and
+	// their per-edge intersections are cached on the router (see routeLabelBoxes).
 	nodeLabelBoxCount := 0
 	if router.considerNodeLabels {
-		if router.labelBoxes == nil {
-			router.labelBoxes = newRouteLabelBoxes(originalGraph.Nodes, g.Edges)
+		boxes, err := router.ensureLabelBoxes()
+		if err != nil {
+			return nil, 0, err
 		}
-		for _, n := range originalGraph.Nodes {
+		for i := range boxes.boxes {
 			if err := router.work.step(); err != nil {
 				return nil, 0, err
 			}
-			if n == gSource || n == gTarget {
-				continue
-			}
-			if n.Label != nil && n.Label.Text != "" {
+			if boxes.appliesTo(i, gEdge) {
 				nodeLabelBoxCount++
 			}
 		}
@@ -875,13 +922,26 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 		return nil, 0, err
 	}
 	if quickRoute != nil {
-		return quickRoute, distance, nil
+		intersects := false
+		if router.considerNodeLabels {
+			intersects, err = router.labelBoxes.routeIntersectsEdgeLabel(quickRoute, gEdge, router.work)
+			if err != nil {
+				return nil, 0, err
+			}
+		}
+		if !intersects {
+			return quickRoute, distance, nil
+		}
 	}
 
 	labelBoxHitCost := router.turnCost
 	if avoidNodeLabels(ctx) {
 		labelBoxHitCost = router.turnCost * 4
 	}
+	// Detouring around an already-placed edge label between aligned endpoints
+	// requires a 4-turn U-detour plus detour wire length, so price pre-existing
+	// edge-label hits above 4 turns.
+	edgeLabelBoxHitCost := router.turnCost * 8
 	// Quick routes need no search scratch. For the next search, clear only
 	// states reached by the previous edge on this visibility graph.
 	nodeCount := len(g.Nodes)
@@ -1174,6 +1234,25 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 		if err != nil {
 			return nil, 0, err
 		}
+		unshareableOccupiedCount := 0
+		if isOnNodeOfRoute && !areAllOccupiedRoutesShareable {
+			if len(occupiedEdges) == 1 {
+				unshareableOccupiedCount = 1
+			} else {
+				for idx := range occupiedEdges {
+					shareable, err := edgeCanOverlapEdgesGuarded(gEdge, occupiedEdges[idx:idx+1], sourceClusterNodes, targetClusterNodes, router.work)
+					if err != nil {
+						return nil, 0, err
+					}
+					if !shareable {
+						unshareableOccupiedCount++
+					}
+				}
+				if unshareableOccupiedCount == 0 {
+					unshareableOccupiedCount = 1
+				}
+			}
+		}
 
 		for _, e := range leastDistanceNode.Edges {
 			if err := router.work.step(); err != nil {
@@ -1403,7 +1482,8 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 					}
 				}
 			} else if adjacentNode.IsNodeCenter {
-				nextDistance = basicallyInfinity
+				// Never traverse a non-target node's center (routing through an unrelated shape).
+				continue
 			} else {
 				// Reset overlappingEdges array for reuse
 				overlappingEdges = overlappingEdges[:0]
@@ -1459,35 +1539,30 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 				if isProhibitedSharing {
 					nextDistance = sharedRouteCost
 				} else {
-					isCrossing := false
-					// There's two cases of crossing:
-					// 1. When an OVG node is at the intersection
-					// 2. When there isn't
+					crossings := 0
+					// There's two disjoint cases of crossing:
+					// 1. Passing through unshareable route(s) at leastDistanceNode
+					// 2. Crossing perpendicular route segment(s) in the open interior of e
 
-					// Case 1
-					if isOnNodeOfRoute && !isAdjacentNodeOnRoute && !areAllOccupiedRoutesShareable {
-						isCrossing = true
+					// Case 1: charge every unshareable route occupying leastDistanceNode
+					// (without suppressing adjacent parallel tracks where adjacentNode
+					// also lies on another route).
+					if leastDistanceNode != source && unshareableOccupiedCount > 0 {
+						crossings += unshareableOccupiedCount
 					}
 
-					// Case 2
-					if !isCrossing && (leastDistanceNode != source) {
-						// If coming from source or going towards target, it'll intersect with other edges, and that's fine
-						// Even if node is not on a route, still have to check for if it's crossing while not sharing a node.
-						//       +
-						//       |
-						//       |
-						// +-----------+
-						//       |
-						//       |
-						//       +
+					// Case 2: add all mid-span crossings along e (ovgCrossingIndex
+					// excludes segments sharing a vertex with e, so this is disjoint
+					// from Case 1).
+					if leastDistanceNode != source {
 						if err := router.work.step(); err != nil {
 							return nil, 0, err
 						}
-						isCrossing = router.crossings.isCrossed(e)
+						crossings += router.crossings.crossingsFor(e)
 					}
 
-					if isCrossing {
-						nextDistance += router.crossingCost
+					if crossings > 0 {
+						nextDistance += float64(crossings) * router.crossingCost
 					}
 				}
 			}
@@ -1503,15 +1578,19 @@ func (router *ovgEdgeRouter) search(ctx context.Context, gEdge *layoutgraph.Edge
 				}
 			}
 
-			// Check intersection with node label boxes: one step per box and one
-			// turn cost per intersected box, added one at a time as before.
+			// Check intersection with label boxes: one step per box and
+			// labelBoxHitCost per intersected box.
 			if nodeLabelBoxCount > 0 {
 				if err := router.work.stepN(nodeLabelBoxCount); err != nil {
 					return nil, 0, err
 				}
 				for _, hit := range router.labelBoxes.hitsFor(e) {
-					if n := router.labelBoxes.nodes[hit]; n != gSource && n != gTarget {
-						nextDistance += labelBoxHitCost
+					if router.labelBoxes.appliesTo(int(hit), gEdge) {
+						if router.labelBoxes.ownerEdges[hit] != nil {
+							nextDistance += edgeLabelBoxHitCost
+						} else {
+							nextDistance += labelBoxHitCost
+						}
 					}
 				}
 			}
@@ -2052,6 +2131,7 @@ func (router *ovgEdgeRouter) addRoute(route *Route) error {
 
 	router.routes = append(router.routes, route)
 	router.routedEdges = append(router.routedEdges, route.GEdge)
+	router.crossings.beginRoute()
 	for i := 0; i < len(route.OVGNodes); i++ {
 		if err := router.work.step(); err != nil {
 			return err

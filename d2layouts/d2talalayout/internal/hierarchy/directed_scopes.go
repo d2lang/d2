@@ -14,12 +14,13 @@ import (
 
 // DirectedScopeOptions configures one scoped directed-layout trial.
 type DirectedScopeOptions struct {
-	Compact         bool
-	LatestRanks     bool
-	AlignEndpoints  bool
-	EnableFacePorts bool
-	Measured        map[layoutgraph.EntityID]*layoutgraph.Node
-	FixedSize       map[layoutgraph.EntityID]bool
+	Compact               bool
+	LatestRanks           bool
+	AlignEndpoints        bool
+	EnableFacePorts       bool
+	SplitCyclicContainers bool
+	Measured              map[layoutgraph.EntityID]*layoutgraph.Node
+	FixedSize             map[layoutgraph.EntityID]bool
 }
 
 // PlaceDirectedScopes lays out the direct children of every scope (root or
@@ -158,6 +159,25 @@ func (p *directedScopePlacer) visit(ctx context.Context, parent *layoutgraph.Nod
 	changedOrigTL := make(map[*layoutgraph.Node]geo.Point)
 	childRepacked := make(map[*layoutgraph.Node][]*layoutgraph.Node)
 	needSnap := len(children) > 1 || (parent != nil && !canRefit)
+	var origRects map[*layoutgraph.Node]effectiveRect
+	var immovableSiblings map[*layoutgraph.Node]bool
+	if len(children) > 1 && canRefit {
+		origRects = make(map[*layoutgraph.Node]effectiveRect, len(children))
+		immovableSiblings = make(map[*layoutgraph.Node]bool, len(children))
+		for _, child := range children {
+			if err := p.guard.Step(); err != nil {
+				return false, nil, err
+			}
+			if r, ok := nodeEffectiveRect(child); ok {
+				origRects[child] = r
+			}
+			imm, err := p.isImmovableSibling(child)
+			if err != nil {
+				return false, nil, err
+			}
+			immovableSiblings[child] = imm
+		}
+	}
 	for _, child := range children {
 		if !child.IsContainer() || child.TopLeft == nil {
 			continue
@@ -259,6 +279,37 @@ func (p *directedScopePlacer) visit(ctx context.Context, parent *layoutgraph.Nod
 		return nil
 	}
 
+	resolveGrown := func(forceAll bool) error {
+		if forceAll || len(grown) == 0 {
+			return rollbackGrown(forceAll)
+		}
+		if len(children) > 1 && canRefit {
+			// Anchor every grown child back at its original TopLeft before
+			// attempting minimum-displacement sibling separation.
+			for _, gs := range grown {
+				if gs.child.TopLeft == nil {
+					continue
+				}
+				dx, dy := gs.origTL.X-gs.child.TopLeft.X, gs.origTL.Y-gs.child.TopLeft.Y
+				if dx != 0 || dy != 0 {
+					translateSubtree(p.g, gs.child, dx, dy)
+				}
+			}
+			grownSet := make(map[*layoutgraph.Node]bool, len(grown))
+			for _, gs := range grown {
+				grownSet[gs.child] = true
+			}
+			pushed, err := p.pushSiblingsForGrown(children, grownSet, origRects, immovableSiblings)
+			if err != nil {
+				return err
+			}
+			if pushed {
+				return nil
+			}
+		}
+		return rollbackGrown(false)
+	}
+
 	collectRepacked := func(extra []*layoutgraph.Node) []*layoutgraph.Node {
 		var out []*layoutgraph.Node
 		for _, child := range children {
@@ -271,9 +322,10 @@ func (p *directedScopePlacer) visit(ctx context.Context, parent *layoutgraph.Nod
 	}
 
 	// If this scope has no explicit direction, never bleed an ancestor direction
-	// into it. Only refit its container frame if a directed descendant changed.
+	// into it. Push movable siblings to make room for grown directed children
+	// and refit the container frame when permitted.
 	if parentDir == geo.NONE {
-		if err := rollbackGrown(parent != nil && !canRefit); err != nil {
+		if err := resolveGrown(parent != nil && !canRefit); err != nil {
 			return false, nil, err
 		}
 		descendantChanged := len(changedChildren) > 0
@@ -288,7 +340,7 @@ func (p *directedScopePlacer) visit(ctx context.Context, parent *layoutgraph.Nod
 		return false, nil, err
 	}
 	if !placed {
-		if err := rollbackGrown(parent != nil && !canRefit); err != nil {
+		if err := resolveGrown(parent != nil && !canRefit); err != nil {
 			return false, nil, err
 		}
 		descendantChanged := len(changedChildren) > 0
@@ -298,6 +350,252 @@ func (p *directedScopePlacer) visit(ctx context.Context, parent *layoutgraph.Nod
 		return descendantChanged, collectRepacked(nil), nil
 	}
 	return true, collectRepacked(scopeRepacked), nil
+}
+
+type effectiveRect struct {
+	x0, y0, x1, y1 float64
+}
+
+func nodeEffectiveRect(n *layoutgraph.Node) (effectiveRect, bool) {
+	if n == nil || n.TopLeft == nil {
+		return effectiveRect{}, false
+	}
+	return effectiveRect{
+		x0: n.TopLeft.X - n.LoopOffsets[geo.Left],
+		y0: n.TopLeft.Y - n.LoopOffsets[geo.Top],
+		x1: n.TopLeft.X + n.Width + n.LoopOffsets[geo.Right],
+		y1: n.TopLeft.Y + n.Height + n.LoopOffsets[geo.Bottom],
+	}, true
+}
+
+func (p *directedScopePlacer) isImmovableSibling(n *layoutgraph.Node) (bool, error) {
+	if n == nil {
+		return true, nil
+	}
+	if n.FixedTopLeft != nil || p.authoredNears[n.ID] ||
+		n.Sequence != nil || p.g.IsSequenceVessel(n) || n.IsClusterVessel() ||
+		n.Cluster != nil || p.g.NodeToTree[n] != nil || isTreeSentinelNode(p.g, n) {
+		return true, nil
+	}
+	for _, desc := range p.g.AllDescendantNodes(n, false) {
+		if err := p.guard.Step(); err != nil {
+			return false, err
+		}
+		if desc.FixedTopLeft != nil || p.authoredNears[desc.ID] {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// pushSiblingsForGrown resolves overlaps caused by grown directed children
+// inside a refittable undirected scope by pushing movable siblings outward
+// along their side-preserving minimum-displacement axis. It either reaches a
+// completely overlap-free state for all touched siblings or atomically restores
+// all sibling positions and returns false.
+func (p *directedScopePlacer) pushSiblingsForGrown(
+	children []*layoutgraph.Node,
+	grownSet map[*layoutgraph.Node]bool,
+	origRects map[*layoutgraph.Node]effectiveRect,
+	immovable map[*layoutgraph.Node]bool,
+) (bool, error) {
+	allSnaps := make([][]nodePosSnap, 0, len(children))
+	snapByChild := make(map[*layoutgraph.Node][]nodePosSnap, len(children))
+	grownList := make([]*layoutgraph.Node, 0, len(grownSet))
+	for _, c := range children {
+		if err := p.guard.Step(); err != nil {
+			return false, err
+		}
+		snap := snapshotSubtree(p.g, c)
+		if err := p.guard.Add(int64(len(snap))); err != nil {
+			return false, err
+		}
+		allSnaps = append(allSnaps, snap)
+		snapByChild[c] = snap
+		if grownSet[c] {
+			grownList = append(grownList, c)
+		}
+	}
+	restoreAll := func() {
+		for _, snap := range allSnaps {
+			restoreSubtree(snap)
+		}
+	}
+
+	touched := make(map[*layoutgraph.Node]bool, len(children))
+	distToGrown := make(map[*layoutgraph.Node]float64, len(children))
+	for _, c := range children {
+		if grownSet[c] {
+			touched[c] = true
+			distToGrown[c] = 0
+			continue
+		}
+		cr, okC := origRects[c]
+		if !okC {
+			distToGrown[c] = math.Inf(1)
+			continue
+		}
+		bestD := math.Inf(1)
+		for _, gNode := range grownList {
+			if err := p.guard.Step(); err != nil {
+				restoreAll()
+				return false, err
+			}
+			gr, okG := origRects[gNode]
+			if !okG {
+				continue
+			}
+			dx := math.Max(0, math.Max(gr.x0-cr.x1, cr.x0-gr.x1))
+			dy := math.Max(0, math.Max(gr.y0-cr.y1, cr.y0-gr.y1))
+			d := dx*dx + dy*dy
+			if d < bestD {
+				bestD = d
+			}
+		}
+		distToGrown[c] = bestD
+	}
+
+	// Sort a working copy into strict static outward priority order:
+	// immovable < grown < movable ordered by original distance from grownSet,
+	// breaking ties by node ID. Iterating pairs in this order makes the push
+	// cascade monotonic and completely independent of g.Containers[parent]
+	// slice order.
+	ordered := append([]*layoutgraph.Node(nil), children...)
+	xsort.Func(ordered, func(a, b *layoutgraph.Node) int {
+		if immovable[a] != immovable[b] {
+			if immovable[a] {
+				return -1
+			}
+			return 1
+		}
+		if grownSet[a] != grownSet[b] {
+			if grownSet[a] {
+				return -1
+			}
+			return 1
+		}
+		if d := cmp.Compare(distToGrown[a], distToGrown[b]); d != 0 {
+			return d
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+
+	maxPasses := max(8, len(ordered)*4)
+	for range maxPasses {
+		if err := p.guard.Step(); err != nil {
+			restoreAll()
+			return false, err
+		}
+		anyPushed := false
+		for i := 0; i < len(ordered); i++ {
+			anchor := ordered[i]
+			for j := i + 1; j < len(ordered); j++ {
+				if err := p.guard.Step(); err != nil {
+					restoreAll()
+					return false, err
+				}
+				mover := ordered[j]
+				if !touched[anchor] && !touched[mover] {
+					continue
+				}
+				if !nodesOverlapWithGap(anchor, mover, layoutgraph.NodeGap) {
+					continue
+				}
+				if immovable[anchor] && immovable[mover] {
+					restoreAll()
+					return false, nil
+				}
+				ar, okA := nodeEffectiveRect(anchor)
+				br, okB := nodeEffectiveRect(mover)
+				if !okA || !okB {
+					continue
+				}
+				origA, hasOrigA := origRects[anchor]
+				origB, hasOrigB := origRects[mover]
+				if !hasOrigA {
+					origA = ar
+				}
+				if !hasOrigB {
+					origB = br
+				}
+				dx, dy := minSiblingPushVector(ar, br, origA, origB, layoutgraph.NodeGap)
+				if dx == 0 && dy == 0 {
+					restoreAll()
+					return false, nil
+				}
+				moverSnap := snapByChild[mover]
+				if err := p.guard.Add(int64(len(moverSnap))); err != nil {
+					restoreAll()
+					return false, err
+				}
+				for _, s := range moverSnap {
+					if s.node.TopLeft != nil {
+						s.node.Translate(dx, dy)
+					}
+				}
+				touched[mover] = true
+				anyPushed = true
+			}
+		}
+		if !anyPushed {
+			return true, nil
+		}
+	}
+	restoreAll()
+	return false, nil
+}
+
+// minSiblingPushVector returns the smallest axis-aligned translation (dx, dy)
+// moving br clear of ar with margin gap, preferring directions that preserve
+// the siblings' original relative side so topological ordering stays intact.
+func minSiblingPushVector(ar, br, origA, origB effectiveRect, gap float64) (float64, float64) {
+	type pushOption struct {
+		dx, dy    float64
+		cost      float64
+		preserved bool
+	}
+	rightDX := math.Ceil((ar.x1 + gap) - br.x0)
+	if rightDX < 1 {
+		rightDX = 1
+	}
+	downDY := math.Ceil((ar.y1 + gap) - br.y0)
+	if downDY < 1 {
+		downDY = 1
+	}
+	leftDX := math.Floor((ar.x0 - gap) - br.x1)
+	if leftDX > -1 {
+		leftDX = -1
+	}
+	upDY := math.Floor((ar.y0 - gap) - br.y1)
+	if upDY > -1 {
+		upDY = -1
+	}
+	options := [4]pushOption{
+		{dx: rightDX, dy: 0, cost: math.Abs(rightDX), preserved: origB.x0 >= origA.x1-1},
+		{dx: 0, dy: downDY, cost: math.Abs(downDY), preserved: origB.y0 >= origA.y1-1},
+		{dx: leftDX, dy: 0, cost: math.Abs(leftDX), preserved: origB.x1 <= origA.x0+1},
+		{dx: 0, dy: upDY, cost: math.Abs(upDY), preserved: origB.y1 <= origA.y0+1},
+	}
+	anyPreserved := false
+	for _, opt := range options {
+		if opt.preserved {
+			anyPreserved = true
+			break
+		}
+	}
+	bestIdx := -1
+	for i, opt := range options {
+		if anyPreserved && !opt.preserved {
+			continue
+		}
+		if bestIdx < 0 || opt.cost < options[bestIdx].cost {
+			bestIdx = i
+		}
+	}
+	if bestIdx < 0 {
+		return 0, 0
+	}
+	return options[bestIdx].dx, options[bestIdx].dy
 }
 
 func nodesOverlapWithGap(a, b *layoutgraph.Node, gap float64) bool {
@@ -485,7 +783,7 @@ func translateSubtree(g *layoutgraph.Graph, root *layoutgraph.Node, dx, dy float
 // simply presents a clean port bank facing the outer flow.
 func (p *directedScopePlacer) isPortBankContainer(c *layoutgraph.Node, scopeSiblings map[*layoutgraph.Node]bool) (bool, error) {
 	g := p.g
-	if !c.IsContainer() || g.Direction(c) != geo.NONE || c.Sequence != nil || c.IsInvisible {
+	if !c.IsContainer() || g.Direction(c) != geo.NONE || c.Sequence != nil || c.IsInvisible || p.opts.FixedSize[c.ID] {
 		return false, nil
 	}
 	kids := g.Containers[c]
@@ -746,9 +1044,65 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 		return false, nil, nil
 	}
 
+	if p.opts.SplitCyclicContainers {
+		splitPlan, err := p.buildSplitProxyPlan(children, childMembers, blocks, proxy, pairWeights, dir)
+		if err != nil {
+			return false, nil, err
+		}
+		if splitPlan != nil {
+			// Snapshot child subtrees (post-packPortBank) before attempting the
+			// split placement so any in-place refineContainerInterfaces edits
+			// are rolled back cleanly if the split attempt rejects and falls
+			// back to rigid placement.
+			preSplitSnaps := make([][]nodePosSnap, 0, len(children))
+			for _, child := range children {
+				if err := p.guard.Step(); err != nil {
+					return false, nil, err
+				}
+				snap := snapshotSubtree(g, child)
+				if err := p.guard.Add(int64(len(snap))); err != nil {
+					return false, nil, err
+				}
+				preSplitSnaps = append(preSplitSnaps, snap)
+			}
+			ok, err := p.placeScopeBlocks(ctx, parent, dir, splitPlan.blocks, splitPlan.proxy, splitPlan.edgeRefs, splitPlan.interfaces, splitPlan.pairWeight, portBanks, splitPlan)
+			if err != nil {
+				return false, nil, err
+			}
+			if ok {
+				committed = true
+				return true, repackedBanks, nil
+			}
+			for _, snap := range preSplitSnaps {
+				restoreSubtree(snap)
+			}
+		}
+	}
+
+	ok, err := p.placeScopeBlocks(ctx, parent, dir, blocks, proxy, edgeRefs, interfaces, pairWeights, portBanks, nil)
+	if err != nil || !ok {
+		return false, nil, err
+	}
+	committed = true
+	return true, repackedBanks, nil
+}
+
+func (p *directedScopePlacer) placeScopeBlocks(
+	ctx context.Context,
+	parent *layoutgraph.Node,
+	dir geo.Orientation,
+	blocks []*compoundBlock,
+	proxy *layoutgraph.Graph,
+	edgeRefs []scopedEdgeRef,
+	interfaces []compoundInterface,
+	pairWeights map[directedNodePair]int,
+	portBanks map[*layoutgraph.Node]bool,
+	splitPlan *splitProxyPlan,
+) (bool, error) {
+	g := p.g
 	components, journal, err := proxy.SplitSubgraphsTracked(ctx, layoutgraph.SplitOptions{}, p.guard)
 	if err != nil {
-		return false, nil, err
+		return false, err
 	}
 	defer journal.Restore()
 
@@ -782,10 +1136,15 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 	sizedLeaves := make(map[*compoundBlock]*directedLeafSize)
 	var placedComps []*layoutgraph.Graph
 	var isolatedBlocks []*compoundBlock
+	roomFn := nestedRoom(dir.IsHorizontal())
 
 	for _, comp := range components {
 		if len(comp.Nodes) == 1 {
-			isolatedBlocks = append(isolatedBlocks, byProxy[comp.Nodes[0]])
+			blk := byProxy[comp.Nodes[0]]
+			if splitPlan != nil && splitPlan.byPiece[blk] != nil {
+				return false, nil
+			}
+			isolatedBlocks = append(isolatedBlocks, blk)
 			continue
 		}
 		comp.Directions[nil] = dir
@@ -804,9 +1163,16 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 
 		h, ok, err := p.rankDirectedComponentWeighted(ctx, comp, pairWeights)
 		if err != nil {
-			return false, nil, err
+			return false, err
 		}
 		if !ok || h == nil || h.LevelCount < 2 {
+			if splitPlan != nil {
+				for _, n := range comp.Nodes {
+					if splitPlan.byPiece[byProxy[n]] != nil {
+						return false, nil
+					}
+				}
+			}
 			placedComps = append(placedComps, comp)
 			continue
 		}
@@ -818,7 +1184,7 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 			n.Hierarchy = h
 			blk := byProxy[n]
 			members = append(members, blk)
-			if blk.original.IsContainer() {
+			if blk.original.IsContainer() || (splitPlan != nil && splitPlan.byPiece[blk] != nil) {
 				hasContainer = true
 			}
 		}
@@ -850,11 +1216,12 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 			ExtraSiblingGap: extraSiblingGap,
 		}
 		if err := placement.Place(ctx, comp, nil); err != nil {
-			return false, nil, err
+			return false, err
 		}
+		clearIconRanks(members, dir)
 
+		var compIfaces []compoundInterface
 		if hasContainer {
-			var compIfaces []compoundInterface
 			var compEdgeRefs []scopedEdgeRef
 			for i, iface := range interfaces {
 				if iface.from.proxy.Hierarchy == h {
@@ -872,7 +1239,7 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 			}
 			if len(compIfaces) <= 120 {
 				if err := orderCompoundSlots(members, compIfaces, dir.IsHorizontal(), p.guard, slotOrder); err != nil {
-					return false, nil, err
+					return false, err
 				}
 				// Refine unconstrained container port alignment without ever bleeding
 				// direction into inner scopes:
@@ -881,45 +1248,54 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 				//    internal edges to remove stale pre-directed orientation artifacts.
 				refined, err := p.refineContainerInterfaces(members, compIfaces, compEdgeRefs, portBanks, sizedLeaves, dir)
 				if err != nil {
-					return false, nil, err
+					return false, err
 				}
 				if refined {
 					if err := orderCompoundSlots(members, compIfaces, dir.IsHorizontal(), p.guard, slotOrder); err != nil {
-						return false, nil, err
+						return false, err
 					}
 				}
 			}
 			// Optionally align compound blocks along the cross axis toward their
 			// real interior endpoint offsets via exact 1D PAVA centering.
 			if p.opts.AlignEndpoints {
-				if err := alignCompoundBlocksPAVA(members, compIfaces, dir.IsHorizontal(), pavaOptions{}, p.guard); err != nil {
-					return false, nil, err
+				if err := alignCompoundBlocksPAVA(members, compIfaces, dir.IsHorizontal(), pavaOptions{room: roomFn}, p.guard); err != nil {
+					return false, err
 				}
 				if len(members) <= 16 && len(compIfaces) <= 120 {
 					// Re-check sibling slot order now that neighbors reflect real
 					// interior endpoint heights, then re-align.
 					if err := orderCompoundSlots(members, compIfaces, dir.IsHorizontal(), p.guard, slotOrder); err != nil {
-						return false, nil, err
+						return false, err
 					}
-					if err := alignCompoundBlocksPAVA(members, compIfaces, dir.IsHorizontal(), pavaOptions{}, p.guard); err != nil {
-						return false, nil, err
+					if err := alignCompoundBlocksPAVA(members, compIfaces, dir.IsHorizontal(), pavaOptions{room: roomFn}, p.guard); err != nil {
+						return false, err
 					}
 				}
 				if len(portBanks) > 0 && len(compIfaces) <= 120 {
 					refined, err := p.refineContainerInterfaces(members, compIfaces, compEdgeRefs, portBanks, sizedLeaves, dir)
 					if err != nil {
-						return false, nil, err
+						return false, err
 					}
 					if refined {
-						if err := alignCompoundBlocksPAVA(members, compIfaces, dir.IsHorizontal(), pavaOptions{}, p.guard); err != nil {
-							return false, nil, err
+						if err := alignCompoundBlocksPAVA(members, compIfaces, dir.IsHorizontal(), pavaOptions{room: roomFn}, p.guard); err != nil {
+							return false, err
 						}
 					}
 				}
 			}
 		}
 		if err := p.alignStretchedLeaves(comp, byProxy, dir, sizedLeaves); err != nil {
-			return false, nil, err
+			return false, err
+		}
+		if splitPlan != nil {
+			ok, err := p.reconcileSplitContainersInComp(comp, byProxy, compIfaces, splitPlan, dir)
+			if err != nil {
+				return false, err
+			}
+			if !ok {
+				return false, nil
+			}
 		}
 
 		outH := layoutgraph.NewHierarchy()
@@ -929,18 +1305,39 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 	}
 
 	if !anyRanked {
-		return false, nil, nil
+		return false, nil
+	}
+
+	commitBlocks := blocks
+	if splitPlan != nil {
+		for _, sg := range splitPlan.groups {
+			if sg.outerBlock == nil {
+				return false, nil
+			}
+		}
+		emitted := make(map[*splitContainerGroup]bool, len(splitPlan.groups))
+		commitBlocks = make([]*compoundBlock, 0, len(blocks))
+		for _, b := range blocks {
+			if pi := splitPlan.byPiece[b]; pi != nil {
+				if !emitted[pi.group] {
+					emitted[pi.group] = true
+					commitBlocks = append(commitBlocks, pi.group.outerBlock)
+				}
+				continue
+			}
+			commitBlocks = append(commitBlocks, b)
+		}
 	}
 
 	compMaxW, compMaxH, crossOffset := packPlacedDirectedComponents(placedComps, byProxy, dir.IsHorizontal())
 	packIsolatedDirectedBlocks(isolatedBlocks, dir.IsHorizontal(), compMaxW, compMaxH, crossOffset)
 
-	tl, br := blocksBoundingBoxWithLoops(blocks)
+	tl, br := blocksBoundingBoxWithLoops(commitBlocks)
 	if tl == nil || br == nil {
-		return false, nil, nil
+		return false, nil
 	}
 	if br.X-tl.X > limits.MaxGraphSize || br.Y-tl.Y > limits.MaxGraphSize {
-		return false, nil, nil
+		return false, nil
 	}
 
 	start := geo.Point{}
@@ -950,7 +1347,32 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 		start = parent.InsidePlacement(br.X-tl.X, br.Y-tl.Y, padding)
 	}
 
-	for _, block := range blocks {
+	for _, block := range commitBlocks {
+		if splitPlan != nil {
+			if sg := splitPlan.byOuter[block]; sg != nil {
+				c := sg.container
+				c.TopLeft = geo.NewPoint(
+					block.proxy.TopLeft.X-tl.X+start.X,
+					block.proxy.TopLeft.Y-tl.Y+start.Y,
+				)
+				c.Width = block.proxy.Width
+				c.Height = block.proxy.Height
+				if prev := c.Hierarchy; prev != nil {
+					delete(prev.Levels(), c)
+					c.Hierarchy = nil
+				}
+				for _, pi := range sg.pieces {
+					dx := (c.TopLeft.X + pi.relToContainer.X) - pi.origTL.X
+					dy := (c.TopLeft.Y + pi.relToContainer.Y) - pi.origTL.Y
+					for _, member := range pi.members {
+						if member.TopLeft != nil {
+							member.Translate(dx, dy)
+						}
+					}
+				}
+				continue
+			}
+		}
 		dx := block.proxy.TopLeft.X - tl.X + start.X - block.original.TopLeft.X
 		dy := block.proxy.TopLeft.Y - tl.Y + start.Y - block.original.TopLeft.Y
 		for _, member := range block.members {
@@ -977,8 +1399,7 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 		}
 	}
 
-	committed = true
-	return true, repackedBanks, nil
+	return true, nil
 }
 
 // packPlacedDirectedComponents arranges disconnected multi-node components in

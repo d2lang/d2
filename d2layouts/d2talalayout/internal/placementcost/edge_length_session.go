@@ -56,25 +56,26 @@ type EdgeLengthSession struct {
 	unusable bool
 
 	// Topology, valid while topoOK and topologyUnchanged.
-	topoOK      bool
-	nodes       []*layoutgraph.Node // graph.Nodes; term t is nodes[t], slot t
-	edges       []*layoutgraph.Edge // graph.Edges
-	tracked     []*layoutgraph.Node // slot -> node
-	slots       map[*layoutgraph.Node]int32
-	cellSize    float64
-	costs       layoutgraph.RoutingCostState
-	clusters    []sessionCluster
-	numClusters int
-	keyIDs      map[*layoutgraph.Node]int32 // container key (nil is the root) -> id
-	nelReads    sessionCSR                  // term -> slots its NodeEdgeLength and ColumnCrossingCost read
-	symReads    sessionCSR                  // slot -> slots its symmetry reads directly
-	revNel      sessionCSR                  // slot -> terms reading it
-	revSym      sessionCSR                  // slot -> slots whose symmetry reads it
-	members     sessionCSR                  // slot -> container keys listing it as a child
-	memberPos   sessionCSR                  // slot -> its index in the matching members entry's list
-	keyLen      []int32                     // container key -> length of its children list
-	slotEdges   sessionCSR                  // slot -> edges ending at it
-	edgeLevel   []int                       // ContainerLevel of the edge's endpoints, -1 if they differ
+	topoOK       bool
+	nodes        []*layoutgraph.Node // graph.Nodes; term t is nodes[t], slot t
+	edges        []*layoutgraph.Edge // graph.Edges
+	tracked      []*layoutgraph.Node // slot -> node
+	slots        map[*layoutgraph.Node]int32
+	cellSize     float64
+	costs        layoutgraph.RoutingCostState
+	clusters     []sessionCluster
+	numClusters  int
+	keyIDs       map[*layoutgraph.Node]int32 // container key (nil is the root) -> id
+	nelReads     sessionCSR                  // term -> slots its NodeEdgeLength and ColumnCrossingCost read
+	symReads     sessionCSR                  // slot -> slots its symmetry reads directly
+	revNel       sessionCSR                  // slot -> terms reading it
+	revSym       sessionCSR                  // slot -> slots whose symmetry reads it
+	members      sessionCSR                  // slot -> container keys listing it as a child
+	memberPos    sessionCSR                  // slot -> its index in the matching members entry's list
+	keyLen       []int32                     // container key -> length of its children list
+	slotEdges    sessionCSR                  // slot -> edges ending at it
+	edgeEligible []bool                      // true if edge participates in crossings
+	edgeScope    []*layoutgraph.Node         // innermost container enclosing edge's endpoints
 
 	// Base evaluation, valid while baseOK.
 	baseOK        bool
@@ -91,11 +92,10 @@ type EdgeLengthSession struct {
 	deps          []sessionDep
 	fwdDeps       sessionCSR // symmetry unit -> units whose values it used
 	revDeps       sessionCSR // symmetry unit -> units whose value used it
-	edgeGroup     []int32    // edge -> crossing group, -1 if not counted
-	edgePos       []int32    // edge -> position in its group
-	groups        [][]int32  // crossing groups of edge indices, in graph.Edges order
+	edgePos       []int32    // edge -> position in countedEdges, -1 if not counted
+	countedEdges  []int32    // counted edge indices, in graph.Edges order
 	centers       []edgeCenters
-	baseCross     []int64 // edge -> crossings with the other edges of its group at the base
+	baseCross     []int64 // edge -> crossings with the other counted edges at the base
 	baseCrossings int64
 	hashPrefix    []stateHash // cache-key state before node t (the flags and costs first)
 
@@ -120,7 +120,6 @@ type EdgeLengthSession struct {
 	work      []int32
 	chEdges   []int32
 	curCenter []edgeCenters
-	levels    map[int]int32
 }
 
 type sessionCluster struct {
@@ -255,7 +254,11 @@ func (s *EdgeLengthSession) GraphEdgeCrossings(ctx context.Context) (int64, erro
 	}
 	crossings, ok := s.memoCrossings()
 	if !ok {
-		crossings = s.updatedCrossings()
+		var err error
+		crossings, err = s.updatedCrossings(&p)
+		if err != nil {
+			return 0, err
+		}
 	}
 	if err := p.check(); err != nil {
 		return 0, err
@@ -715,11 +718,14 @@ func (s *EdgeLengthSession) buildTopology(p *scoringPoll) (bool, error) {
 	s.members.buildFromPairs(tracked, pairs)
 	s.memberPos.buildFromPairs(tracked, positions)
 
-	// Edges for the crossing count: endpoint slots and container levels.
+	// Edges for the crossing count: endpoint slots and container scopes.
 	pairs = pairs[:0]
-	s.edgeLevel = slices.Grow(s.edgeLevel[:0], len(s.edges))[:len(s.edges)]
+	clear(s.edgeScope)
+	s.edgeEligible = slices.Grow(s.edgeEligible[:0], len(s.edges))[:len(s.edges)]
+	s.edgeScope = slices.Grow(s.edgeScope[:0], len(s.edges))[:len(s.edges)]
 	for i, e := range s.edges {
-		s.edgeLevel[i] = -1
+		s.edgeEligible[i] = false
+		s.edgeScope[i] = nil
 		if e == nil {
 			// GraphEdgeCrossings fails on it; keep its behaviour.
 			s.unusable = true
@@ -738,8 +744,9 @@ func (s *EdgeLengthSession) buildTopology(p *scoringPoll) (bool, error) {
 		if to != from {
 			pairs = append(pairs, sessionDep{from: to, to: int32(i)})
 		}
-		if fromLevel := e.From.ContainerLevel(); fromLevel == e.To.ContainerLevel() {
-			s.edgeLevel[i] = fromLevel
+		if e.From != e.To && !e.IsInvisible {
+			s.edgeEligible[i] = true
+			s.edgeScope[i] = edgeCrossingScope(e)
 		}
 	}
 	s.slotEdges.buildFromPairs(tracked, pairs)
@@ -759,7 +766,6 @@ func (s *EdgeLengthSession) buildTopology(p *scoringPoll) (bool, error) {
 	s.slotMark = make([]uint32, tracked)
 	s.edgeMark = make([]uint32, len(s.edges))
 	s.baseCross = make([]int64, len(s.edges))
-	s.edgeGroup = slices.Grow(s.edgeGroup[:0], len(s.edges))[:len(s.edges)]
 	s.edgePos = slices.Grow(s.edgePos[:0], len(s.edges))[:len(s.edges)]
 	s.centers = slices.Grow(s.centers[:0], len(s.edges))[:len(s.edges)]
 	s.curCenter = slices.Grow(s.curCenter[:0], len(s.edges))[:len(s.edges)]
@@ -1088,65 +1094,51 @@ func (s *EdgeLengthSession) trial(ctx context.Context, p *scoringPoll) (float64,
 	if err != nil {
 		return 0, err
 	}
-	return addCrossingCost(total, s.graph, s.updatedCrossings()), nil
+	crossings, err := s.updatedCrossings(p)
+	if err != nil {
+		return 0, err
+	}
+	return addCrossingCost(total, s.graph, crossings), nil
 }
 
 // buildCrossings counts crossings as GraphEdgeCrossings does and keeps what
 // updatedCrossings needs.
 func (s *EdgeLengthSession) buildCrossings(p *scoringPoll) (int64, error) {
-	if s.levels == nil {
-		s.levels = make(map[int]int32)
-	} else {
-		clear(s.levels)
-	}
-	for i := range s.groups {
-		s.groups[i] = s.groups[i][:0]
-	}
-	groups := 0
+	s.countedEdges = s.countedEdges[:0]
 	for i, edge := range s.edges {
 		if err := p.at(i); err != nil {
 			return 0, err
 		}
-		s.edgeGroup[i] = -1
-		if s.edgeLevel[i] < 0 || edge.From.TopLeft == nil || edge.To.TopLeft == nil {
+		s.edgePos[i] = -1
+		if !s.edgeEligible[i] || edge.From.TopLeft == nil || edge.To.TopLeft == nil {
 			continue
 		}
-		group, ok := s.levels[s.edgeLevel[i]]
-		if !ok {
-			group = int32(groups)
-			groups++
-			s.levels[s.edgeLevel[i]] = group
-			if int(group) == len(s.groups) {
-				s.groups = append(s.groups, nil)
-			}
-		}
-		s.edgeGroup[i] = group
-		s.edgePos[i] = int32(len(s.groups[group]))
-		s.groups[group] = append(s.groups[group], int32(i))
+		s.edgePos[i] = int32(len(s.countedEdges))
+		s.countedEdges = append(s.countedEdges, int32(i))
 		s.centers[i] = edgeCenters{from: *edge.From.Center(), to: *edge.To.Center()}
 	}
-	s.groups = s.groups[:groups]
 	clear(s.baseCross)
 	var crossings int64
-	for _, group := range s.groups {
-		for a := 0; a < len(group)-1; a++ {
-			if err := p.at(a); err != nil {
+	for a := 0; a < len(s.countedEdges)-1; a++ {
+		if err := p.at(a); err != nil {
+			return 0, err
+		}
+		first := s.countedEdges[a]
+		edge1 := s.edges[first]
+		scope1 := s.edgeScope[first]
+		for b := a + 1; b < len(s.countedEdges); b++ {
+			if err := p.at(b - a - 1); err != nil {
 				return 0, err
 			}
-			first := group[a]
-			edge1 := s.edges[first]
-			for b := a + 1; b < len(group); b++ {
-				second := group[b]
-				edge2 := s.edges[second]
-				if edge1.From == edge2.From || edge1.From == edge2.To ||
-					edge1.To == edge2.From || edge1.To == edge2.To {
-					continue
-				}
-				if layoutgraph.SegmentsCross(&s.centers[first].from, &s.centers[first].to, &s.centers[second].from, &s.centers[second].to) {
-					crossings++
-					s.baseCross[first]++
-					s.baseCross[second]++
-				}
+			second := s.countedEdges[b]
+			edge2 := s.edges[second]
+			if !edgesCanCross(edge1, edge2, scope1, s.edgeScope[second]) {
+				continue
+			}
+			if layoutgraph.SegmentsCross(&s.centers[first].from, &s.centers[first].to, &s.centers[second].from, &s.centers[second].to) {
+				crossings++
+				s.baseCross[first]++
+				s.baseCross[second]++
 			}
 		}
 	}
@@ -1157,16 +1149,16 @@ func (s *EdgeLengthSession) buildCrossings(p *scoringPoll) (int64, error) {
 // updatedCrossings is the crossing count of the current state, from the base
 // count and the pairs of counted edges at least one of which has a changed
 // endpoint (s.changed, s.slotMark). Node TopLeft presence is unchanged, so
-// the same edges are counted in the same groups. With C the changed edges,
+// the same edges are counted in the same order. With C the changed edges,
 // the pairs touching C crossed sum(baseCross[c]) - (pairs inside C that
 // crossed) times at the base; their current crossings are counted directly.
 // Every pair is tested with its edges in graph order, as GraphEdgeCrossings
 // tests it.
-func (s *EdgeLengthSession) updatedCrossings() int64 {
+func (s *EdgeLengthSession) updatedCrossings(p *scoringPoll) (int64, error) {
 	s.chEdges = s.chEdges[:0]
 	for _, slot := range s.changed {
 		for _, edge := range s.slotEdges.of(slot) {
-			if s.edgeGroup[edge] < 0 || s.edgeMark[edge] == s.stamp {
+			if s.edgePos[edge] < 0 || s.edgeMark[edge] == s.stamp {
 				continue
 			}
 			s.edgeMark[edge] = s.stamp
@@ -1176,11 +1168,16 @@ func (s *EdgeLengthSession) updatedCrossings() int64 {
 		}
 	}
 	crossings := s.baseCrossings
-	for _, changed := range s.chEdges {
+	for i, changed := range s.chEdges {
+		if err := p.at(i); err != nil {
+			return 0, err
+		}
 		crossings -= s.baseCross[changed]
-		group := s.groups[s.edgeGroup[changed]]
 		position := s.edgePos[changed]
-		for otherPosition, other := range group {
+		for otherPosition, other := range s.countedEdges {
+			if err := p.at(otherPosition); err != nil {
+				return 0, err
+			}
 			otherChanged := s.edgeMark[other] == s.stamp
 			if other == changed || (otherChanged && int32(otherPosition) < position) {
 				continue
@@ -1190,8 +1187,7 @@ func (s *EdgeLengthSession) updatedCrossings() int64 {
 				first, second = other, changed
 			}
 			edge1, edge2 := s.edges[first], s.edges[second]
-			if edge1.From == edge2.From || edge1.From == edge2.To ||
-				edge1.To == edge2.From || edge1.To == edge2.To {
+			if !edgesCanCross(edge1, edge2, s.edgeScope[first], s.edgeScope[second]) {
 				continue
 			}
 			if otherChanged && layoutgraph.SegmentsCross(&s.centers[first].from, &s.centers[first].to, &s.centers[second].from, &s.centers[second].to) {
@@ -1217,7 +1213,7 @@ func (s *EdgeLengthSession) updatedCrossings() int64 {
 		s.memoGeom = append(s.memoGeom, captureSessionGeom(s.tracked[slot]))
 	}
 	s.memoCount = crossings
-	return crossings
+	return crossings, nil
 }
 
 // memoCrossings returns the last updated count if it was computed for the
