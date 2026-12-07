@@ -2026,6 +2026,33 @@ func crosshatchWithWorkLimit(ctx context.Context, g *layoutgraph.Graph, workLimi
 				continue
 			}
 
+			pureContainer, err := isPureClusterContainer(g, cluster, cluster.Container, guard)
+			if err != nil {
+				return err
+			}
+			clusterSet := make(map[*layoutgraph.Node]struct{}, len(cluster.Nodes))
+			for _, node := range cluster.Nodes {
+				if err := guard.step(); err != nil {
+					return err
+				}
+				if node != nil {
+					clusterSet[node] = struct{}{}
+				}
+			}
+			pairCounts, err := countClusterExternalPairsGuarded(clusterSet, externalEdges, guard)
+			if err != nil {
+				return err
+			}
+
+			// Evaluate complete facing K_{m,n} fans before per-port shared-port
+			// fans so an obstructed or crossing-increasing facing bipartite fan
+			// aborts cleanly as a whole instead of having Pass 1 convert half of
+			// its ports to diagonals first.
+			claimedEdges, err := crosshatchFacingBipartiteSidesGuarded(g, cluster, clusterSet, pureContainer, externalEdges, pairCounts, guard)
+			if err != nil {
+				return err
+			}
+
 			portToEdges, err := groupEdgesByClusterPortGuarded(cluster, externalEdges, guard)
 			if err != nil {
 				return err
@@ -2043,51 +2070,101 @@ func crosshatchWithWorkLimit(ctx context.Context, g *layoutgraph.Graph, workLimi
 				}
 				return ports[i].Y < ports[j].Y
 			})
-			clusterExternalSet := make(map[*layoutgraph.Edge]bool, len(externalEdges))
-			for _, edge := range externalEdges {
+
+			type queuedSideGroup struct {
+				side  clusterRelativeSide
+				edges []*layoutgraph.Edge
+			}
+			var queuedGroups []queuedSideGroup
+			var eligibleBySide [4]map[*layoutgraph.Edge]bool
+			for _, port := range ports {
 				if err := guard.step(); err != nil {
 					return err
 				}
-				clusterExternalSet[edge] = true
-			}
-			for _, port := range ports {
 				entries := portToEdges[port]
 				if len(entries) < 2 {
 					continue
 				}
-				eligible, err := crosshatchEligibleEdgesGuarded(entries, guard)
+				sideGroups, err := crosshatchEligibleSideGroupsGuarded(cluster, clusterSet, pureContainer, entries, pairCounts, claimedEdges, guard)
 				if err != nil {
 					return err
 				}
-				for _, edge := range eligible {
-					if err := convertToStraightLineGuarded(g, edge, clusterExternalSet, guard); err != nil {
-						return err
+				for _, sg := range sideGroups {
+					queuedGroups = append(queuedGroups, queuedSideGroup{side: sg.side, edges: sg.edges})
+					if eligibleBySide[sg.side] == nil {
+						eligibleBySide[sg.side] = make(map[*layoutgraph.Edge]bool, len(sg.edges))
+					}
+					for _, edge := range sg.edges {
+						if err := guard.step(); err != nil {
+							return err
+						}
+						eligibleBySide[sg.side][edge] = true
 					}
 				}
 			}
-			if err := crosshatchFacingBipartiteSidesGuarded(g, cluster, externalEdges, guard); err != nil {
-				return err
+			for _, qg := range queuedGroups {
+				if err := convertCrosshatchGroupGuarded(g, qg.edges, eligibleBySide[qg.side], guard); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
 	})
 }
 
+func crosshatchEdgeDisqualified(edge *layoutgraph.Edge) bool {
+	return edge == nil || edge.From == nil || edge.To == nil ||
+		edge.HasTableColumn() || edge.Label != nil ||
+		edge.SourceArrowheadLabel != nil || edge.TargetArrowheadLabel != nil ||
+		edge.MovingIcon.Footprint != 0
+}
+
+func countClusterExternalPairsGuarded(
+	clusterSet map[*layoutgraph.Node]struct{},
+	externalEdges []*layoutgraph.Edge,
+	guard *routeWorkGuard,
+) (map[unorderedNodePair]int, error) {
+	pairCounts := make(map[unorderedNodePair]int, len(externalEdges))
+	for _, edge := range externalEdges {
+		if err := guard.step(); err != nil {
+			return nil, err
+		}
+		if edge == nil || edge.From == nil || edge.To == nil {
+			continue
+		}
+		var clusterNode, externalNode *layoutgraph.Node
+		if _, ok := clusterSet[edge.From]; ok {
+			clusterNode, externalNode = edge.From, edge.To
+		} else if _, ok := clusterSet[edge.To]; ok {
+			clusterNode, externalNode = edge.To, edge.From
+		} else {
+			continue
+		}
+		if _, bothInCluster := clusterSet[externalNode]; bothInCluster {
+			continue
+		}
+		pairCounts[makeUnorderedNodePair(clusterNode, externalNode)]++
+	}
+	return pairCounts, nil
+}
+
 // crosshatchFacingBipartiteSidesGuarded converts complete bipartite edge fans
 // between a multi-node cluster and >=2 external targets positioned strictly on
 // one facing side of the cluster (above/below a Row cluster, left/right of a
-// Column cluster). Without this, orthogonal routing can send one crossing edge
-// out the back of a cluster node to detour around the diagram to avoid a
-// topologically unavoidable K_{m,n} crossing, preventing port-based grouping
-// from recognizing the crosshatch.
+// Column cluster). It returns the set of edges belonging to any recognized
+// complete facing K_{m,n} fan (whether committed or aborted) so the shared-port
+// pass never partially converts a rejected bipartite fan.
 func crosshatchFacingBipartiteSidesGuarded(
 	g *layoutgraph.Graph,
 	cluster *layoutgraph.Cluster,
+	clusterSet map[*layoutgraph.Node]struct{},
+	pureContainer bool,
 	externalEdges []*layoutgraph.Edge,
+	pairCounts map[unorderedNodePair]int,
 	guard *routeWorkGuard,
-) error {
+) (map[*layoutgraph.Edge]bool, error) {
 	if cluster == nil || len(cluster.Nodes) < 2 || len(externalEdges) < 4 {
-		return nil
+		return nil, nil
 	}
 	var horizontal bool
 	switch cluster.Arrangement {
@@ -2096,20 +2173,18 @@ func crosshatchFacingBipartiteSidesGuarded(
 	case layoutgraph.Column:
 		horizontal = false
 	default:
-		return nil
+		return nil, nil
 	}
 
-	clusterSet := make(map[*layoutgraph.Node]struct{}, len(cluster.Nodes))
 	minFlow := math.Inf(1)
 	maxFlow := math.Inf(-1)
 	for _, node := range cluster.Nodes {
 		if err := guard.step(); err != nil {
-			return err
+			return nil, err
 		}
 		if node == nil || node.TopLeft == nil {
-			return nil
+			return nil, nil
 		}
-		clusterSet[node] = struct{}{}
 		if horizontal {
 			minFlow = math.Min(minFlow, node.TopLeft.Y)
 			maxFlow = math.Max(maxFlow, node.TopLeft.Y+node.Height)
@@ -2119,13 +2194,19 @@ func crosshatchFacingBipartiteSidesGuarded(
 		}
 	}
 
-	pairCounts := make(map[unorderedNodePair]int, len(externalEdges))
 	entries := make([]clusterPortEdge, 0, len(externalEdges))
 	for _, edge := range externalEdges {
 		if err := guard.step(); err != nil {
-			return err
+			return nil, err
 		}
-		if edge == nil || edge.From == nil || edge.To == nil || edge.HasTableColumn() || edge.Label != nil {
+		if crosshatchEdgeDisqualified(edge) {
+			continue
+		}
+		crossesContainer, err := crossesDisallowedContainerBoundaryGuarded(cluster, pureContainer, edge, guard)
+		if err != nil {
+			return nil, err
+		}
+		if crossesContainer {
 			continue
 		}
 		var clusterNode, externalNode *layoutgraph.Node
@@ -2142,7 +2223,9 @@ func crosshatchFacingBipartiteSidesGuarded(
 		if _, bothInCluster := clusterSet[externalNode]; bothInCluster {
 			continue
 		}
-		pairCounts[makeUnorderedNodePair(clusterNode, externalNode)]++
+		if pairCounts[makeUnorderedNodePair(clusterNode, externalNode)] > 1 {
+			continue
+		}
 		entries = append(entries, clusterPortEdge{
 			edge:         edge,
 			clusterNode:  clusterNode,
@@ -2153,10 +2236,7 @@ func crosshatchFacingBipartiteSidesGuarded(
 	var sideNeg, sidePos []clusterPortEdge
 	for _, entry := range entries {
 		if err := guard.step(); err != nil {
-			return err
-		}
-		if pairCounts[makeUnorderedNodePair(entry.clusterNode, entry.externalNode)] > 1 {
-			continue
+			return nil, err
 		}
 		ext := entry.externalNode
 		if horizontal {
@@ -2174,6 +2254,7 @@ func crosshatchFacingBipartiteSidesGuarded(
 		}
 	}
 
+	var claimed map[*layoutgraph.Edge]bool
 	applySide := func(sideEntries []clusterPortEdge) error {
 		if len(sideEntries) < 4 {
 			return nil
@@ -2191,9 +2272,21 @@ func crosshatchFacingBipartiteSidesGuarded(
 			return nil
 		}
 		for _, node := range cluster.Nodes {
+			if err := guard.step(); err != nil {
+				return err
+			}
 			if perCluster[node] != len(targets) {
 				return nil
 			}
+		}
+		if claimed == nil {
+			claimed = make(map[*layoutgraph.Edge]bool, len(sideEntries))
+		}
+		for _, entry := range sideEntries {
+			if err := guard.step(); err != nil {
+				return err
+			}
+			claimed[entry.edge] = true
 		}
 		// Require every edge in the facing K_{m,n} fan to have a clear straight
 		// line of sight so an obstructed corridor never converts only part of the fan.
@@ -2265,9 +2358,12 @@ func crosshatchFacingBipartiteSidesGuarded(
 	}
 
 	if err := applySide(sideNeg); err != nil {
-		return err
+		return nil, err
 	}
-	return applySide(sidePos)
+	if err := applySide(sidePos); err != nil {
+		return nil, err
+	}
+	return claimed, nil
 }
 
 type clusterPortEdge struct {
@@ -2287,35 +2383,285 @@ func makeUnorderedNodePair(a, b *layoutgraph.Node) unorderedNodePair {
 	return unorderedNodePair{first: a, second: b}
 }
 
-// crosshatchEligibleEdgesGuarded returns the edges at a shared cluster port that
-// form a true multi-target crosshatch fan. Parallel or opposite edges between the
-// same (clusterNode, externalNode) pair are excluded because center-to-center
-// conversion would stack them collinearly, and at least two distinct external
-// nodes must remain.
-func crosshatchEligibleEdgesGuarded(entries []clusterPortEdge, guard *routeWorkGuard) ([]*layoutgraph.Edge, error) {
-	pairCounts := make(map[unorderedNodePair]int, len(entries))
+// isPureClusterContainer reports whether container holds only visible members
+// of cluster (including inspecting inside any invisible wrapper sub-containers)
+// and has no container edges or icon. A pure cluster container acts as a visual
+// group box around a symmetric bipartite fan, whereas mixed containers hold
+// other nodes and sibling edges whose framing would be broken by stray diagonal
+// rays crossing the border.
+func isPureClusterContainer(g *layoutgraph.Graph, cluster *layoutgraph.Cluster, container *layoutgraph.Node, guard *routeWorkGuard) (bool, error) {
+	if g == nil || cluster == nil || container == nil || cluster.Container != container {
+		return false, nil
+	}
+	if len(container.Edges) > 0 || container.Icon != nil {
+		return false, nil
+	}
+	children := g.Containers[container]
+	if len(children) == 0 {
+		return false, nil
+	}
+	stack := make([]*layoutgraph.Node, len(children))
+	copy(stack, children)
+	hasVisibleMember := false
+	for len(stack) > 0 {
+		if err := guard.step(); err != nil {
+			return false, err
+		}
+		child := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if child == nil {
+			continue
+		}
+		if child.IsInvisible {
+			if grandChildren := g.Containers[child]; len(grandChildren) > 0 {
+				stack = append(stack, grandChildren...)
+			}
+			continue
+		}
+		if child.Cluster != cluster {
+			return false, nil
+		}
+		hasVisibleMember = true
+	}
+	return hasVisibleMember, nil
+}
+
+// crossesDisallowedContainerBoundaryGuarded reports whether edge crosses any
+// visible container boundary other than a pure cluster container wrapping
+// cluster itself.
+func crossesDisallowedContainerBoundaryGuarded(cluster *layoutgraph.Cluster, pureContainer bool, edge *layoutgraph.Edge, guard *routeWorkGuard) (bool, error) {
+	if edge == nil || edge.From == nil || edge.To == nil {
+		return false, nil
+	}
+	if edge.From.Container == edge.To.Container {
+		return false, nil
+	}
+	fromAncs := make(map[*layoutgraph.Node]struct{}, 4)
+	for cur := edge.From.Container; cur != nil; cur = cur.Container {
+		if err := guard.step(); err != nil {
+			return false, err
+		}
+		fromAncs[cur] = struct{}{}
+	}
+	var lca *layoutgraph.Node
+	for cur := edge.To.Container; cur != nil; cur = cur.Container {
+		if err := guard.step(); err != nil {
+			return false, err
+		}
+		if _, ok := fromAncs[cur]; ok {
+			lca = cur
+			break
+		}
+		if !cur.IsInvisible && !(pureContainer && cur == cluster.Container) {
+			return true, nil
+		}
+	}
+	for cur := edge.From.Container; cur != nil && cur != lca; cur = cur.Container {
+		if err := guard.step(); err != nil {
+			return false, err
+		}
+		if !cur.IsInvisible && !(pureContainer && cur == cluster.Container) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+type clusterRelativeSide uint8
+
+const (
+	clusterSideTop clusterRelativeSide = iota
+	clusterSideBottom
+	clusterSideLeft
+	clusterSideRight
+)
+
+type crosshatchSideGroup struct {
+	side  clusterRelativeSide
+	edges []*layoutgraph.Edge
+}
+
+func externalSideOfClusterBox(minX, minY, maxX, maxY float64, ext *layoutgraph.Node) clusterRelativeSide {
+	eMinX, eMaxX := ext.TopLeft.X, ext.TopLeft.X+ext.Width
+	eMinY, eMaxY := ext.TopLeft.Y, ext.TopLeft.Y+ext.Height
+	sepTop := minY - eMaxY
+	sepBottom := eMinY - maxY
+	sepLeft := minX - eMaxX
+	sepRight := eMinX - maxX
+	bestSep := sepTop
+	bestSide := clusterSideTop
+	if sepBottom > bestSep {
+		bestSep = sepBottom
+		bestSide = clusterSideBottom
+	}
+	if sepLeft > bestSep {
+		bestSep = sepLeft
+		bestSide = clusterSideLeft
+	}
+	if sepRight > bestSep {
+		bestSep = sepRight
+		bestSide = clusterSideRight
+	}
+	if bestSep > 0 {
+		return bestSide
+	}
+	dx := (eMinX+eMaxX)/2 - (minX+maxX)/2
+	dy := (eMinY+eMaxY)/2 - (minY+maxY)/2
+	if math.Abs(dx) >= math.Abs(dy) {
+		if dx < 0 {
+			return clusterSideLeft
+		}
+		return clusterSideRight
+	}
+	if dy < 0 {
+		return clusterSideTop
+	}
+	return clusterSideBottom
+}
+
+// crosshatchEligibleSideGroupsGuarded filters a shared cluster-port fan to
+// unlabeled, non-table, non-annotated, same-container-boundary edges without
+// cluster-wide parallel/opposite duplicates or facing-bipartite claims, then
+// partitions them by the external node's side of the cluster bounding box and
+// retains only sides with >= 2 distinct external targets.
+func crosshatchEligibleSideGroupsGuarded(
+	cluster *layoutgraph.Cluster,
+	clusterSet map[*layoutgraph.Node]struct{},
+	pureContainer bool,
+	entries []clusterPortEdge,
+	pairCounts map[unorderedNodePair]int,
+	claimedEdges map[*layoutgraph.Edge]bool,
+	guard *routeWorkGuard,
+) ([]crosshatchSideGroup, error) {
+	if cluster == nil || len(entries) < 2 {
+		return nil, nil
+	}
+	minX, minY := math.Inf(1), math.Inf(1)
+	maxX, maxY := math.Inf(-1), math.Inf(-1)
+	for _, node := range cluster.Nodes {
+		if err := guard.step(); err != nil {
+			return nil, err
+		}
+		if node == nil || node.TopLeft == nil {
+			return nil, nil
+		}
+		minX = math.Min(minX, node.TopLeft.X)
+		minY = math.Min(minY, node.TopLeft.Y)
+		maxX = math.Max(maxX, node.TopLeft.X+node.Width)
+		maxY = math.Max(maxY, node.TopLeft.Y+node.Height)
+	}
+	var buckets [4][]clusterPortEdge
 	for _, entry := range entries {
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
-		pairCounts[makeUnorderedNodePair(entry.clusterNode, entry.externalNode)]++
-	}
-	externalNodes := make(map[*layoutgraph.Node]struct{}, len(entries))
-	eligible := make([]*layoutgraph.Edge, 0, len(entries))
-	for _, entry := range entries {
-		if err := guard.step(); err != nil {
-			return nil, err
+		if crosshatchEdgeDisqualified(entry.edge) || entry.externalNode == nil || entry.externalNode.TopLeft == nil {
+			continue
+		}
+		if claimedEdges[entry.edge] {
+			continue
+		}
+		if _, inCluster := clusterSet[entry.externalNode]; inCluster || entry.externalNode == entry.clusterNode {
+			continue
 		}
 		if pairCounts[makeUnorderedNodePair(entry.clusterNode, entry.externalNode)] > 1 {
 			continue
 		}
-		externalNodes[entry.externalNode] = struct{}{}
-		eligible = append(eligible, entry.edge)
+		crosses, err := crossesDisallowedContainerBoundaryGuarded(cluster, pureContainer, entry.edge, guard)
+		if err != nil {
+			return nil, err
+		}
+		if crosses {
+			continue
+		}
+		side := externalSideOfClusterBox(minX, minY, maxX, maxY, entry.externalNode)
+		buckets[side] = append(buckets[side], entry)
 	}
-	if len(externalNodes) < 2 {
-		return nil, nil
+	var groups []crosshatchSideGroup
+	for side := range buckets {
+		bucket := buckets[side]
+		if len(bucket) < 2 {
+			continue
+		}
+		externalNodes := make(map[*layoutgraph.Node]struct{}, len(bucket))
+		group := make([]*layoutgraph.Edge, 0, len(bucket))
+		for _, entry := range bucket {
+			if err := guard.step(); err != nil {
+				return nil, err
+			}
+			externalNodes[entry.externalNode] = struct{}{}
+			group = append(group, entry.edge)
+		}
+		if len(externalNodes) >= 2 {
+			groups = append(groups, crosshatchSideGroup{
+				side:  clusterRelativeSide(side),
+				edges: group,
+			})
+		}
 	}
-	return eligible, nil
+	return groups, nil
+}
+
+// convertCrosshatchGroupGuarded validates every edge in a same-side shared-port
+// fan before committing any straight-line conversion, so an obstructed edge
+// never leaves a single port fan half-diagonal and half-orthogonal.
+func convertCrosshatchGroupGuarded(g *layoutgraph.Graph, edges []*layoutgraph.Edge, fanSet map[*layoutgraph.Edge]bool, guard *routeWorkGuard) error {
+	type plannedStraight struct {
+		edge       *layoutgraph.Edge
+		fromBorder *geo.Point
+		toBorder   *geo.Point
+	}
+	plans := make([]plannedStraight, 0, len(edges))
+	for _, edge := range edges {
+		if err := guard.step(); err != nil {
+			return err
+		}
+		if edge == nil || edge.From == nil || edge.To == nil || edge.From.TopLeft == nil || edge.To.TopLeft == nil {
+			return invariant.New("invalid edge while crosshatching routes")
+		}
+		fromCenter := &geo.Point{
+			X: edge.From.TopLeft.X + edge.From.Width/2,
+			Y: edge.From.TopLeft.Y + edge.From.Height/2,
+		}
+		toCenter := &geo.Point{
+			X: edge.To.TopLeft.X + edge.To.Width/2,
+			Y: edge.To.TopLeft.Y + edge.To.Height/2,
+		}
+		fromBorder := findLineBorderIntersection(fromCenter, toCenter, edge.From)
+		toBorder := findLineBorderIntersection(toCenter, fromCenter, edge.To)
+		if fromBorder == nil || toBorder == nil {
+			return nil
+		}
+		intersects, err := straightLineIntersectsNonAncestorNodesGuarded(g, edge, fromBorder, toBorder, guard)
+		if err != nil {
+			return err
+		}
+		if intersects {
+			return nil
+		}
+		oldCrossings, err := countUnrelatedRouteCrossingsGuarded(g, edge, edge.Points, fanSet, guard)
+		if err != nil {
+			return err
+		}
+		newCrossings, err := countUnrelatedRouteCrossingsGuarded(g, edge, []*geo.Point{fromBorder, toBorder}, fanSet, guard)
+		if err != nil {
+			return err
+		}
+		if newCrossings > oldCrossings {
+			return nil
+		}
+		plans = append(plans, plannedStraight{edge: edge, fromBorder: fromBorder, toBorder: toBorder})
+	}
+	for _, plan := range plans {
+		if err := guard.finish(); err != nil {
+			return err
+		}
+		plan.edge.Points = []*geo.Point{plan.fromBorder, plan.toBorder}
+		if err := guard.finish(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func externalEdgesForClusterGuarded(cluster *layoutgraph.Cluster, guard *routeWorkGuard) ([]*layoutgraph.Edge, error) {
@@ -2377,55 +2723,8 @@ func groupEdgesByClusterPortGuarded(cluster *layoutgraph.Cluster, edges []*layou
 	return portToEdges, nil
 }
 
-func convertToStraightLineGuarded(g *layoutgraph.Graph, edge *layoutgraph.Edge, fanSet map[*layoutgraph.Edge]bool, guard *routeWorkGuard) error {
-	if err := guard.step(); err != nil {
-		return err
-	}
-	if edge == nil || edge.From == nil || edge.To == nil || edge.From.TopLeft == nil || edge.To.TopLeft == nil {
-		return invariant.New("invalid edge while crosshatching routes")
-	}
-	fromCenter := &geo.Point{
-		X: edge.From.TopLeft.X + edge.From.Width/2,
-		Y: edge.From.TopLeft.Y + edge.From.Height/2,
-	}
-	toCenter := &geo.Point{
-		X: edge.To.TopLeft.X + edge.To.Width/2,
-		Y: edge.To.TopLeft.Y + edge.To.Height/2,
-	}
-
-	fromBorder := findLineBorderIntersection(fromCenter, toCenter, edge.From)
-	toBorder := findLineBorderIntersection(toCenter, fromCenter, edge.To)
-
-	if fromBorder != nil && toBorder != nil {
-		intersects, err := straightLineIntersectsNonAncestorNodesGuarded(g, edge, fromBorder, toBorder, guard)
-		if err != nil {
-			return err
-		}
-		if intersects {
-			return nil
-		}
-		oldCrossings, err := countUnrelatedRouteCrossingsGuarded(g, edge, edge.Points, fanSet, guard)
-		if err != nil {
-			return err
-		}
-		newCrossings, err := countUnrelatedRouteCrossingsGuarded(g, edge, []*geo.Point{fromBorder, toBorder}, fanSet, guard)
-		if err != nil {
-			return err
-		}
-		if newCrossings > oldCrossings {
-			return nil
-		}
-		if err := guard.finish(); err != nil {
-			return err
-		}
-		edge.Points = []*geo.Point{fromBorder, toBorder}
-		if err := guard.finish(); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
+// countUnrelatedRouteCrossingsGuarded counts crossings between candidatePoints
+// and every other visible edge outside fanSet.
 func countUnrelatedRouteCrossingsGuarded(
 	g *layoutgraph.Graph,
 	edge *layoutgraph.Edge,

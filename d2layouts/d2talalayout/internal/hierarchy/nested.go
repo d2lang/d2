@@ -105,6 +105,7 @@ func forgetDerivedNearsAndCluster(g *layoutgraph.Graph, n *layoutgraph.Node) {
 	if c := n.Cluster; c != nil {
 		delete(g.Clusters, c.Vessel)
 		c.Vessel.UnmarkClusterVessel()
+		g.DetachClusterVesselReferences(c.Vessel)
 		n.Cluster = nil
 	}
 }

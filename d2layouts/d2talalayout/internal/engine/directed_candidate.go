@@ -196,10 +196,12 @@ func clearStaleDirectedGroupings(g *layoutgraph.Graph) {
 	if len(cleared) == 0 || len(g.Clusters) == 0 {
 		return
 	}
+	var deletedVessels []*layoutgraph.Node
 	for vessel, c := range g.Clusters {
 		if c == nil {
 			delete(g.Clusters, vessel)
 			vessel.UnmarkClusterVessel()
+			deletedVessels = append(deletedVessels, vessel)
 			continue
 		}
 		nodes := c.Nodes[:0]
@@ -212,8 +214,10 @@ func clearStaleDirectedGroupings(g *layoutgraph.Graph) {
 		if len(c.Nodes) == 0 {
 			delete(g.Clusters, vessel)
 			vessel.UnmarkClusterVessel()
+			deletedVessels = append(deletedVessels, vessel)
 		}
 	}
+	g.DetachClusterVesselReferences(deletedVessels...)
 }
 
 func collectTreeNodes(root *layoutgraph.Tree) []*layoutgraph.Node {

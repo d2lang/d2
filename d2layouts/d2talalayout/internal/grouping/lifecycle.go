@@ -159,6 +159,36 @@ func Cleanup(graph *layoutgraph.Graph) {
 		cluster.Vessel.Graph = nil
 	}
 
+	// After every cluster has reconnected its edges back to live leaves, rewrite
+	// any cross-cluster peer-vessel references in CurrentFrom/CurrentTo back to
+	// the live edge endpoints while preserving each cluster's own vessel ref.
+	// This prevents selective cluster deletion later in the pipeline from
+	// leaving surviving clusters referencing retired peer vessels outside g.
+	for _, key := range graph.ClusterOrder() {
+		cluster := graph.Clusters[key]
+		if cluster == nil {
+			continue
+		}
+		for i, abduction := range cluster.EdgeAbductions {
+			if abduction == nil || abduction.Edge == nil {
+				continue
+			}
+			replaceFrom := abduction.CurrentFrom != nil && abduction.CurrentFrom != cluster.Vessel && abduction.CurrentFrom.IsClusterVessel()
+			replaceTo := abduction.CurrentTo != nil && abduction.CurrentTo != cluster.Vessel && abduction.CurrentTo.IsClusterVessel()
+			if !replaceFrom && !replaceTo {
+				continue
+			}
+			updated := *abduction
+			if replaceFrom {
+				updated.CurrentFrom = abduction.Edge.From
+			}
+			if replaceTo {
+				updated.CurrentTo = abduction.Edge.To
+			}
+			cluster.EdgeAbductions[i] = &updated
+		}
+	}
+
 	for _, vessel := range graph.SequenceOrder() {
 		sequence := graph.Sequences[vessel]
 		sequence.ArrangeSteps()

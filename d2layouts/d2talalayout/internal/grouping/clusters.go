@@ -127,8 +127,59 @@ func AddCluster(graph *layoutgraph.Graph, cluster *layoutgraph.Cluster) {
 	graph.Clusters[cluster.Vessel] = cluster
 }
 
+func updatePeerClusterAbduction(
+	g *layoutgraph.Graph,
+	peerVessel, newEndpoint *layoutgraph.Node,
+	edge *layoutgraph.Edge,
+	updateFrom bool,
+	peerIndex map[*layoutgraph.Cluster]map[*layoutgraph.Edge][]int,
+	guard *limits.WorkGuard,
+) error {
+	if g == nil || peerVessel == nil || !peerVessel.IsClusterVessel() {
+		return nil
+	}
+	peer := g.Clusters[peerVessel]
+	if peer == nil {
+		return nil
+	}
+	byEdge, indexed := peerIndex[peer]
+	if !indexed {
+		byEdge = make(map[*layoutgraph.Edge][]int, len(peer.EdgeAbductions))
+		for i, abd := range peer.EdgeAbductions {
+			if err := guard.Step(); err != nil {
+				return err
+			}
+			if abd == nil || abd.Edge == nil {
+				continue
+			}
+			byEdge[abd.Edge] = append(byEdge[abd.Edge], i)
+		}
+		peerIndex[peer] = byEdge
+	}
+	for _, i := range byEdge[edge] {
+		if err := guard.Step(); err != nil {
+			return err
+		}
+		abd := peer.EdgeAbductions[i]
+		if abd == nil {
+			continue
+		}
+		// Copy the abduction struct rather than mutating in place so transaction
+		// snapshots that retain pointer slices roll back cleanly.
+		updated := *abd
+		if updateFrom {
+			updated.CurrentFrom = newEndpoint
+		} else {
+			updated.CurrentTo = newEndpoint
+		}
+		peer.EdgeAbductions[i] = &updated
+	}
+	return nil
+}
+
 func abductClusterEdges(cluster *layoutgraph.Cluster, edges []*layoutgraph.Edge, guard *limits.WorkGuard) error {
 	var abductions []*layoutgraph.EdgeAbduction
+	peerIndex := make(map[*layoutgraph.Cluster]map[*layoutgraph.Edge][]int)
 	for _, edge := range edges {
 		if err := guard.Step(); err != nil {
 			return err
@@ -139,11 +190,15 @@ func abductClusterEdges(cluster *layoutgraph.Cluster, edges []*layoutgraph.Edge,
 					return err
 				}
 			}
+			peerVessel := edge.To
 			abductions = append(abductions, &layoutgraph.EdgeAbduction{
 				Edge: edge, OriginallyFrom: edge.From,
-				CurrentFrom: cluster.Vessel, CurrentTo: edge.To,
+				CurrentFrom: cluster.Vessel, CurrentTo: peerVessel,
 			})
 			edge.Reconnect(cluster.Vessel, false)
+			if err := updatePeerClusterAbduction(cluster.Graph, peerVessel, cluster.Vessel, edge, true, peerIndex, guard); err != nil {
+				return err
+			}
 		}
 		if edge.To.Cluster == cluster {
 			for range len(edge.To.Edges) + len(cluster.Vessel.Edges) {
@@ -151,11 +206,15 @@ func abductClusterEdges(cluster *layoutgraph.Cluster, edges []*layoutgraph.Edge,
 					return err
 				}
 			}
+			peerVessel := edge.From
 			abductions = append(abductions, &layoutgraph.EdgeAbduction{
 				Edge: edge, OriginallyTo: edge.To,
-				CurrentTo: cluster.Vessel, CurrentFrom: edge.From,
+				CurrentTo: cluster.Vessel, CurrentFrom: peerVessel,
 			})
 			edge.Reconnect(cluster.Vessel, true)
+			if err := updatePeerClusterAbduction(cluster.Graph, peerVessel, cluster.Vessel, edge, false, peerIndex, guard); err != nil {
+				return err
+			}
 		}
 	}
 	cluster.EdgeAbductions = abductions
@@ -440,7 +499,7 @@ func AddClusters(ctx context.Context, graph *layoutgraph.Graph, randomSeed int64
 			if info == nil {
 				return fmt.Errorf("TALA AddClusters cannot find node discovery index")
 			}
-			if info.noClustering || node.Cluster != nil {
+			if info.noClustering || node.Cluster != nil || info.toTableColumn {
 				continue
 			}
 			connectedToCluster := false
@@ -452,9 +511,6 @@ func AddClusters(ctx context.Context, graph *layoutgraph.Graph, randomSeed int64
 					connectedToCluster = true
 					break
 				}
-			}
-			if connectedToCluster || info.toTableColumn {
-				continue
 			}
 			clusterNodes := []*layoutgraph.Node{node}
 			isConnectedToSequence := false
@@ -503,6 +559,12 @@ func AddClusters(ctx context.Context, graph *layoutgraph.Graph, randomSeed int64
 				}
 			}
 			if len(clusterNodes) <= 1 {
+				continue
+			}
+			if connectedToCluster && len(clusterNodes) < 3 {
+				// Keep 2-node peer groups facing a cluster unclustered (matching the
+				// multiply-connected pair rule below) while grouping 3+ identical peers
+				// so placement keeps them together on one side instead of splitting 2-vs-1.
 				continue
 			}
 			if len(clusterNodes) == 2 && len(info.neighbors) == 1 && len(node.Edges) >= 2 {

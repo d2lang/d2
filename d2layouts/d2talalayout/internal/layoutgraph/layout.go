@@ -132,6 +132,48 @@ func (g *Graph) restoreEdgeAbductions(edgeAbductions []*EdgeAbduction) []*EdgeAb
 	return remainingAbductions
 }
 
+// DetachClusterVesselReferences rewrites any surviving cluster's EdgeAbduction
+// CurrentFrom/CurrentTo pointing at one of deletedVessels back to the live edge
+// endpoint. This prevents selective cluster removal from leaving dangling vessel
+// pointers that fail layoutgraph.Clone or graphjson serialization.
+func (g *Graph) DetachClusterVesselReferences(deletedVessels ...*Node) {
+	if g == nil || len(deletedVessels) == 0 || len(g.Clusters) == 0 {
+		return
+	}
+	deleted := make(map[*Node]struct{}, len(deletedVessels))
+	for _, v := range deletedVessels {
+		if v != nil {
+			deleted[v] = struct{}{}
+		}
+	}
+	if len(deleted) == 0 {
+		return
+	}
+	for _, cluster := range g.Clusters {
+		if cluster == nil {
+			continue
+		}
+		for i, abd := range cluster.EdgeAbductions {
+			if abd == nil || abd.Edge == nil {
+				continue
+			}
+			_, replaceFrom := deleted[abd.CurrentFrom]
+			_, replaceTo := deleted[abd.CurrentTo]
+			if !replaceFrom && !replaceTo {
+				continue
+			}
+			updated := *abd
+			if replaceFrom {
+				updated.CurrentFrom = abd.Edge.From
+			}
+			if replaceTo {
+				updated.CurrentTo = abd.Edge.To
+			}
+			cluster.EdgeAbductions[i] = &updated
+		}
+	}
+}
+
 // Edge abduction turns this graph
 // .               ┌───────────────────┐
 // .               │                   │
@@ -162,14 +204,27 @@ func (g *Graph) restoreEdgeAbductions(edgeAbductions []*EdgeAbduction) []*EdgeAb
 // 2. we can resolve the true location of nodes within containers for median and edge length calculations
 func (fromGraph *Graph) abductEdges(container *Node, toGraph *Graph) []*EdgeAbduction {
 	edgeAbductions := []*EdgeAbduction{}
-	for _, cluster := range fromGraph.Clusters {
-		edgeAbductions = append(edgeAbductions, cluster.EdgeAbductions...)
+	for _, vessel := range fromGraph.ClusterOrder() {
+		edgeAbductions = append(edgeAbductions, fromGraph.Clusters[vessel].EdgeAbductions...)
 	}
-	for _, sequence := range fromGraph.Sequences {
-		edgeAbductions = append(edgeAbductions, sequence.EdgeAbductions...)
+	for _, vessel := range fromGraph.SequenceOrder() {
+		edgeAbductions = append(edgeAbductions, fromGraph.Sequences[vessel].EdgeAbductions...)
 	}
 
 	used := make([]bool, len(edgeAbductions))
+	byEdge := make(map[*Edge][]int, len(edgeAbductions))
+	var noEdgeIdx []int
+	for i, ea := range edgeAbductions {
+		if ea == nil {
+			continue
+		}
+		if ea.Edge != nil {
+			byEdge[ea.Edge] = append(byEdge[ea.Edge], i)
+		} else {
+			noEdgeIdx = append(noEdgeIdx, i)
+		}
+	}
+
 	containerAbductions := []*EdgeAbduction{}
 	// Find the edges which are connected to a descendant at one end and to a child at another end
 	for _, edge := range fromGraph.Edges {
@@ -218,25 +273,46 @@ func (fromGraph *Graph) abductEdges(container *Node, toGraph *Graph) []*EdgeAbdu
 			edge.To.removeEdge(edge)
 		} else if fromAChild && toAChild {
 			toGraph.AddEdge(edge)
-			for i, ea := range edgeAbductions {
-				if used[i] {
-					continue
-				}
-				if ea.CurrentFrom == edge.From && ea.CurrentTo == edge.To {
-					containerAbduction := &EdgeAbduction{
-						Edge:        edge,
-						CurrentFrom: edge.From,
-						CurrentTo:   edge.To,
+			var containerAbduction *EdgeAbduction
+			matchSiblingAbduction := func(indices []int, checkEndpoints bool) {
+				for _, i := range indices {
+					if used[i] {
+						continue
 					}
-					if ea.OriginallyFrom != nil {
+					ea := edgeAbductions[i]
+					if checkEndpoints && (ea.CurrentFrom != edge.From || ea.CurrentTo != edge.To) {
+						continue
+					}
+					wantFrom := ea.OriginallyFrom != nil && (containerAbduction == nil || containerAbduction.OriginallyFrom == nil)
+					wantTo := ea.OriginallyTo != nil && (containerAbduction == nil || containerAbduction.OriginallyTo == nil)
+					if !wantFrom && !wantTo {
+						continue
+					}
+					if containerAbduction == nil {
+						containerAbduction = &EdgeAbduction{
+							Edge:        edge,
+							CurrentFrom: edge.From,
+							CurrentTo:   edge.To,
+						}
+					}
+					if wantFrom {
 						containerAbduction.OriginallyFrom = ea.OriginallyFrom
-					} else {
+					}
+					if wantTo {
 						containerAbduction.OriginallyTo = ea.OriginallyTo
 					}
 					used[i] = true
-					containerAbductions = append(containerAbductions, containerAbduction)
-					break
+					if containerAbduction.OriginallyFrom != nil && containerAbduction.OriginallyTo != nil {
+						return
+					}
 				}
+			}
+			matchSiblingAbduction(byEdge[edge], false)
+			if containerAbduction == nil || containerAbduction.OriginallyFrom == nil || containerAbduction.OriginallyTo == nil {
+				matchSiblingAbduction(noEdgeIdx, true)
+			}
+			if containerAbduction != nil {
+				containerAbductions = append(containerAbductions, containerAbduction)
 			}
 		} else {
 			// Else, if the edge is connected at one end to a child and another to a nested child, then temporarily reassign
@@ -275,36 +351,51 @@ func (fromGraph *Graph) abductEdges(container *Node, toGraph *Graph) []*EdgeAbdu
 		}
 	}
 
-	// For every edge abduction, the current or original pointer at to or from can be a vessel
+	// For every edge abduction, the current or original pointer at to or from can be a vessel.
 	for _, containerAbduction := range containerAbductions {
-		for i, ea := range edgeAbductions {
-			if used[i] {
-				continue
-			}
-			match := false
-
-			if containerAbduction.OriginallyFrom == nil { // Must have abducted To
-				if containerAbduction.CurrentFrom == ea.CurrentFrom && containerAbduction.OriginallyTo == ea.CurrentTo {
-					match = true
+		origFrom := containerAbduction.OriginallyFrom
+		if origFrom == nil {
+			origFrom = containerAbduction.CurrentFrom
+		}
+		origTo := containerAbduction.OriginallyTo
+		if origTo == nil {
+			origTo = containerAbduction.CurrentTo
+		}
+		fromResolved := false
+		toResolved := false
+		resolveFromIndices := func(indices []int, checkEndpoints bool) {
+			for _, i := range indices {
+				if used[i] {
+					continue
 				}
-			} else if containerAbduction.OriginallyTo == nil { // Must have abducted From
-				if containerAbduction.CurrentTo == ea.CurrentTo && containerAbduction.OriginallyFrom == ea.CurrentFrom {
-					match = true
+				ea := edgeAbductions[i]
+				if checkEndpoints && (ea.CurrentFrom != origFrom || ea.CurrentTo != origTo) {
+					continue
 				}
-			} else { // Must have abducted both
-				if containerAbduction.OriginallyTo == ea.CurrentTo && containerAbduction.OriginallyFrom == ea.CurrentFrom {
-					match = true
-				}
-			}
-			if match {
-				used[i] = true
-				if ea.OriginallyFrom != nil {
+				matched := false
+				if ea.OriginallyFrom != nil && !fromResolved {
 					containerAbduction.OriginallyFrom = ea.OriginallyFrom
-				} else {
-					containerAbduction.OriginallyTo = ea.OriginallyTo
+					fromResolved = true
+					matched = true
 				}
-				break
+				if ea.OriginallyTo != nil && !toResolved {
+					containerAbduction.OriginallyTo = ea.OriginallyTo
+					toResolved = true
+					matched = true
+				}
+				if matched {
+					used[i] = true
+				}
+				if fromResolved && toResolved {
+					return
+				}
 			}
+		}
+		if containerAbduction.Edge != nil {
+			resolveFromIndices(byEdge[containerAbduction.Edge], false)
+		}
+		if !fromResolved || !toResolved {
+			resolveFromIndices(noEdgeIdx, true)
 		}
 	}
 
