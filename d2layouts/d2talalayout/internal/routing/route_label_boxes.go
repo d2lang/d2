@@ -60,6 +60,36 @@ func makeRouteLabelBoxBounds(box geo.Box) routeLabelBoxBounds {
 	}
 }
 
+// nodeLabelObstacleBox returns the obstacle box for a placed visible node
+// label. Inside container titles are padded horizontally by label.PADDING
+// (matching labeling's inner-fit margin, clamped to the container's interior
+// without shrinking overflowing text) so label-avoiding routes do not squeeze
+// through a 5px hairline gap between the title and the rounded corner wall.
+func nodeLabelObstacleBox(n *layoutgraph.Node) (geo.Box, bool) {
+	if n == nil || n.IsInvisible || n.TopLeft == nil || n.Shape == nil ||
+		n.Label == nil || n.Label.Text == "" || n.Label.Position == label.Unset ||
+		n.Label.Width <= 0 || n.Label.Height <= 0 {
+		return geo.Box{}, false
+	}
+	tl := n.LabelTopLeft(n.Label.Position, n.Label.Width, n.Label.Height)
+	if tl == nil {
+		return geo.Box{}, false
+	}
+	box := geo.Box{
+		TopLeft: tl,
+		Width:   n.Label.Width,
+		Height:  n.Label.Height,
+	}
+	if n.IsContainer() && !n.Label.Position.IsOutside() && !n.Label.Position.IsBorder() {
+		pad := float64(label.PADDING)
+		left := math.Min(box.TopLeft.X, math.Max(n.TopLeft.X, box.TopLeft.X-pad))
+		right := math.Max(box.TopLeft.X+box.Width, math.Min(n.TopLeft.X+n.Width, box.TopLeft.X+box.Width+pad))
+		box.TopLeft = geo.NewPoint(left, box.TopLeft.Y)
+		box.Width = right - left
+	}
+	return box, true
+}
+
 func newRouteLabelBoxes(nodes []*layoutgraph.Node, existingEdges []*layoutgraph.Edge, edges []*OVGEdge, guard workBudget) (*routeLabelBoxes, error) {
 	index := &routeLabelBoxes{edges: edges, spans: make([]routeLabelHitSpan, len(edges))}
 	for i := range index.spans {
@@ -71,13 +101,9 @@ func newRouteLabelBoxes(nodes []*layoutgraph.Node, existingEdges []*layoutgraph.
 				return nil, err
 			}
 		}
-		if n == nil || n.IsInvisible || n.Label == nil || n.Label.Text == "" {
+		box, ok := nodeLabelObstacleBox(n)
+		if !ok {
 			continue
-		}
-		box := geo.Box{
-			TopLeft: n.LabelTopLeft(n.Label.Position, n.Label.Width, n.Label.Height),
-			Width:   n.Label.Width,
-			Height:  n.Label.Height,
 		}
 		index.nodes = append(index.nodes, n)
 		index.ownerEdges = append(index.ownerEdges, nil)
