@@ -303,6 +303,12 @@ func TestCrosshatchFacingBipartiteSideConvertsDetouredEdge(t *testing.T) {
 		if len(edges[1].Points) != 5 {
 			t.Fatalf("expected facing K2,2 crosshatch to abort when unrelated crossings increase, got %d points", len(edges[1].Points))
 		}
+		for i, edge := range edges {
+			assertOrthogonalPoints(t, "aborted-facing-k22-edge", edge.Points)
+			if i == 2 && len(edge.Points) != 4 {
+				t.Fatalf("edge %d (dc) was partially converted by Pass 1 despite Pass 2 aborting K2,2 fan: %v", i, edge.Points)
+			}
+		}
 	})
 }
 
@@ -382,4 +388,298 @@ func TestCrosshatchPortGroupSkipsRayAddingUnrelatedCrossings(t *testing.T) {
 	if len(e2.Points) != 4 {
 		t.Fatalf("expected e2 to stay orthogonal instead of slicing unrelated wire u->v, got %v", e2.Points)
 	}
+}
+
+func TestCrosshatchRespectsContainerBoundaries(t *testing.T) {
+	makeContainedBipartite := func(withSibling, withContainerEdge, withContainerIcon bool) (*layoutgraph.Graph, []*layoutgraph.Edge) {
+		g := layoutgraph.NewGraph()
+		box := layoutgraph.NewNode(100, 220, 140)
+		box.TopLeft = geo.NewPoint(-20, 100)
+		g.AddNewNodeToContainer(nil, box)
+		if withContainerIcon {
+			box.Icon = &layoutgraph.Icon{}
+		}
+
+		b := layoutgraph.NewNode(1, 54, 66)
+		d := layoutgraph.NewNode(2, 54, 66)
+		c := layoutgraph.NewNode(3, 54, 66)
+		e := layoutgraph.NewNode(4, 54, 66)
+		b.TopLeft = geo.NewPoint(0, 128)
+		d.TopLeft = geo.NewPoint(74, 128)
+		c.TopLeft = geo.NewPoint(0, 0)
+		e.TopLeft = geo.NewPoint(74, 0)
+		g.AddNewNodeToContainer(box, b)
+		g.AddNewNodeToContainer(box, d)
+		g.AddNewNodeToContainer(nil, c)
+		g.AddNewNodeToContainer(nil, e)
+		if withSibling {
+			sib := layoutgraph.NewNode(101, 40, 40)
+			sib.TopLeft = geo.NewPoint(145, 130)
+			g.AddNewNodeToContainer(box, sib)
+		}
+		if withContainerEdge {
+			peer := layoutgraph.NewNode(102, 40, 40)
+			peer.TopLeft = geo.NewPoint(300, 130)
+			g.AddNewNodeToContainer(nil, peer)
+			ce := g.Connect(box, peer)
+			ce.Points = []*geo.Point{geo.NewPoint(200, 150), geo.NewPoint(300, 150)}
+		}
+
+		vessel := layoutgraph.NewNode(5, 128, 66)
+		vessel.TopLeft = geo.NewPoint(0, 128)
+		vessel.Graph = g
+		cluster := &layoutgraph.Cluster{
+			Vessel:             vessel,
+			Container:          box,
+			Nodes:              []*layoutgraph.Node{b, d},
+			Arrangement:        layoutgraph.Row,
+			DesiredArrangement: layoutgraph.Row,
+			Graph:              g,
+		}
+		b.Cluster = cluster
+		d.Cluster = cluster
+		g.Clusters[vessel] = cluster
+
+		cb := g.Connect(c, b)
+		cd := g.Connect(c, d)
+		eb := g.Connect(e, b)
+		ed := g.Connect(e, d)
+		edges := []*layoutgraph.Edge{cb, cd, eb, ed}
+		// Share port (27, 128) on b and (101, 128) on d so both Pass 1 and Pass 2 see the fan.
+		cb.Points = []*geo.Point{geo.NewPoint(27, 66), geo.NewPoint(27, 128)}
+		eb.Points = []*geo.Point{geo.NewPoint(101, 66), geo.NewPoint(101, 90), geo.NewPoint(27, 90), geo.NewPoint(27, 128)}
+		cd.Points = []*geo.Point{geo.NewPoint(27, 66), geo.NewPoint(27, 100), geo.NewPoint(101, 100), geo.NewPoint(101, 128)}
+		ed.Points = []*geo.Point{geo.NewPoint(101, 66), geo.NewPoint(101, 128)}
+		cluster.EdgeAbductions = []*layoutgraph.EdgeAbduction{
+			{Edge: cb, OriginallyTo: b, CurrentFrom: c, CurrentTo: b},
+			{Edge: cd, OriginallyTo: d, CurrentFrom: c, CurrentTo: d},
+			{Edge: eb, OriginallyTo: b, CurrentFrom: e, CurrentTo: b},
+			{Edge: ed, OriginallyTo: d, CurrentFrom: e, CurrentTo: d},
+		}
+		return g, edges
+	}
+
+	t.Run("pure cluster container permits facing bipartite crosshatch", func(t *testing.T) {
+		g, edges := makeContainedBipartite(false, false, false)
+		if err := Crosshatch(t.Context(), g); err != nil {
+			t.Fatalf("Crosshatch error: %v", err)
+		}
+		for i, e := range edges {
+			if len(e.Points) != 2 {
+				t.Fatalf("edge %d expected 2-point straight crosshatch across pure cluster container, got %v", i, e.Points)
+			}
+		}
+	})
+
+	t.Run("mixed container with non-cluster sibling stays orthogonal", func(t *testing.T) {
+		g, edges := makeContainedBipartite(true, false, false)
+		if err := Crosshatch(t.Context(), g); err != nil {
+			t.Fatalf("Crosshatch error: %v", err)
+		}
+		for i, e := range edges {
+			assertOrthogonalPoints(t, "mixed-container-edge", e.Points)
+			if (i == 1 || i == 2) && len(e.Points) != 4 {
+				t.Fatalf("edge %d mutated to %v; expected original 4-point orthogonal route", i, e.Points)
+			}
+		}
+	})
+
+	t.Run("container with its own edge stays orthogonal", func(t *testing.T) {
+		g, edges := makeContainedBipartite(false, true, false)
+		if err := Crosshatch(t.Context(), g); err != nil {
+			t.Fatalf("Crosshatch error: %v", err)
+		}
+		for _, e := range edges {
+			assertOrthogonalPoints(t, "container-with-edge", e.Points)
+		}
+	})
+
+	t.Run("container with icon stays orthogonal", func(t *testing.T) {
+		g, edges := makeContainedBipartite(false, false, true)
+		if err := Crosshatch(t.Context(), g); err != nil {
+			t.Fatalf("Crosshatch error: %v", err)
+		}
+		for _, e := range edges {
+			assertOrthogonalPoints(t, "container-with-icon", e.Points)
+		}
+	})
+
+	t.Run("invisible sub-container holding visible non-cluster child disqualifies pure container", func(t *testing.T) {
+		g, edges := makeContainedBipartite(false, false, false)
+		box := g.Containers[nil][0]
+		wrapper := layoutgraph.NewNode(110, 60, 60)
+		wrapper.TopLeft = geo.NewPoint(140, 120)
+		wrapper.IsInvisible = true
+		g.AddNewNodeToContainer(box, wrapper)
+		visibleDesc := layoutgraph.NewNode(111, 30, 30)
+		visibleDesc.TopLeft = geo.NewPoint(150, 130)
+		g.AddNewNodeToContainer(wrapper, visibleDesc)
+
+		if err := Crosshatch(t.Context(), g); err != nil {
+			t.Fatalf("Crosshatch error: %v", err)
+		}
+		for _, e := range edges {
+			assertOrthogonalPoints(t, "invisible-wrapper-visible-descendant", e.Points)
+		}
+	})
+
+	t.Run("nested outer container wrapping pure cluster container blocks crosshatch", func(t *testing.T) {
+		g, edges := makeContainedBipartite(false, false, false)
+		box := g.Containers[nil][0]
+		outer := layoutgraph.NewNode(120, 260, 180)
+		outer.TopLeft = geo.NewPoint(-40, 80)
+		// Reparent pure box inside visible outer container.
+		rootChildren := g.Containers[nil][:0]
+		for _, ch := range g.Containers[nil] {
+			if ch != box {
+				rootChildren = append(rootChildren, ch)
+			}
+		}
+		g.Containers[nil] = rootChildren
+		g.AddNewNodeToContainer(nil, outer)
+		box.Container = outer
+		g.Containers[outer] = []*layoutgraph.Node{box}
+
+		if err := Crosshatch(t.Context(), g); err != nil {
+			t.Fatalf("Crosshatch error: %v", err)
+		}
+		for _, e := range edges {
+			assertOrthogonalPoints(t, "nested-outer-container", e.Points)
+		}
+	})
+
+	t.Run("pass-2 detoured edge converts across pure container and stays orthogonal across mixed container", func(t *testing.T) {
+		for _, mixed := range []bool{false, true} {
+			g, edges := makeContainedBipartite(mixed, false, false)
+			// Give every edge a distinct cluster port so Pass 1 cannot match; only Pass 2 can.
+			edges[0].Points = []*geo.Point{geo.NewPoint(20, 66), geo.NewPoint(20, 128)}
+			edges[1].Points = []*geo.Point{geo.NewPoint(27, 66), geo.NewPoint(27, 90), geo.NewPoint(95, 90), geo.NewPoint(95, 128)}
+			edges[2].Points = []*geo.Point{geo.NewPoint(101, 66), geo.NewPoint(101, 20), geo.NewPoint(-30, 20), geo.NewPoint(-30, 160), geo.NewPoint(0, 160)}
+			edges[3].Points = []*geo.Point{geo.NewPoint(110, 66), geo.NewPoint(110, 128)}
+
+			if err := Crosshatch(t.Context(), g); err != nil {
+				t.Fatalf("mixed=%v Crosshatch error: %v", mixed, err)
+			}
+			if mixed {
+				for _, e := range edges {
+					assertOrthogonalPoints(t, "pass2-mixed", e.Points)
+				}
+			} else {
+				for i, e := range edges {
+					if len(e.Points) != 2 {
+						t.Fatalf("pass2-pure edge %d expected 2 points, got %v", i, e.Points)
+					}
+				}
+			}
+		}
+	})
+
+	t.Run("parallel labeled and unlabeled edges across distinct ports stay orthogonal", func(t *testing.T) {
+		g, _, c2, ext1, ext2, cluster := makeClusterTestGraph()
+		e1 := g.Connect(c2, ext1)
+		e1DupLabeled := g.Connect(c2, ext1)
+		e1DupLabeled.Label = &layoutgraph.Label{Text: "dup", Width: 24, Height: 14}
+		e2 := g.Connect(c2, ext2)
+		// e1 and e2 share port (240, 280), while e1DupLabeled uses a different port (240, 250).
+		e1.Points = []*geo.Point{geo.NewPoint(240, 280), geo.NewPoint(180, 280), geo.NewPoint(180, 160), geo.NewPoint(120, 160)}
+		e2.Points = []*geo.Point{geo.NewPoint(240, 280), geo.NewPoint(180, 280), geo.NewPoint(180, 320), geo.NewPoint(120, 320)}
+		e1DupLabeled.Points = []*geo.Point{geo.NewPoint(240, 250), geo.NewPoint(160, 250), geo.NewPoint(160, 140), geo.NewPoint(120, 140)}
+		cluster.EdgeAbductions = []*layoutgraph.EdgeAbduction{
+			{Edge: e1, OriginallyFrom: c2, CurrentFrom: c2, CurrentTo: ext1},
+			{Edge: e1DupLabeled, OriginallyFrom: c2, CurrentFrom: c2, CurrentTo: ext1},
+			{Edge: e2, OriginallyFrom: c2, CurrentFrom: c2, CurrentTo: ext2},
+		}
+
+		if err := Crosshatch(t.Context(), g); err != nil {
+			t.Fatalf("Crosshatch error: %v", err)
+		}
+		assertOrthogonalPoints(t, "e1", e1.Points)
+		assertOrthogonalPoints(t, "e2", e2.Points)
+		assertOrthogonalPoints(t, "e1DupLabeled", e1DupLabeled.Points)
+	})
+}
+
+func TestCrosshatchPortGroupPartitionsBySideAndCommitsAtomically(t *testing.T) {
+	t.Run("opposite-side targets sharing one port do not convert to stray diagonals", func(t *testing.T) {
+		g := layoutgraph.NewGraph()
+		c1 := layoutgraph.NewNode(1, 80, 60)
+		c2 := layoutgraph.NewNode(2, 80, 60)
+		leftExt := layoutgraph.NewNode(3, 60, 60)
+		rightExt := layoutgraph.NewNode(4, 60, 60)
+		c1.TopLeft = geo.NewPoint(200, 100)
+		c2.TopLeft = geo.NewPoint(200, 180)
+		leftExt.TopLeft = geo.NewPoint(20, 40)
+		rightExt.TopLeft = geo.NewPoint(420, 180)
+		for _, n := range []*layoutgraph.Node{c1, c2, leftExt, rightExt} {
+			g.AddNewNodeToContainer(nil, n)
+		}
+		vessel := layoutgraph.NewNode(5, 80, 140)
+		vessel.TopLeft = geo.NewPoint(200, 100)
+		vessel.Graph = g
+		cluster := &layoutgraph.Cluster{
+			Vessel: vessel, Nodes: []*layoutgraph.Node{c1, c2},
+			Arrangement: layoutgraph.Column, Graph: g,
+		}
+		c1.Cluster, c2.Cluster = cluster, cluster
+		g.Clusters[vessel] = cluster
+
+		eLeft := g.Connect(c1, leftExt)
+		eRight := g.Connect(c1, rightExt)
+		eLeft.Points = []*geo.Point{geo.NewPoint(240, 100), geo.NewPoint(240, 70), geo.NewPoint(80, 70)}
+		eRight.Points = []*geo.Point{geo.NewPoint(240, 100), geo.NewPoint(240, 70), geo.NewPoint(450, 70), geo.NewPoint(450, 180)}
+		cluster.EdgeAbductions = []*layoutgraph.EdgeAbduction{
+			{Edge: eLeft, OriginallyFrom: c1, CurrentFrom: c1, CurrentTo: leftExt},
+			{Edge: eRight, OriginallyFrom: c1, CurrentFrom: c1, CurrentTo: rightExt},
+		}
+
+		if err := Crosshatch(t.Context(), g); err != nil {
+			t.Fatalf("Crosshatch error: %v", err)
+		}
+		assertOrthogonalPoints(t, "eLeft", eLeft.Points)
+		assertOrthogonalPoints(t, "eRight", eRight.Points)
+	})
+
+	t.Run("one obstructed edge aborts the entire same-side port group atomically", func(t *testing.T) {
+		g, _, c2, ext1, ext2, cluster := makeClusterTestGraph()
+		// Place a blocker directly on the ray from c2 center (300,280) to ext1 center (60,160),
+		// leaving the ray to ext2 center (60,320) clear.
+		blocker := layoutgraph.NewNode(9, 40, 40)
+		blocker.TopLeft = geo.NewPoint(160, 200)
+		g.AddNewNodeToContainer(nil, blocker)
+
+		e1 := g.Connect(c2, ext1)
+		e2 := g.Connect(c2, ext2)
+		e1.Points = []*geo.Point{geo.NewPoint(240, 280), geo.NewPoint(220, 280), geo.NewPoint(220, 160), geo.NewPoint(120, 160)}
+		e2.Points = []*geo.Point{geo.NewPoint(240, 280), geo.NewPoint(220, 280), geo.NewPoint(220, 320), geo.NewPoint(120, 320)}
+		cluster.EdgeAbductions = []*layoutgraph.EdgeAbduction{
+			{Edge: e1, OriginallyFrom: c2, CurrentFrom: c2, CurrentTo: ext1},
+			{Edge: e2, OriginallyFrom: c2, CurrentFrom: c2, CurrentTo: ext2},
+		}
+
+		if err := Crosshatch(t.Context(), g); err != nil {
+			t.Fatalf("Crosshatch error: %v", err)
+		}
+		assertOrthogonalPoints(t, "e1", e1.Points)
+		assertOrthogonalPoints(t, "e2", e2.Points)
+	})
+
+	t.Run("labeled edges on shared port stay orthogonal", func(t *testing.T) {
+		g, _, c2, ext1, ext2, cluster := makeClusterTestGraph()
+		e1 := g.Connect(c2, ext1)
+		e2 := g.Connect(c2, ext2)
+		e1.Label = &layoutgraph.Label{Text: "lbl", Width: 24, Height: 14}
+		e2.Label = &layoutgraph.Label{Text: "lbl", Width: 24, Height: 14}
+		e1.Points = []*geo.Point{geo.NewPoint(240, 280), geo.NewPoint(180, 280), geo.NewPoint(180, 160), geo.NewPoint(120, 160)}
+		e2.Points = []*geo.Point{geo.NewPoint(240, 280), geo.NewPoint(180, 280), geo.NewPoint(180, 320), geo.NewPoint(120, 320)}
+		cluster.EdgeAbductions = []*layoutgraph.EdgeAbduction{
+			{Edge: e1, OriginallyFrom: c2, CurrentFrom: c2, CurrentTo: ext1},
+			{Edge: e2, OriginallyFrom: c2, CurrentFrom: c2, CurrentTo: ext2},
+		}
+
+		if err := Crosshatch(t.Context(), g); err != nil {
+			t.Fatalf("Crosshatch error: %v", err)
+		}
+		assertOrthogonalPoints(t, "labeled-e1", e1.Points)
+		assertOrthogonalPoints(t, "labeled-e2", e2.Points)
+	})
 }
