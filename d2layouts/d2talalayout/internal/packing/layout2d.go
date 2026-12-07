@@ -234,17 +234,24 @@ func generatePackLayouts(
 	}
 
 	// Strategy 4: Balanced column-shelf partitioning in declaration order.
-	for _, capH := range heights {
-		if err := guard.Step(); err != nil {
-			return nil, err
-		}
-		pos, w, h, ok, err := packBalancedColumnShelves(items, capH, guard)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			if err := consider(pos, w, h, false, false, true); err != nil {
+	// For uniform-height horizontal stage bands inside vertical directed flows,
+	// stick to single-row, aligned-grid, and balanced row-shelf strategies so
+	// items always keep strict left-to-right reading order without column-major
+	// stagger or skyline/MaxRects out-of-order backfilling.
+	uniformHorizontalStage := frame.flowBand == flowBandHorizontalStage && hasUniformItemHeight(items)
+	if !uniformHorizontalStage {
+		for _, capH := range heights {
+			if err := guard.Step(); err != nil {
 				return nil, err
+			}
+			pos, w, h, ok, err := packBalancedColumnShelves(items, capH, guard)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				if err := consider(pos, w, h, false, false, true); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
@@ -252,7 +259,7 @@ func generatePackLayouts(
 	// Strategy 5 & 6: Skyline width and height sweeps in declaration order.
 	// Guarded by maxSkylineItems so very large graphs (thousands of items)
 	// stay O(N) via shelves and aligned grids without exhausting WorkGuard.
-	if n <= maxSkylineItems {
+	if n <= maxSkylineItems && !uniformHorizontalStage {
 		for _, capW := range widths {
 			if err := guard.Step(); err != nil {
 				return nil, err
@@ -285,7 +292,7 @@ func generatePackLayouts(
 	}
 
 	// Strategy 7: MaxRects-BSSF in declaration order for moderate N.
-	if n <= maxMaxRectsItems {
+	if n <= maxMaxRectsItems && !uniformHorizontalStage {
 		mrWidths := thinCaps(widths, 10)
 		for _, capW := range mrWidths {
 			if err := guard.Step(); err != nil {
@@ -305,7 +312,7 @@ func generatePackLayouts(
 
 	// Strategy 8: Stable largest-first variants (only when items are not all
 	// identical size, and evaluated with reorderedFootprintScale margin).
-	if n <= maxSkylineItems {
+	if n <= maxSkylineItems && !uniformHorizontalStage {
 		perms, err := buildStableSortedPermutations(items, guard)
 		if err != nil {
 			return nil, err
@@ -1184,6 +1191,11 @@ func candidateStripWidths(items []packItem, frame packingFrame, maxW, singleRowW
 	for _, ratio := range [...]float64{0.55, 0.75, 1.0, 1.25, 1.5, 1.85, 2.3, 3.0, 4.0} {
 		add(math.Sqrt(totalArea * ratio))
 	}
+	if frame.flowBand == flowBandHorizontalStage {
+		for _, ratio := range [...]float64{5.0, 6.0} {
+			add(math.Sqrt(totalArea * ratio))
+		}
+	}
 
 	// Exact prefix row widths so uniform/near-uniform grids hit zero-slack widths.
 	prefixW := 0.0
@@ -1376,4 +1388,23 @@ func buildStableSortedPermutations(items []packItem, guard *limits.WorkGuard) ([
 		}
 	}
 	return perms, nil
+}
+
+func hasUniformItemHeight(items []packItem) bool {
+	if len(items) < 2 {
+		return false
+	}
+	minH, maxH := math.Inf(1), 0.0
+	for _, it := range items {
+		if it.height <= 0 || math.IsNaN(it.height) || math.IsInf(it.height, 0) {
+			return false
+		}
+		if it.height < minH {
+			minH = it.height
+		}
+		if it.height > maxH {
+			maxH = it.height
+		}
+	}
+	return maxH <= minH*1.15
 }

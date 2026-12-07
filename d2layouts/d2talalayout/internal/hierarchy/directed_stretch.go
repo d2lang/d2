@@ -56,16 +56,19 @@ func IsStretchableDirectedLeaf(
 	if horizontal && measured.DesiredHeight != nil || !horizontal && measured.DesiredWidth != nil {
 		return false
 	}
-	// Skip leaves with cross-container edges (either escaping upward out of
-	// parent or descending into a sibling container's descendants) so we align
-	// with directed_face_ports.go / countCrowdedDirectedHubs and never strip
-	// prescaling on hubs whose edges cannot receive dynamic face ports.
+	// Skip leaves with edges escaping upward out of parent. Cross-container
+	// edges to/from descendants of sibling containers in parent stay eligible
+	// because directed_face_ports.go resolves sibling container blocks.
 	for _, e := range n.Edges {
 		if e.IsInvisible || e.IsLoop() {
 			continue
 		}
 		adj := n.Adjacent(e)
-		if adj == nil || adj.Container != parent {
+		if adj == nil {
+			return false
+		}
+		adjBlock := ancestorInScope(adj, parent)
+		if adjBlock == nil || adjBlock == n {
 			return false
 		}
 	}
@@ -81,6 +84,16 @@ func (p *directedScopePlacer) canStretchDirectedLeaf(n *layoutgraph.Node, parent
 		return nil, false
 	}
 	return m, true
+}
+
+func directedEdgeSemanticEndpoints(e *layoutgraph.Edge) (from, to *layoutgraph.Node) {
+	if e == nil {
+		return nil, nil
+	}
+	if f, t, ok := e.DirectedEndpoints(); ok {
+		return f, t
+	}
+	return e.From, e.To
 }
 
 // prepareDirectedLeafSizes runs before Brandes-Köpf placement. It sheds
@@ -102,6 +115,12 @@ func (p *directedScopePlacer) prepareDirectedLeafSizes(
 		return
 	}
 	horizontal := dir.IsHorizontal()
+	proxyByOriginal := make(map[*layoutgraph.Node]*layoutgraph.Node, len(byProxy))
+	for pn, blk := range byProxy {
+		if blk != nil && blk.original != nil {
+			proxyByOriginal[blk.original] = pn
+		}
+	}
 	for _, pn := range comp.Nodes {
 		blk := byProxy[pn]
 		if blk == nil {
@@ -117,25 +136,35 @@ func (p *directedScopePlacer) prepareDirectedLeafSizes(
 		seenOut := make(map[*layoutgraph.Node]bool)
 		seenSame := make(map[*layoutgraph.Node]bool)
 		rawIn, rawOut := 0, 0
-		for _, e := range pn.Edges {
+		for _, e := range orig.Edges {
 			if e.IsInvisible || e.IsLoop() {
 				continue
 			}
-			adj := pn.Adjacent(e)
-			if adj == nil || adj.Hierarchy != pn.Hierarchy {
+			adj := orig.Adjacent(e)
+			adjBlock := ancestorInScope(adj, parent)
+			adjProxy := proxyByOriginal[adjBlock]
+			if adjProxy == nil || adjProxy == pn || adjProxy.Hierarchy != pn.Hierarchy {
 				continue
 			}
-			adjLvl := adj.HierarchyLevel()
+			adjLvl := adjProxy.HierarchyLevel()
 			if adjLvl == level {
 				seenSame[adj] = true
 				continue
 			}
 			// Match directed_face_ports.go: count forward-ranked edges only
-			// (never back-edges). Track distinct peers (maxFace) for multi-peer
-			// stretch eligibility, and raw forward edge counts (rawIn/rawOut)
-			// so parallel edges on a multi-peer hub stretch wide enough for
-			// addDirectedFacePorts.
-			if e.From == nil || e.To == nil || e.From.HierarchyLevel() >= e.To.HierarchyLevel() {
+			// (never back-edges), honoring semantic source-arrowhead direction.
+			// Track distinct original peers (including distinct leaves inside
+			// sibling containers) for multi-peer stretch eligibility, and raw
+			// forward edge counts so parallel edges on a multi-peer hub stretch
+			// wide enough for addDirectedFacePorts.
+			semFrom, semTo := directedEdgeSemanticEndpoints(e)
+			fromLvl, toLvl := level, adjLvl
+			if semTo == orig {
+				fromLvl, toLvl = adjLvl, level
+			} else if semFrom != orig {
+				continue
+			}
+			if fromLvl >= toLvl {
 				continue
 			}
 			if adjLvl < level {
@@ -354,6 +383,12 @@ func (p *directedScopePlacer) alignStretchedLeaves(
 	}
 
 	// Pass 2: Tasteful alignment stretching inside remaining clear space.
+	proxyByOriginal := make(map[*layoutgraph.Node]*layoutgraph.Node, len(byProxy))
+	for pn, blk := range byProxy {
+		if blk != nil && blk.original != nil {
+			proxyByOriginal[blk.original] = pn
+		}
+	}
 	for _, lvl := range levels {
 		row := byLevel[lvl]
 		for idx, pn := range row {
@@ -391,20 +426,40 @@ func (p *directedScopePlacer) alignStretchedLeaves(
 			var upPeers, downPeers []float64
 			seenUp := make(map[*layoutgraph.Node]bool)
 			seenDown := make(map[*layoutgraph.Node]bool)
-			for _, e := range pn.Edges {
+			orig := blk.original
+			for _, e := range orig.Edges {
 				if e.IsInvisible || e.IsLoop() {
 					continue
 				}
-				if e.From == nil || e.To == nil || e.From.HierarchyLevel() >= e.To.HierarchyLevel() {
+				adj := orig.Adjacent(e)
+				adjBlock := ancestorInScope(adj, orig.Container)
+				adjProxy := proxyByOriginal[adjBlock]
+				if adjProxy == nil || adjProxy == pn || adjProxy.Hierarchy != pn.Hierarchy || adjProxy.TopLeft == nil {
 					continue
 				}
-				adj := pn.Adjacent(e)
-				if adj == nil || adj.Hierarchy != pn.Hierarchy || adj.TopLeft == nil {
+				adjLvl := adjProxy.HierarchyLevel()
+				semFrom, semTo := directedEdgeSemanticEndpoints(e)
+				fromLvl, toLvl := lvl, adjLvl
+				if semTo == orig {
+					fromLvl, toLvl = adjLvl, lvl
+				} else if semFrom != orig {
 					continue
 				}
-				aLo, aHi := crossSpan(adj)
-				aMid := (aLo + aHi) / 2
-				switch adj.HierarchyLevel() {
+				if fromLvl >= toLvl {
+					continue
+				}
+				var aMid float64
+				if adj != adjBlock && adj.TopLeft != nil && adjBlock.TopLeft != nil {
+					if horizontal {
+						aMid = adjProxy.TopLeft.Y + (adj.Center().Y - adjBlock.TopLeft.Y)
+					} else {
+						aMid = adjProxy.TopLeft.X + (adj.Center().X - adjBlock.TopLeft.X)
+					}
+				} else {
+					aLo, aHi := crossSpan(adjProxy)
+					aMid = (aLo + aHi) / 2
+				}
+				switch adjLvl {
 				case lvl - 1:
 					if !seenUp[adj] {
 						seenUp[adj] = true

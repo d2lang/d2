@@ -33,6 +33,50 @@ func directedFacePortInset(faceLen float64, count int) float64 {
 	return math.Min(math.Max(22.0, minInset), math.Max(minInset, (faceLen-float64(count-1)*28.0)/2.0))
 }
 
+func directedEdgeSemanticEndpoints(e *layoutgraph.Edge) (from, to *layoutgraph.Node) {
+	if e == nil {
+		return nil, nil
+	}
+	if f, t, ok := e.DirectedEndpoints(); ok {
+		return f, t
+	}
+	return e.From, e.To
+}
+
+// directedScopePeerBlock returns the sibling block of node in node.Container
+// that owns adj (adj itself for direct siblings, or adj's enclosing container
+// in node.Container for cross-container edges into sibling containers).
+func directedScopePeerBlock(node, adj *layoutgraph.Node) *layoutgraph.Node {
+	if node == nil || adj == nil || node.Hierarchy == nil {
+		return nil
+	}
+	cur := adj
+	for depth := 0; cur != nil && cur.Container != node.Container && depth < layoutgraph.MaxTopologyDepth; depth++ {
+		cur = cur.Container
+	}
+	if cur == nil || cur == node || cur.Container != node.Container || cur.Hierarchy != node.Hierarchy {
+		return nil
+	}
+	return cur
+}
+
+func directedScopePeerBlockGuarded(node, adj *layoutgraph.Node, step func() error) (*layoutgraph.Node, error) {
+	if node == nil || adj == nil || node.Hierarchy == nil {
+		return nil, nil
+	}
+	cur := adj
+	for depth := 0; cur != nil && cur.Container != node.Container && depth < layoutgraph.MaxTopologyDepth; depth++ {
+		if err := step(); err != nil {
+			return nil, err
+		}
+		cur = cur.Container
+	}
+	if cur == nil || cur == node || cur.Container != node.Container || cur.Hierarchy != node.Hierarchy {
+		return nil, nil
+	}
+	return cur, nil
+}
+
 func countDirectedForwardLoads(node *layoutgraph.Node) (inFwd, outFwd int, upCenters, downCenters []float64) {
 	if node == nil || node.Hierarchy == nil {
 		return 0, 0, nil, nil
@@ -48,15 +92,24 @@ func countDirectedForwardLoads(node *layoutgraph.Node) (inFwd, outFwd int, upCen
 			continue
 		}
 		adj := node.Adjacent(e)
-		if adj == nil || adj.Hierarchy != node.Hierarchy || adj.Container != node.Container {
+		adjBlock := directedScopePeerBlock(node, adj)
+		if adjBlock == nil {
 			continue
 		}
-		// Match forward-flow routing eligibility: only edges whose From sits
-		// strictly upstream of To use forward-face monotonic slots.
-		if e.From == nil || e.To == nil || e.From.HierarchyLevel() >= e.To.HierarchyLevel() {
+		adjLvl := adjBlock.HierarchyLevel()
+		// Match forward-flow routing eligibility: only edges whose semantic
+		// source sits strictly upstream of its semantic target use forward-face
+		// monotonic slots.
+		semFrom, semTo := directedEdgeSemanticEndpoints(e)
+		fromLvl, toLvl := lvl, adjLvl
+		if semTo == node {
+			fromLvl, toLvl = adjLvl, lvl
+		} else if semFrom != node {
 			continue
 		}
-		adjLvl := adj.HierarchyLevel()
+		if fromLvl >= toLvl {
+			continue
+		}
 		if adjLvl < lvl {
 			inFwd++
 			if adjLvl == lvl-1 && adj.TopLeft != nil {
@@ -320,13 +373,24 @@ func (router *ovgEdgeRouter) directedHubPeersAndPorts(
 			continue
 		}
 		adj := node.Adjacent(e)
-		if adj == nil || adj.Hierarchy != node.Hierarchy || adj.Container != node.Container || adj.TopLeft == nil {
+		adjBlock, err := directedScopePeerBlockGuarded(node, adj, router.work.step)
+		if err != nil {
+			return nil, nil, -1, false, err
+		}
+		if adjBlock == nil || adj.TopLeft == nil {
 			continue
 		}
-		if e.From == nil || e.To == nil || e.From.HierarchyLevel() >= e.To.HierarchyLevel() {
+		adjLvl := adjBlock.HierarchyLevel()
+		semFrom, semTo := directedEdgeSemanticEndpoints(e)
+		fromLvl, toLvl := lvl, adjLvl
+		if semTo == node {
+			fromLvl, toLvl = adjLvl, lvl
+		} else if semFrom != node {
 			continue
 		}
-		adjLvl := adj.HierarchyLevel()
+		if fromLvl >= toLvl {
+			continue
+		}
 		if outgoing && adjLvl <= lvl || !outgoing && adjLvl >= lvl {
 			continue
 		}
@@ -421,6 +485,9 @@ func computeDirectedNestedTurn(
 		return p.X
 	}
 	faceGap := func(peer *layoutgraph.Node) (hubFace, dirFromHub, gap float64) {
+		if blk := directedScopePeerBlock(hub, peer); blk != nil && blk.TopLeft != nil {
+			peer = blk
+		}
 		switch face {
 		case geo.Left:
 			hf := hub.TopLeft.X
@@ -543,22 +610,27 @@ func (router *ovgEdgeRouter) skipSlingshotForDirectedFace(ctx context.Context, g
 	if !useDirectedFacePorts(ctx) || gEdge == nil || gEdge.IsLoop() || gEdge.HasTableColumn() {
 		return false, nil
 	}
-	gSource, gTarget := gEdge.From, gEdge.To
-	if gSource == nil || gTarget == nil || gSource.Hierarchy == nil || gSource.Hierarchy != gTarget.Hierarchy || gSource.Container != gTarget.Container {
+	upNode, downNode := directedEdgeSemanticEndpoints(gEdge)
+	if upNode == nil || downNode == nil {
 		return false, nil
 	}
-	if gSource.HierarchyLevel() >= gTarget.HierarchyLevel() {
-		return false, nil
+	if downBlock, err := directedScopePeerBlockGuarded(upNode, downNode, router.work.step); err != nil {
+		return false, err
+	} else if downBlock != nil && upNode.HierarchyLevel() < downBlock.HierarchyLevel() {
+		if dir := directedScopeFlowDir(upNode); dir != geo.NONE {
+			if _, ok, err := router.directedMonotonicFacePort(upNode, gEdge, dir, true); err != nil || ok {
+				return ok, err
+			}
+		}
 	}
-	dir := directedScopeFlowDir(gSource)
-	if dir == geo.NONE {
-		return false, nil
-	}
-	if _, ok, err := router.directedMonotonicFacePort(gSource, gEdge, dir, true); err != nil || ok {
-		return ok, err
-	}
-	if _, ok, err := router.directedMonotonicFacePort(gTarget, gEdge, dir.GetOpposite(), false); err != nil || ok {
-		return ok, err
+	if upBlock, err := directedScopePeerBlockGuarded(downNode, upNode, router.work.step); err != nil {
+		return false, err
+	} else if upBlock != nil && upBlock.HierarchyLevel() < downNode.HierarchyLevel() {
+		if dir := directedScopeFlowDir(downNode); dir != geo.NONE {
+			if _, ok, err := router.directedMonotonicFacePort(downNode, gEdge, dir.GetOpposite(), false); err != nil || ok {
+				return ok, err
+			}
+		}
 	}
 	return false, nil
 }
@@ -577,66 +649,99 @@ func (router *ovgEdgeRouter) populateDirectedForwardFacingPorts(
 	if !useDirectedFacePorts(ctx) || gEdge.IsLoop() || gEdge.HasTableColumn() {
 		return false, false, false, directedNestedTurn{}, nil
 	}
-	if gSource.Hierarchy == nil || gSource.Hierarchy != gTarget.Hierarchy || gSource.Container != gTarget.Container {
+	upNode, downNode := directedEdgeSemanticEndpoints(gEdge)
+	if upNode == nil || downNode == nil {
 		return false, false, false, directedNestedTurn{}, nil
 	}
-	if gSource.HierarchyLevel() >= gTarget.HierarchyLevel() {
+	reversed := upNode == gTarget && downNode == gSource
+	if !reversed && !(upNode == gSource && downNode == gTarget) {
 		return false, false, false, directedNestedTurn{}, nil
 	}
 
-	dir := directedScopeFlowDir(gSource)
-	if dir == geo.NONE {
-		return false, false, false, directedNestedTurn{}, nil
-	}
-	srcFace := dir
-	dstFace := dir.GetOpposite()
+	var upPeers, downPeers []directedEdgePeer
+	var upPts, downPts []geo.Point
+	var upIdx, downIdx int
+	var upDedicated, downDedicated bool
+	upFace, downFace := geo.NONE, geo.NONE
 
-	srcPeers, srcPts, srcIdx, srcDedicated, err := router.directedHubPeersAndPorts(gSource, gEdge, srcFace, true)
+	downBlock, err := directedScopePeerBlockGuarded(upNode, downNode, router.work.step)
 	if err != nil {
 		return false, false, false, directedNestedTurn{}, err
 	}
-	dstPeers, dstPts, dstIdx, dstDedicated, err := router.directedHubPeersAndPorts(gTarget, gEdge, dstFace, false)
+	if downBlock != nil && upNode.HierarchyLevel() < downBlock.HierarchyLevel() {
+		if dir := directedScopeFlowDir(upNode); dir != geo.NONE {
+			upFace = dir
+			downFace = dir.GetOpposite()
+			upPeers, upPts, upIdx, upDedicated, err = router.directedHubPeersAndPorts(upNode, gEdge, upFace, true)
+			if err != nil {
+				return false, false, false, directedNestedTurn{}, err
+			}
+		}
+	}
+	upBlock, err := directedScopePeerBlockGuarded(downNode, upNode, router.work.step)
 	if err != nil {
 		return false, false, false, directedNestedTurn{}, err
 	}
-	if !srcDedicated && !dstDedicated {
+	if upBlock != nil && upBlock.HierarchyLevel() < downNode.HierarchyLevel() {
+		if dir := directedScopeFlowDir(downNode); dir != geo.NONE {
+			if upFace == geo.NONE {
+				upFace = dir
+			}
+			downFace = dir.GetOpposite()
+			downPeers, downPts, downIdx, downDedicated, err = router.directedHubPeersAndPorts(downNode, gEdge, downFace, false)
+			if err != nil {
+				return false, false, false, directedNestedTurn{}, err
+			}
+		}
+	}
+	if !upDedicated && !downDedicated {
 		return false, false, false, directedNestedTurn{}, nil
 	}
 
-	if srcDedicated {
-		fromFacingPorts[srcPts[srcIdx]] = true
-		preferFrom = true
+	upFacing, downFacing := fromFacingPorts, toFacingPorts
+	if reversed {
+		upFacing, downFacing = toFacingPorts, fromFacingPorts
+	}
+	preferUp, preferDown := false, false
+	if upDedicated {
+		upFacing[upPts[upIdx]] = true
+		preferUp = true
 	} else {
-		for _, port := range router.ovg.Ports[gSource] {
+		for _, port := range router.ovg.Ports[upNode] {
 			if err := router.work.step(); err != nil {
 				return false, false, false, directedNestedTurn{}, err
 			}
-			if port.hasPortDirection(gSource, srcFace) {
-				fromFacingPorts[*port.Point] = true
-				preferFrom = true
+			if port.hasPortDirection(upNode, upFace) {
+				upFacing[*port.Point] = true
+				preferUp = true
 			}
 		}
 	}
 
-	if dstDedicated {
-		toFacingPorts[dstPts[dstIdx]] = true
-		preferTo = true
+	if downDedicated {
+		downFacing[downPts[downIdx]] = true
+		preferDown = true
 	} else {
-		for _, port := range router.ovg.Ports[gTarget] {
+		for _, port := range router.ovg.Ports[downNode] {
 			if err := router.work.step(); err != nil {
 				return false, false, false, directedNestedTurn{}, err
 			}
-			if port.hasPortDirection(gTarget, dstFace) {
-				toFacingPorts[*port.Point] = true
-				preferTo = true
+			if port.hasPortDirection(downNode, downFace) {
+				downFacing[*port.Point] = true
+				preferDown = true
 			}
 		}
 	}
 
-	if dstDedicated && (!srcDedicated || len(dstPeers) >= len(srcPeers)) {
-		nestedTurn = computeDirectedNestedTurn(gTarget, dstFace, dstPeers, dstPts, dstIdx)
-	} else if srcDedicated {
-		nestedTurn = computeDirectedNestedTurn(gSource, srcFace, srcPeers, srcPts, srcIdx)
+	if reversed {
+		preferFrom, preferTo = preferDown, preferUp
+	} else {
+		preferFrom, preferTo = preferUp, preferDown
+	}
+	if downDedicated && (!upDedicated || len(downPeers) >= len(upPeers)) {
+		nestedTurn = computeDirectedNestedTurn(downNode, downFace, downPeers, downPts, downIdx)
+	} else if upDedicated {
+		nestedTurn = computeDirectedNestedTurn(upNode, upFace, upPeers, upPts, upIdx)
 	}
 	return preferFrom, preferTo, true, nestedTurn, nil
 }

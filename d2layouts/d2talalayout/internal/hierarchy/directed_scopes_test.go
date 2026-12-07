@@ -1068,7 +1068,7 @@ func TestBlocksBoundingBoxWithLoopsUsesProxyDimensionsNotPrescaledOriginal(t *te
 	}
 }
 
-func TestIsStretchableDirectedLeafRejectsCrossContainerDescendants(t *testing.T) {
+func TestIsStretchableDirectedLeafCrossContainerScopeBounds(t *testing.T) {
 	g := layoutgraph.NewGraph()
 	g.Directions[nil] = geo.Bottom
 
@@ -1085,9 +1085,12 @@ func TestIsStretchableDirectedLeafRejectsCrossContainerDescendants(t *testing.T)
 
 	g.Connect(gateway, api).TargetArrowhead = layoutgraph.TriangleArrowhead
 
+	// Cross-container edges into a sibling container's descendant stay inside
+	// the same directed scope (supported by directed_face_ports.go and
+	// countCrowdedDirectedHubs) and remain stretchable.
 	measured := layoutgraph.NewNode(1, 80, 50)
-	if IsStretchableDirectedLeaf(gateway, measured, nil, false, nil, nil) {
-		t.Fatalf("expected root leaf with edge into sibling container's child to be non-stretchable")
+	if !IsStretchableDirectedLeaf(gateway, measured, nil, false, nil, nil) {
+		t.Fatalf("expected root leaf with edge into sibling container's child to be stretchable")
 	}
 
 	// Same check inside a directed container scope.
@@ -1105,8 +1108,20 @@ func TestIsStretchableDirectedLeafRejectsCrossContainerDescendants(t *testing.T)
 	g.AddNewNodeToContainer(sub, subLeaf)
 	g.Connect(innerHub, subLeaf).TargetArrowhead = layoutgraph.TriangleArrowhead
 
-	if IsStretchableDirectedLeaf(innerHub, layoutgraph.NewNode(11, 80, 50), outer, false, nil, nil) {
-		t.Fatalf("expected container leaf with edge into sibling sub-container's child to be non-stretchable")
+	if !IsStretchableDirectedLeaf(innerHub, layoutgraph.NewNode(11, 80, 50), outer, false, nil, nil) {
+		t.Fatalf("expected container leaf with edge into sibling sub-container's child to be stretchable")
+	}
+
+	// Edges escaping upward out of parent remain non-stretchable.
+	external := layoutgraph.NewNode(15, 80, 50)
+	external.TopLeft = geo.NewPoint(500, 10)
+	g.AddNewNodeToContainer(nil, external)
+	escapingHub := layoutgraph.NewNode(16, 200, 200)
+	escapingHub.TopLeft = geo.NewPoint(150, 10)
+	g.AddNewNodeToContainer(outer, escapingHub)
+	g.Connect(escapingHub, external).TargetArrowhead = layoutgraph.TriangleArrowhead
+	if IsStretchableDirectedLeaf(escapingHub, layoutgraph.NewNode(16, 80, 50), outer, false, nil, nil) {
+		t.Fatalf("expected container leaf with edge escaping upward out of parent to be non-stretchable")
 	}
 
 	// Connecting directly to the sibling container itself (same Container == outer) stays stretchable.

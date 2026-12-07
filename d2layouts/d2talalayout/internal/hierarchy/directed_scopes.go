@@ -60,21 +60,26 @@ func PlaceDirectedScopes(
 	if err := guard.Finish(); err != nil {
 		return false, err
 	}
-	clearPortBankClusters(g, repackedBanks)
+	clearRepackedBankMetadata(g, repackedBanks)
 	return changed, nil
 }
 
-// clearPortBankClusters removes stale cluster references for leaves inside
-// edge-less port-bank containers that were repacked by a committed directed
-// parent scope. Because port-bank containers have Direction == NONE, their
-// leaves would otherwise retain pre-directed cluster metadata.
-func clearPortBankClusters(g *layoutgraph.Graph, banks []*layoutgraph.Node) {
+// clearRepackedBankMetadata removes stale cluster and hierarchy references for
+// leaves inside port-bank and hybrid directed-bank containers that were
+// repacked by a committed directed parent scope. Because those containers have
+// Direction == NONE, their leaves would otherwise retain pre-directed cluster
+// or hierarchy metadata that conflicts with their repacked positions.
+func clearRepackedBankMetadata(g *layoutgraph.Graph, banks []*layoutgraph.Node) {
 	if len(banks) == 0 {
 		return
 	}
 	cleared := make(map[*layoutgraph.Node]bool)
 	for _, bank := range banks {
 		for _, k := range g.Containers[bank] {
+			if prev := k.Hierarchy; prev != nil {
+				delete(prev.Levels(), k)
+				k.Hierarchy = nil
+			}
 			k.Cluster = nil
 			cleared[k] = true
 		}
@@ -787,7 +792,9 @@ func translateSubtree(g *layoutgraph.Graph, root *layoutgraph.Node, dx, dy float
 // simply presents a clean port bank facing the outer flow.
 func (p *directedScopePlacer) isPortBankContainer(c *layoutgraph.Node, scopeSiblings map[*layoutgraph.Node]bool) (bool, error) {
 	g := p.g
-	if !c.IsContainer() || g.Direction(c) != geo.NONE || c.Sequence != nil || c.IsInvisible || p.opts.FixedSize[c.ID] {
+	if !c.IsContainer() || g.Direction(c) != geo.NONE || c.Sequence != nil || c.IsInvisible ||
+		p.opts.FixedSize[c.ID] || c.DesiredWidth != nil || c.DesiredHeight != nil ||
+		(c.Shape != nil && c.Shape.AspectRatio1()) {
 		return false, nil
 	}
 	kids := g.Containers[c]
@@ -844,8 +851,11 @@ func isTreeSentinelNode(g *layoutgraph.Graph, n *layoutgraph.Node) bool {
 
 func ancestorInScope(n, scope *layoutgraph.Node) *layoutgraph.Node {
 	cur := n
-	for cur != nil && cur.Container != scope {
+	for depth := 0; cur != nil && cur.Container != scope && depth < layoutgraph.MaxTopologyDepth; depth++ {
 		cur = cur.Container
+	}
+	if cur != nil && cur.Container != scope {
+		return nil
 	}
 	return cur
 }
@@ -888,6 +898,330 @@ func (p *directedScopePlacer) packPortBank(c *layoutgraph.Node, horizontalParent
 			k.Translate(dx, dy)
 		}
 	}
+}
+
+// packHybridDirectedBank lays out an unconstrained container inside a directed
+// parent scope whose children are plain leaves with an acyclic set of internal
+// directed edges feeding into/out of cross-container boundary banks (e.g., an
+// upstream element-definition container whose internal dependencies feed a
+// bottom exit row of elements connecting to downstream workflow stages).
+func (p *directedScopePlacer) packHybridDirectedBank(
+	c *layoutgraph.Node,
+	dir geo.Orientation,
+	scopeSiblings map[*layoutgraph.Node]bool,
+) (bool, error) {
+	g := p.g
+	if c == nil || c.TopLeft == nil || !c.IsContainer() || g.Direction(c) != geo.NONE || c.Sequence != nil || c.IsInvisible ||
+		p.opts.FixedSize[c.ID] || c.DesiredWidth != nil || c.DesiredHeight != nil ||
+		(c.Shape != nil && c.Shape.AspectRatio1()) {
+		return false, nil
+	}
+	kids := append([]*layoutgraph.Node(nil), g.Containers[c]...)
+	if len(kids) < 2 || len(kids) > 16 {
+		return false, nil
+	}
+	xsort.Func(kids, func(a, b *layoutgraph.Node) int {
+		if d := cmp.Compare(p.orderOf(a.ID), p.orderOf(b.ID)); d != 0 {
+			return d
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+	kidSet := make(map[*layoutgraph.Node]bool, len(kids))
+	for _, k := range kids {
+		if k.IsContainer() || k.FixedTopLeft != nil || k.Sequence != nil || k.IsClusterVessel() ||
+			k.IsTable() || k.Is3D || k.IsMultiple || k.Icon != nil ||
+			(k.Label != nil && (k.Label.Position.IsOutside() || k.Label.Position.IsBorder())) ||
+			p.authoredNears[k.ID] || g.NodeToTree[k] != nil || isTreeSentinelNode(g, k) ||
+			k.LoopOffsets[geo.Top] > 0 || k.LoopOffsets[geo.Bottom] > 0 || k.LoopOffsets[geo.Left] > 0 || k.LoopOffsets[geo.Right] > 0 {
+			return false, nil
+		}
+		kidSet[k] = true
+	}
+
+	intOut := make(map[*layoutgraph.Node][]*layoutgraph.Node, len(kids))
+	intIn := make(map[*layoutgraph.Node][]*layoutgraph.Node, len(kids))
+	inDeg := make(map[*layoutgraph.Node]int, len(kids))
+	extOut := make(map[*layoutgraph.Node]bool, len(kids))
+	extIn := make(map[*layoutgraph.Node]bool, len(kids))
+	internalEdges := 0
+	maxInternalLabelW := 0.0
+	maxInternalLabelH := 0.0
+
+	for _, e := range g.Edges {
+		if err := p.guard.Step(); err != nil {
+			return false, err
+		}
+		if e.IsInvisible || e.IsLoop() {
+			continue
+		}
+		inFrom, inTo := kidSet[e.From], kidSet[e.To]
+		if inFrom && inTo {
+			from, to, directed := e.DirectedEndpoints()
+			if !directed || from == to {
+				return false, nil
+			}
+			internalEdges++
+			if e.Label != nil {
+				if !math.IsNaN(e.Label.Width) && !math.IsInf(e.Label.Width, 0) && e.Label.Width > maxInternalLabelW {
+					maxInternalLabelW = e.Label.Width
+				}
+				if !math.IsNaN(e.Label.Height) && !math.IsInf(e.Label.Height, 0) && e.Label.Height > maxInternalLabelH {
+					maxInternalLabelH = e.Label.Height
+				}
+			}
+			intOut[from] = append(intOut[from], to)
+			intIn[to] = append(intIn[to], from)
+			inDeg[to]++
+			continue
+		}
+		if inFrom != inTo {
+			from, to, directed := e.DirectedEndpoints()
+			if !directed {
+				return false, nil
+			}
+			if kidSet[from] && !kidSet[to] {
+				peer := ancestorInScope(to, c.Container)
+				if peer == nil || peer == c || !scopeSiblings[peer] {
+					return false, nil
+				}
+				extOut[from] = true
+			} else if kidSet[to] && !kidSet[from] {
+				peer := ancestorInScope(from, c.Container)
+				if peer == nil || peer == c || !scopeSiblings[peer] {
+					return false, nil
+				}
+				extIn[to] = true
+			}
+		}
+	}
+	if internalEdges == 0 {
+		return false, nil
+	}
+
+	// Verify internal edges form a DAG and compute longest-path ranks.
+	rank := make(map[*layoutgraph.Node]int, len(kids))
+	remDeg := make(map[*layoutgraph.Node]int, len(kids))
+	queue := make([]*layoutgraph.Node, 0, len(kids))
+	for _, k := range kids {
+		remDeg[k] = inDeg[k]
+		if remDeg[k] == 0 {
+			queue = append(queue, k)
+		}
+	}
+	visited := 0
+	maxRank := 0
+	for len(queue) > 0 {
+		u := queue[0]
+		queue = queue[1:]
+		visited++
+		for _, v := range intOut[u] {
+			if err := p.guard.Step(); err != nil {
+				return false, err
+			}
+			if rank[u]+1 > rank[v] {
+				rank[v] = rank[u] + 1
+				if rank[v] > maxRank {
+					maxRank = rank[v]
+				}
+			}
+			remDeg[v]--
+			if remDeg[v] == 0 {
+				queue = append(queue, v)
+			}
+		}
+	}
+	if visited != len(kids) || maxRank == 0 {
+		return false, nil
+	}
+
+	// Identify pure exit and pure entry bank leaves.
+	pureExit := make(map[*layoutgraph.Node]bool)
+	pureEntry := make(map[*layoutgraph.Node]bool)
+	extTouched := 0
+	for _, k := range kids {
+		if extOut[k] || extIn[k] {
+			extTouched++
+		}
+		if extOut[k] && !extIn[k] && len(intOut[k]) == 0 {
+			pureExit[k] = true
+		} else if extIn[k] && !extOut[k] && len(intIn[k]) == 0 {
+			pureEntry[k] = true
+		}
+	}
+	if extTouched < 2 || (len(pureExit) < 2 && len(pureEntry) < 2) {
+		return false, nil
+	}
+	for k := range pureExit {
+		rank[k] = maxRank
+	}
+	for k := range pureEntry {
+		rank[k] = 0
+	}
+
+	// Group nodes per rank (preserving declaration order) and guard against
+	// excessively wide/tall single ranks.
+	levels := make([][]*layoutgraph.Node, maxRank+1)
+	for _, k := range kids {
+		r := rank[k]
+		levels[r] = append(levels[r], k)
+	}
+	const maxHybridRankWidth = 12
+	for _, row := range levels {
+		if len(row) > maxHybridRankWidth {
+			return false, nil
+		}
+	}
+
+	horizontal := dir.IsHorizontal()
+	crossSize := func(n *layoutgraph.Node) float64 {
+		if horizontal {
+			return n.Height
+		}
+		return n.Width
+	}
+	flowSize := func(n *layoutgraph.Node) float64 {
+		if horizontal {
+			return n.Width
+		}
+		return n.Height
+	}
+
+	// Choose the widest rank as the anchor rank, pack it cleanly with NodeGap,
+	// then align neighboring ranks to the cross-axis centers of their internal
+	// neighbors using weighted 1D PAVA so parent nodes center above their
+	// children with zero overlaps.
+	anchorRank := 0
+	bestSpan := -1.0
+	for r, row := range levels {
+		span := 0.0
+		for i, k := range row {
+			if i > 0 {
+				span += layoutgraph.NodeGap
+			}
+			span += crossSize(k)
+		}
+		if span > bestSpan {
+			bestSpan = span
+			anchorRank = r
+		}
+	}
+
+	crossPos := make(map[*layoutgraph.Node]float64, len(kids))
+	packRowSequential := func(row []*layoutgraph.Node) {
+		pos := 0.0
+		for _, k := range row {
+			crossPos[k] = math.Round(pos)
+			pos += crossSize(k) + layoutgraph.NodeGap
+		}
+	}
+	alignRowToTargets := func(row []*layoutgraph.Node, neighborFn func(*layoutgraph.Node) []*layoutgraph.Node) {
+		if len(row) == 0 {
+			return
+		}
+		targets := make([]float64, len(row))
+		weights := make([]float64, len(row))
+		spans := make([]float64, len(row))
+		hasTarget := make([]bool, len(row))
+		firstTargeted := -1
+		for i, k := range row {
+			spans[i] = crossSize(k)
+			var sum float64
+			cnt := 0
+			for _, nb := range neighborFn(k) {
+				if p, ok := crossPos[nb]; ok {
+					sum += p + crossSize(nb)/2
+					cnt++
+				}
+			}
+			if cnt > 0 {
+				targets[i] = sum / float64(cnt)
+				weights[i] = 1.0
+				hasTarget[i] = true
+				if firstTargeted < 0 {
+					firstTargeted = i
+				}
+			} else {
+				weights[i] = 1e-3
+			}
+		}
+		if firstTargeted < 0 {
+			packRowSequential(row)
+			return
+		}
+		// Anchor leading untargeted siblings tightly before the first targeted
+		// sibling, and trailing untargeted siblings tightly after their
+		// predecessor, with tiny weights so real internal targets govern the row.
+		for i := firstTargeted - 1; i >= 0; i-- {
+			targets[i] = targets[i+1] - (spans[i]+spans[i+1])/2 - layoutgraph.NodeGap
+		}
+		for i := firstTargeted + 1; i < len(row); i++ {
+			if !hasTarget[i] {
+				targets[i] = targets[i-1] + (spans[i-1]+spans[i])/2 + layoutgraph.NodeGap
+			}
+		}
+		offsets := make([]float64, len(row))
+		for i := 1; i < len(row); i++ {
+			offsets[i] = offsets[i-1] + (spans[i-1]+spans[i])/2 + layoutgraph.NodeGap
+		}
+		projected := solveWeightedPAVA(targets, weights, offsets)
+		for i, k := range row {
+			crossPos[k] = math.Round(projected[i] - spans[i]/2)
+		}
+	}
+
+	packRowSequential(levels[anchorRank])
+	for r := anchorRank - 1; r >= 0; r-- {
+		alignRowToTargets(levels[r], func(k *layoutgraph.Node) []*layoutgraph.Node { return intOut[k] })
+	}
+	for r := anchorRank + 1; r <= maxRank; r++ {
+		alignRowToTargets(levels[r], func(k *layoutgraph.Node) []*layoutgraph.Node { return intIn[k] })
+	}
+
+	// Assign flow-axis coordinates along dir, leaving room for internal edge labels.
+	rankGap := 56.0
+	if horizontal && maxInternalLabelW > 0 {
+		rankGap = math.Max(rankGap, math.Ceil(maxInternalLabelW)+32.0)
+	} else if !horizontal && maxInternalLabelH > 0 {
+		rankGap = math.Max(rankGap, math.Ceil(maxInternalLabelH)+32.0)
+	}
+	reverseFlow := dir == geo.Top || dir == geo.Left
+	flowCursor := 0.0
+	for step := 0; step <= maxRank; step++ {
+		r := step
+		if reverseFlow {
+			r = maxRank - step
+		}
+		row := levels[r]
+		if len(row) == 0 {
+			continue
+		}
+		maxDepth := 0.0
+		for _, k := range row {
+			maxDepth = math.Max(maxDepth, flowSize(k))
+		}
+		for _, k := range row {
+			d := flowSize(k)
+			f := math.Round(flowCursor + (maxDepth-d)/2)
+			if horizontal {
+				k.TopLeft = geo.NewPoint(f, crossPos[k])
+			} else {
+				k.TopLeft = geo.NewPoint(crossPos[k], f)
+			}
+		}
+		flowCursor += maxDepth + rankGap
+	}
+
+	tl, br := layoutgraph.Nodes(kids).BoundingBox()
+	if tl != nil && br != nil {
+		padding := g.ContainerPadding(c, false)
+		c.FitToBoundingBox(tl, br, padding)
+		start := c.InsidePlacement(br.X-tl.X, br.Y-tl.Y, padding)
+		dx, dy := start.X-tl.X, start.Y-tl.Y
+		for _, k := range kids {
+			k.Translate(dx, dy)
+		}
+	}
+	return true, nil
 }
 
 type scopedEdgeRef struct {
@@ -951,9 +1285,10 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 		}
 	}()
 
-	// Pre-pack edge-less port-bank containers along the transverse axis so their
-	// outer dimensions are accurate before layered placement runs.
+	// Pre-pack edge-less port-bank and hybrid directed-bank containers along the
+	// transverse axis so their outer dimensions are accurate before layered placement runs.
 	portBanks := make(map[*layoutgraph.Node]bool)
+	hybridBanks := make(map[*layoutgraph.Node]bool)
 	var repackedBanks []*layoutgraph.Node
 	for _, child := range children {
 		if err := p.guard.Step(); err != nil {
@@ -974,6 +1309,15 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 			p.packPortBank(child, dir.IsHorizontal(), kids)
 			portBanks[child] = true
 			repackedBanks = append(repackedBanks, child)
+		} else {
+			hybrid, err := p.packHybridDirectedBank(child, dir, siblingSet)
+			if err != nil {
+				return false, nil, err
+			}
+			if hybrid {
+				hybridBanks[child] = true
+				repackedBanks = append(repackedBanks, child)
+			}
 		}
 	}
 
@@ -1069,7 +1413,7 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 				}
 				preSplitSnaps = append(preSplitSnaps, snap)
 			}
-			ok, err := p.placeScopeBlocks(ctx, parent, dir, splitPlan.blocks, splitPlan.proxy, splitPlan.edgeRefs, splitPlan.interfaces, splitPlan.pairWeight, portBanks, splitPlan)
+			ok, err := p.placeScopeBlocks(ctx, parent, dir, splitPlan.blocks, splitPlan.proxy, splitPlan.edgeRefs, splitPlan.interfaces, splitPlan.pairWeight, portBanks, hybridBanks, splitPlan)
 			if err != nil {
 				return false, nil, err
 			}
@@ -1083,7 +1427,7 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 		}
 	}
 
-	ok, err := p.placeScopeBlocks(ctx, parent, dir, blocks, proxy, edgeRefs, interfaces, pairWeights, portBanks, nil)
+	ok, err := p.placeScopeBlocks(ctx, parent, dir, blocks, proxy, edgeRefs, interfaces, pairWeights, portBanks, hybridBanks, nil)
 	if err != nil || !ok {
 		return false, nil, err
 	}
@@ -1101,6 +1445,7 @@ func (p *directedScopePlacer) placeScopeBlocks(
 	interfaces []compoundInterface,
 	pairWeights map[directedNodePair]int,
 	portBanks map[*layoutgraph.Node]bool,
+	hybridBanks map[*layoutgraph.Node]bool,
 	splitPlan *splitProxyPlan,
 ) (bool, error) {
 	g := p.g
@@ -1250,7 +1595,7 @@ func (p *directedScopePlacer) placeScopeBlocks(
 				// 1) Reorder edge-less port-bank leaves by external peer barycenters.
 				// 2) Test safe rigid reflections on unconstrained containers with
 				//    internal edges to remove stale pre-directed orientation artifacts.
-				refined, err := p.refineContainerInterfaces(members, compIfaces, compEdgeRefs, portBanks, sizedLeaves, dir)
+				refined, err := p.refineContainerInterfaces(members, compIfaces, compEdgeRefs, portBanks, hybridBanks, sizedLeaves, dir)
 				if err != nil {
 					return false, err
 				}
@@ -1277,7 +1622,7 @@ func (p *directedScopePlacer) placeScopeBlocks(
 					}
 				}
 				if len(portBanks) > 0 && len(compIfaces) <= 120 {
-					refined, err := p.refineContainerInterfaces(members, compIfaces, compEdgeRefs, portBanks, sizedLeaves, dir)
+					refined, err := p.refineContainerInterfaces(members, compIfaces, compEdgeRefs, portBanks, hybridBanks, sizedLeaves, dir)
 					if err != nil {
 						return false, err
 					}
@@ -1653,6 +1998,7 @@ func (p *directedScopePlacer) refineContainerInterfaces(
 	interfaces []compoundInterface,
 	edgeRefs []scopedEdgeRef,
 	portBanks map[*layoutgraph.Node]bool,
+	hybridBanks map[*layoutgraph.Node]bool,
 	sized map[*compoundBlock]*directedLeafSize,
 	dir geo.Orientation,
 ) (bool, error) {
@@ -1796,9 +2142,18 @@ func (p *directedScopePlacer) refineContainerInterfaces(
 			}
 		}
 		// Never flip an axis that would turn a natural left-to-right (+X) or
-		// top-to-bottom (+Y) internal flow backwards.
+		// top-to-bottom (+Y) internal flow backwards. For hybrid directed-bank
+		// containers already oriented along dir (including geo.Top / geo.Left),
+		// never reflect along the flow axis.
 		allowFlipX := netX <= 0
 		allowFlipY := !hasNestedContainer && netY <= 0
+		if hybridBanks[c] {
+			if horizontal {
+				allowFlipX = false
+			} else {
+				allowFlipY = false
+			}
+		}
 
 		type reflCandidate struct {
 			flipX, flipY bool
