@@ -8,6 +8,7 @@
 
 #### Improvements 🧹
 
+- `--out-dir` compiles one or more input files into a directory, naming each output after its input (`d2 --out-dir=out ./diagrams/*.d2`). `--out-format` picks the format of every output (default `svg`). [#13](https://github.com/d2lang/d2/issues/13)
 - `package` shapes place `top-left` and `top-center` labels inside the top tab when they fit. [#1739](https://github.com/d2lang/d2/issues/1739)
 
 #### Bugfixes ⛑️

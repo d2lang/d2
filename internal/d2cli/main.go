@@ -185,6 +185,8 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	if err != nil {
 		return err
 	}
+	outDirFlag := ms.Opts.String("", "out-dir", "", "", "compile one or more input files (or directories with an index.d2) into this directory. Each output is named after its input, e.g. d2 --out-dir=out a.d2 b.d2 writes out/a.svg and out/b.svg. The directory is created if needed.")
+	outFormatFlag := ms.Opts.String("", "out-format", "", "svg", "with --out-dir, the output format of every file (svg, png, ascii, txt, pdf, pptx, gif, mp4, webm)")
 	targetFlag := ms.Opts.String("", "target", "", "*", "target board to render. Pass '' for the root board alone or '*' for all boards. A plain target such as 'steps.s1' renders only that board, skipping its incoming transition. Use 'steps.s1.*' to include its children and play its incoming transition in an animated export.")
 
 	fontRegularFlag := ms.Opts.String("D2_FONT_REGULAR", "font-regular", "", "", "path to .ttf file to use for the regular font. If none provided, Source Sans Pro Regular is used.")
@@ -332,6 +334,25 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	var inputPath string
 	var outputPath string
 	var outputFormat exportExtension
+	var outDirJobs []outDirJob
+
+	outDirMode := ms.Opts.Flags.Changed("out-dir")
+	if outDirMode {
+		switch {
+		case *outDirFlag == "":
+			return xmain.UsageErrorf("--out-dir requires a directory")
+		case isServe:
+			return xmain.UsageErrorf("--out-dir cannot be combined with d2 serve")
+		case review != "":
+			return xmain.UsageErrorf("--out-dir cannot be combined with d2 %s", review)
+		case *watchFlag:
+			return xmain.UsageErrorf("-w[atch] cannot be combined with --out-dir")
+		case ms.Opts.Flags.Changed("stdout-format"):
+			return xmain.UsageErrorf("--stdout-format cannot be combined with --out-dir; use --out-format")
+		}
+	} else if ms.Opts.Flags.Changed("out-format") {
+		return xmain.UsageErrorf("--out-format requires --out-dir")
+	}
 
 	if isServe {
 		if *watchFlag {
@@ -345,6 +366,20 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		}
 		if int64(int(*animateIntervalFlag)) != *animateIntervalFlag {
 			return xmain.UsageErrorf("animate-interval exceeds the supported range on this platform")
+		}
+	} else if outDirMode {
+		if len(args) == 0 {
+			return xmain.UsageErrorf("--out-dir requires at least one input file")
+		}
+		outputFormat, outDirJobs, err = planOutDir(ms, *outDirFlag, *outFormatFlag, args)
+		if err != nil {
+			return err
+		}
+		if *animateDurationFlag < 0 || *animateDurationFlag > d2target.MaxTweenDurationMS {
+			return xmain.UsageErrorf("--animate-duration must be between 0 and %d milliseconds", d2target.MaxTweenDurationMS)
+		}
+		if err := validateAnimateInterval(*animateIntervalFlag, outputFormat); err != nil {
+			return err
 		}
 	} else {
 		if len(args) == 0 {
@@ -564,7 +599,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		// Other watch formats have historically compiled without a deadline.
 		timeout = 0
 	}
-	if !*watchFlag && timeout > 0 {
+	if !*watchFlag && timeout > 0 && !outDirMode {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
@@ -609,6 +644,37 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		return err
 	}
 
+	if outDirMode {
+		if err := os.MkdirAll(ms.AbsPath(*outDirFlag), 0o755); err != nil {
+			return err
+		}
+		var errs []error
+		for _, job := range outDirJobs {
+			jobCtx, cancel := ctx, context.CancelFunc(func() {})
+			if timeout > 0 {
+				jobCtx, cancel = context.WithTimeout(ctx, timeout)
+			}
+			// compile resolves d2-config vars into the render options, so each
+			// file starts from the flags rather than the previous file's config.
+			jobRenderOpts := renderOpts
+			_, written, err := compile(jobCtx, ms, localFilesFromContext(ctx), layoutFlag, &jobRenderOpts, fontFamily, monoFontFamily, animateIntervalFlag, animateDurationFlag, video, job.inputPath, job.outputPath, boardPath, noChildren, *bundleFlag, forceAppendixFlag, outputFormat, *asciiModeFlag, nil)
+			cancel()
+			if err != nil {
+				if written {
+					err = fmt.Errorf("failed to fully compile (partial render written) %s: %w", ms.HumanPath(job.inputPath), err)
+				} else {
+					err = fmt.Errorf("failed to compile %s: %w", ms.HumanPath(job.inputPath), err)
+				}
+				ms.Log.Error.Print(err)
+				errs = append(errs, err)
+			}
+		}
+		if len(errs) > 0 {
+			return fmt.Errorf("failed to compile %d of %d files", len(errs), len(outDirJobs))
+		}
+		return nil
+	}
+
 	_, written, err := compile(ctx, ms, localFilesFromContext(ctx), layoutFlag, &renderOpts, fontFamily, monoFontFamily, animateIntervalFlag, animateDurationFlag, video, inputPath, outputPath, boardPath, noChildren, *bundleFlag, forceAppendixFlag, outputFormat, *asciiModeFlag, nil)
 	if err != nil {
 		if written {
@@ -617,6 +683,45 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		return fmt.Errorf("failed to compile %s: %w", ms.HumanPath(inputPath), err)
 	}
 	return nil
+}
+
+type outDirJob struct {
+	inputPath  string
+	outputPath string
+}
+
+// planOutDir maps each input of d2 --out-dir to an output file in outDir that
+// is named after the input file, or after the directory for a directory input.
+func planOutDir(ms *xmain.State, outDir, outFormat string, args []string) (exportExtension, []outDirJob, error) {
+	ext, ok := STDOUT_FORMAT_MAP[strings.ToLower(outFormat)]
+	if !ok {
+		return "", nil, xmain.UsageErrorf("--out-format: %s is not a supported format. Supported formats are: %s", outFormat, SUPPORTED_STDOUT_FORMATS)
+	}
+	outDir = ms.AbsPath(outDir)
+	if d, err := os.Stat(outDir); err == nil && !d.IsDir() {
+		return "", nil, xmain.UsageErrorf("--out-dir %s is not a directory", ms.HumanPath(outDir))
+	}
+	jobs := make([]outDirJob, 0, len(args))
+	inputsByOutput := make(map[string]string, len(args))
+	for _, arg := range args {
+		if arg == "-" {
+			return "", nil, xmain.UsageErrorf("--out-dir cannot read input from stdin")
+		}
+		inputPath := ms.AbsPath(arg)
+		outputPath := filepath.Join(outDir, renameExt(filepath.Base(inputPath), string(ext)))
+		if d, err := os.Stat(inputPath); err == nil && d.IsDir() {
+			inputPath = filepath.Join(inputPath, "index.d2")
+		}
+		if prev, ok := inputsByOutput[outputPath]; ok {
+			return "", nil, xmain.UsageErrorf("%s and %s would both be written to %s", ms.HumanPath(prev), ms.HumanPath(inputPath), ms.HumanPath(outputPath))
+		}
+		if sameInputAndOutput(inputPath, outputPath) {
+			return "", nil, xmain.UsageErrorf("input and output refer to the same file: %s", ms.HumanPath(inputPath))
+		}
+		inputsByOutput[outputPath] = inputPath
+		jobs = append(jobs, outDirJob{inputPath: inputPath, outputPath: outputPath})
+	}
+	return ext, jobs, nil
 }
 
 func sameInputAndOutput(input, output string) bool {

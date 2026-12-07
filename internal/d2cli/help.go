@@ -16,6 +16,7 @@ func help(ms *xmain.State) {
 	fmt.Fprintf(ms.Stdout, `%[1]s %[2]s
 Usage:
   %[1]s [--watch=false] [--theme=0] file.d2 [file.svg | file.png | file.pdf | file.pptx | file.gif | file.mp4 | file.webm | file.txt]
+  %[1]s --out-dir=dir [--out-format=svg] file.d2 ...
   %[1]s layout [name]
   %[1]s fmt [--check] [--diff] file.d2|file.md|- ...
   %[1]s play [--theme=0] [--sketch] file.d2
@@ -28,6 +29,7 @@ Usage:
 
 %[1]s compiles and renders file.d2 to file.svg | file.png | file.pdf | file.pptx | file.gif | file.mp4 | file.webm | file.txt
 It defaults to file.svg if an output path is not provided.
+With --out-dir, every file.d2 is compiled to dir/file.svg, or to the format set by --out-format.
 
 Use - to have d2 read from stdin or write to stdout.
 
