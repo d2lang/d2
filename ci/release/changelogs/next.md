@@ -11,6 +11,7 @@
 #### Improvements 🧹
 
 - **Large diagrams.** More layers and scenarios can share a stylesheet, inherit shapes and apply wildcard styles before hitting the compiler’s expansion limits. [#3198](https://github.com/d2lang/d2/issues/3198)
+- `d2 fmt` accepts a directory and formats every `.d2` file beneath it, recursively, skipping hidden files and directories like `gofmt`. It works with `--check` and `--diff`. [#1526](https://github.com/d2lang/d2/issues/1526)
 
 #### Bugfixes ⛑️
 
