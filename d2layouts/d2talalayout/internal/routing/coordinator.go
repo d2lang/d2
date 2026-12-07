@@ -481,6 +481,22 @@ func useDirectedFacePorts(ctx context.Context) bool {
 	return v
 }
 
+type elasticMultiPortsKey struct{}
+
+// WithElasticMultiPorts opts a routing call into supplementing the default
+// 3-port snap grid on wide/tall flat-faced leaves carrying >= 3 incident edges.
+func WithElasticMultiPorts(ctx context.Context) context.Context {
+	return context.WithValue(ctx, elasticMultiPortsKey{}, true)
+}
+
+func useElasticMultiPorts(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(elasticMultiPortsKey{}).(bool)
+	return v
+}
+
 type directedCrossingFloorKey struct{}
 
 // WithDirectedCrossingTurnFloor enforces a minimum crossing-to-turn cost

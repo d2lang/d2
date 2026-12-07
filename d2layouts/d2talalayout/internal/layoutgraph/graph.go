@@ -1614,3 +1614,11 @@ func (s *Spacing) fitAuthoredGutters(container, child *Node) {
 		s.top, s.bottom = min(s.top, gap), min(s.bottom, gap)
 	}
 }
+
+// ContainerInteriorPadding returns the reserved interior margin (top, right,
+// bottom, left) of container including container titles, interior icons, and
+// child margins.
+func (g *Graph) ContainerInteriorPadding(container *Node) (top, right, bottom, left float64) {
+	s := g.containerPadding(container, true)
+	return s.top, s.right, s.bottom, s.left
+}

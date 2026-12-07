@@ -13,6 +13,7 @@ import (
 
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/shape"
 )
 
 // Orthogonal Visibility Graph
@@ -386,8 +387,222 @@ func (ovg *OVG) addPorts(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 			}
 			ports[index].setCenterPort(node)
 		}
+
+		if err := ovg.addElasticMultiPorts(g, node, guard); err != nil {
+			return err
+		}
 	}
 	return guard.check()
+}
+
+func isElasticMultiPortShape(node *layoutgraph.Node) bool {
+	if node == nil || node.Shape == nil {
+		return false
+	}
+	if node.Shape.IsRectangular() {
+		return true
+	}
+	switch node.ShapeType() {
+	case shape.PACKAGE_TYPE, shape.DOCUMENT_TYPE, shape.STORED_DATA_TYPE, shape.PAGE_TYPE, shape.STEP_TYPE:
+		return true
+	default:
+		return false
+	}
+}
+
+// elasticMultiPortFaceSpan returns the safe flat-outline span [lo, hi] along a
+// node face where extra OVG ports sit cleanly on the shape boundary (avoiding
+// package tabs, page dog-ears, document waves, stored-data curves, and step chevrons).
+func elasticMultiPortFaceSpan(node *layoutgraph.Node, dir geo.Orientation) (lo, hi float64, ok bool) {
+	const inset = 14.0
+	w, h := node.Width, node.Height
+	switch node.ShapeType() {
+	case shape.PACKAGE_TYPE:
+		switch dir {
+		case geo.Top:
+			return 0, 0, false
+		case geo.Bottom:
+			return inset, w - inset, true
+		case geo.Left, geo.Right:
+			topH := math.Min(55.0, 0.2*h)
+			return topH + inset, h - inset, true
+		}
+	case shape.PAGE_TYPE:
+		const corner = 28.0
+		switch dir {
+		case geo.Top:
+			return inset, w - corner, true
+		case geo.Right:
+			return corner, h - inset, true
+		case geo.Bottom:
+			return inset, w - inset, true
+		case geo.Left:
+			return inset, h - inset, true
+		}
+	case shape.DOCUMENT_TYPE:
+		switch dir {
+		case geo.Top:
+			return inset, w - inset, true
+		case geo.Left, geo.Right:
+			return inset, 0.80*h - inset, true
+		case geo.Bottom:
+			return 0, 0, false
+		}
+	case shape.STORED_DATA_TYPE:
+		switch dir {
+		case geo.Top, geo.Bottom:
+			return 30.0, w - inset, true
+		case geo.Left, geo.Right:
+			return 0, 0, false
+		}
+	case shape.STEP_TYPE:
+		switch dir {
+		case geo.Top, geo.Bottom:
+			return inset, w - 35.0 - inset, true
+		case geo.Left, geo.Right:
+			return 0, 0, false
+		}
+	default:
+		if node.Shape.IsRectangular() {
+			if dir == geo.Top || dir == geo.Bottom {
+				return inset, w - inset, true
+			}
+			return inset, h - inset, true
+		}
+	}
+	return 0, 0, false
+}
+
+// IsElasticMultiPortCandidate reports whether node is eligible to receive extra
+// flat-face ports under WithElasticMultiPorts.
+func IsElasticMultiPortCandidate(g *layoutgraph.Graph, node *layoutgraph.Node) bool {
+	if node == nil || node.IsContainer() || len(node.Edges) < 3 ||
+		node.IsInvisible || node.Is3D || node.IsMultiple ||
+		node.IsTable() || node.IsClass() || node.Hierarchy != nil || node.ShapeType() == shape.REAL_SQUARE_TYPE ||
+		!isElasticMultiPortShape(node) || (g != nil && ((g.NodeToTree != nil && g.NodeToTree[node] != nil) || g.IsTreeSentinel(node))) {
+		return false
+	}
+	const minPitch = 24.0
+	for _, dir := range []geo.Orientation{geo.Top, geo.Bottom, geo.Left, geo.Right} {
+		lo, hi, ok := elasticMultiPortFaceSpan(node, dir)
+		if ok && hi-lo >= 4*minPitch {
+			return true
+		}
+	}
+	return false
+}
+
+// addElasticMultiPorts supplements the fixed snap points on wide or tall flat
+// faces of leaves carrying >= 3 incident edges when WithElasticMultiPorts is
+// enabled on the routing context.
+func (ovg *OVG) addElasticMultiPorts(g *layoutgraph.Graph, node *layoutgraph.Node, guard *ovgBuildGuard) error {
+	if !guard.elasticMultiPorts || !IsElasticMultiPortCandidate(g, node) {
+		return nil
+	}
+	const (
+		minPitch    = 24.0
+		minExisting = 18.0
+	)
+	existing := make(map[*OVGNode]struct{}, len(ovg.Ports[node])+16)
+	for _, p := range ovg.Ports[node] {
+		existing[p] = struct{}{}
+	}
+	addExtra := func(dir geo.Orientation, makePt func(offset float64) *geo.Point) error {
+		lo, hi, ok := elasticMultiPortFaceSpan(node, dir)
+		if !ok || hi <= lo {
+			return nil
+		}
+		span := hi - lo
+		maxSlots := int(math.Floor(span/minPitch)) + 1
+		if maxSlots < 5 {
+			return nil
+		}
+		if maxSlots > 9 {
+			maxSlots = 9
+		}
+		capByDeg := len(node.Edges) + 1
+		if capByDeg < 5 {
+			capByDeg = 5
+		}
+		if maxSlots > capByDeg {
+			maxSlots = capByDeg
+		}
+		if maxSlots < 5 {
+			return nil
+		}
+		// Collect coordinates of ports already placed on this face so new ports
+		// maintain >= minExisting pixel spacing and never crowd existing snap points.
+		var faceCoords []float64
+		for _, p := range ovg.Ports[node] {
+			if p == nil || p.Point == nil {
+				continue
+			}
+			switch dir {
+			case geo.Top:
+				if math.Abs(p.Point.Y-node.TopLeft.Y) <= 1.0 {
+					faceCoords = append(faceCoords, p.Point.X-node.TopLeft.X)
+				}
+			case geo.Bottom:
+				if math.Abs(p.Point.Y-(node.TopLeft.Y+node.Height)) <= 1.0 {
+					faceCoords = append(faceCoords, p.Point.X-node.TopLeft.X)
+				}
+			case geo.Left:
+				if math.Abs(p.Point.X-node.TopLeft.X) <= 1.0 {
+					faceCoords = append(faceCoords, p.Point.Y-node.TopLeft.Y)
+				}
+			case geo.Right:
+				if math.Abs(p.Point.X-(node.TopLeft.X+node.Width)) <= 1.0 {
+					faceCoords = append(faceCoords, p.Point.Y-node.TopLeft.Y)
+				}
+			}
+		}
+		for s := 0; s < maxSlots; s++ {
+			offset := math.Round(lo + float64(s)*span/float64(maxSlots-1))
+			tooClose := false
+			for _, c := range faceCoords {
+				if math.Abs(offset-c) < minExisting {
+					tooClose = true
+					break
+				}
+			}
+			if tooClose {
+				continue
+			}
+			if err := guard.step(); err != nil {
+				return err
+			}
+			port, err := guard.addPoint(ovg, makePt(offset))
+			if err != nil {
+				return err
+			}
+			if _, dup := existing[port]; dup {
+				continue
+			}
+			existing[port] = struct{}{}
+			faceCoords = append(faceCoords, offset)
+			ovg.Ports[node] = append(ovg.Ports[node], port)
+			port.addPortOwner(node, dir, false)
+		}
+		return nil
+	}
+	if err := addExtra(geo.Top, func(off float64) *geo.Point {
+		return geo.NewPoint(node.TopLeft.X+off, node.TopLeft.Y)
+	}); err != nil {
+		return err
+	}
+	if err := addExtra(geo.Bottom, func(off float64) *geo.Point {
+		return geo.NewPoint(node.TopLeft.X+off, node.TopLeft.Y+node.Height)
+	}); err != nil {
+		return err
+	}
+	if err := addExtra(geo.Left, func(off float64) *geo.Point {
+		return geo.NewPoint(node.TopLeft.X, node.TopLeft.Y+off)
+	}); err != nil {
+		return err
+	}
+	return addExtra(geo.Right, func(off float64) *geo.Point {
+		return geo.NewPoint(node.TopLeft.X+node.Width, node.TopLeft.Y+off)
+	})
 }
 
 // For all OVG Nodes added from ports, take their x/y cartesian product to create a grid of OVG Nodes
