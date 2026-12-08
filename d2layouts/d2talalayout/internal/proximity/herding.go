@@ -335,6 +335,17 @@ func descendantOf(node, ancestor *layoutgraph.Node) bool {
 // the current graph boundary.
 func SyncHerdFences(graph *layoutgraph.Graph) {
 	topLeft, bottomRight := graph.BoundingBox()
+	if topLeft != nil && bottomRight != nil {
+		active := graph.WallBounds.Active
+		graph.WallBounds = layoutgraph.WallBounds{
+			Active: active,
+			Valid:  true,
+			Top:    topLeft.Y,
+			Bottom: bottomRight.Y,
+			Left:   topLeft.X,
+			Right:  bottomRight.X,
+		}
+	}
 	for _, node := range graph.Nodes {
 		if node.HerdAssignment == nil || node.FixedTopLeft != nil {
 			continue

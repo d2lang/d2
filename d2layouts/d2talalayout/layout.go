@@ -312,6 +312,21 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 			return err
 		}
 	}
+	preAnchored := best.graph
+	best, err = considerInterfaceAnchors(workCtx, graph, input, seeds, best)
+	if err != nil {
+		return err
+	}
+	if best.graph != preAnchored {
+		best, err = considerParallelLabelLanes(workCtx, graph, input, best)
+		if err != nil {
+			return err
+		}
+		best, err = considerPartLabelClearance(workCtx, input, best)
+		if err != nil {
+			return err
+		}
+	}
 	best = considerDenseQualityFallback(workCtx, graph, input, best)
 	applyNonOrthogonalHierarchyContainers(graph, input, best)
 	return applySeedResult(workCtx, graph, best)

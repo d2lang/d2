@@ -103,6 +103,33 @@ var containerLabelPositionOrder = []label.Position{
 	label.InsideMiddleCenter,
 }
 
+// rectangularContainerLabelPositionOrder prefers top corners over outside or
+// bottom placement on rectangular containers, where square corners cleanly fit
+// titles when an entering vertical edge blocks InsideTopCenter.
+var rectangularContainerLabelPositionOrder = []label.Position{
+	label.InsideTopCenter,
+	label.InsideTopLeft,
+	label.InsideTopRight,
+	label.OutsideTopCenter,
+	label.InsideBottomCenter,
+	label.OutsideBottomCenter,
+	label.OutsideTopLeft,
+	label.OutsideTopRight,
+	label.OutsideBottomLeft,
+	label.OutsideBottomRight,
+	label.OutsideLeftMiddle,
+	label.OutsideRightMiddle,
+	label.OutsideLeftTop,
+	label.OutsideLeftBottom,
+	label.OutsideRightTop,
+	label.OutsideRightBottom,
+	label.InsideBottomLeft,
+	label.InsideBottomRight,
+	label.InsideMiddleLeft,
+	label.InsideMiddleRight,
+	label.InsideMiddleCenter,
+}
+
 // Initialize reserves each explicit/default node-label and icon position
 // before placement begins.
 func Initialize(graph *layoutgraph.Graph) {
@@ -180,7 +207,11 @@ func labelPositionPreferences(node *layoutgraph.Node) []label.Position {
 func labelPositionPreferenceTranches(node *layoutgraph.Node) [][]label.Position {
 	baseOrder := nodeLabelPositionOrder
 	if node.IsContainer() {
-		baseOrder = containerLabelPositionOrder
+		if node.Shape != nil && node.Shape.IsRectangular() {
+			baseOrder = rectangularContainerLabelPositionOrder
+		} else {
+			baseOrder = containerLabelPositionOrder
+		}
 	}
 	tranches := make([][]label.Position, 0, 4)
 	for _, tier := range []nodeshape.LabelTier{nodeshape.Good, nodeshape.OK, nodeshape.Unideal, nodeshape.Bad} {
