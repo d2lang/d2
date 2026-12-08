@@ -98,16 +98,68 @@ func canFinishSpacing(g *d2graph.Graph) bool {
 func finishSpacing(ctx context.Context, input seedInput, best seedResult) (seedResult, error) {
 	g := best.graph
 	// Bound the pairwise geometry checks, including graphs with long paths.
-	if g.IsTweenSample || len(g.Nodes) > 200 || len(g.Edges) > 200 || len(g.Edges) == 0 {
+	if g.IsTweenSample || len(g.Nodes) > 200 || len(g.Edges) > 200 {
 		return best, nil
 	}
 	points := 0
+	hasInteriorRun := false
 	for _, e := range g.Edges {
 		points += len(e.Points)
+		hasInteriorRun = hasInteriorRun || len(e.Points) >= 4
 		if e.IsCurve || e.MovingIcon.Footprint != 0 || points > 1000 || len(e.Points) < 2 {
 			return best, nil
 		}
 	}
+	// Keep the existing result if a more invasive trial is rejected.
+	if len(g.Edges) > 0 {
+		var err error
+		best, err = refineSpacing(ctx, input, best, compactEmptyBands, centerRouteRuns, balanceCaptions)
+		if err != nil {
+			return best, err
+		}
+	}
+	if len(g.Nodes) < 2 || g.HasFixedNode() {
+		return best, nil
+	}
+	// The engine also assigns temporary proximity links to hubs. Only
+	// the original input distinguishes those from authored near constraints.
+	for _, n := range input.graph.Nodes {
+		if len(n.Nears) != 0 {
+			return best, nil
+		}
+	}
+	for _, e := range g.Edges {
+		if hasWideMarkers(e) {
+			return best, nil
+		}
+		for i, p := range e.Points[1:] {
+			if q := e.Points[i]; p.X != q.X && p.Y != q.Y {
+				return best, nil
+			}
+		}
+	}
+	// Judge rerouting independently. A rejected slide must not prevent a
+	// crossing-free route on the original geometry from being considered.
+	trials := [][]spacingPass{{compactFramePadding, compactLocalLanes, alignLinkedGroups}}
+	if hasInteriorRun {
+		trials = append(trials, []spacingPass{searchRouteLanes})
+	}
+	for _, passes := range trials {
+		candidate, err := refineSpacing(ctx, input, best, passes...)
+		if err != nil {
+			return best, err
+		}
+		if candidate.graph != best.graph && preservesMirroredBranches(best.graph, candidate.graph) {
+			best = candidate
+		}
+	}
+	return best, nil
+}
+
+type spacingPass func(context.Context, *layoutgraph.Graph) (bool, error)
+
+func refineSpacing(ctx context.Context, input seedInput, best seedResult, passes ...spacingPass) (seedResult, error) {
+	g := best.graph
 	// Work on one private copy. A failed optional refinement cannot invalidate
 	// a completed layout, but caller cancellation must still abort the commit.
 	trial, err := engine.CloneForPlacement(ctx, g)
@@ -115,7 +167,7 @@ func finishSpacing(ctx context.Context, input seedInput, best seedResult) (seedR
 		return best, ctx.Err()
 	}
 	changed := false
-	for _, pass := range []func(context.Context, *layoutgraph.Graph) (bool, error){compactEmptyBands, centerRouteRuns, balanceCaptions} {
+	for _, pass := range passes {
 		moved, err := pass(ctx, trial)
 		if err != nil {
 			return best, ctx.Err()
@@ -129,7 +181,7 @@ func finishSpacing(ctx context.Context, input seedInput, best seedResult) (seedR
 	if err != nil {
 		return best, ctx.Err()
 	}
-	if candidate.score.area > best.score.area+1 || countRouteBends(trial) != countRouteBends(g) || totalVisibleRouteLength(trial) > totalVisibleRouteLength(g)+.01 {
+	if candidate.score.area > best.score.area+1 || countRouteBends(trial) > countRouteBends(g) || totalVisibleRouteLength(trial) > totalVisibleRouteLength(g)+.01 {
 		return best, nil
 	}
 	// Compare contacts by identity. Losing one crossing cannot pay for a new

@@ -79,7 +79,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # and post-routing geometry polish (macOS/amd64 measured 47,423,872 bytes).
 # Allow 50,000 bytes for final gap, route and caption spacing in TALA
 # (macOS/amd64 measured 47,482,208 bytes).
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-47500000}
+# Allow 150,000 bytes for adaptive frame and lane spacing, linked-group
+# alignment and route search (macOS/amd64 measured 47,619,296 bytes).
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-47650000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -95,7 +97,9 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-47500000}
 # occluded-title rerouting, and 50,000 for TALA's SQL table routing, hierarchy
 # alignment, and cylinder star placement. macOS/amd64 is the largest of the six
 # downloads.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19700000}
+# Allow 50,000 bytes for the same TALA refinements (macOS/amd64
+# measured 19,708,366 bytes).
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19750000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \

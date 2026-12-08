@@ -68,3 +68,36 @@ func TestFinishSpacingSkipsAnnotations(t *testing.T) {
 		}
 	}
 }
+
+func TestFinishSpacingLeavesSpaceForWideMarkers(t *testing.T) {
+	t.Parallel()
+	_, in := directionTestInput(t, "a -> b: {style.stroke-width: 15; target-arrowhead.shape: diamond}\nc -> d")
+	g, err := engine.CloneForPlacement(t.Context(), in.graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, q := g.Edges[0], g.Edges[1]
+	for i, n := range g.Nodes {
+		n.TopLeft = geo.NewPoint([]float64{200, 460, 0, 640}[i], float64(i/2)*120)
+		n.Width = 40
+		n.Height = 40
+	}
+	p.Points = geo.Route{{X: 240, Y: 20}, {X: 460, Y: 20}}
+	q.Points = geo.Route{{X: 40, Y: 140}, {X: 640, Y: 140}}
+	// The large diamond projects well beyond its
+	// shaft and the normal clearance between parallel lanes.
+	if !hasWideMarkers(p) || hasWideMarkers(q) {
+		t.Fatal("failed to distinguish large and standard markers")
+	}
+	best, err := evaluateSeedResult(t.Context(), in, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := finishSpacing(t.Context(), in, best)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.graph.Edges[1].SourcePort().Y-got.graph.Edges[0].TargetPort().Y < 80 {
+		t.Fatal("pulled a parallel line into a wide marker")
+	}
+}
