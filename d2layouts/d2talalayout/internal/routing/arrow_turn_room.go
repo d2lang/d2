@@ -162,3 +162,30 @@ func reserveArrowStrip(g *layoutgraph.Graph, target *layoutgraph.Node, face, lan
 	reserve(stripCut{at: lo}, a-(lane-lo))
 	reserve(stripCut{at: hi, inclusive: true}, b-(hi-lane))
 }
+
+// HasTerminalRoom checks both ends of a proposed orthogonal route. Even an
+// unobstructed route can fold its arrowhead over the shaft if the last bend
+// sits too close to the port. Reserve the same space as reserveArrowStrip.
+func HasTerminalRoom(e *layoutgraph.Edge) bool {
+	if len(e.Points) < 2 || e.IsCurve || !movableFanMarker(e.SourceArrowhead) || !movableFanMarker(e.TargetArrowhead) {
+		return false
+	}
+	if len(e.Points) == 2 {
+		need := float64(layoutgraph.MinPortClearance)
+		if e.HasSourceArrow() && e.HasTargetArrow() {
+			need = 2 * layoutgraph.MinArrowheadClearance
+		}
+		return e.Length() >= need
+	}
+	for _, end := range []*layoutgraph.Node{e.From, e.To} {
+		tip, next := fanEndpoint(e, end)
+		need := float64(layoutgraph.MinPortClearance)
+		if e.HasArrowTo(end) {
+			need = layoutgraph.MinArrowheadClearance + fanCornerRadius
+		}
+		if math.Hypot(tip.X-next.X, tip.Y-next.Y) < need {
+			return false
+		}
+	}
+	return true
+}

@@ -8,8 +8,8 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
-// Keep the identities of colliding shapes, routes, labels and icons only during
-// a loop trial. Trading a collision on one branch for one on another branch
+// Keep the identities of colliding shapes, routes, labels and icons during
+// a clearance trial. Trading a collision on one branch for one on another branch
 // must not pass just because the aggregate counts stayed the same.
 type inspectionItem struct {
 	id   layoutgraph.EntityID
@@ -37,6 +37,7 @@ func routeItem(edge *layoutgraph.Edge) inspectionItem { return inspectionItem{ed
 type LoopInspection struct {
 	pairs         map[[2]inspectionItem]int64
 	bounds        map[inspectionItem]geo.Box
+	Metrics       Metrics // Aggregate diagnostics from the same clearance pass.
 	LoopConflicts int64
 	incomplete    bool
 }
@@ -68,7 +69,8 @@ func inspectClearance(ctx context.Context, g *layoutgraph.Graph, bounds bool) (*
 	if bounds {
 		result.bounds = make(map[inspectionItem]geo.Box)
 	}
-	_, _, err := inspectWithIssues(ctx, g, maxEvaluationWorkUnits, result)
+	var err error
+	result.Metrics, _, err = inspectWithIssues(ctx, g, maxEvaluationWorkUnits, result)
 	return result, err
 }
 

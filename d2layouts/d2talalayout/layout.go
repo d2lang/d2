@@ -280,6 +280,7 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		}
 		return err
 	}
+	winningSeed := best.seed
 	if err = finishLayout(workCtx, graph, input, &best); err != nil {
 		return err
 	}
@@ -328,6 +329,10 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		}
 	}
 	best = considerDenseQualityFallback(workCtx, graph, input, best)
+	best, err = considerRankedFlow(workCtx, graph, input, winningSeed, best)
+	if err != nil {
+		return err
+	}
 	applyNonOrthogonalHierarchyContainers(graph, input, best)
 	return applySeedResult(workCtx, graph, best)
 }

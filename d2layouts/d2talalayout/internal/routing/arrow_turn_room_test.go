@@ -107,3 +107,36 @@ func TestArrowTurnRoomPreservesOccupiedStripAndFixedCoordinates(t *testing.T) {
 		})
 	}
 }
+
+func TestHasTerminalRoom(t *testing.T) {
+	g, add := corridorFixture()
+	left, right := add(0, 0, 80, 60), add(120, 60, 80, 60)
+	e := g.Connect(left, right)
+	e.TargetArrowhead = layoutgraph.TriangleArrowhead
+	for _, tc := range []struct {
+		name           string
+		stem, approach float64
+		want           bool
+	}{
+		{"one pixel before arrow", 80, 1, false},
+		{"corner overlaps arrow", 80, 20, false},
+		{"short plain stem", 1, 32, false},
+		{"clears bend and marker", 80, 28, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e.Points = shortcutTestPoints(160-tc.stem, 60-tc.approach, 160, 60-tc.approach, 160, 60)
+			for _, reverse := range []bool{false, true} {
+				edge := *e
+				if reverse {
+					edge.Points = slices.Clone(e.Points)
+					slices.Reverse(edge.Points)
+					edge.From, edge.To = e.To, e.From
+					edge.SourceArrowhead, edge.TargetArrowhead = e.TargetArrowhead, e.SourceArrowhead
+				}
+				if got := HasTerminalRoom(&edge); got != tc.want {
+					t.Fatalf("reverse %t, got %t, want %t", reverse, got, tc.want)
+				}
+			}
+		})
+	}
+}
