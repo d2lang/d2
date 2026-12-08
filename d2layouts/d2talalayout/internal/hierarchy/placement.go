@@ -86,7 +86,7 @@ func (pn *placementNode) findNonDummyNode(above bool) *placementNode {
 		return nil
 	}
 	n := pn
-	for n.isDummy && n.isChainningConnection {
+	for n != nil && n.isDummy && n.isChainningConnection {
 		n = firstNeighbor(n, above)
 	}
 	return n
@@ -260,6 +260,38 @@ func (p Placement) placeNodesInHierarchy(ctx context.Context, g *layoutgraph.Gra
 		if err := optimizeDirectedCrossings(ctx, byLevel); err != nil {
 			return err
 		}
+	} else if p.ReorderLayers && p.SweepFromBottom {
+		// Compare top-down and bottom-up sweeps after joint adjacent-level
+		// untangling so ReorderLayers never loses a lower-crossing top-down
+		// solution to a worse bottom-up sweep. Snapshot both level slices and
+		// recursively reorderable container children so neither pass leaks into
+		// the other.
+		initialOrder := snapshotHierarchyOrder(byLevel)
+		minimizeHierarchyCrossings(byLevel, false)
+		if err := globalSifting(byLevel); err != nil {
+			return err
+		}
+		if err := untangleAdjacentLevels(ctx, byLevel); err != nil {
+			return err
+		}
+		var scratch crossingScratch
+		tdCrossings, _ := totalHierarchyCrossings(byLevel, &scratch)
+		tdOrder := snapshotHierarchyOrder(byLevel)
+
+		restoreHierarchyOrder(byLevel, initialOrder)
+		initializeRanks(byLevel)
+		minimizeHierarchyCrossings(byLevel, true)
+		if err := globalSifting(byLevel); err != nil {
+			return err
+		}
+		if err := untangleAdjacentLevels(ctx, byLevel); err != nil {
+			return err
+		}
+		buCrossings, _ := totalHierarchyCrossings(byLevel, &scratch)
+		if tdCrossings < buCrossings {
+			restoreHierarchyOrder(byLevel, tdOrder)
+			initializeRanks(byLevel)
+		}
 	} else {
 		minimizeHierarchyCrossings(byLevel, p.SweepFromBottom)
 		if err := globalSifting(byLevel); err != nil {
@@ -291,14 +323,198 @@ func (p Placement) placeAndAlignLevels(ctx context.Context, g *layoutgraph.Graph
 	isHorizontal := IsHorizontal(g.Nodes)
 	if isHorizontal {
 		transpose(g)
-		defer transpose(g)
 	}
 	p.placeNodesByLevel(g, byLevel, isHorizontal)
 	for level := 0; level < len(byLevel); level++ {
 		byLevel[level] = removeTableColumnNodes(byLevel[level])
 		computeLevelRanks(byLevel[level])
 	}
-	return p.alignHierarchy(ctx, byLevel)
+	pruneRemovedPlacementLinks(byLevel)
+	if err := p.alignHierarchy(ctx, byLevel); err != nil {
+		if isHorizontal {
+			transpose(g)
+		}
+		return err
+	}
+	if isHorizontal {
+		transpose(g)
+		p.alignHorizontalHierarchyTableColumns(g, byLevel)
+	}
+	return nil
+}
+
+type hierarchyOrderSnapshot struct {
+	levels   map[int][]*placementNode
+	children map[*placementNode][]*placementNode
+}
+
+func snapshotHierarchyOrder(byLevel map[int][]*placementNode) hierarchyOrderSnapshot {
+	snap := hierarchyOrderSnapshot{
+		levels:   snapshotLevelOrder(byLevel),
+		children: make(map[*placementNode][]*placementNode),
+	}
+	var saveChildren func(nodes []*placementNode)
+	saveChildren = func(nodes []*placementNode) {
+		for _, pn := range nodes {
+			if len(pn.children) == 0 {
+				continue
+			}
+			if pn.optimizeChildrenCrossings {
+				cp := make([]*placementNode, len(pn.children))
+				copy(cp, pn.children)
+				snap.children[pn] = cp
+			}
+			saveChildren(pn.children)
+		}
+	}
+	for level := 0; level < len(byLevel); level++ {
+		saveChildren(byLevel[level])
+	}
+	return snap
+}
+
+func restoreHierarchyOrder(byLevel map[int][]*placementNode, snap hierarchyOrderSnapshot) {
+	restoreLevelOrder(byLevel, snap.levels)
+	for pn, saved := range snap.children {
+		copy(pn.children, saved)
+	}
+}
+
+// alignHorizontalHierarchyTableColumns shifts leaf SQL tables vertically within
+// their level when doing so aligns their facing column-to-column port(s) cleanly
+// with adjacent-level peer columns in the same hierarchy without violating level
+// order, long-edge dummy lanes, sibling gaps, decoration overhangs, or loops.
+func (p Placement) alignHorizontalHierarchyTableColumns(g *layoutgraph.Graph, byLevel map[int][]*placementNode) {
+	if g == nil || len(byLevel) < 2 {
+		return
+	}
+	inGraph := make(map[*layoutgraph.Node]bool, len(g.Nodes))
+	for _, n := range g.Nodes {
+		if n != nil {
+			inGraph[n] = true
+		}
+	}
+	minGap := siblingSpacing + p.ExtraSiblingGap
+	for level := 0; level < len(byLevel); level++ {
+		row := byLevel[level]
+		for idx, pn := range row {
+			if pn.isDummy || pn.isContainer || pn.graphNode == nil {
+				continue
+			}
+			node := pn.graphNode
+			if !node.IsTable() || node.FixedTopLeft != nil || node.TopLeft == nil {
+				continue
+			}
+			// Only align leaf tables whose cross-level structural connections are
+			// same-hierarchy column-to-column edges with a single consistent
+			// vertical port offset.
+			var targetDY float64
+			hasDY := false
+			consistent := true
+			for _, e := range node.Edges {
+				if e == nil || e.IsInvisible || e.IsLoop() {
+					continue
+				}
+				if !e.IsBetweenTableColumns() {
+					consistent = false
+					break
+				}
+				other := node.Adjacent(e)
+				if other == nil || !inGraph[other] || !other.IsTable() || other.TopLeft == nil {
+					consistent = false
+					break
+				}
+				if *e.FromTableColumnIndex < 0 || *e.FromTableColumnIndex >= e.From.NumColumns() ||
+					*e.ToTableColumnIndex < 0 || *e.ToTableColumnIndex >= e.To.NumColumns() {
+					consistent = false
+					break
+				}
+				fromPort, toPort, hasFrom, hasTo, _ := e.FacingTablePortValues(nil, nil)
+				if !hasFrom || !hasTo {
+					consistent = false
+					break
+				}
+				dy := toPort.Y - fromPort.Y
+				if e.To == node {
+					dy = fromPort.Y - toPort.Y
+				}
+				if !hasDY {
+					targetDY = dy
+					hasDY = true
+				} else if math.Abs(dy-targetDY) > 1.0 {
+					consistent = false
+					break
+				}
+			}
+			if !consistent || !hasDY || math.Abs(targetDY) < 1.0 {
+				continue
+			}
+			nodeTopOver, nodeBotOver := nodeVerticalDecorationOverhang(node)
+			nodeTop := node.TopLeft.Y + targetDY - nodeTopOver - node.LoopOffsets[geo.Top]
+			nodeBot := node.TopLeft.Y + targetDY + node.Height + nodeBotOver + node.LoopOffsets[geo.Bottom]
+			fits := true
+			for otherIdx, otherPN := range row {
+				if otherIdx == idx || otherPN.graphNode == nil || otherPN.graphNode.TopLeft == nil {
+					continue
+				}
+				o := otherPN.graphNode
+				gap := minGap
+				var oTop, oBot float64
+				if otherPN.isDummy {
+					// Synthetic chaining dummies are not in g.Nodes and are not
+					// un-transposed by transpose(g), so their vertical lane in
+					// horizontal hierarchies remains on the X axis.
+					gap = siblingDummySpacing + p.ExtraSiblingGap
+					oTop = o.TopLeft.X
+					oBot = o.TopLeft.X + o.Width
+				} else {
+					oTopOver, oBotOver := nodeVerticalDecorationOverhang(o)
+					oTop = o.TopLeft.Y - oTopOver - o.LoopOffsets[geo.Top]
+					oBot = o.TopLeft.Y + o.Height + oBotOver + o.LoopOffsets[geo.Bottom]
+				}
+				if otherIdx < idx && oBot+gap > nodeTop {
+					fits = false
+					break
+				}
+				if otherIdx > idx && nodeBot+gap > oTop {
+					fits = false
+					break
+				}
+			}
+			if fits {
+				node.Translate(0, targetDY)
+			}
+		}
+	}
+}
+
+func nodeVerticalDecorationOverhang(node *layoutgraph.Node) (top, bottom float64) {
+	if node == nil {
+		return 0, 0
+	}
+	hasLabel := node.Label != nil && (node.Label.Position.IsOutside() || node.Label.Position.IsBorder())
+	hasIcon := node.Icon != nil && !node.IsImage() && node.Icon.Position.IsOutside()
+	if !hasLabel && !hasIcon {
+		return 0, 0
+	}
+	box := geo.NewBox(geo.NewPoint(0, 0), node.Width, node.Height)
+	extend := func(pos label.Position, width, height float64) {
+		p := pos.GetPointOnBox(box, label.PADDING, width, height)
+		if p.Y < 0 {
+			top = math.Max(top, math.Ceil(-p.Y))
+		}
+		if overBottom := p.Y + height - node.Height; overBottom > 0 {
+			bottom = math.Max(bottom, math.Ceil(overBottom))
+		}
+	}
+	if hasLabel {
+		extend(node.Label.Position, node.Label.Width, node.Label.Height)
+	}
+	if hasIcon {
+		size := node.OutsideIconReserve()
+		extend(node.Icon.Position, size, size)
+	}
+	return top, bottom
 }
 
 // create placement nodes recursively and set the container whenever required
@@ -365,6 +581,28 @@ func connectPlacementNodes(g *layoutgraph.Graph, nodes []*placementNode) {
 		queue = append(queue, pn.children...)
 	}
 
+	// Track which tables have >=2 distinct column indices referenced in this
+	// hierarchy so single-sided column edges only attach to column dummies when
+	// relative column ordering on that table actually distinguishes neighbors.
+	tableCols := make(map[*layoutgraph.Node]map[int]struct{})
+	recordCol := func(n *layoutgraph.Node, idx *int) {
+		if n == nil || !n.IsTable() || idx == nil {
+			return
+		}
+		cols := tableCols[n]
+		if cols == nil {
+			cols = make(map[int]struct{})
+			tableCols[n] = cols
+		}
+		cols[*idx] = struct{}{}
+	}
+	for _, edge := range g.Edges {
+		if edge.HasTableColumn() {
+			recordCol(edge.From, edge.FromTableColumnIndex)
+			recordCol(edge.To, edge.ToTableColumnIndex)
+		}
+	}
+
 	for _, edge := range g.Edges {
 		from := nodeToPlacementNode[edge.From]
 		to := nodeToPlacementNode[edge.To]
@@ -372,9 +610,26 @@ func connectPlacementNodes(g *layoutgraph.Graph, nodes []*placementNode) {
 
 		if edge.IsBetweenTableColumns() {
 			// connect the rows
-			from = from.children[*edge.FromTableColumnIndex]
-			to = to.children[*edge.ToTableColumnIndex]
-			to.connect(from)
+			if edge.From.IsTable() && edge.To.IsTable() &&
+				*edge.FromTableColumnIndex >= 0 && *edge.FromTableColumnIndex < len(from.children) &&
+				*edge.ToTableColumnIndex >= 0 && *edge.ToTableColumnIndex < len(to.children) {
+				from = from.children[*edge.FromTableColumnIndex]
+				to = to.children[*edge.ToTableColumnIndex]
+				to.connect(from)
+			}
+		} else if edge.HasTableColumn() {
+			colFrom, colTo := from, to
+			if edge.From.IsTable() && edge.FromTableColumnIndex != nil && len(tableCols[edge.From]) >= 2 &&
+				*edge.FromTableColumnIndex >= 0 && *edge.FromTableColumnIndex < len(from.children) {
+				colFrom = from.children[*edge.FromTableColumnIndex]
+			}
+			if edge.To.IsTable() && edge.ToTableColumnIndex != nil && len(tableCols[edge.To]) >= 2 &&
+				*edge.ToTableColumnIndex >= 0 && *edge.ToTableColumnIndex < len(to.children) {
+				colTo = to.children[*edge.ToTableColumnIndex]
+			}
+			if colFrom != from || colTo != to {
+				colTo.connect(colFrom)
+			}
 		}
 	}
 }
@@ -452,7 +707,7 @@ func removeTableColumnNodes(nodes []*placementNode) []*placementNode {
 			} else if node.isChainningConnection {
 				above := node.findNonDummyNode(true)
 				below := node.findNonDummyNode(false)
-				if above.graphNode == nil || below.graphNode == nil {
+				if above == nil || below == nil || above.graphNode == nil || below.graphNode == nil {
 					// dummy node chaining a long connection between two table columns
 					continue
 				}
@@ -462,6 +717,30 @@ func removeTableColumnNodes(nodes []*placementNode) []*placementNode {
 		node.children = removeTableColumnNodes(node.children)
 	}
 	return newNodes
+}
+
+// pruneRemovedPlacementLinks removes any dangling aboves/belows references to
+// table-column or chaining dummy nodes stripped by removeTableColumnNodes so
+// Brandes-Kopf alignment never resolves an unmapped neighbor.
+func pruneRemovedPlacementLinks(byLevel map[int][]*placementNode) {
+	kept := make(map[*placementNode]struct{})
+	for level := 0; level < len(byLevel); level++ {
+		iterAllDescendants(byLevel[level], func(pn *placementNode) {
+			kept[pn] = struct{}{}
+		})
+	}
+	for pn := range kept {
+		for above := range pn.aboves {
+			if _, ok := kept[above]; !ok {
+				delete(pn.aboves, above)
+			}
+		}
+		for below := range pn.belows {
+			if _, ok := kept[below]; !ok {
+				delete(pn.belows, below)
+			}
+		}
+	}
 }
 
 func (p Placement) placeNodesByLevel(g *layoutgraph.Graph, byLevel map[int][]*placementNode, isHorizontal bool) {

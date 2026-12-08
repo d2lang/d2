@@ -955,14 +955,26 @@ func (router *ovgEdgeRouter) usedPorts(
 			// ClusterPortSharing Step 1.
 			// we want the same port if a cluster route has the same source or target so record it here
 			if !undesirableClusterArrangement && edgesCanShareStem(gEdge, route.GEdge) {
-				if route.GEdge.To == gTarget {
+				if route.GEdge.To == gTarget && sameOptionalInt(route.GEdge.ToTableColumnIndex, gEdge.ToTableColumnIndex) {
 					if _, is := sourceClusterNodes[route.GEdge.From]; is {
 						sharedClusterTargetPortsUsed[route.ToPort] = true
 					}
 				}
-				if route.GEdge.From == gSource {
+				if route.GEdge.From == gSource && sameOptionalInt(route.GEdge.FromTableColumnIndex, gEdge.FromTableColumnIndex) {
 					if _, is := targetClusterNodes[route.GEdge.To]; is {
 						sharedClusterSourcePortsUsed[route.FromPort] = true
+					}
+				}
+				if !gEdge.IsDirected() && !route.GEdge.IsDirected() {
+					if route.GEdge.From == gTarget && sameOptionalInt(route.GEdge.FromTableColumnIndex, gEdge.ToTableColumnIndex) {
+						if _, is := sourceClusterNodes[route.GEdge.To]; is {
+							sharedClusterTargetPortsUsed[route.FromPort] = true
+						}
+					}
+					if route.GEdge.To == gSource && sameOptionalInt(route.GEdge.ToTableColumnIndex, gEdge.FromTableColumnIndex) {
+						if _, is := targetClusterNodes[route.GEdge.From]; is {
+							sharedClusterSourcePortsUsed[route.ToPort] = true
+						}
 					}
 				}
 			}
@@ -1212,7 +1224,7 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 			return nil, 0, err
 		}
 		// A column end may only use its column's ports, and may share them
-		// with the routes of the other end's neighbours.
+		// with routes attached to that exact same column.
 		switch {
 		case gEdge.IsBetweenTableColumns():
 			sharedRouteCost = basicallyInfinity / 10
@@ -1224,10 +1236,10 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 			if err := router.blockPortsOutside(gTarget, targetPorts, blockedTargetPorts); err != nil {
 				return nil, 0, err
 			}
-			if err := router.markAdjacentNodes(gSource, targetClusterNodes); err != nil {
+			if err := router.markAdjacentColumnNodes(gSource, *gEdge.FromTableColumnIndex, gTarget, targetClusterNodes); err != nil {
 				return nil, 0, err
 			}
-			if err := router.markAdjacentNodes(gTarget, sourceClusterNodes); err != nil {
+			if err := router.markAdjacentColumnNodes(gTarget, *gEdge.ToTableColumnIndex, gSource, sourceClusterNodes); err != nil {
 				return nil, 0, err
 			}
 		case gEdge.FromTableColumnIndex != nil:
@@ -1235,7 +1247,7 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 			if err := router.blockPortsOutside(gSource, sourcePorts, blockedSourcePorts); err != nil {
 				return nil, 0, err
 			}
-			if err := router.markAdjacentNodes(gTarget, sourceClusterNodes); err != nil {
+			if err := router.markAdjacentColumnNodes(gSource, *gEdge.FromTableColumnIndex, gTarget, targetClusterNodes); err != nil {
 				return nil, 0, err
 			}
 		case gEdge.ToTableColumnIndex != nil:
@@ -1243,7 +1255,7 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 			if err := router.blockPortsOutside(gTarget, targetPorts, blockedTargetPorts); err != nil {
 				return nil, 0, err
 			}
-			if err := router.markAdjacentNodes(gSource, targetClusterNodes); err != nil {
+			if err := router.markAdjacentColumnNodes(gTarget, *gEdge.ToTableColumnIndex, gSource, sourceClusterNodes); err != nil {
 				return nil, 0, err
 			}
 		}
@@ -2417,13 +2429,20 @@ func (router *ovgEdgeRouter) blockPortsOutside(node *layoutgraph.Node, allowed m
 	return nil
 }
 
-// markAdjacentNodes adds every node adjacent to node to into.
-func (router *ovgEdgeRouter) markAdjacentNodes(node *layoutgraph.Node, into map[*layoutgraph.Node]bool) error {
+// markAdjacentColumnNodes adds every peer of node (other than exclude)
+// connected via an edge attached to node's exact columnIndex.
+func (router *ovgEdgeRouter) markAdjacentColumnNodes(node *layoutgraph.Node, columnIndex int, exclude *layoutgraph.Node, into map[*layoutgraph.Node]bool) error {
 	for _, e := range node.Edges {
 		if err := router.work.step(); err != nil {
 			return err
 		}
-		into[node.Adjacent(e)] = true
+		matches := (e.From == node && e.FromTableColumnIndex != nil && *e.FromTableColumnIndex == columnIndex) ||
+			(e.To == node && e.ToTableColumnIndex != nil && *e.ToTableColumnIndex == columnIndex)
+		if matches {
+			if peer := node.Adjacent(e); peer != exclude {
+				into[peer] = true
+			}
+		}
 	}
 	return nil
 }

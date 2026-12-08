@@ -3,6 +3,7 @@ package placementcost
 import (
 	"context"
 	"math"
+	"math/bits"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/typedpool"
@@ -833,7 +834,117 @@ func ColumnCrossingCost(ctx context.Context, node *layoutgraph.Node, edgeAbducti
 	if err != nil {
 		return 0, err
 	}
+	verticalCrossings, err := countVerticalTableColumnCrossings(&p, node, scratch.edgeToAbduction)
+	if err != nil {
+		return 0, err
+	}
+	crossings += verticalCrossings
 	return layoutgraph.CrossingCostWeight * float64(crossings) * node.Graph.CellSize, nil
+}
+
+// countVerticalTableColumnCrossings returns the topological minimum number of
+// crossings forced at a table hub by column edges whose peer table sits
+// directly above or below the hub. Because SQL table column ports exist only on
+// the left and right faces, routing upward from row c must pass every distinct
+// left-side or right-side column attached above row c (and symmetrically below
+// row c when routing downward). Distinct columns are counted because edges to
+// the same column share a single port stem.
+func countVerticalTableColumnCrossings(p *scoringPoll, node *layoutgraph.Node, edgeToAbduction map[*layoutgraph.Edge]*layoutgraph.EdgeAbduction) (int64, error) {
+	if node == nil || !node.IsTable() || node.TopLeft == nil {
+		return 0, nil
+	}
+	type colEdgeSide struct {
+		col int
+		dir geo.Orientation
+	}
+	var sides []colEdgeSide
+	hasVertical := false
+	for i, e := range node.Edges {
+		if err := p.at(i); err != nil {
+			return 0, err
+		}
+		if !e.IsBetweenTableColumns() {
+			continue
+		}
+		from, to := e.From, e.To
+		if abduction, exists := edgeToAbduction[e]; exists {
+			if abduction.OriginallyFrom != nil {
+				from = abduction.OriginallyFrom
+			}
+			if abduction.OriginallyTo != nil {
+				to = abduction.OriginallyTo
+			}
+		}
+		var col int
+		var other *layoutgraph.Node
+		switch {
+		case from == node && e.FromTableColumnIndex != nil:
+			col, other = *e.FromTableColumnIndex, to
+		case to == node && e.ToTableColumnIndex != nil:
+			col, other = *e.ToTableColumnIndex, from
+		default:
+			continue
+		}
+		if other == nil || other == node || other.TopLeft == nil {
+			continue
+		}
+		dir := other.Orientation(node)
+		if dir == geo.Top || dir == geo.Bottom {
+			hasVertical = true
+		}
+		sides = append(sides, colEdgeSide{col: col, dir: dir})
+	}
+	if !hasVertical || len(sides) < 3 {
+		return 0, nil
+	}
+	var forced int64
+	for i, s := range sides {
+		if err := p.at(i); err != nil {
+			return 0, err
+		}
+		if s.dir != geo.Top && s.dir != geo.Bottom {
+			continue
+		}
+		var leftMask, rightMask uint64
+		var leftExtra, rightExtra map[int]struct{}
+		addBlock := func(mask *uint64, extra *map[int]struct{}, col int) {
+			if col >= 0 && col < 64 {
+				*mask |= 1 << uint(col)
+				return
+			}
+			if *extra == nil {
+				*extra = make(map[int]struct{})
+			}
+			(*extra)[col] = struct{}{}
+		}
+		for j, o := range sides {
+			if err := p.at(j); err != nil {
+				return 0, err
+			}
+			if i == j {
+				continue
+			}
+			isLeft := o.dir == geo.Left || o.dir == geo.TopLeft || o.dir == geo.BottomLeft
+			isRight := o.dir == geo.Right || o.dir == geo.TopRight || o.dir == geo.BottomRight
+			if s.dir == geo.Top && o.col < s.col {
+				if isLeft {
+					addBlock(&leftMask, &leftExtra, o.col)
+				} else if isRight {
+					addBlock(&rightMask, &rightExtra, o.col)
+				}
+			} else if s.dir == geo.Bottom && o.col > s.col {
+				if isLeft {
+					addBlock(&leftMask, &leftExtra, o.col)
+				} else if isRight {
+					addBlock(&rightMask, &rightExtra, o.col)
+				}
+			}
+		}
+		leftBlock := bits.OnesCount64(leftMask) + len(leftExtra)
+		rightBlock := bits.OnesCount64(rightMask) + len(rightExtra)
+		forced += int64(min(leftBlock, rightBlock))
+	}
+	return forced, nil
 }
 
 // isMirrored checks if nodeA is mirrored to nodeB along the given axis line

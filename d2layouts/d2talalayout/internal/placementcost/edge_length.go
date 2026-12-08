@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"math"
+	"math/bits"
 	"slices"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -1395,19 +1396,36 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 
 		if includeSizes && e.IsBetweenTableColumns() {
 			var columnIndex int
-			if e.From == nodeReplacement {
+			if e.From == node || e.From == nodeReplacement {
 				columnIndex = *e.ToTableColumnIndex
 			} else {
 				columnIndex = *e.FromTableColumnIndex
+			}
+			edgeDir = getEdgeDirection()
+			verticalNeighbor := adjacentNodeReplacement.IsTable() && (edgeDir == geo.Top || edgeDir == geo.Bottom)
+			var leftBlockMask, rightBlockMask uint64
+			var leftBlockExtra, rightBlockExtra map[int]struct{}
+			addBlock := func(mask *uint64, extra *map[int]struct{}, col int) {
+				if col >= 0 && col < 64 {
+					*mask |= 1 << uint(col)
+					return
+				}
+				if *extra == nil {
+					*extra = make(map[int]struct{})
+				}
+				(*extra)[col] = struct{}{}
 			}
 			for i, e2 := range adjacentNodeReplacement.Edges {
 				if err := p.at(i); err != nil {
 					return 0, err
 				}
-				if !e2.IsBetweenTableColumns() {
+				if !e2.IsBetweenTableColumns() || e2 == e {
 					continue
 				}
 				otherTable := adjacentNodeReplacement.Adjacent(e2)
+				if otherTable == nil || otherTable.TopLeft == nil {
+					continue
+				}
 				var otherColumnIndex int
 				if e2.From == otherTable {
 					otherColumnIndex = *e2.ToTableColumnIndex
@@ -1415,12 +1433,30 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 					otherColumnIndex = *e2.FromTableColumnIndex
 				}
 
+				otherEdgeDirection := otherTable.Orientation(adjacentNodeReplacement)
+				if verticalNeighbor {
+					isLeft := otherEdgeDirection == geo.BottomLeft || otherEdgeDirection == geo.Left || otherEdgeDirection == geo.TopLeft
+					isRight := otherEdgeDirection == geo.BottomRight || otherEdgeDirection == geo.Right || otherEdgeDirection == geo.TopRight
+					if edgeDir == geo.Top && otherColumnIndex < columnIndex {
+						if isLeft {
+							addBlock(&leftBlockMask, &leftBlockExtra, otherColumnIndex)
+						} else if isRight {
+							addBlock(&rightBlockMask, &rightBlockExtra, otherColumnIndex)
+						}
+					} else if edgeDir == geo.Bottom && otherColumnIndex > columnIndex {
+						if isLeft {
+							addBlock(&leftBlockMask, &leftBlockExtra, otherColumnIndex)
+						} else if isRight {
+							addBlock(&rightBlockMask, &rightBlockExtra, otherColumnIndex)
+						}
+					}
+					continue
+				}
+
 				directionToOther := nodeReplacement.Orientation(otherTable)
 
 				sameSide := false
 				// The other table has to be on the same side as us for this crossing calculation to matter
-				otherEdgeDirection := otherTable.Orientation(adjacentNodeReplacement)
-				edgeDir = getEdgeDirection()
 				switch edgeDir {
 				case geo.BottomRight, geo.Right, geo.TopRight:
 					switch otherEdgeDirection {
@@ -1449,6 +1485,13 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 							distance += node.Graph.CrossingCost()
 						}
 					}
+				}
+			}
+			if verticalNeighbor {
+				leftBlock := bits.OnesCount64(leftBlockMask) + len(leftBlockExtra)
+				rightBlock := bits.OnesCount64(rightBlockMask) + len(rightBlockExtra)
+				if unavoidable := min(leftBlock, rightBlock); unavoidable > 0 {
+					distance += float64(unavoidable) * node.Graph.CrossingCost()
 				}
 			}
 		}

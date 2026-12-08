@@ -197,6 +197,9 @@ func placeNodes(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Nod
 	if err := orientSourceInterior(ctx, combined, root, localObstacles); err != nil {
 		return err
 	}
+	if err := compactCylinderTableStar(ctx, combined, root, localObstacles); err != nil {
+		return err
+	}
 	// Set the dimensions of the root according to outcome of node placement
 	if root != nil {
 		root.FitToGraph(combined, g.ContainerPadding(root, false))
@@ -212,6 +215,9 @@ func placeNodes(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Nod
 	g.RestoreEdgeAbductions(edgeAbductions)
 	layoutgraph.Nodes(g.Nodes).SetGraphReference(g)
 	abductionsRestored = true
+	if err := orientContainerInteriorsHorizontally(ctx, g, root); err != nil {
+		return err
+	}
 	splitCommitted = true
 
 	return nil
