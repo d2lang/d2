@@ -317,6 +317,18 @@ func (telemetry *routeSearchTelemetry) snapshot() []uint64 {
 	return append([]uint64{}, telemetry.samples...)
 }
 
+// Match the visible boundaries assigned by OVG.mapNodesToContainer.
+func routeSearchVisibleContainer(guard workBudget, node *layoutgraph.Node) (*layoutgraph.Node, error) {
+	container := node.Container
+	for container != nil && container.IsInvisible {
+		if err := guard.step(); err != nil {
+			return nil, err
+		}
+		container = container.Container
+	}
+	return container, nil
+}
+
 func routeSearchIsDescendantOf(guard workBudget, maybeDescendant, maybeAncestor *layoutgraph.Node) (bool, error) {
 	for {
 		if err := guard.step(); err != nil {

@@ -206,3 +206,46 @@ func TestInspectCountsNonRectangularShapeInnerBoxOcclusions(t *testing.T) {
 		t.Fatalf("expected LoopConflicts == 0 for empty diamond corner overlap, got %+v", issuesMiss)
 	}
 }
+
+func TestInspectBorderDecorations(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		icon     bool
+		position label.Position
+	}{
+		{"border title", false, label.BorderTopCenter},
+		{"border icon", true, label.BorderTopCenter},
+		{"unset icon", true, label.Unset},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := layoutgraph.NewGraph()
+			node := g.AddNode(layoutgraph.NewNode(1, 160, 100))
+			node.TopLeft = geo.NewPoint(0, 0)
+			if tc.icon {
+				node.Icon = &layoutgraph.Icon{Position: tc.position}
+			} else {
+				node.Label = &layoutgraph.Label{Text: "API", Width: 40, Height: 16, Position: tc.position}
+			}
+			check := func(want int64) {
+				t.Helper()
+				m, err := Inspect(t.Context(), g)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if m.TextOcclusions != want {
+					t.Errorf("got %d text occlusions, want %d", m.TextOcclusions, want)
+				}
+			}
+			check(0)
+			// A separate shape crossing the top edge still covers a placed
+			// decoration. An unset icon has no position to obstruct.
+			sibling := g.AddNode(layoutgraph.NewNode(2, 160, 40))
+			sibling.TopLeft = geo.NewPoint(0, -20)
+			if tc.position == label.Unset {
+				check(0)
+			} else {
+				check(1)
+			}
+		})
+	}
+}

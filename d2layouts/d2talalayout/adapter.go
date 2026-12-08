@@ -174,6 +174,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		hasEdges[edge.Dst] = true
 	}
 
+	talaGraph.IsTweenSample = g.Parent != nil && slices.Contains(g.Parent.TweenFrames, g)
 	toNode := make(map[*d2graph.Object]*layoutgraph.Node)
 	if g.Root.Direction.Value != "" {
 		talaGraph.Directions[nil] = parseDirection(g.Root.Direction.Value)

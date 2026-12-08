@@ -2,6 +2,7 @@ package d2talalayout
 
 import (
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -30,11 +31,8 @@ func compileAndLayoutSQLRegression(t *testing.T, dsl string) *d2graph.Graph {
 	return g
 }
 
-func assertSQLRegressionRoutesClean(t *testing.T, g *d2graph.Graph) {
+func assertSQLRowPorts(t *testing.T, g *d2graph.Graph) {
 	t.Helper()
-	const eps = 1e-3
-
-	// 1. Every column-bound endpoint must stay attached to its exact SQL row face.
 	for _, e := range g.Edges {
 		if len(e.Route) < 2 {
 			t.Fatalf("edge %s has fewer than 2 route points", e.AbsID())
@@ -56,8 +54,14 @@ func assertSQLRegressionRoutesClean(t *testing.T, g *d2graph.Graph) {
 		checkEnd(e.SrcTableColumnIndex, e.Src, e.Route[0], "src")
 		checkEnd(e.DstTableColumnIndex, e.Dst, e.Route[len(e.Route)-1], "dst")
 	}
+}
 
-	// 2. Zero orthogonal U-turns (two consecutive 90-degree turns in the same sense).
+func assertSQLRegressionRoutesClean(t *testing.T, g *d2graph.Graph) {
+	t.Helper()
+	const eps = 1e-3
+	assertSQLRowPorts(t, g)
+
+	// Zero orthogonal U-turns (two consecutive 90-degree turns in the same sense).
 	for _, e := range g.Edges {
 		var dirs []geo.Point
 		for i := 0; i+1 < len(e.Route); i++ {
@@ -91,7 +95,7 @@ func assertSQLRegressionRoutesClean(t *testing.T, g *d2graph.Graph) {
 		}
 	}
 
-	// 3. Zero proper crossings between any pair of edges.
+	// Zero proper crossings between any pair of edges.
 	properOrthoCross := func(a1, a2, b1, b2 *geo.Point) bool {
 		aHoriz := math.Abs(a1.Y-a2.Y) < eps
 		bHoriz := math.Abs(b1.Y-b2.Y) < eps
@@ -313,5 +317,35 @@ tablea.row1 -> tableb.row2
 	}
 	if !foundTableLink {
 		t.Fatal("missing tablea.row1 -> tableb.row2 edge")
+	}
+}
+
+func TestNonOrthogonalHierarchyKeepsSQLRowPorts(t *testing.T) {
+	const tables = "orders: {shape: sql_table; id: int; status: text; user_id: int}\nusers: {shape: sql_table; id: int; name: text; email: text}\n"
+	const hierarchy = "shape: hierarchy {orthogonal: false}\n"
+	for _, tc := range []struct{ name, source string }{
+		{"right", hierarchy + "direction: right\n" + tables + "orders.user_id -> users.id: FK\nusers -> client: read"},
+		{"down", hierarchy + tables + "users.id <- orders.user_id\nclient -> orders.id\nusers -> client2"},
+		{"compound", hierarchy + "db: {\n" + tables + "}\ndb.orders.user_id -> client\nclient -> api"},
+		{"nested", "db: {\n" + hierarchy + tables + "orders.user_id -> users.id\nusers -> client\n}"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := compileAndLayoutSQLRegression(t, tc.source)
+			assertSQLRowPorts(t, g)
+			// Every fixture ends with a whole-node link in the same scope.
+			last := g.Edges[len(g.Edges)-1]
+			if !last.IsCurve {
+				t.Fatalf("unbound edge %s lost its spline", last.AbsID())
+			}
+			if tc.name == "right" {
+				control := compileAndLayoutSQLRegression(t, strings.Replace(tc.source, "orders.user_id -> users.id", "orders -> users", 1))
+				want := control.Edges[len(control.Edges)-1]
+				if last.LabelPosition == nil || last.LabelPercentage == nil ||
+					!reflect.DeepEqual(last.Route, want.Route) || !reflect.DeepEqual(last.LabelPosition, want.LabelPosition) ||
+					!reflect.DeepEqual(last.LabelPercentage, want.LabelPercentage) {
+					t.Fatal("rerouting a column edge moved the existing read label")
+				}
+			}
+		})
 	}
 }

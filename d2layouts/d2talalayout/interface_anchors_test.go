@@ -284,3 +284,38 @@ top_peer -- box.b
 		}
 	}
 }
+
+// Every external endpoint also has an internal neighbor, and every external
+// route in the original drawing takes at most one bend. The A--A wire crosses
+// both wires from C despite all three routes being Manhattan shortest paths.
+func TestInterfaceAnchorsDirectCrossings(t *testing.T) {
+	t.Parallel()
+
+	const dsl = `
+App {
+  A -- B -- C -- D -- E
+}
+Store {
+  A -- B
+}
+App.C -- Store.B
+App.C -- Store.A
+App.A -- Store.A
+App.E -- Store.A
+`
+	g, _, err := compileDefaultTALANatural(t, t.Context(), dsl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lg := layoutgraph.NewGraph()
+	if _, err := translateGraph(t.Context(), g, lg, true); err != nil {
+		t.Fatal(err)
+	}
+	metrics, err := quality.Inspect(t.Context(), lg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metrics.InteriorCrossings != 0 || metrics.NodeOverlaps != 0 || metrics.RouteObstructions != 0 || metrics.TextOcclusions != 0 {
+		t.Fatalf("expected a clear drawing without through-crossings, got %+v", metrics)
+	}
+}

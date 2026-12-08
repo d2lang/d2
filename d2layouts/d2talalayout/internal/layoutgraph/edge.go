@@ -395,6 +395,27 @@ func (edge *Edge) LabelTopLeftWithWork(labelPosition label.Position, width, heig
 	return point
 }
 
+// RenderedLabelTopLeft locates an existing caption for incremental routing.
+// The original placement search uses a nominal stroke, but an already drawn
+// outside caption is offset by half its actual stroke width.
+func (edge *Edge) RenderedLabelTopLeft() *geo.Point {
+	l := edge.Label
+	if edge.MovingIcon.Footprint != 0 {
+		return edge.LabelTopLeft(l.Position, l.Width, l.Height)
+	}
+	point, _ := l.Position.GetPointOnRoute(edge.Points, edge.labelStrokeWidth(), edge.LabelPercentage, l.Width, l.Height)
+	return point
+}
+
+func (edge *Edge) labelStrokeWidth() float64 {
+	if w := edge.Style.StrokeWidth; w != nil {
+		if width, err := strconv.ParseFloat(w.Value, 64); err == nil {
+			return width
+		}
+	}
+	return 1.5
+}
+
 // ArrowheadLabelTopLeft receives TALA's normalized endpoint and route. D2
 // places the text on the authored side of the line and measures the offset
 // along that traversal, including across bends when the terminal leg is short.
@@ -434,14 +455,9 @@ func (e *Edge) ArrowheadLabelTopLeft(route geo.Route, isTarget bool) *geo.Point 
 		}
 		return nil
 	}
-	var strokeWidth *float64
-	if e.Style.StrokeWidth != nil {
-		if n, err := strconv.ParseFloat(e.Style.StrokeWidth.Value, 64); err == nil {
-			strokeWidth = &n
-		}
-	}
+	strokeWidth := e.labelStrokeWidth()
 	g.BorderRadius = styleInt(e.Style.BorderRadius)
-	return g.ArrowheadTopLeft(route, isTarget, strokeWidth)
+	return g.ArrowheadTopLeft(route, isTarget, &strokeWidth)
 }
 
 func (e *Edge) bounds() (*geo.Point, *geo.Point) {

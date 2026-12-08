@@ -1659,7 +1659,9 @@ func (ovg *OVG) mapNodesToContainer(g *layoutgraph.Graph, guard *ovgBuildGuard) 
 			if err := guard.step(); err != nil {
 				return err
 			}
-			if container.ContainsPointOnBox(ovgNode.Point) {
+			// An unpainted wrapper is not a boundary. The depth-first list
+			// still includes its visible children and enclosing containers.
+			if !container.IsInvisible && container.ContainsPointOnBox(ovgNode.Point) {
 				ovgNode.Container = container
 				break
 			}

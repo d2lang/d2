@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
@@ -1312,4 +1313,36 @@ func TestTranslateGraphKeepsPackageCodeLabelInBody(t *testing.T) {
 	if mdTL.X != 30 || mdTL.Y != 5 {
 		t.Fatalf("markdown package LabelTopLeft() = (%v, %v), want (30, 5) in top tab", mdTL.X, mdTL.Y)
 	}
+}
+
+func TestRouteEdgesDoesNotHideLinkAtCrossing(t *testing.T) {
+	// A→Y and B→X are retained wires with a vertex at their crossing.
+	// Tracing the first to the crossing and following the second from
+	// there would leave no visible evidence of the third link A→X.
+	g, _, err := d2compiler.Compile("crossing.d2", strings.NewReader("a -> y\nb -> x\na -> x\nblock"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, box := range map[string]*geo.Box{
+		"a":     geo.NewBox(geo.NewPoint(0, 200), 140, 140),
+		"b":     geo.NewBox(geo.NewPoint(140, 0), 140, 140),
+		"x":     geo.NewBox(geo.NewPoint(140, 460), 140, 140),
+		"y":     geo.NewBox(geo.NewPoint(460, 200), 140, 140),
+		"block": geo.NewBox(geo.NewPoint(0, 460), 100, 140),
+	} {
+		g.Root.Children[id].Box = box
+	}
+	g.Edges[0].Route = []*geo.Point{{X: 140, Y: 270}, {X: 210, Y: 270}, {X: 460, Y: 270}}
+	g.Edges[1].Route = []*geo.Point{{X: 210, Y: 140}, {X: 210, Y: 270}, {X: 210, Y: 460}}
+	if err := RouteEdges(t.Context(), g, g.Edges[2:]); err != nil {
+		t.Fatal(err)
+	}
+	route := g.Edges[2].Route
+	for i := 1; i < len(route); i++ {
+		a, b := route[i-1], route[i]
+		if !(a.Y == 270 && b.Y == 270) && !(a.X == 210 && b.X == 210) {
+			return
+		}
+	}
+	t.Fatal("A→X is entirely hidden behind A→Y and B→X")
 }

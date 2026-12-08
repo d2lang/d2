@@ -310,7 +310,7 @@ func (router *ovgEdgeRouter) portFaceIsUncontested(owner *layoutgraph.Node, gEdg
 			continue
 		}
 		for _, other := range owner.Edges {
-			if other == nil || other == gEdge || other.IsLoop() {
+			if other == nil || other == gEdge || other.IsLoop() || other.IsInvisible {
 				continue
 			}
 			peer := other.From
@@ -326,7 +326,7 @@ func (router *ovgEdgeRouter) portFaceIsUncontested(owner *layoutgraph.Node, gEdg
 		}
 		for _, candidate := range router.ovg.Ports[owner] {
 			if candidate.isCenterPortOf(owner) && candidate.hasPortDirection(owner, dir) {
-				if len(router.pointToRoute[*candidate.Point]) > 0 {
+				if len(router.routesAtNode(candidate)) > 0 {
 					return false
 				}
 			}
@@ -1135,8 +1135,14 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 		}
 	}
 
-	sourceContainer := gSource.Container
-	targetContainer := gTarget.Container
+	sourceContainer, err := routeSearchVisibleContainer(router.work, gSource)
+	if err != nil {
+		return nil, 0, err
+	}
+	targetContainer, err := routeSearchVisibleContainer(router.work, gTarget)
+	if err != nil {
+		return nil, 0, err
+	}
 	isSourceDescendantOfTarget, err := routeSearchIsDescendantOf(router.work, gSource, gTarget)
 	if err != nil {
 		return nil, 0, err
@@ -1383,12 +1389,14 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 
 		// Reset occupiedEdges array for reuse
 		occupiedEdges = occupiedEdges[:0]
+		mixedFan := false
 		if (leastDistanceNode != source) && (leastDistanceNode != target) {
 			pointRoutes := router.routesAtNode(leastDistanceNode)
 			for _, route := range pointRoutes {
 				if err := router.work.step(); err != nil {
 					return nil, 0, err
 				}
+				mixedFan = mixedFan || mixesDirectedFans(gEdge, occupiedEdges, route.GEdge)
 				occupiedEdges = append(occupiedEdges, route.GEdge)
 			}
 		}
@@ -1803,6 +1811,9 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 				turns := (!isFromHorizontal && (adjacentNode.Point.X != leastDistanceNode.Point.X)) ||
 					(isFromHorizontal && (adjacentNode.Point.Y != leastDistanceNode.Point.Y))
 				if turns {
+					if mixedFan && areAllOccupiedRoutesShareable {
+						nextDistance += router.crossingCost
+					}
 					// Knock off a few points for turning at an ideal axis
 					multiplier := 1.0
 					if nestedTurn.active {
@@ -2306,8 +2317,14 @@ func (router *ovgEdgeRouter) addRoute(route *Route) error {
 		router.positionedLabels = append(router.positionedLabels, *al)
 	}
 
+	// A transparent stroke can still have visible endpoint labels. Keep
+	// those and the exported route, but don't occupy ports or crossing tracks.
 	router.routes = append(router.routes, route)
 	router.routedEdges = append(router.routedEdges, route.GEdge)
+	if route.GEdge.IsInvisible {
+		return router.work.check()
+	}
+
 	router.crossings.beginRoute()
 	for i := 0; i < len(route.OVGNodes); i++ {
 		if err := router.work.step(); err != nil {
@@ -2332,34 +2349,32 @@ func (router *ovgEdgeRouter) addRoute(route *Route) error {
 		}
 	}
 
-	if !route.GEdge.IsInvisible {
-		for i := 1; i < len(route.OVGNodes)-2; i++ {
-			if err := router.work.step(); err != nil {
-				return err
+	for i := 1; i < len(route.OVGNodes)-2; i++ {
+		if err := router.work.step(); err != nil {
+			return err
+		}
+		routeNode := route.OVGNodes[i]
+		nextRouteNode := route.OVGNodes[i+1]
+		axis, a, b := routeNode.Y, routeNode.X, nextRouteNode.X
+		lines := router.crossings.horizontal
+		if routeNode.X == nextRouteNode.X {
+			axis, a, b = routeNode.X, routeNode.Y, nextRouteNode.Y
+			lines = router.crossings.vertical
+		}
+		// Keep the same fractional-coordinate proximity test at the range boundaries.
+		first := math.Nextafter(axis-pathNodeProximityFloor, math.Inf(-1))
+		last := math.Nextafter(axis+pathNodeProximityFloor, math.Inf(1))
+		err := lines.visit(first, last, min(a, b), max(a, b), router.work, func(coordinate float64, interval gridInterval) {
+			if math.Abs(coordinate-axis) > pathNodeProximityFloor {
+				return
 			}
-			routeNode := route.OVGNodes[i]
-			nextRouteNode := route.OVGNodes[i+1]
-			axis, a, b := routeNode.Y, routeNode.X, nextRouteNode.X
-			lines := router.crossings.horizontal
-			if routeNode.X == nextRouteNode.X {
-				axis, a, b = routeNode.X, routeNode.Y, nextRouteNode.Y
-				lines = router.crossings.vertical
+			router.markNearbyEdge(interval.edge)
+			if coordinate == axis {
+				router.addOverlappingRoute(interval.edge, route)
 			}
-			// Keep the same fractional-coordinate proximity test at the range boundaries.
-			first := math.Nextafter(axis-pathNodeProximityFloor, math.Inf(-1))
-			last := math.Nextafter(axis+pathNodeProximityFloor, math.Inf(1))
-			err := lines.visit(first, last, min(a, b), max(a, b), router.work, func(coordinate float64, interval gridInterval) {
-				if math.Abs(coordinate-axis) > pathNodeProximityFloor {
-					return
-				}
-				router.markNearbyEdge(interval.edge)
-				if coordinate == axis {
-					router.addOverlappingRoute(interval.edge, route)
-				}
-			})
-			if err != nil {
-				return err
-			}
+		})
+		if err != nil {
+			return err
 		}
 	}
 	return router.work.check()

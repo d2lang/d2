@@ -597,6 +597,9 @@ func placeNewEdges(ctx context.Context, g *layoutgraph.Graph, edges []*layoutgra
 		if err := checkCanceled(); err != nil {
 			return err
 		}
+		if node.IsInvisible {
+			continue
+		}
 		if node.Icon != nil && !node.IsImage() {
 			iconSize := node.IconSize(node.Icon.Position)
 			fakeIconNode := &layoutgraph.Node{
@@ -611,7 +614,7 @@ func placeNewEdges(ctx context.Context, g *layoutgraph.Graph, edges []*layoutgra
 			placedFakeNodes = append(placedFakeNodes, fakeIconNode)
 		}
 
-		if node.Label != nil && !node.IsInvisible {
+		if node.Label != nil {
 			placedFakeNodes = append(placedFakeNodes, nodeCaptionObstacle(g, node))
 		}
 	}
