@@ -920,31 +920,37 @@ func TestTALA25_FixClusterEdgeBranchingHandlesMixedOrderUndirectedEdges(t *testi
 func TestTALA26_SlingshotChecksFinalHopOverlap(t *testing.T) {
 	ctx := t.Context()
 	g := layoutgraph.NewGraph()
-	a := layoutgraph.NewNode(1, 60, 60)
-	a.TopLeft = geo.NewPoint(0, 0)
-	c := layoutgraph.NewNode(2, 60, 60)
-	c.TopLeft = geo.NewPoint(400, 0)
-	dNode := layoutgraph.NewNode(3, 60, 60)
+	a1 := layoutgraph.NewNode(1, 50, 50)
+	a1.TopLeft = geo.NewPoint(0, 70)
+	a2 := layoutgraph.NewNode(2, 50, 50)
+	a2.TopLeft = geo.NewPoint(0, 0)
+	a3 := layoutgraph.NewNode(3, 50, 50)
+	a3.TopLeft = geo.NewPoint(340, 70)
+	a4 := layoutgraph.NewNode(4, 50, 50)
+	a4.TopLeft = geo.NewPoint(420, 70)
+	dNode := layoutgraph.NewNode(5, 60, 60)
 	dNode.TopLeft = geo.NewPoint(200, 140)
-	wL := layoutgraph.NewNode(4, 60, 60)
-	wL.TopLeft = geo.NewPoint(110, 140)
-	wR := layoutgraph.NewNode(5, 60, 60)
+	wL := layoutgraph.NewNode(6, 50, 60)
+	wL.TopLeft = geo.NewPoint(120, 140)
+	wR := layoutgraph.NewNode(7, 50, 60)
 	wR.TopLeft = geo.NewPoint(290, 140)
-	wB := layoutgraph.NewNode(6, 60, 60)
-	wB.TopLeft = geo.NewPoint(200, 220)
-	for _, nd := range []*layoutgraph.Node{a, c, dNode, wL, wR, wB} {
+	for _, nd := range []*layoutgraph.Node{a1, a2, a3, a4, dNode, wL, wR} {
 		g.AddNewNodeToContainer(nil, nd)
 	}
-	e1 := addAuditEdge(g, 1, a, dNode, false, true)
+	e1 := addAuditEdge(g, 1, a1, dNode, false, true)
 	e1.Style.Stroke = &layoutgraph.StyleScalar{Value: "#DC2626"}
-	e2 := addAuditEdge(g, 2, c, dNode, false, true)
-	e2.Style.Stroke = &layoutgraph.StyleScalar{Value: "#2563EB"}
+	e3 := addAuditEdge(g, 2, a3, dNode, false, true)
+	e3.Style.Stroke = &layoutgraph.StyleScalar{Value: "#2563EB"}
+	e4 := addAuditEdge(g, 3, a4, dNode, false, true)
+	e4.Style.Stroke = &layoutgraph.StyleScalar{Value: "#16A34A"}
+	e2 := addAuditEdge(g, 4, a2, dNode, false, true)
+	e2.Style.Stroke = &layoutgraph.StyleScalar{Value: "#9333EA"}
 	g.ComputeCellSize()
 
 	if _, err := routing.RouteGraph(ctx, g, routing.GraphRouteOptions{ForceReroute: true}); err != nil {
 		t.Fatal(err)
 	}
-	// Verify e1 and e2 do not collinearly overlap along any segment!
+	// Verify e1 and e2 do not collinearly overlap along the final hop into dNode!
 	for i := 1; i < len(e1.Points); i++ {
 		a1, a2 := e1.Points[i-1], e1.Points[i]
 		for j := 1; j < len(e2.Points); j++ {
