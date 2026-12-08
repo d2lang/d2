@@ -332,6 +332,12 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		return err
 	}
 	best = considerDenseQualityFallback(workCtx, graph, input, best)
+	if canFinishSpacing(graph) {
+		best, err = finishSpacing(workCtx, input, best)
+		if err != nil {
+			return err
+		}
+	}
 	applyNonOrthogonalHierarchyContainers(graph, input, best)
 	return applySeedResult(workCtx, graph, best)
 }

@@ -1,0 +1,70 @@
+package d2talalayout
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func TestFinishSpacingPreservesSeed(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	_, in := directionTestInput(t, "a -> b")
+	g, err := engine.CloneForPlacement(ctx, in.graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := g.Edges[0]
+	a, b := e.From, e.To
+	a.TopLeft = geo.NewPoint(0, 0)
+	b.TopLeft = geo.NewPoint(a.Width+240, 0)
+	e.Points = geo.Route{geo.NewPoint(a.Width, a.Height/2), geo.NewPoint(b.TopLeft.X, a.Height/2)}
+	best, err := evaluateSeedResult(ctx, in, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	best.seed = 17
+	got, err := finishSpacing(ctx, in, best)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.graph == g || got.score.area >= best.score.area || got.seed != best.seed {
+		t.Fatal("expected a more compact copy of the winning seed")
+	}
+	if b.TopLeft.X != a.Width+240 || e.TargetPort().X != b.TopLeft.X {
+		t.Fatal("modified the original result")
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if got, err := finishSpacing(canceled, in, best); !errors.Is(err, context.Canceled) || got.graph != g {
+		t.Fatalf("canceled refinement replaced a completed result or lost cancellation: %v", err)
+	}
+}
+
+func TestFinishSpacingRequiresCompleteStaticLayout(t *testing.T) {
+	t.Parallel()
+	if !canFinishSpacing(&d2graph.Graph{}) {
+		t.Fatal("unexpectedly skipped a complete drawing")
+	}
+	for _, g := range []*d2graph.Graph{
+		{IsPartialLayout: true}, {RootLevel: 1}, {Parent: &d2graph.Graph{}},
+		{Steps: []*d2graph.Graph{{}}}, {Scenarios: []*d2graph.Graph{{}}},
+	} {
+		if canFinishSpacing(g) {
+			t.Fatal("unsafe refinement of a partial or related board")
+		}
+	}
+}
+
+func TestFinishSpacingSkipsAnnotations(t *testing.T) {
+	for _, source := range []string{"a -> b\na.annotation: note", "a -> b\n(a -> b)[0].annotation: note"} {
+		g, _ := directionTestInput(t, source)
+		if canFinishSpacing(g) {
+			t.Fatal("moving annotated geometry can cover the annotation")
+		}
+	}
+}
