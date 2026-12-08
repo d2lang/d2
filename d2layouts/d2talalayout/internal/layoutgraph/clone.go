@@ -295,6 +295,9 @@ func (state *graphCloneState) copyEdge(source *Edge) (*Edge, error) {
 	cloned.LabelPercentage = source.LabelPercentage
 	cloned.FromTableColumnIndex = cloneValue(source.FromTableColumnIndex)
 	cloned.ToTableColumnIndex = cloneValue(source.ToTableColumnIndex)
+	cloned.FromAnchor = source.FromAnchor
+	cloned.ToAnchor = source.ToAnchor
+	cloned.IsNestedProxy = source.IsNestedProxy
 	cloned.IsInvisible = source.IsInvisible
 	cloned.Style = copyEdgeStyle(source.Style)
 	for _, point := range source.Points {
@@ -698,6 +701,7 @@ func copyNodeRecord(source *Node, owner *Graph) *Node {
 	cloned.FontSize = cloneValue(source.FontSize)
 	cloned.DesiredWidth = cloneValue(source.DesiredWidth)
 	cloned.DesiredHeight = cloneValue(source.DesiredHeight)
+	cloned.RigidSize = source.RigidSize
 	cloned.SetShape(source.ShapeType())
 	cloned.SetNumColumns(source.NumColumns())
 	cloned.ForceHierarchy = source.ForceHierarchy

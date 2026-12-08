@@ -133,6 +133,9 @@ func isSymmetricFlowSwap(g *layoutgraph.Graph, a, b *layoutgraph.Node) bool {
 	// one leaving B).
 	if !a.IsContainer() && !b.IsContainer() && len(a.Edges) == 1 && len(b.Edges) == 1 && len(a.Nears) == 0 && len(b.Nears) == 0 {
 		ea, eb := a.Edges[0], b.Edges[0]
+		if ea.HasNestedAnchor() || eb.HasNestedAnchor() {
+			return false
+		}
 		midA, midB := a.Adjacent(ea), b.Adjacent(eb)
 		if midA == midB && midA != nil && midA != a && midA != b && !midA.IsContainer() && len(midA.Edges) == 2 {
 			fromA, toA, dirA := ea.DirectedEndpoints()
@@ -162,6 +165,9 @@ func isIsolatedSwapPair(g *layoutgraph.Graph, a, b *layoutgraph.Node) bool {
 		}
 		hasBetween := false
 		for _, e := range a.Edges {
+			if e.HasNestedAnchor() {
+				return false
+			}
 			adj := a.Adjacent(e)
 			if adj == a {
 				continue
@@ -176,6 +182,9 @@ func isIsolatedSwapPair(g *layoutgraph.Graph, a, b *layoutgraph.Node) bool {
 			return false
 		}
 		for _, e := range b.Edges {
+			if e.HasNestedAnchor() {
+				return false
+			}
 			adj := b.Adjacent(e)
 			if adj == b || adj == a {
 				continue
@@ -204,6 +213,9 @@ func isIsolatedSwapPair(g *layoutgraph.Graph, a, b *layoutgraph.Node) bool {
 	check := func(own, other map[*layoutgraph.Node]struct{}) bool {
 		for n := range own {
 			for _, e := range n.Edges {
+				if e.HasNestedAnchor() {
+					return false
+				}
 				adj := n.Adjacent(e)
 				if _, ok := own[adj]; ok {
 					continue

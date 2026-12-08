@@ -541,11 +541,121 @@ func optimizerMedianOfSorted(orderedByX, orderedByY []*layoutgraph.Node, include
 	return medianX, medianY, nil
 }
 
+func nodeAdjacentNestedAnchor(node *layoutgraph.Node, edge *layoutgraph.Edge) (layoutgraph.NestedAnchor, bool) {
+	if edge == nil || !edge.HasNestedAnchor() {
+		return layoutgraph.NestedAnchor{}, false
+	}
+	if edge.From == node && edge.ToAnchor.Valid {
+		return edge.ToAnchor, true
+	}
+	if edge.To == node && edge.FromAnchor.Valid {
+		return edge.FromAnchor, true
+	}
+	return layoutgraph.NestedAnchor{}, false
+}
+
+func nodeHasAdjacentNestedAnchor(node *layoutgraph.Node, edgeAbductions []*layoutgraph.EdgeAbduction, guard *limits.OptimizationWorkGuard) (bool, error) {
+	if node == nil {
+		return false, nil
+	}
+	for _, e := range node.Edges {
+		if err := guard.Step(); err != nil {
+			return false, err
+		}
+		if _, ok := nodeAdjacentNestedAnchor(node, e); ok {
+			if len(edgeAbductions) > 0 {
+				return true, nil
+			}
+			if adj := node.Adjacent(e); adj != nil && !adj.IsContainer() {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+func optimizerAnchoredAdjacents(node *layoutgraph.Node, edgeAbductions []*layoutgraph.EdgeAbduction, guard *limits.OptimizationWorkGuard) ([]*layoutgraph.Node, error) {
+	if node == nil || node.Graph == nil {
+		return nil, fmt.Errorf("TALA %s adjacency lookup requires a node with a graph", guard.Location())
+	}
+	if len(node.Edges) > limits.MaxEngineEdges || len(edgeAbductions) > limits.MaxEngineEdges {
+		return nil, fmt.Errorf("TALA %s adjacency inputs exceed edge limit %d", guard.Location(), limits.MaxEngineEdges)
+	}
+	adjacents := make([]*layoutgraph.Node, 0, len(node.Edges))
+	usedEdgeAbductionsScratch := borrowEdgeAbductionBools(len(edgeAbductions))
+	defer returnEdgeAbductionBools(usedEdgeAbductionsScratch)
+	usedEdgeAbductions := usedEdgeAbductionsScratch.values
+	for _, edge := range node.Edges {
+		if err := guard.Step(); err != nil {
+			return nil, err
+		}
+		if edge == nil || (edge.From != node && edge.To != node) {
+			return nil, fmt.Errorf("TALA %s found a malformed incident edge on %s", guard.Location(), node.DebugID())
+		}
+		adjacentNode := node.Adjacent(edge)
+		if adjacentNode == nil || adjacentNode.TopLeft == nil {
+			continue
+		}
+		addNode := adjacentNode
+		for i, edgeAbduction := range edgeAbductions {
+			if err := guard.Step(); err != nil {
+				return nil, err
+			}
+			if edgeAbduction == nil {
+				return nil, fmt.Errorf("TALA %s found a nil edge abduction", guard.Location())
+			}
+			if usedEdgeAbductions[i] {
+				continue
+			}
+			if edgeAbduction.CurrentFrom == node && edgeAbduction.CurrentTo == adjacentNode && edgeAbduction.OriginallyTo != nil {
+				usedEdgeAbductions[i] = true
+				addNode = edgeAbduction.OriginallyTo
+				break
+			}
+			if edgeAbduction.CurrentFrom == adjacentNode && edgeAbduction.CurrentTo == node && edgeAbduction.OriginallyFrom != nil {
+				usedEdgeAbductions[i] = true
+				addNode = edgeAbduction.OriginallyFrom
+				break
+			}
+		}
+		if !addNode.IsContainer() && addNode.TopLeft != nil {
+			if anchor, ok := nodeAdjacentNestedAnchor(node, edge); ok {
+				addNode = &layoutgraph.Node{
+					ID: addNode.ID,
+					Box: geo.Box{
+						TopLeft: geo.NewPoint(addNode.TopLeft.X+anchor.X, addNode.TopLeft.Y+anchor.Y),
+						Width:   anchor.Width,
+						Height:  anchor.Height,
+					},
+					Graph: addNode.Graph,
+				}
+			}
+		}
+		adjacents = append(adjacents, addNode)
+	}
+	return adjacents, nil
+}
+
 // optimizerMedianToNeighborsInto returns the median position of node's
 // neighbors (optimizerMedian over optimizerAdjacents), collecting the
 // neighbors in *buffer when buffer is not nil (reused across calls; the
 // median only reads them).
 func optimizerMedianToNeighborsInto(node *layoutgraph.Node, includeSizes bool, edgeAbductions []*layoutgraph.EdgeAbduction, guard *limits.OptimizationWorkGuard, buffer *[]*layoutgraph.Node) (float64, float64, error) {
+	if includeSizes {
+		hasAdjAnchor, err := nodeHasAdjacentNestedAnchor(node, edgeAbductions, guard)
+		if err != nil {
+			return 0, 0, err
+		}
+		if hasAdjAnchor {
+			adjacents, err := optimizerAnchoredAdjacents(node, edgeAbductions, guard)
+			if err != nil {
+				return 0, 0, err
+			}
+			if len(adjacents) > 0 {
+				return optimizerMedian(layoutgraph.Nodes(adjacents), includeSizes, guard)
+			}
+		}
+	}
 	var adjacents []*layoutgraph.Node
 	var err error
 	if buffer == nil {

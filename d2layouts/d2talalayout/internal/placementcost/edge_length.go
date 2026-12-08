@@ -489,6 +489,28 @@ func prepareNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options EdgeL
 	return edgeLengthStatic{direction: direction, directionFactor: directionFactor}, nil
 }
 
+func resolveNestedAnchorNode(
+	host *layoutgraph.Node,
+	anchor layoutgraph.NestedAnchor,
+	storage *layoutgraph.Node,
+	tlStorage *geo.Point,
+) *layoutgraph.Node {
+	if !anchor.Valid || host == nil || host.TopLeft == nil {
+		return host
+	}
+	*tlStorage = geo.Point{
+		X: host.TopLeft.X + anchor.X,
+		Y: host.TopLeft.Y + anchor.Y,
+	}
+	*storage = layoutgraph.Node{
+		ID:        host.ID,
+		Box:       geo.Box{TopLeft: tlStorage, Width: anchor.Width, Height: anchor.Height},
+		Graph:     host.Graph,
+		Container: host,
+	}
+	return storage
+}
+
 func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options EdgeLengthOptions, s *edgeScratch, setup edgeLengthStatic) (float64, error) {
 	includeSizes := options.IncludeNodeSizes
 	directionPenalty := options.PenalizeDirection
@@ -526,6 +548,24 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 		}
 		nodeReplacement := nodeReplacements[i]
 		adjacentNodeReplacement := adjReplacements[i]
+		origNodeRepl := nodeReplacement
+		origAdjRepl := adjacentNodeReplacement
+		var nodeAnchorStorage, adjAnchorStorage layoutgraph.Node
+		var nodeAnchorTL, adjAnchorTL geo.Point
+		if includeSizes && e.HasNestedAnchor() {
+			nodeAnchor := e.ToAnchor
+			adjAnchor := e.FromAnchor
+			if node == e.From {
+				nodeAnchor = e.FromAnchor
+				adjAnchor = e.ToAnchor
+			}
+			if nodeAnchor.Valid && !origNodeRepl.IsContainer() {
+				nodeReplacement = resolveNestedAnchorNode(origNodeRepl, nodeAnchor, &nodeAnchorStorage, &nodeAnchorTL)
+			}
+			if adjAnchor.Valid && !origAdjRepl.IsContainer() {
+				adjacentNodeReplacement = resolveNestedAnchorNode(origAdjRepl, adjAnchor, &adjAnchorStorage, &adjAnchorTL)
+			}
+		}
 
 		// If another node obstructs the direct path between two nodes, a more accurate heuristic penalizes this
 		//      +---+
@@ -636,8 +676,8 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 				nodeVal = nodeCenter
 				adjacentNodeVal = adjacentNodeCenter
 			}
-			if nodeReplacement.Cluster == nil && adjacentNodeReplacement.Cluster == nil &&
-				nodeReplacement.Container == adjacentNodeReplacement.Container && !e.HasTableColumn() {
+			if origNodeRepl.Cluster == nil && origAdjRepl.Cluster == nil &&
+				origNodeRepl.Container == origAdjRepl.Container && !e.HasTableColumn() {
 				if dnVal, daVal, dExtra, ok := diamondCardinalEdgeAdjustment(edgeDir, nodeReplacement, adjacentNodeReplacement, graphTurnCost); ok {
 					nodeVal = dnVal
 					adjacentNodeVal = daVal
@@ -739,7 +779,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 				// Obstructions are initialized as siblings of endpoints, but we still need to eliminate cases
 				// If the obstruction is one of the end nodes (already checked)
 				// If the obstruction is a child of one of the end nodes (applicable when child connected to its container)
-				if otherNode.IsDescendantOf(nodeReplacement) || otherNode.IsDescendantOf(adjacentNodeReplacement) {
+				if otherNode.IsDescendantOf(origNodeRepl) || otherNode.IsDescendantOf(origAdjRepl) {
 					return false
 				}
 				if isDiagonal {
@@ -789,7 +829,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 
 			// Only used for semi-diagonals
 			checkAlternateRouteBlocked := func(otherNode *layoutgraph.Node) bool {
-				if otherNode.IsDescendantOf(nodeReplacement) || otherNode.IsDescendantOf(adjacentNodeReplacement) {
+				if otherNode.IsDescendantOf(origNodeRepl) || otherNode.IsDescendantOf(origAdjRepl) {
 					return false
 				}
 				getCenters()
@@ -1051,9 +1091,9 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 				clear(s.obstructionSets)
 				s.obstructionSets = s.obstructionSets[:0]
 				s.resetObstructionKeys()
-				ancestor := nodeReplacement.NearestSharedAncestor(adjacentNodeReplacement)
+				ancestor := origNodeRepl.NearestSharedAncestor(origAdjRepl)
 
-				curr := nodeReplacement.EffectiveContainer()
+				curr := origNodeRepl.EffectiveContainer()
 				for {
 					if s.hasObstructionKey(curr) {
 						break
@@ -1069,7 +1109,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 					}
 				}
 
-				curr = adjacentNodeReplacement.EffectiveContainer()
+				curr = origAdjRepl.EffectiveContainer()
 				for {
 					if s.hasObstructionKey(curr) {
 						break
@@ -1096,7 +1136,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 				// Every check is a skip without side effects, so testing the
 				// rest (bounds.excludes, inline as below; TopLeft for movers)
 				// on that sequence finds the same obstacles in the same order.
-				obstacles := s.sweepObstacles(i, len(node.Edges), nodeReplacement, adjacentNodeReplacement)
+				obstacles := s.sweepObstacles(i, len(node.Edges), origNodeRepl, origAdjRepl)
 				for k := range obstacles {
 					if k&(scoringCancellationCheckInterval-1) == 0 {
 						if err := p.check(); err != nil {
@@ -1144,8 +1184,8 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 			var nodeAncestry, adjacentAncestry []*layoutgraph.Node
 			var nodeAncestryOK, adjacentAncestryOK bool
 			if !s.sweepOn {
-				nodeAncestry, nodeAncestryOK = appendScoringAncestry(s.nodeAncestry[:0], nodeReplacement)
-				adjacentAncestry, adjacentAncestryOK = appendScoringAncestry(s.adjacentAncestry[:0], adjacentNodeReplacement)
+				nodeAncestry, nodeAncestryOK = appendScoringAncestry(s.nodeAncestry[:0], origNodeRepl)
+				adjacentAncestry, adjacentAncestryOK = appendScoringAncestry(s.adjacentAncestry[:0], origAdjRepl)
 				s.nodeAncestry, s.adjacentAncestry = nodeAncestry, adjacentAncestry
 			}
 			// reached counts the obstacles the scan reached (it stops at the
@@ -1179,24 +1219,24 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 							continue
 						}
 					}
-					// nodeReplacement.IsDescendantOf(obstruction) || adjacentNodeReplacement.IsDescendantOf(obstruction)
-					if scoringAncestryHas(nodeAncestry, nodeAncestryOK, nodeReplacement, obstruction) ||
-						scoringAncestryHas(adjacentAncestry, adjacentAncestryOK, adjacentNodeReplacement, obstruction) {
+					// origNodeRepl.IsDescendantOf(obstruction) || origAdjRepl.IsDescendantOf(obstruction)
+					if scoringAncestryHas(nodeAncestry, nodeAncestryOK, origNodeRepl, obstruction) ||
+						scoringAncestryHas(adjacentAncestry, adjacentAncestryOK, origAdjRepl, obstruction) {
 						continue
 					}
 					// Used during initialization, or sibling coming from subgraph that hasn't gone yet
 					if obstruction.TopLeft == nil {
 						continue
 					}
-					if obstruction.Graph != nodeReplacement.Graph {
+					if obstruction.Graph != origNodeRepl.Graph {
 						// not in the same subgraph, can happen during placement
 						continue
 					}
-					if obstruction == nodeReplacement || obstruction == adjacentNodeReplacement {
+					if obstruction == origNodeRepl || obstruction == origAdjRepl {
 						continue
 					}
 					if obstruction.IsClusterVessel() {
-						if (nodeReplacement.Cluster != nil && nodeReplacement.Cluster.Vessel == obstruction) || (adjacentNodeReplacement.Cluster != nil && adjacentNodeReplacement.Cluster.Vessel == obstruction) {
+						if (origNodeRepl.Cluster != nil && origNodeRepl.Cluster.Vessel == obstruction) || (origAdjRepl.Cluster != nil && origAdjRepl.Cluster.Vessel == obstruction) {
 							// Penalties are calculated elsewhere below for cluster nodes, so don't double count
 							continue
 						}
@@ -1500,10 +1540,10 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 		distance = math.Max(distance, minGapSize)
 
 		// Add a penalty according to edge direction
-		outerNode := nodeReplacement
-		if nodeReplacement.Container != adjacentNodeReplacement.Container {
-			if depth(nodeReplacement) > depth(adjacentNodeReplacement) {
-				outerNode = adjacentNodeReplacement
+		outerNode := origNodeRepl
+		if origNodeRepl.Container != origAdjRepl.Container {
+			if depth(origNodeRepl) > depth(origAdjRepl) {
+				outerNode = origAdjRepl
 			}
 		}
 		if directionPenalty && (e.IsDirected() || outerNode.ContainerDirection() != geo.NONE) {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 )
 
@@ -114,6 +115,16 @@ func evaluateSeedResult(ctx context.Context, input seedInput, graph *layoutgraph
 	}
 	if !isFiniteResultNumber(penalty) {
 		return seedResult{}, fmt.Errorf("TALA seed result has a non-finite score")
+	}
+	// Include anchor-to-anchor crossings involving nested proxy edges. Two
+	// proxy edges sharing a rigid host cannot cross on host-level routes (they
+	// share an endpoint), while distinct-host proxy edges that cross both
+	// host-to-host and anchor-to-anchor appropriately pay an extra penalty so
+	// seeds without anchor crossings win.
+	if anchorCrossings, err := placementcost.NestedAnchorCrossings(ctx, graph); err != nil {
+		return seedResult{}, err
+	} else if anchorCrossings > 0 {
+		penalty += float64(anchorCrossings)
 	}
 	metrics, err := quality.Inspect(ctx, graph)
 	if err != nil {

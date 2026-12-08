@@ -397,6 +397,31 @@ out -> grid.d
 `,
 		},
 		{
+			name: "opacity_zero_3_columns",
+			dsl: `
+grid: {
+  *.style.opacity: 0
+  grid-columns: 3
+  a; b; c; d; e; f; g; h
+  d.style.opacity: 1
+}
+out -> grid.d
+`,
+		},
+		{
+			name: "opacity_zero_3_columns_direction_down",
+			dsl: `
+direction: down
+grid: {
+  *.style.opacity: 0
+  grid-columns: 3
+  a; b; c; d; e; f; g; h
+  d.style.opacity: 1
+}
+out -> grid.d
+`,
+		},
+		{
 			name: "transparent_fill_and_stroke",
 			dsl: `
 grid: {

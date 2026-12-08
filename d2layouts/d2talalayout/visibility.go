@@ -18,7 +18,7 @@ func considerHierarchyVisibility(ctx context.Context, g *d2graph.Graph, input se
 	}
 	corners := make(map[layoutgraph.EntityID]float64)
 	for _, o := range g.Objects {
-		if o.GridRows != nil || o.GridColumns != nil || o.NearKey != nil || o.Link != nil || o.Tooltip != nil || refinementShapeStyle(g, o).DoubleBorder != nil {
+		if o.GridRows != nil || o.GridColumns != nil || o.IsSequenceDiagram() || o.NearKey != nil || o.Link != nil || o.Tooltip != nil || refinementShapeStyle(g, o).DoubleBorder != nil {
 			return best, nil
 		}
 		if stroke := o.Style.StrokeWidth; stroke != nil {

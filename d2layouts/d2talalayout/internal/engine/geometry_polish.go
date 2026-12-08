@@ -871,7 +871,7 @@ func polishProtrudingExternalLeaves(
 			// If extPeer was bus-stretched solely to reach n's old protruding side,
 			// trim extPeer's overhanging tail back cleanly without dropping below its natural width.
 			if origExt := measuredByID[extPeer.ID]; origExt != nil && !extPeer.IsContainer() &&
-				extPeer.FixedTopLeft == nil && extPeer.DesiredWidth == nil &&
+				extPeer.FixedTopLeft == nil && extPeer.DesiredWidth == nil && !extPeer.RigidSize && !origExt.RigidSize &&
 				extPeer.Shape != nil && extPeer.Shape.IsRectangular() && !extPeer.Shape.AspectRatio1() &&
 				extPeer.Width > origExt.Width+20 {
 				minNeedX, maxNeedX := math.Inf(1), math.Inf(-1)

@@ -1133,7 +1133,7 @@ func (s *EdgeLengthSession) buildCrossings(p *scoringPoll) (int64, error) {
 		}
 		s.edgePos[i] = int32(len(s.countedEdges))
 		s.countedEdges = append(s.countedEdges, int32(i))
-		s.centers[i] = edgeCenters{from: *edge.From.Center(), to: *edge.To.Center()}
+		s.centers[i] = edgeEndpointCenters(edge)
 	}
 	clear(s.baseCross)
 	var crossings int64
@@ -1182,7 +1182,7 @@ func (s *EdgeLengthSession) updatedCrossings(p *scoringPoll) (int64, error) {
 			s.edgeMark[edge] = s.stamp
 			s.chEdges = append(s.chEdges, edge)
 			e := s.edges[edge]
-			s.curCenter[edge] = edgeCenters{from: *e.From.Center(), to: *e.To.Center()}
+			s.curCenter[edge] = edgeEndpointCenters(e)
 		}
 	}
 	crossings := s.baseCrossings

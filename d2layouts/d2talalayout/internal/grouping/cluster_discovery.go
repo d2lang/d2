@@ -331,7 +331,7 @@ func buildClusterDiscoveryIndex(
 			if edge.IsLoop() {
 				hasLoop = true
 			}
-			if edge.FromTableColumnIndex != nil || edge.ToTableColumnIndex != nil {
+			if edge.FromTableColumnIndex != nil || edge.ToTableColumnIndex != nil || edge.HasNestedAnchor() {
 				info.toTableColumn = true
 			}
 		}
@@ -346,6 +346,7 @@ func buildClusterDiscoveryIndex(
 			node.IsClusterVessel() ||
 			g.IsSequenceVessel(node) ||
 			node.IsTable() ||
+			node.RigidSize ||
 			node.Hierarchy != nil ||
 			node.FixedTopLeft != nil ||
 			leaky ||

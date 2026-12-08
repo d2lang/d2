@@ -26,6 +26,9 @@ func Prescale(graph *layoutgraph.Graph) {
 
 func PrescaleWithCaps(graph *layoutgraph.Graph, caps map[layoutgraph.EntityID]AxisPrescale) {
 	for _, node := range graph.Nodes {
+		if node.RigidSize {
+			continue
+		}
 		if node.Shape.AspectRatio1() {
 			size := math.Max(node.Width, node.Height)
 			node.Width = size
@@ -40,6 +43,9 @@ func PrescaleWithCaps(graph *layoutgraph.Graph, caps map[layoutgraph.EntityID]Ax
 }
 
 func scaleBasedOnAxisCap(node *layoutgraph.Node, capSize AxisPrescale) {
+	if node.RigidSize {
+		return
+	}
 	if node.FixedTopLeft != nil || (node.DesiredWidth != nil && node.DesiredHeight != nil) || node.IsTable() || node.IsClass() || len(node.Edges) == 0 || node.Shape.AspectRatio1() {
 		scaleBasedOnEdges(node)
 		return
@@ -126,6 +132,9 @@ func SyncPrescaledFont(node, orig *layoutgraph.Node) {
 // ordinary rectangles. The normal prescale pass preserves their font size.
 func ReservePortLengths(graph *layoutgraph.Graph, lengths map[layoutgraph.EntityID]float64) {
 	for _, n := range graph.Nodes {
+		if n.RigidSize {
+			continue
+		}
 		length, ok := lengths[n.ID]
 		if !ok {
 			continue
@@ -139,7 +148,7 @@ func ReservePortLengths(graph *layoutgraph.Graph, lengths map[layoutgraph.Entity
 }
 
 func scaleBasedOnEdges(node *layoutgraph.Node) {
-	if node.FixedTopLeft != nil || node.DesiredWidth != nil || node.DesiredHeight != nil || node.IsTable() || node.IsClass() || len(node.Edges) == 0 {
+	if node.RigidSize || node.FixedTopLeft != nil || node.DesiredWidth != nil || node.DesiredHeight != nil || node.IsTable() || node.IsClass() || len(node.Edges) == 0 {
 		return
 	}
 	edgeCounts := make(map[*layoutgraph.Node]int, len(node.Edges))

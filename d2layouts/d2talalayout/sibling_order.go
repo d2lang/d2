@@ -137,7 +137,7 @@ func equivalentBranchSlot(n *layoutgraph.Node, presentation map[layoutgraph.Enti
 	slot := branchSlot{node: n, position: n.TopLeft}
 	if len(n.Edges) < 1 || len(n.Edges) > 2 || n.IsContainer() || n.IsTable() || n.IsClass() ||
 		n.Sequence != nil || n.Cluster != nil || n.HerdAssignment != nil ||
-		n.IsInvisible || n.FixedTopLeft != nil || len(n.Nears) != 0 || n.Icon != nil || n.Is3D || n.IsMultiple {
+		n.IsInvisible || n.FixedTopLeft != nil || n.RigidSize || len(n.Nears) != 0 || n.Icon != nil || n.Is3D || n.IsMultiple {
 		return key, slot, false
 	}
 	key = branchSlotKey{hierarchy: n.Hierarchy, level: n.HierarchyLevel(), container: n.Container,
@@ -155,7 +155,7 @@ func equivalentBranchSlot(n *layoutgraph.Node, presentation map[layoutgraph.Enti
 	for _, edge := range n.Edges {
 		hub := n.Adjacent(edge)
 		flags := presentation[edge.ID]
-		if flags.decorated || hub.Hierarchy != n.Hierarchy || edge.Label != nil || edge.HasTableColumn() ||
+		if flags.decorated || hub.Hierarchy != n.Hierarchy || edge.Label != nil || edge.HasTableColumn() || edge.HasNestedAnchor() ||
 			edge.SourceArrowheadLabel != nil || edge.TargetArrowheadLabel != nil || edge.IsInvisible ||
 			len(edge.Points) < 2 || hub.HierarchyLevel() == key.level {
 			return key, slot, false

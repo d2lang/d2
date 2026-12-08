@@ -171,6 +171,38 @@ type edgeCenters struct {
 	from, to geo.Point
 }
 
+func edgeEndpointCenter(node *layoutgraph.Node, anchor layoutgraph.NestedAnchor) geo.Point {
+	if anchor.Valid && !node.IsContainer() {
+		return geo.Point{
+			X: node.TopLeft.X + anchor.X + anchor.Width/2,
+			Y: node.TopLeft.Y + anchor.Y + anchor.Height/2,
+		}
+	}
+	return *node.Center()
+}
+
+func edgeEndpointCenters(e *layoutgraph.Edge) edgeCenters {
+	return edgeCenters{
+		from: edgeEndpointCenter(e.From, e.FromAnchor),
+		to:   edgeEndpointCenter(e.To, e.ToAnchor),
+	}
+}
+
+func sameEdgeEndpoint(n1 *layoutgraph.Node, a1 layoutgraph.NestedAnchor, n2 *layoutgraph.Node, a2 layoutgraph.NestedAnchor) bool {
+	if n1 != n2 {
+		return false
+	}
+	a1Valid := a1.Valid && !n1.IsContainer()
+	a2Valid := a2.Valid && !n2.IsContainer()
+	if a1Valid && a2Valid {
+		if a1.ID != "" || a2.ID != "" {
+			return a1.ID == a2.ID
+		}
+		return a1.X == a2.X && a1.Y == a2.Y && a1.Width == a2.Width && a1.Height == a2.Height
+	}
+	return true
+}
+
 func isStrictDescendant(node, ancestor *layoutgraph.Node) bool {
 	return node != nil && ancestor != nil && node != ancestor && node.IsDescendantOf(ancestor)
 }
@@ -189,8 +221,10 @@ func edgeCrossingScope(e *layoutgraph.Edge) *layoutgraph.Node {
 }
 
 func edgesCanCross(e1, e2 *layoutgraph.Edge, scope1, scope2 *layoutgraph.Node) bool {
-	if e1.From == e2.From || e1.From == e2.To ||
-		e1.To == e2.From || e1.To == e2.To {
+	if sameEdgeEndpoint(e1.From, e1.FromAnchor, e2.From, e2.FromAnchor) ||
+		sameEdgeEndpoint(e1.From, e1.FromAnchor, e2.To, e2.ToAnchor) ||
+		sameEdgeEndpoint(e1.To, e1.ToAnchor, e2.From, e2.FromAnchor) ||
+		sameEdgeEndpoint(e1.To, e1.ToAnchor, e2.To, e2.ToAnchor) {
 		return false
 	}
 	// An edge strictly inside container scope1 cannot cross an edge whose
@@ -298,7 +332,7 @@ func GraphEdgeCrossings(ctx context.Context, graph *layoutgraph.Graph) (int64, e
 	}
 	centers := scratch.centers[:len(edges)]
 	for k, edge := range edges {
-		centers[k] = edgeCenters{from: *edge.From.Center(), to: *edge.To.Center()}
+		centers[k] = edgeEndpointCenters(edge)
 	}
 	totalCrossings, err := countEdgeCrossingsExcludingSharedNodes(&p, edges, scratch.scopes, centers)
 	if err != nil {
@@ -309,6 +343,112 @@ func GraphEdgeCrossings(ctx context.Context, graph *layoutgraph.Graph) (int64, e
 		return 0, err
 	}
 	return totalCrossings, nil
+}
+
+// NestedAnchorCrossings counts anchor-to-anchor crossings involving at least
+// one nested-anchored proxy edge. Used during seed evaluation to detect
+// crossings that host-to-host placeholder routing cannot observe.
+func NestedAnchorCrossings(ctx context.Context, graph *layoutgraph.Graph) (int64, error) {
+	p := newScoringPoll(ctx)
+	if err := p.entry(); err != nil {
+		return 0, err
+	}
+	hasAnchor := false
+	for i, edge := range graph.Edges {
+		if err := p.at(i); err != nil {
+			return 0, err
+		}
+		if edge != nil && !edge.IsInvisible && edge.HasNestedAnchor() {
+			hasAnchor = true
+			break
+		}
+	}
+	if !hasAnchor {
+		if err := p.check(); err != nil {
+			return 0, err
+		}
+		return 0, nil
+	}
+
+	// Bound pairwise work inside seed evaluation without pulling internal/limits
+	// into the leaf placementcost package.
+	const maxNestedAnchorCrossingPairs = 50_000_000
+	scratch := graphEdgeCrossingScratchPool.Get()
+	defer putGraphEdgeCrossingScratch(scratch)
+
+	// Partition anchored edges before non-anchored edges so the pair scan only
+	// visits pairs containing at least one anchored edge: O(A * E) rather than O(E^2).
+	for i, edge := range graph.Edges {
+		if err := p.at(i); err != nil {
+			return 0, err
+		}
+		if edge == nil || edge.From == nil || edge.To == nil || edge.From == edge.To ||
+			edge.From.TopLeft == nil || edge.To.TopLeft == nil || edge.IsInvisible || !edge.HasNestedAnchor() {
+			continue
+		}
+		scratch.edges = append(scratch.edges, edge)
+		scratch.scopes = append(scratch.scopes, edgeCrossingScope(edge))
+	}
+	anchoredCount := len(scratch.edges)
+	if anchoredCount == 0 {
+		if err := p.check(); err != nil {
+			return 0, err
+		}
+		return 0, nil
+	}
+	for i, edge := range graph.Edges {
+		if err := p.at(i); err != nil {
+			return 0, err
+		}
+		if edge == nil || edge.From == nil || edge.To == nil || edge.From == edge.To ||
+			edge.From.TopLeft == nil || edge.To.TopLeft == nil || edge.IsInvisible || edge.HasNestedAnchor() {
+			continue
+		}
+		scratch.edges = append(scratch.edges, edge)
+		scratch.scopes = append(scratch.scopes, edgeCrossingScope(edge))
+	}
+	edges := scratch.edges
+	if cap(scratch.centers) < len(edges) {
+		scratch.centers = make([]edgeCenters, len(edges))
+	}
+	centers := scratch.centers[:len(edges)]
+	for k, edge := range edges {
+		if err := p.at(k); err != nil {
+			return 0, err
+		}
+		centers[k] = edgeEndpointCenters(edge)
+	}
+	var crossings int64
+	var pairs int64
+	for i := 0; i < anchoredCount; i++ {
+		if err := p.at(i); err != nil {
+			return 0, err
+		}
+		edge1 := edges[i]
+		scope1 := scratch.scopes[i]
+		segment1 := &centers[i]
+		for j := i + 1; j < len(edges); j++ {
+			if err := p.at(j - i - 1); err != nil {
+				return 0, err
+			}
+			pairs++
+			if pairs > maxNestedAnchorCrossingPairs {
+				return crossings, p.check()
+			}
+			edge2 := edges[j]
+			if !edgesCanCross(edge1, edge2, scope1, scratch.scopes[j]) {
+				continue
+			}
+			segment2 := &centers[j]
+			if layoutgraph.SegmentsCross(&segment1.from, &segment1.to, &segment2.from, &segment2.to) {
+				crossings++
+			}
+		}
+	}
+	if err := p.check(); err != nil {
+		return 0, err
+	}
+	return crossings, nil
 }
 
 // ContainerAlignmentCost scores misalignment between peer containers.

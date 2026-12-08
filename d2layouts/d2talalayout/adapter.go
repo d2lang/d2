@@ -20,6 +20,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -32,6 +33,7 @@ type translation struct {
 }
 
 const firstD2SpillEntityID layoutgraph.EntityID = 1 << 32
+const firstNestedProxyEdgeEntityID layoutgraph.EntityID = 1 << 34
 
 func d2FNV32(id string) uint32 {
 	hash := fnv.New32a()
@@ -176,6 +178,14 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 
 	talaGraph.IsTweenSample = g.Parent != nil && slices.Contains(g.Parent.TweenFrames, g)
 	toNode := make(map[*d2graph.Object]*layoutgraph.Node)
+	var hints *nestedhints.LayoutHints
+	var nodesByAbsID map[string]*layoutgraph.Node
+	if !loadExistingLayout {
+		hints = nestedhints.LayoutHintsFromContext(ctx, g)
+		if hints != nil {
+			nodesByAbsID = make(map[string]*layoutgraph.Node, len(visits))
+		}
+	}
 	if g.Root.Direction.Value != "" {
 		talaGraph.Directions[nil] = parseDirection(g.Root.Direction.Value)
 	}
@@ -272,7 +282,11 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 			n.IsInvisible = true
 		}
 
-		n.D2ID = new(obj.AbsID())
+		absID := obj.AbsID()
+		n.D2ID = new(absID)
+		if nodesByAbsID != nil {
+			nodesByAbsID[absID] = n
+		}
 
 		talaGraph.AddNewNodeToContainer(toNode[parent], n)
 	}
@@ -451,7 +465,97 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		}
 	}
 
+	if hints != nil {
+		for hostID := range hints.RigidHosts {
+			if host := nodesByAbsID[hostID]; host != nil {
+				host.RigidSize = true
+			}
+		}
+		for i, pe := range hints.Edges {
+			if err := ctx.Err(); err != nil {
+				return bindings, err
+			}
+			if len(talaGraph.Edges) >= maxInputEdges {
+				break
+			}
+			srcNode := nodesByAbsID[pe.Src.HostAbsID]
+			dstNode := nodesByAbsID[pe.Dst.HostAbsID]
+			if srcNode == nil || dstNode == nil || srcNode == dstNode {
+				continue
+			}
+			fromAnchor := toLayoutNestedAnchor(pe.Src)
+			toAnchor := toLayoutNestedAnchor(pe.Dst)
+			srcArrow, dstArrow := pe.SrcArrow, pe.DstArrow
+			reversed := srcArrow && !dstArrow
+			if reversed {
+				srcNode, dstNode = dstNode, srcNode
+				srcArrow, dstArrow = dstArrow, srcArrow
+				fromAnchor, toAnchor = toAnchor, fromAnchor
+			}
+			talaEdge := talaGraph.Connect(srcNode, dstNode)
+			talaEdge.ID = firstNestedProxyEdgeEntityID + layoutgraph.EntityID(i)
+			talaEdge.D2ID = new(fmt.Sprintf("__nested_proxy_%d", i))
+			talaEdge.ReversedForLayout = reversed
+			talaEdge.KeepExplicit = true
+			talaEdge.IsNestedProxy = true
+			talaEdge.FromAnchor = fromAnchor
+			talaEdge.ToAnchor = toAnchor
+			talaEdge.IsInvisible = pe.IsInvisible
+			if srcArrow {
+				talaEdge.SourceArrowhead = layoutgraph.TriangleArrowhead
+			} else {
+				talaEdge.SourceArrowhead = layoutgraph.NoArrowhead
+			}
+			if dstArrow {
+				talaEdge.TargetArrowhead = layoutgraph.TriangleArrowhead
+			} else {
+				talaEdge.TargetArrowhead = layoutgraph.NoArrowhead
+			}
+			if pe.Label != "" {
+				labelW := max(0, pe.LabelWidth)
+				labelH := max(0, pe.LabelHeight)
+				if labelW <= maxResultCoordinate && labelH <= maxResultCoordinate {
+					talaEdge.Label = &layoutgraph.Label{
+						Text:   pe.Label,
+						Width:  float64(labelW),
+						Height: float64(labelH),
+					}
+					if !pe.IsInvisible {
+						minWidth, minHeight, _ := talaEdge.LabelMinDimensions(labelW, labelH)
+						if minWidth <= maxResultCoordinate && minHeight <= maxResultCoordinate {
+							talaEdge.MinWidth = int(minWidth)
+							talaEdge.MinHeight = int(minHeight)
+						}
+					}
+				}
+			}
+		}
+	}
+
 	return bindings, nil
+}
+
+func toLayoutNestedAnchor(anchor nestedhints.EndpointAnchor) layoutgraph.NestedAnchor {
+	if anchor.RelBox == nil || anchor.RelBox.TopLeft == nil || anchor.ChildAbsID == "" {
+		return layoutgraph.NestedAnchor{}
+	}
+	x, y := anchor.RelBox.TopLeft.X, anchor.RelBox.TopLeft.Y
+	w, h := anchor.RelBox.Width, anchor.RelBox.Height
+	if !isFiniteResultNumber(x) || !isFiniteResultNumber(y) ||
+		!isFiniteResultNumber(w) || !isFiniteResultNumber(h) ||
+		w <= 0 || h <= 0 ||
+		math.Abs(x) > maxResultCoordinate || math.Abs(y) > maxResultCoordinate ||
+		w > maxResultCoordinate || h > maxResultCoordinate {
+		return layoutgraph.NestedAnchor{}
+	}
+	return layoutgraph.NestedAnchor{
+		ID:     anchor.ChildAbsID,
+		X:      x,
+		Y:      y,
+		Width:  w,
+		Height: h,
+		Valid:  true,
+	}
 }
 
 // Unspecified and theme paints take their opaque defaults. A gradient with

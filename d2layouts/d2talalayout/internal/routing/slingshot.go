@@ -1344,6 +1344,10 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 	return shortestPath, shortestFlight, nil
 }
 
+func (router *ovgEdgeRouter) containerInsideTitleHitCost(box geo.Box) float64 {
+	return router.turnCost*2 + box.Width + box.Height + 200.0
+}
+
 // placedContainerLabelPenalty penalizes slingshot paths that slice across an
 // already-positioned visible container title (such as a pre-laid-out grid
 // container's INSIDE_TOP_CENTER header), preferring equivalent clear launches.
@@ -1352,7 +1356,7 @@ func (router *ovgEdgeRouter) placedContainerLabelPenalty(gEdge *layoutgraph.Edge
 		return 0, nil
 	}
 	checked := make(map[*layoutgraph.Node]struct{}, 4)
-	hits := 0
+	penalty := 0.0
 	for _, end := range []*layoutgraph.Node{gEdge.From, gEdge.To} {
 		if end == nil {
 			continue
@@ -1378,11 +1382,15 @@ func (router *ovgEdgeRouter) placedContainerLabelPenalty(gEdge *layoutgraph.Edge
 					return 0, err
 				}
 				if path[i] != nil && path[i+1] != nil && segmentIntersectsBox(path[i].Point, path[i+1].Point, &box) {
-					hits++
+					if !anc.Label.Position.IsOutside() && !anc.Label.Position.IsBorder() {
+						penalty += router.containerInsideTitleHitCost(box)
+					} else {
+						penalty += router.turnCost
+					}
 					break
 				}
 			}
 		}
 	}
-	return float64(hits) * router.turnCost, nil
+	return penalty, nil
 }

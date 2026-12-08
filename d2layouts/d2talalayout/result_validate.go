@@ -199,6 +199,9 @@ func validateLayoutResultMetadata(
 			!sameOptionalValue(input.DesiredHeight, node.DesiredHeight) {
 			return fmt.Errorf("node %d desired-size metadata changed", node.ID)
 		}
+		if input.RigidSize != node.RigidSize {
+			return fmt.Errorf("node %d rigid-size metadata changed", node.ID)
+		}
 		if input.ForceHierarchy != node.ForceHierarchy {
 			return fmt.Errorf("node %d forced-hierarchy metadata changed", node.ID)
 		}
@@ -257,6 +260,9 @@ func validateLayoutResultMetadata(
 		if !sameOptionalValue(input.FromTableColumnIndex, edge.FromTableColumnIndex) ||
 			!sameOptionalValue(input.ToTableColumnIndex, edge.ToTableColumnIndex) {
 			return fmt.Errorf("edge %d table column attachment metadata changed", edge.ID)
+		}
+		if input.IsNestedProxy != edge.IsNestedProxy || input.FromAnchor != edge.FromAnchor || input.ToAnchor != edge.ToAnchor {
+			return fmt.Errorf("edge %d nested anchor metadata changed", edge.ID)
 		}
 		if input.MovingIcon != edge.MovingIcon {
 			return fmt.Errorf("edge %d moving icon geometry changed", edge.ID)
