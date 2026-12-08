@@ -98,6 +98,7 @@ network.data processor -> api server
 	}
 
 	var networkW, networkH float64
+	var towerRight float64
 	var portalBox geo.Box
 	var portalLabelBox geo.Box
 	var storageTopY, logsTopY float64
@@ -106,6 +107,8 @@ network.data processor -> api server
 		switch o.AbsID() {
 		case "network":
 			networkW, networkH = o.Width, o.Height
+		case "network.cell tower":
+			towerRight = o.TopLeft.X + o.Width
 		case "network.online portal":
 			portalBox = geo.Box{TopLeft: o.TopLeft, Width: o.Width, Height: o.Height}
 			if o.LabelPosition == nil {
@@ -164,6 +167,26 @@ network.data processor -> api server
 				t.Fatalf("persist -> logs ended at y=%.1f (base TopLeft.Y=%.1f); expected extruded multiple border <= %.1f", end.Y, logsTopY, logsTopY-8)
 			}
 		}
+	}
+
+	// The movable "make call" caption switches sides during the title
+	// repair. Its former position must not pin the access leg to the portal.
+	var sawAccess bool
+	for _, e := range g.Edges {
+		if e.Src.AbsID() != "user" || e.Dst.AbsID() != "network.online portal.ui" {
+			continue
+		}
+		sawAccess = true
+		if len(e.Route) != 3 || e.Route[0].X != e.Route[1].X || e.Route[1].Y != e.Route[2].Y {
+			t.Fatalf("expected a one-bend access route, got %v", e.Route)
+		}
+		x := e.Route[0].X
+		if x <= towerRight || x >= portalBox.TopLeft.X || math.Abs(x-(towerRight+portalBox.TopLeft.X)/2) > 1 {
+			t.Fatalf("access leg at x=%.1f should be centered between tower and portal [%.1f, %.1f]", x, towerRight, portalBox.TopLeft.X)
+		}
+	}
+	if !sawAccess {
+		t.Fatal("missing access edge")
 	}
 
 	// No edge may enter ONLINE PORTALLLL's horizontally padded title box or graze

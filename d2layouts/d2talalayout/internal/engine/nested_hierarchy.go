@@ -157,6 +157,16 @@ func rerouteOccludedContainerTitles(ctx context.Context, candidate *layoutgraph.
 			trialHeaders[trial.Nodes[i]] = true
 		}
 	}
+	// PlaceLabels below repositions all movable edge captions. Reserving their
+	// old locations here can squeeze a rerouted segment against a container
+	// wall even after the caption switches sides. Keep fixed and loop labels
+	// as obstacles since PlaceLabels preserves them.
+	captions := make([]*layoutgraph.Label, len(trial.Edges))
+	for i, e := range trial.Edges {
+		if e.Label != nil && !e.IsLoop() && !e.Label.PositionFixed() {
+			captions[i], e.Label = e.Label, nil
+		}
+	}
 	trialEdges := make([]*layoutgraph.Edge, len(offendingIndices))
 	for i, idx := range offendingIndices {
 		trialEdges[i] = trial.Edges[idx]
@@ -171,6 +181,11 @@ func rerouteOccludedContainerTitles(ctx context.Context, candidate *layoutgraph.
 			return nil, ctx.Err()
 		}
 		return candidate, nil
+	}
+	for i, caption := range captions {
+		if caption != nil {
+			trial.Edges[i].Label = caption
+		}
 	}
 	p := newPipeline(trial, 0, false)
 	for _, stage := range []func(context.Context) error{
