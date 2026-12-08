@@ -773,16 +773,22 @@ func (b *compoundBlock) margins() (left, top, right, bottom float64) {
 	return shapeMargins(b.original)
 }
 
+// outsideLabelMargins returns how far an outside label on n reaches past its box.
+func outsideLabelMargins(n *layoutgraph.Node) (left, top, right, bottom float64) {
+	if l := n.Label; l != nil && l.Position.IsOutside() && n.TopLeft != nil {
+		return boxReach(n, n.LabelTopLeft(l.Position, l.Width, l.Height), l.Width, l.Height)
+	}
+	return 0, 0, 0, 0
+}
+
 // shapeMargins returns how far the loops, outside label and icon and 3D or
 // multiple decoration of n reach past its box on each side.
 func shapeMargins(n *layoutgraph.Node) (left, top, right, bottom float64) {
 	dx, dy := n.ModifierElementAdjustments()
 	left, top = n.LoopOffsets[geo.Left], dy+n.LoopOffsets[geo.Top]
 	right, bottom = dx+n.LoopOffsets[geo.Right], n.LoopOffsets[geo.Bottom]
-	if l := n.Label; l != nil && l.Position.IsOutside() && n.TopLeft != nil {
-		ll, lt, lr, lb := boxReach(n, n.LabelTopLeft(l.Position, l.Width, l.Height), l.Width, l.Height)
-		left, top, right, bottom = max(left, ll), max(top, lt), max(right, lr), max(bottom, lb)
-	}
+	ll, lt, lr, lb := outsideLabelMargins(n)
+	left, top, right, bottom = max(left, ll), max(top, lt), max(right, lr), max(bottom, lb)
 	il, it, ir, ib := iconMargins(n)
 	return max(left, il), max(top, it), max(right, ir), max(bottom, ib)
 }
@@ -825,11 +831,24 @@ func boxReach(n *layoutgraph.Node, at *geo.Point, width, height float64) (left, 
 // layoutgraph.Node.bounds) and the outside icons whose position is authored.
 func withAuthoredIcons(blocks []*compoundBlock, tl, br *geo.Point) (*geo.Point, *geo.Point) {
 	x0, y0, x1, y1 := tl.X, tl.Y, br.X, br.Y
+	const defaultContainerGutter = layoutgraph.ContainerPadding - float64(label.PADDING)
 	for _, b := range blocks {
 		p := b.proxy
 		if dx, dy := b.original.ModifierElementAdjustments(); dx != 0 || dy != 0 {
 			y0 = min(y0, p.TopLeft.Y-dy-b.original.LoopOffsets[geo.Top])
 			x1 = max(x1, p.TopLeft.X+p.Width+dx+b.original.LoopOffsets[geo.Right])
+		}
+		if ll, lt, lr, lb := outsideLabelMargins(b.original); ll > 0 || lt > 0 || lr > 0 || lb > 0 {
+			if b.original.Label != nil && b.original.Label.PositionFixed() {
+				x0, y0 = min(x0, p.TopLeft.X-ll), min(y0, p.TopLeft.Y-lt)
+				x1, y1 = max(x1, p.TopLeft.X+p.Width+lr), max(y1, p.TopLeft.Y+p.Height+lb)
+			} else {
+				// Automatic outside labels fit inside the default container gutter unless they overhang it.
+				x0 = min(x0, p.TopLeft.X-max(0, ll-defaultContainerGutter))
+				y0 = min(y0, p.TopLeft.Y-max(0, lt-defaultContainerGutter))
+				x1 = max(x1, p.TopLeft.X+p.Width+max(0, lr-defaultContainerGutter))
+				y1 = max(y1, p.TopLeft.Y+p.Height+max(0, lb-defaultContainerGutter))
+			}
 		}
 		if b.original.Icon == nil || !b.original.Icon.PositionFixed() {
 			continue
@@ -862,16 +881,17 @@ func clearIconRanks(members []*compoundBlock, dir geo.Orientation) {
 	// full MinPortClearance).
 	extent := func(b *compoundBlock) (from, to float64, hasExtra bool) {
 		icL, icT, icR, icB := iconMargins(b.original)
+		lblL, lblT, lblR, lblB := outsideLabelMargins(b.original)
 		dx, dy := b.original.ModifierElementAdjustments()
-		left := max(icL, b.original.LoopOffsets[geo.Left])
-		top := max(icT, dy+b.original.LoopOffsets[geo.Top])
-		right := max(icR, dx+b.original.LoopOffsets[geo.Right])
-		bottom := max(icB, b.original.LoopOffsets[geo.Bottom])
+		left := max(max(icL, lblL), b.original.LoopOffsets[geo.Left])
+		top := max(max(icT, lblT), dy+b.original.LoopOffsets[geo.Top])
+		right := max(max(icR, lblR), dx+b.original.LoopOffsets[geo.Right])
+		bottom := max(max(icB, lblB), b.original.LoopOffsets[geo.Bottom])
 		lo, hi, before, after := b.proxy.TopLeft.Y, b.proxy.TopLeft.Y+b.proxy.Height, top, bottom
-		hasExtra = icT > 0 || icB > 0 || dy > 0
+		hasExtra = icT > 0 || icB > 0 || lblT > 0 || lblB > 0 || dy > 0
 		if horizontal {
 			lo, hi, before, after = b.proxy.TopLeft.X, b.proxy.TopLeft.X+b.proxy.Width, left, right
-			hasExtra = icL > 0 || icR > 0 || dx > 0
+			hasExtra = icL > 0 || icR > 0 || lblL > 0 || lblR > 0 || dx > 0
 		}
 		if reverse {
 			lo, hi, before, after = -hi, -lo, after, before

@@ -45,7 +45,7 @@ func packNodeBounds(node *layoutgraph.Node, allNodes layoutgraph.Nodes, extrema 
 		if err := extrema.Measure(allNodes, guard); err != nil {
 			return geo.Point{}, geo.Point{}, err
 		}
-		labelTopLeft := packOutsideLabelTopLeft(node, node.Label.Position, node.Label.Width, node.Label.Height)
+		labelTopLeft := packOutsideLabelTopLeft(node, node.Label.Position, node.Label.Width, node.Label.Height, true)
 		boundaryPadding := float64(label.PADDING)
 		outsidePadding := 2. * label.PADDING
 		if labelTopLeft.X < topLeft.X {
@@ -79,7 +79,7 @@ func packNodeBounds(node *layoutgraph.Node, allNodes layoutgraph.Nodes, extrema 
 	}
 	if node.Icon != nil && !node.IsImage() && node.Icon.Position.IsOutside() && allNodes != nil {
 		iconSize := node.OutsideIconReserve()
-		iconTopLeft := packOutsideLabelTopLeft(node, node.Icon.Position, iconSize, iconSize)
+		iconTopLeft := packOutsideLabelTopLeft(node, node.Icon.Position, iconSize, iconSize, false)
 		outsidePadding := 2. * label.PADDING
 		topLeft.X = math.Min(topLeft.X, math.Floor(iconTopLeft.X-outsidePadding))
 		topLeft.Y = math.Min(topLeft.Y, math.Floor(iconTopLeft.Y-outsidePadding))
@@ -93,12 +93,20 @@ func packNodeBounds(node *layoutgraph.Node, allNodes layoutgraph.Nodes, extrema 
 // for an outside position: label.Position.GetPointOnBox(node.GetBox(),
 // label.PADDING, width, height) with the same operations on values (the
 // library returns its point and the box center as new points).
-func packOutsideLabelTopLeft(node *layoutgraph.Node, position label.Position, width, height float64) geo.Point {
+func packOutsideLabelTopLeft(node *layoutgraph.Node, position label.Position, width, height float64, applyOuterModifiers bool) geo.Point {
 	box := node.Shape.GetBox()
+	boxX, boxY, boxW, boxH := box.TopLeft.X, box.TopLeft.Y, box.Width, box.Height
+	if applyOuterModifiers {
+		if dx, dy := node.ModifierElementAdjustments(); dx != 0 || dy != 0 {
+			boxY -= dy
+			boxW += dx
+			boxH += dy
+		}
+	}
 	padding := float64(label.PADDING)
-	p := geo.Point{X: box.TopLeft.X, Y: box.TopLeft.Y}
-	centerX := box.TopLeft.X + box.Width/2
-	centerY := box.TopLeft.Y + box.Height/2
+	p := geo.Point{X: boxX, Y: boxY}
+	centerX := boxX + boxW/2
+	centerY := boxY + boxH/2
 	switch position {
 	case label.OutsideTopLeft:
 		p.X -= padding
@@ -107,7 +115,7 @@ func packOutsideLabelTopLeft(node *layoutgraph.Node, position label.Position, wi
 		p.X = centerX - width/2
 		p.Y -= padding + height
 	case label.OutsideTopRight:
-		p.X += box.Width - width - padding
+		p.X += boxW - width - padding
 		p.Y -= padding + height
 	case label.OutsideLeftTop:
 		p.X -= padding + width
@@ -117,25 +125,25 @@ func packOutsideLabelTopLeft(node *layoutgraph.Node, position label.Position, wi
 		p.Y = centerY - height/2
 	case label.OutsideLeftBottom:
 		p.X -= padding + width
-		p.Y += box.Height - height - padding
+		p.Y += boxH - height - padding
 	case label.OutsideRightTop:
-		p.X += box.Width + padding
+		p.X += boxW + padding
 		p.Y += padding
 	case label.OutsideRightMiddle:
-		p.X += box.Width + padding
+		p.X += boxW + padding
 		p.Y = centerY - height/2
 	case label.OutsideRightBottom:
-		p.X += box.Width + padding
-		p.Y += box.Height - height - padding
+		p.X += boxW + padding
+		p.Y += boxH - height - padding
 	case label.OutsideBottomLeft:
 		p.X += padding
-		p.Y += box.Height + padding
+		p.Y += boxH + padding
 	case label.OutsideBottomCenter:
 		p.X = centerX - width/2
-		p.Y += box.Height + padding
+		p.Y += boxH + padding
 	case label.OutsideBottomRight:
-		p.X += box.Width - width - padding
-		p.Y += box.Height + padding
+		p.X += boxW - width - padding
+		p.Y += boxH + padding
 	default:
 		return *node.LabelTopLeft(position, width, height)
 	}

@@ -179,9 +179,15 @@ func fitSiblingContainers(row []*placementNode, guard *limits.WorkGuard) error {
 		var prevRightOver, currLeftOver float64
 		if !prev.isDummy {
 			_, prevRightOver = nodeLateralDecorationOverhang(prev.graphNode)
+			if len(prev.graphNode.LoopOffsets) > 0 {
+				prevRightOver = math.Max(prevRightOver, math.Ceil(prev.graphNode.LoopOffsets[geo.Right]))
+			}
 		}
 		if !curr.isDummy {
 			currLeftOver, _ = nodeLateralDecorationOverhang(curr.graphNode)
+			if len(curr.graphNode.LoopOffsets) > 0 {
+				currLeftOver = math.Max(currLeftOver, math.Ceil(curr.graphNode.LoopOffsets[geo.Left]))
+			}
 		}
 		minX := prev.graphNode.TopLeft.X + shifts[i-1] + prev.graphNode.Width + prevRightOver + currLeftOver + gap
 		shifts[i] = math.Max(0, math.Ceil(minX-curr.graphNode.TopLeft.X))
@@ -1085,8 +1091,20 @@ func alignmentGap(previous, current *alignmentNode, horizontal geo.Orientation) 
 	}
 	if horizontal == geo.Left {
 		pad += previous.root.rightPad + current.root.leftPad
+		if !previous.isDummy && previous.graphNode != nil {
+			pad += math.Ceil(previous.graphNode.LoopOffsets[geo.Right])
+		}
+		if !current.isDummy && current.graphNode != nil {
+			pad += math.Ceil(current.graphNode.LoopOffsets[geo.Left])
+		}
 	} else {
 		pad += previous.root.leftPad + current.root.rightPad
+		if !previous.isDummy && previous.graphNode != nil {
+			pad += math.Ceil(previous.graphNode.LoopOffsets[geo.Left])
+		}
+		if !current.isDummy && current.graphNode != nil {
+			pad += math.Ceil(current.graphNode.LoopOffsets[geo.Right])
+		}
 	}
 	return pad
 }

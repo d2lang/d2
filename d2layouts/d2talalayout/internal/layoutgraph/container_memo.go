@@ -216,7 +216,7 @@ func (m *containerMemo) wrap(container *Node) {
 // outsideBroadPhase is containerOverlapBad's broad-phase rejection of a box
 // (left, top, right, bottom sums as preparePass computes them) for a
 // container at p with the given right and bottom.
-func outsideBroadPhase(px, py, right, bottom float64, other memoGeometry) bool {
+func outsideBroadPhase(px, py, right, bottom float64, other memoGeometry, maxSafeDelta float64) bool {
 	if !other.placed {
 		return true
 	}
@@ -224,7 +224,6 @@ func outsideBroadPhase(px, py, right, bottom float64, other memoGeometry) bool {
 	y := math.Float64frombits(other.y)
 	otherRight := x + math.Float64frombits(other.w)
 	otherBottom := y + math.Float64frombits(other.h)
-	const maxSafeDelta = 500.0
 	return px > otherRight+maxSafeDelta ||
 		right+maxSafeDelta < x ||
 		py > otherBottom+maxSafeDelta ||
@@ -280,8 +279,9 @@ func (t *Transaction) checkContainersMemo(poll *contextPoll, origins *fixedOrigi
 			bottom := py + math.Float64frombits(geometry.h)
 			clean := true
 			for _, i := range m.dirty {
-				if !outsideBroadPhase(px, py, right, bottom, m.refGeom[i]) ||
-					!outsideBroadPhase(px, py, right, bottom, geometryOf(nodes[i])) {
+				maxSafeDelta := t.maxSafeDelta()
+				if !outsideBroadPhase(px, py, right, bottom, m.refGeom[i], maxSafeDelta) ||
+					!outsideBroadPhase(px, py, right, bottom, geometryOf(nodes[i]), maxSafeDelta) {
 					clean = false
 					break
 				}
@@ -472,6 +472,7 @@ func (t *Transaction) containerOverlapBadCounted(node *Node, counter *unitCounte
 		pairwiseStamp = set.mark(false, i)
 		hasPairwise = true
 	}
+	maxSafeDelta := t.maxSafeDelta()
 	for index, otherNode := range g.Nodes {
 		if otherNode == nil {
 			return false, counter.units, 0, 0, invariant.New("overlap check encountered a nil graph node")
@@ -480,7 +481,6 @@ func (t *Transaction) containerOverlapBadCounted(node *Node, counter *unitCounte
 			continue
 		}
 		other := pass.boxes[index]
-		const maxSafeDelta = 500.0
 		if p.X > other.right+maxSafeDelta ||
 			right+maxSafeDelta < other.left ||
 			p.Y > other.bottom+maxSafeDelta ||
@@ -544,6 +544,7 @@ func (t *Transaction) containerRescan(entry *containerMemoEntry, node *Node) (ba
 		}
 		return exceptionCount > 0 && t.marks.has(slots, other, generation)
 	}
+	maxSafeDelta := t.maxSafeDelta()
 	evaluated = entry.checkEvaluated
 	for _, i := range m.dirty {
 		other := g.Nodes[i]
@@ -553,7 +554,7 @@ func (t *Transaction) containerRescan(entry *containerMemoEntry, node *Node) (ba
 		if other == node {
 			continue
 		}
-		if !outsideBroadPhase(p.X, p.Y, right, bottom, m.refGeom[i]) && !excepted(other) {
+		if !outsideBroadPhase(p.X, p.Y, right, bottom, m.refGeom[i], maxSafeDelta) && !excepted(other) {
 			evaluated--
 		}
 		if other.TopLeft == nil {
@@ -561,7 +562,6 @@ func (t *Transaction) containerRescan(entry *containerMemoEntry, node *Node) (ba
 		}
 		left, top := other.TopLeft.X, other.TopLeft.Y
 		otherRight, otherBottom := left+other.Width, top+other.Height
-		const maxSafeDelta = 500.0
 		if p.X > otherRight+maxSafeDelta ||
 			right+maxSafeDelta < left ||
 			p.Y > otherBottom+maxSafeDelta ||

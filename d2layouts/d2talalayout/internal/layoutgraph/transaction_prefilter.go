@@ -146,6 +146,7 @@ func (t *Transaction) PlacementRejected(moving []*Node, topLefts []geo.Point) bo
 		if index := set.indexOf(n); index >= 0 {
 			near = set.near[index]
 		}
+		maxSafeDelta := t.maxSafeDelta()
 		atPoint := geo.Point{X: x, Y: y}
 		for j, o := range nodes {
 			if o == n || o.TopLeft == nil || isMoving(o) {
@@ -161,7 +162,6 @@ func (t *Transaction) PlacementRejected(moving []*Node, topLefts []geo.Point) bo
 				continue
 			}
 			// transactionBoxesMayInteract
-			const maxSafeDelta = 500.0
 			if x > oRight+maxSafeDelta || right+maxSafeDelta < left ||
 				y > oBottom+maxSafeDelta || bottom+maxSafeDelta < top {
 				continue

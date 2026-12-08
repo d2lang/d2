@@ -23,8 +23,6 @@ func scoreExistingLabelPlacements(g *layoutgraph.Graph, guard *limits.WorkGuard)
 	paddingScore := 0.0
 
 	visibleEdges := make([]*layoutgraph.Edge, 0, len(g.Edges))
-	// Arrowhead labels and loop labels reserve space before ordinary node and
-	// edge labels are scored.
 	for _, edge := range g.Edges {
 		if err := guard.Step(); err != nil {
 			return 0, err
@@ -33,11 +31,79 @@ func scoreExistingLabelPlacements(g *layoutgraph.Graph, guard *limits.WorkGuard)
 			continue
 		}
 		visibleEdges = append(visibleEdges, edge)
+	}
+
+	scoreFixedEdgeCaption := func(edge *layoutgraph.Edge, box geo.Box) (float64, error) {
+		if box.TopLeft == nil || box.Width <= 0 || box.Height <= 0 {
+			return 0, nil
+		}
+		exactNodes := 0
+		for _, node := range g.Nodes {
+			if node.IsInvisible || node.TopLeft == nil {
+				continue
+			}
+			if !boxesOverlapWithPadding(box, node.Box, 0) {
+				continue
+			}
+			isAncestor := false
+			if node != edge.From && node != edge.To {
+				fromDesc, err := evaluationIsDescendantOf(edge.From, node, guard)
+				if err != nil {
+					return 0, err
+				}
+				if fromDesc {
+					isAncestor = true
+				} else if edge.To != edge.From {
+					toDesc, err := evaluationIsDescendantOf(edge.To, node, guard)
+					if err != nil {
+						return 0, err
+					}
+					isAncestor = toDesc
+				}
+			}
+			if isAncestor && boxCovers(node.Box, box) {
+				continue
+			}
+			exactNodes++
+		}
+		exactEdges := 0
+		for _, other := range visibleEdges {
+			if other == edge || other.IsCurve {
+				continue
+			}
+			for j := 1; j < len(other.Points); j++ {
+				if segmentEntersBox(box, other.Points[j-1], other.Points[j]) {
+					exactEdges++
+					break
+				}
+			}
+		}
+		labelOverlaps := 0
+		for _, prev := range placedBoxes {
+			if boxesOverlapWithPadding(box, prev, 0) {
+				labelOverlaps++
+			}
+		}
+		return scoreExactLabelOverlaps(exactNodes, exactEdges, labelOverlaps), nil
+	}
+
+	// Arrowhead labels and loop labels reserve space before ordinary node and
+	// edge labels are scored, and also pay exact collision penalties when they
+	// overlap nodes, crossing wires, or other captions.
+	for _, edge := range visibleEdges {
+		if err := guard.Step(); err != nil {
+			return 0, err
+		}
 		if edge.SourceArrowheadLabel != nil {
 			if err := chargeEvaluationWork(guard, len(edge.Points)); err != nil {
 				return 0, err
 			}
 			if pal := labeling.PositionArrowheadLabel(edge, false, edge.Points); pal != nil && pal.Box.TopLeft != nil {
+				p, err := scoreFixedEdgeCaption(edge, pal.Box)
+				if err != nil {
+					return 0, err
+				}
+				exactPenalty += p
 				placedBoxes = append(placedBoxes, pal.Box)
 			}
 		}
@@ -46,6 +112,11 @@ func scoreExistingLabelPlacements(g *layoutgraph.Graph, guard *limits.WorkGuard)
 				return 0, err
 			}
 			if pal := labeling.PositionArrowheadLabel(edge, true, edge.Points); pal != nil && pal.Box.TopLeft != nil {
+				p, err := scoreFixedEdgeCaption(edge, pal.Box)
+				if err != nil {
+					return 0, err
+				}
+				exactPenalty += p
 				placedBoxes = append(placedBoxes, pal.Box)
 			}
 		}
@@ -60,6 +131,11 @@ func scoreExistingLabelPlacements(g *layoutgraph.Graph, guard *limits.WorkGuard)
 				return 0, err
 			}
 			if box := labelBox(edge); box.TopLeft != nil {
+				p, err := scoreFixedEdgeCaption(edge, box)
+				if err != nil {
+					return 0, err
+				}
+				exactPenalty += p
 				placedBoxes = append(placedBoxes, box)
 			}
 		}

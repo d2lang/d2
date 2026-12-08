@@ -426,7 +426,6 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 					return seg.Start.Y
 				}
 				slotGroups := make([][]int, 0, len(balanceBatch))
-				splitUnrelated := false
 				for runStart := 0; runStart < len(balanceBatch); {
 					if err := guard.step(); err != nil {
 						return err
@@ -439,15 +438,23 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 						}
 						runEnd++
 					}
-					groups, didSplit, err := splitUnrelatedCollinearRun(balanceBatch, runStart, runEnd, isHorizontal, guard)
+					groups, _, err := splitUnrelatedCollinearRun(balanceBatch, runStart, runEnd, isHorizontal, guard)
 					if err != nil {
 						return err
 					}
-					if didSplit {
-						splitUnrelated = true
-					}
 					slotGroups = append(slotGroups, groups...)
 					runStart = runEnd
+				}
+
+				batchLo, batchHi := minRange.start, minRange.end
+				for _, seg := range balanceBatch {
+					if r, ok := segmentRangeBySeg[seg]; ok {
+						batchLo = math.Max(batchLo, r.start)
+						batchHi = math.Min(batchHi, r.end)
+					}
+				}
+				if batchLo >= batchHi {
+					continue
 				}
 
 				// Now we take the overlapping segments with the same range of movement, and rebalance them
@@ -497,7 +504,7 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 					}
 					return candidate, nil
 				}
-				proposed, err := proposeInRange(minRange.start, minRange.end)
+				proposed, err := proposeInRange(batchLo, batchHi)
 				if err != nil {
 					return err
 				}
@@ -520,11 +527,8 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 					}
 				}
 				splitFitsOwnRange := func(candidate []float64) bool {
-					if !splitUnrelated {
-						return true
-					}
 					for i, seg := range balanceBatch {
-						if r, ok := segmentRangeBySeg[seg]; ok && r != minRange {
+						if r, ok := segmentRangeBySeg[seg]; ok {
 							if candidate[i] <= r.start || candidate[i] >= r.end {
 								return false
 							}
@@ -545,7 +549,7 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 					}
 				}
 				if !accept && order != balanceOrderPreserved {
-					orderLo, orderHi, ok, err := balanceOrderSafeRange(balanceBatch, balanceBatchSet, allEdgeSegments, minRange.start, minRange.end, isHorizontal, guard)
+					orderLo, orderHi, ok, err := balanceOrderSafeRange(balanceBatch, balanceBatchSet, allEdgeSegments, batchLo, batchHi, isHorizontal, guard)
 					if err != nil {
 						return err
 					}
@@ -555,7 +559,7 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 							return err
 						}
 					}
-					if ok && (orderLo > minRange.start || orderHi < minRange.end) {
+					if ok && (orderLo > batchLo || orderHi < batchHi) {
 						fallbackProposed, err := proposeInRange(orderLo, orderHi)
 						if err != nil {
 							return err
@@ -730,7 +734,6 @@ func fixClusterEdgeBranchingGuarded(g *layoutgraph.Graph, guard *routeWorkGuard)
 		if isDiamondNode(n) && len(n.Edges) <= 4 {
 			continue
 		}
-		isFrom := make(map[*layoutgraph.Cluster]bool)
 		clusterEdges := make(map[*layoutgraph.Cluster][]*layoutgraph.Edge)
 		for _, e := range n.Edges {
 			if err := guard.step(); err != nil {
@@ -743,11 +746,6 @@ func fixClusterEdgeBranchingGuarded(g *layoutgraph.Graph, guard *routeWorkGuard)
 			if adj.Cluster != nil {
 				if adj.Cluster.DesiredArrangement != adj.Cluster.Arrangement {
 					continue
-				}
-				if e.From == n {
-					isFrom[adj.Cluster] = true
-				} else {
-					isFrom[adj.Cluster] = false
 				}
 				if _, ok := clusterEdges[adj.Cluster]; !ok {
 					clusterEdges[adj.Cluster] = []*layoutgraph.Edge{e}
@@ -778,37 +776,23 @@ func fixClusterEdgeBranchingGuarded(g *layoutgraph.Graph, guard *routeWorkGuard)
 				if err := guard.step(); err != nil {
 					return err
 				}
+				hubPt, clusterPt := e.Points[3], e.Points[0]
+				if e.From == n {
+					hubPt, clusterPt = e.Points[0], e.Points[3]
+				}
 				if cluster.Arrangement == layoutgraph.Row {
-					if isFrom[cluster] {
-						if e.Points[3].X < e.Points[0].X {
-							backOfCenterFound = true
-						}
-						if e.Points[3].X > e.Points[0].X {
-							frontOfCenterFound = true
-						}
-					} else {
-						if e.Points[0].X < e.Points[3].X {
-							backOfCenterFound = true
-						}
-						if e.Points[0].X > e.Points[3].X {
-							frontOfCenterFound = true
-						}
+					if clusterPt.X < hubPt.X {
+						backOfCenterFound = true
+					}
+					if clusterPt.X > hubPt.X {
+						frontOfCenterFound = true
 					}
 				} else {
-					if isFrom[cluster] {
-						if e.Points[3].Y < e.Points[0].Y {
-							backOfCenterFound = true
-						}
-						if e.Points[3].Y > e.Points[0].Y {
-							frontOfCenterFound = true
-						}
-					} else {
-						if e.Points[0].Y < e.Points[3].Y {
-							backOfCenterFound = true
-						}
-						if e.Points[0].Y > e.Points[3].Y {
-							frontOfCenterFound = true
-						}
+					if clusterPt.Y < hubPt.Y {
+						backOfCenterFound = true
+					}
+					if clusterPt.Y > hubPt.Y {
+						frontOfCenterFound = true
 					}
 				}
 			}
@@ -823,13 +807,28 @@ func fixClusterEdgeBranchingGuarded(g *layoutgraph.Graph, guard *routeWorkGuard)
 				if err := guard.step(); err != nil {
 					return err
 				}
-				if isFrom[cluster] {
-					potentialMovePoints = append(potentialMovePoints, e.Points[1])
+				if e.From == n {
+					potentialMovePoints = append(potentialMovePoints, e.Points[1].Copy())
 				} else {
-					potentialMovePoints = append(potentialMovePoints, e.Points[2])
+					potentialMovePoints = append(potentialMovePoints, e.Points[2].Copy())
 				}
 				originalP1[e] = e.Points[1].Copy()
 				originalP2[e] = e.Points[2].Copy()
+			}
+
+			validOrthogonalClusterRoute := func(e *layoutgraph.Edge) bool {
+				const eps = 1e-6
+				for i := 0; i+1 < len(e.Points); i++ {
+					dx := math.Abs(e.Points[i+1].X - e.Points[i].X)
+					dy := math.Abs(e.Points[i+1].Y - e.Points[i].Y)
+					if dx <= eps && dy <= eps {
+						return false
+					}
+					if dx > eps && dy > eps {
+						return false
+					}
+				}
+				return true
 			}
 
 			var bestPoint *geo.Point
@@ -857,18 +856,11 @@ func fixClusterEdgeBranchingGuarded(g *layoutgraph.Graph, guard *routeWorkGuard)
 					if err != nil {
 						return err
 					}
-					if isFrom[cluster] {
-						if e.Points[1] == p {
+					if e.From == n {
+						if nonNilEquals(e.Points[1], p) {
 							cost += originalCost
 							continue
 						}
-					} else {
-						if e.Points[2] == p {
-							cost += originalCost
-							continue
-						}
-					}
-					if isFrom[cluster] {
 						e.Points[1] = p.Copy()
 						if cluster.Arrangement == layoutgraph.Row {
 							e.Points[2].Y = p.Y
@@ -876,6 +868,10 @@ func fixClusterEdgeBranchingGuarded(g *layoutgraph.Graph, guard *routeWorkGuard)
 							e.Points[2].X = p.X
 						}
 					} else {
+						if nonNilEquals(e.Points[2], p) {
+							cost += originalCost
+							continue
+						}
 						e.Points[2] = p.Copy()
 						if cluster.Arrangement == layoutgraph.Row {
 							e.Points[1].Y = p.Y
@@ -884,13 +880,15 @@ func fixClusterEdgeBranchingGuarded(g *layoutgraph.Graph, guard *routeWorkGuard)
 						}
 					}
 
-					revert := false
-					intersectsNode, err := routeIntersectsNodeGuarded(layoutgraph.Nodes(g.Nodes), e, guard)
-					if err != nil {
-						return err
-					}
-					if intersectsNode {
-						revert = true
+					revert := !validOrthogonalClusterRoute(e)
+					if !revert {
+						intersectsNode, err := routeIntersectsNodeGuarded(layoutgraph.Nodes(g.Nodes), e, guard)
+						if err != nil {
+							return err
+						}
+						if intersectsNode {
+							revert = true
+						}
 					}
 					if !revert {
 						newCost, err := estimateRouteCostGuarded(layoutgraph.Edges(g.Edges), e, crossingCost, guard)
@@ -925,7 +923,7 @@ func fixClusterEdgeBranchingGuarded(g *layoutgraph.Graph, guard *routeWorkGuard)
 					if err := guard.step(); err != nil {
 						return err
 					}
-					if isFrom[cluster] {
+					if e.From == n {
 						e.Points[1] = bestPoint.Copy()
 						if cluster.Arrangement == layoutgraph.Row {
 							e.Points[2].Y = bestPoint.Y

@@ -144,6 +144,7 @@ const (
 type optimizerScanTable struct {
 	node          *layoutgraph.Node
 	width, height float64
+	maxSafeDelta  float64
 	edgeUnits     uint64
 	entries       []optimizerScanEntry
 }
@@ -154,6 +155,7 @@ func (table *optimizerScanTable) build(node *layoutgraph.Node) bool {
 	table.node = node
 	table.width = node.Width
 	table.height = node.Height
+	table.maxSafeDelta = node.Graph.MaxSafeDelta()
 	table.edgeUnits = uint64(len(node.Edges))
 	nodes := node.Graph.Nodes
 	if cap(table.entries) < len(nodes) {
@@ -161,7 +163,7 @@ func (table *optimizerScanTable) build(node *layoutgraph.Node) bool {
 	} else {
 		table.entries = table.entries[:len(nodes)]
 	}
-	const maxSafeDelta = 500.0
+	maxSafeDelta := table.maxSafeDelta
 	for i, other := range nodes {
 		entry := &table.entries[i]
 		switch {
@@ -243,7 +245,10 @@ func (table *optimizerScanTable) deltaAt(entry *optimizerScanEntry, x, y, right,
 // (with exceptions []*Node{node} the stepped scan charges one more unit for
 // each of them). ok is false where the scan would stop with an error.
 func (table *optimizerScanTable) scan(x, y float64) (overlaps bool, units, others uint64, ok bool) {
-	const maxSafeDelta = 500.0
+	maxSafeDelta := table.maxSafeDelta
+	if maxSafeDelta < 500.0 {
+		maxSafeDelta = 500.0
+	}
 	right := x + table.width
 	bottom := y + table.height
 	reachRight := right + maxSafeDelta

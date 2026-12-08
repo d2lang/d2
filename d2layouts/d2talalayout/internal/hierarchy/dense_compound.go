@@ -914,7 +914,15 @@ func routeCompoundDenseEdges(
 		}
 	}
 
-	// 1. Route intra-scope edges with per-scope router; collect cross-container edges.
+	// 1. Partition intra-scope and cross-container edges, then unify face-port
+	// spreading across both sets so arrowheads incident to the same (node, face)
+	// never stack on top of one another.
+	type scopeIntraEntry struct {
+		scope *layoutgraph.Node
+		res   *compoundScopeResult
+		intra []*denseEdgeChain
+	}
+	var scopeIntras []scopeIntraEntry
 	var crossChains []struct {
 		lca   *layoutgraph.Node
 		chain *denseEdgeChain
@@ -937,16 +945,10 @@ func routeCompoundDenseEdges(
 			}
 		}
 		if len(intra) > 0 {
-			ports := assignDensePorts(intra, style == DenseRouteOrtho)
-			var orthoTracks []orthoGapPlan
-			if style == DenseRouteOrtho {
-				orthoTracks = planDenseOrthoGaps(res.levels, intra, ports)
-			}
-			routeDenseEdges(res.levels, intra, ports, res.rankBands, res.gapBounds, orthoTracks, horizontal, reversedFlow, style)
+			scopeIntras = append(scopeIntras, scopeIntraEntry{scope: scope, res: res, intra: intra})
 		}
 	}
 
-	// 2. Spread face ports across endpoints of cross-container edges using shared helper.
 	ceList := make([]denseCrossSpec, len(crossChains))
 	for i, item := range crossChains {
 		e := item.chain.edge
@@ -962,7 +964,86 @@ func routeCompoundDenseEdges(
 		}
 		ceList[i] = denseCrossSpec{edge: e, topN: topN, botN: botN, reversed: rev, topCross: cTop, botCross: cBot}
 	}
-	pairTotal := spreadCrossFacePorts(ceList, horizontal)
+
+	type unifiedFaceStub struct {
+		intraChain          *denseEdgeChain
+		crossIdx            int // -1 for intra-scope chains
+		peerCross, farCross float64
+		edgeID              layoutgraph.EntityID
+		isTopEnd            bool
+	}
+	unifiedByFace := make(map[denseNodeFaceKey][]unifiedFaceStub)
+	intraPorts := make(map[*denseEdgeChain]edgePortPair)
+	for _, entry := range scopeIntras {
+		for _, ch := range entry.intra {
+			if ch.flat || ch.edge.HasTableColumn() {
+				continue
+			}
+			top, bot := ch.nodes[0], ch.nodes[len(ch.nodes)-1]
+			if top.real != nil {
+				unifiedByFace[denseNodeFaceKey{top.real, true}] = append(unifiedByFace[denseNodeFaceKey{top.real, true}], unifiedFaceStub{
+					intraChain: ch, crossIdx: -1, peerCross: ch.nodes[1].crossPos, farCross: bot.crossPos, edgeID: ch.edge.ID, isTopEnd: true,
+				})
+			}
+			if bot.real != nil {
+				unifiedByFace[denseNodeFaceKey{bot.real, false}] = append(unifiedByFace[denseNodeFaceKey{bot.real, false}], unifiedFaceStub{
+					intraChain: ch, crossIdx: -1, peerCross: ch.nodes[len(ch.nodes)-2].crossPos, farCross: top.crossPos, edgeID: ch.edge.ID, isTopEnd: false,
+				})
+			}
+		}
+	}
+	pairTotal := make(map[densePairKey]int, len(ceList))
+	for i, sp := range ceList {
+		pairTotal[densePairKey{min(sp.topN.ID, sp.botN.ID), max(sp.topN.ID, sp.botN.ID)}]++
+		if sp.sameRank || sp.edge.HasTableColumn() {
+			continue
+		}
+		unifiedByFace[denseNodeFaceKey{sp.topN, true}] = append(unifiedByFace[denseNodeFaceKey{sp.topN, true}], unifiedFaceStub{
+			crossIdx: i, peerCross: sp.botCross, farCross: sp.botCross, edgeID: sp.edge.ID, isTopEnd: true,
+		})
+		unifiedByFace[denseNodeFaceKey{sp.botN, false}] = append(unifiedByFace[denseNodeFaceKey{sp.botN, false}], unifiedFaceStub{
+			crossIdx: i, peerCross: sp.topCross, farCross: sp.topCross, edgeID: sp.edge.ID, isTopEnd: false,
+		})
+	}
+	for k, stubs := range unifiedByFace {
+		sort.Slice(stubs, func(i, j int) bool {
+			if stubs[i].peerCross != stubs[j].peerCross {
+				return stubs[i].peerCross < stubs[j].peerCross
+			}
+			if stubs[i].farCross != stubs[j].farCross {
+				return stubs[i].farCross < stubs[j].farCross
+			}
+			return stubs[i].edgeID < stubs[j].edgeID
+		})
+		cc, _, span, _ := denseNodeCenter(k.n, horizontal)
+		for j, st := range stubs {
+			pos := cc - span/2 + spreadFacePortFraction(j, len(stubs), k.top, style == DenseRouteOrtho)*span
+			if st.crossIdx >= 0 {
+				if st.isTopEnd {
+					ceList[st.crossIdx].topCross = pos
+				} else {
+					ceList[st.crossIdx].botCross = pos
+				}
+			} else {
+				pp := intraPorts[st.intraChain]
+				if st.isTopEnd {
+					pp.topCross = pos
+				} else {
+					pp.botCross = pos
+				}
+				intraPorts[st.intraChain] = pp
+			}
+		}
+	}
+
+	// 2. Route intra-scope edges using the unified face-port assignments.
+	for _, entry := range scopeIntras {
+		var orthoTracks []orthoGapPlan
+		if style == DenseRouteOrtho {
+			orthoTracks = planDenseOrthoGaps(entry.res.levels, entry.intra, intraPorts)
+		}
+		routeDenseEdges(entry.res.levels, entry.intra, intraPorts, entry.res.rankBands, entry.res.gapBounds, orthoTracks, horizontal, reversedFlow, style)
+	}
 	pairSeen := make(map[densePairKey]int, len(pairTotal))
 
 	// 3. Route each cross-container edge using shared straight/detour/funnel spline toolkit.
@@ -981,6 +1062,17 @@ func routeCompoundDenseEdges(
 		pk := densePairKey{min(topN.ID, botN.ID), max(topN.ID, botN.ID)}
 		total, slot := pairTotal[pk], pairSeen[pk]
 		pairSeen[pk] = slot + 1
+		if e.HasTableColumn() {
+			if pts, isCurve, ok := routeDenseTableColumnEdge(e, slot, style); ok {
+				e.Points = pts
+				e.IsCurve = isCurve
+				if e.Label != nil {
+					e.Label.Position = label.UnlockedMiddle
+					e.LabelPercentage = 0.5
+				}
+				continue
+			}
+		}
 
 		_, rTop, _, rsTop := denseNodeCenter(topN, horizontal)
 		_, rBot, _, rsBot := denseNodeCenter(botN, horizontal)
@@ -1090,10 +1182,9 @@ func routeCompoundDenseEdges(
 		if ce.reversed {
 			slices.Reverse(pts)
 		}
-		e.Points = pts
-		e.IsCurve = true
+		e.Points, e.IsCurve = sanitizeDenseCubic(pts)
 		if e.Label != nil {
-			e.Label.Position = label.InsideMiddleCenter
+			e.Label.Position = label.UnlockedMiddle
 			e.LabelPercentage = 0.5
 		}
 	}
@@ -1107,6 +1198,10 @@ func routeCompoundDenseEdges(
 		p1 := geo.NewPoint(e.To.TopLeft.X+e.To.Width/2, e.To.TopLeft.Y+e.To.Height/2)
 		e.Points = []*geo.Point{clipToNodeShape(e.From, p0, p1), clipToNodeShape(e.To, p1, p0)}
 		e.IsCurve = false
+		if e.Label != nil && e.Label.Position == label.Unset {
+			e.Label.Position = label.UnlockedMiddle
+			e.LabelPercentage = 0.5
+		}
 	}
 
 	// 5. Deconflict edge labels globally avoiding both leaves and container titles.

@@ -343,7 +343,7 @@ func considerDenseQualityFallback(
 	if orthoArea <= 0 || denseArea <= 0 {
 		return orthoResult
 	}
-	denseCross := denseStats.Crossings
+	denseCross := max(denseStats.Crossings, hierarchy.CountGeometricCrossings(denseRes.graph))
 	crossTol := max(int64(4), orthoCross/8)
 
 	// 1. Severe orthogonal wire-channel bloat (e.g. 2.2x-8x area expansion) with comparable/fewer crossings.
@@ -408,11 +408,22 @@ func applyNonOrthogonalHierarchyContainers(source *d2graph.Graph, input seedInpu
 	}
 
 	g := selected.graph
+	isAncestor := func(anc, desc *layoutgraph.Node) bool {
+		for cur := desc; cur != nil; cur = cur.Container {
+			if cur == anc {
+				return true
+			}
+		}
+		return false
+	}
 	byOwner := make(map[*layoutgraph.Node][]*layoutgraph.Edge)
 	var ownerOrder []*layoutgraph.Node
 	for _, e := range g.Edges {
 		// Keep the row-specific side ports already chosen by the regular router.
 		if e == nil || e.IsLoop() || e.IsInvisible || e.HasTableColumn() || e.From == nil || e.To == nil {
+			continue
+		}
+		if e.From != e.To && (isAncestor(e.From, e.To) || isAncestor(e.To, e.From)) {
 			continue
 		}
 		lca := e.From.NearestSharedAncestor(e.To)

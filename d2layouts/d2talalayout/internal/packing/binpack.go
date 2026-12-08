@@ -61,6 +61,37 @@ func packAtomic(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Nod
 	return nil
 }
 
+func binPackHasFixedDescendant(g *layoutgraph.Graph, node *layoutgraph.Node) bool {
+	if node == nil {
+		return false
+	}
+	if node.FixedTopLeft != nil {
+		return true
+	}
+	if node.IsContainer() {
+		for _, child := range g.Containers[node] {
+			if binPackHasFixedDescendant(g, child) {
+				return true
+			}
+		}
+	}
+	if cluster := g.Clusters[node]; cluster != nil {
+		for _, child := range cluster.Nodes {
+			if binPackHasFixedDescendant(g, child) {
+				return true
+			}
+		}
+	}
+	if sequence := g.Sequences[node]; sequence != nil {
+		for _, child := range sequence.Nodes {
+			if binPackHasFixedDescendant(g, child) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Node, guard *limits.WorkGuard) error {
 	checkCanceled := func() error {
 		return guard.Step()
@@ -99,7 +130,7 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 		if err := checkCanceled(); err != nil {
 			return err
 		}
-		if n.FixedTopLeft == nil {
+		if !binPackHasFixedDescendant(g, n) {
 			continue
 		}
 
@@ -1313,7 +1344,7 @@ func nodeTopDecorationOverhang(node *layoutgraph.Node) float64 {
 	top := node.TopLeft.Y
 	if node.Label != nil {
 		if node.Label.Position.IsOutside() {
-			labelTL := packOutsideLabelTopLeft(node, node.Label.Position, node.Label.Width, node.Label.Height)
+			labelTL := packOutsideLabelTopLeft(node, node.Label.Position, node.Label.Width, node.Label.Height, true)
 			if labelTL.Y < node.TopLeft.Y {
 				top = math.Min(top, math.Floor(labelTL.Y-float64(label.PADDING)))
 			}
@@ -1325,7 +1356,7 @@ func nodeTopDecorationOverhang(node *layoutgraph.Node) float64 {
 	}
 	if node.Icon != nil && !node.IsImage() && node.Icon.Position.IsOutside() {
 		iconSize := node.OutsideIconReserve()
-		iconTL := packOutsideLabelTopLeft(node, node.Icon.Position, iconSize, iconSize)
+		iconTL := packOutsideLabelTopLeft(node, node.Icon.Position, iconSize, iconSize, false)
 		outsidePadding := 2. * label.PADDING
 		top = math.Min(top, math.Floor(iconTL.Y-outsidePadding))
 	}

@@ -74,7 +74,7 @@ var policies = [...]policy{
 	},
 	C4Person: {
 		labels: c4PersonLabels,
-		ports:  &portLayout{sides: [4]int{1, 3, 3, 3}, centers: []int{0, 2, 5, 7}, mirrored: []int{1, 6, 3, 8}},
+		ports:  &portLayout{sides: [4]int{1, 3, 3, 3}, centers: []int{0, 2, 5, 8}, mirrored: []int{0, 5, 2, 8}},
 		points: c4PersonSnapPoints,
 	},
 }

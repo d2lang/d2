@@ -229,7 +229,7 @@ func considerAlignedHierarchicalContainers(
 	}
 
 	return refineSeedResult(ctx, base, func() (seedResult, error) {
-		trialSource, err := layoutgraph.Clone(ctx, incumbent.graph)
+		trialSource, err := engine.CloneForPlacement(ctx, incumbent.graph)
 		if err != nil {
 			return base, err
 		}

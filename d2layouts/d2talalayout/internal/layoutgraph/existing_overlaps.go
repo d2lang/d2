@@ -30,6 +30,10 @@ type existingOverlapSet struct {
 	// Construction scratch (buildExistingOverlapSetInto), kept for reuse.
 	placed []transactionSweepNode
 	active []*Node
+
+	// maxSafeDelta holds the graph-wide upper bound on DeltaTo (floored at
+	// defaultMaxSafeDelta) computed when this overlap set was constructed.
+	maxSafeDelta float64
 }
 
 // reset empties the set, keeping its storage for reuse.
@@ -43,6 +47,7 @@ func (set *existingOverlapSet) reset() {
 	set.index = nil
 	set.nearMap = nil
 	set.exactMap = nil
+	set.maxSafeDelta = 0
 }
 
 // indexOf returns node's number in the set, or -1.

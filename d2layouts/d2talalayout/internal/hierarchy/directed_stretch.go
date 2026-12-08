@@ -40,7 +40,7 @@ func IsStretchableDirectedLeaf(
 	if measured == nil || n == nil || n.IsContainer() || n.FixedTopLeft != nil || authoredNears[n.ID] || fixedSize[n.ID] {
 		return false
 	}
-	if n.IsInvisible || n.IsTable() || n.IsClass() || n.Is3D || n.IsMultiple || n.Icon != nil || n.Shape.AspectRatio1() {
+	if n.IsInvisible || n.IsTable() || n.IsClass() || n.Is3D || n.IsMultiple || n.Icon != nil || n.Shape.AspectRatio1() || len(n.LoopOffsets) > 0 {
 		return false
 	}
 	st := n.ShapeType()
@@ -353,6 +353,16 @@ func (p *directedScopePlacer) alignStretchedLeaves(
 					g := baseGap
 					if currLo-prevHi >= siblingSpacing-1 {
 						g = math.Max(g, siblingSpacing)
+					}
+					prevSide, currSide := geo.Right, geo.Left
+					if horizontal {
+						prevSide, currSide = geo.Bottom, geo.Top
+					}
+					if len(row[i-1].LoopOffsets) > 0 {
+						g += math.Ceil(row[i-1].LoopOffsets[prevSide])
+					}
+					if len(pn.LoopOffsets) > 0 {
+						g += math.Ceil(pn.LoopOffsets[currSide])
 					}
 					offsets[i] = offsets[i-1] + (spans[i-1]+spans[i])/2 + g
 				}

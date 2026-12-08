@@ -3,6 +3,7 @@ package hierarchy
 import (
 	"cmp"
 	"context"
+	"maps"
 	"math"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -1335,6 +1336,9 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 		if child.ShapeType() == shape.DIAMOND_TYPE {
 			n.SetShape(shape.DIAMOND_TYPE)
 		}
+		if len(child.LoopOffsets) > 0 {
+			n.LoopOffsets = maps.Clone(child.LoopOffsets)
+		}
 		n.TopLeft = child.TopLeft.Copy()
 		proxy.AddNewNodeToContainer(nil, n)
 		block := &compoundBlock{original: child, proxy: n, members: members}
@@ -1562,6 +1566,7 @@ func (p *directedScopePlacer) placeScopeBlocks(
 			CompactSpacing:  p.opts.Compact,
 			CompactChannels: p.opts.Compact,
 			DirectedMode:    true,
+			ClearLoopRanks:  true,
 			ExtraSiblingGap: extraSiblingGap,
 		}
 		if err := placement.Place(ctx, comp, nil); err != nil {

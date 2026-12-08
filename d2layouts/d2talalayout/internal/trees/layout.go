@@ -317,16 +317,9 @@ func handleTreeSubgraph(g *layoutgraph.Graph, rootSentinel, container *layoutgra
 	if rootSentinel.IsContainer() || rootSentinel.FixedTopLeft != nil {
 		return rootSentinel, roots, nil
 	}
-	// Keep the movable end of a near relationship available when its peer
-	// has a fixed position and cannot follow a reconstructed branch.
-	nearFixedNode := false
-	for near := range rootSentinel.Nears {
-		if err := guard.Step(); err != nil {
-			return nil, nil, err
-		}
-		nearFixedNode = nearFixedNode || near.FixedTopLeft != nil
-	}
-	if nearFixedNode {
+	// Keep any junction participating in a near relationship out of merged
+	// trees so placement can still position its near peer next to it.
+	if len(rootSentinel.Nears) > 0 {
 		return rootSentinel, roots, nil
 	}
 

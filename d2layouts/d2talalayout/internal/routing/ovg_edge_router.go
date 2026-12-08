@@ -1318,7 +1318,11 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 	}
 
 	if !router.fixedOverlapsSet {
-		router.fixedOverlaps, err = fixedOverlapsForRoute(layoutgraph.Nodes(originalGraph.Nodes), router.work)
+		overlapNodes := router.ovg.NodesInsideBoundingBox
+		if len(overlapNodes) == 0 {
+			overlapNodes = originalGraph.Nodes
+		}
+		router.fixedOverlaps, err = fixedOverlapsForRoute(layoutgraph.Nodes(overlapNodes), router.work)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -1534,7 +1538,11 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 						return nil, 0, err
 					}
 					if !sourceInside && !targetInside {
-						if _, in := fixedOverlaps[adjacentNode.Container]; !in {
+						exempt := false
+						if _, in := fixedOverlaps[adjacentNode.Container]; in {
+							exempt = adjacentNode.Container.DoesOverlapExact(gSource) || adjacentNode.Container.DoesOverlapExact(gTarget)
+						}
+						if !exempt {
 							if !allowUnrelatedContainers {
 								continue
 							}

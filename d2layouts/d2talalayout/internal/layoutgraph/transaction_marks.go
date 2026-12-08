@@ -265,6 +265,7 @@ func (t *Transaction) containerOverlapBad(node *Node) (bool, error) {
 	// The pass boxes hold the same sums (x+width, y+height) the comparisons
 	// below were written with. Each visited entry costs one unit; they are
 	// added up where the scan stops (all units are batched until a flush).
+	maxSafeDelta := t.maxSafeDelta()
 	for index, otherNode := range g.Nodes {
 		if otherNode == nil {
 			if err := steps.add(int64(index + 1)); err != nil {
@@ -276,7 +277,6 @@ func (t *Transaction) containerOverlapBad(node *Node) (bool, error) {
 			continue
 		}
 		other := pass.boxes[index]
-		const maxSafeDelta = 500.0
 		if p.X > other.right+maxSafeDelta ||
 			right+maxSafeDelta < other.left ||
 			p.Y > other.bottom+maxSafeDelta ||

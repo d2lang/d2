@@ -2050,12 +2050,23 @@ func (node *Node) area() float64 {
 	return node.Width * node.Height
 }
 
+// outerLabelBox returns the shape's outer painted box expanded for 3D and
+// multiple extrusions, matching d2target.Shape.OuterLabelBox.
+func (node *Node) outerLabelBox() *geo.Box {
+	box := node.Shape.GetBox()
+	dx, dy := node.modifierElementAdjustments()
+	if dx == 0 && dy == 0 {
+		return box
+	}
+	return geo.NewBox(geo.NewPoint(box.TopLeft.X, box.TopLeft.Y-dy), box.Width+dx, box.Height+dy)
+}
+
 // LabelTopLeft returns the top-left point for a label of the given size and
 // position relative to node.
 func (node *Node) LabelTopLeft(labelPosition label.Position, width, height float64) *geo.Point {
 	var box *geo.Box
-	if labelPosition.IsOutside() {
-		box = node.Shape.GetBox()
+	if labelPosition.IsOutside() || labelPosition.IsBorder() {
+		box = node.outerLabelBox()
 	} else {
 		box = node.LabelInnerBox(labelPosition, width, height)
 	}

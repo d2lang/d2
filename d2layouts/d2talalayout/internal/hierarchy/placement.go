@@ -756,6 +756,10 @@ func (p Placement) placeNodesByLevel(g *layoutgraph.Graph, byLevel map[int][]*pl
 			if !pn.isDummy {
 				placeDescendants(g, pn)
 				leftOver, rightOver := nodeLateralDecorationOverhang(pn.graphNode)
+				if len(pn.graphNode.LoopOffsets) > 0 {
+					leftOver = math.Max(leftOver, math.Ceil(pn.graphNode.LoopOffsets[geo.Left]))
+					rightOver = math.Max(rightOver, math.Ceil(pn.graphNode.LoopOffsets[geo.Right]))
+				}
 				if j > 0 && leftOver > 0 {
 					pn.graphNode.MoveWithChildren(leftOver, 0)
 					xOffset += leftOver
@@ -791,6 +795,10 @@ func placeDescendants(g *layoutgraph.Graph, root *placementNode) {
 		child.graphNode.TopLeft = geo.NewPoint(x, tl.Y)
 		placeDescendants(g, child)
 		leftOver, rightOver := nodeLateralDecorationOverhang(child.graphNode)
+		if len(child.graphNode.LoopOffsets) > 0 {
+			leftOver = math.Max(leftOver, math.Ceil(child.graphNode.LoopOffsets[geo.Left]))
+			rightOver = math.Max(rightOver, math.Ceil(child.graphNode.LoopOffsets[geo.Right]))
+		}
 		if i > 0 && leftOver > 0 {
 			child.graphNode.MoveWithChildren(leftOver, 0)
 			x += leftOver

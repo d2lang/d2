@@ -416,7 +416,18 @@ func findLoopPortsForEdge(e *layoutgraph.Edge, availablePorts []*loopPorts) *loo
 			return ports
 		}
 	}
-	return nil
+	// All four corners are already occupied by other arrowhead categories;
+	// stack on the least-loaded corner instead of returning nil.
+	var fallback *loopPorts
+	bestLoad := math.Inf(1)
+	for _, ports := range availablePorts {
+		load := ports.verticalOffset + ports.horizontalOffset
+		if fallback == nil || load < bestLoad {
+			fallback = ports
+			bestLoad = load
+		}
+	}
+	return fallback
 }
 
 // makeLoopPorts makes the 4 possible port pairs, one at each corner, using the closest ports for each combination

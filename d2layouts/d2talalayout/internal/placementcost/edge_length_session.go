@@ -656,6 +656,24 @@ func (s *EdgeLengthSession) buildTopology(p *scoringPoll) (bool, error) {
 					}
 				}
 			}
+			// diamondCornerCongestionCost reads every same-container peer
+			// adjacent to a diamond leaf with 2..8 incident edges.
+			if !e.IsInvisible && e.From != e.To && !e.HasTableColumn() && scratch.nRepl[i] == n {
+				d := scratch.aRepl[i]
+				if d != nil && !d.IsContainer() && d.IsDiamond() && d.Container == n.Container &&
+					d.Cluster == nil && d.Sequence == nil && d.HerdAssignment == nil &&
+					len(d.Edges) >= 2 && len(d.Edges) <= 8 {
+					for _, de := range d.Edges {
+						if de.IsInvisible || de.From == de.To || de.HasTableColumn() {
+							continue
+						}
+						other := d.Adjacent(de)
+						if other != nil && other != n && other != d && other.Container == d.Container {
+							reads.add(other)
+						}
+					}
+				}
+			}
 		}
 		for near := range n.Nears {
 			reads.add(near)

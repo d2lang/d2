@@ -925,7 +925,7 @@ func (router *ovgEdgeRouter) findLShapedRoute(
 						p = append(p, tPort)
 						// We already checked share for sPort to anchor
 						badShare := false
-						for i := 0; i < len(p)-2; i++ {
+						for i := 0; i < len(p)-1; i++ {
 							if err := router.work.step(); err != nil {
 								return nil, 0, err
 							}
@@ -1148,7 +1148,7 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 				if overshot(next, gSource, orientation.GetOpposite(), isVerticalLaunch, false) {
 					break
 				}
-				occupied, err := occupiedRouteChecker.check(curr, next)
+				occupied, err := occupiedRouteChecker.check(next, curr)
 				if err != nil {
 					return nil, 0, err
 				}
@@ -1277,7 +1277,7 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 					p = append(p, tAnchor)
 					// We already checked share for sPort to sAnchor and tPort to tAnchor
 					badShare := false
-					for i := 0; i < len(p)-2; i++ {
+					for i := 0; i < len(p)-1; i++ {
 						if err := router.work.step(); err != nil {
 							return nil, 0, err
 						}

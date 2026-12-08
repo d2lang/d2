@@ -58,10 +58,37 @@ func measureGeometry(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGua
 				if err := guard.Step(); err != nil {
 					return err
 				}
-				// The first/last approach may begin inside a shape before
-				// border tracing. Later reentry into an endpoint is an obstacle.
-				if i == 1 && edge.From == node || i == len(edge.Points)-1 && edge.To == node {
-					continue
+				// The first/last approach may begin inside a shape before border
+				// tracing (or connect an ancestor container to a descendant).
+				// When the endpoint lies on or outside a rectangular border,
+				// entering the open interior of its own endpoint is an obstacle.
+				if i == 1 && edge.From == node {
+					if !rectangular || pointStrictlyInsideBox(node.Box, edge.Points[0]) {
+						continue
+					}
+					if edge.To != node {
+						toInside, err := evaluationIsDescendantOf(edge.To, node, guard)
+						if err != nil {
+							return err
+						}
+						if toInside {
+							continue
+						}
+					}
+				}
+				if i == len(edge.Points)-1 && edge.To == node {
+					if !rectangular || pointStrictlyInsideBox(node.Box, edge.Points[i]) {
+						continue
+					}
+					if edge.From != node {
+						fromInside, err := evaluationIsDescendantOf(edge.From, node, guard)
+						if err != nil {
+							return err
+						}
+						if fromInside {
+							continue
+						}
+					}
 				}
 				if segmentEntersBox(node.Box, edge.Points[i-1], edge.Points[i]) {
 					if rectangular {
@@ -91,6 +118,15 @@ func endpointAncestor(edge *layoutgraph.Edge, node *layoutgraph.Node, guard *lim
 		return yes, err
 	}
 	return evaluationIsDescendantOf(edge.To, node, guard)
+}
+
+func pointStrictlyInsideBox(box geo.Box, p *geo.Point) bool {
+	if p == nil || box.TopLeft == nil || box.Width <= 0 || box.Height <= 0 {
+		return false
+	}
+	const eps = 1e-6
+	return p.X > box.TopLeft.X+eps && p.X < box.TopLeft.X+box.Width-eps &&
+		p.Y > box.TopLeft.Y+eps && p.Y < box.TopLeft.Y+box.Height-eps
 }
 
 // An open-rectangle slab intersection: touching or following a border does not

@@ -40,10 +40,14 @@ func (r *Range) length() float64 {
 }
 
 func tunnelRangesBetween(g *layoutgraph.Graph, nodeA, nodeB *layoutgraph.Node, filterOutShortTunnels bool, guard *ovgBuildGuard) (ranges []*Range, visibleHorizontally bool, err error) {
+	return tunnelRangesBetweenWithObstacles(g.Nodes, nodeA, nodeB, filterOutShortTunnels, guard)
+}
+
+func tunnelRangesBetweenWithObstacles(obstacles []*layoutgraph.Node, nodeA, nodeB *layoutgraph.Node, filterOutShortTunnels bool, guard *ovgBuildGuard) (ranges []*Range, visibleHorizontally bool, err error) {
 	if err := guard.check(); err != nil {
 		return nil, false, err
 	}
-	return tunnelRangesBetweenChecked(g,
+	return tunnelRangesBetweenChecked(obstacles,
 		nodeA,
 		nodeB,
 		filterOutShortTunnels,
@@ -54,7 +58,7 @@ func tunnelRangesBetween(g *layoutgraph.Graph, nodeA, nodeB *layoutgraph.Node, f
 }
 
 func tunnelRangesBetweenGuarded(g *layoutgraph.Graph, nodeA, nodeB *layoutgraph.Node, filterOutShortTunnels bool, guard *routeWorkGuard) (ranges []*Range, visibleHorizontally bool, err error) {
-	return tunnelRangesBetweenChecked(g,
+	return tunnelRangesBetweenChecked(g.Nodes,
 		nodeA,
 		nodeB,
 		filterOutShortTunnels,
@@ -90,7 +94,7 @@ func isDescendantOfWithRouteGuard(descendant, ancestor *layoutgraph.Node, guard 
 	}
 }
 
-func tunnelRangesBetweenChecked(g *layoutgraph.Graph,
+func tunnelRangesBetweenChecked(obstacles []*layoutgraph.Node,
 	nodeA, nodeB *layoutgraph.Node,
 	filterOutShortTunnels bool,
 	step func() error,
@@ -138,11 +142,11 @@ func tunnelRangesBetweenChecked(g *layoutgraph.Graph,
 		ranges = []*Range{{start: start, end: end}}
 	}
 
-	for _, otherN := range g.Nodes {
+	for _, otherN := range obstacles {
 		if err := step(); err != nil {
 			return nil, false, err
 		}
-		if otherN == nodeA || otherN == nodeB || otherN.IsInvisible {
+		if otherN == nil || otherN == nodeA || otherN == nodeB || otherN.IsInvisible || otherN.TopLeft == nil {
 			continue
 		}
 		otherBelowA, err := isDescendant(otherN, nodeA)
@@ -332,6 +336,10 @@ func tunnelCoordsInRange(r *Range, openLo, openHi, numEdgesToFit float64) []floa
 }
 
 func buildTunnelsBetween(g *layoutgraph.Graph, nodeA, nodeB *layoutgraph.Node, guard *ovgBuildGuard) ([]*Tunnel, error) {
+	return buildTunnelsBetweenWithObstacles(g.Nodes, nodeA, nodeB, guard)
+}
+
+func buildTunnelsBetweenWithObstacles(obstacles []*layoutgraph.Node, nodeA, nodeB *layoutgraph.Node, guard *ovgBuildGuard) ([]*Tunnel, error) {
 	if err := guard.check(); err != nil {
 		return nil, err
 	}
@@ -356,7 +364,7 @@ func buildTunnelsBetween(g *layoutgraph.Graph, nodeA, nodeB *layoutgraph.Node, g
 	if aBelowB || bBelowA {
 		return nil, nil
 	}
-	ranges, visibleHorizontally, err := tunnelRangesBetween(g, nodeA, nodeB, true, guard)
+	ranges, visibleHorizontally, err := tunnelRangesBetweenWithObstacles(obstacles, nodeA, nodeB, true, guard)
 	if err != nil {
 		return nil, err
 	}
@@ -501,6 +509,10 @@ func buildTunnelsBetween(g *layoutgraph.Graph, nodeA, nodeB *layoutgraph.Node, g
 }
 
 func buildTunnels(g *layoutgraph.Graph, guard *ovgBuildGuard) ([]*Tunnel, error) {
+	return buildTunnelsWithObstacles(g, g.Nodes, guard)
+}
+
+func buildTunnelsWithObstacles(g *layoutgraph.Graph, obstacles []*layoutgraph.Node, guard *ovgBuildGuard) ([]*Tunnel, error) {
 	if err := guard.check(); err != nil {
 		return nil, err
 	}
@@ -544,7 +556,7 @@ func buildTunnels(g *layoutgraph.Graph, guard *ovgBuildGuard) ([]*Tunnel, error)
 				return nil, err
 			}
 			adj := n.Adjacent(e)
-			if adj == n {
+			if adj == n || (adj.IsTable() && tableHasColumnEdge(adj)) {
 				continue
 			}
 			if _, ok := specialNodes[adj]; ok {
@@ -559,7 +571,7 @@ func buildTunnels(g *layoutgraph.Graph, guard *ovgBuildGuard) ([]*Tunnel, error)
 			searched[n][adj] = true
 			searched[adj][n] = true
 
-			tunnels, err := buildTunnelsBetween(g, n, adj, guard)
+			tunnels, err := buildTunnelsBetweenWithObstacles(obstacles, n, adj, guard)
 			if err != nil {
 				return nil, err
 			}
@@ -568,4 +580,16 @@ func buildTunnels(g *layoutgraph.Graph, guard *ovgBuildGuard) ([]*Tunnel, error)
 	}
 
 	return out, nil
+}
+
+func tableHasColumnEdge(n *layoutgraph.Node) bool {
+	if n == nil || !n.IsTable() {
+		return false
+	}
+	for _, e := range n.Edges {
+		if e != nil && e.HasTableColumn() {
+			return true
+		}
+	}
+	return false
 }

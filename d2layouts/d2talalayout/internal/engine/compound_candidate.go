@@ -30,7 +30,7 @@ func CompoundCandidate(ctx context.Context, graph *layoutgraph.Graph) (*layoutgr
 	if !detailed || graph.HasFixedNode() {
 		return graph, nil
 	}
-	candidate, err := layoutgraph.Clone(ctx, graph)
+	candidate, err := cloneGraphForPlacement(ctx, graph)
 	if err != nil {
 		return nil, err
 	}
