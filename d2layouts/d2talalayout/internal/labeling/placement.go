@@ -249,6 +249,7 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 
 		bestExactScore := math.Inf(1)
 		bestPaddedScore := math.Inf(1)
+		bestSolidOverlaps := math.Inf(1)
 		var bestLabelPosition label.Position
 		tranches := labelPositionPreferenceTranches(node)
 		for _, tranch := range tranches {
@@ -259,11 +260,22 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 			// slightly larger fake label box, so that the label goes on the side with the most empty space
 			var tiedBest []label.Position
 			var tiedBestFakeLabelNodes []*layoutgraph.Node
+			var tiedBestSolidOverlaps []float64
 			for _, labelPosition := range tranch {
 				if err := checkCanceled(); err != nil {
 					return err
 				}
 				if labelPosition == bestIconPosition {
+					continue
+				}
+				// Keep wide unfixed container titles on their top/bottom faces rather than
+				// ejecting a title spanning most of the container's width to
+				// OutsideLeft*/OutsideRight* solely to dodge a crossing wire (which would
+				// leave a label-widened container empty at the top while ballooning canvas
+				// width). Side-outside fallback remains available when every top/bottom
+				// candidate collides with a solid shape or label.
+				if node.IsContainer() && isSideOutsideLabel(labelPosition) && bestSolidOverlaps == 0 &&
+					node.Width > 0 && node.Label.Width >= 0.5*node.Width {
 					continue
 				}
 				fakeLabelNode := &layoutgraph.Node{
@@ -329,27 +341,33 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 				if paddedScore > 0 {
 					exactScore = scoreNodeLabelOverlaps(exactSiblings+exactAncestors, exactEdges, exactLabels)
 				}
+				exactSolid := float64(exactSiblings + exactAncestors + exactLabels)
 				if exactScore < bestExactScore || (exactScore == bestExactScore && paddedScore < bestPaddedScore) {
 					bestLabelPosition = labelPosition
 					bestFakeNode = fakeLabelNode
 					bestExactScore = exactScore
 					bestPaddedScore = paddedScore
+					bestSolidOverlaps = exactSolid
 					if labelPosition.IsOutside() && bestLabelPosition.IsOutside() {
 						tiedBest = []label.Position{labelPosition}
 						tiedBestFakeLabelNodes = []*layoutgraph.Node{fakeLabelNode}
+						tiedBestSolidOverlaps = []float64{exactSolid}
 					} else {
 						tiedBest = []label.Position{}
 						tiedBestFakeLabelNodes = []*layoutgraph.Node{}
+						tiedBestSolidOverlaps = []float64{}
 					}
 				} else if exactScore == bestExactScore && paddedScore == bestPaddedScore && compareLabelPositions(node, labelPosition, bestLabelPosition) == 0 && bestLabelPosition.IsOutside() && labelPosition.IsOutside() {
 					tiedBest = append(tiedBest, labelPosition)
 					tiedBestFakeLabelNodes = append(tiedBestFakeLabelNodes, fakeLabelNode)
+					tiedBestSolidOverlaps = append(tiedBestSolidOverlaps, exactSolid)
 				}
 			}
 			if len(tiedBest) > 1 {
 				bestTiebreakScore := math.Inf(1)
 				var bestTieBreakLabelPosition label.Position
 				var bestTieBreakFakeNode *layoutgraph.Node
+				bestTieBreakSolidOverlaps := bestSolidOverlaps
 				for i, labelPosition := range tiedBest {
 					if err := checkCanceled(); err != nil {
 						return err
@@ -395,10 +413,12 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 						bestTiebreakScore = score
 						bestTieBreakLabelPosition = labelPosition
 						bestTieBreakFakeNode = tiedBestFakeLabelNodes[i]
+						bestTieBreakSolidOverlaps = tiedBestSolidOverlaps[i]
 					}
 				}
 				bestLabelPosition = bestTieBreakLabelPosition
 				bestFakeNode = bestTieBreakFakeNode
+				bestSolidOverlaps = bestTieBreakSolidOverlaps
 			}
 		}
 		if err := checkCanceled(); err != nil {

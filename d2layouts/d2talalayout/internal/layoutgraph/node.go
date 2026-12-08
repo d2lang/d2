@@ -2353,6 +2353,18 @@ func (n *Node) wrapChildren() {
 // InsidePlacement returns the top-left point at which content of the given
 // size and padding fits inside n.
 func (n *Node) InsidePlacement(width, height float64, padding Spacing) geo.Point {
+	return n.insidePlacement(width, height, padding, true)
+}
+
+// InsideOrigin returns the top-left packing anchor for n without applying
+// horizontal centering for label-widened rectangular containers, so multi-item
+// bin packing anchors at the left inner wall before final wrapping centers the
+// complete packed content block.
+func (n *Node) InsideOrigin(width, height float64, padding Spacing) geo.Point {
+	return n.insidePlacement(width, height, padding, false)
+}
+
+func (n *Node) insidePlacement(width, height float64, padding Spacing, centerLabelWidened bool) geo.Point {
 	padX := padding.left + padding.right
 	padY := padding.top + padding.bottom
 	// TODO update d2's GetInsidePlacement to take Spacing
@@ -2368,6 +2380,18 @@ func (n *Node) InsidePlacement(width, height float64, padding Spacing) geo.Point
 		}
 		if innerBox.Height > totalHeight {
 			p.Y += (innerBox.Height - totalHeight) / 2.
+		}
+	} else if centerLabelWidened && n.Shape.IsRectangular() && n.DesiredWidth == nil && n.FixedTopLeft == nil &&
+		n.Label != nil && !n.Label.Position.IsOutside() && n.Label.Width > 0 &&
+		width > 1 && padX > 0 {
+		// Center children horizontally inside the extra width added to accommodate
+		// a wide inside container title, instead of pinning them to the left edge.
+		labelMinWidth := n.Label.Width + label.PADDING*4
+		innerBox := n.Shape.GetInnerBox()
+		effectiveWidth := math.Min(innerBox.Width, labelMinWidth)
+		totalWidth := width + padX
+		if effectiveWidth > totalWidth {
+			p.X += (effectiveWidth - totalWidth) / 2.
 		}
 	}
 

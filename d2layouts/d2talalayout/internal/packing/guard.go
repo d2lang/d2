@@ -30,7 +30,7 @@ func binPackContainerTopLeft(g *layoutgraph.Graph, container *layoutgraph.Node, 
 		return topLeft, guard.Finish()
 	}
 	padding := g.ContainerPadding(container, false)
-	inside := container.InsidePlacement(bottomRight.X-topLeft.X, bottomRight.Y-topLeft.Y, padding)
+	inside := container.InsideOrigin(bottomRight.X-topLeft.X, bottomRight.Y-topLeft.Y, padding)
 	return &inside, guard.Finish()
 }
 
