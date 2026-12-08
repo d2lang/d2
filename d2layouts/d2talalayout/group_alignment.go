@@ -162,7 +162,13 @@ func (s linkedShift) route(e *layoutgraph.Edge, stems map[[2]geo.Point]int) ([]*
 		if u-v == r-t {
 			continue
 		}
-		if (u-v)*(r-t) <= 0 || math.Abs(r-t) < min(math.Abs(u-v), max(36, finishMinSegment(e, i))) {
+		room := max(36, finishMinSegment(e, i))
+		// A straight wire must span the same connected-node gap that
+		// local compaction reserves. A slide must not spend it again.
+		if len(p) == 2 {
+			room = max(room, linkedNodeGap)
+		}
+		if (u-v)*(r-t) <= 0 || math.Abs(r-t) < min(math.Abs(u-v), room) {
 			return nil, false
 		}
 	}
@@ -322,7 +328,11 @@ func linkedClear(g *layoutgraph.Graph, before []finishRect, labels int, paths []
 			if a == b && !w.moved {
 				continue
 			}
-			if old := linkedGap(a, w.old); old >= 0 && linkedGap(b, w.next)+.01 < min(16, old) {
+			margin := 16.
+			if i >= labels {
+				margin = 30
+			}
+			if old := linkedGap(a, w.old); old >= 0 && linkedGap(b, w.next)+.01 < min(margin, old) {
 				return false
 			}
 		}

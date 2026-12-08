@@ -319,6 +319,17 @@ func laneClearance(group []routeRun, fixed []laneObstacle, wires []laneWire, at 
 					removed[wire.edge]--
 					continue
 				}
+				// A long parallel run needs more room than a passing corner.
+				// Use the same lane spacing as local compaction.
+				if after < min(24, before) {
+					along := 0
+					if b[0] == b[2] {
+						along = 1
+					}
+					if w[1-along] == w[3-along] && min(b[along+2], w[along+2])-max(b[along], w[along]) > 48 {
+						return -1, 0
+					}
+				}
 				if after < min(15, before) {
 					return -1, 0
 				}

@@ -8,6 +8,8 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
+const linkedNodeGap = 72
+
 // A bound a -> b with cost c means shift[a] - shift[b] <= c.
 // The two outside tracks anchor the drawing. Shortest paths from the
 // leading track give the leftmost feasible placement (negated distances).
@@ -167,7 +169,7 @@ func compactLaneAxis(ctx context.Context, g *layoutgraph.Graph, axis int) error 
 			if s.node != nil && t.node != nil {
 				margin = 52
 				if connected[[2]int{t.lo, s.lo}] {
-					margin = 72
+					margin = linkedNodeGap
 				}
 			} else if s.node == nil && t.node == nil {
 				margin = 24

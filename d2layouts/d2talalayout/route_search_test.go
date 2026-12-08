@@ -132,3 +132,20 @@ func TestSearchRouteLanesMoveExistingCrossing(t *testing.T) {
 		t.Fatalf("failed to carry crossing past bend: %v, %v", e.Points, err)
 	}
 }
+
+func TestSearchRouteLanesLeavesRoomForParallelWires(t *testing.T) {
+	t.Parallel()
+	g, e := laneReturn()
+	u := clearanceNode(g, 178, 0, 60, 60)
+	v := clearanceNode(g, 178, 130, 60, 60)
+	w := g.Connect(u, v)
+	w.Points = geo.Route{{X: 178, Y: 60}, {X: 178, Y: 130}}
+	group := []routeRun{{runPart{e, 1}, 0, 40, 0, 160}}
+	wires := []laneWire{{w, laneSegment(w, 0)}}
+	if cut, _ := laneClearance(group, nil, wires, 162); cut >= 0 {
+		t.Fatal("pushed long parallel runs within 16 pixels")
+	}
+	if cut, _ := laneClearance(group, nil, wires, 154); cut < 0 {
+		t.Fatal("rejected a clear parallel lane")
+	}
+}

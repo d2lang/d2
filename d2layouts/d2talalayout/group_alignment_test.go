@@ -173,3 +173,40 @@ func TestAlignLinkedGroupsKeepsForkJunction(t *testing.T) {
 		}
 	}
 }
+
+func TestAlignLinkedGroupsKeepsConnectedGap(t *testing.T) {
+	t.Parallel()
+	g := layoutgraph.NewGraph()
+	a := clearanceNode(g, 0, 0, 60, 60)
+	b := clearanceNode(g, 140, 0, 60, 60)
+	e := g.Connect(a, b)
+	e.Points = geo.Route{{X: 60, Y: 30}, {X: 140, Y: 30}}
+	e.SourceArrowhead, e.TargetArrowhead = "triangle", "triangle"
+	s := linkedShift{axis: 0, group: map[*layoutgraph.Node]int{a: 1, b: 2}, a: 1, b: 2, da: 38}
+	if _, ok := s.route(e, nil); ok {
+		t.Fatal("alignment consumed the clear span of a two-headed connection")
+	}
+	s.da = 8
+	if _, ok := s.route(e, nil); !ok {
+		t.Fatal("a full connected gap should be sufficient")
+	}
+}
+
+func TestAlignLinkedGroupsKeepsUnrelatedWireClear(t *testing.T) {
+	t.Parallel()
+	g := layoutgraph.NewGraph()
+	a := clearanceNode(g, 0, 0, 100, 160)
+	b := clearanceNode(g, 210, 0, 80, 80)
+	c := clearanceNode(g, 0, 240, 100, 160)
+	e := g.Connect(b, c)
+	e.Points = geo.Route{{X: 210, Y: 40}, {X: 138, Y: 40}, {X: 138, Y: 280}, {X: 100, Y: 280}}
+	before, k := bandGeometry(g)
+	a.TopLeft.X = 22
+	if linkedClear(g, before, k, [][]*geo.Point{e.Points}) {
+		t.Fatal("slide moved an unrelated box within 16 px of a wire")
+	}
+	a.TopLeft.X = 8
+	if !linkedClear(g, before, k, [][]*geo.Point{e.Points}) {
+		t.Fatal("a 30 px wire gap should be sufficient")
+	}
+}
