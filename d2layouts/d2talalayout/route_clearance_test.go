@@ -35,6 +35,13 @@ func TestCenterRouteRuns(t *testing.T) {
 	}{
 		{"empty", nil, 100},
 		{"wall", func(g *layoutgraph.Graph, e *layoutgraph.Edge) { clearanceNode(g, 140, 40, 50, 20) }, 70},
+		{"corner beyond run", func(g *layoutgraph.Graph, e *layoutgraph.Edge) {
+			e.Points[1].X, e.Points[2].X = 100, 100
+			clearanceNode(g, 35, 106, 46, 30)
+		}, 100},
+		{"corner constrains movement", func(g *layoutgraph.Graph, e *layoutgraph.Edge) {
+			clearanceNode(g, 109, 106, 30, 30)
+		}, 40},
 		{"crossing", func(g *layoutgraph.Graph, e *layoutgraph.Edge) {
 			g.Connect(e.From, e.To).Points = []*geo.Point{geo.NewPoint(20, 50), geo.NewPoint(120, 50)}
 		}, 70},
@@ -61,9 +68,9 @@ func TestCenterRouteRuns(t *testing.T) {
 			if tc.setup != nil {
 				tc.setup(g, e)
 			}
-			start, end := *e.SourcePort(), *e.TargetPort()
+			start, end, oldX := *e.SourcePort(), *e.TargetPort(), e.Points[1].X
 			changed, err := centerRouteRuns(t.Context(), g)
-			if err != nil || changed != (tc.want != 40) {
+			if err != nil || changed != (tc.want != oldX) {
 				t.Fatalf("changed=%v err=%v", changed, err)
 			}
 			if *e.SourcePort() != start || *e.TargetPort() != end || len(e.Points) != 4 || *e.Points[1] != (geo.Point{X: tc.want, Y: 0}) || *e.Points[2] != (geo.Point{X: tc.want, Y: 100}) {

@@ -159,6 +159,20 @@ func centerRouteGroup(g *layoutgraph.Graph, obstacles []finishRect, group []rout
 		if b > end+15 || b+h < start-15 {
 			continue
 		}
+		// A corner beyond the end of the run can constrain a move, but
+		// should not pull an otherwise centered line toward the opposite wall.
+		// Keep at least the existing clearance up to the search margin.
+		if b > end || b+h < start {
+			switch {
+			case a+w < x:
+				left = max(left, min(x, a+w+15))
+			case a > x:
+				right = min(right, max(x, a-15))
+			default:
+				return false
+			}
+			continue
+		}
 		if n.IsContainer() && a < x && x < a+w && b <= start && end <= b+h {
 			block(a, a)
 			block(a+w, a+w)
