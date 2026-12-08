@@ -64,6 +64,9 @@ func transpose(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph.Node
 	if edgeAbductions == nil && g.Direction(node.Container) == geo.NONE && isSmallForwardPeerChain(g, node) {
 		return false, nil
 	}
+	if edgeAbductions == nil && isCompactCylinderTableStarNode(g, node) {
+		return false, nil
+	}
 	reachabilityGuard, err := limits.NewWorkGuard(ctx, "TransposeReachability", limits.MaxEngineWorkUnits)
 	if err != nil {
 		return false, err

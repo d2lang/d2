@@ -1691,6 +1691,64 @@ func edgeCanOverlapEdges(edge *layoutgraph.Edge, otherEdges []*layoutgraph.Edge,
 		return false
 	}
 
+	hasTableCol := edge.HasTableColumn()
+	if !hasTableCol {
+		for _, otherEdge := range otherEdges {
+			if otherEdge.HasTableColumn() {
+				hasTableCol = true
+				break
+			}
+		}
+	}
+
+	// Table-column endpoints identify individual rows rather than whole tables,
+	// so bidirectional/undirected column edges may only share segments or ports
+	// when every edge in the set shares the exact same (node, column) endpoint
+	// without being parallel duplicates of one another.
+	if hasTableCol {
+		type columnEndpoint struct {
+			node   *layoutgraph.Node
+			hasCol bool
+			col    int
+		}
+		edgeEnds := func(e *layoutgraph.Edge) (columnEndpoint, columnEndpoint) {
+			a := columnEndpoint{node: e.From}
+			if e.FromTableColumnIndex != nil {
+				a.hasCol = true
+				a.col = *e.FromTableColumnIndex
+			}
+			b := columnEndpoint{node: e.To}
+			if e.ToTableColumnIndex != nil {
+				b.hasCol = true
+				b.col = *e.ToTableColumnIndex
+			}
+			return a, b
+		}
+		a1, b1 := edgeEnds(edge)
+		counts := make(map[columnEndpoint]int, 4)
+		counts[a1]++
+		if b1 != a1 {
+			counts[b1]++
+		}
+		for _, otherEdge := range otherEdges {
+			a2, b2 := edgeEnds(otherEdge)
+			if (a1 == a2 && b1 == b2) || (a1 == b2 && b1 == a2) {
+				return false
+			}
+			counts[a2]++
+			if b2 != a2 {
+				counts[b2]++
+			}
+		}
+		totalEdgeCount := len(otherEdges) + 1
+		for _, count := range counts {
+			if count == totalEdgeCount {
+				return true
+			}
+		}
+		return false
+	}
+
 	// Note: ovg_edge_router treats edges between tables columns as clusters so those are also included here
 	// if edges are of the same cluster, bidirectional / undirected edges can overlap
 	if isClusterEdge {

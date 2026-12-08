@@ -68,11 +68,12 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # stretching and multi-port routing pass, 50,000 bytes for TALA's 5% to 95%
 # side port bounds, center preference, and collinear segment separation,
 # 50,000 bytes for TALA's invisible-spacer routing, container-aware OVG
-# fallback, starved corridor lanes, and diagonal-aware balancing, and 50,000
-# bytes for TALA's peer-cluster crosshatch guards, nested leaf modifier
-# clearances, and occluded container-title rerouting (macos/amd64 measures
-# 47,151,744 bytes).
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-47200000}
+# fallback, starved corridor lanes, and diagonal-aware balancing, 50,000 bytes
+# for TALA's peer-cluster crosshatch guards, nested leaf modifier clearances,
+# and occluded container-title rerouting, and 100,000 bytes for TALA's SQL
+# table column routing, vertical crossing penalties, hierarchy column alignment,
+# and compact cylinder star placement (macos/amd64 measures 47,246,672 bytes).
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-47300000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -84,9 +85,11 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-47200000}
 # TALA's quality-gated elastic node stretching and multi-port routing pass,
 # 50,000 for TALA's 5% to 95% side port bounds and collinear separation,
 # 50,000 for TALA's invisible-spacer routing and container-aware OVG fallback,
-# and 50,000 for TALA's peer-cluster crosshatch guards and nested leaf-modifier
-# / occluded-title rerouting. macOS/amd64 is the largest of the six downloads.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19650000}
+# 50,000 for TALA's peer-cluster crosshatch guards and nested leaf-modifier /
+# occluded-title rerouting, and 50,000 for TALA's SQL table routing, hierarchy
+# alignment, and cylinder star placement. macOS/amd64 is the largest of the six
+# downloads.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19700000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
