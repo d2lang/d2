@@ -25,6 +25,7 @@ const (
 type Graph struct {
 	// Unfortunate, but because we represent root as nil, we need to indicate root hierarchy as a field in graph
 	IsRootHierarchy bool
+	IsTweenSample   bool
 	Nodes           []*Node
 	Edges           []*Edge
 	CellSize        float64

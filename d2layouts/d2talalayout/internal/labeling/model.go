@@ -207,7 +207,10 @@ func labelPositionPreferences(node *layoutgraph.Node) []label.Position {
 func labelPositionPreferenceTranches(node *layoutgraph.Node) [][]label.Position {
 	baseOrder := nodeLabelPositionOrder
 	if node.IsContainer() {
-		if node.Shape != nil && node.Shape.IsRectangular() {
+		// An intermediate corner caption on a pinned container can block
+		// the route that keeps its centered title still across the transition.
+		pinnedSample := node.FixedTopLeft != nil && node.Graph != nil && node.Graph.IsTweenSample
+		if !pinnedSample && node.Shape != nil && node.Shape.IsRectangular() {
 			baseOrder = rectangularContainerLabelPositionOrder
 		} else {
 			baseOrder = containerLabelPositionOrder
