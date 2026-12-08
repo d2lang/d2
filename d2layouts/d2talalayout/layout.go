@@ -465,6 +465,10 @@ func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput
 	if err != nil {
 		return err
 	}
+	best, err = considerRepeatedFans(workCtx, graph, input, best)
+	if err != nil {
+		return err
+	}
 	if best.graph != ordinary.graph || best.graph != preNested || best.graph != preBands {
 		structuralRefined = true
 	}
