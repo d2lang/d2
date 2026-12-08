@@ -1108,3 +1108,83 @@ func TestTALA31_LabelingIgnoresInvisibleEdges(t *testing.T) {
 		t.Fatalf("invisible edge displaced person label to %s, want %s", u.Label.Position, label.OutsideBottomCenter)
 	}
 }
+
+func findAuditShape(t *testing.T, d *d2target.Diagram, id string) d2target.Shape {
+	t.Helper()
+	for _, s := range d.Shapes {
+		if s.ID == id {
+			return s
+		}
+	}
+	t.Fatalf("shape %q not found", id)
+	return d2target.Shape{}
+}
+
+func TestTALAIter1_ClusterEqualizesUnconstrainedSiblingsWithFixedMember(t *testing.T) {
+	src := `
+long: { width: 500 }
+join: { width: 1000 }
+long -> cluster.a
+long -> cluster.b
+long -> cluster.c
+cluster.a -> join
+cluster.b -> join
+cluster.c -> join
+cluster.a.shape: diamond
+cluster.b.shape: diamond
+cluster.c.shape: diamond
+cluster.a.width: 150
+cluster.a.height: 150
+`
+	d, _ := compileAuditDiagram(t, src)
+	a := findAuditShape(t, d, "cluster.a")
+	b := findAuditShape(t, d, "cluster.b")
+	c := findAuditShape(t, d, "cluster.c")
+	if a.Width != 150 || a.Height != 150 {
+		t.Fatalf("fixed member cluster.a = %dx%d, want 150x150", a.Width, a.Height)
+	}
+	if b.Width != 150 || b.Height != 150 || c.Width != 150 || c.Height != 150 {
+		t.Fatalf("unconstrained cluster siblings squished: b=%dx%d c=%dx%d, want 150x150", b.Width, b.Height, c.Width, c.Height)
+	}
+}
+
+func TestTALAIter1_SelfLoopOverhangDoesNotLeakAcrossRanks(t *testing.T) {
+	src := `
+root -> root
+root <- c: loop
+c <- ca
+c <- cb
+c <- cc
+`
+	d, _ := compileAuditDiagram(t, src)
+	ca := findAuditShape(t, d, "ca")
+	cb := findAuditShape(t, d, "cb")
+	cc := findAuditShape(t, d, "cc")
+	gap1 := cb.Pos.X - (ca.Pos.X + ca.Width)
+	gap2 := cc.Pos.X - (cb.Pos.X + cb.Width)
+	if math.Abs(float64(gap1-gap2)) > 4 {
+		t.Fatalf("rank-0 siblings pushed asymmetrically by rank-2 self-loop: gap(ca,cb)=%d gap(cb,cc)=%d", gap1, gap2)
+	}
+}
+
+func TestTALAIter1_PlainTableStillUsesDirectTunnels(t *testing.T) {
+	src := `
+a -> b
+a -> c
+b -> c
+c -> d
+d -> a
+a: { shape: sql_table; id: int }
+b.shape: sql_table
+`
+	d, _ := compileAuditDiagram(t, src)
+	bends := 0
+	for _, conn := range d.Connections {
+		if len(conn.Route) > 2 {
+			bends += len(conn.Route) - 2
+		}
+	}
+	if bends > 2 {
+		t.Fatalf("plain table graph lost direct tunnels: got %d bends, want <= 2", bends)
+	}
+}
