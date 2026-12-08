@@ -77,7 +77,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # for the 31-bug TALA stage audit fixes (macOS/amd64 measured 47,362,432 bytes),
 # and 50,000 bytes for mixed-cluster sizing, post-relayout bus-bar stretching,
 # and post-routing geometry polish (macOS/amd64 measured 47,423,872 bytes).
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-47450000}
+# Allow 50,000 bytes for final gap, route and caption spacing in TALA
+# (macOS/amd64 measured 47,482,208 bytes).
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-47500000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
