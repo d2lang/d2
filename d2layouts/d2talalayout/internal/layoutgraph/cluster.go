@@ -49,10 +49,26 @@ func (c *Cluster) Resize(vessel *Node) {
 	}
 }
 
+func (c *Cluster) hasMixedContainerAndLeaf() bool {
+	hasCont, hasLeaf := false, false
+	for _, n := range c.Nodes {
+		if n == nil {
+			continue
+		}
+		if n.IsContainer() {
+			hasCont = true
+		} else {
+			hasLeaf = true
+		}
+	}
+	return hasCont && hasLeaf
+}
+
 func (c *Cluster) resizeWithWork(vessel *Node, work workStepper) error {
 	if c == nil || vessel == nil {
 		return invariant.New("cluster is missing its vessel")
 	}
+	mixed := c.hasMixedContainerAndLeaf()
 	if !c.FixedSize {
 		nodeWidth, nodeHeight, err := c.maximumsWithWork(work)
 		if err != nil {
@@ -63,11 +79,21 @@ func (c *Cluster) resizeWithWork(vessel *Node, work workStepper) error {
 			if err := work.Step(); err != nil {
 				return err
 			}
-			if node.DesiredWidth == nil {
-				node.Width = nodeWidth
-			}
-			if node.DesiredHeight == nil {
-				node.Height = nodeHeight
+			if mixed {
+				// Preserve natural main-axis height/width on leaves paired with
+				// containers so single-line leaves are not bloated into giant
+				// empty boxes, while aligning cross-axis column widths cleanly
+				// without overriding DesiredWidth or distorting fixed-aspect shapes.
+				if c.Arrangement == Column && node.DesiredWidth == nil && (node.Shape == nil || !node.Shape.AspectRatio1()) {
+					node.Width = nodeWidth
+				}
+			} else {
+				if node.DesiredWidth == nil {
+					node.Width = nodeWidth
+				}
+				if node.DesiredHeight == nil {
+					node.Height = nodeHeight
+				}
 			}
 		}
 	}
@@ -75,22 +101,26 @@ func (c *Cluster) resizeWithWork(vessel *Node, work workStepper) error {
 	if err != nil {
 		return err
 	}
+	padSpan := 0.0
+	if len(c.Nodes) > 1 {
+		padSpan = c.Padding * float64(len(c.Nodes)-1)
+	}
 	if c.Arrangement == Row {
 		totalWidth := 0.0
 		for _, node := range c.Nodes {
 			totalWidth += node.Width
 		}
-		vessel.Width = totalWidth + c.Padding*float64(len(c.Nodes)-1)
+		vessel.Width = totalWidth + padSpan
 		vessel.Height = nodeHeight
 	}
 
 	if c.Arrangement == Column {
-		vessel.Width = nodeWidth
 		totalHeight := 0.0
 		for _, node := range c.Nodes {
 			totalHeight += node.Height
 		}
-		vessel.Height = totalHeight + c.Padding*float64(len(c.Nodes)-1)
+		vessel.Width = nodeWidth
+		vessel.Height = totalHeight + padSpan
 	}
 	return nil
 }

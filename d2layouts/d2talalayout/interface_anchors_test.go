@@ -227,8 +227,32 @@ amd.exi -- RTC
 	if ibm == nil {
 		t.Fatalf("missing ibm container")
 	}
-	if ibm.Width > 660 {
-		t.Fatalf("expected folded ibm container width <= 660, got %.0f", ibm.Width)
+	if ibm.Height > 305 || ibm.Width > 740 {
+		t.Fatalf("expected compact 2x2 ibm container (<=740x305), got %.0fx%.0f", ibm.Width, ibm.Height)
+	}
+	radeon := byID["amd.radeon"]
+	if radeon == nil {
+		t.Fatalf("missing amd.radeon node")
+	}
+	if radeon.Height > nat1["amd.radeon"][1]+10 {
+		t.Fatalf("expected amd.radeon mixed-cluster leaf height near natural %.0f, got %.0f", nat1["amd.radeon"][1], radeon.Height)
+	}
+	sata, dram := byID["amd.sata"], byID["amd.dram"]
+	if sata != nil && dram != nil {
+		sMidY := sata.TopLeft.Y + sata.Height/2
+		dMidY := dram.TopLeft.Y + dram.Height/2
+		if math.Abs(sMidY-dMidY) > 1.5 {
+			t.Fatalf("expected amd.sata and amd.dram baseline-aligned, got midY %.1f vs %.1f", sMidY, dMidY)
+		}
+	}
+	totalBends := 0
+	for _, e := range g1.Edges {
+		if len(e.Route) > 2 {
+			totalBends += len(e.Route) - 2
+		}
+	}
+	if totalBends > 4 {
+		t.Fatalf("expected total bends <= 4, got %d", totalBends)
 	}
 
 	// Verify determinism across repeated default-seed runs.

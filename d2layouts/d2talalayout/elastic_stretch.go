@@ -207,7 +207,7 @@ func considerElasticStretch(
 	input seedInput,
 	incumbent seedResult,
 ) (seedResult, error) {
-	if incumbent.graph == nil || incumbent.elasticDirected ||
+	if incumbent.graph == nil ||
 		len(incumbent.graph.Nodes) > 120 || len(incumbent.graph.Edges) > 180 ||
 		incumbent.centeredBranches {
 		return incumbent, nil
@@ -223,35 +223,17 @@ func considerElasticStretch(
 	// Check whether any plain unconstrained leaf acts as a shared-side bus bar
 	// (>=3 edges all arriving from the same vertical or horizontal side, with at
 	// least one bent edge that widening/lengthening can straighten cleanly).
-	hasBusBarOpportunity := false
-	busExpansions := make(map[layoutgraph.EntityID]engine.ElasticNodeExpansion)
 	measuredByID := make(map[layoutgraph.EntityID]*layoutgraph.Node, len(input.graph.Nodes))
 	for _, m := range input.graph.Nodes {
 		if m != nil {
 			measuredByID[m.ID] = m
 		}
 	}
-	for _, n := range incumbent.graph.Nodes {
-		if n == nil || n.IsContainer() || n.TopLeft == nil || len(n.Edges) < 3 {
-			continue
-		}
-		if !placement.IsElasticStretchable(n) || n.Hierarchy != nil {
-			continue
-		}
-		if (incumbent.graph.NodeToTree != nil && incumbent.graph.NodeToTree[n] != nil) || incumbent.graph.IsTreeSentinel(n) {
-			continue
-		}
-		orig := measuredByID[n.ID]
-		if orig == nil {
-			continue
-		}
-		if exp, ok := computeBusBarExpansion(n, orig); ok {
-			busExpansions[n.ID] = exp
-			hasBusBarOpportunity = true
-		}
-	}
+	busExpansions := collectBusBarExpansions(incumbent.graph, measuredByID)
+	hasBusBarOpportunity := len(busExpansions) > 0
 
-	cleanWithoutBus := (beforeSnap.hardDefects == 0 && beforeSnap.diags == 0 && beforeSnap.penalty <= 0.01) ||
+	cleanWithoutBus := incumbent.elasticDirected ||
+		(beforeSnap.hardDefects == 0 && beforeSnap.diags == 0 && beforeSnap.penalty <= 0.01) ||
 		(beforeSnap.hardDefects == 0 && beforeSnap.hidden == 0 && beforeSnap.diags == 0 &&
 			beforeSnap.crowded == 0 && beforeSnap.intCross == 0 && beforeSnap.crossings == 0 &&
 			beforeSnap.detour < 0.35)
@@ -581,6 +563,28 @@ func considerElasticStretch(
 			}
 		}
 
+		// Candidate B2: Isolated bus-bar stretch when combined expansions did not
+		// apply cleanly (prevents an unrelated hub stretch from blocking a bus bar).
+		if !cleanWithoutBus && len(busExpansions) > 0 && len(candBExp) > len(busExpansions) {
+			if err := ctx.Err(); err != nil {
+				return seedResult{}, err
+			}
+			graphB2, err := engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, busExpansions, incumbent.elasticDirected)
+			if err != nil {
+				if isContextCancelErr(ctx, err) {
+					return seedResult{}, err
+				}
+			} else {
+				cand, snap, ok, evalErr := evaluateCandidate(graphB2)
+				if evalErr != nil {
+					return seedResult{}, evalErr
+				}
+				if ok {
+					best, bestSnap = cand, snap
+				}
+			}
+		}
+
 		// Candidate C: Routing-driven axis-aware Pass-2 relayout.
 		canRelayout := !cleanWithoutBus && incumbent.elasticAllowRelayout
 		if len(incumbent.graph.NodeToTree) > 0 && len(incumbent.graph.Directions) == 0 {
@@ -608,8 +612,56 @@ func considerElasticStretch(
 				}
 			}
 		}
+		// If an earlier candidate (such as Pass-2 relayout Candidate C) won and
+		// opened a fresh shared-side bus-bar opportunity, apply one bounded
+		// in-place bus-bar stretch on best before returning.
+		if best.graph != incumbent.graph {
+			if postBus := collectBusBarExpansions(best.graph, measuredByID); len(postBus) > 0 {
+				graphBus, errBus := engine.StretchElasticCandidate(candCtx, best.graph, input.graph, postBus, incumbent.elasticDirected)
+				if errBus != nil {
+					if isContextCancelErr(ctx, errBus) {
+						return seedResult{}, errBus
+					}
+				} else if graphBus != nil && graphBus != best.graph {
+					candBus, snapBus, okBus, evalErrBus := evaluateCandidate(graphBus)
+					if evalErrBus != nil {
+						return seedResult{}, evalErrBus
+					}
+					if okBus {
+						best, bestSnap = candBus, snapBus
+					}
+				}
+			}
+		}
 		return best, nil
 	})
+}
+
+func collectBusBarExpansions(
+	g *layoutgraph.Graph,
+	measuredByID map[layoutgraph.EntityID]*layoutgraph.Node,
+) map[layoutgraph.EntityID]engine.ElasticNodeExpansion {
+	out := make(map[layoutgraph.EntityID]engine.ElasticNodeExpansion)
+	if g == nil {
+		return out
+	}
+	for _, n := range g.Nodes {
+		if n == nil || n.IsContainer() || n.TopLeft == nil || len(n.Edges) < 3 {
+			continue
+		}
+		if !placement.IsElasticStretchable(n) || n.Hierarchy != nil {
+			continue
+		}
+		if (g.NodeToTree != nil && g.NodeToTree[n] != nil) || g.IsTreeSentinel(n) {
+			continue
+		}
+		if orig := measuredByID[n.ID]; orig != nil {
+			if exp, ok := computeBusBarExpansion(n, orig); ok {
+				out[n.ID] = exp
+			}
+		}
+	}
+	return out
 }
 
 // computeBusBarExpansion detects plain leaf nodes that act as shared-side bus
