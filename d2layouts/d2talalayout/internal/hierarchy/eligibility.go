@@ -31,8 +31,40 @@ func Candidates(graph *layoutgraph.Graph) map[*layoutgraph.Node]struct{} {
 }
 
 func isSimpleCandidate(graph *layoutgraph.Graph, node *layoutgraph.Node) bool {
-	return !(node.IsContainer() || graph.IsTreeSentinel(node) || node.IsClusterVessel() ||
-		graph.IsSequenceVessel(node) || node.Cluster != nil)
+	if node.IsContainer() || graph.IsTreeSentinel(node) || node.IsClusterVessel() ||
+		graph.IsSequenceVessel(node) || node.Cluster != nil {
+		return false
+	}
+	if node.RigidSize && hasMultipleNestedAnchors(node) {
+		return false
+	}
+	return true
+}
+
+func hasMultipleNestedAnchors(node *layoutgraph.Node) bool {
+	var firstID string
+	record := func(anchor layoutgraph.NestedAnchor) bool {
+		if !anchor.Valid {
+			return false
+		}
+		if firstID == "" {
+			firstID = anchor.ID
+			return false
+		}
+		return anchor.ID != firstID
+	}
+	for _, e := range node.Edges {
+		if e == nil || !e.HasNestedAnchor() {
+			continue
+		}
+		if e.From == node && record(e.FromAnchor) {
+			return true
+		}
+		if e.To == node && record(e.ToAnchor) {
+			return true
+		}
+	}
+	return false
 }
 
 // Hierarchy containers grow only horizontally. These shapes can grow in one

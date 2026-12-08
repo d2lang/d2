@@ -20,7 +20,7 @@ func implicitStepTransition(e *layoutgraph.Edge) bool {
 	ordinaryHead := func(h layoutgraph.Arrowhead) bool {
 		return h == "" || h == layoutgraph.NoArrowhead || h == layoutgraph.TriangleArrowhead
 	}
-	return !e.KeepExplicit && !e.IsLoop() && !e.IsInvisible && !e.IsCurve && !e.HasTableColumn() &&
+	return !e.KeepExplicit && !e.IsNestedProxy && !e.IsLoop() && !e.IsInvisible && !e.IsCurve && !e.HasTableColumn() &&
 		e.Label == nil && e.SourceArrowheadLabel == nil && e.TargetArrowheadLabel == nil &&
 		e.Style == (layoutgraph.EdgeStyle{}) && ordinaryHead(e.SourceArrowhead) && ordinaryHead(e.TargetArrowhead) &&
 		!(e.HasSourceArrow() && e.HasTargetArrow())
@@ -52,7 +52,7 @@ func identifySequences(active map[*layoutgraph.Node]struct{}, nodes []*layoutgra
 		if err := guard.Step(); err != nil {
 			return nil, err
 		}
-		if _, present := active[n]; present && n.IsSequenceStep() && !n.IsInvisible && !n.IsContainer() && n.FixedTopLeft == nil &&
+		if _, present := active[n]; present && n.IsSequenceStep() && !n.RigidSize && !n.IsInvisible && !n.IsContainer() && n.FixedTopLeft == nil &&
 			(n.Sequence == nil || n.Sequence.IsActive()) {
 			steps = append(steps, n)
 		}

@@ -28,7 +28,7 @@ func HasParallelBands(g *layoutgraph.Graph) bool {
 		levels[f.HierarchyLevel()] = true
 	}
 	for _, n := range g.Nodes {
-		if n.FixedTopLeft != nil || len(n.Nears) > 0 || n.Sequence != nil || n.Cluster != nil || n.IsInvisible || n.Is3D || n.IsMultiple || n.Icon != nil {
+		if n.FixedTopLeft != nil || n.RigidSize || len(n.Nears) > 0 || n.Sequence != nil || n.Cluster != nil || n.IsInvisible || n.Is3D || n.IsMultiple || n.Icon != nil {
 			return false
 		}
 		if kind := n.ShapeType(); kind != "" && kind != shape.SQUARE_TYPE {
@@ -41,7 +41,7 @@ func HasParallelBands(g *layoutgraph.Graph) bool {
 	adjacent := 0
 	for _, e := range g.Edges {
 		a, b, ok := e.DirectedEndpoints()
-		if !ok || a.Container == nil || b.Container == nil || a.Container.HierarchyLevel() >= b.Container.HierarchyLevel() || e.IsInvisible || e.IsCurve || e.Label != nil || e.HasTableColumn() || e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil {
+		if !ok || a.Container == nil || b.Container == nil || a.Container.HierarchyLevel() >= b.Container.HierarchyLevel() || e.IsInvisible || e.IsCurve || e.Label != nil || e.HasTableColumn() || e.HasNestedAnchor() || e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil {
 			return false
 		}
 		if b.Container.HierarchyLevel() == a.Container.HierarchyLevel()+1 {
@@ -173,7 +173,7 @@ func PlaceParallelBands(ctx context.Context, g *layoutgraph.Graph, grow bool) (b
 			_, h := geom(n)
 			center := baseCenter(n)
 			s := spans[n]
-			if grow && len(neighbors[n]) > 1 && (horizontal && n.DesiredHeight == nil || !horizontal && n.DesiredWidth == nil) {
+			if grow && !n.RigidSize && len(neighbors[n]) > 1 && (horizontal && n.DesiredHeight == nil || !horizontal && n.DesiredWidth == nil) {
 				// Request only the interval needed to reach another occupied lane.
 				// Stop at the existing lane boundary and preserve the sibling gap.
 				need := h

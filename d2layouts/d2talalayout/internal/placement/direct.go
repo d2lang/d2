@@ -576,17 +576,71 @@ func direct(ctx context.Context, graph *layoutgraph.Graph, nodes layoutgraph.Nod
 	if !transforms.mirrorX && !transforms.mirrorY {
 		return nil
 	}
+	hasNestedAnchors := false
+	for _, node := range nodes {
+		for _, e := range node.Edges {
+			if e.HasNestedAnchor() {
+				hasNestedAnchors = true
+				break
+			}
+		}
+		if hasNestedAnchors {
+			break
+		}
+	}
 	if !options.checkEdgeLength {
-		return mirrorAxesInContainer(ctx, graph, container, transforms.mirrorX, transforms.mirrorY)
+		if !hasNestedAnchors {
+			return mirrorAxesInContainer(ctx, graph, container, transforms.mirrorX, transforms.mirrorY)
+		}
+		beforeCrossings, err := placementcost.GraphEdgeCrossings(ctx, graph)
+		if err != nil {
+			return err
+		}
+		originalPositions, err := snapshotNodePositionsContext(ctx, "Direct", graph.Nodes)
+		if err != nil {
+			return err
+		}
+		originalTreeOrientations := make(map[*layoutgraph.Tree]geo.Orientation)
+		for _, snapshot := range originalPositions {
+			if tree := graph.NodeToTree[snapshot.node]; tree != nil {
+				originalTreeOrientations[tree] = tree.Orientation
+			}
+		}
+		if err := mirrorAxesInContainer(ctx, graph, container, transforms.mirrorX, transforms.mirrorY); err != nil {
+			return err
+		}
+		afterCrossings, err := placementcost.GraphEdgeCrossings(ctx, graph)
+		if err != nil {
+			restoreNodePositions(originalPositions)
+			for tree, orientation := range originalTreeOrientations {
+				tree.Orientation = orientation
+			}
+			return err
+		}
+		if afterCrossings > beforeCrossings {
+			restoreNodePositions(originalPositions)
+			for tree, orientation := range originalTreeOrientations {
+				tree.Orientation = orientation
+			}
+		}
+		return nil
 	}
 	currentLength, err := placementcost.EdgeLength(ctx, graph, placementcost.EdgeLengthOptions{EdgeAbductions: nil, IncludeNodeSizes: true, EnforceMinimumGap: false, PenalizeDirection: true})
 	if err != nil {
 		return err
 	}
+	var currentCrossings int64
+	if hasNestedAnchors {
+		currentCrossings, err = placementcost.GraphEdgeCrossings(ctx, graph)
+		if err != nil {
+			return err
+		}
+	}
 	transaction, err := graph.NewRequestTransaction(ctx, layoutgraph.TransactionOptions{AffectContainers: true})
 	if err != nil {
 		return err
 	}
+	defer transaction.Release()
 	transaction.AddOp(func() error {
 		return mirrorAxesInContainer(ctx, graph, container, transforms.mirrorX, transforms.mirrorY)
 	})
@@ -595,6 +649,17 @@ func direct(ctx context.Context, graph *layoutgraph.Graph, nodes layoutgraph.Nod
 			return nil
 		}
 		return err
+	}
+	if hasNestedAnchors {
+		newCrossings, err := placementcost.GraphEdgeCrossings(ctx, graph)
+		if err != nil {
+			transaction.Rollback()
+			return err
+		}
+		if newCrossings > currentCrossings {
+			transaction.Rollback()
+			return nil
+		}
 	}
 	newLength, err := placementcost.EdgeLength(ctx, graph, placementcost.EdgeLengthOptions{EdgeAbductions: nil, IncludeNodeSizes: true, EnforceMinimumGap: false, PenalizeDirection: true})
 	if err != nil {

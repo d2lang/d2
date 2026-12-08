@@ -138,7 +138,7 @@ func isValidRememberedSequence(
 			return false, nil
 		}
 		seen[node] = struct{}{}
-		if _, active := activeNodes[node]; !active || node.Graph != graph || !node.IsSequenceStep() || node.IsInvisible || node.FixedTopLeft != nil {
+		if _, active := activeNodes[node]; !active || node.Graph != graph || !node.IsSequenceStep() || node.IsInvisible || node.FixedTopLeft != nil || node.RigidSize {
 			return false, nil
 		}
 		if node.Sequence != sequence || node.Container != sequence.Container {

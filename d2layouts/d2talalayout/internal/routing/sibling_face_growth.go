@@ -25,7 +25,7 @@ func (s *siblingFaceGrowth) restore() {
 // new straight branch. Stay inside the existing envelope and preserve the
 // measured-size cap used by the flat visibility solver.
 func (env fanObstacles) fitSiblingFace(hub *layoutgraph.Node, edges []*layoutgraph.Edge, t *nestedTrack, s *siblingFaceGrowth) error {
-	if s == nil || len(hub.Edges) != len(edges) || hub.IsContainer() || hub.FixedTopLeft != nil || len(hub.Nears) > 0 || hub.Shape.AspectRatio1() || hub.Icon != nil ||
+	if s == nil || len(hub.Edges) != len(edges) || hub.IsContainer() || hub.FixedTopLeft != nil || hub.RigidSize || len(hub.Nears) > 0 || hub.Shape.AspectRatio1() || hub.Icon != nil ||
 		hub.Label != nil && (hub.Label.Position != label.InsideMiddleCenter || hub.Label.Width > hub.Width || hub.Label.Height > hub.Height) {
 		return nil
 	}
@@ -70,7 +70,7 @@ func (env fanObstacles) fitSiblingFace(hub *layoutgraph.Node, edges []*layoutgra
 		s.min, s.max = env.g.BoundingBox()
 	}
 	n := s.measured[hub.ID]
-	if n == nil || t.dir.IsVertical() && n.DesiredWidth != nil || t.dir.IsHorizontal() && n.DesiredHeight != nil {
+	if n == nil || n.RigidSize || t.dir.IsVertical() && n.DesiredWidth != nil || t.dir.IsHorizontal() && n.DesiredHeight != nil {
 		return nil
 	}
 	natural := n.Height

@@ -14,6 +14,16 @@ import (
 
 const edgeStrokeWidth = 3.0
 
+// NestedAnchor records an extracted nested diagram child's bounding box
+// relative to its placeholder host's TopLeft. Stored by value so snapshots and
+// clones preserve it without pointer aliasing.
+type NestedAnchor struct {
+	ID            string
+	X, Y          float64
+	Width, Height float64
+	Valid         bool
+}
+
 type Edge struct {
 	D2ID   *string
 	ID     EntityID
@@ -46,6 +56,12 @@ type Edge struct {
 	// edges between SQL Table shapes
 	FromTableColumnIndex *int
 	ToTableColumnIndex   *int
+
+	// Synthetic proxy edges projected from extracted nested diagrams (e.g. grids
+	// or sequence diagrams) onto their visible placeholder hosts.
+	FromAnchor    NestedAnchor
+	ToAnchor      NestedAnchor
+	IsNestedProxy bool
 
 	IsInvisible bool
 	Style       EdgeStyle
@@ -239,6 +255,12 @@ func (e *Edge) isBetweenTableColumns() bool {
 
 func (e *Edge) hasTableColumn() bool {
 	return e.FromTableColumnIndex != nil || e.ToTableColumnIndex != nil
+}
+
+// HasNestedAnchor reports whether either endpoint anchors to a child inside an
+// extracted nested diagram host.
+func (e *Edge) HasNestedAnchor() bool {
+	return e != nil && (e.FromAnchor.Valid || e.ToAnchor.Valid)
 }
 
 func (e *Edge) isClusterEdge() bool {

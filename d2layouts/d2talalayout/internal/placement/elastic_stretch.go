@@ -13,7 +13,7 @@ import (
 // outline stretches gracefully to create extra routing surface area without
 // distorting iconic silhouettes, aspect-locked shapes, or structured rows.
 func IsElasticStretchable(n *layoutgraph.Node) bool {
-	if n == nil || n.IsContainer() || n.FixedTopLeft != nil || n.IsTable() || n.IsClass() ||
+	if n == nil || n.RigidSize || n.IsContainer() || n.FixedTopLeft != nil || n.IsTable() || n.IsClass() ||
 		n.IsImage() || n.IsInvisible || n.Shape == nil || n.Shape.AspectRatio1() || n.Sequence != nil ||
 		n.Is3D || n.IsMultiple {
 		return false

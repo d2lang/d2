@@ -30,7 +30,7 @@ type visibilityNode struct {
 }
 
 func (n visibilityNode) flexibleWidth(horizontal bool) bool {
-	if n.measured.Shape.AspectRatio1() {
+	if n.measured.Shape.AspectRatio1() || n.measured.RigidSize {
 		return false
 	}
 	if horizontal {

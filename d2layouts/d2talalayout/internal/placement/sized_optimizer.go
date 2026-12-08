@@ -405,7 +405,11 @@ func (optim *sizedOptimizer) optimizeGuarded(ctx context.Context, temp float64, 
 		if err != nil {
 			return false, err
 		}
-		minimizingSelf := len(protrudingChildren) == 0
+		hasSelfAnchor, err := nodeHasSelfNestedAnchor(node, guard)
+		if err != nil {
+			return false, err
+		}
+		minimizingSelf := len(protrudingChildren) == 0 && !hasSelfAnchor
 
 		medianPoint, err := optim.medianPointGuarded(node, temp, protrudingChildren, guard)
 		if err != nil {
@@ -599,6 +603,15 @@ func (optim *sizedOptimizer) medianPointGuarded(node *layoutgraph.Node, temp flo
 		}
 		medianX -= (childrenMedianX - node.TopLeft.X/optim.cellSize)
 		medianY -= (childrenMedianY - node.TopLeft.Y/optim.cellSize)
+	} else {
+		offsetX, offsetY, ok, err := selfNestedAnchorMedianOffset(node, optim.cellSize, guard)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			medianX -= offsetX
+			medianY -= offsetY
+		}
 	}
 
 	if fixedOrigin != nil {
@@ -644,6 +657,65 @@ func (optim *sizedOptimizer) protrudingChildrenGuarded(node *layoutgraph.Node, g
 		}
 	}
 	return protrudingChildren, nil
+}
+
+func nodeHasSelfNestedAnchor(node *layoutgraph.Node, guard *limits.OptimizationWorkGuard) (bool, error) {
+	if node == nil || node.IsContainer() {
+		return false, nil
+	}
+	for _, e := range node.Edges {
+		if err := guard.Step(); err != nil {
+			return false, err
+		}
+		if e == nil || !e.HasNestedAnchor() {
+			continue
+		}
+		if (e.From == node && e.FromAnchor.Valid) || (e.To == node && e.ToAnchor.Valid) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func selfNestedAnchorMedianOffset(node *layoutgraph.Node, cellSize float64, guard *limits.OptimizationWorkGuard) (float64, float64, bool, error) {
+	if node == nil || node.IsContainer() || cellSize <= 0 || math.IsNaN(cellSize) || math.IsInf(cellSize, 0) {
+		return 0, 0, false, nil
+	}
+	var xs, ys []float64
+	for _, e := range node.Edges {
+		if err := guard.Step(); err != nil {
+			return 0, 0, false, err
+		}
+		if e == nil || !e.HasNestedAnchor() {
+			continue
+		}
+		if e.From == node && e.FromAnchor.Valid {
+			xs = append(xs, (e.FromAnchor.X+e.FromAnchor.Width/2)/cellSize)
+			ys = append(ys, (e.FromAnchor.Y+e.FromAnchor.Height/2)/cellSize)
+		}
+		if e.To == node && e.ToAnchor.Valid {
+			xs = append(xs, (e.ToAnchor.X+e.ToAnchor.Width/2)/cellSize)
+			ys = append(ys, (e.ToAnchor.Y+e.ToAnchor.Height/2)/cellSize)
+		}
+	}
+	if len(xs) == 0 {
+		return 0, 0, false, nil
+	}
+	if err := guard.AddSort(len(xs)); err != nil {
+		return 0, 0, false, err
+	}
+	if err := guard.AddSort(len(ys)); err != nil {
+		return 0, 0, false, err
+	}
+	xsort.Ordered(xs)
+	xsort.Ordered(ys)
+	mid := len(xs) / 2
+	mx, my := xs[mid], ys[mid]
+	if len(xs)%2 == 0 {
+		mx = (xs[mid-1] + xs[mid]) / 2
+		my = (ys[mid-1] + ys[mid]) / 2
+	}
+	return mx, my, true, nil
 }
 
 func (optim *sizedOptimizer) findClosestUnoccupiedDistanceGuarded(node *layoutgraph.Node, p *geo.Point, minimizingSelf bool, checked *optimizerCheckedSet, guard *limits.OptimizationWorkGuard) (float64, error) {

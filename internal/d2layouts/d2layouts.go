@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/d2lang/d2/d2graph"
@@ -13,6 +14,7 @@ import (
 	"github.com/d2lang/d2/internal/d2layouts/d2near"
 	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
 	d2sequence2 "github.com/d2lang/d2/internal/d2layouts/d2sequence2"
+	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
 	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -323,7 +325,11 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 					g.IsPartialLayout = true
 					defer func() { g.IsPartialLayout = alreadyPartial }()
 				}
-				return coreLayout(ctx, g)
+				layoutCtx := ctx
+				if hints := buildNestedLayoutHints(g, extractedOrder, extracted, extractedEdges, extractedEdgeIDs); hints != nil {
+					layoutCtx = nestedhints.WithLayoutHints(ctx, hints)
+				}
+				return coreLayout(layoutCtx, g)
 			}()
 			if err != nil {
 				return err
@@ -863,4 +869,109 @@ func FitToGraph(container *d2graph.Object, nestedGraph *d2graph.Graph, padding g
 	}
 	container.Width = padding.Left + width + padding.Right
 	container.Height = padding.Top + height + padding.Bottom
+}
+
+func buildNestedLayoutHints(
+	g *d2graph.Graph,
+	extractedOrder []string,
+	extracted map[string]*d2graph.Graph,
+	extractedEdges []*d2graph.Edge,
+	extractedEdgeIDs []edgeIDs,
+) *nestedhints.LayoutHints {
+	if len(extractedOrder) == 0 || len(extractedEdges) == 0 {
+		return nil
+	}
+	presentObjects := make(map[string]struct{}, len(g.Objects))
+	for _, o := range g.Objects {
+		presentObjects[o.AbsID()] = struct{}{}
+	}
+	rigidHosts := make(map[string]struct{}, len(extractedOrder))
+	childAnchors := make(map[string]nestedhints.EndpointAnchor)
+	for _, hostID := range extractedOrder {
+		if _, ok := presentObjects[hostID]; !ok {
+			continue
+		}
+		rigidHosts[hostID] = struct{}{}
+		nestedGraph := extracted[hostID]
+		if nestedGraph == nil {
+			continue
+		}
+		for _, o := range nestedGraph.Objects {
+			if o == nil || o.TopLeft == nil {
+				continue
+			}
+			x, y, w, h := o.TopLeft.X, o.TopLeft.Y, o.Width, o.Height
+			if math.IsNaN(x) || math.IsInf(x, 0) ||
+				math.IsNaN(y) || math.IsInf(y, 0) ||
+				math.IsNaN(w) || math.IsInf(w, 0) ||
+				math.IsNaN(h) || math.IsInf(h, 0) ||
+				w <= 0 || h <= 0 ||
+				math.Abs(x) > 1e9 || math.Abs(y) > 1e9 || w > 1e9 || h > 1e9 {
+				continue
+			}
+			childAbsID := hostID + "." + o.AbsID()
+			childAnchors[childAbsID] = nestedhints.EndpointAnchor{
+				HostAbsID:  hostID,
+				ChildAbsID: childAbsID,
+				RelBox:     geo.NewBox(o.TopLeft.Copy(), w, h),
+			}
+		}
+	}
+	if len(rigidHosts) == 0 {
+		return nil
+	}
+	resolve := func(absID string) (nestedhints.EndpointAnchor, bool) {
+		if anchor, ok := childAnchors[absID]; ok {
+			return anchor, true
+		}
+		if _, ok := presentObjects[absID]; ok {
+			return nestedhints.EndpointAnchor{HostAbsID: absID}, true
+		}
+		return nestedhints.EndpointAnchor{}, false
+	}
+	edges := make([]nestedhints.ProxyEdge, 0, len(extractedEdges))
+	for i, e := range extractedEdges {
+		if e == nil || i >= len(extractedEdgeIDs) {
+			continue
+		}
+		ids := extractedEdgeIDs[i]
+		src, ok := resolve(ids.srcID)
+		if !ok {
+			continue
+		}
+		dst, ok := resolve(ids.dstID)
+		if !ok {
+			continue
+		}
+		if src.HostAbsID == dst.HostAbsID {
+			continue
+		}
+		isInvisible := false
+		if e.Style.Opacity != nil {
+			if f, err := strconv.ParseFloat(e.Style.Opacity.Value, 64); err == nil && f == 0 {
+				isInvisible = true
+			}
+		}
+		if e.Style.Stroke != nil && strings.EqualFold(e.Style.Stroke.Value, "transparent") {
+			isInvisible = true
+		}
+		edges = append(edges, nestedhints.ProxyEdge{
+			Src:         src,
+			Dst:         dst,
+			SrcArrow:    e.SrcArrow,
+			DstArrow:    e.DstArrow,
+			Label:       e.Label.Value,
+			LabelWidth:  e.LabelDimensions.Width,
+			LabelHeight: e.LabelDimensions.Height,
+			IsInvisible: isInvisible,
+		})
+	}
+	if len(edges) == 0 {
+		return nil
+	}
+	return &nestedhints.LayoutHints{
+		Graph:      g,
+		RigidHosts: rigidHosts,
+		Edges:      edges,
+	}
 }

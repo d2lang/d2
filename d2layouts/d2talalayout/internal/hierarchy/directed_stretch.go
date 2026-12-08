@@ -37,7 +37,7 @@ func IsStretchableDirectedLeaf(
 	horizontal bool,
 	authoredNears, fixedSize map[layoutgraph.EntityID]bool,
 ) bool {
-	if measured == nil || n == nil || n.IsContainer() || n.FixedTopLeft != nil || authoredNears[n.ID] || fixedSize[n.ID] {
+	if measured == nil || n == nil || n.IsContainer() || n.FixedTopLeft != nil || n.RigidSize || measured.RigidSize || authoredNears[n.ID] || fixedSize[n.ID] {
 		return false
 	}
 	if n.IsInvisible || n.IsTable() || n.IsClass() || n.Is3D || n.IsMultiple || n.Icon != nil || n.Shape.AspectRatio1() || len(n.LoopOffsets) > 0 {

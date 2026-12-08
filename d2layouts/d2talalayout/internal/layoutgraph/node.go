@@ -684,6 +684,10 @@ type Node struct {
 	// The node should be be these dimensions, but containers can still grow to fit their children
 	DesiredWidth  *float64
 	DesiredHeight *float64
+	// RigidSize marks a pre-laid-out nested diagram placeholder (e.g. grid or
+	// sequence diagram) whose dimensions must not be prescaled or elastically
+	// stretched during parent layout.
+	RigidSize bool
 
 	// LoopOffsets contains the distance (offset) from the node bounding box
 	// to loop borders as shown in the example below.

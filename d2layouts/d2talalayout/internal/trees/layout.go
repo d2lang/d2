@@ -79,6 +79,42 @@ func extractTreesInContainer(g *layoutgraph.Graph, container *layoutgraph.Node, 
 			isTerminal[n] = true
 		}
 	}
+	// Keep pre-laid-out nested diagram placeholders (e.g. grids/sequences) and
+	// their direct anchored neighbors out of tree extraction so anchor-aware
+	// placement can position them around specific internal child offsets.
+	for _, n := range containerNodes {
+		if err := guard.Step(); err != nil {
+			return nil, err
+		}
+		if !n.RigidSize {
+			continue
+		}
+		hasAnchored := false
+		for _, e := range n.Edges {
+			if err := guard.Step(); err != nil {
+				return nil, err
+			}
+			if e.HasNestedAnchor() {
+				hasAnchored = true
+				break
+			}
+		}
+		if !hasAnchored {
+			continue
+		}
+		isTerminal[n] = true
+		for _, e := range n.Edges {
+			if err := guard.Step(); err != nil {
+				return nil, err
+			}
+			if !e.HasNestedAnchor() {
+				continue
+			}
+			if adj := n.Adjacent(e); adj != nil && adj.Container == container {
+				isTerminal[adj] = true
+			}
+		}
+	}
 	// Keep branching diamonds whose incident edges fit on their 4 corners
 	// (<= 4 edges) and their direct neighbors out of single-port tree extraction
 	// so each decision branch attaches to its own corner, while larger subtrees
