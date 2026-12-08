@@ -327,6 +327,10 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 			return err
 		}
 	}
+	best, err = considerGeometryPolish(workCtx, input, best)
+	if err != nil {
+		return err
+	}
 	best = considerDenseQualityFallback(workCtx, graph, input, best)
 	applyNonOrthogonalHierarchyContainers(graph, input, best)
 	return applySeedResult(workCtx, graph, best)
