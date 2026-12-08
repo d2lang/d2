@@ -229,3 +229,13 @@ func labelPositionPreferenceTranches(node *layoutgraph.Node) [][]label.Position 
 	}
 	return tranches
 }
+
+func isSideOutsideLabel(position label.Position) bool {
+	switch position {
+	case label.OutsideLeftTop, label.OutsideLeftMiddle, label.OutsideLeftBottom,
+		label.OutsideRightTop, label.OutsideRightMiddle, label.OutsideRightBottom:
+		return true
+	default:
+		return false
+	}
+}
