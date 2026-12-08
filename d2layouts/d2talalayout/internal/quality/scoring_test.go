@@ -307,3 +307,37 @@ func requireCanceledAt(t *testing.T, err error, location string) {
 		t.Fatalf("cancellation error = %v, want operation %q", err, location)
 	}
 }
+
+func TestCrossContainerCrossingsRequireAnExternalWire(t *testing.T) {
+	a, b := layoutgraph.NewNode(1, 5, 5), layoutgraph.NewNode(2, 5, 5)
+	c, d := layoutgraph.NewNode(3, 5, 5), layoutgraph.NewNode(4, 5, 5)
+	frame := layoutgraph.NewNode(5, 50, 50)
+	first := &layoutgraph.Edge{From: a, To: b, Points: []*geo.Point{geo.NewPoint(0, 5), geo.NewPoint(10, 5)}}
+	second := &layoutgraph.Edge{From: c, To: d, Points: []*geo.Point{geo.NewPoint(5, 0), geo.NewPoint(5, 10)}}
+	edges := []*layoutgraph.Edge{first, second}
+	for _, tc := range []struct {
+		name     string
+		from, to *layoutgraph.Node
+		want     int64
+	}{
+		{"both local", nil, nil, 0},
+		{"entering", nil, frame, 1},
+		{"leaving", frame, nil, 1},
+		{"local in different scopes", frame, frame, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c.Container, d.Container = tc.from, tc.to
+			guard, err := limits.NewWorkGuard(t.Context(), "Inspect", 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			counts, err := countRouteCrossings(edges, guard, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if counts.interior != 1 || counts.crossContainer != tc.want {
+				t.Fatalf("got %+v, want one interior crossing and %d involving an external wire", counts, tc.want)
+			}
+		})
+	}
+}

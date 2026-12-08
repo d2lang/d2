@@ -42,7 +42,7 @@ func measureLabels(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGuard
 			}
 			appendLabel(geo.Box{TopLeft: node.LabelTopLeft(node.Label.Position, node.Label.Width, node.Label.Height), Width: node.Label.Width, Height: node.Label.Height}, node, nil, inspectionItem{node.ID, nodeText})
 		}
-		if node.Icon != nil && !node.IsImage() {
+		if node.Icon != nil && !node.IsImage() && node.Icon.Position != label.Unset {
 			if node.Icon.Position.IsOutside() {
 				if err := chargeEvaluationWork(guard, 4*len(g.Nodes)); err != nil {
 					return err
@@ -105,6 +105,12 @@ func measureLabels(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGuard
 				return err
 			}
 			if node.IsInvisible {
+				continue
+			}
+			// A border decoration intentionally straddles its own outline.
+			// Keep checking it against every other shape, including ancestors.
+			if placed.node == node && (placed.item.part == nodeText && node.Label.Position.IsBorder() ||
+				placed.item.part == nodeIcon && node.Icon.Position.IsBorder()) {
 				continue
 			}
 			if !boxesOverlapWithPadding(placed.box, node.Box, 0) {

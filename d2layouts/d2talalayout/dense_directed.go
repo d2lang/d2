@@ -10,6 +10,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/loops"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
@@ -272,6 +273,25 @@ func runDenseDirectedWithStyle(
 			}
 		}
 	}
+	// Dense splines spread ports along the flow face, but a SQL column is a
+	// fixed side port. Route only those edges against the final placement,
+	// leaving the other splines and the row-aware loops above intact.
+	var rows []*layoutgraph.Edge
+	for _, e := range g.Edges {
+		if e.HasTableColumn() && !e.IsLoop() {
+			e.IsCurve = false
+			if e.Label != nil && !e.Label.PositionFixed() {
+				// The dense label fraction was chosen along the discarded spline.
+				e.LabelPercentage = 0
+			}
+			rows = append(rows, e)
+		}
+	}
+	if len(rows) > 0 {
+		if err := routing.RouteEdges(ctx, g, rows); err != nil {
+			return seedResult{}, stats, false, err
+		}
+	}
 	return seedResult{graph: g, bindings: input.bindings}, stats, true, nil
 }
 
@@ -391,7 +411,8 @@ func applyNonOrthogonalHierarchyContainers(source *d2graph.Graph, input seedInpu
 	byOwner := make(map[*layoutgraph.Node][]*layoutgraph.Edge)
 	var ownerOrder []*layoutgraph.Node
 	for _, e := range g.Edges {
-		if e == nil || e.IsLoop() || e.IsInvisible || e.From == nil || e.To == nil {
+		// Keep the row-specific side ports already chosen by the regular router.
+		if e == nil || e.IsLoop() || e.IsInvisible || e.HasTableColumn() || e.From == nil || e.To == nil {
 			continue
 		}
 		lca := e.From.NearestSharedAncestor(e.To)

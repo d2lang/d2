@@ -525,11 +525,13 @@ func (router *ovgEdgeRouter) countPathCrossings(gEdge *layoutgraph.Edge, path []
 			routes := router.routesAtNode(u)
 			if len(routes) > 0 {
 				occupied = occupied[:0]
+				mixedFan := false
 				for _, r := range routes {
 					if err := router.work.step(); err != nil {
 						return 0, err
 					}
 					if !r.GEdge.IsInvisible {
+						mixedFan = mixedFan || mixesDirectedFans(gEdge, occupied, r.GEdge)
 						occupied = append(occupied, r.GEdge)
 					}
 				}
@@ -537,6 +539,9 @@ func (router *ovgEdgeRouter) countPathCrossings(gEdge *layoutgraph.Edge, path []
 					allShareable, err := edgeCanOverlapEdgesGuarded(gEdge, occupied, nil, nil, router.work)
 					if err != nil {
 						return 0, err
+					}
+					if mixedFan && allShareable && path[i-1].X != v.X && path[i-1].Y != v.Y {
+						crossings++
 					}
 					if !allShareable {
 						if len(occupied) == 1 {

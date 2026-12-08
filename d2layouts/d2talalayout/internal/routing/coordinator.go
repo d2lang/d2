@@ -1790,6 +1790,14 @@ func sameDirectedTarget(a, b *layoutgraph.Edge) bool {
 	return a.To == b.To && sameOptionalInt(a.ToTableColumnIndex, b.ToTableColumnIndex)
 }
 
+// At a crossing of A→Y and B→X, A→X can share each wire separately.
+// Turning from one onto the other can hide the entire connection. Track
+// mixed directions while collecting occupants, then charge the bend only
+// if the ordinary sharing check would otherwise make it free.
+func mixesDirectedFans(edge *layoutgraph.Edge, occupied []*layoutgraph.Edge, next *layoutgraph.Edge) bool {
+	return len(occupied) > 0 && edge.IsDirected() && sameDirectedSource(edge, next) != sameDirectedSource(edge, occupied[0])
+}
+
 // Directed edges may share a segment when their styles and arrowheads agree and
 // they form a fan-in or fan-out (sharing exactly one endpoint, not both — exact
 // parallel duplicates must remain distinct). Each existing edge is examined once.

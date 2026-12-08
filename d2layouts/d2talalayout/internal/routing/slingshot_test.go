@@ -242,3 +242,47 @@ func TestSlingshotPrefersCenterPortsOnUncontestedFaces(t *testing.T) {
 		assert.True(t, path[len(path)-2].isCenterPortOf(b), "target port %v should be center port", path[len(path)-2].Point)
 	})
 }
+
+func TestSlingshotRecognizesOccupiedCenterPort(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	a := g.AddNode(layoutgraph.NewNode(1, 120, 80))
+	b := g.AddNode(layoutgraph.NewNode(2, 120, 80))
+	a.TopLeft = geo.NewPoint(0, 0)
+	b.TopLeft = geo.NewPoint(220, 140)
+	edge := g.Connect(a, b)
+	ovg, err := buildOVGFromGraph(t.Context(), g, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, err := newOVGEdgeRouter(t.Context(), Default, ovg, g, nil, g.Edges)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var center, off *OVGNode
+	for _, p := range ovg.Ports[a] {
+		if !p.hasPortDirection(a, geo.Right) {
+			continue
+		}
+		if p.isCenterPortOf(a) {
+			center = p
+		} else {
+			off = p
+		}
+	}
+	if center == nil || off == nil {
+		t.Fatal("missing right face ports")
+	}
+	if got := router.slingshotNonCenterPortPenalty(off, a, edge); got <= 0 {
+		t.Fatalf("unoccupied face penalty = %g, want positive", got)
+	}
+	hidden := g.Connect(a, b)
+	hidden.IsInvisible = true
+	if got := router.slingshotNonCenterPortPenalty(off, a, edge); got <= 0 {
+		t.Error("an invisible edge claimed the free center port")
+	}
+	g.Disconnect(hidden)
+	router.addRouteAtPoint(*center.Point, &Route{})
+	if got := router.slingshotNonCenterPortPenalty(off, a, edge); got != 0 {
+		t.Fatalf("center %v is occupied, but port %v still pays %g", center.Point, off.Point, got)
+	}
+}

@@ -285,6 +285,10 @@ func edgeOverlapCounts(node *layoutgraph.Node, edges layoutgraph.Edges, delta fl
 		if err := guard.step(); err != nil {
 			return 0, 0, err
 		}
+		// Hidden layout constraints do not draw a wire through a title or icon.
+		if edge.IsInvisible {
+			continue
+		}
 		for pointIndex := 1; pointIndex < len(edge.Points); pointIndex++ {
 			if err := guard.step(); err != nil {
 				return 0, 0, err

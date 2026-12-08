@@ -3,6 +3,7 @@ package d2talalayout
 import (
 	"context"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -467,4 +468,108 @@ func compileDiagramWithDefaultTALA(t *testing.T, dsl string) *d2target.Diagram {
 		t.Fatalf("d2lib.Compile failed: %v", err)
 	}
 	return diagram
+}
+
+func TestRouteEdgesIgnoresInvisibleCrossings(t *testing.T) {
+	t.Parallel()
+
+	// The already routed vertical guides cross the direct A -> B path.
+	// They must remain in the result but only divert A -> B when painted.
+	const source = `A -> B
+C -> D: {style.opacity: 0}
+E -> F: {style.opacity: 0}`
+	// Two bends exercise the balancing pass as well as the initial search.
+	for _, y := range []float64{50, 30} {
+		for _, hidden := range []bool{true, false} {
+			g, _, err := d2compiler.Compile("", strings.NewReader(source), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			main := g.Edges[0]
+			main.Src.Box = geo.NewBox(geo.NewPoint(0, 0), 60, 40)
+			main.Dst.Box = geo.NewBox(geo.NewPoint(380, y), 60, 40)
+			for i, guide := range g.Edges[1:] {
+				x := 110 + 60*float64(i)
+				guide.Src.Box = geo.NewBox(geo.NewPoint(x-15, -60), 30, 30)
+				guide.Dst.Box = geo.NewBox(geo.NewPoint(x-15, 140), 30, 30)
+				guide.Route = geo.Route{geo.NewPoint(x, -30), geo.NewPoint(x, 140)}
+				if !hidden {
+					guide.Style.Opacity = nil
+				}
+			}
+
+			if err := RouteEdges(t.Context(), g, g.Edges[:1]); err != nil {
+				t.Fatal(err)
+			}
+			for _, guide := range g.Edges[1:] {
+				segment := geo.NewSegment(guide.Route[0], guide.Route[1])
+				crosses := false
+				for i := 1; i < len(main.Route); i++ {
+					if segment.Intersects(*geo.NewSegment(main.Route[i-1], main.Route[i])) {
+						crosses = true
+						break
+					}
+				}
+				if crosses != hidden {
+					t.Errorf("hidden=%t: A -> B length %g, crosses %s = %t", hidden, geo.Route(main.Route).Length(), guide.AbsID(), crosses)
+				}
+			}
+			if hidden {
+				withGuides := main.Route
+				main.Route = nil
+				g.Edges = g.Edges[:1]
+				if err := RouteEdges(t.Context(), g, g.Edges); err != nil {
+					t.Fatal(err)
+				}
+				if !slices.EqualFunc(withGuides, main.Route, (*geo.Point).Equals) {
+					t.Errorf("hidden guides displaced A -> B with destination at y=%g", y)
+				}
+			}
+		}
+	}
+}
+
+func TestRouteEdgesIgnoresInvisibleContainerBoundary(t *testing.T) {
+	t.Parallel()
+
+	// C is below the clear corridor. Only a painted enclosing boundary
+	// should force the route around the entire group.
+	const source = `A -> B
+group: "" {
+  style.fill: transparent
+  style.stroke: transparent
+  C
+}`
+	for _, hidden := range []bool{true, false} {
+		g, _, err := d2compiler.Compile("", strings.NewReader(source), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		main := g.Edges[0]
+		main.Src.Box = geo.NewBox(geo.NewPoint(0, 0), 60, 40)
+		main.Dst.Box = geo.NewBox(geo.NewPoint(380, 30), 60, 40)
+		group := g.Root.Children["group"]
+		group.Box = geo.NewBox(geo.NewPoint(110, -70), 180, 260)
+		child := group.ChildrenArray[0]
+		child.Box = geo.NewBox(geo.NewPoint(145, 110), 70, 40)
+		if !hidden {
+			group.Style.Stroke = nil
+		}
+		if err := RouteEdges(t.Context(), g, g.Edges); err != nil {
+			t.Fatal(err)
+		}
+		crosses := false
+		for i := 1; i < len(main.Route); i++ {
+			segment := geo.NewSegment(main.Route[i-1], main.Route[i])
+			if child.Box.Intersects(*segment, 0) {
+				t.Fatal("route crossed visible child C")
+			}
+			if group.Box.Intersects(*segment, 0) {
+				crosses = true
+			}
+		}
+		if crosses != hidden {
+			t.Errorf("hidden=%t: A -> B length %g, crosses group = %t", hidden, geo.Route(main.Route).Length(), crosses)
+		}
+	}
 }

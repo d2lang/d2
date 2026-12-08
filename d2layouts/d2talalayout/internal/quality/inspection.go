@@ -18,6 +18,7 @@ type Metrics struct {
 	NodeOverlaps, RouteObstructions int64
 	TextOcclusions, HiddenTerminals int64
 	InteriorCrossings               int64 // Intersections strictly inside both straight route segments.
+	CrossContainerCrossings         int64 // Interior crossings involving a wire between different scopes.
 	Crossings, Detour, RouteLength  float64
 }
 
@@ -117,6 +118,7 @@ func inspectWithIssues(ctx context.Context, graph *layoutgraph.Graph, workLimit 
 	}
 	score.Crossings = float64(crossings.scored)
 	score.InteriorCrossings = crossings.interior
+	score.CrossContainerCrossings = crossings.crossContainer
 	if err := measureGeometry(graph, &score, guard, issues); err != nil {
 		return fail(err)
 	}

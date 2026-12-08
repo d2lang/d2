@@ -10,11 +10,9 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 )
 
-// extractInterfaceHints inspects a completed Pass-1 layout to find containers
-// whose cross-container connections exhibit routing stress (crossings, large
-// detours, multi-bend detours, or isolated external-only children not sitting
-// on their facing container perimeter) and maps each child to the actual
-// cardinal wall(s) facing its external peer(s) in Pass 1.
+// extractInterfaceHints maps each eligible child to the wall facing its
+// external peers. The flag reports detours or isolated external endpoints.
+// Crossings are checked separately with the other quality metrics.
 func extractInterfaceHints(g *layoutgraph.Graph) (placement.InterfaceHints, bool) {
 	if g == nil || len(g.Nodes) > 60 || len(g.Edges) > 85 || g.HasFixedNode() {
 		return nil, false
@@ -166,10 +164,7 @@ func extractInterfaceHints(g *layoutgraph.Graph) (placement.InterfaceHints, bool
 		recordEnd(e.To, e.From, edgeStressed)
 	}
 
-	if len(hints) == 0 || !stressed {
-		return nil, false
-	}
-	return hints, true
+	return hints, stressed
 }
 
 func interfaceQualityScore(s elasticQualitySnapshot) float64 {
@@ -275,8 +270,8 @@ func considerInterfaceAnchors(
 	if incumbent.graph == nil || len(incumbent.graph.Nodes) > 60 || len(incumbent.graph.Edges) > 85 {
 		return incumbent, nil
 	}
-	hints, ok := extractInterfaceHints(incumbent.graph)
-	if !ok {
+	hints, stressed := extractInterfaceHints(incumbent.graph)
+	if len(hints) == 0 {
 		return incumbent, nil
 	}
 	incMetrics, err := quality.Inspect(ctx, incumbent.graph)
@@ -284,6 +279,12 @@ func considerInterfaceAnchors(
 		if isContextCancelErr(ctx, err) {
 			return seedResult{}, err
 		}
+		return incumbent, nil
+	}
+	// Two direct routes can cross even when neither takes a detour and
+	// both endpoints have internal neighbors. Use the measured intersections
+	// so unrelated crossings entirely inside a container don't trigger a trial.
+	if !stressed && incMetrics.CrossContainerCrossings == 0 {
 		return incumbent, nil
 	}
 	// If Pass 1 is already crossing-free and nearly detour-free, don't churn.

@@ -80,6 +80,9 @@ func edgeSegmentsGuarded(edges layoutgraph.Edges, isHorizontal bool, guard *rout
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
+		if edge.IsInvisible {
+			continue
+		}
 		for index := 0; index < len(edge.Points)-1; index++ {
 			if err := guard.step(); err != nil {
 				return nil, err

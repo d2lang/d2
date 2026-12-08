@@ -8,7 +8,7 @@ import (
 )
 
 type routeCrossings struct {
-	scored, interior int64
+	scored, interior, crossContainer int64
 }
 
 func countNonSharedCrossings(edges []*layoutgraph.Edge, guard *limits.WorkGuard) (int64, error) {
@@ -31,6 +31,9 @@ func countRouteCrossings(edges []*layoutgraph.Edge, guard *limits.WorkGuard, iss
 			if err := counts.addEdgePair(edge, other, guard); err != nil {
 				return routeCrossings{}, err
 			}
+			if counts.interior > before.interior && (crossesContainer(edge) || crossesContainer(other)) {
+				counts.crossContainer += counts.interior - before.interior
+			}
 			if issues != nil {
 				issues.add(routeItem(edge), routeItem(other), counts.scored-before.scored, false)
 				issues.add(inspectionItem{edge.ID, interiorRoute}, inspectionItem{other.ID, interiorRoute}, counts.interior-before.interior, false)
@@ -38,6 +41,10 @@ func countRouteCrossings(edges []*layoutgraph.Edge, guard *limits.WorkGuard, iss
 		}
 	}
 	return counts, nil
+}
+
+func crossesContainer(e *layoutgraph.Edge) bool {
+	return e.From != nil && e.To != nil && e.From.Container != e.To.Container
 }
 
 func (counts *routeCrossings) addEdgePair(edge, other *layoutgraph.Edge, guard *limits.WorkGuard) error {
