@@ -10,6 +10,7 @@ import (
 	"github.com/d2lang/d2/internal/xsort"
 
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 // alignAxes tries to align connected nodes that currently differ on both axes.
@@ -175,6 +176,285 @@ func alignAxes(ctx context.Context, g *layoutgraph.Graph, txn *layoutgraph.Trans
 	}
 
 	return changed, nil
+}
+
+// alignStackedPeerContainers center-aligns vertical columns of staggered,
+// label-widened peer containers that share an owning scope with no side
+// neighbors, preventing staircase drift when internal horizontal chains hand
+// off across stacked wide containers.
+func alignStackedPeerContainers(ctx context.Context, g *layoutgraph.Graph, txn *layoutgraph.Transaction) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if g == nil {
+		return nil
+	}
+
+	ownerEligible := func(owner *layoutgraph.Node) bool {
+		for anc, depth := owner, 0; anc != nil && depth < layoutgraph.MaxTopologyDepth; anc, depth = anc.OwningContainer(), depth+1 {
+			if anc.Graph != g || anc.FixedTopLeft != nil || anc.Hierarchy != nil || anc.Cluster != nil ||
+				anc.Sequence != nil || g.NodeToTree[anc] != nil || g.IsTreeSentinel(anc) || len(anc.Nears) > 0 {
+				return false
+			}
+		}
+		return true
+	}
+
+	containerEligible := func(c *layoutgraph.Node) bool {
+		if c == nil || c.Graph != g || !c.IsContainer() || c.TopLeft == nil || c.IsInvisible {
+			return false
+		}
+		if c.FixedTopLeft != nil || c.Hierarchy != nil || c.Cluster != nil || c.Sequence != nil ||
+			g.NodeToTree[c] != nil || g.IsTreeSentinel(c) || len(c.Nears) > 0 {
+			return false
+		}
+		// Safely walk descendants to ensure no nil/unpositioned nodes, fixed
+		// anchors, tree/hierarchy/cluster/sequence hooks, or external nears.
+		inSubtree := map[*layoutgraph.Node]struct{}{c: {}}
+		queue := []*layoutgraph.Node{c}
+		for i := 0; i < len(queue); i++ {
+			cur := queue[i]
+			for _, child := range g.Containers[cur] {
+				if child == nil || child.Graph != g || child.TopLeft == nil {
+					return false
+				}
+				if child.FixedTopLeft != nil || child.Hierarchy != nil || g.NodeToTree[child] != nil || g.IsTreeSentinel(child) {
+					return false
+				}
+				if _, seen := inSubtree[child]; !seen {
+					inSubtree[child] = struct{}{}
+					queue = append(queue, child)
+				}
+			}
+			if cl := g.Clusters[cur]; cl != nil {
+				for _, m := range cl.Nodes {
+					if m == nil || m.Graph != g || m.TopLeft == nil || m.FixedTopLeft != nil {
+						return false
+					}
+					if _, seen := inSubtree[m]; !seen {
+						inSubtree[m] = struct{}{}
+						queue = append(queue, m)
+					}
+				}
+			}
+			if seq := g.Sequences[cur]; seq != nil {
+				for _, m := range seq.Nodes {
+					if m == nil || m.Graph != g || m.TopLeft == nil || m.FixedTopLeft != nil {
+						return false
+					}
+					if _, seen := inSubtree[m]; !seen {
+						inSubtree[m] = struct{}{}
+						queue = append(queue, m)
+					}
+				}
+			}
+		}
+		for _, member := range queue {
+			for near := range member.Nears {
+				if _, internal := inSubtree[near]; !internal {
+					return false
+				}
+			}
+		}
+		return true
+	}
+
+	scopes := make(map[*layoutgraph.Node][]*layoutgraph.Node)
+	var scopeOrder []*layoutgraph.Node
+	for _, n := range g.Nodes {
+		if !containerEligible(n) {
+			continue
+		}
+		owner := n.OwningContainer()
+		if !ownerEligible(owner) {
+			continue
+		}
+		if _, seen := scopes[owner]; !seen {
+			scopeOrder = append(scopeOrder, owner)
+		}
+		scopes[owner] = append(scopes[owner], n)
+	}
+
+	// Process nested scopes bottom-up so inner container refits settle before
+	// aligning outer sibling stacks.
+	scopeDepth := func(n *layoutgraph.Node) int {
+		d := 0
+		for cur := n; cur != nil && d < layoutgraph.MaxTopologyDepth; cur = cur.OwningContainer() {
+			d++
+		}
+		return d
+	}
+	xsort.Func(scopeOrder, func(a, b *layoutgraph.Node) int {
+		if c := cmp.Compare(scopeDepth(b), scopeDepth(a)); c != 0 {
+			return c
+		}
+		switch {
+		case a == b:
+			return 0
+		case a == nil:
+			return 1
+		case b == nil:
+			return -1
+		default:
+			return cmp.Compare(a.ID, b.ID)
+		}
+	})
+
+	isLabelWidened := func(c *layoutgraph.Node) bool {
+		if c.Label == nil || c.Label.Position.IsOutside() || c.Label.Width <= 0 || c.Width <= 0 || c.Height <= 0 {
+			return false
+		}
+		return c.Label.Width+label.PADDING*4 >= 0.75*c.Width && c.Width > 2*c.Height
+	}
+
+	for _, owner := range scopeOrder {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		peers := scopes[owner]
+		if len(peers) < 2 {
+			continue
+		}
+		xsort.Func(peers, func(a, b *layoutgraph.Node) int {
+			if c := cmp.Compare(a.TopLeft.Y, b.TopLeft.Y); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.ID, b.ID)
+		})
+
+		siblings := g.Containers[owner]
+		hasSideNeighbor := func(c *layoutgraph.Node) bool {
+			cTop, cBot := c.TopLeft.Y, c.TopLeft.Y+c.Height
+			for _, sib := range siblings {
+				if sib == nil || sib == c || sib.TopLeft == nil || sib.IsInvisible {
+					continue
+				}
+				if sib.TopLeft.Y < cBot && sib.TopLeft.Y+sib.Height > cTop {
+					return true
+				}
+			}
+			return false
+		}
+
+		// Partition into maximal single-column vertical stacks of comparable-width
+		// label-widened containers with no side neighbors.
+		for start := 0; start < len(peers); {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if !isLabelWidened(peers[start]) || hasSideNeighbor(peers[start]) {
+				start++
+				continue
+			}
+			end := start + 1
+			for end < len(peers) {
+				prev := peers[end-1]
+				cur := peers[end]
+				if !isLabelWidened(cur) || hasSideNeighbor(cur) {
+					break
+				}
+				if prev.TopLeft.Y+prev.Height >= cur.TopLeft.Y {
+					break
+				}
+				minW := math.Min(prev.Width, cur.Width)
+				maxW := math.Max(prev.Width, cur.Width)
+				if minW < 0.75*maxW {
+					break
+				}
+				overlapX := math.Min(prev.TopLeft.X+prev.Width, cur.TopLeft.X+cur.Width) - math.Max(prev.TopLeft.X, cur.TopLeft.X)
+				if overlapX < 0.5*minW {
+					break
+				}
+				end++
+			}
+			stack := peers[start:end]
+			start = end
+			if len(stack) < 2 {
+				continue
+			}
+
+			// Skip stacks that are already consistently left-, right-, or center-aligned.
+			// Centers within 1px are already optimal on an integer grid (e.g. mixed
+			// even/odd widths), preventing half-pixel parity jitter across repeated passes.
+			leftAligned, rightAligned := true, true
+			refLeft := stack[0].TopLeft.X
+			refRight := stack[0].TopLeft.X + stack[0].Width
+			minCenter := stack[0].TopLeft.X + stack[0].Width/2
+			maxCenter := minCenter
+			for _, c := range stack[1:] {
+				if geo.PrecisionCompare(c.TopLeft.X, refLeft, geo.PRECISION) != 0 {
+					leftAligned = false
+				}
+				if geo.PrecisionCompare(c.TopLeft.X+c.Width, refRight, geo.PRECISION) != 0 {
+					rightAligned = false
+				}
+				cx := c.TopLeft.X + c.Width/2
+				minCenter = math.Min(minCenter, cx)
+				maxCenter = math.Max(maxCenter, cx)
+			}
+			if leftAligned || rightAligned || maxCenter-minCenter < 1 {
+				continue
+			}
+
+			centers := make([]float64, len(stack))
+			for i, c := range stack {
+				centers[i] = c.TopLeft.X + c.Width/2
+			}
+			xsort.Ordered(centers)
+			targetCenter := centers[len(centers)/2]
+
+			deltas := make([]float64, len(stack))
+			anyMove := false
+			for i, c := range stack {
+				dx := math.Round(targetCenter - (c.TopLeft.X + c.Width/2))
+				deltas[i] = dx
+				if dx != 0 {
+					anyMove = true
+				}
+			}
+			if !anyMove {
+				continue
+			}
+
+			beforeCrossings, err := placementcost.GraphEdgeCrossings(ctx, g)
+			if err != nil {
+				return err
+			}
+			txn.Clear()
+			if err := txn.UpdateState(); err != nil {
+				return err
+			}
+			txn.AddOp(func() error {
+				for i, c := range stack {
+					if deltas[i] != 0 {
+						c.MoveWithChildren(deltas[i], 0)
+					}
+				}
+				if !withinMaxSize(g) {
+					return layoutgraph.ErrInvalidCandidate
+				}
+				return nil
+			})
+			if err := txn.Commit(ctx); err != nil {
+				txn.Clear()
+				if !layoutgraph.IsCandidateRejection(err) {
+					return err
+				}
+				continue
+			}
+			afterCrossings, err := placementcost.GraphEdgeCrossings(ctx, g)
+			if err != nil {
+				txn.Rollback()
+				txn.Clear()
+				return err
+			}
+			if afterCrossings > beforeCrossings {
+				txn.Rollback()
+				txn.Clear()
+			}
+		}
+	}
+	return nil
 }
 
 // alignmentDeltas computes the X and Y deltas required to center-align the connected nodes.
