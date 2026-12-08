@@ -1217,6 +1217,7 @@ func (optim *sizedOptimizer) generatePlacementTail(
 		}
 		scratch.points = append(scratch.points, *node.TopLeft)
 	}
+	optim.appendWallCandidatePoints(node, scratch)
 	return nil
 }
 

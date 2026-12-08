@@ -64,6 +64,7 @@ type Graph struct {
 	// e.g. Bottom means the edges should primarily go from Top to Bottom
 	Directions          map[*Node]geo.Orientation
 	CommonUncleSiblings map[*Node]Nodes
+	WallBounds          WallBounds
 
 	edgeLengthCache map[uint64]float64
 

@@ -1589,6 +1589,10 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 		}
 	}
 
+	if node.Graph != nil && node.Graph.WallBounds.Active {
+		totalDistance += boundaryWallCost(node, includeSizes, graphTurnCost)
+	}
+
 	// add a penalty for common uncle siblings not being aligned
 	if siblings, ok := node.Graph.CommonUncleSiblings[node]; ok {
 		axisScore := AxisScore(siblings)

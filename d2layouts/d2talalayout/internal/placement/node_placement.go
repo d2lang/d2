@@ -109,6 +109,8 @@ func placeNodes(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Nod
 	if err := proximity.AssignHerds(ctx, childrenGraph, root, prevEdgeAbductions); err != nil {
 		return err
 	}
+	applyInterfaceHints(ctx, childrenGraph, root)
+	defer clearBoundaryWalls(childrenGraph.Nodes)
 	// Each local search uses a single coordinate system. Cross-container and
 	// cross-hierarchy hints are evaluated when the components are combined.
 	restoreNears, err := layoutgraph.Nodes(childrenGraph.Nodes).DetachPlacementNears(ctx)
@@ -186,6 +188,7 @@ func placeNodes(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Nod
 	if err := harmonizePeerSubgraphs(ctx, g, root, subgraphs, localObstacles); err != nil {
 		return err
 	}
+	subgraphs = foldElongatedChainWithIsolated(g, root, subgraphs, localObstacles)
 	combined, err := packing.CombineSubgraphsInContainer(ctx, g, root, subgraphs, localObstacles)
 	if err != nil {
 		return err
@@ -347,6 +350,11 @@ func placeNodesOrthogonally(ctx context.Context, root *layoutgraph.Node, subgrap
 	}
 	// After nodes in this nesting level have been initialized, the inner cluster nodes and container children need to also move
 	subgraph.SyncNestedGeometry()
+	anchored := hasBoundaryWalls(subgraph)
+	subgraph.WallBounds.Active = anchored
+	if anchored {
+		proximity.SyncHerdFences(subgraph)
+	}
 
 	numIterations := int(float64(nodePlacementIterations) * math.Sqrt(float64(len(subgraph.Nodes))))
 	temp := 2 * math.Sqrt(float64(len(subgraph.Nodes)))
@@ -464,8 +472,12 @@ func placeNodesOrthogonally(ctx context.Context, root *layoutgraph.Node, subgrap
 	}
 	defer sized.release()
 	// Scores are kept across the optimize calls below; the stages between
-	// them are bracketed by begin/endExternalChanges.
-	sized.enableScoreMemo(ctx)
+	// them are bracketed by begin/endExternalChanges. When boundary-wall
+	// corridor visibility is active, bypass memoization so every candidate move
+	// sees exact live sibling visibility.
+	if !anchored {
+		sized.enableScoreMemo(ctx)
+	}
 
 	proximity.SyncHerdFences(subgraph)
 	// The sized phase anneals from the temperature the sizeless phase left
@@ -554,6 +566,11 @@ func placeNodesOrthogonally(ctx context.Context, root *layoutgraph.Node, subgrap
 		}
 	}
 	if !idle {
+		if anchored {
+			if _, err := sized.lineUpHerds(ctx); err != nil {
+				return err
+			}
+		}
 		if err := sized.settleHerds(ctx); err != nil {
 			return err
 		}

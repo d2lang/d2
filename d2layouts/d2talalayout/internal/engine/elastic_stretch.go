@@ -19,6 +19,11 @@ type ElasticNodeExpansion struct {
 	ExtendRight  float64
 	ExtendTop    float64
 	ExtendBottom float64
+	// MaxWidth and MaxHeight optionally raise ElasticStretchBounds for
+	// structural bus-bar leaves (e.g. a shared memory/bus node catching >=3
+	// same-side parallel drops) while preserving all collision checks.
+	MaxWidth  float64
+	MaxHeight float64
 }
 
 // cloneForElastic deep-clones incumbent while preserving caller-fixed label and
@@ -192,6 +197,12 @@ func StretchElasticCandidate(
 			continue
 		}
 		maxW, maxH := placement.ElasticStretchBounds(orig.Width, orig.Height)
+		if exp.MaxWidth > maxW {
+			maxW = exp.MaxWidth
+		}
+		if exp.MaxHeight > maxH {
+			maxH = exp.MaxHeight
+		}
 		x0, y0 := n.TopLeft.X, n.TopLeft.Y
 		x1, y1 := x0+n.Width, y0+n.Height
 		nT, nR, nB, nL := n.OuterVisualMargins()

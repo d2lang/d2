@@ -220,19 +220,43 @@ func considerElasticStretch(
 		}
 		return incumbent, nil
 	}
-	alreadyClean := (beforeSnap.hardDefects == 0 && beforeSnap.diags == 0 && beforeSnap.penalty <= 0.01) ||
-		(beforeSnap.hardDefects == 0 && beforeSnap.hidden == 0 && beforeSnap.diags == 0 &&
-			beforeSnap.crowded == 0 && beforeSnap.intCross == 0 && beforeSnap.crossings == 0 &&
-			beforeSnap.detour < 0.35)
-	if alreadyClean {
-		return incumbent, nil
-	}
-
+	// Check whether any plain unconstrained leaf acts as a shared-side bus bar
+	// (>=3 edges all arriving from the same vertical or horizontal side, with at
+	// least one bent edge that widening/lengthening can straighten cleanly).
+	hasBusBarOpportunity := false
+	busExpansions := make(map[layoutgraph.EntityID]engine.ElasticNodeExpansion)
 	measuredByID := make(map[layoutgraph.EntityID]*layoutgraph.Node, len(input.graph.Nodes))
 	for _, m := range input.graph.Nodes {
 		if m != nil {
 			measuredByID[m.ID] = m
 		}
+	}
+	for _, n := range incumbent.graph.Nodes {
+		if n == nil || n.IsContainer() || n.TopLeft == nil || len(n.Edges) < 3 {
+			continue
+		}
+		if !placement.IsElasticStretchable(n) || n.Hierarchy != nil {
+			continue
+		}
+		if (incumbent.graph.NodeToTree != nil && incumbent.graph.NodeToTree[n] != nil) || incumbent.graph.IsTreeSentinel(n) {
+			continue
+		}
+		orig := measuredByID[n.ID]
+		if orig == nil {
+			continue
+		}
+		if exp, ok := computeBusBarExpansion(n, orig); ok {
+			busExpansions[n.ID] = exp
+			hasBusBarOpportunity = true
+		}
+	}
+
+	cleanWithoutBus := (beforeSnap.hardDefects == 0 && beforeSnap.diags == 0 && beforeSnap.penalty <= 0.01) ||
+		(beforeSnap.hardDefects == 0 && beforeSnap.hidden == 0 && beforeSnap.diags == 0 &&
+			beforeSnap.crowded == 0 && beforeSnap.intCross == 0 && beforeSnap.crossings == 0 &&
+			beforeSnap.detour < 0.35)
+	if cleanWithoutBus && !hasBusBarOpportunity {
+		return incumbent, nil
 	}
 
 	inPlaceExpansions := make(map[layoutgraph.EntityID]engine.ElasticNodeExpansion)
@@ -408,6 +432,15 @@ func considerElasticStretch(
 			}
 		}
 
+		if busExp, ok := busExpansions[n.ID]; ok {
+			exp.ExtendLeft = math.Max(exp.ExtendLeft, busExp.ExtendLeft)
+			exp.ExtendRight = math.Max(exp.ExtendRight, busExp.ExtendRight)
+			exp.ExtendTop = math.Max(exp.ExtendTop, busExp.ExtendTop)
+			exp.ExtendBottom = math.Max(exp.ExtendBottom, busExp.ExtendBottom)
+			exp.MaxWidth = math.Max(exp.MaxWidth, busExp.MaxWidth)
+			exp.MaxHeight = math.Max(exp.MaxHeight, busExp.MaxHeight)
+		}
+
 		if exp.ExtendLeft+exp.ExtendRight >= 2 || exp.ExtendTop+exp.ExtendBottom >= 2 {
 			inPlaceExpansions[n.ID] = exp
 		}
@@ -482,7 +515,7 @@ func considerElasticStretch(
 		candCtx := routing.WithElasticMultiPorts(ctx)
 
 		// Candidate 0: Multi-port OVG reroute with 0px node growth.
-		if hasBusyMultiPortFace {
+		if !cleanWithoutBus && hasBusyMultiPortFace {
 			if err := ctx.Err(); err != nil {
 				return seedResult{}, err
 			}
@@ -503,30 +536,36 @@ func considerElasticStretch(
 		}
 
 		// Candidate A: Label-safe corridor elastic stretch (0 container growth).
-		if err := ctx.Err(); err != nil {
-			return seedResult{}, err
-		}
-		graphA, err := engine.CorridorStretchCandidate(candCtx, incumbent.graph, input.graph, incumbent.elasticDirected)
-		if err != nil {
-			if isContextCancelErr(ctx, err) {
+		if !cleanWithoutBus {
+			if err := ctx.Err(); err != nil {
 				return seedResult{}, err
 			}
-		} else {
-			cand, snap, ok, evalErr := evaluateCandidate(graphA)
-			if evalErr != nil {
-				return seedResult{}, evalErr
-			}
-			if ok {
-				best, bestSnap = cand, snap
+			graphA, err := engine.CorridorStretchCandidate(candCtx, incumbent.graph, input.graph, incumbent.elasticDirected)
+			if err != nil {
+				if isContextCancelErr(ctx, err) {
+					return seedResult{}, err
+				}
+			} else {
+				cand, snap, ok, evalErr := evaluateCandidate(graphA)
+				if evalErr != nil {
+					return seedResult{}, evalErr
+				}
+				if ok {
+					best, bestSnap = cand, snap
+				}
 			}
 		}
 
 		// Candidate B: Routed-stress elastic stretch with 1D container sibling-push.
-		if len(inPlaceExpansions) > 0 {
+		candBExp := inPlaceExpansions
+		if cleanWithoutBus {
+			candBExp = busExpansions
+		}
+		if len(candBExp) > 0 {
 			if err := ctx.Err(); err != nil {
 				return seedResult{}, err
 			}
-			graphB, err := engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, inPlaceExpansions, incumbent.elasticDirected)
+			graphB, err := engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, candBExp, incumbent.elasticDirected)
 			if err != nil {
 				if isContextCancelErr(ctx, err) {
 					return seedResult{}, err
@@ -543,7 +582,7 @@ func considerElasticStretch(
 		}
 
 		// Candidate C: Routing-driven axis-aware Pass-2 relayout.
-		canRelayout := incumbent.elasticAllowRelayout
+		canRelayout := !cleanWithoutBus && incumbent.elasticAllowRelayout
 		if len(incumbent.graph.NodeToTree) > 0 && len(incumbent.graph.Directions) == 0 {
 			canRelayout = false
 		}
@@ -571,4 +610,94 @@ func considerElasticStretch(
 		}
 		return best, nil
 	})
+}
+
+// computeBusBarExpansion detects plain leaf nodes that act as shared-side bus
+// bars (>=3 visible non-loop edges all connecting to peers strictly on one
+// cardinal side, with at least one bent route whose straight drop misses the
+// node's edge) and proposes a bounded in-place expansion to catch those drops
+// as straight parallel lines.
+func computeBusBarExpansion(n, orig *layoutgraph.Node) (engine.ElasticNodeExpansion, bool) {
+	if n == nil || orig == nil || n.TopLeft == nil || n.Shape == nil || !n.Shape.IsRectangular() {
+		return engine.ElasticNodeExpansion{}, false
+	}
+	x0, y0 := n.TopLeft.X, n.TopLeft.Y
+	x1, y1 := x0+n.Width, y0+n.Height
+	allAbove, allBelow, allLeft, allRight := true, true, true, true
+	visCount := 0
+	bentCount := 0
+	minDropX, maxDropX := math.Inf(1), math.Inf(-1)
+	minDropY, maxDropY := math.Inf(1), math.Inf(-1)
+
+	for _, e := range n.Edges {
+		if e == nil || e.IsInvisible || e.IsLoop() || len(e.Points) < 2 {
+			continue
+		}
+		peer := n.Adjacent(e)
+		if peer == nil || peer == n || peer.TopLeft == nil || peer.IsDescendantOf(n) || n.IsDescendantOf(peer) {
+			continue
+		}
+		visCount++
+		if len(e.Points) >= 3 {
+			bentCount++
+		}
+		px0, py0 := peer.TopLeft.X, peer.TopLeft.Y
+		px1, py1 := px0+peer.Width, py0+peer.Height
+		if py1 > y0+1 {
+			allAbove = false
+		}
+		if py0 < y1-1 {
+			allBelow = false
+		}
+		if px1 > x0+1 {
+			allLeft = false
+		}
+		if px0 < x1-1 {
+			allRight = false
+		}
+		// Use the route's departure point on the peer side as the straight drop coordinate.
+		peerPt := e.Points[0]
+		if e.From == n {
+			peerPt = e.Points[len(e.Points)-1]
+		}
+		if peerPt != nil {
+			minDropX = math.Min(minDropX, peerPt.X)
+			maxDropX = math.Max(maxDropX, peerPt.X)
+			minDropY = math.Min(minDropY, peerPt.Y)
+			maxDropY = math.Max(maxDropY, peerPt.Y)
+		}
+	}
+	if visCount < 3 || bentCount == 0 {
+		return engine.ElasticNodeExpansion{}, false
+	}
+
+	const margin = 28.0
+	var exp engine.ElasticNodeExpansion
+	if (allAbove || allBelow) && n.DesiredWidth == nil && !math.IsInf(minDropX, 0) {
+		maxBusW := math.Ceil(math.Min(orig.Width*3.2, orig.Width+360))
+		if needL := x0 - (minDropX - margin); needL > 2 {
+			exp.ExtendLeft = math.Ceil(needL)
+		}
+		if needR := (maxDropX + margin) - x1; needR > 2 {
+			exp.ExtendRight = math.Ceil(needR)
+		}
+		if exp.ExtendLeft+exp.ExtendRight >= 2 && n.Width+exp.ExtendLeft+exp.ExtendRight <= maxBusW {
+			exp.MaxWidth = maxBusW
+			return exp, true
+		}
+	}
+	if (allLeft || allRight) && n.DesiredHeight == nil && !math.IsInf(minDropY, 0) {
+		maxBusH := math.Ceil(math.Min(orig.Height*3.2, orig.Height+240))
+		if needT := y0 - (minDropY - margin); needT > 2 {
+			exp.ExtendTop = math.Ceil(needT)
+		}
+		if needB := (maxDropY + margin) - y1; needB > 2 {
+			exp.ExtendBottom = math.Ceil(needB)
+		}
+		if exp.ExtendTop+exp.ExtendBottom >= 2 && n.Height+exp.ExtendTop+exp.ExtendBottom <= maxBusH {
+			exp.MaxHeight = maxBusH
+			return exp, true
+		}
+	}
+	return engine.ElasticNodeExpansion{}, false
 }

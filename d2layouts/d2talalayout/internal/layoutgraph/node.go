@@ -673,6 +673,7 @@ type Node struct {
 	Cluster        *Cluster
 	Sequence       *Sequence
 	HerdAssignment *HerdAssignment
+	BoundaryWalls  WallMask
 	Hierarchy      *Hierarchy
 
 	Label *Label

@@ -318,7 +318,7 @@
       "shapeType": "Square",
       "label": {
         "Text": "l4",
-        "Position": "INSIDE_BOTTOM_CENTER",
+        "Position": "INSIDE_TOP_LEFT",
         "Width": 24,
         "Height": 37
       }
@@ -335,7 +335,7 @@
       "shapeType": "Square",
       "label": {
         "Text": "c1",
-        "Position": "INSIDE_BOTTOM_CENTER",
+        "Position": "INSIDE_TOP_LEFT",
         "Width": 22,
         "Height": 32
       }
@@ -369,7 +369,7 @@
       "shapeType": "Square",
       "label": {
         "Text": "c2",
-        "Position": "INSIDE_BOTTOM_CENTER",
+        "Position": "INSIDE_TOP_LEFT",
         "Width": 26,
         "Height": 32
       }
@@ -403,7 +403,7 @@
       "shapeType": "Square",
       "label": {
         "Text": "c3",
-        "Position": "INSIDE_BOTTOM_CENTER",
+        "Position": "INSIDE_TOP_LEFT",
         "Width": 26,
         "Height": 32
       }
