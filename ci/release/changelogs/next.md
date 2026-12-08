@@ -9,6 +9,7 @@
 #### Improvements 🧹
 
 - `package` shapes place `top-left` and `top-center` labels inside the top tab when they fit. [#1739](https://github.com/d2lang/d2/issues/1739)
+- The CLI reports a crash with a stack trace and a link to the D2 issue tracker, so a panic is easy to report. [#69](https://github.com/d2lang/d2/issues/69)
 
 #### Bugfixes ⛑️
 
