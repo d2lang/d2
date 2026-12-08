@@ -511,6 +511,7 @@ func (p *directedScopePlacer) buildSplitProxyPlan(
 				n.SetShape(shape.DIAMOND_TYPE)
 			}
 			n.TopLeft = child.TopLeft.Copy()
+			n.LoopOffsets = maps.Clone(child.LoopOffsets)
 			plan.proxy.AddNewNodeToContainer(nil, n)
 			blk := &compoundBlock{original: child, proxy: n, members: childMembers[i]}
 			plan.blocks = append(plan.blocks, blk)

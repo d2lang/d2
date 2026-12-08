@@ -2,6 +2,7 @@ package hierarchy
 
 import (
 	"context"
+	"maps"
 	"math"
 	"math/rand"
 
@@ -56,6 +57,7 @@ func PlaceCompound(ctx context.Context, g *layoutgraph.Graph, random *rand.Rand)
 			return false, err
 		}
 		n := layoutgraph.NewNode(root.ID, root.Width, root.Height)
+		n.LoopOffsets = maps.Clone(root.LoopOffsets)
 		n.TopLeft = root.TopLeft.Copy()
 		proxy.AddNewNodeToContainer(nil, n)
 		block := &compoundBlock{original: root, proxy: n}

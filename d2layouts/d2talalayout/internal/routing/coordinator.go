@@ -599,6 +599,12 @@ func routeEdgesWithResourceGuards(
 	treePlan := buildTreeFacePlan(g, ovg.Ports)
 	existingPortEdges := make(map[*OVGNode][]*layoutgraph.Edge)
 	isRouted := map[*layoutgraph.Edge]struct{}{}
+	loopObstacles := g.Nodes
+	if len(nearbyNodes) > 0 {
+		loopObstacles = make([]*layoutgraph.Node, 0, len(g.Nodes)+len(nearbyNodes))
+		loopObstacles = append(loopObstacles, g.Nodes...)
+		loopObstacles = append(loopObstacles, nearbyNodes...)
+	}
 	for _, node := range g.Nodes {
 		// we route each tree edge by iterating over the tree nodes, and routing with its sentinel edge
 		// this way we know the edge parent/child relation (tree.Node is the child), and that the node is in nodeToTree (not a rootSentinel)
@@ -636,7 +642,7 @@ func routeEdgesWithResourceGuards(
 			existingPortEdges[toPort] = append(existingPortEdges[toPort], e)
 			isRouted[tree.SentinelEdge] = struct{}{}
 		} else {
-			for _, routedEdge := range loops.Route(node) {
+			for _, routedEdge := range loops.RouteAvoidingObstacles(node, loopObstacles) {
 				existingRoutes = append(existingRoutes, makeLoopRoute(routedEdge, routedEdge.Points, ovg))
 				isRouted[routedEdge] = struct{}{}
 			}

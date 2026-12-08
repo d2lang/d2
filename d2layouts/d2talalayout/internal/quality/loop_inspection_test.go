@@ -70,3 +70,46 @@ func TestResizeRoutesYieldToFixedCaptionsOnly(t *testing.T) {
 		t.Fatalf("incorrect clearance repairs: routes %v labels %v", wires, labels)
 	}
 }
+
+func TestNonRectangularSilhouetteRouteObstruction(t *testing.T) {
+	makeGraph := func(shapeType string, pts ...*geo.Point) *layoutgraph.Graph {
+		g := layoutgraph.NewGraph()
+		obs := g.AddNode(layoutgraph.NewNode(1, 100, 100))
+		obs.SetShape(shapeType)
+		obs.TopLeft = geo.NewPoint(0, 0)
+		a := g.AddNode(layoutgraph.NewNode(2, 20, 20))
+		a.TopLeft = geo.NewPoint(-60, 0)
+		b := g.AddNode(layoutgraph.NewNode(3, 20, 20))
+		b.TopLeft = geo.NewPoint(140, 0)
+		e := g.Connect(a, b)
+		e.Points = pts
+		return g
+	}
+
+	// Chord slicing through circle interior (y=90 is 40px from center (50,50), r=50 -> inside).
+	gHit := makeGraph(shape.CIRCLE_TYPE, geo.NewPoint(-40, 90), geo.NewPoint(20, 90), geo.NewPoint(80, 90), geo.NewPoint(140, 90))
+	mHit, err := Inspect(t.Context(), gHit)
+	if err != nil || mHit.RouteObstructions != 1 {
+		t.Fatalf("circle interior hit: got %+v, err=%v, want RouteObstructions=1", mHit, err)
+	}
+
+	// Route clipping strictly through the top-left bbox corner outside the circle silhouette:
+	// (2, 2) -> (10, 2) stays dist >= 62.5 from center (50, 50), then routes above y=-20 to b.
+	gCorner := makeGraph(shape.CIRCLE_TYPE, geo.NewPoint(-40, 2), geo.NewPoint(10, 2), geo.NewPoint(10, -20), geo.NewPoint(140, -20))
+	mCorner, err := Inspect(t.Context(), gCorner)
+	if err != nil || mCorner.RouteObstructions != 0 {
+		t.Fatalf("circle bbox corner outside silhouette: got %+v, err=%v, want RouteObstructions=0", mCorner, err)
+	}
+
+	// Diamond interior hit vs corner miss.
+	gDiaHit := makeGraph(shape.DIAMOND_TYPE, geo.NewPoint(-40, 50), geo.NewPoint(30, 50), geo.NewPoint(70, 50), geo.NewPoint(140, 50))
+	mDiaHit, err := Inspect(t.Context(), gDiaHit)
+	if err != nil || mDiaHit.RouteObstructions != 1 {
+		t.Fatalf("diamond interior hit: got %+v, err=%v, want RouteObstructions=1", mDiaHit, err)
+	}
+	gDiaCorner := makeGraph(shape.DIAMOND_TYPE, geo.NewPoint(-40, 5), geo.NewPoint(15, 5), geo.NewPoint(15, -20), geo.NewPoint(140, -20))
+	mDiaCorner, err := Inspect(t.Context(), gDiaCorner)
+	if err != nil || mDiaCorner.RouteObstructions != 0 {
+		t.Fatalf("diamond corner miss: got %+v, err=%v, want RouteObstructions=0", mDiaCorner, err)
+	}
+}

@@ -6,38 +6,43 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/shape"
 )
 
-// measureGeometry counts occupied rectangular interiors. Container containment
-// is intentional, and an edge may cross a boundary enclosing either endpoint.
-// Curved routes and nonrectangular silhouettes require renderer geometry and are
-// deliberately not treated as invalid based only on their bounding boxes.
+// measureGeometry counts occupied interiors. Container containment is
+// intentional, and an edge may cross a boundary enclosing either endpoint.
+// Node-node overlaps require rectangular footprints (nonrectangular boxes are
+// only used as veto pairs in LoopInspection), whereas orthogonal route
+// obstructions check exact silhouettes for circles, ovals, and diamonds, and
+// inscribed boxes for other nonrectangular shapes.
 func measureGeometry(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGuard, issues *LoopInspection) error {
 	for i, node := range g.Nodes {
 		if err := guard.Step(); err != nil {
 			return err
 		}
-		rectangular := node.Shape.IsRectangular()
-		if node.IsInvisible || (!rectangular && issues == nil) {
+		if node.IsInvisible {
 			continue
 		}
-		for _, other := range g.Nodes[i+1:] {
-			if err := guard.Step(); err != nil {
-				return err
-			}
-			known := rectangular && other.Shape.IsRectangular()
-			if other.IsInvisible || (!known && issues == nil) || !boxesOverlapWithPadding(node.Box, other.Box, 0) {
-				continue
-			}
-			related, err := relatedNodes(node, other, guard)
-			if err != nil {
-				return err
-			}
-			if !related {
-				if known {
-					score.NodeOverlaps++
+		rectangular := node.Shape.IsRectangular()
+		if rectangular || issues != nil {
+			for _, other := range g.Nodes[i+1:] {
+				if err := guard.Step(); err != nil {
+					return err
 				}
-				issues.add(nodeItem(node), nodeItem(other), 1, known && (len(node.LoopOffsets) != 0 || len(other.LoopOffsets) != 0))
+				known := rectangular && other.Shape.IsRectangular()
+				if other.IsInvisible || (!known && issues == nil) || !boxesOverlapWithPadding(node.Box, other.Box, 0) {
+					continue
+				}
+				related, err := relatedNodes(node, other, guard)
+				if err != nil {
+					return err
+				}
+				if !related {
+					if known {
+						score.NodeOverlaps++
+					}
+					issues.add(nodeItem(node), nodeItem(other), 1, known && (len(node.LoopOffsets) != 0 || len(other.LoopOffsets) != 0))
+				}
 			}
 		}
 		for _, edge := range g.Edges {
@@ -54,7 +59,9 @@ func measureGeometry(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGua
 			if ancestor && edge.From != node && edge.To != node {
 				continue
 			}
-			for i := 1; i < len(edge.Points); i++ {
+			enteredBox := false
+			enteredShape := false
+			for j := 1; j < len(edge.Points); j++ {
 				if err := guard.Step(); err != nil {
 					return err
 				}
@@ -62,7 +69,7 @@ func measureGeometry(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGua
 				// tracing (or connect an ancestor container to a descendant).
 				// When the endpoint lies on or outside a rectangular border,
 				// entering the open interior of its own endpoint is an obstacle.
-				if i == 1 && edge.From == node {
+				if j == 1 && edge.From == node {
 					if !rectangular || pointStrictlyInsideBox(node.Box, edge.Points[0]) {
 						continue
 					}
@@ -76,8 +83,8 @@ func measureGeometry(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGua
 						}
 					}
 				}
-				if i == len(edge.Points)-1 && edge.To == node {
-					if !rectangular || pointStrictlyInsideBox(node.Box, edge.Points[i]) {
+				if j == len(edge.Points)-1 && edge.To == node {
+					if !rectangular || pointStrictlyInsideBox(node.Box, edge.Points[j]) {
 						continue
 					}
 					if edge.From != node {
@@ -90,14 +97,22 @@ func measureGeometry(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGua
 						}
 					}
 				}
-				if segmentEntersBox(node.Box, edge.Points[i-1], edge.Points[i]) {
-					if rectangular {
-						score.RouteObstructions++
-					}
-					issues.obstructs(nodeItem(node), node.Box)
-					issues.add(nodeItem(node), routeItem(edge), 1, rectangular && (edge.IsLoop() || len(node.LoopOffsets) != 0))
+				if !segmentEntersBox(node.Box, edge.Points[j-1], edge.Points[j]) {
+					continue
+				}
+				enteredBox = true
+				if rectangular || segmentEntersNonRectangularShape(node, edge.Points[j-1], edge.Points[j]) {
+					enteredShape = true
 					break // One obstruction per edge/node, independent of subdivision.
 				}
+			}
+			if enteredShape {
+				score.RouteObstructions++
+				issues.obstructs(nodeItem(node), node.Box)
+				issues.add(nodeItem(node), routeItem(edge), 1, edge.IsLoop() || len(node.LoopOffsets) != 0)
+			} else if enteredBox && issues != nil {
+				issues.obstructs(nodeItem(node), node.Box)
+				issues.add(nodeItem(node), routeItem(edge), 1, false)
 			}
 		}
 	}
@@ -157,4 +172,90 @@ func segmentEntersBox(box geo.Box, a, b *geo.Point) bool {
 		}
 	}
 	return low < high
+}
+
+// segmentEntersNonRectangularShape reports whether the open segment (a, b)
+// penetrates the true interior of a non-rectangular shape silhouette.
+func segmentEntersNonRectangularShape(node *layoutgraph.Node, a, b *geo.Point) bool {
+	if node == nil || node.Shape == nil || node.Box.TopLeft == nil || a == nil || b == nil ||
+		!(node.Box.Width > 0 && node.Box.Height > 0) || (a.X == b.X && a.Y == b.Y) {
+		return false
+	}
+	switch node.Shape.GetType() {
+	case shape.CIRCLE_TYPE, shape.OVAL_TYPE:
+		return segmentEntersEllipse(node.Box, a, b)
+	case shape.DIAMOND_TYPE:
+		return segmentEntersDiamond(node.Box, a, b)
+	default:
+		if inner := node.Shape.GetInnerBox(); inner != nil && inner.TopLeft != nil && inner.Width > 0 && inner.Height > 0 {
+			return segmentEntersBox(*inner, a, b)
+		}
+		return false
+	}
+}
+
+func segmentEntersEllipse(box geo.Box, a, b *geo.Point) bool {
+	if box.TopLeft == nil || a == nil || b == nil {
+		return false
+	}
+	rx := box.Width / 2
+	ry := box.Height / 2
+	if !(rx > 0 && ry > 0) {
+		return false
+	}
+	cx := box.TopLeft.X + rx
+	cy := box.TopLeft.Y + ry
+	ux0, uy0 := (a.X-cx)/rx, (a.Y-cy)/ry
+	dux, duy := (b.X-a.X)/rx, (b.Y-a.Y)/ry
+	denom := dux*dux + duy*duy
+	t := 0.0
+	if denom > 0 {
+		t = -(ux0*dux + uy0*duy) / denom
+		if t < 0 {
+			t = 0
+		} else if t > 1 {
+			t = 1
+		}
+	}
+	px, py := ux0+t*dux, uy0+t*duy
+	return px*px+py*py < 1-1e-6
+}
+
+func segmentEntersDiamond(box geo.Box, a, b *geo.Point) bool {
+	if box.TopLeft == nil || a == nil || b == nil {
+		return false
+	}
+	rx := box.Width / 2
+	ry := box.Height / 2
+	if !(rx > 0 && ry > 0) {
+		return false
+	}
+	const interiorLimit = 1 - 1e-6
+	cx := box.TopLeft.X + rx
+	cy := box.TopLeft.Y + ry
+	ux0, uy0 := (a.X-cx)/rx, (a.Y-cy)/ry
+	dux, duy := (b.X-a.X)/rx, (b.Y-a.Y)/ry
+	low, high := 0.0, 1.0
+	for _, signs := range [][2]float64{{1, 1}, {1, -1}, {-1, 1}, {-1, -1}} {
+		sx, sy := signs[0], signs[1]
+		// Clip against sx*u(t) + sy*v(t) < interiorLimit
+		start := sx*ux0 + sy*uy0
+		delta := sx*dux + sy*duy
+		if delta == 0 {
+			if start >= interiorLimit {
+				return false
+			}
+			continue
+		}
+		bound := (interiorLimit - start) / delta
+		if delta > 0 {
+			high = math.Min(high, bound)
+		} else {
+			low = math.Max(low, bound)
+		}
+		if low >= high-1e-9 {
+			return false
+		}
+	}
+	return low < high-1e-9
 }

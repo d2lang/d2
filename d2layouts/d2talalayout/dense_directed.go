@@ -266,7 +266,7 @@ func runDenseDirectedWithStyle(
 	}
 	// Route any self-loops cleanly at final placed coordinates.
 	for _, n := range g.Nodes {
-		for _, loopEdge := range loops.Route(n) {
+		for _, loopEdge := range loops.RouteAvoidingObstacles(n, g.Nodes) {
 			if loopEdge.Label != nil {
 				loopEdge.Label.Position = label.InsideMiddleCenter
 				loopEdge.LabelPercentage = 0.5
