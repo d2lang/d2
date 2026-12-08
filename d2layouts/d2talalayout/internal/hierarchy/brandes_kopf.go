@@ -179,9 +179,15 @@ func fitSiblingContainers(row []*placementNode, guard *limits.WorkGuard) error {
 		var prevRightOver, currLeftOver float64
 		if !prev.isDummy {
 			_, prevRightOver = nodeLateralDecorationOverhang(prev.graphNode)
+			if len(prev.graphNode.LoopOffsets) > 0 {
+				prevRightOver = math.Max(prevRightOver, math.Ceil(prev.graphNode.LoopOffsets[geo.Right]))
+			}
 		}
 		if !curr.isDummy {
 			currLeftOver, _ = nodeLateralDecorationOverhang(curr.graphNode)
+			if len(curr.graphNode.LoopOffsets) > 0 {
+				currLeftOver = math.Max(currLeftOver, math.Ceil(curr.graphNode.LoopOffsets[geo.Left]))
+			}
 		}
 		minX := prev.graphNode.TopLeft.X + shifts[i-1] + prev.graphNode.Width + prevRightOver + currLeftOver + gap
 		shifts[i] = math.Max(0, math.Ceil(minX-curr.graphNode.TopLeft.X))

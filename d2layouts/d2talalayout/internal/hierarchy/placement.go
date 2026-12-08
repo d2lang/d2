@@ -756,6 +756,10 @@ func (p Placement) placeNodesByLevel(g *layoutgraph.Graph, byLevel map[int][]*pl
 			if !pn.isDummy {
 				placeDescendants(g, pn)
 				leftOver, rightOver := nodeLateralDecorationOverhang(pn.graphNode)
+				if len(pn.graphNode.LoopOffsets) > 0 {
+					leftOver = math.Max(leftOver, math.Ceil(pn.graphNode.LoopOffsets[geo.Left]))
+					rightOver = math.Max(rightOver, math.Ceil(pn.graphNode.LoopOffsets[geo.Right]))
+				}
 				if j > 0 && leftOver > 0 {
 					pn.graphNode.MoveWithChildren(leftOver, 0)
 					xOffset += leftOver
@@ -791,6 +795,10 @@ func placeDescendants(g *layoutgraph.Graph, root *placementNode) {
 		child.graphNode.TopLeft = geo.NewPoint(x, tl.Y)
 		placeDescendants(g, child)
 		leftOver, rightOver := nodeLateralDecorationOverhang(child.graphNode)
+		if len(child.graphNode.LoopOffsets) > 0 {
+			leftOver = math.Max(leftOver, math.Ceil(child.graphNode.LoopOffsets[geo.Left]))
+			rightOver = math.Max(rightOver, math.Ceil(child.graphNode.LoopOffsets[geo.Right]))
+		}
 		if i > 0 && leftOver > 0 {
 			child.graphNode.MoveWithChildren(leftOver, 0)
 			x += leftOver
@@ -808,14 +816,10 @@ func nodeLateralDecorationOverhang(node *layoutgraph.Node) (left, right float64)
 	if node == nil {
 		return 0, 0
 	}
-	if len(node.LoopOffsets) > 0 {
-		left = math.Max(left, math.Ceil(node.LoopOffsets[geo.Left]))
-		right = math.Max(right, math.Ceil(node.LoopOffsets[geo.Right]))
-	}
 	hasLabel := node.Label != nil && (node.Label.Position.IsOutside() || node.Label.Position.IsBorder())
 	hasIcon := node.Icon != nil && !node.IsImage() && node.Icon.Position.IsOutside()
 	if !hasLabel && !hasIcon {
-		return left, right
+		return 0, 0
 	}
 	box := geo.NewBox(geo.NewPoint(0, 0), node.Width, node.Height)
 	extend := func(pos label.Position, width, height float64) {

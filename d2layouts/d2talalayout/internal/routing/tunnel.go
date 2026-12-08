@@ -556,7 +556,7 @@ func buildTunnelsWithObstacles(g *layoutgraph.Graph, obstacles []*layoutgraph.No
 				return nil, err
 			}
 			adj := n.Adjacent(e)
-			if adj == n || adj.IsTable() {
+			if adj == n || (adj.IsTable() && tableHasColumnEdge(adj)) {
 				continue
 			}
 			if _, ok := specialNodes[adj]; ok {
@@ -580,4 +580,16 @@ func buildTunnelsWithObstacles(g *layoutgraph.Graph, obstacles []*layoutgraph.No
 	}
 
 	return out, nil
+}
+
+func tableHasColumnEdge(n *layoutgraph.Node) bool {
+	if n == nil || !n.IsTable() {
+		return false
+	}
+	for _, e := range n.Edges {
+		if e != nil && e.HasTableColumn() {
+			return true
+		}
+	}
+	return false
 }
