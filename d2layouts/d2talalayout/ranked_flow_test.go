@@ -14,9 +14,31 @@ import (
 // Two operations use separate connections to the same nested database.
 const databaseFlow = "client -> read -> Store.db\nclient -> write -> Store.db"
 
+// Straight split/rejoin lanes need tall enough faces for both ports.
+const roomyDatabaseFlow = databaseFlow + "\nclient.height: 120\nStore.db.height: 120"
+
+func TestRankedFlowKeepsCenteredSplit(t *testing.T) {
+	g, in := directionTestInput(t, databaseFlow)
+	ctx := t.Context()
+	before, err := runLocalSeeds(ctx, in, []int64{17}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = finishLayout(ctx, g, in, &before); err != nil {
+		t.Fatal(err)
+	}
+	after, err := considerRankedFlow(ctx, g, in, 17, before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if countRouteBends(before.graph) == 0 || before.graph != after.graph {
+		t.Fatal("straight routes too close to the corners displaced a centered split")
+	}
+}
+
 func TestRankedFlowSeparatesArrivals(t *testing.T) {
 	ctx := t.Context()
-	g, input := directionTestInput(t, databaseFlow)
+	g, input := directionTestInput(t, roomyDatabaseFlow)
 	before, err := runLocalSeeds(ctx, input, []int64{17}, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +83,7 @@ func TestRankedFlowSeparatesArrivals(t *testing.T) {
 func TestRankedFlowLayout(t *testing.T) {
 	var expected [][]*geo.Point
 	for _, concurrency := range []int{1, 3} {
-		g, _ := directionTestInput(t, databaseFlow)
+		g, _ := directionTestInput(t, roomyDatabaseFlow)
 		seeds := []int64{17, -4, 23}
 		g.Data = map[string]any{"tala-seeds": seeds}
 		if err := Layout(t.Context(), g, &Options{Seeds: []int64{3}, MaxConcurrency: concurrency}); err != nil {
@@ -180,5 +202,29 @@ func TestRankedFlowRejectsNewCollisions(t *testing.T) {
 		if err != nil || improved == obstruction {
 			t.Fatalf("obstructed %t: accepted %t, error %v", obstruction, improved, err)
 		}
+	}
+}
+
+func TestRankedFlowKeepsArrivalsApartFromDepartures(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	hub := g.AddNode(layoutgraph.NewNode(1, 100, 100))
+	hub.TopLeft = geo.NewPoint(0, 0)
+	a := g.AddNode(layoutgraph.NewNode(2, 40, 40))
+	b := g.AddNode(layoutgraph.NewNode(3, 40, 40))
+	in, out := g.Connect(a, hub), g.Connect(b, hub)
+	in.TargetArrowhead, out.SourceArrowhead = layoutgraph.TriangleArrowhead, layoutgraph.TriangleArrowhead
+	in.Points = []*geo.Point{geo.NewPoint(25, -60), geo.NewPoint(25, 0)}
+	out.Points = []*geo.Point{geo.NewPoint(75, -60), geo.NewPoint(75, 0)}
+	if !mixesFlowOnFace(hub) {
+		t.Fatal("missed a reverse arrow leaving on the input side")
+	}
+	out.Points = []*geo.Point{geo.NewPoint(75, 160), geo.NewPoint(75, 100)}
+	if mixesFlowOnFace(hub) {
+		t.Fatal("opposite faces keep arrivals and departures separate")
+	}
+	out.Points = in.Points
+	out.SourceArrowhead, out.TargetArrowhead = in.SourceArrowhead, in.TargetArrowhead
+	if mixesFlowOnFace(hub) {
+		t.Fatal("a shared incoming trunk has one direction")
 	}
 }

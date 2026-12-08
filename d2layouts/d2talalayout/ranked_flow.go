@@ -49,6 +49,12 @@ func considerRankedFlow(ctx context.Context, source *d2graph.Graph, input seedIn
 			return incumbent, err
 		}
 
+		// Move cramped leaf ports before rescoring, so any extra turns,
+		// wire or obstructions count against the trial.
+		for _, e := range candidate.graph.Edges {
+			routing.CenterCrampedLeaf(e)
+		}
+
 		// The rank and axis are placement hints local to this attempt. Recheck
 		// the finished result against the actual, unchanged layout request.
 		candidate.graph.IsRootHierarchy = false
@@ -136,6 +142,11 @@ func rankedFlowImproves(ctx context.Context, before *layoutgraph.Graph, candidat
 			return false, nil
 		}
 	}
+	for _, n := range after.Nodes {
+		if mixesFlowOnFace(n) {
+			return false, nil
+		}
+	}
 	// The incumbent can have in-place route repairs after seed scoring.
 	oldScore, err := quality.Evaluate(ctx, before)
 	if err != nil {
@@ -175,4 +186,31 @@ func rankedFlowImproves(ctx context.Context, before *layoutgraph.Graph, candidat
 		return false, err
 	}
 	return routing.PreservesSharedShafts(ctx, before, after)
+}
+
+// A hub reads clearly when arrivals and departures occupy separate faces.
+// Splitting a shared trunk into fewer bends can instead put an input and
+// an output side by side on each of several faces.
+func mixesFlowOnFace(n *layoutgraph.Node) bool {
+	var incoming, outgoing [4]bool
+	for _, e := range n.Edges {
+		_, to, directed := e.DirectedEndpoints()
+		if !directed {
+			continue
+		}
+		i, step := 0, 1
+		if e.To == n {
+			i, step = len(e.Points)-1, -1
+		}
+		face, _ := classifyEndpointFace(n, e.Points[i], e.Points[i+step])
+		if n == to {
+			incoming[face] = true
+		} else {
+			outgoing[face] = true
+		}
+		if incoming[face] && outgoing[face] {
+			return true
+		}
+	}
+	return false
 }

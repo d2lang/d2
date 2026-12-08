@@ -163,11 +163,10 @@ func reserveArrowStrip(g *layoutgraph.Graph, target *layoutgraph.Node, face, lan
 	reserve(stripCut{at: hi, inclusive: true}, b-(hi-lane))
 }
 
-// HasTerminalRoom checks both ends of a proposed orthogonal route. Even an
-// unobstructed route can fold its arrowhead over the shaft if the last bend
-// sits too close to the port. Reserve the same space as reserveArrowStrip.
+// HasTerminalRoom requires space along the face as well as along the
+// approach. A straight route can still put a marker against a corner.
 func HasTerminalRoom(e *layoutgraph.Edge) bool {
-	if len(e.Points) < 2 || e.IsCurve || !movableFanMarker(e.SourceArrowhead) || !movableFanMarker(e.TargetArrowhead) {
+	if len(e.Points) < 2 || e.IsCurve || !movableFanMarker(e.SourceArrowhead) || !movableFanMarker(e.TargetArrowhead) || crampedFanEdge(e) {
 		return false
 	}
 	if len(e.Points) == 2 {
@@ -188,4 +187,34 @@ func HasTerminalRoom(e *layoutgraph.Edge) bool {
 		}
 	}
 	return true
+}
+
+// CenterCrampedLeaf trades a straight connection near a corner for a
+// centered approach to a leaf. Only use on a private layout candidate
+// which will still be checked for collisions and total route cost.
+func CenterCrampedLeaf(e *layoutgraph.Edge) {
+	if len(e.Points) != 2 || e.KeepExplicit || e.IsCurve || e.Label != nil || e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil ||
+		e.From.Container != e.To.Container || !fanRectangle(e.From) || !fanRectangle(e.To) || !crampedFanEdge(e) {
+		return
+	}
+	hub, leaf := e.From, e.To
+	if len(hub.Edges) == 1 {
+		hub, leaf = leaf, hub
+	}
+	if len(leaf.Edges) != 1 || leaf.IsContainer() || hub.IsContainer() {
+		return
+	}
+	p, q := fanEndpoint(e, hub)
+	dir := fanFace(hub, p, q)
+	if dir == geo.NONE || fanFace(leaf, q, p) != dir.GetOpposite() {
+		return
+	}
+	t := nestedTrack{dir: dir}
+	start, end := t.face(hub, true, .5), t.face(leaf, false, .5)
+	lo, hi := siblingPortInterior(fanFaceSpan(hub, dir))
+	start.Y = min(hi, max(lo, end.Y))
+	if start.Y != end.Y && math.Abs(start.Y-end.Y) < layoutgraph.MinPortClearance {
+		return
+	}
+	e.Points = t.branchRoute(start, end, (start.X+end.X)/2, e.From != hub)
 }

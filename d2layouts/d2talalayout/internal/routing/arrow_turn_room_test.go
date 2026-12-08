@@ -140,3 +140,36 @@ func TestHasTerminalRoom(t *testing.T) {
 		})
 	}
 }
+
+func TestTerminalCornerClearance(t *testing.T) {
+	g, add := corridorFixture()
+	a, b := add(0, 0, 80, 66), add(160, 0, 80, 66)
+	e := g.Connect(a, b)
+	e.TargetArrowhead = layoutgraph.TriangleArrowhead
+	for _, y := range []float64{6, 16, 33, 50, 60} {
+		e.Points = shortcutTestPoints(80, y, 160, y)
+		if HasTerminalRoom(e) != (y >= 16 && y <= 50) {
+			t.Fatalf("unexpected clearance for a straight route at y=%g", y)
+		}
+	}
+}
+
+func TestCenterCrampedLeaf(t *testing.T) {
+	g, add := corridorFixture()
+	hub, a, b := add(0, 43, 80, 66), add(160, 0, 80, 66), add(160, 86, 80, 66)
+	upper, lower := g.Connect(hub, a), g.Connect(b, hub)
+	upper.TargetArrowhead, lower.SourceArrowhead = layoutgraph.TriangleArrowhead, layoutgraph.TriangleArrowhead
+	upper.Points = shortcutTestPoints(80, 58, 160, 58)
+	lower.Points = shortcutTestPoints(160, 94, 80, 94)
+	for _, e := range []*layoutgraph.Edge{upper, lower} {
+		if HasTerminalRoom(e) {
+			t.Fatal("expected a cramped straight branch")
+		}
+		CenterCrampedLeaf(e)
+		leaf := hub.Adjacent(e)
+		tip, _ := fanEndpoint(e, leaf)
+		if len(e.Points) != 4 || tip.Y != leaf.Center().Y || !HasTerminalRoom(e) {
+			t.Fatalf("expected a centered approach on a clear route, got %v", e.Points)
+		}
+	}
+}

@@ -118,7 +118,10 @@ const (
 
 // faceCornerMargin returns the corner setback for a face of length span,
 // enforcing at least minMargin and at least SidePortMarginFraction of span
-// (never exceeding half the face).
+// (never exceeding half the face). Keep a single copy of this calculation
+// across the port planners and candidate clearance checks.
+//
+//go:noinline
 func faceCornerMargin(span, minMargin float64) float64 {
 	if span <= 0 {
 		return 0
