@@ -101,3 +101,41 @@ func TestFinishSpacingLeavesSpaceForWideMarkers(t *testing.T) {
 		t.Fatal("pulled a parallel line into a wide marker")
 	}
 }
+
+// A straight vertical route would pull the upper-left corner of a child
+// through a circle, even though the rectangular insets would still be 40 px.
+func TestFinishSpacingPreservesCircularFrame(t *testing.T) {
+	t.Parallel()
+	_, in := directionTestInput(t, "outer: {shape: circle; a}\nother: {b}\nouter.a -> other")
+	ctx := t.Context()
+	g, err := engine.CloneForPlacement(ctx, in.graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := g.Edges[0]
+	a, b := e.From, e.To
+	outer := a.Container
+	for _, n := range g.Nodes {
+		n.TopLeft = geo.NewPoint(70, 650)
+		n.Width, n.Height = 48, 40
+	}
+	outer.TopLeft = geo.NewPoint(0, 0)
+	outer.Width, outer.Height = 500, 500
+	a.TopLeft = geo.NewPoint(100, 100)
+	a.Width, a.Height = 60, 60
+	b.TopLeft = geo.NewPoint(0, 600)
+	b.Width, b.Height = 140, 160
+	e.Points = geo.Route{{X: 130, Y: 160}, {X: 130, Y: 350}, {X: 70, Y: 350}, {X: 70, Y: 600}}
+	best, err := evaluateSeedResult(ctx, in, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := finishSpacing(ctx, in, best)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := got.graph.Edges[0].From
+	if child.TopLeft.X-child.Container.TopLeft.X != 100 {
+		t.Fatal("moved a child outside the circular frame")
+	}
+}

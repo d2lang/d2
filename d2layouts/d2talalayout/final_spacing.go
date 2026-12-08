@@ -121,7 +121,14 @@ func finishSpacing(ctx context.Context, input seedInput, best seedResult) (seedR
 	if len(g.Nodes) < 2 || g.HasFixedNode() {
 		return best, nil
 	}
-	// The engine also assigns temporary proximity links to hubs. Only
+	// All three trials model a boundary as four straight walls. A child
+	// can fit inside a circle's bounding box and still cross its outline.
+	for _, n := range g.Nodes {
+		if n.IsContainer() && !resizeBoardFlatFace(n) {
+			return best, nil
+		}
+	}
+	// The engine also assigns proximity links between siblings. Only
 	// the original input distinguishes those from authored near constraints.
 	for _, n := range input.graph.Nodes {
 		if len(n.Nears) != 0 {
