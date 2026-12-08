@@ -113,6 +113,11 @@ func compareRepairedCompactLayout(ctx context.Context, graph *d2graph.Graph, inp
 		if err != nil || newScore.Area > oldScore.Area || newScore.Compare(oldScore) >= 0 {
 			return incumbent, err
 		}
+		candidate.score = layoutScore{
+			hardDefects: after.NodeOverlaps + after.RouteObstructions,
+			penalty:     newScore.Penalty,
+			area:        newScore.Area,
+		}
 		return candidate, nil
 	})
 }

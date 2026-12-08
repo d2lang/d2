@@ -818,14 +818,20 @@ func ColumnCrossingCost(ctx context.Context, node *layoutgraph.Node, edgeAbducti
 		}
 		var fromPort, toPort geo.Point
 		var hasFromPort, hasToPort bool
+		var toNode *layoutgraph.Node
 		if abduction, exists := scratch.edgeToAbduction[e]; exists {
 			fromPort, toPort, hasFromPort, hasToPort, _ = e.FacingTablePortValues(abduction.OriginallyFrom, abduction.OriginallyTo)
+			toNode = abduction.OriginallyTo
 		} else {
 			fromPort, toPort, hasFromPort, hasToPort, _ = e.FacingTablePortValues(nil, nil)
+			toNode = e.To
 		}
 
 		if !hasFromPort || !hasToPort {
 			continue
+		}
+		if toNode == node {
+			fromPort, toPort = toPort, fromPort
 		}
 		scratch.segments = append(scratch.segments, layoutgraph.CrossingSegment{Start: fromPort, End: toPort})
 	}

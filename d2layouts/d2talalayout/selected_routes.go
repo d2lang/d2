@@ -193,5 +193,19 @@ func finishSelectedLayout(ctx context.Context, graph *d2graph.Graph, input seedI
 			return seedResult{}, err
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return seedResult{}, err
+	}
+	if best.graph != nil {
+		if penalty, area, err := quality.EvaluateWithArea(ctx, best.graph); err == nil && isFiniteResultNumber(penalty) {
+			if metrics, err := quality.Inspect(ctx, best.graph); err == nil {
+				best.score = layoutScore{
+					hardDefects: metrics.NodeOverlaps + metrics.RouteObstructions,
+					penalty:     penalty,
+					area:        area,
+				}
+			}
+		}
+	}
 	return best, nil
 }

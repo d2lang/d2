@@ -578,7 +578,7 @@ func AddClusters(ctx context.Context, graph *layoutgraph.Graph, randomSeed int64
 				if err := guard.Step(); err != nil {
 					return err
 				}
-				if clusterNode.Shape.AspectRatio1() {
+				if clusterNode.Shape.AspectRatio1() || clusterNode.DesiredWidth != nil || clusterNode.DesiredHeight != nil {
 					cluster.FixedSize = true
 					break
 				}

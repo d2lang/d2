@@ -280,6 +280,12 @@ func segmentEntersBox(a, b *geo.Point, left, top, right, bottom float64) bool {
 		clip(-dy, a.Y-top) && clip(dy, bottom-a.Y) && t0 < t1
 }
 
+// CloneForPlacement clones graph while preserving fixed decoration positions,
+// self-loop extents, and existing hierarchy level counts for untouched components.
+func CloneForPlacement(ctx context.Context, graph *layoutgraph.Graph) (*layoutgraph.Graph, error) {
+	return cloneGraphForPlacement(ctx, graph)
+}
+
 // cloneGraphForPlacement clones graph while preserving fixed decoration
 // positions, self-loop extents, and existing hierarchy level counts for
 // untouched components.
@@ -307,6 +313,7 @@ func cloneGraphForPlacement(ctx context.Context, graph *layoutgraph.Graph) (*lay
 		}
 	}
 	for i, e := range graph.Edges {
+		candidate.Edges[i].IsCurve = e.IsCurve
 		if e.Label != nil && e.Label.PositionFixed() {
 			candidate.Edges[i].Label.FixPosition()
 		}

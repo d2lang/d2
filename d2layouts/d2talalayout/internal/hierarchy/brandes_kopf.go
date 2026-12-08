@@ -1085,8 +1085,20 @@ func alignmentGap(previous, current *alignmentNode, horizontal geo.Orientation) 
 	}
 	if horizontal == geo.Left {
 		pad += previous.root.rightPad + current.root.leftPad
+		if !previous.isDummy && previous.graphNode != nil {
+			pad += math.Ceil(previous.graphNode.LoopOffsets[geo.Right])
+		}
+		if !current.isDummy && current.graphNode != nil {
+			pad += math.Ceil(current.graphNode.LoopOffsets[geo.Left])
+		}
 	} else {
 		pad += previous.root.leftPad + current.root.rightPad
+		if !previous.isDummy && previous.graphNode != nil {
+			pad += math.Ceil(previous.graphNode.LoopOffsets[geo.Left])
+		}
+		if !current.isDummy && current.graphNode != nil {
+			pad += math.Ceil(current.graphNode.LoopOffsets[geo.Right])
+		}
 	}
 	return pad
 }

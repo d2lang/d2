@@ -122,13 +122,29 @@ func swapEdgesOnSameSide(n *layoutgraph.Node, orientationToEdges map[geo.Orienta
 				return false, err
 			}
 			if edgesIntersect(edges[i], edges[i+1], n, o) && canSwapPorts(edges[i], edges[i+1], n, portToEdges) {
-				p1, p2, _ := pointsAt(edges[i], n)
-				q1, q2, _ := pointsAt(edges[i+1], n)
+				p1, p2, p3 := pointsAt(edges[i], n)
+				q1, q2, q3 := pointsAt(edges[i+1], n)
 				swapCoordinate(p1, q1, o)
 				swapCoordinate(p2, q2, o)
 				doesNotPass, err := doesNotPassThroughNodesGuarded(n.Graph, []*layoutgraph.Node{n}, p1, p2, q1, q2, guard)
 				if err != nil {
 					return false, err
+				}
+				if doesNotPass {
+					otherI := n.Adjacent(edges[i])
+					otherNext := n.Adjacent(edges[i+1])
+					clearI, err := swappedSecondSegmentClearGuarded(n.Graph, edges[i], n, otherI, p2, p3, guard)
+					if err != nil {
+						return false, err
+					}
+					clearNext := false
+					if clearI {
+						clearNext, err = swappedSecondSegmentClearGuarded(n.Graph, edges[i+1], n, otherNext, q2, q3, guard)
+						if err != nil {
+							return false, err
+						}
+					}
+					doesNotPass = clearI && clearNext
 				}
 				if doesNotPass {
 					edges[i], edges[i+1] = edges[i+1], edges[i]
@@ -190,6 +206,94 @@ OUTER:
 		}
 	}
 	return true, nil
+}
+
+// swappedSecondSegmentClearGuarded verifies that the modified second segment
+// (p2 -> p3) after swapping ports on n does not pierce the open interior of any
+// node, including the edge's own endpoints (catching reversed arrivals that cut
+// through the target's body to reach the opposite face).
+func swappedSecondSegmentClearGuarded(
+	g *layoutgraph.Graph,
+	edge *layoutgraph.Edge,
+	n, other *layoutgraph.Node,
+	p2, p3 *geo.Point,
+	guard *routeWorkGuard,
+) (bool, error) {
+	if p2 == nil || p3 == nil {
+		return true, nil
+	}
+	for _, node := range g.Nodes {
+		if err := guard.step(); err != nil {
+			return false, err
+		}
+		if node == nil || node.IsInvisible || node.TopLeft == nil {
+			continue
+		}
+		if node != n && n != nil && n.IsDescendantOf(node) {
+			continue
+		}
+		if node != other && other != nil && other.IsDescendantOf(node) {
+			continue
+		}
+		if node == other {
+			if n != nil && (n.IsDescendantOf(other) || other.IsDescendantOf(n)) {
+				continue
+			}
+			if len(edge.Points) == 3 && pointStrictlyInsideSwapBox(node.Box, p3) {
+				continue
+			}
+		}
+		if node == n && other != nil && (other.IsDescendantOf(n) || n.IsDescendantOf(other)) {
+			continue
+		}
+		if segmentEntersSwapBox(node.Box, p2, p3) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func pointStrictlyInsideSwapBox(box geo.Box, p *geo.Point) bool {
+	if p == nil || box.TopLeft == nil || box.Width <= 0 || box.Height <= 0 {
+		return false
+	}
+	const eps = 1e-6
+	return p.X > box.TopLeft.X+eps && p.X < box.TopLeft.X+box.Width-eps &&
+		p.Y > box.TopLeft.Y+eps && p.Y < box.TopLeft.Y+box.Height-eps
+}
+
+func segmentEntersSwapBox(box geo.Box, a, b *geo.Point) bool {
+	if box.TopLeft == nil || box.Width <= 0 || box.Height <= 0 || (a.X == b.X && a.Y == b.Y) {
+		return false
+	}
+	low, high := 0.0, 1.0
+	for _, axis := range [][4]float64{
+		{a.X, b.X - a.X, box.TopLeft.X, box.TopLeft.X + box.Width},
+		{a.Y, b.Y - a.Y, box.TopLeft.Y, box.TopLeft.Y + box.Height},
+	} {
+		start, delta, minBound, maxBound := axis[0], axis[1], axis[2], axis[3]
+		if delta == 0 {
+			if start <= minBound || start >= maxBound {
+				return false
+			}
+			continue
+		}
+		t0 := (minBound - start) / delta
+		t1 := (maxBound - start) / delta
+		if t0 > t1 {
+			t0, t1 = t1, t0
+		}
+		if t0 > low {
+			low = t0
+		}
+		if t1 < high {
+			high = t1
+		}
+		if low >= high {
+			return false
+		}
+	}
+	return high-low > 1e-9
 }
 
 // edgesIntersect checks if the given edges intersect at `n` like in the examples below

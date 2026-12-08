@@ -525,6 +525,7 @@ func selectDirectedScopes(
 		if err != nil {
 			return incumbent, err
 		}
+		beforeLoops := countLoopCollisions(incumbent.graph)
 		beforeEval, err := evaluateSeedResult(ctx, input, incumbent.graph)
 		if err != nil {
 			return incumbent, err
@@ -653,12 +654,14 @@ func selectDirectedScopes(
 
 			candidate := candRes
 			afterDiags := countRouteDiagonals(candidate.graph)
+			afterLoops := countLoopCollisions(candidate.graph)
 			candGraph := candidate.graph
 
-			// 1. Never introduce hard geometric defects or new diagonal fallbacks.
+			// 1. Never introduce hard geometric defects, loop collisions, or new diagonal fallbacks.
 			if afterInsp.NodeOverlaps > beforeInsp.NodeOverlaps ||
 				afterInsp.RouteObstructions > beforeInsp.RouteObstructions ||
 				afterInsp.TextOcclusions > beforeInsp.TextOcclusions ||
+				afterLoops > beforeLoops ||
 				afterDiags > beforeDiags {
 				return incumbent, false, nil
 			}

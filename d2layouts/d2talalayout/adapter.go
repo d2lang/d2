@@ -370,6 +370,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 			if reversed {
 				slices.Reverse(talaEdge.Points)
 			}
+			talaEdge.IsCurve = e.IsCurve
 		}
 
 		talaEdge.ID = edgeIDs[e]

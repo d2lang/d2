@@ -184,6 +184,10 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 					if err != nil {
 						return err
 					}
+					ancestorOverlaps, err := partialNodeOverlapCount(fakeIconNode, ancestors, 0, guard)
+					if err != nil {
+						return err
+					}
 					edgeOverlaps, err := edgeOverlapCount(fakeIconNode, g.Edges, 0, guard)
 					if err != nil {
 						return err
@@ -192,7 +196,7 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 					if err != nil {
 						return err
 					}
-					score := scoreNodeLabelOverlaps(nodeOverlaps, edgeOverlaps, labelOverlaps)
+					score := scoreNodeLabelOverlaps(nodeOverlaps+ancestorOverlaps, edgeOverlaps, labelOverlaps)
 					if score < bestScore {
 						bestIconPosition = iconPosition
 						bestFakeNode = fakeIconNode

@@ -39,7 +39,7 @@ func TrimPrescaledCandidate(
 	if err != nil {
 		return nil, err
 	}
-	g, err := layoutgraph.Clone(ctx, incumbent)
+	g, err := cloneGraphForPlacement(ctx, incumbent)
 	if err != nil {
 		return nil, err
 	}
@@ -316,9 +316,9 @@ func compactTrimmedHierarchies(g *layoutgraph.Graph, deltas map[*layoutgraph.Nod
 			if shift != 0 {
 				for _, m := range bands[i].members {
 					if horizontal {
-						m.Translate(shift, 0)
+						m.MoveWithChildren(shift, 0)
 					} else {
-						m.Translate(0, shift)
+						m.MoveWithChildren(0, shift)
 					}
 				}
 			}
@@ -376,7 +376,7 @@ func compactTrimmedTrees(g *layoutgraph.Graph, deltas map[*layoutgraph.Node]trim
 			for _, desc := range collectTreeNodes(ch) {
 				if !seen[desc] {
 					seen[desc] = true
-					desc.Translate(dx, dy)
+					desc.MoveWithChildren(dx, dy)
 				}
 			}
 		}

@@ -1565,7 +1565,11 @@ func (ovg *OVG) addTunnels(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 	if err := guard.check(); err != nil {
 		return err
 	}
-	tunnels, err := buildTunnels(g, guard)
+	obstacles := ovg.NodesInsideBoundingBox
+	if len(obstacles) == 0 {
+		obstacles = g.Nodes
+	}
+	tunnels, err := buildTunnelsWithObstacles(g, obstacles, guard)
 	if err != nil {
 		return err
 	}
@@ -1574,6 +1578,7 @@ func (ovg *OVG) addTunnels(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 			return err
 		}
 		involvesDiamond := isDiamondNode(tunnel.EntryA.Node) || isDiamondNode(tunnel.EntryB.Node)
+		involvesTable := tunnel.EntryA.Node.IsTable() || tunnel.EntryB.Node.IsTable()
 		if involvesDiamond {
 			_, aExists := ovg.OccupiedPoints[*tunnel.EntryA.OVGNode.Point]
 			_, bExists := ovg.OccupiedPoints[*tunnel.EntryB.OVGNode.Point]
@@ -1599,10 +1604,10 @@ func (ovg *OVG) addTunnels(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 				}
 				entry.OVGNode = canonical
 			}
-			if !involvesDiamond || canonical == candidate {
+			if (!involvesDiamond && !involvesTable) || canonical == candidate {
 				entry.OVGNode.IsTunnel = true
 			}
-			if !involvesDiamond || !slices.Contains(ovg.Ports[entry.Node], entry.OVGNode) {
+			if !slices.Contains(ovg.Ports[entry.Node], entry.OVGNode) {
 				ovg.Ports[entry.Node] = append(ovg.Ports[entry.Node], entry.OVGNode)
 			}
 		}
@@ -1651,11 +1656,45 @@ func (ovg *OVG) mapNodesToContainer(g *layoutgraph.Graph, guard *ovgBuildGuard) 
 	if err != nil {
 		return err
 	}
+	allContainers := dfsContainerOrder
+	if len(ovg.NodesInsideBoundingBox) > 0 {
+		inOrder := make(map[*layoutgraph.Node]struct{}, len(dfsContainerOrder))
+		for _, c := range dfsContainerOrder {
+			inOrder[c] = struct{}{}
+		}
+		var foreignContainers []*layoutgraph.Node
+		for _, n := range ovg.NodesInsideBoundingBox {
+			if n != nil && n.IsContainer() && n.TopLeft != nil {
+				if _, ok := inOrder[n]; !ok {
+					inOrder[n] = struct{}{}
+					foreignContainers = append(foreignContainers, n)
+				}
+			}
+		}
+		if len(foreignContainers) > 0 {
+			allContainers = make([]*layoutgraph.Node, 0, len(dfsContainerOrder)+len(foreignContainers))
+			allContainers = append(allContainers, dfsContainerOrder...)
+			allContainers = append(allContainers, foreignContainers...)
+			containerDepth := func(c *layoutgraph.Node) int {
+				d := 0
+				for cur := c.Container; cur != nil && d < layoutgraph.MaxTopologyDepth; cur = cur.Container {
+					d++
+				}
+				return d
+			}
+			xsort.StableFunc(allContainers, func(a, b *layoutgraph.Node) int {
+				if da, db := containerDepth(a), containerDepth(b); da != db {
+					return cmp.Compare(db, da)
+				}
+				return 0
+			})
+		}
+	}
 	for _, ovgNode := range ovg.Nodes {
 		if err := guard.step(); err != nil {
 			return err
 		}
-		for _, container := range dfsContainerOrder {
+		for _, container := range allContainers {
 			if err := guard.step(); err != nil {
 				return err
 			}

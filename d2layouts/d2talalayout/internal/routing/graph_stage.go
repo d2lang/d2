@@ -150,17 +150,22 @@ func RouteGraphWithWorkLimit(ctx context.Context, graph *layoutgraph.Graph, opti
 						return err
 					}
 					if node.IsWithinBounds(topLeft, bottomRight) {
-						// If another node not in this subgraph overlaps one of its
-						// nodes, it may sit on the center or block a port into the
-						// center and therefore is not an obstruction.
+						// If another non-container node not in this subgraph overlaps one
+						// of its nodes, it may sit on the center or block a port into the
+						// center and therefore is not an obstruction. Foreign containers
+						// stay in nodesInBoundingBox so unrelated edges in this subgraph
+						// still route around them (edges whose endpoints actually overlap
+						// the container are handled per-edge via fixedOverlaps).
 						overlapsSubgraph := false
-						for _, subgraphNode := range subgraph.Nodes {
-							if err := guard.step(); err != nil {
-								return err
-							}
-							if node.DoesOverlapExact(subgraphNode) {
-								overlapsSubgraph = true
-								break
+						if !node.IsContainer() {
+							for _, subgraphNode := range subgraph.Nodes {
+								if err := guard.step(); err != nil {
+									return err
+								}
+								if node.DoesOverlapExact(subgraphNode) {
+									overlapsSubgraph = true
+									break
+								}
 							}
 						}
 						if !overlapsSubgraph {

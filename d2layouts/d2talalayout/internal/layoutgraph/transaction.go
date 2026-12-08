@@ -709,6 +709,7 @@ func (g *Graph) buildExistingOverlapSetInto(set *existingOverlapSet, guard *limi
 	if err != nil {
 		return nil, err
 	}
+	set.maxSafeDelta = max(defaultMaxSafeDelta, padding)
 	placed := set.placed[:0]
 	defer func() {
 		clear(placed)
@@ -1118,14 +1119,24 @@ func (gs *GraphState) geometryChangedAt(index int, node *Node) bool {
 	return original.geometry.changedFrom(node)
 }
 
-func transactionBoxesMayInteract(first, second *Node) bool {
+func (t *Transaction) maxSafeDelta() float64 {
+	if t != nil && t.PriorGraphState != nil && t.PriorGraphState.existingOverlaps != nil &&
+		t.PriorGraphState.existingOverlaps.maxSafeDelta >= defaultMaxSafeDelta {
+		return t.PriorGraphState.existingOverlaps.maxSafeDelta
+	}
+	if t != nil && t.Graph != nil {
+		return t.Graph.MaxSafeDelta()
+	}
+	return defaultMaxSafeDelta
+}
+
+func transactionBoxesMayInteract(first, second *Node, maxSafeDelta float64) bool {
 	if first == nil || second == nil || first == second || first.TopLeft == nil || second.TopLeft == nil {
 		return false
 	}
 	// This is the same symmetric broad phase used by
 	// doesOverlapWithDimensionsContext. NaN values deliberately survive the
 	// comparisons and are sent to the normal bad-state path.
-	const maxSafeDelta = 500.0
 	return !(first.TopLeft.X > second.TopLeft.X+second.Width+maxSafeDelta ||
 		first.TopLeft.X+first.Width+maxSafeDelta < second.TopLeft.X ||
 		first.TopLeft.Y > second.TopLeft.Y+second.Height+maxSafeDelta ||
@@ -1449,9 +1460,9 @@ func (t *Transaction) buildPostStateOverlapCandidates(poll *contextPoll, dirtyOn
 				if t.dirtyNodeMarks[second] && second < first {
 					continue
 				}
-				// transactionBoxesMayInteract(firstNode, secondNode)
+				// transactionBoxesMayInteract(firstNode, secondNode, maxSafeDelta)
 				secondBox := boxes[second]
-				const maxSafeDelta = 500.0
+				maxSafeDelta := t.maxSafeDelta()
 				if firstBox.left > secondBox.right+maxSafeDelta ||
 					firstBox.right+maxSafeDelta < secondBox.left ||
 					firstBox.top > secondBox.bottom+maxSafeDelta ||
@@ -1492,6 +1503,7 @@ func (t *Transaction) buildPostStateOverlapCandidates(poll *contextPoll, dirtyOn
 			}
 			return cmp.Compare(left.index, right.index)
 		})
+		maxSafeDelta := t.maxSafeDelta()
 		t.overlapActiveNodes = t.overlapActiveNodes[:0]
 		for _, current := range t.overlapSweepNodes {
 			if err := steps.step(); err != nil {
@@ -1502,13 +1514,13 @@ func (t *Transaction) buildPostStateOverlapCandidates(poll *contextPoll, dirtyOn
 				if err := steps.step(); err != nil {
 					return err
 				}
-				// Equality remains active because the legacy broad phase only rejects
-				// a pair when there is a strict gap greater than 500.
-				if other.node.TopLeft.X+other.node.Width+500 < current.node.TopLeft.X {
+				// Equality remains active because the broad phase only rejects
+				// a pair when there is a strict gap greater than maxSafeDelta.
+				if other.node.TopLeft.X+other.node.Width+maxSafeDelta < current.node.TopLeft.X {
 					continue
 				}
 				kept = append(kept, other)
-				if other.node == current.node || !transactionBoxesMayInteract(other.node, current.node) {
+				if other.node == current.node || !transactionBoxesMayInteract(other.node, current.node, maxSafeDelta) {
 					continue
 				}
 				if dirtyOnly {
@@ -1541,7 +1553,7 @@ func (t *Transaction) buildPostStateOverlapCandidates(poll *contextPoll, dirtyOn
 					}
 					firstNode, secondNode := t.Graph.Nodes[first], t.Graph.Nodes[second]
 					if firstNode == secondNode || firstNode.TopLeft == nil || secondNode.TopLeft == nil ||
-						!transactionBoxesMayInteract(firstNode, secondNode) {
+						!transactionBoxesMayInteract(firstNode, secondNode, maxSafeDelta) {
 						continue
 					}
 					if err := addPair(first, second); err != nil {
@@ -1678,9 +1690,9 @@ func (t *Transaction) hasBadPostStateOverlap(nodeIndex int, steps *batchedSteps)
 		if other.TopLeft == nil || other == node {
 			continue
 		}
-		// transactionBoxesMayInteract(node, other)
+		// transactionBoxesMayInteract(node, other, maxSafeDelta)
 		otherBox := boxes[otherIndex]
-		const maxSafeDelta = 500.0
+		maxSafeDelta := t.maxSafeDelta()
 		if nodeBox.left > otherBox.right+maxSafeDelta ||
 			nodeBox.right+maxSafeDelta < otherBox.left ||
 			nodeBox.top > otherBox.bottom+maxSafeDelta ||

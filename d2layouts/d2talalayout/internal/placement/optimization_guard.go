@@ -602,6 +602,7 @@ func optimizerScanOverlap(node *layoutgraph.Node, point *geo.Point, exceptions [
 	right := point.X + node.Width
 	bottom := point.Y + node.Height
 	edgeUnits := uint64(len(node.Edges))
+	maxSafeDelta := node.Graph.MaxSafeDelta()
 	for _, otherNode := range node.Graph.Nodes {
 		units++
 		if otherNode == nil {
@@ -621,7 +622,6 @@ func optimizerScanOverlap(node *layoutgraph.Node, point *geo.Point, exceptions [
 		if excluded || otherNode.TopLeft == nil {
 			continue
 		}
-		const maxSafeDelta = 500.0
 		if point.X > otherNode.TopLeft.X+otherNode.Width+maxSafeDelta ||
 			point.X+node.Width+maxSafeDelta < otherNode.TopLeft.X ||
 			point.Y > otherNode.TopLeft.Y+otherNode.Height+maxSafeDelta ||
@@ -647,6 +647,7 @@ func optimizerScanOverlap(node *layoutgraph.Node, point *geo.Point, exceptions [
 func optimizerDoesOverlapStepped(node *layoutgraph.Node, point *geo.Point, exceptions []*layoutgraph.Node, guard *limits.OptimizationWorkGuard) (bool, error) {
 	right := point.X + node.Width
 	bottom := point.Y + node.Height
+	maxSafeDelta := node.Graph.MaxSafeDelta()
 	for _, otherNode := range node.Graph.Nodes {
 		if err := guard.Step(); err != nil {
 			return false, err
@@ -670,7 +671,6 @@ func optimizerDoesOverlapStepped(node *layoutgraph.Node, point *geo.Point, excep
 		if excluded || otherNode.TopLeft == nil {
 			continue
 		}
-		const maxSafeDelta = 500.0
 		if point.X > otherNode.TopLeft.X+otherNode.Width+maxSafeDelta ||
 			point.X+node.Width+maxSafeDelta < otherNode.TopLeft.X ||
 			point.Y > otherNode.TopLeft.Y+otherNode.Height+maxSafeDelta ||

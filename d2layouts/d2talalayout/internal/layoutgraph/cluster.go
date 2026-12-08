@@ -72,13 +72,29 @@ func (c *Cluster) resizeWithWork(vessel *Node, work workStepper) error {
 		return err
 	}
 	if c.Arrangement == Row {
-		vessel.Width = nodeWidth*float64(len(c.Nodes)) + c.Padding*float64(len(c.Nodes)-1)
+		if c.FixedSize {
+			totalWidth := 0.0
+			for _, node := range c.Nodes {
+				totalWidth += node.Width
+			}
+			vessel.Width = totalWidth + c.Padding*float64(len(c.Nodes)-1)
+		} else {
+			vessel.Width = nodeWidth*float64(len(c.Nodes)) + c.Padding*float64(len(c.Nodes)-1)
+		}
 		vessel.Height = nodeHeight
 	}
 
 	if c.Arrangement == Column {
 		vessel.Width = nodeWidth
-		vessel.Height = nodeHeight*float64(len(c.Nodes)) + c.Padding*float64(len(c.Nodes)-1)
+		if c.FixedSize {
+			totalHeight := 0.0
+			for _, node := range c.Nodes {
+				totalHeight += node.Height
+			}
+			vessel.Height = totalHeight + c.Padding*float64(len(c.Nodes)-1)
+		} else {
+			vessel.Height = nodeHeight*float64(len(c.Nodes)) + c.Padding*float64(len(c.Nodes)-1)
+		}
 	}
 	return nil
 }

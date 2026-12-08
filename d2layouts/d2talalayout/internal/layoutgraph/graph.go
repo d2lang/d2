@@ -485,6 +485,52 @@ func (g *Graph) Connect(nodeA, nodeB *Node) *Edge {
 	return edge
 }
 
+const defaultMaxSafeDelta = 500.0
+
+// MaxSafeDelta returns a proven upper bound on Node.DeltaTo across every pair
+// of nodes in g, floored at defaultMaxSafeDelta (500.0). Using this bound in
+// broad-phase overlap filters ensures edges with large MinWidth/MinHeight or
+// nodes with large outside margins/loop offsets are never silently skipped.
+func (g *Graph) MaxSafeDelta() float64 {
+	bound := defaultMaxSafeDelta
+	if g == nil {
+		return bound
+	}
+	maxMargin := 0.0
+	maxLoopOffset := 0.0
+	for _, node := range g.Nodes {
+		if node == nil {
+			continue
+		}
+		if !transactionFinite(node.margin.top) || !transactionFinite(node.margin.right) ||
+			!transactionFinite(node.margin.bottom) || !transactionFinite(node.margin.left) {
+			return math.Inf(1)
+		}
+		maxMargin = max(maxMargin, node.margin.top, node.margin.right, node.margin.bottom, node.margin.left)
+		for _, offset := range node.LoopOffsets {
+			if !transactionFinite(offset) {
+				return math.Inf(1)
+			}
+			if offset > maxLoopOffset {
+				maxLoopOffset = offset
+			}
+		}
+		for _, edge := range node.Edges {
+			if edge == nil {
+				continue
+			}
+			bound = max(bound, float64(edge.MinWidth), float64(edge.MinHeight))
+		}
+	}
+	for _, edge := range g.Edges {
+		if edge == nil {
+			continue
+		}
+		bound = max(bound, float64(edge.MinWidth), float64(edge.MinHeight))
+	}
+	return max(bound, 2*maxMargin, float64(NodeGap)+2*maxLoopOffset)
+}
+
 func (g *Graph) doesOverlapWithDimensionsContext(node *Node, p *geo.Point, newWidth, newHeight float64, exceptions []*Node, pairwiseExceptions *existingOverlapSet, guard workStepper) (bool, error) {
 	if node == nil || p == nil {
 		return true, invariant.New("overlap check received an incomplete node")
@@ -529,6 +575,7 @@ func (g *Graph) doesOverlapWithDimensionsContext(node *Node, p *geo.Point, newWi
 	// it once instead of repeating an outer-map lookup for every graph node.
 	pairwiseNodeExceptions, hasPairwiseExceptions := pairwiseExceptions.nearExceptionsOf(node)
 
+	maxSafeDelta := g.MaxSafeDelta()
 	for _, otherNode := range g.Nodes {
 		if err := steps.step(); err != nil {
 			return false, err
@@ -540,9 +587,6 @@ func (g *Graph) doesOverlapWithDimensionsContext(node *Node, p *geo.Point, newWi
 			continue
 		}
 		if otherNode.TopLeft != nil {
-			// This heuristic is only a trial filter; the transaction constructor uses
-			// the proven graph-wide padding above as its construction bound.
-			const maxSafeDelta = 500.0
 			if p.X > otherNode.TopLeft.X+otherNode.Width+maxSafeDelta ||
 				p.X+newWidth+maxSafeDelta < otherNode.TopLeft.X ||
 				p.Y > otherNode.TopLeft.Y+otherNode.Height+maxSafeDelta ||

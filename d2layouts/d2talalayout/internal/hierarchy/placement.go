@@ -808,10 +808,14 @@ func nodeLateralDecorationOverhang(node *layoutgraph.Node) (left, right float64)
 	if node == nil {
 		return 0, 0
 	}
+	if len(node.LoopOffsets) > 0 {
+		left = math.Max(left, math.Ceil(node.LoopOffsets[geo.Left]))
+		right = math.Max(right, math.Ceil(node.LoopOffsets[geo.Right]))
+	}
 	hasLabel := node.Label != nil && (node.Label.Position.IsOutside() || node.Label.Position.IsBorder())
 	hasIcon := node.Icon != nil && !node.IsImage() && node.Icon.Position.IsOutside()
 	if !hasLabel && !hasIcon {
-		return 0, 0
+		return left, right
 	}
 	box := geo.NewBox(geo.NewPoint(0, 0), node.Width, node.Height)
 	extend := func(pos label.Position, width, height float64) {

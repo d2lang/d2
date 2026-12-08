@@ -41,6 +41,7 @@ type optimizerOccupancySlot struct {
 type optimizerSpatialIndex struct {
 	graph           *layoutgraph.Graph
 	nodeCount       int
+	maxSafeDelta    float64
 	occupancyUsable bool
 	spatialUsable   bool
 	entries         []optimizerSpatialEntry
@@ -164,6 +165,7 @@ func (index *optimizerSpatialIndex) rebuild(g *layoutgraph.Graph, guard *limits.
 
 	index.graph = g
 	index.nodeCount = len(g.Nodes)
+	index.maxSafeDelta = g.MaxSafeDelta()
 	index.occupancyUsable = true
 	index.spatialUsable = len(g.Nodes) >= optimizerSpatialIndexMinNodes
 	index.entries = index.entries[:0]
@@ -345,7 +347,10 @@ func (index *optimizerSpatialIndex) doesOverlap(
 		return optimizerDoesOverlap(node, point, exceptions, guard)
 	}
 
-	const maxSafeDelta = 500.0
+	maxSafeDelta := index.maxSafeDelta
+	if maxSafeDelta < 500.0 {
+		maxSafeDelta = node.Graph.MaxSafeDelta()
+	}
 	candidates, err := index.query(
 		point.X-maxSafeDelta,
 		point.Y-maxSafeDelta,
