@@ -81,9 +81,19 @@ func UpdateOffsets(node *layoutgraph.Node) {
 func computeOffsets(node *layoutgraph.Node) {
 	node.LoopOffsets = make(map[geo.Orientation]float64)
 
+	routed := routeLoops(node, nil, 0)
+	applyOffsetsFromRouted(node, routed, true)
+}
+
+func applyOffsetsFromRouted(node *layoutgraph.Node, routed []*layoutgraph.Edge, clearPoints bool) {
+	if node.LoopOffsets == nil {
+		node.LoopOffsets = make(map[geo.Orientation]float64)
+	} else {
+		clear(node.LoopOffsets)
+	}
 	tl, br := node.BoundingBox(nil)
 	loopTL, loopBR := node.BoundingBox(nil)
-	for _, edge := range routeLoops(node, nil) {
+	for _, edge := range routed {
 		if !edge.IsLoop() {
 			continue
 		}
@@ -92,10 +102,12 @@ func computeOffsets(node *layoutgraph.Node) {
 		loopTL.Y = math.Min(loopTL.Y, eTL.Y)
 		loopBR.X = math.Max(loopBR.X, eBR.X)
 		loopBR.Y = math.Max(loopBR.Y, eBR.Y)
-		// need to reset because if these are set based on `0, 0`, graph bounding box breaks during placement
-		// as nodes move around during placement and these edge points would stay at `0, 0`
-		// the graph would reach a bad state
-		edge.Points = nil
+		if clearPoints {
+			// need to reset because if these are set based on `0, 0`, graph bounding box breaks during placement
+			// as nodes move around during placement and these edge points would stay at `0, 0`
+			// the graph would reach a bad state
+			edge.Points = nil
+		}
 	}
 
 	if nonNilEquals(tl, loopTL) && nonNilEquals(br, loopBR) {
@@ -142,13 +154,191 @@ func newLoopPorts(from, to *geo.Point, fromDirection, toDirection geo.Orientatio
 
 // Route computes every self-edge route for node.
 func Route(n *layoutgraph.Node) []*layoutgraph.Edge {
-	return routeLoops(n, nil)
+	return routeLoops(n, nil, 0)
+}
+
+// RouteAvoidingObstacles computes self-edge routes for node using the default
+// corner assignment when clear, and falls back to alternate corner rotations
+// only when the default assignment collides with an unrelated node or escapes
+// the parent container.
+func RouteAvoidingObstacles(n *layoutgraph.Node, nodes []*layoutgraph.Node) []*layoutgraph.Edge {
+	routed := routeLoops(n, nil, 0)
+	if len(routed) == 0 || len(nodes) == 0 {
+		return routed
+	}
+	hasCornerLoop := false
+	for _, e := range routed {
+		if !e.IsInvisible && !IsTableRowLoop(e) {
+			hasCornerLoop = true
+			break
+		}
+	}
+	if !hasCornerLoop {
+		return routed
+	}
+	bestScore := scoreLoopPlacement(n, routed, nodes)
+	if bestScore.isClean() {
+		return routed
+	}
+	bestRot := 0
+	lastRot := 0
+	for rot := 1; rot < 4; rot++ {
+		cand := routeLoops(n, nil, rot)
+		lastRot = rot
+		score := scoreLoopPlacement(n, cand, nodes)
+		if score.betterThan(bestScore) {
+			bestScore = score
+			bestRot = rot
+			routed = cand
+			if bestScore.isClean() {
+				break
+			}
+		}
+	}
+	if lastRot != bestRot {
+		routed = routeLoops(n, nil, bestRot)
+	}
+	if bestRot != 0 {
+		applyOffsetsFromRouted(n, routed, false)
+	}
+	return routed
+}
+
+type loopCollisionScore struct {
+	routePierces     int
+	containerEscapes int
+	labelOverlaps    int
+}
+
+func (s loopCollisionScore) isClean() bool {
+	return s.routePierces == 0 && s.containerEscapes == 0 && s.labelOverlaps == 0
+}
+
+func (s loopCollisionScore) betterThan(other loopCollisionScore) bool {
+	if s.routePierces != other.routePierces {
+		return s.routePierces < other.routePierces
+	}
+	if s.containerEscapes != other.containerEscapes {
+		return s.containerEscapes < other.containerEscapes
+	}
+	return s.labelOverlaps < other.labelOverlaps
+}
+
+func isRelatedLoopNode(a, b *layoutgraph.Node) bool {
+	if a == b {
+		return true
+	}
+	for p, depth := a.Container, 0; p != nil && depth < layoutgraph.MaxTopologyDepth; p, depth = p.Container, depth+1 {
+		if p == b {
+			return true
+		}
+	}
+	for p, depth := b.Container, 0; p != nil && depth < layoutgraph.MaxTopologyDepth; p, depth = p.Container, depth+1 {
+		if p == a {
+			return true
+		}
+	}
+	return false
+}
+
+func scoreLoopPlacement(host *layoutgraph.Node, routed []*layoutgraph.Edge, nodes []*layoutgraph.Node) loopCollisionScore {
+	var score loopCollisionScore
+	var containerBox *geo.Box
+	if host.Container != nil && host.Container.TopLeft != nil && host.Container.Width > 0 && host.Container.Height > 0 {
+		box := geo.NewBox(host.Container.TopLeft, host.Container.Width, host.Container.Height)
+		containerBox = box
+	}
+	for _, e := range routed {
+		if e.IsInvisible || len(e.Points) < 2 || IsTableRowLoop(e) {
+			continue
+		}
+		var lblBox *geo.Box
+		if e.Label != nil && e.Label.Width > 0 && e.Label.Height > 0 {
+			if tl := e.RenderedLabelTopLeft(); tl != nil {
+				lblBox = geo.NewBox(tl, e.Label.Width, e.Label.Height)
+			}
+		}
+		if containerBox != nil {
+			escaped := false
+			for _, pt := range e.Points {
+				if pt.X < containerBox.TopLeft.X || pt.X > containerBox.TopLeft.X+containerBox.Width ||
+					pt.Y < containerBox.TopLeft.Y || pt.Y > containerBox.TopLeft.Y+containerBox.Height {
+					escaped = true
+					break
+				}
+			}
+			if !escaped && lblBox != nil {
+				if lblBox.TopLeft.X < containerBox.TopLeft.X || lblBox.TopLeft.X+lblBox.Width > containerBox.TopLeft.X+containerBox.Width ||
+					lblBox.TopLeft.Y < containerBox.TopLeft.Y || lblBox.TopLeft.Y+lblBox.Height > containerBox.TopLeft.Y+containerBox.Height {
+					escaped = true
+				}
+			}
+			if escaped {
+				score.containerEscapes++
+			}
+		}
+		for _, other := range nodes {
+			if other == nil || other.IsInvisible || other.TopLeft == nil || other.Width <= 0 || other.Height <= 0 {
+				continue
+			}
+			if isRelatedLoopNode(host, other) {
+				continue
+			}
+			ob := geo.Box{TopLeft: other.TopLeft, Width: other.Width, Height: other.Height}
+			hitRoute := false
+			for i := 1; i < len(e.Points); i++ {
+				if loopSegmentEntersBox(ob, e.Points[i-1], e.Points[i]) {
+					hitRoute = true
+					break
+				}
+			}
+			if hitRoute {
+				score.routePierces++
+			}
+			if lblBox != nil &&
+				lblBox.TopLeft.X < ob.TopLeft.X+ob.Width &&
+				lblBox.TopLeft.X+lblBox.Width > ob.TopLeft.X &&
+				lblBox.TopLeft.Y < ob.TopLeft.Y+ob.Height &&
+				lblBox.TopLeft.Y+lblBox.Height > ob.TopLeft.Y {
+				score.labelOverlaps++
+			}
+		}
+	}
+	return score
+}
+
+func loopSegmentEntersBox(box geo.Box, a, b *geo.Point) bool {
+	if box.Width <= 0 || box.Height <= 0 || (a.X == b.X && a.Y == b.Y) {
+		return false
+	}
+	low, high := 0.0, 1.0
+	for _, axis := range [][4]float64{
+		{a.X, b.X - a.X, box.TopLeft.X, box.TopLeft.X + box.Width},
+		{a.Y, b.Y - a.Y, box.TopLeft.Y, box.TopLeft.Y + box.Height},
+	} {
+		start, delta, minV, maxV := axis[0], axis[1], axis[2], axis[3]
+		if delta == 0 {
+			if start <= minV || start >= maxV {
+				return false
+			}
+			continue
+		}
+		first, last := (minV-start)/delta, (maxV-start)/delta
+		if first > last {
+			first, last = last, first
+		}
+		low, high = math.Max(low, first), math.Min(high, last)
+		if low >= high {
+			return false
+		}
+	}
+	return low < high
 }
 
 // routeLoops routes loops in a rule based approach and sets the proper label position
 // edges are routed based on their arrowheads and label size
 // there are 4 possible positions for loops, one at each corner
-func routeLoops(n *layoutgraph.Node, selected map[*layoutgraph.Edge]struct{}) []*layoutgraph.Edge {
+func routeLoops(n *layoutgraph.Node, selected map[*layoutgraph.Edge]struct{}, cornerRotation int) []*layoutgraph.Edge {
 	var availablePorts []*loopPorts
 
 	split := n.SeparateLoopCorners && separateCorners(n.Edges)
@@ -178,6 +368,14 @@ func routeLoops(n *layoutgraph.Node, selected map[*layoutgraph.Edge]struct{}) []
 		}
 		if availablePorts == nil {
 			availablePorts = makeLoopPorts(n)
+			if cornerRotation != 0 {
+				rot := ((cornerRotation % len(availablePorts)) + len(availablePorts)) % len(availablePorts)
+				rotated := make([]*loopPorts, len(availablePorts))
+				for i := range availablePorts {
+					rotated[i] = availablePorts[(i+rot)%len(availablePorts)]
+				}
+				availablePorts = rotated
+			}
 			if selected != nil {
 				reserveFrozenCorners(availablePorts, ordered, selected)
 			}
@@ -230,7 +428,7 @@ func reserveFrozenCorners(ports []*loopPorts, edges []*layoutgraph.Edge, selecte
 
 // RouteSelected plans chosen loops together and keeps unselected routes fixed.
 func RouteSelected(n *layoutgraph.Node, selected map[*layoutgraph.Edge]struct{}) []*layoutgraph.Edge {
-	return routeLoops(n, selected)
+	return routeLoops(n, selected, 0)
 }
 
 func tableRowRoutes(ordered []*layoutgraph.Edge, selected map[*layoutgraph.Edge]struct{}) map[*layoutgraph.Edge][]*geo.Point {

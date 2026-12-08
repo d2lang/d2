@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"sync/atomic"
 
@@ -136,12 +137,13 @@ func (guard *routeWorkGuard) Step() error   { return guard.step() }
 func (guard *routeWorkGuard) Finish() error { return guard.finish() }
 
 type routeMutationSnapshot struct {
-	graph      *layoutgraph.Graph
-	cellSize   float64
-	costs      layoutgraph.RoutingCostState
-	nodes      map[*layoutgraph.Node]pointerSnapshot[geo.Point]
-	nodeGraphs map[*layoutgraph.Node]*layoutgraph.Graph
-	edges      map[*layoutgraph.Edge]edgeSnapshot
+	graph           *layoutgraph.Graph
+	cellSize        float64
+	costs           layoutgraph.RoutingCostState
+	nodes           map[*layoutgraph.Node]pointerSnapshot[geo.Point]
+	nodeGraphs      map[*layoutgraph.Node]*layoutgraph.Graph
+	nodeLoopOffsets map[*layoutgraph.Node]map[geo.Orientation]float64
+	edges           map[*layoutgraph.Edge]edgeSnapshot
 }
 
 // captureRouteMutations records every route reachable through the collections
@@ -149,10 +151,11 @@ type routeMutationSnapshot struct {
 // backing array, point identities, and point values.
 func captureRouteMutations(g *layoutgraph.Graph, extraEdges []*layoutgraph.Edge, guard *routeWorkGuard) (routeMutationSnapshot, error) {
 	snapshot := routeMutationSnapshot{
-		graph:      g,
-		nodes:      make(map[*layoutgraph.Node]pointerSnapshot[geo.Point]),
-		nodeGraphs: make(map[*layoutgraph.Node]*layoutgraph.Graph),
-		edges:      make(map[*layoutgraph.Edge]edgeSnapshot),
+		graph:           g,
+		nodes:           make(map[*layoutgraph.Node]pointerSnapshot[geo.Point]),
+		nodeGraphs:      make(map[*layoutgraph.Node]*layoutgraph.Graph),
+		nodeLoopOffsets: make(map[*layoutgraph.Node]map[geo.Orientation]float64),
+		edges:           make(map[*layoutgraph.Edge]edgeSnapshot),
 	}
 	if g != nil {
 		snapshot.cellSize = g.CellSize
@@ -171,6 +174,7 @@ func captureRouteMutations(g *layoutgraph.Graph, extraEdges []*layoutgraph.Edge,
 		}
 		snapshot.nodes[node] = snapshotPointer(node.TopLeft)
 		snapshot.nodeGraphs[node] = node.Graph
+		snapshot.nodeLoopOffsets[node] = maps.Clone(node.LoopOffsets)
 		nodeQueue = append(nodeQueue, node)
 		return nil
 	}
@@ -469,6 +473,16 @@ func (snapshot routeMutationSnapshot) restore() {
 	for node, topLeft := range snapshot.nodes {
 		node.TopLeft = topLeft.restore()
 		node.Graph = snapshot.nodeGraphs[node]
+		if saved := snapshot.nodeLoopOffsets[node]; saved == nil {
+			node.LoopOffsets = nil
+		} else {
+			if node.LoopOffsets == nil {
+				node.LoopOffsets = make(map[geo.Orientation]float64, len(saved))
+			} else {
+				clear(node.LoopOffsets)
+			}
+			maps.Copy(node.LoopOffsets, saved)
+		}
 	}
 	for edge, state := range snapshot.edges {
 		state.restore(edge)
