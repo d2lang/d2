@@ -60,6 +60,13 @@ func makeRouteLabelBoxBounds(box geo.Box) routeLabelBoxBounds {
 	}
 }
 
+func hasPlacedContainerInsideTitle(n *layoutgraph.Node) bool {
+	return n != nil && n.IsContainer() && !n.IsInvisible &&
+		n.Label != nil && n.Label.Text != "" &&
+		n.Label.Position != label.Unset && !n.Label.Position.IsOutside() && !n.Label.Position.IsBorder() &&
+		n.Label.Width > 0 && n.Label.Height > 0
+}
+
 // nodeLabelObstacleBox returns the obstacle box for a placed visible node
 // label. Inside container titles are padded horizontally by label.PADDING
 // (matching labeling's inner-fit margin, clamped to the container's interior
@@ -173,18 +180,27 @@ func (index *routeLabelBoxes) appliesTo(boxIndex int, gEdge *layoutgraph.Edge) b
 	return true
 }
 
-func (index *routeLabelBoxes) segmentEdgeLabelHitCount(first, second *geo.Point, gEdge *layoutgraph.Edge, guard workBudget) (int, error) {
-	if index == nil || first == nil || second == nil || index.edgeBoxStart >= len(index.boxes) {
+func (index *routeLabelBoxes) segmentLabelHitCount(first, second *geo.Point, gEdge *layoutgraph.Edge, start int, includeContainerTitles bool, guard workBudget) (int, error) {
+	if index == nil || first == nil || second == nil {
+		return 0, nil
+	}
+	if includeContainerTitles && start > 0 {
+		start = 0
+	}
+	if start >= len(index.boxes) {
 		return 0, nil
 	}
 	minX, maxX := math.Min(first.X, second.X), math.Max(first.X, second.X)
 	minY, maxY := math.Min(first.Y, second.Y), math.Max(first.Y, second.Y)
 	hits := 0
-	for i := index.edgeBoxStart; i < len(index.boxes); i++ {
+	for i := start; i < len(index.boxes); i++ {
 		if guard != nil {
 			if err := guard.step(); err != nil {
 				return 0, err
 			}
+		}
+		if includeContainerTitles && i < index.edgeBoxStart && !hasPlacedContainerInsideTitle(index.nodes[i]) {
+			continue
 		}
 		bounds := &index.bounds[i]
 		if !bounds.valid || !index.appliesTo(i, gEdge) {
@@ -200,11 +216,15 @@ func (index *routeLabelBoxes) segmentEdgeLabelHitCount(first, second *geo.Point,
 	return hits, nil
 }
 
-// routeIntersectsEdgeLabel reports whether any drawn segment of an OVG route
-// [sourceCenter, sourcePort, ..., targetPort, targetCenter] intersects a
-// pre-existing edge-label box applicable to gEdge.
-func (index *routeLabelBoxes) routeIntersectsEdgeLabel(ovgNodes []*OVGNode, gEdge *layoutgraph.Edge, guard workBudget) (bool, error) {
-	if index == nil || index.edgeBoxStart >= len(index.boxes) || len(ovgNodes) < 4 {
+func (index *routeLabelBoxes) segmentEdgeLabelHitCount(first, second *geo.Point, gEdge *layoutgraph.Edge, guard workBudget) (int, error) {
+	return index.segmentLabelHitCount(first, second, gEdge, index.edgeBoxStart, false, guard)
+}
+
+func (index *routeLabelBoxes) routeIntersectsLabels(ovgNodes []*OVGNode, gEdge *layoutgraph.Edge, start int, includeContainerTitles bool, guard workBudget) (bool, error) {
+	if includeContainerTitles && start > 0 {
+		start = 0
+	}
+	if index == nil || start >= len(index.boxes) || len(ovgNodes) < 4 {
 		return false, nil
 	}
 	for i := 1; i+1 < len(ovgNodes)-1; i++ {
@@ -216,7 +236,7 @@ func (index *routeLabelBoxes) routeIntersectsEdgeLabel(ovgNodes []*OVGNode, gEdg
 		if ovgNodes[i] == nil || ovgNodes[i+1] == nil {
 			continue
 		}
-		hits, err := index.segmentEdgeLabelHitCount(ovgNodes[i].Point, ovgNodes[i+1].Point, gEdge, guard)
+		hits, err := index.segmentLabelHitCount(ovgNodes[i].Point, ovgNodes[i+1].Point, gEdge, start, includeContainerTitles, guard)
 		if err != nil {
 			return false, err
 		}
@@ -225,6 +245,28 @@ func (index *routeLabelBoxes) routeIntersectsEdgeLabel(ovgNodes []*OVGNode, gEdg
 		}
 	}
 	return false, nil
+}
+
+// routeIntersectsEdgeLabel reports whether any drawn segment of an OVG route
+// [sourceCenter, sourcePort, ..., targetPort, targetCenter] intersects a
+// pre-existing edge-label box applicable to gEdge.
+func (index *routeLabelBoxes) routeIntersectsEdgeLabel(ovgNodes []*OVGNode, gEdge *layoutgraph.Edge, guard workBudget) (bool, error) {
+	return index.routeIntersectsLabels(ovgNodes, gEdge, index.edgeBoxStart, false, guard)
+}
+
+// routeIntersectsEdgeOrContainerTitle reports whether any drawn segment of an
+// OVG route [sourceCenter, sourcePort, ..., targetPort, targetCenter]
+// intersects a pre-existing edge-label box or a visible placed container inside
+// title applicable to gEdge.
+func (index *routeLabelBoxes) routeIntersectsEdgeOrContainerTitle(ovgNodes []*OVGNode, gEdge *layoutgraph.Edge, guard workBudget) (bool, error) {
+	return index.routeIntersectsLabels(ovgNodes, gEdge, index.edgeBoxStart, true, guard)
+}
+
+// routeIntersectsAnyLabel reports whether any drawn segment of an OVG route
+// intersects any placed node/container label or pre-existing edge-label box
+// applicable to gEdge.
+func (index *routeLabelBoxes) routeIntersectsAnyLabel(ovgNodes []*OVGNode, gEdge *layoutgraph.Edge, guard workBudget) (bool, error) {
+	return index.routeIntersectsLabels(ovgNodes, gEdge, 0, false, guard)
 }
 
 func (index *routeLabelBoxes) pointsEdgeLabelHitCount(points []*geo.Point, gEdge *layoutgraph.Edge, guard workBudget) (int, error) {

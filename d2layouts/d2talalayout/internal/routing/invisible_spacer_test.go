@@ -355,3 +355,61 @@ func TestContainerInsideLabelBoxPadsHorizontalMargin(t *testing.T) {
 		}
 	})
 }
+
+func TestRouteEdgesAvoidsVisibleContainerTitleOnSmallGraph(t *testing.T) {
+	t.Parallel()
+
+	// Single-edge graph where g.TurnCost() is small (~15px): an external node
+	// centered directly above a container's INSIDE_TOP_CENTER title and a child
+	// beneath it must detour around the title even without WithAvoidNodeLabels.
+	for _, tc := range []struct {
+		name   string
+		outH   float64
+		gridY  float64
+		titleH float64
+		childY float64
+		childH float64
+	}{
+		{name: "standard_top_margin", outH: 66, gridY: 126, titleH: 36, childY: 186, childH: 66},
+		{name: "tight_top_margin", outH: 66, gridY: 126, titleH: 36, childY: 162, childH: 66},
+		// Gap between out bottom (40) and child top (76) is 36 < 2*(MinRouteNodeClearance+1)=42,
+		// exercising quickRoute's rejection of container inside-title intersections.
+		{name: "quick_route_gap", outH: 40, gridY: 44, titleH: 18, childY: 76, childH: 50},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			g := layoutgraph.NewGraph()
+			grid := layoutgraph.NewNode(1, 361, 398)
+			grid.TopLeft = geo.NewPoint(0, tc.gridY)
+			grid.Label = &layoutgraph.Label{
+				Text:     "grid",
+				Width:    44,
+				Height:   tc.titleH,
+				Position: label.InsideTopCenter,
+			}
+			grid.Label.FixPosition()
+			g.AddNewNodeToContainer(nil, grid)
+
+			child := layoutgraph.NewNode(2, 54, tc.childH)
+			child.TopLeft = geo.NewPoint(153, tc.childY)
+			g.AddNewNodeToContainer(grid, child)
+
+			out := layoutgraph.NewNode(3, 69, tc.outH)
+			out.TopLeft = geo.NewPoint(146, 0)
+			g.AddNewNodeToContainer(nil, out)
+
+			edge := g.Connect(out, child)
+			if err := RouteEdges(context.Background(), g, []*layoutgraph.Edge{edge}); err != nil {
+				t.Fatalf("RouteEdges failed: %v", err)
+			}
+
+			tl := grid.LabelTopLeft(grid.Label.Position, grid.Label.Width, grid.Label.Height)
+			titleBox := geo.Box{TopLeft: tl, Width: grid.Label.Width, Height: grid.Label.Height}
+			for i := 0; i+1 < len(edge.Points); i++ {
+				if segmentIntersectsBox(edge.Points[i], edge.Points[i+1], &titleBox) {
+					t.Fatalf("route intersected visible container title box %+v: pts=%+v", titleBox, edge.Points)
+				}
+			}
+		})
+	}
+}

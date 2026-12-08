@@ -1087,7 +1087,11 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 		if quickRoute != nil {
 			intersects := false
 			if router.considerNodeLabels {
-				intersects, err = router.labelBoxes.routeIntersectsEdgeLabel(quickRoute, gEdge, router.work)
+				if avoidNodeLabels(ctx) {
+					intersects, err = router.labelBoxes.routeIntersectsAnyLabel(quickRoute, gEdge, router.work)
+				} else {
+					intersects, err = router.labelBoxes.routeIntersectsEdgeOrContainerTitle(quickRoute, gEdge, router.work)
+				}
 				if err != nil {
 					return nil, 0, err
 				}
@@ -1099,7 +1103,8 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 	}
 
 	labelBoxHitCost := router.turnCost
-	if avoidNodeLabels(ctx) {
+	avoidLabels := avoidNodeLabels(ctx)
+	if avoidLabels {
 		labelBoxHitCost = router.turnCost * 4
 	}
 	// Detouring around an already-placed edge label between aligned endpoints
@@ -1781,6 +1786,12 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 					if router.labelBoxes.appliesTo(int(hit), gEdge) {
 						if router.labelBoxes.ownerEdges[hit] != nil {
 							nextDistance += edgeLabelBoxHitCost
+						} else if avoidLabels {
+							box := router.labelBoxes.boxes[hit]
+							nextDistance += labelBoxHitCost + box.Width + box.Height + 200.0
+						} else if hasPlacedContainerInsideTitle(router.labelBoxes.nodes[hit]) {
+							box := router.labelBoxes.boxes[hit]
+							nextDistance += router.containerInsideTitleHitCost(box)
 						} else {
 							nextDistance += labelBoxHitCost
 						}
