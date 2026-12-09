@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -179,7 +180,7 @@ func packInventoryAxis(children []*layoutgraph.Node, old map[layoutgraph.EntityI
 		return a.TopLeft.X - b.TopLeft.X - b.Width
 	}
 	order := slices.Clone(children)
-	slices.SortStableFunc(order, func(a, b *layoutgraph.Node) int { return cmp.Compare(center(old[a.ID]), center(old[b.ID])) })
+	xsort.StableFunc(order, func(a, b *layoutgraph.Node) int { return cmp.Compare(center(old[a.ID]), center(old[b.ID])) })
 	pos := make(map[*layoutgraph.Node]float64, len(order))
 	origin, left := math.Inf(1), math.Inf(1)
 	for i, n := range order {
