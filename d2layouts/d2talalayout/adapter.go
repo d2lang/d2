@@ -369,7 +369,8 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		}
 		talaEdge := talaGraph.Connect(toNode[edgeSrc], toNode[edgeDst])
 		talaEdge.ReversedForLayout = reversed
-		talaEdge.KeepExplicit = e.Tooltip != nil || e.Link != nil || e.HasIcon() || len(e.Classes) > 0 ||
+		hasIcon := e.HasIcon()
+		talaEdge.KeepExplicit = e.Tooltip != nil || e.Link != nil || hasIcon || len(e.Classes) > 0 ||
 			e.SrcArrowhead != nil || e.DstArrowhead != nil || e.ZIndex != 0
 		if talaEdge.From.IsSequenceStep() && talaEdge.To.IsSequenceStep() && (unpaintedSteps[edgeSrc] || unpaintedSteps[edgeDst]) {
 			// The text or icon may be visible even when the connecting wedge is not.
@@ -391,7 +392,39 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		bindings.edgeIDs[e] = talaEdge.ID
 		talaEdge.D2ID = new(edgeID)
 		talaEdge.Style = cloneStyle(e.Style)
-		minWidth, minHeight, _ := talaEdge.LabelMinDimensions(e.LabelDimensions.Width, e.LabelDimensions.Height)
+		width, height := e.LabelDimensions.Width, e.LabelDimensions.Height
+		var icon layoutgraph.StaticIcon
+		if hasIcon {
+			conn := d2exporter.ToConnection(e, g.Theme)
+			if conn.HasStaticIcon() {
+				size := conn.IconSize()
+				if e.Label.Value == "" {
+					width, height = size, size
+					icon.Position = label.FromString(conn.IconPosition)
+				} else {
+					insets := conn.EndpointInsets(e.EndpointStrokeWidths())
+					icon.MarkerRadii[0] = labelgeom.MarkerRadius(conn.SrcArrow, conn.StrokeWidth, insets[0])
+					icon.MarkerRadii[1] = labelgeom.MarkerRadius(conn.DstArrow, conn.StrokeWidth, insets[1])
+					if reversed {
+						icon.MarkerRadii[0], icon.MarkerRadii[1] = icon.MarkerRadii[1], icon.MarkerRadii[0]
+					}
+					icon.Left = size + d2target.CONNECTION_ICON_LABEL_GAP
+					icon.ExtraHeight = max(0, size-height)
+					width += icon.Left
+					height += icon.ExtraHeight
+				}
+			} else if footprint := conn.MovingIconFootprint(); footprint != 0 {
+				talaEdge.MovingIcon = labelgeom.MovingIconGeometry{Footprint: footprint, StrokeWidth: conn.StrokeWidth, BorderRadius: conn.BorderRadius, Insets: conn.IconLabelInsets}
+			}
+		}
+		minWidth, minHeight, _ := talaEdge.LabelMinDimensions(width, height)
+		if icon.Left > 0 {
+			// Inline icon captions mask the shaft. Leave a visible run on
+			// both sides so the mask cannot consume the arrowhead.
+			marker := int64(math.Ceil(max(icon.MarkerRadii[0], icon.MarkerRadii[1])))
+			minWidth = max(minWidth, int64(width)+2*max(layoutgraph.MinArrowheadClearance, marker+label.PADDING))
+			minHeight = max(minHeight, int64(height)+2*(marker+label.PADDING))
+		}
 		if a, b := talaEdge.From, talaEdge.To; a.IsSequenceStep() && b.IsSequenceStep() {
 			// Explicit steps can be placed in either order on a row. Protect both
 			// facing overhangs of each fixed caption and icon above or below it.
@@ -417,20 +450,18 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		talaEdge.MinWidth = int(minWidth)
 		talaEdge.MinHeight = int(minHeight)
 
-		if e.IconStyle.Animated != nil {
-			conn := d2exporter.ToConnection(e, g.Theme)
-			if footprint := conn.MovingIconFootprint(); footprint != 0 {
-				talaEdge.MovingIcon = labelgeom.MovingIconGeometry{Footprint: footprint, StrokeWidth: conn.StrokeWidth, BorderRadius: conn.BorderRadius, Insets: conn.IconLabelInsets}
-			}
-		}
-
-		if e.Label.Value != "" {
+		if e.Label.Value != "" || icon.Position != label.Unset {
 			talaEdge.Label = &layoutgraph.Label{
-				Text:   e.Label.Value,
-				Width:  float64(e.LabelDimensions.Width),
-				Height: float64(e.LabelDimensions.Height),
+				Text:       e.Label.Value,
+				Width:      float64(width),
+				Height:     float64(height),
+				StaticIcon: icon,
+				Position:   icon.Position,
 			}
-			if loadExistingLayout && e.LabelPosition != nil {
+			if icon.Position != label.Unset && reversed {
+				talaEdge.Label.Position = icon.Position.Mirrored()
+			}
+			if loadExistingLayout && icon.Position == label.Unset && e.LabelPosition != nil {
 				talaEdge.Label.Position = label.FromString(*e.LabelPosition)
 				if e.LabelPercentage != nil {
 					talaEdge.LabelPercentage = *e.LabelPercentage

@@ -307,6 +307,7 @@ func sameEdgeLabelMetadata(expected, actual *layoutgraph.Label) bool {
 		return expected == actual
 	}
 	return expected.Text == actual.Text &&
+		expected.StaticIcon == actual.StaticIcon &&
 		expected.Width == actual.Width &&
 		expected.Height == actual.Height
 }

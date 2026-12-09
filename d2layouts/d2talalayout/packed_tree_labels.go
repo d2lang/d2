@@ -67,7 +67,9 @@ func packedTreeCaptionBoxes(g *layoutgraph.Graph) (endpoints, other []geo.Box, o
 			w, h := math.Trunc(l.Width), math.Trunc(l.Height)
 			pct = float64(float32(pct))
 			var p *geo.Point
-			if e.MovingIcon.Footprint != 0 {
+			if l.StaticIcon != (layoutgraph.StaticIcon{}) {
+				p = l.StaticIcon.TopLeft(route, conn.StrokeWidth, pos, pct, w, h)
+			} else if e.MovingIcon.Footprint != 0 {
 				p = e.MovingIcon.LabelTopLeft(route, false, pos, pct, w, h, nil)
 			} else {
 				p, _ = pos.GetPointOnRoute(route, conn.StrokeWidth, pct, w, h)

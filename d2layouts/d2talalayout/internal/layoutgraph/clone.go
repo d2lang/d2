@@ -724,6 +724,7 @@ func copyLabelRecord(source *Label) *Label {
 		Width:      source.Width,
 		Height:     source.Height,
 		KeepInBody: source.KeepInBody,
+		StaticIcon: source.StaticIcon,
 	}
 }
 

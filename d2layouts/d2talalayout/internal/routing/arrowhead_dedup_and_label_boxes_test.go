@@ -239,3 +239,16 @@ func TestRouteEdgesAvoidsPreExistingArrowheadLabel(t *testing.T) {
 			selected.Points[i], selected.Points[i+1], pal.Box)
 	}
 }
+
+func TestExistingIconWithoutTextIsARouteObstacle(t *testing.T) {
+	edge := &layoutgraph.Edge{
+		Points: geo.Route{{X: 0, Y: 40}, {X: 100, Y: 40}},
+		Label: &layoutgraph.Label{
+			Width: 32, Height: 32, Position: label.InsideMiddleCenter,
+			StaticIcon: layoutgraph.StaticIcon{Position: label.InsideMiddleCenter},
+		},
+	}
+	index, err := newRouteLabelBoxes(nil, []*layoutgraph.Edge{edge}, nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, []geo.Box{*geo.NewBox(geo.NewPoint(34, 24), 32, 32)}, index.edgeLabelBoxes())
+}
