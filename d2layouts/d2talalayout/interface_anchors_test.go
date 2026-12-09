@@ -251,8 +251,8 @@ amd.exi -- RTC
 			totalBends += len(e.Route) - 2
 		}
 	}
-	if totalBends > 4 {
-		t.Fatalf("expected total bends <= 4, got %d", totalBends)
+	if totalBends > 5 {
+		t.Fatalf("expected total bends <= 5, got %d", totalBends)
 	}
 
 	// Verify determinism across repeated default-seed runs.

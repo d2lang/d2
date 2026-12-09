@@ -398,7 +398,10 @@ func Align(ctx context.Context, graph *layoutgraph.Graph) error {
 			break
 		}
 	}
-	return alignStackedPeerContainers(ctx, graph, txn)
+	if err := alignStackedPeerContainers(ctx, graph, txn); err != nil {
+		return err
+	}
+	return alignUnroutableSlivers(ctx, graph, txn)
 }
 
 func Swap(ctx context.Context, graph *layoutgraph.Graph) error {

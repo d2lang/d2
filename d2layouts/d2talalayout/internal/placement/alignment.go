@@ -543,6 +543,172 @@ func siblingAncestors(a, b *layoutgraph.Node) (*layoutgraph.Node, *layoutgraph.N
 	return curA, curB
 }
 
+// straightTunnelMinOverlap matches routing's segmentSpacingBuffer (40px).
+const straightTunnelMinOverlap = 2 * layoutgraph.MinArrowheadClearance
+
+// unroutableSliverAxis reports whether e's endpoints face each other cardinally
+// with a non-negative shared span smaller than a straight routing tunnel (40px),
+// so placementcost charges zero turn cost while routing must bend e, even though
+// both endpoints are large enough to host a straight tunnel once aligned.
+// Returns (true, true) for a horizontal sliver (vertically separated endpoints
+// needing an X shift) or (true, false) for a vertical sliver (horizontally
+// separated endpoints needing a Y shift).
+func unroutableSliverAxis(e *layoutgraph.Edge) (sliver bool, shiftX bool) {
+	if e == nil || e.From == nil || e.To == nil || e.From.TopLeft == nil || e.To.TopLeft == nil {
+		return false, false
+	}
+	a, b := e.From, e.To
+	if a.IsDescendantOf(b) || b.IsDescendantOf(a) {
+		return false, false
+	}
+	if a.TopLeft.Y+a.Height <= b.TopLeft.Y || b.TopLeft.Y+b.Height <= a.TopLeft.Y {
+		if a.Width < straightTunnelMinOverlap || b.Width < straightTunnelMinOverlap {
+			return false, false
+		}
+		overlap := math.Min(a.TopLeft.X+a.Width, b.TopLeft.X+b.Width) - math.Max(a.TopLeft.X, b.TopLeft.X)
+		return overlap >= 0 && overlap < straightTunnelMinOverlap, true
+	}
+	if a.TopLeft.X+a.Width <= b.TopLeft.X || b.TopLeft.X+b.Width <= a.TopLeft.X {
+		if a.Height < straightTunnelMinOverlap || b.Height < straightTunnelMinOverlap {
+			return false, false
+		}
+		overlap := math.Min(a.TopLeft.Y+a.Height, b.TopLeft.Y+b.Height) - math.Max(a.TopLeft.Y, b.TopLeft.Y)
+		return overlap >= 0 && overlap < straightTunnelMinOverlap, false
+	}
+	return false, false
+}
+
+func alignableUnit(g *layoutgraph.Graph, root *layoutgraph.Node) []*layoutgraph.Node {
+	if root == nil || root.FixedTopLeft != nil || root.Hierarchy != nil || root.Cluster != nil || root.Sequence != nil {
+		return nil
+	}
+	if _, inTree := g.NodeToTree[root]; inTree {
+		return nil
+	}
+	unit := []*layoutgraph.Node{root}
+	if root.IsContainer() {
+		for _, desc := range g.AllDescendantNodes(root, false) {
+			if desc.FixedTopLeft != nil || desc.Hierarchy != nil || desc.Cluster != nil || desc.Sequence != nil {
+				return nil
+			}
+			if _, inTree := g.NodeToTree[desc]; inTree {
+				return nil
+			}
+			unit = append(unit, desc)
+		}
+	}
+	return unit
+}
+
+// alignUnroutableSlivers runs a single bounded post-pass after alignAxes
+// converges to fix cross-container facing edges stuck with a <40px sliver
+// overlap because a cycle pulled too many nodes into ConnectedNodeSet.
+func alignUnroutableSlivers(ctx context.Context, g *layoutgraph.Graph, txn *layoutgraph.Transaction) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	fixedNodes := g.FixedNodes()
+	isTreeEdge := g.TreeEdgeMap()
+	g.AddIsolatedTreeEdges(isTreeEdge)
+	excluded := make([]*layoutgraph.Node, 0, len(g.NodeToTree)+len(fixedNodes)+1)
+	for _, n := range g.Nodes {
+		if _, has := g.NodeToTree[n]; has {
+			excluded = append(excluded, n)
+		}
+	}
+	excluded = append(excluded, fixedNodes...)
+	excluded = append(excluded, nil)
+
+	var edgeAbductions []*layoutgraph.EdgeAbduction
+	for _, seq := range g.Sequences {
+		edgeAbductions = append(edgeAbductions, seq.EdgeAbductions...)
+	}
+
+	for _, e := range g.Edges {
+		if _, is := isTreeEdge[e]; is || e.IsAxisAligned() || e.HasTableColumn() {
+			continue
+		}
+		if e.From.Hierarchy != nil || e.To.Hierarchy != nil || e.From.Container == e.To.Container || e.From.IsContainer() || e.To.IsContainer() {
+			continue
+		}
+		sliver, shiftX := unroutableSliverAxis(e)
+		if !sliver {
+			continue
+		}
+		txn.Clear()
+		if err := txn.UpdateState(); err != nil {
+			return err
+		}
+		xDiff, yDiff := alignmentDeltas(e, g)
+		if shiftX {
+			yDiff = 0
+		} else {
+			xDiff = 0
+		}
+		if geo.PrecisionCompare(xDiff, 0.0, geo.PRECISION) == 0 && geo.PrecisionCompare(yDiff, 0.0, geo.PRECISION) == 0 {
+			continue
+		}
+		// Keep sliver nudges strictly local so large nested layouts never drift.
+		if math.Abs(xDiff)+math.Abs(yDiff) > 2*straightTunnelMinOverlap {
+			continue
+		}
+
+		bestEdgeLength, err := placementcost.EdgeLength(ctx, g, placementcost.EdgeLengthOptions{EdgeAbductions: edgeAbductions, IncludeNodeSizes: true, EnforceMinimumGap: false, PenalizeDirection: true})
+		if err != nil {
+			return err
+		}
+		containerAlignment, err := placementcost.ContainerAlignmentCost(ctx, g)
+		if err != nil {
+			return err
+		}
+		bestEdgeLength += containerAlignment
+
+		excluded[len(excluded)-1] = e.To
+		fromConnected := e.From.ConnectedNodeSet(excluded, g)
+		excluded[len(excluded)-1] = e.From
+		toConnected := e.To.ConnectedNodeSet(excluded, g)
+
+		fromAnc, toAnc := siblingAncestors(e.From, e.To)
+		sliverCredit := 2 * g.TurnCost()
+		var bestNodes []*layoutgraph.Node
+		var dxBest, dyBest float64
+		for _, candidate := range []struct {
+			root      *layoutgraph.Node
+			connected []*layoutgraph.Node
+			dx, dy    float64
+		}{
+			{fromAnc, fromConnected, xDiff, yDiff},
+			{toAnc, toConnected, -xDiff, -yDiff},
+		} {
+			unit := alignableUnit(g, candidate.root)
+			if len(unit) == 0 || len(unit) >= len(candidate.connected) {
+				continue
+			}
+			edgeLength, dx, dy, err := tryMove(ctx, txn, g, e, unit, edgeAbductions, candidate.dx, candidate.dy)
+			if err != nil {
+				return err
+			}
+			if geo.PrecisionCompare(edgeLength, bestEdgeLength+sliverCredit, geo.PRECISION) < 0 {
+				bestEdgeLength = edgeLength - sliverCredit
+				dxBest, dyBest = dx, dy
+				bestNodes = unit
+			}
+		}
+		if len(bestNodes) > 0 {
+			txn.AddOp(func() error {
+				for _, n := range bestNodes {
+					n.Translate(dxBest, dyBest)
+				}
+				return nil
+			})
+			if err := txn.Commit(ctx); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func tryMove(ctx context.Context, txn *layoutgraph.Transaction, g *layoutgraph.Graph, e *layoutgraph.Edge, connectedNodes []*layoutgraph.Node, edgeAbductions []*layoutgraph.EdgeAbduction, xDiff, yDiff float64) (bestLen, dx, dy float64, err error) {
 	bestEdgeLength := math.Inf(1)
 	var bestAttempt geo.Point

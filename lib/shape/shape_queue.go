@@ -8,9 +8,10 @@ import (
 )
 
 var queueKind = shapeKind{
-	typ:             QUEUE_TYPE,
-	paddingX:        defaultPadding / 2,
-	paddingY:        defaultPadding,
+	typ: QUEUE_TYPE,
+	// Preserve classic 20x40 padding so the left/right 3D queue arcs keep balanced proportions.
+	paddingX:        20,
+	paddingY:        40,
 	innerBox:        queueInnerBox,
 	dimensionsToFit: queueDimensionsToFit,
 	path:            queueOuterPath,

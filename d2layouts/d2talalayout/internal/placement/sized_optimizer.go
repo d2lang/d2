@@ -266,11 +266,14 @@ func newSizedOptimizer(ctx context.Context, g *layoutgraph.Graph, root *layoutgr
 			spaceReqs[adj] = requirements
 		}
 
+		scopeDir := g.Direction(root)
 		for _, requirements := range spaceReqs {
 			if err := guard.Step(); err != nil {
 				return nil, err
 			}
-			if requirements.EdgeCount < 3 {
+			directedLong := scopeDir.IsHorizontal() && requirements.MaxWidth > 2*cellSizeInt ||
+				scopeDir.IsVertical() && requirements.MaxHeight > 2*cellSizeInt
+			if requirements.EdgeCount < 3 && !directedLong {
 				continue
 			}
 			if requirements.MaxWidth <= cellSizeInt && requirements.MaxHeight <= cellSizeInt {

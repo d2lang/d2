@@ -2,7 +2,6 @@ package routing
 
 import (
 	"fmt"
-	"math/bits"
 )
 
 const priorityQueueEntryChunkSize = 256
@@ -68,8 +67,11 @@ func (q *priorityQueue) empty() bool {
 }
 
 func (q *priorityQueue) push(priority float64, node *OVGNode, isHorizontal bool, guard workBudget) (*priorityQueueEntry, error) {
-	if err := reservePriorityQueueWork(guard, len(q.items)+1, 1); err != nil {
-		return nil, err
+	if guard != nil {
+		steps := q.siftUpWork(len(q.items), priorityQueueItem{priority: priority, order: q.nextOrder})
+		if err := guard.add(steps); err != nil {
+			return nil, err
+		}
 	}
 
 	entry := q.allocateEntry(priority)
@@ -87,8 +89,12 @@ func (q *priorityQueue) pop(guard workBudget) (*priorityQueueEntry, error) {
 	if q.empty() {
 		return nil, fmt.Errorf("cannot dequeue minimum of empty priority queue")
 	}
-	if err := reservePriorityQueueWork(guard, len(q.items), 2); err != nil {
-		return nil, err
+	if guard != nil {
+		lastIndex := len(q.items) - 1
+		steps := q.siftDownWork(lastIndex, q.items[lastIndex])
+		if err := guard.add(steps); err != nil {
+			return nil, err
+		}
 	}
 
 	min := q.items[0].entry
@@ -119,8 +125,11 @@ func (q *priorityQueue) decrease(entry *priorityQueueEntry, priority float64, gu
 	if priority >= entry.priority {
 		return fmt.Errorf("new priority %v is not less than old priority %v", priority, entry.priority)
 	}
-	if err := reservePriorityQueueWork(guard, int(entry.index)+1, 1); err != nil {
-		return err
+	if guard != nil {
+		steps := q.siftUpWork(int(entry.index), priorityQueueItem{priority: priority, order: entry.order})
+		if err := guard.add(steps); err != nil {
+			return err
+		}
 	}
 
 	entry.priority = priority
@@ -129,11 +138,44 @@ func (q *priorityQueue) decrease(entry *priorityQueueEntry, priority float64, gu
 	return nil
 }
 
-func reservePriorityQueueWork(guard workBudget, upperBound, unitsPerLevel int) error {
-	if guard == nil {
-		return nil
+// siftUpWork counts the exact parent comparisons siftUp will perform for item
+// starting at index (minimum 1 for the operation itself), without mutating q.
+func (q *priorityQueue) siftUpWork(index int, item priorityQueueItem) uint64 {
+	var steps uint64 = 1
+	for index > 0 {
+		parent := (index - 1) / 2
+		if !priorityQueueItemLess(&item, &q.items[parent]) {
+			break
+		}
+		steps++
+		index = parent
 	}
-	return guard.add(uint64(bits.Len(uint(upperBound)) * unitsPerLevel))
+	return steps
+}
+
+// siftDownWork counts the exact sift-down loop iterations pop will perform for
+// item moving from index n to the root of the remaining n-element heap
+// (minimum 1 for the pop itself), without mutating q.
+func (q *priorityQueue) siftDownWork(n int, item priorityQueueItem) uint64 {
+	var steps uint64 = 1
+	index := 0
+	for {
+		left := index*2 + 1
+		if left >= n {
+			break
+		}
+		smallest := left
+		right := left + 1
+		if right < n && priorityQueueItemLess(&q.items[right], &q.items[left]) {
+			smallest = right
+		}
+		if !priorityQueueItemLess(&q.items[smallest], &item) {
+			break
+		}
+		steps++
+		index = smallest
+	}
+	return steps
 }
 
 func (q *priorityQueue) allocateEntry(priority float64) *priorityQueueEntry {

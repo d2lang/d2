@@ -185,6 +185,9 @@ func placeNodes(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Nod
 		}
 	}
 	restoreNears()
+	if err := orientSubgraphsAroundObstacles(ctx, g, root, subgraphs, localObstacles); err != nil {
+		return err
+	}
 	if err := harmonizePeerSubgraphs(ctx, g, root, subgraphs, localObstacles); err != nil {
 		return err
 	}

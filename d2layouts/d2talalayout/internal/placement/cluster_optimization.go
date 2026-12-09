@@ -249,14 +249,18 @@ func movableSideComponent(g *layoutgraph.Graph, seeds []*layoutgraph.Node, exclu
 			if _, isBlocked := blocked[n]; isBlocked {
 				return nil, false
 			}
-			if n.TopLeft == nil || n.FixedTopLeft != nil || n.Hierarchy != nil || g.IsTreeSentinel(n) || n.Sequence != nil || g.IsSequenceVessel(n) {
-				return nil, false
-			}
-			if _, inTree := g.NodeToTree[n]; inTree {
+			if n.TopLeft == nil || n.FixedTopLeft != nil || n.Hierarchy != nil || n.Sequence != nil || g.IsSequenceVessel(n) {
 				return nil, false
 			}
 			seen[n] = struct{}{}
 			comp = append(comp, n)
+		}
+	}
+	for _, n := range comp {
+		if t := g.NodeToTree[n]; t != nil && t.Node != nil {
+			if _, ok := seen[t.Node]; !ok {
+				return nil, false
+			}
 		}
 	}
 	return comp, len(comp) > 0
@@ -380,6 +384,304 @@ func compactAlignedClusterSide(g *layoutgraph.Graph, c *layoutgraph.Cluster, sid
 	return moved
 }
 
+// reclaimBackwardClusterPeers moves leaf peers that are connected exclusively
+// to c.Vessel via edges opposing the container's explicit direction onto the
+// aligned peer row on the forward side so directed bipartite fans stay forward
+// and cleanly crosshatched.
+func reclaimBackwardClusterPeers(
+	g *layoutgraph.Graph,
+	c *layoutgraph.Cluster,
+	sideNeg, sidePos []*layoutgraph.Node,
+	horizontally bool,
+) ([]*layoutgraph.Node, []*layoutgraph.Node, bool) {
+	dir := g.Direction(c.Container)
+	if dir == geo.NONE {
+		return sideNeg, sidePos, false
+	}
+	if horizontally != dir.IsVertical() {
+		return sideNeg, sidePos, false
+	}
+	positiveForward := dir == geo.Bottom || dir == geo.Right
+
+	isEligible := func(n *layoutgraph.Node, wantFromVessel bool) bool {
+		if n == nil || n.TopLeft == nil || n.Container != c.Container || n.FixedTopLeft != nil ||
+			n.IsContainer() || n.Cluster != nil || n.Hierarchy != nil || n.Sequence != nil ||
+			len(n.Nears) > 0 || g.IsTreeSentinel(n) || len(n.Edges) == 0 {
+			return false
+		}
+		if _, inTree := g.NodeToTree[n]; inTree {
+			return false
+		}
+		for _, e := range n.Edges {
+			if e == nil || e.IsLoop() {
+				return false
+			}
+			from, to, directed := e.DirectedEndpoints()
+			if !directed {
+				return false
+			}
+			if wantFromVessel {
+				if from != c.Vessel || to != n {
+					return false
+				}
+			} else {
+				if from != n || to != c.Vessel {
+					return false
+				}
+			}
+		}
+		return true
+	}
+
+	moveStranded := func(src, dst []*layoutgraph.Node, wantFromVessel bool) ([]*layoutgraph.Node, []*layoutgraph.Node, bool) {
+		if len(src) == 0 || len(dst) < 2 || !clusterSideAligned(dst, horizontally) {
+			return src, dst, false
+		}
+		var stranded, kept []*layoutgraph.Node
+		for _, n := range src {
+			if isEligible(n, wantFromVessel) {
+				stranded = append(stranded, n)
+			} else {
+				kept = append(kept, n)
+			}
+		}
+		if len(stranded) == 0 {
+			return src, dst, false
+		}
+		xsort.Func(stranded, func(a, b *layoutgraph.Node) int { return cmp.Compare(a.ID, b.ID) })
+		padding := math.Max(c.Padding, layoutgraph.NodeGap)
+		maxEnd := math.Inf(-1)
+		flowCenter := 0.0
+		for _, n := range dst {
+			start, size := axisInterval(n, horizontally)
+			if start+size > maxEnd {
+				maxEnd = start + size
+			}
+			flowCenter += axisCenterCoord(n, !horizontally)
+		}
+		flowCenter /= float64(len(dst))
+		cursor := maxEnd
+		for _, n := range stranded {
+			cursor += padding
+			if horizontally {
+				n.TopLeft = geo.NewPoint(math.Round(cursor), math.Round(flowCenter-n.Height/2))
+				cursor += n.Width
+			} else {
+				n.TopLeft = geo.NewPoint(math.Round(flowCenter-n.Width/2), math.Round(cursor))
+				cursor += n.Height
+			}
+			dst = append(dst, n)
+		}
+		return kept, dst, true
+	}
+
+	alignStaggered := func(side, oppSide []*layoutgraph.Node, wantFromVessel bool) bool {
+		if len(side) < 2 || clusterSideAligned(side, horizontally) {
+			return false
+		}
+		// Find the dominant flow-axis row on this side, preferring anchored
+		// (non-leaf) peers or the largest aligned group, breaking ties further
+		// from the vessel so peers never crowd into c.Vessel.
+		type rowGroup struct {
+			center   float64
+			count    int
+			anchored int
+		}
+		var groups []rowGroup
+		for _, n := range side {
+			fc := axisCenterCoord(n, !horizontally)
+			anch := 0
+			if !isEligible(n, wantFromVessel) {
+				anch = 1
+			}
+			matched := false
+			for i := range groups {
+				if math.Abs(groups[i].center-fc) <= 1.0 {
+					groups[i].center = (groups[i].center*float64(groups[i].count) + fc) / float64(groups[i].count+1)
+					groups[i].count++
+					groups[i].anchored += anch
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				groups = append(groups, rowGroup{center: fc, count: 1, anchored: anch})
+			}
+		}
+		vesselFlow := axisCenterCoord(c.Vessel, !horizontally)
+		best := groups[0]
+		for _, grp := range groups[1:] {
+			if grp.anchored != best.anchored {
+				if grp.anchored > best.anchored {
+					best = grp
+				}
+				continue
+			}
+			if grp.count != best.count {
+				if grp.count > best.count {
+					best = grp
+				}
+				continue
+			}
+			if math.Abs(grp.center-vesselFlow) > math.Abs(best.center-vesselFlow) {
+				best = grp
+			}
+		}
+		if best.count < 2 && best.anchored == 0 {
+			return false
+		}
+		// If the only anchored row sits farther from c.Vessel than an eligible
+		// row, try pulling those anchored peer components rigidly closer to the
+		// eligible row so alignment shortens rather than lengthens cluster edges.
+		if best.anchored > 0 && len(groups) > 1 {
+			var closer *rowGroup
+			for i := range groups {
+				g2 := &groups[i]
+				if g2.anchored > 0 {
+					continue
+				}
+				if math.Abs(g2.center-vesselFlow) < math.Abs(best.center-vesselFlow)-1.0 {
+					if closer == nil || math.Abs(g2.center-vesselFlow) < math.Abs(closer.center-vesselFlow) {
+						closer = g2
+					}
+				}
+			}
+			if closer != nil {
+				oppSet := make(map[*layoutgraph.Node]struct{}, len(oppSide))
+				for _, n := range oppSide {
+					oppSet[n] = struct{}{}
+				}
+				var farPeers []*layoutgraph.Node
+				var closerPeers []*layoutgraph.Node
+				for _, n := range side {
+					if math.Abs(axisCenterCoord(n, !horizontally)-closer.center) <= 1.0 {
+						closerPeers = append(closerPeers, n)
+					} else {
+						farPeers = append(farPeers, n)
+					}
+				}
+				for _, n := range closerPeers {
+					oppSet[n] = struct{}{}
+				}
+				if len(farPeers) > 0 && len(closerPeers) > 0 {
+					canPull := true
+					var pullComps [][]*layoutgraph.Node
+					var pullDeltas []float64
+					for _, n := range farPeers {
+						comp, ok := movableSideComponent(g, []*layoutgraph.Node{n}, []*layoutgraph.Node{c.Vessel}, oppSet)
+						if !ok {
+							canPull = false
+							break
+						}
+						delta := math.Round(closer.center - axisCenterCoord(n, !horizontally))
+						// Ensure shifting does not crowd c.Vessel along the flow axis.
+						vStart, vSize := axisInterval(c.Vessel, !horizontally)
+						nStart, nSize := axisInterval(n, !horizontally)
+						shiftedStart := nStart + delta
+						if shiftedStart+nSize+layoutgraph.NodeGap > vStart && vStart+vSize+layoutgraph.NodeGap > shiftedStart {
+							canPull = false
+							break
+						}
+						pullComps = append(pullComps, comp)
+						pullDeltas = append(pullDeltas, delta)
+					}
+					if canPull {
+						seenMoved := make(map[*layoutgraph.Node]bool)
+						for idx, comp := range pullComps {
+							d := pullDeltas[idx]
+							var unique []*layoutgraph.Node
+							for _, m := range comp {
+								if !seenMoved[m] {
+									seenMoved[m] = true
+									unique = append(unique, m)
+								}
+							}
+							translateNodesAlongAxis(unique, d, !horizontally)
+						}
+						return true
+					}
+				}
+			}
+		}
+		padding := math.Max(c.Padding, layoutgraph.NodeGap)
+		maxEnd := math.Inf(-1)
+		var aligned []*layoutgraph.Node
+		var staggered []*layoutgraph.Node
+		for _, n := range side {
+			if math.Abs(axisCenterCoord(n, !horizontally)-best.center) <= 1.0 {
+				aligned = append(aligned, n)
+				start, size := axisInterval(n, horizontally)
+				if start+size > maxEnd {
+					maxEnd = start + size
+				}
+			} else if isEligible(n, wantFromVessel) {
+				staggered = append(staggered, n)
+			}
+		}
+		if len(staggered) == 0 {
+			return false
+		}
+		xsort.Func(staggered, func(a, b *layoutgraph.Node) int {
+			if order := cmp.Compare(axisCenterCoord(a, horizontally), axisCenterCoord(b, horizontally)); order != 0 {
+				return order
+			}
+			return cmp.Compare(a.ID, b.ID)
+		})
+		for _, n := range staggered {
+			var cand *geo.Point
+			if horizontally {
+				cand = geo.NewPoint(n.TopLeft.X, math.Round(best.center-n.Height/2))
+			} else {
+				cand = geo.NewPoint(math.Round(best.center-n.Width/2), n.TopLeft.Y)
+			}
+			start, size := axisInterval(n, horizontally)
+			conflicts := false
+			for _, other := range aligned {
+				oStart, oSize := axisInterval(other, horizontally)
+				if start < oStart+oSize+padding && oStart < start+size+padding {
+					conflicts = true
+					break
+				}
+			}
+			if conflicts {
+				pos := maxEnd + padding
+				if horizontally {
+					cand = geo.NewPoint(math.Round(pos), math.Round(best.center-n.Height/2))
+					maxEnd = cand.X + n.Width
+				} else {
+					cand = geo.NewPoint(math.Round(best.center-n.Width/2), math.Round(pos))
+					maxEnd = cand.Y + n.Height
+				}
+			} else if start+size > maxEnd {
+				maxEnd = start + size
+			}
+			n.TopLeft = cand
+			aligned = append(aligned, n)
+		}
+		return true
+	}
+
+	moved := false
+	// Align staggered leaf peers on each directed side first, then reclaim
+	// leaf peers stranded on the opposite side of the cluster.
+	if positiveForward {
+		a1 := alignStaggered(sidePos, sideNeg, true)
+		a2 := alignStaggered(sideNeg, sidePos, false)
+		var m1, m2 bool
+		sideNeg, sidePos, m1 = moveStranded(sideNeg, sidePos, true)
+		sidePos, sideNeg, m2 = moveStranded(sidePos, sideNeg, false)
+		moved = a1 || a2 || m1 || m2
+	} else {
+		a1 := alignStaggered(sideNeg, sidePos, true)
+		a2 := alignStaggered(sidePos, sideNeg, false)
+		var m1, m2 bool
+		sidePos, sideNeg, m1 = moveStranded(sidePos, sideNeg, true)
+		sideNeg, sidePos, m2 = moveStranded(sideNeg, sidePos, false)
+		moved = a1 || a2 || m1 || m2
+	}
+	return sideNeg, sidePos, moved
+}
+
 // alignClusterSides compacts over-wide aligned external sibling fans facing a
 // cluster and centers each facing side's component onto the cluster's axis.
 func alignClusterSides(c *layoutgraph.Cluster, horizontally bool) bool {
@@ -388,6 +690,11 @@ func alignClusterSides(c *layoutgraph.Cluster, horizontally bool) bool {
 		return false
 	}
 	g := c.Graph
+	moved := false
+	if nextNeg, nextPos, reclaimed := reclaimBackwardClusterPeers(g, c, sideNeg, sidePos, horizontally); reclaimed {
+		sideNeg, sidePos = nextNeg, nextPos
+		moved = true
+	}
 	negSet := make(map[*layoutgraph.Node]struct{}, len(sideNeg))
 	for _, n := range sideNeg {
 		negSet[n] = struct{}{}
@@ -397,7 +704,6 @@ func alignClusterSides(c *layoutgraph.Cluster, horizontally bool) bool {
 		posSet[n] = struct{}{}
 	}
 
-	moved := false
 	if compactAlignedClusterSide(g, c, sideNeg, posSet, horizontally) {
 		moved = true
 	}

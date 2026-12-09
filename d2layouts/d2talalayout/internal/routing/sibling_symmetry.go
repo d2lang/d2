@@ -142,12 +142,42 @@ func (env fanObstacles) clearSiblingRoute(e *layoutgraph.Edge, original []*geo.P
 // midpoints when they fit, otherwise bisect the interval for corner clearance.
 // An unmarked shaft needs only half a marker pitch.
 func fitReflectedStraightLanes(hub *layoutgraph.Node, ordered []*layoutgraph.Edge, t *nestedTrack, ends []geo.Point) bool {
+	if fitReflectedStraightLanesWithInset(hub, ordered, t, ends, fanMarkerPitch) {
+		return true
+	}
+	// When every branch already enters this face straight, compact nodes may
+	// leave the incumbent straight port slightly closer than fanMarkerPitch to
+	// a corner. Allow reflecting at no tighter than that existing setback so an
+	// already-straight pair still mirrors cleanly instead of staying lopsided.
+	hubLo, hubHi := fanFaceSpan(hub, t.dir)
+	existingSetback := fanMarkerPitch
+	for _, e := range ordered {
+		if shortcutBends(e.Points) != 0 {
+			return false
+		}
+		p, q := fanEndpoint(e, hub)
+		if fanFace(hub, p, q) != t.dir {
+			return false
+		}
+		lane := channelCoordinate(p, t.dir.IsVertical())
+		existingSetback = min(existingSetback, min(lane-hubLo, hubHi-lane))
+	}
+	if existingSetback >= fanMarkerPitch || existingSetback < fanMarkerPitch/2 {
+		return false
+	}
+	return fitReflectedStraightLanesWithInset(hub, ordered, t, ends, existingSetback)
+}
+
+func fitReflectedStraightLanesWithInset(hub *layoutgraph.Node, ordered []*layoutgraph.Edge, t *nestedTrack, ends []geo.Point, hubArrowInset float64) bool {
 	mid := t.face(hub, true, .5).Y
 	span := func(n *layoutgraph.Node, e *layoutgraph.Edge) (float64, float64) {
 		lo, hi := fanFaceSpan(n, t.dir)
 		inset := fanMarkerPitch / 2
 		if e.HasArrowTo(n) {
 			inset = fanMarkerPitch
+			if n == hub {
+				inset = hubArrowInset
+			}
 		}
 		inset = faceCornerMargin(hi-lo, inset)
 		return lo + inset, hi - inset

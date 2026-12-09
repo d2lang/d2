@@ -19,7 +19,9 @@ import (
 func routingHierarchies(g *layoutgraph.Graph, guard *ovgBuildGuard) (map[*layoutgraph.Node]*layoutgraph.Hierarchy, error) {
 	membership := make(map[*layoutgraph.Node]*layoutgraph.Hierarchy)
 	whole := make(map[*layoutgraph.Hierarchy]bool)
+	multiContainer := make(map[*layoutgraph.Hierarchy]bool)
 	needsLocalLanes := false
+	var totalMultiContainerPoints float64
 	for _, node := range g.Nodes {
 		if err := guard.step(); err != nil {
 			return nil, err
@@ -30,16 +32,36 @@ func routingHierarchies(g *layoutgraph.Graph, guard *ovgBuildGuard) (map[*layout
 		}
 		keep, seen := whole[h]
 		if !seen {
+			var pts float64
 			var err error
-			keep, err = keepHierarchyLanes(h, node.Container, len(g.Edges), guard)
+			keep, pts, err = keepHierarchyLanes(h, node.Container, len(g.Edges), 0, guard)
 			if err != nil {
 				return nil, err
+			}
+			if pts > 0 {
+				multiContainer[h] = true
+				totalMultiContainerPoints += pts
 			}
 			whole[h] = keep
 			needsLocalLanes = needsLocalLanes || !keep
 		}
-		if keep {
-			membership[node] = h
+	}
+	if totalMultiContainerPoints > 0 {
+		heapLevels := 1 + math.Ceil(math.Log2(totalMultiContainerPoints))
+		combinedEstimate := 4 * totalMultiContainerPoints * heapLevels * float64(len(g.Edges))
+		if combinedEstimate > float64(maxRouteSearchWorkUnits) {
+			for h := range multiContainer {
+				whole[h] = false
+			}
+			needsLocalLanes = true
+		}
+	}
+	for _, node := range g.Nodes {
+		if err := guard.step(); err != nil {
+			return nil, err
+		}
+		if node.Hierarchy != nil && whole[node.Hierarchy] {
+			membership[node] = node.Hierarchy
 		}
 	}
 	if !needsLocalLanes {
@@ -75,34 +97,37 @@ func routingHierarchies(g *layoutgraph.Graph, guard *ovgBuildGuard) (map[*layout
 	return membership, guard.check()
 }
 
-func keepHierarchyLanes(h *layoutgraph.Hierarchy, container *layoutgraph.Node, edgeCount int, guard *ovgBuildGuard) (bool, error) {
+func keepHierarchyLanes(h *layoutgraph.Hierarchy, container *layoutgraph.Node, edgeCount int, usedMultiContainerPoints float64, guard *ovgBuildGuard) (bool, float64, error) {
 	left, top := math.Inf(1), math.Inf(1)
 	right, bottom := math.Inf(-1), math.Inf(-1)
 	oneContainer := true
 	for n := range h.Levels() {
 		if err := guard.step(); err != nil {
-			return false, err
+			return false, 0, err
 		}
 		if n == nil || n.TopLeft == nil {
-			return false, fmt.Errorf("TALA routing hierarchy contains a node without a position")
+			return false, 0, fmt.Errorf("TALA routing hierarchy contains a node without a position")
 		}
 		oneContainer = oneContainer && n.Container == container
 		left, top = min(left, n.TopLeft.X), min(top, n.TopLeft.Y)
 		right, bottom = max(right, n.TopLeft.X+n.Width), max(bottom, n.TopLeft.Y+n.Height)
 	}
 	if oneContainer {
-		return true, nil
+		return true, 0, nil
 	}
 
-	// Estimate the footprint at the spacing used by addHierarchyLevelNodes,
-	// then one heap insertion per arrival direction (horizontal or vertical)
-	// per point and arrow. The search guard charges the actual work.
+	// Estimate the cumulative footprint at the spacing used by
+	// addHierarchyLevelNodes across all multi-container hierarchies that feed
+	// the same visibility graph, then one heap insertion per arrival direction
+	// (horizontal or vertical) per point and arrow. The search guard charges
+	// the actual work.
 	columns := 1 + math.Ceil((right-left)/ovgPadding)
 	rows := 1 + math.Ceil((bottom-top)/ovgPadding)
 	points := columns * rows
-	heapLevels := 1 + math.Ceil(math.Log2(points))
-	estimatedSearchWork := 2 * points * heapLevels * float64(edgeCount)
-	return estimatedSearchWork <= float64(maxRouteSearchWorkUnits), nil
+	totalPoints := usedMultiContainerPoints + points
+	heapLevels := 1 + math.Ceil(math.Log2(totalPoints))
+	estimatedSearchWork := 2 * totalPoints * heapLevels * float64(edgeCount)
+	return estimatedSearchWork <= float64(maxRouteSearchWorkUnits), points, nil
 }
 
 func newOVGForHierarchy(g *layoutgraph.Graph, h *layoutgraph.Hierarchy, guard *ovgBuildGuard) (*OVG, error) {

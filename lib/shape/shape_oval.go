@@ -10,8 +10,8 @@ const OVAL_AR_LIMIT = 3.
 
 var ovalKind = shapeKind{
 	typ:             OVAL_TYPE,
-	paddingX:        defaultPadding,
-	paddingY:        defaultPadding,
+	paddingX:        28,
+	paddingY:        28,
 	innerBox:        ellipseInnerBox,
 	insidePlacement: ovalInsidePlacement,
 	dimensionsToFit: ovalDimensionsToFit,
