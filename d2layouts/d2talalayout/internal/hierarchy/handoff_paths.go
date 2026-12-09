@@ -179,7 +179,7 @@ func PlaceHandoffPaths(g *layoutgraph.Graph, order map[layoutgraph.EntityID]int)
 	}
 	placeHandoffColumns(g, nodes, cols, offsets)
 	for _, e := range g.Edges {
-		if !routeHandoff(e, nodes) {
+		if !routeHandoff(g, e, nodes) {
 			return false
 		}
 	}
@@ -321,7 +321,7 @@ func placeHandoffColumns(g *layoutgraph.Graph, nodes map[*layoutgraph.Node]*hand
 // A single turning column fits one arm above and one below a straight
 // continuation. Turn beyond the outermost intervening frame of the hub,
 // so each branch crosses its walls once, perpendicular to their sides.
-func routeHandoff(e *layoutgraph.Edge, nodes map[*layoutgraph.Node]*handoffSlot) bool {
+func routeHandoff(g *layoutgraph.Graph, e *layoutgraph.Edge, nodes map[*layoutgraph.Node]*handoffSlot) bool {
 	a, b, _ := e.DirectedEndpoints()
 	u, v := nodes[a], nodes[b]
 	if len(u.out) > 3 || len(v.in) > 3 {
@@ -368,8 +368,30 @@ func routeHandoff(e *layoutgraph.Edge, nodes map[*layoutgraph.Node]*handoffSlot)
 		if math.Abs(at.Y-other.Y) < 30 || math.Abs(at.Y-hub.n.Center().Y) > hub.n.Height/2-18 {
 			return false
 		}
-		bnd := hub.n
+		// Titles and wider siblings can push a wall past the port. Keep
+		// the turning column between the visible frames on both sides,
+		// including frames in other rows spanned by the vertical leg.
+		lo, hi := from.X+lanePad, to.X-lanePad
 		lca := a.NearestSharedAncestor(b)
+		const pad = layoutgraph.MinRouteNodeClearance
+		leftX, rightX := left.Center().X, right.Center().X
+		for frame := range g.Containers {
+			if frame == nil || frame == lca || frame.TopLeft.Y >= max(from.Y, to.Y)+pad ||
+				frame.TopLeft.Y+frame.Height <= min(from.Y, to.Y)-pad {
+				continue
+			}
+			x0, x1 := frame.TopLeft.X, frame.TopLeft.X+frame.Width
+			if x0 <= leftX && x1 < rightX {
+				lo = max(lo, x1+pad)
+			}
+			if x1 >= rightX && x0 > leftX {
+				hi = min(hi, x0-pad)
+			}
+		}
+		if hi < lo {
+			return false
+		}
+		bnd := hub.n
 		for bnd.Container != lca {
 			bnd = bnd.Container
 		}
@@ -377,10 +399,7 @@ func routeHandoff(e *layoutgraph.Edge, nodes map[*layoutgraph.Node]*handoffSlot)
 		if sign > 0 {
 			x += bnd.Width
 		}
-		x += sign * (lanePad + 2) // Include the frame stroke.
-		if x < from.X+lanePad || x > to.X-lanePad {
-			return false
-		}
+		x = min(hi, max(lo, x+sign*(lanePad+2)))
 		points = []*geo.Point{from, geo.NewPoint(x, from.Y), geo.NewPoint(x, to.Y), to}
 	}
 	if e.From != left {

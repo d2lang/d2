@@ -47,25 +47,49 @@ func TestHandoffPathsContinuePastBranch(t *testing.T) {
 	}
 }
 
+func handoffPathTrial(t *testing.T, source string) (base, trial *layoutgraph.Graph) {
+	t.Helper()
+	g := handoffGraph(t, source)
+	input, err := newSeedInput(t.Context(), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed, err := runLocalSeeds(t.Context(), input, []int64{1}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := make(map[layoutgraph.EntityID]int)
+	for i, o := range g.Objects {
+		order[input.bindings.objectIDs[o]] = i
+	}
+	trial, err = engine.HandoffPathCandidate(t.Context(), seed.graph, order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return seed.graph, trial
+}
+
 func TestHandoffPathsRejectIncompatibleRanks(t *testing.T) {
 	for _, suffix := range []string{"write -> library.videos", "library.apples -> agents.feed", "library.apples -> mark"} {
 		t.Run(suffix, func(t *testing.T) {
-			g := handoffGraph(t, framedHandoffPaths+suffix+"\n")
-			input, err := newSeedInput(t.Context(), g)
-			if err != nil {
-				t.Fatal(err)
+			base, trial := handoffPathTrial(t, framedHandoffPaths+suffix+"\n")
+			if trial != base {
+				t.Fatal("incompatible graph produced a trial")
 			}
-			base, err := runLocalSeeds(t.Context(), input, []int64{1}, 1)
-			if err != nil {
-				t.Fatal(err)
-			}
-			order := make(map[layoutgraph.EntityID]int)
-			for i, o := range g.Objects {
-				order[input.bindings.objectIDs[o]] = i
-			}
-			trial, err := engine.HandoffPathCandidate(t.Context(), base.graph, order)
-			if err != nil || trial != base.graph {
-				t.Fatalf("incompatible graph produced a trial: %v", err)
+		})
+	}
+}
+
+// The destination frame grows to fit its title. The branch must turn before
+// that frame, or abandon the trial when the column is too narrow.
+func TestHandoffPathsClearExpandedFrame(t *testing.T) {
+	for _, direction := range []string{"right", "left"} {
+		t.Run(direction, func(t *testing.T) {
+			source := strings.ReplaceAll(framedHandoffPaths, ": work", "")
+			source = strings.Replace(source, "direction: right", "direction: "+direction, 1)
+			base, trial := handoffPathTrial(t, source+"backup.label: mmmmmmmmmm\n")
+			if trial != base && !pathFrameClearance(trial, layoutgraph.MinRouteNodeClearance) {
+				t.Fatal("handoff elbow runs along a widened frame")
 			}
 		})
 	}

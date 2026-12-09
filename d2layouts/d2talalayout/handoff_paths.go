@@ -78,7 +78,7 @@ func considerHandoffPaths(ctx context.Context, source *d2graph.Graph, input seed
 	}
 	return refineSeedResult(ctx, best, func() (seedResult, error) {
 		g, err := engine.HandoffPathCandidate(ctx, best.graph, order)
-		if err != nil || g == best.graph {
+		if err != nil || g == best.graph || !pathFrameClearance(g, layoutgraph.MinRouteNodeClearance) {
 			return best, err
 		}
 		a, err := quality.Inspect(ctx, best.graph)

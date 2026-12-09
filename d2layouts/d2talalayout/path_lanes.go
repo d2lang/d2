@@ -315,7 +315,7 @@ func (p *pathLanes) place(g *layoutgraph.Graph) bool {
 		back.Points = geo.Route{start, geo.NewPoint(tx, y), geo.NewPoint(tx, ty), geo.NewPoint(join.TopLeft.X+join.Width, ty)}
 	}
 	fitPathFrames(g)
-	return finishPathLanes(g)
+	return finishPathLanes(g) && pathFrameClearance(g, pathInset)
 }
 
 // Fit frames from the inside out so a nested header never consumes
@@ -395,6 +395,38 @@ func finishPathLanes(g *layoutgraph.Graph) bool {
 			l.Position = label.UnlockedTop
 			lead := math.Abs(points[1].Y - points[0].Y)
 			e.LabelPercentage = (lead + (left+right)/2 - points[0].X) / geo.Route(points).Length()
+		}
+	}
+	return true
+}
+
+// A path may cross a frame that encloses one endpoint. Check the finished
+// walls separately because widening a frame to fit its title can put a wall
+// directly along a return segment without obstructing any node.
+func pathFrameClearance(g *layoutgraph.Graph, margin float64) bool {
+	for _, n := range g.Nodes {
+		if !n.IsContainer() {
+			continue
+		}
+		box := finishBox(n.TopLeft, n.Width, n.Height)
+		for _, e := range g.Edges {
+			for i := 1; i < len(e.Points); i++ {
+				a, b := e.Points[i-1], e.Points[i]
+				axis := 0
+				if a.Y == b.Y {
+					axis = 1
+				} else if a.X != b.X {
+					continue
+				}
+				at, start := runPoint(a, axis)
+				_, end := runPoint(b, axis)
+				if max(start, end) <= box[1-axis] || min(start, end) >= box[3-axis] {
+					continue
+				}
+				if min(math.Abs(at-box[axis]), math.Abs(at-box[axis+2])) < margin {
+					return false
+				}
+			}
 		}
 	}
 	return true

@@ -100,3 +100,19 @@ func TestPathLanesProtection(t *testing.T) {
 		})
 	}
 }
+
+func TestPathLanesClearWidenedFrame(t *testing.T) {
+	t.Parallel()
+	g := pathLaneGraph(2, true)
+	p := findPathLanes(g)
+	exit := p.paths[1][2]
+	frame := clearanceNode(g, 0, 0, 180, 160)
+	frame.SetShape(shape.SQUARE_TYPE)
+	g.AddNodeToContainer(frame, exit.From)
+	// The innermost return turns 44 units after the last box. The frame
+	// reserves 12 units on each side of its title, putting its wall on the turn.
+	frame.Label = &layoutgraph.Label{Width: exit.From.Width + 64, Height: 24}
+	if p.place(g) {
+		t.Fatal("accepted a return segment on the wall of its source frame")
+	}
+}
