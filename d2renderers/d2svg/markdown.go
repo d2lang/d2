@@ -79,6 +79,22 @@ func (r *markdownRenderer) layoutWithFont(markdown string, fontFamily, monoFontF
 	return layout, nil
 }
 
+// A viewer that substitutes its own font may paint wider glyphs. Let those
+// glyphs overflow when a naturally sized label contains only text that fits.
+// Keep the clip for explicitly sized viewports and structured Markdown (such as
+// tables and code blocks), whose paint can intentionally exceed its bounds.
+func markdownTextFitsViewport(layout *textmeasure.MarkdownLayout, width, height int) bool {
+	if width <= 0 || height <= 0 || width != layout.Width || height != layout.Height || len(layout.Primitives) == 0 {
+		return false
+	}
+	for _, p := range layout.Primitives {
+		if p.Kind != textmeasure.MarkdownTextPrimitive || p.X < 0 || p.X+p.Width > float64(width) || p.Y < 0 || p.Y >= float64(height) {
+			return false
+		}
+	}
+	return true
+}
+
 func (r *markdownRenderer) render(
 	layout *textmeasure.MarkdownLayout,
 	x, y float64,
@@ -89,9 +105,16 @@ func (r *markdownRenderer) render(
 	underlineProgress *float64,
 ) string {
 	var out strings.Builder
-	fmt.Fprintf(&out, `<svg x="%s" y="%s" width="%d" height="%d" viewBox="0 0 %d %d" overflow="hidden">`,
-		svg.FormatFloat(x), svg.FormatFloat(y), width, height, width, height,
-	)
+	fitText := markdownTextFitsViewport(layout, width, height)
+	overflow := "hidden"
+	if fitText {
+		overflow = "visible"
+	}
+	out.WriteString(svg.OpenElement("svg",
+		svg.FloatAttr("x", x), svg.FloatAttr("y", y),
+		svg.IntAttr("width", width), svg.IntAttr("height", height),
+		svg.Attr("viewBox", fmt.Sprintf("0 0 %d %d", width, height)), svg.Attr("overflow", overflow),
+	))
 
 	if background != "" && background != color.None && background != "transparent" {
 		backgroundEl := svgtheme.NewThemableElement("rect", r.inlineTheme)
@@ -116,6 +139,7 @@ func (r *markdownRenderer) render(
 	}
 	out.WriteString(layout.SVG(textmeasure.MarkdownSVGOptions{
 		CompactNumbers:    UsesDefaultStylesheet(),
+		FitText:           fitText,
 		Class:             "md md-native",
 		RolePaint:         rolePaint,
 		DisableLinks:      disableLinks,

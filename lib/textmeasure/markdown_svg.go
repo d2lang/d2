@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/rivo/uniseg"
 	goldmarkHTML "github.com/yuin/goldmark/v2/renderer/html"
@@ -128,6 +129,10 @@ type MarkdownSVGOptions struct {
 	// CompactNumbers omits trailing zeroes at the same coordinate precision.
 	// Leave off for stylesheets with selectors on the original attribute values.
 	CompactNumbers bool
+	// FitText fits ASCII text to its measured advance and centers single-run
+	// labels if the viewer ignores textLength. Leave other runs at their
+	// natural advances: shaping and fallback fonts can differ from the ruler.
+	FitText bool
 	// DisableLinks emits linked text without inner <a> elements. d2svg uses
 	// this when a Markdown label is already wrapped by a shape/connection link.
 	DisableLinks bool
@@ -330,9 +335,20 @@ func (l *MarkdownLayout) SVG(opts MarkdownSVGOptions) string {
 			if fill == "" {
 				fill = "currentColor"
 			}
+			fit := opts.FitText && primitive.Width > 0 && utf8.RuneCountInString(primitive.Text) == len(primitive.Text)
+			// A single line can use the space on either side if its substitute
+			// font is wider. Multiple lines keep their shared left edge.
+			center := fit && len(l.Primitives) == 1
+			x := primitive.X
+			if center {
+				x += primitive.Width / 2
+			}
 			writeText := func(underline bool, clip string) {
 				fmt.Fprintf(&out, `<text x="%s" y="%s"%s fill="%s" font-size="%s" xml:space="preserve"`,
-					format(primitive.X), format(primitive.Y), classAttr, svg.EscapeText(fill), format(primitive.FontSize))
+					format(x), format(primitive.Y), classAttr, svg.EscapeText(fill), format(primitive.FontSize))
+				if center {
+					out.WriteString(` text-anchor="middle"`)
+				}
 				if clip != "" {
 					if underline {
 						out.WriteString(` aria-hidden="true"`)
@@ -357,7 +373,7 @@ func (l *MarkdownLayout) SVG(opts MarkdownSVGOptions) string {
 				if primitive.SyntheticItalic {
 					out.WriteString(` font-style="italic"`)
 				}
-				if primitive.TextLength {
+				if primitive.TextLength || fit {
 					fmt.Fprintf(&out, ` textLength="%s" lengthAdjust="spacingAndGlyphs"`, format(primitive.Width))
 				}
 				fmt.Fprintf(&out, `>%s</text>`, svg.EscapeText(primitive.Text))
