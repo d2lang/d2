@@ -14,11 +14,12 @@ import (
 // layoutScore is the stable ordering value for a completed layout attempt.
 // Hard geometric defects (shape overlaps and route obstructions through shapes)
 // rank strictly ahead of soft penalty (crossings, bends, diagonals, and label
-// overlaps), and area breaks exact penalty ties.
+// overlaps). Area with a bounded skew adjustment breaks exact penalty ties.
 type layoutScore struct {
 	hardDefects int64
 	penalty     float64
 	area        float64
+	skew        float64
 }
 
 // compareBeforeArea compares hard defects and soft penalty without breaking
@@ -50,7 +51,7 @@ func (score layoutScore) compare(other layoutScore) int {
 	if comparison := score.compareBeforeArea(other); comparison != 0 {
 		return comparison
 	}
-	return compareArea(score.area, other.area)
+	return compareArea(layoutgraph.BalancedArea(score.area, score.skew), layoutgraph.BalancedArea(other.area, other.skew))
 }
 
 func compareArea(left, right float64) int {
@@ -109,7 +110,8 @@ func evaluateSeedResult(ctx context.Context, input seedInput, graph *layoutgraph
 	if err := validateLayoutResultMetadata(ctx, input.graph, graph, sequenceEdges); err != nil {
 		return seedResult{}, fmt.Errorf("validate TALA seed result metadata: %w", err)
 	}
-	penalty, area, err := quality.EvaluateWithArea(ctx, graph)
+	score, err := quality.Evaluate(ctx, graph)
+	penalty := score.Penalty
 	if err != nil {
 		return seedResult{}, err
 	}
@@ -135,6 +137,6 @@ func evaluateSeedResult(ctx context.Context, input seedInput, graph *layoutgraph
 		bindings:      input.bindings,
 		graph:         graph,
 		sequenceEdges: sequenceEdges,
-		score:         layoutScore{hardDefects: hardDefects, penalty: penalty, area: area},
+		score:         layoutScore{hardDefects: hardDefects, penalty: penalty, area: score.Area, skew: score.Skew},
 	}, nil
 }

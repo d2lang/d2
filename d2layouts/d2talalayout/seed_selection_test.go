@@ -48,6 +48,24 @@ func TestSeedSelectionAcrossCompletionOrders(t *testing.T) {
 			want: 1,
 		},
 		{
+			name: "balanced fit breaks a readability tie",
+			scores: [3]layoutScore{
+				{penalty: 1, area: 100, skew: 0.75},
+				{penalty: 1, area: 102, skew: 0},
+				{penalty: math.Nextafter(1, 2), area: 90},
+			},
+			want: 1,
+		},
+		{
+			name: "substantial area savings outweigh skew",
+			scores: [3]layoutScore{
+				{penalty: 1, area: 100, skew: 0.95},
+				{penalty: 1, area: 106},
+				{penalty: 1, area: 105},
+			},
+			want: 0,
+		},
+		{
 			name: "later seed breaks exact score ties",
 			scores: [3]layoutScore{
 				{penalty: 1, area: 100},

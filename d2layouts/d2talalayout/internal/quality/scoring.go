@@ -14,29 +14,29 @@ import (
 // made 100 smaller than 99 (0.1 versus 0.99) and could outweigh real layout
 // differences.
 func EvaluateWithArea(ctx context.Context, graph *layoutgraph.Graph) (float64, float64, error) {
-	score, area, _, err := evaluateWithAreaLimit(ctx, graph, maxEvaluationWorkUnits)
-	return score, area, err
+	score, err := Evaluate(ctx, graph)
+	return score.Penalty, score.Area, err
 }
 
-func evaluateWithAreaLimit(ctx context.Context, graph *layoutgraph.Graph, workLimit int64) (float64, float64, int64, error) {
+func evaluateWithLimit(ctx context.Context, graph *layoutgraph.Graph, workLimit int64) (Score, int64, error) {
 	if graph == nil {
-		return 0, 0, 0, fmt.Errorf("cannot evaluate a nil graph")
+		return Score{}, 0, fmt.Errorf("cannot evaluate a nil graph")
 	}
 	// Keep this preflight at the quality boundary so candidate evaluation and
 	// direct internal callers receive the same resource bounds.
 	// It runs before label-overlap scratch slices and maps are constructed.
 	if err := layoutgraph.ValidatePositionedGraph(ctx, "Evaluate", graph); err != nil {
-		return 0, 0, 0, err
+		return Score{}, 0, err
 	}
 	guard, err := newEvaluationWorkGuard(ctx, workLimit)
 	if err != nil {
-		return 0, 0, 0, err
+		return Score{}, 0, err
 	}
 	score := 0.0
 	visibleEdges := make([]*layoutgraph.Edge, 0, len(graph.Edges))
 	for _, e := range graph.Edges {
 		if err := guard.Step(); err != nil {
-			return 0, 0, guard.Used(), err
+			return Score{}, guard.Used(), err
 		}
 		if e.IsInvisible {
 			continue
@@ -50,7 +50,7 @@ func evaluateWithAreaLimit(ctx context.Context, graph *layoutgraph.Graph, workLi
 
 		for i := 0; i < len(e.Points)-1; i++ {
 			if err := guard.Step(); err != nil {
-				return 0, 0, guard.Used(), err
+				return Score{}, guard.Used(), err
 			}
 			curr := e.Points[i]
 			next := e.Points[i+1]
@@ -62,20 +62,20 @@ func evaluateWithAreaLimit(ctx context.Context, graph *layoutgraph.Graph, workLi
 	}
 	crossings, err := countNonSharedCrossings(visibleEdges, guard)
 	if err != nil {
-		return 0, 0, guard.Used(), err
+		return Score{}, guard.Used(), err
 	}
 	score += float64(crossings)
 	labelPenalty, err := scoreExistingLabelPlacements(graph, guard)
 	if err != nil {
-		return 0, 0, guard.Used(), err
+		return Score{}, guard.Used(), err
 	}
 	score += labelPenalty
 	if err := chargeEvaluationAreaWork(graph, guard); err != nil {
-		return 0, 0, guard.Used(), err
+		return Score{}, guard.Used(), err
 	}
-	area := graph.Area()
+	w, h := graph.Dimensions()
 	if err := guard.Finish(); err != nil {
-		return 0, 0, guard.Used(), err
+		return Score{}, guard.Used(), err
 	}
-	return score, area, guard.Used(), nil
+	return Score{Penalty: score, Area: w * h, Skew: layoutgraph.Skew(w, h)}, guard.Used(), nil
 }

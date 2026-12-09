@@ -17,6 +17,11 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 )
 
+func evaluateWithAreaLimit(ctx context.Context, graph *layoutgraph.Graph, workLimit int64) (float64, float64, int64, error) {
+	score, used, err := evaluateWithLimit(ctx, graph, workLimit)
+	return score.Penalty, score.Area, used, err
+}
+
 func TestEvaluateKeepsAreaAsSeparateTieBreaker(t *testing.T) {
 	ctx := context.Background()
 	makeGraph := func(width float64) *layoutgraph.Graph {
