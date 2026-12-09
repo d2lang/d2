@@ -23,11 +23,15 @@ stage2.f -> stage2.e
 	if err != nil {
 		t.Fatal(err)
 	}
-	local, ok, err := rankedScopeTrial(t.Context(), input, base)
-	if err != nil || !ok || local.graph.IsRootHierarchy {
-		t.Fatalf("clean root should keep its placement while the nested merge is tried: %v", err)
+	if _, ok, err := rankedScopeTrial(t.Context(), input, base); ok || err != nil {
+		t.Fatalf("clean root and independent internal arrivals should keep their placements: %v", err)
 	}
-	detourScopeTestEdge(base.graph.Edges[0])
+	for _, e := range base.graph.Edges {
+		if e.From.Container == e.To.Container && e.To.Container != nil && *e.To.Container.D2ID == "stage2" {
+			detourScopeTestEdge(e)
+			break
+		}
+	}
 	trial, ok, err := rankedScopeTrial(t.Context(), input, base)
 	if err != nil || !ok {
 		t.Fatalf("no rank trial: %v", err)
@@ -108,5 +112,25 @@ func detourScopeTestEdge(e *layoutgraph.Edge) {
 	} else {
 		y := max(a.Y, b.Y) + 2*layoutgraph.ConnectedNodeGap
 		e.Points = []*geo.Point{a, geo.NewPoint(a.X, y), geo.NewPoint(b.X, y), b}
+	}
+}
+
+func TestStraightIndependentArrivals(t *testing.T) {
+	var a, b, c, d layoutgraph.Node
+	forward := &layoutgraph.Edge{ID: 1, From: &a, To: &c, SourceArrowhead: layoutgraph.NoArrowhead, TargetArrowhead: layoutgraph.TriangleArrowhead}
+	reverse := &layoutgraph.Edge{ID: 2, From: &c, To: &b, SourceArrowhead: layoutgraph.TriangleArrowhead, TargetArrowhead: layoutgraph.NoArrowhead}
+	bent := &layoutgraph.Edge{ID: 3, From: &d, To: &c, SourceArrowhead: layoutgraph.NoArrowhead, TargetArrowhead: layoutgraph.TriangleArrowhead}
+	g := &layoutgraph.Graph{Edges: []*layoutgraph.Edge{forward, reverse, bent}}
+	forward.Points = []*geo.Point{geo.NewPoint(-30, 10), geo.NewPoint(0, 10)}
+	reverse.Points = []*geo.Point{geo.NewPoint(0, 20), geo.NewPoint(-30, 20)}
+	bent.Points = []*geo.Point{geo.NewPoint(-30, 40), geo.NewPoint(-30, 30), geo.NewPoint(0, 30)}
+	clear := straightIndependentArrivals(g)
+	if !clear[forward.ID] || !clear[reverse.ID] || clear[bent.ID] {
+		t.Fatalf("expected both straight arrivals to be independent: %v", clear)
+	}
+	// For a reverse arrow the painted tip is at the first route point.
+	reverse.Points = []*geo.Point{geo.NewPoint(0, 10), geo.NewPoint(-45, 10)}
+	if shared := straightIndependentArrivals(g); shared[forward.ID] || shared[reverse.ID] {
+		t.Fatalf("coincident forward and reverse tips remained independent: %v", shared)
 	}
 }

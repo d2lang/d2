@@ -51,7 +51,12 @@ func rankedScopeTrial(ctx context.Context, input seedInput, best seedResult) (se
 		return input, false, ctx.Err()
 	}
 	g := input.graph
-	incoming := make(map[*layoutgraph.Node]*layoutgraph.Node)
+	type inlet struct {
+		previous          *layoutgraph.Node
+		merges, needsRoom bool
+	}
+	incoming := make(map[*layoutgraph.Node]inlet)
+	var clear map[layoutgraph.EntityID]bool
 	rank := make(map[layoutgraph.EntityID]bool)
 	rootPairs := make(map[[2]layoutgraph.EntityID]bool)
 	participants := make(map[layoutgraph.EntityID]bool)
@@ -69,10 +74,17 @@ func rankedScopeTrial(ctx context.Context, input seedInput, best seedResult) (se
 		if a == nil || b == nil || a == b {
 			continue
 		}
-		if first := incoming[b]; first != nil && first != a {
+		if p != nil && clear == nil {
+			clear = straightIndependentArrivals(best.graph)
+		}
+		in := incoming[b]
+		in.merges = in.merges || in.previous != nil && in.previous != a
+		in.needsRoom = in.needsRoom || p == nil || !clear[e.ID]
+		in.previous = a
+		incoming[b] = in
+		if in.merges && in.needsRoom {
 			rank[id] = true
 		}
-		incoming[b] = a
 		if p == nil {
 			pair := [2]layoutgraph.EntityID{min(a.ID, b.ID), max(a.ID, b.ID)}
 			rootPairs[pair] = true
@@ -110,6 +122,40 @@ func rankedScopeTrial(ctx context.Context, input seedInput, best seedResult) (se
 	}
 	trial.MarkSharedInput()
 	return seedInput{graph: trial, bindings: input.bindings}, true, nil
+}
+
+// A nested merge already reads cleanly when all its inputs have straight
+// paths to separate tips. A crossing elsewhere need not rerank the stage.
+func straightIndependentArrivals(g *layoutgraph.Graph) map[layoutgraph.EntityID]bool {
+	type port struct {
+		target *layoutgraph.Node
+		point  geo.Point
+	}
+	clear := make(map[layoutgraph.EntityID]bool)
+	first := make(map[port]layoutgraph.EntityID)
+	for _, e := range g.Edges {
+		if e.IsInvisible || len(e.Points) < 2 {
+			continue
+		}
+		_, target, directed := e.DirectedEndpoints()
+		if !directed {
+			continue
+		}
+		p := e.Points[len(e.Points)-1]
+		if target == e.From {
+			p = e.Points[0]
+		}
+		key := port{target, *p}
+		if previous, shared := first[key]; shared {
+			delete(clear, previous)
+		} else {
+			first[key] = e.ID
+			if e.IsStraight() {
+				clear[e.ID] = true
+			}
+		}
+	}
+	return clear
 }
 
 // A single process chain can run across its frame while the enclosing diagram
