@@ -20,7 +20,6 @@ var approvedPublicPackages = []string{
 	"d2format",
 	"d2graph",
 	"d2ir",
-	"d2layouts/d2dagrelayout",
 	"d2layouts/d2elklayout",
 	"d2layouts/d2talalayout",
 	"d2lib",

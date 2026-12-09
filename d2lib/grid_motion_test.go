@@ -15,7 +15,7 @@ import (
 func compileGridMotionTest(t *testing.T, source string) (*d2target.Diagram, *d2graph.Graph) {
 	t.Helper()
 	var calls int
-	board, graph, err := Compile(log.WithDefault(context.Background()), source, dagreCompileOptions(&calls))
+	board, graph, err := Compile(log.WithDefault(context.Background()), source, elkCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}

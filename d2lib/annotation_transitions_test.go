@@ -17,7 +17,7 @@ import (
 func compileAnnotated(t *testing.T, source string) *d2target.Diagram {
 	t.Helper()
 	calls := 0
-	d, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls))
+	d, _, err := Compile(d2log.WithDefault(context.Background()), source, elkCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -547,16 +547,24 @@ steps: {
 }
 
 func TestErasingNeedsSomethingToEraseOn(t *testing.T) {
-	d := compileAnnotated(t, `vars: {d2-config: {animate-interval: 1000ms; animate-duration: 400ms}}
+	const source = `vars: {d2-config: {animate-interval: 1000ms; animate-duration: 400ms}}
 a -> b
 steps: {
   1: {b.annotation: going away}
   2: {b: null}
 }
-`)
-	// The mark's shape is gone from step 2, so there is nothing to erase it on.
-	if n := len(d.Steps[1].TweenFrames); n != 0 {
-		t.Fatalf("step 2 has %d frames that can show nothing", n)
+`
+	d := compileAnnotated(t, source)
+	// A layout can animate b departing. Its annotation alone must never
+	// extend this transition after the target disappears.
+	plain := compileAnnotated(t, strings.Replace(source, "b.annotation: going away", "", 1))
+	if got, want := len(d.Steps[1].TweenFrames), len(plain.Steps[1].TweenFrames); got != want {
+		t.Fatalf("step 2 has %d frames, want the %d frames of the unmarked departure", got, want)
+	}
+	for _, shape := range d.Steps[1].Shapes {
+		if shape.Annotation != nil || shape.LeavingAnnotation != nil {
+			t.Fatalf("annotation survived its target on %s", shape.ID)
+		}
 	}
 
 	// A layer is a page of its own. The root's marks are not erased on it.

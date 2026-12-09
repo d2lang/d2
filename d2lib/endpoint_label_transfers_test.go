@@ -23,7 +23,7 @@ import (
 func compileEndpointLabels(t *testing.T, source string) *d2target.Diagram {
 	t.Helper()
 	var calls int
-	board, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls))
+	board, _, err := Compile(d2log.WithDefault(context.Background()), source, elkCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -688,7 +688,7 @@ steps: {
   }
 }`
 
-	for _, engine := range []string{"tala", "dagre"} {
+	for _, engine := range []string{"tala", "elk"} {
 		t.Run(engine, func(t *testing.T) {
 			var layoutCalls int
 			opts := &CompileOptions{
@@ -705,7 +705,7 @@ steps: {
 				opts.LayoutContinuations = map[string]d2graph.LayoutContinuation{"tala": d2talalayout.ContinueBoard}
 				opts.LayoutTweens = map[string]d2graph.LayoutTween{"tala": d2talalayout.TweenResize}
 			} else {
-				opts = dagreCompileOptions(&layoutCalls)
+				opts = elkCompileOptions(&layoutCalls)
 				opts.LayoutReuse = true
 			}
 			d, _, err := Compile(d2log.WithDefault(context.Background()), source, opts)

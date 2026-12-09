@@ -78,25 +78,52 @@ func TestNilFSDeniesImports(t *testing.T) {
 	}
 }
 
-func TestGetLayoutDoesNotUseEnvironmentFallback(t *testing.T) {
-	t.Setenv("D2_LAYOUT", "dagre")
-
-	_, err := getLayout(&CompileOptions{})
-	if err == nil || err.Error() != "no available layout" {
-		t.Fatalf("getLayout() error = %v, want no available layout", err)
-	}
-}
-
-func TestCompileRequiresLayoutResolver(t *testing.T) {
-	ruler, err := textmeasure.NewRuler()
+func TestCompileDefaultsToTALA(t *testing.T) {
+	t.Setenv("D2_LAYOUT", "unrelated")
+	const src = "direction: right\nparent: {child}\nparent -> parent.child"
+	got, _, err := Compile(context.Background(), src, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	name := "tala"
+	want, _, err := Compile(context.Background(), src, &CompileOptions{Layout: &name, LayoutFunc: d2talalayout.DefaultLayout})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Config == nil || got.Config.LayoutEngine == nil || *got.Config.LayoutEngine != "tala" {
+		t.Fatalf("resolved config did not record the default: %+v", got.Config)
+	}
+	if !reflect.DeepEqual(got.Shapes, want.Shapes) || !reflect.DeepEqual(got.Connections, want.Connections) {
+		t.Fatal("implicit layout and explicit TALA produced different geometry")
+	}
+}
 
-	_, _, err = Compile(context.Background(), "x", &CompileOptions{Ruler: ruler})
-	const want = `no layout resolver configured for layout engine "dagre"`
-	if err == nil || err.Error() != want {
-		t.Fatalf("Compile() error = %v, want %q", err, want)
+func TestCompileEngineSelection(t *testing.T) {
+	ctx := context.Background()
+	dagre := "dagre"
+	for _, src := range []string{"", "a -> b"} {
+		_, _, err := Compile(ctx, src, &CompileOptions{Layout: &dagre})
+		if err == nil || !strings.Contains(err.Error(), "has been removed") {
+			t.Fatalf("Compile(%q, dagre) = %v", src, err)
+		}
+	}
+	const source = "vars.d2-config.layout-engine: external\nx -> y"
+	_, _, err := Compile(ctx, source, nil)
+	if err == nil || !strings.Contains(err.Error(), "LayoutResolver") {
+		t.Fatalf("missing resolver error: %v", err)
+	}
+	var names []string
+	opts := &CompileOptions{LayoutResolver: func(name string) (d2graph.LayoutGraph, error) {
+		names = append(names, name)
+		return d2talalayout.DefaultLayout, nil
+	}}
+	for _, src := range []string{source, "x -> y"} {
+		if _, _, err := Compile(ctx, src, opts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !reflect.DeepEqual(names, []string{"external", "tala"}) {
+		t.Fatalf("custom resolver saw %v", names)
 	}
 }
 

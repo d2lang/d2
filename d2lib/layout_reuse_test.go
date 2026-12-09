@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2layouts/d2elklayout"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
@@ -181,7 +180,7 @@ scenarios: {
   recolor: { a.style.fill: red }
 }`
 
-	engine := "dagre"
+	engine := "elk"
 	layoutCalls := 0
 	opts := &CompileOptions{
 		Layout: &engine,
@@ -271,7 +270,7 @@ func BenchmarkCompileStyleOnlyBoards(b *testing.B) {
 			ctx := d2log.WithDefault(context.Background())
 			for i := 0; i < b.N; i++ {
 				calls := 0
-				opts := dagreCompileOptions(&calls)
+				opts := elkCompileOptions(&calls)
 				opts.LayoutReuse = tc.reuse
 				if _, _, err := compileInput(ctx, input, opts); err != nil {
 					b.Fatal(err)
@@ -289,13 +288,13 @@ func BenchmarkCompileStyleOnlyBoards(b *testing.B) {
 }
 
 func compileForLayoutReuseTest(t *testing.T, input string, allowLayoutReuse bool) (*d2target.Diagram, int) {
-	return compileForLayoutReuseTestEngine(t, input, allowLayoutReuse, "dagre")
+	return compileForLayoutReuseTestEngine(t, input, allowLayoutReuse, "elk")
 }
 
 func compileForLayoutReuseTestEngine(t *testing.T, input string, allowLayoutReuse bool, engine string) (*d2target.Diagram, int) {
 	t.Helper()
 	calls := 0
-	opts := dagreCompileOptions(&calls)
+	opts := elkCompileOptions(&calls)
 	opts.Layout = &engine
 	opts.LayoutReuse = allowLayoutReuse
 	ctx := d2log.WithDefault(context.Background())
@@ -306,15 +305,15 @@ func compileForLayoutReuseTestEngine(t *testing.T, input string, allowLayoutReus
 	return diagram, calls
 }
 
-func dagreCompileOptions(calls *int) *CompileOptions {
-	engine := "dagre"
+func elkCompileOptions(calls *int) *CompileOptions {
+	engine := "elk"
 	return &CompileOptions{
 		Layout: &engine,
 		Ruler:  layoutReuseTestRuler,
 		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
 			return func(ctx context.Context, g *d2graph.Graph) error {
 				*calls++
-				return d2dagrelayout.Layout(ctx, g, nil)
+				return d2elklayout.Layout(ctx, g, nil)
 			}, nil
 		},
 	}
