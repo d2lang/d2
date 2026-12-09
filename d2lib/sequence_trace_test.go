@@ -256,9 +256,10 @@ steps: {
 func TestSequenceV2TracesSharedRowsTogether(t *testing.T) {
 	config := sequenceStepsConfig
 	d, g := compileContinuity(t, config+`a; b; c
-a -> b: Send {style.opacity: 0; vertical-gap: 0}
-c -> c: Log {style.opacity: 0; vertical-gap: 0}
-b -> a: Reply {style.opacity: 0}
+a -> b: Send {vertical-gap: 0}
+c -> c: Log {vertical-gap: 0}
+b -> a: Reply
+(* -> *)[*].style.opacity: 0
 steps: {exchange: {(* -> *)[*].style.opacity: 1}}`, d2talalayout.ContinueBoard)
 	trace := planSequenceTrace(d, d.Steps[0], g, g.Steps[0])
 	if trace == nil || len(trace.messages) != 3 {
