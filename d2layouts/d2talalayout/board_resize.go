@@ -285,12 +285,33 @@ func resizeCrossings(start *d2graph.Graph, last map[string]*d2graph.Object, coun
 				after.Width, after.Height = max(after.Width, width), max(after.Height, height)
 				if lo, _, hits := resizeOverlapInterval(s.a, before, v.a, mid); hits {
 					u := lo * poseCut
-					window.from = min(window.from, margin+invEaseInOut(u)*(1-2*margin))
+					window.from = min(window.from, invEaseInOut(lo*easedCut), margin+invEaseInOut(u)*(1-2*margin))
 				}
 				if _, hi, hits := resizeOverlapInterval(after, s.b, mid, v.b); hits {
 					u := poseCut + hi*(1-poseCut)
-					window.to = max(window.to, margin+invEaseInOut(u)*(1-2*margin))
+					window.to = max(window.to, invEaseInOut(easedCut+hi*(1-easedCut)), margin+invEaseInOut(u)*(1-2*margin))
 				}
+			}
+			// Keep a switching child hidden while its enclosing container's
+			// interpolated bounds cannot yet fit its start or destination box,
+			// so the container does not balloon into neighboring siblings.
+			if parent.Parent != nil {
+				pA, pB := parent.Box, last[parent.AbsID()].Box
+				right := max(0., min(20., pA.Width-(s.a.TopLeft.X+s.a.Width), pB.Width-(s.b.TopLeft.X+s.b.Width)))
+				bottom := max(0., min(20., pA.Height-(s.a.TopLeft.Y+s.a.Height), pB.Height-(s.b.TopLeft.Y+s.b.Height)))
+				fitWindow := func(aSpan, bSpan, reqA, reqB float64) {
+					midSpan := resizeLerp(aSpan, bSpan, poseCut)
+					if bSpan < aSpan && reqA > midSpan {
+						u := min(poseCut, max(0., (reqA-aSpan)/(bSpan-aSpan)))
+						window.from = min(window.from, margin+invEaseInOut(u)*(1-2*margin))
+					}
+					if bSpan > aSpan && reqB > midSpan {
+						u := max(poseCut, min(1., (reqB-aSpan)/(bSpan-aSpan)))
+						window.to = max(window.to, margin+invEaseInOut(u)*(1-2*margin))
+					}
+				}
+				fitWindow(pA.Width, pB.Width, s.a.TopLeft.X+s.a.Width+right, s.b.TopLeft.X+s.b.Width+right)
+				fitWindow(pA.Height, pB.Height, s.a.TopLeft.Y+s.a.Height+bottom, s.b.TopLeft.Y+s.b.Height+bottom)
 			}
 			staged[s.id] = window
 		}
@@ -399,9 +420,17 @@ func resizeSamplePlan(f *d2graph.Graph, first, last map[string]*d2graph.Object, 
 		plan[n] = box
 		for _, child := range n.ChildrenArray {
 			place(child, window)
+			c := plan[child]
+			if alpha, ok := fading[child]; ok && alpha == 0 {
+				// Keep an invisible switching child inside the parent's
+				// interpolated box instead of ballooning the parent into
+				// neighboring siblings before the fade-in window opens.
+				c.TopLeft.X = max(x, min(max(x, x+box.Width-c.Width), c.TopLeft.X))
+				c.TopLeft.Y = max(y, min(max(y, y+box.Height-c.Height), c.TopLeft.Y))
+				continue
+			}
 			// Different local motion can temporarily require more space than
 			// a simple interpolation of the parent's two outer dimensions.
-			c := plan[child]
 			ac, bc := first[child.AbsID()], last[child.AbsID()]
 			right := min(20., a.TopLeft.X+a.Width-ac.TopLeft.X-ac.Width, b.TopLeft.X+b.Width-bc.TopLeft.X-bc.Width)
 			bottom := min(20., a.TopLeft.Y+a.Height-ac.TopLeft.Y-ac.Height, b.TopLeft.Y+b.Height-bc.TopLeft.Y-bc.Height)

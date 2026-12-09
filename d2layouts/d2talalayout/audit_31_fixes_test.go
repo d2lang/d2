@@ -282,8 +282,51 @@ team.svc -> downstream.db
 	actor := auditFindShape(t, d, "team.actor")
 	svc := auditFindShape(t, d, "team.svc")
 	atl := auditShapeLabelTL(actor)
-	if atl.X+float64(actor.LabelWidth) > float64(svc.Pos.X) {
-		t.Fatalf("actor outside-right label (right=%.1f) collides with svc (left=%d)", atl.X+float64(actor.LabelWidth), svc.Pos.X)
+	if atl.X < float64(svc.Pos.X+svc.Width) && atl.X+float64(actor.LabelWidth) > float64(svc.Pos.X) &&
+		atl.Y < float64(svc.Pos.Y+svc.Height) && atl.Y+float64(actor.LabelHeight) > float64(svc.Pos.Y) {
+		t.Fatalf("actor outside-right label [(%.1f,%.1f)..(%.1f,%.1f)] collides with svc [(%d,%d)..(%d,%d)]",
+			atl.X, atl.Y, atl.X+float64(actor.LabelWidth), atl.Y+float64(actor.LabelHeight),
+			svc.Pos.X, svc.Pos.Y, svc.Pos.X+svc.Width, svc.Pos.Y+svc.Height)
+	}
+	// Also verify directly that PlaceNested clears actor's outside-right label
+	// across horizontal ranks even when the full layout chooses a 0-occlusion
+	// vertical arrangement inside team.
+	g := compileAuditD2Graph(t, src)
+	input, err := newSeedInput(t.Context(), g)
+	if err != nil {
+		t.Fatalf("newSeedInput: %v", err)
+	}
+	seeds, conc, err := layoutPlan(g, nil)
+	if err != nil {
+		t.Fatalf("layoutPlan: %v", err)
+	}
+	base, err := runLocalSeeds(t.Context(), input, seeds, conc)
+	if err != nil {
+		t.Fatalf("runLocalSeeds: %v", err)
+	}
+	nested, _, err := engine.NestedHierarchyCandidate(t.Context(), base.graph, nil, true)
+	if err != nil {
+		t.Fatalf("NestedHierarchyCandidate: %v", err)
+	}
+	var nActor, nSvc *layoutgraph.Node
+	for _, n := range nested.Nodes {
+		if n.Label == nil {
+			continue
+		}
+		switch n.Label.Text {
+		case "Very Long Outside Right Label Text":
+			nActor = n
+		case "Service":
+			nSvc = n
+		}
+	}
+	if nActor == nil || nSvc == nil {
+		t.Fatalf("missing nested actor/svc nodes")
+	}
+	nATL := nActor.LabelTopLeft(nActor.Label.Position, nActor.Label.Width, nActor.Label.Height)
+	if nATL.X+nActor.Label.Width > nSvc.TopLeft.X {
+		t.Fatalf("PlaceNested actor outside-right label (right=%.1f) collides with svc (left=%.1f)",
+			nATL.X+nActor.Label.Width, nSvc.TopLeft.X)
 	}
 }
 

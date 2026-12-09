@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/invariant"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
@@ -103,31 +104,33 @@ type searchNodeContext struct {
 	verticalEntry, horizontalEntry       *priorityQueueEntry
 }
 
-func (router *ovgEdgeRouter) ensureLabelBoxes() (*routeLabelBoxes, error) {
-	if router.labelBoxes != nil {
+func (router *ovgEdgeRouter) ensureLabelBoxes(includeLabels bool) (*routeLabelBoxes, error) {
+	if router.labelBoxes != nil && router.labelBoxes.includesLabels == includeLabels {
 		return router.labelBoxes, nil
 	}
-	selected := make(map[*layoutgraph.Edge]struct{}, len(router.edges))
-	for _, e := range router.edges {
-		if err := router.work.step(); err != nil {
-			return nil, err
-		}
-		selected[e] = struct{}{}
-	}
 	var existingEdges []*layoutgraph.Edge
-	for _, e := range router.graph.Edges {
-		if err := router.work.step(); err != nil {
-			return nil, err
+	if includeLabels {
+		selected := make(map[*layoutgraph.Edge]struct{}, len(router.edges))
+		for _, e := range router.edges {
+			if err := router.work.step(); err != nil {
+				return nil, err
+			}
+			selected[e] = struct{}{}
 		}
-		if _, isSelected := selected[e]; !isSelected {
-			existingEdges = append(existingEdges, e)
+		for _, e := range router.graph.Edges {
+			if err := router.work.step(); err != nil {
+				return nil, err
+			}
+			if _, isSelected := selected[e]; !isSelected {
+				existingEdges = append(existingEdges, e)
+			}
 		}
 	}
 	var ovgEdges []*OVGEdge
 	if router.ovg != nil {
 		ovgEdges = router.ovg.Edges
 	}
-	boxes, err := newRouteLabelBoxes(router.graph.Nodes, existingEdges, ovgEdges, router.work)
+	boxes, err := newRouteObstacleBoxes(router.graph.Nodes, existingEdges, ovgEdges, includeLabels, router.work)
 	if err != nil {
 		return nil, err
 	}
@@ -612,7 +615,7 @@ func (router *ovgEdgeRouter) generateRoutes(ctx context.Context, straightLineFal
 				}
 			}
 			if router.considerNodeLabels && len(ovgNodes) > 1 {
-				boxes, err := router.ensureLabelBoxes()
+				boxes, err := router.ensureLabelBoxes(true)
 				if err != nil {
 					resp.Err = err
 					return resp
@@ -953,25 +956,28 @@ func (router *ovgEdgeRouter) usedPorts(
 			// are not shared by other nodes of the cluster, which has the effect of making cluster nodes share
 			// routes
 			// ClusterPortSharing Step 1.
-			// we want the same port if a cluster route has the same source or target so record it here
+			// we want the same port if a cluster route has the same source or target so record it here.
+			// Under WithElasticMultiPorts, skip forcing arrowed terminals onto a shared port so
+			// quality-gated elastic candidates can separate stacked arrowheads (HiddenTerminals).
+			elasticSeparate := useElasticMultiPorts(ctx)
 			if !undesirableClusterArrangement && edgesCanShareStem(gEdge, route.GEdge) {
-				if route.GEdge.To == gTarget && sameOptionalInt(route.GEdge.ToTableColumnIndex, gEdge.ToTableColumnIndex) {
+				if !(elasticSeparate && gEdge.HasTargetArrow()) && route.GEdge.To == gTarget && sameOptionalInt(route.GEdge.ToTableColumnIndex, gEdge.ToTableColumnIndex) {
 					if _, is := sourceClusterNodes[route.GEdge.From]; is {
 						sharedClusterTargetPortsUsed[route.ToPort] = true
 					}
 				}
-				if route.GEdge.From == gSource && sameOptionalInt(route.GEdge.FromTableColumnIndex, gEdge.FromTableColumnIndex) {
+				if !(elasticSeparate && gEdge.HasSourceArrow()) && route.GEdge.From == gSource && sameOptionalInt(route.GEdge.FromTableColumnIndex, gEdge.FromTableColumnIndex) {
 					if _, is := targetClusterNodes[route.GEdge.To]; is {
 						sharedClusterSourcePortsUsed[route.FromPort] = true
 					}
 				}
 				if !gEdge.IsDirected() && !route.GEdge.IsDirected() {
-					if route.GEdge.From == gTarget && sameOptionalInt(route.GEdge.FromTableColumnIndex, gEdge.ToTableColumnIndex) {
+					if !(elasticSeparate && gEdge.HasTargetArrow()) && route.GEdge.From == gTarget && sameOptionalInt(route.GEdge.FromTableColumnIndex, gEdge.ToTableColumnIndex) {
 						if _, is := sourceClusterNodes[route.GEdge.To]; is {
 							sharedClusterTargetPortsUsed[route.FromPort] = true
 						}
 					}
-					if route.GEdge.To == gSource && sameOptionalInt(route.GEdge.ToTableColumnIndex, gEdge.FromTableColumnIndex) {
+					if !(elasticSeparate && gEdge.HasSourceArrow()) && route.GEdge.To == gSource && sameOptionalInt(route.GEdge.ToTableColumnIndex, gEdge.FromTableColumnIndex) {
 						if _, is := targetClusterNodes[route.GEdge.From]; is {
 							sharedClusterSourcePortsUsed[route.ToPort] = true
 						}
@@ -1049,21 +1055,21 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 
 	// When labels are obstacles (incremental RouteEdges or explicit label
 	// avoidance), every labelled node other than the edge's endpoints and every
-	// pre-existing placed edge label contribute an obstacle box. The boxes and
-	// their per-edge intersections are cached on the router (see routeLabelBoxes).
+	// pre-existing placed edge label contribute an obstacle box. Outside icons
+	// are already positioned before routing, so they are included whenever
+	// present. The boxes and their per-edge intersections are cached on the
+	// router (see routeLabelBoxes).
 	nodeLabelBoxCount := 0
-	if router.considerNodeLabels {
-		boxes, err := router.ensureLabelBoxes()
-		if err != nil {
+	boxes, err := router.ensureLabelBoxes(router.considerNodeLabels)
+	if err != nil {
+		return nil, 0, err
+	}
+	for i := range boxes.boxes {
+		if err := router.work.step(); err != nil {
 			return nil, 0, err
 		}
-		for i := range boxes.boxes {
-			if err := router.work.step(); err != nil {
-				return nil, 0, err
-			}
-			if boxes.appliesTo(i, gEdge) {
-				nodeLabelBoxCount++
-			}
+		if boxes.appliesTo(i, gEdge) {
+			nodeLabelBoxCount++
 		}
 	}
 
@@ -1078,7 +1084,6 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 		overlap = true
 	}
 
-	var err error
 	if !allowUnrelatedContainers {
 		quickRoute, distance, quickErr := router.quickRoute(ctx, gEdge, overlap, fromOrientation)
 		if quickErr != nil {
@@ -1147,6 +1152,28 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 	targetContainer, err := routeSearchVisibleContainer(router.work, gTarget)
 	if err != nil {
 		return nil, 0, err
+	}
+	var allowedContainersBuf [8]*layoutgraph.Node
+	allowedContainers := allowedContainersBuf[:0]
+	for _, start := range []*layoutgraph.Node{sourceContainer, targetContainer} {
+		for cur := start; cur != nil; {
+			if err := router.work.step(); err != nil {
+				return nil, 0, err
+			}
+			if !slices.Contains(allowedContainers, cur) {
+				allowedContainers = append(allowedContainers, cur)
+			}
+			switch {
+			case cur.Container != nil:
+				cur = cur.Container
+			case cur.Cluster != nil:
+				cur = cur.Cluster.Vessel
+			case cur.Sequence != nil:
+				cur = cur.Sequence.Vessel
+			default:
+				cur = nil
+			}
+		}
 	}
 	isSourceDescendantOfTarget, err := routeSearchIsDescendantOf(router.work, gSource, gTarget)
 	if err != nil {
@@ -1533,26 +1560,16 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 				!adjacentNode.isPortOf(gSource) &&
 				!adjacentNode.isPortOf(gTarget) {
 				// Cannot go through a container unless the target or source is a descendant of that container (or is that container)
-				if adjacentNode.Container != nil {
-					sourceInside, err := routeSearchIsDescendantOf(router.work, sourceContainer, adjacentNode.Container)
-					if err != nil {
-						return nil, 0, err
+				if adjacentNode.Container != nil && !slices.Contains(allowedContainers, adjacentNode.Container) {
+					exempt := false
+					if _, in := fixedOverlaps[adjacentNode.Container]; in {
+						exempt = adjacentNode.Container.DoesOverlapExact(gSource) || adjacentNode.Container.DoesOverlapExact(gTarget)
 					}
-					targetInside, err := routeSearchIsDescendantOf(router.work, targetContainer, adjacentNode.Container)
-					if err != nil {
-						return nil, 0, err
-					}
-					if !sourceInside && !targetInside {
-						exempt := false
-						if _, in := fixedOverlaps[adjacentNode.Container]; in {
-							exempt = adjacentNode.Container.DoesOverlapExact(gSource) || adjacentNode.Container.DoesOverlapExact(gTarget)
+					if !exempt {
+						if !allowUnrelatedContainers {
+							continue
 						}
-						if !exempt {
-							if !allowUnrelatedContainers {
-								continue
-							}
-							entersUnrelatedContainer = true
-						}
+						entersUnrelatedContainer = true
 					}
 				}
 			}
@@ -1612,6 +1629,9 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 							nextDistance += router.turnCost * 0.5
 						}
 					}
+				} else if useElasticMultiPorts(ctx) && !allowSrcPortSharing && gEdge.HasSourceArrow() &&
+					sourcePortsUsed[*adjacentNode.Point] && !sharedClusterSourcePortsUsed[*adjacentNode.Point] {
+					nextDistance += math.Max(router.nonCenterPortCost*2, router.turnCost*2)
 				}
 			} else {
 				nextDistance = e.Distance
@@ -1677,6 +1697,9 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 						if targetPortsUsed[*leastDistanceNode.Point] && !sharedClusterTargetPortsUsed[*leastDistanceNode.Point] && !isSharedEntry {
 							nextDistance += router.turnCost * 2
 						}
+					} else if (useDirectedFacePorts(ctx) || useElasticMultiPorts(ctx)) && !allowDstPortSharing && gEdge.HasTargetArrow() &&
+						targetPortsUsed[*leastDistanceNode.Point] && !sharedClusterTargetPortsUsed[*leastDistanceNode.Point] {
+						nextDistance += math.Max(router.nonCenterPortCost*2, router.turnCost*2)
 					}
 				}
 			} else if adjacentNode.IsNodeCenter {
@@ -1776,20 +1799,27 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 				}
 			}
 
-			// Check intersection with label boxes: one step per box and
-			// labelBoxHitCost per intersected box.
+			// Check intersection with node label, outside-icon, and pre-existing
+			// edge-label boxes. Charge the full box scan when an OVG edge's hit list
+			// is computed for the first time, and the lookup plus hit iterations on
+			// cached lookups.
 			if nodeLabelBoxCount > 0 {
-				if err := router.work.stepN(nodeLabelBoxCount); err != nil {
+				hits, computed := router.labelBoxes.hitsFor(e)
+				workUnits := 1 + len(hits)
+				if computed {
+					workUnits = len(router.labelBoxes.boxes) + len(hits)
+				}
+				if err := router.work.stepN(workUnits); err != nil {
 					return nil, 0, err
 				}
-				for _, hit := range router.labelBoxes.hitsFor(e) {
+				for _, hit := range hits {
 					if router.labelBoxes.appliesTo(int(hit), gEdge) {
 						if router.labelBoxes.ownerEdges[hit] != nil {
 							nextDistance += edgeLabelBoxHitCost
 						} else if avoidLabels {
 							box := router.labelBoxes.boxes[hit]
 							nextDistance += labelBoxHitCost + box.Width + box.Height + 200.0
-						} else if hasPlacedContainerInsideTitle(router.labelBoxes.nodes[hit]) {
+						} else if router.labelBoxes.isContainerInsideTitle(int(hit)) {
 							box := router.labelBoxes.boxes[hit]
 							nextDistance += router.containerInsideTitleHitCost(box)
 						} else {

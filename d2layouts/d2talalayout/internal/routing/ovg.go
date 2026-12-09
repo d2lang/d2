@@ -27,6 +27,7 @@ type OVG struct {
 	HorizontalEdges        map[float64][]*OVGEdge
 	Ports                  map[*layoutgraph.Node][]*OVGNode
 	Centers                map[*layoutgraph.Node]*OVGNode
+	directedUniformFaces   map[*layoutgraph.Node]portDirectionSet
 
 	fixedOverlapsMu    sync.Mutex
 	fixedOverlapsCache []fixedOverlapsCacheEntry
@@ -393,6 +394,11 @@ func (ovg *OVG) addPorts(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 			return err
 		}
 	}
+	if guard.elasticMultiPorts {
+		if err := ovg.addElasticAlignedPeerPorts(g, skipPathing, guard); err != nil {
+			return err
+		}
+	}
 	return guard.check()
 }
 
@@ -604,6 +610,147 @@ func (ovg *OVG) addElasticMultiPorts(g *layoutgraph.Graph, node *layoutgraph.Nod
 	return addExtra(geo.Right, func(off float64) *geo.Point {
 		return geo.NewPoint(node.TopLeft.X+node.Width, node.TopLeft.Y+off)
 	})
+}
+
+// addElasticAlignedPeerPorts projects facing peer ports onto flat faces of
+// wide elastic multi-port candidates (such as bus bars) when a direct straight
+// drop falls between uniform multi-port slots.
+func (ovg *OVG) addElasticAlignedPeerPorts(g *layoutgraph.Graph, skipPathing map[*layoutgraph.Node]struct{}, guard *ovgBuildGuard) error {
+	const (
+		minAlignGap   = 4.0
+		maxAddedFace  = 8
+		faceTolerance = 1.0
+	)
+	for _, node := range ovg.NodesInsideBoundingBox {
+		if err := guard.step(); err != nil {
+			return err
+		}
+		if _, skip := skipPathing[node]; skip || !IsElasticMultiPortCandidate(g, node) || node.TopLeft == nil {
+			continue
+		}
+		x0, y0 := node.TopLeft.X, node.TopLeft.Y
+		x1, y1 := x0+node.Width, y0+node.Height
+
+		existing := make(map[*OVGNode]struct{}, len(ovg.Ports[node])+16)
+		var faceCoords [4][]float64
+		for _, p := range ovg.Ports[node] {
+			if p == nil || p.Point == nil {
+				continue
+			}
+			existing[p] = struct{}{}
+			if math.Abs(p.Point.Y-y0) <= faceTolerance {
+				faceCoords[0] = append(faceCoords[0], p.Point.X-x0)
+			}
+			if math.Abs(p.Point.Y-y1) <= faceTolerance {
+				faceCoords[1] = append(faceCoords[1], p.Point.X-x0)
+			}
+			if math.Abs(p.Point.X-x0) <= faceTolerance {
+				faceCoords[2] = append(faceCoords[2], p.Point.Y-y0)
+			}
+			if math.Abs(p.Point.X-x1) <= faceTolerance {
+				faceCoords[3] = append(faceCoords[3], p.Point.Y-y0)
+			}
+		}
+		var addedFace [4]int
+
+		for _, e := range node.Edges {
+			if e == nil || e.IsInvisible || e.IsLoop() {
+				continue
+			}
+			peer := node.Adjacent(e)
+			if peer == nil || peer == node || peer.TopLeft == nil || peer.IsDescendantOf(node) || node.IsDescendantOf(peer) {
+				continue
+			}
+			px0, py0 := peer.TopLeft.X, peer.TopLeft.Y
+			px1, py1 := px0+peer.Width, py0+peer.Height
+			var dir geo.Orientation
+			var faceIdx int
+			switch {
+			case py1 <= y0+faceTolerance:
+				dir, faceIdx = geo.Top, 0
+			case py0 >= y1-faceTolerance:
+				dir, faceIdx = geo.Bottom, 1
+			case px1 <= x0+faceTolerance:
+				dir, faceIdx = geo.Left, 2
+			case px0 >= x1-faceTolerance:
+				dir, faceIdx = geo.Right, 3
+			default:
+				continue
+			}
+			if addedFace[faceIdx] >= maxAddedFace {
+				continue
+			}
+			lo, hi, ok := elasticMultiPortFaceSpan(node, dir)
+			if !ok || hi <= lo {
+				continue
+			}
+			for _, pp := range ovg.Ports[peer] {
+				if addedFace[faceIdx] >= maxAddedFace {
+					break
+				}
+				if pp == nil || pp.Point == nil {
+					continue
+				}
+				var offset float64
+				var pt *geo.Point
+				switch dir {
+				case geo.Top:
+					if math.Abs(pp.Point.Y-py1) > faceTolerance {
+						continue
+					}
+					offset = math.Round(pp.Point.X - x0)
+					pt = geo.NewPoint(x0+offset, y0)
+				case geo.Bottom:
+					if math.Abs(pp.Point.Y-py0) > faceTolerance {
+						continue
+					}
+					offset = math.Round(pp.Point.X - x0)
+					pt = geo.NewPoint(x0+offset, y1)
+				case geo.Left:
+					if math.Abs(pp.Point.X-px1) > faceTolerance {
+						continue
+					}
+					offset = math.Round(pp.Point.Y - y0)
+					pt = geo.NewPoint(x0, y0+offset)
+				case geo.Right:
+					if math.Abs(pp.Point.X-px0) > faceTolerance {
+						continue
+					}
+					offset = math.Round(pp.Point.Y - y0)
+					pt = geo.NewPoint(x1, y0+offset)
+				}
+				if offset < lo || offset > hi {
+					continue
+				}
+				tooClose := false
+				for _, c := range faceCoords[faceIdx] {
+					if math.Abs(offset-c) < minAlignGap {
+						tooClose = true
+						break
+					}
+				}
+				if tooClose {
+					continue
+				}
+				if err := guard.step(); err != nil {
+					return err
+				}
+				port, err := guard.addPoint(ovg, pt)
+				if err != nil {
+					return err
+				}
+				if _, dup := existing[port]; dup {
+					continue
+				}
+				existing[port] = struct{}{}
+				faceCoords[faceIdx] = append(faceCoords[faceIdx], offset)
+				ovg.Ports[node] = append(ovg.Ports[node], port)
+				port.addPortOwner(node, dir, false)
+				addedFace[faceIdx]++
+			}
+		}
+	}
+	return guard.check()
 }
 
 // For all OVG Nodes added from ports, take their x/y cartesian product to create a grid of OVG Nodes
@@ -1561,6 +1708,32 @@ func (ovg *OVG) addCornerNodes(g *layoutgraph.Graph, tl, br *geo.Point, guard *o
 	return guard.check()
 }
 
+func (ovg *OVG) entryOnDirectedUniformFace(entry *TunnelEntry) bool {
+	if entry == nil || entry.Node == nil || entry.OVGNode == nil || entry.OVGNode.Point == nil {
+		return false
+	}
+	faces := ovg.directedUniformFaces[entry.Node]
+	if faces == 0 {
+		return false
+	}
+	n := entry.Node
+	pt := entry.OVGNode.Point
+	const eps = 0.5
+	if faces.has(geo.Top) && math.Abs(pt.Y-n.TopLeft.Y) <= eps {
+		return true
+	}
+	if faces.has(geo.Bottom) && math.Abs(pt.Y-(n.TopLeft.Y+n.Height)) <= eps {
+		return true
+	}
+	if faces.has(geo.Left) && math.Abs(pt.X-n.TopLeft.X) <= eps {
+		return true
+	}
+	if faces.has(geo.Right) && math.Abs(pt.X-(n.TopLeft.X+n.Width)) <= eps {
+		return true
+	}
+	return false
+}
+
 func (ovg *OVG) addTunnels(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 	if err := guard.check(); err != nil {
 		return err
@@ -1577,9 +1750,15 @@ func (ovg *OVG) addTunnels(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 		if err := guard.step(); err != nil {
 			return err
 		}
+		// Never inject stray tunnel endpoints onto a directed uniform multi-port
+		// face whose ports are evenly spaced and reserved monotonically.
+		if ovg.entryOnDirectedUniformFace(tunnel.EntryA) || ovg.entryOnDirectedUniformFace(tunnel.EntryB) {
+			continue
+		}
 		involvesDiamond := isDiamondNode(tunnel.EntryA.Node) || isDiamondNode(tunnel.EntryB.Node)
 		involvesTable := tunnel.EntryA.Node.IsTable() || tunnel.EntryB.Node.IsTable()
-		if involvesDiamond {
+		preserveExistingPort := involvesDiamond || guard.directedFacePorts
+		if preserveExistingPort {
 			_, aExists := ovg.OccupiedPoints[*tunnel.EntryA.OVGNode.Point]
 			_, bExists := ovg.OccupiedPoints[*tunnel.EntryB.OVGNode.Point]
 			if aExists && bExists {
@@ -1604,7 +1783,7 @@ func (ovg *OVG) addTunnels(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 				}
 				entry.OVGNode = canonical
 			}
-			if (!involvesDiamond && !involvesTable) || canonical == candidate {
+			if (!preserveExistingPort && !involvesTable) || canonical == candidate {
 				entry.OVGNode.IsTunnel = true
 			}
 			if !slices.Contains(ovg.Ports[entry.Node], entry.OVGNode) {

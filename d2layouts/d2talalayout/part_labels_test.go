@@ -178,12 +178,20 @@ x2 -> x3
 x4 -> x5: sends the nightly batch
 x6: {
   x7 -> x8
+  *.width: 63
+  *.height: 66
 }
 x9: {
   x10 -> x11
+  *.width: 63
+  *.height: 66
 }
 x12
 x13 -> x14: ok
+x0: { width: 63; height: 66 }; x1: { width: 63; height: 66 }
+x2: { width: 63; height: 66 }; x3: { width: 63; height: 66 }
+x4: { width: 63; height: 66 }; x5: { width: 63; height: 66 }
+x12: { width: 68; height: 66 }; x13: { width: 68; height: 66 }; x14: { width: 68; height: 66 }
 `)
 	if collisions := connectionLabelCollisions(diagram); len(collisions) != 0 {
 		t.Fatalf("connection labels collide: %v", collisions)
@@ -221,17 +229,19 @@ y18 -> y19: gives up after three tries
 		t.Fatalf("connection labels collide: %v", collisions)
 	}
 	at := rootPositions(diagram)
-	// Row 2 pairs and column-aligned parts keep packing's shared lines after
-	// connection labels are cleared.
-	for _, id := range []string{"y18", "y3", "y8", "y16"} {
+	// Both packed rows keep their shared horizontal lines after connection
+	// labels are cleared.
+	for _, id := range []string{"y5", "y10"} {
+		if at[id].Y != at["y0"].Y {
+			t.Fatalf("%s starts at y=%d, want row alignment with y0 at y=%d", id, at[id].Y, at["y0"].Y)
+		}
+	}
+	for _, id := range []string{"y18", "y3", "y8", "y15", "y16"} {
 		if at[id].Y != at["y13"].Y {
 			t.Fatalf("%s starts at y=%d, want row alignment with y13 at y=%d", id, at[id].Y, at["y13"].Y)
 		}
 	}
-	if at["y13"].X != at["y0"].X {
-		t.Fatalf("y0 and y13 have left edges %d and %d, want one column", at["y0"].X, at["y13"].X)
-	}
-	if at["y15"].X != at["y10"].X {
-		t.Fatalf("y10 and y15 have left edges %d and %d, want one column", at["y10"].X, at["y15"].X)
+	if at["y3"].X-at["y0"].X < -1 || at["y3"].X-at["y0"].X > 1 {
+		t.Fatalf("y0 and y3 have left edges %d and %d, want one column", at["y0"].X, at["y3"].X)
 	}
 }

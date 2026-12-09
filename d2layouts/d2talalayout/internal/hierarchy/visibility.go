@@ -266,7 +266,7 @@ func StraightVisibility(ctx context.Context, g, measured *layoutgraph.Graph, cor
 			if horizontal {
 				n.cross = n.measured.Height
 			}
-			maxStretched := n.cross + min(n.cross, n.depth)
+			maxStretched := n.cross + max(min(n.cross, n.depth), layoutgraph.MinFaceGrowthBudget)
 			if err := guard.Add(int64(len(n.in) + len(n.out) + 1)); err != nil {
 				return nil, err
 			}

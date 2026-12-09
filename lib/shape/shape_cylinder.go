@@ -12,9 +12,10 @@ const (
 )
 
 var cylinderKind = shapeKind{
-	typ:             CYLINDER_TYPE,
-	paddingX:        defaultPadding,
-	paddingY:        defaultPadding / 2,
+	typ: CYLINDER_TYPE,
+	// Preserve classic 40x20 padding so the top/bottom 3D cylinder arcs keep balanced proportions.
+	paddingX:        40,
+	paddingY:        20,
 	innerBox:        cylinderInnerBox,
 	dimensionsToFit: cylinderDimensionsToFit,
 	path:            cylinderOuterPath,

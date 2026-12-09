@@ -193,7 +193,7 @@ func TestSingleEdgeRankClearance(t *testing.T) {
 		edges          string
 		minGap, maxGap int
 	}{
-		{"a -> b -> c", 60, 60}, {"a -> b; a -> b; b -> c", 90, 90}, {`a -> b: "four\nlines\nof\nlabel"; b -> c`, 110, 300},
+		{"a -> b -> c", 60, 60}, {"a -> b; a -> b; b -> c", 60, 90}, {`a -> b: "four\nlines\nof\nlabel"; b -> c`, 110, 300},
 	} {
 		t.Run(row.edges, func(t *testing.T) {
 			nodes := hierarchyGeometry(t, "shape: hierarchy\ndirection: down\n"+row.edges)

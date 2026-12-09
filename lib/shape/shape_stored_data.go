@@ -11,8 +11,8 @@ const storedDataWedgeWidth = 15.
 
 var storedDataKind = shapeKind{
 	typ:             STORED_DATA_TYPE,
-	paddingX:        defaultPadding - 10,
-	paddingY:        defaultPadding,
+	paddingX:        20,
+	paddingY:        defaultPaddingY,
 	innerBox:        storedDataInnerBox,
 	dimensionsToFit: storedDataDimensionsToFit,
 	path:            storedDataPath,

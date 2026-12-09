@@ -88,9 +88,10 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # Allow 100,000 bytes for TALA's direct mesh placement and whole-path
 # routing (macOS/amd64 measured 47,826,464 bytes). The compressed archive
 # still fits the existing download budget.
-# Allow 80,000 bytes for ranked scopes, peer ordering, inventory packing,
-# and clearance checks on their routed alternatives.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-47930000}
+# Allow 150,000 bytes for per-shape default node padding, elastic port/bus-bar
+# refinements, and sightline/path-lane compatibility (macOS/amd64 measured
+# 47,937,776 bytes).
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48000000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -108,9 +109,9 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-47930000}
 # downloads.
 # Allow 50,000 bytes for the same TALA refinements. The macOS/amd64
 # archive exceeds 19.7 MB with these passes enabled. Allow another 50,000 bytes
-# for nested-diagram proxy anchors and container-title routing.
-# Allow 50,000 compressed bytes for the alternative placement search.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19850000}
+# for nested-diagram proxy anchors and container-title routing, plus 100,000
+# bytes for direct mesh placement, per-shape node padding, and elastic routing.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19900000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \

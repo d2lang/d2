@@ -17,8 +17,11 @@ func alignNestedPorts(tracks []*nestedTrack, guard *routeWorkGuard) error {
 		fixed  bool
 	}
 	type row struct {
-		list  []*slot
-		pitch float64
+		list   []*slot
+		span   float64
+		pitch  float64
+		margin float64
+		marked bool
 	}
 	type pair struct {
 		from, to *slot
@@ -34,7 +37,8 @@ func alignNestedPorts(tracks []*nestedTrack, guard *routeWorkGuard) error {
 			if side == 1 {
 				n, port = t.to, &t.toPort.Y
 			}
-			s := &slot{p: port, lo: t.face(n, side == 0, 0).Y, hi: t.face(n, side == 0, 1).Y}
+			faceLo, faceHi := t.face(n, side == 0, 0).Y, t.face(n, side == 0, 1).Y
+			s := &slot{p: port, lo: faceLo, hi: faceHi}
 			if t.fromPort.Y == t.toPort.Y {
 				s.fixed = true
 				s.lo = *port
@@ -42,9 +46,12 @@ func alignNestedPorts(tracks []*nestedTrack, guard *routeWorkGuard) error {
 			}
 			rr := owners[n]
 			if rr == nil {
-				rr = &row{pitch: fanMarkerPitch}
+				rr = &row{span: faceHi - faceLo, pitch: fanMarkerPitch, margin: layoutgraph.MinPortClearance / 2}
 				owners[n] = rr
 				rows = append(rows, rr)
+			}
+			if t.edge.HasArrowTo(n) {
+				rr.marked = true
 			}
 			rr.list = append(rr.list, s)
 			ordered[i].rows[side] = rr
@@ -57,9 +64,22 @@ func alignNestedPorts(tracks []*nestedTrack, guard *routeWorkGuard) error {
 		}
 		for _, r := range owners {
 			sort.SliceStable(r.list, func(i, j int) bool { return *r.list[i].p < *r.list[j].p })
+			span := r.span
+			if !r.marked {
+				// Unmarked source tails have no arrowheads; on compact boxes
+				// match allocateNestedTracks's corner margin and tighter tail pitch.
+				if span < float64(len(r.list)+1)*fanMarkerPitch {
+					r.margin = layoutgraph.MinPortClearance / 4
+					r.pitch = fanMarkerPitch / 2
+				}
+			} else if span < float64(len(r.list)+1)*fanMarkerPitch && span >= float64(len(r.list))*fanMarkerPitch {
+				// Match allocateNestedTracks: arrowheads need fanMarkerPitch between
+				// neighbors and half a pitch at the box corners.
+				r.margin = fanMarkerPitch / 2
+			}
 			for _, s := range r.list {
 				if !s.fixed {
-					margin := faceCornerMargin(s.hi-s.lo, layoutgraph.MinPortClearance/2)
+					margin := faceCornerMargin(s.hi-s.lo, r.margin)
 					s.lo += margin
 					s.hi -= margin
 				}

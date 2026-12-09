@@ -73,6 +73,11 @@ func GeometryPolishCandidate(
 	} else if ok {
 		changed = true
 	}
+	if ok, err := polishSameContainerHorizontalSlivers(g, guard); err != nil {
+		return nil, err
+	} else if ok {
+		changed = true
+	}
 
 	if !changed {
 		if err := guard.Finish(); err != nil {
@@ -519,8 +524,11 @@ func polishConcaveLNotchContainers(g *layoutgraph.Graph, guard *limits.WorkGuard
 			cMaxX = math.Max(cMaxX, cn.TopLeft.X+cn.Width)
 			cMaxY = math.Max(cMaxY, cn.TopLeft.Y+cn.Height)
 		}
-		// Require iso to be stacked strictly above or below the L-shape's 2 rows.
-		if !(iso.TopLeft.Y >= cMaxY-1 || iso.TopLeft.Y+iso.Height <= cMinY+1) {
+		// Require iso to sit strictly outside the L-shape's 2 rows (vertically
+		// stacked) or strictly outside its 2 columns (horizontally protruding).
+		isoOutsideVert := iso.TopLeft.Y >= cMaxY-1 || iso.TopLeft.Y+iso.Height <= cMinY+1
+		isoOutsideHoriz := iso.TopLeft.X >= cMaxX-1 || iso.TopLeft.X+iso.Width <= cMinX+1
+		if !isoOutsideVert && !isoOutsideHoriz {
 			continue
 		}
 
@@ -656,11 +664,13 @@ func polishConcaveLNotchContainers(g *layoutgraph.Graph, guard *limits.WorkGuard
 			}
 			cont.WrapChildren()
 
-			// Require strictly smaller area and meaningful height reduction, plus
-			// zero collision against every external node.
+			// Require strictly smaller area and meaningful reduction along the
+			// protruding axis, plus zero collision against every external node.
 			oldArea := origContBox.Width * origContBox.Height
 			newArea := cont.Width * cont.Height
-			if cont.Height >= origContBox.Height*0.86 || newArea >= oldArea*0.99 || containerCollidesExternal(g, cont) {
+			shrunkAxis := (isoOutsideVert && cont.Height < origContBox.Height*0.86) ||
+				(isoOutsideHoriz && cont.Width < origContBox.Width*0.86)
+			if !shrunkAxis || newArea >= oldArea*0.99 || containerCollidesExternal(g, cont) {
 				valid = false
 			}
 		}
@@ -672,6 +682,114 @@ func polishConcaveLNotchContainers(g *layoutgraph.Graph, guard *limits.WorkGuard
 			cont.Box = origContBox
 			continue
 		}
+		changed = true
+	}
+	return changed, nil
+}
+
+// polishSameContainerHorizontalSlivers aligns a plain rectangular leaf onto a
+// same-container peer's exact vertical midpoint when their horizontal edge is
+// bent by a small vertical overlap sliver (0 < ovY < 40, |dy| <= 40) that
+// prevents a straight horizontal tunnel without violating container or sibling
+// clearances.
+func polishSameContainerHorizontalSlivers(g *layoutgraph.Graph, guard *limits.WorkGuard) (bool, error) {
+	const (
+		minGap        = float64(layoutgraph.NodeGap)
+		tunnelOverlap = 40.0
+		maxShift      = 40.0
+	)
+	changed := false
+	for _, n := range g.Nodes {
+		if err := guard.Step(); err != nil {
+			return false, err
+		}
+		if !isPolishPlainLeaf(g, n) || n.Shape == nil || !n.Shape.IsRectangular() ||
+			n.Container == nil || n.Container.TopLeft == nil || n.Container.Shape == nil {
+			continue
+		}
+		// Find a bent horizontal sliver edge to a same-container rectangular peer.
+		var targetDY float64
+		found := false
+		for _, e := range n.Edges {
+			if e == nil || e.IsInvisible || e.IsLoop() || len(e.Points) < 3 || e.IsCurve ||
+				e.Label != nil || e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil {
+				continue
+			}
+			peer := n.Adjacent(e)
+			if peer == nil || peer == n || peer.TopLeft == nil || peer.Container != n.Container ||
+				peer.IsContainer() || peer.Shape == nil || !peer.Shape.IsRectangular() {
+				continue
+			}
+			// Must be strictly separated horizontally, with a small vertical sliver overlap.
+			if !(n.TopLeft.X+n.Width <= peer.TopLeft.X || peer.TopLeft.X+peer.Width <= n.TopLeft.X) {
+				continue
+			}
+			ovY := math.Min(n.TopLeft.Y+n.Height, peer.TopLeft.Y+peer.Height) - math.Max(n.TopLeft.Y, peer.TopLeft.Y)
+			if ovY <= 0 || ovY >= tunnelOverlap {
+				continue
+			}
+			dy := math.Round((peer.TopLeft.Y + peer.Height/2) - (n.TopLeft.Y + n.Height/2))
+			if dy == 0 || math.Abs(dy) > maxShift {
+				continue
+			}
+			targetDY = dy
+			found = true
+			break
+		}
+		if !found {
+			continue
+		}
+		// Never break an existing straight horizontal edge on n.
+		breaksStraightH := false
+		for _, e := range n.Edges {
+			if e == nil || e.IsInvisible || e.IsLoop() || len(e.Points) != 2 || e.IsCurve {
+				continue
+			}
+			if math.Abs(e.Points[0].Y-e.Points[1].Y) <= 0.5 && math.Abs(e.Points[0].X-e.Points[1].X) > 2.0 {
+				breaksStraightH = true
+				break
+			}
+		}
+		if breaksStraightH {
+			continue
+		}
+		candY0 := n.TopLeft.Y + targetDY
+		candY1 := candY0 + n.Height
+		inner := n.Container.Shape.GetInnerBox()
+		padT, _, padB, _ := g.ContainerInteriorPadding(n.Container)
+		if candY0 < inner.TopLeft.Y+padT-0.5 || candY1 > inner.TopLeft.Y+inner.Height-padB+0.5 {
+			continue
+		}
+		clear := true
+		for _, dec := range placement.ContainerInsideDecorationBoxes(n.Container) {
+			if n.TopLeft.X < dec.TopLeft.X+dec.Width && n.TopLeft.X+n.Width > dec.TopLeft.X &&
+				candY0 < dec.TopLeft.Y+dec.Height && candY1 > dec.TopLeft.Y {
+				clear = false
+				break
+			}
+		}
+		if !clear {
+			continue
+		}
+		nT, nR, nB, nL := n.OuterVisualMargins()
+		nx0, ny0 := n.TopLeft.X-nL, candY0-nT
+		nx1, ny1 := n.TopLeft.X+n.Width+nR, candY1+nB
+		for _, sib := range g.Containers[n.Container] {
+			if sib == nil || sib == n || sib.TopLeft == nil || sib.IsInvisible {
+				continue
+			}
+			sT, sR, sB, sL := sib.OuterVisualMargins()
+			sx0, sy0 := sib.TopLeft.X-sL, sib.TopLeft.Y-sT
+			sx1, sy1 := sib.TopLeft.X+sib.Width+sR, sib.TopLeft.Y+sib.Height+sB
+			if nx0-minGap < sx1 && nx1+minGap > sx0 && ny0-minGap < sy1 && ny1+minGap > sy0 {
+				clear = false
+				break
+			}
+		}
+		if !clear {
+			continue
+		}
+		n.TopLeft.Y = candY0
 		changed = true
 	}
 	return changed, nil

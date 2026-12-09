@@ -34,7 +34,8 @@ const (
 	CODE_TYPE  = "Code"
 	IMAGE_TYPE = "Image"
 
-	defaultPadding = 40.
+	defaultPaddingX = 26.
+	defaultPaddingY = 18.
 )
 
 type Shape interface {
