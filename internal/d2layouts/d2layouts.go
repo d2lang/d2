@@ -325,10 +325,11 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 					g.IsPartialLayout = true
 					defer func() { g.IsPartialLayout = alreadyPartial }()
 				}
-				layoutCtx := ctx
-				if hints := buildNestedLayoutHints(g, extractedOrder, extracted, extractedEdges, extractedEdgeIDs); hints != nil {
-					layoutCtx = nestedhints.WithLayoutHints(ctx, hints)
+				hints := buildNestedLayoutHints(g, extractedOrder, extracted, extractedEdges, extractedEdgeIDs)
+				if !alreadyPartial && g.RootLevel == 0 && len(constantNears) > 0 && len(extracted) == 0 && len(extractedEdges) == 0 {
+					hints = &nestedhints.LayoutHints{Graph: g, OnlyDetachedNears: true}
 				}
+				layoutCtx := nestedhints.WithLayoutHints(ctx, hints)
 				return coreLayout(layoutCtx, g)
 			}()
 			if err != nil {

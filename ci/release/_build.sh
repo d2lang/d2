@@ -91,7 +91,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # Allow 150,000 bytes for per-shape default node padding, elastic port/bus-bar
 # refinements, and sightline/path-lane compatibility (macOS/amd64 measured
 # 47,937,776 bytes).
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48000000}
+# With route shortcuts and layout alternatives the macOS/amd64 binary is
+# 48,075,424 bytes.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48090000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's

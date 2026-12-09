@@ -280,6 +280,9 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		}
 		return err
 	}
+	// Some geometry-only finishing passes replace the result without retaining
+	// the seed. Keep the winning configured seed for other placements.
+	placementSeed := best.seed
 	if err = finishLayout(workCtx, graph, input, &best); err != nil {
 		return err
 	}
@@ -343,6 +346,10 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		return err
 	}
 	best, err = considerPathLanes(workCtx, graph, input, best)
+	if err != nil {
+		return err
+	}
+	best, err = considerLayoutAlternatives(workCtx, graph, input, seeds, concurrency, placementSeed, best)
 	if err != nil {
 		return err
 	}
