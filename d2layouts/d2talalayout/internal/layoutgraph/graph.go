@@ -25,6 +25,7 @@ const (
 type Graph struct {
 	// Unfortunate, but because we represent root as nil, we need to indicate root hierarchy as a field in graph
 	IsRootHierarchy bool
+	HasRootNear     bool
 	IsTweenSample   bool
 	Nodes           []*Node
 	Edges           []*Edge
@@ -1053,11 +1054,33 @@ func (g *Graph) splitSubgraphsWithOwnership(
 }
 
 func (g *Graph) area() float64 {
+	w, h := g.Dimensions()
+	return w * h
+}
+
+// Dimensions includes positioned labels and routes, without rounding.
+func (g *Graph) Dimensions() (float64, float64) {
 	if len(g.Nodes) == 0 {
+		return 0, 0
+	}
+	tl, br := g.unroundedBounds()
+	return math.Abs(br.X - tl.X), math.Abs(br.Y - tl.Y)
+}
+
+// Skew is zero for a square and approaches one for a thin strip.
+// It treats portrait and landscape equally.
+func Skew(w, h float64) float64 {
+	if w == h {
 		return 0
 	}
-	topLeft, bottomRight := g.unroundedBounds()
-	return math.Abs(topLeft.X-bottomRight.X) * math.Abs(topLeft.Y-bottomRight.Y)
+	return 1 - min(w, h)/max(w, h)
+}
+
+// BalancedArea breaks readability ties. Even an extreme strip pays at
+// most 4%, so a square cannot win by adding a large amount of whitespace.
+// A single scalar keeps comparisons transitive across concurrent seeds.
+func BalancedArea(area, skew float64) float64 {
+	return area * (1 + 0.04*skew)
 }
 
 // 2D bin packing with rectangles

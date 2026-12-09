@@ -9,6 +9,7 @@ import (
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labelgeom"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 )
 
@@ -857,6 +858,13 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		}
 	}
 
+	// The mask for the entire icon-caption box can also hide a marker
+	// when the wire turns immediately before a node.
+	var markers [2]*geo.Box
+	if edge.Label.StaticIcon.Left > 0 && len(edge.Points) >= 2 {
+		markers[0] = labelgeom.MarkerBounds(edge.SourcePort(), edge.Label.StaticIcon.MarkerRadii[0])
+		markers[1] = labelgeom.MarkerBounds(edge.TargetPort(), edge.Label.StaticIcon.MarkerRadii[1])
+	}
 	best := edgeLabelPlacement{conflicts: math.MaxInt, score: math.Inf(1)}
 
 	checkPosition := func(labelPosition label.Position) error {
@@ -898,6 +906,11 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		}
 		edgeOverlaps := edgeStats.paddingOverlaps + int(math.Ceil(float64(edgeStats.exactOverlaps)*0.5))
 		edgeExactConflicts := edgeStats.exactConflicts
+		for _, marker := range markers {
+			if marker != nil && marker.Overlaps(fakeLabelNode.Box) {
+				edgeExactConflicts++
+			}
+		}
 		overlaps, blocker, err := edgeLabelObstacleOverlaps(fakeLabelNode, otherObstacles, guard)
 		if err != nil {
 			return err
@@ -1021,6 +1034,21 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 			alternatives.choices = append(alternatives.choices, candidate)
 		}
 		return nil
+	}
+
+	// On a horizontal wire the renderer anchors the text, not the combined
+	// caption. Try the fraction that centers the icon and text together.
+	if left := edge.Label.StaticIcon.Left; left > 0 && len(edge.Points) == 2 && edge.Points[0].Y == edge.Points[1].Y {
+		dx := edge.Points[1].X - edge.Points[0].X
+		if math.Abs(dx) >= edge.Label.Width+2*label.PADDING {
+			prev := edge.LabelPercentage
+			edge.LabelPercentage = .5 + float64(left)/(2*dx)
+			err := checkPosition(label.UnlockedMiddle)
+			edge.LabelPercentage = prev
+			if err != nil {
+				return edgeLabelPlacement{}, err
+			}
+		}
 	}
 
 	routeLength := 0.0

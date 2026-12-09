@@ -47,7 +47,13 @@ func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgrap
 			inferred = inferred && n.Hierarchy == h
 			hasFrame = hasFrame || n.IsContainer()
 		}
-		if hasFrame && (g.ForcesHierarchy(parent) || inferred) {
+		// Refit from the root for matching branches. Moving the hub also
+		// moves its upstream port and can change the enclosing frame's size.
+		var entries []*layoutgraph.Node
+		if hasFrame && parent == nil && !g.ForcesHierarchy(parent) && !inferred {
+			entries = staggeredEntries(g)
+		}
+		if hasFrame && (g.ForcesHierarchy(parent) || inferred || entries != nil) {
 			var w, h float64
 			if parent != nil {
 				w, h = parent.Width, parent.Height
@@ -64,6 +70,9 @@ func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgrap
 			ok, err := p.scope(ctx, parent, dir)
 			if !ok || err != nil {
 				return false, err
+			}
+			if entries != nil && !entriesAligned(entries) {
+				return false, nil
 			}
 			if parent != nil && (parent.Container != nil || len(g.Containers[nil]) > 1) {
 				if parent.Width > w || parent.Height > h {

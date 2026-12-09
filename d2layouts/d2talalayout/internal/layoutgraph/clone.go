@@ -191,6 +191,7 @@ func (state *graphCloneState) copy() error {
 	}
 	state.clone.Nodes = filtered
 	state.clone.CellSize = state.source.CellSize
+	state.clone.HasRootNear = state.source.HasRootNear
 	state.clone.IsRootHierarchy = state.source.IsRootHierarchy
 	state.clone.IsTweenSample = state.source.IsTweenSample
 	state.clone.CommonUncleSiblings = nil
@@ -724,6 +725,7 @@ func copyLabelRecord(source *Label) *Label {
 		Width:      source.Width,
 		Height:     source.Height,
 		KeepInBody: source.KeepInBody,
+		StaticIcon: source.StaticIcon,
 	}
 }
 

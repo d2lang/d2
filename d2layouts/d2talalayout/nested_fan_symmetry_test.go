@@ -80,3 +80,92 @@ func TestNestedFanMirrorGeometry(t *testing.T) {
 		}
 	}
 }
+
+// These scopes are too shallow to infer a hierarchy in isolation. In free
+// placement one branch used to sit beside the hub, the other below it.
+func TestMatchingBranchesShareLevels(t *testing.T) {
+	const arm = `{
+  entry.class: pic
+  inner: { one.class: pic; two.class: pic }
+  entry -> inner.one: first consumer
+  entry -> inner.two: second consumer
+}`
+	d := compileDefaultMode(t, `
+classes.pic: { shape: image; icon: https://example.com/icon.svg }
+start.class: pic
+start -> group.hub
+group: {
+  hub.class: pic
+  east: `+arm+`
+  west: `+arm+`
+  hub -> east.entry: east cluster entry
+  hub -> west.entry: west cluster entry
+}`)
+	hub, _ := shapeCenter(shapeByID(t, d, "group.hub"))
+	for _, suffix := range []string{"", ".entry", ".inner", ".inner.one", ".inner.two"} {
+		a := shapeByID(t, d, "group.east"+suffix)
+		b := shapeByID(t, d, "group.west"+suffix)
+		if a.Pos.Y != b.Pos.Y || a.Height != b.Height {
+			t.Errorf("%s and %s have different vertical spans: %d + %d and %d + %d", a.ID, b.ID, a.Pos.Y, a.Height, b.Pos.Y, b.Height)
+		}
+		if suffix == ".entry" {
+			x, _ := shapeCenter(a)
+			y, _ := shapeCenter(b)
+			if math.Abs((x+y)/2-hub) > 1 {
+				t.Errorf("hub at %g is off center between %g and %g", hub, x, y)
+			}
+		}
+	}
+	if crossings := fanRouteCrossings(d.Connections); crossings != 0 {
+		t.Errorf("got %d interior crossings", crossings)
+	}
+}
+
+// A one-pixel change in an entry label can also resize its frame. The
+// surrounding join is still symmetric even though the boxes are not.
+func TestMatchingBranchesWithDifferentEntryWidths(t *testing.T) {
+	for _, width := range []int{152, 153, 177} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			var s strings.Builder
+			s.WriteString("hub {width: 152; height: 92}\n")
+			for i, w := range []int{152, width, 152} {
+				fmt.Fprintf(&s, `arm%d: region {
+  entry {width: %d; height: 92}
+  op0 {width: 152; height: 92}
+  entry <- op0: process message
+  op0 <- sink
+  op1 {width: 152; height: 92}
+  entry <- op1: process message
+  op1 <- sink
+}
+hub <- arm%d.entry: route to region
+`, i, w, i)
+			}
+			d := compileDefaultMode(t, s.String())
+			_, y := shapeCenter(shapeByID(t, d, "arm0.entry"))
+			for _, id := range []string{"arm1.entry", "arm2.entry"} {
+				if _, other := shapeCenter(shapeByID(t, d, id)); math.Abs(y-other) > .5 {
+					t.Errorf("%s center at %g, want same row as arm0 at %g", id, other, y)
+				}
+			}
+			if bends := routeBends(d); bends > 2 {
+				t.Errorf("got %d bends for a three-way join, want at most 2", bends)
+			}
+		})
+	}
+}
+
+// Several same-shaped arms can already have straight routes. A more compact
+// drawing alone does not justify turning those routes into long detours.
+func TestMatchingBranchesKeepStraightRoutes(t *testing.T) {
+	d := compileDefaultMode(t, `hub
+arm0: region { entry {width: 145; height: 95}; entry -> a -> b }
+arm1: region { entry {width: 750; height: 95}; entry -> a -> b }
+arm2: region { entry {width: 145; height: 95}; entry -> a -> b }
+hub -> arm0.entry: route to region
+hub -> arm1.entry: route to region
+hub -> arm2.entry: route to region`)
+	if bends := routeBends(d); bends != 0 {
+		t.Fatalf("added %d bends to a straight layout", bends)
+	}
+}

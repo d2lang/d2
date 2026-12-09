@@ -8,6 +8,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 )
@@ -395,7 +396,7 @@ func buildEdgePatch(ctx context.Context, edge *d2graph.Edge, result *layoutgraph
 		route: make([]*geo.Point, 0, len(result.Points)),
 		curve: result.IsCurve,
 	}
-	if result.Label != nil {
+	if result.Label != nil && result.Label.StaticIcon.Position == label.Unset {
 		position := result.Label.Position
 		percentage := result.LabelPercentage
 		if edge.SrcArrow && !edge.DstArrow {
@@ -407,10 +408,8 @@ func buildEdgePatch(ctx context.Context, edge *d2graph.Edge, result *layoutgraph
 			percentage: new(percentage),
 		}
 		if includeLabelDimensions {
-			patch.label.dimensions = &d2target.TextDimensions{
-				Width:  int(result.Label.Width),
-				Height: int(result.Label.Height),
-			}
+			width, height := result.Label.TextSize()
+			patch.label.dimensions = &d2target.TextDimensions{Width: int(width), Height: int(height)}
 		}
 	}
 	for i := range result.Points {

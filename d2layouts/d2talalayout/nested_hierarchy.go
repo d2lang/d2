@@ -5,6 +5,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
@@ -190,14 +191,16 @@ func judgeNestedPlacement(ctx context.Context, incumbent, candidate seedResult) 
 		clearerRanks := separatedAfter > separatedBefore && candidate.score.area < incumbent.score.area
 		moreForward := to > from
 		if !declaresDirection(g) {
-			if candidate.score.penalty > incumbent.score.penalty {
-				// With no direction declared, "forward" is only an assumed downward
-				// reading order. It does not justify a drawing that scores worse on
-				// bends, crossings and labels.
-				moreForward, clearerRanks = false, false
-			} else if before.RouteLength > 0 && after.RouteLength > before.RouteLength*1.35 {
-				// Undeclared reading order also must not accept a large external wire
-				// explosion (e.g. leaving an external sibling stranded at the wrong end).
+			// A symmetry trial needs to earn its alignment without adding
+			// bends or large detours. Count turns directly because the
+			// incumbent may still have clusters excluded from its penalty.
+			longer := before.RouteLength > 0 && after.RouteLength > before.RouteLength*1.35
+			if (longer || countRouteBends(g) > countRouteBends(incumbent.graph)) && hierarchy.HasStaggeredFan(incumbent.graph) {
+				return incumbent, nil
+			}
+			// Downward reading order is only a guess here. Do not reward it
+			// at the cost of readability or a large increase in wire length.
+			if candidate.score.penalty > incumbent.score.penalty || longer {
 				moreForward, clearerRanks = false, false
 			}
 		}

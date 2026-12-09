@@ -499,7 +499,7 @@ func (s *resizeSolver) extractPoses(
 
 		var lblPos *string
 		var lblPct *float64
-		if result.Label != nil {
+		if result.Label != nil && result.Label.StaticIcon.Position == label.Unset {
 			if !needsRoute[result.ID] && !changedLabels[result.ID] {
 				// Reversing a source-only arrow for layout mirrors its label percentage.
 				// Preserve the original value (including nil) on a carried wire.

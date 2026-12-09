@@ -127,7 +127,8 @@ func newRouteLabelBoxes(nodes []*layoutgraph.Node, existingEdges []*layoutgraph.
 		if e == nil || e.IsInvisible || !hasCompleteEdgeRoute(e) {
 			continue
 		}
-		if e.Label != nil && e.Label.Text != "" && e.Label.Position != label.Unset && e.Label.Width > 0 && e.Label.Height > 0 {
+		if l := e.Label; l != nil && l.Position != label.Unset && l.Width > 0 && l.Height > 0 &&
+			(l.Text != "" || l.StaticIcon.Position != label.Unset) {
 			if tl := e.RenderedLabelTopLeft(); tl != nil {
 				box := geo.Box{
 					TopLeft: tl,

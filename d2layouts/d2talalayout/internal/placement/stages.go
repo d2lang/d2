@@ -430,7 +430,7 @@ func TransposeAll(ctx context.Context, graph *layoutgraph.Graph) error {
 			return err
 		}
 	}
-	return nil
+	return balancePair(ctx, graph)
 }
 
 func Normalize(graph *layoutgraph.Graph) {

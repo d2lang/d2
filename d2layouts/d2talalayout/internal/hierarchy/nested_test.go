@@ -712,3 +712,45 @@ func TestPlaceNestedKeepsLooseChildrenOffExits(t *testing.T) {
 		}
 	}
 }
+
+func TestStaggeredFanAdmission(t *testing.T) {
+	for _, incoming := range []bool{false, true} {
+		g, _, add := nestedTestGraph()
+		hub := add(nil, 60, 60)
+		var last *layoutgraph.Node
+		for i := range 3 {
+			frame := add(nil, 300, 200)
+			last = add(frame, 50, 40)
+			frame.TopLeft.X = float64(i) * 340
+			last.TopLeft.X = frame.TopLeft.X + 125
+			if incoming {
+				connectFixedHierarchyTestEdge(g, last, hub)
+			} else {
+				connectFixedHierarchyTestEdge(g, hub, last)
+			}
+		}
+		if HasStaggeredFan(g) {
+			t.Fatal("already aligned frames should not trigger a trial")
+		}
+		last.Container.TopLeft.Y += 125
+		last.TopLeft.Y += 125
+		if !HasStaggeredFan(g) {
+			t.Fatalf("matching staggered frames missed (incoming=%v)", incoming)
+		}
+		g.Directions[nil] = geo.Right
+		if HasStaggeredFan(g) {
+			t.Fatal("explicit flow must retain its own trial selection")
+		}
+		delete(g.Directions, nil)
+		last.TopLeft.X += 30
+		last.Container.Width++
+		last.Container.Height += 20
+		if !HasStaggeredFan(g) {
+			t.Fatal("placement and text dimensions should not disqualify matching branches")
+		}
+		connectFixedHierarchyTestEdge(g, last.Container, g.Containers[nil][1])
+		if HasStaggeredFan(g) {
+			t.Fatal("connected arms are not independent")
+		}
+	}
+}

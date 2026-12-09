@@ -11,7 +11,8 @@ type SerializedLabel struct {
 	Position   string
 	Width      float64
 	Height     float64
-	KeepInBody bool `json:",omitempty"`
+	KeepInBody bool                   `json:",omitempty"`
+	StaticIcon layoutgraph.StaticIcon `json:",omitzero"`
 }
 
 // SerializedIcon is the fixture representation of icon placement.

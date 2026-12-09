@@ -567,6 +567,7 @@ func serializeLabel(l *layoutgraph.Label) *SerializedLabel {
 		Width:      l.Width,
 		Height:     l.Height,
 		KeepInBody: l.KeepInBody,
+		StaticIcon: l.StaticIcon,
 	}
 }
 
@@ -592,6 +593,7 @@ func deserializeLabel(l *SerializedLabel, guard *limits.WorkGuard) (*layoutgraph
 		Width:      l.Width,
 		Height:     l.Height,
 		KeepInBody: l.KeepInBody,
+		StaticIcon: l.StaticIcon,
 	}, nil
 }
 

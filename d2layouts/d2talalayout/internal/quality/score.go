@@ -8,23 +8,22 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 )
 
-// Score preserves the original TALA penalty and separate area tie-breaker.
+// Score keeps readability separate from the size and proportions of the drawing.
 // Diagnostic geometry from Inspect is deliberately absent from this ordering.
-type Score struct{ Penalty, Area float64 }
+type Score struct{ Penalty, Area, Skew float64 }
 
-// Evaluate adapts the original evaluator for bounded refinement callers.
+// Evaluate measures the drawing bounds once for both area and skew.
 func Evaluate(ctx context.Context, graph *layoutgraph.Graph) (Score, error) {
-	penalty, area, err := EvaluateWithArea(ctx, graph)
-	return Score{Penalty: penalty, Area: area}, err
+	score, _, err := evaluateWithLimit(ctx, graph, maxEvaluationWorkUnits)
+	return score, err
 }
 
-// Compare orders penalties exactly, then areas, with the same handling of
-// non-finite values as the original seed-result comparator.
+// Compare uses the same bounded tie-breaker as the seed-result comparator.
 func (score Score) Compare(other Score) int {
 	if comparison := compareNumber(score.Penalty, other.Penalty, false); comparison != 0 {
 		return comparison
 	}
-	return compareNumber(score.Area, other.Area, true)
+	return compareNumber(layoutgraph.BalancedArea(score.Area, score.Skew), layoutgraph.BalancedArea(other.Area, other.Skew), true)
 }
 
 func compareNumber(left, right float64, nonnegative bool) int {

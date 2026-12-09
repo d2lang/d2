@@ -57,6 +57,7 @@ func TestScoreRetainsOriginalExactPenaltyAreaOrdering(t *testing.T) {
 		want int
 	}{
 		{Score{Penalty: 1, Area: 100}, Score{Penalty: 2, Area: 1}, -1},
+		{Score{Penalty: 1, Area: 100, Skew: .8}, Score{Penalty: 1, Area: 101}, 1},
 		{Score{Penalty: 1, Area: 10}, Score{Penalty: math.Nextafter(1, 2), Area: 1}, -1},
 		{Score{Penalty: 1, Area: 10}, Score{Penalty: 1, Area: 20}, -1},
 		{Score{Penalty: math.NaN(), Area: 10}, Score{Penalty: math.Inf(1), Area: 20}, -1},

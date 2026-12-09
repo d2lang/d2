@@ -18,11 +18,22 @@ type Endpoint struct {
 // 2px strokes. The renderer sizes both markers at 2px. An outlined diamond
 // uses up to 1.1 times its nominal width, and the shaft inset is at most 4px.
 func StationaryMarkerBounds(arrow string, port *geo.Point) *geo.Box {
-	w, h := d2target.Arrowhead(arrow).Dimensions(2)
+	return MarkerBounds(port, MarkerRadius(d2target.Arrowhead(arrow), 2, 4))
+}
+
+// MarkerRadius includes the painted marker and the renderer's shaft inset.
+func MarkerRadius(arrow d2target.Arrowhead, stroke, inset float64) float64 {
+	w, h := arrow.Dimensions(stroke)
 	if w == 0 && h == 0 {
+		return 0
+	}
+	return 1.1*max(w, h) + inset
+}
+
+func MarkerBounds(port *geo.Point, r float64) *geo.Box {
+	if r == 0 {
 		return nil
 	}
-	r := 1.1*max(w, h) + 4
 	return geo.NewBox(geo.NewPoint(port.X-r, port.Y-r), 2*r, 2*r)
 }
 
