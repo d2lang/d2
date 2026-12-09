@@ -77,7 +77,7 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 		}
 		// Structural finishing is expensive. The new placement should already
 		// fix part of the problem before spending another search on it.
-		if !rough.worthFinishing(before) {
+		if !rough.worthFinishing(before, reorder) {
 			return ordinary, nil
 		}
 		// A fully routed start that already untangles a dense group needs
@@ -260,11 +260,16 @@ func (m alternativeMeasure) exceedsSizeLimits(b alternativeMeasure) (tooWide, to
 		m.area > 1.12*b.area, m.wire > 1.12*b.wire
 }
 
-func (m alternativeMeasure) worthFinishing(b alternativeMeasure) bool {
-	tooWide, tooLarge, tooLong := m.exceedsSizeLimits(b)
-	// Finishing can trade width for wire or area. Skip a rough placement
-	// that would have to recover all three before it could be selected.
-	return !(tooWide && tooLarge && tooLong) && m.InteriorCrossings <= b.InteriorCrossings && m.materialGain(b)
+func (m alternativeMeasure) worthFinishing(b alternativeMeasure, reorderedFrames bool) bool {
+	// A reordered frame layout already places its frames. A ranked scope
+	// still needs the hierarchy finisher to align and compact its new ranks.
+	if reorderedFrames {
+		tooWide, tooLarge, tooLong := m.exceedsSizeLimits(b)
+		if tooWide && tooLarge && tooLong {
+			return false
+		}
+	}
+	return m.InteriorCrossings <= b.InteriorCrossings && m.materialGain(b)
 }
 
 func (m alternativeMeasure) improves(b alternativeMeasure) bool {
