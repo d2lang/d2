@@ -18,6 +18,15 @@ depend on a particular reading order. Check every board in a presentation and
 review image snapshots and generated documentation. For an exact reproduction
 of an old render, keep the original output or pin the D2 version used to make it.
 
+## Check interactive and batch render times
+
+TALA searches multiple deterministic layouts and selects the best result. Its
+runtime can be substantially longer on long chains or graphs with nested
+containers. Time your preview, CI, and batch-export workloads with your own
+diagrams. If latency matters, compare ELK with `d2 --layout=elk diagram.d2`.
+With TALA, `d2 --tala-seeds=1 diagram.d2` tries a single layout. Review the
+resulting geometry before using that setting across a project.
+
 ## Update explicit selections
 
 | Where you selected Dagre | What to change |
