@@ -76,9 +76,9 @@ func TestMCPRenderPNG(t *testing.T) {
 func TestMCPRenderFormatsAndLayouts(t *testing.T) {
 	s := newTestMCP(t, mcpConfig{})
 	for _, tc := range []struct{ format, layout, sourceLayout, want string }{
-		{"txt", "", "", "elk"}, {"svg", "", "", "dagre"}, {"svg", "dagre", "", "dagre"},
+		{"txt", "", "", "tala"}, {"svg", "", "", "tala"},
 		{"svg", "elk", "", "elk"}, {"svg", "tala", "", "tala"}, {"svg", "", "tala", "tala"},
-		{"txt", "", "tala", "tala"}, {"txt", "", "dagre", "elk"}, {"txt", "dagre", "tala", "elk"},
+		{"txt", "", "tala", "tala"}, {"txt", "", "elk", "elk"}, {"txt", "elk", "tala", "elk"},
 	} {
 		t.Run(strings.Join([]string{tc.format, tc.layout, tc.sourceLayout}, "_"), func(t *testing.T) {
 			source := "x -> y"
@@ -254,17 +254,20 @@ func TestMCPRenderTextCanvasLimit(t *testing.T) {
 }
 
 func TestMCPRenderSelectedBoardLayoutFeatures(t *testing.T) {
+	if !elkEnabled {
+		t.Skip("ELK is not built in")
+	}
 	s := newTestMCP(t, mcpConfig{})
 	for _, target := range []string{"layers.detail", "detail"} {
 		r := callMCP(t, s, "render", map[string]any{
-			"source": "root_shape\nlayers: {detail: {box: {left: 20}}}", "target": target, "format": "svg",
+			"source": "root_shape\nlayers: {detail: {box: {left: 20; top: 40}}}", "target": target, "format": "svg", "layout": "elk",
 		})
 		require.True(t, r.IsError)
 		require.Contains(t, r.Content[0].(*mcp.TextContent).Text, "does not support locked positions")
 	}
 	// An unrelated board's unsupported geometry should not prevent selecting the layer.
 	r := callMCP(t, s, "render", map[string]any{
-		"source": "box: {left: 20}\nlayers: {detail: {root_shape}}", "target": "layers.detail", "format": "svg",
+		"source": "box: {left: 20; top: 40}\nlayers: {detail: {root_shape}}", "target": "layers.detail", "format": "svg", "layout": "elk",
 	})
 	require.False(t, r.IsError, "%v", r.Content)
 }

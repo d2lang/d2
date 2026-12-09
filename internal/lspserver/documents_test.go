@@ -192,8 +192,11 @@ func TestDiagnosticInitializationOptions(t *testing.T) {
 		assert.Equal(t, -32602, err.Code)
 		assert.True(t, strings.Contains(err.Message, "initializationOptions"))
 	}
+	retired := c.requestError("initialize", map[string]any{"initializationOptions": map[string]any{"layout": "dagre"}})
+	assert.Equal(t, -32602, retired.Code)
+	assert.True(t, strings.Contains(retired.Message, `layout engine "dagre" has been removed`))
 	c.request("initialize", map[string]any{"initializationOptions": map[string]any{
-		"warn": []string{"overwritten-style", "unmatched-glob"}, "layout": "dagre",
+		"warn": []string{"overwritten-style", "unmatched-glob"}, "layout": "tala",
 	}})
 	c.notify("initialized", nil)
 	c.open(uri, source)
@@ -202,7 +205,7 @@ func TestDiagnosticInitializationOptions(t *testing.T) {
 		assert.Equal(t, 2, d.Severity)
 		codes = append(codes, d.Code)
 	}
-	assert.JSON(t, []string{"overwritten-style", "unmatched-glob", "elk-constraint-with-dagre"}, codes)
+	assert.JSON(t, []string{"overwritten-style", "unmatched-glob", "elk-constraint-with-tala"}, codes)
 	defaultClient := newTestClient(t)
 	defaultClient.open(uri, source)
 	assert.JSON(t, []diagnostic{}, defaultClient.waitDiagnostics(uri))

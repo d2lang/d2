@@ -59,7 +59,9 @@ func TestLegacyLayoutExecutablesAreIgnored(t *testing.T) {
 		{name: "external validate", args: []string{"validate", "--layout=external", "input.d2"}, wantError: "not a supported built-in layout engine"},
 		{name: "external source", args: []string{"external.d2", "output.svg"}, wantError: "not a supported built-in layout engine"},
 		{name: "external option", args: []string{"--external-option=value", "input.d2", "output.svg"}, wantError: "unknown flag: --external-option"},
-		{name: "dagre", args: []string{"-lDAGRE", "input.d2", "output.svg"}},
+		{name: "removed layout", args: []string{"-lDAGRE", "input.d2", "output.svg"}, wantError: `layout engine "dagre" has been removed`},
+		{name: "removed layout help", args: []string{"layout", "dagre"}, wantError: `layout engine "dagre" has been removed`},
+		{name: "removed spacing", args: []string{"--dagre-nodesep=23", "input.d2", "output.svg"}, wantError: "Dagre and its spacing options have been removed"},
 		{name: "elk", args: []string{"--layout=ELK", "input.d2", "output.svg"}},
 		{name: "tala", args: []string{"--layout=TaLa", "input.d2", "output.svg"}},
 	} {
@@ -73,12 +75,12 @@ func TestLegacyLayoutExecutablesAreIgnored(t *testing.T) {
 				t.Fatalf("error = %v, want %q", err, tc.wantError)
 			}
 			if tc.name == "list" {
-				for _, name := range []string{"dagre", "elk", "tala"} {
+				for _, name := range builtinLayoutNames() {
 					if !strings.Contains(output, name+" (built-in)") {
 						t.Fatalf("missing %s in layout help: %s", name, output)
 					}
 				}
-				if strings.Contains(output, "external") {
+				if strings.Contains(output, "external") || strings.Contains(output, "dagre (built-in)") {
 					t.Fatalf("legacy executable listed: %s", output)
 				}
 			}
@@ -95,7 +97,6 @@ func TestBuiltinLayoutFlagOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ name, flag, value string }{
-		{"dagre", "--dagre-nodesep", "100"},
 		{"elk", "--elk-nodeNodeBetweenLayers", "100"},
 		{"tala", "--tala-seeds", "7,11"},
 	} {
@@ -160,5 +161,24 @@ func installLegacyLayoutExecutable(t *testing.T, directory, name string) {
 	}
 	if closeErr != nil {
 		t.Fatal(closeErr)
+	}
+}
+
+// TALA can place pinned shapes. The unqualified CLI and an explicit TALA
+// request must produce identical geometry for every supported presentation.
+func TestDefaultLayoutMatchesTALA(t *testing.T) {
+	const source = "a: {top: 60; left: 30}\na -> b"
+	for _, format := range []string{"svg", "txt"} {
+		t.Run(format, func(t *testing.T) {
+			dir := t.TempDir()
+			implicit, err := imageCLI(t, dir, source, "--stdout-format="+format, "-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			explicit, err := imageCLI(t, dir, source, "--layout=tala", "--stdout-format="+format, "-")
+			if err != nil || !bytes.Equal(implicit, explicit) {
+				t.Fatalf("implicit output differs from TALA: %v", err)
+			}
+		})
 	}
 }

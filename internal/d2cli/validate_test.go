@@ -71,8 +71,8 @@ func TestValidateWarningChannel(t *testing.T) {
 		{"deprecated_theme_config_keys", []string{"--json"}, "vars: {d2-config: {theme-id: Terminal; dark-theme-id: 200}}\na -> b", 0, 2, 0},
 		{"strict_deprecated_theme_config_key", []string{"--json", "--max-warnings=0"}, "vars.d2-config.theme-id: 200\na -> b", 1, 1, 0},
 		{"strict_canonical_theme_config_keys", []string{"--json", "--max-warnings=0"}, "vars: {d2-config: {theme: Terminal; dark-theme: 200}}\na -> b", 0, 0, 0},
-		{"cli_layout_override", []string{"--json", "--layout=elk"}, "vars.d2-config.layout-engine: dagre\na.elk-layer-constraint: first\na -> b", 0, 0, 0},
-		{"cli_layout_only", []string{"--json", "--layout=dagre"}, "a.elk-layer-constraint: first\na -> b", 0, 1, 0},
+		{"cli_layout_override", []string{"--json", "--layout=elk"}, "vars.d2-config.layout-engine: tala\na.elk-layer-constraint: first\na -> b", 0, 0, 0},
+		{"cli_layout_only", []string{"--json", "--layout=tala"}, "a.elk-layer-constraint: first\na -> b", 0, 1, 0},
 		{"source_error", []string{"--json"}, "a.style.opacity: 7", 1, 0, 1},
 		{"annotation_html_error", []string{"--json"}, `a: Box { annotation: "hello <script>alert(1)</script> world" }`, 1, 0, 1},
 		{"legend_image_error", []string{"--json"}, "vars.d2-legend: {\n  pic: My Pic { shape: image }\n}\na", 1, 0, 1},
@@ -84,9 +84,6 @@ func TestValidateWarningChannel(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.name == "cli_layout_override" && !elkEnabled {
 				t.Skip("elk layout disabled")
-			}
-			if tc.name == "cli_layout_only" && !dagreEnabled {
-				t.Skip("dagre layout disabled")
 			}
 			var stdout, stderr bytes.Buffer
 			args := append([]string{"d2", "validate"}, tc.args...)
@@ -163,7 +160,7 @@ func TestValidateWarningOptions(t *testing.T) {
 func TestValidateLayoutOptions(t *testing.T) {
 	const (
 		elkSource   = "vars.d2-config.layout-engine: elk\na.elk-layer-constraint: first\na -> b"
-		dagreSource = "vars.d2-config.layout-engine: dagre\na.elk-layer-constraint: first\na -> b"
+		talaSource  = "vars.d2-config.layout-engine: tala\na.elk-layer-constraint: first\na -> b"
 		plainSource = "a.elk-layer-constraint: first\na -> b"
 	)
 	for _, tc := range []struct {
@@ -175,20 +172,16 @@ func TestValidateLayoutOptions(t *testing.T) {
 		enabled  bool
 		wantBad  string
 	}{
-		{"flag_dagre", []string{"validate", "--json", "--layout=dagre"}, nil, elkSource, 1, dagreEnabled, "dagre"},
-		{"flag_dagre_upper", []string{"validate", "--json", "--layout=DAGRE"}, nil, elkSource, 1, dagreEnabled, "DAGRE"},
-		{"flag_elk", []string{"validate", "--json", "--layout=elk"}, nil, dagreSource, 0, elkEnabled, "elk"},
-		{"flag_elk_upper", []string{"validate", "--json", "--layout=ELK"}, nil, dagreSource, 0, elkEnabled, "ELK"},
-		{"flag_tala", []string{"validate", "--json", "--layout=tala"}, nil, dagreSource, 0, true, ""},
-		{"flag_tala_mixed", []string{"validate", "--json", "--layout=TaLa"}, nil, dagreSource, 0, true, ""},
-		{"flag_before_validate_tala", []string{"--layout=tala", "validate", "--json"}, nil, dagreSource, 0, true, ""},
-		{"env_dagre", []string{"validate", "--json"}, []string{"D2_LAYOUT=dagre"}, elkSource, 1, dagreEnabled, "dagre"},
-		{"env_dagre_upper", []string{"validate", "--json"}, []string{"D2_LAYOUT=DAGRE"}, elkSource, 1, dagreEnabled, "DAGRE"},
-		{"env_elk_upper", []string{"validate", "--json"}, []string{"D2_LAYOUT=ELK"}, dagreSource, 0, elkEnabled, "ELK"},
-		{"env_tala", []string{"validate", "--json"}, []string{"D2_LAYOUT=tala"}, dagreSource, 0, true, ""},
-		{"flag_overrides_invalid_env", []string{"validate", "--json", "--layout=tala"}, []string{"D2_LAYOUT=dagree"}, dagreSource, 0, true, ""},
-		{"empty_env_uses_source_dagre", []string{"validate", "--json"}, []string{"D2_LAYOUT="}, dagreSource, 1, true, ""},
-		{"empty_env_omitted_source", []string{"validate", "--json"}, []string{"D2_LAYOUT="}, plainSource, 0, true, ""},
+		{"flag_elk", []string{"validate", "--json", "--layout=elk"}, nil, talaSource, 0, elkEnabled, "elk"},
+		{"flag_elk_upper", []string{"validate", "--json", "--layout=ELK"}, nil, talaSource, 0, elkEnabled, "ELK"},
+		{"flag_tala", []string{"validate", "--json", "--layout=tala"}, nil, talaSource, 1, true, ""},
+		{"flag_tala_mixed", []string{"validate", "--json", "--layout=TaLa"}, nil, talaSource, 1, true, ""},
+		{"flag_before_validate_tala", []string{"--layout=tala", "validate", "--json"}, nil, talaSource, 1, true, ""},
+		{"env_elk_upper", []string{"validate", "--json"}, []string{"D2_LAYOUT=ELK"}, talaSource, 0, elkEnabled, "ELK"},
+		{"env_tala", []string{"validate", "--json"}, []string{"D2_LAYOUT=tala"}, talaSource, 1, true, ""},
+		{"flag_overrides_invalid_env", []string{"validate", "--json", "--layout=tala"}, []string{"D2_LAYOUT=dagree"}, talaSource, 1, true, ""},
+		{"empty_env_uses_source_tala", []string{"validate", "--json"}, []string{"D2_LAYOUT="}, talaSource, 1, true, ""},
+		{"empty_env_omitted_source", []string{"validate", "--json"}, []string{"D2_LAYOUT="}, plainSource, 1, true, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var stdout bytes.Buffer
@@ -228,8 +221,8 @@ func TestValidateLayoutOptions(t *testing.T) {
 			if !report.Valid || report.WarningCount != tc.wantWarn {
 				t.Fatalf("got valid=%v warnings=%d, want valid=true warnings=%d (report: %s)", report.Valid, report.WarningCount, tc.wantWarn, stdout.Bytes())
 			}
-			if tc.wantWarn == 1 && (len(report.Diagnostics) != 1 || report.Diagnostics[0].Code != "elk-constraint-with-dagre") {
-				t.Fatalf("expected elk-constraint-with-dagre diagnostic, got %+v", report.Diagnostics)
+			if tc.wantWarn == 1 && (len(report.Diagnostics) != 1 || report.Diagnostics[0].Code != "elk-constraint-with-tala") {
+				t.Fatalf("expected elk-constraint-with-tala diagnostic, got %+v", report.Diagnostics)
 			}
 		})
 	}

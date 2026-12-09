@@ -9,6 +9,7 @@ import (
 	"github.com/d2lang/util-go/xmain"
 
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
+	"github.com/d2lang/d2/internal/d2layoutfeatures"
 	"github.com/d2lang/d2/lib/version"
 )
 
@@ -86,7 +87,7 @@ Usage:
   To use a particular layout engine, set the environment variable D2_LAYOUT=[name] or flag --layout=[name].
 
 Example:
-  D2_LAYOUT=dagre d2 in.d2 out.svg
+  D2_LAYOUT=elk d2 in.d2 out.svg
 
 Subcommands:
   %s layout [layout name] - Display long help for a particular layout engine, including its configuration options
@@ -109,9 +110,6 @@ func longLayoutHelp(ctx context.Context, ms *xmain.State) error {
 func builtinLayoutHelp(name string) (shortHelp, longHelp string) {
 	opts := xmain.NewOpts(nil, nil)
 	switch name {
-	case "dagre":
-		shortHelp, longHelp = dagreShortHelp, dagreLongHelp
-		registerDagreFlags(opts)
 	case "elk":
 		shortHelp, longHelp = elkShortHelp, elkLongHelp
 		registerELKFlags(opts)
@@ -123,6 +121,9 @@ func builtinLayoutHelp(name string) (shortHelp, longHelp string) {
 }
 
 func layoutNotFound(name string) error {
+	if strings.EqualFold(name, "dagre") {
+		return xmain.UsageErrorf("%s", d2layoutfeatures.RemovedDagreMessage)
+	}
 	return xmain.UsageErrorf(`D2_LAYOUT "%s" is not a supported built-in layout engine.
 The available options are: %s. For details on each option, run "d2 layout".
 External d2plugin executables are no longer supported.`, name, strings.Join(builtinLayoutNames(), ", "))

@@ -68,10 +68,10 @@ test("validate respects explicit layout and request-level warning options", asyn
   const source = "a.elk-layer-constraint: FIRST\na.style.fill: red\na.style.fill: gold\nz*.style.stroke: blue";
   assert.deepEqual((await d2.validate(source)).diagnostics, []);
   const report = await d2.validate(
-    { fs: { index: source }, options: { layout: "dagre", warn: ["overwritten-style"] } },
+    { fs: { index: source }, options: { layout: "tala", warn: ["overwritten-style"] } },
     { layout: "elk", warn: ["unmatched-glob"] }
   );
-  assert.deepEqual(report.diagnostics.map((d) => d.code), ["elk-constraint-with-dagre", "overwritten-style"]);
+  assert.deepEqual(report.diagnostics.map((d) => d.code), ["elk-constraint-with-tala", "overwritten-style"]);
   const unmatched = await d2.validate(source, { warn: ["unmatched-glob"] });
   assert.deepEqual(unmatched.diagnostics.map((d) => d.code), ["unmatched-glob"]);
 });

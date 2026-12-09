@@ -658,6 +658,12 @@ func TestServeHardeningAndParity(t *testing.T) {
 			t.Fatalf("malformed query status = %d, want 400", badQ.Code)
 		}
 
+		oversizeCanvas := httptest.NewRecorder()
+		h.ServeHTTP(oversizeCanvas, httptest.NewRequest(http.MethodPost, "/render/txt", strings.NewReader("a: {width: 20000; height: 20000}")))
+		if oversizeCanvas.Code != http.StatusBadRequest || !strings.Contains(oversizeCanvas.Body.String(), "text canvas exceeds limit") {
+			t.Fatalf("ASCII canvas limit: got %d: %s", oversizeCanvas.Code, oversizeCanvas.Body.String())
+		}
+
 		hugeASCII := httptest.NewRecorder()
 		h.ServeHTTP(hugeASCII, httptest.NewRequest(http.MethodPost, "/render/txt", strings.NewReader("a: {width: 50000; height: 50000}")))
 		if hugeASCII.Code != http.StatusBadRequest {
@@ -685,4 +691,22 @@ func TestServeHardeningAndParity(t *testing.T) {
 			t.Fatalf("capped output status = %d, want 413: %s", rec.Code, rec.Body.String())
 		}
 	})
+}
+
+func TestServeLayoutMigration(t *testing.T) {
+	h := newTestServerHandler(t, false)
+	render := func(query string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/render/svg?"+query, strings.NewReader("a: {top: 40; left: 50}\na -> b"))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	implicit, explicit := render(""), render("layout=tala")
+	if implicit.Code != http.StatusOK || explicit.Code != http.StatusOK || implicit.Body.String() != explicit.Body.String() {
+		t.Fatalf("implicit TALA response differs: implicit HTTP %d, explicit HTTP %d", implicit.Code, explicit.Code)
+	}
+	retired := render("layout=dagre")
+	if retired.Code != http.StatusBadRequest || !strings.Contains(retired.Body.String(), `has been removed`) {
+		t.Fatalf("retired layout: HTTP %d %s", retired.Code, retired.Body)
+	}
 }

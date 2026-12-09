@@ -91,7 +91,6 @@ func TestConcurrentResolvedLayouts(t *testing.T) {
 func layoutOptionsState(t *testing.T, args ...string) *xmain.State {
 	t.Helper()
 	state := &xmain.State{Opts: xmain.NewOpts(nil, nil)}
-	registerDagreFlags(state.Opts)
 	registerELKFlags(state.Opts)
 	registerTALAFlags(state.Opts)
 	if err := state.Opts.Flags.Parse(args); err != nil {

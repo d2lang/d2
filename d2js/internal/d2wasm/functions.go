@@ -16,7 +16,6 @@ import (
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2layouts/d2elklayout"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
@@ -28,6 +27,7 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layoutfeatures"
 	"github.com/d2lang/d2/internal/d2renderers/appendix"
 	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/internal/memfs"
@@ -219,7 +219,9 @@ func Validate(args []js.Value) (interface{}, error) {
 	opts := &d2compiler.CompileOptions{UTF16Pos: true, FS: fs}
 	if layout := input.Options.Layout; layout != nil {
 		switch *layout {
-		case "dagre", "elk", "tala":
+		case "dagre":
+			return nil, &WASMError{Message: d2layoutfeatures.RemovedDagreMessage, Code: 400}
+		case "elk", "tala":
 			opts.WarningLayout = *layout
 		default:
 			return nil, &WASMError{Message: fmt.Sprintf("layout option '%s' not recognized", *layout), Code: 400}
@@ -407,7 +409,7 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 	compileOpts.LayoutResolver = func(engine string) (d2graph.LayoutGraph, error) {
 		switch engine {
 		case "dagre":
-			return d2dagrelayout.DefaultLayout, nil
+			return nil, &WASMError{Message: d2layoutfeatures.RemovedDagreMessage, Code: 400}
 		case "elk":
 			return d2elklayout.DefaultLayout, nil
 		case "tala":
@@ -430,12 +432,6 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 
 	if input.Opts != nil && input.Opts.Layout != nil {
 		compileOpts.Layout = input.Opts.Layout
-	}
-
-	if input.Opts.ASCII != nil && *input.Opts.ASCII {
-		if compileOpts.Layout == nil || *compileOpts.Layout == "dagre" {
-			compileOpts.Layout = go2.Pointer("elk")
-		}
 	}
 
 	compileOpts.AnimateProgress = input.Opts.AnimateProgress

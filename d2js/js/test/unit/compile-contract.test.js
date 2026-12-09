@@ -10,7 +10,7 @@ function compileRequest(...args) {
 }
 
 describe("compile request contract", () => {
-  test.each(["dagre", "elk", "tala"])(
+  test.each(["tala", "elk"])(
     "accepts flat %s options for string input",
     async (layout) => {
       expect(await compileRequest("x -> y", { layout })).toEqual({
