@@ -46,6 +46,15 @@ func (s *spreadSite) allows(order fieldOrder) bool {
 	return s == nil || s.compiler == nil || !s.before(order)
 }
 
+// A spread occupies its written position, but direct values on either side
+// of the merge still beat glob defaults.
+func (s *spreadSite) valueWins(specificity bool, incoming, existing implicitKind, existingOrder fieldOrder) bool {
+	if specificity && (incoming^existing)&implicitGlob != 0 {
+		return incoming&implicitGlob == 0
+	}
+	return s.allows(existingOrder)
+}
+
 func (s *spreadSite) place(order fieldOrder) fieldOrder {
 	if s == nil {
 		return order
@@ -122,7 +131,7 @@ func mergeMap(m, overlay *Map, indexed bool, site *spreadSite, at int) {
 		shapeMap := isShapeOptionMap(m)
 		reordered := false
 		for key, order := range overlay.clearedFields {
-			placed := site.place(order)
+			placed := clearedField{site.place(order.fieldOrder), order.fromGlob}
 			var bf *Field
 			name := d2ast.FlatUnquotedString(key)
 			if indexed {
@@ -134,10 +143,16 @@ func mergeMap(m, overlay *Map, indexed bool, site *spreadSite, at int) {
 				if !shapeMap {
 					continue
 				}
-				if site == nil {
+				if indexed && bf.primary != nil && (bf.primary.implicit&implicitGlob != 0) != placed.fromGlob {
+					if placed.fromGlob {
+						continue
+					}
 					m.deleteField(bf)
 					m.recordClearedFieldOrder(key, placed)
-				} else if bf.retainAfter(placed) {
+				} else if site == nil {
+					m.deleteField(bf)
+					m.recordClearedFieldOrder(key, placed)
+				} else if bf.retainAfter(placed.fieldOrder) {
 					reordered = true
 				} else {
 					m.deleteField(bf)
@@ -159,7 +174,11 @@ func mergeMap(m, overlay *Map, indexed bool, site *spreadSite, at int) {
 	for _, of := range overlay.Fields {
 		if key, ok := clearedOptionKey(of.Name); ok && len(m.clearedFields) > 0 {
 			if clearOrder, cleared := m.clearedFields[key]; cleared {
-				if site.allows(clearOrder) {
+				incoming := of.compositeImplicit
+				if of.primary != nil {
+					incoming = of.primary.implicit
+				}
+				if site.valueWins(indexed, incoming, clearOrder.implicit(), clearOrder.fieldOrder) {
 					delete(m.clearedFields, key)
 					if len(m.clearedFields) == 0 {
 						m.clearedFields = nil
@@ -271,7 +290,15 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 			bf.recordShapeChange(ch.prev, ch.next, site.place(ch.order))
 		}
 	}
-	applyPrimary := of.primary != nil && (bf.primary == nil || site.allows(bf.primary.order))
+	specificity := indexed && !ParentMap(bf).inVariableData()
+	applyPrimary := of.primary != nil && (bf.primary == nil || site.valueWins(specificity, of.primary.implicit, bf.primary.implicit, bf.primary.order))
+	classValue := d2ast.Keyword(bf.Name) == "class"
+	if _, oldList := bf.Composite.(*Array); applyPrimary && classValue && oldList {
+		applyPrimary = site.valueWins(specificity, of.primary.implicit, bf.compositeImplicit, bf.compositeOrder)
+		if applyPrimary {
+			bf.setComposite(nil)
+		}
+	}
 	if applyPrimary {
 		bf.primary = of.primary.Copy(bf).(*Scalar)
 		bf.primary.order = site.place(bf.primary.order)
@@ -331,7 +358,7 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 					if !same {
 						skipComposite = true
 						bf.resetShapeOptionsBefore(bf.shapeStartOrder())
-					} else if ofReset && site.allows(bf.mapReset) {
+					} else if ofReset && site != nil && site.allows(bf.mapReset) {
 						bf.shapeStart = ofStart
 						bf.resetShapeOptionsBefore(site.fieldOrder)
 					} else if (bf.shapeStart.sequence == 0 || ofStart.before(bf.shapeStart)) && site.allows(bf.mapReset) {
@@ -352,7 +379,14 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 			site.compiler.noteMapOpening(bf, site.fieldOrder)
 		}
 		_, array := of.Composite.(*Array)
-		if of.Composite != nil && !(array && site.applyArrayReset(bf)) {
+		applyComposite := of.Composite != nil
+		if array && classValue && bf.primary != nil {
+			applyComposite = site.valueWins(specificity, of.compositeImplicit, bf.primary.implicit, bf.primary.order)
+			if applyComposite {
+				bf.primary = nil
+			}
+		}
+		if applyComposite && !(array && site.applyArrayReset(bf)) {
 			if bf.Map() != nil && of.Map() != nil {
 				if site.allows(bf.mapReset) {
 					mergeMap(bf.Map(), of.Map(), indexed, site, site.insertionIndex(bf.Map()))
@@ -363,7 +397,7 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 						bf.compositeImplicit = 0
 					}
 				}
-			} else if site.allows(bf.compositeOrder) {
+			} else if bf.Composite == nil || site.valueWins(specificity && classValue && array, of.compositeImplicit, bf.compositeImplicit, bf.compositeOrder) {
 				beforeFields, beforeEdges := structureCounts(bf.Map())
 				if of.Map() != nil && of.Map().Parent() != of {
 					bf.setComposite(of.copyAliasMap(bf))
@@ -393,7 +427,11 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 		refs = fieldRefsWithin(refs, &site.fieldOrder)
 	}
 	if of.primary != nil && !applyPrimary {
-		bf.References = insertEarlierRefs(bf.References, refs, site)
+		if site == nil {
+			bf.References = slices.Concat(refs, bf.References)
+		} else {
+			bf.References = insertEarlierRefs(bf.References, refs, site)
+		}
 	} else {
 		bf.References = append(bf.References, refs...)
 	}
@@ -409,7 +447,7 @@ func OverlayEdge(be, oe *Edge) {
 }
 
 func overlayEdge(be, oe *Edge, indexed bool, site *spreadSite) {
-	applyPrimary := oe.primary != nil && (be.primary == nil || site.allows(be.primary.order))
+	applyPrimary := oe.primary != nil && (be.primary == nil || site.valueWins(indexed, oe.primary.implicit, be.primary.implicit, be.primary.order))
 	if applyPrimary {
 		be.primary = oe.primary.Copy(be).(*Scalar)
 		be.primary.order = site.place(be.primary.order)
@@ -431,7 +469,11 @@ func overlayEdge(be, oe *Edge, indexed bool, site *spreadSite) {
 		refs = edgeRefsWithin(refs, &site.fieldOrder)
 	}
 	if oe.primary != nil && !applyPrimary {
-		be.References = insertEarlierRefs(be.References, refs, site)
+		if site == nil {
+			be.References = slices.Concat(refs, be.References)
+		} else {
+			be.References = insertEarlierRefs(be.References, refs, site)
+		}
 	} else {
 		be.References = append(be.References, refs...)
 	}
@@ -517,7 +559,7 @@ func OverlaySequenceActor(dst *Map, field *Field) {
 			existing := old.Map().GetField(d2ast.FlatUnquotedString(key))
 			if existing == nil {
 				old.Map().recordClearedFieldOrder(key, order)
-			} else if existing.retainAfter(order) {
+			} else if existing.retainAfter(order.fieldOrder) {
 				reordered = true
 			} else {
 				old.Map().deleteField(existing)

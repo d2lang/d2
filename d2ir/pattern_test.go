@@ -26,8 +26,8 @@ a\*: globbed`)
 		{
 			name: "prefix",
 			run: func(t testing.TB) {
-				m, err := compile(t, `animal: meow
-action: yes
+				m, err := compile(t, `animal
+action
 a*: globbed`)
 				assert.Success(t, err)
 				assertQuery(t, m, 2, 0, nil, "")
@@ -38,8 +38,8 @@ a*: globbed`)
 		{
 			name: "case/1",
 			run: func(t testing.TB) {
-				m, err := compile(t, `animal: meow
-action: yes
+				m, err := compile(t, `animal
+action
 A*: globbed`)
 				assert.Success(t, err)
 				assertQuery(t, m, 2, 0, nil, "")
@@ -62,9 +62,9 @@ Donkey Kong
 		{
 			name: "suffix",
 			run: func(t testing.TB) {
-				m, err := compile(t, `animal: meow
+				m, err := compile(t, `animal
 jingle: loud
-lal: repeated
+lal
 *l: globbed`)
 				assert.Success(t, err)
 				assertQuery(t, m, 3, 0, nil, "")
@@ -76,8 +76,8 @@ lal: repeated
 		{
 			name: "prefix-suffix",
 			run: func(t testing.TB) {
-				m, err := compile(t, `tinker: meow
-thinker: yes
+				m, err := compile(t, `tinker
+thinker
 t*r: globbed`)
 				assert.Success(t, err)
 				assertQuery(t, m, 2, 0, nil, "")
@@ -88,8 +88,8 @@ t*r: globbed`)
 		{
 			name: "prefix-suffix/2",
 			run: func(t testing.TB) {
-				m, err := compile(t, `tinker: meow
-thinker: yes
+				m, err := compile(t, `tinker
+thinker
 t*ink*r: globbed`)
 				assert.Success(t, err)
 				assertQuery(t, m, 2, 0, nil, "")
@@ -100,8 +100,8 @@ t*ink*r: globbed`)
 		{
 			name: "prefix-suffix/3",
 			run: func(t testing.TB) {
-				m, err := compile(t, `tinkertinker: meow
-thinkerthinker: yes
+				m, err := compile(t, `tinkertinker
+thinkerthinker
 t*ink*r*t*inke*: globbed`)
 				assert.Success(t, err)
 				assertQuery(t, m, 2, 0, nil, "")
@@ -112,8 +112,8 @@ t*ink*r*t*inke*: globbed`)
 		{
 			name: "nested/prefix-suffix/3",
 			run: func(t testing.TB) {
-				m, err := compile(t, `animate.constant.tinkertinker: meow
-astronaut.constant.thinkerthinker: yes
+				m, err := compile(t, `animate.constant.tinkertinker
+astronaut.constant.thinkerthinker
 a*n*t*.constant.t*ink*r*t*inke*: globbed`)
 				assert.Success(t, err)
 				assertQuery(t, m, 6, 0, nil, "")

@@ -83,6 +83,16 @@ func (c *compiler) _import(imp *d2ast.Import, importer Node) (Node, bool) {
 	i := len(c.filterImports)
 	c.filterImports = append(c.filterImports, filterImport{site: importer, source: imp})
 	node, ok := c.__import(imp, importTemplateSafeAt(importer), fieldImport)
+	if ok && len(c.globRefContextStack) != 0 {
+		// The import supplies the value of this glob; a cached direct
+		// import of the same file must keep its own provenance.
+		switch src := node.(type) {
+		case *Field:
+			src.markImplicit(implicitGlob)
+		case *Map:
+			src.markImplicit(implicitGlob)
+		}
+	}
 	if ok && NodeBoardKind(importer) != "" {
 		switch src := node.(type) {
 		case *Map:

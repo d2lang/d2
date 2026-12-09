@@ -189,11 +189,8 @@ a.class: poster
 			t.Fatalf("expected a.shape map, got %v", laterShape)
 		}
 		gotSrc := laterShape.Map().GetField(d2ast.FlatUnquotedString("src"))
-		if gotSrc == nil || gotSrc.Primary() == nil || gotSrc.Primary().String() != "./later.png" {
-			t.Fatalf("later filtered glob src = %v, want ./later.png", gotSrc)
-		}
-		if laterShape.Map().HasClearedField("src") {
-			t.Fatal("expected later filtered glob to clear clearedFields[src]")
+		if gotSrc != nil || !laterShape.Map().HasClearedField("src") {
+			t.Fatalf("later filtered glob overrode direct null: src = %v", gotSrc)
 		}
 	})
 

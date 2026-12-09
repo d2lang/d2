@@ -140,6 +140,31 @@ steps: {change: {
 	}
 }
 
+func TestScenarioClassStyleOverridesGlobDuringTransition(t *testing.T) {
+	root, err := compileTween(t, `vars.d2-config: {animate-interval: 1s; animate-duration: 32ms}
+classes.cool: {width: 100; style.fill: blue}
+classes.warm: {width: 140; style.fill: red}
+*.style.fill: green
+*.width: 80
+a.class: cool
+scenarios: {warm: {a.class: warm}}
+`, d2ir.CompileOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	board := tweenField(root, "scenarios", "warm").Map()
+	if len(board.TweenFrames) != 2 {
+		t.Fatalf("got %d frames", len(board.TweenFrames))
+	}
+	mid := board.TweenFrames[1]
+	if fill := tweenText(t, mid, "a", "style", "fill"); fill != "#800080" {
+		t.Errorf("midpoint fill = %q, want the class midpoint #800080", fill)
+	}
+	if width := tweenText(t, mid, "a", "width"); width != "120" {
+		t.Errorf("midpoint width = %q, want the class midpoint 120", width)
+	}
+}
+
 func TestScenarioReturnsToClassStyle(t *testing.T) {
 	root, err := compileTween(t, `vars.d2-config: {animate-interval: 1s; animate-duration: 32ms}
 classes: {

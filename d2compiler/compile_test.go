@@ -4032,8 +4032,8 @@ nostar -> 1star: { class: path }
 				tassert.Equal(t, 3, len(g.Objects))
 				tassert.Equal(t, "dragon_ball", g.Objects[0].Classes[0])
 				tassert.Equal(t, "", g.Objects[0].Label.Value)
-				// Class field overrides primary
-				tassert.Equal(t, "", g.Objects[1].Label.Value)
+				// An explicitly authored shorthand label overrides the class.
+				tassert.Equal(t, "*", g.Objects[1].Label.Value)
 				tassert.Equal(t, "**", g.Objects[2].Label.Value)
 				tassert.Equal(t, "orange", g.Objects[0].Style.Fill.Value)
 				tassert.Equal(t, "red", g.Objects[1].Style.Fill.Value)

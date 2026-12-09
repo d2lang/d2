@@ -12,7 +12,7 @@
       },
       "primary": {
         "value": {
-          "range": "TestCompile/patterns/prefix-suffix/3.d2,2:17:56-2:24:63",
+          "range": "TestCompile/patterns/prefix-suffix/3.d2,2:17:45-2:24:52",
           "value": [
             {
               "string": "globbed",
@@ -51,7 +51,7 @@
           "context": {
             "edge": null,
             "key": {
-              "range": "TestCompile/patterns/prefix-suffix/3.d2,0:0:0-0:18:18",
+              "range": "TestCompile/patterns/prefix-suffix/3.d2,0:0:0-0:12:12",
               "key": {
                 "range": "TestCompile/patterns/prefix-suffix/3.d2,0:0:0-0:12:12",
                 "path": [
@@ -69,17 +69,7 @@
                 ]
               },
               "primary": {},
-              "value": {
-                "unquoted_string": {
-                  "range": "TestCompile/patterns/prefix-suffix/3.d2,0:14:14-0:18:18",
-                  "value": [
-                    {
-                      "string": "meow",
-                      "raw_string": "meow"
-                    }
-                  ]
-                }
-              }
+              "value": {}
             }
           },
           "due_to_glob": false,
@@ -89,7 +79,7 @@
     },
     {
       "name": {
-        "range": "TestCompile/patterns/prefix-suffix/3.d2,1:0:19-1:14:33",
+        "range": "TestCompile/patterns/prefix-suffix/3.d2,1:0:13-1:14:27",
         "value": [
           {
             "string": "thinkerthinker",
@@ -99,7 +89,7 @@
       },
       "primary": {
         "value": {
-          "range": "TestCompile/patterns/prefix-suffix/3.d2,2:17:56-2:24:63",
+          "range": "TestCompile/patterns/prefix-suffix/3.d2,2:17:45-2:24:52",
           "value": [
             {
               "string": "globbed",
@@ -111,7 +101,7 @@
       "references": [
         {
           "string": {
-            "range": "TestCompile/patterns/prefix-suffix/3.d2,1:0:19-1:14:33",
+            "range": "TestCompile/patterns/prefix-suffix/3.d2,1:0:13-1:14:27",
             "value": [
               {
                 "string": "thinkerthinker",
@@ -120,11 +110,11 @@
             ]
           },
           "key_path": {
-            "range": "TestCompile/patterns/prefix-suffix/3.d2,1:0:19-1:14:33",
+            "range": "TestCompile/patterns/prefix-suffix/3.d2,1:0:13-1:14:27",
             "path": [
               {
                 "unquoted_string": {
-                  "range": "TestCompile/patterns/prefix-suffix/3.d2,1:0:19-1:14:33",
+                  "range": "TestCompile/patterns/prefix-suffix/3.d2,1:0:13-1:14:27",
                   "value": [
                     {
                       "string": "thinkerthinker",
@@ -138,13 +128,13 @@
           "context": {
             "edge": null,
             "key": {
-              "range": "TestCompile/patterns/prefix-suffix/3.d2,1:0:19-1:19:38",
+              "range": "TestCompile/patterns/prefix-suffix/3.d2,1:0:13-1:14:27",
               "key": {
-                "range": "TestCompile/patterns/prefix-suffix/3.d2,1:0:19-1:14:33",
+                "range": "TestCompile/patterns/prefix-suffix/3.d2,1:0:13-1:14:27",
                 "path": [
                   {
                     "unquoted_string": {
-                      "range": "TestCompile/patterns/prefix-suffix/3.d2,1:0:19-1:14:33",
+                      "range": "TestCompile/patterns/prefix-suffix/3.d2,1:0:13-1:14:27",
                       "value": [
                         {
                           "string": "thinkerthinker",
@@ -156,17 +146,7 @@
                 ]
               },
               "primary": {},
-              "value": {
-                "unquoted_string": {
-                  "range": "TestCompile/patterns/prefix-suffix/3.d2,1:16:35-1:19:38",
-                  "value": [
-                    {
-                      "string": "yes",
-                      "raw_string": "yes"
-                    }
-                  ]
-                }
-              }
+              "value": {}
             }
           },
           "due_to_glob": false,

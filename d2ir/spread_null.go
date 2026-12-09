@@ -7,9 +7,10 @@ import (
 )
 
 type spreadNull struct {
-	field  *Field
-	order  fieldOrder
-	source d2ast.Node
+	fromGlob bool
+	field    *Field
+	order    fieldOrder
+	source   d2ast.Node
 }
 
 func isCaptionFill(f *Field) bool {
@@ -24,6 +25,11 @@ func isCaptionFill(f *Field) bool {
 
 func (c *compiler) setFieldPrimary(f *Field, value d2ast.Scalar) {
 	old := f.primary
+	// A class scalar and a list select the same property. Other D2 fields
+	// can intentionally have both a primary and a composite value.
+	if _, list := f.Composite.(*Array); list && d2ast.Keyword(f.Name) == "class" {
+		f.setComposite(nil)
+	}
 	order := c.assignmentOrder()
 	f.primary = &Scalar{parent: f, Value: value, order: order, implicit: c.currentImplicit(ParentMap(f))}
 	if _, null := value.(*d2ast.Null); null && IsVar(ParentMap(f)) {
@@ -59,7 +65,7 @@ func (c *compiler) collectSpreadNulls(dst, src *Map, site *spreadSite) {
 		}
 		if from.templateNull != nil {
 			order := site.place(*from.templateNull)
-			c.spreadNulls = append(c.spreadNulls, spreadNull{to, order, site.source.LastRef().AST()})
+			c.spreadNulls = append(c.spreadNulls, spreadNull{fromGlob: from.primary != nil && from.primary.implicit&implicitGlob != 0, field: to, order: order, source: site.source.LastRef().AST()})
 		}
 		if from.Map() != nil && to.Map() != nil {
 			c.collectSpreadNulls(to.Map(), from.Map(), site)
@@ -87,6 +93,24 @@ func (c *compiler) finishSpreadNulls() {
 			continue
 		}
 		m := ParentMap(f)
+		if _, option := clearedOptionKey(f.Name); option && isShapeOptionMap(m) && f.primary != nil {
+			// An explicit value and a glob clear (or vice versa) have a
+			// definite winner even if the later declaration was expanded first.
+			if deletion.fromGlob != (f.primary.implicit&implicitGlob != 0) {
+				f.templateNull = nil
+				if !deletion.fromGlob {
+					m.recordClearedField(f.Name, order, false)
+					m.deleteField(f)
+				}
+				continue
+			}
+			if _, null := f.primary.Value.(*d2ast.Null); null {
+				m.recordClearedField(f.Name, order, deletion.fromGlob)
+				m.deleteField(f)
+				f.templateNull = nil
+				continue
+			}
+		}
 		m.rememberSequenceDeletion(f, order)
 		f.templateNull = nil
 		// Resolve reserved properties at the use site. A variable named
@@ -108,7 +132,7 @@ func (c *compiler) finishSpreadNulls() {
 		if f.retainAfter(order) {
 			reorder[m] = true
 		} else {
-			m.recordClearedField(f.Name, order)
+			m.recordClearedField(f.Name, order, deletion.fromGlob)
 			m.deleteField(f)
 		}
 	}

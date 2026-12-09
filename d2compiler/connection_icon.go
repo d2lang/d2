@@ -11,10 +11,27 @@ import (
 	"github.com/d2lang/d2/d2target"
 )
 
+// A connection's icon URL and icon.shape are alternative sources for a
+// single icon. They can arrive through separate class and object maps.
+func (c *compiler) acceptIconSource(edge *d2graph.Edge, value *d2ir.Scalar) bool {
+	if edge == nil {
+		return true
+	}
+	rank := c.rank(value)
+	if rank < c.edgeIconRanks[edge] {
+		return false
+	}
+	if c.edgeIconRanks == nil {
+		c.edgeIconRanks = make(map[*d2graph.Edge]propertyRank)
+	}
+	c.edgeIconRanks[edge] = rank
+	return true
+}
+
 func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f *d2ir.Field, imageIconStyle *d2graph.Style) {
 	hasPrimary := false
 	isNull := false
-	if f.Primary() != nil {
+	if f.Primary() != nil && c.acceptIconSource(edge, f.Primary()) {
 		if _, ok := f.Primary().Value.(*d2ast.Null); ok {
 			isNull = true
 			attrs.Icon = nil
@@ -72,6 +89,9 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 					}
 				}
 				c.errorf(fieldErrorNode(child), "connection icon.shape must be one of %s", strings.Join(d2target.ConnectionIconShapes, ", "))
+				continue
+			}
+			if !c.acceptIconSource(edge, child.Primary()) {
 				continue
 			}
 			if child.Primary() != nil && child.Composite == nil {

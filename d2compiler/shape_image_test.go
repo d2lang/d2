@@ -850,7 +850,7 @@ glob_*: { shape.src: null }
 			"sub_then_null":            "./override.png",
 			"import_spread_clear":      "./override.png",
 			"import_spread_then_local": "./local.png",
-			"glob_a":                   "./glob_a.png",
+			"glob_a":                   "./default.png",
 		}
 		for id, wantPath := range want {
 			obj := byID[id]
@@ -880,7 +880,7 @@ a: { class: poster; shape.src: null; icon: ./override.png }
 			}
 		})
 
-		t.Run("later_glob_overrides_earlier_null", func(t *testing.T) {
+		t.Run("explicit_null_overrides_later_glob", func(t *testing.T) {
 			for _, tc := range []struct {
 				name, source string
 			}{
@@ -908,8 +908,8 @@ a.class: poster
 						t.Fatalf("Compile() unexpected error: %v", err)
 					}
 					a := g.Objects[0]
-					if a.Icon == nil || a.Icon.Path != "./later.png" || a.ImageFit != d2target.ImageCover {
-						t.Fatalf("a: got icon=%v fit=%q, want ./later.png cover", a.Icon, a.ImageFit)
+					if a.Icon == nil || a.Icon.Path != "./override.png" || a.ImageFit != d2target.ImageCover {
+						t.Fatalf("a: got icon=%v fit=%q, want ./override.png cover", a.Icon, a.ImageFit)
 					}
 				})
 			}

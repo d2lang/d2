@@ -82,7 +82,7 @@ func (m *Map) sortFieldsByDeclaration() {
 // each later occurrence, including a bare key that recreated a cleared field.
 func (m *Map) discardBefore(site fieldOrder) {
 	for key, order := range m.clearedFields {
-		if !site.before(order) {
+		if !site.before(order.fieldOrder) {
 			delete(m.clearedFields, key)
 		}
 	}
@@ -136,7 +136,7 @@ func (f *Field) retainAfter(site fieldOrder) bool {
 				remember(m.Fields[0].declaration)
 			}
 			for _, order := range m.clearedFields {
-				remember(order)
+				remember(order.fieldOrder)
 			}
 			if len(m.Fields)+len(m.Edges) == 0 && len(m.clearedFields) == 0 && !site.before(f.compositeOrder) {
 				f.setComposite(nil)

@@ -125,9 +125,9 @@ func (m *Map) nestDeclarationOrder(site *fieldOrder) {
 		return
 	}
 	if len(m.clearedFields) > 0 {
-		nested := make(map[string]fieldOrder, len(m.clearedFields))
+		nested := make(map[string]clearedField, len(m.clearedFields))
 		for key, order := range m.clearedFields {
-			nested[key] = order.within(site)
+			nested[key] = clearedField{order.within(site), order.fromGlob}
 		}
 		m.clearedFields = nested
 	}

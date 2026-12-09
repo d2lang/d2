@@ -101,12 +101,12 @@ b -> a: keep
 (* -> *)[*]: changed {&label: original; style.stroke: green}`
 	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(src), nil)
 	assert.Success(t, err)
-	assert.String(t, "changed", g.Root.Children["a"].Label.Value)
+	assert.String(t, "original", g.Root.Children["a"].Label.Value)
 	assert.String(t, "green", g.Root.Children["a"].Style.Fill.Value)
 	assert.String(t, "keep", g.Root.Children["b"].Label.Value)
 	assert.True(t, g.Root.Children["b"].Style.Fill == nil)
 	assert.Equal(t, 2, len(g.Edges))
-	assert.String(t, "changed", g.Edges[0].Label.Value)
+	assert.String(t, "original", g.Edges[0].Label.Value)
 	assert.String(t, "green", g.Edges[0].Style.Stroke.Value)
 	assert.String(t, "keep", g.Edges[1].Label.Value)
 	assert.True(t, g.Edges[1].Style.Stroke == nil)
@@ -123,13 +123,14 @@ prod: {
   (* -> *)[*]: {&src.label: outside; label: wrong scope}
   (* -> *)[*]: {&src.label: old; style.stroke: red}
   (* -> *)[*]: {&dst.absent.shape: rectangle; style.fill: red}
-  (* -> *)[*]: {&src.label: ready; &dst.label: standby; &dst.shape: rectangle; &src.style.opacity: 1; label: matched}
+  (* -> *)[*]: {&src.label: ready; &dst.label: standby; &dst.shape: rectangle; &src.style.opacity: 1; tooltip: matched}
 }
 `
 	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(src), nil)
 	assert.Success(t, err)
 	assert.Equal(t, 1, len(g.Edges))
-	assert.String(t, "matched", g.Edges[0].Label.Value)
+	assert.String(t, "initial", g.Edges[0].Label.Value)
+	assert.String(t, "matched", g.Edges[0].Tooltip.Value)
 	assert.True(t, g.Edges[0].Style.Stroke == nil)
 	assert.True(t, g.Edges[0].Style.Fill == nil)
 }
