@@ -179,6 +179,13 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 		if err != nil {
 			return nil, nil, err
 		}
+		// The library owns feature validation only when it selects the engine.
+		// A custom resolver may implement additional placement constraints.
+		if strings.EqualFold(*compileOpts.Layout, "elk") {
+			if err := checkELKBoards(g); err != nil {
+				return nil, nil, err
+			}
+		}
 		compileOpts.LayoutFunc = layout
 		if strings.EqualFold(*compileOpts.Layout, "tala") {
 			if compileOpts.RouterResolver == nil {
@@ -562,6 +569,20 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 		childBase.graph, childBase.tweenFrom, childBase.geometry = l, l, stepGeometry
 	}
 	return d, geometry, nil
+}
+
+func checkELKBoards(g *d2graph.Graph) error {
+	if err := d2layoutfeatures.Check("elk", g); err != nil {
+		return err
+	}
+	for _, children := range [][]*d2graph.Graph{g.Layers, g.Scenarios, g.Steps} {
+		for _, child := range children {
+			if err := checkELKBoards(child); err != nil {
+				return fmt.Errorf("board %q: %w", child.Name, err)
+			}
+		}
+	}
+	return nil
 }
 
 func builtinLayout(name string) (d2graph.LayoutGraph, error) {
