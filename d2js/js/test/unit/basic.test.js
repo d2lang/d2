@@ -1,3 +1,4 @@
+import { rejects } from "node:assert/strict";
 import { expect, test, describe } from "bun:test";
 import { D2 } from "../../dist/node-esm/index.js";
 
@@ -422,10 +423,10 @@ container.child -> outside
         const implicit = await d2.compile(source, { ascii });
         const explicit = await d2.compile(source, { ascii, layout: "tala" });
         expect(implicit.diagram).toEqual(explicit.diagram);
-        await expect(d2.compile(source, { ascii, layout: "dagre" })).rejects.toThrow(/dagre.*removed/i);
+        await rejects(d2.compile(source, { ascii, layout: "dagre" }), /dagre.*removed/i);
       }
-      await expect(d2.validate(source, { layout: "dagre" })).rejects.toThrow(/dagre.*removed/i);
-      await expect(d2.compile("", { layout: "dagre" })).rejects.toThrow(/dagre.*removed/i);
+      await rejects(d2.validate(source, { layout: "dagre" }), /dagre.*removed/i);
+      await rejects(d2.compile("", { layout: "dagre" }), /dagre.*removed/i);
     } finally {
       await d2.dispose();
     }
