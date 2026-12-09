@@ -22,9 +22,9 @@ Never return a diagram without compiling and looking at the rendered output. D2 
      ```bash
      d2 validate --warn unmatched-glob --warn overwritten-style diagram.d2
      ```
-  2. Render a preview PNG (`--layout=tala` for nested containers) and open it to inspect visually:
+  2. Render a preview PNG and open it to inspect visually:
      ```bash
-     d2 --layout=tala diagram.d2 /tmp/d2-preview.png
+     d2 diagram.d2 /tmp/d2-preview.png
      ```
   3. For animated diagrams (`steps`, `scenarios`, or `animate-interval`), inspect pacing and continuity before finishing:
      ```bash
@@ -46,9 +46,8 @@ Inspect the rendered PNG or storyboard for:
 ## 2. Layout Engines & Visual Taste
 
 1. **Choose the right layout engine**:
-   - `tala` (`vars.d2-config.layout-engine: tala`, bundled and free since v0.9): default for container-heavy architecture diagrams and step animations. Per-container `direction`, `top`/`left`, and object-relative `near: other_shape` work **only in TALA**.
+   - TALA is the default. It supports container-heavy architecture diagrams and step animations. Per-container `direction`, `top`/`left`, and object-relative `near: other_shape` work **only in TALA**.
    - `elk`: switch to ELK when strict left-to-right order matters on symmetric or bidirectional graphs (if TALA flips flow direction) or on dense >100-node diagrams.
-   - `dagre`: fast default for simple flat DAGs (does not support container `width`/`height` or ancestor-to-descendant edges).
 2. **One focal accent, quiet neutrals, dark-mode safety**: start from a calm theme (`theme: "Neutral Grey"` or `"Neutral Default"`) and define semantic `classes` so **at most 1-2 focal nodes or paths** carry an accent. Avoid rainbow fills, `shadow: true`, and `3d: true` unless requested. **Never pair `dark-theme` with hardcoded light `style.fill` hexes in `classes`** (classes do not branch on dark mode — use `theme-overrides` + `dark-theme-overrides` and stroke-only emphasis for dual-mode diagrams). Set `style.fill: transparent` at root when embedding on slides or mixed backgrounds.
 3. **Keep boards digestible**: aim for <=12-15 shapes on an overview board. Push subsystem detail into linked `layers` instead of cramming 30+ boxes onto one canvas.
 4. **Short, scannable labels**: concise node names; 1-3 word edge labels (`HTTPS`, `writes`, `OrderPlaced`). Use `direction: right` for flows and `direction: down` for hierarchies.

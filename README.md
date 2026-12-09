@@ -61,6 +61,11 @@ Save `x -> y -> z` in a file named `hello.d2`, then run the following command to
 d2 hello.d2
 ```
 
+In the next release, TALA is the default layout engine and ELK is available with
+`d2 --layout=elk hello.d2`. To preview the new geometry with D2 v0.11.0,
+run `d2 --layout=tala hello.d2`. See the [layout migration notes](./docs/layout-migration.md)
+before upgrading existing diagrams.
+
 With [uv](https://docs.astral.sh/uv/), run the native CLI directly with `uvx d2lang hello.d2`.
 
 Run `d2 validate hello.d2` to check a diagram for errors and warnings. Add

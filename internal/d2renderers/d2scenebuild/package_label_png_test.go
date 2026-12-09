@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/internal/d2renderers/d2raster"
@@ -66,7 +65,7 @@ func TestPackageCodeLabelPNGKeepsNotchClear(t *testing.T) {
   width: 250
   height: 250
 }`,
-			layout: d2dagrelayout.DefaultLayout,
+			layout: d2talalayout.DefaultLayout,
 		},
 		{
 			name: "tala sketch top-center go code label keeps package notch clear",

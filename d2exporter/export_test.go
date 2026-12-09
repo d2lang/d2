@@ -16,7 +16,7 @@ import (
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2layouts"
@@ -260,7 +260,7 @@ func run(t *testing.T, tc testCase) {
 	assert.JSON(t, nil, err)
 
 	graphInfo := d2layouts.NestedGraphInfo(g.Root)
-	err = d2layouts.LayoutNested(ctx, g, graphInfo, d2dagrelayout.DefaultLayout, d2layouts.DefaultRouter)
+	err = d2layouts.LayoutNested(ctx, g, graphInfo, d2talalayout.DefaultLayout, d2talalayout.RouteEdges)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +382,7 @@ rounded_cls: {
 }
 
 func layoutResolver(engine string) (d2graph.LayoutGraph, error) {
-	return d2dagrelayout.DefaultLayout, nil
+	return d2talalayout.DefaultLayout, nil
 }
 
 func compile(ctx context.Context, d2 string) (*d2target.Diagram, error) {
@@ -390,7 +390,7 @@ func compile(ctx context.Context, d2 string) (*d2target.Diagram, error) {
 	opts := &d2lib.CompileOptions{
 		Ruler:          ruler,
 		LayoutResolver: layoutResolver,
-		Layout:         go2.Pointer("dagre"),
+		Layout:         go2.Pointer("tala"),
 	}
 	d, _, e := d2lib.Compile(ctx, d2, opts)
 	return d, e

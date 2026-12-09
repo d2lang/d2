@@ -8,7 +8,7 @@ import (
 
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2exporter"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/lib/textmeasure"
@@ -21,7 +21,7 @@ func main() {
 	ruler, _ := textmeasure.NewRuler()
 	_ = graph.SetDimensions(nil, ruler, nil, nil)
 	ctx := context.Background()
-	_ = d2dagrelayout.Layout(ctx, graph, nil)
+	_ = d2talalayout.Layout(ctx, graph, nil)
 	diagram, _ := d2exporter.Export(ctx, graph, nil, nil)
 	diagram.Config = config
 	out, _ := d2svg.Render(diagram, &d2svg.RenderOpts{

@@ -5,16 +5,13 @@ import (
 	"fmt"
 
 	"github.com/d2lang/d2/d2format"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2oracle"
 )
 
 // Remember to add if err != nil checks in production.
 func main() {
-	_, graph, _ := d2lib.Compile(context.Background(), "x -> y", &d2lib.CompileOptions{
-		LayoutFunc: d2dagrelayout.DefaultLayout,
-	})
+	_, graph, _ := d2lib.Compile(context.Background(), "x -> y", nil)
 
 	// Create a shape with the ID, "meow"
 	graph, _, _ = d2oracle.Create(graph, nil, "meow")

@@ -17,8 +17,8 @@ import (
 	"github.com/d2lang/util-go/go2"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2layouts/d2elklayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
@@ -1455,7 +1455,7 @@ func run(t *testing.T, tc testCase) {
 		if strings.EqualFold(engine, "elk") {
 			return d2elklayout.DefaultLayout, nil
 		}
-		return d2dagrelayout.DefaultLayout, nil
+		return d2talalayout.DefaultLayout, nil
 	}
 	renderOpts := &d2svg.RenderOpts{
 		Sketch:  go2.Pointer(true),

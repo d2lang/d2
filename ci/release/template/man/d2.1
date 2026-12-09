@@ -276,17 +276,12 @@ Higher settings preserve finer detail.
 .It Fl -browser Ar true
 Browser executable that watch opens. Setting to 0 opens no browser
 .Ns .
-.It Fl l , -layout Ar dagre
-Set the diagram layout engine to the passed string. For a list of available options, run
-.Ar layout
-.Ns .
-.It Fl -dagre-nodesep Ar pixels
-Set the spacing between nodes in a Dagre rank.
-.It Fl -dagre-edgesep Ar pixels
-Set the spacing between edges in a Dagre layout.
-Both Dagre settings accept nonnegative whole pixels.
-Values in the diagram take precedence over the corresponding flags, for example
-.Li "vars: {d2-config: {data: {dagre-nodesep: 200; dagre-edgesep: 30}}}" .
+.It Fl l , -layout Ar engine
+Select the layout engine. The default is TALA. Use
+.Fl -layout Ns =elk
+to select ELK. Run
+.Nm d2 layout
+to list the engines in this build.
 .It Fl -elk-algorithm Ar algorithm
 Select the ELK layout algorithm. The default is layered.
 Other choices for connected diagrams are force, stress, mrtree and radial.
