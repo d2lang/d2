@@ -80,3 +80,48 @@ func TestInventoryPackingKeepsConnectedAndDirectedContents(t *testing.T) {
 		})
 	}
 }
+
+func TestInventoryPackingTranslatesConstrainedSiblingAsAUnit(t *testing.T) {
+	src := handoffGraph(t, `direction: right
+ source -> catalogue -> target
+ catalogue: { washer; spring; screw; nut; clip }
+ catalogue -> panel
+ panel: {
+   width: 550
+   height: 260
+   sensors: {one; two; three}
+   status: Ready {label.near: outside-right-center}
+ }
+ `)
+	input, err := newSeedInput(t.Context(), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := runLocalSeeds(t.Context(), input, []int64{1}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	packed, err := inventoryPackingCandidate(t.Context(), src, input, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if packed.graph == base.graph {
+		t.Fatal("expected a trial for the independent catalogue")
+	}
+	before := map[layoutgraph.EntityID]*layoutgraph.Node{}
+	for _, n := range base.graph.Nodes {
+		before[n.ID] = n
+	}
+	for _, n := range packed.graph.Nodes {
+		p := before[n.ID]
+		if *n.D2ID == "panel" {
+			if n.Width != p.Width || n.Height != p.Height {
+				t.Fatalf("constrained panel changed from %gx%g to %gx%g", p.Width, p.Height, n.Width, n.Height)
+			}
+		} else if n.Container != nil && (*n.Container.D2ID == "panel" || *n.Container.D2ID == "panel.sensors") {
+			if n.Width != p.Width || n.Height != p.Height || n.TopLeft.X-n.Container.TopLeft.X != p.TopLeft.X-p.Container.TopLeft.X || n.TopLeft.Y-n.Container.TopLeft.Y != p.TopLeft.Y-p.Container.TopLeft.Y || n.Label.Position != p.Label.Position {
+				t.Fatalf("constrained subtree geometry changed for %s", *n.D2ID)
+			}
+		}
+	}
+}
