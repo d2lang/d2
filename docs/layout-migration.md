@@ -14,7 +14,9 @@ d2 --layout=tala diagram.d2 after.svg
 ```
 
 Compare node placement, edge routes and labels, canvas size, and any layouts that
-depend on a particular reading order. Check every board in a presentation and
+depend on a particular reading order. For example, TALA may arrange a simple
+chain horizontally. Add `direction: down` at the top of the file to request a
+top-to-bottom layout. Check every board in a presentation and
 review image snapshots and generated documentation. For an exact reproduction
 of an old render, keep the original output or pin the D2 version used to make it.
 
