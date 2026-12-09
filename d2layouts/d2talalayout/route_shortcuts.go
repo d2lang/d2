@@ -8,6 +8,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -123,7 +124,7 @@ func shortcutPorts(e *layoutgraph.Edge, n, other *layoutgraph.Node, old, next *g
 		if side != oldSide && (len(slots) != 0 || len(neighbors[oldSide]) != 0) {
 			continue
 		}
-		slices.Sort(slots)
+		xsort.Ordered(slots)
 		slots = slices.Compact(slots)
 		axis := 1 - side/2
 		lo, hi := box[1-axis], box[3-axis]
@@ -374,7 +375,7 @@ func (env shortcutEnvironment) tracks(e *layoutgraph.Edge) [2][]float64 {
 				coords = append(coords, box[axis], box[axis+2])
 			}
 		}
-		slices.Sort(coords)
+		xsort.Ordered(coords)
 		coords = slices.Compact(coords)
 		for i := 1; i < len(coords); i++ {
 			if coords[i]-coords[i-1] >= 24 {
@@ -385,7 +386,7 @@ func (env shortcutEnvironment) tracks(e *layoutgraph.Edge) [2][]float64 {
 			v, _ := runPoint(p, axis)
 			result[axis] = append(result[axis], v)
 		}
-		slices.Sort(result[axis])
+		xsort.Ordered(result[axis])
 		result[axis] = slices.Compact(result[axis])
 	}
 	return result
