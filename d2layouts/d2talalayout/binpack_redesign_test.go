@@ -126,9 +126,18 @@ c3 <-> d3
 	d := compileRoutingDiagram(t, t.Context(), source, 1, nil)
 	byID := shapesByID(d)
 	pairs := [][2]string{{"a1", "b1"}, {"a2", "b2"}, {"a3", "b3"}, {"c1", "d1"}, {"c2", "d2"}, {"c3", "d3"}}
+	firstSrc, firstDst := byID[pairs[0][0]], byID[pairs[0][1]]
+	horizontal := firstSrc.Pos.X < firstDst.Pos.X && firstSrc.Pos.Y == firstDst.Pos.Y
+	vertical := firstSrc.Pos.Y < firstDst.Pos.Y && firstSrc.Pos.X == firstDst.Pos.X
+	if !horizontal && !vertical {
+		t.Fatalf("first pair %s (%v) <-> %s (%v) is neither left-to-right nor top-to-bottom", pairs[0][0], firstSrc.Pos, pairs[0][1], firstDst.Pos)
+	}
 	for _, p := range pairs {
 		src, dst := byID[p[0]], byID[p[1]]
-		if !(src.Pos.Y < dst.Pos.Y) {
+		if horizontal && !(src.Pos.X < dst.Pos.X && src.Pos.Y == dst.Pos.Y) {
+			t.Errorf("expected consistent left-to-right pair %s (%v) <-> %s (%v)", p[0], src.Pos, p[1], dst.Pos)
+		}
+		if vertical && !(src.Pos.Y < dst.Pos.Y && src.Pos.X == dst.Pos.X) {
 			t.Errorf("expected consistent top-to-bottom pair %s (%v) <-> %s (%v)", p[0], src.Pos, p[1], dst.Pos)
 		}
 	}
@@ -315,7 +324,8 @@ blank_ob: {
 				}
 				rowCenters = append(rowCenters, float64(c.Pos.X)+float64(c.Width)/2)
 
-				firstY := byID[row.children[1]].Pos.Y
+				ref := byID[row.children[1]]
+				firstY := ref.Pos.Y
 				for i, id := range row.children {
 					s, ok := byID[id]
 					if !ok {
@@ -327,16 +337,32 @@ blank_ob: {
 							t.Fatalf("declaration order broken in %s between %s (%v) and %s (%v)", row.container, row.children[i-1], prev.Pos, id, s.Pos)
 						}
 					}
-					if math.Abs(float64(s.Pos.Y-firstY)) > 5 {
-						t.Fatalf("shape %s misaligned or wrapped (Y=%d vs row Y=%d)", id, s.Pos.Y, firstY)
+					// When sibling grids carry outside-top labels, an unlabeled spacer taller
+					// than the grid body cannot shift past rowH without expanding the row, so
+					// alignRowBodyTops shifts it down by its full slack until its bottom matches.
+					wantY := firstY
+					if row.container == "blank_ot" {
+						if extra := s.Height - ref.Height; extra > 0 {
+							wantY -= extra
+						}
+					}
+					if math.Abs(float64(s.Pos.Y-wantY)) > 5 {
+						t.Fatalf("shape %s misaligned or wrapped (Y=%d vs expected Y=%d)", id, s.Pos.Y, wantY)
 					}
 				}
 			}
 
-			// Specifically assert blank_ot's unlabeled spacers align their body tops
-			// with OutsideTopLeft (verifying alignRowBodyTops held end-to-end).
-			if got, want := byID["blank_ot.blank1"].Pos.Y, byID["blank_ot.OutsideTopLeft"].Pos.Y; got != want {
-				t.Fatalf("blank_ot.blank1 Y=%d != blank_ot.OutsideTopLeft Y=%d", got, want)
+			// Specifically assert blank_ot's unlabeled spacers shift downward by the
+			// full available row slack under alignRowBodyTops (aligning body tops
+			// when blank1 fits within OutsideTopLeft's height, or bottoms when taller).
+			b1, ot := byID["blank_ot.blank1"], byID["blank_ot.OutsideTopLeft"]
+			wantBlank1Y := ot.Pos.Y
+			if extra := b1.Height - ot.Height; extra > 0 {
+				wantBlank1Y -= extra
+			}
+			if got := b1.Pos.Y; got != wantBlank1Y {
+				t.Fatalf("blank_ot.blank1 Y=%d != expected Y=%d (blank1 H=%d, OutsideTopLeft Y=%d H=%d)",
+					got, wantBlank1Y, b1.Height, ot.Pos.Y, ot.Height)
 			}
 
 			// 2. All 5 rows share one centered vertical spine.

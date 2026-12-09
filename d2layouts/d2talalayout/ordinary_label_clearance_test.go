@@ -10,10 +10,13 @@ import (
 )
 
 func TestOrdinaryTerminalClearsOutsideLabel(t *testing.T) {
-	d := compileRoutingDiagram(t, t.Context(), `Gateway: Event dispatch { label.near: outside-top-left }
+	d := compileRoutingDiagram(t, t.Context(), `Gateway: Event dispatch { label.near: outside-top-left; width: 149; height: 66 }
+Observer: { width: 111; height: 66 }
 Observer -> Gateway
+Writer: { width: 91; height: 66 }
 Writer -> Gateway
 Gateway -> Observer
+Queue: { width: 91; height: 66 }
 Gateway -> Queue
 `, 3, &d2svg.RenderOpts{})
 	gateway := d.Shapes[0]

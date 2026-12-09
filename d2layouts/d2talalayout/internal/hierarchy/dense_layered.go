@@ -1352,7 +1352,7 @@ func routeDenseTableColumnEdge(e *layoutgraph.Edge, slot int, style DenseRouteSt
 	}
 
 	if sameSide {
-		outX := math.Round(max(srcRight, dstRight)+32.0+float64(slot)*14.0)
+		outX := math.Round(max(srcRight, dstRight) + 32.0 + float64(slot)*14.0)
 		if style == DenseRouteOrtho {
 			return simplifyOrthoDensePoints([]*geo.Point{p0, geo.NewPoint(outX, p0.Y), geo.NewPoint(outX, p1.Y), p1}), false, true
 		}
@@ -2633,6 +2633,61 @@ func deconflictDenseEdgeLabels(nodes []*layoutgraph.Node, chains []*denseEdgeCha
 		}
 	}
 
+	// Pairwise symmetric-slide pass: when two crossing labels remain trapped at
+	// a local minimum (e.g. both at 0.50 in a tight gap where moving only one
+	// still overlaps the other or hits a node), jointly slide the pair apart.
+	pairCandidates := [...]float64{0.32, 0.68, 0.28, 0.72, 0.24, 0.76, 0.20, 0.80, 0.36, 0.64}
+	for i := 0; i < len(labeledIdx); i++ {
+		for j := i + 1; j < len(labeledIdx); j++ {
+			if !overlaps(placedLabels[i], placedLabels[j]) {
+				continue
+			}
+			curCostI, _ := evalCandidate(i, chosenPcts[i], len(labeledIdx), i)
+			curCostJ, _ := evalCandidate(j, chosenPcts[j], len(labeledIdx), j)
+			// Subtract double-counted mutual overlap penalty (800 counted once each).
+			bestPairCost := curCostI + curCostJ - 800.0
+			bestPI, bestPJ := chosenPcts[i], chosenPcts[j]
+			bestBoxI, bestBoxJ := placedLabels[i], placedLabels[j]
+
+			// Pre-evaluate candidate positions ignoring the partner (i <-> j).
+			type candEval struct {
+				pct  float64
+				cost float64
+				box  box2D
+			}
+			evalWithoutPartner := func(idx, partner int) []candEval {
+				out := make([]candEval, 0, len(pairCandidates))
+				for _, pct := range pairCandidates {
+					c, lb := evalCandidate(idx, pct, len(labeledIdx), idx)
+					if overlaps(lb, placedLabels[partner]) {
+						c -= 800.0
+					}
+					out = append(out, candEval{pct: pct, cost: c, box: lb})
+				}
+				return out
+			}
+			candsI := evalWithoutPartner(i, j)
+			candsJ := evalWithoutPartner(j, i)
+			for _, ci := range candsI {
+				for _, cj := range candsJ {
+					total := ci.cost + cj.cost
+					if overlaps(ci.box, cj.box) {
+						total += 800.0
+					}
+					if total < bestPairCost-1e-6 {
+						bestPairCost = total
+						bestPI, bestPJ = ci.pct, cj.pct
+						bestBoxI, bestBoxJ = ci.box, cj.box
+					}
+				}
+			}
+			if bestPI != chosenPcts[i] || bestPJ != chosenPcts[j] {
+				chosenPcts[i], chosenPcts[j] = bestPI, bestPJ
+				placedLabels[i], placedLabels[j] = bestBoxI, bestBoxJ
+			}
+		}
+	}
+
 	for idx, ei := range labeledIdx {
 		e := chains[ei].edge
 		e.Label.Position = label.UnlockedMiddle
@@ -2649,9 +2704,9 @@ func CountGeometricCrossings(g *layoutgraph.Graph) int64 {
 		return 0
 	}
 	type sampledEdge struct {
-		pts                []geo.Point
-		minX, minY         float64
-		maxX, maxY         float64
+		pts        []geo.Point
+		minX, minY float64
+		maxX, maxY float64
 	}
 	sampled := make([]sampledEdge, 0, len(g.Edges))
 	for _, e := range g.Edges {

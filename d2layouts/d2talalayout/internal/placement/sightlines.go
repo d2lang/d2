@@ -14,6 +14,12 @@ import (
 // PlaceSightlines edits only a private candidate. Keep other components rigid
 // and let the normal packer put them back around the new drawing.
 func PlaceSightlines(ctx context.Context, g *layoutgraph.Graph) (bool, error) {
+	return PlaceSightlinesWithMaxArea(ctx, g, 0)
+}
+
+// PlaceSightlinesWithMaxArea behaves like PlaceSightlines while constraining a
+// single-component mesh search to stay within maxArea when maxArea > 0.
+func PlaceSightlinesWithMaxArea(ctx context.Context, g *layoutgraph.Graph, maxArea float64) (bool, error) {
 	if len(g.Nodes) > 64 || len(g.Edges) > 128 {
 		return false, nil
 	}
@@ -33,7 +39,11 @@ func PlaceSightlines(ctx context.Context, g *layoutgraph.Graph) (bool, error) {
 		if m == nil || len(m.links) <= len(m.boxes) {
 			continue
 		}
-		ok, err := m.search(ctx)
+		partMaxArea := max(m.area(), part.Area()) * 1.1
+		if len(parts) == 1 && maxArea > 0 {
+			partMaxArea = maxArea
+		}
+		ok, err := m.search(ctx, partMaxArea)
 		if err != nil {
 			return false, err
 		}
@@ -77,6 +87,10 @@ type sightMesh struct {
 	incident [][]int
 }
 
+func meshFaceInset(half float64) float64 {
+	return max(min(meshCornerInset, 0.45*half), .1*half)
+}
+
 func newMesh(g *layoutgraph.Graph) *sightMesh {
 	m := &sightMesh{incident: make([][]int, len(g.Nodes))}
 	index := make(map[*layoutgraph.Node]int)
@@ -107,7 +121,7 @@ func newMesh(g *layoutgraph.Graph) *sightMesh {
 		for _, v := range []int{l.a, l.b} {
 			b := m.boxes[v]
 			face := max(b.w, b.h)
-			if face < max(meshCornerInset, .1*face)+l.spread() {
+			if face < meshFaceInset(face)+l.spread() {
 				return nil
 			}
 		}
@@ -123,10 +137,10 @@ func (a meshBox) port(b meshBox, spread, offset float64) geo.Point {
 		return geo.Point{X: a.x, Y: a.y}
 	}
 	if math.Abs(x)*a.h >= math.Abs(y)*a.w {
-		limit := max(0, a.h-max(meshCornerInset, .1*a.h)-spread)
+		limit := max(0, a.h-meshFaceInset(a.h)-spread)
 		return geo.Point{X: a.x + math.Copysign(a.w, x), Y: a.y + min(limit, max(-limit, y*a.w/math.Abs(x))) + math.Copysign(1, x)*offset}
 	}
-	limit := max(0, a.w-max(meshCornerInset, .1*a.w)-spread)
+	limit := max(0, a.w-meshFaceInset(a.w)-spread)
 	return geo.Point{X: a.x + min(limit, max(-limit, x*a.h/math.Abs(y))) - math.Copysign(1, y)*offset, Y: a.y + math.Copysign(a.h, y)}
 }
 
@@ -195,36 +209,45 @@ func (l *meshLink) crosses(k *meshLink) bool {
 	return t*(t-d) < 0 && s*(s-d) < 0
 }
 
-func (l *meshLink) sharedPorts(k *meshLink) (geo.Point, geo.Point, bool) {
+func (l *meshLink) sharedPorts(k *meshLink) (geo.Point, geo.Point, int, bool) {
 	var p, q geo.Point
+	var sharedNode int
 	switch {
 	case l.a == k.a:
-		p, q = l.p, k.p
+		p, q, sharedNode = l.p, k.p, l.a
 	case l.a == k.b:
-		p, q = l.p, k.q
+		p, q, sharedNode = l.p, k.q, l.a
 	case l.b == k.a:
-		p, q = l.q, k.p
+		p, q, sharedNode = l.q, k.p, l.b
 	case l.b == k.b:
-		p, q = l.q, k.q
+		p, q, sharedNode = l.q, k.q, l.b
 	default:
-		return p, q, false
+		return p, q, -1, false
 	}
-	return p, q, true
+	return p, q, sharedNode, true
 }
 
-func (l *meshLink) pairCost(k *meshLink, coarse bool) float64 {
-	p, q, shared := l.sharedPorts(k)
+func (a meshBox) minPortGap() float64 {
+	return min(meshPortGap, max(10.0, 0.6*min(a.w, a.h)))
+}
+
+func (a meshBox) portTarget() float64 {
+	return min(meshPortTarget, max(14.0, min(a.w, a.h)))
+}
+
+func (m *sightMesh) pairCost(l, k *meshLink) float64 {
+	p, q, sharedNode, shared := l.sharedPorts(k)
 	if !shared {
 		if l.crosses(k) {
-			return 18 * float64(len(l.edges)*len(k.edges))
+			return 36 * float64(len(l.edges)*len(k.edges))
 		}
 		return 0
 	}
-	if coarse {
+	if m.coarse {
 		return 0
 	}
 	x, y := p.X-q.X, p.Y-q.Y
-	gap := meshPortTarget + l.spread() + k.spread()
+	gap := m.boxes[sharedNode].portTarget() + l.spread() + k.spread()
 	if x*x+y*y >= gap*gap {
 		return 0
 	}
@@ -307,7 +330,7 @@ func (m *sightMesh) localCost(i int, hard float64) float64 {
 				continue
 			}
 			if k < j || other.a != i && other.b != i {
-				penalty += l.pairCost(other, m.coarse)
+				penalty += m.pairCost(l, other)
 			}
 		}
 	}
@@ -362,19 +385,36 @@ func (m *sightMesh) spring(rng *rand.Rand) {
 // A fixed work budget and a private random stream keep the choice independent
 // of worker scheduling. Early moves can pass through obstructions. Only fully
 // separated drawings compete at the end of each cooling pass.
-func (m *sightMesh) search(ctx context.Context) (bool, error) {
-	rng := rand.New(rand.NewPCG(1, 2))
+func (m *sightMesh) crossings() int {
+	n := 0
+	for i := range m.links {
+		for j := range i {
+			if m.links[i].crosses(&m.links[j]) {
+				n += len(m.links[i].edges) * len(m.links[j].edges)
+			}
+		}
+	}
+	return n
+}
+
+func (m *sightMesh) search(ctx context.Context, maxArea float64) (bool, error) {
 	start := slices.Clone(m.boxes)
 	var best []meshBox
+	bestCrossings := math.MaxInt
 	bestCost := math.Inf(1)
 	steps := min(18000, len(m.boxes)*410)
 	// Spend the remaining work on alternative spacings on small graphs.
 	// On larger meshes the cost of a move grows with the incident edge set.
-	maxArea := m.area() * 1.1
+	if maxArea <= 0 {
+		maxArea = m.area() * 1.1
+	}
 	for run, pitch := range []float64{40, 48, 54, 38, 44, 36, 50, 42} {
 		if run >= 4 && run*steps > 65000 {
 			break
 		}
+		// Seed each trial independently so an upstream layout difference in
+		// run 0 cannot scramble the fresh topology starts in runs 1..7.
+		rng := rand.New(rand.NewPCG(uint64(run+1), 2))
 		copy(m.boxes, start)
 		if run > 0 {
 			m.spring(rng)
@@ -388,7 +428,7 @@ func (m *sightMesh) search(ctx context.Context) (bool, error) {
 		// First solve the topology with center rays. Then open room for the
 		// separate ports and refine the actual segments at a finer pitch.
 		m.coarse = true
-		if err := m.cool(ctx, rng, pitch, steps); err != nil {
+		if err := m.cool(ctx, rng, pitch, steps, 0); err != nil {
 			return false, err
 		}
 		for i := range m.boxes {
@@ -403,13 +443,13 @@ func (m *sightMesh) search(ctx context.Context) (bool, error) {
 		} else {
 			pitch *= .95
 		}
-		if err := m.cool(ctx, rng, pitch, steps); err != nil {
+		if err := m.cool(ctx, rng, pitch, steps, maxArea); err != nil {
 			return false, err
 		}
 		// Tighten spare space when the actual lanes still fit. Try a
 		// little extra room too, for a near miss at a large junction.
 		placed := slices.Clone(m.boxes)
-		for _, scale := range []float64{1, .96, .92, .88, 1.05, 1.10} {
+		for _, scale := range []float64{1, .96, .92, .88, .84, .80, .76, .72, 1.05, 1.10} {
 			for i, b := range placed {
 				m.boxes[i].x = b.x * scale
 				m.boxes[i].y = b.y * scale
@@ -420,9 +460,12 @@ func (m *sightMesh) search(ctx context.Context) (bool, error) {
 			if m.area() > maxArea {
 				continue
 			}
-			if cost := m.validCost(); cost < bestCost {
-				bestCost = cost
-				best = slices.Clone(m.boxes)
+			if cost := m.validCost(); !math.IsInf(cost, 1) {
+				if crs := m.crossings(); crs < bestCrossings || (crs == bestCrossings && cost < bestCost) {
+					bestCrossings = crs
+					bestCost = cost
+					best = slices.Clone(m.boxes)
+				}
 			}
 		}
 	}
@@ -440,10 +483,19 @@ func (m *sightMesh) search(ctx context.Context) (bool, error) {
 
 // Cooling gradually prioritizes clearance over wire length. Swaps are
 // scored as two successive moves so shared costs are counted just once.
-func (m *sightMesh) cool(ctx context.Context, rng *rand.Rand, pitch float64, steps int) error {
+func (m *sightMesh) cool(ctx context.Context, rng *rand.Rand, pitch float64, steps int, maxArea float64) error {
 	dirs := [8][2]float64{{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}}
 	for i := range m.links {
 		m.update(i)
+	}
+	areaPenalty := func(hard float64) float64 {
+		if maxArea <= 0 || m.coarse {
+			return 0
+		}
+		if over := m.area() - maxArea; over > 0 {
+			return over * .0002 * hard
+		}
+		return 0
 	}
 	for step := range steps {
 		if step%64 == 0 && ctx.Err() != nil {
@@ -453,8 +505,10 @@ func (m *sightMesh) cool(ctx context.Context, rng *rand.Rand, pitch float64, ste
 		hard := .25 + 2*f*f
 		temp := 18.
 		if !m.coarse {
-			hard = .18 + 6*f*f
-			temp = 12
+			// Retain low-crossing topology discovered in the coarse pass while
+			// still allowing local port and clearance adjustments.
+			hard = .60 + 6*f*f
+			temp = 10
 		}
 		i := rng.IntN(len(m.boxes))
 		old := m.boxes[i]
@@ -478,15 +532,15 @@ func (m *sightMesh) cool(ctx context.Context, rng *rand.Rand, pitch float64, ste
 		if swap {
 			b.x, b.y = other.x, other.y
 		}
-		before := m.localCost(i, hard)
+		before := m.localCost(i, hard) + areaPenalty(hard)
 		m.move(i, b)
-		delta := m.localCost(i, hard) - before
+		delta := m.localCost(i, hard) + areaPenalty(hard) - before
 		if swap {
 			next := other
 			next.x, next.y = old.x, old.y
-			delta -= m.localCost(j, hard)
+			delta -= m.localCost(j, hard) + areaPenalty(hard)
 			m.move(j, next)
-			delta += m.localCost(j, hard)
+			delta += m.localCost(j, hard) + areaPenalty(hard)
 		}
 		if delta > 0 && rng.Float64() > math.Exp(-delta/(temp*math.Exp(-6*f))) {
 			m.move(i, old)
@@ -503,6 +557,7 @@ func (m *sightMesh) cool(ctx context.Context, rng *rand.Rand, pitch float64, ste
 // neighbor's exact axis only if the entire drawing remains clear and improves.
 func (m *sightMesh) align(ctx context.Context, maxArea float64) error {
 	cost := m.validCost()
+	bestCrossings := m.crossings()
 	for i, links := range m.incident {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -522,11 +577,14 @@ func (m *sightMesh) align(ctx context.Context, maxArea float64) error {
 				trial.y = b.y
 			}
 			m.move(i, trial)
-			if next := m.validCost(); next < cost && m.area() <= maxArea {
-				cost = next
-			} else {
-				m.move(i, a)
+			if next := m.validCost(); !math.IsInf(next, 1) && m.area() <= maxArea {
+				if crs := m.crossings(); crs < bestCrossings || (crs == bestCrossings && next < cost) {
+					bestCrossings = crs
+					cost = next
+					continue
+				}
 			}
+			m.move(i, a)
 		}
 	}
 	return nil
@@ -553,12 +611,16 @@ func (m *sightMesh) footprint() float64 {
 func (a meshBox) accepts(p, q geo.Point, length float64) bool {
 	x, y := p.X-a.x, p.Y-a.y
 	if math.Abs(x) >= a.w-.01 {
-		return math.Abs(y) <= a.h-max(meshCornerInset, .1*a.h)+.001 && (q.X-p.X)*math.Copysign(1, x) >= .45*length
+		return math.Abs(y) <= a.h-meshFaceInset(a.h)+.001 && (q.X-p.X)*math.Copysign(1, x) >= .45*length
 	}
-	return math.Abs(x) <= a.w-max(meshCornerInset, .1*a.w)+.001 && (q.Y-p.Y)*math.Copysign(1, y) >= .45*length
+	return math.Abs(x) <= a.w-meshFaceInset(a.w)+.001 && (q.Y-p.Y)*math.Copysign(1, y) >= .45*length
 }
 
 func (l *meshLink) clearOf(k *meshLink) bool {
+	return l.clearOfMinGap(k, 14)
+}
+
+func (l *meshLink) clearOfMinGap(k *meshLink, minGap float64) bool {
 	if l.crosses(k) {
 		if l.a == k.a || l.b == k.b || l.b == k.a || l.a == k.b {
 			return false
@@ -567,7 +629,7 @@ func (l *meshLink) clearOf(k *meshLink) bool {
 		u, v := k.q.X-k.p.X, k.q.Y-k.p.Y
 		return math.Abs(x*v-y*u) >= .5*math.Hypot(x, y)*math.Hypot(u, v)
 	}
-	return min(l.p.DistanceToLine(&k.p, &k.q), l.q.DistanceToLine(&k.p, &k.q), k.p.DistanceToLine(&l.p, &l.q), k.q.DistanceToLine(&l.p, &l.q)) >= 14
+	return min(l.p.DistanceToLine(&k.p, &k.q), l.q.DistanceToLine(&k.p, &k.q), k.p.DistanceToLine(&l.p, &l.q), k.q.DistanceToLine(&l.p, &l.q)) >= minGap
 }
 
 func (m *sightMesh) validCost() float64 {
@@ -586,10 +648,10 @@ func (m *sightMesh) validCost() float64 {
 		cost += m.linkCost(l, 8)
 		for j := range i {
 			k := &m.links[j]
-			if p, q, shared := l.sharedPorts(k); shared && math.Hypot(p.X-q.X, p.Y-q.Y) < meshPortGap+l.spread()+k.spread() {
+			if p, q, sharedNode, shared := l.sharedPorts(k); shared && math.Hypot(p.X-q.X, p.Y-q.Y) < m.boxes[sharedNode].minPortGap()+l.spread()+k.spread() {
 				return math.Inf(1)
 			}
-			cost += 8 * l.pairCost(k, false)
+			cost += 8 * m.pairCost(l, k)
 		}
 		for lane := range l.edges {
 			offset := meshLaneGap*float64(lane) - l.spread()
@@ -605,7 +667,11 @@ func (m *sightMesh) validCost() float64 {
 				}
 			}
 			for j := range lanes {
-				if !line.clearOf(&lanes[j]) {
+				minGap := 14.0
+				if _, _, sharedNode, shared := line.sharedPorts(&lanes[j]); shared {
+					minGap = min(minGap, m.boxes[sharedNode].minPortGap())
+				}
+				if !line.clearOfMinGap(&lanes[j], minGap) {
 					return math.Inf(1)
 				}
 			}

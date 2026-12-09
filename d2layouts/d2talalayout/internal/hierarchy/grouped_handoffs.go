@@ -85,7 +85,7 @@ func PlaceGroupedHandoffs(ctx context.Context, g *layoutgraph.Graph, declaration
 		for _, n := range side {
 			needed := float64(len(n.Edges)) * layoutgraph.MinArrowheadClearance
 			if len(n.Edges) > 1 && n.Height < needed {
-				if n.DesiredHeight != nil || n.Shape.AspectRatio1() || needed > n.Height+min(n.Width, n.Height) {
+				if n.DesiredHeight != nil || n.Shape.AspectRatio1() || needed > n.Height+max(min(n.Width, n.Height), layoutgraph.MinFaceGrowthBudget) {
 					return false, nil
 				}
 				n.Height = needed

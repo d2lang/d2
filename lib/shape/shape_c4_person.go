@@ -20,7 +20,7 @@ const (
 var c4PersonKind = shapeKind{
 	typ:             C4_PERSON_TYPE,
 	paddingX:        10,
-	paddingY:        defaultPadding,
+	paddingY:        30,
 	innerBox:        c4PersonInnerBox,
 	dimensionsToFit: c4PersonDimensionsToFit,
 	path:            bodyPath,

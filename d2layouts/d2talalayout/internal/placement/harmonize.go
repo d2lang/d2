@@ -324,6 +324,74 @@ func subgraphFlowAxisCounts(sg *layoutgraph.Graph) (horiz, vert int) {
 }
 
 func transposeSubgraphToVertical(ctx context.Context, sg *layoutgraph.Graph, root *layoutgraph.Node, guard *limits.WorkGuard) error {
+	ok, err := transposeSubgraph(ctx, sg, root, guard, func() bool {
+		horiz, vert := subgraphFlowAxisCounts(sg)
+		return vert > horiz
+	})
+	if err != nil {
+		return err
+	}
+	_ = ok
+	return nil
+}
+
+// orientSubgraphsAroundObstacles checks whether any unpinned rotatable subgraph
+// inside a fixed container overlaps projected ancestor/sibling obstacles in its
+// normalized (0,0) frame, and transposes it 90 degrees when doing so strictly
+// reduces obstacle overlaps.
+func orientSubgraphsAroundObstacles(
+	ctx context.Context,
+	g *layoutgraph.Graph,
+	root *layoutgraph.Node,
+	subgraphs []*layoutgraph.Graph,
+	localObstacles []geo.Box,
+) error {
+	if root == nil || root.FixedTopLeft == nil || root.DesiredWidth != nil || root.DesiredHeight != nil || len(localObstacles) == 0 || g.Direction(root) != geo.NONE {
+		return ctx.Err()
+	}
+	guard, err := limits.NewWorkGuard(ctx, "OrientSubgraphsAroundObstacles", limits.MaxEngineWorkUnits)
+	if err != nil {
+		return err
+	}
+	countOverlaps := func(sg *layoutgraph.Graph) int {
+		tl, br := sg.BoundingBox()
+		if tl == nil || br == nil {
+			return 0
+		}
+		box := geo.Box{
+			TopLeft: geo.NewPoint(0, 0),
+			Width:   br.X - tl.X,
+			Height:  br.Y - tl.Y,
+		}
+		overlaps := 0
+		for _, o := range localObstacles {
+			if o.TopLeft != nil && o.Width > 0 && o.Height > 0 && box.Overlaps(o) {
+				overlaps++
+			}
+		}
+		return overlaps
+	}
+	for _, sg := range subgraphs {
+		if err := guard.Step(); err != nil {
+			return err
+		}
+		if len(sg.Nodes) < 3 || !isRotatablePeerFlow(g, sg) {
+			continue
+		}
+		before := countOverlaps(sg)
+		if before == 0 {
+			continue
+		}
+		if _, err := transposeSubgraph(ctx, sg, root, guard, func() bool {
+			return countOverlaps(sg) < before
+		}); err != nil {
+			return err
+		}
+	}
+	return guard.Finish()
+}
+
+func transposeSubgraph(ctx context.Context, sg *layoutgraph.Graph, root *layoutgraph.Node, guard *limits.WorkGuard, accept func() bool) (bool, error) {
 	saved := make([]geo.Point, len(sg.Nodes))
 	for i, n := range sg.Nodes {
 		saved[i] = *n.TopLeft
@@ -334,8 +402,7 @@ func transposeSubgraphToVertical(ctx context.Context, sg *layoutgraph.Graph, roo
 		}
 	}
 
-	// Reflect node centers across the main diagonal (cx, cy) -> (cy, cx),
-	// mapping left-to-right flow cleanly to top-to-bottom flow.
+	// Reflect node centers across the main diagonal (cx, cy) -> (cy, cx).
 	for _, n := range sg.Nodes {
 		cx := n.TopLeft.X + n.Width/2
 		cy := n.TopLeft.Y + n.Height/2
@@ -357,7 +424,7 @@ func transposeSubgraphToVertical(ctx context.Context, sg *layoutgraph.Graph, roo
 		for _, axis := range []layoutAxis{horizontalAxis, verticalAxis} {
 			if err := guard.Step(); err != nil {
 				restore()
-				return err
+				return false, err
 			}
 			if err := compaction(ctx, sg, compactionOptions{
 				axis:         axis,
@@ -366,7 +433,7 @@ func transposeSubgraphToVertical(ctx context.Context, sg *layoutgraph.Graph, roo
 				transition:   transition,
 			}); err != nil {
 				restore()
-				return err
+				return false, err
 			}
 		}
 	}
@@ -375,25 +442,24 @@ func transposeSubgraphToVertical(ctx context.Context, sg *layoutgraph.Graph, roo
 	tl, br := sg.BoundingBox()
 	if tl == nil || br == nil || br.X-tl.X > limits.MaxGraphSize || br.Y-tl.Y > limits.MaxGraphSize {
 		restore()
-		return nil
+		return false, nil
 	}
 	for i := 0; i < len(sg.Nodes); i++ {
 		for j := i + 1; j < len(sg.Nodes); j++ {
 			if sg.Nodes[i].DoesOverlap(sg.Nodes[j]) {
 				restore()
-				return nil
+				return false, nil
 			}
 		}
 	}
 
-	// Orient cleanly top-to-bottom (and left-to-right on secondary axis).
 	if err := direct(ctx, sg, sg.Nodes, root, directOptions{}); err != nil {
 		restore()
-		return err
+		return false, err
 	}
-	horiz, vert := subgraphFlowAxisCounts(sg)
-	if vert <= horiz {
+	if !accept() {
 		restore()
+		return false, nil
 	}
-	return nil
+	return true, nil
 }

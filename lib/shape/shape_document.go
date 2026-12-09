@@ -16,8 +16,8 @@ const (
 
 var documentKind = shapeKind{
 	typ:             DOCUMENT_TYPE,
-	paddingX:        defaultPadding,
-	paddingY:        defaultPadding * docPathInnerBottom / docPathHeight,
+	paddingX:        defaultPaddingX,
+	paddingY:        defaultPaddingY,
 	innerBox:        documentInnerBox,
 	dimensionsToFit: documentDimensionsToFit,
 	path:            documentPath,

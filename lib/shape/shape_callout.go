@@ -14,8 +14,8 @@ const (
 
 var calloutKind = shapeKind{
 	typ:             CALLOUT_TYPE,
-	paddingX:        defaultPadding,
-	paddingY:        defaultPadding / 2,
+	paddingX:        defaultPaddingX,
+	paddingY:        16,
 	innerBox:        calloutInnerBox,
 	dimensionsToFit: calloutDimensionsToFit,
 	path:            calloutPath,

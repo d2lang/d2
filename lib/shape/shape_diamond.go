@@ -9,8 +9,8 @@ import (
 
 var diamondKind = shapeKind{
 	typ:             DIAMOND_TYPE,
-	paddingX:        defaultPadding / 4,
-	paddingY:        defaultPadding / 2,
+	paddingX:        10,
+	paddingY:        14,
 	innerBox:        diamondInnerBox,
 	dimensionsToFit: diamondDimensionsToFit,
 	path:            diamondPath,

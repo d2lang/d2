@@ -19,8 +19,8 @@ const (
 
 var packageKind = shapeKind{
 	typ:             PACKAGE_TYPE,
-	paddingX:        defaultPadding,
-	paddingY:        .8 * defaultPadding,
+	paddingX:        defaultPaddingX,
+	paddingY:        defaultPaddingY,
 	innerBox:        packageInnerBox,
 	labelBox:        packageLabelBox,
 	dimensionsToFit: packageDimensionsToFit,

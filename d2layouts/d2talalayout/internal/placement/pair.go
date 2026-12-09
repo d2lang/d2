@@ -99,6 +99,7 @@ func balancePair(ctx context.Context, g *layoutgraph.Graph) error {
 // when it also shortens the longest side.
 func moreBalanced(w, h, oldW, oldH float64) bool {
 	skew, before := layoutgraph.Skew(w, h), layoutgraph.Skew(oldW, oldH)
+	const pairSkewWeight = 0.05
 	return max(w, h) < max(oldW, oldH) && skew < before &&
-		layoutgraph.BalancedArea(w*h, skew) < layoutgraph.BalancedArea(oldW*oldH, before)
+		w*h*(1+pairSkewWeight*skew) < oldW*oldH*(1+pairSkewWeight*before)
 }

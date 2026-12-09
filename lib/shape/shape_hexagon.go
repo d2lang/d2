@@ -9,8 +9,8 @@ import (
 
 var hexagonKind = shapeKind{
 	typ:             HEXAGON_TYPE,
-	paddingX:        defaultPadding / 2,
-	paddingY:        defaultPadding / 2,
+	paddingX:        16,
+	paddingY:        14,
 	innerBox:        hexagonInnerBox,
 	dimensionsToFit: hexagonDimensionsToFit,
 	path:            hexagonPath,

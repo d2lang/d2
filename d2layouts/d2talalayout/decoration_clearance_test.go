@@ -47,8 +47,8 @@ Gate: Approval {left: 60; top: 145; width: 105; height: 60; icon: "https://examp
 		{"space inside frame", "Office: Review {\n" + nodes + "\n}", "OUTSIDE_TOP_CENTER", 299, 327},
 		{"no space above board", nodes, "OUTSIDE_BOTTOM_CENTER", 113, 177},
 		{"fixed caption", "Office: Review {\n" + nodes + "\nLead.label.near: outside-bottom-center\n}", "OUTSIDE_BOTTOM_CENTER", 299, 327},
-		{"visible connection", "Office: Review {\n" + nodes + "\nGate -> Archive\n}", "OUTSIDE_BOTTOM_CENTER", 457, 330},
-		{"external near connection", "Office: Review {\n" + nodes + "\n}\nExtras: {near: top-center}\nOffice.Lead -> Extras", "OUTSIDE_BOTTOM_CENTER", 299, 413},
+		{"visible connection", "Office: Review {\n" + nodes + "\nGate -> Archive\n}", "OUTSIDE_BOTTOM_CENTER", 439, 327},
+		{"external near connection", "Office: Review {\n" + nodes + "\n}\nExtras: {near: top-center}\nOffice.Lead -> Extras", "OUTSIDE_BOTTOM_CENTER", 299, 391},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := compileRoutingDiagram(t, t.Context(), tc.source, 1, nil)

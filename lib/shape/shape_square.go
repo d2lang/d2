@@ -7,8 +7,8 @@ import (
 var squareKind = shapeKind{
 	typ:         SQUARE_TYPE,
 	rectangular: true,
-	paddingX:    defaultPadding,
-	paddingY:    defaultPadding,
+	paddingX:    defaultPaddingX,
+	paddingY:    defaultPaddingY,
 }
 
 func NewSquare(box *geo.Box) Shape {

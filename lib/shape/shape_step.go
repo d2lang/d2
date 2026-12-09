@@ -11,8 +11,8 @@ const STEP_WEDGE_WIDTH = 35.0
 
 var stepKind = shapeKind{
 	typ:             STEP_TYPE,
-	paddingX:        defaultPadding / 4,
-	paddingY:        defaultPadding + STEP_WEDGE_WIDTH,
+	paddingX:        10,
+	paddingY:        defaultPaddingY + STEP_WEDGE_WIDTH,
 	innerBox:        stepInnerBox,
 	dimensionsToFit: stepDimensionsToFit,
 	path:            stepPath,

@@ -188,6 +188,10 @@ func (ovg *OVG) addDirectedFacePorts(node *layoutgraph.Node, guard *ovgBuildGuar
 	ovg.Ports[node] = make([]*OVGNode, 0, 12+entryCount+exitCount)
 
 	addUniformFace := func(side geo.Orientation, count int) error {
+		if ovg.directedUniformFaces == nil {
+			ovg.directedUniformFaces = make(map[*layoutgraph.Node]portDirectionSet)
+		}
+		ovg.directedUniformFaces[node] |= newPortDirectionSet(side)
 		inset := directedFacePortInset(faceLen, count)
 		usable := faceLen - 2*inset
 		if usable < 0 {

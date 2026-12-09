@@ -190,13 +190,21 @@ func judgeNestedPlacement(ctx context.Context, incumbent, candidate seedResult) 
 		// genuine forward rank boundary at the same number of forward pairs.
 		clearerRanks := separatedAfter > separatedBefore && candidate.score.area < incumbent.score.area
 		moreForward := to > from
+		staggeredWin := false
 		if !declaresDirection(g) {
 			// A symmetry trial needs to earn its alignment without adding
 			// bends or large detours. Count turns directly because the
 			// incumbent may still have clusters excluded from its penalty.
 			longer := before.RouteLength > 0 && after.RouteLength > before.RouteLength*1.35
-			if (longer || countRouteBends(g) > countRouteBends(incumbent.graph)) && hierarchy.HasStaggeredFan(incumbent.graph) {
-				return incumbent, nil
+			staggered := hierarchy.HasStaggeredFan(incumbent.graph)
+			if staggered {
+				afterBends, beforeBends := countRouteBends(g), countRouteBends(incumbent.graph)
+				if longer || afterBends > beforeBends {
+					return incumbent, nil
+				}
+				if afterBends < beforeBends && candidate.score.area < incumbent.score.area {
+					staggeredWin = true
+				}
 			}
 			// Downward reading order is only a guess here. Do not reward it
 			// at the cost of readability or a large increase in wire length.
@@ -204,7 +212,7 @@ func judgeNestedPlacement(ctx context.Context, incumbent, candidate seedResult) 
 				moreForward, clearerRanks = false, false
 			}
 		}
-		if moreForward || clearerRanks || candidate.score.compare(incumbent.score) < 0 || (candidate.score.area < incumbent.score.area && routing.NestedWireCost(g) <= routing.NestedWireCost(incumbent.graph)) {
+		if moreForward || clearerRanks || staggeredWin || candidate.score.compare(incumbent.score) < 0 || (candidate.score.area < incumbent.score.area && routing.NestedWireCost(g) <= routing.NestedWireCost(incumbent.graph)) {
 			candidate.seed = incumbent.seed
 			return candidate, nil
 		}
@@ -245,6 +253,38 @@ func hasNestedContainer(g *layoutgraph.Graph) bool {
 		}
 	}
 	return false
+}
+
+// prefersNestedDirection reports whether a nested-hierarchy lookahead candidate
+// honors a declared direction strictly better than the incumbent without
+// sacrificing a clean drawing: it must keep the canvas smaller, add no defects,
+// and stay within a half-point of the incumbent's penalty (never trading a
+// zero-penalty drawing for extra bends).
+func prefersNestedDirection(ctx context.Context, incumbent, candidate seedResult) (bool, error) {
+	if !declaresDirection(candidate.graph) {
+		return false, nil
+	}
+	if incumbent.score.penalty == 0 || candidate.score.penalty > incumbent.score.penalty+1.0 || candidate.score.area >= incumbent.score.area {
+		return false, nil
+	}
+	from, _ := nestedForwardEdges(incumbent.graph)
+	to, _ := nestedForwardEdges(candidate.graph)
+	if to <= from {
+		return false, nil
+	}
+	before, err := quality.Inspect(ctx, incumbent.graph)
+	if err != nil {
+		return false, err
+	}
+	after, err := quality.Inspect(ctx, candidate.graph)
+	if err != nil {
+		return false, err
+	}
+	return after.HiddenTerminals <= before.HiddenTerminals &&
+		after.NodeOverlaps <= before.NodeOverlaps &&
+		after.RouteObstructions <= before.RouteObstructions &&
+		after.TextOcclusions <= before.TextOcclusions &&
+		after.Crossings <= before.Crossings, nil
 }
 
 // A cross-frame arrow follows the direction in its lowest enclosing scope,

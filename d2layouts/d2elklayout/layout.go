@@ -814,6 +814,12 @@ func layoutWith(ctx context.Context, g *d2graph.Graph, opts *ConfigurableOpts, s
 
 		startIndex, endIndex = edge.TraceToShape(points, startIndex, endIndex)
 		points = points[startIndex : endIndex+1]
+		if mrTree && rootRoute && edge.Src.Parent == edge.Dst.Parent {
+			if detoured := routeMrTreeAroundObstacles(edge, points, opts); detoured != nil {
+				startIndex, endIndex = edge.TraceToShape(detoured, 0, len(detoured)-1)
+				points = detoured[startIndex : endIndex+1]
+			}
+		}
 
 		if edge.Label.Value != "" {
 			edge.LabelPosition = store.stringPointer(label.InsideMiddleCenter.String())
@@ -875,6 +881,106 @@ func trimMrTreeBends(edge *d2graph.Edge) []*geo.Point {
 	bends = slices.CompactFunc(bends[first:], (*geo.Point).Equals)
 	points = append(points[:1], bends...)
 	return append(points, end)
+}
+
+// Eclipse ELK's mrtree skips multi-level detours in shouldSkipMultiLevelGap when
+// a wide source/target shifts gapIndex to 0, leaving a segment through
+// intermediate siblings. Detour around any intersected siblings on a clear side.
+func routeMrTreeAroundObstacles(edge *d2graph.Edge, points []*geo.Point, opts *ConfigurableOpts) []*geo.Point {
+	if len(points) < 2 || edge.Src == edge.Dst || edge.Src.Parent == nil {
+		return nil
+	}
+	siblings := edge.Src.Parent.ChildrenArray
+	crossed := func(s *geo.Segment, isFirst, isLast bool) []*d2graph.Object {
+		var hit []*d2graph.Object
+		for _, obj := range siblings {
+			if obj.Box == nil {
+				continue
+			}
+			if (isFirst && obj == edge.Src) || (isLast && obj == edge.Dst) {
+				continue
+			}
+			if obj.Box.Intersects(*s, -1) {
+				hit = append(hit, obj)
+			}
+		}
+		return hit
+	}
+	pad := 10.0
+	if opts != nil && opts.EdgeNode != nil && *opts.EdgeNode > pad {
+		pad = *opts.EdgeNode
+	}
+	isClear := func(cand []*geo.Point, isFirst, isLast bool) bool {
+		for i := 1; i < len(cand); i++ {
+			s := geo.NewSegment(cand[i-1], cand[i])
+			for _, obj := range siblings {
+				if obj.Box == nil {
+					continue
+				}
+				if (isFirst && i == 1 && obj == edge.Src) || (isLast && i == len(cand)-1 && obj == edge.Dst) {
+					continue
+				}
+				if obj.Box.Intersects(*s, -1) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	changed := false
+	out := make([]*geo.Point, 0, len(points)+2)
+	out = append(out, points[0])
+	for idx := 0; idx < len(points)-1; idx++ {
+		start, end := points[idx], points[idx+1]
+		isFirst, isLast := idx == 0, idx == len(points)-2
+		hits := crossed(geo.NewSegment(start, end), isFirst, isLast)
+		if len(hits) == 0 {
+			out = append(out, end)
+			continue
+		}
+		changed = true
+		minX, minY := math.Inf(1), math.Inf(1)
+		maxX, maxY := math.Inf(-1), math.Inf(-1)
+		for _, o := range hits {
+			minX = math.Min(minX, o.TopLeft.X)
+			minY = math.Min(minY, o.TopLeft.Y)
+			maxX = math.Max(maxX, o.TopLeft.X+o.Width)
+			maxY = math.Max(maxY, o.TopLeft.Y+o.Height)
+		}
+		horizontal := math.Abs(end.X-start.X) >= math.Abs(end.Y-start.Y)
+		var candidates [][]*geo.Point
+		if horizontal {
+			x1, x2 := minX-pad, maxX+pad
+			if start.X > end.X {
+				x1, x2 = maxX+pad, minX-pad
+			}
+			candidates = [][]*geo.Point{
+				{start, geo.NewPoint(x1, minY-pad), geo.NewPoint(x2, minY-pad), end},
+				{start, geo.NewPoint(x1, maxY+pad), geo.NewPoint(x2, maxY+pad), end},
+			}
+		} else {
+			y1, y2 := minY-pad, maxY+pad
+			if start.Y > end.Y {
+				y1, y2 = maxY+pad, minY-pad
+			}
+			candidates = [][]*geo.Point{
+				{start, geo.NewPoint(minX-pad, y1), geo.NewPoint(minX-pad, y2), end},
+				{start, geo.NewPoint(maxX+pad, y1), geo.NewPoint(maxX+pad, y2), end},
+			}
+		}
+		chosen := candidates[0]
+		for _, cand := range candidates {
+			if isClear(cand, isFirst, isLast) {
+				chosen = cand
+				break
+			}
+		}
+		out = append(out, chosen[1:]...)
+	}
+	if !changed {
+		return nil
+	}
+	return out
 }
 
 func srcPortID(obj *d2graph.Object, column string) string {

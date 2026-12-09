@@ -84,7 +84,10 @@ func TestRouteLabelBoxesHitsMatchScan(t *testing.T) {
 					want = append(want, int32(i))
 				}
 			}
-			got := boxes.hitsFor(edge)
+			got, computed := boxes.hitsFor(edge)
+			if computed != (round == 0) {
+				t.Fatalf("round %d edge %v-%v: computed = %v, want %v", round, edge.From.Point, edge.To.Point, computed, round == 0)
+			}
 			if len(got) != len(want) || (len(want) > 0 && !reflect.DeepEqual(got, want)) {
 				t.Fatalf("round %d edge %v-%v: hits %v, want %v", round, edge.From.Point, edge.To.Point, got, want)
 			}

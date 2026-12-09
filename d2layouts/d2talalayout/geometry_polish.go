@@ -6,6 +6,7 @@ import (
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
 )
 
 func totalVisibleRouteLength(g *layoutgraph.Graph) float64 {
@@ -141,7 +142,7 @@ func considerGeometryPolish(
 
 	// Tier 1: Rerouted structural compaction (bounded to compact graphs).
 	if len(best.graph.Nodes) <= 45 && len(best.graph.Edges) <= 65 {
-		polG, polErr := engine.GeometryPolishCandidate(ctx, best.graph, input.graph, best.elasticDirected)
+		polG, polErr := engine.GeometryPolishCandidate(routing.WithElasticMultiPorts(ctx), best.graph, input.graph, best.elasticDirected)
 		if polErr != nil {
 			if isContextCancelErr(ctx, polErr) {
 				return seedResult{}, polErr

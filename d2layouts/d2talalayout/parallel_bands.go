@@ -84,7 +84,7 @@ func considerParallelBands(ctx context.Context, source *d2graph.Graph, input see
 				fixedStraight = straight
 				fixed = trial
 			}
-			if bends >= turns || routing.NestedWireCost(trial) >= routing.NestedWireCost(best.graph) {
+			if routing.NestedWireCost(trial) >= routing.NestedWireCost(best.graph) {
 				continue
 			}
 			cur, err := quality.Inspect(ctx, trial)
@@ -92,6 +92,10 @@ func considerParallelBands(ctx context.Context, source *d2graph.Graph, input see
 				return best, err
 			}
 			if cur.HiddenTerminals > prior.HiddenTerminals || cur.NodeOverlaps > prior.NodeOverlaps || cur.TextOcclusions > prior.TextOcclusions || cur.RouteObstructions > prior.RouteObstructions || cur.InteriorCrossings > prior.InteriorCrossings || cur.Crossings > prior.Crossings {
+				continue
+			}
+			qualityImproved := cur.HiddenTerminals < prior.HiddenTerminals || cur.NodeOverlaps < prior.NodeOverlaps || cur.TextOcclusions < prior.TextOcclusions || cur.RouteObstructions < prior.RouteObstructions || cur.InteriorCrossings < prior.InteriorCrossings
+			if !qualityImproved && bends >= turns {
 				continue
 			}
 			overlap, err := routing.UnrelatedSharedPairs(ctx, trial)
