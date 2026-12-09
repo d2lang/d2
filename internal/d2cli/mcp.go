@@ -214,6 +214,11 @@ func mcpHandler[I any](s *mcpServer, name string, h mcp.ToolHandlerFor[I, any]) 
 		}
 		if ctx.Err() == nil {
 			res, out, err = h(ctx, req, in)
+			// The SDK skips typed output on error results. Keep D2's structured
+			// compile diagnostics available to clients alongside the human-readable error.
+			if err == nil && res != nil && res.IsError && res.StructuredContent == nil {
+				res.StructuredContent = out
+			}
 		}
 		switch ctx.Err() {
 		case context.DeadlineExceeded:
