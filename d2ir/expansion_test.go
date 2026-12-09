@@ -483,3 +483,26 @@ func TestSequenceDeletionHistoryExpansionBudget(t *testing.T) {
 		t.Fatalf("replayed deletion history used %d units and returned %v", budget.used, err)
 	}
 }
+
+func TestDefaultImportAndClassBudget(t *testing.T) {
+	t.Parallel()
+	budget, err := newVariableExpansionBudget(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := budget.reserveImportAndClass(defaultMaxImportAndClassWork - 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := budget.reserveImportAndClass(1); err != nil {
+		t.Fatal(err)
+	}
+	if err := budget.reserveImportAndClass(1); err == nil || !strings.Contains(err.Error(), "import and class expansion exceeds limit") {
+		t.Fatalf("expected a limit error for import and class work, got %v", err)
+	}
+	if err := budget.reserve(DefaultMaxVariableExpansion); err != nil {
+		t.Fatalf("import and class work spent the substitution budget: %v", err)
+	}
+	if err := budget.reserve(1); err == nil {
+		t.Fatal("variable substitution budget was not enforced")
+	}
+}

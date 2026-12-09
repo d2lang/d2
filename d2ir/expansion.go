@@ -15,9 +15,16 @@ import (
 // candidate, or one byte prepared for a Markdown variable lookup pattern.
 const DefaultMaxVariableExpansion int64 = 65_536
 
+// Imports copy parsed and compiled templates, and applying a class walks its
+// definition once for each use. Account for that work separately by default
+// so shared libraries do not consume the allowance for variable substitution.
+const defaultMaxImportAndClassWork int64 = 1 << 20
+
 type variableExpansionBudget struct {
-	limit int64
-	used  int64
+	limit               int64
+	used                int64
+	importAndClassLimit int64
+	importAndClassUsed  int64
 	// A history shared by boards or templates only incurs expansion work
 	// when graph compilation actually visits an entry more than once.
 	sequenceDeletesSeen map[*sequenceDeletion]struct{}
@@ -36,9 +43,26 @@ func newVariableExpansionBudget(limit int64) (*variableExpansionBudget, error) {
 		return nil, fmt.Errorf("MaxVariableExpansion must not be negative")
 	}
 	if limit == 0 {
-		limit = DefaultMaxVariableExpansion
+		return defaultVariableExpansionBudget(), nil
 	}
 	return &variableExpansionBudget{limit: limit}, nil
+}
+
+func defaultVariableExpansionBudget() *variableExpansionBudget {
+	return &variableExpansionBudget{limit: DefaultMaxVariableExpansion, importAndClassLimit: defaultMaxImportAndClassWork}
+}
+
+func (b *variableExpansionBudget) reserveImportAndClass(units int64) error {
+	// Explicit caller limits and per-frame tween limits remain a single cap
+	// on all work. Only the default has a separate allowance.
+	if b.importAndClassLimit == 0 {
+		return b.reserve(units)
+	}
+	if units < 0 || units > b.importAndClassLimit-b.importAndClassUsed {
+		return fmt.Errorf("import and class expansion exceeds limit of %d work units", b.importAndClassLimit)
+	}
+	b.importAndClassUsed += units
+	return nil
 }
 
 func (b *variableExpansionBudget) remaining() int64 {
@@ -64,7 +88,7 @@ func (c *compiler) stopped() bool {
 		c.ctx = context.Background()
 	}
 	if c.variableExpansion == nil {
-		c.variableExpansion = &variableExpansionBudget{limit: DefaultMaxVariableExpansion}
+		c.variableExpansion = defaultVariableExpansionBudget()
 	}
 	if c.globExpansion == nil {
 		c.globExpansion = &globExpansionBudget{limit: DefaultMaxGlobExpansion}
@@ -87,28 +111,37 @@ func (c *compiler) reserveVariableExpansion(n d2ast.Node, units int64) bool {
 	if c.stopped() {
 		return false
 	}
-	if err := c.variableExpansion.reserve(units); err != nil {
+	return c.recordExpansionError(n, c.variableExpansion.reserve(units))
+}
+
+func (c *compiler) recordExpansionError(n d2ast.Node, err error) bool {
+	if err == nil {
+		return true
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		c.contextErr = err
+	} else {
 		c.expansionErr = err
 		if n != nil {
 			c.errorf(n, "%v", err)
 		}
-		c.halted = true
-		return false
 	}
-	return true
+	c.halted = true
+	return false
 }
 
 func (c *compiler) reserveVariableCopy(n d2ast.Node, root Node) bool {
-	err := walkVariableExpansion(c.ctx, root, nil, variableExpansionNodeUnits, func(units int64) error {
-		if !c.reserveVariableExpansion(n, units) {
-			if c.contextErr != nil {
-				return c.contextErr
-			}
-			return &variableExpansionLimitError{limit: c.variableExpansion.limit}
-		}
-		return nil
-	})
-	return c.handleVariableExpansionWalkError(err)
+	if c.stopped() {
+		return false
+	}
+	return c.recordExpansionError(n, walkVariableExpansion(c.ctx, root, nil, variableExpansionNodeUnits, c.variableExpansion.reserve))
+}
+
+func (c *compiler) reserveImportCopy(n d2ast.Node, root Node) bool {
+	if c.stopped() {
+		return false
+	}
+	return c.recordExpansionError(n, walkVariableExpansion(c.ctx, root, nil, variableExpansionNodeUnits, c.variableExpansion.reserveImportAndClass))
 }
 
 // Board inheritance uses the compilation-wide expansion budget. Identify
@@ -123,14 +156,14 @@ func (c *compiler) reserveBoardCopy(source d2ast.Node, m *Map) bool {
 	return c.handleVariableExpansionWalkError(err)
 }
 
-func (c *compiler) reserveVariableASTCopy(source d2ast.Node, root *d2ast.Map) bool {
+func (c *compiler) reserveASTCopy(source d2ast.Node, root *d2ast.Map, reserve func(int64) error) bool {
 	ok := true
 	d2ast.Walk(root, func(node d2ast.Node) bool {
 		if !ok || c.stopped() {
 			ok = false
 			return false
 		}
-		ok = c.reserveVariableExpansion(source, variableExpansionASTNodeUnits(node))
+		ok = c.recordExpansionError(source, reserve(variableExpansionASTNodeUnits(node)))
 		return ok
 	})
 	return ok
@@ -158,7 +191,7 @@ func variableExpansionBudgetFor(m *Map) *variableExpansionBudget {
 func ensureVariableExpansionBudget(m *Map) *variableExpansionBudget {
 	root := variableExpansionRoot(m)
 	if root.variableExpansion == nil {
-		root.variableExpansion = &variableExpansionBudget{limit: DefaultMaxVariableExpansion}
+		root.variableExpansion = defaultVariableExpansionBudget()
 	}
 	return root.variableExpansion
 }
@@ -201,6 +234,18 @@ func ReserveVariableExpansionCopy(ctx context.Context, m *Map) error {
 	}
 	budget := ensureVariableExpansionBudget(m)
 	return walkVariableExpansion(ctx, m, nil, variableExpansionNodeUnits, budget.reserve)
+}
+
+// ReserveClassApplication accounts for applying a class definition to one
+// shape or connection. Nested classes are charged as they are applied.
+func ReserveClassApplication(ctx context.Context, m *Map) error {
+	if m == nil {
+		return fmt.Errorf("cannot reserve a class application for a nil IR map")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return walkVariableExpansion(ctx, m, nil, variableExpansionNodeUnits, ensureVariableExpansionBudget(m).reserveImportAndClass)
 }
 
 // BoardAST builds the editor's flattened source for an authored board. A
