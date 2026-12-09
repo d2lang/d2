@@ -12,7 +12,7 @@ import (
 // placement search can settle on the same axis in every seed, particularly
 // when the endpoints are large, rigid subdiagrams.
 func balancePair(ctx context.Context, g *layoutgraph.Graph) error {
-	if len(g.Edges) != 1 || len(g.Nodes) > 3 || g.IsRootHierarchy {
+	if len(g.Edges) != 1 || len(g.Nodes) > 3 || g.IsRootHierarchy || g.HasRootNear {
 		return nil
 	}
 	e := g.Edges[0]

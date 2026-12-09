@@ -176,6 +176,9 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		hasEdges[edge.Dst] = true
 	}
 
+	// LayoutNested clears a detached panel's near while laying it out,
+	// but the synthetic root retains the original placement attribute.
+	talaGraph.HasRootNear = g.Root.NearKey != nil
 	talaGraph.IsTweenSample = g.Parent != nil && slices.Contains(g.Parent.TweenFrames, g)
 	toNode := make(map[*d2graph.Object]*layoutgraph.Node)
 	var hints *nestedhints.LayoutHints
@@ -394,31 +397,36 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		talaEdge.Style = cloneStyle(e.Style)
 		width, height := e.LabelDimensions.Width, e.LabelDimensions.Height
 		var icon layoutgraph.StaticIcon
+		var fixedIconSpan int64
 		if hasIcon {
 			conn := d2exporter.ToConnection(e, g.Theme)
 			if conn.HasStaticIcon() {
 				size := conn.IconSize()
+				insets := conn.EndpointInsets(e.EndpointStrokeWidths())
+				icon.MarkerRadii[0] = labelgeom.MarkerRadius(conn.SrcArrow, conn.StrokeWidth, insets[0])
+				icon.MarkerRadii[1] = labelgeom.MarkerRadius(conn.DstArrow, conn.StrokeWidth, insets[1])
 				if e.Label.Value == "" {
 					width, height = size, size
 					icon.Position = label.FromString(conn.IconPosition)
+					fixedIconSpan = standaloneIconSpan(icon.Position, size, icon.MarkerRadii)
 				} else {
-					insets := conn.EndpointInsets(e.EndpointStrokeWidths())
-					icon.MarkerRadii[0] = labelgeom.MarkerRadius(conn.SrcArrow, conn.StrokeWidth, insets[0])
-					icon.MarkerRadii[1] = labelgeom.MarkerRadius(conn.DstArrow, conn.StrokeWidth, insets[1])
-					if reversed {
-						icon.MarkerRadii[0], icon.MarkerRadii[1] = icon.MarkerRadii[1], icon.MarkerRadii[0]
-					}
 					icon.Left = size + d2target.CONNECTION_ICON_LABEL_GAP
 					icon.ExtraHeight = max(0, size-height)
 					width += icon.Left
 					height += icon.ExtraHeight
+				}
+				if reversed {
+					icon.MarkerRadii[0], icon.MarkerRadii[1] = icon.MarkerRadii[1], icon.MarkerRadii[0]
 				}
 			} else if footprint := conn.MovingIconFootprint(); footprint != 0 {
 				talaEdge.MovingIcon = labelgeom.MovingIconGeometry{Footprint: footprint, StrokeWidth: conn.StrokeWidth, BorderRadius: conn.BorderRadius, Insets: conn.IconLabelInsets}
 			}
 		}
 		minWidth, minHeight, _ := talaEdge.LabelMinDimensions(width, height)
-		if icon.Left > 0 {
+		if fixedIconSpan > 0 {
+			minWidth = max(minWidth, fixedIconSpan)
+			minHeight = max(minHeight, fixedIconSpan)
+		} else if icon.Left > 0 {
 			// Inline icon captions mask the shaft. Leave a visible run on
 			// both sides so the mask cannot consume the arrowhead.
 			marker := int64(math.Ceil(max(icon.MarkerRadii[0], icon.MarkerRadii[1])))
@@ -884,4 +892,19 @@ func translateArrowhead(enabled bool, attrs *d2graph.Attributes) (layoutgraph.Ar
 	return layoutgraph.Arrowhead(arrow), &layoutgraph.Label{
 		Text: attrs.Label.Value, Width: float64(attrs.LabelDimensions.Width), Height: float64(attrs.LabelDimensions.Height),
 	}
+}
+
+// standaloneIconSpan leaves room for the icon and both markers without
+// moving the authored anchor. Use the same route fractions as GetPointOnRoute
+// before reversing either the route or the marker order.
+func standaloneIconSpan(pos label.Position, size int, radii [2]float64) int64 {
+	f := label.CENTER_LABEL_POSITION
+	switch pos {
+	case label.InsideMiddleLeft, label.OutsideTopLeft, label.OutsideBottomLeft:
+		f = label.LEFT_LABEL_POSITION
+	case label.InsideMiddleRight, label.OutsideTopRight, label.OutsideBottomRight:
+		f = label.RIGHT_LABEL_POSITION
+	}
+	half := float64(size)/2 + label.PADDING
+	return int64(math.Ceil(max((half+radii[0])/f, (half+radii[1])/(1-f))))
 }

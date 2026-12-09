@@ -743,10 +743,11 @@ func TestStaggeredFanAdmission(t *testing.T) {
 		}
 		delete(g.Directions, nil)
 		last.TopLeft.X += 30
-		if HasStaggeredFan(g) {
-			t.Fatal("different frame entry offsets are not matching branches")
+		last.Container.Width++
+		last.Container.Height += 20
+		if !HasStaggeredFan(g) {
+			t.Fatal("placement and text dimensions should not disqualify matching branches")
 		}
-		last.TopLeft.X -= 30
 		connectFixedHierarchyTestEdge(g, last.Container, g.Containers[nil][1])
 		if HasStaggeredFan(g) {
 			t.Fatal("connected arms are not independent")

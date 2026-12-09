@@ -68,3 +68,19 @@ b: {
 		t.Errorf("compact inset turned into a column: %v and %v", l.Pos, r.Pos)
 	}
 }
+
+func TestBalancePairLeavesDetachedPanelPlacementAlone(t *testing.T) {
+	// Constant-near panels are laid out without the rest of the page.
+	// Stacking these boxes would add height but save no page width.
+	d := compileWithDefaults(t, `c: {width: 850; height: 550}
+b: {
+  1111: Start {width: 341; height: 98}
+  2222: Finish {width: 285; height: 116}
+  1111 -> 2222: commit
+  near: bottom-center
+}`)
+	left, right := shapeByID(t, d, "b.1111"), shapeByID(t, d, "b.2222")
+	if left.Pos.X+left.Width >= right.Pos.X {
+		t.Fatalf("detached panel no longer fits in one row: %v and %v", left.Pos, right.Pos)
+	}
+}

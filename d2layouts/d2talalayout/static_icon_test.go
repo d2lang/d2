@@ -113,3 +113,37 @@ a -> b: hello { icon: https://example.com/alarm.svg; target-arrowhead.shape: dia
 		}
 	}
 }
+
+func TestStandaloneIconClearsMarkerAtAuthoredPosition(t *testing.T) {
+	for _, tc := range []struct {
+		name, direction, arrow, options string
+		fraction                        float64
+	}{
+		{"large marker", "right", "->", "target-arrowhead.shape: diamond; style.stroke-width: 12", .5},
+		{"near target", "down", "->", "icon.near: center-right", .75},
+		{"near source", "right", "<-", "icon.near: center-left", .25},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := compileDiagramWithDefaultTALA(t, "direction: "+tc.direction+"\na "+tc.arrow+" b: {icon: https://example.com/icon.svg; "+tc.options+"}")
+			e := d.Connections[0]
+			i, size := e.GetIconPosition(), float64(e.IconSize())
+			if len(e.Route) != 2 || i == nil {
+				t.Fatalf("expected a standalone icon on a straight edge, got %+v", e)
+			}
+			// Icon anchors follow the authored route, even when TALA reverses it.
+			a, b := e.Route[0], e.Route[1]
+			mid := geo.NewPoint(i.X+size/2, i.Y+size/2)
+			if math.Abs(mid.X-a.X-(b.X-a.X)*tc.fraction) > 1 || math.Abs(mid.Y-a.Y-(b.Y-a.Y)*tc.fraction) > 1 {
+				t.Fatalf("icon center %v moved away from fraction %v of %v -> %v", mid, tc.fraction, a, b)
+			}
+			port, marker := b, e.DstArrow
+			if tc.arrow == "<-" {
+				port, marker = a, e.SrcArrow
+			}
+			w, _ := marker.Dimensions(e.StrokeWidth)
+			if gap := math.Hypot(port.X-mid.X, port.Y-mid.Y) - size/2; gap < w {
+				t.Errorf("only %.1f px between icon and endpoint for a %.1f px marker", gap, w)
+			}
+		})
+	}
+}

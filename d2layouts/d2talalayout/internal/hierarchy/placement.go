@@ -887,15 +887,20 @@ func (p Placement) minimumDistanceToNextLevel(levelNodes []*placementNode, isHor
 				continue
 			}
 			labeledEdges++
-			// An inline icon caption is centered between ports. Allow for
-			// markers that reach beyond the ordinary port clearance.
-			radii := edge.Label.StaticIcon.MarkerRadii
-			extra := 2 * max(0, max(radii[0], radii[1])-layoutgraph.MinPortClearance)
+			size, span := edge.Label.Height, edge.MinHeight
 			if isHorizontal {
-				maxLabelSize = math.Max(maxLabelSize, edge.Label.Width+extra)
-			} else {
-				maxLabelSize = math.Max(maxLabelSize, edge.Label.Height+extra)
+				size, span = edge.Label.Width, edge.MinWidth
 			}
+			if edge.Label.StaticIcon.Position != label.Unset {
+				// Fixed icons can sit at a quarter of the route. The adapter
+				// reserves the full span, including the two port clearances.
+				size = max(size, float64(span)-2*layoutgraph.MinPortClearance)
+			} else {
+				// Inline captions can center themselves between the markers.
+				radii := edge.Label.StaticIcon.MarkerRadii
+				size += 2 * max(0, max(radii[0], radii[1])-layoutgraph.MinPortClearance)
+			}
+			maxLabelSize = max(maxLabelSize, size)
 		}
 	})
 	fanDistance := 0.0
