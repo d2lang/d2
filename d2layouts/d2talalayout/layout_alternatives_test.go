@@ -42,3 +42,24 @@ func TestAlternativeWidthAtReadingScale(t *testing.T) {
 		t.Fatal("modest width growth should admit a material improvement")
 	}
 }
+
+func TestRoughPlacementMustKeepOneSizeWithinBounds(t *testing.T) {
+	ordinary := alternativeMeasure{Metrics: quality.Metrics{InteriorCrossings: 9}, width: 1000, area: 10000, wire: 2000}
+	rough := alternativeMeasure{Metrics: quality.Metrics{InteriorCrossings: 5}, width: 1600, area: 18000, wire: 3000}
+	if rough.worthFinishing(ordinary) {
+		t.Fatal("finishing should skip a placement over all three final size limits")
+	}
+	for name, reset := range map[string]func(*alternativeMeasure){
+		"width": func(m *alternativeMeasure) { m.width = ordinary.width },
+		"area":  func(m *alternativeMeasure) { m.area = ordinary.area },
+		"wire":  func(m *alternativeMeasure) { m.wire = ordinary.wire },
+	} {
+		t.Run(name, func(t *testing.T) {
+			candidate := rough
+			reset(&candidate)
+			if !candidate.worthFinishing(ordinary) || candidate.improves(ordinary) {
+				t.Fatal("a crossing reduction can merit finishing before it meets every final size limit")
+			}
+		})
+	}
+}

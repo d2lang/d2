@@ -77,7 +77,7 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 		}
 		// Structural finishing is expensive. The new placement should already
 		// fix part of the problem before spending another search on it.
-		if rough.InteriorCrossings > before.InteriorCrossings || !rough.materialGain(before) {
+		if !rough.worthFinishing(before) {
 			return ordinary, nil
 		}
 		// A fully routed start that already untangles a dense group needs
@@ -253,16 +253,28 @@ func backwardFrameEdges(g *layoutgraph.Graph) int {
 	return total
 }
 
+// A wide, shallow board can save area by making every label smaller in
+// a width-limited document. Allow one normal gap of growth on small drawings.
+func (m alternativeMeasure) exceedsSizeLimits(b alternativeMeasure) (tooWide, tooLarge, tooLong bool) {
+	return m.width > max(b.width/0.8, b.width+layoutgraph.ConnectedNodeGap),
+		m.area > 1.12*b.area, m.wire > 1.12*b.wire
+}
+
+func (m alternativeMeasure) worthFinishing(b alternativeMeasure) bool {
+	tooWide, tooLarge, tooLong := m.exceedsSizeLimits(b)
+	// Finishing can trade width for wire or area. Skip a rough placement
+	// that would have to recover all three before it could be selected.
+	return !(tooWide && tooLarge && tooLong) && m.InteriorCrossings <= b.InteriorCrossings && m.materialGain(b)
+}
+
 func (m alternativeMeasure) improves(b alternativeMeasure) bool {
-	// A wide, shallow board can save area by making every label smaller in
-	// a width-limited document. Keep at least 80% of the original text scale,
-	// allowing one normal gap of growth on small drawings.
-	if m.width > max(b.width/0.8, b.width+layoutgraph.ConnectedNodeGap) {
+	tooWide, tooLarge, tooLong := m.exceedsSizeLimits(b)
+	if tooWide || tooLarge || tooLong {
 		return false
 	}
 	if m.NodeOverlaps > b.NodeOverlaps || m.RouteObstructions > b.RouteObstructions || m.TextOcclusions > b.TextOcclusions ||
 		m.HiddenTerminals > b.HiddenTerminals || m.InteriorCrossings > b.InteriorCrossings || m.coincident > b.coincident ||
-		m.escapes > b.escapes || !m.preservesCorners(b) || m.backward > b.backward || m.area > 1.12*b.area || m.wire > 1.12*b.wire {
+		m.escapes > b.escapes || !m.preservesCorners(b) || m.backward > b.backward {
 		return false
 	}
 	extra := max(0, m.bends-b.bends)
