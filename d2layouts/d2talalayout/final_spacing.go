@@ -75,7 +75,11 @@ func finishObstacles(g *layoutgraph.Graph) []finishRect {
 // Board transitions reuse earlier positions. Annotations and edge icons
 // have no corresponding obstacles in the internal layout graph.
 func canFinishSpacing(g *d2graph.Graph) bool {
-	if !g.IsWholeLayout() || g.Parent != nil || len(g.Steps) != 0 || len(g.Scenarios) != 0 {
+	return g.IsWholeLayout() && hasFinishGeometry(g)
+}
+
+func hasFinishGeometry(g *d2graph.Graph) bool {
+	if g.Parent != nil || len(g.Steps) != 0 || len(g.Scenarios) != 0 {
 		return false
 	}
 	// Non-orthogonal hierarchies replace routes after seed selection.

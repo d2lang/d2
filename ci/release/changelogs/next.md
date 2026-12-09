@@ -8,6 +8,8 @@
 
 #### Improvements 🧹
 
+- TALA can rank connected stages, turn a process chain inside its frame, reorder related containers, and pack lists of unconnected items while keeping them in declaration order. It compares the routed alternatives with the original drawing.
+
 - `package` shapes place `top-left` and `top-center` labels inside the top tab when they fit. [#1739](https://github.com/d2lang/d2/issues/1739)
 
 #### Bugfixes ⛑️

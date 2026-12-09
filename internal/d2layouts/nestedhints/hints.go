@@ -38,6 +38,9 @@ type LayoutHints struct {
 	Graph      *d2graph.Graph
 	RigidHosts map[string]struct{}
 	Edges      []ProxyEdge
+	// OnlyDetachedNears means the entire board is present apart from isolated
+	// constant-near decorations. D2 places them outside the final body bounds.
+	OnlyDetachedNears bool
 }
 
 type contextKey struct{}

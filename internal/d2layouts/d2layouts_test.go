@@ -16,6 +16,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
+	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
 	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
@@ -460,6 +461,9 @@ func TestNestedLayoutMarksOnlyPartialInputs(t *testing.T) {
 		}
 		if part == g {
 			sawParent = true
+			if h := nestedhints.LayoutHintsFromContext(ctx, part); h != nil && h.OnlyDetachedNears {
+				t.Fatal("a connection to the detached note is missing from the parent layout")
+			}
 		} else {
 			sawNested = true
 		}
@@ -476,5 +480,35 @@ func TestNestedLayoutMarksOnlyPartialInputs(t *testing.T) {
 	}
 	if !sawParent || !sawNested || g.IsPartialLayout {
 		t.Fatalf("partial input state: parent %v, extracted %v, returned board %v", sawParent, sawNested, g.IsPartialLayout)
+	}
+}
+
+func TestOnlyIsolatedNearsLeaveCompleteLayoutBody(t *testing.T) {
+	g := compileLayoutTestGraph(t, "a -> b\ntitle: {near: top-center}")
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.ApplyTheme(d2themescatalog.NeutralDefault.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SetDimensions(nil, ruler, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	sawBody := false
+	core := func(ctx context.Context, part *d2graph.Graph) error {
+		h := nestedhints.LayoutHintsFromContext(ctx, part)
+		body := h != nil && h.OnlyDetachedNears
+		if body != (part == g) {
+			t.Fatalf("isolated title hints on wrong layout: body=%v", body)
+		}
+		sawBody = sawBody || body
+		return d2dagrelayout.DefaultLayout(ctx, part)
+	}
+	if err := LayoutNested(log.WithDefault(t.Context()), g, GraphInfo{}, core, DefaultRouter); err != nil {
+		t.Fatal(err)
+	}
+	if !sawBody {
+		t.Fatal("missing isolated-title layout")
 	}
 }

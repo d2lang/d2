@@ -1,0 +1,82 @@
+package d2talalayout
+
+import (
+	"cmp"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+func TestInventoryPackingKeepsLeafOrderAndSize(t *testing.T) {
+	// The numeric names sort differently from their declaration order.
+	const source = "direction: down\nstart -> devices -> end\ndevices: {breaker9; breaker2; breaker7; breaker3; breaker11; breaker1}"
+	src := handoffGraph(t, source)
+	input, err := newSeedInput(t.Context(), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := runLocalSeeds(t.Context(), input, []int64{1}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	packed, err := inventoryPackingCandidate(t.Context(), src, input, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if packed.graph == base.graph {
+		t.Fatal("expected an inventory trial")
+	}
+	lookup := func(g *layoutgraph.Graph, name string) *layoutgraph.Node {
+		for _, n := range g.Nodes {
+			if n.D2ID != nil && *n.D2ID == name {
+				return n
+			}
+		}
+		t.Fatalf("missing %s", name)
+		return nil
+	}
+	frame := lookup(packed.graph, "devices")
+	leaves := slices.Clone(packed.graph.Containers[frame])
+	slices.SortFunc(leaves, func(a, b *layoutgraph.Node) int {
+		if c := cmp.Compare(a.TopLeft.Y, b.TopLeft.Y); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.TopLeft.X, b.TopLeft.X)
+	})
+	if len(leaves) != 6 || leaves[0].TopLeft.Y == leaves[len(leaves)-1].TopLeft.Y {
+		t.Fatal("expected multiple shelf rows")
+	}
+	for i, id := range []string{"breaker9", "breaker2", "breaker7", "breaker3", "breaker11", "breaker1"} {
+		want := "devices." + id
+		item := leaves[i]
+		prior := lookup(base.graph, want)
+		if *item.D2ID != want || item.Width != prior.Width || item.Height != prior.Height || !frame.Surrounds(item, 0) {
+			t.Fatalf("leaf %s left its ordered cell or changed size", want)
+		}
+	}
+}
+
+func TestInventoryPackingKeepsConnectedAndDirectedContents(t *testing.T) {
+	const boxes = "devices: {a;b;c;d}\nstart -> devices -> end\n"
+	for _, addition := range []string{"devices.a -> devices.c", "devices.direction: right", "devices.width: 600", "devices.c.near: devices.b"} {
+		t.Run(addition, func(t *testing.T) {
+			src := handoffGraph(t, boxes+addition)
+			input, err := newSeedInput(t.Context(), src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			base, err := runLocalSeeds(t.Context(), input, []int64{1}, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			candidate, err := inventoryPackingCandidate(t.Context(), src, input, base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if candidate.graph != base.graph {
+				t.Fatal("repacked constrained inventory")
+			}
+		})
+	}
+}
