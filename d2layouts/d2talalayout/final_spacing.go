@@ -2,6 +2,7 @@ package d2talalayout
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/d2lang/d2/d2graph"
@@ -154,6 +155,11 @@ func finishSpacing(ctx context.Context, input seedInput, best seedResult) (seedR
 	trials := [][]spacingPass{{compactFramePadding, compactLocalLanes, alignLinkedGroups}}
 	if hasInteriorRun {
 		trials = append(trials, []spacingPass{searchRouteLanes})
+		if slices.ContainsFunc(g.Edges, shortcutWorthTrying) {
+			if paint, ok := shortcutPaintFor(input); ok {
+				trials = append(trials, []spacingPass{paint.shortenRoutes})
+			}
+		}
 	}
 	for _, passes := range trials {
 		candidate, err := refineSpacing(ctx, input, best, passes...)
