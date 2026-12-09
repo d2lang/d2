@@ -71,6 +71,14 @@ To explore new random graphs with Go's built-in fuzzing engine:
 go test ./d2layouts/d2talalayout/internal/engine -run '^$' -fuzz '^FuzzAutolayout$' -fuzztime=30s
 ```
 
+Measure the public layout call for 10- and 100-node chains and a nested service
+diagram with the default seeds and with seed 1. The timer includes routing and
+refinement. Each iteration starts with a freshly measured graph.
+
+```sh
+go test ./d2layouts/d2talalayout -run '^$' -bench '^BenchmarkLayoutLatency$' -benchtime=1x -count=1
+```
+
 Run a named synthetic benchmark with:
 
 ```sh
