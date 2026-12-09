@@ -93,10 +93,10 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # 47,937,776 bytes).
 # With route shortcuts and layout alternatives the macOS/amd64 binary is
 # 48,075,424 bytes.
-# With MCP Go SDK 1.9.1, macOS/amd64 measures 48,148,016 bytes (versus
-# 48,071,120 with SDK 1.8.0 and the same other dependency updates).
-# This includes exact numeric tool arguments and the SDK's stdio frame limit.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48160000}
+# With the v0.11.0 dependencies, macOS/amd64 measures 48,164,576 bytes.
+# The MCP Go SDK 1.9.1 update adds about 77 KB in paired builds, including
+# exact numeric tool arguments and the SDK's stdio frame limit.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48180000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -116,7 +116,7 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48160000}
 # archive exceeds 19.7 MB with these passes enabled. Allow another 50,000 bytes
 # for nested-diagram proxy anchors and container-title routing, plus 100,000
 # bytes for direct mesh placement, per-shape node padding, and elastic routing.
-# The v0.11.0 dependency update brings the macOS/amd64 archive to 19,919,883 bytes.
+# The v0.11.0 dependency update brings the macOS/amd64 archive to 19,918,275 bytes.
 MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19930000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
