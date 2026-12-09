@@ -658,6 +658,12 @@ func gifBoardFrames(scratch []d2animate.Frame, board, previous *d2target.Diagram
 	// Ignore the last sample, which can split its hold with the endpoint.
 	denseMotion := board.LayoutContinuity && len(frames) > 2 &&
 		slices.ContainsFunc(frames[:len(frames)-2], func(f d2animate.Frame) bool { return f.DurationMS < 20 })
+	// A short continuous step can have only one intermediate picture. When
+	// its starting picture is already on screen, give the midpoint a GIF
+	// tick instead of spending both available ticks on the endpoints.
+	if !board.GridMotion && denseMotion && len(frames) == 3 && previous != nil && sameGIFAppearance(previous, frames[0].Diagram) {
+		return paintGIFFrames(frames, previous)
+	}
 	if board.GridMotion || denseMotion {
 		return motionGIFFrames(frames)
 	}
