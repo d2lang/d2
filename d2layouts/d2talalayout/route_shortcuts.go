@@ -58,44 +58,98 @@ type shortcutPort struct {
 	sign float64
 }
 
-func shortcutPorts(n, other *layoutgraph.Node, old *geo.Point) []shortcutPort {
+// Test candidate ports against the other connections at this endpoint before
+// comparing route lengths. A single-edge refinement cannot redistribute a fan.
+func shortcutPorts(e *layoutgraph.Edge, n, other *layoutgraph.Node, old, next *geo.Point) []shortcutPort {
 	box := finishBox(n.TopLeft, n.Width, n.Height)
-	otherBox := finishBox(other.TopLeft, other.Width, other.Height)
-	var ret []shortcutPort
-	for axis := range 2 {
-		u, v := runPoint(old, axis)
-		center := math.Floor((box[1-axis] + box[3-axis]) / 2)
-		if min(center-box[1-axis], box[3-axis]-center) < 12 {
-			continue
-		}
-		for side := range 2 {
-			face := box[axis+2*side]
-			sign := float64(2*side - 1)
-			// Reuse the router's fan slots before trying another face's midpoint.
-			if u == face && v >= box[1-axis]+12 && v <= box[3-axis]-12 {
-				ret = append(ret, shortcutPort{old, axis, sign})
-			}
-			lo, hi := max(box[1-axis], otherBox[1-axis])+12, min(box[3-axis], otherBox[3-axis])-12
-			centers := []float64{center}
-			if hi >= lo {
-				mid := math.Round((lo + hi) / 2)
-				if mid != center {
-					centers = append(centers, mid)
-				}
-			}
-			for _, at := range centers {
-				if u == face && v == at {
-					continue
-				}
-				p := geo.NewPoint(face, at)
-				if axis == 1 {
-					p.X, p.Y = p.Y, p.X
-				}
-				ret = append(ret, shortcutPort{p, axis, sign})
-			}
+	oldSide, oldAt := classifyEndpointFace(n, old, next)
+	var neighbors [4][]float64
+	alignedElbow := false
+	record := func(points []*geo.Point, i, step int) {
+		side, at := classifyEndpointFace(n, points[i], points[i+step])
+		neighbors[side] = append(neighbors[side], at)
+		// Neighboring routes sometimes turn along the same line. Preserve
+		// those matched stems even when their remote ends differ.
+		if side == oldSide && len(points) >= 3 && len(e.Points) >= 3 {
+			axis := 1 - side/2
+			lead, _ := runPoint(next, axis)
+			peer, _ := runPoint(points[i+step], axis)
+			alignedElbow = alignedElbow || math.Abs(peer-lead) <= 1
 		}
 	}
-	return ret
+	for _, peer := range n.Edges {
+		if peer == e || peer.IsInvisible || len(peer.Points) < 2 {
+			continue
+		}
+		if peer.From == n {
+			record(peer.Points, 0, 1)
+		}
+		if peer.To == n {
+			record(peer.Points, len(peer.Points)-1, -1)
+		}
+	}
+	if alignedElbow {
+		return nil
+	}
+	axis := 1 - oldSide/2
+	sign := float64(2*(oldSide%2) - 1)
+	ports := []shortcutPort{{old, axis, sign}}
+	// A pair of collinear wires on opposite sides reads straight through
+	// a node. Reattaching either end independently breaks that alignment.
+	for _, at := range neighbors[oldSide^1] {
+		if math.Abs(oldAt-at) <= 1 {
+			return ports
+		}
+	}
+	for side := range neighbors {
+		slots := neighbors[side]
+		if side != oldSide && (len(slots) != 0 || len(neighbors[oldSide]) != 0) {
+			continue
+		}
+		slices.Sort(slots)
+		slots = slices.Compact(slots)
+		axis := 1 - side/2
+		lo, hi := box[1-axis], box[3-axis]
+		center := (lo + hi) / 2
+		_, peerCenter := runPoint(other.Center(), axis)
+		for _, at := range []float64{math.Floor(center), math.Floor(peerCenter)} {
+			if side == oldSide && at == oldAt || math.Abs(at-center) > (hi-lo)/4 || min(at-lo, hi-at) < 12 {
+				continue
+			}
+			if side == oldSide {
+				index, _ := slices.BinarySearch(slots, oldAt)
+				newIndex, occupied := slices.BinarySearch(slots, at)
+				if occupied || index != newIndex {
+					continue
+				}
+				// Keep its slot in the row. Test both the evenly spaced
+				// position and the reflection of its opposite partner.
+				ideal := lo + (hi-lo)*float64(index+1)/float64(len(slots)+2)
+				mirror := center
+				opposite := len(slots) - index
+				if opposite < index {
+					mirror = 2*center - slots[opposite]
+				} else if opposite > index {
+					mirror = 2*center - slots[opposite-1]
+				}
+				if math.Abs(at-ideal) > math.Abs(oldAt-ideal)+1 || math.Abs(at-mirror) > math.Abs(oldAt-mirror)+1 {
+					continue
+				}
+			} else if math.Abs(at-center) > 0.5 {
+				// A new, unoccupied face offers its midpoint.
+				continue
+			}
+			p := geo.NewPoint(box[axis+2*(side%2)], at)
+			if axis == 1 {
+				p.X, p.Y = p.Y, p.X
+			}
+			if *ports[len(ports)-1].p == *p {
+				continue
+			}
+			ports = append(ports, shortcutPort{p, axis, float64(2*(side%2) - 1)})
+		}
+	}
+	return ports
 }
 
 // The SVG painter rounds route corners and clips rectangular ports at rounded
@@ -344,8 +398,9 @@ func (paint shortcutPaint) shortenRoutes(ctx context.Context, g *layoutgraph.Gra
 		bestCost := old + 24*float64(len(e.Points)-2)
 		// Preserve the original route unless a saving is visible at drawing scale.
 		limit := old - 12
-		starts := shortcutPorts(e.From, e.To, e.Points[0])
-		ends := shortcutPorts(e.To, e.From, e.Points[len(e.Points)-1])
+		starts := shortcutPorts(e, e.From, e.To, e.Points[0], e.Points[1])
+		last := len(e.Points) - 1
+		ends := shortcutPorts(e, e.To, e.From, e.Points[last], e.Points[last-1])
 	ports:
 		for _, s := range starts {
 			for _, t := range ends {

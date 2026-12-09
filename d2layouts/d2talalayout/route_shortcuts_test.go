@@ -10,8 +10,8 @@ import (
 	"github.com/d2lang/d2/lib/shape"
 )
 
-// The centers do not line up. The facing sides still have an interval where
-// both endpoints can take the same straight, unobstructed lane.
+// The narrower target receives a straight centered connection while the two
+// independent departures on the wider source become more evenly distributed.
 func TestShortcutProjectedPorts(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -20,22 +20,25 @@ func TestShortcutProjectedPorts(t *testing.T) {
 	}{{"clear", false, false}, {"obstacle", true, false}, {"explicit", false, true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := layoutgraph.NewGraph()
-			a := clearanceNode(g, 0, 0, 100, 80)
-			b := clearanceNode(g, 20, 200, 100, 80)
+			a := clearanceNode(g, 0, 0, 200, 80)
+			b := clearanceNode(g, 40, 200, 40, 80)
+			c := clearanceNode(g, 125, 300, 50, 80)
 			a.SetShape(shape.SQUARE_TYPE)
 			b.SetShape(shape.SQUARE_TYPE)
 			e := g.Connect(a, b)
-			e.Points = geo.Route{{X: 100, Y: 40}, {X: 200, Y: 40}, {X: 200, Y: 240}, {X: 120, Y: 240}}
+			e.Points = geo.Route{{X: 108, Y: 80}, {X: 108, Y: 130}, {X: 60, Y: 130}, {X: 60, Y: 200}}
+			peer := g.Connect(a, c)
+			peer.Points = geo.Route{{X: 150, Y: 80}, {X: 150, Y: 300}}
 			e.KeepExplicit = tc.explicit
 			if tc.block {
-				clearanceNode(g, -40, 100, 200, 80)
+				clearanceNode(g, 32, 100, 56, 80)
 			}
 			_, err := (shortcutPaint{margin: 12}).shortenRoutes(t.Context(), g)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if tc.explicit {
-				if e.Length() != 380 {
+				if e.Length() != 168 {
 					t.Fatalf("changed explicit path: %v", e.Points)
 				}
 				return
@@ -46,8 +49,11 @@ func TestShortcutProjectedPorts(t *testing.T) {
 				}
 				return
 			}
-			if len(e.Points) != 2 || e.Points[0].X != e.Points[1].X || e.Length() != 120 {
+			if len(e.Points) != 2 || e.Points[0].X != 60 || e.Points[1].X != 60 || e.Length() != 120 {
 				t.Fatalf("dogleg was not straightened: %v", e.Points)
+			}
+			if len(peer.Points) != 2 || peer.Points[0].X != 150 || peer.Points[1].X != 150 {
+				t.Fatalf("other branch moved: %v", peer.Points)
 			}
 			changed, err := (shortcutPaint{margin: 12}).shortenRoutes(t.Context(), g)
 			if err != nil || changed {
@@ -117,5 +123,72 @@ func TestShortcutPreservesSharedReturningLoop(t *testing.T) {
 	loop.Points = geo.Route{{X: 50, Y: 0}, {X: 50, Y: -40}, {X: 140, Y: -40}, {X: 140, Y: 40}, {X: 100, Y: 40}}
 	if !sharesShortcutPort(e, a) {
 		t.Fatal("shortcut would split the return leg of the loop")
+	}
+}
+
+func TestShortcutPortPreservesMirroredFanSlots(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	a := clearanceNode(g, 0, 0, 100, 200)
+	b := clearanceNode(g, 300, 100, 40, 40)
+	e := g.Connect(a, b)
+	e.Points = geo.Route{{X: 100, Y: 125}, {X: 200, Y: 125}, {X: 200, Y: 120}, {X: 300, Y: 120}}
+	// Sorted port coordinates are 30, 75, 125, 170. Aligning with the target
+	// at 120 would improve uniform spacing but break the reflected middle pair.
+	for _, y := range []float64{170, 30, 75} {
+		c := clearanceNode(g, 300, y-10, 40, 20)
+		g.Connect(a, c).Points = geo.Route{{X: 100, Y: y}, {X: 300, Y: y}}
+	}
+	ports := shortcutPorts(e, a, b, e.Points[0], e.Points[1])
+	if len(ports) != 1 || *ports[0].p != *e.Points[0] {
+		t.Fatalf("offered a different port in a symmetric fan: %v", ports)
+	}
+}
+
+func TestShortcutPortPreservesThroughLine(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	a := clearanceNode(g, 0, 0, 100, 80)
+	b := clearanceNode(g, 80, 200, 40, 40)
+	c := clearanceNode(g, 30, -120, 40, 40)
+	e := g.Connect(a, b)
+	e.Points = geo.Route{{X: 50, Y: 80}, {X: 50, Y: 140}, {X: 100, Y: 140}, {X: 100, Y: 200}}
+	g.Connect(c, a).Points = geo.Route{{X: 50, Y: -80}, {X: 50, Y: 0}}
+	ports := shortcutPorts(e, a, b, e.Points[0], e.Points[1])
+	if len(ports) != 1 || *ports[0].p != *e.Points[0] {
+		t.Fatalf("offered a different departure along a through line: %v", ports)
+	}
+}
+
+func TestShortcutKeepsMatchedBranchElbows(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	a := clearanceNode(g, 0, 0, 200, 80)
+	b := clearanceNode(g, 40, 200, 40, 80)
+	c := clearanceNode(g, 200, 200, 40, 80)
+	e := g.Connect(a, b)
+	e.Points = geo.Route{{X: 108, Y: 80}, {X: 108, Y: 130}, {X: 60, Y: 130}, {X: 60, Y: 200}}
+	peer := g.Connect(a, c)
+	peer.Points = geo.Route{{X: 150, Y: 80}, {X: 150, Y: 130}, {X: 220, Y: 130}, {X: 220, Y: 200}}
+	if ports := shortcutPorts(e, a, b, e.Points[0], e.Points[1]); len(ports) > 0 {
+		t.Fatalf("offered a route that can erase one of two aligned turns: %v", ports)
+	}
+}
+
+func TestShortcutRejectsCornerToCornerProjection(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	a := clearanceNode(g, 0, 0, 142, 120)
+	b := clearanceNode(g, 118, 338, 177, 66)
+	c := clearanceNode(g, 19, 300, 40, 40)
+	a.SetShape(shape.SQUARE_TYPE)
+	b.SetShape(shape.SQUARE_TYPE)
+	e := g.Connect(a, b)
+	e.Points = geo.Route{{X: 78, Y: 120}, {X: 78, Y: 371}, {X: 118, Y: 371}}
+	g.Connect(a, c).Points = geo.Route{{X: 39, Y: 120}, {X: 39, Y: 300}}
+	// Only the last 24px of the source overlaps the destination horizontally.
+	// A vertical shortcut would land near both corners and abandon a centered entry.
+	_, err := (shortcutPaint{margin: 12}).shortenRoutes(t.Context(), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(e.Points) == 2 {
+		t.Fatalf("replaced a centered entry with a corner-to-corner shortcut: %v", e.Points)
 	}
 }
