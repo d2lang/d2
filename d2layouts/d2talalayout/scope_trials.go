@@ -33,7 +33,8 @@ func freeLayoutScopes(input seedInput) map[layoutgraph.EntityID]bool {
 // the whole board only when its projected connections also contain a cycle
 // in their undirected graph (for example, two lanes splitting and rejoining).
 func rankedScopeTrial(ctx context.Context, input seedInput, best seedResult) (seedInput, bool, error) {
-	if countRouteBends(best.graph) < 2 {
+	bends := countRouteBends(best.graph)
+	if bends < 2 {
 		return input, false, ctx.Err()
 	}
 	free := freeLayoutScopes(input)
@@ -56,7 +57,11 @@ func rankedScopeTrial(ctx context.Context, input seedInput, best seedResult) (se
 		merges, needsRoom bool
 	}
 	incoming := make(map[*layoutgraph.Node]inlet)
-	var clear map[layoutgraph.EntityID]bool
+	small := len(g.Edges) <= 8
+	worthPlacing := rankableArrivals(best.graph, small)
+	if !small && len(worthPlacing) == 0 {
+		return input, false, ctx.Err()
+	}
 	rank := make(map[layoutgraph.EntityID]bool)
 	rootPairs := make(map[[2]layoutgraph.EntityID]bool)
 	participants := make(map[layoutgraph.EntityID]bool)
@@ -74,12 +79,9 @@ func rankedScopeTrial(ctx context.Context, input seedInput, best seedResult) (se
 		if a == nil || b == nil || a == b {
 			continue
 		}
-		if p != nil && clear == nil {
-			clear = straightIndependentArrivals(best.graph)
-		}
 		in := incoming[b]
 		in.merges = in.merges || in.previous != nil && in.previous != a
-		in.needsRoom = in.needsRoom || p == nil || !clear[e.ID]
+		in.needsRoom = in.needsRoom || small && p == nil || worthPlacing[e.ID]
 		in.previous = a
 		incoming[b] = in
 		if in.merges && in.needsRoom {
@@ -99,7 +101,7 @@ func rankedScopeTrial(ctx context.Context, input seedInput, best seedResult) (se
 	// Forcing the whole drawing into ranks is expensive. If its paths are
 	// already short and mostly straight, try local changes only. A crossing
 	// or a hidden terminal still warrants a root trial even with few bends.
-	if rank[0] && countRouteBends(best.graph) < len(best.graph.Edges) {
+	if small && rank[0] && bends < len(best.graph.Edges) {
 		m, err := quality.Inspect(ctx, best.graph)
 		if err != nil {
 			return input, false, err
@@ -124,38 +126,43 @@ func rankedScopeTrial(ctx context.Context, input seedInput, best seedResult) (se
 	return seedInput{graph: trial, bindings: input.bindings}, true, nil
 }
 
-// A nested merge already reads cleanly when all its inputs have straight
-// paths to separate tips. A crossing elsewhere need not rerank the stage.
-func straightIndependentArrivals(g *layoutgraph.Graph) map[layoutgraph.EntityID]bool {
+// Ranking can separate branches that disappear into one tip. Compare the
+// actual endpoints inside each scope: paths running to different children of
+// the same frame are already distinct arrivals. A small drawing also tries
+// bent approaches: a single detour can account for much of its total wire.
+func rankableArrivals(g *layoutgraph.Graph, small bool) map[layoutgraph.EntityID]bool {
 	type port struct {
-		target *layoutgraph.Node
-		point  geo.Point
+		scope, target *layoutgraph.Node
+		point         geo.Point
 	}
-	clear := make(map[layoutgraph.EntityID]bool)
-	first := make(map[port]layoutgraph.EntityID)
+	type approach struct {
+		edge   layoutgraph.EntityID
+		branch *layoutgraph.Node
+	}
+	needsRoom := make(map[layoutgraph.EntityID]bool)
+	first := make(map[port]approach)
 	for _, e := range g.Edges {
-		if e.IsInvisible || len(e.Points) < 2 {
+		from, to, directed := e.DirectedEndpoints()
+		if !directed || from == to || e.IsInvisible || len(e.Points) < 2 {
 			continue
 		}
-		_, target, directed := e.DirectedEndpoints()
-		if !directed {
-			continue
+		if small && !e.IsStraight() {
+			needsRoom[e.ID] = true
 		}
-		p := e.Points[len(e.Points)-1]
-		if target == e.From {
-			p = e.Points[0]
+		tip := e.Points[len(e.Points)-1]
+		if to == e.From {
+			tip = e.Points[0]
 		}
-		key := port{target, *p}
-		if previous, shared := first[key]; shared {
-			delete(clear, previous)
-		} else {
-			first[key] = e.ID
-			if e.IsStraight() {
-				clear[e.ID] = true
-			}
+		scope := from.NearestSharedAncestor(to)
+		key := port{scope, to, *tip}
+		branch := childInScope(from, scope)
+		if prior, ok := first[key]; !ok {
+			first[key] = approach{e.ID, branch}
+		} else if prior.branch != branch {
+			needsRoom[prior.edge], needsRoom[e.ID] = true, true
 		}
 	}
-	return clear
+	return needsRoom
 }
 
 // A single process chain can run across its frame while the enclosing diagram
@@ -180,6 +187,9 @@ func perpendicularScopeTrial(ctx context.Context, input seedInput, best seedResu
 		bent[e.From.ID], bent[e.To.ID] = true, true
 		bent[e.From.Container.IDValue()], bent[e.To.Container.IDValue()] = true, true
 	}
+	lo, hi := best.graph.BoundingBox()
+	width := hi.X - lo.X
+	maxWidth := max(width/0.8, width+layoutgraph.ConnectedNodeGap)
 	turn := make(map[layoutgraph.EntityID]geo.Orientation)
 	for _, p := range g.Nodes {
 		if !bent[p.ID] || !free[p.ID] || g.Direction(p) != geo.NONE || !exposedProcessChain(p, g.Containers[p]) {
@@ -191,9 +201,18 @@ func perpendicularScopeTrial(ctx context.Context, input seedInput, best seedResu
 			parent = parent.Container
 			dir = g.Direction(parent)
 		}
-		turn[p.ID] = geo.Right
 		if dir.IsHorizontal() {
 			turn[p.ID] = geo.Bottom
+			continue
+		}
+		// Even with zero gaps, a horizontal row must fit within the
+		// finished selector's width allowance.
+		row := 0.
+		for _, child := range g.Containers[p] {
+			row += child.Width
+		}
+		if row <= maxWidth {
+			turn[p.ID] = geo.Right
 		}
 	}
 	if len(turn) == 0 {

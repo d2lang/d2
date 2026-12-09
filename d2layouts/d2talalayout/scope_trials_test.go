@@ -115,7 +115,7 @@ func detourScopeTestEdge(e *layoutgraph.Edge) {
 	}
 }
 
-func TestStraightIndependentArrivals(t *testing.T) {
+func TestRankableArrivals(t *testing.T) {
 	var a, b, c, d layoutgraph.Node
 	forward := &layoutgraph.Edge{ID: 1, From: &a, To: &c, SourceArrowhead: layoutgraph.NoArrowhead, TargetArrowhead: layoutgraph.TriangleArrowhead}
 	reverse := &layoutgraph.Edge{ID: 2, From: &c, To: &b, SourceArrowhead: layoutgraph.TriangleArrowhead, TargetArrowhead: layoutgraph.NoArrowhead}
@@ -124,13 +124,79 @@ func TestStraightIndependentArrivals(t *testing.T) {
 	forward.Points = []*geo.Point{geo.NewPoint(-30, 10), geo.NewPoint(0, 10)}
 	reverse.Points = []*geo.Point{geo.NewPoint(0, 20), geo.NewPoint(-30, 20)}
 	bent.Points = []*geo.Point{geo.NewPoint(-30, 40), geo.NewPoint(-30, 30), geo.NewPoint(0, 30)}
-	clear := straightIndependentArrivals(g)
-	if !clear[forward.ID] || !clear[reverse.ID] || clear[bent.ID] {
-		t.Fatalf("expected both straight arrivals to be independent: %v", clear)
+	small := rankableArrivals(g, true)
+	if small[forward.ID] || small[reverse.ID] || !small[bent.ID] {
+		t.Fatalf("small graph should retry a bent approach; got %v", small)
 	}
-	// For a reverse arrow the painted tip is at the first route point.
+	if large := rankableArrivals(g, false); len(large) != 0 {
+		t.Fatalf("independent tips in a large graph qualified: %v", large)
+	}
+	// The direction decides which route end carries the arrowhead.
 	reverse.Points = []*geo.Point{geo.NewPoint(0, 10), geo.NewPoint(-45, 10)}
-	if shared := straightIndependentArrivals(g); shared[forward.ID] || shared[reverse.ID] {
-		t.Fatalf("coincident forward and reverse tips remained independent: %v", shared)
+	large := rankableArrivals(g, false)
+	if !large[forward.ID] || !large[reverse.ID] || large[bent.ID] {
+		t.Fatalf("unexpected rankable arrivals: %v", large)
+	}
+
+}
+
+func TestRankTrialNeedsCrowdedMergeInSelectedScope(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	a := clearanceNode(g, 0, 0, 100, 100)
+	b := clearanceNode(g, 200, 0, 100, 100)
+	target := clearanceNode(g, 100, 200, 100, 100)
+	first := g.Connect(a, target)
+	second := g.Connect(b, target)
+	first.SourceArrowhead, first.TargetArrowhead = layoutgraph.NoArrowhead, layoutgraph.TriangleArrowhead
+	second.SourceArrowhead, second.TargetArrowhead = layoutgraph.NoArrowhead, layoutgraph.TriangleArrowhead
+	first.Points = []*geo.Point{geo.NewPoint(50, 100), geo.NewPoint(120, 200)}
+	second.Points = []*geo.Point{geo.NewPoint(250, 100), geo.NewPoint(180, 200)}
+	// Extra wires elsewhere make a whole-graph relayout expensive. One of
+	// them crosses the converging inputs; both still have separate tips.
+	for len(g.Edges) < 9 {
+		e := g.Connect(a, b)
+		e.SourceArrowhead, e.TargetArrowhead = layoutgraph.NoArrowhead, layoutgraph.NoArrowhead
+		e.Points = []*geo.Point{geo.NewPoint(0, 175), geo.NewPoint(400, 175)}
+	}
+	first.ID, second.ID = 1, 2
+	if len(rankableArrivals(g, false)) != 0 {
+		t.Fatal("unrelated crossings cannot justify reranking distinct inputs")
+	}
+	second.Points[1] = first.Points[1].Copy()
+	worth := rankableArrivals(g, false)
+	if !worth[first.ID] || !worth[second.ID] {
+		t.Fatal("distinct branches reach one painted tip")
+	}
+	second.From = a
+	if len(rankableArrivals(g, false)) != 0 {
+		t.Fatal("two coincident connections from the same source are not a meeting of branches")
+	}
+
+}
+
+func TestPerpendicularScopesKeepOversizeChainVertical(t *testing.T) {
+	_, input := directionTestInput(t, `direction: down
+	stage: {a -> b -> c -> d}
+	before -> stage.a`)
+	base, err := runLocalSeeds(t.Context(), input, []int64{1}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range base.graph.Edges {
+		if e.From.Container == nil {
+			detourScopeTestEdge(e)
+			break
+		}
+	}
+	// The nodes were measured once, before placement. A narrow vertical
+	// drawing cannot accommodate these boxes side by side even at zero gap.
+	for _, n := range input.graph.Nodes {
+		if n.Container != nil {
+			n.Width = 1200
+		}
+	}
+	_, ok, err := perpendicularScopeTrial(t.Context(), input, base)
+	if err != nil || ok {
+		t.Fatalf("unfit horizontal chain triggered a placement: %v", err)
 	}
 }

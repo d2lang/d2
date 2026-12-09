@@ -1,6 +1,8 @@
 package quality
 
 import (
+	"context"
+
 	"github.com/d2lang/d2/lib/geo"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -103,4 +105,79 @@ func orientation(p, q, r *geo.Point) float64 {
 
 func equalSigns(a, b float64) bool {
 	return a > 0 && b > 0 || a == 0 && b == 0 || a < 0 && b < 0
+}
+
+// FrameOrderCongestion looks for crossings that moving whole frames can fix.
+// Repeated crossings between the same two bundles implicate the frame order.
+// A single crossing between four sibling frame endpoints is direct evidence,
+// since changing the contents of those frames cannot move their connections.
+func FrameOrderCongestion(ctx context.Context, g *layoutgraph.Graph) (bool, error) {
+	type wire struct {
+		edge   *layoutgraph.Edge
+		bundle int
+	}
+	frame := func(n *layoutgraph.Node) *layoutgraph.Node {
+		if n.IsContainer() || n.Container == nil {
+			return n
+		}
+		return n.Container
+	}
+	bundles := map[[2]layoutgraph.EntityID]int{}
+	var wires []wire
+	points := 0
+	for _, e := range g.Edges {
+		if e.IsInvisible || e.IsCurve || e.From == e.To {
+			continue
+		}
+		a, b := frame(e.From), frame(e.To)
+		if a == b || (!a.IsContainer() && !b.IsContainer()) {
+			continue
+		}
+		points += len(e.Points)
+		if points > 1000 {
+			return false, ctx.Err()
+		}
+		k := [2]layoutgraph.EntityID{min(a.ID, b.ID), max(a.ID, b.ID)}
+		id, ok := bundles[k]
+		if !ok {
+			id = len(bundles)
+			bundles[k] = id
+		}
+		wires = append(wires, wire{e, id})
+	}
+	crossed := map[[2]int]bool{}
+	for i, first := range wires {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		a := first.edge
+		for _, other := range wires[:i] {
+			b := other.edge
+			if a.From == b.From || a.From == b.To || a.To == b.From || a.To == b.To {
+				continue
+			}
+			hit := false
+			for j := 1; j < len(a.Points) && !hit; j++ {
+				for k := 1; k < len(b.Points); k++ {
+					if _, inside := classifyCrossing(a.Points[j-1], a.Points[j], b.Points[k-1], b.Points[k]); inside {
+						hit = true
+						break
+					}
+				}
+			}
+			if !hit {
+				continue
+			}
+			p := a.From.Container
+			if a.From.IsContainer() && a.To.IsContainer() && b.From.IsContainer() && b.To.IsContainer() && a.To.Container == p && b.From.Container == p && b.To.Container == p {
+				return true, nil
+			}
+			key := [2]int{min(first.bundle, other.bundle), max(first.bundle, other.bundle)}
+			if crossed[key] {
+				return true, nil
+			}
+			crossed[key] = true
+		}
+	}
+	return false, ctx.Err()
 }

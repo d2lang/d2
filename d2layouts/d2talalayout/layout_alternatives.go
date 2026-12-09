@@ -38,22 +38,53 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 	}
 
 	type builder func(context.Context, seedInput, seedResult) (seedInput, bool, error)
+	var baseline, selected *alternativeMeasure
+	triedPlacement := false
 	relayout := func(build builder, reorder bool) (seedResult, error) {
+		if triedPlacement {
+			return ordinary, nil
+		}
 		trial, ok, err := build(ctx, input, ordinary)
 		if err != nil || !ok {
 			return ordinary, err
 		}
-		var result seedResult
-		finish := true
+		triedPlacement = true
+		// A changed discovery order gets one configured start. A star of
+		// independent banks gets a second arrangement of its interchangeable
+		// arms. A local scope trial reuses the ordinary placement's seed.
+		starts := []int64{placementSeed}
 		if reorder {
-			result, finish, err = placeReorderedFrames(ctx, trial, seeds, concurrency, ordinary)
-		} else {
-			result, err = runLocalSeeds(ctx, trial, []int64{placementSeed}, 1)
+			starts = seeds[:1]
+			for scope := range trial.graph.Containers {
+				if bankFan(trial.graph, scope) {
+					starts = seeds[:min(2, len(seeds))]
+					break
+				}
+			}
 		}
+		result, err := runLocalSeeds(ctx, trial, starts, min(concurrency, len(starts)))
 		if err != nil {
 			return ordinary, err
 		}
-		if finish {
+		before, err := measureAlternative(ctx, ordinary)
+		if err != nil {
+			return ordinary, err
+		}
+		baseline, selected = &before, &before
+		rough, err := measureAlternative(ctx, result)
+		if err != nil {
+			return ordinary, err
+		}
+		// Structural finishing is expensive. The new placement should already
+		// fix part of the problem before spending another search on it.
+		if rough.InteriorCrossings > before.InteriorCrossings || !rough.materialGain(before) {
+			return ordinary, nil
+		}
+		// A fully routed start that already untangles a dense group needs
+		// only spacing and the final comparison against the ordinary drawing.
+		untangled := reorder && before.InteriorCrossings >= 4 && 2*rough.InteriorCrossings <= before.InteriorCrossings &&
+			rough.bends <= before.bends && rough.wire <= before.wire
+		if !untangled {
 			if err := finishLayout(ctx, source, trial, &result); err != nil {
 				return ordinary, err
 			}
@@ -72,26 +103,18 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 		return candidate, err
 	}
 	best := ordinary
-	var baseline, selected *alternativeMeasure
-	// Try ordering first on a congested frame graph, then a targeted turn
-	// before ranking. Stop spending seeds once the major defect is resolved.
+	// Spend one placement search on the first eligible structural change.
+	// Try ordering a congested frame graph, then turning a chain, then ranking.
 	// Packing is a local reroute and can also improve a selected order.
-	type alternative struct {
-		spendsSeed bool
-		build      func() (seedResult, error)
-	}
-	for _, trial := range []alternative{
-		{true, func() (seedResult, error) { return relayout(frameOrderTrial, true) }},
-		{true, func() (seedResult, error) { return relayout(perpendicularScopeTrial, false) }},
-		{true, func() (seedResult, error) { return relayout(rankedScopeTrial, false) }},
-		{false, func() (seedResult, error) { return inventoryPackingCandidate(ctx, source, input, best) }},
+	for _, build := range []func() (seedResult, error){
+		func() (seedResult, error) { return relayout(frameOrderTrial, true) },
+		func() (seedResult, error) { return relayout(perpendicularScopeTrial, false) },
+		func() (seedResult, error) { return relayout(rankedScopeTrial, false) },
+		func() (seedResult, error) { return inventoryPackingCandidate(ctx, source, input, best) },
 	} {
-		if trial.spendsSeed && selected != nil && selected.clearGain(*baseline) {
-			continue
-		}
 		var err error
 		best, err = refineSeedResult(ctx, best, func() (seedResult, error) {
-			candidate, err := trial.build()
+			candidate, err := build()
 			if err != nil || candidate.graph == ordinary.graph || candidate.graph == best.graph {
 				return best, err
 			}
@@ -136,54 +159,6 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 		}
 	}
 	return best, nil
-}
-
-// The ordinary layout already ran every configured seed. Bound the cost of
-// changing frame order to two further starts. A tangled layout tries them
-// in the caller's order so it can stop after the first clear improvement.
-func placeReorderedFrames(ctx context.Context, input seedInput, seeds []int64, concurrency int, ordinary seedResult) (seedResult, bool, error) {
-	seeds = seeds[:min(2, len(seeds))]
-	before, err := measureAlternative(ctx, ordinary)
-	if err != nil {
-		return seedResult{}, true, err
-	}
-	if before.InteriorCrossings < 4 {
-		result, err := runLocalSeeds(ctx, input, seeds, min(concurrency, len(seeds)))
-		return result, true, err
-	}
-
-	var best seedResult
-	var lastErr error
-	for i, seed := range seeds {
-		attempt := runLocalSeed(ctx, input, i, seed)
-		if attempt.err != nil {
-			if ctx.Err() != nil {
-				return seedResult{}, true, ctx.Err()
-			}
-			lastErr = attempt.err
-			continue
-		}
-		r := attempt.result
-		r.seed = seed
-		after, err := measureAlternative(ctx, r)
-		if err != nil {
-			return seedResult{}, true, err
-		}
-		// A routed start that has already removed most crossings can skip
-		// both another seed and the structural passes. Spacing and the
-		// final comparison with the ordinary drawing still run.
-		if after.improves(before) && 2*after.InteriorCrossings <= before.InteriorCrossings &&
-			after.bends <= before.bends && after.wire <= before.wire {
-			return r, false, nil
-		}
-		if best.graph == nil || r.score.compare(best.score) <= 0 {
-			best = r
-		}
-	}
-	if best.graph == nil {
-		return seedResult{}, true, lastErr
-	}
-	return best, true, nil
 }
 
 type alternativeMeasure struct {
@@ -278,11 +253,6 @@ func backwardFrameEdges(g *layoutgraph.Graph) int {
 	return total
 }
 
-func (m alternativeMeasure) clearGain(b alternativeMeasure) bool {
-	return (b.InteriorCrossings-m.InteriorCrossings >= 2 && 2*m.InteriorCrossings <= b.InteriorCrossings ||
-		m.area < .75*b.area && m.wire < .9*b.wire || m.wire < .7*b.wire) && m.bends <= b.bends
-}
-
 func (m alternativeMeasure) improves(b alternativeMeasure) bool {
 	// A wide, shallow board can save area by making every label smaller in
 	// a width-limited document. Keep at least 80% of the original text scale,
@@ -301,6 +271,10 @@ func (m alternativeMeasure) improves(b alternativeMeasure) bool {
 	if extra > 2 && (m.area > .8*b.area || m.wire > .8*b.wire || b.wire-m.wire < float64(extra)*layoutgraph.ConnectedNodeGap) {
 		return false
 	}
+	return m.materialGain(b)
+}
+
+func (m alternativeMeasure) materialGain(b alternativeMeasure) bool {
 	return m.wire < .84*b.wire || m.area < .76*b.area && m.wire <= b.wire ||
 		m.InteriorCrossings < b.InteriorCrossings && float64(m.InteriorCrossings) <= .67*float64(b.InteriorCrossings) ||
 		m.bends+4 <= b.bends && float64(m.bends) <= .7*float64(b.bends) ||

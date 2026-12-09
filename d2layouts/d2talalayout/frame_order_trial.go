@@ -42,12 +42,9 @@ func frameOrderTrial(ctx context.Context, input seedInput, best seedResult) (see
 		}
 	}
 	if !hasBank {
-		m, err := quality.Inspect(ctx, best.graph)
-		if err != nil {
+		ok, err := quality.FrameOrderCongestion(ctx, best.graph)
+		if err != nil || !ok {
 			return seedInput{}, false, err
-		}
-		if m.InteriorCrossings == 0 && m.HiddenTerminals == 0 {
-			return seedInput{}, false, nil
 		}
 	}
 	trial, err := layoutgraph.Clone(ctx, g)
@@ -118,7 +115,7 @@ func bankFan(g *layoutgraph.Graph, p *layoutgraph.Node) bool {
 				b := n.Adjacent(e).Container
 				if !e.IsInvisible && b != nil && b != k && b.Container == p && !slices.Contains(banks, b) {
 					banks = append(banks, b)
-					if len(banks) == 3 {
+					if len(banks) == 3 && independentBanks(g, p, k) {
 						return true
 					}
 				}
@@ -126,6 +123,21 @@ func bankFan(g *layoutgraph.Graph, p *layoutgraph.Node) bool {
 		}
 	}
 	return false
+}
+
+// A bank fan has one central frame. Links between two of its satellite
+// frames make their order a routing decision rather than an inventory sort.
+func independentBanks(g *layoutgraph.Graph, parent, hub *layoutgraph.Node) bool {
+	for _, e := range g.Edges {
+		a, b := e.From.Container, e.To.Container
+		if e.IsInvisible || a == nil || b == nil || a == b {
+			continue
+		}
+		if a.Container == parent && b.Container == parent && a != hub && b != hub {
+			return false
+		}
+	}
+	return true
 }
 
 func walkFrameOrder(g *layoutgraph.Graph, parent *layoutgraph.Node, visit func(*layoutgraph.Node)) {
