@@ -141,7 +141,7 @@ func TestServeHandlerRenderFormatsAndOptions(t *testing.T) {
 	}
 
 	t.Run("GET svg with urlenc script", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/render/svg?script="+url.QueryEscape(encoded)+"&layout=elk&theme=200&sketch=1&no-xml-tag=1&salt=srv", nil)
+		req := httptest.NewRequest(http.MethodGet, "/render/svg?script="+url.QueryEscape(encoded)+"&layout=tala&theme=200&sketch=1&no-xml-tag=1&salt=srv", nil)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
@@ -162,7 +162,7 @@ func TestServeHandlerRenderFormatsAndOptions(t *testing.T) {
 		}
 
 		// Verify salt changes the scoped SVG hash class.
-		unsaltedReq := httptest.NewRequest(http.MethodGet, "/render/svg?script="+url.QueryEscape(encoded)+"&layout=elk&theme=200&sketch=1&no-xml-tag=1", nil)
+		unsaltedReq := httptest.NewRequest(http.MethodGet, "/render/svg?script="+url.QueryEscape(encoded)+"&layout=tala&theme=200&sketch=1&no-xml-tag=1", nil)
 		unsaltedRec := httptest.NewRecorder()
 		h.ServeHTTP(unsaltedRec, unsaltedReq)
 		if unsaltedRec.Code != http.StatusOK {

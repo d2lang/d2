@@ -78,7 +78,7 @@ func TestMCPRenderFormatsAndLayouts(t *testing.T) {
 	for _, tc := range []struct{ format, layout, sourceLayout, want string }{
 		{"txt", "", "", "tala"}, {"svg", "", "", "tala"},
 		{"svg", "elk", "", "elk"}, {"svg", "tala", "", "tala"}, {"svg", "", "tala", "tala"},
-		{"txt", "", "tala", "tala"}, {"txt", "", "elk", "elk"}, {"txt", "elk", "tala", "elk"},
+		{"txt", "", "tala", "tala"}, {"txt", "", "elk", "elk"}, {"txt", "elk", "tala", "elk"}, {"txt", "tala", "elk", "tala"},
 	} {
 		t.Run(strings.Join([]string{tc.format, tc.layout, tc.sourceLayout}, "_"), func(t *testing.T) {
 			source := "x -> y"
@@ -90,6 +90,10 @@ func TestMCPRenderFormatsAndLayouts(t *testing.T) {
 				args["layout"] = tc.layout
 			}
 			r := callMCP(t, s, "render", args)
+			if tc.want == "elk" && !elkEnabled {
+				require.True(t, r.IsError, "disabled ELK unexpectedly rendered")
+				return
+			}
 			require.False(t, r.IsError, "%v", r.Content)
 			require.Len(t, r.Content, 2)
 			info := mcpFields(t, r)

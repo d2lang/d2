@@ -67,6 +67,9 @@ func TestLegacyLayoutExecutablesAreIgnored(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			output, err := runLayoutCLI(t, directory, tc.env, tc.args...)
+			if tc.name == "elk" && !elkEnabled {
+				tc.wantError = "not a supported built-in layout engine"
+			}
 			if tc.wantError == "" {
 				if err != nil {
 					t.Fatal(err)
@@ -103,6 +106,14 @@ func TestBuiltinLayoutFlagOrder(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			before := []string{tc.flag, tc.value, "--layout", tc.name, "input.d2", "before.svg"}
 			after := []string{"--layout", tc.name, tc.flag, tc.value, "input.d2", "after.svg"}
+			if tc.name == "elk" && !elkEnabled {
+				for _, args := range [][]string{before, after} {
+					if _, err := runLayoutCLI(t, directory, nil, args...); err == nil || !strings.Contains(err.Error(), "unknown flag: "+tc.flag) {
+						t.Fatalf("disabled engine option: %v", err)
+					}
+				}
+				return
+			}
 			for _, args := range [][]string{before, after} {
 				if _, err := runLayoutCLI(t, directory, nil, args...); err != nil {
 					t.Fatal(err)
