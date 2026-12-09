@@ -23,6 +23,11 @@ stage2.f -> stage2.e
 	if err != nil {
 		t.Fatal(err)
 	}
+	local, ok, err := rankedScopeTrial(t.Context(), input, base)
+	if err != nil || !ok || local.graph.IsRootHierarchy {
+		t.Fatalf("clean root should keep its placement while the nested merge is tried: %v", err)
+	}
+	detourScopeTestEdge(base.graph.Edges[0])
 	trial, ok, err := rankedScopeTrial(t.Context(), input, base)
 	if err != nil || !ok {
 		t.Fatalf("no rank trial: %v", err)
@@ -54,6 +59,14 @@ outside -> r.b
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, ok, err := perpendicularScopeTrial(t.Context(), input, base); ok || err != nil {
+		t.Fatalf("straight chain connections should keep their orientation: %v", err)
+	}
+	for _, e := range base.graph.Edges {
+		if *e.From.D2ID == "outside" {
+			detourScopeTestEdge(e)
+		}
+	}
 	trial, ok, err := perpendicularScopeTrial(t.Context(), input, base)
 	if err != nil || !ok {
 		t.Fatalf("no perpendicular trial: %v", err)
@@ -82,5 +95,18 @@ func TestRankedScopesKeepTreeAndParallelRouting(t *testing.T) {
 		if _, ok, err := rankedScopeTrial(t.Context(), input, base); err != nil || ok {
 			t.Fatalf("%q produced a trial: %v, %v", source, ok, err)
 		}
+	}
+}
+
+// Retain the actual endpoints and send the middle of the route outside
+// their bounding box so the fixture exercises a placement worth retrying.
+func detourScopeTestEdge(e *layoutgraph.Edge) {
+	a, b := e.Points[0], e.Points[len(e.Points)-1]
+	if a.X == b.X {
+		x := a.X + 2*layoutgraph.ConnectedNodeGap
+		e.Points = []*geo.Point{a, geo.NewPoint(x, a.Y), geo.NewPoint(x, b.Y), b}
+	} else {
+		y := max(a.Y, b.Y) + 2*layoutgraph.ConnectedNodeGap
+		e.Points = []*geo.Point{a, geo.NewPoint(a.X, y), geo.NewPoint(b.X, y), b}
 	}
 }

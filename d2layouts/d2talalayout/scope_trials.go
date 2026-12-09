@@ -5,6 +5,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -83,6 +84,19 @@ func rankedScopeTrial(ctx context.Context, input seedInput, best seedResult) (se
 	if len(rootPairs) < len(participants) {
 		delete(rank, 0)
 	}
+	// Forcing the whole drawing into ranks is expensive. If its paths are
+	// already short and mostly straight, try local changes only. A crossing
+	// or a hidden terminal still warrants a root trial even with few bends.
+	if rank[0] && countRouteBends(best.graph) < len(best.graph.Edges) {
+		m, err := quality.Inspect(ctx, best.graph)
+		if err != nil {
+			return input, false, err
+		}
+		if m.InteriorCrossings == 0 && m.HiddenTerminals == 0 && m.RouteObstructions == 0 &&
+			m.TextOcclusions == 0 && m.NodeOverlaps == 0 && m.Detour < 0.01 {
+			delete(rank, 0)
+		}
+	}
 	if len(rank) == 0 {
 		return input, false, ctx.Err()
 	}
@@ -109,9 +123,20 @@ func perpendicularScopeTrial(ctx context.Context, input seedInput, best seedResu
 		return input, false, ctx.Err()
 	}
 	g := input.graph
+	// Turning a chain can shorten its bent connections to adjacent stages.
+	// The rest of the drawing may be tangled even when every connection
+	// along this particular chain already runs straight.
+	bent := make(map[layoutgraph.EntityID]bool)
+	for _, e := range best.graph.Edges {
+		if e.IsInvisible || e.IsStraight() {
+			continue
+		}
+		bent[e.From.ID], bent[e.To.ID] = true, true
+		bent[e.From.Container.IDValue()], bent[e.To.Container.IDValue()] = true, true
+	}
 	turn := make(map[layoutgraph.EntityID]geo.Orientation)
 	for _, p := range g.Nodes {
-		if !free[p.ID] || g.Direction(p) != geo.NONE || !exposedProcessChain(p, g.Containers[p]) {
+		if !bent[p.ID] || !free[p.ID] || g.Direction(p) != geo.NONE || !exposedProcessChain(p, g.Containers[p]) {
 			continue
 		}
 		parent := p.Container

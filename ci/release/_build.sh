@@ -88,8 +88,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # Allow 100,000 bytes for TALA's direct mesh placement and whole-path
 # routing (macOS/amd64 measured 47,826,464 bytes). The compressed archive
 # still fits the existing download budget.
-# Allow 50,000 bytes for ranked scopes, peer ordering, and inventory packing.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-47900000}
+# Allow 75,000 bytes for ranked scopes, peer ordering, inventory packing,
+# and clearance checks on their routed alternatives.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-47925000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's

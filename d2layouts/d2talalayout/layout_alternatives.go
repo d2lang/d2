@@ -43,32 +43,15 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 		if err != nil || !ok {
 			return ordinary, err
 		}
-		// Changing discovery order changes which seed wins. Rank and direction
-		// hints keep the node order, so they need just the selected seed.
-		trialSeeds := seeds
-		if !reorder {
-			trialSeeds = []int64{placementSeed}
-		}
-		result, err := runLocalSeeds(ctx, trial, trialSeeds, min(concurrency, len(trialSeeds)))
-		if err != nil {
-			return ordinary, err
-		}
-		// The reordered seed is already positioned and routed. When it
-		// resolves a dense tangle, skip the more expensive structural passes.
+		var result seedResult
 		finish := true
 		if reorder {
-			before, err := measureAlternative(ctx, ordinary)
-			if err != nil {
-				return ordinary, err
-			}
-			if before.InteriorCrossings >= 4 {
-				after, err := measureAlternative(ctx, result)
-				if err != nil {
-					return ordinary, err
-				}
-				finish = !(after.improves(before) && 2*after.InteriorCrossings <= before.InteriorCrossings &&
-					after.bends <= before.bends && after.wire <= before.wire)
-			}
+			result, finish, err = placeReorderedFrames(ctx, trial, seeds, concurrency, ordinary)
+		} else {
+			result, err = runLocalSeeds(ctx, trial, []int64{placementSeed}, 1)
+		}
+		if err != nil {
+			return ordinary, err
 		}
 		if finish {
 			if err := finishLayout(ctx, source, trial, &result); err != nil {
@@ -119,6 +102,20 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 				}
 				baseline, selected = &m, &m
 			}
+			// A safe slide can keep a newly straight wire off the corners of both boxes.
+			// Each candidate has its own graph; the incumbent stays intact on rejection.
+			if insetStraightAlternatives(candidate.graph, *baseline) {
+				seed := candidate.seed
+				candidate, err = evaluateSeedResult(ctx, input, candidate.graph)
+				if err != nil {
+					return best, err
+				}
+				candidate.seed = seed
+			}
+			candidate, err = protectAlternativeCorridors(ctx, input, ordinary, best, candidate)
+			if err != nil || candidate.graph == best.graph {
+				return best, err
+			}
 			m, err := measureAlternative(ctx, candidate)
 			if err != nil {
 				return best, err
@@ -141,10 +138,59 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 	return best, nil
 }
 
+// The ordinary layout already ran every configured seed. Bound the cost of
+// changing frame order to two further starts. A tangled layout tries them
+// in the caller's order so it can stop after the first clear improvement.
+func placeReorderedFrames(ctx context.Context, input seedInput, seeds []int64, concurrency int, ordinary seedResult) (seedResult, bool, error) {
+	seeds = seeds[:min(2, len(seeds))]
+	before, err := measureAlternative(ctx, ordinary)
+	if err != nil {
+		return seedResult{}, true, err
+	}
+	if before.InteriorCrossings < 4 {
+		result, err := runLocalSeeds(ctx, input, seeds, min(concurrency, len(seeds)))
+		return result, true, err
+	}
+
+	var best seedResult
+	var lastErr error
+	for i, seed := range seeds {
+		attempt := runLocalSeed(ctx, input, i, seed)
+		if attempt.err != nil {
+			if ctx.Err() != nil {
+				return seedResult{}, true, ctx.Err()
+			}
+			lastErr = attempt.err
+			continue
+		}
+		r := attempt.result
+		r.seed = seed
+		after, err := measureAlternative(ctx, r)
+		if err != nil {
+			return seedResult{}, true, err
+		}
+		// A routed start that has already removed most crossings can skip
+		// both another seed and the structural passes. Spacing and the
+		// final comparison with the ordinary drawing still run.
+		if after.improves(before) && 2*after.InteriorCrossings <= before.InteriorCrossings &&
+			after.bends <= before.bends && after.wire <= before.wire {
+			return r, false, nil
+		}
+		if best.graph == nil || r.score.compare(best.score) <= 0 {
+			best = r
+		}
+	}
+	if best.graph == nil {
+		return seedResult{}, true, lastErr
+	}
+	return best, true, nil
+}
+
 type alternativeMeasure struct {
 	quality.Metrics
-	bends, coincident, corners, backward, escapes int
-	area, wire, width, height                     float64
+	bends, coincident, backward, escapes int
+	corners                              map[layoutgraph.EntityID][2]float64
+	area, wire, width, height            float64
 }
 
 func measureAlternative(ctx context.Context, r seedResult) (alternativeMeasure, error) {
@@ -162,14 +208,14 @@ func measureAlternative(ctx context.Context, r seedResult) (alternativeMeasure, 
 // Endpoints may share a shaft intentionally. Count only painted arrowheads
 // that land on the same shape at the same point and angle. On rectangles,
 // also protect the space between each landing and the nearest corner.
-func alternativePorts(g *layoutgraph.Graph) (coincident, corners int) {
+func alternativePorts(g *layoutgraph.Graph) (coincident int, corners map[layoutgraph.EntityID][2]float64) {
 	type arrival struct {
 		n     *layoutgraph.Node
 		p     geo.Point
 		angle float64
 	}
 	seen := map[arrival]bool{}
-	add := func(n *layoutgraph.Node, p, q *geo.Point, arrow bool) {
+	add := func(n *layoutgraph.Node, p, q *geo.Point, arrow bool) float64 {
 		if arrow {
 			key := arrival{n, *p, math.Round(math.Atan2(q.Y-p.Y, q.X-p.X) * 1e5)}
 			if seen[key] {
@@ -177,22 +223,21 @@ func alternativePorts(g *layoutgraph.Graph) (coincident, corners int) {
 			}
 			seen[key] = true
 		}
-		if !n.Shape.IsRectangular() {
-			return
-		}
-		x, y := p.X-n.TopLeft.X, p.Y-n.TopLeft.Y
-		if (math.Abs(x) < .01 || math.Abs(x-n.Width) < .01) && min(y, n.Height-y) < min(14, n.Height/4) ||
-			(math.Abs(y) < .01 || math.Abs(y-n.Height) < .01) && min(x, n.Width-x) < min(14, n.Width/4) {
-			corners++
-		}
+		return cornerShortfall(n, p)
 	}
 	for _, e := range g.Edges {
 		if e.IsInvisible || len(e.Points) < 2 {
 			continue
 		}
 		p := e.Points
-		add(e.From, p[0], p[1], e.HasSourceArrow())
-		add(e.To, p[len(p)-1], p[len(p)-2], e.HasTargetArrow())
+		from := add(e.From, p[0], p[1], e.HasSourceArrow())
+		to := add(e.To, p[len(p)-1], p[len(p)-2], e.HasTargetArrow())
+		if from > 0 || to > 0 {
+			if corners == nil {
+				corners = make(map[layoutgraph.EntityID][2]float64)
+			}
+			corners[e.ID] = [2]float64{from, to}
+		}
 	}
 	return
 }
@@ -239,9 +284,15 @@ func (m alternativeMeasure) clearGain(b alternativeMeasure) bool {
 }
 
 func (m alternativeMeasure) improves(b alternativeMeasure) bool {
+	// A wide, shallow board can save area by making every label smaller in
+	// a width-limited document. Keep at least 80% of the original text scale,
+	// allowing one normal gap of growth on small drawings.
+	if m.width > max(b.width/0.8, b.width+layoutgraph.ConnectedNodeGap) {
+		return false
+	}
 	if m.NodeOverlaps > b.NodeOverlaps || m.RouteObstructions > b.RouteObstructions || m.TextOcclusions > b.TextOcclusions ||
 		m.HiddenTerminals > b.HiddenTerminals || m.InteriorCrossings > b.InteriorCrossings || m.coincident > b.coincident ||
-		m.escapes > b.escapes || m.corners > b.corners || m.backward > b.backward || m.area > 1.12*b.area || m.wire > 1.12*b.wire {
+		m.escapes > b.escapes || !m.preservesCorners(b) || m.backward > b.backward || m.area > 1.12*b.area || m.wire > 1.12*b.wire {
 		return false
 	}
 	extra := max(0, m.bends-b.bends)
