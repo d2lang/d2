@@ -152,7 +152,8 @@ relay -> broker: OrderPlaced {
 }
 ```
 
-Reuse styles with classes:
+Reuse styles with classes. A style set directly on a shape or connection overrides
+its class style. A class style overrides a matching glob default.
 
 ```d2
 classes: {
