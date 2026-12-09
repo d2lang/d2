@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
@@ -91,7 +92,7 @@ func PlaceHandoffPaths(g *layoutgraph.Graph, order map[layoutgraph.EntityID]int)
 		nodes[n] = slot
 	}
 	less := func(a, b *handoffSlot) int { return cmp.Compare(order[a.n.ID], order[b.n.ID]) }
-	slices.SortFunc(slots, less)
+	xsort.Func(slots, less)
 	for _, e := range g.Edges {
 		a, b, ok := e.DirectedEndpoints()
 		if !ok || nodes[a] == nil || nodes[b] == nil || a == b || e.IsInvisible || e.IsCurve || e.HasTableColumn() || e.HasNestedAnchor() || e.IsNestedProxy ||
@@ -150,7 +151,7 @@ func PlaceHandoffPaths(g *layoutgraph.Graph, order map[layoutgraph.EntityID]int)
 			}
 			return sum
 		}
-		slices.SortStableFunc(col, func(a, b *handoffSlot) int {
+		xsort.StableFunc(col, func(a, b *handoffSlot) int {
 			return cmp.Compare(weight(a)*len(b.in), weight(b)*len(a.in))
 		})
 		for i, n := range col {
@@ -162,8 +163,8 @@ func PlaceHandoffPaths(g *layoutgraph.Graph, order map[layoutgraph.EntityID]int)
 	// This lets e.g. a captioned source stay level with a smaller sibling
 	// at the next fan-in.
 	for _, u := range queue {
-		slices.SortFunc(u.in, byRow)
-		slices.SortFunc(u.out, byRow)
+		xsort.Func(u.in, byRow)
+		xsort.Func(u.out, byRow)
 		for _, v := range u.out {
 			if v.rank != u.rank+1 || len(v.in) > 1 && len(u.out) > 1 {
 				return false
