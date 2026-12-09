@@ -53,9 +53,31 @@ func sharesShortcutPort(e *layoutgraph.Edge, n *layoutgraph.Node) bool {
 }
 
 type shortcutPort struct {
-	p    *geo.Point
-	axis int
-	sign float64
+	p            *geo.Point
+	axis         int
+	sign         float64
+	straightOnly bool
+}
+
+// A mirrored pair of branches expresses symmetry all the way to the targets.
+// Unrelated wires can share a bend coordinate simply because they use the same lane.
+func mirroredShortcutBranch(e *layoutgraph.Edge, n *layoutgraph.Node, peer []*geo.Point, start, step, axis int) bool {
+	if len(e.Points) != len(peer) {
+		return false
+	}
+	_, center := runPoint(n.Center(), axis)
+	for j := range e.Points {
+		k := j
+		if e.To == n {
+			k = len(e.Points) - 1 - j
+		}
+		a, crossA := runPoint(e.Points[k], axis)
+		b, crossB := runPoint(peer[start+j*step], axis)
+		if math.Abs(a-b) > 1 || math.Abs(crossA+crossB-2*center) > 1 {
+			return false
+		}
+	}
+	return true
 }
 
 // Test candidate ports against the other connections at this endpoint before
@@ -64,17 +86,12 @@ func shortcutPorts(e *layoutgraph.Edge, n, other *layoutgraph.Node, old, next *g
 	box := finishBox(n.TopLeft, n.Width, n.Height)
 	oldSide, oldAt := classifyEndpointFace(n, old, next)
 	var neighbors [4][]float64
-	alignedElbow := false
+	mirrored := false
 	record := func(points []*geo.Point, i, step int) {
 		side, at := classifyEndpointFace(n, points[i], points[i+step])
 		neighbors[side] = append(neighbors[side], at)
-		// Neighboring routes sometimes turn along the same line. Preserve
-		// those matched stems even when their remote ends differ.
-		if side == oldSide && len(points) >= 3 && len(e.Points) >= 3 {
-			axis := 1 - side/2
-			lead, _ := runPoint(next, axis)
-			peer, _ := runPoint(points[i+step], axis)
-			alignedElbow = alignedElbow || math.Abs(peer-lead) <= 1
+		if side == oldSide && mirroredShortcutBranch(e, n, points, i, step, 1-side/2) {
+			mirrored = true
 		}
 	}
 	for _, peer := range n.Edges {
@@ -88,12 +105,12 @@ func shortcutPorts(e *layoutgraph.Edge, n, other *layoutgraph.Node, old, next *g
 			record(peer.Points, len(peer.Points)-1, -1)
 		}
 	}
-	if alignedElbow {
+	if mirrored {
 		return nil
 	}
 	axis := 1 - oldSide/2
 	sign := float64(2*(oldSide%2) - 1)
-	ports := []shortcutPort{{old, axis, sign}}
+	ports := []shortcutPort{{p: old, axis: axis, sign: sign}}
 	// A pair of collinear wires on opposite sides reads straight through
 	// a node. Reattaching either end independently breaks that alignment.
 	for _, at := range neighbors[oldSide^1] {
@@ -116,28 +133,24 @@ func shortcutPorts(e *layoutgraph.Edge, n, other *layoutgraph.Node, old, next *g
 			if side == oldSide && at == oldAt || math.Abs(at-center) > (hi-lo)/4 || min(at-lo, hi-at) < 12 {
 				continue
 			}
-			if side == oldSide {
+			if len(slots) == 0 {
+				// Favor centered single connections. A new face is free to
+				// use its midpoint, and an existing port may move closer to it.
+				tolerance := 0.5
+				if side == oldSide {
+					tolerance = math.Abs(oldAt-center) + 1
+				}
+				if math.Abs(at-center) > tolerance {
+					continue
+				}
+			} else {
+				// A direct wire can move between its neighbors as long as
+				// all three remain distinct and in their original order.
 				index, _ := slices.BinarySearch(slots, oldAt)
-				newIndex, occupied := slices.BinarySearch(slots, at)
-				if occupied || index != newIndex {
+				newIndex, _ := slices.BinarySearch(slots, at)
+				if index != newIndex || index > 0 && at-slots[index-1] < 16 || index < len(slots) && slots[index]-at < 16 {
 					continue
 				}
-				// Keep its slot in the row. Test both the evenly spaced
-				// position and the reflection of its opposite partner.
-				ideal := lo + (hi-lo)*float64(index+1)/float64(len(slots)+2)
-				mirror := center
-				opposite := len(slots) - index
-				if opposite < index {
-					mirror = 2*center - slots[opposite]
-				} else if opposite > index {
-					mirror = 2*center - slots[opposite-1]
-				}
-				if math.Abs(at-ideal) > math.Abs(oldAt-ideal)+1 || math.Abs(at-mirror) > math.Abs(oldAt-mirror)+1 {
-					continue
-				}
-			} else if math.Abs(at-center) > 0.5 {
-				// A new, unoccupied face offers its midpoint.
-				continue
 			}
 			p := geo.NewPoint(box[axis+2*(side%2)], at)
 			if axis == 1 {
@@ -146,7 +159,7 @@ func shortcutPorts(e *layoutgraph.Edge, n, other *layoutgraph.Node, old, next *g
 			if *ports[len(ports)-1].p == *p {
 				continue
 			}
-			ports = append(ports, shortcutPort{p, axis, float64(2*(side%2) - 1)})
+			ports = append(ports, shortcutPort{p: p, axis: axis, sign: float64(2*(side%2) - 1), straightOnly: len(slots) > 0})
 		}
 	}
 	return ports
@@ -412,6 +425,9 @@ func (paint shortcutPaint) shortenRoutes(ctx context.Context, g *layoutgraph.Gra
 				}
 				u, v := runPoint(s.p, s.axis)
 				x, y := runPoint(t.p, s.axis)
+				if (s.straightOnly || t.straightOnly) && (s.axis != t.axis || v != y) {
+					continue
+				}
 				if math.Abs(u-x)+math.Abs(v-y) > limit {
 					continue
 				}
