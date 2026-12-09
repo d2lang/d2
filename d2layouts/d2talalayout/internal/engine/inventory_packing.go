@@ -69,6 +69,7 @@ func PackInventories(ctx context.Context, incumbent *layoutgraph.Graph, groups [
 		packed[frame] = true
 	}
 
+	labelGaps := inventoryLabelGaps(incumbent)
 	var refit func(*layoutgraph.Node) bool
 	refit = func(parent *layoutgraph.Node) bool {
 		if packed[parent] {
@@ -84,8 +85,8 @@ func PackInventories(ctx context.Context, incumbent *layoutgraph.Graph, groups [
 		if !changed {
 			return false
 		}
-		x := packInventoryAxis(children, byID, true)
-		y := packInventoryAxis(children, byID, false)
+		x := packInventoryAxis(children, byID, labelGaps, true)
+		y := packInventoryAxis(children, byID, labelGaps, false)
 		right, bottom := math.Inf(-1), math.Inf(-1)
 		oldRight, oldBottom := right, bottom
 		for _, n := range children {
@@ -114,11 +115,50 @@ func PackInventories(ctx context.Context, incumbent *layoutgraph.Graph, groups [
 	return g, nil
 }
 
+// Reserve room for a caption where its original straight route runs between
+// sibling blocks. Connections may terminate inside either block.
+func inventoryLabelGaps(g *layoutgraph.Graph) map[[2]*layoutgraph.Node]geo.Point {
+	gaps := make(map[[2]*layoutgraph.Node]geo.Point)
+	for _, e := range g.Edges {
+		if e.IsInvisible || e.Label == nil || len(e.Points) < 2 || !e.IsStraight() {
+			continue
+		}
+		a, b := e.From, e.To
+		scope := a.NearestSharedAncestor(b)
+		for a != nil && a.Container != scope {
+			a = a.Container
+		}
+		for b != nil && b.Container != scope {
+			b = b.Container
+		}
+		if a == nil || b == nil || a == b {
+			continue
+		}
+		first, last := e.Points[0], e.Points[len(e.Points)-1]
+		horizontal := first.Y == last.Y
+		if !horizontal && first.X != last.X {
+			continue
+		}
+		if horizontal && first.X > last.X || !horizontal && first.Y > last.Y {
+			a, b = b, a
+		}
+		key := [2]*layoutgraph.Node{a, b}
+		gap := gaps[key]
+		if horizontal {
+			gap.X = max(gap.X, e.Label.Width+2*layoutgraph.NodeGap)
+		} else {
+			gap.Y = max(gap.Y, e.Label.Height+2*layoutgraph.NodeGap)
+		}
+		gaps[key] = gap
+	}
+	return gaps
+}
+
 // Compact one axis without reversing the old order of sibling centers. For
 // overlapping projections the other axis must keep the boxes apart. If both
 // projections are disjoint, preserve separation on the axis with more room.
 // This lets diagonal neighbors share a row or column after a shelf shrinks.
-func packInventoryAxis(children []*layoutgraph.Node, old map[layoutgraph.EntityID]*layoutgraph.Node, horizontal bool) map[*layoutgraph.Node]float64 {
+func packInventoryAxis(children []*layoutgraph.Node, old map[layoutgraph.EntityID]*layoutgraph.Node, labelGaps map[[2]*layoutgraph.Node]geo.Point, horizontal bool) map[*layoutgraph.Node]float64 {
 	start := func(n *layoutgraph.Node) float64 {
 		if horizontal {
 			return n.TopLeft.X
@@ -151,7 +191,12 @@ func packInventoryAxis(children []*layoutgraph.Node, old map[layoutgraph.EntityI
 			across := max(crossGap(orig, prior), crossGap(prior, orig))
 			distance := min(2*layoutgraph.NodeGap, center(orig)-center(prior))
 			if gap >= 0 && (across < 0 || gap > across || gap == across && horizontal) {
-				distance = max(distance, (extent(n)+extent(prev))/2+min(layoutgraph.ConnectedNodeGap, gap))
+				labelGap := labelGaps[[2]*layoutgraph.Node{prior, orig}]
+				room := labelGap.Y
+				if horizontal {
+					room = labelGap.X
+				}
+				distance = max(distance, (extent(n)+extent(prev))/2+min(max(layoutgraph.ConnectedNodeGap, room), gap))
 			}
 			at = max(at, pos[prev]+distance)
 		}

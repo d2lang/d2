@@ -53,8 +53,27 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 		if err != nil {
 			return ordinary, err
 		}
-		if err := finishLayout(ctx, source, trial, &result); err != nil {
-			return ordinary, err
+		// The reordered seed is already positioned and routed. When it
+		// resolves a dense tangle, skip the more expensive structural passes.
+		finish := true
+		if reorder {
+			before, err := measureAlternative(ctx, ordinary)
+			if err != nil {
+				return ordinary, err
+			}
+			if before.InteriorCrossings >= 4 {
+				after, err := measureAlternative(ctx, result)
+				if err != nil {
+					return ordinary, err
+				}
+				finish = !(after.improves(before) && 2*after.InteriorCrossings <= before.InteriorCrossings &&
+					after.bends <= before.bends && after.wire <= before.wire)
+			}
+		}
+		if finish {
+			if err := finishLayout(ctx, source, trial, &result); err != nil {
+				return ordinary, err
+			}
 		}
 		result, err = finishSpacing(ctx, trial, result)
 		if err != nil {
