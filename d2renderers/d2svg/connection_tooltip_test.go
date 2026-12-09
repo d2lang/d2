@@ -11,15 +11,12 @@ import (
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/internal/log"
-	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/util-go/assert"
 )
 
 func TestConnectionTooltipRenderedAsTitle(t *testing.T) {
 	t.Parallel()
 
-	ruler, err := textmeasure.NewRuler()
-	assert.Success(t, err)
 	layoutResolver := func(string) (d2graph.LayoutGraph, error) {
 		return d2dagrelayout.DefaultLayout, nil
 	}
@@ -29,7 +26,6 @@ func TestConnectionTooltipRenderedAsTitle(t *testing.T) {
 
 		script := `a -> b: { tooltip: "p99 < 5ms & mTLS" }`
 		diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), script, &d2lib.CompileOptions{
-			Ruler:          ruler,
 			LayoutResolver: layoutResolver,
 		})
 		assert.Success(t, err)
@@ -50,7 +46,6 @@ func TestConnectionTooltipRenderedAsTitle(t *testing.T) {
 		t.Parallel()
 
 		diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), `a -> b`, &d2lib.CompileOptions{
-			Ruler:          ruler,
 			LayoutResolver: layoutResolver,
 		})
 		assert.Success(t, err)
