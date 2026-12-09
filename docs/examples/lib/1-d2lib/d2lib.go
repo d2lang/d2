@@ -2,11 +2,12 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
-	"os"
-	"path/filepath"
 )
 
 // Remember to add if err != nil checks in production.

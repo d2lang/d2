@@ -2,11 +2,12 @@ package main
 
 import (
 	"context"
+	"testing"
+
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/util-go/assert"
 	"github.com/d2lang/util-go/go2"
-	"testing"
 )
 
 func TestMain_(t *testing.T) {
