@@ -52,7 +52,9 @@ const (
 	meshCornerInset = 18
 	meshLaneGap     = 24
 	meshPortGap     = 18
+	meshPortTarget  = 28
 	meshBoxGap      = 20
+	meshObstaclePad = 20
 )
 
 type meshBox struct {
@@ -63,6 +65,9 @@ type meshLink struct {
 	a, b  int
 	edges []*layoutgraph.Edge
 	p, q  geo.Point
+	// The center and half extents include room for all lanes. Recompute
+	// only on moves so distant pairs can skip the exact geometry tests.
+	cx, cy, rx, ry float64
 }
 
 type sightMesh struct {
@@ -133,9 +138,11 @@ func (m *sightMesh) update(i int) {
 	if m.coarse {
 		l.p = geo.Point{X: a.x, Y: a.y}
 		l.q = geo.Point{X: b.x, Y: b.y}
-		return
+	} else {
+		l.p, l.q = a.port(b, l.spread(), 0), b.port(a, l.spread(), 0)
 	}
-	l.p, l.q = a.port(b, l.spread(), 0), b.port(a, l.spread(), 0)
+	l.cx, l.cy = (l.p.X+l.q.X)*.5, (l.p.Y+l.q.Y)*.5
+	l.rx, l.ry = math.Abs(l.q.X-l.p.X)*.5+l.spread(), math.Abs(l.q.Y-l.p.Y)*.5+l.spread()
 }
 
 func (m *sightMesh) apply(g *layoutgraph.Graph) {
@@ -165,8 +172,12 @@ func (l *meshLink) blocked(b meshBox, pad float64) bool {
 		math.Abs(x*dy-y*dx) <= w*math.Abs(y)+h*math.Abs(x)
 }
 
+func (l *meshLink) near(b meshBox) bool {
+	return math.Abs(l.cx-b.x) <= l.rx+b.w+meshObstaclePad && math.Abs(l.cy-b.y) <= l.ry+b.h+meshObstaclePad
+}
+
 func (l *meshLink) obstruction(b meshBox) float64 {
-	if !l.blocked(b, 20+l.spread()) {
+	if !l.blocked(b, meshObstaclePad+l.spread()) {
 		return 0
 	}
 	if l.blocked(b, 12+l.spread()) {
@@ -213,7 +224,7 @@ func (l *meshLink) pairCost(k *meshLink, coarse bool) float64 {
 		return 0
 	}
 	x, y := p.X-q.X, p.Y-q.Y
-	gap := 28 + l.spread() + k.spread()
+	gap := meshPortTarget + l.spread() + k.spread()
 	if x*x+y*y >= gap*gap {
 		return 0
 	}
@@ -276,7 +287,7 @@ func (m *sightMesh) localCost(i int, hard float64) float64 {
 	}
 	for j := range m.links {
 		l := &m.links[j]
-		if l.a != i && l.b != i {
+		if l.near(a) && l.a != i && l.b != i {
 			penalty += l.obstruction(a)
 		}
 	}
@@ -285,12 +296,16 @@ func (m *sightMesh) localCost(i int, hard float64) float64 {
 		l := &m.links[j]
 		cost += m.linkCost(l, hard)
 		for k, b := range m.boxes {
-			if k != l.a && k != l.b {
+			if l.near(b) && k != l.a && k != l.b {
 				penalty += l.obstruction(b)
 			}
 		}
 		for k := range m.links {
 			other := &m.links[k]
+			// Even two segments that miss can compete for the same port.
+			if math.Abs(l.cx-other.cx) > l.rx+other.rx+meshPortTarget || math.Abs(l.cy-other.cy) > l.ry+other.ry+meshPortTarget {
+				continue
+			}
 			if k < j || other.a != i && other.b != i {
 				penalty += l.pairCost(other, m.coarse)
 			}
