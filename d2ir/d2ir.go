@@ -199,7 +199,7 @@ type Map struct {
 	Edges             []*Edge  `json:"edges"`
 
 	sequenceDeletes   *sequenceDeletion
-	clearedFields     map[string]fieldOrder
+	clearedFields     map[string]clearedField
 	globs             []*globContext
 	edgePropertyRules *spreadEdgeRule
 	pendingSpreads    []*Field
@@ -795,7 +795,7 @@ func (f *Field) PrimarySourceRef() Reference {
 	if f.primary != nil && f.primary.implicit&implicitGlob == 0 {
 		for i := len(f.References) - 1; i >= 0; i-- {
 			ref := f.References[i]
-			if ref.Primary() && !ref.dueToLazyGlob {
+			if ref.Primary() && !ref.dueToGlob {
 				return ref
 			}
 		}

@@ -12,7 +12,7 @@
       },
       "primary": {
         "value": {
-          "range": "TestCompile/patterns/prefix-suffix/2.d2,2:9:35-2:16:42",
+          "range": "TestCompile/patterns/prefix-suffix/2.d2,2:9:24-2:16:31",
           "value": [
             {
               "string": "globbed",
@@ -51,7 +51,7 @@
           "context": {
             "edge": null,
             "key": {
-              "range": "TestCompile/patterns/prefix-suffix/2.d2,0:0:0-0:12:12",
+              "range": "TestCompile/patterns/prefix-suffix/2.d2,0:0:0-0:6:6",
               "key": {
                 "range": "TestCompile/patterns/prefix-suffix/2.d2,0:0:0-0:6:6",
                 "path": [
@@ -69,17 +69,7 @@
                 ]
               },
               "primary": {},
-              "value": {
-                "unquoted_string": {
-                  "range": "TestCompile/patterns/prefix-suffix/2.d2,0:8:8-0:12:12",
-                  "value": [
-                    {
-                      "string": "meow",
-                      "raw_string": "meow"
-                    }
-                  ]
-                }
-              }
+              "value": {}
             }
           },
           "due_to_glob": false,
@@ -89,7 +79,7 @@
     },
     {
       "name": {
-        "range": "TestCompile/patterns/prefix-suffix/2.d2,1:0:13-1:7:20",
+        "range": "TestCompile/patterns/prefix-suffix/2.d2,1:0:7-1:7:14",
         "value": [
           {
             "string": "thinker",
@@ -99,7 +89,7 @@
       },
       "primary": {
         "value": {
-          "range": "TestCompile/patterns/prefix-suffix/2.d2,2:9:35-2:16:42",
+          "range": "TestCompile/patterns/prefix-suffix/2.d2,2:9:24-2:16:31",
           "value": [
             {
               "string": "globbed",
@@ -111,7 +101,7 @@
       "references": [
         {
           "string": {
-            "range": "TestCompile/patterns/prefix-suffix/2.d2,1:0:13-1:7:20",
+            "range": "TestCompile/patterns/prefix-suffix/2.d2,1:0:7-1:7:14",
             "value": [
               {
                 "string": "thinker",
@@ -120,11 +110,11 @@
             ]
           },
           "key_path": {
-            "range": "TestCompile/patterns/prefix-suffix/2.d2,1:0:13-1:7:20",
+            "range": "TestCompile/patterns/prefix-suffix/2.d2,1:0:7-1:7:14",
             "path": [
               {
                 "unquoted_string": {
-                  "range": "TestCompile/patterns/prefix-suffix/2.d2,1:0:13-1:7:20",
+                  "range": "TestCompile/patterns/prefix-suffix/2.d2,1:0:7-1:7:14",
                   "value": [
                     {
                       "string": "thinker",
@@ -138,13 +128,13 @@
           "context": {
             "edge": null,
             "key": {
-              "range": "TestCompile/patterns/prefix-suffix/2.d2,1:0:13-1:12:25",
+              "range": "TestCompile/patterns/prefix-suffix/2.d2,1:0:7-1:7:14",
               "key": {
-                "range": "TestCompile/patterns/prefix-suffix/2.d2,1:0:13-1:7:20",
+                "range": "TestCompile/patterns/prefix-suffix/2.d2,1:0:7-1:7:14",
                 "path": [
                   {
                     "unquoted_string": {
-                      "range": "TestCompile/patterns/prefix-suffix/2.d2,1:0:13-1:7:20",
+                      "range": "TestCompile/patterns/prefix-suffix/2.d2,1:0:7-1:7:14",
                       "value": [
                         {
                           "string": "thinker",
@@ -156,17 +146,7 @@
                 ]
               },
               "primary": {},
-              "value": {
-                "unquoted_string": {
-                  "range": "TestCompile/patterns/prefix-suffix/2.d2,1:9:22-1:12:25",
-                  "value": [
-                    {
-                      "string": "yes",
-                      "raw_string": "yes"
-                    }
-                  ]
-                }
-              }
+              "value": {}
             }
           },
           "due_to_glob": false,

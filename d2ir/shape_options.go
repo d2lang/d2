@@ -69,7 +69,21 @@ func clearedOptionKey(name d2ast.String) (string, bool) {
 	}
 }
 
-func (m *Map) recordClearedField(name d2ast.String, order fieldOrder) {
+// A shape option cleared with null can mask an inherited class option.
+// Retain how that clear was written just as for scalar values.
+type clearedField struct {
+	fieldOrder
+	fromGlob bool
+}
+
+func (clear clearedField) implicit() implicitKind {
+	if clear.fromGlob {
+		return implicitGlob
+	}
+	return 0
+}
+
+func (m *Map) recordClearedField(name d2ast.String, order fieldOrder, fromGlob bool) {
 	if !isShapeOptionMap(m) {
 		return
 	}
@@ -77,17 +91,17 @@ func (m *Map) recordClearedField(name d2ast.String, order fieldOrder) {
 	if !ok {
 		return
 	}
-	m.recordClearedFieldOrder(key, order)
+	m.recordClearedFieldOrder(key, clearedField{order, fromGlob})
 }
 
-func (m *Map) recordClearedFieldOrder(key string, order fieldOrder) {
+func (m *Map) recordClearedFieldOrder(key string, order clearedField) {
 	if m == nil {
 		return
 	}
 	if m.clearedFields == nil {
-		m.clearedFields = make(map[string]fieldOrder, 1)
+		m.clearedFields = make(map[string]clearedField, 1)
 	}
-	if prev, exists := m.clearedFields[key]; !exists || prev.before(order) {
+	if prev, exists := m.clearedFields[key]; !exists || (prev.fromGlob && !order.fromGlob) || (prev.fromGlob == order.fromGlob && prev.before(order.fieldOrder)) {
 		m.clearedFields[key] = order
 	}
 }
@@ -100,7 +114,7 @@ func (m *Map) clearClearedField(name d2ast.String, order fieldOrder) {
 	if !ok {
 		return
 	}
-	if clearOrder, exists := m.clearedFields[key]; exists && !order.before(clearOrder) {
+	if clearOrder, exists := m.clearedFields[key]; exists && !order.before(clearOrder.fieldOrder) {
 		delete(m.clearedFields, key)
 		if len(m.clearedFields) == 0 {
 			m.clearedFields = nil
@@ -127,7 +141,7 @@ func (m *Map) hasClearedFieldAfter(name d2ast.String, order fieldOrder) bool {
 		return false
 	}
 	clearOrder, exists := m.clearedFields[key]
-	return exists && order.before(clearOrder)
+	return exists && (!clearOrder.fromGlob || order.before(clearOrder.fieldOrder))
 }
 
 func sameShapeScalar(a, b d2ast.Scalar) (same, known bool) {
@@ -383,11 +397,11 @@ func (f *Field) ShapeOptionsAfterPrimary() *Field {
 			edges = append(edges, e)
 		}
 	}
-	var cleared map[string]fieldOrder
+	var cleared map[string]clearedField
 	for key, order := range m.clearedFields {
 		if !order.before(cutoff) {
 			if cleared == nil {
-				cleared = make(map[string]fieldOrder, len(m.clearedFields))
+				cleared = make(map[string]clearedField, len(m.clearedFields))
 			}
 			cleared[key] = order
 		}

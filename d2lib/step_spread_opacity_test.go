@@ -11,7 +11,9 @@ import (
 )
 
 func TestWildcardEdgePropertyAcrossSpread(t *testing.T) {
-	const edges = `a -> b: wire {style.opacity: 0.2}; a -> c: spare {style.opacity: 0.3}`
+	// The spread supplies glob defaults so selector/selector conflicts exercise
+	// declaration order, independently of the direct assignments below.
+	const edges = `a -> b: wire; a -> c: spare; (a -> b)[*].style.opacity: 0.2; (a -> c)[*].style.opacity: 0.3`
 	const vars = `vars: {d2-config: {animate-interval: 200ms; animate-duration: 160ms}; t: {` + edges + `}}; `
 	const use = `box: {...${t}}; `
 	const set = `box.(a -> *)[*].style.opacity: 0.8`
@@ -23,8 +25,9 @@ func TestWildcardEdgePropertyAcrossSpread(t *testing.T) {
 		{"later selector", use + set, .8, .8},
 		{"earlier selector", set + `; ` + use, .2, .3},
 		{"later spread", use + set + `; ` + use, .2, .3},
-		{"earlier explicit write", `box: {a -> b: initial {style.opacity: 0.5}; ...${t}}; ` + set, .8, .8},
+		{"earlier explicit write", `box: {a -> b: initial {style.opacity: 0.5}; ...${t}}; ` + set, .5, .8},
 		{"later explicit write", `box: {a -> b: initial; ...${t}}; ` + set + `; box.(a -> b)[0].style.opacity: 0.9`, .9, .8},
+		{"explicit write from spread", `vars.t.(a -> b)[0].style.opacity: 0.65; ` + use + set, .65, .8},
 		{"filtered property", use + filter, .8, .3},
 		{"later filtered property", use + set + `; ` + filter, .8, .8},
 		{"different selector order", use + filter + `; box.(a -> *)[*].style.opacity: 0.5`, .5, .5},
@@ -61,19 +64,26 @@ steps: {
 }`
 	calls := 0
 	opts := dagreCompileOptions(&calls)
-	opts.FS = fstest.MapFS{"links.d2": {Data: []byte(`vars: {t: {a -> b: wire {style.opacity: 0.2}; a -> c: spare {style.opacity: 0.3}}}; ...${t}`)}}
+	opts.FS = fstest.MapFS{"links.d2": {Data: []byte(`vars: {t: {
+  a -> b: wire
+  a -> c: spare {style.opacity: 0.3}
+  a -> fixed: wire {style.opacity: 0.45}
+  (a -> b)[*].style.opacity: 0.2
+}}; ...${t}`)}}
 	d, _, err := Compile(d2log.WithDefault(context.Background()), source, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	check := func(frame *d2target.Diagram, want float64) {
 		t.Helper()
-		if len(frame.Connections) != 4 {
+		if len(frame.Connections) != 6 {
 			t.Fatalf("%s got %d connections", frame.Name, len(frame.Connections))
 		}
 		for _, e := range frame.Connections {
 			expected := .3
-			if e.Label == "wire" {
+			if e.Dst == "box.fixed" || e.Dst == "other.fixed" {
+				expected = .45
+			} else if e.Label == "wire" {
 				expected = .2
 				if e.Src == "box.a" {
 					expected = want
@@ -102,9 +112,9 @@ func TestInheritedWildcardSpreadProperties(t *testing.T) {
 		want         []float64
 	}{
 		{"new property", `vars: {t: {a -> b}}; box: {...${t}}; steps: {first: {box.(a -> *)[*].style.opacity: 0.4; box.(a -> *)[*].style.opacity: 0.7}; hold: {another}}`, []float64{1, .7, .7}},
-		{"reopened scope and inherited reset", `vars: {t: {a -> b: wire {style.opacity: 0.3}}}; box: {...${t}}; box: {(a -> *)[*].style.opacity: 0.4}; steps: {reset: {box: {(a -> *)[*].style.opacity: null}}; hold: {another}}`, []float64{.4, 1, 1}},
+		{"reopened scope and inherited reset", `vars: {t: {a -> b: wire; (a -> b)[*].style.opacity: 0.3}}; box: {...${t}}; box: {(a -> *)[*].style.opacity: 0.4}; steps: {reset: {box: {(a -> *)[*].style.opacity: null}}; hold: {another}}`, []float64{.4, 1, 1}},
 		{"rule-only template and inherited reset", `vars: {wire: {a -> b}; paint: {(a -> *)[*].style.opacity: 0.52}; reset: {(a -> *)[*].style.opacity: null}}; box: {...${paint}; ...${wire}}; steps: {clear: {box: {...${reset}}}; hold: {another}}`, []float64{.52, 1, 1}},
-		{"unrelated spread while rebinding", `vars: {wire: {a -> b {style.opacity: 0.2}}; tiny: {x}}; box: {...${tiny}; ...${wire}; (a -> *)[*].style.opacity: 0.8}; steps: {hold: {another}}`, []float64{.8, .8}},
+		{"unrelated spread while rebinding", `vars: {wire: {a -> b; (a -> b)[*].style.opacity: 0.2}; tiny: {x}}; box: {...${tiny}; ...${wire}; (a -> *)[*].style.opacity: 0.8}; steps: {hold: {another}}`, []float64{.8, .8}},
 		{"rule-only template addressing parent", `vars: {paint: {(_.a -> _.b)[*].style.opacity: 0.6}}; a -> b; child: {...${paint}}; steps: {hold: {another}}`, []float64{.6, .6}},
 		{"nested property in a shape glob", `vars: {t: {group: {a -> b}}}; ...${t}; gro*: {(a -> *)[*].style.opacity: 0.6}`, []float64{.6}},
 		{"global default before explicit template", `vars: {t: {a -> b: wire {style.opacity: 0.2}}}; (*** -> ***)[*].style.opacity: 0.6; steps: {first: {box: {...${t}}}; hold: {another}}`, []float64{-1, .2, .2}},
@@ -133,7 +143,7 @@ func TestInheritedWildcardSpreadProperties(t *testing.T) {
 }
 
 func TestImportedEdgeSetterUsesImportOrder(t *testing.T) {
-	const source = `vars: {t: {a -> b: wire {style.opacity: 0.1}}}
+	const source = `vars: {t: {a -> b: wire; (a -> b)[*].style.opacity: 0.1}}
 first: @library
 second: @library
 second.box.(a -> *)[*].style.opacity: 0.9`

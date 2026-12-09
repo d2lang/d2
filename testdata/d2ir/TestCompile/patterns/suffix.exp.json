@@ -12,7 +12,7 @@
       },
       "primary": {
         "value": {
-          "range": "TestCompile/patterns/suffix.d2,3:4:44-3:11:51",
+          "range": "TestCompile/patterns/suffix.d2,3:4:28-3:11:35",
           "value": [
             {
               "string": "globbed",
@@ -51,7 +51,7 @@
           "context": {
             "edge": null,
             "key": {
-              "range": "TestCompile/patterns/suffix.d2,0:0:0-0:12:12",
+              "range": "TestCompile/patterns/suffix.d2,0:0:0-0:6:6",
               "key": {
                 "range": "TestCompile/patterns/suffix.d2,0:0:0-0:6:6",
                 "path": [
@@ -69,17 +69,7 @@
                 ]
               },
               "primary": {},
-              "value": {
-                "unquoted_string": {
-                  "range": "TestCompile/patterns/suffix.d2,0:8:8-0:12:12",
-                  "value": [
-                    {
-                      "string": "meow",
-                      "raw_string": "meow"
-                    }
-                  ]
-                }
-              }
+              "value": {}
             }
           },
           "due_to_glob": false,
@@ -89,7 +79,7 @@
     },
     {
       "name": {
-        "range": "TestCompile/patterns/suffix.d2,1:0:13-1:6:19",
+        "range": "TestCompile/patterns/suffix.d2,1:0:7-1:6:13",
         "value": [
           {
             "string": "jingle",
@@ -99,7 +89,7 @@
       },
       "primary": {
         "value": {
-          "range": "TestCompile/patterns/suffix.d2,1:8:21-1:12:25",
+          "range": "TestCompile/patterns/suffix.d2,1:8:15-1:12:19",
           "value": [
             {
               "string": "loud",
@@ -111,7 +101,7 @@
       "references": [
         {
           "string": {
-            "range": "TestCompile/patterns/suffix.d2,1:0:13-1:6:19",
+            "range": "TestCompile/patterns/suffix.d2,1:0:7-1:6:13",
             "value": [
               {
                 "string": "jingle",
@@ -120,11 +110,11 @@
             ]
           },
           "key_path": {
-            "range": "TestCompile/patterns/suffix.d2,1:0:13-1:6:19",
+            "range": "TestCompile/patterns/suffix.d2,1:0:7-1:6:13",
             "path": [
               {
                 "unquoted_string": {
-                  "range": "TestCompile/patterns/suffix.d2,1:0:13-1:6:19",
+                  "range": "TestCompile/patterns/suffix.d2,1:0:7-1:6:13",
                   "value": [
                     {
                       "string": "jingle",
@@ -138,13 +128,13 @@
           "context": {
             "edge": null,
             "key": {
-              "range": "TestCompile/patterns/suffix.d2,1:0:13-1:12:25",
+              "range": "TestCompile/patterns/suffix.d2,1:0:7-1:12:19",
               "key": {
-                "range": "TestCompile/patterns/suffix.d2,1:0:13-1:6:19",
+                "range": "TestCompile/patterns/suffix.d2,1:0:7-1:6:13",
                 "path": [
                   {
                     "unquoted_string": {
-                      "range": "TestCompile/patterns/suffix.d2,1:0:13-1:6:19",
+                      "range": "TestCompile/patterns/suffix.d2,1:0:7-1:6:13",
                       "value": [
                         {
                           "string": "jingle",
@@ -158,7 +148,7 @@
               "primary": {},
               "value": {
                 "unquoted_string": {
-                  "range": "TestCompile/patterns/suffix.d2,1:8:21-1:12:25",
+                  "range": "TestCompile/patterns/suffix.d2,1:8:15-1:12:19",
                   "value": [
                     {
                       "string": "loud",
@@ -176,7 +166,7 @@
     },
     {
       "name": {
-        "range": "TestCompile/patterns/suffix.d2,2:0:26-2:3:29",
+        "range": "TestCompile/patterns/suffix.d2,2:0:20-2:3:23",
         "value": [
           {
             "string": "lal",
@@ -186,7 +176,7 @@
       },
       "primary": {
         "value": {
-          "range": "TestCompile/patterns/suffix.d2,3:4:44-3:11:51",
+          "range": "TestCompile/patterns/suffix.d2,3:4:28-3:11:35",
           "value": [
             {
               "string": "globbed",
@@ -198,7 +188,7 @@
       "references": [
         {
           "string": {
-            "range": "TestCompile/patterns/suffix.d2,2:0:26-2:3:29",
+            "range": "TestCompile/patterns/suffix.d2,2:0:20-2:3:23",
             "value": [
               {
                 "string": "lal",
@@ -207,11 +197,11 @@
             ]
           },
           "key_path": {
-            "range": "TestCompile/patterns/suffix.d2,2:0:26-2:3:29",
+            "range": "TestCompile/patterns/suffix.d2,2:0:20-2:3:23",
             "path": [
               {
                 "unquoted_string": {
-                  "range": "TestCompile/patterns/suffix.d2,2:0:26-2:3:29",
+                  "range": "TestCompile/patterns/suffix.d2,2:0:20-2:3:23",
                   "value": [
                     {
                       "string": "lal",
@@ -225,13 +215,13 @@
           "context": {
             "edge": null,
             "key": {
-              "range": "TestCompile/patterns/suffix.d2,2:0:26-2:13:39",
+              "range": "TestCompile/patterns/suffix.d2,2:0:20-2:3:23",
               "key": {
-                "range": "TestCompile/patterns/suffix.d2,2:0:26-2:3:29",
+                "range": "TestCompile/patterns/suffix.d2,2:0:20-2:3:23",
                 "path": [
                   {
                     "unquoted_string": {
-                      "range": "TestCompile/patterns/suffix.d2,2:0:26-2:3:29",
+                      "range": "TestCompile/patterns/suffix.d2,2:0:20-2:3:23",
                       "value": [
                         {
                           "string": "lal",
@@ -243,17 +233,7 @@
                 ]
               },
               "primary": {},
-              "value": {
-                "unquoted_string": {
-                  "range": "TestCompile/patterns/suffix.d2,2:5:31-2:13:39",
-                  "value": [
-                    {
-                      "string": "repeated",
-                      "raw_string": "repeated"
-                    }
-                  ]
-                }
-              }
+              "value": {}
             }
           },
           "due_to_glob": false,

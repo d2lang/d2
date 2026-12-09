@@ -590,7 +590,8 @@ type compiler struct {
 	boardRoot           *d2ir.Map
 	// classNames are the classes being applied to the object now, outermost first.
 	classNames          []string
-	explicitLabels      map[*d2graph.Attributes]struct{}
+	labelRanks          map[*d2graph.Attributes]propertyRank
+	edgeIconRanks       map[*d2graph.Edge]propertyRank
 	implicitScalars     map[*d2graph.Scalar]bool
 	implicitNears       map[*d2graph.Attributes]bool
 	implicitLabels      map[*d2graph.Attributes]bool
@@ -747,6 +748,7 @@ func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptio
 					c.compileMapFields(obj, classMap, shapeOptions, imageIconStyle)
 					c.classNames = c.classNames[:len(c.classNames)-1]
 					c.endClass(classMap)
+					m = m.WithoutClassOverrides(classMap)
 				}
 			} else if c.commaSeparatedClasses(m, className) != nil {
 				c.errorf(class.LastRef().AST(), `class "%s" not found. Did you mean to use ";" to separate array items?`, className)
@@ -1036,7 +1038,31 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconSty
 	}
 }
 
+type propertyRank uint8
+
+const (
+	globProperty propertyRank = iota + 1
+	classProperty
+	directProperty
+)
+
+func (c *compiler) rank(s *d2ir.Scalar) propertyRank {
+	if c.inClass() {
+		return classProperty
+	}
+	if s.FromGlob() {
+		return globProperty
+	}
+	return directProperty
+}
+
 func (c *compiler) compileLabel(attrs *d2graph.Attributes, f d2ir.Node) {
+	// The shorthand label is a primary on the object or connection itself.
+	// It competes with the label property across the same specificity tiers.
+	rank := c.rank(f.Primary())
+	if c.labelRanks[attrs] > rank {
+		return
+	}
 	scalar := f.Primary().Value
 	switch scalar := scalar.(type) {
 	case *d2ast.BlockString:
@@ -1080,14 +1106,14 @@ func (c *compiler) compileLabel(attrs *d2graph.Attributes, f d2ir.Node) {
 	if !implicit {
 		c.recordExplicitLabelValue(attrs, attrs.Label.Value)
 	}
-	if c.explicitLabels == nil {
-		c.explicitLabels = make(map[*d2graph.Attributes]struct{})
+	if c.labelRanks == nil {
+		c.labelRanks = make(map[*d2graph.Attributes]propertyRank)
 	}
-	c.explicitLabels[attrs] = struct{}{}
+	c.labelRanks[attrs] = rank
 }
 
 func (c *compiler) hasExplicitLabel(attrs *d2graph.Attributes) bool {
-	_, ok := c.explicitLabels[attrs]
+	_, ok := c.labelRanks[attrs]
 	return ok
 }
 
@@ -1761,6 +1787,7 @@ func (c *compiler) compileEdgeMap(edge *d2graph.Edge, m *d2ir.Map) {
 					}
 					c.compileEdgeMap(edge, classMap)
 					c.endClass(classMap)
+					m = m.WithoutClassOverrides(classMap)
 				}
 			}
 		}

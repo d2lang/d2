@@ -12,7 +12,7 @@
       },
       "primary": {
         "value": {
-          "range": "TestCompile/patterns/prefix.d2,2:4:29-2:11:36",
+          "range": "TestCompile/patterns/prefix.d2,2:4:18-2:11:25",
           "value": [
             {
               "string": "globbed",
@@ -51,7 +51,7 @@
           "context": {
             "edge": null,
             "key": {
-              "range": "TestCompile/patterns/prefix.d2,0:0:0-0:12:12",
+              "range": "TestCompile/patterns/prefix.d2,0:0:0-0:6:6",
               "key": {
                 "range": "TestCompile/patterns/prefix.d2,0:0:0-0:6:6",
                 "path": [
@@ -69,17 +69,7 @@
                 ]
               },
               "primary": {},
-              "value": {
-                "unquoted_string": {
-                  "range": "TestCompile/patterns/prefix.d2,0:8:8-0:12:12",
-                  "value": [
-                    {
-                      "string": "meow",
-                      "raw_string": "meow"
-                    }
-                  ]
-                }
-              }
+              "value": {}
             }
           },
           "due_to_glob": false,
@@ -89,7 +79,7 @@
     },
     {
       "name": {
-        "range": "TestCompile/patterns/prefix.d2,1:0:13-1:6:19",
+        "range": "TestCompile/patterns/prefix.d2,1:0:7-1:6:13",
         "value": [
           {
             "string": "action",
@@ -99,7 +89,7 @@
       },
       "primary": {
         "value": {
-          "range": "TestCompile/patterns/prefix.d2,2:4:29-2:11:36",
+          "range": "TestCompile/patterns/prefix.d2,2:4:18-2:11:25",
           "value": [
             {
               "string": "globbed",
@@ -111,7 +101,7 @@
       "references": [
         {
           "string": {
-            "range": "TestCompile/patterns/prefix.d2,1:0:13-1:6:19",
+            "range": "TestCompile/patterns/prefix.d2,1:0:7-1:6:13",
             "value": [
               {
                 "string": "action",
@@ -120,11 +110,11 @@
             ]
           },
           "key_path": {
-            "range": "TestCompile/patterns/prefix.d2,1:0:13-1:6:19",
+            "range": "TestCompile/patterns/prefix.d2,1:0:7-1:6:13",
             "path": [
               {
                 "unquoted_string": {
-                  "range": "TestCompile/patterns/prefix.d2,1:0:13-1:6:19",
+                  "range": "TestCompile/patterns/prefix.d2,1:0:7-1:6:13",
                   "value": [
                     {
                       "string": "action",
@@ -138,13 +128,13 @@
           "context": {
             "edge": null,
             "key": {
-              "range": "TestCompile/patterns/prefix.d2,1:0:13-1:11:24",
+              "range": "TestCompile/patterns/prefix.d2,1:0:7-1:6:13",
               "key": {
-                "range": "TestCompile/patterns/prefix.d2,1:0:13-1:6:19",
+                "range": "TestCompile/patterns/prefix.d2,1:0:7-1:6:13",
                 "path": [
                   {
                     "unquoted_string": {
-                      "range": "TestCompile/patterns/prefix.d2,1:0:13-1:6:19",
+                      "range": "TestCompile/patterns/prefix.d2,1:0:7-1:6:13",
                       "value": [
                         {
                           "string": "action",
@@ -156,17 +146,7 @@
                 ]
               },
               "primary": {},
-              "value": {
-                "unquoted_string": {
-                  "range": "TestCompile/patterns/prefix.d2,1:8:21-1:11:24",
-                  "value": [
-                    {
-                      "string": "yes",
-                      "raw_string": "yes"
-                    }
-                  ]
-                }
-              }
+              "value": {}
             }
           },
           "due_to_glob": false,

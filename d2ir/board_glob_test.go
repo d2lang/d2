@@ -1001,7 +1001,7 @@ scenarios: {* -> hub; w: {y}; v: {z}}`,
 			name: "in-boards/later-declaration",
 			text: `steps: {s1: {a -> b: {style.stroke: blue}}; (* -> *)[*].style.stroke: red}`,
 			want: map[string]string{
-				"steps.s1": "a b (a -> b)[0]{style{stroke:red}}",
+				"steps.s1": "a b (a -> b)[0]{style{stroke:blue}}",
 			},
 		},
 		{

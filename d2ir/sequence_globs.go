@@ -22,7 +22,7 @@ func (cache *SequenceShapeCache) Value(m *Map, branched bool, lookup func(*Map, 
 		return ""
 	}
 	if !branched {
-		if f := m.getFieldIndexed(d2ast.FlatUnquotedString("shape")); f != nil && f.Primary() != nil {
+		if f := m.getFieldIndexed(d2ast.FlatUnquotedString("shape")); f != nil && f.Primary() != nil && !f.Primary().FromGlob() {
 			return d2target.CanonicalShape(f.Primary().Value.ScalarString())
 		}
 	}
@@ -78,7 +78,7 @@ func (cache *SequenceShapeCache) state(m *Map, lookup func(*Map, string) *Map) s
 	}
 	if shape := m.getFieldIndexed(d2ast.FlatUnquotedString("shape")); shape != nil {
 		optField := shape
-		if shape.Primary() != nil {
+		if shape.Primary() != nil && (res.shape == "" || !shape.Primary().FromGlob()) {
 			next := d2target.CanonicalShape(shape.Primary().Value.ScalarString())
 			if res.shape != "" && res.shape != next {
 				res.branched = ""
@@ -87,7 +87,7 @@ func (cache *SequenceShapeCache) state(m *Map, lookup func(*Map, string) *Map) s
 			res.shape = next
 		}
 		if optField != nil && optField.Map() != nil {
-			if b := optField.Map().getFieldIndexed(d2ast.FlatUnquotedString("branched")); b != nil && b.Primary() != nil {
+			if b := optField.Map().getFieldIndexed(d2ast.FlatUnquotedString("branched")); b != nil && b.Primary() != nil && (res.branched == "" || !b.primary.FromGlob()) {
 				res.branched = strings.ToLower(b.Primary().Value.ScalarString())
 			}
 		}

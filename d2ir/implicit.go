@@ -99,6 +99,12 @@ func (m *Map) markImplicit(kind implicitKind) {
 	if m == nil || kind == 0 {
 		return
 	}
+	if kind&implicitGlob != 0 {
+		for name, clear := range m.clearedFields {
+			clear.fromGlob = true
+			m.clearedFields[name] = clear
+		}
+	}
 	for _, f := range m.Fields {
 		f.markImplicit(kind)
 	}

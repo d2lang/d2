@@ -36,7 +36,7 @@
                   },
                   "primary": {
                     "value": {
-                      "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:33:108-2:40:115",
+                      "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:33:97-2:40:104",
                       "value": [
                         {
                           "string": "globbed",
@@ -97,7 +97,7 @@
                       "context": {
                         "edge": null,
                         "key": {
-                          "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,0:0:0-0:35:35",
+                          "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,0:0:0-0:29:29",
                           "key": {
                             "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,0:0:0-0:29:29",
                             "path": [
@@ -137,17 +137,7 @@
                             ]
                           },
                           "primary": {},
-                          "value": {
-                            "unquoted_string": {
-                              "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,0:31:31-0:35:35",
-                              "value": [
-                                {
-                                  "string": "meow",
-                                  "raw_string": "meow"
-                                }
-                              ]
-                            }
-                          }
+                          "value": {}
                         }
                       },
                       "due_to_glob": false,
@@ -210,7 +200,7 @@
                 "context": {
                   "edge": null,
                   "key": {
-                    "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,0:0:0-0:35:35",
+                    "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,0:0:0-0:29:29",
                     "key": {
                       "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,0:0:0-0:29:29",
                       "path": [
@@ -250,17 +240,7 @@
                       ]
                     },
                     "primary": {},
-                    "value": {
-                      "unquoted_string": {
-                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,0:31:31-0:35:35",
-                        "value": [
-                          {
-                            "string": "meow",
-                            "raw_string": "meow"
-                          }
-                        ]
-                      }
-                    }
+                    "value": {}
                   }
                 },
                 "due_to_glob": false,
@@ -268,7 +248,7 @@
               },
               {
                 "string": {
-                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:7:82-2:15:90",
+                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:7:71-2:15:79",
                   "value": [
                     {
                       "string": "constant",
@@ -277,11 +257,11 @@
                   ]
                 },
                 "key_path": {
-                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:75-2:31:106",
+                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:64-2:31:95",
                   "path": [
                     {
                       "unquoted_string": {
-                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:75-2:6:81",
+                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:64-2:6:70",
                         "value": [
                           {
                             "string": "a*n*t*",
@@ -300,7 +280,7 @@
                     },
                     {
                       "unquoted_string": {
-                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:7:82-2:15:90",
+                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:7:71-2:15:79",
                         "value": [
                           {
                             "string": "constant",
@@ -311,7 +291,7 @@
                     },
                     {
                       "unquoted_string": {
-                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:16:91-2:31:106",
+                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:16:80-2:31:95",
                         "value": [
                           {
                             "string": "t*ink*r*t*inke*",
@@ -337,13 +317,13 @@
                 "context": {
                   "edge": null,
                   "key": {
-                    "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:75-2:40:115",
+                    "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:64-2:40:104",
                     "key": {
-                      "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:75-2:31:106",
+                      "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:64-2:31:95",
                       "path": [
                         {
                           "unquoted_string": {
-                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:75-2:6:81",
+                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:64-2:6:70",
                             "value": [
                               {
                                 "string": "a*n*t*",
@@ -362,7 +342,7 @@
                         },
                         {
                           "unquoted_string": {
-                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:7:82-2:15:90",
+                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:7:71-2:15:79",
                             "value": [
                               {
                                 "string": "constant",
@@ -373,7 +353,7 @@
                         },
                         {
                           "unquoted_string": {
-                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:16:91-2:31:106",
+                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:16:80-2:31:95",
                             "value": [
                               {
                                 "string": "t*ink*r*t*inke*",
@@ -399,7 +379,7 @@
                     "primary": {},
                     "value": {
                       "unquoted_string": {
-                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:33:108-2:40:115",
+                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:33:97-2:40:104",
                         "value": [
                           {
                             "string": "globbed",
@@ -470,7 +450,7 @@
           "context": {
             "edge": null,
             "key": {
-              "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,0:0:0-0:35:35",
+              "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,0:0:0-0:29:29",
               "key": {
                 "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,0:0:0-0:29:29",
                 "path": [
@@ -510,17 +490,7 @@
                 ]
               },
               "primary": {},
-              "value": {
-                "unquoted_string": {
-                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,0:31:31-0:35:35",
-                  "value": [
-                    {
-                      "string": "meow",
-                      "raw_string": "meow"
-                    }
-                  ]
-                }
-              }
+              "value": {}
             }
           },
           "due_to_glob": false,
@@ -530,7 +500,7 @@
     },
     {
       "name": {
-        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:36-1:9:45",
+        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:30-1:9:39",
         "value": [
           {
             "string": "astronaut",
@@ -542,7 +512,7 @@
         "fields": [
           {
             "name": {
-              "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:10:46-1:18:54",
+              "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:10:40-1:18:48",
               "value": [
                 {
                   "string": "constant",
@@ -554,7 +524,7 @@
               "fields": [
                 {
                   "name": {
-                    "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:19:55-1:33:69",
+                    "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:19:49-1:33:63",
                     "value": [
                       {
                         "string": "thinkerthinker",
@@ -564,7 +534,7 @@
                   },
                   "primary": {
                     "value": {
-                      "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:33:108-2:40:115",
+                      "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:33:97-2:40:104",
                       "value": [
                         {
                           "string": "globbed",
@@ -576,7 +546,7 @@
                   "references": [
                     {
                       "string": {
-                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:19:55-1:33:69",
+                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:19:49-1:33:63",
                         "value": [
                           {
                             "string": "thinkerthinker",
@@ -585,11 +555,11 @@
                         ]
                       },
                       "key_path": {
-                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:36-1:33:69",
+                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:30-1:33:63",
                         "path": [
                           {
                             "unquoted_string": {
-                              "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:36-1:9:45",
+                              "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:30-1:9:39",
                               "value": [
                                 {
                                   "string": "astronaut",
@@ -600,7 +570,7 @@
                           },
                           {
                             "unquoted_string": {
-                              "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:10:46-1:18:54",
+                              "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:10:40-1:18:48",
                               "value": [
                                 {
                                   "string": "constant",
@@ -611,7 +581,7 @@
                           },
                           {
                             "unquoted_string": {
-                              "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:19:55-1:33:69",
+                              "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:19:49-1:33:63",
                               "value": [
                                 {
                                   "string": "thinkerthinker",
@@ -625,13 +595,13 @@
                       "context": {
                         "edge": null,
                         "key": {
-                          "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:36-1:38:74",
+                          "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:30-1:33:63",
                           "key": {
-                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:36-1:33:69",
+                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:30-1:33:63",
                             "path": [
                               {
                                 "unquoted_string": {
-                                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:36-1:9:45",
+                                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:30-1:9:39",
                                   "value": [
                                     {
                                       "string": "astronaut",
@@ -642,7 +612,7 @@
                               },
                               {
                                 "unquoted_string": {
-                                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:10:46-1:18:54",
+                                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:10:40-1:18:48",
                                   "value": [
                                     {
                                       "string": "constant",
@@ -653,7 +623,7 @@
                               },
                               {
                                 "unquoted_string": {
-                                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:19:55-1:33:69",
+                                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:19:49-1:33:63",
                                   "value": [
                                     {
                                       "string": "thinkerthinker",
@@ -665,17 +635,7 @@
                             ]
                           },
                           "primary": {},
-                          "value": {
-                            "unquoted_string": {
-                              "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:35:71-1:38:74",
-                              "value": [
-                                {
-                                  "string": "yes",
-                                  "raw_string": "yes"
-                                }
-                              ]
-                            }
-                          }
+                          "value": {}
                         }
                       },
                       "due_to_glob": false,
@@ -689,7 +649,7 @@
             "references": [
               {
                 "string": {
-                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:10:46-1:18:54",
+                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:10:40-1:18:48",
                   "value": [
                     {
                       "string": "constant",
@@ -698,11 +658,11 @@
                   ]
                 },
                 "key_path": {
-                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:36-1:33:69",
+                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:30-1:33:63",
                   "path": [
                     {
                       "unquoted_string": {
-                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:36-1:9:45",
+                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:30-1:9:39",
                         "value": [
                           {
                             "string": "astronaut",
@@ -713,7 +673,7 @@
                     },
                     {
                       "unquoted_string": {
-                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:10:46-1:18:54",
+                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:10:40-1:18:48",
                         "value": [
                           {
                             "string": "constant",
@@ -724,7 +684,7 @@
                     },
                     {
                       "unquoted_string": {
-                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:19:55-1:33:69",
+                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:19:49-1:33:63",
                         "value": [
                           {
                             "string": "thinkerthinker",
@@ -738,13 +698,13 @@
                 "context": {
                   "edge": null,
                   "key": {
-                    "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:36-1:38:74",
+                    "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:30-1:33:63",
                     "key": {
-                      "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:36-1:33:69",
+                      "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:30-1:33:63",
                       "path": [
                         {
                           "unquoted_string": {
-                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:36-1:9:45",
+                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:30-1:9:39",
                             "value": [
                               {
                                 "string": "astronaut",
@@ -755,7 +715,7 @@
                         },
                         {
                           "unquoted_string": {
-                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:10:46-1:18:54",
+                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:10:40-1:18:48",
                             "value": [
                               {
                                 "string": "constant",
@@ -766,7 +726,7 @@
                         },
                         {
                           "unquoted_string": {
-                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:19:55-1:33:69",
+                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:19:49-1:33:63",
                             "value": [
                               {
                                 "string": "thinkerthinker",
@@ -778,17 +738,7 @@
                       ]
                     },
                     "primary": {},
-                    "value": {
-                      "unquoted_string": {
-                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:35:71-1:38:74",
-                        "value": [
-                          {
-                            "string": "yes",
-                            "raw_string": "yes"
-                          }
-                        ]
-                      }
-                    }
+                    "value": {}
                   }
                 },
                 "due_to_glob": false,
@@ -796,7 +746,7 @@
               },
               {
                 "string": {
-                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:7:82-2:15:90",
+                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:7:71-2:15:79",
                   "value": [
                     {
                       "string": "constant",
@@ -805,11 +755,11 @@
                   ]
                 },
                 "key_path": {
-                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:75-2:31:106",
+                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:64-2:31:95",
                   "path": [
                     {
                       "unquoted_string": {
-                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:75-2:6:81",
+                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:64-2:6:70",
                         "value": [
                           {
                             "string": "a*n*t*",
@@ -828,7 +778,7 @@
                     },
                     {
                       "unquoted_string": {
-                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:7:82-2:15:90",
+                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:7:71-2:15:79",
                         "value": [
                           {
                             "string": "constant",
@@ -839,7 +789,7 @@
                     },
                     {
                       "unquoted_string": {
-                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:16:91-2:31:106",
+                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:16:80-2:31:95",
                         "value": [
                           {
                             "string": "t*ink*r*t*inke*",
@@ -865,13 +815,13 @@
                 "context": {
                   "edge": null,
                   "key": {
-                    "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:75-2:40:115",
+                    "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:64-2:40:104",
                     "key": {
-                      "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:75-2:31:106",
+                      "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:64-2:31:95",
                       "path": [
                         {
                           "unquoted_string": {
-                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:75-2:6:81",
+                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:0:64-2:6:70",
                             "value": [
                               {
                                 "string": "a*n*t*",
@@ -890,7 +840,7 @@
                         },
                         {
                           "unquoted_string": {
-                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:7:82-2:15:90",
+                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:7:71-2:15:79",
                             "value": [
                               {
                                 "string": "constant",
@@ -901,7 +851,7 @@
                         },
                         {
                           "unquoted_string": {
-                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:16:91-2:31:106",
+                            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:16:80-2:31:95",
                             "value": [
                               {
                                 "string": "t*ink*r*t*inke*",
@@ -927,7 +877,7 @@
                     "primary": {},
                     "value": {
                       "unquoted_string": {
-                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:33:108-2:40:115",
+                        "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,2:33:97-2:40:104",
                         "value": [
                           {
                             "string": "globbed",
@@ -949,7 +899,7 @@
       "references": [
         {
           "string": {
-            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:36-1:9:45",
+            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:30-1:9:39",
             "value": [
               {
                 "string": "astronaut",
@@ -958,11 +908,11 @@
             ]
           },
           "key_path": {
-            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:36-1:33:69",
+            "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:30-1:33:63",
             "path": [
               {
                 "unquoted_string": {
-                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:36-1:9:45",
+                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:30-1:9:39",
                   "value": [
                     {
                       "string": "astronaut",
@@ -973,7 +923,7 @@
               },
               {
                 "unquoted_string": {
-                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:10:46-1:18:54",
+                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:10:40-1:18:48",
                   "value": [
                     {
                       "string": "constant",
@@ -984,7 +934,7 @@
               },
               {
                 "unquoted_string": {
-                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:19:55-1:33:69",
+                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:19:49-1:33:63",
                   "value": [
                     {
                       "string": "thinkerthinker",
@@ -998,13 +948,13 @@
           "context": {
             "edge": null,
             "key": {
-              "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:36-1:38:74",
+              "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:30-1:33:63",
               "key": {
-                "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:36-1:33:69",
+                "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:30-1:33:63",
                 "path": [
                   {
                     "unquoted_string": {
-                      "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:36-1:9:45",
+                      "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:0:30-1:9:39",
                       "value": [
                         {
                           "string": "astronaut",
@@ -1015,7 +965,7 @@
                   },
                   {
                     "unquoted_string": {
-                      "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:10:46-1:18:54",
+                      "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:10:40-1:18:48",
                       "value": [
                         {
                           "string": "constant",
@@ -1026,7 +976,7 @@
                   },
                   {
                     "unquoted_string": {
-                      "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:19:55-1:33:69",
+                      "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:19:49-1:33:63",
                       "value": [
                         {
                           "string": "thinkerthinker",
@@ -1038,17 +988,7 @@
                 ]
               },
               "primary": {},
-              "value": {
-                "unquoted_string": {
-                  "range": "TestCompile/patterns/nested/prefix-suffix/3.d2,1:35:71-1:38:74",
-                  "value": [
-                    {
-                      "string": "yes",
-                      "raw_string": "yes"
-                    }
-                  ]
-                }
-              }
+              "value": {}
             }
           },
           "due_to_glob": false,

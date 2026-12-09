@@ -835,7 +835,12 @@ func (c *compiler) resolveSubstitutions(varsStack []*Map, node Node) (removedFie
 							if !c.reserveVariableCopy(box.Substitution, resolvedField.Map()) {
 								return
 							}
-							expandSubstitution(m, resolvedField.Map(), n, true, c)
+							resolved := resolvedField.Map()
+							if primary.implicit&implicitGlob != 0 {
+								resolved = resolved.Copy(nil).(*Map)
+								resolved.markImplicit(implicitGlob)
+							}
+							expandSubstitution(m, resolved, n, true, c)
 							if c.stopped() {
 								return
 							}
@@ -906,17 +911,28 @@ func (c *compiler) resolveSubstitutions(varsStack []*Map, node Node) (removedFie
 					}
 				}
 				if resolvedField.Composite != nil {
+					value := resolvedField.Composite
+					if primary.implicit&implicitGlob != 0 && value.Map() != nil {
+						if !c.reserveVariableCopy(box.Substitution, value) {
+							return
+						}
+						value = value.Copy(node).(Composite)
+						value.Map().markImplicit(implicitGlob)
+					}
 					switch n := node.(type) {
 					case *Field:
 						if !box.Substitution.Spread {
-							c.applyCompositeSubstitution(n, resolvedField.Composite, useOrder, box.Substitution)
+							c.applyCompositeSubstitution(n, value, useOrder, box.Substitution)
+							if n.compositeOrder == useOrder {
+								n.compositeImplicit = primary.implicit
+							}
 						}
 					case *Edge:
 						if resolvedField.Composite.Map() == nil {
 							c.errorf(node.LastRef().AST(), `cannot substitute array variable "%s" to an edge`, strings.Join(box.Substitution.IDA(), "."))
 							return
 						}
-						m := resolvedField.Map()
+						m := value.Map()
 						if !c.reserveVariableCopy(box.Substitution, m) {
 							return
 						}
@@ -1737,6 +1753,7 @@ func (c *compiler) compileMapWithChecks(dst *Map, ast, scopeAST *d2ast.Map, chec
 			}
 			f.declaration = c.assignmentOrder()
 			f.primary.order = f.declaration
+			f.primary.implicit = c.currentImplicit(dst)
 			f.References[0].order = f.declaration
 			dst.appendField(f)
 		case n.Import != nil:
@@ -2645,11 +2662,22 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 		// A caption fill can be inherited from a class after IR resolution.
 		// Keep an explicit null to clear that inherited color.
 		if !IsVar(ParentMap(f)) && !isCaptionFill(f) {
+			// A shape-option null is a retained override (it may clear a class
+			// option). Other nulls are structural deletions, including selectors
+			// that deliberately remove existing objects, edges, and properties.
 			m := ParentMap(f)
-			c.recordSpreadDeletion(m, &spreadMember{field: f.Name}, refctx.Key)
+			if _, option := clearedOptionKey(f.Name); option && isShapeOptionMap(m) && len(c.globRefContextStack) != 0 {
+				if c.ignoreGlobPrimary(f) {
+					return
+				}
+				// Keep the clear as a glob default. Removing older deferred
+				// spread values now would also erase direct declarations.
+			} else {
+				c.recordSpreadDeletion(m, &spreadMember{field: f.Name}, refctx.Key)
+			}
 			if !c.keepChildAfterGlobDeletion(f, refctx) {
 				m.rememberSequenceDeletion(f, refctx.order)
-				m.recordClearedField(f.Name, refctx.order)
+				m.recordClearedField(f.Name, refctx.order, len(c.globRefContextStack) != 0)
 				m.deleteField(f)
 			}
 			return
@@ -2667,7 +2695,7 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 		return
 	}
 
-	if m := ParentMap(f); c.lazyGlobBeingApplied && m.hasClearedFieldAfter(f.Name, refctx.order) {
+	if m := ParentMap(f); len(c.globRefContextStack) != 0 && m.hasClearedFieldAfter(f.Name, refctx.order) {
 		if f.primary == nil && f.Composite == nil {
 			m.deleteField(f)
 		}
@@ -2675,14 +2703,19 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 	}
 
 	if refctx.Key.Primary.Unbox() != nil {
-		if c.ignoreLazyGlob(f) {
-			return
+		if !c.ignoreGlobPrimary(f) {
+			c.setFieldPrimary(f, refctx.Key.Primary.Unbox())
 		}
-		c.setFieldPrimary(f, refctx.Key.Primary.Unbox())
 	}
 	ParentMap(f).clearClearedField(f.Name, refctx.order)
 
 	if refctx.Key.Value.Array != nil {
+		if d2ast.Keyword(f.Name) == "class" {
+			if c.ignoreGlobPrimary(f) {
+				return
+			}
+			f.primary = nil
+		}
 		a := &Array{
 			parent: f,
 		}
@@ -2846,7 +2879,7 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 		}
 
 	} else if refctx.Key.Value.ScalarBox().Unbox() != nil {
-		if c.ignoreLazyGlob(f) {
+		if c.ignoreGlobPrimary(f) {
 			return
 		}
 		c.setFieldPrimary(f, refctx.Key.Value.ScalarBox().Unbox())
@@ -2883,19 +2916,29 @@ func (c *compiler) recordImport(dst, src *Map) {
 	}
 }
 
-// Whether the current lazy glob being applied should not override the field
-// if already set by a non glob key.
-func (c *compiler) ignoreLazyGlob(n Node) bool {
-	if c.lazyGlobBeingApplied && n.Primary() != nil {
-		// A match that only became visible when a spread was expanded
-		// would have been evaluated in source order in an inline map.
-		if c.replayingSpreadGlobs && len(c.globRefContextStack) > 0 {
-			return !n.Primary().order.before(c.globRefContextStack[0].order)
+// Glob assignments supply defaults. Their precedence comes from the written rule,
+// even when a match is materialized later by a new field, spread, or board.
+func (c *compiler) ignoreGlobPrimary(n Node) bool {
+	if len(c.globRefContextStack) == 0 {
+		return false
+	}
+	if old := n.Primary(); old != nil {
+		// Variables are data used to compute later selectors. Their writes
+		// retain source order and can still update other variable references.
+		if ParentMap(n).inVariableData() {
+			if !c.lazyGlobBeingApplied {
+				return false
+			}
+			if c.replayingSpreadGlobs {
+				return !old.order.before(c.globRefContextStack[0].order)
+			}
+			ref := n.LastPrimaryRef()
+			return ref != nil && !ref.DueToLazyGlob()
 		}
-		lastPrimaryRef := n.LastPrimaryRef()
-		if lastPrimaryRef != nil && !lastPrimaryRef.DueToLazyGlob() {
-			return true
-		}
+		return old.implicit&implicitGlob == 0 || c.assignmentOrder().before(old.order)
+	}
+	if f, ok := n.(*Field); ok && d2ast.Keyword(f.Name) == "class" && f.Composite != nil {
+		return f.compositeImplicit&implicitGlob == 0 || c.assignmentOrder().before(f.compositeOrder)
 	}
 	return false
 }
@@ -3231,14 +3274,13 @@ func (c *compiler) _compileEdges(refctx *RefContext) {
 				c.compileField(e.map_, refctx.Key.EdgeKey, refctx)
 			} else {
 				if refctx.Key.Primary.Unbox() != nil && refctx.Key.Primary.Suspension == nil {
-					if c.ignoreLazyGlob(e) {
-						return
-					}
-					e.primary = &Scalar{
-						order:    c.assignmentOrder(),
-						implicit: c.currentImplicit(ParentMap(e)),
-						parent:   e,
-						Value:    refctx.Key.Primary.Unbox(),
+					if !c.ignoreGlobPrimary(e) {
+						e.primary = &Scalar{
+							order:    c.assignmentOrder(),
+							implicit: c.currentImplicit(ParentMap(e)),
+							parent:   e,
+							Value:    refctx.Key.Primary.Unbox(),
+						}
 					}
 				}
 				if refctx.Key.Value.Array != nil {
@@ -3254,14 +3296,13 @@ func (c *compiler) _compileEdges(refctx *RefContext) {
 					c.compileMapWithChecks(e.map_, refctx.Key.Value.Map, refctx.ScopeAST, !selectExisting || refctx.Key.Primary.Unbox() == nil)
 					c.mapRefContextStack = c.mapRefContextStack[:len(c.mapRefContextStack)-1]
 				} else if refctx.Key.Value.ScalarBox().Unbox() != nil && refctx.Key.Value.Suspension == nil {
-					if c.ignoreLazyGlob(e) {
-						return
-					}
-					e.primary = &Scalar{
-						order:    c.assignmentOrder(),
-						implicit: c.currentImplicit(ParentMap(e)),
-						parent:   e,
-						Value:    refctx.Key.Value.ScalarBox().Unbox(),
+					if !c.ignoreGlobPrimary(e) {
+						e.primary = &Scalar{
+							order:    c.assignmentOrder(),
+							implicit: c.currentImplicit(ParentMap(e)),
+							parent:   e,
+							Value:    refctx.Key.Value.ScalarBox().Unbox(),
+						}
 					}
 				}
 			}

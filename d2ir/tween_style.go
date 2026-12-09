@@ -70,7 +70,7 @@ func (c *compiler) boardChanges(previous, board *Map) []tweenChange {
 				case "layers", "scenarios", "steps":
 					continue
 				case "style":
-					changes = appendStyles(changes, previous, previousClasses, field, next)
+					changes = appendStyles(changes, previous, current, previousClasses, classes, field, next)
 					continue
 				}
 			}
@@ -118,16 +118,15 @@ func (c *compiler) boardChanges(previous, board *Map) []tweenChange {
 	return changes
 }
 
-func appendStyles(changes []tweenChange, previous, classes *Map, style *Field, path []propertyPathPart) []tweenChange {
-	before := previous.lookupField(style.Name).Map()
+func appendStyles(changes []tweenChange, previous, current, previousClasses, classes *Map, style *Field, path []propertyPathPart) []tweenChange {
 	for _, property := range style.Map().Fields {
 		if property.Primary() == nil || !property.Name.IsUnquoted() {
 			continue
 		}
-		start := before.lookupField(property.Name)
-		if start == nil {
-			start = inheritedProperty(previous, classes, style.Name, property.Name)
+		if property.primary.FromGlob() && inheritedProperty(current, classes, style.Name, property.Name) != nil {
+			continue // The winning class value is sampled with its class or scenario.
 		}
+		start := effectiveProperty(previous, previousClasses, style.Name, property.Name)
 		changes = appendDirectChange(changes, path, start, property, false)
 	}
 	return changes
@@ -142,21 +141,17 @@ func appendScenarioClassStyles(changes []tweenChange, previous, current, previou
 		// properties cannot be overlaid on an authored scalar or array.
 		return changes
 	}
-	before := previous.lookupField(style).Map()
 	path = append(path, propertyPathPart{field: style})
 	for _, name := range []string{"fill", "stroke", "font-color", "opacity", "stroke-width", "stroke-dash", "border-radius", "font-size"} {
 		key := d2ast.FlatUnquotedString(name)
-		if direct.lookupField(key) != nil {
+		if f := direct.lookupField(key); f != nil && !f.primary.FromGlob() {
 			continue // appendStyles handles the explicit property.
 		}
 		end := inheritedProperty(current, classes, style, key)
 		if end == nil {
 			continue
 		}
-		start := before.lookupField(key)
-		if start == nil {
-			start = inheritedProperty(previous, previousClasses, style, key)
-		}
+		start := effectiveProperty(previous, previousClasses, style, key)
 		changes = appendDirectChange(changes, path, start, end, true)
 	}
 	return changes
@@ -315,11 +310,15 @@ func (v largeIntegerTween) at(fraction float64) string {
 	return strconv.Itoa(int(result))
 }
 
-func effectiveProperty(object, classes *Map, name d2ast.String) *Field {
-	if field := object.lookupField(name); field != nil {
+func effectiveProperty(object, classes *Map, path ...d2ast.String) *Field {
+	field := object.getFieldIndexed(path...)
+	if field != nil && !field.primary.FromGlob() {
 		return field
 	}
-	return inheritedProperty(object, classes, name)
+	if inherited := inheritedProperty(object, classes, path...); inherited != nil && inherited.primary != nil {
+		return inherited
+	}
+	return field
 }
 
 // Later classes override earlier ones in a D2 class array.
@@ -378,6 +377,9 @@ func (c *compiler) applyTweenChanges(frame *Map, changes []tweenChange, fraction
 			}
 			m.appendField(target)
 		}
+		// The sampled property is an instance override. A glob default in the
+		// destination must not hide this intermediate class or geometry value.
+		target.primary.implicit = change.property.primary.implicit
 		if change.value == nil {
 			target.Primary().Value = change.property.Primary().Value
 		} else {
