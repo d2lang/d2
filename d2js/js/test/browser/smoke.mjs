@@ -626,6 +626,8 @@ async function checkLayerRoute(page) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(origin + "/layer-route.svg");
   await setBackdrop();
+  // Paint the opening board before advancing the newly loaded timeline.
+  await atBoard(0, 0);
   await atBoard(5400, 2);
   await atBoard(5999, 2);
   await atBoard(6000.1, 3);
