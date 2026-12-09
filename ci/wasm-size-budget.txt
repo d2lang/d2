@@ -90,5 +90,11 @@
 # TALA's 2D bin-packing and subgraph combination redesign in PR #3223 adds
 # multi-strategy 2D layout, corridor-protected corner packing, and peer flow
 # orientation harmony.
-raw 12260000
-brotli 4170000
+# D2 v0.11.0 adds TALA route scoring, clearance and alternate placements.
+# Between 6e3539414 and 0ce9660b9, only TALA and its internal layout support
+# changed the WASM inputs. CI measured +359,588 raw and +116,183 Brotli bytes.
+# The final layout and per-shape padding changes bring the pinned local build
+# to 12,812,493 raw / 4,347,222 Brotli. With refreshed Go dependencies, the
+# release candidate measures 12,822,146 raw / 4,350,758 Brotli. Allow ~1%.
+raw 12950000
+brotli 4395000
