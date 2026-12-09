@@ -1062,7 +1062,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ---
 
-Model Context Protocol Go SDK v1.8.0
+Model Context Protocol Go SDK v1.9.1
 https://github.com/modelcontextprotocol/go-sdk
 
 Copyright (c) 2024-2025 Model Context Protocol a Series of LF Projects, LLC.
