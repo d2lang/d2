@@ -336,7 +336,7 @@ func (c *compiler) collectVariableScopes(root *Map) *Map {
 	if !simple {
 		selected = source
 	}
-	if !c.reserveVariableASTCopy(source, selected) {
+	if !c.reserveASTCopy(source, selected, c.variableExpansion.reserve) {
 		return nil
 	}
 	ast, err := cloneASTMapContext(c.ctx, selected)

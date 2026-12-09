@@ -54,7 +54,8 @@ type CompileOptions struct {
 	// the root animate-interval. False compiles only the authored endpoints.
 	AnimateTweens *bool
 	// MaxVariableExpansion bounds work added by variable substitutions and the
-	// automatic copies they induce. Zero uses d2ir.DefaultMaxVariableExpansion.
+	// automatic copies they induce. With zero, imports and class applications
+	// have a separate default allowance. A positive value sets one shared limit.
 	MaxVariableExpansion int64
 	// MaxGlobExpansion bounds work performed by glob matching and
 	// materialization. Zero uses d2ir.DefaultMaxGlobExpansion. Explicit source
@@ -737,7 +738,7 @@ func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptio
 					c.warnClassApplicationMap(obj, class, className)
 				}
 				if c.beginClass(class, className, classMap) {
-					if err := d2ir.ReserveVariableExpansionCopy(c.ctx, classMap); err != nil {
+					if err := d2ir.ReserveClassApplication(c.ctx, classMap); err != nil {
 						c.fatalErr = err
 						c.endClass(classMap)
 						return
@@ -1753,7 +1754,7 @@ func (c *compiler) compileEdgeMap(edge *d2graph.Edge, m *d2ir.Map) {
 			classMap := c.getClassMap(m, className)
 			if classMap != nil {
 				if c.beginClass(class, className, classMap) {
-					if err := d2ir.ReserveVariableExpansionCopy(c.ctx, classMap); err != nil {
+					if err := d2ir.ReserveClassApplication(c.ctx, classMap); err != nil {
 						c.fatalErr = err
 						c.endClass(classMap)
 						return

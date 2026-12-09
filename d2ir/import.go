@@ -201,7 +201,7 @@ func (c *compiler) __import(imp *d2ast.Import, templateSafe, fieldImport bool) (
 					c.errorf(imp, "import key %q doesn't exist inside import", ida)
 					return nil, false
 				}
-				if !c.reserveVariableCopy(imp, selected) {
+				if !c.reserveImportCopy(imp, selected) {
 					return nil, false
 				}
 				field := cloneImportField(selected)
@@ -210,7 +210,7 @@ func (c *compiler) __import(imp *d2ast.Import, templateSafe, fieldImport bool) (
 				nilScopeMap(field)
 				return field, true
 			}
-			if !c.reserveVariableCopy(imp, template.ir) {
+			if !c.reserveImportCopy(imp, template.ir) {
 				return nil, false
 			}
 			ir := cloneImportMap(template.ir)
@@ -253,7 +253,7 @@ func (c *compiler) __import(imp *d2ast.Import, templateSafe, fieldImport bool) (
 	c.seenImports[impPath] = struct{}{}
 	// A variable-dependent filter may have read a binding supplied by the caller.
 	if cacheable && len(c.err.Errors) == errCount && filterReads == c.filterReads {
-		if !c.reserveVariableCopy(imp, ir) {
+		if !c.reserveImportCopy(imp, ir) {
 			return nil, false
 		}
 		c.importTemplates[impPath] = &importTemplate{ir: cloneImportMap(ir)}
@@ -315,7 +315,7 @@ func (c *compiler) peekImport(imp *d2ast.Import) (*Map, bool) {
 
 func (c *compiler) loadImportAST(impPath string, source d2ast.Node, parseErr *d2parser.ParseError) (*d2ast.Map, error, bool) {
 	if ast := c.parsedImports[impPath]; ast != nil {
-		if !c.reserveVariableASTCopy(source, ast) {
+		if !c.reserveASTCopy(source, ast, c.variableExpansion.reserveImportAndClass) {
 			return nil, nil, false
 		}
 		cloned, err := cloneASTMapContext(c.ctx, ast)
@@ -344,7 +344,7 @@ func (c *compiler) loadImportAST(impPath string, source d2ast.Node, parseErr *d2
 		return nil, nil, false
 	}
 	c.parsedImports[impPath] = ast
-	if !c.reserveVariableASTCopy(source, ast) {
+	if !c.reserveASTCopy(source, ast, c.variableExpansion.reserveImportAndClass) {
 		return nil, nil, false
 	}
 	cloned, err := cloneASTMapContext(c.ctx, ast)

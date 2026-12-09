@@ -147,7 +147,9 @@ type CompileOptions struct {
 	// FixedPositionEncoding applies UTF16Pos to imports in all supported encodings.
 	FixedPositionEncoding bool
 	// MaxVariableExpansion bounds work added by substitutions and automatic
-	// copies. Zero uses DefaultMaxVariableExpansion.
+	// copies. Zero uses DefaultMaxVariableExpansion for substitutions and a
+	// separate default allowance for imports and class applications. A positive
+	// value sets one shared limit for all these operations.
 	MaxVariableExpansion int64
 	// MaxGlobExpansion bounds work performed by glob matching and
 	// materialization. Zero uses DefaultMaxGlobExpansion. Explicit source fields
@@ -1799,7 +1801,7 @@ func (c *compiler) compileMapWithChecks(dst *Map, ast, scopeAST *d2ast.Map, chec
 				}
 			}
 
-			if !c.reserveVariableCopy(n.Import, impn.Map()) {
+			if !c.reserveImportCopy(n.Import, impn.Map()) {
 				return
 			}
 			if impnf, ok := impn.(*Field); ok {
@@ -2765,7 +2767,7 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 		if f.Map() != nil {
 			existingEdges = f.Map().Edges
 		}
-		if !c.reserveVariableCopy(refctx.Key.Value.Import, f) {
+		if !c.reserveImportCopy(refctx.Key.Value.Import, f) {
 			return
 		}
 		originalF := f.Copy(refctx.ScopeMap).(*Field)
@@ -2783,7 +2785,7 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 				}
 			}
 			if n.Composite != nil {
-				if !c.reserveVariableCopy(refctx.Key.Value.Import, n.Composite) {
+				if !c.reserveImportCopy(refctx.Key.Value.Import, n.Composite) {
 					return
 				}
 				beforeFields, beforeEdges := structureCounts(f.Map())
@@ -2804,7 +2806,7 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 			if c.stopped() {
 				return
 			}
-			if !c.reserveVariableCopy(refctx.Key.Value.Import, n) {
+			if !c.reserveImportCopy(refctx.Key.Value.Import, n) {
 				return
 			}
 			overlayMapIndexed(f.Map(), n)
@@ -2818,7 +2820,7 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 				}
 			}
 		}
-		if !c.reserveVariableCopy(refctx.Key.Value.Import, originalF) {
+		if !c.reserveImportCopy(refctx.Key.Value.Import, originalF) {
 			return
 		}
 		overlayFieldIndexed(f, originalF)
@@ -3321,7 +3323,7 @@ func (c *compiler) compileArray(dst *Array, a *d2ast.Array, scopeAST *d2ast.Map)
 						c.errorf(v, "can only spread import array into array")
 						continue
 					}
-					if !c.reserveVariableCopy(v, a) {
+					if !c.reserveImportCopy(v, a) {
 						return
 					}
 					dst.Values = append(dst.Values, a.Values...)

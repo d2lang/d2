@@ -33,7 +33,8 @@ type CompileOptions struct {
 	// the root animate-interval. False compiles only the authored endpoints.
 	AnimateTweens *bool
 	// MaxVariableExpansion bounds work added by variable substitutions and the
-	// automatic copies they induce. Zero uses the secure compiler default.
+	// automatic copies they induce. With zero, imports and class applications
+	// have a separate default allowance. A positive value sets one shared limit.
 	MaxVariableExpansion int64
 	// MaxGlobExpansion bounds work performed by glob matching and
 	// materialization. Zero uses the secure compiler default. Explicit source
