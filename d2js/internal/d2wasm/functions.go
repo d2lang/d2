@@ -15,9 +15,7 @@ import (
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2format"
-	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2elklayout"
-	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2lsp"
 	"github.com/d2lang/d2/d2oracle"
@@ -218,14 +216,10 @@ func Validate(args []js.Value) (interface{}, error) {
 	}
 	opts := &d2compiler.CompileOptions{UTF16Pos: true, FS: fs}
 	if layout := input.Options.Layout; layout != nil {
-		switch *layout {
-		case "dagre":
-			return nil, &WASMError{Message: d2layoutfeatures.RemovedDagreMessage, Code: 400}
-		case "elk", "tala":
-			opts.WarningLayout = *layout
-		default:
-			return nil, &WASMError{Message: fmt.Sprintf("layout option '%s' not recognized", *layout), Code: 400}
+		if err := validateLayoutOption(*layout); err != nil {
+			return nil, err
 		}
+		opts.WarningLayout = *layout
 	}
 	for _, name := range input.Options.Warn {
 		if err := opts.EnableWarning(name); err != nil {
@@ -361,6 +355,11 @@ func parseCompileRequest(args []js.Value) (*CompileRequest, error) {
 	if input.Opts == nil {
 		input.Opts = &CompileOptions{}
 	}
+	if layout := input.Opts.Layout; layout != nil {
+		if err := validateLayoutOption(*layout); err != nil {
+			return nil, err
+		}
+	}
 	if err := validateProgressColor(input.Opts.AnimateProgressColor); err != nil {
 		return nil, err
 	}
@@ -371,6 +370,17 @@ func parseCompileRequest(args []js.Value) (*CompileRequest, error) {
 		return nil, &WASMError{Message: fmt.Sprintf("animateDuration must be between 0 and %d milliseconds", d2target.MaxTweenDurationMS), Code: 400}
 	}
 	return &input, nil
+}
+
+func validateLayoutOption(layout string) error {
+	switch layout {
+	case "tala", "elk":
+		return nil
+	case "dagre":
+		return &WASMError{Message: d2layoutfeatures.RemovedDagreMessage, Code: 400}
+	default:
+		return &WASMError{Message: fmt.Sprintf("layout option '%s' not recognized", layout), Code: 400}
+	}
 }
 
 func validateProgressColor(paint string) error {
@@ -398,32 +408,10 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 		LayoutReuse:     true,
 		AnimateTweens:   animateTweens,
 		AnimateDuration: input.Opts.AnimateDuration,
-
-		LayoutContinuations: map[string]d2graph.LayoutContinuation{"tala": d2talalayout.ContinueBoard},
-		LayoutTweens:        map[string]d2graph.LayoutTween{"tala": d2talalayout.TweenResize},
 	}
 
 	compileOpts.InputPath = inputPath
 	compileOpts.FS = fs
-
-	compileOpts.LayoutResolver = func(engine string) (d2graph.LayoutGraph, error) {
-		switch engine {
-		case "dagre":
-			return nil, &WASMError{Message: d2layoutfeatures.RemovedDagreMessage, Code: 400}
-		case "elk":
-			return d2elklayout.DefaultLayout, nil
-		case "tala":
-			return d2talalayout.DefaultLayout, nil
-		default:
-			return nil, &WASMError{Message: fmt.Sprintf("layout option '%s' not recognized", engine), Code: 400}
-		}
-	}
-	compileOpts.RouterResolver = func(engine string) (d2graph.RouteEdges, error) {
-		if engine == "tala" {
-			return d2talalayout.RouteEdges, nil
-		}
-		return nil, nil
-	}
 
 	compileOpts.Ruler, compileOpts.FontFamily, err = input.Opts.customFonts().newRuler()
 	if err != nil {

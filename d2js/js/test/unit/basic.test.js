@@ -425,6 +425,7 @@ container.child -> outside
         await expect(d2.compile(source, { ascii, layout: "dagre" })).rejects.toThrow(/dagre.*removed/i);
       }
       await expect(d2.validate(source, { layout: "dagre" })).rejects.toThrow(/dagre.*removed/i);
+      await expect(d2.compile("", { layout: "dagre" })).rejects.toThrow(/dagre.*removed/i);
     } finally {
       await d2.dispose();
     }
