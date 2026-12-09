@@ -1,4 +1,4 @@
-package d2layoutfeatures
+package d2layoutfeatures_test
 
 import (
 	"strings"
@@ -6,6 +6,7 @@ import (
 
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/internal/d2layoutfeatures"
 )
 
 func TestFeatureSupport(t *testing.T) {
@@ -34,7 +35,7 @@ func TestFeatureSupport(t *testing.T) {
 			for _, name := range []string{"elk", "ElK", "tala", "TaLa"} {
 				canonicalName := strings.ToLower(name)
 				wantOK := canonicalName == "tala" || (canonicalName == "elk" && test.elkOK)
-				err := Check(name, graph)
+				err := d2layoutfeatures.Check(name, graph)
 				if (err == nil) != wantOK {
 					t.Errorf("%s feature support = %v, want success %v", name, err, wantOK)
 				}
@@ -48,7 +49,7 @@ func TestFeatureSupport(t *testing.T) {
 
 func TestUnknownLayout(t *testing.T) {
 	for _, name := range []string{"", "dagre", "custom", "d2plugin-tala", "../tala"} {
-		if err := Check(name, d2graph.NewGraph()); err == nil {
+		if err := d2layoutfeatures.Check(name, d2graph.NewGraph()); err == nil {
 			t.Errorf("Check(%q) accepted an unknown layout", name)
 		}
 	}
