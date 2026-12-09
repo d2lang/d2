@@ -338,6 +338,14 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 			return err
 		}
 	}
+	best, err = considerSightlines(workCtx, graph, input, best)
+	if err != nil {
+		return err
+	}
+	best, err = considerPathLanes(workCtx, graph, input, best)
+	if err != nil {
+		return err
+	}
 	applyNonOrthogonalHierarchyContainers(graph, input, best)
 	return applySeedResult(workCtx, graph, best)
 }
@@ -495,6 +503,10 @@ func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput
 		return err
 	}
 	best, err = considerStackedTreeLayers(workCtx, graph, input, best, refineRoutes)
+	if err != nil {
+		return err
+	}
+	best, err = considerHandoffPaths(workCtx, graph, input, best)
 	if err != nil {
 		return err
 	}
