@@ -80,3 +80,43 @@ func TestNestedFanMirrorGeometry(t *testing.T) {
 		}
 	}
 }
+
+// These scopes are too shallow to infer a hierarchy in isolation. In free
+// placement one branch used to sit beside the hub, the other below it.
+func TestMatchingBranchesShareLevels(t *testing.T) {
+	const arm = `{
+  entry.class: pic
+  inner: { one.class: pic; two.class: pic }
+  entry -> inner.one: first consumer
+  entry -> inner.two: second consumer
+}`
+	d := compileDefaultMode(t, `
+classes.pic: { shape: image; icon: https://example.com/icon.svg }
+start.class: pic
+start -> group.hub
+group: {
+  hub.class: pic
+  east: `+arm+`
+  west: `+arm+`
+  hub -> east.entry: east cluster entry
+  hub -> west.entry: west cluster entry
+}`)
+	hub, _ := shapeCenter(shapeByID(t, d, "group.hub"))
+	for _, suffix := range []string{"", ".entry", ".inner", ".inner.one", ".inner.two"} {
+		a := shapeByID(t, d, "group.east"+suffix)
+		b := shapeByID(t, d, "group.west"+suffix)
+		if a.Pos.Y != b.Pos.Y || a.Height != b.Height {
+			t.Errorf("%s and %s have different vertical spans: %d + %d and %d + %d", a.ID, b.ID, a.Pos.Y, a.Height, b.Pos.Y, b.Height)
+		}
+		if suffix == ".entry" {
+			x, _ := shapeCenter(a)
+			y, _ := shapeCenter(b)
+			if math.Abs((x+y)/2-hub) > 1 {
+				t.Errorf("hub at %g is off center between %g and %g", hub, x, y)
+			}
+		}
+	}
+	if crossings := fanRouteCrossings(d.Connections); crossings != 0 {
+		t.Errorf("got %d interior crossings", crossings)
+	}
+}

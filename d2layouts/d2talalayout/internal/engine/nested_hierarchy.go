@@ -16,7 +16,7 @@ import (
 )
 
 // HasNestedHierarchy reports whether a compound scope has requested or already
-// selected layered placement. Flat diagrams use the ordinary layout pipeline.
+// selected layered placement, or has a staggered fan of matching frames.
 func HasNestedHierarchy(graph *layoutgraph.Graph) bool {
 	if len(graph.Nodes) > 128 || len(graph.Edges) > 256 || len(graph.Containers) <= 1 {
 		return false
@@ -29,7 +29,7 @@ func HasNestedHierarchy(graph *layoutgraph.Graph) bool {
 			return true
 		}
 	}
-	return false
+	return hierarchy.HasStaggeredFan(graph)
 }
 
 // NestedHierarchyCandidate evaluates the containment tree on a private graph.

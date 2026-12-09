@@ -47,7 +47,9 @@ func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgrap
 			inferred = inferred && n.Hierarchy == h
 			hasFrame = hasFrame || n.IsContainer()
 		}
-		if hasFrame && (g.ForcesHierarchy(parent) || inferred) {
+		// Refit from the root for matching branches. Moving the hub also
+		// moves its upstream port and can change the enclosing frame's size.
+		if hasFrame && (g.ForcesHierarchy(parent) || inferred || parent == nil && HasStaggeredFan(g)) {
 			var w, h float64
 			if parent != nil {
 				w, h = parent.Width, parent.Height
