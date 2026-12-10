@@ -10,9 +10,12 @@ import (
 
 // The exporter draws shape: hierarchy as a rectangle, with a rectangle's
 // default corners. Written out, those corners must not change the drawing.
+// The bound placement ranks the first diagram whatever its paint. In the
+// second, the keyword is on a container of plain shapes only, and the route
+// refinements after placement see the corners.
 func TestHierarchyDefaultCornersKeepDrawing(t *testing.T) {
-	for _, names := range [][4]string{{"a", "b", "x", "z"}, {"queue", "store", "intake", "audit"}} {
-		source := strings.NewReplacer("A", names[0], "B", names[1], "X", names[2], "Z", names[3]).Replace(`shape: hierarchy
+	sources := map[string]string{
+		"bound diagram": `shape: hierarchy
 A: {
   shape: hierarchy
   X -> Z
@@ -21,14 +24,32 @@ B: {y}
 A.X -> B.y
 B.y -> c
 c -> d
-`)
-		t.Run(names[0], func(t *testing.T) {
-			want := handoffGeometry(t, handoffGraph(t, source))
-			corners := names[0] + ".style.border-radius: 10"
-			if got := handoffGeometry(t, handoffGraph(t, source+corners+"\n")); !reflect.DeepEqual(want, got) {
-				t.Fatalf("%s changed geometry", corners)
-			}
-		})
+`,
+		"fanning container": `A: {
+  shape: hierarchy
+  X -> p
+  X -> q
+  X -> r
+  X -> s
+}
+hub -> A.X
+A.p -> sink
+A.q -> sink
+A.r -> sink
+A.s -> sink
+`,
+	}
+	for kind, written := range sources {
+		for _, names := range [][4]string{{"a", "b", "x", "z"}, {"queue", "store", "intake", "audit"}} {
+			source := strings.NewReplacer("A", names[0], "B", names[1], "X", names[2], "Z", names[3]).Replace(written)
+			t.Run(kind+"/"+names[0], func(t *testing.T) {
+				want := handoffGeometry(t, handoffGraph(t, source))
+				corners := names[0] + ".style.border-radius: 10"
+				if got := handoffGeometry(t, handoffGraph(t, source+corners+"\n")); !reflect.DeepEqual(want, got) {
+					t.Fatalf("%s changed geometry", corners)
+				}
+			})
+		}
 	}
 }
 
