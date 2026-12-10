@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2lib"
@@ -18,7 +20,6 @@ import (
 	"github.com/d2lang/d2/internal/d2renderers/appendix"
 	"github.com/d2lang/d2/internal/d2renderers/d2scenebuild"
 	"github.com/d2lang/d2/lib/textmeasure"
-	"github.com/stretchr/testify/require"
 )
 
 func TestAppendixFallbackFonts(t *testing.T) {
