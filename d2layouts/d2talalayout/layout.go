@@ -12,6 +12,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 )
@@ -292,9 +293,11 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	// Some geometry-only finishing passes replace the result without retaining
 	// the seed. Keep the winning configured seed for other placements.
 	placementSeed := best.seed
-	if err = finishLayout(workCtx, graph, input, &best); err != nil {
+	ranks, err := finishLayout(workCtx, graph, input, &best)
+	if err != nil {
 		return err
 	}
+	workCtx = hierarchy.WithRanks(workCtx, ranks)
 	elasticCtx := workCtx
 	if twoWayFlows.Load() {
 		preTwoWay := best.graph
@@ -369,7 +372,9 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 // finishLayout runs every pass that follows the seeds on the selected result.
 // Where the selected attempt found a keyworded scope that both sweeps order
 // with fewer crossings, it runs them for both orders (finishKeywordOrders).
-func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput, selected *seedResult) error {
+// It returns the connections that the bound scopes of the result rank, nil
+// when it has none (see hierarchy.WithRanks).
+func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput, selected *seedResult) (*hierarchy.Ranks, error) {
 	if selected.keywordOrderDiffers {
 		return finishKeywordOrders(workCtx, graph, input, selected)
 	}
@@ -377,23 +382,26 @@ func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput
 }
 
 // finishPasses runs the passes of finishLayout on one placement of the
-// selected seed.
-func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput, selected *seedResult) error {
+// selected seed, and returns the ranks of its bound scopes.
+func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput, selected *seedResult) (*hierarchy.Ranks, error) {
+	// The passes before the nested placement work on a drawing that does not
+	// hold the ranks of the bound scopes yet.
+	workCtx = hierarchy.WithRanks(workCtx, nil)
 	preTight := workCtx
 	workCtx, best, err := considerTightGaps(workCtx, input, *selected)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	tightGapsWon := workCtx != preTight
 	preHerd := workCtx
 	workCtx, best, err = considerHerdRows(workCtx, input, best)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	herdRowsWon := workCtx != preHerd
 	best, err = considerPlacementAxes(workCtx, input, best)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ordinary := best
 	structuralRefined := input.graph.IsRootHierarchy
@@ -414,12 +422,13 @@ func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput
 		return result, err
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	refineRoutes := supportsRouteRefinements(graph)
 	budget := hierarchyPlacementBudget(input.graph)
 	var pending seedResult
 	nestedDone := false
+	var ranks *hierarchy.Ranks
 	if best.graph != ordinary.graph {
 		structuralRefined = true
 		selected := best
@@ -431,7 +440,7 @@ func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput
 			return evaluateSeedResult(workCtx, input, candidate)
 		})
 		if err != nil {
-			return err
+			return nil, err
 		}
 	} else {
 		// A fresh compact trial cannot reproduce a selected rigid-container
@@ -442,16 +451,16 @@ func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput
 		}
 		best, err = considerCompactHierarchy(workCtx, input, best, alternative, &budget)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if refineRoutes {
 			best, err = considerFlexibleRanks(workCtx, input, best, &budget)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			best, err = considerLoopClearance(workCtx, input, best)
 			if err != nil {
-				return err
+				return nil, err
 			}
 		}
 		if compound.graph != nil {
@@ -468,31 +477,32 @@ func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput
 				return evaluateSeedResult(workCtx, input, candidate)
 			})
 			if err != nil {
-				return err
+				return nil, err
 			}
 			look := hierarchyPlacementBudget(input.graph)
+			trialRanks := boundRanks(trial.graph)
 			refined, err := considerNestedHierarchy(workCtx, graph, input, trial, &look)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if refined.graph != trial.graph {
 				var accept bool
 				if refined.score.compare(best.score) < 0 {
 					accept, err = structuralTrialImproves(workCtx, best, refined)
 					if err != nil {
-						return err
+						return nil, err
 					}
 				} else if declaresDirection(refined.graph) && hasNestedContainer(refined.graph) {
 					kept, err := judgeNestedPlacement(workCtx, best, refined)
 					if err != nil {
-						return err
+						return nil, err
 					}
 					accept = kept.graph == refined.graph
 				}
 				if !accept {
 					accept, err = prefersNestedDirection(workCtx, best, refined)
 					if err != nil {
-						return err
+						return nil, err
 					}
 				}
 				if accept {
@@ -500,21 +510,30 @@ func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput
 					structuralRefined = true
 					nestedDone = true
 					pending = seedResult{}
+					ranks = trialRanks
 				}
 			}
 		}
 	}
 	preNested := best.graph
 	if !nestedDone {
+		ranks = boundRanks(best.graph)
 		best, err = considerNestedHierarchy(workCtx, graph, input, best, &budget)
 		if err != nil {
-			return err
+			return nil, err
 		}
+		if ranks != nil {
+			// The compact layout deferred above leaves the bound scopes unranked.
+			pending = seedResult{}
+		}
+	}
+	if ranks != nil {
+		workCtx = hierarchy.WithRanks(workCtx, ranks)
 	}
 	preBands := best.graph
 	best, err = considerParallelBands(workCtx, graph, input, best)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if best.graph != ordinary.graph || best.graph != preNested || best.graph != preBands {
 		structuralRefined = true
@@ -522,26 +541,26 @@ func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput
 
 	best, err = finishSelectedLayout(workCtx, graph, input, best, refineRoutes)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if pending.graph != nil {
 		best, err = compareRepairedCompactLayout(workCtx, graph, input, best, pending)
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 	preDirected := best.graph
 	best, err = considerDirectedScopes(workCtx, graph, input, best, refineRoutes)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	best, err = considerStackedTreeLayers(workCtx, graph, input, best, refineRoutes)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	best, err = considerHandoffPaths(workCtx, graph, input, best)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	directedWon := best.graph != preDirected
 	if directedWon {
@@ -550,15 +569,15 @@ func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput
 	allowRelayout := !structuralRefined && len(best.graph.Nodes) <= 45 && len(best.graph.Edges) <= 75
 	best, err = considerPrescaleTrim(workCtx, graph, input, best, allowRelayout, directedWon, refineRoutes)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	best, err = considerParallelLabelLanes(workCtx, graph, input, best)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	best, err = considerPartLabelClearance(workCtx, input, best)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	best.elasticAllowRelayout = allowRelayout
 	best.elasticDirected = directedWon
@@ -566,7 +585,7 @@ func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput
 	best.elasticTightGaps = tightGapsWon
 	best.elasticHerdRows = herdRowsWon
 	*selected = best
-	return nil
+	return ranks, nil
 }
 
 // Optional strategies may reject a geometry or exhaust their own search. They
@@ -672,5 +691,17 @@ func refineSeedResult(ctx context.Context, incumbent seedResult, build func() (s
 		}
 		return incumbent, nil
 	}
+	if breaksRanks(ctx, incumbent.graph, candidate.graph) {
+		return incumbent, nil
+	}
 	return candidate, nil
+}
+
+// breaksRanks reports whether candidate draws more of the connections that the
+// bound scopes rank backward than incumbent does (see hierarchy.WithRanks).
+// Ranking those scopes is their placement, so no refinement may undo it.
+func breaksRanks(ctx context.Context, incumbent, candidate *layoutgraph.Graph) bool {
+	ranks := hierarchy.RanksFrom(ctx)
+	return ranks != nil && incumbent != nil && candidate != nil && candidate != incumbent &&
+		ranks.Backward(candidate) > ranks.Backward(incumbent)
 }

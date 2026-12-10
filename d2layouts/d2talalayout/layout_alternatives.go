@@ -85,7 +85,7 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 		untangled := reorder && before.InteriorCrossings >= 4 && 2*rough.InteriorCrossings <= before.InteriorCrossings &&
 			rough.bends <= before.bends && rough.wire <= before.wire
 		if !untangled {
-			if err := finishLayout(ctx, source, trial, &result); err != nil {
+			if _, err := finishLayout(ctx, source, trial, &result); err != nil {
 				return ordinary, err
 			}
 		}

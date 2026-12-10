@@ -28,7 +28,10 @@ func considerTwoWayFlows(ctx context.Context, graph *d2graph.Graph, input seedIn
 	}()
 	ranked := hierarchy.WithTwoWayFlows(ctx, nil)
 	candidate, err := runLocalSeeds(ranked, input, seeds, concurrency)
-	if err != nil || finishLayout(ranked, graph, input, &candidate) != nil {
+	if err == nil {
+		_, err = finishLayout(ranked, graph, input, &candidate)
+	}
+	if err != nil {
 		return incumbent
 	}
 	before, err := quality.Inspect(ctx, incumbent.graph)

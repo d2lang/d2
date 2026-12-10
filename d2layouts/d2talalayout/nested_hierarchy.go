@@ -20,7 +20,12 @@ import (
 // the incumbent, and when only one does, it is kept. When both do, the
 // lined-up one is kept unless it costs more than the ranked one
 // (linedUpHolds). With one trial left, only the ranked placement is tried.
+// When shape: hierarchy asks to rank a scope that the incumbent left unranked,
+// the scope is ranked instead, whatever the incumbent scored (placeBoundScopes).
 func considerNestedHierarchy(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, budget *hierarchyTrialBudget) (seedResult, error) {
+	if keywordsAsWritten(incumbent.graph) && engine.HasBoundScopes(incumbent.graph) {
+		return placeBoundScopes(ctx, source, input, incumbent)
+	}
 	var lined seedResult
 	if *budget > 1 {
 		var moved bool
@@ -55,6 +60,75 @@ func considerNestedHierarchy(ctx context.Context, source *d2graph.Graph, input s
 		return best, err
 	}
 	return kept, nil
+}
+
+// placeBoundScopes ranks the scopes that shape: hierarchy asks to rank and the
+// incumbent left unranked (hierarchy.PlaceBound). The keyword is a rule, so
+// this is the placement of those scopes and not a trial: there is no budget
+// and no comparison with the incumbent. Only the two ranked placements are
+// compared: blocks lined up with the shapes they connect to are kept unless
+// they cost more than the plain ranks (linedUpHolds).
+func placeBoundScopes(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult) (seedResult, error) {
+	lined, moved, err := buildBoundPlacement(ctx, source, input, incumbent, true)
+	if err != nil || lined.graph == nil || !moved {
+		return keptSeed(incumbent, lined), err
+	}
+	plain, _, err := buildBoundPlacement(ctx, source, input, incumbent, false)
+	if err != nil || plain.graph == nil {
+		return keptSeed(incumbent, lined), err
+	}
+	holds, err := linedUpHolds(ctx, plain, lined)
+	if err != nil || !holds {
+		return keptSeed(incumbent, plain), err
+	}
+	return keptSeed(incumbent, lined), nil
+}
+
+// keptSeed returns candidate under the incumbent's seed, or the incumbent when
+// there is no candidate.
+func keptSeed(incumbent, candidate seedResult) seedResult {
+	if candidate.graph == nil {
+		return incumbent
+	}
+	candidate.seed = incumbent.seed
+	return candidate
+}
+
+// buildBoundPlacement ranks the incumbent's bound scopes, lined up or not, and
+// scores the drawing. It reports whether lining up moved a block. The
+// candidate has no graph when there is nothing to rank.
+func buildBoundPlacement(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, align bool) (seedResult, bool, error) {
+	var moved bool
+	candidate, err := refineSeedResult(ctx, seedResult{}, func() (seedResult, error) {
+		order := make(map[layoutgraph.EntityID]int, len(source.Objects))
+		authored := make(map[layoutgraph.EntityID]layoutgraph.EntityID)
+		for i, n := range source.Objects {
+			id := input.bindings.objectIDs[n]
+			order[id] = i
+			// A near to a shape is kept through the new placement. A constant
+			// near has no shape to keep it to.
+			if n.NearKey != nil {
+				near, found, err := findD2Object(ctx, source.Root, d2graph.Key(n.NearKey))
+				if err != nil {
+					return seedResult{}, err
+				}
+				if found {
+					authored[id] = input.bindings.objectIDs[near]
+				}
+			}
+		}
+		g, aligned, err := engine.BoundHierarchyCandidate(ctx, incumbent.graph, order, authored, align)
+		if err != nil || g == incumbent.graph {
+			return seedResult{}, err
+		}
+		candidate, err := evaluateSeedResult(ctx, input, g)
+		if err != nil {
+			return seedResult{}, err
+		}
+		moved = aligned
+		return candidate, nil
+	})
+	return candidate, moved && candidate.graph != nil, err
 }
 
 // linedUpHolds reports whether the lined-up candidate scores no worse than the
@@ -320,4 +394,32 @@ func nestedForwardEdges(g *layoutgraph.Graph) (forward, separated int) {
 		}
 	}
 	return forward, separated
+}
+
+// keywordsAsWritten reports whether g asks for shape: hierarchy on exactly the
+// scopes where the source writes it (layoutgraph.Graph.HasHierarchyKeyword). A
+// scope trial of the layout alternatives (rankedScopeTrial) sets it on more
+// scopes while it runs, and ranking those stays an optional placement: the
+// bound placement and its ranks are only for the scopes the author asked to
+// rank.
+func keywordsAsWritten(g *layoutgraph.Graph) bool {
+	if g.IsRootHierarchy != g.RootHierarchyKeyword {
+		return false
+	}
+	for _, n := range g.Nodes {
+		if n.ForceHierarchy != n.HierarchyKeyword {
+			return false
+		}
+	}
+	return true
+}
+
+// boundRanks returns the connections that the bound placement ranks in g (see
+// engine.BoundRanks), or nil when g asks for the keyword on scopes the source
+// does not write it on (keywordsAsWritten).
+func boundRanks(g *layoutgraph.Graph) *hierarchy.Ranks {
+	if !keywordsAsWritten(g) {
+		return nil
+	}
+	return engine.BoundRanks(g)
 }

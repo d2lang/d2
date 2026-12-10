@@ -329,7 +329,7 @@ func considerInterfaceAnchors(
 		}
 		cand := attempt.result
 		cand.seed = seed
-		if err := finishLayout(anchoredCtx, source, input, &cand); err != nil {
+		if _, err := finishLayout(anchoredCtx, source, input, &cand); err != nil {
 			if isContextCancelErr(ctx, err) {
 				return seedResult{}, err
 			}

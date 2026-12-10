@@ -15,7 +15,7 @@ func TestNestedHierarchyCandidateKeepsRoomForLoops(t *testing.T) {
 	for _, dir := range []geo.Orientation{geo.Right, geo.Left, geo.Bottom, geo.Top} {
 		t.Run(dir.ToString(), func(t *testing.T) {
 			g := layoutgraph.NewGraph()
-			g.IsRootHierarchy = true
+			g.IsRootHierarchy, g.RootHierarchyKeyword = true, true
 			g.Directions[nil] = dir
 			order := make(map[layoutgraph.EntityID]int)
 			add := func(parent *layoutgraph.Node, w, h float64) *layoutgraph.Node {
@@ -31,6 +31,10 @@ func TestNestedHierarchyCandidateKeepsRoomForLoops(t *testing.T) {
 				e.TargetArrowhead = layoutgraph.TriangleArrowhead
 			}
 			frame := add(nil, 800, 800)
+			// The keyword ranks only the scope it is written on, so the
+			// frame's inside is laid out again only with its own.
+			frame.ForceHierarchy, frame.HierarchyKeyword = true, true
+			g.Directions[frame] = dir
 			connect(frame, add(nil, 60, 60))
 			hub := add(frame, 60, 60)
 			var leaves []*layoutgraph.Node

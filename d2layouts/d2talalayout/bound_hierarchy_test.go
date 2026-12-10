@@ -1,0 +1,812 @@
+package d2talalayout
+
+import (
+	"fmt"
+	"math"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/textmeasure"
+)
+
+// boundSource is a diagram written as top-level statements, each complete on
+// its own line, so that the statements can be given in another order. names
+// lists the shapes that variants rename.
+type boundSource struct {
+	name  string
+	lines []string
+	names []string
+}
+
+// variants returns the diagram as written, with its statements in reverse
+// order, and with its shapes renamed so that they sort the other way round.
+// Declaration order and names break ties in placement, so a rule that holds
+// by accident of either fails in one of them.
+func (s boundSource) variants() map[string]string {
+	reversed := slices.Clone(s.lines)
+	slices.Reverse(reversed)
+	renamed := strings.Join(s.lines, "\n")
+	for i, name := range s.names {
+		renamed = regexp.MustCompile(`\b`+name+`\b`).ReplaceAllString(renamed, fmt.Sprintf("%c%d_%s", 'z'-i, i, name))
+	}
+	return map[string]string{
+		"written":  strings.Join(s.lines, "\n"),
+		"reversed": strings.Join(reversed, "\n"),
+		"renamed":  renamed,
+	}
+}
+
+// threeBlocks is a diagram whose containers each hold a connection. The
+// ranking of single shapes takes a container only as a frame without
+// connections inside, so it leaves such a scope unranked.
+var threeBlocks = []string{
+	"api: {gate -> auth}",
+	"data: {cache -> store}",
+	"jobs: {queue -> worker}",
+	"api.auth -> data.cache",
+	"jobs.worker -> data.store",
+	"api.gate -> jobs.queue",
+}
+
+// fourBlocks is a larger such diagram, with fans out of and into its blocks
+// and shapes around them. Unranked, the ordinary placement packs it so that
+// some of its connections run against the scope's direction.
+var fourBlocks = []string{
+	"api: {gate -> auth}",
+	"data: {cache -> store}",
+	"jobs: {queue -> worker}",
+	"logs: {rx -> tx}",
+	"user -> api.gate",
+	"api.auth -> data.cache",
+	"api.gate -> jobs.queue",
+	"jobs.worker -> data.store",
+	"data.store -> logs.rx",
+	"api.gate -> logs.tx",
+	"logs.tx -> archive",
+}
+
+var fourBlockNames = []string{"api", "data", "jobs", "logs", "gate", "auth", "cache", "store", "queue", "worker", "rx", "tx", "user", "archive"}
+
+func withKeyword(lines ...[]string) []string {
+	out := []string{"shape: hierarchy"}
+	for _, l := range lines {
+		out = append(out, l...)
+	}
+	return out
+}
+
+func withNames(extra ...string) []string {
+	return append(slices.Clone(fourBlockNames), extra...)
+}
+
+// A scope with shape: hierarchy ranks its children, containers with
+// connections inside among them, as blocks: every one-way connection that is
+// not on a cycle runs forward along the scope's own direction, down when it
+// has none. The cases carry what the optional nested placement refuses
+// (styles it cannot see, nears, other container shapes, invisible shapes,
+// step runs) and what D2 places itself (sequence diagrams, grids, shapes near
+// a constant position).
+func TestBoundScopesRankContainersAsBlocks(t *testing.T) {
+	t.Parallel()
+	sources := []boundSource{
+		{"down", withKeyword(fourBlocks), fourBlockNames},
+		{"right", withKeyword([]string{"direction: right"}, fourBlocks), fourBlockNames},
+		{"up", withKeyword([]string{"direction: up"}, fourBlocks), fourBlockNames},
+		{"left", withKeyword([]string{"direction: left"}, fourBlocks), fourBlockNames},
+		// A scope's direction is its own, else down: outer and list do not
+		// take the diagram's. list holds no container, so it is laid out
+		// again inside the diagram rather than ranked as a scope of its own.
+		{"own directions", withKeyword([]string{
+			"direction: right",
+			"outer: {shape: hierarchy; p: {a -> b}; q: {c -> d}; p.b -> q.c}",
+			"tail: {direction: up; shape: hierarchy; e: {f -> g}; h: {i}; e.g -> h.i}",
+			"list: {shape: hierarchy; x -> y -> z}",
+			"outer.q.d -> tail.e.f",
+			"tail.h.i -> list.x",
+		}), []string{"outer", "tail", "list", "p", "q", "e", "h"}},
+		// The keyword on a container in a diagram without it: the container
+		// grows when it is ranked, and the scopes around it make room.
+		{"inside a plain container", []string{
+			"wrap: {inner: {shape: hierarchy; m: {a -> b -> c}; n: {d -> e}; m.c -> n.d}; side -> inner}",
+			"start -> wrap",
+			"wrap -> finish",
+		}, []string{"wrap", "inner", "side", "start", "finish", "m", "n"}},
+		{"styles", withKeyword(fourBlocks, []string{
+			"api.style.shadow: true",
+			"data.style.3d: true",
+			"jobs.style.multiple: true",
+			"api.gate.link: https://example.com",
+			"data.store.tooltip: kept",
+			"jobs.queue.style.border-radius: 8",
+			"api.auth.style.double-border: true",
+			"data.cache.style.stroke-width: 4",
+			"jobs -> data: {style.stroke-width: 3; tooltip: kept; link: https://example.com}",
+		}), fourBlockNames},
+		{"near", withKeyword(fourBlocks, []string{
+			"hint: {near: data}",
+			"aside: {near: api.gate}",
+		}), withNames("hint", "aside")},
+		// D2 puts a shape near a constant position at the edge of the
+		// drawing; the rest of the scope still ranks.
+		{"near a constant position", withKeyword(fourBlocks, []string{
+			"corner: {near: bottom-right}",
+			"logs.tx -> corner",
+		}), withNames("corner")},
+		{"container shapes", withKeyword(fourBlocks, []string{
+			"data.shape: cylinder",
+			"jobs.shape: cloud",
+			"api.shape: package",
+		}), fourBlockNames},
+		{"invisible", withKeyword(fourBlocks, []string{
+			"ghost: {style.opacity: 0}",
+			"api.gate -> ghost",
+			"ghost -> data.cache",
+			"jobs -> data: {style.opacity: 0}",
+		}), withNames("ghost")},
+		{"sequence diagram", withKeyword(fourBlocks, []string{
+			"talk: {shape: sequence_diagram; alice -> bob: hi}",
+			"api.auth -> talk",
+			"talk -> logs.rx",
+		}), withNames("talk", "alice", "bob")},
+		{"grid", withKeyword(fourBlocks, []string{
+			"cells: {grid-columns: 2; a; b; c; d}",
+			"jobs.worker -> cells",
+			"cells -> logs.rx",
+		}), withNames("cells")},
+		// A run of steps ranks as one block (TestBoundScopesKeepStepRunsWhole
+		// has more).
+		{"steps", withKeyword(fourBlocks, []string{
+			"s1.shape: step",
+			"s2.shape: step",
+			"s3.shape: step",
+			"s1 -> s2 -> s3",
+			"s3 -> jobs.queue",
+		}), withNames("s1", "s2", "s3")},
+		// Blocks on a cycle are exempt; an arrow written backwards ranks
+		// from its head.
+		{"cycles and reversed arrows", withKeyword(fourBlocks, []string{
+			"data.cache -> api.auth",
+			"logs <- archive",
+			"sink: {z}",
+			"sink.z <- jobs.worker",
+		}), withNames("sink")},
+	}
+	for _, s := range sources {
+		for variant, source := range s.variants() {
+			t.Run(s.name+"/"+variant, func(t *testing.T) {
+				t.Parallel()
+				g := compileAndLayoutNestedTALA(t, source)
+				requireKeywordScopesRanked(t, g)
+			})
+		}
+	}
+}
+
+// A run of steps is one strip of chevrons that interlock, so it ranks as one
+// block: its steps keep abutting in a row, also where a scope makes room for
+// a ranked scope that grew. The connections between the steps of a strip
+// become the strip, so they are no connections of the drawing. Where TALA
+// ranks the steps one by one instead of fusing them, as it may in a scope
+// with the keyword that runs down, their connections stay and run forward
+// like any other.
+func TestBoundScopesKeepStepRunsWhole(t *testing.T) {
+	t.Parallel()
+	run := []string{"s1.shape: step", "s2.shape: step", "s3.shape: step", "s1 -> s2 -> s3"}
+	sources := []boundSource{
+		{"down", withKeyword(run, []string{
+			"box: {a -> b}",
+			"head: {x -> y}",
+			"head.y -> s1",
+			"s3 -> box.a",
+			"box.b -> end",
+		}), []string{"s1", "s2", "s3", "box", "head", "end"}},
+		{"right", withKeyword([]string{"direction: right"}, run, []string{
+			"box: {a -> b}",
+			"s3 -> box.a",
+			"box.b -> end",
+		}), []string{"s1", "s2", "s3", "box", "end"}},
+		{"making room", append(slices.Clone(run), []string{
+			"inner: {shape: hierarchy; m: {a -> b -> c}; n: {d -> e}; m.c -> n.d}",
+			"s3 -> inner",
+			"first -> s1",
+			"inner -> last",
+		}...), []string{"s1", "s2", "s3", "inner", "first", "last"}},
+	}
+	for _, s := range sources {
+		for variant, source := range s.variants() {
+			t.Run(s.name+"/"+variant, func(t *testing.T) {
+				t.Parallel()
+				g := compileAndLayoutNestedTALA(t, source)
+				var steps []*d2graph.Object
+				for _, id := range []string{"s1", "s2", "s3"} {
+					for _, obj := range g.Objects {
+						if strings.HasSuffix(obj.ID, "_"+id) || obj.ID == id {
+							steps = append(steps, obj)
+						}
+					}
+				}
+				if len(steps) != 3 {
+					t.Fatalf("found %d steps", len(steps))
+				}
+				fused := !slices.ContainsFunc(g.Edges, func(e *d2graph.Edge) bool {
+					return slices.Contains(steps, e.Src) && slices.Contains(steps, e.Dst)
+				})
+				for i := 1; fused && i < len(steps); i++ {
+					a, b := steps[i-1], steps[i]
+					advance := layoutgraph.SequenceAdvance(a.Width)
+					if math.Abs(b.TopLeft.Y-a.TopLeft.Y) > 0.5 || math.Abs(b.TopLeft.X-a.TopLeft.X-advance) > 0.5 {
+						t.Errorf("%s at %v does not abut %s at %v", b.ID, *b.TopLeft, a.ID, *a.TopLeft)
+					}
+				}
+				requireKeywordScopesRanked(t, g)
+			})
+		}
+	}
+}
+
+// A row of steps inside a child container without the keyword belongs to
+// that block: the container keeps its own arrangement, in which the steps
+// fuse into one row, and the row moves with the block while the scope round
+// it is ranked, down or right, also where the scope makes room for a ranked
+// child that grew.
+func TestBoundScopesKeepNestedStepRowsWhole(t *testing.T) {
+	t.Parallel()
+	blocks := []string{
+		"flow: {s1.shape: step; s2.shape: step; s3.shape: step; s1 -> s2 -> s3}",
+		"inner: {shape: hierarchy; m: {a -> b -> c}; n: {d -> e}; m.c -> n.d}",
+		"box: {a -> b}",
+		"first -> flow.s1",
+		"flow.s3 -> box.a",
+		"box.b -> inner",
+		"inner -> last",
+	}
+	names := []string{"flow", "s1", "s2", "s3", "inner", "box", "first", "last"}
+	for _, s := range []boundSource{
+		{"down", withKeyword(blocks), names},
+		{"right", withKeyword([]string{"direction: right"}, blocks), names},
+	} {
+		for variant, source := range s.variants() {
+			t.Run(s.name+"/"+variant, func(t *testing.T) {
+				t.Parallel()
+				g := compileAndLayoutNestedTALA(t, source)
+				named := func(id string) []*d2graph.Object {
+					var found []*d2graph.Object
+					for _, obj := range g.Objects {
+						if strings.HasSuffix(obj.ID, "_"+id) || obj.ID == id {
+							found = append(found, obj)
+						}
+					}
+					return found
+				}
+				flow := named("flow")
+				var steps []*d2graph.Object
+				for _, id := range []string{"s1", "s2", "s3"} {
+					steps = append(steps, named(id)...)
+				}
+				if len(flow) != 1 || len(steps) != 3 {
+					t.Fatalf("found %d flows and %d steps", len(flow), len(steps))
+				}
+				if slices.ContainsFunc(g.Edges, func(e *d2graph.Edge) bool {
+					return slices.Contains(steps, e.Src) && slices.Contains(steps, e.Dst)
+				}) {
+					t.Fatal("the steps did not fuse into a row")
+				}
+				box := flow[0].Box
+				for i, step := range steps {
+					if step.TopLeft.X < box.TopLeft.X || step.TopLeft.Y < box.TopLeft.Y ||
+						step.TopLeft.X+step.Width > box.TopLeft.X+box.Width || step.TopLeft.Y+step.Height > box.TopLeft.Y+box.Height {
+						t.Errorf("%s at %v is outside %s at %v", step.ID, *step.TopLeft, flow[0].ID, *box.TopLeft)
+					}
+					if i == 0 {
+						continue
+					}
+					a := steps[i-1]
+					advance := layoutgraph.SequenceAdvance(a.Width)
+					if math.Abs(step.TopLeft.Y-a.TopLeft.Y) > 0.5 || math.Abs(step.TopLeft.X-a.TopLeft.X-advance) > 0.5 {
+						t.Errorf("%s at %v does not abut %s at %v", step.ID, *step.TopLeft, a.ID, *a.TopLeft)
+					}
+				}
+				requireKeywordScopesRanked(t, g)
+			})
+		}
+	}
+}
+
+// A shape written to be near another, and joined to no other shape, stands
+// beside the block that holds that shape, level with it, rather than past
+// that block's rank, and lands on no other shape. One that a connection joins
+// to another shape is ranked by its connections.
+func TestBoundScopesKeepWrittenNears(t *testing.T) {
+	t.Parallel()
+	nears := []string{
+		"hint: {near: data}",
+		"aside: {near: api.gate}",
+		"late: {near: user}",
+		"archive -> late",
+	}
+	for _, s := range []boundSource{
+		{"down", withKeyword(fourBlocks, nears), withNames("hint", "aside", "late")},
+		{"right", withKeyword([]string{"direction: right"}, fourBlocks, nears), withNames("hint", "aside", "late")},
+	} {
+		for variant, source := range s.variants() {
+			t.Run(s.name+"/"+variant, func(t *testing.T) {
+				t.Parallel()
+				g := compileAndLayoutNestedTALA(t, source)
+				requireKeywordScopesRanked(t, g)
+				horizontal := s.name == "right"
+				for _, pair := range [][]string{{"hint", "data"}, {"aside", "api", "gate"}} {
+					near, block := findNamed(t, g, pair[0]), findNamed(t, g, pair[1])
+					target := findNamed(t, g, pair[1:]...)
+					// Across the flow, the gap to the block; along it, the
+					// stretch both the near shape and its target cover.
+					gap := max(block.TopLeft.X-(near.TopLeft.X+near.Width), near.TopLeft.X-(block.TopLeft.X+block.Width))
+					level := min(near.TopLeft.Y+near.Height, target.TopLeft.Y+target.Height) - max(near.TopLeft.Y, target.TopLeft.Y)
+					if horizontal {
+						gap = max(block.TopLeft.Y-(near.TopLeft.Y+near.Height), near.TopLeft.Y-(block.TopLeft.Y+block.Height))
+						level = min(near.TopLeft.X+near.Width, target.TopLeft.X+target.Width) - max(near.TopLeft.X, target.TopLeft.X)
+					}
+					if gap < 0 || gap > 2*layoutgraph.NodeGap || level <= 0 {
+						t.Errorf("%s at %v, %vx%v does not stand beside %s, level with %s at %v", near.AbsID(), *near.TopLeft, near.Width, near.Height,
+							block.AbsID(), target.AbsID(), *target.TopLeft)
+					}
+					for _, other := range g.Root.ChildrenArray {
+						if other != near && near.TopLeft.X < other.TopLeft.X+other.Width && other.TopLeft.X < near.TopLeft.X+near.Width &&
+							near.TopLeft.Y < other.TopLeft.Y+other.Height && other.TopLeft.Y < near.TopLeft.Y+near.Height {
+							t.Errorf("%s lands on %s", near.AbsID(), other.AbsID())
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+// findNamed returns the shape at path, each step a child named as written or
+// renamed by boundSource.variants.
+func findNamed(t *testing.T, g *d2graph.Graph, path ...string) *d2graph.Object {
+	t.Helper()
+	obj := g.Root
+	for _, name := range path {
+		var next *d2graph.Object
+		for _, child := range obj.ChildrenArray {
+			if child.ID == name || strings.HasSuffix(child.ID, "_"+name) {
+				next = child
+			}
+		}
+		if next == nil {
+			t.Fatalf("no %s in %s", name, obj.AbsID())
+		}
+		obj = next
+	}
+	return obj
+}
+
+// A table's connections leave from its columns, on its left and right faces,
+// so its rank keeps the room beside it that the ordinary placement keeps
+// (TableNodeGap), and so does a part of the scope that no connection joins to
+// the rest beside another. With only the gap between other shapes, tables side
+// by side leave the routes between their columns little or no way through, and
+// a route that finds none is drawn as a straight line across the drawing. The
+// tables keep the direction of the scope that holds them, and that scope keeps
+// its own, down, whichever way the diagram runs.
+func TestBoundScopesKeepRoomBesideTables(t *testing.T) {
+	t.Parallel()
+	tables := []string{
+		"user -> api.gate",
+		"api: {gate -> auth}",
+		"api.auth -> db.hub",
+		"db.shape: hierarchy",
+		"db.orders: {shape: sql_table; id: int; hub_id: int}",
+		"db.items: {shape: sql_table; id: int; hub_id: int}",
+		"db.prices: {shape: sql_table; id: int; hub_id: int}",
+		"db.stock: {shape: sql_table; id: int; hub_id: int}",
+		"db.hub: {shape: sql_table; id: int; name: string}",
+		"db.orders.hub_id -> db.hub.id",
+		"db.items.hub_id -> db.hub.id",
+		"db.prices.hub_id -> db.hub.id",
+		"db.stock.hub_id -> db.hub.id",
+		"db.users: {shape: sql_table; id: int; team_id: int}",
+		"db.teams: {shape: sql_table; id: int; org_id: int}",
+		"db.orgs: {shape: sql_table; id: int}",
+		"db.users.team_id -> db.teams.id",
+		"db.teams.org_id -> db.orgs.id",
+	}
+	names := []string{"user", "api", "gate", "auth", "db", "orders", "items", "prices", "stock", "hub", "users", "teams", "orgs"}
+	for _, s := range []boundSource{
+		{"down", withKeyword(tables), names},
+		{"right", withKeyword([]string{"direction: right"}, tables), names},
+	} {
+		for variant, source := range s.variants() {
+			t.Run(s.name+"/"+variant, func(t *testing.T) {
+				t.Parallel()
+				g := compileAndLayoutNestedTALA(t, source)
+				requireKeywordScopesRanked(t, g)
+				for _, e := range g.Edges {
+					for i := 1; i < len(e.Route); i++ {
+						if a, b := e.Route[i-1], e.Route[i]; math.Abs(a.X-b.X) > 1 && math.Abs(a.Y-b.Y) > 1 {
+							t.Errorf("%s runs straight across the drawing from %v to %v", e.AbsID(), *a, *b)
+							break
+						}
+					}
+				}
+				var tables []*d2graph.Object
+				for _, obj := range g.Objects {
+					if obj.SQLTable != nil {
+						tables = append(tables, obj)
+					}
+				}
+				for i, a := range tables {
+					for _, b := range tables[i+1:] {
+						if a.TopLeft.Y >= b.TopLeft.Y+b.Height || b.TopLeft.Y >= a.TopLeft.Y+a.Height {
+							continue
+						}
+						if gap := max(b.TopLeft.X-a.TopLeft.X-a.Width, a.TopLeft.X-b.TopLeft.X-b.Width); gap < layoutgraph.TableNodeGap-0.5 {
+							t.Errorf("%s and %s stand side by side %.0f apart, want at least %d", a.AbsID(), b.AbsID(), gap, layoutgraph.TableNodeGap)
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+// A shape with a fixed position cannot move, so neither can the scopes that
+// hold it: those are left as the ordinary placement drew them. Other scopes
+// with the keyword are still ranked.
+func TestBoundScopesLeavePinnedScopes(t *testing.T) {
+	t.Parallel()
+	const body = `ranked: {shape: hierarchy; p: {a -> b}; q: {c -> d}; p.b -> q.c}
+held: {pin: {top: 400; left: 600}; spot}
+ranked -> held.spot
+`
+	g := compileAndLayoutNestedTALA(t, "shape: hierarchy\n"+body)
+	for _, back := range backwardInKeywordScopes(g) {
+		if !strings.HasSuffix(back, "in the diagram, down") {
+			t.Errorf("not forward outside the pinned scopes: %s", back)
+		}
+	}
+	plain := compileAndLayoutNestedTALA(t, strings.ReplaceAll(body, "shape: hierarchy; ", ""))
+	if got, want := *findObject(t, g, "held.pin").TopLeft, *findObject(t, plain, "held.pin").TopLeft; got != want {
+		t.Errorf("the pinned shape is at %v, and at %v without the keyword", got, want)
+	}
+}
+
+// The bound placement and its ranks are for the scopes the source writes the
+// keyword on. A scope trial of the layout alternatives (rankedScopeTrial) sets
+// the keyword on more scopes of its input while it runs, and there the nested
+// placement stays a trial: with no trial left, it leaves the drawing as it is.
+// Written, the same keyword ranks the scope with no trial left.
+func TestScopeTrialsLeaveBoundPlacementOut(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, keyword string
+		// flip sets the keyword on the scope the way a scope trial does.
+		flip func(t *testing.T, g *d2graph.Graph, input seedInput, graph *layoutgraph.Graph)
+	}{
+		{
+			name:    "diagram",
+			source:  "a -> b\nb -> box.p\nbox: {\n  p -> q\n}\n",
+			keyword: "shape: hierarchy\n",
+			flip: func(_ *testing.T, _ *d2graph.Graph, _ seedInput, graph *layoutgraph.Graph) {
+				graph.IsRootHierarchy = true
+			},
+		},
+		{
+			name:    "container",
+			source:  "outer: {\n  a -> b\n  b -> box.p\n  box: {\n    p -> q\n  }\n}\nc -> outer.a\n",
+			keyword: "outer.shape: hierarchy\n",
+			flip: func(t *testing.T, g *d2graph.Graph, input seedInput, graph *layoutgraph.Graph) {
+				id := input.bindings.objectIDs[findObject(t, g, "outer")]
+				for _, n := range graph.Nodes {
+					if n.ID == id {
+						n.ForceHierarchy = true
+					}
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, input, _ := seedForTest(t, tc.source)
+			flipped, err := layoutgraph.Clone(t.Context(), input.graph)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.flip(t, g, input, flipped)
+			flipped.MarkSharedInput()
+			trial := seedInput{graph: flipped, bindings: input.bindings}
+			completed, err := runSeed(t.Context(), trial, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			incumbent, err := evaluateSeedResult(t.Context(), trial, completed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !engine.HasBoundScopes(incumbent.graph) {
+				t.Fatal("the scope would not be bound")
+			}
+			if boundRanks(incumbent.graph) != nil {
+				t.Error("the trial's keyword has ranks")
+			}
+			budget := hierarchyTrialBudget(0)
+			got, err := considerNestedHierarchy(t.Context(), g, trial, incumbent, &budget)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.graph != incumbent.graph {
+				t.Error("the trial's keyword was placed with no trial left")
+			}
+
+			g, input, incumbent = seedForTest(t, tc.keyword+tc.source)
+			if boundRanks(incumbent.graph) == nil {
+				t.Error("the written keyword has no ranks")
+			}
+			got, err = considerNestedHierarchy(t.Context(), g, input, incumbent, &budget)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.graph == incumbent.graph {
+				t.Error("the written keyword was not placed")
+			}
+		})
+	}
+}
+
+// Passes after the nested placement must keep the ranks of the scopes it
+// ranked: a refinement that draws more of their connections backward is not
+// taken, and one that keeps them is. Laying the diagram out again from the
+// seed, as some later passes do, stands for the first kind here. The final
+// spacing passes keep ranked connections forward with bounds of their own
+// (forwardRankedPairs).
+func TestRefinementsKeepBoundRanks(t *testing.T) {
+	t.Parallel()
+	g, input, incumbent := seedForTest(t, "shape: hierarchy\ndirection: right\n"+strings.Join(threeBlocks, "\n"))
+	ranks := engine.BoundRanks(incumbent.graph)
+	if ranks == nil {
+		t.Fatal("no bound scope")
+	}
+	if ranks.Backward(incumbent.graph) == 0 {
+		t.Fatal("the seed already ranks the diagram")
+	}
+	budget := hierarchyTrialBudget(5)
+	placed, err := considerNestedHierarchy(t.Context(), g, input, incumbent, &budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back := ranks.Backward(placed.graph); back != 0 {
+		t.Fatalf("the nested placement draws %d ranked connections backward", back)
+	}
+	ctx := hierarchy.WithRanks(t.Context(), ranks)
+	kept, err := refineSeedResult(ctx, placed, func() (seedResult, error) { return incumbent, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.graph != placed.graph {
+		t.Error("a refinement that undoes the ranks was taken")
+	}
+	shifted, err := engine.CloneForPlacement(t.Context(), placed.graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range shifted.Nodes {
+		n.TopLeft.X += 10
+	}
+	for _, e := range shifted.Edges {
+		for _, p := range e.Points {
+			p.X += 10
+		}
+	}
+	taken, err := refineSeedResult(ctx, placed, func() (seedResult, error) { return evaluateSeedResult(t.Context(), input, shifted) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if taken.graph != shifted {
+		t.Error("a refinement that keeps the ranks was not taken")
+	}
+}
+
+// seedForTest compiles source and lays it out with one seed, before the
+// passes that finish a layout.
+func seedForTest(t *testing.T, source string) (*d2graph.Graph, seedInput, seedResult) {
+	t.Helper()
+	g, _, err := d2compiler.Compile("bound.d2", strings.NewReader(source), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SetDimensions(nil, ruler, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	input, err := newSeedInput(t.Context(), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	completed, err := runSeed(t.Context(), input, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	incumbent, err := evaluateSeedResult(t.Context(), input, completed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g, input, incumbent
+}
+
+// The keyword ranks only the scope it is written on. A container without it
+// takes part in the ranks as one block and keeps the arrangement that the
+// drawing gave its inside; one with the keyword is ranked inside by its own.
+// The rings below are no layered drawing: ranked, each would turn into a
+// column. In bound, the diagram's ranking of single shapes gives up on loop,
+// so the nested placement ranks the diagram; in trial, nothing joins loop to
+// its siblings, so that ranking holds and the nested placement is a trial.
+func TestKeywordStopsAtItsScope(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, source string }{
+		{"bound", `shape: hierarchy
+loop: {n1 -- n2; n2 -- n3; n3 -- n4; n4 -- n1; n1 -> n5}
+kw: {shape: hierarchy; u -> v; w -> v}
+loop -> mid
+mid -> kw.u
+kw.v -> last
+`},
+		{"trial", `shape: hierarchy
+first -> mid -> last
+loop: {n1 -- n2; n2 -- n3; n3 -- n4; n4 -- n1; n1 -> n5}
+kw: {shape: hierarchy; u -> v; w -> v}
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			g, input, incumbent := seedForTest(t, tc.source)
+			placed, _, err := engine.NestedHierarchyCandidate(t.Context(), incumbent.graph, nil, false)
+			if tc.name == "bound" {
+				budget := hierarchyTrialBudget(5)
+				var result seedResult
+				result, err = considerNestedHierarchy(t.Context(), g, input, incumbent, &budget)
+				placed = result.graph
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if placed == incumbent.graph {
+				t.Fatal("the nested placement changed nothing")
+			}
+			node := func(graph *layoutgraph.Graph, id string) *layoutgraph.Node {
+				obj := findObject(t, g, id)
+				for _, n := range graph.Nodes {
+					if n.ID == input.bindings.objectIDs[obj] {
+						return n
+					}
+				}
+				t.Fatalf("no node for %s", id)
+				return nil
+			}
+			// loop keeps its inside: each shape in it moved as much as loop.
+			was, now := node(incumbent.graph, "loop"), node(placed, "loop")
+			for _, id := range []string{"loop.n1", "loop.n2", "loop.n3", "loop.n4", "loop.n5"} {
+				a, b := node(incumbent.graph, id), node(placed, id)
+				dx := (b.TopLeft.X - now.TopLeft.X) - (a.TopLeft.X - was.TopLeft.X)
+				dy := (b.TopLeft.Y - now.TopLeft.Y) - (a.TopLeft.Y - was.TopLeft.Y)
+				if math.Abs(dx) > 0.5 || math.Abs(dy) > 0.5 {
+					t.Errorf("%s moved by %.1f, %.1f inside loop, which has no keyword", id, dx, dy)
+				}
+			}
+			// kw is ranked inside, down.
+			u, v, w := node(placed, "kw.u"), node(placed, "kw.v"), node(placed, "kw.w")
+			for _, tail := range []*layoutgraph.Node{u, w} {
+				if v.TopLeft.Y < tail.TopLeft.Y+tail.Height-1 {
+					t.Errorf("kw.v at %v is not below its tail at %v", *v.TopLeft, *tail.TopLeft)
+				}
+			}
+		})
+	}
+}
+
+func findObject(t *testing.T, g *d2graph.Graph, id string) *d2graph.Object {
+	t.Helper()
+	for _, obj := range g.Objects {
+		if obj.AbsID() == id {
+			return obj
+		}
+	}
+	t.Fatalf("no shape %s", id)
+	return nil
+}
+
+// A connection between blocks in successive ranks runs through the channel
+// between them, so it leaves the upper block through the face that looks the
+// way the scope runs. A frame with the keyword runs down unless it has a
+// direction of its own, though the diagram runs right; one that a scope trial
+// marks with the keyword runs right like the diagram.
+func TestNestedChannelsFollowTheScopeDirection(t *testing.T) {
+	t.Parallel()
+	const blocks = "a: {x}; b: {y}; c: {z}; a.x -> b.y; a.x -> c.z"
+	for _, tc := range []struct {
+		name, source string
+		// trial marks frame with the keyword in the graph only, as a scope
+		// trial does, and builds the candidate such a trial builds.
+		trial bool
+		// down says whether the routes from a.x leave a through its bottom,
+		// else through its right.
+		down bool
+	}{
+		{"keyword on the diagram and the frame", "shape: hierarchy\ndirection: right\nr -> frame.a.x\nframe: {shape: hierarchy; " + blocks + "}\n", false, true},
+		{"keyword on the frame", "direction: right\nr -> frame.a.x\nframe: {shape: hierarchy; " + blocks + "}\n", false, true},
+		{"keyword and a direction on the frame", "direction: down\nr -> frame.a.x\nframe: {shape: hierarchy; direction: right; " + blocks + "}\n", false, false},
+		{"frame marked by a trial", "direction: right\nr -> frame.a.x\nframe: {" + blocks + "}\n", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			g, input, incumbent := seedForTest(t, tc.source)
+			node := func(graph *layoutgraph.Graph, id string) *layoutgraph.Node {
+				obj := findObject(t, g, id)
+				for _, n := range graph.Nodes {
+					if n.ID == input.bindings.objectIDs[obj] {
+						return n
+					}
+				}
+				t.Fatalf("no node for %s", id)
+				return nil
+			}
+			ctx := t.Context()
+			var placed *layoutgraph.Graph
+			var err error
+			if tc.trial {
+				node(incumbent.graph, "frame").ForceHierarchy = true
+				placed, _, err = engine.NestedHierarchyCandidate(ctx, incumbent.graph, nil, false)
+			} else {
+				budget := hierarchyTrialBudget(5)
+				var result seedResult
+				result, err = considerNestedHierarchy(ctx, g, input, incumbent, &budget)
+				placed = result.graph
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if placed == incumbent.graph {
+				t.Fatal("the nested placement changed nothing")
+			}
+			a, x := node(placed, "frame.a"), node(placed, "frame.a.x")
+			inA := func(p *geo.Point) bool {
+				return p.X >= a.TopLeft.X && p.X <= a.TopLeft.X+a.Width && p.Y >= a.TopLeft.Y && p.Y <= a.TopLeft.Y+a.Height
+			}
+			routes := 0
+			for _, edge := range placed.Edges {
+				if edge.From != x {
+					continue
+				}
+				routes++
+				to := fmt.Sprint(edge.To.ID)
+				if edge.To.D2ID != nil {
+					to = *edge.To.D2ID
+				}
+				for i := 1; i < len(edge.Points); i++ {
+					p, q := edge.Points[i-1], edge.Points[i]
+					if inA(q) {
+						continue
+					}
+					if tc.down && (p.X != q.X || q.Y <= a.TopLeft.Y+a.Height) {
+						t.Errorf("the route to %s leaves a at %v, %vx%v on %v -> %v, not through its bottom", to, *a.TopLeft, a.Width, a.Height, *p, *q)
+					}
+					if !tc.down && (p.Y != q.Y || q.X <= a.TopLeft.X+a.Width) {
+						t.Errorf("the route to %s leaves a at %v, %vx%v on %v -> %v, not through its right", to, *a.TopLeft, a.Width, a.Height, *p, *q)
+					}
+					break
+				}
+			}
+			if routes != 2 {
+				t.Fatalf("%d routes from a.x, want 2", routes)
+			}
+		})
+	}
+}

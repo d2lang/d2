@@ -30,26 +30,30 @@ func probesKeywordOrders(ctx context.Context) bool {
 //
 // The drawings are compared finished. The passes after the seeds can turn out
 // differently for the two orders: narrower ranks, for one, may keep their
-// routes apart in one order and not in the other.
-func finishKeywordOrders(ctx context.Context, graph *d2graph.Graph, input seedInput, selected *seedResult) error {
+// routes apart in one order and not in the other. It returns the ranks of the
+// bound scopes of the drawing it keeps.
+func finishKeywordOrders(ctx context.Context, graph *d2graph.Graph, input seedInput, selected *seedResult) (*hierarchy.Ranks, error) {
 	seed := selected.seed
 	ordered := hierarchy.WithKeywordOrder(ctx)
 	attempt := runLocalSeed(ordered, input, 0, seed)
-	if err := finishPasses(ctx, graph, input, selected); err != nil {
-		return err
+	ranks, err := finishPasses(ctx, graph, input, selected)
+	if err != nil {
+		return nil, err
 	}
 	if attempt.err != nil {
-		return ctx.Err()
+		return ranks, ctx.Err()
 	}
 	candidate := attempt.result
 	candidate.seed = seed
-	if err := finishPasses(ordered, graph, input, &candidate); err != nil {
+	candidateRanks, err := finishPasses(ordered, graph, input, &candidate)
+	if err != nil {
 		// Like other optional strategies, a trial that fails leaves the
 		// selected drawing in place.
-		return ctx.Err()
+		return ranks, ctx.Err()
 	}
 	if candidate.score.compare(selected.score) < 0 {
 		*selected = candidate
+		ranks = candidateRanks
 	}
-	return nil
+	return ranks, nil
 }

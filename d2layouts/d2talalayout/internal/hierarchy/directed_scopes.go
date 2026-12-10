@@ -682,9 +682,9 @@ func blocksBoundingBoxWithLoops(blocks []*compoundBlock) (*geo.Point, *geo.Point
 			continue
 		}
 		any = true
-		x0 := b.proxy.TopLeft.X - b.original.LoopOffsets[geo.Left]
+		x0 := b.proxy.TopLeft.X - b.original.LoopOffsets[geo.Left] - b.beside
 		y0 := b.proxy.TopLeft.Y - b.original.LoopOffsets[geo.Top]
-		x1 := b.proxy.TopLeft.X + b.proxy.Width + b.original.LoopOffsets[geo.Right]
+		x1 := b.proxy.TopLeft.X + b.proxy.Width + b.original.LoopOffsets[geo.Right] + b.beside
 		y1 := b.proxy.TopLeft.Y + b.proxy.Height + b.original.LoopOffsets[geo.Bottom]
 		if b.original.TopLeft != nil {
 			if otl, obr := layoutgraph.Nodes([]*layoutgraph.Node{b.original}).BoundingBox(); otl != nil && obr != nil {

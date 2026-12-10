@@ -1,0 +1,570 @@
+package hierarchy
+
+import (
+	"math"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+// writeKeyword marks scope, the diagram when nil, the way the adapter marks a
+// scope whose source writes shape: hierarchy.
+func writeKeyword(g *layoutgraph.Graph, scope *layoutgraph.Node) {
+	if scope == nil {
+		g.IsRootHierarchy, g.RootHierarchyKeyword = true, true
+		return
+	}
+	scope.ForceHierarchy, scope.HierarchyKeyword = true, true
+}
+
+// boundTestGraph returns a diagram with the keyword whose two frames each hold
+// a connection, with a connection from the first frame's shape to the
+// second's: the ranking of single shapes leaves such a scope unranked.
+func boundTestGraph() (g *layoutgraph.Graph, frames [2]*layoutgraph.Node, shapes [4]*layoutgraph.Node) {
+	g, _, add := nestedTestGraph()
+	writeKeyword(g, nil)
+	for i := range frames {
+		frames[i] = add(nil, 200, 200)
+		shapes[2*i], shapes[2*i+1] = add(frames[i], 40, 40), add(frames[i], 40, 40)
+		connectFixedHierarchyTestEdge(g, shapes[2*i], shapes[2*i+1])
+	}
+	connectFixedHierarchyTestEdge(g, shapes[1], shapes[2])
+	return g, frames, shapes
+}
+
+// Each condition of BoundScopes, taken away on its own, leaves the scope out.
+func TestBoundScopesConditions(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		bound bool
+		edit  func(g *layoutgraph.Graph, frames [2]*layoutgraph.Node, shapes [4]*layoutgraph.Node)
+	}{
+		{"keyword and frames with connections", true, nil},
+		{"no keyword", false, func(g *layoutgraph.Graph, _ [2]*layoutgraph.Node, _ [4]*layoutgraph.Node) {
+			g.IsRootHierarchy, g.RootHierarchyKeyword = false, false
+		}},
+		{"no connection between children", false, func(g *layoutgraph.Graph, _ [2]*layoutgraph.Node, shapes [4]*layoutgraph.Node) {
+			for _, e := range g.Edges {
+				if e.From == shapes[1] {
+					g.Disconnect(e)
+					break
+				}
+			}
+		}},
+		{"connected part without a container", false, func(g *layoutgraph.Graph, _ [2]*layoutgraph.Node, _ [4]*layoutgraph.Node) {
+			for _, e := range g.Edges {
+				if e.To.Container != e.From.Container {
+					g.Disconnect(e)
+					break
+				}
+			}
+			a, b := layoutgraph.NewNode(90, 40, 40), layoutgraph.NewNode(91, 40, 40)
+			a.TopLeft, b.TopLeft = geo.NewPoint(0, 0), geo.NewPoint(0, 0)
+			g.AddNewNodeToContainer(nil, a)
+			g.AddNewNodeToContainer(nil, b)
+			connectFixedHierarchyTestEdge(g, a, b)
+		}},
+		{"part held by one hierarchy", false, func(_ *layoutgraph.Graph, frames [2]*layoutgraph.Node, _ [4]*layoutgraph.Node) {
+			h := layoutgraph.NewHierarchy()
+			for i, f := range frames {
+				f.Hierarchy = h
+				h.Levels()[f] = i
+			}
+		}},
+		{"pinned shape inside", false, func(_ *layoutgraph.Graph, _ [2]*layoutgraph.Node, shapes [4]*layoutgraph.Node) {
+			shapes[3].FixedTopLeft = geo.NewPoint(0, 0)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, frames, shapes := boundTestGraph()
+			if tc.edit != nil {
+				tc.edit(g, frames, shapes)
+			}
+			if got := BoundScopes(g)[nil]; got != tc.bound {
+				t.Fatalf("diagram bound %v, want %v", got, tc.bound)
+			}
+		})
+	}
+}
+
+// A pinned shape keeps only the scopes around it out: a container with the
+// keyword beside it is still ranked.
+func TestBoundScopesLeaveOutOnlyScopesAroundPins(t *testing.T) {
+	g, _, add := nestedTestGraph()
+	writeKeyword(g, nil)
+	ranked := add(nil, 400, 400)
+	writeKeyword(g, ranked)
+	var inner [2][2]*layoutgraph.Node
+	for i := range inner {
+		frame := add(ranked, 120, 120)
+		inner[i][0], inner[i][1] = add(frame, 40, 40), add(frame, 40, 40)
+		connectFixedHierarchyTestEdge(g, inner[i][0], inner[i][1])
+	}
+	connectFixedHierarchyTestEdge(g, inner[0][1], inner[1][0])
+	held := add(nil, 200, 200)
+	pin, spot := add(held, 40, 40), add(held, 40, 40)
+	pin.FixedTopLeft = geo.NewPoint(0, 0)
+	connectFixedHierarchyTestEdge(g, inner[1][1], spot)
+	connectFixedHierarchyTestEdge(g, ranked, held)
+	bound := BoundScopes(g)
+	if bound[nil] || !bound[ranked] || len(bound) != 1 {
+		t.Fatalf("bound scopes %v, want only the container beside the pin", bound)
+	}
+}
+
+// The ranks hold the connections of a scope with the keyword that PlaceBound
+// lays out again inside a bound one, in that scope's own direction, and not
+// those of a container it keeps as it is or of a scope behind one.
+func TestBoundRanksCoverScopesLaidOutAgain(t *testing.T) {
+	g, frames, shapes := boundTestGraph()
+	writeKeyword(g, frames[0])
+	g.Directions[frames[0]] = geo.Right
+	add := func(parent *layoutgraph.Node, id layoutgraph.EntityID) *layoutgraph.Node {
+		n := layoutgraph.NewNode(id, 40, 40)
+		n.TopLeft = geo.NewPoint(0, 0)
+		g.AddNewNodeToContainer(parent, n)
+		return n
+	}
+	behind := add(frames[1], 60)
+	writeKeyword(g, behind)
+	a, b := add(behind, 61), add(behind, 62)
+	connectFixedHierarchyTestEdge(g, a, b)
+	if bound := BoundScopes(g); !bound[nil] || len(bound) != 1 {
+		t.Fatalf("bound scopes %v, want the diagram only", bound)
+	}
+
+	ranks := BoundRanks(g)
+	if ranks == nil {
+		t.Fatal("no ranks")
+	}
+	got := make(map[[2]layoutgraph.EntityID]geo.Orientation)
+	for _, p := range ranks.pairs {
+		got[[2]layoutgraph.EntityID{p.from, p.to}] = p.dir
+	}
+	for _, want := range []struct {
+		from, to *layoutgraph.Node
+		dir      geo.Orientation
+	}{
+		{shapes[0], shapes[1], geo.Right},
+		{shapes[1], shapes[2], geo.Bottom},
+	} {
+		key := [2]layoutgraph.EntityID{want.from.ID, want.to.ID}
+		if dir, ok := got[key]; !ok || dir != want.dir {
+			t.Errorf("%d -> %d ranked %v (%v), want %v", want.from.ID, want.to.ID, ok, dir, want.dir)
+		}
+		delete(got, key)
+	}
+	if len(got) > 0 {
+		t.Errorf("also ranked %v", got)
+	}
+}
+
+// BoundRanks takes the one-way connections of a bound scope between its
+// children, except those whose children lie on a cycle, and ranks a
+// connection written backwards from its head.
+func TestBoundRanksSkipCycles(t *testing.T) {
+	g, frames, shapes := boundTestGraph()
+	third := layoutgraph.NewNode(50, 40, 40)
+	third.TopLeft = geo.NewPoint(0, 0)
+	g.AddNewNodeToContainer(nil, third)
+	// shapes[1] -> shapes[2] and this one form a cycle of the two frames.
+	connectFixedHierarchyTestEdge(g, shapes[3], shapes[0])
+	back := g.Connect(third, shapes[3])
+	back.SourceArrowhead = layoutgraph.TriangleArrowhead
+	ranks := BoundRanks(g)
+	if ranks == nil || len(ranks.pairs) != 1 {
+		t.Fatalf("ranks %v, want only the connection to the third block", ranks)
+	}
+	if p := ranks.pairs[0]; p.from != shapes[3].ID || p.to != third.ID || p.fromBlock != frames[1].ID || p.dir != geo.Bottom {
+		t.Fatalf("ranked %+v", p)
+	}
+	// Drawn above the frame, it runs backward; below, forward.
+	frames[1].TopLeft = geo.NewPoint(0, 100)
+	shapes[3].TopLeft = geo.NewPoint(20, 200)
+	third.TopLeft = geo.NewPoint(0, 0)
+	if n := ranks.Backward(g); n != 1 {
+		t.Fatalf("%d backward, want 1", n)
+	}
+	third.TopLeft = geo.NewPoint(0, 400)
+	if n := ranks.Backward(g); n != 0 {
+		t.Fatalf("%d backward, want 0", n)
+	}
+}
+
+// makeRoom moves the steps of a run as one shape, from where the run starts:
+// a run below a grown child that reaches past its old right side moves down
+// whole, rather than losing the steps that start right of that side. So does
+// a run inside a frame that reaches past that side; the frame grows instead.
+func TestMakeRoomMovesStepRunsWhole(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		framed bool
+	}{{"run", false}, {"run in a frame", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, _, add := nestedTestGraph()
+			child := add(nil, 100, 100)
+			var frame *layoutgraph.Node
+			if tc.framed {
+				frame = add(nil, 260, 80)
+				frame.TopLeft = geo.NewPoint(40, 180)
+			}
+			var steps []*layoutgraph.Node
+			run := &layoutgraph.Sequence{Vessel: layoutgraph.NewNode(99, 0, 0), Graph: g}
+			x := 60.0
+			for range 3 {
+				step := add(frame, 60, 40)
+				step.TopLeft = geo.NewPoint(x, 200)
+				x += layoutgraph.SequenceAdvance(step.Width)
+				step.Sequence = run
+				steps = append(steps, step)
+			}
+			run.Nodes = steps
+			if steps[2].TopLeft.X < 100 {
+				t.Fatalf("the last step starts at %v, left of the child's side", steps[2].TopLeft.X)
+			}
+			was := geo.Box{TopLeft: geo.NewPoint(0, 0), Width: 100, Height: 100}
+			child.Width, child.Height = 160, 140
+			p := nestedPlacement{g: g}
+			if !p.makeRoom(nil, child, was) {
+				t.Fatal("makeRoom failed")
+			}
+			x = 60
+			for i, step := range steps {
+				if math.Abs(step.TopLeft.X-x) > 0.5 || step.TopLeft.Y != 240 {
+					t.Errorf("step %d at %v, want (%v, 240)", i, *step.TopLeft, x)
+				}
+				x += layoutgraph.SequenceAdvance(step.Width)
+			}
+			if tc.framed && (*frame.TopLeft != geo.Point{X: 40, Y: 220} || frame.Width != 320) {
+				t.Errorf("the frame at %v is %v wide, want (40, 220) and 320", *frame.TopLeft, frame.Width)
+			}
+		})
+	}
+}
+
+// A container kept as it is keeps the hierarchies, nears and clusters of its
+// inside however deep below the laid-out scope it lies, while a container laid
+// out again inside loses those of its children. Here y has the keyword and is
+// laid out again, and z inside it has none and is kept.
+func TestPlacementKeepsTheInsideOfKeptContainers(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		place func(t *testing.T, g *layoutgraph.Graph, order map[layoutgraph.EntityID]int) (bool, error)
+		// root builds the scope the placement starts from and returns the
+		// container to put y in.
+		root func(g *layoutgraph.Graph, add func(*layoutgraph.Node, float64, float64) *layoutgraph.Node) *layoutgraph.Node
+		// link connects a shape in y to the rest of the scope around it.
+		link func(g *layoutgraph.Graph, add func(*layoutgraph.Node, float64, float64) *layoutgraph.Node, parent, d *layoutgraph.Node)
+	}{
+		{
+			name: "nested",
+			place: func(t *testing.T, g *layoutgraph.Graph, order map[layoutgraph.EntityID]int) (bool, error) {
+				changed, _, err := PlaceNested(t.Context(), g, order, map[*layoutgraph.Node]bool{}, true)
+				return changed, err
+			},
+			root: func(g *layoutgraph.Graph, add func(*layoutgraph.Node, float64, float64) *layoutgraph.Node) *layoutgraph.Node {
+				x := add(nil, 1000, 1000)
+				writeKeyword(g, x)
+				return x
+			},
+			link: func(g *layoutgraph.Graph, add func(*layoutgraph.Node, float64, float64) *layoutgraph.Node, parent, d *layoutgraph.Node) {
+				connectFixedHierarchyTestEdge(g, d, add(parent, 60, 60))
+			},
+		},
+		{
+			name: "bound",
+			place: func(t *testing.T, g *layoutgraph.Graph, order map[layoutgraph.EntityID]int) (bool, error) {
+				changed, _, err := PlaceBound(t.Context(), g, order, nil, map[*layoutgraph.Node]bool{}, true)
+				return changed, err
+			},
+			root: func(g *layoutgraph.Graph, _ func(*layoutgraph.Node, float64, float64) *layoutgraph.Node) *layoutgraph.Node {
+				writeKeyword(g, nil)
+				return nil
+			},
+			link: func(g *layoutgraph.Graph, add func(*layoutgraph.Node, float64, float64) *layoutgraph.Node, parent, d *layoutgraph.Node) {
+				connectFixedHierarchyTestEdge(g, add(parent, 60, 60), d)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, order, add := nestedTestGraph()
+			parent := tc.root(g, add)
+			y := add(parent, 600, 600)
+			writeKeyword(g, y)
+			z := add(y, 300, 200)
+			d, e := add(y, 60, 60), add(y, 60, 60)
+			m, n := add(z, 60, 60), add(z, 60, 60)
+			connectFixedHierarchyTestEdge(g, d, e)
+			connectFixedHierarchyTestEdge(g, m, n)
+			tc.link(g, add, parent, d)
+			d.AddNear(e)
+			m.AddNear(n)
+			h := layoutgraph.NewHierarchy()
+			h.Levels()[m], h.Levels()[n] = 0, 1
+			m.Hierarchy, n.Hierarchy = h, h
+			vessel := layoutgraph.NewNode(100, 140, 60)
+			vessel.SetClusterVessel(true)
+			kept := &layoutgraph.Cluster{Vessel: vessel, Nodes: []*layoutgraph.Node{m, n}, Container: z, Graph: g}
+			g.Clusters[vessel] = kept
+			m.Cluster, n.Cluster = kept, kept
+			if tc.name == "bound" && !BoundScopes(g)[nil] {
+				t.Fatal("the diagram is not bound")
+			}
+
+			changed, err := tc.place(t, g, order)
+			if err != nil || !changed {
+				t.Fatalf("changed %v, err %v", changed, err)
+			}
+			for _, s := range []*layoutgraph.Node{m, n} {
+				if s.Hierarchy != h {
+					t.Errorf("shape %d inside z left its hierarchy", s.ID)
+				}
+				if len(s.Nears) != 1 || s.Cluster != kept {
+					t.Errorf("shape %d inside z has %d nears and cluster %v", s.ID, len(s.Nears), s.Cluster != nil)
+				}
+			}
+			if g.Clusters[vessel] != kept || !vessel.IsClusterVessel() {
+				t.Error("the graph lost the cluster inside z")
+			}
+			if len(d.Nears) > 0 || len(e.Nears) > 0 {
+				t.Error("the children of y kept the near that placement derived")
+			}
+		})
+	}
+}
+
+// The keyword ranks the scope it is written on its own way, else down,
+// wherever the nested placement meets that scope. A scope trial of the layout
+// alternatives marks another scope with it while the trial runs; the placement
+// treats that one as written without it, so it follows the direction around
+// it, and a scope with the keyword around it does not lay its inside out
+// again.
+func TestPlacementTakesKeywordsAsWritten(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// diagram and frame say whether the source writes the keyword on
+		// the diagram and on the frame. The graph marks the frame either way,
+		// as a scope trial does.
+		diagram, frame bool
+		// down says whether e must end below d, else right of it; kept,
+		// whether d and e must keep their places in the frame.
+		down, kept bool
+	}{
+		{name: "written on the frame of a diagram without it", frame: true, down: true},
+		{name: "marked by a trial on the frame of a diagram without it"},
+		{name: "written on the frame of a diagram with it", diagram: true, frame: true, down: true},
+		{name: "marked by a trial on the frame of a diagram with it", diagram: true, kept: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, order, add := nestedTestGraph()
+			g.IsRootHierarchy, g.RootHierarchyKeyword = tc.diagram, tc.diagram
+			g.Directions[nil] = geo.Right
+			r := add(nil, 60, 60)
+			r.TopLeft = geo.NewPoint(-400, 0)
+			frame := add(nil, 600, 400)
+			frame.TopLeft = geo.NewPoint(100, 0)
+			frame.ForceHierarchy, frame.HierarchyKeyword = true, tc.frame
+			inner := add(frame, 200, 120)
+			inner.TopLeft = geo.NewPoint(120, 20)
+			p, q := add(inner, 40, 40), add(inner, 40, 40)
+			p.TopLeft, q.TopLeft = geo.NewPoint(130, 40), geo.NewPoint(230, 40)
+			connectFixedHierarchyTestEdge(g, p, q)
+			d, e := add(frame, 60, 60), add(frame, 60, 60)
+			d.TopLeft, e.TopLeft = geo.NewPoint(120, 300), geo.NewPoint(300, 300)
+			connectFixedHierarchyTestEdge(g, d, e)
+			connectFixedHierarchyTestEdge(g, r, d)
+			at := func(n *layoutgraph.Node) geo.Point {
+				return geo.Point{X: n.TopLeft.X - frame.TopLeft.X, Y: n.TopLeft.Y - frame.TopLeft.Y}
+			}
+			wasD, wasE := at(d), at(e)
+
+			changed, _, err := PlaceNested(t.Context(), g, order, map[*layoutgraph.Node]bool{}, false)
+			if err != nil || !changed {
+				t.Fatalf("changed %v, err %v", changed, err)
+			}
+			below := e.TopLeft.Y >= d.TopLeft.Y+d.Height-1
+			right := e.TopLeft.X >= d.TopLeft.X+d.Width-1
+			switch {
+			case tc.down && !below:
+				t.Errorf("e at %v is not below d at %v", *e.TopLeft, *d.TopLeft)
+			case !tc.down && (below || !right):
+				t.Errorf("e at %v is not right of d at %v", *e.TopLeft, *d.TopLeft)
+			}
+			if kept := at(d) == wasD && at(e) == wasE; kept != tc.kept {
+				t.Errorf("d and e kept their places in the frame: %v, want %v", kept, tc.kept)
+			}
+		})
+	}
+}
+
+// A near written in the source holds through the placement, so the passes
+// after it keep the shape by its target. The nears that the ordinary
+// placement derived between the shapes it lays out again go.
+func TestPlacementKeepsWrittenNears(t *testing.T) {
+	g, order, add := nestedTestGraph()
+	writeKeyword(g, nil)
+	frame := add(nil, 300, 200)
+	a, b := add(frame, 40, 40), add(frame, 40, 40)
+	connectFixedHierarchyTestEdge(g, a, b)
+	c := add(nil, 40, 40)
+	connectFixedHierarchyTestEdge(g, b, c)
+	hint, other := add(nil, 40, 40), add(nil, 40, 40)
+	hint.AddNear(frame)
+	hint.AddNear(other)
+	authored := map[layoutgraph.EntityID]layoutgraph.EntityID{hint.ID: frame.ID}
+	if !BoundScopes(g)[nil] {
+		t.Fatal("the diagram is not bound")
+	}
+	changed, _, err := PlaceBound(t.Context(), g, order, authored, map[*layoutgraph.Node]bool{}, true)
+	if err != nil || !changed {
+		t.Fatalf("changed %v, err %v", changed, err)
+	}
+	if _, ok := hint.Nears[frame]; !ok {
+		t.Error("hint lost the near written in the source")
+	}
+	if _, ok := frame.Nears[hint]; !ok {
+		t.Error("frame lost the near written in the source")
+	}
+	if _, ok := hint.Nears[other]; ok {
+		t.Error("hint kept the near that the ordinary placement derived")
+	}
+}
+
+// satelliteBlock returns a block of one shape, w by h at x, y, with its proxy
+// where the ranks would leave it: at the same place.
+func satelliteBlock(id layoutgraph.EntityID, x, y, w, h float64) *compoundBlock {
+	n := layoutgraph.NewNode(id, w, h)
+	n.TopLeft = geo.NewPoint(x, y)
+	proxy := layoutgraph.NewNode(id, w, h)
+	proxy.TopLeft = geo.NewPoint(x, y)
+	return &compoundBlock{original: n, proxy: proxy, members: []*layoutgraph.Node{n}}
+}
+
+// A shape written to be near another, and joined to nothing, stands beside
+// the block that holds that shape, in its rank and level with the shape: on
+// the side nearer the shape or, with the shape in the block's middle, on the
+// side that needs less room. The blocks past it move just far enough to keep
+// clear of it, along the flow too when it is longer than that block, and keep
+// their order.
+func TestPlaceSatellitesBesideTheirShape(t *testing.T) {
+	place := func(horizontal bool, placed []*compoundBlock, s *compoundBlock, shape *layoutgraph.Node) {
+		owners := make(map[*layoutgraph.Node]*compoundBlock)
+		for _, b := range append(slices.Clone(placed), s) {
+			for _, m := range b.members {
+				owners[m] = b
+			}
+		}
+		placeSatellites(placed, []*compoundBlock{s}, map[*compoundBlock]*layoutgraph.Node{s: shape}, owners, horizontal)
+	}
+	check := func(t *testing.T, name string, b *compoundBlock, x, y float64) {
+		t.Helper()
+		if got := *b.proxy.TopLeft; got != (geo.Point{X: x, Y: y}) {
+			t.Errorf("%s at %v, want (%v, %v)", name, got, x, y)
+		}
+	}
+	// frame returns a block of a frame at x, 0, w by h, that holds a shape of
+	// 40 by 40 at sx, sy.
+	frame := func(x, w, h, sx, sy float64) (*compoundBlock, *layoutgraph.Node) {
+		b := satelliteBlock(1, x, 0, w, h)
+		shape := layoutgraph.NewNode(9, 40, 40)
+		shape.TopLeft = geo.NewPoint(sx, sy)
+		b.members = append(b.members, shape)
+		return b, shape
+	}
+	t.Run("the side with room", func(t *testing.T) {
+		target, right := satelliteBlock(1, 100, 0, 40, 40), satelliteBlock(2, 180, 0, 40, 40)
+		note := satelliteBlock(3, 500, 500, 40, 40)
+		place(false, []*compoundBlock{target, right}, note, target.original)
+		check(t, "the note", note, 40, 0)
+		check(t, "the shape after the target", right, 180, 0)
+	})
+	t.Run("the side that needs less room", func(t *testing.T) {
+		left, target, right := satelliteBlock(1, 20, 0, 40, 40), satelliteBlock(2, 100, 0, 40, 40), satelliteBlock(3, 170, 0, 40, 40)
+		note := satelliteBlock(4, 500, 500, 40, 40)
+		place(false, []*compoundBlock{left, target, right}, note, target.original)
+		check(t, "the note", note, 40, 0)
+		check(t, "the shape before the target", left, -20, 0)
+		check(t, "the shape after the target", right, 170, 0)
+	})
+	t.Run("the side nearer the shape", func(t *testing.T) {
+		target, shape := frame(100, 200, 80, 110, 0)
+		left := satelliteBlock(2, 20, 0, 40, 40)
+		note := satelliteBlock(3, 500, 500, 40, 40)
+		place(false, []*compoundBlock{left, target}, note, shape)
+		check(t, "the note", note, 40, 0)
+		check(t, "the shape before the frame", left, -20, 0)
+	})
+	t.Run("longer than the block", func(t *testing.T) {
+		target, shape := frame(100, 200, 40, 250, 0)
+		under, aside := satelliteBlock(2, 320, 100, 40, 40), satelliteBlock(3, 0, 100, 40, 40)
+		note := satelliteBlock(4, 500, 500, 40, 100)
+		place(false, []*compoundBlock{target, under, aside}, note, shape)
+		check(t, "the note", note, 320, 0)
+		check(t, "the shape under the note", under, 320, 120)
+		check(t, "the other shape in that rank", aside, 0, 120)
+	})
+	t.Run("across a horizontal flow", func(t *testing.T) {
+		target, below := satelliteBlock(1, 0, 100, 40, 40), satelliteBlock(2, 0, 170, 40, 40)
+		note := satelliteBlock(3, 500, 500, 40, 40)
+		place(true, []*compoundBlock{target, below}, note, target.original)
+		check(t, "the note", note, 0, 40)
+		check(t, "the shape below the target", below, 0, 170)
+	})
+}
+
+// Only a child joined to nothing stands beside the shape it is written to be
+// near, and only when another block holds that shape. A child near one that
+// stands beside another comes after it, and a ring of them, one near a shape
+// of its own among them, keeps one in the ranks.
+func TestSatellitesTakeChildrenJoinedToNothing(t *testing.T) {
+	g, _, add := nestedTestGraph()
+	a, b := add(nil, 40, 40), add(nil, 40, 40)
+	connectFixedHierarchyTestEdge(g, a, b)
+	box := add(nil, 100, 100)
+	inner := add(box, 40, 40)
+	second, first := add(nil, 40, 40), add(nil, 40, 40)
+	linked := add(nil, 40, 40)
+	connectFixedHierarchyTestEdge(g, linked, b)
+	own := add(nil, 100, 100)
+	ownChild := add(own, 40, 40)
+	away := add(nil, 40, 40)
+	r1, r2 := add(nil, 40, 40), add(nil, 40, 40)
+	inside := add(nil, 40, 40)
+	authored := map[layoutgraph.EntityID]layoutgraph.EntityID{
+		second.ID: first.ID, first.ID: a.ID, linked.ID: a.ID, own.ID: ownChild.ID,
+		away.ID: 999, r1.ID: r2.ID, r2.ID: r1.ID, inside.ID: inner.ID,
+	}
+	var blocks []*compoundBlock
+	owners := make(map[*layoutgraph.Node]*compoundBlock)
+	for _, child := range g.Containers[nil] {
+		block := &compoundBlock{original: child, proxy: layoutgraph.NewNode(child.ID, child.Width, child.Height),
+			members: append([]*layoutgraph.Node{child}, g.AllDescendantNodes(child, false)...)}
+		blocks = append(blocks, block)
+		for _, m := range block.members {
+			owners[m] = block
+		}
+	}
+	p := nestedPlacement{g: g, authored: authored}
+	order, near := p.satellites(blocks, owners)
+	var got []layoutgraph.EntityID
+	for _, s := range order {
+		got = append(got, s.original.ID)
+	}
+	if want := []layoutgraph.EntityID{first.ID, second.ID, r1.ID, inside.ID}; !slices.Equal(got, want) {
+		t.Errorf("satellites %v, want %v", got, want)
+	}
+	if len(near) != len(order) {
+		t.Errorf("%d blocks near a shape, want %d", len(near), len(order))
+	}
+	byID := make(map[layoutgraph.EntityID]*layoutgraph.Node)
+	for _, n := range g.Nodes {
+		byID[n.ID] = n
+	}
+	for _, s := range order {
+		if near[s] != byID[authored[s.original.ID]] {
+			t.Errorf("%d stands beside %d, not the shape it is written to be near", s.original.ID, near[s].ID)
+		}
+	}
+}

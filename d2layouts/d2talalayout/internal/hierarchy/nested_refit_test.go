@@ -22,7 +22,7 @@ func TestPlaceNestedRefitsShrunkContainerAndRealignsExternalSibling(t *testing.T
 	// true fitted width is much smaller (~320) and whose entry node sits near top.
 	aws := add(nil, 700, 720)
 	aws.SetContainer(true)
-	aws.ForceHierarchy = true
+	writeKeyword(g, aws)
 	aws.TopLeft = geo.NewPoint(120, 0)
 
 	sub := add(aws, 200, 140)
