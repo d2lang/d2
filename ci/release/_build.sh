@@ -122,7 +122,11 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48180000}
 # tables along the written direction, and connection labels kept inside their
 # frames with ranked connections kept forward. Merged together they bring the
 # macOS/amd64 archive from 19,929,116 to 19,947,400 bytes.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19950000}
+# Allow 10,000 bytes for two more: a keyworded scope ordered with both sweeps
+# when the finished drawing scores better, and ranked drawings shrunk where the
+# source writes shape: hierarchy. Merged together they bring the macOS/amd64
+# archive from 19,948,498 to 19,956,731 bytes.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19960000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
