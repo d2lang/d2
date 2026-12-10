@@ -155,6 +155,7 @@ func (b *builder) measureAppendix(topLeft, bottomRight d2target.Point) (*appendi
 		return nil, fmt.Errorf("scene: appendix text ruler is nil")
 	}
 
+	primary := b.diagram.ResolveFontFamily("default")
 	layout := &appendixLayout{topLeft: topLeft, bottomRight: bottomRight}
 	totalHeight := 0
 	number := 1
@@ -164,7 +165,7 @@ func (b *builder) measureAppendix(topLeft, bottomRight d2target.Point) (*appendi
 		}
 		dimensions := d2graph.GetTextDimensions(nil, ruler, &d2target.MText{
 			Text: item.text, FontSize: appendixFontSize,
-		}, nil)
+		}, &primary)
 		if dimensions == nil || dimensions.Width < 0 || dimensions.Height < 0 {
 			return nil, fmt.Errorf("scene: %s appendix %s has invalid measured text dimensions", item.object, item.field)
 		}
