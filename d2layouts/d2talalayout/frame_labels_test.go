@@ -90,3 +90,36 @@ func TestContainerEndpointLabelStaysInside(t *testing.T) {
 		}
 	}
 }
+
+// A frame is fitted to its shapes, so a label beside a connection inside it
+// can be much wider than the frame. The frame must make room for the label,
+// on whichever side of the connection is free, without bending it.
+func TestFrameMakesRoomForConnectionLabel(t *testing.T) {
+	const long = "this label is much wider than the two shapes it joins"
+	for _, tc := range []struct {
+		name, source string
+		frames       []string
+	}{
+		{"alone", "frame: {start -> finish: " + long + "}\n", []string{"frame"}},
+		{"between neighbors", "build: {one -> two}\nframe: {start -> finish: " + long + "}\nrelease: {three -> four}\n", []string{"build", "frame", "release"}},
+		{"nested", "outer: {inner: {start -> finish: " + long + "}}\n", []string{"outer", "outer.inner"}},
+		{"other names", "pipeline: {fetch -> parse: every record goes through the slow parser first}\n", []string{"pipeline"}},
+		{"written backwards", "frame: {finish <- start: " + long + "}\n", []string{"frame"}},
+		{"beside another pair", "frame: {start -> finish: " + long + "\nother -> more: short}\n", []string{"frame"}},
+		{"entered from outside", "frame: {start -> finish: " + long + "}\nfar -> frame.finish\n", []string{"frame"}},
+	} {
+		for _, mode := range frameLabelModes(tc.frames...) {
+			t.Run(tc.name+"/"+mode.name, func(t *testing.T) {
+				diagram := compileDefaultMode(t, mode.header+tc.source)
+				if checked := assertLabelsInsideFrames(t, diagram); checked == 0 {
+					t.Fatal("no connection runs inside a container")
+				}
+				for _, connection := range diagram.Connections {
+					if connection.Label != "" && len(connection.Route) != 2 {
+						t.Errorf("%s bends to make room for its label: %s", connection.ID, geo.Points(connection.Route).ToString())
+					}
+				}
+			})
+		}
+	}
+}
