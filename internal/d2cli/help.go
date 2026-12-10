@@ -50,7 +50,7 @@ Subcommands:
   %[1]s lint --motion - Report motion and readability findings with source locations
   %[1]s lsp - Run a Language Server Protocol server on stdin and stdout for editors
   %[1]s mcp - Run a Model Context Protocol server on stdin and stdout for AI clients
-  %[1]s serve - Runs an HTTP server responding to /render/{svg,png,txt,ascii,gif,pdf,pptx} and /healthz requests (local-file access defaults to false)
+  %[1]s serve - Runs an HTTP server responding to /render/{svg,png,txt,ascii,gif,apng,pdf,pptx} and /healthz requests (local-file access defaults to false)
 
 See more docs and the source code at https://github.com/d2lang/d2.
 Hosted icons at https://icons.d2lang.com.
