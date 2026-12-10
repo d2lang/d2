@@ -8,7 +8,7 @@ you can keep that selection.
 
 Save a Dagre rendering with D2 v0.11.0. If the source sets Dagre spacing
 options, remove them after saving this reference. Then use the new D2 binary
-to see the automatic TALA layout.
+to preview the new TALA default.
 
 ```sh
 /path/to/d2-v0.11.0 --layout=dagre diagram.d2 before.svg
@@ -24,12 +24,14 @@ of an old render, keep the original output or pin the D2 version used to make it
 
 ## Check interactive and batch render times
 
-TALA searches multiple deterministic layouts and selects the best result. Its
-runtime can be substantially longer on long chains or graphs with nested
-containers. Time your preview, CI, and batch-export workloads with your own
-diagrams. If latency matters, compare ELK with `d2 --layout=elk diagram.d2`.
-With TALA, `d2 --tala-seeds=1 diagram.d2` tries a single layout. Review the
-resulting geometry before using that setting across a project.
+TALA uses the same default seeds as explicit TALA in v0.11.0. It compares
+three deterministic starts, 1, 2 and 3. You can choose a different list with
+`--tala-seeds`. A different seed list can change placement and routing.
+
+Time your preview, CI and batch-export workloads with representative diagrams.
+Packed D2.js runs the same engine in WebAssembly. Its first use also loads and
+initializes the runtime. To compare the available engines with your own input,
+use `d2 --layout=tala` and `d2 --layout=elk`.
 
 ## Update explicit selections
 
