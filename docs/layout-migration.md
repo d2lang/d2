@@ -6,11 +6,12 @@ you can keep that selection.
 
 ## Check how your diagrams will look
 
-With D2 v0.11.0 installed, render a representative diagram both ways before upgrading.
+Save a Dagre rendering with D2 v0.11.0, then render the same file with the
+new D2 binary to see its automatic TALA layout.
 
 ```sh
-d2 --layout=dagre diagram.d2 before.svg
-d2 --layout=tala diagram.d2 after.svg
+/path/to/d2-v0.11.0 --layout=dagre diagram.d2 before.svg
+/path/to/new/d2 --layout=tala diagram.d2 after.svg
 ```
 
 Compare node placement, edge routes and labels, canvas size, and any layouts that
