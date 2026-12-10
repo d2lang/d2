@@ -19,7 +19,7 @@ func Candidates(graph *layoutgraph.Graph) map[*layoutgraph.Node]struct{} {
 		if graph.IsTreeSentinel(node) || node.Sequence != nil || node.FixedTopLeft != nil {
 			continue
 		}
-		if isSimpleCandidate(graph, node) {
+		if isSimpleCandidate(graph, node) || isRankedRun(graph, node) {
 			candidates[node] = struct{}{}
 			continue
 		}
@@ -39,6 +39,14 @@ func isSimpleCandidate(graph *layoutgraph.Graph, node *layoutgraph.Node) bool {
 		return false
 	}
 	return true
+}
+
+// Where the source writes `shape: hierarchy`, a run of steps stays fused
+// only when it can take one rank (see grouping.AddSequences), and then it is
+// ranked like any shape.
+func isRankedRun(graph *layoutgraph.Graph, node *layoutgraph.Node) bool {
+	sequence := graph.Sequences[node]
+	return sequence != nil && graph.HasHierarchyKeyword(sequence.Container)
 }
 
 func hasMultipleNestedAnchors(node *layoutgraph.Node) bool {

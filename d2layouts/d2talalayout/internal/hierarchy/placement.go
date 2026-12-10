@@ -161,6 +161,12 @@ func (p Placement) Place(ctx context.Context, g *layoutgraph.Graph, root *layout
 	if err := p.place(ctx, g, root); err != nil {
 		return err
 	}
+	// A ranked run of steps was placed as one block. Lay its steps along it.
+	for _, vessel := range g.SequenceOrder() {
+		if vessel.Hierarchy != nil {
+			g.Sequences[vessel].ArrangeSteps()
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("PlaceHierarchies: %w", err)
 	}
