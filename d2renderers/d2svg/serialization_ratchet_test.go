@@ -39,7 +39,6 @@ var rawSVGFormatAllowlist = map[string]int{
 	"d2renderers/d2svg/d2svg.go:\"<title>%s</title>\"":                                                                                                                  1,
 	"d2renderers/d2svg/d2svg.go:\"<tspan %s>%s</tspan>\"":                                                                                                               1,
 	"internal/d2renderers/svgassets/svgassets.go:\"<tspan x=\\\"%s\\\" dy=\\\"%s\\\">%s</tspan>\"":                                                                      1,
-	"d2renderers/d2svg/markdown.go:\"<svg x=\\\"%s\\\" y=\\\"%s\\\" width=\\\"%d\\\" height=\\\"%d\\\" viewBox=\\\"0 0 %d %d\\\" overflow=\\\"hidden\\\">\"":            1,
 	"d2renderers/d2svg/table.go:\"<path d=\\\"M %s %s L %s %s S %s %s %s %s \"":                                                                                         1,
 }
 
