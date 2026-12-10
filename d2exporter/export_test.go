@@ -388,7 +388,7 @@ func TestHierarchyExportsAsRectangle(t *testing.T) {
 	ctx = log.With(ctx, testlog.New(t))
 	ctx = log.Leveled(ctx, slog.LevelDebug)
 
-	for _, style := range []string{"", "style.multiple: true", "style.shadow: true", "style.border-radius: 3"} {
+	for _, style := range []string{"", "style.3d: true", "style.double-border: true", "style.multiple: true", "style.shadow: true", "style.border-radius: 3"} {
 		name := style
 		if name == "" {
 			name = "plain"
