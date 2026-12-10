@@ -1312,6 +1312,50 @@ func (t *Transaction) collectOverlapValidationNodesFast(poll *contextPoll, steps
 	return true, t.guard.Finish()
 }
 
+// collectSmallOverlapPairs emits the finite sweep's candidate rows directly
+// in graph order. Every row receives its earlier then its later neighbors,
+// so no row needs sorting. For small graphs this also avoids the sort and
+// compaction of the active X intervals.
+//
+// The ordinary sweep charges one step per positioned node, one for each
+// earlier interval whose right edge plus padding still reaches the current
+// node, and one at the first later node where that interval expires. The
+// second term counts precisely the overlapping X pairs in either ordering;
+// a positioned interval expires iff its padded right edge is below maxLeft.
+// The caller bounds the number of possible references so the pair loop has
+// no other observable charge or error.
+func (t *Transaction) collectSmallOverlapPairs(dirtyOnly bool, padding, maxLeft float64) int64 {
+	nodes := t.overlapSweepNodes // positioned nodes in graph order
+	units := int64(len(nodes))
+	for i, first := range nodes {
+		row := t.overlapCandidates[first.index]
+		box := t.overlapBoxes[first.index]
+		right, bottom := box.right+padding, box.bottom+padding
+		if right < maxLeft {
+			units++
+		}
+		dirty := !dirtyOnly || t.dirtyNodeMarks[first.index]
+		for _, second := range nodes[i+1:] {
+			other := t.overlapBoxes[second.index]
+			if right < other.left || other.right+padding < box.left {
+				continue
+			}
+			units++
+			if bottom < other.top || box.top > other.bottom+padding ||
+				first.node == second.node || (!dirty && !t.dirtyNodeMarks[second.index]) {
+				continue
+			}
+			row = append(row, second.index)
+			t.overlapCandidates[second.index] = append(t.overlapCandidates[second.index], first.index)
+		}
+		t.overlapCandidates[first.index] = row
+		if len(row) > 0 {
+			t.candidateLists = append(t.candidateLists, int32(first.index))
+		}
+	}
+	return units
+}
+
 // buildPostStateOverlapCandidates builds the exact 500-unit broad phase used
 // by doesOverlapWithDimensionsContext. Sparse geometry transactions retain only
 // pairs incident to a changed box; full geometry scans retain every pair.
@@ -1488,10 +1532,25 @@ func (t *Transaction) buildPostStateOverlapCandidates(poll *contextPoll, dirtyOn
 		}
 	} else {
 		// The positioned nodes with finite boxes, in g.Nodes order.
+		maxLeft := math.Inf(-1)
 		for index, node := range t.Graph.Nodes {
 			if node.TopLeft != nil && !t.overlapInvalidBoxes[index] {
+				if boxes[index].left > maxLeft {
+					maxLeft = boxes[index].left
+				}
 				t.overlapSweepNodes = append(t.overlapSweepNodes, transactionSweepNode{node: node, index: index})
 			}
+		}
+		n := int64(len(t.overlapSweepNodes))
+		if !hasInvalidBox && maxSafeDelta >= 0 && n <= 128 && n*(n-1) <= maxTransactionOverlapReferences {
+			units := t.collectSmallOverlapPairs(dirtyOnly, maxSafeDelta, maxLeft)
+			if err := steps.add(units + int64(nodeCount)); err != nil {
+				return err
+			}
+			if err := steps.flush(); err != nil {
+				return err
+			}
+			return t.guard.Finish()
 		}
 		xsort.StableFunc(t.overlapSweepNodes, func(left, right transactionSweepNode) int {
 			if left.node.TopLeft.X != right.node.TopLeft.X {
