@@ -27,6 +27,21 @@ func newScorerFixture(edgeCount int, abducted bool) (*layoutgraph.Node, *layoutg
 	return node, adjacent, options
 }
 
+func TestNodeEdgeLengthScorerWithoutAnchorsDoesNotAllocate(t *testing.T) {
+	node, _, opts := newScorerFixture(2, false)
+	opts.IncludeNodeSizes = true
+	scorer := NewNodeEdgeLengthScorer(node, opts)
+	defer scorer.Close()
+	ctx := t.Context()
+	if allocations := testing.AllocsPerRun(100, func() {
+		if _, err := scorer.Score(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}); allocations != 0 {
+		t.Fatalf("scoring ordinary edges allocated %v times", allocations)
+	}
+}
+
 func TestNodeEdgeLengthScorerReadsLiveGeometry(t *testing.T) {
 	for _, includeSizes := range []bool{false, true} {
 		for _, direction := range []bool{false, true} {

@@ -1310,7 +1310,7 @@ func (t *Transaction) collectOverlapValidationNodesFast(poll *contextPoll, steps
 // pairs incident to a changed box; full geometry scans retain every pair.
 // Candidate lists are sorted by g.Nodes index so directional deltaTo and
 // first-rejection order remain unchanged.
-func (t *Transaction) buildPostStateOverlapCandidates(poll *contextPoll, dirtyOnly bool) error {
+func (t *Transaction) buildPostStateOverlapCandidates(poll *contextPoll, dirtyOnly bool, maxSafeDelta float64) error {
 	// Every unit below is charged in batches; each return flushes first. The
 	// function only fills transaction scratch, so deferring the charges within
 	// it cannot change what the guard or the caller observes.
@@ -1462,7 +1462,6 @@ func (t *Transaction) buildPostStateOverlapCandidates(poll *contextPoll, dirtyOn
 				}
 				// transactionBoxesMayInteract(firstNode, secondNode, maxSafeDelta)
 				secondBox := boxes[second]
-				maxSafeDelta := t.maxSafeDelta()
 				if firstBox.left > secondBox.right+maxSafeDelta ||
 					firstBox.right+maxSafeDelta < secondBox.left ||
 					firstBox.top > secondBox.bottom+maxSafeDelta ||
@@ -1503,7 +1502,6 @@ func (t *Transaction) buildPostStateOverlapCandidates(poll *contextPoll, dirtyOn
 			}
 			return cmp.Compare(left.index, right.index)
 		})
-		maxSafeDelta := t.maxSafeDelta()
 		t.overlapActiveNodes = t.overlapActiveNodes[:0]
 		for _, current := range t.overlapSweepNodes {
 			if err := steps.step(); err != nil {
@@ -1622,7 +1620,7 @@ func (t *Transaction) markDescendantOverlapExceptions(node *Node, generation uin
 // hasBadPostStateOverlap records its units in steps (the caller's batch). It
 // flushes them before every call that charges the guard directly and before
 // returning, so the guard observes the legacy sequence of charges.
-func (t *Transaction) hasBadPostStateOverlap(nodeIndex int, steps *batchedSteps) (bool, error) {
+func (t *Transaction) hasBadPostStateOverlap(nodeIndex int, steps *batchedSteps, maxSafeDelta float64) (bool, error) {
 	node := t.Graph.Nodes[nodeIndex]
 	if node == nil || node.TopLeft == nil {
 		return node == nil, steps.flush()
@@ -1692,7 +1690,6 @@ func (t *Transaction) hasBadPostStateOverlap(nodeIndex int, steps *batchedSteps)
 		}
 		// transactionBoxesMayInteract(node, other, maxSafeDelta)
 		otherBox := boxes[otherIndex]
-		maxSafeDelta := t.maxSafeDelta()
 		if nodeBox.left > otherBox.right+maxSafeDelta ||
 			nodeBox.right+maxSafeDelta < otherBox.left ||
 			nodeBox.top > otherBox.bottom+maxSafeDelta ||
@@ -1931,7 +1928,8 @@ func (t *Transaction) Commit(ctx context.Context) (err error) {
 	if err := steps.flush(); err != nil {
 		return err
 	}
-	if err := t.buildPostStateOverlapCandidates(&poll, useDirtyValidation); err != nil {
+	maxSafeDelta := t.maxSafeDelta()
+	if err := t.buildPostStateOverlapCandidates(&poll, useDirtyValidation, maxSafeDelta); err != nil {
 		return err
 	}
 	// candidateLists holds exactly the indices with candidates, ascending.
@@ -1948,7 +1946,7 @@ func (t *Transaction) Commit(ctx context.Context) (err error) {
 			continue
 		}
 		// hasBadPostStateOverlap flushes steps before it returns.
-		bad, badErr := t.hasBadPostStateOverlap(nodeIndex, &steps)
+		bad, badErr := t.hasBadPostStateOverlap(nodeIndex, &steps, maxSafeDelta)
 		if badErr != nil {
 			return badErr
 		}

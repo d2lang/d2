@@ -446,65 +446,59 @@ func (router *ovgEdgeRouter) fillPathGuarded(from, to *OVGNode) (filled []*OVGNo
 	return out, true, nil
 }
 
+// A segment can be traversed in either direction. Keep the direction in the
+// cache key because sharing and crossing decisions depend on it.
+type directedOVGSegment struct {
+	from, to *OVGNode
+}
+
 type RouteChecker struct {
-	mem     map[*OVGNode]map[*OVGNode]bool
+	mem     map[directedOVGSegment]bool
 	compute func(from, to *OVGNode) (bool, error)
 }
 
 func newFallibleRouteChecker(compute func(from, to *OVGNode) (bool, error)) *RouteChecker {
 	return &RouteChecker{
-		mem:     make(map[*OVGNode]map[*OVGNode]bool),
+		mem:     make(map[directedOVGSegment]bool),
 		compute: compute,
 	}
 }
-func (checker RouteChecker) cacheCheck(from, to *OVGNode) (isShared bool, hit bool) {
-	if _, ok := checker.mem[from]; ok {
-		if is, ok := checker.mem[from][to]; ok {
-			return is, true
-		}
+
+func (checker RouteChecker) check(from, to *OVGNode) (bool, error) {
+	segment := directedOVGSegment{from, to}
+	if shared, ok := checker.mem[segment]; ok {
+		return shared, nil
 	}
-	return false, false
-}
-func (checker RouteChecker) check(from, to *OVGNode) (isShared bool, err error) {
-	if is, ok := checker.cacheCheck(from, to); ok {
-		return is, nil
-	}
-	if _, ok := checker.mem[from]; !ok {
-		checker.mem[from] = make(map[*OVGNode]bool)
-	}
-	checker.mem[from][to], err = checker.compute(from, to)
+	shared, err := checker.compute(from, to)
+	checker.mem[segment] = shared
 	if err != nil {
 		return false, err
 	}
-	return checker.mem[from][to], nil
+	return shared, nil
 }
 
 type routeCrossingCounter struct {
-	mem     map[*OVGNode]map[*OVGNode]int
+	mem     map[directedOVGSegment]int
 	compute func(from, to *OVGNode) (int, error)
 }
 
 func newRouteCrossingCounter(compute func(from, to *OVGNode) (int, error)) *routeCrossingCounter {
 	return &routeCrossingCounter{
-		mem:     make(map[*OVGNode]map[*OVGNode]int),
+		mem:     make(map[directedOVGSegment]int),
 		compute: compute,
 	}
 }
 
 func (counter *routeCrossingCounter) count(from, to *OVGNode) (int, error) {
-	if inner, ok := counter.mem[from]; ok {
-		if c, ok := inner[to]; ok {
-			return c, nil
-		}
+	segment := directedOVGSegment{from, to}
+	if c, ok := counter.mem[segment]; ok {
+		return c, nil
 	}
 	c, err := counter.compute(from, to)
 	if err != nil {
 		return 0, err
 	}
-	if _, ok := counter.mem[from]; !ok {
-		counter.mem[from] = make(map[*OVGNode]int)
-	}
-	counter.mem[from][to] = c
+	counter.mem[segment] = c
 	return c, nil
 }
 

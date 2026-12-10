@@ -189,23 +189,15 @@ func shiftSubgraphs(ctx context.Context, g *layoutgraph.Graph, isHorizontal, inc
 	// One buffer serves every root's non-subgraph list (rebuilt per root
 	// with the same contents and order).
 	nonSubgraphBuffer := make([]*layoutgraph.Node, 0, len(fixedNodes)+len(g.Nodes))
+	var candidates compactionCandidateBuffer
 	for _, furthestBehind := range orderedSubgraphRoots {
 		subgraph := subgraphSet[furthestBehind]
-		var possibleMoves []*geo.Point
-		var err error
-		if isHorizontal {
-			if furthestBehind.TopLeft.X == globallyFurthestBehind.TopLeft.X {
-				possibleMoves, err = candidateMoves(ctx, g, furthestBehind, factor, isHorizontal, includeSizes, 2, vEdges)
-			} else {
-				possibleMoves, err = candidateMoves(ctx, g, furthestBehind, factor, isHorizontal, includeSizes, 0, vEdges)
-			}
-		} else {
-			if furthestBehind.TopLeft.Y == globallyFurthestBehind.TopLeft.Y {
-				possibleMoves, err = candidateMoves(ctx, g, furthestBehind, factor, isHorizontal, includeSizes, 2, vEdges)
-			} else {
-				possibleMoves, err = candidateMoves(ctx, g, furthestBehind, factor, isHorizontal, includeSizes, 0, vEdges)
-			}
+		floorDecrease := 0
+		if isHorizontal && furthestBehind.TopLeft.X == globallyFurthestBehind.TopLeft.X ||
+			!isHorizontal && furthestBehind.TopLeft.Y == globallyFurthestBehind.TopLeft.Y {
+			floorDecrease = 2
 		}
+		possibleMoves, err := candidates.moves(ctx, g, furthestBehind, factor, isHorizontal, includeSizes, floorDecrease, vEdges)
 		if err != nil {
 			return false, err
 		}
@@ -466,12 +458,13 @@ func compactAlongAxis(ctx context.Context, g *layoutgraph.Graph, isHorizontal, i
 	changed := false
 
 	orderedNodes := orderedAlongAxis(g, isHorizontal)
+	var candidates compactionCandidateBuffer
 
 	for _, node := range orderedNodes {
 		if node.FixedTopLeft != nil {
 			continue
 		}
-		possibleMoves, err := candidateMoves(ctx, g, node, factor, isHorizontal, includeSizes, 0, vEdges)
+		possibleMoves, err := candidates.moves(ctx, g, node, factor, isHorizontal, includeSizes, 0, vEdges)
 		if err != nil {
 			return false, err
 		}
@@ -637,11 +630,18 @@ func globallyFurthestBehind(g *layoutgraph.Graph, isHorizontal bool) *layoutgrap
 	return globallyFurthestBehind
 }
 
-// candidateMoves returns the points a node may move to while compacting toward the nearest node behind it.
-// floorDecrease is only safe to add when called with the node being the globally most behind
-func candidateMoves(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph.Node, factor float64, isHorizontal, includeSizes bool, floorDecrease int, vEdges layoutgraph.Edges) ([]*geo.Point, error) {
-	guard, err := limits.NewWorkGuard(ctx, "CompactionCandidates", limits.MaxEngineWorkUnits)
-	if err != nil {
+type compactionCandidateBuffer struct {
+	points    []geo.Point
+	positions []*geo.Point
+}
+
+// moves returns positions between the nearest node behind and the current node.
+// floorDecrease widens the range for a globally furthest-behind node.
+// The points are read only for one candidate search. Reuse the backing
+// arrays across consecutive node searches in the same compaction pass.
+func (buffer *compactionCandidateBuffer) moves(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph.Node, factor float64, isHorizontal, includeSizes bool, floorDecrease int, vEdges layoutgraph.Edges) ([]*geo.Point, error) {
+	var guard limits.WorkGuard
+	if err := guard.Init(ctx, "CompactionCandidates", limits.MaxEngineWorkUnits); err != nil {
 		return nil, err
 	}
 	nearestBehind := nearestFrom(vEdges, node, isHorizontal, includeSizes)
@@ -727,10 +727,10 @@ func candidateMoves(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph
 		}
 		candidateCount = int(count)
 	}
-	positions := make([]*geo.Point, 0, candidateCount)
-	// The points live in one backing array instead of one allocation each;
-	// callers only read them.
-	points := make([]geo.Point, 0, candidateCount)
+	// The caller appends the current position after the generated candidates.
+	buffer.positions = slices.Grow(buffer.positions[:0], candidateCount+1)
+	buffer.points = slices.Grow(buffer.points[:0], candidateCount)
+	positions, points := buffer.positions, buffer.points
 	for i := start; i <= ceil; i++ {
 		if err := guard.Step(); err != nil {
 			return nil, err
@@ -750,10 +750,6 @@ func candidateMoves(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph
 			}
 		}
 
-		if len(points) == cap(points) {
-			// candidateCount bounds the loop; this is defensive only.
-			points = make([]geo.Point, 0, max(1, candidateCount))
-		}
 		points = append(points, p)
 		positions = append(positions, &points[len(points)-1])
 	}

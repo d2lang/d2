@@ -2,6 +2,33 @@ package layoutgraph
 
 import "github.com/d2lang/d2/d2layouts/d2talalayout/internal/typedpool"
 
+// Repeated placement trials traverse the same graph. The visited set and BFS
+// queue belong to a single traversal, while the caller owns its ordered result.
+type traversalScratch struct {
+	queue []*Node
+	seen  map[*Node]bool
+}
+
+var traversalPool = typedpool.New(func() *traversalScratch {
+	return &traversalScratch{seen: make(map[*Node]bool)}
+})
+
+func (scratch *traversalScratch) result(count int) []*Node {
+	result := make([]*Node, count)
+	copy(result, scratch.queue[:count])
+	return result
+}
+
+func (scratch *traversalScratch) release() {
+	if cap(scratch.queue) > maxPooledConnectedSet || len(scratch.seen) > maxPooledConnectedSet {
+		return
+	}
+	clear(scratch.seen)
+	clear(scratch.queue)
+	scratch.queue = scratch.queue[:0]
+	traversalPool.Put(scratch)
+}
+
 // connectedOwners stores the usual single parent without a slice allocation.
 // Additional runtime ownership views are retained, rather than assuming that
 // Node.Container fully describes graph-owned container/cluster membership.

@@ -193,18 +193,15 @@ func captureRouteMutations(g *layoutgraph.Graph, extraEdges []*layoutgraph.Edge,
 
 		fullPoints := edge.Points[:cap(edge.Points)]
 		pointValues := make([]pointerSnapshot[geo.Point], len(fullPoints))
-		backing := make([]*geo.Point, len(fullPoints))
 		for index, point := range fullPoints {
 			if err := guard.step(); err != nil {
 				return err
 			}
-			backing[index] = point
 			pointValues[index] = snapshotPointer(point)
 		}
 		snapshot.edges[edge] = edgeSnapshot{
 			value:                *edge,
 			d2ID:                 snapshotPointer(edge.D2ID),
-			points:               exactSliceSnapshot[[]*geo.Point, *geo.Point]{original: edge.Points, backing: backing},
 			pointValues:          pointValues,
 			label:                snapshotPointer(edge.Label),
 			sourceArrowheadLabel: snapshotPointer(edge.SourceArrowheadLabel),

@@ -550,8 +550,6 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 		adjacentNodeReplacement := adjReplacements[i]
 		origNodeRepl := nodeReplacement
 		origAdjRepl := adjacentNodeReplacement
-		var nodeAnchorStorage, adjAnchorStorage layoutgraph.Node
-		var nodeAnchorTL, adjAnchorTL geo.Point
 		if includeSizes && e.HasNestedAnchor() {
 			nodeAnchor := e.ToAnchor
 			adjAnchor := e.FromAnchor
@@ -560,10 +558,14 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 				adjAnchor = e.ToAnchor
 			}
 			if nodeAnchor.Valid && !origNodeRepl.IsContainer() {
-				nodeReplacement = resolveNestedAnchorNode(origNodeRepl, nodeAnchor, &nodeAnchorStorage, &nodeAnchorTL)
+				var storage layoutgraph.Node
+				var topLeft geo.Point
+				nodeReplacement = resolveNestedAnchorNode(origNodeRepl, nodeAnchor, &storage, &topLeft)
 			}
 			if adjAnchor.Valid && !origAdjRepl.IsContainer() {
-				adjacentNodeReplacement = resolveNestedAnchorNode(origAdjRepl, adjAnchor, &adjAnchorStorage, &adjAnchorTL)
+				var storage layoutgraph.Node
+				var topLeft geo.Point
+				adjacentNodeReplacement = resolveNestedAnchorNode(origAdjRepl, adjAnchor, &storage, &topLeft)
 			}
 		}
 

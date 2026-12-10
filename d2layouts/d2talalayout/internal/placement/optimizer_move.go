@@ -103,7 +103,7 @@ func (optim *sizedOptimizer) moveNodeToBestWith(ctx context.Context, node *layou
 			if columnCrossingCost, err = placementcost.ColumnCrossingCost(ctx, node, optim.edgeAbductions); err != nil {
 				return false, err
 			}
-			if symmetry, err = placementcost.NodeSymmetry(ctx, node, optim.edgeAbductions); err != nil {
+			if symmetry, err = optim.symmetryEdges.Score(ctx, node, optim.edgeAbductions); err != nil {
 				return false, err
 			}
 			if memoOn {
@@ -279,7 +279,7 @@ func (optim *sizedOptimizer) moveNodeToBestWith(ctx context.Context, node *layou
 					restoreNodePositions(originalPositions)
 					return false, err
 				}
-				if symmetry, err = placementcost.NodeSymmetry(ctx, node, optim.edgeAbductions); err != nil {
+				if symmetry, err = optim.symmetryEdges.Score(ctx, node, optim.edgeAbductions); err != nil {
 					restoreNodePositions(originalPositions)
 					return false, err
 				}

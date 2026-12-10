@@ -1462,6 +1462,7 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 			}
 		}
 
+		sourcePort, atSourcePort := leastDistanceNode.portMetadataFor(gSource)
 		for _, e := range leastDistanceNode.Edges {
 			if err := router.work.step(); err != nil {
 				return nil, 0, err
@@ -1471,21 +1472,26 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 				continue
 			}
 
-			// Every traversal cost is nonnegative. An arrival that already
-			// costs at least as much as this neighbor's best arrival on the
-			// same axis cannot improve it, even before checking penalties.
+			// A regular span starts at its length. Endpoint spans start at one,
+			// and prohibited sharing can replace either cost with sharedRouteCost.
+			// All other penalties only increase the result. A lower bound that
+			// already reaches the best distance on this axis cannot improve it.
 			if known := nodeContext[adjacentNode.Index]; known != nil {
 				best := known.verticalDistance
 				if adjacentNode.Y == leastDistanceNode.Y {
 					best = known.horizontalDistance
 				}
-				if leastDistance >= best {
+				minimumCost := e.Distance
+				if leastDistanceNode == source || adjacentNode == target {
+					minimumCost = 1
+				}
+				if leastDistance+min(minimumCost, sharedRouteCost) >= best {
 					continue
 				}
 			}
 
 			// Prevent exiting source port node at weird angles
-			if sourcePort, ok := leastDistanceNode.portMetadataFor(gSource); ok {
+			if atSourcePort {
 				validExit := sourcePort.directions.any(func(direction geo.Orientation) bool {
 					// When overlapped, the requirements are relaxed a little.
 					if overlap {
@@ -1517,7 +1523,8 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 				}
 			}
 
-			if targetPort, ok := adjacentNode.portMetadataFor(gTarget); ok {
+			targetPort, approachingTargetPort := adjacentNode.portMetadataFor(gTarget)
+			if approachingTargetPort {
 				if _, blocked := blockedTargetPorts[*adjacentNode.Point]; blocked {
 					continue
 				}
@@ -1558,7 +1565,7 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 			entersUnrelatedContainer := false
 			if leastDistanceNode != source && adjacentNode != target &&
 				!adjacentNode.isPortOf(gSource) &&
-				!adjacentNode.isPortOf(gTarget) {
+				!approachingTargetPort {
 				// Cannot go through a container unless the target or source is a descendant of that container (or is that container)
 				if adjacentNode.Container != nil && !slices.Contains(allowedContainers, adjacentNode.Container) {
 					exempt := false
@@ -1830,7 +1837,7 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 			}
 
 			// Handle arrow labels
-			if leastDistanceNode.isPortOf(gSource) {
+			if atSourcePort {
 				if l := gEdge.SourceArrowheadLabel; l != nil {
 					routePoints[0] = leastDistanceNode.Point
 					routePoints[1] = adjacentNode.Point
@@ -1842,7 +1849,7 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 					nextDistance += labelCost
 				}
 			}
-			if adjacentNode.isPortOf(gTarget) {
+			if approachingTargetPort {
 				if l := gEdge.TargetArrowheadLabel; l != nil {
 					routePoints[0] = leastDistanceNode.Point
 					routePoints[1] = adjacentNode.Point

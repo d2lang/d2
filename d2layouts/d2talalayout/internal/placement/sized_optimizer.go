@@ -22,6 +22,7 @@ type sizedOptimizer struct {
 
 	g                *layoutgraph.Graph
 	edgeAbductions   []*layoutgraph.EdgeAbduction
+	symmetryEdges    placementcost.SymmetryEdges
 	randGenerator    *rand.Rand
 	fixedOrigin      *geo.Point
 	symmetryCost     float64
@@ -198,7 +199,12 @@ func newSizedOptimizer(ctx context.Context, g *layoutgraph.Graph, root *layoutgr
 			return nil, fmt.Errorf("cell size mismatch for node %s", node.DebugID())
 		}
 	}
+	symmetryEdges, err := placementcost.IndexSymmetryEdges(ctx, abductions)
+	if err != nil {
+		return nil, err
+	}
 	optim := &sizedOptimizer{
+		symmetryEdges:  symmetryEdges,
 		g:              g,
 		edgeAbductions: abductions,
 		randGenerator:  randGenerator,
@@ -1339,7 +1345,7 @@ func (optim *sizedOptimizer) bestSwapCandidate(ctx context.Context, node *layout
 		if columnCrossingCost, err = placementcost.ColumnCrossingCost(ctx, node, optim.edgeAbductions); err != nil {
 			return nil, err
 		}
-		if symmetry, err = placementcost.NodeSymmetry(ctx, node, optim.edgeAbductions); err != nil {
+		if symmetry, err = optim.symmetryEdges.Score(ctx, node, optim.edgeAbductions); err != nil {
 			return nil, err
 		}
 	}
@@ -1431,7 +1437,7 @@ func (optim *sizedOptimizer) bestSwapCandidate(ctx context.Context, node *layout
 			if scoreErr != nil {
 				return scoreErr
 			}
-			symmetry, scoreErr = placementcost.NodeSymmetry(ctx, node, optim.edgeAbductions)
+			symmetry, scoreErr = optim.symmetryEdges.Score(ctx, node, optim.edgeAbductions)
 			if scoreErr != nil {
 				return scoreErr
 			}
@@ -1507,7 +1513,7 @@ func (optim *sizedOptimizer) scoreInPlace(ctx context.Context, node *layoutgraph
 	if columnCrossing, err = placementcost.ColumnCrossingCost(ctx, node, optim.edgeAbductions); err != nil {
 		return 0, 0, 0, err
 	}
-	if symmetry, err = placementcost.NodeSymmetry(ctx, node, optim.edgeAbductions); err != nil {
+	if symmetry, err = optim.symmetryEdges.Score(ctx, node, optim.edgeAbductions); err != nil {
 		return 0, 0, 0, err
 	}
 	if memoOn {
