@@ -11,7 +11,31 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/util-go/xmain"
+	"github.com/d2lang/util-go/xos"
 )
+
+func TestTALAEnvironmentSeedsAndFlagOverride(t *testing.T) {
+	state := layoutOptionsState(t)
+	state.Env = xos.NewEnv([]string{"D2_TALA_SEEDS=bad"})
+	if _, err := talaLayout(state); err == nil || !strings.Contains(err.Error(), "D2_TALA_SEEDS") {
+		t.Fatalf("invalid environment seeds: %v", err)
+	}
+	if err := state.Opts.Flags.Set("tala-seeds", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := talaLayout(state); err != nil {
+		t.Fatalf("explicit flag override: %v", err)
+	}
+	state = layoutOptionsState(t)
+	state.Env = xos.NewEnv([]string{"D2_TALA_SEEDS=1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17"})
+	layout, err := talaLayout(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = layout(t.Context(), simpleLayoutGraph()); err == nil || !strings.Contains(err.Error(), "at most 16") {
+		t.Fatalf("environment seed list: %v", err)
+	}
+}
 
 func TestTALALayoutOptions(t *testing.T) {
 	state := layoutOptionsState(t, "--tala-seeds=1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17")
