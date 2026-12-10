@@ -28,7 +28,7 @@ func TestFinishSpacingPreservesSeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	best.seed = 17
-	got, err := finishSpacing(ctx, in, best, nil)
+	got, err := finishSpacing(ctx, in, best)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestFinishSpacingPreservesSeed(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if got, err := finishSpacing(canceled, in, best, nil); !errors.Is(err, context.Canceled) || got.graph != g {
+	if got, err := finishSpacing(canceled, in, best); !errors.Is(err, context.Canceled) || got.graph != g {
 		t.Fatalf("canceled refinement replaced a completed result or lost cancellation: %v", err)
 	}
 }
@@ -93,7 +93,7 @@ func TestFinishSpacingLeavesSpaceForWideMarkers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := finishSpacing(t.Context(), in, best, nil)
+	got, err := finishSpacing(t.Context(), in, best)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestFinishSpacingPreservesCircularFrame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := finishSpacing(ctx, in, best, nil)
+	got, err := finishSpacing(ctx, in, best)
 	if err != nil {
 		t.Fatal(err)
 	}

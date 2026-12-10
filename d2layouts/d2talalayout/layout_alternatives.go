@@ -89,7 +89,7 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 				return ordinary, err
 			}
 		}
-		result, err = finishSpacing(ctx, trial, result, rankedScopes(input.graph))
+		result, err = finishSpacing(ctx, trial, result)
 		if err != nil {
 			return ordinary, err
 		}

@@ -348,7 +348,7 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	}
 	best = considerDenseQualityFallback(workCtx, graph, input, best)
 	if canFinishSpacing(graph) {
-		best, err = finishSpacing(workCtx, input, best, rankedScopes(input.graph))
+		best, err = finishSpacing(workCtx, input, best)
 		if err != nil {
 			return err
 		}

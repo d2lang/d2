@@ -31,7 +31,7 @@ func TestAlignLinkedGroups(t *testing.T) {
 				}
 			}
 		}
-		if changed, err := alignLinkedGroups(t.Context(), g, nil); !changed || err != nil {
+		if changed, err := alignLinkedGroups(t.Context(), g); !changed || err != nil {
 			t.Fatalf("alignment: %v, %v", changed, err)
 		}
 		if len(jog.Points) != 2 || jog.Length() != 180 || straight.Length() != 100 {
@@ -62,7 +62,7 @@ func TestAlignLinkedGroupsCentersRow(t *testing.T) {
 	d := clearanceNode(g, 300, 190, 60, 60)
 	g.Connect(a, b).Points = geo.Route{geo.NewPoint(30, 60), geo.NewPoint(30, 210)}
 	g.Connect(c, d).Points = geo.Route{geo.NewPoint(210, 220), geo.NewPoint(300, 220)}
-	if changed, err := alignLinkedGroups(t.Context(), g, nil); !changed || err != nil {
+	if changed, err := alignLinkedGroups(t.Context(), g); !changed || err != nil {
 		t.Fatalf("alignment: %v, %v", changed, err)
 	}
 	if b.TopLeft.Y != 190 || c.TopLeft.Y != 190 || d.TopLeft.Y != 190 || g.Edges[0].TargetPort().Y != 190 {
@@ -78,7 +78,7 @@ func TestAlignLinkedGroupsProtectsFork(t *testing.T) {
 		n := clearanceNode(g, 220, y, 60, 60)
 		g.Connect(a, n).Points = geo.Route{geo.NewPoint(60, 150), geo.NewPoint(120, 150), geo.NewPoint(120, y+30), geo.NewPoint(220, y+30)}
 	}
-	if changed, err := alignLinkedGroups(t.Context(), g, nil); changed || err != nil {
+	if changed, err := alignLinkedGroups(t.Context(), g); changed || err != nil {
 		t.Fatalf("broke a centered fork: %v, %v", changed, err)
 	}
 }
@@ -121,7 +121,7 @@ func TestAlignLinkedGroupsRejectsUnsafeMoves(t *testing.T) {
 			e := g.Connect(a, b)
 			e.Points = geo.Route{geo.NewPoint(60, 30), geo.NewPoint(140, 30), geo.NewPoint(140, 110), geo.NewPoint(240, 110)}
 			setup(g, e)
-			if changed, err := alignLinkedGroups(t.Context(), g, nil); changed || err != nil {
+			if changed, err := alignLinkedGroups(t.Context(), g); changed || err != nil {
 				t.Fatalf("unsafe shift: %v, %v", changed, err)
 			}
 			if a.TopLeft.Y != 0 || b.TopLeft.Y != 80 || len(e.Points) != 4 || e.Points[1].Y != 30 {
@@ -131,7 +131,7 @@ func TestAlignLinkedGroupsRejectsUnsafeMoves(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if changed, err := alignLinkedGroups(ctx, layoutgraph.NewGraph(), nil); changed || !errors.Is(err, context.Canceled) {
+	if changed, err := alignLinkedGroups(ctx, layoutgraph.NewGraph()); changed || !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled: %v %v", changed, err)
 	}
 }
@@ -146,7 +146,7 @@ func TestAlignLinkedGroupsKeepsLoopInsideFrame(t *testing.T) {
 	jog.Points = geo.Route{geo.NewPoint(130, 140), geo.NewPoint(130, 220), geo.NewPoint(190, 220), geo.NewPoint(190, 300)}
 	loop := g.Connect(a, a)
 	loop.Points = geo.Route{geo.NewPoint(160, 90), geo.NewPoint(378, 90), geo.NewPoint(378, 130), geo.NewPoint(160, 130)}
-	if changed, err := alignLinkedGroups(t.Context(), g, nil); !changed || err != nil || len(jog.Points) != 2 {
+	if changed, err := alignLinkedGroups(t.Context(), g); !changed || err != nil || len(jog.Points) != 2 {
 		t.Fatalf("expected a safe straight route, got %v (%v)", jog.Points, err)
 	}
 	if gap := frame.Width - loop.Points[1].X; gap < 30 || loop.Points[1].X-a.TopLeft.X != 278 {
@@ -163,7 +163,7 @@ func TestAlignLinkedGroupsKeepsForkJunction(t *testing.T) {
 			n := clearanceNode(g, 240, y, 60, 60)
 			g.Connect(hub, n).Points = geo.Route{geo.NewPoint(60, 120), geo.NewPoint(x, 120), geo.NewPoint(x, y+30), geo.NewPoint(240, y+30)}
 		}
-		changed, err := alignLinkedGroups(t.Context(), g, nil)
+		changed, err := alignLinkedGroups(t.Context(), g)
 		mid := g.Edges[1].Points
 		if err != nil || changed != (x == 120) {
 			t.Fatalf("junction at %g: changed=%v, err=%v", x, changed, err)

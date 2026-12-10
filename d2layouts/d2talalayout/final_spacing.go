@@ -99,11 +99,10 @@ func hasFinishGeometry(g *d2graph.Graph) bool {
 
 // finishSpacing operates on the final routes, after all passes that may
 // reroute, resize or replace a component. A partial layout can be missing
-// obstacles such as notes with an absolute near position.
-//
-// ranked holds the scopes the source ranks (see rankedScopes): the passes keep
-// the one-way connections in them forward.
-func finishSpacing(ctx context.Context, input seedInput, best seedResult, ranked map[layoutgraph.EntityID]bool) (seedResult, error) {
+// obstacles such as notes with an absolute near position. Lane compaction
+// and group alignment keep the ranked connections that run forward in order
+// (forwardRankedPairs).
+func finishSpacing(ctx context.Context, input seedInput, best seedResult) (seedResult, error) {
 	g := best.graph
 	// Bound the pairwise geometry checks, including graphs with long paths.
 	if g.IsTweenSample || len(g.Nodes) > 200 || len(g.Edges) > 200 {
@@ -155,13 +154,7 @@ func finishSpacing(ctx context.Context, input seedInput, best seedResult, ranked
 	}
 	// Judge rerouting independently. A rejected slide must not prevent a
 	// crossing-free route on the original geometry from being considered.
-	lanes := func(ctx context.Context, g *layoutgraph.Graph) (bool, error) {
-		return compactLocalLanes(ctx, g, ranked)
-	}
-	align := func(ctx context.Context, g *layoutgraph.Graph) (bool, error) {
-		return alignLinkedGroups(ctx, g, ranked)
-	}
-	trials := [][]spacingPass{{compactFramePadding, lanes, align}}
+	trials := [][]spacingPass{{compactFramePadding, compactLocalLanes, alignLinkedGroups}}
 	if hasInteriorRun {
 		trials = append(trials, []spacingPass{searchRouteLanes})
 		if slices.ContainsFunc(g.Edges, shortcutWorthTrying) {
