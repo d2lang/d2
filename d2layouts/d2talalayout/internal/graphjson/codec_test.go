@@ -95,6 +95,25 @@ func TestGraphJSONPreservesLabelKeepInBody(t *testing.T) {
 	}
 }
 
+func TestGraphJSONPreservesHierarchyKeyword(t *testing.T) {
+	graph := layoutgraph.NewGraph()
+	graph.RootHierarchyKeyword = true
+	graph.AddNode(layoutgraph.NewNode(1, 200, 200)).HierarchyKeyword = true
+
+	data, err := Marshal(t.Context(), graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roundTrip layoutgraph.Graph
+	if err := Unmarshal(t.Context(), data, &roundTrip); err != nil {
+		t.Fatal(err)
+	}
+	if !roundTrip.RootHierarchyKeyword || !roundTrip.Nodes[0].HierarchyKeyword {
+		t.Fatalf("round-tripped hierarchy keyword = %v on the diagram and %v on the shape, want true on both",
+			roundTrip.RootHierarchyKeyword, roundTrip.Nodes[0].HierarchyKeyword)
+	}
+}
+
 func TestGraphJSONOmitsLongDistanceNeighborRequirements(t *testing.T) {
 	graph := layoutgraph.NewGraph()
 	from := graph.AddNode(layoutgraph.NewNode(1, 10, 10))

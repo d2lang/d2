@@ -80,6 +80,8 @@ type SerializedNode struct {
 	ForceHierarchy bool             `json:"forceHierarchy,omitempty"`
 
 	StepPaint *layoutgraph.StepPaint `json:"stepPaint,omitempty"`
+
+	HierarchyKeyword bool `json:"hierarchyKeyword,omitempty"`
 }
 
 // SerializedEdge is the fixture representation of one layout edge.
@@ -167,6 +169,8 @@ type SerializedGraph struct {
 	Trees           map[int64][]SerializedTree   `json:"trees,omitempty"`
 	Hierarchies     []SerializedHierarchy        `json:"hierarchies,omitempty"`
 	Directions      map[int64]string             `json:"directions,omitempty"`
+
+	RootHierarchyKeyword bool `json:"rootHierarchyKeyword,omitempty"`
 
 	CrossingCost      float64 `json:"crossingCost"`
 	TurnCost          float64 `json:"turnCost"`

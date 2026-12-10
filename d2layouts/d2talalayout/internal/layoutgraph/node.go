@@ -668,6 +668,10 @@ type Node struct {
 
 	StepPaint      *StepPaint
 	ForceHierarchy bool
+	// HierarchyKeyword marks a container whose source writes
+	// `shape: hierarchy`. Only the adapter sets it: a layout trial that tries
+	// ranks on a clone changes ForceHierarchy alone.
+	HierarchyKeyword bool
 
 	Container      *Node
 	Cluster        *Cluster

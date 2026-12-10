@@ -39,9 +39,17 @@ stage2.f -> stage2.e
 	if !trial.graph.IsRootHierarchy || input.graph.IsRootHierarchy {
 		t.Fatal("converging cross-frame dependencies should rank the trial root")
 	}
+	// The trial ranks scopes the source does not mark. It must not claim
+	// the keyword for them, so what the keyword alone turns on stays off.
+	if trial.graph.HasHierarchyKeyword(nil) {
+		t.Fatal("the trial set the hierarchy keyword on the root")
+	}
 	for _, n := range trial.graph.Nodes {
 		if n.ForceHierarchy != (*n.D2ID == "stage2") {
 			t.Fatalf("unexpected hierarchy flag for %s", *n.D2ID)
+		}
+		if trial.graph.HasHierarchyKeyword(n) {
+			t.Fatalf("the trial set the hierarchy keyword on %s", *n.D2ID)
 		}
 	}
 	restoreScopeHints(input, trial.graph)
