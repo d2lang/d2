@@ -6,8 +6,9 @@ you can keep that selection.
 
 ## Check how your diagrams will look
 
-Save a Dagre rendering with D2 v0.11.0, then render the same file with the
-new D2 binary to see its automatic TALA layout.
+Save a Dagre rendering with D2 v0.11.0. If the source sets Dagre spacing
+options, remove them after saving this reference. Then use the new D2 binary
+to see the automatic TALA layout.
 
 ```sh
 /path/to/d2-v0.11.0 --layout=dagre diagram.d2 before.svg
