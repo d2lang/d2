@@ -492,7 +492,7 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 	}
 	ranks := make(map[*layoutgraph.Hierarchy]*layoutgraph.Hierarchy)
 	if len(boundary) > 0 {
-		if err := p.placeConnectedScopes(ctx, proxy, blocks, boundary, crossing, dir, ranks); err != nil {
+		if err := p.placeConnectedScopes(ctx, parent, proxy, blocks, boundary, crossing, dir, ranks); err != nil {
 			return false, err
 		}
 		placed := make([]*compoundBlock, 0, len(blocks))
@@ -762,7 +762,7 @@ func placeSatellites(placed, satellites []*compoundBlock, near map[*compoundBloc
 // Rank weak components independently. A disconnected note or a parallel
 // workflow must not force the connected children back to ordinary placement.
 // crossing holds the connection of each boundary interface.
-func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, proxy *layoutgraph.Graph, blocks []*compoundBlock, boundary []compoundInterface, crossing []*layoutgraph.Edge, dir geo.Orientation, ranks map[*layoutgraph.Hierarchy]*layoutgraph.Hierarchy) error {
+func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, parent *layoutgraph.Node, proxy *layoutgraph.Graph, blocks []*compoundBlock, boundary []compoundInterface, crossing []*layoutgraph.Edge, dir geo.Orientation, ranks map[*layoutgraph.Hierarchy]*layoutgraph.Hierarchy) error {
 	components, journal, err := proxy.SplitSubgraphsTracked(ctx, layoutgraph.SplitOptions{}, p.guard)
 	if err != nil {
 		return err
@@ -811,12 +811,17 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, proxy *layou
 			var interfaces []compoundInterface
 			var edges []*layoutgraph.Edge
 			for i, e := range boundary {
-				if e.from.proxy.Hierarchy == h {
-					interfaces = append(interfaces, e)
-					edges = append(edges, crossing[i])
+				if e.from.proxy.Hierarchy != h {
+					continue
 				}
+				interfaces = append(interfaces, e)
+				edges = append(edges, crossing[i])
 			}
-			if err := orderCompoundSlots(members, interfaces, dir.IsHorizontal(), p.guard, p.order); err != nil {
+			slots := interfaces
+			if p.bound != nil {
+				slots = append(p.outsideInterfaces(parent, component, members), interfaces...)
+			}
+			if err := orderCompoundSlots(members, slots, dir.IsHorizontal(), p.guard, p.order); err != nil {
 				return err
 			}
 			compactNestedRows(members, dir.IsHorizontal())
@@ -895,6 +900,52 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, proxy *layou
 		packIsolatedDirectedBlocks(loose, dir, w, br.Y-tl.Y, offset)
 	}
 	return nil
+}
+
+// outsideInterfaces returns an interface for each connection that joins a
+// shape of members, the blocks of one ranked component of parent, to a shape
+// outside parent other than a container around it. Its far end is a fixed
+// point where that shape lies now, taken into the component's coordinates with
+// parent's inside starting where the component's box starts. Ordering the
+// component's ranks with them counts where the connections that leave parent
+// cross the ones inside it. Where the shapes outside end up is decided later,
+// when the scope around parent is placed, so these connections do not count by
+// their length (see compoundBlock.outside).
+func (p *nestedPlacement) outsideInterfaces(parent *layoutgraph.Node, component *layoutgraph.Graph, members []*compoundBlock) []compoundInterface {
+	if parent == nil || parent.TopLeft == nil {
+		return nil
+	}
+	tl, _ := layoutgraph.Nodes(component.Nodes).BoundingBox()
+	if tl == nil {
+		return nil
+	}
+	padding := p.g.ContainerPadding(parent, true)
+	dx := tl.X - parent.TopLeft.X - padding.Left()
+	dy := tl.Y - parent.TopLeft.Y - padding.Top()
+	var out []compoundInterface
+	for _, b := range members {
+		for _, m := range b.members {
+			for _, e := range m.Edges {
+				other := m.Adjacent(e)
+				if other == nil || other.TopLeft == nil || other.IsDescendantOf(parent) || parent.IsDescendantOf(other) {
+					continue
+				}
+				column := e.FromTableColumnIndex
+				if e.To == m {
+					column = e.ToTableColumnIndex
+				}
+				c := other.Center()
+				anchor := layoutgraph.NewNode(other.ID, 0, 0)
+				anchor.TopLeft = geo.NewPoint(c.X+dx, c.Y+dy)
+				out = append(out, compoundInterface{
+					from:       b,
+					to:         &compoundBlock{original: other, proxy: anchor, outside: true},
+					fromOffset: compoundEndpointOffset(m, b.original, column),
+				})
+			}
+		}
+	}
+	return out
 }
 
 // offCenterPorts reports whether a connection that is not held reaches a shape

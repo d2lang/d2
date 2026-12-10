@@ -26,6 +26,11 @@ type compoundBlock struct {
 	// beside is room kept clear left and right of the block on top of its
 	// margins (see nestedPlacement.scope).
 	beside float64
+	// outside marks a stand-in for a shape outside the scope being placed
+	// (see nestedPlacement.outsideInterfaces). It stands where that shape
+	// stands now, before the scope around is placed, so a connection to it
+	// counts where it crosses the others but not how far it runs.
+	outside bool
 }
 
 type compoundInterface struct {
@@ -338,7 +343,9 @@ func compoundInterfaceScore(interfaces []compoundInterface, horizontal bool, gua
 				a.X = from.TopLeft.X
 				b.X = to.TopLeft.X + to.Width
 			}
-			score.span += math.Abs(a.Y - b.Y)
+			if !edge.to.outside {
+				score.span += math.Abs(a.Y - b.Y)
+			}
 		} else {
 			if from.Center().Y < to.Center().Y {
 				a.Y = from.TopLeft.Y + from.Height
@@ -347,7 +354,9 @@ func compoundInterfaceScore(interfaces []compoundInterface, horizontal bool, gua
 				a.Y = from.TopLeft.Y
 				b.Y = to.TopLeft.Y + to.Height
 			}
-			score.span += math.Abs(a.X - b.X)
+			if !edge.to.outside {
+				score.span += math.Abs(a.X - b.X)
+			}
 		}
 		segments[i] = compoundSegment{a, b}
 	}
