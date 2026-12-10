@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 )
 
 // Names are hashed into the IDs that order unconstrained connections, so
@@ -18,8 +19,8 @@ var undirectedOrderNamings = [][]string{
 	{"lima", "kilo", "juliet", "india", "hotel"},
 }
 
-// placeUndirectedCase writes source with %[1]s to %[5]s replaced by naming
-// and lays it out.
+// placeUndirectedCase writes source with %[1]s and on replaced by naming and
+// lays it out.
 func placeUndirectedCase(t *testing.T, source string, naming []string) (*d2graph.Graph, string) {
 	t.Helper()
 	written := fmt.Sprintf(source, toArgs(naming)...)
@@ -194,6 +195,93 @@ outer: {
 		t.Run(naming[0], func(t *testing.T) {
 			g, written := placeUndirectedCase(t, source, naming)
 			checkWrittenOrder(t, g, written, "down")
+		})
+	}
+}
+
+// A hub joined by undirected lines to the children of a container is forward
+// in written order under the flat ranking, which spreads the children down a
+// tall column out of order. The directed placement keeps the same order and
+// stacks the children in it beside the hub, so it is tried although the
+// layout is already forward, and kept for being much tighter.
+func TestKeywordUndirectedHubKeepsTheTighterPlacement(t *testing.T) {
+	const source = `shape: hierarchy
+direction: right
+hub: Central hub {style.stroke-width: 2}
+parts: Parts {
+  %[1]s: Alpha store
+  %[2]s: Beta
+  %[3]s: Gamma index
+  %[4]s: Delta queue
+  %[5]s: Epsilon
+  %[6]s: Zeta search service
+  %[7]s: Eta
+}
+hub -- parts.%[1]s
+hub -- parts.%[2]s
+hub -- parts.%[3]s
+hub -- parts.%[4]s
+hub -- parts.%[5]s
+hub -- parts.%[6]s
+hub -- parts.%[7]s
+users: Users {
+  grid-columns: 1
+  u1: Web
+  u2: Mobile
+}
+users -- hub
+users -- side
+side: Side system
+far: Far system
+side -- far
+`
+	for _, naming := range [][]string{
+		{"p1", "p2", "p3", "p4", "p5", "p6", "p7"},
+		{"p7", "p6", "p5", "p4", "p3", "p2", "p1"},
+		{"store", "beta", "index", "queue", "eps", "search", "eta"},
+		{"zz", "yy", "xx", "ww", "vv", "uu", "tt"},
+	} {
+		t.Run(naming[0], func(t *testing.T) {
+			g, written := placeUndirectedCase(t, source, naming)
+			checkWrittenOrder(t, g, written, "right")
+			parts := make(map[string]*d2graph.Object)
+			for _, obj := range g.Objects {
+				if obj.Parent != nil && obj.Parent.AbsID() == "parts" {
+					parts[obj.ID] = obj
+				}
+			}
+			for i := 1; i < len(naming); i++ {
+				above, below := parts[naming[i-1]], parts[naming[i]]
+				gap := below.TopLeft.Y - (above.TopLeft.Y + above.Height)
+				if gap < 0 || gap > above.Height {
+					t.Errorf("%s must sit below %s, no further than its own height: gap %.0f, height %.0f\n%s",
+						below.ID, above.ID, gap, above.Height, written)
+				}
+			}
+		})
+	}
+}
+
+func TestMuchTighter(t *testing.T) {
+	before := layoutScore{penalty: 5, area: 1000}
+	beforeInsp := quality.Metrics{Crossings: 1, RouteLength: 50}
+	for _, tc := range []struct {
+		name  string
+		after layoutScore
+		insp  quality.Metrics
+		want  bool
+	}{
+		{"tighter with more bends", layoutScore{penalty: 8.5, area: 600}, quality.Metrics{Crossings: 1, RouteLength: 30}, true},
+		{"one more crossing", layoutScore{penalty: 8.5, area: 600}, quality.Metrics{Crossings: 2, RouteLength: 30}, false},
+		{"area cut by less than a fifth", layoutScore{penalty: 8.5, area: 850}, quality.Metrics{Crossings: 1, RouteLength: 30}, false},
+		{"wire cut by less than a fifth", layoutScore{penalty: 8.5, area: 600}, quality.Metrics{Crossings: 1, RouteLength: 45}, false},
+		{"over one bend more per connection", layoutScore{penalty: 11, area: 600}, quality.Metrics{Crossings: 1, RouteLength: 30}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Ten connections allow five more points of penalty: one bend each.
+			if got := muchTighter(before, tc.after, beforeInsp, tc.insp, 10); got != tc.want {
+				t.Errorf("muchTighter(%+v -> %+v, %+v -> %+v) = %v, want %v", before, tc.after, beforeInsp, tc.insp, got, tc.want)
+			}
 		})
 	}
 }

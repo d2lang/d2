@@ -288,6 +288,17 @@ func countRouteDiagonals(g *layoutgraph.Graph) int {
 	return n
 }
 
+// muchTighter reports whether a directed candidate, tried only because
+// connections rank in written order, is kept although it does not score
+// better: it adds no crossing, cuts both the area and the wire length by a
+// fifth, and adds at most one bend per connection.
+func muchTighter(before, after layoutScore, beforeInsp, afterInsp quality.Metrics, edgeCount int) bool {
+	return afterInsp.Crossings <= beforeInsp.Crossings &&
+		after.area <= before.area*0.8 &&
+		afterInsp.RouteLength <= beforeInsp.RouteLength*0.8 &&
+		after.penalty <= before.penalty+0.5*float64(edgeCount)
+}
+
 func graphAspect(g *layoutgraph.Graph) float64 {
 	tl, br := g.BoundingBox()
 	if tl == nil || br == nil {
@@ -507,6 +518,10 @@ func selectDirectedScopes(
 		beforeCrowded := 0
 		beforeCrowdedComputed := false
 		requireBloated := edgeCount > 60
+		// forWrittenOrder is set when the layout is already forward and the
+		// directed placement is tried only because connections rank in written
+		// order.
+		forWrittenOrder := false
 		if beforeDir.badness <= 0 && beforeDiags == 0 {
 			// When the layout is already 100% forward with zero diagonals, only
 			// consider hub stretching on graphs eligible for dynamic face ports;
@@ -517,7 +532,13 @@ func selectDirectedScopes(
 				beforeCrowdedComputed = true
 			}
 			if beforeCrowded == 0 {
-				return incumbent, nil
+				// The written order can make the flat ranking forward where the
+				// directed placement, which keeps the same order, lays the
+				// scopes out much tighter.
+				if !hierarchy.HasWrittenOrder(ctx) {
+					return incumbent, nil
+				}
+				forWrittenOrder = true
 			}
 		}
 
@@ -713,7 +734,8 @@ func selectDirectedScopes(
 					afterInsp.HiddenTerminals <= beforeInsp.HiddenTerminals &&
 					afterDir.directedLeafBackward < beforeDir.directedLeafBackward &&
 					candidate.score.area <= beforeScore.area*1.25 && lenRatio <= 1.25
-				if betterCross || betterDiag || betterHub || betterScore || betterLeafDir {
+				betterCompact := forWrittenOrder && muchTighter(beforeScore, candidate.score, beforeInsp, afterInsp, edgeCount)
+				if betterCross || betterDiag || betterHub || betterScore || betterLeafDir || betterCompact {
 					candidate.seed = incumbent.seed
 					return candidate, true, nil
 				}

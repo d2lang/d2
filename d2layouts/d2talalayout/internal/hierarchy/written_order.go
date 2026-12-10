@@ -46,6 +46,11 @@ func writtenOrders(ctx context.Context) map[layoutgraph.EntityID]int {
 	return order
 }
 
+// HasWrittenOrder reports whether ctx ranks any connection in written order.
+func HasWrittenOrder(ctx context.Context) bool {
+	return len(writtenOrders(ctx)) > 0
+}
+
 // sharedScope returns the innermost container that holds both a and b, nil
 // for the diagram, and false when one of them holds the other.
 func sharedScope(a, b *layoutgraph.Node) (*layoutgraph.Node, bool) {
