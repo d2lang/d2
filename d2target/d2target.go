@@ -1289,7 +1289,7 @@ func (s *Shape) SetType(t string) {
 	// They should only have one representation in the final export
 	if strings.EqualFold(t, ShapeCircle) {
 		t = ShapeOval
-	} else if strings.EqualFold(t, ShapeSquare) {
+	} else if strings.EqualFold(t, ShapeSquare) || strings.EqualFold(t, ShapeHierarchy) {
 		t = ShapeRectangle
 	}
 	s.Type = strings.ToLower(t)
