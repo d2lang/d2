@@ -2,9 +2,12 @@ package d2svg
 
 import (
 	"encoding/xml"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/d2lang/d2/d2target"
 )
 
 func TestMarkdownViewportWithFallbackFonts(t *testing.T) {
@@ -71,4 +74,51 @@ func TestMarkdownFallbackFontPreservesShaping(t *testing.T) {
 	require.Contains(t, out, `overflow="visible"`)
 	require.NotContains(t, out, "textLength=")
 	require.NotContains(t, out, "text-anchor=")
+}
+
+func TestMarkdownStaticStrikeUsesViewerTextMetrics(t *testing.T) {
+	t.Parallel()
+	const md = "Hosts worker nodes for ~~other~~ clusters."
+	r := newMarkdownRenderer(nil, nil, nil)
+	render := func(source string, trans *d2target.MarkdownStrikeTransition) string {
+		t.Helper()
+		l, err := r.layout(source, "", 16, trans)
+		require.NoError(t, err)
+		return r.render(l, 0, 0, l.Width, l.Height, "", "", false, false, nil)
+	}
+	out := render(md, nil)
+	require.Contains(t, out, `overflow="visible"`)
+	require.Contains(t, out, `text-decoration="line-through">other</tspan>`)
+	require.NotContains(t, out, "<rect ")
+
+	// The measured rule must stay intact throughout a strike animation,
+	// including the displayed endpoint. A strike enclosing a differently
+	// colored link also needs one rule in the enclosing text's color.
+	for _, out := range []string{
+		render(md, &d2target.MarkdownStrikeTransition{From: "Hosts worker nodes for other clusters.", Progress: .5}),
+		render(md, &d2target.MarkdownStrikeTransition{From: "Hosts worker nodes for other clusters.", Progress: 1}),
+		render("A ~~word [link](https://example.com)~~", nil),
+	} {
+		require.Contains(t, out, `overflow="hidden"`)
+		require.Contains(t, out, "<rect ")
+		require.NotContains(t, out, `text-decoration="line-through"`)
+	}
+}
+
+func TestMarkdownFlowPreservesCustomStylesheetSelectors(t *testing.T) {
+	original := BaseStylesheet
+	t.Cleanup(func() { BaseStylesheet = original })
+	BaseStylesheet += "text.md-text[x] { fill: red }"
+	r := newMarkdownRenderer(nil, nil, nil)
+	for _, tc := range []struct{ source, overflow string }{
+		{"hello **wide** world", "visible"},
+		{"hello ~~wide~~ world", "hidden"},
+	} {
+		l, err := r.layout(tc.source, "", 16, nil)
+		require.NoError(t, err)
+		out := r.render(l, 0, 0, l.Width, l.Height, "", "", false, false, nil)
+		require.Contains(t, out, `overflow="`+tc.overflow+`"`)
+		require.Equal(t, 3, strings.Count(out, "<text x="))
+		require.NotContains(t, out, "<tspan")
+	}
 }

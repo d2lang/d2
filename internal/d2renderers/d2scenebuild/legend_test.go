@@ -2,15 +2,20 @@ package d2scenebuild
 
 import (
 	"context"
+	"encoding/xml"
 	"errors"
 	"image/color"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/d2lang/d2/d2renderers/d2fonts"
+	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2renderers/d2raster"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
+	"github.com/d2lang/d2/lib/textmeasure"
+	"github.com/stretchr/testify/require"
 )
 
 func TestBuildLegendPreservesEmptyItemAndSeparatorQuirks(t *testing.T) {
@@ -65,6 +70,75 @@ func TestBuildLegendPreservesEmptyItemAndSeparatorQuirks(t *testing.T) {
 	path, ok := separator.Primitive.(d2scene.Path)
 	if !ok || path.Stroke == nil || len(path.Stroke.Dashes) != 2 || path.Stroke.Dashes[0] != 2 || path.Stroke.Dashes[1] != 2 {
 		t.Fatalf("svg separator = %#v, want dashed path for raw non-empty connection slice", separator.Primitive)
+	}
+}
+
+func TestLegendTextFitsWithConfiguredFonts(t *testing.T) {
+	t.Parallel()
+	primary, mono := d2fonts.SourceCodePro, d2fonts.HandDrawn
+	ruler, err := textmeasure.NewRuler()
+	require.NoError(t, err)
+	for _, tc := range []struct{ name, title, shape, edge string }{
+		{"long title", "A legend title much wider than its rows", "A", "B"},
+		{"long shape label", "Key", "iiiiiiiiiiiiiiiiiiiiiiiiiiiiii", "B"},
+		{"long connection label", "Key", "A", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := legendTestDiagram()
+			d.FontFamily, d.MonoFontFamily = &primary, &mono
+			d.Root.FontFamily = "mono"
+			connection := legendConnection("edge", tc.edge)
+			connection.FontFamily = "mono"
+			d.Legend = &d2target.Legend{Label: tc.title, Shapes: []d2target.Shape{legendShape("shape", tc.shape)}, Connections: []d2target.Connection{connection}}
+
+			doc, err := Build(context.Background(), d, Options{})
+			require.NoError(t, err)
+			titleWidth, _ := ruler.Measure(mono.Font(legendFontSize+2, d2fonts.FONT_STYLE_BOLD), tc.title)
+			shapeWidth, _ := ruler.Measure(primary.Font(legendFontSize, d2fonts.FONT_STYLE_REGULAR), tc.shape)
+			edgeWidth, _ := ruler.Measure(mono.Font(legendFontSize, d2fonts.FONT_STYLE_REGULAR), tc.edge)
+			wantWidth := 2*legendPadding + max(titleWidth, legendIconSize+legendPadding+max(shapeWidth, edgeWidth))
+			panel := findSceneNode(t, doc.Root, "legend:panel").Primitive.(d2scene.Rect)
+			require.Equal(t, float64(wantWidth), panel.Box.Width)
+			roles := []struct {
+				id     string
+				family d2fonts.FontFamily
+				width  int
+			}{
+				{"legend:title", mono, titleWidth},
+				{"legend:shape:0:label", primary, shapeWidth},
+				{"legend:connection:0:label", mono, edgeWidth},
+			}
+			for _, row := range roles {
+				run := findSceneNode(t, doc.Root, row.id).Primitive.(d2scene.TextRun)
+				require.Equal(t, string(row.family), run.Font.Family)
+				require.Equal(t, float64(row.width), run.Ink.Width())
+			}
+
+			out, err := d2svg.Render(d, nil)
+			require.NoError(t, err)
+			var view struct {
+				Rects []struct {
+					Stroke string `xml:"stroke,attr"`
+					Width  int    `xml:"width,attr"`
+				} `xml:"svg>rect"`
+				Texts []struct {
+					Value string `xml:",chardata"`
+					Class string `xml:"class,attr"`
+				} `xml:"svg>text"`
+			}
+			require.NoError(t, xml.Unmarshal(out, &view))
+			require.NotEmpty(t, view.Rects)
+			rect := view.Rects[len(view.Rects)-1]
+			require.Equal(t, "#DEE1EB", rect.Stroke)
+			require.Equal(t, wantWidth, rect.Width)
+			classes := map[string]string{}
+			for _, text := range view.Texts {
+				classes[text.Value] = text.Class
+			}
+			require.Equal(t, "text-mono-bold", classes[tc.title])
+			require.Equal(t, "text", classes[tc.shape])
+			require.Equal(t, "text-mono", classes[tc.edge])
+		})
 	}
 }
 

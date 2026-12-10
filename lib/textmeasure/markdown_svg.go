@@ -98,6 +98,9 @@ type MarkdownPrimitive struct {
 	// TextLength fits the glyphs to Width. CSS paints a discretionary soft
 	// hyphen at one third of an em even inside D2's monospace code face.
 	TextLength bool
+	// The static SVG renderer can replace a marked strike rule and its text
+	// with text-decoration so the strike follows the viewer's font.
+	svgStrike bool
 }
 
 // MarkdownLayout contains the exact dimensions used by D2 layout and the
@@ -109,6 +112,8 @@ type MarkdownLayout struct {
 	// Corpus contains the visible source text used by the primitives. Renderers
 	// embedding subset fonts should include it.
 	Corpus string
+	// Transition frames, including endpoints, must use the measured rules.
+	animatedStrike bool
 }
 
 // MarkdownSVGPaint controls how a semantic role is emitted by SVG. Class is
@@ -129,26 +134,19 @@ type MarkdownSVGOptions struct {
 	// CompactNumbers omits trailing zeroes at the same coordinate precision.
 	// Leave off for stylesheets with selectors on the original attribute values.
 	CompactNumbers bool
-	// FitText fits ASCII text to its measured advance and centers single-run
-	// labels if the viewer ignores textLength. Leave other runs at their
-	// natural advances: shaping and fallback fonts can differ from the ruler.
+	// FitText lets contiguous styled text flow on each line. Fit ASCII text
+	// to its measured advance and center a single line if the viewer ignores
+	// textLength. Other scripts retain their naturally shaped advances.
 	FitText bool
+	// PreserveTextElements retains individual <text> elements when custom CSS
+	// can select the element name and its positioning attributes.
+	PreserveTextElements bool
 	// DisableLinks emits linked text without inner <a> elements. d2svg uses
 	// this when a Markdown label is already wrapped by a shape/connection link.
 	DisableLinks bool
 	// Underline applies D2's style.underline to every Markdown text primitive.
 	Underline         bool
 	UnderlineProgress *float64
-}
-
-// parseMarkdownBody parses rendered Markdown as an HTML document and returns
-// its body element, or nil if the document has none.
-func parseMarkdownBody(render string) (*html.Node, error) {
-	root, err := html.Parse(strings.NewReader(render))
-	if err != nil {
-		return nil, err
-	}
-	return firstElement(root, "body"), nil
 }
 
 // firstElement returns the first descendant of n with the given tag, in
@@ -203,15 +201,10 @@ func LayoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily,
 	if body == nil {
 		return &MarkdownLayout{}, nil
 	}
-	// Keep an untouched parse tree for D2's established graph-layout
-	// measurement. Native painting normalizes whitespace to CSS semantics, but
-	// measuring that normalized tree would subtly resize old diagrams (notably
-	// a newline immediately after <br> in mixed-Unicode content).
-	legacyBody, err := parseMarkdownBody(render)
-	if err != nil {
-		return nil, err
-	}
-	normalizeMarkdownWhitespaceTree(body)
+	// Measure the source whitespace for established graph dimensions; keep
+	// the normalized text to identify spaces that cross inline boundaries
+	// and apply it for native painting after measurement.
+	normalized := normalizedMarkdownText(body)
 
 	originalLineHeight := ruler.LineHeightFactor
 	originalBoundsWithDot := ruler.boundsWithDot
@@ -245,7 +238,10 @@ func LayoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily,
 	// D2's historical Markdown measurements are graph-layout API: changing them
 	// moves shapes and routes. Paint with browser-style CSS line boxes below,
 	// but retain those established outer dimensions.
-	rootAttrs := ruler.measureNode(0, legacyBody, fontFamily, monoFontFamily, fontSize, d2fonts.FONT_STYLE_REGULAR, false, false)
+	rootAttrs := ruler.measureNode(0, body, fontFamily, monoFontFamily, fontSize, d2fonts.FONT_STYLE_REGULAR, false, false, normalized)
+	for node, output := range normalized {
+		node.Data = output.String()
+	}
 	contentWidth := int(math.Ceil(rootAttrs.width))
 	contentHeight := int(math.Ceil(rootAttrs.height))
 	p.layout.Width = contentWidth
@@ -259,6 +255,42 @@ func LayoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily,
 	}
 	p.layout.Corpus = corpus.String()
 	return p.layout, nil
+}
+
+// FitSVGText returns the text-only layout for a naturally sized SVG label,
+// or nil when its viewport must retain the original clipping and geometry.
+// Static strike rules can travel with the glyphs. Keep the measured rules for
+// animation, backgrounds, and strikes whose color differs from the text.
+func (l *MarkdownLayout) FitSVGText(width, height int, preserveTextElements bool) *MarkdownLayout {
+	if width <= 0 || height <= 0 || width != l.Width || height != l.Height || len(l.Primitives) == 0 {
+		return nil
+	}
+	convertStrikes := false
+	for _, p := range l.Primitives {
+		if p.X < 0 || p.X+p.Width > float64(width) || p.Y < 0 || p.Y >= float64(height) {
+			return nil
+		}
+		if p.Kind != MarkdownTextPrimitive {
+			if preserveTextElements || p.Kind != MarkdownRectPrimitive || !p.svgStrike || l.animatedStrike || p.Y+p.Height > float64(height) {
+				return nil
+			}
+			convertStrikes = true
+		}
+	}
+	if !convertStrikes {
+		return l
+	}
+	text := *l
+	text.Primitives = make([]MarkdownPrimitive, 0, len(l.Primitives))
+	for _, p := range l.Primitives {
+		if p.Kind == MarkdownTextPrimitive {
+			if p.svgStrike {
+				p.Decoration = MarkdownTextDecorationLineThrough
+			}
+			text.Primitives = append(text.Primitives, p)
+		}
+	}
+	return &text
 }
 
 // SVG serializes a MarkdownLayout as native SVG elements. It deliberately
@@ -284,7 +316,7 @@ func (l *MarkdownLayout) SVG(opts MarkdownSVGOptions) string {
 
 	var out strings.Builder
 	fmt.Fprintf(&out, `<g class="%s">`, svg.EscapeText(opts.Class))
-	for _, primitive := range l.Primitives {
+	writePrimitive := func(primitive MarkdownPrimitive, span bool) {
 		classes := make([]string, 0, 3)
 		if primitive.Kind == MarkdownTextPrimitive {
 			classes = append(classes, "md-text")
@@ -335,7 +367,7 @@ func (l *MarkdownLayout) SVG(opts MarkdownSVGOptions) string {
 			if fill == "" {
 				fill = "currentColor"
 			}
-			fit := opts.FitText && primitive.Width > 0 && utf8.RuneCountInString(primitive.Text) == len(primitive.Text)
+			fit := !span && opts.FitText && primitive.Width > 0 && utf8.RuneCountInString(primitive.Text) == len(primitive.Text)
 			// A single line can use the space on either side if its substitute
 			// font is wider. Multiple lines keep their shared left edge.
 			center := fit && len(l.Primitives) == 1
@@ -343,18 +375,48 @@ func (l *MarkdownLayout) SVG(opts MarkdownSVGOptions) string {
 			if center {
 				x += primitive.Width / 2
 			}
+			weight, italic, synthesis := "", primitive.SyntheticItalic, ""
+			if opts.FitText && !opts.PreserveTextElements {
+				// Embedded font families already select the physical face. Request
+				// the same axes for a system substitute, without synthesizing them
+				// on top of the embedded face. Keep an explicitly synthetic axis.
+				switch primitive.Font {
+				case MarkdownFontBold, MarkdownFontMonoBold:
+					weight, synthesis = "bold", "font-synthesis-weight:none"
+				case MarkdownFontSemibold, MarkdownFontMonoSemibold:
+					weight, synthesis = "600", "font-synthesis-weight:none"
+				case MarkdownFontItalic, MarkdownFontMonoItalic:
+					italic, synthesis = true, "font-synthesis-style:none"
+				}
+			}
+			if primitive.SyntheticBold {
+				weight = "bold"
+			}
 			writeText := func(underline bool, clip string) {
-				fmt.Fprintf(&out, `<text x="%s" y="%s"%s fill="%s" font-size="%s" xml:space="preserve"`,
-					format(x), format(primitive.Y), classAttr, svg.EscapeText(fill), format(primitive.FontSize))
+				tag := "text"
+				if span {
+					tag = "tspan"
+					out.WriteString("<tspan")
+				} else {
+					fmt.Fprintf(&out, `<text x="%s" y="%s"`, format(x), format(primitive.Y))
+				}
+				fmt.Fprintf(&out, `%s fill="%s" font-size="%s" xml:space="preserve"`, classAttr, svg.EscapeText(fill), format(primitive.FontSize))
 				if center {
 					out.WriteString(` text-anchor="middle"`)
 				}
+				style := synthesis
 				if clip != "" {
 					if underline {
 						out.WriteString(` aria-hidden="true"`)
 						clip += ";user-select:none"
 					}
-					fmt.Fprintf(&out, ` style="clip-path:%s"`, clip)
+					if style != "" {
+						style += ";"
+					}
+					style += "clip-path:" + clip
+				}
+				if style != "" {
+					fmt.Fprintf(&out, ` style="%s"`, style)
 				}
 				decoration := string(primitive.Decoration)
 				if underline {
@@ -367,16 +429,16 @@ func (l *MarkdownLayout) SVG(opts MarkdownSVGOptions) string {
 				if decoration != "" {
 					fmt.Fprintf(&out, ` text-decoration="%s"`, svg.EscapeText(decoration))
 				}
-				if primitive.SyntheticBold {
-					out.WriteString(` font-weight="bold"`)
+				if weight != "" {
+					fmt.Fprintf(&out, ` font-weight="%s"`, weight)
 				}
-				if primitive.SyntheticItalic {
+				if italic {
 					out.WriteString(` font-style="italic"`)
 				}
 				if primitive.TextLength || fit {
 					fmt.Fprintf(&out, ` textLength="%s" lengthAdjust="spacingAndGlyphs"`, format(primitive.Width))
 				}
-				fmt.Fprintf(&out, `>%s</text>`, svg.EscapeText(primitive.Text))
+				fmt.Fprintf(&out, `>%s</%s>`, svg.EscapeText(primitive.Text), tag)
 			}
 			switch p := l.RunUnderlineProgress(primitive, opts.UnderlineProgress); {
 			case p == nil:
@@ -393,8 +455,60 @@ func (l *MarkdownLayout) SVG(opts MarkdownSVGOptions) string {
 			out.WriteString(`</a>`)
 		}
 	}
+
+	flow := opts.FitText && !opts.PreserveTextElements && (opts.UnderlineProgress == nil || *opts.UnderlineProgress <= 0 || *opts.UnderlineProgress >= 1)
+	for rest := l.Primitives; len(rest) > 0; {
+		line := rest[:1]
+		if flow {
+			line = markdownSVGLine(rest)
+		}
+		rest = rest[len(line):]
+		if len(line) == 1 {
+			writePrimitive(line[0], false)
+			continue
+		}
+
+		first, last := line[0], line[len(line)-1]
+		width := last.X + last.Width - first.X
+		ascii := true
+		for _, p := range line {
+			if utf8.RuneCountInString(p.Text) != len(p.Text) {
+				ascii = false
+				break
+			}
+		}
+		x := first.X
+		center := ascii && len(line) == len(l.Primitives)
+		if center {
+			x += width / 2
+		}
+		fmt.Fprintf(&out, `<text x="%s" y="%s" xml:space="preserve"`, format(x), format(first.Y))
+		if center {
+			out.WriteString(` text-anchor="middle"`)
+		}
+		if ascii {
+			fmt.Fprintf(&out, ` textLength="%s" lengthAdjust="spacingAndGlyphs"`, format(width))
+		}
+		out.WriteByte('>')
+		for _, p := range line {
+			writePrimitive(p, true)
+		}
+		out.WriteString(`</text>`)
+	}
 	out.WriteString(`</g>`)
 	return out.String()
+}
+
+// Without intermediate x coordinates, the viewer advances one text cursor with
+// its actual font. Keep deliberately spaced or individually fitted runs apart.
+func markdownSVGLine(rest []MarkdownPrimitive) []MarkdownPrimitive {
+	for i, p := range rest {
+		if p.Kind != MarkdownTextPrimitive || p.Width <= 0 || p.TextLength ||
+			(i > 0 && (p.Y != rest[0].Y || math.Abs(p.X-(rest[i-1].X+rest[i-1].Width)) > 1e-6)) {
+			return rest[:max(i, 1)]
+		}
+	}
+	return rest
 }
 
 // RunUnderlineProgress advances one pen across the label rather than starting
@@ -897,8 +1011,12 @@ func (p *markdownPainter) paintInlineNodes(nodes []*html.Node, x, y float64, ctx
 						Kind: MarkdownRectPrimitive, X: cursorX,
 						Y: markdownSnap(lineY + lineHeight/2), Height: 1,
 						FillRole: token.ctx.decorationRole, Decoration: MarkdownTextDecorationLineThrough,
+						svgStrike: true,
 					}
 				}
+				// A surrounding strike can have a different color from a nested
+				// link. Preserve the original continuous rule in that case.
+				span.svgStrike = span.svgStrike && token.ctx.decorationRole == token.ctx.role
 				span.Width = cursorX + token.width - span.X
 				decorationSpans[token.decorationGroup] = span
 			}
@@ -949,7 +1067,7 @@ func (p *markdownPainter) paintInlineNodes(nodes []*html.Node, x, y float64, ctx
 				Text: token.text, Font: token.ctx.fontRole(), FontSize: fontSize,
 				FillRole: token.ctx.role, Link: token.ctx.link, LinkTitle: token.ctx.linkTitle,
 				SyntheticBold: token.ctx.syntheticBold(), SyntheticItalic: token.ctx.syntheticItalic(),
-				TextLength: token.discretionaryHyphen,
+				TextLength: token.discretionaryHyphen, svgStrike: token.decorationGroup > 0,
 			})
 			cursorX += token.width
 		}

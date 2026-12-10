@@ -113,6 +113,11 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 	if g.Root.Style.StrokeWidth != nil {
 		diagram.Root.StrokeWidth = g.Root.StrokeWidth()
 	}
+	// The theme selects a role for board text. Keep the primary family
+	// available for labels that explicitly select style.font: default.
+	if g.Theme != nil && g.Theme.SpecialRules.Mono {
+		diagram.Root.FontFamily = "mono"
+	}
 	applyStyles(&diagram.Root, g.Root)
 	if g.Root.IsSequenceDiagramV2() {
 		diagram.Root.SequenceRole = "container"
@@ -127,9 +132,6 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 	diagram.Root.Annotation = toAnnotation(g.Root.Annotation, "")
 	if fontFamily == nil {
 		fontFamily = go2.Pointer(d2fonts.SourceSansPro)
-	}
-	if g.Theme != nil && g.Theme.SpecialRules.Mono {
-		fontFamily = go2.Pointer(d2fonts.SourceCodePro)
 	}
 	diagram.FontFamily = fontFamily
 	if monoFontFamily == nil {

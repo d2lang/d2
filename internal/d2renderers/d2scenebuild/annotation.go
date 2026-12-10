@@ -55,7 +55,7 @@ func (b *builder) buildAnnotations() ([]*d2scene.Node, error) {
 			root.Children = append(root.Children, ink)
 		}
 		if mark.LabelBox != nil && mark.LabelOpacity > 0 {
-			note, err := b.buildAnnotationText(object+" note", root.ID+":note", mark.Label, "", d2target.AnnotationFontSize, mark.LabelBox, mark.NotePaint)
+			note, err := b.buildAnnotationText(object+" note", root.ID+":note", mark.Label, b.diagram.Root.FontFamily, d2target.AnnotationFontSize, mark.LabelBox, mark.NotePaint)
 			if err != nil {
 				return nil, err
 			}
@@ -79,7 +79,7 @@ func (b *builder) buildAnnotations() ([]*d2scene.Node, error) {
 		if i == 0 {
 			id += ":leaving"
 		}
-		node, err := b.buildAnnotationText("board caption", id, caption.Label, "", d2target.CaptionFontSize, box, caption.CaptionPaint(libcolor.N1))
+		node, err := b.buildAnnotationText("board caption", id, caption.Label, b.diagram.Root.FontFamily, d2target.CaptionFontSize, box, caption.CaptionPaint(libcolor.N1))
 		if err != nil {
 			return nil, err
 		}

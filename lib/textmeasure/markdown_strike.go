@@ -176,7 +176,11 @@ func markdownWithoutStrike(source string) (string, [][2]int, bool) {
 // two different sets of strikes also needs the old positions to retain shared ink.
 func LayoutMarkdownStrikeFrame(from, to string, progress float64, ruler *Ruler, family, mono *d2fonts.FontFamily, size int) (*MarkdownLayout, error) {
 	layout := func(source string) (*MarkdownLayout, error) {
-		return LayoutMarkdown(source, ruler, family, mono, size)
+		l, err := LayoutMarkdown(source, ruler, family, mono, size)
+		if l != nil {
+			l.animatedStrike = true
+		}
+		return l, err
 	}
 	if progress <= 0 {
 		return layout(from)

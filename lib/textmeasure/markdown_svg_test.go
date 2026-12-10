@@ -1214,11 +1214,11 @@ func TestLayoutMarkdownCollapsesInlineWhitespace(t *testing.T) {
 		lines    int
 	}{
 		{name: "run", markdown: "hello     world", want: "hello world", lines: 1},
-		{name: "soft break between styles", markdown: "**foo**\n*bar*", want: "foobar", lines: 2},
+		{name: "soft break between styles", markdown: "**foo**\n*bar*", want: "foo bar", lines: 1},
 		{name: "run between styles", markdown: "**foo**   *bar*", want: "foo bar", lines: 1},
 		{name: "nested edges", markdown: "left  **bold**  right", want: "left bold right", lines: 1},
-		{name: "leading link whitespace", markdown: "a[ b](https://example.com)c", want: "abc", lines: 2},
-		{name: "trailing link whitespace", markdown: "a[b ](https://example.com)c", want: "abc", lines: 2},
+		{name: "leading link whitespace", markdown: "a[ b](https://example.com)c", want: "a bc", lines: 1},
+		{name: "trailing link whitespace", markdown: "a[b ](https://example.com)c", want: "ab c", lines: 1},
 		{name: "inline code", markdown: "a`b   c`d", want: "ab cd", lines: 1},
 		{name: "non-breaking spaces", markdown: "left&nbsp;&nbsp;right", want: "left\u00a0\u00a0right", lines: 1},
 	}

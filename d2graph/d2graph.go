@@ -2067,7 +2067,8 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		}
 	}
 
-	if err := g.setAnnotationDimensions(mtexts, ruler, fontFamily, monoFontFamily); err != nil {
+	boardFont := resolveStyleFont(g.Root.Style.Font, fontFamily, baseFontFamily, monoFontFamily)
+	if err := g.setAnnotationDimensions(mtexts, ruler, boardFont, monoFontFamily); err != nil {
 		return err
 	}
 
@@ -2134,10 +2135,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		}
 		obj.ApplyTextTransform()
 
-		objFontFamily := fontFamily
-		if obj.Style.Font != nil && strings.EqualFold(obj.Style.Font.Value, "default") {
-			objFontFamily = baseFontFamily
-		}
+		objFontFamily := resolveStyleFont(obj.Style.Font, fontFamily, baseFontFamily, monoFontFamily)
 		labelDims, err := obj.GetLabelSize(mtexts, ruler, objFontFamily, monoFontFamily)
 		if err != nil {
 			return err
@@ -2147,7 +2145,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		// if there is a desired width or height, fit to content box without inner label padding for smallest minimum size
 		withInnerLabelPadding := desiredWidth == 0 && desiredHeight == 0 && !compactHeader &&
 			dslShape != d2target.ShapeText && obj.Label.Value != ""
-		defaultDims, err := obj.GetDefaultSize(mtexts, ruler, fontFamily, monoFontFamily, *labelDims, withInnerLabelPadding)
+		defaultDims, err := obj.GetDefaultSize(mtexts, ruler, objFontFamily, monoFontFamily, *labelDims, withInnerLabelPadding)
 		if err != nil {
 			return err
 		}

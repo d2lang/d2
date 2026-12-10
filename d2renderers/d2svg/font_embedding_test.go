@@ -29,6 +29,18 @@ func TestEmbedFontsMatchesLegacy(t *testing.T) {
 	}
 }
 
+// Multi-board SVG CSS is generated from the assembled markup, without the
+// render-local Markdown corpus. A decoded entity in a tspan must reach its face.
+func TestEmbedFontsIncludesFlowingMarkdownText(t *testing.T) {
+	var css bytes.Buffer
+	source := `<g class="md md-native"><text><tspan class="md-text text-bold">&#x03A9;</tspan></text></g>`
+	embedFonts(&css, "diagram", source, nil, nil, "base", nil)
+	want := d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_BOLD).GetEncodedSubset("baseΩ")
+	if !strings.Contains(css.String(), want) {
+		t.Fatal("missing rendered Markdown character from the embedded bold face")
+	}
+}
+
 func TestNoEmptyFontStylesheet(t *testing.T) {
 	var buf bytes.Buffer
 	buf.WriteString("previous content")

@@ -1190,24 +1190,7 @@ func scenePath(commands []svg.PathCommand, fill d2scene.Paint, stroke *d2scene.S
 }
 
 func (b *builder) font(text d2target.Text) (d2scene.Font, error) {
-	family := d2fonts.SourceSansPro
-	if b.diagram.FontFamily != nil {
-		family = *b.diagram.FontFamily
-	}
-	switch {
-	case text.FontFamily == "", strings.EqualFold(text.FontFamily, "default"):
-		// DEFAULT is a role, not a concrete bundled font. Keep the diagram's
-		// configured primary family when it has one.
-	case strings.EqualFold(text.FontFamily, "mono"):
-		family = d2fonts.SourceCodePro
-		if b.diagram.MonoFontFamily != nil {
-			family = *b.diagram.MonoFontFamily
-		}
-	default:
-		if mapped, ok := d2fonts.LookupFamily(text.FontFamily); ok {
-			family = mapped
-		}
-	}
+	family := b.diagram.ResolveFontFamily(text.FontFamily)
 	style := d2fonts.FONT_STYLE_REGULAR
 	if text.Bold {
 		style = d2fonts.FONT_STYLE_BOLD

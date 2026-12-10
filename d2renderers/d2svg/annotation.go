@@ -67,7 +67,7 @@ func drawAnnotations(writer *objectWriter, diagram *d2target.Diagram, inkTL, ink
 			fmt.Fprint(writer, svg.CloseElement("g"))
 		}
 		if mark.LabelBox != nil && mark.LabelOpacity > 0 {
-			if err := drawAnnotationText(writer, markdown, mark.Label, "", d2target.AnnotationFontSize, mark.LabelBox, mark.NotePaint, mark.LabelOpacity); err != nil {
+			if err := drawAnnotationText(writer, markdown, mark.Label, diagram.Root.FontFamily, d2target.AnnotationFontSize, mark.LabelBox, mark.NotePaint, mark.LabelOpacity); err != nil {
 				return err
 			}
 		}
@@ -84,7 +84,7 @@ func drawAnnotations(writer *objectWriter, diagram *d2target.Diagram, inkTL, ink
 			continue
 		}
 		fmt.Fprint(writer, svg.OpenElement("g", svg.Attr("class", "annotation caption")))
-		if err := drawAnnotationText(writer, markdown, caption.Label, "", d2target.CaptionFontSize, box, caption.CaptionPaint(color.N1), caption.CaptionOpacity()); err != nil {
+		if err := drawAnnotationText(writer, markdown, caption.Label, diagram.Root.FontFamily, d2target.CaptionFontSize, box, caption.CaptionPaint(color.N1), caption.CaptionOpacity()); err != nil {
 			return err
 		}
 		fmt.Fprint(writer, svg.CloseElement("g"))

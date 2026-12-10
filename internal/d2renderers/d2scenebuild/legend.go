@@ -10,7 +10,6 @@ import (
 	"github.com/d2lang/d2/internal/d2renderers/borderplan"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/lib/geo"
@@ -39,8 +38,7 @@ type legendLayout struct {
 	width  int
 	height int
 
-	maxLabelWidth        int
-	itemCount            int
+	hasItems             bool
 	shapeDimensions      []legendItemDimensions
 	connectionDimensions []legendItemDimensions
 	titleDimensions      legendItemDimensions
@@ -168,13 +166,14 @@ func (b *builder) measureLegend(tl, br d2target.Point) (*legendLayout, error) {
 		connectionDimensions: make([]legendItemDimensions, len(legend.Connections)),
 	}
 	totalHeight := int64(legendPadding + legendFontSize + legendItemSpacing)
-	itemCount := 0
+	itemCount, maxLabelWidth := 0, 0
 	measure := func(object, value, family string) (legendItemDimensions, error) {
 		if err := b.ctx.Err(); err != nil {
 			return legendItemDimensions{}, err
 		}
 		mtext := &d2target.MText{Text: value, FontSize: legendFontSize}
-		dimensions := d2graph.GetTextDimensions(nil, ruler, mtext, legendFontToFamily(family))
+		font := b.diagram.ResolveFontFamily(family)
+		dimensions := d2graph.GetTextDimensions(nil, ruler, mtext, &font)
 		if dimensions == nil || dimensions.Width < 0 || dimensions.Height < 0 {
 			return legendItemDimensions{}, fmt.Errorf("scene: %s has invalid measured text dimensions", object)
 		}
@@ -188,7 +187,7 @@ func (b *builder) measureLegend(tl, br d2target.Point) (*legendLayout, error) {
 			return fmt.Errorf("scene: %s causes legend height to exceed the platform integer domain", object)
 		}
 		totalHeight += increment
-		layout.maxLabelWidth = maxInt(layout.maxLabelWidth, dimensions.width)
+		maxLabelWidth = maxInt(maxLabelWidth, dimensions.width)
 		itemCount++
 		return nil
 	}
@@ -232,15 +231,33 @@ func (b *builder) measureLegend(tl, br d2target.Point) (*legendLayout, error) {
 	} else {
 		totalHeight += legendPadding * 6 / 5
 	}
+	title := legend.Label
+	if title == "" {
+		title = "Legend"
+	}
+	titleFamily := b.diagram.ResolveFontFamily(b.diagram.Root.FontFamily)
+	titleText := &d2target.MText{Text: title, FontSize: legendFontSize + 2, IsBold: true}
+	titleDimensions := d2graph.GetTextDimensions(nil, ruler, titleText, &titleFamily)
+	if titleDimensions == nil || titleDimensions.Width < 0 || titleDimensions.Height < 0 {
+		return nil, fmt.Errorf("scene: legend title has invalid measured text dimensions")
+	}
+	layout.titleDimensions = legendItemDimensions{width: titleDimensions.Width, height: titleDimensions.Height}
 	maxPlatform := int64(^uint(0) >> 1)
 	if totalHeight <= 0 || totalHeight > maxPlatform {
 		return nil, fmt.Errorf("scene: legend height exceeds the platform integer domain")
 	}
 	legendWidth := int64(legendPadding*2 + legendIconSize + legendPadding)
-	if int64(layout.maxLabelWidth) > maxPlatform-legendWidth {
+	if int64(maxLabelWidth) > maxPlatform-legendWidth {
 		return nil, fmt.Errorf("scene: legend width exceeds the platform integer domain")
 	}
-	legendWidth += int64(layout.maxLabelWidth)
+	legendWidth += int64(maxLabelWidth)
+	layout.hasItems = itemCount > 0
+	if layout.hasItems {
+		if int64(titleDimensions.Width) > maxPlatform-2*legendPadding {
+			return nil, fmt.Errorf("scene: legend title width exceeds the platform integer domain")
+		}
+		legendWidth = max(legendWidth, int64(titleDimensions.Width)+2*legendPadding)
+	}
 	legendX, ok := checkedAdd(int64(br.X), legendCornerPadding, -maxPlatform-1, maxPlatform)
 	if !ok {
 		return nil, fmt.Errorf("scene: legend x position exceeds the platform integer domain")
@@ -270,31 +287,11 @@ func (b *builder) measureLegend(tl, br d2target.Point) (*legendLayout, error) {
 		}
 	}
 
-	title := legend.Label
-	if title == "" {
-		title = "Legend"
-	}
-	titleFamily := b.diagram.FontFamily
-	titleText := &d2target.MText{Text: title, FontSize: legendFontSize + 2, IsBold: true}
-	titleDimensions := d2graph.GetTextDimensions(nil, ruler, titleText, titleFamily)
-	if titleDimensions == nil || titleDimensions.Width < 0 || titleDimensions.Height < 0 {
-		return nil, fmt.Errorf("scene: legend title has invalid measured text dimensions")
-	}
-	layout.titleDimensions = legendItemDimensions{width: titleDimensions.Width, height: titleDimensions.Height}
-	layout.itemCount = itemCount
 	return layout, b.ctx.Err()
 }
 
-func legendFontToFamily(fontFamily string) *d2fonts.FontFamily {
-	family, ok := d2fonts.LookupFamily(fontFamily)
-	if !ok {
-		return nil
-	}
-	return &family
-}
-
 func (layout *legendLayout) expandViewBox(left, top, width, height int, pad int64) (int, int, int, int, error) {
-	if layout == nil || layout.maxLabelWidth <= 0 {
+	if layout == nil || !layout.hasItems {
 		return left, top, width, height, nil
 	}
 	maxPlatform := int64(^uint(0) >> 1)
@@ -387,7 +384,7 @@ func (b *builder) buildLegend(layout *legendLayout) (*d2scene.Node, error) {
 	if title == "" {
 		title = "Legend"
 	}
-	titleFont, err := b.font(d2target.Text{FontSize: legendFontSize + 2, Bold: true})
+	titleFont, err := b.font(d2target.Text{FontSize: legendFontSize + 2, FontFamily: b.diagram.Root.FontFamily, Bold: true})
 	if err != nil {
 		return nil, fmt.Errorf("scene: legend title: %w", err)
 	}
@@ -401,13 +398,6 @@ func (b *builder) buildLegend(layout *legendLayout) (*d2scene.Node, error) {
 	titleNode.ID = "legend:title"
 	legend.Children = append(legend.Children, titleNode)
 
-	var itemFont d2scene.Font
-	if layout.itemCount > 0 {
-		itemFont, err = b.font(d2target.Text{FontSize: legendFontSize})
-		if err != nil {
-			return nil, fmt.Errorf("scene: legend item: %w", err)
-		}
-	}
 	currentY := layout.y + legendPadding*2 + legendFontSize
 	shapeCount := 0
 	for index, targetShape := range b.diagram.Legend.Shapes {
@@ -427,6 +417,10 @@ func (b *builder) buildLegend(layout *legendLayout) (*d2scene.Node, error) {
 		rowHeight := maxInt(dimensions.height, legendIconSize)
 		textX := float64(iconX + legendIconSize + legendPadding)
 		textY := float64(currentY + rowHeight/2 + int(float64(dimensions.height)*.3))
+		itemFont, err := b.font(d2target.Text{FontSize: legendFontSize, FontFamily: targetShape.FontFamily})
+		if err != nil {
+			return nil, fmt.Errorf("scene: legend item: %w", err)
+		}
 		text := d2scene.NewNode(d2scene.TextRun{
 			Text: legendRenderedText(targetShape.Label), Origin: d2scene.Point{X: textX, Y: textY}, Anchor: d2scene.AnchorStart,
 			Font: itemFont, Fill: textPaint, Ink: legendTextInk(textX, textY, dimensions),
@@ -471,6 +465,10 @@ func (b *builder) buildLegend(layout *legendLayout) (*d2scene.Node, error) {
 		rowHeight := maxInt(dimensions.height, legendIconSize)
 		textX := float64(iconX + legendIconSize + legendPadding)
 		textY := float64(currentY + rowHeight/2 + int(float64(dimensions.height)*.2))
+		itemFont, err := b.font(d2target.Text{FontSize: legendFontSize, FontFamily: connection.FontFamily})
+		if err != nil {
+			return nil, fmt.Errorf("scene: legend item: %w", err)
+		}
 		text := d2scene.NewNode(d2scene.TextRun{
 			Text: legendRenderedText(connection.Label), Origin: d2scene.Point{X: textX, Y: textY}, Anchor: d2scene.AnchorStart,
 			Font: itemFont, Fill: textPaint, Ink: legendTextInk(textX, textY, dimensions),

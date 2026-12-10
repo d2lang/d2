@@ -943,6 +943,25 @@ func (diagram Diagram) appendCorpus(corpus *strings.Builder) {
 	}
 }
 
+// ResolveFontFamily returns the configured font for a diagram text role.
+func (diagram *Diagram) ResolveFontFamily(role string) d2fonts.FontFamily {
+	if strings.EqualFold(role, "mono") {
+		if diagram.MonoFontFamily != nil && *diagram.MonoFontFamily != "" {
+			return *diagram.MonoFontFamily
+		}
+		return d2fonts.SourceCodePro
+	}
+	if role != "" && !strings.EqualFold(role, "default") {
+		if family, ok := d2fonts.LookupFamily(role); ok {
+			return family
+		}
+	}
+	if diagram.FontFamily != nil && *diagram.FontFamily != "" {
+		return *diagram.FontFamily
+	}
+	return d2fonts.SourceSansPro
+}
+
 func NewDiagram() *Diagram {
 	return &Diagram{
 		Root: Shape{

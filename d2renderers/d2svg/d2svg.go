@@ -198,8 +198,8 @@ func dimensions(diagram *d2target.Diagram, pad int, tl, br d2target.Point) (left
 	if hasLegend(diagram) {
 		ruler, err := textmeasure.NewRuler()
 		if err == nil && ruler != nil {
-			legendHeight, maxLabelWidth, rows := measureLegend(diagram.Legend, ruler)
-			left, top, width, height = fitLegend(left, top, width, height, pad, tl, br, legendBoxHeight(diagram.Legend, legendHeight, rows), maxLabelWidth)
+			legendHeight, contentWidth, rows := measureLegend(diagram, ruler)
+			left, top, width, height = fitLegend(left, top, width, height, pad, tl, br, legendBoxHeight(diagram.Legend, legendHeight, rows), contentWidth)
 		}
 	}
 	return left, top, width, height
@@ -210,24 +210,29 @@ func hasLegend(diagram *d2target.Diagram) bool {
 }
 
 // legendLabelSize measures one legend label.
-func legendLabelSize(ruler *textmeasure.Ruler, text, fontFamily string) *d2target.TextDimensions {
-	mtext := &d2target.MText{
-		Text:     text,
-		FontSize: legendFontSize,
+func legendLabelSize(diagram *d2target.Diagram, ruler *textmeasure.Ruler, label d2target.MText, role string) *d2target.TextDimensions {
+	family := diagram.ResolveFontFamily(role)
+	return d2graph.GetTextDimensions(nil, ruler, &label, &family)
+}
+
+func legendTitle(legend *d2target.Legend) string {
+	if legend.Label != "" {
+		return legend.Label
 	}
-	return d2graph.GetTextDimensions(nil, ruler, mtext, fontToFamily(fontFamily))
+	return "Legend"
 }
 
 // measureLegend returns the height of a legend's title and labeled rows
-// (without bottom padding), its widest label and its number of labeled rows.
-func measureLegend(legend *d2target.Legend, ruler *textmeasure.Ruler) (height, maxLabelWidth, rows int) {
+// (without bottom padding), its content width and its number of labeled rows.
+func measureLegend(diagram *d2target.Diagram, ruler *textmeasure.Ruler) (height, contentWidth, rows int) {
+	legend := diagram.Legend
 	height = legendPadding + legendFontSize + legendItemSpacing
 	row := func(text, fontFamily string) {
 		if text == "" {
 			return
 		}
-		dims := legendLabelSize(ruler, text, fontFamily)
-		maxLabelWidth = max(maxLabelWidth, dims.Width)
+		dims := legendLabelSize(diagram, ruler, d2target.MText{Text: text, FontSize: legendFontSize}, fontFamily)
+		contentWidth = max(contentWidth, legendIconSize+legendPadding+dims.Width)
 		height += max(dims.Height, legendIconSize) + legendItemSpacing
 		rows++
 	}
@@ -239,8 +244,10 @@ func measureLegend(legend *d2target.Legend, ruler *textmeasure.Ruler) (height, m
 	}
 	if rows > 0 {
 		height -= legendItemSpacing / 2
+		title := d2target.MText{Text: legendTitle(legend), FontSize: legendFontSize + 2, IsBold: true}
+		contentWidth = max(contentWidth, legendLabelSize(diagram, ruler, title, diagram.Root.FontFamily).Width)
 	}
-	return height, maxLabelWidth, rows
+	return height, contentWidth, rows
 }
 
 // legendBoxHeight adds the bottom padding renderLegend draws below the rows.
@@ -251,8 +258,8 @@ func legendBoxHeight(legend *d2target.Legend, height, rows int) int {
 	return height + legendPadding*1.2
 }
 
-func legendWidth(maxLabelWidth int) int {
-	return legendPadding*2 + legendIconSize + legendPadding + maxLabelWidth
+func legendWidth(contentWidth int) int {
+	return legendPadding*2 + max(legendIconSize+legendPadding, contentWidth)
 }
 
 // legendY is the top of a legend of the given height, bottom-aligned with the
@@ -262,12 +269,12 @@ func legendY(tl, br d2target.Point, legendHeight int) int {
 }
 
 // fitLegend grows the viewport to include a legend right of the diagram.
-func fitLegend(left, top, width, height, pad int, tl, br d2target.Point, legendHeight, maxLabelWidth int) (int, int, int, int) {
-	if legendHeight <= 0 || maxLabelWidth <= 0 {
+func fitLegend(left, top, width, height, pad int, tl, br d2target.Point, legendHeight, contentWidth int) (int, int, int, int) {
+	if legendHeight <= 0 || contentWidth <= 0 {
 		return left, top, width, height
 	}
 	y := legendY(tl, br, legendHeight)
-	if legendRight := br.X + legendCornerPadding + legendWidth(maxLabelWidth); left+width < legendRight {
+	if legendRight := br.X + legendCornerPadding + legendWidth(contentWidth); left+width < legendRight {
 		width = legendRight - left + pad/2
 	}
 	if y < top {
@@ -297,9 +304,9 @@ func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 		return err
 	}
 
-	totalHeight, maxLabelWidth, rows := measureLegend(diagram.Legend, ruler)
+	totalHeight, contentWidth, rows := measureLegend(diagram, ruler)
 	totalHeight = legendBoxHeight(diagram.Legend, totalHeight, rows)
-	legendWidth := legendWidth(maxLabelWidth)
+	legendWidth := legendWidth(contentWidth)
 	legendX := br.X + legendCornerPadding
 	legendY := legendY(tl, br, totalHeight)
 
@@ -321,12 +328,12 @@ func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 	}
 	fmt.Fprint(buf, legendEl.Render())
 
-	legendLabel := "Legend"
-	if diagram.Legend.Label != "" {
-		legendLabel = diagram.Legend.Label
+	writeLabel := func(label, role string, x, y, size int, bold bool) {
+		class := textClass(d2target.Text{FontFamily: role, Bold: bold})
+		fmt.Fprint(buf, svg.OpenElement("text", svg.Attr("class", class), svg.IntAttr("x", x), svg.IntAttr("y", y),
+			svg.Attr("style", fmt.Sprintf("font-size: %dpx;", size))), svg.EscapeText(label), svg.CloseElement("text"))
 	}
-	fmt.Fprintf(buf, `<text class="text-bold" x="%d" y="%d" style="font-size: %dpx;">%s</text>`,
-		legendX+legendPadding, legendY+legendPadding+legendFontSize, legendFontSize+2, svg.EscapeText(legendLabel))
+	writeLabel(legendTitle(diagram.Legend), diagram.Root.FontFamily, legendX+legendPadding, legendY+legendPadding+legendFontSize, legendFontSize+2, true)
 
 	currentY := legendY + legendPadding*2 + legendFontSize
 	iconX := legendX + legendPadding
@@ -334,12 +341,10 @@ func renderLegend(buf *bytes.Buffer, diagram *d2target.Diagram, diagramHash stri
 	// row's middle by that fraction of the text height.
 	row := func(text, fontFamily, icon string, baseline float64) {
 		fmt.Fprint(buf, icon)
-		dims := legendLabelSize(ruler, text, fontFamily)
+		dims := legendLabelSize(diagram, ruler, d2target.MText{Text: text, FontSize: legendFontSize}, fontFamily)
 		rowHeight := max(dims.Height, legendIconSize)
 		textY := currentY + rowHeight/2 + int(float64(dims.Height)*baseline)
-		fmt.Fprintf(buf, `<text class="text" x="%d" y="%d" style="font-size: %dpx;">%s</text>`,
-			iconX+legendIconSize+legendPadding, textY, legendFontSize,
-			svg.EscapeText(text))
+		writeLabel(text, fontFamily, iconX+legendIconSize+legendPadding, textY, legendFontSize, false)
 		currentY += rowHeight + legendItemSpacing
 	}
 
@@ -1004,7 +1009,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 			number := svgtheme.NewThemableElement("text", inlineTheme)
 			number.X, number.Y = labelTL.X, labelTL.Y+float64(connection.FontSize)
 			number.ClassName = "text"
-			if connection.FontFamily == "mono" {
+			if strings.EqualFold(connection.FontFamily, "mono") {
 				number.ClassName = "text-mono"
 			}
 			if connection.Bold {
@@ -1116,7 +1121,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 // textClass is the font class of a plain text label.
 func textClass(t d2target.Text) string {
 	class := "text"
-	if t.FontFamily == "mono" {
+	if strings.EqualFold(t.FontFamily, "mono") {
 		class = "text-mono"
 	}
 	if t.Bold {
@@ -2340,7 +2345,7 @@ func writeFontCSS(buf *bytes.Buffer, diagramHash, source string, fontFamily *d2f
 
 }
 
-var nativeMarkdownTextPattern = regexp.MustCompile(`<text\b[^>]*\bclass="[^"]*\bmd-text\b[^"]*"[^>]*>([^<]*)</text>`)
+var nativeMarkdownTextPattern = regexp.MustCompile(`<(?:text|tspan)\b[^>]*\bclass="[^"]*\bmd-text\b[^"]*"[^>]*>([^<]*)</(?:text|tspan)>`)
 
 // appendOnTriggerLazy avoids constructing a font subset unless its CSS is used.
 func appendOnTriggerLazy(buf *bytes.Buffer, source string, triggers []string, newContent func() string) {
@@ -2575,8 +2580,8 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 		// The viewport also fits the legend without its bottom padding.
 		ruler, _ := textmeasure.NewRuler()
 		if ruler != nil {
-			legendHeight, maxLabelWidth, _ := measureLegend(diagram.Legend, ruler)
-			left, top, w, h = fitLegend(left, top, w, h, pad, tl, br, legendHeight+legendPadding, maxLabelWidth)
+			legendHeight, contentWidth, _ := measureLegend(diagram, ruler)
+			left, top, w, h = fitLegend(left, top, w, h, pad, tl, br, legendHeight+legendPadding, contentWidth)
 		}
 	}
 	if w < 0 || h < 0 {

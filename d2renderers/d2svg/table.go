@@ -72,7 +72,7 @@ func tableHeader(writer *objectWriter, diagramHash string, shape d2target.Shape,
 		textEl.X = tl.X
 		textEl.Y = tl.Y + textHeight*3/4
 		textEl.Fill = shape.GetFontColor()
-		textEl.ClassName = "text"
+		textEl.ClassName = textClass(d2target.Text{FontFamily: shape.FontFamily})
 		if shape.IsSequenceHeader() {
 			textEl.ClassName = textClass(shape.Text)
 		}
@@ -97,7 +97,7 @@ func tableRow(writer *objectWriter, shape d2target.Shape, box *geo.Box, nameText
 	textEl.X = nameTL.X
 	textEl.Y = nameTL.Y + fontSize*3/4
 	textEl.Fill = shape.PrimaryAccentColor
-	textEl.ClassName = "text"
+	textEl.ClassName = textClass(d2target.Text{FontFamily: shape.FontFamily})
 	textEl.Style = fmt.Sprintf("text-anchor:%s;font-size:%vpx", "start", fontSize)
 	writer.text(textEl, nameText)
 
