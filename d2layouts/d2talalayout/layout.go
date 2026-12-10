@@ -265,6 +265,7 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		workCtx, cancelWork = context.WithCancel(ctx)
 	}
 	defer cancelWork()
+	workCtx = hierarchy.WithWrittenOrder(workCtx, input.graph)
 	if denseResult, ok, err := tryDenseDirectedLayout(workCtx, graph, input, false); err != nil {
 		if workCtx.Err() != nil {
 			return err
