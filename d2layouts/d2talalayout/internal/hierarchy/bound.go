@@ -2,11 +2,13 @@ package hierarchy
 
 import (
 	"context"
+	"math"
 	"math/rand"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 // BoundScopes returns the scopes that shape: hierarchy asks to rank and the
@@ -224,8 +226,8 @@ func unrankedFramePart(pairs [][2]*layoutgraph.Node) bool {
 // from the deepest scope: a child container is laid out again inside only when
 // it is such a scope itself, and any other keeps its arrangement and moves as
 // one block, so nothing is ranked because a scope around it is. A scope that is
-// not ranked again makes room for a child that grew (makeRoom). A scope's
-// direction is its own, else down. It drops the nears that placement derived
+// not ranked again fits its inside to a child that changed size (makeRoom). A
+// scope's direction is its own, else down. It drops the nears that placement derived
 // and the clusters of the children of every scope it ranks, and keeps the
 // nears in authored (each shape's ID to the ID of the shape it was written to
 // be near). A child written to be near a shape that a sibling holds, and joined
@@ -258,25 +260,29 @@ func PlaceBound(ctx context.Context, g *layoutgraph.Graph, order map[layoutgraph
 }
 
 // settle places the bound scopes at and below parent, each one after the
-// scopes inside it, and makes room in parent for a child that grew.
+// scopes inside it, and fits the rest of parent's inside to a child that
+// changed size (makeRoom).
 func (p *nestedPlacement) settle(ctx context.Context, parent *layoutgraph.Node) (bool, error) {
 	g := p.g
-	type grown struct {
-		child *layoutgraph.Node
-		was   geo.Box
+	type resized struct {
+		child         *layoutgraph.Node
+		width, height float64
 	}
-	var changed []grown
+	var changed []resized
 	for _, child := range g.Containers[parent] {
 		if !child.IsContainer() || !p.holds[child] {
 			continue
 		}
-		was := geo.Box{TopLeft: geo.NewPoint(child.TopLeft.X, child.TopLeft.Y), Width: child.Width, Height: child.Height}
+		at, width, height := *child.TopLeft, child.Width, child.Height
 		ok, err := p.settle(ctx, child)
 		if !ok || err != nil {
 			return false, err
 		}
-		if *child.TopLeft != *was.TopLeft || child.Width != was.Width || child.Height != was.Height {
-			changed = append(changed, grown{child, was})
+		// The child keeps its top left corner. Put it back now, so that the
+		// room made for a child before it moves it with the rest.
+		child.MoveWithChildren(at.X-child.TopLeft.X, at.Y-child.TopLeft.Y)
+		if child.Width != width || child.Height != height {
+			changed = append(changed, resized{child, width, height})
 		}
 	}
 	if p.bound[parent] {
@@ -286,7 +292,7 @@ func (p *nestedPlacement) settle(ctx context.Context, parent *layoutgraph.Node) 
 		return p.scope(ctx, parent, geo.Bottom)
 	}
 	for _, c := range changed {
-		if !p.makeRoom(parent, c.child, c.was) {
+		if !p.makeRoom(parent, c.child, c.width, c.height) {
 			return false, nil
 		}
 	}
@@ -390,81 +396,279 @@ func (p *nestedPlacement) forgetDerivedNearsAndCluster(n *layoutgraph.Node) {
 	}
 }
 
-// makeRoom keeps child, which grew from the box was, clear of the rest of
-// parent's inside without laying parent out again. child keeps its top left
-// corner. Every shape of parent that starts right of was moves right by the
-// width child gained, every one that starts below it moves down by the height
-// child gained, and a container that reaches across either line grows by as
-// much, as does parent. The steps of a run move as one shape, from where the
-// run starts, so their chevrons still interlock. Shapes keep their order along
-// both axes, so a connection that ran forward still does. It fails if a shape
-// with a fixed position would have to move.
-func (p *nestedPlacement) makeRoom(parent, child *layoutgraph.Node, was geo.Box) bool {
+// makeRoom fits the rest of parent's inside, without laying parent out again,
+// to child, which was width by height and keeps its top left corner. When
+// child grew, every shape of parent that starts right of its old box moves
+// right by the width it gained, every one that starts below it moves down by
+// the height it gained, and a container that reaches across either line grows
+// by as much, as does parent. When it shrank, the shapes past its old box move
+// back toward it (closeUp). The steps of a run move as one shape, from where
+// the run starts, so their chevrons still interlock. Shapes keep their order
+// along both axes, so a connection that ran forward still does. It fails if a
+// shape with a fixed position would have to move out of the way.
+func (p *nestedPlacement) makeRoom(parent, child *layoutgraph.Node, width, height float64) bool {
 	g := p.g
-	child.MoveWithChildren(was.TopLeft.X-child.TopLeft.X, was.TopLeft.Y-child.TopLeft.Y)
-	x, y := was.TopLeft.X+was.Width, was.TopLeft.Y+was.Height
-	dx, dy := max(0, child.Width-was.Width), max(0, child.Height-was.Height)
-	if dx == 0 && dy == 0 {
-		return true
+	x, y := child.TopLeft.X+width, child.TopLeft.Y+height
+	dx, dy := max(0, child.Width-width), max(0, child.Height-height)
+	if dx > 0 || dy > 0 {
+		start := runStarts()
+		type move struct {
+			n      *layoutgraph.Node
+			mx, my bool
+		}
+		var moved []move
+		for _, n := range g.Nodes {
+			// A node counts as its own descendant: child and parent are not
+			// among the shapes that make room.
+			if n == parent || n.TopLeft == nil || n.IsDescendantOf(child) || (parent != nil && !n.IsDescendantOf(parent)) {
+				continue
+			}
+			at := start(n)
+			mx, my := dx > 0 && at.X >= x, dy > 0 && at.Y >= y
+			gx := dx > 0 && n.IsContainer() && !mx && n.TopLeft.X+n.Width > x
+			gy := dy > 0 && n.IsContainer() && !my && n.TopLeft.Y+n.Height > y
+			if (mx || my || gx || gy) && n.FixedTopLeft != nil {
+				return false
+			}
+			moved = append(moved, move{n, mx, my})
+		}
+		for _, m := range moved {
+			n := m.n
+			if m.mx {
+				n.TopLeft.X += dx
+			} else if dx > 0 && n.IsContainer() && n.TopLeft.X+n.Width > x {
+				n.Width += dx
+			}
+			if m.my {
+				n.TopLeft.Y += dy
+			} else if dy > 0 && n.IsContainer() && n.TopLeft.Y+n.Height > y {
+				n.Height += dy
+			}
+		}
+		if parent != nil {
+			if parent.FixedTopLeft != nil {
+				return false
+			}
+			at := *parent.TopLeft
+			parent.Width += dx
+			parent.Height += dy
+			if !parent.Shape.IsRectangular() || parent.Shape.AspectRatio1() {
+				// Other shapes hold their content in a smaller box that does
+				// not grow with them one to one. Fit the shape round its
+				// content again and keep its top left corner.
+				parent.WrapChildren()
+				parent.MoveWithChildren(at.X-parent.TopLeft.X, at.Y-parent.TopLeft.Y)
+			}
+		}
 	}
-	runStarts := make(map[*layoutgraph.Sequence]*geo.Point)
-	start := func(n *layoutgraph.Node) geo.Point {
+	if child.Height < height {
+		p.closeUp(parent, child, y, height-child.Height, false)
+	}
+	if child.Width < width {
+		p.closeUp(parent, child, x, width-child.Width, true)
+	}
+	return true
+}
+
+// closeUp gives back the room that child, which shrank by lost along one axis
+// (x when alongX), no longer takes: the shapes of parent that start past line,
+// where child used to end, move back toward it together, as makeRoom moves
+// them away from a child that grew. They move by lost, or by as much less as
+// keeps each ConnectedNodeGap clear of every shape that stays where the two
+// meet across the axis, keeps each inside the containers that stay round it
+// no nearer their start than their nearest shape, and keeps a connection
+// between a shape that moves and one that stays running the way it ran, with
+// that gap and the room for its label between them. Then a container that
+// reaches across line, parent among them, ends as far past its shapes as it
+// did. Nothing moves when a shape with a fixed position would have to.
+func (p *nestedPlacement) closeUp(parent, child *layoutgraph.Node, line, lost float64, alongX bool) {
+	g := p.g
+	span := func(n *layoutgraph.Node) (lo, hi, acrossLo, acrossHi float64) {
+		if alongX {
+			return n.TopLeft.X, n.TopLeft.X + n.Width, n.TopLeft.Y, n.TopLeft.Y + n.Height
+		}
+		return n.TopLeft.Y, n.TopLeft.Y + n.Height, n.TopLeft.X, n.TopLeft.X + n.Width
+	}
+	start := runStarts()
+	moves := make(map[*layoutgraph.Node]bool)
+	var movers, stays []*layoutgraph.Node
+	for _, n := range g.Nodes {
+		if n == parent || n.TopLeft == nil || (n != child && n.IsDescendantOf(child)) || (parent != nil && !n.IsDescendantOf(parent)) {
+			continue
+		}
+		if at := start(n); (alongX && at.X < line) || (!alongX && at.Y < line) {
+			stays = append(stays, n)
+			continue
+		}
+		if n.FixedTopLeft != nil {
+			return
+		}
+		moves[n] = true
+		movers = append(movers, n)
+	}
+	// reach is span widened by the outside labels, icons and loops of n.
+	reach := func(n *layoutgraph.Node) (lo, hi, acrossLo, acrossHi float64) {
+		lo, hi, acrossLo, acrossHi = span(n)
+		left, top, right, bottom := shapeMargins(n)
+		if alongX {
+			return lo - left, hi + right, acrossLo - top, acrossHi + bottom
+		}
+		return lo - top, hi + bottom, acrossLo - left, acrossHi + right
+	}
+	// inner is how close to its start a container that stays keeps its
+	// shapes: a shape of it that moves comes no closer than that.
+	inner := make(map[*layoutgraph.Node]float64)
+	innerOf := func(c *layoutgraph.Node) float64 {
+		if room, ok := inner[c]; ok {
+			return room
+		}
+		lo, _, _, _ := span(c)
+		room := math.Inf(1)
+		for _, d := range g.AllDescendantNodes(c, false) {
+			if d.TopLeft != nil {
+				dlo, _, _, _ := reach(d)
+				room = min(room, dlo-lo)
+			}
+		}
+		inner[c] = room
+		return room
+	}
+	gap := float64(layoutgraph.ConnectedNodeGap)
+	by := lost
+	for _, m := range movers {
+		lo, _, alo, ahi := reach(m)
+		for _, n := range stays {
+			if m.IsDescendantOf(n) {
+				nlo, _, _, _ := span(n)
+				by = min(by, max(0, lo-nlo-innerOf(n)))
+			} else if _, hi, blo, bhi := reach(n); lo >= hi && alo < bhi+gap && blo < ahi+gap {
+				by = min(by, max(0, lo-hi-gap))
+			}
+		}
+	}
+	for _, e := range g.Edges {
+		a, b := e.From, e.To
+		if moves[b] {
+			a, b = b, a
+		}
+		if !moves[a] || moves[b] || b.TopLeft == nil {
+			continue
+		}
+		lo, _, _, _ := reach(a)
+		if _, hi, _, _ := reach(b); lo >= hi {
+			need := gap
+			if e.Label != nil && alongX {
+				need += e.Label.Width
+			} else if e.Label != nil {
+				need += e.Label.Height
+			}
+			by = min(by, max(0, lo-hi-need))
+		}
+	}
+	// How far past its shapes each container that reaches across line ends,
+	// read before they move. Parent ended past child's old box.
+	end := func(c *layoutgraph.Node) (float64, bool) {
+		last, any := math.Inf(-1), false
+		for _, d := range g.AllDescendantNodes(c, false) {
+			if d.TopLeft != nil {
+				_, hi, _, _ := span(d)
+				last, any = max(last, hi), true
+			}
+		}
+		return last, any
+	}
+	fitted := func(c *layoutgraph.Node) bool {
+		return c.IsContainer() && c.FixedTopLeft == nil && !c.RigidSize && c.Shape.IsRectangular() && !c.Shape.AspectRatio1()
+	}
+	// least is the length a container keeps whatever its shapes need: the
+	// size written on it and the room for the label inside it.
+	least := func(c *layoutgraph.Node) float64 {
+		size, written := 0.0, c.DesiredHeight
+		if alongX {
+			written = c.DesiredWidth
+		}
+		if written != nil {
+			size = *written
+		}
+		if c.Label != nil && !c.Label.Position.IsOutside() {
+			if alongX {
+				size = max(size, c.Label.Width+2*label.PADDING)
+			} else {
+				size = max(size, c.Label.Height+2*label.PADDING)
+			}
+		}
+		return size
+	}
+	type fit struct {
+		c     *layoutgraph.Node
+		depth int
+		pad   float64
+	}
+	var fits []fit
+	deepest := 0
+	for _, c := range stays {
+		if !fitted(c) {
+			continue
+		}
+		_, hi, _, _ := span(c)
+		last, ok := end(c)
+		if hi <= line || !ok {
+			continue
+		}
+		depth := 1
+		for up := c.Container; up != nil && up != parent; up = up.Container {
+			depth++
+		}
+		deepest = max(deepest, depth)
+		fits = append(fits, fit{c, depth, hi - last})
+	}
+	if parent != nil && fitted(parent) {
+		if last, ok := end(parent); ok {
+			_, hi, _, _ := span(parent)
+			fits = append(fits, fit{parent, 0, hi - max(last, line)})
+		}
+	}
+	if by > 0 {
+		for _, m := range movers {
+			if alongX {
+				m.TopLeft.X -= by
+			} else {
+				m.TopLeft.Y -= by
+			}
+		}
+	}
+	// Inner containers first, as the outer ones end past them.
+	for depth := deepest; depth >= 0; depth-- {
+		for _, f := range fits {
+			if f.depth != depth {
+				continue
+			}
+			lo, hi, _, _ := span(f.c)
+			last, _ := end(f.c)
+			if to := max(last+f.pad, lo+least(f.c)); to < hi {
+				if alongX {
+					f.c.Width = to - lo
+				} else {
+					f.c.Height = to - lo
+				}
+			}
+		}
+	}
+}
+
+// runStarts returns where a shape starts, or for a step of a run, where the
+// whole run starts, so that the steps move as one shape.
+func runStarts() func(*layoutgraph.Node) geo.Point {
+	starts := make(map[*layoutgraph.Sequence]*geo.Point)
+	return func(n *layoutgraph.Node) geo.Point {
 		run := n.Sequence
 		if run == nil {
 			return *n.TopLeft
 		}
-		if runStarts[run] == nil {
+		if starts[run] == nil {
 			tl, _ := layoutgraph.Nodes(run.Nodes).BoundingBox()
-			runStarts[run] = tl
+			starts[run] = tl
 		}
-		return *runStarts[run]
+		return *starts[run]
 	}
-	type move struct {
-		n      *layoutgraph.Node
-		mx, my bool
-	}
-	var moved []move
-	for _, n := range g.Nodes {
-		if n == child || n.TopLeft == nil || n.IsDescendantOf(child) || (parent != nil && !n.IsDescendantOf(parent)) {
-			continue
-		}
-		at := start(n)
-		mx, my := at.X >= x, at.Y >= y
-		gx := n.IsContainer() && !mx && n.TopLeft.X+n.Width > x
-		gy := n.IsContainer() && !my && n.TopLeft.Y+n.Height > y
-		if (mx || my || gx || gy) && n.FixedTopLeft != nil {
-			return false
-		}
-		moved = append(moved, move{n, mx, my})
-	}
-	for _, m := range moved {
-		n := m.n
-		if m.mx {
-			n.TopLeft.X += dx
-		} else if n.IsContainer() && n.TopLeft.X+n.Width > x {
-			n.Width += dx
-		}
-		if m.my {
-			n.TopLeft.Y += dy
-		} else if n.IsContainer() && n.TopLeft.Y+n.Height > y {
-			n.Height += dy
-		}
-	}
-	if parent == nil {
-		return true
-	}
-	if parent.FixedTopLeft != nil {
-		return false
-	}
-	at := *parent.TopLeft
-	parent.Width += dx
-	parent.Height += dy
-	if !parent.Shape.IsRectangular() || parent.Shape.AspectRatio1() {
-		// Other shapes hold their content in a smaller box that does not grow
-		// with them one to one. Fit the shape round its content again and keep
-		// its top left corner.
-		parent.WrapChildren()
-		parent.MoveWithChildren(at.X-parent.TopLeft.X, at.Y-parent.TopLeft.Y)
-	}
-	return true
 }

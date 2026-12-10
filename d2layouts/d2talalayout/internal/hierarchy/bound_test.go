@@ -7,6 +7,7 @@ import (
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 // writeKeyword marks scope, the diagram when nil, the way the adapter marks a
@@ -224,10 +225,9 @@ func TestMakeRoomMovesStepRunsWhole(t *testing.T) {
 			if steps[2].TopLeft.X < 100 {
 				t.Fatalf("the last step starts at %v, left of the child's side", steps[2].TopLeft.X)
 			}
-			was := geo.Box{TopLeft: geo.NewPoint(0, 0), Width: 100, Height: 100}
 			child.Width, child.Height = 160, 140
 			p := nestedPlacement{g: g}
-			if !p.makeRoom(nil, child, was) {
+			if !p.makeRoom(nil, child, 100, 100) {
 				t.Fatal("makeRoom failed")
 			}
 			x = 60
@@ -241,6 +241,273 @@ func TestMakeRoomMovesStepRunsWhole(t *testing.T) {
 				t.Errorf("the frame at %v is %v wide, want (40, 220) and 320", *frame.TopLeft, frame.Width)
 			}
 		})
+	}
+}
+
+// makeRoom grows a frame by as much as the child inside it grew, once.
+func TestMakeRoomGrowsTheFrameOnce(t *testing.T) {
+	g, _, add := nestedTestGraph()
+	frame := add(nil, 400, 300)
+	child := add(frame, 200, 200)
+	child.TopLeft = geo.NewPoint(20, 20)
+	under := add(frame, 100, 40)
+	under.TopLeft = geo.NewPoint(20, 240)
+	child.Width, child.Height = 260, 300
+	p := nestedPlacement{g: g}
+	if !p.makeRoom(frame, child, 200, 200) {
+		t.Fatal("makeRoom failed")
+	}
+	if frame.Width != 460 || frame.Height != 400 {
+		t.Errorf("the frame is %vx%v, want 460x400", frame.Width, frame.Height)
+	}
+	if under.TopLeft.Y != 340 {
+		t.Errorf("the shape under the child at %v, want y 340", *under.TopLeft)
+	}
+}
+
+// makeRoom moves shapes only along an axis the child grew along, so a shape
+// with a fixed position beside a child that grew down does not stop it.
+func TestMakeRoomLeavesPinnedShapesOffItsAxis(t *testing.T) {
+	g, _, add := nestedTestGraph()
+	child := add(nil, 200, 200)
+	beside := add(nil, 100, 100)
+	beside.TopLeft = geo.NewPoint(300, 0)
+	beside.FixedTopLeft = geo.NewPoint(300, 0)
+	under := add(nil, 100, 40)
+	under.TopLeft = geo.NewPoint(0, 260)
+	child.Height = 300
+	p := nestedPlacement{g: g}
+	if !p.makeRoom(nil, child, 200, 200) {
+		t.Fatal("makeRoom failed for a pinned shape beside the child")
+	}
+	if under.TopLeft.Y != 360 || *beside.TopLeft != *geo.NewPoint(300, 0) {
+		t.Errorf("the shape under the child at %v and the pinned one at %v, want y 360 and (300, 0)", *under.TopLeft, *beside.TopLeft)
+	}
+}
+
+// makeRoom gives back the room that a child no longer takes after it shrank:
+// what lies past its old box moves back toward it, as far as keeps it clear of
+// the shapes that stay and keeps its connections running the way they ran, and
+// a container that reaches across ends as far past its shapes as it did.
+func TestMakeRoomGivesBackRoom(t *testing.T) {
+	setup := func() (*nestedPlacement, *layoutgraph.Node, func(*layoutgraph.Node, float64, float64, float64, float64) *layoutgraph.Node) {
+		g, _, add := nestedTestGraph()
+		at := func(parent *layoutgraph.Node, x, y, w, h float64) *layoutgraph.Node {
+			n := add(parent, w, h)
+			n.TopLeft = geo.NewPoint(x, y)
+			return n
+		}
+		child := at(nil, 0, 0, 300, 400)
+		at(child, 20, 20, 100, 50)
+		return &nestedPlacement{g: g}, child, at
+	}
+	want := func(t *testing.T, name string, n *layoutgraph.Node, x, y float64) {
+		t.Helper()
+		if math.Abs(n.TopLeft.X-x) > 0.5 || math.Abs(n.TopLeft.Y-y) > 0.5 {
+			t.Errorf("%s at %v, want (%v, %v)", name, *n.TopLeft, x, y)
+		}
+	}
+	t.Run("below", func(t *testing.T) {
+		p, child, at := setup()
+		under := at(nil, 50, 460, 100, 50)
+		child.Height = 250
+		if !p.makeRoom(nil, child, 300, 400) {
+			t.Fatal("makeRoom failed")
+		}
+		want(t, "the shape under the child", under, 50, 310)
+	})
+	t.Run("right", func(t *testing.T) {
+		p, child, at := setup()
+		beside := at(nil, 360, 50, 100, 50)
+		child.Width = 150
+		if !p.makeRoom(nil, child, 300, 400) {
+			t.Fatal("makeRoom failed")
+		}
+		want(t, "the shape beside the child", beside, 210, 50)
+	})
+	t.Run("close under the child", func(t *testing.T) {
+		p, child, at := setup()
+		under := at(nil, 50, 430, 100, 50)
+		child.Height = 250
+		if !p.makeRoom(nil, child, 300, 400) {
+			t.Fatal("makeRoom failed")
+		}
+		want(t, "the shape under the child", under, 50, 310)
+	})
+	t.Run("a shape with a fixed position", func(t *testing.T) {
+		p, child, at := setup()
+		pinned := at(nil, 50, 460, 100, 50)
+		pinned.FixedTopLeft = geo.NewPoint(50, 460)
+		other := at(nil, 200, 500, 50, 50)
+		child.Height = 250
+		if !p.makeRoom(nil, child, 300, 400) {
+			t.Fatal("makeRoom failed")
+		}
+		want(t, "the pinned shape", pinned, 50, 460)
+		want(t, "the other shape under the child", other, 200, 500)
+	})
+	t.Run("a shape that stays in the way", func(t *testing.T) {
+		p, child, at := setup()
+		under := at(nil, 50, 460, 100, 50)
+		at(nil, 400, 0, 100, 600)
+		blocked := at(nil, 420, 660, 60, 40)
+		child.Height = 250
+		if !p.makeRoom(nil, child, 300, 400) {
+			t.Fatal("makeRoom failed")
+		}
+		want(t, "the shape under the child", under, 50, 460)
+		want(t, "the shape under the tall one", blocked, 420, 660)
+	})
+	t.Run("a connection that would turn", func(t *testing.T) {
+		p, child, at := setup()
+		under := at(nil, 50, 560, 100, 50)
+		tail := at(nil, 600, 380, 80, 40)
+		connectFixedHierarchyTestEdge(p.g, tail, under)
+		child.Height = 250
+		if !p.makeRoom(nil, child, 300, 400) {
+			t.Fatal("makeRoom failed")
+		}
+		want(t, "the head of the connection", under, 50, 480)
+	})
+	t.Run("a label outside the child", func(t *testing.T) {
+		p, child, at := setup()
+		child.Label = &layoutgraph.Label{Position: label.OutsideBottomCenter, Width: 80, Height: 30}
+		under := at(nil, 50, 460, 100, 50)
+		child.Height = 250
+		if !p.makeRoom(nil, child, 300, 400) {
+			t.Fatal("makeRoom failed")
+		}
+		if under.TopLeft.Y >= 460 || under.TopLeft.Y < 250+30+60 {
+			t.Errorf("the shape under the child at y %v, want it moved up and clear of the child's label", under.TopLeft.Y)
+		}
+	})
+	t.Run("a labelled connection", func(t *testing.T) {
+		p, child, at := setup()
+		under := at(nil, 50, 560, 100, 50)
+		tail := at(nil, 600, 380, 80, 40)
+		e := p.g.Connect(tail, under)
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		e.Label = &layoutgraph.Label{Width: 60, Height: 40}
+		child.Height = 250
+		if !p.makeRoom(nil, child, 300, 400) {
+			t.Fatal("makeRoom failed")
+		}
+		want(t, "the head of the connection", under, 50, 520)
+	})
+	t.Run("a frame's own label", func(t *testing.T) {
+		p, _, at := setup()
+		frame := at(nil, 1000, 0, 340, 460)
+		frame.Label = &layoutgraph.Label{Position: label.InsideTopCenter, Width: 260, Height: 20}
+		child := at(frame, 1020, 40, 300, 400)
+		at(child, 1040, 60, 60, 50)
+		child.Width = 100
+		if !p.makeRoom(frame, child, 300, 400) {
+			t.Fatal("makeRoom failed")
+		}
+		if want := 260 + 2*float64(label.PADDING); frame.Width != want {
+			t.Errorf("the frame is %v wide, want %v to hold its label", frame.Width, want)
+		}
+	})
+	t.Run("a written size", func(t *testing.T) {
+		p, _, at := setup()
+		frame := at(nil, 1000, 0, 340, 460)
+		written := 420.0
+		frame.DesiredHeight = &written
+		child := at(frame, 1020, 20, 300, 400)
+		at(child, 1040, 40, 100, 50)
+		child.Height = 250
+		if !p.makeRoom(frame, child, 300, 400) {
+			t.Fatal("makeRoom failed")
+		}
+		if frame.Height != written {
+			t.Errorf("the frame is %v tall, want the %v written on it", frame.Height, written)
+		}
+	})
+	t.Run("a frame round the child", func(t *testing.T) {
+		p, _, at := setup()
+		frame := at(nil, 1000, 0, 340, 460)
+		child := at(frame, 1020, 20, 300, 400)
+		at(child, 1040, 40, 100, 50)
+		child.Height = 250
+		if !p.makeRoom(frame, child, 300, 400) {
+			t.Fatal("makeRoom failed")
+		}
+		if frame.Height != 310 {
+			t.Errorf("the frame is %v tall, want 310", frame.Height)
+		}
+	})
+	t.Run("a container that starts just above the line", func(t *testing.T) {
+		p, child, at := setup()
+		frame := at(nil, 400, 380, 200, 220)
+		inside := at(frame, 420, 440, 100, 50)
+		child.Height = 250
+		if !p.makeRoom(nil, child, 300, 400) {
+			t.Fatal("makeRoom failed")
+		}
+		want(t, "the frame", frame, 400, 380)
+		if inside.TopLeft.Y < frame.TopLeft.Y+60 {
+			t.Errorf("the shape in the frame at y %v, nearer the frame's top at %v than before", inside.TopLeft.Y, frame.TopLeft.Y)
+		}
+	})
+	t.Run("containers", func(t *testing.T) {
+		p, _, at := setup()
+		frame := at(nil, 1000, 0, 700, 600)
+		child := at(frame, 1020, 20, 300, 400)
+		at(child, 1040, 40, 100, 50)
+		under := at(frame, 1040, 480, 100, 50)
+		tall := at(frame, 1400, 20, 200, 520)
+		top := at(tall, 1420, 40, 60, 40)
+		low := at(tall, 1420, 460, 60, 40)
+		child.Height = 250
+		if !p.makeRoom(frame, child, 300, 400) {
+			t.Fatal("makeRoom failed")
+		}
+		want(t, "the shape under the child", under, 1040, 330)
+		want(t, "the low shape in the tall container", low, 1420, 310)
+		want(t, "the top shape in the tall container", top, 1420, 40)
+		if tall.Height != 370 {
+			t.Errorf("the tall container is %v tall, want 370", tall.Height)
+		}
+		if frame.Height != 450 {
+			t.Errorf("the frame is %v tall, want 450", frame.Height)
+		}
+	})
+}
+
+// settle puts a scope it laid out again back at its top left corner before it
+// makes room for any scope: an upper scope that grows pushes the scope below
+// it down, and that one keeps the place it was pushed to.
+func TestSettleKeepsWhereRoomWasMade(t *testing.T) {
+	g, order, add := nestedTestGraph()
+	// A frame with the keyword ranks a container above the shape it leads
+	// to, so it comes out taller than the 100 it starts at.
+	scope := func(y float64) *layoutgraph.Node {
+		frame := add(nil, 120, 100)
+		frame.TopLeft = geo.NewPoint(0, y)
+		writeKeyword(g, frame)
+		inner := add(frame, 100, 80)
+		inner.TopLeft = geo.NewPoint(10, y+10)
+		first, second := add(inner, 40, 20), add(inner, 40, 20)
+		first.TopLeft, second.TopLeft = geo.NewPoint(20, y+20), geo.NewPoint(20, y+50)
+		connectFixedHierarchyTestEdge(g, first, second)
+		last := add(frame, 60, 40)
+		last.TopLeft = geo.NewPoint(10, y+10)
+		connectFixedHierarchyTestEdge(g, second, last)
+		return frame
+	}
+	upper, lower := scope(0), scope(150)
+	if bound := BoundScopes(g); !bound[upper] || !bound[lower] || bound[nil] {
+		t.Fatalf("bound scopes %v, want the two frames", bound)
+	}
+	changed, _, err := PlaceBound(t.Context(), g, order, nil, map[*layoutgraph.Node]bool{}, false)
+	if err != nil || !changed {
+		t.Fatalf("changed %v, err %v", changed, err)
+	}
+	if upper.Height <= 150 {
+		t.Fatalf("the upper scope is %v tall, so it did not grow past the lower one", upper.Height)
+	}
+	if gap := lower.TopLeft.Y - (upper.TopLeft.Y + upper.Height); math.Abs(gap-50) > 0.5 {
+		t.Errorf("the lower scope starts %v below the upper one, want 50 as before", gap)
 	}
 }
 
