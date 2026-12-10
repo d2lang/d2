@@ -1,15 +1,18 @@
 package hierarchy
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
 	"math"
 	"math/rand"
+	"slices"
 	"sort"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
@@ -491,8 +494,11 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 		crossing = append(crossing, edge)
 	}
 	ranks := make(map[*layoutgraph.Hierarchy]*layoutgraph.Hierarchy)
+	var lanes []*compoundBlock
+	var err error
 	if len(boundary) > 0 {
-		if err := p.placeConnectedScopes(ctx, parent, proxy, blocks, boundary, crossing, dir, ranks); err != nil {
+		lanes, err = p.placeConnectedScopes(ctx, parent, proxy, blocks, boundary, crossing, dir, ranks)
+		if err != nil {
 			return false, err
 		}
 		placed := make([]*compoundBlock, 0, len(blocks))
@@ -534,6 +540,12 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 	tl, br := layoutgraph.Nodes(proxy.Nodes).BoundingBox()
 	if tl == nil || br == nil {
 		return false, nil
+	}
+	// A lane past the blocks of every rank keeps its way inside the frame.
+	for _, lane := range lanes {
+		at := lane.proxy.TopLeft
+		tl = geo.NewPoint(min(tl.X, at.X-laneBeside), min(tl.Y, at.Y-laneBeside))
+		br = geo.NewPoint(max(br.X, at.X+lane.proxy.Width+laneBeside), max(br.Y, at.Y+lane.proxy.Height+laneBeside))
 	}
 	start := geo.Point{}
 	if parent != nil {
@@ -762,16 +774,17 @@ func placeSatellites(placed, satellites []*compoundBlock, near map[*compoundBloc
 // Rank weak components independently. A disconnected note or a parallel
 // workflow must not force the connected children back to ordinary placement.
 // crossing holds the connection of each boundary interface.
-func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, parent *layoutgraph.Node, proxy *layoutgraph.Graph, blocks []*compoundBlock, boundary []compoundInterface, crossing []*layoutgraph.Edge, dir geo.Orientation, ranks map[*layoutgraph.Hierarchy]*layoutgraph.Hierarchy) error {
+func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, parent *layoutgraph.Node, proxy *layoutgraph.Graph, blocks []*compoundBlock, boundary []compoundInterface, crossing []*layoutgraph.Edge, dir geo.Orientation, ranks map[*layoutgraph.Hierarchy]*layoutgraph.Hierarchy) (allLanes []*compoundBlock, err error) {
 	components, journal, err := proxy.SplitSubgraphsTracked(ctx, layoutgraph.SplitOptions{}, p.guard)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer journal.Restore()
 	byNode := make(map[*layoutgraph.Node]*compoundBlock, len(blocks))
 	for _, b := range blocks {
 		byNode[b.proxy] = b
 	}
+	byLane := make(map[*layoutgraph.Graph][]*compoundBlock)
 	offset := 0.0
 	var placed, loose []*compoundBlock
 	for _, component := range components {
@@ -794,10 +807,10 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, parent *layo
 		} else {
 			h, err := new(Discovery).build(ctx, component, true, Candidates(component), nil)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if h == nil {
-				return fmt.Errorf("connected nested component has no ranks")
+				return nil, fmt.Errorf("connected nested component has no ranks")
 			}
 			var members []*compoundBlock
 			for _, n := range component.Nodes {
@@ -805,29 +818,46 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, parent *layo
 				members = append(members, byNode[n])
 			}
 			if err := (Placement{Random: p.random, CompactSpacing: true, CompactChannels: true, ClearLoopRanks: true}).Place(ctx, component, nil); err != nil {
-				return err
+				return nil, err
 			}
 			clearIconRanks(members, dir)
-			var interfaces []compoundInterface
+			var lanes []*compoundBlock
+			var chains map[int][]*compoundBlock
+			if p.bound != nil {
+				lanes, chains = laneLongLinks(members, h, boundary, dir.IsHorizontal())
+				allLanes = append(allLanes, lanes...)
+				byLane[component] = lanes
+			}
+			rows := slices.Concat(members, lanes)
+			var interfaces, links []compoundInterface
 			var edges []*layoutgraph.Edge
+			var linkOf []int
 			for i, e := range boundary {
 				if e.from.proxy.Hierarchy != h {
 					continue
 				}
 				interfaces = append(interfaces, e)
 				edges = append(edges, crossing[i])
+				for _, l := range laneLinks(e, chains[i]) {
+					links = append(links, l)
+					linkOf = append(linkOf, len(interfaces)-1)
+				}
 			}
-			slots := interfaces
+			slots := links
 			if p.bound != nil {
-				slots = append(p.outsideInterfaces(parent, component, members), interfaces...)
+				slots = append(p.outsideInterfaces(parent, component, members), links...)
 			}
-			if err := orderCompoundSlots(members, slots, dir.IsHorizontal(), p.guard, p.order); err != nil {
-				return err
+			if err := orderCompoundSlots(rows, slots, dir.IsHorizontal(), p.guard, p.order); err != nil {
+				return nil, err
 			}
-			compactNestedRows(members, dir.IsHorizontal())
+			compactNestedRows(rows, dir.IsHorizontal())
 			held := make([]bool, len(interfaces))
 			for i, e := range interfaces {
 				held[i] = !straightBetweenMiddles(e, edges[i], dir.IsHorizontal())
+			}
+			linkHeld := make([]bool, len(links))
+			for i, of := range linkOf {
+				linkHeld[i] = held[of]
 			}
 			if p.align && offCenterPorts(interfaces, held, dir.IsHorizontal()) {
 				// The ranked placement lines blocks up by their middles, so a
@@ -845,13 +875,16 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, parent *layo
 				// center between its two terminals after the rows settle.
 				// Peers keep their order and the room for their loops and
 				// outside labels.
-				opts := pavaOptions{room: nestedRoom(dir.IsHorizontal()), keep: true, held: held}
+				opts := pavaOptions{room: nestedRoom(dir.IsHorizontal()), keep: true, held: linkHeld}
 				was := make([]geo.Point, len(members))
 				for i, b := range members {
 					was[i] = *b.proxy.TopLeft
 				}
-				if err := alignCompoundBlocksPAVA(members, interfaces, dir.IsHorizontal(), opts, p.guard); err != nil {
-					return err
+				if err := alignCompoundBlocksPAVA(rows, links, dir.IsHorizontal(), opts, p.guard); err != nil {
+					return nil, err
+				}
+				if len(lanes) > 0 {
+					keepStoppedBlocks(members, rows, links, was, dir.IsHorizontal())
 				}
 				for i, b := range members {
 					p.aligned = p.aligned || *b.proxy.TopLeft != was[i]
@@ -863,12 +896,13 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, parent *layo
 		if len(components) > 1 {
 			// Line the groups up along the flow by their boxes. Across it,
 			// keep each clear of the loops and outside labels of the last.
+			// A lane keeps its way clear of the next group too.
 			own := make([]*compoundBlock, len(component.Nodes))
 			for i, n := range component.Nodes {
 				own[i] = byNode[n]
 			}
 			tl, _ := layoutgraph.Nodes(component.Nodes).BoundingBox()
-			otl, obr := blocksBoundingBoxWithLoops(own)
+			otl, obr := blocksBoundingBoxWithLoops(slices.Concat(own, byLane[component]))
 			dx, dy := -tl.X, offset-otl.Y
 			size := obr.Y - otl.Y
 			if !dir.IsHorizontal() {
@@ -877,6 +911,9 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, parent *layo
 			}
 			for _, n := range component.Nodes {
 				n.Translate(dx, dy)
+			}
+			for _, lane := range byLane[component] {
+				lane.proxy.Translate(dx, dy)
 			}
 			offset += size + layoutgraph.NodeGap
 		}
@@ -899,7 +936,184 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, parent *layo
 		}
 		packIsolatedDirectedBlocks(loose, dir, w, br.Y-tl.Y, offset)
 	}
-	return nil
+	return allLanes, nil
+}
+
+// keepStoppedBlocks puts back a block of members that the alignment moved
+// without lining up any of its links: a lane, which holds the way of a
+// connection through its row, stopped it short of the place its connection
+// asked for, so the move would bend that connection and straighten none. A
+// block goes back only where it keeps its order and room among the peers of
+// its row. was holds the places of members before the alignment.
+func keepStoppedBlocks(members, rows []*compoundBlock, links []compoundInterface, was []geo.Point, horizontal bool) {
+	across := func(p geo.Point) float64 {
+		if horizontal {
+			return p.Y
+		}
+		return p.X
+	}
+	size := func(b *compoundBlock) float64 {
+		if horizontal {
+			return b.proxy.Height
+		}
+		return b.proxy.Width
+	}
+	lined := func(b *compoundBlock) bool {
+		for _, l := range links {
+			if (l.from == b || l.to == b) && math.Abs(across(*l.from.proxy.TopLeft)+across(l.fromOffset)-across(*l.to.proxy.TopLeft)-across(l.toOffset)) <= 0.5 {
+				return true
+			}
+		}
+		return false
+	}
+	room := nestedRoom(horizontal)
+	for changed := true; changed; {
+		changed = false
+		for i, b := range members {
+			if *b.proxy.TopLeft == was[i] || lined(b) {
+				continue
+			}
+			at, now := across(was[i]), across(*b.proxy.TopLeft)
+			clear := true
+			for _, peer := range rows {
+				if peer == b || peer.proxy.HierarchyLevel() != b.proxy.HierarchyLevel() {
+					continue
+				}
+				start := across(*peer.proxy.TopLeft)
+				if start < now {
+					clear = clear && start+size(peer)+room(peer, b) <= at
+				} else {
+					clear = clear && at+size(b)+room(b, peer) <= start
+				}
+			}
+			if clear {
+				*b.proxy.TopLeft = was[i]
+				changed = true
+			}
+		}
+	}
+}
+
+// laneBeside is the room a lane keeps clear on each side on top of the gap
+// between peers, so that its connection has a way between them.
+const laneBeside = 10
+
+// laneLongLinks gives each connection between members, the ranked blocks of
+// h, that spans more than one rank a lane: a chain of thin blocks, one in each
+// rank between its blocks, where the connection would pass that rank on a
+// straight line between its ends, moved out of the blocks there to the nearer
+// side. A lane is a peer of its rank while the blocks are ordered, spaced and
+// aligned, so the connection keeps a way through each rank and the order
+// counts what it crosses there. It returns the lanes and, by the index of
+// each connection in boundary, its lanes from its from block to its to block.
+func laneLongLinks(members []*compoundBlock, h *layoutgraph.Hierarchy, boundary []compoundInterface, horizontal bool) ([]*compoundBlock, map[int][]*compoundBlock) {
+	// along and across give a box's extent along the flow and across it.
+	along := func(n *layoutgraph.Node) (float64, float64) {
+		if horizontal {
+			return n.TopLeft.X, n.TopLeft.X + n.Width
+		}
+		return n.TopLeft.Y, n.TopLeft.Y + n.Height
+	}
+	// across gives a block's extent across the flow with its margins.
+	across := func(b *compoundBlock) (float64, float64) {
+		left, top, right, bottom := b.margins()
+		n := b.proxy
+		if horizontal {
+			return n.TopLeft.Y - top, n.TopLeft.Y + n.Height + bottom
+		}
+		return n.TopLeft.X - left, n.TopLeft.X + n.Width + right
+	}
+	type rank struct {
+		start, end float64
+		peers      []*compoundBlock
+	}
+	ranks := make(map[int]*rank)
+	for _, b := range members {
+		level := b.proxy.HierarchyLevel()
+		lo, hi := along(b.proxy)
+		r := ranks[level]
+		if r == nil {
+			r = &rank{start: lo, end: hi}
+			ranks[level] = r
+		}
+		r.start, r.end = min(r.start, lo), max(r.end, hi)
+		r.peers = append(r.peers, b)
+	}
+	for _, r := range ranks {
+		xsort.Func(r.peers, func(a, b *compoundBlock) int {
+			a0, _ := across(a)
+			b0, _ := across(b)
+			return cmp.Compare(a0, b0)
+		})
+	}
+	port := func(b *compoundBlock, offset geo.Point) float64 {
+		if horizontal {
+			return b.proxy.TopLeft.Y + offset.Y
+		}
+		return b.proxy.TopLeft.X + offset.X
+	}
+	var lanes []*compoundBlock
+	chains := make(map[int][]*compoundBlock)
+	for i, e := range boundary {
+		if e.from.proxy.Hierarchy != h {
+			continue
+		}
+		from, to := e.from.proxy.HierarchyLevel(), e.to.proxy.HierarchyLevel()
+		if from-to <= 1 && to-from <= 1 {
+			continue
+		}
+		a, b := port(e.from, e.fromOffset), port(e.to, e.toOffset)
+		step := 1
+		if to < from {
+			step = -1
+		}
+		for level := from + step; level != to; level += step {
+			r := ranks[level]
+			if r == nil {
+				continue
+			}
+			at := a + (b-a)*float64(level-from)/float64(to-from)
+			for _, peer := range r.peers {
+				lo, hi := across(peer)
+				lo, hi = lo-layoutgraph.NodeGap, hi+layoutgraph.NodeGap
+				if lo < at && at < hi {
+					if at-lo < hi-at {
+						at = lo
+					} else {
+						at = hi
+					}
+				}
+			}
+			n := layoutgraph.NewNode(-layoutgraph.EntityID(len(lanes)+1), 1, 1)
+			middle := math.Round((r.start + r.end) / 2)
+			n.TopLeft = geo.NewPoint(math.Round(at), middle)
+			if horizontal {
+				n.TopLeft = geo.NewPoint(middle, math.Round(at))
+			}
+			n.Hierarchy = h
+			h.Levels()[n] = level
+			lane := &compoundBlock{original: n, proxy: n, beside: laneBeside}
+			lanes = append(lanes, lane)
+			chains[i] = append(chains[i], lane)
+		}
+	}
+	return lanes, chains
+}
+
+// laneLinks returns the interfaces that stand for e through its lanes: one
+// from block to block when it has none, else one into each lane in turn.
+func laneLinks(e compoundInterface, lanes []*compoundBlock) []compoundInterface {
+	if len(lanes) == 0 {
+		return []compoundInterface{e}
+	}
+	middle := geo.Point{X: 0.5, Y: 0.5}
+	links := make([]compoundInterface, 0, len(lanes)+1)
+	from, offset := e.from, e.fromOffset
+	for _, lane := range lanes {
+		links = append(links, compoundInterface{from: from, to: lane, fromOffset: offset, toOffset: middle})
+		from, offset = lane, middle
+	}
+	return append(links, compoundInterface{from: from, to: e.to, fromOffset: offset, toOffset: e.toOffset})
 }
 
 // outsideInterfaces returns an interface for each connection that joins a
@@ -1293,6 +1507,9 @@ func compactNestedRows(blocks []*compoundBlock, horizontal bool) {
 		return false
 	}
 	rows := map[int][]peer{}
+	// A lane (a block of no shapes) keeps its way through a row that has
+	// peers to close up, but does not close up a lone block's row.
+	shapes := map[int]int{}
 	for _, b := range blocks {
 		left, top, right, bottom := b.margins()
 		p := peer{&b.proxy.TopLeft.X, b.proxy.Width, left, right}
@@ -1301,9 +1518,12 @@ func compactNestedRows(blocks []*compoundBlock, horizontal bool) {
 		}
 		level := b.proxy.HierarchyLevel()
 		rows[level] = append(rows[level], p)
+		if len(b.members) > 0 {
+			shapes[level]++
+		}
 	}
-	for _, row := range rows {
-		if len(row) < 2 {
+	for level, row := range rows {
+		if shapes[level] < 2 {
 			continue
 		}
 		sort.Slice(row, func(i, j int) bool { return *row[i].start < *row[j].start })

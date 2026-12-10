@@ -302,7 +302,10 @@ func orderCompoundSlots(blocks []*compoundBlock, interfaces []compoundInterface,
 				if err != nil {
 					return err
 				}
-				tied := order != nil && candidate == score && order[a.original.ID] > order[b.original.ID]
+				// A lane (a block of no shapes) has no written order, so a
+				// tie moves no block past one. Its ID is in no order, so a
+				// lane never counts as written after a block either.
+				tied := order != nil && candidate == score && len(b.members) > 0 && order[a.original.ID] > order[b.original.ID]
 				if tied || candidate.crossings < score.crossings || (candidate.crossings == score.crossings && candidate.span < score.span) {
 					score = candidate
 					row[i], row[i+1] = b, a

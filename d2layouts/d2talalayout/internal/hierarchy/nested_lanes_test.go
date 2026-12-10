@@ -1,0 +1,91 @@
+package hierarchy
+
+import (
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+// A lane has no written order. Where a lane and a block beside it cross as
+// many connections and run as far in either order, the block's place in the
+// source does not move the lane.
+func TestLaneKeepsItsPlaceWhereTheOrderTies(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	h := layoutgraph.NewHierarchy()
+	h.LevelCount = 3
+	node := func(id layoutgraph.EntityID, x, w float64, level int) *layoutgraph.Node {
+		n := layoutgraph.NewNode(id, w, 40)
+		n.TopLeft = geo.NewPoint(x, float64(level)*100)
+		g.AddNewNodeToContainer(nil, n)
+		n.Hierarchy = h
+		h.Levels()[n] = level
+		return n
+	}
+	block := func(n *layoutgraph.Node) *compoundBlock {
+		return &compoundBlock{original: n, proxy: n, members: []*layoutgraph.Node{n}}
+	}
+	top, bottom := block(node(1, 40, 40, 0)), block(node(2, 40, 40, 2))
+	// note shares the middle rank with the lane of top -> bottom and joins
+	// nothing. The lane stands as far right of the connection's ends as it
+	// would stand left of them in note's place, so swapping the two changes
+	// nothing the order counts.
+	note := block(node(3, 0, 40, 1))
+	way := node(-1, 119, 1, 1)
+	lane := &compoundBlock{original: way, proxy: way, beside: laneBeside}
+	links := laneLinks(compoundInterface{from: top, to: bottom, fromOffset: geo.Point{X: 20, Y: 40}, toOffset: geo.Point{X: 20}}, []*compoundBlock{lane})
+	order := map[layoutgraph.EntityID]int{1: 0, 2: 1, 3: 2}
+	guard, err := limits.NewWorkGuard(t.Context(), "lane tie test", 10000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := orderCompoundSlots([]*compoundBlock{top, note, lane, bottom}, links, false, guard, order); err != nil {
+		t.Fatal(err)
+	}
+	if way.TopLeft.X != 119 || note.proxy.TopLeft.X != 0 {
+		t.Fatalf("lane at %v and note at %v, want the lane kept at 119 and note at 0", way.TopLeft.X, note.proxy.TopLeft.X)
+	}
+}
+
+// keepStoppedBlocks puts back a block that the alignment moved without lining
+// up any of its links, and only where the block keeps clear of its peers: b,
+// whose connection from top asks for x 100, goes back to 0 from 60, where a
+// lane stopped it; it stays at 100, where it lines that connection up; and it
+// stays at 60 when a peer now stands where it was.
+func TestKeepStoppedBlocksPutsBackOnlyBlocksStoppedShort(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		now, want float64
+		peer      bool
+	}{
+		{"stopped short", 60, 0, false},
+		{"lined up", 100, 100, false},
+		{"no room where it was", 60, 60, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := layoutgraph.NewHierarchy()
+			h.LevelCount = 2
+			block := func(id layoutgraph.EntityID, x float64, level int) *compoundBlock {
+				n := layoutgraph.NewNode(id, 60, 60)
+				n.TopLeft = geo.NewPoint(x, float64(level)*120)
+				n.Hierarchy = h
+				h.Levels()[n] = level
+				return &compoundBlock{original: n, proxy: n}
+			}
+			top, b := block(1, 100, 0), block(2, c.now, 1)
+			members := []*compoundBlock{top, b}
+			was := []geo.Point{*top.proxy.TopLeft, {X: 0, Y: 120}}
+			if c.peer {
+				peer := block(3, -40, 1)
+				members = append(members, peer)
+				was = append(was, *peer.proxy.TopLeft)
+			}
+			links := []compoundInterface{{from: top, to: b, fromOffset: geo.Point{X: 30, Y: 60}, toOffset: geo.Point{X: 30}}}
+			keepStoppedBlocks(members, members, links, was, false)
+			if got := b.proxy.TopLeft.X; got != c.want {
+				t.Errorf("b at x %v, want %v", got, c.want)
+			}
+		})
+	}
+}
