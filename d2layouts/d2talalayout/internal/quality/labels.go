@@ -45,21 +45,9 @@ func scoreExistingLabelPlacements(g *layoutgraph.Graph, guard *limits.WorkGuard)
 			if !boxesOverlapWithPadding(box, node.Box, 0) {
 				continue
 			}
-			isAncestor := false
-			if node != edge.From && node != edge.To {
-				fromDesc, err := evaluationIsDescendantOf(edge.From, node, guard)
-				if err != nil {
-					return 0, err
-				}
-				if fromDesc {
-					isAncestor = true
-				} else if edge.To != edge.From {
-					toDesc, err := evaluationIsDescendantOf(edge.To, node, guard)
-					if err != nil {
-						return 0, err
-					}
-					isAncestor = toDesc
-				}
+			isAncestor, err := enclosesEndpoint(edge, node, guard)
+			if err != nil {
+				return 0, err
 			}
 			if isAncestor && boxCovers(node.Box, box) {
 				continue
@@ -343,7 +331,7 @@ func scoreExistingLabelPlacements(g *layoutgraph.Graph, guard *limits.WorkGuard)
 			if err != nil {
 				return 0, err
 			}
-			if node != edge.From && node != edge.To && (fromDescendant || toDescendant) {
+			if (node != edge.From && fromDescendant) || (node != edge.To && toDescendant) {
 				ancestors = append(ancestors, node)
 			} else {
 				nonAncestors = append(nonAncestors, node)

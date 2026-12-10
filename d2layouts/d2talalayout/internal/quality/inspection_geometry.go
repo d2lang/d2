@@ -135,6 +135,22 @@ func endpointAncestor(edge *layoutgraph.Edge, node *layoutgraph.Node, guard *lim
 	return evaluationIsDescendantOf(edge.To, node, guard)
 }
 
+// enclosesEndpoint reports whether node contains an endpoint of edge other than
+// itself. A label may lie inside such a node. That includes an endpoint that
+// contains the other endpoint, because the whole route then runs inside it.
+func enclosesEndpoint(edge *layoutgraph.Edge, node *layoutgraph.Node, guard *limits.WorkGuard) (bool, error) {
+	if node != edge.From {
+		yes, err := evaluationIsDescendantOf(edge.From, node, guard)
+		if yes || err != nil {
+			return yes, err
+		}
+	}
+	if node == edge.To {
+		return false, nil
+	}
+	return evaluationIsDescendantOf(edge.To, node, guard)
+}
+
 func pointStrictlyInsideBox(box geo.Box, p *geo.Point) bool {
 	if p == nil || box.TopLeft == nil || box.Width <= 0 || box.Height <= 0 {
 		return false

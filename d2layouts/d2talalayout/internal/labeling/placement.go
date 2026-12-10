@@ -817,7 +817,9 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		if n != edge.From && n != edge.To && n.IsInvisible {
 			continue
 		}
-		if n != edge.From && n != edge.To && (fromDescendant || toDescendant) {
+		// An endpoint that contains the other endpoint encloses the whole route,
+		// so its label belongs inside it like inside any other ancestor.
+		if (n != edge.From && fromDescendant) || (n != edge.To && toDescendant) {
 			ancestors = append(ancestors, n)
 		} else {
 			nonAncestors = append(nonAncestors, n)

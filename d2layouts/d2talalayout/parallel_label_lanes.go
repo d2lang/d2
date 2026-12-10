@@ -143,7 +143,7 @@ func findCollidingVerticalBundles(g *layoutgraph.Graph) []parallelVerticalBundle
 	var out []parallelVerticalBundle
 	for _, k := range keys {
 		edges := groups[k]
-		if len(edges) < 2 {
+		if len(edges) < 2 && !labelSpillsOutOfFrame(edges[0]) {
 			continue
 		}
 		hasMovableLabel := false
@@ -175,6 +175,19 @@ func findCollidingVerticalBundles(g *layoutgraph.Graph) []parallelVerticalBundle
 		return cmp.Compare(a.upper.TopLeft.X, b.upper.TopLeft.X)
 	})
 	return out
+}
+
+// labelSpillsOutOfFrame reports whether the label of e sticks out of the sides
+// of the innermost container that holds both of its ends, and so out of every
+// container around that one. Frames are fitted to their shapes, so a label
+// beside a single connection can need room no placement reserved.
+func labelSpillsOutOfFrame(e *layoutgraph.Edge) bool {
+	box, ok := edgePaintedLabelBox(e)
+	frame := e.From.NearestSharedAncestor(e.To)
+	if !ok || frame == nil || frame.TopLeft == nil {
+		return false
+	}
+	return box.TopLeft.X < frame.TopLeft.X || box.TopLeft.X+box.Width > frame.TopLeft.X+frame.Width
 }
 
 func refreshBundleBounds(b *parallelVerticalBundle) {
@@ -618,12 +631,15 @@ func solveAllStraightSameY(b parallelVerticalBundle, faceLo, faceHi, limitLo, li
 	k := len(b.edges)
 	modes := make([]laneLabelMode, k)
 	for i := range k {
+		// A lone connection's label goes on its right, so a frame widened to
+		// hold it keeps its left edge and the column it shares with shapes
+		// above or below it.
 		if widths[i] == 0 {
 			modes[i] = laneLabelNone
-		} else if i == 0 {
-			modes[i] = laneLabelOutsideLeft
 		} else if i == k-1 {
 			modes[i] = laneLabelOutsideRight
+		} else if i == 0 {
+			modes[i] = laneLabelOutsideLeft
 		} else {
 			modes[i] = laneLabelCentered
 		}
@@ -668,10 +684,15 @@ func solveAllStraightSameY(b parallelVerticalBundle, faceLo, faceHi, limitLo, li
 	}
 	// Verify outer outside-labels clear external obstacles (if inside a container,
 	// we only require container-external sibling bounds to be clear).
-	if modes[0] == laneLabelOutsideLeft && shaftX[0]-widths[0]-outPad < limitLo {
-		return parallelLanePlan{}, false
-	}
 	if modes[k-1] == laneLabelOutsideRight && shaftX[k-1]+widths[k-1]+outPad > limitHi {
+		if k > 1 {
+			return parallelLanePlan{}, false
+		}
+		// A lone label with no room on the right keeps its line straight on
+		// the left instead of bending it into a bracket.
+		modes[0] = laneLabelOutsideLeft
+	}
+	if modes[0] == laneLabelOutsideLeft && shaftX[0]-widths[0]-outPad < limitLo {
 		return parallelLanePlan{}, false
 	}
 	portX := append([]float64(nil), shaftX...)

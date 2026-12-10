@@ -343,7 +343,7 @@ func linkedClear(g *layoutgraph.Graph, before []finishRect, labels int, paths []
 // alignLinkedGroups considers just one simultaneous slide per drawing.
 // An orthogonal jog suggests a target position, as do nearby sibling
 // centers. A pure alignment move must improve several pairs or save wire.
-func alignLinkedGroups(ctx context.Context, g *layoutgraph.Graph) (bool, error) {
+func alignLinkedGroups(ctx context.Context, g *layoutgraph.Graph, ranked map[layoutgraph.EntityID]bool) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -380,6 +380,7 @@ func alignLinkedGroups(ctx context.Context, g *layoutgraph.Graph) (bool, error) 
 	score := 0.
 	for axis := range 2 {
 		groups := linkedComponents(g, axis)
+		pairs := forwardRankedPairs(g, axis, ranked)
 		budget := 48
 		try := func(a, b int, da, db float64) {
 			if budget <= 0 || a == b || a == 0 && da != 0 || b == 0 && db != 0 || ctx.Err() != nil {
@@ -430,6 +431,12 @@ func alignLinkedGroups(ctx context.Context, g *layoutgraph.Graph) (bool, error) 
 					if min(x-y, y+h-x-w) < min(36, x-k-y, y+h-x+k-w) {
 						return
 					}
+				}
+			}
+			// Straightening a jog is not worth reversing a ranked connection.
+			for _, p := range pairs {
+				if p.gap(axis) < 0 {
+					return
 				}
 			}
 			if g.Area() <= area+.01 && linkedClear(g, before, labels, paths) {
