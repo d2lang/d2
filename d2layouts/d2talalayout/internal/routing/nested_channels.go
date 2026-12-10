@@ -402,9 +402,17 @@ func fanPortAvailable(n *layoutgraph.Node, tip *geo.Point, planned map[*layoutgr
 		if planned[other] || len(other.Points) < 2 {
 			continue
 		}
-		port, _ := fanEndpoint(other, n)
-		if math.Hypot(tip.X-port.X, tip.Y-port.Y) < layoutgraph.MinPortClearance/2 {
-			return false, nil
+		if other.From == n {
+			port := other.Points[0]
+			if math.Hypot(tip.X-port.X, tip.Y-port.Y) < layoutgraph.MinPortClearance/2 {
+				return false, nil
+			}
+		}
+		if other.To == n {
+			port := other.Points[len(other.Points)-1]
+			if math.Hypot(tip.X-port.X, tip.Y-port.Y) < layoutgraph.MinPortClearance/2 {
+				return false, nil
+			}
 		}
 	}
 	return true, nil
