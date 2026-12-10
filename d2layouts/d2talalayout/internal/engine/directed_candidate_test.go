@@ -3,8 +3,10 @@ package engine
 import (
 	"testing"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/shape"
 )
 
 func TestClearStaleDirectedGroupingsPreservesUndirectedClustersAndTrees(t *testing.T) {
@@ -276,5 +278,82 @@ func TestCloneGraphForPlacementPreservesLoopOffsetsAndCorners(t *testing.T) {
 	cn.LoopOffsets[geo.Top] = 999
 	if n.LoopOffsets[geo.Top] != 42 {
 		t.Fatalf("cloneGraphForPlacement aliased LoopOffsets map: orig mutated to %.0f", n.LoopOffsets[geo.Top])
+	}
+}
+
+// The direction rescue's sideways retry concerns only a scope that runs up or
+// down because its source writes that direction without `shape: hierarchy`:
+// only such a scope's tables turn, and a keyworded scope keeps its direction.
+func TestSidewaysTablesTurnOnlyScopesWithADirectionAlone(t *testing.T) {
+	type scope struct {
+		dir     geo.Orientation
+		keyword bool
+		table   bool
+		// trial ranks the scope as a layout trial does: ForceHierarchy
+		// without the keyword.
+		trial bool
+	}
+	// build sets up a diagram and one container in it as the adapter would
+	// for the given sources, and returns the children of each.
+	build := func(root, inner scope) (g *layoutgraph.Graph, rootKids, innerKids []*layoutgraph.Node) {
+		g = layoutgraph.NewGraph()
+		id := layoutgraph.EntityID(0)
+		add := func(container *layoutgraph.Node, table bool) *layoutgraph.Node {
+			id++
+			n := layoutgraph.NewNode(id, 80, 50)
+			n.TopLeft = geo.NewPoint(float64(id)*100, 0)
+			if table {
+				n.SetShape(shape.TABLE_TYPE)
+			}
+			g.AddNewNodeToContainer(container, n)
+			return n
+		}
+		if root.dir != geo.NONE {
+			g.Directions[nil] = root.dir
+		}
+		g.IsRootHierarchy = root.keyword || root.trial
+		g.RootHierarchyKeyword = root.keyword
+		g.RootKeepsDirection = root.keyword || root.dir != geo.NONE
+		box := add(nil, false)
+		if inner.dir != geo.NONE {
+			g.Directions[box] = inner.dir
+		}
+		box.ForceHierarchy = inner.keyword || inner.trial
+		box.HierarchyKeyword = inner.keyword
+		box.KeepsDirection = inner.keyword || inner.dir != geo.NONE
+		rootKids = []*layoutgraph.Node{add(nil, root.table), add(nil, false), box}
+		innerKids = []*layoutgraph.Node{add(box, inner.table), add(box, false)}
+		return g, rootKids, innerKids
+	}
+	plain := scope{dir: geo.NONE}
+	for _, tc := range []struct {
+		name                        string
+		root, inner                 scope
+		turns                       bool
+		rootSideways, innerSideways bool
+	}{
+		{"diagram writes down", scope{dir: geo.Bottom, table: true}, plain, true, true, false},
+		{"diagram writes up and the keyword", scope{dir: geo.Top, keyword: true, table: true}, plain, false, false, false},
+		{"diagram writes right", scope{dir: geo.Right, table: true}, plain, false, true, false},
+		{"diagram writes nothing", scope{dir: geo.NONE, table: true}, plain, false, true, false},
+		{"diagram writes down and holds no table", scope{dir: geo.Bottom}, plain, false, false, false},
+		{"container writes up", plain, scope{dir: geo.Top, table: true}, true, false, true},
+		{"container writes down and the keyword", plain, scope{dir: geo.Bottom, keyword: true, table: true}, false, false, false},
+		{"container writes up and a trial ranks it", plain, scope{dir: geo.Top, table: true, trial: true}, true, false, true},
+		{"diagram writes down and a trial ranks it", scope{dir: geo.Bottom, table: true, trial: true}, plain, true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, rootKids, innerKids := build(tc.root, tc.inner)
+			if got := TablesTurnSideways(g); got != tc.turns {
+				t.Fatalf("TablesTurnSideways = %v, want %v", got, tc.turns)
+			}
+			routeTablesSideways(g)
+			if got := hierarchy.IsHorizontal(rootKids); got != tc.rootSideways {
+				t.Errorf("diagram runs sideways = %v after routing tables sideways, want %v", got, tc.rootSideways)
+			}
+			if got := hierarchy.IsHorizontal(innerKids); got != tc.innerSideways {
+				t.Errorf("container runs sideways = %v after routing tables sideways, want %v", got, tc.innerSideways)
+			}
+		})
 	}
 }

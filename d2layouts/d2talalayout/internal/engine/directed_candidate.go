@@ -24,6 +24,11 @@ type DirectedCandidateOptions struct {
 	// its old extent empty. Gap normalization skips shapes in trees and
 	// layers, so set this only when the top level holds nothing else.
 	NormalizeRootGaps bool
+	// SidewaysTables routes the tables of a scope that runs up or down
+	// because its source writes that direction, but not `shape: hierarchy`,
+	// from left to right, as hierarchy routing did before such a scope kept
+	// its direction with tables (see TablesTurnSideways).
+	SidewaysTables bool
 }
 
 // DirectedScopeCandidate builds a scoped layered layout proposal for diagrams
@@ -50,6 +55,9 @@ func DirectedScopeCandidate(
 	candidate, err := cloneGraphForPlacement(ctx, graph)
 	if err != nil {
 		return nil, err
+	}
+	if opts.SidewaysTables {
+		routeTablesSideways(candidate)
 	}
 
 	var measuredByID map[layoutgraph.EntityID]*layoutgraph.Node
@@ -94,6 +102,30 @@ func DirectedScopeCandidate(
 		return graph, nil
 	}
 	return candidate, nil
+}
+
+// TablesTurnSideways reports whether DirectedCandidateOptions.SidewaysTables
+// changes how g routes a table: whether a table sits in a scope that runs up
+// or down because its source writes that direction but not
+// `shape: hierarchy`. Ranks that a layout trial tries on such a scope do not
+// count as the keyword.
+func TablesTurnSideways(g *layoutgraph.Graph) bool {
+	for _, n := range g.Nodes {
+		if n.IsTable() && n.ContainerKeepsDirection() && !n.ContainerHasHierarchyKeyword() &&
+			!n.ContainerDirection().IsHorizontal() {
+			return true
+		}
+	}
+	return false
+}
+
+// routeTablesSideways drops KeepsDirection where a written direction alone set
+// it, so hierarchy routing runs those scopes' tables sideways again.
+func routeTablesSideways(g *layoutgraph.Graph) {
+	g.RootKeepsDirection = g.RootKeepsDirection && g.RootHierarchyKeyword
+	for _, n := range g.Nodes {
+		n.KeepsDirection = n.KeepsDirection && n.HierarchyKeyword
+	}
 }
 
 func enableDirectedFacePorts(g *layoutgraph.Graph) bool {

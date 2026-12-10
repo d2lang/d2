@@ -114,6 +114,35 @@ func TestGraphJSONPreservesHierarchyKeyword(t *testing.T) {
 	}
 }
 
+// A fixture of a scope that holds a table must replay in the direction its
+// source keeps, so the codec carries the flags that orientation reads.
+func TestGraphJSONPreservesKeptDirections(t *testing.T) {
+	graph := layoutgraph.NewGraph()
+	graph.RootKeepsDirection = true
+	graph.AddNode(layoutgraph.NewNode(1, 200, 200)).KeepsDirection = true
+	graph.AddNode(layoutgraph.NewNode(2, 40, 40))
+
+	data, err := Marshal(t.Context(), graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roundTrip layoutgraph.Graph
+	if err := Unmarshal(t.Context(), data, &roundTrip); err != nil {
+		t.Fatal(err)
+	}
+	if !roundTrip.RootKeepsDirection {
+		t.Fatal("round-tripped RootKeepsDirection = false, want true")
+	}
+	if len(roundTrip.Nodes) != 2 {
+		t.Fatalf("round trip has %d nodes, want 2", len(roundTrip.Nodes))
+	}
+	for _, n := range roundTrip.Nodes {
+		if n.KeepsDirection != (n.ID == 1) {
+			t.Fatalf("round-tripped node %d KeepsDirection = %v", n.ID, n.KeepsDirection)
+		}
+	}
+}
+
 func TestGraphJSONOmitsLongDistanceNeighborRequirements(t *testing.T) {
 	graph := layoutgraph.NewGraph()
 	from := graph.AddNode(layoutgraph.NewNode(1, 10, 10))

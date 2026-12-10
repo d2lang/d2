@@ -78,6 +78,7 @@ type SerializedNode struct {
 	Is3D           bool             `json:"is3D,omitempty"`
 	IsMultiple     bool             `json:"isMultiple,omitempty"`
 	ForceHierarchy bool             `json:"forceHierarchy,omitempty"`
+	KeepsDirection bool             `json:"keepsDirection,omitempty"`
 
 	StepPaint *layoutgraph.StepPaint `json:"stepPaint,omitempty"`
 
@@ -171,6 +172,7 @@ type SerializedGraph struct {
 	Directions      map[int64]string             `json:"directions,omitempty"`
 
 	RootHierarchyKeyword bool `json:"rootHierarchyKeyword,omitempty"`
+	RootKeepsDirection   bool `json:"rootKeepsDirection,omitempty"`
 
 	CrossingCost      float64 `json:"crossingCost"`
 	TurnCost          float64 `json:"turnCost"`

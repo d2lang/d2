@@ -478,7 +478,7 @@ func considerDirectedScopes(ctx context.Context, source *d2graph.Graph, input se
 	}
 
 	declOrder, authoredNears, fixedSize := directedScopeInputs(source, input)
-	base, err := selectDirectedScopes(ctx, source, input, incumbent, declOrder, authoredNears, fixedSize, refineRoutes)
+	base, err := selectDirectedScopes(ctx, source, input, incumbent, declOrder, authoredNears, fixedSize, refineRoutes, false)
 	if err != nil {
 		return incumbent, err
 	}
@@ -492,7 +492,7 @@ func selectDirectedScopes(
 	incumbent seedResult,
 	declOrder map[layoutgraph.EntityID]int,
 	authoredNears, fixedSize map[layoutgraph.EntityID]bool,
-	refineRoutes bool,
+	refineRoutes, sidewaysTables bool,
 ) (seedResult, error) {
 	nodeCount := len(incumbent.graph.Nodes)
 	edgeCount := len(incumbent.graph.Edges)
@@ -576,6 +576,7 @@ func selectDirectedScopes(
 		hasBest := false
 
 		evalOne := func(opts engine.DirectedCandidateOptions) (evaluatedDirectedCandidate, bool, error) {
+			opts.SidewaysTables = sidewaysTables
 			candGraph, err := engine.DirectedScopeCandidate(ctx, incumbent.graph, input.graph, declOrder, authoredNears, opts)
 			if err != nil || candGraph == incumbent.graph {
 				return evaluatedDirectedCandidate{}, false, err
@@ -830,7 +831,15 @@ func selectDirectedScopes(
 			}
 		}
 
-		res, _, err := finishAndAccept(bestCand)
-		return res, err
+		res, accepted, err := finishAndAccept(bestCand)
+		if err != nil || accepted || sidewaysTables || !engine.TablesTurnSideways(incumbent.graph) {
+			return res, err
+		}
+		// A table's side row ports can cost a candidate routed along the
+		// table's scope a crossing that sideways routing, used before such a
+		// scope kept its direction with tables, avoids. Choose and judge the
+		// candidates once more with those tables routed sideways, so the
+		// rescue still takes what it took before.
+		return selectDirectedScopes(ctx, source, input, incumbent, declOrder, authoredNears, fixedSize, refineRoutes, true)
 	})
 }
