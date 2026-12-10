@@ -161,6 +161,8 @@ func runLocalSeed(
 	orientation := placement.OrientationTrial{}
 	var herds placement.HerdRowsProbe
 	trialCtx := placement.WithHerdRowsProbe(placement.WithOrientationTrial(ctx, &orientation), &herds)
+	var tightProbe placement.TightGapProbe
+	trialCtx = placement.WithTightGapProbe(trialCtx, &tightProbe)
 	laidOut, err := runSeed(trialCtx, input, seed)
 	if err != nil {
 		attempt.err = err
@@ -170,6 +172,7 @@ func runLocalSeed(
 	attempt.result.horizontalSource = orientation.SourceEligible
 	attempt.result.directionEligible = orientation.DirectionEligible
 	attempt.result.staggeredHerd = herds.Staggered
+	attempt.result.fixedGapTargets = !tightProbe.CanDiffer
 	return attempt
 }
 

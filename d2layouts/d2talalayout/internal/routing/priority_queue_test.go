@@ -258,21 +258,25 @@ func BenchmarkPriorityQueueMixed(b *testing.B) {
 
 			var sum float64
 			for b.Loop() {
+				guard, err := newRouteSearchWorkGuard(b.Context(), TopDownLeftRight, maxRouteSearchWorkUnits)
+				if err != nil {
+					b.Fatal(err)
+				}
 				queue.reset()
 				for i := range entries {
 					var err error
-					entries[i], err = queue.push(float64(size+i), nil, false, nil)
+					entries[i], err = queue.push(float64(size+i), nil, false, guard)
 					if err != nil {
 						b.Fatal(err)
 					}
 				}
 				for i := 0; i < len(entries); i += 3 {
-					if err := queue.decrease(entries[i], float64(i)/2, nil); err != nil {
+					if err := queue.decrease(entries[i], float64(i)/2, guard); err != nil {
 						b.Fatal(err)
 					}
 				}
 				for !queue.empty() {
-					entry, err := queue.pop(nil)
+					entry, err := queue.pop(guard)
 					if err != nil {
 						b.Fatal(err)
 					}

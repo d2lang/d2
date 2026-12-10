@@ -36,7 +36,8 @@ type scoringPoll struct {
 	// edge-length scorer uses it to replay its preparation's polls exactly.
 	checks int
 	// symmetry holds the frames of a symmetry evaluation, set by its entry.
-	symmetry *symmetryWorkspace
+	symmetry      *symmetryWorkspace
+	symmetryEdges SymmetryEdges
 	// sess is set while an EdgeLengthSession evaluates node terms: it records
 	// what the evaluation reads and answers symmetry sub-results.
 	sess *EdgeLengthSession

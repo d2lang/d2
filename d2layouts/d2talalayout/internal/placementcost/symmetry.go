@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"math/bits"
+	"slices"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/typedpool"
@@ -224,12 +225,44 @@ func NodesSymmetry(ctx context.Context, nodes layoutgraph.Nodes, edgeAbductions 
 	return sum, nil
 }
 
+// SymmetryEdges indexes the boundary edges seen during one placement phase.
+// Keep the original order: several edges may connect the same two containers.
+type SymmetryEdges map[*layoutgraph.Node][]*layoutgraph.EdgeAbduction
+
+func IndexSymmetryEdges(ctx context.Context, edges []*layoutgraph.EdgeAbduction) (SymmetryEdges, error) {
+	if len(edges) < 8 || ctx.Done() == nil {
+		return nil, nil
+	}
+	index := make(SymmetryEdges)
+	for i, edge := range edges {
+		if i%64 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+		owners := [...]*layoutgraph.Node{edge.CurrentFrom, edge.CurrentTo, edge.OriginallyFrom, edge.OriginallyTo}
+		for j, owner := range owners {
+			if owner != nil && !slices.Contains(owners[:j], owner) {
+				index[owner] = append(index[owner], edge)
+			}
+		}
+	}
+	return index, nil
+}
+
 // NodeSymmetry evaluates a node and the neighboring symmetry it contributes to.
 func NodeSymmetry(ctx context.Context, node *layoutgraph.Node, edgeAbductions []*layoutgraph.EdgeAbduction) (float64, error) {
+	return SymmetryEdges(nil).Score(ctx, node, edgeAbductions)
+}
+
+// Score reads the current positions, including those of descendants moved by
+// the optimizer. Only the list of relevant boundary edges is reused.
+func (index SymmetryEdges) Score(ctx context.Context, node *layoutgraph.Node, edgeAbductions []*layoutgraph.EdgeAbduction) (float64, error) {
 	p := newScoringPoll(ctx)
 	if err := p.entry(); err != nil {
 		return 0, err
 	}
+	p.symmetryEdges = index
 	p.symmetry = getSymmetryWorkspace()
 	defer putSymmetryWorkspace(p.symmetry)
 	return nodeSymmetryPolled(&p, node, edgeAbductions, true)
@@ -279,13 +312,17 @@ func pollNodeSymmetry(p *scoringPoll, node *layoutgraph.Node, edgeAbductions []*
 // which pooled, cleared-on-push frames later levels use, and every workspace
 // is reset when it is put back.
 func nodeSymmetryPolled(p *scoringPoll, node *layoutgraph.Node, edgeAbductions []*layoutgraph.EdgeAbduction, checkNeighbors bool) (float64, error) {
-	frame := p.symmetry.push(len(edgeAbductions))
-	value, err := nodeSymmetryInFrame(p, frame, node, edgeAbductions, checkNeighbors)
+	local := edgeAbductions
+	if p.symmetryEdges != nil {
+		local = p.symmetryEdges[node]
+	}
+	frame := p.symmetry.push(len(local))
+	value, err := nodeSymmetryInFrame(p, frame, node, edgeAbductions, local, checkNeighbors)
 	p.symmetry.pop()
 	return value, err
 }
 
-func nodeSymmetryInFrame(p *scoringPoll, frame *symmetryFrame, node *layoutgraph.Node, edgeAbductions []*layoutgraph.EdgeAbduction, checkNeighbors bool) (float64, error) {
+func nodeSymmetryInFrame(p *scoringPoll, frame *symmetryFrame, node *layoutgraph.Node, edgeAbductions, local []*layoutgraph.EdgeAbduction, checkNeighbors bool) (float64, error) {
 	score := 0.0
 	maxScore := 0
 
@@ -312,7 +349,7 @@ func nodeSymmetryInFrame(p *scoringPoll, frame *symmetryFrame, node *layoutgraph
 				}
 			}
 		} else {
-			for i, edgeAbduction := range edgeAbductions {
+			for i, edgeAbduction := range local {
 				if err := p.at(i); err != nil {
 					return 0, err
 				}
@@ -379,7 +416,7 @@ func nodeSymmetryInFrame(p *scoringPoll, frame *symmetryFrame, node *layoutgraph
 		// We've already considered A's symmetry above, so we should only count B as an adjacent node if it's not connected to a child
 		isConnectedToChild := false
 		if node.IsContainer() {
-			for i, edgeAbduction := range edgeAbductions {
+			for i, edgeAbduction := range local {
 				if err := p.at(i); err != nil {
 					return 0, err
 				}
@@ -403,7 +440,7 @@ func nodeSymmetryInFrame(p *scoringPoll, frame *symmetryFrame, node *layoutgraph
 		}
 
 		// If we're considering symmetry for node B in the above diagram, we'll want to resolve to adjacent node to A, not container for A
-		for i, edgeAbduction := range edgeAbductions {
+		for i, edgeAbduction := range local {
 			if err := p.at(i); err != nil {
 				return 0, err
 			}
@@ -463,7 +500,7 @@ func nodeSymmetryInFrame(p *scoringPoll, frame *symmetryFrame, node *layoutgraph
 	}
 
 	// When we're resolving symmetry for children during node placement, all their edges were abducted to their containers, so here we find those
-	for i, edgeAbduction := range edgeAbductions {
+	for i, edgeAbduction := range local {
 		if err := p.at(i); err != nil {
 			return 0, err
 		}

@@ -1759,33 +1759,49 @@ func (node *Node) reachableNodesGuarded(
 	ignore map[*Node]struct{},
 	guard workStepper,
 ) ([]*Node, error) {
-	reachableNodes := make([]*Node, 0)
-	visitQueue := []*Node{node}
-
-	reachedOrVisited := map[*Node]struct{}{
-		node: {},
+	// The queue already holds nodes in discovery order. Keep the returned
+	// nodes in its consumed prefix, omitting tree members as they are visited.
+	scratch := traversalPool.Get()
+	defer scratch.release()
+	scratch.queue = append(scratch.queue, node)
+	kept := 0
+	// With no parent links anywhere in the graph, distinct roots cannot
+	// be ancestors of each other. One scan replaces a scan per BFS node.
+	flat := includeContainers
+	if includeContainers {
+		for _, n := range node.Graph.Nodes {
+			if err := guard.Step(); err != nil {
+				return nil, err
+			}
+			if n == nil || ancestryParent(n) != nil {
+				flat = false
+				break
+			}
+		}
 	}
+
+	seen := scratch.seen
+	seen[node] = true
 
 	queue := func(n *Node) {
 		if _, ok := ignore[n]; ok {
 			return
 		}
-		if _, ok := reachedOrVisited[n]; ok {
+		if seen[n] {
 			return
 		}
 		if !shouldVisit(n) {
 			return
 		}
-		reachedOrVisited[n] = struct{}{}
-		visitQueue = append(visitQueue, n)
+		seen[n] = true
+		scratch.queue = append(scratch.queue, n)
 	}
 
-	for len(visitQueue) > 0 {
+	for head := 0; head < len(scratch.queue); head++ {
 		if err := guard.Step(); err != nil {
 			return nil, err
 		}
-		curr := visitQueue[0]
-		visitQueue = visitQueue[1:]
+		curr := scratch.queue[head]
 		includeNode := true
 		if traverseTrees {
 			if _, is := node.Graph.NodeToTree[curr]; is {
@@ -1793,9 +1809,9 @@ func (node *Node) reachableNodesGuarded(
 			}
 		}
 		if includeNode {
-			reachableNodes = append(reachableNodes, curr)
+			scratch.queue[kept] = curr
+			kept++
 		}
-		reachedOrVisited[curr] = struct{}{}
 
 		for _, e := range curr.Edges {
 			if err := guard.Step(); err != nil {
@@ -1868,11 +1884,14 @@ func (node *Node) reachableNodesGuarded(
 				}
 			}
 
+			if flat && ancestryParent(curr) == nil {
+				continue
+			}
 			for _, otherNode := range node.Graph.Nodes {
 				if err := guard.Step(); err != nil {
 					return nil, err
 				}
-				if _, in := reachedOrVisited[otherNode]; in {
+				if seen[otherNode] {
 					continue
 				}
 				isDescendant, err := reachabilityIsDescendantOf(curr, otherNode, guard)
@@ -1891,7 +1910,7 @@ func (node *Node) reachableNodesGuarded(
 			}
 		}
 	}
-	return reachableNodes, nil
+	return scratch.result(kept), nil
 }
 
 func (node *Node) connectionTo(otherNode *Node) *Edge {
@@ -1931,9 +1950,11 @@ func (node1 *Node) spillsOutOf(node2 *Node) bool {
 // This includes nodes with a path to it, nodes in the same container
 // TODO for some reason e.From.Graph isn't populated with containers, so we pass mainGraph instead
 func (node *Node) connectedNodes(excludedNodes []*Node, mainGraph *Graph) []*Node {
-	nodes := make([]*Node, 0)
-	queue := []*Node{node}
-	inQueue := map[*Node]bool{node: true}
+	kept := 0
+	scratch := traversalPool.Get()
+	defer scratch.release()
+	scratch.queue = append(scratch.queue, node)
+	scratch.seen[node] = true
 
 	excludedSet := make(map[*Node]bool)
 	for _, n := range excludedNodes {
@@ -1941,15 +1962,14 @@ func (node *Node) connectedNodes(excludedNodes []*Node, mainGraph *Graph) []*Nod
 	}
 
 	addQueue := func(n *Node) {
-		if _, in := inQueue[n]; !in {
-			queue = append(queue, n)
-			inQueue[n] = true
+		if !scratch.seen[n] {
+			scratch.queue = append(scratch.queue, n)
+			scratch.seen[n] = true
 		}
 	}
 
-	for len(queue) > 0 {
-		curr := queue[0]
-		queue = queue[1:]
+	for head := 0; head < len(scratch.queue); head++ {
+		curr := scratch.queue[head]
 		isAncestorOrDescendantOfExcluded := false
 		for _, excluded := range excludedNodes {
 			if curr.isDescendantOf(excluded) {
@@ -1964,7 +1984,9 @@ func (node *Node) connectedNodes(excludedNodes []*Node, mainGraph *Graph) []*Nod
 		if isAncestorOrDescendantOfExcluded {
 			continue
 		}
-		nodes = append(nodes, curr)
+		// Retain the result in the already-consumed prefix of the queue.
+		scratch.queue[kept] = curr
+		kept++
 		for _, e := range curr.Edges {
 			connected := curr.adjacent(e)
 			if _, is := excludedSet[connected]; is {
@@ -2047,7 +2069,7 @@ func (node *Node) connectedNodes(excludedNodes []*Node, mainGraph *Graph) []*Nod
 		}
 	}
 
-	return nodes
+	return scratch.result(kept)
 }
 
 func (node *Node) area() float64 {

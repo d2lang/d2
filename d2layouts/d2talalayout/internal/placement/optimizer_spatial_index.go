@@ -14,7 +14,7 @@ import (
 
 const optimizerSpatialIndexMinNodes = 96
 
-// optimizerSpatialEntry retains graph order separately from the X ordering
+// optimizerSpatialEntry retains graph order separately from the axis ordering
 // used by the interval tree. Candidate queries sort the small result set back
 // into graph order before running the legacy directional overlap predicate.
 type optimizerSpatialEntry struct {
@@ -44,6 +44,7 @@ type optimizerSpatialIndex struct {
 	maxSafeDelta    float64
 	occupancyUsable bool
 	spatialUsable   bool
+	vertical        bool
 	entries         []optimizerSpatialEntry
 	maxRight        []float64
 	candidates      []int
@@ -183,6 +184,8 @@ func (index *optimizerSpatialIndex) rebuild(g *layoutgraph.Graph, guard *limits.
 		clear(index.occupied)
 	}
 
+	minX, maxX := math.Inf(1), math.Inf(-1)
+	minY, maxY := math.Inf(1), math.Inf(-1)
 	for graphIndex, node := range g.Nodes {
 		if err := guard.Step(); err != nil {
 			return err
@@ -210,6 +213,8 @@ func (index *optimizerSpatialIndex) rebuild(g *layoutgraph.Graph, guard *limits.
 			index.spatialUsable = false
 			continue
 		}
+		minX, maxX = min(minX, node.TopLeft.X), max(maxX, node.TopLeft.X)
+		minY, maxY = min(minY, node.TopLeft.Y), max(maxY, node.TopLeft.Y)
 		index.entries = append(index.entries, optimizerSpatialEntry{
 			graphIndex: graphIndex,
 			left:       node.TopLeft.X,
@@ -224,6 +229,16 @@ func (index *optimizerSpatialIndex) rebuild(g *layoutgraph.Graph, guard *limits.
 	}
 	if err := guard.AddSort(len(index.entries)); err != nil {
 		return err
+	}
+	// Index the axis with the greater spread. An X-only interval tree visits
+	// every node in a vertical column, even when they are far apart in Y.
+	index.vertical = maxY-minY > maxX-minX
+	if index.vertical {
+		for i := range index.entries {
+			box := &index.entries[i]
+			box.left, box.top = box.top, box.left
+			box.right, box.bottom = box.bottom, box.right
+		}
 	}
 	xsort.StableFunc(index.entries, func(a, b optimizerSpatialEntry) int {
 		if a.left != b.left {
@@ -268,6 +283,10 @@ func (index *optimizerSpatialIndex) query(
 	index.candidates = index.candidates[:0]
 	if !index.spatialUsable || len(index.entries) == 0 {
 		return index.candidates, index.poll.finish(guard)
+	}
+	if index.vertical {
+		left, top = top, left
+		right, bottom = bottom, right
 	}
 	if err := index.queryTree(1, 0, len(index.entries), left, top, right, bottom, guard); err != nil {
 		return nil, err

@@ -120,3 +120,37 @@ func TestSymmetryFrameMembershipRepresentationsAgree(t *testing.T) {
 		}
 	}
 }
+
+func TestSymmetryEdgeIndexMatchesFullScan(t *testing.T) {
+	g := newWideSymmetryGraph()
+	var edges []*layoutgraph.EdgeAbduction
+	for _, e := range g.Edges {
+		a := &layoutgraph.EdgeAbduction{Edge: e, CurrentFrom: e.From, CurrentTo: e.To}
+		if e.From.Container != nil {
+			a.OriginallyFrom, a.CurrentFrom = e.From, e.From.Container
+		}
+		if e.To.Container != nil {
+			a.OriginallyTo, a.CurrentTo = e.To, e.To.Container
+		}
+		edges = append(edges, a)
+	}
+	ctx := t.Context()
+	index, err := IndexSymmetryEdges(ctx, edges)
+	if err != nil || index == nil {
+		t.Fatalf("build index: %v", err)
+	}
+	for pass := 0; pass < 2; pass++ {
+		for _, n := range g.Nodes {
+			want, err := refNodeSymmetry(ctx, n, edges, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := index.Score(ctx, n, edges)
+			if err != nil || math.Float64bits(got) != math.Float64bits(want) {
+				t.Fatalf("pass %d node %d: got %v, want %v, err %v", pass, n.ID, got, want, err)
+			}
+		}
+		// Reuse the topology with different live positions on the next evaluation.
+		g.Nodes[0].TopLeft.X += 37
+	}
+}

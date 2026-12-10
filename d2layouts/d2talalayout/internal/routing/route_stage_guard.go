@@ -137,13 +137,18 @@ func (guard *routeWorkGuard) Step() error   { return guard.step() }
 func (guard *routeWorkGuard) Finish() error { return guard.finish() }
 
 type routeMutationSnapshot struct {
-	graph           *layoutgraph.Graph
-	cellSize        float64
-	costs           layoutgraph.RoutingCostState
-	nodes           map[*layoutgraph.Node]pointerSnapshot[geo.Point]
-	nodeGraphs      map[*layoutgraph.Node]*layoutgraph.Graph
-	nodeLoopOffsets map[*layoutgraph.Node]map[geo.Orientation]float64
-	edges           map[*layoutgraph.Edge]edgeSnapshot
+	graph      *layoutgraph.Graph
+	cellSize   float64
+	costs      layoutgraph.RoutingCostState
+	nodes      map[*layoutgraph.Node]routeNodeSnapshot
+	edges      map[*layoutgraph.Edge]int
+	edgeStates []edgeSnapshot
+}
+
+type routeNodeSnapshot struct {
+	topLeft     pointerSnapshot[geo.Point]
+	graph       *layoutgraph.Graph
+	loopOffsets map[geo.Orientation]float64
 }
 
 // captureRouteMutations records every route reachable through the collections
@@ -151,13 +156,14 @@ type routeMutationSnapshot struct {
 // backing array, point identities, and point values.
 func captureRouteMutations(g *layoutgraph.Graph, extraEdges []*layoutgraph.Edge, guard *routeWorkGuard) (routeMutationSnapshot, error) {
 	snapshot := routeMutationSnapshot{
-		graph:           g,
-		nodes:           make(map[*layoutgraph.Node]pointerSnapshot[geo.Point]),
-		nodeGraphs:      make(map[*layoutgraph.Node]*layoutgraph.Graph),
-		nodeLoopOffsets: make(map[*layoutgraph.Node]map[geo.Orientation]float64),
-		edges:           make(map[*layoutgraph.Edge]edgeSnapshot),
+		graph: g,
+		nodes: make(map[*layoutgraph.Node]routeNodeSnapshot),
+		edges: make(map[*layoutgraph.Edge]int),
 	}
 	if g != nil {
+		// Keep the common graph edges in one allocation. Limit speculative
+		// storage when a graph contains many references to the same edge.
+		snapshot.edgeStates = make([]edgeSnapshot, 0, min(len(g.Edges), 128))
 		snapshot.cellSize = g.CellSize
 		snapshot.costs = g.RoutingCosts()
 	}
@@ -172,9 +178,11 @@ func captureRouteMutations(g *layoutgraph.Graph, extraEdges []*layoutgraph.Edge,
 		if _, seen := snapshot.nodes[node]; seen {
 			return nil
 		}
-		snapshot.nodes[node] = snapshotPointer(node.TopLeft)
-		snapshot.nodeGraphs[node] = node.Graph
-		snapshot.nodeLoopOffsets[node] = maps.Clone(node.LoopOffsets)
+		snapshot.nodes[node] = routeNodeSnapshot{
+			topLeft:     snapshotPointer(node.TopLeft),
+			graph:       node.Graph,
+			loopOffsets: maps.Clone(node.LoopOffsets),
+		}
 		nodeQueue = append(nodeQueue, node)
 		return nil
 	}
@@ -193,25 +201,23 @@ func captureRouteMutations(g *layoutgraph.Graph, extraEdges []*layoutgraph.Edge,
 
 		fullPoints := edge.Points[:cap(edge.Points)]
 		pointValues := make([]pointerSnapshot[geo.Point], len(fullPoints))
-		backing := make([]*geo.Point, len(fullPoints))
 		for index, point := range fullPoints {
 			if err := guard.step(); err != nil {
 				return err
 			}
-			backing[index] = point
 			pointValues[index] = snapshotPointer(point)
 		}
-		snapshot.edges[edge] = edgeSnapshot{
+		snapshot.edges[edge] = len(snapshot.edgeStates)
+		snapshot.edgeStates = append(snapshot.edgeStates, edgeSnapshot{
 			value:                *edge,
 			d2ID:                 snapshotPointer(edge.D2ID),
-			points:               exactSliceSnapshot[[]*geo.Point, *geo.Point]{original: edge.Points, backing: backing},
 			pointValues:          pointValues,
 			label:                snapshotPointer(edge.Label),
 			sourceArrowheadLabel: snapshotPointer(edge.SourceArrowheadLabel),
 			targetArrowheadLabel: snapshotPointer(edge.TargetArrowheadLabel),
 			fromTableColumnIndex: snapshotPointer(edge.FromTableColumnIndex),
 			toTableColumnIndex:   snapshotPointer(edge.ToTableColumnIndex),
-		}
+		})
 		if err := captureNode(edge.From); err != nil {
 			return err
 		}
@@ -470,10 +476,10 @@ func (snapshot routeMutationSnapshot) restore() {
 		snapshot.graph.CellSize = snapshot.cellSize
 		snapshot.graph.RestoreRoutingCosts(snapshot.costs)
 	}
-	for node, topLeft := range snapshot.nodes {
-		node.TopLeft = topLeft.restore()
-		node.Graph = snapshot.nodeGraphs[node]
-		if saved := snapshot.nodeLoopOffsets[node]; saved == nil {
+	for node, state := range snapshot.nodes {
+		node.TopLeft = state.topLeft.restore()
+		node.Graph = state.graph
+		if saved := state.loopOffsets; saved == nil {
 			node.LoopOffsets = nil
 		} else {
 			if node.LoopOffsets == nil {
@@ -484,8 +490,8 @@ func (snapshot routeMutationSnapshot) restore() {
 			maps.Copy(node.LoopOffsets, saved)
 		}
 	}
-	for edge, state := range snapshot.edges {
-		state.restore(edge)
+	for edge, index := range snapshot.edges {
+		snapshot.edgeStates[index].restore(edge)
 	}
 }
 

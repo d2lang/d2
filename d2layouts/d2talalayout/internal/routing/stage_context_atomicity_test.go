@@ -136,3 +136,18 @@ func TestTraceEdgesCancellationAfterMutationRollsBack(t *testing.T) {
 	}
 	snapshot.assertRestored(t)
 }
+
+func BenchmarkCaptureRouteMutations(b *testing.B) {
+	g, _, _ := crosshatchMutationGraph()
+	guard, err := newRouteWorkGuard(b.Context(), "snapshot benchmark", maxEdgeRoutingStageWorkUnits)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		guard.used = 0
+		if _, err := captureRouteMutations(g, nil, guard); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

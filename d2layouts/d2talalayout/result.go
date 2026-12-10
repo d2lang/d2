@@ -71,6 +71,7 @@ func compareArea(left, right float64) int {
 
 // seedResult is a successfully validated and scored local layout attempt.
 type seedResult struct {
+	fixedGapTargets      bool
 	horizontalSource     bool
 	directionEligible    bool
 	staggeredHerd        bool

@@ -282,6 +282,13 @@ func contextWithTransactionWorkGuard(ctx context.Context, guard *limits.WorkGuar
 	return context.WithValue(ctx, transactionWorkGuardKey{}, guard)
 }
 
+// HasTransactionWorkGuard reports whether existing transaction accounting
+// spans more than the individual attempt about to be run.
+func HasTransactionWorkGuard(ctx context.Context) bool {
+	guard, _ := ctx.Value(transactionWorkGuardKey{}).(*limits.WorkGuard)
+	return guard != nil
+}
+
 func existingTransactionWorkGuard(ctx context.Context, location string) (*limits.WorkGuard, bool, error) {
 	if ctx == nil {
 		return nil, false, fmt.Errorf("TALA %s requires a context", location)
@@ -1305,12 +1312,79 @@ func (t *Transaction) collectOverlapValidationNodesFast(poll *contextPoll, steps
 	return true, t.guard.Finish()
 }
 
+// smallOverlapScan checks whether testing every X pair is competitive with
+// the active-interval sweep. Over a wide sparsely populated X range the sweep
+// can discard almost every pair. Sum the lengths of the padded intervals:
+// fewer than two intervals per unit of horizontal span on average favors the
+// sweep. The choice affects only how the same sorted pairs and work are found.
+func (t *Transaction) smallOverlapScan(padding float64) (maxLeft float64, ok bool) {
+	nodes := t.overlapSweepNodes
+	n := int64(len(nodes))
+	if n > 128 || n*(n-1) > maxTransactionOverlapReferences || !(padding >= 0) {
+		return 0, false
+	}
+	minLeft := math.Inf(1)
+	maxLeft = math.Inf(-1)
+	totalWidth := float64(n) * padding
+	for _, entry := range nodes {
+		left := entry.node.TopLeft.X
+		minLeft = min(minLeft, left)
+		maxLeft = max(maxLeft, left)
+		totalWidth += entry.node.Width
+	}
+	return maxLeft, n <= 16 || totalWidth >= 2*(maxLeft-minLeft)
+}
+
+// collectSmallOverlapPairs emits the finite sweep's candidate rows directly
+// in graph order. Every row receives its earlier then its later neighbors,
+// so no row needs sorting. For small graphs this also avoids the sort and
+// compaction of the active X intervals.
+//
+// The ordinary sweep charges one step per positioned node, one for each
+// earlier interval whose right edge plus padding still reaches the current
+// node, and one at the first later node where that interval expires. The
+// second term counts precisely the overlapping X pairs in either ordering;
+// a positioned interval expires iff its padded right edge is below maxLeft.
+// The caller bounds the number of possible references so the pair loop has
+// no other observable charge or error.
+func (t *Transaction) collectSmallOverlapPairs(dirtyOnly bool, padding, maxLeft float64) int64 {
+	nodes := t.overlapSweepNodes // positioned nodes in graph order
+	units := int64(len(nodes))
+	for i, first := range nodes {
+		row := t.overlapCandidates[first.index]
+		box := t.overlapBoxes[first.index]
+		right, bottom := box.right+padding, box.bottom+padding
+		if right < maxLeft {
+			units++
+		}
+		dirty := !dirtyOnly || t.dirtyNodeMarks[first.index]
+		for _, second := range nodes[i+1:] {
+			other := t.overlapBoxes[second.index]
+			if right < other.left || other.right+padding < box.left {
+				continue
+			}
+			units++
+			if bottom < other.top || box.top > other.bottom+padding ||
+				first.node == second.node || (!dirty && !t.dirtyNodeMarks[second.index]) {
+				continue
+			}
+			row = append(row, second.index)
+			t.overlapCandidates[second.index] = append(t.overlapCandidates[second.index], first.index)
+		}
+		t.overlapCandidates[first.index] = row
+		if len(row) > 0 {
+			t.candidateLists = append(t.candidateLists, int32(first.index))
+		}
+	}
+	return units
+}
+
 // buildPostStateOverlapCandidates builds the exact 500-unit broad phase used
 // by doesOverlapWithDimensionsContext. Sparse geometry transactions retain only
 // pairs incident to a changed box; full geometry scans retain every pair.
 // Candidate lists are sorted by g.Nodes index so directional deltaTo and
 // first-rejection order remain unchanged.
-func (t *Transaction) buildPostStateOverlapCandidates(poll *contextPoll, dirtyOnly bool) error {
+func (t *Transaction) buildPostStateOverlapCandidates(poll *contextPoll, dirtyOnly bool, maxSafeDelta float64) error {
 	// Every unit below is charged in batches; each return flushes first. The
 	// function only fills transaction scratch, so deferring the charges within
 	// it cannot change what the guard or the caller observes.
@@ -1462,7 +1536,6 @@ func (t *Transaction) buildPostStateOverlapCandidates(poll *contextPoll, dirtyOn
 				}
 				// transactionBoxesMayInteract(firstNode, secondNode, maxSafeDelta)
 				secondBox := boxes[second]
-				maxSafeDelta := t.maxSafeDelta()
 				if firstBox.left > secondBox.right+maxSafeDelta ||
 					firstBox.right+maxSafeDelta < secondBox.left ||
 					firstBox.top > secondBox.bottom+maxSafeDelta ||
@@ -1487,6 +1560,16 @@ func (t *Transaction) buildPostStateOverlapCandidates(poll *contextPoll, dirtyOn
 				t.overlapSweepNodes = append(t.overlapSweepNodes, transactionSweepNode{node: node, index: index})
 			}
 		}
+		if maxLeft, ok := t.smallOverlapScan(maxSafeDelta); ok && !hasInvalidBox {
+			units := t.collectSmallOverlapPairs(dirtyOnly, maxSafeDelta, maxLeft)
+			if err := steps.add(units + int64(nodeCount)); err != nil {
+				return err
+			}
+			if err := steps.flush(); err != nil {
+				return err
+			}
+			return t.guard.Finish()
+		}
 		xsort.StableFunc(t.overlapSweepNodes, func(left, right transactionSweepNode) int {
 			if left.node.TopLeft.X != right.node.TopLeft.X {
 				switch {
@@ -1503,7 +1586,6 @@ func (t *Transaction) buildPostStateOverlapCandidates(poll *contextPoll, dirtyOn
 			}
 			return cmp.Compare(left.index, right.index)
 		})
-		maxSafeDelta := t.maxSafeDelta()
 		t.overlapActiveNodes = t.overlapActiveNodes[:0]
 		for _, current := range t.overlapSweepNodes {
 			if err := steps.step(); err != nil {
@@ -1622,7 +1704,7 @@ func (t *Transaction) markDescendantOverlapExceptions(node *Node, generation uin
 // hasBadPostStateOverlap records its units in steps (the caller's batch). It
 // flushes them before every call that charges the guard directly and before
 // returning, so the guard observes the legacy sequence of charges.
-func (t *Transaction) hasBadPostStateOverlap(nodeIndex int, steps *batchedSteps) (bool, error) {
+func (t *Transaction) hasBadPostStateOverlap(nodeIndex int, steps *batchedSteps, maxSafeDelta float64) (bool, error) {
 	node := t.Graph.Nodes[nodeIndex]
 	if node == nil || node.TopLeft == nil {
 		return node == nil, steps.flush()
@@ -1692,7 +1774,6 @@ func (t *Transaction) hasBadPostStateOverlap(nodeIndex int, steps *batchedSteps)
 		}
 		// transactionBoxesMayInteract(node, other, maxSafeDelta)
 		otherBox := boxes[otherIndex]
-		maxSafeDelta := t.maxSafeDelta()
 		if nodeBox.left > otherBox.right+maxSafeDelta ||
 			nodeBox.right+maxSafeDelta < otherBox.left ||
 			nodeBox.top > otherBox.bottom+maxSafeDelta ||
@@ -1931,7 +2012,8 @@ func (t *Transaction) Commit(ctx context.Context) (err error) {
 	if err := steps.flush(); err != nil {
 		return err
 	}
-	if err := t.buildPostStateOverlapCandidates(&poll, useDirtyValidation); err != nil {
+	maxSafeDelta := t.maxSafeDelta()
+	if err := t.buildPostStateOverlapCandidates(&poll, useDirtyValidation, maxSafeDelta); err != nil {
 		return err
 	}
 	// candidateLists holds exactly the indices with candidates, ascending.
@@ -1948,7 +2030,7 @@ func (t *Transaction) Commit(ctx context.Context) (err error) {
 			continue
 		}
 		// hasBadPostStateOverlap flushes steps before it returns.
-		bad, badErr := t.hasBadPostStateOverlap(nodeIndex, &steps)
+		bad, badErr := t.hasBadPostStateOverlap(nodeIndex, &steps, maxSafeDelta)
 		if badErr != nil {
 			return badErr
 		}
