@@ -196,7 +196,12 @@ a feedback loop. During crossing minimization, exchanging nodes on two
 consecutive ranks together can preserve the order of their connecting edges
 and remove crossings on the neighboring ranks. Small hierarchies can also
 try a sweep from the other end. The selection uses crossings in the routed
-drawing, where ports and bends determine what a reader sees.
+drawing, where ports and bends determine what a reader sees. A scope the
+author ranked with `shape: hierarchy` gets a trial of both without the
+budget: when they find an order with fewer crossings between its ranks than
+the single sweep, the selected seed is finished in both orders and the
+finished drawing that scores better is kept. Comparing as first placed would
+miss what the later passes make of each order.
 
 Undirected and two-way connections give the ranker no direction. They follow
 a topological order of the arrows whose ties fall to the stable IDs. When a
