@@ -38,11 +38,13 @@ func refinementShapeStyle(g *d2graph.Graph, o *d2graph.Object) d2graph.Style {
 	s.StrokeWidth = defaultNumber(s.StrokeWidth, stroke)
 	radius := 0.
 	if !o.IsSequenceDiagram() && o.OuterSequenceDiagram() == nil && (g.Theme == nil || !g.Theme.SpecialRules.NoCornerRadius) {
+		// The exporter draws shape: hierarchy as a rectangle.
+		rectangle := o.Shape.Value == "" || o.Shape.Value == d2target.ShapeRectangle || o.Shape.Value == d2target.ShapeHierarchy
 		if o.IsContainer() {
-			if o.Shape.Value == "" || o.Shape.Value == d2target.ShapeRectangle {
+			if rectangle {
 				radius = 10
 			}
-		} else if o.Shape.Value == "" || o.Shape.Value == d2target.ShapeRectangle {
+		} else if rectangle {
 			radius = 6
 		}
 	}
