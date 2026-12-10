@@ -1312,6 +1312,29 @@ func (t *Transaction) collectOverlapValidationNodesFast(poll *contextPoll, steps
 	return true, t.guard.Finish()
 }
 
+// smallOverlapScan checks whether testing every X pair is competitive with
+// the active-interval sweep. Over a wide sparsely populated X range the sweep
+// can discard almost every pair. Sum the lengths of the padded intervals:
+// fewer than two intervals per unit of horizontal span on average favors the
+// sweep. The choice affects only how the same sorted pairs and work are found.
+func (t *Transaction) smallOverlapScan(padding float64) (maxLeft float64, ok bool) {
+	nodes := t.overlapSweepNodes
+	n := int64(len(nodes))
+	if n > 128 || n*(n-1) > maxTransactionOverlapReferences || !(padding >= 0) {
+		return 0, false
+	}
+	minLeft := math.Inf(1)
+	maxLeft = math.Inf(-1)
+	totalWidth := float64(n) * padding
+	for _, entry := range nodes {
+		left := entry.node.TopLeft.X
+		minLeft = min(minLeft, left)
+		maxLeft = max(maxLeft, left)
+		totalWidth += entry.node.Width
+	}
+	return maxLeft, n <= 16 || totalWidth >= 2*(maxLeft-minLeft)
+}
+
 // collectSmallOverlapPairs emits the finite sweep's candidate rows directly
 // in graph order. Every row receives its earlier then its later neighbors,
 // so no row needs sorting. For small graphs this also avoids the sort and
@@ -1532,17 +1555,12 @@ func (t *Transaction) buildPostStateOverlapCandidates(poll *contextPoll, dirtyOn
 		}
 	} else {
 		// The positioned nodes with finite boxes, in g.Nodes order.
-		maxLeft := math.Inf(-1)
 		for index, node := range t.Graph.Nodes {
 			if node.TopLeft != nil && !t.overlapInvalidBoxes[index] {
-				if boxes[index].left > maxLeft {
-					maxLeft = boxes[index].left
-				}
 				t.overlapSweepNodes = append(t.overlapSweepNodes, transactionSweepNode{node: node, index: index})
 			}
 		}
-		n := int64(len(t.overlapSweepNodes))
-		if !hasInvalidBox && maxSafeDelta >= 0 && n <= 128 && n*(n-1) <= maxTransactionOverlapReferences {
+		if maxLeft, ok := t.smallOverlapScan(maxSafeDelta); ok && !hasInvalidBox {
 			units := t.collectSmallOverlapPairs(dirtyOnly, maxSafeDelta, maxLeft)
 			if err := steps.add(units + int64(nodeCount)); err != nil {
 				return err

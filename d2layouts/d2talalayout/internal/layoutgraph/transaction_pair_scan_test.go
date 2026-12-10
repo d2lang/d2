@@ -88,3 +88,26 @@ func TestSmallOverlapPairsMatchOrderedSweep(t *testing.T) {
 		}
 	}
 }
+
+func TestSmallOverlapScanDispatch(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		gap  float64
+		want bool
+	}{
+		{"compact columns", 2, true},
+		{"overlapping horizontal neighbors", 80, true},
+		{"separated horizontal boxes", 1600, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tx := &Transaction{commitScratch: &commitScratch{}}
+			for i := range 100 {
+				n := &Node{TopLeft: &geo.Point{X: float64(i) * tc.gap}, Width: 32}
+				tx.overlapSweepNodes = append(tx.overlapSweepNodes, transactionSweepNode{node: n, index: i})
+			}
+			if maxLeft, got := tx.smallOverlapScan(500); got != tc.want || maxLeft != 99*tc.gap {
+				t.Fatalf("dispatch = (%v, %t), want (%v, %t)", maxLeft, got, 99*tc.gap, tc.want)
+			}
+		})
+	}
+}
