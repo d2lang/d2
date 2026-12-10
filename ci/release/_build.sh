@@ -117,7 +117,12 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48180000}
 # for nested-diagram proxy anchors and container-title routing, plus 100,000
 # bytes for direct mesh placement, per-shape node padding, and elastic routing.
 # The v0.11.0 dependency update brings the macOS/amd64 archive to 19,918,275 bytes.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19930000}
+# Allow 20,000 bytes for five TALA fixes to scopes with shape: hierarchy: the
+# keyword marker, ranked step runs, undirected connections in written order,
+# tables along the written direction, and connection labels kept inside their
+# frames with ranked connections kept forward. Merged together they bring the
+# macOS/amd64 archive from 19,929,116 to 19,947,400 bytes.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19950000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
