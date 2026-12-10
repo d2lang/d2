@@ -87,6 +87,16 @@ func (g *Graph) ForcesHierarchy(container *Node) bool {
 	return container.ForceHierarchy
 }
 
+// HasHierarchyKeyword reports whether the source writes `shape: hierarchy` on
+// container, the diagram root when nil. Unlike ForcesHierarchy, it ignores
+// ranks that a layout trial tries.
+func (g *Graph) HasHierarchyKeyword(container *Node) bool {
+	if container == nil {
+		return g.RootHierarchyKeyword
+	}
+	return container.HierarchyKeyword
+}
+
 func (g *Graph) HasFixedNode() bool {
 	return g.hasFixedNode()
 }

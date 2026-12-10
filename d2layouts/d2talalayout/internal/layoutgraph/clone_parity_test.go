@@ -331,6 +331,7 @@ func newCloneParityGraph() *layoutgraph.Graph {
 	graph := layoutgraph.NewGraph()
 	graph.CellSize = 40
 	graph.IsRootHierarchy = true
+	graph.RootHierarchyKeyword = true
 
 	container := layoutgraph.NewNode(1, 300, 200)
 	container.TopLeft = geo.NewPoint(0, 0)
@@ -340,6 +341,7 @@ func newCloneParityGraph() *layoutgraph.Graph {
 	container.Icon.FixPosition()
 	container.HerdAssignment = layoutgraph.NewHerdAssignment()
 	container.LoopOffsets = map[geo.Orientation]float64{geo.Top: 10}
+	container.HierarchyKeyword = true
 	graph.AddNodeUnchecked(container)
 	graph.AddNodeToContainer(nil, container)
 

@@ -194,6 +194,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 	}
 	if g.Root.Shape.Value == d2target.ShapeHierarchy {
 		talaGraph.IsRootHierarchy = true
+		talaGraph.RootHierarchyKeyword = true
 	}
 
 	for _, visit := range visits {
@@ -229,6 +230,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 			dslShape := strings.ToLower(obj.Shape.Value)
 			if dslShape == d2target.ShapeHierarchy {
 				n.ForceHierarchy = true
+				n.HierarchyKeyword = true
 			}
 			if shapeType, ok := d2target.DSL_SHAPE_TO_SHAPE_TYPE[dslShape]; ok {
 				n.SetShape(shapeType)

@@ -143,6 +143,9 @@ func validateLayoutResultMetadata(
 	if expected.IsRootHierarchy != actual.IsRootHierarchy {
 		return fmt.Errorf("root hierarchy metadata changed")
 	}
+	if expected.RootHierarchyKeyword != actual.RootHierarchyKeyword {
+		return fmt.Errorf("root hierarchy keyword metadata changed")
+	}
 	if equal, err := sameDirectionMetadata(ctx, expected, actual); err != nil {
 		return err
 	} else if !equal {
@@ -204,6 +207,9 @@ func validateLayoutResultMetadata(
 		}
 		if input.ForceHierarchy != node.ForceHierarchy {
 			return fmt.Errorf("node %d forced-hierarchy metadata changed", node.ID)
+		}
+		if input.HierarchyKeyword != node.HierarchyKeyword {
+			return fmt.Errorf("node %d hierarchy keyword metadata changed", node.ID)
 		}
 		if !sameLabelIdentity(input.Label, node.Label) {
 			return fmt.Errorf("node %d label identity changed", node.ID)
