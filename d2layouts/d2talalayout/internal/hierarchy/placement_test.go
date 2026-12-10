@@ -51,7 +51,7 @@ func TestPlaceNodesInHierarchy(t *testing.T) {
 
 	nodesByLevel := groupNodesByLevel(g.Nodes, g.Nodes[0].Hierarchy)
 
-	err := (Placement{Random: rand}).placeNodesInHierarchy(ctx, g)
+	err := (Placement{Random: rand}).placeNodesInHierarchy(ctx, g, false)
 	assert.NoError(t, err)
 
 	for i := 0; i < len(nodesByLevel); i++ {
