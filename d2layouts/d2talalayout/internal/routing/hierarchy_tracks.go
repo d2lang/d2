@@ -28,7 +28,7 @@ func SeparateHierarchyTracks(ctx context.Context, g *layoutgraph.Graph) error {
 			return err
 		}
 		for _, e := range g.Edges {
-			if e.From.Hierarchy == nil || e.From.Hierarchy != e.To.Hierarchy || e.IsInvisible || e.HasTableColumn() {
+			if e.From.Hierarchy == nil || e.From.Hierarchy != e.To.Hierarchy || e.IsInvisible || e.IsLoop() || e.HasTableColumn() {
 				continue
 			}
 			if err := env.straightenParallelTrack(e); err != nil {
@@ -50,7 +50,7 @@ func SeparateHierarchyTracks(ctx context.Context, g *layoutgraph.Graph) error {
 		// Moving a conflicting bypass can open a straight lane for an edge
 		// visited earlier in the same bundle.
 		for _, e := range g.Edges {
-			if e.From.Hierarchy != nil && e.From.Hierarchy == e.To.Hierarchy && !e.IsInvisible && !e.HasTableColumn() {
+			if e.From.Hierarchy != nil && e.From.Hierarchy == e.To.Hierarchy && !e.IsInvisible && !e.IsLoop() && !e.HasTableColumn() {
 				if err := env.straightenParallelTrack(e); err != nil {
 					return err
 				}
@@ -87,16 +87,28 @@ func (env fanObstacles) coincidentTrack(e *layoutgraph.Edge, i int) (*layoutgrap
 			if e == other {
 				continue
 			}
-			marked := e.HasArrowTo(end) && other.HasArrowTo(end)
 			// A shared departure is useful for a common message; separately
 			// labeled messages need separately traceable source terminals.
 			distinct := e.Label != nil && other.Label != nil && e.Label.Text != other.Label.Text
-			if !marked && !distinct {
-				continue
-			}
-			c, d := fanEndpoint(other, end)
-			if *a == *c && face != geo.NONE && fanFace(end, c, d) == face {
-				return other, nil
+			last := len(other.Points) - 1
+			for _, ep := range [2]struct {
+				match  bool
+				marked bool
+				c, d   *geo.Point
+			}{
+				{other.From == end, other.HasSourceArrow(), other.Points[0], other.Points[1]},
+				{other.To == end, other.HasTargetArrow(), other.Points[last], other.Points[last-1]},
+			} {
+				if !ep.match {
+					continue
+				}
+				marked := e.HasArrowTo(end) && ep.marked
+				if !marked && !distinct {
+					continue
+				}
+				if *a == *ep.c && face != geo.NONE && fanFace(end, ep.c, ep.d) == face {
+					return other, nil
+				}
 			}
 		}
 	}
@@ -220,7 +232,8 @@ func (env fanObstacles) openTrack(e *layoutgraph.Edge, i int, conflict *layoutgr
 	// When a straight bypass and a shorter approach share a port,
 	// separating the bypass onto an exterior track can keep both arrivals
 	// visible without crossing the other shaft or either caption.
-	if len(e.Points) == 2 && e.From.Container == e.To.Container && e.HasArrowTo(e.To) && automaticFanFace(e.From) && automaticFanFace(e.To) && *e.TargetPort() == *conflict.TargetPort() && e.To == conflict.To {
+	if len(e.Points) == 2 && e.From.Container == e.To.Container && e.HasArrowTo(e.To) && automaticFanFace(e.From) && automaticFanFace(e.To) && e.To == conflict.To &&
+		(*e.TargetPort() == *conflict.TargetPort() || conflict.IsLoop() && *e.TargetPort() == *conflict.SourcePort()) {
 		return env.exteriorBypass(e)
 	}
 	return nil

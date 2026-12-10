@@ -394,3 +394,142 @@ func TestFitReflectedStraightLanesCompactStraightHub(t *testing.T) {
 		t.Fatalf("compact hub branches %v and %v do not reflect about x=%g", e1.Points[0], e2.Points[0], center)
 	}
 }
+
+func TestSiblingFanWithSelfLoops(t *testing.T) {
+	t.Run("unrelated loop preserves fan refinement", func(t *testing.T) {
+		for _, arrow := range []layoutgraph.Arrowhead{layoutgraph.TriangleArrowhead, layoutgraph.Arrowhead("diamond")} {
+			g, add := corridorFixture()
+			hub := add(0, 100, 159, 164)
+			b := add(2, 344, 39, 44)
+			c := add(61, 344, 39, 44)
+			d := add(120, 344, 40, 44)
+			z := add(61, 30, 38, 44)
+
+			eb := g.Connect(hub, b)
+			eb.TargetArrowhead = layoutgraph.TriangleArrowhead
+			eb.Points = shortcutTestPoints(21, 264, 21, 304, 21, 344)
+			ec := g.Connect(hub, c)
+			ec.TargetArrowhead = layoutgraph.TriangleArrowhead
+			ec.Points = shortcutTestPoints(80, 264, 80, 304, 81, 304, 81, 344)
+			ed := g.Connect(hub, d)
+			ed.TargetArrowhead = layoutgraph.TriangleArrowhead
+			ed.Points = shortcutTestPoints(110, 264, 110, 324, 139, 324, 139, 344)
+
+			loop := g.Connect(z, z)
+			loop.TargetArrowhead = arrow
+			loopPts := shortcutTestPoints(61, 41, 31, 41, 31, 0, 71, 0, 71, 30)
+			loop.Points = slices.Clone(loopPts)
+
+			if err := RefineSiblingFans(t.Context(), g, nil); err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range []*layoutgraph.Edge{eb, ec, ed} {
+				if len(e.Points) != 2 || e.Points[0].X != e.Points[1].X {
+					t.Fatalf("arrow=%s: expected straight branch, got %v", arrow, geo.Points(e.Points))
+				}
+			}
+			if !slices.EqualFunc(loop.Points, loopPts, func(p, q *geo.Point) bool { return *p == *q }) {
+				t.Fatalf("arrow=%s: self-loop route was modified: %v", arrow, geo.Points(loop.Points))
+			}
+		}
+	})
+
+	t.Run("hub self-loop does not block fan group", func(t *testing.T) {
+		g, add := corridorFixture()
+		hub := add(0, 100, 159, 164)
+		b := add(2, 344, 39, 44)
+		c := add(61, 344, 39, 44)
+		d := add(120, 344, 40, 44)
+
+		eb := g.Connect(hub, b)
+		eb.TargetArrowhead = layoutgraph.TriangleArrowhead
+		eb.Points = shortcutTestPoints(21, 264, 21, 304, 21, 344)
+		ec := g.Connect(hub, c)
+		ec.TargetArrowhead = layoutgraph.TriangleArrowhead
+		ec.Points = shortcutTestPoints(80, 264, 80, 304, 81, 304, 81, 344)
+		ed := g.Connect(hub, d)
+		ed.TargetArrowhead = layoutgraph.TriangleArrowhead
+		ed.Points = shortcutTestPoints(110, 264, 110, 324, 139, 324, 139, 344)
+
+		loop := g.Connect(hub, hub)
+		loop.TargetArrowhead = layoutgraph.TriangleArrowhead
+		loopPts := shortcutTestPoints(0, 130, -30, 130, -30, 70, 30, 70, 30, 100)
+		loop.Points = slices.Clone(loopPts)
+
+		if err := RefineSiblingFans(t.Context(), g, nil); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range []*layoutgraph.Edge{eb, ec, ed} {
+			if len(e.Points) != 2 || e.Points[0].X != e.Points[1].X {
+				t.Fatalf("expected straight branch despite top-left hub loop, got %v", geo.Points(e.Points))
+			}
+		}
+		if !slices.EqualFunc(loop.Points, loopPts, func(p, q *geo.Point) bool { return *p == *q }) {
+			t.Fatalf("hub self-loop was modified: %v", geo.Points(loop.Points))
+		}
+	})
+
+	t.Run("peer loop target arrowhead blocks colliding lane", func(t *testing.T) {
+		for _, arrow := range []layoutgraph.Arrowhead{layoutgraph.TriangleArrowhead, layoutgraph.Arrowhead("diamond")} {
+			g, add := corridorFixture()
+			hub := add(0, 100, 159, 164)
+			b := add(2, 344, 39, 44)
+			c := add(61, 344, 39, 44)
+			d := add(120, 344, 40, 44)
+
+			eb := g.Connect(hub, b)
+			eb.TargetArrowhead = layoutgraph.TriangleArrowhead
+			eb.Points = shortcutTestPoints(32, 264, 32, 344)
+			ec := g.Connect(hub, c)
+			ec.TargetArrowhead = layoutgraph.TriangleArrowhead
+			ec.Points = shortcutTestPoints(80, 264, 80, 344)
+			ed := g.Connect(hub, d)
+			ed.TargetArrowhead = layoutgraph.TriangleArrowhead
+			ed.Points = shortcutTestPoints(138, 264, 138, 344)
+
+			// Loop source exits b's left side; loop target arrow lands on b's top
+			// right over the reflected candidate lane x=20.5.
+			loop := g.Connect(b, b)
+			loop.TargetArrowhead = arrow
+			loop.Points = shortcutTestPoints(2, 355, -28, 355, -28, 314, 20, 314, 20, 344)
+
+			if err := RefineSiblingFans(t.Context(), g, nil); err != nil {
+				t.Fatal(err)
+			}
+			if math.Abs(eb.Points[len(eb.Points)-1].X-20) < fanMarkerPitch/2 {
+				t.Fatalf("arrow=%s: branch to b collided with peer loop target arrowhead at x=20: %v", arrow, geo.Points(eb.Points))
+			}
+		}
+	})
+
+	t.Run("directed forward fan fits reflected straight lanes before doglegs", func(t *testing.T) {
+		g, add := corridorFixture()
+		g.Directions = map[*layoutgraph.Node]geo.Orientation{nil: geo.Bottom}
+		hub := add(0, 100, 159, 164)
+		b := add(2, 344, 39, 44)
+		c := add(61, 344, 39, 44)
+		d := add(120, 344, 40, 44)
+
+		eb := g.Connect(hub, b)
+		eb.TargetArrowhead = layoutgraph.TriangleArrowhead
+		eb.Points = shortcutTestPoints(21, 264, 21, 304, 21, 344)
+		ec := g.Connect(hub, c)
+		ec.TargetArrowhead = layoutgraph.TriangleArrowhead
+		ec.Points = shortcutTestPoints(80, 264, 80, 304, 81, 304, 81, 344)
+		ed := g.Connect(hub, d)
+		ed.TargetArrowhead = layoutgraph.TriangleArrowhead
+		ed.Points = shortcutTestPoints(110, 264, 110, 324, 139, 324, 139, 344)
+
+		if err := RefineSiblingFans(t.Context(), g, nil); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range []*layoutgraph.Edge{eb, ec, ed} {
+			if len(e.Points) != 2 || e.Points[0].X != e.Points[1].X {
+				t.Fatalf("expected straight reflected branch on directed forward fan, got %v", geo.Points(e.Points))
+			}
+		}
+		if math.Abs(eb.Points[0].X+ed.Points[0].X-hub.Width) > 1 || math.Abs(ec.Points[0].X-hub.Width/2) > 1 {
+			t.Fatalf("branches %g, %g, %g do not reflect about hub center %g", eb.Points[0].X, ec.Points[0].X, ed.Points[0].X, hub.Width/2)
+		}
+	})
+}
