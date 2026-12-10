@@ -279,6 +279,13 @@ func countDistinctFacePorts(n *layoutgraph.Node) (top, bottom, left, right int) 
 //   - Whenever Pass 2 flips orientation, perturbs crossings, or allowRelayout
 //     is false (e.g. after DirectedScopes), it falls back to in-place trimming
 //     via TrimPrescaledCandidate (preserving exact placement topology).
+//
+// A shape in a scope ranked by shape: hierarchy can keep both axes when its
+// connections spread over every face, leaving it as tall as it is wide in the
+// flow. If no trim is admitted, such shapes try the trim again with the size
+// their ranked faces need (rankedScopeCaps). That trim must not add bends:
+// connections that leave a hub's sides with one bend each would leave its
+// forward face with two.
 func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, allowRelayout, directedMode, refineRoutes bool) (seedResult, error) {
 	// Skip very large graphs where an extra reroute pass would burn budget,
 	// and preserve exact fork-join symmetry on centered-branch layouts.
@@ -296,8 +303,11 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 			measuredByID[m.ID] = m
 		}
 	}
-	var caps map[layoutgraph.EntityID]placement.AxisPrescale
-	var affected map[layoutgraph.EntityID]*layoutgraph.Node
+	var caps, rankedCaps map[layoutgraph.EntityID]placement.AxisPrescale
+	var affected, rankedAffected map[layoutgraph.EntityID]*layoutgraph.Node
+	// The ranked trim reroutes and finishes the layout a second time, after
+	// the general trim was refused, so it is kept to smaller graphs.
+	rankedRoom := len(incumbent.graph.Nodes)+len(incumbent.graph.Edges) <= 120
 	for _, n := range incumbent.graph.Nodes {
 		if err := ctx.Err(); err != nil {
 			return incumbent, err
@@ -313,6 +323,18 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 		}
 		if n.Width <= orig.Width+1.0 && n.Height <= orig.Height+1.0 {
 			continue
+		}
+		// Only where the source writes the keyword, not where a layout trial
+		// ranks a scope on its own: diagrams without it lay out as before.
+		if rankedRoom && incumbent.graph.HasHierarchyKeyword(n.Container) {
+			if w, h, ok := rankedScopeCaps(incumbent.graph, n, orig); ok {
+				if rankedCaps == nil {
+					rankedCaps = make(map[layoutgraph.EntityID]placement.AxisPrescale)
+					rankedAffected = make(map[layoutgraph.EntityID]*layoutgraph.Node)
+				}
+				rankedCaps[n.ID] = placement.AxisPrescale{Width: w, Height: h}
+				rankedAffected[n.ID] = n
+			}
 		}
 		top, bot, left, right := countDistinctFacePorts(n)
 		tb := max(top, bot)
@@ -350,7 +372,7 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 		caps[n.ID] = placement.AxisPrescale{Width: wantW, Height: wantH}
 		affected[n.ID] = n
 	}
-	if len(caps) == 0 {
+	if len(caps) == 0 && len(rankedCaps) == 0 {
 		return incumbent, nil
 	}
 
@@ -365,6 +387,7 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 	beforeOverlaps := countBoxOverlaps(incumbent.graph)
 	beforeLoops := countLoopCollisions(incumbent.graph)
 
+	trimmed, rankedTrim := affected, false
 	admit := func(label string, graph *layoutgraph.Graph) (seedResult, bool, error) {
 		if graph == nil || graph == incumbent.graph {
 			return incumbent, false, nil
@@ -401,12 +424,12 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 			countContainerEscapes(graph) > beforeEscapes ||
 			countBoxOverlaps(graph) > beforeOverlaps ||
 			countLoopCollisions(graph) > beforeLoops ||
-			(label == "trim" && afterBends > beforeBends && candidate.score.area >= incumbent.score.area*0.99) {
+			afterBends > beforeBends && (rankedTrim || label == "trim" && candidate.score.area >= incumbent.score.area*0.99) {
 			return incumbent, false, nil
 		}
 		var failedIDs []layoutgraph.EntityID
 		for _, n := range graph.Nodes {
-			prior := affected[n.ID]
+			prior := trimmed[n.ID]
 			if prior == nil {
 				continue
 			}
@@ -424,7 +447,7 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 		return candidate, true, nil
 	}
 
-	return refineSeedResult(ctx, incumbent, func() (seedResult, error) {
+	attempt := func() (seedResult, error) {
 		if allowRelayout {
 			graphA, err := engine.Layout(ctx, input.graph, engine.LayoutOptions{Seed: incumbent.seed, PrescaleCaps: caps})
 			if err == nil {
@@ -469,7 +492,68 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 			break
 		}
 		return incumbent, nil
-	})
+	}
+	selected := incumbent
+	if len(caps) > 0 {
+		var err error
+		if selected, err = refineSeedResult(ctx, incumbent, attempt); err != nil || selected.graph != incumbent.graph {
+			return selected, err
+		}
+	}
+	if len(rankedCaps) == 0 {
+		return selected, nil
+	}
+	caps, trimmed, rankedTrim = rankedCaps, rankedAffected, true
+	return refineSeedResult(ctx, incumbent, attempt)
+}
+
+// rankedScopeCaps sizes a shape of a ranked scope for the connections on its
+// faces: across the flow, the length the prescale gives a side for the ports
+// of the busier of its faces toward the neighboring ranks; along the flow, its
+// measured size. It reports whether that trims the shape. The report only
+// saves work: the trim skips a shape its cap would not shrink, so leaving such
+// shapes out spares an attempt that could change nothing.
+func rankedScopeCaps(g *layoutgraph.Graph, n, orig *layoutgraph.Node) (float64, float64, bool) {
+	room := float64(busierRankFace(g, n)+1) * placementcost.SideEdgeSpacing
+	w, h := max(orig.Width, room), orig.Height
+	if g.Direction(n.Container).IsHorizontal() {
+		w, h = orig.Width, max(orig.Height, room)
+	}
+	return w, h, w < n.Width-1.0 || h < n.Height-1.0
+}
+
+// busierRankFace counts, for each of n's two faces toward the neighboring
+// ranks, the connections whose other end lies past that face along the flow,
+// and returns the larger count.
+func busierRankFace(g *layoutgraph.Graph, n *layoutgraph.Node) int {
+	if n.TopLeft == nil {
+		return 0
+	}
+	horizontal := g.Direction(n.Container).IsHorizontal()
+	lo, hi := n.TopLeft.Y, n.TopLeft.Y+n.Height
+	if horizontal {
+		lo, hi = n.TopLeft.X, n.TopLeft.X+n.Width
+	}
+	var before, after int
+	for _, e := range n.Edges {
+		other := e.From
+		if other == n {
+			other = e.To
+		}
+		if other == nil || other.TopLeft == nil {
+			continue
+		}
+		center := other.TopLeft.Y + other.Height/2
+		if horizontal {
+			center = other.TopLeft.X + other.Width/2
+		}
+		if center > hi {
+			after++
+		} else if center < lo {
+			before++
+		}
+	}
+	return max(before, after)
 }
 
 type trimmedPortFailure struct {

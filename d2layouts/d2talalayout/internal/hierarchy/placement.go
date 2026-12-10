@@ -118,6 +118,10 @@ type Placement struct {
 	ClearLoopRanks  bool
 	DirectedMode    bool
 	ExtraSiblingGap float64
+
+	// compactFree is set while placing the root scope of a diagram ranked
+	// by shape: hierarchy (see freeInterior).
+	compactFree bool
 }
 
 func Place(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Node, random *rand.Rand) error {
@@ -358,6 +362,13 @@ func sweepBothWays(ctx context.Context, byLevel map[int][]*placementNode, prefer
 }
 
 func (p Placement) placeAndAlignLevels(ctx context.Context, g *layoutgraph.Graph, byLevel map[int][]*placementNode) error {
+	// Only the root scope of a diagram whose source writes the keyword
+	// compacts. A layout trial that ranks a root on its own must leave
+	// diagrams without the keyword as they were. Nested placement lays the
+	// scopes nested in the root out again and scores its candidates against
+	// each other, and narrowing their contents can make a candidate win whose
+	// connections run backward.
+	p.compactFree = g.RootHierarchyKeyword && g.Nodes[0].Container == nil
 	isHorizontal := IsHorizontal(g.Nodes)
 	if isHorizontal {
 		transpose(g)
@@ -792,7 +803,7 @@ func (p Placement) placeNodesByLevel(g *layoutgraph.Graph, byLevel map[int][]*pl
 			nodes = append(nodes, pn.graphNode)
 			pn.graphNode.TopLeft = geo.NewPoint(xOffset, yOffset)
 			if !pn.isDummy {
-				placeDescendants(g, pn)
+				placeDescendantsInRow(g, pn, p.compactFree, false)
 				leftOver, rightOver := nodeLateralDecorationOverhang(pn.graphNode)
 				if len(pn.graphNode.LoopOffsets) > 0 {
 					leftOver = math.Max(leftOver, math.Ceil(pn.graphNode.LoopOffsets[geo.Left]))
@@ -823,15 +834,27 @@ func (p Placement) placeNodesByLevel(g *layoutgraph.Graph, byLevel map[int][]*pl
 
 // recursively place all descendants of a given container
 func placeDescendants(g *layoutgraph.Graph, root *placementNode) {
+	placeDescendantsInRow(g, root, false, false)
+}
+
+// placeDescendantsInRow places the descendants of root in rows. With
+// packFree, the contents of the containers nested in a container whose
+// interior has no connections sit NodeGap apart, as packing would place
+// them: packing narrows the rows inside those containers but leaves the
+// containers where they are, which would open gaps between them. The free
+// container's own row keeps the spacing alignment keeps between the shapes
+// of a container, so compaction takes out only the room alignment added.
+func placeDescendantsInRow(g *layoutgraph.Graph, root *placementNode, packFree, packed bool) {
 	if !root.isContainer {
 		return
 	}
+	inner := packFree && placementInteriorFree(root)
 	padding := g.ContainerPadding(root.graphNode, true)
 	tl := root.graphNode.InsidePlacement(1, 1, padding)
 	x := tl.X
 	for i, child := range root.children {
 		child.graphNode.TopLeft = geo.NewPoint(x, tl.Y)
-		placeDescendants(g, child)
+		placeDescendantsInRow(g, child, packFree, inner)
 		leftOver, rightOver := nodeLateralDecorationOverhang(child.graphNode)
 		if len(child.graphNode.LoopOffsets) > 0 {
 			leftOver = math.Max(leftOver, math.Ceil(child.graphNode.LoopOffsets[geo.Left]))
@@ -841,7 +864,11 @@ func placeDescendants(g *layoutgraph.Graph, root *placementNode) {
 			child.graphNode.MoveWithChildren(leftOver, 0)
 			x += leftOver
 		}
-		x += math.Ceil(child.graphNode.Width) + rightOver + siblingSpacing
+		gap := siblingSpacing
+		if packed {
+			gap = layoutgraph.NodeGap
+		}
+		x += math.Ceil(child.graphNode.Width) + rightOver + gap
 	}
 	childrenTL, childrenBR := layoutgraph.Nodes(g.Containers[root.graphNode]).BoundingBox()
 	root.graphNode.FitToBoundingBox(childrenTL, childrenBR, padding)
