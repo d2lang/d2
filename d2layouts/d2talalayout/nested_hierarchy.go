@@ -60,14 +60,36 @@ func considerNestedHierarchy(ctx context.Context, source *d2graph.Graph, input s
 // placeBoundScopes ranks the scopes that shape: hierarchy asks to rank and the
 // incumbent left unranked (hierarchy.PlaceBound). The keyword is a rule, so
 // this is the placement of those scopes and not a trial: there is no budget
-// and no comparison with the incumbent. Only the two ranked placements are
-// compared: blocks lined up with the shapes they connect to are kept unless
-// they cost more than the plain ranks (linedUpHolds) and show no end that the
-// plain ranks hide (plainHidesEnds).
+// and no comparison with the incumbent. Only ranked placements are compared:
+// rows turned inside the blocks (hierarchy.WithRowTurns) are kept when they
+// score better than the rows as their scopes ordered them, and blocks lined up
+// with the shapes they connect to are kept unless they cost more than the
+// plain ranks (linedUpHolds) and show no end that the plain ranks hide
+// (plainHidesEnds).
 func placeBoundScopes(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult) (seedResult, error) {
-	lined, moved, err := buildBoundPlacement(ctx, source, input, incumbent, true)
-	if err != nil || lined.graph == nil || !moved {
+	var turned bool
+	lined, moved, err := buildBoundPlacement(hierarchy.WithRowTurns(ctx, false, &turned), source, input, incumbent, true)
+	if err != nil || lined.graph == nil {
 		return keptSeed(incumbent, lined), err
+	}
+	if turned {
+		// The rows inside the blocks turn by straight lines between their
+		// shapes. The drawings decide whether the turns stand.
+		kept, keptMoved, err := buildBoundPlacement(hierarchy.WithRowTurns(ctx, true, nil), source, input, incumbent, true)
+		if err != nil {
+			return keptSeed(incumbent, lined), err
+		}
+		holds, err := turnsHold(ctx, kept, lined)
+		if err != nil {
+			return keptSeed(incumbent, lined), err
+		}
+		if !holds {
+			lined, moved = kept, keptMoved
+			ctx = hierarchy.WithRowTurns(ctx, true, nil)
+		}
+	}
+	if !moved {
+		return keptSeed(incumbent, lined), nil
 	}
 	plain, _, err := buildBoundPlacement(ctx, source, input, incumbent, false)
 	if err != nil || plain.graph == nil {
@@ -115,6 +137,36 @@ func plainHidesEnds(ctx context.Context, plain, lined seedResult) (holds bool, e
 	from, _ := nestedForwardEdges(plain.graph)
 	to, _ := nestedForwardEdges(lined.graph)
 	return to >= from, nil
+}
+
+// turnsHold reports whether the drawing whose rows turned beats the one that
+// kept them: it adds no defect the inspection counts and crosses fewer
+// connections without scoring worse, or crosses as many and scores better.
+// A kept drawing without a graph loses.
+func turnsHold(ctx context.Context, kept, turned seedResult) (holds bool, err error) {
+	defer func() {
+		if recover() != nil {
+			holds, err = false, nil
+		}
+	}()
+	if kept.graph == nil {
+		return true, nil
+	}
+	before, err := quality.Inspect(ctx, kept.graph)
+	if err != nil {
+		return false, err
+	}
+	after, err := quality.Inspect(ctx, turned.graph)
+	if err != nil {
+		return false, err
+	}
+	if after.HiddenTerminals > before.HiddenTerminals || after.NodeOverlaps > before.NodeOverlaps || after.RouteObstructions > before.RouteObstructions || after.TextOcclusions > before.TextOcclusions {
+		return false, nil
+	}
+	if after.InteriorCrossings != before.InteriorCrossings {
+		return after.InteriorCrossings < before.InteriorCrossings && turned.score.compareBeforeArea(kept.score) <= 0, nil
+	}
+	return turned.score.compare(kept.score) < 0, nil
 }
 
 // keptSeed returns candidate under the incumbent's seed, or the incumbent when

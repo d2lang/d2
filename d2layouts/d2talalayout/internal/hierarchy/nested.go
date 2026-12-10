@@ -378,6 +378,8 @@ type nestedPlacement struct {
 	// left holds, for each hierarchy that a shape left for a new placement,
 	// the shapes that left it (release).
 	left map[*layoutgraph.Hierarchy][]*layoutgraph.Node
+	// rows holds the rows of the scopes laid out again (see keepRows).
+	rows map[*layoutgraph.Node][]blockRow
 }
 
 func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, dir geo.Orientation) (bool, error) {
@@ -578,6 +580,12 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 				ranked.Levels()[member] = block.proxy.HierarchyLevel()
 			}
 		}
+	}
+	// A satellite stands beside the shape it is near, and the block of a run
+	// stands for its steps by the run's vessel, which does not move with them
+	// (see runBlock), so a scope with either keeps its rows as they are.
+	if p.bound != nil && len(satellites) == 0 && len(runs) == 0 {
+		p.keepRows(parent, blocks, len(boundary) > 0, dir.IsHorizontal())
 	}
 	return true, p.guard.Finish()
 }
@@ -829,66 +837,97 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, parent *layo
 				byLane[component] = lanes
 			}
 			rows := slices.Concat(members, lanes)
-			var interfaces, links []compoundInterface
+			var interfaces, links, slots []compoundInterface
 			var edges []*layoutgraph.Edge
 			var linkOf []int
-			for i, e := range boundary {
-				if e.from.proxy.Hierarchy != h {
-					continue
+			collect := func() {
+				interfaces, links, edges, linkOf = nil, nil, nil, nil
+				for i, e := range boundary {
+					if e.from.proxy.Hierarchy != h {
+						continue
+					}
+					interfaces = append(interfaces, e)
+					edges = append(edges, crossing[i])
+					for _, l := range laneLinks(e, chains[i]) {
+						links = append(links, l)
+						linkOf = append(linkOf, len(interfaces)-1)
+					}
 				}
-				interfaces = append(interfaces, e)
-				edges = append(edges, crossing[i])
-				for _, l := range laneLinks(e, chains[i]) {
-					links = append(links, l)
-					linkOf = append(linkOf, len(interfaces)-1)
+				slots = links
+				if p.bound != nil {
+					slots = append(p.outsideInterfaces(parent, component, members), links...)
 				}
 			}
-			slots := links
-			if p.bound != nil {
-				slots = append(p.outsideInterfaces(parent, component, members), links...)
-			}
+			collect()
 			if err := orderCompoundSlots(rows, slots, dir.IsHorizontal(), p.guard, p.order); err != nil {
 				return nil, err
 			}
 			compactNestedRows(rows, dir.IsHorizontal())
-			held := make([]bool, len(interfaces))
-			for i, e := range interfaces {
-				held[i] = !straightBetweenMiddles(e, edges[i], dir.IsHorizontal())
-			}
-			linkHeld := make([]bool, len(links))
-			for i, of := range linkOf {
-				linkHeld[i] = held[of]
-			}
-			if p.align && offCenterPorts(interfaces, held, dir.IsHorizontal()) {
-				// The ranked placement lines blocks up by their middles, so a
-				// connection to a shape inside a frame runs off center or
-				// bends. Move a block toward the shape it connects to, as the
-				// directed pass does when it aligns endpoints, but only where
-				// that connection can then run straight between the middles of
-				// its two shapes, and only when at least one such connection
-				// reaches a shape off the middle of its frame; otherwise the
-				// ranked placement stays as it is. The blocks of any other
-				// connection keep their places, and so does a block whose
-				// connections on one side ask for different places: the mean
-				// of several would cost the connections that run straight
-				// there now. A lone fork or join with no straight branch can
-				// center between its two terminals after the rows settle.
-				// Peers keep their order and the room for their loops and
-				// outside labels.
-				opts := pavaOptions{room: nestedRoom(dir.IsHorizontal()), keep: true, held: linkHeld}
-				was := make([]geo.Point, len(members))
-				for i, b := range members {
-					was[i] = *b.proxy.TopLeft
+			for round := 0; ; round++ {
+				held := make([]bool, len(interfaces))
+				for i, e := range interfaces {
+					held[i] = !straightBetweenMiddles(e, edges[i], dir.IsHorizontal())
 				}
-				if err := alignCompoundBlocksPAVA(rows, links, dir.IsHorizontal(), opts, p.guard); err != nil {
+				linkHeld := make([]bool, len(links))
+				for i, of := range linkOf {
+					linkHeld[i] = held[of]
+				}
+				if p.align && offCenterPorts(interfaces, held, dir.IsHorizontal()) {
+					// The ranked placement lines blocks up by their middles, so a
+					// connection to a shape inside a frame runs off center or
+					// bends. Move a block toward the shape it connects to, as the
+					// directed pass does when it aligns endpoints, but only where
+					// that connection can then run straight between the middles of
+					// its two shapes, and only when at least one such connection
+					// reaches a shape off the middle of its frame; otherwise the
+					// ranked placement stays as it is. The blocks of any other
+					// connection keep their places, and so does a block whose
+					// connections on one side ask for different places: the mean
+					// of several would cost the connections that run straight
+					// there now. A lone fork or join with no straight branch can
+					// center between its two terminals after the rows settle.
+					// Peers keep their order and the room for their loops and
+					// outside labels.
+					opts := pavaOptions{room: nestedRoom(dir.IsHorizontal()), keep: true, held: linkHeld}
+					was := make([]geo.Point, len(members))
+					for i, b := range members {
+						was[i] = *b.proxy.TopLeft
+					}
+					if err := alignCompoundBlocksPAVA(rows, links, dir.IsHorizontal(), opts, p.guard); err != nil {
+						return nil, err
+					}
+					if len(lanes) > 0 {
+						keepStoppedBlocks(members, rows, links, was, dir.IsHorizontal())
+					}
+					for i, b := range members {
+						p.aligned = p.aligned || *b.proxy.TopLeft != was[i]
+					}
+				}
+				turns, _ := ctx.Value(rowTurnsKey{}).(rowTurns)
+				if round > 0 || turns.off {
+					break
+				}
+				// With the blocks in place, the rows inside them can face the
+				// shapes they connect to. Line the blocks up again by the
+				// shapes' new places.
+				turned, err := p.turnRows(members)
+				if err != nil {
 					return nil, err
 				}
-				if len(lanes) > 0 {
-					keepStoppedBlocks(members, rows, links, was, dir.IsHorizontal())
+				if !turned {
+					break
 				}
-				for i, b := range members {
-					p.aligned = p.aligned || *b.proxy.TopLeft != was[i]
+				if turns.turned != nil {
+					*turns.turned = true
 				}
+				for i := range boundary {
+					e, c := &boundary[i], crossing[i]
+					if e.from.proxy.Hierarchy == h {
+						e.fromOffset = compoundEndpointOffset(c.From, e.from.original, c.FromTableColumnIndex)
+						e.toOffset = compoundEndpointOffset(c.To, e.to.original, c.ToTableColumnIndex)
+					}
+				}
+				collect()
 			}
 			ranks[h] = layoutgraph.NewHierarchy()
 			ranks[h].LevelCount = h.LevelCount

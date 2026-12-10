@@ -10,6 +10,7 @@ import (
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/internal/d2layouts"
 	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/textmeasure"
@@ -102,7 +103,9 @@ func TestBoundScopesOrderRanksByConnectionsOutside(t *testing.T) {
 // Those connections count where they cross the others but not how far they
 // run, since the shapes outside are placed after the container. Pulled toward
 // audit, agent would stand between api and backup, and its connection to
-// audit would cross media -> backup.
+// audit would cross media -> backup. Turning the row inside replica, which
+// counts straight lines, puts agent there too; the drawing with that turn
+// crosses, so the one without it stands (turnsHold).
 func TestBoundScopesCountConnectionsOutsideByCrossingsOnly(t *testing.T) {
 	t.Parallel()
 	requireUncrossedBoundScopes(t, boundSource{"outside length", []string{
@@ -260,6 +263,156 @@ func TestBoundScopesPutBackABlockWhoseMoveStraightensNothing(t *testing.T) {
 			}
 			if !found {
 				t.Fatal("no connection from suro to lirr")
+			}
+		})
+	}
+}
+
+// Once the blocks are in place, the row inside a block turns toward the
+// shapes it connects to: ledger's proxy, which three connections reach from
+// search and leave for auth, stands on the side of those, and render on the
+// side of backup.
+func TestBoundScopesTurnRowsTowardTheirConnections(t *testing.T) {
+	t.Parallel()
+	requireUncrossedBoundScopes(t, boundSource{"turns", []string{
+		"shape: hierarchy",
+		"auth: {shape: hierarchy; ingest; audit; ingest -> audit}",
+		"search: {shape: hierarchy; cache; shard; mailer; cache -> shard}",
+		"ledger: {shape: hierarchy; proxy; render}",
+		"backup",
+		"backup -> ledger.render",
+		"ledger.proxy -> auth.audit",
+		"search.cache -> backup",
+		"search.mailer -> ledger.proxy",
+		"search.shard -> ledger.proxy",
+	}, []string{"auth", "search", "ledger", "backup", "ingest", "audit", "cache", "shard", "mailer", "proxy", "render"}})
+}
+
+// Diagrams from the same generator, each crossed more with one rule of the
+// row turns taken out: the rows turn in three sweeps, toward the shapes
+// before them, after them and before them again, each taking among orders
+// that cross as many the one that runs the connections to that side the
+// shortest way (turnRow); the turns of a block stand only if they cross fewer
+// in all, and then a turn the fewer crossings do not need is undone
+// (turnRows); and the drawing with the turns replaces the one without only
+// when it crosses less without growing or, crossing as much, scores better
+// (turnsHold).
+func TestBoundScopesRowTurnsOnGeneratedDiagrams(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		s    boundSource
+		most int
+	}{
+		{boundSource{"three sweeps", []string{
+			"shape: hierarchy",
+			"media: {shape: hierarchy; index; billing; jobs; billing -> jobs; index -> jobs; files: {shape: hierarchy; queue; trace; metrics; orders; queue -> trace; metrics -> orders; queue -> orders}; files.queue -> jobs}",
+			"proxy: {shape: hierarchy; direction: right; store; deploy; store -> deploy; audit: {shape: hierarchy; ledger; agent; users; auth; ledger -> agent; agent -> users; users -> agent}; audit.ledger -> store}",
+			"alerts",
+			"search",
+			"media.files.orders -> search",
+			"search -> alerts",
+		}, []string{"media", "index", "billing", "jobs", "files", "queue", "trace", "metrics", "orders", "proxy", "store", "deploy", "audit", "ledger", "agent", "users", "auth", "alerts", "search"}}, 0},
+		{boundSource{"shortest toward one side", []string{
+			"shape: hierarchy",
+			"direction: left",
+			"replica: {shape: hierarchy; notify; auth; audit; shard; notify -> auth; audit -> shard; audit -> notify; media: {shape: hierarchy; report; ledger; alerts; report -> ledger; ledger -> alerts}; shard -> media.ledger}",
+			"files: {shape: hierarchy; api; proxy; api -> proxy; config: {shape: hierarchy; stream; billing; stream -> billing}; config.billing -> api}",
+			"vault: {shape: hierarchy; orders; client; orders -> client}",
+			"ingest",
+			"index",
+			"files.config.stream -> ingest",
+			"ingest -> index",
+			"replica.notify -> index",
+		}, []string{"replica", "notify", "auth", "audit", "shard", "media", "report", "ledger", "alerts", "files", "api", "proxy", "config", "stream", "billing", "vault", "orders", "client", "ingest", "index"}}, 0},
+		{boundSource{"undone unless fewer", []string{
+			"shape: hierarchy",
+			"users: {shape: hierarchy; agent; files; media; agent -> files; files -> media; config: {shape: hierarchy; direction: left; portal; batch; deploy; portal -> batch; batch -> portal}; agent -> config.portal}",
+			"ledger: {shape: hierarchy; billing; backup}",
+			"proxy",
+			"ledger.billing -> proxy",
+			"ledger.billing -> users.media",
+			"users.config.batch -> ledger.backup",
+			"users.config.batch -> proxy",
+			"users.config.deploy -> proxy",
+		}, []string{"users", "agent", "files", "media", "config", "portal", "batch", "deploy", "ledger", "billing", "backup", "proxy"}}, 0},
+		{boundSource{"each undone unless needed", []string{
+			"shape: hierarchy",
+			"direction: right",
+			"stream: {shape: hierarchy; auth; batch; gateway: {shape: hierarchy; direction: right; ledger; deploy; ledger -> deploy}; batch -> gateway.ledger}",
+			"portal: {shape: hierarchy; audit; metrics; cache; notify; metrics -> cache; agent: {shape: hierarchy; backup; worker; proxy; alerts; backup -> worker; proxy -> alerts; backup -> proxy}; metrics -> agent.backup}",
+			"api: {shape: hierarchy; ingest; users; vault; files; users -> vault; files -> users}",
+			"api.ingest -> stream.batch",
+			"api.users -> portal.audit",
+			"portal.audit -> api.ingest",
+			"stream.auth -> portal.agent.worker",
+			"stream.auth -> portal.audit",
+		}, []string{"stream", "auth", "batch", "gateway", "ledger", "deploy", "portal", "audit", "metrics", "cache", "notify", "agent", "backup", "worker", "proxy", "alerts", "api", "ingest", "users", "vault", "files"}}, 1},
+		{boundSource{"no more area", []string{
+			"shape: hierarchy",
+			"direction: left",
+			"portal: {shape: hierarchy; jobs; parser; stream; client; parser -> stream; stream -> client; jobs -> parser; index: {shape: hierarchy; mailer; notify; mailer -> notify}; jobs -> index.notify}",
+			"replica: {shape: hierarchy; api; vault; deploy; ledger: {shape: hierarchy; trace; loader; queue; trace -> loader; queue -> loader}; vault -> ledger.loader}",
+			"gateway: {shape: hierarchy; config; report; router; report -> router}",
+			"portal.index.mailer -> replica.vault",
+			"portal.jobs -> replica.ledger.trace",
+			"portal.parser -> replica.ledger.queue",
+			"portal.stream -> gateway.report",
+			"portal.stream -> replica.deploy",
+			"replica.deploy -> gateway.router",
+			"replica.vault -> portal.index.mailer",
+		}, []string{"portal", "jobs", "parser", "stream", "client", "index", "mailer", "notify", "replica", "api", "vault", "deploy", "ledger", "trace", "loader", "queue", "gateway", "config", "report", "router"}}, 7},
+		{boundSource{"a better score on a tie", []string{
+			"shape: hierarchy",
+			"files: {shape: hierarchy; replica; orders}",
+			"deploy: {shape: hierarchy; mailer; worker; store; mailer -> worker; worker -> store; queue: {shape: hierarchy; ingest; alerts; index; server}; queue.alerts -> store}",
+			"deploy.mailer -> files.replica",
+			"deploy.queue.alerts -> files.replica",
+			"deploy.worker -> files.replica",
+			"files.orders -> deploy.queue.ingest",
+			"files.orders -> deploy.worker",
+			"files.replica -> deploy.queue.index",
+		}, []string{"files", "replica", "orders", "deploy", "mailer", "worker", "store", "queue", "ingest", "alerts", "index", "server"}}, 2},
+	} {
+		t.Run(c.s.name, func(t *testing.T) {
+			t.Parallel()
+			requireBoundScopesCrossAtMost(t, c.s, c.most)
+		})
+	}
+}
+
+// The drawing with the turns stands only if it adds no defect the inspection
+// counts (turnsHold): turning the rows of this diagram from the generator
+// would cross fewer connections but bring two to the same point on a shape,
+// where one end hides the other.
+func TestBoundScopesKeepTurnsThatAddNoDefect(t *testing.T) {
+	t.Parallel()
+	s := boundSource{"defects", []string{
+		"shape: hierarchy",
+		"cache: {shape: hierarchy; report; events; users; media; report -> events; events -> users; report -> media}",
+		"shard: {shape: hierarchy; proxy; deploy; batch; proxy -> deploy; deploy -> batch; batch -> proxy; notify: {shape: hierarchy; billing; vault; parser; vault -> parser; billing -> parser}; notify.vault -> proxy}",
+		"store: {shape: hierarchy; audit; stream; files; orders; files -> orders; orders -> stream}",
+		"cache.events -> shard.proxy",
+		"cache.users -> shard.deploy",
+		"shard.notify.billing -> store.stream",
+		"store.audit -> cache.events",
+		"store.audit -> shard.notify.parser",
+		"store.stream -> cache.report",
+	}, []string{"cache", "report", "events", "users", "media", "shard", "proxy", "deploy", "batch", "notify", "billing", "vault", "parser", "store", "audit", "stream", "files", "orders"}}
+	for variant, source := range s.variants() {
+		t.Run(variant, func(t *testing.T) {
+			t.Parallel()
+			g := compileAndLayoutBoundTALA(t, source)
+			requireKeywordScopesRanked(t, g)
+			lg := layoutgraph.NewGraph()
+			if _, err := translateGraph(t.Context(), g, lg, true); err != nil {
+				t.Fatal(err)
+			}
+			m, err := quality.Inspect(t.Context(), lg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m.HiddenTerminals != 0 || m.NodeOverlaps != 0 || m.RouteObstructions != 0 || m.TextOcclusions != 0 {
+				t.Errorf("%d hidden ends, %d overlaps, %d obstructions and %d occlusions, want none", m.HiddenTerminals, m.NodeOverlaps, m.RouteObstructions, m.TextOcclusions)
 			}
 		})
 	}
