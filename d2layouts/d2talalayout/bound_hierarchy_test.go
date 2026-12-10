@@ -712,6 +712,39 @@ kw: {shape: hierarchy; u -> v; w -> v}
 	}
 }
 
+// A scope with the keyword inside a container without it keeps its ranks when
+// the placement of a scope around it turns that scope over to run its own
+// connections down: the turn moves the scope as one block, as it moves a
+// container with a direction of its own. In the first diagram nothing else
+// has the keyword, so no scope is bound; in the second the outer container
+// has it too, and the container between them is one of its blocks.
+func TestKeywordScopeKeepsItsRanksWhenTheScopeAroundTurns(t *testing.T) {
+	t.Parallel()
+	names := []string{"outer", "far", "box", "mid", "inner", "start", "p", "q", "a", "b", "c", "s", "w"}
+	outer := "outer: {far; box: {label: box calls; p; q: q stores checks; p -> q}; " +
+		"mid: {label: mid stores; a -> b -> c; b -> inner.s; " +
+		"inner: {shape: hierarchy; s: s sends calls feeds stores; w: w loads writes sends sends; s -> w}}}"
+	around := []string{
+		"outer.mid.inner.s -> outer.far: feeds",
+		"outer.mid.c -> outer.box.q",
+		"outer.box.q <- outer.far",
+		"outer.mid.inner.s -> outer.far: loads",
+		"start -> outer",
+	}
+	sources := []boundSource{
+		{"no scope bound", append([]string{"direction: down", outer}, around...), names},
+		{"bound scope around", append([]string{"direction: down", "outer.shape: hierarchy", outer}, around...), names},
+	}
+	for _, s := range sources {
+		for variant, source := range s.variants() {
+			t.Run(s.name+"/"+variant, func(t *testing.T) {
+				t.Parallel()
+				requireKeywordScopesRanked(t, compileAndLayoutNestedTALA(t, source))
+			})
+		}
+	}
+}
+
 func findObject(t *testing.T, g *d2graph.Graph, id string) *d2graph.Object {
 	t.Helper()
 	for _, obj := range g.Objects {

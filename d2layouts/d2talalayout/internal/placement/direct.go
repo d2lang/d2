@@ -356,10 +356,12 @@ func hasFixedDescendant(node *layoutgraph.Node) bool {
 
 // containerProtectedMirrorAxes reports which axes must not be mirrored inside a
 // proper descendant container c (c != nil && c != rootContainer) because c
-// carries an explicit author-declared direction or sequence diagram (which
-// always flows left-to-right). Inferred hierarchies without an explicit
-// direction are respected via containerEdgeDirections instead of frozen inside
-// mirrorAxes, so outer mirrors never twist cross-container wires into crossings.
+// carries an explicit author-declared direction, shape: hierarchy, or a
+// sequence diagram (which always flows left-to-right). The keyword ranks c
+// down when no direction is written, so mirroring that axis would turn its
+// ranks over. Inferred hierarchies without an explicit direction are respected
+// via containerEdgeDirections instead of frozen inside mirrorAxes, so outer
+// mirrors never twist cross-container wires into crossings.
 func containerProtectedMirrorAxes(graph *layoutgraph.Graph, rootContainer, c *layoutgraph.Node) (protectX, protectY bool) {
 	if c == nil || c == rootContainer {
 		return false, false
@@ -373,6 +375,8 @@ func containerProtectedMirrorAxes(graph *layoutgraph.Graph, rootContainer, c *la
 		} else {
 			protectY = true
 		}
+	} else if graph.HasHierarchyKeyword(c) {
+		protectY = true
 	}
 	return protectX, protectY
 }
