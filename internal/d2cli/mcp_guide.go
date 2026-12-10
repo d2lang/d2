@@ -39,8 +39,8 @@ var mcpStyleDescriptions = map[string]string{
 	"text-transform": "one of the text transforms below",
 	"shadow":         "`true` or `false`, shapes only",
 	"multiple":       "`true` or `false`, shapes only",
-	"double-border":  "`true` or `false`, on squares, rectangles, circles, and ovals",
-	"3d":             "`true` or `false`, on squares, rectangles, and hexagons",
+	"double-border":  "`true` or `false`, on squares, rectangles, circles, and ovals (`shape: hierarchy` counts as a rectangle)",
+	"3d":             "`true` or `false`, on squares, rectangles, and hexagons (`shape: hierarchy` counts as a rectangle)",
 	"animated":       "`true` or `false`. Makes a shape float or animates the dashes on a connection",
 	"filled":         "`true` or `false`, connections only",
 }
