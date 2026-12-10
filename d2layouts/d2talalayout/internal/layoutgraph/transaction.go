@@ -282,6 +282,13 @@ func contextWithTransactionWorkGuard(ctx context.Context, guard *limits.WorkGuar
 	return context.WithValue(ctx, transactionWorkGuardKey{}, guard)
 }
 
+// HasTransactionWorkGuard reports whether existing transaction accounting
+// spans more than the individual attempt about to be run.
+func HasTransactionWorkGuard(ctx context.Context) bool {
+	guard, _ := ctx.Value(transactionWorkGuardKey{}).(*limits.WorkGuard)
+	return guard != nil
+}
+
 func existingTransactionWorkGuard(ctx context.Context, location string) (*limits.WorkGuard, bool, error) {
 	if ctx == nil {
 		return nil, false, fmt.Errorf("TALA %s requires a context", location)

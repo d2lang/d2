@@ -893,8 +893,19 @@ func WithTightGaps(ctx context.Context) context.Context {
 	return context.WithValue(ctx, tightGapsKey{}, true)
 }
 
-func tightGaps(ctx context.Context) bool {
-	return ctx.Value(tightGapsKey{}) == true
+// TightGapProbe records whether tight gap normalization could offer a different
+// target anywhere in an ordinary seed attempt. Each attempt owns its probe.
+type TightGapProbe struct {
+	CanDiffer bool
+}
+
+// WithTightGapProbe observes an ordinary placement without changing its targets.
+func WithTightGapProbe(ctx context.Context, probe *TightGapProbe) context.Context {
+	if ctx.Value(tightGapsKey{}) == true {
+		probe.CanDiffer = true
+		return ctx
+	}
+	return context.WithValue(ctx, tightGapsKey{}, probe)
 }
 
 // smallestIdealGap is the first gap a tight-gap trial tries between a pair,
@@ -974,7 +985,9 @@ func containerChildSpan(g *layoutgraph.Graph, container *layoutgraph.Node, isHor
 // crossingLabelRoom).
 func gapTargets(ctx context.Context, g *layoutgraph.Graph, a, b *layoutgraph.Node, moved []*layoutgraph.Node, gapSize float64, isHorizontal bool) []float64 {
 	fixed := []float64{placementcost.IdealGapSize}
-	if !tightGaps(ctx) || gapSize <= smallestIdealGap {
+	mode := ctx.Value(tightGapsKey{})
+	probe, _ := mode.(*TightGapProbe)
+	if (mode != true && (probe == nil || probe.CanDiffer)) || gapSize <= smallestIdealGap {
 		return fixed
 	}
 	if gapSize <= placementcost.IdealGapSize && declaresDirection(g) {
@@ -987,6 +1000,10 @@ func gapTargets(ctx context.Context, g *layoutgraph.Graph, a, b *layoutgraph.Nod
 	var targets []float64
 	for target := smallestIdealGap; target < placementcost.IdealGapSize; target += gapRungStep {
 		if target < gapSize && target >= room {
+			if probe != nil {
+				probe.CanDiffer = true
+				return fixed
+			}
 			targets = append(targets, target)
 		}
 	}
