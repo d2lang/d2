@@ -139,7 +139,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	if err != nil {
 		return err
 	}
-	animateIntervalFlag, err := ms.Opts.Int64("D2_ANIMATE_INTERVAL", "animate-interval", "", 0, "minimum milliseconds per board in an animated SVG, GIF, MP4, or WebM. A positive interval plays all exported boards, including linked layers, and packages multiple boards into one SVG. Videos and multiboard GIFs default to 1000ms per board. GIFs allow time for icon departures and derive a single-board loop from the animation. Also configurable through vars.d2-config.animate-interval.")
+	animateIntervalFlag, err := ms.Opts.Int64("D2_ANIMATE_INTERVAL", "animate-interval", "", 0, "minimum milliseconds per board in an animated SVG, GIF, APNG, MP4, or WebM. A positive interval plays all exported boards, including linked layers, and packages multiple boards into one SVG. Videos and multiboard GIFs and APNGs default to 1000ms per board. GIFs allow time for icon departures. GIFs and APNGs derive a single-board loop from the animation. Also configurable through vars.d2-config.animate-interval.")
 	if err != nil {
 		return err
 	}
@@ -147,7 +147,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	if err != nil {
 		return err
 	}
-	animateProgressFlag, err := ms.Opts.Bool("D2_ANIMATE_PROGRESS", "animate-progress", "", false, "show playback progress along the bottom of animated SVG, GIF, MP4, and WebM exports. Also configurable through vars.d2-config.animate-progress.")
+	animateProgressFlag, err := ms.Opts.Bool("D2_ANIMATE_PROGRESS", "animate-progress", "", false, "show playback progress along the bottom of animated SVG, GIF, APNG, MP4, and WebM exports. Also configurable through vars.d2-config.animate-progress.")
 	if err != nil {
 		return err
 	}
@@ -155,8 +155,8 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		ms.Opts.Flags.Lookup("animate-progress").DefValue = "on with a positive animate-interval"
 	}
 	animateProgressColor := ms.Opts.String("D2_ANIMATE_PROGRESS_COLOR", "animate-progress-color", "", "", "fill color for elapsed playback time (an opaque named color, #RGB, or #RRGGBB). Defaults to the inverse background color, with a black or white fallback for contrast. Also configurable through vars.d2-config.animate-progress-color.")
-	videoDuration := ms.Opts.Flags.Duration("video-duration", 0, "total video playback duration (e.g. 10s or 250ms). By default a video plays the board sequence once. A shorter duration cuts it, and a longer duration repeats it.")
-	videoSizeFlag := ms.Opts.Flags.String("video-size", "", "video canvas in pixels, e.g. 1920x1080. Fits and centers the diagram at this resolution.")
+	videoDuration := ms.Opts.Flags.Duration("video-duration", 0, "total MP4, WebM, or APNG playback duration (e.g. 10s or 250ms). By default a video plays the board sequence once. A shorter duration cuts it, and a longer duration repeats it.")
+	videoSizeFlag := ms.Opts.Flags.String("video-size", "", "MP4, WebM, or APNG canvas in pixels, e.g. 1920x1080. Fits and centers the diagram at this resolution.")
 	videoQualityFlag := ms.Opts.Flags.String("video-quality", "high", "video encoding quality: low, medium, high, or best.")
 	timeoutFlag, err := ms.Opts.Int64("D2_TIMEOUT", "timeout", "", 120, "the maximum number of seconds that D2 runs for before timing out and exiting. Set this option to apply a timeout to video exports.")
 	if err != nil {
@@ -171,7 +171,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	if err != nil {
 		return err
 	}
-	stdoutFormatFlag := ms.Opts.String("D2_STDOUT_FORMAT", "stdout-format", "", "", "output format when writing to stdout (svg, png, ascii, txt, pdf, pptx, gif, mp4, webm). Usage: d2 input.d2 --stdout-format svg - > output.svg")
+	stdoutFormatFlag := ms.Opts.String("D2_STDOUT_FORMAT", "stdout-format", "", "", "output format when writing to stdout (svg, png, ascii, txt, pdf, pptx, gif, apng, mp4, webm). Usage: d2 input.d2 --stdout-format svg - > output.svg")
 	if err != nil {
 		return err
 	}
@@ -413,10 +413,13 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		return xmain.UsageErrorf("--animate-progress-color: %v", err)
 	}
 	video := videoOptions{duration: *videoDuration, quality: videoQuality(*videoQualityFlag)}
-	for _, name := range []string{"video-duration", "video-size", "video-quality"} {
-		if ms.Opts.Flags.Changed(name) && !outputFormat.isVideo() {
-			return xmain.UsageErrorf("--%s requires MP4 or WebM output", name)
+	for _, name := range []string{"video-duration", "video-size"} {
+		if ms.Opts.Flags.Changed(name) && !outputFormat.usesVideoTimeline() {
+			return xmain.UsageErrorf("--%s requires MP4, WebM, or APNG output", name)
 		}
+	}
+	if ms.Opts.Flags.Changed("video-quality") && !outputFormat.isVideo() {
+		return xmain.UsageErrorf("--video-quality requires MP4 or WebM output")
 	}
 	if ms.Opts.Flags.Changed("video-duration") && video.duration <= 0 {
 		return xmain.UsageErrorf("--video-duration must be positive")
@@ -556,7 +559,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	}
 
 	timeout := time.Duration(*timeoutFlag) * time.Second
-	if outputFormat.isVideo() {
+	if outputFormat.usesVideoTimeline() {
 		if !ms.Opts.Flags.Changed("timeout") && ms.Env.Getenv("D2_TIMEOUT") == "" {
 			timeout = 0
 		}
@@ -671,7 +674,7 @@ func validateAnimateInterval(animateInterval int64, ext exportExtension) error {
 		return xmain.UsageErrorf("animate-interval exceeds the supported range on this platform")
 	}
 	if animateInterval > 0 && !ext.supportsAnimation() {
-		return xmain.UsageErrorf("--animate-interval can only be used when exporting to SVG, GIF, MP4, or WebM.\nYou provided: %s", ext)
+		return xmain.UsageErrorf("--animate-interval can only be used when exporting to SVG, GIF, APNG, MP4, or WebM.\nYou provided: %s", ext)
 	}
 	return nil
 }
@@ -735,7 +738,7 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 	switch {
 	case noChildren || !ext.supportsAnimation():
 		opts.AnimateTweens = go2.Pointer(false)
-	case ext == GIF || ext.isVideo():
+	case ext == GIF || ext.usesVideoTimeline():
 		opts.AnimateTweens = go2.Pointer(true)
 	case animateIntervalFlag != nil:
 		opts.AnimateTweens = go2.Pointer(*animateIntervalFlag > 0)
@@ -793,7 +796,7 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 			rootDiagram.Config.Scale = nil
 		}
 	}
-	if ext.isVideo() && video.size != (videoSize{}) {
+	if ext.usesVideoTimeline() && video.size != (videoSize{}) {
 		renderOptions.Scale = nil
 		if rootDiagram.Config != nil {
 			rootDiagram.Config.Scale = nil
@@ -804,7 +807,7 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 	cancel()
 
 	engine := cliLayoutEngine(*opts.Layout, ext)
-	if (ext == GIF || ext.isVideo()) && strings.EqualFold(engine, "tala") {
+	if (ext == GIF || ext.usesVideoTimeline()) && strings.EqualFold(engine, "tala") {
 		markPinnedGIFBoards(rootDiagram, g)
 	}
 	diagram, resolvedPath := rootDiagram.ResolveBoard(boardPath)
@@ -834,7 +837,7 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 	}
 
 	switch ext {
-	case GIF, MP4, WEBM:
+	case GIF, APNG, MP4, WEBM:
 		layerDuration, err := d2animate.LayerDuration(rootDiagram)
 		if err != nil {
 			return nil, false, err
@@ -863,11 +866,16 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 			ms.Log.Success.Printf("successfully compiled %s to %s in %s", ms.HumanPath(inputPath), ms.HumanPath(outputPath), time.Since(start))
 			return preview, written, nil
 		}
-		out, previewSVG, err := renderGIF(ctx, inputPath, cacheImages, diagram, renderOpts, int(animateInterval), wantPreview, layers)
+		var out, previewSVG []byte
+		if ext == APNG {
+			out, previewSVG, err = renderAPNG(ctx, inputPath, cacheImages, diagram, renderOpts, int(animateInterval), forceAppendix, video, wantPreview, layers)
+		} else {
+			out, previewSVG, err = renderGIF(ctx, inputPath, cacheImages, diagram, renderOpts, int(animateInterval), wantPreview, layers)
+		}
 		if err != nil {
 			return nil, false, err
 		}
-		if wantPreview {
+		if wantPreview && ext == GIF {
 			previewSVG, err = appendRasterPreview(diagram, renderOpts, ruler, previewSVG)
 			if err != nil {
 				return nil, false, err
