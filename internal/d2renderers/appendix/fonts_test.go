@@ -135,7 +135,7 @@ func TestAppendixUsesConfiguredPrimaryFont(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d, _, err := d2lib.Compile(t.Context(), "a: ii {tooltip: "+text+"}"+tc.extra, &d2lib.CompileOptions{
-				Ruler: ruler, FontFamily: &primary, LayoutFunc: d2dagrelayout.DefaultLayout,
+				Ruler: ruler, FontFamily: &primary, LayoutFunc: d2talalayout.DefaultLayout,
 			})
 			require.NoError(t, err)
 			pad := int64(0)
