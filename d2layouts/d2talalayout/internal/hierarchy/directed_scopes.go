@@ -1396,7 +1396,10 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 		return false, nil, nil
 	}
 
-	if p.opts.SplitCyclicContainers {
+	// A scope with the keyword keeps each of its blocks whole, at its own size.
+	// Split across the scope's ranks, a block would stretch over the ranks
+	// between its pieces and hold them as an empty band.
+	if p.opts.SplitCyclicContainers && !p.g.HasHierarchyKeyword(parent) {
 		splitPlan, err := p.buildSplitProxyPlan(children, childMembers, blocks, proxy, pairWeights, dir)
 		if err != nil {
 			return false, nil, err

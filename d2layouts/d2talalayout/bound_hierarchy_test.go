@@ -745,6 +745,44 @@ func TestKeywordScopeKeepsItsRanksWhenTheScopeAroundTurns(t *testing.T) {
 	}
 }
 
+// A scope with shape: hierarchy keeps each of its blocks whole, at its own
+// size, when a cycle of the scope's connections runs through one: here box,
+// b and c. Spreading box over the scope's ranks would turn that cycle into a
+// path, but box would stretch over the ranks of b and c and hold them as an
+// empty band between p and q.
+func TestKeywordScopeKeepsBlocksWhole(t *testing.T) {
+	t.Parallel()
+	names := []string{"outer", "box", "p", "q", "b", "c"}
+	cycle := []string{"box: {p; q}", "box.p -> b", "b -> c", "c -> box.q"}
+	sources := []struct {
+		boundSource
+		scope []string // path to the scope with the keyword
+	}{
+		{boundSource{"diagram runs down", append([]string{"direction: down", "shape: hierarchy"}, cycle...), names}, nil},
+		{boundSource{"diagram runs right", append([]string{"direction: right", "shape: hierarchy"}, cycle...), names}, nil},
+		{boundSource{"container runs down", []string{"outer: {shape: hierarchy; direction: down; " + strings.Join(cycle, "; ") + "}"}, names}, []string{"outer"}},
+	}
+	for _, s := range sources {
+		for variant, source := range s.variants() {
+			t.Run(s.name+"/"+variant, func(t *testing.T) {
+				t.Parallel()
+				g := compileAndLayoutNestedTALA(t, source)
+				box := findNamed(t, g, append(slices.Clone(s.scope), "box")...)
+				p := findNamed(t, g, append(slices.Clone(s.scope), "box", "p")...)
+				q := findNamed(t, g, append(slices.Clone(s.scope), "box", "q")...)
+				// The room between p and q along the way the scope runs.
+				pLo, pHi, qLo, qHi := p.TopLeft.Y, p.TopLeft.Y+p.Height, q.TopLeft.Y, q.TopLeft.Y+q.Height
+				if strings.Contains(source, "direction: right") {
+					pLo, pHi, qLo, qHi = p.TopLeft.X, p.TopLeft.X+p.Width, q.TopLeft.X, q.TopLeft.X+q.Width
+				}
+				if band := max(qLo-pHi, pLo-qHi); band > 2*layoutgraph.ConnectedNodeGap {
+					t.Errorf("%s holds an empty band of %.0f between p and q (box %.0fx%.0f)", box.AbsID(), band, box.Width, box.Height)
+				}
+			})
+		}
+	}
+}
+
 func findObject(t *testing.T, g *d2graph.Graph, id string) *d2graph.Object {
 	t.Helper()
 	for _, obj := range g.Objects {
