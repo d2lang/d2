@@ -331,6 +331,162 @@ invoices -> ledger
 	}
 }
 
+// A scope that writes `direction: up` or `down` without `shape: hierarchy` is
+// ranked by the direction rescue. With its tables routed along the direction,
+// their side row ports can cost the ranked drawing a crossing that sideways
+// routing avoided, and the rescue refused the drawing; it now tries the tables
+// routed sideways as well. Whether it refused depended on the names, so these
+// diagrams differ only in names.
+func TestDirectedTableScopesRankedLikeBefore(t *testing.T) {
+	for _, tc := range []struct{ name, script, scope, dir string }{
+		{"diagram up", upwardTableFan([9]string{"oasis", "slate", "pivot", "reed", "raven", "basil", "kestrel", "quartz", "karma"}), "", "up"},
+		{"diagram up named for rivers", upwardTableFan([9]string{"volga", "danube", "rhine", "loire", "tagus", "elbe", "oder", "seine", "douro"}), "", "up"},
+		{"diagram up named for trees", upwardTableFan([9]string{"alder", "birch", "cedar", "maple", "rowan", "aspen", "larch", "hazel", "elm"}), "", "up"},
+		{"diagram up with long names", upwardTableFan([9]string{"northern_store", "harbor_index", "lantern_queue", "meadow_cache", "copper_ledger", "willow_feed", "summit_journal", "valley_router", "canyon_relay"}), "", "up"},
+		{"container down", downwardTableWeb([13]string{"hub", "flint", "grove", "nadir", "lumen", "onyx", "fable", "zephyr", "juniper", "yonder", "raven", "fjord", "gate"}), "hub", "down"},
+		{"container down named by letters", downwardTableWeb([13]string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"}), "a", "down"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := compileWithDefaultTALA(t, tc.script)
+			assertConnectionsForward(t, g, tc.scope, tc.dir)
+		})
+	}
+}
+
+// When routing the tables sideways does not save the ranked drawing either,
+// the rescue keeps the unranked one and the layout ends: it chooses again
+// once, not over and over.
+func TestDirectedTableRescueRetriesOnce(t *testing.T) {
+	compileWithDefaultTALA(t, upwardTableFan([9]string{"vega", "rigel", "deneb", "spica", "antares", "altair", "sirius", "castor", "pollux"}))
+}
+
+// upwardTableFan draws a diagram that runs up: a shape feeds three tables and
+// another shape, and one of those tables links a row to another and feeds four
+// tables and a class.
+func upwardTableFan(n [9]string) string {
+	return fmt.Sprintf(`direction: up
+%[1]s: {
+  shape: sql_table
+  id: int
+  email: int
+  note: int
+  stamp: int
+  qty: int
+}
+%[2]s: {
+  shape: sql_table
+  id: int
+  stamp: int
+  code: int
+}
+%[3]s: {
+  shape: sql_table
+  id: int
+  qty: int
+  rank: int
+}
+%[4]s: {
+  shape: sql_table
+  id: int
+  rank: int
+  stamp: int
+  city: int
+}
+%[5]s: {
+  shape: sql_table
+  id: int
+  code: int
+  price: int
+  stamp: int
+  %[1]s_id: int
+}
+%[6]s: {
+  shape: sql_table
+  id: int
+  stamp: int
+}
+%[7]s: {
+  shape: class
+  id: int
+  run(): bool
+}
+%[8]s -> %[5]s
+%[5]s -> %[3]s
+%[8]s -> %[1]s
+%[5]s.%[1]s_id -> %[1]s.id
+%[8]s -> %[9]s
+%[3]s -> %[7]s
+%[5]s -> %[7]s: calls
+%[5]s -> %[2]s: owns
+%[8]s -> %[6]s: reads
+%[5]s -> %[6]s
+%[5]s -> %[4]s
+`, n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8])
+}
+
+// downwardTableWeb draws a container that runs down: five tables, a class
+// and plain shapes linked in a web.
+func downwardTableWeb(n [13]string) string {
+	return fmt.Sprintf(`%[1]s: {
+  direction: down
+  %[2]s: {
+    shape: sql_table
+    id: int
+    stamp: int
+    kind: int
+    qty: int
+    rank: int
+  }
+  %[3]s: {
+    shape: sql_table
+    id: int
+    note: int
+    stamp: int
+    email: int
+  }
+  %[4]s: {
+    shape: sql_table
+    id: int
+    code: int
+    stamp: int
+    kind: int
+  }
+  %[5]s: {
+    shape: sql_table
+    id: int
+    rank: int
+  }
+  %[6]s: {
+    shape: sql_table
+    id: int
+    email: int
+    note: int
+  }
+  %[7]s: {
+    shape: class
+    id: int
+    run(): bool
+  }
+  %[3]s -> %[8]s
+  %[3]s -> %[5]s: owns
+  %[8]s -> %[9]s
+  %[8]s -> %[10]s
+  %[9]s -> %[10]s
+  %[3]s -> %[11]s
+  %[9]s -> %[11]s
+  %[11]s -> %[4]s
+  %[11]s -> %[7]s
+  %[8]s -> %[7]s
+  %[10]s -> %[6]s: feeds
+  %[7]s -> %[6]s: feeds
+  %[5]s -> %[2]s
+  %[10]s -> %[12]s
+  %[8]s -> %[12]s: owns
+}
+%[13]s -> %[1]s
+`, n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10], n[11], n[12])
+}
+
 // assertConnectionsForward checks every one-way connection between two
 // children of scope ("" for the diagram): its target must start where its
 // source ends along dir, or later.
