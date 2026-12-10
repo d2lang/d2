@@ -79,22 +79,6 @@ func (r *markdownRenderer) layoutWithFont(markdown string, fontFamily, monoFontF
 	return layout, nil
 }
 
-// A viewer that substitutes its own font may paint wider glyphs. Let those
-// glyphs overflow when a naturally sized label contains only text that fits.
-// Keep the clip for explicitly sized viewports and structured Markdown (such as
-// tables and code blocks), whose paint can intentionally exceed its bounds.
-func markdownTextFitsViewport(layout *textmeasure.MarkdownLayout, width, height int) bool {
-	if width <= 0 || height <= 0 || width != layout.Width || height != layout.Height || len(layout.Primitives) == 0 {
-		return false
-	}
-	for _, p := range layout.Primitives {
-		if p.Kind != textmeasure.MarkdownTextPrimitive || p.X < 0 || p.X+p.Width > float64(width) || p.Y < 0 || p.Y >= float64(height) {
-			return false
-		}
-	}
-	return true
-}
-
 func (r *markdownRenderer) render(
 	layout *textmeasure.MarkdownLayout,
 	x, y float64,
@@ -105,9 +89,12 @@ func (r *markdownRenderer) render(
 	underlineProgress *float64,
 ) string {
 	var out strings.Builder
-	fitText := markdownTextFitsViewport(layout, width, height)
+	preserveTextElements := !UsesDefaultStylesheet()
+	text := layout.FitSVGText(width, height, preserveTextElements)
 	overflow := "hidden"
-	if fitText {
+	if text != nil {
+		// A viewer that substitutes its own font may paint wider glyphs.
+		layout = text
 		overflow = "visible"
 	}
 	out.WriteString(svg.OpenElement("svg",
@@ -138,13 +125,14 @@ func (r *markdownRenderer) render(
 		textmeasure.MarkdownColorNeutralMuted:     r.fillPaint(color.N6),
 	}
 	out.WriteString(layout.SVG(textmeasure.MarkdownSVGOptions{
-		CompactNumbers:    UsesDefaultStylesheet(),
-		FitText:           fitText,
-		Class:             "md md-native",
-		RolePaint:         rolePaint,
-		DisableLinks:      disableLinks,
-		Underline:         underline,
-		UnderlineProgress: underlineProgress,
+		CompactNumbers:       !preserveTextElements,
+		PreserveTextElements: preserveTextElements,
+		FitText:              text != nil,
+		Class:                "md md-native",
+		RolePaint:            rolePaint,
+		DisableLinks:         disableLinks,
+		Underline:            underline,
+		UnderlineProgress:    underlineProgress,
 	}))
 	out.WriteString(`</svg>`)
 	return out.String()

@@ -5,29 +5,27 @@ package d2fonts
 import (
 	"bytes"
 	"embed"
-	"encoding/base64"
 	"encoding/binary"
 	"fmt"
 	"math/bits"
 	"sort"
-	"strings"
 
 	"github.com/go-text/typesetting/font/opentype"
 )
 
-// These four native SVG data URLs retain their historical WOFF bytes.
+// Native SVG retains the historical WOFF bytes for these four faces.
 
-//go:embed encoded/SourceSansPro-Semibold.txt
-var sourceSansProSemiboldBase64 string
+//go:embed encoded/SourceSansPro-Semibold.woff
+var sourceSansProSemiboldWOFF []byte
 
-//go:embed encoded/SourceCodePro-Bold.txt
-var sourceCodeProBoldBase64 string
+//go:embed encoded/SourceCodePro-Bold.woff
+var sourceCodeProBoldWOFF []byte
 
-//go:embed encoded/SourceCodePro-Semibold.txt
-var sourceCodeProSemiboldBase64 string
+//go:embed encoded/SourceCodePro-Semibold.woff
+var sourceCodeProSemiboldWOFF []byte
 
-//go:embed encoded/SourceCodePro-Italic.txt
-var sourceCodeProItalicBase64 string
+//go:embed encoded/SourceCodePro-Italic.woff
+var sourceCodeProItalicWOFF []byte
 
 // Both semibold WOFFs contain the exact tables of their corresponding TTFs.
 // The bold and italic WOFFs are different fonts and retain separate TTFs.
@@ -36,10 +34,10 @@ var sourceCodeProItalicBase64 string
 var nativeTTFs embed.FS
 
 func init() {
-	registerBundledFonts(func(filename, uri string) ([]byte, error) {
+	registerBundledFonts(func(filename string, woff []byte) ([]byte, error) {
 		switch filename {
 		case "SourceSansPro-Semibold.ttf", "SourceCodePro-Semibold.ttf":
-			return bundledWOFFToTTF(uri)
+			return bundledWOFFToTTF(woff)
 		}
 		return nativeTTFs.ReadFile("ttf/" + filename)
 	})
@@ -48,11 +46,7 @@ func init() {
 // The bundled WOFFs preserve the original table order in their payloads and
 // list the original checksums and lengths in their directories. Restoring
 // both the directory and the padding reproduces the complete public TTF.
-func bundledWOFFToTTF(uri string) ([]byte, error) {
-	woff, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(uri, woffDataPrefix))
-	if err != nil {
-		return nil, err
-	}
+func bundledWOFFToTTF(woff []byte) ([]byte, error) {
 	loader, err := opentype.NewLoader(bytes.NewReader(woff))
 	if err != nil {
 		return nil, err

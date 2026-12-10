@@ -347,3 +347,59 @@ func TestNewRulerConcurrentWithFontRegistration(t *testing.T) {
 	close(stop)
 	wg.Wait()
 }
+
+func TestMeasureMarkdownBreaksAcrossInlineElements(t *testing.T) {
+	t.Parallel()
+	ruler, err := textmeasure.NewRuler()
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name, markdown string
+		lines          int
+	}{
+		{"Markdown hard breaks", "**first  \nsecond** *third  \nfourth*", 3},
+		{"nested emphasis and link", "<strong><em>first<br>second</em></strong> <a href='/'>third<br>fourth</a>", 3},
+		{"trailing break", "<strong>first<br>second</strong> <em>third<br>fourth<br></em>", 3},
+		{"consecutive breaks", "<strong>first<br><br>second</strong> <em>third<br>fourth</em>", 4},
+		{"whitespace before initial break", "<p>  <br/>fourth</p>", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			layout, err := textmeasure.LayoutMarkdown(tc.markdown, ruler, nil, nil, 16)
+			require.NoError(t, err)
+			require.Equal(t, tc.lines*24, layout.Height)
+			last := layout.Primitives[len(layout.Primitives)-1]
+			require.Equal(t, "fourth", last.Text)
+			require.Less(t, last.Y, float64(layout.Height))
+		})
+	}
+}
+
+func TestMeasureMarkdownSpacesAcrossInlineBoundaries(t *testing.T) {
+	t.Parallel()
+	ruler, err := textmeasure.NewRuler()
+	require.NoError(t, err)
+	for _, md := range []string{
+		"First[ last word](/)",
+		"[first word ](/)last",
+		"<strong>first<em> </em></strong><em>last</em>",
+		"a[ ](/)b",
+		"a<a href='/'>\t</a>b",
+	} {
+		layout, err := textmeasure.LayoutMarkdown(md, ruler, nil, nil, 16)
+		require.NoError(t, err)
+		require.Equal(t, 24, layout.Height, md)
+		for _, p := range layout.Primitives {
+			if p.Kind == textmeasure.MarkdownTextPrimitive {
+				require.Equal(t, layout.Primitives[0].Y, p.Y, md)
+				require.LessOrEqual(t, p.X+p.Width, float64(layout.Width), md)
+			}
+		}
+	}
+
+	// Only the first of the two adjacent whitespace runs contributes width.
+	w1, _, err := textmeasure.MeasureMarkdown("[first ](/)   next", ruler, nil, nil, 16)
+	require.NoError(t, err)
+	w2, _, err := textmeasure.MeasureMarkdown("[first](/) next", ruler, nil, nil, 16)
+	require.NoError(t, err)
+	require.Equal(t, w2, w1)
+}

@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/xml"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
@@ -15,6 +18,7 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2renderers/appendix"
+	"github.com/d2lang/d2/internal/d2renderers/d2scenebuild"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -113,5 +117,50 @@ api -> db`
 	fullBold := []byte(d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_BOLD).GetEncodedFull())
 	if !bytes.Contains(preserved, full) || !bytes.Contains(preserved, fullBold) {
 		t.Fatal("custom SVG lost a full font")
+	}
+}
+
+func TestAppendixUsesConfiguredPrimaryFont(t *testing.T) {
+	t.Parallel()
+	primary := d2fonts.SourceCodePro
+	text := strings.Repeat("i", 116)
+	ruler, err := textmeasure.NewRuler()
+	require.NoError(t, err)
+	dims := d2graph.GetTextDimensions(nil, ruler, &d2target.MText{Text: text, FontSize: appendix.FONT_SIZE}, &primary)
+	right := 3*appendix.ICON_RADIUS + dims.Width
+
+	for _, tc := range []struct{ name, extra string }{
+		{"embedded", "\nb: |md ordinary text |"},
+		{"appendix-only", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, _, err := d2lib.Compile(t.Context(), "a: ii {tooltip: "+text+"}"+tc.extra, &d2lib.CompileOptions{
+				Ruler: ruler, FontFamily: &primary, LayoutFunc: d2dagrelayout.DefaultLayout,
+			})
+			require.NoError(t, err)
+			pad := int64(0)
+			opts := &d2svg.RenderOpts{Pad: &pad}
+			board, err := d2svg.Render(d, opts)
+			require.NoError(t, err)
+			out, err := appendix.AppendRendered(d, opts, ruler, board)
+			require.NoError(t, err)
+			box := appendix.FindViewboxSlice(out)
+			x, err := strconv.Atoi(box[0])
+			require.NoError(t, err)
+			w, err := strconv.Atoi(box[2])
+			require.NoError(t, err)
+			t.Run("SVG", func(t *testing.T) {
+				require.GreaterOrEqual(t, x+w, right, "right edge of the footnote")
+				if tc.extra == "" {
+					require.True(t, bytes.Contains(out, []byte(primary.Font(0, d2fonts.FONT_STYLE_REGULAR).GetEncodedFull())), "appendix must select the configured regular face")
+				}
+			})
+			t.Run("native", func(t *testing.T) {
+				scene, err := d2scenebuild.Build(t.Context(), d, d2scenebuild.Options{Pad: &pad, Appendix: true,
+					LinkBudget: d2scenebuild.LinkBudget{MaxRegions: 1, MaxStringBytes: 4096}})
+				require.NoError(t, err)
+				require.GreaterOrEqual(t, scene.ViewBox.X+scene.ViewBox.Width, float64(right), "right edge of the footnote")
+			})
+		})
 	}
 }

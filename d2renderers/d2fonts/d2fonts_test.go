@@ -47,19 +47,23 @@ func TestBundledTTFEncodings(t *testing.T) {
 
 func checkBundledFont(t *testing.T, font Font, file string) {
 	t.Helper()
-	ttfFile := strings.TrimSuffix(file, ".txt") + ".ttf"
-	ttf, err := os.ReadFile(filepath.Join("ttf", ttfFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(fontFaces.Get(font), ttf) {
-		t.Errorf("TrueType face for %v differs from %s", font, ttfFile)
-	}
+	checkBundledTTF(t, font, strings.TrimSuffix(file, ".txt")+".ttf")
 	want, err := os.ReadFile(filepath.Join("encoded", file))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := fontEncodings.Get(font); got != strings.TrimSuffix(string(want), "\n") {
 		t.Errorf("encoding for %v differs from %s", font, file)
+	}
+}
+
+func checkBundledTTF(t *testing.T, font Font, ttfFile string) {
+	t.Helper()
+	ttf, err := os.ReadFile(filepath.Join("ttf", ttfFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(fontFaces.Get(font), ttf) {
+		t.Errorf("TrueType face for %v differs from %s", font, ttfFile)
 	}
 }

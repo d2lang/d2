@@ -105,7 +105,8 @@ func appendWithError(diagram *d2target.Diagram, renderOpts *d2svg.RenderOpts, ru
 	if isFrame && (frame.ViewBox.Min.X > 0 || frame.ViewBox.Max.X < 0) {
 		rowX = tl.X
 	}
-	appendix, w, h := generateAppendix(diagram, ruler, tl, br, rowX)
+	primary := diagram.ResolveFontFamily("default")
+	appendix, w, h := generateAppendix(diagram, ruler, tl, br, rowX, primary)
 
 	if h == 0 {
 		return in, nil
@@ -153,7 +154,7 @@ func appendWithError(diagram *d2target.Diagram, renderOpts *d2svg.RenderOpts, ru
 		if rendered && d2svg.UsesDefaultStylesheet() {
 			fontScope = diagramHash
 		}
-		svg, err = appendToStandaloneSVG(svg, appendix, w, h, scale, fontScope)
+		svg, err = appendToStandaloneSVG(svg, appendix, w, h, scale, fontScope, primary)
 		if err != nil {
 			return nil, err
 		}
@@ -161,7 +162,7 @@ func appendWithError(diagram *d2target.Diagram, renderOpts *d2svg.RenderOpts, ru
 	return []byte(numberIcons(diagram, diagramHash, svg)), nil
 }
 
-func appendToStandaloneSVG(svg, appendix string, w, h int, scale float64, fontScope string) (string, error) {
+func appendToStandaloneSVG(svg, appendix string, w, h int, scale float64, fontScope string, primary d2fonts.FontFamily) (string, error) {
 	// match 1st two viewboxes, 1st is outer fit-to-screen viewbox="0 0 innerWidth innerHeight"
 	viewboxMatches := viewboxRegex.FindAllStringSubmatch(svg, 2)
 	viewboxMatch := viewboxMatches[1]
@@ -220,7 +221,7 @@ func appendToStandaloneSVG(svg, appendix string, w, h int, scale float64, fontSc
 		family := "font-" + f.face
 		var uri string
 		if fontScope == "" {
-			uri = d2fonts.SourceSansPro.Font(0, f.style).GetEncodedFull()
+			uri = primary.Font(0, f.style).GetEncodedFull()
 			// Custom SVG may depend on the position of these stylesheets.
 			appendix += `<style type="text/css"><![CDATA[` + fmt.Sprintf(`
 .%s {
@@ -235,10 +236,10 @@ func appendToStandaloneSVG(svg, appendix string, w, h int, scale float64, fontSc
 			// The generated appendix is the only user of this fallback face.
 			// Numbered markers contain digits. Non-ASCII footnotes retain the
 			// full regular face, including shaping for other scripts.
-			if f.style == d2fonts.FONT_STYLE_BOLD || asciiFootnotes(appendix) {
+			if primary == d2fonts.SourceSansPro && (f.style == d2fonts.FONT_STYLE_BOLD || asciiFootnotes(appendix)) {
 				uri = d2fonts.AppendixEncoding(f.style)
 			} else {
-				uri = d2fonts.SourceSansPro.Font(0, f.style).GetEncodedFull()
+				uri = primary.Font(0, f.style).GetEncodedFull()
 			}
 			fontCSS.WriteString(svgstyle.FontFace("", f.class, family, uri))
 		}
@@ -355,7 +356,7 @@ func appendToFrame(svg, appendix string, box image.Rectangle, tl, br d2target.Po
 	return resized + svg[len(prefix):end] + appendix + svg[end:], true
 }
 
-func generateAppendix(diagram *d2target.Diagram, ruler *textmeasure.Ruler, tl, br d2target.Point, rowX int) (string, int, int) {
+func generateAppendix(diagram *d2target.Diagram, ruler *textmeasure.Ruler, tl, br d2target.Point, rowX int, primary d2fonts.FontFamily) (string, int, int) {
 	maxWidth, totalHeight := 0, 0
 
 	var lines []string
@@ -366,7 +367,7 @@ func generateAppendix(diagram *d2target.Diagram, ruler *textmeasure.Ruler, tl, b
 		// before link, in diagram.Shapes order.
 		for _, txt := range []string{s.Tooltip, s.AppendixLinkText()} {
 			if txt != "" {
-				line, w, h := generateLine(i, br.Y+(PAD_TOP*2)+totalHeight, txt, ruler)
+				line, w, h := generateLine(i, br.Y+(PAD_TOP*2)+totalHeight, txt, ruler, primary)
 				i++
 				lines = append(lines, line)
 				maxWidth = go2.IntMax(maxWidth, w)
@@ -398,13 +399,13 @@ func generateNumberedIcon(i, x, y int) string {
 	return line
 }
 
-func generateLine(i, y int, text string, ruler *textmeasure.Ruler) (string, int, int) {
+func generateLine(i, y int, text string, ruler *textmeasure.Ruler, primary d2fonts.FontFamily) (string, int, int) {
 	mtext := &d2target.MText{
 		Text:     text,
 		FontSize: FONT_SIZE,
 	}
 
-	dims := d2graph.GetTextDimensions(nil, ruler, mtext, nil)
+	dims := d2graph.GetTextDimensions(nil, ruler, mtext, &primary)
 
 	line := fmt.Sprintf(`<g transform="translate(%d %d)" class="appendix-icon">%s</g>`,
 		0, y, generateNumberedIcon(i, 0, 0))

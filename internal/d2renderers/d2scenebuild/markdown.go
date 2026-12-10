@@ -182,22 +182,7 @@ func (b *builder) markdownLayoutRuler() (*textmeasure.Ruler, error) {
 }
 
 func (b *builder) markdownFontFamilies(fontName string) (d2fonts.FontFamily, d2fonts.FontFamily) {
-	primary := d2fonts.SourceSansPro
-	if b.diagram.FontFamily != nil {
-		primary = *b.diagram.FontFamily
-	}
-	mono := d2fonts.SourceCodePro
-	if b.diagram.MonoFontFamily != nil {
-		mono = *b.diagram.MonoFontFamily
-	}
-	if strings.EqualFold(fontName, "mono") {
-		primary = mono
-	} else if fontName != "" && !strings.EqualFold(fontName, "default") {
-		if family, ok := d2fonts.LookupFamily(fontName); ok {
-			primary = family
-		}
-	}
-	return primary, mono
+	return b.diagram.ResolveFontFamily(fontName), b.diagram.ResolveFontFamily("mono")
 }
 
 func (b *builder) markdownRolePaints(foreground string, width, height int) (map[textmeasure.MarkdownColorRole]d2scene.Paint, error) {

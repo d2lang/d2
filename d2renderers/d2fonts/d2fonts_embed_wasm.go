@@ -8,11 +8,11 @@ import (
 )
 
 // WebAssembly uses the TTF data URL as the full-font fallback for every face.
-const (
-	sourceSansProSemiboldBase64 = ""
-	sourceCodeProBoldBase64     = ""
-	sourceCodeProSemiboldBase64 = ""
-	sourceCodeProItalicBase64   = ""
+var (
+	sourceSansProSemiboldWOFF []byte
+	sourceCodeProBoldWOFF     []byte
+	sourceCodeProSemiboldWOFF []byte
+	sourceCodeProItalicWOFF   []byte
 )
 
 //go:embed ttf_stream.br
@@ -23,7 +23,7 @@ func init() {
 	if err != nil {
 		panic(err)
 	}
-	registerBundledFonts(func(filename, _ string) ([]byte, error) {
+	registerBundledFonts(func(filename string, _ []byte) ([]byte, error) {
 		ttf, ok := faces[filename]
 		if !ok {
 			return nil, fmt.Errorf("d2fonts: %s is not in ttf_stream.br", filename)

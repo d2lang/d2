@@ -7,7 +7,7 @@ import (
 	"github.com/d2lang/d2/internal/syncmap"
 )
 
-func registerBundledFonts(readTTF func(filename, woff string) ([]byte, error)) {
+func registerBundledFonts(readTTF func(filename string, woff []byte) ([]byte, error)) {
 	fontFaces = syncmap.New[Font, []byte]()
 	fontEncodings = syncmap.New[Font, string]()
 
@@ -15,37 +15,37 @@ func registerBundledFonts(readTTF func(filename, woff string) ([]byte, error)) {
 		filename string
 		family   FontFamily
 		style    FontStyle
-		woff     string
+		woff     []byte
 	}{
-		{"SourceSansPro-Regular.ttf", SourceSansPro, FONT_STYLE_REGULAR, ""},
-		{"SourceSansPro-Bold.ttf", SourceSansPro, FONT_STYLE_BOLD, ""},
-		{"SourceSansPro-Semibold.ttf", SourceSansPro, FONT_STYLE_SEMIBOLD, sourceSansProSemiboldBase64},
-		{"SourceSansPro-Italic.ttf", SourceSansPro, FONT_STYLE_ITALIC, ""},
-		{"SourceCodePro-Regular.ttf", SourceCodePro, FONT_STYLE_REGULAR, ""},
-		{"SourceCodePro-Bold.ttf", SourceCodePro, FONT_STYLE_BOLD, sourceCodeProBoldBase64},
-		{"SourceCodePro-Semibold.ttf", SourceCodePro, FONT_STYLE_SEMIBOLD, sourceCodeProSemiboldBase64},
-		{"SourceCodePro-Italic.ttf", SourceCodePro, FONT_STYLE_ITALIC, sourceCodeProItalicBase64},
-		{"FuzzyBubbles-Regular.ttf", HandDrawn, FONT_STYLE_REGULAR, ""},
-		{"FuzzyBubbles-Bold.ttf", HandDrawn, FONT_STYLE_BOLD, ""},
+		{"SourceSansPro-Regular.ttf", SourceSansPro, FONT_STYLE_REGULAR, nil},
+		{"SourceSansPro-Bold.ttf", SourceSansPro, FONT_STYLE_BOLD, nil},
+		{"SourceSansPro-Semibold.ttf", SourceSansPro, FONT_STYLE_SEMIBOLD, sourceSansProSemiboldWOFF},
+		{"SourceSansPro-Italic.ttf", SourceSansPro, FONT_STYLE_ITALIC, nil},
+		{"SourceCodePro-Regular.ttf", SourceCodePro, FONT_STYLE_REGULAR, nil},
+		{"SourceCodePro-Bold.ttf", SourceCodePro, FONT_STYLE_BOLD, sourceCodeProBoldWOFF},
+		{"SourceCodePro-Semibold.ttf", SourceCodePro, FONT_STYLE_SEMIBOLD, sourceCodeProSemiboldWOFF},
+		{"SourceCodePro-Italic.ttf", SourceCodePro, FONT_STYLE_ITALIC, sourceCodeProItalicWOFF},
+		{"FuzzyBubbles-Regular.ttf", HandDrawn, FONT_STYLE_REGULAR, nil},
+		{"FuzzyBubbles-Bold.ttf", HandDrawn, FONT_STYLE_BOLD, nil},
 	} {
-		uri := strings.TrimSuffix(face.woff, "\n")
-		ttf, err := readTTF(face.filename, uri)
+		ttf, err := readTTF(face.filename, face.woff)
 		if err != nil {
 			panic(err)
 		}
-		if uri == "" {
-			// Encode directly into the data URL to avoid another full-font allocation.
-			var encoded strings.Builder
-			encoded.Grow(len(woffDataPrefix) + base64.StdEncoding.EncodedLen(len(ttf)))
-			encoded.WriteString(woffDataPrefix)
-			encoder := base64.NewEncoder(base64.StdEncoding, &encoded)
-			_, _ = encoder.Write(ttf)
-			_ = encoder.Close()
-			uri = encoded.String()
+		source := face.woff
+		if source == nil {
+			source = ttf
 		}
+		// Encode directly into the data URL to avoid another full-font allocation.
+		var encoded strings.Builder
+		encoded.Grow(len(woffDataPrefix) + base64.StdEncoding.EncodedLen(len(source)))
+		encoded.WriteString(woffDataPrefix)
+		encoder := base64.NewEncoder(base64.StdEncoding, &encoded)
+		_, _ = encoder.Write(source)
+		_ = encoder.Close()
 		font := Font{Family: face.family, Style: face.style}
 		fontFaces.Set(font, ttf)
-		fontEncodings.Set(font, uri)
+		fontEncodings.Set(font, encoded.String())
 	}
 
 	// HandDrawn uses its regular and bold faces for italic and semibold.

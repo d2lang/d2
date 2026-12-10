@@ -222,7 +222,7 @@ func hasAncestorElement(n *html.Node, elType string) bool {
 type blockAttrs struct {
 	width, height, marginTop, marginBottom float64
 	trailingBreak                          bool
-	hasLineBreak                           bool
+	lineBreaks                             int
 	extraData                              interface{}
 }
 
@@ -239,23 +239,29 @@ func isCollapsibleMarkdownWhitespace(r rune) bool {
 	}
 }
 
-// normalizeMarkdownWhitespaceTree applies CSS white-space: normal across
+type markdownTextNode struct {
+	strings.Builder
+	// The preceding text node owns the collapsed space at this node's start.
+	continuesSpace bool
+}
+
+// normalizedMarkdownText computes CSS white-space: normal across
 // inline element boundaries. A per-text-node pass is insufficient: HTML such
 // as a<a> b</a> must preserve one space, while whitespace next to a block or
 // explicit line break must disappear. Preformatted code is the sole Markdown
 // context that retains source whitespace.
-func normalizeMarkdownWhitespaceTree(root *html.Node) {
+func normalizedMarkdownText(root *html.Node) map[*html.Node]*markdownTextNode {
 	type whitespaceState struct {
 		atLineStart bool
-		pending     *strings.Builder
+		pending     *markdownTextNode
 	}
 
-	outputs := make(map[*html.Node]*strings.Builder)
-	outputFor := func(n *html.Node) *strings.Builder {
+	outputs := make(map[*html.Node]*markdownTextNode)
+	outputFor := func(n *html.Node) *markdownTextNode {
 		if output := outputs[n]; output != nil {
 			return output
 		}
-		output := &strings.Builder{}
+		output := &markdownTextNode{}
 		output.Grow(len(n.Data))
 		outputs[n] = output
 		return output
@@ -273,8 +279,11 @@ func normalizeMarkdownWhitespaceTree(root *html.Node) {
 		switch n.Type {
 		case html.TextNode:
 			output := outputFor(n)
-			for _, r := range n.Data {
+			for i, r := range n.Data {
 				if isCollapsibleMarkdownWhitespace(r) {
+					if i == 0 && state.pending != nil && !state.atLineStart {
+						output.continuesSpace = true
+					}
 					if state.pending == nil {
 						state.pending = output
 					}
@@ -316,14 +325,12 @@ func normalizeMarkdownWhitespaceTree(root *html.Node) {
 	}
 
 	normalizeBlock(root)
-	for node, output := range outputs {
-		node.Data = output.String()
-	}
+	return outputs
 }
 
 // measures node dimensions to match rendering with styles in github-markdown.css
-func (ruler *Ruler) measureNode(depth int, n *html.Node, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fontSize int, fontStyle d2fonts.FontStyle, bold, italic bool) blockAttrs {
-	return ruler.measureMarkdownNode(depth, n, fontFamily, monoFontFamily, fontSize, 1, fontStyle, bold, italic, false)
+func (ruler *Ruler) measureNode(depth int, n *html.Node, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fontSize int, fontStyle d2fonts.FontStyle, bold, italic bool, normalized map[*html.Node]*markdownTextNode) blockAttrs {
+	return ruler.measureMarkdownNode(depth, n, fontFamily, monoFontFamily, fontSize, 1, fontStyle, bold, italic, false, normalized)
 }
 
 // measureCSSNode uses CSS line boxes and fractional heading scales for native
@@ -331,10 +338,10 @@ func (ruler *Ruler) measureNode(depth int, n *html.Node, fontFamily *d2fonts.Fon
 // for graph layout compatibility while also preserving fractional heading
 // scales so rendered headings do not wrap or clip.
 func (ruler *Ruler) measureCSSNode(depth int, n *html.Node, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fontSize int, fontScale float64, fontStyle d2fonts.FontStyle, bold, italic bool) blockAttrs {
-	return ruler.measureMarkdownNode(depth, n, fontFamily, monoFontFamily, fontSize, fontScale, fontStyle, bold, italic, true)
+	return ruler.measureMarkdownNode(depth, n, fontFamily, monoFontFamily, fontSize, fontScale, fontStyle, bold, italic, true, nil)
 }
 
-func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fontSize int, fontScale float64, fontStyle d2fonts.FontStyle, bold, italic, cssLineBoxes bool) blockAttrs {
+func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fontSize int, fontScale float64, fontStyle d2fonts.FontStyle, bold, italic, cssLineBoxes bool, normalized map[*html.Node]*markdownTextNode) blockAttrs {
 	if fontFamily == nil {
 		fontFamily = go2.Pointer(d2fonts.SourceSansPro)
 	}
@@ -359,11 +366,18 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 
 	switch n.Type {
 	case html.TextNode:
-		if !cssLineBoxes && strings.Trim(n.Data, "\n\t\b") == "" {
-			return blockAttrs{}
-		}
 		str := n.Data
 		isCode := parentElementType == "pre" || parentElementType == "code"
+		var paintedText string
+		if output := normalized[n]; output != nil {
+			paintedText = output.String()
+			if output.continuesSpace && !isCode {
+				str = strings.TrimLeft(str, " \t\n\r\f")
+			}
+		}
+		if !cssLineBoxes && strings.Trim(str, "\n\t\b") == "" && paintedText == "" {
+			return blockAttrs{}
+		}
 		isHeadingCode := parentElementType == "code" && hasMarkdownHeadingAncestor(n)
 		spaceWidths := 0.
 
@@ -392,15 +406,19 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 				str = normalizeCarriageReturns(str)
 				str = strings.ReplaceAll(str, "\n", " ")
 				str = strings.ReplaceAll(str, "\t", " ")
+				// A visible space can occur at the edge of an inline element
+				// even when the text node itself has no adjacent siblings.
 				if strings.HasPrefix(str, " ") {
 					str = strings.TrimPrefix(str, " ")
-					if hasPrev(n) {
+					var visible bool
+					paintedText, visible = strings.CutPrefix(paintedText, " ")
+					if visible || hasPrev(n) {
 						spaceWidths += spaceWidth
 					}
 				}
 				if strings.HasSuffix(str, " ") {
 					str = strings.TrimSuffix(str, " ")
-					if hasNext(n) {
+					if hasNext(n) || strings.HasSuffix(paintedText, " ") {
 						spaceWidths += spaceWidth
 					}
 				}
@@ -498,26 +516,31 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 			var blocks []blockAttrs
 			var inlineBlock *blockAttrs
 			endedWithBreak := false
-			sawBreak := false
+			lineBreaks := 0
 			// first create blocks from combined inline elements, then combine all blocks
 			// inlineBlock will be non-nil while inline elements are being combined into a block
 			endInlineBlock := func() {
 				if !isCode && inlineBlock.height > 0 {
-					if cssLineBoxes {
-						if inlineBlock.hasLineBreak {
-							inlineBlock.height = go2.Max(inlineBlock.height, lineHeightPx)
-						} else {
-							inlineBlock.height = lineHeightPx
+					if inlineBlock.lineBreaks > 0 {
+						// Adjacent inline elements share a line at their boundary.
+						// Count all their hard breaks, including nested ones, so
+						// taking the tallest element cannot lose later lines.
+						lines := inlineBlock.lineBreaks
+						if !inlineBlock.trailingBreak {
+							lines++
 						}
-					} else if inlineBlock.height < lineHeightPx {
+						inlineBlock.height = go2.Max(inlineBlock.height, float64(lines)*lineHeightPx)
+					} else if cssLineBoxes {
 						inlineBlock.height = lineHeightPx
+					} else {
+						inlineBlock.height = go2.Max(inlineBlock.height, lineHeightPx)
 					}
 				}
 				blocks = append(blocks, *inlineBlock)
 				inlineBlock = nil
 			}
 			for child := n.FirstChild; child != nil; child = child.NextSibling {
-				childBlock := ruler.measureMarkdownNode(depth+1, child, fontFamily, monoFontFamily, fontSize, fontScale, fontStyle, bold, italic, cssLineBoxes)
+				childBlock := ruler.measureMarkdownNode(depth+1, child, fontFamily, monoFontFamily, fontSize, fontScale, fontStyle, bold, italic, cssLineBoxes, normalized)
 
 				if child.Type == html.ElementNode && isBlockElement(child.Data) {
 					endedWithBreak = false
@@ -541,8 +564,11 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 					blocks = append(blocks, *newBlock)
 				} else if child.Type == html.ElementNode && child.Data == "br" {
 					endedWithBreak = true
-					sawBreak = true
+					lineBreaks++
 					if inlineBlock != nil {
+						// A break ends a full line even if all preceding
+						// whitespace collapsed to zero ink height.
+						inlineBlock.height = go2.Max(inlineBlock.height, lineHeightPx)
 						endInlineBlock()
 					} else {
 						block.height += lineHeightPx
@@ -553,9 +579,7 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 						continue
 					}
 					endedWithBreak = childBlock.trailingBreak
-					if childBlock.hasLineBreak {
-						sawBreak = true
-					}
+					lineBreaks += childBlock.lineBreaks
 					if inlineBlock == nil {
 						// start inline block with child
 						inlineBlock = &childBlock
@@ -566,7 +590,8 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 
 						inlineBlock.marginTop = go2.Max(inlineBlock.marginTop, childBlock.marginTop)
 						inlineBlock.marginBottom = go2.Max(inlineBlock.marginBottom, childBlock.marginBottom)
-						inlineBlock.hasLineBreak = inlineBlock.hasLineBreak || childBlock.hasLineBreak
+						inlineBlock.lineBreaks += childBlock.lineBreaks
+						inlineBlock.trailingBreak = childBlock.trailingBreak
 					}
 					if childBlock.trailingBreak {
 						endInlineBlock()
@@ -580,9 +605,7 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 				if endedWithBreak {
 					block.trailingBreak = true
 				}
-				if sawBreak {
-					block.hasLineBreak = true
-				}
+				block.lineBreaks = lineBreaks
 			}
 
 			var prevMarginBottom float64
@@ -693,14 +716,14 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 			// Iterate over child nodes (tbody, thead, tr)
 			for child := n.FirstChild; child != nil; child = child.NextSibling {
 				if child.Type == html.ElementNode && (child.Data == "tbody" || child.Data == "thead" || child.Data == "tfoot") {
-					childAttrs := ruler.measureMarkdownNode(depth+1, child, fontFamily, monoFontFamily, fontSize, fontScale, fontStyle, bold, italic, cssLineBoxes)
+					childAttrs := ruler.measureMarkdownNode(depth+1, child, fontFamily, monoFontFamily, fontSize, fontScale, fontStyle, bold, italic, cssLineBoxes, normalized)
 					tableHeight += childAttrs.height
 
 					if childColumnWidths, ok := childAttrs.extraData.([][]float64); ok {
 						columnWidths = mergeColumnWidths(columnWidths, childColumnWidths)
 					}
 				} else if child.Type == html.ElementNode && child.Data == "tr" {
-					rowAttrs := ruler.measureMarkdownNode(depth+1, child, fontFamily, monoFontFamily, fontSize, fontScale, fontStyle, bold, italic, cssLineBoxes)
+					rowAttrs := ruler.measureMarkdownNode(depth+1, child, fontFamily, monoFontFamily, fontSize, fontScale, fontStyle, bold, italic, cssLineBoxes, normalized)
 					tableHeight += rowAttrs.height
 
 					if rowCellWidths, ok := rowAttrs.extraData.([]float64); ok {
@@ -737,7 +760,7 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 			// Iterate over tr elements
 			for child := n.FirstChild; child != nil; child = child.NextSibling {
 				if child.Type == html.ElementNode && child.Data == "tr" {
-					childAttrs := ruler.measureMarkdownNode(depth+1, child, fontFamily, monoFontFamily, fontSize, fontScale, fontStyle, bold, italic, cssLineBoxes)
+					childAttrs := ruler.measureMarkdownNode(depth+1, child, fontFamily, monoFontFamily, fontSize, fontScale, fontStyle, bold, italic, cssLineBoxes, normalized)
 					sectionHeight += childAttrs.height
 					sectionWidth = go2.Max(sectionWidth, childAttrs.width)
 
@@ -761,7 +784,7 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 				for child := n.FirstChild; child != nil; child = child.NextSibling {
 					childAttrs := ruler.measureMarkdownNode(
 						depth+1, child, fontFamily, monoFontFamily, fontSize,
-						fontScale, fontStyle, bold, italic, false,
+						fontScale, fontStyle, bold, italic, false, normalized,
 					)
 					cellContentWidth = go2.Max(cellContentWidth, childAttrs.width)
 					cellContentHeight += childAttrs.height
@@ -801,7 +824,7 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 						childBold = true
 					}
 
-					childAttrs := ruler.measureMarkdownNode(depth+1, child, fontFamily, monoFontFamily, fontSize, fontScale, childFontStyle, childBold, italic, cssLineBoxes)
+					childAttrs := ruler.measureMarkdownNode(depth+1, child, fontFamily, monoFontFamily, fontSize, fontScale, childFontStyle, childBold, italic, cssLineBoxes, normalized)
 					cellPaddingH := 13.0 * 2
 					cellPaddingV := 6.0 * 2
 

@@ -4,6 +4,8 @@ package d2fonts
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -71,14 +73,17 @@ func TestBundledTTFStreamRejectsOtherLengths(t *testing.T) {
 // encoded as TTFs. fontEncodings exposes those bytes directly to callers.
 func TestNativeBundledWOFFEncodings(t *testing.T) {
 	for _, tc := range []struct {
-		font Font
-		file string
+		font            Font
+		file, uriSHA256 string
 	}{
-		{Font{Family: SourceSansPro, Style: FONT_STYLE_SEMIBOLD}, "SourceSansPro-Semibold.txt"},
-		{Font{Family: SourceCodePro, Style: FONT_STYLE_BOLD}, "SourceCodePro-Bold.txt"},
-		{Font{Family: SourceCodePro, Style: FONT_STYLE_SEMIBOLD}, "SourceCodePro-Semibold.txt"},
-		{Font{Family: SourceCodePro, Style: FONT_STYLE_ITALIC}, "SourceCodePro-Italic.txt"},
+		{Font{Family: SourceSansPro, Style: FONT_STYLE_SEMIBOLD}, "SourceSansPro-Semibold.ttf", "42f1adcf985750c625c7745000182f01c9e31d49045a785de3cd57267951ead9"},
+		{Font{Family: SourceCodePro, Style: FONT_STYLE_BOLD}, "SourceCodePro-Bold.ttf", "ac6848b8885d0bac5fa1615940d330d4709183324b30c4b467100c08d1df353e"},
+		{Font{Family: SourceCodePro, Style: FONT_STYLE_SEMIBOLD}, "SourceCodePro-Semibold.ttf", "10419913ae992638aaf2da85a08dc0aab214110046bde4cc48ff17bf7759da17"},
+		{Font{Family: SourceCodePro, Style: FONT_STYLE_ITALIC}, "SourceCodePro-Italic.ttf", "d204aed9b79cb0c1d8cc0d926ed8a56008ee9c86c5c503aa7ae9f15a96dd2891"},
 	} {
-		checkBundledFont(t, tc.font, tc.file)
+		checkBundledTTF(t, tc.font, tc.file)
+		if got := fmt.Sprintf("%x", sha256.Sum256([]byte(tc.font.GetEncodedFull()))); got != tc.uriSHA256 {
+			t.Errorf("full WOFF data URL for %s has SHA-256 %s, want %s", tc.file, got, tc.uriSHA256)
+		}
 	}
 }
