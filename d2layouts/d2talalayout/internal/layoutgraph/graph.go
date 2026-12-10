@@ -25,6 +25,8 @@ const (
 type Graph struct {
 	// RootHierarchyKeyword is Node.HierarchyKeyword for the diagram root.
 	RootHierarchyKeyword bool
+	// RootKeepsDirection is Node.KeepsDirection for the diagram root.
+	RootKeepsDirection bool
 	// Unfortunate, but because we represent root as nil, we need to indicate root hierarchy as a field in graph
 	IsRootHierarchy bool
 	HasRootNear     bool
@@ -1429,6 +1431,7 @@ func (g *Graph) CopyEntitiesFrom(other *Graph) {
 	// TODO maybe not
 	g.IsRootHierarchy = other.IsRootHierarchy
 	g.RootHierarchyKeyword = other.RootHierarchyKeyword
+	g.RootKeepsDirection = other.RootKeepsDirection
 }
 
 func (nodes Nodes) fixedNodes() []*Node {

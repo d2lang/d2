@@ -196,6 +196,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		talaGraph.IsRootHierarchy = true
 		talaGraph.RootHierarchyKeyword = true
 	}
+	talaGraph.RootKeepsDirection = talaGraph.RootHierarchyKeyword || g.Root.Direction.Value != ""
 
 	for _, visit := range visits {
 		if err := ctx.Err(); err != nil {
@@ -248,6 +249,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		if obj.Direction.Value != "" {
 			talaGraph.Directions[n] = parseDirection(obj.Direction.Value)
 		}
+		n.KeepsDirection = n.HierarchyKeyword || obj.Direction.Value != ""
 
 		// Only automatic font sizes participate in TALA's density scaling.
 		// D2 has already measured the label using any authored font size.

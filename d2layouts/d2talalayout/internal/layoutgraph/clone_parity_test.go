@@ -332,8 +332,10 @@ func newCloneParityGraph() *layoutgraph.Graph {
 	graph.CellSize = 40
 	graph.IsRootHierarchy = true
 	graph.RootHierarchyKeyword = true
+	graph.RootKeepsDirection = true
 
 	container := layoutgraph.NewNode(1, 300, 200)
+	container.KeepsDirection = true
 	container.TopLeft = geo.NewPoint(0, 0)
 	container.Label = &layoutgraph.Label{Text: "container", Position: label.InsideTopCenter, Width: 80, Height: 20}
 	container.Label.FixPosition()

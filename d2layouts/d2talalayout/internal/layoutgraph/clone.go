@@ -194,6 +194,7 @@ func (state *graphCloneState) copy() error {
 	state.clone.HasRootNear = state.source.HasRootNear
 	state.clone.IsRootHierarchy = state.source.IsRootHierarchy
 	state.clone.RootHierarchyKeyword = state.source.RootHierarchyKeyword
+	state.clone.RootKeepsDirection = state.source.RootKeepsDirection
 	state.clone.IsTweenSample = state.source.IsTweenSample
 	state.clone.CommonUncleSiblings = nil
 	state.clone.edgeLengthCache = make(map[uint64]float64)
@@ -708,6 +709,7 @@ func copyNodeRecord(source *Node, owner *Graph) *Node {
 	cloned.SetNumColumns(source.NumColumns())
 	cloned.ForceHierarchy = source.ForceHierarchy
 	cloned.HierarchyKeyword = source.HierarchyKeyword
+	cloned.KeepsDirection = source.KeepsDirection
 	cloned.Label = copyLabelRecord(source.Label)
 	cloned.Icon = copyIconRecord(source.Icon)
 	cloned.StepPaint = source.StepPaint.Copy()
