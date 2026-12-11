@@ -511,6 +511,93 @@ func TestSettleKeepsWhereRoomWasMade(t *testing.T) {
 	}
 }
 
+// Two scopes with the keyword in a container without it, one above the other,
+// each with a frame that leads to a shape. The container makes room for each
+// scope as it is ranked, one at a time: it ends as far past them as it did,
+// and neither scope's change in size stretches the other's inside or counts
+// as the other's own.
+func TestSettleMakesRoomForEachScopeOnItsOwn(t *testing.T) {
+	stack := func(dir geo.Orientation, width float64) (g *layoutgraph.Graph, order map[layoutgraph.EntityID]int, box *layoutgraph.Node, scopes, frames [2]*layoutgraph.Node) {
+		g, order, add := nestedTestGraph()
+		at := func(parent *layoutgraph.Node, x, y, w, h float64) *layoutgraph.Node {
+			n := add(parent, w, h)
+			n.TopLeft = geo.NewPoint(x, y)
+			return n
+		}
+		box = at(nil, 0, 0, width+60, 690)
+		for i := range scopes {
+			y := 30 + float64(i)*330
+			scope := at(box, 30, y, width, 300)
+			writeKeyword(g, scope)
+			if dir != geo.NONE {
+				g.Directions[scope] = dir
+			}
+			frame := at(scope, 40, y+40, 120, 100)
+			a, b := at(frame, 50, y+50, 40, 30), at(frame, 50, y+100, 40, 30)
+			connectFixedHierarchyTestEdge(g, a, b)
+			last := at(scope, 40, y+180, 60, 40)
+			connectFixedHierarchyTestEdge(g, b, last)
+			scopes[i], frames[i] = scope, frame
+		}
+		return g, order, box, scopes, frames
+	}
+	place := func(t *testing.T, g *layoutgraph.Graph, order map[layoutgraph.EntityID]int, scopes [2]*layoutgraph.Node) {
+		t.Helper()
+		if bound := BoundScopes(g); len(bound) != 2 || !bound[scopes[0]] || !bound[scopes[1]] {
+			t.Fatalf("bound scopes %v, want the two scopes", bound)
+		}
+		changed, _, err := PlaceBound(t.Context(), g, order, nil, map[*layoutgraph.Node]bool{}, false)
+		if err != nil || !changed {
+			t.Fatalf("changed %v, err %v", changed, err)
+		}
+	}
+	holds := func(t *testing.T, box *layoutgraph.Node, scopes [2]*layoutgraph.Node) {
+		t.Helper()
+		right, bottom := 0.0, 0.0
+		for i, s := range scopes {
+			if s.TopLeft.X < box.TopLeft.X || s.TopLeft.Y < box.TopLeft.Y ||
+				s.TopLeft.X+s.Width > box.TopLeft.X+box.Width+0.5 || s.TopLeft.Y+s.Height > box.TopLeft.Y+box.Height+0.5 {
+				t.Errorf("scope %d at %v, %vx%v, reaches out of the container at %v, %vx%v",
+					i, *s.TopLeft, s.Width, s.Height, *box.TopLeft, box.Width, box.Height)
+			}
+			right, bottom = max(right, s.TopLeft.X+s.Width), max(bottom, s.TopLeft.Y+s.Height)
+		}
+		if pad := box.TopLeft.X + box.Width - right; math.Abs(pad-30) > 0.5 {
+			t.Errorf("the container ends %v past its scopes, want 30 as before", pad)
+		}
+		if pad := box.TopLeft.Y + box.Height - bottom; math.Abs(pad-30) > 0.5 {
+			t.Errorf("the container ends %v below its scopes, want 30 as before", pad)
+		}
+	}
+	// Ranked down, the wide scopes shrink across the axis they are stacked
+	// on.
+	t.Run("shrink", func(t *testing.T) {
+		g, order, box, scopes, _ := stack(geo.NONE, 600)
+		place(t, g, order, scopes)
+		if scopes[0].Width >= 600 || scopes[1].Width >= 600 {
+			t.Fatalf("the scopes are %v and %v wide, so they did not shrink", scopes[0].Width, scopes[1].Width)
+		}
+		holds(t, box, scopes)
+	})
+	// Ranked right, the narrow scopes grow along it.
+	t.Run("grow", func(t *testing.T) {
+		g, order, box, scopes, frames := stack(geo.Right, 150)
+		place(t, g, order, scopes)
+		if scopes[0].Width <= 150 || scopes[1].Width <= 150 {
+			t.Fatalf("the scopes are %v and %v wide, so they did not grow", scopes[0].Width, scopes[1].Width)
+		}
+		for i, f := range frames {
+			if f.Width != 120 || f.Height != 100 {
+				t.Errorf("frame %d is %vx%v, want 120x100 as it was", i, f.Width, f.Height)
+			}
+		}
+		if scopes[0].Width != scopes[1].Width {
+			t.Errorf("the scopes are %v and %v wide, want the same", scopes[0].Width, scopes[1].Width)
+		}
+		holds(t, box, scopes)
+	})
+}
+
 // A container kept as it is keeps the hierarchies, nears and clusters of its
 // inside however deep below the laid-out scope it lies, while a container laid
 // out again inside loses those of its children. Here y has the keyword and is

@@ -119,6 +119,16 @@ func TestBoundScopesRankContainersAsBlocks(t *testing.T) {
 			"start -> wrap",
 			"wrap -> finish",
 		}, []string{"wrap", "inner", "side", "start", "finish", "m", "n"}},
+		// Several such containers side by side: the container round them
+		// makes room for each one on its own, and still holds them all.
+		{"siblings inside a plain container", []string{
+			"hub: {" + rankedTrio("u", "right") + "; " + rankedTrio("v", "right") + "; " + rankedTrio("w", "right") + "; aside; u -> aside}",
+			"entry -> hub",
+		}, []string{"hub", "u", "v", "w", "aside", "entry"}},
+		{"siblings inside a plain container, down", []string{
+			"hub: {" + rankedTrio("u", "") + "; " + rankedTrio("v", "") + "; " + rankedTrio("w", "") + "; aside; u -> aside}",
+			"entry -> hub",
+		}, []string{"hub", "u", "v", "w", "aside", "entry"}},
 		{"styles", withKeyword(fourBlocks, []string{
 			"api.style.shadow: true",
 			"data.style.3d: true",
@@ -185,7 +195,36 @@ func TestBoundScopesRankContainersAsBlocks(t *testing.T) {
 				t.Parallel()
 				g := compileAndLayoutNestedTALA(t, source)
 				requireKeywordScopesRanked(t, g)
+				requireContainersHoldChildren(t, g)
 			})
+		}
+	}
+}
+
+// rankedTrio returns a container named name with shape: hierarchy, running
+// dir when it is not empty, whose three frames each hold a connection and
+// lead one to the next.
+func rankedTrio(name, dir string) string {
+	if dir != "" {
+		dir = "direction: " + dir + "; "
+	}
+	return name + ": {shape: hierarchy; " + dir + "k0: {m -> n}; k1: {m -> n}; k2: {m -> n}; k0.n -> k1.m; k1.n -> k2.m}"
+}
+
+// requireContainersHoldChildren fails t when a shape of a laid-out diagram
+// reaches out of the container that holds it by more than a pixel, as it
+// does when the container ends inside its children.
+func requireContainersHoldChildren(t testing.TB, g *d2graph.Graph) {
+	t.Helper()
+	for _, obj := range g.Objects {
+		p := obj.Parent
+		if p == nil || p == g.Root || p.TopLeft == nil || obj.TopLeft == nil {
+			continue
+		}
+		if obj.TopLeft.X < p.TopLeft.X-1 || obj.TopLeft.Y < p.TopLeft.Y-1 ||
+			obj.TopLeft.X+obj.Width > p.TopLeft.X+p.Width+1 || obj.TopLeft.Y+obj.Height > p.TopLeft.Y+p.Height+1 {
+			t.Errorf("%s at %v, %vx%v, reaches out of %s at %v, %vx%v",
+				obj.AbsID(), *obj.TopLeft, obj.Width, obj.Height, p.AbsID(), *p.TopLeft, p.Width, p.Height)
 		}
 	}
 }

@@ -369,6 +369,9 @@ type nestedPlacement struct {
 	// written to be near.
 	bound, holds map[*layoutgraph.Node]bool
 	authored     map[layoutgraph.EntityID]layoutgraph.EntityID
+	// made is, for each scope that PlaceBound does not lay out again, the
+	// room that making room for its children made along x and y (makeRoom).
+	made map[*layoutgraph.Node]*[2]roomMade
 }
 
 func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, dir geo.Orientation) (bool, error) {
