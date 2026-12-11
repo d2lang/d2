@@ -521,11 +521,14 @@ func (r *roomMade) move(n *layoutgraph.Node, d float64) {
 // makeRoom fits the rest of parent's inside, without laying parent out again,
 // to child, which was width by height and keeps its top left corner. When
 // child grew, every shape of parent that starts right of its old box moves
-// right, and a container that reaches across that line grows, as does parent,
-// by the width child gained less the room already there: as far as each of
-// those shapes, and parent's end, moved away from child when parent made room
-// for the children settled before it. Each keeps at least the distance from
-// child that it had before then. Likewise below, by the height child gained.
+// right by the width child gained less the room already there: as far as each
+// of those shapes, and parent's end, moved away from child when parent made
+// room for the children settled before it. Each keeps at least the distance
+// from child that it had before then. A container that reaches across that
+// line, and then parent, grows as far as its shapes now need to end as far
+// inside it as they did, and no further: room it already had, as beside a
+// taller shape, takes what child gained. Likewise below, by the height child
+// gained.
 // When it shrank, the shapes past its old box move back toward it (closeUp).
 // The steps of a run move as one shape, from where the run starts, so their
 // chevrons still interlock, and so does another container round a bound
@@ -584,6 +587,62 @@ func (p *nestedPlacement) makeRoom(parent, child *layoutgraph.Node, width, heigh
 				return false
 			}
 		}
+		// spare is how far c ends past the shapes it holds along each axis,
+		// child at the size it had before it changed when before, and none
+		// when it holds no shape with a place.
+		spare := func(c *layoutgraph.Node, before bool) [2]float64 {
+			reach := [2]float64{math.Inf(-1), math.Inf(-1)}
+			for _, k := range g.Containers[c] {
+				if k.TopLeft == nil {
+					continue
+				}
+				w, h := k.Width, k.Height
+				if k == child && before {
+					w, h = width, height
+				}
+				reach = [2]float64{max(reach[0], k.TopLeft.X+w), max(reach[1], k.TopLeft.Y+h)}
+			}
+			if math.IsInf(reach[0], -1) {
+				return [2]float64{}
+			}
+			return [2]float64{c.TopLeft.X + c.Width - reach[0], c.TopLeft.Y + c.Height - reach[1]}
+		}
+		// grow makes c, along the axes asked, end past its shapes by as much
+		// as it did (was) where it no longer does, and returns how far it grew.
+		grow := func(c *layoutgraph.Node, was [2]float64, alongX, alongY bool) (gx, gy float64) {
+			now := spare(c, false)
+			if alongX {
+				gx = max(0, was[0]-now[0])
+				c.Width += gx
+			}
+			if alongY {
+				gy = max(0, was[1]-now[1])
+				c.Height += gy
+			}
+			return gx, gy
+		}
+		type growing struct {
+			c      *layoutgraph.Node
+			x, y   bool
+			was    [2]float64
+			nested int
+		}
+		var grows []growing
+		deepest := 0
+		for _, m := range moves {
+			if m.gx && dx > 0 || m.gy && dy > 0 {
+				nested := 0
+				for c := m.n.Container; c != nil; c = c.Container {
+					nested++
+				}
+				deepest = max(deepest, nested)
+				grows = append(grows, growing{m.n, m.gx && dx > 0, m.gy && dy > 0, spare(m.n, true), nested})
+			}
+		}
+		var parentWas [2]float64
+		if parent != nil {
+			parentWas = spare(parent, true)
+		}
 		for _, m := range moves {
 			n := m.n
 			if m.mx && dx > 0 {
@@ -591,16 +650,21 @@ func (p *nestedPlacement) makeRoom(parent, child *layoutgraph.Node, width, heigh
 				if made != nil {
 					made[0].move(n, dx)
 				}
-			} else if m.gx {
-				n.Width += dx
 			}
 			if m.my && dy > 0 {
 				n.TopLeft.Y += dy
 				if made != nil {
 					made[1].move(n, dy)
 				}
-			} else if m.gy {
-				n.Height += dy
+			}
+		}
+		// The deepest containers grow first, so that each one round them
+		// grows to hold them as they end up.
+		for nested := deepest; nested >= 0; nested-- {
+			for _, gr := range grows {
+				if gr.nested == nested {
+					grow(gr.c, gr.was, gr.x, gr.y)
+				}
 			}
 		}
 		if parent != nil && (dx > 0 || dy > 0) {
@@ -608,13 +672,19 @@ func (p *nestedPlacement) makeRoom(parent, child *layoutgraph.Node, width, heigh
 				return false
 			}
 			at := *parent.TopLeft
-			parent.Width += dx
-			parent.Height += dy
-			if made != nil {
-				made[0].grown += dx
-				made[1].grown += dy
+			rectangular := parent.Shape.IsRectangular() && !parent.Shape.AspectRatio1()
+			gx, gy := dx, dy
+			if rectangular {
+				gx, gy = grow(parent, parentWas, dx > 0, dy > 0)
+			} else {
+				parent.Width += dx
+				parent.Height += dy
 			}
-			if !parent.Shape.IsRectangular() || parent.Shape.AspectRatio1() {
+			if made != nil {
+				made[0].grown += gx
+				made[1].grown += gy
+			}
+			if !rectangular {
 				// Other shapes hold their content in a smaller box that does
 				// not grow with them one to one. Fit the shape round its
 				// content again and keep its top left corner.

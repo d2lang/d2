@@ -198,7 +198,8 @@ func TestBoundRanksSkipCycles(t *testing.T) {
 // makeRoom moves the steps of a run as one shape, from where the run starts:
 // a run below a grown child that reaches past its old right side moves down
 // whole, rather than losing the steps that start right of that side. So does
-// a run inside a frame that reaches past that side; the frame grows instead.
+// a run inside a frame that reaches past that side, and the frame keeps its
+// width, as the run inside it does not move right.
 func TestMakeRoomMovesStepRunsWhole(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -238,8 +239,8 @@ func TestMakeRoomMovesStepRunsWhole(t *testing.T) {
 				}
 				x += layoutgraph.SequenceAdvance(step.Width)
 			}
-			if tc.framed && (*frame.TopLeft != geo.Point{X: 40, Y: 220} || frame.Width != 320) {
-				t.Errorf("the frame at %v is %v wide, want (40, 220) and 320", *frame.TopLeft, frame.Width)
+			if tc.framed && (*frame.TopLeft != geo.Point{X: 40, Y: 220} || frame.Width != 260) {
+				t.Errorf("the frame at %v is %v wide, want (40, 220) and 260", *frame.TopLeft, frame.Width)
 			}
 		})
 	}
@@ -643,6 +644,68 @@ func TestMakeRoomFollowsTheScopeTheCircleMoved(t *testing.T) {
 			t.Errorf("shape %d at %v, %vx%v, reaches out of %d at %v, %vx%v",
 				n.ID, *n.TopLeft, n.Width, n.Height, c.ID, *c.TopLeft, c.Width, c.Height)
 		}
+	}
+}
+
+// A scope with the keyword that grows down beside a taller shape takes the
+// room that is already there: the container round it ends as far below its
+// shapes as before, rather than growing by what the scope gained. The taller
+// shape is a single shape, or another container round a scope with the
+// keyword, which is settled on its own and kept tall by a shape beside that
+// scope.
+func TestMakeRoomTakesTheRoomBesideATallerShape(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		unit bool
+	}{{"a single shape", false}, {"a container round a scope", true}} {
+		unit := tc.unit
+		t.Run(tc.name, func(t *testing.T) {
+			g, order, add := nestedTestGraph()
+			at := func(parent *layoutgraph.Node, x, y, w, h float64) *layoutgraph.Node {
+				n := add(parent, w, h)
+				n.TopLeft = geo.NewPoint(x, y)
+				return n
+			}
+			box := at(nil, 0, 0, 800, 900)
+			scope := at(box, 40, 40, 160, 110)
+			writeKeyword(g, scope)
+			frame := at(scope, 50, 50, 130, 70)
+			a, b := at(frame, 60, 70, 40, 30), at(frame, 120, 70, 40, 30)
+			connectFixedHierarchyTestEdge(g, a, b)
+			last := at(scope, 50, 125, 60, 20)
+			connectFixedHierarchyTestEdge(g, b, last)
+			if unit {
+				tall := at(box, 480, 40, 280, 820)
+				at(tall, 490, 50, 60, 800)
+				inner := at(tall, 570, 50, 180, 220)
+				writeKeyword(g, inner)
+				pair := at(inner, 580, 60, 120, 100)
+				c, d := at(pair, 590, 70, 40, 30), at(pair, 590, 120, 40, 30)
+				connectFixedHierarchyTestEdge(g, c, d)
+				e := at(inner, 580, 200, 60, 40)
+				connectFixedHierarchyTestEdge(g, d, e)
+			} else {
+				at(box, 480, 40, 80, 820)
+			}
+			below := func() float64 {
+				low := math.Inf(-1)
+				for _, n := range g.Containers[box] {
+					low = max(low, n.TopLeft.Y+n.Height)
+				}
+				return box.TopLeft.Y + box.Height - low
+			}
+			before := below()
+			changed, _, err := PlaceBound(t.Context(), g, order, nil, map[*layoutgraph.Node]bool{}, false)
+			if err != nil || !changed {
+				t.Fatalf("changed %v, err %v", changed, err)
+			}
+			if scope.Height <= 110 || scope.TopLeft.Y+scope.Height > 860 {
+				t.Fatalf("the scope is %vx%v at %v: it did not grow down, or grew past the taller shape", scope.Width, scope.Height, *scope.TopLeft)
+			}
+			if after := below(); math.Abs(after-before) > 1 {
+				t.Errorf("the box ends %v below its shapes, %v before; it is %vx%v", after, before, box.Width, box.Height)
+			}
+		})
 	}
 }
 
