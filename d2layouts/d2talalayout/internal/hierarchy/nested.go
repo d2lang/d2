@@ -779,6 +779,17 @@ func placeSatellites(placed, satellites []*compoundBlock, near map[*compoundBloc
 	}
 }
 
+type localOrderKey struct{}
+
+// WithLocalOrder returns a context under which PlaceBound orders the blocks of
+// a ranked part by the connections between them alone: no lane keeps a way
+// through a rank for a connection that skips it (laneLongLinks), and no
+// stand-in counts a connection to a shape outside the scope
+// (outsideInterfaces).
+func WithLocalOrder(ctx context.Context) context.Context {
+	return context.WithValue(ctx, localOrderKey{}, true)
+}
+
 // Rank weak components independently. A disconnected note or a parallel
 // workflow must not force the connected children back to ordinary placement.
 // crossing holds the connection of each boundary interface.
@@ -788,6 +799,7 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, parent *layo
 		return nil, err
 	}
 	defer journal.Restore()
+	wide := p.bound != nil && ctx.Value(localOrderKey{}) == nil
 	byNode := make(map[*layoutgraph.Node]*compoundBlock, len(blocks))
 	for _, b := range blocks {
 		byNode[b.proxy] = b
@@ -831,7 +843,7 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, parent *layo
 			clearIconRanks(members, dir)
 			var lanes []*compoundBlock
 			var chains map[int][]*compoundBlock
-			if p.bound != nil {
+			if wide {
 				lanes, chains = laneLongLinks(members, h, boundary, dir.IsHorizontal())
 				allLanes = append(allLanes, lanes...)
 				byLane[component] = lanes
@@ -854,7 +866,7 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, parent *layo
 					}
 				}
 				slots = links
-				if p.bound != nil {
+				if wide {
 					slots = append(p.outsideInterfaces(parent, component, members), links...)
 				}
 			}

@@ -65,23 +65,44 @@ func considerNestedHierarchy(ctx context.Context, source *d2graph.Graph, input s
 // score better than the rows as their scopes ordered them, and blocks lined up
 // with the shapes they connect to are kept unless they cost more than the
 // plain ranks (linedUpHolds) and show no end that the plain ranks hide
-// (plainHidesEnds).
+// (plainHidesEnds). Lanes, stand-ins for the shapes outside a scope and row
+// turns cost work that the ranks alone do not, so placing the scopes with them
+// can run out of work, or fail otherwise, where the ranks alone would not.
+// Then the scopes are ranked again without them (hierarchy.WithLocalOrder,
+// hierarchy.WithRowTurns).
 func placeBoundScopes(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult) (seedResult, error) {
+	placed, failed, err := placeBoundScopesWith(ctx, source, input, incumbent, true)
+	if err != nil || !failed {
+		return placed, err
+	}
+	placed, _, err = placeBoundScopesWith(ctx, source, input, incumbent, false)
+	return placed, err
+}
+
+// placeBoundScopesWith is placeBoundScopes with the lanes, stand-ins and row
+// turns when wide is set, else without them. It reports whether the first
+// placement, the one the others are compared with, failed.
+func placeBoundScopesWith(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, wide bool) (seedResult, bool, error) {
 	var turned bool
-	lined, moved, err := buildBoundPlacement(hierarchy.WithRowTurns(ctx, false, &turned), source, input, incumbent, true)
+	first := hierarchy.WithRowTurns(ctx, false, &turned)
+	if !wide {
+		ctx = hierarchy.WithLocalOrder(hierarchy.WithRowTurns(ctx, true, nil))
+		first = ctx
+	}
+	lined, moved, failed, err := buildBoundPlacement(first, source, input, incumbent, true)
 	if err != nil || lined.graph == nil {
-		return keptSeed(incumbent, lined), err
+		return keptSeed(incumbent, lined), failed, err
 	}
 	if turned {
 		// The rows inside the blocks turn by straight lines between their
 		// shapes. The drawings decide whether the turns stand.
-		kept, keptMoved, err := buildBoundPlacement(hierarchy.WithRowTurns(ctx, true, nil), source, input, incumbent, true)
+		kept, keptMoved, _, err := buildBoundPlacement(hierarchy.WithRowTurns(ctx, true, nil), source, input, incumbent, true)
 		if err != nil {
-			return keptSeed(incumbent, lined), err
+			return keptSeed(incumbent, lined), false, err
 		}
 		holds, err := turnsHold(ctx, kept, lined)
 		if err != nil {
-			return keptSeed(incumbent, lined), err
+			return keptSeed(incumbent, lined), false, err
 		}
 		if !holds {
 			lined, moved = kept, keptMoved
@@ -89,20 +110,20 @@ func placeBoundScopes(ctx context.Context, source *d2graph.Graph, input seedInpu
 		}
 	}
 	if !moved {
-		return keptSeed(incumbent, lined), nil
+		return keptSeed(incumbent, lined), false, nil
 	}
-	plain, _, err := buildBoundPlacement(ctx, source, input, incumbent, false)
+	plain, _, _, err := buildBoundPlacement(ctx, source, input, incumbent, false)
 	if err != nil || plain.graph == nil {
-		return keptSeed(incumbent, lined), err
+		return keptSeed(incumbent, lined), false, err
 	}
 	holds, err := linedUpHolds(ctx, plain, lined)
 	if err == nil && !holds {
 		holds, err = plainHidesEnds(ctx, plain, lined)
 	}
 	if err != nil || !holds {
-		return keptSeed(incumbent, plain), err
+		return keptSeed(incumbent, plain), false, err
 	}
-	return keptSeed(incumbent, lined), nil
+	return keptSeed(incumbent, lined), false, nil
 }
 
 // plainHidesEnds reports whether the plain ranks hide ends under others that
@@ -180,10 +201,11 @@ func keptSeed(incumbent, candidate seedResult) seedResult {
 }
 
 // buildBoundPlacement ranks the incumbent's bound scopes, lined up or not, and
-// scores the drawing. It reports whether lining up moved a block. The
-// candidate has no graph when there is nothing to rank.
-func buildBoundPlacement(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, align bool) (seedResult, bool, error) {
-	var moved bool
+// scores the drawing. It reports whether lining up moved a block and whether
+// the placement failed. The candidate has no graph when there is nothing to
+// rank or the placement failed.
+func buildBoundPlacement(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, align bool) (seedResult, bool, bool, error) {
+	var moved, done bool
 	candidate, err := refineSeedResult(ctx, seedResult{}, func() (seedResult, error) {
 		order := make(map[layoutgraph.EntityID]int, len(source.Objects))
 		authored := make(map[layoutgraph.EntityID]layoutgraph.EntityID)
@@ -204,16 +226,17 @@ func buildBoundPlacement(ctx context.Context, source *d2graph.Graph, input seedI
 		}
 		g, aligned, err := engine.BoundHierarchyCandidate(ctx, incumbent.graph, order, authored, align)
 		if err != nil || g == incumbent.graph {
+			done = err == nil
 			return seedResult{}, err
 		}
 		candidate, err := evaluateSeedResult(ctx, input, g)
 		if err != nil {
 			return seedResult{}, err
 		}
-		moved = aligned
+		moved, done = aligned, true
 		return candidate, nil
 	})
-	return candidate, moved && candidate.graph != nil, err
+	return candidate, moved && candidate.graph != nil, !done, err
 }
 
 // linedUpHolds reports whether the lined-up candidate scores no worse than the

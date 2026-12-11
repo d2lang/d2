@@ -9,6 +9,7 @@ import (
 
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/internal/d2layouts"
@@ -271,7 +272,9 @@ func TestBoundScopesPutBackABlockWhoseMoveStraightensNothing(t *testing.T) {
 // A part in which many connections skip the same ranks is ordered without
 // lanes: digest.publish reaches each step of a chain of 32, so those
 // connections would take 496 lanes, and ordering the ranks with all of them
-// ran out of work and left the scope unranked.
+// ran out of work and left the scope unranked. Without the lanes, the
+// placement with stand-ins and row turns holds, so the ranks do not come from
+// the placement without them (TestFailedBoundPlacementRanksWithoutLanes).
 func TestBoundScopesRankWhereManyConnectionsSkipRanks(t *testing.T) {
 	t.Parallel()
 	var b strings.Builder
@@ -283,6 +286,54 @@ func TestBoundScopesRankWhereManyConnectionsSkipRanks(t *testing.T) {
 		}
 	}
 	requireKeywordScopesRanked(t, compileAndLayoutBoundTALA(t, b.String()))
+	g, input, incumbent := seedForTest(t, b.String())
+	if _, failed, err := placeBoundScopesWith(t.Context(), g, input, incumbent, true); err != nil || failed {
+		t.Errorf("the placement with stand-ins and row turns failed (err %v)", err)
+	}
+}
+
+// When placing the bound scopes with lanes, stand-ins and row turns fails,
+// they are ranked again without them (hierarchy.WithLocalOrder). Here the
+// placement with them runs out of work: digest.publish reaches each step of a
+// chain of eight, and its connections take 28 lanes, which 5,000 units of
+// work cannot order. The ranks alone can, and their drawing is the one
+// placed.
+func TestFailedBoundPlacementRanksWithoutLanes(t *testing.T) {
+	t.Parallel()
+	var b strings.Builder
+	b.WriteString("shape: hierarchy\ndigest: {collect; publish; collect -> publish}\n")
+	for i := 1; i <= 8; i++ {
+		fmt.Fprintf(&b, "digest.publish -> step%d\n", i)
+		if i > 1 {
+			fmt.Fprintf(&b, "step%d -> step%d\n", i-1, i)
+		}
+	}
+	g, input, incumbent := seedForTest(t, b.String())
+	ctx := hierarchy.WithBoundWork(t.Context(), 5000)
+	if _, failed, err := placeBoundScopesWith(ctx, g, input, incumbent, true); err != nil || !failed {
+		t.Fatalf("the placement with lanes did not fail (err %v)", err)
+	}
+	placed, err := placeBoundScopes(ctx, g, input, incumbent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if placed.graph == incumbent.graph {
+		t.Fatal("the scopes were not ranked")
+	}
+	local, _, err := placeBoundScopesWith(ctx, g, input, incumbent, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := make(map[layoutgraph.EntityID]layoutgraph.Node)
+	for _, n := range local.graph.Nodes {
+		want[n.ID] = *n
+	}
+	for _, n := range placed.graph.Nodes {
+		w := want[n.ID]
+		if *n.TopLeft != *w.TopLeft || n.Width != w.Width || n.Height != w.Height {
+			t.Errorf("shape %d at %v, %vx%v, want %v, %vx%v as the ranks alone place it", n.ID, *n.TopLeft, n.Width, n.Height, *w.TopLeft, w.Width, w.Height)
+		}
+	}
 }
 
 // Once the blocks are in place, the row inside a block turns toward the
