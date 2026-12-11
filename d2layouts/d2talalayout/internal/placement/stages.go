@@ -21,6 +21,26 @@ type AxisPrescale struct {
 	KeepFontSize bool
 }
 
+type prescaleCapsContextKey struct{}
+
+// WithPrescaleCaps attaches default prescale caps to ctx so nested layout
+// trials inside a bar-prescaled candidate preserve flow-axis node sizing.
+func WithPrescaleCaps(ctx context.Context, caps map[layoutgraph.EntityID]AxisPrescale) context.Context {
+	if ctx == nil || len(caps) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, prescaleCapsContextKey{}, caps)
+}
+
+// PrescaleCapsFromContext returns any context-scoped prescale caps.
+func PrescaleCapsFromContext(ctx context.Context) map[layoutgraph.EntityID]AxisPrescale {
+	if ctx == nil {
+		return nil
+	}
+	caps, _ := ctx.Value(prescaleCapsContextKey{}).(map[layoutgraph.EntityID]AxisPrescale)
+	return caps
+}
+
 func Prescale(graph *layoutgraph.Graph) {
 	PrescaleWithCaps(graph, nil)
 }
@@ -181,8 +201,12 @@ func nodeEdgesPerSide(node *layoutgraph.Node) (edgesPerSide, flowFace int) {
 }
 
 // KeywordFlowAxisCaps returns flow-axis-only prescale caps for rectangular
-// leaves inside shape: hierarchy scopes that scaleBasedOnEdges would otherwise
-// inflate symmetrically on both axes.
+// leaves inside shape: hierarchy scopes:
+//   - prevents scaleBasedOnEdges from inflating multi-edge hubs symmetrically
+//     into oversized squares with enlarged fonts, keeping their measured
+//     flow-axis size and font size;
+//   - widens narrow multi-port leaves on the cross-flow axis so >=2 ports on
+//     a flow face sit cleanly separated (~26px pitch) instead of crowding.
 func KeywordFlowAxisCaps(g *layoutgraph.Graph) map[layoutgraph.EntityID]AxisPrescale {
 	if g == nil {
 		return nil
@@ -197,17 +221,23 @@ func KeywordFlowAxisCaps(g *layoutgraph.Graph) map[layoutgraph.EntityID]AxisPres
 			continue
 		}
 		edgesPerSide, flowFace := nodeEdgesPerSide(node)
-		if edgesPerSide <= 1 {
+		wouldInflate := edgesPerSide > 1 && float64(edgesPerSide+1)*placementcost.SideEdgeSpacing >= math.Min(node.Width, node.Height)
+		ports := max(edgesPerSide, flowFace)
+		if !wouldInflate && ports < 2 {
 			continue
 		}
-		minLength := float64(edgesPerSide+1) * placementcost.SideEdgeSpacing
-		if minLength < math.Min(node.Width, node.Height) {
+		needSpan := math.Min(limits.MaxGraphSize, float64(min(ports, 24)-1)*26.0+38.0)
+		horiz := g.Direction(node.Container).IsHorizontal()
+		origCross := node.Width
+		if horiz {
+			origCross = node.Height
+		}
+		if !wouldInflate && origCross >= needSpan-1.0 {
 			continue
 		}
-		span := math.Min(limits.MaxGraphSize, math.Max(minLength, float64(min(flowFace, 24)-1)*25.0+36.0))
-		w, h := math.Max(node.Width, span), node.Height
-		if g.Direction(node.Container).IsHorizontal() {
-			w, h = node.Width, math.Max(node.Height, span)
+		w, h := math.Max(node.Width, needSpan), node.Height
+		if horiz {
+			w, h = node.Width, math.Max(node.Height, needSpan)
 		}
 		if caps == nil {
 			caps = make(map[layoutgraph.EntityID]AxisPrescale)

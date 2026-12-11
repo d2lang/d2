@@ -295,14 +295,19 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if err = finishLayout(workCtx, graph, input, &best); err != nil {
 		return err
 	}
-	elasticCtx := workCtx
+	barCtx := workCtx
 	if twoWayFlows.Load() {
 		preTwoWay := best.graph
 		best = considerTwoWayFlows(workCtx, graph, input, seeds, concurrency, best)
 		if best.graph != preTwoWay {
-			elasticCtx = hierarchy.WithTwoWayFlows(workCtx, nil)
+			barCtx = hierarchy.WithTwoWayFlows(workCtx, nil)
 		}
 	}
+	best, err = considerKeywordFlowAxisBars(barCtx, graph, input, seeds, concurrency, placementSeed, best, supportsRouteRefinements(graph))
+	if err != nil {
+		return err
+	}
+	elasticCtx := barCtx
 	if best.elasticTightGaps {
 		elasticCtx = placement.WithTightGaps(elasticCtx)
 	}
@@ -311,10 +316,6 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	}
 	if best.elasticKeywordOrder {
 		elasticCtx = hierarchy.WithKeywordOrder(elasticCtx)
-	}
-	best, err = considerKeywordFlowAxisBars(elasticCtx, graph, input, seeds, placementSeed, best, supportsRouteRefinements(graph))
-	if err != nil {
-		return err
 	}
 	preElastic := best
 	best, err = considerElasticStretch(elasticCtx, graph, input, best)
