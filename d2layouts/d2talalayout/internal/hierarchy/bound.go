@@ -18,7 +18,10 @@ import (
 // one hierarchy holds, in a connected part with a container among them. That
 // ranking takes a container only as a frame without connections inside, whose
 // children rank in the outer scope, so it gives up on such a part. A scope
-// holding a shape with a fixed position is left out: its blocks cannot move.
+// with the keyword that it does rank is bound too when one of its connections
+// joins a child holding a bound scope, as the nested trial lays out again
+// every scope with the keyword. A scope holding a shape with a fixed position
+// is left out: its blocks cannot move.
 func BoundScopes(g *layoutgraph.Graph) map[*layoutgraph.Node]bool {
 	links := make(map[*layoutgraph.Node][][2]*layoutgraph.Node)
 	for _, e := range g.Edges {
@@ -40,6 +43,30 @@ func BoundScopes(g *layoutgraph.Graph) map[*layoutgraph.Node]bool {
 	for scope, pairs := range links {
 		if !pinned[scope] && unrankedFramePart(pairs) {
 			bound[scope] = true
+		}
+	}
+	// A scope that the ranking of single shapes does rank is bound as well when
+	// one of its connections joins a child holding a bound scope. Laying that
+	// scope out again moves the shapes inside the child, and the scope around
+	// it was placed against where they were.
+	for grew := true; grew; {
+		grew = false
+		holds := make(map[*layoutgraph.Node]bool)
+		for scope := range bound {
+			for c := scope; c != nil; c = c.Container {
+				holds[c] = true
+			}
+		}
+		for scope, pairs := range links {
+			if bound[scope] || pinned[scope] {
+				continue
+			}
+			for _, pair := range pairs {
+				if holds[pair[0]] || holds[pair[1]] {
+					bound[scope], grew = true, true
+					break
+				}
+			}
 		}
 	}
 	return bound

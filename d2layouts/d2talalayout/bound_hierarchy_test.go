@@ -1028,6 +1028,57 @@ func TestKeywordScopeKeepsBlocksWhole(t *testing.T) {
 	}
 }
 
+// A scope with shape: hierarchy that the ranking of single shapes ranks is
+// laid out again with a bound scope it connects into. Here the diagram ranks
+// three people beside app, a scope that ranking gives up on: it holds q, a
+// container with connections inside. Laying app out again ranks t1, t2 and t3
+// in an order of its own. Kept as first placed, the diagram left the people
+// where the tasks had been, the other way round in two of the three namings,
+// so that their connections crossed.
+func TestScopesAroundABoundScopeFollowIt(t *testing.T) {
+	t.Parallel()
+	s := boundSource{"people beside app", []string{
+		"direction: right",
+		"shape: hierarchy",
+		"u1: {shape: person; style.multiple: true; style.font-size: 28}",
+		"u2: {shape: person; style.multiple: true; style.font-size: 28}",
+		"u3: {shape: person; style.multiple: true; style.font-size: 28}",
+		"u1 -> app.t1: make job {style.font-size: 28}",
+		"u2 -> app.t2: make job {style.font-size: 28}",
+		"u3 -> app.t3: make job {style.font-size: 28}",
+		"app: {shape: hierarchy; direction: right; " +
+			"t1: {style.multiple: true; style.font-size: 32}; " +
+			"t2: {style.multiple: true; style.font-size: 32}; " +
+			"t3: {style.multiple: true; style.font-size: 32}; " +
+			"q: {shape: hierarchy; direction: right; p -> d -> c}; " +
+			"t1 -> q.p: push; t2 -> q.p: push; t3 -> q.p: push; " +
+			"q.c -> w1: hands out; q.c -> w2: hands out; q.c -> w3: hands out; q.c -> w4: hands out}",
+	}, []string{"u1", "u2", "u3", "app", "t1", "t2", "t3", "q", "p", "d", "c", "w1", "w2", "w3", "w4"}}
+	for variant, source := range s.variants() {
+		t.Run(variant, func(t *testing.T) {
+			t.Parallel()
+			g := compileAndLayoutNestedTALA(t, source)
+			if n := countD2RouteCrossings(g); n > 0 {
+				t.Errorf("connections cross %d times", n)
+			}
+			// The people stand in the order of their tasks, down the column
+			// beside app.
+			var people, tasks []float64
+			for _, i := range []string{"1", "2", "3"} {
+				person, task := findNamed(t, g, "u"+i), findNamed(t, g, "app", "t"+i)
+				people = append(people, person.TopLeft.Y+person.Height/2)
+				tasks = append(tasks, task.TopLeft.Y+task.Height/2)
+			}
+			for i := 1; i < len(people); i++ {
+				if (people[i] > people[i-1]) != (tasks[i] > tasks[i-1]) {
+					t.Errorf("the people stand at %.0f, against the order of their tasks at %.0f", people, tasks)
+					break
+				}
+			}
+		})
+	}
+}
+
 func findObject(t *testing.T, g *d2graph.Graph, id string) *d2graph.Object {
 	t.Helper()
 	for _, obj := range g.Objects {
