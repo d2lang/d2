@@ -520,6 +520,9 @@ func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput
 		}
 	}
 	preNested := best.graph
+	// The nested trial starts from the same drawing when it runs below in
+	// place of the bound placement.
+	unbound, unboundPending := best, pending
 	if !nestedDone {
 		best, ranks, err = considerHierarchyPlacement(workCtx, graph, input, best, &budget)
 		if err != nil {
@@ -530,65 +533,125 @@ func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput
 			pending = seedResult{}
 		}
 	}
-	if ranks != nil {
-		workCtx = hierarchy.WithRanks(workCtx, ranks)
-	}
-	preBands := best.graph
-	best, err = considerParallelBands(workCtx, graph, input, best)
-	if err != nil {
-		return nil, err
-	}
-	if best.graph != ordinary.graph || best.graph != preNested || best.graph != preBands {
-		structuralRefined = true
-	}
+	// finish runs the passes that follow the nested placement on best, which
+	// keep the ranks it has, if any.
+	finish := func(best, pending seedResult, ranks *hierarchy.Ranks) (seedResult, error) {
+		workCtx, structuralRefined := workCtx, structuralRefined
+		if ranks != nil {
+			workCtx = hierarchy.WithRanks(workCtx, ranks)
+		}
+		preBands := best.graph
+		best, err := considerParallelBands(workCtx, graph, input, best)
+		if err != nil {
+			return best, err
+		}
+		if best.graph != ordinary.graph || best.graph != preNested || best.graph != preBands {
+			structuralRefined = true
+		}
 
-	best, err = finishSelectedLayout(workCtx, graph, input, best, refineRoutes)
+		best, err = finishSelectedLayout(workCtx, graph, input, best, refineRoutes)
+		if err != nil {
+			return best, err
+		}
+		if pending.graph != nil {
+			best, err = compareRepairedCompactLayout(workCtx, graph, input, best, pending)
+			if err != nil {
+				return best, err
+			}
+		}
+		preDirected := best.graph
+		best, err = considerDirectedScopes(workCtx, graph, input, best, refineRoutes)
+		if err != nil {
+			return best, err
+		}
+		best, err = considerStackedTreeLayers(workCtx, graph, input, best, refineRoutes)
+		if err != nil {
+			return best, err
+		}
+		best, err = considerHandoffPaths(workCtx, graph, input, best)
+		if err != nil {
+			return best, err
+		}
+		directedWon := best.graph != preDirected
+		if directedWon {
+			structuralRefined = true
+		}
+		allowRelayout := !structuralRefined && len(best.graph.Nodes) <= 45 && len(best.graph.Edges) <= 75
+		best, err = considerPrescaleTrim(workCtx, graph, input, best, allowRelayout, directedWon, refineRoutes)
+		if err != nil {
+			return best, err
+		}
+		best, err = considerParallelLabelLanes(workCtx, graph, input, best)
+		if err != nil {
+			return best, err
+		}
+		best, err = considerPartLabelClearance(workCtx, input, best)
+		if err != nil {
+			return best, err
+		}
+		best.elasticAllowRelayout = allowRelayout
+		best.elasticDirected = directedWon
+		best.elasticRefineRoutes = refineRoutes
+		best.elasticTightGaps = tightGapsWon
+		best.elasticHerdRows = herdRowsWon
+		return best, nil
+	}
+	best, err = finish(best, pending, ranks)
 	if err != nil {
 		return nil, err
 	}
-	if pending.graph != nil {
-		best, err = compareRepairedCompactLayout(workCtx, graph, input, best, pending)
+	if !nestedDone && ranks != nil {
+		best, err = considerNestedTrialInstead(workCtx, graph, input, unbound, best, ranks, &budget, func(nested seedResult) (seedResult, error) {
+			return finish(nested, unboundPending, nil)
+		})
 		if err != nil {
 			return nil, err
 		}
 	}
-	preDirected := best.graph
-	best, err = considerDirectedScopes(workCtx, graph, input, best, refineRoutes)
-	if err != nil {
-		return nil, err
-	}
-	best, err = considerStackedTreeLayers(workCtx, graph, input, best, refineRoutes)
-	if err != nil {
-		return nil, err
-	}
-	best, err = considerHandoffPaths(workCtx, graph, input, best)
-	if err != nil {
-		return nil, err
-	}
-	directedWon := best.graph != preDirected
-	if directedWon {
-		structuralRefined = true
-	}
-	allowRelayout := !structuralRefined && len(best.graph.Nodes) <= 45 && len(best.graph.Edges) <= 75
-	best, err = considerPrescaleTrim(workCtx, graph, input, best, allowRelayout, directedWon, refineRoutes)
-	if err != nil {
-		return nil, err
-	}
-	best, err = considerParallelLabelLanes(workCtx, graph, input, best)
-	if err != nil {
-		return nil, err
-	}
-	best, err = considerPartLabelClearance(workCtx, input, best)
-	if err != nil {
-		return nil, err
-	}
-	best.elasticAllowRelayout = allowRelayout
-	best.elasticDirected = directedWon
-	best.elasticRefineRoutes = refineRoutes
-	best.elasticTightGaps = tightGapsWon
-	best.elasticHerdRows = herdRowsWon
 	*selected = best
 	return ranks, nil
+}
+
+// considerNestedTrialInstead lays out the drawing that the bound placement
+// started from with the nested trial instead (considerNestedHierarchy),
+// finishes it, and keeps it in place of the finished bound drawing when it
+// holds what the keyword asks of the bound scopes (hierarchy.Ranks.Holds),
+// turns no more of their connections on a cycle backward, draws no more
+// routes as the straight lines left where routing fails
+// (countRouteDiagonals), and the nested trial's judge takes it
+// (judgeNestedPlacement). The bound placement ranks the scopes as the
+// keyword asks, but the trial it replaces often keeps the rule too, and then
+// whichever draws better may be the keyword's drawing. The arrows of a cycle
+// cannot all run forward; the bound placement turns as few of them as it
+// can, and a drawing that turns more breaks the rule further. The judge does
+// not count the routes that fail; the bound placement keeps room for routes,
+// beside tables for one, where the trial may not. Ties keep the bound
+// drawing. A kept drawing holds the ranks, so the passes after keep them in
+// it as in the bound one.
+//
+// The nested drawing is laid out from the same drawing and finished by the
+// same passes as the bound one, but without the ranks and with the compact
+// layout deferred for it; finish runs those passes.
+func considerNestedTrialInstead(ctx context.Context, source *d2graph.Graph, input seedInput, unbound, bound seedResult, ranks *hierarchy.Ranks, budget *hierarchyTrialBudget, finish func(seedResult) (seedResult, error)) (seedResult, error) {
+	// Like other optional strategies, a trial that fails leaves the bound
+	// drawing in place.
+	nested, err := considerNestedHierarchy(ctx, source, input, unbound, budget)
+	if err != nil {
+		return bound, ctx.Err()
+	}
+	nested, err = finish(nested)
+	if err != nil {
+		return bound, ctx.Err()
+	}
+	if !ranks.Holds(nested.graph) || ranks.AllBackward(nested.graph) > ranks.AllBackward(bound.graph) ||
+		countRouteDiagonals(nested.graph) > countRouteDiagonals(bound.graph) {
+		return bound, nil
+	}
+	kept, err := judgeNestedPlacement(ctx, bound, nested)
+	if err != nil || kept.graph != nested.graph {
+		return bound, err
+	}
+	return nested, nil
 }
 
 // Optional strategies may reject a geometry or exhaust their own search. They

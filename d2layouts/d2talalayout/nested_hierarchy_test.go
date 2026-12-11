@@ -151,25 +151,27 @@ e.z -> f
 				for _, e := range diagram.Connections {
 					assertNestedMonotone(t, d, e.ID, e.Route)
 				}
-				// The groups lie next to each other across the flow, in source
-				// order, with their outside labels.
-				end := math.Inf(-1)
-				for i, group := range [][]string{{"a", "b"}, {"c", "d"}, {"e", "f"}} {
-					start, next := math.Inf(1), math.Inf(-1)
+				// No group overlaps another, with their outside labels. Ranked,
+				// the groups lie next to each other across the flow, in source
+				// order. The drawing before the ranking may win instead when it
+				// keeps the keyword too (considerNestedTrialInstead), as it does
+				// here for the round shapes and the labels; it can stand two
+				// groups one after the other along the flow.
+				var boxes [][4]float64
+				for _, group := range [][]string{{"a", "b"}, {"c", "d"}, {"e", "f"}} {
+					box := [4]float64{math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)}
 					for _, s := range diagram.Shapes {
 						if slices.Contains(group, s.ID) {
 							x0, y0, x1, y1 := nestedExtent(s)
-							if d == "down" || d == "up" {
-								start, next = min(start, x0), max(next, x1)
-							} else {
-								start, next = min(start, y0), max(next, y1)
-							}
+							box = [4]float64{min(box[0], x0), min(box[1], y0), max(box[2], x1), max(box[3], y1)}
 						}
 					}
-					if i > 0 && start <= end {
-						t.Fatalf("group %v starts at %v, but the group before it ends at %v", group, start, end)
+					for i, other := range boxes {
+						if box[0] < other[2] && other[0] < box[2] && box[1] < other[3] && other[1] < box[3] {
+							t.Fatalf("group %v at %v overlaps group %d at %v", group, box, i, other)
+						}
 					}
-					end = next
+					boxes = append(boxes, box)
 				}
 			})
 		}

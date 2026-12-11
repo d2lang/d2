@@ -85,8 +85,18 @@ func siblingEnds(e *layoutgraph.Edge) (scope, from, to *layoutgraph.Node, ok boo
 // connections. The steps of a run that the placement ranks as one block
 // count as one child (wholeRun), so a connection between two of them lies on
 // a cycle too.
+//
+// It also keeps the other connections of those scopes that the keyword asks
+// something of, to check a drawing that the placement did not make (Holds,
+// AllBackward): the ranked connections on a cycle, and the undirected
+// connections between two blocks. An undirected connection takes the
+// orientation that written order gives it (see WithWrittenOrder): after the
+// arrows, each runs from its first end to its second, in the order the
+// source writes them, unless that closes a cycle with what came before; then
+// it is turned. One that closes a cycle either way asks nothing.
 type Ranks struct {
-	pairs []rankedPair
+	pairs              []rankedPair
+	cycled, undirected []rankedPair
 }
 
 type rankedPair struct {
@@ -152,8 +162,38 @@ func BoundRanks(g *layoutgraph.Graph) *Ranks {
 	}
 	r := &Ranks{}
 	for _, c := range conns {
-		if !reaches(block(c.ToBlock), block(c.FromBlock)) {
-			r.pairs = append(r.pairs, rankedPair{c.From.ID, c.To.ID, c.FromBlock.ID, c.ToBlock.ID, c.Direction})
+		p := rankedPair{c.From.ID, c.To.ID, c.FromBlock.ID, c.ToBlock.ID, c.Direction}
+		if reaches(block(c.ToBlock), block(c.FromBlock)) {
+			r.cycled = append(r.cycled, p)
+		} else {
+			r.pairs = append(r.pairs, p)
+		}
+	}
+	for _, e := range g.Edges {
+		if e.HasSourceArrow() || e.HasTargetArrow() || e.IsLoop() {
+			continue
+		}
+		scope, from, to, ok := blockEnds(e.From, e.To)
+		if !ok || !g.HasHierarchyKeyword(scope) || !ranked(scope) {
+			continue
+		}
+		a, b := block(from), block(to)
+		if a == b {
+			continue
+		}
+		dir := g.Direction(scope)
+		if dir == geo.NONE {
+			dir = geo.Bottom
+		}
+		closes, turnedCloses := reaches(b, a), reaches(a, b)
+		switch {
+		case closes && turnedCloses:
+		case closes:
+			r.undirected = append(r.undirected, rankedPair{e.To.ID, e.From.ID, to.ID, from.ID, dir})
+			next[b] = append(next[b], a)
+		default:
+			r.undirected = append(r.undirected, rankedPair{e.From.ID, e.To.ID, from.ID, to.ID, dir})
+			next[a] = append(next[a], b)
 		}
 	}
 	return r
@@ -182,17 +222,38 @@ func (r *Ranks) Backward(g *layoutgraph.Graph) int {
 	if r == nil {
 		return 0
 	}
+	return backward(g, r.pairs)
+}
+
+// Holds reports whether g draws every connection of r forward and every
+// undirected connection of r's scopes in its written orientation.
+func (r *Ranks) Holds(g *layoutgraph.Graph) bool {
+	return r == nil || (backward(g, r.pairs) == 0 && backward(g, r.undirected) == 0)
+}
+
+// AllBackward counts the ranked connections of r's scopes that g does not
+// draw forward, those on a cycle included.
+func (r *Ranks) AllBackward(g *layoutgraph.Graph) int {
+	if r == nil {
+		return 0
+	}
+	return backward(g, r.pairs) + backward(g, r.cycled)
+}
+
+// backward counts the pairs that g does not draw forward (see
+// Ranks.Backward).
+func backward(g *layoutgraph.Graph, pairs []rankedPair) int {
 	byID := make(map[layoutgraph.EntityID]*layoutgraph.Node, len(g.Nodes))
 	for _, n := range g.Nodes {
 		byID[n.ID] = n
 	}
-	backward := 0
-	for _, p := range r.pairs {
+	n := 0
+	for _, p := range pairs {
 		if !drawnForward(byID[p.from], byID[p.to], p.dir) && !drawnForward(byID[p.fromBlock], byID[p.toBlock], p.dir) {
-			backward++
+			n++
 		}
 	}
-	return backward
+	return n
 }
 
 func drawnForward(a, b *layoutgraph.Node, dir geo.Orientation) bool {

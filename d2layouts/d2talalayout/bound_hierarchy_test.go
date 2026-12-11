@@ -447,6 +447,11 @@ func findNamed(t *testing.T, g *d2graph.Graph, path ...string) *d2graph.Object {
 // a route that finds none is drawn as a straight line across the drawing. The
 // tables keep the direction of the scope that holds them, and that scope keeps
 // its own, down, whichever way the diagram runs.
+//
+// Running right, the nested trial's drawing can win over the ranked one
+// (considerNestedTrialInstead), and it may stand the tables closer. Only the
+// routes are checked there: the trial does not win with more routes drawn
+// straight than the ranked drawing.
 func TestBoundScopesKeepRoomBesideTables(t *testing.T) {
 	t.Parallel()
 	tables := []string{
@@ -486,6 +491,9 @@ func TestBoundScopesKeepRoomBesideTables(t *testing.T) {
 							break
 						}
 					}
+				}
+				if s.name != "down" {
+					return
 				}
 				var tables []*d2graph.Object
 				for _, obj := range g.Objects {
@@ -1094,23 +1102,7 @@ func TestKeywordScopeKeepsBlocksWhole(t *testing.T) {
 // so that their connections crossed.
 func TestScopesAroundABoundScopeFollowIt(t *testing.T) {
 	t.Parallel()
-	s := boundSource{"people beside app", []string{
-		"direction: right",
-		"shape: hierarchy",
-		"u1: {shape: person; style.multiple: true; style.font-size: 28}",
-		"u2: {shape: person; style.multiple: true; style.font-size: 28}",
-		"u3: {shape: person; style.multiple: true; style.font-size: 28}",
-		"u1 -> app.t1: make job {style.font-size: 28}",
-		"u2 -> app.t2: make job {style.font-size: 28}",
-		"u3 -> app.t3: make job {style.font-size: 28}",
-		"app: {shape: hierarchy; direction: right; " +
-			"t1: {style.multiple: true; style.font-size: 32}; " +
-			"t2: {style.multiple: true; style.font-size: 32}; " +
-			"t3: {style.multiple: true; style.font-size: 32}; " +
-			"q: {shape: hierarchy; direction: right; p -> d -> c}; " +
-			"t1 -> q.p: push; t2 -> q.p: push; t3 -> q.p: push; " +
-			"q.c -> w1: hands out; q.c -> w2: hands out; q.c -> w3: hands out; q.c -> w4: hands out}",
-	}, []string{"u1", "u2", "u3", "app", "t1", "t2", "t3", "q", "p", "d", "c", "w1", "w2", "w3", "w4"}}
+	s := boundSource{"people beside app", append([]string{"direction: right", "shape: hierarchy"}, peopleBesideApp("")...), peopleBesideAppNames}
 	for variant, source := range s.variants() {
 		t.Run(variant, func(t *testing.T) {
 			t.Parallel()
@@ -1133,6 +1125,97 @@ func TestScopesAroundABoundScopeFollowIt(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// peopleBesideApp is the diagram of TestScopesAroundABoundScopeFollowIt
+// without its first lines: three people beside app, a scope with the keyword
+// that holds q, another. The people connect to app's tasks; around is put
+// before app's path, "mid." for a container around app.
+func peopleBesideApp(around string) []string {
+	return []string{
+		"u1: {shape: person; style.multiple: true; style.font-size: 28}",
+		"u2: {shape: person; style.multiple: true; style.font-size: 28}",
+		"u3: {shape: person; style.multiple: true; style.font-size: 28}",
+		"u1 -> " + around + "app.t1: make job {style.font-size: 28}",
+		"u2 -> " + around + "app.t2: make job {style.font-size: 28}",
+		"u3 -> " + around + "app.t3: make job {style.font-size: 28}",
+		around + "app: {shape: hierarchy; direction: right; " +
+			"t1: {style.multiple: true; style.font-size: 32}; " +
+			"t2: {style.multiple: true; style.font-size: 32}; " +
+			"t3: {style.multiple: true; style.font-size: 32}; " +
+			"q: {shape: hierarchy; direction: right; p -> d -> c}; " +
+			"t1 -> q.p: push; t2 -> q.p: push; t3 -> q.p: push; " +
+			"q.c -> w1: hands out; q.c -> w2: hands out; q.c -> w3: hands out; q.c -> w4: hands out}",
+	}
+}
+
+var peopleBesideAppNames = []string{"u1", "u2", "u3", "app", "t1", "t2", "t3", "q", "p", "d", "c", "w1", "w2", "w3", "w4"}
+
+// Where the nested trial's drawing keeps what the keyword asks too, it can win
+// over the ranked one (considerNestedTrialInstead). The diagram of
+// TestScopesAroundABoundScopeFollowIt is drawn here without the keyword on the
+// diagram, and again with a container without it around app. The people then
+// stand in a scope that nothing lays out again with app: ranked again, app's
+// tasks moved and the people stayed where the tasks had been first, so that
+// two or three of their connections crossed. The nested trial lays out the
+// people with the tasks, and keeps app and q ranked.
+func TestNestedTrialWinsWhereItKeepsTheKeyword(t *testing.T) {
+	t.Parallel()
+	for _, s := range []boundSource{
+		{"plain diagram", append([]string{"direction: right"}, peopleBesideApp("")...), peopleBesideAppNames},
+		{"plain container", append([]string{"direction: right"}, peopleBesideApp("mid.")...), append([]string{"mid"}, peopleBesideAppNames...)},
+	} {
+		for variant, source := range s.variants() {
+			t.Run(s.name+"/"+variant, func(t *testing.T) {
+				t.Parallel()
+				g := compileAndLayoutNestedTALA(t, source)
+				requireKeywordScopesRanked(t, g)
+				if n := countD2RouteCrossings(g); n > 0 {
+					t.Errorf("connections cross %d times", n)
+				}
+			})
+		}
+	}
+}
+
+// The nested trial's drawing does not win where it breaks what the keyword
+// asks (considerNestedTrialInstead), however well it scores. The diagram ranks
+// dill and plot, a container with connections inside: dill's connection into
+// plot runs down. The nested trial stands dill beside plot instead, in a
+// drawing that scores better and that the trial's judge would take.
+func TestNestedTrialLosesWhereItBreaksTheKeyword(t *testing.T) {
+	t.Parallel()
+	g := compileAndLayoutNestedTALA(t, `shape: hierarchy
+plot.fir.shape: hierarchy
+plot.fir.fern -> plot.fir.rye
+plot.fir.fern -- plot.fir.ivy
+dill -> plot.fir.rye
+plot.oak.leek -> plot.fir.fern
+plot.oak.leek -- plot.box
+plot.fir.rye -> plot.fir.ivy
+plot.oak.leek -> plot.fir.fern
+`)
+	requireKeywordScopesRanked(t, g)
+}
+
+// The arrows of a cycle cannot all run forward. The ranked drawing turns as few
+// of them as it can, and the nested trial's drawing does not win where it turns
+// more (considerNestedTrialInstead). The diagram ranks plot, a container with
+// a connection inside, and oak, joined by an arrow each way. Ranked, oak stands
+// above plot and only the arrow up from plot runs backward. The nested trial
+// stands oak beside plot, where neither arrow runs forward, in a drawing that
+// scores better and that the trial's judge would take.
+func TestNestedTrialTurnsNoMoreOfACycle(t *testing.T) {
+	t.Parallel()
+	g := compileAndLayoutNestedTALA(t, `shape: hierarchy
+plot.oat.box -> oak
+plot.sage.bean -> plot.oat.box
+oak -> plot.oat.bay
+`)
+	plot, oak := findNamed(t, g, "plot"), findNamed(t, g, "oak")
+	if !drawnForwardIn("down", plot, oak) && !drawnForwardIn("down", oak, plot) {
+		t.Errorf("oak at %v stands beside plot at %v: neither arrow between them runs forward", *oak.TopLeft, *plot.TopLeft)
 	}
 }
 
