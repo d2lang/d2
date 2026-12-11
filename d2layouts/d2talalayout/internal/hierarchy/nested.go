@@ -372,6 +372,9 @@ type nestedPlacement struct {
 	// made is, for each scope that PlaceBound does not lay out again, the
 	// room that making room for its children made along x and y (makeRoom).
 	made map[*layoutgraph.Node]*[2]roomMade
+	// left holds the hierarchies that a shape left for the new placement
+	// (release).
+	left map[*layoutgraph.Hierarchy]bool
 }
 
 func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, dir geo.Orientation) (bool, error) {

@@ -779,6 +779,63 @@ func TestBoundRunTakesThePlaceOfItsFirstStep(t *testing.T) {
 	}
 }
 
+// A container kept as it is keeps the hierarchies that hold only its own
+// shapes, and leaves those that the new placement of the scope around it
+// replaces, even once every other shape has left them. Here the old ranking
+// held two shapes of the kept frame with a sibling, or with the frame itself,
+// and the frame's own ranking holds two more.
+func TestReleaseLeavesReplacedHierarchies(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// sibling puts the sibling, which is released before the frame, in
+		// the old ranking, else the frame.
+		sibling bool
+	}{
+		{"a sibling released before", true},
+		{"the frame itself", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, _, add := nestedTestGraph()
+			writeKeyword(g, nil)
+			sibling := add(nil, 40, 30)
+			frame := add(nil, 300, 300)
+			var inside [4]*layoutgraph.Node
+			for i := range inside {
+				inside[i] = add(frame, 40, 30)
+			}
+			rank := func(nodes ...*layoutgraph.Node) *layoutgraph.Hierarchy {
+				h := layoutgraph.NewHierarchy()
+				for i, n := range nodes {
+					h.Levels()[n] = i
+					n.Hierarchy = h
+				}
+				h.LevelCount = len(nodes)
+				return h
+			}
+			with := frame
+			if tc.sibling {
+				with = sibling
+			}
+			old := rank(with, inside[0], inside[1])
+			own := rank(inside[2], inside[3])
+			p := nestedPlacement{g: g}
+			for _, child := range g.Containers[nil] {
+				p.release(nil, child)
+			}
+			for _, n := range inside[:2] {
+				if n.Hierarchy != nil {
+					t.Errorf("shape %d is still in the old ranking, which holds %d shapes", n.ID, len(old.Levels()))
+				}
+			}
+			for _, n := range inside[2:] {
+				if n.Hierarchy != own || len(own.Levels()) != 2 {
+					t.Errorf("shape %d left the frame's own ranking", n.ID)
+				}
+			}
+		})
+	}
+}
+
 // A container kept as it is keeps the hierarchies, nears and clusters of its
 // inside however deep below the laid-out scope it lies, while a container laid
 // out again inside loses those of its children. Here y has the keyword and is

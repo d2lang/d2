@@ -390,11 +390,18 @@ func (p *nestedPlacement) relaysInside(parent, child *layoutgraph.Node) bool {
 // replaces, and drops the nears and the cluster that placement derived for
 // child. A child laid out again inside releases its own children the same way.
 // One kept as it is keeps the hierarchies that hold only its own shapes, and
-// the clusters and nears of its inside, however deep it lies.
+// the clusters and nears of its inside, however deep it lies. A hierarchy that
+// a shape left for the new placement, such as child itself or a sibling
+// released before it, is one that the placement replaces, whatever shapes it
+// still holds.
 func (p *nestedPlacement) release(parent, child *layoutgraph.Node) {
 	g := p.g
 	leave := func(n *layoutgraph.Node) {
 		if prev := n.Hierarchy; prev != nil {
+			if p.left == nil {
+				p.left = make(map[*layoutgraph.Hierarchy]bool)
+			}
+			p.left[prev] = true
 			delete(prev.Levels(), n)
 			n.Hierarchy = nil
 		}
@@ -415,7 +422,7 @@ func (p *nestedPlacement) release(parent, child *layoutgraph.Node) {
 		if is, ok := local[h]; ok {
 			return is
 		}
-		is := true
+		is := !p.left[h]
 		for n := range h.Levels() {
 			if n == child || !n.IsDescendantOf(child) {
 				is = false
