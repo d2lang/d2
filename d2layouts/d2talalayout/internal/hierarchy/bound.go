@@ -698,6 +698,8 @@ func (p *nestedPlacement) makeRoom(parent, child *layoutgraph.Node, width, heigh
 	}
 	// Fitting a parent that is not a rectangle round its content again can
 	// move child with the rest of it: the lines its old box ended on move too.
+	// Child starts before them and, as it shrank, ends before them, so it
+	// stays where it is and is not fitted round its content (closeUp).
 	x, y = child.TopLeft.X+width, child.TopLeft.Y+height
 	if child.Height < height {
 		if made != nil {
@@ -724,8 +726,9 @@ func (p *nestedPlacement) makeRoom(parent, child *layoutgraph.Node, width, heigh
 // between a shape that moves and one that stays running the way it ran, with
 // that gap and the room for its label between them. Then a container that
 // reaches across line, parent among them, ends as far past its shapes as it
-// did. Child stays where it is, and another container round a bound scope
-// moves whole or not at all (rigidUnit). Nothing moves when a shape with a
+// did. Child, which starts and now ends before line, stays where it is, and
+// another container round a bound scope moves whole or not at all
+// (rigidUnit). Nothing moves when a shape with a
 // fixed position would have to.
 func (p *nestedPlacement) closeUp(parent, child *layoutgraph.Node, line, lost float64, alongX bool) {
 	g := p.g
@@ -740,10 +743,6 @@ func (p *nestedPlacement) closeUp(parent, child *layoutgraph.Node, line, lost fl
 	var movers, stays []*layoutgraph.Node
 	for _, n := range g.Nodes {
 		if n == parent || n.TopLeft == nil || (n != child && n.IsDescendantOf(child)) || (parent != nil && !n.IsDescendantOf(parent)) {
-			continue
-		}
-		if n == child {
-			stays = append(stays, n)
 			continue
 		}
 		at := start(n)
@@ -872,7 +871,7 @@ func (p *nestedPlacement) closeUp(parent, child *layoutgraph.Node, line, lost fl
 	var fits []fit
 	deepest := 0
 	for _, c := range stays {
-		if c == child || !fitted(c) || p.rigidUnit(parent, child, c) != nil {
+		if !fitted(c) || p.rigidUnit(parent, child, c) != nil {
 			continue
 		}
 		_, hi, _, _ := span(c)

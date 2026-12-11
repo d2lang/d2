@@ -604,7 +604,8 @@ func TestSettleMakesRoomForEachScopeOnItsOwn(t *testing.T) {
 // grows across and shrinks along when it is ranked. The circle is fitted
 // round its content again, which moves the scope down with the rest of it,
 // further than the scope was tall: the room given back below the scope is
-// measured from where the scope is now, so the scope keeps its inside.
+// measured from where the scope is now, so the scope keeps its inside, and
+// the far shape, which stood level with the scope's top, still does.
 func TestMakeRoomFollowsTheScopeTheCircleMoved(t *testing.T) {
 	g, order, add := nestedTestGraph()
 	at := func(parent *layoutgraph.Node, x, y, w, h float64) *layoutgraph.Node {
@@ -622,7 +623,7 @@ func TestMakeRoomFollowsTheScopeTheCircleMoved(t *testing.T) {
 	connectFixedHierarchyTestEdge(g, a, b)
 	last := at(scope, 40, 230, 60, 40)
 	connectFixedHierarchyTestEdge(g, b, last)
-	at(round, 1800, 50, 60, 40)
+	far := at(round, 1800, 50, 60, 40)
 	if bound := BoundScopes(g); len(bound) != 1 || !bound[scope] {
 		t.Fatalf("bound scopes %v, want the scope", bound)
 	}
@@ -636,6 +637,9 @@ func TestMakeRoomFollowsTheScopeTheCircleMoved(t *testing.T) {
 	}
 	if scope.TopLeft.Y-top < 300 {
 		t.Fatalf("the circle moved the scope down by %v, want more than it was tall", scope.TopLeft.Y-top)
+	}
+	if math.Abs(far.TopLeft.Y-scope.TopLeft.Y) > 1 {
+		t.Errorf("the far shape starts at y %v and the scope at %v, want them level", far.TopLeft.Y, scope.TopLeft.Y)
 	}
 	for _, n := range []*layoutgraph.Node{frame, a, b, last} {
 		c := n.Container
