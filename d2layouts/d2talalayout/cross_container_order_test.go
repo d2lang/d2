@@ -101,6 +101,29 @@ func TestBoundScopesOrderRanksByConnectionsOutside(t *testing.T) {
 	}, []string{"router", "config", "agent", "audit", "media", "ingest", "metrics", "batch", "users", "gateway", "worker", "orders"}})
 }
 
+// A keyworded scope whose shapes connect into a bound scope is bound as well,
+// and ordered before the shapes outside it are placed: alerts puts worker
+// right of auth, and alerts.worker -> ledger.jobs.billing crosses
+// ledger.audit -> ledger.jobs.files. Ordering the ranks by the connections
+// outside does not take that crossing back. Turning the rows toward their
+// connections does, with worker left of auth and over jobs, where the turns
+// stand (turnsHold): here once lining up puts back only the blocks whose move
+// cost a link (keepStoppedBlocks).
+func TestBoundScopesTurnTheRowsOfAScopeBoundThroughAConnection(t *testing.T) {
+	t.Parallel()
+	requireUncrossedBoundScopes(t, boundSource{"bound through a connection", []string{
+		"shape: hierarchy",
+		"alerts: {shape: hierarchy; worker; auth}",
+		"ledger: {shape: hierarchy; audit; mailer; audit -> mailer; jobs: {shape: hierarchy; parser; files; billing; metrics; parser -> files; files -> billing; files -> metrics}; audit -> jobs.files}",
+		"vault",
+		"render",
+		"alerts.worker -> ledger.jobs.billing",
+		"render -> alerts.worker",
+		"vault -> alerts.worker",
+		"vault -> render",
+	}, []string{"alerts", "worker", "auth", "ledger", "audit", "mailer", "jobs", "parser", "files", "billing", "metrics", "vault", "render"}})
+}
+
 // Those connections count where they cross the others but not how far they
 // run, since the shapes outside are placed after the container. Pulled toward
 // audit, agent would stand between api and backup, and its connection to
