@@ -26,6 +26,10 @@ type compoundBlock struct {
 	// beside is room kept clear left and right of the block on top of its
 	// margins (see nestedPlacement.scope).
 	beside float64
+	// above is room kept clear above and below the block on top of its
+	// margins: a lane's room across a flow that runs left or right (see
+	// laneLongLinks).
+	above float64
 	// outside marks a stand-in for a shape outside the scope being placed
 	// (see nestedPlacement.outsideInterfaces). It stands where that shape
 	// stands now, before the scope around is placed, so a connection to it

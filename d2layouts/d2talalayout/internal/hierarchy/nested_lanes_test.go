@@ -120,3 +120,49 @@ func TestPartWithTooManyLanesTakesNone(t *testing.T) {
 		}
 	}
 }
+
+// A lane keeps its room across the flow whichever way its scope runs: the
+// connection from top to bottom passes the rank of k and k1 on a line through
+// k, so its lane stands between them, and once the row closes up the lane
+// keeps the gap between peers and its own room clear of both, in a scope
+// that runs down and in one that runs right.
+func TestLaneKeepsItsRoomAcrossEitherFlow(t *testing.T) {
+	for _, horizontal := range []bool{false, true} {
+		h := layoutgraph.NewHierarchy()
+		h.LevelCount = 3
+		// block returns a block of the given length across the flow, at
+		// across in its rank.
+		block := func(id layoutgraph.EntityID, level int, across, length float64) *compoundBlock {
+			n := layoutgraph.NewNode(id, length, 60)
+			n.TopLeft = geo.NewPoint(across, float64(level)*120)
+			if horizontal {
+				n = layoutgraph.NewNode(id, 60, length)
+				n.TopLeft = geo.NewPoint(float64(level)*120, across)
+			}
+			n.Hierarchy = h
+			h.Levels()[n] = level
+			return &compoundBlock{original: n, proxy: n, members: []*layoutgraph.Node{n}}
+		}
+		top, k, k1, bottom := block(1, 0, 70, 60), block(2, 1, 0, 100), block(3, 1, 100+layoutgraph.NodeGap, 100), block(4, 2, 70, 60)
+		members := []*compoundBlock{top, k, k1, bottom}
+		middle := geo.Point{X: 30, Y: 30}
+		lanes, _ := laneLongLinks(members, h, []compoundInterface{{from: top, to: bottom, fromOffset: middle, toOffset: middle}}, horizontal)
+		if len(lanes) != 1 {
+			t.Fatalf("%d lanes, want 1", len(lanes))
+		}
+		compactNestedRows(append(members, lanes...), horizontal)
+		at := func(b *compoundBlock) (float64, float64) {
+			if horizontal {
+				return b.proxy.TopLeft.Y, b.proxy.Height
+			}
+			return b.proxy.TopLeft.X, b.proxy.Width
+		}
+		k0, kn := at(k)
+		l0, ln := at(lanes[0])
+		k10, _ := at(k1)
+		want := float64(layoutgraph.NodeGap + laneBeside)
+		if before, after := l0-k0-kn, k10-l0-ln; before != want || after != want {
+			t.Errorf("running right %v: the lane stands %v clear of k and %v of k1, want %v of both", horizontal, before, after, want)
+		}
+	}
+}

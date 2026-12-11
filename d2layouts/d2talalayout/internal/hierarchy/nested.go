@@ -1052,8 +1052,8 @@ func keepStoppedBlocks(members, rows []*compoundBlock, links []compoundInterface
 	}
 }
 
-// laneBeside is the room a lane keeps clear on each side on top of the gap
-// between peers, so that its connection has a way between them.
+// laneBeside is the room a lane keeps clear on each side across the flow on
+// top of the gap between peers, so that its connection has a way between them.
 const laneBeside = 10
 
 // maxPartLanes is the most lanes a ranked part takes (laneLongLinks). A lane
@@ -1173,6 +1173,9 @@ func laneLongLinks(members []*compoundBlock, h *layoutgraph.Hierarchy, boundary 
 			n.Hierarchy = h
 			h.Levels()[n] = level
 			lane := &compoundBlock{original: n, proxy: n, beside: laneBeside}
+			if horizontal {
+				lane = &compoundBlock{original: n, proxy: n, above: laneBeside}
+			}
 			lanes = append(lanes, lane)
 			chains[i] = append(chains[i], lane)
 		}
@@ -1401,10 +1404,11 @@ func leavesUnder(placed []*compoundBlock) bool {
 }
 
 // margins returns how far the loops, outside label and icon and 3D or
-// multiple decoration of b's shape reach past its box on each side.
+// multiple decoration of b's shape, and the room b keeps beside and above it,
+// reach past its box on each side.
 func (b *compoundBlock) margins() (left, top, right, bottom float64) {
 	left, top, right, bottom = shapeMargins(b.original)
-	return left + b.beside, top, right + b.beside, bottom
+	return left + b.beside, top + b.above, right + b.beside, bottom + b.above
 }
 
 // outsideLabelMargins returns how far an outside label on n reaches past its box.
