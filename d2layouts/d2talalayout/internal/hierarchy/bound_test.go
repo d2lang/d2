@@ -646,6 +646,44 @@ func TestMakeRoomFollowsTheScopeTheCircleMoved(t *testing.T) {
 	}
 }
 
+// A scope with the keyword that shrinks across gives back room to the shapes
+// that start past it, here one in a container below it. That shape stands
+// under the label of the shape before it, so their margins overlap already:
+// it comes no nearer, rather than slide under the label onto that shape.
+func TestCloseUpKeepsOverlappingMarginsApart(t *testing.T) {
+	g, order, add := nestedTestGraph()
+	at := func(parent *layoutgraph.Node, x, y, w, h float64) *layoutgraph.Node {
+		n := add(parent, w, h)
+		n.TopLeft = geo.NewPoint(x, y)
+		return n
+	}
+	scope := at(nil, 30, 30, 600, 300)
+	writeKeyword(g, scope)
+	frame := at(scope, 70, 70, 120, 100)
+	a, b := at(frame, 80, 80, 40, 30), at(frame, 80, 130, 40, 30)
+	connectFixedHierarchyTestEdge(g, a, b)
+	last := at(scope, 70, 210, 60, 40)
+	connectFixedHierarchyTestEdge(g, b, last)
+	box := at(nil, 30, 400, 800, 150)
+	tag := at(box, 330, 450, 100, 40)
+	tag.Label = &layoutgraph.Label{Text: "t", Position: label.OutsideRightMiddle, Width: 250, Height: 20}
+	next := at(box, 640, 450, 60, 40)
+	if bound := BoundScopes(g); len(bound) != 1 || !bound[scope] {
+		t.Fatalf("bound scopes %v, want the scope", bound)
+	}
+	changed, _, err := PlaceBound(t.Context(), g, order, nil, map[*layoutgraph.Node]bool{}, false)
+	if err != nil || !changed {
+		t.Fatalf("changed %v, err %v", changed, err)
+	}
+	if scope.Width > 600-210 {
+		t.Fatalf("the scope is %v wide, so it did not shrink enough to reach the label", scope.Width)
+	}
+	if next.TopLeft.X < 640 {
+		t.Errorf("the shape under the label moved from 640 to %v; the shape the label belongs to ends at %v",
+			next.TopLeft.X, tag.TopLeft.X+tag.Width)
+	}
+}
+
 // A container kept as it is keeps the hierarchies, nears and clusters of its
 // inside however deep below the laid-out scope it lies, while a container laid
 // out again inside loses those of its children. Here y has the keyword and is

@@ -629,6 +629,13 @@ func (p *nestedPlacement) closeUp(parent, child *layoutgraph.Node, line, lost fl
 		return room
 	}
 	gap := float64(layoutgraph.ConnectedNodeGap)
+	// before reports whether n's box ends where m's box starts, or earlier.
+	// Their margins may overlap already: then m does not move closer.
+	before := func(n, m *layoutgraph.Node) bool {
+		_, hi, _, _ := span(n)
+		lo, _, _, _ := span(m)
+		return lo >= hi
+	}
 	by := lost
 	for _, m := range movers {
 		lo, _, alo, ahi := reach(m)
@@ -636,7 +643,7 @@ func (p *nestedPlacement) closeUp(parent, child *layoutgraph.Node, line, lost fl
 			if m.IsDescendantOf(n) {
 				nlo, _, _, _ := span(n)
 				by = min(by, max(0, lo-nlo-innerOf(n)))
-			} else if _, hi, blo, bhi := reach(n); lo >= hi && alo < bhi+gap && blo < ahi+gap {
+			} else if _, hi, blo, bhi := reach(n); before(n, m) && alo < bhi+gap && blo < ahi+gap {
 				by = min(by, max(0, lo-hi-gap))
 			}
 		}
@@ -650,7 +657,7 @@ func (p *nestedPlacement) closeUp(parent, child *layoutgraph.Node, line, lost fl
 			continue
 		}
 		lo, _, _, _ := reach(a)
-		if _, hi, _, _ := reach(b); lo >= hi {
+		if _, hi, _, _ := reach(b); before(b, a) {
 			need := gap
 			if e.Label != nil && alongX {
 				need += e.Label.Width
