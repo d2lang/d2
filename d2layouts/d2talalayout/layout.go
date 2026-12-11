@@ -704,11 +704,12 @@ func refineSeedResult(ctx context.Context, incumbent seedResult, build func() (s
 // rank and the incumbent left unranked, whatever the incumbent scored
 // (placeBoundScopes), and returns the drawing with the connections it ranks.
 // The keyword is a rule there, so this is their placement, not a trial. When
-// there are no such scopes, or ranking them fails, the incumbent takes the
-// nested trial instead (considerNestedHierarchy), as on a drawing whose
-// keywords bind no scope, and no connection counts as ranked.
+// there are no such scopes, the drawing is too large for the placement
+// (boundPlacementFits), or ranking them fails, the incumbent takes the nested
+// trial instead (considerNestedHierarchy), as on a drawing whose keywords bind
+// no scope, and no connection counts as ranked.
 func considerHierarchyPlacement(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, budget *hierarchyTrialBudget) (seedResult, *hierarchy.Ranks, error) {
-	if ranks := boundRanks(incumbent.graph); ranks != nil {
+	if ranks := boundRanks(incumbent.graph); ranks != nil && boundPlacementFits(incumbent.graph) {
 		placed, err := placeBoundScopes(ctx, source, input, incumbent)
 		if err != nil || placed.graph != incumbent.graph {
 			return placed, ranks, err
@@ -716,6 +717,18 @@ func considerHierarchyPlacement(ctx context.Context, source *d2graph.Graph, inpu
 	}
 	best, err := considerNestedHierarchy(ctx, source, input, incumbent, budget)
 	return best, nil, err
+}
+
+// boundPlacementFits reports whether g is small enough for the bound
+// placement. Its sifting and the routing of its drawing grow with the measure
+// hierarchyPlacementBudget uses, shapes squared times connections. At the
+// engine's limit of 128 shapes and 256 connections one placement takes seconds
+// on a core, and its drawing mostly fails the router's limits after them. The
+// bound is that measure for the largest diagram the layout alternatives try,
+// 100 shapes and 120 connections.
+func boundPlacementFits(g *layoutgraph.Graph) bool {
+	nodes, edges := int64(len(g.Nodes)), int64(len(g.Edges))
+	return nodes*nodes*edges <= 100*100*120
 }
 
 // breaksRanks reports whether candidate draws more of the connections that the

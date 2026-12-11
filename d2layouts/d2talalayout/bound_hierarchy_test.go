@@ -696,16 +696,79 @@ start -> box
 	if err != nil {
 		t.Fatal(err)
 	}
-	boxes := func(graph *layoutgraph.Graph) map[layoutgraph.EntityID][4]float64 {
-		out := make(map[layoutgraph.EntityID][4]float64)
-		for _, n := range graph.Nodes {
-			out[n.ID] = [4]float64{n.TopLeft.X, n.TopLeft.Y, n.Width, n.Height}
-		}
-		return out
-	}
-	if !maps.Equal(boxes(got.graph), boxes(want.graph)) {
+	if !maps.Equal(drawnBoxes(got.graph), drawnBoxes(want.graph)) {
 		t.Error("the drawing is not the one the nested trial keeps")
 	}
+}
+
+// A drawing too large for the bound placement takes the nested trial, as one
+// whose placement fails, and nothing counts as ranked. Box is a scope the
+// placement ranks; the chain and the shapes beside it take the drawing past
+// the placement's size.
+func TestLargeDrawingsTakeTheTrial(t *testing.T) {
+	t.Parallel()
+	var source strings.Builder
+	source.WriteString("box: {shape: hierarchy; m: {a -> b}; n: {c -> d}; m.b -> n.c}\n")
+	for i := range 71 {
+		fmt.Fprintf(&source, "s%d -> s%d\n", i, i+1)
+	}
+	for i := range 49 {
+		fmt.Fprintf(&source, "lone%d\n", i)
+	}
+	g, input, incumbent := seedForTest(t, source.String())
+	if boundPlacementFits(incumbent.graph) {
+		t.Fatalf("%d shapes and %d connections fit the bound placement", len(incumbent.graph.Nodes), len(incumbent.graph.Edges))
+	}
+	if placed, err := placeBoundScopes(t.Context(), g, input, incumbent); err != nil || placed.graph == incumbent.graph {
+		t.Fatalf("box is not ranked when its placement runs (err %v)", err)
+	}
+	budget := hierarchyTrialBudget(5)
+	got, ranks, err := considerHierarchyPlacement(t.Context(), g, input, incumbent, &budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ranks != nil {
+		t.Error("the large drawing counts as ranked")
+	}
+	budget = hierarchyTrialBudget(5)
+	want, err := considerNestedHierarchy(t.Context(), g, input, incumbent, &budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(drawnBoxes(got.graph), drawnBoxes(want.graph)) {
+		t.Error("the drawing is not the one the nested trial keeps")
+	}
+}
+
+// The bound placement takes drawings up to the size of 100 shapes and 120
+// connections, by shapes squared times connections.
+func TestBoundPlacementFits(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		nodes, edges int
+		fits         bool
+	}{
+		{100, 120, true},
+		{100, 121, false},
+		{128, 73, true},
+		{128, 74, false},
+		{50, 256, true},
+		{128, 256, false},
+	} {
+		g := &layoutgraph.Graph{Nodes: make([]*layoutgraph.Node, tc.nodes), Edges: make([]*layoutgraph.Edge, tc.edges)}
+		if got := boundPlacementFits(g); got != tc.fits {
+			t.Errorf("%d shapes and %d connections: fits %v, want %v", tc.nodes, tc.edges, got, tc.fits)
+		}
+	}
+}
+
+// drawnBoxes returns the box of each shape of graph.
+func drawnBoxes(graph *layoutgraph.Graph) map[layoutgraph.EntityID][4]float64 {
+	out := make(map[layoutgraph.EntityID][4]float64)
+	for _, n := range graph.Nodes {
+		out[n.ID] = [4]float64{n.TopLeft.X, n.TopLeft.Y, n.Width, n.Height}
+	}
+	return out
 }
 
 // A pass that lays the diagram out again and keeps the new drawing returns
