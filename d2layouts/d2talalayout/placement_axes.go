@@ -604,7 +604,11 @@ func considerKeywordFlowAxisBars(
 				// preserve forward direction unless crossing savings are large,
 				// and avoid hidden-terminal regressions on small savings.
 				crossDrop := before.InteriorCrossings - after.InteriorCrossings
-				if cand.score.area <= incumbent.score.area*1.05 &&
+				maxAreaRatio := 1.05
+				if crossDrop >= 4 && after.RouteLength < before.RouteLength {
+					maxAreaRatio = 1.25
+				}
+				if cand.score.area <= incumbent.score.area*maxAreaRatio &&
 					(afterForward >= beforeForward || crossDrop >= 4) &&
 					(after.HiddenTerminals <= before.HiddenTerminals || crossDrop >= 4) {
 					better = true

@@ -490,7 +490,7 @@ func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput
 						return err
 					}
 				} else if declaresDirection(refined.graph) && hasNestedContainer(refined.graph) {
-					kept, err := judgeNestedPlacement(workCtx, best, refined)
+					kept, err := judgeNestedPlacementMode(workCtx, best, refined, supportsNestedStyles(graph))
 					if err != nil {
 						return err
 					}
