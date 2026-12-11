@@ -23,18 +23,6 @@ type compoundBlock struct {
 	original *layoutgraph.Node
 	proxy    *layoutgraph.Node
 	members  []*layoutgraph.Node
-	// beside is room kept clear left and right of the block on top of its
-	// margins (see nestedPlacement.scope).
-	beside float64
-	// above is room kept clear above and below the block on top of its
-	// margins: a lane's room across a flow that runs left or right (see
-	// laneLongLinks).
-	above float64
-	// outside marks a stand-in for a shape outside the scope being placed
-	// (see nestedPlacement.outsideInterfaces). It stands where that shape
-	// stands now, before the scope around is placed, so a connection to it
-	// counts where it crosses the others but not how far it runs.
-	outside bool
 }
 
 type compoundInterface struct {
@@ -306,10 +294,7 @@ func orderCompoundSlots(blocks []*compoundBlock, interfaces []compoundInterface,
 				if err != nil {
 					return err
 				}
-				// A lane (a block of no shapes) has no written order, so a
-				// tie moves no block past one. Its ID is in no order, so a
-				// lane never counts as written after a block either.
-				tied := order != nil && candidate == score && len(b.members) > 0 && order[a.original.ID] > order[b.original.ID]
+				tied := order != nil && candidate == score && order[a.original.ID] > order[b.original.ID]
 				if tied || candidate.crossings < score.crossings || (candidate.crossings == score.crossings && candidate.span < score.span) {
 					score = candidate
 					row[i], row[i+1] = b, a
@@ -350,9 +335,7 @@ func compoundInterfaceScore(interfaces []compoundInterface, horizontal bool, gua
 				a.X = from.TopLeft.X
 				b.X = to.TopLeft.X + to.Width
 			}
-			if !edge.to.outside {
-				score.span += math.Abs(a.Y - b.Y)
-			}
+			score.span += math.Abs(a.Y - b.Y)
 		} else {
 			if from.Center().Y < to.Center().Y {
 				a.Y = from.TopLeft.Y + from.Height
@@ -361,9 +344,7 @@ func compoundInterfaceScore(interfaces []compoundInterface, horizontal bool, gua
 				a.Y = from.TopLeft.Y
 				b.Y = to.TopLeft.Y + to.Height
 			}
-			if !edge.to.outside {
-				score.span += math.Abs(a.X - b.X)
-			}
+			score.span += math.Abs(a.X - b.X)
 		}
 		segments[i] = compoundSegment{a, b}
 	}

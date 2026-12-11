@@ -334,7 +334,7 @@ func considerDenseQualityFallback(
 	}
 
 	denseRes, denseStats, ok, err := runDenseDirectedWithStyle(ctx, source, input, hierarchy.DenseRouteSpline)
-	if err != nil || !ok || denseRes.graph == nil || breaksRanks(ctx, orthoResult.graph, denseRes.graph) {
+	if err != nil || !ok || denseRes.graph == nil {
 		return orthoResult
 	}
 

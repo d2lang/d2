@@ -1,14 +1,12 @@
 package d2talalayout
 
 import (
-	"context"
 	"math"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/d2compiler"
-	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -18,13 +16,11 @@ import (
 
 // The nested route spends a trial on the lined-up placement and, when lining
 // up moved a block, one more on the ranked placement as it is. With one trial
-// left it tries only the ranked placement. In chain, lining up runs kiro into
-// the middle of vel.tam. In centered, every connection already joins the
-// middles of its shapes, so lining up moves nothing. A scope that the keyword
-// asks to rank and the ranking of single shapes leaves unranked is ranked as
-// the keyword's placement, which spends no trial: in ports, app holds a
-// connection, and the unconnected cache puts web and api off the middle of
-// app, so lining up runs user and db into their middles whatever the budget.
+// left it tries only the ranked placement. In ports, the unconnected cache
+// puts web and api off the middle of app, and lining up runs user and db into
+// their middles. In chain, the lined-up placement beats the incumbent while
+// the ranked one does not. In centered, every connection already joins the
+// middles of its shapes, so lining up moves nothing.
 func TestConsiderNestedHierarchyTrials(t *testing.T) {
 	const ports = `shape: hierarchy
 direction: down
@@ -53,14 +49,12 @@ dras.nol -> bisk
 direction: down
 user -> app.web
 app: {
-  web
+  web -> api
 }
-app.web -> db
+app.api -> db
 `
 	for _, tc := range []struct {
 		name, source string
-		// bound tells that the keyword's placement ranks the diagram.
-		bound        bool
 		budget, left int
 		// pair, when set, names two shapes that the result lines up across
 		// the flow, or leaves apart with apart.
@@ -69,10 +63,9 @@ app.web -> db
 		// replaced requires a result in place of the incumbent.
 		replaced bool
 	}{
-		{name: "ports", source: ports, bound: true, budget: 5, left: 5, pair: [2]string{"db", "app.api"}, replaced: true},
-		{name: "ports with one trial", source: ports, bound: true, budget: 1, left: 1, pair: [2]string{"db", "app.api"}, replaced: true},
-		{name: "chain", source: chain, budget: 5, left: 3, pair: [2]string{"kiro", "vel.tam"}, replaced: true},
-		{name: "chain with one trial", source: chain, budget: 1, left: 0, pair: [2]string{"kiro", "vel.tam"}, apart: true, replaced: true},
+		{name: "ports", source: ports, budget: 5, left: 3, pair: [2]string{"db", "app.api"}, replaced: true},
+		{name: "ports with one trial", source: ports, budget: 1, left: 0, pair: [2]string{"db", "app.api"}, apart: true},
+		{name: "chain", source: chain, budget: 5, left: 3, replaced: true},
 		{name: "centered", source: centered, budget: 5, left: 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -99,11 +92,8 @@ app.web -> db
 			if err != nil {
 				t.Fatal(err)
 			}
-			if bound := engine.HasBoundScopes(incumbent.graph); bound != tc.bound {
-				t.Fatalf("bound scopes %v, want %v", bound, tc.bound)
-			}
 			budget := hierarchyTrialBudget(tc.budget)
-			got, _, err := considerHierarchyPlacement(t.Context(), g, input, incumbent, &budget)
+			got, err := considerNestedHierarchy(t.Context(), g, input, incumbent, &budget)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -143,15 +133,10 @@ app.web -> db
 
 // linedUpHolds keeps the lined-up candidate in place of the ranked one, even
 // when it is larger, unless it scores worse or adds a crossing, covered text,
-// wire, a loop through a neighbor, a connection against the flow or a hidden
-// end, which it may add only where allowed and only for more crossings. Each
-// case draws the ranked candidate, then the lined-up one with one change.
-// Where a change costs wire, the lined-up candidate runs s to t straight, so
-// that only the change at issue tells the two apart. The cases marked median
-// ask medianHolds instead, of a candidate whose blocks went to their median
-// against one whose blocks kept their places: it must cross fewer, a hidden
-// end counted as a crossing, and add no other defect and at most one hidden
-// end.
+// wire, a loop through a neighbor or a connection against the flow. Each case
+// draws the ranked candidate, then the lined-up one with one change. Where a
+// change costs wire, the lined-up candidate runs s to t straight, so that only
+// the change at issue tells the two apart.
 func TestLinedUpHolds(t *testing.T) {
 	type drawing struct {
 		g     *layoutgraph.Graph
@@ -208,42 +193,13 @@ func TestLinedUpHolds(t *testing.T) {
 		route(loop, 20, 100, 20, 70, 40, 70, 40, 100)
 		d.edges["loop"] = loop
 	}
-	// twice runs c's connection across a's twice.
-	twice := func(d drawing) { route(d.edges["cb"], 60, 120, 190, 120, 190, 170, 115, 170, 115, 200) }
-	// shared brings c's connection to b's top where a's ends, along a's.
-	shared := func(d drawing) { route(d.edges["cb"], 30, 140, 30, 180, 130, 180, 130, 200) }
-	// labeled gives c a label at its right, and overLabel runs c's connection
-	// through it.
-	labeled := func(d drawing) {
-		d.nodes["c"].Label = &layoutgraph.Label{Text: "c", Position: label.OutsideRightMiddle, Width: 40, Height: 20}
-	}
-	overLabel := func(d drawing) { route(d.edges["cb"], 60, 120, 90, 120, 90, 220, 100, 220) }
-	// under runs c's connection across a's twice from c's bottom, clear of
-	// c's label.
-	under := func(d drawing) { route(d.edges["cb"], 30, 140, 30, 150, 190, 150, 190, 180, 115, 180, 115, 200) }
-	// sb connects s to b across a's and c's connections, and sbShared brings
-	// it to b's top where a's ends too, along a's.
-	sb := func(d drawing) {
-		edge := d.g.Connect(d.nodes["s"], d.nodes["b"])
-		edge.ID = 103
-		edge.TargetArrowhead = layoutgraph.TriangleArrowhead
-		route(edge, 430, 40, 430, 90, 110, 90, 110, 200)
-		d.edges["sb"] = edge
-	}
-	sbShared := func(d drawing) { route(d.edges["sb"], 430, 40, 430, 180, 130, 180, 130, 200) }
 	for _, tc := range []struct {
 		name string
-		// both changes both candidates, plain the ranked one and lined the
-		// lined-up one.
-		both, plain, lined []func(drawing)
+		// both changes both candidates, lined the lined-up one.
+		both, lined []func(drawing)
 		// worse scores the lined-up candidate a bend worse.
 		worse bool
-		// hidden is how many more ends linedUpHolds lets the lined-up
-		// candidate hide.
-		hidden int64
-		// median asks medianHolds.
-		median bool
-		want   bool
+		want  bool
 	}{
 		{name: "the same drawing", want: true},
 		{name: "larger with less wire", lined: []func(drawing){func(d drawing) {
@@ -258,7 +214,11 @@ func TestLinedUpHolds(t *testing.T) {
 		{name: "running into another connection", lined: []func(drawing){straight, func(d drawing) {
 			route(d.edges["cb"], 60, 120, 130, 120, 130, 160, 90, 160, 90, 220, 100, 220)
 		}}},
-		{name: "covered text", both: []func(drawing){labeled}, lined: []func(drawing){overLabel}},
+		{name: "covered text", both: []func(drawing){func(d drawing) {
+			d.nodes["c"].Label = &layoutgraph.Label{Text: "c", Position: label.OutsideRightMiddle, Width: 40, Height: 20}
+		}}, lined: []func(drawing){func(d drawing) {
+			route(d.edges["cb"], 60, 120, 90, 120, 90, 220, 100, 220)
+		}}},
 		{name: "more wire", lined: []func(drawing){func(d drawing) {
 			route(d.edges["cb"], 30, 140, 30, 260, 130, 260, 130, 240)
 		}}},
@@ -269,36 +229,19 @@ func TestLinedUpHolds(t *testing.T) {
 			d.nodes["c"].TopLeft = geo.NewPoint(0, 300)
 			route(d.edges["cb"], 30, 300, 30, 220, 100, 220)
 		}}},
-		{name: "a hidden end", lined: []func(drawing){shared}, hidden: 1},
-		{name: "a hidden end for two crossings", plain: []func(drawing){twice}, lined: []func(drawing){shared}, hidden: 1, want: true},
-		{name: "a hidden end not allowed", plain: []func(drawing){twice}, lined: []func(drawing){shared}},
-		{name: "the median crossing as much", median: true},
-		{name: "the median two crossings fewer", plain: []func(drawing){twice}, median: true, want: true},
-		{name: "the median a hidden end for two crossings", plain: []func(drawing){twice}, lined: []func(drawing){shared}, median: true, want: true},
-		{name: "the median a hidden end for none", lined: []func(drawing){shared}, median: true},
-		{name: "the median scoring worse", plain: []func(drawing){twice}, worse: true, median: true},
-		{name: "the median covering text for two crossings", both: []func(drawing){labeled}, plain: []func(drawing){under}, lined: []func(drawing){overLabel}, median: true},
-		{name: "the median two hidden ends for four crossings", both: []func(drawing){sb}, plain: []func(drawing){twice}, lined: []func(drawing){shared, sbShared}, median: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			plain := seedResult{graph: draw(slices.Concat(tc.both, tc.plain)).g, score: layoutScore{penalty: 2}}
+			plain := seedResult{graph: draw(tc.both).g, score: layoutScore{penalty: 2}}
 			lined := seedResult{graph: draw(slices.Concat(tc.both, tc.lined)).g, score: layoutScore{penalty: 2}}
 			if tc.worse {
 				lined.score.penalty += 0.5
 			}
-			hold, holds := linedUpHolds, "linedUpHolds"
-			if tc.median {
-				hold = func(ctx context.Context, kept, pulled seedResult, _ int64) (bool, error) {
-					return medianHolds(ctx, kept, pulled)
-				}
-				holds = "medianHolds"
-			}
-			got, err := hold(t.Context(), plain, lined, tc.hidden)
+			got, err := linedUpHolds(t.Context(), plain, lined)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if got != tc.want {
-				t.Errorf("%s = %v, want %v", holds, got, tc.want)
+				t.Errorf("linedUpHolds = %v, want %v", got, tc.want)
 			}
 		})
 	}

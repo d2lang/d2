@@ -18,9 +18,7 @@ func TestNestedFanMirrorGeometry(t *testing.T) {
 			for _, incoming := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%d/incoming=%t", dir, count, incoming), func(t *testing.T) {
 					var src strings.Builder
-					// The keyword ranks only the scope it is written on, so the
-					// panels have it too, with the diagram's direction.
-					fmt.Fprintf(&src, "shape: hierarchy\ndirection: %s\n***: {&leaf: false; shape: hierarchy; direction: %s}\n", dir, dir)
+					fmt.Fprintf(&src, "shape: hierarchy\ndirection: %s\n", dir)
 					for i := range count {
 						fmt.Fprintf(&src, "panel%d: {first -> next -> final}\n", i)
 						if incoming {

@@ -96,11 +96,5 @@
 # The final layout and per-shape padding changes bring the pinned local build
 # to 12,812,493 raw / 4,347,222 Brotli. With refreshed Go dependencies, the
 # release candidate measures 12,822,146 raw / 4,350,758 Brotli. Allow ~1%.
-# Four TALA changes for shape: hierarchy follow the 12,853,972 raw / 4,365,013
-# Brotli bytes measured on d56d14f55: both-sweeps ordering (#3299), ranked size
-# (#3298), ranking a keyworded scope's containers as blocks (#3300), and
-# ordering those blocks by their connections. With all four the WASM workflow
-# measured 12,955,342 raw and 4,396,863 Brotli (+101,370 raw / +31,850 Brotli).
-# Brotli differs by up to about 2 KB between builds of the same code.
-raw 12960000
-brotli 4400000
+raw 12950000
+brotli 4395000
