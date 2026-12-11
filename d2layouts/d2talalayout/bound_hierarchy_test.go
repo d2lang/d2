@@ -97,6 +97,7 @@ func withNames(extra ...string) []string {
 // step runs) and what D2 places itself (sequence diagrams, grids, shapes near
 // a constant position).
 func TestBoundScopesRankContainersAsBlocks(t *testing.T) {
+	skipSlowUnderRace(t, 114)
 	t.Parallel()
 	sources := []boundSource{
 		{"down", withKeyword(fourBlocks), fourBlockNames},
@@ -239,6 +240,7 @@ func requireContainersHoldChildren(t testing.TB, g *d2graph.Graph) {
 // with the keyword that runs down, their connections stay and run forward
 // like any other.
 func TestBoundScopesKeepStepRunsWhole(t *testing.T) {
+	skipSlowUnderRace(t, 8)
 	t.Parallel()
 	run := []string{"s1.shape: step", "s2.shape: step", "s3.shape: step", "s1 -> s2 -> s3"}
 	sources := []boundSource{
@@ -308,6 +310,7 @@ func TestBoundScopesKeepStepRunsWhole(t *testing.T) {
 // it is ranked, down or right, also where the scope makes room for a ranked
 // child that grew.
 func TestBoundScopesKeepNestedStepRowsWhole(t *testing.T) {
+	skipSlowUnderRace(t, 10)
 	t.Parallel()
 	blocks := []string{
 		"flow: {s1.shape: step; s2.shape: step; s3.shape: step; s1 -> s2 -> s3}",
@@ -375,6 +378,7 @@ func TestBoundScopesKeepNestedStepRowsWhole(t *testing.T) {
 // that block's rank, and lands on no other shape. One that a connection joins
 // to another shape is ranked by its connections.
 func TestBoundScopesKeepWrittenNears(t *testing.T) {
+	skipSlowUnderRace(t, 10)
 	t.Parallel()
 	nears := []string{
 		"hint: {near: data}",
@@ -453,6 +457,7 @@ func findNamed(t *testing.T, g *d2graph.Graph, path ...string) *d2graph.Object {
 // routes are checked there: the trial does not win with more routes drawn
 // straight than the ranked drawing.
 func TestBoundScopesKeepRoomBesideTables(t *testing.T) {
+	skipSlowUnderRace(t, 8)
 	t.Parallel()
 	tables := []string{
 		"user -> api.gate",
@@ -714,6 +719,7 @@ start -> box
 // placement ranks; the chain and the shapes beside it take the drawing past
 // the placement's size.
 func TestLargeDrawingsTakeTheTrial(t *testing.T) {
+	skipSlowUnderRace(t, 53)
 	t.Parallel()
 	var source strings.Builder
 	source.WriteString("box: {shape: hierarchy; m: {a -> b}; n: {c -> d}; m.b -> n.c}\n")
@@ -792,6 +798,7 @@ func drawnBoxes(graph *layoutgraph.Graph) map[layoutgraph.EntityID][4]float64 {
 // diagram without it, draws more of them backward than the drawing it would
 // replace: the keyword's drawing in the first, the plain one in the second.
 func TestReRunWinnersKeepTheRanksTheyReplace(t *testing.T) {
+	skipSlowUnderRace(t, 14)
 	t.Parallel()
 	twoWay := `portal -> reports.check
 portal <-> reports.plan
@@ -999,6 +1006,7 @@ kw: {shape: hierarchy; u -> v; w -> v}
 // has the keyword, so no scope is bound; in the second the outer container
 // has it too, and the container between them is one of its blocks.
 func TestKeywordScopeKeepsItsRanksWhenTheScopeAroundTurns(t *testing.T) {
+	skipSlowUnderRace(t, 13)
 	t.Parallel()
 	names := []string{"outer", "far", "box", "mid", "inner", "start", "p", "q", "a", "b", "c", "s", "w"}
 	outer := "outer: {far; box: {label: box calls; p; q: q stores checks; p -> q}; " +
@@ -1101,6 +1109,7 @@ func TestKeywordScopeKeepsBlocksWhole(t *testing.T) {
 // where the tasks had been, the other way round in two of the three namings,
 // so that their connections crossed.
 func TestScopesAroundABoundScopeFollowIt(t *testing.T) {
+	skipSlowUnderRace(t, 3)
 	t.Parallel()
 	s := boundSource{"people beside app", append([]string{"direction: right", "shape: hierarchy"}, peopleBesideApp("")...), peopleBesideAppNames}
 	for variant, source := range s.variants() {
@@ -1161,6 +1170,7 @@ var peopleBesideAppNames = []string{"u1", "u2", "u3", "app", "t1", "t2", "t3", "
 // two or three of their connections crossed. The nested trial lays out the
 // people with the tasks, and keeps app and q ranked.
 func TestNestedTrialWinsWhereItKeepsTheKeyword(t *testing.T) {
+	skipSlowUnderRace(t, 9)
 	t.Parallel()
 	for _, s := range []boundSource{
 		{"plain diagram", append([]string{"direction: right"}, peopleBesideApp("")...), peopleBesideAppNames},

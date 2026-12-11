@@ -328,6 +328,7 @@ box: {
 // runs up, holds the one connection of a scope with it. The trial turned bed
 // and bay to run with the container round them.
 func TestAlignedContainersLeaveKeywordScopes(t *testing.T) {
+	skipSlowUnderRace(t, 14)
 	t.Parallel()
 	sources := []boundSource{
 		{"no scope bound", []string{

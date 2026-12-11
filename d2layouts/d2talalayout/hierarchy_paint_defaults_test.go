@@ -14,6 +14,7 @@ import (
 // second, the keyword is on a container of plain shapes only, and the route
 // refinements after placement see the corners.
 func TestHierarchyDefaultCornersKeepDrawing(t *testing.T) {
+	skipSlowUnderRace(t, 2)
 	sources := map[string]string{
 		"bound diagram": `shape: hierarchy
 A: {

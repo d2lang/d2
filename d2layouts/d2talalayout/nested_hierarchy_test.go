@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
@@ -17,6 +18,7 @@ import (
 // dependency graph is a fan. Use unequal labels, different fan cardinalities,
 // all axes, and an incoming arrow written with reversed syntax.
 func TestNestedHierarchyRanksItsPipelines(t *testing.T) {
+	d2talalayout.SkipSlowUnderRace(t, 9)
 	for _, direction := range []string{"right", "left", "down", "up"} {
 		for _, count := range []int{3, 5} {
 			t.Run(fmt.Sprintf("%s/%d", direction, count), func(t *testing.T) {
@@ -248,6 +250,7 @@ input.web.private -> worker.batch.task
 // would stand in their way. Shapes connected outside their frame stay side by
 // side, where each keeps a clear way out.
 func TestNestedHierarchyKeepsRanksBesideLooseShapes(t *testing.T) {
+	d2talalayout.SkipSlowUnderRace(t, 7)
 	for _, frame := range []struct{ name, source string }{
 		// A chain is longer along the flow than across it.
 		{"chain", "a: {l; m; n; x -> y -> z}\n"},
@@ -336,6 +339,7 @@ x.b -> y
 // leaves its frame. While icons were refused, the ordinary layout ran some of
 // these connections against the flow in every direction.
 func TestNestedHierarchyKeepsIconsClear(t *testing.T) {
+	d2talalayout.SkipSlowUnderRace(t, 3)
 	for _, tc := range []struct {
 		name, source string
 		order        [][2]string
