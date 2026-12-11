@@ -218,6 +218,40 @@ func TestBoundScopesLanesOnGeneratedDiagrams(t *testing.T) {
 	}
 }
 
+// Only a part that lanes run through puts back the blocks the alignment moved
+// (keepStoppedBlocks); elsewhere the alignment stands as it does without
+// lanes. These diagrams from the generator, one running left and one right,
+// each cross a connection in every variant when a part without lanes puts
+// back a block whose move left fewer of its links straight.
+func TestBoundScopesKeepTheAlignmentWhereNoLaneRuns(t *testing.T) {
+	t.Parallel()
+	for _, s := range []boundSource{
+		{"left", []string{
+			"shape: hierarchy",
+			"direction: left",
+			"shard: {shape: hierarchy; router {api; notify}; events; index; router -> events; router.notify -> index; router.api -> index}",
+			"batch",
+			"auth: {shape: hierarchy; loader}",
+			"shard.events -> batch",
+			"shard.router.api -> auth.loader",
+		}, []string{"shard", "router", "api", "notify", "events", "index", "batch", "auth", "loader"}},
+		{"right", []string{
+			"shape: hierarchy",
+			"direction: right",
+			"config: {shape: hierarchy; trace {search; parser}; jobs; worker; trace -> jobs; trace.search -> worker; trace.parser -> worker}",
+			"notify: {shape: hierarchy; replica}",
+			"report",
+			"config.worker -> notify.replica",
+			"report -> config.trace.parser",
+		}, []string{"config", "trace", "search", "parser", "jobs", "worker", "notify", "replica", "report"}},
+	} {
+		t.Run(s.name, func(t *testing.T) {
+			t.Parallel()
+			requireUncrossedBoundScopes(t, s)
+		})
+	}
+}
+
 // The parts of a scope that nothing joins stand side by side, and a lane
 // moves with its part, so the frame keeps room for the lane's way where the
 // lane runs: a shape that nothing joins widens backup by its own width and the
