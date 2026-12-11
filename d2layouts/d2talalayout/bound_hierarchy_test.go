@@ -258,6 +258,15 @@ func TestBoundScopesKeepStepRunsWhole(t *testing.T) {
 			"first -> s1",
 			"inner -> last",
 		}...), []string{"s1", "s2", "s3", "inner", "first", "last"}},
+		// Out of the run's last step and back into its first, where the run
+		// fuses: the strip is one block, so the two lie on a cycle and
+		// neither must run forward.
+		{"round through the run", withKeyword([]string{"direction: right"}, run, []string{
+			"box: {a -> b}",
+			"box.b -> s1",
+			"s3 -> loop",
+			"loop -> s1",
+		}), []string{"s1", "s2", "s3", "box", "loop"}},
 	}
 	for _, s := range sources {
 		for variant, source := range s.variants() {

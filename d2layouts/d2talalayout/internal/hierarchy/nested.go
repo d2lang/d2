@@ -574,15 +574,12 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 // which keep their places in it. The run's retired vessel stands for that box
 // while parent is placed.
 func (p *nestedPlacement) runBlock(parent *layoutgraph.Node, run *layoutgraph.Sequence) *compoundBlock {
-	if run.Vessel == nil || len(run.Nodes) < 2 {
+	if len(run.Nodes) == 0 || run.Nodes[0].Container != parent || wholeRun(run.Nodes[0]) != run {
 		return nil
 	}
 	var members []*layoutgraph.Node
 	loops := make(map[geo.Orientation]float64)
 	for _, step := range run.Nodes {
-		if step.Container != parent || step.TopLeft == nil {
-			return nil
-		}
 		members = append(members, step)
 		members = append(members, p.g.AllDescendantNodes(step, false)...)
 		for side, offset := range step.LoopOffsets {

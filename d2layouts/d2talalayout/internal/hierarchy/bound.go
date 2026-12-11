@@ -54,7 +54,9 @@ func siblingEnds(e *layoutgraph.Edge) (scope, from, to *layoutgraph.Node, ok boo
 // Ranks lists the ranked connections that PlaceBound ranks: those whose
 // scope is bound, or is laid out again inside a bound one, unless the
 // children of that scope holding their ends lie on a cycle of such
-// connections.
+// connections. The steps of a run that the placement ranks as one block
+// count as one child (wholeRun), so a connection between two of them lies on
+// a cycle too.
 type Ranks struct {
 	pairs []rankedPair
 }
@@ -86,12 +88,20 @@ func BoundRanks(g *layoutgraph.Graph) *Ranks {
 		}
 		return bound[nil]
 	}
+	// block is the block the placement ranks n as: the run for a step of a
+	// whole run, whose connections between steps are no edges of g.
+	block := func(n *layoutgraph.Node) *layoutgraph.Node {
+		if run := wholeRun(n); run != nil {
+			return run.Vessel
+		}
+		return n
+	}
 	var conns []RankedConnection
 	next := make(map[*layoutgraph.Node][]*layoutgraph.Node)
 	for _, c := range RankedConnections(g) {
 		if ranked(c.Scope) {
 			conns = append(conns, c)
-			next[c.FromBlock] = append(next[c.FromBlock], c.ToBlock)
+			next[block(c.FromBlock)] = append(next[block(c.FromBlock)], block(c.ToBlock))
 		}
 	}
 	reaches := func(start, goal *layoutgraph.Node) bool {
@@ -114,11 +124,27 @@ func BoundRanks(g *layoutgraph.Graph) *Ranks {
 	}
 	r := &Ranks{}
 	for _, c := range conns {
-		if !reaches(c.ToBlock, c.FromBlock) {
+		if !reaches(block(c.ToBlock), block(c.FromBlock)) {
 			r.pairs = append(r.pairs, rankedPair{c.From.ID, c.To.ID, c.FromBlock.ID, c.ToBlock.ID, c.Direction})
 		}
 	}
 	return r
+}
+
+// wholeRun returns the run of steps that n is a step of when the placement
+// ranks that run as one block (runBlock): a run of two steps or more that all
+// lie in n's container and have a place. It returns nil otherwise.
+func wholeRun(n *layoutgraph.Node) *layoutgraph.Sequence {
+	run := n.Sequence
+	if run == nil || run.Vessel == nil || len(run.Nodes) < 2 {
+		return nil
+	}
+	for _, step := range run.Nodes {
+		if step.Container != n.Container || step.TopLeft == nil {
+			return nil
+		}
+	}
+	return run
 }
 
 // Backward counts the connections of r that g does not draw forward: neither

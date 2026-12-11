@@ -684,6 +684,56 @@ func TestCloseUpKeepsOverlappingMarginsApart(t *testing.T) {
 	}
 }
 
+// The placement ranks a run of steps as one block, so connections that lead
+// out of the run and back into it lie on a cycle, as they would through any
+// other block: BoundRanks leaves them out, and the placement draws the rest of
+// the scope's connections forward.
+func TestBoundRanksTakeARunAsOneBlock(t *testing.T) {
+	g, order, add := nestedTestGraph()
+	writeKeyword(g, nil)
+	at := func(parent *layoutgraph.Node, x, y, w, h float64) *layoutgraph.Node {
+		n := add(parent, w, h)
+		n.TopLeft = geo.NewPoint(x, y)
+		return n
+	}
+	box := at(nil, 0, 0, 200, 200)
+	a, b := at(box, 30, 50, 40, 30), at(box, 30, 120, 40, 30)
+	connectFixedHierarchyTestEdge(g, a, b)
+	s1 := at(nil, 300, 0, 100, 60)
+	s2 := at(nil, 300+layoutgraph.SequenceAdvance(100), 0, 100, 60)
+	vessel := layoutgraph.NewNode(1000, 0, 0)
+	run := &layoutgraph.Sequence{Vessel: vessel, Graph: g}
+	for _, step := range []*layoutgraph.Node{s1, s2} {
+		step.SetShape(shape.STEP_TYPE)
+		step.Sequence = run
+		run.Nodes = append(run.Nodes, step)
+	}
+	g.Sequences[vessel] = run
+	loop := at(nil, 600, 0, 60, 40)
+	connectFixedHierarchyTestEdge(g, b, s1)
+	connectFixedHierarchyTestEdge(g, s2, loop)
+	connectFixedHierarchyTestEdge(g, loop, s1)
+	ranks := BoundRanks(g)
+	if ranks == nil {
+		t.Fatal("no bound scope")
+	}
+	type pair struct{ from, to layoutgraph.EntityID }
+	var got []pair
+	for _, p := range ranks.pairs {
+		got = append(got, pair{p.from, p.to})
+	}
+	if want := []pair{{b.ID, s1.ID}}; !slices.Equal(got, want) {
+		t.Errorf("ranked %v, want only %v: the two through the run lie on a cycle", got, want)
+	}
+	changed, _, err := PlaceBound(t.Context(), g, order, nil, map[*layoutgraph.Node]bool{}, false)
+	if err != nil || !changed {
+		t.Fatalf("changed %v, err %v", changed, err)
+	}
+	if back := ranks.Backward(g); back != 0 {
+		t.Errorf("%d ranked connections run backward after the placement", back)
+	}
+}
+
 // A container kept as it is keeps the hierarchies, nears and clusters of its
 // inside however deep below the laid-out scope it lies, while a container laid
 // out again inside loses those of its children. Here y has the keyword and is

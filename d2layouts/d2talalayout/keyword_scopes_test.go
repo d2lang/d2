@@ -1,11 +1,15 @@
 package d2talalayout
 
 import (
+	"cmp"
 	"fmt"
+	"math"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2target"
 )
 
@@ -27,16 +31,24 @@ func requireKeywordScopesRanked(t testing.TB, g *d2graph.Graph) {
 // block, starts where the box of its tail, or of the tail's block, ends, or
 // later, along the scope's own direction, down when the scope has none, to
 // within a pixel. Exempt are connections whose blocks lie on a cycle of the
-// scope's one-way connections, loops, connections between a container and
-// what it holds, and the parts of the drawing that D2 places itself: the
-// inside of sequence diagrams, and shapes near a constant position such as
-// top-center, which D2 puts at the edge of the drawing after the layout.
+// scope's one-way connections, a strip of steps counting as one block
+// (stepStrips), loops, connections between a container and what it holds,
+// and the parts of the drawing that D2 places itself: the inside of sequence
+// diagrams, and shapes near a constant position such as top-center, which D2
+// puts at the edge of the drawing after the layout.
 func backwardInKeywordScopes(g *d2graph.Graph) []string {
 	type link struct {
 		tail, head, from, to *d2graph.Object
 	}
 	links := make(map[*d2graph.Object][]link)
 	next := make(map[*d2graph.Object][]*d2graph.Object)
+	strips := stepStrips(g)
+	block := func(obj *d2graph.Object) *d2graph.Object {
+		if first, ok := strips[obj]; ok {
+			return first
+		}
+		return obj
+	}
 	for _, e := range g.Edges {
 		if e.SrcArrow == e.DstArrow {
 			continue
@@ -58,7 +70,7 @@ func backwardInKeywordScopes(g *d2graph.Graph) []string {
 		}
 		from, to := keywordScopeChild(scope, tail), keywordScopeChild(scope, head)
 		links[scope] = append(links[scope], link{tail, head, from, to})
-		next[from] = append(next[from], to)
+		next[block(from)] = append(next[block(from)], block(to))
 	}
 	reaches := func(start, goal *d2graph.Object) bool {
 		seen := map[*d2graph.Object]bool{start: true}
@@ -85,7 +97,7 @@ func backwardInKeywordScopes(g *d2graph.Graph) []string {
 			dir = "down"
 		}
 		for _, l := range links[scope] {
-			if reaches(l.to, l.from) || drawnForwardIn(dir, l.tail, l.head) || drawnForwardIn(dir, l.from, l.to) {
+			if reaches(block(l.to), block(l.from)) || drawnForwardIn(dir, l.tail, l.head) || drawnForwardIn(dir, l.from, l.to) {
 				continue
 			}
 			name := scope.AbsID()
@@ -96,6 +108,39 @@ func backwardInKeywordScopes(g *d2graph.Graph) []string {
 		}
 	}
 	return back
+}
+
+// stepStrips maps each step of a drawn strip to the strip's first step. A
+// strip is two steps or more side by side in one container whose chevrons
+// interlock: each starts where the one before it advances to, on the same
+// line. TALA draws a fused run of steps so and takes the connections between
+// them out of the drawing, and ranks the strip as one block.
+func stepStrips(g *d2graph.Graph) map[*d2graph.Object]*d2graph.Object {
+	steps := make(map[*d2graph.Object][]*d2graph.Object)
+	for _, obj := range g.Objects {
+		if obj.TopLeft != nil && strings.EqualFold(obj.Shape.Value, d2target.ShapeStep) {
+			steps[obj.Parent] = append(steps[obj.Parent], obj)
+		}
+	}
+	strips := make(map[*d2graph.Object]*d2graph.Object)
+	for _, row := range steps {
+		slices.SortFunc(row, func(a, b *d2graph.Object) int {
+			return cmp.Or(cmp.Compare(a.TopLeft.Y, b.TopLeft.Y), cmp.Compare(a.TopLeft.X, b.TopLeft.X))
+		})
+		for i := 1; i < len(row); i++ {
+			a, b := row[i-1], row[i]
+			advance := layoutgraph.SequenceAdvance(a.Width)
+			if math.Abs(b.TopLeft.Y-a.TopLeft.Y) <= 0.5 && math.Abs(b.TopLeft.X-a.TopLeft.X-advance) <= 0.5 {
+				first, ok := strips[a]
+				if !ok {
+					first = a
+					strips[a] = a
+				}
+				strips[b] = first
+			}
+		}
+	}
+	return strips
 }
 
 // keywordScopeHolds reports whether scope is or holds obj.
