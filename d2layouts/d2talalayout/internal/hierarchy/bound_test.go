@@ -836,6 +836,76 @@ func TestReleaseLeavesReplacedHierarchies(t *testing.T) {
 	}
 }
 
+// A container kept as it is keeps a ranking of its own shapes that a shape of
+// a scope laid out again inside it left before: what the ranking still holds
+// is the container's own. One that a shape of a scope laid out again beside
+// the container left is a ranking of the scope around both, which the new
+// placement of that scope replaces. Here the diagram has the keyword, frame
+// is kept and holds a and b, and the ranking holds them with c, a shape of
+// inner, which is bound and laid out again before the diagram, inside frame
+// or beside it.
+func TestReleaseKeepsRankingsLeftFromInside(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// within puts inner inside frame, else beside it.
+		within bool
+	}{
+		{"a scope inside", true},
+		{"a scope beside", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, order, add := nestedTestGraph()
+			at := func(parent *layoutgraph.Node, x, y, w, h float64) *layoutgraph.Node {
+				n := add(parent, w, h)
+				n.TopLeft = geo.NewPoint(x, y)
+				return n
+			}
+			writeKeyword(g, nil)
+			lead := at(nil, 0, 0, 60, 40)
+			frame := at(nil, 0, 100, 500, 580)
+			a, b := at(frame, 30, 130, 60, 40), at(frame, 30, 210, 60, 40)
+			connectFixedHierarchyTestEdge(g, a, b)
+			holder, x, y := frame, 30.0, 290.0
+			if !tc.within {
+				holder, x, y = nil, 600, 100
+			}
+			inner := at(holder, x, y, 420, 360)
+			writeKeyword(g, inner)
+			c := at(inner, x+30, y+30, 60, 40)
+			box := at(inner, x+30, y+110, 220, 220)
+			d, e := at(box, x+50, y+140, 60, 40), at(box, x+50, y+240, 60, 40)
+			connectFixedHierarchyTestEdge(g, d, e)
+			connectFixedHierarchyTestEdge(g, c, d)
+			connectFixedHierarchyTestEdge(g, b, c)
+			connectFixedHierarchyTestEdge(g, lead, a)
+			if bound := BoundScopes(g); !bound[nil] || !bound[inner] || bound[frame] {
+				t.Fatalf("bound scopes %v, want the diagram and inner", bound)
+			}
+			ranking := layoutgraph.NewHierarchy()
+			for i, n := range []*layoutgraph.Node{a, b, c} {
+				ranking.Levels()[n] = i
+				n.Hierarchy = ranking
+			}
+			ranking.LevelCount = 3
+			changed, _, err := PlaceBound(t.Context(), g, order, nil, map[*layoutgraph.Node]bool{}, false)
+			if err != nil || !changed {
+				t.Fatalf("PlaceBound changed %v, err %v", changed, err)
+			}
+			if c.Hierarchy == ranking {
+				t.Errorf("c is still in the old ranking")
+			}
+			for _, n := range []*layoutgraph.Node{a, b} {
+				if kept := n.Hierarchy == ranking; kept != tc.within {
+					t.Errorf("shape %d kept the ranking: %v, want %v", n.ID, kept, tc.within)
+				}
+			}
+			if tc.within && (a.HierarchyLevel() != 0 || b.HierarchyLevel() != 1) {
+				t.Errorf("a and b are at levels %d and %d of the ranking, want 0 and 1", a.HierarchyLevel(), b.HierarchyLevel())
+			}
+		})
+	}
+}
+
 // A container kept as it is keeps the hierarchies, nears and clusters of its
 // inside however deep below the laid-out scope it lies, while a container laid
 // out again inside loses those of its children. Here y has the keyword and is

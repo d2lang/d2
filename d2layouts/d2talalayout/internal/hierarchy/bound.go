@@ -417,18 +417,20 @@ func (p *nestedPlacement) relaysInside(parent, child *layoutgraph.Node) bool {
 // replaces, and drops the nears and the cluster that placement derived for
 // child. A child laid out again inside releases its own children the same way.
 // One kept as it is keeps the hierarchies that hold only its own shapes, and
-// the clusters and nears of its inside, however deep it lies. A hierarchy that
-// a shape left for the new placement, such as child itself or a sibling
-// released before it, is one that the placement replaces, whatever shapes it
-// still holds.
+// the clusters and nears of its inside, however deep it lies. A hierarchy is
+// its own when every shape it holds, and every shape that left it for a new
+// placement, lies inside it. One that child itself or a sibling released
+// before it left, or a shape of another scope laid out again before parent,
+// is one that a new placement replaces, whatever shapes it still holds. One
+// that only shapes of a scope laid out again inside child left is child's own.
 func (p *nestedPlacement) release(parent, child *layoutgraph.Node) {
 	g := p.g
 	leave := func(n *layoutgraph.Node) {
 		if prev := n.Hierarchy; prev != nil {
 			if p.left == nil {
-				p.left = make(map[*layoutgraph.Hierarchy]bool)
+				p.left = make(map[*layoutgraph.Hierarchy][]*layoutgraph.Node)
 			}
-			p.left[prev] = true
+			p.left[prev] = append(p.left[prev], n)
 			delete(prev.Levels(), n)
 			n.Hierarchy = nil
 		}
@@ -449,11 +451,19 @@ func (p *nestedPlacement) release(parent, child *layoutgraph.Node) {
 		if is, ok := local[h]; ok {
 			return is
 		}
-		is := !p.left[h]
-		for n := range h.Levels() {
+		is := true
+		for _, n := range p.left[h] {
 			if n == child || !n.IsDescendantOf(child) {
 				is = false
 				break
+			}
+		}
+		for n := range h.Levels() {
+			if !is {
+				break
+			}
+			if n == child || !n.IsDescendantOf(child) {
+				is = false
 			}
 		}
 		local[h] = is
