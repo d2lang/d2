@@ -260,9 +260,12 @@ func interfaceCandidateBeatsBest(best, cand elasticQualitySnapshot) bool {
 // or isolated external children trapped inside containers). Pass 1's actual
 // outer node positions provide exact cardinal wall hints for each container's
 // interior placement. The trial is kept only when it strictly improves layout
-// quality without introducing any hard or topological regression. It returns
-// the drawing it keeps with the connections that drawing's bound scopes rank:
-// ranks for the incumbent.
+// quality without introducing any hard or topological regression, and, like
+// any refinement, when it draws no more of the connections that ranks holds the
+// incumbent to backward (breaksRanks). It returns the drawing it keeps with
+// the connections that drawing's bound scopes rank: ranks for the incumbent,
+// and for a candidate whose own bound placement brought none, as one whose
+// placement failed, which keeps the rule for the passes after it.
 func considerInterfaceAnchors(
 	ctx context.Context,
 	source *d2graph.Graph,
@@ -340,6 +343,9 @@ func considerInterfaceAnchors(
 			}
 			continue
 		}
+		if candRanks == nil {
+			candRanks = ranks
+		}
 		elCtx := hierarchy.WithRanks(anchoredCtx, candRanks)
 		if cand.elasticTightGaps {
 			elCtx = placement.WithTightGaps(elCtx)
@@ -359,6 +365,9 @@ func considerInterfaceAnchors(
 			if isContextCancelErr(ctx, err) {
 				return seedResult{}, nil, err
 			}
+			continue
+		}
+		if breaksRanks(hierarchy.WithRanks(ctx, ranks), incumbent.graph, cand.graph) {
 			continue
 		}
 		if interfaceCandidateImproves(incSnap, candSnap) && (best.graph == incumbent.graph || interfaceCandidateBeatsBest(bestSnap, candSnap)) {
