@@ -297,14 +297,18 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if err != nil {
 		return err
 	}
-	workCtx = hierarchy.WithRanks(workCtx, ranks)
-	elasticCtx := workCtx
+	// The passes below must keep the ranks of the drawing they refine. A pass
+	// that lays the drawing out again and keeps the new one keeps its ranks.
+	twoWayWon := false
 	if twoWayFlows.Load() {
 		preTwoWay := best.graph
-		best = considerTwoWayFlows(workCtx, graph, input, seeds, concurrency, best)
-		if best.graph != preTwoWay {
-			elasticCtx = hierarchy.WithTwoWayFlows(workCtx, nil)
-		}
+		best, ranks = considerTwoWayFlows(workCtx, graph, input, seeds, concurrency, best, ranks)
+		twoWayWon = best.graph != preTwoWay
+	}
+	workCtx = hierarchy.WithRanks(workCtx, ranks)
+	elasticCtx := workCtx
+	if twoWayWon {
+		elasticCtx = hierarchy.WithTwoWayFlows(workCtx, nil)
 	}
 	if best.elasticTightGaps {
 		elasticCtx = placement.WithTightGaps(elasticCtx)
@@ -328,11 +332,12 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		}
 	}
 	preAnchored := best.graph
-	best, err = considerInterfaceAnchors(workCtx, graph, input, seeds, best)
+	best, ranks, err = considerInterfaceAnchors(workCtx, graph, input, seeds, best, ranks)
 	if err != nil {
 		return err
 	}
 	if best.graph != preAnchored {
+		workCtx = hierarchy.WithRanks(workCtx, ranks)
 		best, err = considerParallelLabelLanes(workCtx, graph, input, best)
 		if err != nil {
 			return err

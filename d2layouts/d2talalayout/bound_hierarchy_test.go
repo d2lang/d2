@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/d2lang/d2/d2compiler"
@@ -704,6 +705,92 @@ start -> box
 	}
 	if !maps.Equal(boxes(got.graph), boxes(want.graph)) {
 		t.Error("the drawing is not the one the nested trial keeps")
+	}
+}
+
+// A pass that lays the diagram out again and keeps the new drawing returns
+// the connections that the new drawing's bound scopes rank: the passes after
+// it are held to those, not to the ranks of the drawing it replaced. Each
+// case gives the replaced drawing ranks, and the new drawing, which has no
+// bound scope, wins, so it brings none. The flows are those of
+// TestTwoWayFlowIsNotACrossedColumn and TestInterfaceAnchorsDirectCrossings.
+func TestReRunWinnersBringTheirRanks(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, source string
+		// stretch runs the elastic stretch on best first, as the layout does
+		// before the pass.
+		stretch bool
+		// rerun lays the diagram out again from best and returns the drawing
+		// it keeps with its ranks, given ranks for best.
+		rerun func(t *testing.T, g *d2graph.Graph, input seedInput, seeds []int64, concurrency int, best seedResult, ranks *hierarchy.Ranks) (seedResult, *hierarchy.Ranks)
+	}{
+		{
+			name: "two-way flow",
+			source: `portal -> reports.check
+portal <-> reports.plan
+reports.check -> support.load
+reports.check -> support.post
+reports.check -> support.queue
+reports.plan -> support.queue
+`,
+			rerun: func(t *testing.T, g *d2graph.Graph, input seedInput, seeds []int64, concurrency int, best seedResult, ranks *hierarchy.Ranks) (seedResult, *hierarchy.Ranks) {
+				return considerTwoWayFlows(t.Context(), g, input, seeds, concurrency, best, ranks)
+			},
+		},
+		{
+			name:    "interface anchors",
+			stretch: true,
+			source: `App {
+  A -- B -- C -- D -- E
+}
+Store {
+  A -- B
+}
+App.C -- Store.B
+App.C -- Store.A
+App.A -- Store.A
+App.E -- Store.A
+`,
+			rerun: func(t *testing.T, g *d2graph.Graph, input seedInput, seeds []int64, _ int, best seedResult, ranks *hierarchy.Ranks) (seedResult, *hierarchy.Ranks) {
+				kept, keptRanks, err := considerInterfaceAnchors(t.Context(), g, input, seeds, best, ranks)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return kept, keptRanks
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			g, input, _ := seedForTest(t, tc.source)
+			seeds, concurrency, err := layoutPlan(g, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var found atomic.Bool
+			ctx := hierarchy.WithTwoWayFlows(t.Context(), &found)
+			best, err := runLocalSeeds(ctx, input, seeds, concurrency)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := finishLayout(ctx, g, input, &best); err != nil {
+				t.Fatal(err)
+			}
+			if tc.stretch {
+				best, err = considerElasticStretch(t.Context(), g, input, best)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			kept, ranks := tc.rerun(t, g, input, seeds, concurrency, best, &hierarchy.Ranks{})
+			if kept.graph == best.graph {
+				t.Fatal("the drawing laid out again did not win")
+			}
+			if ranks != nil {
+				t.Error("the drawing that won came with the ranks of the drawing it replaced")
+			}
+		})
 	}
 }
 

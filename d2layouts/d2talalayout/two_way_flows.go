@@ -19,38 +19,40 @@ import (
 // better completed-layout score, or when it removes a crossing without growing
 // the area or the wire: the rows that replace a crossed column cost bends, which
 // the score counts as well. Like other optional strategies, a trial that fails
-// leaves the selected drawing in place.
-func considerTwoWayFlows(ctx context.Context, graph *d2graph.Graph, input seedInput, seeds []int64, concurrency int, incumbent seedResult) (selected seedResult) {
+// leaves the selected drawing in place. It returns the drawing it keeps with
+// the connections that drawing's bound scopes rank: ranks for the incumbent.
+func considerTwoWayFlows(ctx context.Context, graph *d2graph.Graph, input seedInput, seeds []int64, concurrency int, incumbent seedResult, ranks *hierarchy.Ranks) (selected seedResult, selectedRanks *hierarchy.Ranks) {
 	defer func() {
 		if recover() != nil {
-			selected = incumbent
+			selected, selectedRanks = incumbent, ranks
 		}
 	}()
 	ranked := hierarchy.WithTwoWayFlows(ctx, nil)
 	candidate, err := runLocalSeeds(ranked, input, seeds, concurrency)
+	var candidateRanks *hierarchy.Ranks
 	if err == nil {
-		_, err = finishLayout(ranked, graph, input, &candidate)
+		candidateRanks, err = finishLayout(ranked, graph, input, &candidate)
 	}
 	if err != nil {
-		return incumbent
+		return incumbent, ranks
 	}
 	before, err := quality.Inspect(ctx, incumbent.graph)
 	if err != nil {
-		return incumbent
+		return incumbent, ranks
 	}
 	after, err := quality.Inspect(ctx, candidate.graph)
 	if err != nil || after.NodeOverlaps > before.NodeOverlaps || after.RouteObstructions > before.RouteObstructions ||
 		after.TextOcclusions > before.TextOcclusions || after.HiddenTerminals > before.HiddenTerminals || after.Crossings > before.Crossings {
-		return incumbent
+		return incumbent, ranks
 	}
 	oldScore, err := quality.Evaluate(ctx, incumbent.graph)
 	if err != nil {
-		return incumbent
+		return incumbent, ranks
 	}
 	newScore, err := quality.Evaluate(ctx, candidate.graph)
 	if err == nil && (newScore.Compare(oldScore) < 0 ||
 		after.Crossings < before.Crossings && newScore.Area <= oldScore.Area && after.RouteLength <= before.RouteLength) {
-		return candidate
+		return candidate, candidateRanks
 	}
-	return incumbent
+	return incumbent, ranks
 }
