@@ -309,6 +309,9 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if best.elasticHerdRows {
 		elasticCtx = placement.WithHerdRows(elasticCtx)
 	}
+	if best.elasticKeywordOrder {
+		elasticCtx = hierarchy.WithKeywordOrder(elasticCtx)
+	}
 	preElastic := best
 	best, err = considerElasticStretch(elasticCtx, graph, input, best)
 	if err != nil {

@@ -192,7 +192,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 	if g.Root.Direction.Value != "" {
 		talaGraph.Directions[nil] = parseDirection(g.Root.Direction.Value)
 	}
-	if g.Root.Shape.Value == d2target.ShapeHierarchy {
+	if strings.EqualFold(g.Root.Shape.Value, d2target.ShapeHierarchy) {
 		talaGraph.IsRootHierarchy = true
 		talaGraph.RootHierarchyKeyword = true
 	}

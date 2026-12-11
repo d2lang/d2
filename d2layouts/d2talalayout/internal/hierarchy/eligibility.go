@@ -99,7 +99,7 @@ func isEligibleContainer(graph *layoutgraph.Graph, root *layoutgraph.Node) bool 
 		if graph.IsTreeSentinel(child) || child.Sequence != nil {
 			return false
 		}
-		if !child.IsContainer() && !isSimpleCandidate(graph, child) {
+		if !child.IsContainer() && !isSimpleCandidate(graph, child) && !isRankedRun(graph, child) {
 			return false
 		}
 		for _, edge := range child.Edges {

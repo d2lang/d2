@@ -2907,7 +2907,7 @@ func (p *directedScopePlacer) makeAuthoringOrderDAGWeighted(ctx context.Context,
 	seenPair := make(map[directedNodePair]bool)
 	var rawDirected []rawEdge
 	written := writtenOrders(ctx)
-	var neutral, inOrder []*layoutgraph.Edge
+	var neutral, authoredNeutral, inOrder []*layoutgraph.Edge
 	for _, e := range comp.Edges {
 		if err := p.guard.Step(); err != nil {
 			return nil, 0, 0, false, err
@@ -2929,15 +2929,24 @@ func (p *directedScopePlacer) makeAuthoringOrderDAGWeighted(ctx context.Context,
 		} else if _, ok := written[e.ID]; ok {
 			inOrder = append(inOrder, e)
 		} else if orientNeutralAsAuthored && e.From != e.To {
+			authoredNeutral = append(authoredNeutral, e)
+		} else if e.From != e.To {
+			neutral = append(neutral, e)
+		}
+	}
+	// Keep written-order undirected (--) edges ahead of neutral (<->) edges:
+	// only promote authoredNeutral into rawDirected when no -- edge is in written order.
+	if len(inOrder) == 0 {
+		for _, e := range authoredNeutral {
 			dp := directedNodePair{nodes[e.From], nodes[e.To]}
 			if !seenPair[dp] {
 				seenPair[dp] = true
 				rawDirected = append(rawDirected, rawEdge{from: dp.from, to: dp.to, weight: 1})
 				inDeg[dp.to]++
 			}
-		} else if e.From != e.To {
-			neutral = append(neutral, e)
 		}
+	} else {
+		neutral = append(neutral, authoredNeutral...)
 	}
 
 	adj := make(map[*layoutgraph.Node][]*layoutgraph.Node, len(dag.Nodes))

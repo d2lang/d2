@@ -485,8 +485,9 @@ func refineVerticalParallelBundle(g *layoutgraph.Graph, b parallelVerticalBundle
 
 	// Tier 1: try all-straight same-Y (outer labels outside if clear, interior centered).
 	plan, ok := solveAllStraightSameY(b, faceLo, faceHi, limitLo, limitHi, widths)
-	if !ok {
+	if !ok && k >= 2 {
 		// Tier 2: minimum-bend staggered-Y centered lanes (interior straight, outer bracketed).
+		// Only applies to bundles of 2+ parallel edges; a single edge cannot stagger.
 		plan, ok = solveStaggeredCentered(b, faceLo, faceHi, limitLo, limitHi, widths)
 	}
 	if !ok {

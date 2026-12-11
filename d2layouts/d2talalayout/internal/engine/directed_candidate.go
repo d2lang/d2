@@ -57,7 +57,8 @@ func DirectedScopeCandidate(
 		return nil, err
 	}
 	if opts.SidewaysTables {
-		routeTablesSideways(candidate)
+		restore := routeTablesSideways(candidate)
+		defer restore()
 	}
 
 	var measuredByID map[layoutgraph.EntityID]*layoutgraph.Node
@@ -119,12 +120,31 @@ func TablesTurnSideways(g *layoutgraph.Graph) bool {
 	return false
 }
 
+// WithSidewaysTables temporarily drops KeepsDirection on scopes where a written
+// direction alone set it (so hierarchy routing/tracks run those scopes' tables
+// sideways) and returns a restore function that puts the authored flags back.
+func WithSidewaysTables(g *layoutgraph.Graph) func() {
+	return routeTablesSideways(g)
+}
+
 // routeTablesSideways drops KeepsDirection where a written direction alone set
-// it, so hierarchy routing runs those scopes' tables sideways again.
-func routeTablesSideways(g *layoutgraph.Graph) {
+// it, returning a closure that restores the original metadata so immutable
+// authored flags are never leaked out of a speculative candidate.
+func routeTablesSideways(g *layoutgraph.Graph) func() {
+	origRoot := g.RootKeepsDirection
+	var changed []*layoutgraph.Node
 	g.RootKeepsDirection = g.RootKeepsDirection && g.RootHierarchyKeyword
 	for _, n := range g.Nodes {
-		n.KeepsDirection = n.KeepsDirection && n.HierarchyKeyword
+		if n.KeepsDirection && !n.HierarchyKeyword {
+			n.KeepsDirection = false
+			changed = append(changed, n)
+		}
+	}
+	return func() {
+		g.RootKeepsDirection = origRoot
+		for _, n := range changed {
+			n.KeepsDirection = true
+		}
 	}
 }
 
