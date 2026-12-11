@@ -617,6 +617,65 @@ func TestBoundScopesTurnNoPartOverAShapeApart(t *testing.T) {
 	}
 }
 
+// requireKeywordFramesKeepRoom fails t when a shape directly inside a
+// container with shape: hierarchy of a laid-out diagram stands nearer a side
+// of the container than the room its frame keeps clear on that side
+// (ContainerPadding).
+func requireKeywordFramesKeepRoom(t *testing.T, g *d2graph.Graph) {
+	t.Helper()
+	lg := layoutgraph.NewGraph()
+	if _, err := translateGraph(t.Context(), g, lg, true); err != nil {
+		t.Fatal(err)
+	}
+	frames := make(map[string]*layoutgraph.Node)
+	for _, n := range lg.Nodes {
+		if n.D2ID != nil {
+			frames[*n.D2ID] = n
+		}
+	}
+	for _, scope := range g.Objects {
+		frame := frames[scope.AbsID()]
+		if frame == nil || !strings.EqualFold(scope.Shape.Value, d2target.ShapeHierarchy) {
+			continue
+		}
+		room := lg.ContainerPadding(frame, false)
+		for _, c := range scope.ChildrenArray {
+			left, top := c.TopLeft.X-scope.TopLeft.X, c.TopLeft.Y-scope.TopLeft.Y
+			right, bottom := scope.TopLeft.X+scope.Width-c.TopLeft.X-c.Width, scope.TopLeft.Y+scope.Height-c.TopLeft.Y-c.Height
+			if left < room.Left()-0.5 || top < room.Top()-0.5 || right < room.Right()-0.5 || bottom < room.Bottom()-0.5 {
+				t.Errorf("%s stands %v, %v, %v and %v from the left, top, right and bottom of %s, inside the room of %v, %v, %v and %v its frame keeps clear",
+					c.AbsID(), left, top, right, bottom, scope.AbsID(), room.Left(), room.Top(), room.Right(), room.Bottom())
+			}
+		}
+	}
+}
+
+// A part's block is a box around the shapes of the part and no shape, so
+// placing the scope around a ranked scope moves the shapes of its parts but
+// not the boxes that keepRows took for them, and the turns judged the room
+// the frame keeps clear against the boxes where they stood before (fitPart):
+// clove, ranked inside dell in this diagram from the generator, turned its
+// parts 14 pixels into that room.
+func TestBoundScopesTurnPartsClearOfAFrameInside(t *testing.T) {
+	t.Parallel()
+	s := boundSource{"inside", []string{
+		"shape: hierarchy",
+		"direction: up",
+		"dell: {shape: hierarchy; direction: right; knoll: {height: 200}; clove: {shape: hierarchy; direction: left; reed; upland; brook -> coral; elm: {height: 110}; north: {shape: person}; coral; north -> elm; brook; upland -> reed}}",
+		"fern -> wren",
+		"fern -> dell.clove.brook",
+		"zinc -> dell.clove.brook",
+	}, []string{"dell", "knoll", "clove", "reed", "upland", "brook", "coral", "elm", "north", "fern", "wren", "zinc"}}
+	for variant, source := range s.variants() {
+		t.Run(variant, func(t *testing.T) {
+			t.Parallel()
+			g := compileAndLayoutBoundTALA(t, source)
+			requireKeywordScopesRanked(t, g)
+			requireKeywordFramesKeepRoom(t, g)
+		})
+	}
+}
+
 // The drawing with the turns stands only if it adds no defect the inspection
 // counts (turnsHold): turning the rows of this diagram from the generator
 // would cross fewer connections but bring two to the same point on a shape,

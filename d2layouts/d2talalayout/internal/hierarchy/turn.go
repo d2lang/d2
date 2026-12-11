@@ -354,6 +354,25 @@ func translateAcross(b *compoundBlock, by float64, horizontal bool) {
 	}
 }
 
+// fitPart fits the box of b to the boxes of the shapes in it when b is the
+// block of a part (partBlocks), which has no proxy. The box is no shape, so
+// placing the scope around the part's scope moves those shapes but not the box
+// that keepRows took for them, and turnRow would place the part and judge the
+// room its frame keeps clear by where they stood before. The box holds no
+// labels or loops; its margins reach those.
+func fitPart(b *compoundBlock) {
+	if b.proxy != nil || len(b.members) < 2 {
+		return
+	}
+	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for _, m := range b.members[1:] {
+		x0, y0 = min(x0, m.TopLeft.X), min(y0, m.TopLeft.Y)
+		x1, y1 = max(x1, m.TopLeft.X+m.Width), max(y1, m.TopLeft.Y+m.Height)
+	}
+	b.original.TopLeft = geo.NewPoint(x0, y0)
+	b.original.Width, b.original.Height = x1-x0, y1-y0
+}
+
 // turnRow is turnRows for one row. Among orders that cross as many, it
 // takes the one that runs the connections to shapes on side of the row the
 // shortest way across: before it along the flow when side is negative, after
@@ -361,6 +380,9 @@ func translateAcross(b *compoundBlock, by float64, horizontal bool) {
 // each block across, or nil when it kept the order. charge takes the work of
 // scoring an order.
 func (p *nestedPlacement) turnRow(row blockRow, edges []*layoutgraph.Edge, at func(*layoutgraph.Node) geo.Point, side int, charge func(int64) error) (map[*compoundBlock]float64, error) {
+	for _, b := range row.blocks {
+		fitPart(b)
+	}
 	across := func(pt geo.Point) float64 {
 		if row.horizontal {
 			return pt.Y
