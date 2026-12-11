@@ -7,6 +7,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
@@ -520,6 +521,7 @@ func considerKeywordFlowAxisBars(
 	source *d2graph.Graph,
 	input seedInput,
 	seeds []int64,
+	concurrency int,
 	placementSeed int64,
 	incumbent seedResult,
 	refineRoutes bool,
@@ -541,51 +543,33 @@ func considerKeywordFlowAxisBars(
 		beforeLoops := countLoopCollisions(incumbent.graph)
 		beforeBends := countRouteBends(incumbent.graph)
 		beforeForward, _ := nestedForwardEdges(incumbent.graph)
+		incHasBloatedHub := hasBloatedKeywordHub(input.graph, incumbent.graph, caps)
 
-		trialCtx := routing.WithKeywordFacePorts(ctx)
-		// Try the winning seed; for diagrams with significant crossings (>= 5),
-		// also evaluate the other configured seeds since sleek bars can change
-		// which seed avoids global crossings.
+		trialCtx := placement.WithPrescaleCaps(routing.WithKeywordFacePorts(ctx), caps)
 		trialSeeds := []int64{placementSeed}
-		if before.InteriorCrossings >= 5 && len(seeds) > 1 {
+		if (before.InteriorCrossings >= 3 || incHasBloatedHub) && len(seeds) > 1 {
 			trialSeeds = seeds
 		}
+
 		var bestCand seedResult
 		var bestICross int64
+		var bestLen float64
 		var bestBends int
 		haveBest := false
-		for _, seed := range trialSeeds {
-			if err := ctx.Err(); err != nil {
-				return incumbent, err
+
+		considerCandidate := func(runCtx context.Context, cand seedResult, seed int64, kwOrd bool) {
+			if cand.graph == nil {
+				return
 			}
-			g, err := engine.Layout(trialCtx, input.graph, engine.LayoutOptions{
-				Seed:         seed,
-				PrescaleCaps: caps,
-			})
+			cand, err := evaluateSeedResult(runCtx, input, cand.graph)
 			if err != nil {
-				if ctx.Err() != nil {
-					return incumbent, err
-				}
-				continue
-			}
-			cand, err := evaluateSeedResult(trialCtx, input, g)
-			if err != nil {
-				continue
+				return
 			}
 			cand.seed = seed
-			finished, err := finishSelectedLayout(trialCtx, source, input, cand, refineRoutes)
+			cand.elasticKeywordOrder = kwOrd || incumbent.elasticKeywordOrder
+			after, err := quality.Inspect(runCtx, cand.graph)
 			if err != nil {
-				continue
-			}
-			cand, err = evaluateSeedResult(trialCtx, input, finished.graph)
-			if err != nil {
-				continue
-			}
-			cand.seed = seed
-			cand.elasticKeywordOrder = incumbent.elasticKeywordOrder
-			after, err := quality.Inspect(trialCtx, cand.graph)
-			if err != nil {
-				continue
+				return
 			}
 			if after.NodeOverlaps > before.NodeOverlaps ||
 				after.TextOcclusions > before.TextOcclusions ||
@@ -594,44 +578,157 @@ func considerKeywordFlowAxisBars(
 				countContainerEscapes(cand.graph) > beforeEscapes ||
 				countBoxOverlaps(cand.graph) > beforeOverlaps ||
 				countLoopCollisions(cand.graph) > beforeLoops {
-				continue
+				return
 			}
 			afterBends := countRouteBends(cand.graph)
 			afterForward, _ := nestedForwardEdges(cand.graph)
 			better := false
 			if after.InteriorCrossings < before.InteriorCrossings {
-				// Strictly fewer visual crossings: require reasonable area,
-				// preserve forward direction unless crossing savings are large,
-				// and avoid hidden-terminal regressions on small savings.
+				// Strictly fewer visual crossings: require reasonable area
+				// and wire length, preserve forward direction unless
+				// crossing savings are large, and avoid hidden-terminal
+				// regressions on small savings.
 				crossDrop := before.InteriorCrossings - after.InteriorCrossings
 				maxAreaRatio := 1.05
 				if crossDrop >= 4 && after.RouteLength < before.RouteLength {
 					maxAreaRatio = 1.25
+				} else if incHasBloatedHub && !hasBloatedKeywordHub(input.graph, cand.graph, caps) {
+					maxAreaRatio = 1.15
 				}
 				if cand.score.area <= incumbent.score.area*maxAreaRatio &&
+					after.RouteLength <= before.RouteLength*1.30 &&
 					(afterForward >= beforeForward || crossDrop >= 4) &&
 					(after.HiddenTerminals <= before.HiddenTerminals || crossDrop >= 4) {
 					better = true
 				}
-			} else if after.Crossings <= before.Crossings &&
-				after.HiddenTerminals <= before.HiddenTerminals &&
-				afterForward >= beforeForward &&
-				afterBends <= beforeBends &&
-				cand.score.area < incumbent.score.area*0.85 &&
-				after.RouteLength <= before.RouteLength {
-				better = true
+			} else if after.HiddenTerminals <= before.HiddenTerminals &&
+				afterForward >= beforeForward {
+				noNewForks := after.Crossings <= before.Crossings
+				if afterBends <= beforeBends &&
+					cand.score.area < incumbent.score.area*0.85 &&
+					after.RouteLength <= before.RouteLength &&
+					(noNewForks || afterForward > beforeForward || after.HiddenTerminals < before.HiddenTerminals) {
+					better = true
+				} else if noNewForks &&
+					incHasBloatedHub &&
+					!hasBloatedKeywordHub(input.graph, cand.graph, caps) &&
+					cand.score.area <= incumbent.score.area*1.15 &&
+					after.RouteLength <= before.RouteLength*1.15 &&
+					afterBends <= beforeBends+max(4, len(caps)*2) {
+					better = true
+				}
 			}
 			if !better {
-				continue
+				return
 			}
-			if !haveBest ||
-				after.InteriorCrossings < bestICross ||
-				(after.InteriorCrossings == bestICross && cand.score.area < bestCand.score.area) ||
-				(after.InteriorCrossings == bestICross && cand.score.area == bestCand.score.area && afterBends < bestBends) {
+			betterRank := !haveBest || after.InteriorCrossings < bestICross
+			if !betterRank && after.InteriorCrossings == bestICross {
+				if after.RouteLength < bestLen*0.85 {
+					betterRank = true
+				} else if bestLen < after.RouteLength*0.85 {
+					betterRank = false
+				} else if cand.score.area < bestCand.score.area || (cand.score.area == bestCand.score.area && afterBends < bestBends) {
+					betterRank = true
+				}
+			}
+			if betterRank {
 				bestCand = cand
 				bestICross = after.InteriorCrossings
+				bestLen = after.RouteLength
 				bestBends = afterBends
 				haveBest = true
+			}
+		}
+
+		// Run raw bar-prescaled seeds in parallel with probes enabled so
+		// fixedGapTargets, staggeredHerd, and keywordOrderDiffers avoid
+		// redundant finishing passes.
+		evaluateMode := func(runCtx context.Context, kwOrd bool) (bool, error) {
+			rawCtx := runCtx
+			if !kwOrd {
+				rawCtx = probeKeywordOrders(runCtx)
+			}
+			attempts := make([]localSeedAttempt, len(trialSeeds))
+			attemptSeeds(trialSeeds, min(concurrency, len(trialSeeds)), func(index int, seed int64) localSeedAttempt {
+				return runLocalSeed(rawCtx, input, index, seed)
+			}, func(attempt localSeedAttempt) {
+				attempts[attempt.index] = attempt
+			})
+			anyKw := false
+			type rankedAttempt struct {
+				attempt localSeedAttempt
+				hard    int64
+				cross   int64
+			}
+			var ranked []rankedAttempt
+			for _, att := range attempts {
+				if err := ctx.Err(); err != nil {
+					return false, err
+				}
+				if att.err != nil || att.result.graph == nil {
+					continue
+				}
+				if att.result.keywordOrderDiffers {
+					anyKw = true
+				}
+				rawCand := att.result
+				rawCand.seed = att.seed
+				if finished, err := finishSelectedLayout(runCtx, source, input, rawCand, refineRoutes); err == nil {
+					considerCandidate(runCtx, finished, att.seed, kwOrd)
+				}
+				if q, err := quality.Inspect(runCtx, att.result.graph); err == nil {
+					ranked = append(ranked, rankedAttempt{
+						attempt: att,
+						hard:    q.NodeOverlaps + q.TextOcclusions + q.RouteObstructions,
+						cross:   q.InteriorCrossings,
+					})
+				}
+			}
+			for i := 1; i < len(ranked); i++ {
+				cur := ranked[i]
+				j := i - 1
+				for j >= 0 {
+					b := ranked[j]
+					sc := cur.attempt.result.score.compare(b.attempt.result.score)
+					if cur.hard > b.hard || (cur.hard == b.hard && (cur.cross > b.cross || (cur.cross == b.cross && (sc > 0 || (sc == 0 && cur.attempt.index > b.attempt.index))))) {
+						break
+					}
+					ranked[j+1] = b
+					j--
+				}
+				ranked[j+1] = cur
+			}
+			maxFinish := 1
+			if before.InteriorCrossings >= 8 {
+				maxFinish = len(ranked)
+			} else if before.InteriorCrossings >= 3 || incHasBloatedHub {
+				maxFinish = min(2, len(ranked))
+			}
+			for i := 0; i < min(maxFinish, len(ranked)); i++ {
+				if err := ctx.Err(); err != nil {
+					return false, err
+				}
+				att := ranked[i].attempt
+				cand := att.result
+				cand.seed = att.seed
+				if err := finishPasses(runCtx, source, input, &cand); err != nil {
+					if ctx.Err() != nil {
+						return false, err
+					}
+					continue
+				}
+				considerCandidate(runCtx, cand, att.seed, kwOrd)
+			}
+			return anyKw, nil
+		}
+
+		anyKwDiffers, err := evaluateMode(trialCtx, false)
+		if err != nil {
+			return incumbent, err
+		}
+		if anyKwDiffers || incumbent.keywordOrderDiffers || before.InteriorCrossings >= 8 {
+			if _, err := evaluateMode(hierarchy.WithKeywordOrder(trialCtx), true); err != nil {
+				return incumbent, err
 			}
 		}
 		if haveBest {
@@ -639,6 +736,38 @@ func considerKeywordFlowAxisBars(
 		}
 		return incumbent, nil
 	})
+}
+
+// hasBloatedKeywordHub reports whether g contains a rectangular leaf in a
+// shape: hierarchy scope whose flow-axis dimension was inflated well past its
+// measured size (turning a multi-edge hub into an oversized square).
+func hasBloatedKeywordHub(orig, g *layoutgraph.Graph, caps map[layoutgraph.EntityID]placement.AxisPrescale) bool {
+	measured := make(map[layoutgraph.EntityID]*layoutgraph.Node, len(orig.Nodes))
+	for _, n := range orig.Nodes {
+		if n != nil {
+			measured[n.ID] = n
+		}
+	}
+	for _, n := range g.Nodes {
+		if n == nil {
+			continue
+		}
+		if _, ok := caps[n.ID]; !ok {
+			continue
+		}
+		m := measured[n.ID]
+		if m == nil {
+			continue
+		}
+		if g.Direction(n.Container).IsHorizontal() {
+			if n.Width > m.Width+16.0 {
+				return true
+			}
+		} else if n.Height > m.Height+16.0 {
+			return true
+		}
+	}
+	return false
 }
 
 func mapsEqualPrescaleCaps(a, b map[layoutgraph.EntityID]placement.AxisPrescale) bool {

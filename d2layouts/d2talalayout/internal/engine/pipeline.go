@@ -546,6 +546,9 @@ func runLayout(ctx context.Context, graph *layoutgraph.Graph, options LayoutOpti
 	}
 	pipeline := newPipeline(graph, options.Seed, instrumentation.storeSnapshots)
 	pipeline.prescaleCaps = options.PrescaleCaps
+	if pipeline.prescaleCaps == nil {
+		pipeline.prescaleCaps = placement.PrescaleCapsFromContext(ctx)
+	}
 	if options.LoopClearance {
 		if err := loops.EnableSeparateCorners(workCtx, graph); err != nil {
 			return nil, err
