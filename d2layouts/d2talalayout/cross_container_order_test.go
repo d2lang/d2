@@ -12,6 +12,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2layouts"
 	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/textmeasure"
@@ -552,6 +553,67 @@ func TestBoundScopesOrderRankedPartsByConnectionsOutside(t *testing.T) {
 			t.Parallel()
 			requireUncrossedBoundScopes(t, s)
 		})
+	}
+}
+
+// requireKeywordChildrenApart fails t when two shapes directly inside a
+// container with shape: hierarchy of a laid-out diagram overlap or stand
+// nearer each other than blocks keep apart (layoutgraph.NodeGap).
+func requireKeywordChildrenApart(t testing.TB, g *d2graph.Graph) {
+	t.Helper()
+	for _, scope := range g.Objects {
+		if !strings.EqualFold(scope.Shape.Value, d2target.ShapeHierarchy) {
+			continue
+		}
+		for i, a := range scope.ChildrenArray {
+			for _, b := range scope.ChildrenArray[i+1:] {
+				across := max(a.TopLeft.X-b.TopLeft.X-b.Width, b.TopLeft.X-a.TopLeft.X-a.Width)
+				along := max(a.TopLeft.Y-b.TopLeft.Y-b.Height, b.TopLeft.Y-a.TopLeft.Y-a.Height)
+				if gap := max(across, along); gap < layoutgraph.NodeGap-0.5 {
+					t.Errorf("%s and %s stand %v apart (less than nothing where they overlap), want at least %v", a.AbsID(), b.AbsID(), gap, layoutgraph.NodeGap)
+				}
+			}
+		}
+	}
+}
+
+// A shape that no connection inside its scope joins stands apart from the
+// ranked parts and keeps its place, so the slots of the strip of parts do not
+// hold it (partBlocks): in dell, in this diagram from the generator, the oval
+// hazel stands between the parts grove -> north and amber -> quill, and
+// turning the strip put grove -> north over hazel. A scope with a shape apart
+// among its parts or near them keeps the order of its parts. The second
+// diagram runs right; there flint -> slate went over the oval reed.
+func TestBoundScopesTurnNoPartOverAShapeApart(t *testing.T) {
+	t.Parallel()
+	for _, s := range []boundSource{
+		{"up", []string{
+			"shape: hierarchy",
+			"direction: up",
+			"dell: {shape: hierarchy; direction: up; amber: {shape: person}; hazel: {shape: oval; height: 140}; north; quill: {shape: person}; grove -> north; amber -> quill; grove}",
+			"zinc -> vale",
+			"zinc -> dell.grove",
+			"zinc -> dell.grove",
+			"dell.quill -> vale",
+			"dell.hazel -> knoll",
+		}, []string{"dell", "amber", "hazel", "north", "quill", "grove", "zinc", "vale", "knoll"}},
+		{"right", []string{
+			"shape: hierarchy",
+			"direction: up",
+			"north: {shape: hierarchy; direction: right; upland -> brook; brook; reed: {shape: oval; height: 100}; flint -> slate; slate; upland; flint: {height: 150}}",
+			"basil -> north.upland",
+			"basil -> north.upland",
+			"north.reed -> larch",
+		}, []string{"north", "upland", "brook", "reed", "flint", "slate", "basil", "larch"}},
+	} {
+		for variant, source := range s.variants() {
+			t.Run(s.name+"/"+variant, func(t *testing.T) {
+				t.Parallel()
+				g := compileAndLayoutBoundTALA(t, source)
+				requireKeywordScopesRanked(t, g)
+				requireKeywordChildrenApart(t, g)
+			})
+		}
 	}
 }
 

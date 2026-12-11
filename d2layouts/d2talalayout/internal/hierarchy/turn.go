@@ -96,13 +96,17 @@ var errTurnWork = errors.New("turning rows needs more than its work")
 // margins, and it moves with all their shapes and its box. A single block that
 // stands apart keeps its place: turning those too crossed fewer connections
 // where the turns are judged, but more in some drawings once their routes were
-// finished.
+// finished. The slots of the strip hold no such block, so a part turned into
+// another's slot could stand over one, or nearer to it than blocks stand
+// apart: the scope has no strip to turn where a block apart, with its margins,
+// stands among the parts or nearer to them than that.
 func partBlocks(blocks []*compoundBlock) []*compoundBlock {
-	var parts []*compoundBlock
+	var parts, apart []*compoundBlock
 	byPart := make(map[*layoutgraph.Hierarchy]*compoundBlock)
 	for _, b := range blocks {
 		h := b.proxy.Hierarchy
 		if h == nil {
+			apart = append(apart, b)
 			continue
 		}
 		x0, y0 := b.original.TopLeft.X, b.original.TopLeft.Y
@@ -136,6 +140,24 @@ func partBlocks(blocks []*compoundBlock) []*compoundBlock {
 		reach[geo.Top] = max(reach[geo.Top], box.TopLeft.Y-b.original.TopLeft.Y+top)
 		reach[geo.Right] = max(reach[geo.Right], b.original.TopLeft.X+b.original.Width+right-box.TopLeft.X-box.Width)
 		reach[geo.Bottom] = max(reach[geo.Bottom], b.original.TopLeft.Y+b.original.Height+bottom-box.TopLeft.Y-box.Height)
+	}
+	// extent returns the box of b with its margins.
+	extent := func(b *compoundBlock) (x0, y0, x1, y1 float64) {
+		left, top, right, bottom := b.margins()
+		o := b.original
+		return o.TopLeft.X - left, o.TopLeft.Y - top, o.TopLeft.X + o.Width + right, o.TopLeft.Y + o.Height + bottom
+	}
+	gap := layoutgraph.NodeGap - 0.5
+	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for _, a := range parts {
+		ax0, ay0, ax1, ay1 := extent(a)
+		x0, y0, x1, y1 = min(x0, ax0), min(y0, ay0), max(x1, ax1), max(y1, ay1)
+	}
+	for _, b := range apart {
+		bx0, by0, bx1, by1 := extent(b)
+		if bx0 < x1+gap && bx1 > x0-gap && by0 < y1+gap && by1 > y0-gap {
+			return nil
+		}
 	}
 	return parts
 }
