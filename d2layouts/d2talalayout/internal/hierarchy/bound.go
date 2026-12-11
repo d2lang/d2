@@ -2,6 +2,7 @@ package hierarchy
 
 import (
 	"context"
+	"maps"
 	"math"
 	"math/rand"
 
@@ -270,7 +271,7 @@ func PlaceBound(ctx context.Context, g *layoutgraph.Graph, order map[layoutgraph
 		return false, false, err
 	}
 	p := nestedPlacement{
-		g: g, guard: guard, random: rand.New(rand.NewSource(0)), order: order, headers: headers, align: align,
+		g: g, guard: guard, random: rand.New(rand.NewSource(0)), order: runsInOrder(g, order), headers: headers, align: align,
 		bound: bound, holds: make(map[*layoutgraph.Node]bool), authored: authored,
 		made: make(map[*layoutgraph.Node]*[2]roomMade),
 	}
@@ -284,6 +285,28 @@ func PlaceBound(ctx context.Context, g *layoutgraph.Graph, order map[layoutgraph
 		return false, false, err
 	}
 	return true, p.aligned, p.guard.Finish()
+}
+
+// runsInOrder returns order with a place for each run of steps. A run ranks
+// as one block that its retired vessel stands for (runBlock), which no shape
+// of the source is: it takes the place of the first of its steps written.
+func runsInOrder(g *layoutgraph.Graph, order map[layoutgraph.EntityID]int) map[layoutgraph.EntityID]int {
+	if order == nil || len(g.Sequences) == 0 {
+		return order
+	}
+	written := maps.Clone(order)
+	for vessel, run := range g.Sequences {
+		first, found := 0, false
+		for _, step := range run.Nodes {
+			if at, ok := order[step.ID]; ok && (!found || at < first) {
+				first, found = at, true
+			}
+		}
+		if found {
+			written[vessel.ID] = first
+		}
+	}
+	return written
 }
 
 // settle places the bound scopes at and below parent, each one after the

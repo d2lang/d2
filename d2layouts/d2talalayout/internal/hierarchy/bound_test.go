@@ -734,6 +734,51 @@ func TestBoundRanksTakeARunAsOneBlock(t *testing.T) {
 	}
 }
 
+// Blocks in one rank that score the same either way round keep the order the
+// source writes them in, and a run of steps, which ranks as one block, is
+// written where its first step is. Here a shape and a run as wide as it hang
+// off the same shape at the far left of a frame, so either order of the two
+// scores the same, and the shape, written before the steps, comes first.
+func TestBoundRunTakesThePlaceOfItsFirstStep(t *testing.T) {
+	g, order, add := nestedTestGraph()
+	writeKeyword(g, nil)
+	at := func(parent *layoutgraph.Node, x, y, w, h float64) *layoutgraph.Node {
+		n := add(parent, w, h)
+		n.TopLeft = geo.NewPoint(x, y)
+		return n
+	}
+	frame := at(nil, 0, 0, 1000, 200)
+	a, b := at(frame, 30, 30, 40, 30), at(frame, 30, 120, 40, 30)
+	connectFixedHierarchyTestEdge(g, a, b)
+	width := layoutgraph.SequenceAdvance(100) + 100
+	lone := at(nil, 600, 400, width, 60)
+	s1 := at(nil, 100, 400, 100, 60)
+	s2 := at(nil, 100+layoutgraph.SequenceAdvance(100), 400, 100, 60)
+	vessel := layoutgraph.NewNode(1000, 0, 0)
+	run := &layoutgraph.Sequence{Vessel: vessel, Graph: g}
+	for _, step := range []*layoutgraph.Node{s1, s2} {
+		step.SetShape(shape.STEP_TYPE)
+		step.Sequence = run
+		run.Nodes = append(run.Nodes, step)
+	}
+	g.Sequences[vessel] = run
+	connectFixedHierarchyTestEdge(g, b, lone)
+	connectFixedHierarchyTestEdge(g, b, s1)
+	if BoundRanks(g) == nil {
+		t.Fatal("no bound scope")
+	}
+	changed, _, err := PlaceBound(t.Context(), g, order, nil, map[*layoutgraph.Node]bool{}, false)
+	if err != nil || !changed {
+		t.Fatalf("changed %v, err %v", changed, err)
+	}
+	if lone.TopLeft.Y != s1.TopLeft.Y {
+		t.Fatalf("the shape at %v and the run at %v are not in one rank", *lone.TopLeft, *s1.TopLeft)
+	}
+	if lone.TopLeft.X > s1.TopLeft.X {
+		t.Errorf("the run at %v comes before the shape at %v, which is written first", *s1.TopLeft, *lone.TopLeft)
+	}
+}
+
 // A container kept as it is keeps the hierarchies, nears and clusters of its
 // inside however deep below the laid-out scope it lies, while a container laid
 // out again inside loses those of its children. Here y has the keyword and is
