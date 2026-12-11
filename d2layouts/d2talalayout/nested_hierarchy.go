@@ -50,7 +50,7 @@ func considerNestedHierarchy(ctx context.Context, source *d2graph.Graph, input s
 	case best.graph != plain.graph:
 		return kept, nil
 	}
-	holds, err := linedUpHolds(ctx, plain, lined)
+	holds, err := linedUpHolds(ctx, plain, lined, 0)
 	if err != nil || !holds {
 		return best, err
 	}
@@ -61,15 +61,18 @@ func considerNestedHierarchy(ctx context.Context, source *d2graph.Graph, input s
 // incumbent left unranked (hierarchy.PlaceBound). The keyword is a rule, so
 // this is the placement of those scopes and not a trial: there is no budget
 // and no comparison with the incumbent. Only ranked placements are compared:
-// rows turned inside the blocks (hierarchy.WithRowTurns) are kept when they
-// score better than the rows as their scopes ordered them, and blocks lined up
-// with the shapes they connect to are kept unless they cost more than the
-// plain ranks (linedUpHolds) and show no end that the plain ranks hide
-// (plainHidesEnds). Lanes, stand-ins for the shapes outside a scope and row
-// turns cost work that the ranks alone do not, so placing the scopes with them
-// can run out of work, or fail otherwise, where the ranks alone would not.
-// Then the scopes are ranked again without them (hierarchy.WithLocalOrder,
-// hierarchy.WithRowTurns).
+// blocks moved to the median of the places their connections ask for
+// (hierarchy.WithMedianPlaces) are kept when they cross fewer connections than
+// blocks kept in place (medianHolds), rows turned inside the blocks
+// (hierarchy.WithRowTurns) are kept when they score better than the rows as
+// their scopes ordered them, and blocks lined up with the shapes they connect
+// to are kept unless they cost more than the plain ranks (linedUpHolds) and
+// show no end that the plain ranks hide (plainHidesEnds). Lanes, stand-ins for
+// the shapes outside a scope and row turns cost work that the ranks alone do
+// not, so placing the scopes with them can run out of work, or fail otherwise,
+// where the ranks alone would not. Then the scopes are ranked again without
+// them, and without medians (hierarchy.WithLocalOrder, hierarchy.WithRowTurns,
+// hierarchy.WithMedianPlaces).
 func placeBoundScopes(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult) (seedResult, error) {
 	placed, failed, err := placeBoundScopesWith(ctx, source, input, incumbent, true)
 	if err != nil || !failed {
@@ -79,14 +82,14 @@ func placeBoundScopes(ctx context.Context, source *d2graph.Graph, input seedInpu
 	return placed, err
 }
 
-// placeBoundScopesWith is placeBoundScopes with the lanes, stand-ins and row
-// turns when wide is set, else without them. It reports whether the first
-// placement, the one the others are compared with, failed.
+// placeBoundScopesWith is placeBoundScopes with the lanes, stand-ins, medians
+// and row turns when wide is set, else without them. It reports whether the
+// first placement, the one the others are compared with, failed.
 func placeBoundScopesWith(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, wide bool) (seedResult, bool, error) {
-	var turned bool
-	first := hierarchy.WithRowTurns(ctx, false, &turned)
+	var turned, pulled bool
+	first := hierarchy.WithMedianPlaces(hierarchy.WithRowTurns(ctx, false, &turned), true, &pulled)
 	if !wide {
-		ctx = hierarchy.WithLocalOrder(hierarchy.WithRowTurns(ctx, true, nil))
+		ctx = hierarchy.WithMedianPlaces(hierarchy.WithLocalOrder(hierarchy.WithRowTurns(ctx, true, nil)), false, nil)
 		first = ctx
 	}
 	turns := wide
@@ -94,6 +97,23 @@ func placeBoundScopesWith(ctx context.Context, source *d2graph.Graph, input seed
 	if err != nil || lined.graph == nil {
 		return keptSeed(incumbent, lined), failed, err
 	}
+	median := false
+	if pulled {
+		// A block whose connections ask for different places went to their
+		// median. The drawings decide whether it stays there.
+		var keptTurned bool
+		kept, keptMoved, _, err := buildBoundPlacement(hierarchy.WithMedianPlaces(hierarchy.WithRowTurns(ctx, false, &keptTurned), false, nil), source, input, incumbent, true)
+		if err != nil {
+			return keptSeed(incumbent, lined), false, err
+		}
+		if median, err = medianHolds(ctx, kept, lined); err != nil {
+			return keptSeed(incumbent, lined), false, err
+		}
+		if !median {
+			lined, moved, turned = kept, keptMoved, keptTurned
+		}
+	}
+	ctx = hierarchy.WithMedianPlaces(ctx, median, nil)
 	if turned {
 		// The rows inside the blocks turn by straight lines between their
 		// shapes. The drawings decide whether the turns stand.
@@ -132,7 +152,11 @@ func placeBoundScopesWith(ctx context.Context, source *d2graph.Graph, input seed
 			plain = kept
 		}
 	}
-	holds, err := linedUpHolds(ctx, plain, lined)
+	var hidden int64
+	if median {
+		hidden = 1
+	}
+	holds, err := linedUpHolds(ctx, plain, lined, hidden)
 	if err == nil && !holds {
 		holds, err = plainHidesEnds(ctx, plain, lined)
 	}
@@ -206,6 +230,36 @@ func turnsHold(ctx context.Context, kept, turned seedResult) (holds bool, err er
 	return turned.score.compare(kept.score) < 0, nil
 }
 
+// medianHolds reports whether the drawing whose blocks went to the median of
+// the places their connections ask for beats the one that kept them in place:
+// it crosses fewer connections inside without scoring worse before its area
+// and adds no defect the inspection counts but one hidden end, which counts
+// as a crossing. Moving a block under a shape can bring two connections that
+// reach that shape from one side to one end of it. A kept drawing without a
+// graph loses.
+func medianHolds(ctx context.Context, kept, pulled seedResult) (holds bool, err error) {
+	defer func() {
+		if recover() != nil {
+			holds, err = false, nil
+		}
+	}()
+	if kept.graph == nil {
+		return true, nil
+	}
+	before, err := quality.Inspect(ctx, kept.graph)
+	if err != nil {
+		return false, err
+	}
+	after, err := quality.Inspect(ctx, pulled.graph)
+	if err != nil {
+		return false, err
+	}
+	if after.HiddenTerminals > before.HiddenTerminals+1 || after.NodeOverlaps > before.NodeOverlaps || after.RouteObstructions > before.RouteObstructions || after.TextOcclusions > before.TextOcclusions {
+		return false, nil
+	}
+	return after.InteriorCrossings+after.HiddenTerminals < before.InteriorCrossings+before.HiddenTerminals && pulled.score.compareBeforeArea(kept.score) <= 0, nil
+}
+
 // keptSeed returns candidate under the incumbent's seed, or the incumbent when
 // there is no candidate.
 func keptSeed(incumbent, candidate seedResult) seedResult {
@@ -260,8 +314,9 @@ func buildBoundPlacement(ctx context.Context, source *d2graph.Graph, input seedI
 // defect, crossing or self-loop through another shape, has no longer wire and
 // runs no fewer connections forward. Then it wins even when it is larger: the
 // score does not count the connections it runs into the middles of their
-// shapes.
-func linedUpHolds(ctx context.Context, plain, lined seedResult) (holds bool, err error) {
+// shapes. It may hide up to hidden more ends than the ranked one where it
+// crosses fewer connections inside by more than the ends it hides.
+func linedUpHolds(ctx context.Context, plain, lined seedResult, hidden int64) (holds bool, err error) {
 	defer func() {
 		if recover() != nil {
 			holds, err = false, nil
@@ -278,7 +333,10 @@ func linedUpHolds(ctx context.Context, plain, lined seedResult) (holds bool, err
 	if err != nil {
 		return false, err
 	}
-	if after.HiddenTerminals > before.HiddenTerminals || after.NodeOverlaps > before.NodeOverlaps || after.RouteObstructions > before.RouteObstructions || after.TextOcclusions > before.TextOcclusions || after.Crossings > before.Crossings || after.InteriorCrossings > before.InteriorCrossings {
+	if extra := after.HiddenTerminals - before.HiddenTerminals; extra > 0 && (extra > hidden || after.InteriorCrossings+extra >= before.InteriorCrossings) {
+		return false, nil
+	}
+	if after.NodeOverlaps > before.NodeOverlaps || after.RouteObstructions > before.RouteObstructions || after.TextOcclusions > before.TextOcclusions || after.Crossings > before.Crossings || after.InteriorCrossings > before.InteriorCrossings {
 		return false, nil
 	}
 	// Lining up shortens the connections it straightens. Longer wire

@@ -903,11 +903,19 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, parent *layo
 					// connection keep their places, and so does a block whose
 					// connections on one side ask for different places: the mean
 					// of several would cost the connections that run straight
-					// there now. A lone fork or join with no straight branch can
+					// there now. The bound placement may move such a block to
+					// their median instead, where one of them runs straight
+					// (WithMedianPlaces); the drawings decide whether it stays
+					// there. A lone fork or join with no straight branch can
 					// center between its two terminals after the rows settle.
 					// Peers keep their order and the room for their loops and
 					// outside labels.
 					opts := pavaOptions{room: nestedRoom(dir.IsHorizontal()), keep: true, held: linkHeld}
+					medians, _ := ctx.Value(medianPlacesKey{}).(medianPlaces)
+					var pulled bool
+					if medians.on && p.bound != nil {
+						opts.median = &pulled
+					}
 					was := make([]geo.Point, len(members))
 					for i, b := range members {
 						was[i] = *b.proxy.TopLeft
@@ -920,6 +928,9 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, parent *layo
 					}
 					for i, b := range members {
 						p.aligned = p.aligned || *b.proxy.TopLeft != was[i]
+					}
+					if pulled && medians.pulled != nil {
+						*medians.pulled = true
 					}
 				}
 				turns, _ := ctx.Value(rowTurnsKey{}).(rowTurns)

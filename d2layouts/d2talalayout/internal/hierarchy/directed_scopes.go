@@ -3077,6 +3077,13 @@ type pavaOptions struct {
 	// neighbor that lines up: a held link cannot run straight between the
 	// middles of its blocks anyway.
 	held []bool
+	// median, with keep and when not nil, moves a block whose links ask for
+	// different places, and no held one, toward the lowest place that links
+	// of at least half its weight ask for or for less: one of its
+	// connections can then run straight, and the rest of the row gives way
+	// only as far as its own blocks allow. *median is set when a block moves
+	// there.
+	median *bool
 }
 
 // pavaStay is the weight of a block that stays where it is: its neighbors in
@@ -3172,6 +3179,36 @@ func alignCompoundBlocksPAVA(blocks []*compoundBlock, interfaces []compoundInter
 		}
 	}
 
+	// medianOf returns the lowest of the places that b's links to the ranks
+	// on side ask for, from all ranks when side is 0, that links of at least
+	// half their weight, wSum, ask for or for less. A link weighs less the
+	// more ranks it spans, as in the mean.
+	medianOf := func(b *compoundBlock, lvl, side int, wSum float64) (float64, error) {
+		if err := guard.Add(int64(len(adj[b])) * int64(len(adj[b]))); err != nil {
+			return 0, err
+		}
+		faces := func(l link) bool {
+			return l.peerLvl != lvl && (side == 0 || (side < 0) == (l.peerLvl < lvl))
+		}
+		median := math.Inf(1)
+		for _, l := range adj[b] {
+			if !faces(l) {
+				continue
+			}
+			t := posOf(l.peer) + l.peerOff - l.selfOff
+			var below float64
+			for _, k := range adj[b] {
+				if faces(k) && posOf(k.peer)+k.peerOff-k.selfOff <= t {
+					below += 1.0 / math.Abs(float64(k.peerLvl-lvl))
+				}
+			}
+			if 2*below >= wSum {
+				median = min(median, t)
+			}
+		}
+		return median, nil
+	}
+
 	alignRow := func(lvl int, side int) error {
 		row := rows[lvl]
 		m := len(row)
@@ -3185,6 +3222,7 @@ func alignCompoundBlocksPAVA(blocks []*compoundBlock, interfaces []compoundInter
 		}
 		targets := make([]float64, m)
 		weights := make([]float64, m)
+		pulled := make([]bool, m)
 		for i, b := range row {
 			if err := guard.Step(); err != nil {
 				return err
@@ -3201,10 +3239,21 @@ func alignCompoundBlocksPAVA(blocks []*compoundBlock, interfaces []compoundInter
 				wSum += w
 				lo, hi = min(lo, t), max(hi, t)
 			}
+			median := posOf(b)
+			if opts.keep && opts.median != nil && !held[b] && hi-lo > 1 {
+				var err error
+				if median, err = medianOf(b, lvl, side, wSum); err != nil {
+					return err
+				}
+			}
 			switch {
 			case wSum == 0:
 				targets[i] = posOf(b)
 				weights[i] = 0.05
+			case math.Abs(median-posOf(b)) > 0.5:
+				targets[i] = median
+				weights[i] = wSum
+				pulled[i] = true
 			case held[b] || (opts.keep && (hi-lo > 1 || math.Abs(sum/wSum-posOf(b)) <= 0.5)):
 				targets[i] = posOf(b)
 				weights[i] = pavaStay
@@ -3215,6 +3264,9 @@ func alignCompoundBlocksPAVA(blocks []*compoundBlock, interfaces []compoundInter
 		}
 		solved := solveWeightedPAVA(targets, weights, cum)
 		for i, b := range row {
+			if pulled[i] && math.Abs(solved[i]-posOf(b)) > 0.5 {
+				*opts.median = true
+			}
 			setPos(b, solved[i])
 		}
 		return nil

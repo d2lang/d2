@@ -519,3 +519,94 @@ func TestBoundScopesKeepTurnsThatAddNoDefect(t *testing.T) {
 		})
 	}
 }
+
+// A block whose connections on one side ask for different places across the
+// flow goes to the lower median of those places, where one of them runs
+// straight, when the drawing then crosses fewer connections inside
+// (medianHolds): in index, alerts, which both shapes of ledger reach, goes
+// under config, and the connections between index and auth run straight past
+// it instead of around. The diagrams come from the generator; each crossed
+// once in every variant with such blocks kept in place.
+func TestBoundScopesMoveBlocksToTheMedianOfTheirConnections(t *testing.T) {
+	t.Parallel()
+	for _, s := range []boundSource{
+		{"down", []string{
+			"shape: hierarchy",
+			"index: {shape: hierarchy; ledger {config; trace}; replica; alerts; ledger -> replica; ledger.config -> alerts; ledger.trace -> alerts}",
+			"auth: {shape: hierarchy; worker; report}",
+			"auth.report -> index.ledger.trace",
+			"index.ledger.config -> auth.worker",
+		}, []string{"index", "ledger", "config", "trace", "replica", "alerts", "auth", "worker", "report"}},
+		{"left", []string{
+			"shape: hierarchy",
+			"direction: left",
+			"shard: {shape: hierarchy; router {api; notify}; events; index; router -> events; router.notify -> index; router.api -> index}",
+			"batch",
+			"auth: {shape: hierarchy; loader}",
+			"shard.events -> batch",
+			"shard.router.api -> auth.loader",
+		}, []string{"shard", "router", "api", "notify", "events", "index", "batch", "auth", "loader"}},
+		{"right", []string{
+			"shape: hierarchy",
+			"direction: right",
+			"config: {shape: hierarchy; trace {search; parser}; jobs; worker; trace -> jobs; trace.search -> worker; trace.parser -> worker}",
+			"notify: {shape: hierarchy; replica}",
+			"report",
+			"config.worker -> notify.replica",
+			"report -> config.trace.parser",
+		}, []string{"config", "trace", "search", "parser", "jobs", "worker", "notify", "replica", "report"}},
+	} {
+		t.Run(s.name, func(t *testing.T) {
+			t.Parallel()
+			requireUncrossedBoundScopes(t, s)
+		})
+	}
+}
+
+// The median stands only where its drawing crosses fewer connections inside
+// than the blocks kept in place (medianHolds). In the first diagram, the
+// trial keeps blocks in place whose median crosses more once drawn: with the
+// median always kept, the three cross 3 times instead of 2. In the second,
+// the median stands, and the lined-up placement hides one more end of a
+// connection at another's than the plain ranks: it may, where the median
+// stood, and without that the diagram as written crosses 6 times instead of
+// 2.
+func TestBoundScopesKeepTheMedianWhereItCrossesFewer(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		source boundSource
+		most   int
+	}{
+		{boundSource{"refused", []string{
+			"shape: hierarchy",
+			"orders: {shape: hierarchy; queue; deploy; ingest; queue -> deploy; deploy -> ingest}",
+			"batch: {shape: hierarchy; jobs; proxy; render; jobs -> render; index: {shape: hierarchy; portal; worker; loader; auth; portal -> worker; worker -> loader; worker -> loader}; jobs -> index.auth}",
+			"cache: {shape: hierarchy; store; client; store -> client}",
+			"batch.jobs -> cache.store",
+			"batch.render -> cache.client",
+			"cache.client -> orders.queue",
+			"cache.store -> batch.jobs",
+			"orders.deploy -> cache.client",
+			"orders.ingest -> batch.index.auth",
+		}, []string{"orders", "queue", "deploy", "ingest", "batch", "jobs", "proxy", "render", "index", "portal", "worker", "loader", "auth", "cache", "store", "client"}}, 2},
+		{boundSource{"hidden end", []string{
+			"shape: hierarchy",
+			"notify: {shape: hierarchy; deploy; batch; gateway: {shape: hierarchy; report; auth}; batch -> gateway.auth}",
+			"files: {shape: hierarchy; search; server; store; alerts; search -> server; server -> store; parser: {shape: hierarchy; users; ledger}; server -> parser.ledger}",
+			"vault: {shape: hierarchy; proxy; backup; render; proxy -> backup}",
+			"media",
+			"files.alerts -> vault.render",
+			"files.search -> media",
+			"media -> files.parser.users",
+			"media -> files.search",
+			"notify.gateway.auth -> media",
+			"vault.backup -> files.parser.users",
+			"vault.render -> files.parser.users",
+		}, []string{"notify", "deploy", "batch", "gateway", "report", "auth", "files", "search", "server", "store", "alerts", "parser", "users", "ledger", "vault", "proxy", "backup", "render", "media"}}, 8},
+	} {
+		t.Run(tc.source.name, func(t *testing.T) {
+			t.Parallel()
+			requireBoundScopesCrossAtMost(t, tc.source, tc.most)
+		})
+	}
+}
