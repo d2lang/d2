@@ -423,11 +423,26 @@ container.child -> outside
         const implicit = await d2.compile(source, { ascii });
         const explicit = await d2.compile(source, { ascii, layout: "tala" });
         expect(implicit.diagram).toEqual(explicit.diagram);
-        await rejects(d2.compile(source, { ascii, layout: "dagre" }), /dagre.*removed/i);
+        await rejects(
+          d2.compile(source, { ascii, layout: "dagre" }),
+          /dagre is deprecated, use tala instead/
+        );
       }
-      await rejects(d2.validate(source, { layout: "dagre" }), /dagre.*removed/i);
-      await rejects(d2.compile("", { layout: "dagre" }), /dagre.*removed/i);
-      await rejects(d2.compile(source, { layout: "DAGRE" }), /dagre.*removed/i);
+      await rejects(
+        d2.validate(source, { layout: "dagre" }),
+        /dagre is deprecated, use tala instead/
+      );
+      await rejects(
+        d2.compile("", { layout: "dagre" }),
+        /dagre is deprecated, use tala instead/
+      );
+      await rejects(
+        d2.compile(source, { layout: "DAGRE" }),
+        /dagre is deprecated, use tala instead/
+      );
+      expect(await d2.format("vars.d2-config.layout-engine: dagre\na -> b")).toBe(
+        "vars.d2-config.layout-engine: tala\na -> b\n"
+      );
       await rejects(
         d2.compile("vars.d2-config.layout-engine: custom\na -> b"),
         /layout option 'custom' not recognized/i

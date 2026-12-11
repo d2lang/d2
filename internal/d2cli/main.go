@@ -235,7 +235,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	err = ms.Opts.Flags.Parse(ms.Opts.Args)
 	if !errors.Is(err, pflag.ErrHelp) && err != nil {
 		if strings.HasPrefix(err.Error(), "unknown flag: --dagre-") {
-			return xmain.UsageErrorf("failed to parse flags: %v; Dagre and its spacing options have been removed", err)
+			return xmain.UsageErrorf("failed to parse flags: %v; %s", err, d2layoutfeatures.RemovedDagreMessage)
 		}
 		return xmain.UsageErrorf("failed to parse flags: %v", err)
 	}

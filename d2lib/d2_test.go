@@ -103,7 +103,7 @@ func TestCompileEngineSelection(t *testing.T) {
 	dagre := "dagre"
 	for _, src := range []string{"", "a -> b"} {
 		_, _, err := Compile(ctx, src, &CompileOptions{Layout: &dagre})
-		if err == nil || !strings.Contains(err.Error(), "has been removed") {
+		if err == nil || !strings.Contains(err.Error(), "dagre is deprecated, use tala instead") {
 			t.Fatalf("Compile(%q, dagre) = %v", src, err)
 		}
 	}

@@ -14,7 +14,7 @@ func TestRetiredLayoutConfig(t *testing.T) {
 			t.Fatalf("%s: report=%+v err=%v", setting, report, err)
 		}
 		d := report.Diagnostics[0]
-		if d.Line != 2 || !strings.Contains(d.Message, "has been removed") || !strings.Contains(d.Message, "tala") || !strings.Contains(d.Message, "elk") {
+		if d.Line != 2 || !strings.Contains(d.Message, "dagre is deprecated, use tala instead") {
 			t.Errorf("%s: unexpected diagnostic: %+v", setting, d)
 		}
 	}
@@ -26,7 +26,7 @@ func TestRetiredLayoutConfig(t *testing.T) {
 	if err != nil || report.Valid || len(report.Diagnostics) != 1 {
 		t.Fatalf("substituted layout-engine: report=%+v err=%v", report, err)
 	}
-	if d := report.Diagnostics[0]; d.Line != 3 || !strings.Contains(d.Message, "has been removed") {
-		t.Fatalf("substituted layout-engine diagnostic = %+v, want line 3 removed-dagre error", d)
+	if d := report.Diagnostics[0]; d.Line != 3 || !strings.Contains(d.Message, "dagre is deprecated, use tala instead") {
+		t.Fatalf("substituted layout-engine diagnostic = %+v, want line 3 deprecated-dagre error", d)
 	}
 }

@@ -18,11 +18,21 @@ func Format(n d2ast.Node) string {
 }
 
 type printer struct {
-	sb        strings.Builder
-	indentStr string
-	inKey     bool
-	keyScope  d2key.Scope
+	sb          strings.Builder
+	indentStr   string
+	inKey       bool
+	keyScope    d2key.Scope
+	configScope configScope
 }
+
+type configScope int
+
+const (
+	configNone configScope = iota
+	configVars
+	configD2
+	configLayoutEngine
+)
 
 func (p *printer) indent() {
 	p.indentStr += " " + " "
@@ -367,6 +377,7 @@ func (p *printer) mapKey(mk *d2ast.Key) {
 		p.sb.WriteByte('&')
 	}
 	valueScope, link := p.keyScope.Assignment(mk)
+	valueCS := p.assignmentConfigScope(mk)
 	if mk.Key != nil {
 		p.fieldPath(mk.Key)
 	}
@@ -414,7 +425,9 @@ func (p *printer) mapKey(mk *d2ast.Key) {
 	}
 	if mk.Primary.Unbox() != nil {
 		p.sb.WriteString(": ")
-		p.nodeAt(mk.Primary.Unbox(), beforeMap|valuePos)
+		if valueCS != configLayoutEngine || !p.printRetiredLayoutValue(mk.Primary.Unbox()) {
+			p.nodeAt(mk.Primary.Unbox(), beforeMap|valuePos)
+		}
 	}
 	if mk.Value.Unbox() != nil {
 		if mk.Primary.Unbox() == nil {
@@ -423,10 +436,103 @@ func (p *printer) mapKey(mk *d2ast.Key) {
 			p.sb.WriteByte(' ')
 		}
 		parent := p.keyScope
+		parentCS := p.configScope
 		p.keyScope = valueScope
-		p.nodeAt(mk.Value.Unbox(), valuePos)
+		if _, isMap := mk.Value.Unbox().(*d2ast.Map); isMap && valueCS != configLayoutEngine {
+			p.configScope = valueCS
+		} else {
+			p.configScope = configNone
+		}
+		if valueCS != configLayoutEngine || mk.Primary.Unbox() != nil || !p.printRetiredLayoutValue(mk.Value.Unbox()) {
+			p.nodeAt(mk.Value.Unbox(), valuePos)
+		}
 		p.keyScope = parent
+		p.configScope = parentCS
 	}
+}
+
+func (p *printer) assignmentConfigScope(mk *d2ast.Key) configScope {
+	if mk.Ampersand || mk.NotAmpersand || len(mk.Edges) != 0 || mk.Key == nil {
+		return configNone
+	}
+	ks := p.keyScope
+	cs := p.configScope
+	for _, segment := range mk.Key.Path {
+		s := segment.Unbox()
+		keyword := d2ast.Keyword(s)
+		switch {
+		case ks == d2key.BoardFields && keyword == "vars":
+			cs = configVars
+		case cs == configVars && isPlainStringFold(s, "d2-config"):
+			cs = configD2
+		case cs == configD2 && isPlainStringExact(s, "layout-engine"):
+			cs = configLayoutEngine
+		default:
+			cs = configNone
+		}
+		ks = ks.Child(keyword)
+	}
+	return cs
+}
+
+func (p *printer) printRetiredLayoutValue(n d2ast.Node) bool {
+	switch v := n.(type) {
+	case *d2ast.UnquotedString:
+		if s, ok := plainInterpolation(v.Value); ok && strings.EqualFold(s, "dagre") {
+			p.sb.WriteString("tala")
+			return true
+		}
+	case *d2ast.DoubleQuotedString:
+		if s, ok := plainInterpolation(v.Value); ok && strings.EqualFold(s, "dagre") {
+			p.sb.WriteString(`"tala"`)
+			return true
+		}
+	case *d2ast.SingleQuotedString:
+		if strings.EqualFold(v.Value, "dagre") {
+			p.sb.WriteString("'tala'")
+			return true
+		}
+	case *d2ast.BlockString:
+		if strings.EqualFold(v.Value, "dagre") {
+			cloned := *v
+			cloned.Value = "tala"
+			p.blockString(&cloned)
+			return true
+		}
+	}
+	return false
+}
+
+func plainInterpolation(boxes []d2ast.InterpolationBox) (string, bool) {
+	if len(boxes) != 1 || boxes[0].String == nil {
+		return "", false
+	}
+	return *boxes[0].String, true
+}
+
+func plainStringValue(s d2ast.String) (string, bool) {
+	switch v := s.(type) {
+	case *d2ast.UnquotedString:
+		return plainInterpolation(v.Value)
+	case *d2ast.DoubleQuotedString:
+		return plainInterpolation(v.Value)
+	case *d2ast.SingleQuotedString:
+		return v.Value, true
+	case *d2ast.BlockString:
+		return v.Value, true
+	default:
+		return "", false
+	}
+}
+
+func isPlainStringFold(s d2ast.String, target string) bool {
+	v, ok := plainStringValue(s)
+	return ok && strings.EqualFold(v, target)
+}
+
+func isPlainStringExact(s d2ast.String, target string) bool {
+	v, ok := plainStringValue(s)
+	return ok && v == target
 }
 
 // fieldPath follows scopes through dotted assignments just as through nested maps.

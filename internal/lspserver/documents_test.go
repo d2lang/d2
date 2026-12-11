@@ -195,7 +195,7 @@ func TestDiagnosticInitializationOptions(t *testing.T) {
 	for _, name := range []string{"dagre", "DAGRE"} {
 		retired := c.requestError("initialize", map[string]any{"initializationOptions": map[string]any{"layout": name}})
 		assert.Equal(t, -32602, retired.Code)
-		assert.True(t, strings.Contains(retired.Message, `layout engine "dagre" has been removed`))
+		assert.True(t, strings.Contains(retired.Message, "dagre is deprecated, use tala instead"))
 	}
 	c.request("initialize", map[string]any{"initializationOptions": map[string]any{
 		"warn": []string{"overwritten-style", "unmatched-glob"}, "layout": "tala",

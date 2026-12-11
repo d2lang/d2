@@ -706,7 +706,7 @@ func TestServeLayoutMigration(t *testing.T) {
 		t.Fatalf("implicit TALA response differs: implicit HTTP %d, explicit HTTP %d", implicit.Code, explicit.Code)
 	}
 	retired := render("layout=dagre")
-	if retired.Code != http.StatusBadRequest || !strings.Contains(retired.Body.String(), `has been removed`) {
+	if retired.Code != http.StatusBadRequest || !strings.Contains(retired.Body.String(), "dagre is deprecated, use tala instead") {
 		t.Fatalf("retired layout: HTTP %d %s", retired.Code, retired.Body)
 	}
 }

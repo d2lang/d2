@@ -10,7 +10,7 @@ import (
 )
 
 // RemovedDagreMessage explains how to migrate an explicitly selected layout.
-const RemovedDagreMessage = `layout engine "dagre" has been removed. Use "tala" (the default) or "elk"`
+const RemovedDagreMessage = "dagre is deprecated, use tala instead"
 
 // Check rejects diagram attributes unsupported by the named built-in layout.
 func Check(name string, g *d2graph.Graph) error {

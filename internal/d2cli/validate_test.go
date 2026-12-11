@@ -308,8 +308,8 @@ func TestValidateRetiredDagreLayout(t *testing.T) {
 			if !errors.As(err, &usage) {
 				t.Fatalf("expected usage error, got %v", err)
 			}
-			if !strings.Contains(err.Error(), "has been removed") || !strings.Contains(err.Error(), "tala") {
-				t.Fatalf("error = %q, want removed-dagre migration message", err.Error())
+			if !strings.Contains(err.Error(), "dagre is deprecated, use tala instead") {
+				t.Fatalf("error = %q, want deprecated-dagre migration message", err.Error())
 			}
 			if stdout.Len() != 0 {
 				t.Fatalf("expected empty stdout on retired layout, got %q", stdout.String())

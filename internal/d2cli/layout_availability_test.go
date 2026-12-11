@@ -41,7 +41,7 @@ func TestEmptyDiagramRejectsUnavailableLayouts(t *testing.T) {
 					_, err := runLayoutCLI(t, directory, nil, args...)
 					want := fmt.Sprintf("D2_LAYOUT %q is not a supported built-in layout engine", engine)
 					if engine == "dagre" {
-						want = `layout engine "dagre" has been removed`
+						want = "dagre is deprecated, use tala instead"
 					}
 					if err == nil || !strings.Contains(err.Error(), want) {
 						t.Fatalf("empty diagram error = %v, want %q", err, want)

@@ -39,7 +39,7 @@ use `d2 --layout=tala` and `d2 --layout=elk`.
 | --- | --- |
 | CLI or CI | Remove `-l dagre` or `--layout=dagre`, or select `--layout=tala` or `--layout=elk`. |
 | Environment | Unset `D2_LAYOUT=dagre` or set it to `tala` or `elk`. |
-| Diagram source | Remove `vars.d2-config.layout-engine: dagre` or set it to `tala` or `elk`. Check imported configuration too. |
+| Diagram source | Run `d2 fmt` to replace `vars.d2-config.layout-engine: dagre` with `tala`, or remove the setting (or switch to `elk`). Check imported configuration too. |
 | Spacing | Remove `--dagre-nodesep`, `--dagre-edgesep`, and the corresponding keys under `vars.d2-config.data`. The engines use different spacing models. Run `d2 layout tala` or `d2 layout elk` for the available controls. |
 | Go | Remove imports of `d2layouts/d2dagrelayout`. For the built-in default, call `d2lib.Compile` with no layout override. For low-level TALA layout and routing, use `d2layouts/d2talalayout`. |
 | D2.js, server requests, editor settings | Remove a Dagre override to follow the diagram, or select TALA or ELK. Update the runtime bundled by your application before relying on the new default. |

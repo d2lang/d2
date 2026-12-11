@@ -59,9 +59,9 @@ func TestLegacyLayoutExecutablesAreIgnored(t *testing.T) {
 		{name: "external validate", args: []string{"validate", "--layout=external", "input.d2"}, wantError: "not a supported built-in layout engine"},
 		{name: "external source", args: []string{"external.d2", "output.svg"}, wantError: "not a supported built-in layout engine"},
 		{name: "external option", args: []string{"--external-option=value", "input.d2", "output.svg"}, wantError: "unknown flag: --external-option"},
-		{name: "removed layout", args: []string{"-lDAGRE", "input.d2", "output.svg"}, wantError: `layout engine "dagre" has been removed`},
-		{name: "removed layout help", args: []string{"layout", "dagre"}, wantError: `layout engine "dagre" has been removed`},
-		{name: "removed spacing", args: []string{"--dagre-nodesep=23", "input.d2", "output.svg"}, wantError: "Dagre and its spacing options have been removed"},
+		{name: "removed layout", args: []string{"-lDAGRE", "input.d2", "output.svg"}, wantError: "dagre is deprecated, use tala instead"},
+		{name: "removed layout help", args: []string{"layout", "dagre"}, wantError: "dagre is deprecated, use tala instead"},
+		{name: "removed spacing", args: []string{"--dagre-nodesep=23", "input.d2", "output.svg"}, wantError: "dagre is deprecated, use tala instead"},
 		{name: "elk", args: []string{"--layout=ELK", "input.d2", "output.svg"}},
 		{name: "tala", args: []string{"--layout=TaLa", "input.d2", "output.svg"}},
 	} {
