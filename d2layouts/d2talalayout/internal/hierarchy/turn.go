@@ -67,7 +67,7 @@ func (p *nestedPlacement) keepRows(scope *layoutgraph.Node, blocks []*compoundBl
 		}
 	}
 	if ranked {
-		if parts := partBlocks(blocks); len(parts) > 1 {
+		if parts := partBlocks(blocks, horizontal); len(parts) > 1 {
 			rows = append(rows, blockRow{parts, horizontal, scope})
 		}
 	}
@@ -96,11 +96,13 @@ var errTurnWork = errors.New("turning rows needs more than its work")
 // margins, and it moves with all their shapes and its box. A single block that
 // stands apart keeps its place: turning those too crossed fewer connections
 // where the turns are judged, but more in some drawings once their routes were
-// finished. The slots of the strip hold no such block, so a part turned into
-// another's slot could stand over one, or nearer to it than blocks stand
-// apart: the scope has no strip to turn where a block apart, with its margins,
-// stands among the parts or nearer to them than that.
-func partBlocks(blocks []*compoundBlock) []*compoundBlock {
+// finished. The slots of the strip keep the gaps between the parts as they
+// stand, margins included (turnRow), and hold no such block, so a part turned
+// into another's slot could stand nearer the next part, or a block apart, than
+// blocks stand apart. The scope has no strip to turn unless its parts, with
+// their margins, stand at least that far apart across the flow, and no block
+// apart, with its margins, stands among them or nearer to them than that.
+func partBlocks(blocks []*compoundBlock, horizontal bool) []*compoundBlock {
 	var parts, apart []*compoundBlock
 	byPart := make(map[*layoutgraph.Hierarchy]*compoundBlock)
 	for _, b := range blocks {
@@ -149,9 +151,18 @@ func partBlocks(blocks []*compoundBlock) []*compoundBlock {
 	}
 	gap := layoutgraph.NodeGap - 0.5
 	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
-	for _, a := range parts {
+	for i, a := range parts {
 		ax0, ay0, ax1, ay1 := extent(a)
 		x0, y0, x1, y1 = min(x0, ax0), min(y0, ay0), max(x1, ax1), max(y1, ay1)
+		for _, c := range parts[:i] {
+			cx0, cy0, cx1, cy1 := extent(c)
+			if horizontal {
+				ax0, ax1, cx0, cx1 = ay0, ay1, cy0, cy1
+			}
+			if max(cx0-ax1, ax0-cx1) < gap {
+				return nil
+			}
+		}
 	}
 	for _, b := range apart {
 		bx0, by0, bx1, by1 := extent(b)

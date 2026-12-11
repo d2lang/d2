@@ -676,6 +676,48 @@ func TestBoundScopesTurnPartsClearOfAFrameInside(t *testing.T) {
 	}
 }
 
+// The slots of the strip of parts keep the gaps between the parts as they
+// stand, with the labels and loops that reach out of them (turnRow), so a gap
+// that a label narrows comes between two shapes in another order: in north,
+// in this diagram from the generator, the label under the person pine ends 15
+// pixels from the part flint -> clove -> moss, and turned, flint stood 15
+// pixels from pine. A scope whose parts stand nearer each other than blocks
+// keep apart keeps the order of its parts (partBlocks). The second diagram
+// runs right.
+func TestBoundScopesTurnPartsOnlyWhereTheyStandApart(t *testing.T) {
+	t.Parallel()
+	for _, s := range []boundSource{
+		{"left", []string{
+			"shape: hierarchy",
+			"direction: left",
+			"north: {shape: hierarchy; direction: left; coral -> hazel; thorn; clove -> moss; flint -> clove; moss; clove: {width: 110}; pine -> thorn; pine: {shape: person}; aspen; flint; coral; hazel; thorn -> aspen}",
+			"larch -> north.flint",
+			"vale -> north.coral",
+			"north.moss -> vale",
+			"north.moss -> larch",
+		}, []string{"north", "coral", "hazel", "thorn", "clove", "moss", "flint", "pine", "aspen", "larch", "vale"}},
+		{"right", []string{
+			"shape: hierarchy",
+			"direction: right",
+			"elm: {shape: hierarchy; direction: right; grove -> wren; grove: {height: 110}; coral; knoll -> coral; wren; brook: {width: 180}; clove -> brook; knoll: {shape: person}; clove}",
+			"slate -> quill",
+			"quill -> elm.knoll",
+			"elm.brook -> slate",
+			"elm.wren -> slate",
+			"elm.brook -> slate",
+		}, []string{"elm", "grove", "wren", "coral", "knoll", "brook", "clove", "slate", "quill"}},
+	} {
+		for variant, source := range s.variants() {
+			t.Run(s.name+"/"+variant, func(t *testing.T) {
+				t.Parallel()
+				g := compileAndLayoutBoundTALA(t, source)
+				requireKeywordScopesRanked(t, g)
+				requireKeywordChildrenApart(t, g)
+			})
+		}
+	}
+}
+
 // The drawing with the turns stands only if it adds no defect the inspection
 // counts (turnsHold): turning the rows of this diagram from the generator
 // would cross fewer connections but bring two to the same point on a shape,
