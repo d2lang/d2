@@ -1,6 +1,7 @@
 package hierarchy
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -49,40 +50,64 @@ func TestLaneKeepsItsPlaceWhereTheOrderTies(t *testing.T) {
 }
 
 // keepStoppedBlocks puts back a block that the alignment moved without lining
-// up any of its links, and only where the block keeps clear of its peers: b,
-// whose connection from top asks for x 100, goes back to 0 from 60, where a
-// lane stopped it; it stays at 100, where it lines that connection up; and it
-// stays at 60 when a peer now stands where it was.
+// up any of its links, where the move cost one, and only where the block keeps
+// clear of its peers: b, whose connection from top asks for x 100, goes back
+// to 0 from 60, where a lane stopped it; it stays at 100, where it lines that
+// connection up; it stays at 60 when a peer now stands where it was; and it
+// stays at 60 when no lane stands against it and the move bends nothing, as
+// where the alignment centers a lone fork between its two ends. But when top
+// stands at 200 and b's connection to side, below it at 0, ran straight, the
+// move to 60 bends that connection and lines up nothing, and b goes back.
 func TestKeepStoppedBlocksPutsBackOnlyBlocksStoppedShort(t *testing.T) {
 	for _, c := range []struct {
-		name      string
-		now, want float64
-		peer      bool
+		name             string
+		top, now, want   float64
+		peer, lane, side bool
 	}{
-		{"stopped short", 60, 0, false},
-		{"lined up", 100, 100, false},
-		{"no room where it was", 60, 60, true},
+		{"stopped short", 100, 60, 0, false, true, false},
+		{"lined up", 100, 100, 100, false, true, false},
+		{"no room where it was", 100, 60, 60, true, true, false},
+		{"not stopped by a lane", 100, 60, 60, false, false, false},
+		{"bends a link that ran straight", 200, 60, 0, false, false, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := layoutgraph.NewHierarchy()
-			h.LevelCount = 2
-			block := func(id layoutgraph.EntityID, x float64, level int) *compoundBlock {
-				n := layoutgraph.NewNode(id, 60, 60)
+			h.LevelCount = 3
+			node := func(id layoutgraph.EntityID, x, w float64, level int) *layoutgraph.Node {
+				n := layoutgraph.NewNode(id, w, 60)
 				n.TopLeft = geo.NewPoint(x, float64(level)*120)
 				n.Hierarchy = h
 				h.Levels()[n] = level
-				return &compoundBlock{original: n, proxy: n}
+				return n
 			}
-			top, b := block(1, 100, 0), block(2, c.now, 1)
+			block := func(id layoutgraph.EntityID, x float64, level int) *compoundBlock {
+				n := node(id, x, 60, level)
+				return &compoundBlock{original: n, proxy: n, members: []*layoutgraph.Node{n}}
+			}
+			top, b := block(1, c.top, 0), block(2, c.now, 1)
 			members := []*compoundBlock{top, b}
 			was := []geo.Point{*top.proxy.TopLeft, {X: 0, Y: 120}}
+			down := func(from, to *compoundBlock) compoundInterface {
+				return compoundInterface{from: from, to: to, fromOffset: geo.Point{X: 30, Y: 60}, toOffset: geo.Point{X: 30}}
+			}
+			links := []compoundInterface{down(top, b)}
+			if c.side {
+				side := block(4, 0, 2)
+				members = append(members, side)
+				was = append(was, *side.proxy.TopLeft)
+				links = append(links, down(b, side))
+			}
 			if c.peer {
 				peer := block(3, -40, 1)
 				members = append(members, peer)
 				was = append(was, *peer.proxy.TopLeft)
 			}
-			links := []compoundInterface{{from: top, to: b, fromOffset: geo.Point{X: 30, Y: 60}, toOffset: geo.Point{X: 30}}}
-			keepStoppedBlocks(members, members, links, was, false)
+			rows := members
+			if c.lane {
+				way := node(-1, c.now+60+layoutgraph.NodeGap+laneBeside, 1, 1)
+				rows = append(slices.Clone(members), &compoundBlock{original: way, proxy: way, beside: laneBeside})
+			}
+			keepStoppedBlocks(members, rows, links, was, false)
 			if got := b.proxy.TopLeft.X; got != c.want {
 				t.Errorf("b at x %v, want %v", got, c.want)
 			}

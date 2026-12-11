@@ -998,11 +998,17 @@ func (p *nestedPlacement) placeConnectedScopes(ctx context.Context, parent *layo
 }
 
 // keepStoppedBlocks puts back a block of members that the alignment moved
-// without lining up any of its links: a lane, which holds the way of a
-// connection through its row, stopped it short of the place its connection
-// asked for, so the move would bend that connection and straighten none. A
-// block goes back only where it keeps its order and room among the peers of
-// its row. was holds the places of members before the alignment.
+// without lining up any of its links, where the move cost one: fewer of its
+// links can run straight, their ends no longer facing each other across the
+// flow, or a lane, which holds the way of a connection through its row,
+// stopped it short of the place its connection asked for. Either way the move
+// straightens nothing: it bends a connection that ran straight, or leaves the
+// one it was for bent. A block stopped by a lane stands against it on the side
+// it moved toward. A block that moved for nothing else, as a lone fork that
+// the alignment centers between its two ends when neither runs straight,
+// keeps its move. A block goes back only where it keeps its order and room
+// among the peers of its row. was holds the places of members before the
+// alignment.
 func keepStoppedBlocks(members, rows []*compoundBlock, links []compoundInterface, was []geo.Point, horizontal bool) {
 	across := func(p geo.Point) float64 {
 		if horizontal {
@@ -1024,7 +1030,62 @@ func keepStoppedBlocks(members, rows []*compoundBlock, links []compoundInterface
 		}
 		return false
 	}
+	index := make(map[*compoundBlock]int, len(members))
+	for i, b := range members {
+		index[b] = i
+	}
+	// straight counts the links of b whose ends face each other across the
+	// flow, so that they can run straight, with members where they stood
+	// before the alignment, or where they stand now. An end on a block of one
+	// shape spans that shape; an end on a block of more is the point the link
+	// leaves from. A lane is no member: it stays where the alignment put it,
+	// so it counts where it stands now both times.
+	straight := func(b *compoundBlock, before bool) int {
+		at := func(x *compoundBlock) float64 {
+			if i, ok := index[x]; ok && before {
+				return across(was[i])
+			}
+			return across(*x.proxy.TopLeft)
+		}
+		reach := func(x *compoundBlock) float64 {
+			if len(x.members) == 1 {
+				return size(x) / 2
+			}
+			return 0.5
+		}
+		n := 0
+		for _, l := range links {
+			if (l.from == b || l.to == b) && math.Abs(at(l.from)+across(l.fromOffset)-at(l.to)-across(l.toOffset)) < reach(l.from)+reach(l.to) {
+				n++
+			}
+		}
+		return n
+	}
 	room := nestedRoom(horizontal)
+	// stopped reports whether the peer next to b on the side it moved
+	// toward, from at to now across the flow, is a lane that b stands
+	// against.
+	stopped := func(b *compoundBlock, at, now float64) bool {
+		var next *compoundBlock
+		gap := math.Inf(1)
+		for _, peer := range rows {
+			if peer == b || peer.proxy.HierarchyLevel() != b.proxy.HierarchyLevel() {
+				continue
+			}
+			start := across(*peer.proxy.TopLeft)
+			if (start > now) != (now > at) {
+				continue
+			}
+			d := start - now - size(b) - room(b, peer)
+			if now < at {
+				d = now - start - size(peer) - room(peer, b)
+			}
+			if d < gap {
+				next, gap = peer, d
+			}
+		}
+		return next != nil && len(next.members) == 0 && gap <= 0.5
+	}
 	for changed := true; changed; {
 		changed = false
 		for i, b := range members {
@@ -1032,6 +1093,9 @@ func keepStoppedBlocks(members, rows []*compoundBlock, links []compoundInterface
 				continue
 			}
 			at, now := across(was[i]), across(*b.proxy.TopLeft)
+			if straight(b, true) <= straight(b, false) && !stopped(b, at, now) {
+				continue
+			}
 			clear := true
 			for _, peer := range rows {
 				if peer == b || peer.proxy.HierarchyLevel() != b.proxy.HierarchyLevel() {
