@@ -482,6 +482,45 @@ func TestBoundScopesRowTurnsOnGeneratedDiagrams(t *testing.T) {
 	}
 }
 
+// The ranked parts of a scope stand side by side across the flow, and the rows
+// turn that strip too, so the connections from outside decide its order: in
+// server, the chain from billing, which worker reaches, goes to worker's side
+// and the chain from audit to client's, so worker -> server.billing does not
+// cross client -> server.audit. The second diagram runs right and has three
+// chains. Both come from the generator; each crossed in every variant with its
+// parts in written order.
+func TestBoundScopesOrderRankedPartsByConnectionsOutside(t *testing.T) {
+	t.Parallel()
+	for _, s := range []boundSource{
+		{"two chains", []string{
+			"shape: hierarchy",
+			"server: {shape: hierarchy; audit; trace; audit -> trace; billing; agent; billing -> agent}",
+			"notify -> client",
+			"orders -> worker",
+			"client -> server.audit",
+			"worker -> server.billing",
+			"server.audit -> metrics",
+		}, []string{"server", "audit", "trace", "billing", "agent", "notify", "client", "orders", "worker", "metrics"}},
+		{"three chains", []string{
+			"shape: hierarchy",
+			"direction: right",
+			"portal: {shape: hierarchy; router; search; router -> search; render; index; render -> index; users; alerts; users -> alerts}",
+			"audit -> metrics",
+			"audit -> queue",
+			"batch -> vault",
+			"vault -> portal.router",
+			"queue -> portal.render",
+			"metrics -> portal.users",
+			"portal.router -> client",
+		}, []string{"portal", "router", "search", "render", "index", "users", "alerts", "audit", "metrics", "queue", "batch", "vault", "client"}},
+	} {
+		t.Run(s.name, func(t *testing.T) {
+			t.Parallel()
+			requireUncrossedBoundScopes(t, s)
+		})
+	}
+}
+
 // The drawing with the turns stands only if it adds no defect the inspection
 // counts (turnsHold): turning the rows of this diagram from the generator
 // would cross fewer connections but bring two to the same point on a shape,

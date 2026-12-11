@@ -38,8 +38,8 @@ type blockRow struct {
 }
 
 // keepRows records the rows of scope's blocks for turnRows: the blocks of each
-// rank of each ranked part when ranked, else the one row of blocks that
-// nothing inside scope joins.
+// rank of each ranked part and the strip of its ranked parts when ranked, else
+// the one row of blocks that nothing inside scope joins.
 func (p *nestedPlacement) keepRows(scope *layoutgraph.Node, blocks []*compoundBlock, ranked, horizontal bool) {
 	type rank struct {
 		h     *layoutgraph.Hierarchy
@@ -66,6 +66,11 @@ func (p *nestedPlacement) keepRows(scope *layoutgraph.Node, blocks []*compoundBl
 			rows = append(rows, blockRow{byRank[r], horizontal, scope})
 		}
 	}
+	if ranked {
+		if parts := partBlocks(blocks); len(parts) > 1 {
+			rows = append(rows, blockRow{parts, horizontal, scope})
+		}
+	}
 	if len(rows) == 0 {
 		return
 	}
@@ -84,6 +89,56 @@ const turnWork = limits.MaxEngineWorkUnits / 16
 
 // errTurnWork stops turnRows when its rows need more work than turnWork.
 var errTurnWork = errors.New("turning rows needs more than its work")
+
+// partBlocks returns a block for each ranked part of a ranked scope, for the
+// strip in which the scope stacks its separate parts across the flow. Its box
+// holds the boxes of the blocks of the part, its loops reach as far as their
+// margins, and it moves with all their shapes and its box. A single block that
+// stands apart keeps its place: turning those too crossed fewer connections
+// where the turns are judged, but more in some drawings once their routes were
+// finished.
+func partBlocks(blocks []*compoundBlock) []*compoundBlock {
+	var parts []*compoundBlock
+	byPart := make(map[*layoutgraph.Hierarchy]*compoundBlock)
+	for _, b := range blocks {
+		h := b.proxy.Hierarchy
+		if h == nil {
+			continue
+		}
+		x0, y0 := b.original.TopLeft.X, b.original.TopLeft.Y
+		x1, y1 := x0+b.original.Width, y0+b.original.Height
+		part := byPart[h]
+		if part == nil {
+			box := layoutgraph.NewNode(0, x1-x0, y1-y0)
+			box.TopLeft = geo.NewPoint(x0, y0)
+			box.LoopOffsets = make(map[geo.Orientation]float64)
+			part = &compoundBlock{original: box, members: []*layoutgraph.Node{box}}
+			parts = append(parts, part)
+			byPart[h] = part
+		} else {
+			box := part.original
+			x0, y0 = min(x0, box.TopLeft.X), min(y0, box.TopLeft.Y)
+			x1, y1 = max(x1, box.TopLeft.X+box.Width), max(y1, box.TopLeft.Y+box.Height)
+			box.TopLeft = geo.NewPoint(x0, y0)
+			box.Width, box.Height = x1-x0, y1-y0
+		}
+		part.members = append(part.members, b.members...)
+	}
+	for _, b := range blocks {
+		part := byPart[b.proxy.Hierarchy]
+		if part == nil {
+			continue
+		}
+		box := part.original
+		left, top, right, bottom := b.margins()
+		reach := box.LoopOffsets
+		reach[geo.Left] = max(reach[geo.Left], box.TopLeft.X-b.original.TopLeft.X+left)
+		reach[geo.Top] = max(reach[geo.Top], box.TopLeft.Y-b.original.TopLeft.Y+top)
+		reach[geo.Right] = max(reach[geo.Right], b.original.TopLeft.X+b.original.Width+right-box.TopLeft.X-box.Width)
+		reach[geo.Bottom] = max(reach[geo.Bottom], b.original.TopLeft.Y+b.original.Height+bottom-box.TopLeft.Y-box.Height)
+	}
+	return parts
+}
 
 // turnRows puts the blocks of the rows that keepRows recorded inside members,
 // the blocks of one ranked part, in other orders across when that crosses
@@ -149,6 +204,18 @@ func (p *nestedPlacement) turnRows(members []*compoundBlock) (bool, error) {
 		}
 		return n, nil
 	}
+	// middle is where the middle of a block of a row stands among the placed
+	// members. The box of a part (partBlocks) is no shape of theirs, but it
+	// moves with the shapes in it.
+	middle := func(b *compoundBlock) geo.Point {
+		c := b.original.Center()
+		for _, m := range b.members {
+			if o := blockOf[m]; o != nil {
+				return geo.Point{X: c.X - o.original.TopLeft.X + o.proxy.TopLeft.X, Y: c.Y - o.original.TopLeft.Y + o.proxy.TopLeft.Y}
+			}
+		}
+		return *c
+	}
 	// moved holds how far each row has moved each of its blocks.
 	moved := make([]map[*compoundBlock]float64, len(rows))
 	undo := func(i int, sign float64) {
@@ -181,7 +248,7 @@ func (p *nestedPlacement) turnRows(members []*compoundBlock) (bool, error) {
 	along := make([]float64, len(rows))
 	for i, row := range rows {
 		for _, b := range row.blocks {
-			c := at(b.original)
+			c := middle(b)
 			if row.horizontal {
 				along[i] += c.X
 			} else {
