@@ -312,6 +312,10 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if best.elasticKeywordOrder {
 		elasticCtx = hierarchy.WithKeywordOrder(elasticCtx)
 	}
+	best, err = considerKeywordFlowAxisBars(elasticCtx, graph, input, seeds, placementSeed, best, supportsRouteRefinements(graph))
+	if err != nil {
+		return err
+	}
 	preElastic := best
 	best, err = considerElasticStretch(elasticCtx, graph, input, best)
 	if err != nil {

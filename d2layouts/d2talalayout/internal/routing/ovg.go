@@ -353,13 +353,24 @@ func (ovg *OVG) addPorts(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 		} else if handled {
 			continue
 		}
+		kwCount, kwHoriz := keywordFlowFacePortCount(g, node, guard)
 		// most shapes have 12 ports (3 on each side)
-		ovg.Ports[node] = make([]*OVGNode, 0, 12)
+		ovg.Ports[node] = make([]*OVGNode, 0, 12+2*kwCount)
+		sideDirs := [4]geo.Orientation{geo.Top, geo.Left, geo.Bottom, geo.Right}
 		for i, relativePoints := range node.Shape.SnapPointPercentages() {
 			if err := guard.step(); err != nil {
 				return err
 			}
-			for _, point := range relativePoints {
+			direction := sideDirs[i]
+			if kwCount > 3 && ((kwHoriz && (direction == geo.Left || direction == geo.Right)) ||
+				(!kwHoriz && (direction == geo.Top || direction == geo.Bottom))) {
+				if err := ovg.addUniformFlowFacePorts(node, direction, kwCount, guard); err != nil {
+					return err
+				}
+				continue
+			}
+			mid := len(relativePoints) / 2
+			for j, point := range relativePoints {
 				if err := guard.step(); err != nil {
 					return err
 				}
@@ -368,26 +379,18 @@ func (ovg *OVG) addPorts(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 					return err
 				}
 				ovg.Ports[node] = append(ovg.Ports[node], port)
-				var direction geo.Orientation
-				if i == 0 {
-					direction = geo.Top
-				} else if i == 1 {
-					direction = geo.Left
-				} else if i == 2 {
-					direction = geo.Bottom
-				} else if i == 3 {
-					direction = geo.Right
-				}
-				port.addPortOwner(node, direction, false)
+				port.addPortOwner(node, direction, kwCount > 3 && j == mid)
 			}
 		}
 
 		ports := ovg.Ports[node]
-		for _, index := range node.Shape.CenterPortIndices() {
-			if err := guard.step(); err != nil {
-				return err
+		if kwCount <= 3 {
+			for _, index := range node.Shape.CenterPortIndices() {
+				if err := guard.step(); err != nil {
+					return err
+				}
+				ports[index].setCenterPort(node)
 			}
-			ports[index].setCenterPort(node)
 		}
 
 		if err := ovg.addElasticMultiPorts(g, node, guard); err != nil {
@@ -400,6 +403,56 @@ func (ovg *OVG) addPorts(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 		}
 	}
 	return guard.check()
+}
+
+func keywordFlowFacePortCount(g *layoutgraph.Graph, node *layoutgraph.Node, guard *ovgBuildGuard) (int, bool) {
+	if !guard.keywordFacePorts || g == nil || node == nil || node.TopLeft == nil || !g.HasHierarchyKeyword(node.Container) ||
+		node.IsContainer() || node.IsTable() || node.IsClass() || node.IsInvisible ||
+		node.Is3D || node.IsMultiple || !node.Shape.IsRectangular() ||
+		node.ShapeType() == shape.REAL_SQUARE_TYPE || len(node.Edges) < 4 {
+		return 0, false
+	}
+	horizontal := g.Direction(node.Container).IsHorizontal()
+	faceLen := node.Width
+	if horizontal {
+		faceLen = node.Height
+	}
+	slots := int(math.Floor((faceLen-32.0)/25.0)) + 1
+	count := min(len(node.Edges), min(maxDynamicFacePorts, slots))
+	if count <= 3 {
+		return 0, false
+	}
+	return count, horizontal
+}
+
+func (ovg *OVG) addUniformFlowFacePorts(node *layoutgraph.Node, side geo.Orientation, count int, guard *ovgBuildGuard) error {
+	faceLen := node.Width
+	if side == geo.Left || side == geo.Right {
+		faceLen = node.Height
+	}
+	usable := faceLen - 32.0
+	for j := 0; j < count; j++ {
+		if err := guard.step(); err != nil {
+			return err
+		}
+		offset := math.Round(16.0 + usable*float64(j)/float64(count-1))
+		pt := geo.NewPoint(node.TopLeft.X+offset, node.TopLeft.Y)
+		switch side {
+		case geo.Bottom:
+			pt.Y = node.TopLeft.Y + node.Height
+		case geo.Left:
+			pt.X, pt.Y = node.TopLeft.X, node.TopLeft.Y+offset
+		case geo.Right:
+			pt.X, pt.Y = node.TopLeft.X+node.Width, node.TopLeft.Y+offset
+		}
+		port, err := guard.addPoint(ovg, pt)
+		if err != nil {
+			return err
+		}
+		ovg.Ports[node] = append(ovg.Ports[node], port)
+		port.addPortOwner(node, side, true)
+	}
+	return nil
 }
 
 func isElasticMultiPortShape(node *layoutgraph.Node) bool {
@@ -1757,7 +1810,7 @@ func (ovg *OVG) addTunnels(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 		}
 		involvesDiamond := isDiamondNode(tunnel.EntryA.Node) || isDiamondNode(tunnel.EntryB.Node)
 		involvesTable := tunnel.EntryA.Node.IsTable() || tunnel.EntryB.Node.IsTable()
-		preserveExistingPort := involvesDiamond || guard.directedFacePorts
+		preserveExistingPort := involvesDiamond || guard.directedFacePorts || guard.keywordFacePorts
 		if preserveExistingPort {
 			_, aExists := ovg.OccupiedPoints[*tunnel.EntryA.OVGNode.Point]
 			_, bExists := ovg.OccupiedPoints[*tunnel.EntryB.OVGNode.Point]

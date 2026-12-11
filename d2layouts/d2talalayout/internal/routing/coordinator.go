@@ -492,6 +492,22 @@ func useDirectedFacePorts(ctx context.Context) bool {
 	return v
 }
 
+type keywordFacePortsKey struct{}
+
+// WithKeywordFacePorts opts a routing call into placing evenly-spaced flow-face
+// ports on wide multi-edge rectangular leaves inside shape: hierarchy scopes.
+func WithKeywordFacePorts(ctx context.Context) context.Context {
+	return context.WithValue(ctx, keywordFacePortsKey{}, true)
+}
+
+func useKeywordFacePorts(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(keywordFacePortsKey{}).(bool)
+	return v
+}
+
 type elasticMultiPortsKey struct{}
 
 // WithElasticMultiPorts opts a routing call into supplementing the default
