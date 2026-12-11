@@ -278,3 +278,42 @@ func TestValidateInvalidLayout(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateRetiredDagreLayout(t *testing.T) {
+	const input = "a -> b"
+	for _, tc := range []struct {
+		name string
+		args []string
+		env  []string
+	}{
+		{"flag_dagre", []string{"validate", "--layout=dagre"}, nil},
+		{"flag_dagre_mixed_case", []string{"validate", "--layout=DaGrE"}, nil},
+		{"env_dagre", []string{"validate"}, []string{"D2_LAYOUT=dagre"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout bytes.Buffer
+			args := append([]string{"d2"}, tc.args...)
+			state := &xmain.TestState{
+				Run:    Run,
+				Env:    xos.NewEnv(tc.env),
+				Args:   append(args, "-"),
+				PWD:    t.TempDir(),
+				Stdin:  strings.NewReader(input),
+				Stdout: &stdout,
+			}
+			state.Start(t, t.Context())
+			defer state.Cleanup(t)
+			err := state.Wait(t.Context())
+			var usage xmain.UsageError
+			if !errors.As(err, &usage) {
+				t.Fatalf("expected usage error, got %v", err)
+			}
+			if !strings.Contains(err.Error(), "has been removed") || !strings.Contains(err.Error(), "tala") {
+				t.Fatalf("error = %q, want removed-dagre migration message", err.Error())
+			}
+			if stdout.Len() != 0 {
+				t.Fatalf("expected empty stdout on retired layout, got %q", stdout.String())
+			}
+		})
+	}
+}

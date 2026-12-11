@@ -427,6 +427,11 @@ container.child -> outside
       }
       await rejects(d2.validate(source, { layout: "dagre" }), /dagre.*removed/i);
       await rejects(d2.compile("", { layout: "dagre" }), /dagre.*removed/i);
+      await rejects(d2.compile(source, { layout: "DAGRE" }), /dagre.*removed/i);
+      await rejects(
+        d2.compile("vars.d2-config.layout-engine: custom\na -> b"),
+        /layout option 'custom' not recognized/i
+      );
     } finally {
       await d2.dispose();
     }

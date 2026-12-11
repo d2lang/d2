@@ -282,6 +282,13 @@ Select the layout engine. The default is TALA. Use
 to select ELK. Run
 .Nm d2 layout
 to list the engines in this build.
+.It Fl -tala-seeds Ar seeds
+Comma-separated integer seeds for TALA layout search.
+The default is 1,2,3.
+Diagram settings in
+.Li vars.d2-config.data.tala-seeds
+take precedence over this flag and
+.Ev D2_TALA_SEEDS .
 .It Fl -elk-algorithm Ar algorithm
 Select the ELK layout algorithm. The default is layered.
 Other choices for connected diagrams are force, stress, mrtree and radial.
@@ -522,6 +529,8 @@ Many flags can also be set with environment variables.
 See -w[atch] flag.
 .It Ev D2_LAYOUT
 See -l[ayout] flag.
+.It Ev D2_TALA_SEEDS
+See --tala-seeds flag.
 .It Ev D2_THEME
 See -t[heme] flag.
 .It Ev D2_DARK_THEME

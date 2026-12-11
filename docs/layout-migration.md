@@ -1,14 +1,14 @@
 # Moving from Dagre to TALA
 
-The release after v0.11.0 removes Dagre and makes TALA the built-in default.
+D2 v0.12.0 removes Dagre and makes TALA the built-in default.
 A file with no engine selected will render with TALA. If you already select ELK,
 you can keep that selection.
 
 ## Check how your diagrams will look
 
-Save a Dagre rendering with D2 v0.11.0. If the source sets Dagre spacing
-options, remove them after saving this reference. Then use the new D2 binary
-to preview the new TALA default.
+Save a Dagre rendering with D2 v0.11.0. If the source sets `vars.d2-config.layout-engine: dagre`
+or Dagre spacing options, remove or update them after saving this reference. Then use
+the new D2 binary to preview the new TALA default.
 
 ```sh
 /path/to/d2-v0.11.0 --layout=dagre diagram.d2 before.svg

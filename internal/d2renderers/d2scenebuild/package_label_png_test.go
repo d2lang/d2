@@ -56,7 +56,7 @@ func TestPackageCodeLabelPNGKeepsNotchClear(t *testing.T) {
 			layout: talaLayout,
 		},
 		{
-			name: "dagre top-center go code label keeps package notch clear",
+			name: "tala top-center go code label keeps package notch clear",
 			script: `x: |go
   hi
 | {

@@ -70,8 +70,8 @@ It follows the XDG standards, installs `d2` properly into a Unix hierarchy path
 allows for easy uninstall. You can easily adjust the used path with `--prefix`.
 
 Some other niceties are that it'll tell you if you need to adjust `$PATH` or `$MANPATH` to
-access `d2` and its manpages. For releases that bundle TALA, select it with
-`d2 --layout=tala`; run `d2 layout` to check the installed engines.
+access `d2` and its manpages. TALA is the built-in default layout engine; select ELK with
+`d2 --layout=elk` or run `d2 layout` to check the installed engines.
 This installer installs only D2 and rejects the obsolete `--tala` option before
 installation. Omit that option when installing D2. Older D2 releases require the
 separate plugin available from the [legacy TALA releases](https://github.com/terrastruct/TALA/releases).

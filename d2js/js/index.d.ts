@@ -193,7 +193,7 @@ export interface Config
       | "darkThemeOverrides"
     >,
     Pick<CompileOptions, "animateDuration"> {
-  /** Layout engine configured in source (`vars.d2-config.layout-engine`). */
+  /** Resolved layout engine (`"tala"` by default, or the engine configured in source or compile options). */
   layoutEngine?: string | null;
   /** User-defined configuration data embedded from `vars.d2-config.data`. */
   data?: { [key: string]: any };

@@ -373,10 +373,10 @@ func parseCompileRequest(args []js.Value) (*CompileRequest, error) {
 }
 
 func validateLayoutOption(layout string) error {
-	switch layout {
-	case "tala", "elk":
+	switch {
+	case layout == "tala" || layout == "elk":
 		return nil
-	case "dagre":
+	case strings.EqualFold(layout, "dagre"):
 		return &WASMError{Message: d2layoutfeatures.RemovedDagreMessage, Code: 400}
 	default:
 		return &WASMError{Message: fmt.Sprintf("layout option '%s' not recognized", layout), Code: 400}
@@ -446,6 +446,11 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 		if pe, ok := err.(*d2parser.ParseError); ok {
 			errs, _ := json.Marshal(pe.Errors)
 			return nil, &WASMError{Message: string(errs), Code: 400}
+		}
+		if msg, ok := strings.CutPrefix(err.Error(), "unknown layout engine "); ok {
+			if name, _, found := strings.Cut(msg, ";"); found {
+				return nil, &WASMError{Message: fmt.Sprintf("layout option '%s' not recognized", strings.Trim(name, `"`)), Code: 400}
+			}
 		}
 		return nil, &WASMError{Message: err.Error(), Code: 500}
 	}

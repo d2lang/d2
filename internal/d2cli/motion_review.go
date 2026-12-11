@@ -68,6 +68,9 @@ func runMotionReview(ctx context.Context, ms *xmain.State, command, inputPath, o
 		return err
 	}
 	syncRenderOptsFromConfig(&renderOpts, diagram.Config)
+	if !isBuiltinLayout(*diagram.Config.LayoutEngine) {
+		return layoutNotFound(*diagram.Config.LayoutEngine)
+	}
 	if err := d2layoutfeatures.Check(*diagram.Config.LayoutEngine, graph); err != nil {
 		return err
 	}

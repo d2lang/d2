@@ -18,4 +18,15 @@ func TestRetiredLayoutConfig(t *testing.T) {
 			t.Errorf("%s: unexpected diagnostic: %+v", setting, d)
 		}
 	}
+
+	// Substituted layout-engine values should report the diagnostic on the
+	// layout-engine assignment line rather than the variable definition.
+	subSrc := "vars: {\n  eng: dagre\n  d2-config.layout-engine: ${eng}\n}\n"
+	report, err := d2compiler.Validate("retired-sub.d2", strings.NewReader(subSrc), nil)
+	if err != nil || report.Valid || len(report.Diagnostics) != 1 {
+		t.Fatalf("substituted layout-engine: report=%+v err=%v", report, err)
+	}
+	if d := report.Diagnostics[0]; d.Line != 3 || !strings.Contains(d.Message, "has been removed") {
+		t.Fatalf("substituted layout-engine diagnostic = %+v, want line 3 removed-dagre error", d)
+	}
 }

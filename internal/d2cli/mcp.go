@@ -26,8 +26,7 @@ import (
 
 const mcpInstructions = `D2 turns text into diagrams: software architecture, sequence, entity-relationship and class diagrams. It is not for charts, Gantt charts or mind maps.
 Workflow: call guide once per conversation, write D2, call render, look at the image, fix and render again. Use check for source errors and advisory warnings. For animated diagrams, use storyboard to see the timeline in one image and lint_motion to find pacing and continuity issues.
-Use plain identifiers for names and quoted strings for labels, for example api: "API gateway".
-Pass layout "tala" for architecture diagrams with nested containers.`
+Use plain identifiers for names and quoted strings for labels, for example api: "API gateway".`
 
 type mcpConfig struct {
 	root    string // absolute directory, or "" for no file access

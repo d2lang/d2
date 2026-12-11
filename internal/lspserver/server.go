@@ -10,6 +10,7 @@ import (
 	"log"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/d2lang/d2/d2compiler"
@@ -255,10 +256,10 @@ func (s *Server) initialize(params json.RawMessage) (any, *rpcError) {
 		}
 	}
 	if layout := p.InitializationOptions.Layout; layout != nil {
-		switch *layout {
-		case "dagre":
+		switch {
+		case strings.EqualFold(*layout, "dagre"):
 			return nil, &rpcError{-32602, d2layoutfeatures.RemovedDagreMessage}
-		case "elk", "tala":
+		case *layout == "elk" || *layout == "tala":
 			opts.WarningLayout = *layout
 		default:
 			return nil, &rpcError{-32602, "initializationOptions.layout must be tala or elk"}
