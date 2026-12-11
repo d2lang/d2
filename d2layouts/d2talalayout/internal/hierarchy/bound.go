@@ -533,6 +533,9 @@ func (p *nestedPlacement) makeRoom(parent, child *layoutgraph.Node, width, heigh
 			}
 		}
 	}
+	// Fitting a parent that is not a rectangle round its content again can
+	// move child with the rest of it: the lines its old box ended on move too.
+	x, y = child.TopLeft.X+width, child.TopLeft.Y+height
 	if child.Height < height {
 		if made != nil {
 			made[1].lost = true
@@ -558,9 +561,9 @@ func (p *nestedPlacement) makeRoom(parent, child *layoutgraph.Node, width, heigh
 // between a shape that moves and one that stays running the way it ran, with
 // that gap and the room for its label between them. Then a container that
 // reaches across line, parent among them, ends as far past its shapes as it
-// did. Another container round a bound scope moves whole or not at all
-// (rigidUnit). Nothing moves when a shape with a fixed position would have
-// to.
+// did. Child stays where it is, and another container round a bound scope
+// moves whole or not at all (rigidUnit). Nothing moves when a shape with a
+// fixed position would have to.
 func (p *nestedPlacement) closeUp(parent, child *layoutgraph.Node, line, lost float64, alongX bool) {
 	g := p.g
 	span := func(n *layoutgraph.Node) (lo, hi, acrossLo, acrossHi float64) {
@@ -574,6 +577,10 @@ func (p *nestedPlacement) closeUp(parent, child *layoutgraph.Node, line, lost fl
 	var movers, stays []*layoutgraph.Node
 	for _, n := range g.Nodes {
 		if n == parent || n.TopLeft == nil || (n != child && n.IsDescendantOf(child)) || (parent != nil && !n.IsDescendantOf(parent)) {
+			continue
+		}
+		if n == child {
+			stays = append(stays, n)
 			continue
 		}
 		at := start(n)
@@ -695,7 +702,7 @@ func (p *nestedPlacement) closeUp(parent, child *layoutgraph.Node, line, lost fl
 	var fits []fit
 	deepest := 0
 	for _, c := range stays {
-		if !fitted(c) || p.rigidUnit(parent, child, c) != nil {
+		if c == child || !fitted(c) || p.rigidUnit(parent, child, c) != nil {
 			continue
 		}
 		_, hi, _, _ := span(c)

@@ -8,6 +8,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/shape"
 )
 
 // writeKeyword marks scope, the diagram when nil, the way the adapter marks a
@@ -596,6 +597,53 @@ func TestSettleMakesRoomForEachScopeOnItsOwn(t *testing.T) {
 		}
 		holds(t, box, scopes)
 	})
+}
+
+// A scope with the keyword inside a circle, with a shape far to its right,
+// grows across and shrinks along when it is ranked. The circle is fitted
+// round its content again, which moves the scope down with the rest of it,
+// further than the scope was tall: the room given back below the scope is
+// measured from where the scope is now, so the scope keeps its inside.
+func TestMakeRoomFollowsTheScopeTheCircleMoved(t *testing.T) {
+	g, order, add := nestedTestGraph()
+	at := func(parent *layoutgraph.Node, x, y, w, h float64) *layoutgraph.Node {
+		n := add(parent, w, h)
+		n.TopLeft = geo.NewPoint(x, y)
+		return n
+	}
+	round := at(nil, 0, 0, 2000, 400)
+	round.SetShape(shape.CIRCLE_TYPE)
+	scope := at(round, 30, 50, 150, 300)
+	writeKeyword(g, scope)
+	g.Directions[scope] = geo.Right
+	frame := at(scope, 40, 90, 120, 100)
+	a, b := at(frame, 50, 100, 40, 30), at(frame, 50, 150, 40, 30)
+	connectFixedHierarchyTestEdge(g, a, b)
+	last := at(scope, 40, 230, 60, 40)
+	connectFixedHierarchyTestEdge(g, b, last)
+	at(round, 1800, 50, 60, 40)
+	if bound := BoundScopes(g); len(bound) != 1 || !bound[scope] {
+		t.Fatalf("bound scopes %v, want the scope", bound)
+	}
+	top := scope.TopLeft.Y
+	changed, _, err := PlaceBound(t.Context(), g, order, nil, map[*layoutgraph.Node]bool{}, false)
+	if err != nil || !changed {
+		t.Fatalf("changed %v, err %v", changed, err)
+	}
+	if scope.Width <= 150 || scope.Height >= 300 {
+		t.Fatalf("the scope is %vx%v, so it did not grow across and shrink along", scope.Width, scope.Height)
+	}
+	if scope.TopLeft.Y-top < 300 {
+		t.Fatalf("the circle moved the scope down by %v, want more than it was tall", scope.TopLeft.Y-top)
+	}
+	for _, n := range []*layoutgraph.Node{frame, a, b, last} {
+		c := n.Container
+		if n.TopLeft.X < c.TopLeft.X-1 || n.TopLeft.Y < c.TopLeft.Y-1 ||
+			n.TopLeft.X+n.Width > c.TopLeft.X+c.Width+1 || n.TopLeft.Y+n.Height > c.TopLeft.Y+c.Height+1 {
+			t.Errorf("shape %d at %v, %vx%v, reaches out of %d at %v, %vx%v",
+				n.ID, *n.TopLeft, n.Width, n.Height, c.ID, *c.TopLeft, c.Width, c.Height)
+		}
+	}
 }
 
 // A container kept as it is keeps the hierarchies, nears and clusters of its
