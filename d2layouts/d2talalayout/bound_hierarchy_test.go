@@ -15,6 +15,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
@@ -773,6 +774,42 @@ func TestBoundPlacementFits(t *testing.T) {
 		if got := boundPlacementFits(g); got != tc.fits {
 			t.Errorf("%d shapes and %d connections: fits %v, want %v", tc.nodes, tc.edges, got, tc.fits)
 		}
+	}
+}
+
+// The bound placement takes the lined-up ranks when the plain ranks hide an
+// end that the lined-up ones show, at no more than one crossing inside for
+// each end shown (plainHidesEnds): ranked plainly, this diagram from the
+// generator brings the connections from both shapes in worker to one point on
+// top of orders, where one arrowhead hides the other; lined up, report stands
+// over orders and the three connections end apart.
+func TestBoundScopesShowEndsThePlainRanksHide(t *testing.T) {
+	t.Parallel()
+	s := boundSource{"hidden", []string{
+		"shape: hierarchy",
+		"events: {shape: hierarchy; worker {ingest; server}; report; router; report <-> worker; worker.ingest -> router}",
+		"parser: {shape: hierarchy; orders}",
+		"events.report -> parser.orders",
+		"events.worker.ingest -> parser.orders",
+		"events.worker.server -> parser.orders",
+	}, []string{"events", "worker", "ingest", "server", "report", "router", "parser", "orders"}}
+	for variant, source := range s.variants() {
+		t.Run(variant, func(t *testing.T) {
+			t.Parallel()
+			g := compileAndLayoutBoundTALA(t, source)
+			requireKeywordScopesRanked(t, g)
+			lg := layoutgraph.NewGraph()
+			if _, err := translateGraph(t.Context(), g, lg, true); err != nil {
+				t.Fatal(err)
+			}
+			m, err := quality.Inspect(t.Context(), lg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m.HiddenTerminals != 0 {
+				t.Errorf("%d hidden ends, want none", m.HiddenTerminals)
+			}
+		})
 	}
 }
 

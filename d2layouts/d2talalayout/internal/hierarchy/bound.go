@@ -334,6 +334,14 @@ func unrankedFramePart(pairs [][2]*layoutgraph.Node) bool {
 	return false
 }
 
+type boundWorkKey struct{}
+
+// WithBoundWork returns a context under which PlaceBound may do at most units
+// of work, in place of the engine's budget (limits.MaxEngineWorkUnits).
+func WithBoundWork(ctx context.Context, units int64) context.Context {
+	return context.WithValue(ctx, boundWorkKey{}, units)
+}
+
 // PlaceBound ranks the scopes of BoundScopes. Each one's direct children
 // become blocks at the size their own layout gave them, and every connection
 // ranks in the lowest scope that holds both its ends, between the blocks that
@@ -354,7 +362,11 @@ func PlaceBound(ctx context.Context, g *layoutgraph.Graph, order map[layoutgraph
 	if len(bound) == 0 {
 		return false, false, nil
 	}
-	guard, err := limits.NewWorkGuard(ctx, "Bound hierarchy", limits.MaxEngineWorkUnits)
+	limit := limits.MaxEngineWorkUnits
+	if units, ok := ctx.Value(boundWorkKey{}).(int64); ok {
+		limit = units
+	}
+	guard, err := limits.NewWorkGuard(ctx, "Bound hierarchy", limit)
 	if err != nil {
 		return false, false, err
 	}

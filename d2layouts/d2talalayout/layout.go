@@ -600,7 +600,7 @@ func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput
 	if err != nil {
 		return nil, err
 	}
-	if !nestedDone && ranks != nil {
+	if !nestedDone && ranks != nil && workCtx.Value(boundDrawingKey{}) == nil {
 		best, err = considerNestedTrialInstead(workCtx, graph, input, unbound, best, ranks, &budget, func(nested seedResult) (seedResult, error) {
 			return finish(nested, unboundPending, nil)
 		})
@@ -611,6 +611,12 @@ func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput
 	*selected = best
 	return ranks, nil
 }
+
+// boundDrawingKey, in a context, keeps the finished bound drawing where the
+// nested trial's would win (considerNestedTrialInstead). The tests of the
+// bound placement lay out under it, so that they check the bound drawing
+// itself.
+type boundDrawingKey struct{}
 
 // considerNestedTrialInstead lays out the drawing that the bound placement
 // started from with the nested trial instead (considerNestedHierarchy),
