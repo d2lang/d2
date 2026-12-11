@@ -98,7 +98,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # exact numeric tool arguments and the SDK's stdio frame limit.
 # Multi-start DFS crossing minimization and scored flow-axis hub bars for
 # shape: hierarchy bring macOS/amd64 to 48,194,576 bytes.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48210000}
+# Keeping shape: hierarchy {orthogonal: false} in its scope brings macOS/amd64
+# from 48,206,960 to 48,236,000 bytes.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48245000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -130,7 +132,9 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48210000}
 # archive from 19,948,498 to 19,956,731 bytes.
 # Allow 15,000 bytes for multi-start DFS crossing minimization, scored
 # flow-axis hub bars, and safe nested hierarchy placement for shape: hierarchy.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19975000}
+# Allow 15,000 bytes for keeping shape: hierarchy {orthogonal: false} in its
+# scope, which brings the macOS/amd64 archive from 19,974,216 to 19,985,461 bytes.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19990000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
