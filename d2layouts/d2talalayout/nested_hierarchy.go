@@ -89,6 +89,7 @@ func placeBoundScopesWith(ctx context.Context, source *d2graph.Graph, input seed
 		ctx = hierarchy.WithLocalOrder(hierarchy.WithRowTurns(ctx, true, nil))
 		first = ctx
 	}
+	turns := wide
 	lined, moved, failed, err := buildBoundPlacement(first, source, input, incumbent, true)
 	if err != nil || lined.graph == nil {
 		return keptSeed(incumbent, lined), failed, err
@@ -105,16 +106,31 @@ func placeBoundScopesWith(ctx context.Context, source *d2graph.Graph, input seed
 			return keptSeed(incumbent, lined), false, err
 		}
 		if !holds {
-			lined, moved = kept, keptMoved
-			ctx = hierarchy.WithRowTurns(ctx, true, nil)
+			lined, moved, turns = kept, keptMoved, false
 		}
 	}
 	if !moved {
 		return keptSeed(incumbent, lined), false, nil
 	}
-	plain, _, _, err := buildBoundPlacement(ctx, source, input, incumbent, false)
+	var plainTurned bool
+	plain, _, _, err := buildBoundPlacement(hierarchy.WithRowTurns(ctx, !turns, &plainTurned), source, input, incumbent, false)
 	if err != nil || plain.graph == nil {
 		return keptSeed(incumbent, lined), false, err
+	}
+	if plainTurned {
+		// The rows turn in the plain ranks too, and there as well the drawings
+		// decide whether the turns stand.
+		kept, _, _, err := buildBoundPlacement(hierarchy.WithRowTurns(ctx, true, nil), source, input, incumbent, false)
+		if err != nil {
+			return keptSeed(incumbent, lined), false, err
+		}
+		holds, err := turnsHold(ctx, kept, plain)
+		if err != nil {
+			return keptSeed(incumbent, lined), false, err
+		}
+		if !holds {
+			plain = kept
+		}
 	}
 	holds, err := linedUpHolds(ctx, plain, lined)
 	if err == nil && !holds {

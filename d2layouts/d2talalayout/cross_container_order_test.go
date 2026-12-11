@@ -364,7 +364,7 @@ func TestBoundScopesTurnRowsTowardTheirConnections(t *testing.T) {
 // in all, and then a turn the fewer crossings do not need is undone
 // (turnRows); and the drawing with the turns replaces the one without only
 // when it crosses less without growing or, crossing as much, scores better
-// (turnsHold).
+// (turnsHold), in the plain ranks as in the lined-up ones.
 func TestBoundScopesRowTurnsOnGeneratedDiagrams(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -440,6 +440,17 @@ func TestBoundScopesRowTurnsOnGeneratedDiagrams(t *testing.T) {
 			"files.orders -> deploy.worker",
 			"files.replica -> deploy.queue.index",
 		}, []string{"files", "replica", "orders", "deploy", "mailer", "worker", "store", "queue", "ingest", "alerts", "index", "server"}}, 2},
+		{boundSource{"plain ranks too", []string{
+			"shape: hierarchy",
+			"direction: right",
+			"report: {shape: hierarchy; cache; jobs; trace; router; cache -> jobs; jobs -> trace; trace -> router; gateway: {shape: hierarchy; api; loader; api -> loader}; gateway.api -> trace}",
+			"config: {shape: hierarchy; search; vault; backup; search -> vault; vault -> backup; portal: {shape: hierarchy; server; billing; server -> billing}; portal.server -> search}",
+			"agent",
+			"metrics",
+			"config.search -> report.gateway.api",
+			"metrics -> config.vault",
+			"metrics -> report.cache",
+		}, []string{"report", "cache", "jobs", "trace", "router", "gateway", "api", "loader", "config", "search", "vault", "backup", "portal", "server", "billing", "agent", "metrics"}}, 2},
 	} {
 		t.Run(c.s.name, func(t *testing.T) {
 			t.Parallel()
