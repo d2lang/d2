@@ -69,6 +69,15 @@ func TestFinishSpacingSkipsAnnotations(t *testing.T) {
 	}
 }
 
+// A container with shape: hierarchy {orthogonal: false} redraws only its own
+// connections after the finishing passes, so it does not stop them.
+func TestFinishSpacingRunsAroundNonOrthogonalScopes(t *testing.T) {
+	g, _ := directionTestInput(t, "a -> box.x\nbox: {\n  shape: hierarchy {orthogonal: false}\n  x -> y\n}")
+	if !canFinishSpacing(g) {
+		t.Fatal("a container with the option stops the finishing passes for the whole drawing")
+	}
+}
+
 func TestFinishSpacingLeavesSpaceForWideMarkers(t *testing.T) {
 	t.Parallel()
 	_, in := directionTestInput(t, "a -> b: {style.stroke-width: 15; target-arrowhead.shape: diamond}\nc -> d")

@@ -83,9 +83,11 @@ func hasFinishGeometry(g *d2graph.Graph) bool {
 	if g.Parent != nil || len(g.Steps) != 0 || len(g.Scenarios) != 0 {
 		return false
 	}
-	// Non-orthogonal hierarchies replace routes after seed selection.
+	// A scope with shape: hierarchy {orthogonal: false} only redraws its own
+	// connections after these passes, so it does not stop them for the
+	// rest of the drawing.
 	for _, n := range g.Objects {
-		if n.Annotation != nil || n.IsNonOrthogonalHierarchy() {
+		if n.Annotation != nil {
 			return false
 		}
 	}

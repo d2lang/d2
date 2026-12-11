@@ -499,7 +499,7 @@ func layoutDenseComponent(
 
 	routeDenseEdges(levels, chains, portCross, rankBands, gapBounds, orthoTracks, horizontal, reversedFlow, opts.RouteStyle)
 	if labeledTotal > 0 {
-		deconflictDenseEdgeLabels(comp.Nodes, chains)
+		deconflictDenseEdgeLabels(comp.Nodes, chains, nil)
 	}
 	return totalCrossings, nil
 }
@@ -2168,9 +2168,16 @@ func denseNodeCenter(n *layoutgraph.Node, horizontal bool) (cross, rank, cSize, 
 	return n.TopLeft.X + n.Width/2, n.TopLeft.Y + n.Height/2, n.Width, n.Height
 }
 
+// minTakenPortGap is half the room a gap needs, between two connection ends a
+// port must leave room for or between one and a corner of the face, before a
+// port goes in it.
+const minTakenPortGap = 8.0
+
 // spreadCrossFacePorts orders and spreads cross-edge departure/arrival ports across
 // every shared node face and counts parallel multi-edges connecting the same pair.
-func spreadCrossFacePorts(specs []denseCrossSpec, horizontal bool) map[densePairKey]int {
+// taken holds, per face, where connections that keep their own routes end; the
+// ports on such a face go in the gaps between those ends.
+func spreadCrossFacePorts(specs []denseCrossSpec, horizontal bool, taken map[denseNodeFaceKey][]float64) map[densePairKey]int {
 	type stub struct {
 		idx       int
 		peerCross float64
@@ -2204,13 +2211,119 @@ func spreadCrossFacePorts(specs []denseCrossSpec, horizontal bool) map[densePair
 			}
 		}
 	}
+	if len(taken) == 0 {
+		return pairTotal
+	}
+	// Each port takes the gap its connection's other end points to, as spread
+	// above, so that it does not cross the connection it makes room for.
+	others := make([][2]float64, len(specs))
+	for i, sp := range specs {
+		others[i] = [2]float64{sp.topCross, sp.botCross}
+	}
+	for k, stubs := range byFace {
+		cc, _, span, _ := denseNodeCenter(k.n, horizontal)
+		lo, hi := cc-span/2, cc+span/2
+		bounds := []float64{lo}
+		for _, at := range taken[k] {
+			if at > lo && at < hi {
+				bounds = append(bounds, at)
+			}
+		}
+		if len(bounds) == 1 {
+			continue
+		}
+		sort.Float64s(bounds[1:])
+		bounds = append(bounds, hi)
+		gaps := make([][]stub, len(bounds)-1)
+		for _, st := range stubs {
+			other := others[st.idx][1]
+			if !st.topEnd {
+				other = others[st.idx][0]
+			}
+			gi := pickTakenPortGap(bounds, other)
+			gaps[gi] = append(gaps[gi], st)
+		}
+		for gi, in := range gaps {
+			for j, st := range in {
+				pos := bounds[gi] + (bounds[gi+1]-bounds[gi])*float64(j+1)/float64(len(in)+1)
+				if st.topEnd {
+					specs[st.idx].topCross = pos
+				} else {
+					specs[st.idx].botCross = pos
+				}
+			}
+		}
+	}
 	return pairTotal
 }
 
-// RouteNonOrthogonalSubgraphEdges re-routes an explicit subset of edges (for
-// nested `shape: hierarchy { orthogonal: false }` containers inside an
-// otherwise orthogonal diagram) using the same straight-when-unobstructed +
-// obstacle-avoiding smooth arc router without moving any placed nodes.
+// pickTakenPortGap returns which gap between taken ends (bounds holds the face's
+// two corners around them) a port aimed at at goes in: the one holding at, else
+// the nearest one, among the gaps with room for a port; the widest if none has.
+func pickTakenPortGap(bounds []float64, at float64) int {
+	best, widest := -1, 0
+	bestDist := math.Inf(1)
+	for i := 0; i+1 < len(bounds); i++ {
+		if bounds[i+1]-bounds[i] > bounds[widest+1]-bounds[widest] {
+			widest = i
+		}
+		if bounds[i+1]-bounds[i] < 2*minTakenPortGap {
+			continue
+		}
+		d := max(bounds[i]-at, at-bounds[i+1], 0)
+		if d < bestDist {
+			best, bestDist = i, d
+		}
+	}
+	if best < 0 {
+		return widest
+	}
+	return best
+}
+
+// takenFacePorts finds where the visible connections other than routed ones
+// end on the faces the routed ones use: the face toward the flow and the face
+// away from it. An end belongs to the face on its side of its shape's center,
+// so an end on a slanted outline counts too; an end on a side of a box sits
+// at a corner of the face, which no gap counts.
+func takenFacePorts(g *layoutgraph.Graph, routed map[*layoutgraph.Edge]bool, horizontal bool, flowSign float64) map[denseNodeFaceKey][]float64 {
+	var taken map[denseNodeFaceKey][]float64
+	for _, e := range g.Edges {
+		if e == nil || routed[e] || e.IsInvisible || len(e.Points) < 2 {
+			continue
+		}
+		for i, n := range []*layoutgraph.Node{e.From, e.To} {
+			if n == nil || n.TopLeft == nil {
+				continue
+			}
+			p := e.Points[0]
+			if i == 1 {
+				p = e.Points[len(e.Points)-1]
+			}
+			pc, pr := p.X, p.Y
+			if horizontal {
+				pc, pr = p.Y, p.X
+			}
+			_, r, _, rs := denseNodeCenter(n, horizontal)
+			down := math.Abs(pr - (r + flowSign*rs/2))
+			up := math.Abs(pr - (r - flowSign*rs/2))
+			if taken == nil {
+				taken = make(map[denseNodeFaceKey][]float64)
+			}
+			k := denseNodeFaceKey{n, down <= up}
+			taken[k] = append(taken[k], pc)
+		}
+	}
+	return taken
+}
+
+// RouteNonOrthogonalSubgraphEdges curves the given connections of one scope, a
+// container or the diagram, whose direction is dir, without moving any shape:
+// straight where nothing is in the way, else around the obstacles. A curve
+// that passes through more boxes than its connection's route, or through as
+// many and crosses more connections than the route, or as many while meeting
+// an end almost along its face, follows that route instead, with rounded
+// corners.
 func RouteNonOrthogonalSubgraphEdges(g *layoutgraph.Graph, edges []*layoutgraph.Edge, dir geo.Orientation) {
 	if g == nil || len(edges) == 0 {
 		return
@@ -2250,120 +2363,321 @@ func RouteNonOrthogonalSubgraphEdges(g *layoutgraph.Graph, edges []*layoutgraph.
 			allObs = append(allObs, makeObsBox(n, horizontal, flowSign))
 		}
 	}
+	// A curve into a container passes over the container but goes around its
+	// label, so the label is an obstacle of its own.
+	for _, n := range g.Nodes {
+		if n == nil || n.TopLeft == nil || n.IsInvisible || !n.IsContainer() || n.Label == nil {
+			continue
+		}
+		if l := n.Label; l.Position != label.Unset && l.Width > 0 && l.Height > 0 {
+			ob := makeObsBox(n, horizontal, flowSign)
+			tl := n.LabelTopLeft(l.Position, l.Width, l.Height)
+			c, r, cs, rs := tl.X, tl.Y, l.Width, l.Height
+			if horizontal {
+				c, r, cs, rs = tl.Y, tl.X, l.Height, l.Width
+			}
+			ob.isContainer = false
+			ob.cLo, ob.cHi = c, c+cs
+			ob.uLo, ob.uHi = min(flowSign*r, flowSign*(r+rs)), max(flowSign*r, flowSign*(r+rs))
+			allObs = append(allObs, ob)
+		}
+	}
 
-	specs := make([]denseCrossSpec, 0, len(edges))
+	// Every connection here comes with the route the layout gave it, which
+	// goes around the shapes; a curve that is worse than that route follows it.
+	routes := make(map[*layoutgraph.Edge][]*geo.Point, len(edges))
 	for _, e := range edges {
-		if e == nil || e.IsLoop() || e.IsInvisible || e.From == nil || e.To == nil || e.From.TopLeft == nil || e.To.TopLeft == nil {
-			continue
+		if e != nil && !e.IsCurve {
+			routes[e] = e.Points
 		}
-		if e.From != e.To && (isAnc(e.From, e.To) || isAnc(e.To, e.From)) {
-			continue
+	}
+	// hits counts the boxes the cubic chain pts from src to dst passes through.
+	hits := func(pts []*geo.Point, src, dst *layoutgraph.Node) int {
+		n := 0
+		for _, ob := range allObs {
+			for i := 0; i+3 < len(pts); i += 3 {
+				if !cubicClearsObs(toCU(pts[i]), toCU(pts[i+1]), toCU(pts[i+2]), toCU(pts[i+3]), []obsBox{ob}, src, dst, isAnc, 1) {
+					n++
+					break
+				}
+			}
 		}
-		topN, botN, rev := e.From, e.To, false
-		cTop, rTop, _, rsTop := denseNodeCenter(topN, horizontal)
-		cBot, rBot, _, rsBot := denseNodeCenter(botN, horizontal)
-		if flowSign*rTop > flowSign*rBot {
-			topN, botN, rev = botN, topN, true
-			cTop, cBot, rTop, rBot, rsTop, rsBot = cBot, cTop, rBot, rTop, rsBot, rsTop
-		}
-		specs = append(specs, denseCrossSpec{
-			edge: e, topN: topN, botN: botN, reversed: rev,
-			sameRank: math.Abs(rBot-rTop) <= (rsTop+rsBot)*0.35,
-			topCross: cTop, botCross: cBot,
+		return n
+	}
+	// rounded is e's route with a corner rounded where the curve that cuts it
+	// meets nothing the corner itself does not meet.
+	rounded := func(e *layoutgraph.Edge) []*geo.Point {
+		return roundedRoute(routes[e], 48, func(a, c1, c2, b, p *geo.Point) bool {
+			ca, cb, cp := toCU(a), toCU(b), toCU(p)
+			for _, ob := range allObs {
+				if !cubicClearsObs(ca, toCU(c1), toCU(c2), cb, []obsBox{ob}, e.From, e.To, isAnc, 1) &&
+					!segHitsBoxCU(ca, cp, ob.cLo-1, ob.cHi+1, ob.uLo-1, ob.uHi+1) && !segHitsBoxCU(cp, cb, ob.cLo-1, ob.cHi+1, ob.uLo-1, ob.uHi+1) {
+					return false
+				}
+			}
+			return true
 		})
 	}
-	pairTotal := spreadCrossFacePorts(specs, horizontal)
-	pairSeen := make(map[densePairKey]int, len(pairTotal))
-	detourUsed := make(map[detourSideKey]int)
-	var labelChains []*denseEdgeChain
+	// flat reports whether the curve pts from src to dst meets either shape at
+	// under about 12 degrees to the side of its box the end lies on.
+	flat := func(pts []*geo.Point, src, dst *layoutgraph.Node) bool {
+		end := func(p, q *geo.Point, n *layoutgraph.Node) bool {
+			x0, y0 := n.TopLeft.X, n.TopLeft.Y
+			tx, ty := math.Abs(q.X-p.X), math.Abs(q.Y-p.Y)
+			across := tx
+			if min(math.Abs(p.Y-y0), math.Abs(p.Y-y0-n.Height)) <= min(math.Abs(p.X-x0), math.Abs(p.X-x0-n.Width)) {
+				across = ty
+			}
+			return across < 0.2*math.Hypot(tx, ty)
+		}
+		k := len(pts)
+		return end(pts[0], pts[1], src) || end(pts[k-1], pts[k-2], dst)
+	}
 
-	for _, sp := range specs {
-		e, topN, botN := sp.edge, sp.topN, sp.botN
-		pk := densePairKey{min(topN.ID, botN.ID), max(topN.ID, botN.ID)}
-		total, slot := pairTotal[pk], pairSeen[pk]
-		pairSeen[pk] = slot + 1
-		if e.HasTableColumn() {
-			if pts, isCurve, ok := routeDenseTableColumnEdge(e, slot, DenseRouteSpline); ok {
-				e.Points = pts
-				e.IsCurve = isCurve
-				if e.Label != nil {
-					e.Label.Position = label.UnlockedMiddle
-					e.LabelPercentage = 0.5
-				}
-				labelChains = append(labelChains, &denseEdgeChain{edge: e})
+	// curve routes todo and returns the connections it curved, and whether
+	// every one of them kept its curve.
+	curve := func(todo []*layoutgraph.Edge) (curved []*layoutgraph.Edge, all bool) {
+		specs := make([]denseCrossSpec, 0, len(todo))
+		for _, e := range todo {
+			if e == nil || e.IsLoop() || e.IsInvisible || e.From == nil || e.To == nil || e.From.TopLeft == nil || e.To.TopLeft == nil {
 				continue
 			}
-		}
-		cTop, rTop, csTop, rsTop := denseNodeCenter(topN, horizontal)
-		cBot, rBot, csBot, rsBot := denseNodeCenter(botN, horizontal)
-
-		var pts []*geo.Point
-		if sp.sameRank {
-			sign := 1.0
-			if cTop > cBot {
-				sign = -1.0
+			if e.From != e.To && (isAnc(e.From, e.To) || isAnc(e.To, e.From)) {
+				continue
 			}
-			p0 := clipToNodeShape(topN, makePt(cTop+sign*csTop/2, rTop), makePt(cBot-sign*csBot/2, rBot))
-			p1 := clipToNodeShape(botN, makePt(cBot-sign*csBot/2, rBot), p0)
-			if _, hit := firstHitObs(toCU(p0), toCU(p1), allObs, topN, botN, isAnc, 4.0); hit {
-				// Arch smoothly around intermediate siblings on the same rank.
-				faceRank := max(rTop+flowSign*rsTop/2, rBot+flowSign*rsBot/2)
-				if flowSign < 0 {
-					faceRank = min(rTop+flowSign*rsTop/2, rBot+flowSign*rsBot/2)
+			topN, botN, rev := e.From, e.To, false
+			cTop, rTop, _, rsTop := denseNodeCenter(topN, horizontal)
+			cBot, rBot, _, rsBot := denseNodeCenter(botN, horizontal)
+			if flowSign*rTop > flowSign*rBot {
+				topN, botN, rev = botN, topN, true
+				cTop, cBot, rTop, rBot, rsTop, rsBot = cBot, cTop, rBot, rTop, rsBot, rsTop
+			}
+			specs = append(specs, denseCrossSpec{
+				edge: e, topN: topN, botN: botN, reversed: rev,
+				sameRank: math.Abs(rBot-rTop) <= (rsTop+rsBot)*0.35,
+				topCross: cTop, botCross: cBot,
+			})
+		}
+		routed := make(map[*layoutgraph.Edge]bool, len(specs))
+		for _, sp := range specs {
+			routed[sp.edge] = true
+		}
+		pairTotal := spreadCrossFacePorts(specs, horizontal, takenFacePorts(g, routed, horizontal, flowSign))
+		pairSeen := make(map[densePairKey]int, len(pairTotal))
+		detourUsed := make(map[detourSideKey]int)
+		all = true
+
+		for _, sp := range specs {
+			e, topN, botN := sp.edge, sp.topN, sp.botN
+			pk := densePairKey{min(topN.ID, botN.ID), max(topN.ID, botN.ID)}
+			total, slot := pairTotal[pk], pairSeen[pk]
+			pairSeen[pk] = slot + 1
+			if e.HasTableColumn() {
+				if pts, isCurve, ok := routeDenseTableColumnEdge(e, slot, DenseRouteSpline); ok {
+					e.Points = pts
+					e.IsCurve = isCurve
+					curved = append(curved, e)
+					continue
 				}
-				archRank := faceRank + flowSign*(28.0+float64(slot)*10.0)
-				a0 := clipToNodeShape(topN, makePt(cTop, rTop+flowSign*rsTop/2), makePt(cTop, rTop))
-				a1 := clipToNodeShape(botN, makePt(cBot, rBot+flowSign*rsBot/2), makePt(cBot, rBot))
-				pts = []*geo.Point{a0, makePt(cTop, archRank), makePt(cBot, archRank), a1}
-			} else if total <= 1 {
-				pts = []*geo.Point{
-					p0,
-					geo.NewPoint(p0.X+(p1.X-p0.X)/3, p0.Y+(p1.Y-p0.Y)/3),
-					geo.NewPoint(p0.X+2*(p1.X-p0.X)/3, p0.Y+2*(p1.Y-p0.Y)/3),
-					p1,
+			}
+			cTop, rTop, csTop, rsTop := denseNodeCenter(topN, horizontal)
+			cBot, rBot, csBot, rsBot := denseNodeCenter(botN, horizontal)
+
+			var pts []*geo.Point
+			if sp.sameRank {
+				sign := 1.0
+				if cTop > cBot {
+					sign = -1.0
+				}
+				p0 := clipToNodeShape(topN, makePt(cTop+sign*csTop/2, rTop), makePt(cBot-sign*csBot/2, rBot))
+				p1 := clipToNodeShape(botN, makePt(cBot-sign*csBot/2, rBot), p0)
+				if _, hit := firstHitObs(toCU(p0), toCU(p1), allObs, topN, botN, isAnc, 4.0); hit {
+					// Arch smoothly around intermediate siblings on the same rank.
+					faceRank := max(rTop+flowSign*rsTop/2, rBot+flowSign*rsBot/2)
+					if flowSign < 0 {
+						faceRank = min(rTop+flowSign*rsTop/2, rBot+flowSign*rsBot/2)
+					}
+					archRank := faceRank + flowSign*(28.0+float64(slot)*10.0)
+					a0 := clipToNodeShape(topN, makePt(cTop, rTop+flowSign*rsTop/2), makePt(cTop, rTop))
+					a1 := clipToNodeShape(botN, makePt(cBot, rBot+flowSign*rsBot/2), makePt(cBot, rBot))
+					pts = []*geo.Point{a0, makePt(cTop, archRank), makePt(cBot, archRank), a1}
+				} else if total <= 1 {
+					pts = []*geo.Point{
+						p0,
+						geo.NewPoint(p0.X+(p1.X-p0.X)/3, p0.Y+(p1.Y-p0.Y)/3),
+						geo.NewPoint(p0.X+2*(p1.X-p0.X)/3, p0.Y+2*(p1.Y-p0.Y)/3),
+						p1,
+					}
+				} else {
+					off := (float64(slot) - float64(total-1)/2) * 16.0
+					midC := (cTop + cBot) / 2
+					pts = []*geo.Point{p0, makePt(midC-(midC-cTop)*0.25, (rTop+rBot)/2+off), makePt(midC+(cBot-midC)*0.25, (rTop+rBot)/2+off), p1}
 				}
 			} else {
-				off := (float64(slot) - float64(total-1)/2) * 16.0
-				midC := (cTop + cBot) / 2
-				pts = []*geo.Point{p0, makePt(midC-(midC-cTop)*0.25, (rTop+rBot)/2+off), makePt(midC+(cBot-midC)*0.25, (rTop+rBot)/2+off), p1}
-			}
-		} else {
-			topPort := clipToNodeShape(topN, makePt(sp.topCross, rTop+flowSign*rsTop/2), makePt(sp.topCross, rTop))
-			botPort := clipToNodeShape(botN, makePt(sp.botCross, rBot-flowSign*rsBot/2), makePt(sp.botCross, rBot))
-			start, end := toCU(topPort), toCU(botPort)
-			if end.u > start.u+1.0 {
-				if total <= 1 {
-					if _, hit := firstHitObs(start, end, allObs, topN, botN, isAnc, 8.0); !hit {
-						pts = straightCubicPoints(topPort, botPort, start, end, makePt, flowSign)
+				topPort := clipToNodeShape(topN, makePt(sp.topCross, rTop+flowSign*rsTop/2), makePt(sp.topCross, rTop))
+				botPort := clipToNodeShape(botN, makePt(sp.botCross, rBot-flowSign*rsBot/2), makePt(sp.botCross, rBot))
+				start, end := toCU(topPort), toCU(botPort)
+				if end.u > start.u+1.0 {
+					if total <= 1 {
+						if _, hit := firstHitObs(start, end, allObs, topN, botN, isAnc, 8.0); !hit {
+							pts = straightCubicPoints(topPort, botPort, start, end, makePt, flowSign)
+						}
+					}
+					if len(pts) < 4 {
+						verts := detourAroundObstacles(start, end, nil, allObs, topN, botN, isAnc, detourUsed)
+						clears := func(p0, c1, c2, p3 cuPt) bool {
+							return cubicClearsObs(p0, c1, c2, p3, allObs, topN, botN, isAnc, 3.5)
+						}
+						if fitted, ok := fitFunnelSpline(verts, topPort, botPort, slot, total, clears, false, makePt, flowSign); ok {
+							pts = fitted
+						}
 					}
 				}
 				if len(pts) < 4 {
-					verts := detourAroundObstacles(start, end, nil, allObs, topN, botN, isAnc, detourUsed)
-					clears := func(p0, c1, c2, p3 cuPt) bool {
-						return cubicClearsObs(p0, c1, c2, p3, allObs, topN, botN, isAnc, 3.5)
-					}
-					if fitted, ok := fitFunnelSpline(verts, topPort, botPort, slot, total, clears, false, makePt, flowSign); ok {
-						pts = fitted
+					pts = straightCubicPoints(topPort, botPort, start, end, makePt, flowSign)
+				}
+			}
+			if sp.reversed {
+				slices.Reverse(pts)
+			}
+			if len(routes[e]) >= 2 {
+				if n := hits(pts, topN, botN); n > 0 {
+					if alt := rounded(e); len(alt) >= 4 && hits(alt, topN, botN) < n {
+						e.Points, e.IsCurve, all = alt, true, false
+						continue
 					}
 				}
 			}
-			if len(pts) < 4 {
-				pts = straightCubicPoints(topPort, botPort, start, end, makePt, flowSign)
+			e.Points, e.IsCurve = sanitizeDenseCubic(pts)
+			curved = append(curved, e)
+		}
+
+		// A curve that crosses more connections than the route it replaces,
+		// or as many and meets an end almost along its face, follows that
+		// route too, if the route passes through no more boxes than the curve.
+		flats := make([]flatRoute, len(g.Edges))
+		index := make(map[*layoutgraph.Edge]int, len(g.Edges))
+		for j, o := range g.Edges {
+			if o != nil && !o.IsInvisible && !o.IsLoop() {
+				flats[j], index[o] = flattenRoute(o.Points, o.IsCurve), j
 			}
 		}
-		if sp.reversed {
-			slices.Reverse(pts)
+		crossings := func(self int, a *flatRoute) int {
+			n := 0
+			for j := range flats {
+				if j != self {
+					n += a.crossings(&flats[j])
+				}
+			}
+			return n
 		}
-		e.Points, e.IsCurve = sanitizeDenseCubic(pts)
+		kept := curved[:0]
+		for _, e := range curved {
+			if j, ok := index[e]; ok && len(routes[e]) >= 2 && !e.HasTableColumn() {
+				if alt := rounded(e); len(alt) >= 4 && hits(alt, e.From, e.To) <= hits(e.Points, e.From, e.To) {
+					f := flattenRoute(alt, true)
+					if ac, cc := crossings(j, &f), crossings(j, &flats[j]); ac < cc || ac == cc && flat(e.Points, e.From, e.To) {
+						e.Points, flats[j], all = alt, f, false
+						continue
+					}
+				}
+			}
+			kept = append(kept, e)
+		}
+		return kept, all
+	}
+
+	// Once some connections follow their routes, the others are curved again,
+	// around the ends of those routes and against their crossings.
+	curved, all := curve(edges)
+	for pass := 0; !all && len(curved) > 0 && pass < 8; pass++ {
+		curved, all = curve(curved)
+	}
+	if len(curved) == 0 {
+		return
+	}
+
+	// The labels go along the curves, clear of the other connections' lines.
+	mine := make(map[*layoutgraph.Edge]bool, len(curved))
+	chains := make([]*denseEdgeChain, 0, len(g.Edges))
+	for _, e := range curved {
 		if e.Label != nil {
 			e.Label.Position = label.UnlockedMiddle
 			e.LabelPercentage = 0.5
 		}
-		labelChains = append(labelChains, &denseEdgeChain{edge: e})
+		mine[e] = true
+		chains = append(chains, &denseEdgeChain{edge: e})
 	}
-	if len(labelChains) > 0 {
-		deconflictDenseEdgeLabels(collectLabelAvoidBoxes(g), labelChains)
+	for _, o := range g.Edges {
+		if o != nil && !mine[o] && !o.IsInvisible && !o.IsLoop() {
+			chains = append(chains, &denseEdgeChain{edge: &layoutgraph.Edge{Points: o.Points, IsCurve: o.IsCurve}})
+		}
 	}
+	var containers []*layoutgraph.Node
+	for _, n := range g.Nodes {
+		if n != nil && n.TopLeft != nil && !n.IsInvisible && n.IsContainer() {
+			containers = append(containers, n)
+		}
+	}
+	deconflictDenseEdgeLabels(collectLabelAvoidBoxes(g), chains, containers)
+}
+
+// along is the point t of the way from a to b.
+//
+//go:noinline
+func along(a, b *geo.Point, t float64) *geo.Point {
+	return geo.NewPoint(a.X+(b.X-a.X)*t, a.Y+(b.Y-a.Y)*t)
+}
+
+// roundedRoute follows route with cubic curves, straight along its runs and
+// round at its corners. A corner p is cut by a curve a c1 c2 b from up to
+// maxRadius before p to as far after it, halved until clear accepts the curve,
+// else the corner stays square. The control points c1 and c2 sit next to p, so
+// a label placed along the control points stays where it is on the route.
+func roundedRoute(route []*geo.Point, maxRadius float64, clear func(a, c1, c2, b, p *geo.Point) bool) []*geo.Point {
+	pts := make([]*geo.Point, 0, len(route))
+	for _, p := range route {
+		n := len(pts)
+		if n > 0 && math.Hypot(p.X-pts[n-1].X, p.Y-pts[n-1].Y) < 0.01 {
+			continue
+		}
+		if n >= 2 {
+			// A point along a straight run is no corner.
+			ux, uy, vx, vy := pts[n-1].X-pts[n-2].X, pts[n-1].Y-pts[n-2].Y, p.X-pts[n-1].X, p.Y-pts[n-1].Y
+			if math.Abs(ux*vy-uy*vx) <= 1e-6*math.Hypot(ux, uy)*math.Hypot(vx, vy) && ux*vx+uy*vy > 0 {
+				pts[n-1] = p
+				continue
+			}
+		}
+		pts = append(pts, p)
+	}
+	if len(pts) < 2 {
+		return nil
+	}
+	out := []*geo.Point{pts[0]}
+	for i := 1; i < len(pts); i++ {
+		p := pts[i]
+		arc := []*geo.Point{p}
+		if i+1 < len(pts) {
+			prev, next := pts[i-1], pts[i+1]
+			lin, lout := math.Hypot(p.X-prev.X, p.Y-prev.Y), math.Hypot(next.X-p.X, next.Y-p.Y)
+			// A route that turns back on itself keeps that corner square.
+			if (p.X-prev.X)*(next.X-p.X)+(p.Y-prev.Y)*(next.Y-p.Y) > -1e-6*lin*lout {
+				for r := min(maxRadius, lin/2, lout/2); r >= 1; r /= 2 {
+					a, b := along(p, prev, r/lin), along(p, next, r/lout)
+					if c1, c2 := along(a, p, 0.95), along(b, p, 0.95); clear(a, c1, c2, b, p) {
+						arc = []*geo.Point{a, c1, c2, b}
+						break
+					}
+				}
+			}
+		}
+		if s := out[len(out)-1]; math.Hypot(arc[0].X-s.X, arc[0].Y-s.Y) >= 0.03 {
+			out = append(out, along(s, arc[0], 1.0/3), along(s, arc[0], 2.0/3), arc[0])
+		}
+		out = append(out, arc[1:]...)
+	}
+	return out
 }
 
 // --- Geometry Primitives & Label Deconfliction ---
@@ -2486,7 +2800,10 @@ func collectLabelAvoidBoxes(g *layoutgraph.Graph) []*layoutgraph.Node {
 	return avoid
 }
 
-func deconflictDenseEdgeLabels(nodes []*layoutgraph.Node, chains []*denseEdgeChain) {
+// deconflictDenseEdgeLabels places the labels of chains along their curves,
+// clear of nodes and of each other, and off the edges of borders where the
+// curve leaves room.
+func deconflictDenseEdgeLabels(nodes []*layoutgraph.Node, chains []*denseEdgeChain, borders []*layoutgraph.Node) {
 	type box2D struct{ x1, y1, x2, y2 float64 }
 	overlaps := func(a, b box2D) bool {
 		return a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1
@@ -2498,13 +2815,19 @@ func deconflictDenseEdgeLabels(nodes []*layoutgraph.Node, chains []*denseEdgeCha
 			nodeBoxes = append(nodeBoxes, box2D{n.TopLeft.X - 3, n.TopLeft.Y - 3, n.TopLeft.X + n.Width + 3, n.TopLeft.Y + n.Height + 3})
 		}
 	}
+	var borderBoxes []box2D
+	for _, n := range borders {
+		if n != nil && n.TopLeft != nil && n.Width > 0 && n.Height > 0 {
+			borderBoxes = append(borderBoxes, box2D{n.TopLeft.X, n.TopLeft.Y, n.TopLeft.X + n.Width, n.TopLeft.Y + n.Height})
+		}
+	}
 
 	flatEdges := make([][]geo.Point, len(chains))
 	cumLens := make([][]float64, len(chains))
 	edgeBounds := make([]box2D, len(chains))
 	var labeledIdx []int
 	for i, ch := range chains {
-		pts := sampleDenseEdgeRoute(ch.edge)
+		pts := sampleRoute(ch.edge.Points, ch.edge.IsCurve)
 		flatEdges[i] = pts
 		if len(pts) < 2 {
 			continue
@@ -2559,6 +2882,11 @@ func deconflictDenseEdgeLabels(nodes []*layoutgraph.Node, chains []*denseEdgeCha
 		cost := math.Abs(pct-0.50) * 6.0
 		for _, nb := range nodeBoxes {
 			if overlaps(lb, nb) {
+				cost += 2000.0
+			}
+		}
+		for _, bb := range borderBoxes {
+			if overlaps(lb, bb) && (lb.x1 < bb.x1 || lb.y1 < bb.y1 || lb.x2 > bb.x2 || lb.y2 > bb.y2) {
 				cost += 2000.0
 			}
 		}
@@ -2703,33 +3031,57 @@ func CountGeometricCrossings(g *layoutgraph.Graph) int64 {
 	if g == nil || len(g.Edges) < 2 {
 		return 0
 	}
-	type sampledEdge struct {
-		pts        []geo.Point
-		minX, minY float64
-		maxX, maxY float64
-	}
-	sampled := make([]sampledEdge, 0, len(g.Edges))
+	sampled := make([]flatRoute, 0, len(g.Edges))
 	for _, e := range g.Edges {
 		if e == nil || e.IsInvisible || e.IsLoop() || len(e.Points) < 2 {
 			continue
 		}
-		pts := sampleDenseEdgeRoute(e)
-		if len(pts) < 2 {
-			continue
+		if f := flattenRoute(e.Points, e.IsCurve); len(f.pts) >= 2 {
+			sampled = append(sampled, f)
 		}
-		se := sampledEdge{
-			pts:  pts,
-			minX: pts[0].X, minY: pts[0].Y,
-			maxX: pts[0].X, maxY: pts[0].Y,
-		}
-		for _, p := range pts[1:] {
-			se.minX = min(se.minX, p.X)
-			se.minY = min(se.minY, p.Y)
-			se.maxX = max(se.maxX, p.X)
-			se.maxY = max(se.maxY, p.Y)
-		}
-		sampled = append(sampled, se)
 	}
+	var total int64
+	for i := range sampled {
+		for j := i + 1; j < len(sampled); j++ {
+			total += int64(sampled[i].crossings(&sampled[j]))
+		}
+	}
+	return total
+}
+
+// flatRoute is a route as a polyline, its curves sampled, with its bounds.
+type flatRoute struct {
+	pts                    []geo.Point
+	minX, minY, maxX, maxY float64
+}
+
+func flattenRoute(route []*geo.Point, isCurve bool) flatRoute {
+	f := flatRoute{pts: sampleRoute(route, isCurve), minX: math.Inf(1), minY: math.Inf(1), maxX: math.Inf(-1), maxY: math.Inf(-1)}
+	for _, p := range f.pts {
+		f.minX, f.minY, f.maxX, f.maxY = min(f.minX, p.X), min(f.minY, p.Y), max(f.maxX, p.X), max(f.maxY, p.Y)
+	}
+	return f
+}
+
+// crossings counts the points where a and b cross.
+func (a *flatRoute) crossings(b *flatRoute) int {
+	if a.maxX < b.minX || b.maxX < a.minX || a.maxY < b.minY || b.maxY < a.minY {
+		return 0
+	}
+	n := 0
+	for i := 0; i+1 < len(a.pts); i++ {
+		for k := 0; k+1 < len(b.pts); k++ {
+			if strictlyCross(a.pts[i], a.pts[i+1], b.pts[k], b.pts[k+1]) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// strictlyCross reports whether segments a1-a2 and b1-b2 cross at a point
+// inside both, not at an end they share.
+func strictlyCross(a1, a2, b1, b2 geo.Point) bool {
 	const eps = 1e-6
 	cross2D := func(o, a, b geo.Point) float64 {
 		return (a.X-o.X)*(b.Y-o.Y) - (a.Y-o.Y)*(b.X-o.X)
@@ -2737,61 +3089,42 @@ func CountGeometricCrossings(g *layoutgraph.Graph) int64 {
 	samePt := func(a, b geo.Point) bool {
 		return math.Abs(a.X-b.X) < 1e-3 && math.Abs(a.Y-b.Y) < 1e-3
 	}
-	strictCross := func(a1, a2, b1, b2 geo.Point) bool {
-		if max(a1.X, a2.X) < min(b1.X, b2.X) || max(b1.X, b2.X) < min(a1.X, a2.X) ||
-			max(a1.Y, a2.Y) < min(b1.Y, b2.Y) || max(b1.Y, b2.Y) < min(a1.Y, a2.Y) {
-			return false
-		}
-		if samePt(a1, b1) || samePt(a1, b2) || samePt(a2, b1) || samePt(a2, b2) {
-			return false
-		}
-		d1 := cross2D(b1, b2, a1)
-		d2 := cross2D(b1, b2, a2)
-		if !((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) {
-			return false
-		}
-		d3 := cross2D(a1, a2, b1)
-		d4 := cross2D(a1, a2, b2)
-		return (d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps)
+	if max(a1.X, a2.X) < min(b1.X, b2.X) || max(b1.X, b2.X) < min(a1.X, a2.X) ||
+		max(a1.Y, a2.Y) < min(b1.Y, b2.Y) || max(b1.Y, b2.Y) < min(a1.Y, a2.Y) {
+		return false
 	}
-
-	var total int64
-	for i := 0; i < len(sampled); i++ {
-		a := sampled[i]
-		for j := i + 1; j < len(sampled); j++ {
-			b := sampled[j]
-			if a.maxX < b.minX || b.maxX < a.minX || a.maxY < b.minY || b.maxY < a.minY {
-				continue
-			}
-			for ia := 0; ia+1 < len(a.pts); ia++ {
-				for ib := 0; ib+1 < len(b.pts); ib++ {
-					if strictCross(a.pts[ia], a.pts[ia+1], b.pts[ib], b.pts[ib+1]) {
-						total++
-					}
-				}
-			}
-		}
+	if samePt(a1, b1) || samePt(a1, b2) || samePt(a2, b1) || samePt(a2, b2) {
+		return false
 	}
-	return total
+	d1 := cross2D(b1, b2, a1)
+	d2 := cross2D(b1, b2, a2)
+	if !((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) {
+		return false
+	}
+	d3 := cross2D(a1, a2, b1)
+	d4 := cross2D(a1, a2, b2)
+	return (d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps)
 }
 
-func sampleDenseEdgeRoute(e *layoutgraph.Edge) []geo.Point {
-	if e == nil || len(e.Points) < 2 {
+// sampleRoute returns route as a polyline, its cubic curves sampled if
+// isCurve.
+func sampleRoute(route []*geo.Point, isCurve bool) []geo.Point {
+	if len(route) < 2 {
 		return nil
 	}
-	if !e.IsCurve || (len(e.Points)-1)%3 != 0 {
-		out := make([]geo.Point, len(e.Points))
-		for i, p := range e.Points {
+	if !isCurve || (len(route)-1)%3 != 0 {
+		out := make([]geo.Point, len(route))
+		for i, p := range route {
 			out[i] = *p
 		}
 		return out
 	}
 	const steps = 8
-	nSeg := (len(e.Points) - 1) / 3
+	nSeg := (len(route) - 1) / 3
 	out := make([]geo.Point, 0, 1+nSeg*steps)
-	out = append(out, *e.Points[0])
+	out = append(out, *route[0])
 	for s := 0; s < nSeg; s++ {
-		p0, c1, c2, p3 := e.Points[3*s], e.Points[3*s+1], e.Points[3*s+2], e.Points[3*s+3]
+		p0, c1, c2, p3 := route[3*s], route[3*s+1], route[3*s+2], route[3*s+3]
 		for k := 1; k <= steps; k++ {
 			t := float64(k) / float64(steps)
 			mt := 1.0 - t

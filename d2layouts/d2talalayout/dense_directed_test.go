@@ -297,6 +297,8 @@ c -> g
 direction: right
 u: User {shape: person}
 svc: Service {
+  shape: hierarchy {orthogonal: false}
+  direction: right
   api -> worker: Enqueue
   worker -> db: Write
   db: DB {shape: cylinder}

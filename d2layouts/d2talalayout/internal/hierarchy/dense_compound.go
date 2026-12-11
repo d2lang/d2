@@ -1208,7 +1208,7 @@ func routeCompoundDenseEdges(
 	// 5. Deconflict edge labels globally avoiding both leaves and container titles.
 	for _, ch := range allRoutedChains {
 		if ch.edge.Label != nil {
-			deconflictDenseEdgeLabels(collectLabelAvoidBoxes(g), allRoutedChains)
+			deconflictDenseEdgeLabels(collectLabelAvoidBoxes(g), allRoutedChains, nil)
 			break
 		}
 	}
