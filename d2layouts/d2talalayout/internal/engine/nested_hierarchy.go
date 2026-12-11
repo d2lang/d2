@@ -38,6 +38,13 @@ func HasNestedHierarchy(graph *layoutgraph.Graph) bool {
 // derived, and dropped. Align, and the report that lining up moved a block,
 // are those of hierarchy.PlaceNested.
 func NestedHierarchyCandidate(ctx context.Context, graph *layoutgraph.Graph, order map[layoutgraph.EntityID]int, align bool) (*layoutgraph.Graph, bool, error) {
+	return NestedHierarchyCandidateWithChannels(ctx, graph, order, align, true)
+}
+
+// NestedHierarchyCandidateWithChannels evaluates the containment tree on a
+// private graph, optionally skipping rectangular channel routing when the
+// source uses richer shape/edge styles better handled by standard OVG routing.
+func NestedHierarchyCandidateWithChannels(ctx context.Context, graph *layoutgraph.Graph, order map[layoutgraph.EntityID]int, align, routeChannels bool) (*layoutgraph.Graph, bool, error) {
 	if !HasNestedHierarchy(graph) {
 		return graph, false, nil
 	}
@@ -67,16 +74,22 @@ func NestedHierarchyCandidate(ctx context.Context, graph *layoutgraph.Graph, ord
 	if err := reroutePlaced(ctx, candidate); err != nil {
 		return nil, false, err
 	}
-	if err := routing.RouteNestedChannels(ctx, candidate, headers, false); err != nil {
-		return nil, false, err
+	if routeChannels {
+		if err := routing.RouteNestedChannels(ctx, candidate, headers, false); err != nil {
+			return nil, false, err
+		}
 	}
 	if err := routing.SeparateHierarchyTracks(ctx, candidate); err != nil {
 		return nil, false, err
 	}
-	if err := routing.PreferNestedHeaders(ctx, candidate, headers); err != nil {
-		return nil, false, err
+	var titleHeaders map[*layoutgraph.Node]bool
+	if routeChannels {
+		if err := routing.PreferNestedHeaders(ctx, candidate, headers); err != nil {
+			return nil, false, err
+		}
+		titleHeaders = headers
 	}
-	candidate, err = rerouteOccludedContainerTitles(ctx, candidate, headers)
+	candidate, err = rerouteOccludedContainerTitles(ctx, candidate, titleHeaders)
 	if err != nil {
 		return nil, false, err
 	}
