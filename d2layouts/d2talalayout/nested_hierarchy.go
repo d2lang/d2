@@ -62,7 +62,8 @@ func considerNestedHierarchy(ctx context.Context, source *d2graph.Graph, input s
 // this is the placement of those scopes and not a trial: there is no budget
 // and no comparison with the incumbent. Only the two ranked placements are
 // compared: blocks lined up with the shapes they connect to are kept unless
-// they cost more than the plain ranks (linedUpHolds).
+// they cost more than the plain ranks (linedUpHolds) and show no end that the
+// plain ranks hide (plainHidesEnds).
 func placeBoundScopes(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult) (seedResult, error) {
 	lined, moved, err := buildBoundPlacement(ctx, source, input, incumbent, true)
 	if err != nil || lined.graph == nil || !moved {
@@ -73,10 +74,47 @@ func placeBoundScopes(ctx context.Context, source *d2graph.Graph, input seedInpu
 		return keptSeed(incumbent, lined), err
 	}
 	holds, err := linedUpHolds(ctx, plain, lined)
+	if err == nil && !holds {
+		holds, err = plainHidesEnds(ctx, plain, lined)
+	}
 	if err != nil || !holds {
 		return keptSeed(incumbent, plain), err
 	}
 	return keptSeed(incumbent, lined), nil
+}
+
+// plainHidesEnds reports whether the plain ranks hide ends under others that
+// the lined-up candidate shows, and do not cross fewer connections inside by
+// more than the ends it shows: a hidden end counts as a crossing. Then the
+// lined-up candidate stands in for the plain ranks however else it scores, as
+// long as it adds no other defect the inspection counts, runs no fewer
+// connections forward and sends no more self-loops through other shapes.
+func plainHidesEnds(ctx context.Context, plain, lined seedResult) (holds bool, err error) {
+	defer func() {
+		if recover() != nil {
+			holds, err = false, nil
+		}
+	}()
+	before, err := quality.Inspect(ctx, plain.graph)
+	if err != nil || before.HiddenTerminals == 0 {
+		return false, err
+	}
+	after, err := quality.Inspect(ctx, lined.graph)
+	if err != nil {
+		return false, err
+	}
+	if shown := before.HiddenTerminals - after.HiddenTerminals; shown <= 0 || before.InteriorCrossings+shown < after.InteriorCrossings {
+		return false, nil
+	}
+	if after.NodeOverlaps > before.NodeOverlaps || after.RouteObstructions > before.RouteObstructions || after.TextOcclusions > before.TextOcclusions {
+		return false, nil
+	}
+	if countLoopCollisions(lined.graph) > countLoopCollisions(plain.graph) {
+		return false, nil
+	}
+	from, _ := nestedForwardEdges(plain.graph)
+	to, _ := nestedForwardEdges(lined.graph)
+	return to >= from, nil
 }
 
 // keptSeed returns candidate under the incumbent's seed, or the incumbent when
