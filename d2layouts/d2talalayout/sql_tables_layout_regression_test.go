@@ -326,7 +326,7 @@ func TestNonOrthogonalHierarchyKeepsSQLRowPorts(t *testing.T) {
 	for _, tc := range []struct{ name, source string }{
 		{"right", hierarchy + "direction: right\n" + tables + "orders.user_id -> users.id: FK\nusers -> client: read"},
 		{"down", hierarchy + tables + "users.id <- orders.user_id\nclient -> orders.id\nusers -> client2"},
-		{"compound", hierarchy + "db: {\n" + tables + "}\ndb.orders.user_id -> client\nclient -> api"},
+		{"compound", hierarchy + "db: {\n" + hierarchy + tables + "}\ndb.orders.user_id -> client\nclient -> api"},
 		{"nested", "db: {\n" + hierarchy + tables + "orders.user_id -> users.id\nusers -> client\n}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

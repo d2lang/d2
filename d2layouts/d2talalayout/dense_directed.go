@@ -189,15 +189,18 @@ func baseEligibleForDenseDirected(source *d2graph.Graph, g *layoutgraph.Graph, i
 			return false
 		}
 	}
-	return true
+	// Unless the ordinary layout has failed, a container that writes the
+	// option must keep its own way.
+	return isFallback || explicitNonOrtho || denseKeepsKeywords(source, false)
 }
 
 func eligibleForDenseDirected(source *d2graph.Graph, g *layoutgraph.Graph, isFallback bool) (hierarchy.DenseRouteStyle, bool) {
-	if !isFallback && source != nil && source.Root.IsNonOrthogonalHierarchy() {
-		if baseEligibleForDenseDirected(source, g, false, true) {
-			return hierarchy.DenseRouteSpline, true
-		}
-		return hierarchy.DenseRouteSpline, false
+	if source != nil && source.Root.IsNonOrthogonalHierarchy() {
+		// Before the ordinary layout, the dense one must leave every scope as
+		// written. Once the ordinary layout has run out of its limits, it is
+		// the only layout left.
+		ok := baseEligibleForDenseDirected(source, g, false, true) && (isFallback || denseKeepsKeywords(source, true))
+		return hierarchy.DenseRouteSpline, ok
 	}
 	if !baseEligibleForDenseDirected(source, g, isFallback, false) {
 		return hierarchy.DenseRouteSpline, false
@@ -215,6 +218,40 @@ func eligibleForDenseDirected(source *d2graph.Graph, g *layoutgraph.Graph, isFal
 		return hierarchy.DenseRouteSpline, true
 	}
 	return hierarchy.DenseRouteOrtho, true
+}
+
+// denseKeepsKeywords reports whether the dense layout can stand in for the
+// ordinary one without changing a scope that writes
+// shape: hierarchy {orthogonal: false}. The dense layout ranks the inside of
+// every container along the diagram's direction and curves every connection
+// but those between table columns, so a container that writes the option is
+// left to the ordinary layout unless it surely runs the diagram's way: both
+// run the same way, a scope that writes no direction counting as running
+// down, as the ordinary layout ranks it unless a trial turns it. When the
+// diagram writes the option (whole), every container must write it too: the
+// option applies only to the scope it is written on, and the dense layout
+// would rank and curve the inside of a container without it.
+func denseKeepsKeywords(source *d2graph.Graph, whole bool) bool {
+	ownWay := func(obj *d2graph.Object) geo.Orientation {
+		if dir := parseDirection(obj.Direction.Value); dir != geo.NONE {
+			return dir
+		}
+		return geo.Bottom
+	}
+	rootWay := ownWay(source.Root)
+	for _, obj := range source.Objects {
+		if !obj.IsContainer() {
+			continue
+		}
+		if obj.IsNonOrthogonalHierarchy() {
+			if ownWay(obj) != rootWay {
+				return false
+			}
+		} else if whole {
+			return false
+		}
+	}
+	return true
 }
 
 // isOVGOrRouteLimitError reports whether runLocalSeeds failed due to an OVG or
@@ -374,36 +411,33 @@ func layoutGraphAreas(g *layoutgraph.Graph) (bboxArea, leafArea float64) {
 	return bboxArea, leafArea
 }
 
-// applyNonOrthogonalHierarchyContainers re-routes edges strictly enclosed by
-// any container declaring `shape: hierarchy { orthogonal: false }` inside an
-// otherwise orthogonal layout, preserving node positions and external wires.
+// applyNonOrthogonalHierarchyContainers curves the connections owned by a
+// scope that writes `shape: hierarchy { orthogonal: false }`, the diagram
+// included, in an otherwise orthogonal layout, preserving node positions and
+// the other wires. A connection belongs to the lowest container holding both
+// of its ends. The option applies only to the scope it is written on: a
+// container inside that scope keeps its own wires unless it writes the option
+// itself. The curves run along the direction the scope writes. When it writes
+// none, the diagram runs down, and a container runs the way its shapes were
+// placed (placedFlow).
 func applyNonOrthogonalHierarchyContainers(source *d2graph.Graph, input seedInput, selected seedResult) {
 	if source == nil || selected.graph == nil {
 		return
 	}
+	rootOwns := source.Root.IsNonOrthogonalHierarchy()
 	var nonOrthoIDs map[layoutgraph.EntityID]bool
-	var explicitOrthoIDs map[layoutgraph.EntityID]bool
 	for _, obj := range source.Objects {
-		if obj == nil || obj == source.Root || obj.Hierarchy == nil {
+		if obj == nil || obj == source.Root || !obj.IsNonOrthogonalHierarchy() {
 			continue
 		}
-		id, ok := input.bindings.objectIDs[obj]
-		if !ok {
-			continue
-		}
-		if obj.IsNonOrthogonalHierarchy() {
+		if id, ok := input.bindings.objectIDs[obj]; ok {
 			if nonOrthoIDs == nil {
 				nonOrthoIDs = make(map[layoutgraph.EntityID]bool)
 			}
 			nonOrthoIDs[id] = true
-		} else if obj.Hierarchy.Orthogonal {
-			if explicitOrthoIDs == nil {
-				explicitOrthoIDs = make(map[layoutgraph.EntityID]bool)
-			}
-			explicitOrthoIDs[id] = true
 		}
 	}
-	if len(nonOrthoIDs) == 0 {
+	if len(nonOrthoIDs) == 0 && !rootOwns {
 		return
 	}
 
@@ -426,18 +460,9 @@ func applyNonOrthogonalHierarchyContainers(source *d2graph.Graph, input seedInpu
 		if e.From != e.To && (isAncestor(e.From, e.To) || isAncestor(e.To, e.From)) {
 			continue
 		}
-		lca := e.From.NearestSharedAncestor(e.To)
-		var owner *layoutgraph.Node
-		for cur := lca; cur != nil; cur = cur.Container {
-			if explicitOrthoIDs[cur.ID] {
-				break
-			}
-			if nonOrthoIDs[cur.ID] {
-				owner = cur
-				break
-			}
-		}
-		if owner == nil {
+		// nil is the diagram.
+		owner := e.From.NearestSharedAncestor(e.To)
+		if (owner == nil && !rootOwns) || (owner != nil && !nonOrthoIDs[owner.ID]) {
 			continue
 		}
 		if _, seen := byOwner[owner]; !seen {
@@ -447,15 +472,85 @@ func applyNonOrthogonalHierarchyContainers(source *d2graph.Graph, input seedInpu
 	}
 	for _, owner := range ownerOrder {
 		dir := g.Direction(owner)
-		for p := owner.Container; dir == geo.NONE && p != nil; p = p.Container {
-			dir = g.Direction(p)
-		}
-		if dir == geo.NONE {
-			dir = g.Direction(nil)
+		if dir == geo.NONE && owner != nil {
+			dir = placedFlow(owner, byOwner[owner])
 		}
 		if dir == geo.NONE {
 			dir = geo.Bottom
 		}
 		hierarchy.RouteNonOrthogonalSubgraphEdges(g, byOwner[owner], dir)
 	}
+}
+
+// placedFlow returns the way a container that writes no direction runs in the
+// finished layout. The layout ranks such a container down unless a trial
+// turns it the way its own container runs, and the trial leaves no direction
+// behind, so the way is read from where the container's shapes ended up.
+// Shapes that its connections join sit on different ranks, so their boxes
+// never overlap along the axis the ranks run on, while the ends of a chain,
+// or a hub and the middle of its fan, overlap across it: when joined boxes
+// overlap across one axis only, the ranks run along the other. Otherwise each
+// ordered pair of joined shapes counts once, a ranked and an unranked
+// connection apart, as a step of unit length from the shape ranked first:
+// from a for a -> b, for b <- a and, as a keyworded scope ranks it, for
+// a -- b; a <-> b is not ranked. Summed with their signs, the sideways steps
+// of a fan cancel and the steps along the ranks add up, and when the ranked
+// steps add up to less than half a step both ways, as in a cycle of two, the
+// axis along which all the steps are longer decides. Along the axis, the
+// ranked steps' sum gives the way: right or down when it is zero.
+func placedFlow(owner *layoutgraph.Node, owned []*layoutgraph.Edge) geo.Orientation {
+	type step struct {
+		from, to *layoutgraph.Node
+		ranked   bool
+	}
+	seen := make(map[step]bool)
+	var sx, sy, ax, ay float64
+	// overlapX: some joined pair overlaps in x, one above the other.
+	overlapX, overlapY := false, false
+	for _, e := range owned {
+		from, to, ranked := e.DirectedEndpoints()
+		if !ranked {
+			from, to, ranked = e.From, e.To, e.IsUndirected()
+		}
+		k := step{childInScope(from, owner), childInScope(to, owner), ranked}
+		if k.from == nil || k.to == nil || k.from == k.to || k.from.TopLeft == nil || k.to.TopLeft == nil || seen[k] {
+			continue
+		}
+		seen[k] = true
+		u, v := k.from, k.to
+		overlapX = overlapX || u.TopLeft.X < v.TopLeft.X+v.Width && v.TopLeft.X < u.TopLeft.X+u.Width
+		overlapY = overlapY || u.TopLeft.Y < v.TopLeft.Y+v.Height && v.TopLeft.Y < u.TopLeft.Y+u.Height
+		a, b := u.Center(), v.Center()
+		dx, dy := b.X-a.X, b.Y-a.Y
+		l := math.Abs(dx) + math.Abs(dy)
+		if l == 0 {
+			continue
+		}
+		ax += math.Abs(dx) / l
+		ay += math.Abs(dy) / l
+		if ranked {
+			sx += dx / l
+			sy += dy / l
+		}
+	}
+	var horizontal bool
+	switch {
+	case overlapX != overlapY:
+		horizontal = overlapY
+	case math.Max(math.Abs(sx), math.Abs(sy)) >= 0.5:
+		horizontal = math.Abs(sx) > math.Abs(sy)
+	default:
+		horizontal = ax > ay
+	}
+	// Steps that cancel leave rounding behind, not a way.
+	const tiny = 1e-9
+	switch {
+	case horizontal && sx < -tiny:
+		return geo.Left
+	case horizontal:
+		return geo.Right
+	case sy < -tiny:
+		return geo.Top
+	}
+	return geo.Bottom
 }
