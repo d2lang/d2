@@ -76,16 +76,16 @@ func TestKeywordOrdersKeepTheBetterFinishedDrawing(t *testing.T) {
 		}
 		orderedDrawing := placed.result
 		orderedDrawing.seed = selected.seed
-		if err := finishPasses(ordered, g, input, &orderedDrawing); err != nil {
+		if _, err := finishPasses(ordered, g, input, &orderedDrawing); err != nil {
 			t.Fatal(err)
 		}
 		ordinaryDrawing := selected
-		if err := finishPasses(ctx, g, input, &ordinaryDrawing); err != nil {
+		if _, err := finishPasses(ctx, g, input, &ordinaryDrawing); err != nil {
 			t.Fatal(err)
 		}
 
 		got := selected
-		if err := finishLayout(ctx, g, input, &got); err != nil {
+		if _, err := finishLayout(ctx, g, input, &got); err != nil {
 			t.Fatal(err)
 		}
 		orderedWins := orderedDrawing.score.compare(ordinaryDrawing.score) < 0

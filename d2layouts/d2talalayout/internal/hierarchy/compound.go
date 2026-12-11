@@ -23,6 +23,9 @@ type compoundBlock struct {
 	original *layoutgraph.Node
 	proxy    *layoutgraph.Node
 	members  []*layoutgraph.Node
+	// beside is room kept clear left and right of the block on top of its
+	// margins (see nestedPlacement.scope).
+	beside float64
 }
 
 type compoundInterface struct {

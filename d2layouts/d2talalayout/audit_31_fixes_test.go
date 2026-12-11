@@ -269,6 +269,8 @@ direction: right
 shape: hierarchy
 
 team: "Team" {
+  shape: hierarchy
+  direction: right
   actor: "Very Long Outside Right Label Text" {
     label.near: outside-right-center
   }

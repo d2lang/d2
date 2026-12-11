@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
@@ -259,49 +260,55 @@ func interfaceCandidateBeatsBest(best, cand elasticQualitySnapshot) bool {
 // or isolated external children trapped inside containers). Pass 1's actual
 // outer node positions provide exact cardinal wall hints for each container's
 // interior placement. The trial is kept only when it strictly improves layout
-// quality without introducing any hard or topological regression.
+// quality without introducing any hard or topological regression, and, like
+// any refinement, when it draws no more of the connections that ranks holds the
+// incumbent to backward (breaksRanks). It returns the drawing it keeps with
+// the connections that drawing's bound scopes rank: ranks for the incumbent,
+// and for a candidate whose own bound placement brought none, as one whose
+// placement failed, which keeps the rule for the passes after it.
 func considerInterfaceAnchors(
 	ctx context.Context,
 	source *d2graph.Graph,
 	input seedInput,
 	seeds []int64,
 	incumbent seedResult,
-) (seedResult, error) {
+	ranks *hierarchy.Ranks,
+) (seedResult, *hierarchy.Ranks, error) {
 	if incumbent.graph == nil || len(incumbent.graph.Nodes) > 60 || len(incumbent.graph.Edges) > 85 {
-		return incumbent, nil
+		return incumbent, ranks, nil
 	}
 	hints, stressed := extractInterfaceHints(incumbent.graph)
 	if len(hints) == 0 {
-		return incumbent, nil
+		return incumbent, ranks, nil
 	}
 	incMetrics, err := quality.Inspect(ctx, incumbent.graph)
 	if err != nil {
 		if isContextCancelErr(ctx, err) {
-			return seedResult{}, err
+			return seedResult{}, nil, err
 		}
-		return incumbent, nil
+		return incumbent, ranks, nil
 	}
 	// Two direct routes can cross even when neither takes a detour and
 	// both endpoints have internal neighbors. Use the measured intersections
 	// so unrelated crossings entirely inside a container don't trigger a trial.
 	if !stressed && incMetrics.CrossContainerCrossings == 0 {
-		return incumbent, nil
+		return incumbent, ranks, nil
 	}
 	// If Pass 1 is already crossing-free and nearly detour-free, don't churn.
 	if incMetrics.InteriorCrossings == 0 && incMetrics.Crossings == 0 && incMetrics.Detour < 0.25 &&
 		incMetrics.NodeOverlaps == 0 && incMetrics.RouteObstructions == 0 {
-		return incumbent, nil
+		return incumbent, ranks, nil
 	}
 	incSnap, err := snapshotElasticQuality(ctx, incumbent)
 	if err != nil {
 		if isContextCancelErr(ctx, err) {
-			return seedResult{}, err
+			return seedResult{}, nil, err
 		}
-		return incumbent, nil
+		return incumbent, ranks, nil
 	}
 
 	anchoredCtx := placement.WithInterfaceHints(ctx, hints)
-	best := incumbent
+	best, bestRanks := incumbent, ranks
 	bestSnap := incSnap
 
 	// Order seeds with incumbent.seed first, bounded to at most 3 seeds.
@@ -318,24 +325,28 @@ func considerInterfaceAnchors(
 
 	for idx, seed := range trySeeds {
 		if err := ctx.Err(); err != nil {
-			return seedResult{}, err
+			return seedResult{}, nil, err
 		}
 		attempt := runLocalSeed(anchoredCtx, input, idx, seed)
 		if attempt.err != nil {
 			if isContextCancelErr(ctx, attempt.err) {
-				return seedResult{}, attempt.err
+				return seedResult{}, nil, attempt.err
 			}
 			continue
 		}
 		cand := attempt.result
 		cand.seed = seed
-		if err := finishLayout(anchoredCtx, source, input, &cand); err != nil {
+		candRanks, err := finishLayout(anchoredCtx, source, input, &cand)
+		if err != nil {
 			if isContextCancelErr(ctx, err) {
-				return seedResult{}, err
+				return seedResult{}, nil, err
 			}
 			continue
 		}
-		elCtx := anchoredCtx
+		if candRanks == nil {
+			candRanks = ranks
+		}
+		elCtx := hierarchy.WithRanks(anchoredCtx, candRanks)
 		if cand.elasticTightGaps {
 			elCtx = placement.WithTightGaps(elCtx)
 		}
@@ -345,19 +356,22 @@ func considerInterfaceAnchors(
 		cand, err = considerElasticStretch(elCtx, source, input, cand)
 		if err != nil {
 			if isContextCancelErr(ctx, err) {
-				return seedResult{}, err
+				return seedResult{}, nil, err
 			}
 			continue
 		}
 		candSnap, err := snapshotElasticQuality(ctx, cand)
 		if err != nil {
 			if isContextCancelErr(ctx, err) {
-				return seedResult{}, err
+				return seedResult{}, nil, err
 			}
 			continue
 		}
+		if breaksRanks(hierarchy.WithRanks(ctx, ranks), incumbent.graph, cand.graph) {
+			continue
+		}
 		if interfaceCandidateImproves(incSnap, candSnap) && (best.graph == incumbent.graph || interfaceCandidateBeatsBest(bestSnap, candSnap)) {
-			best = cand
+			best, bestRanks = cand, candRanks
 			bestSnap = candSnap
 			if bestSnap.hardDefects == 0 && bestSnap.intCross == 0 && bestSnap.crossings == 0 && bestSnap.diags == 0 && bestSnap.detour < 0.01 && bestSnap.penalty <= 0.01 {
 				break
@@ -365,5 +379,5 @@ func considerInterfaceAnchors(
 		}
 	}
 
-	return best, nil
+	return best, bestRanks, nil
 }

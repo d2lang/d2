@@ -46,7 +46,7 @@ func laneDistances(arcs [][]laneBound, start int) []float64 {
 // Unlike a cut through the entire drawing, lanes separated on the other
 // axis can compact independently. Coincident tracks stay aligned, and
 // both endpoints of a segment can constrain neighboring obstacles.
-func compactLaneAxis(ctx context.Context, g *layoutgraph.Graph, axis int, ranked map[layoutgraph.EntityID]bool) error {
+func compactLaneAxis(ctx context.Context, g *layoutgraph.Graph, axis int) error {
 	type span struct {
 		rect   finishRect
 		lo, hi int
@@ -109,7 +109,7 @@ func compactLaneAxis(ctx context.Context, g *layoutgraph.Graph, axis int, ranked
 	}
 	// Shapes far apart across the flow get no bound from each other below, so
 	// this pass could slide a target beside or behind its source.
-	for _, p := range forwardRankedPairs(g, axis, ranked) {
+	for _, p := range forwardRankedPairs(g, axis) {
 		bound(nodes[p.first], nodes[p.second], p.gap(axis))
 	}
 	var turns [][3]int
@@ -212,7 +212,7 @@ func compactLaneAxis(ctx context.Context, g *layoutgraph.Graph, axis int, ranked
 	return nil
 }
 
-func compactLocalLanes(ctx context.Context, g *layoutgraph.Graph, ranked map[layoutgraph.EntityID]bool) (bool, error) {
+func compactLocalLanes(ctx context.Context, g *layoutgraph.Graph) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -238,7 +238,7 @@ func compactLocalLanes(ctx context.Context, g *layoutgraph.Graph, ranked map[lay
 	before, k := frameGeometry(g)
 	area := g.Area()
 	for axis := range 2 {
-		if err := compactLaneAxis(ctx, g, axis, ranked); err != nil {
+		if err := compactLaneAxis(ctx, g, axis); err != nil {
 			return false, err
 		}
 	}

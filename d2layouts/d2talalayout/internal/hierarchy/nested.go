@@ -60,13 +60,7 @@ func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgrap
 				w, h = parent.Width, parent.Height
 			}
 			for _, child := range children {
-				for _, member := range append([]*layoutgraph.Node{child}, g.AllDescendantNodes(child, false)...) {
-					if prev := member.Hierarchy; prev != nil {
-						delete(prev.Levels(), member)
-						member.Hierarchy = nil
-					}
-					forgetDerivedNearsAndCluster(g, member)
-				}
+				p.release(parent, child)
 			}
 			ok, err := p.scope(ctx, parent, dir)
 			if !ok || err != nil {
@@ -127,26 +121,6 @@ func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgrap
 	}
 	ok, err := visit(nil, geo.Bottom)
 	return changed && ok, changed && ok && p.aligned, err
-}
-
-// forgetDerivedNearsAndCluster drops every near of n, on both sides, and n's
-// cluster. It does not check where they came from: the caller has refused
-// authored nears, so all of them are hints that the ordinary placement derived
-// for the arrangement being replaced, and a cluster would also bundle its
-// members' routes. Derived nears and clusters only join siblings, so a scope
-// that is laid out again loses its own and the rest of the drawing keeps the
-// others.
-func forgetDerivedNearsAndCluster(g *layoutgraph.Graph, n *layoutgraph.Node) {
-	for near := range n.Nears {
-		delete(near.Nears, n)
-	}
-	clear(n.Nears)
-	if c := n.Cluster; c != nil {
-		delete(g.Clusters, c.Vessel)
-		c.Vessel.UnmarkClusterVessel()
-		g.DetachClusterVesselReferences(c.Vessel)
-		n.Cluster = nil
-	}
 }
 
 // realignExternalSiblings adjusts unconstrained siblings of a rebuilt nested
@@ -390,24 +364,52 @@ type nestedPlacement struct {
 	// align lines blocks up with the shapes they connect to, and aligned
 	// records that this moved one.
 	align, aligned bool
+	// bound holds the scopes PlaceBound ranks, and holds those scopes and
+	// the containers around them. authored maps a shape to the shape it is
+	// written to be near.
+	bound, holds map[*layoutgraph.Node]bool
+	authored     map[layoutgraph.EntityID]layoutgraph.EntityID
+	// made is, for each scope that PlaceBound does not lay out again, the
+	// room that making room for its children made along x and y (makeRoom).
+	made map[*layoutgraph.Node]*[2]roomMade
+	// left holds, for each hierarchy that a shape left for a new placement,
+	// the shapes that left it (release).
+	left map[*layoutgraph.Hierarchy][]*layoutgraph.Node
 }
 
 func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, dir geo.Orientation) (bool, error) {
 	g := p.g
-	if own := g.Direction(parent); own != geo.NONE {
-		dir = own
-	}
+	dir = p.direction(parent, dir)
 	children := g.Containers[parent]
 	blocks := make([]*compoundBlock, 0, len(children))
 	owners := make(map[*layoutgraph.Node]*compoundBlock)
 	proxy := layoutgraph.NewGraph()
 	proxy.Directions[nil] = dir
 
+	runs := make(map[*layoutgraph.Sequence]bool)
+	defer func() {
+		for run := range runs {
+			run.Vessel.Container = nil
+		}
+	}()
 	for _, child := range children {
 		if err := p.guard.Step(); err != nil {
 			return false, err
 		}
-		if child.IsContainer() {
+		if run := child.Sequence; run != nil && !runs[run] {
+			if block := p.runBlock(parent, run); block != nil {
+				runs[run] = true
+				blocks = append(blocks, block)
+				for _, member := range block.members {
+					owners[member] = block
+				}
+				continue
+			}
+		}
+		if owners[child] != nil {
+			continue
+		}
+		if child.IsContainer() && p.relaysInside(parent, child) {
 			ok, err := p.scope(ctx, child, dir)
 			if err != nil || !ok {
 				return false, err
@@ -417,11 +419,23 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 		// The proxy keeps the room of the child's own loops, so the ranks and
 		// the frame keep clear of them.
 		n.LoopOffsets = maps.Clone(child.LoopOffsets)
-		proxy.AddNewNodeToContainer(nil, n)
 		block := &compoundBlock{original: child, proxy: n, members: append([]*layoutgraph.Node{child}, g.AllDescendantNodes(child, false)...)}
+		if p.bound != nil && child.IsTable() {
+			// A table's connections leave from its columns, on its left and
+			// right faces, whichever way the scope runs. Keep the gap the
+			// ordinary placement keeps beside a table (TableNodeGap), or its
+			// peers in a rank leave those routes no way through.
+			block.beside = (layoutgraph.TableNodeGap - layoutgraph.NodeGap) / 2
+		}
 		blocks = append(blocks, block)
 		for _, member := range block.members {
 			owners[member] = block
+		}
+	}
+	satellites, near := p.satellites(blocks, owners)
+	for _, block := range blocks {
+		if near[block] == nil {
+			proxy.AddNewNodeToContainer(nil, block.proxy)
 		}
 	}
 	// Grow an unconstrained rectangular leaf face just enough to fit distinct
@@ -481,6 +495,13 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 		if err := p.placeConnectedScopes(ctx, proxy, blocks, boundary, crossing, dir, ranks); err != nil {
 			return false, err
 		}
+		placed := make([]*compoundBlock, 0, len(blocks))
+		for _, block := range blocks {
+			if near[block] == nil {
+				placed = append(placed, block)
+			}
+		}
+		placeSatellites(placed, satellites, near, owners, dir.IsHorizontal())
 	} else {
 		if parent == nil && len(blocks) > 1 {
 			return false, nil
@@ -506,6 +527,9 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 				offset += left + b.proxy.Width + right + layoutgraph.NodeGap
 			}
 		}
+	}
+	for _, s := range satellites {
+		proxy.AddNewNodeToContainer(nil, s.proxy)
 	}
 	tl, br := layoutgraph.Nodes(proxy.Nodes).BoundingBox()
 	if tl == nil || br == nil {
@@ -544,6 +568,195 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 		}
 	}
 	return true, p.guard.Finish()
+}
+
+// runBlock returns the block of a run of steps whose steps are all children
+// of parent, or nil. A run is drawn as one strip of chevrons that interlock,
+// and the connections between its steps are taken out of the graph
+// (grouping.AddSequences), so it ranks as one block: the box round its steps,
+// which keep their places in it. The run's retired vessel stands for that box
+// while parent is placed.
+func (p *nestedPlacement) runBlock(parent *layoutgraph.Node, run *layoutgraph.Sequence) *compoundBlock {
+	if len(run.Nodes) == 0 || run.Nodes[0].Container != parent || wholeRun(run.Nodes[0]) != run {
+		return nil
+	}
+	var members []*layoutgraph.Node
+	loops := make(map[geo.Orientation]float64)
+	for _, step := range run.Nodes {
+		members = append(members, step)
+		members = append(members, p.g.AllDescendantNodes(step, false)...)
+		for side, offset := range step.LoopOffsets {
+			loops[side] = max(loops[side], offset)
+		}
+	}
+	tl, br := layoutgraph.Nodes(run.Nodes).BoundingBox()
+	v := run.Vessel
+	v.TopLeft = tl.Copy()
+	v.Width, v.Height = br.X-tl.X, br.Y-tl.Y
+	v.Container = parent
+	n := layoutgraph.NewNode(v.ID, v.Width, v.Height)
+	n.LoopOffsets = loops
+	return &compoundBlock{original: v, proxy: n, members: members}
+}
+
+// satellites returns, in the order to place them, the blocks that stand beside
+// a sibling rather than in the ranks, and near, which maps each to the shape
+// it is written to be near (see PlaceBound). Such a block is a child written
+// to be near a shape that another block holds, with no connection to a shape
+// outside it. No connection ranks it, and ranked after the block that holds
+// that shape it would land past that block's whole rank, however far that
+// reaches. A block beside one that stands beside another comes after it. In a
+// ring of them, the block where the ring closes stays in the ranks, so the
+// others stand beside it; a block near a shape of its own is such a ring.
+func (p *nestedPlacement) satellites(blocks []*compoundBlock, owners map[*layoutgraph.Node]*compoundBlock) ([]*compoundBlock, map[*compoundBlock]*layoutgraph.Node) {
+	near := make(map[*compoundBlock]*layoutgraph.Node)
+	if len(p.authored) == 0 {
+		return nil, near
+	}
+	byID := make(map[layoutgraph.EntityID]*layoutgraph.Node, len(owners))
+	for member := range owners {
+		byID[member.ID] = member
+	}
+	for _, b := range blocks {
+		to, ok := p.authored[b.original.ID]
+		if shape := byID[to]; ok && shape != nil && !linkedOutside(b) {
+			near[b] = shape
+		}
+	}
+	var order []*compoundBlock
+	const visiting, done = 1, 2
+	state := make(map[*compoundBlock]int, len(near))
+	var visit func(b *compoundBlock)
+	visit = func(b *compoundBlock) {
+		state[b] = visiting
+		if anchor := owners[near[b]]; near[anchor] != nil {
+			switch state[anchor] {
+			case visiting:
+				delete(near, b)
+			case 0:
+				visit(anchor)
+			}
+		}
+		state[b] = done
+		if near[b] != nil {
+			order = append(order, b)
+		}
+	}
+	for _, b := range blocks {
+		if near[b] != nil && state[b] == 0 {
+			visit(b)
+		}
+	}
+	return order, near
+}
+
+// placeSatellites puts each of satellites, in order, beside the block of
+// placed that holds the shape near maps it to: in that block's rank, across
+// the flow from it, and along the flow level with the shape as far as that
+// block's extent allows. It takes the side of that block nearer the shape or,
+// with the shape in its middle, the side that needs less room. It makes room
+// as makeRoom does: every block that starts past the line beside that block
+// moves across the flow and, when the satellite reaches past that block's end
+// along the flow, every block that starts past that end moves along it, each
+// set as far as keeps its nearest member clear of the satellite, with their
+// loops, outside labels and decoration (see shapeMargins). Blocks keep their
+// order along both axes, so a connection that ran forward still does, and
+// none lands on another.
+func placeSatellites(placed, satellites []*compoundBlock, near map[*compoundBlock]*layoutgraph.Node, owners map[*layoutgraph.Node]*compoundBlock, horizontal bool) {
+	across, along := 0, 1
+	if horizontal {
+		across, along = 1, 0
+	}
+	// extent returns the corners of b's box with its margins.
+	extent := func(b *compoundBlock) (lo, hi [2]float64) {
+		left, top, right, bottom := b.margins()
+		x, y := b.proxy.TopLeft.X, b.proxy.TopLeft.Y
+		return [2]float64{x - left, y - top}, [2]float64{x + b.proxy.Width + right, y + b.proxy.Height + bottom}
+	}
+	shift := func(blocks []*compoundBlock, axis int, by float64) {
+		for _, b := range blocks {
+			at := [2]float64{b.proxy.TopLeft.X, b.proxy.TopLeft.Y}
+			at[axis] += by
+			b.proxy.TopLeft = geo.NewPoint(at[0], at[1])
+		}
+	}
+	const gap = layoutgraph.NodeGap
+	for _, s := range satellites {
+		t := owners[near[s]]
+		tlo, thi := extent(t)
+		left, top, right, bottom := s.margins()
+		mlo := [2]float64{left, top}
+		size := [2]float64{s.proxy.Width, s.proxy.Height}
+		length := [2]float64{left + size[0] + right, top + size[1] + bottom}
+		c := near[s].Center()
+		at := [2]float64{t.proxy.TopLeft.X + c.X - t.original.TopLeft.X, t.proxy.TopLeft.Y + c.Y - t.original.TopLeft.Y}
+		middle := [2]float64{t.proxy.TopLeft.X + t.proxy.Width/2, t.proxy.TopLeft.Y + t.proxy.Height/2}
+		// lo and hi are the corners of the satellite's extent.
+		var lo, hi [2]float64
+		lo[along] = at[along] - size[along]/2 - mlo[along]
+		if length[along] <= thi[along]-tlo[along] {
+			lo[along] = min(max(lo[along], tlo[along]), thi[along]-length[along])
+		} else {
+			lo[along] = tlo[along]
+		}
+		hi[along] = lo[along] + length[along]
+		// room returns where the satellite's extent starts across the flow on
+		// side, 1 after t and -1 before it, the blocks past the line between,
+		// and how far those must move.
+		room := func(side float64) (from float64, past []*compoundBlock, by float64) {
+			from = thi[across] + gap
+			if side < 0 {
+				from = tlo[across] - gap - length[across]
+			}
+			for _, b := range placed {
+				blo, bhi := extent(b)
+				if side > 0 && blo[across] < thi[across]+gap/2 || side < 0 && bhi[across] > tlo[across]-gap/2 {
+					continue
+				}
+				past = append(past, b)
+				if blo[along] < hi[along]+gap && bhi[along] > lo[along]-gap {
+					if side > 0 {
+						by = max(by, from+length[across]+gap-blo[across])
+					} else {
+						by = min(by, from-gap-bhi[across])
+					}
+				}
+			}
+			return from, past, by
+		}
+		side := 1.0
+		switch {
+		case at[across] < middle[across]-0.5:
+			side = -1
+		case at[across] <= middle[across]+0.5:
+			_, _, after := room(1)
+			_, _, before := room(-1)
+			if -before < after {
+				side = -1
+			}
+		}
+		lo[across], _, _ = room(side)
+		hi[across] = lo[across] + length[across]
+		if hi[along] > thi[along] {
+			var past []*compoundBlock
+			var by float64
+			for _, b := range placed {
+				blo, bhi := extent(b)
+				if blo[along] < thi[along]+gap/2 {
+					continue
+				}
+				past = append(past, b)
+				if blo[across] < hi[across]+gap && bhi[across] > lo[across]-gap {
+					by = max(by, hi[along]+gap-blo[along])
+				}
+			}
+			shift(past, along, by)
+		}
+		_, past, by := room(side)
+		shift(past, across, by)
+		s.proxy.TopLeft = geo.NewPoint(lo[0]+mlo[0], lo[1]+mlo[1])
+		placed = append(placed, s)
+	}
 }
 
 // Rank weak components independently. A disconnected note or a parallel
@@ -845,7 +1058,8 @@ func leavesUnder(placed []*compoundBlock) bool {
 // margins returns how far the loops, outside label and icon and 3D or
 // multiple decoration of b's shape reach past its box on each side.
 func (b *compoundBlock) margins() (left, top, right, bottom float64) {
-	return shapeMargins(b.original)
+	left, top, right, bottom = shapeMargins(b.original)
+	return left + b.beside, top, right + b.beside, bottom
 }
 
 // outsideLabelMargins returns how far an outside label on n reaches past its box.

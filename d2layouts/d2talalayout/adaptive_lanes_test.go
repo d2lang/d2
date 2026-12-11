@@ -32,7 +32,7 @@ func TestCompactLocalLanes(t *testing.T) {
 			e.Points[0], e.Points[1] = e.Points[1], e.Points[0]
 		}
 		before := g.Area()
-		moved, err := compactLocalLanes(t.Context(), g, nil)
+		moved, err := compactLocalLanes(t.Context(), g)
 		if err != nil || !moved || g.Area() >= before || e.Length() < 72 || e.Length() >= 300 || c.Width != 220 {
 			t.Fatalf("bad compaction: %v %v %v", moved, err, e.Points)
 		}
@@ -51,7 +51,7 @@ func TestCompactLocalLanesPreserveCaptionAndRollback(t *testing.T) {
 	clearanceNode(g, 68, 0, 44, 20)
 	e.Label = &layoutgraph.Label{Text: "keep", Width: 42, Height: 18, Position: label.InsideMiddleCenter}
 	before, _ := bandGeometry(g)
-	moved, err := compactLocalLanes(t.Context(), g, nil)
+	moved, err := compactLocalLanes(t.Context(), g)
 	if err != nil || moved {
 		t.Fatalf("changed rigid path: %v %v", moved, err)
 	}
@@ -63,7 +63,7 @@ func TestCompactLocalLanesPreserveCaptionAndRollback(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := compactLocalLanes(ctx, g, nil); !errors.Is(err, context.Canceled) {
+	if _, err := compactLocalLanes(ctx, g); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }
@@ -73,7 +73,7 @@ func TestCompactLocalLanesPreserveBalancedBends(t *testing.T) {
 	g, e := clearanceGraph()
 	e.Points[1].X, e.Points[2].X = 100, 100
 	clearanceNode(g, 20, 60, 46, 20)
-	if err := compactLaneAxis(t.Context(), g, 0, nil); err != nil {
+	if err := compactLaneAxis(t.Context(), g, 0); err != nil {
 		t.Fatal(err)
 	}
 	p := e.Points
@@ -89,7 +89,7 @@ func TestCompactLocalLanesPreserveRoundedRow(t *testing.T) {
 	b := clearanceNode(g, 360, 17, 60, 66)
 	c := clearanceNode(g, 360, 300, 60, 66)
 	g.Connect(b, c).Points = geo.Route{{X: 390, Y: 83}, {X: 390, Y: 300}}
-	if err := compactLaneAxis(t.Context(), g, 1, nil); err != nil {
+	if err := compactLaneAxis(t.Context(), g, 1); err != nil {
 		t.Fatal(err)
 	}
 	if groupCenter(a, 1)-groupCenter(b, 1) != .5 {

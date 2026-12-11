@@ -319,3 +319,51 @@ box: {
 		}
 	})
 }
+
+// A container with shape: hierarchy and no direction ranks its connections
+// down, so the trial that turns a container to run with the one around it
+// leaves it alone, as it leaves one with a direction written. In the first
+// diagram bed, inside a garden that runs left, is the only scope with the
+// keyword. In the second the diagram has it too, and bay, inside a plot that
+// runs up, holds the one connection of a scope with it. The trial turned bed
+// and bay to run with the container round them.
+func TestAlignedContainersLeaveKeywordScopes(t *testing.T) {
+	skipSlowUnderRace(t, 14)
+	t.Parallel()
+	sources := []boundSource{
+		{"no scope bound", []string{
+			"garden.direction: left",
+			"garden.ivy", "garden.ash", "garden.leek",
+			"garden.bed.shape: hierarchy", "garden.bed.yew", "garden.bed.kale",
+			"garden.bed.yew -> garden.bed.kale",
+			"garden.leek -> garden.ivy",
+			"garden.ash <-> garden.ivy",
+			"garden.bed.kale -> garden.ivy",
+			"garden.leek <-> garden.ivy",
+			"garden.bed.kale -> garden.ivy",
+		}, []string{"garden", "ivy", "ash", "leek", "bed", "yew", "kale"}},
+		{"scopes bound", []string{
+			"shape: hierarchy",
+			"plot.direction: up",
+			"plot.sage", "plot.rye", "plot.bean",
+			"plot.ivy.shape: hierarchy", "plot.ivy.moss", "plot.ivy.corn",
+			"plot.bay.shape: hierarchy", "plot.bay.elm", "plot.bay.fern",
+			"plot.bay.elm -> plot.bay.fern",
+			"kale",
+			"plot.sage -> kale",
+			"plot.ivy.moss -> plot.bay.elm",
+			"kale -> plot.bay.fern",
+			"plot.bay.fern -> plot.bean",
+			"kale -- plot.rye",
+			"plot.rye -- plot.bay.fern",
+		}, []string{"plot", "sage", "rye", "bean", "ivy", "moss", "corn", "bay", "elm", "fern", "kale"}},
+	}
+	for _, s := range sources {
+		for variant, source := range s.variants() {
+			t.Run(s.name+"/"+variant, func(t *testing.T) {
+				t.Parallel()
+				requireKeywordScopesRanked(t, compileAndLayoutNestedTALA(t, source))
+			})
+		}
+	}
+}

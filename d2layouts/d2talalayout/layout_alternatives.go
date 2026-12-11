@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
@@ -40,6 +41,9 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 	type builder func(context.Context, seedInput, seedResult) (seedInput, bool, error)
 	var baseline, selected *alternativeMeasure
 	triedPlacement := false
+	// relaidRanks holds the connections that the bound scopes of the drawing
+	// laid out again rank (finishLayout), nil when it has none.
+	var relaidRanks *hierarchy.Ranks
 	relayout := func(build builder, reorder bool) (seedResult, error) {
 		if triedPlacement {
 			return ordinary, nil
@@ -85,11 +89,12 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 		untangled := reorder && before.InteriorCrossings >= 4 && 2*rough.InteriorCrossings <= before.InteriorCrossings &&
 			rough.bends <= before.bends && rough.wire <= before.wire
 		if !untangled {
-			if err := finishLayout(ctx, source, trial, &result); err != nil {
+			relaidRanks, err = finishLayout(ctx, source, trial, &result)
+			if err != nil {
 				return ordinary, err
 			}
 		}
-		result, err = finishSpacing(ctx, trial, result, rankedScopes(input.graph))
+		result, err = finishSpacing(ctx, trial, result)
 		if err != nil {
 			return ordinary, err
 		}
@@ -103,6 +108,10 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 		return candidate, err
 	}
 	best := ordinary
+	// A drawing laid out again is taken only when it keeps the ranks of the
+	// ordinary drawing (refineSeedResult). The refinements after it are held
+	// to the ranks of its own bound scopes, when it has them.
+	rankCtx := ctx
 	// Spend one placement search on the first eligible structural change.
 	// Try ordering a congested frame graph, then turning a chain, then ranking.
 	// Packing is a local reroute and can also improve a selected order.
@@ -113,7 +122,8 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 		func() (seedResult, error) { return inventoryPackingCandidate(ctx, source, input, best) },
 	} {
 		var err error
-		best, err = refineSeedResult(ctx, best, func() (seedResult, error) {
+		prev := best.graph
+		best, err = refineSeedResult(rankCtx, best, func() (seedResult, error) {
 			candidate, err := build()
 			if err != nil || candidate.graph == ordinary.graph || candidate.graph == best.graph {
 				return best, err
@@ -157,6 +167,10 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 		if err != nil {
 			return best, err
 		}
+		if best.graph != prev && relaidRanks != nil {
+			rankCtx = hierarchy.WithRanks(ctx, relaidRanks)
+		}
+		relaidRanks = nil
 	}
 	return best, nil
 }

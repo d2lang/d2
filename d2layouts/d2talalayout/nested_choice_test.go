@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -16,11 +17,13 @@ import (
 
 // The nested route spends a trial on the lined-up placement and, when lining
 // up moved a block, one more on the ranked placement as it is. With one trial
-// left it tries only the ranked placement. In ports, the unconnected cache
-// puts web and api off the middle of app, and lining up runs user and db into
-// their middles. In chain, the lined-up placement beats the incumbent while
-// the ranked one does not. In centered, every connection already joins the
-// middles of its shapes, so lining up moves nothing.
+// left it tries only the ranked placement. In chain, lining up runs kiro into
+// the middle of vel.tam. In centered, every connection already joins the
+// middles of its shapes, so lining up moves nothing. A scope that the keyword
+// asks to rank and the ranking of single shapes leaves unranked is ranked as
+// the keyword's placement, which spends no trial: in ports, app holds a
+// connection, and the unconnected cache puts web and api off the middle of
+// app, so lining up runs user and db into their middles whatever the budget.
 func TestConsiderNestedHierarchyTrials(t *testing.T) {
 	const ports = `shape: hierarchy
 direction: down
@@ -49,12 +52,14 @@ dras.nol -> bisk
 direction: down
 user -> app.web
 app: {
-  web -> api
+  web
 }
-app.api -> db
+app.web -> db
 `
 	for _, tc := range []struct {
 		name, source string
+		// bound tells that the keyword's placement ranks the diagram.
+		bound        bool
 		budget, left int
 		// pair, when set, names two shapes that the result lines up across
 		// the flow, or leaves apart with apart.
@@ -63,9 +68,10 @@ app.api -> db
 		// replaced requires a result in place of the incumbent.
 		replaced bool
 	}{
-		{name: "ports", source: ports, budget: 5, left: 3, pair: [2]string{"db", "app.api"}, replaced: true},
-		{name: "ports with one trial", source: ports, budget: 1, left: 0, pair: [2]string{"db", "app.api"}, apart: true},
-		{name: "chain", source: chain, budget: 5, left: 3, replaced: true},
+		{name: "ports", source: ports, bound: true, budget: 5, left: 5, pair: [2]string{"db", "app.api"}, replaced: true},
+		{name: "ports with one trial", source: ports, bound: true, budget: 1, left: 1, pair: [2]string{"db", "app.api"}, replaced: true},
+		{name: "chain", source: chain, budget: 5, left: 3, pair: [2]string{"kiro", "vel.tam"}, replaced: true},
+		{name: "chain with one trial", source: chain, budget: 1, left: 0, pair: [2]string{"kiro", "vel.tam"}, apart: true, replaced: true},
 		{name: "centered", source: centered, budget: 5, left: 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -92,8 +98,11 @@ app.api -> db
 			if err != nil {
 				t.Fatal(err)
 			}
+			if bound := engine.HasBoundScopes(incumbent.graph); bound != tc.bound {
+				t.Fatalf("bound scopes %v, want %v", bound, tc.bound)
+			}
 			budget := hierarchyTrialBudget(tc.budget)
-			got, err := considerNestedHierarchy(t.Context(), g, input, incumbent, &budget)
+			got, _, err := considerHierarchyPlacement(t.Context(), g, input, incumbent, &budget)
 			if err != nil {
 				t.Fatal(err)
 			}

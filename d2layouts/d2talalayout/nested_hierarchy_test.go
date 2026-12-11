@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
@@ -17,6 +18,7 @@ import (
 // dependency graph is a fan. Use unequal labels, different fan cardinalities,
 // all axes, and an incoming arrow written with reversed syntax.
 func TestNestedHierarchyRanksItsPipelines(t *testing.T) {
+	d2talalayout.SkipSlowUnderRace(t, 9)
 	for _, direction := range []string{"right", "left", "down", "up"} {
 		for _, count := range []int{3, 5} {
 			t.Run(fmt.Sprintf("%s/%d", direction, count), func(t *testing.T) {
@@ -87,6 +89,14 @@ func nestedOutsideLabel(s d2target.Shape) (x0, y0, x1, y1 float64, ok bool) {
 	return tl.X, tl.Y, tl.X + float64(s.LabelWidth), tl.Y + float64(s.LabelHeight), true
 }
 
+// everyFrameRanked writes shape: hierarchy and dir on every rectangular
+// container, as the keyword on a diagram once did for them all: the keyword
+// ranks only the scope it is written on, and a scope runs its own direction,
+// else down.
+func everyFrameRanked(dir string) string {
+	return "***: {&leaf: false; &shape: rectangle; shape: hierarchy}\n***: {&leaf: false; direction: " + dir + "}\n"
+}
+
 // nestedAcross is an outside label position that sticks out across a flow.
 func nestedAcross(dir string) string {
 	if dir == "down" || dir == "up" {
@@ -138,30 +148,32 @@ e.z -> f
 	} {
 		for _, d := range test.directions {
 			t.Run(test.name+"/"+d, func(t *testing.T) {
-				source := strings.ReplaceAll(test.source, "ACROSS", nestedAcross(d)) + "direction: " + d + "\n"
+				source := strings.ReplaceAll(test.source, "ACROSS", nestedAcross(d)) + "direction: " + d + "\n" + everyFrameRanked(d)
 				diagram := compileRoutingDiagram(t, t.Context(), source, 1, &d2svg.RenderOpts{})
 				for _, e := range diagram.Connections {
 					assertNestedMonotone(t, d, e.ID, e.Route)
 				}
-				// The groups lie next to each other across the flow, in source
-				// order, with their outside labels.
-				end := math.Inf(-1)
-				for i, group := range [][]string{{"a", "b"}, {"c", "d"}, {"e", "f"}} {
-					start, next := math.Inf(1), math.Inf(-1)
+				// No group overlaps another, with their outside labels. Ranked,
+				// the groups lie next to each other across the flow, in source
+				// order. The drawing before the ranking may win instead when it
+				// keeps the keyword too (considerNestedTrialInstead), as it does
+				// here for the round shapes and the labels; it can stand two
+				// groups one after the other along the flow.
+				var boxes [][4]float64
+				for _, group := range [][]string{{"a", "b"}, {"c", "d"}, {"e", "f"}} {
+					box := [4]float64{math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)}
 					for _, s := range diagram.Shapes {
 						if slices.Contains(group, s.ID) {
 							x0, y0, x1, y1 := nestedExtent(s)
-							if d == "down" || d == "up" {
-								start, next = min(start, x0), max(next, x1)
-							} else {
-								start, next = min(start, y0), max(next, y1)
-							}
+							box = [4]float64{min(box[0], x0), min(box[1], y0), max(box[2], x1), max(box[3], y1)}
 						}
 					}
-					if i > 0 && start <= end {
-						t.Fatalf("group %v starts at %v, but the group before it ends at %v", group, start, end)
+					for i, other := range boxes {
+						if box[0] < other[2] && other[0] < box[2] && box[1] < other[3] && other[1] < box[3] {
+							t.Fatalf("group %v at %v overlaps group %d at %v", group, box, i, other)
+						}
 					}
-					end = next
+					boxes = append(boxes, box)
 				}
 			})
 		}
@@ -185,7 +197,7 @@ input.web.private -> worker.batch.task
 `
 	for _, d := range []string{"right", "left", "down", "up"} {
 		t.Run(d, func(t *testing.T) {
-			input := strings.Replace(source, "direction: right", "direction: "+d, 1)
+			input := strings.Replace(source, "direction: right", "direction: "+d, 1) + everyFrameRanked(d)
 			diagram := compileRoutingDiagram(t, t.Context(), input, 1, &d2svg.RenderOpts{})
 			if d == "right" {
 				for _, s := range diagram.Shapes {
@@ -221,7 +233,7 @@ input.web.private -> worker.batch.task
 		})
 	}
 	t.Run("authored title", func(t *testing.T) {
-		diagram := compileRoutingDiagram(t, t.Context(), source+"worker.fast.label.near: outside-bottom-center\n", 1, &d2svg.RenderOpts{})
+		diagram := compileRoutingDiagram(t, t.Context(), source+everyFrameRanked("right")+"worker.fast.label.near: outside-bottom-center\n", 1, &d2svg.RenderOpts{})
 		for _, s := range diagram.Shapes {
 			if s.ID == "worker.fast" && s.LabelPosition != "OUTSIDE_BOTTOM_CENTER" {
 				t.Fatalf("authored frame title moved to %s", s.LabelPosition)
@@ -238,6 +250,7 @@ input.web.private -> worker.batch.task
 // would stand in their way. Shapes connected outside their frame stay side by
 // side, where each keeps a clear way out.
 func TestNestedHierarchyKeepsRanksBesideLooseShapes(t *testing.T) {
+	d2talalayout.SkipSlowUnderRace(t, 7)
 	for _, frame := range []struct{ name, source string }{
 		// A chain is longer along the flow than across it.
 		{"chain", "a: {l; m; n; x -> y -> z}\n"},
@@ -248,7 +261,7 @@ func TestNestedHierarchyKeepsRanksBesideLooseShapes(t *testing.T) {
 		source := "shape: hierarchy\nn\ne -> a.x\ne -> b.x\n" + frame.source + "b: {p; q; x -> y -> z}\nb.p -> c\nb.q -> d\n"
 		for _, d := range []string{"right", "left", "down", "up"} {
 			t.Run(frame.name+"/"+d, func(t *testing.T) {
-				diagram := compileRoutingDiagram(t, t.Context(), source+"direction: "+d+"\n", 1, &d2svg.RenderOpts{})
+				diagram := compileRoutingDiagram(t, t.Context(), source+"direction: "+d+"\n"+everyFrameRanked(d), 1, &d2svg.RenderOpts{})
 				for _, e := range diagram.Connections {
 					assertNestedMonotone(t, d, e.ID, e.Route)
 				}
@@ -326,6 +339,7 @@ x.b -> y
 // leaves its frame. While icons were refused, the ordinary layout ran some of
 // these connections against the flow in every direction.
 func TestNestedHierarchyKeepsIconsClear(t *testing.T) {
+	d2talalayout.SkipSlowUnderRace(t, 3)
 	for _, tc := range []struct {
 		name, source string
 		order        [][2]string
@@ -409,7 +423,7 @@ data.db -> ops.mon
 		}
 		for _, d := range directions {
 			t.Run(tc.name+"/"+d, func(t *testing.T) {
-				diagram := compileRoutingDiagram(t, t.Context(), tc.source+"direction: "+d+"\n", 1, &d2svg.RenderOpts{})
+				diagram := compileRoutingDiagram(t, t.Context(), tc.source+"direction: "+d+"\n"+everyFrameRanked(d), 1, &d2svg.RenderOpts{})
 				for _, e := range diagram.Connections {
 					assertNestedMonotone(t, d, e.ID, e.Route)
 				}
@@ -615,7 +629,7 @@ app.api -> db
 `
 	for _, d := range []string{"right", "left", "down", "up"} {
 		t.Run(d, func(t *testing.T) {
-			diagram := compileRoutingDiagram(t, t.Context(), source+"direction: "+d+"\n", 1, &d2svg.RenderOpts{})
+			diagram := compileRoutingDiagram(t, t.Context(), source+"direction: "+d+"\n"+everyFrameRanked(d), 1, &d2svg.RenderOpts{})
 			across := make(map[string]float64)
 			for _, s := range diagram.Shapes {
 				across[s.ID] = float64(s.Pos.Y) + float64(s.Height)/2
@@ -675,7 +689,7 @@ zofil.dumar -> lodin.maba
 `
 	for _, d := range []string{"down", "up", "right", "left"} {
 		t.Run(d, func(t *testing.T) {
-			diagram := compileRoutingDiagram(t, t.Context(), source+"direction: "+d+"\n", 1, &d2svg.RenderOpts{})
+			diagram := compileRoutingDiagram(t, t.Context(), source+"direction: "+d+"\n"+everyFrameRanked(d), 1, &d2svg.RenderOpts{})
 			found := false
 			for _, e := range diagram.Connections {
 				if e.Src != "zofil.dumar" || e.Dst != "lodin.maba" {
@@ -743,7 +757,7 @@ kesto: {
 		{"kesto", kesto, "up"},
 	} {
 		t.Run(tc.name+"/"+tc.dir, func(t *testing.T) {
-			diagram := compileRoutingDiagram(t, t.Context(), tc.source+"direction: "+tc.dir+"\n", 1, &d2svg.RenderOpts{})
+			diagram := compileRoutingDiagram(t, t.Context(), tc.source+"direction: "+tc.dir+"\n"+everyFrameRanked(tc.dir), 1, &d2svg.RenderOpts{})
 			if len(diagram.Connections) == 0 {
 				t.Fatal("no connections")
 			}
@@ -794,7 +808,7 @@ odrena -> yaro.dove
 		{"odrena", odrena, "down", 8, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			diagram := compileRoutingDiagram(t, t.Context(), tc.source, 1, &d2svg.RenderOpts{})
+			diagram := compileRoutingDiagram(t, t.Context(), tc.source+everyFrameRanked(tc.dir), 1, &d2svg.RenderOpts{})
 			if len(diagram.Connections) == 0 {
 				t.Fatal("no connections")
 			}
@@ -858,7 +872,11 @@ x.j -> a
 `},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			diagram := compileRoutingDiagram(t, t.Context(), tc.source, 1, &d2svg.RenderOpts{})
+			source := tc.source
+			if strings.HasPrefix(source, "shape: hierarchy") {
+				source += everyFrameRanked("down")
+			}
+			diagram := compileRoutingDiagram(t, t.Context(), source, 1, &d2svg.RenderOpts{})
 			shapes := make(map[string]d2target.Shape)
 			for _, s := range diagram.Shapes {
 				shapes[s.ID] = s

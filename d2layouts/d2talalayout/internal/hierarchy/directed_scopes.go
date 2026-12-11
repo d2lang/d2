@@ -682,9 +682,9 @@ func blocksBoundingBoxWithLoops(blocks []*compoundBlock) (*geo.Point, *geo.Point
 			continue
 		}
 		any = true
-		x0 := b.proxy.TopLeft.X - b.original.LoopOffsets[geo.Left]
+		x0 := b.proxy.TopLeft.X - b.original.LoopOffsets[geo.Left] - b.beside
 		y0 := b.proxy.TopLeft.Y - b.original.LoopOffsets[geo.Top]
-		x1 := b.proxy.TopLeft.X + b.proxy.Width + b.original.LoopOffsets[geo.Right]
+		x1 := b.proxy.TopLeft.X + b.proxy.Width + b.original.LoopOffsets[geo.Right] + b.beside
 		y1 := b.proxy.TopLeft.Y + b.proxy.Height + b.original.LoopOffsets[geo.Bottom]
 		if b.original.TopLeft != nil {
 			if otl, obr := layoutgraph.Nodes([]*layoutgraph.Node{b.original}).BoundingBox(); otl != nil && obr != nil {
@@ -1396,7 +1396,10 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 		return false, nil, nil
 	}
 
-	if p.opts.SplitCyclicContainers {
+	// A scope with the keyword keeps each of its blocks whole, at its own size.
+	// Split across the scope's ranks, a block would stretch over the ranks
+	// between its pieces and hold them as an empty band.
+	if p.opts.SplitCyclicContainers && !p.g.HasHierarchyKeyword(parent) {
 		splitPlan, err := p.buildSplitProxyPlan(children, childMembers, blocks, proxy, pairWeights, dir)
 		if err != nil {
 			return false, nil, err

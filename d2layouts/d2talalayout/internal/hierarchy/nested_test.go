@@ -26,17 +26,26 @@ func nestedTestGraph() (*layoutgraph.Graph, map[layoutgraph.EntityID]int, func(*
 	return g, order, add
 }
 
+// rankInside writes the keyword and dir on frame, so that the nested
+// placement lays its inside out again: the keyword ranks only the scope it is
+// written on.
+func rankInside(g *layoutgraph.Graph, frame *layoutgraph.Node, dir geo.Orientation) {
+	writeKeyword(g, frame)
+	g.Directions[frame] = dir
+}
+
 // Placing one component must leave the finished ones alone. A candidate with
 // overlapping boxes is dropped later on, so check the placement itself.
 func TestPlaceNestedKeepsFinishedComponents(t *testing.T) {
 	for _, dir := range []geo.Orientation{geo.Right, geo.Left, geo.Bottom, geo.Top} {
 		t.Run(dir.ToString(), func(t *testing.T) {
 			g, order, add := nestedTestGraph()
-			g.IsRootHierarchy = true
+			writeKeyword(g, nil)
 			g.Directions[nil] = dir
 			var groups [][]*layoutgraph.Node
 			for i := range 3 {
 				frame := add(nil, 400, 400)
+				rankInside(g, frame, dir)
 				first, last := add(frame, 60, 60), add(frame, 60, 60)
 				sink := add(nil, 60+40*float64(i), 60+20*float64(i))
 				connectFixedHierarchyTestEdge(g, first, last)
@@ -72,7 +81,7 @@ func TestPlaceNestedPlacesLooseChildren(t *testing.T) {
 	for _, dir := range []geo.Orientation{geo.Right, geo.Left, geo.Bottom, geo.Top} {
 		t.Run(dir.ToString(), func(t *testing.T) {
 			g, order, add := nestedTestGraph()
-			g.IsRootHierarchy = true
+			writeKeyword(g, nil)
 			g.Directions[nil] = dir
 			add(nil, 80, 40)
 			frame := add(nil, 400, 400)
@@ -125,7 +134,7 @@ func TestPlaceNestedDropsOnlyReplacedNearsAndClusters(t *testing.T) {
 	}
 	// Only x asks for a hierarchy, and its frame y gives it a scope to lay out.
 	x := add(nil, 1000, 1000)
-	x.ForceHierarchy = true
+	writeKeyword(g, x)
 	y := add(x, 400, 400)
 	d, e := add(y, 60, 60), add(y, 60, 60)
 	j, k := add(x, 60, 60), add(x, 60, 60)
@@ -168,9 +177,10 @@ func TestPlaceNestedKeepsRoomForLoops(t *testing.T) {
 		for _, arrangement := range []string{"strip", "rank", "flow"} {
 			t.Run(fmt.Sprintf("%s/%s", dir.ToString(), arrangement), func(t *testing.T) {
 				g, order, add := nestedTestGraph()
-				g.IsRootHierarchy = true
+				writeKeyword(g, nil)
 				g.Directions[nil] = dir
 				frame := add(nil, 800, 800)
+				rankInside(g, frame, dir)
 				connectFixedHierarchyTestEdge(g, frame, add(nil, 60, 60))
 				var looped *layoutgraph.Node
 				var peers []*layoutgraph.Node
@@ -230,9 +240,10 @@ func TestPlaceNestedKeepsRoomForIcons(t *testing.T) {
 		for _, arrangement := range []string{"strip", "rank", "flow"} {
 			t.Run(fmt.Sprintf("%s/%s", dir.ToString(), arrangement), func(t *testing.T) {
 				g, order, add := nestedTestGraph()
-				g.IsRootHierarchy = true
+				writeKeyword(g, nil)
 				g.Directions[nil] = dir
 				frame := add(nil, 800, 800)
+				rankInside(g, frame, dir)
 				connectFixedHierarchyTestEdge(g, frame, add(nil, 60, 60))
 				var iconed []*layoutgraph.Node
 				switch arrangement {
@@ -310,10 +321,11 @@ func TestPlaceNestedLinesUpPorts(t *testing.T) {
 			}
 			t.Run(fmt.Sprintf("%s/align=%t/loops=%s", dir.ToString(), align, side.ToString()), func(t *testing.T) {
 				g, order, add := nestedTestGraph()
-				g.IsRootHierarchy = true
+				writeKeyword(g, nil)
 				g.Directions[nil] = dir
 				looped, peer := add(nil, 60, 60), add(nil, 60, 60)
 				frame := add(nil, 800, 800)
+				rankInside(g, frame, dir)
 				web, api := add(frame, 60, 60), add(frame, 60, 60)
 				add(frame, 200, 200)
 				db := add(nil, 60, 60)
@@ -369,9 +381,10 @@ func TestPlaceNestedLeavesBlockedPorts(t *testing.T) {
 	for _, dir := range []geo.Orientation{geo.Right, geo.Left, geo.Bottom, geo.Top} {
 		t.Run(dir.ToString(), func(t *testing.T) {
 			g, order, add := nestedTestGraph()
-			g.IsRootHierarchy = true
+			writeKeyword(g, nil)
 			g.Directions[nil] = dir
 			frame := add(nil, 800, 800)
+			rankInside(g, frame, dir)
 			top, below := add(frame, 60, 60), add(frame, 60, 60)
 			add(frame, 200, 200)
 			out := add(nil, 60, 60)
@@ -419,13 +432,14 @@ func TestPlaceNestedKeepsRankedPlacementWithNothingToLineUp(t *testing.T) {
 			}
 			place := func(align bool) (map[string]*layoutgraph.Node, bool) {
 				g, order, add := nestedTestGraph()
-				g.IsRootHierarchy = true
+				writeKeyword(g, nil)
 				g.Directions[nil] = dir
 				w, h := 60.0, 290.0
 				if !dir.IsHorizontal() {
 					w, h = h, w
 				}
 				frame := add(nil, 800, 800)
+				rankInside(g, frame, dir)
 				nodes := map[string]*layoutgraph.Node{"frame": frame}
 				nodes["first"], nodes["second"], nodes["third"] = add(frame, 60, 60), add(frame, 60, 60), add(frame, 60, 60)
 				nodes["hub"] = add(nil, w, h)
@@ -670,9 +684,10 @@ func TestPlaceNestedKeepsLooseChildrenOffExits(t *testing.T) {
 		for _, exit := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/exit=%t", dir.ToString(), exit), func(t *testing.T) {
 				g, order, add := nestedTestGraph()
-				g.IsRootHierarchy = true
+				writeKeyword(g, nil)
 				g.Directions[nil] = dir
 				frame := add(nil, 800, 800)
+				rankInside(g, frame, dir)
 				hub := add(frame, 60, 60)
 				group := []*layoutgraph.Node{hub}
 				for range 4 {
