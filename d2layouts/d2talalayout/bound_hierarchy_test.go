@@ -1229,6 +1229,30 @@ oak -> plot.oat.bay
 	}
 }
 
+// The nested trial's drawing does not win where it turns an undirected
+// connection of a ranked scope against the order it is written in, though it
+// draws every ranked arrow forward (considerNestedTrialInstead, Ranks.Holds).
+// The diagram ranks yew, plot, a container with connections inside, and moss.
+// yew -- plot.ash.leek is written yew first, so yew stands above plot, and
+// plot.ash.leek -> moss runs down from plot. The nested trial stands plot
+// above yew and moss, in a drawing that scores better and that the trial's
+// judge would take.
+func TestNestedTrialLosesWhereItTurnsAnUndirectedConnection(t *testing.T) {
+	t.Parallel()
+	g := compileAndLayoutNestedTALA(t, `shape: hierarchy
+plot.direction: right
+plot.ash.shape: hierarchy
+plot.ash.ivy -> plot.fern
+yew -- plot.ash.leek
+plot.bay -> plot.ash.leek
+plot.ash.leek -> moss
+`)
+	yew, plot := findNamed(t, g, "yew"), findNamed(t, g, "plot")
+	if !drawnForwardIn("down", yew, plot) {
+		t.Errorf("plot at %v does not stand below yew at %v, as yew -- plot.ash.leek is written", *plot.TopLeft, *yew.TopLeft)
+	}
+}
+
 func findObject(t *testing.T, g *d2graph.Graph, id string) *d2graph.Object {
 	t.Helper()
 	for _, obj := range g.Objects {
