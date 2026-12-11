@@ -2,6 +2,7 @@ package d2talalayout
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -584,11 +585,11 @@ func TestScopeTrialsLeaveBoundPlacementOut(t *testing.T) {
 				t.Error("the trial's keyword has ranks")
 			}
 			budget := hierarchyTrialBudget(0)
-			got, err := considerNestedHierarchy(t.Context(), g, trial, incumbent, &budget)
+			got, ranks, err := considerHierarchyPlacement(t.Context(), g, trial, incumbent, &budget)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.graph != incumbent.graph {
+			if got.graph != incumbent.graph || ranks != nil {
 				t.Error("the trial's keyword was placed with no trial left")
 			}
 
@@ -596,11 +597,11 @@ func TestScopeTrialsLeaveBoundPlacementOut(t *testing.T) {
 			if boundRanks(incumbent.graph) == nil {
 				t.Error("the written keyword has no ranks")
 			}
-			got, err = considerNestedHierarchy(t.Context(), g, input, incumbent, &budget)
+			got, ranks, err = considerHierarchyPlacement(t.Context(), g, input, incumbent, &budget)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.graph == incumbent.graph {
+			if got.graph == incumbent.graph || ranks == nil {
 				t.Error("the written keyword was not placed")
 			}
 		})
@@ -624,7 +625,7 @@ func TestRefinementsKeepBoundRanks(t *testing.T) {
 		t.Fatal("the seed already ranks the diagram")
 	}
 	budget := hierarchyTrialBudget(5)
-	placed, err := considerNestedHierarchy(t.Context(), g, input, incumbent, &budget)
+	placed, _, err := considerHierarchyPlacement(t.Context(), g, input, incumbent, &budget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -657,6 +658,52 @@ func TestRefinementsKeepBoundRanks(t *testing.T) {
 	}
 	if taken.graph != shifted {
 		t.Error("a refinement that keeps the ranks was not taken")
+	}
+}
+
+// When the bound scopes cannot be ranked, here because the room the ranked
+// scope needs would move a shape with a fixed position, the drawing takes the
+// nested trial instead, as a drawing whose keywords bind no scope does, and no
+// connection counts as ranked: no later pass is held to ranks that the
+// drawing does not have.
+func TestFailedBoundPlacementTakesTheTrial(t *testing.T) {
+	t.Parallel()
+	g, input, incumbent := seedForTest(t, `pin.top: 1500
+pin.left: 300
+box: {shape: hierarchy; m: {a -> b -> c}; n: {d -> e -> f}; k: {g -> h -> i}; m.c -> n.d; n.f -> k.g; m.a -> k.i}
+start -> box
+`)
+	if !engine.HasBoundScopes(incumbent.graph) {
+		t.Fatal("box is not bound")
+	}
+	if placed, err := placeBoundScopes(t.Context(), g, input, incumbent); err != nil || placed.graph != incumbent.graph {
+		t.Fatalf("ranking box did not fail (err %v)", err)
+	}
+	budget := hierarchyTrialBudget(5)
+	got, ranks, err := considerHierarchyPlacement(t.Context(), g, input, incumbent, &budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ranks != nil {
+		t.Error("the failed placement counts as ranked")
+	}
+	if budget == 5 {
+		t.Error("the nested trial was not tried")
+	}
+	budget = hierarchyTrialBudget(5)
+	want, err := considerNestedHierarchy(t.Context(), g, input, incumbent, &budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	boxes := func(graph *layoutgraph.Graph) map[layoutgraph.EntityID][4]float64 {
+		out := make(map[layoutgraph.EntityID][4]float64)
+		for _, n := range graph.Nodes {
+			out[n.ID] = [4]float64{n.TopLeft.X, n.TopLeft.Y, n.Width, n.Height}
+		}
+		return out
+	}
+	if !maps.Equal(boxes(got.graph), boxes(want.graph)) {
+		t.Error("the drawing is not the one the nested trial keeps")
 	}
 }
 
@@ -720,7 +767,7 @@ kw: {shape: hierarchy; u -> v; w -> v}
 			if tc.name == "bound" {
 				budget := hierarchyTrialBudget(5)
 				var result seedResult
-				result, err = considerNestedHierarchy(t.Context(), g, input, incumbent, &budget)
+				result, _, err = considerHierarchyPlacement(t.Context(), g, input, incumbent, &budget)
 				placed = result.graph
 			}
 			if err != nil {
@@ -886,7 +933,7 @@ func TestNestedChannelsFollowTheScopeDirection(t *testing.T) {
 			} else {
 				budget := hierarchyTrialBudget(5)
 				var result seedResult
-				result, err = considerNestedHierarchy(ctx, g, input, incumbent, &budget)
+				result, _, err = considerHierarchyPlacement(ctx, g, input, incumbent, &budget)
 				placed = result.graph
 			}
 			if err != nil {

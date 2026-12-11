@@ -102,7 +102,7 @@ app.web -> db
 				t.Fatalf("bound scopes %v, want %v", bound, tc.bound)
 			}
 			budget := hierarchyTrialBudget(tc.budget)
-			got, err := considerNestedHierarchy(t.Context(), g, input, incumbent, &budget)
+			got, _, err := considerHierarchyPlacement(t.Context(), g, input, incumbent, &budget)
 			if err != nil {
 				t.Fatal(err)
 			}

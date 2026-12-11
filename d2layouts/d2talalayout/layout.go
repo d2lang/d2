@@ -480,8 +480,7 @@ func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput
 				return nil, err
 			}
 			look := hierarchyPlacementBudget(input.graph)
-			trialRanks := boundRanks(trial.graph)
-			refined, err := considerNestedHierarchy(workCtx, graph, input, trial, &look)
+			refined, trialRanks, err := considerHierarchyPlacement(workCtx, graph, input, trial, &look)
 			if err != nil {
 				return nil, err
 			}
@@ -517,8 +516,7 @@ func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput
 	}
 	preNested := best.graph
 	if !nestedDone {
-		ranks = boundRanks(best.graph)
-		best, err = considerNestedHierarchy(workCtx, graph, input, best, &budget)
+		best, ranks, err = considerHierarchyPlacement(workCtx, graph, input, best, &budget)
 		if err != nil {
 			return nil, err
 		}
@@ -695,6 +693,24 @@ func refineSeedResult(ctx context.Context, incumbent seedResult, build func() (s
 		return incumbent, nil
 	}
 	return candidate, nil
+}
+
+// considerHierarchyPlacement ranks the scopes that shape: hierarchy asks to
+// rank and the incumbent left unranked, whatever the incumbent scored
+// (placeBoundScopes), and returns the drawing with the connections it ranks.
+// The keyword is a rule there, so this is their placement, not a trial. When
+// there are no such scopes, or ranking them fails, the incumbent takes the
+// nested trial instead (considerNestedHierarchy), as on a drawing whose
+// keywords bind no scope, and no connection counts as ranked.
+func considerHierarchyPlacement(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, budget *hierarchyTrialBudget) (seedResult, *hierarchy.Ranks, error) {
+	if ranks := boundRanks(incumbent.graph); ranks != nil {
+		placed, err := placeBoundScopes(ctx, source, input, incumbent)
+		if err != nil || placed.graph != incumbent.graph {
+			return placed, ranks, err
+		}
+	}
+	best, err := considerNestedHierarchy(ctx, source, input, incumbent, budget)
+	return best, nil, err
 }
 
 // breaksRanks reports whether candidate draws more of the connections that the

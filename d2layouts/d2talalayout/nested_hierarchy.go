@@ -20,12 +20,7 @@ import (
 // the incumbent, and when only one does, it is kept. When both do, the
 // lined-up one is kept unless it costs more than the ranked one
 // (linedUpHolds). With one trial left, only the ranked placement is tried.
-// When shape: hierarchy asks to rank a scope that the incumbent left unranked,
-// the scope is ranked instead, whatever the incumbent scored (placeBoundScopes).
 func considerNestedHierarchy(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, budget *hierarchyTrialBudget) (seedResult, error) {
-	if keywordsAsWritten(incumbent.graph) && engine.HasBoundScopes(incumbent.graph) {
-		return placeBoundScopes(ctx, source, input, incumbent)
-	}
 	var lined seedResult
 	if *budget > 1 {
 		var moved bool
