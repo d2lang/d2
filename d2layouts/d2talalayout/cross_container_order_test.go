@@ -170,6 +170,7 @@ func TestBoundScopesKeepAWayForConnectionsThatSkipARank(t *testing.T) {
 // of a scope takes in the ways of its lanes. Without the first rule the third
 // crosses more, and without the second rule the second.
 func TestBoundScopesLanesOnGeneratedDiagrams(t *testing.T) {
+	skipSlowUnderRace(t, 23)
 	t.Parallel()
 	for _, c := range []struct {
 		s    boundSource
@@ -334,6 +335,7 @@ func TestBoundScopesPutBackABlockWhoseMoveStraightensNothing(t *testing.T) {
 // placement with stand-ins and row turns holds, so the ranks do not come from
 // the placement without them (TestFailedBoundPlacementRanksWithoutLanes).
 func TestBoundScopesRankWhereManyConnectionsSkipRanks(t *testing.T) {
+	skipSlowUnderRace(t, 92)
 	t.Parallel()
 	var b strings.Builder
 	b.WriteString("shape: hierarchy\ndigest: {collect; publish; collect -> publish}\n")
@@ -424,6 +426,7 @@ func TestBoundScopesTurnRowsTowardTheirConnections(t *testing.T) {
 // when it crosses less without growing or, crossing as much, scores better
 // (turnsHold), in the plain ranks as in the lined-up ones.
 func TestBoundScopesRowTurnsOnGeneratedDiagrams(t *testing.T) {
+	skipSlowUnderRace(t, 56)
 	t.Parallel()
 	for _, c := range []struct {
 		s    boundSource
@@ -723,6 +726,7 @@ func TestBoundScopesTurnPartsOnlyWhereTheyStandApart(t *testing.T) {
 // would cross fewer connections but bring two to the same point on a shape,
 // where one end hides the other.
 func TestBoundScopesKeepTurnsThatAddNoDefect(t *testing.T) {
+	skipSlowUnderRace(t, 11)
 	t.Parallel()
 	s := boundSource{"defects", []string{
 		"shape: hierarchy",
@@ -808,6 +812,7 @@ func TestBoundScopesMoveBlocksToTheMedianOfTheirConnections(t *testing.T) {
 // stood, and without that the diagram as written crosses 6 times instead of
 // 2.
 func TestBoundScopesKeepTheMedianWhereItCrossesFewer(t *testing.T) {
+	skipSlowUnderRace(t, 16)
 	t.Parallel()
 	for _, tc := range []struct {
 		source boundSource
@@ -854,6 +859,7 @@ func TestBoundScopesKeepTheMedianWhereItCrossesFewer(t *testing.T) {
 // did not; without them it crossed one connection where the blocks kept in
 // place crossed none.
 func TestBoundScopesJudgeTheMedianAgainWithoutTheTurns(t *testing.T) {
+	skipSlowUnderRace(t, 12)
 	t.Parallel()
 	requireBoundScopesCrossAtMost(t, boundSource{"median", []string{
 		"shape: hierarchy",
