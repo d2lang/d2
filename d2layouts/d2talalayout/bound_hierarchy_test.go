@@ -990,6 +990,36 @@ func TestKeywordScopeKeepsItsRanksWhenTheScopeAroundTurns(t *testing.T) {
 	}
 }
 
+// The connections of a scope with the keyword vote on the turn of the scope
+// around it, though the turn leaves that scope's ranks as they are. Without
+// their vote the diagram, whose own connections have no arrows, turns across
+// by their written order, and the turn sent auth past the side of core: the
+// labels written outside read and write stay on their left, and core's inside
+// is moved back by its extent with them.
+func TestKeywordScopesVoteOnTheTurnAround(t *testing.T) {
+	t.Parallel()
+	names := []string{"web", "app", "db", "site", "log", "cdn", "core", "auth", "read", "write", "mail"}
+	lines := []string{
+		"web", "app", "db",
+		"site.shape: hierarchy", "site.log", "site.cdn",
+		"site.core.shape: hierarchy", "site.core.auth",
+		"site.core.read", "site.core.read.label.near: outside-left-center", "site.core.read.label: reads what comes in",
+		"site.core.write", "site.core.write.label.near: outside-left-center", "site.core.write.label: writes what goes out",
+		"site.core.mail",
+		"site.core.auth -- web",
+		"site.core.read -> site.core.mail",
+		"app -- site.cdn",
+	}
+	for variant, source := range (boundSource{"vote", lines, names}).variants() {
+		t.Run(variant, func(t *testing.T) {
+			t.Parallel()
+			g := compileAndLayoutNestedTALA(t, source)
+			requireContainersHoldChildren(t, g)
+			requireKeywordScopesRanked(t, g)
+		})
+	}
+}
+
 // A scope with shape: hierarchy keeps each of its blocks whole, at its own
 // size, when a cycle of the scope's connections runs through one: here box,
 // b and c. Spreading box over the scope's ranks would turn that cycle into a

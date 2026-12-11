@@ -229,7 +229,7 @@ func containerEdgeDirections(graph *layoutgraph.Graph, container *layoutgraph.No
 			item := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
 			cur := item.node
-			px, py := containerProtectedMirrorAxes(graph, container, cur)
+			px, py := containerWrittenAxes(graph, container, cur)
 			nextPX := item.protectX || px
 			nextPY := item.protectY || py
 			if nextPX && nextPY {
@@ -363,6 +363,27 @@ func hasFixedDescendant(node *layoutgraph.Node) bool {
 // via containerEdgeDirections instead of frozen inside mirrorAxes, so outer
 // mirrors never twist cross-container wires into crossings.
 func containerProtectedMirrorAxes(graph *layoutgraph.Graph, rootContainer, c *layoutgraph.Node) (protectX, protectY bool) {
+	protectX, protectY = containerWrittenAxes(graph, rootContainer, c)
+	if c == nil || c == rootContainer || !graph.HasHierarchyKeyword(c) {
+		return protectX, protectY
+	}
+	if ownDir, ok := graph.Directions[c]; !ok || ownDir == geo.NONE {
+		protectY = true
+	}
+	return protectX, protectY
+}
+
+// containerWrittenAxes reports the axes that a direction or a sequence diagram
+// written on c fixes, as containerProtectedMirrorAxes does without the
+// keyword. The connections inside c do not vote on those axes when the scope
+// around c turns (containerEdgeDirections). Those of a scope with the keyword
+// and no direction still vote, as they did before the turn kept its axis:
+// they run down, so they vote against turning that scope over. Without them
+// a scope whose own connections have no arrows turns by their written order,
+// and a turn across sends the shapes of a container with a label fixed outside
+// one of its shapes past the container's other side, since that label stays
+// on its side and the container's inside is moved back by its extent.
+func containerWrittenAxes(graph *layoutgraph.Graph, rootContainer, c *layoutgraph.Node) (protectX, protectY bool) {
 	if c == nil || c == rootContainer {
 		return false, false
 	}
@@ -375,8 +396,6 @@ func containerProtectedMirrorAxes(graph *layoutgraph.Graph, rootContainer, c *la
 		} else {
 			protectY = true
 		}
-	} else if graph.HasHierarchyKeyword(c) {
-		protectY = true
 	}
 	return protectX, protectY
 }
