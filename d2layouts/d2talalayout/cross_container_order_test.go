@@ -683,3 +683,27 @@ func TestBoundScopesKeepTheMedianWhereItCrossesFewer(t *testing.T) {
 		})
 	}
 }
+
+// The median is judged with the rows turned, before the turns are; where the
+// turns then do not stand, the median is judged again, against blocks kept in
+// place without turns (placeBoundScopesWith). In this diagram from the
+// generator, as written and reversed, the median stood with the turns, which
+// did not; without them it crossed one connection where the blocks kept in
+// place crossed none.
+func TestBoundScopesJudgeTheMedianAgainWithoutTheTurns(t *testing.T) {
+	t.Parallel()
+	requireBoundScopesCrossAtMost(t, boundSource{"median", []string{
+		"shape: hierarchy",
+		"billing: {shape: hierarchy; notify; worker; portal: {shape: hierarchy; loader; ledger; loader -> ledger}; worker -> portal.loader}",
+		"jobs: {shape: hierarchy; users; vault; trace: {shape: hierarchy; auth; report; client; report -> client; auth -> client}; trace.auth -> users}",
+		"stream: {shape: hierarchy; proxy; audit; files}",
+		"mailer",
+		"media",
+		"billing.portal.ledger -> media",
+		"jobs.trace.client -> mailer",
+		"media -> mailer",
+		"stream.files -> mailer",
+		"stream.proxy -> billing.worker",
+		"stream.proxy -> jobs.users",
+	}, []string{"billing", "notify", "worker", "portal", "loader", "ledger", "jobs", "users", "vault", "trace", "auth", "report", "client", "stream", "proxy", "audit", "files", "mailer", "media"}}, 1)
+}

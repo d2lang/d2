@@ -127,6 +127,21 @@ func placeBoundScopesWith(ctx context.Context, source *d2graph.Graph, input seed
 		}
 		if !holds {
 			lined, moved, turns = kept, keptMoved, false
+			if median {
+				// The median was judged with the turns, which do not stand.
+				// Without them, the drawings decide again whether it stays.
+				unpulled, unpulledMoved, _, err := buildBoundPlacement(hierarchy.WithMedianPlaces(hierarchy.WithRowTurns(ctx, true, nil), false, nil), source, input, incumbent, true)
+				if err != nil {
+					return keptSeed(incumbent, lined), false, err
+				}
+				if median, err = medianHolds(ctx, unpulled, lined); err != nil {
+					return keptSeed(incumbent, lined), false, err
+				}
+				if !median {
+					lined, moved = unpulled, unpulledMoved
+					ctx = hierarchy.WithMedianPlaces(ctx, false, nil)
+				}
+			}
 		}
 	}
 	if !moved {
