@@ -42,9 +42,7 @@ func NestedHierarchyCandidate(ctx context.Context, graph *layoutgraph.Graph, ord
 		return graph, false, nil
 	}
 	// Nears and clusters do not stop the route: PlaceNested drops those of
-	// the scopes it lays out again. A step of a row stops it anywhere in the
-	// drawing; the bound placement (BoundHierarchyCandidate) takes rows and
-	// moves each as one block.
+	// the scopes it lays out again.
 	for _, n := range graph.Nodes {
 		if n.FixedTopLeft != nil || n.Sequence != nil || n.IsInvisible || (n.IsContainer() && n.ShapeType() != shape.SQUARE_TYPE && n.ShapeType() != "") {
 			return graph, false, nil
@@ -69,7 +67,7 @@ func NestedHierarchyCandidate(ctx context.Context, graph *layoutgraph.Graph, ord
 	if err := reroutePlaced(ctx, candidate); err != nil {
 		return nil, false, err
 	}
-	if err := routeNestedChannels(ctx, candidate, headers); err != nil {
+	if err := routing.RouteNestedChannels(ctx, candidate, headers, false); err != nil {
 		return nil, false, err
 	}
 	if err := routing.SeparateHierarchyTracks(ctx, candidate); err != nil {
@@ -83,71 +81,6 @@ func NestedHierarchyCandidate(ctx context.Context, graph *layoutgraph.Graph, ord
 		return nil, false, err
 	}
 	placement.Normalize(candidate)
-	return candidate, aligned, nil
-}
-
-// HasBoundScopes reports whether the drawing has a scope that shape: hierarchy
-// asks to rank and the ranking of single shapes left unranked
-// (hierarchy.BoundScopes), in a diagram small enough for nested placement.
-func HasBoundScopes(graph *layoutgraph.Graph) bool {
-	if len(graph.Nodes) > 128 || len(graph.Edges) > 256 {
-		return false
-	}
-	return len(hierarchy.BoundScopes(graph)) > 0
-}
-
-// BoundRanks returns the connections that the scopes of HasBoundScopes rank,
-// or nil when there are none.
-func BoundRanks(graph *layoutgraph.Graph) *hierarchy.Ranks {
-	if len(graph.Nodes) > 128 || len(graph.Edges) > 256 {
-		return nil
-	}
-	return hierarchy.BoundRanks(graph)
-}
-
-// BoundHierarchyCandidate ranks the scopes of HasBoundScopes on a private
-// graph (hierarchy.PlaceBound) and routes the drawing again. It is the
-// placement of those scopes, not a trial. order and authored are those of
-// hierarchy.PlaceBound. It returns graph itself when there is nothing to rank.
-func BoundHierarchyCandidate(ctx context.Context, graph *layoutgraph.Graph, order map[layoutgraph.EntityID]int, authored map[layoutgraph.EntityID]layoutgraph.EntityID, align bool) (*layoutgraph.Graph, bool, error) {
-	if !HasBoundScopes(graph) {
-		return graph, false, nil
-	}
-	candidate, err := cloneGraphForPlacement(ctx, graph)
-	if err != nil {
-		return nil, false, err
-	}
-	loops.ComputeOffsets(candidate)
-	headers := make(map[*layoutgraph.Node]bool)
-	changed, aligned, err := hierarchy.PlaceBound(ctx, candidate, order, authored, headers, align)
-	if err != nil {
-		return nil, false, err
-	}
-	if !changed {
-		return graph, false, nil
-	}
-	if err := reroutePlaced(ctx, candidate); err != nil {
-		return nil, false, err
-	}
-	if err := routeNestedChannels(ctx, candidate, headers); err != nil {
-		return nil, false, err
-	}
-	if err := routing.SeparateHierarchyTracks(ctx, candidate); err != nil {
-		return nil, false, err
-	}
-	if err := routing.PreferNestedHeaders(ctx, candidate, headers); err != nil {
-		return nil, false, err
-	}
-	candidate, err = rerouteOccludedContainerTitles(ctx, candidate, headers)
-	if err != nil {
-		return nil, false, err
-	}
-	// A shape with a fixed position stands where it was written, so a drawing
-	// with one keeps its coordinates (Normalize would take the padding of the
-	// placement off again).
-	if !candidate.HasFixedNode() {
-		placement.Normalize(candidate)
-	}
 	return candidate, aligned, nil
 }
 
@@ -389,26 +322,4 @@ func cloneGraphForPlacement(ctx context.Context, graph *layoutgraph.Graph) (*lay
 		}
 	}
 	return candidate, nil
-}
-
-// routeNestedChannels routes the connections of the placed scopes through the
-// channels between their ranks. A scope with the keyword runs down unless it
-// has a direction of its own, whatever the scope around it runs, and the
-// router takes a scope's direction from the nearest scope that has one, so
-// each such scope gets down while it runs. Only the keywords the source writes
-// count (layoutgraph.Graph.HasHierarchyKeyword): a scope that a scope trial
-// marks runs the way of the scope around it.
-func routeNestedChannels(ctx context.Context, g *layoutgraph.Graph, headers map[*layoutgraph.Node]bool) error {
-	var down []*layoutgraph.Node
-	for _, n := range g.Nodes {
-		if g.HasHierarchyKeyword(n) && g.Direction(n) == geo.NONE {
-			g.Directions[n] = geo.Bottom
-			down = append(down, n)
-		}
-	}
-	err := routing.RouteNestedChannels(ctx, g, headers, false)
-	for _, n := range down {
-		delete(g.Directions, n)
-	}
-	return err
 }

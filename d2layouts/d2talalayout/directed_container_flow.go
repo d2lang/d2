@@ -18,10 +18,7 @@ import (
 //
 // Containers with cycles, disconnected-only children (e.g. stacked sequence
 // diagrams or port banks), fixed positions, authored near constraints, or
-// explicit directions of their own are skipped, and so are containers with
-// shape: hierarchy: the keyword ranks one without a direction down (see
-// hierarchy.RankedConnection), so it is no more free to turn than one with a
-// direction written.
+// explicit directions of their own are skipped.
 func perpHierarchicalContainers(
 	g *layoutgraph.Graph,
 	authoredNears, fixedSize map[layoutgraph.EntityID]bool,
@@ -38,7 +35,7 @@ func perpHierarchicalContainers(
 		if c.FixedTopLeft != nil || c.Sequence != nil || c.IsInvisible || fixedSize[c.ID] || authoredNears[c.ID] {
 			continue
 		}
-		if g.Direction(c) != geo.NONE || g.HasHierarchyKeyword(c) {
+		if g.Direction(c) != geo.NONE {
 			continue
 		}
 		parent := c.OwningContainer()

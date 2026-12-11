@@ -2,7 +2,7 @@ package d2talalayout
 
 import (
 	"fmt"
-	"slices"
+	"maps"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -69,16 +69,6 @@ func rankedOrderGap(a, b *layoutgraph.Node, direction geo.Orientation) float64 {
 	return b.TopLeft.Y - a.TopLeft.Y - a.Height
 }
 
-// writeRankedKeyword marks scope, the diagram when nil, as one whose source
-// writes shape: hierarchy (Graph.HasHierarchyKeyword).
-func writeRankedKeyword(g *layoutgraph.Graph, scope *layoutgraph.Node) {
-	if scope == nil {
-		g.RootHierarchyKeyword = true
-		return
-	}
-	scope.HierarchyKeyword = true
-}
-
 // connectRanked joins a to b along points as a one-way connection, written
 // either as a -> b or as b <- a.
 func connectRanked(g *layoutgraph.Graph, a, b *layoutgraph.Node, backwards bool, points ...*geo.Point) *layoutgraph.Edge {
@@ -104,11 +94,12 @@ func connectRanked(g *layoutgraph.Graph, a, b *layoutgraph.Node, backwards bool,
 // keeps the freedom to compact.
 func TestCompactLocalLanesKeepsRankedArrowsForward(t *testing.T) {
 	t.Parallel()
+	const elsewhere = 999
 	for _, direction := range rankedOrderDirections {
 		for _, backwards := range []bool{false, true} {
 			for _, framed := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/backwards=%v/framed=%v", rankedOrderName(direction), backwards, framed), func(t *testing.T) {
-					for _, rank := range []string{"none", "other", "root"} {
+					for _, ranked := range []map[layoutgraph.EntityID]bool{nil, {elsewhere: true}, {0: true}} {
 						g := layoutgraph.NewGraph()
 						var a, b, from, to *layoutgraph.Node
 						if framed {
@@ -124,28 +115,21 @@ func TestCompactLocalLanesKeepsRankedArrowsForward(t *testing.T) {
 						if direction != geo.NONE {
 							g.Directions[nil] = direction
 						}
-						switch rank {
-						case "other":
-							writeRankedKeyword(g, a)
-						case "root":
-							writeRankedKeyword(g, nil)
-						}
 						axis := 1
 						if direction.IsHorizontal() {
 							axis = 0
 						}
-						if err := compactLaneAxis(t.Context(), g, axis); err != nil {
+						if err := compactLaneAxis(t.Context(), g, axis, ranked); err != nil {
 							t.Fatal(err)
 						}
-						ranked := rank == "root"
 						gap := rankedOrderGap(from, to, direction)
-						if !ranked && gap >= 0 {
-							t.Fatalf("rank %s: fixture no longer lets compaction pass the target by its source (gap %g)", rank, gap)
+						if !ranked[0] && gap >= 0 {
+							t.Fatalf("ranked %v: fixture no longer lets compaction pass the target by its source (gap %g)", ranked, gap)
 						}
-						if ranked && gap < 0 {
+						if ranked[0] && gap < 0 {
 							t.Fatalf("target moved %g behind its source in a ranked scope", -gap)
 						}
-						if frames := rankedOrderGap(a, b, direction); framed && ranked && frames >= 0 {
+						if frames := rankedOrderGap(a, b, direction); framed && ranked[0] && frames >= 0 {
 							t.Fatalf("frames held %g apart, though only the shapes they hold must stay in order", frames)
 						}
 					}
@@ -169,12 +153,11 @@ func TestCompactLocalLanesStaysFreeAcrossRankedFlow(t *testing.T) {
 			if direction != geo.NONE {
 				g.Directions[nil] = direction
 			}
-			writeRankedKeyword(g, nil)
 			axis := 0
 			if direction.IsHorizontal() {
 				axis = 1
 			}
-			if err := compactLaneAxis(t.Context(), g, axis); err != nil {
+			if err := compactLaneAxis(t.Context(), g, axis, map[layoutgraph.EntityID]bool{0: true}); err != nil {
 				t.Fatal(err)
 			}
 			across := geo.Right
@@ -213,22 +196,23 @@ func TestAlignLinkedGroupsKeepsRankedArrowsForward(t *testing.T) {
 						if direction != geo.NONE {
 							g.Directions[frame] = direction
 						}
+						ranked := map[layoutgraph.EntityID]bool{}
 						switch rank {
 						case "other":
-							writeRankedKeyword(g, a)
+							ranked[999] = true
 							if framed {
-								writeRankedKeyword(g, nil)
+								ranked[0] = true
 							}
 						case "scope":
-							writeRankedKeyword(g, frame)
+							ranked[frame.IDValue()] = true
 						}
-						changed, err := alignLinkedGroups(t.Context(), g)
+						changed, err := alignLinkedGroups(t.Context(), g, ranked)
 						if err != nil {
 							t.Fatal(err)
 						}
 						gap := rankedOrderGap(a, b, direction)
 						if rank != "scope" && (!changed || gap >= 0) {
-							t.Fatalf("rank %s: fixture no longer straightens the jog past the source (changed %v, gap %g)", rank, changed, gap)
+							t.Fatalf("ranked %v: fixture no longer straightens the jog past the source (changed %v, gap %g)", ranked, changed, gap)
 						}
 						if rank == "scope" && (gap < 0 || len(e.Points) != 4) {
 							t.Fatalf("target moved %g behind its source in a ranked scope: %v", -gap, e.Points)
@@ -255,8 +239,7 @@ func TestAlignLinkedGroupsStraightensWithinRankedRow(t *testing.T) {
 			if direction != geo.NONE {
 				g.Directions[nil] = direction
 			}
-			writeRankedKeyword(g, nil)
-			changed, err := alignLinkedGroups(t.Context(), g)
+			changed, err := alignLinkedGroups(t.Context(), g, map[layoutgraph.EntityID]bool{0: true})
 			if err != nil || !changed || len(e.Points) != 2 {
 				t.Fatalf("kept the jog within a rank: changed %v, err %v, route %v", changed, err, e.Points)
 			}
@@ -266,30 +249,18 @@ func TestAlignLinkedGroupsStraightensWithinRankedRow(t *testing.T) {
 
 // The bounds hold where the source writes shape: hierarchy, not where a layout
 // trial ranks a scope of its copy for a while.
-func TestRankedPairsFollowTheKeyword(t *testing.T) {
+func TestRankedScopesFollowTheKeyword(t *testing.T) {
 	t.Parallel()
 	g := layoutgraph.NewGraph()
-	written := paddingFrame(g, nil, 0, 0, 100, 300)
+	written := g.AddNode(layoutgraph.NewNode(1, 100, 60))
 	written.ForceHierarchy, written.HierarchyKeyword = true, true
-	trial := paddingFrame(g, nil, 200, 0, 100, 300)
-	trial.ForceHierarchy = true
+	g.AddNode(layoutgraph.NewNode(2, 100, 60)).ForceHierarchy = true
 	g.IsRootHierarchy = true
-	var want []rankedPair
-	var tops, bottoms []*layoutgraph.Node
-	for _, frame := range []*layoutgraph.Node{written, trial} {
-		top := paddingFrame(g, frame, frame.TopLeft.X+20, 20, 60, 60)
-		bottom := paddingFrame(g, frame, frame.TopLeft.X+20, 220, 60, 60)
-		connectRanked(g, top, bottom, false)
-		tops, bottoms = append(tops, top), append(bottoms, bottom)
-	}
-	connectRanked(g, tops[0], bottoms[1], false)
-	want = append(want, rankedPair{tops[0], bottoms[0]})
-	if got := forwardRankedPairs(g, 1); !slices.Equal(got, want) {
-		t.Fatalf("held %v, want %v: the frame with the written keyword ranks its pair, the trial's frame does not", got, want)
+	if got, want := rankedScopes(g), map[layoutgraph.EntityID]bool{written.ID: true}; !maps.Equal(got, want) {
+		t.Fatalf("ranked scopes %v, want %v: a trial's ranks count", got, want)
 	}
 	g.RootHierarchyKeyword = true
-	want = append(want, rankedPair{tops[0], bottoms[1]})
-	if got := forwardRankedPairs(g, 1); !slices.Equal(got, want) {
-		t.Fatalf("held %v, want %v: the keyword on the diagram also ranks the pair across the frames", got, want)
+	if got, want := rankedScopes(g), map[layoutgraph.EntityID]bool{0: true, written.ID: true}; !maps.Equal(got, want) {
+		t.Fatalf("ranked scopes %v, want %v", got, want)
 	}
 }

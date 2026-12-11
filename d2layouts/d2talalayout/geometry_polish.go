@@ -96,7 +96,7 @@ func considerGeometryPolish(
 	}
 
 	tryCandidate := func(candG *layoutgraph.Graph) error {
-		if candG == nil || candG == best.graph || breaksRanks(ctx, best.graph, candG) {
+		if candG == nil || candG == best.graph {
 			return nil
 		}
 		if err := ensureBestSnap(); err != nil {
