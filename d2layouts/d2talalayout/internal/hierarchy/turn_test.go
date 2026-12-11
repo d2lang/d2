@@ -1,10 +1,13 @@
 package hierarchy
 
 import (
+	"context"
 	"math"
+	"math/rand"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -135,5 +138,104 @@ func TestPlaceBoundKeepsTheRowsOfScopesWithRuns(t *testing.T) {
 				t.Errorf("a step at %v overlaps the shape at %v across the flow", *step.TopLeft, *shape.TopLeft)
 			}
 		}
+	}
+}
+
+// settleWork places the bound scopes of g as PlaceBound does and returns the
+// work that took.
+func settleWork(ctx context.Context, g *layoutgraph.Graph, order map[layoutgraph.EntityID]int) (int64, error) {
+	guard, err := limits.NewWorkGuard(ctx, "settleWork", limits.MaxEngineWorkUnits)
+	if err != nil {
+		return 0, err
+	}
+	p := nestedPlacement{
+		g: g, guard: guard, random: rand.New(rand.NewSource(0)), order: order, headers: make(map[*layoutgraph.Node]bool), align: true,
+		bound: BoundScopes(g), holds: make(map[*layoutgraph.Node]bool), made: make(map[*layoutgraph.Node]*[2]roomMade),
+	}
+	for scope := range p.bound {
+		for c := scope; c != nil; c = c.Container {
+			p.holds[c] = true
+		}
+	}
+	if _, err := p.settle(ctx, nil); err != nil {
+		return 0, err
+	}
+	return guard.Used(), nil
+}
+
+// Turning the rows of a part does at most turnWork: inside x, which nothing
+// inside joins, each of 60 shapes connects to two of 60 shapes outside, and
+// turning that one row toward them took more work than ranking the diagram.
+func TestTurnRowsStayWithinTheirWork(t *testing.T) {
+	work := func(ctx context.Context) int64 {
+		g, order, add := nestedTestGraph()
+		writeKeyword(g, nil)
+		x := add(nil, 400, 400)
+		rankInside(g, x, geo.Bottom)
+		const k = 60
+		var inside, outside [k]*layoutgraph.Node
+		for i := range inside {
+			inside[i] = add(x, 60, 60)
+		}
+		for i := range outside {
+			outside[i] = add(nil, 60, 60)
+		}
+		for i, n := range inside {
+			connectFixedHierarchyTestEdge(g, n, outside[i])
+			connectFixedHierarchyTestEdge(g, n, outside[(7*i+3)%k])
+		}
+		used, err := settleWork(ctx, g, order)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return used
+	}
+	turning, kept := work(t.Context()), work(WithRowTurns(t.Context(), true, nil))
+	if turning-kept > turnWork {
+		t.Errorf("turning the rows did %d units of work, more than turnWork, %d", turning-kept, turnWork)
+	}
+}
+
+// The rows of a part that need more work than turnWork all keep their orders,
+// those turned before the work ran out too (turnRows). Below the diagram of
+// rowsToTurn, whose row in upper turns, x holds 60 shapes that each connect
+// to two of 60 shapes outside it, as in TestTurnRowsStayWithinTheirWork, and
+// top connects to one of them, so the rows of upper and x turn in one part.
+// Turning x's row runs out of work after upper's row turned, and upper keeps
+// a1 and a2 where they stand with the turns off; with two shapes in x, upper's
+// row turns.
+func TestTurnRowsPutBackTurnedRowsWhenTheWorkRunsOut(t *testing.T) {
+	requireRowsTurn(t)
+	place := func(ctx context.Context, k int) [2]geo.Point {
+		var add func(*layoutgraph.Node, float64, float64) *layoutgraph.Node
+		var top *layoutgraph.Node
+		g, order, a := rowsToTurn(func(_ *layoutgraph.Graph, more func(*layoutgraph.Node, float64, float64) *layoutgraph.Node, _, upperTop *layoutgraph.Node, _ [2]*layoutgraph.Node) {
+			add, top = more, upperTop
+		})
+		x := add(nil, 400, 400)
+		rankInside(g, x, geo.Bottom)
+		inside, outside := make([]*layoutgraph.Node, k), make([]*layoutgraph.Node, k)
+		for i := range k {
+			inside[i] = add(x, 60, 60)
+		}
+		for i := range k {
+			outside[i] = add(nil, 60, 60)
+		}
+		for i, n := range inside {
+			connectFixedHierarchyTestEdge(g, n, outside[i])
+			connectFixedHierarchyTestEdge(g, n, outside[(7*i+3)%k])
+		}
+		connectFixedHierarchyTestEdge(g, top, inside[0])
+		if _, _, err := PlaceBound(ctx, g, order, nil, map[*layoutgraph.Node]bool{}, true); err != nil {
+			t.Fatal(err)
+		}
+		return [2]geo.Point{*a[0].TopLeft, *a[1].TopLeft}
+	}
+	off := WithRowTurns(t.Context(), true, nil)
+	if place(t.Context(), 2) == place(off, 2) {
+		t.Fatal("with two shapes in x, upper's row keeps its order, so this diagram tests nothing")
+	}
+	if on, kept := place(t.Context(), 60), place(off, 60); on != kept {
+		t.Errorf("a1 stands at %v and a2 at %v, where they stand at %v and %v with the turns off", on[0], on[1], kept[0], kept[1])
 	}
 }

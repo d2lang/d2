@@ -3,10 +3,12 @@ package hierarchy
 import (
 	"cmp"
 	"context"
+	"errors"
 	"math"
 	"slices"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -71,6 +73,16 @@ func (p *nestedPlacement) keepRows(scope *layoutgraph.Node, blocks []*compoundBl
 	p.rows[scope] = rows
 }
 
+// turnWork is the most work that turning the rows inside one ranked part may
+// do (turnRows): a sixteenth of the bound placement's budget. Each order a row
+// tries is scored against every connection it touches, and a row of n blocks
+// may try n times n orders, so the rows of a part with many blocks and many
+// connections would cost far more than ranking it.
+const turnWork = limits.MaxEngineWorkUnits / 16
+
+// errTurnWork stops turnRows when its rows need more work than turnWork.
+var errTurnWork = errors.New("turning rows needs more than its work")
+
 // turnRows puts the blocks of the rows that keepRows recorded inside members,
 // the blocks of one ranked part, in other orders across when that crosses
 // fewer connections, now that members have their places: a scope orders its
@@ -82,7 +94,8 @@ func (p *nestedPlacement) keepRows(scope *layoutgraph.Node, blocks []*compoundBl
 // fewer crossings do not need is undone. A row keeps its slots: the first
 // starts where it did and each keeps its gap to the next, so the row keeps its
 // extent, the frame around it its size and every shape its place along the
-// flow. It reports whether a row changed.
+// flow. Rows that need more work than turnWork all keep their orders. It
+// reports whether a row changed.
 func (p *nestedPlacement) turnRows(members []*compoundBlock) (bool, error) {
 	if len(p.rows) == 0 {
 		return false, nil
@@ -109,12 +122,19 @@ func (p *nestedPlacement) turnRows(members []*compoundBlock) (bool, error) {
 		b, c := blockOf[n], n.Center()
 		return geo.Point{X: c.X - b.original.TopLeft.X + b.proxy.TopLeft.X, Y: c.Y - b.original.TopLeft.Y + b.proxy.TopLeft.Y}
 	}
+	spent := int64(0)
+	charge := func(units int64) error {
+		if spent += units; spent > turnWork {
+			return errTurnWork
+		}
+		return p.guard.Add(units)
+	}
 	segments := make([]compoundSegment, len(edges))
 	crossings := func() (int, error) {
 		for i, e := range edges {
 			segments[i] = compoundSegment{at(e.From), at(e.To)}
 		}
-		if err := p.guard.Add(int64(len(edges) * len(edges) / 2)); err != nil {
+		if err := charge(int64(len(edges) * len(edges) / 2)); err != nil {
 			return 0, err
 		}
 		n := 0
@@ -127,16 +147,31 @@ func (p *nestedPlacement) turnRows(members []*compoundBlock) (bool, error) {
 		}
 		return n, nil
 	}
-	before, err := crossings()
-	if err != nil || before == 0 {
-		return false, err
-	}
 	// moved holds how far each row has moved each of its blocks.
 	moved := make([]map[*compoundBlock]float64, len(rows))
 	undo := func(i int, sign float64) {
 		for b, by := range moved[i] {
 			translateAcross(b, sign*by, rows[i].horizontal)
 		}
+	}
+	// stop puts every row back in the order its scope gave it and reports
+	// err, but for errTurnWork: rows that need more work than turnWork keep
+	// their orders, and the placement goes on.
+	stop := func(err error) (bool, error) {
+		for i := range rows {
+			undo(i, -1)
+		}
+		if errors.Is(err, errTurnWork) {
+			return false, nil
+		}
+		return false, err
+	}
+	before, err := crossings()
+	if err != nil {
+		return stop(err)
+	}
+	if before == 0 {
+		return false, nil
 	}
 	// Sweep the rows along the flow as a layered ordering does: down, each
 	// row facing the shapes before it, then up, facing those after it, then
@@ -166,9 +201,9 @@ func (p *nestedPlacement) turnRows(members []*compoundBlock) (bool, error) {
 			if side > 0 {
 				i = order[len(order)-1-j]
 			}
-			shift, err := p.turnRow(rows[i], edges, at, side)
+			shift, err := p.turnRow(rows[i], edges, at, side, charge)
 			if err != nil {
-				return false, err
+				return stop(err)
 			}
 			if shift == nil {
 				continue
@@ -191,13 +226,10 @@ func (p *nestedPlacement) turnRows(members []*compoundBlock) (bool, error) {
 	}
 	after, err := crossings()
 	if err != nil {
-		return false, err
+		return stop(err)
 	}
 	if after >= before {
-		for i := range rows {
-			undo(i, -1)
-		}
-		return false, nil
+		return stop(nil)
 	}
 	for i := len(rows) - 1; i >= 0; i-- {
 		if moved[i] == nil {
@@ -205,14 +237,14 @@ func (p *nestedPlacement) turnRows(members []*compoundBlock) (bool, error) {
 		}
 		undo(i, -1)
 		n, err := crossings()
-		if err != nil {
-			return false, err
-		}
-		if n <= after {
+		if err == nil && n <= after {
 			after, moved[i] = n, nil
 			continue
 		}
 		undo(i, 1)
+		if err != nil {
+			return stop(err)
+		}
 	}
 	return true, nil
 }
@@ -235,8 +267,9 @@ func translateAcross(b *compoundBlock, by float64, horizontal bool) {
 // takes the one that runs the connections to shapes on side of the row the
 // shortest way across: before it along the flow when side is negative, after
 // it when positive, on either side when zero. It returns how far it moved
-// each block across, or nil when it kept the order.
-func (p *nestedPlacement) turnRow(row blockRow, edges []*layoutgraph.Edge, at func(*layoutgraph.Node) geo.Point, side int) (map[*compoundBlock]float64, error) {
+// each block across, or nil when it kept the order. charge takes the work of
+// scoring an order.
+func (p *nestedPlacement) turnRow(row blockRow, edges []*layoutgraph.Edge, at func(*layoutgraph.Node) geo.Point, side int, charge func(int64) error) (map[*compoundBlock]float64, error) {
 	across := func(pt geo.Point) float64 {
 		if row.horizontal {
 			return pt.Y
@@ -331,7 +364,7 @@ func (p *nestedPlacement) turnRow(row blockRow, edges []*layoutgraph.Edge, at fu
 				}
 			}
 		}
-		if err := p.guard.Add(int64(len(touch) * (len(touch) + len(still)))); err != nil {
+		if err := charge(int64(len(touch) * (len(touch) + len(still)))); err != nil {
 			return s, err
 		}
 		for i, a := range segments {
