@@ -823,6 +823,7 @@ func rankScopeChildren(
 			continue
 		}
 		te := tmp.Connect(u, v)
+		te.ID = e.ID
 		te.SourceArrowhead, te.TargetArrowhead = e.SourceArrowhead, e.TargetArrowhead
 		hasEdge = true
 		if origFrom, origTo, directed := e.DirectedEndpoints(); directed && origFrom != origTo {

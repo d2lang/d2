@@ -44,6 +44,10 @@ func (p Placement) alignHierarchy(ctx context.Context, byLevel map[int][]*placem
 	if err != nil {
 		return err
 	}
+	var free []freeInterior
+	if p.compactFree {
+		free = recordFreeInteriors(byLevel)
+	}
 	TL := &alignmentDirection{geo.Top, geo.Left}
 	TR := &alignmentDirection{geo.Top, geo.Right}
 	BR := &alignmentDirection{geo.Bottom, geo.Right}
@@ -136,6 +140,9 @@ func (p Placement) alignHierarchy(ctx context.Context, byLevel map[int][]*placem
 	}
 	for _, update := range updates {
 		update.node.TopLeft.X = update.x
+	}
+	for _, interior := range free {
+		interior.compact()
 	}
 	for level := 0; level < len(byLevel); level++ {
 		if err := fitSiblingContainers(byLevel[level], guard); err != nil {

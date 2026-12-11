@@ -118,6 +118,10 @@ type Placement struct {
 	ClearLoopRanks  bool
 	DirectedMode    bool
 	ExtraSiblingGap float64
+
+	// compactFree is set while placing the root scope of a diagram ranked
+	// by shape: hierarchy (see freeInterior).
+	compactFree bool
 }
 
 func Place(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Node, random *rand.Rand) error {
@@ -161,6 +165,12 @@ func (p Placement) Place(ctx context.Context, g *layoutgraph.Graph, root *layout
 	if err := p.place(ctx, g, root); err != nil {
 		return err
 	}
+	// A ranked run of steps was placed as one block. Lay its steps along it.
+	for _, vessel := range g.SequenceOrder() {
+		if vessel.Hierarchy != nil {
+			g.Sequences[vessel].ArrangeSteps()
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("PlaceHierarchies: %w", err)
 	}
@@ -202,6 +212,7 @@ func (p Placement) place(ctx context.Context, g *layoutgraph.Graph, root *layout
 	if err != nil {
 		return err
 	}
+	keyword := g.HasHierarchyKeyword(root)
 	for _, subgraph := range subgraphs {
 		if subgraph.Nodes[0].Hierarchy == nil {
 			continue
@@ -209,7 +220,7 @@ func (p Placement) place(ctx context.Context, g *layoutgraph.Graph, root *layout
 		subgraph.ComputeCellSize()
 		layoutgraph.Nodes(g.Nodes).SetGraphReference(subgraph)
 		edgeAbductions = subgraph.RestoreEdgeAbductions(edgeAbductions)
-		if err := p.placeNodesInHierarchy(ctx, subgraph); err != nil {
+		if err := p.placeNodesInHierarchy(ctx, subgraph, keyword); err != nil {
 			return err
 		}
 	}
@@ -219,7 +230,9 @@ func (p Placement) place(ctx context.Context, g *layoutgraph.Graph, root *layout
 	return nil
 }
 
-func (p Placement) placeNodesInHierarchy(ctx context.Context, g *layoutgraph.Graph) (err error) {
+// placeNodesInHierarchy orders and places one ranked component. keyword
+// reports that the author wrote shape: hierarchy on the scope that holds it.
+func (p Placement) placeNodesInHierarchy(ctx context.Context, g *layoutgraph.Graph, keyword bool) (err error) {
 	// A hierarchy may already be attached by an earlier stage. Never let derived
 	// state override an absolute constraint on a member, including a nested
 	// container member.
@@ -257,42 +270,28 @@ func (p Placement) placeNodesInHierarchy(ctx context.Context, g *layoutgraph.Gra
 	initializeRanks(byLevel)
 	breakLongConnections(placementNodes, byLevel)
 	if p.DirectedMode {
-		if err := optimizeDirectedCrossings(ctx, byLevel); err != nil {
+		if err := optimizeDirectedCrossings(ctx, byLevel, false); err != nil {
 			return err
 		}
 	} else if p.ReorderLayers && p.SweepFromBottom {
-		// Compare top-down and bottom-up sweeps after joint adjacent-level
-		// untangling so ReorderLayers never loses a lower-crossing top-down
-		// solution to a worse bottom-up sweep. Snapshot both level slices and
-		// recursively reorderable container children so neither pass leaks into
-		// the other.
-		initialOrder := snapshotHierarchyOrder(byLevel)
-		minimizeHierarchyCrossings(byLevel, false)
-		if err := globalSifting(byLevel); err != nil {
+		if err := sweepBothWays(ctx, byLevel, false); err != nil {
 			return err
 		}
-		if err := untangleAdjacentLevels(ctx, byLevel); err != nil {
+	} else if keyword && ordersKeywordScopes(ctx) {
+		// On a tie keep the top-down order: it is the single sweep's unless
+		// untangling removed a crossing, so the order changes only where this
+		// step counts fewer crossings.
+		if err := sweepBothWays(ctx, byLevel, true); err != nil {
 			return err
-		}
-		var scratch crossingScratch
-		tdCrossings, _ := totalHierarchyCrossings(byLevel, &scratch)
-		tdOrder := snapshotHierarchyOrder(byLevel)
-
-		restoreHierarchyOrder(byLevel, initialOrder)
-		initializeRanks(byLevel)
-		minimizeHierarchyCrossings(byLevel, true)
-		if err := globalSifting(byLevel); err != nil {
-			return err
-		}
-		if err := untangleAdjacentLevels(ctx, byLevel); err != nil {
-			return err
-		}
-		buCrossings, _ := totalHierarchyCrossings(byLevel, &scratch)
-		if tdCrossings < buCrossings {
-			restoreHierarchyOrder(byLevel, tdOrder)
-			initializeRanks(byLevel)
 		}
 	} else {
+		var probe *KeywordOrderProbe
+		var initialOrder hierarchyOrderSnapshot
+		if keyword {
+			if probe = keywordOrderProbe(ctx); probe != nil {
+				initialOrder = snapshotHierarchyOrder(byLevel)
+			}
+		}
 		minimizeHierarchyCrossings(byLevel, p.SweepFromBottom)
 		if err := globalSifting(byLevel); err != nil {
 			return err
@@ -301,6 +300,13 @@ func (p Placement) placeNodesInHierarchy(ctx context.Context, g *layoutgraph.Gra
 			if err := untangleAdjacentLevels(ctx, byLevel); err != nil {
 				return err
 			}
+		}
+		if probe != nil {
+			fewer, err := bothSweepsFindFewer(ctx, byLevel, initialOrder)
+			if err != nil {
+				return err
+			}
+			probe.CanDiffer = fewer
 		}
 	}
 	if err := p.placeAndAlignLevels(ctx, g, byLevel); err != nil {
@@ -319,7 +325,65 @@ func (p Placement) placeNodesInHierarchy(ctx context.Context, g *layoutgraph.Gra
 	return nil
 }
 
+// sweepBothWays orders byLevel twice, sweeping from the top and from the
+// bottom, each followed by sifting and joint adjacent-level untangling, and
+// keeps the order with fewer crossings so a worse bottom-up sweep never
+// replaces a lower-crossing top-down solution. Both passes start from the same
+// order, with recursively reorderable container children snapshotted, so
+// neither leaks into the other. preferTopDown decides a tie.
+func sweepBothWays(ctx context.Context, byLevel map[int][]*placementNode, preferTopDown bool) error {
+	initialOrder := snapshotHierarchyOrder(byLevel)
+	minimizeHierarchyCrossings(byLevel, false)
+	if err := globalSifting(byLevel); err != nil {
+		return err
+	}
+	if err := untangleAdjacentLevels(ctx, byLevel); err != nil {
+		return err
+	}
+	var scratch crossingScratch
+	tdCrossings, _ := totalHierarchyCrossings(byLevel, &scratch)
+	tdOrder := snapshotHierarchyOrder(byLevel)
+
+	restoreHierarchyOrder(byLevel, initialOrder)
+	initializeRanks(byLevel)
+	minimizeHierarchyCrossings(byLevel, true)
+	if err := globalSifting(byLevel); err != nil {
+		return err
+	}
+	if err := untangleAdjacentLevels(ctx, byLevel); err != nil {
+		return err
+	}
+	buCrossings, _ := totalHierarchyCrossings(byLevel, &scratch)
+	bestCrossings := buCrossings
+	bestOrder := snapshotHierarchyOrder(byLevel)
+	if tdCrossings < bestCrossings || preferTopDown && tdCrossings == bestCrossings {
+		bestCrossings = tdCrossings
+		bestOrder = tdOrder
+	}
+	if bestCrossings > 0 {
+		restoreHierarchyOrder(byLevel, initialOrder)
+		initializeRanks(byLevel)
+		if err := optimizeDirectedCrossings(ctx, byLevel, preferTopDown); err != nil {
+			return err
+		}
+		dirCrossings, _ := totalHierarchyCrossings(byLevel, &scratch)
+		if dirCrossings < bestCrossings {
+			return nil
+		}
+	}
+	restoreHierarchyOrder(byLevel, bestOrder)
+	initializeRanks(byLevel)
+	return nil
+}
+
 func (p Placement) placeAndAlignLevels(ctx context.Context, g *layoutgraph.Graph, byLevel map[int][]*placementNode) error {
+	// Only the root scope of a diagram whose source writes the keyword
+	// compacts. A layout trial that ranks a root on its own must leave
+	// diagrams without the keyword as they were. Nested placement lays the
+	// scopes nested in the root out again and scores its candidates against
+	// each other, and narrowing their contents can make a candidate win whose
+	// connections run backward.
+	p.compactFree = g.RootHierarchyKeyword && g.Nodes[0].Container == nil
 	isHorizontal := IsHorizontal(g.Nodes)
 	if isHorizontal {
 		transpose(g)
@@ -754,7 +818,7 @@ func (p Placement) placeNodesByLevel(g *layoutgraph.Graph, byLevel map[int][]*pl
 			nodes = append(nodes, pn.graphNode)
 			pn.graphNode.TopLeft = geo.NewPoint(xOffset, yOffset)
 			if !pn.isDummy {
-				placeDescendants(g, pn)
+				placeDescendantsInRow(g, pn, p.compactFree, false)
 				leftOver, rightOver := nodeLateralDecorationOverhang(pn.graphNode)
 				if len(pn.graphNode.LoopOffsets) > 0 {
 					leftOver = math.Max(leftOver, math.Ceil(pn.graphNode.LoopOffsets[geo.Left]))
@@ -785,15 +849,27 @@ func (p Placement) placeNodesByLevel(g *layoutgraph.Graph, byLevel map[int][]*pl
 
 // recursively place all descendants of a given container
 func placeDescendants(g *layoutgraph.Graph, root *placementNode) {
+	placeDescendantsInRow(g, root, false, false)
+}
+
+// placeDescendantsInRow places the descendants of root in rows. With
+// packFree, the contents of the containers nested in a container whose
+// interior has no connections sit NodeGap apart, as packing would place
+// them: packing narrows the rows inside those containers but leaves the
+// containers where they are, which would open gaps between them. The free
+// container's own row keeps the spacing alignment keeps between the shapes
+// of a container, so compaction takes out only the room alignment added.
+func placeDescendantsInRow(g *layoutgraph.Graph, root *placementNode, packFree, packed bool) {
 	if !root.isContainer {
 		return
 	}
+	inner := packFree && placementInteriorFree(root)
 	padding := g.ContainerPadding(root.graphNode, true)
 	tl := root.graphNode.InsidePlacement(1, 1, padding)
 	x := tl.X
 	for i, child := range root.children {
 		child.graphNode.TopLeft = geo.NewPoint(x, tl.Y)
-		placeDescendants(g, child)
+		placeDescendantsInRow(g, child, packFree, inner)
 		leftOver, rightOver := nodeLateralDecorationOverhang(child.graphNode)
 		if len(child.graphNode.LoopOffsets) > 0 {
 			leftOver = math.Max(leftOver, math.Ceil(child.graphNode.LoopOffsets[geo.Left]))
@@ -803,7 +879,11 @@ func placeDescendants(g *layoutgraph.Graph, root *placementNode) {
 			child.graphNode.MoveWithChildren(leftOver, 0)
 			x += leftOver
 		}
-		x += math.Ceil(child.graphNode.Width) + rightOver + siblingSpacing
+		gap := siblingSpacing
+		if packed {
+			gap = layoutgraph.NodeGap
+		}
+		x += math.Ceil(child.graphNode.Width) + rightOver + gap
 	}
 	childrenTL, childrenBR := layoutgraph.Nodes(g.Containers[root.graphNode]).BoundingBox()
 	root.graphNode.FitToBoundingBox(childrenTL, childrenBR, padding)

@@ -143,10 +143,12 @@ type hierarchySnapshot struct {
 }
 
 type graphSnapshot struct {
-	isRootHierarchy bool
-	nodes           exactSliceSnapshot[[]*Node, *Node]
-	edges           exactSliceSnapshot[[]*Edge, *Edge]
-	cellSize        float64
+	isRootHierarchy      bool
+	rootHierarchyKeyword bool
+	rootKeepsDirection   bool
+	nodes                exactSliceSnapshot[[]*Node, *Node]
+	edges                exactSliceSnapshot[[]*Edge, *Edge]
+	cellSize             float64
 
 	containers     exactSliceMapSnapshot[*Node, []*Node, *Node]
 	clustersRef    map[*Node]*Cluster
@@ -253,22 +255,24 @@ func (s edgeSnapshot) restore(edge *Edge) {
 
 func captureGraph(graph *Graph) graphSnapshot {
 	return graphSnapshot{
-		isRootHierarchy: graph.IsRootHierarchy,
-		nodes:           captureExactSlice(graph.Nodes),
-		edges:           captureExactSlice(graph.Edges),
-		cellSize:        graph.CellSize,
-		containers:      captureExactSliceMap(graph.Containers),
-		clustersRef:     graph.Clusters,
-		clusters:        cloneMapContents(graph.Clusters),
-		trees:           captureExactSliceMap(graph.Trees),
-		nodeToTreeRef:   graph.NodeToTree,
-		nodeToTree:      cloneMapContents(graph.NodeToTree),
-		hubs:            captureExactSliceMap(graph.Hubs),
-		sequencesRef:    graph.Sequences,
-		sequences:       cloneMapContents(graph.Sequences),
-		directionsRef:   graph.Directions,
-		directions:      cloneMapContents(graph.Directions),
-		commonSiblings:  captureExactSliceMap(graph.CommonUncleSiblings),
+		isRootHierarchy:      graph.IsRootHierarchy,
+		rootHierarchyKeyword: graph.RootHierarchyKeyword,
+		rootKeepsDirection:   graph.RootKeepsDirection,
+		nodes:                captureExactSlice(graph.Nodes),
+		edges:                captureExactSlice(graph.Edges),
+		cellSize:             graph.CellSize,
+		containers:           captureExactSliceMap(graph.Containers),
+		clustersRef:          graph.Clusters,
+		clusters:             cloneMapContents(graph.Clusters),
+		trees:                captureExactSliceMap(graph.Trees),
+		nodeToTreeRef:        graph.NodeToTree,
+		nodeToTree:           cloneMapContents(graph.NodeToTree),
+		hubs:                 captureExactSliceMap(graph.Hubs),
+		sequencesRef:         graph.Sequences,
+		sequences:            cloneMapContents(graph.Sequences),
+		directionsRef:        graph.Directions,
+		directions:           cloneMapContents(graph.Directions),
+		commonSiblings:       captureExactSliceMap(graph.CommonUncleSiblings),
 	}
 }
 
@@ -332,6 +336,8 @@ func (gs *GraphState) captureGeometryStateContext(graph *Graph, guard *limits.Wo
 
 func (s graphSnapshot) restore(graph *Graph) {
 	graph.IsRootHierarchy = s.isRootHierarchy
+	graph.RootHierarchyKeyword = s.rootHierarchyKeyword
+	graph.RootKeepsDirection = s.rootKeepsDirection
 	graph.Nodes = s.nodes.restore()
 	graph.Edges = s.edges.restore()
 	graph.CellSize = s.cellSize

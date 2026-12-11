@@ -2016,6 +2016,19 @@ func (c *compiler) removeStructuredMembers(obj *d2graph.Object) {
 	}
 }
 
+// styleShape returns the shape whose styles obj takes. shape: hierarchy only
+// switches on layered layout: a shape with it is drawn as a rectangle, and the
+// diagram as the board, which has no shape.
+func styleShape(obj *d2graph.Object) string {
+	if !strings.EqualFold(obj.Shape.Value, d2target.ShapeHierarchy) {
+		return obj.Shape.Value
+	}
+	if obj.Parent == nil {
+		return ""
+	}
+	return d2target.ShapeRectangle
+}
+
 func (c *compiler) validateKeys(obj *d2graph.Object, m *d2ir.Map) {
 	switch obj.Shape.Value {
 	case d2target.ShapeCircle, d2target.ShapeSquare:
@@ -2032,21 +2045,22 @@ func (c *compiler) validateKeys(obj *d2graph.Object, m *d2ir.Map) {
 			}
 		}
 	}
+	styled := styleShape(obj)
 	if obj.Style.ThreeDee != nil &&
-		!strings.EqualFold(obj.Shape.Value, d2target.ShapeSquare) &&
-		!strings.EqualFold(obj.Shape.Value, d2target.ShapeRectangle) &&
-		!strings.EqualFold(obj.Shape.Value, d2target.ShapeHexagon) {
+		!strings.EqualFold(styled, d2target.ShapeSquare) &&
+		!strings.EqualFold(styled, d2target.ShapeRectangle) &&
+		!strings.EqualFold(styled, d2target.ShapeHexagon) {
 		if c.isImplicitScalar(obj.Style.ThreeDee) {
 			obj.Style.ThreeDee = nil
 		} else {
 			c.errorf(obj.Style.ThreeDee.MapKey, `key "3d" can only be applied to squares, rectangles, and hexagons`)
 		}
 	}
-	if obj.Style.DoubleBorder != nil && obj.Shape.Value != "" &&
-		!strings.EqualFold(obj.Shape.Value, d2target.ShapeSquare) &&
-		!strings.EqualFold(obj.Shape.Value, d2target.ShapeRectangle) &&
-		!strings.EqualFold(obj.Shape.Value, d2target.ShapeCircle) &&
-		!strings.EqualFold(obj.Shape.Value, d2target.ShapeOval) {
+	if obj.Style.DoubleBorder != nil && styled != "" &&
+		!strings.EqualFold(styled, d2target.ShapeSquare) &&
+		!strings.EqualFold(styled, d2target.ShapeRectangle) &&
+		!strings.EqualFold(styled, d2target.ShapeCircle) &&
+		!strings.EqualFold(styled, d2target.ShapeOval) {
 		if c.isImplicitScalar(obj.Style.DoubleBorder) {
 			obj.Style.DoubleBorder = nil
 		} else {

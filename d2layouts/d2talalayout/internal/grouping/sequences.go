@@ -369,9 +369,23 @@ func AddSequences(ctx context.Context, graph *layoutgraph.Graph, random *rand.Ra
 			usedGroups[nextGroup] = true
 		}
 
+		// Every run keeps its drawn identifier, so later scopes see the same
+		// random sequence whether or not this one fuses.
+		unranked, err := unrankedRuns(graph, container, groups, guard)
+		if err != nil {
+			return err
+		}
 		for i, steps := range orderedGroups {
 			if err := guard.Step(); err != nil {
 				return err
+			}
+			if unranked[steps[0]] {
+				if _, remembered := rememberedIDByFirstStep[steps[0]]; remembered {
+					if err := clearRememberedSequenceMembership(steps[0].Sequence, guard); err != nil {
+						return err
+					}
+				}
+				continue
 			}
 			id := generatedIDs[i]
 			if rememberedID, ok := rememberedIDByFirstStep[steps[0]]; ok {

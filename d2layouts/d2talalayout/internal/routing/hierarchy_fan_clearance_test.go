@@ -80,3 +80,54 @@ func TestRefineHierarchyFanPortsGuardsTheLocalStrip(t *testing.T) {
 		})
 	}
 }
+
+func TestRefineHierarchyFanPortsWithSelfLoop(t *testing.T) {
+	for _, kind := range []string{"unrelated loop", "loop target on fan face"} {
+		t.Run(kind, func(t *testing.T) {
+			g := layoutgraph.NewGraph()
+			h := layoutgraph.NewHierarchy()
+			add := func(id int64, x, y, w, height float64) *layoutgraph.Node {
+				n := g.AddNode(layoutgraph.NewNode(id, w, height))
+				n.TopLeft = geo.NewPoint(x, y)
+				return n
+			}
+			hub := add(1, 0, 100, 40, 80)
+			hub.Hierarchy = h
+			var arrivals []*layoutgraph.Edge
+			for i, x := range []float64{85, 140, 200, 260} {
+				n := add(int64(2+i), x-10, 0, 20, 20)
+				n.Hierarchy = h
+				e := g.Connect(n, hub)
+				e.TargetArrowhead = layoutgraph.TriangleArrowhead
+				e.Points = shortcutTestPoints(x, 20, x, 140, 40, 140)
+				arrivals = append(arrivals, e)
+			}
+			switch kind {
+			case "unrelated loop":
+				other := add(7, 400, 200, 40, 40)
+				loop := g.Connect(other, other)
+				loop.TargetArrowhead = layoutgraph.TriangleArrowhead
+				loop.Points = shortcutTestPoints(400, 210, 370, 210, 370, 170, 410, 170, 410, 200)
+			case "loop target on fan face":
+				// Source exits hub's bottom face; target enters hub's right (fan) face.
+				loop := g.Connect(hub, hub)
+				loop.TargetArrowhead = layoutgraph.TriangleArrowhead
+				loop.Points = shortcutTestPoints(20, 180, 20, 210, 70, 210, 70, 170, 40, 170)
+			}
+			if err := RefineHierarchyFanPorts(t.Context(), g); err != nil {
+				t.Fatal(err)
+			}
+			ys := make(map[float64]bool)
+			for _, e := range arrivals {
+				ys[e.Points[2].Y] = true
+			}
+			want := 4
+			if kind == "loop target on fan face" {
+				want = 1
+			}
+			if len(ys) != want {
+				t.Fatalf("%s: got %d distinct arrivals, want %d", kind, len(ys), want)
+			}
+		})
+	}
+}

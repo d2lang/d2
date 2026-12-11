@@ -163,6 +163,10 @@ func runLocalSeed(
 	trialCtx := placement.WithHerdRowsProbe(placement.WithOrientationTrial(ctx, &orientation), &herds)
 	var tightProbe placement.TightGapProbe
 	trialCtx = placement.WithTightGapProbe(trialCtx, &tightProbe)
+	var keywordProbe hierarchy.KeywordOrderProbe
+	if probesKeywordOrders(ctx) {
+		trialCtx = hierarchy.WithKeywordOrderProbe(trialCtx, &keywordProbe)
+	}
 	laidOut, err := runSeed(trialCtx, input, seed)
 	if err != nil {
 		attempt.err = err
@@ -173,6 +177,7 @@ func runLocalSeed(
 	attempt.result.directionEligible = orientation.DirectionEligible
 	attempt.result.staggeredHerd = herds.Staggered
 	attempt.result.fixedGapTargets = !tightProbe.CanDiffer
+	attempt.result.keywordOrderDiffers = keywordProbe.CanDiffer
 	return attempt
 }
 
@@ -265,6 +270,7 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		workCtx, cancelWork = context.WithCancel(ctx)
 	}
 	defer cancelWork()
+	workCtx = hierarchy.WithWrittenOrder(workCtx, input.graph)
 	if denseResult, ok, err := tryDenseDirectedLayout(workCtx, graph, input, false); err != nil {
 		if workCtx.Err() != nil {
 			return err
@@ -274,7 +280,7 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	}
 	var twoWayFlows atomic.Bool
 	workCtx = hierarchy.WithTwoWayFlows(workCtx, &twoWayFlows)
-	best, err := runLocalSeeds(workCtx, input, seeds, concurrency)
+	best, err := runLocalSeeds(probeKeywordOrders(workCtx), input, seeds, concurrency)
 	if err != nil {
 		if workCtx.Err() == nil && isOVGOrRouteLimitError(err) {
 			if fallback, ok, fbErr := tryDenseDirectedLayout(workCtx, graph, input, true); fbErr == nil && ok {
@@ -289,19 +295,27 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if err = finishLayout(workCtx, graph, input, &best); err != nil {
 		return err
 	}
-	elasticCtx := workCtx
+	barCtx := workCtx
 	if twoWayFlows.Load() {
 		preTwoWay := best.graph
 		best = considerTwoWayFlows(workCtx, graph, input, seeds, concurrency, best)
 		if best.graph != preTwoWay {
-			elasticCtx = hierarchy.WithTwoWayFlows(workCtx, nil)
+			barCtx = hierarchy.WithTwoWayFlows(workCtx, nil)
 		}
 	}
+	best, err = considerKeywordFlowAxisBars(barCtx, graph, input, seeds, concurrency, placementSeed, best, supportsRouteRefinements(graph))
+	if err != nil {
+		return err
+	}
+	elasticCtx := barCtx
 	if best.elasticTightGaps {
 		elasticCtx = placement.WithTightGaps(elasticCtx)
 	}
 	if best.elasticHerdRows {
 		elasticCtx = placement.WithHerdRows(elasticCtx)
+	}
+	if best.elasticKeywordOrder {
+		elasticCtx = hierarchy.WithKeywordOrder(elasticCtx)
 	}
 	preElastic := best
 	best, err = considerElasticStretch(elasticCtx, graph, input, best)
@@ -339,7 +353,7 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	}
 	best = considerDenseQualityFallback(workCtx, graph, input, best)
 	if canFinishSpacing(graph) {
-		best, err = finishSpacing(workCtx, input, best)
+		best, err = finishSpacing(workCtx, input, best, rankedScopes(input.graph))
 		if err != nil {
 			return err
 		}
@@ -361,7 +375,18 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 }
 
 // finishLayout runs every pass that follows the seeds on the selected result.
+// Where the selected attempt found a keyworded scope that both sweeps order
+// with fewer crossings, it runs them for both orders (finishKeywordOrders).
 func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput, selected *seedResult) error {
+	if selected.keywordOrderDiffers {
+		return finishKeywordOrders(workCtx, graph, input, selected)
+	}
+	return finishPasses(workCtx, graph, input, selected)
+}
+
+// finishPasses runs the passes of finishLayout on one placement of the
+// selected seed.
+func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput, selected *seedResult) error {
 	preTight := workCtx
 	workCtx, best, err := considerTightGaps(workCtx, input, *selected)
 	if err != nil {
@@ -466,7 +491,7 @@ func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput
 						return err
 					}
 				} else if declaresDirection(refined.graph) && hasNestedContainer(refined.graph) {
-					kept, err := judgeNestedPlacement(workCtx, best, refined)
+					kept, err := judgeNestedPlacementMode(workCtx, best, refined, supportsNestedStyles(graph))
 					if err != nil {
 						return err
 					}

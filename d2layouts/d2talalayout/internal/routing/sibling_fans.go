@@ -77,6 +77,9 @@ func (env fanObstacles) refineSiblingFans(interior bool, eligible map[*layoutgra
 		}
 		var groups [2][]*layoutgraph.Edge
 		for _, e := range hub.Edges {
+			if e.IsLoop() {
+				continue
+			}
 			left, right := fanRankBlocks(e)
 			a, b, ok := fanTraversal(e, left, right)
 			if !ok {
@@ -231,7 +234,7 @@ func siblingPeerLane(peer *layoutgraph.Node, e *layoutgraph.Edge, t *nestedTrack
 	if other == e {
 		other = peer.Edges[1]
 	}
-	if len(other.Points) < 2 {
+	if other.IsLoop() || len(other.Points) < 2 {
 		return mid
 	}
 	p, q := fanEndpoint(other, peer)
@@ -415,6 +418,8 @@ func (env fanObstacles) routeForwardSiblingFan(hub *layoutgraph.Node, es []*layo
 		if fitReflectedStraightLanes(hub, ordered, t, ends) {
 			allFitStraight = true
 		}
+	} else if !allFitStraight && fitReflectedStraightLanes(hub, ordered, t, ends) {
+		allFitStraight = true
 	}
 
 	frontSlots := make([]float64, n)

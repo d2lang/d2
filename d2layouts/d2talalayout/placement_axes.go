@@ -7,11 +7,13 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/shape"
@@ -279,6 +281,13 @@ func countDistinctFacePorts(n *layoutgraph.Node) (top, bottom, left, right int) 
 //   - Whenever Pass 2 flips orientation, perturbs crossings, or allowRelayout
 //     is false (e.g. after DirectedScopes), it falls back to in-place trimming
 //     via TrimPrescaledCandidate (preserving exact placement topology).
+//
+// A shape in a scope ranked by shape: hierarchy can keep both axes when its
+// connections spread over every face, leaving it as tall as it is wide in the
+// flow. If no trim is admitted, such shapes try the trim again with the size
+// their ranked faces need (rankedScopeCaps). That trim must not add bends:
+// connections that leave a hub's sides with one bend each would leave its
+// forward face with two.
 func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, allowRelayout, directedMode, refineRoutes bool) (seedResult, error) {
 	// Skip very large graphs where an extra reroute pass would burn budget,
 	// and preserve exact fork-join symmetry on centered-branch layouts.
@@ -296,8 +305,11 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 			measuredByID[m.ID] = m
 		}
 	}
-	var caps map[layoutgraph.EntityID]placement.AxisPrescale
-	var affected map[layoutgraph.EntityID]*layoutgraph.Node
+	var caps, rankedCaps map[layoutgraph.EntityID]placement.AxisPrescale
+	var affected, rankedAffected map[layoutgraph.EntityID]*layoutgraph.Node
+	// The ranked trim reroutes and finishes the layout a second time, after
+	// the general trim was refused, so it is kept to smaller graphs.
+	rankedRoom := len(incumbent.graph.Nodes)+len(incumbent.graph.Edges) <= 120
 	for _, n := range incumbent.graph.Nodes {
 		if err := ctx.Err(); err != nil {
 			return incumbent, err
@@ -313,6 +325,18 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 		}
 		if n.Width <= orig.Width+1.0 && n.Height <= orig.Height+1.0 {
 			continue
+		}
+		// Only where the source writes the keyword, not where a layout trial
+		// ranks a scope on its own: diagrams without it lay out as before.
+		if rankedRoom && incumbent.graph.HasHierarchyKeyword(n.Container) {
+			if w, h, ok := rankedScopeCaps(incumbent.graph, n, orig); ok {
+				if rankedCaps == nil {
+					rankedCaps = make(map[layoutgraph.EntityID]placement.AxisPrescale)
+					rankedAffected = make(map[layoutgraph.EntityID]*layoutgraph.Node)
+				}
+				rankedCaps[n.ID] = placement.AxisPrescale{Width: w, Height: h}
+				rankedAffected[n.ID] = n
+			}
 		}
 		top, bot, left, right := countDistinctFacePorts(n)
 		tb := max(top, bot)
@@ -350,7 +374,7 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 		caps[n.ID] = placement.AxisPrescale{Width: wantW, Height: wantH}
 		affected[n.ID] = n
 	}
-	if len(caps) == 0 {
+	if len(caps) == 0 && len(rankedCaps) == 0 {
 		return incumbent, nil
 	}
 
@@ -365,6 +389,7 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 	beforeOverlaps := countBoxOverlaps(incumbent.graph)
 	beforeLoops := countLoopCollisions(incumbent.graph)
 
+	trimmed, rankedTrim := affected, false
 	admit := func(label string, graph *layoutgraph.Graph) (seedResult, bool, error) {
 		if graph == nil || graph == incumbent.graph {
 			return incumbent, false, nil
@@ -401,12 +426,12 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 			countContainerEscapes(graph) > beforeEscapes ||
 			countBoxOverlaps(graph) > beforeOverlaps ||
 			countLoopCollisions(graph) > beforeLoops ||
-			(label == "trim" && afterBends > beforeBends && candidate.score.area >= incumbent.score.area*0.99) {
+			afterBends > beforeBends && (rankedTrim || label == "trim" && candidate.score.area >= incumbent.score.area*0.99) {
 			return incumbent, false, nil
 		}
 		var failedIDs []layoutgraph.EntityID
 		for _, n := range graph.Nodes {
-			prior := affected[n.ID]
+			prior := trimmed[n.ID]
 			if prior == nil {
 				continue
 			}
@@ -424,7 +449,7 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 		return candidate, true, nil
 	}
 
-	return refineSeedResult(ctx, incumbent, func() (seedResult, error) {
+	attempt := func() (seedResult, error) {
 		if allowRelayout {
 			graphA, err := engine.Layout(ctx, input.graph, engine.LayoutOptions{Seed: incumbent.seed, PrescaleCaps: caps})
 			if err == nil {
@@ -469,7 +494,351 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 			break
 		}
 		return incumbent, nil
+	}
+	selected := incumbent
+	if len(caps) > 0 {
+		var err error
+		if selected, err = refineSeedResult(ctx, incumbent, attempt); err != nil || selected.graph != incumbent.graph {
+			return selected, err
+		}
+	}
+	if len(rankedCaps) == 0 || mapsEqualPrescaleCaps(caps, rankedCaps) {
+		return selected, nil
+	}
+	caps, trimmed, rankedTrim = rankedCaps, rankedAffected, true
+	return refineSeedResult(ctx, incumbent, attempt)
+}
+
+// considerKeywordFlowAxisBars tries laying out a diagram that has multi-edge
+// rectangular hubs inside shape: hierarchy scopes using flow-axis-only prescale
+// caps (wide bars instead of inflated squares) paired with evenly-spaced
+// flow-face ports (routing.WithKeywordFacePorts). It keeps the candidate only
+// when it strictly reduces visual crossings (or materially shrinks the canvas
+// at equal crossings) without introducing overlaps, occlusions, obstructions,
+// escapes, or loop collisions.
+func considerKeywordFlowAxisBars(
+	ctx context.Context,
+	source *d2graph.Graph,
+	input seedInput,
+	seeds []int64,
+	concurrency int,
+	placementSeed int64,
+	incumbent seedResult,
+	refineRoutes bool,
+) (seedResult, error) {
+	if len(incumbent.graph.Nodes) > 120 || len(incumbent.graph.Edges) > 180 || incumbent.centeredBranches {
+		return incumbent, nil
+	}
+	caps := placement.KeywordFlowAxisCaps(input.graph)
+	if len(caps) == 0 {
+		return incumbent, nil
+	}
+	return refineSeedResult(ctx, incumbent, func() (seedResult, error) {
+		before, err := quality.Inspect(ctx, incumbent.graph)
+		if err != nil {
+			return incumbent, err
+		}
+		incHasBloatedHub := hasBloatedKeywordHub(input.graph, incumbent.graph, caps)
+		if before.InteriorCrossings == 0 && !incHasBloatedHub {
+			return incumbent, nil
+		}
+		beforeEscapes := countContainerEscapes(incumbent.graph)
+		beforeOverlaps := countBoxOverlaps(incumbent.graph)
+		beforeLoops := countLoopCollisions(incumbent.graph)
+		beforeBends := countRouteBends(incumbent.graph)
+		beforeForward, _ := nestedForwardEdges(incumbent.graph)
+
+		trialCtx := placement.WithPrescaleCaps(routing.WithKeywordFacePorts(ctx), caps)
+		trialSeeds := []int64{placementSeed}
+		if (before.InteriorCrossings >= 3 || (before.InteriorCrossings > 0 && incHasBloatedHub)) && len(seeds) > 1 {
+			trialSeeds = seeds
+		}
+
+		var bestCand seedResult
+		var bestICross int64
+		var bestLen float64
+		var bestBends int
+		haveBest := false
+
+		considerCandidate := func(runCtx context.Context, cand seedResult, seed int64, kwOrd bool) {
+			if cand.graph == nil {
+				return
+			}
+			cand, err := evaluateSeedResult(runCtx, input, cand.graph)
+			if err != nil {
+				return
+			}
+			cand.seed = seed
+			cand.elasticKeywordOrder = kwOrd || incumbent.elasticKeywordOrder
+			after, err := quality.Inspect(runCtx, cand.graph)
+			if err != nil {
+				return
+			}
+			if after.NodeOverlaps > before.NodeOverlaps ||
+				after.TextOcclusions > before.TextOcclusions ||
+				after.RouteObstructions > before.RouteObstructions ||
+				after.InteriorCrossings > before.InteriorCrossings ||
+				countContainerEscapes(cand.graph) > beforeEscapes ||
+				countBoxOverlaps(cand.graph) > beforeOverlaps ||
+				countLoopCollisions(cand.graph) > beforeLoops {
+				return
+			}
+			afterBends := countRouteBends(cand.graph)
+			afterForward, _ := nestedForwardEdges(cand.graph)
+			better := false
+			if after.InteriorCrossings < before.InteriorCrossings {
+				// Strictly fewer visual crossings: require reasonable area
+				// and wire length, preserve forward direction unless
+				// crossing savings are large, and avoid hidden-terminal
+				// regressions on small savings.
+				crossDrop := before.InteriorCrossings - after.InteriorCrossings
+				maxAreaRatio := 1.05
+				if crossDrop >= 4 && after.RouteLength < before.RouteLength {
+					maxAreaRatio = 1.25
+				} else if incHasBloatedHub && !hasBloatedKeywordHub(input.graph, cand.graph, caps) {
+					maxAreaRatio = 1.15
+				}
+				if cand.score.area <= incumbent.score.area*maxAreaRatio &&
+					after.RouteLength <= before.RouteLength*1.30 &&
+					(afterForward >= beforeForward || crossDrop >= 4) &&
+					(after.HiddenTerminals <= before.HiddenTerminals || crossDrop >= 4) {
+					better = true
+				}
+			} else if after.HiddenTerminals <= before.HiddenTerminals &&
+				afterForward >= beforeForward {
+				noNewForks := after.Crossings <= before.Crossings
+				if afterBends <= beforeBends &&
+					cand.score.area < incumbent.score.area*0.85 &&
+					after.RouteLength <= before.RouteLength &&
+					(noNewForks || afterForward > beforeForward || after.HiddenTerminals < before.HiddenTerminals) {
+					better = true
+				} else if noNewForks &&
+					incHasBloatedHub &&
+					!hasBloatedKeywordHub(input.graph, cand.graph, caps) &&
+					cand.score.area <= incumbent.score.area*1.15 &&
+					after.RouteLength <= before.RouteLength*1.15 &&
+					afterBends <= beforeBends+max(4, len(caps)*2) {
+					better = true
+				}
+			}
+			if !better {
+				return
+			}
+			betterRank := !haveBest || after.InteriorCrossings < bestICross
+			if !betterRank && after.InteriorCrossings == bestICross {
+				if after.RouteLength < bestLen*0.85 {
+					betterRank = true
+				} else if bestLen < after.RouteLength*0.85 {
+					betterRank = false
+				} else if cand.score.area < bestCand.score.area || (cand.score.area == bestCand.score.area && afterBends < bestBends) {
+					betterRank = true
+				}
+			}
+			if betterRank {
+				bestCand = cand
+				bestICross = after.InteriorCrossings
+				bestLen = after.RouteLength
+				bestBends = afterBends
+				haveBest = true
+			}
+		}
+
+		// Run raw bar-prescaled seeds in parallel with probes enabled so
+		// fixedGapTargets, staggeredHerd, and keywordOrderDiffers avoid
+		// redundant finishing passes.
+		evaluateMode := func(runCtx context.Context, kwOrd bool) (bool, error) {
+			rawCtx := runCtx
+			if !kwOrd {
+				rawCtx = probeKeywordOrders(runCtx)
+			}
+			attempts := make([]localSeedAttempt, len(trialSeeds))
+			attemptSeeds(trialSeeds, min(concurrency, len(trialSeeds)), func(index int, seed int64) localSeedAttempt {
+				return runLocalSeed(rawCtx, input, index, seed)
+			}, func(attempt localSeedAttempt) {
+				attempts[attempt.index] = attempt
+			})
+			anyKw := false
+			type rankedAttempt struct {
+				attempt localSeedAttempt
+				hard    int64
+				cross   int64
+			}
+			var ranked []rankedAttempt
+			for _, att := range attempts {
+				if err := ctx.Err(); err != nil {
+					return false, err
+				}
+				if att.err != nil || att.result.graph == nil {
+					continue
+				}
+				if att.result.keywordOrderDiffers {
+					anyKw = true
+				}
+				rawCand := att.result
+				rawCand.seed = att.seed
+				if finished, err := finishSelectedLayout(runCtx, source, input, rawCand, refineRoutes); err == nil {
+					considerCandidate(runCtx, finished, att.seed, kwOrd)
+				}
+				if q, err := quality.Inspect(runCtx, att.result.graph); err == nil {
+					ranked = append(ranked, rankedAttempt{
+						attempt: att,
+						hard:    q.NodeOverlaps + q.TextOcclusions + q.RouteObstructions,
+						cross:   q.InteriorCrossings,
+					})
+				}
+			}
+			for i := 1; i < len(ranked); i++ {
+				cur := ranked[i]
+				j := i - 1
+				for j >= 0 {
+					b := ranked[j]
+					sc := cur.attempt.result.score.compare(b.attempt.result.score)
+					if cur.hard > b.hard || (cur.hard == b.hard && (cur.cross > b.cross || (cur.cross == b.cross && (sc > 0 || (sc == 0 && cur.attempt.index > b.attempt.index))))) {
+						break
+					}
+					ranked[j+1] = b
+					j--
+				}
+				ranked[j+1] = cur
+			}
+			maxFinish := 0
+			if before.InteriorCrossings >= 8 {
+				maxFinish = len(ranked)
+			} else if before.InteriorCrossings >= 3 || (before.InteriorCrossings > 0 && incHasBloatedHub) {
+				maxFinish = min(2, len(ranked))
+			} else if before.InteriorCrossings >= 2 || incHasBloatedHub {
+				maxFinish = min(1, len(ranked))
+			}
+			for i := 0; i < min(maxFinish, len(ranked)); i++ {
+				if err := ctx.Err(); err != nil {
+					return false, err
+				}
+				att := ranked[i].attempt
+				cand := att.result
+				cand.seed = att.seed
+				if err := finishPasses(runCtx, source, input, &cand); err != nil {
+					if ctx.Err() != nil {
+						return false, err
+					}
+					continue
+				}
+				considerCandidate(runCtx, cand, att.seed, kwOrd)
+			}
+			return anyKw, nil
+		}
+
+		anyKwDiffers, err := evaluateMode(trialCtx, false)
+		if err != nil {
+			return incumbent, err
+		}
+		if (before.InteriorCrossings >= 2 || incHasBloatedHub) && (anyKwDiffers || incumbent.keywordOrderDiffers || before.InteriorCrossings >= 8) {
+			if _, err := evaluateMode(hierarchy.WithKeywordOrder(trialCtx), true); err != nil {
+				return incumbent, err
+			}
+		}
+		if haveBest {
+			return bestCand, nil
+		}
+		return incumbent, nil
 	})
+}
+
+// hasBloatedKeywordHub reports whether g contains a rectangular leaf in a
+// shape: hierarchy scope whose flow-axis dimension was inflated well past its
+// measured size (turning a multi-edge hub into an oversized square).
+func hasBloatedKeywordHub(orig, g *layoutgraph.Graph, caps map[layoutgraph.EntityID]placement.AxisPrescale) bool {
+	measured := make(map[layoutgraph.EntityID]*layoutgraph.Node, len(orig.Nodes))
+	for _, n := range orig.Nodes {
+		if n != nil {
+			measured[n.ID] = n
+		}
+	}
+	for _, n := range g.Nodes {
+		if n == nil {
+			continue
+		}
+		if _, ok := caps[n.ID]; !ok {
+			continue
+		}
+		m := measured[n.ID]
+		if m == nil {
+			continue
+		}
+		if g.Direction(n.Container).IsHorizontal() {
+			if n.Width > m.Width+16.0 {
+				return true
+			}
+		} else if n.Height > m.Height+16.0 {
+			return true
+		}
+	}
+	return false
+}
+
+func mapsEqualPrescaleCaps(a, b map[layoutgraph.EntityID]placement.AxisPrescale) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for id, va := range a {
+		vb, ok := b[id]
+		if !ok || math.Abs(va.Width-vb.Width) > 0.5 || math.Abs(va.Height-vb.Height) > 0.5 || va.KeepFontSize != vb.KeepFontSize {
+			return false
+		}
+	}
+	return true
+}
+
+// rankedScopeCaps sizes a shape of a ranked scope for its flow axis: keep the
+// prescaled cross-flow span so wide hubs keep room for flow-face ports, and
+// restore the flow-axis span to its measured size so multi-edge nodes do not
+// stay bloated into giant squares. Clamped to the node's current size so
+// trimming never inflates.
+func rankedScopeCaps(g *layoutgraph.Graph, n, orig *layoutgraph.Node) (float64, float64, bool) {
+	room := float64(busierRankFace(g, n)+1) * placementcost.SideEdgeSpacing
+	w, h := max(orig.Width, room), orig.Height
+	if g.Direction(n.Container).IsHorizontal() {
+		w, h = orig.Width, max(orig.Height, room)
+	}
+	if n.ShapeType() == shape.OVAL_TYPE && orig.Width >= orig.Height {
+		w = max(w, h)
+	}
+	w = min(w, n.Width)
+	h = min(h, n.Height)
+	return w, h, w < n.Width-1.0 || h < n.Height-1.0
+}
+
+// busierRankFace counts, for each of n's two faces toward the neighboring
+// ranks, the connections whose other end lies past that face along the flow,
+// and returns the larger count.
+func busierRankFace(g *layoutgraph.Graph, n *layoutgraph.Node) int {
+	if n.TopLeft == nil {
+		return 0
+	}
+	horizontal := g.Direction(n.Container).IsHorizontal()
+	lo, hi := n.TopLeft.Y, n.TopLeft.Y+n.Height
+	if horizontal {
+		lo, hi = n.TopLeft.X, n.TopLeft.X+n.Width
+	}
+	var before, after int
+	for _, e := range n.Edges {
+		other := e.From
+		if other == n {
+			other = e.To
+		}
+		if other == nil || other.TopLeft == nil {
+			continue
+		}
+		center := other.TopLeft.Y + other.Height/2
+		if horizontal {
+			center = other.TopLeft.X + other.Width/2
+		}
+		if center > hi {
+			after++
+		} else if center < lo {
+			before++
+		}
+	}
+	return max(before, after)
 }
 
 type trimmedPortFailure struct {

@@ -96,7 +96,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # With the v0.11.0 dependencies, macOS/amd64 measures 48,164,576 bytes.
 # The MCP Go SDK 1.9.1 update adds about 77 KB in paired builds, including
 # exact numeric tool arguments and the SDK's stdio frame limit.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48180000}
+# Multi-start DFS crossing minimization and scored flow-axis hub bars for
+# shape: hierarchy bring macOS/amd64 to 48,194,576 bytes.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48210000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -117,7 +119,18 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48180000}
 # for nested-diagram proxy anchors and container-title routing, plus 100,000
 # bytes for direct mesh placement, per-shape node padding, and elastic routing.
 # The v0.11.0 dependency update brings the macOS/amd64 archive to 19,918,275 bytes.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19930000}
+# Allow 20,000 bytes for five TALA fixes to scopes with shape: hierarchy: the
+# keyword marker, ranked step runs, undirected connections in written order,
+# tables along the written direction, and connection labels kept inside their
+# frames with ranked connections kept forward. Merged together they bring the
+# macOS/amd64 archive from 19,929,116 to 19,947,400 bytes.
+# Allow 10,000 bytes for two more: a keyworded scope ordered with both sweeps
+# when the finished drawing scores better, and ranked drawings shrunk where the
+# source writes shape: hierarchy. Merged together they bring the macOS/amd64
+# archive from 19,948,498 to 19,956,731 bytes.
+# Allow 15,000 bytes for multi-start DFS crossing minimization, scored
+# flow-axis hub bars, and safe nested hierarchy placement for shape: hierarchy.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19975000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \

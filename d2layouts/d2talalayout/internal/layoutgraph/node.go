@@ -668,6 +668,18 @@ type Node struct {
 
 	StepPaint      *StepPaint
 	ForceHierarchy bool
+	// HierarchyKeyword marks a container whose source writes
+	// `shape: hierarchy`. Only the adapter sets it: a layout trial that tries
+	// ranks on a clone changes ForceHierarchy alone.
+	HierarchyKeyword bool
+	// KeepsDirection marks a container whose source writes `shape: hierarchy`
+	// (HierarchyKeyword) or a direction: its ranks run along its direction
+	// whatever it holds.
+	// Only the adapter sets it; layout trials that force ranks or try a
+	// direction on a clone change ForceHierarchy and Graph.Directions instead.
+	// A directed candidate that routes tables sideways clears it on its clone
+	// (engine.DirectedCandidateOptions.SidewaysTables).
+	KeepsDirection bool
 
 	Container      *Node
 	Cluster        *Cluster
@@ -2656,6 +2668,21 @@ func (n *Node) transpose() {
 // ContainerDirection reports the layout direction of n's owning container.
 func (n *Node) ContainerDirection() geo.Orientation {
 	return n.Graph.Direction(n.container())
+}
+
+// ContainerKeepsDirection reports whether n's owning container keeps its
+// direction (see KeepsDirection).
+func (n *Node) ContainerKeepsDirection() bool {
+	if container := n.container(); container != nil {
+		return container.KeepsDirection
+	}
+	return n.Graph.RootKeepsDirection
+}
+
+// ContainerHasHierarchyKeyword reports whether the source writes
+// `shape: hierarchy` on n's owning container (see Graph.HasHierarchyKeyword).
+func (n *Node) ContainerHasHierarchyKeyword() bool {
+	return n.Graph.HasHierarchyKeyword(n.container())
 }
 
 func (n *Node) pad(padding int) {

@@ -7,6 +7,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/invariant"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/loops"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/proximity"
@@ -18,6 +19,26 @@ type AxisPrescale struct {
 	Width        float64
 	Height       float64
 	KeepFontSize bool
+}
+
+type prescaleCapsContextKey struct{}
+
+// WithPrescaleCaps attaches default prescale caps to ctx so nested layout
+// trials inside a bar-prescaled candidate preserve flow-axis node sizing.
+func WithPrescaleCaps(ctx context.Context, caps map[layoutgraph.EntityID]AxisPrescale) context.Context {
+	if ctx == nil || len(caps) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, prescaleCapsContextKey{}, caps)
+}
+
+// PrescaleCapsFromContext returns any context-scoped prescale caps.
+func PrescaleCapsFromContext(ctx context.Context) map[layoutgraph.EntityID]AxisPrescale {
+	if ctx == nil {
+		return nil
+	}
+	caps, _ := ctx.Value(prescaleCapsContextKey{}).(map[layoutgraph.EntityID]AxisPrescale)
+	return caps
 }
 
 func Prescale(graph *layoutgraph.Graph) {
@@ -147,27 +168,90 @@ func ReservePortLengths(graph *layoutgraph.Graph, lengths map[layoutgraph.Entity
 	}
 }
 
+func nodeEdgesPerSide(node *layoutgraph.Node) (edgesPerSide, flowFace int) {
+	edgeCounts := make(map[*layoutgraph.Node]int, len(node.Edges))
+	inDeg, outDeg, undirDeg := 0, 0, 0
+	for _, e := range node.Edges {
+		if adj := node.Adjacent(e); adj != node {
+			edgeCounts[adj]++
+		}
+		if e == nil || e.IsInvisible || e.IsLoop() {
+			continue
+		}
+		if f, t, directed := e.DirectedEndpoints(); directed {
+			if f == node {
+				outDeg++
+			} else if t == node {
+				inDeg++
+			}
+		} else {
+			undirDeg++
+		}
+	}
+	totalEdges, maxAdj := 0, 0
+	for _, c := range edgeCounts {
+		totalEdges += c
+		maxAdj = max(maxAdj, c)
+	}
+	edgesPerSide = maxAdj
+	if sides := min(4, len(edgeCounts)); sides > 0 {
+		edgesPerSide = max(edgesPerSide, (totalEdges+sides-1)/sides)
+	}
+	return edgesPerSide, max(inDeg+(undirDeg+1)/2, outDeg+undirDeg/2)
+}
+
+// KeywordFlowAxisCaps returns flow-axis-only prescale caps for rectangular
+// leaves inside shape: hierarchy scopes:
+//   - prevents scaleBasedOnEdges from inflating multi-edge hubs symmetrically
+//     into oversized squares with enlarged fonts, keeping their measured
+//     flow-axis size and font size;
+//   - widens narrow multi-port leaves on the cross-flow axis so >=2 ports on
+//     a flow face sit cleanly separated (~26px pitch) instead of crowding.
+func KeywordFlowAxisCaps(g *layoutgraph.Graph) map[layoutgraph.EntityID]AxisPrescale {
+	if g == nil {
+		return nil
+	}
+	var caps map[layoutgraph.EntityID]AxisPrescale
+	for _, node := range g.Nodes {
+		if node == nil || node.RigidSize || node.FixedTopLeft != nil ||
+			node.DesiredWidth != nil || node.DesiredHeight != nil ||
+			node.IsContainer() || node.IsTable() || node.IsClass() || node.IsImage() ||
+			node.IsInvisible || node.Shape.AspectRatio1() || !node.Shape.IsRectangular() ||
+			len(node.Edges) < 2 || !g.HasHierarchyKeyword(node.Container) {
+			continue
+		}
+		edgesPerSide, flowFace := nodeEdgesPerSide(node)
+		wouldInflate := edgesPerSide > 1 && float64(edgesPerSide+1)*placementcost.SideEdgeSpacing >= math.Min(node.Width, node.Height)
+		ports := max(edgesPerSide, flowFace)
+		if !wouldInflate && ports < 2 {
+			continue
+		}
+		needSpan := math.Min(limits.MaxGraphSize, float64(min(ports, 24)-1)*26.0+38.0)
+		horiz := g.Direction(node.Container).IsHorizontal()
+		origCross := node.Width
+		if horiz {
+			origCross = node.Height
+		}
+		if !wouldInflate && origCross >= needSpan-1.0 {
+			continue
+		}
+		w, h := math.Max(node.Width, needSpan), node.Height
+		if horiz {
+			w, h = node.Width, math.Max(node.Height, needSpan)
+		}
+		if caps == nil {
+			caps = make(map[layoutgraph.EntityID]AxisPrescale)
+		}
+		caps[node.ID] = AxisPrescale{Width: w, Height: h, KeepFontSize: true}
+	}
+	return caps
+}
+
 func scaleBasedOnEdges(node *layoutgraph.Node) {
 	if node.RigidSize || node.FixedTopLeft != nil || node.DesiredWidth != nil || node.DesiredHeight != nil || node.IsTable() || node.IsClass() || len(node.Edges) == 0 {
 		return
 	}
-	edgeCounts := make(map[*layoutgraph.Node]int, len(node.Edges))
-	for _, edge := range node.Edges {
-		adjacent := node.Adjacent(edge)
-		if adjacent != node {
-			edgeCounts[adjacent]++
-		}
-	}
-	totalEdges := 0
-	maxEdgesToAdjacent := 0
-	for _, count := range edgeCounts {
-		totalEdges += count
-		maxEdgesToAdjacent = max(maxEdgesToAdjacent, count)
-	}
-	edgesPerSide := maxEdgesToAdjacent
-	if sides := min(4, len(edgeCounts)); sides > 0 {
-		edgesPerSide = max(edgesPerSide, (totalEdges+sides-1)/sides)
-	}
+	edgesPerSide, _ := nodeEdgesPerSide(node)
 	if edgesPerSide == 1 {
 		return
 	}

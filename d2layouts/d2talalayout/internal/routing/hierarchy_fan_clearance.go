@@ -140,20 +140,25 @@ func collectFanObstacles(g *layoutgraph.Graph, guard *routeWorkGuard, allowFixed
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
-		if e.IsLoop() || e.IsCurve || !shortcutOrthogonal(e.Points) ||
+		if e.IsCurve || !shortcutOrthogonal(e.Points) ||
 			!standardConnectionRadius(e.Style.BorderRadius) || !standardConnectionStroke(e.Style.StrokeWidth) {
 			return nil, nil
 		}
-		for _, n := range []*layoutgraph.Node{e.From, e.To} {
-			arrow := e.ArrowheadTo(n)
-			if movableFanMarker(arrow) {
+		last := len(e.Points) - 1
+		for _, end := range [2]struct {
+			arrow layoutgraph.Arrowhead
+			port  *geo.Point
+		}{
+			{e.SourceArrowhead, e.Points[0]},
+			{e.TargetArrowhead, e.Points[last]},
+		} {
+			if movableFanMarker(end.arrow) {
 				continue
 			}
 			if !allowFixedMarkers {
 				return nil, nil
 			}
-			port, _ := fanEndpoint(e, n)
-			box := labelgeom.StationaryMarkerBounds(string(arrow), port)
+			box := labelgeom.StationaryMarkerBounds(string(end.arrow), end.port)
 			if box == nil {
 				return nil, nil
 			}
@@ -239,6 +244,13 @@ func (env fanObstacles) refineFace(n *layoutgraph.Node, face geo.Orientation) er
 	for _, e := range n.Edges {
 		if err := env.guard.step(); err != nil {
 			return err
+		}
+		if e.IsLoop() {
+			last := len(e.Points) - 1
+			if fanFace(n, e.Points[0], e.Points[1]) == face || fanFace(n, e.Points[last], e.Points[last-1]) == face {
+				return nil
+			}
+			continue
 		}
 		p, q := fanEndpoint(e, n)
 		if fanFace(n, p, q) != face {
@@ -455,14 +467,22 @@ func (env fanObstacles) clear(strip *geo.Box, a, b *layoutgraph.Node, ignore map
 				return false, nil
 			}
 		}
-		for _, n := range []*layoutgraph.Node{e.From, e.To} {
-			p, q := fanEndpoint(e, n)
-			if !nearby.Contains(p) {
-				continue
-			}
-			box, _ := hierarchyMarkerBox(e, n, p, q)
-			if box != nil && box.Overlaps(*strip) {
-				return false, nil
+		if len(e.Points) >= 2 {
+			last := len(e.Points) - 1
+			for _, end := range [2]struct {
+				arrow     layoutgraph.Arrowhead
+				tip, next *geo.Point
+			}{
+				{e.SourceArrowhead, e.Points[0], e.Points[1]},
+				{e.TargetArrowhead, e.Points[last], e.Points[last-1]},
+			} {
+				if !nearby.Contains(end.tip) {
+					continue
+				}
+				box, _ := markerClearanceBox(e, end.arrow, end.tip, end.next)
+				if box != nil && box.Overlaps(*strip) {
+					return false, nil
+				}
 			}
 		}
 	}
@@ -539,15 +559,24 @@ func (env fanObstacles) slideStraightFanLane(e *layoutgraph.Edge) error {
 			if other == e {
 				continue
 			}
-			a, b := fanEndpoint(other, n)
-			if fanFace(n, a, b) != side {
-				continue
+			last := len(other.Points) - 1
+			for _, end := range [2]struct {
+				match  bool
+				marked bool
+				a, b   *geo.Point
+			}{
+				{other.From == n, other.HasSourceArrow(), other.Points[0], other.Points[1]},
+				{other.To == n, other.HasTargetArrow(), other.Points[last], other.Points[last-1]},
+			} {
+				if !end.match || fanFace(n, end.a, end.b) != side {
+					continue
+				}
+				t := channelCoordinate(end.a, side.IsVertical())
+				if t > lo && t < hi {
+					slots = append(slots, t)
+				}
+				shared = shared || n == e.To && *end.a == *q && end.marked
 			}
-			t := channelCoordinate(a, side.IsVertical())
-			if t > lo && t < hi {
-				slots = append(slots, t)
-			}
-			shared = shared || n == e.To && *a == *q && other.HasArrowTo(n)
 		}
 	}
 	if !shared {

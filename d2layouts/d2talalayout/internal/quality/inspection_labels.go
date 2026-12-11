@@ -131,10 +131,10 @@ func measureLabels(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGuard
 			if placed.node != nil {
 				ancestor, err = evaluationIsDescendantOf(placed.node, node, guard)
 			} else {
-				ancestor, err = endpointAncestor(placed.edge, node, guard)
 				// Labels may be inside enclosing containers, but must remain
-				// outside the shapes to which their edge connects.
-				ancestor = ancestor && node != placed.edge.From && node != placed.edge.To
+				// outside the shapes to which their edge connects, unless that
+				// shape holds the other end too.
+				ancestor, err = enclosesEndpoint(placed.edge, node, guard)
 			}
 			if err != nil {
 				return err

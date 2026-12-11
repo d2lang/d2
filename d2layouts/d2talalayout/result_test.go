@@ -208,6 +208,7 @@ func TestEvaluateSeedRejectsChangedImmutableGeometryMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	input.graph.IsRootHierarchy = true
+	input.graph.RootHierarchyKeyword = true
 	input.graph.Directions[nil] = geo.Right
 	for _, node := range input.graph.Nodes {
 		node.SetShape("Table")
@@ -221,6 +222,7 @@ func TestEvaluateSeedRejectsChangedImmutableGeometryMetadata(t *testing.T) {
 	input.graph.Nodes[0].Width = *input.graph.Nodes[0].DesiredWidth
 	input.graph.Nodes[0].Height = *input.graph.Nodes[0].DesiredHeight
 	input.graph.Nodes[0].ForceHierarchy = true
+	input.graph.Nodes[0].HierarchyKeyword = true
 	edge := input.graph.Edges[0]
 	edge.Label = &layoutgraph.Label{Text: "edge", Width: 28, Height: 10}
 	edge.SourceArrowhead = layoutgraph.Arrowhead(d2target.DiamondArrowhead)
@@ -253,6 +255,7 @@ func TestEvaluateSeedRejectsChangedImmutableGeometryMetadata(t *testing.T) {
 		want   string
 	}{
 		{name: "root hierarchy", mutate: func(graph *layoutgraph.Graph) { graph.IsRootHierarchy = false }, want: "root hierarchy metadata"},
+		{name: "root hierarchy keyword", mutate: func(graph *layoutgraph.Graph) { graph.RootHierarchyKeyword = false }, want: "root hierarchy keyword metadata"},
 		{name: "graph direction", mutate: func(graph *layoutgraph.Graph) { graph.Directions[nil] = geo.Left }, want: "graph direction metadata"},
 		{name: "node shape", mutate: func(graph *layoutgraph.Graph) { graph.Nodes[0].SetShape("Circle") }, want: "shape changed"},
 		{name: "node container", mutate: func(graph *layoutgraph.Graph) { graph.Nodes[0].Container = graph.Nodes[1] }, want: "container ownership changed"},
@@ -264,6 +267,7 @@ func TestEvaluateSeedRejectsChangedImmutableGeometryMetadata(t *testing.T) {
 		{name: "node desired width metadata", mutate: func(graph *layoutgraph.Graph) { *graph.Nodes[0].DesiredWidth++ }, want: "desired-size metadata"},
 		{name: "node desired height metadata", mutate: func(graph *layoutgraph.Graph) { graph.Nodes[0].DesiredHeight = nil }, want: "desired-size metadata"},
 		{name: "node forced hierarchy", mutate: func(graph *layoutgraph.Graph) { graph.Nodes[0].ForceHierarchy = false }, want: "forced-hierarchy metadata"},
+		{name: "node hierarchy keyword", mutate: func(graph *layoutgraph.Graph) { graph.Nodes[0].HierarchyKeyword = false }, want: "hierarchy keyword metadata"},
 		{name: "node label text", mutate: func(graph *layoutgraph.Graph) { graph.Nodes[0].Label.Text = "replacement" }, want: "label identity"},
 		{name: "node label presence", mutate: func(graph *layoutgraph.Graph) { graph.Nodes[0].Label = nil }, want: "label identity"},
 		{name: "node fixed label position", mutate: func(graph *layoutgraph.Graph) { graph.Nodes[0].Label.Position = label.InsideBottomRight }, want: "fixed label position"},

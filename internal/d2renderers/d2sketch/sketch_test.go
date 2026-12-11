@@ -1097,6 +1097,29 @@ something
 `,
 		},
 		{
+			// shape: hierarchy draws as a rectangle, so each pair should match.
+			name: "hierarchy-styles",
+			script: `raised: {
+  shape: hierarchy
+  style.3d: true
+  a -> b
+}
+raised rectangle: {
+  style.3d: true
+  c -> d
+}
+framed: {
+  shape: hierarchy
+  style.double-border: true
+  e -> f
+}
+framed rectangle: {
+  style.double-border: true
+  g -> h
+}
+`,
+		},
+		{
 			name: "class_and_sqlTable_border_radius",
 			script: `
 				a: {

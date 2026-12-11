@@ -554,6 +554,9 @@ func Serialize(ctx context.Context, g *layoutgraph.Graph) (*SerializedGraph, err
 		Trees:             trees,
 		Hierarchies:       hierarchies,
 		Directions:        directions,
+
+		RootHierarchyKeyword: g.RootHierarchyKeyword,
+		RootKeepsDirection:   g.RootKeepsDirection,
 	}, nil
 }
 
@@ -649,12 +652,15 @@ func serializeNode(node *layoutgraph.Node, guard *limits.WorkGuard) (SerializedN
 		FontSize:       fontSize,
 		ShapeType:      node.ShapeType(),
 		ForceHierarchy: node.ForceHierarchy,
+		KeepsDirection: node.KeepsDirection,
 		StepPaint:      node.StepPaint.Copy(),
 		Label:          serializeLabel(node.Label),
 		Icon:           serializeIcon(node.Icon),
 		NumColumns:     node.NumColumns(),
 		Is3D:           node.Is3D,
 		IsMultiple:     node.IsMultiple,
+
+		HierarchyKeyword: node.HierarchyKeyword,
 	}, nil
 }
 
@@ -1022,6 +1028,8 @@ func deserializeNode(g *layoutgraph.Graph, node SerializedNode, guard *limits.Wo
 	n.Is3D = node.Is3D
 	n.IsMultiple = node.IsMultiple
 	n.ForceHierarchy = node.ForceHierarchy
+	n.HierarchyKeyword = node.HierarchyKeyword
+	n.KeepsDirection = node.KeepsDirection
 	n.IsInvisible = node.IsInvisible
 	return n, nil
 }
@@ -1486,6 +1494,8 @@ func deserializeGraphContext(ctx context.Context, graph *SerializedGraph, destin
 	destination.Edges = edges
 	destination.CellSize = graph.CellSize
 	destination.IsRootHierarchy = graph.IsRootHierarchy
+	destination.RootHierarchyKeyword = graph.RootHierarchyKeyword
+	destination.RootKeepsDirection = graph.RootKeepsDirection
 	destination.Containers = containers
 	destination.Hubs = hubs
 	destination.Clusters = clusters

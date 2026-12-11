@@ -75,12 +75,14 @@ type seedResult struct {
 	horizontalSource     bool
 	directionEligible    bool
 	staggeredHerd        bool
+	keywordOrderDiffers  bool
 	centeredBranches     bool
 	elasticAllowRelayout bool
 	elasticDirected      bool
 	elasticRefineRoutes  bool
 	elasticTightGaps     bool
 	elasticHerdRows      bool
+	elasticKeywordOrder  bool
 	hierarchyOptions     engine.LayoutOptions
 	seed                 int64
 	bindings             translation

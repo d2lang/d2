@@ -381,6 +381,44 @@ rounded_cls: {
 	tassert.Equal(t, 4, byID["rounded_cls"].BorderRadius)
 }
 
+// shape: hierarchy only switches on layered layout, so a container or shape
+// with it exports exactly as the same one written as a rectangle.
+func TestHierarchyExportsAsRectangle(t *testing.T) {
+	ctx := context.Background()
+	ctx = log.With(ctx, testlog.New(t))
+	ctx = log.Leveled(ctx, slog.LevelDebug)
+
+	for _, style := range []string{"", "style.3d: true", "style.double-border: true", "style.multiple: true", "style.shadow: true", "style.border-radius: 3"} {
+		name := style
+		if name == "" {
+			name = "plain"
+		}
+		t.Run(name, func(t *testing.T) {
+			export := func(shape string) []d2target.Shape {
+				diagram, err := compile(ctx, `
+group: {
+  shape: `+shape+`
+  `+style+`
+  x -> y
+}
+single: {
+  shape: `+shape+`
+  `+style+`
+}
+`)
+				assert.Success(t, err)
+				return diagram.Shapes
+			}
+			want := export(d2target.ShapeRectangle)
+			got := export(d2target.ShapeHierarchy)
+			tassert.Equal(t, want, got)
+			for _, s := range got {
+				tassert.Equal(t, d2target.ShapeRectangle, s.Type, s.ID)
+			}
+		})
+	}
+}
+
 func layoutResolver(engine string) (d2graph.LayoutGraph, error) {
 	return d2talalayout.DefaultLayout, nil
 }

@@ -78,6 +78,7 @@ type ovgBuildGuard struct {
 	room    uint64
 
 	directedFacePorts bool
+	keywordFacePorts  bool
 	elasticMultiPorts bool
 }
 
@@ -91,6 +92,7 @@ func newOVGBuildGuard(ctx context.Context, limits ovgBuildLimits) (*ovgBuildGuar
 		aggregate:         routeAggregateWorkFromContext(ctx),
 		limits:            limits,
 		directedFacePorts: useDirectedFacePorts(ctx),
+		keywordFacePorts:  useKeywordFacePorts(ctx),
 		elasticMultiPorts: useElasticMultiPorts(ctx),
 	}
 	guard.stage, _ = guard.aggregate.(*routeWorkGuard)
