@@ -583,9 +583,16 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 	}
 	// A satellite stands beside the shape it is near, and the block of a run
 	// stands for its steps by the run's vessel, which does not move with them
-	// (see runBlock), so a scope with either keeps its rows as they are.
+	// (see runBlock), so a scope with either keeps its rows as they are. So
+	// do the scopes inside it that hold the shape a satellite is near: a
+	// scope around this one would turn their rows when it is placed.
 	if p.bound != nil && len(satellites) == 0 && len(runs) == 0 {
 		p.keepRows(parent, blocks, len(boundary) > 0, dir.IsHorizontal())
+	}
+	for _, s := range satellites {
+		for c := near[s].Container; c != parent; c = c.Container {
+			delete(p.rows, c)
+		}
 	}
 	return true, p.guard.Finish()
 }

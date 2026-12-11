@@ -106,6 +106,54 @@ func TestPlaceBoundKeepsTheRowsOfScopesWithSatellites(t *testing.T) {
 	}
 }
 
+// Nor do the rows of the scopes inside such a scope turn when a scope around
+// it is placed, where they hold the shape a satellite stands beside: s, a
+// satellite of upper written near a shape of inner, stays nearer that shape,
+// though turning inner's row would uncross a1 -> b2 and a2 -> b1.
+func TestPlaceBoundKeepsTheRowsHoldingTheShapeOfASatellite(t *testing.T) {
+	// place lays the diagram out with s near a[near], or without s when near
+	// is -1, and returns a and s.
+	place := func(near int) ([2]*layoutgraph.Node, *layoutgraph.Node) {
+		g, order, add := nestedTestGraph()
+		writeKeyword(g, nil)
+		upper := add(nil, 400, 400)
+		rankInside(g, upper, geo.Bottom)
+		top, inner := add(upper, 60, 60), add(upper, 200, 100)
+		rankInside(g, inner, geo.Bottom)
+		a := [2]*layoutgraph.Node{add(inner, 60, 60), add(inner, 60, 60)}
+		var s *layoutgraph.Node
+		authored := make(map[layoutgraph.EntityID]layoutgraph.EntityID)
+		if near >= 0 {
+			s = add(upper, 30, 30)
+			authored[s.ID] = a[near].ID
+		}
+		lower := add(nil, 400, 400)
+		rankInside(g, lower, geo.Bottom)
+		b1, b2 := add(lower, 60, 60), add(lower, 60, 60)
+		west, east := add(nil, 60, 60), add(nil, 60, 60)
+		connectFixedHierarchyTestEdge(g, top, a[0])
+		connectFixedHierarchyTestEdge(g, top, a[1])
+		connectFixedHierarchyTestEdge(g, a[0], b2)
+		connectFixedHierarchyTestEdge(g, a[1], b1)
+		connectFixedHierarchyTestEdge(g, b1, west)
+		connectFixedHierarchyTestEdge(g, b2, east)
+		if _, _, err := PlaceBound(t.Context(), g, order, authored, map[*layoutgraph.Node]bool{}, true); err != nil {
+			t.Fatal(err)
+		}
+		return a, s
+	}
+	if a, _ := place(-1); a[0].Center().X < a[1].Center().X {
+		t.Fatalf("inner's row keeps a1 left of a2 without s, so this diagram tests nothing")
+	}
+	for i := range 2 {
+		a, s := place(i)
+		near, other := a[i], a[1-i]
+		if math.Abs(s.Center().X-near.Center().X) >= math.Abs(s.Center().X-other.Center().X) {
+			t.Errorf("s, written near a%d at %v, stands at %v, nearer a%d at %v", i+1, *near.TopLeft, *s.TopLeft, 2-i, *other.TopLeft)
+		}
+	}
+}
+
 // A run of steps ranks as one block that stands for the steps by the run's
 // vessel, which is no shape of the run and does not move with it (see
 // runBlock), so a scope with a run keeps its rows as well: the steps of the
