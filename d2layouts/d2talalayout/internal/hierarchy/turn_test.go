@@ -9,6 +9,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 // Turning the rows inside blocks toward the shapes they connect to belongs to
@@ -79,6 +80,44 @@ func requireRowsTurn(t *testing.T) {
 	}
 	if a[0].Center().X < a[1].Center().X {
 		t.Fatalf("upper's row keeps a1 left of a2, so this diagram tests nothing")
+	}
+}
+
+// upper's frame was fit to its row as its scope placed it, with the room it
+// keeps clear around the boxes inside it, into which the label of a1 may
+// reach. Turning the row would put a2 where that label stood when the label
+// is left of a1, so the row keeps its order; when the label is right of a1,
+// or when a wide top leaves the frame room beside the row, the row turns, and
+// in every case every box keeps that room.
+func TestTurnedRowsKeepTheBoxesClearOfTheFrame(t *testing.T) {
+	requireRowsTurn(t)
+	for _, c := range []struct {
+		position label.Position
+		top      float64
+		turns    bool
+	}{
+		{label.OutsideLeftMiddle, 60, false},
+		{label.OutsideRightMiddle, 60, true},
+		{label.OutsideLeftMiddle, 400, true},
+	} {
+		var frame *layoutgraph.Node
+		g, order, a := rowsToTurn(func(_ *layoutgraph.Graph, _ func(*layoutgraph.Node, float64, float64) *layoutgraph.Node, upper, top *layoutgraph.Node, a [2]*layoutgraph.Node) {
+			frame = upper
+			top.Width = c.top
+			a[0].Label = &layoutgraph.Label{Text: "a1", Width: 40, Height: 20, Position: c.position}
+		})
+		if _, _, err := PlaceBound(t.Context(), g, order, nil, map[*layoutgraph.Node]bool{}, true); err != nil {
+			t.Fatal(err)
+		}
+		if turned := a[0].Center().X > a[1].Center().X; turned != c.turns {
+			t.Errorf("label %v, top %v wide: the row turned %v, want %v", c.position, c.top, turned, c.turns)
+		}
+		padding := g.ContainerPadding(frame, false)
+		for i, n := range a {
+			if left, right := n.TopLeft.X-frame.TopLeft.X, frame.TopLeft.X+frame.Width-n.TopLeft.X-n.Width; left < padding.Left() || right < padding.Right() {
+				t.Errorf("label %v, top %v wide: a%d stands %v from upper's left side and %v from its right, inside the room of %v and %v it keeps clear", c.position, c.top, i+1, left, right, padding.Left(), padding.Right())
+			}
+		}
 	}
 }
 

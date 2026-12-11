@@ -33,6 +33,8 @@ func WithRowTurns(ctx context.Context, off bool, turned *bool) context.Context {
 type blockRow struct {
 	blocks     []*compoundBlock
 	horizontal bool
+	// frame is the scope, whose frame holds the row.
+	frame *layoutgraph.Node
 }
 
 // keepRows records the rows of scope's blocks for turnRows: the blocks of each
@@ -61,7 +63,7 @@ func (p *nestedPlacement) keepRows(scope *layoutgraph.Node, blocks []*compoundBl
 	var rows []blockRow
 	for _, r := range ranks {
 		if len(byRank[r]) > 1 {
-			rows = append(rows, blockRow{byRank[r], horizontal})
+			rows = append(rows, blockRow{byRank[r], horizontal, scope})
 		}
 	}
 	if len(rows) == 0 {
@@ -316,6 +318,30 @@ func (p *nestedPlacement) turnRow(row blockRow, edges []*layoutgraph.Edge, at fu
 	for i := 0; i+1 < k; i++ {
 		gaps[i] = lo[i+1] - lo[i] - size[i]
 	}
+	// box returns where the box of b starts and ends across the flow.
+	box := func(b *compoundBlock) (float64, float64) {
+		if row.horizontal {
+			return b.original.TopLeft.Y, b.original.TopLeft.Y + b.original.Height
+		}
+		return b.original.TopLeft.X, b.original.TopLeft.X + b.original.Width
+	}
+	// The frame around the row was fit to it as it stands, and the label,
+	// icon or loops of a block at an end may reach into the room the frame
+	// keeps clear around the boxes inside it. An order stands no box in that
+	// room unless the row as it stands does, so that a block without such a
+	// margin does not take the place of one that has it.
+	low, high := math.Inf(-1), math.Inf(1)
+	if f := row.frame; f != nil && f.TopLeft != nil {
+		padding := p.g.ContainerPadding(f, false)
+		low, high = f.TopLeft.X+padding.Left(), f.TopLeft.X+f.Width-padding.Right()
+		if row.horizontal {
+			low, high = f.TopLeft.Y+padding.Top(), f.TopLeft.Y+f.Height-padding.Bottom()
+		}
+	}
+	for _, b := range blocks {
+		start, end := box(b)
+		low, high = min(low, start), max(high, end)
+	}
 	var touch []*layoutgraph.Edge
 	var still []compoundSegment
 	for _, e := range edges {
@@ -348,8 +374,15 @@ func (p *nestedPlacement) turnRow(row blockRow, edges []*layoutgraph.Edge, at fu
 		return pt
 	}
 	segments := make([]compoundSegment, len(touch))
+	// score scores order, or, when the order stands a box in the room the
+	// frame keeps clear, returns a score that no order does better than.
 	score := func(order []int) (compoundScore, error) {
 		place(order)
+		for i, b := range blocks {
+			if start, end := box(b); start+shift[i] < low-0.5 || end+shift[i] > high+0.5 {
+				return compoundScore{crossings: math.MaxInt}, nil
+			}
+		}
 		s := compoundScore{}
 		for i, e := range touch {
 			segments[i] = compoundSegment{moved(e.From), moved(e.To)}
