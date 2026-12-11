@@ -270,7 +270,7 @@ func (p Placement) placeNodesInHierarchy(ctx context.Context, g *layoutgraph.Gra
 	initializeRanks(byLevel)
 	breakLongConnections(placementNodes, byLevel)
 	if p.DirectedMode {
-		if err := optimizeDirectedCrossings(ctx, byLevel); err != nil {
+		if err := optimizeDirectedCrossings(ctx, byLevel, false); err != nil {
 			return err
 		}
 	} else if p.ReorderLayers && p.SweepFromBottom {
@@ -354,10 +354,25 @@ func sweepBothWays(ctx context.Context, byLevel map[int][]*placementNode, prefer
 		return err
 	}
 	buCrossings, _ := totalHierarchyCrossings(byLevel, &scratch)
-	if tdCrossings < buCrossings || preferTopDown && tdCrossings == buCrossings {
-		restoreHierarchyOrder(byLevel, tdOrder)
-		initializeRanks(byLevel)
+	bestCrossings := buCrossings
+	bestOrder := snapshotHierarchyOrder(byLevel)
+	if tdCrossings < bestCrossings || preferTopDown && tdCrossings == bestCrossings {
+		bestCrossings = tdCrossings
+		bestOrder = tdOrder
 	}
+	if bestCrossings > 0 {
+		restoreHierarchyOrder(byLevel, initialOrder)
+		initializeRanks(byLevel)
+		if err := optimizeDirectedCrossings(ctx, byLevel, preferTopDown); err != nil {
+			return err
+		}
+		dirCrossings, _ := totalHierarchyCrossings(byLevel, &scratch)
+		if dirCrossings < bestCrossings {
+			return nil
+		}
+	}
+	restoreHierarchyOrder(byLevel, bestOrder)
+	initializeRanks(byLevel)
 	return nil
 }
 

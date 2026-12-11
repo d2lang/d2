@@ -76,5 +76,14 @@ func bothSweepsFindFewer(ctx context.Context, byLevel map[int][]*placementNode, 
 		return false, err
 	}
 	crossings, _ := totalHierarchyCrossings(byLevel, &scratch)
+	if crossings < single {
+		return true, nil
+	}
+	restoreHierarchyOrder(byLevel, initial)
+	initializeRanks(byLevel)
+	if err := optimizeDirectedCrossings(ctx, byLevel, true); err != nil {
+		return false, err
+	}
+	crossings, _ = totalHierarchyCrossings(byLevel, &scratch)
 	return crossings < single, nil
 }

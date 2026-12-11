@@ -12,6 +12,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/shape"
@@ -507,6 +508,135 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 	return refineSeedResult(ctx, incumbent, attempt)
 }
 
+// considerKeywordFlowAxisBars tries laying out a diagram that has multi-edge
+// rectangular hubs inside shape: hierarchy scopes using flow-axis-only prescale
+// caps (wide bars instead of inflated squares) paired with evenly-spaced
+// flow-face ports (routing.WithKeywordFacePorts). It keeps the candidate only
+// when it strictly reduces visual crossings (or materially shrinks the canvas
+// at equal crossings) without introducing overlaps, occlusions, obstructions,
+// escapes, or loop collisions.
+func considerKeywordFlowAxisBars(
+	ctx context.Context,
+	source *d2graph.Graph,
+	input seedInput,
+	seeds []int64,
+	placementSeed int64,
+	incumbent seedResult,
+	refineRoutes bool,
+) (seedResult, error) {
+	if len(incumbent.graph.Nodes) > 120 || len(incumbent.graph.Edges) > 180 || incumbent.centeredBranches {
+		return incumbent, nil
+	}
+	caps := placement.KeywordFlowAxisCaps(input.graph)
+	if len(caps) == 0 {
+		return incumbent, nil
+	}
+	return refineSeedResult(ctx, incumbent, func() (seedResult, error) {
+		before, err := quality.Inspect(ctx, incumbent.graph)
+		if err != nil {
+			return incumbent, err
+		}
+		beforeEscapes := countContainerEscapes(incumbent.graph)
+		beforeOverlaps := countBoxOverlaps(incumbent.graph)
+		beforeLoops := countLoopCollisions(incumbent.graph)
+		beforeBends := countRouteBends(incumbent.graph)
+		beforeForward, _ := nestedForwardEdges(incumbent.graph)
+
+		trialCtx := routing.WithKeywordFacePorts(ctx)
+		// Try the winning seed; for diagrams with significant crossings (>= 5),
+		// also evaluate the other configured seeds since sleek bars can change
+		// which seed avoids global crossings.
+		trialSeeds := []int64{placementSeed}
+		if before.InteriorCrossings >= 5 && len(seeds) > 1 {
+			trialSeeds = seeds
+		}
+		var bestCand seedResult
+		var bestICross int64
+		var bestBends int
+		haveBest := false
+		for _, seed := range trialSeeds {
+			if err := ctx.Err(); err != nil {
+				return incumbent, err
+			}
+			g, err := engine.Layout(trialCtx, input.graph, engine.LayoutOptions{
+				Seed:         seed,
+				PrescaleCaps: caps,
+			})
+			if err != nil {
+				if ctx.Err() != nil {
+					return incumbent, err
+				}
+				continue
+			}
+			cand, err := evaluateSeedResult(trialCtx, input, g)
+			if err != nil {
+				continue
+			}
+			cand.seed = seed
+			finished, err := finishSelectedLayout(trialCtx, source, input, cand, refineRoutes)
+			if err != nil {
+				continue
+			}
+			cand, err = evaluateSeedResult(trialCtx, input, finished.graph)
+			if err != nil {
+				continue
+			}
+			cand.seed = seed
+			cand.elasticKeywordOrder = incumbent.elasticKeywordOrder
+			after, err := quality.Inspect(trialCtx, cand.graph)
+			if err != nil {
+				continue
+			}
+			if after.NodeOverlaps > before.NodeOverlaps ||
+				after.TextOcclusions > before.TextOcclusions ||
+				after.RouteObstructions > before.RouteObstructions ||
+				after.InteriorCrossings > before.InteriorCrossings ||
+				countContainerEscapes(cand.graph) > beforeEscapes ||
+				countBoxOverlaps(cand.graph) > beforeOverlaps ||
+				countLoopCollisions(cand.graph) > beforeLoops {
+				continue
+			}
+			afterBends := countRouteBends(cand.graph)
+			afterForward, _ := nestedForwardEdges(cand.graph)
+			better := false
+			if after.InteriorCrossings < before.InteriorCrossings {
+				// Strictly fewer visual crossings: require reasonable area,
+				// preserve forward direction unless crossing savings are large,
+				// and avoid hidden-terminal regressions on small savings.
+				crossDrop := before.InteriorCrossings - after.InteriorCrossings
+				if cand.score.area <= incumbent.score.area*1.05 &&
+					(afterForward >= beforeForward || crossDrop >= 4) &&
+					(after.HiddenTerminals <= before.HiddenTerminals || crossDrop >= 4) {
+					better = true
+				}
+			} else if after.Crossings <= before.Crossings &&
+				after.HiddenTerminals <= before.HiddenTerminals &&
+				afterForward >= beforeForward &&
+				afterBends <= beforeBends &&
+				cand.score.area < incumbent.score.area*0.85 &&
+				after.RouteLength <= before.RouteLength {
+				better = true
+			}
+			if !better {
+				continue
+			}
+			if !haveBest ||
+				after.InteriorCrossings < bestICross ||
+				(after.InteriorCrossings == bestICross && cand.score.area < bestCand.score.area) ||
+				(after.InteriorCrossings == bestICross && cand.score.area == bestCand.score.area && afterBends < bestBends) {
+				bestCand = cand
+				bestICross = after.InteriorCrossings
+				bestBends = afterBends
+				haveBest = true
+			}
+		}
+		if haveBest {
+			return bestCand, nil
+		}
+		return incumbent, nil
+	})
+}
+
 func mapsEqualPrescaleCaps(a, b map[layoutgraph.EntityID]placement.AxisPrescale) bool {
 	if len(a) != len(b) {
 		return false
@@ -520,10 +650,11 @@ func mapsEqualPrescaleCaps(a, b map[layoutgraph.EntityID]placement.AxisPrescale)
 	return true
 }
 
-// rankedScopeCaps sizes a shape of a ranked scope for the connections on its
-// faces: across the flow, the length the prescale gives a side for the ports
-// of the busier of its faces toward the neighboring ranks; along the flow, its
-// measured size. Clamped to the node's current size so trimming never inflates.
+// rankedScopeCaps sizes a shape of a ranked scope for its flow axis: keep the
+// prescaled cross-flow span so wide hubs keep room for flow-face ports, and
+// restore the flow-axis span to its measured size so multi-edge nodes do not
+// stay bloated into giant squares. Clamped to the node's current size so
+// trimming never inflates.
 func rankedScopeCaps(g *layoutgraph.Graph, n, orig *layoutgraph.Node) (float64, float64, bool) {
 	room := float64(busierRankFace(g, n)+1) * placementcost.SideEdgeSpacing
 	w, h := max(orig.Width, room), orig.Height
