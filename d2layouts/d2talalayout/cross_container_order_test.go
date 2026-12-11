@@ -268,6 +268,23 @@ func TestBoundScopesPutBackABlockWhoseMoveStraightensNothing(t *testing.T) {
 	}
 }
 
+// A part in which many connections skip the same ranks is ordered without
+// lanes: digest.publish reaches each step of a chain of 32, so those
+// connections would take 496 lanes, and ordering the ranks with all of them
+// ran out of work and left the scope unranked.
+func TestBoundScopesRankWhereManyConnectionsSkipRanks(t *testing.T) {
+	t.Parallel()
+	var b strings.Builder
+	b.WriteString("shape: hierarchy\ndigest: {collect; publish; collect -> publish}\n")
+	for i := 1; i <= 32; i++ {
+		fmt.Fprintf(&b, "digest.publish -> step%d\n", i)
+		if i > 1 {
+			fmt.Fprintf(&b, "step%d -> step%d\n", i-1, i)
+		}
+	}
+	requireKeywordScopesRanked(t, compileAndLayoutBoundTALA(t, b.String()))
+}
+
 // Once the blocks are in place, the row inside a block turns toward the
 // shapes it connects to: ledger's proxy, which three connections reach from
 // search and leave for auth, stands on the side of those, and render on the

@@ -1037,6 +1037,12 @@ func keepStoppedBlocks(members, rows []*compoundBlock, links []compoundInterface
 // between peers, so that its connection has a way between them.
 const laneBeside = 10
 
+// maxPartLanes is the most lanes a ranked part takes (laneLongLinks). A lane
+// is a peer that the ordering of its rank swaps and a link that it scores at
+// every swap, so where many connections skip the same ranks, lanes would cost
+// the order far more work than the ranks alone.
+const maxPartLanes = 64
+
 // laneLongLinks gives each connection between members, the ranked blocks of
 // h, that spans more than one rank a lane: a chain of thin blocks, one in each
 // rank between its blocks, where the connection would pass that rank on a
@@ -1044,7 +1050,8 @@ const laneBeside = 10
 // side. A lane is a peer of its rank while the blocks are ordered, spaced and
 // aligned, so the connection keeps a way through each rank and the order
 // counts what it crosses there. It returns the lanes and, by the index of
-// each connection in boundary, its lanes from its from block to its to block.
+// each connection in boundary, its lanes from its from block to its to block,
+// or none when the part would need more than maxPartLanes.
 func laneLongLinks(members []*compoundBlock, h *layoutgraph.Hierarchy, boundary []compoundInterface, horizontal bool) ([]*compoundBlock, map[int][]*compoundBlock) {
 	// along and across give a box's extent along the flow and across it.
 	along := func(n *layoutgraph.Node) (float64, float64) {
@@ -1077,6 +1084,21 @@ func laneLongLinks(members []*compoundBlock, h *layoutgraph.Hierarchy, boundary 
 		}
 		r.start, r.end = min(r.start, lo), max(r.end, hi)
 		r.peers = append(r.peers, b)
+	}
+	need := 0
+	for _, e := range boundary {
+		if e.from.proxy.Hierarchy != h {
+			continue
+		}
+		from, to := e.from.proxy.HierarchyLevel(), e.to.proxy.HierarchyLevel()
+		for level := min(from, to) + 1; level < max(from, to); level++ {
+			if ranks[level] != nil {
+				need++
+			}
+		}
+		if need > maxPartLanes {
+			return nil, nil
+		}
 	}
 	for _, r := range ranks {
 		xsort.Func(r.peers, func(a, b *compoundBlock) int {

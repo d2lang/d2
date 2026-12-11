@@ -89,3 +89,34 @@ func TestKeepStoppedBlocksPutsBackOnlyBlocksStoppedShort(t *testing.T) {
 		})
 	}
 }
+
+// A part in which many connections skip the same ranks takes no lanes: c2
+// reaches each shape of a chain of 32, so those connections would take 496
+// lanes, and ordering the ranks with all of them runs out of work. Without
+// them, the chain is ranked shape below shape.
+func TestPartWithTooManyLanesTakesNone(t *testing.T) {
+	g, order, add := nestedTestGraph()
+	writeKeyword(g, nil)
+	hub := add(nil, 200, 200)
+	c1, c2 := add(hub, 40, 40), add(hub, 40, 40)
+	c2.TopLeft = geo.NewPoint(0, 100)
+	connectFixedHierarchyTestEdge(g, c1, c2)
+	chain := make([]*layoutgraph.Node, 32)
+	for i := range chain {
+		chain[i] = add(nil, 60, 60)
+	}
+	for i, n := range chain {
+		connectFixedHierarchyTestEdge(g, c2, n)
+		if i > 0 {
+			connectFixedHierarchyTestEdge(g, chain[i-1], n)
+		}
+	}
+	if _, _, err := PlaceBound(t.Context(), g, order, nil, map[*layoutgraph.Node]bool{}, true); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i < len(chain); i++ {
+		if chain[i].TopLeft.Y < chain[i-1].TopLeft.Y+chain[i-1].Height {
+			t.Fatalf("shape %d of the chain starts above the bottom of shape %d", i+1, i)
+		}
+	}
+}
