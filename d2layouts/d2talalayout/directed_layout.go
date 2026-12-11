@@ -657,9 +657,29 @@ func selectDirectedScopes(
 			// Finish the winning candidate through the exact same
 			// finishSelectedLayout pipeline already applied to incumbent so every
 			// comparison is apples-to-apples and sibling-fan refinement runs once.
+			if sidewaysTables {
+				restore := engine.WithSidewaysTables(pick.res.graph)
+				defer restore()
+			}
 			finishedCand, err := finishSelectedLayout(ctx, source, input, pick.res, refineRoutes)
 			if err != nil {
 				return incumbent, false, err
+			}
+			if sidewaysTables {
+				// Restore authored KeepsDirection on the returned graph (which may be a clone)
+				// so subsequent passes and metadata validation see immutable metadata.
+				finishedCand.graph.RootKeepsDirection = input.graph.RootKeepsDirection
+				origKeeps := make(map[layoutgraph.EntityID]bool, len(input.graph.Nodes))
+				for _, n := range input.graph.Nodes {
+					if n != nil && n.KeepsDirection {
+						origKeeps[n.ID] = true
+					}
+				}
+				for _, n := range finishedCand.graph.Nodes {
+					if n != nil {
+						n.KeepsDirection = origKeeps[n.ID]
+					}
+				}
 			}
 			candRes, err := evaluateSeedResult(ctx, input, finishedCand.graph)
 			if err != nil {

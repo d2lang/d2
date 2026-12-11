@@ -500,25 +500,41 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 			return selected, err
 		}
 	}
-	if len(rankedCaps) == 0 {
+	if len(rankedCaps) == 0 || mapsEqualPrescaleCaps(caps, rankedCaps) {
 		return selected, nil
 	}
 	caps, trimmed, rankedTrim = rankedCaps, rankedAffected, true
 	return refineSeedResult(ctx, incumbent, attempt)
 }
 
+func mapsEqualPrescaleCaps(a, b map[layoutgraph.EntityID]placement.AxisPrescale) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for id, va := range a {
+		vb, ok := b[id]
+		if !ok || math.Abs(va.Width-vb.Width) > 0.5 || math.Abs(va.Height-vb.Height) > 0.5 || va.KeepFontSize != vb.KeepFontSize {
+			return false
+		}
+	}
+	return true
+}
+
 // rankedScopeCaps sizes a shape of a ranked scope for the connections on its
 // faces: across the flow, the length the prescale gives a side for the ports
 // of the busier of its faces toward the neighboring ranks; along the flow, its
-// measured size. It reports whether that trims the shape. The report only
-// saves work: the trim skips a shape its cap would not shrink, so leaving such
-// shapes out spares an attempt that could change nothing.
+// measured size. Clamped to the node's current size so trimming never inflates.
 func rankedScopeCaps(g *layoutgraph.Graph, n, orig *layoutgraph.Node) (float64, float64, bool) {
 	room := float64(busierRankFace(g, n)+1) * placementcost.SideEdgeSpacing
 	w, h := max(orig.Width, room), orig.Height
 	if g.Direction(n.Container).IsHorizontal() {
 		w, h = orig.Width, max(orig.Height, room)
 	}
+	if n.ShapeType() == shape.OVAL_TYPE && orig.Width >= orig.Height {
+		w = max(w, h)
+	}
+	w = min(w, n.Width)
+	h = min(h, n.Height)
 	return w, h, w < n.Width-1.0 || h < n.Height-1.0
 }
 

@@ -111,6 +111,9 @@ func (f freeInterior) compact() {
 		lo, hi = math.Min(lo, n.TopLeft.X), math.Max(hi, n.TopLeft.X+n.Width)
 		rowLo, rowHi = math.Min(rowLo, f.left[i]), math.Max(rowHi, f.left[i]+n.Width)
 	}
+	if rowHi-rowLo >= hi-lo-1e-6 {
+		return
+	}
 	shift := math.Round((lo+hi)/2 - (rowLo+rowHi)/2)
 	for _, nb := range f.neighbors {
 		nbLo, nbHi, ok := placedSpan(nb)

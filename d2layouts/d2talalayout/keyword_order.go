@@ -49,6 +49,7 @@ func finishKeywordOrders(ctx context.Context, graph *d2graph.Graph, input seedIn
 		return ctx.Err()
 	}
 	if candidate.score.compare(selected.score) < 0 {
+		candidate.elasticKeywordOrder = true
 		*selected = candidate
 	}
 	return nil

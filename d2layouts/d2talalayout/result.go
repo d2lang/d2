@@ -82,6 +82,7 @@ type seedResult struct {
 	elasticRefineRoutes  bool
 	elasticTightGaps     bool
 	elasticHerdRows      bool
+	elasticKeywordOrder  bool
 	hierarchyOptions     engine.LayoutOptions
 	seed                 int64
 	bindings             translation

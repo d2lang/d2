@@ -220,6 +220,17 @@ func Cleanup(graph *layoutgraph.Graph) {
 			}
 		}
 		graph.Containers[sequence.Container] = updated
+		if h := sequence.Vessel.Hierarchy; h != nil {
+			levels := h.Levels()
+			if lvl, ok := levels[vessel]; ok {
+				delete(levels, vessel)
+				for _, node := range sequence.Nodes {
+					node.Hierarchy = h
+					levels[node] = lvl
+				}
+			}
+			sequence.Vessel.Hierarchy = nil
+		}
 		sequence.Vessel.Container = nil
 		sequence.Vessel.Graph = nil
 	}
