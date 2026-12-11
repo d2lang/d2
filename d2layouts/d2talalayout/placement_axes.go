@@ -538,16 +538,19 @@ func considerKeywordFlowAxisBars(
 		if err != nil {
 			return incumbent, err
 		}
+		incHasBloatedHub := hasBloatedKeywordHub(input.graph, incumbent.graph, caps)
+		if before.InteriorCrossings == 0 && !incHasBloatedHub {
+			return incumbent, nil
+		}
 		beforeEscapes := countContainerEscapes(incumbent.graph)
 		beforeOverlaps := countBoxOverlaps(incumbent.graph)
 		beforeLoops := countLoopCollisions(incumbent.graph)
 		beforeBends := countRouteBends(incumbent.graph)
 		beforeForward, _ := nestedForwardEdges(incumbent.graph)
-		incHasBloatedHub := hasBloatedKeywordHub(input.graph, incumbent.graph, caps)
 
 		trialCtx := placement.WithPrescaleCaps(routing.WithKeywordFacePorts(ctx), caps)
 		trialSeeds := []int64{placementSeed}
-		if (before.InteriorCrossings >= 3 || incHasBloatedHub) && len(seeds) > 1 {
+		if (before.InteriorCrossings >= 3 || (before.InteriorCrossings > 0 && incHasBloatedHub)) && len(seeds) > 1 {
 			trialSeeds = seeds
 		}
 
@@ -698,11 +701,13 @@ func considerKeywordFlowAxisBars(
 				}
 				ranked[j+1] = cur
 			}
-			maxFinish := 1
+			maxFinish := 0
 			if before.InteriorCrossings >= 8 {
 				maxFinish = len(ranked)
-			} else if before.InteriorCrossings >= 3 || incHasBloatedHub {
+			} else if before.InteriorCrossings >= 3 || (before.InteriorCrossings > 0 && incHasBloatedHub) {
 				maxFinish = min(2, len(ranked))
+			} else if before.InteriorCrossings >= 2 || incHasBloatedHub {
+				maxFinish = min(1, len(ranked))
 			}
 			for i := 0; i < min(maxFinish, len(ranked)); i++ {
 				if err := ctx.Err(); err != nil {
@@ -726,7 +731,7 @@ func considerKeywordFlowAxisBars(
 		if err != nil {
 			return incumbent, err
 		}
-		if anyKwDiffers || incumbent.keywordOrderDiffers || before.InteriorCrossings >= 8 {
+		if (before.InteriorCrossings >= 2 || incHasBloatedHub) && (anyKwDiffers || incumbent.keywordOrderDiffers || before.InteriorCrossings >= 8) {
 			if _, err := evaluateMode(hierarchy.WithKeywordOrder(trialCtx), true); err != nil {
 				return incumbent, err
 			}
