@@ -2875,6 +2875,17 @@ func (ovg *OVG) mergePorts(other *OVG, guard *ovgBuildGuard) error {
 		}
 		ovg.Ports[n] = canonicalPorts
 	}
+	if len(other.directedUniformFaces) > 0 {
+		if err := guard.reserveWork(uint64(len(other.directedUniformFaces))); err != nil {
+			return err
+		}
+		if ovg.directedUniformFaces == nil {
+			ovg.directedUniformFaces = make(map[*layoutgraph.Node]portDirectionSet, len(other.directedUniformFaces))
+		}
+		for node, faces := range other.directedUniformFaces {
+			ovg.directedUniformFaces[node] |= faces
+		}
+	}
 	if err := guard.reserveWork(uint64(len(other.NodesInsideBoundingBox))); err != nil {
 		return err
 	}

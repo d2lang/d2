@@ -332,24 +332,12 @@
       "to": 3859557458,
       "points": [
         {
-          "x": 366,
-          "y": 1923
+          "x": 375,
+          "y": 1945
         },
         {
-          "x": 465,
-          "y": 1923
-        },
-        {
-          "x": 465,
-          "y": 1843
-        },
-        {
-          "x": 615,
-          "y": 1843
-        },
-        {
-          "x": 615,
-          "y": 1881
+          "x": 554,
+          "y": 1945
         }
       ],
       "minWidth": 38,
@@ -357,7 +345,7 @@
       "labelPercentage": 0,
       "label": {
         "Text": "a -\u003e c",
-        "Position": "OUTSIDE_TOP_RIGHT",
+        "Position": "OUTSIDE_BOTTOM_CENTER",
         "Width": 38,
         "Height": 21
       },
@@ -495,12 +483,24 @@
       "to": 3826002220,
       "points": [
         {
-          "x": 554,
-          "y": 1945
+          "x": 615,
+          "y": 1881
         },
         {
-          "x": 375,
-          "y": 1945
+          "x": 615,
+          "y": 1843
+        },
+        {
+          "x": 465,
+          "y": 1843
+        },
+        {
+          "x": 465,
+          "y": 1923
+        },
+        {
+          "x": 366,
+          "y": 1923
         }
       ],
       "minWidth": 47,
@@ -508,7 +508,7 @@
       "labelPercentage": 0,
       "label": {
         "Text": "c \u003c-\u003e a",
-        "Position": "OUTSIDE_TOP_CENTER",
+        "Position": "OUTSIDE_TOP_LEFT",
         "Width": 47,
         "Height": 21
       },

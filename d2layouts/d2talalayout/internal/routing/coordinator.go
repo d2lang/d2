@@ -384,22 +384,22 @@ func reorderSelectedRoutes(g *layoutgraph.Graph, routes []*Route, work *routeSea
 		if err := work.reserveSort(len(bucket)); err != nil {
 			return err
 		}
-		// Sort bucket from left-right or top-bottom.
+		// Sort bucket from left-right or top-bottom anchored to one canonical
+		// endpoint so the comparator is strictly antisymmetric across opposite edges.
+		anchor := bucket[0].GEdge.From
+		vertical := anchor.Orientation(bucket[0].GEdge.To).IsVertical()
+		portAtAnchor := func(r *Route) geo.Point {
+			if r.GEdge.From == anchor {
+				return r.FromPort
+			}
+			return r.ToPort
+		}
 		sort.Slice(bucket, func(i, j int) bool {
-			e1 := bucket[i]
-			e2 := bucket[j]
-			n1 := e1.GEdge.From
-			n2 := e1.GEdge.To
-			if n1.Orientation(n2).IsVertical() {
-				if e1.GEdge.From == e2.GEdge.From {
-					return e1.FromPort.X < e2.FromPort.X
-				}
-				return e1.FromPort.X < e2.ToPort.X
+			p1, p2 := portAtAnchor(bucket[i]), portAtAnchor(bucket[j])
+			if vertical {
+				return p1.X < p2.X
 			}
-			if e1.GEdge.From == e2.GEdge.From {
-				return e1.FromPort.Y < e2.FromPort.Y
-			}
-			return e1.FromPort.Y < e2.ToPort.Y
+			return p1.Y < p2.Y
 		})
 
 		if err := work.add(uint64(len(bucket))); err != nil {

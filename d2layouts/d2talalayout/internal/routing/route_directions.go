@@ -125,16 +125,13 @@ func (router *ovgEdgeRouter) hasOpposingSegmentCoords(route *Route, fromX, fromY
 	return false, nil
 }
 
-// A contact that leaves a route segment at one of its ends stops the scan.
-// Crossings in the same direction leave later segments eligible.
+// An endpoint-only contact does not overlap a segment's interior and leaves
+// subsequent collinear segments eligible.
 func (segment directedInterval) opposes(from, to float64) (stop, opposing bool) {
 	lo, hi := min(segment.from, segment.to), max(segment.from, segment.to)
-	if max(from, to) < lo || hi < min(from, to) {
+	qLo, qHi := min(from, to), max(from, to)
+	if qHi <= lo || hi <= qLo {
 		return false, false
-	}
-	if (from == lo || from == hi) && (to < lo || to > hi) ||
-		(to == lo || to == hi) && (from < lo || from > hi) {
-		return true, false
 	}
 	opposing = segment.to > segment.from && to < from || segment.to < segment.from && to > from
 	return opposing, opposing
