@@ -28,7 +28,9 @@ const (
 // default.
 type Options struct {
 	// Seeds selects deterministic attempts. Nil uses the package defaults; an
-	// explicitly empty slice is invalid.
+	// explicitly empty slice is invalid. The default sequence enables an
+	// automatic placement trial. A different sequence or an explicit
+	// tala-seeds entry on the graph limits the search to configured seeds.
 	Seeds []int64 `json:"tala-seeds"`
 
 	// MaxConcurrency bounds simultaneous attempts. Zero uses the package default.
@@ -320,6 +322,39 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		}
 		return err
 	}
+	// A default search can spend one worker on a different placement while
+	// the selected seeds finish. Keep the comparison independent of scheduling.
+	plan := chooseAutomaticLayout(workCtx, graph, input, seeds, best)
+	var trial seedResult
+	if plan.seed != 0 && seedsRunConcurrently && concurrency > 1 {
+		runParallelTasks(2, func(i int) {
+			if i == 0 {
+				err = finishConfigured(workCtx, graph, input, seeds, concurrency-1, &twoWayFlows, reserve, &best)
+			} else {
+				trial = plan.build(workCtx, graph, input)
+			}
+		})
+	} else {
+		err = finishConfigured(workCtx, graph, input, seeds, concurrency, &twoWayFlows, reserve, &best)
+		if err == nil && plan.seed != 0 {
+			trial = plan.build(workCtx, graph, input)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if trial.graph != nil {
+		best, err = selectAutomaticLayout(workCtx, graph, input, best, trial)
+		if err != nil {
+			return err
+		}
+	}
+	applyNonOrthogonalHierarchyContainers(graph, input, best.graph)
+	return applySeedResult(workCtx, graph, best)
+}
+
+func finishConfigured(workCtx context.Context, graph *d2graph.Graph, input seedInput, seeds []int64, concurrency int, twoWayFlows *atomic.Bool, reserve seedSketch, selected *seedResult) error {
+	best := *selected
 	// Some geometry-only finishing passes replace the result without retaining
 	// the seed. Keep the winning configured seed for other placements.
 	placementSeed := best.seed
@@ -410,8 +445,8 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if err != nil {
 		return err
 	}
-	applyNonOrthogonalHierarchyContainers(graph, input, best.graph)
-	return applySeedResult(workCtx, graph, best)
+	*selected = best
+	return nil
 }
 
 // finishLayout runs every pass that follows the seeds on the selected result.
