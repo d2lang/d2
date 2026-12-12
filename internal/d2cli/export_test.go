@@ -239,9 +239,9 @@ func TestVideoDurationUsage(t *testing.T) {
 		duration string
 		wantErr  string
 	}{
-		{"svg", "1s", "requires MP4 or WebM output"},
-		{"gif", "1s", "requires MP4 or WebM output"},
-		{"png", "1s", "requires MP4 or WebM output"},
+		{"svg", "1s", "requires MP4, WebM, or APNG output"},
+		{"gif", "1s", "requires MP4, WebM, or APNG output"},
+		{"png", "1s", "requires MP4, WebM, or APNG output"},
 		{"mp4", "0s", "must be positive"},
 		{"mp4", "-2s", "must be positive"},
 		{"mp4", "2", "--video-duration"},

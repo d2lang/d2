@@ -10,7 +10,7 @@
 .Op Fl -theme Ar theme
 .Op Fl -salt Ar string
 .Ar file.d2
-.Op Ar file.svg | file.png | file.pdf | file.pptx | file.gif | file.mp4 | file.webm | file.txt
+.Op Ar file.svg | file.png | file.pdf | file.pptx | file.gif | file.apng | file.mp4 | file.webm | file.txt
 .Nm d2
 .Ar layout Op Ar name
 .Nm d2
@@ -59,6 +59,8 @@ to
 .Ar file.pptx
 |
 .Ar file.gif
+|
+.Ar file.apng
 |
 .Ar file.mp4
 |
@@ -169,7 +171,7 @@ Path to .ttf file to use for the monospace semibold font. If none provided, Sour
 Pixels padded around the rendered diagram
 .Ns .
 .It Fl -animate-interval Ar 0
-Set the minimum time each board is displayed in an animated SVG, GIF, MP4, or WebM. The flag takes milliseconds.
+Set the minimum time each board is displayed in an animated SVG, GIF, APNG, MP4, or WebM. The flag takes milliseconds.
 Set the same interval in D2 source with
 .Li "vars: {d2-config: {animate-interval: 800ms}}" .
 A positive interval plays the exported boards in order, including linked layers.
@@ -212,7 +214,7 @@ The flag takes precedence over D2_ANIMATE_DURATION, which takes precedence over 
 Static exports show the authored values.
 .Ns .
 .It Fl -animate-progress
-Show elapsed playback time as a thin line at the bottom of an animated SVG, GIF, MP4, or WebM.
+Show elapsed playback time as a thin line at the bottom of an animated SVG, GIF, APNG, MP4, or WebM.
 The full track is visible from the first frame, with gaps at board changes.
 The line stays fixed during camera moves and uses the RGB inverse of its background.
 If the inverse has less than 3:1 contrast, D2 uses whichever of black or white has higher contrast.
@@ -236,7 +238,7 @@ or
 .Li vars.d2-config.animate-progress .
 The flag takes precedence over the environment, which takes precedence over the file.
 .It Fl -animate-progress-color Ar color
-Override the color of the elapsed portion of the progress line in animated SVG, GIF, MP4, and WebM exports.
+Override the color of the elapsed portion of the progress line in animated SVG, GIF, APNG, MP4, and WebM exports.
 Use an opaque named color or a three- or six-digit hex color.
 The explicit color applies to both light and dark themes.
 Set the color with
@@ -245,7 +247,7 @@ or
 .Li vars.d2-config.animate-progress-color .
 The flag takes precedence over the environment, which takes precedence over the file.
 .It Fl -video-duration Ar duration
-Set the total length of an MP4 or WebM export, for example
+Set the total length of an MP4, WebM, or APNG export, for example
 .Li --video-duration=10s .
 By default, a video plays the selected boards once.
 A shorter duration trims the tour and a longer duration repeats it.
@@ -256,6 +258,9 @@ Durations round up to the next 1/60 second.
 Encoding requires
 .Cm ffmpeg
 version 5.1 or newer on PATH with libx264 for MP4 or libvpx-vp9 for WebM.
+APNG is encoded losslessly by
+.Nm
+itself and loops forever.
 .It Fl -video-size Ar WIDTHxHEIGHT
 Render into an exact canvas, preserving the diagram's aspect ratio and centering it.
 For example, use 1920x1080, 3840x2160 or 1080x1920.
@@ -264,8 +269,9 @@ An explicit video size overrides the diagram's scale.
 Choose either a video size or a positive
 .Fl -scale
 on the command line.
+The option also applies to APNG.
 Each dimension must be even and at least 48 pixels.
-Both formats use the same canvas limits. The coded width
+All three formats use the same canvas limits. The coded width
 is at most 4096 pixels and the height at most 2304, subject to the H.264
 Level 5.2 macroblock limit at 60 fps.
 .It Fl -video-quality Ar low|medium|high|best
@@ -376,7 +382,7 @@ Print usage information and exit
 Print version information and exit
 .Ns .
 .It Fl -stdout-format Ar string
-Set the output format when writing to stdout. Supported formats are: png, svg, ascii, txt, pdf, pptx, gif, mp4, webm. Only used when output is set to stdout (-)
+Set the output format when writing to stdout. Supported formats are: png, svg, ascii, txt, pdf, pptx, gif, apng, mp4, webm. Only used when output is set to stdout (-)
 .Ns .
 .It Fl -no-xml-tag Ar false
 Omit XML tag (<?xml ...?>) from output SVG files. Useful when generating SVGs for direct HTML embedding
@@ -483,6 +489,7 @@ requests (for example
 .Pa /render/txt ,
 .Pa /render/ascii ,
 .Pa /render/gif ,
+.Pa /render/apng ,
 .Pa /render/pdf ,
 and
 .Pa /render/pptx ) .

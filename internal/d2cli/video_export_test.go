@@ -289,7 +289,7 @@ func TestVideoOutputOptions(t *testing.T) {
 		{[]string{"--video-quality=ultra", "out.mp4"}, "low, medium, high, or best"},
 		{[]string{"--video-quality=", "out.mp4"}, "low, medium, high, or best"},
 		{[]string{"--video-quality=high", "out.svg"}, "--video-quality requires MP4 or WebM"},
-		{[]string{"--video-size=1920x1080", "out.gif"}, "--video-size requires MP4 or WebM"},
+		{[]string{"--video-size=1920x1080", "out.gif"}, "--video-size requires MP4, WebM, or APNG"},
 		{[]string{"--video-size=1080p", "out.mp4"}, "--video-size"},
 		{[]string{"--video-size=1080p", "out.webm"}, "--video-size"},
 		{[]string{"--video-size=1920x1080", "--scale=2", "out.mp4"}, "--scale and --video-size"},
