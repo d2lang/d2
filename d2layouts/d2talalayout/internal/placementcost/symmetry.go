@@ -536,16 +536,18 @@ func nodeSymmetryInFrame(p *scoringPoll, frame *symmetryFrame, node *layoutgraph
 	}
 
 	dedupedAdjacentNodes := frame.deduped
+	kept := 0
 	for i := 0; i < len(dedupedAdjacentNodes); i++ {
-		if err := p.at(i); err != nil {
+		if err := p.at(kept); err != nil {
 			return 0, err
 		}
-		d := node.DistanceTo(dedupedAdjacentNodes[i], true)
-		if d > 1200 {
-			dedupedAdjacentNodes = append(dedupedAdjacentNodes[:i], dedupedAdjacentNodes[i+1:]...)
-			i--
+		adj := dedupedAdjacentNodes[i]
+		if node.DistanceTo(adj, true) <= 1200 {
+			dedupedAdjacentNodes[kept] = adj
+			kept++
 		}
 	}
+	dedupedAdjacentNodes = dedupedAdjacentNodes[:kept]
 
 	frame.deduped = dedupedAdjacentNodes
 	frame.matched = clearedBools(frame.matched, len(dedupedAdjacentNodes))
@@ -623,6 +625,8 @@ func symmetryScoreInto(p *scoringPoll, node *layoutgraph.Node, neigh []*layoutgr
 
 	ownSiblings := node.Graph.Containers[node.Container]
 	var otherSiblings []*layoutgraph.Node
+	axisX := node.TopLeft.X + node.Width/2
+	axisY := node.TopLeft.Y + node.Height/2
 
 	for i, n1 := range neigh {
 		if err := p.at(i); err != nil {
@@ -639,6 +643,7 @@ func symmetryScoreInto(p *scoringPoll, node *layoutgraph.Node, neigh []*layoutgr
 
 		bestIdx := -1
 		best := 0.0
+		area1 := n1.Area()
 
 		// When two nodes are considered mirrored for the sake of symmetry, we only want ones under the same container
 		// This just doesn't look aesthetically symmetrical, even if it is (in a larger graph at least)
@@ -661,27 +666,26 @@ func symmetryScoreInto(p *scoringPoll, node *layoutgraph.Node, neigh []*layoutgr
 				continue
 			}
 			// When nodes vary by a lot in size, it also doesn't come off as symmetrical
-			area1, area2 := n1.Area(), n2.Area()
+			area2 := n2.Area()
 			if area1 > 2*area2 || area2 > 2*area1 {
 				continue
 			}
 
 			ms := math.Inf(-1)
 			// The two nodes can be symmetrical across the x or y axis
-			for _, isX := range [...]bool{true, false} {
-				axis := node.TopLeft.X + node.Width/2
-				if !isX {
-					axis = node.TopLeft.Y + node.Height/2
+			if isMirrored(n1, n2, true, axisX) {
+				if node.OverlapsAlongDimension(n1, true, true) &&
+					node.OverlapsAlongDimension(n2, true, true) {
+					ms = 2
+				} else {
+					ms = 0.5
 				}
-				if isMirrored(n1, n2, isX, axis) {
-					if node.OverlapsAlongDimension(n1, isX, true) &&
-						node.OverlapsAlongDimension(n2, isX, true) {
-						ms = 2
-					} else {
-						ms = 0.5
-					}
-					// no need to continue, as there's no way n1-n2 is aligned both horizontally and vertically
-					break
+			} else if isMirrored(n1, n2, false, axisY) {
+				if node.OverlapsAlongDimension(n1, false, true) &&
+					node.OverlapsAlongDimension(n2, false, true) {
+					ms = 2
+				} else {
+					ms = 0.5
 				}
 			}
 			// skip obstruction search if the nodes aren't aligned
@@ -739,65 +743,79 @@ func symmetryScoreInto(p *scoringPoll, node *layoutgraph.Node, neigh []*layoutgr
 // moves during it.
 func obstructed(p *scoringPoll, center, a, b *layoutgraph.Node, sib1, sib2 []*layoutgraph.Node) (bool, error) {
 	bounds := scoringNodeBounds(center).including(scoringNodeBounds(a)).including(scoringNodeBounds(b))
-	boundsUsable := bounds.usable
-	boundsLeft, boundsTop, boundsRight, boundsBottom := bounds.left, bounds.top, bounds.right, bounds.bottom
-	var centerPoint, aPoint, bPoint geo.Point
-	haveCenters, haveB := false, false
-	check := func(sibs []*layoutgraph.Node) (bool, error) {
-		for i, s := range sibs {
-			// p.at(i) for i >= 0.
-			if i&(scoringCancellationCheckInterval-1) == 0 {
-				if err := p.check(); err != nil {
-					return false, err
-				}
-			}
-			if s == nil || s.TopLeft == nil {
-				continue
-			}
-			// bounds.excludes(s)
-			if boundsUsable {
-				x, y := s.TopLeft.X, s.TopLeft.Y
-				right, bottom := x+s.Width, y+s.Height
-				if (x-x)+(y-y)+(right-right)+(bottom-bottom) == 0 &&
-					((x < boundsLeft && right < boundsLeft) ||
-						(x > boundsRight && right > boundsRight) ||
-						(y < boundsTop && bottom < boundsTop) ||
-						(y > boundsBottom && bottom > boundsBottom)) {
-					continue
-				}
-			}
-			if s.Graph != center.Graph || s == center || s == a || s == b {
-				continue
-			}
-			if center.IsDescendantOf(s) || a.IsDescendantOf(s) || b.IsDescendantOf(s) {
-				continue
-			}
-			if s.IsDescendantOf(center) || s.IsDescendantOf(a) || s.IsDescendantOf(b) {
-				continue
-			}
-			if !haveCenters {
-				centerPoint = geo.Point{X: center.TopLeft.X + center.Width/2, Y: center.TopLeft.Y + center.Height/2}
-				aPoint = geo.Point{X: a.TopLeft.X + a.Width/2, Y: a.TopLeft.Y + a.Height/2}
-				haveCenters = true
-			}
-			if s.PassesThrough(&centerPoint, &aPoint) {
-				return true, nil
-			}
-			if !haveB {
-				bPoint = geo.Point{X: b.TopLeft.X + b.Width/2, Y: b.TopLeft.Y + b.Height/2}
-				haveB = true
-			}
-			if s.PassesThrough(&centerPoint, &bPoint) {
-				return true, nil
-			}
-		}
-		return false, nil
-	}
-	isObstructed, err := check(sib1)
+	var state obstructedCenters
+	isObstructed, err := obstructedBySiblings(p, center, a, b, bounds.usable, bounds.left, bounds.top, bounds.right, bounds.bottom, &state, sib1)
 	if err != nil || isObstructed {
 		return isObstructed, err
 	}
-	return check(sib2)
+	if len(sib2) == 0 {
+		return false, nil
+	}
+	return obstructedBySiblings(p, center, a, b, bounds.usable, bounds.left, bounds.top, bounds.right, bounds.bottom, &state, sib2)
+}
+
+type obstructedCenters struct {
+	cx, cy, ax, ay, bx, by float64
+	haveCenters, haveB     bool
+}
+
+func obstructedBySiblings(p *scoringPoll, center, a, b *layoutgraph.Node, boundsUsable bool, boundsLeft, boundsTop, boundsRight, boundsBottom float64, state *obstructedCenters, sibs []*layoutgraph.Node) (bool, error) {
+	for i, s := range sibs {
+		// p.at(i) for i >= 0.
+		if i&(scoringCancellationCheckInterval-1) == 0 {
+			if err := p.check(); err != nil {
+				return false, err
+			}
+		}
+		if s == nil || s.TopLeft == nil {
+			continue
+		}
+		x, y := s.TopLeft.X, s.TopLeft.Y
+		right, bottom := x+s.Width, y+s.Height
+		// bounds.excludes(s)
+		if boundsUsable {
+			if (x-x)+(y-y)+(right-right)+(bottom-bottom) == 0 &&
+				((x < boundsLeft && right < boundsLeft) ||
+					(x > boundsRight && right > boundsRight) ||
+					(y < boundsTop && bottom < boundsTop) ||
+					(y > boundsBottom && bottom > boundsBottom)) {
+				continue
+			}
+		}
+		if s.Graph != center.Graph || s == center || s == a || s == b {
+			continue
+		}
+		if center.IsDescendantOf(s) || a.IsDescendantOf(s) || b.IsDescendantOf(s) {
+			continue
+		}
+		if s.IsDescendantOf(center) || s.IsDescendantOf(a) || s.IsDescendantOf(b) {
+			continue
+		}
+		if !state.haveCenters {
+			state.cx, state.cy = center.TopLeft.X+center.Width/2, center.TopLeft.Y+center.Height/2
+			state.ax, state.ay = a.TopLeft.X+a.Width/2, a.TopLeft.Y+a.Height/2
+			state.haveCenters = true
+		}
+		left, r := x, right
+		if left > r {
+			left, r = r, left
+		}
+		top, bot := y, bottom
+		if top > bot {
+			top, bot = bot, top
+		}
+		if layoutgraph.SegmentIntersectsBoxBounds(state.cx, state.cy, state.ax, state.ay, left, top, r, bot) {
+			return true, nil
+		}
+		if !state.haveB {
+			state.bx, state.by = b.TopLeft.X+b.Width/2, b.TopLeft.Y+b.Height/2
+			state.haveB = true
+		}
+		if layoutgraph.SegmentIntersectsBoxBounds(state.cx, state.cy, state.bx, state.by, left, top, r, bot) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 type columnCrossingScratch struct {

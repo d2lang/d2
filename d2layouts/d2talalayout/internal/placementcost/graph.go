@@ -165,30 +165,52 @@ func addCrossingCost(totalSum float64, graph *layoutgraph.Graph, crossings int64
 	return totalSum
 }
 
-// edgeCenters holds the centers of an edge's endpoints, computed once per
-// count by the same Center method the pair loop used to call per pair.
+// edgeCenters holds the centers of an edge's endpoints and their bounding box,
+// computed once per count by the same Center method the pair loop used to call.
 type edgeCenters struct {
-	from, to geo.Point
+	from, to               geo.Point
+	minX, maxX, minY, maxY float64
 }
 
 func edgeEndpointCenter(node *layoutgraph.Node, anchor layoutgraph.NestedAnchor) geo.Point {
+	return edgeEndpointCenterPtr(node, &anchor)
+}
+
+func edgeEndpointCenterPtr(node *layoutgraph.Node, anchor *layoutgraph.NestedAnchor) geo.Point {
 	if anchor.Valid && !node.IsContainer() {
 		return geo.Point{
 			X: node.TopLeft.X + anchor.X + anchor.Width/2,
 			Y: node.TopLeft.Y + anchor.Y + anchor.Height/2,
 		}
 	}
-	return *node.Center()
-}
-
-func edgeEndpointCenters(e *layoutgraph.Edge) edgeCenters {
-	return edgeCenters{
-		from: edgeEndpointCenter(e.From, e.FromAnchor),
-		to:   edgeEndpointCenter(e.To, e.ToAnchor),
+	return geo.Point{
+		X: node.TopLeft.X + node.Width/2,
+		Y: node.TopLeft.Y + node.Height/2,
 	}
 }
 
-func sameEdgeEndpoint(n1 *layoutgraph.Node, a1 layoutgraph.NestedAnchor, n2 *layoutgraph.Node, a2 layoutgraph.NestedAnchor) bool {
+func edgeEndpointCenters(e *layoutgraph.Edge) edgeCenters {
+	from := edgeEndpointCenterPtr(e.From, &e.FromAnchor)
+	to := edgeEndpointCenterPtr(e.To, &e.ToAnchor)
+	minX, maxX := from.X, to.X
+	if minX > maxX {
+		minX, maxX = maxX, minX
+	}
+	minY, maxY := from.Y, to.Y
+	if minY > maxY {
+		minY, maxY = maxY, minY
+	}
+	return edgeCenters{
+		from: from,
+		to:   to,
+		minX: minX,
+		maxX: maxX,
+		minY: minY,
+		maxY: maxY,
+	}
+}
+
+func sameEdgeEndpoint(n1 *layoutgraph.Node, a1 *layoutgraph.NestedAnchor, n2 *layoutgraph.Node, a2 *layoutgraph.NestedAnchor) bool {
 	if n1 != n2 {
 		return false
 	}
@@ -221,10 +243,10 @@ func edgeCrossingScope(e *layoutgraph.Edge) *layoutgraph.Node {
 }
 
 func edgesCanCross(e1, e2 *layoutgraph.Edge, scope1, scope2 *layoutgraph.Node) bool {
-	if sameEdgeEndpoint(e1.From, e1.FromAnchor, e2.From, e2.FromAnchor) ||
-		sameEdgeEndpoint(e1.From, e1.FromAnchor, e2.To, e2.ToAnchor) ||
-		sameEdgeEndpoint(e1.To, e1.ToAnchor, e2.From, e2.FromAnchor) ||
-		sameEdgeEndpoint(e1.To, e1.ToAnchor, e2.To, e2.ToAnchor) {
+	if (e1.From == e2.From && sameEdgeEndpoint(e1.From, &e1.FromAnchor, e2.From, &e2.FromAnchor)) ||
+		(e1.From == e2.To && sameEdgeEndpoint(e1.From, &e1.FromAnchor, e2.To, &e2.ToAnchor)) ||
+		(e1.To == e2.From && sameEdgeEndpoint(e1.To, &e1.ToAnchor, e2.From, &e2.FromAnchor)) ||
+		(e1.To == e2.To && sameEdgeEndpoint(e1.To, &e1.ToAnchor, e2.To, &e2.ToAnchor)) {
 		return false
 	}
 	// An edge strictly inside container scope1 cannot cross an edge whose
@@ -249,18 +271,18 @@ func countEdgeCrossingsExcludingSharedNodes(p *scoringPoll, edges []*layoutgraph
 		edge1 := edges[i]
 		scope1 := scopes[i]
 		segment1 := &centers[i]
+		minX1, maxX1, minY1, maxY1 := segment1.minX, segment1.maxX, segment1.minY, segment1.maxY
 		for j := i + 1; j < len(edges); j++ {
 			if err := p.at(j - i - 1); err != nil {
 				return 0, err
 			}
-			edge2 := edges[j]
-
-			if !edgesCanCross(edge1, edge2, scope1, scopes[j]) {
+			segment2 := &centers[j]
+			if maxX1 < segment2.minX || segment2.maxX < minX1 || maxY1 < segment2.minY || segment2.maxY < minY1 {
 				continue
 			}
-
-			// Check if the segments between the endpoint centers cross
-			segment2 := &centers[j]
+			if !edgesCanCross(edge1, edges[j], scope1, scopes[j]) {
+				continue
+			}
 			if layoutgraph.SegmentsCross(&segment1.from, &segment1.to, &segment2.from, &segment2.to) {
 				crossings++
 			}

@@ -6,19 +6,23 @@ import (
 )
 
 type OVGNode struct {
-	*geo.Point                                // 8 bytes
-	Edges      []*OVGEdge                     // 24 bytes
-	IsNearPort map[*layoutgraph.Node]struct{} // 8 bytes
-	// portOwnersByNode keeps port metadata per graph node. More than one graph node can
-	// legitimately have a port at the same coordinate (for example, two shapes
-	// whose borders touch). The OVG canonicalizes nodes by coordinate, so a
-	// single owner and direction cannot describe that point correctly.
+	*geo.Point                   // 8 bytes
+	Edges      []*OVGEdge        // 24 bytes
+	Container  *layoutgraph.Node // 8 bytes
+	// Fast inline slot for the single-owner port case (>99.9% of ports);
+	// portOwnersByNode is allocated only when >= 2 graph nodes share a port.
+	portOwner        *layoutgraph.Node
 	portOwnersByNode map[*layoutgraph.Node]ovgPortMetadata
-	Container        *layoutgraph. // 8 bytes
-				Node
-	Index        int  // 8 bytes
-	IsNodeCenter bool // 1 byte
-	IsTunnel     bool // 1 byte
+	// Fast inline slots for up to 2 near-port owners (e.g. corridor between
+	// two shapes); IsNearPort is allocated only on >= 3 near-port owners.
+	nearPort0     *layoutgraph.Node
+	nearPort1     *layoutgraph.Node
+	IsNearPort    map[*layoutgraph.Node]struct{}
+	Index         int
+	portMeta      ovgPortMetadata
+	nearPortCount uint8 // 0, 1, 2 inline; 3 = spilled to IsNearPort map
+	IsNodeCenter  bool
+	IsTunnel      bool
 }
 
 type ovgPortMetadata struct {
@@ -72,9 +76,55 @@ func NewOVGNode(p *geo.Point) *OVGNode {
 	return &OVGNode{Point: p}
 }
 
-func (n *OVGNode) ensurePortOwners() {
-	if n.portOwnersByNode == nil {
-		n.portOwnersByNode = make(map[*layoutgraph.Node]ovgPortMetadata, 2)
+func (n *OVGNode) addNearPort(owner *layoutgraph.Node) {
+	switch n.nearPortCount {
+	case 0:
+		if n.IsNearPort != nil {
+			n.IsNearPort[owner] = struct{}{}
+			return
+		}
+		n.nearPort0 = owner
+		n.nearPortCount = 1
+	case 1:
+		if n.nearPort0 == owner {
+			return
+		}
+		n.nearPort1 = owner
+		n.nearPortCount = 2
+	case 2:
+		if n.nearPort0 == owner || n.nearPort1 == owner {
+			return
+		}
+		m := make(map[*layoutgraph.Node]struct{}, 4)
+		m[n.nearPort0] = struct{}{}
+		m[n.nearPort1] = struct{}{}
+		m[owner] = struct{}{}
+		n.IsNearPort = m
+		n.nearPortCount = 3
+	default:
+		n.IsNearPort[owner] = struct{}{}
+	}
+}
+
+func (n *OVGNode) hasNearPort() bool {
+	return n.nearPortCount > 0 || len(n.IsNearPort) > 0
+}
+
+func (n *OVGNode) isNearPortOf(owner *layoutgraph.Node) bool {
+	switch n.nearPortCount {
+	case 0:
+		if n.IsNearPort == nil {
+			return false
+		}
+		_, ok := n.IsNearPort[owner]
+		return ok
+	case 1:
+		return n.nearPort0 == owner
+	case 2:
+		return n.nearPort0 == owner || n.nearPort1 == owner
+	default:
+		_, ok := n.IsNearPort[owner]
+		return ok
 	}
 }
 
@@ -82,8 +132,20 @@ func (n *OVGNode) addPortMetadata(owner *layoutgraph.Node, added ovgPortMetadata
 	if owner == nil {
 		return
 	}
-	n.ensurePortOwners()
-
+	if n.portOwnersByNode == nil {
+		if n.portOwner == nil {
+			n.portOwner = owner
+			n.portMeta = added
+			return
+		}
+		if n.portOwner == owner {
+			n.portMeta.directions |= added.directions
+			n.portMeta.isCenterPort = n.portMeta.isCenterPort || added.isCenterPort
+			return
+		}
+		n.portOwnersByNode = make(map[*layoutgraph.Node]ovgPortMetadata, 2)
+		n.portOwnersByNode[n.portOwner] = n.portMeta
+	}
 	metadata := n.portOwnersByNode[owner]
 	metadata.directions |= added.directions
 	metadata.isCenterPort = metadata.isCenterPort || added.isCenterPort
@@ -98,25 +160,43 @@ func (n *OVGNode) addPortOwner(owner *layoutgraph.Node, direction geo.Orientatio
 }
 
 func (n *OVGNode) setCenterPort(owner *layoutgraph.Node) {
-	metadata, ok := n.portMetadataFor(owner)
+	if owner == nil {
+		return
+	}
+	if n.portOwnersByNode == nil {
+		if n.portOwner == owner {
+			n.portMeta.isCenterPort = true
+		}
+		return
+	}
+	metadata, ok := n.portOwnersByNode[owner]
 	if !ok {
 		return
 	}
 	metadata.isCenterPort = true
-	n.addPortMetadata(owner, metadata)
+	n.portOwnersByNode[owner] = metadata
 }
 
 func (n *OVGNode) portMetadataFor(owner *layoutgraph.Node) (ovgPortMetadata, bool) {
+	if n.portOwnersByNode == nil {
+		if owner != nil && n.portOwner == owner {
+			return n.portMeta, true
+		}
+		return ovgPortMetadata{}, false
+	}
 	metadata, ok := n.portOwnersByNode[owner]
 	return metadata, ok
 }
 
 func (n *OVGNode) isPort() bool {
-	return len(n.portOwnersByNode) > 0
+	return n.portOwner != nil || len(n.portOwnersByNode) > 0
 }
 
 func (n *OVGNode) isPortOf(owner *layoutgraph.Node) bool {
-	_, ok := n.portMetadataFor(owner)
+	if n.portOwnersByNode == nil {
+		return owner != nil && n.portOwner == owner
+	}
+	_, ok := n.portOwnersByNode[owner]
 	return ok
 }
 
@@ -136,11 +216,19 @@ func (n *OVGNode) portDirectionsForObstacle(owner *layoutgraph.Node) portDirecti
 }
 
 func (n *OVGNode) setPortDirections(owner *layoutgraph.Node, directions portDirectionSet) {
-	metadata, ok := n.portMetadataFor(owner)
+	if owner == nil {
+		return
+	}
+	if n.portOwnersByNode == nil {
+		if n.portOwner == owner {
+			n.portMeta.directions = directions
+		}
+		return
+	}
+	metadata, ok := n.portOwnersByNode[owner]
 	if !ok {
 		return
 	}
-	n.ensurePortOwners()
 	metadata.directions = directions
 	n.portOwnersByNode[owner] = metadata
 }
@@ -150,16 +238,59 @@ func (n *OVGNode) isCenterPortOf(owner *layoutgraph.Node) bool {
 	return ok && metadata.isCenterPort
 }
 
+func (n *OVGNode) portOwnerCount() int {
+	if n.portOwnersByNode != nil {
+		return len(n.portOwnersByNode)
+	}
+	if n.portOwner != nil {
+		return 1
+	}
+	return 0
+}
+
+func (n *OVGNode) forEachPortOwner(fn func(owner *layoutgraph.Node, metadata ovgPortMetadata) bool) {
+	if n.portOwnersByNode == nil {
+		if n.portOwner != nil {
+			fn(n.portOwner, n.portMeta)
+		}
+		return
+	}
+	for owner, metadata := range n.portOwnersByNode {
+		if !fn(owner, metadata) {
+			return
+		}
+	}
+}
+
 func (n *OVGNode) portOwners() map[*layoutgraph.Node]ovgPortMetadata {
-	return n.portOwnersByNode
+	if n.portOwnersByNode != nil {
+		return n.portOwnersByNode
+	}
+	if n.portOwner == nil {
+		return nil
+	}
+	return map[*layoutgraph.Node]ovgPortMetadata{n.portOwner: n.portMeta}
 }
 
 func (n *OVGNode) sharesPortOwner(other *OVGNode) bool {
 	if n == nil || other == nil {
 		return false
 	}
-	for owner := range n.portOwners() {
-		if other.isPortOf(owner) {
+	if n.portOwner == nil && len(n.portOwnersByNode) == 0 {
+		return false
+	}
+	if other.portOwner == nil && len(other.portOwnersByNode) == 0 {
+		return false
+	}
+	if n.portOwnersByNode == nil {
+		return other.isPortOf(n.portOwner)
+	}
+	if other.portOwnersByNode == nil {
+		_, ok := n.portOwnersByNode[other.portOwner]
+		return ok
+	}
+	for owner := range n.portOwnersByNode {
+		if _, ok := other.portOwnersByNode[owner]; ok {
 			return true
 		}
 	}

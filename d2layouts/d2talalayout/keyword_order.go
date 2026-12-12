@@ -5,7 +5,6 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
-	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 )
 
 type keywordProbesKey struct{}
@@ -50,8 +49,8 @@ func finishKeywordOrders(ctx context.Context, graph *d2graph.Graph, input seedIn
 		return ctx.Err()
 	}
 	if candidate.score.compare(selected.score) < 0 {
-		before, bErr := quality.Inspect(ctx, selected.graph)
-		after, aErr := quality.Inspect(ctx, candidate.graph)
+		before, bErr := selected.inspectQuality(ctx)
+		after, aErr := candidate.inspectQuality(ctx)
 		if bErr == nil && aErr == nil && after.InteriorCrossings <= before.InteriorCrossings {
 			candidate.elasticKeywordOrder = true
 			*selected = candidate

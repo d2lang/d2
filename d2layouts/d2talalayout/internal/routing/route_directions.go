@@ -6,43 +6,117 @@ type routeAxis struct {
 }
 
 type directedInterval struct{ from, to float64 }
-type routeDirectionIndex map[routeAxis][]directedInterval
+
+type routeDirSeg struct {
+	coord    float64
+	from     float64
+	to       float64
+	vertical bool
+}
+
+const routeDirectionFlatLimit = 16
+
+type routeDirectionIndex struct {
+	flat   []routeDirSeg
+	byAxis map[routeAxis][]directedInterval
+	built  bool
+}
 
 // Preserve segment order within each line. An endpoint-only contact encountered
 // before another collinear segment has an explicit tie break in the router.
 func (router *ovgEdgeRouter) hasOpposingSegment(route *Route, from, to *OVGNode) (bool, error) {
+	return router.hasOpposingSegmentCoords(route, from.X, from.Y, to.X, to.Y)
+}
+
+func (router *ovgEdgeRouter) hasOpposingSegmentCoords(route *Route, fromX, fromY, toX, toY float64) (bool, error) {
+	work := router.work
+	workFastLimit := work.fastLimit()
 	index := router.routeDirections[route]
-	if index == nil {
-		index = make(routeDirectionIndex)
-		// The segment leaving the source center participates in this check.
-		// The last segment entering the destination center does not.
-		for i := 0; i < len(route.OVGNodes)-2; i++ {
-			if err := router.work.step(); err != nil {
-				return false, err
+	if !index.built {
+		segCount := len(route.OVGNodes) - 2
+		index.built = true
+		if segCount <= routeDirectionFlatLimit {
+			if segCount > 0 {
+				index.flat = make([]routeDirSeg, 0, segCount)
 			}
-			a, b := route.OVGNodes[i], route.OVGNodes[i+1]
-			if a.Y == b.Y && a.X != b.X {
-				key := routeAxis{coordinate: a.Y}
-				index[key] = append(index[key], directedInterval{a.X, b.X})
-			} else if a.X == b.X && a.Y != b.Y {
-				key := routeAxis{coordinate: a.X, vertical: true}
-				index[key] = append(index[key], directedInterval{a.Y, b.Y})
+			for i := 0; i < segCount; i++ {
+				if work.used < workFastLimit {
+					work.used++
+				} else {
+					if err := work.step(); err != nil {
+						return false, err
+					}
+					workFastLimit = work.fastLimit()
+				}
+				a, b := route.OVGNodes[i], route.OVGNodes[i+1]
+				if a.Y == b.Y && a.X != b.X {
+					index.flat = append(index.flat, routeDirSeg{coord: a.Y, from: a.X, to: b.X})
+				} else if a.X == b.X && a.Y != b.Y {
+					index.flat = append(index.flat, routeDirSeg{coord: a.X, from: a.Y, to: b.Y, vertical: true})
+				}
+			}
+		} else {
+			index.byAxis = make(map[routeAxis][]directedInterval)
+			for i := 0; i < segCount; i++ {
+				if work.used < workFastLimit {
+					work.used++
+				} else {
+					if err := work.step(); err != nil {
+						return false, err
+					}
+					workFastLimit = work.fastLimit()
+				}
+				a, b := route.OVGNodes[i], route.OVGNodes[i+1]
+				if a.Y == b.Y && a.X != b.X {
+					key := routeAxis{coordinate: a.Y}
+					index.byAxis[key] = append(index.byAxis[key], directedInterval{a.X, b.X})
+				} else if a.X == b.X && a.Y != b.Y {
+					key := routeAxis{coordinate: a.X, vertical: true}
+					index.byAxis[key] = append(index.byAxis[key], directedInterval{a.Y, b.Y})
+				}
 			}
 		}
 		router.routeDirections[route] = index
 	}
-	key := routeAxis{coordinate: from.Y}
-	a, b := from.X, to.X
-	if from.Y != to.Y {
-		if from.X != to.X {
+	coord := fromY
+	vertical := false
+	a, b := fromX, toX
+	if fromY != toY {
+		if fromX != toX {
 			return false, nil
 		}
-		key = routeAxis{coordinate: from.X, vertical: true}
-		a, b = from.Y, to.Y
+		coord = fromX
+		vertical = true
+		a, b = fromY, toY
 	}
-	for _, segment := range index[key] {
-		if err := router.work.step(); err != nil {
-			return false, err
+	if index.byAxis == nil {
+		for i := range index.flat {
+			seg := &index.flat[i]
+			if seg.vertical != vertical || seg.coord != coord {
+				continue
+			}
+			if work.used < workFastLimit {
+				work.used++
+			} else {
+				if err := work.step(); err != nil {
+					return false, err
+				}
+				workFastLimit = work.fastLimit()
+			}
+			if intersects, opposing := (directedInterval{seg.from, seg.to}).opposes(a, b); intersects {
+				return opposing, nil
+			}
+		}
+		return false, nil
+	}
+	for _, segment := range index.byAxis[routeAxis{coordinate: coord, vertical: vertical}] {
+		if work.used < workFastLimit {
+			work.used++
+		} else {
+			if err := work.step(); err != nil {
+				return false, err
+			}
+			workFastLimit = work.fastLimit()
 		}
 		if intersects, opposing := segment.opposes(a, b); intersects {
 			return opposing, nil

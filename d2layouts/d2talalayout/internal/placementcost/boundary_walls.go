@@ -1,10 +1,11 @@
 package placementcost
 
 import (
+	"cmp"
 	"math"
-	"sort"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -205,7 +206,8 @@ func siblingCorridorPenalty(node *layoutgraph.Node, siblings []*layoutgraph.Node
 			return
 		}
 		type iv struct{ a, b float64 }
-		var blocked []iv
+		var blockedBuf [16]iv
+		blocked := blockedBuf[:0]
 		for _, s := range siblings {
 			if s == nil || s == node || s.TopLeft == nil || s.IsInvisible {
 				continue
@@ -240,7 +242,19 @@ func siblingCorridorPenalty(node *layoutgraph.Node, siblings []*layoutgraph.Node
 			blocked = append(blocked, iv{lo, hi})
 		}
 		if len(blocked) > 0 {
-			sort.Slice(blocked, func(i, j int) bool { return blocked[i].a < blocked[j].a })
+			if len(blocked) <= 16 {
+				for i := 1; i < len(blocked); i++ {
+					v := blocked[i]
+					j := i - 1
+					for j >= 0 && v.a < blocked[j].a {
+						blocked[j+1] = blocked[j]
+						j--
+					}
+					blocked[j+1] = v
+				}
+			} else {
+				xsort.Func(blocked, func(x, y iv) int { return cmp.Compare(x.a, y.a) })
+			}
 			maxOpen := 0.0
 			cur := faceStart
 			for _, b := range blocked {

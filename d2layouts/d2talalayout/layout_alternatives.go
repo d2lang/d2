@@ -170,7 +170,7 @@ type alternativeMeasure struct {
 
 func measureAlternative(ctx context.Context, r seedResult) (alternativeMeasure, error) {
 	g := r.graph
-	m, err := quality.Inspect(ctx, g)
+	m, err := r.inspectQuality(ctx)
 	if err != nil {
 		return alternativeMeasure{}, err
 	}

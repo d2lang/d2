@@ -27,7 +27,7 @@ func TestPooledRouteScratchIsBounded(t *testing.T) {
 	router := &ovgEdgeRouter{}
 	router.carveSearchState(10)
 	scratch := router.scratch
-	scratch.queue.items = make([]priorityQueueItem, 0, maxPooledRouteSearchNodes+1)
+	scratch.queue.items = make([]searchQueueItem, 0, maxPooledRouteSearchNodes+1)
 	router.releaseSearchScratch()
 	for i := 0; i < 4; i++ {
 		if routeSearchScratchPool.Get() == scratch {

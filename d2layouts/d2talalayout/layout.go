@@ -12,8 +12,8 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
-	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 )
 
 const (
@@ -148,6 +148,16 @@ func runLocalSeed(
 	input seedInput,
 	index int,
 	seed int64,
+) localSeedAttempt {
+	return runLocalSeedOptions(ctx, input, index, seed, false)
+}
+
+func runLocalSeedOptions(
+	ctx context.Context,
+	input seedInput,
+	index int,
+	seed int64,
+	capturePreGap bool,
 ) (attempt localSeedAttempt) {
 	attempt.index = index
 	attempt.seed = seed
@@ -167,7 +177,14 @@ func runLocalSeed(
 	if probesKeywordOrders(ctx) {
 		trialCtx = hierarchy.WithKeywordOrderProbe(trialCtx, &keywordProbe)
 	}
-	laidOut, err := runSeed(trialCtx, input, seed)
+	trialCtx = engine.WrapFastContext(trialCtx)
+	opts := engine.LayoutOptions{Seed: seed}
+	var preGap *engine.PreGapCheckpoint
+	if capturePreGap && !layoutgraph.HasTransactionWorkGuard(ctx) {
+		opts.PreGapCheckpoint = &preGap
+		opts.KeepPreGap = func() bool { return tightProbe.CanDiffer }
+	}
+	laidOut, err := runSeedWithOptions(trialCtx, input, opts)
 	if err != nil {
 		attempt.err = err
 		return attempt
@@ -178,6 +195,7 @@ func runLocalSeed(
 	attempt.result.staggeredHerd = herds.Staggered
 	attempt.result.fixedGapTargets = !tightProbe.CanDiffer
 	attempt.result.keywordOrderDiffers = keywordProbe.CanDiffer
+	attempt.result.preGapCheckpoint = preGap
 	return attempt
 }
 
@@ -229,7 +247,7 @@ func coordinateLocalSeeds(ctx context.Context, seeds []int64, concurrency int, r
 
 func runLocalSeeds(ctx context.Context, input seedInput, seeds []int64, concurrency int) (seedResult, error) {
 	return coordinateLocalSeeds(ctx, seeds, concurrency, func(index int, seed int64) localSeedAttempt {
-		return runLocalSeed(ctx, input, index, seed)
+		return runLocalSeedOptions(ctx, input, index, seed, true)
 	})
 }
 
@@ -270,6 +288,7 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		workCtx, cancelWork = context.WithCancel(ctx)
 	}
 	defer cancelWork()
+	workCtx = placement.WithPlacementMemo(workCtx)
 	workCtx = hierarchy.WithWrittenOrder(workCtx, input.graph)
 	if denseResult, ok, err := tryDenseDirectedLayout(workCtx, graph, input, false); err != nil {
 		if workCtx.Err() != nil {
@@ -622,7 +641,7 @@ func structuralTrialImproves(ctx context.Context, incumbent, candidate seedResul
 	if incumbent.graph == nil || candidate.graph == nil {
 		return false, nil
 	}
-	before, err := quality.Inspect(ctx, incumbent.graph)
+	before, err := incumbent.inspectQuality(ctx)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return false, ctxErr
@@ -632,7 +651,7 @@ func structuralTrialImproves(ctx context.Context, incumbent, candidate seedResul
 		}
 		return false, nil
 	}
-	after, err := quality.Inspect(ctx, candidate.graph)
+	after, err := candidate.inspectQuality(ctx)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return false, ctxErr

@@ -1182,42 +1182,67 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 
 		// Only aligned anchors can form the middle segment. Keep the target
 		// order on each line so equal-cost routes get the same tie break.
-		targetByAxis := make(map[float64][]*OVGNode)
-		axisOf := func(n *OVGNode) float64 {
-			if isVerticalLaunch {
-				return n.Y
-			}
-			return n.X
+		type axisGroup struct {
+			first, last int32
 		}
-		for _, n := range tAnchorOrder {
+		targetByAxis := make(map[float64]axisGroup, min(len(tAnchorOrder), 16))
+		targetNext := make([]int32, len(tAnchorOrder))
+		for idx, n := range tAnchorOrder {
 			if err := router.work.step(); err != nil {
 				return nil, 0, err
 			}
-			axis := axisOf(n)
-			targetByAxis[axis] = append(targetByAxis[axis], n)
+			targetNext[idx] = -1
+			var axis float64
+			if isVerticalLaunch {
+				axis = n.Y
+			} else {
+				axis = n.X
+			}
+			if grp, ok := targetByAxis[axis]; ok {
+				targetNext[grp.last] = int32(idx)
+				grp.last = int32(idx)
+				targetByAxis[axis] = grp
+			} else {
+				targetByAxis[axis] = axisGroup{first: int32(idx), last: int32(idx)}
+			}
 		}
+		var pairPts [2]*geo.Point
+		gEdgeCopy.Points = pairPts[:]
 		for _, sAnchor := range sAnchorOrder {
 			if err := router.work.step(); err != nil {
 				return nil, 0, err
 			}
 			sPort := sourceAnchors[sAnchor]
-			for _, tAnchor := range targetByAxis[axisOf(sAnchor)] {
+			var sAxis float64
+			if isVerticalLaunch {
+				sAxis = sAnchor.Y
+			} else {
+				sAxis = sAnchor.X
+			}
+			grp, ok := targetByAxis[sAxis]
+			if !ok {
+				continue
+			}
+			for tIdx := grp.first; tIdx >= 0; tIdx = targetNext[tIdx] {
 				if err := router.work.step(); err != nil {
 					return nil, 0, err
 				}
+				tAnchor := tAnchorOrder[tIdx]
 				tPort := targetAnchors[tAnchor]
 				d := 0.0
-				pairs := [][]*OVGNode{
+				pairs := [3][2]*OVGNode{
 					{sPort, sAnchor},
 					{sAnchor, tAnchor},
 					{tAnchor, tPort},
 				}
 				intersects := false
-				for _, pair := range pairs {
+				for i := range pairs {
 					if err := router.work.step(); err != nil {
 						return nil, 0, err
 					}
-					gEdgeCopy.Points = []*geo.Point{pair[0].Point, pair[1].Point}
+					p0, p1 := pairs[i][0], pairs[i][1]
+					pairPts[0] = p0.Point
+					pairPts[1] = p1.Point
 					intersectsNode, err := routeIntersectsNodeGuarded(nodes, gEdgeCopy, router.work)
 					if err != nil {
 						return nil, 0, err
@@ -1226,8 +1251,8 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 						intersects = true
 						break
 					}
-					d += geo.EuclideanDistance(pair[0].X, pair[0].Y, pair[1].X, pair[1].Y)
-					crossCount, err := crossedRouteCounter.count(pair[0], pair[1])
+					d += geo.EuclideanDistance(p0.X, p0.Y, p1.X, p1.Y)
+					crossCount, err := crossedRouteCounter.count(p0, p1)
 					if err != nil {
 						return nil, 0, err
 					}

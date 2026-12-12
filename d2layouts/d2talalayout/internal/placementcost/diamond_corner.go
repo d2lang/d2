@@ -22,10 +22,22 @@ func diamondCardinalEdgeAdjustment(
 	a, b *layoutgraph.Node,
 	turnCost func() float64,
 ) (nodeVal, adjVal *geo.Point, extraCost float64, ok bool) {
+	nv, av, extra, ok := diamondCardinalEdgeAdjustmentValues(edgeDir, a, b, turnCost)
+	if !ok {
+		return nil, nil, 0, false
+	}
+	return &nv, &av, extra, true
+}
+
+func diamondCardinalEdgeAdjustmentValues(
+	edgeDir geo.Orientation,
+	a, b *layoutgraph.Node,
+	turnCost func() float64,
+) (nodeVal, adjVal geo.Point, extraCost float64, ok bool) {
 	aDiamond := isDiamondLeaf(a)
 	bDiamond := isDiamondLeaf(b)
 	if !aDiamond && !bDiamond {
-		return nil, nil, 0, false
+		return geo.Point{}, geo.Point{}, 0, false
 	}
 	const faceInset = 5.0
 	switch edgeDir {
@@ -42,8 +54,8 @@ func diamondCardinalEdgeAdjustment(
 		}
 		delta := math.Abs(aCX - bCX)
 		if aDiamond && bDiamond {
-			nodeVal = geo.NewPoint(aCX, aY)
-			adjVal = geo.NewPoint(bCX, bY)
+			nodeVal = geo.Point{X: aCX, Y: aY}
+			adjVal = geo.Point{X: bCX, Y: bY}
 			if delta > layoutgraph.AxisAlignmentTolerance {
 				extraCost = delta + turnCost()
 			}
@@ -57,8 +69,8 @@ func diamondCardinalEdgeAdjustment(
 		}
 		oLeft, oRight := other.TopLeft.X, other.TopLeft.X+other.Width
 		if dCX >= oLeft+faceInset && dCX <= oRight-faceInset {
-			nodeVal = geo.NewPoint(dCX, aY)
-			adjVal = geo.NewPoint(dCX, bY)
+			nodeVal = geo.Point{X: dCX, Y: aY}
+			adjVal = geo.Point{X: dCX, Y: bY}
 			if delta > layoutgraph.AxisAlignmentTolerance {
 				extraCost = 0.5 * delta
 			}
@@ -66,11 +78,11 @@ func diamondCardinalEdgeAdjustment(
 		}
 		oClamped := math.Max(oLeft, math.Min(oRight, dCX))
 		if aDiamond {
-			nodeVal = geo.NewPoint(dCX, aY)
-			adjVal = geo.NewPoint(oClamped, bY)
+			nodeVal = geo.Point{X: dCX, Y: aY}
+			adjVal = geo.Point{X: oClamped, Y: bY}
 		} else {
-			nodeVal = geo.NewPoint(oClamped, aY)
-			adjVal = geo.NewPoint(dCX, bY)
+			nodeVal = geo.Point{X: oClamped, Y: aY}
+			adjVal = geo.Point{X: dCX, Y: bY}
 		}
 		return nodeVal, adjVal, delta + turnCost(), true
 
@@ -87,8 +99,8 @@ func diamondCardinalEdgeAdjustment(
 		}
 		delta := math.Abs(aCY - bCY)
 		if aDiamond && bDiamond {
-			nodeVal = geo.NewPoint(aX, aCY)
-			adjVal = geo.NewPoint(bX, bCY)
+			nodeVal = geo.Point{X: aX, Y: aCY}
+			adjVal = geo.Point{X: bX, Y: bCY}
 			if delta > layoutgraph.AxisAlignmentTolerance {
 				extraCost = delta + turnCost()
 			}
@@ -102,8 +114,8 @@ func diamondCardinalEdgeAdjustment(
 		}
 		oTop, oBottom := other.TopLeft.Y, other.TopLeft.Y+other.Height
 		if dCY >= oTop+faceInset && dCY <= oBottom-faceInset {
-			nodeVal = geo.NewPoint(aX, dCY)
-			adjVal = geo.NewPoint(bX, dCY)
+			nodeVal = geo.Point{X: aX, Y: dCY}
+			adjVal = geo.Point{X: bX, Y: dCY}
 			if delta > layoutgraph.AxisAlignmentTolerance {
 				extraCost = 0.5 * delta
 			}
@@ -111,15 +123,15 @@ func diamondCardinalEdgeAdjustment(
 		}
 		oClamped := math.Max(oTop, math.Min(oBottom, dCY))
 		if aDiamond {
-			nodeVal = geo.NewPoint(aX, dCY)
-			adjVal = geo.NewPoint(bX, oClamped)
+			nodeVal = geo.Point{X: aX, Y: dCY}
+			adjVal = geo.Point{X: bX, Y: oClamped}
 		} else {
-			nodeVal = geo.NewPoint(aX, oClamped)
-			adjVal = geo.NewPoint(bX, dCY)
+			nodeVal = geo.Point{X: aX, Y: oClamped}
+			adjVal = geo.Point{X: bX, Y: dCY}
 		}
 		return nodeVal, adjVal, delta + turnCost(), true
 	}
-	return nil, nil, 0, false
+	return geo.Point{}, geo.Point{}, 0, false
 }
 
 // diamondCornerQuadrant maps a neighbor's center relative to a diamond onto

@@ -7,7 +7,6 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
-	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 )
 
 // extractInterfaceHints maps each eligible child to the wall facing its
@@ -274,7 +273,7 @@ func considerInterfaceAnchors(
 	if len(hints) == 0 {
 		return incumbent, nil
 	}
-	incMetrics, err := quality.Inspect(ctx, incumbent.graph)
+	incMetrics, err := incumbent.inspectQuality(ctx)
 	if err != nil {
 		if isContextCancelErr(ctx, err) {
 			return seedResult{}, err
@@ -316,24 +315,30 @@ func considerInterfaceAnchors(
 		}
 	}
 
-	for idx, seed := range trySeeds {
+	type anchorOutcome struct {
+		cand      seedResult
+		snap      elasticQualitySnapshot
+		valid     bool
+		cancelErr error
+	}
+	evalSeed := func(idx int, seed int64) anchorOutcome {
 		if err := ctx.Err(); err != nil {
-			return seedResult{}, err
+			return anchorOutcome{cancelErr: err}
 		}
-		attempt := runLocalSeed(anchoredCtx, input, idx, seed)
+		attempt := runLocalSeedOptions(anchoredCtx, input, idx, seed, true)
 		if attempt.err != nil {
 			if isContextCancelErr(ctx, attempt.err) {
-				return seedResult{}, attempt.err
+				return anchorOutcome{cancelErr: attempt.err}
 			}
-			continue
+			return anchorOutcome{}
 		}
 		cand := attempt.result
 		cand.seed = seed
 		if err := finishLayout(anchoredCtx, source, input, &cand); err != nil {
 			if isContextCancelErr(ctx, err) {
-				return seedResult{}, err
+				return anchorOutcome{cancelErr: err}
 			}
-			continue
+			return anchorOutcome{}
 		}
 		elCtx := anchoredCtx
 		if cand.elasticTightGaps {
@@ -342,25 +347,59 @@ func considerInterfaceAnchors(
 		if cand.elasticHerdRows {
 			elCtx = placement.WithHerdRows(elCtx)
 		}
-		cand, err = considerElasticStretch(elCtx, source, input, cand)
-		if err != nil {
-			if isContextCancelErr(ctx, err) {
-				return seedResult{}, err
+		cand, stretchErr := considerElasticStretch(elCtx, source, input, cand)
+		if stretchErr != nil {
+			if isContextCancelErr(ctx, stretchErr) {
+				return anchorOutcome{cancelErr: stretchErr}
 			}
-			continue
+			return anchorOutcome{}
 		}
-		candSnap, err := snapshotElasticQuality(ctx, cand)
-		if err != nil {
-			if isContextCancelErr(ctx, err) {
-				return seedResult{}, err
+		candSnap, snapErr := snapshotElasticQuality(ctx, cand)
+		if snapErr != nil {
+			if isContextCancelErr(ctx, snapErr) {
+				return anchorOutcome{cancelErr: snapErr}
 			}
-			continue
+			return anchorOutcome{}
 		}
-		if interfaceCandidateImproves(incSnap, candSnap) && (best.graph == incumbent.graph || interfaceCandidateBeatsBest(bestSnap, candSnap)) {
-			best = cand
-			bestSnap = candSnap
+		return anchorOutcome{cand: cand, snap: candSnap, valid: true}
+	}
+
+	applyOutcome := func(o anchorOutcome) (done bool, err error) {
+		if o.cancelErr != nil {
+			return true, o.cancelErr
+		}
+		if o.valid && interfaceCandidateImproves(incSnap, o.snap) && (best.graph == incumbent.graph || interfaceCandidateBeatsBest(bestSnap, o.snap)) {
+			best = o.cand
+			bestSnap = o.snap
 			if bestSnap.hardDefects == 0 && bestSnap.intCross == 0 && bestSnap.crossings == 0 && bestSnap.diags == 0 && bestSnap.detour < 0.01 && bestSnap.penalty <= 0.01 {
-				break
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+
+	if len(trySeeds) > 0 {
+		if done, err := applyOutcome(evalSeed(0, trySeeds[0])); err != nil {
+			return seedResult{}, err
+		} else if !done && len(trySeeds) > 1 {
+			_, hasTxGuard, _ := layoutgraph.ExistingTransactionWorkGuard(anchoredCtx, "")
+			rest := trySeeds[1:]
+			var outcomes [2]anchorOutcome
+			if len(rest) > 1 && !hasTxGuard {
+				runParallelTasks(len(rest), func(i int) {
+					outcomes[i] = evalSeed(i+1, rest[i])
+				})
+			} else {
+				for i, seed := range rest {
+					outcomes[i] = evalSeed(i+1, seed)
+				}
+			}
+			for i := range rest {
+				if done, err := applyOutcome(outcomes[i]); err != nil {
+					return seedResult{}, err
+				} else if done {
+					break
+				}
 			}
 		}
 	}

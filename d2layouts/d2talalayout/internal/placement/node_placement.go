@@ -10,6 +10,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/grouping"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/invariant"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/loops"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/packing"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/proximity"
@@ -346,6 +347,26 @@ func placeNodesOrthogonally(ctx context.Context, root *layoutgraph.Node, subgrap
 	edgeAbductions []*layoutgraph.EdgeAbduction, randGenerator *rand.Rand,
 	obstacles []geo.Box, seed ...int64) error {
 	fixed := subgraph.FixedNodes()
+	memo := placementMemoFromContext(ctx)
+	var memoKey string
+	var memoEligible bool
+	var memoTxGuard *limits.WorkGuard
+	var memoSharedTxGuard bool
+	var memoTxStart int64
+	if memo != nil {
+		if key, ok := buildPlacementMemoKey(root, subgraph, edgeAbductions, fixed, obstacles, seed); ok {
+			memoKey = key
+			memoEligible = true
+			if g, shared, err := layoutgraph.ExistingTransactionWorkGuard(ctx, "PlaceNodes"); err == nil && shared {
+				memoTxGuard = g
+				memoSharedTxGuard = true
+				memoTxStart = g.Used()
+			}
+			if entry, hit := memo.lookup(memoKey); hit {
+				return applyPlacementMemoEntry(ctx, root, subgraph, edgeAbductions, fixed, obstacles, entry, memoTxGuard, memoSharedTxGuard)
+			}
+		}
+	}
 	initialized := false
 	var err error
 	if len(seed) > 0 && seed[0]%2 == 0 {
@@ -580,9 +601,37 @@ func placeNodesOrthogonally(ctx context.Context, root *layoutgraph.Node, subgrap
 				return err
 			}
 		}
+	}
+	var memoEntry *placementMemoEntry
+	var memoProbe *HerdRowsProbe
+	memoProbeClear := false
+	if memoEligible {
+		var txDelta int64
+		if memoSharedTxGuard && memoTxGuard != nil {
+			txDelta = memoTxGuard.Used() - memoTxStart
+		}
+		memoEntry = capturePlacementMemoEntry(subgraph, anchored, idle, txDelta)
+		if !herdRows(ctx) {
+			memoProbe, _ = ctx.Value(herdRowsProbeKey{}).(*HerdRowsProbe)
+			if memoProbe != nil && !memoProbe.Staggered {
+				memoProbeClear = true
+			}
+		}
+	}
+	if !idle {
 		if err := sized.settleHerds(ctx); err != nil {
 			return err
 		}
+	}
+	if memoEntry != nil {
+		if idle {
+			memoEntry.staggeredKnown = true
+			memoEntry.staggered = false
+		} else if memoProbeClear {
+			memoEntry.staggeredKnown = true
+			memoEntry.staggered = memoProbe.Staggered
+		}
+		memo.store(memoKey, memoEntry)
 	}
 
 	if len(fixed) > 0 {
