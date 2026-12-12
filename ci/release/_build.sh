@@ -100,7 +100,10 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # shape: hierarchy bring macOS/amd64 to 48,194,576 bytes.
 # Keeping shape: hierarchy {orthogonal: false} in its scope brings macOS/amd64
 # from 48,206,960 to 48,236,000 bytes.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48245000}
+# TALA's faster routing, placement, scoring and pipeline passes (#3314) bring
+# macOS/amd64 to 48,432,944 bytes. Removing dagre and ELK for 1.0 should win
+# this room back: their code is about 215 KB of the binary.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48445000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -134,7 +137,10 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48245000}
 # flow-axis hub bars, and safe nested hierarchy placement for shape: hierarchy.
 # Allow 15,000 bytes for keeping shape: hierarchy {orthogonal: false} in its
 # scope, which brings the macOS/amd64 archive from 19,974,216 to 19,985,461 bytes.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19990000}
+# Allow 100,000 bytes for TALA's faster routing, placement, scoring and
+# pipeline passes (#3314), which bring the macOS/amd64 archive to 20,066,671
+# bytes. Removing dagre and ELK for 1.0 should win this room back.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20090000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
