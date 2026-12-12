@@ -222,7 +222,11 @@ func refineSpacing(ctx context.Context, input seedInput, best seedResult, passes
 	if err != nil || !after.Preserves(before) {
 		return best, ctx.Err()
 	}
-	best.graph, best.score = trial, candidate.score
+	best.graph = trial
+	best.sequenceEdges = candidate.sequenceEdges
+	best.score = candidate.score
+	best.metrics = candidate.metrics
+	best.hasMetrics = candidate.hasMetrics
 	return best, nil
 }
 

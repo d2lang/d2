@@ -294,6 +294,7 @@ func isRotatablePeerFlow(master, sg *layoutgraph.Graph) bool {
 			n.Hierarchy != nil || n.Cluster != nil || n.Sequence != nil ||
 			n.IsInvisible || n.FixedTopLeft != nil || len(n.Nears) > 0 ||
 			len(master.Trees[n]) > 0 || master.IsTreeSentinel(n) ||
+			n.IsClusterVessel() || master.Clusters[n] != nil ||
 			master.IsSequenceVessel(n) || n.HerdAssignment != nil {
 			return false
 		}
