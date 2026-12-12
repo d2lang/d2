@@ -95,7 +95,6 @@ func TestEscapeCodeText(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			got := escapeCodeText(tt.in)
@@ -209,7 +208,6 @@ func TestRenderCodeBlockEscapesIllegalXMLCharacters(t *testing.T) {
 	}, "\n")
 
 	for _, lang := range []string{"go", "bash", "text", "nonexistent-lexer"} {
-		lang := lang
 		t.Run("shape_"+lang, func(t *testing.T) {
 			t.Parallel()
 

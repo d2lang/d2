@@ -80,7 +80,6 @@ func TestParseGradientValidatesStopPositions(t *testing.T) {
 		`linear-gradient(red +Inf%, blue)`,
 		`linear-gradient(red 20px, blue)`,
 	} {
-		gradient := gradient
 		t.Run(gradient, func(t *testing.T) {
 			t.Parallel()
 			if parsed, err := ParseGradient(gradient); err == nil {

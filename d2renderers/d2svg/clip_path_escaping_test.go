@@ -15,7 +15,6 @@ func TestRenderEscapesRoundedSpecialShapeClipPathIDs(t *testing.T) {
 	t.Parallel()
 
 	for _, shapeType := range []string{d2target.ShapeClass, d2target.ShapeSQLTable, d2target.ShapeImage} {
-		shapeType := shapeType
 		t.Run(shapeType, func(t *testing.T) {
 			t.Parallel()
 

@@ -40,7 +40,6 @@ b <- a: second
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			g, _, err := d2compiler.Compile("test.d2", strings.NewReader(tc.text), nil)

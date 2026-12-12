@@ -285,7 +285,6 @@ func TestCumulativeConcurrentReservation(t *testing.T) {
 	start := make(chan struct{})
 	results := make(chan error, 2)
 	for _, source := range []string{dataURI("image/png", first), dataURI("image/png", second)} {
-		source := source
 		go func() {
 			<-start
 			_, err := resolver.Resolve(context.Background(), source)
