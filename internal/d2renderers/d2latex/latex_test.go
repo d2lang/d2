@@ -21,7 +21,7 @@ func TestRender(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var xmlParsed interface{}
+		var xmlParsed any
 		if err := xml.Unmarshal([]byte(svg), &xmlParsed); err != nil {
 			t.Fatalf("invalid SVG: %v", err)
 		}

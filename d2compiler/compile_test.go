@@ -6115,7 +6115,7 @@ vars: {
 `, ``)
 					assert.Equal(t, 2, len(config.Data))
 					assert.Equal(t, "hat", config.Data["cat"])
-					assert.Equal(t, "1", (config.Data["later"]).([]interface{})[0])
+					assert.Equal(t, "1", (config.Data["later"]).([]any)[0])
 				},
 			},
 		}

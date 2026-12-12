@@ -647,23 +647,23 @@ func (b *subgraphExtractionBatch) rollbackAfter(index int) {
 
 // Clone JSON-shaped source configuration for nested layout calls so a layout engine
 // cannot change the configuration of the parent or another nested diagram.
-func cloneGraphData(data map[string]interface{}) map[string]interface{} {
+func cloneGraphData(data map[string]any) map[string]any {
 	if data == nil {
 		return nil
 	}
-	clone := make(map[string]interface{}, len(data))
+	clone := make(map[string]any, len(data))
 	for key, value := range data {
 		clone[key] = cloneGraphDataValue(value)
 	}
 	return clone
 }
 
-func cloneGraphDataValue(value interface{}) interface{} {
+func cloneGraphDataValue(value any) any {
 	switch value := value.(type) {
-	case map[string]interface{}:
+	case map[string]any:
 		return cloneGraphData(value)
-	case []interface{}:
-		clone := make([]interface{}, len(value))
+	case []any:
+		clone := make([]any, len(value))
 		for i, entry := range value {
 			clone[i] = cloneGraphDataValue(entry)
 		}
