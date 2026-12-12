@@ -177,26 +177,44 @@ func fitConnectionBounds(frame *layoutgraph.Node, r, ink finishRect) finishRect 
 	return r
 }
 
-// A caption on a straight handoff can straddle a wall even when the frame
+// A caption on a horizontal run can straddle a wall even when the frame
 // has unused padding. Try reclaiming some of that padding before giving up.
 // Only one wall moves. The existing private trial checks title clearance.
 func insetCaptionWall(g *layoutgraph.Graph, bounds map[*layoutgraph.Node]finishRect) {
 	for _, e := range g.Edges {
 		l := e.Label
-		if e.IsInvisible || len(e.Points) != 2 || e.Points[0].Y != e.Points[1].Y ||
+		if e.IsInvisible || len(e.Points) < 2 ||
 			l == nil || l.Position == label.Unset || l.PositionFixed() {
 			continue
 		}
+		last, segment := len(e.Points)-1, 0
+		if last > 1 {
+			_, segment = l.Position.GetPointOnRoute(e.Points, 0, e.LabelPercentage, l.Width, l.Height)
+			if segment != 0 && segment != last-1 {
+				continue
+			}
+		}
+		p, q := e.Points[segment], e.Points[segment+1]
+		if p.Y != q.Y {
+			continue
+		}
 		box := finishBox(e.RenderedLabelTopLeft(), l.Width, l.Height)
-		left, right := e.From, e.To
-		if e.Points[0].X > e.Points[1].X {
-			left, right = right, left
+		// A bent route can only adjust the frame on the labeled end.
+		// Keep the whole caption on that run and leave the bend in place.
+		if last > 1 && (box[0] < min(p.X, q.X) || box[2] > max(p.X, q.X)) {
+			continue
 		}
 		for _, side := range []struct {
 			inside, outside *layoutgraph.Node
-			wall            int
-		}{{left, right, 2}, {right, left, 0}} {
+			segment, wall   int
+		}{{e.From, e.To, 0, 2}, {e.To, e.From, last - 1, 0}} {
+			if segment != side.segment {
+				continue
+			}
 			f, wall := side.inside.Container, side.wall
+			if p.X > q.X {
+				wall = 2 - wall
+			}
 			if f == nil || len(f.Edges) != 0 || f.DesiredWidth != nil || f.DesiredHeight != nil || f.RigidSize || f.IsInvisible ||
 				f.Is3D || f.IsMultiple || f.Icon != nil || side.outside.IsDescendantOf(f) ||
 				(f.ShapeType() != shape.SQUARE_TYPE && f.ShapeType() != shape.PACKAGE_TYPE) {
