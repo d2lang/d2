@@ -427,8 +427,8 @@ func nodeSymmetryInFrame(p *scoringPoll, frame *symmetryFrame, node *layoutgraph
 					}
 				}
 				if (edgeAbduction.CurrentFrom == adjacentNode) && (edgeAbduction.CurrentTo == node) {
-					usedEdgeAbductions[i] = true
 					if edgeAbduction.OriginallyTo != nil {
+						usedEdgeAbductions[i] = true
 						isConnectedToChild = true
 						break
 					}

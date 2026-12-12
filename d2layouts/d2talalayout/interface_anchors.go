@@ -3,6 +3,7 @@ package d2talalayout
 import (
 	"context"
 	"math"
+	"slices"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -264,6 +265,7 @@ func considerInterfaceAnchors(
 	source *d2graph.Graph,
 	input seedInput,
 	seeds []int64,
+	placementSeed int64,
 	incumbent seedResult,
 ) (seedResult, error) {
 	if incumbent.graph == nil || len(incumbent.graph.Nodes) > 60 || len(incumbent.graph.Edges) > 85 {
@@ -303,17 +305,8 @@ func considerInterfaceAnchors(
 	best := incumbent
 	bestSnap := incSnap
 
-	// Order seeds with incumbent.seed first, bounded to at most 3 seeds.
-	trySeeds := make([]int64, 0, min(len(seeds), 3))
-	trySeeds = append(trySeeds, incumbent.seed)
-	for _, s := range seeds {
-		if len(trySeeds) >= 3 {
-			break
-		}
-		if s != incumbent.seed {
-			trySeeds = append(trySeeds, s)
-		}
-	}
+	// Order configured seeds with the winning seed first, bounded to at most 3 seeds.
+	trySeeds := selectInterfaceAnchorSeeds(seeds, incumbent.seed, placementSeed)
 
 	type anchorOutcome struct {
 		cand      seedResult
@@ -405,4 +398,22 @@ func considerInterfaceAnchors(
 	}
 
 	return best, nil
+}
+
+func selectInterfaceAnchorSeeds(seeds []int64, incumbentSeed, placementSeed int64) []int64 {
+	trySeeds := make([]int64, 0, min(len(seeds), 3))
+	if slices.Contains(seeds, incumbentSeed) {
+		trySeeds = append(trySeeds, incumbentSeed)
+	} else if slices.Contains(seeds, placementSeed) {
+		trySeeds = append(trySeeds, placementSeed)
+	}
+	for _, s := range seeds {
+		if len(trySeeds) >= 3 {
+			break
+		}
+		if !slices.Contains(trySeeds, s) {
+			trySeeds = append(trySeeds, s)
+		}
+	}
+	return trySeeds
 }
