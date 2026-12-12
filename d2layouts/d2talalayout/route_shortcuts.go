@@ -17,13 +17,62 @@ import (
 // because an early port assignment committed it to the wrong side of a box.
 func shortcutWorthTrying(e *layoutgraph.Edge) bool {
 	if len(e.Points) < 3 || e.From == e.To || e.From.IsInvisible || e.To.IsInvisible || e.From.RigidSize || e.To.RigidSize || e.FromAnchor.Valid || e.ToAnchor.Valid || e.IsInvisible || e.IsNestedProxy || e.KeepExplicit || e.IsCurve || e.HasTableColumn() ||
-		e.From.IsContainer() || e.To.IsContainer() || !resizeBoardFlatFace(e.From) || !resizeBoardFlatFace(e.To) ||
+		!resizeBoardFlatFace(e.From) || !resizeBoardFlatFace(e.To) ||
 		e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil || e.MovingIcon.Footprint != 0 || e.Label != nil && e.Label.PositionFixed() {
 		return false
+	}
+	if e.From.IsContainer() || e.To.IsContainer() {
+		return e.Label == nil && e.Style.Animated == nil &&
+			(e.To.Container == e.From && !e.HasSourceArrow() || e.From.Container == e.To && !e.HasTargetArrow())
 	}
 	a, b := finishBox(e.From.TopLeft, e.From.Width, e.From.Height), finishBox(e.To.TopLeft, e.To.Width, e.To.Height)
 	gap := max(0, a[0]-b[2], b[0]-a[2]) + max(0, a[1]-b[3], b[1]-a[3])
 	return e.Length() > gap+12 && !sharesShortcutPort(e, e.From) && !sharesShortcutPort(e, e.To)
+}
+
+// A connection to a child may leave its own frame, turn outside, and
+// cross the wall again on its way to the child. Keep just the portion of
+// that final straight run inside the frame. The child port stays put.
+func (env shortcutEnvironment) clipFrameDetour(e *layoutgraph.Edge) bool {
+	frame := e.From
+	last := len(e.Points) - 1
+	end, bend := e.Points[last], e.Points[last-1]
+	if e.From.Container == e.To {
+		frame = e.To
+		end, bend = e.Points[0], e.Points[1]
+	}
+	axis := 0
+	if end.X == bend.X {
+		axis = 1
+	} else if end.Y != bend.Y {
+		return false
+	}
+	box := finishBox(frame.TopLeft, frame.Width, frame.Height)
+	inside, at := runPoint(end, axis)
+	outside, _ := runPoint(bend, axis)
+	inset := max(layoutgraph.FanCornerInset, layoutgraph.SidePortMarginFraction*(box[3-axis]-box[1-axis]))
+	if at < box[1-axis]+inset || at > box[3-axis]-inset || inside <= box[axis] || inside >= box[axis+2] {
+		return false
+	}
+	wall := box[axis]
+	if outside > box[axis+2] {
+		wall = box[axis+2]
+	} else if outside >= wall {
+		return false
+	}
+	tip := geo.NewPoint(wall, at)
+	if axis == 1 {
+		tip.X, tip.Y = at, wall
+	}
+	points := geo.Route{tip, end}
+	if frame == e.To {
+		points[0], points[1] = end, tip
+	}
+	if !env.clear(e, points) {
+		return false
+	}
+	e.Points = points
+	return true
 }
 
 // Keep a common shaft intact: changing the port of just one incident edge
@@ -406,6 +455,10 @@ func (paint shortcutPaint) shortenRoutes(ctx context.Context, g *layoutgraph.Gra
 			continue
 		}
 		env := paint.obstacles(g, e)
+		if e.From.IsContainer() || e.To.IsContainer() {
+			changed = env.clipFrameDetour(e) || changed
+			continue
+		}
 		tracks := env.tracks(e)
 		old := e.Length()
 		var best []*geo.Point
