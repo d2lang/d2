@@ -166,10 +166,10 @@ func finishSpacing(ctx context.Context, input seedInput, best seedResult, ranked
 	trials := [][]spacingPass{{compactFramePadding, lanes, align}}
 	if hasInteriorRun {
 		trials = append(trials, []spacingPass{searchRouteLanes})
-		if slices.ContainsFunc(g.Edges, shortcutWorthTrying) {
-			if paint, ok := shortcutPaintFor(input); ok {
-				trials = append(trials, []spacingPass{paint.shortenRoutes})
-			}
+	}
+	if slices.ContainsFunc(best.graph.Edges, shortcutWorthTrying) {
+		if paint, ok := shortcutPaintFor(input); ok {
+			trials = append(trials, []spacingPass{paint.shortenRoutes})
 		}
 	}
 	for _, passes := range trials {

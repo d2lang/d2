@@ -416,9 +416,38 @@ func refineEdgeGuarded(g *layoutgraph.Graph, e *layoutgraph.Edge, guard *routeWo
 		// │      │                 │      │
 		// └──────┘                 └──────┘
 		p := sToLShapedBendPoint(e.Points[:4])
-		doesNotPass, err := doesNotPassThroughNodesGuarded(g, []*layoutgraph.Node{e.From, e.To}, e.Points[0], p, p, e.Points[3], guard)
-		if err != nil {
-			return false, err
+		nextPt := e.Points[3]
+		if len(e.Points) > 4 {
+			nextPt = e.Points[4]
+		}
+		sameDeparture := (p.X-e.Points[0].X)*(e.Points[1].X-e.Points[0].X) >= 0 &&
+			(p.Y-e.Points[0].Y)*(e.Points[1].Y-e.Points[0].Y) >= 0
+		sameArrival := len(e.Points) != 5 ||
+			((nextPt.X-p.X)*(nextPt.X-e.Points[3].X) >= 0 &&
+				(nextPt.Y-p.Y)*(nextPt.Y-e.Points[3].Y) >= 0)
+		doesNotPass := sameDeparture && sameArrival
+		if doesNotPass {
+			var err error
+			doesNotPass, err = doesNotPassThroughNodesGuarded(g, []*layoutgraph.Node{e.From, e.To}, e.Points[0], p, p, nextPt, guard)
+			if err != nil {
+				return false, err
+			}
+		}
+		if doesNotPass {
+			related := e.From != nil && e.To != nil && (e.From.IsDescendantOf(e.To) || e.To.IsDescendantOf(e.From))
+			if !related {
+				for _, endNode := range []*layoutgraph.Node{e.From, e.To} {
+					if endNode == nil || endNode.IsInvisible || endNode.TopLeft == nil {
+						continue
+					}
+					if pointStrictlyInsideSwapBox(endNode.Box, p) ||
+						segmentEntersSwapBox(endNode.Box, e.Points[0], p) ||
+						segmentEntersSwapBox(endNode.Box, p, nextPt) {
+						doesNotPass = false
+						break
+					}
+				}
+			}
 		}
 		if doesNotPass {
 			if err := removeEdgePointsGuarded(e, guard, 1, 2, 3); err != nil {
@@ -711,6 +740,17 @@ func swapEdgesOnAdjacentSides(n *layoutgraph.Node, orientationToEdges map[geo.Or
 				return false, err
 			}
 
+			// Determine outward offset signs from n's quadrant before swapping
+			// so the offset moves corners outward away from n on all 4 quadrants.
+			xSign := 1.0
+			if b1.X < n.TopLeft.X+n.Width/2 {
+				xSign = -1.0
+			}
+			ySign := -1.0
+			if a1.Y > n.TopLeft.Y+n.Height/2 {
+				ySign = 1.0
+			}
+
 			// swap the first segment of the edges
 			swapPoints(a1, b1)
 			swapPoints(a2, b2)
@@ -727,13 +767,13 @@ func swapEdgesOnAdjacentSides(n *layoutgraph.Node, orientationToEdges map[geo.Or
 					return false, err
 				}
 			}
-			// shifts the intersection segment a bit so that it doesn't look like a crossing anymore
+			// shifts the intersection segment outward away from n so it doesn't look like a crossing anymore
 			if aIntersection.X == a2.X {
-				aIntersection.X += intersectionOffset
-				a2.X += intersectionOffset
+				aIntersection.X += xSign * intersectionOffset
+				a2.X += xSign * intersectionOffset
 			} else {
-				aIntersection.Y -= intersectionOffset
-				a2.Y -= intersectionOffset
+				aIntersection.Y += ySign * intersectionOffset
+				a2.Y += ySign * intersectionOffset
 			}
 
 			// same as above, but for the other edge
@@ -748,11 +788,31 @@ func swapEdgesOnAdjacentSides(n *layoutgraph.Node, orientationToEdges map[geo.Or
 				}
 			}
 			if bIntersection.X == b2.X {
-				bIntersection.X += intersectionOffset
-				b2.X += intersectionOffset
+				bIntersection.X += xSign * intersectionOffset
+				b2.X += xSign * intersectionOffset
 			} else {
-				bIntersection.Y -= intersectionOffset
-				b2.Y -= intersectionOffset
+				bIntersection.Y += ySign * intersectionOffset
+				b2.Y += ySign * intersectionOffset
+			}
+
+			clearA, err := doesNotPassThroughNodesGuarded(n.Graph, []*layoutgraph.Node{n}, a1, a2, a2, aIntersection, guard)
+			if err != nil {
+				return false, err
+			}
+			clearB := false
+			if clearA && !segmentEntersSwapBox(n.Box, a2, aIntersection) {
+				clearB, err = doesNotPassThroughNodesGuarded(n.Graph, []*layoutgraph.Node{n}, b1, b2, b2, bIntersection, guard)
+				if err != nil {
+					return false, err
+				}
+				if clearB && segmentEntersSwapBox(n.Box, b2, bIntersection) {
+					clearB = false
+				}
+			}
+			if !clearA || !clearB {
+				aEdge.Points = aPoints
+				bEdge.Points = bPoints
+				continue
 			}
 
 			aImproved, err := refineEdgeGuarded(n.Graph, aEdge, guard)

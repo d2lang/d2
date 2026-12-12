@@ -421,6 +421,12 @@ func reserveFrozenCorners(ports []*loopPorts, edges []*layoutgraph.Edge, selecte
 			if h > 0 && v > 0 {
 				p.horizontalOffset = max(p.horizontalOffset, h)
 				p.verticalOffset = max(p.verticalOffset, v)
+				if p.hasSourceArrowhead == nil {
+					p.hasSourceArrowhead = new(edge.HasSourceArrow())
+					p.hasTargetArrowhead = new(edge.HasTargetArrow())
+					p.sourceArrowhead = edge.SourceArrowhead
+					p.targetArrowhead = edge.TargetArrowhead
+				}
 			}
 		}
 	}
