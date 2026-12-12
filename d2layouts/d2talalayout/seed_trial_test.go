@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/lib/geo"
@@ -136,5 +137,71 @@ a.y -> c.x`
 		if direct.err != nil || replay.result.score != direct.result.score {
 			t.Fatalf("parallel reserve differs from direct replay: %+v vs %+v (%v)", replay.result.score, direct.result.score, direct.err)
 		}
+	}
+}
+
+func TestReserveLongerDetour(t *testing.T) {
+	best := seedSketch{seed: 1, internalBends: 6, externalBends: 12, crossings: 8, wire: 500}
+	alt := seedSketch{seed: 2, internalBends: 6, externalBends: 16, crossings: 5, wire: 650, staggered: true}
+	if reserveSeed(best, []seedSketch{alt}) != alt {
+		t.Fatal("missed cleaner inter-frame routing hidden behind a longer detour")
+	}
+	original := alt
+	original.seed, original.internalBends, original.externalBends = 3, 5, 19
+	if got := reserveSeed(best, []seedSketch{alt, original}); got != original {
+		t.Fatalf("fallback displaced the primary trial: %+v", got)
+	}
+	for name, change := range map[string]func(*seedSketch){
+		"no extra wire":       func(s *seedSketch) { s.wire = best.wire },
+		"no extra turns":      func(s *seedSketch) { s.externalBends = best.externalBends },
+		"extra internal turn": func(s *seedSketch) { s.internalBends++ },
+		"one crossing saved":  func(s *seedSketch) { s.crossings = best.crossings - 1 },
+	} {
+		s := alt
+		change(&s)
+		if reserveSeed(best, []seedSketch{s}).staggered {
+			t.Errorf("reserved %s", name)
+		}
+	}
+}
+
+func TestSeedAspectRatio(t *testing.T) {
+	b := alternativeMeasure{width: 160, height: 100, area: 16000, bends: 10, wire: 700, Metrics: quality.Metrics{InteriorCrossings: 12, Crossings: 12}}
+	m := alternativeMeasure{width: 150, height: 150, area: 22500, bends: 7, wire: 500, Metrics: quality.Metrics{InteriorCrossings: 5, Crossings: 6}}
+	m.corners = map[layoutgraph.EntityID][2]float64{1: {0, 4}}
+	if !betterSeedDrawing(m, b) {
+		t.Fatal("rejected a shorter, squarer drawing that more than halves crossings")
+	}
+	for name, change := range map[string]func(*alternativeMeasure){
+		"worse proportions":     func(s *alternativeMeasure) { s.width, s.height, s.area = 95, 175, 16625 },
+		"crowded tip":           func(s *alternativeMeasure) { s.corners = map[layoutgraph.EntityID][2]float64{1: {0, 4.1}} },
+		"excess area":           func(s *alternativeMeasure) { s.height, s.area = 180, 27000 },
+		"excess height":         func(s *alternativeMeasure) { s.width, s.height, s.area = 100, 210, 21000 },
+		"same wire":             func(s *alternativeMeasure) { s.wire = b.wire },
+		"fewer than half saved": func(s *alternativeMeasure) { s.InteriorCrossings, s.Crossings = 7, 8 },
+	} {
+		s := m
+		change(&s)
+		if betterSeedDrawing(s, b) {
+			t.Errorf("accepted %s", name)
+		}
+	}
+}
+
+func TestSeedCornerBudget(t *testing.T) {
+	b := alternativeMeasure{width: 110, height: 100, area: 11000, bends: 10, wire: 700, Metrics: quality.Metrics{InteriorCrossings: 12, Crossings: 12}}
+	m := alternativeMeasure{width: 100, height: 100, area: 10000, bends: 7, wire: 500, Metrics: quality.Metrics{InteriorCrossings: 5, Crossings: 6}}
+	m.corners = map[layoutgraph.EntityID][2]float64{1: {0, 4}}
+	if !betterSeedDrawing(m, b) {
+		t.Fatal("expected the second stroke of clearance tolerance only on a major crossing reduction")
+	}
+	m.corners[1] = [2]float64{0, 5}
+	if betterSeedDrawing(m, b) {
+		t.Fatal("accepted more than two strokes of corner shortfall")
+	}
+	m.corners[1] = [2]float64{0, 4}
+	m.InteriorCrossings, m.Crossings = 7, 8
+	if betterSeedDrawing(m, b) {
+		t.Fatal("gave a smaller gain the extra stroke of corner tolerance")
 	}
 }
