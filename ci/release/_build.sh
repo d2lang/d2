@@ -103,7 +103,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # TALA's faster routing, placement, scoring and pipeline passes (#3314) bring
 # macOS/amd64 to 48,432,944 bytes. Removing dagre and ELK for 1.0 should win
 # this room back: their code is about 215 KB of the binary.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48445000}
+# The combined TALA layout changes in #3318 through #3321 bring the
+# macOS/amd64 binary to 48,486,656 bytes.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48500000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
