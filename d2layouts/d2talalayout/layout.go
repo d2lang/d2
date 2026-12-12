@@ -403,6 +403,10 @@ func ordinaryLayout(workCtx context.Context, graph *d2graph.Graph, input seedInp
 	if err != nil {
 		return err
 	}
+	best, err = considerParallelStages(workCtx, graph, input, best)
+	if err != nil {
+		return err
+	}
 	best, err = considerLayoutAlternatives(workCtx, graph, input, seeds, concurrency, placementSeed, best)
 	if err != nil {
 		return err

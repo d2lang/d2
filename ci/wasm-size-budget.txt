@@ -96,5 +96,9 @@
 # The final layout and per-shape padding changes bring the pinned local build
 # to 12,812,493 raw / 4,347,222 Brotli. With refreshed Go dependencies, the
 # release candidate measures 12,822,146 raw / 4,350,758 Brotli. Allow ~1%.
-raw 12950000
-brotli 4395000
+# TALA's faster routing, placement, scoring and pipeline passes in PR #3314
+# measured 13,050,143 raw and 4,417,294 Brotli bytes in PR #3315 CI, merged
+# with master at 6d9c575. Allow ~1%. Removing dagre and ELK for 1.0 should
+# win this room back.
+raw 13180000
+brotli 4460000

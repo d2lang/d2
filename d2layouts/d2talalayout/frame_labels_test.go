@@ -123,3 +123,33 @@ func TestFrameMakesRoomForConnectionLabel(t *testing.T) {
 		}
 	}
 }
+
+// The caption can sit beside a short, bent segment on either side of a
+// fork. The return path of the other branch can pass above the title.
+func TestFrameContainsForkConnections(t *testing.T) {
+	const caption = "send the pending changes to the review queue"
+	for _, fork := range []struct{ name, body string }{
+		{"split", "start -> draft: " + caption + "\nstart -> review\ndraft -> done\nreview -> done"},
+		{"join", "start -> draft\nstart -> review\ndraft -> done: " + caption + "\nreview -> done"},
+		{"wide", "start -> draft\nstart -> review\nstart -> publish\ndraft -> done: " + caption + " before publication\nreview -> done\npublish -> done"},
+	} {
+		for _, mode := range frameLabelModes("stage") {
+			t.Run(fork.name+"/"+mode.name, func(t *testing.T) {
+				d := compileDefaultMode(t, mode.header+"stage: {\n"+fork.body+"\n}")
+				if checked := assertLabelsInsideFrames(t, d); checked != 1 {
+					t.Fatalf("checked %d captions, want 1", checked)
+				}
+				assertZeroBundleLabelOverlaps(t, d)
+				frame := shapeMap(d)["stage"]
+				box := geo.NewBox(geo.NewPoint(float64(frame.Pos.X), float64(frame.Pos.Y)), float64(frame.Width), float64(frame.Height))
+				for _, edge := range d.Connections {
+					for _, point := range edge.Route {
+						if !box.Contains(point) {
+							t.Fatalf("connection %s leaves the frame at %v", edge.ID, *point)
+						}
+					}
+				}
+			})
+		}
+	}
+}

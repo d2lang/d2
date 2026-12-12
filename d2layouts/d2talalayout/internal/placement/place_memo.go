@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/binary"
 	"math"
-	"slices"
 	"sync"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/proximity"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -472,7 +472,7 @@ func buildPlacementMemoKey(
 				nearIDs = append(nearIDs, peer.ID)
 			}
 		}
-		slices.Sort(nearIDs)
+		xsort.Ordered(nearIDs)
 		w.u32(uint32(len(nearIDs)))
 		for _, id := range nearIDs {
 			w.u64(uint64(id))
