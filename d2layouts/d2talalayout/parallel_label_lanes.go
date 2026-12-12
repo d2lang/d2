@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"math"
+	"sort"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -168,12 +169,15 @@ func findCollidingVerticalBundles(g *layoutgraph.Graph) []parallelVerticalBundle
 			out = append(out, b)
 		}
 	}
-	xsort.Func(out, func(a, b parallelVerticalBundle) int {
-		if c := cmp.Compare(a.upper.TopLeft.Y, b.upper.TopLeft.Y); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.upper.TopLeft.X, b.upper.TopLeft.X)
-	})
+	if len(out) > 1 {
+		sort.Slice(out, func(i, j int) bool {
+			a, b := out[i].upper.TopLeft, out[j].upper.TopLeft
+			if c := cmp.Compare(a.Y, b.Y); c != 0 {
+				return c < 0
+			}
+			return cmp.Less(a.X, b.X)
+		})
+	}
 	return out
 }
 

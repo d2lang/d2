@@ -131,7 +131,7 @@ func finishSpacing(ctx context.Context, input seedInput, best seedResult, ranked
 	if len(g.Nodes) < 2 || g.HasFixedNode() {
 		return best, nil
 	}
-	// All three trials model a boundary as four straight walls. A child
+	// The remaining trials model a boundary as four straight walls. A child
 	// can fit inside a circle's bounding box and still cross its outline.
 	for _, n := range g.Nodes {
 		if n.IsContainer() && !resizeBoardFlatFace(n) {
@@ -163,7 +163,11 @@ func finishSpacing(ctx context.Context, input seedInput, best seedResult, ranked
 	align := func(ctx context.Context, g *layoutgraph.Graph) (bool, error) {
 		return alignLinkedGroups(ctx, g, ranked)
 	}
-	trials := [][]spacingPass{{compactFramePadding, lanes, align}}
+	var trials [][]spacingPass
+	if step := uncrossTerminal(best.graph); step != nil {
+		trials = append(trials, []spacingPass{step})
+	}
+	trials = append(trials, []spacingPass{compactFramePadding, lanes, align})
 	if hasInteriorRun {
 		trials = append(trials, []spacingPass{searchRouteLanes})
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"math"
 	"slices"
+	"sort"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
@@ -12,7 +13,6 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
-	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
@@ -270,15 +270,18 @@ func (s *resizeSolver) solve(
 			if len(boxes) == 0 || len(boxes) > 8 || len(edge.Points) > 128 {
 				continue
 			}
-			xsort.Func(boxes, func(a, b geo.Box) int {
-				if n := a.TopLeft.Compare(b.TopLeft); n != 0 {
-					return n
-				}
-				if a.Width != b.Width {
-					return cmp.Compare(a.Width, b.Width)
-				}
-				return cmp.Compare(a.Height, b.Height)
-			})
+			if len(boxes) > 1 {
+				sort.Slice(boxes, func(i, j int) bool {
+					a, b := boxes[i], boxes[j]
+					if n := a.TopLeft.Compare(b.TopLeft); n != 0 {
+						return n < 0
+					}
+					if a.Width != b.Width {
+						return cmp.Less(a.Width, b.Width)
+					}
+					return cmp.Less(a.Height, b.Height)
+				})
+			}
 			for _, box := range boxes {
 				if detour := bypassResizeBox(edge.Points, box); detour != nil {
 					edge.Points = detour
