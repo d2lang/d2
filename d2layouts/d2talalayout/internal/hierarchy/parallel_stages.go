@@ -163,9 +163,10 @@ func (plan *parallelStages) collect(g *layoutgraph.Graph) bool {
 func (plan *parallelStages) place(g *layoutgraph.Graph) bool {
 	source, sink, order := plan.source, plan.sink, plan.order
 	heights, rank := plan.heights, plan.rank
-	// Leave one marker pitch per side port plus a corner inset at both
-	// ends. Never stretch an authored dimension to make the fan fit.
-	need := float64(len(order)/2+1) * layoutgraph.FanCornerInset
+	// The centered fan must leave both a marker pitch and the open-side
+	// margin at each corner. Never stretch an authored dimension to fit it.
+	span := float64(len(order)/2-1) * layoutgraph.FanCornerInset
+	need := max(span+2*layoutgraph.FanCornerInset, math.Ceil(span/(1-2*layoutgraph.SidePortMarginFraction)))
 	for _, hub := range []*layoutgraph.Node{source, sink} {
 		if need > hub.Height {
 			if hub.DesiredHeight != nil || need-hub.Height > layoutgraph.MinFaceGrowthBudget {

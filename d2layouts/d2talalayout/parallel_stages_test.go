@@ -3,6 +3,7 @@ package d2talalayout
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -130,5 +131,22 @@ func TestParallelStagesRejectIncompatibleConstraints(t *testing.T) {
 				t.Fatalf("unexpected trial %v, error %v", trial != nil, err)
 			}
 		})
+	}
+}
+
+// With twenty arrivals on each side, the outer port is 152px from
+// center. A 336px hub leaves 16px at the corner but falls short of 5%.
+func TestParallelStagesTallHubMargins(t *testing.T) {
+	var chains strings.Builder
+	for i := range 40 {
+		fmt.Fprintf(&chains, "s -> lane%d.a -> lane%d.b -> t\n", i, i)
+	}
+	chains.WriteString("lane0.a -> lane1.b\n")
+	for _, height := range []int{336, 340} {
+		src := chains.String() + fmt.Sprintf("s.height: %d\nt.height: %d\n", height, height)
+		trial, err := hierarchy.ParallelStageCandidate(t.Context(), compileAuditGraph(t, src))
+		if err != nil || (trial != nil) != (height == 340) {
+			t.Fatalf("height %d: got candidate %v, error %v", height, trial != nil, err)
+		}
 	}
 }
