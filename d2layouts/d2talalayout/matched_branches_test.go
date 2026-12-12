@@ -195,3 +195,31 @@ func TestMatchedBranchesReserveWideFanPorts(t *testing.T) {
 		})
 	}
 }
+
+func TestMatchedBranchesPreferClearWideFan(t *testing.T) {
+	// A compact placement wraps branches around the fork and join. Allow
+	// the clean two-row layout to spend extra space for a clear handoff.
+	destinations := []int{12, 5, 11, 2, 6, 0, 8, 9, 3, 7, 1, 10, 4}
+	var src strings.Builder
+	src.WriteString("Source: {\n")
+	for i := range destinations {
+		fmt.Fprintf(&src, "begin -> A%02d_0\n", i)
+	}
+	src.WriteString("}\nTarget: {\n")
+	for i := range destinations {
+		fmt.Fprintf(&src, "B%02d_0 -> finish\nB%02d_0: Item%s\n", i, i, strings.Repeat("M", i%7))
+	}
+	src.WriteString("}\n")
+	for i, j := range destinations {
+		fmt.Fprintf(&src, "Source.A%02d_0 -> Target.B%02d_0: Job\n", i, j)
+	}
+	g := handoffGraph(t, src.String())
+	if err := Layout(t.Context(), g, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range g.Edges {
+		if e.Src.Parent != e.Dst.Parent && (len(e.Route) != 2 || math.Abs(e.Route[0].X-e.Route[1].X) > 1) {
+			t.Errorf("expected a straight vertical handoff for %s, got %d points", e.AbsID(), len(e.Route))
+		}
+	}
+}

@@ -196,7 +196,14 @@ func considerPipeline(ctx context.Context, source *d2graph.Graph, input seedInpu
 		}
 		_, bends := bandConnections(trial)
 		if improvedCross {
-			if cand.score.area > best.score.area*1.15 {
+			// A wide split can be compact only because its branches wrap
+			// around the hubs. Spend more space when the shared lanes
+			// completely untangle a bundle. Keep the route length cap.
+			areaLimit := 1.15
+			if matched && prior.InteriorCrossings >= 4 && cur.InteriorCrossings == 0 && cur.Crossings == 0 {
+				areaLimit = 1.45
+			}
+			if cand.score.area > best.score.area*areaLimit {
 				return best, nil
 			}
 		} else {
