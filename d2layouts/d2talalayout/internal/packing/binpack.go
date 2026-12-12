@@ -845,17 +845,12 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 						txn.Rollback()
 						return packingScore{}, false, err
 					}
-					topLeftInside, err := binPackPointInHierarchy(hierarchyBoxes, &tl, guard)
+					overlapsHierarchy, err := binPackBoxOverlapsHierarchy(hierarchyBoxes, tl, br, guard)
 					if err != nil {
 						txn.Rollback()
 						return packingScore{}, false, err
 					}
-					bottomRightInside, err := binPackPointInHierarchy(hierarchyBoxes, &br, guard)
-					if err != nil {
-						txn.Rollback()
-						return packingScore{}, false, err
-					}
-					if topLeftInside || bottomRightInside {
+					if overlapsHierarchy {
 						is = true
 						break
 					}

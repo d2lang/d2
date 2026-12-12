@@ -1177,10 +1177,7 @@ func (g *Graph) syncNested() {
 			// also care to give container children padding
 			for _, cn := range c.Nodes {
 				if cn.isContainer {
-					padding := g.containerPadding(cn, true)
-					for _, child := range g.Containers[cn] {
-						child.moveNodeWithChildren(padding.left, padding.top)
-					}
+					cn.positionContainerChildren(true)
 				}
 			}
 		}

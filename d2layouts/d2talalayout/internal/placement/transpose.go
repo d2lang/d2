@@ -168,7 +168,7 @@ func transpose(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph.Node
 		if len(reachableNodesA) >= len(reachableNodesB) {
 			if edgeAbductions == nil {
 				curr := node
-				for curr.OwningContainer() != ancestorB {
+				for curr.OwningContainer() != ancestorA {
 					curr = curr.OwningContainer()
 				}
 
@@ -187,7 +187,7 @@ func transpose(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph.Node
 		} else {
 			if edgeAbductions == nil {
 				curr := node
-				for curr.OwningContainer() != ancestorA {
+				for curr.OwningContainer() != ancestorB {
 					curr = curr.OwningContainer()
 				}
 

@@ -182,6 +182,19 @@ func binPackHierarchyBoxes(packed []layoutgraph.Nodes, guard *limits.WorkGuard) 
 	return boxes, guard.Finish()
 }
 
+func binPackBoxOverlapsHierarchy(boxes []binPackHierarchyBox, tl, br geo.Point, guard *limits.WorkGuard) (bool, error) {
+	for _, box := range boxes {
+		if err := guard.Step(); err != nil {
+			return false, err
+		}
+		if tl.X <= box.bottomRight.X && br.X >= box.topLeft.X &&
+			tl.Y <= box.bottomRight.Y && br.Y >= box.topLeft.Y {
+			return true, nil
+		}
+	}
+	return false, guard.Finish()
+}
+
 func binPackPointInHierarchy(boxes []binPackHierarchyBox, point *geo.Point, guard *limits.WorkGuard) (bool, error) {
 	if point == nil {
 		return false, invariant.New("BinPack hierarchy check received a nil point")
