@@ -149,7 +149,7 @@ func runLocalSeed(
 	index int,
 	seed int64,
 ) localSeedAttempt {
-	return runLocalSeedOptions(ctx, input, index, seed, false)
+	return runLocalSeedOptions(ctx, input, index, seed, false, nil)
 }
 
 func runLocalSeedOptions(
@@ -158,6 +158,7 @@ func runLocalSeedOptions(
 	index int,
 	seed int64,
 	capturePreGap bool,
+	check func(context.Context, *layoutgraph.Graph) error,
 ) (attempt localSeedAttempt) {
 	attempt.index = index
 	attempt.seed = seed
@@ -178,7 +179,7 @@ func runLocalSeedOptions(
 		trialCtx = hierarchy.WithKeywordOrderProbe(trialCtx, &keywordProbe)
 	}
 	trialCtx = engine.WrapFastContext(trialCtx)
-	opts := engine.LayoutOptions{Seed: seed}
+	opts := engine.LayoutOptions{Seed: seed, CheckPlacement: check}
 	var preGap *engine.PreGapCheckpoint
 	if capturePreGap && !layoutgraph.HasTransactionWorkGuard(ctx) {
 		opts.PreGapCheckpoint = &preGap
@@ -216,6 +217,10 @@ func coordinateLocalSeeds(ctx context.Context, seeds []int64, concurrency int, r
 	var best seedResult
 	attemptErrors := make([]error, len(seeds))
 	attemptSeeds(seeds, concurrency, run, func(attempt localSeedAttempt) {
+		if attempt.err == errUnpromisingSeed {
+			// Both reference attempts have already succeeded.
+			return
+		}
 		if attempt.err != nil {
 			attemptErrors[attempt.index] = fmt.Errorf("seed %d: %w", attempt.seed, attempt.err)
 			return
@@ -247,13 +252,14 @@ func coordinateLocalSeeds(ctx context.Context, seeds []int64, concurrency int, r
 
 func runLocalSeeds(ctx context.Context, input seedInput, seeds []int64, concurrency int) (seedResult, error) {
 	return coordinateLocalSeeds(ctx, seeds, concurrency, func(index int, seed int64) localSeedAttempt {
-		return runLocalSeedOptions(ctx, input, index, seed, true)
+		return runLocalSeedOptions(ctx, input, index, seed, true, nil)
 	})
 }
 
-// Layout runs every configured seed locally, selects the best complete result
-// deterministically, and then atomically applies it to graph. It never selects
-// a result from only a timing-dependent subset of the configured seeds. The
+// Layout starts every configured seed locally and atomically applies the
+// best complete result. A later seed can stop after placement when the
+// first two layouts give strong evidence against it. The decision depends
+// only on configured order and geometry, never on worker timing. The
 // caller must not mutate graph concurrently.
 func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error) {
 	defer recoverAsError("layout", &err)

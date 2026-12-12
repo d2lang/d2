@@ -318,7 +318,7 @@ func considerInterfaceAnchors(
 		if err := ctx.Err(); err != nil {
 			return anchorOutcome{cancelErr: err}
 		}
-		attempt := runLocalSeedOptions(anchoredCtx, input, idx, seed, true)
+		attempt := runLocalSeedOptions(anchoredCtx, input, idx, seed, true, nil)
 		if attempt.err != nil {
 			if isContextCancelErr(ctx, attempt.err) {
 				return anchorOutcome{cancelErr: attempt.err}
