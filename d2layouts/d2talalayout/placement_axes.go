@@ -674,17 +674,25 @@ func considerKeywordFlowAxisBars(
 				if att.result.keywordOrderDiffers {
 					anyKw = true
 				}
-				rawCand := att.result
-				rawCand.seed = att.seed
-				if finished, err := finishSelectedLayout(runCtx, source, input, rawCand, refineRoutes); err == nil {
-					considerCandidate(runCtx, finished, att.seed, kwOrd)
-				}
 				if q, err := quality.Inspect(runCtx, att.result.graph); err == nil {
 					ranked = append(ranked, rankedAttempt{
 						attempt: att,
 						hard:    q.NodeOverlaps + q.TextOcclusions + q.RouteObstructions,
 						cross:   q.InteriorCrossings,
 					})
+				}
+				rawClone, err := layoutgraph.Clone(runCtx, att.result.graph)
+				if err != nil {
+					if ctx.Err() != nil {
+						return false, ctx.Err()
+					}
+					continue
+				}
+				rawCand := att.result
+				rawCand.graph = rawClone
+				rawCand.seed = att.seed
+				if finished, err := finishSelectedLayout(runCtx, source, input, rawCand, refineRoutes); err == nil {
+					considerCandidate(runCtx, finished, att.seed, kwOrd)
 				}
 			}
 			for i := 1; i < len(ranked); i++ {

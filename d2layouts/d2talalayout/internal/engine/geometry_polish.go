@@ -582,7 +582,9 @@ func polishConcaveLNotchContainers(g *layoutgraph.Graph, guard *limits.WorkGuard
 		for _, ch := range children {
 			origPos[ch] = *ch.TopLeft
 		}
+		origContTL := *cont.TopLeft
 		origContBox := cont.Box
+		origContBox.TopLeft = &origContTL
 
 		flipVert := vertUndirected &&
 			((wantIsoBottom && !wantIsoTop && foldLeaf.TopLeft.Y < hub.TopLeft.Y) ||
@@ -679,7 +681,9 @@ func polishConcaveLNotchContainers(g *layoutgraph.Graph, guard *limits.WorkGuard
 			for ch, pt := range origPos {
 				*ch.TopLeft = pt
 			}
-			cont.Box = origContBox
+			*cont.TopLeft = origContTL
+			cont.Width = origContBox.Width
+			cont.Height = origContBox.Height
 			continue
 		}
 		changed = true
@@ -977,12 +981,16 @@ func polishProtrudingExternalLeaves(
 			}
 
 			origX := n.TopLeft.X
+			origContTL := *cont.TopLeft
 			origContBox := cont.Box
+			origContBox.TopLeft = &origContTL
 			n.TopLeft.X = chosenX
 			cont.WrapChildren()
 			if cont.Width >= origContBox.Width-30.0 || containerCollidesExternal(g, cont) {
 				n.TopLeft.X = origX
-				cont.Box = origContBox
+				*cont.TopLeft = origContTL
+				cont.Width = origContBox.Width
+				cont.Height = origContBox.Height
 				continue
 			}
 
