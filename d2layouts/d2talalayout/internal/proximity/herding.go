@@ -117,10 +117,10 @@ func AssignHerds(ctx context.Context, graph *layoutgraph.Graph, root *layoutgrap
 					}
 					if preferred == cousin.HerdAssignment.Orientation {
 						node.HerdAssignment.PairSameSide(uncle)
-						cousin.HerdAssignment.PairSameSide(uncle)
+						cousin.HerdAssignment.PairSameSide(root)
 					} else {
 						node.HerdAssignment.PairOppositeSide(uncle)
-						cousin.HerdAssignment.PairOppositeSide(uncle)
+						cousin.HerdAssignment.PairOppositeSide(root)
 					}
 				}
 			}

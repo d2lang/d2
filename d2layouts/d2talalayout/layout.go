@@ -359,7 +359,7 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		}
 	}
 	preAnchored := best.graph
-	best, err = considerInterfaceAnchors(workCtx, graph, input, seeds, best)
+	best, err = considerInterfaceAnchors(workCtx, graph, input, seeds, placementSeed, best)
 	if err != nil {
 		return err
 	}
@@ -451,6 +451,7 @@ func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput
 		}
 		result, err := evaluateSeedResult(workCtx, input, candidate)
 		if err == nil {
+			result.seed = best.seed
 			compound = result
 		}
 		return result, err
@@ -470,7 +471,11 @@ func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput
 			if err != nil {
 				return seedResult{}, err
 			}
-			return evaluateSeedResult(workCtx, input, candidate)
+			result, err := evaluateSeedResult(workCtx, input, candidate)
+			if err == nil {
+				result.seed = selected.seed
+			}
+			return result, err
 		})
 		if err != nil {
 			return err
@@ -507,7 +512,11 @@ func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput
 				if err != nil {
 					return seedResult{}, err
 				}
-				return evaluateSeedResult(workCtx, input, candidate)
+				result, err := evaluateSeedResult(workCtx, input, candidate)
+				if err == nil {
+					result.seed = placed.seed
+				}
+				return result, err
 			})
 			if err != nil {
 				return err
