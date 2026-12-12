@@ -10,7 +10,6 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
-	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/shape"
@@ -147,7 +146,7 @@ func countForwardCrosshatches(g *layoutgraph.Graph) int {
 }
 
 func snapshotElasticQuality(ctx context.Context, res seedResult) (elasticQualitySnapshot, error) {
-	m, err := quality.Inspect(ctx, res.graph)
+	m, err := res.inspectQuality(ctx)
 	if err != nil {
 		return elasticQualitySnapshot{}, err
 	}
@@ -520,55 +519,28 @@ func considerElasticStretch(
 			}
 			return incumbent, beforeSnap, false, nil
 		}
-		if elasticStretchImproves(beforeSnap.area, bestSnap, snap) {
-			return cand, snap, true, nil
-		}
-		return incumbent, beforeSnap, false, nil
+		return cand, snap, true, nil
 	}
 
 	return refineSeedResult(ctx, incumbent, func() (seedResult, error) {
 		candCtx := routing.WithElasticMultiPorts(ctx)
 
+		type candidateJob func() (*layoutgraph.Graph, error)
+		var jobsBuf [6]candidateJob
+		jobs := jobsBuf[:0]
+
 		// Candidate 0: Multi-port OVG reroute with 0px node growth.
 		if !cleanWithoutBus && hasBusyMultiPortFace {
-			if err := ctx.Err(); err != nil {
-				return seedResult{}, err
-			}
-			graph0, err := engine.MultiPortRerouteCandidate(candCtx, incumbent.graph, incumbent.elasticDirected)
-			if err != nil {
-				if isContextCancelErr(ctx, err) {
-					return seedResult{}, err
-				}
-			} else {
-				cand, snap, ok, evalErr := evaluateCandidate(graph0)
-				if evalErr != nil {
-					return seedResult{}, evalErr
-				}
-				if ok {
-					best, bestSnap = cand, snap
-				}
-			}
+			jobs = append(jobs, func() (*layoutgraph.Graph, error) {
+				return engine.MultiPortRerouteCandidate(candCtx, incumbent.graph, incumbent.elasticDirected)
+			})
 		}
 
 		// Candidate A: Label-safe corridor elastic stretch (0 container growth).
 		if !cleanWithoutBus {
-			if err := ctx.Err(); err != nil {
-				return seedResult{}, err
-			}
-			graphA, err := engine.CorridorStretchCandidate(candCtx, incumbent.graph, input.graph, incumbent.elasticDirected)
-			if err != nil {
-				if isContextCancelErr(ctx, err) {
-					return seedResult{}, err
-				}
-			} else {
-				cand, snap, ok, evalErr := evaluateCandidate(graphA)
-				if evalErr != nil {
-					return seedResult{}, evalErr
-				}
-				if ok {
-					best, bestSnap = cand, snap
-				}
-			}
+			jobs = append(jobs, func() (*layoutgraph.Graph, error) {
+				return engine.CorridorStretchCandidate(candCtx, incumbent.graph, input.graph, incumbent.elasticDirected)
+			})
 		}
 
 		// Candidate B: Routed-stress elastic stretch with 1D container sibling-push.
@@ -577,68 +549,26 @@ func considerElasticStretch(
 			candBExp = busExpansions
 		}
 		if len(candBExp) > 0 {
-			if err := ctx.Err(); err != nil {
-				return seedResult{}, err
-			}
-			graphB, err := engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, candBExp, incumbent.elasticDirected)
-			if err != nil {
-				if isContextCancelErr(ctx, err) {
-					return seedResult{}, err
-				}
-			} else {
-				cand, snap, ok, evalErr := evaluateCandidate(graphB)
-				if evalErr != nil {
-					return seedResult{}, evalErr
-				}
-				if ok {
-					best, bestSnap = cand, snap
-				}
-			}
+			jobs = append(jobs, func() (*layoutgraph.Graph, error) {
+				return engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, candBExp, incumbent.elasticDirected)
+			})
 		}
 
 		// Candidate B2: Isolated bus-bar stretch when combined expansions did not
 		// apply cleanly (prevents an unrelated hub stretch from blocking a bus bar).
 		if !cleanWithoutBus && len(busExpansions) > 0 && len(candBExp) > len(busExpansions) {
-			if err := ctx.Err(); err != nil {
-				return seedResult{}, err
-			}
-			graphB2, err := engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, busExpansions, incumbent.elasticDirected)
-			if err != nil {
-				if isContextCancelErr(ctx, err) {
-					return seedResult{}, err
-				}
-			} else {
-				cand, snap, ok, evalErr := evaluateCandidate(graphB2)
-				if evalErr != nil {
-					return seedResult{}, evalErr
-				}
-				if ok {
-					best, bestSnap = cand, snap
-				}
-			}
+			jobs = append(jobs, func() (*layoutgraph.Graph, error) {
+				return engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, busExpansions, incumbent.elasticDirected)
+			})
 		}
 
 		// Candidate B3: Isolated crowded/hidden-terminal stretch when combined
 		// expansions did not improve (prevents speculative high-detour stretches
 		// on uncrowded leaves from introducing crossings and blocking hub relief).
 		if !cleanWithoutBus && len(crowdedExpansions) > 0 && len(candBExp) > len(crowdedExpansions) {
-			if err := ctx.Err(); err != nil {
-				return seedResult{}, err
-			}
-			graphB3, err := engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, crowdedExpansions, incumbent.elasticDirected)
-			if err != nil {
-				if isContextCancelErr(ctx, err) {
-					return seedResult{}, err
-				}
-			} else {
-				cand, snap, ok, evalErr := evaluateCandidate(graphB3)
-				if evalErr != nil {
-					return seedResult{}, evalErr
-				}
-				if ok {
-					best, bestSnap = cand, snap
-				}
-			}
+			jobs = append(jobs, func() (*layoutgraph.Graph, error) {
+				return engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, crowdedExpansions, incumbent.elasticDirected)
+			})
 		}
 
 		// Candidate C: Routing-driven axis-aware Pass-2 relayout.
@@ -647,24 +577,76 @@ func considerElasticStretch(
 			canRelayout = false
 		}
 		if anyFeedbackStretch && canRelayout {
+			jobs = append(jobs, func() (*layoutgraph.Graph, error) {
+				return engine.Layout(candCtx, input.graph, engine.LayoutOptions{
+					Seed:         incumbent.seed,
+					PrescaleCaps: feedbackCaps,
+				})
+			})
+		}
+
+		if len(jobs) > 0 {
 			if err := ctx.Err(); err != nil {
 				return seedResult{}, err
 			}
-			graphC, err := engine.Layout(candCtx, input.graph, engine.LayoutOptions{
-				Seed:         incumbent.seed,
-				PrescaleCaps: feedbackCaps,
-			})
-			if err != nil {
-				if isContextCancelErr(ctx, err) {
-					return seedResult{}, err
+			_, hasTxGuard, _ := layoutgraph.ExistingTransactionWorkGuard(candCtx, "")
+			type candidateOutcome struct {
+				cand      seedResult
+				snap      elasticQualitySnapshot
+				valid     bool
+				cancelErr error
+				panicked  bool
+				panicVal  any
+			}
+			var outcomes [6]candidateOutcome
+			runOne := func(i int) {
+				defer func() {
+					if r := recover(); r != nil {
+						outcomes[i].panicked = true
+						outcomes[i].panicVal = r
+					}
+				}()
+				if err := ctx.Err(); err != nil {
+					outcomes[i].cancelErr = err
+					return
 				}
-			} else {
-				cand, snap, ok, evalErr := evaluateCandidate(graphC)
+				graph, err := jobs[i]()
+				if err != nil {
+					if isContextCancelErr(ctx, err) {
+						outcomes[i].cancelErr = err
+					}
+					return
+				}
+				cand, snap, valid, evalErr := evaluateCandidate(graph)
 				if evalErr != nil {
-					return seedResult{}, evalErr
+					outcomes[i].cancelErr = evalErr
+					return
 				}
-				if ok {
-					best, bestSnap = cand, snap
+				outcomes[i].cand = cand
+				outcomes[i].snap = snap
+				outcomes[i].valid = valid
+			}
+			if len(jobs) > 1 && !hasTxGuard {
+				incumbent.graph.MarkSharedInput()
+				runParallelTasks(len(jobs), runOne)
+			} else {
+				for i := range jobs {
+					runOne(i)
+					if outcomes[i].panicked || outcomes[i].cancelErr != nil {
+						break
+					}
+				}
+			}
+			for i := range jobs {
+				o := &outcomes[i]
+				if o.panicked {
+					panic(o.panicVal)
+				}
+				if o.cancelErr != nil {
+					return seedResult{}, o.cancelErr
+				}
+				if o.valid && elasticStretchImproves(beforeSnap.area, bestSnap, o.snap) {
+					best, bestSnap = o.cand, o.snap
 				}
 			}
 		}
@@ -679,11 +661,11 @@ func considerElasticStretch(
 						return seedResult{}, errBus
 					}
 				} else if graphBus != nil && graphBus != best.graph {
-					candBus, snapBus, okBus, evalErrBus := evaluateCandidate(graphBus)
+					candBus, snapBus, validBus, evalErrBus := evaluateCandidate(graphBus)
 					if evalErrBus != nil {
 						return seedResult{}, evalErrBus
 					}
-					if okBus {
+					if validBus && elasticStretchImproves(beforeSnap.area, bestSnap, snapBus) {
 						best, bestSnap = candBus, snapBus
 					}
 				}

@@ -35,9 +35,7 @@ func TestBestRoutePreservesCancellation(t *testing.T) {
 }
 
 func TestCollectRouteFlavorResponsesPreservesCancellation(t *testing.T) {
-	responses := make(chan routeFlavorResult)
-	close(responses)
-	got, err := collectRouteFlavorResponses(canceledContext(), responses, func() {})
+	got, err := finalizeRouteFlavorResults(canceledContext(), nil)
 	if got != nil {
 		t.Fatalf("responses = %v, want nil", got)
 	}

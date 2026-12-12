@@ -624,7 +624,9 @@ func refineVerticalParallelBundle(g *layoutgraph.Graph, b parallelVerticalBundle
 	}
 
 	// Refit any enclosing ancestor containers if routes or labels now need more horizontal room.
-	refitEnclosingContainersHorizontally(g, b.upper, b.lower, bundleMinX, bundleMaxX)
+	if !refitEnclosingContainersHorizontally(g, b.upper, b.lower, bundleMinX, bundleMaxX) {
+		return false
+	}
 	return true
 }
 
@@ -773,11 +775,26 @@ func solveStaggeredCentered(b parallelVerticalBundle, faceLo, faceHi, limitLo, l
 		portX[i] = min(portX[i], portX[i+1]-portPitch)
 	}
 
+	// Round port and shaft X coordinates before minArm expansion and depth
+	// counting so straight vs bracketed classification matches route emission
+	// (preventing .5 rounding-boundary mismatches that create 1px micro-jogs
+	// and negative bracket depth underflow).
+	for i := range k {
+		px := math.Round(portX[i])
+		if math.Abs(shaftX[i]-portX[i]) <= 0.5 {
+			portX[i] = px
+			shaftX[i] = px
+		} else {
+			portX[i] = px
+			shaftX[i] = math.Round(shaftX[i])
+		}
+	}
+
 	// Avoid tiny jogs (< minArm) on bracketed lanes so every orthogonal bracket
 	// has crisp room for both 10px rounded corners.
 	for i := 0; i < k; i++ {
 		if shaftX[i] < portX[i]-0.5 && portX[i]-shaftX[i] < minArm {
-			shift := minArm - (portX[i] - shaftX[i])
+			shift := math.Ceil(minArm - (portX[i] - shaftX[i]))
 			for j := 0; j <= i; j++ {
 				shaftX[j] -= shift
 			}
@@ -785,7 +802,7 @@ func solveStaggeredCentered(b parallelVerticalBundle, faceLo, faceHi, limitLo, l
 	}
 	for i := k - 1; i >= 0; i-- {
 		if shaftX[i] > portX[i]+0.5 && shaftX[i]-portX[i] < minArm {
-			shift := minArm - (shaftX[i] - portX[i])
+			shift := math.Ceil(minArm - (shaftX[i] - portX[i]))
 			for j := i; j < k; j++ {
 				shaftX[j] += shift
 			}
@@ -896,8 +913,11 @@ func canExpandVerticalGap(g *layoutgraph.Graph, b parallelVerticalBundle, deltaY
 			}
 			continue
 		}
-		// Reject if any non-ancestor node straddles the cut line vertically.
-		if n.TopLeft.Y < yCut && n.TopLeft.Y+n.Height > yCut {
+		// Reject if any non-ancestor node straddles or ends on the cut line
+		// vertically: expandVerticalGap leaves nodes with TopLeft.Y < yCut
+		// stationary while shifting route points with pt.Y >= yCut, which would
+		// detach bottom-face ports of a node whose bottom lies on yCut.
+		if n.TopLeft.Y < yCut && n.TopLeft.Y+n.Height >= yCut {
 			return false
 		}
 	}
@@ -960,22 +980,55 @@ func isSelfContainedTopContainer(g *layoutgraph.Graph, anc *layoutgraph.Node) bo
 	return true
 }
 
-func refitEnclosingContainersHorizontally(g *layoutgraph.Graph, upper, lower *layoutgraph.Node, minX, maxX float64) {
+type wallPortMove struct {
+	pt   *geo.Point
+	newX float64
+}
+
+func refitEnclosingContainersHorizontally(g *layoutgraph.Graph, upper, lower *layoutgraph.Node, minX, maxX float64) bool {
 	const pad = 24.0
+	type pendingRefit struct {
+		anc                 *layoutgraph.Node
+		origLeft, origRight float64
+		wantLeft, wantRight float64
+		selfContained       bool
+		portMoves           []wallPortMove
+	}
+	var steps []pendingRefit
+	curMinX, curMaxX := minX, maxX
 	for anc := upper.Container; anc != nil; anc = anc.Container {
 		if !isAncestorOf(anc, lower) || anc.TopLeft == nil {
 			break
 		}
 		if anc.Shape.AspectRatio1() {
-			minX = min(minX, anc.TopLeft.X)
-			maxX = max(maxX, anc.TopLeft.X+anc.Width)
+			curMinX = min(curMinX, anc.TopLeft.X)
+			curMaxX = max(curMaxX, anc.TopLeft.X+anc.Width)
 			continue
 		}
 		origLeft := anc.TopLeft.X
 		origRight := anc.TopLeft.X + anc.Width
-		wantLeft := min(origLeft, math.Floor(minX-pad))
-		wantRight := max(origRight, math.Ceil(maxX+pad))
-		if isSelfContainedTopContainer(g, anc) && (wantLeft < origLeft || wantRight > origRight) {
+		wantLeft := min(origLeft, math.Floor(curMinX-pad))
+		wantRight := max(origRight, math.Ceil(curMaxX+pad))
+		selfContained := isSelfContainedTopContainer(g, anc)
+		var moves []wallPortMove
+		if !selfContained && (wantLeft < origLeft || wantRight > origRight) {
+			var ok bool
+			moves, ok = planDirectContainerWallPortMoves(g, anc, origLeft, origRight, wantLeft, wantRight)
+			if !ok {
+				return false
+			}
+		}
+		steps = append(steps, pendingRefit{
+			anc: anc, origLeft: origLeft, origRight: origRight,
+			wantLeft: wantLeft, wantRight: wantRight,
+			selfContained: selfContained, portMoves: moves,
+		})
+		curMinX = min(curMinX, wantLeft)
+		curMaxX = max(curMaxX, wantRight)
+	}
+	for _, st := range steps {
+		anc, origLeft, origRight, wantLeft, wantRight := st.anc, st.origLeft, st.origRight, st.wantLeft, st.wantRight
+		if st.selfContained && (wantLeft < origLeft || wantRight > origRight) {
 			// If widening leftward would encroach on a sibling or wire to the left,
 			// shift anc's interior rightward so anc stays clear of left obstacles
 			// and only expands rightward.
@@ -1028,12 +1081,58 @@ func refitEnclosingContainersHorizontally(g *layoutgraph.Graph, upper, lower *la
 				pushExteriorSiblingsRight(g, anc, origRight)
 			}
 		} else if wantLeft < origLeft || wantRight > origRight {
+			for _, mv := range st.portMoves {
+				mv.pt.X = mv.newX
+			}
 			anc.TopLeft.X = wantLeft
 			anc.Width = wantRight - wantLeft
 		}
-		minX = min(minX, anc.TopLeft.X)
-		maxX = max(maxX, anc.TopLeft.X+anc.Width)
 	}
+	return true
+}
+
+// planDirectContainerWallPortMoves validates that every direct edge attached to
+// anc's left/right walls can slide cleanly along a horizontal exterior leg onto
+// the widened border. If any attached port cannot be slid cleanly (e.g., curved
+// or loop edge, non-rectangular container, inward port, or bend swallowed by
+// the expansion), it returns ok=false without mutating any edge.
+func planDirectContainerWallPortMoves(g *layoutgraph.Graph, anc *layoutgraph.Node, origLeft, origRight, wantLeft, wantRight float64) ([]wallPortMove, bool) {
+	var moves []wallPortMove
+	checkEnd := func(e *layoutgraph.Edge, pt, adj *geo.Point) bool {
+		if pt == nil || adj == nil {
+			return false
+		}
+		if wantLeft < origLeft && math.Abs(pt.X-origLeft) <= 1.0 {
+			if !anc.Shape.IsRectangular() || e.IsCurve || e.IsLoop() ||
+				math.Abs(adj.Y-pt.Y) > 0.5 || adj.X >= wantLeft-1.0 {
+				return false
+			}
+			moves = append(moves, wallPortMove{pt: pt, newX: wantLeft})
+		} else if wantRight > origRight && math.Abs(pt.X-origRight) <= 1.0 {
+			if !anc.Shape.IsRectangular() || e.IsCurve || e.IsLoop() ||
+				math.Abs(adj.Y-pt.Y) > 0.5 || adj.X <= wantRight+1.0 {
+				return false
+			}
+			moves = append(moves, wallPortMove{pt: pt, newX: wantRight})
+		}
+		return true
+	}
+	for _, e := range g.Edges {
+		if e == nil || e.IsInvisible || len(e.Points) < 2 {
+			continue
+		}
+		if e.From == anc {
+			if !checkEnd(e, e.Points[0], e.Points[1]) {
+				return nil, false
+			}
+		}
+		if e.To == anc {
+			if !checkEnd(e, e.Points[len(e.Points)-1], e.Points[len(e.Points)-2]) {
+				return nil, false
+			}
+		}
+	}
+	return moves, true
 }
 
 func shiftContainerInteriorRight(g *layoutgraph.Graph, anc *layoutgraph.Node, dx float64) {

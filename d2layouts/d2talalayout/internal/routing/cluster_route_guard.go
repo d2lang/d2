@@ -53,6 +53,152 @@ func estimateRouteCostBreakdownGuarded(edges layoutgraph.Edges, edge *layoutgrap
 }
 
 func routeIntersectsNodeGuarded(nodes layoutgraph.Nodes, edge *layoutgraph.Edge, guard workBudget) (bool, error) {
+	var skipBuf [16]*layoutgraph.Node
+	skipLen := 0
+	skipOverflow := false
+	addAncestors := func(start *layoutgraph.Node) {
+		for cur := start; cur != nil; {
+			for i := 0; i < skipLen; i++ {
+				if skipBuf[i] == cur {
+					return
+				}
+			}
+			if skipLen == len(skipBuf) {
+				skipOverflow = true
+				return
+			}
+			skipBuf[skipLen] = cur
+			skipLen++
+			if cur.Container != nil {
+				cur = cur.Container
+			} else if cur.Cluster != nil {
+				cur = cur.Cluster.Vessel
+			} else if cur.Sequence != nil {
+				cur = cur.Sequence.Vessel
+			} else {
+				return
+			}
+		}
+	}
+	addAncestors(edge.From)
+	addAncestors(edge.To)
+
+	if searchGuard, ok := guard.(*routeSearchWorkGuard); ok {
+		workFastLimit := searchGuard.fastLimit()
+		pts := edge.Points
+		if len(pts) == 2 && pts[0] != nil && pts[1] != nil && !skipOverflow {
+			x1, y1 := pts[0].X, pts[0].Y
+			x2, y2 := pts[1].X, pts[1].Y
+			if skipLen == 2 {
+				s0, s1 := skipBuf[0], skipBuf[1]
+				for _, otherNode := range nodes {
+					if searchGuard.used < workFastLimit {
+						searchGuard.used++
+					} else {
+						if err := searchGuard.step(); err != nil {
+							return false, err
+						}
+						workFastLimit = searchGuard.fastLimit()
+					}
+					if otherNode.IsInvisible || otherNode == s0 || otherNode == s1 {
+						continue
+					}
+					if searchGuard.used < workFastLimit {
+						searchGuard.used++
+					} else {
+						if err := searchGuard.step(); err != nil {
+							return false, err
+						}
+						workFastLimit = searchGuard.fastLimit()
+					}
+					if otherNode.PassesThroughCoords(x1, y1, x2, y2) {
+						return true, nil
+					}
+				}
+				return false, nil
+			}
+			skip := skipBuf[:skipLen]
+			for _, otherNode := range nodes {
+				if searchGuard.used < workFastLimit {
+					searchGuard.used++
+				} else {
+					if err := searchGuard.step(); err != nil {
+						return false, err
+					}
+					workFastLimit = searchGuard.fastLimit()
+				}
+				if otherNode.IsInvisible {
+					continue
+				}
+				isAnc := false
+				for _, s := range skip {
+					if otherNode == s {
+						isAnc = true
+						break
+					}
+				}
+				if isAnc {
+					continue
+				}
+				if searchGuard.used < workFastLimit {
+					searchGuard.used++
+				} else {
+					if err := searchGuard.step(); err != nil {
+						return false, err
+					}
+					workFastLimit = searchGuard.fastLimit()
+				}
+				if otherNode.PassesThroughCoords(x1, y1, x2, y2) {
+					return true, nil
+				}
+			}
+			return false, nil
+		}
+		for _, otherNode := range nodes {
+			if searchGuard.used < workFastLimit {
+				searchGuard.used++
+			} else {
+				if err := searchGuard.step(); err != nil {
+					return false, err
+				}
+				workFastLimit = searchGuard.fastLimit()
+			}
+			if otherNode.IsInvisible {
+				continue
+			}
+			if skipOverflow {
+				if edge.From.IsDescendantOf(otherNode) || edge.To.IsDescendantOf(otherNode) {
+					continue
+				}
+			} else {
+				isAnc := false
+				for i := 0; i < skipLen; i++ {
+					if otherNode == skipBuf[i] {
+						isAnc = true
+						break
+					}
+				}
+				if isAnc {
+					continue
+				}
+			}
+			for index := 0; index < len(pts)-1; index++ {
+				if searchGuard.used < workFastLimit {
+					searchGuard.used++
+				} else {
+					if err := searchGuard.step(); err != nil {
+						return false, err
+					}
+					workFastLimit = searchGuard.fastLimit()
+				}
+				if otherNode.PassesThrough(pts[index], pts[index+1]) {
+					return true, nil
+				}
+			}
+		}
+		return false, nil
+	}
+
 	for _, otherNode := range nodes {
 		if err := guard.step(); err != nil {
 			return false, err

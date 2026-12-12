@@ -295,38 +295,43 @@ func (m *sightMesh) linkCost(l *meshLink, hard float64) float64 {
 // Only the moved rectangle and its incident segments change. All other
 // segment pairs cancel, keeping the common move linear in graph size.
 func (m *sightMesh) localCost(i int, hard float64) float64 {
-	a := m.boxes[i]
+	boxes := m.boxes
+	links := m.links
+	a := boxes[i]
 	penalty := 0.
-	for j, b := range m.boxes {
+	for j := range boxes {
 		if i == j {
 			continue
 		}
-		if gap := a.gap(b); gap < 32 {
+		if gap := a.gap(boxes[j]); gap < 32 {
 			penalty += .04 * (32 - gap) * (32 - gap)
 			if gap < meshBoxGap {
 				penalty += 50
 			}
 		}
 	}
-	for j := range m.links {
-		l := &m.links[j]
+	for j := range links {
+		l := &links[j]
 		if l.near(a) && l.a != i && l.b != i {
 			penalty += l.obstruction(a)
 		}
 	}
 	cost := m.footprint()
 	for _, j := range m.incident[i] {
-		l := &m.links[j]
+		l := &links[j]
 		cost += m.linkCost(l, hard)
-		for k, b := range m.boxes {
-			if l.near(b) && k != l.a && k != l.b {
-				penalty += l.obstruction(b)
+		la, lb := l.a, l.b
+		for k := range boxes {
+			if l.near(boxes[k]) && k != la && k != lb {
+				penalty += l.obstruction(boxes[k])
 			}
 		}
-		for k := range m.links {
-			other := &m.links[k]
+		lcx, lcy := l.cx, l.cy
+		lrx, lry := l.rx, l.ry
+		for k := range links {
+			other := &links[k]
 			// Even two segments that miss can compete for the same port.
-			if math.Abs(l.cx-other.cx) > l.rx+other.rx+meshPortTarget || math.Abs(l.cy-other.cy) > l.ry+other.ry+meshPortTarget {
+			if math.Abs(lcx-other.cx) > lrx+other.rx+meshPortTarget || math.Abs(lcy-other.cy) > lry+other.ry+meshPortTarget {
 				continue
 			}
 			if k < j || other.a != i && other.b != i {

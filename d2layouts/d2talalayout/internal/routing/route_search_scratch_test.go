@@ -113,29 +113,20 @@ func TestRouteSearchScratchCleanAfterRelease(t *testing.T) {
 		if scratch == nil {
 			continue
 		}
-		for name, entries := range map[string][]*OVGNode{"verticalHops": scratch.verticalHops, "horizontalHops": scratch.horizontalHops} {
-			for i, entry := range entries[:cap(entries)] {
-				if entry != nil {
-					t.Fatalf("trial %d: %s[%d] not cleared", trial, name, i)
-				}
+		for i, edge := range scratch.occupiedEdges[:cap(scratch.occupiedEdges)] {
+			if edge != nil {
+				t.Fatalf("trial %d: occupiedEdges[%d] not cleared", trial, i)
 			}
 		}
-		for i, entry := range scratch.nodeContext[:cap(scratch.nodeContext)] {
-			if entry != nil {
-				t.Fatalf("trial %d: nodeContext[%d] not cleared", trial, i)
+		for i, edge := range scratch.overlappingEdges[:cap(scratch.overlappingEdges)] {
+			if edge != nil {
+				t.Fatalf("trial %d: overlappingEdges[%d] not cleared", trial, i)
 			}
 		}
-		if !scratch.queue.empty() || scratch.queue.entryCursor != 0 || scratch.queue.nextOrder != 0 {
+		if !scratch.queue.empty() || len(scratch.queue.heapIndex) != 0 || len(scratch.queue.entryNode) != 0 {
 			t.Fatalf("trial %d: queue not reset", trial)
 		}
-		for _, chunk := range scratch.queue.entryChunks {
-			for i := range chunk {
-				if chunk[i] != (priorityQueueEntry{}) {
-					t.Fatalf("trial %d: queue entry %d not cleared", trial, i)
-				}
-			}
-		}
-		if router.nodeContext != nil || router.touchedNodes != nil {
+		if router.states != nil || router.scratch != nil {
 			t.Fatalf("trial %d: router still refers to released scratch", trial)
 		}
 	}

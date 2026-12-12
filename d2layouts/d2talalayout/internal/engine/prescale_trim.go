@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
 	"github.com/d2lang/d2/internal/xsort"
@@ -126,14 +127,8 @@ func TrimPrescaledCandidate(
 
 	// Refit enclosing containers bottom-up so gap compaction sees tighter frames.
 	if trimmedContainer {
-		containers, err := g.ContainerRDFSOrder(nil, guard)
-		if err != nil {
+		if err := refitTrimmedContainers(g, guard); err != nil {
 			return nil, err
-		}
-		for _, c := range containers {
-			if c != nil && c.IsContainer() {
-				c.WrapChildren()
-			}
 		}
 	}
 
@@ -153,14 +148,8 @@ func TrimPrescaledCandidate(
 		}
 	}
 	if trimmedContainer {
-		containers, err := g.ContainerRDFSOrder(nil, guard)
-		if err != nil {
+		if err := refitTrimmedContainers(g, guard); err != nil {
 			return nil, err
-		}
-		for _, c := range containers {
-			if c != nil && c.IsContainer() {
-				c.WrapChildren()
-			}
 		}
 	}
 
@@ -299,6 +288,22 @@ func compactTrimmedHierarchies(g *layoutgraph.Graph, deltas map[*layoutgraph.Nod
 			bands = append(bands, rankBand{lvl: lvl, members: ms, oldLo: olo, oldHi: ohi, newLo: nlo, newHi: nhi})
 		}
 		xsort.Func(bands, func(a, b rankBand) int { return cmp.Compare(a.oldLo, b.oldLo) })
+		// Skip compacting a hierarchy if any rank contains a pinned node or descendant.
+		hasPinned := false
+		for _, band := range bands {
+			for _, m := range band.members {
+				if hasFixedPositionInSubtree(g, m) {
+					hasPinned = true
+					break
+				}
+			}
+			if hasPinned {
+				break
+			}
+		}
+		if hasPinned {
+			continue
+		}
 		// Preserve exact original inter-rank gap (oldBand[i].lo - oldBand[i-1].hi)
 		shift := 0.0
 		prevNewHi := bands[0].newHi
@@ -373,7 +378,18 @@ func compactTrimmedTrees(g *layoutgraph.Graph, deltas map[*layoutgraph.Node]trim
 			if dx == 0 && dy == 0 {
 				continue
 			}
-			for _, desc := range collectTreeNodes(ch) {
+			subNodes := collectTreeNodes(ch)
+			subtreePinned := false
+			for _, desc := range subNodes {
+				if hasFixedPositionInSubtree(g, desc) {
+					subtreePinned = true
+					break
+				}
+			}
+			if subtreePinned {
+				continue
+			}
+			for _, desc := range subNodes {
 				if !seen[desc] {
 					seen[desc] = true
 					desc.MoveWithChildren(dx, dy)
@@ -381,4 +397,56 @@ func compactTrimmedTrees(g *layoutgraph.Graph, deltas map[*layoutgraph.Node]trim
 			}
 		}
 	}
+}
+
+func hasFixedPositionInSubtree(g *layoutgraph.Graph, n *layoutgraph.Node) bool {
+	if n == nil {
+		return false
+	}
+	if n.FixedTopLeft != nil {
+		return true
+	}
+	return hasFixedDescendant(g, n)
+}
+
+func hasFixedDescendant(g *layoutgraph.Graph, n *layoutgraph.Node) bool {
+	if g == nil || n == nil || !n.IsContainer() {
+		return false
+	}
+	for _, ch := range g.Containers[n] {
+		if hasFixedPositionInSubtree(g, ch) {
+			return true
+		}
+	}
+	return false
+}
+
+// refitTrimmedContainers wraps containers bottom-up while preserving authored
+// FixedTopLeft positions. When a pinned container has no pinned descendants, it
+// wraps its trimmed children and anchors back onto its original TopLeft.
+func refitTrimmedContainers(g *layoutgraph.Graph, guard *limits.WorkGuard) error {
+	containers, err := g.ContainerRDFSOrder(nil, guard)
+	if err != nil {
+		return err
+	}
+	for _, c := range containers {
+		if c == nil || !c.IsContainer() {
+			continue
+		}
+		if c.FixedTopLeft == nil {
+			c.WrapChildren()
+			continue
+		}
+		if c.TopLeft == nil || hasFixedDescendant(g, c) {
+			continue
+		}
+		origTL := *c.TopLeft
+		c.WrapChildren()
+		dx := origTL.X - c.TopLeft.X
+		dy := origTL.Y - c.TopLeft.Y
+		if dx != 0 || dy != 0 {
+			c.MoveWithChildren(dx, dy)
+		}
+	}
+	return nil
 }

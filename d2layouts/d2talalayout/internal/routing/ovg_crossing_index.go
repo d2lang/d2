@@ -33,6 +33,7 @@ type ovgCrossingIndex struct {
 	// vertex that splits one wire across an unsplit perpendicular grid edge).
 	edges          []*OVGEdge
 	crossedSlots   []uint16
+	edgeFlags      []uint8 // optional router.edgeFlags to set routeEdgeCrossed bit
 	crossedOther   map[*OVGEdge]uint16
 	routeGen       uint32
 	markedSlotsGen []uint32
@@ -40,12 +41,25 @@ type ovgCrossingIndex struct {
 }
 
 func newCrossingIndexState(ovg *OVG, horizontal, vertical gridLines) *ovgCrossingIndex {
+	return newCrossingIndexStateWithScratch(ovg, horizontal, vertical, nil)
+}
+
+func newCrossingIndexStateWithScratch(ovg *OVG, horizontal, vertical gridLines, scratch *routeSearchScratch) *ovgCrossingIndex {
+	n := len(ovg.Edges)
+	var crossed []uint16
+	var marked []uint32
+	if scratch != nil {
+		crossed, marked = scratch.carveCrossingSlots(n)
+	} else {
+		crossed = make([]uint16, n)
+		marked = make([]uint32, n)
+	}
 	return &ovgCrossingIndex{
 		horizontal:     horizontal,
 		vertical:       vertical,
 		edges:          ovg.Edges,
-		crossedSlots:   make([]uint16, len(ovg.Edges)),
-		markedSlotsGen: make([]uint32, len(ovg.Edges)),
+		crossedSlots:   crossed,
+		markedSlotsGen: marked,
 	}
 }
 
@@ -70,6 +84,9 @@ func (index *ovgCrossingIndex) markCrossed(edge *OVGEdge) {
 		}
 		if index.crossedSlots[slot] < math.MaxUint16 {
 			index.crossedSlots[slot]++
+		}
+		if slot < len(index.edgeFlags) {
+			index.edgeFlags[slot] |= routeEdgeCrossed
 		}
 		return
 	}
@@ -105,12 +122,19 @@ func indexGridLines(lines map[float64][]*OVGEdge, vertical bool, guard *routeSea
 	if err := guard.reserveSort(len(lines)); err != nil {
 		return nil, err
 	}
+	totalEdges := 0
+	for _, edges := range lines {
+		totalEdges += len(edges)
+	}
+	backing := make([]gridInterval, totalEdges)
+	cursor := 0
 	index := make(gridLines, 0, len(lines))
 	for coordinate, edges := range lines {
 		if err := guard.reserveSort(len(edges)); err != nil {
 			return nil, err
 		}
-		intervals := make([]gridInterval, len(edges))
+		intervals := backing[cursor : cursor+len(edges) : cursor+len(edges)]
+		cursor += len(edges)
 		for i, edge := range edges {
 			if err := guard.step(); err != nil {
 				return nil, err
@@ -173,11 +197,15 @@ func gridLinesUnits(lines gridLines) uint64 {
 // them and are charged the same work in one addition, which fails exactly when
 // the building steps would.
 func newSharedOVGCrossingIndex(ovg *OVG, shared *ovgRouterShared, guard *routeSearchWorkGuard) (*ovgCrossingIndex, error) {
+	return newSharedOVGCrossingIndexWithScratch(ovg, shared, nil, guard)
+}
+
+func newSharedOVGCrossingIndexWithScratch(ovg *OVG, shared *ovgRouterShared, scratch *routeSearchScratch, guard *routeSearchWorkGuard) (*ovgCrossingIndex, error) {
 	if shared == nil {
-		return newOVGCrossingIndex(ovg, guard)
+		return newOVGCrossingIndexWithScratch(ovg, scratch, guard)
 	}
 	if shared.ovg != ovg || shared.edgeCount != len(ovg.Edges) {
-		index, err := newOVGCrossingIndex(ovg, guard)
+		index, err := newOVGCrossingIndexWithScratch(ovg, scratch, guard)
 		if err != nil {
 			return nil, err
 		}
@@ -193,10 +221,14 @@ func newSharedOVGCrossingIndex(ovg *OVG, shared *ovgRouterShared, guard *routeSe
 	if err := guard.add(shared.units); err != nil {
 		return nil, err
 	}
-	return newCrossingIndexState(ovg, shared.horizontal, shared.vertical), guard.check()
+	return newCrossingIndexStateWithScratch(ovg, shared.horizontal, shared.vertical, scratch), guard.check()
 }
 
 func newOVGCrossingIndex(ovg *OVG, guard *routeSearchWorkGuard) (*ovgCrossingIndex, error) {
+	return newOVGCrossingIndexWithScratch(ovg, nil, guard)
+}
+
+func newOVGCrossingIndexWithScratch(ovg *OVG, scratch *routeSearchScratch, guard *routeSearchWorkGuard) (*ovgCrossingIndex, error) {
 	h, err := indexGridLines(ovg.HorizontalEdges, false, guard)
 	if err != nil {
 		return nil, err
@@ -205,7 +237,7 @@ func newOVGCrossingIndex(ovg *OVG, guard *routeSearchWorkGuard) (*ovgCrossingInd
 	if err != nil {
 		return nil, err
 	}
-	return newCrossingIndexState(ovg, h, v), nil
+	return newCrossingIndexStateWithScratch(ovg, h, v, scratch), nil
 }
 
 // visit reports all grid edges in the closed coordinate and interval ranges.

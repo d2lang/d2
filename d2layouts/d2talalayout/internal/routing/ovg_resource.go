@@ -327,7 +327,22 @@ func (guard *ovgBuildGuard) addPoint(ovg *OVG, point *geo.Point) (*OVGNode, erro
 	if err := guard.reserveNodes(1); err != nil {
 		return nil, err
 	}
-	node := NewOVGNode(point)
+	node := ovg.newSlabNode(point.X, point.Y)
+	ovg.AddNodeUnchecked(node)
+	return node, nil
+}
+
+func (guard *ovgBuildGuard) addCoords(ovg *OVG, x, y float64) (*OVGNode, error) {
+	if err := guard.step(); err != nil {
+		return nil, err
+	}
+	if occupant, exists := ovg.OccupiedPoints[geo.Point{X: x, Y: y}]; exists {
+		return occupant, nil
+	}
+	if err := guard.reserveNodes(1); err != nil {
+		return nil, err
+	}
+	node := ovg.newSlabNode(x, y)
 	ovg.AddNodeUnchecked(node)
 	return node, nil
 }
@@ -473,9 +488,34 @@ func (guard *ovgBuildGuard) ovgBoundingBox(ovg *OVG) (*geo.Point, *geo.Point, er
 }
 
 func (guard *ovgBuildGuard) portsByOrientation(ovg *OVG, owner *layoutgraph.Node, orientation geo.Orientation) ([]*OVGNode, error) {
-	ports := make([]*OVGNode, 0, len(ovg.Ports[owner]))
-	seen := make(map[*OVGNode]struct{}, len(ovg.Ports[owner]))
-	for _, port := range ovg.Ports[owner] {
+	ownerPorts := ovg.Ports[owner]
+	ports := make([]*OVGNode, 0, len(ownerPorts))
+	if len(ownerPorts) <= 32 {
+		var seenBuf [32]*OVGNode
+		seen := seenBuf[:0]
+		for _, port := range ownerPorts {
+			if err := guard.step(); err != nil {
+				return nil, err
+			}
+			dup := false
+			for _, s := range seen {
+				if s == port {
+					dup = true
+					break
+				}
+			}
+			if dup {
+				continue
+			}
+			seen = append(seen, port)
+			if port.hasPortDirection(owner, orientation) {
+				ports = append(ports, port)
+			}
+		}
+		return ports, guard.check()
+	}
+	seen := make(map[*OVGNode]struct{}, len(ownerPorts))
+	for _, port := range ownerPorts {
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
@@ -542,16 +582,19 @@ func (guard *ovgBuildGuard) sameNodes(a, b layoutgraph.Nodes) (bool, error) {
 }
 
 func (guard *ovgBuildGuard) isRestrictedSequencePort(node *OVGNode) (bool, error) {
-	owners := node.portOwners()
-	if len(owners) == 0 {
+	if !node.isPort() {
 		return false, guard.check()
 	}
-	for owner, metadata := range owners {
+	restricted := true
+	var stepErr error
+	node.forEachPortOwner(func(owner *layoutgraph.Node, metadata ovgPortMetadata) bool {
 		if err := guard.step(); err != nil {
-			return false, err
+			stepErr = err
+			return false
 		}
 		if owner.Sequence == nil {
-			return false, nil
+			restricted = false
+			return false
 		}
 		if metadata.directions.any(func(direction geo.Orientation) bool {
 			switch direction {
@@ -563,8 +606,16 @@ func (guard *ovgBuildGuard) isRestrictedSequencePort(node *OVGNode) (bool, error
 				return true
 			}
 		}) {
-			return false, nil
+			restricted = false
+			return false
 		}
+		return true
+	})
+	if stepErr != nil {
+		return false, stepErr
+	}
+	if !restricted {
+		return false, nil
 	}
 	return true, guard.check()
 }
@@ -625,7 +676,7 @@ func (guard *ovgBuildGuard) reserveHierarchyTransform(ovg *OVG, graphNodeCount i
 		if err := guard.reserveWork(2); err != nil { // point transform and reindex
 			return err
 		}
-		for range node.portOwners() {
+		for range node.portOwnerCount() {
 			if err := guard.step(); err != nil { // preflight scan
 				return err
 			}
@@ -720,27 +771,62 @@ type ovgPortIndex struct {
 	horizontalBlockers map[float64][]*layoutgraph.Node
 }
 
+type portBlockerBounds struct {
+	node                     *layoutgraph.Node
+	left, right, top, bottom float64
+}
+
 func newOVGPortIndex(ports map[*layoutgraph.Node][]*OVGNode, graph *layoutgraph.Graph, fixedOverlaps map[*layoutgraph.Node]struct{}, guard *ovgBuildGuard) (*ovgPortIndex, error) {
-	index := &ovgPortIndex{
-		xByY:               make(map[float64][]float64),
-		yByX:               make(map[float64][]float64),
-		owners:             make([]*layoutgraph.Node, 0, len(ports)),
-		ownersByX:          make(map[float64][]int),
-		ownersByY:          make(map[float64][]int),
-		verticalBlockers:   make(map[float64][]*layoutgraph.Node),
-		horizontalBlockers: make(map[float64][]*layoutgraph.Node),
+	sortedOwners := sortedPortOwners(ports)
+	totalPorts := 0
+	for _, owner := range sortedOwners {
+		totalPorts += len(ports[owner])
 	}
-	for _, owner := range sortedPortOwners(ports) {
-		nodePorts := ports[owner]
+	xCounts := make(map[float64]int, min(totalPorts, 64))
+	yCounts := make(map[float64]int, min(totalPorts, 64))
+	for _, owner := range sortedOwners {
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
+		nodePorts := ports[owner]
+		if err := guard.stepN(uint64(len(nodePorts))); err != nil {
+			return nil, err
+		}
+		for _, port := range nodePorts {
+			xCounts[port.X]++
+			yCounts[port.Y]++
+		}
+	}
+
+	index := &ovgPortIndex{
+		xByY:               make(map[float64][]float64, len(yCounts)),
+		yByX:               make(map[float64][]float64, len(xCounts)),
+		owners:             make([]*layoutgraph.Node, 0, len(sortedOwners)),
+		ownersByX:          make(map[float64][]int, len(xCounts)),
+		ownersByY:          make(map[float64][]int, len(yCounts)),
+		verticalBlockers:   make(map[float64][]*layoutgraph.Node, len(xCounts)),
+		horizontalBlockers: make(map[float64][]*layoutgraph.Node, len(yCounts)),
+	}
+	xByYBacking := make([]float64, totalPorts)
+	ownersByYBacking := make([]int, totalPorts)
+	pos := 0
+	for y, count := range yCounts {
+		index.xByY[y] = xByYBacking[pos : pos : pos+count]
+		index.ownersByY[y] = ownersByYBacking[pos : pos : pos+count]
+		pos += count
+	}
+	yByXBacking := make([]float64, totalPorts)
+	ownersByXBacking := make([]int, totalPorts)
+	pos = 0
+	for x, count := range xCounts {
+		index.yByX[x] = yByXBacking[pos : pos : pos+count]
+		index.ownersByX[x] = ownersByXBacking[pos : pos : pos+count]
+		pos += count
+	}
+	for _, owner := range sortedOwners {
 		ownerIndex := len(index.owners)
 		index.owners = append(index.owners, owner)
-		for _, port := range nodePorts {
-			if err := guard.step(); err != nil {
-				return nil, err
-			}
+		for _, port := range ports[owner] {
 			index.xByY[port.Y] = append(index.xByY[port.Y], port.X)
 			index.yByX[port.X] = append(index.yByX[port.X], port.Y)
 			index.ownersByX[port.X] = append(index.ownersByX[port.X], ownerIndex)
@@ -758,46 +844,55 @@ func newOVGPortIndex(ports map[*layoutgraph.Node][]*OVGNode, graph *layoutgraph.
 	// blockers that can intersect each port axis, then retain passesThrough as
 	// the exact segment predicate at query time.
 	if graph != nil {
+		blockers := make([]portBlockerBounds, 0, len(graph.Nodes))
+		for _, node := range graph.Nodes {
+			if node == nil || node.TopLeft == nil || node.IsContainer() {
+				continue
+			}
+			if _, ignored := fixedOverlaps[node]; ignored {
+				continue
+			}
+			x0, x1 := node.TopLeft.X, node.TopLeft.X+node.Width
+			y0, y1 := node.TopLeft.Y, node.TopLeft.Y+node.Height
+			blockers = append(blockers, portBlockerBounds{
+				node:   node,
+				left:   math.Min(x0, x1),
+				right:  math.Max(x0, x1),
+				top:    math.Min(y0, y1),
+				bottom: math.Max(y0, y1),
+			})
+		}
+		perAxisUnits := 1 + uint64(len(graph.Nodes))
+		vBuf := make([]*layoutgraph.Node, 0, len(xCounts)*2)
 		for x := range index.ownersByX {
-			if err := guard.step(); err != nil {
+			if err := guard.stepN(perAxisUnits); err != nil {
 				return nil, err
 			}
-			for _, node := range graph.Nodes {
-				if err := guard.step(); err != nil {
-					return nil, err
+			start := len(vBuf)
+			for i := range blockers {
+				b := &blockers[i]
+				if b.left <= x && x <= b.right {
+					vBuf = append(vBuf, b.node)
 				}
-				if node == nil || node.TopLeft == nil || node.IsContainer() {
-					continue
-				}
-				if _, ignored := fixedOverlaps[node]; ignored {
-					continue
-				}
-				left := math.Min(node.TopLeft.X, node.TopLeft.X+node.Width)
-				right := math.Max(node.TopLeft.X, node.TopLeft.X+node.Width)
-				if left <= x && x <= right {
-					index.verticalBlockers[x] = append(index.verticalBlockers[x], node)
-				}
+			}
+			if len(vBuf) > start {
+				index.verticalBlockers[x] = vBuf[start:len(vBuf):len(vBuf)]
 			}
 		}
+		hBuf := make([]*layoutgraph.Node, 0, len(yCounts)*2)
 		for y := range index.ownersByY {
-			if err := guard.step(); err != nil {
+			if err := guard.stepN(perAxisUnits); err != nil {
 				return nil, err
 			}
-			for _, node := range graph.Nodes {
-				if err := guard.step(); err != nil {
-					return nil, err
+			start := len(hBuf)
+			for i := range blockers {
+				b := &blockers[i]
+				if b.top <= y && y <= b.bottom {
+					hBuf = append(hBuf, b.node)
 				}
-				if node == nil || node.TopLeft == nil || node.IsContainer() {
-					continue
-				}
-				if _, ignored := fixedOverlaps[node]; ignored {
-					continue
-				}
-				top := math.Min(node.TopLeft.Y, node.TopLeft.Y+node.Height)
-				bottom := math.Max(node.TopLeft.Y, node.TopLeft.Y+node.Height)
-				if top <= y && y <= bottom {
-					index.horizontalBlockers[y] = append(index.horizontalBlockers[y], node)
-				}
+			}
+			if len(hBuf) > start {
+				index.horizontalBlockers[y] = hBuf[start:len(hBuf):len(hBuf)]
 			}
 		}
 	}

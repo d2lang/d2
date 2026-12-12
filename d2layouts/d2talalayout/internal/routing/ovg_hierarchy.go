@@ -601,9 +601,10 @@ func (ovg *OVG) transpose() {
 func (ovg *OVG) transformHierarchyOVGNodes(transformPoint func(*OVGNode), transformDirection func(geo.Orientation) geo.Orientation) {
 	for _, node := range ovg.Nodes {
 		transformPoint(node)
-		for owner, metadata := range node.portOwners() {
+		node.forEachPortOwner(func(owner *layoutgraph.Node, metadata ovgPortMetadata) bool {
 			node.setPortDirections(owner, metadata.directions.transformed(transformDirection))
-		}
+			return true
+		})
 	}
 	ovg.reindexOccupiedPoints()
 }

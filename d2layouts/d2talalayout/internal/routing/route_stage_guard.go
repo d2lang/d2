@@ -155,10 +155,16 @@ type routeNodeSnapshot struct {
 // used by post-processing. captureEdge preserves the exact slice header,
 // backing array, point identities, and point values.
 func captureRouteMutations(g *layoutgraph.Graph, extraEdges []*layoutgraph.Edge, guard *routeWorkGuard) (routeMutationSnapshot, error) {
+	nodeHint := 0
+	edgeHint := len(extraEdges)
+	if g != nil {
+		nodeHint = len(g.Nodes)
+		edgeHint += len(g.Edges)
+	}
 	snapshot := routeMutationSnapshot{
 		graph: g,
-		nodes: make(map[*layoutgraph.Node]routeNodeSnapshot),
-		edges: make(map[*layoutgraph.Edge]int),
+		nodes: make(map[*layoutgraph.Node]routeNodeSnapshot, min(nodeHint, 256)),
+		edges: make(map[*layoutgraph.Edge]int, min(edgeHint, 256)),
 	}
 	if g != nil {
 		// Keep the common graph edges in one allocation. Limit speculative
@@ -167,7 +173,8 @@ func captureRouteMutations(g *layoutgraph.Graph, extraEdges []*layoutgraph.Edge,
 		snapshot.cellSize = g.CellSize
 		snapshot.costs = g.RoutingCosts()
 	}
-	nodeQueue := make([]*layoutgraph.Node, 0)
+	pointBuf := make([]pointerSnapshot[geo.Point], 0, min(edgeHint*4, 512))
+	nodeQueue := make([]*layoutgraph.Node, 0, min(nodeHint, 256))
 	captureNode := func(node *layoutgraph.Node) error {
 		if err := guard.step(); err != nil {
 			return err
@@ -200,12 +207,16 @@ func captureRouteMutations(g *layoutgraph.Graph, extraEdges []*layoutgraph.Edge,
 		}
 
 		fullPoints := edge.Points[:cap(edge.Points)]
-		pointValues := make([]pointerSnapshot[geo.Point], len(fullPoints))
-		for index, point := range fullPoints {
-			if err := guard.step(); err != nil {
-				return err
+		var pointValues []pointerSnapshot[geo.Point]
+		if len(fullPoints) > 0 {
+			start := len(pointBuf)
+			for _, point := range fullPoints {
+				if err := guard.step(); err != nil {
+					return err
+				}
+				pointBuf = append(pointBuf, snapshotPointer(point))
 			}
-			pointValues[index] = snapshotPointer(point)
+			pointValues = pointBuf[start:len(pointBuf):len(pointBuf)]
 		}
 		snapshot.edges[edge] = len(snapshot.edgeStates)
 		snapshot.edgeStates = append(snapshot.edgeStates, edgeSnapshot{
@@ -295,7 +306,7 @@ func validateRouteStageGeometry(g *layoutgraph.Graph, extraEdges []*layoutgraph.
 	finite := func(value float64) bool {
 		return !math.IsNaN(value) && !math.IsInf(value, 0)
 	}
-	seenNodes := make(map[*layoutgraph.Node]struct{})
+	seenNodes := make(map[*layoutgraph.Node]struct{}, min(len(g.Nodes), 256))
 	graphNodes := make(map[*layoutgraph.Node]struct{}, len(g.Nodes))
 	validateNode := func(node *layoutgraph.Node, description string) error {
 		if err := guard.step(); err != nil {
@@ -320,7 +331,7 @@ func validateRouteStageGeometry(g *layoutgraph.Graph, extraEdges []*layoutgraph.
 		graphNodes[node] = struct{}{}
 	}
 
-	seen := make(map[*layoutgraph.Edge]struct{})
+	seen := make(map[*layoutgraph.Edge]struct{}, min(len(g.Edges)+len(extraEdges), 256))
 	var routePointCapacity uint64
 	validateEdge := func(edge *layoutgraph.Edge, requireGraphEndpoints bool) error {
 		if err := guard.step(); err != nil {

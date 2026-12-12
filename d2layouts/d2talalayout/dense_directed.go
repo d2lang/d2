@@ -420,8 +420,8 @@ func layoutGraphAreas(g *layoutgraph.Graph) (bboxArea, leafArea float64) {
 // itself. The curves run along the direction the scope writes. When it writes
 // none, the diagram runs down, and a container runs the way its shapes were
 // placed (placedFlow).
-func applyNonOrthogonalHierarchyContainers(source *d2graph.Graph, input seedInput, selected seedResult) {
-	if source == nil || selected.graph == nil {
+func applyNonOrthogonalHierarchyContainers(source *d2graph.Graph, input seedInput, g *layoutgraph.Graph) {
+	if source == nil || g == nil {
 		return
 	}
 	rootOwns := source.Root.IsNonOrthogonalHierarchy()
@@ -441,7 +441,6 @@ func applyNonOrthogonalHierarchyContainers(source *d2graph.Graph, input seedInpu
 		return
 	}
 
-	g := selected.graph
 	isAncestor := func(anc, desc *layoutgraph.Node) bool {
 		for cur := desc; cur != nil; cur = cur.Container {
 			if cur == anc {

@@ -3,6 +3,7 @@ package d2talalayout
 import (
 	"context"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
 )
@@ -17,20 +18,77 @@ import (
 // returned context carries the option into every later placement, so the
 // passes that follow weigh their candidates against a like-for-like incumbent.
 func considerTightGaps(ctx context.Context, input seedInput, incumbent seedResult) (context.Context, seedResult, error) {
+	cp := incumbent.preGapCheckpoint
+	incumbent.preGapCheckpoint = nil
 	// The ordinary run recorded every point at which this option could affect
 	// placement. A repeat using only the same fixed targets has the same score,
 	// which cannot replace the incumbent under the strict comparison below.
 	if incumbent.fixedGapTargets && !layoutgraph.HasTransactionWorkGuard(ctx) {
 		return ctx, incumbent, ctx.Err()
 	}
-	tight := placement.WithTightGaps(ctx)
-	attempt := runLocalSeed(tight, input, 0, incumbent.seed)
-	if err := ctx.Err(); err != nil {
-		return ctx, incumbent, err
+	tight := engine.WrapFastContext(placement.WithTightGaps(ctx))
+	var attempt localSeedAttempt
+	if cp != nil && !layoutgraph.HasTransactionWorkGuard(ctx) {
+		var identical bool
+		attempt, identical = resumeTightGapSeed(tight, ctx, input, incumbent, cp)
+		if err := ctx.Err(); err != nil {
+			return ctx, incumbent, err
+		}
+		if identical {
+			return ctx, incumbent, nil
+		}
+	} else {
+		attempt = runLocalSeed(tight, input, 0, incumbent.seed)
+		if err := ctx.Err(); err != nil {
+			return ctx, incumbent, err
+		}
 	}
 	if attempt.err != nil || attempt.result.score.compare(incumbent.score) >= 0 {
 		return ctx, incumbent, nil
 	}
 	attempt.result.seed = incumbent.seed
 	return tight, attempt.result, nil
+}
+
+func resumeTightGapSeed(
+	tightCtx context.Context,
+	evalCtx context.Context,
+	input seedInput,
+	incumbent seedResult,
+	cp *engine.PreGapCheckpoint,
+) (attempt localSeedAttempt, identical bool) {
+	attempt.seed = incumbent.seed
+	defer func() {
+		if recover() != nil {
+			attempt.result = seedResult{}
+			attempt.err = context.Canceled
+			if evalCtx.Err() == nil {
+				attempt.err = engineErrInternalInvariant
+			}
+			identical = false
+		}
+	}()
+	laidOut, same, err := engine.ResumeFromPreGap(tightCtx, cp)
+	if err != nil {
+		attempt.err = err
+		return attempt, false
+	}
+	if same {
+		return attempt, true
+	}
+	attempt.result, attempt.err = evaluateSeedResult(evalCtx, input, laidOut)
+	attempt.result.horizontalSource = incumbent.horizontalSource
+	attempt.result.directionEligible = incumbent.directionEligible
+	attempt.result.staggeredHerd = incumbent.staggeredHerd
+	attempt.result.fixedGapTargets = false
+	attempt.result.keywordOrderDiffers = incumbent.keywordOrderDiffers
+	return attempt, false
+}
+
+var engineErrInternalInvariant = errInternalInvariant{}
+
+type errInternalInvariant struct{}
+
+func (errInternalInvariant) Error() string {
+	return "TALA seed layout failed due to an internal invariant"
 }

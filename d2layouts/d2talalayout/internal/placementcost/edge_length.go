@@ -71,16 +71,21 @@ type edgeScratch struct {
 	// Early exit (see NodeEdgeLengthScorer.ScoreUnlessAbove).
 	exitOn                bool
 	exitOffset, exitBound float64
+	// Cached slice of node.Nears populated once per NodeEdgeLengthScorer sweep
+	// so evaluating candidates avoids Go map iteration overhead.
+	nearsReady bool
+	nears      []*layoutgraph.Node
 }
 
 // sweepObstacle is an obstacle of a sweep scorer's edge that passed the
 // topology filters of the obstacle scan; the box (excludes' values) is kept
 // for obstacles that cannot move during the sweep.
 type sweepObstacle struct {
-	node                *layoutgraph.Node
-	x, y, right, bottom float64
-	finite              bool
-	moving              bool
+	node                         *layoutgraph.Node
+	x, y, right, bottom          float64
+	bLeft, bTop, bRight, bBottom float64
+	finite                       bool
+	moving                       bool
 }
 
 type sweepEdgeObstacles struct {
@@ -127,6 +132,9 @@ func (s *edgeScratch) sweepObstacles(edge, edges int, nodeReplacement, adjacentN
 					continue
 				}
 			}
+			if obstruction.IsDescendantOf(nodeReplacement) || obstruction.IsDescendantOf(adjacentNodeReplacement) {
+				continue
+			}
 			moving := obstruction.IsDescendantOf(s.sweepMover)
 			if !moving && obstruction.TopLeft == nil {
 				continue
@@ -135,7 +143,16 @@ func (s *edgeScratch) sweepObstacles(edge, edges int, nodeReplacement, adjacentN
 			if !moving {
 				x, y := obstruction.TopLeft.X, obstruction.TopLeft.Y
 				right, bottom := x+obstruction.Width, y+obstruction.Height
+				bLeft, bRight := x, right
+				if bLeft > bRight {
+					bLeft, bRight = bRight, bLeft
+				}
+				bTop, bBottom := y, bottom
+				if bTop > bBottom {
+					bTop, bBottom = bBottom, bTop
+				}
 				obstacle.x, obstacle.y, obstacle.right, obstacle.bottom = x, y, right, bottom
+				obstacle.bLeft, obstacle.bTop, obstacle.bRight, obstacle.bBottom = bLeft, bTop, bRight, bBottom
 				obstacle.finite = (x-x)+(y-y)+(right-right)+(bottom-bottom) == 0
 			}
 			obstacles = append(obstacles, obstacle)
@@ -219,6 +236,9 @@ func putEdgeScratch(s *edgeScratch) {
 	s.adjacentAncestry = releaseNodeChain(s.adjacentAncestry)
 	s.sweepOn, s.sweepMover = false, nil
 	s.exitOn = false
+	s.nearsReady = false
+	clear(s.nears)
+	s.nears = s.nears[:0]
 	for i := range s.sweepEdges {
 		edge := &s.sweepEdges[i]
 		clear(edge.obstacles)
@@ -405,16 +425,29 @@ func prepareNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options EdgeL
 				directionFactor = .5
 			} else {
 				// Check for nodes with more than 2 labeled edges to same node
-				// Track both total edges and how many are "from" this node
-				edgeCounts := make(map[*layoutgraph.Node]int)
-				fromCounts := make(map[*layoutgraph.Node]int)
+				// Track both total edges and how many are "from" this node.
+				// Use a tiny stack table for the common <=8 distinct labeled peers
+				// before falling back to maps to avoid per-evaluation map allocs.
+				type labelPeerCount struct {
+					node  *layoutgraph.Node
+					total int
+					from  int
+				}
+				var inlineCounts [8]labelPeerCount
+				inlineLen := 0
+				var edgeCounts map[*layoutgraph.Node]int
+				var fromCounts map[*layoutgraph.Node]int
 				hasMultipleLabels := false
 				var multiLabelNode *layoutgraph.Node
+				multiLabelInlineIdx := -1
 
 				if includeSizes {
 					for i, e := range node.Edges {
 						if err := p.at(i); err != nil {
 							return edgeLengthStatic{}, err
+						}
+						if e.Label == nil {
+							continue
 						}
 						nodeReplacement := nodeReplacements[i]
 						// If this node is a container and the replacement is a child, the edge isn't actually connected
@@ -425,22 +458,61 @@ func prepareNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options EdgeL
 						if adjacentNodeReplacement != node.Adjacent(e) {
 							continue
 						}
-						if e.Label != nil {
-							if adjacentNodeReplacement == nodeReplacement {
+						if adjacentNodeReplacement == nodeReplacement {
+							continue
+						}
+						from := e.From
+						if semanticFrom, _, directed := e.DirectedEndpoints(); directed {
+							from = semanticFrom
+						}
+						isFrom := from == node
+						if edgeCounts == nil {
+							found := -1
+							for k := 0; k < inlineLen; k++ {
+								if inlineCounts[k].node == adjacentNodeReplacement {
+									found = k
+									break
+								}
+							}
+							if found >= 0 {
+								inlineCounts[found].total++
+								if isFrom {
+									inlineCounts[found].from++
+								}
+								if inlineCounts[found].total > 2 {
+									hasMultipleLabels = true
+									multiLabelNode = adjacentNodeReplacement
+									multiLabelInlineIdx = found
+								}
 								continue
 							}
-							edgeCounts[adjacentNodeReplacement]++
-							from := e.From
-							if semanticFrom, _, directed := e.DirectedEndpoints(); directed {
-								from = semanticFrom
+							if inlineLen < len(inlineCounts) {
+								idx := inlineLen
+								inlineLen++
+								inlineCounts[idx].node = adjacentNodeReplacement
+								inlineCounts[idx].total = 1
+								if isFrom {
+									inlineCounts[idx].from = 1
+								}
+								continue
 							}
-							if from == node {
-								fromCounts[adjacentNodeReplacement]++
+							edgeCounts = make(map[*layoutgraph.Node]int, inlineLen+4)
+							fromCounts = make(map[*layoutgraph.Node]int, inlineLen+4)
+							for k := 0; k < inlineLen; k++ {
+								edgeCounts[inlineCounts[k].node] = inlineCounts[k].total
+								if inlineCounts[k].from > 0 {
+									fromCounts[inlineCounts[k].node] = inlineCounts[k].from
+								}
 							}
-							if edgeCounts[adjacentNodeReplacement] > 2 {
-								hasMultipleLabels = true
-								multiLabelNode = adjacentNodeReplacement
-							}
+							multiLabelInlineIdx = -1
+						}
+						edgeCounts[adjacentNodeReplacement]++
+						if isFrom {
+							fromCounts[adjacentNodeReplacement]++
+						}
+						if edgeCounts[adjacentNodeReplacement] > 2 {
+							hasMultipleLabels = true
+							multiLabelNode = adjacentNodeReplacement
 						}
 					}
 				}
@@ -448,7 +520,15 @@ func prepareNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options EdgeL
 				if hasMultipleLabels {
 					// If more edges are from this node to the target, use Left orientation
 					// Otherwise use Right orientation
-					if fromCounts[multiLabelNode] > edgeCounts[multiLabelNode]/2 {
+					var fromCount, totalCount int
+					if multiLabelInlineIdx >= 0 {
+						fromCount = inlineCounts[multiLabelInlineIdx].from
+						totalCount = inlineCounts[multiLabelInlineIdx].total
+					} else {
+						fromCount = fromCounts[multiLabelNode]
+						totalCount = edgeCounts[multiLabelNode]
+					}
+					if fromCount > totalCount/2 {
 						direction = geo.Left
 					} else {
 						direction = geo.Right
@@ -588,43 +668,23 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 		// +----+   |
 		//      +---+
 
-		var nodeVal *geo.Point
-		var adjacentNodeVal *geo.Point
+		var nodeValX, nodeValY float64
+		var adjValX, adjValY float64
 
 		// Lazy calculation of centers and edge direction - only when needed.
-		// The centers are the points Center() returns, kept in this frame
-		// instead of allocated.
-		var nodeCenter, adjacentNodeCenter *geo.Point
-		var nodeCenterPoint, adjacentNodeCenterPoint geo.Point
+		var nodeCenterX, nodeCenterY, adjCenterX, adjCenterY float64
+		hasCenters := false
 		var edgeDirection geo.Orientation
-		var edgeDirectionCalculated bool
+		edgeDirectionCalculated := false
 		var edgeDir geo.Orientation
-
-		getCenters := func() {
-			if nodeCenter == nil {
-				nodeCenterPoint = geo.Point{X: nodeReplacement.TopLeft.X + nodeReplacement.Width/2, Y: nodeReplacement.TopLeft.Y + nodeReplacement.Height/2}
-				adjacentNodeCenterPoint = geo.Point{X: adjacentNodeReplacement.TopLeft.X + adjacentNodeReplacement.Width/2, Y: adjacentNodeReplacement.TopLeft.Y + adjacentNodeReplacement.Height/2}
-				nodeCenter, adjacentNodeCenter = &nodeCenterPoint, &adjacentNodeCenterPoint
-			}
-		}
-
-		getEdgeDirection := func() geo.Orientation {
-			if !edgeDirectionCalculated {
-				if includeSizes {
-					edgeDirection = nodeReplacement.Orientation(adjacentNodeReplacement)
-				} else {
-					edgeDirection = sizelessOrientation(nodeReplacement, adjacentNodeReplacement)
-				}
-				edgeDirectionCalculated = true
-			}
-			return edgeDirection
-		}
 
 		isDiagonal := false
 		isSemiDiagonal := false
 		diamondExtraCost := 0.0
 		if includeSizes {
-			edgeDir = getEdgeDirection()
+			edgeDirection = nodeReplacement.Orientation(adjacentNodeReplacement)
+			edgeDirectionCalculated = true
+			edgeDir = edgeDirection
 			if edgeDir == geo.NONE {
 				// This is okay
 				continue
@@ -648,41 +708,44 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 			// └─────────┘        └─────────┘           └────────┘
 			// It should count as a turnCost for this B, but if B was covering the other L-shape too, it should count as 2
 			// We call this a "semi-diagonal"
-			edgeDir = getEdgeDirection()
 			if edgeDir.IsDiagonal() {
 				isDiagonal = true
 			}
 			switch edgeDir {
 			case geo.Top:
 				mid, semiDiag := calculateHorizontalMidpoint(nodeReplacement, adjacentNodeReplacement)
-				nodeVal = geo.NewPoint(mid, nodeReplacement.TopLeft.Y+nodeReplacement.Height)
-				adjacentNodeVal = geo.NewPoint(mid, adjacentNodeReplacement.TopLeft.Y)
+				nodeValX, nodeValY = mid, nodeReplacement.TopLeft.Y+nodeReplacement.Height
+				adjValX, adjValY = mid, adjacentNodeReplacement.TopLeft.Y
 				isSemiDiagonal = semiDiag
 			case geo.Bottom:
 				mid, semiDiag := calculateHorizontalMidpoint(nodeReplacement, adjacentNodeReplacement)
-				nodeVal = geo.NewPoint(mid, nodeReplacement.TopLeft.Y)
-				adjacentNodeVal = geo.NewPoint(mid, adjacentNodeReplacement.TopLeft.Y+adjacentNodeReplacement.Height)
+				nodeValX, nodeValY = mid, nodeReplacement.TopLeft.Y
+				adjValX, adjValY = mid, adjacentNodeReplacement.TopLeft.Y+adjacentNodeReplacement.Height
 				isSemiDiagonal = semiDiag
 			case geo.Left:
 				mid, semiDiag := calculateVerticalMidpoint(nodeReplacement, adjacentNodeReplacement)
-				nodeVal = geo.NewPoint(nodeReplacement.TopLeft.X+nodeReplacement.Width, mid)
-				adjacentNodeVal = geo.NewPoint(adjacentNodeReplacement.TopLeft.X, mid)
+				nodeValX, nodeValY = nodeReplacement.TopLeft.X+nodeReplacement.Width, mid
+				adjValX, adjValY = adjacentNodeReplacement.TopLeft.X, mid
 				isSemiDiagonal = semiDiag
 			case geo.Right:
 				mid, semiDiag := calculateVerticalMidpoint(nodeReplacement, adjacentNodeReplacement)
-				nodeVal = geo.NewPoint(nodeReplacement.TopLeft.X, mid)
-				adjacentNodeVal = geo.NewPoint(adjacentNodeReplacement.TopLeft.X+adjacentNodeReplacement.Width, mid)
+				nodeValX, nodeValY = nodeReplacement.TopLeft.X, mid
+				adjValX, adjValY = adjacentNodeReplacement.TopLeft.X+adjacentNodeReplacement.Width, mid
 				isSemiDiagonal = semiDiag
 			case geo.TopLeft, geo.TopRight, geo.BottomLeft, geo.BottomRight:
-				getCenters()
-				nodeVal = nodeCenter
-				adjacentNodeVal = adjacentNodeCenter
+				nodeCenterX = nodeReplacement.TopLeft.X + nodeReplacement.Width/2
+				nodeCenterY = nodeReplacement.TopLeft.Y + nodeReplacement.Height/2
+				adjCenterX = adjacentNodeReplacement.TopLeft.X + adjacentNodeReplacement.Width/2
+				adjCenterY = adjacentNodeReplacement.TopLeft.Y + adjacentNodeReplacement.Height/2
+				hasCenters = true
+				nodeValX, nodeValY = nodeCenterX, nodeCenterY
+				adjValX, adjValY = adjCenterX, adjCenterY
 			}
 			if origNodeRepl.Cluster == nil && origAdjRepl.Cluster == nil &&
 				origNodeRepl.Container == origAdjRepl.Container && !e.HasTableColumn() {
-				if dnVal, daVal, dExtra, ok := diamondCardinalEdgeAdjustment(edgeDir, nodeReplacement, adjacentNodeReplacement, graphTurnCost); ok {
-					nodeVal = dnVal
-					adjacentNodeVal = daVal
+				if dnVal, daVal, dExtra, ok := diamondCardinalEdgeAdjustmentValues(edgeDir, nodeReplacement, adjacentNodeReplacement, graphTurnCost); ok {
+					nodeValX, nodeValY = dnVal.X, dnVal.Y
+					adjValX, adjValY = daVal.X, daVal.Y
 					diamondExtraCost = dExtra
 					isSemiDiagonal = false
 				}
@@ -690,26 +753,32 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 			if nodeReplacement.Cluster != nil || adjacentNodeReplacement.Cluster != nil {
 				isSemiDiagonal = false
 				isDiagonal = false
-				getCenters()
+				if !hasCenters {
+					nodeCenterX = nodeReplacement.TopLeft.X + nodeReplacement.Width/2
+					nodeCenterY = nodeReplacement.TopLeft.Y + nodeReplacement.Height/2
+					adjCenterX = adjacentNodeReplacement.TopLeft.X + adjacentNodeReplacement.Width/2
+					adjCenterY = adjacentNodeReplacement.TopLeft.Y + adjacentNodeReplacement.Height/2
+					hasCenters = true
+				}
 				// if it's diagonal, you still have to use the boundaries, or else a line passes through innocent siblings
 				switch edgeDir {
 				case geo.Top, geo.TopLeft, geo.TopRight:
-					nodeVal = geo.NewPoint(nodeCenter.X, nodeReplacement.TopLeft.Y+nodeReplacement.Height)
-					adjacentNodeVal = geo.NewPoint(adjacentNodeCenter.X, adjacentNodeReplacement.TopLeft.Y)
+					nodeValX, nodeValY = nodeCenterX, nodeReplacement.TopLeft.Y+nodeReplacement.Height
+					adjValX, adjValY = adjCenterX, adjacentNodeReplacement.TopLeft.Y
 				case geo.Bottom, geo.BottomLeft, geo.BottomRight:
-					nodeVal = geo.NewPoint(nodeCenter.X, nodeReplacement.TopLeft.Y)
-					adjacentNodeVal = geo.NewPoint(adjacentNodeCenter.X, adjacentNodeReplacement.TopLeft.Y+adjacentNodeReplacement.Height)
+					nodeValX, nodeValY = nodeCenterX, nodeReplacement.TopLeft.Y
+					adjValX, adjValY = adjCenterX, adjacentNodeReplacement.TopLeft.Y+adjacentNodeReplacement.Height
 				case geo.Left:
-					nodeVal = geo.NewPoint(nodeReplacement.TopLeft.X+nodeReplacement.Width, nodeCenter.Y)
-					adjacentNodeVal = geo.NewPoint(adjacentNodeReplacement.TopLeft.X, adjacentNodeCenter.Y)
+					nodeValX, nodeValY = nodeReplacement.TopLeft.X+nodeReplacement.Width, nodeCenterY
+					adjValX, adjValY = adjacentNodeReplacement.TopLeft.X, adjCenterY
 				case geo.Right:
-					nodeVal = geo.NewPoint(nodeReplacement.TopLeft.X, nodeCenter.Y)
-					adjacentNodeVal = geo.NewPoint(adjacentNodeReplacement.TopLeft.X+adjacentNodeReplacement.Width, adjacentNodeCenter.Y)
+					nodeValX, nodeValY = nodeReplacement.TopLeft.X, nodeCenterY
+					adjValX, adjValY = adjacentNodeReplacement.TopLeft.X+adjacentNodeReplacement.Width, adjCenterY
 				}
 			}
 		} else {
-			nodeVal = nodeReplacement.TopLeft
-			adjacentNodeVal = adjacentNodeReplacement.TopLeft
+			nodeValX, nodeValY = nodeReplacement.TopLeft.X, nodeReplacement.TopLeft.Y
+			adjValX, adjValY = adjacentNodeReplacement.TopLeft.X, adjacentNodeReplacement.TopLeft.Y
 		}
 
 		// ... and the distance is a straight line
@@ -731,8 +800,8 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 				}
 			} else if isDiagonal {
 				// the distance is the sum of that L shape
-				distance = distanceToPoint(nodeReplacement, geo.NewPoint(nodeVal.X, adjacentNodeVal.Y), includeSizes) +
-					distanceToPoint(adjacentNodeReplacement, geo.NewPoint(nodeVal.X, adjacentNodeVal.Y), includeSizes)
+				distance = distanceToCoords(nodeReplacement, nodeValX, adjValY, includeSizes) +
+					distanceToCoords(adjacentNodeReplacement, nodeValX, adjValY, includeSizes)
 				if includeSizes {
 					distance += graphTurnCost()
 				}
@@ -777,42 +846,12 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 			passesThroughCornerA := false
 			passesThroughCornerB := false
 
-			checkBestRouteBlocked := func(otherNode *layoutgraph.Node) bool {
-				// Obstructions are initialized as siblings of endpoints, but we still need to eliminate cases
-				// If the obstruction is one of the end nodes (already checked)
-				// If the obstruction is a child of one of the end nodes (applicable when child connected to its container)
-				if otherNode.IsDescendantOf(origNodeRepl) || otherNode.IsDescendantOf(origAdjRepl) {
-					return false
-				}
-				if isDiagonal {
-					if !passesThroughCornerA &&
-						(otherNode.PassesThrough(nodeVal, geo.NewPoint(nodeVal.X, adjacentNodeVal.Y)) ||
-							otherNode.PassesThrough(adjacentNodeVal, geo.NewPoint(nodeVal.X, adjacentNodeVal.Y))) {
-						passesThroughCornerA = true
-					}
-					if !passesThroughCornerB &&
-						(otherNode.PassesThrough(nodeVal, geo.NewPoint(adjacentNodeVal.X, nodeVal.Y)) ||
-							otherNode.PassesThrough(adjacentNodeVal, geo.NewPoint(adjacentNodeVal.X, nodeVal.Y))) {
-						passesThroughCornerB = true
-					}
-					if passesThroughCornerA && passesThroughCornerB {
-						return true
-					}
-				} else {
-					if otherNode.PassesThrough(nodeVal, adjacentNodeVal) {
-						return true
-					}
-				}
-				return false
-			}
-
 			// The L shape that goes clockwise
 			isL1Blocked := false
 			// The L shape that goes counterclockwise
 			isL2Blocked := false
 
 			if isSemiDiagonal {
-				edgeDir = getEdgeDirection()
 				switch edgeDir {
 				case geo.Left, geo.Right:
 					if math.Abs(nodeReplacement.TopLeft.Y-adjacentNodeReplacement.TopLeft.Y) <= SideEdgeSpacing {
@@ -827,262 +866,6 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 						isL1Blocked = true
 					}
 				}
-			}
-
-			// Only used for semi-diagonals
-			checkAlternateRouteBlocked := func(otherNode *layoutgraph.Node) bool {
-				if otherNode.IsDescendantOf(origNodeRepl) || otherNode.IsDescendantOf(origAdjRepl) {
-					return false
-				}
-				getCenters()
-				edgeDir = getEdgeDirection()
-				switch edgeDir {
-				case geo.Top:
-					floor := math.Max(nodeReplacement.TopLeft.X, adjacentNodeReplacement.TopLeft.X)
-					ceil := math.Min(nodeReplacement.TopLeft.X+nodeReplacement.Width, adjacentNodeReplacement.TopLeft.X+adjacentNodeReplacement.Width)
-					if !isL2Blocked {
-						minX := math.Min(nodeReplacement.TopLeft.X, adjacentNodeReplacement.TopLeft.X)
-						lowerMidX := minX + math.Abs(floor-minX)/2.
-						// ┌────────────────┐
-						// │                │
-						// │                │
-						// │                │
-						// └────────────────┘
-						//
-						//
-						//
-						//          ┌──────┐
-						//          │      │
-						//          │      │
-						//          └──────┘
-						if nodeReplacement.TopLeft.X < adjacentNodeReplacement.TopLeft.X {
-							if otherNode.PassesThrough(geo.NewPoint(lowerMidX, nodeCenter.Y), geo.NewPoint(lowerMidX, adjacentNodeCenter.Y)) ||
-								otherNode.PassesThrough(geo.NewPoint(lowerMidX, adjacentNodeCenter.Y), adjacentNodeCenter) {
-								isL2Blocked = true
-							}
-						}
-						//        ┌──────┐
-						//        │      │
-						//        │      │
-						//        └──────┘
-						//
-						//
-						//
-						// ┌────────────────┐
-						// │                │
-						// │                │
-						// │                │
-						// └────────────────┘
-						//
-						if nodeReplacement.TopLeft.X > adjacentNodeReplacement.TopLeft.X {
-							if otherNode.PassesThrough(nodeCenter, geo.NewPoint(lowerMidX, nodeCenter.Y)) ||
-								otherNode.PassesThrough(geo.NewPoint(lowerMidX, adjacentNodeCenter.Y), geo.NewPoint(lowerMidX, nodeCenter.Y)) {
-								isL2Blocked = true
-							}
-						}
-					}
-					if !isL1Blocked {
-						maxX := math.Max(nodeReplacement.TopLeft.X+nodeReplacement.Width, adjacentNodeReplacement.TopLeft.X+adjacentNodeReplacement.Width)
-						upperMidX := maxX - math.Abs(ceil-maxX)/2.
-						// ┌────────────────┐
-						// │                │
-						// │                │
-						// │                │
-						// └────────────────┘
-						//
-						//
-						//
-						//   ┌──────┐
-						//   │      │
-						//   │      │
-						//   └──────┘
-						if nodeReplacement.TopLeft.X+nodeReplacement.Width > adjacentNodeReplacement.TopLeft.X+adjacentNodeReplacement.Width {
-							if otherNode.PassesThrough(geo.NewPoint(upperMidX, nodeCenter.Y), geo.NewPoint(upperMidX, adjacentNodeCenter.Y)) ||
-								otherNode.PassesThrough(adjacentNodeCenter, geo.NewPoint(upperMidX, adjacentNodeCenter.Y)) {
-								isL1Blocked = true
-							}
-						}
-						//   ┌──────┐
-						//   │      │
-						//   │      │
-						//   └──────┘
-						//
-						//
-						// ┌────────────────┐
-						// │                │
-						// │                │
-						// │                │
-						// └────────────────┘
-						//
-						if nodeReplacement.TopLeft.X+nodeReplacement.Width < adjacentNodeReplacement.TopLeft.X+adjacentNodeReplacement.Width {
-							if otherNode.PassesThrough(nodeCenter, geo.NewPoint(upperMidX, nodeCenter.Y)) ||
-								otherNode.PassesThrough(geo.NewPoint(upperMidX, adjacentNodeCenter.Y), geo.NewPoint(upperMidX, nodeCenter.Y)) {
-								isL1Blocked = true
-							}
-						}
-					}
-				case geo.Bottom:
-					nodeReplacement, adjacentNodeReplacement = adjacentNodeReplacement, nodeReplacement
-					nodeCenter, adjacentNodeCenter = adjacentNodeCenter, nodeCenter
-
-					floor := math.Max(nodeReplacement.TopLeft.X, adjacentNodeReplacement.TopLeft.X)
-					ceil := math.Min(nodeReplacement.TopLeft.X+nodeReplacement.Width, adjacentNodeReplacement.TopLeft.X+adjacentNodeReplacement.Width)
-					if !isL2Blocked {
-						minX := math.Min(nodeReplacement.TopLeft.X, adjacentNodeReplacement.TopLeft.X)
-						lowerMidX := minX + math.Abs(floor-minX)/2.
-						if nodeReplacement.TopLeft.X < adjacentNodeReplacement.TopLeft.X {
-							if otherNode.PassesThrough(geo.NewPoint(lowerMidX, nodeCenter.Y), geo.NewPoint(lowerMidX, adjacentNodeCenter.Y)) ||
-								otherNode.PassesThrough(geo.NewPoint(lowerMidX, adjacentNodeCenter.Y), adjacentNodeCenter) {
-								isL2Blocked = true
-							}
-						}
-						if nodeReplacement.TopLeft.X > adjacentNodeReplacement.TopLeft.X {
-							if otherNode.PassesThrough(nodeCenter, geo.NewPoint(lowerMidX, nodeCenter.Y)) ||
-								otherNode.PassesThrough(geo.NewPoint(lowerMidX, adjacentNodeCenter.Y), geo.NewPoint(lowerMidX, nodeCenter.Y)) {
-								isL2Blocked = true
-							}
-						}
-					}
-					if !isL1Blocked {
-						maxX := math.Max(nodeReplacement.TopLeft.X+nodeReplacement.Width, adjacentNodeReplacement.TopLeft.X+adjacentNodeReplacement.Width)
-						upperMidX := maxX - math.Abs(ceil-maxX)/2.
-						if nodeReplacement.TopLeft.X+nodeReplacement.Width > adjacentNodeReplacement.TopLeft.X+adjacentNodeReplacement.Width {
-							if otherNode.PassesThrough(geo.NewPoint(upperMidX, nodeCenter.Y), geo.NewPoint(upperMidX, adjacentNodeCenter.Y)) ||
-								otherNode.PassesThrough(adjacentNodeCenter, geo.NewPoint(upperMidX, adjacentNodeCenter.Y)) {
-								isL1Blocked = true
-							}
-						}
-						if nodeReplacement.TopLeft.X+nodeReplacement.Width < adjacentNodeReplacement.TopLeft.X+adjacentNodeReplacement.Width {
-							if otherNode.PassesThrough(nodeCenter, geo.NewPoint(upperMidX, nodeCenter.Y)) ||
-								otherNode.PassesThrough(geo.NewPoint(upperMidX, adjacentNodeCenter.Y), geo.NewPoint(upperMidX, nodeCenter.Y)) {
-								isL1Blocked = true
-							}
-						}
-					}
-
-					nodeReplacement, adjacentNodeReplacement = adjacentNodeReplacement, nodeReplacement
-					nodeCenter, adjacentNodeCenter = adjacentNodeCenter, nodeCenter
-				case geo.Left:
-					floor := math.Max(nodeReplacement.TopLeft.Y, adjacentNodeReplacement.TopLeft.Y)
-					ceil := math.Min(nodeReplacement.TopLeft.Y+nodeReplacement.Height, adjacentNodeReplacement.TopLeft.Y+adjacentNodeReplacement.Height)
-					if !isL1Blocked {
-						minY := math.Min(nodeReplacement.TopLeft.Y, adjacentNodeReplacement.TopLeft.Y)
-						lowerMidY := minY + math.Abs(floor-minY)/2.
-						// ┌────────┐
-						// │        │
-						// │        │
-						// │        │           ┌─────┐
-						// │        │           │     │
-						// │        │           │     │
-						// │        │           │     │
-						// │        │           └─────┘
-						// └────────┘
-						if nodeReplacement.TopLeft.Y < adjacentNodeReplacement.TopLeft.Y {
-							if otherNode.PassesThrough(geo.NewPoint(nodeCenter.X, lowerMidY), geo.NewPoint(adjacentNodeCenter.X, lowerMidY)) ||
-								otherNode.PassesThrough(adjacentNodeCenter, geo.NewPoint(adjacentNodeCenter.X, lowerMidY)) {
-								isL1Blocked = true
-							}
-						}
-						//              ┌────────┐
-						//              │        │
-						//              │        │
-						// ┌─────┐      │        │
-						// │     │      │        │
-						// │     │      │        │
-						// │     │      │        │
-						// └─────┘      │        │
-						//              └────────┘
-						if nodeReplacement.TopLeft.Y > adjacentNodeReplacement.TopLeft.Y {
-							if otherNode.PassesThrough(nodeCenter, geo.NewPoint(nodeCenter.X, lowerMidY)) ||
-								otherNode.PassesThrough(geo.NewPoint(adjacentNodeCenter.X, lowerMidY), geo.NewPoint(nodeCenter.X, lowerMidY)) {
-								isL1Blocked = true
-							}
-						}
-					}
-					if !isL2Blocked {
-						maxY := math.Max(nodeReplacement.TopLeft.Y+nodeReplacement.Height, adjacentNodeReplacement.TopLeft.Y+adjacentNodeReplacement.Height)
-						upperMidY := maxY - math.Abs(ceil-maxY)/2.
-						// ┌────────┐         ┌─────┐
-						// │        │         │     │
-						// │        │         │     │
-						// │        │         │     │
-						// │        │         └─────┘
-						// │        │
-						// │        │
-						// │        │
-						// └────────┘
-						if nodeReplacement.TopLeft.Y+nodeReplacement.Height > adjacentNodeReplacement.TopLeft.Y+adjacentNodeReplacement.Height {
-							if otherNode.PassesThrough(geo.NewPoint(nodeCenter.X, upperMidY), geo.NewPoint(adjacentNodeCenter.X, upperMidY)) ||
-								otherNode.PassesThrough(adjacentNodeCenter, geo.NewPoint(adjacentNodeCenter.X, upperMidY)) {
-								isL2Blocked = true
-							}
-						}
-						// ┌─────┐       ┌────────┐
-						// │     │       │        │
-						// │     │       │        │
-						// │     │       │        │
-						// └─────┘       │        │
-						//               │        │
-						//               │        │
-						//               │        │
-						//               └────────┘
-						if nodeReplacement.TopLeft.Y+nodeReplacement.Height < adjacentNodeReplacement.TopLeft.Y+adjacentNodeReplacement.Height {
-							if otherNode.PassesThrough(nodeCenter, geo.NewPoint(nodeCenter.X, upperMidY)) ||
-								otherNode.PassesThrough(geo.NewPoint(adjacentNodeCenter.X, upperMidY), geo.NewPoint(nodeCenter.X, upperMidY)) {
-								isL2Blocked = true
-							}
-						}
-					}
-				case geo.Right:
-					// Use same code as geo.Left but swap, then swap back after
-					nodeReplacement, adjacentNodeReplacement = adjacentNodeReplacement, nodeReplacement
-					nodeCenter, adjacentNodeCenter = adjacentNodeCenter, nodeCenter
-
-					floor := math.Max(nodeReplacement.TopLeft.Y, adjacentNodeReplacement.TopLeft.Y)
-					ceil := math.Min(nodeReplacement.TopLeft.Y+nodeReplacement.Height, adjacentNodeReplacement.TopLeft.Y+adjacentNodeReplacement.Height)
-					if !isL1Blocked {
-						minY := math.Min(nodeReplacement.TopLeft.Y, adjacentNodeReplacement.TopLeft.Y)
-						lowerMidY := minY + math.Abs(floor-minY)/2.
-						if nodeReplacement.TopLeft.Y < adjacentNodeReplacement.TopLeft.Y {
-							if otherNode.PassesThrough(geo.NewPoint(nodeCenter.X, lowerMidY), geo.NewPoint(adjacentNodeCenter.X, lowerMidY)) ||
-								otherNode.PassesThrough(adjacentNodeCenter, geo.NewPoint(adjacentNodeCenter.X, lowerMidY)) {
-								isL1Blocked = true
-							}
-						}
-						if nodeReplacement.TopLeft.Y > adjacentNodeReplacement.TopLeft.Y {
-							if otherNode.PassesThrough(nodeCenter, geo.NewPoint(nodeCenter.X, lowerMidY)) ||
-								otherNode.PassesThrough(geo.NewPoint(adjacentNodeCenter.X, lowerMidY), geo.NewPoint(nodeCenter.X, lowerMidY)) {
-								isL1Blocked = true
-							}
-						}
-					}
-					if !isL2Blocked {
-						maxY := math.Max(nodeReplacement.TopLeft.Y+nodeReplacement.Height, adjacentNodeReplacement.TopLeft.Y+adjacentNodeReplacement.Height)
-						upperMidY := maxY - math.Abs(ceil-maxY)/2.
-						if nodeReplacement.TopLeft.Y+nodeReplacement.Height > adjacentNodeReplacement.TopLeft.Y+adjacentNodeReplacement.Height {
-							if otherNode.PassesThrough(geo.NewPoint(nodeCenter.X, upperMidY), geo.NewPoint(adjacentNodeCenter.X, upperMidY)) ||
-								otherNode.PassesThrough(adjacentNodeCenter, geo.NewPoint(adjacentNodeCenter.X, upperMidY)) {
-								isL2Blocked = true
-							}
-						}
-						if nodeReplacement.TopLeft.Y+nodeReplacement.Height < adjacentNodeReplacement.TopLeft.Y+adjacentNodeReplacement.Height {
-							if otherNode.PassesThrough(nodeCenter, geo.NewPoint(nodeCenter.X, upperMidY)) ||
-								otherNode.PassesThrough(geo.NewPoint(adjacentNodeCenter.X, upperMidY), geo.NewPoint(nodeCenter.X, upperMidY)) {
-								isL2Blocked = true
-							}
-						}
-					}
-					nodeReplacement, adjacentNodeReplacement = adjacentNodeReplacement, nodeReplacement
-					nodeCenter, adjacentNodeCenter = adjacentNodeCenter, nodeCenter
-				default:
-					panic("did not expect diagonal")
-				}
-
-				if isL1Blocked && isL2Blocked {
-					return true
-				}
-
-				return false
 			}
 
 			bestRouteBlocked := false
@@ -1131,13 +914,6 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 			boundsUsable := bounds.usable
 			boundsLeft, boundsTop, boundsRight, boundsBottom := bounds.left, bounds.top, bounds.right, bounds.bottom
 			if s.sweepOn {
-				// A sweep scorer: between its evaluations only s.sweepMover and
-				// its descendants move, so this edge's obstacles that pass the
-				// filters below that depend only on topology, with the boxes of
-				// those that cannot move, were collected once, in scan order.
-				// Every check is a skip without side effects, so testing the
-				// rest (bounds.excludes, inline as below; TopLeft for movers)
-				// on that sequence finds the same obstacles in the same order.
 				obstacles := s.sweepObstacles(i, len(node.Edges), origNodeRepl, origAdjRepl)
 				for k := range obstacles {
 					if k&(scoringCancellationCheckInterval-1) == 0 {
@@ -1146,34 +922,63 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 						}
 					}
 					obstacle := &obstacles[k]
-					obstruction := obstacle.node
+					var bLeft, bTop, bRight, bBottom float64
 					if obstacle.moving {
+						obstruction := obstacle.node
 						if obstruction.TopLeft == nil {
 							continue
 						}
-						if boundsUsable {
-							x, y := obstruction.TopLeft.X, obstruction.TopLeft.Y
-							right, bottom := x+obstruction.Width, y+obstruction.Height
-							if (x-x)+(y-y)+(right-right)+(bottom-bottom) == 0 &&
-								((x < boundsLeft && right < boundsLeft) ||
-									(x > boundsRight && right > boundsRight) ||
-									(y < boundsTop && bottom < boundsTop) ||
-									(y > boundsBottom && bottom > boundsBottom)) {
-								continue
-							}
+						x, y := obstruction.TopLeft.X, obstruction.TopLeft.Y
+						right, bottom := x+obstruction.Width, y+obstruction.Height
+						if boundsUsable &&
+							(x-x)+(y-y)+(right-right)+(bottom-bottom) == 0 &&
+							((x < boundsLeft && right < boundsLeft) ||
+								(x > boundsRight && right > boundsRight) ||
+								(y < boundsTop && bottom < boundsTop) ||
+								(y > boundsBottom && bottom > boundsBottom)) {
+							continue
 						}
-					} else if boundsUsable && obstacle.finite &&
-						((obstacle.x < boundsLeft && obstacle.right < boundsLeft) ||
-							(obstacle.x > boundsRight && obstacle.right > boundsRight) ||
-							(obstacle.y < boundsTop && obstacle.bottom < boundsTop) ||
-							(obstacle.y > boundsBottom && obstacle.bottom > boundsBottom)) {
-						continue
+						bLeft, bRight = x, right
+						if bLeft > bRight {
+							bLeft, bRight = bRight, bLeft
+						}
+						bTop, bBottom = y, bottom
+						if bTop > bBottom {
+							bTop, bBottom = bBottom, bTop
+						}
+					} else {
+						if boundsUsable && obstacle.finite &&
+							((obstacle.x < boundsLeft && obstacle.right < boundsLeft) ||
+								(obstacle.x > boundsRight && obstacle.right > boundsRight) ||
+								(obstacle.y < boundsTop && obstacle.bottom < boundsTop) ||
+								(obstacle.y > boundsBottom && obstacle.bottom > boundsBottom)) {
+							continue
+						}
+						bLeft, bTop, bRight, bBottom = obstacle.bLeft, obstacle.bTop, obstacle.bRight, obstacle.bBottom
 					}
-					if !bestRouteBlocked && checkBestRouteBlocked(obstruction) {
+					if !bestRouteBlocked && checkBestRouteBlockedBounds(
+						bLeft, bTop, bRight, bBottom,
+						isDiagonal, nodeValX, nodeValY, adjValX, adjValY,
+						&passesThroughCornerA, &passesThroughCornerB,
+					) {
 						bestRouteBlocked = true
 					}
-					if bestRouteBlocked && !alternateRouteBlocked && checkAlternateRouteBlocked(obstruction) {
-						alternateRouteBlocked = true
+					if bestRouteBlocked && !alternateRouteBlocked {
+						if !hasCenters {
+							nodeCenterX = nodeReplacement.TopLeft.X + nodeReplacement.Width/2
+							nodeCenterY = nodeReplacement.TopLeft.Y + nodeReplacement.Height/2
+							adjCenterX = adjacentNodeReplacement.TopLeft.X + adjacentNodeReplacement.Width/2
+							adjCenterY = adjacentNodeReplacement.TopLeft.Y + adjacentNodeReplacement.Height/2
+							hasCenters = true
+						}
+						if checkAlternateRouteBlockedBounds(
+							bLeft, bTop, bRight, bBottom,
+							edgeDir, nodeReplacement, adjacentNodeReplacement,
+							nodeCenterX, nodeCenterY, adjCenterX, adjCenterY,
+							&isL1Blocked, &isL2Blocked,
+						) {
+							alternateRouteBlocked = true
+						}
 					}
 					if bestRouteBlocked && alternateRouteBlocked {
 						break
@@ -1210,14 +1015,17 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 					obstruction := obstructions[i]
 					reached++
 					// bounds.excludes(obstruction)
-					if boundsUsable && obstruction != nil && obstruction.TopLeft != nil {
-						x, y := obstruction.TopLeft.X, obstruction.TopLeft.Y
-						right, bottom := x+obstruction.Width, y+obstruction.Height
-						if (x-x)+(y-y)+(right-right)+(bottom-bottom) == 0 &&
-							((x < boundsLeft && right < boundsLeft) ||
-								(x > boundsRight && right > boundsRight) ||
-								(y < boundsTop && bottom < boundsTop) ||
-								(y > boundsBottom && bottom > boundsBottom)) {
+					var ox, oy, oRight, oBottom float64
+					haveBox := obstruction != nil && obstruction.TopLeft != nil
+					if haveBox {
+						ox, oy = obstruction.TopLeft.X, obstruction.TopLeft.Y
+						oRight, oBottom = ox+obstruction.Width, oy+obstruction.Height
+						if boundsUsable &&
+							(ox-ox)+(oy-oy)+(oRight-oRight)+(oBottom-oBottom) == 0 &&
+							((ox < boundsLeft && oRight < boundsLeft) ||
+								(ox > boundsRight && oRight > boundsRight) ||
+								(oy < boundsTop && oBottom < boundsTop) ||
+								(oy > boundsBottom && oBottom > boundsBottom)) {
 							continue
 						}
 					}
@@ -1227,7 +1035,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 						continue
 					}
 					// Used during initialization, or sibling coming from subgraph that hasn't gone yet
-					if obstruction.TopLeft == nil {
+					if !haveBox {
 						continue
 					}
 					if obstruction.Graph != origNodeRepl.Graph {
@@ -1243,12 +1051,40 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 							continue
 						}
 					}
-
-					if !bestRouteBlocked && checkBestRouteBlocked(obstruction) {
+					if obstruction.IsDescendantOf(origNodeRepl) || obstruction.IsDescendantOf(origAdjRepl) {
+						continue
+					}
+					bLeft, bRight := ox, oRight
+					if bLeft > bRight {
+						bLeft, bRight = bRight, bLeft
+					}
+					bTop, bBottom := oy, oBottom
+					if bTop > bBottom {
+						bTop, bBottom = bBottom, bTop
+					}
+					if !bestRouteBlocked && checkBestRouteBlockedBounds(
+						bLeft, bTop, bRight, bBottom,
+						isDiagonal, nodeValX, nodeValY, adjValX, adjValY,
+						&passesThroughCornerA, &passesThroughCornerB,
+					) {
 						bestRouteBlocked = true
 					}
-					if bestRouteBlocked && !alternateRouteBlocked && checkAlternateRouteBlocked(obstruction) {
-						alternateRouteBlocked = true
+					if bestRouteBlocked && !alternateRouteBlocked {
+						if !hasCenters {
+							nodeCenterX = nodeReplacement.TopLeft.X + nodeReplacement.Width/2
+							nodeCenterY = nodeReplacement.TopLeft.Y + nodeReplacement.Height/2
+							adjCenterX = adjacentNodeReplacement.TopLeft.X + adjacentNodeReplacement.Width/2
+							adjCenterY = adjacentNodeReplacement.TopLeft.Y + adjacentNodeReplacement.Height/2
+							hasCenters = true
+						}
+						if checkAlternateRouteBlockedBounds(
+							bLeft, bTop, bRight, bBottom,
+							edgeDir, nodeReplacement, adjacentNodeReplacement,
+							nodeCenterX, nodeCenterY, adjCenterX, adjCenterY,
+							&isL1Blocked, &isL2Blocked,
+						) {
+							alternateRouteBlocked = true
+						}
 					}
 					if bestRouteBlocked && alternateRouteBlocked {
 						break
@@ -1288,14 +1124,12 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 			if nodeReplacement.Cluster != nil {
 				switch nodeReplacement.Cluster.Arrangement {
 				case layoutgraph.Row:
-					edgeDir = getEdgeDirection()
-					switch edgeDir {
+					switch edgeDirection {
 					case geo.Left, geo.Right:
 						distance += badClusterArrangementPenalty * 2
 					}
 				case layoutgraph.Column:
-					edgeDir = getEdgeDirection()
-					switch edgeDir {
+					switch edgeDirection {
 					case geo.Top, geo.Bottom:
 						distance += badClusterArrangementPenalty * 2
 					}
@@ -1352,12 +1186,14 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 				case layoutgraph.Row:
 					switch thisClusterDirection {
 					case geo.Top, geo.Bottom:
-						cost = math.Abs(nodeReplacement.Cluster.Vessel.Center().X - adjacentNodeReplacement.Center().X)
+						v := nodeReplacement.Cluster.Vessel
+						cost = math.Abs((v.TopLeft.X + v.Width/2) - (adjacentNodeReplacement.TopLeft.X + adjacentNodeReplacement.Width/2))
 					}
 				case layoutgraph.Column:
 					switch thisClusterDirection {
 					case geo.Right, geo.Left:
-						cost = math.Abs(nodeReplacement.Cluster.Vessel.Center().Y - adjacentNodeReplacement.Center().Y)
+						v := nodeReplacement.Cluster.Vessel
+						cost = math.Abs((v.TopLeft.Y + v.Height/2) - (adjacentNodeReplacement.TopLeft.Y + adjacentNodeReplacement.Height/2))
 					}
 				}
 				distance += cost
@@ -1365,14 +1201,12 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 			if adjacentNodeReplacement.Cluster != nil {
 				switch adjacentNodeReplacement.Cluster.Arrangement {
 				case layoutgraph.Row:
-					edgeDir = getEdgeDirection()
-					switch edgeDir {
+					switch edgeDirection {
 					case geo.Left, geo.Right:
 						distance += badClusterArrangementPenalty * 2
 					}
 				case layoutgraph.Column:
-					edgeDir = getEdgeDirection()
-					switch edgeDir {
+					switch edgeDirection {
 					case geo.Top, geo.Bottom:
 						distance += badClusterArrangementPenalty * 2
 					}
@@ -1443,7 +1277,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 			} else {
 				columnIndex = *e.FromTableColumnIndex
 			}
-			edgeDir = getEdgeDirection()
+			edgeDir = edgeDirection
 			verticalNeighbor := adjacentNodeReplacement.IsTable() && (edgeDir == geo.Top || edgeDir == geo.Bottom)
 			var leftBlockMask, rightBlockMask uint64
 			var leftBlockExtra, rightBlockExtra map[int]struct{}
@@ -1549,7 +1383,11 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 			}
 		}
 		if directionPenalty && (e.IsDirected() || outerNode.ContainerDirection() != geo.NONE) {
-			edgeDir = getEdgeDirection()
+			if !edgeDirectionCalculated {
+				edgeDirection = sizelessOrientation(nodeReplacement, adjacentNodeReplacement)
+				edgeDirectionCalculated = true
+			}
+			edgeDir = edgeDirection
 			from := e.From
 			if semanticFrom, _, directed := e.DirectedEndpoints(); directed {
 				from = semanticFrom
@@ -1605,8 +1443,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 
 		if includeSizes {
 			if e.HasLargeArrowheadLabel() {
-				edgeDir = getEdgeDirection()
-				if !edgeDir.IsHorizontal() {
+				if !edgeDirection.IsHorizontal() {
 					distance += 10 * graphTurnCost()
 				}
 			} else if e.Label != nil {
@@ -1614,8 +1451,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 					count := s.labelCounts[i]
 					// with 2 vertical edges a label can go on each side without obstructing each other
 					if count > 2 {
-						edgeDir = getEdgeDirection()
-						if !edgeDir.IsHorizontal() {
+						if !edgeDirection.IsHorizontal() {
 							// penalize labeled edges with many duplicates if they are not horizontal
 							distance += float64(count) * graphTurnCost()
 						}
@@ -1636,19 +1472,34 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 	// Since Nears are symmetrical (if node A has node B and C as Nears, nodes B and C will have A too), they'll end up clustering together
 	if len(node.Nears) > 0 {
 		minDistanceToNear := math.Inf(1)
-		nearIndex := 0
-		for near := range node.Nears {
-			if err := p.at(nearIndex); err != nil {
-				return 0, err
+		if s.nearsReady {
+			for nearIndex, near := range s.nears {
+				if err := p.at(nearIndex); err != nil {
+					return 0, err
+				}
+				// Not initialized
+				if near.TopLeft == nil {
+					minDistanceToNear = 0
+					continue
+				}
+				distance := node.DistanceTo(near, includeSizes)
+				minDistanceToNear = math.Min(minDistanceToNear, distance)
 			}
-			nearIndex++
-			// Not initialized
-			if near.TopLeft == nil {
-				minDistanceToNear = 0
-				continue
+		} else {
+			nearIndex := 0
+			for near := range node.Nears {
+				if err := p.at(nearIndex); err != nil {
+					return 0, err
+				}
+				nearIndex++
+				// Not initialized
+				if near.TopLeft == nil {
+					minDistanceToNear = 0
+					continue
+				}
+				distance := node.DistanceTo(near, includeSizes)
+				minDistanceToNear = math.Min(minDistanceToNear, distance)
 			}
-			distance := node.DistanceTo(near, includeSizes)
-			minDistanceToNear = math.Min(minDistanceToNear, distance)
 		}
 		totalDistance += minDistanceToNear
 	}
@@ -1829,4 +1680,120 @@ func countLabeledEdgePairs(node *layoutgraph.Node, nodeReplacements, adjReplacem
 		}
 		s.labelCounts[i] = count
 	}
+}
+
+func checkBestRouteBlockedBounds(
+	bLeft, bTop, bRight, bBottom float64,
+	isDiagonal bool,
+	nodeValX, nodeValY, adjValX, adjValY float64,
+	passesThroughCornerA, passesThroughCornerB *bool,
+) bool {
+	if isDiagonal {
+		if !*passesThroughCornerA &&
+			(layoutgraph.SegmentIntersectsBoxBounds(nodeValX, nodeValY, nodeValX, adjValY, bLeft, bTop, bRight, bBottom) ||
+				layoutgraph.SegmentIntersectsBoxBounds(adjValX, adjValY, nodeValX, adjValY, bLeft, bTop, bRight, bBottom)) {
+			*passesThroughCornerA = true
+		}
+		if !*passesThroughCornerB &&
+			(layoutgraph.SegmentIntersectsBoxBounds(nodeValX, nodeValY, adjValX, nodeValY, bLeft, bTop, bRight, bBottom) ||
+				layoutgraph.SegmentIntersectsBoxBounds(adjValX, adjValY, adjValX, nodeValY, bLeft, bTop, bRight, bBottom)) {
+			*passesThroughCornerB = true
+		}
+		return *passesThroughCornerA && *passesThroughCornerB
+	}
+	return layoutgraph.SegmentIntersectsBoxBounds(nodeValX, nodeValY, adjValX, adjValY, bLeft, bTop, bRight, bBottom)
+}
+
+func checkAlternateRouteBlockedBounds(
+	bLeft, bTop, bRight, bBottom float64,
+	edgeDir geo.Orientation,
+	nodeReplacement, adjacentNodeReplacement *layoutgraph.Node,
+	nodeCenterX, nodeCenterY, adjCenterX, adjCenterY float64,
+	isL1Blocked, isL2Blocked *bool,
+) bool {
+	switch edgeDir {
+	case geo.Top, geo.Bottom:
+		if edgeDir == geo.Bottom {
+			nodeReplacement, adjacentNodeReplacement = adjacentNodeReplacement, nodeReplacement
+			nodeCenterX, adjCenterX = adjCenterX, nodeCenterX
+			nodeCenterY, adjCenterY = adjCenterY, nodeCenterY
+		}
+		floor := math.Max(nodeReplacement.TopLeft.X, adjacentNodeReplacement.TopLeft.X)
+		ceil := math.Min(nodeReplacement.TopLeft.X+nodeReplacement.Width, adjacentNodeReplacement.TopLeft.X+adjacentNodeReplacement.Width)
+		if !*isL2Blocked {
+			minX := math.Min(nodeReplacement.TopLeft.X, adjacentNodeReplacement.TopLeft.X)
+			lowerMidX := minX + math.Abs(floor-minX)/2.
+			if nodeReplacement.TopLeft.X < adjacentNodeReplacement.TopLeft.X {
+				if layoutgraph.SegmentIntersectsBoxBounds(lowerMidX, nodeCenterY, lowerMidX, adjCenterY, bLeft, bTop, bRight, bBottom) ||
+					layoutgraph.SegmentIntersectsBoxBounds(lowerMidX, adjCenterY, adjCenterX, adjCenterY, bLeft, bTop, bRight, bBottom) {
+					*isL2Blocked = true
+				}
+			}
+			if nodeReplacement.TopLeft.X > adjacentNodeReplacement.TopLeft.X {
+				if layoutgraph.SegmentIntersectsBoxBounds(nodeCenterX, nodeCenterY, lowerMidX, nodeCenterY, bLeft, bTop, bRight, bBottom) ||
+					layoutgraph.SegmentIntersectsBoxBounds(lowerMidX, adjCenterY, lowerMidX, nodeCenterY, bLeft, bTop, bRight, bBottom) {
+					*isL2Blocked = true
+				}
+			}
+		}
+		if !*isL1Blocked {
+			maxX := math.Max(nodeReplacement.TopLeft.X+nodeReplacement.Width, adjacentNodeReplacement.TopLeft.X+adjacentNodeReplacement.Width)
+			upperMidX := maxX - math.Abs(ceil-maxX)/2.
+			if nodeReplacement.TopLeft.X+nodeReplacement.Width > adjacentNodeReplacement.TopLeft.X+adjacentNodeReplacement.Width {
+				if layoutgraph.SegmentIntersectsBoxBounds(upperMidX, nodeCenterY, upperMidX, adjCenterY, bLeft, bTop, bRight, bBottom) ||
+					layoutgraph.SegmentIntersectsBoxBounds(adjCenterX, adjCenterY, upperMidX, adjCenterY, bLeft, bTop, bRight, bBottom) {
+					*isL1Blocked = true
+				}
+			}
+			if nodeReplacement.TopLeft.X+nodeReplacement.Width < adjacentNodeReplacement.TopLeft.X+adjacentNodeReplacement.Width {
+				if layoutgraph.SegmentIntersectsBoxBounds(nodeCenterX, nodeCenterY, upperMidX, nodeCenterY, bLeft, bTop, bRight, bBottom) ||
+					layoutgraph.SegmentIntersectsBoxBounds(upperMidX, adjCenterY, upperMidX, nodeCenterY, bLeft, bTop, bRight, bBottom) {
+					*isL1Blocked = true
+				}
+			}
+		}
+	case geo.Left, geo.Right:
+		if edgeDir == geo.Right {
+			nodeReplacement, adjacentNodeReplacement = adjacentNodeReplacement, nodeReplacement
+			nodeCenterX, adjCenterX = adjCenterX, nodeCenterX
+			nodeCenterY, adjCenterY = adjCenterY, nodeCenterY
+		}
+		floor := math.Max(nodeReplacement.TopLeft.Y, adjacentNodeReplacement.TopLeft.Y)
+		ceil := math.Min(nodeReplacement.TopLeft.Y+nodeReplacement.Height, adjacentNodeReplacement.TopLeft.Y+adjacentNodeReplacement.Height)
+		if !*isL1Blocked {
+			minY := math.Min(nodeReplacement.TopLeft.Y, adjacentNodeReplacement.TopLeft.Y)
+			lowerMidY := minY + math.Abs(floor-minY)/2.
+			if nodeReplacement.TopLeft.Y < adjacentNodeReplacement.TopLeft.Y {
+				if layoutgraph.SegmentIntersectsBoxBounds(nodeCenterX, lowerMidY, adjCenterX, lowerMidY, bLeft, bTop, bRight, bBottom) ||
+					layoutgraph.SegmentIntersectsBoxBounds(adjCenterX, adjCenterY, adjCenterX, lowerMidY, bLeft, bTop, bRight, bBottom) {
+					*isL1Blocked = true
+				}
+			}
+			if nodeReplacement.TopLeft.Y > adjacentNodeReplacement.TopLeft.Y {
+				if layoutgraph.SegmentIntersectsBoxBounds(nodeCenterX, nodeCenterY, nodeCenterX, lowerMidY, bLeft, bTop, bRight, bBottom) ||
+					layoutgraph.SegmentIntersectsBoxBounds(adjCenterX, lowerMidY, nodeCenterX, lowerMidY, bLeft, bTop, bRight, bBottom) {
+					*isL1Blocked = true
+				}
+			}
+		}
+		if !*isL2Blocked {
+			maxY := math.Max(nodeReplacement.TopLeft.Y+nodeReplacement.Height, adjacentNodeReplacement.TopLeft.Y+adjacentNodeReplacement.Height)
+			upperMidY := maxY - math.Abs(ceil-maxY)/2.
+			if nodeReplacement.TopLeft.Y+nodeReplacement.Height > adjacentNodeReplacement.TopLeft.Y+adjacentNodeReplacement.Height {
+				if layoutgraph.SegmentIntersectsBoxBounds(nodeCenterX, upperMidY, adjCenterX, upperMidY, bLeft, bTop, bRight, bBottom) ||
+					layoutgraph.SegmentIntersectsBoxBounds(adjCenterX, adjCenterY, adjCenterX, upperMidY, bLeft, bTop, bRight, bBottom) {
+					*isL2Blocked = true
+				}
+			}
+			if nodeReplacement.TopLeft.Y+nodeReplacement.Height < adjacentNodeReplacement.TopLeft.Y+adjacentNodeReplacement.Height {
+				if layoutgraph.SegmentIntersectsBoxBounds(nodeCenterX, nodeCenterY, nodeCenterX, upperMidY, bLeft, bTop, bRight, bBottom) ||
+					layoutgraph.SegmentIntersectsBoxBounds(adjCenterX, upperMidY, nodeCenterX, upperMidY, bLeft, bTop, bRight, bBottom) {
+					*isL2Blocked = true
+				}
+			}
+		}
+	default:
+		panic("did not expect diagonal")
+	}
+	return *isL1Blocked && *isL2Blocked
 }

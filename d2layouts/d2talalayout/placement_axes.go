@@ -116,11 +116,11 @@ func considerPlacementAxes(ctx context.Context, input seedInput, incumbent seedR
 				}
 			}
 		}
-		before, err := quality.Inspect(ctx, incumbent.graph)
+		before, err := incumbent.inspectQuality(ctx)
 		if err != nil {
 			return incumbent, err
 		}
-		after, err := quality.Inspect(ctx, graph)
+		after, err := candidate.inspectQuality(ctx)
 		if err != nil {
 			return incumbent, err
 		}
@@ -378,7 +378,7 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 		return incumbent, nil
 	}
 
-	before, err := quality.Inspect(ctx, incumbent.graph)
+	before, err := incumbent.inspectQuality(ctx)
 	if err != nil {
 		return incumbent, err
 	}
@@ -408,7 +408,7 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 			return incumbent, false, err
 		}
 		graph = candidate.graph
-		after, err := quality.Inspect(ctx, graph)
+		after, err := candidate.inspectQuality(ctx)
 		if err != nil {
 			return incumbent, false, err
 		}
@@ -534,7 +534,7 @@ func considerKeywordFlowAxisBars(
 		return incumbent, nil
 	}
 	return refineSeedResult(ctx, incumbent, func() (seedResult, error) {
-		before, err := quality.Inspect(ctx, incumbent.graph)
+		before, err := incumbent.inspectQuality(ctx)
 		if err != nil {
 			return incumbent, err
 		}
@@ -570,7 +570,7 @@ func considerKeywordFlowAxisBars(
 			}
 			cand.seed = seed
 			cand.elasticKeywordOrder = kwOrd || incumbent.elasticKeywordOrder
-			after, err := quality.Inspect(runCtx, cand.graph)
+			after, err := cand.inspectQuality(runCtx)
 			if err != nil {
 				return
 			}

@@ -11,10 +11,24 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
+// Fit internal connections to the final drawing, including layouts that
+// skip the alternative placement search, such as an explicitly ranked root.
+func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, input seedInput, seeds []int64, concurrency int, placementSeed int64, ordinary seedResult) (seedResult, error) {
+	best, err := selectLayoutAlternative(ctx, source, input, seeds, concurrency, placementSeed, ordinary)
+	if err != nil {
+		return best, err
+	}
+	g := best.graph
+	if len(g.Containers) <= 1 || len(g.Edges) == 0 || len(g.Nodes) > 200 || len(g.Edges) > 200 || g.IsTweenSample || !canFinishSpacing(source) {
+		return best, nil
+	}
+	return containFrameConnections(ctx, input, best)
+}
+
 // Try a different placement only after the ordinary seeds have produced a
 // complete drawing. Each builder changes private placement hints; the final
 // result is validated against the original input before it can be selected.
-func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, input seedInput, seeds []int64, concurrency int, placementSeed int64, ordinary seedResult) (seedResult, error) {
+func selectLayoutAlternative(ctx context.Context, source *d2graph.Graph, input seedInput, seeds []int64, concurrency int, placementSeed int64, ordinary seedResult) (seedResult, error) {
 	g := ordinary.graph
 	if len(g.Nodes) < 3 || len(g.Nodes) > 100 || len(g.Edges) < 2 || len(g.Edges) > 120 ||
 		g.IsRootHierarchy || g.HasRootNear || g.IsTweenSample || !hasFinishGeometry(source) {
@@ -170,7 +184,7 @@ type alternativeMeasure struct {
 
 func measureAlternative(ctx context.Context, r seedResult) (alternativeMeasure, error) {
 	g := r.graph
-	m, err := quality.Inspect(ctx, g)
+	m, err := r.inspectQuality(ctx)
 	if err != nil {
 		return alternativeMeasure{}, err
 	}

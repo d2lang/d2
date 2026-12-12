@@ -74,7 +74,7 @@ func (set *ovgEdgeSet) add(edge *OVGEdge) {
 
 	if edge.isVertical() {
 		if _, exists := set.verticalEdges[edge.From.X]; !exists {
-			set.verticalEdges[edge.From.X] = make([]OVGEdge, 0, 16)
+			set.verticalEdges[edge.From.X] = make([]OVGEdge, 0, 2)
 			set.insertSortedFloat64(&set.verticals, edge.From.X)
 		}
 		edges := set.verticalEdges[edge.From.X]
@@ -82,7 +82,7 @@ func (set *ovgEdgeSet) add(edge *OVGEdge) {
 		set.verticalEdges[edge.From.X] = edges
 	} else if edge.isHorizontal() {
 		if _, exists := set.horizontalEdges[edge.From.Y]; !exists {
-			set.horizontalEdges[edge.From.Y] = make([]OVGEdge, 0, 16)
+			set.horizontalEdges[edge.From.Y] = make([]OVGEdge, 0, 2)
 			set.insertSortedFloat64(&set.horizontals, edge.From.Y)
 		}
 		edges := set.horizontalEdges[edge.From.Y]

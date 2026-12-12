@@ -41,7 +41,7 @@ func considerSightlines(ctx context.Context, d *d2graph.Graph, input seedInput, 
 		return best, nil
 	}
 	return refineSeedResult(ctx, best, func() (seedResult, error) {
-		before, err := quality.Inspect(ctx, g)
+		before, err := best.inspectQuality(ctx)
 		if err != nil || before.InteriorCrossings == 0 {
 			return best, err
 		}
