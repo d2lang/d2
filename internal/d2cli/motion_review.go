@@ -57,7 +57,7 @@ func runMotionReview(ctx context.Context, ms *xmain.State, command, inputPath, o
 	if err != nil {
 		return err
 	}
-	opts, err := newCLICompileOptions(ctx, ms, localFilesFromContext(ctx), inputPath, layout, fontFamily, monoFontFamily, durationFlag, PNG)
+	opts, err := newCLICompileOptions(ctx, ms, localFilesFromContext(ctx), inputPath, layout, fontFamily, monoFontFamily, durationFlag)
 	if err != nil {
 		return err
 	}
@@ -68,7 +68,10 @@ func runMotionReview(ctx context.Context, ms *xmain.State, command, inputPath, o
 		return err
 	}
 	syncRenderOptsFromConfig(&renderOpts, diagram.Config)
-	if err := d2layoutfeatures.Check(*opts.Layout, graph); err != nil {
+	if !isBuiltinLayout(*diagram.Config.LayoutEngine) {
+		return layoutNotFound(*diagram.Config.LayoutEngine)
+	}
+	if err := d2layoutfeatures.Check(*diagram.Config.LayoutEngine, graph); err != nil {
 		return err
 	}
 	interval, err := motionReviewInterval(diagram.Config, intervalFlag)

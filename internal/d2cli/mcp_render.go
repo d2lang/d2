@@ -76,7 +76,7 @@ func (s *mcpServer) render(ctx context.Context, _ *mcp.CallToolRequest, in *rend
 		return mcpFailure(err.Error())
 	}
 	opts := d2svg.RenderOpts{ThemeID: in.Theme, Sketch: in.Sketch}
-	root, graph, layout, err := s.compileForRender(ctx, path, source, in.Layout, format, &opts, ruler, nil)
+	root, graph, layout, err := s.compileForRender(ctx, path, source, in.Layout, &opts, ruler, nil)
 	if err != nil {
 		return mcpCompileFailure(err, "render")
 	}
@@ -170,20 +170,11 @@ func (s *mcpServer) render(ctx context.Context, _ *mcp.CallToolRequest, in *rend
 	return res, info, nil
 }
 
-func (s *mcpServer) compileForRender(ctx context.Context, path, source, layout, format string, render *d2svg.RenderOpts, ruler *textmeasure.Ruler, motion *motionInput) (*d2target.Diagram, *d2graph.Graph, string, error) {
-	// The compiler resolves the layout from the argument, source (including
-	// imports), or default, in that order. Substitute ELK for text only after
-	// that decision so a source-selected TALA layout is honored.
-	engine := func(name string) string {
-		if format == "txt" && strings.EqualFold(name, "dagre") {
-			return "elk"
-		}
-		return strings.ToLower(name)
-	}
+func (s *mcpServer) compileForRender(ctx context.Context, path, source, layout string, render *d2svg.RenderOpts, ruler *textmeasure.Ruler, motion *motionInput) (*d2target.Diagram, *d2graph.Graph, string, error) {
 	opts := &d2lib.CompileOptions{
 		InputPath: path, FS: s.sources, Ruler: ruler,
-		LayoutResolver: func(name string) (d2graph.LayoutGraph, error) { return s.layouts(engine(name)) },
-		RouterResolver: func(name string) (d2graph.RouteEdges, error) { return s.routers(engine(name)) },
+		LayoutResolver: s.layouts,
+		RouterResolver: s.routers,
 		LayoutReuse:    true, AnimateTweens: new(motion != nil),
 		LayoutContinuations: map[string]d2graph.LayoutContinuation{"tala": d2talalayout.ContinueBoard},
 		LayoutTweens:        map[string]d2graph.LayoutTween{"tala": d2talalayout.TweenResize},
@@ -200,7 +191,7 @@ func (s *mcpServer) compileForRender(ctx context.Context, path, source, layout, 
 		return nil, nil, "", err
 	}
 	syncRenderOptsFromConfig(render, diagram.Config)
-	layout = engine(*opts.Layout)
+	layout = strings.ToLower(*diagram.Config.LayoutEngine)
 	if !isBuiltinLayout(layout) {
 		return nil, nil, "", layoutNotFound(layout)
 	}

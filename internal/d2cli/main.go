@@ -132,7 +132,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	if err != nil {
 		return err
 	}
-	layoutFlag := ms.Opts.String("D2_LAYOUT", "layout", "l", "dagre", `the layout engine used`)
+	layoutFlag := ms.Opts.String("D2_LAYOUT", "layout", "l", d2target.DefaultLayoutEngine, `the layout engine used`)
 	themeArg := ms.Opts.String("D2_THEME", "theme", "t", "0", "the diagram theme ID or name (see d2 themes)")
 	darkThemeArg := ms.Opts.String("D2_DARK_THEME", "dark-theme", "", "-1", "the theme ID or name to use when the viewer's browser is in dark mode. When left unset -theme is used for both light and dark mode. Be aware that explicit styles set in D2 code will still be applied and this may produce unexpected results. We plan on resolving this by making style maps in D2 light/dark mode specific. See https://github.com/d2lang/d2/issues/831.")
 	padFlag, err := ms.Opts.Int64("D2_PAD", "pad", "", d2svg.DEFAULT_PADDING, "pixels padded around the rendered diagram")
@@ -234,6 +234,9 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 
 	err = ms.Opts.Flags.Parse(ms.Opts.Args)
 	if !errors.Is(err, pflag.ErrHelp) && err != nil {
+		if strings.HasPrefix(err.Error(), "unknown flag: --dagre-") {
+			return xmain.UsageErrorf("failed to parse flags: %v; %s", err, d2layoutfeatures.RemovedDagreMessage)
+		}
 		return xmain.UsageErrorf("failed to parse flags: %v", err)
 	}
 
@@ -676,16 +679,7 @@ func validateAnimateInterval(animateInterval int64, ext exportExtension) error {
 	return nil
 }
 
-func cliLayoutEngine(engine string, ext exportExtension) string {
-	// Text output substitutes ELK after the compiler resolves CLI, environment
-	// and source configuration, including imported configuration.
-	if ext == TXT && strings.EqualFold(engine, "dagre") {
-		return "elk"
-	}
-	return engine
-}
-
-func newCLICompileOptions(ctx context.Context, ms *xmain.State, fs fs.FS, inputPath string, layout *string, fontFamily, monoFontFamily *d2fonts.FontFamily, animateDurationFlag *int64, ext exportExtension) (*d2lib.CompileOptions, error) {
+func newCLICompileOptions(ctx context.Context, ms *xmain.State, fs fs.FS, inputPath string, layout *string, fontFamily, monoFontFamily *d2fonts.FontFamily, animateDurationFlag *int64) (*d2lib.CompileOptions, error) {
 	ruler, err := textmeasure.NewRuler()
 	if err != nil {
 		return nil, err
@@ -698,9 +692,9 @@ func newCLICompileOptions(ctx context.Context, ms *xmain.State, fs fs.FS, inputP
 		FontFamily:      fontFamily,
 		MonoFontFamily:  monoFontFamily,
 		InputPath:       inputPath,
-		LayoutResolver:  func(engine string) (d2graph.LayoutGraph, error) { return layoutResolver(cliLayoutEngine(engine, ext)) },
+		LayoutResolver:  layoutResolver,
 		Layout:          layout,
-		RouterResolver:  func(engine string) (d2graph.RouteEdges, error) { return routerResolver(cliLayoutEngine(engine, ext)) },
+		RouterResolver:  routerResolver,
 		FS:              fs,
 		LayoutReuse:     true,
 		AnimateDuration: animateDurationFlag,
@@ -725,7 +719,7 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 		return nil, false, err
 	}
 
-	opts, err := newCLICompileOptions(ctx, ms, fs, inputPath, layout, fontFamily, monoFontFamily, animateDurationFlag, ext)
+	opts, err := newCLICompileOptions(ctx, ms, fs, inputPath, layout, fontFamily, monoFontFamily, animateDurationFlag)
 	if err != nil {
 		return nil, false, err
 	}
@@ -803,7 +797,7 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 	renderOpts.AnimateProgress = &progress
 	cancel()
 
-	engine := cliLayoutEngine(*opts.Layout, ext)
+	engine := *rootDiagram.Config.LayoutEngine
 	if (ext == GIF || ext.isVideo()) && strings.EqualFold(engine, "tala") {
 		markPinnedGIFBoards(rootDiagram, g)
 	}

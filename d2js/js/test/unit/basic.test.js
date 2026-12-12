@@ -1,3 +1,4 @@
+import { rejects } from "node:assert/strict";
 import { expect, test, describe } from "bun:test";
 import { D2 } from "../../dist/node-esm/index.js";
 
@@ -141,7 +142,7 @@ container.child -> outside
         darkThemeID: 300,
         center: false,
         pad: 0,
-        layout: "dagre",
+        layout: "tala",
       }
     );
     expect(result.renderOptions.sketch).toBe(false);
@@ -414,6 +415,43 @@ container.child -> outside
     await d2.dispose();
   }, 20000);
 
+  test("default layout matches explicit TALA and rejects retired Dagre for SVG and text", async () => {
+    const d2 = new D2();
+    try {
+      const source = "a -> b; a -> c; c -> b";
+      for (const ascii of [false, true]) {
+        const implicit = await d2.compile(source, { ascii });
+        const explicit = await d2.compile(source, { ascii, layout: "tala" });
+        expect(implicit.diagram).toEqual(explicit.diagram);
+        await rejects(
+          d2.compile(source, { ascii, layout: "dagre" }),
+          /dagre is deprecated, use tala instead/
+        );
+      }
+      await rejects(
+        d2.validate(source, { layout: "dagre" }),
+        /dagre is deprecated, use tala instead/
+      );
+      await rejects(
+        d2.compile("", { layout: "dagre" }),
+        /dagre is deprecated, use tala instead/
+      );
+      await rejects(
+        d2.compile(source, { layout: "DAGRE" }),
+        /dagre is deprecated, use tala instead/
+      );
+      expect(await d2.format("vars.d2-config.layout-engine: dagre\na -> b")).toBe(
+        "vars.d2-config.layout-engine: tala\na -> b\n"
+      );
+      await rejects(
+        d2.compile("vars.d2-config.layout-engine: custom\na -> b"),
+        /layout option 'custom' not recognized/i
+      );
+    } finally {
+      await d2.dispose();
+    }
+  }, 30000);
+
   test("layout engine switching works across bundled engines", async () => {
     const d2 = new D2();
 
@@ -430,7 +468,7 @@ vars: {
   }
 }`;
 
-    for (const layout of ["dagre", "elk", "tala"]) {
+    for (const layout of ["tala", "elk"]) {
       const result = await d2.compile(sourceForLayout(layout));
       expect(result.diagram).toBeDefined();
 
@@ -442,7 +480,7 @@ vars: {
     await d2.dispose();
   }, 30000);
 
-  test("layout engine switching works (elk -> dagre -> tala -> elk)", async () => {
+  test("layout engine switching works (elk -> tala -> elk)", async () => {
     const d2 = new D2();
 
     const testDiagram = `a -> b
@@ -460,7 +498,7 @@ vars: {
 
     const results = [];
     // Returning to ELK after switching engines triggered a panic in the past.
-    for (const layout of ["elk", "dagre", "tala", "elk"]) {
+    for (const layout of ["elk", "tala", "elk"]) {
       const result = await d2.compile(sourceForLayout(layout));
       expect(result.diagram).toBeDefined();
       results.push(result);

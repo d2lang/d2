@@ -12,7 +12,7 @@ import (
 func TestObjectSettingWarnings(t *testing.T) {
 	const (
 		grid    = "grid-gap-without-grid"
-		elk     = "elk-constraint-with-dagre"
+		elk     = "elk-constraint-with-tala"
 		icon    = "icon-option-without-icon"
 		tooltip = "tooltip-position-without-text"
 	)
@@ -44,14 +44,14 @@ b -> a`, "", "", 0},
 		{"horizontal gap on sequence note", "shape: sequence-diagram\na.note: {shape: page; horizontal-gap: 12}", "", grid, 2},
 		{"vertical gap on participant", "shape: sequence-diagram\na.vertical-gap: 12\na -> b", "", grid, 2},
 		{"vertical gap on positioned title", "shape: sequence-diagram\ntitle: {near: top-center; vertical-gap: 12}\na -> b", "", grid, 2},
-		{"explicit Dagre", "vars.d2-config.layout-engine: dagre\nentry.elk-layer-constraint: first", "", elk, 2},
-		{"ELK override", "vars.d2-config.layout-engine: dagre\nentry.elk-layer-constraint: last", "elk", "", 0},
-		{"Dagre override", "vars.d2-config.layout-engine: elk\nentry.elk-layer-constraint: last", "dagre", elk, 2},
-		{"Dagre neutral constraint", "entry.elk-layer-constraint: none", "dagre", "", 0},
-		{"unspecified engine", "entry.elk-layer-constraint: first", "", "", 0},
-		{"third party engine", "entry.elk-layer-constraint: first", "tala", "", 0},
-		{"constraint via class", "classes.layered.elk-layer-constraint: first\nentry.class: layered", "dagre", "", 0},
-		{"constraint via variable", "vars.side: first\nentry.elk-layer-constraint: ${side}", "dagre", "", 0},
+		{"explicit TALA", "vars.d2-config.layout-engine: tala\nentry.elk-layer-constraint: first", "", elk, 2},
+		{"ELK override", "vars.d2-config.layout-engine: tala\nentry.elk-layer-constraint: last", "elk", "", 0},
+		{"TALA override", "vars.d2-config.layout-engine: elk\nentry.elk-layer-constraint: last", "tala", elk, 2},
+		{"TALA neutral constraint", "entry.elk-layer-constraint: none", "tala", "", 0},
+		{"unspecified engine", "entry.elk-layer-constraint: first", "", elk, 1},
+		{"third party engine", "entry.elk-layer-constraint: first", "custom", "", 0},
+		{"constraint via class", "classes.layered.elk-layer-constraint: first\nentry.class: layered", "tala", "", 0},
+		{"constraint via variable", "vars.side: first\nentry.elk-layer-constraint: ${side}", "tala", "", 0},
 		{"icon position", "api.icon.near: bottom-right", "", icon, 1},
 		{"positive icon radius", "api: {\n icon: {style.border-radius: 5}\n}", "", icon, 2},
 		{"neutral icon radius", "api.icon.style.border-radius: 0", "", "", 0},

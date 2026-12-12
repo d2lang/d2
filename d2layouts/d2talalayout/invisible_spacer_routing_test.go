@@ -10,7 +10,6 @@ import (
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
-	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -474,23 +473,9 @@ out -> grid.d
 
 func compileDiagramWithDefaultTALA(t *testing.T, dsl string) *d2target.Diagram {
 	t.Helper()
-	ruler, err := textmeasure.NewRuler()
+	diagram, _, err := layoutFixture(t.Context(), dsl, DefaultLayout)
 	if err != nil {
-		t.Fatalf("ruler failed: %v", err)
-	}
-	engine := "tala"
-	diagram, _, err := d2lib.Compile(context.Background(), dsl, &d2lib.CompileOptions{
-		Ruler:  ruler,
-		Layout: &engine,
-		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
-			return DefaultLayout, nil
-		},
-		RouterResolver: func(string) (d2graph.RouteEdges, error) {
-			return RouteEdges, nil
-		},
-	})
-	if err != nil {
-		t.Fatalf("d2lib.Compile failed: %v", err)
+		t.Fatalf("layout failed: %v", err)
 	}
 	return diagram
 }

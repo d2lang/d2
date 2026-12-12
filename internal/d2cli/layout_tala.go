@@ -11,22 +11,33 @@ import (
 const talaShortHelp = "TALA is D2's native layout and edge-routing engine."
 const talaLongHelp = `TALA is D2's native layout and edge-routing engine for software architecture diagrams.
 
-Diagram data under tala-seeds takes precedence over the command-line flag.
+Diagram data under tala-seeds takes precedence over --tala-seeds, which overrides D2_TALA_SEEDS.
 `
 
 func registerTALAFlags(opts *xmain.Opts) {
-	opts.Int64Slice("", "tala-seeds", "", d2talalayout.DefaultOptions().Seeds, "random seeds for deterministic TALA layout attempts; the best complete result is selected.")
+	opts.Int64Slice("", "tala-seeds", "", d2talalayout.DefaultOptions().Seeds, "seeds for deterministic TALA layout attempts. The best complete result is selected.")
 }
 
 func talaLayout(ms *xmain.State) (d2graph.LayoutGraph, error) {
-	opts := d2talalayout.DefaultOptions()
+	var opts d2talalayout.Options
+	flagSet := false
 	if hasLayoutFlag(ms, "tala-seeds") {
 		var err error
-		// GetInt64Slice returns an owned slice, independent of the flag value.
 		opts.Seeds, err = ms.Opts.Flags.GetInt64Slice("tala-seeds")
 		if err != nil {
 			return nil, err
 		}
+		flagSet = ms.Opts.Flags.Changed("tala-seeds")
+	}
+	if !flagSet && ms != nil && ms.Env != nil && ms.Env.Getenv("D2_TALA_SEEDS") != "" {
+		// Parse the environment with the same list parser as other CLI settings.
+		// Do this after flags are parsed so an explicit flag wins.
+		envOpts := xmain.NewOpts(ms.Env, nil)
+		seeds, err := envOpts.Int64Slice("D2_TALA_SEEDS", "tala-seeds", "", nil, "")
+		if err != nil {
+			return nil, err
+		}
+		opts.Seeds = *seeds
 	}
 	return func(ctx context.Context, g *d2graph.Graph) error {
 		return d2talalayout.Layout(ctx, g, &opts)

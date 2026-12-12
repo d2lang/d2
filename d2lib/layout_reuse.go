@@ -153,13 +153,13 @@ func newLayoutInputSignature(g *d2graph.Graph, engine string, ignoreEndpointLabe
 // intentionally disabled for those graph types until their generated topology
 // can be snapshotted too.
 func supportsLayoutReuse(g *d2graph.Graph, engine string) bool {
-	// The built-in Dagre, ELK, and TALA adapters consume the geometry inputs
+	// The built-in ELK and TALA adapters consume the geometry inputs
 	// encoded below. Custom layout functions receive the whole graph and may
 	// choose to make render-only styling affect geometry, so they remain
 	// opt-out by default until the layout API exposes an explicit capability.
 	tala := false
 	switch strings.ToLower(engine) {
-	case "dagre", "elk":
+	case "elk":
 	case "tala":
 		tala = true
 	default:

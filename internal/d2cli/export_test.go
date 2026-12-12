@@ -228,8 +228,8 @@ func TestTextExportHonorsSourceLayout(t *testing.T) {
 		t.Fatalf("source TALA differs from explicit TALA: %v", err)
 	}
 	_, err = imageCLI(t, t.TempDir(), source, "--layout=DAGRE", "--stdout-format=txt", "-")
-	if err == nil || !strings.Contains(err.Error(), `layout engine "elk"`) {
-		t.Fatalf("explicit Dagre should select ELK for text: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "dagre is deprecated, use tala instead") {
+		t.Fatalf("explicit Dagre should fail for text: %v", err)
 	}
 }
 

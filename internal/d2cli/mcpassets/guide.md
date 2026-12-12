@@ -10,7 +10,7 @@ D2 turns text into diagrams. It is built for software diagrams: architecture, se
 
 Call `check` to validate source without rendering. Its `diagnostics` array includes compile errors and the default source warnings from `d2 validate`. Warnings have a stable `code` and can appear alongside an error. A diagram with warnings alone still returns `ok: true`. Lines and UTF-8 byte columns start at one, and the end position is exclusive.
 
-Pass `"warn": ["unmatched-glob", "overwritten-style"]` to add checks for style selectors that match nothing and literal style assignments replaced by the next assignment. Either rule can be enabled on its own. An optional `layout` argument (`dagre`, `elk`, or `tala`) overrides the diagram’s layout engine for warning checks on that call.
+Pass `"warn": ["unmatched-glob", "overwritten-style"]` to add checks for style selectors that match nothing and literal style assignments replaced by the next assignment. Either rule can be enabled on its own. An optional `layout` argument (`tala` or `elk`) overrides the diagram’s layout engine for warning checks on that call.
 
 For animated diagrams, call `storyboard` to see the boards in playback order, with a timestamp under each frame. Call `lint_motion` to find changes that are hard to follow. Edit the reported step and review the new storyboard.
 
@@ -193,7 +193,7 @@ vars: {
 a -> b
 ```
 
-Use `tala` for architecture diagrams with containers. Use `dagre` or `elk` for simple flows.
+TALA is the default. Use `elk` to select the Eclipse Layout Kernel explicitly.
 
 A title:
 

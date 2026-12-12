@@ -28,6 +28,7 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
+	"github.com/d2lang/d2/internal/d2layoutfeatures"
 	"github.com/d2lang/d2/internal/imageasset"
 	"github.com/d2lang/d2/internal/netpolicy"
 	"github.com/d2lang/d2/internal/urlenc"
@@ -444,6 +445,9 @@ func (s *diagramServer) parseRenderRequest(w http.ResponseWriter, r *http.Reques
 		if v == "" {
 			layout = nil
 		} else {
+			if strings.EqualFold(v, "dagre") {
+				return serveRequest{}, badRequestError("%s", d2layoutfeatures.RemovedDagreMessage)
+			}
 			if !isBuiltinLayout(v) {
 				return serveRequest{}, badRequestError("unsupported layout engine %q", v)
 			}
@@ -759,6 +763,7 @@ func classifyServeRenderError(err error) int {
 		"is not supported by",
 		"animate-interval",
 		"text canvas exceeds limit",
+		"layout invariant violated: Dimensions w:",
 		"produces invalid SVG dimensions",
 		"outside the supported range",
 	} {

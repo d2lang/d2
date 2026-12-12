@@ -62,7 +62,7 @@ d2.jsVersion("unexpected");
 // @ts-expect-error The formatter accepts source text.
 d2.format(request);
 
-for (const layout of ["dagre", "elk", "tala"] as const) {
+for (const layout of ["tala", "elk"] as const) {
   d2.compile(source, { layout });
   d2.compile({ ...request, inputPath: "index", options: { layout } });
 }

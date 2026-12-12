@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
@@ -185,7 +185,7 @@ a -> group.b
 a.again: {shape: actor}
 group.b -> a
 `
-		opts := &d2lib.CompileOptions{Ruler: ruler, ThemeID: &theme, LayoutResolver: func(string) (d2graph.LayoutGraph, error) { return d2dagrelayout.DefaultLayout, nil }}
+		opts := &d2lib.CompileOptions{Ruler: ruler, ThemeID: &theme, LayoutResolver: func(string) (d2graph.LayoutGraph, error) { return d2talalayout.DefaultLayout, nil }}
 		d, g, err := d2lib.Compile(context.Background(), source, opts)
 		require.NoError(t, err)
 		byID := make(map[string]d2target.Shape)

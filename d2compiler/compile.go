@@ -126,6 +126,8 @@ func Compile(p string, r io.Reader, opts *CompileOptions) (*d2graph.Graph, *d2ta
 			layout := ir.GetField(d2ast.FlatUnquotedString("vars"), d2ast.FlatUnquotedString("d2-config"), d2ast.FlatUnquotedString("layout-engine"))
 			if layout != nil && layout.Primary() != nil {
 				c.warningLayout = layout.Primary().Value.ScalarString()
+			} else {
+				c.warningLayout = d2target.DefaultLayoutEngine
 			}
 		}
 	}

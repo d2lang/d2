@@ -16,7 +16,7 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
-func TestDagreStableNodeArrivalAndRemoval(t *testing.T) {
+func TestELKStableNodeArrivalAndRemoval(t *testing.T) {
 	const src = `vars: {d2-config: {animate-interval: 800ms; animate-duration: 400ms}}
 build: Build {width: 160; height: 80}
 steps: {
@@ -29,7 +29,7 @@ steps: {
   restore: {report: Report}
 }`
 	var calls int
-	d, _, err := Compile(d2log.WithDefault(t.Context()), src, dagreCompileOptions(&calls))
+	d, _, err := Compile(d2log.WithDefault(t.Context()), src, elkCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -539,7 +539,7 @@ func TestBoardRevealLeavesRoomForArrowheads(t *testing.T) {
 	}
 }
 
-func TestDagreNodeArrivalWithInvisibleGradientChange(t *testing.T) {
+func TestELKNodeArrivalWithInvisibleGradientChange(t *testing.T) {
 	for _, tc := range []struct{ name, from, to string }{
 		{"before the box", "linear-gradient(to right, red -100%, blue -100%)", "linear-gradient(to right, red -50%, blue -50%)"},
 		{"behind previous stop", "linear-gradient(red 80%, blue 20%, green 100%)", "linear-gradient(red 80%, blue 30%, green 100%)"},
@@ -551,7 +551,7 @@ func TestDagreNodeArrivalWithInvisibleGradientChange(t *testing.T) {
 a: {style.fill: %q}
 steps.add: {a.style.fill: %q; b}`, tc.from, tc.to)
 			var calls int
-			d, _, err := Compile(d2log.WithDefault(t.Context()), src, dagreCompileOptions(&calls))
+			d, _, err := Compile(d2log.WithDefault(t.Context()), src, elkCompileOptions(&calls))
 			if err != nil {
 				t.Fatal(err)
 			}

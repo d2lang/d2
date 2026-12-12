@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	// Dagre and ELK do not accept a context during their native layout calls.
+	// ELK does not accept a context during its native layout call.
 	// Keep their raw inputs at or below the compiler's calibrated wildcard
 	// boundary so direct graph callers cannot bypass compiler admission.
 	maxLayoutObjects = 1_024

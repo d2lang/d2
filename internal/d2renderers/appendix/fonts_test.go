@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
@@ -33,7 +33,7 @@ api -> db`
 	diagram, _, err := d2lib.Compile(context.Background(), script, &d2lib.CompileOptions{
 		Ruler: ruler,
 		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
-			return d2dagrelayout.DefaultLayout, nil
+			return d2talalayout.DefaultLayout, nil
 		},
 	})
 	if err != nil {
@@ -135,7 +135,7 @@ func TestAppendixUsesConfiguredPrimaryFont(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d, _, err := d2lib.Compile(t.Context(), "a: ii {tooltip: "+text+"}"+tc.extra, &d2lib.CompileOptions{
-				Ruler: ruler, FontFamily: &primary, LayoutFunc: d2dagrelayout.DefaultLayout,
+				Ruler: ruler, FontFamily: &primary, LayoutFunc: d2talalayout.DefaultLayout,
 			})
 			require.NoError(t, err)
 			pad := int64(0)

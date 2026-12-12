@@ -28,12 +28,13 @@ The adapter exposes local, in-process entry points:
   and label collisions. More complex geometry can keep a shared origin by
   translating the ordinary layout as a whole. Authored pins, grids, sequences,
   and changes to the root direction or seed settings keep their ordinary
-  layout. The CLI and JavaScript compiler enable board continuity for TALA.
-  Go callers can register `ContinueBoard` under `"tala"` in
-  `d2lib.CompileOptions.LayoutContinuations`. Register `TweenResize` under
-  the same key in `LayoutTweens` to animate automatic placement during numeric
-  resizes. It uses the completed start and end layouts to place the intermediate
-  frames. Every authored board keeps its ordinary boxes, routes, and captions.
+  layout. The CLI, JavaScript compiler, and default `d2lib.Compile` calls enable
+  board continuity and `TweenResize` for built-in TALA automatically. Go callers
+  using a custom `LayoutResolver` can register `ContinueBoard` under `"tala"` in
+  `d2lib.CompileOptions.LayoutContinuations` and `TweenResize` in `LayoutTweens`
+  to animate automatic placement during numeric resizes. It uses the completed
+  start and end layouts to place the intermediate frames. Every authored board
+  keeps its ordinary boxes, routes, and captions.
 - In animated exports, a positive `animate-duration` can draw new connections
   along their routes. A connected node starts opening from its port as the
   incoming stroke covers its last few pixels. Its label appears at its final
@@ -69,6 +70,14 @@ To explore new random graphs with Go's built-in fuzzing engine:
 
 ```sh
 go test ./d2layouts/d2talalayout/internal/engine -run '^$' -fuzz '^FuzzAutolayout$' -fuzztime=30s
+```
+
+Measure the public layout call for 10- and 100-node chains and a nested service
+diagram with the default seeds and with seed 1. The timer includes routing and
+refinement. Each iteration starts with a freshly measured graph.
+
+```sh
+go test ./d2layouts/d2talalayout -run '^$' -bench '^BenchmarkLayoutLatency$' -benchtime=1x -count=1
 ```
 
 Run a named synthetic benchmark with:

@@ -91,7 +91,7 @@ func mcpReference() string {
 			fmt.Fprintf(&b, "%d %s\n", theme.ID, theme.Name)
 		}
 	}
-	fmt.Fprintf(&b, "\n## Layout engines\n%s. Default: dagre.\n", strings.Join(builtinLayoutNames(), ", "))
+	fmt.Fprintf(&b, "\n## Layout engines\n%s. Default: %s.\n", strings.Join(builtinLayoutNames(), ", "), d2target.DefaultLayoutEngine)
 	b.WriteString("\n## Reserved keywords\nQuote these words when using them as shape names. Inside a container, layers, scenarios, and steps may be unquoted.\n")
 	b.WriteString(strings.Join(slices.Sorted(maps.Keys(d2ast.ReservedKeywords)), ", "))
 	b.WriteString("\n\n## d2-config keys\nSet under `vars.d2-config`.\n")

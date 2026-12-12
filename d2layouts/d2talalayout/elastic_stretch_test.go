@@ -8,33 +8,19 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
-	"github.com/d2lang/d2/d2lib"
-	"github.com/d2lang/d2/lib/textmeasure"
 )
 
 func compileWithTALA(t *testing.T, ctx context.Context, dsl string, seed int64) (*d2graph.Graph, map[string][2]float64, error) {
 	t.Helper()
-	ruler, err := textmeasure.NewRuler()
-	if err != nil {
-		t.Fatal(err)
-	}
-	engineName := "tala"
 	var natural map[string][2]float64
-	_, g, err := d2lib.Compile(ctx, dsl, &d2lib.CompileOptions{
-		Ruler:  ruler,
-		Layout: &engineName,
-		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
-			return func(ctx context.Context, g *d2graph.Graph) error {
-				natural = make(map[string][2]float64, len(g.Objects))
-				for _, o := range g.Objects {
-					if o != nil && !o.IsContainer() {
-						natural[o.AbsID()] = [2]float64{o.Width, o.Height}
-					}
-				}
-				return Layout(ctx, g, &Options{Seeds: []int64{seed}})
-			}, nil
-		},
-		RouterResolver: func(string) (d2graph.RouteEdges, error) { return RouteEdges, nil },
+	_, g, err := layoutFixture(ctx, dsl, func(ctx context.Context, g *d2graph.Graph) error {
+		natural = make(map[string][2]float64, len(g.Objects))
+		for _, o := range g.Objects {
+			if o != nil && !o.IsContainer() {
+				natural[o.AbsID()] = [2]float64{o.Width, o.Height}
+			}
+		}
+		return Layout(ctx, g, &Options{Seeds: []int64{seed}})
 	})
 	return g, natural, err
 }

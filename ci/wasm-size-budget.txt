@@ -96,5 +96,7 @@
 # The final layout and per-shape padding changes bring the pinned local build
 # to 12,812,493 raw / 4,347,222 Brotli. With refreshed Go dependencies, the
 # release candidate measures 12,822,146 raw / 4,350,758 Brotli. Allow ~1%.
-raw 12950000
-brotli 4395000
+# Removing the Dagre adapter and Dagro dependency leaves the pinned local
+# build at 12,644,399 raw and 4,296,159 Brotli bytes. Keep about 1% headroom.
+raw 12775000
+brotli 4340000

@@ -15,10 +15,7 @@ import (
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2format"
-	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2layouts/d2elklayout"
-	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2lsp"
 	"github.com/d2lang/d2/d2oracle"
@@ -28,6 +25,7 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layoutfeatures"
 	"github.com/d2lang/d2/internal/d2renderers/appendix"
 	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/internal/memfs"
@@ -218,12 +216,10 @@ func Validate(args []js.Value) (interface{}, error) {
 	}
 	opts := &d2compiler.CompileOptions{UTF16Pos: true, FS: fs}
 	if layout := input.Options.Layout; layout != nil {
-		switch *layout {
-		case "dagre", "elk", "tala":
-			opts.WarningLayout = *layout
-		default:
-			return nil, &WASMError{Message: fmt.Sprintf("layout option '%s' not recognized", *layout), Code: 400}
+		if err := validateLayoutOption(*layout); err != nil {
+			return nil, err
 		}
+		opts.WarningLayout = *layout
 	}
 	for _, name := range input.Options.Warn {
 		if err := opts.EnableWarning(name); err != nil {
@@ -359,6 +355,11 @@ func parseCompileRequest(args []js.Value) (*CompileRequest, error) {
 	if input.Opts == nil {
 		input.Opts = &CompileOptions{}
 	}
+	if layout := input.Opts.Layout; layout != nil {
+		if err := validateLayoutOption(*layout); err != nil {
+			return nil, err
+		}
+	}
 	if err := validateProgressColor(input.Opts.AnimateProgressColor); err != nil {
 		return nil, err
 	}
@@ -369,6 +370,17 @@ func parseCompileRequest(args []js.Value) (*CompileRequest, error) {
 		return nil, &WASMError{Message: fmt.Sprintf("animateDuration must be between 0 and %d milliseconds", d2target.MaxTweenDurationMS), Code: 400}
 	}
 	return &input, nil
+}
+
+func validateLayoutOption(layout string) error {
+	switch {
+	case layout == "tala" || layout == "elk":
+		return nil
+	case strings.EqualFold(layout, "dagre"):
+		return &WASMError{Message: d2layoutfeatures.RemovedDagreMessage, Code: 400}
+	default:
+		return &WASMError{Message: fmt.Sprintf("layout option '%s' not recognized", layout), Code: 400}
+	}
 }
 
 func validateProgressColor(paint string) error {
@@ -396,32 +408,10 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 		LayoutReuse:     true,
 		AnimateTweens:   animateTweens,
 		AnimateDuration: input.Opts.AnimateDuration,
-
-		LayoutContinuations: map[string]d2graph.LayoutContinuation{"tala": d2talalayout.ContinueBoard},
-		LayoutTweens:        map[string]d2graph.LayoutTween{"tala": d2talalayout.TweenResize},
 	}
 
 	compileOpts.InputPath = inputPath
 	compileOpts.FS = fs
-
-	compileOpts.LayoutResolver = func(engine string) (d2graph.LayoutGraph, error) {
-		switch engine {
-		case "dagre":
-			return d2dagrelayout.DefaultLayout, nil
-		case "elk":
-			return d2elklayout.DefaultLayout, nil
-		case "tala":
-			return d2talalayout.DefaultLayout, nil
-		default:
-			return nil, &WASMError{Message: fmt.Sprintf("layout option '%s' not recognized", engine), Code: 400}
-		}
-	}
-	compileOpts.RouterResolver = func(engine string) (d2graph.RouteEdges, error) {
-		if engine == "tala" {
-			return d2talalayout.RouteEdges, nil
-		}
-		return nil, nil
-	}
 
 	compileOpts.Ruler, compileOpts.FontFamily, err = input.Opts.customFonts().newRuler()
 	if err != nil {
@@ -430,12 +420,6 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 
 	if input.Opts != nil && input.Opts.Layout != nil {
 		compileOpts.Layout = input.Opts.Layout
-	}
-
-	if input.Opts.ASCII != nil && *input.Opts.ASCII {
-		if compileOpts.Layout == nil || *compileOpts.Layout == "dagre" {
-			compileOpts.Layout = go2.Pointer("elk")
-		}
 	}
 
 	compileOpts.AnimateProgress = input.Opts.AnimateProgress
@@ -462,6 +446,11 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 		if pe, ok := err.(*d2parser.ParseError); ok {
 			errs, _ := json.Marshal(pe.Errors)
 			return nil, &WASMError{Message: string(errs), Code: 400}
+		}
+		if msg, ok := strings.CutPrefix(err.Error(), "unknown layout engine "); ok {
+			if name, _, found := strings.Cut(msg, ";"); found {
+				return nil, &WASMError{Message: fmt.Sprintf("layout option '%s' not recognized", strings.Trim(name, `"`)), Code: 400}
+			}
 		}
 		return nil, &WASMError{Message: err.Error(), Code: 500}
 	}

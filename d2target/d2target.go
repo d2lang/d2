@@ -49,6 +49,9 @@ const (
 	CONNECTION_ICON_LABEL_GAP = 8
 )
 
+// DefaultLayoutEngine is used when neither the caller nor the diagram selects a layout.
+const DefaultLayoutEngine = "tala"
+
 var BorderOffset = geo.NewVector(5, 5)
 
 type Config struct {
