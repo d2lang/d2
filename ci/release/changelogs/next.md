@@ -13,3 +13,7 @@
 - `shape: hierarchy {orthogonal: false}` now curves only the connections of the scope it is written on, not those inside a container it holds. Written on a diagram with containers, it no longer switches the drawing to the layout that ranks the inside of every container in the diagram's direction and curves every connection: that layout is now taken first only when every container also writes the option and runs the diagram's way (a container that writes no direction counts as running down), and it is still used when the drawing is too large for the ordinary layout. Otherwise the drawing is laid out as with plain `shape: hierarchy`, and connections inside a container that does not write the option stay orthogonal. Where the ordinary layout draws them, the curves run the way their scope is laid out, keep clear of container labels and of other connections' ends, and keep their labels off container borders and off other connections' lines. A curve that would pass through more shapes than the route it replaces follows that route instead, with rounded corners; so does one that would cross more connections than that route, or as many while meeting a shape almost along its side, where the route passes through no more shapes.
 
 <!-- When this release changes D2.js, add a “#### D2.js <npm version>” section here. -->
+
+#### D2.js (next npm release after 0.4.0)
+
+- Use `await using` to dispose of a D2.js worker automatically when its scope exits. [#3313](https://github.com/d2lang/d2/issues/3313)

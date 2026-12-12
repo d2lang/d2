@@ -146,6 +146,17 @@ for (const [name, isNode] of [
       await expect(d2.version()).rejects.toThrow("D2 instance has been disposed");
     });
 
+    test("shares cleanup between async disposal and manual disposal", async () => {
+      const { d2, worker } = createD2(isNode);
+
+      await d2[Symbol.asyncDispose]();
+      await d2.dispose();
+
+      expect(worker.terminateCalls).toBe(1);
+      expect(d2.worker).toBeUndefined();
+      await expect(d2.version()).rejects.toThrow("D2 instance has been disposed");
+    });
+
     test("rejects pending requests when disposed", async () => {
       const { d2, worker } = createD2(isNode);
       const result = d2.compile("pending").then(
@@ -162,6 +173,19 @@ for (const [name, isNode] of [
     });
   });
 }
+
+test("async disposal propagates worker termination failures", async () => {
+  const { d2, worker } = createD2(true);
+  const terminate = worker.terminate.bind(worker);
+  worker.terminate = async () => {
+    await terminate();
+    throw new Error("termination failed");
+  };
+
+  await expect(d2[Symbol.asyncDispose]()).rejects.toThrow("termination failed");
+  await expect(d2.dispose()).rejects.toThrow("termination failed");
+  expect(worker.terminateCalls).toBe(1);
+});
 
 test("correlates every operation through the real worker", async () => {
   const d2 = new D2();
