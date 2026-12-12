@@ -937,7 +937,76 @@ func (n1 *Node) deltaToCounted(n2 *Node, atPoint *geo.Point) (int, int64, error)
 		return horizontalDelta, units, nil
 	}
 	o := n1.orientationAtPoint(n2, atPoint)
+	return deltaForOrientation(n1, n2, horizontalDelta, verticalDelta, o), units, nil
+}
 
+// deltaToProfile computes the spacing from n1 to n2 across all 9 orientations
+// in a single edge scan, returning the per-orientation deltas, their maximum,
+// and whether every orientation produces the exact same spacing.
+func (n1 *Node) deltaToProfile(n2 *Node) (deltas [9]int, maxDelta int, uniform bool, err error) {
+	if n1 == nil || n2 == nil {
+		return deltas, 0, false, invariant.New("spacing check received incomplete nodes")
+	}
+	maxEdgeWidth := math.MinInt
+	maxEdgeHeight := math.MinInt
+	isConnected := false
+	for _, e := range n1.Edges {
+		if e == nil || e.From == nil || e.To == nil {
+			return deltas, 0, false, invariant.New("spacing check encountered an incomplete edge")
+		}
+		if n1.adjacent(e) == n2 {
+			isConnected = true
+			if e.MinWidth > maxEdgeWidth {
+				maxEdgeWidth = e.MinWidth
+			}
+			if e.MinHeight > maxEdgeHeight {
+				maxEdgeHeight = e.MinHeight
+			}
+		}
+	}
+
+	var horizontalDelta, verticalDelta int
+	if isConnected {
+		horizontalDelta = ConnectedNodeGap
+		verticalDelta = ConnectedNodeGap
+	} else {
+		horizontalDelta = NodeGap
+		verticalDelta = NodeGap
+	}
+
+	if n1.shapeType == tableType || n2.shapeType == tableType {
+		horizontalDelta = TableNodeGap
+	}
+
+	if maxEdgeHeight > verticalDelta {
+		verticalDelta = maxEdgeHeight
+	}
+	if maxEdgeWidth > horizontalDelta {
+		horizontalDelta = maxEdgeWidth
+	}
+
+	if horizontalDelta == verticalDelta && len(n1.LoopOffsets) == 0 && len(n2.LoopOffsets) == 0 &&
+		n1.margin == (Spacing{}) && n2.margin == (Spacing{}) {
+		deltas[0] = horizontalDelta
+		return deltas, horizontalDelta, true, nil
+	}
+
+	minD := math.MaxInt
+	maxD := math.MinInt
+	for o := geo.Orientation(0); o <= geo.NONE; o++ {
+		d := deltaForOrientation(n1, n2, horizontalDelta, verticalDelta, o)
+		deltas[o] = d
+		if d < minD {
+			minD = d
+		}
+		if d > maxD {
+			maxD = d
+		}
+	}
+	return deltas, maxD, minD == maxD, nil
+}
+
+func deltaForOrientation(n1, n2 *Node, horizontalDelta, verticalDelta int, o geo.Orientation) int {
 	if len(n1.LoopOffsets) > 0 || len(n2.LoopOffsets) > 0 {
 		loopDeltas := NodeGap
 		if len(n1.LoopOffsets) > 0 {
@@ -1008,14 +1077,14 @@ func (n1 *Node) deltaToCounted(n2 *Node, atPoint *geo.Point) (int, int64, error)
 
 	switch o {
 	case geo.Top, geo.Bottom:
-		return verticalDelta, units, nil
+		return verticalDelta
 	case geo.Left, geo.Right:
-		return horizontalDelta, units, nil
+		return horizontalDelta
 	default:
 		if horizontalDelta < verticalDelta {
-			return horizontalDelta, units, nil
+			return horizontalDelta
 		}
-		return verticalDelta, units, nil
+		return verticalDelta
 	}
 }
 
@@ -1187,7 +1256,22 @@ func (node *Node) isPointOnNode(point *geo.Point) bool {
 }
 
 func (nodeA *Node) distanceTo(nodeB *Node, includeSizes bool) float64 {
-	return distanceBetweenBoxes(nodeDistanceBox(nodeA, includeSizes), nodeDistanceBox(nodeB, includeSizes))
+	ax, ay := nodeA.TopLeft.X, nodeA.TopLeft.Y
+	bx, by := nodeB.TopLeft.X, nodeB.TopLeft.Y
+	var aw, ah, bw, bh float64
+	if includeSizes {
+		aw, ah = nodeA.Width, nodeA.Height
+		bw, bh = nodeB.Width, nodeB.Height
+	}
+	dx := intervalGap(ax, ax+aw, bx, bx+bw)
+	dy := intervalGap(ay, ay+ah, by, by+bh)
+	if dx == 0 {
+		return dy
+	}
+	if dy == 0 {
+		return dx
+	}
+	return math.Sqrt(dx*dx + dy*dy)
 }
 
 func nodeDistanceBox(node *Node, includeSize bool) geo.Box {
@@ -1502,6 +1586,92 @@ func (node *Node) passesThrough(p1, p2 *geo.Point) bool {
 	return segmentIntersectsBox(p1, p2, &node.Box)
 }
 
+func (node *Node) passesThroughCoords(x1, y1, x2, y2 float64) bool {
+	if node == nil || node.TopLeft == nil {
+		return false
+	}
+	left, right := node.TopLeft.X, node.TopLeft.X+node.Width
+	if left > right {
+		left, right = right, left
+	}
+	top, bottom := node.TopLeft.Y, node.TopLeft.Y+node.Height
+	if top > bottom {
+		top, bottom = bottom, top
+	}
+	return SegmentIntersectsBoxBounds(x1, y1, x2, y2, left, top, right, bottom)
+}
+
+// SegmentIntersectsBoxBounds reports whether segment (x1,y1)-(x2,y2) intersects
+// the closed axis-aligned box [left, right] x [top, bottom] (with left <= right,
+// top <= bottom), matching segmentIntersectsBox bit-for-bit without pointer
+// indirections or closure allocations.
+func SegmentIntersectsBoxBounds(x1, y1, x2, y2, left, top, right, bottom float64) bool {
+	if left != left || right != right || top != top || bottom != bottom {
+		return false
+	}
+	if (x1 < left && x2 < left) || (x1 > right && x2 > right) ||
+		(y1 < top && y2 < top) || (y1 > bottom && y2 > bottom) {
+		return false
+	}
+	if (left <= x1 && x1 <= right && top <= y1 && y1 <= bottom) ||
+		(left <= x2 && x2 <= right && top <= y2 && y2 <= bottom) {
+		return true
+	}
+
+	// Clip the segment against the closed box. Both endpoints are outside here,
+	// so a zero-length clipped interval is a single-point tangency rather than a
+	// crossover. We allow that case, while a positive-length interval means the
+	// segment crosses the box or overlaps one of its boundaries.
+	tEnter, tExit := 0.0, 1.0
+	if dx := x2 - x1; dx == 0 {
+		if !(left <= x1 && x1 <= right) {
+			return false
+		}
+	} else {
+		t1 := (left - x1) / dx
+		t2 := (right - x1) / dx
+		if t1 > t2 {
+			t1, t2 = t2, t1
+		}
+		if t1 != t1 || t2 != t2 {
+			return false
+		}
+		if t1 > tEnter {
+			tEnter = t1
+		}
+		if t2 < tExit {
+			tExit = t2
+		}
+		if !(tEnter <= tExit) {
+			return false
+		}
+	}
+	if dy := y2 - y1; dy == 0 {
+		if !(top <= y1 && y1 <= bottom) {
+			return false
+		}
+	} else {
+		t1 := (top - y1) / dy
+		t2 := (bottom - y1) / dy
+		if t1 > t2 {
+			t1, t2 = t2, t1
+		}
+		if t1 != t1 || t2 != t2 {
+			return false
+		}
+		if t1 > tEnter {
+			tEnter = t1
+		}
+		if t2 < tExit {
+			tExit = t2
+		}
+		if !(tEnter <= tExit) {
+			return false
+		}
+	}
+	return tEnter < tExit
+}
+
 // TODO: extract to `geo` package
 func segmentIntersectsBox(p1, p2 *geo.Point, box *geo.Box) bool {
 	if p1 == nil || p2 == nil || box == nil || box.TopLeft == nil {
@@ -1516,52 +1686,7 @@ func segmentIntersectsBox(p1, p2 *geo.Point, box *geo.Box) bool {
 	if top > bottom {
 		top, bottom = bottom, top
 	}
-	// A NaN box boundary cannot contain a point or survive the clipping below.
-	// Handle it explicitly so ordered comparisons can replace math.Min/Max in
-	// the broad phase without changing their special-value behavior.
-	if left != left || right != right || top != top || bottom != bottom {
-		return false
-	}
-
-	// Reject a segment only when both endpoints lie outside the same box side.
-	// This is the same bounding-box test without sorting the segment endpoints
-	// or calling the general-purpose NaN-aware math.Min/Max helpers per blocker.
-	if (p1.X < left && p2.X < left) || (p1.X > right && p2.X > right) ||
-		(p1.Y < top && p2.Y < top) || (p1.Y > bottom && p2.Y > bottom) {
-		return false
-	}
-
-	contains := func(p *geo.Point) bool {
-		return left <= p.X && p.X <= right && top <= p.Y && p.Y <= bottom
-	}
-	if contains(p1) || contains(p2) {
-		return true
-	}
-
-	// Clip the segment against the closed box. Both endpoints are outside here,
-	// so a zero-length clipped interval is a single-point tangency rather than a
-	// crossover. We allow that case, while a positive-length interval means the
-	// segment crosses the box or overlaps one of its boundaries.
-	tEnter, tExit := 0.0, 1.0
-	clipAxis := func(start, delta, minCoord, maxCoord float64) bool {
-		if delta == 0 {
-			return minCoord <= start && start <= maxCoord
-		}
-		t1 := (minCoord - start) / delta
-		t2 := (maxCoord - start) / delta
-		if t1 > t2 {
-			t1, t2 = t2, t1
-		}
-		tEnter = math.Max(tEnter, t1)
-		tExit = math.Min(tExit, t2)
-		return tEnter <= tExit
-	}
-
-	if !clipAxis(p1.X, p2.X-p1.X, left, right) ||
-		!clipAxis(p1.Y, p2.Y-p1.Y, top, bottom) {
-		return false
-	}
-	return tEnter < tExit
+	return SegmentIntersectsBoxBounds(p1.X, p1.Y, p2.X, p2.Y, left, top, right, bottom)
 }
 
 // orientation returns a positive value for a clockwise turn, a negative value
@@ -1577,6 +1702,9 @@ func orientation(p, q, r *geo.Point) float64 {
 func intersects(p1, q1, p2, q2 *geo.Point) bool {
 	p2Side := orientation(p1, q1, p2)
 	q2Side := orientation(p1, q1, q2)
+	if (p2Side < 0 && q2Side < 0) || (p2Side > 0 && q2Side > 0) {
+		return false
+	}
 	p1Side := orientation(p2, q2, p1)
 	q1Side := orientation(p2, q2, q1)
 
@@ -2106,10 +2234,45 @@ func (node *Node) LabelTopLeft(labelPosition label.Position, width, height float
 	if labelPosition.IsOutside() || labelPosition.IsBorder() {
 		box = node.outerLabelBox()
 	} else {
-		box = node.LabelInnerBox(labelPosition, width, height)
+		var innerTL geo.Point
+		innerBox := node.labelInnerBoxValue(labelPosition, width, height, &innerTL)
+		box = &innerBox
 	}
 
 	return labelPosition.GetPointOnBox(box, label.PADDING, width, height)
+}
+
+// LabelTopLeftAndInnerBox returns the top-left point for a label candidate and,
+// when the position is inside (not outside/border), also returns the rounded
+// inner box without allocating a heap roundBox or computing it twice.
+func (node *Node) LabelTopLeftAndInnerBox(labelPosition label.Position, width, height float64, innerTL *geo.Point) (topLeft *geo.Point, innerBox geo.Box, hasInner bool) {
+	if labelPosition.IsOutside() || labelPosition.IsBorder() {
+		return labelPosition.GetPointOnBox(node.outerLabelBox(), label.PADDING, width, height), geo.Box{}, false
+	}
+	innerBox = node.labelInnerBoxValue(labelPosition, width, height, innerTL)
+	return labelPosition.GetPointOnBox(&innerBox, label.PADDING, width, height), innerBox, true
+}
+
+// LabelInnerBoxValue fills innerTL and returns the rounded inside label box as
+// a value struct without heap allocation.
+func (node *Node) LabelInnerBoxValue(labelPosition label.Position, width, height float64, innerTL *geo.Point) geo.Box {
+	return node.labelInnerBoxValue(labelPosition, width, height, innerTL)
+}
+
+func (node *Node) labelInnerBoxValue(labelPosition label.Position, width, height float64, innerTL *geo.Point) geo.Box {
+	var raw *geo.Box
+	if node.Label != nil && node.Label.KeepInBody {
+		raw = node.Shape.GetInnerBox()
+	} else {
+		raw = shape.GetInsideLabelBox(node.Shape, labelPosition, label.PADDING, width, height)
+	}
+	innerTL.X = math.Round(raw.TopLeft.X)
+	innerTL.Y = math.Round(raw.TopLeft.Y)
+	return geo.Box{
+		TopLeft: innerTL,
+		Width:   math.Round(raw.Width),
+		Height:  math.Round(raw.Height),
+	}
 }
 
 // IconTopLeft returns the top-left point for an icon of the given size and

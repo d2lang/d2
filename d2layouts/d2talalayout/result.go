@@ -83,12 +83,27 @@ type seedResult struct {
 	elasticTightGaps     bool
 	elasticHerdRows      bool
 	elasticKeywordOrder  bool
+	hasMetrics           bool
 	hierarchyOptions     engine.LayoutOptions
 	seed                 int64
 	bindings             translation
 	graph                *layoutgraph.Graph
 	sequenceEdges        map[layoutgraph.EntityID]struct{}
 	score                layoutScore
+	metrics              quality.Metrics
+	preGapCheckpoint     *engine.PreGapCheckpoint
+}
+
+// inspectQuality returns cached quality.Metrics when available for r.graph
+// without re-running quality.Inspect.
+func (r seedResult) inspectQuality(ctx context.Context) (quality.Metrics, error) {
+	if err := ctx.Err(); err != nil {
+		return quality.Metrics{}, err
+	}
+	if r.hasMetrics {
+		return r.metrics, nil
+	}
+	return quality.Inspect(ctx, r.graph)
 }
 
 // evaluateSeedResult validates a completed local attempt against its immutable
@@ -137,9 +152,11 @@ func evaluateSeedResult(ctx context.Context, input seedInput, graph *layoutgraph
 	}
 	hardDefects := metrics.NodeOverlaps + metrics.RouteObstructions
 	return seedResult{
+		hasMetrics:    true,
 		bindings:      input.bindings,
 		graph:         graph,
 		sequenceEdges: sequenceEdges,
 		score:         layoutScore{hardDefects: hardDefects, penalty: penalty, area: score.Area, skew: score.Skew},
+		metrics:       metrics,
 	}, nil
 }

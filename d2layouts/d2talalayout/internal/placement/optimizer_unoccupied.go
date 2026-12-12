@@ -3,6 +3,7 @@ package placement
 import (
 	"fmt"
 	"math"
+	"math/bits"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
@@ -24,6 +25,11 @@ import (
 // meets anything it does not model) the checked set is rolled back and the
 // stepped walk runs from the identical state.
 
+type optimizerCheckedSlot struct {
+	x, y float64
+	gen  uint32
+}
+
 // optimizerCheckedSet is the per-node set of raw ring offsets the
 // closest-unoccupied search has examined. It has exactly the semantics of a
 // map[geo.Point]struct{} keyed by the offsets: keys compare with == per
@@ -32,7 +38,21 @@ import (
 // search can be rolled back.
 type optimizerCheckedSet struct {
 	keys  []geo.Point
-	slots []int32 // 1 + index into keys; 0 is empty
+	slots []optimizerCheckedSlot
+	used  int
+	gen   uint32
+
+	// Optional column-major dense 2D bitset active during counted searches for
+	// exact dyadic (width, height, cellSize). Skipping 64 already-checked rows
+	// per word avoids millions of hash probes on overlapping ring rectangles.
+	gridActive          bool
+	sameLattice         bool
+	gridW, gridH, gridC float64
+	qX, qY              int
+	remX, remY          float64
+	colStride           int
+	innerBits           []uint64
+	outerBits           []uint64
 }
 
 func (set *optimizerCheckedSet) len() int {
@@ -41,65 +61,217 @@ func (set *optimizerCheckedSet) len() int {
 
 func (set *optimizerCheckedSet) reset() {
 	set.keys = set.keys[:0]
-	clear(set.slots)
+	set.used = 0
+	set.gridActive = false
+	set.gen++
+	if set.gen == 0 {
+		clear(set.slots)
+		set.gen = 1
+	}
+}
+
+// enableGrid activates the 2D column-major bitset for exact dyadic geometry.
+// Returns false (falling back to the open-addressed hash table) when geometry
+// is non-dyadic, exceeds the L1-sized grid cap, or the set already holds
+// keys from another configuration.
+func (set *optimizerCheckedSet) enableGrid(w, h, c float64) bool {
+	if c <= 0 || c != math.Trunc(c) || c > 1<<20 ||
+		w < 0 || h < 0 || w >= 1<<24 || h >= 1<<24 ||
+		w*16 != math.Trunc(w*16) || h*16 != math.Trunc(h*16) {
+		if set.gridActive {
+			set.materializeHash()
+		}
+		return false
+	}
+	if set.gridActive {
+		if set.gridW == w && set.gridH == h && set.gridC == c {
+			return true
+		}
+		set.materializeHash()
+		return false
+	}
+	if len(set.keys) > 0 {
+		return false
+	}
+	qX := int(math.Floor(w / c))
+	qY := int(math.Floor(h / c))
+	if qX < 0 || qY < 0 || qX > 256 || qY > 256 {
+		return false
+	}
+	remX := w - float64(qX)*c
+	remY := h - float64(qY)*c
+	sameLattice := remX == 0 && remY == 0
+	numCols := 201 + qX
+	numRows := 201 + qY
+	colStride := (numRows + 63) >> 6
+	innerWords := numCols * colStride
+	if cap(set.innerBits) < innerWords {
+		set.innerBits = make([]uint64, innerWords)
+	} else {
+		set.innerBits = set.innerBits[:innerWords]
+		clear(set.innerBits)
+	}
+	if !sameLattice {
+		const outerWords = 201 * 4
+		if cap(set.outerBits) < outerWords {
+			set.outerBits = make([]uint64, outerWords)
+		} else {
+			set.outerBits = set.outerBits[:outerWords]
+			clear(set.outerBits)
+		}
+	}
+	set.gridActive = true
+	set.sameLattice = sameLattice
+	set.gridW, set.gridH, set.gridC = w, h, c
+	set.qX, set.qY = qX, qY
+	set.remX, set.remY = remX, remY
+	set.colStride = colStride
+	return true
+}
+
+func (set *optimizerCheckedSet) materializeHash() {
+	set.gridActive = false
+	set.used = 0
+	for _, key := range set.keys {
+		if key.X == key.X && key.Y == key.Y {
+			set.used++
+		}
+	}
+	if 2*set.used > len(set.slots) {
+		set.rehash()
+		return
+	}
+	set.gen++
+	if set.gen == 0 {
+		clear(set.slots)
+		set.gen = 1
+	}
+	for _, key := range set.keys {
+		if key.X == key.X && key.Y == key.Y {
+			set.insertSlot(key.X, key.Y)
+		}
+	}
 }
 
 func (set *optimizerCheckedSet) has(x, y float64) bool {
+	if set.gridActive {
+		set.materializeHash()
+	}
 	if len(set.slots) == 0 || x != x || y != y {
 		return false
 	}
-	mask := uint64(len(set.slots) - 1)
-	for slot := optimizerOccupancyHash(x, y) & mask; ; slot = (slot + 1) & mask {
-		index := set.slots[slot]
-		if index == 0 {
+	gen := set.gen
+	slots := set.slots
+	mask := uint64(len(slots) - 1)
+	for idx := optimizerOccupancyHash(x, y) & mask; ; idx = (idx + 1) & mask {
+		s := &slots[idx]
+		if s.gen != gen {
 			return false
 		}
-		key := &set.keys[index-1]
-		if key.X == x && key.Y == y {
+		if s.x == x && s.y == y {
 			return true
 		}
 	}
 }
 
+// testAndAdd checks whether (x, y) is already present; if absent and below
+// limit, inserts it into the empty slot found during the same probe.
+func (set *optimizerCheckedSet) testAndAdd(x, y float64, limit int) (existed bool, limitExceeded bool) {
+	if set.gridActive {
+		set.materializeHash()
+	}
+	if x != x || y != y {
+		if len(set.keys) >= limit {
+			return false, true
+		}
+		set.keys = append(set.keys, geo.Point{X: x, Y: y})
+		return false, false
+	}
+	slots := set.slots
+	if len(slots) > 0 {
+		gen := set.gen
+		mask := uint64(len(slots) - 1)
+		for idx := optimizerOccupancyHash(x, y) & mask; ; idx = (idx + 1) & mask {
+			s := &slots[idx]
+			if s.gen != gen {
+				if len(set.keys) >= limit {
+					return false, true
+				}
+				set.keys = append(set.keys, geo.Point{X: x, Y: y})
+				set.used++
+				if 2*set.used <= len(slots) {
+					*s = optimizerCheckedSlot{x: x, y: y, gen: gen}
+					return false, false
+				}
+				set.rehash()
+				return false, false
+			}
+			if s.x == x && s.y == y {
+				return true, false
+			}
+		}
+	}
+	if len(set.keys) >= limit {
+		return false, true
+	}
+	set.keys = append(set.keys, geo.Point{X: x, Y: y})
+	set.used++
+	set.rehash()
+	return false, false
+}
+
 // add inserts a key that has() reported absent.
 func (set *optimizerCheckedSet) add(x, y float64) {
+	if set.gridActive {
+		set.materializeHash()
+	}
 	set.keys = append(set.keys, geo.Point{X: x, Y: y})
 	if x != x || y != y {
 		// Never found again, but counted, like a NaN map key.
 		return
 	}
-	if 2*len(set.keys) > len(set.slots) {
+	set.used++
+	if 2*set.used > len(set.slots) {
 		set.rehash()
 		return
 	}
-	set.index(len(set.keys) - 1)
+	set.insertSlot(x, y)
 }
 
-func (set *optimizerCheckedSet) index(keyIndex int) {
-	mask := uint64(len(set.slots) - 1)
-	key := set.keys[keyIndex]
-	for slot := optimizerOccupancyHash(key.X, key.Y) & mask; ; slot = (slot + 1) & mask {
-		if set.slots[slot] == 0 {
-			set.slots[slot] = int32(keyIndex + 1)
+func (set *optimizerCheckedSet) insertSlot(x, y float64) {
+	gen := set.gen
+	slots := set.slots
+	mask := uint64(len(slots) - 1)
+	for idx := optimizerOccupancyHash(x, y) & mask; ; idx = (idx + 1) & mask {
+		s := &slots[idx]
+		if s.gen != gen {
+			*s = optimizerCheckedSlot{x: x, y: y, gen: gen}
 			return
 		}
 	}
 }
 
 func (set *optimizerCheckedSet) rehash() {
+	if set.gen == 0 {
+		set.gen = 1
+	}
 	size := 64
-	for size < 4*len(set.keys) {
+	for size < 4*set.used {
 		size *= 2
 	}
 	if cap(set.slots) >= size {
 		set.slots = set.slots[:size]
-		clear(set.slots)
+		set.gen++
+		if set.gen == 0 {
+			clear(set.slots)
+			set.gen = 1
+		}
 	} else {
-		set.slots = make([]int32, size)
+		set.slots = make([]optimizerCheckedSlot, size)
 	}
-	for i, key := range set.keys {
+	for _, key := range set.keys {
 		if key.X == key.X && key.Y == key.Y {
-			set.index(i)
+			set.insertSlot(key.X, key.Y)
 		}
 	}
 }
@@ -110,26 +282,30 @@ func (set *optimizerCheckedSet) truncate(n int) {
 		return
 	}
 	set.keys = set.keys[:n]
-	clear(set.slots)
-	for i, key := range set.keys {
-		if key.X == key.X && key.Y == key.Y {
-			set.index(i)
-		}
-	}
+	set.materializeHash()
 }
 
-// optimizerScanEntry is one graph node as optimizerScanOverlap sees it while
-// the scanned node is tried at other points.
+// optimizerScanBox holds the 32-byte broad-phase bounding box of one scan
+// table entry (two boxes per 64B cache line, pointer-free). Self and unplaced
+// entries store {+Inf, +Inf, -Inf, -Inf} so finite queries reject them in the
+// same comparison without any kind branch.
+type optimizerScanBox struct {
+	left        float64
+	top         float64
+	reachRight  float64
+	reachBottom float64
+}
+
+// optimizerScanEntry is one graph node's narrow-phase data as
+// optimizerScanOverlap sees it while the scanned node is tried at other points.
 type optimizerScanEntry struct {
 	left, top     float64 // TopLeft
 	right, bottom float64 // TopLeft.X+Width, TopLeft.Y+Height
-	reachRight    float64 // right + maxSafeDelta
-	reachBottom   float64 // bottom + maxSafeDelta
+	maxDelta      float64 // max DeltaTo across all orientations (exact gap when deltaMode == 1)
 	kind          uint8
-	// deltaKnown has bit o set when delta[o] holds DeltaTo for orientation o.
-	deltaKnown uint16
-	delta      [9]int
-	node       *layoutgraph.Node
+	deltaMode     uint8 // 0 = uninitialized, 1 = uniform (maxDelta), 2 = directional (delta[o])
+	delta         [9]int
+	node          *layoutgraph.Node
 }
 
 const (
@@ -138,58 +314,346 @@ const (
 	optimizerScanUnplaced
 )
 
+const (
+	optimizerScanGridMinPlaced = 24
+	optimizerScanGridMaxDim    = 24
+)
+
 // optimizerScanTable answers optimizerScanOverlap(node, point, exceptions)
 // for one node with exceptions nil or []*Node{node}, for any point, while no
 // graph node other than node moves and node's edges do not change.
 type optimizerScanTable struct {
-	node          *layoutgraph.Node
-	width, height float64
-	maxSafeDelta  float64
-	edgeUnits     uint64
-	entries       []optimizerScanEntry
+	node            *layoutgraph.Node
+	width, height   float64
+	maxSafeDelta    float64
+	effMaxSafeDelta float64
+	edgeUnits       uint64
+	hot             []optimizerScanBox
+	entries         []optimizerScanEntry
+	selfIdx         int // >=0 single self index, -1 none, -2 multiple (use othersPrefix)
+	othersPrefix    []uint32
+	totalOthers     uint64
+
+	// Uniform 2D spatial grid built for graphs with >= optimizerScanGridMinPlaced
+	// finite placed nodes. Each cell's slice of indices is sorted in ascending
+	// graph order so scanning a single cell returns the exact same first overlap,
+	// units, and others count as scanning the entire table.
+	gridActive  bool
+	gridMinX    float64
+	gridMinY    float64
+	gridMaxX    float64
+	gridMaxY    float64
+	gridInvW    float64
+	gridInvH    float64
+	gridCols    int
+	gridRows    int
+	gridOffsets []uint32
+	gridCounts  []uint32
+	gridIndices []int32
 }
 
-// build snapshots node.Graph.Nodes. It reports false when a scan could stop
-// with an error (a nil graph node).
+func (table *optimizerScanTable) othersUpTo(index int) uint64 {
+	if table.selfIdx >= 0 {
+		if index < table.selfIdx {
+			return uint64(index + 1)
+		}
+		return uint64(index)
+	}
+	if table.selfIdx == -1 {
+		return uint64(index + 1)
+	}
+	return uint64(table.othersPrefix[index])
+}
+
 func (table *optimizerScanTable) build(node *layoutgraph.Node) bool {
+	return table.buildWithMaxSafeDelta(node, node.Graph.MaxSafeDelta())
+}
+
+// buildWithMaxSafeDelta snapshots node.Graph.Nodes using a precomputed
+// MaxSafeDelta bound. It reports false when a scan could stop with an error.
+func (table *optimizerScanTable) buildWithMaxSafeDelta(node *layoutgraph.Node, maxSafeDelta float64) bool {
 	table.node = node
 	table.width = node.Width
 	table.height = node.Height
-	table.maxSafeDelta = node.Graph.MaxSafeDelta()
+	table.maxSafeDelta = maxSafeDelta
+	effMaxSafeDelta := table.maxSafeDelta
+	if effMaxSafeDelta < 500.0 {
+		effMaxSafeDelta = 500.0
+	}
+	table.effMaxSafeDelta = effMaxSafeDelta
 	table.edgeUnits = uint64(len(node.Edges))
 	nodes := node.Graph.Nodes
-	if cap(table.entries) < len(nodes) {
-		table.entries = make([]optimizerScanEntry, len(nodes))
+	n := len(nodes)
+	if cap(table.entries) < n {
+		table.entries = make([]optimizerScanEntry, n)
 	} else {
-		table.entries = table.entries[:len(nodes)]
+		table.entries = table.entries[:n]
 	}
-	maxSafeDelta := table.maxSafeDelta
+	if cap(table.hot) < n {
+		table.hot = make([]optimizerScanBox, n)
+	} else {
+		table.hot = table.hot[:n]
+	}
+	padX := table.width + effMaxSafeDelta
+	padY := table.height + effMaxSafeDelta
+	allFinite := (padX-padX)+(padY-padY) == 0 && (maxSafeDelta-maxSafeDelta) == 0
+	placedCount := 0
+	minX, minY := math.Inf(1), math.Inf(1)
+	maxX, maxY := math.Inf(-1), math.Inf(-1)
+	selfIdx := -1
+	selfCount := 0
+
+	posInf := math.Inf(1)
+	negInf := math.Inf(-1)
 	for i, other := range nodes {
 		entry := &table.entries[i]
 		switch {
 		case other == nil:
 			table.entries = table.entries[:0]
+			table.hot = table.hot[:0]
+			table.gridActive = false
 			return false
 		case other == node:
 			*entry = optimizerScanEntry{kind: optimizerScanSelf, node: other}
+			table.hot[i] = optimizerScanBox{left: posInf, top: posInf, reachRight: negInf, reachBottom: negInf}
+			selfCount++
+			if selfCount == 1 {
+				selfIdx = i
+			} else {
+				selfIdx = -2
+			}
 		case other.TopLeft == nil:
 			*entry = optimizerScanEntry{kind: optimizerScanUnplaced, node: other}
+			table.hot[i] = optimizerScanBox{left: posInf, top: posInf, reachRight: negInf, reachBottom: negInf}
 		default:
-			right := other.TopLeft.X + other.Width
-			bottom := other.TopLeft.Y + other.Height
+			left := other.TopLeft.X
+			top := other.TopLeft.Y
+			right := left + other.Width
+			bottom := top + other.Height
+			reachRight := right + maxSafeDelta
+			reachBottom := bottom + maxSafeDelta
 			*entry = optimizerScanEntry{
-				left:        other.TopLeft.X,
-				top:         other.TopLeft.Y,
-				right:       right,
-				bottom:      bottom,
-				reachRight:  right + maxSafeDelta,
-				reachBottom: bottom + maxSafeDelta,
-				kind:        optimizerScanPlaced,
-				node:        other,
+				left:   left,
+				top:    top,
+				right:  right,
+				bottom: bottom,
+				kind:   optimizerScanPlaced,
+				node:   other,
+			}
+			table.hot[i] = optimizerScanBox{
+				left:        left,
+				top:         top,
+				reachRight:  reachRight,
+				reachBottom: reachBottom,
+			}
+			placedCount++
+			if allFinite {
+				loX := left - padX
+				loY := top - padY
+				if (loX-loX)+(reachRight-reachRight)+(loY-loY)+(reachBottom-reachBottom) != 0 {
+					allFinite = false
+				} else {
+					if loX < minX {
+						minX = loX
+					}
+					if reachRight > maxX {
+						maxX = reachRight
+					}
+					if loY < minY {
+						minY = loY
+					}
+					if reachBottom > maxY {
+						maxY = reachBottom
+					}
+				}
 			}
 		}
 	}
+	table.selfIdx = selfIdx
+	table.totalOthers = uint64(n - selfCount)
+	if selfIdx == -2 {
+		if cap(table.othersPrefix) < n {
+			table.othersPrefix = make([]uint32, n)
+		} else {
+			table.othersPrefix = table.othersPrefix[:n]
+		}
+		var count uint32
+		for i := range table.entries {
+			if table.entries[i].kind != optimizerScanSelf {
+				count++
+			}
+			table.othersPrefix[i] = count
+		}
+	}
+
+	table.gridActive = false
+	if allFinite && placedCount >= optimizerScanGridMinPlaced {
+		table.buildGrid(minX, minY, maxX, maxY, padX, padY)
+	}
 	return true
+}
+
+func (table *optimizerScanTable) buildGrid(minX, minY, maxX, maxY, padX, padY float64) {
+	spanX := maxX - minX
+	spanY := maxY - minY
+	if (spanX-spanX)+(spanY-spanY) != 0 {
+		return
+	}
+	marginX := math.Max(1.0, math.Max(math.Abs(minX), math.Abs(maxX))*1e-9)
+	marginY := math.Max(1.0, math.Max(math.Abs(minY), math.Abs(maxY))*1e-9)
+	gMinX := minX - marginX
+	gMaxX := maxX + marginX
+	gMinY := minY - marginY
+	gMaxY := maxY + marginY
+	cellBase := math.Max(table.effMaxSafeDelta, 1.0)
+	cols := int((gMaxX-gMinX)/cellBase) + 1
+	if cols < 1 {
+		cols = 1
+	} else if cols > optimizerScanGridMaxDim {
+		cols = optimizerScanGridMaxDim
+	}
+	rows := int((gMaxY-gMinY)/cellBase) + 1
+	if rows < 1 {
+		rows = 1
+	} else if rows > optimizerScanGridMaxDim {
+		rows = optimizerScanGridMaxDim
+	}
+	cellW := (gMaxX - gMinX) / float64(cols)
+	cellH := (gMaxY - gMinY) / float64(rows)
+	if cellW <= 0 || cellH <= 0 {
+		return
+	}
+	invW := 1.0 / cellW
+	invH := 1.0 / cellH
+	if (invW-invW)+(invH-invH) != 0 {
+		return
+	}
+	numCells := cols * rows
+	if cap(table.gridCounts) < numCells {
+		table.gridCounts = make([]uint32, numCells)
+	} else {
+		table.gridCounts = table.gridCounts[:numCells]
+		clear(table.gridCounts)
+	}
+	if cap(table.gridOffsets) < numCells+1 {
+		table.gridOffsets = make([]uint32, numCells+1)
+	} else {
+		table.gridOffsets = table.gridOffsets[:numCells+1]
+	}
+
+	hot := table.hot
+	entries := table.entries
+	counts := table.gridCounts
+	total := uint32(0)
+	// Pass 1: count placed entries per cell.
+	for i := range entries {
+		if entries[i].kind != optimizerScanPlaced {
+			continue
+		}
+		b := &hot[i]
+		loX := b.left - padX - marginX
+		hiX := b.reachRight + marginX
+		loY := b.top - padY - marginY
+		hiY := b.reachBottom + marginY
+		cx0 := int((loX - gMinX) * invW)
+		if cx0 < 0 {
+			cx0 = 0
+		} else if cx0 >= cols {
+			cx0 = cols - 1
+		}
+		cx1 := int((hiX - gMinX) * invW)
+		if cx1 < 0 {
+			cx1 = 0
+		} else if cx1 >= cols {
+			cx1 = cols - 1
+		}
+		cy0 := int((loY - gMinY) * invH)
+		if cy0 < 0 {
+			cy0 = 0
+		} else if cy0 >= rows {
+			cy0 = rows - 1
+		}
+		cy1 := int((hiY - gMinY) * invH)
+		if cy1 < 0 {
+			cy1 = 0
+		} else if cy1 >= rows {
+			cy1 = rows - 1
+		}
+		for cy := cy0; cy <= cy1; cy++ {
+			rowBase := cy * cols
+			for cx := cx0; cx <= cx1; cx++ {
+				counts[rowBase+cx]++
+				total++
+			}
+		}
+	}
+	offsets := table.gridOffsets
+	var pos uint32
+	for c := 0; c < numCells; c++ {
+		offsets[c] = pos
+		pos += counts[c]
+		counts[c] = offsets[c] // reuse counts as write cursor
+	}
+	offsets[numCells] = pos
+	if cap(table.gridIndices) < int(total) {
+		table.gridIndices = make([]int32, total)
+	} else {
+		table.gridIndices = table.gridIndices[:total]
+	}
+	indices := table.gridIndices
+	// Pass 2: fill cell lists in strictly ascending graph index order.
+	for i := range entries {
+		if entries[i].kind != optimizerScanPlaced {
+			continue
+		}
+		b := &hot[i]
+		loX := b.left - padX - marginX
+		hiX := b.reachRight + marginX
+		loY := b.top - padY - marginY
+		hiY := b.reachBottom + marginY
+		cx0 := int((loX - gMinX) * invW)
+		if cx0 < 0 {
+			cx0 = 0
+		} else if cx0 >= cols {
+			cx0 = cols - 1
+		}
+		cx1 := int((hiX - gMinX) * invW)
+		if cx1 < 0 {
+			cx1 = 0
+		} else if cx1 >= cols {
+			cx1 = cols - 1
+		}
+		cy0 := int((loY - gMinY) * invH)
+		if cy0 < 0 {
+			cy0 = 0
+		} else if cy0 >= rows {
+			cy0 = rows - 1
+		}
+		cy1 := int((hiY - gMinY) * invH)
+		if cy1 < 0 {
+			cy1 = 0
+		} else if cy1 >= rows {
+			cy1 = rows - 1
+		}
+		idx32 := int32(i)
+		for cy := cy0; cy <= cy1; cy++ {
+			rowBase := cy * cols
+			for cx := cx0; cx <= cx1; cx++ {
+				cell := rowBase + cx
+				indices[counts[cell]] = idx32
+				counts[cell]++
+			}
+		}
+	}
+	table.gridMinX = gMinX
+	table.gridMinY = gMinY
+	table.gridMaxX = gMaxX
+	table.gridMaxY = gMaxY
+	table.gridInvW = invW
+	table.gridInvH = invH
+	table.gridCols = cols
+	table.gridRows = rows
+	table.gridActive = true
 }
 
 // orientation is layoutgraph's (*Node).orientationAtPoint(entry's node, point)
@@ -222,22 +686,21 @@ func (entry *optimizerScanEntry) orientation(x, y, right, bottom float64) geo.Or
 	return geo.NONE
 }
 
-// deltaAt returns node.DeltaTo(entry's node, (x, y)). DeltaTo depends on its
-// point only through orientationAtPoint (its edge scan, gaps, loop offsets and
-// margins are fixed while the table is in use), so one value is computed per
-// orientation. ok is false when DeltaTo reports an error.
-func (table *optimizerScanTable) deltaAt(entry *optimizerScanEntry, x, y, right, bottom float64) (float64, bool) {
-	o := entry.orientation(x, y, right, bottom)
-	bit := uint16(1) << uint(o)
-	if entry.deltaKnown&bit == 0 {
-		value, _, err := table.node.DeltaToCounted(entry.node, &geo.Point{X: x, Y: y})
-		if err != nil {
-			return 0, false
-		}
-		entry.delta[o] = value
-		entry.deltaKnown |= bit
+// ensureDeltaProfile populates entry's spacing profile across all 9
+// orientations in a single edge scan on first proximity hit.
+func (table *optimizerScanTable) ensureDeltaProfile(entry *optimizerScanEntry) bool {
+	deltas, maxD, uniform, err := table.node.DeltaToProfile(entry.node)
+	if err != nil {
+		return false
 	}
-	return float64(entry.delta[o]), true
+	entry.maxDelta = float64(maxD)
+	if uniform {
+		entry.deltaMode = 1
+	} else {
+		entry.deltaMode = 2
+		entry.delta = deltas
+	}
+	return true
 }
 
 // scan is optimizerScanOverlap(node, (x, y), nil): the answer, the units the
@@ -245,16 +708,98 @@ func (table *optimizerScanTable) deltaAt(entry *optimizerScanEntry, x, y, right,
 // (with exceptions []*Node{node} the stepped scan charges one more unit for
 // each of them). ok is false where the scan would stop with an error.
 func (table *optimizerScanTable) scan(x, y float64) (overlaps bool, units, others uint64, ok bool) {
-	maxSafeDelta := table.maxSafeDelta
-	if maxSafeDelta < 500.0 {
-		maxSafeDelta = 500.0
-	}
+	effMaxSafeDelta := table.effMaxSafeDelta
 	right := x + table.width
 	bottom := y + table.height
-	reachRight := right + maxSafeDelta
-	reachBottom := bottom + maxSafeDelta
-	for i := range table.entries {
-		entry := &table.entries[i]
+	reachRight := right + effMaxSafeDelta
+	reachBottom := bottom + effMaxSafeDelta
+
+	hot := table.hot
+	entries := table.entries
+	edgeUnits := table.edgeUnits
+
+	if table.gridActive && (x-x)+(y-y)+(reachRight-reachRight)+(reachBottom-reachBottom) == 0 {
+		if x < table.gridMinX || x > table.gridMaxX || y < table.gridMinY || y > table.gridMaxY {
+			return false, uint64(len(entries)), table.totalOthers, true
+		}
+		cx := int((x - table.gridMinX) * table.gridInvW)
+		if cx < 0 {
+			cx = 0
+		} else if cx >= table.gridCols {
+			cx = table.gridCols - 1
+		}
+		cy := int((y - table.gridMinY) * table.gridInvH)
+		if cy < 0 {
+			cy = 0
+		} else if cy >= table.gridRows {
+			cy = table.gridRows - 1
+		}
+		cell := cy*table.gridCols + cx
+		start := table.gridOffsets[cell]
+		end := table.gridOffsets[cell+1]
+		indices := table.gridIndices
+		var extraUnits uint64
+		for p := start; p < end; p++ {
+			i := int(indices[p])
+			b := &hot[i]
+			if x > b.reachRight || reachRight < b.left || y > b.reachBottom || reachBottom < b.top {
+				continue
+			}
+			extraUnits += edgeUnits
+			entry := &entries[i]
+			if entry.deltaMode == 0 {
+				if !table.ensureDeltaProfile(entry) {
+					return false, uint64(i+1) + extraUnits, table.othersUpTo(i), false
+				}
+			}
+			maxD := entry.maxDelta
+			if !(x < entry.right+maxD && right+maxD > entry.left && y < entry.bottom+maxD && bottom+maxD > entry.top) {
+				continue
+			}
+			if entry.deltaMode == 1 {
+				return true, uint64(i+1) + extraUnits, table.othersUpTo(i), true
+			}
+			delta := float64(entry.delta[entry.orientation(x, y, right, bottom)])
+			if x < entry.right+delta && right+delta > entry.left && y < entry.bottom+delta && bottom+delta > entry.top {
+				return true, uint64(i+1) + extraUnits, table.othersUpTo(i), true
+			}
+		}
+		return false, uint64(len(entries)) + extraUnits, table.totalOthers, true
+	}
+
+	// Fast compact 32B-per-entry SoA linear scan for small graphs or non-finite queries.
+	var extraUnits uint64
+	if (x-x)+(y-y)+(reachRight-reachRight)+(reachBottom-reachBottom) == 0 {
+		for i := range hot {
+			b := &hot[i]
+			if x > b.reachRight || reachRight < b.left || y > b.reachBottom || reachBottom < b.top {
+				continue
+			}
+			extraUnits += edgeUnits
+			entry := &entries[i]
+			if entry.deltaMode == 0 {
+				if !table.ensureDeltaProfile(entry) {
+					return false, uint64(i+1) + extraUnits, table.othersUpTo(i), false
+				}
+			}
+			maxD := entry.maxDelta
+			if !(x < entry.right+maxD && right+maxD > entry.left && y < entry.bottom+maxD && bottom+maxD > entry.top) {
+				continue
+			}
+			if entry.deltaMode == 1 {
+				return true, uint64(i+1) + extraUnits, table.othersUpTo(i), true
+			}
+			delta := float64(entry.delta[entry.orientation(x, y, right, bottom)])
+			if x < entry.right+delta && right+delta > entry.left && y < entry.bottom+delta && bottom+delta > entry.top {
+				return true, uint64(i+1) + extraUnits, table.othersUpTo(i), true
+			}
+		}
+		return false, uint64(len(entries)) + extraUnits, table.totalOthers, true
+	}
+
+	// Non-finite query fallback (preserves exact NaN/Inf comparison semantics on kind).
+	for i := range entries {
+		entry := &entries[i]
 		units++
 		if entry.kind == optimizerScanSelf {
 			continue
@@ -263,14 +808,24 @@ func (table *optimizerScanTable) scan(x, y float64) (overlaps bool, units, other
 		if entry.kind == optimizerScanUnplaced {
 			continue
 		}
-		if x > entry.reachRight || reachRight < entry.left || y > entry.reachBottom || reachBottom < entry.top {
+		b := &hot[i]
+		if x > b.reachRight || reachRight < b.left || y > b.reachBottom || reachBottom < b.top {
 			continue
 		}
-		units += table.edgeUnits
-		delta, ok := table.deltaAt(entry, x, y, right, bottom)
-		if !ok {
-			return false, units, others, false
+		units += edgeUnits
+		if entry.deltaMode == 0 {
+			if !table.ensureDeltaProfile(entry) {
+				return false, units, others, false
+			}
 		}
+		maxD := entry.maxDelta
+		if !(x < entry.right+maxD && right+maxD > entry.left && y < entry.bottom+maxD && bottom+maxD > entry.top) {
+			continue
+		}
+		if entry.deltaMode == 1 {
+			return true, units, others, true
+		}
+		delta := float64(entry.delta[entry.orientation(x, y, right, bottom)])
 		if x < entry.right+delta && right+delta > entry.left && y < entry.bottom+delta && bottom+delta > entry.top {
 			return true, units, others, true
 		}
@@ -497,7 +1052,14 @@ func (optim *sizedOptimizer) countedUnoccupiedUsable(node *layoutgraph.Node) boo
 // checks cannot be used.
 func (search *optimizerUnoccupiedSearch) prepare(optim *sizedOptimizer, node *layoutgraph.Node) bool {
 	search.release()
-	if !optim.countedUnoccupiedUsable(node) || !search.table.build(node) {
+	if !optim.countedUnoccupiedUsable(node) {
+		return false
+	}
+	maxSafeDelta := optim.spatialIndex.maxSafeDelta
+	if optim.scores.suspended {
+		maxSafeDelta = node.Graph.MaxSafeDelta()
+	}
+	if !search.table.buildWithMaxSafeDelta(node, maxSafeDelta) {
 		return false
 	}
 	search.optim = optim
@@ -647,14 +1209,11 @@ func (search *optimizerUnoccupiedSearch) findUnoccupied(x, y float64) (unoccupie
 	search.units++
 	skip := false
 	if search.checked != nil {
-		if search.checked.has(x, y) {
-			skip = true
-		} else {
-			if search.checked.len() >= maxOptimizerPlacementCandidates {
-				return false, false
-			}
-			search.checked.add(x, y)
+		existed, limitExceeded := search.checked.testAndAdd(x, y, maxOptimizerPlacementCandidates)
+		if limitExceeded {
+			return false, false
 		}
+		skip = existed
 	}
 	if !skip {
 		occupied, ok := search.pointOccupied(x, y)
@@ -686,13 +1245,13 @@ func (search *optimizerUnoccupiedSearch) findUnoccupied(x, y float64) (unoccupie
 				continue
 			}
 			if search.checked != nil {
-				if search.checked.has(i, j) {
+				existed, limitExceeded := search.checked.testAndAdd(i, j, maxOptimizerPlacementCandidates)
+				if existed {
 					continue
 				}
-				if search.checked.len() >= maxOptimizerPlacementCandidates {
+				if limitExceeded {
 					return false, false
 				}
-				search.checked.add(i, j)
 			}
 			occupied, ok := search.roundedPointOccupied(pointX, pointY)
 			if !ok {
@@ -706,6 +1265,132 @@ func (search *optimizerUnoccupiedSearch) findUnoccupied(x, y float64) (unoccupie
 	return false, true
 }
 
+// findUnoccupiedGrid is findUnoccupied accelerated with the 2D column-major
+// checked bitset: already-checked rows are skipped 64 at a time per column
+// word while keeping search.units and checked.keys bit-for-bit identical.
+func (search *optimizerUnoccupiedSearch) findUnoccupiedGrid(mx, my int) (unoccupied bool, ok bool) {
+	checked := search.checked
+	c := checked.gridC
+	x := float64(mx) * c
+	y := float64(my) * c
+	search.units++
+
+	var existed bool
+	if checked.sameLattice {
+		col := mx + 100 + checked.qX
+		rowBit := my + 100 + checked.qY
+		wIdx := col*checked.colStride + (rowBit >> 6)
+		bitMask := uint64(1) << (uint(rowBit) & 63)
+		if checked.innerBits[wIdx]&bitMask != 0 {
+			existed = true
+		} else {
+			if len(checked.keys) >= maxOptimizerPlacementCandidates {
+				return false, false
+			}
+			checked.innerBits[wIdx] |= bitMask
+			checked.keys = append(checked.keys, geo.Point{X: x, Y: y})
+		}
+	} else {
+		oCol := mx + 100
+		oRow := my + 100
+		wIdx := oCol*4 + (oRow >> 6)
+		bitMask := uint64(1) << (uint(oRow) & 63)
+		if checked.outerBits[wIdx]&bitMask != 0 {
+			existed = true
+		} else {
+			if len(checked.keys) >= maxOptimizerPlacementCandidates {
+				return false, false
+			}
+			checked.outerBits[wIdx] |= bitMask
+			checked.keys = append(checked.keys, geo.Point{X: x, Y: y})
+		}
+	}
+	if !existed {
+		occupied, ok := search.pointOccupied(x, y)
+		if !ok {
+			return false, false
+		}
+		if !occupied {
+			return true, true
+		}
+	}
+	if !search.minimizingSelf {
+		return false, true
+	}
+
+	qX, qY := checked.qX, checked.qY
+	remX, remY := checked.remX, checked.remY
+	colStride := checked.colStride
+	innerBits := checked.innerBits
+	colBase := mx + 100
+	baseBit := my + 100
+	endBit := baseBit + qY
+	wStart := baseBit >> 6
+	wEnd := endBit >> 6
+
+	rowsBuilt := false
+	var rows []optimizerLatticeValue
+	for k := 0; k <= qX; k++ {
+		colOff := (colBase + k) * colStride
+		colPtComputed := false
+		var pointX optimizerLatticeValue
+		var iVal float64
+		for wIdx := wStart; wIdx <= wEnd; wIdx++ {
+			lo := 0
+			if wIdx == wStart {
+				lo = baseBit & 63
+			}
+			hi := 63
+			if wIdx == wEnd {
+				hi = endBit & 63
+			}
+			mask := (^uint64(0) << uint(lo)) & (^uint64(0) >> uint(63-hi))
+			unseen := mask & ^innerBits[colOff+wIdx]
+			if unseen == 0 {
+				search.units += uint64(hi - lo + 1)
+				continue
+			}
+			if !rowsBuilt {
+				rows = search.rows[:0]
+				for l := 0; l <= qY; l++ {
+					jVal := float64(my-qY+l)*c - remY
+					rows = append(rows, search.round(search.p.Y+jVal))
+				}
+				search.rows = rows
+				rowsBuilt = true
+			}
+			if !colPtComputed {
+				iVal = float64(mx-qX+k)*c - remX
+				pointX = search.round(search.p.X + iVal)
+				colPtComputed = true
+			}
+			prevBit := lo
+			for unseen != 0 {
+				b := bits.TrailingZeros64(unseen)
+				unseen &= unseen - 1
+				search.units += uint64(b - prevBit + 1)
+				prevBit = b + 1
+				if len(checked.keys) >= maxOptimizerPlacementCandidates {
+					return false, false
+				}
+				innerBits[colOff+wIdx] |= uint64(1) << uint(b)
+				l := (wIdx<<6 + b) - baseBit
+				jVal := float64(my-qY+l)*c - remY
+				checked.keys = append(checked.keys, geo.Point{X: iVal, Y: jVal})
+				occupied, ok := search.roundedPointOccupied(pointX, rows[l])
+				if !ok {
+					return false, false
+				}
+				if !occupied {
+					return true, true
+				}
+			}
+			search.units += uint64(hi + 1 - prevBit)
+		}
+	}
+	return false, true
+}
+
 // run is findClosestUnoccupiedDistanceStepped's walk without the guard. found
 // is false when no ring up to 100 has an unoccupied placement (the stepped
 // search then fails after charging the same units).
@@ -713,6 +1398,49 @@ func (search *optimizerUnoccupiedSearch) run() (distance float64, found bool, ok
 	optim := search.optim
 	p := search.p
 	cellSize := optim.cellSize
+	if search.checked != nil && search.checked.enableGrid(search.node.Width, search.node.Height, cellSize) {
+		for curr := 0; curr <= 100; curr++ {
+			search.units++
+			mx := curr
+			my := 0
+			for mx >= -curr {
+				search.units++
+				x := float64(mx) * cellSize
+				y := float64(my) * cellSize
+				if my != 0 {
+					candidateX := roundToNearestCellSize(p.X+x, cellSize)
+					candidateY := roundToNearestCellSize(p.Y-y, cellSize)
+					if optim.fixedOrigin == nil || (candidateX >= optim.fixedOrigin.X && candidateY >= optim.fixedOrigin.Y) {
+						unoccupied, ok := search.findUnoccupiedGrid(mx, -my)
+						if !ok {
+							return 0, false, false
+						}
+						if unoccupied {
+							return float64(curr), true, true
+						}
+					}
+				}
+				candidateX := roundToNearestCellSize(p.X+x, cellSize)
+				candidateY := roundToNearestCellSize(p.Y+y, cellSize)
+				if optim.fixedOrigin == nil || (candidateX >= optim.fixedOrigin.X && candidateY >= optim.fixedOrigin.Y) {
+					unoccupied, ok := search.findUnoccupiedGrid(mx, my)
+					if !ok {
+						return 0, false, false
+					}
+					if unoccupied {
+						return float64(curr), true, true
+					}
+				}
+				if mx > 0 {
+					my++
+				} else {
+					my--
+				}
+				mx--
+			}
+		}
+		return 0, false, true
+	}
 	for curr := 0.0; curr <= 100.0; curr++ {
 		search.units++
 		currCell := curr * cellSize

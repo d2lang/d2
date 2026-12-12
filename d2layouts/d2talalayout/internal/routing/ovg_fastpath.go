@@ -170,31 +170,47 @@ func newOVGPortView(ovg *OVG, index *ovgPortIndex) *ovgPortView {
 		total += len(ovg.Ports[owner])
 	}
 	portStore := make([]ovgPortViewPort, 0, total)
-	// Blocker lists are shared by all ports on a line; so are their boxes.
-	hBoxes := make(map[float64][]ovgSegmentBox)
-	vBoxes := make(map[float64][]ovgSegmentBox)
-	boxesFor := func(cache map[float64][]ovgSegmentBox, coordinate float64, blockers []*layoutgraph.Node) []ovgSegmentBox {
-		if boxes, ok := cache[coordinate]; ok {
-			return boxes
+	// Precompute all horizontal and vertical blocker boxes into one contiguous
+	// backing slice per orientation so every line shares its box slice without
+	// allocating one slice per unique port coordinate.
+	hBoxes := make(map[float64][]ovgSegmentBox, len(index.horizontalBlockers))
+	vBoxes := make(map[float64][]ovgSegmentBox, len(index.verticalBlockers))
+	totalH := 0
+	for _, blockers := range index.horizontalBlockers {
+		totalH += len(blockers)
+	}
+	hBoxStore := make([]ovgSegmentBox, 0, totalH)
+	for coord, blockers := range index.horizontalBlockers {
+		start := len(hBoxStore)
+		for _, node := range blockers {
+			hBoxStore = append(hBoxStore, newOVGSegmentBox(node))
 		}
-		boxes := newOVGSegmentBoxes(blockers)
-		cache[coordinate] = boxes
-		return boxes
+		hBoxes[coord] = hBoxStore[start:len(hBoxStore):len(hBoxStore)]
+	}
+	totalV := 0
+	for _, blockers := range index.verticalBlockers {
+		totalV += len(blockers)
+	}
+	vBoxStore := make([]ovgSegmentBox, 0, totalV)
+	for coord, blockers := range index.verticalBlockers {
+		start := len(vBoxStore)
+		for _, node := range blockers {
+			vBoxStore = append(vBoxStore, newOVGSegmentBox(node))
+		}
+		vBoxes[coord] = vBoxStore[start:len(vBoxStore):len(vBoxStore)]
 	}
 	for i, owner := range index.owners {
 		ports := ovg.Ports[owner]
 		start := len(portStore)
 		for _, port := range ports {
-			hBlockers := index.horizontalBlockers[port.Y]
-			vBlockers := index.verticalBlockers[port.X]
 			portStore = append(portStore, ovgPortViewPort{
 				point:     port.Point,
 				x:         port.X,
 				y:         port.Y,
-				hBlockers: hBlockers,
-				vBlockers: vBlockers,
-				hBoxes:    boxesFor(hBoxes, port.Y, hBlockers),
-				vBoxes:    boxesFor(vBoxes, port.X, vBlockers),
+				hBlockers: index.horizontalBlockers[port.Y],
+				vBlockers: index.verticalBlockers[port.X],
+				hBoxes:    hBoxes[port.Y],
+				vBoxes:    vBoxes[port.X],
 			})
 		}
 		view.owners[i] = ovgPortViewOwner{
@@ -351,7 +367,10 @@ var ovgParallelCandidateThreshold = 20_000
 // sequential loop. A panic in an evaluation discards the table and reruns the
 // sequential loop, which panics where the stepped loop would.
 func (ovg *OVG) addIntersectionCandidates(xOrder, yOrder []float64, portIndex *ovgPortIndex, proximityIndex *ovgPointProximityIndex, guard *ovgBuildGuard) error {
-	view := newOVGPortView(ovg, portIndex)
+	view := ovg.buildPortView
+	if view == nil || ovg.buildPortIndex != portIndex {
+		view = newOVGPortView(ovg, portIndex)
+	}
 	rows := make([]ovgCandidateRow, len(yOrder))
 	for j, py := range yOrder {
 		rows[j] = ovgCandidateRow{xs: portIndex.xByY[py], owners: portIndex.ownersByY[py]}
@@ -435,31 +454,33 @@ func evaluateIntersectionCandidatesParallel(columns []ovgCandidateColumn, rows [
 	results = make([]uint64, len(columns)*len(yOrder))
 	var next atomic.Int64
 	var panicked atomic.Bool
-	var wg sync.WaitGroup
-	for range workers {
-		wg.Go(func() {
-			defer func() {
-				if recover() != nil {
-					panicked.Store(true)
-				}
-			}()
-			for {
-				i := int(next.Add(1)) - 1
-				if i >= len(columns) || panicked.Load() {
-					return
-				}
-				column := &columns[i]
-				out := results[i*len(yOrder) : (i+1)*len(yOrder)]
-				for j, py := range yOrder {
-					add, units := evaluateIntersectionCandidate(column, &rows[j], py, view)
-					out[j] = units << 1
-					if add {
-						out[j] |= 1
-					}
+	runWorker := func() {
+		defer func() {
+			if recover() != nil {
+				panicked.Store(true)
+			}
+		}()
+		for {
+			i := int(next.Add(1)) - 1
+			if i >= len(columns) || panicked.Load() {
+				return
+			}
+			column := &columns[i]
+			out := results[i*len(yOrder) : (i+1)*len(yOrder)]
+			for j, py := range yOrder {
+				add, units := evaluateIntersectionCandidate(column, &rows[j], py, view)
+				out[j] = units << 1
+				if add {
+					out[j] |= 1
 				}
 			}
-		})
+		}
 	}
+	var wg sync.WaitGroup
+	for range workers - 1 {
+		wg.Go(runWorker)
+	}
+	runWorker()
 	wg.Wait()
 	return results, !panicked.Load()
 }
@@ -688,7 +709,7 @@ func (ovg *OVG) addPortConnectionNodesAtBoundaries(g *layoutgraph.Graph, tl, br 
 							return err
 						}
 						if !nearNode {
-							if _, err := guard.addPoint(ovg, geo.NewPoint(boundaryPoint.X, boundaryPoint.Y)); err != nil {
+							if _, err := guard.addCoords(ovg, boundaryPoint.X, boundaryPoint.Y); err != nil {
 								return err
 							}
 							added = true
@@ -764,18 +785,38 @@ func segmentPassesThroughCounted(from, to *OVGNode, rectangle *layoutgraph.Node,
 // plus its step count. Like the stepped version it iterates the owner maps,
 // so the count of a pair with several owners depends on map order, as before.
 func isMisdirectedPortPairCounted(first, second *OVGNode, isHorizontal bool) (bool, uint64) {
-	firstOwners := first.portOwners()
-	secondOwners := second.portOwners()
-	if len(firstOwners) == 0 || len(secondOwners) == 0 {
+	if !first.isPort() || !second.isPort() {
 		return false, 0
 	}
 	var units uint64
-	for firstOwner, firstMetadata := range firstOwners {
+	if first.portOwnersByNode == nil && second.portOwnersByNode == nil {
+		firstOwner, firstMetadata := first.portOwner, first.portMeta
+		secondOwner, secondMetadata := second.portOwner, second.portMeta
+		units = 2
+		if firstOwner == secondOwner {
+			return false, units
+		}
+		correctDirections := firstMetadata.directions.has(geo.Bottom) && secondMetadata.directions.has(geo.Top)
+		if isHorizontal {
+			correctDirections = firstMetadata.directions.has(geo.Right) && secondMetadata.directions.has(geo.Left)
+		}
+		firstBelowSecond, more := isDescendantOfCounted(firstOwner, secondOwner)
+		units += more
+		secondBelowFirst, more := isDescendantOfCounted(secondOwner, firstOwner)
+		units += more
+		if correctDirections || firstBelowSecond || secondBelowFirst {
+			return false, units
+		}
+		return true, units
+	}
+	misdirected := true
+	first.forEachPortOwner(func(firstOwner *layoutgraph.Node, firstMetadata ovgPortMetadata) bool {
 		units++
-		for secondOwner, secondMetadata := range secondOwners {
+		second.forEachPortOwner(func(secondOwner *layoutgraph.Node, secondMetadata ovgPortMetadata) bool {
 			units++
 			if firstOwner == secondOwner {
-				return false, units
+				misdirected = false
+				return false
 			}
 			correctDirections := firstMetadata.directions.has(geo.Bottom) && secondMetadata.directions.has(geo.Top)
 			if isHorizontal {
@@ -786,11 +827,14 @@ func isMisdirectedPortPairCounted(first, second *OVGNode, isHorizontal bool) (bo
 			secondBelowFirst, more := isDescendantOfCounted(secondOwner, firstOwner)
 			units += more
 			if correctDirections || firstBelowSecond || secondBelowFirst {
-				return false, units
+				misdirected = false
+				return false
 			}
-		}
-	}
-	return true, units
+			return true
+		})
+		return misdirected
+	})
+	return misdirected, units
 }
 
 type ovgLineRect struct {
@@ -829,7 +873,7 @@ func newOVGLineView(ovg *OVG, fixedOverlaps map[*layoutgraph.Node]struct{}) *ovg
 // keys) and the same node sort, and per pair evaluates the misdirection test
 // and rectangle scan without the guard, their steps charged with one stepN
 // before the pair is connected.
-func (ovg *OVG) connectNodesOnSameLine(nodes []*OVGNode, linePosition float64, isHorizontal bool, view *ovgLineView, guard *ovgBuildGuard) error {
+func (ovg *OVG) connectNodesOnSameLine(nodes []*OVGNode, linePosition float64, isHorizontal bool, view *ovgLineView, edgeSlab *[]*OVGEdge, guard *ovgBuildGuard) error {
 	if err := guard.check(); err != nil {
 		return err
 	}
@@ -873,6 +917,7 @@ func (ovg *OVG) connectNodesOnSameLine(nodes []*OVGNode, linePosition float64, i
 	})
 
 	startIntersectionSearchAt := 0
+	linePreallocated := false
 	for i := 0; i < len(nodes)-1; i++ {
 		node := nodes[i]
 		closest := nodes[i+1]
@@ -924,6 +969,25 @@ func (ovg *OVG) connectNodesOnSameLine(nodes []*OVGNode, linePosition float64, i
 		}
 
 		if shouldConnect {
+			if !linePreallocated && edgeSlab != nil {
+				linePreallocated = true
+				need := len(nodes) - 1 - i
+				if need > 0 {
+					var lineMap map[float64][]*OVGEdge
+					if isHorizontal {
+						lineMap = ovg.HorizontalEdges
+					} else {
+						lineMap = ovg.VerticalEdges
+					}
+					existing := lineMap[linePosition]
+					if len(existing) == 0 && len(*edgeSlab) >= need {
+						lineMap[linePosition] = (*edgeSlab)[:0:need]
+						*edgeSlab = (*edgeSlab)[need:]
+					} else if cap(existing)-len(existing) < need {
+						lineMap[linePosition] = slices.Grow(existing, need)
+					}
+				}
+			}
 			if _, err := guard.connect(ovg, node, closest); err != nil {
 				return err
 			}
