@@ -477,6 +477,11 @@ dome -- yard.gem
 func TestNonOrthogonalCurvesGoAroundContainerLabels(t *testing.T) {
 	for _, src := range []string{
 		`shape: hierarchy {orthogonal: false}
+factory: Manufacturing facility {shape: hierarchy {orthogonal: false}}
+Dock -> factory.pack
+factory.pack -> factory.done
+`,
+		`shape: hierarchy {orthogonal: false}
 client -> svc.api
 svc: Service {
   api -> worker

@@ -295,6 +295,12 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 			return err
 		}
 	} else if ok {
+		if graph.Root.IsNonOrthogonalHierarchy() {
+			denseResult, err = considerCurvePlacement(workCtx, graph, input, denseResult)
+			if err != nil {
+				return err
+			}
+		}
 		return applySeedResult(workCtx, graph, denseResult)
 	}
 	var twoWayFlows atomic.Bool
@@ -393,7 +399,7 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if err != nil {
 		return err
 	}
-	applyNonOrthogonalHierarchyContainers(graph, input, best)
+	applyNonOrthogonalHierarchyContainers(graph, input, best.graph)
 	return applySeedResult(workCtx, graph, best)
 }
 
