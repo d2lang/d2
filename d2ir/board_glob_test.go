@@ -1143,7 +1143,6 @@ x.z
 		},
 	}
 	for _, tc := range tca {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			files := map[string]string{"index.d2": tc.text}

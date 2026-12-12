@@ -69,7 +69,6 @@ func TestBuildStaticShapeShadowExclusions(t *testing.T) {
 		structuredTestShape("sql", d2target.ShapeSQLTable, 0, 0, 80, 40),
 	}
 	for _, shape := range shapes {
-		shape := shape
 		t.Run(shape.Type, func(t *testing.T) {
 			shape.Shadow = true
 			document := buildEffectsDocument(t, shape)

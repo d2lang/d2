@@ -52,7 +52,6 @@ func TestVariableExpansionLimits(t *testing.T) {
 			limit: 64,
 		},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, _, err := d2compiler.Compile("expansion.d2", strings.NewReader(tc.dsl), &d2compiler.CompileOptions{
@@ -97,7 +96,6 @@ func TestUnusedCompositeAliasBoardCopiesAreBounded(t *testing.T) {
 	t.Parallel()
 
 	for _, boardKind := range []string{"layers", "scenarios", "steps"} {
-		boardKind := boardKind
 		t.Run(boardKind, func(t *testing.T) {
 			t.Parallel()
 			boards := fmt.Sprintf("%s: {first: {a}; second: {b}}", boardKind)

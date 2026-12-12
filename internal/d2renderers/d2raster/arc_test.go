@@ -254,7 +254,6 @@ func TestArcGeometrySurvivesInverseScaleCoordinates(t *testing.T) {
 		{name: "tiny local expanded", radius: 1e-80, scale: 1e80},
 		{name: "huge local contracted", radius: 1e20, scale: 1e-20},
 	} {
-		test := test
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			path := circleArcPath(test.radius, black)

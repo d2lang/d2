@@ -22,7 +22,6 @@ func TestGridCapacityLimits(t *testing.T) {
 		{name: "over_cell_limit", rows: 1_000, columns: 1_001, wantErr: "exceed the limit"},
 		{name: "integer_overflow", rows: math.MaxInt, columns: math.MaxInt, wantErr: "exceed the maximum"},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := GridCapacity(tc.rows, tc.columns)

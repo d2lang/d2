@@ -239,7 +239,6 @@ func TestRenderRejectsMalformedJSONTargetsWithoutPanicking(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		test := test
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			diagram := validRenderTarget()
@@ -280,7 +279,6 @@ func TestRenderDefaultsMissingOrEmptyJSONFontFamilies(t *testing.T) {
 		{name: "missing"},
 		{name: "empty", regularFont: &empty, monoFont: &empty},
 	} {
-		test := test
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			diagram := validRenderTarget()

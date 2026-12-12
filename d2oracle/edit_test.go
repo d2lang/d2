@@ -851,7 +851,6 @@ a.(b -> c)
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -2874,7 +2873,6 @@ scenarios: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -3410,7 +3408,6 @@ scenarios: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -3441,7 +3438,6 @@ func TestReconnectEquivalentEdgePreservesIndex(t *testing.T) {
 	t.Parallel()
 
 	for _, arrow := range []string{"--", "<->"} {
-		arrow := arrow
 		t.Run(arrow, func(t *testing.T) {
 			t.Parallel()
 
@@ -3978,7 +3974,6 @@ scenarios: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -8429,7 +8424,6 @@ layers: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -8792,7 +8786,6 @@ scenarios: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -9252,7 +9245,6 @@ z
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -9767,7 +9759,6 @@ x.style.fill-pattern.color: white
 				y:    []string{"y"},
 			},
 		} {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				g, _, err := d2compiler.Compile("", strings.NewReader(tc.src), nil)
@@ -9859,7 +9850,6 @@ x.style.fill-pattern.color: white
 				y:    []string{"a", "y"},
 			},
 		} {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				g, _, err := d2compiler.Compile("", strings.NewReader(tc.src), nil)
@@ -9896,7 +9886,6 @@ x.style.fill-pattern.color: white
 				src:  "a -> b -> c\n(* -> *)[*].style.fill-pattern: dots {color: red}\n",
 			},
 		} {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				g, _, err := d2compiler.Compile("", strings.NewReader(tc.src), nil)
@@ -10166,7 +10155,6 @@ func TestDeleteFillPatternColor(t *testing.T) {
 			},
 		},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			g, _, err := d2compiler.Compile("", strings.NewReader(tc.src), nil)
@@ -10761,7 +10749,6 @@ layers: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -10991,7 +10978,6 @@ scenarios: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -11302,7 +11288,6 @@ y
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 

@@ -28,7 +28,6 @@ func TestRenderRejectsDangerousLegendShapeLinksFromJSON(t *testing.T) {
 			object:      `legend shape "unsafe-image"`,
 		},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			diagram := d2target.NewDiagram()

@@ -41,7 +41,6 @@ func TestOpacityValidation(t *testing.T) {
 		"Inf", "+Inf", "-Inf",
 		"Infinity", "+Infinity", "-Infinity",
 	} {
-		value := value
 		t.Run("reject_"+value, func(t *testing.T) {
 			t.Parallel()
 			_, _, err := d2compiler.Compile("opacity.d2", strings.NewReader("x.style.opacity: "+value), nil)
@@ -50,7 +49,6 @@ func TestOpacityValidation(t *testing.T) {
 	}
 
 	for _, value := range []string{"0", "0.5", "1"} {
-		value := value
 		t.Run("accept_"+value, func(t *testing.T) {
 			t.Parallel()
 			g, _, err := d2compiler.Compile("opacity.d2", strings.NewReader("x.style.opacity: "+value), nil)
@@ -77,7 +75,6 @@ func TestGridCapacityLimit(t *testing.T) {
 		{name: "exact_cell_limit", rows: 1_000, columns: 1_000},
 		{name: "over_cell_limit", rows: 1_000, columns: 1_001, wantErr: fmt.Sprintf("exceed the limit of %d cells", d2graph.MaxGridCells)},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			script := fmt.Sprintf("grid: {\n  grid-rows: %d\n  grid-columns: %d\n  cell\n}", tc.rows, tc.columns)
@@ -97,7 +94,6 @@ func TestSingleGridDimensionLimit(t *testing.T) {
 	t.Parallel()
 
 	for _, keyword := range []string{"grid-rows", "grid-columns"} {
-		keyword := keyword
 		t.Run(keyword, func(t *testing.T) {
 			t.Parallel()
 			for _, tc := range []struct {
@@ -108,7 +104,6 @@ func TestSingleGridDimensionLimit(t *testing.T) {
 				{name: "exact_limit", value: d2graph.MaxGridDimension},
 				{name: "over_limit", value: d2graph.MaxGridDimension + 1, wantErr: true},
 			} {
-				tc := tc
 				t.Run(tc.name, func(t *testing.T) {
 					t.Parallel()
 					script := fmt.Sprintf("grid: {\n  %s: %d\n  cell\n}", keyword, tc.value)
@@ -262,7 +257,6 @@ a.class: ${x}`,
 			want: `variable-cycle.d2:3:7: cyclic composite variable reference "x"`,
 		},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, _, err := d2compiler.Compile("variable-cycle.d2", strings.NewReader(tc.dsl), nil)
@@ -615,7 +609,6 @@ vars: {
 				wantErr: `connection icon.near`,
 			},
 		} {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				_, _, err := d2compiler.Compile("validation.d2", strings.NewReader(tc.script), nil)
@@ -642,7 +635,6 @@ func TestCompileRejectsDangerousOrdinaryLinks(t *testing.T) {
 		{name: "connection_vbscript", script: `x -> y: {link: vbscript:msgbox(1)}`},
 		{name: "connection_obfuscated_javascript", script: "x -> y: {link: \"java\tscript:alert(1)\"}"},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			g, _, err := d2compiler.Compile("dangerous-link.d2", strings.NewReader(tc.script), nil)
@@ -665,7 +657,6 @@ func TestCompilePreservesSafeOrdinaryLinks(t *testing.T) {
 		{name: "safe_raster_data", script: `x.link: "data:image/png;base64,iVBORw0KGgo="`},
 		{name: "board", script: `x.link: layers.details; layers: {details: {y}}`},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			g, _, err := d2compiler.Compile("safe-link.d2", strings.NewReader(tc.script), nil)
@@ -4801,7 +4792,6 @@ svc_1.t2 -> b: do with B
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			opts := &d2compiler.CompileOptions{}
@@ -5075,7 +5065,6 @@ layers: {
 	}
 
 	for _, tc := range tca {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			tc.run(t)
@@ -5122,7 +5111,6 @@ Office chatter: {
 		}
 
 		for _, tc := range tca {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				if tc.skip {
@@ -5193,7 +5181,6 @@ a.style.opacity: null
 		}
 
 		for _, tc := range tca {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				if tc.skip {
@@ -5273,7 +5260,6 @@ a.b
 		}
 
 		for _, tc := range tca {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				if tc.skip {
@@ -5354,7 +5340,6 @@ a.b: null
 		}
 
 		for _, tc := range tca {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				if tc.skip {
@@ -5391,7 +5376,6 @@ scenarios: {
 		}
 
 		for _, tc := range tca {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				if tc.skip {
@@ -5791,7 +5775,6 @@ hi: {
 		}
 
 		for _, tc := range tca {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				if tc.skip {
@@ -5918,7 +5901,6 @@ a: {
 		}
 
 		for _, tc := range tca {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				if tc.skip {
@@ -6057,7 +6039,6 @@ scenarios: {
 		}
 
 		for _, tc := range tca {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				if tc.skip {
@@ -6140,7 +6121,6 @@ vars: {
 		}
 
 		for _, tc := range tca {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				if tc.skip {
@@ -6342,7 +6322,6 @@ x1: { ...${v} }
 		}
 
 		for _, tc := range tca {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				if tc.skip {
@@ -7093,7 +7072,6 @@ e: {
 	}
 
 	for _, tc := range tca {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			if tc.skip {

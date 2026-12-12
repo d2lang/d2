@@ -1223,7 +1223,6 @@ func TestLayoutMarkdownCollapsesInlineWhitespace(t *testing.T) {
 		{name: "non-breaking spaces", markdown: "left&nbsp;&nbsp;right", want: "left\u00a0\u00a0right", lines: 1},
 	}
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			layout, err := textmeasure.LayoutMarkdown(tc.markdown, ruler, nil, nil, 16)
 			require.NoError(t, err)
@@ -1383,9 +1382,7 @@ func TestLayoutMarkdownRealAndHistoricalRegressionCorpus(t *testing.T) {
 	}
 
 	for _, fontFamily := range []d2fonts.FontFamily{d2fonts.SourceSansPro, d2fonts.HandDrawn} {
-		fontFamily := fontFamily
 		for _, tc := range tests {
-			tc := tc
 			t.Run(string(fontFamily)+"/"+tc.name, func(t *testing.T) {
 				t.Parallel()
 				ruler, err := textmeasure.NewRuler()
