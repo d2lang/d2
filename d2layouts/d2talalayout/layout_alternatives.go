@@ -22,7 +22,11 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 	if len(g.Containers) <= 1 || len(g.Edges) == 0 || len(g.Nodes) > 200 || len(g.Edges) > 200 || g.IsTweenSample || !canFinishSpacing(source) {
 		return best, nil
 	}
-	return containFrameConnections(ctx, input, best)
+	best, err = containFrameConnections(ctx, input, best)
+	if err != nil {
+		return best, err
+	}
+	return repairCrossedLanes(ctx, input, best)
 }
 
 // Try a different placement only after the ordinary seeds have produced a
