@@ -305,7 +305,7 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	}
 	var twoWayFlows atomic.Bool
 	workCtx = hierarchy.WithTwoWayFlows(workCtx, &twoWayFlows)
-	best, err := runLocalSeeds(probeKeywordOrders(workCtx), input, seeds, concurrency)
+	best, reserve, err := runLayoutSeeds(probeKeywordOrders(workCtx), graph, input, seeds, concurrency)
 	if err != nil {
 		if workCtx.Err() == nil && isOVGOrRouteLimitError(err) {
 			if fallback, ok, fbErr := tryDenseDirectedLayout(workCtx, graph, input, true); fbErr == nil && ok {
@@ -317,7 +317,8 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	// Some geometry-only finishing passes replace the result without retaining
 	// the seed. Keep the winning configured seed for other placements.
 	placementSeed := best.seed
-	if err = finishLayout(workCtx, graph, input, &best); err != nil {
+	replay, err := finishWithReserve(workCtx, graph, input, &best, reserve, concurrency)
+	if err != nil {
 		return err
 	}
 	barCtx := workCtx
@@ -396,6 +397,10 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		return err
 	}
 	best, err = considerLayoutAlternatives(workCtx, graph, input, seeds, concurrency, placementSeed, best)
+	if err != nil {
+		return err
+	}
+	best, err = considerReservedSeed(workCtx, graph, input, best, reserve, replay)
 	if err != nil {
 		return err
 	}

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"math"
+	"sort"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
@@ -1070,7 +1071,7 @@ func preservesSameFacePortClearance(before, after *layoutgraph.Node) bool {
 		// Top/Bottom (sides 0, 1) depend on Width; Left/Right (sides 2, 3) depend on Height.
 		faceShrank := (side <= 1 && after.Width < before.Width-0.5) ||
 			(side >= 2 && after.Height < before.Height-0.5)
-		xsort.Func(list, func(a, b facePort) int { return cmp.Compare(a.coord, b.coord) })
+		sort.Slice(list, func(i, j int) bool { return cmp.Less(list[i].coord, list[j].coord) })
 		for i, a := range list {
 			for _, b := range list[i+1:] {
 				d := b.coord - a.coord

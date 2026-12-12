@@ -128,26 +128,32 @@ func repairCrossedLanes(ctx context.Context, input seedInput, best seedResult) (
 				}
 			}
 		}
-		a, err := routing.UnrelatedSharedPairs(ctx, trial.graph)
-		if err != nil {
+		if ok, err := preservesRouteClearance(ctx, g, trial.graph); err != nil || !ok {
 			return best, err
-		}
-		b, err := routing.UnrelatedSharedPairs(ctx, g)
-		if err != nil || a > b {
-			return best, err
-		}
-		first, err := quality.InspectLoopClearance(ctx, g)
-		if err != nil {
-			return best, err
-		}
-		second, err := quality.InspectLoopClearance(ctx, trial.graph)
-		if err != nil {
-			return best, err
-		}
-		if !second.PreservesExceptCrossings(first) {
-			return best, nil
 		}
 		trial.seed = best.seed
 		return trial, nil
 	})
+}
+
+// Allow crossing changes, but preserve clearance to unrelated objects and
+// bound the number of unrelated paths sharing a segment.
+func preservesRouteClearance(ctx context.Context, before, after *layoutgraph.Graph) (bool, error) {
+	a, err := routing.UnrelatedSharedPairs(ctx, after)
+	if err != nil {
+		return false, err
+	}
+	b, err := routing.UnrelatedSharedPairs(ctx, before)
+	if err != nil || a > b {
+		return false, err
+	}
+	first, err := quality.InspectLoopClearance(ctx, before)
+	if err != nil {
+		return false, err
+	}
+	second, err := quality.InspectLoopClearance(ctx, after)
+	if err != nil {
+		return false, err
+	}
+	return second.PreservesExceptCrossings(first), nil
 }
