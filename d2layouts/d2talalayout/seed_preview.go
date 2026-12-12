@@ -97,7 +97,9 @@ type seedScreen struct {
 }
 
 func newSeedScreen(ctx context.Context, g *layoutgraph.Graph, count int) *seedScreen {
-	if count < 3 || len(g.Edges) < 16 || len(g.Edges) > 200 || len(g.Nodes) > 200 ||
+	// On smaller diagrams, waiting for two scores can cost as much
+	// as routing the candidate. Keep those attempts independent.
+	if count < 3 || len(g.Edges) < 40 || len(g.Edges) > 200 || len(g.Nodes) > 200 ||
 		g.IsRootHierarchy || g.IsTweenSample || g.HasFixedNode() || layoutgraph.HasTransactionWorkGuard(ctx) {
 		return nil
 	}

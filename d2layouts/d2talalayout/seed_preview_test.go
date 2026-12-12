@@ -3,6 +3,7 @@ package d2talalayout
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -67,6 +68,19 @@ func TestSeedPreviewRequiresAgreement(t *testing.T) {
 	}
 }
 
+func TestSeedScreenEligibility(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	a, b := layoutgraph.NewNode(1, 10, 10), layoutgraph.NewNode(2, 10, 10)
+	g.AddNewNodeToContainer(nil, a)
+	g.AddNewNodeToContainer(nil, b)
+	for i := 1; i <= 201; i++ {
+		g.Connect(a, b)
+		if got := newSeedScreen(t.Context(), g, 3) != nil; got != (i >= 40 && i <= 200) {
+			t.Fatalf("%d edges: screen enabled = %v", i, got)
+		}
+	}
+}
+
 func TestSeedPreviewWorkerOrder(t *testing.T) {
 	const source = `a -> b -> c -> d -> a
 e -> f -> g -> h -> e
@@ -79,7 +93,7 @@ b -> h
 c -> e
 d -> f`
 	ctx := t.Context()
-	_, input, _ := selectedSeed(t, ctx, source)
+	_, input, _ := selectedSeed(t, ctx, strings.Repeat(source+"\n", 3))
 	seeds := []int64{2, 1, 3, 5}
 	for _, workers := range []int{1, 2, 4} {
 		for _, fail := range []bool{false, true} {
