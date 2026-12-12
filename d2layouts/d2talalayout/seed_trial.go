@@ -16,6 +16,7 @@ import (
 type seedSketch struct {
 	seed                         int64
 	score                        layoutScore
+	wire                         float64
 	internalBends, externalBends int
 	crossings, labels, hidden    int64
 	staggered                    bool
@@ -25,7 +26,7 @@ func sketchSeed(r seedResult, seed int64) seedSketch {
 	s := seedSketch{
 		seed: seed, score: r.score, staggered: r.staggeredHerd,
 		crossings: r.metrics.InteriorCrossings, labels: r.metrics.TextOcclusions,
-		hidden: r.metrics.HiddenTerminals,
+		hidden: r.metrics.HiddenTerminals, wire: r.metrics.RouteLength,
 	}
 	for _, e := range r.graph.Edges {
 		if e.IsInvisible || len(e.Points) < 3 {
@@ -42,29 +43,44 @@ func sketchSeed(r seedResult, seed int64) seedSketch {
 
 // Reconsider at most one staggered placement. Moving children into a row
 // can fix the long routes between frames while keeping tidy interiors.
-// Spend that replay only when the inter-frame routes alone have more
-// bends than the entire incumbent. Smaller imbalances are common.
-// A seed that already avoids all proper crossings and exposes more ports
-// instead deserves its ordinary finishing passes.
+// Prefer exceptionally tangled routes between frames and crossing-free
+// starts with more visible ports. If neither exists, a longer detour can
+// still be worth straightening when it already avoids crossings without
+// spending extra bends inside the frames.
 func reserveSeed(best seedSketch, others []seedSketch) seedSketch {
 	if best.crossings == 0 {
 		return seedSketch{}
 	}
-	var selected seedSketch
+	bends := best.internalBends + best.externalBends
+	var selected, fallback seedSketch
 	for _, s := range others {
 		if !s.staggered || s.seed == best.seed || s.score.hardDefects > best.score.hardDefects || s.labels > best.labels {
 			continue
 		}
-		if s.crossings == 0 {
+		switch {
+		case s.crossings == 0:
 			if s.hidden >= best.hidden {
 				continue
 			}
-		} else if best.crossings < 4 || s.internalBends >= best.internalBends || s.externalBends <= best.internalBends+best.externalBends {
+		case best.crossings < 4:
+			continue
+		case s.internalBends < best.internalBends && s.externalBends > bends:
+			// Prefer a clear opportunity to straighten the inter-frame routes.
+		case s.crossings+2 <= best.crossings && s.internalBends <= best.internalBends &&
+			s.internalBends+s.externalBends > bends && s.wire > best.wire:
+			if !fallback.staggered || s.preferOver(fallback) {
+				fallback = s
+			}
+			continue
+		default:
 			continue
 		}
 		if !selected.staggered || s.preferOver(selected) {
 			selected = s
 		}
+	}
+	if !selected.staggered {
+		return fallback
 	}
 	return selected
 }
@@ -257,20 +273,26 @@ func betterSeedDrawing(m, b alternativeMeasure) bool {
 		m.bends > b.bends || m.wire > b.wire {
 		return false
 	}
-	// Keep the same corner margin to within a stroke on a new placement.
+	// Keep the width and overall area budgets even for a major win. If
+	// crossing count at least halves and routes get shorter, allow a wide
+	// layout to become more square without enlarging its longest side
+	// beyond the usual 25%. Allow one extra stroke of corner shortfall
+	// only within two strokes of the desired inset.
+	simpler := m.InteriorCrossings+4 <= b.InteriorCrossings && m.Crossings < b.Crossings && m.bends < b.bends
+	height, tolerance := 1.25*b.height, 2.0
+	squarer := max(m.width, m.height)*min(b.width, b.height) < max(b.width, b.height)*min(m.width, m.height)
+	if simpler && squarer && 2*m.InteriorCrossings <= b.InteriorCrossings && m.wire < b.wire && m.area <= 1.25*1.25*b.area {
+		height = 1.25 * max(b.width, b.height)
+		tolerance = 4
+	}
+	if m.width > 1.25*b.width || m.height > height {
+		return false
+	}
 	for id, pair := range m.corners {
 		old := b.corners[id]
-		if pair[0] > old[0]+2 || pair[1] > old[1]+2 {
+		if pair[0] > max(old[0]+2, tolerance) || pair[1] > max(old[1]+2, tolerance) {
 			return false
 		}
 	}
-	// Give a substantially less tangled drawing room to spread in either
-	// dimension. A small win or a tie must fit the current footprint.
-	if m.width > 1.25*b.width || m.height > 1.25*b.height {
-		return false
-	}
-	if m.InteriorCrossings+4 <= b.InteriorCrossings && m.Crossings < b.Crossings && m.bends < b.bends {
-		return true
-	}
-	return m.area <= b.area && m.materialGain(b)
+	return simpler || m.area <= b.area && m.materialGain(b)
 }
