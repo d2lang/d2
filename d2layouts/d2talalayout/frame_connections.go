@@ -18,7 +18,7 @@ import (
 // Fit the affected walls to that final ink without moving branches or ports.
 func containFrameConnections(ctx context.Context, input seedInput, best seedResult) (seedResult, error) {
 	g := best.graph
-	if len(g.Containers) <= 1 || len(g.Nodes) > 200 || len(g.Edges) > 200 || g.IsTweenSample || g.HasFixedNode() {
+	if g.HasFixedNode() {
 		return best, nil
 	}
 	for _, n := range input.graph.Nodes {
@@ -47,9 +47,7 @@ func containFrameConnections(ctx context.Context, input seedInput, best seedResu
 		if frame == nil {
 			continue
 		}
-		// Include the route and the boxes of its caption and endpoint labels.
-		a, b := e.BoundingBoxValues()
-		ink := finishRect{a.X, a.Y, b.X, b.Y}
+		ink := frameConnectionBounds(e)
 		for ; frame != nil; frame = frame.Container {
 			old := finishBox(frame.TopLeft, frame.Width, frame.Height)
 			next := fitConnectionBounds(frame, old, ink)
@@ -75,11 +73,7 @@ func containFrameConnections(ctx context.Context, input seedInput, best seedResu
 	// One private trial for the drawing. In particular, a wider frame can
 	// recenter its title over a wire or envelop an unrelated sibling.
 	return refineSeedResult(ctx, best, func() (seedResult, error) {
-		trial, err := engine.CloneForPlacement(ctx, g)
-		if err != nil {
-			return best, err
-		}
-		for i, frame := range g.Nodes {
+		for _, frame := range g.Nodes {
 			if r, ok := bounds[frame]; ok {
 				// Preserve existing sibling clearance up to the ordinary gap.
 				old := finishBox(frame.TopLeft, frame.Width, frame.Height)
@@ -97,6 +91,14 @@ func containFrameConnections(ctx context.Context, input seedInput, best seedResu
 						return best, nil
 					}
 				}
+			}
+		}
+		trial, err := engine.CloneForPlacement(ctx, g)
+		if err != nil {
+			return best, err
+		}
+		for i, frame := range g.Nodes {
+			if r, ok := bounds[frame]; ok {
 				n := trial.Nodes[i]
 				n.TopLeft = geo.NewPoint(r[0], r[1])
 				n.Width, n.Height = r[2]-r[0], r[3]-r[1]
@@ -122,6 +124,25 @@ func containFrameConnections(ctx context.Context, input seedInput, best seedResu
 
 func (r finishRect) union(s finishRect) finishRect {
 	return finishRect{min(r[0], s[0]), min(r[1], s[1]), max(r[2], s[2]), max(r[3], s[3])}
+}
+
+// Use the unrounded route and the actual stroke offset of outside captions.
+// The placement bounds round coordinates and use a nominal line width.
+func frameConnectionBounds(e *layoutgraph.Edge) finishRect {
+	ink := finishBox(e.Points[0], 0, 0)
+	for _, p := range e.Points[1:] {
+		ink = ink.union(finishBox(p, 0, 0))
+	}
+	if l := e.Label; l != nil && l.Position != label.Unset {
+		ink = ink.union(finishBox(e.RenderedLabelTopLeft(), l.Width, l.Height))
+	}
+	if l := e.SourceArrowheadLabel; l != nil {
+		ink = ink.union(finishBox(e.ArrowheadLabelTopLeft(e.Points, false), l.Width, l.Height))
+	}
+	if l := e.TargetArrowheadLabel; l != nil {
+		ink = ink.union(finishBox(e.ArrowheadLabelTopLeft(e.Points, true), l.Width, l.Height))
+	}
+	return ink
 }
 
 func fitConnectionBounds(frame *layoutgraph.Node, r, ink finishRect) finishRect {

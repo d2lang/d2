@@ -74,3 +74,15 @@ func TestFitNestedConnectionBounds(t *testing.T) {
 		})
 	}
 }
+
+func TestFrameConnectionBoundsUseRenderedCaption(t *testing.T) {
+	e := &layoutgraph.Edge{
+		Points: geo.Route{geo.NewPoint(0, 0), geo.NewPoint(120.25, 0)},
+		Label:  &layoutgraph.Label{Text: "send", Width: 40, Height: 20, Position: label.OutsideTopCenter},
+	}
+	e.Style.StrokeWidth = &layoutgraph.StyleScalar{Value: "12"}
+	ink := frameConnectionBounds(e)
+	if ink[1] != e.RenderedLabelTopLeft().Y || ink[2] != 120.25 {
+		t.Fatalf("bounds %v must cover the offset caption and the entire shaft", ink)
+	}
+}

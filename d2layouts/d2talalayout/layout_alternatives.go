@@ -15,8 +15,12 @@ import (
 // skip the alternative placement search, such as an explicitly ranked root.
 func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, input seedInput, seeds []int64, concurrency int, placementSeed int64, ordinary seedResult) (seedResult, error) {
 	best, err := selectLayoutAlternative(ctx, source, input, seeds, concurrency, placementSeed, ordinary)
-	if err != nil || !canFinishSpacing(source) {
+	if err != nil {
 		return best, err
+	}
+	g := best.graph
+	if len(g.Containers) <= 1 || len(g.Edges) == 0 || len(g.Nodes) > 200 || len(g.Edges) > 200 || g.IsTweenSample || !canFinishSpacing(source) {
+		return best, nil
 	}
 	return containFrameConnections(ctx, input, best)
 }
