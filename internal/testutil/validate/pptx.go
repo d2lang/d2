@@ -268,7 +268,7 @@ func validateXmlWellFormed(file *zip.File) error {
 
 	decoder := xml.NewDecoder(f)
 	for {
-		if err := decoder.Decode(new(interface{})); err != nil {
+		if err := decoder.Decode(new(any)); err != nil {
 			if err == io.EOF {
 				break
 			}

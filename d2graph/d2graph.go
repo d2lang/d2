@@ -77,7 +77,7 @@ type Graph struct {
 	IsPartialLayout bool `json:"isPartialLayout,omitempty"`
 
 	// Data embedded from source configuration variables, including layout options.
-	Data map[string]interface{} `json:"data,omitempty"`
+	Data map[string]any `json:"data,omitempty"`
 }
 
 // IsWholeLayout reports whether all surrounding objects and edges are present.
@@ -829,7 +829,7 @@ func (obj *Object) StrokeWidth() float64 {
 	return 1.5
 }
 
-func (obj *Object) GetStroke(dashGapSize interface{}) string {
+func (obj *Object) GetStroke(dashGapSize any) string {
 	if obj.isSequenceActivationBar() {
 		return color.N2
 	}
@@ -1629,7 +1629,7 @@ func (e *Edge) GetAstEdge() *d2ast.Edge {
 	return e.References[0].Edge
 }
 
-func (e *Edge) GetStroke(dashGapSize interface{}) string {
+func (e *Edge) GetStroke(dashGapSize any) string {
 	if dashGapSize != 0.0 {
 		return color.B2
 	}
