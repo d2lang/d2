@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 type importRecorder struct {
@@ -98,7 +99,7 @@ func (s *Server) workspaceSnapshot(ctx context.Context, doc document, snap *snap
 	if len(others) == 0 {
 		return snap
 	}
-	slices.SortFunc(others, func(a, b document) int { return cmp.Compare(a.uri, b.uri) })
+	xsort.SharedFunc(others, func(a, b document) int { return cmp.Compare(a.uri, b.uri) })
 	merged := *snap
 	merged.index = slices.Clone(snap.index)
 	merged.imports = connected

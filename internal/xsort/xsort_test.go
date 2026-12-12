@@ -21,6 +21,9 @@ func TestSorts(t *testing.T) {
 			recs[i] = rec{key: rng.Intn(1 + n/4), id: i}
 			ints[i] = rng.Intn(1 + n/2)
 		}
+		shared, sharedStable := slices.Clone(recs), slices.Clone(recs)
+		SharedFunc(shared, byKey)
+		SharedStableFunc(sharedStable, byKey)
 		unstable := slices.Clone(recs)
 		Func(unstable, byKey)
 		if !slices.IsSortedFunc(unstable, byKey) {
@@ -31,6 +34,9 @@ func TestSorts(t *testing.T) {
 			return cmp.Or(cmp.Compare(a.key, b.key), cmp.Compare(a.id, b.id))
 		}) {
 			t.Fatalf("StableFunc is not a stable sort at n=%d", n)
+		}
+		if !slices.Equal(shared, unstable) || !slices.Equal(sharedStable, recs) {
+			t.Fatalf("shared and default sort orders differ at n=%d", n)
 		}
 		Ordered(ints)
 		if !slices.IsSorted(ints) {
