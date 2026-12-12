@@ -296,32 +296,20 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		}
 	} else if ok {
 		if graph.Root.IsNonOrthogonalHierarchy() {
-			denseResult, err = considerCurvePlacement(workCtx, graph, input, seeds, concurrency, denseResult)
+			denseResult, err = considerCurvePlacement(workCtx, graph, input, denseResult)
 			if err != nil {
 				return err
 			}
 		}
 		return applySeedResult(workCtx, graph, denseResult)
 	}
-	var best seedResult
-	if err := ordinaryLayout(workCtx, graph, input, seeds, concurrency, false, &best); err != nil {
-		return err
-	}
-	return applySeedResult(workCtx, graph, best)
-}
-
-// ordinaryLayout works on private copies. When comparing against an already
-// completed spline layout, keep labeled parallel lanes and let the caller
-// handle failures with that layout instead of running it a second time.
-func ordinaryLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput, seeds []int64, concurrency int, curveTrial bool, selected *seedResult) error {
 	var twoWayFlows atomic.Bool
 	workCtx = hierarchy.WithTwoWayFlows(workCtx, &twoWayFlows)
 	best, err := runLocalSeeds(probeKeywordOrders(workCtx), input, seeds, concurrency)
 	if err != nil {
-		if !curveTrial && workCtx.Err() == nil && isOVGOrRouteLimitError(err) {
+		if workCtx.Err() == nil && isOVGOrRouteLimitError(err) {
 			if fallback, ok, fbErr := tryDenseDirectedLayout(workCtx, graph, input, true); fbErr == nil && ok {
-				*selected = fallback
-				return nil
+				return applySeedResult(workCtx, graph, fallback)
 			}
 		}
 		return err
@@ -411,9 +399,8 @@ func ordinaryLayout(workCtx context.Context, graph *d2graph.Graph, input seedInp
 	if err != nil {
 		return err
 	}
-	applyNonOrthogonalHierarchyContainers(graph, input, best, curveTrial)
-	*selected = best
-	return nil
+	applyNonOrthogonalHierarchyContainers(graph, input, best.graph)
+	return applySeedResult(workCtx, graph, best)
 }
 
 // finishLayout runs every pass that follows the seeds on the selected result.
