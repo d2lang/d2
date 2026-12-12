@@ -317,7 +317,8 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	// Some geometry-only finishing passes replace the result without retaining
 	// the seed. Keep the winning configured seed for other placements.
 	placementSeed := best.seed
-	if err = finishLayout(workCtx, graph, input, &best); err != nil {
+	replay, err := finishWithReserve(workCtx, graph, input, &best, reserve, concurrency)
+	if err != nil {
 		return err
 	}
 	barCtx := workCtx
@@ -399,7 +400,7 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if err != nil {
 		return err
 	}
-	best, err = considerReservedSeed(workCtx, graph, input, best, reserve)
+	best, err = considerReservedSeed(workCtx, graph, input, best, reserve, replay)
 	if err != nil {
 		return err
 	}

@@ -2,8 +2,10 @@ package d2talalayout
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
@@ -127,7 +129,33 @@ func runLayoutSeeds(ctx context.Context, src *d2graph.Graph, input seedInput, se
 	return best, reserve, nil
 }
 
-func considerReservedSeed(ctx context.Context, src *d2graph.Graph, input seedInput, best seedResult, reserve seedSketch) (seedResult, error) {
+// All initial workers have joined. Reuse one slot to place the reserve
+// while the winner finishes. Keep the serial path lazy: it can skip the
+// replay altogether if finishing clears the last crossing.
+func finishWithReserve(ctx context.Context, src *d2graph.Graph, input seedInput, best *seedResult, reserve seedSketch, concurrency int) (*localSeedAttempt, error) {
+	if !seedsRunConcurrently || concurrency < 2 || !reserve.staggered {
+		return nil, finishLayout(ctx, src, input, best)
+	}
+	var replay localSeedAttempt
+	var err error
+	runParallelTasks(2, func(i int) {
+		if i == 0 {
+			err = finishLayout(ctx, src, input, best)
+			return
+		}
+		// The replay shares the placement memo, but must not trigger
+		// a two-way flow trial for the incumbent.
+		var found atomic.Bool
+		other := hierarchy.WithTwoWayFlows(ctx, &found)
+		if reserve.crossings != 0 {
+			other = placement.WithHerdRows(other)
+		}
+		replay = runLocalSeed(other, input, 0, reserve.seed)
+	})
+	return &replay, err
+}
+
+func considerReservedSeed(ctx context.Context, src *d2graph.Graph, input seedInput, best seedResult, reserve seedSketch, replay *localSeedAttempt) (seedResult, error) {
 	if !reserve.staggered {
 		return best, nil
 	}
@@ -143,11 +171,14 @@ func considerReservedSeed(ctx context.Context, src *d2graph.Graph, input seedInp
 		if align {
 			ctx = placement.WithHerdRows(ctx)
 		}
-		attempt := runLocalSeed(ctx, input, 0, reserve.seed)
-		if attempt.err != nil {
-			return best, attempt.err
+		if replay == nil {
+			attempt := runLocalSeed(ctx, input, 0, reserve.seed)
+			replay = &attempt
 		}
-		trial := attempt.result
+		if replay.err != nil {
+			return best, replay.err
+		}
+		trial := replay.result
 		trial.seed = reserve.seed
 		if align {
 			// The row placement should already have saved bends or crossings.
