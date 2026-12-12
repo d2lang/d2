@@ -96,6 +96,27 @@ jobs:
           # Disable chat notifications from the shared CI helper.
           CI_MAKE_ROOT: "0"
           GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: d2chaos
+          path: ./internal/d2chaos/out
+  # Checks that do not depend on ./make.sh ci run beside it to shorten the critical path.
+  native-extras:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ./go.mod
+          cache: true
+      - name: Build D2 from this checkout
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/d2-ci-bin"
+          go build -trimpath -o "$RUNNER_TEMP/d2-ci-bin/d2" .
+          echo "$RUNNER_TEMP/d2-ci-bin" >> "$GITHUB_PATH"
       - name: Test Markdown labels with a fallback font in librsvg
         run: |
           if ! command -v rsvg-convert >/dev/null || ! fc-match -f '%{family}' 'DejaVu Sans' | grep -q 'DejaVu Sans' || ! /usr/bin/python3 -c 'import PIL'; then
@@ -129,11 +150,7 @@ jobs:
         run: go test -race ./internal/lspserver -count=1
       - name: Verify representative release archive and size budget
         run: ./ci/release/build.sh --rebuild --run=linux/amd64 --version=v0.0.0-ci
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: d2chaos
-          path: ./internal/d2chaos/out
+
   tala-race:
     needs: select
     if: fromJSON(needs.select.outputs.jobs)['tala-race']
@@ -253,7 +270,7 @@ jobs:
   # Keep the check name required by master. Only deliberately unselected jobs may skip.
   ci:
     if: always()
-    needs: [select, native, signed, windows-imports, archives, browser, docker, fuzz, go-build-variants, tala-race, wasm, windows-installer]
+    needs: [select, native, native-extras, signed, windows-imports, archives, browser, docker, fuzz, go-build-variants, tala-race, wasm, windows-installer]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
