@@ -2,6 +2,7 @@ package hierarchy
 
 import (
 	"context"
+	"math"
 	"math/rand"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -74,7 +75,7 @@ func detectMatchedBranches(g *layoutgraph.Graph) *matchedBranches {
 			return nil
 		}
 	}
-	if m.fork == nil || m.join == nil || m.fork.Container == m.join.Container || len(out[m.fork]) > 16 {
+	if m.fork == nil || m.join == nil || m.fork.Container == m.join.Container || len(out[m.fork]) > 24 {
 		return nil
 	}
 
@@ -122,20 +123,21 @@ func detectMatchedBranches(g *layoutgraph.Graph) *matchedBranches {
 // PlaceMatchedBranches shares one transverse coordinate system across both
 // frames. Contracting the frames first loses the identity of each branch.
 // Keep ordinary nested placement for ranks, headers and port clearance.
-// The caller must have ruled out authored nears.
-func PlaceMatchedBranches(ctx context.Context, g *layoutgraph.Graph, headers map[*layoutgraph.Node]bool) (bool, error) {
+// The caller must have ruled out authored nears. For wide fans, also
+// construct the routes while the lane order is available.
+func PlaceMatchedBranches(ctx context.Context, g *layoutgraph.Graph, headers map[*layoutgraph.Node]bool) (placed, routed bool, err error) {
 	guard, err := limits.NewWorkGuard(ctx, "Matched branches", limits.MaxEngineWorkUnits)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	m := detectMatchedBranches(g)
 	if m == nil {
-		return false, nil
+		return false, false, nil
 	}
 	p := nestedPlacement{g: g, guard: guard, random: rand.New(rand.NewSource(0)), headers: headers}
 	ok, err := p.rebuild(ctx, nil, geo.Bottom)
 	if !ok || err != nil {
-		return false, err
+		return false, false, err
 	}
 	var x float64
 	for _, lane := range m.lanes {
@@ -152,5 +154,96 @@ func PlaceMatchedBranches(ctx context.Context, g *layoutgraph.Graph, headers map
 		f.Width = max(f.Width, width+padding.Left()+padding.Right())
 		f.TopLeft.X = (width - f.Width) / 2
 	}
-	return true, guard.Finish()
+	routed = m.routeFans(g)
+	return true, routed, guard.Finish()
+}
+
+// routeFans assigns a distinct port per lane on the two facing hub edges.
+// With four or more lanes on each side of the center the ordinary router
+// can run out of side ports and hide a terminal. Reserve only the width of
+// the fan and a strip for its bends, keeping hub heights unchanged.
+func (m *matchedBranches) routeFans(g *layoutgraph.Graph) bool {
+	n := len(m.lanes)
+	if n < 8 {
+		return false
+	}
+	const (
+		pitch = layoutgraph.MinPortClearance
+		step  = 12.0
+		inset = 24.0
+	)
+	// For unequal lanes, the middle of the frame need not be between the
+	// two middle lanes. Center there so each half fans out monotonically.
+	mid := (m.lanes[(n-1)/2].nodes[0].Center().X + m.lanes[n/2].nodes[0].Center().X) / 2
+	hubs := []*layoutgraph.Node{m.fork, m.join}
+	// Keep the outer ports inside the open side range even on very wide hubs.
+	portsWidth := pitch * float64(n-1)
+	span := max(portsWidth+2*pitch, math.Ceil(portsWidth/(1-2*layoutgraph.SidePortMarginFraction)))
+	for _, hub := range hubs {
+		f := hub.Container
+		half := max(hub.Width, span) / 2
+		if hub.DesiredWidth != nil || mid-half < f.TopLeft.X+layoutgraph.NodeGap ||
+			mid+half > f.TopLeft.X+f.Width-layoutgraph.NodeGap {
+			return false
+		}
+	}
+	ports := make(map[*layoutgraph.Node]int, 2*n)
+	top, bottom := m.join.TopLeft.Y, m.fork.TopLeft.Y
+	for i, lane := range m.lanes {
+		a, b := lane.nodes[0], lane.nodes[len(lane.nodes)-1]
+		top = min(top, a.TopLeft.Y)
+		bottom = max(bottom, b.TopLeft.Y+b.Height)
+		ports[a], ports[b] = i, i
+	}
+	// Move only the hub and its outer frame wall. The interior ranks and
+	// the gap between frames retain their measured label clearance.
+	gap := 2*inset + step*float64(n/2-1)
+	for _, hub := range hubs {
+		hub.Width = max(hub.Width, span)
+		hub.TopLeft.X = mid - hub.Width/2
+		f := hub.Container
+		if hub == m.fork {
+			extra := max(0.0, gap-(top-hub.TopLeft.Y-hub.Height))
+			hub.TopLeft.Y -= extra
+			f.TopLeft.Y -= extra
+			f.Height += extra
+		} else {
+			extra := max(0.0, gap-(hub.TopLeft.Y-bottom))
+			hub.TopLeft.Y += extra
+			f.Height += extra
+		}
+	}
+	// The outermost elbows turn nearest the hub. Each more central path
+	// turns one track farther out, clearing the preceding vertical leg.
+	for _, e := range g.Edges {
+		a, b, _ := e.DirectedEndpoints()
+		start := geo.NewPoint(a.Center().X, a.TopLeft.Y+a.Height)
+		end := geo.NewPoint(b.Center().X, b.TopLeft.Y)
+		var turn float64
+		if a == m.fork || b == m.join {
+			i := ports[b]
+			if b == m.join {
+				i = ports[a]
+			}
+			x := mid + (float64(i)-float64(n-1)/2)*pitch
+			d := inset + step*float64(min(i, n-1-i))
+			if a == m.fork {
+				start.X, turn = x, start.Y+d
+			} else {
+				end.X, turn = x, end.Y-d
+			}
+		} else {
+			// Remove any floating-point drift between aligned centers.
+			end.X = start.X
+		}
+		if a != e.From {
+			start, end = end, start
+		}
+		if start.X == end.X {
+			e.Points = geo.Route{start, end}
+		} else {
+			e.Points = geo.Route{start, geo.NewPoint(start.X, turn), geo.NewPoint(end.X, turn), end}
+		}
+	}
+	return true
 }

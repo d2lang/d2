@@ -3,6 +3,7 @@ package d2talalayout
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -145,5 +146,52 @@ In.log -> Out.six
 		if e.Src.Parent != e.Dst.Parent && (len(e.Route) != 2 || e.Route[0].Y != e.Route[1].Y) {
 			t.Errorf("expected short horizontal handoff from %s to %s, got %v", e.Src.ID, e.Dst.ID, e.Route)
 		}
+	}
+}
+
+func TestMatchedBranchesReserveWideFanPorts(t *testing.T) {
+	for _, count := range []int{9, 12} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			var src strings.Builder
+			for i := 0; i < count; i++ {
+				fmt.Fprintf(&src, "Scan.start -> Scan.page%d\nSave.key%d -> Save.done\n", i, i)
+			}
+			for i := 0; i < count; i++ {
+				fmt.Fprintf(&src, "Scan.page%d -> Save.key%d: id%d\n", i, count-i-1, i)
+			}
+			ctx := t.Context()
+			in, err := newSeedInput(ctx, handoffGraph(t, src.String()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			seed, err := runLocalSeeds(ctx, in, []int64{1}, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			trial, err := engine.MatchedBranchesCandidate(ctx, seed.graph)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if trial == seed.graph {
+				t.Fatal("expected a private fan placement")
+			}
+			report, err := quality.Inspect(ctx, trial)
+			if err != nil || report.Crossings != 0 || report.HiddenTerminals != 0 || report.TextOcclusions != 0 ||
+				report.NodeOverlaps != 0 || report.RouteObstructions != 0 {
+				t.Fatalf("wide fan has defects: %+v, error %v", report, err)
+			}
+			sources, targets := map[float64]bool{}, map[float64]bool{}
+			for _, e := range trial.Edges {
+				if len(e.From.Edges) == count {
+					sources[e.Points[0].X] = true
+				}
+				if len(e.To.Edges) == count {
+					targets[e.Points[len(e.Points)-1].X] = true
+				}
+			}
+			if len(sources) != count || len(targets) != count {
+				t.Errorf("expected %d distinct ports per hub, got %d and %d", count, len(sources), len(targets))
+			}
+		})
 	}
 }

@@ -81,16 +81,32 @@ func NestedHierarchyCandidateWithChannels(ctx context.Context, graph *layoutgrap
 // MatchedBranchesCandidate rebuilds both frames together on a private graph.
 // As with NestedHierarchyCandidate, the caller must exclude authored nears.
 func MatchedBranchesCandidate(ctx context.Context, g *layoutgraph.Graph) (*layoutgraph.Graph, error) {
+	// Check eligibility before resetting transient route flags such as IsCurve.
+	if !hierarchy.HasMatchedBranches(g) {
+		return g, ctx.Err()
+	}
 	candidate, err := cloneGraphForPlacement(ctx, g)
 	if err != nil {
 		return nil, err
 	}
 	headers := make(map[*layoutgraph.Node]bool)
-	ok, err := hierarchy.PlaceMatchedBranches(ctx, candidate, headers)
-	if err != nil || !ok {
+	p := newPipeline(candidate, 0, false)
+	p.resetFullLayoutRouteState()
+	placed, routed, err := hierarchy.PlaceMatchedBranches(ctx, candidate, headers)
+	if err != nil || !placed {
 		return g, err
 	}
-	return routeNestedHierarchy(ctx, candidate, headers, true)
+	if !routed {
+		return routeNestedHierarchy(ctx, candidate, headers, true)
+	}
+	if err := p.placeLabels(ctx); err != nil {
+		return nil, err
+	}
+	if err := routing.PreferNestedHeaders(ctx, candidate, headers); err != nil {
+		return nil, err
+	}
+	placement.Normalize(candidate)
+	return candidate, nil
 }
 
 func routeNestedHierarchy(ctx context.Context, candidate *layoutgraph.Graph, headers map[*layoutgraph.Node]bool, routeChannels bool) (*layoutgraph.Graph, error) {
