@@ -15,8 +15,11 @@ Independent seed attempts use direct in-memory `layoutgraph` clones.
 The adapter exposes local, in-process entry points:
 
 - `DefaultLayout` and `Layout` place a D2 graph.
-- `Layout` runs every configured seed locally with bounded concurrency, waits
-  for every attempt, and selects the best result deterministically.
+- `Layout` starts every configured seed locally with bounded concurrency and
+  selects the best completed result deterministically. On eligible orthogonal
+  layouts with 40–200 edges, TALA may skip routing a weak placement after
+  comparing it with the first two completed layouts in configuration order.
+  Put a seed first or second to guarantee it gets a full attempt.
 - `RouteEdges` routes selected D2 edges.
 - `ContinueBoard` uses the rendered geometry of the preceding step, or the
   parent of a scenario, to keep familiar objects in place. Each layer starts a

@@ -103,21 +103,26 @@ func seedTrialsAllowed(src *d2graph.Graph, g *layoutgraph.Graph) bool {
 }
 
 func runLayoutSeeds(ctx context.Context, src *d2graph.Graph, input seedInput, seeds []int64, concurrency int) (seedResult, seedSketch, error) {
-	if len(seeds) < 2 || !seedTrialsAllowed(src, input.graph) || layoutgraph.HasTransactionWorkGuard(ctx) {
+	allowTrials := len(seeds) >= 2 && seedTrialsAllowed(src, input.graph) && !layoutgraph.HasTransactionWorkGuard(ctx)
+	screen := newSeedScreen(ctx, input.graph, len(seeds))
+	if !allowTrials && screen == nil {
 		best, err := runLocalSeeds(ctx, input, seeds, concurrency)
 		return best, seedSketch{}, err
 	}
 	// Each worker writes to its own slot. Scan in configured order only after
 	// all attempts have returned, independent of worker completion order.
-	sketches := make([]seedSketch, len(seeds))
+	var sketches []seedSketch
+	if allowTrials {
+		sketches = make([]seedSketch, len(seeds))
+	}
 	best, err := coordinateLocalSeeds(ctx, seeds, concurrency, func(i int, seed int64) localSeedAttempt {
-		a := runLocalSeedOptions(ctx, input, i, seed, true)
-		if a.err == nil && a.result.staggeredHerd {
+		a := screen.run(ctx, input, i, seed)
+		if allowTrials && a.err == nil && a.result.staggeredHerd {
 			sketches[i] = sketchSeed(a.result, seed)
 		}
 		return a
 	})
-	if err != nil || best.metrics.InteriorCrossings == 0 {
+	if err != nil || !allowTrials || best.metrics.InteriorCrossings == 0 {
 		return best, seedSketch{}, err
 	}
 	reserve := reserveSeed(sketchSeed(best, best.seed), sketches)

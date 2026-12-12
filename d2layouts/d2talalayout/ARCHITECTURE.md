@@ -11,8 +11,8 @@ The runtime is divided by concrete layout-engine responsibilities:
 
 1. `d2talalayout` validates options and translates a D2 graph into TALA's graph
    representation.
-2. Each seed runs the ordered TALA placement, routing, and labeling stages on
-   an independent graph clone.
+2. Each seed starts placement on an independent graph clone. Candidates
+   that pass the early comparison continue through routing and labeling.
 3. Completed graphs are validated and scored. The adapter applies the selected
    graph's geometry and routes to the original D2 graph.
 4. `nodeshape` owns TALA's shape-specific port and label-position policy on top
@@ -151,6 +151,17 @@ nontransitive and allow completion order to affect selection.
 The number of requested seeds and the number executed concurrently are
 separate policies. The public adapter coordinates attempts locally, while one
 internal engine run always represents one seed.
+
+For eligible orthogonal layouts the first two configured seeds run to
+completion. After the first alignment, a later seed compares its straight
+line crossings, distances between boxes and possible bends with the same
+measurements from those two placements. It can stop before gap normalization
+only when the estimates show a clear disadvantage and both completed
+reference drawings confirm a lead. A failed reference, an ambiguous preview
+or a reference with a shape or text conflict keeps the candidate in play.
+This is a heuristic. A skipped seed cannot win the later comparison or be
+chosen for a second placement. The reference pair is fixed by configuration
+order, so a single worker and a parallel search use the same evidence.
 
 Hierarchy ranking is deterministic and does not consume the placement random
 stream. `hierarchy/rank_graph.go` validates and indexes a connected simple DAG,
