@@ -53,14 +53,20 @@ func chooseAutomaticLayout(ctx context.Context, src *d2graph.Graph, input seedIn
 	}
 
 	var labels int64
+	var crossesScope bool
 	for _, e := range g.Edges {
+		if e.From.Container != e.To.Container {
+			crossesScope = true
+		}
 		if e.Label != nil {
 			labels++
 		}
 	}
-	// Split-and-join diagrams already have dedicated trials for aligning
-	// paths and parallel stages. Avoid duplicating their work.
-	if labels == 0 && (hierarchy.MayHaveParallelStages(g) || findPathLanes(best.graph) != nil) {
+	// Let the dedicated parallel layouts align split-and-join paths.
+	// With captions, only defer to matched branches across two frames.
+	// Other fans can still need a different placement to uncover text.
+	if labels == 0 && (hierarchy.MayHaveParallelStages(g) || findPathLanes(best.graph) != nil) ||
+		labels > 0 && m.TextOcclusions == 0 && hierarchy.HasMatchedBranches(best.graph) {
 		return automaticPlan{}
 	}
 	// Caption-heavy searches are costly. Reserve them for a combination of
@@ -92,11 +98,43 @@ func chooseAutomaticLayout(ctx context.Context, src *d2graph.Graph, input seedIn
 			return automaticPlan{rankGroups, best.seed}
 		}
 		return automaticPlan{rankGroups, 2}
-	case m.TextOcclusions > 0 && edges <= 16,
-		x == 0 && m.HiddenTerminals >= 4 && int64(len(g.Nodes)) > edges:
+	case m.TextOcclusions > 0 && edges <= 16 && (crossesScope || hasLocalBranches(g)),
+		crossesScope && x == 0 && m.HiddenTerminals >= 4 && int64(len(g.Nodes)) > edges:
 		return automaticPlan{rankGroups, 2}
 	}
 	return automaticPlan{}
+}
+
+// With no wires between scopes, reserve the small caption repair trial
+// for independent branches of a fork or join. Ranking a chain with a
+// shortcut, repeated wire or return link rarely opens up space for text.
+func hasLocalBranches(g *layoutgraph.Graph) bool {
+	type link struct{ from, to *layoutgraph.Node }
+	links := make(map[link]bool)
+	for _, e := range g.Edges {
+		from, to, ok := e.DirectedEndpoints()
+		if ok && from != to && !from.IsContainer() && !to.IsContainer() {
+			links[link{from, to}] = true
+		}
+	}
+	adjacent := func(a, b *layoutgraph.Node) bool {
+		return links[link{a, b}] || links[link{b, a}]
+	}
+	for a := range links {
+		if links[link{a.to, a.from}] {
+			continue
+		}
+		for b := range links {
+			if a == b || links[link{b.to, b.from}] {
+				continue
+			}
+			if a.from == b.from && !adjacent(a.to, b.to) ||
+				a.to == b.to && !adjacent(a.from, b.from) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (p automaticPlan) build(ctx context.Context, src *d2graph.Graph, input seedInput) seedResult {

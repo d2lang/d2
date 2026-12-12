@@ -32,6 +32,23 @@ C.a -> D.a
 D.a -> E.b: submit order
 D.a -> E.a`
 
+// A wider skip for either split paths or independent groups leaves a
+// caption covered on these graphs.
+const automaticFan = `F0.n0_0 -> F0.n0_1: send job to worker
+F0.n0_1 -> Target: subscribe
+Source -> F1.n1_0: send job to worker
+F1.n1_0 -> F1.n1_1: send job to worker
+Source -> F0.n0_0: send job to worker
+F1.n1_1 -> Target: acknowledge delivery
+F0.n0_0: WorkerWorkerWorker`
+
+const automaticLocal = `A.n0 -> A.n1: acknowledge delivery
+A.n3 -> A.n2: confirm shipment received
+B.n0 -> B.n1: acknowledge delivery
+B.n2 -> B.n0: receive response
+C.n2 -> C.n3: inbound message
+C.n1 -> C.n3: confirm shipment received`
+
 func TestAutomaticPlacement(t *testing.T) {
 	for _, tc := range []struct {
 		name, source string
@@ -39,6 +56,8 @@ func TestAutomaticPlacement(t *testing.T) {
 	}{
 		{"captions", automaticCaptions, rankGroups},
 		{"crossings", automaticCrossings, rankRoot},
+		{"fan captions", automaticFan, rankGroups},
+		{"local captions", automaticLocal, rankGroups},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := placement.WithPlacementMemo(t.Context())
@@ -166,5 +185,47 @@ func TestAutomaticPlacementCrowding(t *testing.T) {
 			t.Fatal("trial should have its own drawing and seed")
 		}
 		initial.metrics.CrossContainerCrossings--
+	}
+}
+
+func TestAutomaticPlacementIndependentGroups(t *testing.T) {
+	const separate = `A.a -> A.b: request
+A.b -> A.c -> A.d
+B.a -> B.b -> B.c -> B.d`
+	ctx := t.Context()
+	for _, tc := range []struct {
+		name, extra string
+		retry       bool
+	}{
+		{"chains", "", false},
+		{"shortcut", "\nA.a -> A.c", false},
+		{"return wire", "\nA.b -> A.a", false},
+		{"parallel wire", "\nA.a -> A.b", false},
+		{"link between frames", "\nA -> B", false},
+		{"link between leaves across frames", "\nA.d -> B.a", true},
+		{"split", "\nA.b -> A.e", true},
+		{"join", "\nA.c <- A.e", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, input, best := selectedSeed(t, ctx, separate+tc.extra)
+			best.metrics = quality.Metrics{TextOcclusions: 1}
+			p := chooseAutomaticLayout(ctx, g, input, DefaultOptions().Seeds, best)
+			if (p.seed != 0) != tc.retry || tc.retry && p.mode != rankGroups {
+				t.Fatalf("got %+v, want group retry %t", p, tc.retry)
+			}
+		})
+	}
+}
+
+func TestAutomaticPlacementMatchedBranches(t *testing.T) {
+	ctx := t.Context()
+	g, input, best := selectedSeed(t, ctx, matchedBranchDiagram)
+	best.metrics = quality.Metrics{InteriorCrossings: 4, CrossContainerCrossings: 4, HiddenTerminals: 1}
+	if p := chooseAutomaticLayout(ctx, g, input, DefaultOptions().Seeds, best); p.seed != 0 {
+		t.Fatalf("duplicated matched branch placement: %+v", p)
+	}
+	best.metrics.TextOcclusions++
+	if p := chooseAutomaticLayout(ctx, g, input, DefaultOptions().Seeds, best); p.seed == 0 {
+		t.Fatal("skipped a caption repair")
 	}
 }
