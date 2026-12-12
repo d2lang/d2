@@ -1,0 +1,149 @@
+package d2talalayout
+
+import (
+	"context"
+	"errors"
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
+)
+
+const matchedBranchDiagram = `
+Build: {
+  start -> draft -> bundle
+  start -> check -> report
+  start -> copy -> archive
+  start -> sign -> release
+  start -> lint -> review
+}
+Publish: {
+  web -> online -> done
+  history -> index -> done
+  app -> store -> done
+  status -> alert -> done
+  log -> record -> done
+  history: Version history
+}
+Build.bundle -> Publish.web: files
+Build.report -> Publish.status: alerts
+Build.archive -> Publish.history: backup
+Build.release -> Publish.app: build
+Build.review -> Publish.log: notes
+`
+
+func TestMatchedBranchesAcrossScopes(t *testing.T) {
+	for _, tc := range []struct{ name, directive string }{
+		{"default", ""},
+		{"root", "shape: hierarchy"},
+		{"recursive", "shape: hierarchy\nBuild.shape: hierarchy\nPublish.shape: hierarchy"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := handoffGraph(t, matchedBranchDiagram+tc.directive)
+			if err := Layout(t.Context(), g, nil); err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range g.Edges {
+				if e.Src.Parent == e.Dst.Parent {
+					continue
+				}
+				if len(e.Route) != 2 || math.Abs(e.Route[0].X-e.Route[1].X) > 1 {
+					t.Errorf("expected straight handoff from %s to %s, got %v", e.Src.ID, e.Dst.ID, e.Route)
+				}
+			}
+		})
+	}
+}
+
+func TestMatchedBranchTrial(t *testing.T) {
+	ctx := t.Context()
+	g := handoffGraph(t, matchedBranchDiagram)
+	in, err := newSeedInput(ctx, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed, err := runLocalSeeds(ctx, in, []int64{1}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trial, err := engine.MatchedBranchesCandidate(ctx, seed.graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if trial == seed.graph {
+		t.Fatal("no matched branch trial")
+	}
+	m, err := quality.Inspect(ctx, trial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Crossings != 0 || m.InteriorCrossings != 0 || m.HiddenTerminals != 0 ||
+		m.NodeOverlaps != 0 || m.RouteObstructions != 0 || m.TextOcclusions != 0 {
+		t.Fatalf("expected clean parallel paths, got %+v", m)
+	}
+	shared, err := routing.UnrelatedSharedPairs(ctx, trial)
+	if err != nil || shared != 0 {
+		t.Fatalf("unrelated shared paths: %d, err %v", shared, err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := engine.MatchedBranchesCandidate(cancelled, seed.graph); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+}
+
+func TestMatchedBranchesRejectIncompatiblePaths(t *testing.T) {
+	for name, src := range map[string]string{
+		"extra link": matchedBranchDiagram + "Build.check -> Publish.log",
+		"cycle":      matchedBranchDiagram + "Build.one -> Build.two -> Build.one",
+		"depth":      strings.Replace(matchedBranchDiagram, "copy -> archive", "copy -> tag -> archive", 1),
+		"shape":      matchedBranchDiagram + "Publish.web.shape: oval",
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			in, err := newSeedInput(ctx, handoffGraph(t, src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			seed, err := runLocalSeeds(ctx, in, []int64{1}, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if hierarchy.HasMatchedBranches(seed.graph) {
+				t.Fatal("unexpected matched branch candidate")
+			}
+		})
+	}
+}
+
+// A compact horizontal layout of a small fan also has four turns. A tie
+// on bends must not let the vertical candidate displace shorter paths.
+func TestMatchedBranchesKeepCompactLanes(t *testing.T) {
+	g := handoffGraph(t, `
+In: {
+  read -> a -> key
+  read -> b -> via
+  read -> c -> log
+}
+Out: {
+  one -> x -> save
+  two -> y -> save
+  six -> z -> save
+}
+In.key -> Out.two
+In.via -> Out.one
+In.log -> Out.six
+`)
+	if err := Layout(t.Context(), g, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range g.Edges {
+		if e.Src.Parent != e.Dst.Parent && (len(e.Route) != 2 || e.Route[0].Y != e.Route[1].Y) {
+			t.Errorf("expected short horizontal handoff from %s to %s, got %v", e.Src.ID, e.Dst.ID, e.Route)
+		}
+	}
+}

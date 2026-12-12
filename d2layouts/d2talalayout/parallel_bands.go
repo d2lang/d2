@@ -45,7 +45,7 @@ func considerParallelBands(ctx context.Context, source *d2graph.Graph, input see
 		return best, nil
 	}
 	if !hierarchy.HasParallelBands(best.graph) {
-		return considerLeafBankPipeline(ctx, source, input, best)
+		return considerPipeline(ctx, source, input, best)
 	}
 	if source.Root.GridRows != nil || source.Root.GridColumns != nil || source.Root.WidthAttr != nil || source.Root.HeightAttr != nil {
 		return best, nil
@@ -119,8 +119,11 @@ func considerParallelBands(ctx context.Context, source *d2graph.Graph, input see
 	})
 }
 
-func considerLeafBankPipeline(ctx context.Context, source *d2graph.Graph, input seedInput, best seedResult) (seedResult, error) {
-	if !hierarchy.HasLeafBankPipeline(best.graph) {
+// Independent leaf banks and matched chains are disjoint. Try at most one
+// placement, independently of the earlier budget for general ranking trials.
+func considerPipeline(ctx context.Context, source *d2graph.Graph, input seedInput, best seedResult) (seedResult, error) {
+	matched := hierarchy.HasMatchedBranches(best.graph)
+	if !matched && !hierarchy.HasLeafBankPipeline(best.graph) {
 		return best, nil
 	}
 	if source.Root.GridRows != nil || source.Root.GridColumns != nil || source.Root.WidthAttr != nil || source.Root.HeightAttr != nil {
@@ -131,8 +134,15 @@ func considerLeafBankPipeline(ctx context.Context, source *d2graph.Graph, input 
 			return best, nil
 		}
 	}
+	if matched {
+		for _, e := range source.Edges {
+			if e.LabelPosition != nil || e.Attributes.LabelPosition != nil || e.LabelPercentage != nil {
+				return best, nil
+			}
+		}
+	}
 	_, turns := bandConnections(best.graph)
-	if turns == 0 {
+	if !matched && turns == 0 {
 		return best, nil
 	}
 	return refineSeedResult(ctx, best, func() (seedResult, error) {
@@ -141,11 +151,18 @@ func considerLeafBankPipeline(ctx context.Context, source *d2graph.Graph, input 
 		if err != nil {
 			return best, err
 		}
+		place := engine.LeafBankPipelineCandidate
+		if matched {
+			if prior.Crossings == 0 && prior.InteriorCrossings == 0 {
+				return best, nil
+			}
+			place = engine.MatchedBranchesCandidate
+		}
 		shared, err := routing.UnrelatedSharedPairs(ctx, original)
 		if err != nil {
 			return best, err
 		}
-		trial, err := engine.LeafBankPipelineCandidate(ctx, original)
+		trial, err := place(ctx, original)
 		if err != nil || trial == original {
 			return best, err
 		}
@@ -165,14 +182,18 @@ func considerLeafBankPipeline(ctx context.Context, source *d2graph.Graph, input 
 		if err != nil {
 			return best, err
 		}
-		if overlap > shared {
+		if overlap > shared || (matched && overlap != 0) {
+			return best, nil
+		}
+		improvedCross := cur.Crossings < prior.Crossings || cur.InteriorCrossings < prior.InteriorCrossings
+		if matched && (!improvedCross || cur.RouteLength > prior.RouteLength*1.15 ||
+			cur.HiddenTerminals != 0 || cur.NodeOverlaps != 0 || cur.TextOcclusions != 0 || cur.RouteObstructions != 0) {
 			return best, nil
 		}
 		cand, err := evaluateSeedResult(ctx, input, trial)
 		if err != nil {
 			return best, err
 		}
-		improvedCross := cur.Crossings < prior.Crossings || cur.InteriorCrossings < prior.InteriorCrossings
 		_, bends := bandConnections(trial)
 		if improvedCross {
 			if cand.score.area > best.score.area*1.15 {

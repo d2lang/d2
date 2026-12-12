@@ -59,16 +59,7 @@ func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgrap
 			if parent != nil {
 				w, h = parent.Width, parent.Height
 			}
-			for _, child := range children {
-				for _, member := range append([]*layoutgraph.Node{child}, g.AllDescendantNodes(child, false)...) {
-					if prev := member.Hierarchy; prev != nil {
-						delete(prev.Levels(), member)
-						member.Hierarchy = nil
-					}
-					forgetDerivedNearsAndCluster(g, member)
-				}
-			}
-			ok, err := p.scope(ctx, parent, dir)
+			ok, err := p.rebuild(ctx, parent, dir)
 			if !ok || err != nil {
 				return false, err
 			}
@@ -127,6 +118,22 @@ func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgrap
 	}
 	ok, err := visit(nil, geo.Bottom)
 	return changed && ok, changed && ok && p.aligned, err
+}
+
+// rebuild removes placement hints from the previous layout before rebuilding
+// a scope. Call only on a private trial without authored nears.
+func (p *nestedPlacement) rebuild(ctx context.Context, parent *layoutgraph.Node, dir geo.Orientation) (bool, error) {
+	g := p.g
+	for _, child := range g.Containers[parent] {
+		for _, member := range append([]*layoutgraph.Node{child}, g.AllDescendantNodes(child, false)...) {
+			if prev := member.Hierarchy; prev != nil {
+				delete(prev.Levels(), member)
+				member.Hierarchy = nil
+			}
+			forgetDerivedNearsAndCluster(g, member)
+		}
+	}
+	return p.scope(ctx, parent, dir)
 }
 
 // forgetDerivedNearsAndCluster drops every near of n, on both sides, and n's
