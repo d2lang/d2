@@ -63,6 +63,31 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 
 	fixedCaptionCount := len(placedFakeNodes)
 
+	// Reserve fixed node icons up front (after fixedCaptionCount so fixed
+	// captions keep their zero-padding tiebreak slice) so earlier movable
+	// labels and icons avoid them independently of g.Nodes visitation order.
+	for _, node := range g.Nodes {
+		if err := checkCanceled(); err != nil {
+			return err
+		}
+		if !node.IsInvisible && node.Icon != nil && !node.IsImage() && node.Icon.PositionFixed() {
+			iconSize := node.IconSize(node.Icon.Position)
+			if iconTL := node.IconTopLeft(node.Icon.Position, iconSize, iconSize); iconTL != nil {
+				tlCopy := *iconTL
+				fakeIconNode := &layoutgraph.Node{
+					Box: geo.Box{
+						TopLeft: &tlCopy,
+						Width:   iconSize,
+						Height:  iconSize,
+					},
+					Graph: g,
+				}
+				fakeIconNode.SetShape(shape.SQUARE_TYPE)
+				placedFakeNodes = append(placedFakeNodes, fakeIconNode)
+			}
+		}
+	}
+
 	// add all arrowhead labels to placedFakeNodes and index them per edge so
 	// placing an edge's main caption can co-evaluate and sync its arrowhead boxes.
 	arrowheadNodes := make(map[*layoutgraph.Edge][2]*layoutgraph.Node)
@@ -230,7 +255,7 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 			if err := checkCanceled(); err != nil {
 				return err
 			}
-			if !node.IsInvisible {
+			if !node.IsInvisible && !node.Icon.PositionFixed() {
 				var bestFakeNode *layoutgraph.Node
 				if hasBestIcon {
 					tlCopy := bestIconTL

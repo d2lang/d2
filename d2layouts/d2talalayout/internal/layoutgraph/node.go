@@ -2517,9 +2517,10 @@ func (n *Node) NeedsCenteredLabelWidth(wideAutomatic bool) bool {
 func (n *Node) expandForLabels(tl, br *geo.Point) {
 	children := Nodes(n.Graph.Containers[n])
 	wideAutomatic := n.NeedsAutomaticCaptionRoom(children)
+	origLeft, origRight := tl.X, br.X
 
 	for _, child := range children {
-		if child.NeedsCenteredLabelWidth(wideAutomatic) && (child.TopLeft.X == tl.X || child.TopLeft.X+child.Width == br.X) {
+		if child.NeedsCenteredLabelWidth(wideAutomatic) && (child.TopLeft.X == origLeft || child.TopLeft.X+child.Width == origRight) {
 			tl.X = math.Min(tl.X, math.Floor(child.TopLeft.X+(child.Width/2.-child.Label.Width/2.)))
 			br.X = math.Max(br.X, math.Ceil(child.TopLeft.X+child.Width-(child.Width/2.-child.Label.Width/2.)))
 		}
@@ -2656,7 +2657,14 @@ func (n *Node) OutsideIconReserve() float64 {
 
 // IconSize returns the icon size appropriate for iconPosition on n.
 func (n *Node) IconSize(iconPosition label.Position) float64 {
-	minDimension := math.Min(n.Width, n.Height)
+	box := n.Box
+	if !iconPosition.IsOutside() {
+		box = *n.InnerBox()
+	}
+	minDimension := math.Min(box.Width, box.Height)
+	if minDimension <= 0 {
+		return 0
+	}
 	var size float64
 	if iconPosition == label.InsideMiddleCenter {
 		size = 0.5 * minDimension
@@ -2666,7 +2674,6 @@ func (n *Node) IconSize(iconPosition label.Position) float64 {
 	size = math.Min(size, MaxIconSize)
 
 	if !iconPosition.IsOutside() {
-		box := n.InnerBox()
 		size = math.Min(math.Max(0, box.Width-2*label.PADDING), size)
 		size = math.Min(math.Max(0, box.Height-2*label.PADDING), size)
 	}

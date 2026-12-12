@@ -212,11 +212,12 @@ func binPackWrapChildren(root *layoutgraph.Node, guard *limits.WorkGuard) error 
 		return err
 	}
 	wideAutomatic := root.NeedsAutomaticCaptionRoom(children)
+	origLeft, origRight := topLeft.X, bottomRight.X
 	for _, child := range children {
 		if err := guard.Step(); err != nil {
 			return err
 		}
-		if child.NeedsCenteredLabelWidth(wideAutomatic) && (child.TopLeft.X == topLeft.X || child.TopLeft.X+child.Width == bottomRight.X) {
+		if child.NeedsCenteredLabelWidth(wideAutomatic) && (child.TopLeft.X == origLeft || child.TopLeft.X+child.Width == origRight) {
 			topLeft.X = math.Min(topLeft.X, math.Floor(child.TopLeft.X+(child.Width/2.-child.Label.Width/2.)))
 			bottomRight.X = math.Max(bottomRight.X, math.Ceil(child.TopLeft.X+child.Width-(child.Width/2.-child.Label.Width/2.)))
 		}
@@ -273,6 +274,7 @@ func binPackPositionContainerChildren(node *layoutgraph.Node, guard *limits.Work
 		return err
 	}
 	wideAutomatic := node.NeedsAutomaticCaptionRoom(children)
+	origLeft, origRight := topLeft.X, bottomRight.X
 	for _, child := range children {
 		if err := guard.Step(); err != nil {
 			return err
@@ -280,7 +282,7 @@ func binPackPositionContainerChildren(node *layoutgraph.Node, guard *limits.Work
 		if child == nil || child.TopLeft == nil {
 			return invariant.New("BinPack container contains an unplaced child")
 		}
-		if child.NeedsCenteredLabelWidth(wideAutomatic) && (child.TopLeft.X == topLeft.X || child.TopLeft.X+child.Width == bottomRight.X) {
+		if child.NeedsCenteredLabelWidth(wideAutomatic) && (child.TopLeft.X == origLeft || child.TopLeft.X+child.Width == origRight) {
 			topLeft.X = math.Min(topLeft.X, math.Floor(child.TopLeft.X+(child.Width/2.-child.Label.Width/2.)))
 			bottomRight.X = math.Max(bottomRight.X, math.Ceil(child.TopLeft.X+child.Width-(child.Width/2.-child.Label.Width/2.)))
 		}

@@ -194,15 +194,45 @@ func countTreeDirections(trees []*layoutgraph.Tree, guard *limits.WorkGuard) (ma
 	return directionCounts, nil
 }
 
+func treeBranchReversesDirection(root *layoutgraph.Tree, guard *limits.WorkGuard) (bool, error) {
+	if root == nil || root.Node == nil || root.SentinelEdge == nil {
+		return false, treePreprocessBadState("tree preprocessing encountered an incomplete tree")
+	}
+	if len(root.Children) == 0 {
+		return false, nil
+	}
+	sentinelDirection := treeEdgeDirection(root.Node, root.SentinelEdge)
+	if sentinelDirection == Undirected {
+		return false, nil
+	}
+	childDirection, err := dominantTreeEdgeDirection(root, false, guard)
+	if err != nil {
+		return false, err
+	}
+	return childDirection != Undirected && sentinelDirection != childDirection, nil
+}
+
 func candidateTreeRoots(roots []*layoutgraph.Tree, guard *limits.WorkGuard) ([]*layoutgraph.Tree, error) {
 	rootsByDirection := make(map[TreeEdgeDirection][]*layoutgraph.Tree)
 	for _, root := range roots {
 		if err := guard.Step(); err != nil {
 			return nil, err
 		}
-		direction, err := dominantTreeEdgeDirection(root, false, guard)
+		reverses, err := treeBranchReversesDirection(root, guard)
 		if err != nil {
 			return nil, err
+		}
+		// A branch whose sentinel edge reverses its descendants' direction
+		// cannot participate in a single monotonically directed merged tree.
+		if reverses {
+			return nil, nil
+		}
+		direction := treeEdgeDirection(root.Node, root.SentinelEdge)
+		if direction == Undirected && len(root.Children) > 0 {
+			direction, err = dominantTreeEdgeDirection(root, false, guard)
+			if err != nil {
+				return nil, err
+			}
 		}
 		rootsByDirection[direction] = append(rootsByDirection[direction], root)
 	}
