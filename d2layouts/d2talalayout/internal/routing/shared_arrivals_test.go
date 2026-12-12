@@ -11,9 +11,13 @@ import (
 )
 
 // Two doglegs approach a nested frame from opposite directions. Their
-// middle runs meet but do not overlap, and a straight link shares the tip.
+// middle runs meet but do not overlap. Preserve their junction when a
+// matching straight link continues through it to the shared tip.
 func TestSeparateSharedArrivals(t *testing.T) {
-	for _, name := range []string{"horizontal", "vertical", "two arrows", "narrow face", "blocked", "short jog", "unmarked", "anchored", "curved", "ranked"} {
+	for _, name := range []string{
+		"joined horizontal", "joined vertical", "two arrows", "different stroke", "explicit", "short straight",
+		"narrow face", "blocked", "short jog", "unmarked", "anchored", "curved", "ranked",
+	} {
 		t.Run(name, func(t *testing.T) {
 			g := layoutgraph.NewGraph()
 			add := func(parent *layoutgraph.Node, x, y, w, h float64) *layoutgraph.Node {
@@ -36,12 +40,23 @@ func TestSeparateSharedArrivals(t *testing.T) {
 			top := connect(90, 100, 90, 240, 90, 240, 180, 480, 180)
 			if name != "two arrows" {
 				straight := connect(180, 100, 180, 480, 180)
-				if name == "unmarked" {
+				switch name {
+				case "joined horizontal", "joined vertical":
+					connect(270, 100, 270, 240, 270, 240, 180, 480, 180)
+				case "short straight":
+					straight.From.TopLeft.X = 230
+					straight.Points[0].X = 310
+				case "unmarked":
 					straight.TargetArrowhead = layoutgraph.NoArrowhead
+				case "explicit":
+					straight.KeepExplicit = true
+				default:
+					// Exercise the remaining clearance checks without a matching trunk.
+					straight.Style.Stroke = &layoutgraph.StyleScalar{Value: "red"}
 				}
 			}
 			switch name {
-			case "horizontal", "vertical", "two arrows":
+			case "two arrows":
 				connect(270, 100, 270, 240, 270, 240, 180, 480, 180)
 			case "narrow face":
 				sink.TopLeft.Y, sink.Height = 150, 60
@@ -57,7 +72,7 @@ func TestSeparateSharedArrivals(t *testing.T) {
 			case "ranked":
 				sink.ForceHierarchy = true
 			}
-			if name == "vertical" {
+			if name == "joined vertical" {
 				for _, n := range g.Nodes {
 					n.TopLeft.Transpose()
 					n.Width, n.Height = n.Height, n.Width
@@ -76,7 +91,7 @@ func TestSeparateSharedArrivals(t *testing.T) {
 				t.Fatal(err)
 			}
 			var slots []float64
-			split := name == "horizontal" || name == "vertical" || name == "two arrows"
+			split := name == "different stroke" || name == "explicit" || name == "two arrows" || name == "short straight"
 			for i, e := range g.Edges {
 				p := e.Points
 				if !split || len(before[i]) == 2 {

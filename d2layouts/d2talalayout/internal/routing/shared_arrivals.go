@@ -74,6 +74,9 @@ func (env fanObstacles) separateArrival(e *layoutgraph.Edge, key arrivalTrack) e
 		}
 		offset := channelCoordinate(tip, axis) - at
 		if offset == 0 && other.HasArrowTo(e.To) {
+			if joinsStraightArrival(e, other) {
+				return nil
+			}
 			shared = true
 		}
 		if offset*delta > 0 {
@@ -106,4 +109,18 @@ func (env fanObstacles) separateArrival(e *layoutgraph.Edge, key arrivalTrack) e
 		}
 	}
 	return nil
+}
+
+// A branch that turns onto an unlabelled straight wire reads as a single
+// incoming arrow. Keep that junction if the wires look alike and the bend
+// falls strictly inside the straight run to their common tip.
+func joinsStraightArrival(branch, straight *layoutgraph.Edge) bool {
+	if straight.To != branch.To || straight.From == branch.From || len(straight.Points) != 2 ||
+		straight.IsCurve || straight.HasTableColumn() || straight.HasNestedAnchor() || straight.IsNestedProxy ||
+		branch.KeepExplicit || straight.KeepExplicit || straight.Label != nil ||
+		straight.SourceArrowheadLabel != nil || straight.TargetArrowheadLabel != nil {
+		return false
+	}
+	bend, start, end := branch.Points[2], straight.Points[0], straight.Points[1]
+	return *bend != *start && *bend != *end && shortcutPointOnSegment(bend, start, end) && edgesCanShareStem(branch, straight)
 }
