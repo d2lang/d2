@@ -4,6 +4,8 @@
 
 #### Features 🚀
 
+- **Claude Code plugin.** Run `/plugin marketplace add d2lang/d2` and then `/plugin install d2@d2lang` to install the D2 agent skill and the D2 MCP server together. [MCP and AI tools](https://d2lang.com/tour/mcp/)
+
 #### Improvements 🧹
 
 #### Bugfixes ⛑️
