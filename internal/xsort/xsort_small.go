@@ -21,12 +21,12 @@ import (
 
 // Func is slices.SortFunc.
 func Func[S ~[]E, E any](s S, compare func(a, b E) int) {
-	sort.Slice(s, func(i, j int) bool { return compare(s[i], s[j]) < 0 })
+	SharedFunc(s, compare)
 }
 
 // StableFunc is slices.SortStableFunc.
 func StableFunc[S ~[]E, E any](s S, compare func(a, b E) int) {
-	sort.SliceStable(s, func(i, j int) bool { return compare(s[i], s[j]) < 0 })
+	SharedStableFunc(s, compare)
 }
 
 // Ordered is slices.Sort.
