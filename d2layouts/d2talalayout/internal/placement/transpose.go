@@ -260,9 +260,26 @@ func tryRotations(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph.N
 		return sum, nil
 	}
 
+	// A local search can rule out new collisions or non-improving
+	// scores before it pays to snapshot the graph. Every possible winner
+	// still goes through the normal transaction and scoring path.
+	mask := uint8(allRotations)
+	var projection rotationProjection
+	if branch != nil && edgeAbductions != nil && branch.pivot != nil && projection.prepare(g, node, branch) {
+		mask = projection.unblocked(g, branch)
+		if mask == 0 {
+			return false, ctx.Err()
+		}
+	}
 	bestLength, err := calcLength()
 	if err != nil {
 		return false, err
+	}
+	if projection.flat {
+		mask = projection.improving(transposeNodes, mask, calcLength, bestLength)
+		if mask == 0 {
+			return false, ctx.Err()
+		}
 	}
 	bestRotations := -1
 
@@ -291,6 +308,9 @@ func tryRotations(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph.N
 
 	// Rotate all around
 	for i := 0; i < 3; i++ {
+		if mask&(1<<i) == 0 {
+			continue
+		}
 		rotations = i + 1
 		txn.AddOp(rotate)
 
@@ -397,33 +417,38 @@ func isSmallForwardPeerChain(g *layoutgraph.Graph, start *layoutgraph.Node) bool
 
 func rotateAround(n *layoutgraph.Node, g *layoutgraph.Graph, centerNode *layoutgraph.Node, times int, round bool) {
 	for i := 0; i < times; i++ {
-		nodeCenter := n.Center()
-
-		// Translate node center to origin
-		translatedX := nodeCenter.X - centerNode.TopLeft.X - centerNode.Width/2
-		translatedY := nodeCenter.Y - centerNode.TopLeft.Y - centerNode.Height/2
-
-		// Rotate 90 degrees counterclockwise
-		rotatedX := -translatedY
-		rotatedY := translatedX
-
-		// Translate back
-		newCenterX := rotatedX + centerNode.TopLeft.X + centerNode.Width/2
-		newCenterY := rotatedY + centerNode.TopLeft.Y + centerNode.Height/2
-
-		// Calculate new top-left position
-		newTopLeftX := math.Round(newCenterX - n.Width/2)
-		newTopLeftY := math.Round(newCenterY - n.Height/2)
-
-		if round {
-			if int(newTopLeftX)%int(g.CellSize) != 0 {
-				newTopLeftX = roundToNearestCellSize(newTopLeftX, g.CellSize)
-			}
-			if int(newTopLeftY)%int(g.CellSize) != 0 {
-				newTopLeftY = roundToNearestCellSize(newTopLeftY, g.CellSize)
-			}
-		}
-
-		n.MoveAbsWithChildren(newTopLeftX, newTopLeftY)
+		target := rotationTarget(n, g, centerNode, *n.TopLeft, round)
+		n.MoveAbsWithChildren(target.X, target.Y)
 	}
+}
+
+func rotationTarget(n *layoutgraph.Node, g *layoutgraph.Graph, centerNode *layoutgraph.Node, origin geo.Point, round bool) geo.Point {
+	nodeCenter := geo.Point{X: origin.X + n.Width/2, Y: origin.Y + n.Height/2}
+
+	// Translate node center to origin
+	translatedX := nodeCenter.X - centerNode.TopLeft.X - centerNode.Width/2
+	translatedY := nodeCenter.Y - centerNode.TopLeft.Y - centerNode.Height/2
+
+	// Rotate 90 degrees counterclockwise
+	rotatedX := -translatedY
+	rotatedY := translatedX
+
+	// Translate back
+	newCenterX := rotatedX + centerNode.TopLeft.X + centerNode.Width/2
+	newCenterY := rotatedY + centerNode.TopLeft.Y + centerNode.Height/2
+
+	// Calculate new top-left position
+	newTopLeftX := math.Round(newCenterX - n.Width/2)
+	newTopLeftY := math.Round(newCenterY - n.Height/2)
+
+	if round {
+		if int(newTopLeftX)%int(g.CellSize) != 0 {
+			newTopLeftX = roundToNearestCellSize(newTopLeftX, g.CellSize)
+		}
+		if int(newTopLeftY)%int(g.CellSize) != 0 {
+			newTopLeftY = roundToNearestCellSize(newTopLeftY, g.CellSize)
+		}
+	}
+
+	return geo.Point{X: newTopLeftX, Y: newTopLeftY}
 }

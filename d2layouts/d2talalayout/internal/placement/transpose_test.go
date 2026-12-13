@@ -133,3 +133,52 @@ func TestTransposeBranchMatchesFullSearch(t *testing.T) {
 		t.Fatalf("accepted %d, blocked %d, reused %d", accepted, blocked, reused)
 	}
 }
+
+func TestTransposeProjection(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	g.CellSize = 10
+	add := func(x, y float64) *layoutgraph.Node {
+		n := layoutgraph.NewNode(layoutgraph.EntityID(len(g.Nodes)+1), 40, 40)
+		n.TopLeft = geo.NewPoint(x, y)
+		g.AddNewNodeToContainer(nil, n)
+		return n
+	}
+	pivot, moved, stationary := add(0, 0), add(200, 0), add(0, 200)
+	g.Connect(pivot, moved)
+	b := &transposeBranch{pivot: pivot, nodes: []*layoutgraph.Node{moved}, gap: g.MaxSafeDelta()}
+	var p rotationProjection
+	if p.prepare(g, moved, b) {
+		t.Fatal("projection must not initialize a lazy turn cost")
+	}
+	g.TurnCost()
+	if !p.prepare(g, moved, b) || !p.flat {
+		t.Fatal("expected a local projection")
+	}
+	first := *moved.TopLeft
+	if mask := p.unblocked(g, b); mask != 0b110 {
+		t.Fatalf("collision mask %03b, want 110", mask)
+	}
+	// A collision between two moving leaves is left to the transaction.
+	b.nodes = append(b.nodes, stationary)
+	if mask := p.unblocked(g, b); mask != allRotations {
+		t.Fatalf("rejected a moving sibling: %03b", mask)
+	}
+	b.nodes = b.nodes[:1]
+	if mask := p.improving(b.nodes, allRotations, func() (float64, error) { return moved.TopLeft.Y, nil }, 0); mask != 0b100 {
+		t.Fatalf("improvement mask %03b, want 100", mask)
+	}
+	if *moved.TopLeft != first {
+		t.Fatalf("projected coordinates leaked: %v", moved.TopLeft)
+	}
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("expected score panic")
+			}
+		}()
+		p.improving(b.nodes, allRotations, func() (float64, error) { panic("score") }, 0)
+	}()
+	if *moved.TopLeft != first {
+		t.Fatal("failed score changed the graph")
+	}
+}
