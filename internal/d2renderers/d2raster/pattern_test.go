@@ -380,9 +380,7 @@ func TestPatternConcurrentRendersUseFrameLocalTiles(t *testing.T) {
 	errorsByWorker := make(chan error, workers)
 	var wait sync.WaitGroup
 	for range workers {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
+		wait.Go(func() {
 			frame, err := Render(context.Background(), document, testOptions())
 			if err == nil {
 				if got := frame.NRGBAAt(11, 7); got != (color.NRGBA{B: 255, A: 255}) {
@@ -390,7 +388,7 @@ func TestPatternConcurrentRendersUseFrameLocalTiles(t *testing.T) {
 				}
 			}
 			errorsByWorker <- err
-		}()
+		})
 	}
 	wait.Wait()
 	close(errorsByWorker)

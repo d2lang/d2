@@ -85,11 +85,9 @@ func TestPrepareTrustedConcurrentCallsCopyOnce(t *testing.T) {
 	errs := make([]error, workers)
 	var group sync.WaitGroup
 	for index := range workers {
-		group.Add(1)
-		go func() {
-			defer group.Done()
+		group.Go(func() {
 			results[index], added[index], errs[index] = cache.PrepareTrusted(context.Background(), source)
-		}()
+		})
 	}
 	group.Wait()
 

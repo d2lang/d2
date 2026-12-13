@@ -372,9 +372,7 @@ func TestBuiltinPatternAssetsAreConcurrentAndDocumentOwned(t *testing.T) {
 	results := make(chan result, workers)
 	var wait sync.WaitGroup
 	for range workers {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
+		wait.Go(func() {
 			diagram := d2target.NewDiagram()
 			diagram.Root.Fill, diagram.Root.Stroke, diagram.Root.StrokeWidth = "#ffffff", "none", 0
 			diagram.Shapes = []d2target.Shape{
@@ -386,7 +384,7 @@ func TestBuiltinPatternAssetsAreConcurrentAndDocumentOwned(t *testing.T) {
 			pad := int64(0)
 			document, err := Build(context.Background(), diagram, Options{Pad: &pad})
 			results <- result{document: document, err: err}
-		}()
+		})
 	}
 	wait.Wait()
 	close(results)
