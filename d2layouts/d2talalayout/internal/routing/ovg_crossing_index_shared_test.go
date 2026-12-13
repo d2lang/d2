@@ -49,6 +49,10 @@ func TestSharedCrossingIndexMatchesOwnIndex(t *testing.T) {
 				t.Fatalf("size %d router %d: crossing set is not empty", size, router)
 			}
 		}
+		shared.releaseLines()
+		if shared.buffers != nil || shared.horizontal != nil || shared.vertical != nil || shared.ovg != nil {
+			t.Fatal("retained a released grid")
+		}
 	}
 }
 
