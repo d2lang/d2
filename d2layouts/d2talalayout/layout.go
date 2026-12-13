@@ -385,9 +385,13 @@ func runParallelTrials(ctx context.Context, n int, shared *layoutgraph.Graph, ru
 	if !seedsRunConcurrently || workers < 1 || n < 2 || layoutgraph.HasTransactionWorkGuard(ctx) {
 		return false
 	}
-	// An anchor already owns its worker. Borrow any additional workers
-	// released by its siblings without waiting on another trial.
-	if spare, ok := ctx.Value(anchorSpareKey{}).(*atomic.Int32); ok {
+	// A search can borrow workers released by its siblings. Borrow only
+	// for this batch and never wait for another search to finish.
+	spare, _ := ctx.Value(anchorSpareKey{}).(*atomic.Int32)
+	if spare == nil && workers < n {
+		spare, _ = ctx.Value(previewSpareKey{}).(*atomic.Int32)
+	}
+	if spare != nil {
 		for available := spare.Load(); available > 0 && workers < n; available = spare.Load() {
 			extra := min(available, int32(n-workers))
 			if spare.CompareAndSwap(available, available-extra) {
