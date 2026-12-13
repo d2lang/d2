@@ -5,8 +5,8 @@ Use `shape: sequence-diagram` for new sequence diagrams. The old
 sequence rules. It emits a deprecation warning ahead of the planned cutover
 in D2 1.0. See [Migrating an existing diagram](#migrating-an-existing-diagram).
 
-Actors appear across the top, and messages and actor events follow their source
-order down the diagram. Actors do not need to be declared before messages refer
+Actors normally appear across the top. Messages and actor events follow their
+source order down the diagram. Actors do not need to be declared before messages refer
 to them. Declare actors first when you want to choose their order or appearance.
 
 ## Example
@@ -57,7 +57,8 @@ client -> service.api: Next request
 `service` groups two actors. `request` groups messages and may introduce actors
 or spans through its connections. `service.api.work` is a labeled activation
 span. The note and diamond are events on the client's timeline. `client.again`
-repeats the client actor partway down, and `shape.mirrored` repeats all actors at the bottom.
+repeats the client actor partway down, and `shape.mirrored` repeats the actors
+still present at the bottom.
 
 ## Actors and actor groups
 
@@ -346,7 +347,7 @@ Messages on one row can meet at a participant. Their wires must occupy
 different segments, and a note, event, or repeated header needs a free lane.
 Opening or closing a frame always starts a new row.
 
-Message text appears above the wire by default, including on replies.
+Directed message text appears above the wire by default, including on replies.
 Use `outside-bottom-center` for text below. Left and right alternatives move
 the label toward that side of the page, including on replies that point left.
 `center-center` keeps it on the wire. On a self-message the top and bottom
@@ -358,7 +359,7 @@ share a row.
 
 ## Repeating actors and numbering messages
 
-Set `shape.mirrored: true` to repeat every actor at the bottom of the diagram.
+Set `shape.mirrored: true` to repeat the remaining actors at the bottom of the diagram.
 Set `shape.numbered: true` to number messages in sequence order. Both options
 default to `false` and can be set separately on each v2 sequence diagram.
 
@@ -373,9 +374,10 @@ bob -> alice: Welcome
 The two messages appear as `1. Hello` and `2. Welcome`. You can also put both
 options inside `shape: sequence-diagram { … }`, as shown in the opening example.
 The available keys and their defaults are listed in [Shape options](shape-options.md).
-To redraw every participant header midway, declare a checkpoint between messages.
+To redraw participant headers midway, declare a checkpoint between messages.
 Give it any object ID. Actors in groups and actors first mentioned later also
-appear on its row. The same declaration works inside a frame or a named branch.
+appear on its row. A checkpoint skips actors awaiting creation and those already
+deleted. The same declaration works inside a frame or a named branch.
 
 ```d2
 shape: sequence-diagram

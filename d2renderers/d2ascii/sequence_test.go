@@ -211,3 +211,27 @@ client -- api: {style.opacity: 0}`)
 		t.Fatalf("unexpected wait style or missing caption:\n%s", out)
 	}
 }
+
+func TestCreationKeepsLastReplyAboveMirroredHeaders(t *testing.T) {
+	board := compileSequence(t, `shape: sequence-diagram {mirrored: true}
+Bob -> Alice: hello
+Alice -> Other.create: new
+Alice -> Other: Work
+Alice -> Bob: ok {style.stroke-dash: 3}`)
+	for _, tc := range []struct {
+		charset       d2ascii.Charset
+		arrow, corner string
+	}{
+		{d2ascii.ASCII, "<", "+"},
+		{d2ascii.Unicode, "◀", "┌"},
+	} {
+		out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: tc.charset})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		if len(lines) < 4 || !strings.Contains(lines[len(lines)-4], tc.arrow) || strings.Count(lines[len(lines)-3], tc.corner) < 3 {
+			t.Fatalf("the last reply must clear all three repeated headers:\n%s", out)
+		}
+	}
+}

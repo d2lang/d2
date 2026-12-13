@@ -304,9 +304,21 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	}
 	a.canvas = asciicanvas.New(width, height)
 
+	// A message and the repeated headers below it can round to the same
+	// terminal row. Keep the earliest wire on each row so the whole set
+	// of headers moves together, including lanes the wire does not cross.
+	messageRows := make(map[int]float64)
 	// Lifelines are behind frame borders, actors and activations. Their
 	// routes already contain the gaps for notes and repeated headers.
 	for _, conn := range diagram.Connections {
+		if conn.SequenceRole == "message" && conn.Opacity > 0 {
+			for _, p := range conn.Route {
+				_, row := a.calibrateXY(0, p.Y+float64(yOffset))
+				if y, exists := messageRows[int(row)]; !exists || p.Y < y {
+					messageRows[int(row)] = p.Y
+				}
+			}
+		}
 		if conn.SequenceRole == "lifeline" && conn.Opacity > 0 && len(conn.Route) == 2 {
 			x, start := a.calibrateXY(conn.Route[0].X+float64(xOffset), conn.Route[0].Y+float64(yOffset))
 			_, end := a.calibrateXY(conn.Route[1].X+float64(xOffset), conn.Route[1].Y+float64(yOffset))
@@ -428,6 +440,11 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 
 		if shape.SequenceRole == "actor" && (shape.Type == d2target.ShapeRectangle || shape.Type == d2target.ShapeSquare) {
 			drawY = a.sequenceHeaderTop(shape, yOffset)
+		} else if shape.SequenceRole == "repeat" {
+			_, row := a.calibrateXY(0, drawY)
+			if y, exists := messageRows[int(row)]; exists && y < float64(shape.Pos.Y) {
+				drawY = (row + 1) * a.fh / a.scale
+			}
 		}
 
 		if shape.Multiple {
