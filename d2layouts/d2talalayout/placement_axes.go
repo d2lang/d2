@@ -537,6 +537,7 @@ func considerKeywordFlowAxisBars(
 	placementSeed int64,
 	incumbent seedResult,
 	refineRoutes bool,
+	preview *barPreview,
 ) (seedResult, error) {
 	if len(incumbent.graph.Nodes) > 120 || len(incumbent.graph.Edges) > 180 || incumbent.centeredBranches {
 		return incumbent, nil
@@ -652,7 +653,9 @@ func considerKeywordFlowAxisBars(
 			}
 		}
 
-		if err := plan.run(trialCtx, source, input, concurrency, refineRoutes, considerCandidate); err != nil {
+		if preview != nil && before.InteriorCrossings >= fullBarCrossings {
+			preview.visit(trialCtx, considerCandidate)
+		} else if err := plan.run(trialCtx, source, input, concurrency, refineRoutes, considerCandidate); err != nil {
 			return incumbent, err
 		}
 		if haveBest {
