@@ -477,9 +477,6 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 				reservation.restore()
 				return nil, nil, err
 			}
-			if base.cache != nil {
-				coreLayout = base.cache.wrap(g, coreLayout)
-			}
 			graphInfo := d2layouts.NestedGraphInfo(g.Root)
 			graphInfo.LayoutEngine = engine
 			if compileOpts.SequenceWidth != nil && standaloneSequence(g) {
@@ -489,7 +486,19 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 					FontFamily: compileOpts.FontFamily, MonoFontFamily: compileOpts.MonoFontFamily,
 				}
 			}
-			err = d2layouts.LayoutNested(ctx, g, graphInfo, coreLayout, edgeRouter)
+			layout := func(ctx context.Context, board *d2graph.Graph) error {
+				return d2layouts.LayoutNested(ctx, board, graphInfo, coreLayout, edgeRouter)
+			}
+			if base.cache != nil {
+				if d2ports.HasPorts(g) {
+					// Each projected scope is a different graph. Replay the
+					// original board with its placed ports and routed wires.
+					layout = base.cache.wrap(g, layout)
+				} else {
+					coreLayout = base.cache.wrap(g, coreLayout)
+				}
+			}
+			err = layout(ctx, g)
 			if err != nil {
 				reservation.restore()
 				return nil, nil, err

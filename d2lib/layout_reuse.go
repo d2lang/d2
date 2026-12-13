@@ -95,7 +95,7 @@ func (cache *LayoutCache) remember(g *d2graph.Graph, sig layoutInputSignature, i
 	}
 }
 
-// Cache only the core layout. LayoutNested still extracts and positions
+// Except for port boards, cache only the core layout. LayoutNested still positions
 // detached near objects on each edit. Other nested layouts use extra
 // constraints that are not represented in the measured graph.
 func (cache *LayoutCache) wrap(root *d2graph.Graph, layout d2graph.LayoutGraph) d2graph.LayoutGraph {
@@ -145,7 +145,7 @@ type talaSignatureFlags struct {
 	noEdges     bool
 	anyPinned   bool
 	hasSelfLoop bool
-	visibility  *talapaint.Visibility // non-nil for an editor revision
+	visibility  *talapaint.Visibility // non-nil for edits on an unprojected core graph
 }
 
 func talaEdgeStyleKey(s d2graph.Style) string {
@@ -215,7 +215,11 @@ func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revi
 		b.writeBool(g.IsPartialLayout)
 		_, hasSeeds := g.Data["tala-seeds"]
 		b.writeBool(hasSeeds)
-		talaFlags.visibility = talapaint.New(g)
+		// A port board is measured before projection. Use the same
+		// body and ancestor checks as exact board replay in that case.
+		if !hasPorts {
+			talaFlags.visibility = talapaint.New(g)
+		}
 	}
 	if talaFlags.enabled {
 		if err := b.writeJSON(g.Data["tala-seeds"]); err != nil {
@@ -303,7 +307,7 @@ func layoutReuseSupport(g *d2graph.Graph, engine string, revision bool) (reusabl
 	// encoded below. Custom layout functions receive the whole graph and may
 	// choose to make render-only styling affect geometry, so they remain
 	// opt-out by default until the layout API exposes an explicit capability.
-	tala := false
+	var tala, hasSteps bool
 	switch engine {
 	case "dagre", "elk":
 	case "tala":
@@ -319,9 +323,12 @@ func layoutReuseSupport(g *d2graph.Graph, engine string, revision bool) (reusabl
 		if obj.IsSequenceDiagram() || obj.IsGridDiagram() || obj.IsConstantNear() {
 			return false, false
 		}
-		if tala && !revision && strings.EqualFold(obj.Shape.Value, d2target.ShapeStep) {
-			return false, false
-		}
+		hasSteps = hasSteps || (tala && strings.EqualFold(obj.Shape.Value, d2target.ShapeStep))
+	}
+	// Only the core layout can replay fusion of step transitions. Port
+	// projection creates temporary edges inside a different graph.
+	if hasSteps && (!revision || hasPorts) {
+		return false, false
 	}
 	return true, hasPorts
 }

@@ -313,3 +313,82 @@ func TestLayoutCacheVisibleRecolor(t *testing.T) {
 		assertCachedGraph(t, replayed, want)
 	}
 }
+
+func TestLayoutCachePortEdits(t *testing.T) {
+	const board = `direction: right
+svc: {
+  in.shape: port {marker: tab}
+  out.shape: port
+  worker.style.fill: red
+  in -> worker -> out
+}
+client -> svc.in: fetch
+svc.out -> reports
+`
+	var history LayoutCache
+	for _, edit := range []struct {
+		name, source string
+		reuse        bool
+	}{
+		{"original", board, false},
+		{"worker fill", strings.Replace(board, "red", "blue", 1), true},
+		{"marker fill", board + "svc.in.style.fill: green\n", true},
+		{"wire width", board + "(client -> svc.in)[0].style.stroke-width: 8\n", false},
+		{"move", board + "svc.in.shape.side: top\n", false},
+		{"undo", board, true},
+		{"marker", strings.Replace(board, "tab", "square", 1), false},
+		{"caption", board + "svc.out.label: a longer caption\n", false},
+	} {
+		t.Run(edit.name, func(t *testing.T) {
+			var calls, all int
+			got, g, err := Compile(t.Context(), edit.source, previewOptions(t, &history, &calls))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, fresh, err := Compile(t.Context(), edit.source, previewOptions(t, nil, &all))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if all == 0 || edit.reuse && calls != 0 || !edit.reuse && calls != all {
+				t.Fatalf("got %d placement calls, fresh %d, expected reuse %v", calls, all, edit.reuse)
+			}
+			assertExactDiagramAndSVG(t, got, want)
+			assertCachedGraph(t, g, fresh)
+			// The history must own the port geometry and every wire point.
+			g.Edges[0].Route[0].Y += 100
+			g.Objects[0].TopLeft.X += 500
+		})
+	}
+}
+
+func TestLayoutCachePortVisibility(t *testing.T) {
+	const board = `group: {
+  in.shape: port
+  style.fill: red
+  a: {left: 0; top: 0; width: 150; height: 100}
+  b: {left: 600; top: 0; width: 150; height: 100}
+  barrier: "" {left: 300; top: 0; width: 150; height: 100; style.fill: red; style.stroke: red}
+  a -> b
+}`
+	var history LayoutCache
+	for _, color := range []string{"red", "blue", "green", "red"} {
+		source := strings.Replace(board, "red", color, 1)
+		var calls, all int
+		got, g, err := Compile(t.Context(), source, previewOptions(t, &history, &calls))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, fresh, err := Compile(t.Context(), source, previewOptions(t, nil, &all))
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertExactDiagramAndSVG(t, got, want)
+		assertCachedGraph(t, g, fresh)
+		if color == "green" && calls != 0 {
+			t.Fatal("an unchanged visible obstacle should reuse the wire route")
+		}
+		if color == "blue" && calls == 0 {
+			t.Fatal("the newly visible obstacle should force a new wire route")
+		}
+	}
+}
