@@ -1311,7 +1311,7 @@ func (obj *Object) GetLabelSize(mtexts []*d2target.MText, ruler *textmeasure.Rul
 			}
 		} else if obj.Language != "" && shapeType != d2target.ShapeCode {
 			var err error
-			dims, err = getMarkdownDimensions(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily)
+			dims, err = getMarkdownDimensions(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily, false)
 			if err != nil {
 				return nil, err
 			}
@@ -1972,17 +1972,20 @@ func findMeasured(mtexts []*d2target.MText, t1 *d2target.MText) *d2target.TextDi
 	return nil
 }
 
-func getMarkdownDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler, t *d2target.MText, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily) (*d2target.TextDimensions, error) {
+func getMarkdownDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler, t *d2target.MText, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fitCodeBlocks bool) (*d2target.TextDimensions, error) {
 	if dims := findMeasured(mtexts, t); dims != nil {
 		return dims, nil
 	}
 
 	if ruler != nil {
-		width, height, err := textmeasure.MeasureMarkdown(t.Text, ruler, fontFamily, monoFontFamily, t.FontSize)
+		layout, err := textmeasure.LayoutMarkdown(t.Text, ruler, fontFamily, monoFontFamily, t.FontSize)
 		if err != nil {
 			return nil, err
 		}
-		return d2target.NewTextDimensions(width, height), nil
+		if fitCodeBlocks {
+			layout.FitCodeBlocks()
+		}
+		return d2target.NewTextDimensions(layout.Width, layout.Height), nil
 	}
 
 	if strings.TrimSpace(t.Text) == "" {
@@ -2292,7 +2295,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			dims = d2target.NewTextDimensions(width, height)
 		} else if edge.Language == "markdown" {
 			var err error
-			dims, err = getMarkdownDimensions(mtexts, ruler, edge.Text(), usedFont, monoFontFamily)
+			dims, err = getMarkdownDimensions(mtexts, ruler, edge.Text(), usedFont, monoFontFamily, edge.isRichMessage())
 			if err != nil {
 				return err
 			}

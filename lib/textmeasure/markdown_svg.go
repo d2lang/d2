@@ -115,6 +115,8 @@ type MarkdownLayout struct {
 	// Corpus contains the visible source text used by the primitives. Renderers
 	// embedding subset fonts should include it.
 	Corpus string
+	// CSS line boxes can put the end of a message below its legacy viewport.
+	paintedHeight int
 	// Transition frames, including endpoints, must use the measured rules.
 	animatedStrike bool
 }
@@ -249,7 +251,7 @@ func LayoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily,
 	contentHeight := int(math.Ceil(rootAttrs.height))
 	p.layout.Width = contentWidth
 	p.layout.Height = contentHeight
-	p.paintBlock(body, 0, 0, ctx, float64(contentWidth))
+	p.layout.paintedHeight = int(math.Ceil(p.paintBlock(body, 0, 0, ctx, float64(contentWidth))))
 	var corpus strings.Builder
 	for _, primitive := range p.layout.Primitives {
 		if primitive.Kind == MarkdownTextPrimitive {
@@ -258,6 +260,18 @@ func LayoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily,
 	}
 	p.layout.Corpus = corpus.String()
 	return p.layout, nil
+}
+
+// FitCodeBlocks includes all painted code panels in a message viewport.
+// Legacy Markdown measurements can miss list margins, blank lines and the
+// extra width of fallback glyphs. Keep other Markdown viewports unchanged.
+func (l *MarkdownLayout) FitCodeBlocks() {
+	for _, p := range l.Primitives {
+		if p.Kind == MarkdownRectPrimitive && p.CodeLanguage != "" {
+			l.Width = max(l.Width, int(math.Ceil(p.X+p.Width)))
+			l.Height = max(l.Height, l.paintedHeight, int(math.Ceil(p.Y+p.Height)))
+		}
+	}
 }
 
 // FitSVGText returns the text-only layout for a naturally sized SVG label,
@@ -1590,6 +1604,18 @@ func inlineCodeHorizontalPadding(ctx markdownPaintContext) float64 {
 	return PaddingLeftRight_code_em * FontSize_pre_code_em * ctx.cssFontSize()
 }
 
+// MarkdownAdvance returns the cursor movement for a run of Markdown text,
+// including the estimated advances of glyphs supplied by fallback fonts.
+// It reports false when the run cannot be measured.
+func (r *Ruler) MarkdownAdvance(font d2fonts.Font, text string) (float64, bool) {
+	if advance, ok := r.measureFontAdvance(font, text); ok {
+		return advance, true
+	}
+	advance, _ := r.MeasurePrecise(font, text)
+	advance = r.scaleUnicodeCSS(advance, font, text)
+	return advance, advance != 0 || text == "" || isZeroWidthGrapheme(text)
+}
+
 func (p *markdownPainter) inlineTextAdvance(text string, ctx markdownPaintContext, fallback float64) float64 {
 	fontFamily := ctx.fontFamily
 	if ctx.mono {
@@ -1597,13 +1623,9 @@ func (p *markdownPainter) inlineTextAdvance(text string, ctx markdownPaintContex
 	}
 	font := fontFamily.Font(ctx.fontSize, ctx.effectiveFontStyle())
 	measurementText := strings.ReplaceAll(text, "\u00ad", "")
-	advance, ok := p.ruler.measureFontAdvance(font, measurementText)
+	advance, ok := p.ruler.MarkdownAdvance(font, measurementText)
 	if !ok {
-		advance, _ = p.ruler.MeasurePrecise(font, measurementText)
-		advance = p.ruler.scaleUnicodeCSS(advance, font, measurementText)
-		if advance == 0 && measurementText != "" && !isZeroWidthGrapheme(measurementText) {
-			return fallback
-		}
+		return fallback
 	}
 	advance *= ctx.fontScale
 	if ctx.inlineCode && !ctx.headingCode {

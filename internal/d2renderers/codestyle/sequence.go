@@ -30,6 +30,7 @@ func IsMessageLabel(c *d2target.Connection) bool {
 // label. Source text, including an author's Markdown and indentation, remains
 // untouched. Both SVG and native scene rendering consume the same runs.
 func StyleMessage(c *d2target.Connection, layout *textmeasure.MarkdownLayout, mono *d2fonts.FontFamily, ruler *textmeasure.Ruler) {
+	layout.FitCodeBlocks()
 	in := layout.Primitives
 	gap := float64(c.SequenceNumberWidth)
 	custom := c.CodeFontColor || (c.Color != "" && c.Color != color.N2)
@@ -54,7 +55,7 @@ func StyleMessage(c *d2target.Connection, layout *textmeasure.MarkdownLayout, mo
 	// lists, multi-line prose and other complex Markdown in their normal flow.
 	center := len(in) > 1 && in[0].Kind == textmeasure.MarkdownTextPrimitive &&
 		in[1].Kind == textmeasure.MarkdownRectPrimitive && in[1].CodeLanguage != "" && in[1].X == 0
-	firstBlock := len(in) > 0 && in[0].CodeLanguage != ""
+	firstBlock := len(in) > 0 && in[0].CodeLanguage != "" && in[0].X == 0
 	if center {
 		title := &in[0]
 		number.X = math.Max(0, (float64(layout.Width)-title.Width)/2)
@@ -65,8 +66,18 @@ func StyleMessage(c *d2target.Connection, layout *textmeasure.MarkdownLayout, mo
 		if !custom && title.FillRole == textmeasure.MarkdownColorForeground {
 			title.FillRole = MessageInk
 		}
-	} else if firstBlock && len(in) > 1 && in[1].Kind == textmeasure.MarkdownTextPrimitive && in[1].CodeLanguage != "" {
-		number.X, number.Y = textmeasure.Padding_pre, in[1].Y
+	} else if firstBlock {
+		number.X = textmeasure.Padding_pre
+		if len(in) > 1 && in[1].Kind == textmeasure.MarkdownTextPrimitive && in[1].CodeLanguage != "" {
+			number.Y = in[1].Y
+		}
+	} else {
+		for _, p := range in {
+			if p.Kind == textmeasure.MarkdownTextPrimitive {
+				number.Y = p.Y
+				break
+			}
+		}
 	}
 	if (center || firstBlock) && !custom {
 		number.FillRole = MessageAccent
@@ -84,8 +95,17 @@ func StyleMessage(c *d2target.Connection, layout *textmeasure.MarkdownLayout, mo
 			i++
 			continue
 		}
-		// Align the panel with the full label, including the number's column.
-		p.Width += gap
+		// Top-level panels span the number's column. Nested panels keep
+		// their indentation relative to list markers and quote rules.
+		indent := gap
+		if p.X == 0 {
+			p.Width += gap
+			if i != 0 {
+				indent /= 2
+			}
+		} else {
+			p.X += gap
+		}
 		if c.BorderRadius == 0 {
 			p.Radius = 0
 		}
@@ -101,17 +121,13 @@ func StyleMessage(c *d2target.Connection, layout *textmeasure.MarkdownLayout, mo
 			p.StrokeRole = MessageBorder
 		}
 		out = append(out, p)
-		if i == 0 && number.Text != "" {
+		if firstBlock && i == 0 && number.Text != "" {
 			out = append(out, number)
 		}
 		i++
 		start := i
 		for i < len(in) && in[i].Kind == textmeasure.MarkdownTextPrimitive && in[i].CodeLanguage != "" {
-			if firstBlock && start == 1 {
-				in[i].X += gap
-			} else {
-				in[i].X += gap / 2
-			}
+			in[i].X += indent
 			i++
 		}
 		lines := in[start:i]
@@ -162,8 +178,11 @@ func highlight(lines []textmeasure.MarkdownPrimitive, language string, mono *d2f
 				p.FillRole = MessageAccent
 			}
 			// The advance includes spaces on either side of the token.
-			ruler.MeasurePrecise(font, v)
-			p.Width = (ruler.Dot.X - ruler.Orig.X) * line.FontSize / float64(font.Size)
+			advance, ok := ruler.MarkdownAdvance(font, v)
+			if !ok {
+				return lines
+			}
+			p.Width = advance * line.FontSize / float64(font.Size)
 			out = append(out, p)
 			line.X += p.Width
 		}

@@ -15,17 +15,22 @@ import (
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
-const orderBody = "{\n  \"sku\": \"Tea<&>\",\n\n  \"quantity\": 2\n}"
+const orderBody = "{\n  \"sku\": \"Tea<&>\",\n\n  \"quantity\": 2,\n  \"客户收货地址\": \"京都市左京区\"\n}"
 const orderTitle = "**POST /orders**\n\n```json\n" + orderBody + "\n```"
 
 func TestSequenceCodeLabels(t *testing.T) {
-	for _, tag := range []string{"md", "json"} {
+	for _, tag := range []string{"md", "json", "nested"} {
 		t.Run(tag, func(t *testing.T) {
 			src := orderBody
-			if tag == "md" {
+			language := tag
+			switch tag {
+			case "md":
 				src = orderTitle
+			case "nested":
+				language = "md"
+				src = "- " + strings.ReplaceAll(orderTitle, "\n", "\n    ") + "\n\n    Confirmed"
 			}
-			input := "shape: sequence-diagram {numbered: true}\nApp -> API: |" + tag + "\n" + src + "\n|\nAPI -> App: 201 Created"
+			input := "shape: sequence-diagram {numbered: true}\nApp -> API: |" + language + "\n" + src + "\n|\nAPI -> App: 201 Created"
 			d, err := compile(t.Context(), input)
 			require.NoError(t, err)
 			var messages []d2target.Connection
@@ -58,7 +63,7 @@ func TestSequenceCodeLabels(t *testing.T) {
 				doc, err := d2scenebuild.Build(t.Context(), d, d2scenebuild.Options{ThemeID: &theme})
 				require.NoError(t, err)
 				var panel d2scene.Rect
-				var ordinal, first, sku, qty d2scene.TextRun
+				var ordinal, first, sku, qty, key, value, last d2scene.TextRun
 				var walk func(*d2scene.Node)
 				walk = func(n *d2scene.Node) {
 					if strings.HasPrefix(n.ID, message.ID+":markdown:") {
@@ -79,6 +84,12 @@ func TestSequenceCodeLabels(t *testing.T) {
 								sku = v
 							case `"quantity"`:
 								qty = v
+							case `"客户收货地址"`:
+								key = v
+							case `"京都市左京区"`:
+								value = v
+							case "Confirmed":
+								last = v
 							}
 						}
 					}
@@ -98,6 +109,16 @@ func TestSequenceCodeLabels(t *testing.T) {
 				require.Greater(t, sku.Origin.X, panel.Box.X)
 				require.Less(t, qty.Origin.Y, panel.Box.Y+panel.Box.Height)
 				require.LessOrEqual(t, panel.Box.X+panel.Box.Width, float64(message.LabelWidth))
+				require.LessOrEqual(t, panel.Box.Y+panel.Box.Height, float64(message.LabelHeight))
+				if tag == "nested" {
+					require.InDelta(t, first.Origin.X, panel.Box.X, 1)
+					require.Greater(t, last.Origin.Y, panel.Box.Y+panel.Box.Height)
+					require.Less(t, last.Origin.Y, float64(message.LabelHeight))
+				}
+				// The key needs six full-width glyphs plus quotes, colon and space.
+				require.NotEmpty(t, key.Text)
+				require.Greater(t, value.Origin.X-key.Origin.X, 8*key.Font.Size)
+				require.Less(t, value.Origin.X+6*value.Font.Size, panel.Box.X+panel.Box.Width)
 			}
 		})
 	}
