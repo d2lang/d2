@@ -1701,14 +1701,14 @@ func orientation(p, q, r *geo.Point) float64 {
 	return pqY*prX - pqX*prY
 }
 
-func intersects(p1, q1, p2, q2 *geo.Point) bool {
-	p2Side := orientation(p1, q1, p2)
-	q2Side := orientation(p1, q1, q2)
+func intersects(p1, q1, p2, q2 geo.Point) bool {
+	p2Side := orientation(&p1, &q1, &p2)
+	q2Side := orientation(&p1, &q1, &q2)
 	if (p2Side < 0 && q2Side < 0) || (p2Side > 0 && q2Side > 0) {
 		return false
 	}
-	p1Side := orientation(p2, q2, p1)
-	q1Side := orientation(p2, q2, q1)
+	p1Side := orientation(&p2, &q2, &p1)
+	q1Side := orientation(&p2, &q2, &q1)
 
 	if p2Side == 0 && q2Side == 0 && p1Side == 0 && q1Side == 0 {
 		return closedIntervalsOverlap(p1.X, q1.X, p2.X, q2.X) &&
@@ -1752,20 +1752,24 @@ func (node *Node) overlapsLine(p1, p2 *geo.Point, delta float64) bool {
 		return true
 	}
 
-	l := node.TopLeft.X - delta
-	r := node.TopLeft.X + node.Width + delta
-	t := node.TopLeft.Y - delta
-	b := node.TopLeft.Y + node.Height + delta
+	l, r := node.TopLeft.X-delta, node.TopLeft.X+node.Width+delta
+	t, b := node.TopLeft.Y-delta, node.TopLeft.Y+node.Height+delta
+	x1, y1, x2, y2 := p1.X, p1.Y, p2.X, p2.Y
+	// With axis-aligned segments the cross products reduce to signed
+	// distances times side lengths. Only take this shortcut on ordinary
+	// spans where those products cannot round a nonzero distance to zero.
+	// Bound the coordinates too so differences stay finite.
+	if (x1 == x2 || y1 == y2) && r-l >= 1 && b-t >= 1 && (math.Abs(x1-x2) >= 1 || math.Abs(y1-y2) >= 1) &&
+		math.Abs(l)+math.Abs(r)+math.Abs(t)+math.Abs(b)+math.Abs(x1)+math.Abs(x2)+math.Abs(y1)+math.Abs(y2) < math.MaxFloat64/2 {
+		return (x1 >= l || x2 >= l) && (x1 <= r || x2 <= r) && (y1 >= t || y2 >= t) && (y1 <= b || y2 <= b)
+	}
 
-	tl := geo.NewPoint(l, t)
-	br := geo.NewPoint(r, b)
-	tr := geo.NewPoint(r, t)
-	bl := geo.NewPoint(l, b)
-
-	return intersects(tl, tr, p1, p2) ||
-		intersects(tr, br, p1, p2) ||
-		intersects(br, bl, p1, p2) ||
-		intersects(bl, tl, p1, p2)
+	// Keep the four corners as values. TinyGo allocated four short-lived
+	// points for every miss here, including the inner loops of label placement.
+	tl, tr := geo.Point{X: l, Y: t}, geo.Point{X: r, Y: t}
+	bl, br := geo.Point{X: l, Y: b}, geo.Point{X: r, Y: b}
+	return intersects(tl, tr, *p1, *p2) || intersects(tr, br, *p1, *p2) ||
+		intersects(br, bl, *p1, *p2) || intersects(bl, tl, *p1, *p2)
 }
 
 func (node *Node) Surrounds(other *Node, withPadding float64) bool {
