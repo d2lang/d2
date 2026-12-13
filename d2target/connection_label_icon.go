@@ -77,7 +77,21 @@ func (icon MovingIconFootprint) LabelTopLeft(c *Connection, pos label.Position, 
 		}
 		x := c.Route[0].X + fraction*(c.Route[1].X-c.Route[0].X)
 		bottom := pos == label.OutsideBottomLeft || pos == label.OutsideBottomCenter || pos == label.OutsideBottomRight || pos == label.UnlockedBottom
-		topLeft = c.slantCaption(x, width, height, label.PADDING+c.StrokeWidth/2, bottom)
+		gap := label.PADDING + c.StrokeWidth/2
+		topLeft = c.slantCaption(x, width, height, gap, bottom)
+		if c.HasStaticIcon() && c.HasLabel() {
+			// The fixed icon sits to the left of the text. Keep their centers
+			// aligned while clearing whichever corner is closer to the wire.
+			size := float64(c.IconSize())
+			iconX := topLeft.X - CONNECTION_ICON_LABEL_GAP - size/2
+			iconTop := c.slantCaption(iconX, size, size, gap, bottom)
+			y := iconTop.Y + (size-height)/2
+			if bottom == (c.Route[1].X > c.Route[0].X) {
+				topLeft.Y = max(topLeft.Y, y)
+			} else {
+				topLeft.Y = min(topLeft.Y, y)
+			}
+		}
 	}
 	if icon == noMovingIcon || topLeft == nil || pos.IsOnEdge() || segment < 0 {
 		return topLeft

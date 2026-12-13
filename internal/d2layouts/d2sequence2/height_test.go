@@ -141,6 +141,39 @@ frame: Transfer {shape: edge-group
 	}
 }
 
+func TestSlantedMessageClearsStaticIcon(t *testing.T) {
+	g := compile(t, `shape.numbered: paired
+a; b
+frame: Transfer {shape: edge-group
+  a -> b.work: Handshake {height: 240; icon.shape: square}
+  b.work -> a: Reply {height: 240; icon: ./logo.svg; label.near: outside-bottom-left}
+  b.work <- a: {height: 80; icon.shape: diamond}
+}`)
+	frame := obj(t, g, "frame")
+	for i, e := range messages(g) {
+		c := d2exporter.ToConnection(e, nil)
+		a, b := c.Route[0], c.Route[1]
+		p, size := c.GetIconPosition(), float64(c.IconSize())
+		if p.X < min(a.X, b.X) {
+			t.Errorf("message %d icon extends past the left lane", i)
+		}
+		if !frame.Box.Contains(p) || !frame.Box.Contains(geo.NewPoint(p.X+size, p.Y+size)) {
+			t.Errorf("message %d icon escapes frame", i)
+		}
+		slope := (b.Y - a.Y) / (b.X - a.X)
+		for _, x := range []float64{p.X, p.X + size} {
+			y := a.Y + slope*(x-a.X)
+			clearance := y - (p.Y + size)
+			if i == 1 {
+				clearance = p.Y - y
+			}
+			if clearance < (label.PADDING+c.StrokeWidth/2)*math.Hypot(1, slope)-1e-6 {
+				t.Errorf("message %d icon touches its wire", i)
+			}
+		}
+	}
+}
+
 func TestHeightFrameClearsReplyTip(t *testing.T) {
 	g := compile(t, `a; b
 pay: {shape: edge-group; a <- b: Approved {height: 24; style.stroke-dash: 3}}`)
