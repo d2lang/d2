@@ -126,3 +126,32 @@ api.work.io -> client: Done`)
 		t.Fatal("nested activation captions overlap")
 	}
 }
+
+func TestDeepActivationCaptionClearsMessageLegs(t *testing.T) {
+	g := compile(t, `client; api; db
+api.work: Loading account
+api.work.io: Reading storage
+api.work.io.inner: Fetching from disk
+db -> api.work.io.inner: Begin
+api.work.io.inner -> db: Query the account
+db -> api.work.io.inner: Last known profile
+api.work.io.inner -> client: Done`)
+	var captions []*geo.Box
+	for _, id := range []string{"api.work", "api.work.io", "api.work.io.inner"} {
+		pos := label.FromString(*obj(t, g, id).LabelPosition)
+		box := checkActivationCaption(t, g, id, pos)
+		for _, other := range captions {
+			if box.Overlaps(*other) {
+				t.Fatalf("%s covers another activation caption", id)
+			}
+		}
+		for _, e := range messages(g) {
+			a, b := e.Route[0], e.Route[1]
+			wire := geo.NewBox(geo.NewPoint(min(a.X, b.X), a.Y-1), math.Abs(a.X-b.X), 2)
+			if box.Overlaps(*wire) {
+				t.Fatalf("%s crosses message %q", id, e.Label.Value)
+			}
+		}
+		captions = append(captions, box)
+	}
+}

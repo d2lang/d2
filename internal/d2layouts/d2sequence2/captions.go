@@ -26,15 +26,25 @@ func captionBounds(o *d2graph.Object, position label.Position) bounds {
 }
 
 func (d *diagram) captionObstacles() []captionObstacle {
-	obstacles := make([]captionObstacle, 0, len(d.timeline)+len(d.groups))
+	obstacles := make([]captionObstacle, 0, 2*len(d.timeline)+len(d.groups))
 	for i, it := range d.timeline {
 		e := it.edge
-		if e == nil || (e.Label.Value == "" && e.SequenceNumber == 0 && !hasEndpointLabels(e)) {
+		if e == nil {
 			continue
 		}
 		c := d2exporter.ToConnection(e, d.graph.Theme)
 		if c.Opacity <= 0 {
 			continue
+		}
+		// Check individual horizontal legs, including both sides of a
+		// self-call. The space between its two legs remains usable.
+		radius := c.StrokeWidth / 2
+		for j := 1; j < len(e.Route); j++ {
+			a, b := e.Route[j-1], e.Route[j]
+			if a.Y == b.Y {
+				leg := bounds{min(a.X, b.X), a.Y - radius, max(a.X, b.X), a.Y + radius}
+				obstacles = append(obstacles, captionObstacle{leg, i})
+			}
 		}
 		if c.HasLabel() {
 			p := c.GetLabelTopLeft()
@@ -109,7 +119,11 @@ func (d *diagram) clearSpanCaptions() bool {
 		var chosen label.Position
 		var box bounds
 		clear := false
-		for _, pos := range []label.Position{label.OutsideRightMiddle, label.OutsideLeftMiddle, label.OutsideRightTop, label.OutsideRightBottom, label.OutsideLeftTop, label.OutsideLeftBottom} {
+		for _, pos := range []label.Position{
+			label.OutsideRightMiddle, label.OutsideLeftMiddle,
+			label.OutsideRightTop, label.OutsideRightBottom,
+			label.OutsideLeftTop, label.OutsideLeftBottom,
+		} {
 			// Only use an end of the bar when nested labels have taken
 			// both middle positions. Prefer a local row gap otherwise.
 			if pos == label.OutsideRightTop && chosen != label.Unset {
