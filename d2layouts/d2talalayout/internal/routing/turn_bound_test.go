@@ -97,6 +97,26 @@ func TestTurnBoundOppositeArrivals(t *testing.T) {
 	checkTurnOrder(t, g, true)
 }
 
+// The cost of a bend dominates the entire remaining wire. Discounting
+// the bend in the forward search can leave the other arrival unexplored,
+// even though traceback at the intersection would prefer that arrival.
+func TestTurnBoundHighTurnCost(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	for i, xy := range [][2]float64{
+		{763, 1228}, {1047, 89}, {762, 659}, {1331, 942}, {1048, 372},
+		{476, 1229}, {1332, 1228}, {1046, 1512}, {1047, 1227}, {1048, 943},
+	} {
+		n := g.AddNode(layoutgraph.NewNode(layoutgraph.EntityID(i+1), 45, 45))
+		n.TopLeft = geo.NewPoint(xy[0], xy[1])
+	}
+	for _, pair := range [][2]int{{1, 2}, {1, 0}, {2, 3}, {4, 0}, {5, 6}, {7, 0}} {
+		g.Connect(g.Nodes[pair[0]], g.Nodes[pair[1]])
+	}
+	g.ComputeCellSize()
+	g.RestoreRoutingCosts(layoutgraph.RoutingCostState{Turn: 100000, Crossing: 500, NonCenterPort: 30})
+	checkTurnOrder(t, g, true)
+}
+
 // Compare routes and costs even for fixtures designed to trigger a replay.
 // Those pay for both passes and need not save work.
 func checkTurnOrder(t *testing.T, g *layoutgraph.Graph, occupied bool) (guided, ordinary uint64) {
