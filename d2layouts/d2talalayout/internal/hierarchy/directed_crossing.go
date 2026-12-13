@@ -447,23 +447,20 @@ func sweepLevelFixed(nodes []*placementNode, byLevel map[int][]*placementNode, f
 	if len(nodes) > 1 {
 		sortLevelByFixedNeighbors(nodes, fromAbove, useMedian)
 		computeLevelRanks(byLevel[nodes[0].level])
-		segments := scratch.crossLevelSegments(nodes, fromAbove, !fromAbove)
-		crossings := scratch.countCrossings(segments)
-		length := addLengths(segments)
+		row, length := scratch.row(nodes, fromAbove, !fromAbove)
+		crossings := row.crossings
 		for j := 0; j < len(nodes)-1; j++ {
 			if err := guard.Step(); err != nil {
 				return err
 			}
-			nodes[j], nodes[j+1] = nodes[j+1], nodes[j]
+			row.swap(j, j+1)
 			computeLevelRanks(byLevel[nodes[0].level])
-			seg := scratch.crossLevelSegments(nodes, fromAbove, !fromAbove)
-			nc := scratch.countCrossings(seg)
-			nl := addLengths(seg)
+			nc, nl := row.score(crossings)
 			if nc < crossings || (nc == crossings && geo.PrecisionCompare(nl, length, crossingComparisonPrecision) == -1) {
 				crossings = nc
 				length = nl
 			} else {
-				nodes[j], nodes[j+1] = nodes[j+1], nodes[j]
+				row.swap(j, j+1)
 				computeLevelRanks(byLevel[nodes[0].level])
 			}
 		}
@@ -489,26 +486,23 @@ func transposeHierarchyLevels(byLevel map[int][]*placementNode, scratch *crossin
 
 func transposeLevelTwoSided(nodes []*placementNode, byLevel map[int][]*placementNode, scratch *crossingScratch, guard *limits.WorkGuard) error {
 	if len(nodes) > 1 {
-		segments := scratch.crossLevelSegments(nodes, true, true)
-		crossings := scratch.countCrossings(segments)
-		length := addLengths(segments)
+		row, length := scratch.row(nodes, true, true)
+		crossings := row.crossings
 		for pass := 0; pass < 2; pass++ {
 			improved := false
 			for j := 0; j < len(nodes)-1; j++ {
 				if err := guard.Step(); err != nil {
 					return err
 				}
-				nodes[j], nodes[j+1] = nodes[j+1], nodes[j]
+				row.swap(j, j+1)
 				computeLevelRanks(byLevel[nodes[0].level])
-				seg := scratch.crossLevelSegments(nodes, true, true)
-				nc := scratch.countCrossings(seg)
-				nl := addLengths(seg)
+				nc, nl := row.score(crossings)
 				if nc < crossings || (nc == crossings && geo.PrecisionCompare(nl, length, crossingComparisonPrecision) == -1) {
 					crossings = nc
 					length = nl
 					improved = true
 				} else {
-					nodes[j], nodes[j+1] = nodes[j+1], nodes[j]
+					row.swap(j, j+1)
 					computeLevelRanks(byLevel[nodes[0].level])
 				}
 			}

@@ -17,9 +17,8 @@ import (
 //     swap with its siblings all the way to right
 //     swap all the way the left
 //     swap to the position with best crossings or length (this is the optimal position)
-// swapping with neighbors is a local operation, so it should fast to compute new crossings
-// however, as we handle containers, swapping container can lead to major changes and then we
-// can't take full advantage of the local swaps
+// Swapping neighbors reverses two blocks of connections. Each block includes
+// all connections of its descendants, even when moving a whole container.
 // main changes from the algorithm described in the paper:
 // - they don't handle edge length
 // - they reverse the queue if there's no improvement
@@ -92,12 +91,14 @@ func buildNodeToSiblings(nodes []*placementNode, byLevel map[int][]*placementNod
 }
 
 func sifting(node *placementNode, siblings []*placementNode, byLevel map[int][]*placementNode, improveIfEqualCrossings bool, scratch *crossingScratch) error {
-	segments := scratch.crossLevelSegments(siblings, true, true)
-	bestCrossings := scratch.countCrossings(segments)
-	bestLength := addLengths(segments)
+	if len(siblings) == 1 {
+		return nil
+	}
+	row, bestLength := scratch.row(siblings, true, true)
+	bestCrossings := row.crossings
 	bestI := -1
 
-	if bestCrossings == 0 || len(siblings) == 1 {
+	if bestCrossings == 0 {
 		return nil
 	} else if node == siblings[len(siblings)-1] {
 		// handle edge case where the node is already the right most one
@@ -113,11 +114,9 @@ func sifting(node *placementNode, siblings []*placementNode, byLevel map[int][]*
 				}
 			}
 
-			siblings[i+1], siblings[i] = siblings[i], siblings[i+1]
+			row.swap(i+1, i)
 			computeLevelRanks(byLevel[node.level])
-			segments := scratch.crossLevelSegments(siblings, true, true)
-			crossings := scratch.countCrossings(segments)
-			length := addLengths(segments)
+			crossings, length := row.score(bestCrossings)
 			if improved(crossings, bestCrossings, length, bestLength, improveIfEqualCrossings) {
 				bestCrossings = crossings
 				bestI = i + 1
@@ -134,11 +133,9 @@ func sifting(node *placementNode, siblings []*placementNode, byLevel map[int][]*
 
 	// move all the way to the left
 	for i := len(siblings) - 1; i > 0; i-- {
-		siblings[i-1], siblings[i] = siblings[i], siblings[i-1]
+		row.swap(i-1, i)
 		computeLevelRanks(byLevel[node.level])
-		segments := scratch.crossLevelSegments(siblings, true, true)
-		crossings := scratch.countCrossings(segments)
-		length := addLengths(segments)
+		crossings, length := row.score(bestCrossings)
 		if improved(crossings, bestCrossings, length, bestLength, improveIfEqualCrossings) {
 			bestCrossings = crossings
 			bestI = i - 1
