@@ -41,18 +41,8 @@ func TestSequenceDeleteArrowAndCross(t *testing.T) {
 	}
 }
 
-func TestSequenceBranchCaptionsAndRoutes(t *testing.T) {
-	const source = `shape: sequence-diagram
-client
-service
-result: Outcome {
-  shape: edge-group {branched: true}
-  hit: Available {
-    client -> service: Request
-    service -> client: Return item
-  }
-  miss: Missing {service -> client: Return error}
-}`
+func compileSequence(t *testing.T, source string) *d2target.Diagram {
+	t.Helper()
 	ruler, err := textmeasure.NewRuler()
 	if err != nil {
 		t.Fatal(err)
@@ -67,6 +57,55 @@ result: Outcome {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return board
+}
+
+func TestSequenceCreationAndSelfDeletion(t *testing.T) {
+	for _, tc := range []struct {
+		source, ascii, unicode string
+	}{
+		{"queue -> worker.create: Spawn", ">|", "▶│"},
+		{"worker.create <- queue: Spawn", "|<", "│◀"},
+	} {
+		board := compileSequence(t, "shape: sequence-diagram\n"+tc.source+"\nworker.delete <- worker: Exit")
+		for _, v := range []struct {
+			charset      d2ascii.Charset
+			create, exit string
+		}{
+			{d2ascii.ASCII, tc.ascii, "X<"},
+			{d2ascii.Unicode, tc.unicode, "X◀"},
+		} {
+			out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: v.charset})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var center string
+			for line := range strings.SplitSeq(string(out), "\n") {
+				if strings.Contains(line, "worker") {
+					center = line
+				}
+			}
+			if !strings.Contains(center, v.create) || !strings.Contains(string(out), v.exit) {
+				t.Fatalf("creation and exit should hit the header center and deletion cross:\n%s", out)
+			}
+		}
+	}
+}
+
+func TestSequenceBranchCaptionsAndRoutes(t *testing.T) {
+	const source = `shape: sequence-diagram
+client
+service
+result: Outcome {
+  shape: edge-group {branched: true}
+  hit: Available {
+    client -> service: Request
+    service -> client: Return item
+  }
+  miss: Missing {service -> client: Return error}
+}`
+	board := compileSequence(t, source)
+	ctx := log.WithDefault(t.Context())
 	for _, tc := range []struct {
 		charset    d2ascii.Charset
 		arrowLeft  string

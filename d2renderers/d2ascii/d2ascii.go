@@ -411,6 +411,10 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		drawWidth := float64(adjustedWidth)
 		drawHeight := float64(shape.Height)
 
+		if shape.SequenceRole == "actor" && (shape.Type == d2target.ShapeRectangle || shape.Type == d2target.ShapeSquare) {
+			drawY = a.sequenceHeaderTop(shape, yOffset)
+		}
+
 		if shape.Multiple {
 			log.Debug(ctx, "multiple shape adjustments", slog.Int("offset", d2target.MULTIPLE_OFFSET))
 			// Move position to top-left of total occupied area (shadow extends left and down)
@@ -596,6 +600,34 @@ func (a *ASCIIartist) calibrateXY(x, y float64) (float64, float64) {
 	xC := float64(math.Round((x / a.fw) * a.scale))
 	yC := float64(math.Round((y / a.fh) * a.scale))
 	return xC, yC
+}
+
+// A creation arrow ends at the middle of the header. Rounding its top
+// and height separately can put the arrow on the top border. Anchor the
+// middle row to the actual message, retaining the layout's other rows.
+func (a *ASCIIartist) sequenceHeaderTop(s d2target.Shape, yOffset int) float64 {
+	center := float64(s.Pos.Y) + float64(s.Height)/2
+	for i := range a.diagram.Connections {
+		c := &a.diagram.Connections[i]
+		if c.SequenceRole != "message" || len(c.Route) != 2 {
+			continue
+		}
+		var tip *geo.Point
+		switch {
+		case c.Dst == s.ID && c.DstArrow != d2target.NoArrowhead:
+			tip = c.Route[1]
+		case c.Src == s.ID && c.SrcArrow != d2target.NoArrowhead:
+			tip = c.Route[0]
+		}
+		// The exported header position is an integer, the route can
+		// still include a fractional pixel.
+		if tip != nil && math.Abs(tip.Y-center) < 1 {
+			_, middle := a.calibrateXY(0, tip.Y+float64(yOffset))
+			_, height := a.calibrateXY(0, float64(s.Height))
+			return (middle - math.Floor(height/2)) * a.fh / a.scale
+		}
+	}
+	return float64(s.Pos.Y + yOffset)
 }
 
 func hasConnectionsAtRightEdge(shape d2target.Shape, connections []d2target.Connection, fontWidth float64) bool {
