@@ -182,14 +182,33 @@ func newOVGForHierarchy(g *layoutgraph.Graph, h *layoutgraph.Hierarchy, guard *o
 			placementRoots = append(placementRoots, node)
 		}
 	}
-	// Mirror leftward and upward flows before building the routing graph.
+	// Transform all placed graph nodes (not just h's members) so obstacle checks
+	// against g.Nodes stay in the same mirrored/transposed coordinate frame as ovg.
+	transformNodes := make([]*layoutgraph.Node, 0, len(g.Nodes))
+	seenTransform := make(map[*layoutgraph.Node]struct{}, len(g.Nodes))
+	for _, n := range g.Nodes {
+		if n != nil && n.TopLeft != nil {
+			seenTransform[n] = struct{}{}
+			transformNodes = append(transformNodes, n)
+		}
+	}
+	for _, n := range nodes {
+		if n != nil && n.TopLeft != nil {
+			if _, ok := seenTransform[n]; !ok {
+				seenTransform[n] = struct{}{}
+				transformNodes = append(transformNodes, n)
+			}
+		}
+	}
+	// Mirror leftward and upward flows purely geometrically so node boxes stay
+	// aligned with pure -X/-Y OVG reflections even when LoopOffsets are asymmetric.
 	switch placementRoots[0].ContainerDirection() {
 	case geo.Left:
-		if err := guard.reserveHierarchyTransform(ovg, len(nodes)); err != nil {
+		if err := guard.reserveHierarchyTransform(ovg, len(transformNodes)); err != nil {
 			return nil, err
 		}
-		for _, node := range nodes {
-			node.Mirror(true, false)
+		for _, node := range transformNodes {
+			node.TopLeft.X = -node.TopLeft.X - node.Width
 		}
 		ovg.transformHierarchyOVGNodes(func(node *OVGNode) {
 			node.X = -node.X
@@ -197,8 +216,8 @@ func newOVGForHierarchy(g *layoutgraph.Graph, h *layoutgraph.Hierarchy, guard *o
 			return mirrorPortDirection(direction, true, false)
 		})
 		defer func() {
-			for _, node := range nodes {
-				node.Mirror(true, false)
+			for _, node := range transformNodes {
+				node.TopLeft.X = -node.TopLeft.X - node.Width
 			}
 			ovg.transformHierarchyOVGNodes(func(node *OVGNode) {
 				node.X = -node.X
@@ -210,11 +229,11 @@ func newOVGForHierarchy(g *layoutgraph.Graph, h *layoutgraph.Hierarchy, guard *o
 			return nil, err
 		}
 	case geo.Top:
-		if err := guard.reserveHierarchyTransform(ovg, len(nodes)); err != nil {
+		if err := guard.reserveHierarchyTransform(ovg, len(transformNodes)); err != nil {
 			return nil, err
 		}
-		for _, node := range nodes {
-			node.Mirror(false, true)
+		for _, node := range transformNodes {
+			node.TopLeft.Y = -node.TopLeft.Y - node.Height
 		}
 		ovg.transformHierarchyOVGNodes(func(node *OVGNode) {
 			node.Y = -node.Y
@@ -222,8 +241,8 @@ func newOVGForHierarchy(g *layoutgraph.Graph, h *layoutgraph.Hierarchy, guard *o
 			return mirrorPortDirection(direction, false, true)
 		})
 		defer func() {
-			for _, node := range nodes {
-				node.Mirror(false, true)
+			for _, node := range transformNodes {
+				node.TopLeft.Y = -node.TopLeft.Y - node.Height
 			}
 			ovg.transformHierarchyOVGNodes(func(node *OVGNode) {
 				node.Y = -node.Y
@@ -243,12 +262,12 @@ func newOVGForHierarchy(g *layoutgraph.Graph, h *layoutgraph.Hierarchy, guard *o
 	}
 	isHorizontalHierarchy := hierarchy.IsHorizontal(placementRoots)
 	if isHorizontalHierarchy {
-		if err := guard.reserveHierarchyTransform(ovg, len(ovg.NodesInsideBoundingBox)); err != nil {
+		if err := guard.reserveHierarchyTransform(ovg, len(transformNodes)); err != nil {
 			return nil, err
 		}
-		ovg.transpose()
+		ovg.transpose(transformNodes)
 		defer func() {
-			ovg.transpose()
+			ovg.transpose(transformNodes)
 		}()
 		if err := guard.check(); err != nil {
 			return nil, err
@@ -585,7 +604,7 @@ func (ovg *OVG) addLevelNodes(levelToNodes [][]*layoutgraph.Node, minXBound, max
 	return xs, guard.check()
 }
 
-func (ovg *OVG) transpose() {
+func (ovg *OVG) transpose(nodes []*layoutgraph.Node) {
 	// Transpose each canonical OVG point and each owner's complete direction
 	// set once. Ports may appear multiple times in Ports when rounded snap
 	// points coincide, so iterating those slices would toggle shared points and
@@ -593,7 +612,7 @@ func (ovg *OVG) transpose() {
 	ovg.transformHierarchyOVGNodes(func(node *OVGNode) {
 		node.X, node.Y = node.Y, node.X
 	}, transposePortDirection)
-	for _, node := range ovg.NodesInsideBoundingBox {
+	for _, node := range nodes {
 		node.Transpose()
 	}
 }

@@ -1089,6 +1089,8 @@ func deltaForOrientation(n1, n2 *Node, horizontalDelta, verticalDelta int, o geo
 }
 
 func (n *Node) UpdateSpacing() {
+	n.margin = Spacing{}
+	n.padding = Spacing{}
 	if n.Label != nil && n.Label.PositionFixed() {
 		width := n.Label.Width + 2*label.PADDING
 		height := n.Label.Height + 2*label.PADDING

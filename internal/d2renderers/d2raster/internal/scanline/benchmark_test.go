@@ -222,9 +222,7 @@ func BenchmarkRasterizerWorkloads(b *testing.B) {
 	destinations := []string{"RGBA", "Alpha"}
 
 	for _, workload := range workloads {
-		workload := workload
 		for _, destination := range destinations {
-			destination := destination
 			b.Run(workload.name+"/"+destination, func(b *testing.B) {
 				b.Run("Fresh", func(b *testing.B) {
 					benchmarkFreshRasterizer(b, workload, destination)

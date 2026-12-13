@@ -223,7 +223,7 @@ type blockAttrs struct {
 	width, height, marginTop, marginBottom float64
 	trailingBreak                          bool
 	lineBreaks                             int
-	extraData                              interface{}
+	extraData                              any
 }
 
 func (b *blockAttrs) isNotEmpty() bool {

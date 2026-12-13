@@ -5,8 +5,8 @@ Use `shape: sequence-diagram` for new sequence diagrams. The old
 sequence rules. It emits a deprecation warning ahead of the planned cutover
 in D2 1.0. See [Migrating an existing diagram](#migrating-an-existing-diagram).
 
-Actors appear across the top, and messages and actor events follow their source
-order down the diagram. Actors do not need to be declared before messages refer
+Actors normally appear across the top. Messages and actor events follow their
+source order down the diagram. Actors do not need to be declared before messages refer
 to them. Declare actors first when you want to choose their order or appearance.
 
 ## Example
@@ -57,7 +57,8 @@ client -> service.api: Next request
 `service` groups two actors. `request` groups messages and may introduce actors
 or spans through its connections. `service.api.work` is a labeled activation
 span. The note and diamond are events on the client's timeline. `client.again`
-repeats the client actor partway down, and `shape.mirrored` repeats all actors at the bottom.
+repeats the client actor partway down, and `shape.mirrored` repeats the actors
+still present at the bottom.
 
 ## Actors and actor groups
 
@@ -101,11 +102,56 @@ D2 resolves indexed message styles before expanding the variable. Put the
 style in the template, or import the group from a D2 file when each instance
 needs its own indexed override.
 
+### Parallel messages and waits
+
+Use an ordinary `edge-group` to frame related work. Its title is free text.
+A zero gap places the following message on the same row. In this example
+Stock replies while Risk waits, then Checkout confirms the order below the
+frame. D2 leaves the join point implicit and adds no footer.
+
+```d2
+shape: sequence-diagram
+Stock
+Checkout
+Risk
+
+In parallel {
+  shape: edge-group
+  Checkout -> Stock: Check stock {vertical-gap: 0}
+  Checkout -> Risk: Check risk
+  Checkout -- Risk: Wait 2 seconds {vertical-gap: 0}
+  Stock -> Checkout: In stock {style.stroke-dash: 3}
+  Risk -> Checkout: Approved {style.stroke-dash: 3}
+}
+
+Checkout -> Checkout: Confirm order
+```
+
+An undirected connection such as `shop -- bank: Wait 2 seconds` draws a
+dotted separator between the two endpoints. The caption is centered on the
+line, with room to move aside for an active bar. Only the `--` operator
+selects this style. Use any caption, such as `Next morning`, or omit it.
+The text does not change the duration or spacing of the row. With numbering
+enabled, the separator counts as one message.
+
+The defaults are `style.stroke-dash: 2`, `style.stroke-width: 1`,
+`style.font-size: 16` and `style.bold: true`. Explicit settings, classes and
+globs can override each one. Set `label.near` to fix the caption position.
+For example, to draw the earlier solid style on every undirected message,
+place this rule inside the sequence diagram.
+
+```d2
+(* -- *)[*]: {
+  label.near: outside-top-center
+  style: {stroke-dash: 0; stroke-width: 1.5; font-size: 18; bold: false}
+}
+```
+
 ### Branches
 
 Set `branched: true` on the **edge-group’s shape** to draw alternatives in one
-frame. Each direct child map provides a branch and its label. The branches
-appear in source order, separated by dashed lines. Keep the timeline items of
+frame. Each direct child map provides a branch and its label. Each guard starts on its own row below the title tab. Guards line up
+in source order, with a dashed divider between branches. Keep the timeline items of
 each branch together. An indexed override can still style a message from an
 earlier branch. Plain branch labels such as `Approved` appear as `[Approved]`.
 Quoting an already bracketed guard keeps its single pair of brackets. Quote frame titles that contain
@@ -143,7 +189,9 @@ Actors with `shape: class` or `shape: sql-table` retain their ordinary member or
 column syntax. Give a child an explicit shape to create a timeline item instead.
 
 Spans can nest, such as `api.request.query`. A span's identifier is hidden by
-default. An explicit label sits to the right of the bar. An inside position,
+default. A caption normally sits to the right of the bar. If a message or frame
+caption would cover it, D2 tries the other side before opening a local gap.
+An explicit `label.near` fixes its position. An inside position,
 such as `top-left`, widens the bar to fit its label:
 
 ```d2
@@ -157,6 +205,44 @@ Messages connect actors or spans. A note, event, or actor repeat cannot be a
 message endpoint; connect to its actor instead. To attach a message to an
 active bar, use the span's full name. Using the actor's name attaches it to the
 lifeline. A note moves beside a bar when the two occupy the same row.
+
+### Creating and deleting an actor
+
+Send a message to `Worker.create` to place the Worker header on that row.
+Send a message to `Worker.delete` to end the lifeline with a cross. The lane
+keeps its horizontal position. The actor can use ordinary activation spans
+while it is alive.
+
+```d2
+shape: sequence-diagram
+Queue -> Worker.create: Start
+Queue -> Worker.job: Run export
+Worker.job -> Queue: CSV ready {style.stroke-dash: 3}
+Queue -> Worker.delete: Retire
+```
+
+In the [checkout example](examples/sequence-v2/checkout.d2), Checkout waits
+for stock and risk checks, then creates a worker to confirm the order.
+
+![Parallel checks followed by worker creation, a confirmation and deletion](examples/sequence-v2/checkout.svg)
+
+Both boundaries are optional. Without creation the actor starts at the top.
+Without deletion the lifeline continues to the bottom. The arrow can point
+either way in the source, for example `Worker.create <- Queue: Start`. An
+actor can end its own lifeline with `Worker -> Worker.delete: Idle timeout`.
+Numbering counts each of these messages once. Checkpoints and mirrored headers
+only repeat actors that are alive at that point.
+
+An actor has one lifetime per timeline. Place its messages and events within
+that interval. If the diagram has alternatives, put the boundaries outside
+the branched frame so they apply to every path.
+
+Only unquoted lowercase `create` and `delete` directly under an actor have this
+meaning, and only when used exclusively as implicit receivers of one-way
+messages. To keep an ordinary activation, write `Worker."create"` or
+`Worker."delete"`. A span declared explicitly, used to send a reply, or
+nested inside another span also keeps its ordinary meaning. These rules
+apply only to `shape: sequence-diagram`.
 
 ### Attaching a note to a message
 
@@ -177,16 +263,67 @@ Annotations are placed after layout and leave the message spacing intact.
 Placement is automatic. To choose a side, write
 `annotation: Cache hit {near: center-left}` or use `center-right`.
 
+## Rich message labels
+
+A request title and its data can share a single connection. Use Markdown
+with a fenced code block for a title, or put the language directly on the
+connection for code alone. D2 applies the diagram theme to both code panels.
+
+````d2
+shape: sequence-diagram {numbered: true}
+
+App -> API: |md
+  **POST /orders**
+
+  ```json
+  {
+    "sku": "TEA-42",
+    "quantity": 2
+  }
+  ```
+|
+API -> App: |json
+  {"status": "created"}
+|
+````
+
+Each arrow gets one inline number when numbering is on. The ordinal stays
+out of the Markdown and code, even when two messages share a row.
+
 ## Spacing
+
+A standalone `sequence-diagram` has 24 pixels of outer padding by default.
+Use `--pad`, `vars.d2-config.pad` or the render option to set an explicit
+margin, including zero. Use `--pad 100` for the previous margin. A sequence
+inside another diagram or a set of boards keeps the surrounding canvas policy.
+
+D2 measures the distances required by all messages before assigning actor
+positions. Reordering messages with the same spacing constraints leaves the
+actor columns in place.
 
 Plain rectangular participants use the theme fill, square corners and two-pixel
 outline of ordinary D2 nodes. A single-line header fits its name in 34 pixels
 of height and uses 16-pixel bold type. Set `width`, `height` or
 `style.font-size` on a participant to adjust its header.
 
-Message captions use the theme's edge-label color in upright 18-pixel type.
+Directed message captions use the theme's edge-label color in upright 18-pixel type.
 Ordinary message rows are 46 pixels apart by default, with extra room for
 wrapped labels and self-calls.
+
+To fit a documentation column, request a width when compiling a standalone
+sequence. The width includes outer padding and is measured before scaling.
+
+```sh
+d2 --sequence-width 640 export.d2 export.svg
+```
+
+In Go, set `CompileOptions.SequenceWidth` to a pointer to a positive `int64`.
+In D2.js, pass `{ sequenceWidth: 640 }` to `compile` or `renderSVG`.
+The CLI also accepts `D2_SEQUENCE_WIDTH`. With no target, D2 uses natural
+message widths. When space is tight it adds line breaks to plain messages,
+keeping the font size, authored breaks and code intact. If the content still
+needs more room, D2 warns and keeps the wider layout. Compile again for a
+different column width.
 
 Set spacing on the sequence diagram:
 
@@ -210,7 +347,7 @@ Messages on one row can meet at a participant. Their wires must occupy
 different segments, and a note, event, or repeated header needs a free lane.
 Opening or closing a frame always starts a new row.
 
-Message text appears above the wire by default, including on replies.
+Directed message text appears above the wire by default, including on replies.
 Use `outside-bottom-center` for text below. Left and right alternatives move
 the label toward that side of the page, including on replies that point left.
 `center-center` keeps it on the wire. On a self-message the top and bottom
@@ -222,7 +359,7 @@ share a row.
 
 ## Repeating actors and numbering messages
 
-Set `shape.mirrored: true` to repeat every actor at the bottom of the diagram.
+Set `shape.mirrored: true` to repeat the remaining actors at the bottom of the diagram.
 Set `shape.numbered: true` to number messages in sequence order. Both options
 default to `false` and can be set separately on each v2 sequence diagram.
 
@@ -237,9 +374,10 @@ bob -> alice: Welcome
 The two messages appear as `1. Hello` and `2. Welcome`. You can also put both
 options inside `shape: sequence-diagram { … }`, as shown in the opening example.
 The available keys and their defaults are listed in [Shape options](shape-options.md).
-To redraw every participant header midway, declare a checkpoint between messages.
+To redraw participant headers midway, declare a checkpoint between messages.
 Give it any object ID. Actors in groups and actors first mentioned later also
-appear on its row. The same declaration works inside a frame or a named branch.
+appear on its row. A checkpoint skips actors awaiting creation and those already
+deleted. The same declaration works inside a frame or a named branch.
 
 ```d2
 shape: sequence-diagram
@@ -339,9 +477,13 @@ The compiled diagram exposes sequence semantics through the optional
 `sequenceRole` field. A diagram uses `container`. Shapes use `actor` for
 a participant header, `group` for a participant group or message frame,
 `branch` for a branch guard, `span` for an activation, `note` for a page,
-`event` for another timeline event, and `repeat` for a repeated header.
+`event` for another timeline event, `delete` for the end-of-lifeline cross,
+and `repeat` for a repeated header. A creation message keeps its authored ID
+and connects directly to the actor header.
 Connections use `message`, `lifeline`, or `divider` (a branch separator).
 Ordinary shapes and connections omit the field.
 
 With `shape.numbered: true`, each message has a one-based `sequenceNumber`.
 Its `label` holds the authored caption, including any Markdown or code.
+When wrapping adds line breaks, `wrappedLabel` holds the display version
+of the plain caption. The message number stays separate in both fields.

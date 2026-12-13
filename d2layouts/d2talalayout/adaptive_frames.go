@@ -217,6 +217,11 @@ func frameClear(g *layoutgraph.Graph, before []finishRect, k int) bool {
 	for _, e := range g.Edges {
 		end += len(e.Points) - 1
 	}
+	// Top walls occupy the frame's original node slot. The other
+	// three walls follow the routes in frameGeometry.
+	wall := func(i int) bool {
+		return i >= end || (i >= k-len(g.Nodes) && i < k && g.Nodes[i-(k-len(g.Nodes))].IsContainer())
+	}
 	for i := range before {
 		// Route pairs already preserve track order and separation.
 		start := i + 1
@@ -224,7 +229,13 @@ func frameClear(g *layoutgraph.Graph, before []finishRect, k int) bool {
 			start = max(start, end)
 		}
 		for j := start; j < len(before); j++ {
-			if after[i].gap(after[j])+.01 < min(18, before[i].gap(before[j])) {
+			old, next := before[i].gap(before[j]), after[i].gap(after[j])
+			// At a perpendicular wire/wall crossing the magnitude of the
+			// negative gap is clearance to the closest bend or corner.
+			if old < 0 && ((i >= k && i < end && wall(j)) || (j >= k && j < end && wall(i))) {
+				old, next = -old, -next
+			}
+			if next+.01 < min(18, old) {
 				return false
 			}
 		}

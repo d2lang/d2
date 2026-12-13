@@ -6,6 +6,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
 	"github.com/d2lang/d2/lib/geo"
@@ -199,10 +200,14 @@ func finishSelectedLayout(ctx context.Context, graph *d2graph.Graph, input seedI
 	if best.graph != nil {
 		best.hasMetrics = false
 		if score, err := quality.Evaluate(ctx, best.graph); err == nil && isFiniteResultNumber(score.Penalty) {
+			penalty := score.Penalty
+			if anchorCrossings, err := placementcost.NestedAnchorCrossings(ctx, best.graph); err == nil && anchorCrossings > 0 {
+				penalty += float64(anchorCrossings)
+			}
 			if metrics, err := quality.Inspect(ctx, best.graph); err == nil {
 				best.score = layoutScore{
 					hardDefects: metrics.NodeOverlaps + metrics.RouteObstructions,
-					penalty:     score.Penalty, area: score.Area, skew: score.Skew,
+					penalty:     penalty, area: score.Area, skew: score.Skew,
 				}
 				best.metrics = metrics
 				best.hasMetrics = true

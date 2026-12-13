@@ -216,7 +216,13 @@ func compactLocalLanes(ctx context.Context, g *layoutgraph.Graph, ranked map[lay
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	if len(g.Nodes) < 3 || len(g.Edges) == 0 || len(g.Nodes) > 110 || len(g.Edges) > 130 {
+	// A box containing many leaves still moves as a block. Allow more
+	// nodes on compound drawings while retaining the total point budget.
+	maxNodes := 110
+	if len(g.Containers) > 1 {
+		maxNodes = 200
+	}
+	if len(g.Nodes) < 3 || len(g.Edges) == 0 || len(g.Nodes) > maxNodes || len(g.Edges) > 130 {
 		return false, nil
 	}
 	var points []*geo.Point

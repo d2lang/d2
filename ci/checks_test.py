@@ -127,7 +127,7 @@ class GateTests(unittest.TestCase):
         plan = select_jobs("pull_request", paths=["d2lib/board_reveal.go", "internal/geomath/geometry.go"])
         self.needs = {
             "select": {"result": "success", "outputs": {"jobs": json.dumps(plan)}},
-            **{job: {"result": "success"} for job in ("native", "signed", "windows-imports")},
+            **{job: {"result": "success"} for job in ("native", "native-extras", "signed", "windows-imports")},
             **{job: {"result": "success" if mode else "skipped"} for job, mode in plan.items()},
         }
 
@@ -135,7 +135,7 @@ class GateTests(unittest.TestCase):
         verify(self.needs)
 
     def test_missing_or_unexpected_results_fail(self):
-        for job in ("select", "native", "windows-imports", "signed", "browser", "tala-race", "go-build-variants"):
+        for job in ("select", "native", "native-extras", "windows-imports", "signed", "browser", "tala-race", "go-build-variants"):
             for result in ("failure", "cancelled", "skipped"):
                 with self.subTest(job=job, result=result), self.assertRaises(ValueError):
                     verify({**self.needs, job: {**self.needs[job], "result": result}})

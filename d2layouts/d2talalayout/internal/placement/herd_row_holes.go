@@ -225,12 +225,16 @@ func closeHerdRowHole(ctx context.Context, g *layoutgraph.Graph, txn *layoutgrap
 			}
 			low, high := spanAlong(child, hole.horizontal)
 			if geo.PrecisionCompare(low, hole.high, geo.PRECISION) >= 0 {
-				movers = append(movers, child)
-				moving = append(moving, child)
-				moves[child] = struct{}{}
-				for _, descendant := range g.AllDescendantNodes(child, true) {
-					moving = append(moving, descendant)
-					moves[descendant] = struct{}{}
+				if _, already := moves[child]; !already {
+					movers = append(movers, child)
+					moving = append(moving, child)
+					moves[child] = struct{}{}
+					for _, descendant := range g.AllDescendantNodes(child, true) {
+						if _, seenDesc := moves[descendant]; !seenDesc {
+							moving = append(moving, descendant)
+							moves[descendant] = struct{}{}
+						}
+					}
 				}
 			} else if geo.PrecisionCompare(high, hole.low, geo.PRECISION) > 0 {
 				return false, nil
@@ -269,6 +273,26 @@ func closeHerdRowHole(ctx context.Context, g *layoutgraph.Graph, txn *layoutgrap
 	if len(movers) == 0 {
 		return false, nil
 	}
+	// Prune any mover whose ancestor container is also in movers, so
+	// MoveWithChildren never translates nested descendants twice.
+	moverSet := make(map[*layoutgraph.Node]struct{}, len(movers))
+	for _, node := range movers {
+		moverSet[node] = struct{}{}
+	}
+	filteredMovers := movers[:0]
+	for _, node := range movers {
+		hasMovingAncestor := false
+		for anc := node.Container; anc != nil; anc = anc.Container {
+			if _, ok := moverSet[anc]; ok {
+				hasMovingAncestor = true
+				break
+			}
+		}
+		if !hasMovingAncestor {
+			filteredMovers = append(filteredMovers, node)
+		}
+	}
+	movers = filteredMovers
 	// Every connection lined up across the row from what moves must end at
 	// something that moves with it.
 	for _, node := range moving {

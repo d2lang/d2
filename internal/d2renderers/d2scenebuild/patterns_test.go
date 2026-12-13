@@ -162,7 +162,6 @@ func TestBuildFillPatternAttachmentOrder(t *testing.T) {
 	})
 
 	for _, shapeType := range []string{d2target.ShapeClass, d2target.ShapeSQLTable} {
-		shapeType := shapeType
 		t.Run(shapeType+" patterns outline and header", func(t *testing.T) {
 			shape := structuredTestShape("structured", shapeType, 0, 0, 100, 60)
 			shape.FillPattern = "dots"

@@ -522,11 +522,36 @@ func sortEdgesWithFlow(flavor RouteGenerationFlavor, edges []*layoutgraph.Edge, 
 	})
 }
 
+func (router *ovgEdgeRouter) materializedRoutedEdges() ([]*layoutgraph.Edge, error) {
+	edges := make([]*layoutgraph.Edge, 0, len(router.routes))
+	for _, route := range router.routes {
+		if err := router.work.add(uint64(len(route.OVGNodes)) + 1); err != nil {
+			return nil, err
+		}
+		edge := layoutgraph.NewEdge(route.GEdge.From, route.GEdge.To)
+		edge.Points = route.createSegmentEndpoints()
+		edge.ReversedForLayout = route.GEdge.ReversedForLayout
+		edge.Style = route.GEdge.Style
+		edge.MovingIcon = route.GEdge.MovingIcon
+		edge.SourceArrowhead = route.GEdge.SourceArrowhead
+		edge.TargetArrowhead = route.GEdge.TargetArrowhead
+		edge.SourceArrowheadLabel = route.GEdge.SourceArrowheadLabel
+		edge.TargetArrowheadLabel = route.GEdge.TargetArrowheadLabel
+		edge.Label = route.GEdge.Label
+		edges = append(edges, edge)
+	}
+	return edges, nil
+}
+
 func (router *ovgEdgeRouter) routeLine(ctx context.Context, edge *layoutgraph.Edge) ([]*OVGNode, float64, bool, error) {
 	if err := router.bindWork(ctx); err != nil {
 		return nil, 0, false, err
 	}
-	fromPort, toPort, cost, err := routeLineGuarded(router.graph, edge, router.routedEdges, router.routes, router.work)
+	routedEdges, err := router.materializedRoutedEdges()
+	if err != nil {
+		return nil, 0, false, err
+	}
+	fromPort, toPort, cost, err := routeLineGuarded(router.graph, edge, routedEdges, nil, router.work)
 
 	if err != nil {
 		if errors.Is(err, layoutgraph.ErrInvalidCandidate) {
@@ -553,10 +578,18 @@ func (router *ovgEdgeRouter) routeLine(ctx context.Context, edge *layoutgraph.Ed
 		}
 		return nil, 0, false, err
 	}
+	fromNode := router.ovg.OccupiedPoints[*fromPort]
+	if fromNode == nil {
+		fromNode = NewOVGNode(fromPort)
+	}
+	toNode := router.ovg.OccupiedPoints[*toPort]
+	if toNode == nil {
+		toNode = NewOVGNode(toPort)
+	}
 	ovgNodes := []*OVGNode{
 		router.ovg.Centers[edge.From],
-		router.ovg.OccupiedPoints[*fromPort],
-		router.ovg.OccupiedPoints[*toPort],
+		fromNode,
+		toNode,
 		router.ovg.Centers[edge.To],
 	}
 	return ovgNodes, cost, false, nil
@@ -2559,22 +2592,9 @@ func (router *ovgEdgeRouter) quickRoute(ctx context.Context, gEdge *layoutgraph.
 		return nil, 0, nil
 	}
 	if !gEdge.HasTableColumn() && !overlap && !fromOrientation.IsDiagonal() && gSource.DistanceTo(gTarget, true) < 2*(layoutgraph.MinRouteNodeClearance+1) && (gSource.DistanceTo(gTarget, true) > layoutgraph.MinArrowheadClearance) {
-		edges := make([]*layoutgraph.Edge, 0)
-		for _, route := range router.routes {
-			if err := router.work.add(uint64(len(route.OVGNodes)) + 1); err != nil {
-				return nil, 0, err
-			}
-			edge := layoutgraph.NewEdge(route.GEdge.From, route.GEdge.To)
-			edge.Points = route.createSegmentEndpoints()
-			edge.ReversedForLayout = route.GEdge.ReversedForLayout
-			edge.Style = route.GEdge.Style
-			edge.MovingIcon = route.GEdge.MovingIcon
-			edge.SourceArrowhead = route.GEdge.SourceArrowhead
-			edge.TargetArrowhead = route.GEdge.TargetArrowhead
-			edge.SourceArrowheadLabel = route.GEdge.SourceArrowheadLabel
-			edge.TargetArrowheadLabel = route.GEdge.TargetArrowheadLabel
-			edge.Label = route.GEdge.Label
-			edges = append(edges, edge)
+		edges, err := router.materializedRoutedEdges()
+		if err != nil {
+			return nil, 0, err
 		}
 		if err := checkEdgeRoutingCanceled(ctx); err != nil {
 			return nil, 0, err

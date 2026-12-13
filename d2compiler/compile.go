@@ -35,6 +35,14 @@ func WithWarningHandler(ctx context.Context, handler func(d2ast.Error)) context.
 	return context.WithValue(ctx, warningHandlerKey{}, handler)
 }
 
+// ReportWarning sends a non-fatal diagnostic to the handler installed by
+// WithWarningHandler. Layout can discover constraints after source compilation.
+func ReportWarning(ctx context.Context, w d2ast.Error) {
+	if handler, _ := ctx.Value(warningHandlerKey{}).(func(d2ast.Error)); handler != nil && ctx.Err() == nil {
+		handler(w)
+	}
+}
+
 type CompileOptions struct {
 	// Context stops parsing and compilation when canceled. A nil Context is treated as
 	// context.Background().

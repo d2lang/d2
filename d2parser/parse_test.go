@@ -590,7 +590,6 @@ func testImport(t *testing.T) {
 func runa(t *testing.T, tca []testCase) {
 	grammar := grammartest.Load(t)
 	for _, tc := range tca {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 

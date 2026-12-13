@@ -109,22 +109,24 @@ func (r *Route) canSwapEdgesGuarded(r2 *Route, allRoutes []*Route, guard workBud
 		return false, nil
 	}
 
-	if r.GEdge.From == r2.GEdge.From && r.GEdge.To == r2.GEdge.To {
-		if r.GEdge.From.Orientation(r.GEdge.To).IsVertical() {
-			if r.FromPort.Y != r2.FromPort.Y {
-				return false, nil
-			}
-			if r.ToPort.Y != r2.ToPort.Y {
-				return false, nil
-			}
+	r2FromPort, r2ToPort := r2.FromPort, r2.ToPort
+	if r.GEdge.From != r2.GEdge.From {
+		r2FromPort, r2ToPort = r2.ToPort, r2.FromPort
+	}
+	if r.GEdge.From.Orientation(r.GEdge.To).IsVertical() {
+		if r.FromPort.Y != r2FromPort.Y {
+			return false, nil
 		}
-		if r.GEdge.From.Orientation(r.GEdge.To).IsHorizontal() {
-			if r.FromPort.X != r2.FromPort.X {
-				return false, nil
-			}
-			if r.ToPort.X != r2.ToPort.X {
-				return false, nil
-			}
+		if r.ToPort.Y != r2ToPort.Y {
+			return false, nil
+		}
+	}
+	if r.GEdge.From.Orientation(r.GEdge.To).IsHorizontal() {
+		if r.FromPort.X != r2FromPort.X {
+			return false, nil
+		}
+		if r.ToPort.X != r2ToPort.X {
+			return false, nil
 		}
 	}
 

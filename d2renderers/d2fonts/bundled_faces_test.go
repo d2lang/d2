@@ -16,7 +16,6 @@ import (
 
 func TestBundledFontFacesAreRegisteredCloneSources(t *testing.T) {
 	for _, spec := range bundledFaceSpecs {
-		spec := spec
 		t.Run(string(spec.font.Family)+"/"+string(spec.font.Style), func(t *testing.T) {
 			data, ok := fontFaces.Lookup(spec.font)
 			if !ok || len(data) == 0 {

@@ -76,7 +76,7 @@ export interface RenderOptions {
   darkThemeOverrides?: ThemeOverrides | null;
   /** Center the SVG in the containing viewbox [default: false] */
   center?: boolean;
-  /** Pixels padded around the rendered diagram [default: 100] */
+  /** Pixels around the diagram. Defaults to 24 for standalone sequence-diagram and 100 otherwise. */
   pad?: number;
   /** Overrides vars.d2-config.scale. A positive multiplier sets the SVG dimensions. Use -1 to fit the screen (default). */
   scale?: number;
@@ -105,6 +105,8 @@ export interface RenderOptions {
 }
 
 export interface CompileOptions extends RenderOptions {
+  /** Target width in unscaled pixels, including padding, for a standalone sequence-diagram. Wraps message prose only when set. */
+  sequenceWidth?: number;
   /** Transition duration in milliseconds (0–600000, default 0). Animates transitions into and out of linked layers during playback or direct navigation, and changes to numeric properties, solid colors, compatible gradients, variables, and grid layouts across steps and adjacent scenarios. Underlines, Markdown strikethroughs, and sketch fill shading can also animate between boards. Overrides vars.d2-config.animate-duration at compile time. */
   animateDuration?: number;
   /** Layout engine to use [default: 'dagre'] */
@@ -261,6 +263,7 @@ export interface ShapeBase {
     | "span"
     | "note"
     | "event"
+    | "delete"
     | "repeat";
   /** Add to pos for a continuous translation. A zero offset marks a whole-unit sample. */
   motionOffset?: { x: number; y: number };
@@ -406,6 +409,8 @@ export interface Text {
 }
 
 export interface Connection extends Text {
+  /** Label with layout-only line breaks. The original text remains in label. */
+  wrappedLabel?: string;
   /** Ordinal of a numbered sequence message, starting at 1. */
   sequenceNumber?: number;
   /** Width reserved for the ordinal beside a rich label, in pixels. */
@@ -561,6 +566,8 @@ export interface ObjectReference {
 export interface GraphObject {
   id: string;
   id_val: string;
+  /** Implicit create or delete endpoint on a v2 sequence timeline. */
+  sequenceBoundary?: boolean;
   references?: ObjectReference[];
   box?: {
     TopLeft?: { x: number; y: number } | null;

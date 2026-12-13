@@ -17,7 +17,6 @@ func TestRenderEscapesSQLTableConstraints(t *testing.T) {
 
 	const constraint = `</text><script onload="document.documentElement.dataset.pwned='yes'">void 0</script><text>& preserved`
 	for _, sketch := range []bool{false, true} {
-		sketch := sketch
 		name := "normal"
 		if sketch {
 			name = "sketch"

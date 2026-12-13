@@ -145,3 +145,22 @@ func TestCodeBlockFitsPageNote(t *testing.T) {
 	}
 	t.Fatal("missing page note")
 }
+
+func TestGuardRowsClearActiveFirstLane(t *testing.T) {
+	g := compile(t, `client; api; cache
+client -> api.read: Load
+lookup: Cache lookup {
+  shape: edge-group {branched: true}
+  hit: Hit {cache -> api.read: Cached}
+  miss: Miss {cache -> api.read: Absent}
+}
+api.read -> client: Done`)
+	frame, span := obj(t, g, "lookup"), obj(t, g, "api.read")
+	hit, miss := obj(t, g, "lookup.hit"), obj(t, g, "lookup.miss")
+	if hit.TopLeft.X != miss.TopLeft.X || hit.TopLeft.X < span.TopLeft.X+span.Width {
+		t.Fatalf("misaligned guard or crossed activation: hit=%v, miss=%v, span=%v", hit.Box, miss.Box, span.Box)
+	}
+	if hit.TopLeft.Y < frame.TopLeft.Y+float64(frame.LabelDimensions.Height)+label.PADDING*2 {
+		t.Fatalf("guard %v intrudes on the title of %v", hit.Box, frame.Box)
+	}
+}

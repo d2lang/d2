@@ -64,7 +64,6 @@ func TestPackageGetInsideLabelBox(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := GetInsideLabelBox(s, tc.position, label.PADDING, tc.w, tc.h)

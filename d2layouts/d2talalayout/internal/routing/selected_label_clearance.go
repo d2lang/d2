@@ -212,6 +212,9 @@ func RefineOrdinaryLabelRoutes(ctx context.Context, g *layoutgraph.Graph) error 
 				if err := ctx.Err(); err != nil {
 					return err
 				}
+				if routeSelfIntersects(p) {
+					continue
+				}
 				proposal := *e
 				proposal.Points = p
 				paint, ok := edgeLabelInk(&proposal)
@@ -229,6 +232,20 @@ func RefineOrdinaryLabelRoutes(ctx context.Context, g *layoutgraph.Graph) error 
 		}
 	}
 	return ctx.Err()
+}
+
+func routeSelfIntersects(p []*geo.Point) bool {
+	for i := 1; i < len(p); i++ {
+		b1 := fanShaftBounds(p[i-1], p[i])
+		s1 := geo.Segment{Start: p[i-1], End: p[i]}
+		for j := i + 2; j < len(p); j++ {
+			b2 := fanShaftBounds(p[j-1], p[j])
+			if b1.Overlaps(b2) || s1.Intersects(geo.Segment{Start: p[j-1], End: p[j]}) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func labelLoopCorners(e *layoutgraph.Edge) [][]*geo.Point {

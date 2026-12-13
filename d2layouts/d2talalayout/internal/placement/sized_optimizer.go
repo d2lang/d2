@@ -220,7 +220,7 @@ func newSizedOptimizer(ctx context.Context, g *layoutgraph.Graph, root *layoutgr
 
 		// Pre-process all edge abductions that affect this node
 		abductedEdges := make(map[*layoutgraph.Edge]struct{}, len(optim.edgeAbductions))
-		adjReplacements := make(map[*layoutgraph.Node]*layoutgraph.Node, len(n.Edges))
+		adjReplacements := make(map[*layoutgraph.Edge]*layoutgraph.Node, len(n.Edges))
 		for _, ea := range optim.edgeAbductions {
 			if err := guard.Step(); err != nil {
 				return nil, err
@@ -229,15 +229,14 @@ func newSizedOptimizer(ctx context.Context, g *layoutgraph.Graph, root *layoutgr
 				return nil, fmt.Errorf("TALA LocalOptimize found a nil edge abduction")
 			}
 			if ea.CurrentFrom == n || ea.CurrentTo == n {
-				if ea.OriginallyFrom != nil || ea.OriginallyTo != nil {
+				if (ea.CurrentFrom == n && ea.OriginallyFrom != nil) || (ea.CurrentTo == n && ea.OriginallyTo != nil) {
 					abductedEdges[ea.Edge] = struct{}{}
 					continue
 				}
-				adj := n.Adjacent(ea.Edge)
 				if ea.CurrentFrom == n && ea.OriginallyTo != nil {
-					adjReplacements[adj] = ea.OriginallyTo
+					adjReplacements[ea.Edge] = ea.OriginallyTo
 				} else if ea.CurrentTo == n && ea.OriginallyFrom != nil {
-					adjReplacements[adj] = ea.OriginallyFrom
+					adjReplacements[ea.Edge] = ea.OriginallyFrom
 				}
 			}
 		}
@@ -257,7 +256,7 @@ func newSizedOptimizer(ctx context.Context, g *layoutgraph.Graph, root *layoutgr
 			}
 
 			adj := n.Adjacent(edge)
-			if replacement, exists := adjReplacements[adj]; exists {
+			if replacement, exists := adjReplacements[edge]; exists {
 				adj = replacement
 			}
 

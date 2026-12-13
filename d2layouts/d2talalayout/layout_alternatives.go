@@ -22,7 +22,34 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 	if len(g.Containers) <= 1 || len(g.Edges) == 0 || len(g.Nodes) > 200 || len(g.Edges) > 200 || g.IsTweenSample || !canFinishSpacing(source) {
 		return best, nil
 	}
-	return containFrameConnections(ctx, input, best)
+	best, err = containFrameConnections(ctx, input, best)
+	if err != nil {
+		return best, err
+	}
+	return repairCrossedLanes(ctx, input, best)
+}
+
+func canTryPlacement(ctx context.Context, source *d2graph.Graph, g *layoutgraph.Graph) bool {
+	if !hasFinishGeometry(source) {
+		return false
+	}
+	if !source.IsWholeLayout() {
+		hints := nestedhints.LayoutHintsFromContext(ctx, source)
+		if hints == nil || !hints.OnlyDetachedNears {
+			return false
+		}
+	}
+	for _, n := range source.Objects {
+		if n.Top != nil || n.Left != nil || n.NearKey != nil || n.GridRows != nil || n.GridColumns != nil || n.IsSequenceDiagram() {
+			return false
+		}
+	}
+	for _, e := range g.Edges {
+		if e.IsNestedProxy || e.IsCurve || e.MovingIcon.Footprint != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // Try a different placement only after the ordinary seeds have produced a
@@ -31,24 +58,8 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 func selectLayoutAlternative(ctx context.Context, source *d2graph.Graph, input seedInput, seeds []int64, concurrency int, placementSeed int64, ordinary seedResult) (seedResult, error) {
 	g := ordinary.graph
 	if len(g.Nodes) < 3 || len(g.Nodes) > 100 || len(g.Edges) < 2 || len(g.Edges) > 120 ||
-		g.IsRootHierarchy || g.HasRootNear || g.IsTweenSample || !hasFinishGeometry(source) {
+		g.IsRootHierarchy || g.HasRootNear || g.IsTweenSample || !canTryPlacement(ctx, source, g) {
 		return ordinary, nil
-	}
-	if !source.IsWholeLayout() {
-		hints := nestedhints.LayoutHintsFromContext(ctx, source)
-		if hints == nil || !hints.OnlyDetachedNears {
-			return ordinary, nil
-		}
-	}
-	for _, n := range source.Objects {
-		if n.Top != nil || n.Left != nil || n.NearKey != nil || n.GridRows != nil || n.GridColumns != nil || n.IsSequenceDiagram() {
-			return ordinary, nil
-		}
-	}
-	for _, e := range g.Edges {
-		if e.IsNestedProxy || e.IsCurve || e.MovingIcon.Footprint != 0 {
-			return ordinary, nil
-		}
 	}
 
 	type builder func(context.Context, seedInput, seedResult) (seedInput, bool, error)

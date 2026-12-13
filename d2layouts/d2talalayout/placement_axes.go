@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"math"
+	"sort"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
@@ -674,17 +675,25 @@ func considerKeywordFlowAxisBars(
 				if att.result.keywordOrderDiffers {
 					anyKw = true
 				}
-				rawCand := att.result
-				rawCand.seed = att.seed
-				if finished, err := finishSelectedLayout(runCtx, source, input, rawCand, refineRoutes); err == nil {
-					considerCandidate(runCtx, finished, att.seed, kwOrd)
-				}
 				if q, err := quality.Inspect(runCtx, att.result.graph); err == nil {
 					ranked = append(ranked, rankedAttempt{
 						attempt: att,
 						hard:    q.NodeOverlaps + q.TextOcclusions + q.RouteObstructions,
 						cross:   q.InteriorCrossings,
 					})
+				}
+				rawClone, err := layoutgraph.Clone(runCtx, att.result.graph)
+				if err != nil {
+					if ctx.Err() != nil {
+						return false, ctx.Err()
+					}
+					continue
+				}
+				rawCand := att.result
+				rawCand.graph = rawClone
+				rawCand.seed = att.seed
+				if finished, err := finishSelectedLayout(runCtx, source, input, rawCand, refineRoutes); err == nil {
+					considerCandidate(runCtx, finished, att.seed, kwOrd)
 				}
 			}
 			for i := 1; i < len(ranked); i++ {
@@ -1062,7 +1071,7 @@ func preservesSameFacePortClearance(before, after *layoutgraph.Node) bool {
 		// Top/Bottom (sides 0, 1) depend on Width; Left/Right (sides 2, 3) depend on Height.
 		faceShrank := (side <= 1 && after.Width < before.Width-0.5) ||
 			(side >= 2 && after.Height < before.Height-0.5)
-		xsort.Func(list, func(a, b facePort) int { return cmp.Compare(a.coord, b.coord) })
+		sort.Slice(list, func(i, j int) bool { return cmp.Less(list[i].coord, list[j].coord) })
 		for i, a := range list {
 			for _, b := range list[i+1:] {
 				d := b.coord - a.coord

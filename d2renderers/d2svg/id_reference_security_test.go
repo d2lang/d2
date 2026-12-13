@@ -17,7 +17,6 @@ func TestRenderUsesUniqueResolvableIDsForUntrustedShapeIDs(t *testing.T) {
 	t.Parallel()
 
 	for _, shapeType := range []string{d2target.ShapeRectangle, d2target.ShapeHexagon} {
-		shapeType := shapeType
 		t.Run(shapeType, func(t *testing.T) {
 			t.Parallel()
 			shape := *d2target.BaseShape()

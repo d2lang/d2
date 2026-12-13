@@ -11,6 +11,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/shape"
 )
 
 // Frames are initially fitted to their children. A later detour or a caption
@@ -65,6 +66,9 @@ func containFrameConnections(ctx context.Context, input seedInput, best seedResu
 			bounds[frame] = next
 			ink = next
 		}
+	}
+	if len(bounds) == 0 {
+		insetCaptionWall(g, bounds)
 	}
 	if len(bounds) == 0 {
 		return best, nil
@@ -171,4 +175,82 @@ func fitConnectionBounds(frame *layoutgraph.Node, r, ink finishRect) finishRect 
 		r[3] = math.Ceil(ink[3] + gap + footer)
 	}
 	return r
+}
+
+// A caption on a straight handoff can straddle a wall even when the frame
+// has unused padding. Try reclaiming some of that padding before giving up.
+// Only one wall moves. The existing private trial checks title clearance.
+func insetCaptionWall(g *layoutgraph.Graph, bounds map[*layoutgraph.Node]finishRect) {
+	for _, e := range g.Edges {
+		l := e.Label
+		if e.IsInvisible || len(e.Points) != 2 || e.Points[0].Y != e.Points[1].Y ||
+			l == nil || l.Position == label.Unset || l.PositionFixed() {
+			continue
+		}
+		box := finishBox(e.RenderedLabelTopLeft(), l.Width, l.Height)
+		left, right := e.From, e.To
+		if e.Points[0].X > e.Points[1].X {
+			left, right = right, left
+		}
+		for _, side := range []struct {
+			inside, outside *layoutgraph.Node
+			wall            int
+		}{{left, right, 2}, {right, left, 0}} {
+			f, wall := side.inside.Container, side.wall
+			if f == nil || len(f.Edges) != 0 || f.DesiredWidth != nil || f.DesiredHeight != nil || f.RigidSize || f.IsInvisible ||
+				f.Is3D || f.IsMultiple || f.Icon != nil || side.outside.IsDescendantOf(f) ||
+				(f.ShapeType() != shape.SQUARE_TYPE && f.ShapeType() != shape.PACKAGE_TYPE) {
+				continue
+			}
+			r := finishBox(f.TopLeft, f.Width, f.Height)
+			if r[wall] <= box[0] || r[wall] >= box[2] || box[1] < r[1] || box[3] > r[3] {
+				continue
+			}
+			strip := r
+			if wall == 2 {
+				r[2] = math.Floor(box[0] - layoutgraph.MinRouteNodeClearance)
+			} else {
+				r[0] = math.Ceil(box[2] + layoutgraph.MinRouteNodeClearance)
+			}
+			strip[2-wall] = r[wall]
+			if r[0] >= r[2] || f.Label != nil && r[2]-r[0] < f.Label.Width+2*label.PADDING {
+				continue
+			}
+			if clearWallStrip(g, f, strip, box, wall) {
+				bounds[f] = r
+				return
+			}
+		}
+	}
+}
+
+// Keep children inside with a gutter. Moving past a bend or another
+// caption could change which frame that part of the wire belongs to.
+func clearWallStrip(g *layoutgraph.Graph, f *layoutgraph.Node, strip, box finishRect, wall int) bool {
+	for _, child := range g.Containers[f] {
+		a, b := child.BoundingBox(nil)
+		if strip.gap(finishRect{a.X, a.Y, b.X, b.Y}) < layoutgraph.NodeGap {
+			return false
+		}
+	}
+	for _, e := range g.Edges {
+		for _, p := range e.Points {
+			if strip.gap(finishBox(p, 0, 0)) <= 0 {
+				return false
+			}
+		}
+	}
+	// Leave room inside the new wall. A caption outside the old one
+	// only gains clearance.
+	if wall == 2 {
+		strip[0] -= label.PADDING
+	} else {
+		strip[2] += label.PADDING
+	}
+	for _, caption := range finishObstacles(g) {
+		if caption != box && strip.gap(caption) <= 0 {
+			return false
+		}
+	}
+	return true
 }

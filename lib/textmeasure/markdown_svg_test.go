@@ -1223,7 +1223,6 @@ func TestLayoutMarkdownCollapsesInlineWhitespace(t *testing.T) {
 		{name: "non-breaking spaces", markdown: "left&nbsp;&nbsp;right", want: "left\u00a0\u00a0right", lines: 1},
 	}
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			layout, err := textmeasure.LayoutMarkdown(tc.markdown, ruler, nil, nil, 16)
 			require.NoError(t, err)
@@ -1383,9 +1382,7 @@ func TestLayoutMarkdownRealAndHistoricalRegressionCorpus(t *testing.T) {
 	}
 
 	for _, fontFamily := range []d2fonts.FontFamily{d2fonts.SourceSansPro, d2fonts.HandDrawn} {
-		fontFamily := fontFamily
 		for _, tc := range tests {
-			tc := tc
 			t.Run(string(fontFamily)+"/"+tc.name, func(t *testing.T) {
 				t.Parallel()
 				ruler, err := textmeasure.NewRuler()
@@ -1507,4 +1504,21 @@ func FuzzLayoutMarkdownNative(f *testing.F) {
 		var parsed any
 		require.NoError(t, xml.Unmarshal([]byte(`<svg xmlns="http://www.w3.org/2000/svg">`+fragment+`</svg>`), &parsed))
 	})
+}
+
+func TestHighlightedCodePartialUnderline(t *testing.T) {
+	t.Parallel()
+	layout := textmeasure.MarkdownLayout{Width: 20, Height: 16, Primitives: []textmeasure.MarkdownPrimitive{
+		{Kind: textmeasure.MarkdownTextPrimitive, CodeLanguage: "json", X: 0, Y: 12, Width: 10, FontSize: 12, Text: "1"},
+		{Kind: textmeasure.MarkdownTextPrimitive, CodeLanguage: "json", X: 10, Y: 12, Width: 10, FontSize: 12, Text: ","},
+	}}
+	opts := textmeasure.MarkdownSVGOptions{CompactNumbers: true}
+	assert.Contains(t, layout.SVG(opts), "<tspan ")
+	// A partial underline paints the first token twice, with complementary
+	// clips. Both copies need the same origin to avoid moving the comma.
+	progress := 0.25
+	opts.UnderlineProgress = &progress
+	fragment := layout.SVG(opts)
+	assert.Equal(t, 2, strings.Count(fragment, `<text x="0" y="12"`))
+	assert.Contains(t, fragment, `<text x="10" y="12"`)
 }

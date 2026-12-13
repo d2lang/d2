@@ -227,9 +227,9 @@ type ParseError struct {
 	Errors       []d2ast.Error            `json:"errs"`
 }
 
-func Errorf(n d2ast.Node, f string, v ...interface{}) error {
+func Errorf(n d2ast.Node, f string, v ...any) error {
 	f = "%v: " + f
-	v = append([]interface{}{n.GetRange()}, v...)
+	v = append([]any{n.GetRange()}, v...)
 	return d2ast.Error{
 		Range:   n.GetRange(),
 		Message: fmt.Sprintf(f, v...),
@@ -254,7 +254,7 @@ func (pe *ParseError) Error() string {
 	return sb.String()
 }
 
-func (p *parser) errorf(start d2ast.Position, end d2ast.Position, f string, v ...interface{}) {
+func (p *parser) errorf(start d2ast.Position, end d2ast.Position, f string, v ...any) {
 	if p.halted || p.contextErr != nil {
 		return
 	}
@@ -264,7 +264,7 @@ func (p *parser) errorf(start d2ast.Position, end d2ast.Position, f string, v ..
 		End:   end,
 	}
 	f = "%v: " + f
-	v = append([]interface{}{r}, v...)
+	v = append([]any{r}, v...)
 	p.err.Errors = append(p.err.Errors, d2ast.Error{
 		Range:   r,
 		Message: fmt.Sprintf(f, v...),

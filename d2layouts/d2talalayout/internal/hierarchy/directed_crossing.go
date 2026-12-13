@@ -23,7 +23,7 @@ func optimizeDirectedCrossings(ctx context.Context, byLevel map[int][]*placement
 		widestLevel = max(widestLevel, len(nodes))
 		totalNodes += len(nodes)
 	}
-	if len(byLevel) < 2 || widestLevel <= 1 {
+	if len(byLevel) < 2 || (widestLevel <= 1 && !hasReorderableChildren(byLevel)) {
 		return nil
 	}
 	guard, err := limits.NewWorkGuard(ctx, "DirectedCrossings", limits.MaxEngineWorkUnits)
@@ -195,11 +195,19 @@ func orderLevelsByDFS(byLevel map[int][]*placementNode, topDown bool) {
 			}
 		}
 		if topDown {
-			add(pn.belows)
-			add(pn.aboves)
+			iterAllDescendants([]*placementNode{pn}, func(desc *placementNode) {
+				add(desc.belows)
+			})
+			iterAllDescendants([]*placementNode{pn}, func(desc *placementNode) {
+				add(desc.aboves)
+			})
 		} else {
-			add(pn.aboves)
-			add(pn.belows)
+			iterAllDescendants([]*placementNode{pn}, func(desc *placementNode) {
+				add(desc.aboves)
+			})
+			iterAllDescendants([]*placementNode{pn}, func(desc *placementNode) {
+				add(desc.belows)
+			})
 		}
 		nbs := scratch[start:]
 		xsort.Func(nbs, func(a, b *placementNode) int {
@@ -519,6 +527,21 @@ func transposeLevelTwoSided(nodes []*placementNode, byLevel map[int][]*placement
 	return nil
 }
 
+func hasReorderableChildren(byLevel map[int][]*placementNode) bool {
+	found := false
+	for _, row := range byLevel {
+		iterAllDescendants(row, func(pn *placementNode) {
+			if len(pn.children) > 1 && pn.optimizeChildrenCrossings {
+				found = true
+			}
+		})
+		if found {
+			return true
+		}
+	}
+	return false
+}
+
 func sortLevelByFixedNeighbors(nodes []*placementNode, useConnectionsAbove, useMedian bool) {
 	type entry struct {
 		node  *placementNode
@@ -528,27 +551,29 @@ func sortLevelByFixedNeighbors(nodes []*placementNode, useConnectionsAbove, useM
 	connectedSlots := make([]int, 0, len(nodes))
 	var adjRanks []int
 	for i, pn := range nodes {
-		adj := pn.aboves
-		if !useConnectionsAbove {
-			adj = pn.belows
-		}
-		if len(adj) == 0 {
+		adjRanks = adjRanks[:0]
+		iterAllDescendants([]*placementNode{pn}, func(desc *placementNode) {
+			adj := desc.aboves
+			if !useConnectionsAbove {
+				adj = desc.belows
+			}
+			for n := range adj {
+				adjRanks = append(adjRanks, n.rank)
+			}
+		})
+		if len(adjRanks) == 0 {
 			continue
 		}
 		var score float64
 		if useMedian {
-			adjRanks = adjRanks[:0]
-			for n := range adj {
-				adjRanks = append(adjRanks, n.rank)
-			}
 			xsort.Ordered(adjRanks)
 			score = weightedMedianRank(adjRanks)
 		} else {
 			sum := 0
-			for n := range adj {
-				sum += n.rank
+			for _, r := range adjRanks {
+				sum += r
 			}
-			score = float64(sum) / float64(len(adj))
+			score = float64(sum) / float64(len(adjRanks))
 		}
 		connected = append(connected, entry{node: pn, score: score})
 		connectedSlots = append(connectedSlots, i)

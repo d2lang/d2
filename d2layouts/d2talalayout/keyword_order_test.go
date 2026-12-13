@@ -25,9 +25,8 @@ var keywordOrderTrialLinks = []string{
 	"n11 -> n0\nn8 -> n1\nn0 -> n2\nn8 -> n3\nn12 -> n4\nn3 -> n5\nn3 -> n6\nn1 -> n10\nn3 -> n13\nn12 -> n14\nn1 -> n13\nn1 -> n6\nn0 -> n13\nn9 -> n4\nn9 -> n3\nn14 -> n6\nn7 -> n3\nn4 -> n10\n",
 }
 
-// selectedSeed lays source out with every configured seed, as Layout does
-// before its later passes, and returns the selected attempt with its graph and
-// input.
+// selectedSeed runs every configured seed without screening and returns
+// the selected attempt with its graph and input before later passes.
 func selectedSeed(t *testing.T, ctx context.Context, source string) (*d2graph.Graph, seedInput, seedResult) {
 	t.Helper()
 	g, _, err := d2compiler.Compile("", strings.NewReader(source), nil)

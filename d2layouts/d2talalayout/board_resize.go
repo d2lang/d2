@@ -418,6 +418,16 @@ func resizeSamplePlan(f *d2graph.Graph, first, last map[string]*d2graph.Object, 
 			}
 		}
 		plan[n] = box
+		var shiftPlan func(*d2graph.Object, float64, float64)
+		shiftPlan = func(o *d2graph.Object, dx, dy float64) {
+			for _, desc := range o.ChildrenArray {
+				if db := plan[desc]; db != nil {
+					db.TopLeft.X += dx
+					db.TopLeft.Y += dy
+				}
+				shiftPlan(desc, dx, dy)
+			}
+		}
 		for _, child := range n.ChildrenArray {
 			place(child, window)
 			c := plan[child]
@@ -425,8 +435,12 @@ func resizeSamplePlan(f *d2graph.Graph, first, last map[string]*d2graph.Object, 
 				// Keep an invisible switching child inside the parent's
 				// interpolated box instead of ballooning the parent into
 				// neighboring siblings before the fade-in window opens.
+				oldX, oldY := c.TopLeft.X, c.TopLeft.Y
 				c.TopLeft.X = max(x, min(max(x, x+box.Width-c.Width), c.TopLeft.X))
 				c.TopLeft.Y = max(y, min(max(y, y+box.Height-c.Height), c.TopLeft.Y))
+				if dx, dy := c.TopLeft.X-oldX, c.TopLeft.Y-oldY; dx != 0 || dy != 0 {
+					shiftPlan(child, dx, dy)
+				}
 				continue
 			}
 			// Different local motion can temporarily require more space than

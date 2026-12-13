@@ -825,7 +825,7 @@ func (p Placement) placeNodesByLevel(g *layoutgraph.Graph, byLevel map[int][]*pl
 					rightOver = math.Max(rightOver, math.Ceil(pn.graphNode.LoopOffsets[geo.Right]))
 				}
 				if j > 0 && leftOver > 0 {
-					pn.graphNode.MoveWithChildren(leftOver, 0)
+					translatePlacementNode(pn, leftOver, 0)
 					xOffset += leftOver
 				}
 				levelHeight = math.Max(levelHeight, pn.graphNode.Height)
@@ -840,10 +840,19 @@ func (p Placement) placeNodesByLevel(g *layoutgraph.Graph, byLevel map[int][]*pl
 		// move to center
 		center := layoutgraph.Nodes(nodes).Center()
 		center.Y = math.Ceil(center.Y)
-		for _, node := range nodes {
-			yDiff := math.Ceil(center.Y - node.Center().Y)
-			node.Translate(0, yDiff)
+		for _, pn := range byLevel[i] {
+			yDiff := math.Ceil(center.Y - pn.graphNode.Center().Y)
+			translatePlacementNode(pn, 0, yDiff)
 		}
+	}
+}
+
+func translatePlacementNode(pn *placementNode, dx, dy float64) {
+	if pn.graphNode != nil && pn.graphNode.TopLeft != nil {
+		pn.graphNode.Translate(dx, dy)
+	}
+	for _, child := range pn.children {
+		translatePlacementNode(child, dx, dy)
 	}
 }
 

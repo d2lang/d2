@@ -8,6 +8,7 @@ import (
 )
 
 func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2graph.Edge) {
+	d2graph.ResolveSequenceLifetimes(edges)
 	var events, spans, frames []*d2graph.Object
 	lanes := make(map[*d2graph.Object]int)
 	var visit func(*d2graph.Object)
@@ -30,6 +31,7 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 		}
 	}
 	visit(diagram)
+	lifetimes := sequenceLifetimes(spans)
 	last := make(map[*d2graph.Object]int)
 	var previous *d2graph.Object
 	var share bool
@@ -66,17 +68,42 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 		var current interval
 		var self bool
 		if it.Edge != nil {
-			left := 2 * lanes[it.Edge.Src.SequenceDiagramActor()]
-			right := 2 * lanes[it.Edge.Dst.SequenceDiagramActor()]
+			src, dst := it.Edge.Src.SequenceDiagramActor(), it.Edge.Dst.SequenceDiagramActor()
+			left, right := 2*lanes[src], 2*lanes[dst]
 			self = left == right
 			if self {
 				right++ // A self-call projects to the right of its participant.
 			}
 			current = interval{min(left, right), max(left, right)}
+			if len(lifetimes) != 0 {
+				sender, receiver, target := src, dst, it.Edge.Dst
+				if it.Edge.SrcArrow {
+					sender, receiver, target = dst, src, it.Edge.Src
+				}
+				if sender != receiver {
+					c.checkSequenceLifetime(lifetimes[sender], sender, "", it)
+				}
+				event := target.SequenceLifetimeEvent()
+				c.checkSequenceLifetime(lifetimes[receiver], receiver, event, it)
+				// A header or deletion cross occupies the participant itself.
+				// A self-delete's cross lands on the lower return leg, so
+				// another message can still meet its outgoing leg here.
+				if event != "" && !self {
+					if 2*lanes[receiver] == current.left {
+						current.left--
+					} else {
+						current.right++
+					}
+				}
+			}
 		} else if it.Object.IsSequenceDiagramCheckpoint() {
 			current = interval{-1, 2*len(lanes) + 1}
 		} else {
-			lane := 2 * lanes[it.Object.SequenceDiagramActor()]
+			actor := it.Object.SequenceDiagramActor()
+			if len(lifetimes) != 0 {
+				c.checkSequenceLifetime(lifetimes[actor], actor, "", it)
+			}
+			lane := 2 * lanes[actor]
 			current = interval{lane, lane}
 		}
 		for _, other := range row {

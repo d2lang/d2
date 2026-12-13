@@ -431,15 +431,11 @@ func prepareNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options EdgeL
 				type labelPeerCount struct {
 					node  *layoutgraph.Node
 					total int
-					from  int
 				}
 				var inlineCounts [8]labelPeerCount
 				inlineLen := 0
 				var edgeCounts map[*layoutgraph.Node]int
-				var fromCounts map[*layoutgraph.Node]int
 				hasMultipleLabels := false
-				var multiLabelNode *layoutgraph.Node
-				multiLabelInlineIdx := -1
 
 				if includeSizes {
 					for i, e := range node.Edges {
@@ -461,11 +457,6 @@ func prepareNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options EdgeL
 						if adjacentNodeReplacement == nodeReplacement {
 							continue
 						}
-						from := e.From
-						if semanticFrom, _, directed := e.DirectedEndpoints(); directed {
-							from = semanticFrom
-						}
-						isFrom := from == node
 						if edgeCounts == nil {
 							found := -1
 							for k := 0; k < inlineLen; k++ {
@@ -476,13 +467,9 @@ func prepareNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options EdgeL
 							}
 							if found >= 0 {
 								inlineCounts[found].total++
-								if isFrom {
-									inlineCounts[found].from++
-								}
 								if inlineCounts[found].total > 2 {
 									hasMultipleLabels = true
-									multiLabelNode = adjacentNodeReplacement
-									multiLabelInlineIdx = found
+									break
 								}
 								continue
 							}
@@ -491,48 +478,26 @@ func prepareNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options EdgeL
 								inlineLen++
 								inlineCounts[idx].node = adjacentNodeReplacement
 								inlineCounts[idx].total = 1
-								if isFrom {
-									inlineCounts[idx].from = 1
-								}
 								continue
 							}
 							edgeCounts = make(map[*layoutgraph.Node]int, inlineLen+4)
-							fromCounts = make(map[*layoutgraph.Node]int, inlineLen+4)
 							for k := 0; k < inlineLen; k++ {
 								edgeCounts[inlineCounts[k].node] = inlineCounts[k].total
-								if inlineCounts[k].from > 0 {
-									fromCounts[inlineCounts[k].node] = inlineCounts[k].from
-								}
 							}
-							multiLabelInlineIdx = -1
 						}
 						edgeCounts[adjacentNodeReplacement]++
-						if isFrom {
-							fromCounts[adjacentNodeReplacement]++
-						}
 						if edgeCounts[adjacentNodeReplacement] > 2 {
 							hasMultipleLabels = true
-							multiLabelNode = adjacentNodeReplacement
+							break
 						}
 					}
 				}
 
 				if hasMultipleLabels {
-					// If more edges are from this node to the target, use Left orientation
-					// Otherwise use Right orientation
-					var fromCount, totalCount int
-					if multiLabelInlineIdx >= 0 {
-						fromCount = inlineCounts[multiLabelInlineIdx].from
-						totalCount = inlineCounts[multiLabelInlineIdx].total
-					} else {
-						fromCount = fromCounts[multiLabelNode]
-						totalCount = edgeCounts[multiLabelNode]
-					}
-					if fromCount > totalCount/2 {
-						direction = geo.Left
-					} else {
-						direction = geo.Right
-					}
+					// evaluateNodeEdgeLength normalizes edgeDir to the edge's
+					// from -> to flow direction, so both endpoints must agree
+					// on geo.Right rather than inverting on fromCount.
+					direction = geo.Right
 					directionFactor = 10
 				} else {
 					// Default to bottom right if no multiple labeled edges

@@ -130,6 +130,8 @@ func routingCostsBitEqual(a, b layoutgraph.RoutingCostState) bool {
 
 // LayoutOptions configures one deterministic layout attempt.
 type LayoutOptions struct {
+	// CheckPlacement may stop an initial seed after the first alignment.
+	CheckPlacement           func(context.Context, *layoutgraph.Graph) error
 	PortLengths              map[layoutgraph.EntityID]float64
 	PrescaleCaps             map[layoutgraph.EntityID]placement.AxisPrescale
 	Seed                     int64
@@ -565,6 +567,12 @@ func (p *pipeline) runStagesFrom(ctx context.Context, startStage int, resumeChec
 			// pre-routing BinPack or the new route search.
 			p.resetFullLayoutRouteState()
 		}
+		if stageIndex == gapNormalizationStageIndex && p.preGapOptions.CheckPlacement != nil {
+			if err := p.preGapOptions.CheckPlacement(ctx, p.graph); err != nil {
+				return err
+			}
+			p.preGapOptions.CheckPlacement = nil
+		}
 		if stageIndex == gapNormalizationStageIndex && p.preGapOut != nil && p.stages == nil {
 			if cloned, cloneErr := layoutgraph.ClonePipelineState(ctx, p.graph); cloneErr == nil {
 				pendingPreGap = &PreGapCheckpoint{
@@ -723,6 +731,7 @@ func Layout(ctx context.Context, graph *layoutgraph.Graph, options LayoutOptions
 		if err != nil {
 			if attempt != nil && attempt.retrySplitJoin && !options.skipDirectedSplitJoins && !options.CompactHierarchySpacing {
 				options.skipDirectedSplitJoins = true
+				options.CheckPlacement = nil
 				continue
 			}
 			return nil, err

@@ -44,7 +44,7 @@ func bandCuts(g *layoutgraph.Graph, vertical bool) []bandCut {
 			spans = append(spans, span{lo, hi})
 		}
 	}
-	xsort.Func(spans, func(a, b span) int { return cmp.Compare(a.start, b.start) })
+	sort.Slice(spans, func(i, j int) bool { return cmp.Less(spans[i].start, spans[j].start) })
 	xsort.Ordered(tracks)
 	tracks = slices.Compact(tracks)
 	var cuts []bandCut
@@ -159,11 +159,6 @@ func compactEmptyBands(ctx context.Context, g *layoutgraph.Graph) (bool, error) 
 	if len(g.Nodes) < 2 || len(g.Edges) == 0 || g.HasFixedNode() {
 		return false, nil
 	}
-	for _, n := range g.Nodes {
-		if len(n.Nears) != 0 {
-			return false, nil
-		}
-	}
 	for _, e := range g.Edges {
 		if len(e.Points) < 2 || e.IsCurve {
 			return false, nil
@@ -187,6 +182,14 @@ func compactEmptyBands(ctx context.Context, g *layoutgraph.Graph) (bool, error) 
 	offset := func(p *geo.Point) geo.Point { return geo.Point{X: bandOffset(x, p.X), Y: bandOffset(y, p.Y)} }
 	save := func(p *geo.Point) { moves = append(moves, move{p, *p, offset(p)}) }
 	for _, n := range g.Nodes {
+		// The placer also infers proximity links inside a rigid block. A
+		// cut is safe when it translates both ends by exactly the same
+		// amount, preserving their relative position at every scale.
+		for near := range n.Nears {
+			if near == nil || near.Graph != g || near.TopLeft == nil || offset(n.TopLeft) != offset(near.TopLeft) {
+				return false, nil
+			}
+		}
 		save(n.TopLeft)
 	}
 	for _, e := range g.Edges {
