@@ -1957,34 +1957,7 @@ retry:
 			// Prevent exiting source port node at weird angles
 			if atSourcePort {
 				adjSN := &sgNodes[adjIdx]
-				adjX, adjY := adjSN.x, adjSN.y
-				validExit := sourcePort.directions.any(func(direction geo.Orientation) bool {
-					// When overlapped, the requirements are relaxed a little.
-					if overlap {
-						switch direction {
-						case geo.Top, geo.Bottom:
-							return adjY != leastY
-						case geo.Right, geo.Left:
-							return adjX != leastX
-						default:
-							return true
-						}
-					}
-
-					switch direction {
-					case geo.Top:
-						return adjY < leastY
-					case geo.Bottom:
-						return adjY > leastY
-					case geo.Right:
-						return adjX > leastX
-					case geo.Left:
-						return adjX < leastX
-					default:
-						return true
-					}
-				})
-				if !validExit {
+				if !sourcePort.directions.allowsStep(leastX, leastY, adjSN.x, adjSN.y, overlap) {
 					continue
 				}
 			}
@@ -2004,37 +1977,8 @@ retry:
 					continue
 				}
 				adjSN := &sgNodes[adjIdx]
-				adjX, adjY := adjSN.x, adjSN.y
-
-				// Prevent approaching target port node from weird angles. Coincident
-				// rounded ports can represent several sides of the same node, so one
-				// valid approach is enough.
-				validApproach := targetPort.directions.any(func(direction geo.Orientation) bool {
-					if overlap {
-						switch direction {
-						case geo.Top, geo.Bottom:
-							return adjY != leastY
-						case geo.Right, geo.Left:
-							return adjX != leastX
-						default:
-							return true
-						}
-					}
-
-					switch direction {
-					case geo.Top:
-						return adjY > leastY
-					case geo.Bottom:
-						return adjY < leastY
-					case geo.Right:
-						return adjX < leastX
-					case geo.Left:
-						return adjX > leastX
-					default:
-						return true
-					}
-				})
-				if !validApproach {
+				// Check the step away from the target port in reverse.
+				if !targetPort.directions.allowsStep(adjSN.x, adjSN.y, leastX, leastY, overlap) {
 					continue
 				}
 			}
