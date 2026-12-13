@@ -1006,7 +1006,7 @@ func (grid *optimizerPointGrid) reset(baseX, baseY, width, height int64) {
 
 // index returns the cell of lattice coordinates (rx, ry), or -1.
 func (grid *optimizerPointGrid) index(rx, ry float64) int {
-	if grid.width == 0 || !(rx >= -optimizerLatticeLimit && rx <= optimizerLatticeLimit) || !(ry >= -optimizerLatticeLimit && ry <= optimizerLatticeLimit) {
+	if !(math.Abs(rx) <= optimizerLatticeLimit && math.Abs(ry) <= optimizerLatticeLimit) {
 		return -1
 	}
 	dx := int64(rx) - grid.baseX
@@ -1144,15 +1144,16 @@ func (search *optimizerUnoccupiedSearch) point(pointX, pointY, rx, ry float64) (
 // cannot be the occupant away from both positions. ok is false where the
 // stepped check would take a path the counted check does not model.
 func (search *optimizerUnoccupiedSearch) canMove(x, y float64, scanOccupancy bool) (canMove bool, units uint64, ok bool) {
-	if !optimizerIndexFinite(x) || !optimizerIndexFinite(y) {
-		return false, 0, false
-	}
 	// A candidate is a rounded point lattice*cellSize; its lattice coordinate
 	// is then exactly x/cellSize. Anything else uses the hash memo.
 	cellSize := search.optim.cellSize
 	rx, ry := x/cellSize, y/cellSize
 	if rx != math.Trunc(rx) || ry != math.Trunc(ry) || math.Abs(x) >= optimizerValueLimit || math.Abs(y) >= optimizerValueLimit ||
 		rx*cellSize != x || ry*cellSize != y {
+		// The value bounds above already prove finiteness on the lattice.
+		if !optimizerIndexFinite(x) || !optimizerIndexFinite(y) {
+			return false, 0, false
+		}
 		rx = math.NaN()
 	}
 	answer, ok := search.point(x, y, rx, ry)
