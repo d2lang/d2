@@ -107,6 +107,14 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 			routed = append(routed, e)
 		}
 	}
+	// A square straddles its owner. Price the whole marker, including
+	// the half inside the box when routing between its children.
+	var sockets []*geo.Box
+	for _, o := range g.Objects {
+		if o.Port != nil && o.Port.Marker == "square" {
+			sockets = append(sockets, o.Box)
+		}
+	}
 	for _, e := range p.wires {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -163,7 +171,7 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 				}
 			}
 		}
-		e.Route = route(start, end, from, to, obstacles, existing)
+		e.Route = route(start, end, from, to, obstacles, sockets, existing)
 		// The visibility grid works on bounding boxes. Extend the final
 		// run to the actual outline of e.g. a hexagon or parallelogram.
 		traceEndpoint(e.Src, e.Route[0], e.Route[1])

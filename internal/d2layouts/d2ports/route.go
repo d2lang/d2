@@ -15,7 +15,7 @@ const (
 
 // route keeps the two attachment points fixed. The sides face out from the
 // endpoints, so the last segment travels opposite to endSide.
-func route(start, end *geo.Point, startSide, endSide string, obstacles []*geo.Box, existing [][]*geo.Point) []*geo.Point {
+func route(start, end *geo.Point, startSide, endSide string, obstacles, sockets []*geo.Box, existing [][]*geo.Point) []*geo.Point {
 	from, to := routeDirection(startSide), routeDirection(endSide)^1
 	if from == to {
 		a, b, u, v := start.X, end.X, start.Y, end.Y
@@ -27,7 +27,7 @@ func route(start, end *geo.Point, startSide, endSide string, obstacles []*geo.Bo
 		}
 		if a < b && u == v {
 			var penalty [2]float64
-			routeCosts(penalty[:], []float64{a, b}, []float64{u}, from >= 2, obstacles, existing)
+			routeCosts(penalty[:], []float64{a, b}, []float64{u}, from >= 2, obstacles, sockets, existing)
 			if penalty[0] == 0 {
 				return []*geo.Point{start, end}
 			}
@@ -67,8 +67,8 @@ func route(start, end *geo.Point, startSide, endSide string, obstacles []*geo.Bo
 	dist := make([]float64, 4*w*h+1)
 	prev := make([]int, len(dist))
 	prices := make([]float64, 2*w*h)
-	routeCosts(prices[:w*h], xs, ys, false, obstacles, existing)
-	routeCosts(prices[w*h:], ys, xs, true, obstacles, existing)
+	routeCosts(prices[:w*h], xs, ys, false, obstacles, sockets, existing)
+	routeCosts(prices[w*h:], ys, xs, true, obstacles, sockets, existing)
 	first := len(dist) - 1
 	q := routeQueue{{state: first}}
 	for len(q) > 0 {
@@ -202,7 +202,7 @@ func routeTracks(tracks []float64, a, b, source, target float64) []float64 {
 // Project obstacles and previous connections onto the grid one axis at a
 // time. Only enumerate grid segments within each feature's footprint instead
 // of scanning the entire board for every step in the search.
-func routeCosts(costs, xs, ys []float64, vertical bool, boxes []*geo.Box, existing [][]*geo.Point) {
+func routeCosts(costs, xs, ys []float64, vertical bool, boxes, sockets []*geo.Box, existing [][]*geo.Point) {
 	project := func(p *geo.Point) (float64, float64) {
 		if vertical {
 			return p.Y, p.X
@@ -242,6 +242,13 @@ func routeCosts(costs, xs, ys []float64, vertical bool, boxes []*geo.Box, existi
 			w, h = h, w
 		}
 		charge(x, x+w, y, y+h, shapeGap, true)
+	}
+	// Use the existing grid. Adding two tracks per socket would crowd
+	// out the lanes between boxes on large boards. A square projects
+	// the same distance along either axis.
+	for _, box := range sockets {
+		x, y := project(box.TopLeft)
+		charge(x, x+box.Width, y, y+box.Height, box.Width, true)
 	}
 	for _, line := range existing {
 		for i := 1; i < len(line); i++ {
