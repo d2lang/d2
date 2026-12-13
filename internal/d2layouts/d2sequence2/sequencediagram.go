@@ -432,13 +432,14 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) {
 			right[i] = math.Max(right[i], float64(p.LabelDimensions.Width)/2+framePadding)
 		}
 	}
-	steps := make([]float64, n-1)
-	for i := range steps {
-		steps[i] = right[i] + left[i+1] + d.hgap
-		if d.graph.Root.HorizontalGap == nil && d.graph.Root.GridGap == nil {
-			steps[i] = math.Max(steps[i], defaultLaneStep)
-		}
+	// A message constrains the distance between its endpoints. Collect
+	// these lower bounds before placing any lane, so an earlier long call
+	// cannot permanently enlarge a gap already covered by a later short one.
+	type constraint struct {
+		from     int
+		distance float64
 	}
+	incoming := make([][]constraint, n)
 	for _, it := range d.timeline {
 		if it.edge == nil {
 			continue
@@ -462,28 +463,30 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) {
 				want += activationWidth(endpoint)/2 + offset
 			}
 		}
-		have := 0.
-		for i := lo; i < hi; i++ {
-			have += steps[i]
+		incoming[hi] = append(incoming[hi], constraint{lo, want})
+	}
+	// Every constraint points to the right. Choosing the earliest legal
+	// center in actor order therefore yields the minimum total width.
+	centers := make([]float64, n)
+	centers[0] = left[0]
+	for i := 1; i < n; i++ {
+		step := right[i-1] + left[i] + d.hgap
+		if d.graph.Root.HorizontalGap == nil && d.graph.Root.GridGap == nil {
+			step = math.Max(step, defaultLaneStep)
 		}
-		if want > have {
-			for i := lo; i < hi; i++ {
-				steps[i] += (want - have) / float64(hi-lo)
-			}
+		centers[i] = centers[i-1] + step
+		for _, c := range incoming[i] {
+			centers[i] = math.Max(centers[i], centers[c.from]+c.distance)
 		}
 	}
-	x := left[0]
 	titleHeight := 0.
 	if d.graph.Root.HasLabel() {
 		titleHeight = float64(d.graph.Root.LabelDimensions.Height) + padding
 	}
 	for i, a := range d.lanes {
 		margin, _ := a.Spacing()
-		a.TopLeft = geo.NewPoint(x-a.Width/2, titleHeight+headerHeight-a.Height-margin.Bottom)
+		a.TopLeft = geo.NewPoint(centers[i]-a.Width/2, titleHeight+headerHeight-a.Height-margin.Bottom)
 		a.ZIndex = 3
-		if i < len(steps) {
-			x += steps[i]
-		}
 	}
 }
 
