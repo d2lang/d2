@@ -42,13 +42,10 @@ type candidateOrdering struct {
 	saved    []geo.Point
 }
 
-// prepare fills o.trials and o.order for currPacking's candidate positions
-// and reports whether the ordering applies. It does not apply when the graph
-// has clusters or sequences: a commit then also synchronizes them, which can
-// move other nodes, so the score after the commit need not be the score of
-// the translated geometry. Without them a commit's only change is its
-// operation (BinPack's transactions do not affect containers), and nothing
-// else moves before the checks and the score.
+// prepare fills o.trials and o.order for currPacking's candidate positions.
+// A transaction here only moves the packing and synchronizes groups.
+// Score translations directly when there are no groups to synchronize
+// or a leaf sweep can perform the synchronization just once.
 func (o *candidateOrdering) prepare(
 	txn *layoutgraph.Transaction,
 	g *layoutgraph.Graph,
@@ -61,7 +58,7 @@ func (o *candidateOrdering) prepare(
 ) (bool, error) {
 	o.trials = o.trials[:0]
 	o.order = o.order[:0]
-	if candidateOrderingDisabled || len(g.Clusters) != 0 || len(g.Sequences) != 0 {
+	if candidateOrderingDisabled || len(g.Sequences) != 0 {
 		return false, nil
 	}
 	for _, n := range currPacking {
@@ -72,6 +69,17 @@ func (o *candidateOrdering) prepare(
 	}
 	// All positions are saved before any moves: nodes that share a top-left
 	// point are translated once each, as the commit's operation does.
+	var sweep layoutgraph.LeafSweep
+	var batched bool
+	if len(currPacking) == 1 && len(candidates) >= 12 && len(g.Nodes) >= 8 {
+		if len(g.Clusters) > 0 {
+			defer txn.Rollback()
+		}
+		sweep, batched = txn.PrepareLeafSweep(currPacking[0])
+	}
+	if !batched && len(g.Clusters) != 0 {
+		return false, nil
+	}
 	o.saved = o.saved[:0]
 	for _, n := range currPacking {
 		o.saved = append(o.saved, *n.TopLeft)
@@ -86,7 +94,11 @@ func (o *candidateOrdering) prepare(
 		for _, n := range currPacking {
 			o.topLefts = append(o.topLefts, geo.Point{X: n.TopLeft.X + offsetX, Y: n.TopLeft.Y + offsetY})
 		}
-		if txn.PlacementRejected(currPacking, o.topLefts) {
+		if batched {
+			if sweep.Rejects(o.topLefts[0]) {
+				continue
+			}
+		} else if txn.PlacementRejected(currPacking, o.topLefts) {
 			continue
 		}
 		for _, n := range currPacking {
