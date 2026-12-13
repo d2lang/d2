@@ -411,6 +411,20 @@ func runParallelTrials(ctx context.Context, n int, shared *layoutgraph.Graph, ru
 	return true
 }
 
+// runTrialGroups divides the trial workers among independent candidates
+// that may each start further trials. A worker serving several candidates
+// in sequence always gives each of them a single slot.
+func runTrialGroups(ctx context.Context, n int, run func(context.Context, int)) bool {
+	workers, _ := ctx.Value(trialWorkersKey{}).(int)
+	return runParallelTrials(ctx, n, nil, func(i int) {
+		slots := workers / n
+		if i < workers%n {
+			slots++
+		}
+		run(context.WithValue(ctx, trialWorkersKey{}, max(1, slots)), i)
+	})
+}
+
 func finishConfigured(workCtx context.Context, graph *d2graph.Graph, input seedInput, seeds []int64, concurrency int, twoWayFlows *atomic.Bool, reserve seedSketch, selected *seedResult) error {
 	workCtx = context.WithValue(workCtx, trialWorkersKey{}, concurrency)
 	best := *selected
