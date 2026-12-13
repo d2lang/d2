@@ -55,3 +55,31 @@ func TestPooledRouteScratchIsBounded(t *testing.T) {
 		}
 	}
 }
+
+func TestOversizedOVGStorage(t *testing.T) {
+	const limit = min(maxPooledRouteSearchNodes, 16384)
+	g := newBuildOVG(nil, nil)
+	g.Nodes = make([]*OVGNode, 0, limit+1)
+	g.Edges = make([]*OVGEdge, 0, 2*limit+1)
+	for i := range limit + 1 {
+		g.newSlabNode(float64(i), 0)
+	}
+	g.resetStorage()
+	if g.Nodes != nil || g.OccupiedPoints != nil || g.Edges != nil || len(g.slabs) != limit/ovgSlabSize {
+		t.Fatal("unexpected retained storage")
+	}
+	for _, s := range g.slabs {
+		if s.nodes[0].node.Point != nil {
+			t.Fatal("retained node pointer")
+		}
+	}
+	for _, s := range g.slabs[len(g.slabs):cap(g.slabs)] {
+		if s != nil {
+			t.Fatal("retained excess slab")
+		}
+	}
+	g.initBuild(nil, nil)
+	if g.OccupiedPoints == nil || g.newSlabNode(1, 1).X != 1 {
+		t.Fatal("failed to reuse the retained slabs")
+	}
+}

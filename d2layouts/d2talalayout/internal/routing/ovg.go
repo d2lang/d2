@@ -93,12 +93,27 @@ var ovgPool = typedpool.New(func() *OVG { return new(OVG) })
 // have been copied out. Keep only cleared storage. In particular, ports,
 // caches, and the build guard must not keep the layout graph alive.
 func (g *OVG) recycle() {
+	g.resetStorage()
+	ovgPool.Put(g)
+}
+
+func (g *OVG) resetStorage() {
 	// Cap the retained slabs at roughly 3.5 MiB on native targets.
+	// A large graph can still return its first slabs. Discard oversized
+	// backing arrays and the remaining slabs, including their pointers.
 	const limit = min(maxPooledRouteSearchNodes, 16384)
-	if cap(g.Nodes) > limit || cap(g.Edges) > 2*limit || len(g.OccupiedPoints) > limit || len(g.slabs) > limit/ovgSlabSize {
-		return
+	if cap(g.Nodes) > limit || len(g.OccupiedPoints) > limit {
+		g.Nodes, g.OccupiedPoints = nil, nil
 	}
-	for _, s := range g.slabs[:max(g.nodeChunks, g.edgeChunks, g.listChunks)] {
+	if cap(g.Edges) > 2*limit {
+		g.Edges = nil
+	}
+	if n := limit / ovgSlabSize; len(g.slabs) > n {
+		clear(g.slabs[n:])
+		g.slabs = g.slabs[:n]
+	}
+	used := max(g.nodeChunks, g.edgeChunks, g.listChunks)
+	for _, s := range g.slabs[:min(len(g.slabs), used)] {
 		*s = ovgSlab{}
 	}
 	clear(g.OccupiedPoints)
@@ -110,7 +125,6 @@ func (g *OVG) recycle() {
 		Edges:          g.Edges[:0],
 		OccupiedPoints: g.OccupiedPoints,
 	}
-	ovgPool.Put(g)
 }
 
 // newSlabEdge is NewOVGEdge(from, to) carved from the OVG's edge chunk.
