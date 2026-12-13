@@ -360,6 +360,13 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		originalX, originalY := shape.Pos.X, shape.Pos.Y
 		adjustedX := shape.Pos.X + xOffset
 		adjustedY := shape.Pos.Y + yOffset
+		if shape.SequenceRole == "delete" {
+			if shape.StrokeWidth > 0 && color.PaintVisibleThroughout(shape.Stroke) {
+				x, y := a.calibrateXY(float64(adjustedX+shape.Width/2), float64(adjustedY+shape.Height/2))
+				a.canvas.Set(int(x), int(y), "X")
+			}
+			continue
+		}
 		log.Debug(ctx, "position adjusted", slog.Float64("originalX", float64(originalX)), slog.Float64("originalY", float64(originalY)), slog.Int("newX", adjustedX), slog.Int("newY", adjustedY))
 
 		preserveWidth := hasConnectionsAtRightEdge(shape, diagram.Connections, a.fw)

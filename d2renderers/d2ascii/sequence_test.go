@@ -8,9 +8,38 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2ascii"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/log"
+	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
+
+func TestSequenceDeleteArrowAndCross(t *testing.T) {
+	d := d2target.NewDiagram()
+	d.Shapes = []d2target.Shape{{
+		ID: "worker.delete", Type: d2target.ShapeText, SequenceRole: "delete",
+		Pos: d2target.Point{X: 94, Y: 46}, Width: 16, Height: 16, Opacity: 1, Stroke: "B1", StrokeWidth: 2,
+	}}
+	c := d2target.BaseConnection()
+	c.ID, c.SequenceRole, c.Dst, c.DstArrow = "stop", "message", "worker.delete", d2target.TriangleArrowhead
+	c.Route = []*geo.Point{{X: 10, Y: 54}, {X: 94, Y: 54}}
+	d.Connections = []d2target.Connection{*c}
+	// Depending on the lane position, the near edge and the center of
+	// the marker can round to either the same cell or neighboring cells.
+	for _, x := range []int{94, 97} {
+		d.Shapes[0].Pos.X = x
+		d.Connections[0].Route[1].X = float64(x)
+		for charset, want := range map[d2ascii.Charset]string{d2ascii.ASCII: ">X", d2ascii.Unicode: "▶X"} {
+			out, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: charset})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasSuffix(strings.TrimSpace(string(out)), want) {
+				t.Fatalf("missing delete arrow and cross %q in %q", want, out)
+			}
+		}
+	}
+}
 
 func TestSequenceBranchCaptionsAndRoutes(t *testing.T) {
 	const source = `shape: sequence-diagram

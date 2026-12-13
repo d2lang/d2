@@ -1786,7 +1786,15 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 		if double {
 			writer.element(rect(0, 0, d2target.INNER_BORDER_OFFSET, "transparent", "", ""))
 		}
-	case d2target.ShapeText, d2target.ShapeCode:
+	case d2target.ShapeText:
+		if targetShape.SequenceRole == "delete" {
+			el := svgtheme.NewThemableElement("path", inlineTheme)
+			el.D = shapePathData(targetShape.SequenceDeletePath())
+			el.Fill, el.Stroke = color.None, stroke
+			el.Style = style + "stroke-linecap:round"
+			writer.element(el)
+		}
+	case d2target.ShapeCode:
 	case d2target.ShapeHexagon:
 		if targetShape.ThreeDee {
 			fmt.Fprint(writer, render3DHexagon(resourceHash, targetShape, inlineTheme))
