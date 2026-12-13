@@ -709,7 +709,7 @@ func validateEngineGraphWith(ctx context.Context, location string, graph *Graph,
 			return fmt.Errorf("TALA engine topology references exceed limit %d", maxEngineTopologyReferences)
 		}
 		referenceCount++
-		return guard.Step()
+		return guard.StepInline()
 	}
 	accountSpareCapacity := func(kind string, length, capacity int) error {
 		if capacity < length {
@@ -1394,7 +1394,7 @@ func validateEngineGraphWith(ctx context.Context, location string, graph *Graph,
 			child := childBuffer[frame.begin+frame.index]
 			childSlot := childSlots[frame.begin+frame.index]
 			frame.index++
-			if err := guard.Step(); err != nil {
+			if err := guard.StepInline(); err != nil {
 				return err
 			}
 			switch colorOf(child, childSlot) {

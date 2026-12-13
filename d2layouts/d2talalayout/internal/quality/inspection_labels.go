@@ -92,7 +92,7 @@ func measureLabels(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGuard
 			return err
 		}
 		for _, other := range labels[:i] {
-			if err := guard.Step(); err != nil {
+			if err := guard.StepInline(); err != nil {
 				return err
 			}
 			if boxesOverlapWithPadding(placed.box, other.box, 0) {
@@ -101,7 +101,7 @@ func measureLabels(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGuard
 			}
 		}
 		for _, node := range g.Nodes {
-			if err := guard.Step(); err != nil {
+			if err := guard.StepInline(); err != nil {
 				return err
 			}
 			if node.IsInvisible {
@@ -148,7 +148,7 @@ func measureLabels(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGuard
 			issues.add(placed.item, nodeItem(node), 1, occludesShape && (placed.onLoop() || len(node.LoopOffsets) != 0))
 		}
 		for _, edge := range visibleEdges {
-			if err := guard.Step(); err != nil {
+			if err := guard.StepInline(); err != nil {
 				return err
 			}
 			if edge == placed.edge || edge.IsCurve {
@@ -156,7 +156,7 @@ func measureLabels(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGuard
 			}
 			overlap := false
 			for j := 1; j < len(edge.Points); j++ {
-				if err := guard.Step(); err != nil {
+				if err := guard.StepInline(); err != nil {
 					return err
 				}
 				if segmentEntersBox(placed.box, edge.Points[j-1], edge.Points[j]) {
