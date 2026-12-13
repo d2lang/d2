@@ -111,6 +111,8 @@ export interface CompileOptions extends RenderOptions {
   animateDuration?: number;
   /** Layout engine to use [default: 'dagre'] */
   layout?: "dagre" | "elk" | "tala";
+  /** Reuse up to four recent TALA layouts for single-board edits in this instance. Disabled by default. */
+  layoutCache?: boolean;
   /** A byte array containing .ttf file to use for the regular font. If none provided, Source Sans Pro Regular is used. */
   fontRegular?: Uint8Array;
   /** A byte array containing .ttf file to use for the italic font. If none provided, Source Sans Pro Italic is used. */

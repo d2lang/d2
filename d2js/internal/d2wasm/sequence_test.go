@@ -8,7 +8,7 @@ import (
 )
 
 func TestSequenceV2WASMCompile(t *testing.T) {
-	call := wrapWASMCall(Compile)
+	call := wrapWASMCall(NewD2API().Compile)
 	defer call.Release()
 	request, err := json.Marshal(CompileRequest{Opts: &CompileOptions{}, FS: map[string]string{"index": `shape: sequence-diagram {
   mirrored: true; numbered: true
