@@ -201,12 +201,22 @@ type messageLines struct {
 // identifiers, non-breaking spaces, and grapheme clusters intact.
 func breakpoints(line string) []int {
 	var ends []int
-	graphemes := uniseg.NewGraphemes(line)
 	const identifierPunctuation = "/\\-_@"
 	checkTokens := strings.ContainsAny(line, identifierPunctuation)
 	var tokenEnd, opaqueEnd int
-	for graphemes.Next() {
-		start, end := graphemes.Positions()
+	// Scan graphemes and line boundaries independently. The combined
+	// iterator also links in the Unicode word and sentence tables.
+	graphemeState, lineState, lineEnd := -1, -1, 0
+	for end := 0; end < len(line); {
+		start := end
+		cluster, _, _, state := uniseg.FirstGraphemeClusterInString(line[start:], graphemeState)
+		graphemeState = state
+		end += len(cluster)
+		for lineEnd < end {
+			segment, _, _, state := uniseg.FirstLineSegmentInString(line[lineEnd:], lineState)
+			lineState = state
+			lineEnd += len(segment)
+		}
 		// Unicode permits breaks between CJK characters even inside a URL.
 		// Check each token once, keeping adjacent prose free to wrap.
 		if checkTokens && start >= tokenEnd {
@@ -218,7 +228,7 @@ func breakpoints(line string) []int {
 				opaqueEnd = tokenEnd
 			}
 		}
-		if end < opaqueEnd || end == len(line) || graphemes.LineBreak() == uniseg.LineDontBreak {
+		if end < opaqueEnd || end == len(line) || end != lineEnd {
 			continue
 		}
 		last, _ := utf8.DecodeLastRuneInString(line[:end])
