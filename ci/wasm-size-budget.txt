@@ -100,5 +100,10 @@
 # measured 13,050,143 raw and 4,417,294 Brotli bytes in PR #3315 CI, merged
 # with master at 6d9c575. Allow ~1%. Removing dagre and ELK for 1.0 should
 # win this room back.
-raw 13180000
-brotli 4460000
+# Since that measurement, TALA layout changes through #3339 and sequence
+# layout, wrapping, lifetime validation and rich labels in #3342 brought
+# CI to 13,289,791 raw / 4,482,943 Brotli at 34f13fb. The sequence wrapper
+# now scans only grapheme and line breaks so the unused Unicode word and
+# sentence tables stay out of the module. Keep less than 1% over that build.
+raw 13350000
+brotli 4500000
