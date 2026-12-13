@@ -448,14 +448,22 @@ type directedOVGSegment struct {
 	from, to *OVGNode
 }
 
+// Avoid clearing one unusually long route's storage on every later edge.
+const maxRetainedSegments = 4096
+
 type RouteChecker struct {
 	mem     map[directedOVGSegment]bool
 	compute func(from, to *OVGNode) (bool, error)
 }
 
-func newFallibleRouteChecker(compute func(from, to *OVGNode) (bool, error)) *RouteChecker {
+func (router *ovgEdgeRouter) newFallibleRouteChecker(compute func(from, to *OVGNode) (bool, error)) *RouteChecker {
+	if router.segmentSharing == nil || len(router.segmentSharing) > maxRetainedSegments {
+		router.segmentSharing = make(map[directedOVGSegment]bool)
+	} else {
+		clear(router.segmentSharing)
+	}
 	return &RouteChecker{
-		mem:     make(map[directedOVGSegment]bool),
+		mem:     router.segmentSharing,
 		compute: compute,
 	}
 }
@@ -478,9 +486,14 @@ type routeCrossingCounter struct {
 	compute func(from, to *OVGNode) (int, error)
 }
 
-func newRouteCrossingCounter(compute func(from, to *OVGNode) (int, error)) *routeCrossingCounter {
+func (router *ovgEdgeRouter) newRouteCrossingCounter(compute func(from, to *OVGNode) (int, error)) *routeCrossingCounter {
+	if router.segmentCrossings == nil || len(router.segmentCrossings) > maxRetainedSegments {
+		router.segmentCrossings = make(map[directedOVGSegment]int)
+	} else {
+		clear(router.segmentCrossings)
+	}
 	return &routeCrossingCounter{
-		mem:     make(map[directedOVGSegment]int),
+		mem:     router.segmentCrossings,
 		compute: compute,
 	}
 }
@@ -632,7 +645,7 @@ func (router *ovgEdgeRouter) slingshot(ctx context.Context, gEdge *layoutgraph.E
 		return nil, 0.0, nil
 	}
 
-	occupiedRouteChecker := newFallibleRouteChecker(func(from, to *OVGNode) (bool, error) {
+	occupiedRouteChecker := router.newFallibleRouteChecker(func(from, to *OVGNode) (bool, error) {
 		var overlappingEdges []*layoutgraph.Edge
 		overlappingRoutes, err := router.findOverlappingRoutes(from, to)
 		if err != nil {
@@ -657,7 +670,7 @@ func (router *ovgEdgeRouter) slingshot(ctx context.Context, gEdge *layoutgraph.E
 		return len(overlappingEdges) > 0 && !canOverlap, nil
 	})
 
-	crossedRouteCounter := newRouteCrossingCounter(func(from, to *OVGNode) (int, error) {
+	crossedRouteCounter := router.newRouteCrossingCounter(func(from, to *OVGNode) (int, error) {
 		return router.edgeSet.countIntersectionsUpToGuarded(NewOVGEdge(from, to), router.work, 8)
 	})
 

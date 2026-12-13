@@ -171,3 +171,25 @@ func TestRecycledOVGKeepsRoutePoints(t *testing.T) {
 		}
 	}
 }
+
+func TestSlingshotMemosResetPerEdge(t *testing.T) {
+	var router ovgEdgeRouter
+	a, b := new(OVGNode), new(OVGNode)
+	for i := range 2 {
+		blocked := router.newFallibleRouteChecker(func(from, to *OVGNode) (bool, error) { return (from == a) == (i == 0), nil })
+		crossings := router.newRouteCrossingCounter(func(from, to *OVGNode) (int, error) {
+			if from == a {
+				return i, nil
+			}
+			return i + 1, nil
+		})
+		for j, seg := range [][2]*OVGNode{{a, b}, {b, a}} {
+			if got, err := blocked.check(seg[0], seg[1]); err != nil || got != (i == j) {
+				t.Fatalf("edge %d direction %d: blocked %v (%v)", i, j, got, err)
+			}
+			if got, err := crossings.count(seg[0], seg[1]); err != nil || got != i+j {
+				t.Fatalf("edge %d direction %d: crossings %d (%v)", i, j, got, err)
+			}
+		}
+	}
+}

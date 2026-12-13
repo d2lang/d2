@@ -45,6 +45,11 @@ func returnPortMap(m map[geo.Point]bool) {
 edge is already in some route or if it intersects with other routes.
 */
 type ovgEdgeRouter struct {
+	// A worker routes one edge at a time. Reuse the maps across slingshots,
+	// clearing both before testing the next edge against the updated routes.
+	segmentSharing   map[directedOVGSegment]bool
+	segmentCrossings map[directedOVGSegment]int
+
 	bound            *flavorBound
 	flavor           RouteGenerationFlavor
 	graph            *layoutgraph.Graph
