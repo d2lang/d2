@@ -122,9 +122,12 @@ func getConnectionBoundaries(rd RouteDrawer, srcID, dstID string) (frmShapeBound
 			if shape.ID == srcID {
 				tl, br := rd.GetBoundaryForShape(shape)
 				frmShapeBoundary = *NewBoundary(tl, br)
-			} else if shape.ID == dstID {
+				frmShapeBoundary.port = shape.PortMarker != ""
+			}
+			if shape.ID == dstID && (srcID != dstID || shape.PortMarker != "") {
 				tl, br := rd.GetBoundaryForShape(shape)
 				toShapeBoundary = *NewBoundary(tl, br)
+				toShapeBoundary.port = shape.PortMarker != ""
 			}
 		}
 	}

@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
-	imagecolor "image/color"
 	"math"
 	"slices"
 	"strconv"
@@ -19,8 +18,8 @@ import (
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/internal/color"
 	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
+	"github.com/d2lang/d2/internal/d2layouts/talapaint"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -285,7 +284,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 				n.IsInvisible = true
 			}
 		}
-		if !n.IsInvisible && invisibleLabel(obj) && !hasNonBodyVisuals(obj) && (unpaintedBody(obj, g) || camouflagedSpacer(obj, g, hasEdges)) {
+		if !n.IsInvisible && talapaint.BodyOnly(obj) && (unpaintedBody(obj, g) || camouflagedSpacer(obj, g, hasEdges)) {
 			n.IsInvisible = true
 		}
 
@@ -314,7 +313,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 			// three sRGB channel levels, including a 99% opaque face.
 			covers := 255-float64(low)*opacity <= 3
 			n.StepPaint = &layoutgraph.StepPaint{Order: i + 1, ZIndex: obj.ZIndex, Opaque: covers}
-			unpaintedSteps[obj] = high == 0 && invisibleOutline(obj) && !hasFillPattern(obj, g)
+			unpaintedSteps[obj] = high == 0 && talapaint.InvisibleOutline(obj) && !hasFillPattern(obj, g)
 		}
 		if obj.NearKey != nil {
 			if len(obj.NearKey.Path) > maxInputTreeDepth {
@@ -601,44 +600,8 @@ func toLayoutNestedAnchor(anchor nestedhints.EndpointAnchor) layoutgraph.NestedA
 	}
 }
 
-// Unspecified and theme paints take their opaque defaults. A gradient with
-// clear stops throughout paints no body; the least opaque stop limits how
-// much of the whole face can cover for a neighboring annotation.
 func paintAlphaRange(paint *d2graph.Scalar) (uint8, uint8) {
-	if paint == nil {
-		return 255, 255
-	}
-	alpha := func(value string) uint8 {
-		if c, ok := color.ParseRGBA(value); ok {
-			return c.A
-		}
-		return 255
-	}
-	if color.IsGradient(paint.Value) {
-		g, err := color.ParseGradient(paint.Value)
-		if err != nil {
-			return 0, 255
-		}
-		low, high := uint8(255), uint8(0)
-		for _, stop := range g.ColorStops {
-			a := alpha(stop.Color)
-			low, high = min(low, a), max(high, a)
-		}
-		return low, high
-	}
-	a := alpha(paint.Value)
-	return a, a
-}
-
-func invisibleOutline(obj *d2graph.Object) bool {
-	if obj.Style.StrokeWidth != nil {
-		width, err := strconv.ParseFloat(obj.Style.StrokeWidth.Value, 64)
-		if err == nil && width+obj.Style.StrokeWidth.TweenOffset <= 0 {
-			return true
-		}
-	}
-	_, high := paintAlphaRange(obj.Style.Stroke)
-	return high == 0
+	return talapaint.AlphaRange(paint)
 }
 
 func hasFillPattern(obj *d2graph.Object, g *d2graph.Graph) bool {
@@ -654,54 +617,12 @@ func hasFillPattern(obj *d2graph.Object, g *d2graph.Graph) bool {
 	return false
 }
 
-func invisibleLabel(obj *d2graph.Object) bool {
-	if obj.Label.Value == "" {
-		return true
-	}
-	if obj.Language != "" || obj.SQLTable != nil || obj.Class != nil || obj.LabelFill != nil {
-		return false
-	}
-	_, high := paintAlphaRange(obj.Style.FontColor)
-	return high == 0
-}
-
-func hasNonBodyVisuals(obj *d2graph.Object) bool {
-	if obj.Icon != nil || obj.Annotation != nil || obj.LabelFill != nil {
-		return true
-	}
-	if obj.Link != nil && obj.Link.Value != "" {
-		return true
-	}
-	if obj.Tooltip != nil && obj.Tooltip.Value != "" {
-		return true
-	}
-	if obj.SQLTable != nil || obj.Class != nil || obj.Language != "" {
-		return true
-	}
-	switch strings.ToLower(obj.Shape.Value) {
-	case d2target.ShapeImage, d2target.ShapeClass, d2target.ShapeSQLTable, d2target.ShapeCode:
-		return true
-	}
-	return false
-}
-
 func isTrueScalar(scalar *d2graph.Scalar) bool {
 	if scalar == nil {
 		return false
 	}
 	v, err := strconv.ParseBool(scalar.Value)
 	return err == nil && v
-}
-
-func solidOpaqueRGBA(paint *d2graph.Scalar) (imagecolor.NRGBA, bool) {
-	if paint == nil || color.IsGradient(paint.Value) {
-		return imagecolor.NRGBA{}, false
-	}
-	rgba, ok := color.ParseRGBA(paint.Value)
-	if !ok || rgba.A != 255 {
-		return imagecolor.NRGBA{}, false
-	}
-	return rgba, true
 }
 
 // camouflagedSpacer reports whether an edgeless, unlabelled leaf has an opaque
@@ -725,26 +646,17 @@ func camouflagedSpacer(obj *d2graph.Object, g *d2graph.Graph, hasEdges map[*d2gr
 			return false
 		}
 	}
-	fillRGBA, ok := solidOpaqueRGBA(obj.Style.Fill)
-	if !ok {
+	bg := talapaint.MatchingBackground(obj)
+	if bg == nil || obj.ZIndex != 0 {
 		return false
 	}
-	bg := obj.Parent
-	for bg != nil {
-		if bg.ZIndex != 0 {
+	for p := obj.Parent; ; p = p.Parent {
+		if p.ZIndex != 0 || hasFillPattern(p, g) {
 			return false
 		}
-		if bg.Style.Fill != nil {
-			_, high := paintAlphaRange(bg.Style.Fill)
-			if high == 0 && !hasFillPattern(bg, g) {
-				bg = bg.Parent
-				continue
-			}
+		if p == bg {
+			break
 		}
-		break
-	}
-	if bg == nil || hasFillPattern(bg, g) || obj.ZIndex != 0 {
-		return false
 	}
 	if bg.Style.Opacity != nil {
 		f, err := strconv.ParseFloat(bg.Style.Opacity.Value, 64)
@@ -752,20 +664,12 @@ func camouflagedSpacer(obj *d2graph.Object, g *d2graph.Graph, hasEdges map[*d2gr
 			return false
 		}
 	}
-	bgRGBA, ok := solidOpaqueRGBA(bg.Style.Fill)
-	if !ok || fillRGBA != bgRGBA {
-		return false
-	}
-	if invisibleOutline(obj) {
-		return true
-	}
-	strokeRGBA, ok := solidOpaqueRGBA(obj.Style.Stroke)
-	return ok && strokeRGBA == bgRGBA
+	return true
 }
 
 func unpaintedBody(obj *d2graph.Object, g *d2graph.Graph) bool {
 	_, high := paintAlphaRange(obj.Style.Fill)
-	return high == 0 && invisibleOutline(obj) && !hasFillPattern(obj, g)
+	return high == 0 && talapaint.InvisibleOutline(obj) && !hasFillPattern(obj, g)
 }
 
 func cloneStyle(style d2graph.Style) layoutgraph.EdgeStyle {

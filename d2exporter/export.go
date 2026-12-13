@@ -250,12 +250,12 @@ func applyTheme(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Them
 	// Theme options that change more than color
 	if theme != nil {
 		if theme.SpecialRules.OuterContainerDoubleBorder {
-			if obj.Level() == 1 && len(obj.ChildrenArray) > 0 {
+			if obj.Level() == 1 && obj.IsContainer() {
 				shape.DoubleBorder = true
 			}
 		}
 		if theme.SpecialRules.ContainerDots {
-			if len(obj.ChildrenArray) > 0 {
+			if obj.IsContainer() {
 				shape.FillPattern = "dots"
 			}
 		} else if theme.SpecialRules.AllPaper {
@@ -264,7 +264,7 @@ func applyTheme(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Them
 		if theme.SpecialRules.Mono {
 			shape.FontFamily = "mono"
 		}
-		if theme.SpecialRules.C4 && len(obj.ChildrenArray) > 0 {
+		if theme.SpecialRules.C4 && obj.IsContainer() {
 			if obj.Style.Fill == nil {
 				shape.Fill = "transparent"
 			}
@@ -278,7 +278,7 @@ func applyTheme(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Them
 				shape.Color = color.N1
 			}
 		}
-		if theme.SpecialRules.C4 && obj.Level() == 1 && len(obj.ChildrenArray) == 0 &&
+		if theme.SpecialRules.C4 && obj.Level() == 1 && !obj.IsContainer() &&
 			obj.Shape.Value != d2target.ShapePerson && obj.Shape.Value != d2target.ShapeC4Person {
 			if obj.Style.Fill == nil {
 				shape.Fill = color.B6
@@ -295,7 +295,7 @@ func applyTheme(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Them
 				shape.Stroke = color.B1
 			}
 		}
-		if theme.SpecialRules.C4 && obj.Level() > 1 && len(obj.ChildrenArray) == 0 &&
+		if theme.SpecialRules.C4 && obj.Level() > 1 && !obj.IsContainer() &&
 			obj.Shape.Value != d2target.ShapePerson && obj.Shape.Value != d2target.ShapeC4Person {
 			if obj.Style.Fill == nil {
 				shape.Fill = color.B4
@@ -366,6 +366,37 @@ func applyStyles(shape *d2target.Shape, obj *d2graph.Object) {
 
 func usesSyntaxHighlighting(language string) bool {
 	return language != "" && language != "latex" && language != "markdown"
+}
+
+// A port keeps its own ID and connection endpoints. Its box and caption have
+// already been placed on the owner's boundary, so all renderers can use the
+// ordinary rectangle or text primitives, including a zero-size bare anchor.
+func applyPort(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Theme) {
+	shape.PortMarker = "square"
+	if obj.Port != nil && obj.Port.Marker != "" {
+		shape.PortMarker = obj.Port.Marker
+	}
+	shape.SetType(d2target.ShapeRectangle)
+	if shape.PortMarker == "tab" {
+		shape.BorderRadius = 6
+		if theme == nil || !theme.SpecialRules.C4 {
+			shape.Fill = color.B5
+		}
+		return
+	}
+	if shape.PortMarker == "none" {
+		shape.SetType(d2target.ShapeText)
+		shape.Fill, shape.Stroke = "transparent", "transparent"
+	} else {
+		shape.BorderRadius = 2
+		shape.Fill = color.N7
+	}
+	// These captions sit on the owner's fill, unlike text inside a tab.
+	if obj.Parent.Style.FontColor != nil {
+		shape.Color = obj.Parent.Style.FontColor.Value
+	} else if theme != nil && theme.SpecialRules.C4 && obj.Parent.IsContainer() {
+		shape.Color = color.N1
+	}
 }
 
 func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
@@ -491,21 +522,24 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 
 	applyStyles(shape, obj)
 	applyTheme(shape, obj, g.Theme)
-	if g.Theme != nil && g.Theme.SpecialRules.NoCornerRadius && obj.Style.BorderRadius == nil {
-		shape.BorderRadius = 0
-	}
 	if g.Theme != nil && ((g.Theme.SpecialRules.OuterContainerDoubleBorder && obj.Level() == 1 && obj.IsContainer()) || g.Theme.SpecialRules.C4) {
 		shape.StrokeOpacity = 0
 	}
 	shape.Color = text.GetColor(shape.Italic)
 	if g.Theme != nil && g.Theme.SpecialRules.C4 {
 		if obj.Style.FontColor == nil {
-			if len(obj.ChildrenArray) > 0 {
+			if obj.IsContainer() {
 				shape.Color = color.N1
 			} else {
 				shape.Color = color.N7
 			}
 		}
+	}
+	if obj.Shape.Value == d2target.ShapePort {
+		applyPort(shape, obj, g.Theme)
+	}
+	if g.Theme != nil && g.Theme.SpecialRules.NoCornerRadius && obj.Style.BorderRadius == nil {
+		shape.BorderRadius = 0
 	}
 	applyStyles(shape, obj)
 

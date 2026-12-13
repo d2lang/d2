@@ -105,5 +105,9 @@
 # CI to 13,289,791 raw / 4,482,943 Brotli at 34f13fb. The sequence wrapper
 # now scans only grapheme and line breaks so the unused Unicode word and
 # sentence tables stay out of the module. Keep less than 1% over that build.
+# Named ports add boundary placement, routing and completion to the module.
+# CI at 41f9b8b measured 13,306,133 raw / 4,501,177 Brotli bytes, up
+# 51,847 / 19,882 from the scheduled build of 77bbbb5. Only the compressed
+# module exceeds its budget. Allow 10 KB for it and the final clearance fixes.
 raw 13350000
-brotli 4500000
+brotli 4510000

@@ -1,0 +1,178 @@
+# Glass Pluck · a monophonic synth voice
+# Play higher-velocity notes to open the filter further.
+# The rack positions are fixed. The layout routes the patch cables.
+vars.d2-config: {layout-engine: tala; pad: 28}
+direction: right
+style.fill: "#10151e"
+title: "Glass Pluck" {shape: text; left: 0; top: 0; style: {font-size: 32; font-color: "#f3f5f9"; bold: true; font: default}}
+subtitle: "A velocity-sensitive saw wave with a stereo echo" {shape: text; left: 0; top: 45; style: {font-size: 17; font-color: "#9aaabf"; bold: false; font: default}}
+audio_key: "●  AUDIO" {class: legend; left: 885; style.font-color: ${audio}}
+cv_key: "●  CONTROL VOLTAGE" {class: legend; left: 1003; style.font-color: ${cv}}
+gate_key: "●  GATE" {class: legend; left: 1207; style.font-color: ${gate}}
+open_key: "○  UNPATCHED" {class: legend; left: 1326; style.font-color: "#92a3ba"}
+
+classes: {
+  audio_cable: {style: {stroke: ${audio}; stroke-width: 2.5}}
+  cv_cable: {style: {stroke: ${cv}; stroke-width: 2.5}}
+  gate_cable: {style: {stroke: ${gate}; stroke-width: 2.5}}
+  legend: {shape: text; top: 29; style: {font-size: 15; bold: true; font: mono}}
+  setting: {shape: text; style: {font-size: 15; font-color: "#a5b4c7"; font: mono}}
+
+  panel: {
+    label.near: center-center
+    width: 300
+    height: 218
+    style: {
+      fill: "#1b2330"
+      stroke: "#455369"
+      stroke-width: 1.5
+      border-radius: 10
+      font-color: "#f1f5f9"
+      font-size: 20
+    }
+  }
+  audio: {style: {fill: ${audio}; stroke: ${audio}; font-color: "#ffd399"}}
+  cv: {style: {fill: ${cv}; stroke: ${cv}; font-color: "#87ead6"}}
+  gate: {style: {fill: ${gate}; stroke: ${gate}; font-color: "#ffa7c7"}}
+  empty: {style: {fill: "#1b2330"; stroke: "#8292a9"; font-color: "#92a3ba"}}
+  jack: {shape: port; style: {border-radius: 5; font: mono; font-size: 15; bold: true}}
+}
+
+# Audio path
+osc: Oscillator {
+  class: panel
+  left: 0
+  top: 92
+  icon: ${osc_icon}
+  icon.near: top-center
+  sine: SIN {class: [jack; empty]; shape.side: right}
+  saw: SAW {class: [jack; audio]; shape.side: right}
+  pwm: PULSE {class: [jack; empty]; shape.side: right}
+  fm: FM {class: [jack; empty]; shape.side: left}
+  pitch: 1V/OCT {class: [jack; cv]; shape.side: bottom}
+}
+
+filter: Multimode filter {
+  class: panel
+  left: 378
+  top: 92
+  icon: ${filter_icon}
+  icon.near: top-center
+  in: IN {class: [jack; audio]; shape.side: left}
+  hp: HP {class: [jack; empty]; shape.side: right}
+  lp: LP {class: [jack; audio]; shape.side: right}
+  bp: BP {class: [jack; empty]; shape.side: right}
+  mod: CUTOFF {class: [jack; cv]; shape.side: bottom}
+}
+
+amp: Amplifier {
+  class: panel
+  left: 756
+  top: 92
+  icon: ${amp_icon}
+  icon.near: top-center
+  in: IN {class: [jack; audio]; shape.side: left}
+  out: OUT {class: [jack; audio]; shape.side: right}
+  gain: GAIN {class: [jack; cv]; shape.side: bottom}
+}
+
+delay: Stereo delay {
+  class: panel
+  left: 1134
+  top: 92
+  icon: ${delay_icon}
+  icon.near: top-center
+  in: MONO {class: [jack; audio]; shape.side: left}
+  tap: TAP {class: [jack; empty]; shape.side: right}
+  clock: CLOCK {class: [jack; empty]; shape.side: right}
+  l: L {class: [jack; audio]; shape.side: bottom}
+  r: R {class: [jack; audio]; shape.side: bottom}
+}
+
+# Controller, envelopes and output
+midi: MIDI to CV {
+  class: panel
+  left: 0
+  top: 376
+  icon: ${midi_icon}
+  icon.near: bottom-center
+  pitch: PITCH {class: [jack; cv]; shape.side: top}
+  reset: RESET {class: [jack; empty]; shape.side: left}
+  gate: GATE {class: [jack; gate]; shape.side: right}
+  vel: VEL {class: [jack; cv]; shape.side: right}
+}
+
+tone: Filter envelope {
+  class: panel
+  left: 378
+  top: 376
+  icon: ${tone_icon}
+  icon.near: bottom-center
+  out: ENV {class: [jack; cv]; shape.side: top}
+  gate: GATE {class: [jack; gate]; shape.side: left}
+  level: LEVEL {class: [jack; cv]; shape.side: left}
+  thru: THRU {class: [jack; gate]; shape.side: right}
+  inv: INV {class: [jack; empty]; shape.side: right}
+}
+
+ampenv: Amp envelope {
+  class: panel
+  left: 756
+  top: 376
+  icon: ${ampenv_icon}
+  icon.near: bottom-center
+  out: ENV {class: [jack; cv]; shape.side: top}
+  gate: GATE {class: [jack; gate]; shape.side: left}
+  retrig: RETRIG {class: [jack; empty]; shape.side: left}
+  inv: INV {class: [jack; empty]; shape.side: right}
+}
+
+line: Line output {
+  class: panel
+  left: 1134
+  top: 376
+  icon: ${line_icon}
+  icon.near: bottom-center
+  l: L {class: [jack; audio]; shape.side: top}
+  r: R {class: [jack; audio]; shape.side: top}
+  line: LINE {class: [jack; empty]; shape.side: right}
+  phones: PHONES {class: [jack; empty]; shape.side: right}
+}
+
+# Patch cables
+midi.pitch -> osc.pitch: {class: cv_cable}
+osc.saw -> filter.in: {class: audio_cable}
+filter.lp -> amp.in: {class: audio_cable}
+amp.out -> delay.in: {class: audio_cable}
+midi.gate -> tone.gate: {class: gate_cable}
+midi.vel -> tone.level: {class: cv_cable}
+tone.thru -> ampenv.gate: {class: gate_cable}
+tone.out -> filter.mod: {class: cv_cable}
+ampenv.out -> amp.gain: {class: cv_cable}
+delay.l -> line.l: {class: audio_cable}
+delay.r -> line.r: {class: audio_cable}
+
+# Panel settings
+osc_setting: "−12 semitones" {class: setting; left: 92; top: 228}
+filter_setting: "740 Hz cutoff" {class: setting; left: 470; top: 228}
+amp_setting: "Linear response" {class: setting; left: 838; top: 228}
+delay_setting: "350 ms · 27% FB" {class: setting; left: 1216; top: 228}
+midi_setting: "Channel 1" {class: setting; left: 110; top: 436}
+tone_setting: "180 ms decay" {class: setting; left: 474; top: 436}
+ampenv_setting: "400 ms release" {class: setting; left: 843; top: 436}
+line_setting: "−6 dB trim" {class: setting; left: 1239; top: 436}
+
+# Original SVG panel symbols, embedded for offline rendering.
+vars: {
+  audio: "#ffb966"
+  cv: "#50dfc2"
+  gate: "#ff86ad"
+  osc_icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgwIDgpIj48cGF0aCBkPSJNMiAzMkg2MiBNMTYgMTRWNTAgTTMyIDE0VjUwIE00OCAxNFY1MCIgc3Ryb2tlPSIjMzU0MDUxIiBzdHJva2Utd2lkdGg9IjAuODUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZmlsbD0ibm9uZSIvPjxwYXRoIGQ9Ik0yIDQ2IDE3IDE4VjQ2TDMyIDE4VjQ2TDQ3IDE4VjQ2TDYyIDE4IiBzdHJva2U9IiNmZmI5NjYiIHN0cm9rZS13aWR0aD0iMi41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiLz48L2c+PC9zdmc+"
+  filter_icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgwIDgpIj48cGF0aCBkPSJNMiAzMkg2MiBNMTYgMTRWNTAgTTMyIDE0VjUwIE00OCAxNFY1MCIgc3Ryb2tlPSIjMzU0MDUxIiBzdHJva2Utd2lkdGg9IjAuODUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZmlsbD0ibm9uZSIvPjxwYXRoIGQ9Ik0yIDI1SDE3IFEyNSAyNSAyOCAyMCBDMzIgMTMgMzUgMTggMzkgMjggUzQ4IDQ2IDYyIDQ2IiBzdHJva2U9IiNmZmI5NjYiIHN0cm9rZS13aWR0aD0iMi41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiLz48L2c+PC9zdmc+"
+  amp_icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgwIDgpIj48cGF0aCBkPSJNMiAzMkg2MiBNMTYgMTRWNTAgTTMyIDE0VjUwIE00OCAxNFY1MCIgc3Ryb2tlPSIjMzU0MDUxIiBzdHJva2Utd2lkdGg9IjAuODUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZmlsbD0ibm9uZSIvPjxwYXRoIGQ9Ik0yIDMySDE4IE00NSAzMkg2MiBNMTggMTZMNDcgMzJMMTggNDhaIiBzdHJva2U9IiNmZmI5NjYiIHN0cm9rZS13aWR0aD0iMi41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiLz48cGF0aCBkPSJNMzAgNDhWNDAiIHN0cm9rZT0iIzUwZGZjMiIgc3Ryb2tlLXdpZHRoPSIyLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZmlsbD0ibm9uZSIvPjwvZz48L3N2Zz4="
+  delay_icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgwIDgpIj48cGF0aCBkPSJNMiAzMkg2MiBNMTYgMTRWNTAgTTMyIDE0VjUwIE00OCAxNFY1MCIgc3Ryb2tlPSIjMzU0MDUxIiBzdHJva2Utd2lkdGg9IjAuODUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZmlsbD0ibm9uZSIvPjxwYXRoIGQ9Ik00IDMySDYwIiBzdHJva2U9IiM1NDYwNzIiIHN0cm9rZS13aWR0aD0iMS40IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiLz48cGF0aCBkPSJNNiAxN1Y0NyBNMTggMjFWNDMgTTMwIDI0VjQwIE00MiAyN1YzNyBNNTQgMjlWMzUiIHN0cm9rZT0iI2ZmYjk2NiIgc3Ryb2tlLXdpZHRoPSI0IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiLz48L2c+PC9zdmc+"
+  midi_icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgwIC04KSI+PHBhdGggZD0iTTIgMzJINjIgTTE2IDE0VjUwIE0zMiAxNFY1MCBNNDggMTRWNTAiIHN0cm9rZT0iIzM1NDA1MSIgc3Ryb2tlLXdpZHRoPSIwLjg1IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiLz48cGF0aCBkPSJNMyAzMEgxMlYyNUgyM1YxOEgzNFYyM0g0NVYzMEg2MSIgc3Ryb2tlPSIjNTBkZmMyIiBzdHJva2Utd2lkdGg9IjIuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBmaWxsPSJub25lIi8+PHBhdGggZD0iTTMgNDdIOFYzOEgyMFY0N0gyNlYzOEgzOFY0N0g0NFYzOEg1NlY0N0g2MSIgc3Ryb2tlPSIjZmY4NmFkIiBzdHJva2Utd2lkdGg9IjIuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBmaWxsPSJub25lIi8+PC9nPjwvc3ZnPg=="
+  tone_icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgwIC04KSI+PHBhdGggZD0iTTIgMzJINjIgTTE2IDE0VjUwIE0zMiAxNFY1MCBNNDggMTRWNTAiIHN0cm9rZT0iIzM1NDA1MSIgc3Ryb2tlLXdpZHRoPSIwLjg1IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiLz48cGF0aCBkPSJNMiA0N0g2TDggMTdRMTMgMzkgMzMgMzlINDVRNDkgNDcgNjIgNDciIHN0cm9rZT0iIzUwZGZjMiIgc3Ryb2tlLXdpZHRoPSIyLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZmlsbD0ibm9uZSIvPjwvZz48L3N2Zz4="
+  ampenv_icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgwIC04KSI+PHBhdGggZD0iTTIgMzJINjIgTTE2IDE0VjUwIE0zMiAxNFY1MCBNNDggMTRWNTAiIHN0cm9rZT0iIzM1NDA1MSIgc3Ryb2tlLXdpZHRoPSIwLjg1IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiLz48cGF0aCBkPSJNMiA0N0g2TDEyIDE3UTE2IDI1IDI1IDI1SDQwUTQ5IDQ2IDYyIDQ3IiBzdHJva2U9IiM1MGRmYzIiIHN0cm9rZS13aWR0aD0iMi41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiLz48L2c+PC9zdmc+"
+  line_icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgwIC04KSI+PHBhdGggZD0iTTIgMzJINjIgTTE2IDE0VjUwIE0zMiAxNFY1MCBNNDggMTRWNTAiIHN0cm9rZT0iIzM1NDA1MSIgc3Ryb2tlLXdpZHRoPSIwLjg1IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiLz48cGF0aCBkPSJNNCAyM0g5IE0xNiAyM0gyMSBNMjggMjNIMzMgTTQwIDIzSDQ1IE00IDQwSDkgTTE2IDQwSDIxIE0yOCA0MEgzMyBNNDAgNDBINDUgTTUyIDQwSDU3IiBzdHJva2U9IiNmZmI5NjYiIHN0cm9rZS13aWR0aD0iNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBmaWxsPSJub25lIi8+PC9nPjwvc3ZnPg=="
+}
