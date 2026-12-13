@@ -43,7 +43,9 @@ func captionBounds(o *d2graph.Object, position label.Position) bounds {
 // Bars and event bodies rule out a caption position. A shared page can
 // block both sides, so also track its row for the gap calculation.
 func (d *diagram) captionObstacles() (obstacles []captionObstacle, fixed []bounds) {
-	for s := range d.spanShift {
+	// A nested bar can widen over its parent's caption without moving
+	// to a separate track.
+	for _, s := range d.spans {
 		fixed = append(fixed, bounds{s.TopLeft.X, s.TopLeft.Y, s.TopLeft.X + s.Width, s.TopLeft.Y + s.Height})
 	}
 	for _, event := range d.events {
@@ -214,7 +216,11 @@ func (d *diagram) clearSpanCaptions() bool {
 			}
 		}
 		if chosen == label.Unset {
-			checkSharedPage(s)
+			if d.clearNestedCaption(s) {
+				changed = true
+			} else {
+				checkSharedPage(s)
+			}
 			continue
 		}
 		if chosen.String() != *s.LabelPosition {
@@ -253,6 +259,36 @@ func (d *diagram) clearSpanCaptions() bool {
 	return changed
 }
 
+// If the inner activation occupies both sides all the way to the ends,
+// leave just enough of the parent visible below it for the caption.
+func (d *diagram) clearNestedCaption(s *d2graph.Object) bool {
+	end, ok := d.spanEnd[s]
+	if !ok || s.HeightAttr != nil || len(s.ChildrenArray) == 0 {
+		return false
+	}
+	box := captionBounds(s, label.OutsideRightBottom)
+	var extra float64
+	for _, child := range s.ChildrenArray {
+		if _, span := d.depth[child]; span && box.overlaps(objectBounds(child)) {
+			extra = max(extra, child.TopLeft.Y+child.Height+label.PADDING-box.minY)
+		}
+	}
+	if extra <= 0 {
+		return false
+	}
+	d.extendForCaption(s, d.timeline[end], extra)
+	return true
+}
+
+func (d *diagram) extendForCaption(s *d2graph.Object, row *item, extra float64) {
+	if d.captionHeight == nil {
+		d.captionHeight = make(map[*d2graph.Object]float64)
+	}
+	height := s.Height + math.Ceil(extra)
+	d.captionHeight[s] = height
+	row.below = max(row.below, s.TopLeft.Y+height-row.y+float64(d.depth[s])*spanPadding)
+}
+
 // Open the automatic gap nearest the midpoint, retaining any shared
 // row. The activation extends across that gap, so its label moves
 // half as far as the messages below it.
@@ -280,12 +316,7 @@ func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []capt
 		if extra <= 0 {
 			return false
 		}
-		if d.captionHeight == nil {
-			d.captionHeight = make(map[*d2graph.Object]float64)
-		}
-		height := s.Height + math.Ceil(2*extra)
-		d.captionHeight[s] = height
-		row.below = math.Max(row.below, offset+height-spanPadding+float64(d.depth[s])*spanPadding)
+		d.extendForCaption(s, row, 2*extra)
 		return true
 	}
 	// Staggered activations can end up on opposite sides of the same

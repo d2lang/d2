@@ -399,22 +399,12 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 		repeated.SequenceRole = "repeat"
 		return repeated
 	}
-	if sequence != nil && obj.IsSequenceDiagramActor() {
-		// Repeated headers are visual copies, not content that turns the actor
-		// into a themed container (for example, a dashed C4 boundary).
+	if sequence != nil && obj.IsSequenceDiagramActor() && len(obj.ChildrenArray) > 0 {
+		// The actor's children belong to the timeline. Theme its header as
+		// a leaf, even when it has notes, activations or repeated headers.
 		appearance := *obj
-		appearance.Children = make(map[string]*d2graph.Object, len(obj.Children))
+		appearance.Children = nil
 		appearance.ChildrenArray = nil
-		for key, child := range obj.Children {
-			if !child.IsSequenceDiagramActorRepeat() && !child.SequenceBoundary {
-				appearance.Children[key] = child
-			}
-		}
-		for _, child := range obj.ChildrenArray {
-			if !child.IsSequenceDiagramActorRepeat() && !child.SequenceBoundary {
-				appearance.ChildrenArray = append(appearance.ChildrenArray, child)
-			}
-		}
 		obj = &appearance
 	}
 	shape := d2target.BaseShape()
@@ -789,7 +779,8 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	}
 
 	if theme != nil && theme.SpecialRules.C4 {
-		if edge.Style.StrokeDash == nil && !edge.IsSequenceSeparator() {
+		// Sequence messages use dashes to distinguish replies and waits.
+		if edge.Style.StrokeDash == nil && connection.SequenceRole != "message" {
 			connection.StrokeDash = 5
 		}
 		if edge.Style.Stroke == nil {

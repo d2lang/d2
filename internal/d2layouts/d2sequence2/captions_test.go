@@ -127,6 +127,46 @@ api.work.io -> client: Done`)
 	}
 }
 
+func TestActivationCaptionClearsWideNestedBar(t *testing.T) {
+	const start = "App; Shop\nShop.cart: Checkout"
+	const calls = `
+Shop.cart.tax: Calculate sales tax {label.near: top-left}
+App -> Shop.cart: Pay
+App -> Shop.cart.tax: Estimate
+Shop.cart.tax -> App: $6.80
+Shop.cart -> App: Total`
+	g := compile(t, start+calls)
+	caption := checkActivationCaption(t, g, "Shop.cart", label.OutsideRightBottom)
+	if caption.Overlaps(*obj(t, g, "Shop.cart.tax").Box) {
+		t.Fatal("nested bar covers the parent caption")
+	}
+	checkActivationCaption(t, g, "Shop.cart.tax", label.InsideTopLeft)
+	pinned := compile(t, start+" {label.near: outside-right-center}"+calls)
+	if *obj(t, pinned, "Shop.cart").LabelPosition != label.OutsideRightMiddle.String() {
+		t.Fatal("explicit parent caption moved")
+	}
+	original := messages(pinned)
+	for i, e := range messages(g) {
+		if e.Route[0].Y != original[i].Route[0].Y {
+			t.Fatalf("clearing the parent caption moved %q", e.Label.Value)
+		}
+	}
+}
+
+func TestActivationCaptionWhenNestedBarOccupiesBothEnds(t *testing.T) {
+	g := compile(t, `App; Shop
+Shop.cart: Checkout
+Shop.cart.tax: Calculate sales tax {label.near: top-left}
+App -> Shop.cart.tax: Estimate
+Shop.cart.tax -> App: $6.80
+App -> Shop: Confirm`)
+	caption := checkActivationCaption(t, g, "Shop.cart", label.OutsideRightBottom)
+	tax := obj(t, g, "Shop.cart.tax")
+	if caption.TopLeft.Y < tax.TopLeft.Y+tax.Height+label.PADDING {
+		t.Fatal("caption does not clear the nested bar")
+	}
+}
+
 func TestDeepActivationCaptionClearsMessageLegs(t *testing.T) {
 	g := compile(t, `client; api; db
 api.work: Loading account

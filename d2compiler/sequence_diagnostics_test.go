@@ -26,6 +26,8 @@ func TestSequenceTimelineDiagnostics(t *testing.T) {
 		{"message after shared page", "a; b; c\na.n: Hold {shape: page; vertical-gap: 0}\nb.n: {shape: page}\nb -> c", "overlap on a shared row", 5},
 		{"extension before creation", "a; b\na.n: Hold {shape: page}\nb.n: {shape: page}\na -> b.create", "actor b is used before creation", 4},
 		{"event at a message endpoint", "a; b\na.p: Ping {shape: diamond; vertical-gap: 0}\na -> b", "overlap on a shared row", 4},
+		{"local wait at a message endpoint", "a; b\nb -- b: Idle {vertical-gap: 0}\na -> b", "overlap on a shared row", 4},
+		{"local wait keeps earlier row members", "a; b; c\na -> b {vertical-gap: 0}\nc -- c: Idle {vertical-gap: 0}\na -> b", "overlap on a shared row", 5},
 		{"duplicate events", "a.x: X {shape: page; vertical-gap: 0}\na.y: Y {shape: actor}", "overlap on a shared row", 3},
 		{"checkpoint after shared message", "a; b; c\nb -> c: first {vertical-gap: 0}\nphase: {shape: sequence-diagram-checkpoint}", "overlap on a shared row", 4},
 		{"shared checkpoint before note", "a; b\nphase: {shape: sequence-diagram-checkpoint; vertical-gap: 0}\nb.n: {shape: page}", "overlap on a shared row", 4},
@@ -54,6 +56,7 @@ func TestSequenceTimelineDiagnostics(t *testing.T) {
 	for _, src := range []string{
 		"a; b; c; d\na -> b {vertical-gap: 0}; c -> d",
 		"a; b; c\na -> b {vertical-gap: 0}; b -> c",
+		"a; b; c\na -- a: Idle {vertical-gap: 0}; b -> c",
 		"a; b; c; d\na -> b {vertical-gap: 0}; c -> d {height: 64; vertical-gap: 0}; a -> b",
 		"f: {shape: edge-group; a -> b {vertical-gap: 0}}; b -> a",
 		"f: {shape: edge-group; a -> b}; f: {b -> a}; a -> c; f.(a -> b)[0].label: update",

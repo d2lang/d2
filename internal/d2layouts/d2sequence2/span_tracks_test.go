@@ -33,6 +33,79 @@ API.save -> Mobile: Saved`)
 	}
 }
 
+const switchedCallers = `App; API; DB
+App -> API.read: Open
+DB -> API.write: Update
+`
+
+func TestSimultaneousArrivalsChooseSpanTracks(t *testing.T) {
+	for _, row := range []string{
+		"App -> API.write: Write {vertical-gap: 0}\nDB -> API.read: Read",
+		"API.read <- DB: Read {height: 24; vertical-gap: 0}\nAPI.write <- App: Write",
+		"App -> API.write.child: Write {vertical-gap: 0}\nDB -> API.read.child: Read",
+	} {
+		g := compile(t, switchedCallers+row)
+		read, write := obj(t, g, "API.read"), obj(t, g, "API.write")
+		if write.TopLeft.X+write.Width >= read.TopLeft.X {
+			t.Fatalf("expected Write to the left of Read for %s", row)
+		}
+		var y float64
+		for i, e := range messages(g)[2:] {
+			target, tip := e.Dst, e.Route[1]
+			if e.SrcArrow {
+				target, tip = e.Src, e.Route[0]
+			}
+			want := target.TopLeft.X
+			if target.IsDescendantOf(read) {
+				want += target.Width
+			}
+			if tip.X != want || i > 0 && tip.Y != y || e.SequenceNumber != i+3 {
+				t.Errorf("message %d %q at %v, want %d at x=%g on the shared row", e.SequenceNumber, e.Label.Value, tip, i+3, want)
+			}
+			y = tip.Y
+		}
+		finiteBounds(t, g)
+	}
+}
+
+func TestSeparateArrivalsKeepFirstCaller(t *testing.T) {
+	for _, follow := range []string{
+		"DB -> API.read: Read {height: 24}",
+		"later: {shape: edge-group; DB -> API.read: Read}",
+		"API.read -> DB: Reply",
+	} {
+		g := compile(t, switchedCallers+"App -> API.write: Write {vertical-gap: 0}\n"+follow)
+		if obj(t, g, "API.read").Center().X > obj(t, g, "API.write").Center().X {
+			t.Fatalf("changed track order without paired arrivals for %s", follow)
+		}
+	}
+}
+
+func TestOpposingArrivalRowsClearBothArrowheads(t *testing.T) {
+	g := compile(t, switchedCallers+`App -> API.read: Read {vertical-gap: 0}
+DB -> API.write: Write
+App -> API.write: Save {vertical-gap: 0; style.stroke-width: 4}
+DB -> API.read: Fetch`)
+	es := messages(g)
+	for i := 2; i < len(es); i += 2 {
+		left, right := es[i], es[i+1]
+		a, b := left.Route[1], right.Route[1]
+		if a.Y != b.Y {
+			t.Fatal("conflicting track preferences split a shared row")
+		}
+		if a.X > b.X {
+			_, l := left.Arrowheads()
+			_, r := right.Arrowheads()
+			lw, _ := l.Dimensions(left.StrokeWidth())
+			rw, _ := r.Dimensions(right.StrokeWidth())
+			if a.X-b.X <= lw+rw {
+				t.Fatalf("inward arrowheads need %g between bars, got %g", lw+rw, a.X-b.X)
+			}
+		}
+	}
+	finiteBounds(t, g)
+}
+
 func TestConcurrentSpanClearance(t *testing.T) {
 	g := compile(t, `horizontal-gap: 0
 a; b; c

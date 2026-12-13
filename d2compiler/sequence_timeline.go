@@ -79,7 +79,7 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 			src, dst := it.Edge.Src.SequenceDiagramActor(), it.Edge.Dst.SequenceDiagramActor()
 			left, right := 2*lanes[src], 2*lanes[dst]
 			self := left == right
-			if self {
+			if self && !it.Edge.IsSequenceSeparator() {
 				right++ // A self-call projects to the right of its participant.
 				descends = true
 			} else if h := it.Edge.HeightAttr; h != nil && it.Edge.SrcArrow != it.Edge.DstArrow {
