@@ -5,6 +5,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"sync/atomic"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -339,16 +340,28 @@ func evaluateAnchor(anchoredCtx context.Context, source *d2graph.Graph, input se
 
 type anchorResults [3]anchorOutcome
 
-// The outer batch owns the workers. Keep each nested trial serial.
+// Each anchor starts with one worker. An outer batch can also supply a
+// counter of otherwise idle workers for independent nested trials.
+type anchorSpareKey struct{}
+
 func (p anchorPlan) context(ctx context.Context) context.Context {
 	return context.WithValue(placement.WithInterfaceHints(ctx, p.hints), trialWorkersKey{}, 1)
 }
 
-func (p anchorPlan) parallel(ctx context.Context, source *d2graph.Graph, input seedInput) *anchorResults {
+func (p anchorPlan) parallel(ctx context.Context, source *d2graph.Graph, input seedInput, spare *atomic.Int32) *anchorResults {
 	var outcomes anchorResults
-	anchoredCtx := p.context(ctx)
+	workers, _ := ctx.Value(trialWorkersKey{}).(int)
+	if spare == nil {
+		spare = new(atomic.Int32)
+		spare.Store(int32(max(workers-len(p.seeds), 0)))
+	}
+	anchoredCtx := context.WithValue(p.context(ctx), anchorSpareKey{}, spare)
 	if runParallelTrials(ctx, len(p.seeds), nil, func(i int) {
 		outcomes[i] = evaluateAnchor(anchoredCtx, source, input, i, p.seeds[i])
+		if workers >= len(p.seeds) {
+			// This worker has no further seed assigned to it.
+			spare.Add(1)
+		}
 	}) {
 		return &outcomes
 	}
@@ -374,7 +387,7 @@ func considerInterfaceAnchors(ctx context.Context, source *d2graph.Graph, input 
 	}
 	// A shared transaction budget must still be consumed in configured order.
 	if done == nil {
-		done = plan.parallel(ctx, source, input)
+		done = plan.parallel(ctx, source, input, nil)
 	}
 	var anchoredCtx context.Context
 	if done == nil {

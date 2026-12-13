@@ -82,11 +82,16 @@ func (p *trialPreview) run(ctx context.Context, source *d2graph.Graph, input see
 	other, cancel := context.WithCancel(hierarchy.WithTwoWayFlows(ctx, new(atomic.Bool)))
 	defer cancel()
 	var err error
+	var spare atomic.Int32
 	runParallelTasks(2, func(i int) {
 		if i == 0 {
 			err = finish(context.WithValue(ctx, trialWorkersKey{}, concurrency-n), concurrency-n)
 			if err != nil || p.input.graph == nil && !p.anchors.equal(*final) {
 				cancel()
+			} else {
+				// The ordinary result is complete. Anchor trials that are
+				// still finishing can now use its share of the workers.
+				spare.Add(int32(concurrency - n))
 			}
 		} else if p.input.graph != nil {
 			serial := context.WithValue(other, trialWorkersKey{}, 1)
@@ -94,7 +99,7 @@ func (p *trialPreview) run(ctx context.Context, source *d2graph.Graph, input see
 				return runLocalSeeds(serial, p.input, []int64{p.seed}, 1)
 			})
 		} else {
-			p.completed = p.anchors.parallel(other, source, input)
+			p.completed = p.anchors.parallel(other, source, input, &spare)
 		}
 	})
 	if p.completed != nil && !p.anchors.equal(*final) {

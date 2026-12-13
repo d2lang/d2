@@ -755,3 +755,60 @@ func TestSizelessOccupiedLogMatchesSnapshot(t *testing.T) {
 		t.Errorf("exercised %d failed passes and %d passes", failures, passes)
 	}
 }
+
+func TestLargeBoxSearchOffsets(t *testing.T) {
+	random := rand.New(rand.NewSource(735))
+	var saved uint64
+	for siblings := 2; siblings <= 10; siblings++ {
+		g, nodes := randomSpacingGraph(random, siblings, 10)
+		node := nodes[0]
+		node.Width, node.Height = 160, 80
+		node.TopLeft = geo.NewPoint(0, 0)
+		optim := &sizedOptimizer{g: g, cellSize: g.CellSize}
+		for trial := 0; trial < 4; trial++ {
+			if trial == 2 {
+				node.Width += 0.125
+			}
+			if trial%2 == 0 {
+				optim.fixedOrigin = geo.NewPoint(-100, -100)
+			} else {
+				optim.fixedOrigin = nil
+			}
+			probe, hub := optim.searchOffsets(node, siblings, true)
+			if probe == nil || probe.len() != 0 || hub != nil {
+				t.Fatal("small level needs a fresh set for the first median only")
+			}
+			p := geo.NewPoint(float64(random.Intn(120)), float64(random.Intn(120)))
+			guard, _ := limits.NewOptimizationWorkGuard(context.Background(), "LocalOptimize", limits.MaxOptimizationWorkUnits)
+			if err := optim.rebuildSpatialIndex(guard); err != nil {
+				t.Fatal(err)
+			}
+			start := guard.Used()
+			got, err := optim.findClosestUnoccupiedDistanceGuarded(node, p, true, probe, guard)
+			if err != nil {
+				t.Fatal(err)
+			}
+			legacyGuard, _ := limits.NewOptimizationWorkGuard(context.Background(), "LocalOptimize", limits.MaxOptimizationWorkUnits)
+			want, err := legacyFindClosestUnoccupiedDistance(optim, node, p, true, nil, legacyGuard)
+			if err != nil || got != want {
+				t.Fatalf("siblings=%d trial=%d: distance %v, want %v (%v)", siblings, trial, got, want, err)
+			}
+			if used := guard.Used() - start; used > legacyGuard.Used() {
+				t.Fatalf("used %d units, previously %d", used, legacyGuard.Used())
+			} else {
+				saved += legacyGuard.Used() - used
+			}
+		}
+		node.Width += 0.3
+		if probe, hub := optim.searchOffsets(node, siblings, true); probe != nil || hub != nil {
+			t.Fatal("off-grid dimensions must keep the ordinary search")
+		}
+		probe, hub := optim.searchOffsets(node, 11, true)
+		if probe == nil || probe != hub {
+			t.Fatal("crowded levels must still share the set across hub searches")
+		}
+	}
+	if saved == 0 {
+		t.Fatal("no repeated offsets skipped")
+	}
+}

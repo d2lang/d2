@@ -430,13 +430,8 @@ func (optim *sizedOptimizer) optimizeGuarded(ctx context.Context, temp float64, 
 			return false, err
 		}
 
-		var checkedPositionsCache *optimizerCheckedSet
-		// Making and using a cache takes many allocs. Only worth it when this node has to search through many siblings for overlap
-		if len(nodeIndices) > 10 {
-			optim.checkedPositions.reset()
-			checkedPositionsCache = &optim.checkedPositions
-		}
-		d, err := optim.findClosestUnoccupiedDistanceGuarded(node, medianPoint, minimizingSelf, checkedPositionsCache, guard)
+		probe, hubProbe := optim.searchOffsets(node, len(nodeIndices), minimizingSelf)
+		d, err := optim.findClosestUnoccupiedDistanceGuarded(node, medianPoint, minimizingSelf, probe, guard)
 		if err != nil {
 			return false, err
 		}
@@ -479,7 +474,7 @@ func (optim *sizedOptimizer) optimizeGuarded(ctx context.Context, temp float64, 
 				} else {
 					// The spokes don't need to move because in the next iteration they'll move
 					if spokes, ok := optim.g.Hubs[node]; ok && temp != 0 {
-						if err := optim.reSearchHub(ctx, node, spokes, temp, protrudingChildren, minimizingSelf, checkedPositionsCache, guard); err != nil {
+						if err := optim.reSearchHub(ctx, node, spokes, temp, protrudingChildren, minimizingSelf, hubProbe, guard); err != nil {
 							return false, err
 						}
 					}
@@ -493,6 +488,29 @@ func (optim *sizedOptimizer) optimizeGuarded(ctx context.Context, temp float64, 
 		}
 	}
 	return changed, guard.Finish()
+}
+
+// searchOffsets returns the offset sets for the initial search and a possible
+// second search of the same hub. Only crowded levels historically shared
+// offsets across medians. Extending that to smaller levels changes placement.
+func (optim *sizedOptimizer) searchOffsets(node *layoutgraph.Node, siblings int, minimizingSelf bool) (initial, hub *optimizerCheckedSet) {
+	if siblings > 10 {
+		optim.checkedPositions.reset()
+		return &optim.checkedPositions, &optim.checkedPositions
+	}
+	// When placing a box around its own median each point on a ring
+	// tests a whole rectangle of offsets. Large boxes revisit most of
+	// that rectangle on the next point, even with very few siblings.
+	const minAreaInCells = 32
+	if minimizingSelf && node.Width*node.Height >= minAreaInCells*optim.cellSize*optim.cellSize {
+		// Only enable this path for exact grid offsets. Its finite window
+		// cannot hit the checked-position limit, even on the last ring.
+		optim.checkedPositions.reset()
+		if optim.checkedPositions.enableGrid(node.Width, node.Height, optim.cellSize) {
+			return &optim.checkedPositions, nil
+		}
+	}
+	return nil, nil
 }
 
 // reSearchHub places a hub again with its spokes' edges suppressed. It scores
