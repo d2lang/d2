@@ -8,6 +8,7 @@ import (
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2ir"
+	"github.com/d2lang/d2/d2target"
 )
 
 // These two properties have no source key in the final graph. In particular,
@@ -128,6 +129,9 @@ func (c *compiler) warnObjectSettings(g *d2graph.Graph, _ *d2ir.Map) {
 			return
 		}
 		checkGaps(obj)
+		if len(obj.References) > 1 && obj.Shape.Value == d2target.ShapePage && obj.SequenceTimelineOwner() != nil && obj.IsSequenceDiagramNote() {
+			c.warnBranchNote(obj)
+		}
 		fields := c.objectWarningFields[&obj.Attributes]
 		if strings.EqualFold(c.warningLayout, "dagre") && (obj.ELKLayerConstraint == "FIRST" || obj.ELKLayerConstraint == "LAST") && c.directLiteralSetting(fields.constraint) != nil {
 			c.warnAt("elk-constraint-with-dagre", fields.constraint.MapKey.Range, fmt.Sprintf("Dagre ignores elk-layer-constraint on %q. Select the ELK layout engine to use the constraint, or remove it.", obj.AbsID()))
@@ -146,4 +150,67 @@ func (c *compiler) warnObjectSettings(g *d2graph.Graph, _ *d2ir.Map) {
 			c.warnAt("tooltip-position-without-text", near.MapKey.Range, fmt.Sprintf("%q has no tooltip text to position. Add a tooltip or remove tooltip.near.", obj.AbsID()))
 		}
 	}
+}
+
+// Branches share actor children. A second full declaration updates a single
+// note at its first position, just like a deliberate property override.
+func (c *compiler) warnBranchNote(note *d2graph.Object) {
+	// Overlays can reorder references, and an earlier style may have
+	// established the timeline position before either full declaration.
+	var first *d2ast.Key
+	var owner *d2graph.Object
+	for _, ref := range note.References {
+		if branch := c.noteDeclarationBranch(ref); branch != nil && (first == nil || ref.MapKey.Range.Before(first.Range)) {
+			first, owner = ref.MapKey, branch
+		}
+	}
+	if first == nil {
+		return
+	}
+	for _, ref := range note.References {
+		if branch := c.noteDeclarationBranch(ref); branch != nil && branch != owner {
+			c.warnAt("reused-branch-note", ref.MapKey.Range, fmt.Sprintf("Note %q was already declared in branch %q at %s. Only one note is drawn. Use a distinct note ID in each branch.", note.AbsID(), owner.ID, first.Range))
+		}
+	}
+}
+
+func (c *compiler) noteDeclarationBranch(ref d2graph.Reference) *d2graph.Object {
+	k := ref.MapKey
+	if !c.directKey(k) || len(k.Edges) != 0 || k.Key == nil || k.Value.Map == nil || ref.KeyPathIndex != len(k.Key.Path)-1 {
+		return nil
+	}
+	// Require a caption and a page declaration together. Editing the label,
+	// shape or style on its own is a normal override.
+	caption, page := k.Primary.Unbox() != nil, false
+	for _, n := range k.Value.Map.Nodes {
+		field := n.MapKey
+		if field == nil || field.Key == nil || len(field.Key.Path) != 1 {
+			continue
+		}
+		value := field.Value.ScalarBox().Unbox()
+		switch d2ast.Keyword(field.Key.Path[0].Unbox()) {
+		case "label":
+			caption = value != nil || field.Primary.Unbox() != nil
+		case "shape":
+			page = value != nil && d2target.CanonicalShape(value.ScalarString()) == d2target.ShapePage
+		case "class":
+			page = page || value != nil && c.sequenceShape(c.getClassMap(c.boardRoot, value.ScalarString())) == d2target.ShapePage
+		}
+	}
+	if !caption || !page {
+		return nil
+	}
+	// A dotted declaration can name the branch inside the key itself.
+	scope := ref.ScopeObj
+	for _, id := range d2graph.Key(k.Key)[:ref.KeyPathIndex] {
+		child, ok := scope.HasChild([]string{id})
+		if !ok {
+			break
+		}
+		scope = child
+	}
+	for scope != nil && !scope.IsSequenceDiagramBranch() {
+		scope = scope.Parent
+	}
+	return scope
 }
