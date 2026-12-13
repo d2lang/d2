@@ -3008,7 +3008,8 @@ func (router *ovgEdgeRouter) findOverlappingRoutes(start, end *OVGNode) ([]*Rout
 	routeSet := make(map[*Route]struct{})
 
 	// find all overlapping edges
-	overlaps, err := router.edgeSet.overlappingEdgesGuarded(NewOVGEdge(start, end), router.work)
+	var buf [4]OVGEdge
+	overlaps, err := router.edgeSet.appendOverlaps(buf[:0], NewOVGEdge(start, end), router.work)
 	if err != nil {
 		return nil, err
 	}
