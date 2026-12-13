@@ -17,7 +17,6 @@ type host struct {
 	header     float64
 	titleWidth float64
 	reserve    geo.Spacing
-	direct     bool
 }
 
 type pin struct {
@@ -55,12 +54,6 @@ func (p *plan) collect(g *d2graph.Graph) {
 		}
 	}
 	for _, e := range g.Edges {
-		if h := p.owners[e.Src]; h != nil {
-			h.direct = true
-		}
-		if h := p.owners[e.Dst]; h != nil {
-			h.direct = true
-		}
 		for _, src := range []bool{true, false} {
 			a, b := e.Src, e.Dst
 			if !src {
@@ -204,6 +197,12 @@ func (h *host) measure(o *d2graph.Object) {
 			ht = max(ht, max(l, r)+top+bottom)
 		}
 		ht = max(ht, top+bottom+float64(o.LabelDimensions.Height)+24)
+		// A centered title needs clearance on both sides even when
+		// only one face has a long caption or a multi-line tab.
+		if h.header == 0 && o.HasLabel() {
+			w = max(w, 2*max(left, right)+float64(o.LabelDimensions.Width))
+			ht = max(ht, 2*max(top, bottom)+float64(o.LabelDimensions.Height))
+		}
 	}
 	if diamond {
 		// Multiple pins occupy the middle half of each sloping side.
@@ -228,9 +227,9 @@ func (h *host) measure(o *d2graph.Object) {
 	if o.Shape.Value == d2target.ShapeSquare {
 		w, ht = max(w, ht), max(w, ht)
 	}
-	// Reserve room for parallel tracks where several cables join two
-	// panels. Do not move a face with regular edges already attached.
-	if !h.direct && o.Shape.Value != d2target.ShapeSquare && o.Left == nil && o.Top == nil {
+	// Reserve the halves of tabs that protrude beyond the owner and
+	// space for parallel tracks. Keep explicit coordinates fixed.
+	if o.Left == nil && o.Top == nil {
 		tracks := func(side string) float64 {
 			n := 0
 			var protrusion float64
@@ -251,7 +250,13 @@ func (h *host) measure(o *d2graph.Object) {
 			}
 			return math.Ceil(protrusion) + min(120, 24*float64(max(0, n-1)))
 		}
-		h.reserve = geo.Spacing{Left: tracks("left"), Right: tracks("right"), Top: tracks("top"), Bottom: tracks("bottom")}
+		r := geo.Spacing{Left: tracks("left"), Right: tracks("right"), Top: tracks("top"), Bottom: tracks("bottom")}
+		if o.Shape.Value == d2target.ShapeSquare {
+			// The outer projection must also be square.
+			pad := max(r.Left, r.Right, r.Top, r.Bottom)
+			r = geo.Spacing{Left: pad, Right: pad, Top: pad, Bottom: pad}
+		}
+		h.reserve = r
 	}
 	o.Width, o.Height = math.Ceil(w)+h.reserve.Left+h.reserve.Right, math.Ceil(ht)+h.reserve.Top+h.reserve.Bottom
 	// Only the projection gets these constraints. A subsequent layout can

@@ -68,7 +68,7 @@ func Layout(ctx context.Context, g *d2graph.Graph, layout d2graph.LayoutGraph) e
 		s.bounds = bounds(s.graph)
 	}
 	for _, s := range p.scopes {
-		s.restore(p.owners)
+		s.restore(p)
 	}
 	// An outer port may align with a port on a nested child.
 	for i := len(p.scopes) - 1; i >= 0; i-- {
@@ -203,7 +203,7 @@ func bounds(g *d2graph.Graph) *geo.Box {
 	return geo.NewBox(geo.NewPoint(x, y), right-x, bottom-y)
 }
 
-func (s *scope) restore(owners map[*d2graph.Object]*host) {
+func (s *scope) restore(p *plan) {
 	var dx, dy float64
 	if s.depth > 0 {
 		dx = s.owner.TopLeft.X + s.inset.X - s.bounds.TopLeft.X
@@ -231,7 +231,7 @@ func (s *scope) restore(owners map[*d2graph.Object]*host) {
 		orig.Box = o.Box.Copy()
 		orig.TopLeft.X += dx
 		orig.TopLeft.Y += dy
-		if h := owners[orig]; h != nil {
+		if h := p.owners[orig]; h != nil {
 			orig.TopLeft.X += h.reserve.Left
 			orig.TopLeft.Y += h.reserve.Top
 			orig.Width -= h.reserve.Left + h.reserve.Right
@@ -248,6 +248,13 @@ func (s *scope) restore(owners map[*d2graph.Object]*host) {
 	}
 	for _, edge := range s.graph.Edges {
 		if e := s.edges[edge.AbsID()]; e != nil {
+			// The layout engine attached the route to the outer box.
+			// Reconnect it to the visible face, clear of protruding tabs.
+			if p.padded(e.Src) || p.padded(e.Dst) {
+				e.Route = nil
+				p.wires = append(p.wires, e)
+				continue
+			}
 			e.Route, e.IsCurve, e.ZIndex = edge.Route, edge.IsCurve, edge.ZIndex
 			e.LabelPosition, e.LabelPercentage = edge.LabelPosition, edge.LabelPercentage
 			e.LabelDimensions, e.WrappedLabel = edge.LabelDimensions, edge.WrappedLabel
@@ -262,4 +269,9 @@ func (s *scope) restore(owners map[*d2graph.Object]*host) {
 			g.Edges = append(g.Edges, &line)
 		}
 	}
+}
+
+func (p *plan) padded(o *d2graph.Object) bool {
+	h := p.owners[o]
+	return h != nil && h.reserve != (geo.Spacing{})
 }

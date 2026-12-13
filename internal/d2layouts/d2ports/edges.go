@@ -52,9 +52,39 @@ func (p *plan) face(o, peer *d2graph.Object) string {
 	return "bottom"
 }
 
-func attachment(o, peer *d2graph.Object, side string, column *int) (*geo.Point, string) {
+func (p *plan) attachment(o, peer *d2graph.Object, side string, column *int) (*geo.Point, string) {
 	if column == nil || o.SQLTable == nil {
-		return boundary(o.Box, side), side
+		pt := boundary(o.Box, side)
+		if h := p.owners[o]; h != nil {
+			// Keep an ordinary attachment off any sockets on the same face.
+			coord, lo, hi := &pt.X, o.TopLeft.X, o.TopLeft.X+o.Width
+			if lateral(side) {
+				coord, lo, hi = &pt.Y, o.TopLeft.Y, o.TopLeft.Y+o.Height
+			}
+			best, distance := *coord, math.Inf(1)
+			consider := func(a, b float64) {
+				if a > b {
+					return
+				}
+				v := max(a, min(b, *coord))
+				if d := math.Abs(v - *coord); d < distance {
+					best, distance = v, d
+				}
+			}
+			lo += 8
+			for _, pin := range h.sides[side] {
+				box := pin.node.Box
+				start, size := box.TopLeft.X, box.Width
+				if lateral(side) {
+					start, size = box.TopLeft.Y, box.Height
+				}
+				consider(lo, start-10)
+				lo = start + size + 10
+			}
+			consider(lo, hi-8)
+			*coord = best
+		}
+		return pt, side
 	}
 	// Match the renderer's header row and one row per SQL column.
 	if !lateral(side) {
@@ -115,8 +145,8 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 			existing = append(existing, other.Route)
 		}
 		from, to := p.face(e.Src, e.Dst), p.face(e.Dst, e.Src)
-		start, from := attachment(e.Src, e.Dst, from, e.SrcTableColumnIndex)
-		end, to := attachment(e.Dst, e.Src, to, e.DstTableColumnIndex)
+		start, from := p.attachment(e.Src, e.Dst, from, e.SrcTableColumnIndex)
+		end, to := p.attachment(e.Dst, e.Src, to, e.DstTableColumnIndex)
 		// Exported markers use integer coordinates. Absorb their rounding
 		// at a free endpoint rather than drawing a subpixel dogleg.
 		if from == opposite(to) && e.SrcTableColumnIndex == nil && e.DstTableColumnIndex == nil {

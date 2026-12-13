@@ -34,7 +34,7 @@ the [composite primary key example](examples/composite-primary-keys.d2).
 
 ## Named ports
 
-[Explore the examples](examples/ports/README.md) covering a nested API, a synthesizer patch, a switch fabric and a canary rollout.
+[Explore the examples](examples/ports/README.md) covering a nested API, a synthesizer patch, a switch fabric, a live broadcast and a stereo camera processor.
 
 A port gives a connection a stable address on the boundary of its parent.
 The same port can receive several connections and continue a path inside the
@@ -78,6 +78,25 @@ leaf endpoints. Their marker and label determine their size, and their side
 determines their placement. They cannot have children or icons, or use
 `near`, `top`, `left`, `width`, `height` or `label.near`. Sequence diagrams
 and SQL column references keep their own endpoint syntax.
+
+### Layout and tooling
+
+TALA, Dagre and ELK place the owning shapes. D2 then places the ports on
+their boundaries and routes the connections. A wire to a child uses the
+inner face. A wire from outside uses the outer face. Wires sharing a port
+can share a segment. Crossings can still occur, particularly with fixed
+positions or many connections. When setting `left` and `top` yourself,
+leave room between boxes for the outer halves of tabs and for turns.
+
+Go callers should use `d2lib.Compile` so the nested layout pass runs.
+Calling a layout engine directly skips port placement. In D2.js, the
+compiled graph retains the declared options in `attributes.port`, including
+`side: "auto"`. The rendered diagram uses `portMarker` on each port shape.
+Connections refer to the port's full ID in both directions.
+
+When editing a connection, type the owner's name followed by a dot to get
+suggestions for ports declared directly in the current file. The compiler
+also resolves ports supplied by classes, globs and imports.
 
 ## Option resolution
 

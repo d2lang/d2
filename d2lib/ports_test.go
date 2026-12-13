@@ -317,3 +317,46 @@ app -> svc.in
 		portWire(t, d, "svc.in", "svc.timeline")
 	})
 }
+
+func TestPortProtrudingTabs(t *testing.T) {
+	for _, kind := range []string{"rectangle", "square"} {
+		t.Run(kind, func(t *testing.T) {
+			testPortLayouts(t, `direction: right
+source: {shape: `+kind+`; out: "internal.project.v1/export/users" {shape: port {marker: tab}}}
+sink: {shape: `+kind+`; in: "customer.shard.v2/apply/transactions" {shape: port {marker: tab}}}
+source.out -> sink.in
+source -> sink
+`, func(t *testing.T, d *d2target.Diagram) {
+				out := portOnSide(t, d, "source", "out", "right")
+				in := portOnSide(t, d, "sink", "in", "left")
+				if out.Pos.X+out.Width >= in.Pos.X {
+					t.Fatalf("facing tabs overlap at x=%d and x=%d", out.Pos.X+out.Width, in.Pos.X)
+				}
+				portWire(t, d, "source.out", "sink.in")
+				link := portWire(t, d, "source", "sink")
+				for _, pin := range []d2target.Shape{out, in} {
+					b := geo.NewBox(geo.NewPoint(float64(pin.Pos.X), float64(pin.Pos.Y)), float64(pin.Width), float64(pin.Height))
+					for i, end := range link[1:] {
+						if b.Intersects(geo.Segment{Start: link[i], End: end}, 0) {
+							t.Errorf("ordinary edge %s crosses tab %q", geo.Points(link).ToString(), pin.ID)
+						}
+					}
+				}
+			})
+		})
+	}
+}
+
+func TestPortNonRectangularPeer(t *testing.T) {
+	testPortLayouts(t, `direction: right
+user.shape: person
+api.request.shape: port
+user -> api.request
+`, func(t *testing.T, d *d2target.Diagram) {
+		user := shapeByID(t, d, "user")
+		r := continuityWire(t, d, "user", "api.request").Route
+		if len(r) < 2 || r[0].X >= float64(user.Pos.X+user.Width)-1 || r[0].Y != r[1].Y {
+			t.Errorf("route missed person outline: %s", geo.Points(r).ToString())
+		}
+	})
+}
