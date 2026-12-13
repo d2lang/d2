@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+
 	"math"
 	"slices"
 	"strconv"
@@ -169,11 +170,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 	if err != nil {
 		return bindings, err
 	}
-	hasEdges := make(map[*d2graph.Object]bool, len(g.Edges)*2)
-	for _, edge := range g.Edges {
-		hasEdges[edge.Src] = true
-		hasEdges[edge.Dst] = true
-	}
+	visibility := talapaint.New(g)
 
 	// LayoutNested clears a detached panel's near while laying it out,
 	// but the synthetic root retains the original placement attribute.
@@ -284,7 +281,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 				n.IsInvisible = true
 			}
 		}
-		if !n.IsInvisible && talapaint.BodyOnly(obj) && (unpaintedBody(obj, g) || camouflagedSpacer(obj, g, hasEdges)) {
+		if !n.IsInvisible && visibility.Spacer(obj) {
 			n.IsInvisible = true
 		}
 
@@ -304,16 +301,9 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 			return bindings, err
 		}
 		if n := toNode[obj]; n.IsSequenceStep() {
-			low, high := paintAlphaRange(obj.Style.Fill)
-			opacity := 1.
-			if obj.Style.Opacity != nil {
-				opacity, _ = strconv.ParseFloat(obj.Style.Opacity.Value, 64)
-			}
-			// Even black and white underneath this fill can differ by at most
-			// three sRGB channel levels, including a 99% opaque face.
-			covers := 255-float64(low)*opacity <= 3
+			covers, unpainted := visibility.Step(obj)
 			n.StepPaint = &layoutgraph.StepPaint{Order: i + 1, ZIndex: obj.ZIndex, Opaque: covers}
-			unpaintedSteps[obj] = high == 0 && talapaint.InvisibleOutline(obj) && !hasFillPattern(obj, g)
+			unpaintedSteps[obj] = unpainted
 		}
 		if obj.NearKey != nil {
 			if len(obj.NearKey.Path) > maxInputTreeDepth {
@@ -598,78 +588,6 @@ func toLayoutNestedAnchor(anchor nestedhints.EndpointAnchor) layoutgraph.NestedA
 		Height: h,
 		Valid:  true,
 	}
-}
-
-func paintAlphaRange(paint *d2graph.Scalar) (uint8, uint8) {
-	return talapaint.AlphaRange(paint)
-}
-
-func hasFillPattern(obj *d2graph.Object, g *d2graph.Graph) bool {
-	if pattern := obj.Style.FillPattern; pattern != nil {
-		return pattern.Value != "" && !strings.EqualFold(pattern.Value, "none")
-	}
-	if theme := g.Theme; theme != nil {
-		if theme.SpecialRules.ContainerDots {
-			return len(obj.ChildrenArray) != 0
-		}
-		return theme.SpecialRules.AllPaper
-	}
-	return false
-}
-
-func isTrueScalar(scalar *d2graph.Scalar) bool {
-	if scalar == nil {
-		return false
-	}
-	v, err := strconv.ParseBool(scalar.Value)
-	return err == nil && v
-}
-
-// camouflagedSpacer reports whether an edgeless, unlabelled leaf has an opaque
-// fill and outline indistinguishable from its enclosing painted background.
-// Grid diagrams frequently insert such cells as layout spacers between columns;
-// treating them as invisible prevents orthogonal routing from detouring around
-// the entire container perimeter.
-func camouflagedSpacer(obj *d2graph.Object, g *d2graph.Graph, hasEdges map[*d2graph.Object]bool) bool {
-	if obj.IsContainer() || hasEdges[obj] {
-		return false
-	}
-	if obj.NearKey != nil || obj.OuterSequenceDiagram() != nil || obj.IsSequenceDiagram() {
-		return false
-	}
-	if hasFillPattern(obj, g) || obj.Is3D() || obj.IsMultiple() || isTrueScalar(obj.Style.Shadow) || isTrueScalar(obj.Style.DoubleBorder) {
-		return false
-	}
-	if obj.Style.Opacity != nil {
-		f, err := strconv.ParseFloat(obj.Style.Opacity.Value, 64)
-		if err != nil || !(f >= 1) {
-			return false
-		}
-	}
-	bg := talapaint.MatchingBackground(obj)
-	if bg == nil || obj.ZIndex != 0 {
-		return false
-	}
-	for p := obj.Parent; ; p = p.Parent {
-		if p.ZIndex != 0 || hasFillPattern(p, g) {
-			return false
-		}
-		if p == bg {
-			break
-		}
-	}
-	if bg.Style.Opacity != nil {
-		f, err := strconv.ParseFloat(bg.Style.Opacity.Value, 64)
-		if err != nil || !(f >= 1) {
-			return false
-		}
-	}
-	return true
-}
-
-func unpaintedBody(obj *d2graph.Object, g *d2graph.Graph) bool {
-	_, high := paintAlphaRange(obj.Style.Fill)
-	return high == 0 && talapaint.InvisibleOutline(obj) && !hasFillPattern(obj, g)
 }
 
 func cloneStyle(style d2graph.Style) layoutgraph.EdgeStyle {

@@ -8,6 +8,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts/talapaint"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -170,10 +171,10 @@ func visibleBoardAnchor(n *d2graph.Object, g *d2graph.Graph) bool {
 	}
 	// Plain text has no rendered box, even with the default stroke and fill.
 	plainText := n.Shape.Value == d2target.ShapeText && n.Language == ""
-	if n.Icon != nil || !plainText && !unpaintedBody(n, g) {
+	if n.Icon != nil || !plainText && !talapaint.UnpaintedBody(n, g) {
 		return true
 	}
-	_, alpha := paintAlphaRange(n.Style.FontColor)
+	_, alpha := talapaint.AlphaRange(n.Style.FontColor)
 	return alpha != 0 && strings.TrimSpace(n.Label.Value) != ""
 }
 
