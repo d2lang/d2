@@ -101,6 +101,51 @@ D2 resolves indexed message styles before expanding the variable. Put the
 style in the template, or import the group from a D2 file when each instance
 needs its own indexed override.
 
+### Parallel messages and waits
+
+Use an ordinary `edge-group` to frame related work. Its title is free text.
+A zero gap places the following message on the same row. In this example
+Stock replies while Risk waits, then Checkout confirms the order below the
+frame. D2 leaves the join point implicit and adds no footer.
+
+```d2
+shape: sequence-diagram
+Stock
+Checkout
+Risk
+
+In parallel {
+  shape: edge-group
+  Checkout -> Stock: Check stock {vertical-gap: 0}
+  Checkout -> Risk: Check risk
+  Checkout -- Risk: Wait 2 seconds {vertical-gap: 0}
+  Stock -> Checkout: In stock {style.stroke-dash: 3}
+  Risk -> Checkout: Approved {style.stroke-dash: 3}
+}
+
+Checkout -> Checkout: Confirm order
+```
+
+An undirected connection such as `shop -- bank: Wait 2 seconds` draws a
+dotted separator between the two endpoints. The caption is centered on the
+line, with room to move aside for an active bar. Only the `--` operator
+selects this style. Use any caption, such as `Next morning`, or omit it.
+The text does not change the duration or spacing of the row. With numbering
+enabled, the separator counts as one message.
+
+The defaults are `style.stroke-dash: 2`, `style.stroke-width: 1`,
+`style.font-size: 16` and `style.bold: true`. Explicit settings, classes and
+globs can override each one. Set `label.near` to fix the caption position.
+For example, to draw the earlier solid style on every undirected message,
+place this rule inside the sequence diagram.
+
+```d2
+(* -- *)[*]: {
+  label.near: outside-top-center
+  style: {stroke-dash: 0; stroke-width: 1.5; font-size: 18; bold: false}
+}
+```
+
 ### Branches
 
 Set `branched: true` on the **edge-group’s shape** to draw alternatives in one
@@ -255,7 +300,7 @@ outline of ordinary D2 nodes. A single-line header fits its name in 34 pixels
 of height and uses 16-pixel bold type. Set `width`, `height` or
 `style.font-size` on a participant to adjust its header.
 
-Message captions use the theme's edge-label color in upright 18-pixel type.
+Directed message captions use the theme's edge-label color in upright 18-pixel type.
 Ordinary message rows are 46 pixels apart by default, with extra room for
 wrapped labels and self-calls.
 

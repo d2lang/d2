@@ -70,3 +70,27 @@ test("create and delete attach to a worker's actual lifetime without a flag", as
     await d2.dispose();
   }
 }, 20000);
+
+test("undirected sequence messages use the dotted separator style and keep their number", async () => {
+  const d2 = new D2();
+  try {
+    const source = [
+      "shape: sequence-diagram {numbered: true}",
+      "Shop -> API.pay: Pay $49",
+      "API.pay -> Bank: Authorize",
+      "Shop -- Bank: Wait 2 seconds",
+      "API.pay -> Bank: Retry with the same key",
+      "Bank -> API.pay: Result",
+    ].join("\n");
+    const { diagram } = await d2.compile(source);
+    const wait = diagram.connections.find((c) => c.label === "Wait 2 seconds");
+    expect(wait).toMatchObject({
+      sequenceRole: "message", sequenceNumber: 3, fontSize: 16, bold: true,
+      strokeDash: 2, strokeWidth: 1, labelPosition: "INSIDE_MIDDLE_RIGHT",
+    });
+    expect(diagram.connections[3].sequenceNumber).toBe(4);
+    expect(await d2.render(diagram)).toContain(">3. Wait 2 seconds</text>");
+  } finally {
+    await d2.dispose();
+  }
+}, 20000);
