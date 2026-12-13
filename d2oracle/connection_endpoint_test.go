@@ -70,3 +70,12 @@ func TestProtectConnectionEndpoint(t *testing.T) {
 	require.NoError(t, err)
 	require.Same(t, g.Edges[1], g.Edges[2].DstEdge)
 }
+
+func TestMissingConnectionEndpointRollsBack(t *testing.T) {
+	g, _, err := d2compiler.Compile("test.d2", strings.NewReader("a -> b"), nil)
+	require.NoError(t, err)
+	before := d2format.Format(g.AST)
+	_, _, err = d2oracle.Create(g, nil, "(a -> b)[1] -> x")
+	require.ErrorContains(t, err, "does not exist")
+	require.Equal(t, before, d2format.Format(g.AST))
+}

@@ -29,6 +29,12 @@ func checkConnectionEdit(g *d2graph.Graph, old, next *d2graph.Edge) error {
 	return nil
 }
 
+func checkArrowChange(g *d2graph.Graph, edge *d2graph.Edge, target *d2ast.Edge) error {
+	next := *edge
+	next.SrcArrow, next.DstArrow = target.SrcArrow == "<", target.DstArrow == ">"
+	return checkConnectionEdit(g, edge, &next)
+}
+
 func referencesHostShape(branch *d2graph.Edge, obj *d2graph.Object) bool {
 	for _, host := range []*d2graph.Edge{branch.SrcEdge, branch.DstEdge} {
 		if host != nil && (host.Src.IsDescendantOf(obj) || host.Dst.IsDescendantOf(obj)) {
@@ -83,8 +89,15 @@ func editHostShape(g *d2graph.Graph, base *d2ast.Map, obj *d2graph.Object, renam
 	}
 	var edits []*d2ast.StringBox
 	for _, branch := range g.Edges {
-		if !referencesHostShape(branch, obj) {
+		if !branch.IsBranch() {
 			continue
+		}
+		if !referencesHostShape(branch, obj) {
+			// Moving a container can also change the meaning of a parent
+			// step in an inner reference, e.g. child -> _.(a -> b)[0].
+			if rename != nil || !obj.IsContainer() || (!branch.Src.IsDescendantOf(obj) && !branch.Dst.IsDescendantOf(obj)) {
+				continue
+			}
 		}
 		if rename == nil {
 			return fmt.Errorf("cannot remove or reparent %s while %s references its connection", obj.AbsID(), branch.AbsID())

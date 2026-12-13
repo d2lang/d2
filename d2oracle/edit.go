@@ -54,10 +54,15 @@ func Create(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 	}
 
 	if edge {
-		err = _set(boardG, boardPath, baseAST, key, nil, nil)
-	} else {
-		err = _set(boardG, boardPath, baseAST, newKey, nil, nil)
+		// An endpoint can reference a missing host. Set rolls back the
+		// source in that case instead of leaving a dangling declaration.
+		result, err := Set(g, boardPath, key, nil, nil)
+		if err != nil {
+			return nil, "", err
+		}
+		return result, newKey, nil
 	}
+	err = _set(boardG, boardPath, baseAST, newKey, nil, nil)
 
 	if len(boardPath) > 0 {
 		replaced := ReplaceBoardNode(g.AST, baseAST, boardPath)
@@ -73,11 +78,9 @@ func Create(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 	if err != nil {
 		return nil, "", err
 	}
-	if !edge {
-		created, _ := d2parser.ParseKey(newKey)
-		if shared := sequenceParticipantKey(boardG, created); shared != created {
-			newKey = d2format.Format(&d2ast.Key{Key: shared})
-		}
+	created, _ := d2parser.ParseKey(newKey)
+	if shared := sequenceParticipantKey(boardG, created); shared != created {
+		newKey = d2format.Format(&d2ast.Key{Key: shared})
 	}
 	return g, newKey, nil
 }
@@ -2844,9 +2847,7 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 		if len(mk2.Edges) != 1 {
 			return nil, errors.New("expected one connection")
 		}
-		next := *e
-		next.SrcArrow, next.DstArrow = mk2.Edges[0].SrcArrow == "<", mk2.Edges[0].DstArrow == ">"
-		if err := checkConnectionEdit(boardG, e, &next); err != nil {
+		if err := checkArrowChange(boardG, e, mk2.Edges[0]); err != nil {
 			return nil, err
 		}
 
@@ -4013,10 +4014,10 @@ func MoveIDDeltas(g *d2graph.Graph, key, newKey string, includeDescendants bool)
 		return nil, nil
 	}
 	if len(mk.Edges) == 1 {
-		if len(mk.Edges) == 0 {
+		if len(mk2.Edges) == 0 {
 			return nil, errors.New("cannot rename edge to node")
 		}
-		if len(mk.Edges) > 1 {
+		if len(mk2.Edges) > 1 {
 			return nil, errors.New("cannot rename edge to edge chain")
 		}
 
@@ -4024,9 +4025,17 @@ func MoveIDDeltas(g *d2graph.Graph, key, newKey string, includeDescendants bool)
 		if !ok {
 			return nil, nil
 		}
+		if err := checkArrowChange(g, e, mk2.Edges[0]); err != nil {
+			return nil, err
+		}
 		return arrowChangeDeltas(g, e, mk2.Edges[0]), nil
 	}
 
+	if isCrossScope {
+		if err := editHostShape(g, nil, obj, nil); err != nil {
+			return nil, err
+		}
+	}
 	beforeObjID := obj.ID
 
 	toParent := g.Root
@@ -4149,6 +4158,9 @@ func DeleteIDDeltas(g *d2graph.Graph, boardPath []string, key string) (deltas ma
 		}
 
 		if len(mk.Edges) == 0 {
+			if err := editHostShape(boardG, nil, obj, nil); err != nil {
+				return nil, err
+			}
 			if cascadeSequenceDelete(obj) {
 				return cascadeSequenceDeltas(boardG, obj), nil
 			}
@@ -4363,16 +4375,19 @@ func RenameIDDeltas(g *d2graph.Graph, boardPath []string, key, newName string) (
 		if err != nil {
 			return nil, err
 		}
-		if len(mk.Edges) == 0 {
+		if len(mk2.Edges) == 0 {
 			return nil, errors.New("cannot rename edge to node")
 		}
-		if len(mk.Edges) > 1 {
+		if len(mk2.Edges) > 1 {
 			return nil, errors.New("cannot rename edge to edge chain")
 		}
 
 		e, ok := obj.HasEdge(mk)
 		if !ok {
 			return nil, nil
+		}
+		if err := checkArrowChange(boardG, e, mk2.Edges[0]); err != nil {
+			return nil, err
 		}
 		return arrowChangeDeltas(boardG, e, mk2.Edges[0]), nil
 	}

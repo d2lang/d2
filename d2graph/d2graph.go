@@ -2578,6 +2578,9 @@ func Key(k *d2ast.KeyPath) []string {
 }
 
 func graphKey(k *d2ast.KeyPath, quoteKeywords bool) []string {
+	if k == nil {
+		return nil
+	}
 	var ids []string
 	if k.Edge != nil {
 		ref := *k.Edge
