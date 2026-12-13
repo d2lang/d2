@@ -45,6 +45,11 @@ func returnPortMap(m map[geo.Point]bool) {
 edge is already in some route or if it intersects with other routes.
 */
 type ovgEdgeRouter struct {
+	// A worker routes one edge at a time. Reuse the maps across slingshots,
+	// clearing both before testing the next edge against the updated routes.
+	segmentSharing   map[directedOVGSegment]bool
+	segmentCrossings map[directedOVGSegment]int
+
 	bound            *flavorBound
 	flavor           RouteGenerationFlavor
 	graph            *layoutgraph.Graph
@@ -3008,7 +3013,8 @@ func (router *ovgEdgeRouter) findOverlappingRoutes(start, end *OVGNode) ([]*Rout
 	routeSet := make(map[*Route]struct{})
 
 	// find all overlapping edges
-	overlaps, err := router.edgeSet.overlappingEdgesGuarded(NewOVGEdge(start, end), router.work)
+	var buf [4]OVGEdge
+	overlaps, err := router.edgeSet.appendOverlaps(buf[:0], NewOVGEdge(start, end), router.work)
 	if err != nil {
 		return nil, err
 	}

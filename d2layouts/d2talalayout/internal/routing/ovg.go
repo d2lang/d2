@@ -34,6 +34,10 @@ type OVG struct {
 	fixedOverlapsCache []fixedOverlapsCacheEntry
 	buildGuard         *ovgBuildGuard
 
+	// Hierarchy lanes are merged into the final graph by pointer.
+	// Allocate their nodes directly from the graph that will own them.
+	nodeOwner *OVG
+
 	// Chunks that Connect and the intersection sweep carve edges and nodes
 	// from, instead of one allocation each.
 	slabs                              []*ovgSlab
@@ -49,6 +53,8 @@ type OVG struct {
 	immutable       bool
 	searchGraphOnce sync.Once
 	searchGraph     *ovgSearchGraph
+	obstaclesOnce   sync.Once
+	obstacles       *flightObstacles
 
 	// Build-time cache shared between addNodesIntersections and addEdgesNodes,
 	// between which ovg.Ports and g do not change.
@@ -87,12 +93,27 @@ var ovgPool = typedpool.New(func() *OVG { return new(OVG) })
 // have been copied out. Keep only cleared storage. In particular, ports,
 // caches, and the build guard must not keep the layout graph alive.
 func (g *OVG) recycle() {
+	g.resetStorage()
+	ovgPool.Put(g)
+}
+
+func (g *OVG) resetStorage() {
 	// Cap the retained slabs at roughly 3.5 MiB on native targets.
+	// A large graph can still return its first slabs. Discard oversized
+	// backing arrays and the remaining slabs, including their pointers.
 	const limit = min(maxPooledRouteSearchNodes, 16384)
-	if cap(g.Nodes) > limit || cap(g.Edges) > 2*limit || len(g.OccupiedPoints) > limit || len(g.slabs) > limit/ovgSlabSize {
-		return
+	if cap(g.Nodes) > limit || len(g.OccupiedPoints) > limit {
+		g.Nodes, g.OccupiedPoints = nil, nil
 	}
-	for _, s := range g.slabs[:max(g.nodeChunks, g.edgeChunks, g.listChunks)] {
+	if cap(g.Edges) > 2*limit {
+		g.Edges = nil
+	}
+	if n := limit / ovgSlabSize; len(g.slabs) > n {
+		clear(g.slabs[n:])
+		g.slabs = g.slabs[:n]
+	}
+	used := max(g.nodeChunks, g.edgeChunks, g.listChunks)
+	for _, s := range g.slabs[:min(len(g.slabs), used)] {
 		*s = ovgSlab{}
 	}
 	clear(g.OccupiedPoints)
@@ -104,7 +125,6 @@ func (g *OVG) recycle() {
 		Edges:          g.Edges[:0],
 		OccupiedPoints: g.OccupiedPoints,
 	}
-	ovgPool.Put(g)
 }
 
 // newSlabEdge is NewOVGEdge(from, to) carved from the OVG's edge chunk.
@@ -122,6 +142,9 @@ func (g *OVG) newSlabEdge(from, to *OVGNode) *OVGEdge {
 // newSlabNode is NewOVGNode(geo.NewPoint(x, y)) carved from the OVG's node
 // chunk; the point lives next to the node.
 func (g *OVG) newSlabNode(x, y float64) *OVGNode {
+	if g.nodeOwner != nil {
+		g = g.nodeOwner
+	}
 	if len(g.nodeSlab) == 0 {
 		g.nodeSlab = g.slab(g.nodeChunks).nodes[:]
 		g.nodeChunks++
@@ -255,14 +278,16 @@ func (ovg *OVG) initBuild(nodesInsideBoundingBox []*layoutgraph.Node, guard *ovg
 		ovg.Nodes = make([]*OVGNode, 0, estNodes)
 		ovg.OccupiedPoints = make(map[geo.Point]*OVGNode, estNodes)
 	}
-	if cap(ovg.Edges) < estNodes*2 {
+	if ovg.nodeOwner == nil && cap(ovg.Edges) < estNodes*2 {
 		ovg.Edges = make([]*OVGEdge, 0, estNodes*2)
 	}
 	ovg.NodesInsideBoundingBox = nodesInsideBoundingBox
 	ovg.Ports = make(map[*layoutgraph.Node][]*OVGNode, max(4, n))
 	ovg.Centers = make(map[*layoutgraph.Node]*OVGNode, max(4, n))
-	ovg.VerticalEdges = make(map[float64][]*OVGEdge, estLines)
-	ovg.HorizontalEdges = make(map[float64][]*OVGEdge, estLines)
+	if ovg.nodeOwner == nil {
+		ovg.VerticalEdges = make(map[float64][]*OVGEdge, estLines)
+		ovg.HorizontalEdges = make(map[float64][]*OVGEdge, estLines)
+	}
 	ovg.buildGuard = guard
 	return ovg
 }
@@ -305,7 +330,9 @@ func buildOVGFromGraphWithGuardSteps(g *layoutgraph.Graph, nearbyNodes []*layout
 	if err != nil {
 		return nil, err
 	}
+	ovg := ovgPool.Get()
 	var hierarchyOVGs []*OVG
+	var laneNodes int
 	seenHierarchies := make(map[*layoutgraph.Hierarchy]struct{})
 	for _, n := range g.Nodes {
 		if err := guard.step(); err != nil {
@@ -316,15 +343,18 @@ func buildOVGFromGraphWithGuardSteps(g *layoutgraph.Graph, nearbyNodes []*layout
 			orthogonalNodes = append(orthogonalNodes, n)
 		} else if _, seen := seenHierarchies[group]; !seen {
 			seenHierarchies[group] = struct{}{}
-			hierarchyOVG, err := newOVGForHierarchy(g, group, guard)
+			lanes := &OVG{nodeOwner: ovg}
+			hierarchyOVG, err := lanes.buildHierarchyLanes(g, group, guard)
 			if err != nil {
 				return nil, err
 			}
 			hierarchyOVGs = append(hierarchyOVGs, hierarchyOVG)
+			laneNodes += len(hierarchyOVG.Nodes)
 		}
 	}
 
-	ovg := ovgPool.Get().initBuild(orthogonalNodes, guard)
+	ovg.initBuild(orthogonalNodes, guard)
+	ovg.reserveNodes(laneNodes)
 	if err := ovg.addPorts(g, guard); err != nil {
 		return nil, err
 	}
