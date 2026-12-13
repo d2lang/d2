@@ -29,7 +29,7 @@ func IsMessageLabel(c *d2target.Connection) bool {
 // StyleMessage lays out the ordinal and code together inside the measured
 // label. Source text, including an author's Markdown and indentation, remains
 // untouched. Both SVG and native scene rendering consume the same runs.
-func StyleMessage(c *d2target.Connection, layout *textmeasure.MarkdownLayout, mono *d2fonts.FontFamily, ruler *textmeasure.Ruler) {
+func StyleMessage(c *d2target.Connection, layout *textmeasure.MarkdownLayout, mono *d2fonts.FontFamily, ruler *textmeasure.Ruler) *d2target.SequenceBadge {
 	layout.FitCodeBlocks()
 	in := layout.Primitives
 	gap := float64(c.SequenceNumberWidth)
@@ -138,6 +138,15 @@ func StyleMessage(c *d2target.Connection, layout *textmeasure.MarkdownLayout, mo
 	}
 	layout.Primitives = out
 	layout.Width += c.SequenceNumberWidth
+	badge := c.SequenceBadge()
+	if badge != nil {
+		badge.Align(number.X, number.Y, c.LabelHeight)
+		if firstBlock && c.SequenceNumberStyle == d2target.SequenceNumberTinted && c.Fill == "" {
+			// B5 nearly disappears on a code panel's N6 background.
+			badge.Fill = color.B4
+		}
+	}
+	return badge
 }
 
 // Highlight complete blocks so strings and comments can span lines. A lexer

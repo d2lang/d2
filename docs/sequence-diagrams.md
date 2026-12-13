@@ -26,7 +26,7 @@ Save it as `sequence.d2` and run `d2 sequence.d2 sequence.svg`:
 ```d2
 shape: sequence-diagram {
   mirrored: true
-  numbered: true
+  numbered: paired
 }
 grid-gap: 40
 horizontal-gap: 120
@@ -155,8 +155,8 @@ An undirected connection such as `shop -- bank: Wait 2 seconds` draws a
 dotted separator between the two endpoints. The caption is centered on the
 line, with room to move aside for an active bar. Only the `--` operator
 selects this style. Use any caption, such as `Next morning`, or omit it.
-The text does not change the duration or spacing of the row. With numbering
-enabled, the separator counts as one message.
+The text does not change the duration or spacing of the row. A wait never
+gets a number or advances the counter, even with a custom style or an empty label.
 
 The defaults are `style.stroke-dash: 2`, `style.stroke-width: 1`,
 `style.font-size: 16` and `style.bold: true`. Explicit settings, classes and
@@ -297,7 +297,7 @@ with a fenced code block for a title, or put the language directly on the
 connection for code alone. D2 applies the diagram theme to both code panels.
 
 ````d2
-shape: sequence-diagram {numbered: true}
+shape: sequence-diagram
 
 App -> API: |md
   **POST /orders**
@@ -314,7 +314,7 @@ API -> App: |json
 |
 ````
 
-Each arrow gets one inline number when numbering is on. The ordinal stays
+Each arrow gets one number when numbering is on. The ordinal stays
 out of the Markdown and code, even when two messages share a row.
 
 ## Spacing
@@ -390,21 +390,36 @@ share a row.
 
 ## Repeating actors and numbering messages
 
-Set `shape.mirrored: true` to repeat the remaining actors at the bottom of the diagram.
-Set `shape.numbered: true` to number messages in sequence order. Both options
-default to `false` and can be set separately on each v2 sequence diagram.
+D2 numbers arrows in timeline order by default. The `paired` style makes a
+request and its dashed reply easy to distinguish. Each arrow gets its own
+number, even when two share a row. A `--` wait leaves the counter alone.
 
 ```d2
-shape: sequence-diagram
-shape.mirrored: true
-shape.numbered: true
-alice -> bob: Hello
-bob -> alice: Welcome
+shape: sequence-diagram {numbered: paired}
+Shop -> Bank: Authorize
+Shop -- Bank: 2 seconds later
+Bank -> Shop: Approved {style.stroke-dash: 3}
 ```
 
-The two messages appear as `1. Hello` and `2. Welcome`. You can also put both
-options inside `shape: sequence-diagram { … }`, as shown in the opening example.
-The available keys and their defaults are listed in [Shape options](shape-options.md).
+Here **Authorize** gets a filled 1 and **Approved** gets an outlined 2.
+Set `shape.numbered` separately on each diagram.
+
+| Value | Appearance |
+| --- | --- |
+| `paired` (default) or `true` | Filled markers with outlines in place of fills on dashed, single-headed arrows |
+| `filled` | Solid markers on all arrows |
+| `tinted` | Darker digits on a light tint of the theme accent in light themes, reversed in dark themes |
+| `inline` | A text prefix, such as `1. Authorize` |
+| `false` | No numbering |
+
+Text exports use inline numbers for all enabled styles. See the
+[ticketing example](examples/sequence-v2/tickets.svg) and its
+[D2 source](examples/sequence-v2/tickets.d2) for a longer flow with parallel
+checks, a payment challenge, a delivery timeout and three unnumbered waits.
+
+Set `shape.mirrored: true` to repeat the remaining actors at the bottom.
+Mirroring defaults to `false`. See [Shape options](shape-options.md).
+
 To redraw participant headers midway, declare a checkpoint between messages.
 Give it any object ID. Actors in groups and actors first mentioned later also
 appear on its row. A checkpoint skips actors awaiting creation and those already
@@ -514,7 +529,8 @@ and connects directly to the actor header.
 Connections use `message`, `lifeline`, or `divider` (a branch separator).
 Ordinary shapes and connections omit the field.
 
-With `shape.numbered: true`, each message has a one-based `sequenceNumber`.
+Numbered arrows have a one-based `sequenceNumber` and a `sequenceNumberStyle`
+of `paired`, `filled`, `tinted` or `inline`. Waits omit both fields.
 Its `label` holds the authored caption, including any Markdown or code.
 When wrapping adds line breaks, `wrappedLabel` holds the display version
 of the plain caption. The message number stays separate in both fields.

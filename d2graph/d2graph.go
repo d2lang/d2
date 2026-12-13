@@ -257,9 +257,10 @@ func (obj *Object) MarkLayoutFontSize() {
 }
 
 type SequenceOptions struct {
-	Branched bool `json:"branched,omitempty"`
-	Mirrored bool `json:"mirrored,omitempty"`
-	Numbered bool `json:"numbered,omitempty"`
+	Branched    bool   `json:"branched,omitempty"`
+	Mirrored    bool   `json:"mirrored,omitempty"`
+	Numbered    bool   `json:"numbered,omitempty"`
+	NumberStyle string `json:"numberStyle,omitempty"`
 }
 
 type HierarchyOptions struct {
@@ -1591,8 +1592,9 @@ func (obj *Object) IsConstantNear() bool {
 }
 
 type Edge struct {
-	SequenceNumber int `json:"sequenceNumber,omitempty"`
-	// SequenceNumberWidth reserves space beside a rich label for its plain-text ordinal.
+	SequenceNumber      int    `json:"sequenceNumber,omitempty"`
+	SequenceNumberStyle string `json:"sequenceNumberStyle,omitempty"`
+	// SequenceNumberWidth includes the gap after a badge or a separate rich-label ordinal.
 	SequenceNumberWidth int `json:"sequenceNumberWidth,omitempty"`
 
 	// WrappedLabel holds optional display-only breaks in a plain sequence label.
@@ -1752,10 +1754,14 @@ func (a *Attributes) HasEndpointLabelPill() bool {
 	return true
 }
 
-// measurementText includes a message ordinal only when the label is plain text.
+func (e *Edge) hasSequenceBadge() bool {
+	return e.SequenceNumber > 0 && d2target.IsSequenceBadge(e.SequenceNumberStyle)
+}
+
+// Only inline plain-text numbers are measured as part of the caption.
 func (e *Edge) measurementText() *d2target.MText {
 	t := e.Text()
-	if t.Language == "" {
+	if t.Language == "" && !e.hasSequenceBadge() {
 		t.Text = d2target.NumberedCaption(e.SequenceNumber, t.Text)
 	}
 	return t
@@ -2288,8 +2294,26 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			return err
 		}
 
+		edge.SequenceNumberWidth = 0
 		if edge.Label.Value == "" && edge.SequenceNumber == 0 {
 			continue
+		}
+
+		var numberHeight int
+		if edge.hasSequenceBadge() {
+			edge.SequenceNumberWidth, numberHeight = d2target.SequenceBadgeSize(edge.SequenceNumber, edge.Text().FontSize, edge.Label.Value != "")
+			// A stand-alone badge needs neither a gap nor a measured text run.
+			if edge.Label.Value == "" {
+				edge.LabelDimensions = d2target.TextDimensions{Width: edge.SequenceNumberWidth, Height: numberHeight}
+				continue
+			}
+		} else if edge.SequenceNumber > 0 && edge.Language != "" {
+			ordinal := GetTextDimensions(mtexts, ruler, edge.ordinalText(), usedFont)
+			if ordinal == nil {
+				return fmt.Errorf("dimensions for sequence number %d not found", edge.SequenceNumber)
+			}
+			edge.SequenceNumberWidth = ordinal.Width + d2target.SequenceNumberGap
+			numberHeight = ordinal.Height
 		}
 
 		if g.Theme != nil && g.Theme.SpecialRules.CapsLock && !edge.Style.NoneTextTransform() && !edge.isRichMessage() {
@@ -2322,15 +2346,8 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			edge.LabelDimensions.Width, edge.LabelDimensions.Height = textmeasure.CodeBlockSize(
 				dims.Width, edge.Text().FontSize, 1+strings.Count(edge.Label.Value, "\n"))
 		}
-		if edge.SequenceNumber > 0 && edge.Language != "" {
-			ordinal := GetTextDimensions(mtexts, ruler, edge.ordinalText(), usedFont)
-			if ordinal == nil {
-				return fmt.Errorf("dimensions for sequence number %d not found", edge.SequenceNumber)
-			}
-			edge.SequenceNumberWidth = ordinal.Width + d2target.SequenceNumberGap
-			edge.LabelDimensions.Width += edge.SequenceNumberWidth
-			edge.LabelDimensions.Height = max(edge.LabelDimensions.Height, ordinal.Height)
-		}
+		edge.LabelDimensions.Width += edge.SequenceNumberWidth
+		edge.LabelDimensions.Height = max(edge.LabelDimensions.Height, numberHeight)
 	}
 	return nil
 }
@@ -2392,10 +2409,11 @@ func (g *Graph) Texts() []*d2target.MText {
 		if a := edge.Annotation; a != nil && a.Markdown() != "" {
 			texts = appendTextDedup(texts, a.MText(d2target.AnnotationFontSize))
 		}
-		if edge.SequenceNumber > 0 && edge.Language != "" {
+		inline := edge.SequenceNumber > 0 && !edge.hasSequenceBadge()
+		if inline && edge.Language != "" {
 			texts = appendTextDedup(texts, edge.ordinalText())
 		}
-		if edge.Label.Value != "" || edge.SequenceNumber > 0 {
+		if edge.Label.Value != "" || inline {
 			edge.ApplyTextTransform()
 			text := edge.measurementText()
 			if capsLock && !edge.Style.NoneTextTransform() && !edge.isRichMessage() {

@@ -56,7 +56,17 @@ func (c *compiler) compileShapeOptions(obj *d2graph.Object, entry shapeOptionEnt
 			continue
 		}
 		if f.Primary() == nil || f.Composite != nil || !slices.Contains(spec.Values.Allowed, f.Primary().Value.ScalarString()) {
-			c.errorf(f.LastRef().AST(), "%s shape.%s must be %s", owner, spec.Name, strings.Join(spec.Values.Allowed, " or "))
+			values := spec.Values.Allowed
+			c.errorf(f.LastRef().AST(), "%s shape.%s must be %s or %s", owner, spec.Name, strings.Join(values[:len(values)-1], ", "), values[len(values)-1])
+			continue
+		}
+		if spec.Name == "numbered" {
+			style := d2target.CanonicalSequenceNumbering(f.Primary().Value.ScalarString())
+			obj.Sequence.Numbered = style != "false"
+			obj.Sequence.NumberStyle = ""
+			if obj.Sequence.Numbered {
+				obj.Sequence.NumberStyle = style
+			}
 			continue
 		}
 		flag := obj.ShapeOptionFlag(spec.Name)

@@ -59,25 +59,26 @@ func (r *markdownRenderer) layout(markdown, fontName string, fontSize int, strik
 	return r.layoutWithFont(markdown, fontFamily, r.monoFontFamily, fontSize, strike)
 }
 
-func (r *markdownRenderer) connectionLayout(c *d2target.Connection) (*textmeasure.MarkdownLayout, error) {
+func (r *markdownRenderer) connectionLayout(c *d2target.Connection) (*textmeasure.MarkdownLayout, *d2target.SequenceBadge, error) {
 	var layout *textmeasure.MarkdownLayout
 	if c.Language == "markdown" {
 		var err error
 		layout, err = r.layout(c.Label, c.FontFamily, c.FontSize, c.MarkdownStrike)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	} else {
 		if err := r.ensureRuler(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		layout = textmeasure.LayoutCodeBlock(c.Label, c.Language, c.LabelWidth-c.SequenceNumberWidth, c.FontSize, r.monoFontFamily, r.ruler)
 		r.corpus.WriteString(layout.Corpus)
 	}
+	var badge *d2target.SequenceBadge
 	if codestyle.IsMessageLabel(c) {
-		codestyle.StyleMessage(c, layout, r.monoFontFamily, r.ruler)
+		badge = codestyle.StyleMessage(c, layout, r.monoFontFamily, r.ruler)
 	}
-	return layout, nil
+	return layout, badge, nil
 }
 
 func (r *markdownRenderer) ensureRuler() error {

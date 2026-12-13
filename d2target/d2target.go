@@ -1465,6 +1465,7 @@ type Connection struct {
 	ID string `json:"id"`
 
 	SequenceNumber      int          `json:"sequenceNumber,omitempty"`
+	SequenceNumberStyle string       `json:"sequenceNumberStyle,omitempty"`
 	SequenceNumberWidth int          `json:"sequenceNumberWidth,omitempty"`
 	SequenceRole        string       `json:"sequenceRole,omitempty"`
 	WrappedLabel        string       `json:"wrappedLabel,omitempty"`
@@ -1545,18 +1546,21 @@ func NumberedCaption(number int, label string) string {
 // PlainCaption inserts a message number and uses layout line breaks without
 // changing the authored Label exposed in the render target.
 func (c Connection) PlainCaption() string {
-	label := c.Label
+	return NumberedCaption(c.SequenceNumber, c.displayLabel())
+}
+
+func (c *Connection) displayLabel() string {
 	if c.WrappedLabel != "" && c.Label != "" && c.Language == "" && c.SequenceRole == "message" {
-		label = c.WrappedLabel
+		return c.WrappedLabel
 	}
-	return NumberedCaption(c.SequenceNumber, label)
+	return c.Label
 }
 
 func (c Connection) HasLabel() bool { return c.Label != "" || c.SequenceNumber > 0 }
 
 // Rich labels reserve room for a separate number so the parser sees only the authored content.
 func (c Connection) RichNumber() string {
-	if c.SequenceNumber <= 0 || c.Language == "" {
+	if c.SequenceNumber <= 0 || c.Language == "" || IsSequenceBadge(c.SequenceNumberStyle) {
 		return ""
 	}
 	return strconv.Itoa(c.SequenceNumber) + "."

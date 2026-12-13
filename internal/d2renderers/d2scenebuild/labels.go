@@ -193,9 +193,9 @@ func shapeLabelPlacement(targetShape d2target.Shape) (*geo.Box, *geo.Point) {
 func (b *builder) buildConnectionLabels(connection d2target.Connection) ([]*d2scene.Node, error) {
 	nodes := make([]*d2scene.Node, 0, 5)
 	if connection.Language == "" {
-		connection.Label = connection.PlainCaption()
+		connection.Label = connection.VisualCaption()
 	}
-	if connection.Label != "" {
+	if connection.HasLabel() {
 		topLeft := connection.GetLabelTopLeft()
 		if topLeft == nil {
 			return nil, invalidField(fmt.Sprintf("connection %q", connection.ID), "labelPosition", connection.LabelPosition, "does not resolve on the route")
@@ -218,10 +218,20 @@ func (b *builder) buildConnectionLabels(connection d2target.Connection) ([]*d2sc
 			topLeft.X += float64(connection.SequenceNumberWidth)
 			connection.LabelWidth -= connection.SequenceNumberWidth
 		}
+		// Code panels and Markdown position the number in their own layout.
+		// Reserve the measured column even if a transparent font hides it.
+		var badge *d2target.SequenceBadge
+		content := *topLeft
+		indent := 0
+		if d2target.IsSequenceBadge(connection.SequenceNumberStyle) && !codestyle.IsMessageLabel(&connection) {
+			badge = connection.SequenceBadge()
+			indent = connection.SequenceNumberWidth
+			content.X += float64(indent)
+		}
 		if connection.Language == "latex" {
 			latex, err := b.buildLatexLabelNode(
 				fmt.Sprintf("connection %q", connection.ID), connection.ID+":label:0",
-				connection.Label, connection.Color, topLeft, 1,
+				connection.Label, connection.Color, &content, 1,
 			)
 			if err != nil {
 				return nil, err
@@ -268,29 +278,40 @@ func (b *builder) buildConnectionLabels(connection d2target.Connection) ([]*d2sc
 				background.ID = connection.ID + ":label-fill"
 				nodes = append(nodes, background)
 			}
-			font, err := b.font(connection.Text)
-			if err != nil {
-				return nil, fmt.Errorf("scene: connection %q label: %w", connection.ID, err)
+			if connection.Label != "" {
+				// The background covers the entire caption. Center only the
+				// authored text and its decorations in the remaining column.
+				text := connection.Text
+				text.LabelWidth -= indent
+				font, err := b.font(text)
+				if err != nil {
+					return nil, fmt.Errorf("scene: connection %q label: %w", connection.ID, err)
+				}
+				fontColor := connection.GetFontColor()
+				if connection.Link != "" {
+					// Linked connection labels are underlined and use unvisited-link blue.
+					fontColor = "blue"
+					text.Underline = true
+					text.UnderlineProgress = nil
+				}
+				fill, err := b.paint(fontColor, fmt.Sprintf("connection %q label color", connection.ID))
+				if err != nil {
+					return nil, err
+				}
+				nodes = append(nodes, centeredTextRuns(
+					connection.ID+":label", text.Label, &content,
+					text.LabelWidth, text.LabelHeight, text.FontSize,
+					font, fill, text.Underline, text.UnderlineProgress,
+				)...)
+				nodes = appendPlainStrikes(nodes, text, &content, fill)
 			}
-			fontColor := connection.GetFontColor()
-			underline := connection.Underline
-			progress := connection.UnderlineProgress
-			if connection.Link != "" {
-				// Linked connection labels are underlined and use unvisited-link blue.
-				fontColor = "blue"
-				underline = true
-				progress = nil
-			}
-			fill, err := b.paint(fontColor, fmt.Sprintf("connection %q label color", connection.ID))
+		}
+		if badge != nil {
+			number, err := b.buildSequenceBadge(&connection, badge, topLeft.X, topLeft.Y)
 			if err != nil {
 				return nil, err
 			}
-			nodes = append(nodes, centeredTextRuns(
-				connection.ID+":label", connection.Label, topLeft,
-				connection.LabelWidth, connection.LabelHeight, connection.FontSize,
-				font, fill, underline, progress,
-			)...)
-			nodes = appendPlainStrikes(nodes, connection.Text, topLeft, fill)
+			nodes = append(nodes, number...)
 		}
 		if p := connection.MotionLabel; p != nil {
 			caption := d2scene.NewNode(nil)
@@ -384,6 +405,49 @@ func (b *builder) buildConnectionLabels(connection d2target.Connection) ([]*d2sc
 		}
 	}
 	return nodes, nil
+}
+
+// A sequence badge has its own face and paint, independent of the caption's
+// link, highlighting and decorations. Its stroke stays inside the measured box.
+func (b *builder) buildSequenceBadge(c *d2target.Connection, badge *d2target.SequenceBadge, x, y float64) ([]*d2scene.Node, error) {
+	fill, err := b.paint(badge.Fill, "sequence badge fill")
+	if err != nil {
+		return nil, err
+	}
+	ink, err := b.paint(badge.Ink, "sequence badge text")
+	if err != nil {
+		return nil, err
+	}
+	family := "default"
+	if strings.EqualFold(c.FontFamily, "mono") {
+		family = "mono"
+	}
+	font, err := b.font(d2target.Text{FontSize: badge.FontSize, FontFamily: family, Bold: true})
+	if err != nil {
+		return nil, err
+	}
+	box := d2scene.Box{X: x + badge.X, Y: y + badge.Y, Width: badge.Width, Height: badge.Height}
+	var stroke *d2scene.Stroke
+	if badge.StrokeWidth > 0 && badge.Stroke != "" {
+		paint, err := b.paint(badge.Stroke, "sequence badge outline")
+		if err != nil {
+			return nil, err
+		}
+		stroke = &d2scene.Stroke{Paint: paint, Width: badge.StrokeWidth, Cap: d2scene.CapButt, Join: d2scene.JoinRound, MiterLimit: 4}
+		box.X += stroke.Width / 2
+		box.Y += stroke.Width / 2
+		box.Width -= stroke.Width
+		box.Height -= stroke.Width
+	}
+	r := box.Height / 2
+	background := d2scene.NewNode(d2scene.Rect{Box: box, RadiusX: r, RadiusY: r, Fill: fill, Stroke: stroke})
+	background.ID = c.ID + ":number-fill"
+	number := d2scene.NewNode(d2scene.TextRun{
+		Text: badge.Text, Origin: d2scene.Point{X: box.X + box.Width/2, Y: y + badge.Baseline},
+		Font: font, Anchor: d2scene.AnchorMiddle, Fill: ink, Ink: box.Bounds(),
+	})
+	number.ID = c.ID + ":number:0"
+	return []*d2scene.Node{background, number}, nil
 }
 
 // The scene owns its text runs independently of the sampled render target.

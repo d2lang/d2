@@ -336,6 +336,7 @@ func TestShapeOptionHover(t *testing.T) {
 		{"dotted_primary_key", "t: {shape: sql_table; a: uuid; b: uuid}\nt.shape.pri¦mary-key: [a; b]", "**shape.primary-key** (shape option)", "Composite primary key"},
 		{"block_primary_key", "t: {shape: sql_table {pri¦mary-key: [a; b]}; a: uuid; b: uuid}", "**shape.primary-key** (shape option)", "at least two column names"},
 		{"sequence_numbered", "shape: sequence-diagram {num¦bered: true}", "**shape.numbered** (shape option)", "sequence-diagram"},
+		{"sequence_number_style", "shape: sequence-diagram\nshape.num¦bered: filled", "**shape.numbered** (shape option)", "paired"},
 		{"shape_doc_mentions_options", "x.sh¦ape: image {src: ./a.png}", "**shape** (attribute)", "shape.primary-key"},
 		{"fill_pattern_color_dotted", "x.style.fill-pattern.co¦lor: white", "**fill-pattern.color** (style)", "dots"},
 		{"fill_pattern_color_block", "x: {style: {fill-pattern: dots {co¦lor: white}}}", "**fill-pattern.color** (style)", "dots"},

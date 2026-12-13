@@ -1052,14 +1052,21 @@ func editSequenceProperty(board *d2graph.Graph, boardPath []string, baseAST *d2a
 	switch {
 	case len(parts) == property+2 && strings.EqualFold(parts[property], "shape"):
 		option := d2target.FindShapeOption(obj.Shape.Value, parts[property+1])
-		if option == nil || option.Values.Type != "boolean" {
+		if option == nil {
 			return false, nil
 		}
-		def := option.Values.Default == "true"
-		if flag := obj.ShapeOptionFlag(option.Name); flag != nil {
-			active = *flag != def
+		if option.Name == "numbered" {
+			active = obj.Sequence != nil && obj.Sequence.NumberStyle != option.Values.Default
+			reset = d2ast.FlatUnquotedString(option.Values.Default)
+		} else if option.Values.Type == "boolean" {
+			def := option.Values.Default == "true"
+			if flag := obj.ShapeOptionFlag(option.Name); flag != nil {
+				active = *flag != def
+			}
+			reset = &d2ast.Boolean{Value: def}
+		} else {
+			return false, nil
 		}
-		reset = &d2ast.Boolean{Value: def}
 	case key == "style.fill" || key == "label.style.fill":
 		if obj.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup {
 			return false, nil

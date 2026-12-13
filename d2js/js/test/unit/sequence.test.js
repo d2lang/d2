@@ -40,6 +40,33 @@ test("sequenceWidth wraps prose during compilation and preserves the source labe
   }
 }, 20000);
 
+test("sequences default to paired badges and keep the numbering style in the graph", async () => {
+  const d2 = new D2();
+  try {
+    const { diagram, graph } = await d2.compile(
+      sequence + "\na -- b: waiting\nb -> a: reply {style.stroke-dash: 3}"
+    );
+    expect(graph.root.attributes.sequence).toMatchObject({
+      numbered: true,
+      numberStyle: "paired",
+    });
+    expect(graph.edges[0].sequenceNumberStyle).toBe("paired");
+    const messages = diagram.connections.filter((c) => c.sequenceRole === "message");
+    expect(messages.map((c) => c.sequenceNumberStyle)).toEqual([
+      "paired", undefined, "paired",
+    ]);
+    expect(messages.map((c) => c.sequenceNumber)).toEqual([1, undefined, 2]);
+    const svg = await d2.render(diagram);
+    expect(svg.match(/<rect [^>]*\bsequence-number\b/g)).toHaveLength(2);
+    expect(svg).toContain(">call</text>");
+    expect(svg).toContain(">waiting</text>");
+    expect(svg).toContain(">reply</text>");
+    expect(svg).not.toContain(">1. call</text>");
+  } finally {
+    await d2.dispose();
+  }
+}, 20000);
+
 test("Markdown and code share one inline number per message", async () => {
   const d2 = new D2();
   try {
@@ -48,7 +75,7 @@ test("Markdown and code share one inline number per message", async () => {
       '|md\n  **Order**\n\n  ```json\n  {"id": 42}\n  ```\n|',
     ]) {
       const input =
-        "shape: sequence-diagram {numbered: true}\nApp -> API: " +
+        "shape: sequence-diagram {numbered: inline}\nApp -> API: " +
         source +
         "\nAPI -> App: Created";
       const svg = await d2.renderSVG(input);
@@ -86,11 +113,11 @@ test("create and delete attach to a worker's actual lifetime without a flag", as
   }
 }, 20000);
 
-test("undirected sequence messages use the dotted separator style and keep their number", async () => {
+test("wait markers use the dotted separator style without consuming a number", async () => {
   const d2 = new D2();
   try {
     const source = [
-      "shape: sequence-diagram {numbered: true}",
+      "shape: sequence-diagram {numbered: inline}",
       "Shop -> API.pay: Pay $49",
       "API.pay -> Bank: Authorize",
       "Shop -- Bank: Wait 2 seconds",
@@ -101,15 +128,18 @@ test("undirected sequence messages use the dotted separator style and keep their
     const wait = diagram.connections.find((c) => c.label === "Wait 2 seconds");
     expect(wait).toMatchObject({
       sequenceRole: "message",
-      sequenceNumber: 3,
       fontSize: 16,
       bold: true,
       strokeDash: 2,
       strokeWidth: 1,
       labelPosition: "INSIDE_MIDDLE_RIGHT",
     });
-    expect(diagram.connections[3].sequenceNumber).toBe(4);
-    expect(await d2.render(diagram)).toContain(">3. Wait 2 seconds</text>");
+    expect(wait.sequenceNumber).toBeUndefined();
+    expect(wait.sequenceNumberStyle).toBeUndefined();
+    expect(diagram.connections[3].sequenceNumber).toBe(3);
+    const svg = await d2.render(diagram);
+    expect(svg).toContain(">Wait 2 seconds</text>");
+    expect(svg).toContain(">3. Retry with the same key</text>");
   } finally {
     await d2.dispose();
   }

@@ -176,6 +176,9 @@
   "connections": [
     {
       "id": "hey.group.(a -> b)[0]",
+      "sequenceNumber": 1,
+      "sequenceNumberStyle": "paired",
+      "sequenceNumberWidth": 18,
       "sequenceRole": "message",
       "src": "hey.a",
       "srcArrow": "none",

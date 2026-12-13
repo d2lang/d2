@@ -205,7 +205,7 @@ shop -- bank`
 			t.Fatal(err)
 		}
 		text := string(out)
-		if strings.Count(text, tc.arrow) != 2 || !strings.Contains(text, "4. Retry with the same key") {
+		if strings.Count(text, tc.arrow) != 2 || !strings.Contains(text, "3. Retry with the same key") {
 			t.Fatalf("reply or retry numbering was changed:\n%s", out)
 		}
 		var wait, empty string
@@ -213,12 +213,12 @@ shop -- bank`
 			if strings.Contains(row, "Wait 2 seconds") {
 				wait = strings.TrimSpace(row)
 			}
-			if strings.Contains(row, ". 7 .") {
+			if strings.Contains(row, "...") && strings.Trim(strings.TrimSpace(row), "."+tc.bar) == "" {
 				empty = strings.TrimSpace(row)
 			}
 		}
-		if strings.Count(wait, tc.bar) != 4 || !strings.Contains(wait, ". 3. Wait 2 seconds .") || strings.Count(empty, tc.bar) != 3 {
-			t.Fatalf("dotted rules must keep their numbers, guides, and activation bar:\n%s", out)
+		if strings.Count(wait, tc.bar) != 4 || !strings.Contains(wait, ". Wait 2 seconds .") || strings.Count(empty, tc.bar) != 3 {
+			t.Fatalf("waits must skip numbering and keep guides and activation bars:\n%s", out)
 		}
 	}
 }

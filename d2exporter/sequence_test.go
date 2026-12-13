@@ -443,7 +443,7 @@ decision: {shape: edge-group {branched: true}
 }
 
 func TestNumberedSequencePreservesRichLabels(t *testing.T) {
-	d, err := compile(context.Background(), `shape: sequence-diagram {numbered: true}
+	d, err := compile(context.Background(), `shape: sequence-diagram {numbered: inline}
 a -> b: |md **bold** message|
 b -> a: |md
   - item one

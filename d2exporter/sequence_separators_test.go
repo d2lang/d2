@@ -36,8 +36,8 @@ shop -- bank
 	}
 	require.Len(t, messages, 4)
 	for i, c := range messages {
-		require.Equal(t, i+1, c.SequenceNumber)
 		if i%2 == 0 {
+			require.Equal(t, i/2+1, c.SequenceNumber)
 			require.Zero(t, c.StrokeDash)
 			require.Equal(t, 1.5, c.StrokeWidth)
 			require.False(t, c.Bold)
@@ -45,6 +45,9 @@ shop -- bank
 			require.Equal(t, label.OutsideTopCenter.String(), c.LabelPosition)
 			continue
 		}
+		require.Zero(t, c.SequenceNumber)
+		require.Zero(t, c.SequenceNumberWidth)
+		require.Empty(t, c.SequenceNumberStyle)
 		require.Equal(t, 2., c.StrokeDash)
 		require.Equal(t, 1., c.StrokeWidth)
 		require.Equal(t, color.B2, c.Stroke)
@@ -54,8 +57,9 @@ shop -- bank
 		require.Equal(t, d2target.NoArrowhead, c.SrcArrow)
 		require.Equal(t, d2target.NoArrowhead, c.DstArrow)
 	}
-	require.Equal(t, "2. Next morning", messages[1].PlainCaption())
-	require.Equal(t, "3. Retry", messages[2].PlainCaption())
+	require.Equal(t, "Next morning", messages[1].PlainCaption())
+	require.Equal(t, "2. Retry", messages[2].PlainCaption())
+	require.False(t, messages[3].HasLabel())
 
 	// The reviewed explicit treatment and the new default must measure
 	// and paint identically, including the break in the rule.
