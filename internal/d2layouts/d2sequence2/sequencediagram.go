@@ -68,7 +68,14 @@ type laneConstraint struct {
 	distance float64
 }
 
+type sharedNote struct {
+	page        *d2graph.Object
+	left, right int
+	width       float64 // Minimum measured width, before stretching to the headers.
+}
+
 type diagram struct {
+	sharedNotes                                                    map[*d2graph.Object]*sharedNote
 	separatorGaps                                                  []laneConstraint
 	captionHeight, spanShift                                       map[*d2graph.Object]float64
 	graph                                                          *d2graph.Graph
@@ -118,6 +125,7 @@ func Layout(ctx context.Context, g *d2graph.Graph) error {
 		}
 		d.placeSpans()
 		d.placeNotes()
+		d.placeSharedNotes()
 		d.placeBoundaries()
 		d.routeEndpoints()
 		if pass == maxReflows || (!d.clearSpanCaptions() && len(d.separatorGaps) == previousGaps) {
@@ -263,6 +271,13 @@ func (d *diagram) buildTimeline() error {
 	}
 	events := append(d.events[:len(d.events):len(d.events)], d.checkpoints...)
 	for _, entry := range d2graph.SequenceTimeline(edges, events, d.spans, d.groups) {
+		if o := entry.Object; o != nil && o.SequenceNoteContinuation {
+			if len(d.timeline) == 0 || !d.timeline[len(d.timeline)-1].object.IsSequenceDiagramNote() {
+				return fmt.Errorf("missing first page for shared note %s", o.AbsID())
+			}
+			d.extendNote(d.timeline[len(d.timeline)-1], o)
+			continue
+		}
 		it := &item{edge: entry.Edge, object: entry.Object, pos: entry.Order, frame: entry.Frame, afterGap: entry.Gap}
 		d.timeline = append(d.timeline, it)
 		if o := entry.Object; o != nil {
@@ -346,6 +361,26 @@ func (d *diagram) buildTimeline() error {
 	}
 	d.reserveSpanExtents()
 	return nil
+}
+
+// All declarations occupy one timeline slot. Keep the last explicit gap,
+// even when it was specified on the first page.
+func (d *diagram) extendNote(it *item, o *d2graph.Object) {
+	if o.VerticalGap != nil {
+		it.afterGap = o.VerticalGap
+	}
+	if d.sharedNotes == nil {
+		d.sharedNotes = make(map[*d2graph.Object]*sharedNote)
+	}
+	n := d.sharedNotes[it.object]
+	if n == nil {
+		lane := d.rank[d.owner[it.object]]
+		n = &sharedNote{it.object, lane, lane, it.object.Width}
+		d.sharedNotes[it.object] = n
+	}
+	lane := d.rank[d.owner[o]]
+	n.left, n.right = min(n.left, lane), max(n.right, lane)
+	d.sharedNotes[o] = n
 }
 
 // Account for activation borders and labels before scheduling. Growing a
@@ -485,8 +520,15 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) {
 		headerHeight = max(headerHeight, height)
 	}
 	for _, o := range d.events {
-		i := d.rank[d.owner[o]]
 		m, _ := o.Spacing()
+		if note := d.sharedNotes[o]; note != nil {
+			if note.page == o {
+				left[note.left] = max(left[note.left], d.lanes[note.left].Width/2+m.Left)
+				right[note.right] = max(right[note.right], d.lanes[note.right].Width/2+m.Right)
+			}
+			continue
+		}
+		i := d.rank[d.owner[o]]
 		left[i] = max(left[i], o.Width/2+m.Left)
 		right[i] = max(right[i], noteOffsets[o]+o.Width/2+m.Right)
 	}
@@ -544,6 +586,11 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) {
 		incoming[c.to] = append(incoming[c.to], c)
 	}
 	for _, it := range d.timeline {
+		if note := d.sharedNotes[it.object]; note != nil {
+			lo, hi := note.left, note.right
+			want := note.width - (d.lanes[lo].Width+d.lanes[hi].Width)/2
+			incoming[hi] = append(incoming[hi], laneConstraint{lo, hi, want})
+		}
 		if it.edge == nil {
 			continue
 		}
@@ -1000,7 +1047,7 @@ func (d *diagram) splitSpans(spans []*d2graph.Object, extents map[*d2graph.Objec
 func (d *diagram) placeNotes() {
 	offsets := make(map[*d2graph.Object]float64)
 	for _, note := range d.events {
-		if !note.IsSequenceDiagramNote() {
+		if !note.IsSequenceDiagramNote() || d.sharedNotes[note] != nil {
 			continue
 		}
 		body := objectBounds(note)
@@ -1041,6 +1088,21 @@ func (d *diagram) placeNotes() {
 		if e := it.edge; e != nil {
 			e.Route[0].X += delta[d.owner[e.Src]]
 			e.Route[len(e.Route)-1].X += delta[d.owner[e.Dst]]
+		}
+	}
+}
+
+// Align the page with the outer headers after displaced notes and activation
+// bars have settled. Each continuation interrupts its own participant's line.
+func (d *diagram) placeSharedNotes() {
+	for o, n := range d.sharedNotes {
+		if o == n.page {
+			left, right := d.lanes[n.left], d.lanes[n.right]
+			o.TopLeft.X = left.TopLeft.X
+			o.Width = right.TopLeft.X + right.Width - o.TopLeft.X
+		} else {
+			a := d.owner[o]
+			o.Box = geo.NewBox(geo.NewPoint(a.TopLeft.X, n.page.TopLeft.Y), a.Width, n.page.Height)
 		}
 	}
 }
@@ -1174,8 +1236,8 @@ func (b bounds) box() *geo.Box {
 }
 func objectBounds(o *d2graph.Object) bounds {
 	b := bounds{o.TopLeft.X, o.TopLeft.Y, o.TopLeft.X + o.Width, o.TopLeft.Y + o.Height}
-	if o.IsSequenceDiagramCheckpoint() {
-		return b // Its box already covers all repeated headers, including outside labels.
+	if o.IsSequenceDiagramCheckpoint() || o.SequenceNoteContinuation {
+		return b // These objects have no separately painted label or icon.
 	}
 	margin, _ := o.Spacing()
 	b.minX -= margin.Left
@@ -1262,6 +1324,9 @@ func (d *diagram) placeMessageGroups(dividers bool) {
 				b.include(edgeBounds(it.edge))
 			} else if !it.object.IsSequenceDiagramBranch() {
 				touch(it.object)
+				if n := d.sharedNotes[it.object]; n != nil {
+					first, last = min(first, n.left), max(last, n.right)
+				}
 				b.include(objectBounds(it.object))
 			}
 		}
@@ -1517,6 +1582,9 @@ func (d *diagram) finishActors() {
 		var interruptions []bounds
 		for _, o := range d.events {
 			if d.owner[o] == a {
+				if n := d.sharedNotes[o]; n != nil {
+					o = n.page
+				}
 				body := objectBounds(o)
 				if body.minX <= x && x <= body.maxX {
 					interruptions = append(interruptions, body)
@@ -1550,7 +1618,14 @@ func (d *diagram) placeActorGroups() {
 		b := emptyBounds()
 		for _, o := range d.graph.Objects {
 			if o != g && o.IsDescendantOf(g) {
-				b.include(objectBounds(o))
+				body := objectBounds(o)
+				if d.sharedNotes[o] != nil {
+					// A page crossing a group boundary must not pull the
+					// other group's participants inside this one.
+					a := d.owner[o]
+					body.minX, body.maxX = a.TopLeft.X, a.TopLeft.X+a.Width
+				}
+				b.include(body)
 			}
 		}
 		for _, e := range d.graph.Edges {

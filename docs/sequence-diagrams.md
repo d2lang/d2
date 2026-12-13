@@ -312,6 +312,38 @@ messages. To keep an ordinary activation, write `Worker."create"` or
 nested inside another span also keeps its ordinary meaning. These rules
 apply only to `shape: sequence-diagram`.
 
+### Sharing a note across actors
+
+Give the first actor a labeled page. On the next actor, repeat the page ID
+and omit the label. In this [reservation example](examples/sequence-v2/shared-note.d2),
+one note spans Shop and Bank. The App lifeline stays clear.
+
+```d2
+shape: sequence-diagram
+App
+Shop
+Bank
+
+App -> Shop: Place order
+Shop -> Bank: Reserve $84
+Bank -> Shop: Hold H7 {style.stroke-dash: 3}
+Shop.expiry: "Hold H7 expires\nat noon" {shape: page}
+Bank.expiry: {shape: page}
+Shop -> App: Order reserved {style.stroke-dash: 3}
+```
+
+![The expiry note covers Shop and Bank between messages 3 and 4](examples/sequence-v2/shared-note.svg)
+
+To include App, add `App.expiry: {shape: page}` immediately after
+`Bank.expiry`. Each new page must be a direct child of an actor next to
+either end of the note. A message or other timeline item between the pages
+keeps them separate, as does a frame or branch boundary.
+
+The first page supplies the text and style. The last explicit `vertical-gap`
+applies after the whole note. To keep two notes separate, give each a label
+or use different IDs. A second page with its own icon, annotation, tooltip,
+or link also stays separate.
+
 ### Attaching a note to a message
 
 Use a named `page` under an actor when a note needs its own place in the

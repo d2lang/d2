@@ -2,6 +2,7 @@ package d2compiler
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2graph"
@@ -37,7 +38,9 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 	var share bool
 	type interval struct{ left, right int }
 	var row []interval
-	for i, it := range d2graph.SequenceTimeline(edges, events, spans, frames) {
+	timeline := d2graph.SequenceTimeline(edges, events, spans, frames)
+	c.resolveSharedNotes(timeline, lanes)
+	for i, it := range timeline {
 		for f := it.Frame; f != nil && f != diagram; f = f.Parent {
 			if end, ok := last[f]; ok && i > end+1 {
 				kind := "edge-group"
@@ -49,13 +52,18 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 			}
 			last[f] = i
 		}
-		if !share || previous != it.Frame {
+		// Validate every covered lane on the same row, including its lifetime.
+		// A gap on the page applies after the entire note.
+		continuation := it.Object != nil && it.Object.SequenceNoteContinuation
+		if (!share && !continuation) || previous != it.Frame {
 			row = row[:0]
 		}
-		previous, share = it.Frame, false
+		previous = it.Frame
 		if it.Gap != nil {
 			n, err := strconv.Atoi(it.Gap.Value)
 			share = err == nil && n == 0
+		} else if !continuation {
+			share = false
 		}
 		// Empty frames reserve a row of their own on both sides of the border.
 		if o := it.Object; o != nil && (o.IsSequenceDiagramGroup() || o.IsSequenceDiagramBranch()) {
@@ -129,6 +137,35 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 			row = row[:0]
 		}
 		row = append(row, current)
+	}
+}
+
+// Resolve omitted labels while we can still distinguish them from explicit
+// labels equal to the page ID. Each new page must extend one end of the run.
+func (c *compiler) resolveSharedNotes(items []d2graph.SequenceItem, lanes map[*d2graph.Object]int) {
+	var first *d2graph.SequenceItem
+	var left, right int
+	for i := range items {
+		it := &items[i]
+		o := it.Object
+		if o == nil || !o.Parent.IsSequenceDiagramActor() || !o.IsSequenceDiagramNote() {
+			first = nil
+			continue
+		}
+		lane := lanes[o.Parent]
+		if c.hasExplicitLabel(&o.Attributes) {
+			first, left, right = it, lane, lane
+			continue
+		}
+		// Keep independent content and interactions on their own page.
+		if first == nil || first.Object.Label.Value == "" || it.Frame != first.Frame ||
+			o.HasIcon() || o.Annotation != nil || hasTooltipContent(o) ||
+			!strings.EqualFold(o.IDVal, first.Object.IDVal) || (lane != left-1 && lane != right+1) {
+			first = nil
+			continue
+		}
+		o.SequenceNoteContinuation = true
+		left, right = min(left, lane), max(right, lane)
 	}
 }
 

@@ -235,6 +235,8 @@ type Object struct {
 	// SequenceBoundary distinguishes a create/delete endpoint from an ordinary
 	// activation after the compiler has resolved references and quoting.
 	SequenceBoundary bool `json:"sequenceBoundary,omitempty"`
+	// An unlabeled page extending the previous note is still addressable by ID.
+	SequenceNoteContinuation bool `json:"sequenceNoteContinuation,omitempty"`
 	// Retain the scalar identity and its value so a later author edit, even
 	// replacing it with a new scalar of the same size, takes precedence.
 	layoutFont      *Scalar

@@ -40,8 +40,8 @@ func captionBounds(o *d2graph.Object, position label.Position) bounds {
 	return bounds{p.X, p.Y, p.X + w, p.Y + h}
 }
 
-// Bars and event bodies rule out a caption position. Only the captions
-// themselves should contribute to the height of a gap between messages.
+// Bars and event bodies rule out a caption position. A shared page can
+// block both sides, so also track its row for the gap calculation.
 func (d *diagram) captionObstacles() (obstacles []captionObstacle, fixed []bounds) {
 	for s := range d.spanShift {
 		fixed = append(fixed, bounds{s.TopLeft.X, s.TopLeft.Y, s.TopLeft.X + s.Width, s.TopLeft.Y + s.Height})
@@ -53,6 +53,9 @@ func (d *diagram) captionObstacles() (obstacles []captionObstacle, fixed []bound
 	for i, it := range d.timeline {
 		e := it.edge
 		if e == nil {
+			if d.sharedNotes[it.object] != nil {
+				obstacles = append(obstacles, captionObstacle{objectBounds(it.object), i, 0})
+			}
 			// Delay creating checkpoint copies until layout settles. Reserve each
 			// live actor's actual header, leaving the space between them free.
 			for _, a := range it.repeats {
@@ -145,9 +148,34 @@ func (d *diagram) clearSpanCaptions() bool {
 		box  bounds
 	}
 	var conflicts []conflict
+	// When no side is available, or the author pinned a middle caption,
+	// leave it in place and open space between the page and a message.
+	checkSharedPage := func(s *d2graph.Object) {
+		if len(d.sharedNotes) == 0 {
+			return
+		}
+		pos := label.FromString(*s.LabelPosition)
+		switch pos {
+		case label.OutsideLeftMiddle, label.OutsideRightMiddle, label.BorderLeftMiddle, label.BorderRightMiddle,
+			label.InsideMiddleLeft, label.InsideMiddleCenter, label.InsideMiddleRight:
+		default:
+			return
+		}
+		box := captionBounds(s, pos)
+		for o, note := range d.sharedNotes {
+			if o == note.page && box.overlaps(objectBounds(o)) {
+				conflicts = append(conflicts, conflict{s, box})
+				return
+			}
+		}
+	}
 	changed := false
 	for _, s := range d.spans {
-		if s.Label.Value == "" || s.Attributes.LabelPosition != nil {
+		if s.Label.Value == "" {
+			continue
+		}
+		if s.Attributes.LabelPosition != nil {
+			checkSharedPage(s)
 			continue
 		}
 		if obstacles == nil {
@@ -186,6 +214,7 @@ func (d *diagram) clearSpanCaptions() bool {
 			}
 		}
 		if chosen == label.Unset {
+			checkSharedPage(s)
 			continue
 		}
 		if chosen.String() != *s.LabelPosition {
@@ -200,6 +229,9 @@ func (d *diagram) clearSpanCaptions() bool {
 	}
 	if len(conflicts) == 0 {
 		return changed
+	}
+	if obstacles == nil {
+		obstacles, _ = d.captionObstacles()
 	}
 	// Apply the largest requested increase for each gap just once per pass.
 	increases := make(map[*item]float64)

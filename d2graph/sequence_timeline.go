@@ -88,6 +88,6 @@ func SequenceTimeline(edges []*Edge, events, spans, frames []*Object) []Sequence
 			addObject(f, nil)
 		}
 	}
-	xsort.StableFunc(items, func(a, b SequenceItem) int { return slices.Compare(a.Order, b.Order) })
+	xsort.SharedStableFunc(items, func(a, b SequenceItem) int { return slices.Compare(a.Order, b.Order) })
 	return items
 }

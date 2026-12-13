@@ -146,8 +146,9 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 	// Keep the authored checkpoint addressable in the graph. Its visible
 	// output consists of the repeated participant headers.
 	// A create endpoint is the actor header itself, not a second painted shape.
+	// A shared note is painted once, using the first page's ID and appearance.
 	skip := func(o *d2graph.Object) bool {
-		return o.IsSequenceDiagramCheckpoint() || o.SequenceLifetimeEvent() == "create"
+		return o.SequenceNoteContinuation || o.IsSequenceDiagramCheckpoint() || o.SequenceLifetimeEvent() == "create"
 	}
 	objects := g.Objects
 	if slices.ContainsFunc(objects, skip) {

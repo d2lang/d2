@@ -706,3 +706,27 @@ func TestSequenceNestedFrameDeletionKeepsActor(t *testing.T) {
 		require.Len(t, g.Edges, 1)
 	}
 }
+
+func TestSequenceSharedNoteImport(t *testing.T) {
+	t.Parallel()
+	files := fstest.MapFS{
+		"hold.d2": {Data: []byte(`shape: edge-group
+shop.expiry: Hold {shape: page}
+bank.expiry: {shape: page}
+ledger.expiry: {class: receipt}`)},
+	}
+	g, _, err := d2compiler.Compile("root.d2", strings.NewReader(`shape: sequence-diagram
+classes.receipt: {shape: page; label: Receipt}
+shop; bank; ledger
+hold: @hold
+shop -> ledger: Save
+shop.expiry.style.stroke: green`), &d2compiler.CompileOptions{FS: files})
+	require.NoError(t, err)
+	data, err := d2graph.SerializeGraph(g)
+	require.NoError(t, err)
+	var restored d2graph.Graph
+	require.NoError(t, d2graph.DeserializeGraph(data, &restored))
+	require.False(t, sequenceObject(t, &restored, "shop.expiry").SequenceNoteContinuation)
+	require.True(t, sequenceObject(t, &restored, "bank.expiry").SequenceNoteContinuation)
+	require.False(t, sequenceObject(t, &restored, "ledger.expiry").SequenceNoteContinuation)
+}
