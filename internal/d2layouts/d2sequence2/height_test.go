@@ -141,6 +141,29 @@ frame: Transfer {shape: edge-group
 	}
 }
 
+func TestFlatMessageClearsStaticIcon(t *testing.T) {
+	g := compile(t, `a; b; c
+a -> b.work: In {vertical-gap: 0}
+b.work -> c: Pay {icon: ./logo.svg}
+c -> b.work: Done {icon: ./logo.svg; label.near: outside-bottom-center}
+b.work -> c: {icon: ./logo.svg}
+`)
+	for i, e := range messages(g)[1:] {
+		c := d2exporter.ToConnection(e, nil)
+		p, size := c.GetIconPosition(), float64(c.IconSize())
+		if p.X < min(c.Route[0].X, c.Route[1].X) {
+			t.Errorf("message %d icon overlaps the activation", i)
+		}
+		gap := c.Route[0].Y - (p.Y + size)
+		if i == 1 {
+			gap = p.Y - c.Route[0].Y
+		}
+		if gap < label.PADDING+c.StrokeWidth/2 {
+			t.Errorf("message %d icon clears the wire by only %g px", i, gap)
+		}
+	}
+}
+
 func TestSlantedMessageClearsStaticIcon(t *testing.T) {
 	g := compile(t, `shape.numbered: paired
 a; b

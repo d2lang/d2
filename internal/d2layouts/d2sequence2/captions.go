@@ -67,6 +67,10 @@ func (d *diagram) captionObstacles() []captionObstacle {
 			p := c.GetLabelTopLeft()
 			x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
 			obstacles = append(obstacles, captionObstacle{bounds{x, y, x + w, y + h}, i, 0})
+			if c.HasStaticIcon() {
+				icon, size := c.GetIconPosition(), float64(c.IconSize())
+				obstacles = append(obstacles, captionObstacle{bounds{icon.X, icon.Y, icon.X + size, icon.Y + size}, i, 0})
+			}
 		}
 		for k, t := range []*d2target.Text{c.SrcLabel, c.DstLabel} {
 			if t == nil {

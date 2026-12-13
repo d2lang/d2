@@ -66,7 +66,9 @@ func (icon MovingIconFootprint) size() int {
 // A layout work guard can stop the measurement by returning false from charge.
 func (icon MovingIconFootprint) LabelTopLeft(c *Connection, pos label.Position, fraction, width, height float64, charge func(int64) bool) *geo.Point {
 	topLeft, segment := pos.GetPointOnRoute(c.Route, c.StrokeWidth, fraction, width, height)
-	if c.IsSlantedMessage() && !pos.IsOnEdge() && topLeft != nil {
+	// A full-size image can be taller than the caption, even on a flat wire.
+	fixedIcon := c.HasStaticIcon() && c.HasLabel()
+	if topLeft != nil && !pos.IsOnEdge() && c.isInterLaneMessage() && (fixedIcon || c.Route[0].Y != c.Route[1].Y) {
 		switch pos {
 		case label.OutsideTopLeft, label.OutsideBottomLeft:
 			fraction = label.LEFT_LABEL_POSITION
@@ -79,7 +81,7 @@ func (icon MovingIconFootprint) LabelTopLeft(c *Connection, pos label.Position, 
 		bottom := pos == label.OutsideBottomLeft || pos == label.OutsideBottomCenter || pos == label.OutsideBottomRight || pos == label.UnlockedBottom
 		gap := label.PADDING + c.StrokeWidth/2
 		topLeft = c.slantCaption(x, width, height, gap, bottom)
-		if c.HasStaticIcon() && c.HasLabel() {
+		if fixedIcon {
 			// The fixed icon sits to the left of the text. Keep their centers
 			// aligned while clearing whichever corner is closer to the wire.
 			size := float64(c.IconSize())

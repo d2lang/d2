@@ -296,7 +296,7 @@ func (d *diagram) buildTimeline() error {
 		}
 		it.above, it.below = h, it.drop+h
 		if position := messageLabelPosition(e); position.IsOutside() && (e.Label.Value != "" || e.SequenceNumber > 0) {
-			extent := max(float64(e.LabelDimensions.Height), slantedIconSize(e)) + label.PADDING + e.StrokeWidth()/2
+			extent := max(float64(e.LabelDimensions.Height), messageIconSize(e)) + label.PADDING + e.StrokeWidth()/2
 			if bottomMessageLabel(position) {
 				it.above, it.below = 0, it.drop+extent
 			} else {
@@ -591,9 +591,8 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) {
 	}
 }
 
-func slantedIconSize(e *d2graph.Edge) float64 {
-	if !e.HasIcon() || gap(e.HeightAttr, 0) == 0 || e.SrcArrow == e.DstArrow ||
-		e.Src.SequenceDiagramActor() == e.Dst.SequenceDiagramActor() {
+func messageIconSize(e *d2graph.Edge) float64 {
+	if !e.HasIcon() || e.Src.SequenceDiagramActor() == e.Dst.SequenceDiagramActor() {
 		return 0
 	}
 	var c d2target.Connection
@@ -633,7 +632,7 @@ func messageLabelRun(e *d2graph.Edge, reversed bool) float64 {
 		return left + right + 2*padding
 	}
 	// A fixed icon stays on the page-left side even for a reply.
-	if size := slantedIconSize(e); size > 0 {
+	if size := messageIconSize(e); size > 0 {
 		left += size + d2target.CONNECTION_ICON_LABEL_GAP
 	}
 	return math.Max((left+mainWidth/2+padding)/fraction, (right+mainWidth/2+padding)/(1-fraction))
@@ -1088,7 +1087,7 @@ func edgeBounds(e *d2graph.Edge) bounds {
 		if e.LabelPercentage != nil {
 			c.LabelPercentage = *e.LabelPercentage
 		}
-		if size := slantedIconSize(e); size > 0 {
+		if size := messageIconSize(e); size > 0 {
 			c.Label, c.SequenceNumber = e.Label.Value, e.SequenceNumber
 			e.ExportIcon(&c)
 			icon := c.GetIconPosition()

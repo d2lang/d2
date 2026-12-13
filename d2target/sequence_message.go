@@ -8,8 +8,12 @@ import (
 
 // IsSlantedMessage reports whether a sequence arrow travels between lanes at different heights.
 func (c *Connection) IsSlantedMessage() bool {
+	return c.isInterLaneMessage() && c.Route[0].Y != c.Route[1].Y
+}
+
+func (c *Connection) isInterLaneMessage() bool {
 	return c.SequenceRole == "message" && len(c.Route) == 2 && c.Route[0] != nil && c.Route[1] != nil &&
-		c.Route[0].X != c.Route[1].X && c.Route[0].Y != c.Route[1].Y
+		c.Route[0].X != c.Route[1].X
 }
 
 // Keep the caption centered at the requested lane fraction. Slide it vertically
