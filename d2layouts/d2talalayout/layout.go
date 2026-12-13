@@ -444,7 +444,8 @@ func finishConfigured(workCtx context.Context, graph *d2graph.Graph, input seedI
 			stretch = new(stretchPreview)
 			trimCtx = context.WithValue(workCtx, stretchPreviewKey{}, stretch)
 		}
-		replay, err = finishWithReserve(trimCtx, graph, input, &best, reserve, concurrency)
+		var bars *barPreview
+		replay, bars, err = finishWithBars(workCtx, trimCtx, graph, input, seeds, concurrency, &best, reserve)
 		if err != nil {
 			return err
 		}
@@ -455,9 +456,10 @@ func finishConfigured(workCtx context.Context, graph *d2graph.Graph, input seedI
 			best = considerTwoWayFlows(workCtx, graph, input, seeds, concurrency, best)
 			if best.graph != preTwoWay {
 				barCtx = hierarchy.WithTwoWayFlows(workCtx, nil)
+				bars = nil
 			}
 		}
-		best, err = considerKeywordFlowAxisBars(barCtx, graph, input, seeds, concurrency, placementSeed, best, supportsRouteRefinements(graph))
+		best, err = considerKeywordFlowAxisBars(barCtx, graph, input, seeds, concurrency, placementSeed, best, supportsRouteRefinements(graph), bars)
 		if err != nil {
 			return err
 		}
