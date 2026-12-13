@@ -3,10 +3,10 @@ package engine
 import (
 	"context"
 	"fmt"
-	"math/rand"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/lazyrand"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
 )
 
@@ -36,7 +36,7 @@ func CompoundCandidate(ctx context.Context, graph *layoutgraph.Graph) (*layoutgr
 	}
 	// This is a deterministic post-selection proposal, independent of seed
 	// completion order. Requested seeds still run exactly once each.
-	changed, err := hierarchy.PlaceCompound(ctx, candidate, rand.New(rand.NewSource(0)))
+	changed, err := hierarchy.PlaceCompound(ctx, candidate, lazyrand.New(0))
 	if err != nil {
 		return nil, err
 	}

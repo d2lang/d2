@@ -15,6 +15,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/invariant"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/lazyrand"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/loops"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/packing"
@@ -268,8 +269,8 @@ func newPipeline(graph *layoutgraph.Graph, randSeed int64, storeSnapshots bool) 
 	return &pipeline{
 		graph:              graph,
 		seed:               randSeed,
-		hierarchyPlacement: hierarchy.Placement{Random: rand.New(rand.NewSource(randSeed))},
-		random:             rand.New(rand.NewSource(randSeed)),
+		hierarchyPlacement: hierarchy.Placement{Random: lazyrand.New(randSeed)},
+		random:             lazyrand.New(randSeed),
 		storeSnapshots:     storeSnapshots,
 		alignAxesNeeded:    true,
 	}
