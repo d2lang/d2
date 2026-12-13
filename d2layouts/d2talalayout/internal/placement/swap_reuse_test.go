@@ -2,6 +2,7 @@ package placement
 
 import (
 	"context"
+	"math/rand"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -52,14 +53,29 @@ func swapChain(mixed bool) *layoutgraph.Graph {
 }
 
 func TestSwapRepeatedTrialsMatchFullSearch(t *testing.T) {
-	for _, mixed := range []bool{false, true} {
+	for seed := range 14 {
 		type outcome struct {
 			positions [20]geo.Point
 			moved     bool
 			work      int64
 		}
 		run := func(ctx context.Context) outcome {
-			g := swapChain(mixed)
+			g := swapChain(seed != 0)
+			if seed >= 2 {
+				// Include crossing and non-crossing exchanges, tied
+				// endpoint scores and changes to the winning variant.
+				r := rand.New(rand.NewSource(int64(seed)))
+				for i, slot := range r.Perm(len(g.Nodes)) {
+					n := g.Nodes[i]
+					n.TopLeft = geo.NewPoint(float64(slot%5)*160, float64(slot/5)*160)
+					if i%7 == 0 {
+						n.FixedTopLeft = n.TopLeft.Copy()
+					}
+					if j := r.Intn(len(g.Nodes)); i+1 < j {
+						g.Connect(n, g.Nodes[j])
+					}
+				}
+			}
 			ctx, guard, err := layoutgraph.EnsureTransactionWorkGuard(ctx, "swap test")
 			if err != nil {
 				t.Fatal(err)
@@ -77,7 +93,7 @@ func TestSwapRepeatedTrialsMatchFullSearch(t *testing.T) {
 		// A context with no Done channel takes every cancellation poll
 		// and therefore runs both variants of every ordered pair.
 		if got, want := run(t.Context()), run(context.Background()); got != want {
-			t.Fatalf("mixed=%t: repeated trials differ, got %+v, want %+v", mixed, got, want)
+			t.Fatalf("seed=%d: repeated trials differ, got %+v, want %+v", seed, got, want)
 		}
 	}
 }

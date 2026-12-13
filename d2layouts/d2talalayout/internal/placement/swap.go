@@ -367,14 +367,30 @@ func swapOptimize(ctx context.Context, nodes layoutgraph.Nodes, g *layoutgraph.G
 				}
 				var localL, globalL float64
 				var crossings int64
-				if hasDirectEdges {
-					localL, err = measure(node)
-				}
-				if err == nil {
-					globalL, err = scores.EdgeLength(ctx)
-				}
-				if err == nil {
+				if reuse {
+					// Extra crossings always veto the swap. Only a tie
+					// can require the endpoint's score, and then only
+					// if this variant could improve the current choice.
 					crossings, err = scores.GraphEdgeCrossings(ctx)
+					if err == nil && crossings <= currentCrossings {
+						globalL, err = scores.EdgeLength(ctx)
+						if err == nil && crossings == currentCrossings && hasDirectEdges &&
+							geo.PrecisionCompare(globalL, bestSwapEdgeLength, geo.PRECISION) < 0 {
+							localL, err = measure(node)
+						}
+					}
+				} else {
+					// Preserve both lazy cost initialization and observable
+					// polling order for contexts without a Done channel.
+					if hasDirectEdges {
+						localL, err = measure(node)
+					}
+					if err == nil {
+						globalL, err = scores.EdgeLength(ctx)
+					}
+					if err == nil {
+						crossings, err = scores.GraphEdgeCrossings(ctx)
+					}
 				}
 				txn.Rollback()
 				if err != nil {
@@ -385,15 +401,16 @@ func swapOptimize(ctx context.Context, nodes layoutgraph.Nodes, g *layoutgraph.G
 					continue
 				}
 				rejectedGlobally = false
+				if bestSwapCandidate != nil && geo.PrecisionCompare(globalL, bestSwapEdgeLength, geo.PRECISION) >= 0 {
+					continue
+				}
 				// Reducing crossings bypasses the local veto.
 				if crossings == currentCrossings && hasDirectEdges && geo.PrecisionCompare(localL, currentL1, geo.PRECISION) >= 0 {
 					continue
 				}
-				if bestSwapCandidate == nil || geo.PrecisionCompare(globalL, bestSwapEdgeLength, geo.PRECISION) < 0 {
-					bestSwapCandidate = swapCandidate
-					best = positions
-					bestSwapEdgeLength = globalL
-				}
+				bestSwapCandidate = swapCandidate
+				best = positions
+				bestSwapEdgeLength = globalL
 			}
 			if reuse && rejectedGlobally && node.Cluster == nil && swapCandidate.Cluster == nil && node.Sequence == nil && swapCandidate.Sequence == nil {
 				rejected[pair{node, swapCandidate}] = guard.Used() - start

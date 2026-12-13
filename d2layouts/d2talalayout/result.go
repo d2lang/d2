@@ -92,7 +92,7 @@ type seedResult struct {
 	sequenceEdges        map[layoutgraph.EntityID]struct{}
 	score                layoutScore
 	metrics              quality.Metrics
-	preGapCheckpoint     *engine.PreGapCheckpoint
+	resumeGaps           gapReplay
 }
 
 // inspectQuality returns cached quality.Metrics when available for r.graph

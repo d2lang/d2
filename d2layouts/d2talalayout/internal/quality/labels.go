@@ -431,7 +431,7 @@ func partialNodeOverlapCount(box geo.Box, nodes []*layoutgraph.Node, padding flo
 func boxOverlapCount(box geo.Box, others []geo.Box, padding float64, guard *limits.WorkGuard) (int, error) {
 	count := 0
 	for _, other := range others {
-		if err := guard.Step(); err != nil {
+		if err := guard.StepInline(); err != nil {
 			return 0, err
 		}
 		if boxesOverlapWithPadding(box, other, padding) {
@@ -464,7 +464,7 @@ func edgeOverlapCount(box geo.Box, edges []*layoutgraph.Edge, padding float64, g
 	count := 0
 	for _, edge := range edges {
 		for pointIndex := 1; pointIndex < len(edge.Points); pointIndex++ {
-			if err := guard.Step(); err != nil {
+			if err := guard.StepInline(); err != nil {
 				return 0, err
 			}
 			if boxOverlapsLine(box, edge.Points[pointIndex-1], edge.Points[pointIndex], padding) {
@@ -558,7 +558,7 @@ func edgeInteriorOverlapCount(box geo.Box, edges []*layoutgraph.Edge, guard *lim
 			continue
 		}
 		for pointIndex := 1; pointIndex < len(edge.Points); pointIndex++ {
-			if err := guard.Step(); err != nil {
+			if err := guard.StepInline(); err != nil {
 				return 0, err
 			}
 			if segmentEntersBox(box, edge.Points[pointIndex-1], edge.Points[pointIndex]) {

@@ -426,7 +426,7 @@ func (gs *GraphState) updateContext(g *Graph, guard *limits.WorkGuard) error {
 		if gs.slots.size() >= maxEngineNodes {
 			return false, fmt.Errorf("TALA transaction unique node snapshot exceeds limit %d", maxEngineNodes)
 		}
-		if err := guard.Step(); err != nil {
+		if err := guard.StepInline(); err != nil {
 			return false, err
 		}
 		gs.slots.add(n)
@@ -784,7 +784,7 @@ func (g *Graph) buildExistingOverlapSetInto(set *existingOverlapSet, guard *limi
 		}
 		kept := active[:0]
 		for _, other := range active {
-			if err := guard.Step(); err != nil {
+			if err := guard.StepInline(); err != nil {
 				return nil, err
 			}
 			// g.Nodes is a legacy public slice and malformed direct callers can
