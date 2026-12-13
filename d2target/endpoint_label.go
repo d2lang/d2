@@ -23,6 +23,12 @@ func (icon MovingIconFootprint) EndpointLabelLane(c *Connection) (bottom, offset
 		return true, false
 	}
 	src, dst := c.Route[0], c.Route[len(c.Route)-1]
+	// Sequence self-calls reserve room for both labels between their two
+	// legs. The written arrow direction determines which side faces inward.
+	if c.SequenceRole == "message" && len(c.Route) == 4 {
+		pos := label.FromString(c.LabelPosition)
+		return src.Y < dst.Y, c.HasLabel() && (pos == label.UnlockedTop || pos == label.UnlockedBottom)
+	}
 	bottom = dst.X > src.X && !slices.ContainsFunc(c.Route[1:], func(p *geo.Point) bool {
 		return p.Y != src.Y
 	})

@@ -290,7 +290,7 @@ func (d *diagram) buildTimeline() error {
 		h := float64(e.LabelDimensions.Height) / 2
 		self := d.owner[e.Src] == d.owner[e.Dst]
 		if self {
-			it.drop = math.Max(32, float64(e.LabelDimensions.Height)+12)
+			it.drop = selfDrop(e)
 		} else if e.SrcArrow != e.DstArrow {
 			it.drop = gap(e.HeightAttr, 0)
 		}
@@ -311,7 +311,7 @@ func (d *diagram) buildTimeline() error {
 			_, dh := dst.Dimensions(e.StrokeWidth())
 			it.below = max(it.below, it.drop+max(sh, dh)/2)
 		}
-		if hasEndpointLabels(e) {
+		if !self && hasEndpointLabels(e) {
 			// Endpoint captions follow route direction. Measure their vertical
 			// extents against the shortest possible message run.
 			reversed := d.rank[d.owner[e.Src]] > d.rank[d.owner[e.Dst]]
@@ -321,9 +321,7 @@ func (d *diagram) buildTimeline() error {
 			}
 			c := d2exporter.ToConnection(e, nil)
 			c.Route = []*geo.Point{geo.NewPoint(0, 0), geo.NewPoint(run, 0)}
-			if self {
-				c.Route = append(c.Route, geo.NewPoint(run, it.drop), geo.NewPoint(0, it.drop))
-			} else if it.drop > 0 {
+			if it.drop > 0 {
 				pos := messageLabelPosition(e)
 				if reversed {
 					pos = pos.Mirrored()
@@ -331,7 +329,7 @@ func (d *diagram) buildTimeline() error {
 				c.LabelPosition = pos.String()
 			}
 			b := endpointLabelBounds(&c)
-			if !self && it.drop > 0 {
+			if it.drop > 0 {
 				// The wire's slope changes when lanes widen. Both endpoint
 				// captions fit within the horizontal extents at either end.
 				b.maxY += it.drop
@@ -410,7 +408,11 @@ func (d *diagram) reserveSpanExtents() {
 		// its full return leg below the initial attachment.
 		if it := d.timeline[end]; start == end && it.frame != nil && it.edge != nil {
 			e := it.edge
-			if d.owner[e.Src] != d.owner[e.Dst] || !e.Src.IsDescendantOf(s) {
+			sender := e.Src
+			if it.reversed() {
+				sender = e.Dst
+			}
+			if d.owner[e.Src] != d.owner[e.Dst] || !sender.IsDescendantOf(s) {
 				_, inset := s.Spacing()
 				bottom += max(0, minSpanHeight-2*spanPadding-inset.Top-inset.Bottom)
 			}
@@ -437,7 +439,7 @@ func (d *diagram) spanOffset(it *item, span *d2graph.Object) float64 {
 		return 0
 	}
 	receiver := it.edge.Dst
-	if it.edge.SrcArrow {
+	if it.reversed() {
 		receiver = it.edge.Src
 	}
 	if d.owner[receiver] == d.owner[span] {
@@ -638,11 +640,31 @@ func messageLabelRun(e *d2graph.Edge, reversed bool) float64 {
 	return math.Max((left+mainWidth/2+padding)/fraction, (right+mainWidth/2+padding)/(1-fraction))
 }
 
+func selfDrop(e *d2graph.Edge) float64 {
+	drop := max(32, float64(e.LabelDimensions.Height)+12)
+	if !hasEndpointLabels(e) {
+		return drop
+	}
+	// Both endpoint captions sit inside the loop. Keep the same clearance
+	// from each leg even if only one endpoint has a caption.
+	c := d2exporter.ToConnection(e, nil)
+	need := 2 * c.ArrowheadLabelGap()
+	for _, t := range []*d2target.Text{c.SrcLabel, c.DstLabel} {
+		if t != nil {
+			need += float64(t.LabelHeight) + t.LabelStrokeWidth/2
+		}
+	}
+	if c.SrcLabel != nil && c.DstLabel != nil {
+		need += label.PADDING
+	}
+	return max(drop, need)
+}
+
 func selfTravel(e *d2graph.Edge) float64 {
 	if hasEndpointLabels(e) || e.Attributes.LabelPosition == nil || messageLabelPosition(e).IsOutside() {
-		return math.Max(60, messageLabelRun(e, false))
+		return max(60, messageLabelRun(e, false))
 	}
-	return math.Max(60, float64(e.LabelDimensions.Width)/2+padding)
+	return max(60, float64(e.LabelDimensions.Width)/2+padding)
 }
 func (d *diagram) inGroup(it *item, g *d2graph.Object) bool {
 	return it.frame != nil && it.frame.IsDescendantOf(g)
@@ -724,19 +746,8 @@ func (d *diagram) placeTimeline() error {
 		it.y = y
 		if it.edge != nil {
 			e := it.edge
-			sx, dx := d.owner[e.Src].Center().X, d.owner[e.Dst].Center().X
-			if d.owner[e.Src] == d.owner[e.Dst] {
-				by := y + it.drop
-				e.Route = []*geo.Point{geo.NewPoint(sx, y), geo.NewPoint(sx+selfTravel(e), y), geo.NewPoint(sx+selfTravel(e), by), geo.NewPoint(dx, by)}
-				if e.Src.SequenceLifetimeEvent() == "delete" {
-					// A reversed self-deletion must still arrive on the lower leg.
-					slices.Reverse(e.Route)
-				}
-				end = by
-			} else {
-				e.Route = it.messageRoute(sx, dx)
-				end = y + it.drop
-			}
+			e.Route = it.messageRoute(d.owner[e.Src], d.owner[e.Dst])
+			end = y + it.drop
 			e.IsCurve = false
 			e.ZIndex = 5
 		} else {
@@ -796,10 +807,19 @@ func (d *diagram) placeTimeline() error {
 }
 
 // A left arrow is stored in written order, so its first point is the receiver.
-func (it *item) messageRoute(sx, dx float64) []*geo.Point {
+func (it *item) reversed() bool {
+	return it.edge.SrcArrow && !it.edge.DstArrow
+}
+
+func (it *item) messageRoute(src, dst *d2graph.Object) []*geo.Point {
+	sx, dx := src.Center().X, dst.Center().X
 	sy, dy := it.y, it.y+it.drop
-	if it.edge.SrcArrow {
+	if it.reversed() {
 		sy, dy = dy, sy
+	}
+	if src == dst {
+		x := sx + selfTravel(it.edge)
+		return []*geo.Point{geo.NewPoint(sx, sy), geo.NewPoint(x, sy), geo.NewPoint(x, dy), geo.NewPoint(dx, dy)}
 	}
 	return []*geo.Point{geo.NewPoint(sx, sy), geo.NewPoint(dx, dy)}
 }
