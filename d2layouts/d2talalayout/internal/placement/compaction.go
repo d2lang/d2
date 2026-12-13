@@ -30,6 +30,11 @@ type compactionOptions struct {
 }
 
 type compactionScratch struct {
+	// A schedule owns this scratch for one placement level. The optimizers
+	// change geometry and herd fences, but restore any temporarily suppressed
+	// edges before returning to compaction. Validation only inspects topology,
+	// slice capacities and routes. None of those change between passes.
+	validated    *layoutgraph.Graph
 	level, trial positionScratch
 }
 
@@ -45,14 +50,21 @@ func compaction(ctx context.Context, g *layoutgraph.Graph, options compactionOpt
 	includeSizes := options.includeSizes
 	factor := options.factor
 	transition := options.transition
-	if err := layoutgraph.Validate(ctx, "Compaction", g); err != nil {
-		return err
-	}
-	originalCosts := g.RoutingCosts()
 	scratch := options.scratch
 	if scratch == nil {
 		scratch = new(compactionScratch)
 	}
+	// Keep the full walk for standalone calls and for contexts that can
+	// observe the individual cancellation polls.
+	if g == nil || scratch.validated != g || ctx == nil || ctx.Done() == nil {
+		if err := layoutgraph.Validate(ctx, "Compaction", g); err != nil {
+			return err
+		}
+		scratch.validated = g
+	} else if err := ctx.Err(); err != nil {
+		return fmt.Errorf("Compaction: %w", err)
+	}
+	originalCosts := g.RoutingCosts()
 	originalPositions, err := scratch.level.snapshotNodePositionsContext(ctx, "Compaction", g.Nodes)
 	if err != nil {
 		return err

@@ -443,6 +443,7 @@ func placeNodesOrthogonally(ctx context.Context, root *layoutgraph.Node, subgrap
 	}
 
 	if err := compaction(ctx, subgraph, compactionOptions{
+		scratch:        &compactions.scratch,
 		edgeAbductions: edgeAbductions,
 		axis:           horizontalAxis,
 		includeSizes:   true,
@@ -452,6 +453,7 @@ func placeNodesOrthogonally(ctx context.Context, root *layoutgraph.Node, subgrap
 		return err
 	}
 	if err := compaction(ctx, subgraph, compactionOptions{
+		scratch:        &compactions.scratch,
 		edgeAbductions: edgeAbductions,
 		axis:           verticalAxis,
 		includeSizes:   true,
