@@ -46,19 +46,33 @@ func restoreNodePositions(snapshots []nodePositionSnapshot) {
 }
 
 func snapshotNodePositionsContext(ctx context.Context, location string, nodes []*layoutgraph.Node) ([]nodePositionSnapshot, error) {
-	guard, err := limits.NewWorkGuard(ctx, location, limits.MaxEngineWorkUnits)
-	if err != nil {
+	return new(positionScratch).snapshotNodePositionsContext(ctx, location, nodes)
+}
+
+// Each compaction trial rolls back before the next. Keep its traversal
+// storage for the placement level, separate from the outer rollback.
+type positionScratch struct {
+	snapshots []nodePositionSnapshot
+	graphs    []*layoutgraph.Graph
+	seen      map[*layoutgraph.Node]struct{}
+}
+
+func (buffer *positionScratch) snapshotNodePositionsContext(ctx context.Context, location string, nodes []*layoutgraph.Node) ([]nodePositionSnapshot, error) {
+	var guard limits.WorkGuard
+	if err := guard.Init(ctx, location, limits.MaxEngineWorkUnits); err != nil {
 		return nil, err
 	}
 	// Nodes already recorded: found by scanning snapshots while there are
 	// few, then in a set holding every recorded node.
-	var seen map[*layoutgraph.Node]struct{}
-	snapshots := make([]nodePositionSnapshot, 0, len(nodes))
-	type pendingNode struct {
-		node  *layoutgraph.Node
-		graph *layoutgraph.Graph
+	seen := buffer.seen
+	clear(seen)
+	snapshots, graphs := buffer.snapshots[:0], buffer.graphs[:0]
+	if cap(snapshots) < len(nodes) {
+		snapshots = make([]nodePositionSnapshot, 0, len(nodes))
 	}
-	queue := make([]pendingNode, 0, len(nodes))
+	if cap(graphs) < len(nodes) {
+		graphs = make([]*layoutgraph.Graph, 0, len(nodes))
+	}
 	enqueue := func(node *layoutgraph.Node, graph *layoutgraph.Graph) error {
 		if node == nil {
 			return nil
@@ -90,7 +104,7 @@ func snapshotNodePositionsContext(ctx context.Context, location string, nodes []
 			seen[node] = struct{}{}
 		}
 		snapshots = append(snapshots, nodePositionSnapshot{node: node, topLeft: snapshotPointer(node.TopLeft)})
-		queue = append(queue, pendingNode{node: node, graph: graph})
+		graphs = append(graphs, graph)
 		return nil
 	}
 	for _, node := range nodes {
@@ -100,31 +114,31 @@ func snapshotNodePositionsContext(ctx context.Context, location string, nodes []
 			}
 		}
 	}
-	for index := 0; index < len(queue); index++ {
-		current := queue[index]
-		if current.graph == nil {
+	for index := 0; index < len(snapshots); index++ {
+		graph := graphs[index]
+		if graph == nil {
 			continue
 		}
-		node := current.node
+		node := snapshots[index].node
 		if node.IsContainer() {
-			for _, child := range current.graph.Containers[node] {
-				if err := enqueue(child, current.graph); err != nil {
+			for _, child := range graph.Containers[node] {
+				if err := enqueue(child, graph); err != nil {
 					return nil, err
 				}
 			}
 		}
 		if node.IsClusterVessel() {
-			if cluster := current.graph.Clusters[node]; cluster != nil {
+			if cluster := graph.Clusters[node]; cluster != nil {
 				for _, child := range cluster.Nodes {
-					if err := enqueue(child, current.graph); err != nil {
+					if err := enqueue(child, graph); err != nil {
 						return nil, err
 					}
 				}
 			}
 		}
-		if sequence := current.graph.Sequences[node]; sequence != nil {
+		if sequence := graph.Sequences[node]; sequence != nil {
 			for _, child := range sequence.Nodes {
-				if err := enqueue(child, current.graph); err != nil {
+				if err := enqueue(child, graph); err != nil {
 					return nil, err
 				}
 			}
@@ -133,6 +147,7 @@ func snapshotNodePositionsContext(ctx context.Context, location string, nodes []
 	if err := guard.Finish(); err != nil {
 		return nil, err
 	}
+	buffer.snapshots, buffer.graphs, buffer.seen = snapshots, graphs, seen
 	return snapshots, nil
 }
 

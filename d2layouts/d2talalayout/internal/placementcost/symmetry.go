@@ -225,12 +225,28 @@ func NodesSymmetry(ctx context.Context, nodes layoutgraph.Nodes, edgeAbductions 
 	return sum, nil
 }
 
-// SymmetryEdges indexes the boundary edges seen during one placement phase.
-// Keep the original order: several edges may connect the same two containers.
-type SymmetryEdges map[*layoutgraph.Node][]*layoutgraph.EdgeAbduction
+// SymmetryEdges belongs to one optimizer with fixed topology. Resolve
+// protruding children and distinct neighbors once, in the original order.
+// Distances, proximity cutoffs, matching and obstruction all stay live.
+type SymmetryEdges map[*layoutgraph.Node]*symmetryNeighbors
+
+type symmetryNeighbors struct {
+	edges              []*layoutgraph.EdgeAbduction
+	children, adjacent []*layoutgraph.Node
+	ready              bool
+}
+
+func (index SymmetryEdges) entry(node *layoutgraph.Node) *symmetryNeighbors {
+	n := index[node]
+	if n == nil {
+		n = &symmetryNeighbors{}
+		index[node] = n
+	}
+	return n
+}
 
 func IndexSymmetryEdges(ctx context.Context, edges []*layoutgraph.EdgeAbduction) (SymmetryEdges, error) {
-	if len(edges) < 8 || ctx.Done() == nil {
+	if ctx.Done() == nil {
 		return nil, nil
 	}
 	index := make(SymmetryEdges)
@@ -240,10 +256,14 @@ func IndexSymmetryEdges(ctx context.Context, edges []*layoutgraph.EdgeAbduction)
 				return nil, err
 			}
 		}
+		if edge == nil {
+			return nil, nil
+		}
 		owners := [...]*layoutgraph.Node{edge.CurrentFrom, edge.CurrentTo, edge.OriginallyFrom, edge.OriginallyTo}
 		for j, owner := range owners {
 			if owner != nil && !slices.Contains(owners[:j], owner) {
-				index[owner] = append(index[owner], edge)
+				entry := index.entry(owner)
+				entry.edges = append(entry.edges, edge)
 			}
 		}
 	}
@@ -256,7 +276,7 @@ func NodeSymmetry(ctx context.Context, node *layoutgraph.Node, edgeAbductions []
 }
 
 // Score reads the current positions, including those of descendants moved by
-// the optimizer. Only the list of relevant boundary edges is reused.
+// the optimizer. Use a nil index while temporarily changing the topology.
 func (index SymmetryEdges) Score(ctx context.Context, node *layoutgraph.Node, edgeAbductions []*layoutgraph.EdgeAbduction) (float64, error) {
 	p := newScoringPoll(ctx)
 	if err := p.entry(); err != nil {
@@ -313,25 +333,35 @@ func pollNodeSymmetry(p *scoringPoll, node *layoutgraph.Node, edgeAbductions []*
 // is reset when it is put back.
 func nodeSymmetryPolled(p *scoringPoll, node *layoutgraph.Node, edgeAbductions []*layoutgraph.EdgeAbduction, checkNeighbors bool) (float64, error) {
 	local := edgeAbductions
-	if p.symmetryEdges != nil {
-		local = p.symmetryEdges[node]
+	var neighbors *symmetryNeighbors
+	if p.symmetryEdges != nil && p.done != nil {
+		neighbors = p.symmetryEdges.entry(node)
+		local = neighbors.edges
+		if neighbors.ready {
+			// Without a child or a possible pair, a neighbor contributes zero.
+			if !checkNeighbors && len(neighbors.children) == 0 && len(neighbors.adjacent) < 2 {
+				return 0, nil
+			}
+			local = nil
+		}
 	}
 	frame := p.symmetry.push(len(local))
-	value, err := nodeSymmetryInFrame(p, frame, node, edgeAbductions, local, checkNeighbors)
+	value, err := nodeSymmetryInFrame(p, frame, node, edgeAbductions, local, neighbors, checkNeighbors)
 	p.symmetry.pop()
 	return value, err
 }
 
-func nodeSymmetryInFrame(p *scoringPoll, frame *symmetryFrame, node *layoutgraph.Node, edgeAbductions, local []*layoutgraph.EdgeAbduction, checkNeighbors bool) (float64, error) {
+func nodeSymmetryInFrame(p *scoringPoll, frame *symmetryFrame, node *layoutgraph.Node, edgeAbductions, local []*layoutgraph.EdgeAbduction, neighbors *symmetryNeighbors, checkNeighbors bool) (float64, error) {
 	score := 0.0
 	maxScore := 0
 
 	usedEdgeAbductions := frame.used
+	cached := neighbors != nil && neighbors.ready
 
 	// We consider container children with protruding edges like neighbors for symmetry, their score matters for the container score
 	if node.IsContainer() {
-		// Within node placement, we use edge abductions to discern children; otherwise, the AdjacentNodes are correct
-		if edgeAbductions == nil {
+		// In placement, boundary edges identify the protruding children.
+		if !cached && edgeAbductions == nil {
 			for i, child := range node.Graph.Containers[node] {
 				if err := p.at(i); err != nil {
 					return 0, err
@@ -348,7 +378,7 @@ func nodeSymmetryInFrame(p *scoringPoll, frame *symmetryFrame, node *layoutgraph
 					}
 				}
 			}
-		} else {
+		} else if !cached {
 			for i, edgeAbduction := range local {
 				if err := p.at(i); err != nil {
 					return 0, err
@@ -377,7 +407,11 @@ func nodeSymmetryInFrame(p *scoringPoll, frame *symmetryFrame, node *layoutgraph
 			}
 		}
 
-		for i, nodeReplacement := range frame.children {
+		children := frame.children
+		if cached {
+			children = neighbors.children
+		}
+		for i, nodeReplacement := range children {
 			if err := p.at(i); err != nil {
 				return 0, err
 			}
@@ -390,6 +424,74 @@ func nodeSymmetryInFrame(p *scoringPoll, frame *symmetryFrame, node *layoutgraph
 		}
 	}
 
+	var adjacent []*layoutgraph.Node
+	if cached {
+		adjacent = neighbors.adjacent
+	} else {
+		if err := resolveSymmetryNeighbors(p, frame, node, local); err != nil {
+			return 0, err
+		}
+		adjacent = frame.deduped
+		if neighbors != nil {
+			neighbors.children = slices.Clone(frame.children)
+			neighbors.adjacent = slices.Clone(frame.deduped)
+			neighbors.ready = true
+		}
+	}
+
+	dedupedAdjacentNodes := frame.deduped[:0]
+	for _, adj := range adjacent {
+		if err := p.at(len(dedupedAdjacentNodes)); err != nil {
+			return 0, err
+		}
+		if node.DistanceTo(adj, true) <= 1200 {
+			dedupedAdjacentNodes = append(dedupedAdjacentNodes, adj)
+		}
+	}
+	frame.deduped = dedupedAdjacentNodes
+	frame.dedupedHigh = max(frame.dedupedHigh, len(frame.deduped))
+	frame.matched = clearedBools(frame.matched, len(dedupedAdjacentNodes))
+	matched := frame.matched
+	s, err := symmetryScoreInto(p, node, dedupedAdjacentNodes, matched)
+	if err != nil {
+		return 0, err
+	}
+	score += s
+	maxScore += len(dedupedAdjacentNodes)
+
+	// Node A may not have symmetry itself, but we still don't want it to move because it contributes to B's symmetry
+	// So we check neighbors, see that B is symmetrical, which makes A also symmetrical
+	// ┌──┐   ┌──┐   ┌──┐
+	// │A │◄──┤B ├──►│C │
+	// └──┘   └──┘   └──┘
+	if checkNeighbors {
+		for i, adjacentNode := range dedupedAdjacentNodes {
+			if err := p.at(i); err != nil {
+				return 0, err
+			}
+			if matched[i] {
+				continue
+			}
+			adjNodeSymm, err := memoNodeSymmetry(p, adjacentNode, edgeAbductions, false)
+			if err != nil {
+				return 0, err
+			}
+			score += adjNodeSymm
+		}
+	}
+
+	// No adjacent nodes, not a container of a child with protruding edges
+	if maxScore == 0 {
+		return 0.0, nil
+	}
+	if err := p.check(); err != nil {
+		return 0, err
+	}
+	return score / float64(maxScore), nil
+}
+
+func resolveSymmetryNeighbors(p *scoringPoll, frame *symmetryFrame, node *layoutgraph.Node, local []*layoutgraph.EdgeAbduction) error {
+	usedEdgeAbductions := frame.used
 	// If a node has multiple edges to node A on one side, and only 1 edge to node B on another symmetric side, count that as symmetrical
 	//   ┌───────────┐
 	//   ▼           │
@@ -398,7 +500,7 @@ func nodeSymmetryInFrame(p *scoringPoll, frame *symmetryFrame, node *layoutgraph
 	// └──┘        └──┘       └──┘
 	for edgeIndex, e := range node.Edges {
 		if err := p.at(edgeIndex); err != nil {
-			return 0, err
+			return err
 		}
 		adjacentNode := node.Adjacent(e)
 		adjacentNodeReplacement := adjacentNode
@@ -418,7 +520,7 @@ func nodeSymmetryInFrame(p *scoringPoll, frame *symmetryFrame, node *layoutgraph
 		if node.IsContainer() {
 			for i, edgeAbduction := range local {
 				if err := p.at(i); err != nil {
-					return 0, err
+					return err
 				}
 				if (edgeAbduction.CurrentFrom == node) && (edgeAbduction.CurrentTo == adjacentNode) {
 					if edgeAbduction.OriginallyFrom != nil {
@@ -442,7 +544,7 @@ func nodeSymmetryInFrame(p *scoringPoll, frame *symmetryFrame, node *layoutgraph
 		// If we're considering symmetry for node B in the above diagram, we'll want to resolve to adjacent node to A, not container for A
 		for i, edgeAbduction := range local {
 			if err := p.at(i); err != nil {
-				return 0, err
+				return err
 			}
 			if usedEdgeAbductions[i] {
 				continue
@@ -502,7 +604,7 @@ func nodeSymmetryInFrame(p *scoringPoll, frame *symmetryFrame, node *layoutgraph
 	// When we're resolving symmetry for children during node placement, all their edges were abducted to their containers, so here we find those
 	for i, edgeAbduction := range local {
 		if err := p.at(i); err != nil {
-			return 0, err
+			return err
 		}
 		var connectedNode *layoutgraph.Node
 		if edgeAbduction.OriginallyFrom == node {
@@ -535,59 +637,7 @@ func nodeSymmetryInFrame(p *scoringPoll, frame *symmetryFrame, node *layoutgraph
 		}
 	}
 
-	dedupedAdjacentNodes := frame.deduped
-	kept := 0
-	for i := 0; i < len(dedupedAdjacentNodes); i++ {
-		if err := p.at(kept); err != nil {
-			return 0, err
-		}
-		adj := dedupedAdjacentNodes[i]
-		if node.DistanceTo(adj, true) <= 1200 {
-			dedupedAdjacentNodes[kept] = adj
-			kept++
-		}
-	}
-	dedupedAdjacentNodes = dedupedAdjacentNodes[:kept]
-
-	frame.deduped = dedupedAdjacentNodes
-	frame.matched = clearedBools(frame.matched, len(dedupedAdjacentNodes))
-	matched := frame.matched
-	s, err := symmetryScoreInto(p, node, dedupedAdjacentNodes, matched)
-	if err != nil {
-		return 0, err
-	}
-	score += s
-	maxScore += len(dedupedAdjacentNodes)
-
-	// Node A may not have symmetry itself, but we still don't want it to move because it contributes to B's symmetry
-	// So we check neighbors, see that B is symmetrical, which makes A also symmetrical
-	// ┌──┐   ┌──┐   ┌──┐
-	// │A │◄──┤B ├──►│C │
-	// └──┘   └──┘   └──┘
-	if checkNeighbors {
-		for i, adjacentNode := range dedupedAdjacentNodes {
-			if err := p.at(i); err != nil {
-				return 0, err
-			}
-			if matched[i] {
-				continue
-			}
-			adjNodeSymm, err := memoNodeSymmetry(p, adjacentNode, edgeAbductions, false)
-			if err != nil {
-				return 0, err
-			}
-			score += adjNodeSymm
-		}
-	}
-
-	// No adjacent nodes, not a container of a child with protruding edges
-	if maxScore == 0 {
-		return 0.0, nil
-	}
-	if err := p.check(); err != nil {
-		return 0, err
-	}
-	return score / float64(maxScore), nil
+	return nil
 }
 
 /*

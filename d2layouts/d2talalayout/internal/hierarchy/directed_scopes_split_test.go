@@ -45,12 +45,17 @@ func TestPlaceDirectedScopesSplitsMultiRankCyclicContainer(t *testing.T) {
 	t.Run("splits-disconnected-subcomponents-on-isolated-lane-horizontal", func(t *testing.T) {
 		g, box, p1, p2, extB, extC := buildSyntheticCycle(geo.Right)
 		decl := map[layoutgraph.EntityID]int{1: 0, 2: 1, 3: 2, 4: 3, 5: 4}
+		var split bool
 		changed, err := PlaceDirectedScopes(t.Context(), g, decl, nil, DirectedScopeOptions{
 			SplitCyclicContainers: true,
 			AlignEndpoints:        true,
+			AlternativeUsed:       &split,
 		})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if !split {
+			t.Fatal("split placement would be discarded as a duplicate rigid trial")
 		}
 		if !changed {
 			t.Fatal("expected split placement to succeed")

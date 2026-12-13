@@ -22,6 +22,9 @@ type DirectedScopeOptions struct {
 	SplitCyclicContainers bool
 	Measured              map[layoutgraph.EntityID]*layoutgraph.Node
 	FixedSize             map[layoutgraph.EntityID]bool
+	// Set when latest ranks or a split plan could change this placement
+	// relative to a trial with both options off.
+	AlternativeUsed *bool
 }
 
 // PlaceDirectedScopes lays out the direct children of every scope (root or
@@ -1402,6 +1405,9 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 			return false, nil, err
 		}
 		if splitPlan != nil {
+			if p.opts.AlternativeUsed != nil {
+				*p.opts.AlternativeUsed = true
+			}
 			// Snapshot child subtrees (post-packPortBank) before attempting the
 			// split placement so any in-place refineContainerInterfaces edits
 			// are rolled back cleanly if the split attempt rejects and falls
@@ -2545,6 +2551,9 @@ func (p *directedScopePlacer) rankDirectedComponentWeighted(ctx context.Context,
 	ranks, err := rankDAGForPlacement(ctx, bestDAG, p.opts.LatestRanks)
 	if err != nil {
 		return nil, false, err
+	}
+	if p.opts.AlternativeUsed != nil && ranks.shifted {
+		*p.opts.AlternativeUsed = true
 	}
 	h := layoutgraph.NewHierarchy()
 	h.ReplaceLevels(mapDAGToGraphLevels(comp, ranks.nodeToLevel))

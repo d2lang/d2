@@ -85,6 +85,20 @@ func runRouteFlavorWorker(
 	return result
 }
 
+// An ordering is the only difference between flavors. When two sorts
+// agree, keep the earlier flavor (the same tie-break used after routing).
+// Tree fallback preparation may charge the first flavor extra, so only
+// combine trials with the same remaining search budget.
+func appendRouteFlavor(routers []*ovgEdgeRouter, router *ovgEdgeRouter) ([]*ovgEdgeRouter, error) {
+	for _, prior := range routers {
+		if prior.work.limit == router.work.limit && prior.work.used == router.work.used && slices.Equal(prior.edges, router.edges) {
+			router.releaseSearchScratch()
+			return routers, router.work.finish()
+		}
+	}
+	return append(routers, router), nil
+}
+
 func generateRouteFlavorResponses(ctx context.Context, routers []*ovgEdgeRouter, straightLineFallback bool) ([]GenerateRouteResponse, error) {
 	if len(routers) <= maxRouteSearchFlavors && len(routers) > 1 && shouldRunFlavorsInline(routers) {
 		return generateRouteFlavorResponsesInline(ctx, routers, straightLineFallback, (*ovgEdgeRouter).generateRoutes)
@@ -715,6 +729,9 @@ func routeEdgesWithResourceGuards(
 
 	flavors, restoreCosts := prepareDirectedRoutingPolicy(ctx, g)
 	defer restoreCosts()
+	if len(unroutedEdges) < 2 && treeFallback == nil {
+		flavors = flavors[:1]
+	}
 	routers := make([]*ovgEdgeRouter, 0, len(flavors))
 	var shared ovgRouterShared
 	var fallback []selectedRouteUpdate
@@ -739,7 +756,10 @@ func routeEdgesWithResourceGuards(
 			}
 			return ovg, err
 		}
-		routers = append(routers, router)
+		routers, err = appendRouteFlavor(routers, router)
+		if err != nil {
+			return ovg, err
+		}
 	}
 	responses, err := generateRouteFlavorResponses(ctx, routers, true)
 	if err != nil {
@@ -1068,6 +1088,9 @@ func routeAdditionalEdgesWithResourceLimits(
 
 	flavors, restoreCosts := prepareDirectedRoutingPolicy(ctx, g)
 	defer restoreCosts()
+	if len(searchEdges) < 2 {
+		flavors = flavors[:1]
+	}
 	routers := make([]*ovgEdgeRouter, 0, len(flavors))
 	var shared ovgRouterShared
 	for _, flavor := range flavors {
@@ -1080,7 +1103,10 @@ func routeAdditionalEdgesWithResourceLimits(
 			return ovg, err
 		}
 		router.considerNodeLabels = true
-		routers = append(routers, router)
+		routers, err = appendRouteFlavor(routers, router)
+		if err != nil {
+			return ovg, err
+		}
 	}
 	responses, err := generateRouteFlavorResponses(ctx, routers, true)
 	if err != nil {

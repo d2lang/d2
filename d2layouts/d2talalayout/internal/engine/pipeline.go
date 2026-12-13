@@ -322,7 +322,15 @@ func (p *pipeline) gapNormalizationStage(ctx context.Context) error {
 }
 
 func (p *pipeline) nodePlacementStage(ctx context.Context) error {
-	return placement.Place(ctx, p.graph, p.seed)
+	if err := placement.Place(ctx, p.graph, p.seed); err != nil {
+		return err
+	}
+	// A split/join may still overflow later and retry with another
+	// placement. Let that attempt reach its usual extent checks.
+	if !p.hierarchyDiscovery.UsedDirectedSplitJoin && placement.UnchangedHerdTrial(ctx) {
+		return fmt.Errorf("unchanged herd placement")
+	}
+	return nil
 }
 
 func (p *pipeline) optimizeClustersStage(ctx context.Context) error {
@@ -422,6 +430,7 @@ func (p *pipeline) runGraphRouting(ctx context.Context, workLimit *uint64) (err 
 		RoutesPreviouslyCompleted: p.edgeRoutingComplete,
 		Observer:                  p.routeObserver(ctx),
 		CompletionObserver:        p,
+		RecycleOVG:                !p.storeSnapshots,
 	}
 	var routingComplete bool
 	if workLimit == nil {

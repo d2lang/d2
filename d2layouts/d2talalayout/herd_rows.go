@@ -3,6 +3,7 @@ package d2talalayout
 import (
 	"context"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
 )
 
@@ -23,7 +24,14 @@ func considerHerdRows(ctx context.Context, input seedInput, incumbent seedResult
 		return ctx, incumbent, nil
 	}
 	lined := placement.WithHerdRows(ctx)
-	attempt := runLocalSeed(lined, input, 0, incumbent.seed)
+	// There are only two ways to change the drawing: lining up a
+	// member during placement or closing a hole after alignment. If
+	// the original had no holes, an unchanged placement cannot win.
+	trial := lined
+	if incumbent.noHerdHoles && !layoutgraph.HasTransactionWorkGuard(ctx) {
+		trial = placement.RequireHerdMove(lined)
+	}
+	attempt := runLocalSeed(trial, input, 0, incumbent.seed)
 	if err := ctx.Err(); err != nil {
 		return ctx, incumbent, err
 	}

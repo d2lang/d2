@@ -257,3 +257,32 @@ func TestSearchPriorityQueueMatchesSwapHeap(t *testing.T) {
 		}
 	}
 }
+
+// Every operation below would move an item up or down at least one level.
+// The single remaining work unit cannot cover that extra movement.
+func TestSearchPriorityQueueGuardFailureDoesNotMutate(t *testing.T) {
+	var q searchPriorityQueue
+	for i := range 3 {
+		if _, err := q.push(float64(i+1), int32(i), false, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	guard, err := newRouteSearchWorkGuard(context.Background(), Default, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = q.push(0, 3, false, guard)
+	requireRouteSearchLimit(t, err)
+	requireRouteSearchLimit(t, q.decrease(2, 0, guard))
+	_, _, _, err = q.pop(guard)
+	requireRouteSearchLimit(t, err)
+	for i := range 3 {
+		node, _, priority, err := q.pop(nil)
+		if err != nil || node != int32(i) || priority != float64(i+1) {
+			t.Fatalf("pop %d: node %d priority %v err %v", i, node, priority, err)
+		}
+	}
+	if !q.empty() || guard.used != 0 {
+		t.Fatalf("remaining items: %d, charged: %d", len(q.items)-1, guard.used)
+	}
+}

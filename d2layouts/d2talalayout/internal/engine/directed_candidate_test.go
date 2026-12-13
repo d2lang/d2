@@ -357,3 +357,55 @@ func TestSidewaysTablesTurnOnlyScopesWithADirectionAlone(t *testing.T) {
 		})
 	}
 }
+
+func TestDirectedCandidateSkipsOnlyDuplicateRetries(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	g.Directions[nil] = geo.Bottom
+	add := func() *layoutgraph.Node {
+		n := layoutgraph.NewNode(layoutgraph.EntityID(len(g.Nodes)+1), 80, 50)
+		n.TopLeft = geo.NewPoint(float64(len(g.Nodes))*120, 0)
+		g.AddNewNodeToContainer(nil, n)
+		return n
+	}
+	connect := func(a, b *layoutgraph.Node) {
+		e := g.Connect(a, b)
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+	}
+	src := add()
+	dst := src
+	for range 5 {
+		next := add()
+		connect(dst, next)
+		dst = next
+	}
+	// A chain has a unique ranking and no splittable containers.
+	for _, opts := range []DirectedCandidateOptions{{LatestRanks: true}, {SplitCyclicContainers: true}} {
+		full, err := DirectedScopeCandidate(t.Context(), g, g, nil, nil, opts)
+		if err != nil || full == g {
+			t.Fatalf("missing first trial for %+v: %v", opts, err)
+		}
+		opts.SkipDuplicate = true
+		retry, err := DirectedScopeCandidate(t.Context(), g, g, nil, nil, opts)
+		if err != nil || retry != g {
+			t.Fatalf("expected duplicate for %+v: %v", opts, err)
+		}
+		ctx, _, err := layoutgraph.EnsureTransactionWorkGuard(t.Context(), "retry")
+		if err != nil {
+			t.Fatal(err)
+		}
+		guarded, err := DirectedScopeCandidate(ctx, g, g, nil, nil, opts)
+		if err != nil || guarded == g {
+			t.Fatalf("skipped guarded retry for %+v: %v", opts, err)
+		}
+	}
+
+	// The shorter side path has slack. Its middle node can rank later,
+	// so the trial must still be routed and scored.
+	branch := add()
+	connect(src, branch)
+	connect(branch, dst)
+	latest, err := DirectedScopeCandidate(t.Context(), g, g, nil, nil, DirectedCandidateOptions{LatestRanks: true, SkipDuplicate: true})
+	if err != nil || latest == g {
+		t.Fatalf("missing distinct latest-rank placement: %v", err)
+	}
+}

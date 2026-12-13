@@ -35,29 +35,31 @@ type rankSimplexScratch struct {
 	computedBalance []int64
 }
 
-func (problem *rankProblem) solve(initialLevels []int64, guard *limits.OptimizationWorkGuard, latest bool) ([]int64, int64, error) {
+func (problem *rankProblem) solve(initialLevels []int64, guard *limits.OptimizationWorkGuard, latest bool) ([]int64, int64, bool, error) {
 	solver, err := newRankSimplex(problem, guard)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, false, err
 	}
 	levels := slices.Clone(initialLevels)
 	tree, err := solver.feasibleTree(levels, guard)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, false, err
 	}
 	if err := solver.optimize(levels, tree, guard); err != nil {
-		return nil, 0, err
+		return nil, 0, false, err
 	}
 	dualValue, err := solver.certify(levels, tree, guard)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, false, err
 	}
+	var shifted bool
 	if latest {
-		if err := solver.shiftToLatest(levels, tree, guard); err != nil {
-			return nil, 0, err
+		shifted, err = solver.shiftToLatest(levels, tree, guard)
+		if err != nil {
+			return nil, 0, false, err
 		}
 	}
-	return levels, dualValue, nil
+	return levels, dualValue, shifted, nil
 }
 
 func newRankSimplex(problem *rankProblem, guard *limits.OptimizationWorkGuard) (*rankSimplex, error) {
@@ -584,11 +586,11 @@ func rankSpan(edge rankEdge, levels []int64) (int64, error) {
 // its endpoints must move together. Shortest paths through these difference
 // constraints propagate the last rank's upper bounds, including whole blocks
 // that cannot move one node at a time. Integer bounds never exceed the height.
-func (solver *rankSimplex) shiftToLatest(levels []int64, tree []bool, guard *limits.OptimizationWorkGuard) error {
+func (solver *rankSimplex) shiftToLatest(levels []int64, tree []bool, guard *limits.OptimizationWorkGuard) (bool, error) {
 	last := slices.Max(levels)
 	height := last - slices.Min(levels) + 1
 	if height <= 0 || height > int64(len(levels)) {
-		return invariant.Errorf("invalid height %d for a tight spanning tree", height)
+		return false, invariant.Errorf("invalid height %d for a tight spanning tree", height)
 	}
 	shift := make([]int64, len(levels))
 	buckets := make([][]int, height)
@@ -599,7 +601,7 @@ func (solver *rankSimplex) shiftToLatest(levels []int64, tree []bool, guard *lim
 	for distance := range buckets {
 		for head := 0; head < len(buckets[distance]); head++ {
 			if err := guard.Step(); err != nil {
-				return err
+				return false, err
 			}
 			node := buckets[distance][head]
 			if shift[node] != int64(distance) {
@@ -607,14 +609,14 @@ func (solver *rankSimplex) shiftToLatest(levels []int64, tree []bool, guard *lim
 			}
 			for _, index := range solver.incidentEdges[solver.incidentStart[node]:solver.incidentStart[node+1]] {
 				if err := guard.Step(); err != nil {
-					return err
+					return false, err
 				}
 				edge := solver.problem.edges[index]
 				next, bound := edge.from, shift[node]
 				if node == edge.to {
 					slack, err := rankSlack(edge, levels)
 					if err != nil {
-						return err
+						return false, err
 					}
 					bound += slack
 				} else if tree[index] && solver.scratch.cutValue[index] > 0 {
@@ -629,8 +631,10 @@ func (solver *rankSimplex) shiftToLatest(levels []int64, tree []bool, guard *lim
 			}
 		}
 	}
+	var shifted bool
 	for i := range levels {
+		shifted = shifted || shift[i] != 0
 		levels[i] += shift[i]
 	}
-	return guard.Finish()
+	return shifted, guard.Finish()
 }

@@ -431,12 +431,10 @@ func countAddedCandidates(results []uint64) int {
 	return added
 }
 
-// reserveNodes makes room for added more nodes in ovg.Nodes and
-// OccupiedPoints, so adding them grows neither. Only capacity changes:
-// OccupiedPoints is only ever looked up (never iterated or measured), and the
-// copy keeps every entry with its stored key.
+// reserveNodes grows both the node slice and the coordinate index when
+// the slice runs out of space. A reused OVG may already have room for both.
 func (ovg *OVG) reserveNodes(added int) {
-	if added <= 0 {
+	if added <= cap(ovg.Nodes)-len(ovg.Nodes) {
 		return
 	}
 	ovg.Nodes = slices.Grow(ovg.Nodes, added)

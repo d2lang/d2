@@ -145,7 +145,7 @@ func finishWithReserve(ctx context.Context, src *d2graph.Graph, input seedInput,
 	var err error
 	runParallelTasks(2, func(i int) {
 		if i == 0 {
-			err = finishLayout(ctx, src, input, best)
+			err = finishLayout(context.WithValue(ctx, trialWorkersKey{}, concurrency-1), src, input, best)
 			return
 		}
 		// The replay shares the placement memo, but must not trigger

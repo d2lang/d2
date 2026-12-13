@@ -196,6 +196,7 @@ func runLocalSeedOptions(
 	attempt.result.horizontalSource = orientation.SourceEligible
 	attempt.result.directionEligible = orientation.DirectionEligible
 	attempt.result.staggeredHerd = herds.Staggered
+	attempt.result.noHerdHoles = !herds.CanClose
 	attempt.result.fixedGapTargets = !tightProbe.CanDiffer
 	attempt.result.keywordOrderDiffers = keywordProbe.CanDiffer
 	attempt.result.preGapCheckpoint = preGap
@@ -353,7 +354,31 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	return applySeedResult(workCtx, graph, best)
 }
 
+// trialWorkersKey carries the workers still available for independent
+// finishing passes. A parallel seed or replay occupies one worker itself.
+type trialWorkersKey struct{}
+
+// runParallelTrials reports whether it ran the batch. With one worker,
+// callers keep their serial early exits and transaction accounting.
+func runParallelTrials(ctx context.Context, n int, shared *layoutgraph.Graph, run func(int)) bool {
+	workers, _ := ctx.Value(trialWorkersKey{}).(int)
+	workers = min(workers, n)
+	if !seedsRunConcurrently || workers < 2 || layoutgraph.HasTransactionWorkGuard(ctx) {
+		return false
+	}
+	if shared != nil {
+		shared.MarkSharedInput()
+	}
+	runParallelTasks(workers, func(i int) {
+		for ; i < n; i += workers {
+			run(i)
+		}
+	})
+	return true
+}
+
 func finishConfigured(workCtx context.Context, graph *d2graph.Graph, input seedInput, seeds []int64, concurrency int, twoWayFlows *atomic.Bool, reserve seedSketch, selected *seedResult) error {
+	workCtx = context.WithValue(workCtx, trialWorkersKey{}, concurrency)
 	best := *selected
 	// Some geometry-only finishing passes replace the result without retaining
 	// the seed. Keep the winning configured seed for other placements.

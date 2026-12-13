@@ -20,12 +20,17 @@ import (
 //
 // We use compaction to inflate when transitioning from sizeless phase to sized phase, which the transition flag is for
 type compactionOptions struct {
+	scratch        *compactionScratch
 	edgeAbductions []*layoutgraph.EdgeAbduction
 	axis           layoutAxis
 	includeSizes   bool
 	factor         float64
 	transition     bool
 	moveWorkLimit  uint64
+}
+
+type compactionScratch struct {
+	level, trial positionScratch
 }
 
 func compaction(ctx context.Context, g *layoutgraph.Graph, options compactionOptions) (err error) {
@@ -44,7 +49,11 @@ func compaction(ctx context.Context, g *layoutgraph.Graph, options compactionOpt
 		return err
 	}
 	originalCosts := g.RoutingCosts()
-	originalPositions, err := snapshotNodePositionsContext(ctx, "Compaction", g.Nodes)
+	scratch := options.scratch
+	if scratch == nil {
+		scratch = new(compactionScratch)
+	}
+	originalPositions, err := scratch.level.snapshotNodePositionsContext(ctx, "Compaction", g.Nodes)
 	if err != nil {
 		return err
 	}
@@ -76,7 +85,7 @@ func compaction(ctx context.Context, g *layoutgraph.Graph, options compactionOpt
 	}
 
 	for i := 0; i < 20; i++ {
-		changed, err := shiftSubgraphs(ctx, g, isHorizontal, includeSizes, factor, edgeAbductions, visibilityEdges)
+		changed, err := scratch.trial.shiftSubgraphs(ctx, g, isHorizontal, includeSizes, factor, edgeAbductions, visibilityEdges)
 		if err != nil {
 			return err
 		}
@@ -147,6 +156,10 @@ func alongAxisLess(a, b *layoutgraph.Node, isHorizontal bool) bool {
 // . │   │
 // . └───┘
 func shiftSubgraphs(ctx context.Context, g *layoutgraph.Graph, isHorizontal, includeSizes bool, factor float64, edgeAbductions []*layoutgraph.EdgeAbduction, vEdges layoutgraph.Edges) (bool, error) {
+	return new(positionScratch).shiftSubgraphs(ctx, g, isHorizontal, includeSizes, factor, edgeAbductions, vEdges)
+}
+
+func (scratch *positionScratch) shiftSubgraphs(ctx context.Context, g *layoutgraph.Graph, isHorizontal, includeSizes bool, factor float64, edgeAbductions []*layoutgraph.EdgeAbduction, vEdges layoutgraph.Edges) (bool, error) {
 	changed := false
 	subgraphSet := make(map[*layoutgraph.Node][]*layoutgraph.Node)
 	orderedSubgraphRoots := []*layoutgraph.Node{}
@@ -225,7 +238,7 @@ func shiftSubgraphs(ctx context.Context, g *layoutgraph.Graph, isHorizontal, inc
 		baseEdgeDistance := bestEdgeDistance
 		bestDelta := 0.0
 
-		originalPositions, err := snapshotNodePositionsContext(ctx, "Compaction", subgraph)
+		originalPositions, err := scratch.snapshotNodePositionsContext(ctx, "Compaction", subgraph)
 		if err != nil {
 			return false, err
 		}

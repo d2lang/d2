@@ -589,7 +589,6 @@ func considerElasticStretch(
 			if err := ctx.Err(); err != nil {
 				return seedResult{}, err
 			}
-			_, hasTxGuard, _ := layoutgraph.ExistingTransactionWorkGuard(candCtx, "")
 			type candidateOutcome struct {
 				cand      seedResult
 				snap      elasticQualitySnapshot
@@ -626,10 +625,7 @@ func considerElasticStretch(
 				outcomes[i].snap = snap
 				outcomes[i].valid = valid
 			}
-			if len(jobs) > 1 && !hasTxGuard {
-				incumbent.graph.MarkSharedInput()
-				runParallelTasks(len(jobs), runOne)
-			} else {
+			if !runParallelTrials(candCtx, len(jobs), incumbent.graph, runOne) {
 				for i := range jobs {
 					runOne(i)
 					if outcomes[i].panicked || outcomes[i].cancelErr != nil {
