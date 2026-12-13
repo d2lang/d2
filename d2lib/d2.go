@@ -165,6 +165,11 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 		config = &d2target.Config{}
 	}
 	applyCompileConfig(config, compileOpts)
+	// Resolve this once, before layout, so every renderer and language binding
+	// inherits the same margin. A board set keeps a common canvas policy.
+	if config.Pad == nil && standaloneSequence(g) {
+		config.Pad = go2.Pointer(int64(24))
+	}
 	if config.Data != nil {
 		applyGraphData(g, config.Data)
 	}
@@ -198,6 +203,11 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 		d.Config = config
 	}
 	return d, g, err
+}
+
+func standaloneSequence(g *d2graph.Graph) bool {
+	return g.Parent == nil && g.Root.IsSequenceDiagramV2() &&
+		len(g.Layers) == 0 && len(g.Scenarios) == 0 && len(g.Steps) == 0
 }
 
 func applyGraphData(g *d2graph.Graph, data map[string]interface{}) {

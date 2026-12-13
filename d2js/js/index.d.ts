@@ -76,7 +76,7 @@ export interface RenderOptions {
   darkThemeOverrides?: ThemeOverrides | null;
   /** Center the SVG in the containing viewbox [default: false] */
   center?: boolean;
-  /** Pixels padded around the rendered diagram [default: 100] */
+  /** Pixels around the diagram. Defaults to 24 for standalone sequence-diagram and 100 otherwise. */
   pad?: number;
   /** Overrides vars.d2-config.scale. A positive multiplier sets the SVG dimensions. Use -1 to fit the screen (default). */
   scale?: number;
