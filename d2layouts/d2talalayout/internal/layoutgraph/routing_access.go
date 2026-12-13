@@ -61,7 +61,9 @@ func (node *Node) IsWithinBounds(topLeft, bottomRight *geo.Point) bool {
 func (node *Node) PortOrientation(point *geo.Point) geo.Orientation {
 	return node.pointToPortOrientation(point)
 }
-func (node *Node) MirroredPorts() map[geo.Point]geo.Point { return node.mirroredPorts() }
+func (node *Node) MirroredPorts() map[geo.Point]geo.Point {
+	return node.Shape.MirroredPorts(node.ports())
+}
 func (node *Node) OverlappingPorts(other *Node) map[geo.Point]bool {
 	return node.overlappingPorts(other)
 }

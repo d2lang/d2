@@ -911,32 +911,30 @@ func diamondOrientationReserved(reserved [4]bool, port *OVGNode, owner *layoutgr
 // Among center ports, slightly favor going through center ports where the mirrored center port is occupied
 // So if a node has a route going through its left center port, another route going through the right center port looks nicely symmetrical
 func (router *ovgEdgeRouter) centerSymmetricalPorts(ctx context.Context, gSource, gTarget *layoutgraph.Node, sourcePortsUsed, targetPortsUsed map[geo.Point]bool) (map[*OVGNode]struct{}, error) {
-	nodeIsCenterSymmetricalPort := make(map[*OVGNode]struct{})
+	var nodeIsCenterSymmetricalPort map[*OVGNode]struct{}
 	if err := router.work.reserveSum(uint64(len(router.ovg.Ports[gSource])), uint64(len(router.ovg.Ports[gTarget]))); err != nil {
 		return nil, err
 	}
-	sourceMirroredPorts := gSource.MirroredPorts()
-	targetMirroredPorts := gTarget.MirroredPorts()
-	for _, port := range router.ovg.Ports[gSource] {
-		if err := router.work.step(); err != nil {
-			return nil, err
+	for i, node := range [2]*layoutgraph.Node{gSource, gTarget} {
+		used := sourcePortsUsed
+		if i == 1 {
+			used = targetPortsUsed
 		}
-		// If this is a port number that has a mirror
-		if mirroredPort, is := sourceMirroredPorts[*port.Point]; is {
-			// If the mirrored port is occupied, making this one desirable
-			if _, used := sourcePortsUsed[mirroredPort]; used {
-				nodeIsCenterSymmetricalPort[port] = struct{}{}
+		if len(used) == 0 {
+			continue
+		}
+		mirrors := node.MirroredPorts()
+		for _, port := range router.ovg.Ports[node] {
+			if err := router.work.step(); err != nil {
+				return nil, err
 			}
-		}
-	}
-	// Do the same thing for target ports
-	for _, port := range router.ovg.Ports[gTarget] {
-		if err := router.work.step(); err != nil {
-			return nil, err
-		}
-		if mirroredPort, is := targetMirroredPorts[*port.Point]; is {
-			if _, used := targetPortsUsed[mirroredPort]; used {
-				nodeIsCenterSymmetricalPort[port] = struct{}{}
+			if opposite, ok := mirrors[*port.Point]; ok {
+				if _, occupied := used[opposite]; occupied {
+					if nodeIsCenterSymmetricalPort == nil {
+						nodeIsCenterSymmetricalPort = make(map[*OVGNode]struct{})
+					}
+					nodeIsCenterSymmetricalPort[port] = struct{}{}
+				}
 			}
 		}
 	}
@@ -1192,7 +1190,8 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 	// Quick routes need no search scratch. For the next search, advance the
 	// generation counter in O(1) while preserving exact work-guard charges.
 	nodeCount := len(g.Nodes)
-	if len(router.states) != nodeCount {
+	firstSearch := len(router.states) != nodeCount
+	if firstSearch {
 		if err := router.work.reserveProduct(uint64(nodeCount), 4); err != nil {
 			return nil, 0, err
 		}
@@ -1520,6 +1519,13 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 
 	// Hoist dense index slices and the shared pointer-free CSR search graph so
 	// interior grid steps touch zero *OVGNode, *geo.Point, or *OVGEdge pointers.
+	if firstSearch && g.immutable && nodeCount >= minTurnGraphNodes {
+		// Charge both component scans to each order independently. The shared
+		// graph is built by whichever worker arrives first.
+		if err := work.add(uint64(nodeCount)*4 + uint64(len(g.Edges))*4); err != nil {
+			return nil, 0, err
+		}
+	}
 	sg := g.getSearchGraph()
 	sgNodes := sg.nodes
 	adjEdges := sg.adjEdges
@@ -1579,6 +1585,28 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 		tgtY2 = tgtY1 + gTarget.Height
 	}
 
+	// A* only changes the queue order. Keep the actual distances and both
+	// predecessor axes exactly as in the distance-ordered search.
+	marks, err := sg.turnsTo(targetIdx, &scratch.turns, work)
+	if err != nil {
+		return nil, 0, err
+	}
+	turnFloor := router.turnCost * idealHitMultiplier
+	if nestedTurn.active {
+		turnFloor = router.turnCost * 0.75
+	}
+retry:
+	if router.touchedCount != 0 {
+		// At most one retry. Reuse port preparation and retain the first
+		// pass's charges against this search's work and cancellation guard.
+		if err := work.reserveProduct(uint64(router.touchedCount), 3); err != nil {
+			return nil, 0, err
+		}
+		router.resetSearchState()
+		marks = nil
+	}
+	workFastLimit = work.fastLimit()
+
 	// Initialize source state
 	states[sourceIdx] = searchNodeState{
 		verticalDistance:   math.Inf(1),
@@ -1609,8 +1637,8 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 			}
 			workFastLimit = work.fastLimit()
 		}
-		// Get the least distance node, regardless of direction
-		leastNodeIdx, isFromHorizontal, leastDistance, err := pq.pop(work)
+		// The heap contains lower bounds. Read actual path costs from states.
+		leastNodeIdx, isFromHorizontal, _, err := pq.pop(work)
 		if err != nil {
 			if errors.Is(err, errRouteSearchWorkLimit) || isContextTermination(err) {
 				return nil, 0, err
@@ -1624,20 +1652,48 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 			)
 		}
 
+		leastState := &states[leastNodeIdx]
+		leastDistance := leastState.verticalDistance
+		if isFromHorizontal {
+			leastDistance = leastState.horizontalDistance
+		}
+		if leastNodeIdx == sourceIdx {
+			leastDistance = 0
+		}
 		if leastNodeIdx == targetIdx {
-			routeNodes, err := router.bestRoute(ctx, gSource, gTarget, source, target, ovgNodes, states, touchedBits)
+			// Traceback stops comparing turns above the prohibited
+			// sharing penalty. There an otherwise irrelevant incoming
+			// axis can change the route. Keep distance order there.
+			if marks != nil && leastDistance >= basicallyInfinity {
+				goto retry
+			}
+			var frontier *turnFrontier
+			if marks != nil && !pq.empty() {
+				frontier = &turnFrontier{
+					nodes: sgNodes, marks: marks, positions: pq.heapIndex,
+					minimum: pq.items[1].priority, floor: turnFloor,
+				}
+			}
+			routeNodes, err := router.bestRoute(ctx, gSource, gTarget, source, target, ovgNodes, states, touchedBits, frontier)
+			if err == errDistanceOrder {
+				goto retry
+			}
 			if err != nil {
 				return nil, 0, err
 			}
 			return routeNodes, leastDistance, nil
 		}
 
-		leastState := &states[leastNodeIdx]
 		lastNodeIdx := leastState.verticalHop
 		if isFromHorizontal {
 			lastNodeIdx = leastState.horizontalHop
 		}
-
+		if lastNodeIdx >= 0 {
+			if lastNodeIdx&tiedReturn != 0 {
+				goto retry
+			}
+			lastNodeIdx &= hopIndex
+		}
 		leastIsSource := leastNodeIdx == sourceIdx
 
 		// Reset occupiedEdges array for reuse
@@ -1757,8 +1813,8 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 
 			// A regular span starts at its length. Endpoint spans start at one,
 			// and prohibited sharing can replace either cost with sharedRouteCost.
-			// All other penalties only increase the result. A lower bound that
-			// already reaches the best distance on this axis cannot improve it.
+			// All other penalties only increase the result. Keep equal
+			// bounds so that ties, even at interior bends, are detected.
 			adjWord := adjIdx >> 6
 			adjMask := uint64(1) << (uint(adjIdx) & 63)
 			adjTouched := touchedBits[adjWord]&adjMask != 0
@@ -1772,7 +1828,7 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 				if leastIsSource || adjIsTarget {
 					minimumCost = 1
 				}
-				if leastDistance+min(minimumCost, sharedRouteCost) >= best {
+				if lower := leastDistance + min(minimumCost, sharedRouteCost); lower > best || (marks == nil && lower == best) {
 					continue
 				}
 			}
@@ -2438,43 +2494,48 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 			// A better arrival changes nothing at the old predecessor.
 			// Each finite predecessor state has its own queue entry or
 			// has already been expanded; an infinite one cannot improve a path.
+			distance, hop, entry := &adjState.verticalDistance, &adjState.verticalHop, &adjState.verticalEntry
 			if isHorizStep {
-				if maybeNewDistance < adjState.horizontalDistance {
-					// Create or update entry
-					if adjState.horizontalEntry < 0 {
-						horizontalEntry, err := pq.push(maybeNewDistance, adjIdx, true, work)
-						if err != nil {
-							return nil, 0, err
-						}
-						adjState.horizontalEntry = horizontalEntry
-					} else {
-						if err := pq.decrease(adjState.horizontalEntry, maybeNewDistance, work); err != nil {
-							return nil, 0, err
-						}
+				distance, hop, entry = &adjState.horizontalDistance, &adjState.horizontalHop, &adjState.horizontalEntry
+			}
+			if !(maybeNewDistance < *distance) {
+				// Equal arrivals from different neighbors depend on queue
+				// order. A later improvement clears the flag with the old hop.
+				if marks != nil && maybeNewDistance == *distance && *hop >= 0 && *hop&hopIndex != leastNodeIdx {
+					// Which immediate reversal we forbid also depends on the
+					// winning predecessor. A return cannot improve a neighbor
+					// already reached more cheaply along this same axis. If
+					// either could improve, retry only if we expand this tie.
+					prior := &states[*hop&hopIndex]
+					a, b := prior.verticalDistance, leastState.verticalDistance
+					if isHorizStep {
+						a, b = prior.horizontalDistance, leastState.horizontalDistance
 					}
-
-					adjState.horizontalDistance = maybeNewDistance
-					adjState.horizontalHop = leastNodeIdx
+					if a >= *distance || b >= *distance {
+						*hop |= tiedReturn
+					}
+					*hop |= tiedHop
 				}
+				continue
+			}
+			priority := turnPriority(maybeNewDistance, turnFloor, marks, &sgNodes[adjIdx], isHorizStep, leastIsSource, adjIsTarget)
+			if *entry < 0 {
+				*entry, err = pq.push(priority, adjIdx, isHorizStep, work)
 			} else {
-				if maybeNewDistance < adjState.verticalDistance {
-					// Create or update entry
-					if adjState.verticalEntry < 0 {
-						verticalEntry, err := pq.push(maybeNewDistance, adjIdx, false, work)
-						if err != nil {
-							return nil, 0, err
-						}
-						adjState.verticalEntry = verticalEntry
-					} else {
-						if err := pq.decrease(adjState.verticalEntry, maybeNewDistance, work); err != nil {
-							return nil, 0, err
-						}
-					}
-
-					adjState.verticalDistance = maybeNewDistance
-					adjState.verticalHop = leastNodeIdx
+				// A cheaper arrival at a port may lose the free first turn.
+				// Rounding can also map two actual costs to the same priority.
+				pos := pq.heapIndex[*entry]
+				if marks != nil && (pos < 1 || priority > pq.items[pos].priority) {
+					goto retry
+				}
+				if pos < 1 || priority != pq.items[pos].priority {
+					err = pq.decrease(*entry, priority, work)
 				}
 			}
+			if err != nil {
+				return nil, 0, err
+			}
+			*distance, *hop = maybeNewDistance, leastNodeIdx
 		}
 	}
 
@@ -2656,7 +2717,9 @@ func (router *ovgEdgeRouter) bestRoute(
 	source, target *OVGNode,
 	ovgNodes []*OVGNode,
 	states []searchNodeState,
-	touchedBits []uint64) ([]*OVGNode, error) {
+	touchedBits []uint64,
+	frontier *turnFrontier,
+) ([]*OVGNode, error) {
 	if err := router.bindWork(ctx); err != nil {
 		return nil, err
 	}
@@ -2699,10 +2762,10 @@ func (router *ovgEdgeRouter) bestRoute(
 		var vHop, hHop *OVGNode
 		if touchedBits[curr.Index>>6]&(1<<(uint(curr.Index)&63)) != 0 {
 			if entry.verticalHop >= 0 {
-				vHop = ovgNodes[entry.verticalHop]
+				vHop = ovgNodes[entry.verticalHop&hopIndex]
 			}
 			if entry.horizontalHop >= 0 {
-				hHop = ovgNodes[entry.horizontalHop]
+				hHop = ovgNodes[entry.horizontalHop&hopIndex]
 			}
 		}
 		if vHop != nil && hHop != nil {
@@ -2775,6 +2838,16 @@ func (router *ovgEdgeRouter) bestRoute(
 			}
 		}
 
+		// Traceback only cares about ties on its chosen path. Off-path
+		// ties are common on symmetric grids.
+		if next != nil && (next == vHop && entry.verticalHop&tiedHop != 0 ||
+			next == hHop && entry.horizontalHop&tiedHop != 0) {
+			return nil, errDistanceOrder
+		}
+		if frontier != nil && prev != nil && next != nil &&
+			frontier.uncertain(curr, prev, entry, next == hHop, next == source, router.turnCost) {
+			return nil, errDistanceOrder
+		}
 		prev = curr
 		curr = next
 	}

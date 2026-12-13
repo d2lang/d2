@@ -1,12 +1,23 @@
 package routing
 
 import (
+	"errors"
 	"sync"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/typedpool"
 	"github.com/d2lang/d2/lib/geo"
 )
+
+// OVG indices occupy at most 25 bits (ovgAdjIdxMask). Keep a tag on a
+// tied predecessor without enlarging the state or changing its -1 sentinel.
+const (
+	tiedHop    int32 = 1 << 30 // traceback may depend on FIFO order
+	tiedReturn int32 = 1 << 29 // expansion may depend on which reversal is forbidden
+	hopIndex   int32 = int32(ovgAdjIdxMask)
+)
+
+var errDistanceOrder = errors.New("traceback needs distance order")
 
 // searchNodeState holds all per-OVG-node Dijkstra state in one 32-byte
 // power-of-two pointer-free struct (two structs per 64B cache line, never
@@ -15,8 +26,8 @@ import (
 type searchNodeState struct {
 	verticalDistance   float64
 	horizontalDistance float64
-	verticalHop        int32 // OVGNode.Index, -1 = nil
-	horizontalHop      int32 // OVGNode.Index, -1 = nil
+	verticalHop        int32 // OVGNode.Index with optional tags, -1 = nil
+	horizontalHop      int32 // OVGNode.Index with optional tags, -1 = nil
 	verticalEntry      int32 // searchPriorityQueue entryID, -1 = nil
 	horizontalEntry    int32 // searchPriorityQueue entryID, -1 = nil
 }
@@ -32,6 +43,7 @@ const routeSliceSlabChunk = 512
 // per-router dense edge/class index slices (all noscan), reusable route list
 // storage, and reusable per-search port maps.
 type routeSearchScratch struct {
+	turns            turnScratch
 	states           []searchNodeState
 	touchedBits      []uint64
 	queue            searchPriorityQueue

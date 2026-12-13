@@ -44,13 +44,14 @@ type ovgSearchNode struct {
 	adjEnd      uint32
 	containerID uint16 // 0 = nil container, 1..len(containers)-1 = dense container index
 	flags       uint8
-	_           [5]byte
+	run         [2]uint16 // vertical and horizontal runs for the turn bound
 }
 
 // ovgSearchGraph is the compact, pointer-free CSR view of an OVG, built lazily
 // once on the first Dijkstra search, shared read-only across all edges and
 // route flavor workers, and pooled across OVGs.
 type ovgSearchGraph struct {
+	turnGraph
 	nodes      []ovgSearchNode
 	adjEdges   []ovgSearchAdj
 	containers []*layoutgraph.Node // containers[0] == nil, cleared before returning to pool
@@ -245,6 +246,10 @@ func buildOVGSearchGraph(g *OVG, pooled bool) *ovgSearchGraph {
 			cursor++
 		}
 		sn.adjEnd = cursor
+	}
+	sg.ends = sg.ends[:0]
+	if g.immutable {
+		sg.buildRuns()
 	}
 	return sg
 }
