@@ -28,12 +28,13 @@ import (
 //     it is good with the same units. Other containers are checked anew
 //     without charging (containerBadCounted).
 //
-// When every container is good, the pass charges the legacy loop's units in
-// one Add (they do not depend on the map order of g.Containers). Otherwise
-// nothing has been charged and the legacy loop runs (its map order and early
-// stop are then as arbitrary as before).
+// Checks run in the same order as the stepped loop. Charge successful
+// checks together and stop before the first failing check.
 type containerMemo struct {
-	entries []containerMemoEntry
+	ordered   []*Node
+	syncReady bool
+	syncOrder []*Cluster
+	entries   []containerMemoEntry
 
 	refNodes []*Node
 	refGeom  []memoGeometry
@@ -111,8 +112,47 @@ type unitCounter struct{ units int64 }
 func (c *unitCounter) Step() error   { c.units++; return nil }
 func (c *unitCounter) Finish() error { return nil }
 
+// syncClusters walks vessels in the same nested order as Graph.SyncClusters.
+// The vessel list is fixed by StableStructure. Keep repeated visits when
+// g.Nodes includes both a container and a member of that container.
+func (t *Transaction) syncClusters() {
+	g, m := t.Graph, t.memo
+	if len(g.Clusters) == 0 {
+		return
+	}
+	if m == nil {
+		g.SyncClusters()
+		return
+	}
+	if !m.syncReady {
+		record := func(n *Node) {
+			if n.isClusterVessel && len(m.syncOrder) <= maxEngineNodes {
+				m.syncOrder = append(m.syncOrder, g.Clusters[n])
+			}
+		}
+		for _, n := range g.Nodes {
+			n.rdfsWalk(record)
+		}
+		m.syncReady = true
+	}
+	// Deep nesting may visit a vessel many times. Bound retained
+	// storage and use the ordinary walk in that case.
+	if len(m.syncOrder) > maxEngineNodes {
+		g.SyncClusters()
+		return
+	}
+	for _, c := range m.syncOrder {
+		c.SyncGeometry()
+	}
+}
+
 // reset empties the memo for a new transaction, keeping storage.
 func (m *containerMemo) reset() {
+	clear(m.ordered)
+	m.ordered = m.ordered[:0]
+	clear(m.syncOrder)
+	m.syncOrder = m.syncOrder[:0]
+	m.syncReady = false
 	for i := range m.entries {
 		entry := &m.entries[i]
 		entry.node = nil
@@ -230,10 +270,10 @@ func outsideBroadPhase(px, py, right, bottom float64, other memoGeometry, maxSaf
 		bottom+maxSafeDelta < y
 }
 
-// checkContainersMemo is the container loop of one Commit operation answered
-// from the memo. handled is false when the legacy loop must run instead
-// (nothing has been charged then).
-func (t *Transaction) checkContainersMemo(poll *contextPoll, origins *fixedOriginCache) (handled bool, err error) {
+// checkContainersMemo returns the length of the successful prefix of
+// keys, charging exactly those checks. Publish geometry only when the
+// entire pass succeeded. A failed trial must leave the old reference intact.
+func (t *Transaction) checkContainersMemo(poll *contextPoll, origins *fixedOriginCache, keys []*Node) (int, error) {
 	m := t.memo
 	g := t.Graph
 	nodes := g.Nodes
@@ -260,9 +300,9 @@ func (t *Transaction) checkContainersMemo(poll *contextPoll, origins *fixedOrigi
 	m.pending = m.pending[:0]
 	m.pendingChildren = m.pendingChildren[:0]
 	m.pass++
-	var keyUnits, checkUnits int64
-	for container := range g.Containers {
-		keyUnits++
+	checked := len(keys)
+	var checkUnits int64
+	for pos, container := range keys {
 		if container == nil || container.TopLeft == nil {
 			continue
 		}
@@ -296,7 +336,8 @@ func (t *Transaction) checkContainersMemo(poll *contextPoll, origins *fixedOrigi
 			// changed entries in its broad phase can change the scan.
 			bad, evaluated, badErr := t.containerRescan(entry, container)
 			if badErr != nil || bad {
-				return false, nil
+				checked = pos
+				break
 			}
 			m.hits.rescan++
 			record.base = entry.checkBase
@@ -306,7 +347,8 @@ func (t *Transaction) checkContainersMemo(poll *contextPoll, origins *fixedOrigi
 			m.hits.full++
 			bad, base, evaluated, edgeUnits, badErr := t.containerBadCounted(container, origins)
 			if badErr != nil || bad {
-				return false, nil
+				checked = pos
+				break
 			}
 			record.base = base
 			record.edgeUnits = edgeUnits
@@ -323,20 +365,20 @@ func (t *Transaction) checkContainersMemo(poll *contextPoll, origins *fixedOrigi
 		m.pending = append(m.pending, record)
 	}
 
-	// Every container is good: charge the loop's units (one per key, then
-	// each positioned container's check) and poll as its strided polls would.
-	steps := batchedWork(t.guard)
-	if err := steps.add(keyUnits + checkUnits); err != nil {
-		return true, err
+	if checked == 0 && len(keys) > 0 {
+		return 0, nil
 	}
-	if err := steps.flush(); err != nil {
-		return true, err
+	if err := t.guard.Add(int64(checked) + checkUnits); err != nil {
+		return 0, err
 	}
-	if err := poll.skip(keyUnits); err != nil {
-		return true, err
+	if err := poll.skip(int64(checked)); err != nil {
+		return 0, err
 	}
 	if err := t.guard.Finish(); err != nil {
-		return true, err
+		return 0, err
+	}
+	if checked != len(keys) {
+		return checked, nil
 	}
 
 	for _, record := range m.pending {
@@ -367,7 +409,7 @@ func (t *Transaction) checkContainersMemo(poll *contextPoll, origins *fixedOrigi
 		}
 	}
 	m.refValid = true
-	return true, nil
+	return checked, nil
 }
 
 // structuralChildrenChecked reports whether containerBad's structural check

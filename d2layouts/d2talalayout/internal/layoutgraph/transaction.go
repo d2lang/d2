@@ -889,7 +889,9 @@ func (t *Transaction) Release() {
 	clear(t.Ops)
 	t.Ops = nil
 	if t.memo != nil {
-		g.recycleContainerMemo(t.memo)
+		if !t.sharedOverlaps {
+			g.recycleContainerMemo(t.memo)
+		}
 		t.memo = nil
 	}
 }
@@ -998,6 +1000,9 @@ func (t *Transaction) UpdateState() error {
 // run to run, and so did the error when one container's check fails with an
 // error and another is bad.
 func (t *Transaction) containerCheckOrder() []*Node {
+	if t.memo != nil && len(t.memo.ordered) != 0 {
+		return t.memo.ordered
+	}
 	t.ensureCommitScratch()
 	keys := t.containerKeys[:0]
 	for container := range t.Graph.Containers {
@@ -1005,6 +1010,16 @@ func (t *Transaction) containerCheckOrder() []*Node {
 	}
 	xsort.Func(keys, compareNodeKeys)
 	t.containerKeys = keys
+	if t.memo != nil {
+		// StableStructure fixes the keys and IDs. When IDs repeat, the
+		// order can still change as the nodes move.
+		for i := 1; i < len(keys); i++ {
+			if keys[i-1] != nil && keys[i-1].ID == keys[i].ID {
+				return keys
+			}
+		}
+		t.memo.ordered = append(t.memo.ordered[:0], keys...)
+	}
 	return keys
 }
 
@@ -1880,25 +1895,17 @@ func (t *Transaction) Commit(ctx context.Context) (err error) {
 			// this pass.
 			var origins fixedOriginCache
 			t.beginContainerPass()
+			keys := t.containerCheckOrder()
 			if t.memo != nil && poll.done != nil && !t.PriorGraphState.hasFixedTopLeft {
-				handled, memoErr := t.checkContainersMemo(&poll, &origins)
+				checked, memoErr := t.checkContainersMemo(&poll, &origins, keys)
 				if memoErr != nil {
 					return memoErr
 				}
-				if handled {
-					t.Graph.SyncClusters()
-					t.Graph.SyncSequences()
-					if err := poll.check(); err != nil {
-						return err
-					}
-					continue
-				}
-				// Some container is bad (or a check fails): the legacy loop
-				// below runs from the start and charges as it goes.
-				t.beginContainerPass()
-				origins = fixedOriginCache{}
+				// Replay just the failing check. It decides whether a work
+				// limit, a malformed graph, or an invalid move is reported.
+				keys = keys[checked:]
 			}
-			for _, container := range t.containerCheckOrder() {
+			for _, container := range keys {
 				if err := t.guard.Step(); err != nil {
 					return err
 				}
@@ -1917,7 +1924,7 @@ func (t *Transaction) Commit(ctx context.Context) (err error) {
 				}
 			}
 		}
-		t.Graph.SyncClusters()
+		t.syncClusters()
 		t.Graph.SyncSequences()
 		if err := poll.check(); err != nil {
 			return err
@@ -2299,6 +2306,8 @@ func (t *Transaction) CloneGeometryContext() (*Transaction, error) {
 	// point. Force either side's next UpdateState to allocate its own scratch
 	// state instead of recycling and mutating the shared snapshot.
 	t.priorGraphStateShared = true
+	// Unlike a scoped borrow, a clone can outlive the owner of the memo.
+	clone.memo = nil
 	return clone, nil
 }
 
@@ -2306,7 +2315,9 @@ func (t *Transaction) CloneGeometryContext() (*Transaction, error) {
 // in the caller's. The child borrows the source's rollback point until
 // its first successful UpdateState or Release. Until then the source must
 // not update or release its snapshot. The child also shares the original
-// overlap exceptions, so release it before releasing the source.
+// overlap exceptions and, for StableStructure trials, the container
+// memo. Both describe the same graph and overlap baseline even after
+// UpdateState. Release the child before releasing the source.
 func (t *Transaction) BorrowGeometryContext() (*Transaction, error) {
 	if t == nil || t.PriorGraphState == nil || t.guard == nil {
 		return nil, fmt.Errorf("TALA geometry transaction clone requires an initialized transaction")
@@ -2325,5 +2336,6 @@ func (t *Transaction) BorrowGeometryContext() (*Transaction, error) {
 		PriorGraphState:       t.PriorGraphState,
 		priorGraphStateShared: true,
 		sharedOverlaps:        true,
+		memo:                  t.memo,
 	}, nil
 }

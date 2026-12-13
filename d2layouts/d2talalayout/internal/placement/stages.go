@@ -390,7 +390,7 @@ func normalizeGaps(ctx context.Context, graph *layoutgraph.Graph, replayNoops bo
 	if err != nil {
 		return false, err
 	}
-	txn, err := graph.NewRequestTransaction(ctx, layoutgraph.TransactionOptions{AffectContainers: true})
+	txn, err := graph.NewRequestTransaction(ctx, layoutgraph.TransactionOptions{AffectContainers: true, StableStructure: true})
 	if err != nil {
 		return false, err
 	}

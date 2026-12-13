@@ -90,9 +90,7 @@ func spreadContainerGraph(rng *rand.Rand) *Graph {
 // moves, commits, rollbacks and state updates on two copies of a random
 // nested layout, one transaction with StableStructure (container memo) and
 // one without, and compares every commit's error and the resulting geometry,
-// and the units of every accepted commit. (A rejected commit's units depend
-// on the map order in which the legacy loop meets the first bad container,
-// which differs between the two copies' maps.)
+// and the units of every commit, including the prefix of a rejected move.
 func TestStableStructureCommitsMatchLegacy(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -162,9 +160,7 @@ func TestStableStructureCommitsMatchLegacy(t *testing.T) {
 				} else {
 					require.Equal(t, errs[0].Error(), errs[1].Error())
 				}
-				if errs[0] == nil {
-					require.Equal(t, used[0], used[1], "units of step %d", step)
-				}
+				require.Equal(t, used[0], used[1], "units of step %d", step)
 				require.Equal(t, memoGraphGeometry(sides[0].g), memoGraphGeometry(sides[1].g), "geometry after step %d", step)
 				commits++
 				if errs[0] != nil {
@@ -339,4 +335,68 @@ func TestBorrowedGeometryDoesNotUnpinRetainedState(t *testing.T) {
 	require.NoError(t, parent.UpdateState())
 	require.NoError(t, parent.UpdateState())
 	require.NotSame(t, retained, parent.PriorGraphState)
+}
+
+func TestBorrowedContainerChecksStayWithParent(t *testing.T) {
+	ctx := t.Context()
+	g := spreadContainerGraph(rand.New(rand.NewSource(3)))
+	parent, err := g.newRequestTransaction(ctx, TransactionOptions{AffectContainers: true, StableStructure: true})
+	require.NoError(t, err)
+	owned := parent.memo
+	child, err := parent.BorrowGeometryContext()
+	require.NoError(t, err)
+	require.Same(t, owned, child.memo)
+	child.AddOp(func() error { return nil })
+	require.NoError(t, child.Commit(ctx))
+	require.NotEmpty(t, owned.ordered)
+	require.NoError(t, child.UpdateState())
+	child.Release()
+	require.Empty(t, g.spareContainerMemos)
+	parent.Rollback()
+	parent.AddOp(func() error { return nil })
+	require.NoError(t, parent.Commit(ctx))
+	require.Positive(t, owned.hits.clean)
+	independent, err := parent.CloneGeometryContext()
+	require.NoError(t, err)
+	require.Nil(t, independent.memo)
+	require.NoError(t, parent.UpdateState())
+	parent.Release()
+	require.Len(t, g.spareContainerMemos, 1)
+	require.Empty(t, owned.ordered)
+	require.NoError(t, independent.Commit(ctx))
+}
+
+func TestClusterSyncReplaysNestedVisits(t *testing.T) {
+	g := NewGraph()
+	frame := NewNode(1, 200, 200)
+	frame.TopLeft = geo.NewPoint(0, 0)
+	frame.isContainer = true
+	g.AddNewNodeToContainer(nil, frame)
+	v := NewNode(2, 40, 40)
+	g.AddNewNodeToContainer(frame, v)
+	v.TopLeft = geo.NewPoint(30, 30)
+	v.isClusterVessel = true
+	c := &Cluster{Vessel: v, Graph: g, Padding: 10, Arrangement: Row, DesiredArrangement: Row}
+	for i := range 2 {
+		n := NewNode(EntityID(3+i), 30, 20)
+		n.TopLeft = geo.NewPoint(0, 0)
+		n.Graph, n.Cluster = g, c
+		c.Nodes = append(c.Nodes, n)
+	}
+	g.Clusters[v] = c
+	txn := &Transaction{Graph: g, memo: &containerMemo{}}
+	txn.syncClusters()
+	require.Len(t, txn.memo.syncOrder, 2)
+	for _, cluster := range txn.memo.syncOrder {
+		require.Same(t, c, cluster)
+	}
+	v.TopLeft.X += 25
+	txn.syncClusters()
+	want := *c.Nodes[0].TopLeft
+	c.Nodes[0].TopLeft.X = -1
+	g.SyncClusters()
+	require.Equal(t, want, *c.Nodes[0].TopLeft)
+	txn.memo.reset()
+	require.Empty(t, txn.memo.syncOrder)
+	require.False(t, txn.memo.syncReady)
 }
