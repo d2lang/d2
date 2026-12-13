@@ -14,6 +14,7 @@ import (
 const (
 	tiedHop    int32 = 1 << 30 // traceback may depend on FIFO order
 	tiedReturn int32 = 1 << 29 // expansion may depend on which reversal is forbidden
+	viaReturn  int32 = 1 << 28 // optimistic path through a disputed reversal
 	hopIndex   int32 = int32(ovgAdjIdxMask)
 )
 

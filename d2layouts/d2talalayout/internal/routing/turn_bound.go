@@ -213,11 +213,11 @@ func turnPriority(distance, cost float64, marks []uint8, node *ovgSearchNode, ho
 // even one that was not used to reach the target. Keep the frontier so
 // it can check the decision at each intersection before using that path.
 type turnFrontier struct {
-	nodes          []ovgSearchNode
-	marks          []uint8
-	positions      []int32
-	minimum, floor float64
-	bounds         portBounds
+	nodes                []ovgSearchNode
+	marks                []uint8
+	positions            []int32
+	goal, minimum, floor float64
+	bounds               portBounds
 }
 
 func (f *turnFrontier) settled(id int32) bool {
@@ -233,7 +233,9 @@ func (f *turnFrontier) uncertain(at, toward *OVGNode, state *searchNodeState, ho
 	if horizontal {
 		cost, chosen, other = state.horizontalDistance, state.horizontalEntry, state.verticalEntry
 	}
-	if !f.settled(chosen) {
+	// A delayed target can settle extra states. Distance order would
+	// stop at the target, so never rely on one of those extra arrivals.
+	if cost >= f.goal || !f.settled(chosen) {
 		return true
 	}
 	if f.settled(other) {
@@ -245,12 +247,17 @@ func (f *turnFrontier) uncertain(at, toward *OVGNode, state *searchNodeState, ho
 	// must pay at least floor if it turns. Allow for traceback's tolerance.
 	verticalExit := toward.Point.X == at.Point.X
 	horizontalExit := toward.Point.Y == at.Point.Y
-	if horizontal && verticalExit || !horizontal && horizontalExit {
-		if !fromSource {
-			cost += turn
+	// Traceback switches to a more expensive straight arrival to
+	// avoid a turn only if its cost is below basicallyInfinity. At or
+	// above that threshold, the raw costs alone decide the comparison.
+	if cost < basicallyInfinity {
+		if horizontal && verticalExit || !horizontal && horizontalExit {
+			if !fromSource {
+				cost = min(cost+turn, basicallyInfinity)
+			}
+		} else if horizontal && horizontalExit || !horizontal && verticalExit {
+			cost -= f.floor
 		}
-	} else if horizontal && horizontalExit || !horizontal && verticalExit {
-		cost -= f.floor
 	}
 	n := &f.nodes[at.Index]
 	return turnPriority(cost, f.floor, f.marks, n, !horizontal, false)+f.bounds.distance(n)+geo.PRECISION >= f.minimum

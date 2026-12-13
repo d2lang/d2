@@ -228,3 +228,55 @@ func TestTargetPortBound(t *testing.T) {
 		}
 	}
 }
+
+// Repeated rows and columns on an integral grid produce tied arrivals
+// from opposite directions. Earlier edges can also make one of the two
+// continuations expensive. Check the selected path and the recorded
+// cost independently, as traceback can prefer another arrival axis.
+func TestTurnBoundReversals(t *testing.T) {
+	for _, seed := range []int64{3, 9, 12, 20, 31, 56, 80, 117} {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			for _, turn := range []float64{25, 50000} {
+				g := turnTestGraph(seed, 1)
+				g.RestoreRoutingCosts(layoutgraph.RoutingCostState{Turn: turn, Crossing: 500, NonCenterPort: 30})
+				checkTurnOrder(t, g, true)
+			}
+		})
+	}
+}
+
+func TestTurnBoundSharingThreshold(t *testing.T) {
+	// The path continues straight on the horizontal axis. The other
+	// arrival has to pay a turn. Below the threshold traceback compares
+	// the cost with the turn included. Above it the raw cost can win.
+	at := &OVGNode{Point: geo.NewPoint(0, 0)}
+	toward := &OVGNode{Point: geo.NewPoint(10, 0)}
+	f := turnFrontier{
+		nodes:     []ovgSearchNode{{run: [2]uint16{1, 2}}},
+		marks:     []uint8{0, turnHorizon - turnUnit, turnHorizon},
+		positions: []int32{-1}, floor: 10, goal: basicallyInfinity + 100,
+	}
+	for _, tc := range []struct {
+		cost, minimum float64
+		want          bool
+	}{
+		{basicallyInfinity - 1, basicallyInfinity + 4, false},
+		{basicallyInfinity, basicallyInfinity + 4, true},
+		{basicallyInfinity + 1, basicallyInfinity + 12, false},
+		{basicallyInfinity + 100, basicallyInfinity + 120, true},
+	} {
+		f.minimum = tc.minimum
+		state := searchNodeState{horizontalDistance: tc.cost, horizontalEntry: 0, verticalEntry: -1}
+		if got := f.uncertain(at, toward, &state, true, false, 10); got != tc.want {
+			t.Errorf("at %g with minimum %g, uncertain = %t, want %t", tc.cost, tc.minimum, got, tc.want)
+		}
+	}
+}
+
+func TestTurnBoundExpensiveArrivals(t *testing.T) {
+	for _, seed := range []int64{7, 17, 22, 85} {
+		g := turnTestGraph(seed, 21)
+		g.RestoreRoutingCosts(layoutgraph.RoutingCostState{Turn: 2_000_000, Crossing: 10_000_000, NonCenterPort: 30})
+		checkTurnOrder(t, g, true)
+	}
+}

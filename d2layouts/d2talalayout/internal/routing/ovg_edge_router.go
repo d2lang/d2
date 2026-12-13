@@ -1723,17 +1723,22 @@ retry:
 			leastDistance = 0
 		}
 		if leastNodeIdx == targetIdx {
-			// Traceback stops comparing turns above the prohibited
-			// sharing penalty. There an otherwise irrelevant incoming
-			// axis can change the route. Keep distance order there.
-			if marks != nil && leastDistance >= basicallyInfinity {
+			arrival := leastState.verticalHop
+			if isFromHorizontal {
+				arrival = leastState.horizontalHop
+			}
+			if marks != nil && arrival&viaReturn != 0 {
 				goto retry
 			}
 			var frontier *turnFrontier
-			if marks != nil && !pq.empty() {
+			if marks != nil {
+				minimum := math.Inf(1)
+				if !pq.empty() {
+					minimum = pq.items[1].priority
+				}
 				frontier = &turnFrontier{
 					nodes: sgNodes, marks: marks, positions: pq.heapIndex,
-					minimum: pq.items[1].priority, floor: turnFloor, bounds: bounds,
+					goal: leastDistance, minimum: minimum, floor: turnFloor, bounds: bounds,
 				}
 			}
 			routeNodes, err := router.bestRoute(ctx, gSource, gTarget, source, target, ovgNodes, states, touchedBits, frontier)
@@ -1750,10 +1755,14 @@ retry:
 		if isFromHorizontal {
 			lastNodeIdx = leastState.horizontalHop
 		}
+		// A tied predecessor can change which immediate reversal is
+		// forbidden. Permit both ways out of a disputed arrival and
+		// propagate a tag on any costs that might be too low.
+		// We can use a result only if both the target cost and the entire
+		// traceback are independent of those optimistic arrivals.
+		disputed := lastNodeIdx >= 0 && lastNodeIdx&(tiedReturn|viaReturn) != 0
+		optimistic := disputed && lastNodeIdx&viaReturn != 0
 		if lastNodeIdx >= 0 {
-			if lastNodeIdx&tiedReturn != 0 {
-				goto retry
-			}
 			lastNodeIdx &= hopIndex
 		}
 		leastIsSource := leastNodeIdx == sourceIdx
@@ -1849,7 +1858,7 @@ retry:
 			adj := &adjEdges[edgeCursor]
 			packed := adj.toIdxFlags
 			adjIdx := int32(packed & ovgAdjIdxMask)
-			if adjIdx == lastNodeIdx {
+			if adjIdx == lastNodeIdx && !disputed {
 				continue
 			}
 
@@ -2525,16 +2534,23 @@ retry:
 				// Equal arrivals from different neighbors depend on queue
 				// order. A later improvement clears the flag with the old hop.
 				if marks != nil && maybeNewDistance == *distance && *hop >= 0 && *hop&hopIndex != leastNodeIdx {
-					// Which immediate reversal we forbid also depends on the
-					// winning predecessor. A return cannot improve a neighbor
-					// already reached more cheaply along this same axis. If
-					// either could improve, retry only if we expand this tie.
+					// A tie discovered after expansion cannot be tagged
+					// retroactively. Direct arrivals from the source also
+					// carry the special first-turn exemption.
+					if pq.heapIndex[*entry] < 1 || *hop&hopIndex == sourceIdx || leastIsSource {
+						goto retry
+					}
+					// A reversal cannot help if both predecessors have already
+					// been reached more cheaply on this axis without relying on
+					// another disputed reversal.
 					prior := &states[*hop&hopIndex]
 					a, b := prior.verticalDistance, leastState.verticalDistance
+					pa, pb := prior.verticalHop, leastState.verticalHop
 					if isHorizStep {
 						a, b = prior.horizontalDistance, leastState.horizontalDistance
+						pa, pb = prior.horizontalHop, leastState.horizontalHop
 					}
-					if a >= *distance || b >= *distance {
+					if a >= *distance || b >= *distance || (pa|pb)&viaReturn != 0 {
 						*hop |= tiedReturn
 					}
 					*hop |= tiedHop
@@ -2542,7 +2558,19 @@ retry:
 				continue
 			}
 			priority := maybeNewDistance
-			if marks != nil && !adjIsTarget {
+			if marks != nil && adjIsTarget {
+				// Before stopping, settle nearby alternatives that could
+				// affect traceback. Usually only the turn discount matters.
+				// Above the sharing threshold, even a full bend can be
+				// ignored. This monotone delay affects both target axes
+				// alike, never the distances returned to the caller. The
+				// frontier still checks every choice and retries on doubt.
+				slack := turnFloor
+				if maybeNewDistance < basicallyInfinity {
+					slack = min(slack, router.turnCost-turnFloor)
+				}
+				priority += slack + geo.PRECISION
+			} else if marks != nil {
 				n := &sgNodes[adjIdx]
 				priority = turnPriority(maybeNewDistance, turnFloor, marks, n, isHorizStep, leastIsSource) + bounds.distance(n)
 			}
@@ -2562,7 +2590,18 @@ retry:
 			if err != nil {
 				return nil, 0, err
 			}
-			*distance, *hop = maybeNewDistance, leastNodeIdx
+			// Only the same axis can reverse a tied arrival. After such
+			// a reversal every further improvement is optimistic until
+			// replaced by a cheaper independent path.
+			nextHop := leastNodeIdx
+			if optimistic || disputed && !adjIsTarget && isHorizStep == isFromHorizontal {
+				if *hop >= 0 && *hop&hopIndex == sourceIdx {
+					// Replacing the direct arrival could lose a free turn.
+					goto retry
+				}
+				nextHop |= viaReturn
+			}
+			*distance, *hop = maybeNewDistance, nextHop
 		}
 	}
 
@@ -2867,8 +2906,8 @@ func (router *ovgEdgeRouter) bestRoute(
 
 		// Traceback only cares about ties on its chosen path. Off-path
 		// ties are common on symmetric grids.
-		if next != nil && (next == vHop && entry.verticalHop&tiedHop != 0 ||
-			next == hHop && entry.horizontalHop&tiedHop != 0) {
+		if next != nil && (next == vHop && entry.verticalHop&(tiedHop|viaReturn) != 0 ||
+			next == hHop && entry.horizontalHop&(tiedHop|viaReturn) != 0) {
 			return nil, errDistanceOrder
 		}
 		if frontier != nil && prev != nil && next != nil &&
