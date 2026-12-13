@@ -163,9 +163,10 @@ func (optim *sizedOptimizer) moveNodeToBestWith(ctx context.Context, node *layou
 		units, start := pending, segment
 		pending = 0
 		segment = end + 1
-		_, err := chargeOrReplay(guard, units, func() error {
+		replay, err := chargeBatch(guard, units)
+		if replay {
 			return optim.replayMoveNodeSteps(node, points, start, end, lastChecked, currentNodeX, currentNodeY, guard)
-		})
+		}
 		return err
 	}
 
