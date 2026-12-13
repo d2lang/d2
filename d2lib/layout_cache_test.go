@@ -193,7 +193,6 @@ func TestLayoutCacheLeavesStructuralLayoutsAlone(t *testing.T) {
 	for _, source := range []string{
 		"shape: sequence_diagram\na -> b\n",
 		"grid-columns: 2\na\nb\n",
-		"a.shape: step\nb.shape: step\na -> b\n",
 	} {
 		var c LayoutCache
 		calls := 0
@@ -248,4 +247,55 @@ func TestLayoutCacheUndo(t *testing.T) {
 	compile("a.width: 400", false)
 	// A fifth distinct layout evicts the oldest result.
 	compile("", false)
+}
+
+func TestLayoutCacheFusedTransitions(t *testing.T) {
+	const steps = "a.shape: step\nb.shape: step\na -> b\n"
+	for _, suffix := range []string{"", "b -> c\n", "(a -> b)[0].style.stroke: red\n"} {
+		var c LayoutCache
+		var calls int
+		src := steps + suffix
+		_, first, err := Compile(t.Context(), src, previewOptions(t, &c, &calls))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if suffix == "" && len(first.Edges) != 0 {
+			t.Fatal("expected a fused transition")
+		}
+		calls = 0
+		got, graph, err := Compile(t.Context(), src+"# changed\n", previewOptions(t, &c, &calls))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if calls != 0 {
+			t.Fatalf("repeated layout for %q", suffix)
+		}
+		want, fresh, err := Compile(t.Context(), src+"# changed\n", previewOptions(t, nil, &calls))
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertExactDiagramAndSVG(t, got, want)
+		a, err := d2graph.SerializeGraph(graph)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := d2graph.SerializeGraph(fresh)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(a, b) {
+			t.Fatalf("graph differs after replaying transitions for %q", suffix)
+		}
+	}
+	var c LayoutCache
+	var calls int
+	for _, change := range []string{"", "a.style.fill: transparent\na.style.stroke: transparent", "(a -> b)[0].style.opacity: 1", "(a -> b)[0].tooltip: explicit"} {
+		calls = 0
+		if _, _, err := Compile(t.Context(), steps+change, previewOptions(t, &c, &calls)); err != nil {
+			t.Fatal(err)
+		}
+		if calls == 0 {
+			t.Fatalf("reused a step row after %q", change)
+		}
+	}
 }

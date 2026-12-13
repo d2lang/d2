@@ -30,9 +30,54 @@ type LayoutCache struct {
 
 // Every published history is immutable. Only the small array of pointers
 // is copied on insertion. A recolor leaves the entire history untouched.
-type layoutHistory [4]*layoutGeometry
+type layoutHistory [4]*editorLayout
 
-func (cache *LayoutCache) remember(geometry *layoutGeometry) {
+type editorLayout struct {
+	*layoutGeometry
+	// TALA may fuse step transitions, retaining a subsequence of the
+	// input edges in order. Save only indices into the measured input.
+	kept []int
+}
+
+func (entry *editorLayout) replay(g *d2graph.Graph, sig layoutInputSignature) bool {
+	if entry == nil || entry.signature != sig {
+		return false
+	}
+	if entry.kept == nil {
+		return entry.apply(g, sig, "")
+	}
+	// The exact signature includes the number, order and IDs of all edges
+	// before fusion. Always take edges from this revision to preserve its
+	// styling and references back into the current source.
+	all := g.Edges
+	var retained []*d2graph.Edge
+	for _, i := range entry.kept {
+		retained = append(retained, all[i])
+	}
+	g.Edges = retained
+	if entry.apply(g, sig, "") {
+		return true
+	}
+	g.Edges = all
+	return false
+}
+
+func (cache *LayoutCache) remember(g *d2graph.Graph, sig layoutInputSignature, input []*d2graph.Edge) {
+	geometry := new(editorLayout)
+	if len(input) != len(g.Edges) {
+		geometry.kept = make([]int, 0, len(g.Edges))
+		j := 0
+		for i, edge := range input {
+			if j < len(g.Edges) && edge == g.Edges[j] {
+				geometry.kept = append(geometry.kept, i)
+				j++
+			}
+		}
+		if j != len(g.Edges) {
+			return
+		}
+	}
+	geometry.layoutGeometry = captureLayoutGeometry(g, sig, false, nil)
 	next := &layoutHistory{geometry}
 	for {
 		prev := cache.last.Load()
@@ -65,16 +110,17 @@ func (cache *LayoutCache) wrap(root *d2graph.Graph, layout d2graph.LayoutGraph) 
 		}
 		if recent := cache.last.Load(); recent != nil {
 			for _, entry := range recent {
-				if entry.apply(g, sig, "") {
+				if entry.replay(g, sig) {
 					return ctx.Err()
 				}
 			}
 		}
+		inputEdges := g.Edges
 		if err := layout(ctx, g); err != nil {
 			return err
 		}
 		if ctx.Err() == nil {
-			cache.remember(captureLayoutGeometry(g, sig, false, nil))
+			cache.remember(g, sig, inputEdges)
 		}
 		return ctx.Err()
 	}
@@ -132,7 +178,7 @@ func newLayoutInputSignature(g *d2graph.Graph, engine string, ignoreEndpointLabe
 
 func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revision bool) (layoutInputSignature, bool, error) {
 	engine = strings.ToLower(engine)
-	if !supportsLayoutReuse(g, engine) {
+	if !supportsLayoutReuse(g, engine, revision) {
 		return "", false, nil
 	}
 
@@ -209,6 +255,7 @@ func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revi
 		// Equal-size captions can change which TALA tracks are shared.
 		if revision {
 			b.writeString(edge.Label.Value)
+			b.writeBool(edge.Style == (d2graph.Style{}))
 		}
 		styleClass := 0
 		if edgeStyleClasses != nil {
@@ -250,11 +297,10 @@ func revisionPaintInputs(g *d2graph.Graph) map[*d2graph.Object]bool {
 	return backgrounds
 }
 
-// Sequence, grid, constant-near, and TALA sequence-step layouts can synthesize
-// or temporarily restructure graph topology. Geometry-only replay is
-// intentionally disabled for those graph types until their generated topology
-// can be snapshotted too.
-func supportsLayoutReuse(g *d2graph.Graph, engine string) bool {
+// Sequence diagrams, grids and constant-near layouts can rewrite graph
+// topology. Only editor revisions also record which step transitions were
+// fused and can replay those changes.
+func supportsLayoutReuse(g *d2graph.Graph, engine string, revision bool) bool {
 	// The built-in Dagre, ELK, and TALA adapters consume the geometry inputs
 	// encoded below. Custom layout functions receive the whole graph and may
 	// choose to make render-only styling affect geometry, so they remain
@@ -274,7 +320,7 @@ func supportsLayoutReuse(g *d2graph.Graph, engine string) bool {
 		if obj.IsSequenceDiagram() || obj.IsGridDiagram() || obj.IsConstantNear() {
 			return false
 		}
-		if tala && strings.EqualFold(obj.Shape.Value, d2target.ShapeStep) {
+		if tala && !revision && strings.EqualFold(obj.Shape.Value, d2target.ShapeStep) {
 			return false
 		}
 	}
@@ -346,13 +392,16 @@ func (b *layoutSignatureBuilder) writeObject(obj *d2graph.Object, tala talaSigna
 		b.writeOptionalScalar(obj.Style.Shadow)
 		b.writeBool(isZeroOpacityScalar(obj.Style.Opacity))
 		b.writeBool(isDefaultOpacityOne(obj.Style.Opacity))
+		// Step wedges use fill alpha, outline and pattern to decide
+		// whether they cover decorations and replace a connector.
+		paint := tala.backgrounds[obj] || tala.backgrounds != nil && strings.EqualFold(obj.Shape.Value, d2target.ShapeStep)
 		if tala.backgrounds != nil {
 			b.writeBool(obj.Annotation != nil)
 			b.writeBool(obj.LabelFill != nil)
 			b.writeOptionalScalar(obj.Style.FontColor)
-			b.writeBool(tala.backgrounds[obj])
+			b.writeBool(paint)
 		}
-		if (obj.Label.Value == "" && obj.Icon == nil) || tala.backgrounds[obj] {
+		if (obj.Label.Value == "" && obj.Icon == nil) || paint {
 			b.writeOptionalScalar(obj.Style.Fill)
 			b.writeOptionalScalar(obj.Style.Stroke)
 			b.writeOptionalScalar(obj.Style.Opacity)
