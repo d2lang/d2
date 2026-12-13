@@ -172,6 +172,10 @@ func optimizerIndexFiniteBox(node *layoutgraph.Node) bool {
 }
 
 func (index *optimizerSpatialIndex) rebuild(g *layoutgraph.Graph, guard *limits.OptimizationWorkGuard) error {
+	return index.rebuildWithGap(g, guard, 0)
+}
+
+func (index *optimizerSpatialIndex) rebuildWithGap(g *layoutgraph.Graph, guard *limits.OptimizationWorkGuard, gap float64) error {
 	if g == nil {
 		return fmt.Errorf("TALA %s spatial index requires a graph", guard.Location())
 	}
@@ -181,7 +185,10 @@ func (index *optimizerSpatialIndex) rebuild(g *layoutgraph.Graph, guard *limits.
 
 	index.graph = g
 	index.nodeCount = len(g.Nodes)
-	index.maxSafeDelta = g.MaxSafeDelta()
+	if gap == 0 {
+		gap = g.MaxSafeDelta()
+	}
+	index.maxSafeDelta = gap
 	index.occupancyUsable = true
 	index.spatialUsable = len(g.Nodes) >= optimizerSpatialIndexMinNodes
 	index.entries = index.entries[:0]

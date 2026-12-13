@@ -69,6 +69,11 @@ func (optim *sizedOptimizer) enableScoreMemo(ctx context.Context) {
 // scoring after that without enableScoreMemo again.
 func (optim *sizedOptimizer) release() {
 	optim.scores.release()
+	if t := &optim.unoccupied.table; t.bands != nil {
+		scanBandPool.Put(t.bands)
+		t.bands = nil
+		t.bandsReady = false
+	}
 	optim.releaseQuiet()
 	if optim.patterns != nil {
 		optim.patterns.release()
@@ -378,6 +383,11 @@ func (optim *sizedOptimizer) optimizeGuarded(ctx context.Context, temp float64, 
 		return false, err
 	}
 
+	// Moves, swaps and rotations in this pass only change positions.
+	// MaxSafeDelta depends on margins, loop offsets and edge sizes. A
+	// hub trial temporarily removes edges and computes its own bound in
+	// prepare, then restores the original edges before the next node.
+	var passGap float64
 	for _, nodeIndex := range nodeIndices {
 		if err := guard.Step(); err != nil {
 			return false, err
@@ -433,7 +443,10 @@ func (optim *sizedOptimizer) optimizeGuarded(ctx context.Context, temp float64, 
 		// All candidate placements for this node see the same boxes for every
 		// other graph node. Build one ordered broad-phase index and reuse it until
 		// the optimizer commits this node's final position.
-		if err := optim.rebuildSpatialIndex(guard); err != nil {
+		if passGap == 0 {
+			passGap = optim.g.MaxSafeDelta()
+		}
+		if err := optim.spatialIndex.rebuildWithGap(optim.g, guard, passGap); err != nil {
 			return false, err
 		}
 
