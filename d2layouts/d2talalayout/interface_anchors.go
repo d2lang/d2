@@ -301,7 +301,8 @@ func considerInterfaceAnchors(
 		return incumbent, nil
 	}
 
-	anchoredCtx := placement.WithInterfaceHints(ctx, hints)
+	// The outer batch owns the workers. Keep each nested trial serial.
+	anchoredCtx := context.WithValue(placement.WithInterfaceHints(ctx, hints), trialWorkersKey{}, 1)
 	best := incumbent
 	bestSnap := incSnap
 
@@ -309,29 +310,23 @@ func considerInterfaceAnchors(
 	trySeeds := selectInterfaceAnchorSeeds(seeds, incumbent.seed, placementSeed)
 
 	type anchorOutcome struct {
-		cand      seedResult
-		snap      elasticQualitySnapshot
-		valid     bool
-		cancelErr error
+		cand seedResult
+		snap elasticQualitySnapshot
+		err  error
 	}
-	evalSeed := func(idx int, seed int64) anchorOutcome {
-		if err := ctx.Err(); err != nil {
-			return anchorOutcome{cancelErr: err}
+	evalSeed := func(idx int, seed int64) (out anchorOutcome) {
+		defer recoverAsError("interface trial", &out.err)
+		if out.err = ctx.Err(); out.err != nil {
+			return out
 		}
 		attempt := runLocalSeedOptions(anchoredCtx, input, idx, seed, true, nil)
 		if attempt.err != nil {
-			if isContextCancelErr(ctx, attempt.err) {
-				return anchorOutcome{cancelErr: attempt.err}
-			}
-			return anchorOutcome{}
+			return anchorOutcome{err: attempt.err}
 		}
 		cand := attempt.result
 		cand.seed = seed
-		if err := finishLayout(anchoredCtx, source, input, &cand); err != nil {
-			if isContextCancelErr(ctx, err) {
-				return anchorOutcome{cancelErr: err}
-			}
-			return anchorOutcome{}
+		if out.err = finishLayout(anchoredCtx, source, input, &cand); out.err != nil {
+			return out
 		}
 		elCtx := anchoredCtx
 		if cand.elasticTightGaps {
@@ -340,59 +335,36 @@ func considerInterfaceAnchors(
 		if cand.elasticHerdRows {
 			elCtx = placement.WithHerdRows(elCtx)
 		}
-		cand, stretchErr := considerElasticStretch(elCtx, source, input, cand)
-		if stretchErr != nil {
-			if isContextCancelErr(ctx, stretchErr) {
-				return anchorOutcome{cancelErr: stretchErr}
-			}
-			return anchorOutcome{}
+		out.cand, out.err = considerElasticStretch(elCtx, source, input, cand)
+		if out.err == nil {
+			out.snap, out.err = snapshotElasticQuality(ctx, out.cand)
 		}
-		candSnap, snapErr := snapshotElasticQuality(ctx, cand)
-		if snapErr != nil {
-			if isContextCancelErr(ctx, snapErr) {
-				return anchorOutcome{cancelErr: snapErr}
-			}
-			return anchorOutcome{}
-		}
-		return anchorOutcome{cand: cand, snap: candSnap, valid: true}
+		return out
 	}
 
-	applyOutcome := func(o anchorOutcome) (done bool, err error) {
-		if o.cancelErr != nil {
-			return true, o.cancelErr
+	// Each trial uses the same hints. They rarely stop early, so finish
+	// independent trials together but compare them in configured order.
+	// A shared transaction budget must still be consumed in that order.
+	var outcomes [3]anchorOutcome
+	parallel := runParallelTrials(ctx, len(trySeeds), nil, func(i int) {
+		outcomes[i] = evalSeed(i, trySeeds[i])
+	})
+	for i, seed := range trySeeds {
+		o := outcomes[i]
+		if !parallel {
+			o = evalSeed(i, seed)
 		}
-		if o.valid && interfaceCandidateImproves(incSnap, o.snap) && (best.graph == incumbent.graph || interfaceCandidateBeatsBest(bestSnap, o.snap)) {
+		if o.err != nil {
+			if isContextCancelErr(ctx, o.err) {
+				return seedResult{}, o.err
+			}
+			continue
+		}
+		if interfaceCandidateImproves(incSnap, o.snap) && (best.graph == incumbent.graph || interfaceCandidateBeatsBest(bestSnap, o.snap)) {
 			best = o.cand
 			bestSnap = o.snap
 			if bestSnap.hardDefects == 0 && bestSnap.intCross == 0 && bestSnap.crossings == 0 && bestSnap.diags == 0 && bestSnap.detour < 0.01 && bestSnap.penalty <= 0.01 {
-				return true, nil
-			}
-		}
-		return false, nil
-	}
-
-	if len(trySeeds) > 0 {
-		if done, err := applyOutcome(evalSeed(0, trySeeds[0])); err != nil {
-			return seedResult{}, err
-		} else if !done && len(trySeeds) > 1 {
-			_, hasTxGuard, _ := layoutgraph.ExistingTransactionWorkGuard(anchoredCtx, "")
-			rest := trySeeds[1:]
-			var outcomes [2]anchorOutcome
-			if len(rest) > 1 && !hasTxGuard {
-				runParallelTasks(len(rest), func(i int) {
-					outcomes[i] = evalSeed(i+1, rest[i])
-				})
-			} else {
-				for i, seed := range rest {
-					outcomes[i] = evalSeed(i+1, seed)
-				}
-			}
-			for i := range rest {
-				if done, err := applyOutcome(outcomes[i]); err != nil {
-					return seedResult{}, err
-				} else if done {
-					break
-				}
+				break
 			}
 		}
 	}

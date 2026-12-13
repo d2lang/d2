@@ -7,7 +7,6 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
-	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -251,46 +250,10 @@ func considerAlignedHierarchicalContainers(
 			{Compact: true, AlignEndpoints: true, FixedSize: fixedSize},
 		}
 
-		var bestCand evaluatedDirectedCandidate
-		hasBest := false
-		for _, opts := range variants {
-			candGraph, err := engine.DirectedScopeCandidate(ctx, trialSource, input.graph, declOrder, authoredNears, opts)
-			if err != nil || candGraph == trialSource {
-				if err != nil {
-					return base, err
-				}
-				continue
-			}
-			// Clear the temporary container direction hints before evaluation so
-			// scored direction compliance reflects only authored scopes.
-			clearTempDirections(candGraph, targets)
-			candRes, err := evaluateSeedResult(ctx, input, candGraph)
-			if err != nil {
-				return base, err
-			}
-			candDir, err := measureScopedDirection(ctx, candGraph)
-			if err != nil {
-				return base, err
-			}
-			candInsp, err := quality.Inspect(ctx, candGraph)
-			if err != nil {
-				return base, err
-			}
-			ec := evaluatedDirectedCandidate{
-				res:   candRes,
-				dir:   candDir,
-				insp:  candInsp,
-				diags: countRouteDiagonals(candGraph),
-			}
-			if !hasBest || directedCandidateBetter(ec, bestCand) {
-				bestCand = ec
-				hasBest = true
-			}
+		bestCand, err := bestDirectedVariant(ctx, input, trialSource, declOrder, authoredNears, variants, targets)
+		if err != nil || bestCand.res.graph == nil {
+			return base, err
 		}
-		if !hasBest {
-			return base, nil
-		}
-
 		finished, err := finishSelectedLayout(ctx, source, input, bestCand.res, refineRoutes)
 		if err != nil {
 			return base, err
@@ -304,10 +267,7 @@ func considerAlignedHierarchicalContainers(
 		if err != nil {
 			return base, err
 		}
-		trialInsp, err := quality.Inspect(ctx, trialRes.graph)
-		if err != nil {
-			return base, err
-		}
+		trialInsp := trialRes.metrics
 		trialDiags := countRouteDiagonals(trialRes.graph)
 
 		baseRes, err := evaluateSeedResult(ctx, input, base.graph)
@@ -318,10 +278,7 @@ func considerAlignedHierarchicalContainers(
 		if err != nil {
 			return base, err
 		}
-		baseInsp, err := quality.Inspect(ctx, base.graph)
-		if err != nil {
-			return base, err
-		}
+		baseInsp := baseRes.metrics
 		baseDiags := countRouteDiagonals(base.graph)
 
 		// 1. Never worsen authored direction compliance, hard defects, crossings,

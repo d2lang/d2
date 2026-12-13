@@ -1346,3 +1346,30 @@ func TestRouteEdgesDoesNotHideLinkAtCrossing(t *testing.T) {
 	}
 	t.Fatal("A→X is entirely hidden behind A→Y and B→X")
 }
+
+func TestParallelTrialsRespectWorkerBudget(t *testing.T) {
+	for _, workers := range []int{1, 2, 3} {
+		synctest.Test(t, func(t *testing.T) {
+			ctx := context.WithValue(t.Context(), trialWorkersKey{}, workers)
+			var calls [5]int
+			var active, peak atomic.Int32
+			ran := runParallelTrials(ctx, len(calls), nil, func(i int) {
+				current := active.Add(1)
+				for old := peak.Load(); current > old && !peak.CompareAndSwap(old, current); old = peak.Load() {
+				}
+				time.Sleep(time.Millisecond)
+				calls[i]++
+				active.Add(-1)
+			})
+			if !seedsRunConcurrently || workers == 1 {
+				if ran || peak.Load() != 0 {
+					t.Fatal("expected the caller to run trials serially")
+				}
+				return
+			}
+			if !ran || peak.Load() != int32(workers) || active.Load() != 0 || calls != [5]int{1, 1, 1, 1, 1} {
+				t.Fatalf("workers=%d peak=%d active=%d calls=%v", workers, peak.Load(), active.Load(), calls)
+			}
+		})
+	}
+}

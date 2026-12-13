@@ -18,6 +18,9 @@ type DirectedCandidateOptions struct {
 	AlignEndpoints        bool
 	SplitCyclicContainers bool
 	FixedSize             map[layoutgraph.EntityID]bool
+	// SkipDuplicate omits a latest-rank or split trial that did not differ
+	// from a previous trial with otherwise identical options.
+	SkipDuplicate bool
 	// NormalizeRootGaps normalizes gaps once the scopes are layered, when the
 	// top level has no direction. Such a scope keeps its children at their
 	// corners, so a container that layering made smaller leaves the rest of
@@ -71,19 +74,24 @@ func DirectedScopeCandidate(
 		}
 	}
 
+	var alternativeUsed *bool
+	if opts.SkipDuplicate && (opts.LatestRanks || opts.SplitCyclicContainers) && !layoutgraph.HasTransactionWorkGuard(ctx) {
+		alternativeUsed = new(bool)
+	}
 	changed, err := hierarchy.PlaceDirectedScopes(ctx, candidate, declOrder, authoredNears, hierarchy.DirectedScopeOptions{
 		Compact:               opts.Compact,
 		LatestRanks:           opts.LatestRanks,
 		AlignEndpoints:        opts.AlignEndpoints,
 		EnableFacePorts:       enableDirectedFacePorts(candidate),
 		SplitCyclicContainers: opts.SplitCyclicContainers,
+		AlternativeUsed:       alternativeUsed,
 		Measured:              measuredByID,
 		FixedSize:             opts.FixedSize,
 	})
 	if err != nil {
 		return nil, err
 	}
-	if !changed {
+	if !changed || alternativeUsed != nil && !*alternativeUsed {
 		return graph, nil
 	}
 
