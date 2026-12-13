@@ -30,24 +30,24 @@ func TestCrossingBound(t *testing.T) {
 		t.Fatal(err)
 	}
 	price := func(uint32) uint8 { return turnUnit + 1 }
-	occupied := func(i uint32) (bool, error) { return i == 3, nil }
+	occupied := func(i int32) (bool, error) { return i == 3, nil }
 	var s barrierScratch
 	build := func(blocked uint64, crossed []uint16) error {
-		return s.build(g, 0, blocked, crossed, price, occupied, guard)
+		return s.build(g, 0, blocked, crossed, []int32{0, 0, 0, 3}, price, occupied, guard)
 	}
 	if err := build(0, []uint16{0, 1, 0}); err != nil {
 		t.Fatal(err)
 	}
 	b := portBounds{barriers: s.points, limit: 100}
-	for i, want := range [][2]float64{{5, 5}, {1, 1}, {3, 2}, {4, 5}} {
+	for i, want := range [][2]float64{{5, 5}, {1, 1}, {3.5, 2.5}, {5, 5}} {
 		for j, v := range want {
 			if got := b.refine(0, 0, &g.nodes[i], int32(i), j == horizontalRun, false, 1); got != v {
 				t.Errorf("point %d axis %d got %g want %g", i, j, got, v)
 			}
 		}
 	}
-	if got := b.refine(0, 0, &g.nodes[3], 3, true, true, 1); got != 4 {
-		t.Fatalf("first span charged for a bend: %g", got)
+	if got := b.refine(0, 0, &g.nodes[3], 3, true, true, 1); got != 5 {
+		t.Fatalf("missed capped cost: %g", got)
 	}
 	b.limit = 2
 	if got := b.refine(0, 9, &g.nodes[3], 3, true, false, 1); got != 11 {
@@ -59,8 +59,15 @@ func TestCrossingBound(t *testing.T) {
 	if s.points[3].marks != [2]uint8{} {
 		t.Fatal("reached point through blocked container")
 	}
-	if s.points[2].marks[horizontalRun] != barrierHorizon-1 {
+	if s.points[2].marks[horizontalRun] != barrierHorizon-barrierUnit {
 		t.Fatal("carried a crossing over from the previous search")
+	}
+	if err := build(0, nil); err != nil {
+		t.Fatal(err)
+	}
+	b.limit = 100
+	if got := b.refine(0, 0, &g.nodes[3], 3, true, true, 1); got != 3.5 {
+		t.Fatalf("first span charged for a bend: %g", got)
 	}
 	guard.limit = guard.used + 1
 	if err := build(0, nil); !errors.Is(err, errRouteSearchWorkLimit) {
@@ -87,7 +94,7 @@ func TestCrossingBoundReprice(t *testing.T) {
 	states := make([]searchNodeState, 6)
 	var pq searchPriorityQueue
 	for i, turns := range []uint8{4, 1, 2, 1, 3, 5} {
-		b.barriers[i].marks[horizontalRun] = barrierHorizon - turns
+		b.barriers[i].marks[horizontalRun] = barrierHorizon - turns*barrierUnit
 		states[i].horizontalDistance = 10
 		if _, err := pq.push(10, int32(i), true, guard); err != nil {
 			t.Fatal(err)
