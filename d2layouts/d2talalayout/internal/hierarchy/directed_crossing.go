@@ -11,12 +11,12 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
-// optimizeDirectedCrossings performs deterministic multi-start crossing
+// solveDirectedCrossings performs deterministic multi-start crossing
 // minimization (alternating top-down / bottom-up barycenter and weighted-median
 // sweeps, two-sided adjacent transpose, bounded global sifting, and joint
 // adjacent-level untangling) and keeps the lowest-crossing, shortest-span layer
 // ordering.
-func optimizeDirectedCrossings(ctx context.Context, byLevel map[int][]*placementNode, multiStart bool) error {
+func solveDirectedCrossings(ctx context.Context, byLevel map[int][]*placementNode, multiStart bool) error {
 	widestLevel := 0
 	totalNodes := 0
 	for _, nodes := range byLevel {
