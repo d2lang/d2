@@ -792,8 +792,20 @@ func symmetryScoreInto(p *scoringPoll, node *layoutgraph.Node, neigh []*layoutgr
 // (b's where the second does) and kept for the rest of the scan: nothing
 // moves during it.
 func obstructed(p *scoringPoll, center, a, b *layoutgraph.Node, sib1, sib2 []*layoutgraph.Node) (bool, error) {
-	bounds := scoringNodeBounds(center).including(scoringNodeBounds(a)).including(scoringNodeBounds(b))
-	var state obstructedCenters
+	// Only the segments from the center to the two neighbor centers
+	// matter. A box outside their combined bounds fails both segments'
+	// first separating-axis check, even if it touches a neighbor's box.
+	state := obstructedCenters{
+		cx: center.TopLeft.X + center.Width/2, cy: center.TopLeft.Y + center.Height/2,
+		ax: a.TopLeft.X + a.Width/2, ay: a.TopLeft.Y + a.Height/2,
+		bx: b.TopLeft.X + b.Width/2, by: b.TopLeft.Y + b.Height/2,
+	}
+	bounds := obstructionBounds{
+		left: min(state.cx, state.ax, state.bx), top: min(state.cy, state.ay, state.by),
+		right: max(state.cx, state.ax, state.bx), bottom: max(state.cy, state.ay, state.by),
+	}
+	const limit = math.MaxFloat64 / 8
+	bounds.usable = bounds.left >= -limit && bounds.right <= limit && bounds.top >= -limit && bounds.bottom <= limit
 	isObstructed, err := obstructedBySiblings(p, center, a, b, bounds.usable, bounds.left, bounds.top, bounds.right, bounds.bottom, &state, sib1)
 	if err != nil || isObstructed {
 		return isObstructed, err
@@ -806,7 +818,6 @@ func obstructed(p *scoringPoll, center, a, b *layoutgraph.Node, sib1, sib2 []*la
 
 type obstructedCenters struct {
 	cx, cy, ax, ay, bx, by float64
-	haveCenters, haveB     bool
 }
 
 func obstructedBySiblings(p *scoringPoll, center, a, b *layoutgraph.Node, boundsUsable bool, boundsLeft, boundsTop, boundsRight, boundsBottom float64, state *obstructedCenters, sibs []*layoutgraph.Node) (bool, error) {
@@ -841,11 +852,6 @@ func obstructedBySiblings(p *scoringPoll, center, a, b *layoutgraph.Node, bounds
 		if s.IsDescendantOf(center) || s.IsDescendantOf(a) || s.IsDescendantOf(b) {
 			continue
 		}
-		if !state.haveCenters {
-			state.cx, state.cy = center.TopLeft.X+center.Width/2, center.TopLeft.Y+center.Height/2
-			state.ax, state.ay = a.TopLeft.X+a.Width/2, a.TopLeft.Y+a.Height/2
-			state.haveCenters = true
-		}
 		left, r := x, right
 		if left > r {
 			left, r = r, left
@@ -856,10 +862,6 @@ func obstructedBySiblings(p *scoringPoll, center, a, b *layoutgraph.Node, bounds
 		}
 		if layoutgraph.SegmentIntersectsBoxBounds(state.cx, state.cy, state.ax, state.ay, left, top, r, bot) {
 			return true, nil
-		}
-		if !state.haveB {
-			state.bx, state.by = b.TopLeft.X+b.Width/2, b.TopLeft.Y+b.Height/2
-			state.haveB = true
 		}
 		if layoutgraph.SegmentIntersectsBoxBounds(state.cx, state.cy, state.bx, state.by, left, top, r, bot) {
 			return true, nil
