@@ -219,34 +219,29 @@ func elasticStretchImproves(baselineArea float64, best, cand elasticQualitySnaps
 	return elasticCompositeScore(cand) < elasticCompositeScore(best)-0.40
 }
 
-// considerElasticStretch runs a strictly quality-gated 4-step elastic routing
-// ladder on stressed non-directed layouts:
-//  0. Multi-port OVG reroute (0px node growth)
-//  1. Label-safe corridor elastic stretch (0 container growth)
-//  2. Routed-stress elastic stretch with 1D container-local sibling-push
-//  3. Axis-aware Pass-2 feedback relayout (when allowRelayout permits)
-//
-// Clean layouts exit immediately with zero extra passes. Every candidate is
-// accepted only if it preserves all safety invariants and strictly improves
-// routing quality.
-func considerElasticStretch(
-	ctx context.Context,
-	source *d2graph.Graph,
-	input seedInput,
-	incumbent seedResult,
-) (seedResult, error) {
+type elasticPlan struct {
+	before                elasticQualitySnapshot
+	measured              map[layoutgraph.EntityID]*layoutgraph.Node
+	bus, inPlace, crowded map[layoutgraph.EntityID]engine.ElasticNodeExpansion
+	feedback              map[layoutgraph.EntityID]placement.AxisPrescale
+	clean, busy           bool
+}
+
+// Plan separately from running the trials so that a prospective feedback
+// layout can be checked against the actual dimensions after trimming.
+func planElasticStretch(ctx context.Context, input seedInput, incumbent seedResult) (*elasticPlan, error) {
 	if incumbent.graph == nil ||
 		len(incumbent.graph.Nodes) > 120 || len(incumbent.graph.Edges) > 180 ||
 		incumbent.centeredBranches {
-		return incumbent, nil
+		return nil, nil
 	}
 
 	beforeSnap, err := snapshotElasticQuality(ctx, incumbent)
 	if err != nil {
 		if isContextCancelErr(ctx, err) {
-			return seedResult{}, err
+			return nil, err
 		}
-		return incumbent, nil
+		return nil, nil
 	}
 	// Check whether any plain unconstrained leaf acts as a shared-side bus bar
 	// (>=3 edges all arriving from the same vertical or horizontal side, with at
@@ -266,7 +261,7 @@ func considerElasticStretch(
 			beforeSnap.crowded == 0 && beforeSnap.intCross == 0 && beforeSnap.crossings == 0 &&
 			beforeSnap.detour < 0.35)
 	if cleanWithoutBus && !hasBusBarOpportunity {
-		return incumbent, nil
+		return nil, nil
 	}
 
 	inPlaceExpansions := make(map[layoutgraph.EntityID]engine.ElasticNodeExpansion)
@@ -460,6 +455,50 @@ func considerElasticStretch(
 		}
 	}
 
+	if cleanWithoutBus || !anyFeedbackStretch || !incumbent.elasticAllowRelayout ||
+		(len(incumbent.graph.NodeToTree) > 0 && len(incumbent.graph.Directions) == 0) {
+		feedbackCaps = nil
+	}
+	return &elasticPlan{
+		before:   beforeSnap,
+		measured: measuredByID,
+		bus:      busExpansions,
+		inPlace:  inPlaceExpansions,
+		crowded:  crowdedExpansions,
+		feedback: feedbackCaps,
+		clean:    cleanWithoutBus,
+		busy:     hasBusyMultiPortFace,
+	}, nil
+}
+
+// considerElasticStretch runs a strictly quality-gated 4-step elastic routing
+// ladder on stressed non-directed layouts:
+//  0. Multi-port OVG reroute (0px node growth)
+//  1. Label-safe corridor elastic stretch (0 container growth)
+//  2. Routed-stress elastic stretch with 1D container-local sibling-push
+//  3. Axis-aware Pass-2 feedback relayout (when allowRelayout permits)
+//
+// Clean layouts exit immediately with zero extra passes. Every candidate is
+// accepted only if it preserves all safety invariants and strictly improves
+// routing quality.
+func considerElasticStretch(
+	ctx context.Context,
+	source *d2graph.Graph,
+	input seedInput,
+	incumbent seedResult,
+) (seedResult, error) {
+	return stretchWithPreview(ctx, source, input, incumbent, nil)
+}
+
+func stretchWithPreview(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, preview *stretchPreview) (seedResult, error) {
+	plan, err := planElasticStretch(ctx, input, incumbent)
+	if err != nil {
+		return seedResult{}, err
+	}
+	if plan == nil {
+		return incumbent, nil
+	}
+	beforeSnap := plan.before
 	best := incumbent
 	bestSnap := beforeSnap
 
@@ -530,23 +569,23 @@ func considerElasticStretch(
 		jobs := jobsBuf[:0]
 
 		// Candidate 0: Multi-port OVG reroute with 0px node growth.
-		if !cleanWithoutBus && hasBusyMultiPortFace {
+		if !plan.clean && plan.busy {
 			jobs = append(jobs, func() (*layoutgraph.Graph, error) {
 				return engine.MultiPortRerouteCandidate(candCtx, incumbent.graph, incumbent.elasticDirected)
 			})
 		}
 
 		// Candidate A: Label-safe corridor elastic stretch (0 container growth).
-		if !cleanWithoutBus {
+		if !plan.clean {
 			jobs = append(jobs, func() (*layoutgraph.Graph, error) {
 				return engine.CorridorStretchCandidate(candCtx, incumbent.graph, input.graph, incumbent.elasticDirected)
 			})
 		}
 
 		// Candidate B: Routed-stress elastic stretch with 1D container sibling-push.
-		candBExp := inPlaceExpansions
-		if cleanWithoutBus {
-			candBExp = busExpansions
+		candBExp := plan.inPlace
+		if plan.clean {
+			candBExp = plan.bus
 		}
 		if len(candBExp) > 0 {
 			jobs = append(jobs, func() (*layoutgraph.Graph, error) {
@@ -556,32 +595,28 @@ func considerElasticStretch(
 
 		// Candidate B2: Isolated bus-bar stretch when combined expansions did not
 		// apply cleanly (prevents an unrelated hub stretch from blocking a bus bar).
-		if !cleanWithoutBus && len(busExpansions) > 0 && len(candBExp) > len(busExpansions) {
+		if !plan.clean && len(plan.bus) > 0 && len(candBExp) > len(plan.bus) {
 			jobs = append(jobs, func() (*layoutgraph.Graph, error) {
-				return engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, busExpansions, incumbent.elasticDirected)
+				return engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, plan.bus, incumbent.elasticDirected)
 			})
 		}
 
 		// Candidate B3: Isolated crowded/hidden-terminal stretch when combined
 		// expansions did not improve (prevents speculative high-detour stretches
 		// on uncrowded leaves from introducing crossings and blocking hub relief).
-		if !cleanWithoutBus && len(crowdedExpansions) > 0 && len(candBExp) > len(crowdedExpansions) {
+		if !plan.clean && len(plan.crowded) > 0 && len(candBExp) > len(plan.crowded) {
 			jobs = append(jobs, func() (*layoutgraph.Graph, error) {
-				return engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, crowdedExpansions, incumbent.elasticDirected)
+				return engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, plan.crowded, incumbent.elasticDirected)
 			})
 		}
 
 		// Candidate C: Routing-driven axis-aware Pass-2 relayout.
-		canRelayout := !cleanWithoutBus && incumbent.elasticAllowRelayout
-		if len(incumbent.graph.NodeToTree) > 0 && len(incumbent.graph.Directions) == 0 {
-			canRelayout = false
-		}
-		if anyFeedbackStretch && canRelayout {
+		if plan.feedback != nil {
 			jobs = append(jobs, func() (*layoutgraph.Graph, error) {
-				return engine.Layout(candCtx, input.graph, engine.LayoutOptions{
-					Seed:         incumbent.seed,
-					PrescaleCaps: feedbackCaps,
-				})
+				if g := preview.result(incumbent.seed, plan.feedback); g != nil {
+					return g, nil
+				}
+				return engine.Layout(candCtx, input.graph, engine.LayoutOptions{Seed: incumbent.seed, PrescaleCaps: plan.feedback})
 			})
 		}
 
@@ -650,7 +685,7 @@ func considerElasticStretch(
 		// opened a fresh shared-side bus-bar opportunity, apply one bounded
 		// in-place bus-bar stretch on best before returning.
 		if best.graph != incumbent.graph {
-			if postBus := collectBusBarExpansions(best.graph, measuredByID); len(postBus) > 0 {
+			if postBus := collectBusBarExpansions(best.graph, plan.measured); len(postBus) > 0 {
 				graphBus, errBus := engine.StretchElasticCandidate(candCtx, best.graph, input.graph, postBus, incumbent.elasticDirected)
 				if errBus != nil {
 					if isContextCancelErr(ctx, errBus) {

@@ -499,7 +499,18 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 	selected := incumbent
 	if len(caps) > 0 {
 		var err error
-		if selected, err = refineSeedResult(ctx, incumbent, attempt); err != nil || selected.graph != incumbent.graph {
+		preview, _ := ctx.Value(stretchPreviewKey{}).(*stretchPreview)
+		parallel := allowRelayout && !directedMode && preview.prepare(ctx, input, incumbent) && runParallelTrials(ctx, 2, nil, func(i int) {
+			if i == 0 {
+				selected, err = refineSeedResult(ctx, incumbent, attempt)
+			} else {
+				preview.run(ctx, input)
+			}
+		})
+		if !parallel {
+			selected, err = refineSeedResult(ctx, incumbent, attempt)
+		}
+		if err != nil || selected.graph != incumbent.graph {
 			return selected, err
 		}
 	}
