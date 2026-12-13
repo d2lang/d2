@@ -436,10 +436,19 @@ func finishConfigured(workCtx context.Context, graph *d2graph.Graph, input seedI
 	var anchors anchorPlan
 	var err error
 	finish := func(workCtx context.Context, concurrency int) error {
-		replay, err = finishWithReserve(workCtx, graph, input, &best, reserve, concurrency)
+		// A change of keyword order forks the finishing path. Only the
+		// ordinary path can use the same resize preview through both passes.
+		var stretch *stretchPreview
+		trimCtx := workCtx
+		if seedsRunConcurrently && concurrency >= 2 && !best.keywordOrderDiffers && !layoutgraph.HasTransactionWorkGuard(workCtx) {
+			stretch = new(stretchPreview)
+			trimCtx = context.WithValue(workCtx, stretchPreviewKey{}, stretch)
+		}
+		replay, err = finishWithReserve(trimCtx, graph, input, &best, reserve, concurrency)
 		if err != nil {
 			return err
 		}
+		trimmed := best.graph
 		barCtx := workCtx
 		if twoWayFlows.Load() {
 			preTwoWay := best.graph
@@ -463,7 +472,11 @@ func finishConfigured(workCtx context.Context, graph *d2graph.Graph, input seedI
 			elasticCtx = hierarchy.WithKeywordOrder(elasticCtx)
 		}
 		preElastic = best
-		best, err = considerElasticStretch(elasticCtx, graph, input, best)
+		if best.graph != trimmed {
+			// Flow selection can switch the layout context as well as the drawing.
+			stretch = nil
+		}
+		best, err = stretchWithPreview(elasticCtx, graph, input, best, stretch)
 		if err != nil {
 			return err
 		}
