@@ -401,3 +401,33 @@ func TestScoreUnlessAboveScoresUncleSiblingsInFull(t *testing.T) {
 		}
 	}
 }
+
+func TestScorerRefreshesTurnCost(t *testing.T) {
+	g := newRandomScoringGraph(t, rand.New(rand.NewSource(715)), false)
+	options := EdgeLengthOptions{IncludeNodeSizes: true, PenalizeDirection: true}
+	for _, n := range g.Nodes {
+		g.ResetTurnCost()
+		scorer := NewNodeEdgeLengthSweepScorer(n, options)
+		before, err := scorer.Score(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.HalveTurnCost()
+		got, err := scorer.Score(t.Context())
+		scorer.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := NodeEdgeLength(t.Context(), n, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("score with halved turn cost: got %v, want %v (before %v)", got, want, before)
+		}
+		if before != want {
+			return
+		}
+	}
+	t.Fatal("expected a node whose score uses the turn cost")
+}

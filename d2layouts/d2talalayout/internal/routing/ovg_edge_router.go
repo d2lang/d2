@@ -1957,34 +1957,7 @@ retry:
 			// Prevent exiting source port node at weird angles
 			if atSourcePort {
 				adjSN := &sgNodes[adjIdx]
-				adjX, adjY := adjSN.x, adjSN.y
-				validExit := sourcePort.directions.any(func(direction geo.Orientation) bool {
-					// When overlapped, the requirements are relaxed a little.
-					if overlap {
-						switch direction {
-						case geo.Top, geo.Bottom:
-							return adjY != leastY
-						case geo.Right, geo.Left:
-							return adjX != leastX
-						default:
-							return true
-						}
-					}
-
-					switch direction {
-					case geo.Top:
-						return adjY < leastY
-					case geo.Bottom:
-						return adjY > leastY
-					case geo.Right:
-						return adjX > leastX
-					case geo.Left:
-						return adjX < leastX
-					default:
-						return true
-					}
-				})
-				if !validExit {
+				if !sourcePort.directions.allowsStep(leastX, leastY, adjSN.x, adjSN.y, overlap) {
 					continue
 				}
 			}
@@ -2004,37 +1977,8 @@ retry:
 					continue
 				}
 				adjSN := &sgNodes[adjIdx]
-				adjX, adjY := adjSN.x, adjSN.y
-
-				// Prevent approaching target port node from weird angles. Coincident
-				// rounded ports can represent several sides of the same node, so one
-				// valid approach is enough.
-				validApproach := targetPort.directions.any(func(direction geo.Orientation) bool {
-					if overlap {
-						switch direction {
-						case geo.Top, geo.Bottom:
-							return adjY != leastY
-						case geo.Right, geo.Left:
-							return adjX != leastX
-						default:
-							return true
-						}
-					}
-
-					switch direction {
-					case geo.Top:
-						return adjY > leastY
-					case geo.Bottom:
-						return adjY < leastY
-					case geo.Right:
-						return adjX < leastX
-					case geo.Left:
-						return adjX > leastX
-					default:
-						return true
-					}
-				})
-				if !validApproach {
+				// Check the step away from the target port in reverse.
+				if !targetPort.directions.allowsStep(adjSN.x, adjSN.y, leastX, leastY, overlap) {
 					continue
 				}
 			}
@@ -3004,12 +2948,11 @@ n2
 |
 t2
 */
-func (router *ovgEdgeRouter) findOverlappingRoutes(start, end *OVGNode) ([]*Route, error) {
+func (router *ovgEdgeRouter) findOverlappingRoutes(start, end *OVGNode, buf []OVGEdge) ([]*Route, error) {
 	var overlappingRoutes []*Route
-	routeSet := make(map[*Route]struct{})
+	var routeSet map[*Route]struct{}
 
 	// find all overlapping edges
-	var buf [4]OVGEdge
 	overlaps, err := router.edgeSet.appendOverlaps(buf[:0], NewOVGEdge(start, end), router.work)
 	if err != nil {
 		return nil, err
@@ -3026,12 +2969,29 @@ func (router *ovgEdgeRouter) findOverlappingRoutes(start, end *OVGNode) ([]*Rout
 				if err := router.work.step(); err != nil {
 					return nil, err
 				}
-				// find the route that contains the edge
-				// only add the route if not seen before
-				if _, exists := routeSet[rt]; !exists && rt == rf {
-					routeSet[rt] = struct{}{}
-					overlappingRoutes = append(overlappingRoutes, rt)
+				if rt != rf {
+					continue
 				}
+				// Most candidates share no route or a single route.
+				// Pay for a set only on crowded segments.
+				if routeSet == nil {
+					if slices.Contains(overlappingRoutes, rt) {
+						continue
+					}
+					if len(overlappingRoutes) == 8 {
+						routeSet = make(map[*Route]struct{}, len(overlappingRoutes)+1)
+						for _, old := range overlappingRoutes {
+							routeSet[old] = struct{}{}
+						}
+					}
+				}
+				if routeSet != nil {
+					if _, found := routeSet[rt]; found {
+						continue
+					}
+					routeSet[rt] = struct{}{}
+				}
+				overlappingRoutes = append(overlappingRoutes, rt)
 			}
 		}
 	}

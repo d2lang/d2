@@ -3,6 +3,7 @@ package routing
 import (
 	"context"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -311,6 +312,42 @@ func TestSortEdgesPreservesNaNDistanceTie(t *testing.T) {
 		sortEdges(flavor, edges, nil)
 		if edges[0] != nonFinite || edges[1] != finite {
 			t.Fatalf("%s no longer treats NaN distance as equivalent", flavor)
+		}
+	}
+}
+
+func TestFindOverlappingRoutesOrder(t *testing.T) {
+	// A route can be reported through both halves of the same line.
+	// Exercise the small direct scan and its handoff to a map.
+	for _, n := range []int{0, 1, 8, 9, 13} {
+		router, err := newOVGEdgeRouter(t.Context(), ShortestToLongest, NewOVG(nil), layoutgraph.NewGraph(), nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := NewOVGNode(geo.NewPoint(10, 10))
+		b := NewOVGNode(geo.NewPoint(20, 10))
+		c := NewOVGNode(geo.NewPoint(30, 10))
+		for _, e := range []*OVGEdge{NewOVGEdge(a, b), NewOVGEdge(b, c)} {
+			if err := router.edgeSet.addGuarded(e, router.work); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var want []*Route
+		for range n {
+			r := &Route{OVGNodes: []*OVGNode{a, b, c}}
+			want = append(want, r)
+			for _, p := range r.OVGNodes {
+				router.addRouteAtPoint(*p.Point, r)
+			}
+		}
+		var buf [1]OVGEdge
+		got, err := router.findOverlappingRoutes(a, c, buf[:0])
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("with %d routes, got %p, want %p, err %v", n, got, want, err)
+		}
+		got, err = router.findOverlappingRoutes(a, NewOVGNode(geo.NewPoint(10, 0)), buf[:0])
+		if err != nil || len(got) != 0 {
+			t.Fatalf("unoccupied line after %d routes: got %d, err %v", n, len(got), err)
 		}
 	}
 }

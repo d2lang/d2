@@ -467,7 +467,7 @@ func edgeOverlapCount(box geo.Box, edges []*layoutgraph.Edge, padding float64, g
 			if err := guard.StepInline(); err != nil {
 				return 0, err
 			}
-			if boxOverlapsLine(box, edge.Points[pointIndex-1], edge.Points[pointIndex], padding) {
+			if layoutgraph.BoxOverlapsLine(box, edge.Points[pointIndex-1], edge.Points[pointIndex], padding) {
 				count++
 			}
 		}
@@ -499,53 +499,6 @@ func boxOverlapArea(first, second geo.Box) float64 {
 	xsort.Ordered(xs)
 	xsort.Ordered(ys)
 	return (xs[2] - xs[1]) * (ys[2] - ys[1])
-}
-
-func boxOverlapsLine(box geo.Box, first, second *geo.Point, padding float64) bool {
-	contains := func(point *geo.Point) bool {
-		return box.TopLeft.X-padding <= point.X &&
-			box.TopLeft.X+box.Width+padding >= point.X &&
-			box.TopLeft.Y-padding <= point.Y &&
-			box.TopLeft.Y+box.Height+padding >= point.Y
-	}
-	if contains(first) || contains(second) {
-		return true
-	}
-
-	left := box.TopLeft.X - padding
-	right := box.TopLeft.X + box.Width + padding
-	top := box.TopLeft.Y - padding
-	bottom := box.TopLeft.Y + box.Height + padding
-	topLeft := geo.NewPoint(left, top)
-	topRight := geo.NewPoint(right, top)
-	bottomRight := geo.NewPoint(right, bottom)
-	bottomLeft := geo.NewPoint(left, bottom)
-	return segmentsIntersect(topLeft, topRight, first, second) ||
-		segmentsIntersect(topRight, bottomRight, first, second) ||
-		segmentsIntersect(bottomRight, bottomLeft, first, second) ||
-		segmentsIntersect(bottomLeft, topLeft, first, second)
-}
-
-func segmentsIntersect(firstStart, firstEnd, secondStart, secondEnd *geo.Point) bool {
-	secondStartSide := orientation(firstStart, firstEnd, secondStart)
-	secondEndSide := orientation(firstStart, firstEnd, secondEnd)
-	firstStartSide := orientation(secondStart, secondEnd, firstStart)
-	firstEndSide := orientation(secondStart, secondEnd, firstEnd)
-	if secondStartSide == 0 && secondEndSide == 0 && firstStartSide == 0 && firstEndSide == 0 {
-		return closedIntervalsOverlap(firstStart.X, firstEnd.X, secondStart.X, secondEnd.X) &&
-			closedIntervalsOverlap(firstStart.Y, firstEnd.Y, secondStart.Y, secondEnd.Y)
-	}
-	return straddlesLine(secondStartSide, secondEndSide) && straddlesLine(firstStartSide, firstEndSide)
-}
-
-func straddlesLine(first, second float64) bool {
-	return first == 0 || second == 0 || (first < 0) != (second < 0)
-}
-
-func closedIntervalsOverlap(firstStart, firstEnd, secondStart, secondEnd float64) bool {
-	firstMin, firstMax := math.Min(firstStart, firstEnd), math.Max(firstStart, firstEnd)
-	secondMin, secondMax := math.Min(secondStart, secondEnd), math.Max(secondStart, secondEnd)
-	return firstMin <= secondMax && secondMin <= firstMax
 }
 
 func edgeInteriorOverlapCount(box geo.Box, edges []*layoutgraph.Edge, guard *limits.WorkGuard) (int, error) {

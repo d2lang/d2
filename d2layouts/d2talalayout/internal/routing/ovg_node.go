@@ -46,6 +46,24 @@ func (directions portDirectionSet) has(direction geo.Orientation) bool {
 	return directions&newPortDirectionSet(direction) != 0
 }
 
+// allowsStep checks the direction from a port to its neighbor. A rounded
+// port can stand for multiple sides. Overlapping endpoints only constrain
+// the axis. Unspecified and non-cardinal directions are unrestricted.
+func (d portDirectionSet) allowsStep(x, y, nextX, nextY float64, overlap bool) bool {
+	const vertical = 1<<geo.Top | 1<<geo.Bottom
+	const horizontal = 1<<geo.Left | 1<<geo.Right
+	const cardinal = vertical | horizontal
+	const valid = (1 << (geo.NONE + 1)) - (1 << geo.TopLeft)
+	if d == 0 || d&(valid&^cardinal) != 0 {
+		return true
+	}
+	if overlap {
+		return nextY != y && d&vertical != 0 || nextX != x && d&horizontal != 0
+	}
+	return nextY < y && d.has(geo.Top) || nextY > y && d.has(geo.Bottom) ||
+		nextX < x && d.has(geo.Left) || nextX > x && d.has(geo.Right)
+}
+
 // any reports whether predicate accepts at least one represented direction.
 // Empty metadata is unrestricted and therefore behaves like NONE.
 func (directions portDirectionSet) any(predicate func(geo.Orientation) bool) bool {
