@@ -211,7 +211,7 @@ type parser struct {
 	ioerr bool
 	err   *ParseError
 
-	inEdgeGroup bool
+	edgeGroupDepth int
 
 	depth        int
 	nestingDepth int
@@ -796,20 +796,9 @@ func (p *parser) parseMapKey() (mk *d2ast.Key) {
 		}
 	}()
 
-	r, eof = p.peek()
-	if eof {
-		return mk
-	}
-	if r == '(' {
-		p.commit()
-		p.parseEdgeGroup(mk)
-		return mk
-	}
-	p.rewind()
-
-	k, scopedGroup := p.parseKeyPath(stringContext{beforeEdge: true}, true)
+	k, group := p.parseKeyPath(stringContext{beforeEdge: true}, true)
 	mk.Key = k
-	if scopedGroup {
+	if group {
 		p.parseEdgeGroup(mk)
 		return mk
 	}
@@ -894,19 +883,20 @@ func (p *parser) parseMapKeyValue(mk *d2ast.Key) {
 	}
 }
 
-func (p *parser) parseEdgeGroup(mk *d2ast.Key) {
+// parseEdgeBody consumes the contents of a group and any index. What
+// follows determines whether this is a map key or an endpoint reference.
+func (p *parser) parseEdgeBody(mk *d2ast.Key) bool {
 	groupStart := p.pos.Subtract('(', p.utf16Pos)
-	// Only endpoint keys use the group's closing parenthesis as a delimiter.
-	p.inEdgeGroup = true
-	src := p.parseKey(stringContext{beforeEdge: true})
+	p.edgeGroupDepth++
+	src := p.parseEndpoint()
 	p.parseEdges(mk, src)
-	p.inEdgeGroup = false
+	p.edgeGroupDepth--
 
 	r, newlines, eof := p.peekNotSpace()
 	if eof || newlines > 0 || r != ')' {
 		p.rewind()
 		p.errorf(groupStart, p.pos, "edge groups must be terminated with )")
-		return
+		return false
 	}
 	p.commit()
 	if len(mk.Edges) == 0 {
@@ -914,34 +904,101 @@ func (p *parser) parseEdgeGroup(mk *d2ast.Key) {
 	}
 
 	r, newlines, eof = p.peekNotSpace()
-	if eof || newlines > 0 {
-		p.rewind()
-		return
-	}
-	if r == '[' {
+	if !eof && newlines == 0 && r == '[' {
 		p.commit()
 		mk.EdgeIndex = p.parseEdgeIndex()
 	} else {
 		p.rewind()
 	}
 
-	r, newlines, eof = p.peekNotSpace()
+	return true
+}
+
+func (p *parser) parseEdgeGroup(mk *d2ast.Key) {
+	start := p.pos.Subtract('(', p.utf16Pos)
+	if mk.Key != nil {
+		start = mk.Key.Range.Start
+	}
+	before := len(p.err.Errors)
+	if !p.parseEdgeBody(mk) {
+		return
+	}
+	r, newlines, eof := p.peekNotSpace()
 	if eof || newlines > 0 {
 		p.rewind()
 		return
 	}
-	if r == '.' {
+	switch r {
+	case '-', '<':
+		// The grouped connection is the source of an outer connection.
+		// Its scope and index belong to the endpoint, not the outer key.
+		p.rewind()
+		if len(p.err.Errors) != before {
+			return
+		}
+		ref := &d2ast.Key{
+			Range: d2ast.Range{Path: p.path, Start: start, End: p.pos},
+			Key:   mk.Key, Edges: mk.Edges, EdgeIndex: mk.EdgeIndex,
+		}
+		src := p.edgeEndpoint(ref)
+		if src == nil {
+			return
+		}
+		mk.Key, mk.Edges, mk.EdgeIndex = nil, nil, nil
+		p.parseEdges(mk, src)
+	case '.':
 		p.commit()
 		dotEnd := p.pos
 		mk.EdgeKey = p.parseKey(stringContext{})
 		if mk.EdgeKey == nil {
 			p.errorAfterDot(dotEnd)
 		}
-	} else {
+	default:
 		p.rewind()
 	}
 
 	p.parseMapKeyValue(mk)
+}
+
+// parseEndpoint accepts an ordinary shape path, or a reference such as
+// net.(a -> b)[0]. A grouped assignment can enclose the latter, as in
+// (x -> net.(a -> b)[0])[1].style.stroke. The host itself must join shapes.
+func (p *parser) parseEndpoint() *d2ast.KeyPath {
+	k, group := p.parseKeyPath(stringContext{beforeEdge: true}, true)
+	if !group {
+		return k
+	}
+	start := p.pos.Subtract('(', p.utf16Pos)
+	if p.edgeGroupDepth >= 2 {
+		p.errorf(start, p.pos, "cannot reference a connection that itself has a connection endpoint")
+		return nil
+	}
+	if k != nil {
+		start = k.Range.Start
+	}
+	ref := &d2ast.Key{Key: k}
+	before := len(p.err.Errors)
+	if !p.parseEdgeBody(ref) || len(p.err.Errors) != before {
+		return nil
+	}
+	ref.Range = d2ast.Range{Path: p.path, Start: start, End: p.pos}
+	return p.edgeEndpoint(ref)
+}
+
+func (p *parser) edgeEndpoint(ref *d2ast.Key) *d2ast.KeyPath {
+	switch {
+	case len(ref.Edges) != 1:
+		p.errorf(ref.Range.Start, ref.Range.End, "a connection endpoint must name a single connection, not a chain")
+	case ref.EdgeIndex == nil || ref.EdgeIndex.Int == nil:
+		p.errorf(ref.Range.Start, ref.Range.End, "a connection endpoint requires a numeric index, e.g. (a -> b)[0]")
+	case ref.Edges[0].HasEdgeEndpoint():
+		p.errorf(ref.Range.Start, ref.Range.End, "cannot reference a connection that itself has a connection endpoint")
+	case ref.HasGlob() || ref.Edges[0].SrcArrow == "*" || ref.Edges[0].DstArrow == "*":
+		p.errorf(ref.Range.Start, ref.Range.End, "a connection endpoint cannot contain a wildcard")
+	default:
+		return &d2ast.KeyPath{Range: ref.Range, Edge: ref}
+	}
+	return nil
 }
 
 func (p *parser) parseEdgeIndex() *d2ast.EdgeIndex {
@@ -1027,9 +1084,12 @@ func (p *parser) parseEdges(mk *d2ast.Key, src *d2ast.KeyPath) {
 			return
 		}
 
-		dst := p.parseKey(stringContext{beforeEdge: true})
+		before := len(p.err.Errors)
+		dst := p.parseEndpoint()
 		if dst == nil {
-			p.errorf(e.Range.Start, p.pos, "connection missing destination")
+			if len(p.err.Errors) == before {
+				p.errorf(e.Range.Start, p.pos, "connection missing destination")
+			}
 		} else {
 			e.Dst = dst
 			e.Range.End = e.Dst.Range.End
@@ -1103,9 +1163,9 @@ func (p *parser) errorAfterDot(dotEnd d2ast.Position) {
 	p.errorf(dotEnd.Subtract('.', p.utf16Pos), dotEnd, "expected a key segment after .")
 }
 
-// An entry key may end in .( instead of another path segment. In that case
-// parseKeyPath consumes the opening parenthesis for parseEdgeGroup.
-func (p *parser) parseKeyPath(ctx stringContext, allowScopedGroup bool) (k *d2ast.KeyPath, scopedGroup bool) {
+// An entry key or endpoint may begin with ( or end in .( instead of another
+// path segment. In that case parseKeyPath consumes the opening parenthesis.
+func (p *parser) parseKeyPath(ctx stringContext, allowGroup bool) (k *d2ast.KeyPath, group bool) {
 	ctx.inKey = true
 	k = &d2ast.KeyPath{
 		Range: d2ast.Range{
@@ -1133,7 +1193,7 @@ func (p *parser) parseKeyPath(ctx stringContext, allowScopedGroup bool) (k *d2as
 	var dotEnd d2ast.Position
 	for {
 		r, newlines, eof := p.peekNotSpace()
-		if allowScopedGroup && len(k.Path) > 0 && !eof && newlines == 0 && r == '(' {
+		if allowGroup && !eof && newlines == 0 && r == '(' {
 			p.commit()
 			return k, true
 		}
@@ -1285,7 +1345,7 @@ func (p *parser) parseUnquotedString(ctx stringContext) (s *d2ast.UnquotedString
 			return s
 		}
 
-		if p.inEdgeGroup && r == ')' {
+		if p.edgeGroupDepth > 0 && r == ')' {
 			if p.endsEdgeGroup() {
 				p.rewind()
 				return s
@@ -1484,7 +1544,7 @@ func (p *parser) startsLeftArrow(hasSource bool) bool {
 	for !eof && next != '\n' && unicode.IsSpace(next) {
 		next, eof = p.peek()
 	}
-	if !eof && p.inEdgeGroup && next == ')' {
+	if !eof && p.edgeGroupDepth > 0 && next == ')' {
 		return !p.endsEdgeGroup()
 	}
 	return !eof && !strings.ContainsRune("\n;#{}:.(@", next)

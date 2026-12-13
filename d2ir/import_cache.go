@@ -198,7 +198,7 @@ func (c *astCloner) cloneKeyPath(src *d2ast.KeyPath) *d2ast.KeyPath {
 	if !c.check() {
 		return nil
 	}
-	dst := &d2ast.KeyPath{Range: src.Range, Path: make([]*d2ast.StringBox, len(src.Path))}
+	dst := &d2ast.KeyPath{Range: src.Range, Edge: c.cloneKey(src.Edge), Path: make([]*d2ast.StringBox, len(src.Path))}
 	for i, part := range src.Path {
 		if !c.check() {
 			return nil

@@ -89,7 +89,9 @@ func DeserializeGraph(bytes []byte, g *Graph) error {
 		}
 	}
 
+	g.edgeEndpoints = nil
 	var edges []*Edge
+	var branches []int
 	for _, se := range sg.Edges {
 		var e Edge
 		if err := Convert(se, &e); err != nil {
@@ -114,9 +116,51 @@ func DeserializeGraph(bytes []byte, g *Graph) error {
 		if se["Dst"] != nil {
 			e.Dst = idToObj[se["Dst"].(string)]
 		}
+		if se["SrcEdge"] != nil || se["DstEdge"] != nil {
+			branches = append(branches, len(edges))
+		}
 		edges = append(edges, &e)
 	}
 
+	// Source order can put a branch before either referenced wire. Bind
+	// by the full scoped ID only after both endpoints of every host exist.
+	if len(branches) > 0 {
+		hosts := make(map[string]*Edge)
+		for i, e := range edges {
+			if sg.Edges[i]["SrcEdge"] != nil || sg.Edges[i]["DstEdge"] != nil {
+				continue
+			}
+			if e.Src != nil && e.Dst != nil {
+				id := e.AbsID()
+				if _, duplicate := hosts[id]; duplicate {
+					hosts[id] = nil
+				} else {
+					hosts[id] = e
+				}
+			}
+		}
+		for _, i := range branches {
+			e, se := edges[i], sg.Edges[i]
+			for _, end := range []struct {
+				key  string
+				edge **Edge
+				obj  **Object
+			}{{"SrcEdge", &e.SrcEdge, &e.Src}, {"DstEdge", &e.DstEdge, &e.Dst}} {
+				if se[end.key] == nil {
+					continue
+				}
+				id, ok := se[end.key].(string)
+				if !ok || hosts[id] == nil || *end.obj != nil {
+					return fmt.Errorf("invalid or ambiguous %s reference %q", end.key, id)
+				}
+				*end.edge = hosts[id]
+				*end.obj = g.edgeEndpoint(hosts[id])
+			}
+			if e.Src == nil || e.Dst == nil {
+				return fmt.Errorf("missing endpoint of branch %d", i)
+			}
+		}
+	}
 	g.Objects = objects
 	g.Edges = edges
 
@@ -204,10 +248,14 @@ func ToSerializedEdge(e *Edge) (SerializedEdge, error) {
 			}
 		}
 	}
-	if e.Src != nil {
+	if e.SrcEdge != nil {
+		se["SrcEdge"] = e.SrcEdge.AbsID()
+	} else if e.Src != nil {
 		se["Src"] = go2.Pointer(e.Src.AbsID())
 	}
-	if e.Dst != nil {
+	if e.DstEdge != nil {
+		se["DstEdge"] = e.DstEdge.AbsID()
+	} else if e.Dst != nil {
 		se["Dst"] = go2.Pointer(e.Dst.AbsID())
 	}
 

@@ -626,6 +626,29 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			asciiroute.DrawRoute(drawer, conn)
 		}
 	}
+	// A host can be drawn after a branch (in particular an arrowless
+	// join). Paint junctions last so neither shaft can erase the mark.
+	for i := range diagram.Connections {
+		c := &diagram.Connections[i]
+		if (!c.SrcIsConnection && !c.DstIsConnection) || len(c.Route) < 2 || c.Opacity == 0 || c.StrokeWidth == 0 {
+			continue
+		}
+		for _, dst := range []bool{false, true} {
+			if !c.CenteredJunction(dst) {
+				continue
+			}
+			pt, arrow := c.Route[0], c.SrcArrow
+			if dst {
+				pt, arrow = c.Route[len(c.Route)-1], c.DstArrow
+			}
+			mark := a.chars.Circle()
+			if arrow == d2target.CircleArrowhead && opts.Charset != ASCII {
+				mark = "○"
+			}
+			x, y := a.calibrateXY(pt.X+float64(xOffset), pt.Y+float64(yOffset))
+			a.canvas.Set(int(x), int(y), mark)
+		}
+	}
 	for _, port := range ports {
 		a.drawPort(*port, xOffset, yOffset, opts.Charset)
 	}

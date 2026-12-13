@@ -837,6 +837,27 @@ type connectionEffects struct {
 	skipLabelMask bool
 }
 
+func drawJunction(w *objectWriter, c *d2target.Connection, pt *geo.Point, arrow d2target.Arrowhead, theme *d2themes.Theme) {
+	if c.StrokeWidth <= 0 {
+		return
+	}
+	el := svgtheme.NewThemableElement("circle", theme)
+	el.Cx, el.Cy = pt.X, pt.Y
+	el.ClassName = "connection-junction"
+	el.Fill = c.Stroke
+	el.R = max(3.5, c.StrokeWidth*1.65)
+	if arrow != d2target.NoArrowhead {
+		width, _ := arrow.Dimensions(c.StrokeWidth)
+		el.R = (width - c.StrokeWidth) / 2
+		if arrow == d2target.CircleArrowhead {
+			el.Fill, el.Stroke = d2target.BG_COLOR, c.Stroke
+			el.R -= c.StrokeWidth / 2
+			el.AddAttributes(svg.FloatAttr("stroke-width", c.StrokeWidth))
+		}
+	}
+	w.element(el)
+}
+
 func drawConnection(writer *objectWriter, markerScope string, effects connectionEffects, connection d2target.Connection, defined map[string]struct{}, idToShape map[string]d2target.Shape, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, _ error) {
 	connection.ResolveGradientAngles()
 	if c := connection.MotionClip; c != nil {
@@ -851,6 +872,16 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 	}
 	writer.openGroup(classes, opacityStyle)
 	srcAdj, dstAdj := connection.ArrowheadAdjustments(idToShape)
+	// A round junction straddles the host, even for sketch strokes and
+	// dashed lines. Suppress the ordinary end marker for this stroke.
+	joinSrc, joinDst := connection.CenteredJunction(false), connection.CenteredJunction(true)
+	srcArrow, dstArrow := connection.SrcArrow, connection.DstArrow
+	if joinSrc {
+		connection.SrcArrow = d2target.NoArrowhead
+	}
+	if joinDst {
+		connection.DstArrow = d2target.NoArrowhead
+	}
 	iconFill := connection.Stroke
 	var gradient *connectionGradient
 	var srcMarker, dstMarker d2scene.Matrix
@@ -1004,6 +1035,16 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 
 	if wrapCrossing {
 		fmt.Fprint(writer, svg.CloseElement("g"))
+	}
+
+	if joinSrc || joinDst {
+		connection.SrcArrow, connection.DstArrow = srcArrow, dstArrow
+		if joinSrc {
+			drawJunction(writer, &connection, connection.Route[0], srcArrow, inlineTheme)
+		}
+		if joinDst {
+			drawJunction(writer, &connection, connection.Route[len(connection.Route)-1], dstArrow, inlineTheme)
+		}
 	}
 
 	if connection.IconAnimation != nil {

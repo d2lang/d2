@@ -372,7 +372,7 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 	}
 	// A whole-graph adjustment cannot move individual ports independently
 	// of their owners. Exact geometry replay still keeps both together.
-	if (base.graph != nil || base.tweenFrom != nil) && (d2ports.HasPorts(g) || d2ports.HasPorts(base.graph) || d2ports.HasPorts(base.tweenFrom)) {
+	if (base.graph != nil || base.tweenFrom != nil) && (d2ports.NeedsProjection(g) || d2ports.NeedsProjection(base.graph) || d2ports.NeedsProjection(base.tweenFrom)) {
 		adjust, tween = nil, nil
 	}
 	// When a layout tween planner can generate interstitial geometry directly
@@ -490,7 +490,7 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 				return d2layouts.LayoutNested(ctx, board, graphInfo, coreLayout, edgeRouter)
 			}
 			if base.cache != nil {
-				if d2ports.HasPorts(g) {
+				if d2ports.NeedsProjection(g) {
 					// Each projected scope is a different graph. Replay the
 					// original board with its placed ports and routed wires.
 					layout = base.cache.wrap(g, layout)

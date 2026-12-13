@@ -1484,9 +1484,13 @@ type Connection struct {
 
 	Classes []string `json:"classes,omitempty"`
 
-	Src      string    `json:"src"`
-	SrcArrow Arrowhead `json:"srcArrow"`
-	SrcLabel *Text     `json:"srcLabel,omitempty"`
+	// When set, the corresponding ID names another connection. The route
+	// already ends on its painted path so no synthetic shape is exported.
+	SrcIsConnection bool      `json:"srcIsConnection,omitempty"`
+	DstIsConnection bool      `json:"dstIsConnection,omitempty"`
+	Src             string    `json:"src"`
+	SrcArrow        Arrowhead `json:"srcArrow"`
+	SrcLabel        *Text     `json:"srcLabel,omitempty"`
 
 	Dst      string    `json:"dst"`
 	DstArrow Arrowhead `json:"dstArrow"`

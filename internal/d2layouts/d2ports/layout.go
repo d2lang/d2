@@ -12,7 +12,12 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
-func HasPorts(g *d2graph.Graph) bool {
+// NeedsProjection reports whether the layout engine needs a shape-only
+// view of the graph before we can attach the real connection endpoints.
+func NeedsProjection(g *d2graph.Graph) bool {
+	if g.HasEdgeEndpoints() {
+		return true
+	}
 	if g != nil {
 		for _, o := range g.Objects {
 			if o.Port != nil {
@@ -38,12 +43,14 @@ type scope struct {
 }
 
 type plan struct {
-	scopes []*scope
-	at     map[*d2graph.Object]*scope
-	proxy  map[*d2graph.Object]*d2graph.Object
-	owners map[*d2graph.Object]*host
-	pins   map[*d2graph.Object]*pin
-	wires  []*d2graph.Edge
+	scopes   []*scope
+	at       map[*d2graph.Object]*scope
+	proxy    map[*d2graph.Object]*d2graph.Object
+	owners   map[*d2graph.Object]*host
+	pins     map[*d2graph.Object]*pin
+	wires    []*d2graph.Edge
+	branches []*d2graph.Edge
+	groups   map[*d2graph.Object]*branchGroup
 }
 
 func Layout(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph.LayoutGraph) error {
@@ -54,6 +61,7 @@ func Layout(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph
 		pins:   make(map[*d2graph.Object]*pin),
 	}
 	p.collect(g)
+	p.groupBranches(g)
 	p.project(g.Root, 0)
 	p.connect(g, strings.EqualFold(engine, "tala") && p.fixedPortBoard(g))
 	for i := len(p.scopes) - 1; i >= 0; i-- {
@@ -80,7 +88,13 @@ func Layout(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph
 		}
 	}
 	p.align(g)
-	return p.routeEdges(ctx, g)
+	if err := p.routeEdges(ctx, g); err != nil {
+		return err
+	}
+	if len(p.branches) != 0 {
+		return p.routeBranches(ctx, g)
+	}
+	return nil
 }
 
 // fixedPortBoard reports whether the outer placement is independent of
@@ -147,8 +161,14 @@ func (p *plan) project(owner *d2graph.Object, depth int) {
 				continue
 			}
 			o := *child
-			o.Graph, o.Parent = part, parent
 			o.Box = &geo.Box{Width: child.Width, Height: child.Height}
+			if group := p.groups[child]; group != nil {
+				if child != group.host.Src {
+					continue
+				}
+				o = d2graph.Object{ID: child.ID, IDVal: child.IDVal, Box: group.box}
+			}
+			o.Graph, o.Parent = part, parent
 			o.Children, o.ChildrenArray = make(map[string]*d2graph.Object), nil
 			parent.Children[strings.ToLower(o.ID)] = &o
 			parent.ChildrenArray = append(parent.ChildrenArray, &o)
@@ -179,6 +199,9 @@ func ownerOf(o *d2graph.Object) *d2graph.Object {
 func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 	seen := make(map[[2]*d2graph.Object]bool)
 	for _, e := range g.Edges {
+		if e.IsBranch() {
+			continue
+		}
 		a, b := ownerOf(e.Src), ownerOf(e.Dst)
 		if a == e.Src && b == e.Dst && p.at[a] == p.at[b] {
 			seen[[2]*d2graph.Object{a, b}] = true
@@ -186,6 +209,25 @@ func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 	}
 	for _, e := range g.Edges {
 		a, b := ownerOf(e.Src), ownerOf(e.Dst)
+		if e.IsBranch() {
+			p.branches = append(p.branches, e)
+			e.Route = nil
+			// A dependency on a wire also relates the branch to its
+			// endpoints. Keep that placement constraint in the projection
+			// only. The final route will attach to the wire itself.
+			if e.SrcEdge != nil {
+				a = ownerOf(e.SrcEdge.Src)
+			}
+			if e.DstEdge != nil {
+				b = ownerOf(e.DstEdge.Dst)
+			}
+			if a == b || a.Left != nil && a.Top != nil && b.Left != nil && b.Top != nil {
+				continue
+			}
+		}
+		if p.groups[a] != nil {
+			continue
+		}
 		for p.at[a] != p.at[b] {
 			if p.at[a].depth >= p.at[b].depth {
 				a = p.at[a].owner
@@ -195,7 +237,9 @@ func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 		}
 		wire := a != e.Src || b != e.Dst
 		if wire {
-			p.wires = append(p.wires, e)
+			if !e.IsBranch() {
+				p.wires = append(p.wires, e)
+			}
 			// Keep all real wires. Only the temporary constraints on
 			// the outermost fixed boxes can be omitted.
 			if fixedOuter && p.at[a].depth == 0 {
@@ -210,6 +254,7 @@ func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 		s := p.at[a]
 		edge := *e
 		edge.Src, edge.Dst = p.proxy[a], p.proxy[b]
+		edge.SrcEdge, edge.DstEdge = nil, nil
 		edge.Route = nil
 		if a != e.Src {
 			edge.SrcTableColumnIndex = nil
@@ -264,6 +309,10 @@ func (s *scope) restore(p *plan) {
 			clone.Parent.ChildrenArray = append(clone.Parent.ChildrenArray, orig)
 			clone.Graph.Objects = append(clone.Graph.Objects, orig)
 			s.objects[o.AbsID()] = orig
+		}
+		if group := p.groups[orig]; group != nil {
+			group.place(o.TopLeft.X+dx, o.TopLeft.Y+dy)
+			continue
 		}
 		orig.Box = o.Box.Copy()
 		orig.TopLeft.X += dx

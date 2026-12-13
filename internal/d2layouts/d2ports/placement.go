@@ -57,6 +57,20 @@ func (p *plan) collect(g *d2graph.Graph) {
 	for _, e := range g.Edges {
 		for _, src := range []bool{true, false} {
 			a, b := e.Src, e.Dst
+			if e.SrcEdge != nil {
+				// A port on the other end needs a concrete peer to
+				// estimate its side and reserve label clearance.
+				if src {
+					continue
+				}
+				a = e.SrcEdge.Src
+			}
+			if e.DstEdge != nil {
+				if !src {
+					continue
+				}
+				b = e.DstEdge.Dst
+			}
 			if !src {
 				a, b = b, a
 			}
