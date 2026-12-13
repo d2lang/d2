@@ -1273,33 +1273,33 @@ func (g *Graph) appendDescendantNodesGuarded(dst []*Node, scratch *descendantWal
 		scratch.markVisited(node)
 	}
 	pushChildren := func(parent *Node) error {
-		// Push in reverse traversal order so the iterative walk retains the old
+		// Explicit reverse loops avoid allocating iterators in TinyGo while keeping
 		// container-before-cluster-before-sequence preorder.
 		if sequence := g.Sequences[parent]; sequence != nil {
-			for _, v := range slices.Backward(sequence.Nodes) {
+			for i := len(sequence.Nodes) - 1; i >= 0; i-- {
 				if err := steps.step(); err != nil {
 					return err
 				}
-				scratch.stack = append(scratch.stack, descendantWalkEntry{node: v, emit: includeClusterNodes})
+				scratch.stack = append(scratch.stack, descendantWalkEntry{node: sequence.Nodes[i], emit: includeClusterNodes})
 			}
 		}
 		if parent != nil && parent.isClusterVessel {
 			if cluster := g.Clusters[parent]; cluster != nil {
-				for _, v := range slices.Backward(cluster.Nodes) {
+				for i := len(cluster.Nodes) - 1; i >= 0; i-- {
 					if err := steps.step(); err != nil {
 						return err
 					}
-					scratch.stack = append(scratch.stack, descendantWalkEntry{node: v, emit: includeClusterNodes})
+					scratch.stack = append(scratch.stack, descendantWalkEntry{node: cluster.Nodes[i], emit: includeClusterNodes})
 				}
 			}
 		}
 		if parent == nil || parent.isContainer {
 			children := g.Containers[parent]
-			for _, child := range slices.Backward(children) {
+			for i := len(children) - 1; i >= 0; i-- {
 				if err := steps.step(); err != nil {
 					return err
 				}
-				scratch.stack = append(scratch.stack, descendantWalkEntry{node: child, emit: true})
+				scratch.stack = append(scratch.stack, descendantWalkEntry{node: children[i], emit: true})
 			}
 		}
 		if len(scratch.stack) > scratch.stackHigh {
@@ -1412,6 +1412,9 @@ func (g *Graph) isTreeSentinel(n *Node) bool {
 }
 
 func (g *Graph) isSequence(n *Node) bool {
+	if len(g.Sequences) == 0 {
+		return false
+	}
 	_, is := g.Sequences[n]
 	return is
 }
