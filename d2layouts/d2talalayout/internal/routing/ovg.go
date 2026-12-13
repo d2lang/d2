@@ -71,8 +71,6 @@ type ovgNodeWithPoint struct {
 	point geo.Point
 }
 
-const ovgSlabSize = 256
-
 // Each interior intersection in a rectangular grid accounts for two
 // edges and four adjacency slots. Allocate them together, but advance
 // each cursor independently to accommodate irregular grids.
