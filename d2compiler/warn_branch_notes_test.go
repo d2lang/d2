@@ -70,7 +70,9 @@ g: {shape: edge-group; Shop.status: Updated {shape: page}}
 		{"label", "yes: {Shop.status: OK {shape: page}}; no: {Shop.status.label: Denied}", 0},
 		{"scalar", "yes: {Shop.status: OK {shape: page}}; no: {Shop.status: Denied}", 0},
 		{"same branch", "yes: {Shop.status: OK {shape: page}; Shop.status: Updated {shape: page}}", 0},
-		{"event", "yes: {Shop.status: OK {shape: circle}}; no: {Shop.status: Denied {shape: circle}}", 0},
+		{"event", "yes: {Shop.status: OK {shape: circle}}; no: {Shop.status: Denied {shape: circle}}", 1},
+		{"same event branch", "yes: {Shop.status: OK {shape: circle}; Shop.status: Updated {shape: circle}}", 0},
+		{"repeat actor", "yes: {Shop.status: OK {shape: actor}}; no: {Shop.status: Denied {shape: actor}}", 0},
 		{"label map", "yes: {Shop.status: OK {shape: page}}; no: {Shop.status: {shape: page; label: Denied}}", 1},
 		{"class", "yes: {Shop.status: OK {class: memo}}; no: {Shop.status: Denied {class: memo}}", 1},
 		{"dotted", "yes.Shop.status: OK {shape: page}; no.Shop.status: Denied {shape: page}", 1},
@@ -81,6 +83,62 @@ g: {shape: edge-group; Shop.status: Updated {shape: page}}
 			require.NoError(t, err)
 			require.True(t, report.Valid, "%+v", report.Diagnostics)
 			require.Len(t, report.Diagnostics, tc.count)
+		})
+	}
+}
+
+func TestBranchEventWarnings(t *testing.T) {
+	t.Parallel()
+	const source = `shape: sequence-diagram
+classes.result.shape: diamond; vars.allow: Granted
+App; API
+ticket: Ticket {
+  shape: edge-group {branched: true}
+  approved: {
+    API.state: Granted {shape: diamond}
+    API -> App: Yes
+  }
+  denied: {
+    API.state: Refused {shape: diamond}
+    API -> App: No
+  }
+}
+`
+	for _, tc := range []struct {
+		declaration string
+		warn        bool
+	}{
+		{"API.state: Refused {shape: diamond}", true},
+		{"API.state: {label: Refused; class: result}", true},
+		{"API.state: Granted {shape: circle}", true},
+		{"API.state: Granted {shape: diamond}", false},
+		{"API.state: ${allow} {shape: diamond}", false},
+		{"API.state: {label: null; shape: diamond}", false},
+		{"API.rejected: Refused {shape: diamond}", false},
+		{"API.state", false},
+		{"API.state: {style.fill: tomato}", false},
+		{"API.state.label: Refused", false},
+		{"API.state.shape: circle", false},
+	} {
+		t.Run(tc.declaration, func(t *testing.T) {
+			text := strings.Replace(source, "API.state: Refused {shape: diamond}", tc.declaration, 1)
+			report, err := d2compiler.Validate("ticket.d2", strings.NewReader(text), nil)
+			require.NoError(t, err)
+			require.True(t, report.Valid, "%+v", report.Diagnostics)
+			if !tc.warn {
+				require.Empty(t, report.Diagnostics)
+				return
+			}
+			require.Len(t, report.Diagnostics, 1)
+			w := report.Diagnostics[0]
+			require.Equal(t, "warning", w.Severity)
+			require.Equal(t, "reused-branch-event", w.Code)
+			require.Equal(t, 11, w.Line)
+			require.Equal(t, 5, w.Column)
+			require.Contains(t, w.Message, "ticket.d2:7:5")
+			require.Contains(t, w.Message, "approved")
+			require.Contains(t, w.Message, "API.state")
+			require.Contains(t, w.Message, "distinct event ID")
 		})
 	}
 }

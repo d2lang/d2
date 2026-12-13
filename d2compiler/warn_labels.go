@@ -94,7 +94,15 @@ func (c *compiler) directLiteralSetting(setting *d2graph.Scalar) d2ast.Scalar {
 	if value == nil || value.ScalarString() != setting.Value {
 		return nil
 	}
+	return literalValue(value)
+}
+
+// ScalarString returns only the first literal segment of an interpolated
+// string. Comparing it as a complete value can report a spurious conflict.
+func literalValue(value d2ast.Scalar) d2ast.Scalar {
 	switch s := value.(type) {
+	case *d2ast.Null, *d2ast.Suspension:
+		return nil
 	case *d2ast.UnquotedString:
 		if len(s.Value) != 1 || s.Value[0].String == nil {
 			return nil

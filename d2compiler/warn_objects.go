@@ -129,8 +129,8 @@ func (c *compiler) warnObjectSettings(g *d2graph.Graph, _ *d2ir.Map) {
 			return
 		}
 		checkGaps(obj)
-		if len(obj.References) > 1 && obj.Shape.Value == d2target.ShapePage && obj.SequenceTimelineOwner() != nil && obj.IsSequenceDiagramNote() {
-			c.warnBranchNote(obj)
+		if len(obj.References) > 1 && obj.Shape.Value != "" && obj.SequenceTimelineOwner() != nil && (obj.IsSequenceDiagramNote() || obj.IsSequenceDiagramEvent()) {
+			c.warnBranchItem(obj)
 		}
 		fields := c.objectWarningFields[&obj.Attributes]
 		if strings.EqualFold(c.warningLayout, "dagre") && (obj.ELKLayerConstraint == "FIRST" || obj.ELKLayerConstraint == "LAST") && c.directLiteralSetting(fields.constraint) != nil {
@@ -152,53 +152,78 @@ func (c *compiler) warnObjectSettings(g *d2graph.Graph, _ *d2ir.Map) {
 	}
 }
 
+type branchDeclaration struct {
+	key            *d2ast.Key
+	branch         *d2graph.Object
+	shape, caption string
+}
+
 // Branches share actor children. A second full declaration updates a single
-// note at its first position, just like a deliberate property override.
-func (c *compiler) warnBranchNote(note *d2graph.Object) {
+// item at its first position, just like a deliberate property override.
+func (c *compiler) warnBranchItem(obj *d2graph.Object) {
 	// Overlays can reorder references, and an earlier style may have
 	// established the timeline position before either full declaration.
-	var first *d2ast.Key
-	var owner *d2graph.Object
-	for _, ref := range note.References {
-		if branch := c.noteDeclarationBranch(ref); branch != nil && (first == nil || ref.MapKey.Range.Before(first.Range)) {
-			first, owner = ref.MapKey, branch
+	page := obj.Shape.Value == d2target.ShapePage
+	var first branchDeclaration
+	for _, ref := range obj.References {
+		d := c.branchDeclaration(ref, page)
+		if d.branch != nil && (first.key == nil || d.key.Range.Before(first.key.Range)) {
+			first = d
 		}
 	}
-	if first == nil {
+	if first.key == nil {
 		return
 	}
-	for _, ref := range note.References {
-		if branch := c.noteDeclarationBranch(ref); branch != nil && branch != owner {
-			c.warnAt("reused-branch-note", ref.MapKey.Range, fmt.Sprintf("Note %q was already declared in branch %q at %s. Only one note is drawn. Use a distinct note ID in each branch.", note.AbsID(), owner.ID, first.Range))
+	for _, ref := range obj.References {
+		d := c.branchDeclaration(ref, page)
+		if d.branch == nil || d.branch == first.branch {
+			continue
+		}
+		if page {
+			c.warnAt("reused-branch-note", d.key.Range, fmt.Sprintf("Note %q was already declared in branch %q at %s. Only one note is drawn. Use a distinct note ID in each branch.", obj.AbsID(), first.branch.ID, first.key.Range))
+		} else if d.caption != first.caption || d.shape != first.shape {
+			c.warnAt("reused-branch-event", d.key.Range, fmt.Sprintf("Event %q was already declared in branch %q at %s. Only one event is drawn. Use a distinct event ID in each branch.", obj.AbsID(), first.branch.ID, first.key.Range))
 		}
 	}
 }
 
-func (c *compiler) noteDeclarationBranch(ref d2graph.Reference) *d2graph.Object {
+func (c *compiler) branchDeclaration(ref d2graph.Reference, page bool) branchDeclaration {
 	k := ref.MapKey
 	if !c.directKey(k) || len(k.Edges) != 0 || k.Key == nil || k.Value.Map == nil || ref.KeyPathIndex != len(k.Key.Path)-1 {
-		return nil
+		return branchDeclaration{}
 	}
-	// Require a caption and a page declaration together. Editing the label,
+	// Require a caption and a shape declaration together. Editing the label,
 	// shape or style on its own is a normal override.
-	caption, page := k.Primary.Unbox() != nil, false
+	caption, shape := k.Primary.Unbox(), ""
 	for _, n := range k.Value.Map.Nodes {
 		field := n.MapKey
 		if field == nil || field.Key == nil || len(field.Key.Path) != 1 {
 			continue
 		}
 		value := field.Value.ScalarBox().Unbox()
+		if value == nil {
+			value = field.Primary.Unbox()
+		}
 		switch d2ast.Keyword(field.Key.Path[0].Unbox()) {
 		case "label":
-			caption = value != nil || field.Primary.Unbox() != nil
+			if value != nil {
+				caption = value
+			}
 		case "shape":
-			page = value != nil && d2target.CanonicalShape(value.ScalarString()) == d2target.ShapePage
+			if literalValue(value) != nil {
+				shape = d2target.CanonicalShape(value.ScalarString())
+			}
 		case "class":
-			page = page || value != nil && c.sequenceShape(c.getClassMap(c.boardRoot, value.ScalarString())) == d2target.ShapePage
+			if shape == "" && literalValue(value) != nil {
+				shape = c.sequenceShape(c.getClassMap(c.boardRoot, value.ScalarString()))
+			}
 		}
 	}
-	if !caption || !page {
-		return nil
+	if !page {
+		caption = literalValue(caption)
+	}
+	if caption == nil || shape == "" || shape == d2target.ShapeSequenceDiagramActor || (shape == d2target.ShapePage) != page {
+		return branchDeclaration{}
 	}
 	// A dotted declaration can name the branch inside the key itself.
 	scope := ref.ScopeObj
@@ -212,5 +237,5 @@ func (c *compiler) noteDeclarationBranch(ref d2graph.Reference) *d2graph.Object 
 	for scope != nil && !scope.IsSequenceDiagramBranch() {
 		scope = scope.Parent
 	}
-	return scope
+	return branchDeclaration{key: k, branch: scope, shape: shape, caption: caption.ScalarString()}
 }
