@@ -394,6 +394,7 @@ func normalizeGaps(ctx context.Context, graph *layoutgraph.Graph, replayNoops bo
 	if err != nil {
 		return false, err
 	}
+	defer txn.Release()
 	rollback := normalizeGapsRollback{
 		graph:        graph,
 		txn:          txn,

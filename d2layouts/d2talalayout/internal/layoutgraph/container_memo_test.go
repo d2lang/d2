@@ -296,3 +296,47 @@ func TestReleasedCloneKeepsSourceOverlapSet(t *testing.T) {
 	require.NotSame(t, set, other.PriorGraphState.existingOverlaps)
 	require.Same(t, set, txn.PriorGraphState.existingOverlaps)
 }
+
+func TestBorrowedGeometryLeavesParentRecyclable(t *testing.T) {
+	g := spreadContainerGraph(rand.New(rand.NewSource(3)))
+	parent, err := g.newRequestTransaction(t.Context(), TransactionOptions{AffectContainers: true})
+	require.NoError(t, err)
+	defer parent.Release()
+	initial := parent.PriorGraphState
+	set := initial.existingOverlaps
+	n := g.Nodes[0]
+	old := *n.TopLeft
+	child, err := parent.BorrowGeometryContext()
+	require.NoError(t, err)
+	require.Same(t, initial, child.PriorGraphState)
+	n.TopLeft.X += 10
+	require.NoError(t, child.UpdateState())
+	n.TopLeft.Y += 20
+	child.Rollback()
+	require.Equal(t, old.X+10, n.TopLeft.X)
+	require.Equal(t, old.Y, n.TopLeft.Y)
+	child.Release()
+	parent.Rollback()
+	require.Equal(t, old, *n.TopLeft)
+	require.NoError(t, parent.UpdateState())
+	require.NoError(t, parent.UpdateState())
+	require.Same(t, initial, parent.PriorGraphState)
+	require.Same(t, set, parent.PriorGraphState.existingOverlaps)
+	for _, s := range g.spareOverlapSets {
+		require.NotSame(t, set, s)
+	}
+}
+
+func TestBorrowedGeometryDoesNotUnpinRetainedState(t *testing.T) {
+	g := spreadContainerGraph(rand.New(rand.NewSource(3)))
+	parent, err := g.newRequestTransaction(t.Context(), TransactionOptions{})
+	require.NoError(t, err)
+	defer parent.Release()
+	retained := parent.PreservePriorGraphState()
+	child, err := parent.BorrowGeometryContext()
+	require.NoError(t, err)
+	child.Release()
+	require.NoError(t, parent.UpdateState())
+	require.NoError(t, parent.UpdateState())
+	require.NotSame(t, retained, parent.PriorGraphState)
+}

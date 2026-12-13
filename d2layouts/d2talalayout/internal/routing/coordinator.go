@@ -82,6 +82,11 @@ func runRouteFlavorWorker(
 	// The coordinator owns flavor identity and ordering. Do not trust worker
 	// output for either, even though the production worker currently sets both.
 	result.response.Flavor = flavor
+	// generateRoutes has now flushed its final work charge. An error
+	// during that flush disqualifies an otherwise complete result.
+	if router != nil && router.bound != nil {
+		router.bound.completed(result.response)
+	}
 	return result
 }
 
@@ -760,6 +765,10 @@ func routeEdgesWithResourceGuards(
 		if err != nil {
 			return ovg, err
 		}
+	}
+	// Tree captions can disqualify a fully routed alternative later.
+	if fallback == nil {
+		shareFlavorBound(routers, ovgGuard)
 	}
 	responses, err := generateRouteFlavorResponses(ctx, routers, true)
 	if err != nil {

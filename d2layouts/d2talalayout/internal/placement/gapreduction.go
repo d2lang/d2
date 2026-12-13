@@ -87,7 +87,9 @@ func gapNormalization(ctx context.Context, nodes layoutgraph.Nodes, txn *layoutg
 			continue
 		}
 		noops.begin(g)
-		candidateTxn, err := txn.CloneGeometryContext()
+		// The trial ends before the outer transaction commits or
+		// refreshes its snapshot.
+		candidateTxn, err := txn.BorrowGeometryContext()
 		if err != nil {
 			return changed, err
 		}
@@ -97,7 +99,9 @@ func gapNormalization(ctx context.Context, nodes layoutgraph.Nodes, txn *layoutg
 		// with an operation that changes nothing, charging that same step. A
 		// failed operation is committed as an operation returning its error, so
 		// Commit charges the step, rolls back and returns the same error.
-		if !preludeNoop {
+		if preludeNoop {
+			candidateTxn.Release()
+		} else {
 			_, _, operationErr := reduceGapToNeighbors(ctx, node, candidateTxn, reductionOptions)
 			// The clone is not used again: its own states go back to the graph.
 			candidateTxn.Release()
@@ -494,6 +498,11 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 	}
 
 	var backwardTxn *layoutgraph.Transaction
+	defer func() {
+		if backwardTxn != nil {
+			backwardTxn.Release()
+		}
+	}()
 	leafContainer := leafOnlyExternalContainer(node, nearestAhead)
 	// We try pulling the nearest ahead to any nodes in between
 	for _, candidateNode := range append([]*layoutgraph.Node{node}, nodesInBetween...) {
@@ -600,19 +609,22 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 				if attemptRecoverSymmetry {
 					if backwardTxn == nil {
 						var cloneErr error
-						backwardTxn, cloneErr = txn.CloneGeometryContext()
+						backwardTxn, cloneErr = txn.BorrowGeometryContext()
 						if cloneErr != nil {
 							return cloneErr
 						}
 					}
+					// Detach from the current forward snapshot before
+					// trying the reverse move.
 					backwardTxn.Clear()
 					if err := backwardTxn.UpdateState(); err != nil {
 						return err
 					}
-					mirroredTxn, cloneErr := backwardTxn.CloneGeometryContext()
+					mirroredTxn, cloneErr := backwardTxn.BorrowGeometryContext()
 					if cloneErr != nil {
 						return cloneErr
 					}
+					defer mirroredTxn.Release()
 					backwardTxn.AddOp(func() error {
 						moved, mirroredEdgeLength, err := reduceGapToNeighbors(ctx, node, mirroredTxn, gapReductionOptions{
 							axis:      options.axis,
