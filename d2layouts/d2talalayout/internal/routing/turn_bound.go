@@ -96,16 +96,54 @@ func (g *ovgSearchGraph) buildRuns() {
 	g.ends = ends
 }
 
-// Only visit the runs up to two bends from any target port. Zero (the
-// unvisited value) means at least three turns, including unreachable runs.
-const turnHorizon = 3
+// Express the final port charge in eighths of the cheapest bend.
+// Zero in the marks array means the remaining cost is at least three
+// bends, even for a run that cannot reach the target at all.
+const (
+	turnUnit    = 8
+	turnHorizon = 3 * turnUnit
+)
+
+func turnUnits(cost, floor float64) uint8 {
+	if !(floor > 0 && cost > 0) {
+		return 0
+	}
+	n := uint8(min(turnHorizon, cost*turnUnit/floor))
+	// Division can round up to an integer just above the actual bound.
+	if n > 0 && float64(n)*(floor/turnUnit) > cost {
+		n--
+	}
+	return n
+}
+
+// Every interior arc is horizontal or vertical. Even if the final
+// segment to the center is almost free, the route must first reach
+// one of the center's neighbors. Enclose all of them, including ports
+// protruding beyond the shape. A prohibited shared span can replace its
+// length by a fixed charge, so that charge caps the length bound.
+type portBounds struct {
+	barriers                        []barrierPoint
+	left, right, top, bottom, limit float64
+}
+
+func (b *portBounds) include(p *ovgSearchNode) {
+	b.left, b.right = min(b.left, p.x), max(b.right, p.x)
+	b.top, b.bottom = min(b.top, p.y), max(b.bottom, p.y)
+}
+
+func (b *portBounds) distance(p *ovgSearchNode) float64 {
+	dx, dy := max(0, b.left-p.x, p.x-b.right), max(0, b.top-p.y, p.y-b.bottom)
+	// Round toward a lower bound, leaving room for accumulated
+	// floating-point error across the whole visibility graph.
+	return min(b.limit, (dx+dy)*0.999999)
+}
 
 type turnScratch struct {
 	marks []uint8
 	queue []uint16
 }
 
-func (g *ovgSearchGraph) turnsTo(target int32, buf *turnScratch, work *routeSearchWorkGuard) ([]uint8, error) {
+func (g *ovgSearchGraph) turnsTo(target int32, buf *turnScratch, work *routeSearchWorkGuard, price func(uint32) uint8) ([]uint8, error) {
 	if len(g.ends) == 0 {
 		return nil, nil
 	}
@@ -121,40 +159,46 @@ func (g *ovgSearchGraph) turnsTo(target int32, buf *turnScratch, work *routeSear
 	clear(marks)
 	q := buf.queue[:0]
 	for _, edge := range g.adjEdges[n.adjStart:n.adjEnd] {
-		for _, id := range g.nodes[edge.toIdxFlags&ovgAdjIdxMask].run {
+		idx := edge.toIdxFlags & ovgAdjIdxMask
+		mark := uint8(turnHorizon) - price(idx)
+		for _, id := range g.nodes[idx].run {
 			if id == 0 {
 				return nil, nil
 			}
-			if marks[id] == 0 {
-				marks[id] = turnHorizon
-				q = append(q, id)
+			if mark > marks[id] {
+				if marks[id] == 0 {
+					q = append(q, id)
+				}
+				marks[id] = mark
 			}
 		}
 	}
+	// A cheaper port may reach a run after an expensive one.
+	// Propagate each strict improvement. Marks are bounded integers.
 	for head := 0; head < len(q); head++ {
 		id := q[head]
-		next := marks[id] - 1
-		if next == 0 {
-			break
+		if marks[id] <= turnUnit {
+			continue
 		}
+		next := marks[id] - turnUnit
 		neighbors := g.turns[g.ends[id-1]:g.ends[id]]
 		if err := work.add(uint64(len(neighbors))); err != nil {
 			return nil, err
 		}
 		for _, adj := range neighbors {
-			if marks[adj] == 0 {
+			if next > marks[adj] {
 				marks[adj] = next
 				q = append(q, adj)
 			}
 		}
 	}
+	if cap(q) <= 4*len(g.ends) {
+		buf.queue = q[:0]
+	}
 	return marks, nil
 }
 
-func turnPriority(distance, cost float64, marks []uint8, node *ovgSearchNode, horizontal, fromSource, toTarget bool) float64 {
-	if marks == nil || toTarget {
-		return distance
-	}
+func turnPriority(distance, cost float64, marks []uint8, node *ovgSearchNode, horizontal, fromSource bool) float64 {
 	v, h := marks[node.run[verticalRun]], marks[node.run[horizontalRun]]
 	// The first span out of a source port can use either axis for free.
 	if fromSource {
@@ -162,7 +206,7 @@ func turnPriority(distance, cost float64, marks []uint8, node *ovgSearchNode, ho
 	} else if horizontal {
 		v = h
 	}
-	return distance + float64(turnHorizon-v)*cost
+	return distance + float64(turnHorizon-v)*(cost/turnUnit)
 }
 
 // After A* reaches the target, the remaining queue bounds the cost of
@@ -170,10 +214,11 @@ func turnPriority(distance, cost float64, marks []uint8, node *ovgSearchNode, ho
 // even one that was not used to reach the target. Keep the frontier so
 // it can check the decision at each intersection before using that path.
 type turnFrontier struct {
-	nodes          []ovgSearchNode
-	marks          []uint8
-	positions      []int32
-	minimum, floor float64
+	nodes                []ovgSearchNode
+	marks                []uint8
+	positions            []int32
+	goal, minimum, floor float64
+	bounds               portBounds
 }
 
 func (f *turnFrontier) settled(id int32) bool {
@@ -189,7 +234,9 @@ func (f *turnFrontier) uncertain(at, toward *OVGNode, state *searchNodeState, ho
 	if horizontal {
 		cost, chosen, other = state.horizontalDistance, state.horizontalEntry, state.verticalEntry
 	}
-	if !f.settled(chosen) {
+	// A delayed target can settle extra states. Distance order would
+	// stop at the target, so never rely on one of those extra arrivals.
+	if cost >= f.goal || !f.settled(chosen) {
 		return true
 	}
 	if f.settled(other) {
@@ -201,12 +248,22 @@ func (f *turnFrontier) uncertain(at, toward *OVGNode, state *searchNodeState, ho
 	// must pay at least floor if it turns. Allow for traceback's tolerance.
 	verticalExit := toward.Point.X == at.Point.X
 	horizontalExit := toward.Point.Y == at.Point.Y
-	if horizontal && verticalExit || !horizontal && horizontalExit {
-		if !fromSource {
-			cost += turn
+	// Traceback switches to a more expensive straight arrival to
+	// avoid a turn only if its cost is below basicallyInfinity. At or
+	// above that threshold, the raw costs alone decide the comparison.
+	if cost < basicallyInfinity {
+		if horizontal && verticalExit || !horizontal && horizontalExit {
+			if !fromSource {
+				cost = min(cost+turn, basicallyInfinity)
+			}
+		} else if horizontal && horizontalExit || !horizontal && verticalExit {
+			cost -= f.floor
 		}
-	} else if horizontal && horizontalExit || !horizontal && verticalExit {
-		cost -= f.floor
 	}
-	return turnPriority(cost, f.floor, f.marks, &f.nodes[at.Index], !horizontal, false, false)+geo.PRECISION >= f.minimum
+	n := &f.nodes[at.Index]
+	priority := turnPriority(cost, f.floor, f.marks, n, !horizontal, false) + f.bounds.distance(n)
+	if f.bounds.barriers != nil {
+		priority = f.bounds.refine(priority, cost, n, int32(at.Index), !horizontal, false, f.floor)
+	}
+	return priority+geo.PRECISION >= f.minimum
 }

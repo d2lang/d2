@@ -2,6 +2,7 @@ package routing
 
 import (
 	"fmt"
+	"math"
 	"math/bits"
 )
 
@@ -17,10 +18,10 @@ import (
 // Every heap comparison, resulting heap layout, and work guard charge matches
 // priorityQueue / referenceHeap bit-for-bit.
 type searchPriorityQueue struct {
-	items     []searchQueueItem // 1-indexed: items[0] is sentinel, items[1..len-1] are active
-	heapIndex []int32           // entryID -> current 1-based position in items, or -1 once popped
-	entryNode []uint32          // entryID -> (uint32(nodeIdx) << 1) | horizontalBit
-	hasNaN    bool
+	items         []searchQueueItem // 1-indexed: items[0] is sentinel, items[1..len-1] are active
+	heapIndex     []int32           // entryID -> current 1-based position in items, or -1 once popped
+	entryNode     []uint32          // entryID -> (uint32(nodeIdx) << 1) | horizontalBit
+	useFloatOrder bool
 }
 
 // searchQueueItem holds one heap element. entryID is assigned strictly
@@ -35,7 +36,7 @@ func (q *searchPriorityQueue) reset() {
 	q.items = q.items[:0]
 	q.heapIndex = q.heapIndex[:0]
 	q.entryNode = q.entryNode[:0]
-	q.hasNaN = false
+	q.useFloatOrder = false
 }
 
 func (q *searchPriorityQueue) ensureCap(hint int) {
@@ -56,16 +57,16 @@ func (q *searchPriorityQueue) empty() bool {
 	return len(q.items) <= 1
 }
 
-func boolToUint(b bool) uint {
-	if b {
-		return 1
-	}
-	return 0
+// For nonnegative priorities up to +Inf, unsigned IEEE 754 bits have the
+// same order as floats. Keep ordinary comparisons for every other bit pattern
+// (including negative zero, which compares equal to positive zero).
+func needsFloatOrder(priority float64) bool {
+	return math.Float64bits(priority) > math.Float64bits(math.Inf(1))
 }
 
 func (q *searchPriorityQueue) push(priority float64, nodeIdx int32, isHorizontal bool, guard *routeSearchWorkGuard) (int32, error) {
-	if priority != priority {
-		q.hasNaN = true
+	if needsFloatOrder(priority) {
+		q.useFloatOrder = true
 	}
 	pos := max(1, len(q.items))
 	entryID := int32(len(q.heapIndex))
@@ -95,8 +96,8 @@ func (q *searchPriorityQueue) pop(guard *routeSearchWorkGuard) (nodeIdx int32, i
 	if n <= 0 {
 		return 0, false, 0, fmt.Errorf("cannot dequeue minimum of empty priority queue")
 	}
-	// NaN makes the order partial, so use the guarded top-down path.
-	if q.hasNaN || guard != nil && guard.used >= guard.fastHeapCap && !guard.canFastAdd(uint64(bits.Len(uint(n))+2)) {
+	// The top-down path also handles NaNs, whose order is partial.
+	if q.useFloatOrder || guard != nil && guard.used >= guard.fastHeapCap && !guard.canFastAdd(uint64(bits.Len(uint(n))+2)) {
 		return q.popSlow(guard)
 	}
 	items := q.items
@@ -112,7 +113,7 @@ func (q *searchPriorityQueue) pop(guard *routeSearchWorkGuard) (nodeIdx int32, i
 		items = items[:n]
 		_ = items[remaining]
 		idx := uint(1)
-		// Floyd's bottom-up siftDown: since !hasNaN, (priority, entryID) is a
+		// Floyd's bottom-up siftDown: since !useFloatOrder, (priority, entryID) is a
 		// strict total order, so descending along the smaller child to a leaf
 		// (1 branchless selection per level) and sifting last back up produces
 		// the exact same heap array and step count as top-down siftDown with
@@ -131,9 +132,11 @@ func (q *searchPriorityQueue) pop(guard *routeSearchWorkGuard) (nodeIdx int32, i
 			}
 			lItem := items[left]
 			rItem := items[left+1]
-			takeRight := (boolToUint(rItem.priority < lItem.priority) |
-				(boolToUint(rItem.priority == lItem.priority) & boolToUint(rItem.entryID < lItem.entryID))) & 1
-			smallest := left + takeRight
+			// Compare (priority, entryID) as one two-word unsigned key.
+			// A borrow on the low word breaks ties in insertion order.
+			_, borrow := bits.Sub64(uint64(rItem.entryID), uint64(lItem.entryID), 0)
+			_, right := bits.Sub64(math.Float64bits(rItem.priority), math.Float64bits(lItem.priority), borrow)
+			smallest := left + uint(right)
 			cItem := items[smallest]
 			items[idx] = cItem
 			heapIdx[cItem.entryID] = int32(idx)
@@ -206,8 +209,8 @@ func (q *searchPriorityQueue) decrease(entryID int32, priority float64, guard *r
 	if priority >= oldItem.priority {
 		return fmt.Errorf("new priority %v is not less than old priority %v", priority, oldItem.priority)
 	}
-	if priority != priority {
-		q.hasNaN = true
+	if needsFloatOrder(priority) {
+		q.useFloatOrder = true
 	}
 	item := searchQueueItem{priority: priority, entryID: entryID}
 	if guard != nil && guard.used >= guard.fastHeapCap && !guard.canFastAdd(uint64(bits.Len(uint(idx))+2)) {

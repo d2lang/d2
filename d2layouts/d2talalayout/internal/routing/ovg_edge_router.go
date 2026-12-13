@@ -1592,13 +1592,71 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 
 	// A* only changes the queue order. Keep the actual distances and both
 	// predecessor axes exactly as in the distance-ordered search.
-	marks, err := sg.turnsTo(targetIdx, &scratch.turns, work)
-	if err != nil {
-		return nil, 0, err
+
+	// The endpoint charge depends only on the final port and already
+	// routed edges. The bound and the actual last step must agree.
+	targetCost := func(port *OVGNode, isPort bool) float64 {
+		nextDistance := 1.0
+		// To avoid overlapping duplicate edges, don't use the same target port as a duplicate edge
+		if !allowDstPortSharing && duplicateTargetPortsUsed[*port.Point] {
+			nextDistance = basicallyInfinity
+		}
+		// ClusterPortSharing Step 2b.
+		// penalize not using the same target port if another node in the cluster already connects to that target
+		if len(sharedClusterTargetPortsUsed) > 0 {
+			if _, isShared := sharedClusterTargetPortsUsed[*port.Point]; !isShared {
+				// If it takes more than 2 turns to get there, not worth sharing
+				nextDistance += (2 * router.turnCost)
+			}
+		}
+		if preferToFacingPorts {
+			if _, is := toFacingPorts[*port.Point]; !is {
+				nextDistance += nonFacingPortsCost
+			}
+		}
+
+		if isPort && port.isPortOf(gTarget) {
+			if !port.isCenterPortOf(gTarget) {
+				nextDistance += router.nonCenterPortCost
+			} else {
+				if _, is := nodeIsCenterSymmetricalPort[port]; !is {
+					nextDistance += 1
+				}
+			}
+			if targetIsDiamond {
+				if diamondOrientationReserved(diamondTargetReserved, port, gTarget) {
+					nextDistance += math.Max(router.turnCost*2.5, 250.0)
+				}
+				isSharedEntry := diamondTargetSharedEntry != geo.NONE && port.hasPortDirection(gTarget, diamondTargetSharedEntry)
+				if targetPortsUsed[*port.Point] && !sharedClusterTargetPortsUsed[*port.Point] && !isSharedEntry {
+					nextDistance += router.turnCost * 2
+				}
+			} else if directedOrElasticPorts && !allowDstPortSharing && edgeHasTargetArrow &&
+				targetPortsUsed[*port.Point] && !sharedClusterTargetPortsUsed[*port.Point] {
+				nextDistance += math.Max(router.nonCenterPortCost*2, router.turnCost*2)
+			}
+		}
+		return nextDistance
 	}
 	turnFloor := router.turnCost * idealHitMultiplier
 	if nestedTurn.active {
 		turnFloor = router.turnCost * 0.75
+	}
+	center := &sgNodes[targetIdx]
+	bounds := portBounds{left: center.x, right: center.x, top: center.y, bottom: center.y, limit: sharedRouteCost}
+	price := func(idx uint32) uint8 {
+		n := &sgNodes[idx]
+		bounds.include(n)
+		port := ovgNodes[idx]
+		isPort := n.flags&ovgNodeFlagPort != 0
+		if _, blocked := blockedTargetPorts[*port.Point]; blocked && isPort && port.isPortOf(gTarget) {
+			return turnHorizon
+		}
+		return turnUnits(targetCost(port, isPort), turnFloor)
+	}
+	marks, err := sg.turnsTo(targetIdx, &scratch.turns, work, price)
+	if err != nil {
+		return nil, 0, err
 	}
 retry:
 	if router.touchedCount != 0 {
@@ -1633,7 +1691,55 @@ retry:
 		return nil, 0, err
 	}
 
+	// For short routes the extra reverse search would cost more than
+	// it saves. Trigger at most once, based only on the number of states
+	// discovered, and only with indexed occupancy and a full work budget.
+	barrierAt := 0
+	// Sparse grids rarely force an extra crossing. Wait for roughly one
+	// occupied point in sixteen. Use a minimum sample on small grids,
+	// and cap the threshold since wires can cluster in a small region.
+	minOccupied := min(1024, max(512, len(sgNodes)/16))
+	if marks != nil && sgEdgesMatch && classesDirect && len(sgNodes) >= minBarrierNodes &&
+		len(classRoutes) >= minOccupied && work.limit == maxRouteSearchWorkUnits {
+		barrierAt = barrierThreshold
+	}
 	for !pq.empty() {
+		if barrierAt != 0 && len(pq.heapIndex) >= barrierAt {
+			barrierAt = 0
+			var blocked uint64
+			if !allowUnrelatedContainers && hasContainerMask {
+				blocked = ^allowedContainerMask
+			}
+			occupied := func(i uint32) (bool, error) {
+				slot := classSlot[i]
+				if slot == 0 {
+					return false, nil
+				}
+				routes := classRoutes[slot-1]
+				if len(routes) == 0 {
+					return false, nil
+				}
+				// One pass to collect the edges, and at most ten to
+				// test sharing (see edgeCanOverlapEdgesGuarded).
+				if err := work.reserveProduct(11, uint64(len(routes))); err != nil {
+					return false, err
+				}
+				occupiedEdges = occupiedEdges[:0]
+				for _, r := range routes {
+					occupiedEdges = append(occupiedEdges, r.GEdge)
+				}
+				return !edgeCanOverlapEdges(gEdge, occupiedEdges, sourceClusterNodes, targetClusterNodes), nil
+			}
+			if err := scratch.barriers.build(sg, targetIdx, blocked, crossedSlots, price, occupied, work); err != nil {
+				return nil, 0, err
+			}
+			bounds.barriers = scratch.barriers.points
+			if err := pq.reprice(states, sg, sourceIdx, targetIdx, &bounds, turnFloor, work); err != nil {
+				return nil, 0, err
+			}
+			workFastLimit = work.fastLimit()
+		}
+
 		if work.used < workFastLimit {
 			work.used++
 		} else {
@@ -1666,17 +1772,22 @@ retry:
 			leastDistance = 0
 		}
 		if leastNodeIdx == targetIdx {
-			// Traceback stops comparing turns above the prohibited
-			// sharing penalty. There an otherwise irrelevant incoming
-			// axis can change the route. Keep distance order there.
-			if marks != nil && leastDistance >= basicallyInfinity {
+			arrival := leastState.verticalHop
+			if isFromHorizontal {
+				arrival = leastState.horizontalHop
+			}
+			if marks != nil && arrival&viaReturn != 0 {
 				goto retry
 			}
 			var frontier *turnFrontier
-			if marks != nil && !pq.empty() {
+			if marks != nil {
+				minimum := math.Inf(1)
+				if !pq.empty() {
+					minimum = pq.items[1].priority
+				}
 				frontier = &turnFrontier{
 					nodes: sgNodes, marks: marks, positions: pq.heapIndex,
-					minimum: pq.items[1].priority, floor: turnFloor,
+					goal: leastDistance, minimum: minimum, floor: turnFloor, bounds: bounds,
 				}
 			}
 			routeNodes, err := router.bestRoute(ctx, gSource, gTarget, source, target, ovgNodes, states, touchedBits, frontier)
@@ -1693,10 +1804,14 @@ retry:
 		if isFromHorizontal {
 			lastNodeIdx = leastState.horizontalHop
 		}
+		// A tied predecessor can change which immediate reversal is
+		// forbidden. Permit both ways out of a disputed arrival and
+		// propagate a tag on any costs that might be too low.
+		// We can use a result only if both the target cost and the entire
+		// traceback are independent of those optimistic arrivals.
+		disputed := lastNodeIdx >= 0 && lastNodeIdx&(tiedReturn|viaReturn) != 0
+		optimistic := disputed && lastNodeIdx&viaReturn != 0
 		if lastNodeIdx >= 0 {
-			if lastNodeIdx&tiedReturn != 0 {
-				goto retry
-			}
 			lastNodeIdx &= hopIndex
 		}
 		leastIsSource := leastNodeIdx == sourceIdx
@@ -1792,7 +1907,7 @@ retry:
 			adj := &adjEdges[edgeCursor]
 			packed := adj.toIdxFlags
 			adjIdx := int32(packed & ovgAdjIdxMask)
-			if adjIdx == lastNodeIdx {
+			if adjIdx == lastNodeIdx && !disputed {
 				continue
 			}
 
@@ -2080,46 +2195,7 @@ retry:
 				if leastDistanceNode == nil {
 					leastDistanceNode = ovgNodes[leastNodeIdx]
 				}
-				nextDistance = 1
-				// To avoid overlapping duplicate edges, don't use the same target port as a duplicate edge
-				if !allowDstPortSharing && duplicateTargetPortsUsed[*leastDistanceNode.Point] {
-					nextDistance = basicallyInfinity
-				}
-				// ClusterPortSharing Step 2b.
-				// penalize not using the same target port if another node in the cluster already connects to that target
-				if len(sharedClusterTargetPortsUsed) > 0 {
-					if _, isShared := sharedClusterTargetPortsUsed[*leastDistanceNode.Point]; !isShared {
-						// If it takes more than 2 turns to get there, not worth sharing
-						nextDistance += (2 * router.turnCost)
-					}
-				}
-				if preferToFacingPorts {
-					if _, is := toFacingPorts[*leastDistanceNode.Point]; !is {
-						nextDistance += nonFacingPortsCost
-					}
-				}
-
-				if leastIsPort && leastDistanceNode.isPortOf(gTarget) {
-					if !leastDistanceNode.isCenterPortOf(gTarget) {
-						nextDistance += router.nonCenterPortCost
-					} else {
-						if _, is := nodeIsCenterSymmetricalPort[leastDistanceNode]; !is {
-							nextDistance += 1
-						}
-					}
-					if targetIsDiamond {
-						if diamondOrientationReserved(diamondTargetReserved, leastDistanceNode, gTarget) {
-							nextDistance += math.Max(router.turnCost*2.5, 250.0)
-						}
-						isSharedEntry := diamondTargetSharedEntry != geo.NONE && leastDistanceNode.hasPortDirection(gTarget, diamondTargetSharedEntry)
-						if targetPortsUsed[*leastDistanceNode.Point] && !sharedClusterTargetPortsUsed[*leastDistanceNode.Point] && !isSharedEntry {
-							nextDistance += router.turnCost * 2
-						}
-					} else if directedOrElasticPorts && !allowDstPortSharing && edgeHasTargetArrow &&
-						targetPortsUsed[*leastDistanceNode.Point] && !sharedClusterTargetPortsUsed[*leastDistanceNode.Point] {
-						nextDistance += math.Max(router.nonCenterPortCost*2, router.turnCost*2)
-					}
-				}
+				nextDistance = targetCost(leastDistanceNode, leastIsPort)
 			} else {
 				isProhibitedSharing := false
 
@@ -2507,23 +2583,49 @@ retry:
 				// Equal arrivals from different neighbors depend on queue
 				// order. A later improvement clears the flag with the old hop.
 				if marks != nil && maybeNewDistance == *distance && *hop >= 0 && *hop&hopIndex != leastNodeIdx {
-					// Which immediate reversal we forbid also depends on the
-					// winning predecessor. A return cannot improve a neighbor
-					// already reached more cheaply along this same axis. If
-					// either could improve, retry only if we expand this tie.
+					// A tie discovered after expansion cannot be tagged
+					// retroactively. Direct arrivals from the source also
+					// carry the special first-turn exemption.
+					if pq.heapIndex[*entry] < 1 || *hop&hopIndex == sourceIdx || leastIsSource {
+						goto retry
+					}
+					// A reversal cannot help if both predecessors have already
+					// been reached more cheaply on this axis without relying on
+					// another disputed reversal.
 					prior := &states[*hop&hopIndex]
 					a, b := prior.verticalDistance, leastState.verticalDistance
+					pa, pb := prior.verticalHop, leastState.verticalHop
 					if isHorizStep {
 						a, b = prior.horizontalDistance, leastState.horizontalDistance
+						pa, pb = prior.horizontalHop, leastState.horizontalHop
 					}
-					if a >= *distance || b >= *distance {
+					if a >= *distance || b >= *distance || (pa|pb)&viaReturn != 0 {
 						*hop |= tiedReturn
 					}
 					*hop |= tiedHop
 				}
 				continue
 			}
-			priority := turnPriority(maybeNewDistance, turnFloor, marks, &sgNodes[adjIdx], isHorizStep, leastIsSource, adjIsTarget)
+			priority := maybeNewDistance
+			if marks != nil && adjIsTarget {
+				// Before stopping, settle nearby alternatives that could
+				// affect traceback. Usually only the turn discount matters.
+				// Above the sharing threshold, even a full bend can be
+				// ignored. This monotone delay affects both target axes
+				// alike, never the distances returned to the caller. The
+				// frontier still checks every choice and retries on doubt.
+				slack := turnFloor
+				if maybeNewDistance < basicallyInfinity {
+					slack = min(slack, router.turnCost-turnFloor)
+				}
+				priority += slack + geo.PRECISION
+			} else if marks != nil {
+				n := &sgNodes[adjIdx]
+				priority = turnPriority(maybeNewDistance, turnFloor, marks, n, isHorizStep, leastIsSource) + bounds.distance(n)
+				if bounds.barriers != nil {
+					priority = bounds.refine(priority, maybeNewDistance, n, adjIdx, isHorizStep, leastIsSource, turnFloor)
+				}
+			}
 			if *entry < 0 {
 				*entry, err = pq.push(priority, adjIdx, isHorizStep, work)
 			} else {
@@ -2540,7 +2642,18 @@ retry:
 			if err != nil {
 				return nil, 0, err
 			}
-			*distance, *hop = maybeNewDistance, leastNodeIdx
+			// Only the same axis can reverse a tied arrival. After such
+			// a reversal every further improvement is optimistic until
+			// replaced by a cheaper independent path.
+			nextHop := leastNodeIdx
+			if optimistic || disputed && !adjIsTarget && isHorizStep == isFromHorizontal {
+				if *hop >= 0 && *hop&hopIndex == sourceIdx {
+					// Replacing the direct arrival could lose a free turn.
+					goto retry
+				}
+				nextHop |= viaReturn
+			}
+			*distance, *hop = maybeNewDistance, nextHop
 		}
 	}
 
@@ -2845,8 +2958,8 @@ func (router *ovgEdgeRouter) bestRoute(
 
 		// Traceback only cares about ties on its chosen path. Off-path
 		// ties are common on symmetric grids.
-		if next != nil && (next == vHop && entry.verticalHop&tiedHop != 0 ||
-			next == hHop && entry.horizontalHop&tiedHop != 0) {
+		if next != nil && (next == vHop && entry.verticalHop&(tiedHop|viaReturn) != 0 ||
+			next == hHop && entry.horizontalHop&(tiedHop|viaReturn) != 0) {
 			return nil, errDistanceOrder
 		}
 		if frontier != nil && prev != nil && next != nil &&

@@ -286,3 +286,34 @@ func TestSearchPriorityQueueGuardFailureDoesNotMutate(t *testing.T) {
 		t.Fatalf("remaining items: %d, charged: %d", len(q.items)-1, guard.used)
 	}
 }
+
+func TestSearchQueuePriorityBits(t *testing.T) {
+	for _, special := range []float64{0, math.Copysign(0, -1), -1, math.Inf(-1), math.SmallestNonzeroFloat64, math.Inf(1)} {
+		var q searchPriorityQueue
+		var ref referenceHeap
+		for i := range 96 {
+			v := [...]float64{math.Inf(1), 0, math.SmallestNonzeroFloat64, 1, math.Nextafter(1, 2), math.MaxFloat64}[i%6]
+			if i == 40 {
+				v = special
+			}
+			if _, err := q.push(v, int32(i), false, nil); err != nil {
+				t.Fatal(err)
+			}
+			ref.push(v, uint64(i))
+		}
+		if q.useFloatOrder != math.Signbit(special) {
+			t.Fatalf("wrong comparison path for %v", special)
+		}
+		for !q.empty() {
+			want := ref.pop()
+			node, _, p, err := q.pop(nil)
+			if err != nil || uint64(node) != want.order || math.Float64bits(p) != math.Float64bits(want.priority) {
+				t.Fatalf("with %v, got node %d priority %v err %v, want node %d priority %v", special, node, p, err, want.order, want.priority)
+			}
+		}
+		q.reset()
+		if q.useFloatOrder {
+			t.Fatal("leaked comparison mode")
+		}
+	}
+}

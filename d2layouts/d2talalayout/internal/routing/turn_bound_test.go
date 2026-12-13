@@ -177,8 +177,106 @@ func TestTurnBoundRespectsWorkLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = ovg.getSearchGraph().turnsTo(int32(ovg.Centers[g.Nodes[0]].Index), &turnScratch{}, guard)
+	_, err = ovg.getSearchGraph().turnsTo(int32(ovg.Centers[g.Nodes[0]].Index), &turnScratch{}, guard, func(uint32) uint8 { return 0 })
 	if !errors.Is(err, errRouteSearchWorkLimit) {
 		t.Fatalf("want work limit error, got %v", err)
+	}
+}
+
+func TestTargetPortBound(t *testing.T) {
+	// The closest port in turns can be more expensive. The second port
+	// offers a cheaper way to reach run 1 via run 4.
+	// The improvement also propagates to run 2 on the next step.
+	sg := ovgSearchGraph{
+		turnGraph: turnGraph{ends: []int32{0, 2, 3, 4, 6}, turns: []uint16{2, 4, 1, 4, 3, 1}},
+		nodes:     []ovgSearchNode{{adjEnd: 2}, {run: [2]uint16{1, 2}}, {run: [2]uint16{3, 4}}},
+		adjEdges:  []ovgSearchAdj{{toIdxFlags: 1}, {toIdxFlags: 2}},
+	}
+	guard, err := newRouteSearchWorkGuard(t.Context(), Default, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scratch turnScratch
+	for i := range 2 {
+		marks, err := sg.turnsTo(0, &scratch, guard, func(j uint32) uint8 {
+			if j == 1 {
+				return turnUnits(23, 8)
+			}
+			if i == 1 {
+				return turnHorizon
+			}
+			return turnUnits(2.25, 8)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, next := uint8(10), uint8(18)
+		if i == 1 {
+			want, next = 23, 23
+		}
+		if got := uint8(turnHorizon) - marks[1]; got != want || turnHorizon-marks[2] != next {
+			t.Fatalf("pass %d, got marks %v", i, marks)
+		}
+	}
+	b := portBounds{limit: 100}
+	b.include(&ovgSearchNode{x: 15, y: -10})
+	b.include(&ovgSearchNode{x: -20, y: 25})
+	for _, tc := range []struct{ x, y, want float64 }{{0, 0, 0}, {-20, 25, 0}, {15, -10, 0}, {-25, 32, 12}, {20, -11, 6}, {200, 0, 100}} {
+		got := b.distance(&ovgSearchNode{x: tc.x, y: tc.y})
+		if got > tc.want || got < tc.want*0.99999 {
+			t.Fatalf("distance from %+v = %g", tc, got)
+		}
+	}
+}
+
+// Repeated rows and columns on an integral grid produce tied arrivals
+// from opposite directions. Earlier edges can also make one of the two
+// continuations expensive. Check the selected path and the recorded
+// cost independently, as traceback can prefer another arrival axis.
+func TestTurnBoundReversals(t *testing.T) {
+	for _, seed := range []int64{3, 9, 12, 20, 31, 56, 80, 117} {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			for _, turn := range []float64{25, 50000} {
+				g := turnTestGraph(seed, 1)
+				g.RestoreRoutingCosts(layoutgraph.RoutingCostState{Turn: turn, Crossing: 500, NonCenterPort: 30})
+				checkTurnOrder(t, g, true)
+			}
+		})
+	}
+}
+
+func TestTurnBoundSharingThreshold(t *testing.T) {
+	// The path continues straight on the horizontal axis. The other
+	// arrival has to pay a turn. Below the threshold traceback compares
+	// the cost with the turn included. Above it the raw cost can win.
+	at := &OVGNode{Point: geo.NewPoint(0, 0)}
+	toward := &OVGNode{Point: geo.NewPoint(10, 0)}
+	f := turnFrontier{
+		nodes:     []ovgSearchNode{{run: [2]uint16{1, 2}}},
+		marks:     []uint8{0, turnHorizon - turnUnit, turnHorizon},
+		positions: []int32{-1}, floor: 10, goal: basicallyInfinity + 100,
+	}
+	for _, tc := range []struct {
+		cost, minimum float64
+		want          bool
+	}{
+		{basicallyInfinity - 1, basicallyInfinity + 4, false},
+		{basicallyInfinity, basicallyInfinity + 4, true},
+		{basicallyInfinity + 1, basicallyInfinity + 12, false},
+		{basicallyInfinity + 100, basicallyInfinity + 120, true},
+	} {
+		f.minimum = tc.minimum
+		state := searchNodeState{horizontalDistance: tc.cost, horizontalEntry: 0, verticalEntry: -1}
+		if got := f.uncertain(at, toward, &state, true, false, 10); got != tc.want {
+			t.Errorf("at %g with minimum %g, uncertain = %t, want %t", tc.cost, tc.minimum, got, tc.want)
+		}
+	}
+}
+
+func TestTurnBoundExpensiveArrivals(t *testing.T) {
+	for _, seed := range []int64{7, 17, 22, 85} {
+		g := turnTestGraph(seed, 21)
+		g.RestoreRoutingCosts(layoutgraph.RoutingCostState{Turn: 2_000_000, Crossing: 10_000_000, NonCenterPort: 30})
+		checkTurnOrder(t, g, true)
 	}
 }
