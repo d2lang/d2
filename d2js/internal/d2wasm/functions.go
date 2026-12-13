@@ -392,6 +392,7 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 	}
 
 	compileOpts := &d2lib.CompileOptions{
+		SequenceWidth:   input.Opts.SequenceWidth,
 		UTF16Pos:        true,
 		LayoutReuse:     true,
 		AnimateTweens:   animateTweens,

@@ -62,6 +62,7 @@ type RenderOptions struct {
 
 type CompileOptions struct {
 	RenderOptions
+	SequenceWidth   *int64  `json:"sequenceWidth"`
 	AnimateDuration *int64  `json:"animateDuration"`
 	Layout          *string `json:"layout"`
 	FontRegular     *[]byte `json:"FontRegular"`

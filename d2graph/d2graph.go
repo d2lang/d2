@@ -232,6 +232,9 @@ type Object struct {
 	Attributes `json:"attributes"`
 
 	ZIndex int `json:"zIndex"`
+	// SequenceBoundary distinguishes a create/delete endpoint from an ordinary
+	// activation after the compiler has resolved references and quoting.
+	SequenceBoundary bool `json:"sequenceBoundary,omitempty"`
 	// Retain the scalar identity and its value so a later author edit, even
 	// replacing it with a new scalar of the same size, takes precedence.
 	layoutFont      *Scalar
@@ -1308,7 +1311,7 @@ func (obj *Object) GetLabelSize(mtexts []*d2target.MText, ruler *textmeasure.Rul
 			}
 		} else if obj.Language != "" && shapeType != d2target.ShapeCode {
 			var err error
-			dims, err = getMarkdownDimensions(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily)
+			dims, err = getMarkdownDimensions(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily, false)
 			if err != nil {
 				return nil, err
 			}
@@ -1581,6 +1584,9 @@ type Edge struct {
 	// SequenceNumberWidth reserves space beside a rich label for its plain-text ordinal.
 	SequenceNumberWidth int `json:"sequenceNumberWidth,omitempty"`
 
+	// WrappedLabel holds optional display-only breaks in a plain sequence label.
+	WrappedLabel string `json:"wrappedLabel,omitempty"`
+
 	// SequenceKey is the v2 source address before participant hoisting and graph indexing.
 	SequenceKey *d2ast.Key `json:"-"`
 	// SequenceGraphOrder is the insertion order that assigns graph edge indexes,
@@ -1649,10 +1655,24 @@ func (e *Edge) ArrowString() string {
 	return "--"
 }
 
+// StrokeWidth keeps the stroke used for label placement and painting in sync.
+func (e *Edge) StrokeWidth() float64 {
+	if e.Style.StrokeWidth != nil {
+		return ParseStrokeWidth(e.Style.StrokeWidth)
+	}
+	if e.IsSequenceSeparator() {
+		return 1
+	}
+	return 1.5
+}
+
 func (e *Edge) Text() *d2target.MText {
 	fontSize := defaultEdgeLabelFontSize
-	isItalic := false
-	if owner := e.Src.SequenceTimelineOwner(); owner != nil && e.Dst.SequenceTimelineOwner() == owner && !e.Dst.IsSequenceDiagramBranch() {
+	isItalic, isBold := false, false
+	switch {
+	case e.IsSequenceSeparator():
+		fontSize, isBold = 16, true
+	case e.isSequenceMessage():
 		fontSize = sequenceFontSize
 	}
 	if e.Style.Italic != nil {
@@ -1661,7 +1681,6 @@ func (e *Edge) Text() *d2target.MText {
 	if e.Style.FontSize != nil {
 		fontSize, _ = strconv.Atoi(e.Style.FontSize.Value)
 	}
-	isBold := false
 	if e.Style.Bold != nil {
 		isBold, _ = strconv.ParseBool(e.Style.Bold.Value)
 	}
@@ -1953,17 +1972,20 @@ func findMeasured(mtexts []*d2target.MText, t1 *d2target.MText) *d2target.TextDi
 	return nil
 }
 
-func getMarkdownDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler, t *d2target.MText, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily) (*d2target.TextDimensions, error) {
+func getMarkdownDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler, t *d2target.MText, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fitCodeBlocks bool) (*d2target.TextDimensions, error) {
 	if dims := findMeasured(mtexts, t); dims != nil {
 		return dims, nil
 	}
 
 	if ruler != nil {
-		width, height, err := textmeasure.MeasureMarkdown(t.Text, ruler, fontFamily, monoFontFamily, t.FontSize)
+		layout, err := textmeasure.LayoutMarkdown(t.Text, ruler, fontFamily, monoFontFamily, t.FontSize)
 		if err != nil {
 			return nil, err
 		}
-		return d2target.NewTextDimensions(width, height), nil
+		if fitCodeBlocks {
+			layout.FitCodeBlocks()
+		}
+		return d2target.NewTextDimensions(layout.Width, layout.Height), nil
 	}
 
 	if strings.TrimSpace(t.Text) == "" {
@@ -2045,6 +2067,23 @@ func appendTextDedup(texts []*d2target.MText, t *d2target.MText) []*d2target.MTe
 	return texts
 }
 
+func (g *Graph) effectiveFontFamily(fontFamily, monoFontFamily *d2fonts.FontFamily) *d2fonts.FontFamily {
+	if g.Theme != nil && g.Theme.SpecialRules.Mono {
+		if monoFontFamily != nil {
+			return monoFontFamily
+		}
+		mono := d2fonts.SourceCodePro
+		return &mono
+	}
+	return fontFamily
+}
+
+// LabelFont resolves the same theme and style overrides used by SetDimensions
+// when remeasuring a label after line breaking.
+func (g *Graph) LabelFont(styleFont *Scalar, fontFamily, monoFontFamily *d2fonts.FontFamily) *d2fonts.FontFamily {
+	return resolveStyleFont(styleFont, g.effectiveFontFamily(fontFamily, monoFontFamily), fontFamily, monoFontFamily)
+}
+
 func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily) error {
 	if ruler != nil && fontFamily != nil {
 		if ok := ruler.HasFontFamilyLoaded(fontFamily); !ok {
@@ -2058,14 +2097,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 	}
 
 	baseFontFamily := fontFamily
-	if g.Theme != nil && g.Theme.SpecialRules.Mono {
-		if monoFontFamily != nil {
-			fontFamily = monoFontFamily
-		} else {
-			tmp := d2fonts.SourceCodePro
-			fontFamily = &tmp
-		}
-	}
+	fontFamily = g.effectiveFontFamily(fontFamily, monoFontFamily)
 
 	boardFont := resolveStyleFont(g.Root.Style.Font, fontFamily, baseFontFamily, monoFontFamily)
 	if err := g.setAnnotationDimensions(mtexts, ruler, boardFont, monoFontFamily); err != nil {
@@ -2249,7 +2281,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			continue
 		}
 
-		if g.Theme != nil && g.Theme.SpecialRules.CapsLock && !edge.Style.NoneTextTransform() {
+		if g.Theme != nil && g.Theme.SpecialRules.CapsLock && !edge.Style.NoneTextTransform() && !edge.isRichMessage() {
 			edge.Label.Value = strings.ToUpper(edge.Label.Value)
 		}
 		edge.ApplyTextTransform()
@@ -2263,7 +2295,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			dims = d2target.NewTextDimensions(width, height)
 		} else if edge.Language == "markdown" {
 			var err error
-			dims, err = getMarkdownDimensions(mtexts, ruler, edge.Text(), usedFont, monoFontFamily)
+			dims, err = getMarkdownDimensions(mtexts, ruler, edge.Text(), usedFont, monoFontFamily, edge.isRichMessage())
 			if err != nil {
 				return err
 			}
@@ -2275,6 +2307,10 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		}
 
 		edge.LabelDimensions = *dims
+		if edge.isRichMessage() && edge.Language != "markdown" {
+			edge.LabelDimensions.Width, edge.LabelDimensions.Height = textmeasure.CodeBlockSize(
+				dims.Width, edge.Text().FontSize, 1+strings.Count(edge.Label.Value, "\n"))
+		}
 		if edge.SequenceNumber > 0 && edge.Language != "" {
 			ordinal := GetTextDimensions(mtexts, ruler, edge.ordinalText(), usedFont)
 			if ordinal == nil {
@@ -2351,7 +2387,7 @@ func (g *Graph) Texts() []*d2target.MText {
 		if edge.Label.Value != "" || edge.SequenceNumber > 0 {
 			edge.ApplyTextTransform()
 			text := edge.measurementText()
-			if capsLock && !edge.Style.NoneTextTransform() {
+			if capsLock && !edge.Style.NoneTextTransform() && !edge.isRichMessage() {
 				text.Text = strings.ToUpper(text.Text)
 			}
 			texts = appendTextDedup(texts, text)

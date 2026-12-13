@@ -1013,7 +1013,16 @@ func (b *builder) buildShapeWithCaption(targetShape d2target.Shape, borders bord
 	}
 
 	var geometryChildren []*d2scene.Node
-	if targetShape.Type == d2target.ShapeImage {
+	if targetShape.SequenceRole == "delete" && targetShape.Type == d2target.ShapeText {
+		if stroke != nil {
+			stroke.Cap = d2scene.CapRound
+			path, err := scenePath(targetShape.SequenceDeletePath(), nil, stroke)
+			if err != nil {
+				return nil, err
+			}
+			geometryChildren = append(geometryChildren, d2scene.NewNode(path))
+		}
+	} else if targetShape.Type == d2target.ShapeImage {
 		imageNode, err := b.buildShapeImage(targetShape)
 		if err != nil {
 			return nil, err

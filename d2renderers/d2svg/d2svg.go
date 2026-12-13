@@ -189,6 +189,27 @@ func expandDimensions(left, top, width, height, amount int) (int, int, int, int,
 	return int(left64), int(top64), int(width64), int(height64), true
 }
 
+// CanvasWidth returns the unscaled width of a diagram including the requested
+// margin, legend and root borders, so layout can fit the actual viewport.
+func CanvasWidth(diagram *d2target.Diagram, padding int64) (int64, error) {
+	tl, br := diagram.BoundingBox()
+	pad, err := validatePadding(tl, br, padding)
+	if err != nil {
+		return 0, err
+	}
+	left, top, width, height := dimensions(diagram, pad, tl, br)
+	// Each border expands the background and then the enclosing viewBox.
+	border := 2 * int(math.Ceil(diagram.Root.StrokeWidth/2))
+	if diagram.Root.DoubleBorder {
+		border = 2*border + d2target.INNER_BORDER_OFFSET
+	}
+	_, _, width, _, ok := expandDimensions(left, top, width, height, border)
+	if !ok {
+		return 0, invalidPaddingError(padding)
+	}
+	return int64(width), nil
+}
+
 func dimensions(diagram *d2target.Diagram, pad int, tl, br d2target.Point) (left, top, width, height int) {
 	left = tl.X - pad
 	top = tl.Y - pad
@@ -877,7 +898,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 	}
 
 	if connection.Language == "" {
-		connection.Label = d2target.NumberedCaption(connection.SequenceNumber, connection.Label)
+		connection.Label = connection.PlainCaption()
 	}
 	var labelTL, maskTL *geo.Point
 	maskWidth, maskHeight := connection.IconSize(), connection.IconSize()
@@ -1005,7 +1026,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 		if richLabelLink {
 			fmt.Fprint(writer, svg.OpenElement("a", svg.HrefAttributes(connection.Link)...))
 		}
-		if ordinal := connection.RichNumber(); ordinal != "" {
+		if ordinal := connection.RichNumber(); ordinal != "" && !codestyle.IsMessageLabel(&connection) {
 			number := svgtheme.NewThemableElement("text", inlineTheme)
 			number.X, number.Y = labelTL.X, labelTL.Y+float64(connection.FontSize)
 			number.ClassName = "text"
@@ -1029,8 +1050,8 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 				return labelMask, err
 			}
 			fmt.Fprint(writer, gEl.Render())
-		} else if connection.Language == "markdown" {
-			layout, err := markdown.layout(connection.Label, connection.FontFamily, connection.FontSize, connection.MarkdownStrike)
+		} else if connection.Language == "markdown" || codestyle.IsMessageLabel(&connection) {
+			layout, err := markdown.connectionLayout(&connection)
 			if err != nil {
 				return labelMask, err
 			}
@@ -1765,7 +1786,15 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 		if double {
 			writer.element(rect(0, 0, d2target.INNER_BORDER_OFFSET, "transparent", "", ""))
 		}
-	case d2target.ShapeText, d2target.ShapeCode:
+	case d2target.ShapeText:
+		if targetShape.SequenceRole == "delete" {
+			el := svgtheme.NewThemableElement("path", inlineTheme)
+			el.D = shapePathData(targetShape.SequenceDeletePath())
+			el.Fill, el.Stroke = color.None, stroke
+			el.Style = style + "stroke-linecap:round"
+			writer.element(el)
+		}
+	case d2target.ShapeCode:
 	case d2target.ShapeHexagon:
 		if targetShape.ThreeDee {
 			fmt.Fprint(writer, render3DHexagon(resourceHash, targetShape, inlineTheme))

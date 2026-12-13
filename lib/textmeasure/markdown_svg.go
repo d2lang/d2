@@ -81,14 +81,17 @@ type MarkdownPrimitive struct {
 	Width, Height       float64
 	Radius, StrokeWidth float64
 
-	Text       string
-	Font       MarkdownFontRole
-	FontSize   float64
-	FillRole   MarkdownColorRole
-	StrokeRole MarkdownColorRole
-	Link       string
-	LinkTitle  string
-	Decoration MarkdownTextDecoration
+	// CodeLanguage identifies preformatted blocks and their text lines. An
+	// untagged block uses "text". Inline code has no block language.
+	CodeLanguage string
+	Text         string
+	Font         MarkdownFontRole
+	FontSize     float64
+	FillRole     MarkdownColorRole
+	StrokeRole   MarkdownColorRole
+	Link         string
+	LinkTitle    string
+	Decoration   MarkdownTextDecoration
 	// SyntheticBold/SyntheticItalic preserve inherited CSS axes when the
 	// innermost Markdown element selects a different concrete D2 font family.
 	// For example, em > strong uses the bold face with a synthetic slant, while
@@ -112,6 +115,8 @@ type MarkdownLayout struct {
 	// Corpus contains the visible source text used by the primitives. Renderers
 	// embedding subset fonts should include it.
 	Corpus string
+	// CSS line boxes can put the end of a message below its legacy viewport.
+	paintedHeight int
 	// Transition frames, including endpoints, must use the measured rules.
 	animatedStrike bool
 }
@@ -246,7 +251,7 @@ func LayoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily,
 	contentHeight := int(math.Ceil(rootAttrs.height))
 	p.layout.Width = contentWidth
 	p.layout.Height = contentHeight
-	p.paintBlock(body, 0, 0, ctx, float64(contentWidth))
+	p.layout.paintedHeight = int(math.Ceil(p.paintBlock(body, 0, 0, ctx, float64(contentWidth))))
 	var corpus strings.Builder
 	for _, primitive := range p.layout.Primitives {
 		if primitive.Kind == MarkdownTextPrimitive {
@@ -255,6 +260,18 @@ func LayoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily,
 	}
 	p.layout.Corpus = corpus.String()
 	return p.layout, nil
+}
+
+// FitCodeBlocks includes all painted code panels in a message viewport.
+// Legacy Markdown measurements can miss list margins, blank lines and the
+// extra width of fallback glyphs. Keep other Markdown viewports unchanged.
+func (l *MarkdownLayout) FitCodeBlocks() {
+	for _, p := range l.Primitives {
+		if p.Kind == MarkdownRectPrimitive && p.CodeLanguage != "" {
+			l.Width = max(l.Width, int(math.Ceil(p.X+p.Width)))
+			l.Height = max(l.Height, l.paintedHeight, int(math.Ceil(p.Y+p.Height)))
+		}
+	}
 }
 
 // FitSVGText returns the text-only layout for a naturally sized SVG label,
@@ -456,10 +473,12 @@ func (l *MarkdownLayout) SVG(opts MarkdownSVGOptions) string {
 		}
 	}
 
-	flow := opts.FitText && !opts.PreserveTextElements && (opts.UnderlineProgress == nil || *opts.UnderlineProgress <= 0 || *opts.UnderlineProgress >= 1)
+	flow := !opts.PreserveTextElements && (opts.UnderlineProgress == nil || *opts.UnderlineProgress <= 0 || *opts.UnderlineProgress >= 1)
 	for rest := l.Primitives; len(rest) > 0; {
 		line := rest[:1]
-		if flow {
+		// Highlighted code has a backing rect, so the viewport must still
+		// clip. Keep each line selectable as one run despite that clipping.
+		if flow && (opts.FitText || rest[0].CodeLanguage != "") {
 			line = markdownSVGLine(rest)
 		}
 		rest = rest[len(line):]
@@ -1585,6 +1604,18 @@ func inlineCodeHorizontalPadding(ctx markdownPaintContext) float64 {
 	return PaddingLeftRight_code_em * FontSize_pre_code_em * ctx.cssFontSize()
 }
 
+// MarkdownAdvance returns the cursor movement for a run of Markdown text,
+// including the estimated advances of glyphs supplied by fallback fonts.
+// It reports false when the run cannot be measured.
+func (r *Ruler) MarkdownAdvance(font d2fonts.Font, text string) (float64, bool) {
+	if advance, ok := r.measureFontAdvance(font, text); ok {
+		return advance, true
+	}
+	advance, _ := r.MeasurePrecise(font, text)
+	advance = r.scaleUnicodeCSS(advance, font, text)
+	return advance, advance != 0 || text == "" || isZeroWidthGrapheme(text)
+}
+
 func (p *markdownPainter) inlineTextAdvance(text string, ctx markdownPaintContext, fallback float64) float64 {
 	fontFamily := ctx.fontFamily
 	if ctx.mono {
@@ -1592,13 +1623,9 @@ func (p *markdownPainter) inlineTextAdvance(text string, ctx markdownPaintContex
 	}
 	font := fontFamily.Font(ctx.fontSize, ctx.effectiveFontStyle())
 	measurementText := strings.ReplaceAll(text, "\u00ad", "")
-	advance, ok := p.ruler.measureFontAdvance(font, measurementText)
+	advance, ok := p.ruler.MarkdownAdvance(font, measurementText)
 	if !ok {
-		advance, _ = p.ruler.MeasurePrecise(font, measurementText)
-		advance = p.ruler.scaleUnicodeCSS(advance, font, measurementText)
-		if advance == 0 && measurementText != "" && !isZeroWidthGrapheme(measurementText) {
-			return fallback
-		}
+		return fallback
 	}
 	advance *= ctx.fontScale
 	if ctx.inlineCode && !ctx.headingCode {
@@ -1612,12 +1639,46 @@ func renderableMarkdownText(n *html.Node) string {
 }
 
 func (p *markdownPainter) paintPre(n *html.Node, x, y float64, attrs blockAttrs, ctx markdownPaintContext, availableWidth float64) float64 {
-	backgroundWidth := goMax(attrs.width, availableWidth)
+	language := "text"
+	if code := firstElement(n, "code"); code != nil {
+		for _, class := range strings.Fields(nodeAttr(code, "class")) {
+			if name, ok := strings.CutPrefix(class, "language-"); ok && name != "" {
+				language = name
+				break
+			}
+		}
+	}
+	return p.paintCodeBlock(normalizeCarriageReturns(markdownNodeText(n)), language, x, y, goMax(attrs.width, availableWidth), ctx)
+}
+
+// CodeBlockSize includes the same inset and line boxes as fenced Markdown.
+// The supplied advance is measured at the enclosing label's font size.
+func CodeBlockSize(advance, fontSize, lineCount int) (width, height int) {
+	return 2*Padding_pre + int(math.Ceil(float64(advance)*FontSize_pre_code_em)),
+		2*Padding_pre + int(math.Ceil(float64(lineCount)*LineHeight_pre*FontSize_pre_code_em*float64(fontSize)))
+}
+
+// LayoutCodeBlock uses the preformatted Markdown painter without parsing the
+// code as markup. Native code uses a fixed tab width as in MeasureMono.
+func LayoutCodeBlock(source, language string, width, fontSize int, mono *d2fonts.FontFamily, ruler *Ruler) *MarkdownLayout {
+	text := strings.ReplaceAll(normalizeCarriageReturns(source), "\t", strings.Repeat(" ", TAB_SIZE))
+	ctx := markdownPaintContext{
+		fontFamily: mono, monoFontFamily: mono, mono: true,
+		fontSize: fontSize, fontScale: 1, fontStyle: d2fonts.FONT_STYLE_REGULAR,
+		role: MarkdownColorForeground,
+	}
+	layout := &MarkdownLayout{Width: width, Corpus: text}
+	p := markdownPainter{ruler: ruler, layout: layout}
+	// Markdown removes one trailing newline inserted by the fenced block.
+	layout.Height = int(math.Ceil(p.paintCodeBlock(text+"\n", language, 0, 0, float64(width), ctx)))
+	return layout
+}
+
+func (p *markdownPainter) paintCodeBlock(text, language string, x, y, width float64, ctx markdownPaintContext) float64 {
 	p.layout.Primitives = append(p.layout.Primitives, MarkdownPrimitive{
-		Kind: MarkdownRectPrimitive, X: x, Y: y, Width: backgroundWidth, Height: attrs.height,
-		Radius: 6, FillRole: MarkdownColorCanvasSubtle,
+		Kind: MarkdownRectPrimitive, X: x, Y: y, Width: width,
+		Radius: 6, FillRole: MarkdownColorCanvasSubtle, CodeLanguage: language,
 	})
-	text := normalizeCarriageReturns(markdownNodeText(n))
 	var lines []string
 	if text != "" {
 		lines = strings.Split(text, "\n")
@@ -1638,7 +1699,7 @@ func (p *markdownPainter) paintPre(n *html.Node, x, y float64, attrs blockAttrs,
 		}
 		line = expandMarkdownTabs(line)
 		p.layout.Primitives = append(p.layout.Primitives, MarkdownPrimitive{
-			Kind: MarkdownTextPrimitive, X: x + Padding_pre,
+			Kind: MarkdownTextPrimitive, X: x + Padding_pre, CodeLanguage: language,
 			Y:    p.textBaseline(ctx, y+Padding_pre+float64(i)*lineHeight, lineHeight, FontSize_pre_code_em*ctx.fontScale),
 			Text: line, Font: ctx.fontRole(), FontSize: fontSize, FillRole: ctx.role,
 			SyntheticBold: ctx.syntheticBold(), SyntheticItalic: ctx.syntheticItalic(),

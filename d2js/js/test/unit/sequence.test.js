@@ -1,0 +1,116 @@
+import { expect, test } from "bun:test";
+import { D2 } from "../../dist/node-esm/index.js";
+
+const sequence = "shape: sequence-diagram\na -> b: call";
+
+test("standalone sequences inherit 24px of padding and preserve overrides", async () => {
+  const d2 = new D2();
+  try {
+    const { diagram, renderOptions } = await d2.compile(sequence);
+    expect(renderOptions.pad).toBe(24);
+    expect(await d2.render(diagram)).toBe(await d2.render(diagram, { pad: 24 }));
+    const zero = await d2.compile("vars.d2-config.pad: 0\n" + sequence);
+    expect(zero.renderOptions.pad).toBe(0);
+    expect((await d2.compile(sequence, { pad: 100 })).renderOptions.pad).toBe(100);
+    expect((await d2.compile("a -> b")).renderOptions.pad).toBe(100);
+  } finally {
+    await d2.dispose();
+  }
+}, 20000);
+
+test("sequenceWidth wraps prose during compilation and preserves the source label", async () => {
+  const d2 = new D2();
+  try {
+    const label =
+      "Request an export of the last ninety days of purchases on this account";
+    const input = "shape: sequence-diagram\nClient -> API: " + label;
+    const width = (svg) => Number(svg.match(/viewBox="0 0 (\d+) /)[1]);
+    const { diagram, renderOptions } = await d2.compile(input, { sequenceWidth: 360 });
+    expect(diagram.connections.find((c) => c.sequenceRole === "message").label).toBe(
+      label
+    );
+    expect(width(await d2.render(diagram, renderOptions))).toBeLessThanOrEqual(360);
+    expect(width(await d2.renderSVG(input))).toBeGreaterThan(360);
+    for (const sequenceWidth of [0, -1, 12.5, NaN, Infinity]) {
+      const result = await d2.compile(input, { sequenceWidth }).catch((err) => err);
+      expect(result.message).toBe("sequenceWidth must be a positive integer");
+    }
+  } finally {
+    await d2.dispose();
+  }
+}, 20000);
+
+test("Markdown and code share one inline number per message", async () => {
+  const d2 = new D2();
+  try {
+    for (const source of [
+      '|json\n  {"id": 42}\n|',
+      '|md\n  **Order**\n\n  ```json\n  {"id": 42}\n  ```\n|',
+    ]) {
+      const input =
+        "shape: sequence-diagram {numbered: true}\nApp -> API: " +
+        source +
+        "\nAPI -> App: Created";
+      const svg = await d2.renderSVG(input);
+      expect(svg).toContain("fill-N6 stroke-N4");
+      expect(svg.match(/>1\.<\/text>/g)).toHaveLength(1);
+      expect(svg).toContain(">2. Created</text>");
+    }
+  } finally {
+    await d2.dispose();
+  }
+}, 20000);
+
+test("create and delete attach to a worker's actual lifetime without a flag", async () => {
+  const d2 = new D2();
+  try {
+    const source = [
+      "shape: sequence-diagram {mirrored: true}",
+      "Queue -> Worker.create: Start",
+      "Worker -> Queue: Ready",
+      "Queue -> Worker.delete: Stop",
+    ].join("\n");
+    const { diagram } = await d2.compile(source);
+    const worker = diagram.shapes.find((s) => s.id === "Worker");
+    const queue = diagram.shapes.find((s) => s.id === "Queue");
+    expect(worker.pos.y).toBeGreaterThan(queue.pos.y);
+    const end = diagram.shapes.find((s) => s.sequenceRole === "delete");
+    expect(end.id).toBe("Worker.delete");
+    expect(
+      diagram.shapes.some((s) => s.id === "Worker.mirror" || s.id === "Worker.create")
+    ).toBe(false);
+    expect(diagram.connections.find((e) => e.label === "Start").dst).toBe("Worker");
+    expect(diagram.connections.find((e) => e.label === "Stop").dst).toBe(end.id);
+  } finally {
+    await d2.dispose();
+  }
+}, 20000);
+
+test("undirected sequence messages use the dotted separator style and keep their number", async () => {
+  const d2 = new D2();
+  try {
+    const source = [
+      "shape: sequence-diagram {numbered: true}",
+      "Shop -> API.pay: Pay $49",
+      "API.pay -> Bank: Authorize",
+      "Shop -- Bank: Wait 2 seconds",
+      "API.pay -> Bank: Retry with the same key",
+      "Bank -> API.pay: Result",
+    ].join("\n");
+    const { diagram } = await d2.compile(source);
+    const wait = diagram.connections.find((c) => c.label === "Wait 2 seconds");
+    expect(wait).toMatchObject({
+      sequenceRole: "message",
+      sequenceNumber: 3,
+      fontSize: 16,
+      bold: true,
+      strokeDash: 2,
+      strokeWidth: 1,
+      labelPosition: "INSIDE_MIDDLE_RIGHT",
+    });
+    expect(diagram.connections[3].sequenceNumber).toBe(4);
+    expect(await d2.render(diagram)).toContain(">3. Wait 2 seconds</text>");
+  } finally {
+    await d2.dispose();
+  }
+}, 20000);
