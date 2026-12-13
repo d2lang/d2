@@ -45,6 +45,7 @@ func returnPortMap(m map[geo.Point]bool) {
 edge is already in some route or if it intersects with other routes.
 */
 type ovgEdgeRouter struct {
+	bound            *flavorBound
 	flavor           RouteGenerationFlavor
 	graph            *layoutgraph.Graph
 	ovg              *OVG
@@ -614,6 +615,10 @@ func (router *ovgEdgeRouter) generateRoutes(ctx context.Context, straightLineFal
 
 	totalDistance := 0.0
 	for _, edge := range router.edges {
+		if router.bound != nil && router.bound.lost(resp.BlindFallbackCount, totalDistance) {
+			resp.Err = errDominatedFlavor
+			return resp
+		}
 		if err := router.work.step(); err != nil {
 			resp.Err = err
 			return resp
