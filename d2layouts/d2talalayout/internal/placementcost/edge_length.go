@@ -46,6 +46,7 @@ func NodesEdgeLength(ctx context.Context, nodes layoutgraph.Nodes, options EdgeL
 }
 
 type edgeScratch struct {
+	corridor        corridorScratch
 	used            []bool
 	nRepl           []*layoutgraph.Node
 	aRepl           []*layoutgraph.Node
@@ -1491,7 +1492,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 	}
 
 	if node.Graph != nil && node.Graph.WallBounds.Active {
-		totalDistance += boundaryWallCost(node, includeSizes, graphTurnCost)
+		totalDistance += boundaryWallCost(node, includeSizes, graphTurnCost, &s.corridor)
 	}
 
 	// add a penalty for common uncle siblings not being aligned
