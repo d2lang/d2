@@ -100,9 +100,7 @@ func TestAggregateReservationConcurrentExactRollback(t *testing.T) {
 	release := make(chan struct{})
 	var wait sync.WaitGroup
 	for range goroutines {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
+		wait.Go(func() {
 			rollback, err := resolver.reserve(10, 20)
 			results <- result{rollback: rollback, err: err}
 			if err == nil {
@@ -110,7 +108,7 @@ func TestAggregateReservationConcurrentExactRollback(t *testing.T) {
 				rollback()
 				rollback() // idempotent
 			}
-		}()
+		})
 	}
 	successes := 0
 	for range goroutines {

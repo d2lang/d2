@@ -203,9 +203,7 @@ func TestBundledFontFaceClonesAreConcurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make(chan error, workers)
 	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			outline, err := source.Outline()
 			if err == nil {
 				var buffer sfnt.Buffer
@@ -225,7 +223,7 @@ func TestBundledFontFaceClonesAreConcurrent(t *testing.T) {
 				}
 			}
 			errs <- err
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)

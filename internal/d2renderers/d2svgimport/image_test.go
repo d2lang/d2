@@ -496,9 +496,7 @@ func TestImportNodeEmbeddedRasterCancellationAndConcurrentDeterminism(t *testing
 	outcomes := make(chan outcome, goroutines*iterations)
 	var group sync.WaitGroup
 	for worker := 0; worker < goroutines; worker++ {
-		group.Add(1)
-		go func() {
-			defer group.Done()
+		group.Go(func() {
 			for iteration := 0; iteration < iterations; iteration++ {
 				result, err := ImportNode(context.Background(), "concurrent-image.svg", source, generousImportLimits())
 				if err != nil {
@@ -509,7 +507,7 @@ func TestImportNodeEmbeddedRasterCancellationAndConcurrentDeterminism(t *testing
 				asset := result.Assets[primitive.Asset].(d2scene.RasterAsset)
 				outcomes <- outcome{id: primitive.Asset, digest: sha256.Sum256(asset.Data), metrics: result.Metrics}
 			}
-		}()
+		})
 	}
 	group.Wait()
 	close(outcomes)
