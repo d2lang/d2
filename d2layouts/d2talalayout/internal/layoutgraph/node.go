@@ -2446,11 +2446,7 @@ func (n *Node) moveNodeWithChildren(dx, dy float64) {
 		return
 	}
 	n.translate(dx, dy)
-	// The walk completes before the first descendant moves, as when the list
-	// was copied out first; moving changes no ownership the walk reads.
-	n.Graph.forEachDescendant(n, true, func(child *Node) {
-		child.translate(dx, dy)
-	})
+	n.Graph.translateDescendants(n, dx, dy)
 }
 
 func (n *Node) translate(dx, dy float64) {
