@@ -42,8 +42,8 @@ func previewBarCaps(ctx context.Context, input seedInput, seeds []int64, workers
 	// Leave room for the two orders to run with two workers each. Predict
 	// the full search only with twice the minimum crossing count, since
 	// ordinary finishing often uncrosses a nearly clean layout.
-	if !seedsRunConcurrently || workers < 5 || len(seeds) != 3 || !best.hasMetrics ||
-		best.metrics.InteriorCrossings < 2*fullBarCrossings || best.centeredBranches ||
+	if !seedsRunConcurrently || workers < 5 || len(seeds) != 3 || !best.has(seedHasMetrics) ||
+		best.metrics.InteriorCrossings < 2*fullBarCrossings || best.has(seedCenteredBranches) ||
 		len(best.graph.Nodes) > 120 || len(best.graph.Edges) > 180 ||
 		reserve.staggered || layoutgraph.HasTransactionWorkGuard(ctx) {
 		return nil
@@ -67,7 +67,7 @@ func finishWithBars(ctx, trimCtx context.Context, source *d2graph.Graph, input s
 	runParallelTasks(2, func(i int) {
 		if i == 0 {
 			err = finishLayout(context.WithValue(trimCtx, trialWorkersKey{}, 1), source, input, best)
-			if err != nil || best.hasMetrics && best.metrics.InteriorCrossings < fullBarCrossings {
+			if err != nil || best.has(seedHasMetrics) && best.metrics.InteriorCrossings < fullBarCrossings {
 				cancel()
 			}
 			return

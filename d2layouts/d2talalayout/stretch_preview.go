@@ -38,7 +38,7 @@ func (p *stretchPreview) prepare(ctx context.Context, input seedInput, current s
 			ok = false
 		}
 	}()
-	current.elasticAllowRelayout = true
+	current.flags |= seedElasticAllowRelayout
 	plan, err := planElasticStretch(ctx, input, current)
 	if err != nil || plan == nil || plan.feedback == nil {
 		return false

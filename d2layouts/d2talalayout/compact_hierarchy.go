@@ -44,7 +44,7 @@ func considerCompactHierarchy(ctx context.Context, input seedInput, incumbent se
 			}
 
 			candidate.seed = incumbent.seed
-			candidate.hierarchyOptions = opts
+			candidate.hierarchyOptions = &opts
 			return candidate, nil
 		})
 	}

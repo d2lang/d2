@@ -72,7 +72,7 @@ func finishKeywordOrders(ctx context.Context, graph *d2graph.Graph, input seedIn
 		before, bErr := selected.inspectQuality(ctx)
 		after, aErr := candidate.inspectQuality(ctx)
 		if bErr == nil && aErr == nil && after.InteriorCrossings <= before.InteriorCrossings {
-			candidate.elasticKeywordOrder = true
+			candidate.flags |= seedElasticKeywordOrder
 			*selected = candidate
 		}
 	}

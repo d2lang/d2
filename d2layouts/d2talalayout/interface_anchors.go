@@ -325,10 +325,10 @@ func evaluateAnchor(anchoredCtx context.Context, source *d2graph.Graph, input se
 		return out
 	}
 	elCtx := anchoredCtx
-	if cand.elasticTightGaps {
+	if cand.has(seedElasticTightGaps) {
 		elCtx = placement.WithTightGaps(elCtx)
 	}
-	if cand.elasticHerdRows {
+	if cand.has(seedElasticHerdRows) {
 		elCtx = placement.WithHerdRows(elCtx)
 	}
 	out.cand, out.err = considerElasticStretch(elCtx, source, input, cand)

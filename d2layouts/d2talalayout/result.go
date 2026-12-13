@@ -71,28 +71,24 @@ func compareArea(left, right float64) int {
 
 // seedResult is a successfully validated and scored local layout attempt.
 type seedResult struct {
-	fixedGapTargets      bool
-	horizontalSource     bool
-	directionEligible    bool
-	staggeredHerd        bool
-	noHerdHoles          bool
-	keywordOrderDiffers  bool
-	centeredBranches     bool
-	elasticAllowRelayout bool
-	elasticDirected      bool
-	elasticRefineRoutes  bool
-	elasticTightGaps     bool
-	elasticHerdRows      bool
-	elasticKeywordOrder  bool
-	hasMetrics           bool
-	hierarchyOptions     engine.LayoutOptions
-	seed                 int64
-	bindings             translation
-	graph                *layoutgraph.Graph
-	sequenceEdges        map[layoutgraph.EntityID]struct{}
-	score                layoutScore
-	metrics              quality.Metrics
-	resumeGaps           gapReplay
+	flags            seedFlags
+	hierarchyOptions *engine.LayoutOptions
+	seed             int64
+	bindings         translation
+	graph            *layoutgraph.Graph
+	sequenceEdges    map[layoutgraph.EntityID]struct{}
+	score            layoutScore
+	metrics          quality.Metrics
+	resumeGaps       gapReplay
+}
+
+// Most candidates have no hierarchy flags. Keep the optional settings
+// immutable and return a value copy before changing the next trial.
+func (r *seedResult) hierarchyTrialOptions() engine.LayoutOptions {
+	if r.hierarchyOptions == nil {
+		return engine.LayoutOptions{}
+	}
+	return *r.hierarchyOptions
 }
 
 // inspectQuality returns cached quality.Metrics when available for r.graph
@@ -101,7 +97,7 @@ func (r seedResult) inspectQuality(ctx context.Context) (quality.Metrics, error)
 	if err := ctx.Err(); err != nil {
 		return quality.Metrics{}, err
 	}
-	if r.hasMetrics {
+	if r.has(seedHasMetrics) {
 		return r.metrics, nil
 	}
 	return quality.Inspect(ctx, r.graph)
@@ -153,11 +149,58 @@ func evaluateSeedResult(ctx context.Context, input seedInput, graph *layoutgraph
 	}
 	hardDefects := metrics.NodeOverlaps + metrics.RouteObstructions
 	return seedResult{
-		hasMetrics:    true,
+		flags:         seedHasMetrics,
 		bindings:      input.bindings,
 		graph:         graph,
 		sequenceEdges: sequenceEdges,
 		score:         layoutScore{hardDefects: hardDefects, penalty: penalty, area: score.Area, skew: score.Skew},
 		metrics:       metrics,
 	}, nil
+}
+
+// Keep the per-candidate decisions together. In particular TinyGo expands
+// individual bool copies across trial boundaries into loads and stores.
+type seedFlags uint16
+
+const (
+	seedFixedGapTargets seedFlags = 1 << iota
+	seedHorizontalSource
+	seedDirectionEligible
+	seedStaggeredHerd
+	seedNoHerdHoles
+	seedKeywordOrderDiffers
+	seedCenteredBranches
+	seedElasticAllowRelayout
+	seedElasticDirected
+	seedElasticRefineRoutes
+	seedElasticTightGaps
+	seedElasticHerdRows
+	seedElasticKeywordOrder
+	seedHasMetrics
+)
+
+const seedPlacementFlags = seedHorizontalSource | seedDirectionEligible | seedStaggeredHerd
+
+// A geometry refinement keeps the placement and stretch decisions. Its
+// metrics and probes (including keyword order) belong to the new graph.
+func (r *seedResult) inheritPlacement(from *seedResult) {
+	const mask = seedPlacementFlags | seedCenteredBranches | seedElasticAllowRelayout |
+		seedElasticDirected | seedElasticRefineRoutes | seedElasticTightGaps | seedElasticHerdRows
+	r.seed = from.seed
+	r.copyFlags(from, mask)
+	r.hierarchyOptions = from.hierarchyOptions
+}
+
+func (r *seedResult) copyFlags(from *seedResult, mask seedFlags) {
+	r.flags = r.flags&^mask | from.flags&mask
+}
+
+func (r *seedResult) has(flag seedFlags) bool { return r.flags&flag != 0 }
+
+func (r *seedResult) set(flag seedFlags, yes bool) {
+	if yes {
+		r.flags |= flag
+	} else {
+		r.flags &^= flag
+	}
 }

@@ -234,7 +234,7 @@ type elasticPlan struct {
 func planElasticStretch(ctx context.Context, input seedInput, incumbent seedResult) (*elasticPlan, error) {
 	if incumbent.graph == nil ||
 		len(incumbent.graph.Nodes) > 120 || len(incumbent.graph.Edges) > 180 ||
-		incumbent.centeredBranches {
+		incumbent.has(seedCenteredBranches) {
 		return nil, nil
 	}
 
@@ -257,7 +257,7 @@ func planElasticStretch(ctx context.Context, input seedInput, incumbent seedResu
 	busExpansions := collectBusBarExpansions(incumbent.graph, measuredByID)
 	hasBusBarOpportunity := len(busExpansions) > 0
 
-	cleanWithoutBus := incumbent.elasticDirected ||
+	cleanWithoutBus := incumbent.has(seedElasticDirected) ||
 		(beforeSnap.hardDefects == 0 && beforeSnap.diags == 0 && beforeSnap.penalty <= 0.01) ||
 		(beforeSnap.hardDefects == 0 && beforeSnap.hidden == 0 && beforeSnap.diags == 0 &&
 			beforeSnap.crowded == 0 && beforeSnap.intCross == 0 && beforeSnap.crossings == 0 &&
@@ -457,7 +457,7 @@ func planElasticStretch(ctx context.Context, input seedInput, incumbent seedResu
 		}
 	}
 
-	if cleanWithoutBus || !anyFeedbackStretch || !incumbent.elasticAllowRelayout ||
+	if cleanWithoutBus || !anyFeedbackStretch || !incumbent.has(seedElasticAllowRelayout) ||
 		(len(incumbent.graph.NodeToTree) > 0 && len(incumbent.graph.Directions) == 0) {
 		feedbackCaps = nil
 	}
@@ -544,19 +544,9 @@ func stretchWithPreview(ctx context.Context, source *d2graph.Graph, input seedIn
 			}
 			return incumbent, beforeSnap, false, nil
 		}
-		cand.seed = incumbent.seed
-		cand.horizontalSource = incumbent.horizontalSource
-		cand.directionEligible = incumbent.directionEligible
-		cand.staggeredHerd = incumbent.staggeredHerd
-		cand.centeredBranches = incumbent.centeredBranches
-		cand.elasticAllowRelayout = incumbent.elasticAllowRelayout
-		cand.elasticDirected = incumbent.elasticDirected
-		cand.elasticRefineRoutes = incumbent.elasticRefineRoutes
-		cand.elasticTightGaps = incumbent.elasticTightGaps
-		cand.elasticHerdRows = incumbent.elasticHerdRows
-		cand.hierarchyOptions = incumbent.hierarchyOptions
+		cand.inheritPlacement(&incumbent)
 
-		finished, err := finishSelectedLayout(ctx, source, input, cand, incumbent.elasticRefineRoutes)
+		finished, err := finishSelectedLayout(ctx, source, input, cand, incumbent.has(seedElasticRefineRoutes))
 		if err != nil {
 			if isContextCancelErr(ctx, err) {
 				return seedResult{}, elasticQualitySnapshot{}, false, err
@@ -570,17 +560,8 @@ func stretchWithPreview(ctx context.Context, source *d2graph.Graph, input seedIn
 			}
 			return incumbent, beforeSnap, false, nil
 		}
-		cand.seed = incumbent.seed
-		cand.horizontalSource = incumbent.horizontalSource
-		cand.directionEligible = incumbent.directionEligible
-		cand.staggeredHerd = incumbent.staggeredHerd
-		cand.centeredBranches = finished.centeredBranches
-		cand.elasticAllowRelayout = incumbent.elasticAllowRelayout
-		cand.elasticDirected = incumbent.elasticDirected
-		cand.elasticRefineRoutes = incumbent.elasticRefineRoutes
-		cand.elasticTightGaps = incumbent.elasticTightGaps
-		cand.elasticHerdRows = incumbent.elasticHerdRows
-		cand.hierarchyOptions = incumbent.hierarchyOptions
+		cand.inheritPlacement(&incumbent)
+		cand.set(seedCenteredBranches, finished.has(seedCenteredBranches))
 
 		snap, err := snapshotElasticQuality(ctx, cand)
 		if err != nil {
@@ -602,14 +583,14 @@ func stretchWithPreview(ctx context.Context, source *d2graph.Graph, input seedIn
 		// Candidate 0: Multi-port OVG reroute with 0px node growth.
 		if !plan.clean && plan.busy {
 			jobs = append(jobs, func() (*layoutgraph.Graph, error) {
-				return engine.MultiPortRerouteCandidate(candCtx, incumbent.graph, incumbent.elasticDirected)
+				return engine.MultiPortRerouteCandidate(candCtx, incumbent.graph, incumbent.has(seedElasticDirected))
 			})
 		}
 
 		// Candidate A: Label-safe corridor elastic stretch (0 container growth).
 		if !plan.clean {
 			jobs = append(jobs, func() (*layoutgraph.Graph, error) {
-				return engine.CorridorStretchCandidate(candCtx, incumbent.graph, input.graph, incumbent.elasticDirected)
+				return engine.CorridorStretchCandidate(candCtx, incumbent.graph, input.graph, incumbent.has(seedElasticDirected))
 			})
 		}
 
@@ -620,7 +601,7 @@ func stretchWithPreview(ctx context.Context, source *d2graph.Graph, input seedIn
 		}
 		if len(candBExp) > 0 {
 			jobs = append(jobs, func() (*layoutgraph.Graph, error) {
-				return engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, candBExp, incumbent.elasticDirected)
+				return engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, candBExp, incumbent.has(seedElasticDirected))
 			})
 		}
 
@@ -628,7 +609,7 @@ func stretchWithPreview(ctx context.Context, source *d2graph.Graph, input seedIn
 		// apply cleanly (prevents an unrelated hub stretch from blocking a bus bar).
 		if !plan.clean && len(plan.bus) > 0 && len(candBExp) > len(plan.bus) {
 			jobs = append(jobs, func() (*layoutgraph.Graph, error) {
-				return engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, plan.bus, incumbent.elasticDirected)
+				return engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, plan.bus, incumbent.has(seedElasticDirected))
 			})
 		}
 
@@ -637,7 +618,7 @@ func stretchWithPreview(ctx context.Context, source *d2graph.Graph, input seedIn
 		// on uncrowded leaves from introducing crossings and blocking hub relief).
 		if !plan.clean && len(plan.crowded) > 0 && len(candBExp) > len(plan.crowded) {
 			jobs = append(jobs, func() (*layoutgraph.Graph, error) {
-				return engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, plan.crowded, incumbent.elasticDirected)
+				return engine.StretchElasticCandidate(candCtx, incumbent.graph, input.graph, plan.crowded, incumbent.has(seedElasticDirected))
 			})
 		}
 
@@ -717,7 +698,7 @@ func stretchWithPreview(ctx context.Context, source *d2graph.Graph, input seedIn
 		// in-place bus-bar stretch on best before returning.
 		if best.graph != incumbent.graph {
 			if postBus := collectBusBarExpansions(best.graph, plan.measured); len(postBus) > 0 {
-				graphBus, errBus := engine.StretchElasticCandidate(candCtx, best.graph, input.graph, postBus, incumbent.elasticDirected)
+				graphBus, errBus := engine.StretchElasticCandidate(candCtx, best.graph, input.graph, postBus, incumbent.has(seedElasticDirected))
 				if errBus != nil {
 					if isContextCancelErr(ctx, errBus) {
 						return seedResult{}, errBus

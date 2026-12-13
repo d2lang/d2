@@ -72,7 +72,7 @@ func TestFinishSelectedLayoutIncludesNestedAnchorCrossingsInPenalty(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.hasMetrics {
+	if !got.has(seedHasMetrics) {
 		t.Fatalf("expected finishSelectedLayout to populate metrics")
 	}
 	wantPenalty := evalScore.Penalty + float64(anchorCrossings)

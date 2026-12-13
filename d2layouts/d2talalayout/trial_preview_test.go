@@ -57,7 +57,7 @@ App.j -- Store.a
 App.a -- Store.j`)
 	// Set the scheduling signal explicitly so improving the first placement
 	// cannot silently disable the test.
-	best.hasMetrics = true
+	best.flags |= seedHasMetrics
 	best.metrics.InteriorCrossings = 2
 	best.metrics.CrossContainerCrossings = 2
 
@@ -181,7 +181,7 @@ func TestLikelyStableAnchors(t *testing.T) {
 		}
 	}
 	check("no pending changes", true)
-	best.fixedGapTargets = true
+	best.flags |= seedFixedGapTargets
 	check("pending gaps", false)
 	best.metrics.HiddenTerminals = 1
 	best.metrics.Detour = 2

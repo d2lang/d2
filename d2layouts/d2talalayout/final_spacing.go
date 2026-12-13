@@ -230,7 +230,7 @@ func refineSpacing(ctx context.Context, input seedInput, best seedResult, passes
 	best.sequenceEdges = candidate.sequenceEdges
 	best.score = candidate.score
 	best.metrics = candidate.metrics
-	best.hasMetrics = candidate.hasMetrics
+	best.set(seedHasMetrics, candidate.has(seedHasMetrics))
 	return best, nil
 }
 

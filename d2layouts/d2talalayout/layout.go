@@ -206,12 +206,12 @@ func runLocalSeedOptions(
 		return attempt
 	}
 	attempt.result, attempt.err = evaluateSeedResult(ctx, input, laidOut)
-	attempt.result.horizontalSource = orientation.SourceEligible
-	attempt.result.directionEligible = orientation.DirectionEligible
-	attempt.result.staggeredHerd = herds.Staggered
-	attempt.result.noHerdHoles = !herds.CanClose
-	attempt.result.fixedGapTargets = !tightProbe.CanDiffer
-	attempt.result.keywordOrderDiffers = keywordProbe.CanDiffer
+	attempt.result.set(seedHorizontalSource, orientation.SourceEligible)
+	attempt.result.set(seedDirectionEligible, orientation.DirectionEligible)
+	attempt.result.set(seedStaggeredHerd, herds.Staggered)
+	attempt.result.set(seedNoHerdHoles, !herds.CanClose)
+	attempt.result.set(seedFixedGapTargets, !tightProbe.CanDiffer)
+	attempt.result.set(seedKeywordOrderDiffers, keywordProbe.CanDiffer)
 	attempt.result.resumeGaps = replay
 	return attempt
 }
@@ -440,7 +440,7 @@ func finishConfigured(workCtx context.Context, graph *d2graph.Graph, input seedI
 		// ordinary path can use the same resize preview through both passes.
 		var stretch *stretchPreview
 		trimCtx := workCtx
-		if seedsRunConcurrently && concurrency >= 2 && !best.keywordOrderDiffers && !layoutgraph.HasTransactionWorkGuard(workCtx) {
+		if seedsRunConcurrently && concurrency >= 2 && !best.has(seedKeywordOrderDiffers) && !layoutgraph.HasTransactionWorkGuard(workCtx) {
 			stretch = new(stretchPreview)
 			trimCtx = context.WithValue(workCtx, stretchPreviewKey{}, stretch)
 		}
@@ -464,13 +464,13 @@ func finishConfigured(workCtx context.Context, graph *d2graph.Graph, input seedI
 			return err
 		}
 		elasticCtx := barCtx
-		if best.elasticTightGaps {
+		if best.has(seedElasticTightGaps) {
 			elasticCtx = placement.WithTightGaps(elasticCtx)
 		}
-		if best.elasticHerdRows {
+		if best.has(seedElasticHerdRows) {
 			elasticCtx = placement.WithHerdRows(elasticCtx)
 		}
-		if best.elasticKeywordOrder {
+		if best.has(seedElasticKeywordOrder) {
 			elasticCtx = hierarchy.WithKeywordOrder(elasticCtx)
 		}
 		preElastic = best
@@ -554,7 +554,7 @@ func finishConfigured(workCtx context.Context, graph *d2graph.Graph, input seedI
 // Where the selected attempt found a keyworded scope that both sweeps order
 // with fewer crossings, it runs them for both orders (finishKeywordOrders).
 func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput, selected *seedResult) error {
-	if selected.keywordOrderDiffers {
+	if selected.has(seedKeywordOrderDiffers) {
 		return finishKeywordOrders(workCtx, graph, input, selected)
 	}
 	return finishPasses(workCtx, graph, input, selected)
@@ -753,11 +753,11 @@ func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput
 	if err != nil {
 		return err
 	}
-	best.elasticAllowRelayout = allowRelayout
-	best.elasticDirected = directedWon
-	best.elasticRefineRoutes = refineRoutes
-	best.elasticTightGaps = tightGapsWon
-	best.elasticHerdRows = herdRowsWon
+	best.set(seedElasticAllowRelayout, allowRelayout)
+	best.set(seedElasticDirected, directedWon)
+	best.set(seedElasticRefineRoutes, refineRoutes)
+	best.set(seedElasticTightGaps, tightGapsWon)
+	best.set(seedElasticHerdRows, herdRowsWon)
 	*selected = best
 	return nil
 }
