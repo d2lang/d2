@@ -97,6 +97,26 @@ in `handshake` has ID `handshake.(alice -> bob)[0]`. The first such message
 outside the frame has ID `(alice -> bob)[0]`. Inserting another message in
 `handshake` preserves the root message’s ID.
 
+An imported group keeps its place in the timeline. Save the following
+group as `attempt.d2`.
+
+```d2
+shape: edge-group
+Client -> API: Upload
+API -> Client: Timeout {style.stroke-dash: 3}
+```
+
+In the importing file, the status check appears between attempts. The
+override changes only the second reply.
+
+```d2
+shape: sequence-diagram
+First: @attempt
+Client -> API: Check status
+Second: @attempt
+Second.(API -> Client)[0].label: Stored
+```
+
 For a group assigned from a map variable such as `handshake: ${template}`,
 D2 resolves indexed message styles before expanding the variable. Put the
 style in the template, or import the group from a D2 file when each instance
@@ -126,6 +146,19 @@ The next gap starts at receipt. For example, `a -> b: Send {height: 24; vertical
 followed by `b -> c: Forward` puts the start of Forward at the tip of Send.
 Use `vertical-gap` alone to change the space after a horizontal message.
 
+### Self-calls
+
+`Worker -> Worker.audit: Inspect` and `Worker.audit <- Worker: Inspect`
+draw the same loop. Time runs down the page, so the arrow enters the
+audit activation on the lower leg. Use `source-arrowhead` and
+`target-arrowhead` to label the two ends. The loop grows to fit both labels.
+
+```d2
+shape: sequence-diagram
+API -> API.auth: Validate token {source-arrowhead: raw; target-arrowhead: valid}
+API.auth -> Store: Read profile
+```
+
 ### Parallel messages and waits
 
 Use an ordinary `edge-group` to frame related work. Its title is free text.
@@ -139,7 +172,7 @@ Stock
 Checkout
 Risk
 
-In parallel {
+In parallel: {
   shape: edge-group
   Checkout -> Stock: Check stock {vertical-gap: 0}
   Checkout -> Risk: Check risk
@@ -215,10 +248,18 @@ An actor's descendants have an explicit role:
 Actors with `shape: class` or `shape: sql-table` retain their ordinary member or
 column syntax. Give a child an explicit shape to create a timeline item instead.
 
-Spans can nest, such as `api.request.query`. A span's identifier is hidden by
-default. A caption normally sits to the right of the bar. If a message or frame
-caption would cover it, D2 tries the other side before opening a local gap.
-An explicit `label.near` fixes its position. An inside position,
+Spans can nest, such as `api.request.query`. Sibling spans that overlap in
+time appear side by side. Each message connects to its own bar. In
+[this example](examples/sequence-v2/concurrent.d2), Web reads a profile
+while Mobile changes the avatar. Both operations use the same API.
+
+![Overlapping Read and Save activations on the API lifeline with separate replies to Web and Mobile](examples/sequence-v2/concurrent.svg)
+
+A span's identifier is hidden by default. A caption normally sits to the
+right of the bar. If a message or frame caption would cover it, D2 tries
+the other side before opening a local gap. When an event or a repeated
+actor header covers the middle of the bar, D2 can place the caption
+near either end. An explicit `label.near` fixes its position. An inside position,
 such as `top-left`, widens the bar to fit its label:
 
 ```d2
