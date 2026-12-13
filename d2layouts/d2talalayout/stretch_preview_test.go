@@ -3,7 +3,10 @@ package d2talalayout
 import (
 	"context"
 	"maps"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
@@ -75,4 +78,34 @@ a -- e -- f -- g -- a`)
 	if q.graph != nil {
 		t.Fatal("kept the cancelled result")
 	}
+}
+
+func TestAnchorStretchReleasesWorkers(t *testing.T) {
+	if !seedsRunConcurrently {
+		t.Skip("requires concurrent trials")
+	}
+	synctest.Test(t, func(t *testing.T) {
+		var spare atomic.Int32
+		spare.Store(1)
+		ctx := context.WithValue(t.Context(), trialWorkersKey{}, 1)
+		ctx = context.WithValue(ctx, anchorSpareKey{}, &spare)
+		start := time.Now()
+		var starts [4]time.Duration
+		var calls [4]int
+		if !runStretchTrials(ctx, 4, new(layoutgraph.Graph), func(i int) {
+			calls[i]++
+			starts[i] = time.Since(start)
+			time.Sleep(time.Duration(i+1) * time.Second)
+			if i == 1 && spare.Load() != 1 {
+				t.Error("kept borrowed worker until the whole batch finished")
+			}
+		}) {
+			t.Fatal("skipped anchor trials")
+		}
+		// The worker on job 2 finishes after 3s and takes job 1. The worker on job 3
+		// finishes a second later and can help another anchor immediately.
+		if starts != [4]time.Duration{5 * time.Second, 3 * time.Second, 0, 0} || calls != [4]int{1, 1, 1, 1} || spare.Load() != 1 {
+			t.Fatalf("starts=%v calls=%v idle=%d", starts, calls, spare.Load())
+		}
+	})
 }

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"math"
 	"sort"
+	"sync"
+	"sync/atomic"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
@@ -490,6 +492,35 @@ func considerElasticStretch(
 	return stretchWithPreview(ctx, source, input, incumbent, nil)
 }
 
+// The last job can be a complete layout. Start there, and return each
+// borrowed worker as soon as its job finishes so another anchor can use
+// it. The caller still compares results and handles errors in plan order.
+func runStretchTrials(ctx context.Context, n int, shared *layoutgraph.Graph, run func(int)) bool {
+	spare, _ := ctx.Value(anchorSpareKey{}).(*atomic.Int32)
+	if spare == nil {
+		return runParallelTrials(ctx, n, shared, run)
+	}
+	if !seedsRunConcurrently || n < 2 || layoutgraph.HasTransactionWorkGuard(ctx) {
+		return false
+	}
+	shared.MarkSharedInput()
+	var work sync.WaitGroup
+	defer work.Wait()
+	for i := n - 1; i >= 0; i-- {
+		// Keep a job for the anchor's own worker. If a sibling releases a
+		// slot while this worker is busy, the next job can still borrow it.
+		if idle := spare.Load(); i > 0 && idle > 0 && spare.CompareAndSwap(idle, idle-1) {
+			work.Go(func() {
+				defer spare.Add(1)
+				run(i)
+			})
+		} else {
+			run(i)
+		}
+	}
+	return true
+}
+
 func stretchWithPreview(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, preview *stretchPreview) (seedResult, error) {
 	plan, err := planElasticStretch(ctx, input, incumbent)
 	if err != nil {
@@ -660,7 +691,7 @@ func stretchWithPreview(ctx context.Context, source *d2graph.Graph, input seedIn
 				outcomes[i].snap = snap
 				outcomes[i].valid = valid
 			}
-			if !runParallelTrials(candCtx, len(jobs), incumbent.graph, runOne) {
+			if !runStretchTrials(candCtx, len(jobs), incumbent.graph, runOne) {
 				for i := range jobs {
 					runOne(i)
 					if outcomes[i].panicked || outcomes[i].cancelErr != nil {
