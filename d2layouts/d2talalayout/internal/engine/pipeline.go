@@ -143,8 +143,9 @@ type LayoutOptions struct {
 	skipDirectedSplitJoins   bool
 	// PreGapCheckpoint, when non-nil, captures the exact pipeline state before
 	// GapNormalization whenever KeepPreGap is nil or returns true after
-	// GapNormalization completes.
-	PreGapCheckpoint **PreGapCheckpoint
+	// GapNormalization completes. A nil value resets the caller before
+	// each attempt, including a retry without directed split / joins.
+	PreGapCheckpoint func(*PreGapCheckpoint)
 	KeepPreGap       func() bool
 }
 
@@ -196,7 +197,7 @@ type pipeline struct {
 	prescaleCaps        map[layoutgraph.EntityID]placement.AxisPrescale
 	preGapSource        *layoutgraph.Graph
 	preGapOptions       LayoutOptions
-	preGapOut           **PreGapCheckpoint
+	preGapOut           func(*PreGapCheckpoint)
 	keepPreGap          func() bool
 }
 
@@ -621,11 +622,13 @@ func (p *pipeline) runStagesFrom(ctx context.Context, startStage int, resumeChec
 		if stageIndex == gapNormalizationStageIndex {
 			if pendingPreGap != nil {
 				if p.keepPreGap == nil || p.keepPreGap() {
+					pendingPreGap.options.PreGapCheckpoint = nil
+					pendingPreGap.options.KeepPreGap = nil
 					pendingPreGap.postGapBoxes = captureGraphBoxesBits(p.graph)
 					pendingPreGap.postGapAlignAxesNeeded = p.alignAxesNeeded
 					pendingPreGap.postGapCellSizeBits = math.Float64bits(p.graph.CellSize)
 					pendingPreGap.postGapRoutingCosts = p.graph.RoutingCosts()
-					*p.preGapOut = pendingPreGap
+					p.preGapOut(pendingPreGap)
 				}
 				pendingPreGap = nil
 			}
@@ -644,12 +647,12 @@ func (p *pipeline) runStagesFrom(ctx context.Context, startStage int, resumeChec
 
 var errPreGapIdentical = fmt.Errorf("pre-gap checkpoint unchanged after GapNormalization")
 
-// ResumeFromPreGap resumes a layout from a PreGapCheckpoint captured right
+// Resume resumes a layout from a PreGapCheckpoint captured right
 // before GapNormalization. It consumes cp.graph. If GapNormalization leaves
 // every node box, cell size, routing cost, and alignAxesNeeded flag bit-for-bit
 // identical to the ordinary pass, it returns (nil, true, nil) so the caller can
 // skip stages 12..36 completely.
-func ResumeFromPreGap(ctx context.Context, cp *PreGapCheckpoint) (*layoutgraph.Graph, bool, error) {
+func (cp *PreGapCheckpoint) Resume(ctx context.Context) (*layoutgraph.Graph, bool, error) {
 	if ctx == nil {
 		return nil, false, fmt.Errorf("TALA Autolayout requires a context")
 	}
@@ -691,8 +694,6 @@ func ResumeFromPreGap(ctx context.Context, cp *PreGapCheckpoint) (*layoutgraph.G
 		if p.retrySplitJoin && !cp.options.skipDirectedSplitJoins && !cp.options.CompactHierarchySpacing && cp.source != nil {
 			retryOpts := cp.options
 			retryOpts.skipDirectedSplitJoins = true
-			retryOpts.PreGapCheckpoint = nil
-			retryOpts.KeepPreGap = nil
 			g, retryErr := Layout(ctx, cp.source, retryOpts)
 			return g, false, retryErr
 		}
@@ -734,7 +735,7 @@ func Layout(ctx context.Context, graph *layoutgraph.Graph, options LayoutOptions
 			return nil, err
 		}
 		if options.PreGapCheckpoint != nil {
-			*options.PreGapCheckpoint = nil
+			options.PreGapCheckpoint(nil)
 		}
 		attempt, err := runLayoutWithSource(ctx, workspace, graph, options, pipelineInstrumentation{}, false)
 		if err != nil {

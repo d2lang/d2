@@ -186,9 +186,18 @@ func runLocalSeedOptions(
 	}
 	trialCtx = engine.WrapFastContext(trialCtx)
 	opts := engine.LayoutOptions{Seed: seed, CheckPlacement: check}
-	var preGap *engine.PreGapCheckpoint
+	var replay gapReplay
 	if capturePreGap && !layoutgraph.HasTransactionWorkGuard(ctx) {
-		opts.PreGapCheckpoint = &preGap
+		// An anchor finishes every initial seed. Other trials wait for seed
+		// selection before spending a worker on an alternative spacing.
+		var ahead *anchorGapReplay
+		if seedsRunConcurrently && check == nil {
+			if spare, _ := ctx.Value(anchorSpareKey{}).(*atomic.Int32); spare != nil {
+				ahead = &anchorGapReplay{spare: spare}
+				defer ahead.work.Wait()
+			}
+		}
+		opts.PreGapCheckpoint = func(cp *engine.PreGapCheckpoint) { replay = ahead.start(ctx, cp) }
 		opts.KeepPreGap = func() bool { return tightProbe.CanDiffer }
 	}
 	laidOut, err := runSeedWithOptions(trialCtx, input, opts)
@@ -203,7 +212,7 @@ func runLocalSeedOptions(
 	attempt.result.noHerdHoles = !herds.CanClose
 	attempt.result.fixedGapTargets = !tightProbe.CanDiffer
 	attempt.result.keywordOrderDiffers = keywordProbe.CanDiffer
-	attempt.result.preGapCheckpoint = preGap
+	attempt.result.resumeGaps = replay
 	return attempt
 }
 
