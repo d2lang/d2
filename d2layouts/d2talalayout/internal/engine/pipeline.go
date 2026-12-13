@@ -422,6 +422,7 @@ func (p *pipeline) runGraphRouting(ctx context.Context, workLimit *uint64) (err 
 		RoutesPreviouslyCompleted: p.edgeRoutingComplete,
 		Observer:                  p.routeObserver(ctx),
 		CompletionObserver:        p,
+		RecycleOVG:                !p.storeSnapshots,
 	}
 	var routingComplete bool
 	if workLimit == nil {

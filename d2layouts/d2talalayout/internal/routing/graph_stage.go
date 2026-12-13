@@ -30,6 +30,9 @@ type GraphRouteOptions struct {
 	RoutesPreviouslyCompleted bool
 	Observer                  SubgraphRouteObserver
 	CompletionObserver        RouteCompletionObserver
+	// RecycleOVG permits reuse after SubgraphRouted. The observer must
+	// retain neither the graph nor any of its nodes, points, or edges.
+	RecycleOVG bool
 }
 
 // RouteGraph runs the complete graph-routing stage. The returned boolean is
@@ -192,6 +195,9 @@ func RouteGraphWithWorkLimit(ctx context.Context, graph *layoutgraph.Graph, opti
 				if err := options.Observer.SubgraphRouted(ovg); err != nil {
 					return err
 				}
+			}
+			if options.RecycleOVG {
+				ovg.recycle()
 			}
 		}
 

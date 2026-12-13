@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/typedpool"
 
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
@@ -35,8 +36,10 @@ type OVG struct {
 
 	// Chunks that Connect and the intersection sweep carve edges and nodes
 	// from, instead of one allocation each.
-	edgeSlab []OVGEdge
-	nodeSlab []ovgNodeWithPoint
+	slabs                              []*ovgSlab
+	nodeChunks, edgeChunks, listChunks int
+	edgeSlab                           []OVGEdge
+	nodeSlab                           []ovgNodeWithPoint
 	// edgeListSlab holds the first four slots of nodes' edge lists.
 	edgeListSlab []*OVGEdge
 
@@ -62,10 +65,53 @@ type ovgNodeWithPoint struct {
 
 const ovgSlabSize = 256
 
+// Each interior intersection in a rectangular grid accounts for two
+// edges and four adjacency slots. Allocate them together, but advance
+// each cursor independently to accommodate irregular grids.
+type ovgSlab struct {
+	nodes [ovgSlabSize]ovgNodeWithPoint
+	edges [2 * ovgSlabSize]OVGEdge
+	lists [4 * ovgSlabSize]*OVGEdge
+}
+
+func (g *OVG) slab(index int) *ovgSlab {
+	if index == len(g.slabs) {
+		g.slabs = append(g.slabs, new(ovgSlab))
+	}
+	return g.slabs[index]
+}
+
+var ovgPool = typedpool.New(func() *OVG { return new(OVG) })
+
+// recycle returns the OVG after all workers have joined and route points
+// have been copied out. Keep only cleared storage. In particular, ports,
+// caches, and the build guard must not keep the layout graph alive.
+func (g *OVG) recycle() {
+	// Cap the retained slabs at roughly 3.5 MiB on native targets.
+	const limit = min(maxPooledRouteSearchNodes, 16384)
+	if cap(g.Nodes) > limit || cap(g.Edges) > 2*limit || len(g.OccupiedPoints) > limit || len(g.slabs) > limit/ovgSlabSize {
+		return
+	}
+	for _, s := range g.slabs[:max(g.nodeChunks, g.edgeChunks, g.listChunks)] {
+		*s = ovgSlab{}
+	}
+	clear(g.OccupiedPoints)
+	clear(g.Nodes)
+	clear(g.Edges)
+	*g = OVG{
+		slabs:          g.slabs,
+		Nodes:          g.Nodes[:0],
+		Edges:          g.Edges[:0],
+		OccupiedPoints: g.OccupiedPoints,
+	}
+	ovgPool.Put(g)
+}
+
 // newSlabEdge is NewOVGEdge(from, to) carved from the OVG's edge chunk.
 func (g *OVG) newSlabEdge(from, to *OVGNode) *OVGEdge {
 	if len(g.edgeSlab) == 0 {
-		g.edgeSlab = make([]OVGEdge, ovgSlabSize)
+		g.edgeSlab = g.slab(g.edgeChunks).edges[:]
+		g.edgeChunks++
 	}
 	edge := &g.edgeSlab[0]
 	g.edgeSlab = g.edgeSlab[1:]
@@ -77,7 +123,8 @@ func (g *OVG) newSlabEdge(from, to *OVGNode) *OVGEdge {
 // chunk; the point lives next to the node.
 func (g *OVG) newSlabNode(x, y float64) *OVGNode {
 	if len(g.nodeSlab) == 0 {
-		g.nodeSlab = make([]ovgNodeWithPoint, ovgSlabSize)
+		g.nodeSlab = g.slab(g.nodeChunks).nodes[:]
+		g.nodeChunks++
 	}
 	slot := &g.nodeSlab[0]
 	g.nodeSlab = g.nodeSlab[1:]
@@ -92,7 +139,8 @@ func (g *OVG) newSlabNode(x, y float64) *OVGNode {
 // slots.
 func (g *OVG) newEdgeList() []*OVGEdge {
 	if len(g.edgeListSlab) < 4 {
-		g.edgeListSlab = make([]*OVGEdge, 4*ovgSlabSize)
+		g.edgeListSlab = g.slab(g.listChunks).lists[:]
+		g.listChunks++
 	}
 	list := g.edgeListSlab[:0:4]
 	g.edgeListSlab = g.edgeListSlab[4:]
@@ -196,20 +244,26 @@ func NewOVG(nodesInsideBoundingBox []*layoutgraph.Node) *OVG {
 }
 
 func newBuildOVG(nodesInsideBoundingBox []*layoutgraph.Node, guard *ovgBuildGuard) *OVG {
+	return new(OVG).initBuild(nodesInsideBoundingBox, guard)
+}
+
+func (ovg *OVG) initBuild(nodesInsideBoundingBox []*layoutgraph.Node, guard *ovgBuildGuard) *OVG {
 	n := len(nodesInsideBoundingBox)
 	estNodes := max(32, n*8)
 	estLines := max(16, n*2)
-	ovg := &OVG{
-		NodesInsideBoundingBox: nodesInsideBoundingBox,
-		Nodes:                  make([]*OVGNode, 0, estNodes),
-		Edges:                  make([]*OVGEdge, 0, estNodes*2),
-		Ports:                  make(map[*layoutgraph.Node][]*OVGNode, max(4, n)),
-		Centers:                make(map[*layoutgraph.Node]*OVGNode, max(4, n)),
-		OccupiedPoints:         make(map[geo.Point]*OVGNode, estNodes),
-		VerticalEdges:          make(map[float64][]*OVGEdge, estLines),
-		HorizontalEdges:        make(map[float64][]*OVGEdge, estLines),
-		buildGuard:             guard,
+	if cap(ovg.Nodes) < estNodes {
+		ovg.Nodes = make([]*OVGNode, 0, estNodes)
+		ovg.OccupiedPoints = make(map[geo.Point]*OVGNode, estNodes)
 	}
+	if cap(ovg.Edges) < estNodes*2 {
+		ovg.Edges = make([]*OVGEdge, 0, estNodes*2)
+	}
+	ovg.NodesInsideBoundingBox = nodesInsideBoundingBox
+	ovg.Ports = make(map[*layoutgraph.Node][]*OVGNode, max(4, n))
+	ovg.Centers = make(map[*layoutgraph.Node]*OVGNode, max(4, n))
+	ovg.VerticalEdges = make(map[float64][]*OVGEdge, estLines)
+	ovg.HorizontalEdges = make(map[float64][]*OVGEdge, estLines)
+	ovg.buildGuard = guard
 	return ovg
 }
 
@@ -270,7 +324,7 @@ func buildOVGFromGraphWithGuardSteps(g *layoutgraph.Graph, nearbyNodes []*layout
 		}
 	}
 
-	ovg := newBuildOVG(orthogonalNodes, guard)
+	ovg := ovgPool.Get().initBuild(orthogonalNodes, guard)
 	if err := ovg.addPorts(g, guard); err != nil {
 		return nil, err
 	}
@@ -2395,10 +2449,12 @@ func (ovg *OVG) connectNodes(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 	if err != nil {
 		return err
 	}
-	// we need to copy existing edges (e.g., we already connect the nodes when adding tunnels)
-	edges := make([]*OVGEdge, len(ovg.Edges), edgeCapacity)
-	copy(edges, ovg.Edges)
-	ovg.Edges = edges
+	// Keep any existing edges (e.g. tunnels) if the slice needs to grow.
+	if cap(ovg.Edges) < edgeCapacity {
+		edges := make([]*OVGEdge, len(ovg.Edges), edgeCapacity)
+		copy(edges, ovg.Edges)
+		ovg.Edges = edges
+	}
 	boundingNodes := layoutgraph.Nodes(ovg.NodesInsideBoundingBox)
 	fixedOverlaps, err := ovg.fixedOverlapsForBuild(g, boundingNodes, guard)
 	if err != nil {

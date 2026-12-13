@@ -1594,12 +1594,9 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 	pq := &scratch.queue
 	pq.reset()
 
-	// Each node can be visited twice -- once from each direction. Seed the
-	// vertical state first to make the equal-cost source preference explicit.
+	// The source has no incoming span. Both axes would relax exactly
+	// the same neighbors without a turn penalty, so seed it only once.
 	if _, err := pq.push(0, sourceIdx, false, work); err != nil {
-		return nil, 0, err
-	}
-	if _, err := pq.push(0, sourceIdx, true, work); err != nil {
 		return nil, 0, err
 	}
 
@@ -2438,22 +2435,11 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 				router.touchedCount++
 			}
 
-			// Horizontal path
+			// A better arrival changes nothing at the old predecessor.
+			// Each finite predecessor state has its own queue entry or
+			// has already been expanded; an infinite one cannot improve a path.
 			if isHorizStep {
 				if maybeNewDistance < adjState.horizontalDistance {
-					// If we already visited this node horizontally, enqueue the current hop
-					// to potentially be revisited
-					if prevHop := adjState.horizontalHop; prevHop >= 0 {
-						if _, err := pq.push(
-							states[prevHop].horizontalDistance,
-							prevHop,
-							true,
-							work,
-						); err != nil {
-							return nil, 0, err
-						}
-					}
-
 					// Create or update entry
 					if adjState.horizontalEntry < 0 {
 						horizontalEntry, err := pq.push(maybeNewDistance, adjIdx, true, work)
@@ -2470,21 +2456,8 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 					adjState.horizontalDistance = maybeNewDistance
 					adjState.horizontalHop = leastNodeIdx
 				}
-			} else { // Vertical path
+			} else {
 				if maybeNewDistance < adjState.verticalDistance {
-					// If we already visited this node vertically, enqueue the current hop
-					// to potentially be revisited
-					if prevHop := adjState.verticalHop; prevHop >= 0 {
-						if _, err := pq.push(
-							states[prevHop].verticalDistance,
-							prevHop,
-							false,
-							work,
-						); err != nil {
-							return nil, 0, err
-						}
-					}
-
 					// Create or update entry
 					if adjState.verticalEntry < 0 {
 						verticalEntry, err := pq.push(maybeNewDistance, adjIdx, false, work)
