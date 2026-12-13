@@ -683,7 +683,8 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 			// Distinguish an explicit transparent code panel from the default.
 			connection.Fill = color.None
 		}
-	} else if edge.Language == "" && connection.SequenceRole != "divider" && connection.SequenceRole != "lifeline" && !isRootFillTransparent(edge) {
+	} else if (edge.Language == "" && connection.SequenceRole != "divider" && connection.SequenceRole != "lifeline" ||
+		edge.Language == "markdown" && connection.SequenceRole == "message") && !isRootFillTransparent(edge) {
 		connection.Fill = color.N7
 		connection.FillOpacity = d2target.DEFAULT_LABEL_FILL_OPACITY
 	}
