@@ -220,6 +220,11 @@ Worker.job -> Queue: CSV ready {style.stroke-dash: 3}
 Queue -> Worker.delete: Retire
 ```
 
+In the [checkout example](examples/sequence-v2/checkout.d2), Checkout waits
+for stock and risk checks, then creates a worker to confirm the order.
+
+![Parallel checks followed by worker creation, a confirmation and deletion](examples/sequence-v2/checkout.svg)
+
 Both boundaries are optional. Without creation the actor starts at the top.
 Without deletion the lifeline continues to the bottom. The arrow can point
 either way in the source, for example `Worker.create <- Queue: Start`. An
