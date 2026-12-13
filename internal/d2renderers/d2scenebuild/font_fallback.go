@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -482,11 +483,8 @@ func (b *builder) shapeTextRuns(references []*sceneTextReference) error {
 			for _, id := range text.Fallbacks {
 				duplicate := false
 				if seen == nil {
-					for _, existing := range ids {
-						if existing == id {
-							duplicate = true
-							break
-						}
+					if slices.Contains(ids, id) {
+						duplicate = true
 					}
 					if !duplicate && len(ids) == len(idScratch) {
 						seen = make(map[d2scene.AssetID]struct{}, faceCapacity)
@@ -887,10 +885,8 @@ func fontRuneIsDefaultIgnorable(value rune) bool {
 }
 
 func appendUniqueAssetID(values []d2scene.AssetID, value d2scene.AssetID) []d2scene.AssetID {
-	for _, existing := range values {
-		if existing == value {
-			return values
-		}
+	if slices.Contains(values, value) {
+		return values
 	}
 	return append(values, value)
 }

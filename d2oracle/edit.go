@@ -3638,13 +3638,7 @@ func generateUniqueKey(g *d2graph.Graph, prefix string, ignored *d2graph.Object,
 	i := 0
 	for {
 		formatted := d2format.Format(&d2ast.Key{Key: k2})
-		conflictsWithIncluded := false
-		for _, s := range included {
-			if formatted == s {
-				conflictsWithIncluded = true
-				break
-			}
-		}
+		conflictsWithIncluded := slices.Contains(included, formatted)
 		if !conflictsWithIncluded {
 			obj, ok := g.Root.HasChild(d2graph.Key(k2))
 			if !ok && (ignored == nil || ignored.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup) {
