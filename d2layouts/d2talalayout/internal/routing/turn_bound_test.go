@@ -32,11 +32,13 @@ func turnTestGraph(seed int64, jitter int) *layoutgraph.Graph {
 
 func TestTurnBoundMatchesDistanceOrder(t *testing.T) {
 	// In the first fixture edge 9 has equal-cost arrivals at different
-	// ports. Taking the first arrival in heuristic order changes the route.
+	// ports. Seed 1443 edge 53 crosses the traceback penalty threshold
+	// when the preceding edges already occupy the grid.
 	for _, tc := range []struct {
-		seed   int64
-		jitter int
-	}{{22, 5}, {85, 1}, {17, 49}, {31, 21}} {
+		seed     int64
+		jitter   int
+		occupied bool
+	}{{22, 5, false}, {85, 1, false}, {17, 49, false}, {31, 21, false}, {1443, 21, true}} {
 		g := turnTestGraph(tc.seed, tc.jitter)
 		ovg, err := buildOVGFromGraph(t.Context(), g, nil)
 		if err != nil {
@@ -70,6 +72,11 @@ func TestTurnBoundMatchesDistanceOrder(t *testing.T) {
 			sg.ends = ends
 			if cost != reference || !slices.EqualFunc(got, want, func(a, b *OVGNode) bool { return *a.Point == *b.Point }) {
 				t.Fatalf("seed %d edge %d: different path (cost %g vs %g)", tc.seed, i, cost, reference)
+			}
+			if tc.occupied {
+				if err := router.addRoute(&Route{GEdge: e, OVGNodes: got, FromPort: *got[1].Point, ToPort: *got[len(got)-2].Point}); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
 		if guided >= ordinary {

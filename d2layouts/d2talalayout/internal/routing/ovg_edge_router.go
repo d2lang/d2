@@ -1664,8 +1664,10 @@ retry:
 		}
 		if leastNodeIdx == targetIdx {
 			// Equal-cost ports depend on the original FIFO insertion order.
-			// Resolve that rare ambiguity with the distance-ordered search.
-			if marks != nil && tiedTarget == leastDistance {
+			// Traceback also stops comparing turns above the prohibited
+			// sharing penalty. There an otherwise irrelevant incoming
+			// axis can change the route. Keep distance order in both cases.
+			if marks != nil && (tiedTarget == leastDistance || leastDistance >= basicallyInfinity) {
 				goto retry
 			}
 			routeNodes, err := router.bestRoute(ctx, gSource, gTarget, source, target, ovgNodes, states, touchedBits)
