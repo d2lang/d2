@@ -153,17 +153,50 @@ func NewASCIIartist() *ASCIIartist {
 	return artist
 }
 
-func (a *ASCIIartist) labelGridSize(text string) (width, height float64) {
-	columns, rows := 0, 0
+func labelCells(text string) (columns, rows int) {
 	for line := range strings.SplitSeq(text, "\n") {
 		columns = max(columns, utf8.RuneCountInString(line))
 		rows++
 	}
+	return columns, rows
+}
+
+func (a *ASCIIartist) labelGridSize(text string) (width, height float64) {
+	columns, rows := labelCells(text)
 	return float64(columns) * a.fw, float64(rows) * a.fh
+}
+
+// Port captions share their owner's fixed grid with routes. A narrow
+// proportional label can occupy more terminal columns than its box. Fit
+// these columns before rounding any of the endpoints or borders.
+func (a *ASCIIartist) fitPortCaptions(diagram *d2target.Diagram) {
+	for i := range diagram.Shapes {
+		s := &diagram.Shapes[i]
+		if s.PortMarker == "" || s.Label == "" || s.Opacity == 0 {
+			continue
+		}
+		cols, _ := labelCells(s.Label)
+		// An inset caption can use its padding. A tab needs a border on both sides.
+		width, cells := s.LabelWidth, cols-asciishapes.MinLabelPadding
+		if s.PortMarker == "tab" {
+			width, cells = s.Width, cols+2
+		}
+		if width > 0 && cells > 0 {
+			a.fw = min(a.fw, max(1, float64(width)/float64(cells)))
+		}
+	}
 }
 
 func (a *ASCIIartist) calculateExtendedBounds(diagram *d2target.Diagram) (tl, br d2target.Point) {
 	tl, br = diagram.NestedBoundingBox()
+	for i := range diagram.Shapes {
+		s := &diagram.Shapes[i]
+		if s.PortMarker == "tab" && s.Opacity > 0 {
+			start, _ := a.portBounds(*s, 0, 0)
+			tl.X = min(tl.X, int(math.Floor(float64(start.X)*a.fw/a.scale)))
+			tl.Y = min(tl.Y, int(math.Floor(float64(start.Y)*a.fh/a.scale)))
+		}
+	}
 
 	for _, conn := range diagram.Connections {
 		if conn.Label != "" && len(conn.Route) > 1 {
@@ -270,8 +303,11 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	}
 	originalChars := a.chars
 	a.chars = chars
+	originalFW := a.fw
+	a.fitPortCaptions(diagram)
 	defer func() {
 		a.chars = originalChars
+		a.fw = originalFW
 	}()
 	xOffset := 0
 	yOffset := 0
@@ -686,8 +722,7 @@ func (a *ASCIIartist) portBounds(s d2target.Shape, xOffset, yOffset int) (asciir
 	if s.PortMarker != "tab" {
 		return at, at
 	}
-	w, h := a.labelGridSize(s.Label)
-	cols, rows := int(w/a.fw), int(h/a.fh)
+	cols, rows := labelCells(s.Label)
 	at.X -= cols/2 + 1
 	at.Y -= rows/2 + 1
 	return at, asciiroute.Point{X: at.X + cols + 1, Y: at.Y + rows + 1}
@@ -716,8 +751,8 @@ func (a *ASCIIartist) drawPort(s d2target.Shape, xOffset, yOffset int, chars Cha
 	if s.Label != "" && color.PaintVisibleThroughout(s.GetFontColor()) {
 		// Keep a column of clearance on either side of the marker.
 		box := geo.NewBox(geo.NewPoint(float64(at.X-1), float64(at.Y)), 3, 1)
-		w, h := a.labelGridSize(s.Label)
-		p := label.FromString(s.LabelPosition).GetPointOnBox(box, 0, w/a.fw, h/a.fh)
+		cols, rows := labelCells(s.Label)
+		p := label.FromString(s.LabelPosition).GetPointOnBox(box, 0, float64(cols), float64(rows))
 		a.canvas.DrawLabel(int(p.X), int(p.Y), s.Label)
 	}
 }

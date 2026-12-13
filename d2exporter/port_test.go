@@ -152,5 +152,38 @@ payments.paid -> queue
 		require.Contains(t, string(grid), tc.end)
 		require.NotContains(t, string(grid), tc.reversed)
 		require.NotContains(t, string(grid), "Settled")
+		if tc.charset == d2ascii.Unicode {
+			require.Contains(t, string(grid), "├─")
+		}
+	}
+}
+
+func TestPortASCIICaptionBounds(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, tc := range []struct {
+		side, marker string
+	}{
+		{"left", "tab"},
+		{"top", "square"},
+		{"right", "none"},
+	} {
+		const caption = "initial file listing with ids"
+		d, err := compile(ctx, "db: Storage {input: "+caption+" {shape: port {side: "+tc.side+"; marker: "+tc.marker+"}}}")
+		require.NoError(t, err)
+		for _, charset := range []d2ascii.Charset{d2ascii.ASCII, d2ascii.Unicode} {
+			grid, err := d2ascii.Render(ctx, d, &d2ascii.RenderOpts{Charset: charset})
+			require.NoError(t, err)
+			require.Contains(t, string(grid), "Storage")
+			want := caption
+			if tc.marker == "tab" {
+				border := "│"
+				if charset == d2ascii.ASCII {
+					border = "|"
+				}
+				want = border + caption + border
+			}
+			require.Contains(t, string(grid), want, tc.side)
+		}
 	}
 }
