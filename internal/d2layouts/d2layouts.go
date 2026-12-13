@@ -311,7 +311,9 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 		case SequenceDiagram:
 			log.Debug(ctx, "layout sequence", slog.Any("rootlevel", g.RootLevel), slog.Any("shapes", graphShapes{g}))
 			if g.Root.IsSequenceDiagramV2() && graphInfo.SequenceWidth != nil {
-				err = d2sequence2.LayoutToWidth(ctx, g, *graphInfo.SequenceWidth)
+				// Detached near objects contribute to the canvas of each fit trial.
+				err = d2sequence2.LayoutToWidth(ctx, g, *graphInfo.SequenceWidth, constantNears)
+				constantNears = nil
 			} else if g.Root.IsSequenceDiagramV2() {
 				err = d2sequence2.Layout(ctx, g)
 			} else {

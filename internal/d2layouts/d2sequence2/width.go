@@ -10,14 +10,16 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/rivo/uniseg"
+
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts/d2near"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/textmeasure"
-	"github.com/rivo/uniseg"
 )
 
 // FitOptions supplies the target canvas width, padding and the
@@ -32,10 +34,14 @@ type FitOptions struct {
 // LayoutToWidth measures candidate breaks with the ordinary sequence layout. This
 // includes activation offsets, displaced notes, frames, and self-message loops
 // without a second, approximate implementation of those geometry rules.
-func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions) error {
+func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, constantNears []*d2graph.Graph) error {
+	sequenceEdges := g.Edges
 	reset := beforeLayout(g)
 	layout := func() (int64, error) {
 		if err := Layout(ctx, g); err != nil {
+			return 0, err
+		}
+		if err := d2near.Layout(ctx, g, constantNears); err != nil {
 			return 0, err
 		}
 		d, err := d2exporter.Export(ctx, g, opts.FontFamily, opts.MonoFontFamily)
@@ -50,7 +56,7 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions) error
 	}
 	var messages []messageLines
 	upper := 0
-	for _, e := range g.Edges {
+	for _, e := range sequenceEdges {
 		if e.Language != "" || e.Label.Value == "" {
 			continue
 		}
@@ -103,7 +109,8 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions) error
 	target := max(opts.Width, floor)
 	if natural <= target {
 		reset()
-		return Layout(ctx, g)
+		_, err = layout()
+		return err
 	}
 	lo, hi := 0, upper
 	for lo+1 < hi {
@@ -145,7 +152,7 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions) error
 }
 
 // A trial starts from measured geometry. Keep object identities and references
-// intact, discarding synthetic lifelines, mirrors, and checkpoint repetitions.
+// intact, discarding synthetic lifelines, mirrors, checkpoint repetitions, and near objects.
 func beforeLayout(g *d2graph.Graph) func() {
 	original := *g
 	objects := append(slices.Clip(g.Objects), g.Root)
@@ -155,7 +162,7 @@ func beforeLayout(g *d2graph.Graph) func() {
 		if o.Box != nil {
 			initial[i].Box = geo.NewBox(nil, o.Width, o.Height)
 		}
-		if o.IsSequenceDiagramActor() {
+		if o == g.Root || o.IsSequenceDiagramActor() {
 			initial[i].Children = maps.Clone(o.Children)
 		}
 	}
@@ -170,7 +177,7 @@ func beforeLayout(g *d2graph.Graph) func() {
 			if o.Box != nil {
 				o.Box = geo.NewBox(nil, o.Width, o.Height)
 			}
-			if o.IsSequenceDiagramActor() {
+			if o == g.Root || o.IsSequenceDiagramActor() {
 				o.Children = maps.Clone(o.Children)
 			}
 		}
@@ -195,9 +202,23 @@ type messageLines struct {
 func breakpoints(line string) []int {
 	var ends []int
 	graphemes := uniseg.NewGraphemes(line)
+	const identifierPunctuation = "/\\-_@"
+	checkTokens := strings.ContainsAny(line, identifierPunctuation)
+	var tokenEnd, opaqueEnd int
 	for graphemes.Next() {
-		_, end := graphemes.Positions()
-		if end == len(line) || graphemes.LineBreak() == uniseg.LineDontBreak {
+		start, end := graphemes.Positions()
+		// Unicode permits breaks between CJK characters even inside a URL.
+		// Check each token once, keeping adjacent prose free to wrap.
+		if checkTokens && start >= tokenEnd {
+			tokenEnd = len(line)
+			if sep := strings.IndexAny(line[start:], " \t\u3000、。！？「」"); sep >= 0 {
+				tokenEnd = start + sep
+			}
+			if strings.ContainsAny(line[start:tokenEnd], identifierPunctuation) {
+				opaqueEnd = tokenEnd
+			}
+		}
+		if end < opaqueEnd || end == len(line) || graphemes.LineBreak() == uniseg.LineDontBreak {
 			continue
 		}
 		last, _ := utf8.DecodeLastRuneInString(line[:end])

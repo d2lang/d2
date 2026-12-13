@@ -256,3 +256,37 @@ Queue -> Worker.delete: Shut down the temporary worker`
 		t.Fatal("creation, deletion or numbering lost after wrapping")
 	}
 }
+
+func TestSequenceWidthDetachedNears(t *testing.T) {
+	const src = `shape: sequence-diagram
+a -> b: Review all the recent team activities for the current quarter to date
+title: Title {near: top-center}
+status: Status {near: center-right}
+`
+	natural, _, _ := sequenceAtWidth(t, src, CompileOptions{})
+	for _, width := range []int64{420, 1200} {
+		d, g, warnings := sequenceAtWidth(t, src, CompileOptions{SequenceWidth: &width})
+		if got := sequencePixels(d); int64(got) > width || len(warnings) > 0 {
+			t.Fatalf("wanted width <= %d, got %d, warnings %v", width, got, warnings)
+		}
+		if len(d.Shapes) != len(natural.Shapes) || len(g.Root.Children) != 4 || len(g.Root.ChildrenArray) != 4 {
+			t.Fatalf("trial layout lost or duplicated a near object: %d shapes, %d children, %d child entries", len(d.Shapes), len(g.Root.Children), len(g.Root.ChildrenArray))
+		}
+	}
+}
+
+func TestSequenceWidthCJKIdentifiers(t *testing.T) {
+	for _, id := range []string{
+		"/v1/注文履歴の一覧取得",
+		"https://例え.jp/注文履歴",
+		"注文履歴_一覧取得",
+		"注文履歴-一覧取得",
+	} {
+		src := "shape: sequence-diagram\na -> b: \"すべてのレポートをまとめて一度にダウンロードします " + id + "\""
+		d, _, _ := sequenceAtWidth(t, src, CompileOptions{SequenceWidth: go2.Pointer(int64(330))})
+		wrapped := d.Connections[0].WrappedLabel
+		if !strings.Contains(wrapped, id) || !strings.Contains(wrapped, "\n") {
+			t.Errorf("expected wrapped prose with intact identifier %q, got %q", id, wrapped)
+		}
+	}
+}
