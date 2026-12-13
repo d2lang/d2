@@ -41,3 +41,29 @@ func TestSequenceWidth(t *testing.T) {
 		}
 	}
 }
+
+func TestSequenceWidthIncludesBordersAndLegend(t *testing.T) {
+	const src = `shape: sequence-diagram
+A -> B: this is going to be a long line to wrap across the diagram and overflow.`
+	for _, tc := range []struct {
+		style string
+		width int
+	}{
+		{"style.stroke-width: 12", 340},
+		{"vars.d2-legend: {a: API client}", 500},
+	} {
+		input := tc.style + "\n" + src
+		svg, err := imageCLI(t, t.TempDir(), input, "--sequence-width="+strconv.Itoa(tc.width), "--stdout-format=svg", "-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := regexp.MustCompile(`viewBox="0 0 ([0-9]+) `).FindSubmatch(svg)
+		if m == nil {
+			t.Fatal("missing SVG width")
+		}
+		w, err := strconv.Atoi(string(m[1]))
+		if err != nil || w > tc.width {
+			t.Fatalf("%s rendered at %d, want <= %d", tc.style, w, tc.width)
+		}
+	}
+}

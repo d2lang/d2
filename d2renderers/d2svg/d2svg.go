@@ -189,6 +189,27 @@ func expandDimensions(left, top, width, height, amount int) (int, int, int, int,
 	return int(left64), int(top64), int(width64), int(height64), true
 }
 
+// CanvasWidth returns the unscaled width of a diagram including the requested
+// margin, legend and root borders, so layout can fit the actual viewport.
+func CanvasWidth(diagram *d2target.Diagram, padding int64) (int64, error) {
+	tl, br := diagram.BoundingBox()
+	pad, err := validatePadding(tl, br, padding)
+	if err != nil {
+		return 0, err
+	}
+	left, top, width, height := dimensions(diagram, pad, tl, br)
+	// Each border expands the background and then the enclosing viewBox.
+	border := 2 * int(math.Ceil(diagram.Root.StrokeWidth/2))
+	if diagram.Root.DoubleBorder {
+		border = 2*border + d2target.INNER_BORDER_OFFSET
+	}
+	_, _, width, _, ok := expandDimensions(left, top, width, height, border)
+	if !ok {
+		return 0, invalidPaddingError(padding)
+	}
+	return int64(width), nil
+}
+
 func dimensions(diagram *d2target.Diagram, pad int, tl, br d2target.Point) (left, top, width, height int) {
 	left = tl.X - pad
 	top = tl.Y - pad

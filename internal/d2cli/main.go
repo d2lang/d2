@@ -139,8 +139,11 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	if err != nil {
 		return err
 	}
-	if _, err := ms.Opts.Int64("D2_SEQUENCE_WIDTH", "sequence-width", "", 0, "wrap standalone sequence-diagram messages to fit this width in pixels, including padding (unset by default)"); err != nil {
+	if _, err := ms.Opts.Int64("D2_SEQUENCE_WIDTH", "sequence-width", "", 0, "wrap standalone sequence-diagram messages to fit this width in pixels, including padding"); err != nil {
 		return err
+	}
+	if ms.Env.Getenv("D2_SEQUENCE_WIDTH") == "" {
+		ms.Opts.Flags.Lookup("sequence-width").DefValue = "natural width"
 	}
 	animateIntervalFlag, err := ms.Opts.Int64("D2_ANIMATE_INTERVAL", "animate-interval", "", 0, "minimum milliseconds per board in an animated SVG, GIF, MP4, or WebM. A positive interval plays all exported boards, including linked layers, and packages multiple boards into one SVG. Videos and multiboard GIFs default to 1000ms per board. GIFs allow time for icon departures and derive a single-board loop from the animation. Also configurable through vars.d2-config.animate-interval.")
 	if err != nil {

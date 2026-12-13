@@ -13,16 +13,17 @@ import (
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
+	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/rivo/uniseg"
 )
 
-// FitOptions supplies an ink width (outer padding already removed) and the
+// FitOptions supplies the target canvas width, padding and the
 // same measurement inputs used for the unbroken labels.
 type FitOptions struct {
-	Width                      int64
+	Width, Pad                 int64
 	MeasuredTexts              []*d2target.MText
 	Ruler                      *textmeasure.Ruler
 	FontFamily, MonoFontFamily *d2fonts.FontFamily
@@ -41,8 +42,7 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions) error
 		if err != nil {
 			return 0, err
 		}
-		tl, br := d.BoundingBox()
-		return int64(br.X - tl.X), nil
+		return d2svg.CanvasWidth(d, opts.Pad)
 	}
 	natural, err := layout()
 	if err != nil || natural <= opts.Width {

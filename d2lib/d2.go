@@ -14,6 +14,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
+	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/d2layouts"
@@ -208,8 +209,11 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 		shareCanvas(d)
 	}
 	if err == nil && d != nil && compileOpts.SequenceWidth != nil && standaloneSequence(g) {
-		tl, br := d.BoundingBox()
-		if actual := int64(br.X-tl.X) + *config.Pad*2; actual > *compileOpts.SequenceWidth {
+		actual, widthErr := d2svg.CanvasWidth(d, *config.Pad)
+		if widthErr != nil {
+			return nil, nil, widthErr
+		}
+		if actual > *compileOpts.SequenceWidth {
 			r := g.AST.Range
 			if key := g.Root.Shape.MapKey; key != nil {
 				r = key.Range
@@ -459,7 +463,7 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 			graphInfo := d2layouts.NestedGraphInfo(g.Root)
 			if compileOpts.SequenceWidth != nil && standaloneSequence(g) {
 				graphInfo.SequenceWidth = &d2sequence2.FitOptions{
-					Width:         *compileOpts.SequenceWidth - *config.Pad*2,
+					Width: *compileOpts.SequenceWidth, Pad: *config.Pad,
 					MeasuredTexts: compileOpts.MeasuredTexts, Ruler: compileOpts.Ruler,
 					FontFamily: compileOpts.FontFamily, MonoFontFamily: compileOpts.MonoFontFamily,
 				}
