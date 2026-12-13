@@ -190,3 +190,20 @@ after: {shape: sequence-diagram-checkpoint}`)
 		}
 	}
 }
+
+func TestLifetimeSharedSelfDelete(t *testing.T) {
+	for _, src := range []string{"Worker -> Worker.delete: Exit", "Worker.delete <- Worker: Exit"} {
+		g := compile(t, "Queue -> Worker: Stop {vertical-gap: 0}\n"+src)
+		finiteBounds(t, g)
+		es := messages(g)
+		request, exit := es[0], es[1]
+		start, end := exit.Route[0], exit.Route[3]
+		if exit.SrcArrow {
+			start, end = end, start
+		}
+		cross := obj(t, g, "Worker.delete")
+		if request.Route[1].X != start.X || request.Route[1].Y != start.Y || start.Y >= cross.TopLeft.Y || end.Y != cross.Center().Y {
+			t.Fatalf("%s: request at %v, exit at %v to %v, cross at %v", src, request.Route[1], start, end, cross.Center())
+		}
+	}
+}

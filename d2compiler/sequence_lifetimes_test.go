@@ -108,6 +108,7 @@ func TestSequenceLifetimeDiagnostics(t *testing.T) {
 		{"duplicate deletion", "a -> b.delete\nc -> b.delete", "actor b can only be deleted once", 3},
 		{"self creation", "b -> b.create", "actor b cannot create itself", 2},
 		{"early note", "b.n: Not yet {shape: page}\na -> b.create", "actor b is used before creation", 2},
+		{"self-delete followed by a shared reply", "a; b; b -> b.delete {vertical-gap: 0}\na -> b", "actor b is used after deletion", 3},
 		{"late repeat", "a -> b.delete\nb.again: {shape: actor}", "actor b is used after deletion", 3},
 		{"conditional creation", "f: {shape: edge-group {branched: true}\nyes: {a -> b.create; b -> a}\nno: {a -> c}}", "move b.create outside the branched edge-group", 3},
 		{"nested alternative", "f: {shape: edge-group {branched: true}\nyes: {inner: {shape: edge-group; a -> b.delete}}\nno: {a -> c}}", "move b.delete outside the branched edge-group", 3},

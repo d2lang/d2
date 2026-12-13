@@ -86,8 +86,9 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 				event := target.SequenceLifetimeEvent()
 				c.checkSequenceLifetime(lifetimes[receiver], receiver, event, it)
 				// A header or deletion cross occupies the participant itself.
-				// Extend this end by half a lane to reject a wire touching it.
-				if event != "" {
+				// A self-delete's cross lands on the lower return leg, so
+				// another message can still meet its outgoing leg here.
+				if event != "" && !self {
 					if 2*lanes[receiver] == current.left {
 						current.left--
 					} else {
