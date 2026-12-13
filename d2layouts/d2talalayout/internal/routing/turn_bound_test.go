@@ -2,6 +2,7 @@ package routing
 
 import (
 	"errors"
+	"fmt"
 	"math/rand"
 	"slices"
 	"testing"
@@ -39,53 +40,88 @@ func TestTurnBoundMatchesDistanceOrder(t *testing.T) {
 		jitter   int
 		occupied bool
 	}{{22, 5, false}, {85, 1, false}, {17, 49, false}, {31, 21, false}, {1443, 21, true}} {
-		g := turnTestGraph(tc.seed, tc.jitter)
-		ovg, err := buildOVGFromGraph(t.Context(), g, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		sg := ovg.getSearchGraph()
-		ends := sg.ends
-		if len(ends) == 0 {
-			t.Fatalf("seed %d: expected a turn graph", tc.seed)
-		}
-		router, err := newOVGEdgeRouter(t.Context(), Default, ovg, g, nil, g.Edges)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var guided, ordinary uint64
-		for i, e := range g.Edges {
-			before := router.work.used
-			got, cost, err := router.search(t.Context(), e)
-			if err != nil {
-				t.Fatal(err)
-			}
-			guided += router.work.used - before
-			// Disable the bound for the reference search on this same OVG.
-			sg.ends = nil
-			before = router.work.used
-			want, reference, err := router.search(t.Context(), e)
-			if err != nil {
-				t.Fatal(err)
-			}
-			ordinary += router.work.used - before
-			sg.ends = ends
-			if cost != reference || !slices.EqualFunc(got, want, func(a, b *OVGNode) bool { return *a.Point == *b.Point }) {
-				t.Fatalf("seed %d edge %d: different path (cost %g vs %g)", tc.seed, i, cost, reference)
-			}
-			if tc.occupied {
-				if err := router.addRoute(&Route{GEdge: e, OVGNodes: got, FromPort: *got[1].Point, ToPort: *got[len(got)-2].Point}); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
-		if guided >= ordinary {
-			t.Errorf("seed %d: guided search used %d units, ordinary search used %d", tc.seed, guided, ordinary)
-		}
-		router.releaseSearchScratch()
-		ovg.releaseSearchGraph()
-		ovg.recycle()
+		t.Run(fmt.Sprint(tc.seed), func(t *testing.T) {
+			checkTurnOrder(t, turnTestGraph(tc.seed, tc.jitter), tc.occupied)
+		})
 	}
+}
+
+// The connection from node 19 to 16 has two equal-cost ways to reach a bend
+// from opposite sides. Both paths end at the same target port.
+func TestTurnBoundInteriorTie(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	for i, box := range [][4]float64{
+		{586, 1042, 18, 19.5}, {-74, 1042, 13.5, 7.5}, {586, 602, 7.5, 15},
+		{1026, 162, 28.5, 16.5}, {-74, 382, 24, 21}, {586, 822, 7.5, 30},
+		{1026, 382, 13.5, 16.5}, {586, 382, 21, 28.5}, {146, 162, 15, 25.5},
+		{806, 1042, 24, 13.5}, {586, 162, 27, 12}, {146, 822, 24, 9},
+		{-74, 822, 19.5, 10.5}, {366, 822, 31.5, 18}, {806, 162, 18, 28.5},
+		{366, 162, 10.5, 9}, {-74, -58, 22.5, 9}, {146, -58, 28.5, 22.5},
+		{1026, 822, 15, 10.5}, {146, 382, 6, 21}, {806, 602, 31.5, 15},
+	} {
+		n := g.AddNode(layoutgraph.NewNode(layoutgraph.EntityID(i+1), box[2], box[3]))
+		n.TopLeft = geo.NewPoint(box[0], box[1])
+	}
+	for _, e := range [][2]int{
+		{0, 1}, {1, 2}, {2, 3}, {2, 1}, {3, 4}, {3, 9}, {4, 5},
+		{4, 15}, {5, 0}, {6, 7}, {6, 11}, {7, 8}, {7, 5}, {8, 9},
+		{8, 20}, {9, 10}, {9, 5}, {10, 11}, {10, 13}, {11, 12}, {11, 12},
+		{12, 13}, {12, 8}, {13, 14}, {13, 3}, {14, 15}, {14, 3}, {15, 16},
+		{15, 14}, {17, 13}, {18, 4}, {19, 16}, {20, 11},
+	} {
+		g.Connect(g.Nodes[e[0]], g.Nodes[e[1]])
+	}
+	g.ComputeCellSize()
+	checkTurnOrder(t, g, true)
+}
+
+func checkTurnOrder(t *testing.T, g *layoutgraph.Graph, occupied bool) {
+	t.Helper()
+	ovg, err := buildOVGFromGraph(t.Context(), g, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sg := ovg.getSearchGraph()
+	ends := sg.ends
+	if len(ends) == 0 {
+		t.Fatalf("expected a turn graph")
+	}
+	router, err := newOVGEdgeRouter(t.Context(), Default, ovg, g, nil, g.Edges)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var guided, ordinary uint64
+	for i, e := range g.Edges {
+		before := router.work.used
+		got, cost, err := router.search(t.Context(), e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		guided += router.work.used - before
+		// Disable the bound for the reference search on this same OVG.
+		sg.ends = nil
+		before = router.work.used
+		want, reference, err := router.search(t.Context(), e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ordinary += router.work.used - before
+		sg.ends = ends
+		if cost != reference || !slices.EqualFunc(got, want, func(a, b *OVGNode) bool { return *a.Point == *b.Point }) {
+			t.Fatalf("edge %d: different path (cost %g vs %g)", i, cost, reference)
+		}
+		if occupied {
+			if err := router.addRoute(&Route{GEdge: e, OVGNodes: got, FromPort: *got[1].Point, ToPort: *got[len(got)-2].Point}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if guided >= ordinary {
+		t.Errorf("guided search used %d units, ordinary search used %d", guided, ordinary)
+	}
+	router.releaseSearchScratch()
+	ovg.releaseSearchGraph()
+	ovg.recycle()
 }
 
 func TestTurnBoundRespectsWorkLimit(t *testing.T) {

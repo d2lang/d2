@@ -1608,7 +1608,7 @@ retry:
 		marks = nil
 	}
 	workFastLimit = work.fastLimit()
-	tiedTarget := math.Inf(1)
+
 	// Initialize source state
 	states[sourceIdx] = searchNodeState{
 		verticalDistance:   math.Inf(1),
@@ -1663,14 +1663,16 @@ retry:
 			leastDistance = 0
 		}
 		if leastNodeIdx == targetIdx {
-			// Equal-cost ports depend on the original FIFO insertion order.
-			// Traceback also stops comparing turns above the prohibited
+			// Traceback stops comparing turns above the prohibited
 			// sharing penalty. There an otherwise irrelevant incoming
-			// axis can change the route. Keep distance order in both cases.
-			if marks != nil && (tiedTarget == leastDistance || leastDistance >= basicallyInfinity) {
+			// axis can change the route. Keep distance order there.
+			if marks != nil && leastDistance >= basicallyInfinity {
 				goto retry
 			}
 			routeNodes, err := router.bestRoute(ctx, gSource, gTarget, source, target, ovgNodes, states, touchedBits)
+			if err == errTiedHop {
+				goto retry
+			}
 			if err != nil {
 				return nil, 0, err
 			}
@@ -1681,7 +1683,9 @@ retry:
 		if isFromHorizontal {
 			lastNodeIdx = leastState.horizontalHop
 		}
-
+		if lastNodeIdx >= 0 {
+			lastNodeIdx &^= tiedHop
+		}
 		leastIsSource := leastNodeIdx == sourceIdx
 
 		// Reset occupiedEdges array for reuse
@@ -1801,8 +1805,8 @@ retry:
 
 			// A regular span starts at its length. Endpoint spans start at one,
 			// and prohibited sharing can replace either cost with sharedRouteCost.
-			// All other penalties only increase the result. A lower bound that
-			// already reaches the best distance on this axis cannot improve it.
+			// All other penalties only increase the result. Keep equal
+			// bounds so that ties, even at interior bends, are detected.
 			adjWord := adjIdx >> 6
 			adjMask := uint64(1) << (uint(adjIdx) & 63)
 			adjTouched := touchedBits[adjWord]&adjMask != 0
@@ -1816,7 +1820,7 @@ retry:
 				if leastIsSource || adjIsTarget {
 					minimumCost = 1
 				}
-				if !adjIsTarget && leastDistance+min(minimumCost, sharedRouteCost) >= best {
+				if lower := leastDistance + min(minimumCost, sharedRouteCost); lower > best || (marks == nil && lower == best) {
 					continue
 				}
 			}
@@ -2487,8 +2491,10 @@ retry:
 				distance, hop, entry = &adjState.horizontalDistance, &adjState.horizontalHop, &adjState.horizontalEntry
 			}
 			if !(maybeNewDistance < *distance) {
-				if adjIsTarget && maybeNewDistance == *distance && leastNodeIdx != *hop {
-					tiedTarget = min(tiedTarget, maybeNewDistance)
+				// Equal arrivals from different neighbors depend on queue
+				// order. A later improvement clears the flag with the old hop.
+				if marks != nil && maybeNewDistance == *distance && *hop >= 0 && *hop&^tiedHop != leastNodeIdx {
+					*hop |= tiedHop
 				}
 				continue
 			}
@@ -2734,10 +2740,10 @@ func (router *ovgEdgeRouter) bestRoute(
 		var vHop, hHop *OVGNode
 		if touchedBits[curr.Index>>6]&(1<<(uint(curr.Index)&63)) != 0 {
 			if entry.verticalHop >= 0 {
-				vHop = ovgNodes[entry.verticalHop]
+				vHop = ovgNodes[entry.verticalHop&^tiedHop]
 			}
 			if entry.horizontalHop >= 0 {
-				hHop = ovgNodes[entry.horizontalHop]
+				hHop = ovgNodes[entry.horizontalHop&^tiedHop]
 			}
 		}
 		if vHop != nil && hHop != nil {
@@ -2810,6 +2816,12 @@ func (router *ovgEdgeRouter) bestRoute(
 			}
 		}
 
+		// Only ties on the chosen path need the original distance and
+		// FIFO order. Off-path ties are common on symmetric grids.
+		if next != nil && (next == vHop && entry.verticalHop&tiedHop != 0 ||
+			next == hHop && entry.horizontalHop&tiedHop != 0) {
+			return nil, errTiedHop
+		}
 		prev = curr
 		curr = next
 	}
