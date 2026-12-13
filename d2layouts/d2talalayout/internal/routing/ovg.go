@@ -34,6 +34,10 @@ type OVG struct {
 	fixedOverlapsCache []fixedOverlapsCacheEntry
 	buildGuard         *ovgBuildGuard
 
+	// Hierarchy lanes are merged into the final graph by pointer.
+	// Allocate their nodes directly from the graph that will own them.
+	nodeOwner *OVG
+
 	// Chunks that Connect and the intersection sweep carve edges and nodes
 	// from, instead of one allocation each.
 	slabs                              []*ovgSlab
@@ -124,6 +128,9 @@ func (g *OVG) newSlabEdge(from, to *OVGNode) *OVGEdge {
 // newSlabNode is NewOVGNode(geo.NewPoint(x, y)) carved from the OVG's node
 // chunk; the point lives next to the node.
 func (g *OVG) newSlabNode(x, y float64) *OVGNode {
+	if g.nodeOwner != nil {
+		g = g.nodeOwner
+	}
 	if len(g.nodeSlab) == 0 {
 		g.nodeSlab = g.slab(g.nodeChunks).nodes[:]
 		g.nodeChunks++
@@ -257,14 +264,16 @@ func (ovg *OVG) initBuild(nodesInsideBoundingBox []*layoutgraph.Node, guard *ovg
 		ovg.Nodes = make([]*OVGNode, 0, estNodes)
 		ovg.OccupiedPoints = make(map[geo.Point]*OVGNode, estNodes)
 	}
-	if cap(ovg.Edges) < estNodes*2 {
+	if ovg.nodeOwner == nil && cap(ovg.Edges) < estNodes*2 {
 		ovg.Edges = make([]*OVGEdge, 0, estNodes*2)
 	}
 	ovg.NodesInsideBoundingBox = nodesInsideBoundingBox
 	ovg.Ports = make(map[*layoutgraph.Node][]*OVGNode, max(4, n))
 	ovg.Centers = make(map[*layoutgraph.Node]*OVGNode, max(4, n))
-	ovg.VerticalEdges = make(map[float64][]*OVGEdge, estLines)
-	ovg.HorizontalEdges = make(map[float64][]*OVGEdge, estLines)
+	if ovg.nodeOwner == nil {
+		ovg.VerticalEdges = make(map[float64][]*OVGEdge, estLines)
+		ovg.HorizontalEdges = make(map[float64][]*OVGEdge, estLines)
+	}
 	ovg.buildGuard = guard
 	return ovg
 }
@@ -307,7 +316,9 @@ func buildOVGFromGraphWithGuardSteps(g *layoutgraph.Graph, nearbyNodes []*layout
 	if err != nil {
 		return nil, err
 	}
+	ovg := ovgPool.Get()
 	var hierarchyOVGs []*OVG
+	var laneNodes int
 	seenHierarchies := make(map[*layoutgraph.Hierarchy]struct{})
 	for _, n := range g.Nodes {
 		if err := guard.step(); err != nil {
@@ -318,15 +329,18 @@ func buildOVGFromGraphWithGuardSteps(g *layoutgraph.Graph, nearbyNodes []*layout
 			orthogonalNodes = append(orthogonalNodes, n)
 		} else if _, seen := seenHierarchies[group]; !seen {
 			seenHierarchies[group] = struct{}{}
-			hierarchyOVG, err := newOVGForHierarchy(g, group, guard)
+			lanes := &OVG{nodeOwner: ovg}
+			hierarchyOVG, err := lanes.buildHierarchyLanes(g, group, guard)
 			if err != nil {
 				return nil, err
 			}
 			hierarchyOVGs = append(hierarchyOVGs, hierarchyOVG)
+			laneNodes += len(hierarchyOVG.Nodes)
 		}
 	}
 
-	ovg := ovgPool.Get().initBuild(orthogonalNodes, guard)
+	ovg.initBuild(orthogonalNodes, guard)
+	ovg.reserveNodes(laneNodes)
 	if err := ovg.addPorts(g, guard); err != nil {
 		return nil, err
 	}
