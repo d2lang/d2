@@ -2295,7 +2295,14 @@ func (m *Map) createEdge2(eid *EdgeID, refctx *RefContext, gctx *globContext, c 
 	} else {
 		ea = m.GetEdges(eid, nil, nil)
 	}
-	index := len(ea)
+	// Deletion leaves holes in the family's source indexes. An append
+	// must not reuse the address of a surviving edge.
+	index := 0
+	for _, existing := range ea {
+		if i := existing.ID.Index; i != nil {
+			index = max(index, *i+1)
+		}
+	}
 	eid.Index = &index
 	eid.Glob = false
 	e := &Edge{
