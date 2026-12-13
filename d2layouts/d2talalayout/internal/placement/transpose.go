@@ -33,6 +33,10 @@ import (
 // Which is more symmetrical
 */
 func transpose(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph.Node, edgeAbductions []*layoutgraph.EdgeAbduction) (bool, error) {
+	return transposeWithBranch(ctx, g, node, edgeAbductions, nil)
+}
+
+func transposeWithBranch(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph.Node, edgeAbductions []*layoutgraph.EdgeAbduction, branch *transposeBranch) (bool, error) {
 	ctx, _, err := layoutgraph.EnsureTransactionWorkGuard(ctx, "TransposeTransactions")
 	if err != nil {
 		return false, err
@@ -66,6 +70,20 @@ func transpose(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph.Node
 	}
 	if edgeAbductions == nil && isCompactCylinderTableStarNode(g, node) {
 		return false, nil
+	}
+	if branch != nil {
+		if branch.blocked {
+			return false, nil
+		}
+		if branch.pivot != nil {
+			// The edges have not changed, but a move may have made either diagonal.
+			for _, e := range node.Edges {
+				if node.Orientation(node.Adjacent(e)).IsDiagonal() {
+					return false, nil
+				}
+			}
+			return tryRotations(ctx, g, node, edgeAbductions, branch.pivot, branch.nodes, branch)
+		}
 	}
 	reachabilityGuard, err := limits.NewWorkGuard(ctx, "TransposeReachability", limits.MaxEngineWorkUnits)
 	if err != nil {
@@ -145,6 +163,9 @@ func transpose(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph.Node
 			return false, err
 		}
 		if slices.Contains(connectedToA, nodeB) {
+			if branch != nil {
+				branch.blocked = true
+			}
 			return false, nil
 		}
 
@@ -208,6 +229,13 @@ func transpose(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph.Node
 		return false, err
 	}
 
+	if branch != nil && len(transposeNodes) <= 96 {
+		branch.pivot, branch.nodes = centerNode, transposeNodes
+	}
+	return tryRotations(ctx, g, node, edgeAbductions, centerNode, transposeNodes, branch)
+}
+
+func tryRotations(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph.Node, edgeAbductions []*layoutgraph.EdgeAbduction, centerNode *layoutgraph.Node, transposeNodes []*layoutgraph.Node, branch *transposeBranch) (bool, error) {
 	for _, n := range transposeNodes {
 		if n.FixedOrigin() != nil {
 			return false, nil
@@ -277,11 +305,11 @@ func transpose(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph.Node
 				bestLength = length
 				bestRotations = i + 1
 			}
+			txn.Rollback()
 		} else if !layoutgraph.IsCandidateRejection(err) {
 			return false, err
 		}
-
-		txn.Rollback()
+		// Commit already rolled back any rejected rotation.
 		txn.Clear()
 	}
 

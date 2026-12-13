@@ -54,6 +54,8 @@ type sizedOptimizer struct {
 	// quiet holds, per graph node, the states in which its swap search
 	// found nothing and its transpose failed (optimizerQuietNode).
 	quiet []optimizerQuietNode
+	// branches caches the topology of a transpose, never its geometry.
+	branches map[*layoutgraph.Node]*transposeBranch
 }
 
 // enableScoreMemo lets the optimizer reuse scores across optimize calls. The
@@ -588,7 +590,7 @@ func (optim *sizedOptimizer) transposeTracked(ctx context.Context, node *layoutg
 		}
 		before = optim.txGuard.Used()
 	}
-	ok, err := transpose(ctx, optim.g, node, optim.edgeAbductions)
+	ok, err := transposeWithBranch(ctx, optim.g, node, optim.edgeAbductions, optim.transposeBranch(ctx, node))
 	switch {
 	case err != nil || ok || !tracked:
 		memo.invalidate()
