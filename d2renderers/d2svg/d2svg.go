@@ -1163,8 +1163,9 @@ func drawSequenceBadge(w *objectWriter, badge *d2target.SequenceBadge, tl *geo.P
 	rect.X, rect.Y = tl.X+badge.X+inset, tl.Y+badge.Y+inset
 	rect.Width, rect.Height = badge.Width-2*inset, badge.Height-2*inset
 	rect.Rx = rect.Height / 2
-	rect.Fill, rect.Stroke = badge.Fill, badge.Stroke
+	rect.Fill = badge.Fill
 	if badge.StrokeWidth > 0 {
+		rect.Stroke = badge.Ink
 		rect.Style = "stroke-width:" + svg.FormatFloat(badge.StrokeWidth)
 	}
 	w.element(rect)

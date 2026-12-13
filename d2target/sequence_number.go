@@ -16,6 +16,10 @@ const (
 
 // IsSequenceBadge deliberately excludes the empty style. Older exported
 // diagrams already measured their numbers as inline text.
+// Keep the three string comparisons out of the many layout and rendering
+// call sites to limit the size of the CLI and WebAssembly builds.
+//
+//go:noinline
 func IsSequenceBadge(style string) bool {
 	return style == SequenceNumberFilled || style == SequenceNumberPaired || style == SequenceNumberTinted
 }
@@ -34,10 +38,11 @@ func SequenceBadgeSize(number, fontSize int, hasLabel bool) (width, height int) 
 // VisualCaption leaves badge digits to the graphical renderers. PlainCaption
 // includes every ordinal, including in terminal output.
 func (c *Connection) VisualCaption() string {
+	label := c.displayLabel()
 	if IsSequenceBadge(c.SequenceNumberStyle) {
-		return c.displayLabel()
+		return label
 	}
-	return c.PlainCaption()
+	return NumberedCaption(c.SequenceNumber, label)
 }
 
 // SequenceBadge positions the marker relative to the label's top-left corner.
@@ -45,7 +50,7 @@ func (c *Connection) VisualCaption() string {
 type SequenceBadge struct {
 	X, Y, Width, Height, Baseline float64
 	StrokeWidth, TintOpacity      float64
-	Fill, Ink, Stroke, Text       string
+	Fill, Ink, Text               string
 	FontSize                      int
 }
 
@@ -72,7 +77,7 @@ func (c *Connection) SequenceBadge() *SequenceBadge {
 		b.Fill, b.Ink, b.TintOpacity = color.N7, color.B1, .18
 	} else if c.SequenceNumberStyle == SequenceNumberPaired && c.StrokeDash > 0 &&
 		(c.SrcArrow == NoArrowhead) != (c.DstArrow == NoArrowhead) {
-		b.Fill, b.Ink, b.Stroke = color.N7, color.B1, color.B1
+		b.Fill, b.Ink = color.N7, color.B1
 		b.StrokeWidth = em / 12
 	}
 	b.Align(0, float64(c.FontSize), c.LabelHeight)

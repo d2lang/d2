@@ -32,6 +32,9 @@ func (c *Connection) MovingIconFootprint() MovingIconFootprint {
 	return c.iconFootprint()
 }
 
+// Share the icon shape switch across layout, measurement and rendering.
+//
+//go:noinline
 func (c *Connection) iconFootprint() MovingIconFootprint {
 	if c.Icon != nil {
 		return movingImage

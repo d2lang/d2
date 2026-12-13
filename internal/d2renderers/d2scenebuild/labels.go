@@ -428,12 +428,8 @@ func (b *builder) buildSequenceBadge(c *d2target.Connection, badge *d2target.Seq
 	}
 	box := d2scene.Box{X: x + badge.X, Y: y + badge.Y, Width: badge.Width, Height: badge.Height}
 	var stroke *d2scene.Stroke
-	if badge.StrokeWidth > 0 && badge.Stroke != "" {
-		paint, err := b.paint(badge.Stroke, "sequence badge outline")
-		if err != nil {
-			return nil, err
-		}
-		stroke = &d2scene.Stroke{Paint: paint, Width: badge.StrokeWidth, Cap: d2scene.CapButt, Join: d2scene.JoinRound, MiterLimit: 4}
+	if badge.StrokeWidth > 0 {
+		stroke = &d2scene.Stroke{Paint: ink, Width: badge.StrokeWidth, Cap: d2scene.CapButt, Join: d2scene.JoinRound, MiterLimit: 4}
 		box.X += stroke.Width / 2
 		box.Y += stroke.Width / 2
 		box.Width -= stroke.Width
