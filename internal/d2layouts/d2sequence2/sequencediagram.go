@@ -69,6 +69,7 @@ type laneConstraint struct {
 
 type diagram struct {
 	separatorGaps                                                  []laneConstraint
+	captionHeight                                                  map[*d2graph.Object]float64
 	graph                                                          *d2graph.Graph
 	lifetimes                                                      map[*d2graph.Object]lifetime
 	headerBottom                                                   float64
@@ -100,9 +101,12 @@ func Layout(ctx context.Context, g *d2graph.Graph) error {
 	if err := d.buildTimeline(); err != nil {
 		return err
 	}
-	// Activation bounds are known only after routing. Reflow once for
-	// captions or separators that need more clearance.
+	// Activation bounds are known only after routing. Clearing one caption
+	// can move the midpoint of an overlapping activation. Recheck the
+	// result, but bound the work even for contradictory placement hints.
+	const maxReflows = 3
 	for pass := 0; ; pass++ {
+		previousGaps := len(d.separatorGaps)
 		d.placeActors(nil)
 		if err := ctx.Err(); err != nil {
 			return err
@@ -114,7 +118,7 @@ func Layout(ctx context.Context, g *d2graph.Graph) error {
 		d.placeNotes()
 		d.placeBoundaries()
 		d.routeEndpoints()
-		if pass > 0 || (!d.clearSpanCaptions() && len(d.separatorGaps) == 0) {
+		if pass == maxReflows || (!d.clearSpanCaptions() && len(d.separatorGaps) == previousGaps) {
 			break
 		}
 	}
@@ -772,7 +776,7 @@ func (d *diagram) placeSpans() {
 				maxY += float64(s.LabelDimensions.Height) + label.PADDING*2
 			}
 		}
-		h := math.Max(32, maxY-minY)
+		h := max(32, maxY-minY, d.captionHeight[s])
 		w := activationWidth(s)
 		if s.HeightAttr != nil {
 			h = math.Max(h, gap(s.HeightAttr, h))

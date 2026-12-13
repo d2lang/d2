@@ -136,8 +136,34 @@ db -> api.work.io.inner: Begin
 api.work.io.inner -> db: Query the account
 db -> api.work.io.inner: Last known profile
 api.work.io.inner -> client: Done`)
+	checkCaptionClearance(t, g, "api.work", "api.work.io", "api.work.io.inner")
+}
+
+func TestSingleMessageNestedActivationCaption(t *testing.T) {
+	g := compile(t, `api.work: Updating status
+api.work.io: Fetching data
+client -> api.work.io: Retrieve package information
+api.work -> client: Ready`)
+	checkCaptionClearance(t, g, "api.work", "api.work.io")
+}
+
+func TestStaggeredActivationCaptionsShareClearance(t *testing.T) {
+	g := compile(t, `a; b; c; d
+b.work: Updating status
+c.work: Fetching data
+c.work -> d: Retrieve package information
+a -> b.work: Retrieve package information
+a -> d: Retrieve package information
+a -> d: Retrieve package information
+b.work -> c.work: Retrieve package information
+a -> b.work: Retrieve package information`)
+	checkCaptionClearance(t, g, "b.work", "c.work")
+}
+
+func checkCaptionClearance(t *testing.T, g *d2graph.Graph, ids ...string) {
+	t.Helper()
 	var captions []*geo.Box
-	for _, id := range []string{"api.work", "api.work.io", "api.work.io.inner"} {
+	for _, id := range ids {
 		pos := label.FromString(*obj(t, g, id).LabelPosition)
 		box := checkActivationCaption(t, g, id, pos)
 		for _, other := range captions {

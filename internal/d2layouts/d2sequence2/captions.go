@@ -119,8 +119,14 @@ func (d *diagram) clearSpanCaptions() bool {
 		var chosen label.Position
 		var box bounds
 		clear := false
+		// Preserve a successful switch on later passes. Changing sides back
+		// would also move the adjacent lane and could recreate the conflict.
+		preferred, opposite := label.OutsideRightMiddle, label.OutsideLeftMiddle
+		if *s.LabelPosition == label.OutsideLeftMiddle.String() {
+			preferred, opposite = opposite, preferred
+		}
 		for _, pos := range []label.Position{
-			label.OutsideRightMiddle, label.OutsideLeftMiddle,
+			preferred, opposite,
 			label.OutsideRightTop, label.OutsideRightBottom,
 			label.OutsideLeftTop, label.OutsideLeftBottom,
 		} {
@@ -144,7 +150,7 @@ func (d *diagram) clearSpanCaptions() bool {
 		if chosen == label.Unset {
 			continue
 		}
-		if chosen != label.OutsideRightMiddle {
+		if chosen.String() != *s.LabelPosition {
 			position := chosen.String()
 			s.LabelPosition = &position
 			changed = true
@@ -154,6 +160,11 @@ func (d *diagram) clearSpanCaptions() bool {
 			conflicts = append(conflicts, conflict{s, box})
 		}
 	}
+	if len(conflicts) == 0 {
+		return changed
+	}
+	// Apply the largest requested increase for each gap just once per pass.
+	increases := make(map[*item]float64)
 	for _, c := range conflicts {
 		// Nested labels can move together when a gap grows. Reserve
 		// clearance for both sides of the same activation interval.
@@ -162,9 +173,12 @@ func (d *diagram) clearSpanCaptions() bool {
 				c.box.include(b)
 			}
 		}
-		if d.openCaptionGap(c.span, c.box, obstacles) {
+		if d.openCaptionGap(c.span, c.box, obstacles, increases) {
 			changed = true
 		}
+	}
+	for it, extra := range increases {
+		it.captionGap += extra
 	}
 	return changed
 }
@@ -172,14 +186,50 @@ func (d *diagram) clearSpanCaptions() bool {
 // Open the automatic gap nearest the midpoint, retaining any shared
 // row. The activation extends across that gap, so its label moves
 // half as far as the messages below it.
-func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []captionObstacle) bool {
+func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []captionObstacle, increases map[*item]float64) bool {
 	mid := s.Center().Y
 	i := sort.Search(len(d.timeline), func(i int) bool { return d.timeline[i].y >= mid })
-	if i == 0 || i == len(d.timeline) || d.timeline[i].fixedGap || s.HeightAttr != nil {
+	if i == 0 || s.HeightAttr != nil || d.timeline[i-1].y < s.TopLeft.Y+spanPadding {
 		return false
 	}
-	// A lone event has no gap inside its activation.
-	if d.timeline[i-1].y < s.TopLeft.Y+spanPadding || d.timeline[i].y > s.TopLeft.Y+s.Height-spanPadding {
+	// A single-row activation has no internal gap. If a nested caption
+	// occupies the free side, grow the bar below the wire and reserve the
+	// same space before the next row.
+	if i == len(d.timeline) || d.timeline[i].y > s.TopLeft.Y+s.Height-spanPadding {
+		row := d.timeline[i-1]
+		if row.y != s.TopLeft.Y+spanPadding || row.loopHeight != 0 {
+			return false
+		}
+		var extra float64
+		for _, b := range obstacles {
+			if b.row < i && b.overlaps(box) {
+				extra = math.Max(extra, b.maxY+label.PADDING-box.minY)
+			}
+		}
+		if extra <= 0 {
+			return false
+		}
+		if d.captionHeight == nil {
+			d.captionHeight = make(map[*d2graph.Object]float64)
+		}
+		height := s.Height + math.Ceil(2*extra)
+		d.captionHeight[s] = height
+		row.below = math.Max(row.below, height-spanPadding+float64(d.depth[s])*spanPadding)
+		return true
+	}
+	// Staggered activations can end up on opposite sides of the same
+	// wire. Reuse a gap already opened next to that wire so clearing one
+	// label does not move the other back onto the line.
+	requested := func(index int) float64 {
+		it := d.timeline[index]
+		return it.captionGap + increases[it]
+	}
+	if i > 1 && d.timeline[i-2].y >= s.TopLeft.Y+spanPadding && requested(i-1) > requested(i) {
+		i--
+	} else if i+1 < len(d.timeline) && d.timeline[i+1].y <= s.TopLeft.Y+s.Height-spanPadding && requested(i+1) > requested(i) {
+		i++
+	}
+	if d.timeline[i].fixedGap {
 		return false
 	}
 	var extra float64
@@ -194,7 +244,7 @@ func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []capt
 		}
 	}
 	it := d.timeline[i]
-	it.captionGap = math.Max(it.captionGap, math.Ceil(2*extra))
+	increases[it] = math.Max(increases[it], math.Ceil(2*extra))
 	return extra > 0
 }
 
@@ -252,7 +302,7 @@ func (d *diagram) separatorPosition(e *d2graph.Edge) label.Position {
 
 	// Unequal or narrow lanes can leave no usable quarter point. Fit the
 	// label in the widest opening and reserve only the missing distance on
-	// the same bounded second pass used for activation captions.
+	// the same reflow used for activation captions.
 	sort.Slice(bars, func(i, j int) bool { return bars[i].left < bars[j].left })
 	start := bar{left, left, lo}
 	before, after := start, start
