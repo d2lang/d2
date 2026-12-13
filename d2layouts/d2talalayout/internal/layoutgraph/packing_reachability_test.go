@@ -38,8 +38,8 @@ func packingHierarchy(seed int64, n int) *Graph {
 }
 
 func TestPackingReachability(t *testing.T) {
-	for seed := int64(0); seed < 12; seed++ {
-		g := packingHierarchy(seed, 38)
+	for seed, size := range []int{16, 27, 38, 42, 49, 54, 63, 64, 65, 97, 128, 129} {
+		g := packingHierarchy(int64(seed), size)
 		idx := NewPackingReachability(g)
 		if idx == nil {
 			t.Fatal("missing packing index")

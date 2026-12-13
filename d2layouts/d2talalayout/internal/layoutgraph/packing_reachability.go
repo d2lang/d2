@@ -1,8 +1,9 @@
 package layoutgraph
 
 import (
+	"math/bits"
+
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
-	"github.com/d2lang/d2/internal/xsort"
 )
 
 // PackingReachability indexes the ancestry checks shared by the walks
@@ -16,8 +17,8 @@ type PackingReachability struct {
 
 type packingRelatives struct {
 	position int
-	depth    int64 // steps to nil, including the node and the final nil
-	related  []int // indices of ancestors and descendants in graph order
+	depth    int64    // steps to nil, including the node and the final nil
+	related  []uint64 // one bit per graph position, for ancestors and descendants
 }
 
 // NewPackingReachability returns nil for graphs where a scan is cheap or
@@ -29,11 +30,16 @@ func NewPackingReachability(g *Graph) *PackingReachability {
 	}
 	idx := &PackingReachability{graph: g, entries: make(map[*Node]*packingRelatives, len(g.Nodes))}
 	entries := make([]packingRelatives, len(g.Nodes))
+	// One bounded allocation for every relation. Scanning set bits from
+	// low to high reproduces graph order even when parents follow children.
+	words := (len(g.Nodes) + 63) / 64
+	matrix := make([]uint64, len(g.Nodes)*words)
 	for i, n := range g.Nodes {
 		if n == nil || idx.entries[n] != nil {
 			return nil
 		}
 		entries[i].position = i
+		entries[i].related = matrix[i*words : (i+1)*words]
 		idx.entries[n] = &entries[i]
 	}
 	for i, n := range g.Nodes {
@@ -45,16 +51,12 @@ func NewPackingReachability(g *Graph) *PackingReachability {
 			}
 			entry.depth++
 			if ancestor := idx.entries[p]; ancestor != nil {
-				ancestor.related = append(ancestor.related, i)
-				entry.related = append(entry.related, ancestor.position)
+				ancestor.related[i>>6] |= 1 << (uint(i) & 63)
+				j := ancestor.position
+				entry.related[j>>6] |= 1 << (uint(j) & 63)
 			}
 		}
 		idx.totalDepth += entry.depth
-	}
-	// A walk must discover relatives in graph order, even when the
-	// parent follows the child in g.Nodes.
-	for i := range entries {
-		xsort.Ordered(entries[i].related)
 	}
 	return idx
 }
@@ -99,20 +101,23 @@ func (w *packingWalk) enqueueRelatives(curr *Node, seen map[*Node]bool, queue fu
 	}
 	nodes := w.index.graph.Nodes
 	units := int64(len(nodes)) + entry.depth*w.unseen + w.depthSum
-	for _, i := range entry.related {
-		other := nodes[i]
-		if seen[other] {
-			continue
+	for block, word := range entry.related {
+		for ; word != 0; word &= word - 1 {
+			i := 64*block + bits.TrailingZeros64(word)
+			other := nodes[i]
+			if seen[other] {
+				continue
+			}
+			depth := w.index.entries[other].depth
+			if depth < entry.depth {
+				// The first walk stops at other. The second walk is skipped.
+				units -= 2*depth - 1
+			} else {
+				// Only the second walk stops early, at curr.
+				units -= entry.depth - 1
+			}
+			queue(other)
 		}
-		depth := w.index.entries[other].depth
-		if depth < entry.depth {
-			// The first walk stops at other. The second walk is skipped.
-			units -= 2*depth - 1
-		} else {
-			// Only the second walk stops early, at curr.
-			units -= entry.depth - 1
-		}
-		queue(other)
 	}
 	return true, w.guard.Add(units)
 }
