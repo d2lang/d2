@@ -278,7 +278,7 @@ func LinearGradientVector(direction string) (x1, y1, x2, y2 float64, err error) 
 	direction = strings.TrimSpace(direction)
 	if strings.HasPrefix(direction, "to ") {
 		x1, y1, x2, y2 = .5, .5, .5, .5
-		for _, part := range strings.Fields(strings.TrimPrefix(direction, "to ")) {
+		for part := range strings.FieldsSeq(strings.TrimPrefix(direction, "to ")) {
 			switch part {
 			case "left":
 				x1, x2 = 1, 0

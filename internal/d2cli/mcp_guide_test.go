@@ -122,7 +122,7 @@ func TestMCPGuideMistakes(t *testing.T) {
 		return out
 	}
 	seen := make(map[string]bool)
-	for _, row := range strings.Split(table, "\n") {
+	for row := range strings.SplitSeq(table, "\n") {
 		cells := strings.Split(strings.Trim(row, "|"), "|")
 		require.Len(t, cells, 3, "invalid mistakes table row: %s", row)
 		before, note, after := snippets(cells[0]), snippets(cells[1]), snippets(cells[2])
