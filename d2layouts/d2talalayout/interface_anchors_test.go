@@ -330,7 +330,7 @@ App.E -- Store.A
 `
 	var g *d2graph.Graph
 	var first []byte
-	for _, workers := range []int{1, 2, 3} {
+	for _, workers := range []int{1, 2, 3, 4} {
 		g = compileAuditD2Graph(t, dsl)
 		if err := Layout(t.Context(), g, &Options{MaxConcurrency: workers}); err != nil {
 			t.Fatal(err)

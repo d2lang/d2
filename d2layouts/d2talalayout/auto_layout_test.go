@@ -87,7 +87,7 @@ func TestAutomaticPlacement(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := snapshotD2Graph(t, g)
-			for _, workers := range []int{1, 3} {
+			for _, workers := range []int{1, 3, 4} {
 				got, _, _ := selectedSeed(t, ctx, tc.source)
 				if err := Layout(ctx, got, &Options{MaxConcurrency: workers}); err != nil {
 					t.Fatal(err)

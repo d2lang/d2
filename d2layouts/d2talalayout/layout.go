@@ -108,6 +108,13 @@ func seedsFromData(raw any) ([]int64, error) {
 	return seeds, nil
 }
 
+func (opts *Options) workers() int {
+	if opts == nil || opts.MaxConcurrency == 0 {
+		return defaultSeedConcurrency()
+	}
+	return opts.MaxConcurrency
+}
+
 func layoutPlan(graph *d2graph.Graph, opts *Options) ([]int64, int, error) {
 	defaults := DefaultOptions()
 	if opts == nil {
@@ -132,10 +139,7 @@ func layoutPlan(graph *d2graph.Graph, opts *Options) ([]int64, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	concurrency := opts.MaxConcurrency
-	if concurrency == 0 {
-		concurrency = defaults.MaxConcurrency
-	}
+	concurrency := opts.workers()
 	if concurrency < 0 || concurrency > maxSeeds {
 		return nil, 0, fmt.Errorf("tala MaxConcurrency must be between 1 and %d, or zero for the default", maxSeeds)
 	}
@@ -323,6 +327,11 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		}
 		return err
 	}
+	// layoutPlan caps the starting batch at the number of seeds. They
+	// have all joined. Finishing can use the full configured allowance:
+	// e.g. three interface trials alongside one automatic placement.
+	concurrency = opts.workers()
+
 	// A default search can spend one worker on a different placement while
 	// the selected seeds finish. Keep the comparison independent of scheduling.
 	plan := chooseAutomaticLayout(workCtx, graph, input, seeds, best)
