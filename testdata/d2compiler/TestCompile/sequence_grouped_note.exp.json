@@ -225,7 +225,10 @@
       "id": "",
       "id_val": "",
       "attributes": {
-        "sequence": {},
+        "sequence": {
+          "numbered": true,
+          "numberStyle": "paired"
+        },
         "label": {
           "value": ""
         },

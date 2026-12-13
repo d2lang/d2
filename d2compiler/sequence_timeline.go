@@ -66,13 +66,24 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 		// A message may meet another message at a participant. Only shared
 		// wire segments collide. An event occupies the participant itself.
 		var current interval
-		var self bool
+		var descends bool
 		if it.Edge != nil {
 			src, dst := it.Edge.Src.SequenceDiagramActor(), it.Edge.Dst.SequenceDiagramActor()
 			left, right := 2*lanes[src], 2*lanes[dst]
-			self = left == right
+			self := left == right
 			if self {
 				right++ // A self-call projects to the right of its participant.
+				descends = true
+			} else if h := it.Edge.HeightAttr; h != nil && it.Edge.SrcArrow != it.Edge.DstArrow {
+				n, _ := strconv.Atoi(h.Value)
+				if n < 0 {
+					if c.isImplicitScalar(h) {
+						it.Edge.HeightAttr = nil
+					} else {
+						c.errorf(h.MapKey, "sequence message height must be a non-negative integer: %#v", h.Value)
+					}
+				}
+				descends = n > 0
 			}
 			current = interval{min(left, right), max(left, right)}
 			if len(lifetimes) != 0 {
@@ -113,8 +124,8 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 				break
 			}
 		}
-		if self {
-			// The next item joins the return leg, below the other outgoing items.
+		if descends {
+			// The next item joins the arrival, below the other outgoing items.
 			row = row[:0]
 		}
 		row = append(row, current)

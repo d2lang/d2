@@ -18,7 +18,9 @@ shape: sequence-diagram
 `
 
 func TestSequenceAppendedRequestAndReturn(t *testing.T) {
-	board, _ := compileContinuity(t, sequenceStepsConfig+`a
+	// Leave room for the numbered reply so earlier messages stay fixed during the trace.
+	board, _ := compileContinuity(t, sequenceStepsConfig+`horizontal-gap: 100
+a
 b
 c: C {style.fill: "#EAEAEA"}
 a -> b.job: Ask

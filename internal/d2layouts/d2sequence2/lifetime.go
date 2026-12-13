@@ -44,8 +44,8 @@ func (it *item) reserveBoundary(o *d2graph.Object) {
 	default:
 		return
 	}
-	it.above = math.Max(it.above, above-it.loopHeight)
-	it.below = math.Max(it.below, below+it.loopHeight)
+	it.above = math.Max(it.above, above-it.drop)
+	it.below = math.Max(it.below, below+it.drop)
 }
 
 // A displaced note can widen a lane and reset its header position. Move
@@ -63,7 +63,7 @@ func (d *diagram) placeBoundaries() {
 				continue
 			}
 			a := d.owner[o]
-			o.TopLeft = geo.NewPoint(a.Center().X-o.Width/2, it.y+it.loopHeight-o.Height/2)
+			o.TopLeft = geo.NewPoint(a.Center().X-o.Width/2, it.y+it.drop-o.Height/2)
 			o.ZIndex = 6
 			if o.SequenceLifetimeEvent() == "create" {
 				a.TopLeft.Y = o.TopLeft.Y
@@ -79,6 +79,6 @@ func (d *diagram) attachBoundary(o *d2graph.Object, point, neighbor *geo.Point) 
 		point.X = o.TopLeft.X + o.Width
 	}
 	if o.SequenceLifetimeEvent() == "create" {
-		point.X = shape.TraceToShapeBorder(d.owner[o].ToShape(), point, neighbor).X
+		point.X = shape.TraceToShapeBorder(d.owner[o].ToShape(), point, geo.NewPoint(neighbor.X, point.Y)).X
 	}
 }

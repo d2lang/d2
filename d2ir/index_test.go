@@ -146,25 +146,43 @@ func TestSequenceOptionGlobFilters(t *testing.T) {
 	root := compileIndexTestSource(t, `
 plain.shape: sequence-diagram
 enabled.shape: sequence-diagram {numbered: true}
+paired.shape: sequence-diagram {numbered: paired}
+disabled.shape: sequence-diagram {numbered: false}
+custom.shape: sequence-diagram {numbered: filled}
 ordinary.shape: rectangle
 legacy.shape: sequence_diagram
 plain -> ordinary
 enabled -> ordinary
+paired -> ordinary
+disabled -> ordinary
+custom -> ordinary
 legacy -> ordinary
 *: {&shape.numbered: false; tooltip: unnumbered}
 *: {&shape.numbered: true; shape.mirrored: true}
+*: {&shape.numbered: paired; style.fill: red}
+*: {&shape.numbered: filled; style.fill: blue}
 (* -> *)[*]: {&src.shape.numbered: false; label: unnumbered}
 `)
 	for _, tc := range []struct {
 		path string
 		want string
 	}{
-		{"plain.tooltip", "unnumbered"},
+		{"plain.tooltip", ""},
+		{"disabled.tooltip", "unnumbered"},
 		{"enabled.shape.mirrored", "true"},
-		{"plain.shape.mirrored", ""},
+		{"paired.shape.mirrored", "true"},
+		{"plain.shape.mirrored", "true"},
+		{"plain.style.fill", "red"},
+		{"enabled.style.fill", "red"},
+		{"paired.style.fill", "red"},
+		{"custom.style.fill", "blue"},
+		{"custom.shape.mirrored", ""},
+		{"disabled.shape.mirrored", ""},
 		{"enabled.tooltip", ""},
 		{"ordinary.tooltip", ""},
+		{"ordinary.style.fill", ""},
 		{"legacy.tooltip", ""},
+		{"legacy.style.fill", ""},
 	} {
 		key, err := d2parser.ParseKey(tc.path)
 		if err != nil {
@@ -181,7 +199,7 @@ legacy -> ordinary
 	}
 	for _, edge := range root.Edges {
 		gotLabel := edge.Map() != nil && edge.Map().GetField(d2ast.FlatUnquotedString("label")) != nil
-		if gotLabel != (edge.ID.SrcPath[0].ScalarString() == "plain") {
+		if gotLabel != (edge.ID.SrcPath[0].ScalarString() == "disabled") {
 			t.Errorf("unexpected source match for %s", edge.ID.SrcPath[0].ScalarString())
 		}
 	}
