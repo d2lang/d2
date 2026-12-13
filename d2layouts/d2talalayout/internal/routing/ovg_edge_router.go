@@ -1667,8 +1667,15 @@ retry:
 			if marks != nil && leastDistance >= basicallyInfinity {
 				goto retry
 			}
-			routeNodes, err := router.bestRoute(ctx, gSource, gTarget, source, target, ovgNodes, states, touchedBits)
-			if err == errTiedHop {
+			var frontier *turnFrontier
+			if marks != nil && !pq.empty() {
+				frontier = &turnFrontier{
+					nodes: sgNodes, marks: marks, positions: pq.heapIndex,
+					minimum: pq.items[1].priority, floor: turnFloor,
+				}
+			}
+			routeNodes, err := router.bestRoute(ctx, gSource, gTarget, source, target, ovgNodes, states, touchedBits, frontier)
+			if err == errDistanceOrder {
 				goto retry
 			}
 			if err != nil {
@@ -2710,7 +2717,9 @@ func (router *ovgEdgeRouter) bestRoute(
 	source, target *OVGNode,
 	ovgNodes []*OVGNode,
 	states []searchNodeState,
-	touchedBits []uint64) ([]*OVGNode, error) {
+	touchedBits []uint64,
+	frontier *turnFrontier,
+) ([]*OVGNode, error) {
 	if err := router.bindWork(ctx); err != nil {
 		return nil, err
 	}
@@ -2833,7 +2842,11 @@ func (router *ovgEdgeRouter) bestRoute(
 		// ties are common on symmetric grids.
 		if next != nil && (next == vHop && entry.verticalHop&tiedHop != 0 ||
 			next == hHop && entry.horizontalHop&tiedHop != 0) {
-			return nil, errTiedHop
+			return nil, errDistanceOrder
+		}
+		if frontier != nil && prev != nil && next != nil &&
+			frontier.uncertain(curr, prev, entry, next == hHop, next == source, router.turnCost) {
+			return nil, errDistanceOrder
 		}
 		prev = curr
 		curr = next
