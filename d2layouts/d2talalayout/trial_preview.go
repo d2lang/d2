@@ -39,7 +39,10 @@ func (p *trialPreview) plan(ctx context.Context, source *d2graph.Graph, input se
 		// When every crossing joins different groups, the wall choices
 		// usually survive refinement of the groups' interiors.
 		m := best.metrics
-		if concurrency >= 4 && len(seeds) == 3 && m.CrossContainerCrossings >= 2 && m.InteriorCrossings == m.CrossContainerCrossings {
+		// Small or sparse graphs finish quickly and often change the
+		// walls in the process. Leave those trials at their usual point.
+		if concurrency >= 4 && len(seeds) == 3 && len(g.Edges) >= 20 && 2*len(g.Edges) > len(g.Nodes) &&
+			m.CrossContainerCrossings >= 2 && m.InteriorCrossings == m.CrossContainerCrossings {
 			p.anchors, _ = planInterfaceAnchors(ctx, seeds, best.seed, best)
 		}
 		return

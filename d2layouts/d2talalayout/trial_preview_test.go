@@ -51,7 +51,10 @@ func TestTrialPreviewAlternateInput(t *testing.T) {
 func TestTrialPreviewAnchors(t *testing.T) {
 	ctx := context.WithValue(t.Context(), trialWorkersKey{}, 4)
 	seeds := []int64{1, 2, 3}
-	src, input, best := selectedSeed(t, ctx, "App.a -- App.b -- App.c\nStore.x -- Store.y\nApp.c -- Store.x\nApp.a -- Store.y")
+	src, input, best := selectedSeed(t, ctx, `App.a -- App.b -- App.c -- App.d -- App.e -- App.f -- App.g -- App.h -- App.i -- App.j
+Store.a -- Store.b -- Store.c -- Store.d -- Store.e -- Store.f -- Store.g -- Store.h -- Store.i -- Store.j
+App.j -- Store.a
+App.a -- Store.j`)
 	// Set the scheduling signal explicitly so improving the first placement
 	// cannot silently disable the test.
 	best.hasMetrics = true
