@@ -394,12 +394,12 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 					return blockAttrs{}
 				}
 				// MeasurePrecise omits edge whitespace, so account for it.
-				if strings.HasPrefix(str, " ") {
-					str = strings.TrimPrefix(str, " ")
+				if after, ok := strings.CutPrefix(str, " "); ok {
+					str = after
 					spaceWidths += spaceWidth
 				}
-				if strings.HasSuffix(str, " ") {
-					str = strings.TrimSuffix(str, " ")
+				if before, ok := strings.CutSuffix(str, " "); ok {
+					str = before
 					spaceWidths += spaceWidth
 				}
 			} else {
@@ -408,16 +408,16 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 				str = strings.ReplaceAll(str, "\t", " ")
 				// A visible space can occur at the edge of an inline element
 				// even when the text node itself has no adjacent siblings.
-				if strings.HasPrefix(str, " ") {
-					str = strings.TrimPrefix(str, " ")
+				if after, ok := strings.CutPrefix(str, " "); ok {
+					str = after
 					var visible bool
 					paintedText, visible = strings.CutPrefix(paintedText, " ")
 					if visible || hasPrev(n) {
 						spaceWidths += spaceWidth
 					}
 				}
-				if strings.HasSuffix(str, " ") {
-					str = strings.TrimSuffix(str, " ")
+				if before, ok := strings.CutSuffix(str, " "); ok {
+					str = before
 					if hasNext(n) || strings.HasSuffix(paintedText, " ") {
 						spaceWidths += spaceWidth
 					}

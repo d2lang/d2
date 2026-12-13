@@ -2,7 +2,7 @@ package geo
 
 import (
 	"math"
-	"sort"
+	"slices"
 )
 
 type Ellipse struct {
@@ -57,9 +57,7 @@ func (e Ellipse) Intersections(segment Segment) []*Point {
 
 		isPointOnLine := func(p *Point) bool {
 			ps := []float64{p.Y, y1, y2}
-			sort.Slice(ps, func(i, j int) bool {
-				return ps[i] < ps[j]
-			})
+			slices.Sort(ps)
 			return ps[1] == p.Y
 		}
 

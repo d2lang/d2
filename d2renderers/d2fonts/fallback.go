@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -641,7 +642,7 @@ func (r *SystemFallbackResolver) coveredRunes(ctx context.Context, face *fontfac
 		}
 		index++
 	}
-	sort.Slice(covered, func(i, j int) bool { return covered[i] < covered[j] })
+	slices.Sort(covered)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

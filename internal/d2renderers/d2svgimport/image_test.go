@@ -14,6 +14,7 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -542,9 +543,7 @@ func renderImportedRasterResult(result *Result) (*image.NRGBA, error) {
 	content.Transform = result.ViewportTransform
 	content.Children = []*d2scene.Node{result.Root}
 	document := d2scene.NewDocument(d2scene.Box{Width: result.Width, Height: result.Height}, content)
-	for id, asset := range result.Assets {
-		document.Assets[id] = asset
-	}
+	maps.Copy(document.Assets, result.Assets)
 	width, height := int(math.Ceil(result.Width)), int(math.Ceil(result.Height))
 	frame, err := d2raster.Render(context.Background(), document, d2raster.FrameOptions{
 		Scale: 1, MaxWidth: width, MaxHeight: height, MaxPixels: int64(width * height),
