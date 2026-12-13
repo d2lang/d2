@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/lazyrand"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -28,7 +29,7 @@ func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgrap
 	if err != nil {
 		return false, false, err
 	}
-	p := nestedPlacement{g: g, guard: guard, random: rand.New(rand.NewSource(0)), order: order, headers: headers, align: align}
+	p := nestedPlacement{g: g, guard: guard, random: lazyrand.New(0), order: order, headers: headers, align: align}
 	// Rebuild an outer hierarchy when all its siblings already belong to it,
 	// or when the scope is forced. A separately forced nested scope can be
 	// laid out in place if its revised contents fit the established frame.

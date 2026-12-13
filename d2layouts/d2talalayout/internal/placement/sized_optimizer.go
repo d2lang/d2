@@ -30,6 +30,7 @@ type sizedOptimizer struct {
 	obstacles        []geo.Box
 	checkedPositions optimizerCheckedSet
 	placementScratch placementPointsScratch
+	patterns         *patternTable
 	spatialIndex     optimizerSpatialIndex
 	unoccupied       optimizerUnoccupiedSearch
 	current          optimizerCurrentScore
@@ -67,6 +68,10 @@ func (optim *sizedOptimizer) enableScoreMemo(ctx context.Context) {
 func (optim *sizedOptimizer) release() {
 	optim.scores.release()
 	optim.releaseQuiet()
+	if optim.patterns != nil {
+		optim.patterns.release()
+		optim.patterns = nil
+	}
 }
 
 // beginExternalChanges records the graph's state before its owner runs stages
@@ -952,6 +957,15 @@ type placementPointsScratch struct {
 	rows []placementRow
 }
 
+// The rounded diamond normally fits inside the bitset. Allocate a spill
+// map only for searches that actually extend beyond the window.
+func (s *placementPointsScratch) markOutside(key uint64) {
+	if s.seen == nil {
+		s.seen = make(map[uint64]struct{})
+	}
+	s.seen[key] = struct{}{}
+}
+
 // placementKeyWindow is a bitset over a rectangle of packed cell keys
 // (uint32(ix), uint32(iy)), with wrap-around offsets from its base.
 type placementKeyWindow struct {
@@ -1046,9 +1060,6 @@ func (optim *sizedOptimizer) fillPlacementPointsGuarded(
 	if optim.cellSize <= 0 || math.IsNaN(optim.cellSize) || math.IsInf(optim.cellSize, 0) {
 		return nil, fmt.Errorf("TALA %s placement generation requires a finite positive cell size", guard.Location())
 	}
-	if scratch.seen == nil {
-		scratch.seen = make(map[uint64]struct{}, 128)
-	}
 	if scratch.points == nil {
 		scratch.points = make([]geo.Point, 0, 128)
 	}
@@ -1079,17 +1090,14 @@ func (optim *sizedOptimizer) fillPlacementPointsGuarded(
 	// first and charge them at once; when the guard rejects them (or the count
 	// cannot be completed), generate again from the same cleared scratch with
 	// the guard stepping exactly as before.
-	resetGeneration := func() {
+	scratch.points = scratch.points[:0]
+	counted := placementCharge{}
+	countErr := optim.countPlacementPoints(node, median, dist, minimizingSelf, scratch, &counted)
+	stepped := func() error {
 		optim.resetPlacementWindow(node, median, dist, scratch)
 		clear(scratch.seen)
 		scratch.seenCount = 0
 		scratch.points = scratch.points[:0]
-	}
-	resetGeneration()
-	counted := placementCharge{}
-	countErr := optim.countPlacementPoints(node, median, dist, minimizingSelf, scratch, &counted)
-	stepped := func() error {
-		resetGeneration()
 		charge := placementCharge{guard: guard}
 		if err := optim.generatePlacementPoints(node, median, dist, minimizingSelf, scratch, &charge); err != nil {
 			return err
@@ -1235,7 +1243,7 @@ func (optim *sizedOptimizer) placementAdder(median *geo.Point, scratch *placemen
 				*addErr = fmt.Errorf("%w: TALA LocalOptimize placement candidates exceed limit %d", limits.ErrOptimizationResourceLimit, maxOptimizerPlacementCandidates)
 				return true
 			}
-			scratch.seen[key] = struct{}{}
+			scratch.markOutside(key)
 		}
 		scratch.seenCount++
 		scratch.points = append(scratch.points, geo.Point{X: pX, Y: pY})
