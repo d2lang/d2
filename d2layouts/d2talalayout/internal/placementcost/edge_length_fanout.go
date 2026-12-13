@@ -2,6 +2,7 @@ package placementcost
 
 import (
 	"context"
+	"math"
 	"runtime"
 	"sync/atomic"
 
@@ -51,14 +52,34 @@ const edgeLengthWorkerPanic = "TALA EdgeLength worker invariant failure"
 // polling point is NodeSymmetry's entry check) and carries the evaluation's
 // symmetry workspace and memo.
 func nodeEdgeLengthTerm(ctx context.Context, p *scoringPoll, n *layoutgraph.Node, options EdgeLengthOptions, symmetryCost float64) (float64, error) {
-	nl, err := NodeEdgeLength(ctx, n, options)
+	// A node with no incident edges contributes no column crossings and
+	// has symmetry weight zero. Check the remaining placement preferences
+	// before skipping it. Keep the full arithmetic for extreme cell sizes
+	// where the intermediate symmetry product could overflow before * 0.
+	if p.done != nil && len(n.Edges) == 0 && len(n.Nears) == 0 && n.HerdAssignment == nil &&
+		!n.Graph.WallBounds.Active && symmetryCost > 0 && symmetryCost <= math.MaxFloat32 {
+		if _, ok := n.Graph.CommonUncleSiblings[n]; !ok {
+			return 0, p.check()
+		}
+	}
+	var nl float64
+	var err error
+	if p.done == nil {
+		// Err-only contexts observe each top-level score call.
+		nl, err = NodeEdgeLength(ctx, n, options)
+	} else {
+		nl, err = nodeEdgeLength(p, n, options)
+	}
 	if err != nil {
 		return 0, err
 	}
 	if options.IncludeNodeSizes {
-		columnCrossingCost, err := ColumnCrossingCost(ctx, n, options.EdgeAbductions)
-		if err != nil {
-			return 0, err
+		var columnCrossingCost float64
+		if n.IsTable() || p.done == nil {
+			columnCrossingCost, err = ColumnCrossingCost(ctx, n, options.EdgeAbductions)
+			if err != nil {
+				return 0, err
+			}
 		}
 		symmetry, err := memoNodeSymmetry(p, n, options.EdgeAbductions, true)
 		if err != nil {

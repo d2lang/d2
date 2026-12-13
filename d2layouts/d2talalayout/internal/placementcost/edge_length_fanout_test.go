@@ -184,3 +184,33 @@ func TestEdgeLengthSymmetryMemoMatchesUnmemoized(t *testing.T) {
 		}
 	}
 }
+
+func TestEdgeLengthIsolatedNodes(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	g.CellSize = 30
+	for i := range 8 {
+		n := layoutgraph.NewNode(int64(i+1), 40, 30)
+		n.TopLeft = geo.NewPoint(float64(i*200), float64(i%2)*80)
+		g.AddNewNodeToContainer(nil, n)
+	}
+	g.Connect(g.Nodes[0], g.Nodes[1])
+	g.Nodes[2].Nears = map[*layoutgraph.Node]struct{}{g.Nodes[0]: {}}
+	g.Nodes[3].HerdAssignment = &layoutgraph.HerdAssignment{Orientation: geo.Right, Val: 1200}
+	g.CommonUncleSiblings = map[*layoutgraph.Node]layoutgraph.Nodes{g.Nodes[4]: {g.Nodes[4], g.Nodes[5]}}
+	for _, walls := range []bool{false, true} {
+		g.WallBounds.Active = walls
+		for _, sizes := range []bool{true, false} {
+			opts := EdgeLengthOptions{IncludeNodeSizes: sizes, PenalizeDirection: true}
+			g.ResetPlacementCosts()
+			want, err := EdgeLength(context.Background(), g, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.ResetPlacementCosts()
+			got, err := EdgeLength(t.Context(), g, opts)
+			if err != nil || math.Float64bits(got) != math.Float64bits(want) {
+				t.Fatalf("walls %t sizes %t got %v and %v, want %v", walls, sizes, got, err, want)
+			}
+		}
+	}
+}
