@@ -1,6 +1,8 @@
 package packing
 
 import (
+	"math"
+
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 
@@ -80,6 +82,10 @@ func (o *candidateOrdering) prepare(
 	if !batched && len(g.Clusters) != 0 {
 		return false, nil
 	}
+	var prefix stationaryPacking
+	if batched {
+		prefix.enabled = canReusePackingBounds(packedWithCurr, currPacking[0])
+	}
 	o.saved = o.saved[:0]
 	for _, n := range currPacking {
 		o.saved = append(o.saved, *n.TopLeft)
@@ -104,7 +110,7 @@ func (o *candidateOrdering) prepare(
 		for _, n := range currPacking {
 			n.Translate(offsetX, offsetY)
 		}
-		score, err := frame.score(packedWithCurr, guard)
+		score, err := prefix.score(frame, packedWithCurr, guard)
 		for k, n := range currPacking {
 			*n.TopLeft = o.saved[k]
 		}
@@ -126,4 +132,61 @@ func (o *candidateOrdering) prepare(
 		return o.trials[a].score.compare(o.trials[b].score)
 	})
 	return true, nil
+}
+
+// A leaf sweep moves only the last box. Outside labels can change their
+// padding when a *different* box moves, so retain the full scan for them.
+// At the root with no fixed origin the two bounds functions agree.
+func canReusePackingBounds(nodes layoutgraph.Nodes, leaf *layoutgraph.Node) bool {
+	if len(nodes) < 8 || nodes[len(nodes)-1] != leaf {
+		return false
+	}
+	for i, n := range nodes {
+		if n == nil || n.TopLeft == nil || n.OwningContainer() != nil || n.FixedTopLeft != nil ||
+			n.Label != nil && n.Label.Position.IsOutside() || i < len(nodes)-1 && n.TopLeft == leaf.TopLeft {
+			return false
+		}
+	}
+	return true
+}
+
+type stationaryPacking struct {
+	enabled, ready bool
+	low, high      geo.Point
+}
+
+func (p *stationaryPacking) score(frame packingFrame, nodes layoutgraph.Nodes, guard *limits.WorkGuard) (packingScore, error) {
+	if !p.enabled {
+		return frame.score(nodes, guard)
+	}
+	last := len(nodes) - 1
+	if !p.ready {
+		var err error
+		p.low, p.high, err = packBoundingBox(nodes[:last], guard)
+		if err != nil {
+			return packingScore{}, err
+		}
+		p.ready = true
+	} else if err := guard.Add(int64(last)); err != nil {
+		return packingScore{}, err
+	}
+	low, high, err := packNodeBoundingBox(nodes[last], nodes, guard)
+	if err != nil {
+		return packingScore{}, err
+	}
+	if err := guard.Finish(); err != nil {
+		return packingScore{}, err
+	}
+	if !frame.useCanvasBounds {
+		// packFixedOrigin visits the first root and then every box.
+		if err := guard.Add(1 + int64(len(nodes))); err != nil {
+			return packingScore{}, err
+		}
+		if err := guard.Finish(); err != nil {
+			return packingScore{}, err
+		}
+	}
+	low.X, low.Y = math.Min(p.low.X, low.X), math.Min(p.low.Y, low.Y)
+	high.X, high.Y = math.Max(p.high.X, high.X), math.Max(p.high.Y, high.Y)
+	return frame.scoreBounds(low, high, guard)
 }
