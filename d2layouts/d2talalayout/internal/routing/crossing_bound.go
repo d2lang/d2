@@ -1,17 +1,19 @@
 package routing
 
 // For long searches, refine the run bound with the wires that have
-// already been laid. Run a small reverse search with integer costs. A
-// turn costs one, as does leaving a point where we cannot share the
-// existing wire. A normal crossing costs at least one turn. Prohibited
-// sharing can instead charge a fixed price in place of the length and
-// crossing, so cap this whole bound at that price.
+// already been laid. Count in half-turns. A bend costs at least two
+// units. A crossing costs at least three, since the router charges at
+// least 1.5 times the undiscounted turn cost and we use the discounted
+// floor. Prohibited sharing can instead charge a fixed price in place
+// of the length and crossing, so cap this whole bound at that price.
 //
 // The first few turns nearest the target are the most useful. Leave
 // everything beyond the horizon at the horizon, including unreachable
 // states. There is no need to build an exact reverse shortest-path tree.
 const (
-	barrierHorizon   = 5
+	barrierHorizon   = 5 * barrierUnit
+	barrierUnit      = 2
+	crossingUnit     = 3
 	barrierThreshold = 1400
 	minBarrierNodes  = 2000
 )
@@ -26,15 +28,16 @@ type barrierScratch struct {
 	buckets [barrierHorizon][]uint32 // vertex index, low bit is the arrival axis
 }
 
-func (s *barrierScratch) offer(i, axis uint32, cost uint8) {
+func (s *barrierScratch) offer(i, axis uint32, cost uint8) bool {
 	if cost >= barrierHorizon || s.points[i].marks[axis] >= barrierHorizon-cost {
-		return
+		return false
 	}
 	s.points[i].marks[axis] = barrierHorizon - cost
 	s.buckets[cost] = append(s.buckets[cost], i<<1|axis)
+	return true
 }
 
-func (s *barrierScratch) build(g *ovgSearchGraph, target int32, blocked uint64, crossed []uint16, price func(uint32) uint8, occupied func(uint32) (bool, error), work *routeSearchWorkGuard) error {
+func (s *barrierScratch) build(g *ovgSearchGraph, target int32, blocked uint64, crossed []uint16, classSlot []int32, price func(uint32) uint8, occupied func(int32) (bool, error), work *routeSearchWorkGuard) error {
 	n := &g.nodes[target]
 	if err := work.add(uint64(len(g.nodes)) + uint64(n.adjEnd-n.adjStart)); err != nil {
 		return err
@@ -50,7 +53,7 @@ func (s *barrierScratch) build(g *ovgSearchGraph, target int32, blocked uint64, 
 	}
 	for _, e := range g.adjEdges[n.adjStart:n.adjEnd] {
 		i := e.toIdxFlags & ovgAdjIdxMask
-		cost := price(i) / turnUnit
+		cost := price(i) / (turnUnit / barrierUnit)
 		s.offer(i, verticalRun, cost)
 		s.offer(i, horizontalRun, cost)
 	}
@@ -90,25 +93,31 @@ func (s *barrierScratch) build(g *ovgSearchGraph, target int32, blocked uint64, 
 				if prev.marks[axis] >= barrierHorizon-cost {
 					continue
 				}
-				if prev.crossing == 0 {
-					hit, err := occupied(j)
+				if prev.crossing == 0 && classSlot[j] != 0 {
+					hit, err := occupied(classSlot[j])
 					if err != nil {
 						return err
 					}
 					prev.crossing = 1
 					if hit {
-						prev.crossing++
+						prev.crossing += crossingUnit
 					}
 				}
-				// Traversing the span j -> i must start on this axis or pay
-				// for a bend. Occupancy is charged at j, the departure point.
-				next := cost + prev.crossing - 1
+				// Occupancy is charged at j, the departure point.
+				next := cost
+				if prev.crossing > 1 {
+					next += crossingUnit
+				}
 				// A span may also cross a wire strictly between its endpoints.
 				if next == cost && uint(e.edgeIdx) < uint(len(crossed)) && crossed[e.edgeIdx] != 0 {
-					next++
+					next += crossingUnit
 				}
-				s.offer(j, axis, next)
-				s.offer(j, axis^1, next+1)
+				// Both target axes start at equal cost. Each later offer
+				// also reaches the other axis one bend later. If
+				// the straight offer cannot improve, neither can the bend.
+				if s.offer(j, axis, next) {
+					s.offer(j, axis^1, next+barrierUnit)
+				}
 			}
 		}
 	}
@@ -125,7 +134,7 @@ func (b *portBounds) refine(priority, distance float64, n *ovgSearchNode, i int3
 	} else if horizontal {
 		v = b.barriers[i].marks[horizontalRun]
 	}
-	return max(priority, distance+min(b.limit, b.distance(n)+float64(barrierHorizon-v)*floor))
+	return max(priority, distance+min(b.limit, b.distance(n)+float64(barrierHorizon-v)*(floor/barrierUnit)))
 }
 
 // Increase queued lower bounds without changing any path cost, hop or

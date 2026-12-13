@@ -139,6 +139,7 @@ func shortcutRoutesGuarded(g *layoutgraph.Graph, guard *routeWorkGuard) error {
 			if err != nil {
 				return err
 			}
+			defer snapshot.release()
 			closed, err := channelInventoryIsClosed(g, snapshot, guard)
 			if err != nil {
 				return err

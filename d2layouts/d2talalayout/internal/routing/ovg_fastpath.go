@@ -1,6 +1,7 @@
 package routing
 
 import (
+	"math"
 	"runtime"
 	"slices"
 	"sync"
@@ -632,6 +633,53 @@ func rayBlockedCounted(owner *layoutgraph.Node, p1, p2 *geo.Point, direction geo
 	return false, units
 }
 
+// The boundary layers extend the same axial ray. If the first layer
+// already lies strictly outside all rectangles and ports, extending it
+// can neither add a blocker nor change an endpoint exemption. Index by
+// owner and port order because the owner map can iterate differently
+// from layer to layer. Each entry stores twice the work plus the hit bit.
+func (ovg *OVG) boundaryRays(tl, br *geo.Point, boxes []ovgSegmentBox) map[*layoutgraph.Node][][4]uint64 {
+	const maxPorts = 4096
+	if len(boxes) < 5 || len(boxes) > maxPorts || len(ovg.Ports) > maxPorts || tl == nil || br == nil {
+		return nil
+	}
+	left, top, right, bottom := tl.X-ovgPadding, tl.Y-ovgPadding, br.X+ovgPadding, br.Y+ovgPadding
+	// For a segment spanning a box, clipping divides the two distances
+	// by the ray length. Keep those quotients separated by much more than
+	// a rounding error on every layer. Otherwise a very thin box could
+	// become a single-point tangency on a longer ray.
+	span := max(1, br.X+ovgPadding*extraInterestingPointLayers-(tl.X-ovgPadding*extraInterestingPointLayers),
+		br.Y+ovgPadding*extraInterestingPointLayers-(tl.Y-ovgPadding*extraInterestingPointLayers))
+	if !(span < math.MaxFloat64) {
+		return nil
+	}
+	margin := span * 0x1p-44
+	for _, b := range boxes {
+		if !b.never && !(left < b.left && b.right < right && top < b.top && b.bottom < bottom && b.right-b.left >= margin && b.bottom-b.top >= margin) {
+			return nil
+		}
+	}
+	n := 0
+	for _, ports := range ovg.Ports {
+		if len(ports) > maxPorts-n {
+			return nil
+		}
+		for _, p := range ports {
+			if p == nil || p.Point == nil || !(left < p.X && p.X < right && top < p.Y && p.Y < bottom) {
+				return nil
+			}
+		}
+		n += len(ports)
+	}
+	store := make([][4]uint64, n)
+	byOwner := make(map[*layoutgraph.Node][][4]uint64, len(ovg.Ports))
+	for owner, ports := range ovg.Ports {
+		byOwner[owner] = store[:len(ports):len(ports)]
+		store = store[len(ports):]
+	}
+	return byOwner
+}
+
 // addPortConnectionNodesAtBoundaries tries, for each port node, to add nodes
 // at the graph boundaries that make a direct connection to it:
 // addPortConnectionNodesAtBoundariesStepped with counted steps. It visits the
@@ -650,6 +698,7 @@ func (ovg *OVG) addPortConnectionNodesAtBoundaries(g *layoutgraph.Graph, tl, br 
 	}
 	rectBoxes := newOVGSegmentBoxes(rects)
 	near := newOVGNearScan(g.Nodes)
+	rays := ovg.boundaryRays(tl, br, rectBoxes)
 	var seenPorts []*OVGNode
 	// Don't count containers for children obstruction
 	// Pad boundaries with points to allow edges to reach around
@@ -663,7 +712,8 @@ func (ovg *OVG) addPortConnectionNodesAtBoundaries(g *layoutgraph.Graph, tl, br 
 			}
 			added := false
 			seenPorts = seenPorts[:0]
-			for _, portNode := range ports {
+			cached := rays[node]
+			for index, portNode := range ports {
 				if err := guard.step(); err != nil {
 					return err
 				}
@@ -672,6 +722,9 @@ func (ovg *OVG) addPortConnectionNodesAtBoundaries(g *layoutgraph.Graph, tl, br 
 				}
 				seenPorts = append(seenPorts, portNode)
 				portDirections, _ := portNode.portDirectionsFor(node)
+				// A merged port with multiple directions can have different
+				// exemptions on the same ray. Leave those scans independent.
+				reuse := cached != nil && portDirections&(portDirections-1) == 0
 				// portDirectionSet.any: NONE for an empty set, else every
 				// member in increasing order.
 				for d := geo.TopLeft; d <= geo.NONE; d++ {
@@ -694,7 +747,21 @@ func (ovg *OVG) addPortConnectionNodesAtBoundaries(g *layoutgraph.Graph, tl, br 
 					}
 					for b := range boundaryPoints {
 						boundaryPoint := &boundaryPoints[b]
-						blocked, units := rayBlockedCounted(node, portNode.Point, boundaryPoint, portDirection, rects, rectPorts, rectBoxes)
+						var blocked bool
+						var units uint64
+						if reuse && i > 0 {
+							saved := cached[index][b]
+							blocked, units = saved&1 != 0, saved>>1
+						} else {
+							blocked, units = rayBlockedCounted(node, portNode.Point, boundaryPoint, portDirection, rects, rectPorts, rectBoxes)
+
+							if reuse {
+								cached[index][b] = units << 1
+								if blocked {
+									cached[index][b]++
+								}
+							}
+						}
 						units++ // the boundary point's own step
 						if blocked {
 							if err := guard.stepN(units); err != nil {

@@ -777,6 +777,7 @@ func routeEdgesWithResourceGuards(
 	// Every worker has returned normally; the routers do not search again.
 	releaseRouterScratch(routers)
 	ovg.releaseSearchGraph()
+	shared.releaseLines()
 
 	var bestRoutes []*Route
 	var bestWork *routeSearchWorkGuard
@@ -1124,6 +1125,7 @@ func routeAdditionalEdgesWithResourceLimits(
 	// Every worker has returned normally; the routers do not search again.
 	releaseRouterScratch(routers)
 	ovg.releaseSearchGraph()
+	shared.releaseLines()
 
 	var bestRoutes []*Route
 	var bestWork *routeSearchWorkGuard

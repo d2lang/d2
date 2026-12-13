@@ -46,6 +46,8 @@ type OVG struct {
 	nodeSlab                           []ovgNodeWithPoint
 	// edgeListSlab holds the first four slots of nodes' edge lists.
 	edgeListSlab []*OVGEdge
+	// lineSlab backs the per-coordinate horizontal and vertical edge lists.
+	lineSlab []*OVGEdge
 
 	// immutable is set once buildOVGFromGraphWithGuardSteps completes and
 	// node.Index has been finalized, allowing the CSR searchGraph to be built
@@ -119,7 +121,12 @@ func (g *OVG) resetStorage() {
 	clear(g.OccupiedPoints)
 	clear(g.Nodes)
 	clear(g.Edges)
+	if cap(g.lineSlab) > 2*limit {
+		g.lineSlab = nil
+	}
+	clear(g.lineSlab)
 	*g = OVG{
+		lineSlab:       g.lineSlab[:0],
 		slabs:          g.slabs,
 		Nodes:          g.Nodes[:0],
 		Edges:          g.Edges[:0],
@@ -293,7 +300,12 @@ func (ovg *OVG) initBuild(nodesInsideBoundingBox []*layoutgraph.Node, guard *ovg
 }
 
 func (ovg *OVG) reindexOccupiedPoints() {
-	ovg.OccupiedPoints = make(map[geo.Point]*OVGNode, len(ovg.Nodes))
+	// Merging lanes changes point order and ownership. Rebuild the
+	// graph-private index in its existing allocation.
+	clear(ovg.OccupiedPoints)
+	if ovg.OccupiedPoints == nil {
+		ovg.OccupiedPoints = make(map[geo.Point]*OVGNode, len(ovg.Nodes))
+	}
 	for _, node := range ovg.Nodes {
 		ovg.OccupiedPoints[*node.Point] = node
 	}
@@ -2499,14 +2511,16 @@ func (ovg *OVG) connectNodes(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 	if len(ovg.VerticalEdges) == 0 && len(vertical.positions) > 0 {
 		ovg.VerticalEdges = make(map[float64][]*OVGEdge, len(vertical.positions))
 	}
-	var horizSlab []*OVGEdge
-	if maxH := len(horizontal.nodes) - len(horizontal.positions); maxH > 0 {
-		horizSlab = make([]*OVGEdge, maxH)
+	maxH := len(horizontal.nodes) - len(horizontal.positions)
+	maxV := len(vertical.nodes) - len(vertical.positions)
+	// Any prior lists remain live until resetStorage. Reuse only an
+	// empty slab or allocate a fresh one for a repeated connection pass.
+	if len(ovg.lineSlab) > 0 || cap(ovg.lineSlab) < maxH+maxV {
+		ovg.lineSlab = make([]*OVGEdge, maxH+maxV)
+	} else {
+		ovg.lineSlab = ovg.lineSlab[:maxH+maxV]
 	}
-	var vertSlab []*OVGEdge
-	if maxV := len(vertical.nodes) - len(vertical.positions); maxV > 0 {
-		vertSlab = make([]*OVGEdge, maxV)
-	}
+	horizSlab, vertSlab := ovg.lineSlab[:maxH:maxH], ovg.lineSlab[maxH:]
 	lineView := newOVGLineView(ovg, fixedOverlaps)
 	if err := sortLines(horizontal); err != nil {
 		return err

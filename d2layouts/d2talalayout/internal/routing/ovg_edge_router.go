@@ -1701,11 +1701,11 @@ retry:
 	// discovered, and only with indexed occupancy and a full work budget.
 	barrierAt := 0
 	// Sparse grids rarely force an extra crossing. Wait for roughly one
-	// occupied point in sixteen. Use a minimum sample on small grids,
+	// occupied point in twenty-eight. Use a minimum sample on small grids,
 	// and cap the threshold since wires can cluster in a small region.
-	minOccupied := min(1024, max(512, len(sgNodes)/16))
+	minOccupied := min(1024, max(180, len(sgNodes)/28))
 	if marks != nil && sgEdgesMatch && classesDirect && len(sgNodes) >= minBarrierNodes &&
-		len(classRoutes) >= minOccupied && work.limit == maxRouteSearchWorkUnits {
+		len(classRoutes) >= minOccupied && router.crossingCost >= turnFloor*1.5 && work.limit == maxRouteSearchWorkUnits {
 		barrierAt = barrierThreshold
 	}
 	for !pq.empty() {
@@ -1715,11 +1715,7 @@ retry:
 			if !allowUnrelatedContainers && hasContainerMask {
 				blocked = ^allowedContainerMask
 			}
-			occupied := func(i uint32) (bool, error) {
-				slot := classSlot[i]
-				if slot == 0 {
-					return false, nil
-				}
+			occupied := func(slot int32) (bool, error) {
 				routes := classRoutes[slot-1]
 				if len(routes) == 0 {
 					return false, nil
@@ -1735,7 +1731,7 @@ retry:
 				}
 				return !edgeCanOverlapEdges(gEdge, occupiedEdges, sourceClusterNodes, targetClusterNodes), nil
 			}
-			if err := scratch.barriers.build(sg, targetIdx, blocked, crossedSlots, price, occupied, work); err != nil {
+			if err := scratch.barriers.build(sg, targetIdx, blocked, crossedSlots, classSlot, price, occupied, work); err != nil {
 				return nil, 0, err
 			}
 			bounds.barriers = scratch.barriers.points
