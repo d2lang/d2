@@ -10,7 +10,7 @@ import (
 
 const (
 	shapeGap = 12
-	wireGap  = 20
+	wireGap  = 12
 )
 
 // route keeps the two attachment points fixed. The sides face out from the

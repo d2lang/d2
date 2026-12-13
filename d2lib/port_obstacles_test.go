@@ -58,3 +58,22 @@ sender.b -> receiver.b: Release warehouse stock
 		t.Errorf("overlapping port labels: %s and %s", labels[0].ToString(), labels[1].ToString())
 	}
 }
+
+func TestPortWireCaptionBetweenNeighbors(t *testing.T) {
+	d, _ := compileContinuity(t, `sender: {a.shape: port; b.shape: port; c.shape: port}
+receiver: {a.shape: port; b.shape: port; c.shape: port}
+sender.a -> receiver.a
+sender.b -> receiver.b: Update cache
+sender.c -> receiver.c
+`, nil)
+	c := continuityWire(t, d, "sender.b", "receiver.b")
+	box := geo.NewBox(c.GetLabelTopLeft(), float64(c.LabelWidth), float64(c.LabelHeight))
+	for _, name := range []string{"a", "c"} {
+		route := portWire(t, d, "sender."+name, "receiver."+name)
+		for i, end := range route[1:] {
+			if box.Intersects(geo.Segment{Start: route[i], End: end}, 0) {
+				t.Errorf("middle caption %s crosses neighboring wire %s", box.ToString(), geo.Points(route).ToString())
+			}
+		}
+	}
+}

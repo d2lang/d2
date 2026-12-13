@@ -360,3 +360,21 @@ user -> api.request
 		}
 	})
 }
+
+func TestPortSampledTransition(t *testing.T) {
+	const src = `vars: {w: 200; d2-config: {animate-interval: 200ms; animate-duration: 64ms}}
+direction: right
+svc: {width: ${w}; out.shape: port {marker: tab}}
+svc.out -> queue
+steps.grow.vars.w: 400
+`
+	board, _ := compileContinuityTween(t, src, d2talalayout.ContinueBoard, d2talalayout.TweenResize)
+	step := board.Steps[0]
+	if len(step.TweenFrames) == 0 {
+		t.Fatal("expected a sampled transition")
+	}
+	for _, frame := range append([]*d2target.Diagram{board, step}, step.TweenFrames...) {
+		portOnSide(t, frame, "svc", "out", "right")
+		portWire(t, frame, "svc.out", "queue")
+	}
+}

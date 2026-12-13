@@ -24,6 +24,7 @@ type pin struct {
 	side            string
 	inside, outside []*d2graph.Object
 	balance         int
+	labelW, labelH  float64
 }
 
 var sides = [...]string{"left", "right", "top", "bottom"}
@@ -74,6 +75,10 @@ func (p *plan) collect(g *d2graph.Graph) {
 				pin.inside = append(pin.inside, b)
 			} else {
 				pin.outside = append(pin.outside, b)
+			}
+			if e.Label.Value != "" {
+				pin.labelW = max(pin.labelW, float64(e.LabelDimensions.Width))
+				pin.labelH = max(pin.labelH, float64(e.LabelDimensions.Height))
 			}
 			if incoming {
 				pin.balance--
@@ -150,6 +155,15 @@ func (h *host) measureSide(side string) (span, inset float64) {
 		}
 		inset = max(inset, depth+16)
 		pitch = max(pitch, ht+20)
+		// A wire between two others needs room for its caption on
+		// at least one side. Bound the allowance for very long labels.
+		if len(ports) >= 3 {
+			if lateral(side) {
+				pitch = max(pitch, min(84, pin.labelH+20))
+			} else {
+				pitch = max(pitch, min(160, pin.labelW+20))
+			}
+		}
 		// Reserve space for a neighboring box to line up with the port.
 		for _, peer := range pin.outside {
 			if peer.Port != nil {
