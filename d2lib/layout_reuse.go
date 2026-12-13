@@ -29,7 +29,7 @@ type LayoutCache struct {
 }
 
 // Every published history is immutable. Only the small array of pointers
-// is copied on insertion. A recolor leaves the entire history untouched.
+// is copied on insertion or undo. Replaying the first entry writes nothing.
 type layoutHistory [4]*editorLayout
 
 type editorLayout struct {
@@ -109,8 +109,16 @@ func (cache *LayoutCache) wrap(root *d2graph.Graph, layout d2graph.LayoutGraph) 
 			return layout(ctx, g)
 		}
 		if recent := cache.last.Load(); recent != nil {
-			for _, entry := range recent {
+			for i, entry := range recent {
 				if entry.replay(g, sig) {
+					// Keep the layout the editor just returned to. Never
+					// replace a newer history published by a concurrent edit.
+					if i > 0 && ctx.Err() == nil {
+						next := *recent
+						copy(next[1:i+1], recent[:i])
+						next[0] = entry
+						cache.last.CompareAndSwap(recent, &next)
+					}
 					return ctx.Err()
 				}
 			}
