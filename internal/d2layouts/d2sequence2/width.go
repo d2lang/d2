@@ -244,9 +244,12 @@ func cjk(r rune) bool {
 	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
 }
 
-func (m *messageLines) measure(s string) d2target.TextDimensions {
+func (m *messageLines) measure(s string, first bool) d2target.TextDimensions {
 	t := m.edge.Text()
 	t.Text = s
+	if first && !d2target.IsSequenceBadge(m.edge.SequenceNumberStyle) {
+		t.Text = d2target.NumberedCaption(m.edge.SequenceNumber, s)
+	}
 	return *d2graph.GetTextDimensions(m.opts.MeasuredTexts, m.opts.Ruler, t, m.font)
 }
 
@@ -258,6 +261,9 @@ func (m *messageLines) wrap(limit int, finish bool) {
 	if e.LabelDimensions.Width <= limit {
 		return
 	}
+	// A badge has its own column alongside every line. Inline numbers
+	// consume text width only on the first line of the message.
+	limit -= e.SequenceNumberWidth
 	var result []string
 	for i := range m.lines {
 		// Balance short captions. Keep longer paragraphs on the bounded
@@ -273,7 +279,12 @@ func (m *messageLines) wrap(limit int, finish bool) {
 	}
 	if s := strings.Join(result, "\n"); s != e.Label.Value {
 		e.WrappedLabel = s
-		e.LabelDimensions = m.measure(d2target.NumberedCaption(e.SequenceNumber, s))
+		e.LabelDimensions = m.measure(s, true)
+		if e.SequenceNumberWidth > 0 {
+			_, height := d2target.SequenceBadgeSize(e.SequenceNumber, e.Text().FontSize, true)
+			e.LabelDimensions.Width += e.SequenceNumberWidth
+			e.LabelDimensions.Height = max(e.LabelDimensions.Height, height)
+		}
 	}
 }
 
@@ -323,10 +334,7 @@ func (m *messageLines) balance(i, limit int) []string {
 
 func (m *messageLines) runWidth(i, start, end int) int {
 	s := strings.TrimRight(m.lines[i][start:end], " \t")
-	if i == 0 && start == 0 {
-		s = d2target.NumberedCaption(m.edge.SequenceNumber, s)
-	}
-	return m.measure(s).Width
+	return m.measure(s, i == 0 && start == 0).Width
 }
 
 func (m *messageLines) splitLine(i, limit int) []string {

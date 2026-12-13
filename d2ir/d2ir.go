@@ -1643,7 +1643,7 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 	if keyword == "" && c != nil && len(c.globRefContextStack) > 0 {
 		shape := ParentShape(m)
 		if shape == d2target.ShapeClass || shape == d2target.ShapeSQLTable ||
-			shape == d2target.ShapeSequenceDiagramCheckpoint ||
+			shape == d2target.ShapeSequenceDiagramCheckpoint || shape == d2target.ShapePort ||
 			(shape == d2target.ShapeImage && !inSequenceDiagram(m)) {
 			// A reserved shape map holds options, not fields or columns.
 			owner, ok := m.parent.(*Field)

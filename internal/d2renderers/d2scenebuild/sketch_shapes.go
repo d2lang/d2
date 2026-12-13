@@ -103,7 +103,7 @@ func noneIfSketchEmpty(value string) string {
 }
 
 func (b *builder) maskSketchShapeNode(node *d2scene.Node, targetShape d2target.Shape) {
-	if node == nil || b.connectionMask == nil || targetShape.Label == "" || !label.FromString(targetShape.LabelPosition).IsBorder() {
+	if node == nil || b.connectionMask == nil || targetShape.Label == "" || !label.FromString(targetShape.LabelPosition).IsBorder() || targetShape.HasSequenceFrameTitle() {
 		return
 	}
 	node.Mask = b.connectionMask

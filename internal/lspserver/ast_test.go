@@ -335,7 +335,10 @@ func TestShapeOptionHover(t *testing.T) {
 		{"block_position", "x: {shape: image {pos¦ition: center}}", "**shape.position** (shape option)", "center"},
 		{"dotted_primary_key", "t: {shape: sql_table; a: uuid; b: uuid}\nt.shape.pri¦mary-key: [a; b]", "**shape.primary-key** (shape option)", "Composite primary key"},
 		{"block_primary_key", "t: {shape: sql_table {pri¦mary-key: [a; b]}; a: uuid; b: uuid}", "**shape.primary-key** (shape option)", "at least two column names"},
+		{"port_side", "svc.api.shape: port {si¦de: left}", "**shape.side** (shape option)", "upstream"},
+		{"port_marker", "svc.api.shape: port\nsvc.api.shape.mar¦ker: tab", "**shape.marker** (shape option)", "empty label"},
 		{"sequence_numbered", "shape: sequence-diagram {num¦bered: true}", "**shape.numbered** (shape option)", "sequence-diagram"},
+		{"sequence_number_style", "shape: sequence-diagram\nshape.num¦bered: filled", "**shape.numbered** (shape option)", "paired"},
 		{"shape_doc_mentions_options", "x.sh¦ape: image {src: ./a.png}", "**shape** (attribute)", "shape.primary-key"},
 		{"fill_pattern_color_dotted", "x.style.fill-pattern.co¦lor: white", "**fill-pattern.color** (style)", "dots"},
 		{"fill_pattern_color_block", "x: {style: {fill-pattern: dots {co¦lor: white}}}", "**fill-pattern.color** (style)", "dots"},
@@ -352,6 +355,7 @@ func TestShapeOptionHover(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ name, source string }{
+		{"ordinary_port_name", "svc: {mar¦ker.shape: port}"},
 		{"ordinary_child_src", "x: {s¦rc: hello}"},
 		{"quoted_shape", `x."shape".f¦it: cover`},
 		{"quoted_option", `x.shape."f¦it": cover`},

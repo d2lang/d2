@@ -31,12 +31,12 @@ func TestGridBandRecognition(t *testing.T) {
 			var src strings.Builder
 			src.WriteString("grid-rows: 2; grid-columns: 2\n")
 			src.WriteString("title: Release matrix {shape: text; near: top-center}\n")
-			for _, id := range strings.Fields("a b c d") {
+			for id := range strings.FieldsSeq("a b c d") {
 				src.WriteString(cell(id))
 			}
 			fmt.Fprintf(&src, "steps: {edit: {grid-rows: %d; grid-columns: %d\n", tc.rows, tc.cols)
 			src.WriteString("a: null; b: null; c: null; d: null\n")
-			for _, id := range strings.Fields(tc.order) {
+			for id := range strings.FieldsSeq(tc.order) {
 				src.WriteString(cell(id))
 			}
 			src.WriteString("}}")
@@ -59,7 +59,7 @@ func TestGridBandRecognition(t *testing.T) {
 				if plans["x"] != test.want || plans["y"] != test.want {
 					t.Fatalf("missing band cells: %v", plans)
 				}
-				for _, id := range strings.Fields("a b c d") {
+				for id := range strings.FieldsSeq("a b c d") {
 					moved := gridBandBoundsChanged(old[id], next[id])
 					if (plans[id] == test.want) != moved {
 						t.Fatalf("unexpected timing for %s, moved=%v: %v", id, moved, plans)

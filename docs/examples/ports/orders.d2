@@ -1,0 +1,15 @@
+direction: right
+Orders: {
+  REST.shape: port
+  SQL.shape: port
+  created.shape: port
+
+  db: Postgres {shape: cylinder}
+  REST -> API -> created
+  API -> db
+  SQL -> db
+}
+Web -> Orders.REST
+Mobile -> Orders.REST
+Reports -> Orders.SQL
+Orders.created -> Queue

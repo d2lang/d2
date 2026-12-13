@@ -1,0 +1,19 @@
+direction: right
+Leaf: {
+  eth1.shape: port {side: right}
+  eth2.shape: port {side: right}
+  eth3.shape: port {side: right}
+  eth4.shape: port {side: right}
+  eth5.shape: port {side: right}
+}
+Spine: {
+  eth1.shape: port {side: left}
+  eth2.shape: port {side: left}
+  eth3.shape: port {side: left}
+  eth4.shape: port {side: left}
+  eth5.shape: port {side: left}
+}
+Leaf.eth1 -- Spine.eth2
+Leaf.eth2 -- Spine.eth4: {style.stroke: "#0A7F71"}
+Leaf.eth3 -- Spine.eth1: {style.stroke: "#8850B8"}
+Leaf.eth5 -- Spine.eth5

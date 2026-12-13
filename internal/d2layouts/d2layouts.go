@@ -12,6 +12,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/internal/d2layouts/d2grid"
 	"github.com/d2lang/d2/internal/d2layouts/d2near"
+	"github.com/d2lang/d2/internal/d2layouts/d2ports"
 	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
 	d2sequence2 "github.com/d2lang/d2/internal/d2layouts/d2sequence2"
 	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
@@ -30,6 +31,7 @@ const (
 )
 
 type GraphInfo struct {
+	LayoutEngine   string
 	IsConstantNear bool
 	DiagramType    DiagramType
 	SequenceWidth  *d2sequence2.FitOptions
@@ -97,6 +99,11 @@ func SaveOrder(g *d2graph.Graph) (restoreOrder func()) {
 
 func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, coreLayout d2graph.LayoutGraph, edgeRouter d2graph.RouteEdges) error {
 	g.Root.Box = &geo.Box{}
+	if d2ports.HasPorts(g) {
+		return d2ports.Layout(ctx, g, graphInfo.LayoutEngine, func(ctx context.Context, part *d2graph.Graph) error {
+			return LayoutNested(ctx, part, NestedGraphInfo(part.Root), coreLayout, edgeRouter)
+		})
+	}
 
 	// Before we can layout these nodes, we need to handle all nested diagrams first.
 	extracted := make(map[string]*d2graph.Graph)

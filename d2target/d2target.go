@@ -991,6 +991,10 @@ type Shape struct {
 	ID   string `json:"id"`
 	Type string `json:"type"`
 
+	// PortMarker distinguishes a named endpoint from an ordinary rectangle
+	// or text shape in renderers with their own sizing rules.
+	PortMarker string `json:"portMarker,omitempty"`
+
 	// SequenceRole preserves the v2 timeline role independently of shape geometry and paint order.
 	SequenceRole string   `json:"sequenceRole,omitempty"`
 	Classes      []string `json:"classes,omitempty"`
@@ -1465,6 +1469,7 @@ type Connection struct {
 	ID string `json:"id"`
 
 	SequenceNumber      int          `json:"sequenceNumber,omitempty"`
+	SequenceNumberStyle string       `json:"sequenceNumberStyle,omitempty"`
 	SequenceNumberWidth int          `json:"sequenceNumberWidth,omitempty"`
 	SequenceRole        string       `json:"sequenceRole,omitempty"`
 	WrappedLabel        string       `json:"wrappedLabel,omitempty"`
@@ -1545,18 +1550,21 @@ func NumberedCaption(number int, label string) string {
 // PlainCaption inserts a message number and uses layout line breaks without
 // changing the authored Label exposed in the render target.
 func (c Connection) PlainCaption() string {
-	label := c.Label
+	return NumberedCaption(c.SequenceNumber, c.displayLabel())
+}
+
+func (c *Connection) displayLabel() string {
 	if c.WrappedLabel != "" && c.Label != "" && c.Language == "" && c.SequenceRole == "message" {
-		label = c.WrappedLabel
+		return c.WrappedLabel
 	}
-	return NumberedCaption(c.SequenceNumber, label)
+	return c.Label
 }
 
 func (c Connection) HasLabel() bool { return c.Label != "" || c.SequenceNumber > 0 }
 
 // Rich labels reserve room for a separate number so the parser sees only the authored content.
 func (c Connection) RichNumber() string {
-	if c.SequenceNumber <= 0 || c.Language == "" {
+	if c.SequenceNumber <= 0 || c.Language == "" || IsSequenceBadge(c.SequenceNumberStyle) {
 		return ""
 	}
 	return strconv.Itoa(c.SequenceNumber) + "."
@@ -1846,6 +1854,7 @@ const (
 	ShapePerson                    = "person"
 	ShapeC4Person                  = "c4-person"
 	ShapeDiamond                   = "diamond"
+	ShapePort                      = "port"
 	ShapeOval                      = "oval"
 	ShapeCircle                    = "circle"
 	ShapeHexagon                   = "hexagon"
@@ -1886,6 +1895,7 @@ var Shapes = []string{
 	ShapePerson,
 	ShapeC4Person,
 	ShapeDiamond,
+	ShapePort,
 	ShapeOval,
 	ShapeCircle,
 	ShapeHexagon,
@@ -1987,6 +1997,7 @@ var DSL_SHAPE_TO_SHAPE_TYPE = map[string]string{
 	ShapePerson:                    shape.PERSON_TYPE,
 	ShapeC4Person:                  shape.C4_PERSON_TYPE,
 	ShapeDiamond:                   shape.DIAMOND_TYPE,
+	ShapePort:                      shape.SQUARE_TYPE,
 	ShapeOval:                      shape.OVAL_TYPE,
 	ShapeCircle:                    shape.CIRCLE_TYPE,
 	ShapeHexagon:                   shape.HEXAGON_TYPE,

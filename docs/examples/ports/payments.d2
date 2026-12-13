@@ -1,0 +1,10 @@
+direction: right
+Payments: {
+  refund.shape: port
+  charge.shape: port
+  settled.shape: port
+}
+Support -> Payments.refund
+Checkout -> Payments.charge
+Payments.settled -> Ledger
+Payments.settled -> Email

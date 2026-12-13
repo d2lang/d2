@@ -13,6 +13,16 @@ const badDirection = `direction must be one of up, down, right, left, got "LR"`
 
 func TestDocumentDiagnostics(t *testing.T) {
 	const uri = "untitled:Test"
+	t.Run("PortOption", func(t *testing.T) {
+		c := newTestClient(t)
+		c.open(uri, "svc.api.shape: port {side: middle}")
+		got := c.waitDiagnostics(uri)
+		assert.Equal(t, 1, len(got))
+		assert.True(t, strings.Contains(got[0].Message, "port shape.side"))
+		assert.Equal(t, lineRange(0, 21, 25), got[0].Range)
+		c.change(uri, 2, "svc.api.shape: port {side: left}\nclient -> svc.api")
+		assert.JSON(t, []diagnostic{}, c.waitDiagnostics(uri))
+	})
 	t.Run("LegacySequenceWarning", func(t *testing.T) {
 		c := newTestClient(t)
 		c.open(uri, "shape: sequence_diagram\na -> b\na.style.opacity: 7")

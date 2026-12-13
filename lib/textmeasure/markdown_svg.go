@@ -2,6 +2,7 @@ package textmeasure
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"sort"
 	"strconv"
@@ -318,13 +319,9 @@ func (l *MarkdownLayout) SVG(opts MarkdownSVGOptions) string {
 		opts.Class = "md md-native"
 	}
 	rolePaint := defaultMarkdownSVGRolePaint()
-	for role, paint := range opts.RolePaint {
-		rolePaint[role] = paint
-	}
+	maps.Copy(rolePaint, opts.RolePaint)
 	fontClasses := defaultMarkdownSVGFontClasses()
-	for role, class := range opts.FontClasses {
-		fontClasses[role] = class
-	}
+	maps.Copy(fontClasses, opts.FontClasses)
 
 	format := mdFloat
 	if opts.CompactNumbers {
@@ -1641,7 +1638,7 @@ func renderableMarkdownText(n *html.Node) string {
 func (p *markdownPainter) paintPre(n *html.Node, x, y float64, attrs blockAttrs, ctx markdownPaintContext, availableWidth float64) float64 {
 	language := "text"
 	if code := firstElement(n, "code"); code != nil {
-		for _, class := range strings.Fields(nodeAttr(code, "class")) {
+		for class := range strings.FieldsSeq(nodeAttr(code, "class")) {
 			if name, ok := strings.CutPrefix(class, "language-"); ok && name != "" {
 				language = name
 				break

@@ -55,8 +55,34 @@ func (c *compiler) compileShapeOptions(obj *d2graph.Object, entry shapeOptionEnt
 			c.errorf(f.LastRef().AST(), "unknown %s shape option %q (available: %s)", owner, f.Name.ScalarString(), strings.Join(names, ", "))
 			continue
 		}
-		if f.Primary() == nil || f.Composite != nil || !slices.Contains(spec.Values.Allowed, f.Primary().Value.ScalarString()) {
-			c.errorf(f.LastRef().AST(), "%s shape.%s must be %s", owner, spec.Name, strings.Join(spec.Values.Allowed, " or "))
+		var value string
+		if f.Primary() != nil {
+			value = f.Primary().Value.ScalarString()
+			if obj.Shape.Value == d2target.ShapePort {
+				value = strings.ToLower(value)
+			}
+		}
+		if f.Primary() == nil || f.Composite != nil || !slices.Contains(spec.Values.Allowed, value) {
+			values := spec.Values.Allowed
+			c.errorf(f.LastRef().AST(), "%s shape.%s must be %s or %s", owner, spec.Name, strings.Join(values[:len(values)-1], ", "), values[len(values)-1])
+			continue
+		}
+		if spec.Name == "numbered" {
+			style := d2target.CanonicalSequenceNumbering(value)
+			obj.Sequence.Numbered = style != "false"
+			obj.Sequence.NumberStyle = ""
+			if obj.Sequence.Numbered {
+				obj.Sequence.NumberStyle = style
+			}
+			continue
+		}
+		if obj.Shape.Value == d2target.ShapePort {
+			switch spec.Name {
+			case "side":
+				obj.Port.Side = value
+			case "marker":
+				obj.Port.Marker = value
+			}
 			continue
 		}
 		flag := obj.ShapeOptionFlag(spec.Name)
@@ -64,6 +90,6 @@ func (c *compiler) compileShapeOptions(obj *d2graph.Object, entry shapeOptionEnt
 			c.errorf(f.LastRef().AST(), "unsupported %s shape option %q", owner, spec.Name)
 			continue
 		}
-		*flag = f.Primary().Value.ScalarString() == "true"
+		*flag = value == "true"
 	}
 }

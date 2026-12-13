@@ -223,7 +223,7 @@ const (
 	N7 = "N7" // background color
 
 	// NestedFrameFill uses N5 on a light theme and N7 on a dark theme.
-	// Each shade is darker than the outer sequence frame's N6.
+	// It distinguishes a nested group from the outer frame's B6.
 	NestedFrameFill = "N5N7"
 
 	// Base Colors: used for containers

@@ -237,12 +237,10 @@ func TestRenderSessionConcurrentUseCoalescesLoads(t *testing.T) {
 	frames := make([]*image.NRGBA, workers)
 	var group sync.WaitGroup
 	for worker := range workers {
-		group.Add(1)
-		go func() {
-			defer group.Done()
+		group.Go(func() {
 			<-start
 			frames[worker], errorsByWorker[worker] = session.Render(context.Background(), document, testOptions())
-		}()
+		})
 	}
 	close(start)
 	group.Wait()
@@ -297,12 +295,10 @@ func TestRenderSessionBundledEmojiCoalescesAndEvicts(t *testing.T) {
 	errorsByWorker := make([]error, workers)
 	var group sync.WaitGroup
 	for worker := range workers {
-		group.Add(1)
-		go func() {
-			defer group.Done()
+		group.Go(func() {
 			<-start
 			frames[worker], errorsByWorker[worker] = session.Render(context.Background(), document, testOptions())
-		}()
+		})
 	}
 	close(start)
 	group.Wait()

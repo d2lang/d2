@@ -898,12 +898,12 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 	}
 
 	if connection.Language == "" {
-		connection.Label = connection.PlainCaption()
+		connection.Label = connection.VisualCaption()
 	}
 	var labelTL, maskTL *geo.Point
 	maskWidth, maskHeight := connection.IconSize(), connection.IconSize()
 	maskPosition := connection.IconPosition
-	if connection.Label != "" {
+	if connection.HasLabel() {
 		labelTL = connection.GetLabelTopLeft()
 		labelTL.X = math.Round(labelTL.X)
 		labelTL.Y = math.Round(labelTL.Y)
@@ -931,7 +931,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 		if label.FromString(maskPosition).IsOnEdge() {
 			opacity = 1
 		}
-		if p := connection.MotionLabel; p != nil && connection.Label != "" {
+		if p := connection.MotionLabel; p != nil && connection.HasLabel() {
 			opacity *= p.Opacity
 		}
 		labelMask = makeLabelMask(maskTL, maskWidth, maskHeight, opacity)
@@ -1018,7 +1018,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 		}
 	}
 
-	if connection.Label != "" {
+	if connection.HasLabel() {
 		if p := connection.MotionLabel; p != nil {
 			fmt.Fprint(writer, svg.OpenElement("g", svg.FloatAttr("opacity", p.Opacity)))
 		}
@@ -1042,16 +1042,19 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 			number.Fill = connection.GetFontColor()
 			writer.label(number, ordinal, float64(connection.LabelHeight))
 			labelTL.X += float64(connection.SequenceNumberWidth)
-			connection.LabelWidth -= connection.SequenceNumberWidth
 		}
 		if connection.Language == "latex" {
+			if d2target.IsSequenceBadge(connection.SequenceNumberStyle) {
+				drawSequenceBadge(writer, connection.SequenceBadge(), labelTL, connection.FontFamily, inlineTheme)
+				labelTL.X += float64(connection.SequenceNumberWidth)
+			}
 			gEl, err := latexLabel(connection.Label, labelTL, connection.Color, inlineTheme)
 			if err != nil {
 				return labelMask, err
 			}
 			fmt.Fprint(writer, gEl.Render())
 		} else if connection.Language == "markdown" || codestyle.IsMessageLabel(&connection) {
-			layout, err := markdown.connectionLayout(&connection)
+			layout, badge, err := markdown.connectionLayout(&connection)
 			if err != nil {
 				return labelMask, err
 			}
@@ -1066,6 +1069,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 				connection.Link != "",
 				connection.Underline, connection.UnderlineProgress,
 			))
+			drawSequenceBadge(writer, badge, labelTL, connection.FontFamily, inlineTheme)
 		} else if connection.Language != "" {
 			if err := writeCode(writer, connection.Text, labelTL, nil, inlineTheme, markdown); err != nil {
 				return labelMask, err
@@ -1087,30 +1091,40 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 				writer.element(rectEl)
 			}
 
-			textEl := svgtheme.NewThemableElement("text", inlineTheme)
-			textEl.X = labelTL.X + float64(connection.LabelWidth)/2
-			textEl.Y = labelTL.Y + float64(connection.FontSize)
-			textEl.ClassName = fontClass
-			textEl.Style = fmt.Sprintf("text-anchor:%s;font-size:%vpx", "middle", connection.FontSize)
-
 			if connection.Link != "" {
-				textEl.ClassName += " text-underline text-link"
-
 				fmt.Fprint(writer, svg.OpenElement("a", svg.HrefAttributes(connection.Link)...))
-			} else {
-				textEl.Fill = connection.GetFontColor()
-				if strings.Contains(connection.Label, "\n") {
-					textEl.Fill = paintInBox(writer, markdown.defined, textEl.Fill, labelTL.X, labelTL.Y, connection.LabelWidth, connection.LabelHeight)
-				}
 			}
+			text := connection.Text
+			if d2target.IsSequenceBadge(connection.SequenceNumberStyle) {
+				drawSequenceBadge(writer, connection.SequenceBadge(), labelTL, connection.FontFamily, inlineTheme)
+				labelTL.X += float64(connection.SequenceNumberWidth)
+				text.LabelWidth -= connection.SequenceNumberWidth
+			}
+			if connection.Label != "" {
+				textEl := svgtheme.NewThemableElement("text", inlineTheme)
+				textEl.X = labelTL.X + float64(text.LabelWidth)/2
+				textEl.Y = labelTL.Y + float64(connection.FontSize)
+				textEl.ClassName = fontClass
+				textEl.Style = fmt.Sprintf("text-anchor:%s;font-size:%vpx", "middle", connection.FontSize)
 
-			if connection.Link != "" {
-				// Links have a permanent underline regardless of the authored style.
-				writer.label(textEl, connection.Label, float64(connection.LabelHeight))
-			} else {
-				writer.animatedUnderline(textEl, connection.Label, float64(connection.LabelHeight), connection.UnderlineProgress)
+				if connection.Link != "" {
+					textEl.ClassName += " text-underline text-link"
+
+				} else {
+					textEl.Fill = connection.GetFontColor()
+					if strings.Contains(connection.Label, "\n") {
+						textEl.Fill = paintInBox(writer, markdown.defined, textEl.Fill, labelTL.X, labelTL.Y, text.LabelWidth, text.LabelHeight)
+					}
+				}
+
+				if connection.Link != "" {
+					// Links have a permanent underline regardless of the authored style.
+					writer.label(textEl, connection.Label, float64(connection.LabelHeight))
+				} else {
+					writer.animatedUnderline(textEl, connection.Label, float64(connection.LabelHeight), connection.UnderlineProgress)
+				}
+				writer.plainStrike(textEl, text, inlineTheme, connection.Link != "")
 			}
-			writer.plainStrike(textEl, connection.Text, inlineTheme, connection.Link != "")
 
 			if connection.Link != "" {
 				fmt.Fprintf(writer, "</a>")
@@ -1137,6 +1151,38 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 	}
 	writer.buf.WriteString(`</g>`)
 	return
+}
+
+func drawSequenceBadge(w *objectWriter, badge *d2target.SequenceBadge, tl *geo.Point, font string, theme *d2themes.Theme) {
+	if badge == nil {
+		return
+	}
+	inset := badge.StrokeWidth / 2
+	rect := svgtheme.NewThemableElement("rect", theme)
+	rect.ClassName = "sequence-number"
+	rect.X, rect.Y = tl.X+badge.X+inset, tl.Y+badge.Y+inset
+	rect.Width, rect.Height = badge.Width-2*inset, badge.Height-2*inset
+	rect.Rx = rect.Height / 2
+	rect.Fill = badge.Fill
+	if badge.StrokeWidth > 0 {
+		rect.Stroke = badge.Ink
+		rect.Style = "stroke-width:" + svg.FormatFloat(badge.StrokeWidth)
+	}
+	w.element(rect)
+	if badge.TintOpacity > 0 {
+		rect.ClassName, rect.Fill = "", badge.Ink
+		rect.Style = "fill-opacity:" + svg.FormatFloat(badge.TintOpacity)
+		w.element(rect)
+	}
+	digit := svgtheme.NewThemableElement("text", theme)
+	digit.X, digit.Y = tl.X+badge.X+badge.Width/2, tl.Y+badge.Baseline
+	digit.Fill = badge.Ink
+	digit.ClassName = "text-bold"
+	if strings.EqualFold(font, "mono") {
+		digit.ClassName = "text-mono-bold"
+	}
+	digit.Style = fmt.Sprintf("text-anchor:middle;font-size:%dpx", badge.FontSize)
+	w.label(digit, badge.Text, badge.Height)
 }
 
 // textClass is the font class of a plain text label.
@@ -1649,6 +1695,23 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 
 	borderLabelMask := hasBorderLabel(targetShape)
 	maskHash := borderMaskID(targetShape, resourceHash)
+	if targetShape.HasSequenceFrameTitle() {
+		maskHash = resourceHash + "-frame-" + svg.SVGID(targetShape.ID)
+		backing, gap := targetShape.SequenceFrameMask(sketch)
+		writer.buf.WriteString(svg.OpenElement("mask", svg.Attr("id", maskHash)))
+		writeRect := func(r geo.Box, fill string) {
+			if sketch {
+				// Sketch rectangle paths are translated to the frame origin.
+				r.TopLeft.X -= tl.X
+				r.TopLeft.Y -= tl.Y
+			}
+			writer.buf.WriteString(svg.EmptyElement("rect", svg.FloatAttr("x", r.TopLeft.X), svg.FloatAttr("y", r.TopLeft.Y),
+				svg.FloatAttr("width", r.Width), svg.FloatAttr("height", r.Height), svg.Attr("fill", fill)))
+		}
+		writeRect(backing, "white")
+		writeRect(gap.Box, "black")
+		writer.buf.WriteString(svg.CloseElement("mask"))
+	}
 	switch targetShape.Type {
 	case d2target.ShapeClass, d2target.ShapeSQLTable:
 		isClass := targetShape.Type == d2target.ShapeClass
@@ -1889,7 +1952,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 			rect.Fill = targetShape.LabelFill
 			writer.element(rect)
 		}
-		if labelPosition.IsBorder() {
+		if labelPosition.IsBorder() && !targetShape.HasSequenceFrameTitle() {
 			if sketch {
 				labelMask = makeBorderLabelMask(labelPosition, labelTL, targetShape.LabelWidth, targetShape.LabelHeight, box, targetShape.StrokeWidth, 1.0, tl)
 			} else {

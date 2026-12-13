@@ -893,7 +893,7 @@ func solidArrowOptions(stroke, fill string, strokeWidth, fillWeight, seed float6
 func arrowheadDrawable(g *rough.Generator, arrowhead d2target.Arrowhead, stroke string, strokeWidth float64) (arrow rough.Drawable, extra *rough.Drawable, ok bool) {
 	// Note: selected each seed that looks the good for consistent renders
 	switch arrowhead {
-	case d2target.ArrowArrowhead:
+	case d2target.ArrowArrowhead, d2target.LineArrowhead:
 		arrow = g.LinearPath([]rough.Point{{-10, -4}, {0, 0}, {-10, 4}}, arrowOptions(stroke, strokeWidth, 3))
 	case d2target.TriangleArrowhead:
 		arrow = g.Polygon([]rough.Point{{-10, -4}, {0, 0}, {-10, 4}}, solidArrowOptions(stroke, stroke, strokeWidth, -1, 2))

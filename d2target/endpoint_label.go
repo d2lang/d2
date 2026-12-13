@@ -26,6 +26,9 @@ func (icon MovingIconFootprint) EndpointLabelLane(c *Connection) (bottom, offset
 	bottom = dst.X > src.X && !slices.ContainsFunc(c.Route[1:], func(p *geo.Point) bool {
 		return p.Y != src.Y
 	})
+	if c.IsSlantedMessage() {
+		bottom = dst.X > src.X
+	}
 	if !c.HasLabel() {
 		return bottom, false
 	}
@@ -112,6 +115,15 @@ func (c *Connection) GetArrowheadLabelPosition(dst bool) *geo.Point {
 // its settled lane choice throughout without measuring the caption on each frame.
 func (c *Connection) ArrowheadLabelDock(dst, bottom bool, text *Text) *geo.Point {
 	w, h := float64(text.LabelWidth)/2, float64(text.LabelHeight)/2
+	if c.IsSlantedMessage() {
+		p, q := c.Route[0], c.Route[1]
+		if dst {
+			p, q = q, p
+		}
+		gap := c.ArrowheadLabelGap()
+		x := p.X + math.Copysign(w+gap, q.X-p.X)
+		return c.slantCaption(x, 2*w, 2*h, gap, bottom)
+	}
 	route := geo.Route(c.Route)
 	seg := 0
 	if dst {

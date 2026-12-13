@@ -187,7 +187,7 @@ func validXMLName(name string) bool {
 	if name == "" || strings.Count(name, ":") > 1 {
 		return false
 	}
-	for _, part := range strings.Split(name, ":") {
+	for part := range strings.SplitSeq(name, ":") {
 		if !validXMLNamePart(part) {
 			return false
 		}

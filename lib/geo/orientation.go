@@ -1,5 +1,7 @@
 package geo
 
+import "slices"
+
 type Orientation int
 
 const (
@@ -48,18 +50,10 @@ func (o1 Orientation) SameSide(o2 Orientation) bool {
 		{Right, TopRight, BottomRight},
 	}
 	for _, sameSides := range sides {
-		isO1 := false
-		for _, side := range sameSides {
-			if side == o1 {
-				isO1 = true
-				break
-			}
-		}
+		isO1 := slices.Contains(sameSides, o1)
 		if isO1 {
-			for _, side := range sameSides {
-				if side == o2 {
-					return true
-				}
+			if slices.Contains(sameSides, o2) {
+				return true
 			}
 		}
 	}

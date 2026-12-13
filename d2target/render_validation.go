@@ -268,6 +268,12 @@ func validateRenderShape(targetShape Shape, path string) error {
 	if err := validateRenderShapeNumbers(targetShape, path); err != nil {
 		return err
 	}
+	if targetShape.PortMarker != "" {
+		allowed := FindShapeOption(ShapePort, "marker").Values.Allowed
+		if !slices.Contains(allowed, targetShape.PortMarker) {
+			return invalidRenderField(path, "portMarker", targetShape.PortMarker, "must be one of "+strings.Join(allowed, ", "))
+		}
+	}
 	if targetShape.Type == ShapeImage && targetShape.Icon == nil {
 		return fmt.Errorf("render target %s image is missing an icon", path)
 	}

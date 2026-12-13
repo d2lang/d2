@@ -18,6 +18,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/d2layouts"
+	"github.com/d2lang/d2/internal/d2layouts/d2ports"
 	d2sequence2 "github.com/d2lang/d2/internal/d2layouts/d2sequence2"
 	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/textmeasure"
@@ -369,6 +370,11 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 		adjust = compileOpts.LayoutContinuations[key]
 		tween = compileOpts.LayoutTweens[key]
 	}
+	// A whole-graph adjustment cannot move individual ports independently
+	// of their owners. Exact geometry replay still keeps both together.
+	if (base.graph != nil || base.tweenFrom != nil) && (d2ports.HasPorts(g) || d2ports.HasPorts(base.graph) || d2ports.HasPorts(base.tweenFrom)) {
+		adjust, tween = nil, nil
+	}
 	// When a layout tween planner can generate interstitial geometry directly
 	// from the two held layouts, skip laying out the N interstitial samples
 	// upfront and only fall back to ordinary per-sample layout if it declines.
@@ -430,18 +436,18 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 		needsGeometry := compileOpts.LayoutReuse && (base.geometry != nil || captureForCaller || len(g.Scenarios) > 0 || len(g.Steps) > 0 || len(base.remainingSteps) > 0)
 		var exactSig, unionSig layoutInputSignature
 		engine := ""
-		reusable := false
+		if compileOpts.Layout != nil {
+			engine = *compileOpts.Layout
+		}
+		reusable, allowUnion := false, false
 		if needsGeometry {
-			if compileOpts.Layout != nil {
-				engine = *compileOpts.Layout
-			}
 			var err error
 			exactSig, reusable, err = newLayoutInputSignature(g, engine, false)
 			if err != nil {
 				return nil, nil, err
 			}
 			if reusable {
-				unionSig, reusable, err = newLayoutInputSignature(g, engine, true)
+				unionSig, allowUnion, err = newLayoutInputSignature(g, engine, true)
 				if err != nil {
 					return nil, nil, err
 				}
@@ -454,7 +460,7 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 		var reservedEndpoints []endpointLabelBounds
 		usedUnionReservation := false
 		if !reused {
-			if reusable && compileOpts.LayoutReuse && ctx.Err() == nil {
+			if allowUnion && ctx.Err() == nil {
 				var err error
 				reservation, reservedEndpoints, usedUnionReservation, err = reserveUnionEndpointLabels(ctx, g, base.remainingSteps, engine, unionSig, prepareGraph)
 				if err != nil {
@@ -471,10 +477,8 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 				reservation.restore()
 				return nil, nil, err
 			}
-			if base.cache != nil {
-				coreLayout = base.cache.wrap(g, coreLayout)
-			}
 			graphInfo := d2layouts.NestedGraphInfo(g.Root)
+			graphInfo.LayoutEngine = engine
 			if compileOpts.SequenceWidth != nil && standaloneSequence(g) {
 				graphInfo.SequenceWidth = &d2sequence2.FitOptions{
 					Width: *compileOpts.SequenceWidth, Pad: *config.Pad,
@@ -482,7 +486,19 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 					FontFamily: compileOpts.FontFamily, MonoFontFamily: compileOpts.MonoFontFamily,
 				}
 			}
-			err = d2layouts.LayoutNested(ctx, g, graphInfo, coreLayout, edgeRouter)
+			layout := func(ctx context.Context, board *d2graph.Graph) error {
+				return d2layouts.LayoutNested(ctx, board, graphInfo, coreLayout, edgeRouter)
+			}
+			if base.cache != nil {
+				if d2ports.HasPorts(g) {
+					// Each projected scope is a different graph. Replay the
+					// original board with its placed ports and routed wires.
+					layout = base.cache.wrap(g, layout)
+				} else {
+					coreLayout = base.cache.wrap(g, coreLayout)
+				}
+			}
+			err = layout(ctx, g)
 			if err != nil {
 				reservation.restore()
 				return nil, nil, err

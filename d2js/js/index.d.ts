@@ -253,9 +253,14 @@ export type ImagePosition =
   | "bottom-center"
   | "bottom-right";
 
+export type PortSide = "auto" | "left" | "right" | "top" | "bottom";
+export type PortMarker = "square" | "tab" | "none";
+
 export type Shape = (Class | SQLTable | Text) & ShapeBase;
 
 export interface ShapeBase {
+  /** Named endpoint on its owner's boundary. Connections reference this shape's id. */
+  portMarker?: PortMarker;
   /** Timeline role for an opt-in sequence diagram. */
   sequenceRole?:
     | "container"
@@ -410,12 +415,16 @@ export interface Text {
   labelOpacity?: number;
 }
 
+export type SequenceNumberStyle = "paired" | "inline" | "filled" | "tinted";
+
 export interface Connection extends Text {
   /** Label with layout-only line breaks. The original text remains in label. */
   wrappedLabel?: string;
   /** Ordinal of a numbered sequence message, starting at 1. */
   sequenceNumber?: number;
-  /** Width reserved for the ordinal beside a rich label, in pixels. */
+  /** Numbering style for this message. Older diagrams without a style use inline numbers. */
+  sequenceNumberStyle?: SequenceNumberStyle;
+  /** Width of a number badge or separate rich-label ordinal, including its gap, in pixels. */
   sequenceNumberWidth?: number;
   sequenceRole?: "message" | "lifeline" | "divider";
   motionClip?: MotionClip;
@@ -591,7 +600,8 @@ export interface GraphObject {
 export interface Edge {
   /** Ordinal of a numbered sequence message, starting at 1. */
   sequenceNumber?: number;
-  /** Width reserved for the ordinal beside a rich label, in pixels. */
+  sequenceNumberStyle?: SequenceNumberStyle;
+  /** Width of a number badge or separate rich-label ordinal, including its gap, in pixels. */
   sequenceNumberWidth?: number;
   iconShape?: Scalar;
   index: number /* int */;
@@ -614,7 +624,15 @@ export interface Edge {
 }
 
 export interface Attributes {
-  sequence?: { numbered?: boolean; mirrored?: boolean; branched?: boolean };
+  /** Declared port options including defaults. An automatically placed port retains "auto". */
+  port?: { side: PortSide; marker: PortMarker };
+  sequence?: {
+    numbered?: boolean;
+    /** Selected message numbering style. Defaults to paired and is omitted when disabled. */
+    numberStyle?: SequenceNumberStyle;
+    mirrored?: boolean;
+    branched?: boolean;
+  };
   sequenceOrder?: number[];
   sequenceDeclarationIndex?: number;
   label: Scalar;
