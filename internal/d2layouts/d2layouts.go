@@ -31,6 +31,7 @@ const (
 )
 
 type GraphInfo struct {
+	LayoutEngine   string
 	IsConstantNear bool
 	DiagramType    DiagramType
 	SequenceWidth  *d2sequence2.FitOptions
@@ -99,7 +100,7 @@ func SaveOrder(g *d2graph.Graph) (restoreOrder func()) {
 func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, coreLayout d2graph.LayoutGraph, edgeRouter d2graph.RouteEdges) error {
 	g.Root.Box = &geo.Box{}
 	if d2ports.HasPorts(g) {
-		return d2ports.Layout(ctx, g, func(ctx context.Context, part *d2graph.Graph) error {
+		return d2ports.Layout(ctx, g, graphInfo.LayoutEngine, func(ctx context.Context, part *d2graph.Graph) error {
 			return LayoutNested(ctx, part, NestedGraphInfo(part.Root), coreLayout, edgeRouter)
 		})
 	}

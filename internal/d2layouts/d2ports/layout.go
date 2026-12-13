@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -45,7 +46,7 @@ type plan struct {
 	wires  []*d2graph.Edge
 }
 
-func Layout(ctx context.Context, g *d2graph.Graph, layout d2graph.LayoutGraph) error {
+func Layout(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph.LayoutGraph) error {
 	p := &plan{
 		at:     make(map[*d2graph.Object]*scope),
 		proxy:  make(map[*d2graph.Object]*d2graph.Object),
@@ -54,7 +55,7 @@ func Layout(ctx context.Context, g *d2graph.Graph, layout d2graph.LayoutGraph) e
 	}
 	p.collect(g)
 	p.project(g.Root, 0)
-	p.connect(g)
+	p.connect(g, strings.EqualFold(engine, "tala") && p.fixedPortBoard(g))
 	for i := len(p.scopes) - 1; i >= 0; i-- {
 		s := p.scopes[i]
 		for _, o := range s.graph.Objects {
@@ -80,6 +81,37 @@ func Layout(ctx context.Context, g *d2graph.Graph, layout d2graph.LayoutGraph) e
 	}
 	p.align(g)
 	return p.routeEdges(ctx, g)
+}
+
+// fixedPortBoard reports whether the outer placement is independent of
+// its connections. Even a single free object can move when a constraint is
+// removed. Nested scopes still need their routes to measure the enclosing
+// box, and ordinary endpoints may have labels positioned by the router.
+func (p *plan) fixedPortBoard(g *d2graph.Graph) bool {
+	if !g.IsWholeLayout() || g.Root.Shape.Value != "" || g.Root.IsGridDiagram() {
+		return false
+	}
+	for _, e := range g.Edges {
+		if e.Src.Port == nil || e.Dst.Port == nil {
+			return false
+		}
+	}
+	for _, o := range g.Root.ChildrenArray {
+		if o.Left == nil || o.Top == nil || o.NearKey != nil || o.IsGridDiagram() {
+			return false
+		}
+		if p.owners[o] == nil {
+			// Pinned text and unlabeled images are common diagram keys.
+			decoration := o.Shape.Value == d2target.ShapeText || (o.Shape.Value == d2target.ShapeImage && !o.HasLabel())
+			if o.IsContainer() || !decoration {
+				return false
+			}
+		}
+		if o.HasIcon() && o.Attributes.IconPosition == nil {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *plan) project(owner *d2graph.Object, depth int) {
@@ -144,7 +176,7 @@ func ownerOf(o *d2graph.Object) *d2graph.Object {
 
 // Lift cross-boundary endpoints to their nearest common scope. Multiple
 // wires on the same pair of boxes need just one placement constraint.
-func (p *plan) connect(g *d2graph.Graph) {
+func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 	seen := make(map[[2]*d2graph.Object]bool)
 	for _, e := range g.Edges {
 		a, b := ownerOf(e.Src), ownerOf(e.Dst)
@@ -164,6 +196,11 @@ func (p *plan) connect(g *d2graph.Graph) {
 		wire := a != e.Src || b != e.Dst
 		if wire {
 			p.wires = append(p.wires, e)
+			// Keep all real wires. Only the temporary constraints on
+			// the outermost fixed boxes can be omitted.
+			if fixedOuter && p.at[a].depth == 0 {
+				continue
+			}
 			pair := [2]*d2graph.Object{a, b}
 			if a == b || seen[pair] || seen[[2]*d2graph.Object{b, a}] {
 				continue

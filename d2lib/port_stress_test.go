@@ -6,16 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/lib/geo"
 )
 
 // A 6 x 8 mesh with 82 neighbor links and two independent permutations
 // of 48 long links. Every wire has dedicated sockets. Keep placement fixed
 // to exercise the router, including the heavily congested last few links.
-func TestPortDenseMesh(t *testing.T) {
-	if testing.Short() {
-		t.Skip("dense routing stress test")
-	}
+func densePortMesh() string {
 	var src strings.Builder
 	src.WriteString(`direction: right
 classes: {
@@ -60,7 +58,27 @@ classes: {
 			fmt.Fprintf(&src, "%s.o%c -> %s.i%c\n", names[j], 'X'+i, dst, 'X'+i)
 		}
 	}
-	d, _ := compileContinuity(t, src.String(), nil)
+	return src.String()
+}
+
+func BenchmarkPortDenseMesh(b *testing.B) {
+	input := densePortMesh()
+	b.ReportAllocs()
+	for b.Loop() {
+		_, _, err := Compile(b.Context(), input, &CompileOptions{
+			Layout: new("tala"), LayoutFunc: d2talalayout.DefaultLayout,
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestPortDenseMesh(t *testing.T) {
+	if testing.Short() {
+		t.Skip("dense routing stress test")
+	}
+	d, _ := compileContinuity(t, densePortMesh(), nil)
 	if len(d.Connections) != 178 || len(d.Shapes) != 48*9 {
 		t.Fatalf("got %d links and %d shapes", len(d.Connections), len(d.Shapes))
 	}
