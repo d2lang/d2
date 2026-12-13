@@ -3,6 +3,8 @@ package routing
 import (
 	"math"
 	"math/rand"
+	"slices"
+	"sort"
 	"testing"
 
 	"github.com/d2lang/d2/lib/geo"
@@ -100,6 +102,55 @@ func TestReserveNodesKeepsLookups(t *testing.T) {
 			if got := ovg.OccupiedPoints[probe]; got != want[i] {
 				t.Fatalf("trial %d: lookup %v changed", trial, probe)
 			}
+		}
+	}
+}
+
+func TestShortLineSortMatchesStandardLibrary(t *testing.T) {
+	rng := rand.New(rand.NewSource(113))
+	for length := 0; length < 80; length++ {
+		for range 32 {
+			line := make([]*OVGNode, length)
+			for i := range line {
+				x := float64(rng.Intn(5))
+				if rng.Intn(30) == 0 {
+					x = math.NaN()
+				}
+				line[i] = NewOVGNode(geo.NewPoint(x, float64(i)))
+			}
+			want := slices.Clone(line)
+			sort.Slice(want, func(i, j int) bool { return want[i].X < want[j].X })
+			sortSliceExact(line, func(a, b *OVGNode) bool { return a.X < b.X })
+			if !slices.Equal(line, want) {
+				t.Fatalf("order changed on a line of length %d", length)
+			}
+		}
+	}
+}
+
+func TestGridVisitsClosedIntervals(t *testing.T) {
+	lines := gridLines{
+		{coordinate: 5, intervals: []gridInterval{{start: -2, end: 1, maxEnd: 1}, {start: 0, end: 20, maxEnd: 20}, {start: 3, end: 5, maxEnd: 20}, {start: 4, end: 10, maxEnd: 20}}},
+		{coordinate: 8, intervals: []gridInterval{{start: 5, end: 9, maxEnd: 9}}},
+	}
+	for _, tc := range []struct {
+		first, last, a, b float64
+		want              []float64
+	}{
+		{4, 5, 8, 9, []float64{0, 4}},
+		{5, 8, 5, 5, []float64{0, 3, 4, 5}},
+		{6, 10, 1, 5, []float64{5}},
+		{5, 8, 21, 22, nil},
+		{10, 12, 0, 10, nil},
+	} {
+		guard, err := newRouteSearchWorkGuard(t.Context(), ShortestToLongest, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []float64
+		err = lines.visit(tc.first, tc.last, tc.a, tc.b, guard, func(_ float64, i gridInterval) { got = append(got, i.start) })
+		if err != nil || !slices.Equal(got, tc.want) {
+			t.Fatalf("%+v: got %v, %v", tc, got, err)
 		}
 	}
 }

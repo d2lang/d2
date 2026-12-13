@@ -5,7 +5,6 @@ import (
 	"math"
 	"math/bits"
 	"slices"
-	"sort"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/typedpool"
 	"github.com/d2lang/d2/internal/xsort"
@@ -273,7 +272,17 @@ func (lines gridLines) visit(first, last, start, end float64, guard *routeSearch
 	if err := guard.add(uint64(bits.Len(uint(len(lines))))); err != nil {
 		return err
 	}
-	i := sort.Search(len(lines), func(i int) bool { return lines[i].coordinate >= first })
+	// Preserve sort.Search's predicate and midpoint order, including for
+	// unordered coordinates. Its closures allocate on WebAssembly.
+	i, hi := 0, len(lines)
+	for i < hi {
+		mid := int(uint(i+hi) >> 1)
+		if lines[mid].coordinate >= first {
+			hi = mid
+		} else {
+			i = mid + 1
+		}
+	}
 	for _, line := range lines[i:] {
 		if err := guard.step(); err != nil {
 			return err
@@ -285,7 +294,15 @@ func (lines gridLines) visit(first, last, start, end float64, guard *routeSearch
 		if err := guard.add(uint64(bits.Len(uint(len(intervals))))); err != nil {
 			return err
 		}
-		j := sort.Search(len(intervals), func(j int) bool { return intervals[j].maxEnd >= start })
+		j, hi := 0, len(intervals)
+		for j < hi {
+			mid := int(uint(j+hi) >> 1)
+			if intervals[mid].maxEnd >= start {
+				hi = mid
+			} else {
+				j = mid + 1
+			}
+		}
 		for _, interval := range intervals[j:] {
 			if err := guard.step(); err != nil {
 				return err

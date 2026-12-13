@@ -964,22 +964,20 @@ func (ovg *OVG) connectNodesOnSameLine(nodes []*OVGNode, linePosition float64, i
 	// The sort's comparisons and swaps depend only on the comparison
 	// results, so sorting pointers yields the permutation sorting the
 	// rectangles themselves would.
-	sortSliceExact(candidates, func(a, b *ovgLineRect) bool {
-		if isHorizontal {
-			return a.node.TopLeft.X < b.node.TopLeft.X
-		}
-		return a.node.TopLeft.Y < b.node.TopLeft.Y
-	})
+	if isHorizontal {
+		sortSliceExact(candidates, func(a, b *ovgLineRect) bool { return a.node.TopLeft.X < b.node.TopLeft.X })
+	} else {
+		sortSliceExact(candidates, func(a, b *ovgLineRect) bool { return a.node.TopLeft.Y < b.node.TopLeft.Y })
+	}
 
 	if err := guard.reserveSortWork(len(nodes)); err != nil {
 		return err
 	}
-	sortSliceExact(nodes, func(a, b *OVGNode) bool {
-		if isHorizontal {
-			return a.X < b.X
-		}
-		return a.Y < b.Y
-	})
+	if isHorizontal {
+		sortSliceExact(nodes, func(a, b *OVGNode) bool { return a.X < b.X })
+	} else {
+		sortSliceExact(nodes, func(a, b *OVGNode) bool { return a.Y < b.Y })
+	}
 
 	startIntersectionSearchAt := 0
 	linePreallocated := false
