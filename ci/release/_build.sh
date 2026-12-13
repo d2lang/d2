@@ -113,7 +113,7 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # Sequence numbering styles and badge rendering bring a local macOS/amd64
 # build from 48,614,368 to 48,631,024 bytes.
 # Named ports, routing, rendering and language tools bring the local
-# macOS/amd64 binary to 48,780,144 bytes.
+# macOS/amd64 binary to 48,788,352 bytes.
 MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48825000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
@@ -157,7 +157,7 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48825000}
 # to 20,144,449 bytes in paired local builds with libdeflate-gzip 1.26.
 # The same numbering changes add about 7 KB to that archive (20,154,826
 # to 20,162,167 bytes in paired local builds).
-# The corresponding macOS/amd64 archive measures 20,228,354 bytes.
+# The corresponding macOS/amd64 archive measures 20,230,022 bytes.
 MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20250000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
