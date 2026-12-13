@@ -662,7 +662,9 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 			c.errorf(obj.LabelFill.MapKey, "label.style.fill is only supported on sequence diagram edge-groups")
 		}
 	}
-	if obj.IsSequenceDiagramV2() || (obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && len(shapeOptions) > 0) {
+	if obj.IsSequenceDiagramV2() {
+		obj.Sequence = &d2graph.SequenceOptions{Numbered: true, NumberStyle: d2target.SequenceNumberPaired}
+	} else if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && len(shapeOptions) > 0 {
 		obj.Sequence = &d2graph.SequenceOptions{}
 	}
 	if obj.Shape.Value == d2target.ShapeHierarchy && len(shapeOptions) > 0 {

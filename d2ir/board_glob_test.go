@@ -1,6 +1,7 @@
 package d2ir_test
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
@@ -1146,9 +1147,7 @@ x.z
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			files := map[string]string{"index.d2": tc.text}
-			for k, v := range tc.files {
-				files[k] = v
-			}
+			maps.Copy(files, tc.files)
 			ast, err := d2parser.Parse("index.d2", strings.NewReader(tc.text), nil)
 			assert.Success(t, err)
 			fs, err := mapfs.New(files)
@@ -1186,7 +1185,7 @@ x.z
 func boardShape(t *testing.T, m *d2ir.Map, path string) string {
 	t.Helper()
 	if path != "" {
-		for _, name := range strings.Split(path, ".") {
+		for name := range strings.SplitSeq(path, ".") {
 			if m == nil {
 				t.Fatalf("no board %q", path)
 			}

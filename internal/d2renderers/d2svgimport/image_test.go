@@ -14,6 +14,7 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -496,9 +497,7 @@ func TestImportNodeEmbeddedRasterCancellationAndConcurrentDeterminism(t *testing
 	outcomes := make(chan outcome, goroutines*iterations)
 	var group sync.WaitGroup
 	for worker := 0; worker < goroutines; worker++ {
-		group.Add(1)
-		go func() {
-			defer group.Done()
+		group.Go(func() {
 			for iteration := 0; iteration < iterations; iteration++ {
 				result, err := ImportNode(context.Background(), "concurrent-image.svg", source, generousImportLimits())
 				if err != nil {
@@ -509,7 +508,7 @@ func TestImportNodeEmbeddedRasterCancellationAndConcurrentDeterminism(t *testing
 				asset := result.Assets[primitive.Asset].(d2scene.RasterAsset)
 				outcomes <- outcome{id: primitive.Asset, digest: sha256.Sum256(asset.Data), metrics: result.Metrics}
 			}
-		}()
+		})
 	}
 	group.Wait()
 	close(outcomes)
@@ -542,9 +541,7 @@ func renderImportedRasterResult(result *Result) (*image.NRGBA, error) {
 	content.Transform = result.ViewportTransform
 	content.Children = []*d2scene.Node{result.Root}
 	document := d2scene.NewDocument(d2scene.Box{Width: result.Width, Height: result.Height}, content)
-	for id, asset := range result.Assets {
-		document.Assets[id] = asset
-	}
+	maps.Copy(document.Assets, result.Assets)
 	width, height := int(math.Ceil(result.Width)), int(math.Ceil(result.Height))
 	frame, err := d2raster.Render(context.Background(), document, d2raster.FrameOptions{
 		Scale: 1, MaxWidth: width, MaxHeight: height, MaxPixels: int64(width * height),

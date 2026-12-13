@@ -26,7 +26,7 @@ Save it as `sequence.d2` and run `d2 sequence.d2 sequence.svg`:
 ```d2
 shape: sequence-diagram {
   mirrored: true
-  numbered: true
+  numbered: paired
 }
 grid-gap: 40
 horizontal-gap: 120
@@ -102,6 +102,30 @@ D2 resolves indexed message styles before expanding the variable. Put the
 style in the template, or import the group from a D2 file when each instance
 needs its own indexed override.
 
+### Slanted messages
+
+Set `height` on a one-way message to draw its arrowhead below its tail.
+The value is the vertical distance in pixels from sending to receiving.
+The caption stays level. In this [payment example](examples/sequence-v2/height.d2),
+the request and reply each descend 24 pixels.
+
+```d2
+shape: sequence-diagram
+Shop -> Bank: Authorize $80 {height: 24}
+Bank -> Shop: Approved {height: 24; style.stroke-dash: 3}
+```
+
+![Payment request and reply slanting down between the Shop and Bank activations](examples/sequence-v2/height.svg)
+
+`Shop <- Bank: Approved {height: 24}` also places the arrowhead at Shop,
+24 pixels below Bank. Use a non-negative integer. Omit `height` or set it
+to `0` for a horizontal message. Self-calls, `--` and `<->` keep their
+usual geometry.
+
+The next gap starts at receipt. For example, `a -> b: Send {height: 24; vertical-gap: 0}`
+followed by `b -> c: Forward` puts the start of Forward at the tip of Send.
+Use `vertical-gap` alone to change the space after a horizontal message.
+
 ### Parallel messages and waits
 
 Use an ordinary `edge-group` to frame related work. Its title is free text.
@@ -131,8 +155,8 @@ An undirected connection such as `shop -- bank: Wait 2 seconds` draws a
 dotted separator between the two endpoints. The caption is centered on the
 line, with room to move aside for an active bar. Only the `--` operator
 selects this style. Use any caption, such as `Next morning`, or omit it.
-The text does not change the duration or spacing of the row. With numbering
-enabled, the separator counts as one message.
+The text does not change the duration or spacing of the row. A wait never
+gets a number or advances the counter, even with a custom style or an empty label.
 
 The defaults are `style.stroke-dash: 2`, `style.stroke-width: 1`,
 `style.font-size: 16` and `style.bold: true`. Explicit settings, classes and
@@ -168,11 +192,14 @@ result: Payment outcome {
 ```
 
 The dotted spelling is `result.shape.branched: true`. A nested `edge-group`
-inside a branch still has its own frame. A v2 frame has a one-pixel outline and a filled title tab. Use `style.stroke` and
-`style.stroke-width` for the outline, and `label.style.fill` for the tab. A frame with an explicit
-`style.fill` tints the areas it covers. Its caption uses that fill at full
-strength by default. Unstyled frames use solid theme colors. Frame captions
-and branch guards can overlay crossing activation bars without widening the frame.
+inside a branch still has its own frame. A plain frame has a one-pixel
+outline and a title centered on its top edge. If the title needs more room
+or would cross an activation, D2 gives it a filled tab inside the frame.
+Use `style.stroke` and `style.stroke-width` for the outline or
+`label.style.fill` to give the title a tab in a chosen color. A frame with
+an explicit `style.fill` tints the areas it covers and uses that fill at
+full strength for the title tab by default. Frame captions and branch
+guards can overlay crossing activation bars without widening the frame.
 
 ## Spans, notes, and events
 
@@ -270,7 +297,7 @@ with a fenced code block for a title, or put the language directly on the
 connection for code alone. D2 applies the diagram theme to both code panels.
 
 ````d2
-shape: sequence-diagram {numbered: true}
+shape: sequence-diagram
 
 App -> API: |md
   **POST /orders**
@@ -287,7 +314,7 @@ API -> App: |json
 |
 ````
 
-Each arrow gets one inline number when numbering is on. The ordinal stays
+Each arrow gets one number when numbering is on. The ordinal stays
 out of the Markdown and code, even when two messages share a row.
 
 ## Spacing
@@ -301,12 +328,16 @@ D2 measures the distances required by all messages before assigning actor
 positions. Reordering messages with the same spacing constraints leaves the
 actor columns in place.
 
-Plain rectangular participants use the theme fill, square corners and two-pixel
-outline of ordinary D2 nodes. A single-line header fits its name in 34 pixels
+Plain rectangular participants use the theme fill, gently rounded corners
+and a 1.5-pixel outline. A single-line header fits its name in 34 pixels
 of height and uses 16-pixel bold type. Set `width`, `height` or
 `style.font-size` on a participant to adjust its header.
 
-Directed message captions use the theme's edge-label color in upright 18-pixel type.
+Directed message captions use upright 18-pixel type. A solid message uses
+the theme's primary text color. To draw a reply with an open arrowhead and
+a quieter caption, set `style.stroke-dash: 3` on a one-way message. Either
+direction works. An explicit arrowhead or `style.font-color` takes precedence.
+For example, `target-arrowhead.shape: triangle` keeps a solid tip on `a -> b`.
 Ordinary message rows are 46 pixels apart by default, with extra room for
 wrapped labels and self-calls.
 
@@ -359,21 +390,36 @@ share a row.
 
 ## Repeating actors and numbering messages
 
-Set `shape.mirrored: true` to repeat the remaining actors at the bottom of the diagram.
-Set `shape.numbered: true` to number messages in sequence order. Both options
-default to `false` and can be set separately on each v2 sequence diagram.
+D2 numbers arrows in timeline order by default. The `paired` style makes a
+request and its dashed reply easy to distinguish. Each arrow gets its own
+number, even when two share a row. A `--` wait leaves the counter alone.
 
 ```d2
-shape: sequence-diagram
-shape.mirrored: true
-shape.numbered: true
-alice -> bob: Hello
-bob -> alice: Welcome
+shape: sequence-diagram {numbered: paired}
+Shop -> Bank: Authorize
+Shop -- Bank: 2 seconds later
+Bank -> Shop: Approved {style.stroke-dash: 3}
 ```
 
-The two messages appear as `1. Hello` and `2. Welcome`. You can also put both
-options inside `shape: sequence-diagram { … }`, as shown in the opening example.
-The available keys and their defaults are listed in [Shape options](shape-options.md).
+Here **Authorize** gets a filled 1 and **Approved** gets an outlined 2.
+Set `shape.numbered` separately on each diagram.
+
+| Value | Appearance |
+| --- | --- |
+| `paired` (default) or `true` | Filled markers with outlines in place of fills on dashed, single-headed arrows |
+| `filled` | Solid markers on all arrows |
+| `tinted` | Darker digits on a light tint of the theme accent in light themes, reversed in dark themes |
+| `inline` | A text prefix, such as `1. Authorize` |
+| `false` | No numbering |
+
+Text exports use inline numbers for all enabled styles. See the
+[ticketing example](examples/sequence-v2/tickets.svg) and its
+[D2 source](examples/sequence-v2/tickets.d2) for a longer flow with parallel
+checks, a payment challenge, a delivery timeout and three unnumbered waits.
+
+Set `shape.mirrored: true` to repeat the remaining actors at the bottom.
+Mirroring defaults to `false`. See [Shape options](shape-options.md).
+
 To redraw participant headers midway, declare a checkpoint between messages.
 Give it any object ID. Actors in groups and actors first mentioned later also
 appear on its row. A checkpoint skips actors awaiting creation and those already
@@ -483,7 +529,8 @@ and connects directly to the actor header.
 Connections use `message`, `lifeline`, or `divider` (a branch separator).
 Ordinary shapes and connections omit the field.
 
-With `shape.numbered: true`, each message has a one-based `sequenceNumber`.
+Numbered arrows have a one-based `sequenceNumber` and a `sequenceNumberStyle`
+of `paired`, `filled`, `tinted` or `inline`. Waits omit both fields.
 Its `label` holds the authored caption, including any Markdown or code.
 When wrapping adds line breaks, `wrappedLabel` holds the display version
 of the plain caption. The message number stays separate in both fields.

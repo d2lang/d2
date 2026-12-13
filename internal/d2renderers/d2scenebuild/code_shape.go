@@ -239,8 +239,8 @@ func cloneCodeStrokeWithoutDashes(stroke *d2scene.Stroke) *d2scene.Stroke {
 }
 
 func codeTokenText(value string) string {
-	if strings.HasSuffix(value, "\r\n") {
-		value = strings.TrimSuffix(value, "\r\n")
+	if before, ok := strings.CutSuffix(value, "\r\n"); ok {
+		value = before
 	} else {
 		value = strings.TrimSuffix(value, "\n")
 	}

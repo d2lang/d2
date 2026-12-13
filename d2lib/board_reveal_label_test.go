@@ -50,7 +50,7 @@ func visibleArrivalLettering(t *testing.T, board *d2target.Diagram, phrase strin
 					ink.transform += " " + attr.Name.Local + "=" + attr.Value
 				}
 				if attr.Name.Local == "style" {
-					for _, decl := range strings.Split(attr.Value, ";") {
+					for decl := range strings.SplitSeq(attr.Value, ";") {
 						if value, ok := strings.CutPrefix(decl, "opacity:"); ok {
 							alpha, err := strconv.ParseFloat(value, 64)
 							if err != nil {

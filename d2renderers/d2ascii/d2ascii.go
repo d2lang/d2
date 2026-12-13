@@ -311,15 +311,19 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	// A message and the repeated headers below it can round to the same
 	// terminal row. Keep the earliest wire on each row so the whole set
 	// of headers moves together, including lanes the wire does not cross.
-	messageRows := make(map[int]float64)
+	type messageRow struct {
+		y       float64
+		slanted bool
+	}
+	messageRows := make(map[int]messageRow)
 	// Lifelines are behind frame borders, actors and activations. Their
 	// routes already contain the gaps for notes and repeated headers.
 	for _, conn := range diagram.Connections {
 		if conn.SequenceRole == "message" && conn.Opacity > 0 {
 			for _, p := range conn.Route {
 				_, row := a.calibrateXY(0, p.Y+float64(yOffset))
-				if y, exists := messageRows[int(row)]; !exists || p.Y < y {
-					messageRows[int(row)] = p.Y
+				if wire, exists := messageRows[int(row)]; !exists || p.Y < wire.y {
+					messageRows[int(row)] = messageRow{p.Y, conn.IsSlantedMessage()}
 				}
 			}
 		}
@@ -465,8 +469,14 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			drawY = a.sequenceHeaderTop(shape, yOffset)
 		} else if shape.SequenceRole == "repeat" {
 			_, row := a.calibrateXY(0, drawY)
-			if y, exists := messageRows[int(row)]; exists && y < float64(shape.Pos.Y) {
+			if wire, exists := messageRows[int(row)]; exists && wire.y < float64(shape.Pos.Y) {
 				drawY = (row + 1) * a.fh / a.scale
+			}
+		} else if shape.SequenceRole == "group" {
+			// A delayed arrival can round onto the frame's bottom rule.
+			_, top, _, height := shapeCtx.Calibrate(drawX, drawY, drawWidth, drawHeight)
+			if wire := messageRows[top+height]; wire.slanted && wire.y < float64(shape.Pos.Y+shape.Height) {
+				drawHeight += a.fh / a.scale
 			}
 		}
 
@@ -554,6 +564,12 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			conn.Route = route
 			if conn.SequenceRole == "message" {
 				conn.Label = ""
+				// Step midway between lifelines so the arrow meets the
+				// receiver horizontally instead of running down its span.
+				if conn.IsSlantedMessage() {
+					mid := (route[0].X + route[1].X) / 2
+					conn.Route = []*geo.Point{route[0], geo.NewPoint(mid, route[0].Y), geo.NewPoint(mid, route[1].Y), route[1]}
+				}
 			}
 			asciiroute.DrawRoute(routeDrawer{a: a, xOffset: xOffset, yOffset: yOffset}, conn)
 		}
@@ -613,6 +629,14 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		_, bottom := a.calibrateXY(0, max(first, last)+float64(yOffset))
 		above := at.Y+float64(c.LabelHeight) <= min(first, last)
 		below := at.Y >= max(first, last)
+		if c.IsSlantedMessage() && !label.FromString(c.LabelPosition).IsOnEdge() {
+			// A caption clear of a diagonal can still cover the step.
+			// Keep it on the chosen side of both horizontal segments.
+			xCenter := at.X + float64(c.LabelWidth)/2
+			fraction := (xCenter - c.Route[0].X) / (c.Route[1].X - c.Route[0].X)
+			above = at.Y+float64(c.LabelHeight)/2 < first+fraction*(last-first)
+			below = !above
+		}
 		insertAt := y
 		if above {
 			y = min(y, int(top)-strings.Count(c.Label, "\n")-1)

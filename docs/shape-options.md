@@ -6,23 +6,23 @@ sequence diagram:
 
 ```d2
 checkout: {
-  shape: sequence-diagram {numbered: true; mirrored: true}
+  shape: sequence-diagram {numbered: tinted; mirrored: true}
   buyer -> shop: Pay
 }
 ```
 
 ```d2
 checkout.shape: sequence-diagram
-checkout.shape.numbered: true
+checkout.shape.numbered: tinted
 checkout.shape.mirrored: true
 checkout: {buyer -> shop: Pay}
 ```
 
-The options for sequence diagrams and their message frames are Boolean.
+Each sequence diagram can choose how to number messages and repeat actors.
 
 | Shape | Option | Values | Default | Effect |
 | --- | --- | --- | --- | --- |
-| `sequence-diagram` | `numbered` | `true`, `false` | `false` | Number messages in timeline order. |
+| `sequence-diagram` | `numbered` | `paired`, `filled`, `tinted`, `inline`, `true`, `false` | `paired` | Number arrows in timeline order, skipping `--` waits. `true` selects `paired` and `false` hides numbers. |
 | `sequence-diagram` | `mirrored` | `true`, `false` | `false` | Repeat the participant headers at the bottom. |
 | `edge-group` | `branched` | `true`, `false` | `false` | Divide a frame into named alternatives. |
 
@@ -88,9 +88,8 @@ Shapes without declared options continue to use a scalar, such as
 `shape: rectangle`. Existing settings such as `grid-rows` keep their own syntax.
 
 Option names are local to the map. A child named `numbered` is an ordinary
-object. A glob such as `*: {&shape.numbered: false; style.stroke: blue}` can
-match sequence diagrams that omit the option because its declared default is
-`false`.
+object. A glob such as `*: {&shape.numbered: paired; style.stroke: blue}`
+matches diagrams that declare `paired` or `true` and those that use the default.
 
 For examples of branches, headers and message numbering, see
 [Sequence diagrams v2](sequence-diagrams.md).

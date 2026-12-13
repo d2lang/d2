@@ -34,6 +34,8 @@ func TestSequenceTimelineDiagnostics(t *testing.T) {
 		{"message to checkpoint", "phase: {shape: sequence-diagram-checkpoint}\na -> phase", "messages can only connect actors or spans", 3},
 		{"frame width", "a; b\nf: {shape: edge-group; width: 300; a -> b}", "edge-group width is determined by its participants", 3},
 		{"horizontal time", "direction: right\na -> b", "direction must be down", 2},
+		{"negative message height", "a -> b: Approve {height: -1}", "height must be a non-negative integer", 2},
+		{"overlap at slant arrival", "a -> b: Ask {height: 24; vertical-gap: 0}\nb -> a: Reply", "overlap on a shared row", 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, err := d2compiler.Compile("review.d2", strings.NewReader("shape: sequence-diagram\n"+tc.source), nil)
@@ -49,6 +51,7 @@ func TestSequenceTimelineDiagnostics(t *testing.T) {
 	for _, src := range []string{
 		"a; b; c; d\na -> b {vertical-gap: 0}; c -> d",
 		"a; b; c\na -> b {vertical-gap: 0}; b -> c",
+		"a; b; c; d\na -> b {vertical-gap: 0}; c -> d {height: 64; vertical-gap: 0}; a -> b",
 		"f: {shape: edge-group; a -> b {vertical-gap: 0}}; b -> a",
 		"f: {shape: edge-group; a -> b}; f: {b -> a}; a -> c; f.(a -> b)[0].label: update",
 		"f: {shape: edge-group {branched: true}; yes: {a -> b {vertical-gap: 0}}; no: {a -> b}}",

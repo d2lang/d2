@@ -104,7 +104,7 @@ seq_to_img: { class: seq; shape: image { src: ./c.png } }
 	}
 
 	imgToSeq := findObject(t, g, "img_to_seq")
-	if imgToSeq.Shape.Value != d2target.ShapeSequenceDiagramV2 || imgToSeq.Icon != nil || imgToSeq.Sequence == nil || imgToSeq.Sequence.Numbered || !imgToSeq.Sequence.Mirrored {
+	if imgToSeq.Shape.Value != d2target.ShapeSequenceDiagramV2 || imgToSeq.Icon != nil || imgToSeq.Sequence == nil || !imgToSeq.Sequence.Numbered || imgToSeq.Sequence.NumberStyle != "paired" || !imgToSeq.Sequence.Mirrored {
 		t.Fatalf("img_to_seq: shape=%q icon=%v seq=%+v", imgToSeq.Shape.Value, imgToSeq.Icon, imgToSeq.Sequence)
 	}
 
@@ -281,7 +281,7 @@ func TestShapeSameTypeMergePreserved(t *testing.T) {
 classes: {
   poster: { shape: image { src: ./a.png; fit: cover } }
   tbl: { shape: sql_table { primary-key: [a; b] } }
-  seq: { shape: sequence-diagram { numbered: true } }
+  seq: { shape: sequence-diagram { numbered: filled } }
 }
 
 img_merge: { class: poster; shape: image { position: top-left } }
@@ -332,7 +332,7 @@ scenarios: {
 	}
 
 	seqMerge := findObject(t, g, "seq_merge")
-	if seqMerge.Sequence == nil || !seqMerge.Sequence.Numbered || !seqMerge.Sequence.Mirrored {
+	if seqMerge.Sequence == nil || !seqMerge.Sequence.Numbered || seqMerge.Sequence.NumberStyle != "filled" || !seqMerge.Sequence.Mirrored {
 		t.Fatalf("seq_merge: seq=%+v", seqMerge.Sequence)
 	}
 

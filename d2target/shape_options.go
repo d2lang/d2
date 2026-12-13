@@ -20,6 +20,20 @@ type ShapeOptionValues struct {
 
 var boolShapeOption = ShapeOptionValues{Type: "boolean", Allowed: []string{"true", "false"}, Default: "false"}
 var defaultTrueBoolShapeOption = ShapeOptionValues{Type: "boolean", Allowed: []string{"true", "false"}, Default: "true"}
+var sequenceNumberOption = ShapeOptionValues{
+	Type:    "message numbering",
+	Allowed: []string{SequenceNumberPaired, SequenceNumberInline, SequenceNumberFilled, SequenceNumberTinted, "true", "false"},
+	Default: SequenceNumberPaired,
+}
+
+// CanonicalSequenceNumbering resolves the boolean shorthand for the default
+// style. Keep false as a distinct value for shape option filters.
+func CanonicalSequenceNumbering(value string) string {
+	if value == "true" {
+		return sequenceNumberOption.Default
+	}
+	return value
+}
 
 var shapeOptionSchemas = map[string][]ShapeOption{
 	ShapePort: {
@@ -31,7 +45,7 @@ var shapeOptionSchemas = map[string][]ShapeOption{
 		}},
 	},
 	ShapeSequenceDiagramV2: {
-		{Name: "numbered", Detail: "Number sequence messages", Values: &boolShapeOption},
+		{Name: "numbered", Detail: "Number sequence messages (default paired)", Values: &sequenceNumberOption},
 		{Name: "mirrored", Detail: "Repeat actors at the bottom of the sequence", Values: &boolShapeOption},
 	},
 	ShapeSequenceDiagramEdgeGroup: {

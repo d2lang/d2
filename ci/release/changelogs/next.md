@@ -1,19 +1,24 @@
 #### Breaking Changes
 
+- `shape: sequence-diagram` now numbers arrows by default. Omitting `numbered` or setting it to `true` selects `paired`. Set `shape.numbered: false` to hide numbers or `shape.numbered: inline` for text prefixes. Waits (`--`) no longer consume a number. The legacy `sequence_diagram` spelling is unchanged.
+
 - A property set directly on a shape or connection takes precedence over a class value, and a class value takes precedence over a glob default, even if the glob appears last. If a diagram relied on a glob to override a class, set the property directly or update the class. [#1766](https://github.com/d2lang/d2/issues/1766)
 - In `shape: sequence-diagram`, the implicit targets `Worker.create` and `Worker.delete` now start and end the actor's lifeline. To keep an ordinary activation, quote the last component (`Worker."create"` or `Worker."delete"`) or declare the span explicitly. The legacy `sequence_diagram` spelling keeps its existing behavior.
 
 #### Features 🚀
 
 - Declare a named port with `Payments.charge.shape: port` and connect to it with `Checkout -> Payments.charge`. Multiple wires can share the same point or continue inside the box. Set `shape.side` to pick a face and `shape.marker` to choose a square, a tab or a bare endpoint.
+- Slant a one-way message in a `sequence-diagram` with `Shop -> Bank: Pay {height: 24}`. The receiver is 24 pixels lower than the sender. The next gap starts at receipt.
 - Create an actor on the row of its first message with `Queue -> Worker.create: Start`. End its lifeline with `Queue -> Worker.delete: Retire`. Checkpoints and mirrored headers repeat only the actors present at that point. [#2633](https://github.com/d2lang/d2/issues/2633)
 - Use `--sequence-width 640` or `D2_SEQUENCE_WIDTH=640` to fit a standalone sequence diagram into a column. D2 wraps plain message text and warns when the content still needs more space. Go callers can set `CompileOptions.SequenceWidth`.
 
 #### Improvements 🧹
 
+- V2 sequence diagrams use finer participant outlines, rounded activation bars and centered frame titles. Dashed one-way messages default to open arrowheads. Explicit styles still take precedence.
 - Standalone v2 sequences default to 24 pixels of outer padding. Use `--pad 100` to keep the previous margin. Actor lanes use the tightest spacing that fits the messages. Activation captions try the opposite side before making extra room.
 - Undirected v2 messages such as `Shop -- Bank: Wait 2 seconds` default to a dotted separator with a centered caption. Explicit styles still take precedence.
-- V2 sequences place branch guards below the frame title, keep message numbers inline, and use theme colors for native code labels and fenced code in Markdown.
+- Choose `paired`, `filled`, `tinted` or `inline` for `shape.numbered`. Paired markers are filled for calls and outlined for dashed, single-headed replies.
+- V2 sequences place branch guards below the frame title and use theme colors for native code labels and fenced code in Markdown.
 
 #### Bugfixes ⛑️
 
