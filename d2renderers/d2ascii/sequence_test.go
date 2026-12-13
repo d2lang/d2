@@ -138,3 +138,76 @@ result: Outcome {
 		}
 	}
 }
+
+func TestSequenceDottedSeparators(t *testing.T) {
+	const source = `shape: sequence-diagram {numbered: true}
+shop
+api
+bank
+shop -> api.pay: Pay
+api.pay -> bank: Authorize
+bank -- shop: Wait 2 seconds
+api.pay -> bank: Retry with the same key
+bank -> api.pay: Result {style.stroke-dash: 2}
+api.pay -> shop: Done
+shop -- bank`
+	d := compileSequence(t, source)
+	for _, tc := range []struct {
+		charset    d2ascii.Charset
+		bar, arrow string
+	}{{d2ascii.ASCII, "|", "<"}, {d2ascii.Unicode, "│", "◀"}} {
+		out, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: tc.charset})
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(out)
+		if strings.Count(text, tc.arrow) != 2 || !strings.Contains(text, "4. Retry with the same key") {
+			t.Fatalf("reply or retry numbering was changed:\n%s", out)
+		}
+		var wait, empty string
+		for row := range strings.SplitSeq(text, "\n") {
+			if strings.Contains(row, "Wait 2 seconds") {
+				wait = strings.TrimSpace(row)
+			}
+			if strings.Contains(row, ". 7 .") {
+				empty = strings.TrimSpace(row)
+			}
+		}
+		if strings.Count(wait, tc.bar) != 4 || !strings.Contains(wait, ". 3. Wait 2 seconds .") || strings.Count(empty, tc.bar) != 3 {
+			t.Fatalf("dotted rules must keep their numbers, guides, and activation bar:\n%s", out)
+		}
+	}
+}
+
+func TestSequenceNarrowSeparator(t *testing.T) {
+	// The proportional caption fits, but the terminal needs more cells.
+	d := compileSequence(t, `shape: sequence-diagram
+Client -- Server: 30 seconds later`)
+	for _, cs := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+		out, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: cs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, tail, found := strings.Cut(string(out), "30 seconds later")
+		_, tail, _ = strings.Cut(tail, "\n")
+		rule, _, _ := strings.Cut(tail, "\n")
+		if !found || !strings.Contains(rule, "......") {
+			t.Fatalf("narrow separator needs a clear caption and a visible dotted rule:\n%s", out)
+		}
+	}
+}
+
+func TestSequenceSeparatorOverrides(t *testing.T) {
+	d := compileSequence(t, `shape: sequence-diagram
+client -- api: custom {style.stroke-dash: 0}
+client -> api: ordinary {target-arrowhead.shape: none; style.stroke-dash: 2}
+client -- api: hidden {style.stroke: transparent}
+client -- api: {style.opacity: 0}`)
+	out, err := d2ascii.Render(t.Context(), d, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "...") || !strings.Contains(string(out), "custom") || !strings.Contains(string(out), "ordinary") || !strings.Contains(string(out), "hidden") {
+		t.Fatalf("unexpected wait style or missing caption:\n%s", out)
+	}
+}

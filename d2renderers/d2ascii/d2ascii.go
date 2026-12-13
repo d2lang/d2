@@ -315,13 +315,28 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			}
 		}
 	}
-	// A divider crosses the whole frame, behind the activation bars.
+	// Branch dividers and dotted waits sit behind activation bars. Leave
+	// lifelines visible where an undirected message crosses other lanes.
 	for _, conn := range diagram.Connections {
-		if conn.SequenceRole == "divider" && conn.Opacity > 0 && len(conn.Route) == 2 {
-			left, y := a.calibrateXY(conn.Route[0].X+float64(xOffset), conn.Route[0].Y+float64(yOffset))
-			right, _ := a.calibrateXY(conn.Route[1].X+float64(xOffset), conn.Route[1].Y+float64(yOffset))
-			for x := int(left) + 1; x < int(right); x += 2 {
+		if conn.Opacity <= 0 || len(conn.Route) != 2 {
+			continue
+		}
+		divider := conn.SequenceRole == "divider"
+		if !divider && (!isDottedSeparator(&conn) || conn.StrokeWidth <= 0 || !color.PaintVisibleThroughout(conn.Stroke)) {
+			continue
+		}
+		start, y := a.calibrateXY(conn.Route[0].X+float64(xOffset), conn.Route[0].Y+float64(yOffset))
+		end, _ := a.calibrateXY(conn.Route[1].X+float64(xOffset), 0)
+		left, right := int(min(start, end)), int(max(start, end))
+		if divider {
+			for x := left + 1; x < right; x += 2 {
 				a.canvas.Set(x, int(y), a.chars.Hyphen())
+			}
+		} else {
+			for x := max(0, left+1); x < min(a.canvas.Width(), right); x++ {
+				if a.canvas.Get(x, int(y)) == " " {
+					a.canvas.Set(x, int(y), a.chars.Dot())
+				}
 			}
 		}
 	}
@@ -486,7 +501,10 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 				return nil, err
 			}
 			hasArrow := conn.DstArrow != d2target.NoArrowhead || conn.SrcArrow != d2target.NoArrowhead
-			if hasArrow != arrows || conn.SequenceRole == "lifeline" || conn.SequenceRole == "divider" || conn.SequenceRole != "" && conn.Opacity == 0 {
+			if hasArrow != arrows || conn.SequenceRole != "" && conn.Opacity == 0 {
+				continue
+			}
+			if conn.SequenceRole == "lifeline" || conn.SequenceRole == "divider" || isDottedSeparator(&conn) {
 				continue
 			}
 			route := make([]*geo.Point, len(conn.Route))
@@ -541,6 +559,10 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			continue
 		}
 		x, y := a.sequenceCaptionCell(c.Text, at, xOffset, yOffset)
+		if isDottedSeparator(&c) {
+			a.drawSeparatorCaption(x, y, &c)
+			continue
+		}
 		// Preserve the chosen side of the wire even when the text and wire
 		// round into the same terminal row. This also handles self-calls.
 		first, last := c.Route[0].Y, c.Route[len(c.Route)-1].Y
@@ -566,6 +588,58 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		}
 	}
 	return a.canvas.ToByteArrayContext(ctx, a.chars, opts.MaxCells)
+}
+
+// Keep explicit solid lines, endpoint labels, self-loops, and dashed replies
+// on the ordinary route renderer.
+func isDottedSeparator(c *d2target.Connection) bool {
+	return c.SequenceRole == "message" && c.StrokeDash > 0 && len(c.Route) == 2 &&
+		c.SrcArrow == d2target.NoArrowhead && c.DstArrow == d2target.NoArrowhead &&
+		c.SrcLabel == nil && c.DstLabel == nil && c.Route[0].Y == c.Route[1].Y &&
+		(!c.HasLabel() || label.FromString(c.LabelPosition).IsOnEdge())
+}
+
+func (a *ASCIIartist) drawSeparatorCaption(x, y int, c *d2target.Connection) {
+	// Leave one empty cell on either side of the inline caption.
+	caption := " " + strings.ReplaceAll(c.Label, "\n", " \n ") + " "
+	x--
+	// A proportional caption can occupy more cells on a terminal. Keep
+	// the rule intact if the caption would consume it or cover an actor.
+	columns, _ := a.calibrateXY(math.Abs(c.Route[1].X-c.Route[0].X), 0)
+	lines := strings.Split(caption, "\n")
+	row := y + len(lines)/2
+	width := 0
+	for _, line := range lines {
+		width = max(width, utf8.RuneCountInString(line))
+	}
+	if width >= int(columns)-1 {
+		a.canvas.DrawLabelAbove(max(0, x), row, caption)
+		return
+	}
+	// Slide the caption within its own gap before adding an extra row.
+	// This matters for left- and right-aligned labels around an activation.
+	left, right := x+width/2, x+width/2
+	for a.canvas.Get(left-1, row) == a.chars.Dot() {
+		left--
+	}
+	for a.canvas.Get(right, row) == a.chars.Dot() {
+		right++
+	}
+	if right-left >= width+2 {
+		x = max(left+1, min(x, right-width-1))
+	} else if right-left >= width {
+		x = max(left, min(x, right-width))
+	}
+	for i, line := range lines {
+		for j := range utf8.RuneCountInString(line) {
+			cell := a.canvas.Get(x+j, y+i)
+			if cell != " " && cell != a.chars.Dot() {
+				a.canvas.DrawLabelAbove(max(0, x), row, caption)
+				return
+			}
+		}
+	}
+	a.canvas.DrawLabel(x, y, caption)
 }
 
 // Center the terminal glyphs in the same measured text box as the graphical
