@@ -2294,13 +2294,13 @@ func (p *directedScopePlacer) reorderPortBankByPeers(
 		items[i] = it
 	}
 	// Sort by current position first to compare against proposed order.
-	xsort.Func(items, func(a, b item) int { return cmp.Compare(a.pos, b.pos) })
+	xsort.SharedFunc(items, func(a, b item) int { return cmp.Compare(a.pos, b.pos) })
 	before := make([]*layoutgraph.Node, len(items))
 	for i, it := range items {
 		before[i] = it.node
 	}
 
-	xsort.StableFunc(items, func(a, b item) int {
+	xsort.SharedStableFunc(items, func(a, b item) int {
 		if d := cmp.Compare(a.score, b.score); d != 0 {
 			return d
 		}
