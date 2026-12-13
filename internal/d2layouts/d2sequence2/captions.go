@@ -40,11 +40,27 @@ func captionBounds(o *d2graph.Object, position label.Position) bounds {
 	return bounds{p.X, p.Y, p.X + w, p.Y + h}
 }
 
-func (d *diagram) captionObstacles() []captionObstacle {
-	obstacles := make([]captionObstacle, 0, 2*len(d.timeline)+len(d.groups))
+// Bars and event bodies rule out a caption position. Only the captions
+// themselves should contribute to the height of a gap between messages.
+func (d *diagram) captionObstacles() (obstacles []captionObstacle, fixed []bounds) {
+	for s := range d.spanShift {
+		fixed = append(fixed, bounds{s.TopLeft.X, s.TopLeft.Y, s.TopLeft.X + s.Width, s.TopLeft.Y + s.Height})
+	}
+	for _, event := range d.events {
+		fixed = append(fixed, objectBounds(event))
+	}
+	obstacles = make([]captionObstacle, 0, 2*len(d.timeline)+len(d.groups))
 	for i, it := range d.timeline {
 		e := it.edge
 		if e == nil {
+			// Delay creating checkpoint copies until layout settles. Reserve each
+			// live actor's actual header, leaving the space between them free.
+			for _, a := range it.repeats {
+				b := objectBounds(a)
+				dy := it.y - a.Center().Y
+				b.minY, b.maxY = b.minY+dy, b.maxY+dy
+				fixed = append(fixed, b)
+			}
 			continue
 		}
 		c := d2exporter.ToConnection(e, d.graph.Theme)
@@ -104,7 +120,7 @@ func (d *diagram) captionObstacles() []captionObstacle {
 		b := bounds{box.TopLeft.X, box.TopLeft.Y, box.TopLeft.X + box.Width, box.TopLeft.Y + box.Height}
 		obstacles = append(obstacles, captionObstacle{b, i, 0})
 	}
-	return obstacles
+	return obstacles, fixed
 }
 
 func (b bounds) overlaps(other bounds) bool {
@@ -116,9 +132,10 @@ func (b bounds) overlaps(other bounds) bool {
 // so reserve a side as soon as we place each label.
 func (d *diagram) clearSpanCaptions() bool {
 	var obstacles []captionObstacle
+	var fixed []bounds
 	reserved := make(map[*d2graph.Object][]bounds)
 	for _, s := range d.spans {
-		if s.HasLabel() && s.Attributes.LabelPosition != nil {
+		if s.Label.Value != "" && s.Attributes.LabelPosition != nil {
 			owner := d.owner[s]
 			reserved[owner] = append(reserved[owner], captionBounds(s, label.FromString(*s.LabelPosition)))
 		}
@@ -130,11 +147,11 @@ func (d *diagram) clearSpanCaptions() bool {
 	var conflicts []conflict
 	changed := false
 	for _, s := range d.spans {
-		if !s.HasLabel() || s.Attributes.LabelPosition != nil {
+		if s.Label.Value == "" || s.Attributes.LabelPosition != nil {
 			continue
 		}
 		if obstacles == nil {
-			obstacles = d.captionObstacles()
+			obstacles, fixed = d.captionObstacles()
 		}
 		owner := d.owner[s]
 		var chosen label.Position
@@ -151,13 +168,13 @@ func (d *diagram) clearSpanCaptions() bool {
 			label.OutsideRightTop, label.OutsideRightBottom,
 			label.OutsideLeftTop, label.OutsideLeftBottom,
 		} {
-			// Only use an end of the bar when nested labels have taken
-			// both middle positions. Prefer a local row gap otherwise.
+			// Try the ends when other labels or events take both middle
+			// positions. Prefer a local row gap for crossing messages.
 			if pos == label.OutsideRightTop && chosen != label.Unset {
 				break
 			}
 			candidate := captionBounds(s, pos)
-			if slices.ContainsFunc(reserved[owner], candidate.overlaps) {
+			if slices.ContainsFunc(fixed, candidate.overlaps) || slices.ContainsFunc(reserved[owner], candidate.overlaps) {
 				continue
 			}
 			if chosen == label.Unset {

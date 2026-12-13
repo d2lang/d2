@@ -181,3 +181,53 @@ func checkCaptionClearance(t *testing.T, g *d2graph.Graph, ids ...string) {
 		captions = append(captions, box)
 	}
 }
+
+func TestActivationCaptionClearsRepeatedHeadersAndEvents(t *testing.T) {
+	for name, event := range map[string]string{
+		"checkpoint": "here: {shape: sequence-diagram-checkpoint}",
+		"repeat":     "api.here: {shape: actor}",
+		"event":      "api.here: Pause {shape: rectangle}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			const begin = "client -> api.job: Request\napi.job: Validate"
+			end := "\n" + event + "\napi.job -> client: Done {style.stroke-dash: 3}"
+			g := compile(t, begin+end)
+			caption := checkActivationCaption(t, g, "api.job", label.OutsideRightTop)
+			if caption.Overlaps(*obj(t, g, "api.here").Box) {
+				t.Fatal("timeline item covers activation caption")
+			}
+			pinned := compile(t, begin+" {label.near: outside-right-center}"+end)
+			if *obj(t, pinned, "api.job").LabelPosition != label.OutsideRightMiddle.String() {
+				t.Fatal("explicit caption placement was ignored")
+			}
+			if g.Root.Height != pinned.Root.Height || len(g.Objects) != len(pinned.Objects) {
+				t.Fatal("repositioning a caption should not add rows or duplicate headers")
+			}
+		})
+	}
+}
+
+func TestActivationCaptionsClearSiblingBars(t *testing.T) {
+	for _, extra := range []string{"", "api.queue: Queue\nweb -> api.queue: Write\n"} {
+		g := compile(t, "web; api; mobile\napi.read: Read\napi.save: Save\nweb -> api.read: Read profile\nmobile -> api.save: Change avatar\n"+
+			extra+"api.read -> web: Profile\napi.save -> mobile: Saved")
+		names := []string{"api.read", "api.save"}
+		if extra != "" {
+			names = append(names, "api.queue")
+		}
+		checkCaptionClearance(t, g, names...)
+		edges := messages(g)
+		if height := edges[len(edges)-1].Route[0].Y - edges[0].Route[0].Y; height > float64(len(edges))*55 {
+			t.Fatalf("caption clearance reserved the full activation height: %g", height)
+		}
+		for _, name := range names {
+			span := obj(t, g, name)
+			caption := checkActivationCaption(t, g, name, label.FromString(*span.LabelPosition))
+			for _, other := range names {
+				if caption.Overlaps(*obj(t, g, other).Box) {
+					t.Errorf("%s caption overlaps %s", name, other)
+				}
+			}
+		}
+	}
+}

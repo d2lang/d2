@@ -139,7 +139,7 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 		candidate := *e
 		messages[i].room = sort.Search(upper, func(w int) bool {
 			candidate.LabelDimensions.Width = w + 1
-			return messageLabelRun(&candidate, run < 0) > math.Abs(run)
+			return messageLabelRun(&candidate, run < 0, 0, 0) > math.Abs(run)
 		})
 	}
 	width, err := trial(lo, true)
