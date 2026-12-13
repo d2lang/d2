@@ -42,6 +42,23 @@ begin.(team.Worker.create <- Queue)[0].style.stroke: blue
 	}
 }
 
+func TestSequenceLifetimeDeclarationSpelling(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ source, id, want string }{
+		{`a -> b.create; (a -> b."create")[0].style.stroke: blue`, "b.create", "create"},
+		{`b.delete <- a; (b.DELETE <- a)[0].style.stroke: blue`, "b.delete", "delete"},
+		{`a -> b."create"; (a -> b.create)[0].style.stroke: blue`, "b.create", ""},
+		{`a -> b."create"; (a -> b.create)[0]: null; a -> b.create`, "b.create", "create"},
+		{`a -> b.Delete; (a -> b.Delete)[0]: null; a -> b.delete`, "b.Delete", "delete"},
+		{`a -> b.create; c -> b."create"`, "b.create", ""},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			g := compileSequence(t, "shape: sequence-diagram\n"+tc.source)
+			require.Equal(t, tc.want, sequenceObject(t, g, tc.id).SequenceLifetimeEvent())
+		})
+	}
+}
+
 func TestSequenceLifetimeOrdinaryNames(t *testing.T) {
 	t.Parallel()
 	for _, source := range []string{

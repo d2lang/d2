@@ -1,5 +1,7 @@
 package d2graph
 
+import "strings"
+
 // ResolveSequenceLifetimes recognizes only direct, implicit receiving endpoints
 // on a v2 timeline. Determine this once, while the original spelling and
 // declarations are available. A named activation used for both a request and
@@ -8,7 +10,7 @@ func ResolveSequenceLifetimes(edges []*Edge) {
 	var candidates map[*Object]bool
 	for _, e := range edges {
 		for _, o := range []*Object{e.Src, e.Dst} {
-			if o.IDVal != "create" && o.IDVal != "delete" {
+			if !strings.EqualFold(o.IDVal, "create") && !strings.EqualFold(o.IDVal, "delete") {
 				continue
 			}
 			if _, seen := candidates[o]; !seen {
@@ -17,11 +19,7 @@ func ResolveSequenceLifetimes(edges []*Edge) {
 				}
 				candidates[o] = implicitLifetimeEndpoint(o)
 			}
-			receives := e.Src != e.Dst && e.SrcArrow != e.DstArrow &&
-				(e.Src == o && e.SrcArrow || e.Dst == o && e.DstArrow)
-			if !receives {
-				candidates[o] = false
-			}
+			candidates[o] = candidates[o] && lifetimeReceiver(e, o)
 		}
 	}
 	for o, ok := range candidates {
@@ -34,22 +32,40 @@ func implicitLifetimeEndpoint(o *Object) bool {
 		return false
 	}
 	for _, r := range o.References {
-		if r.MapKey == nil || !r.InEdge() || r.Key == nil || r.KeyPathIndex < 0 || r.KeyPathIndex >= len(r.Key.Path) {
-			return false
-		}
-		name := r.Key.Path[r.KeyPathIndex].Unbox()
-		if !name.IsUnquoted() || name.ScalarString() != o.IDVal {
+		if r.MapKey == nil || !r.InEdge() {
 			return false
 		}
 	}
 	return true
 }
 
+// Object references also include indexed style edits and deleted messages.
+// Only the live message declaration decides whether a name was escaped.
+func lifetimeReceiver(e *Edge, o *Object) bool {
+	if e.Src == e.Dst || e.SrcArrow == e.DstArrow {
+		return false
+	}
+	i := e.SequenceDeclarationIndex
+	if i < 0 || i >= len(e.References) || e.References[i].Edge == nil {
+		return false
+	}
+	decl := e.References[i].Edge
+	target, receiver := decl.Dst, e.Dst
+	if e.SrcArrow {
+		target, receiver = decl.Src, e.Src
+	}
+	if receiver != o || target == nil || len(target.Path) == 0 {
+		return false
+	}
+	name := target.Path[len(target.Path)-1].Unbox()
+	return name.IsUnquoted() && name.ScalarString() == strings.ToLower(o.IDVal)
+}
+
 // SequenceLifetimeEvent returns "create" or "delete" for a lifetime endpoint
 // and the empty string for ordinary participants, activations and events.
 func (o *Object) SequenceLifetimeEvent() string {
 	if o != nil && o.SequenceBoundary {
-		return o.IDVal
+		return strings.ToLower(o.IDVal)
 	}
 	return ""
 }
