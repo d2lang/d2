@@ -400,3 +400,83 @@ func TestClusterSyncReplaysNestedVisits(t *testing.T) {
 	require.Empty(t, txn.memo.syncOrder)
 	require.False(t, txn.memo.syncReady)
 }
+
+// Cross the machine-word and table boundaries with a nested container, a
+// pre-existing pair and a new collision. The final move tests the index
+// at the end of each row after a successful state update.
+func TestStableOverlapExceptionsAtLimits(t *testing.T) {
+	for _, n := range []int{63, 64, 65, 128, 255, maxExceptionNodes, maxExceptionNodes + 1} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			makeTxn := func(stable bool) *Transaction {
+				g := NewGraph()
+				add := func(parent *Node, x, y float64) *Node {
+					node := NewNode(EntityID(len(g.Nodes)+1), 30, 30)
+					node.TopLeft = geo.NewPoint(x, y)
+					g.AddNewNodeToContainer(parent, node)
+					return node
+				}
+				frame := add(nil, 0, 0)
+				frame.isContainer = true
+				inner := add(frame, 100, 100)
+				inner.isContainer = true
+				add(inner, 250, 200)
+				add(nil, 800, 150)
+				add(nil, 810, 150)
+				for len(g.Nodes) < n-1 {
+					add(nil, float64(len(g.Nodes))*600, 0)
+				}
+				add(inner, 400, 200)
+				inner.wrapChildren()
+				frame.wrapChildren()
+				txn, err := g.newRequestTransaction(t.Context(), TransactionOptions{AffectContainers: true, StableStructure: stable})
+				require.NoError(t, err)
+				return txn
+			}
+			run := func(txn *Transaction, limit int64, dx float64) (int64, error) {
+				guard, err := limits.NewWorkGuard(t.Context(), "TestExceptions", limit)
+				require.NoError(t, err)
+				txn.guard = guard
+				txn.AddOp(func() error { txn.Graph.Nodes[n-1].Translate(dx, 0); return nil })
+				err = txn.Commit(t.Context())
+				txn.Clear()
+				return guard.Used(), err
+			}
+			ref, fast := makeTxn(false), makeTxn(true)
+			defer ref.Release()
+			defer fast.Release()
+			for _, dx := range []float64{10, -160, 10, 400, -20} {
+				want, refErr := run(ref, maxTransactionWorkUnits, dx)
+				used, err := run(fast, maxTransactionWorkUnits, dx)
+				require.Equal(t, fmt.Sprint(refErr), fmt.Sprint(err))
+				require.Equal(t, want, used)
+				require.Equal(t, memoGraphGeometry(ref.Graph), memoGraphGeometry(fast.Graph))
+				if err == nil {
+					ref.Rollback()
+					fast.Rollback()
+					for _, lim := range []int64{want / 2, want - 1, want} {
+						u, a := run(ref, lim, dx)
+						v, b := run(fast, lim, dx)
+						require.Equal(t, fmt.Sprint(a), fmt.Sprint(b))
+						require.Equal(t, u, v)
+						require.Equal(t, memoGraphGeometry(ref.Graph), memoGraphGeometry(fast.Graph))
+						if lim < want {
+							require.Error(t, b)
+						} else {
+							require.NoError(t, b)
+						}
+					}
+					for _, txn := range []*Transaction{ref, fast} {
+						txn.guard, err = limits.NewWorkGuard(t.Context(), "TestExceptions", maxTransactionWorkUnits)
+						require.NoError(t, err)
+						require.NoError(t, txn.UpdateState())
+					}
+				}
+			}
+			if n <= maxExceptionNodes {
+				require.NotEmpty(t, fast.memo.post)
+			} else {
+				require.Empty(t, fast.memo.post)
+			}
+		})
+	}
+}

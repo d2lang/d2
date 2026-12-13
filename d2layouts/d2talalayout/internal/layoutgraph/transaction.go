@@ -1719,7 +1719,7 @@ func (t *Transaction) markDescendantOverlapExceptions(node *Node, generation uin
 // hasBadPostStateOverlap records its units in steps (the caller's batch). It
 // flushes them before every call that charges the guard directly and before
 // returning, so the guard observes the legacy sequence of charges.
-func (t *Transaction) hasBadPostStateOverlap(nodeIndex int, steps *batchedSteps, maxSafeDelta float64) (bool, error) {
+func (t *Transaction) hasBadPostStateOverlap(nodeIndex int, steps *batchedSteps, maxSafeDelta float64, cached bool) (bool, error) {
 	node := t.Graph.Nodes[nodeIndex]
 	if node == nil || node.TopLeft == nil {
 		return node == nil, steps.flush()
@@ -1728,40 +1728,53 @@ func (t *Transaction) hasBadPostStateOverlap(nodeIndex int, steps *batchedSteps,
 		return false, steps.flush()
 	}
 
-	generation := t.beginMarks()
-	if node.isContainer || node.isClusterVessel || t.Graph.Sequences[node] != nil {
-		if err := steps.flush(); err != nil {
-			return false, err
-		}
-		if err := t.markDescendantOverlapExceptions(node, generation); err != nil {
-			return false, err
-		}
+	var generation uint32
+	var pairwiseExceptions nearExceptions
+	var hasPairwiseExceptions bool
+	var row *exceptionRow
+	if cached {
+		row = t.postExceptions(nodeIndex, node)
 	}
-	if node.Container != nil || node.Cluster != nil || node.Sequence != nil {
-		if err := steps.flush(); err != nil {
+	if row != nil {
+		if err := steps.add(row.units); err != nil {
 			return false, err
 		}
-		if t.walkScratch == nil {
-			t.walkScratch = &descendantWalkScratch{seen: make(map[*Node]struct{})}
-		}
-		ancestors, err := t.Graph.appendAncestorsGuarded(t.ancestorScratch[:0], t.walkScratch, node, t.guard)
-		t.walkScratch.resetVisited()
-		t.ancestorScratch = ancestors
-		if err != nil {
-			clear(ancestors)
-			return false, err
-		}
-		slots := &t.PriorGraphState.slots
-		for _, ancestor := range ancestors {
-			if err := steps.step(); err != nil {
+	} else {
+		generation = t.beginMarks()
+		if node.isContainer || node.isClusterVessel || t.Graph.Sequences[node] != nil {
+			if err := steps.flush(); err != nil {
 				return false, err
 			}
-			t.marks.mark(slots, ancestor, generation)
+			if err := t.markDescendantOverlapExceptions(node, generation); err != nil {
+				return false, err
+			}
 		}
-		clear(ancestors)
-	}
+		if node.Container != nil || node.Cluster != nil || node.Sequence != nil {
+			if err := steps.flush(); err != nil {
+				return false, err
+			}
+			if t.walkScratch == nil {
+				t.walkScratch = &descendantWalkScratch{seen: make(map[*Node]struct{})}
+			}
+			ancestors, err := t.Graph.appendAncestorsGuarded(t.ancestorScratch[:0], t.walkScratch, node, t.guard)
+			t.walkScratch.resetVisited()
+			t.ancestorScratch = ancestors
+			if err != nil {
+				clear(ancestors)
+				return false, err
+			}
+			slots := &t.PriorGraphState.slots
+			for _, ancestor := range ancestors {
+				if err := steps.step(); err != nil {
+					return false, err
+				}
+				t.marks.mark(slots, ancestor, generation)
+			}
+			clear(ancestors)
+		}
 
-	pairwiseExceptions, hasPairwiseExceptions := t.PriorGraphState.existingOverlaps.nearExceptionsOf(node)
+		pairwiseExceptions, hasPairwiseExceptions = t.PriorGraphState.existingOverlaps.nearExceptionsOf(node)
+	}
 	right := node.TopLeft.X + node.Width
 	bottom := node.TopLeft.Y + node.Height
 	// buildPostStateOverlapCandidates left every positioned node's sums
@@ -1778,10 +1791,11 @@ func (t *Transaction) hasBadPostStateOverlap(nodeIndex int, steps *batchedSteps,
 			}
 			return false, steps.flushWith(invariant.New("transaction overlap check encountered a nil graph node"))
 		}
-		if t.isOverlapException(otherIndex, node, generation) {
-			continue
-		}
-		if hasPairwiseExceptions && pairwiseExceptions.contains(other) {
+		if row != nil {
+			if row.has(otherIndex) {
+				continue
+			}
+		} else if t.isOverlapException(otherIndex, node, generation) || hasPairwiseExceptions && pairwiseExceptions.contains(other) {
 			continue
 		}
 		if other.TopLeft == nil || other == node {
@@ -2037,7 +2051,7 @@ func (t *Transaction) Commit(ctx context.Context) (err error) {
 			continue
 		}
 		// hasBadPostStateOverlap flushes steps before it returns.
-		bad, badErr := t.hasBadPostStateOverlap(nodeIndex, &steps, maxSafeDelta)
+		bad, badErr := t.hasBadPostStateOverlap(nodeIndex, &steps, maxSafeDelta, poll.done != nil && t.memo != nil)
 		if badErr != nil {
 			return badErr
 		}

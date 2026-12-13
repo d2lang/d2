@@ -31,6 +31,8 @@ import (
 // Checks run in the same order as the stepped loop. Charge successful
 // checks together and stop before the first failing check.
 type containerMemo struct {
+	post      []exceptionRow
+	walks     unitCounter
 	ordered   []*Node
 	syncReady bool
 	syncOrder []*Cluster
@@ -70,7 +72,8 @@ func geometryOf(node *Node) memoGeometry {
 }
 
 type containerMemoEntry struct {
-	node *Node
+	skips exceptionRow
+	node  *Node
 
 	// The last wrap: wrapNodes[0] is the container, then its children in
 	// order, each with the geometry it had (wrapIn); wrapOut is the
@@ -155,6 +158,7 @@ func (m *containerMemo) reset() {
 	m.syncReady = false
 	for i := range m.entries {
 		entry := &m.entries[i]
+		entry.skips = exceptionRow{}
 		entry.node = nil
 		entry.wrapValid = false
 		entry.checkValid = false
@@ -163,6 +167,8 @@ func (m *containerMemo) reset() {
 		entry.wrapIn = entry.wrapIn[:0]
 		entry.checkChildren = entry.checkChildren[:0]
 	}
+	clear(m.post)
+	m.post = m.post[:0]
 	m.entries = m.entries[:0]
 	clear(m.refNodes)
 	m.refNodes = m.refNodes[:0]
@@ -345,7 +351,7 @@ func (t *Transaction) checkContainersMemo(poll *contextPoll, origins *fixedOrigi
 			record.evaluated = evaluated
 		} else {
 			m.hits.full++
-			bad, base, evaluated, edgeUnits, badErr := t.containerBadCounted(container, origins)
+			bad, base, evaluated, edgeUnits, badErr := t.containerBadCounted(entry, container, origins)
 			if badErr != nil || bad {
 				checked = pos
 				break
@@ -441,7 +447,7 @@ func (t *Transaction) sameCheckChildren(entry *containerMemoEntry, container *No
 // edgeUnits per evaluated pair (deltaToCounted charges one unit per edge of
 // the container, so edgeUnits is its edge count), or an error (which the
 // caller answers by running containerBad itself).
-func (t *Transaction) containerBadCounted(container *Node, origins *fixedOriginCache) (bad bool, base, evaluated, edgeUnits int64, err error) {
+func (t *Transaction) containerBadCounted(entry *containerMemoEntry, container *Node, origins *fixedOriginCache) (bad bool, base, evaluated, edgeUnits int64, err error) {
 	counter := &t.memo.counter
 	counter.units = 0
 	steps := newBatchedSteps(counter)
@@ -452,7 +458,7 @@ func (t *Transaction) containerBadCounted(container *Node, origins *fixedOriginC
 	if skipOverlapCheck {
 		return false, counter.units, 0, 0, nil
 	}
-	return t.containerOverlapBadCounted(container, counter)
+	return t.containerOverlapBadCounted(entry, container, counter)
 }
 
 // markContainerExceptions performs containerOverlapBad's exception walks for
@@ -488,7 +494,7 @@ func (t *Transaction) markContainerExceptions(node *Node, counter *unitCounter) 
 
 // containerOverlapBadCounted is containerOverlapBad counting its units in
 // counter instead of charging them (see containerBadCounted).
-func (t *Transaction) containerOverlapBadCounted(node *Node, counter *unitCounter) (bad bool, base, evaluated, edgeUnits int64, err error) {
+func (t *Transaction) containerOverlapBadCounted(entry *containerMemoEntry, node *Node, counter *unitCounter) (bad bool, base, evaluated, edgeUnits int64, err error) {
 	if node == nil || node.TopLeft == nil {
 		return true, counter.units, 0, 0, invariant.New("transaction overlap check received an incomplete node")
 	}
@@ -496,43 +502,27 @@ func (t *Transaction) containerOverlapBadCounted(node *Node, counter *unitCounte
 		return false, counter.units, 0, 0, nil
 	}
 	g := t.Graph
-	generation, exceptionCount, err := t.markContainerExceptions(node, counter)
+	exceptions, err := t.containerExceptions(node, entry, counter)
 	if err != nil {
 		return false, counter.units, 0, 0, err
 	}
-	counter.units += exceptionCount
-
 	edgeUnits = int64(len(node.Edges))
 	p := node.TopLeft
-	right := p.X + node.Width
-	bottom := p.Y + node.Height
-	pass := t.preparePass()
-	set := t.PriorGraphState.existingOverlaps
-	var pairwiseStamp uint32
-	hasPairwise := false
-	if i := set.indexOf(node); i >= 0 && len(set.near[i]) != 0 {
-		pairwiseStamp = set.mark(false, i)
-		hasPairwise = true
-	}
+	right, bottom := p.X+node.Width, p.Y+node.Height
 	maxSafeDelta := t.maxSafeDelta()
 	for index, otherNode := range g.Nodes {
 		if otherNode == nil {
 			return false, counter.units, 0, 0, invariant.New("overlap check encountered a nil graph node")
 		}
-		if otherNode == node || !pass.hasBox[index] {
+		if otherNode == node || otherNode.TopLeft == nil {
 			continue
 		}
-		other := pass.boxes[index]
-		if p.X > other.right+maxSafeDelta ||
-			right+maxSafeDelta < other.left ||
-			p.Y > other.bottom+maxSafeDelta ||
-			bottom+maxSafeDelta < other.top {
+		x, y := otherNode.TopLeft.X, otherNode.TopLeft.Y
+		otherRight, otherBottom := x+otherNode.Width, y+otherNode.Height
+		if p.X > otherRight+maxSafeDelta || right+maxSafeDelta < x || p.Y > otherBottom+maxSafeDelta || bottom+maxSafeDelta < y {
 			continue
 		}
-		if hasPairwise && set.marked(int(pass.overlap[index]), pairwiseStamp) {
-			continue
-		}
-		if exceptionCount > 0 && t.marks.hasSlot(pass.slots[index], otherNode, generation) {
+		if exceptions.has(index, otherNode, t) {
 			continue
 		}
 		deltaValue, units, err := node.deltaToCounted(otherNode, p)
@@ -541,8 +531,7 @@ func (t *Transaction) containerOverlapBadCounted(node *Node, counter *unitCounte
 		}
 		evaluated++
 		delta := float64(deltaValue)
-		if (p.X < (other.right + delta)) && ((right + delta) > other.left) &&
-			(p.Y < (other.bottom + delta)) && ((bottom + delta) > other.top) {
+		if p.X < otherRight+delta && right+delta > x && p.Y < otherBottom+delta && bottom+delta > y {
 			return true, counter.units, evaluated, edgeUnits, nil
 		}
 	}
@@ -565,27 +554,12 @@ func (t *Transaction) containerRescan(entry *containerMemoEntry, node *Node) (ba
 	g := t.Graph
 	counter := &m.counter
 	counter.units = 0
-	generation, exceptionCount, err := t.markContainerExceptions(node, counter)
+	exceptions, err := t.containerExceptions(node, entry, counter)
 	if err != nil {
 		return false, 0, err
 	}
-	slots := &t.PriorGraphState.slots
-	set := t.PriorGraphState.existingOverlaps
-	var pairwiseStamp uint32
-	hasPairwise := false
-	if i := set.indexOf(node); i >= 0 && len(set.near[i]) != 0 {
-		pairwiseStamp = set.mark(false, i)
-		hasPairwise = true
-	}
 	p := node.TopLeft
-	right := p.X + node.Width
-	bottom := p.Y + node.Height
-	excepted := func(other *Node) bool {
-		if hasPairwise && set.marked(set.indexOf(other), pairwiseStamp) {
-			return true
-		}
-		return exceptionCount > 0 && t.marks.has(slots, other, generation)
-	}
+	right, bottom := p.X+node.Width, p.Y+node.Height
 	maxSafeDelta := t.maxSafeDelta()
 	evaluated = entry.checkEvaluated
 	for _, i := range m.dirty {
@@ -596,7 +570,7 @@ func (t *Transaction) containerRescan(entry *containerMemoEntry, node *Node) (ba
 		if other == node {
 			continue
 		}
-		if !outsideBroadPhase(p.X, p.Y, right, bottom, m.refGeom[i], maxSafeDelta) && !excepted(other) {
+		if !outsideBroadPhase(p.X, p.Y, right, bottom, m.refGeom[i], maxSafeDelta) && !exceptions.has(int(i), other, t) {
 			evaluated--
 		}
 		if other.TopLeft == nil {
@@ -610,7 +584,7 @@ func (t *Transaction) containerRescan(entry *containerMemoEntry, node *Node) (ba
 			bottom+maxSafeDelta < top {
 			continue
 		}
-		if excepted(other) {
+		if exceptions.has(int(i), other, t) {
 			continue
 		}
 		deltaValue, units, err := node.deltaToCounted(other, p)
