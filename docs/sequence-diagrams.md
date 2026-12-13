@@ -104,8 +104,8 @@ needs its own indexed override.
 ### Branches
 
 Set `branched: true` on the **edge-group’s shape** to draw alternatives in one
-frame. Each direct child map provides a branch and its label. The branches
-appear in source order, separated by dashed lines. Keep the timeline items of
+frame. Each direct child map provides a branch and its label. Each guard starts on its own row below the title tab. Guards line up
+in source order, with a dashed divider between branches. Keep the timeline items of
 each branch together. An indexed override can still style a message from an
 earlier branch. Plain branch labels such as `Approved` appear as `[Approved]`.
 Quoting an already bracketed guard keeps its single pair of brackets. Quote frame titles that contain
@@ -143,7 +143,9 @@ Actors with `shape: class` or `shape: sql-table` retain their ordinary member or
 column syntax. Give a child an explicit shape to create a timeline item instead.
 
 Spans can nest, such as `api.request.query`. A span's identifier is hidden by
-default. An explicit label sits to the right of the bar. An inside position,
+default. A caption normally sits to the right of the bar. If a message or frame
+caption would cover it, D2 tries the other side before opening a local gap.
+An explicit `label.near` fixes its position. An inside position,
 such as `top-left`, widens the bar to fit its label:
 
 ```d2
@@ -177,7 +179,43 @@ Annotations are placed after layout and leave the message spacing intact.
 Placement is automatic. To choose a side, write
 `annotation: Cache hit {near: center-left}` or use `center-right`.
 
+## Rich message labels
+
+A request title and its data can share a single connection. Use Markdown
+with a fenced code block for a title, or put the language directly on the
+connection for code alone. D2 applies the diagram theme to both code panels.
+
+````d2
+shape: sequence-diagram {numbered: true}
+
+App -> API: |md
+  **POST /orders**
+
+  ```json
+  {
+    "sku": "TEA-42",
+    "quantity": 2
+  }
+  ```
+|
+API -> App: |json
+  {"status": "created"}
+|
+````
+
+Each arrow gets one inline number when numbering is on. The ordinal stays
+out of the Markdown and code, even when two messages share a row.
+
 ## Spacing
+
+A standalone `sequence-diagram` has 24 pixels of outer padding by default.
+Use `--pad`, `vars.d2-config.pad` or the render option to set an explicit
+margin, including zero. Use `--pad 100` for the previous margin. A sequence
+inside another diagram or a set of boards keeps the surrounding canvas policy.
+
+D2 measures the distances required by all messages before assigning actor
+positions. Reordering messages with the same spacing constraints leaves the
+actor columns in place.
 
 Plain rectangular participants use the theme fill, square corners and two-pixel
 outline of ordinary D2 nodes. A single-line header fits its name in 34 pixels
@@ -187,6 +225,21 @@ of height and uses 16-pixel bold type. Set `width`, `height` or
 Message captions use the theme's edge-label color in upright 18-pixel type.
 Ordinary message rows are 46 pixels apart by default, with extra room for
 wrapped labels and self-calls.
+
+To fit a documentation column, request a width when compiling a standalone
+sequence. The width includes outer padding and is measured before scaling.
+
+```sh
+d2 --sequence-width 640 export.d2 export.svg
+```
+
+In Go, set `CompileOptions.SequenceWidth` to a pointer to a positive `int64`.
+In D2.js, pass `{ sequenceWidth: 640 }` to `compile` or `renderSVG`.
+The CLI also accepts `D2_SEQUENCE_WIDTH`. With no target, D2 uses natural
+message widths. When space is tight it adds line breaks to plain messages,
+keeping the font size, authored breaks and code intact. If the content still
+needs more room, D2 warns and keeps the wider layout. Compile again for a
+different column width.
 
 Set spacing on the sequence diagram:
 
@@ -345,3 +398,5 @@ Ordinary shapes and connections omit the field.
 
 With `shape.numbered: true`, each message has a one-based `sequenceNumber`.
 Its `label` holds the authored caption, including any Markdown or code.
+When wrapping adds line breaks, `wrappedLabel` holds the display version
+of the plain caption. The message number stays separate in both fields.
