@@ -65,7 +65,7 @@ func considerTightGaps(ctx context.Context, input seedInput, incumbent seedResul
 	// The ordinary run recorded every point at which this option could affect
 	// placement. A repeat using only the same fixed targets has the same score,
 	// which cannot replace the incumbent under the strict comparison below.
-	if incumbent.fixedGapTargets && !layoutgraph.HasTransactionWorkGuard(ctx) {
+	if incumbent.has(seedFixedGapTargets) && !layoutgraph.HasTransactionWorkGuard(ctx) {
 		return ctx, incumbent, ctx.Err()
 	}
 	tight := engine.WrapFastContext(placement.WithTightGaps(ctx))
@@ -119,11 +119,8 @@ func resumeTightGapSeed(
 		return attempt, true
 	}
 	attempt.result, attempt.err = evaluateSeedResult(evalCtx, input, laidOut)
-	attempt.result.horizontalSource = incumbent.horizontalSource
-	attempt.result.directionEligible = incumbent.directionEligible
-	attempt.result.staggeredHerd = incumbent.staggeredHerd
-	attempt.result.fixedGapTargets = false
-	attempt.result.keywordOrderDiffers = incumbent.keywordOrderDiffers
+	attempt.result.copyFlags(&incumbent, seedPlacementFlags|seedKeywordOrderDiffers)
+	attempt.result.flags &^= seedFixedGapTargets
 	return attempt, false
 }
 

@@ -20,7 +20,7 @@ import (
 // When the lined-up drawing wins, the returned context carries the option
 // into every later placement, as the tight-gap trial does.
 func considerHerdRows(ctx context.Context, input seedInput, incumbent seedResult) (context.Context, seedResult, error) {
-	if !incumbent.staggeredHerd {
+	if !incumbent.has(seedStaggeredHerd) {
 		return ctx, incumbent, nil
 	}
 	lined := placement.WithHerdRows(ctx)
@@ -28,7 +28,7 @@ func considerHerdRows(ctx context.Context, input seedInput, incumbent seedResult
 	// member during placement or closing a hole after alignment. If
 	// the original had no holes, an unchanged placement cannot win.
 	trial := lined
-	if incumbent.noHerdHoles && !layoutgraph.HasTransactionWorkGuard(ctx) {
+	if incumbent.has(seedNoHerdHoles) && !layoutgraph.HasTransactionWorkGuard(ctx) {
 		trial = placement.RequireHerdMove(lined)
 	}
 	attempt := runLocalSeed(trial, input, 0, incumbent.seed)

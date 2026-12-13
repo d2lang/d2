@@ -57,8 +57,8 @@ func considerPlacementAxes(ctx context.Context, input seedInput, incumbent seedR
 		affected[n.ID], affected[peer.ID] = n, peer
 	}
 	var beforeFlow directionAgreement
-	distinct := incumbent.directionEligible && !incumbent.horizontalSource && len(lengths) == 0
-	if !incumbent.horizontalSource && len(lengths) == 0 && !distinct {
+	distinct := incumbent.has(seedDirectionEligible) && !incumbent.has(seedHorizontalSource) && len(lengths) == 0
+	if !incumbent.has(seedHorizontalSource) && len(lengths) == 0 && !distinct {
 		return incumbent, nil
 	}
 	if distinct {
@@ -69,7 +69,7 @@ func considerPlacementAxes(ctx context.Context, input seedInput, incumbent seedR
 		}
 	}
 	return refineSeedResult(ctx, incumbent, func() (seedResult, error) {
-		trial := placement.OrientationTrial{TurnSources: incumbent.horizontalSource, DistinctDirections: distinct}
+		trial := placement.OrientationTrial{TurnSources: incumbent.has(seedHorizontalSource), DistinctDirections: distinct}
 		graph, err := engine.Layout(placement.WithOrientationTrial(ctx, &trial), input.graph, engine.LayoutOptions{Seed: incumbent.seed, PortLengths: lengths})
 		if err != nil {
 			return incumbent, err
@@ -80,7 +80,7 @@ func considerPlacementAxes(ctx context.Context, input seedInput, incumbent seedR
 		}
 		// Turning a source is optional. Preserve the entire drawing's area, even
 		// when it contains several individually compact source containers.
-		if incumbent.horizontalSource && (!trial.SourceEligible || candidate.score.area > incumbent.score.area) {
+		if incumbent.has(seedHorizontalSource) && (!trial.SourceEligible || candidate.score.area > incumbent.score.area) {
 			return incumbent, nil
 		}
 		if distinct {
@@ -292,7 +292,7 @@ func countDistinctFacePorts(n *layoutgraph.Node) (top, bottom, left, right int) 
 func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, allowRelayout, directedMode, refineRoutes bool) (seedResult, error) {
 	// Skip very large graphs where an extra reroute pass would burn budget,
 	// and preserve exact fork-join symmetry on centered-branch layouts.
-	if len(incumbent.graph.Nodes) > 120 || len(incumbent.graph.Edges) > 180 || incumbent.centeredBranches {
+	if len(incumbent.graph.Nodes) > 120 || len(incumbent.graph.Edges) > 180 || incumbent.has(seedCenteredBranches) {
 		return incumbent, nil
 	}
 	// Preserve undirected tree orientation by trimming in place instead of
@@ -539,7 +539,7 @@ func considerKeywordFlowAxisBars(
 	refineRoutes bool,
 	preview *barPreview,
 ) (seedResult, error) {
-	if len(incumbent.graph.Nodes) > 120 || len(incumbent.graph.Edges) > 180 || incumbent.centeredBranches {
+	if len(incumbent.graph.Nodes) > 120 || len(incumbent.graph.Edges) > 180 || incumbent.has(seedCenteredBranches) {
 		return incumbent, nil
 	}
 	caps := placement.KeywordFlowAxisCaps(input.graph)
@@ -562,7 +562,7 @@ func considerKeywordFlowAxisBars(
 		beforeForward, _ := nestedForwardEdges(incumbent.graph)
 
 		trialCtx := placement.WithPrescaleCaps(routing.WithKeywordFacePorts(ctx), caps)
-		plan := planBarTrials(seeds, placementSeed, before.InteriorCrossings, incHasBloatedHub, incumbent.keywordOrderDiffers)
+		plan := planBarTrials(seeds, placementSeed, before.InteriorCrossings, incHasBloatedHub, incumbent.has(seedKeywordOrderDiffers))
 
 		var bestCand seedResult
 		var bestICross int64
@@ -579,7 +579,7 @@ func considerKeywordFlowAxisBars(
 				return
 			}
 			cand.seed = seed
-			cand.elasticKeywordOrder = kwOrd || incumbent.elasticKeywordOrder
+			cand.set(seedElasticKeywordOrder, kwOrd || incumbent.has(seedElasticKeywordOrder))
 			after, err := cand.inspectQuality(runCtx)
 			if err != nil {
 				return
@@ -832,7 +832,7 @@ func (plan barTrials) run(trialCtx context.Context, source *d2graph.Graph, input
 	attempts := place(ordinary, false)
 	differs := false
 	for _, a := range attempts {
-		if a.err == nil && a.result.graph != nil && a.result.keywordOrderDiffers {
+		if a.err == nil && a.result.graph != nil && a.result.has(seedKeywordOrderDiffers) {
 			differs = true
 			break
 		}

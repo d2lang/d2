@@ -64,7 +64,7 @@ func TestKeywordOrdersKeepTheBetterFinishedDrawing(t *testing.T) {
 	won, lost, turned := 0, 0, 0
 	for i, links := range keywordOrderTrialLinks {
 		g, input, selected := selectedSeed(t, ctx, "shape: hierarchy\n"+links)
-		if !selected.keywordOrderDiffers {
+		if !selected.has(seedKeywordOrderDiffers) {
 			t.Errorf("source %d: the selected attempt found no scope to order differently", i)
 			continue
 		}
@@ -115,16 +115,16 @@ func TestKeywordOrdersKeepTheBetterFinishedDrawing(t *testing.T) {
 func TestKeywordOrdersAreProbedOnlyForTheSelection(t *testing.T) {
 	ctx := context.Background()
 	for i, links := range keywordOrderTrialLinks {
-		if _, _, selected := selectedSeed(t, ctx, links); selected.keywordOrderDiffers {
+		if _, _, selected := selectedSeed(t, ctx, links); selected.has(seedKeywordOrderDiffers) {
 			t.Errorf("source %d without the keyword: the selected attempt found a scope to order differently", i)
 		}
 		_, input, selected := selectedSeed(t, ctx, "shape: hierarchy\n"+links)
-		if later := runLocalSeed(ctx, input, 0, selected.seed); later.err != nil || later.result.keywordOrderDiffers {
+		if later := runLocalSeed(ctx, input, 0, selected.seed); later.err != nil || later.result.has(seedKeywordOrderDiffers) {
 			t.Errorf("source %d: a placement after the selection was probed again (error %v)", i, later.err)
 		}
 	}
 	tree := "shape: hierarchy\nmill -> barn\nmill -> silo\nbarn -> hay\nbarn -> oats\nsilo -> corn\nsilo -> rye\n"
-	if _, _, selected := selectedSeed(t, ctx, tree); selected.keywordOrderDiffers {
+	if _, _, selected := selectedSeed(t, ctx, tree); selected.has(seedKeywordOrderDiffers) {
 		t.Error("a keyworded tree: the selected attempt found a scope to order differently")
 	}
 }

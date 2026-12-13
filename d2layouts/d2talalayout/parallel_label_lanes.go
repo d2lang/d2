@@ -32,7 +32,7 @@ type parallelVerticalBundle struct {
 //     fit inside the face and step only outer wires into symmetric orthogonal
 //     brackets with staggered centered labels.
 func considerParallelLabelLanes(ctx context.Context, _ *d2graph.Graph, input seedInput, incumbent seedResult) (seedResult, error) {
-	if incumbent.graph == nil || len(incumbent.graph.Nodes) > 120 || len(incumbent.graph.Edges) > 180 || incumbent.centeredBranches {
+	if incumbent.graph == nil || len(incumbent.graph.Nodes) > 120 || len(incumbent.graph.Edges) > 180 || incumbent.has(seedCenteredBranches) {
 		return incumbent, nil
 	}
 	bundles := findCollidingVerticalBundles(incumbent.graph)

@@ -66,7 +66,7 @@ a -- e -- f -- g -- a`)
 	if p.graph == nil {
 		t.Fatal("missing resize preview")
 	}
-	trimmed.elasticAllowRelayout = true
+	trimmed.flags |= seedElasticAllowRelayout
 	plan, err := planElasticStretch(ctx, input, trimmed)
 	if err != nil || plan == nil || p.result(trimmed.seed, plan.feedback) == nil {
 		t.Fatal("preview did not match the actual feedback plan", err)

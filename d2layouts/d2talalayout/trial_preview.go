@@ -86,7 +86,7 @@ func likelyStableAnchors(best seedResult) bool {
 	}
 	switch m.InteriorCrossings {
 	case 0:
-		if m.HiddenTerminals == 0 && (m.Detour != 0 || best.fixedGapTargets) {
+		if m.HiddenTerminals == 0 && (m.Detour != 0 || best.has(seedFixedGapTargets)) {
 			return false
 		}
 	case 1:
