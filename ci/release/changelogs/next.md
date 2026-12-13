@@ -5,11 +5,13 @@
 
 #### Features 🚀
 
+- Slant a one-way message in a `sequence-diagram` with `Shop -> Bank: Pay {height: 24}`. The receiver is 24 pixels lower than the sender. The next gap starts at receipt.
 - Create an actor on the row of its first message with `Queue -> Worker.create: Start`. End its lifeline with `Queue -> Worker.delete: Retire`. Checkpoints and mirrored headers repeat only the actors present at that point. [#2633](https://github.com/d2lang/d2/issues/2633)
 - Use `--sequence-width 640` or `D2_SEQUENCE_WIDTH=640` to fit a standalone sequence diagram into a column. D2 wraps plain message text and warns when the content still needs more space. Go callers can set `CompileOptions.SequenceWidth`.
 
 #### Improvements 🧹
 
+- V2 sequence diagrams use finer participant outlines, rounded activation bars and centered frame titles. Dashed one-way messages default to open arrowheads. Explicit styles still take precedence.
 - Standalone v2 sequences default to 24 pixels of outer padding. Use `--pad 100` to keep the previous margin. Actor lanes use the tightest spacing that fits the messages. Activation captions try the opposite side before making extra room.
 - Undirected v2 messages such as `Shop -- Bank: Wait 2 seconds` default to a dotted separator with a centered caption. Explicit styles still take precedence.
 - V2 sequences place branch guards below the frame title, keep message numbers inline, and use theme colors for native code labels and fenced code in Markdown.

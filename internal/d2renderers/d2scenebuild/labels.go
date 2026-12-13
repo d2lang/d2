@@ -28,7 +28,7 @@ func (b *builder) buildConnectionMask(viewBox d2scene.Box) (*d2scene.Mask, error
 			return nil, err
 		}
 		position := label.FromString(targetShape.LabelPosition)
-		if targetShape.Label == "" || !position.IsBorder() {
+		if targetShape.Label == "" || !position.IsBorder() || targetShape.HasSequenceFrameTitle() {
 			continue
 		}
 		// Class and table shapes do not participate in the ordinary border-label

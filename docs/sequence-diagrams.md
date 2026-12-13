@@ -102,6 +102,30 @@ D2 resolves indexed message styles before expanding the variable. Put the
 style in the template, or import the group from a D2 file when each instance
 needs its own indexed override.
 
+### Slanted messages
+
+Set `height` on a one-way message to draw its arrowhead below its tail.
+The value is the vertical distance in pixels from sending to receiving.
+The caption stays level. In this [payment example](examples/sequence-v2/height.d2),
+the request and reply each descend 24 pixels.
+
+```d2
+shape: sequence-diagram
+Shop -> Bank: Authorize $80 {height: 24}
+Bank -> Shop: Approved {height: 24; style.stroke-dash: 3}
+```
+
+![Payment request and reply slanting down between the Shop and Bank activations](examples/sequence-v2/height.svg)
+
+`Shop <- Bank: Approved {height: 24}` also places the arrowhead at Shop,
+24 pixels below Bank. Use a non-negative integer. Omit `height` or set it
+to `0` for a horizontal message. Self-calls, `--` and `<->` keep their
+usual geometry.
+
+The next gap starts at receipt. For example, `a -> b: Send {height: 24; vertical-gap: 0}`
+followed by `b -> c: Forward` puts the start of Forward at the tip of Send.
+Use `vertical-gap` alone to change the space after a horizontal message.
+
 ### Parallel messages and waits
 
 Use an ordinary `edge-group` to frame related work. Its title is free text.
@@ -168,11 +192,14 @@ result: Payment outcome {
 ```
 
 The dotted spelling is `result.shape.branched: true`. A nested `edge-group`
-inside a branch still has its own frame. A v2 frame has a one-pixel outline and a filled title tab. Use `style.stroke` and
-`style.stroke-width` for the outline, and `label.style.fill` for the tab. A frame with an explicit
-`style.fill` tints the areas it covers. Its caption uses that fill at full
-strength by default. Unstyled frames use solid theme colors. Frame captions
-and branch guards can overlay crossing activation bars without widening the frame.
+inside a branch still has its own frame. A plain frame has a one-pixel
+outline and a title centered on its top edge. If the title needs more room
+or would cross an activation, D2 gives it a filled tab inside the frame.
+Use `style.stroke` and `style.stroke-width` for the outline or
+`label.style.fill` to give the title a tab in a chosen color. A frame with
+an explicit `style.fill` tints the areas it covers and uses that fill at
+full strength for the title tab by default. Frame captions and branch
+guards can overlay crossing activation bars without widening the frame.
 
 ## Spans, notes, and events
 
@@ -301,12 +328,16 @@ D2 measures the distances required by all messages before assigning actor
 positions. Reordering messages with the same spacing constraints leaves the
 actor columns in place.
 
-Plain rectangular participants use the theme fill, square corners and two-pixel
-outline of ordinary D2 nodes. A single-line header fits its name in 34 pixels
+Plain rectangular participants use the theme fill, gently rounded corners
+and a 1.5-pixel outline. A single-line header fits its name in 34 pixels
 of height and uses 16-pixel bold type. Set `width`, `height` or
 `style.font-size` on a participant to adjust its header.
 
-Directed message captions use the theme's edge-label color in upright 18-pixel type.
+Directed message captions use upright 18-pixel type. A solid message uses
+the theme's primary text color. To draw a reply with an open arrowhead and
+a quieter caption, set `style.stroke-dash: 3` on a one-way message. Either
+direction works. An explicit arrowhead or `style.font-color` takes precedence.
+For example, `target-arrowhead.shape: triangle` keeps a solid tip on `a -> b`.
 Ordinary message rows are 46 pixels apart by default, with extra room for
 wrapped labels and self-calls.
 

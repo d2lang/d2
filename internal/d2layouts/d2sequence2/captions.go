@@ -16,7 +16,22 @@ import (
 // no free side, we must know which captions move when we open a gap.
 type captionObstacle struct {
 	bounds
-	row int
+	row   int
+	slope float64
+}
+
+// A diagonal wire only occupies the part of its rise within the caption's
+// horizontal range. Keep the space above and below that segment available.
+func (b captionObstacle) at(box bounds) bounds {
+	if b.slope != 0 {
+		left, right := max(0, box.minX-b.minX), max(0, b.maxX-box.maxX)
+		if b.slope < 0 {
+			left, right = right, left
+		}
+		b.minY += left * math.Abs(b.slope)
+		b.maxY -= right * math.Abs(b.slope)
+	}
+	return b.bounds
 }
 
 func captionBounds(o *d2graph.Object, position label.Position) bounds {
@@ -36,27 +51,29 @@ func (d *diagram) captionObstacles() []captionObstacle {
 		if c.Opacity <= 0 {
 			continue
 		}
-		// Check individual horizontal legs, including both sides of a
+		// Check individual message legs, including both sides of a
 		// self-call. The space between its two legs remains usable.
 		radius := c.StrokeWidth / 2
 		for j := 1; j < len(e.Route); j++ {
 			a, b := e.Route[j-1], e.Route[j]
-			if a.Y == b.Y {
-				leg := bounds{min(a.X, b.X), a.Y - radius, max(a.X, b.X), a.Y + radius}
-				obstacles = append(obstacles, captionObstacle{leg, i})
+			if a.X != b.X {
+				slope := (b.Y - a.Y) / (b.X - a.X)
+				r := radius * math.Hypot(1, slope)
+				leg := bounds{min(a.X, b.X), min(a.Y, b.Y) - r, max(a.X, b.X), max(a.Y, b.Y) + r}
+				obstacles = append(obstacles, captionObstacle{leg, i, slope})
 			}
 		}
 		if c.HasLabel() {
 			p := c.GetLabelTopLeft()
 			x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
-			obstacles = append(obstacles, captionObstacle{bounds{x, y, x + w, y + h}, i})
+			obstacles = append(obstacles, captionObstacle{bounds{x, y, x + w, y + h}, i, 0})
 		}
 		for k, t := range []*d2target.Text{c.SrcLabel, c.DstLabel} {
 			if t == nil {
 				continue
 			}
 			p := c.GetArrowheadLabelPosition(k == 1)
-			obstacles = append(obstacles, captionObstacle{bounds{p.X, p.Y, p.X + float64(t.LabelWidth), p.Y + float64(t.LabelHeight)}, i})
+			obstacles = append(obstacles, captionObstacle{bounds{p.X, p.Y, p.X + float64(t.LabelWidth), p.Y + float64(t.LabelHeight)}, i, 0})
 		}
 	}
 	// Frame tabs may cross an activation bar but must not cover its text.
@@ -73,7 +90,7 @@ func (d *diagram) captionObstacles() []captionObstacle {
 			// between the frame inset and the guard clear in either layout.
 			b := objectBounds(g)
 			b.minX = math.Min(b.minX, g.Parent.TopLeft.X)
-			obstacles = append(obstacles, captionObstacle{b, i})
+			obstacles = append(obstacles, captionObstacle{b, i, 0})
 			continue
 		}
 		text := captionBounds(g, label.FromString(*g.LabelPosition))
@@ -81,7 +98,7 @@ func (d *diagram) captionObstacles() []captionObstacle {
 		shape.LabelWidth, shape.LabelHeight = g.LabelDimensions.Width, g.LabelDimensions.Height
 		box := shape.LabelFillBox(geo.NewPoint(text.minX, text.minY))
 		b := bounds{box.TopLeft.X, box.TopLeft.Y, box.TopLeft.X + box.Width, box.TopLeft.Y + box.Height}
-		obstacles = append(obstacles, captionObstacle{b, i})
+		obstacles = append(obstacles, captionObstacle{b, i, 0})
 	}
 	return obstacles
 }
@@ -142,7 +159,7 @@ func (d *diagram) clearSpanCaptions() bool {
 			if chosen == label.Unset {
 				chosen, box = pos, candidate
 			}
-			if !slices.ContainsFunc(obstacles, func(b captionObstacle) bool { return candidate.overlaps(b.bounds) }) {
+			if !slices.ContainsFunc(obstacles, func(b captionObstacle) bool { return candidate.overlaps(b.at(candidate)) }) {
 				chosen, box, clear = pos, candidate, true
 				break
 			}
@@ -189,7 +206,7 @@ func (d *diagram) clearSpanCaptions() bool {
 func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []captionObstacle, increases map[*item]float64) bool {
 	mid := s.Center().Y
 	i := sort.Search(len(d.timeline), func(i int) bool { return d.timeline[i].y >= mid })
-	if i == 0 || s.HeightAttr != nil || d.timeline[i-1].y < s.TopLeft.Y+spanPadding {
+	if i == 0 || s.HeightAttr != nil || d.timeline[i-1].y+d.spanOffset(d.timeline[i-1], s) < s.TopLeft.Y+spanPadding {
 		return false
 	}
 	// A single-row activation has no internal gap. If a nested caption
@@ -197,13 +214,14 @@ func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []capt
 	// same space before the next row.
 	if i == len(d.timeline) || d.timeline[i].y > s.TopLeft.Y+s.Height-spanPadding {
 		row := d.timeline[i-1]
-		if row.y != s.TopLeft.Y+spanPadding || row.loopHeight != 0 {
+		offset := d.spanOffset(row, s)
+		if row.y+offset != s.TopLeft.Y+spanPadding || row.edge != nil && len(row.edge.Route) == 4 {
 			return false
 		}
 		var extra float64
 		for _, b := range obstacles {
-			if b.row < i && b.overlaps(box) {
-				extra = math.Max(extra, b.maxY+label.PADDING-box.minY)
+			if clip := b.at(box); b.row < i && clip.overlaps(box) {
+				extra = math.Max(extra, clip.maxY+label.PADDING-box.minY)
 			}
 		}
 		if extra <= 0 {
@@ -214,7 +232,7 @@ func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []capt
 		}
 		height := s.Height + math.Ceil(2*extra)
 		d.captionHeight[s] = height
-		row.below = math.Max(row.below, height-spanPadding+float64(d.depth[s])*spanPadding)
+		row.below = math.Max(row.below, offset+height-spanPadding+float64(d.depth[s])*spanPadding)
 		return true
 	}
 	// Staggered activations can end up on opposite sides of the same
@@ -237,10 +255,11 @@ func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []capt
 		if b.minX >= box.maxX || b.maxX <= box.minX {
 			continue
 		}
+		clip := b.at(box)
 		if b.row < i {
-			extra = math.Max(extra, b.maxY+label.PADDING-box.minY)
+			extra = math.Max(extra, clip.maxY+label.PADDING-box.minY)
 		} else {
-			extra = math.Max(extra, box.maxY+label.PADDING-b.minY)
+			extra = math.Max(extra, box.maxY+label.PADDING-clip.minY)
 		}
 	}
 	it := d.timeline[i]

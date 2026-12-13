@@ -1649,6 +1649,23 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 
 	borderLabelMask := hasBorderLabel(targetShape)
 	maskHash := borderMaskID(targetShape, resourceHash)
+	if targetShape.HasSequenceFrameTitle() {
+		maskHash = resourceHash + "-frame-" + svg.SVGID(targetShape.ID)
+		backing, gap := targetShape.SequenceFrameMask(sketch)
+		writer.buf.WriteString(svg.OpenElement("mask", svg.Attr("id", maskHash)))
+		writeRect := func(r geo.Box, fill string) {
+			if sketch {
+				// Sketch rectangle paths are translated to the frame origin.
+				r.TopLeft.X -= tl.X
+				r.TopLeft.Y -= tl.Y
+			}
+			writer.buf.WriteString(svg.EmptyElement("rect", svg.FloatAttr("x", r.TopLeft.X), svg.FloatAttr("y", r.TopLeft.Y),
+				svg.FloatAttr("width", r.Width), svg.FloatAttr("height", r.Height), svg.Attr("fill", fill)))
+		}
+		writeRect(backing, "white")
+		writeRect(gap.Box, "black")
+		writer.buf.WriteString(svg.CloseElement("mask"))
+	}
 	switch targetShape.Type {
 	case d2target.ShapeClass, d2target.ShapeSQLTable:
 		isClass := targetShape.Type == d2target.ShapeClass
@@ -1889,7 +1906,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 			rect.Fill = targetShape.LabelFill
 			writer.element(rect)
 		}
-		if labelPosition.IsBorder() {
+		if labelPosition.IsBorder() && !targetShape.HasSequenceFrameTitle() {
 			if sketch {
 				labelMask = makeBorderLabelMask(labelPosition, labelTL, targetShape.LabelWidth, targetShape.LabelHeight, box, targetShape.StrokeWidth, 1.0, tl)
 			} else {

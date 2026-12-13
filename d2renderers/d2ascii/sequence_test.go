@@ -139,6 +139,50 @@ result: Outcome {
 	}
 }
 
+func TestSequenceSlantedMessages(t *testing.T) {
+	board := compileSequence(t, `shape: sequence-diagram {numbered: true}
+Client
+Shop
+Bank
+Client -> Shop.order: Checkout
+Payment: {
+  shape: edge-group
+  Shop.order -> Bank.auth: Authorize $80 {height: 24}
+  Bank.auth -> Shop.order: Approved {height: 24; style.stroke-dash: 3}
+}
+Shop.order <- Bank.auth: Settled {height: 64}
+Bank.auth <- Shop.order: Done {height: 1}`)
+	for _, tc := range []struct {
+		charset                 d2ascii.Charset
+		left, right, wire, wall string
+	}{
+		{d2ascii.ASCII, "<", ">", "-", "|"},
+		{d2ascii.Unicode, "◀", "▶", "─", "│"},
+	} {
+		out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: tc.charset})
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(out)
+		if strings.Count(text, tc.left) != 2 || strings.Count(text, tc.right) != 3 {
+			t.Fatalf("slanted messages must keep their horizontal arrowheads:\n%s", out)
+		}
+		for line := range strings.SplitSeq(text, "\n") {
+			if strings.Contains(line, tc.left) && !strings.Contains(line, tc.wall+tc.left+tc.wire) {
+				t.Fatalf("reply must meet its activation clear of the frame:\n%s", out)
+			}
+			if strings.Contains(line, "4. Settled") && strings.Contains(line, tc.wire) {
+				t.Fatalf("caption must clear the stepped wire:\n%s", out)
+			}
+		}
+		for _, caption := range []string{"2. Authorize $80", "3. Approved", "4. Settled", "5. Done"} {
+			if !strings.Contains(text, caption) {
+				t.Fatalf("missing caption %q:\n%s", caption, out)
+			}
+		}
+	}
+}
+
 func TestSequenceDottedSeparators(t *testing.T) {
 	const source = `shape: sequence-diagram {numbered: true}
 shop

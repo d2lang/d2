@@ -415,6 +415,14 @@ func (e *Edge) Arrowheads() (d2target.Arrowhead, d2target.Arrowhead) {
 		if !enabled {
 			return d2target.NoArrowhead
 		}
+		// A dashed one-way sequence message uses an open tip. Endpoint
+		// labels alone do not override it, but a shape or fill choice does.
+		if e.SrcArrow != e.DstArrow && e.Style.StrokeDash != nil &&
+			(attrs == nil || attrs.Shape.Value == "" && attrs.Style.Filled == nil) && e.isSequenceMessage() {
+			if dash, _ := strconv.ParseFloat(e.Style.StrokeDash.Value, 64); dash > 0 {
+				return d2target.LineArrowhead
+			}
+		}
 		if attrs == nil {
 			return d2target.DefaultArrowhead
 		}
@@ -704,7 +712,7 @@ func (obj *Object) GetFill() string {
 	if diagram := obj.OuterSequenceDiagram(); diagram.IsSequenceDiagramV2() {
 		switch {
 		case obj.IsSequenceDiagramGroup():
-			// Alternate neutral theme fills so nested frames remain distinct in
+			// Alternate theme fills so nested frames remain distinct in
 			// both palettes without blending the fills of overlapping groups.
 			depth := 0
 			for p := obj.Parent; p != diagram; p = p.Parent {
@@ -713,7 +721,7 @@ func (obj *Object) GetFill() string {
 				}
 			}
 			if depth%2 == 0 {
-				return color.N6
+				return color.B6
 			}
 			return color.N5
 		case obj.isRectangularSequenceActor():
@@ -820,6 +828,9 @@ func (obj *Object) StrokeWidth() float64 {
 	if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup || obj.isSequenceActivationBar() {
 		return 1
 	}
+	if obj.isRectangularSequenceActor() {
+		return 1.5
+	}
 	if obj.IsSequenceDiagram() || obj.IsSequenceDiagramGroup() {
 		return 0
 	}
@@ -834,7 +845,7 @@ func (obj *Object) StrokeWidth() float64 {
 
 func (obj *Object) GetStroke(dashGapSize any) string {
 	if obj.isSequenceActivationBar() {
-		return color.N2
+		return color.B1
 	}
 	shape := obj.Shape.Value
 	if shape == d2target.ShapeSequenceDiagramEdgeGroup {

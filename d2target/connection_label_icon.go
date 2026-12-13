@@ -66,6 +66,19 @@ func (icon MovingIconFootprint) size() int {
 // A layout work guard can stop the measurement by returning false from charge.
 func (icon MovingIconFootprint) LabelTopLeft(c *Connection, pos label.Position, fraction, width, height float64, charge func(int64) bool) *geo.Point {
 	topLeft, segment := pos.GetPointOnRoute(c.Route, c.StrokeWidth, fraction, width, height)
+	if c.IsSlantedMessage() && !pos.IsOnEdge() && topLeft != nil {
+		switch pos {
+		case label.OutsideTopLeft, label.OutsideBottomLeft:
+			fraction = label.LEFT_LABEL_POSITION
+		case label.OutsideTopCenter, label.OutsideBottomCenter:
+			fraction = label.CENTER_LABEL_POSITION
+		case label.OutsideTopRight, label.OutsideBottomRight:
+			fraction = label.RIGHT_LABEL_POSITION
+		}
+		x := c.Route[0].X + fraction*(c.Route[1].X-c.Route[0].X)
+		bottom := pos == label.OutsideBottomLeft || pos == label.OutsideBottomCenter || pos == label.OutsideBottomRight || pos == label.UnlockedBottom
+		topLeft = c.slantCaption(x, width, height, label.PADDING+c.StrokeWidth/2, bottom)
+	}
 	if icon == noMovingIcon || topLeft == nil || pos.IsOnEdge() || segment < 0 {
 		return topLeft
 	}

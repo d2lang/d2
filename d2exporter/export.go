@@ -2,8 +2,10 @@ package d2exporter
 
 import (
 	"context"
+	"math"
 	"net/url"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/d2lang/d2/internal/color"
 	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 // defaultAnnotationMark is the mark a person would reach for when the author
@@ -151,8 +154,25 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 		objects = slices.DeleteFunc(slices.Clone(objects), skip)
 	}
 	diagram.Shapes = make([]d2target.Shape, len(objects))
+	var obstacles []captionObstacle
 	for i, obj := range objects {
 		diagram.Shapes[i] = toShape(obj, g)
+		s := &diagram.Shapes[i]
+		// Preserve the text backdrop on author-tinted and C4 frames. Their
+		// fill can be much darker than the theme's normal sequence fill.
+		customFill := obj.Style.Fill != nil && !isTransparentPaint(obj.Style.Fill.Value)
+		customFrame := s.SequenceRole == "group" && (customFill || g.Theme != nil && g.Theme.SpecialRules.C4) ||
+			s.SequenceRole == "container" && customFill
+		if (s.SequenceRole == "span" || customFrame) && s.Opacity > 0 {
+			p, r := s.RenderedPosition(), s.StrokeWidth/2
+			obstacles = append(obstacles, captionObstacle{
+				left: p.X - r, right: p.X + float64(s.Width) + r,
+				top: p.Y - r, bottom: p.Y + float64(s.Height) + r,
+			})
+		}
+	}
+	if len(obstacles) > 0 {
+		indexCaptionObstacles(obstacles)
 	}
 
 	lassoed := groupLassos(objects, diagram)
@@ -181,6 +201,13 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 	diagram.Connections = make([]d2target.Connection, len(g.Edges))
 	for i := range g.Edges {
 		diagram.Connections[i] = ToConnection(g.Edges[i], g.Theme)
+		c := &diagram.Connections[i]
+		// Off-wire captions sit directly on a plain frame unless an
+		// activation crosses the text.
+		if c.SequenceRole == "message" && g.Root.Style.Fill == nil && g.Edges[i].Style.Fill == nil && c.Fill != "" &&
+			!label.FromString(c.LabelPosition).IsOnEdge() && !overlapsCaption(c, obstacles) {
+			c.Fill, c.FillOpacity = "", 0
+		}
 	}
 
 	if g.Legend != nil {
@@ -405,10 +432,17 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 			shape.SequenceRole = "branch"
 		case obj.IsSequenceDiagramActorGroup(), obj.IsSequenceDiagramGroup():
 			shape.SequenceRole = "group"
+			if obj.IsSequenceDiagramGroup() {
+				shape.BorderRadius = d2target.SequenceFrameRadius
+			}
 		case obj.IsSequenceDiagramActor():
 			shape.SequenceRole = "actor"
+			if shape.Type == "" || shape.Type == d2target.ShapeRectangle {
+				shape.BorderRadius = 6
+			}
 		case obj.IsSequenceDiagramSpan():
 			shape.SequenceRole = "span"
+			shape.BorderRadius = 2
 		case obj.IsSequenceDiagramNote():
 			shape.SequenceRole = "note"
 		default:
@@ -508,7 +542,13 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	shape.LabelHeight = text.Dimensions.Height
 	if obj.LabelPosition != nil {
 		shape.LabelPosition = *obj.LabelPosition
-		if obj.IsSequenceDiagramGroup() {
+		if shape.HasSequenceFrameTitle() && obj.Attributes.LabelPosition == nil {
+			// A border title sits partly on the diagram background, including
+			// in C4 where an ordinary node can have white text.
+			if obj.Style.FontColor == nil {
+				shape.Color = color.B1
+			}
+		} else if obj.IsSequenceDiagramGroup() {
 			shape.LabelFill = shape.Fill
 			if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && obj.Style.Fill == nil {
 				shape.LabelFill = color.B4
@@ -674,6 +714,9 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	}
 
 	connection.Color = color.N2
+	if connection.SequenceRole == "message" && connection.StrokeDash == 0 && !edge.IsSequenceSeparator() && edge.Language == "" {
+		connection.Color = color.N1
+	}
 	if edge.Style.FontColor != nil {
 		connection.Color = edge.Style.FontColor.Value
 	}
@@ -759,6 +802,44 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 		connection.IconLabelInsets = connection.EndpointInsets(edge.EndpointStrokeWidths())
 	}
 	return *connection
+}
+
+// Index the vertical extents so a long sequence with many disjoint bars
+// only checks the ones that can reach each message's row.
+type captionObstacle struct {
+	left, right            float64
+	top, bottom, maxBottom float64
+}
+
+func indexCaptionObstacles(obstacles []captionObstacle) {
+	sort.Slice(obstacles, func(i, j int) bool { return obstacles[i].top < obstacles[j].top })
+	for i := range obstacles {
+		obstacles[i].maxBottom = obstacles[i].bottom
+		if i > 0 {
+			obstacles[i].maxBottom = max(obstacles[i].maxBottom, obstacles[i-1].maxBottom)
+		}
+	}
+}
+
+func overlapsCaption(c *d2target.Connection, obstacles []captionObstacle) bool {
+	if len(obstacles) == 0 || !c.HasLabel() || len(c.Route) < 2 {
+		return false
+	}
+	p := c.GetLabelTopLeft()
+	if p == nil {
+		return false
+	}
+	x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
+	first := sort.Search(len(obstacles), func(i int) bool { return obstacles[i].maxBottom > y })
+	for _, o := range obstacles[first:] {
+		if o.top >= y+h {
+			break
+		}
+		if o.bottom > y && o.left < x+w && o.right > x {
+			return true
+		}
+	}
+	return false
 }
 
 func exportArrowheadLabel(edge *d2graph.Edge, attrs *d2graph.Attributes, theme *d2themes.Theme) *d2target.Text {
