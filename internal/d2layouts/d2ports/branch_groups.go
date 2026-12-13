@@ -6,8 +6,8 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
-// An isolated host with hanging leaves forms a single connected component.
-// Project it as a measured block. Sending one constraint per leaf to the
+// A host with freely placed leaves can occupy a single block in a chain.
+// Sending one placement constraint per leaf to the
 // host's source or destination would stretch that box to fit all the leaves
 // and put every branch in the same rank as the host instead of alongside it.
 type branchGroup struct {
@@ -21,16 +21,16 @@ func (p *plan) groupBranches(g *d2graph.Graph) {
 	if !g.HasEdgeEndpoints() || g.Root.IsGridDiagram() {
 		return
 	}
-	uses := make(map[*d2graph.Object]int)
+	adjacent := make(map[*d2graph.Object][]*d2graph.Edge)
 	leaves := make(map[*d2graph.Edge][]*d2graph.Edge)
 	for _, o := range g.Objects {
 		if target, ok := o.NearTarget(); ok {
-			uses[target]++
+			adjacent[target] = append(adjacent[target], nil)
 		}
 	}
 	for _, e := range g.Edges {
-		uses[e.Src]++
-		uses[e.Dst]++
+		adjacent[e.Src] = append(adjacent[e.Src], e)
+		adjacent[e.Dst] = append(adjacent[e.Dst], e)
 		if e.SrcEdge != nil {
 			leaves[e.SrcEdge] = append(leaves[e.SrcEdge], e)
 		}
@@ -39,10 +39,36 @@ func (p *plan) groupBranches(g *d2graph.Graph) {
 		}
 	}
 	free := func(o *d2graph.Object) bool {
-		return o.Parent == g.Root && uses[o] == 1 && len(o.ChildrenArray) == 0 && o.Port == nil && o.Left == nil && o.Top == nil && o.NearKey == nil && !o.HasIcon() && !o.HasOutsideBottomLabel() && o.Attributes.LabelPosition == nil && o.ELKLayerConstraint == ""
+		return o.Parent == g.Root && len(o.ChildrenArray) == 0 && o.Port == nil &&
+			o.Left == nil && o.Top == nil && o.NearKey == nil && o.ELKLayerConstraint == "" &&
+			!o.HasIcon() && !o.HasOutsideBottomLabel() && o.Attributes.LabelPosition == nil
+	}
+	// At either end, allow one through connection. Leave parallel
+	// edges, forks, near targets and bridged wires to the full layout.
+	neighbor := func(o *d2graph.Object, host *d2graph.Edge) (*d2graph.Object, bool) {
+		if !free(o) || len(adjacent[o]) > 2 {
+			return nil, false
+		}
+		for _, other := range adjacent[o] {
+			if other == host {
+				continue
+			}
+			if other == nil || other.IsBranch() || len(leaves[other]) > 0 || (other.Src == o) == (host.Src == o) {
+				return nil, false
+			}
+			peer := other.Src
+			if peer == o {
+				peer = other.Dst
+			}
+			return peer, peer != host.Src && peer != host.Dst
+		}
+		return nil, true
 	}
 	for host, branches := range leaves {
-		if !free(host.Src) || !free(host.Dst) || host.SrcTableColumnIndex != nil || host.DstTableColumnIndex != nil {
+		prev, ok1 := neighbor(host.Src, host)
+		next, ok2 := neighbor(host.Dst, host)
+		if !ok1 || !ok2 || host.Src == host.Dst || prev != nil && prev == next ||
+			host.SrcTableColumnIndex != nil || host.DstTableColumnIndex != nil {
 			continue
 		}
 		var peers []*d2graph.Object
@@ -51,7 +77,8 @@ func (p *plan) groupBranches(g *d2graph.Graph) {
 			if e.DstEdge != nil {
 				o = e.Src
 			}
-			if e.SrcEdge != nil && e.DstEdge != nil || !free(o) || e.SrcTableColumnIndex != nil || e.DstTableColumnIndex != nil {
+			if e.SrcEdge != nil && e.DstEdge != nil || !free(o) || len(adjacent[o]) != 1 ||
+				e.SrcTableColumnIndex != nil || e.DstTableColumnIndex != nil {
 				break
 			}
 			peers = append(peers, o)
@@ -60,7 +87,7 @@ func (p *plan) groupBranches(g *d2graph.Graph) {
 			continue
 		}
 		group := &branchGroup{host: host, offset: make(map[*d2graph.Object]*geo.Point)}
-		group.measure(g.Root.Direction.Value, peers, branches)
+		group.measure(g.Root.Direction.Value, peers, branches, prev != nil || next != nil)
 		if p.groups == nil {
 			p.groups = make(map[*d2graph.Object]*branchGroup)
 		}
@@ -70,7 +97,7 @@ func (p *plan) groupBranches(g *d2graph.Graph) {
 	}
 }
 
-func (b *branchGroup) measure(direction string, peers []*d2graph.Object, branches []*d2graph.Edge) {
+func (b *branchGroup) measure(direction string, peers []*d2graph.Object, branches []*d2graph.Edge, through bool) {
 	// Work along and across the wire. Only transpose at the boundary.
 	horizontal := lateral(direction)
 	axes := func(x, y float64) (float64, float64) {
@@ -81,7 +108,18 @@ func (b *branchGroup) measure(direction string, peers []*d2graph.Object, branche
 	}
 	point := func(u, v float64) *geo.Point { return geo.NewPoint(axes(u, v)) }
 	src, dst := b.host.Src, b.host.Dst
-	if direction == "left" || direction == "up" {
+	switch direction {
+	case "left", "right":
+		b.side = direction
+	case "up":
+		b.side = "top"
+	default:
+		b.side = "bottom"
+	}
+	if b.host.SrcArrow && !b.host.DstArrow {
+		b.side = opposite(b.side)
+	}
+	if b.side == "left" || b.side == "top" {
 		src, dst = dst, src
 	}
 	a, ha := axes(src.Width, src.Height)
@@ -97,6 +135,10 @@ func (b *branchGroup) measure(direction string, peers []*d2graph.Object, branche
 		height = max(height, h)
 		stem = max(stem, reach+56)
 	}
+	if through {
+		// Keep predecessor and successor on the projected centerline.
+		cross = max(cross, stem+height)
+	}
 	span := max(104, caption+52, pitch*float64(len(peers)))
 	b.offset[src] = point(0, cross-ha/2)
 	b.offset[dst] = point(a+span, cross-hz/2)
@@ -106,16 +148,6 @@ func (b *branchGroup) measure(direction string, peers []*d2graph.Object, branche
 	}
 	width, height := axes(a+span+z, cross+stem+height)
 	b.box = &geo.Box{Width: width, Height: height}
-	b.side = direction
-	if b.side == "" {
-		b.side = "bottom"
-	}
-	if b.side == "up" {
-		b.side = "top"
-	}
-	if b.side == "down" {
-		b.side = "bottom"
-	}
 }
 
 func (b *branchGroup) place(x, y float64) {

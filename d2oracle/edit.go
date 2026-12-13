@@ -60,6 +60,9 @@ func Create(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 		if err != nil {
 			return nil, "", err
 		}
+		if board := GetBoardGraph(result, boardPath); board != nil && board.HasEdgeEndpoints() {
+			newKey = createdBranchID(board, newKey)
+		}
 		return result, newKey, nil
 	}
 	err = _set(boardG, boardPath, baseAST, newKey, nil, nil)
@@ -83,6 +86,27 @@ func Create(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 		newKey = d2format.Format(&d2ast.Key{Key: shared})
 	}
 	return g, newKey, nil
+}
+
+// Branches append after the highest surviving index, even if a lower one
+// is free. Read the compiled ID so scopes and reversed host arrows match
+// the spelling used by GetEdge.
+func createdBranchID(board *d2graph.Graph, key string) string {
+	mk, err := d2parser.ParseMapKey(key)
+	if err != nil || len(mk.Edges) != 1 || !mk.Edges[0].HasEdgeEndpoint() {
+		return key
+	}
+	family, _ := board.Root.FindEdges(mk)
+	var created *d2graph.Edge
+	for _, e := range family {
+		if created == nil || e.SourceIndex() > created.SourceIndex() {
+			created = e
+		}
+	}
+	if created != nil {
+		return created.AbsID()
+	}
+	return key
 }
 
 // TODO: update graph in place when compiler can accept single modifications
@@ -1310,7 +1334,7 @@ func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 
 		imported := IsImportedEdge(baseAST, e)
 
-		if imported {
+		if imported || sparseBranchFamily(obj, mk, e) {
 			mk.Value = d2ast.MakeValueBox(&d2ast.Null{})
 			appendMapKey(baseAST, mk)
 		} else {
@@ -1342,7 +1366,7 @@ func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 				edges, ok := obj.FindEdges(mk)
 				if ok {
 					for _, e2 := range edges {
-						if e2.Index <= e.Index {
+						if e2.SourceIndex() <= e.SourceIndex() {
 							continue
 						}
 						for i := len(e2.References) - 1; i >= 0; i-- {
@@ -4260,16 +4284,24 @@ func DeleteIDDeltas(g *d2graph.Graph, boardPath []string, key string) (deltas ma
 		if err := checkConnectionEdit(boardG, e, nil); err != nil {
 			return nil, err
 		}
+		if sparseBranchFamily(obj, mk, e) {
+			return deltas, nil
+		}
 		ea, ok := obj.FindEdges(mk)
 		if !ok {
 			return nil, nil
 		}
 		for _, e2 := range ea {
-			if e2.Index > e.Index {
-				beforeID := e2.AbsID()
-				e2.Index--
-				deltas[beforeID] = e2.AbsID()
-				e2.Index++
+			if e2.SourceIndex() > e.SourceIndex() {
+				next := *e2
+				if next.MemberAddress != nil {
+					address := *next.MemberAddress
+					address.Index--
+					next.MemberAddress = &address
+				} else {
+					next.Index--
+				}
+				deltas[e2.AbsID()] = next.AbsID()
 			}
 		}
 		return deltas, nil

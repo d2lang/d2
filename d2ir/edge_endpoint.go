@@ -186,3 +186,44 @@ func (m *Map) createBranch(id *EdgeID, ref *RefContext, gctx *globContext, c *co
 	*ea = append(*ea, edges...)
 	return err
 }
+
+// A flattened map contains just its surviving declarations. For example,
+// deleting [0] leaves [1] addressable in the source, but the emitted AST
+// declares that connection first. Rewrite only the new AST, never the
+// authored selector, and count reversed spellings in the same family.
+type flattenedOrdinals map[*Map]map[string]int
+
+func (ordinals flattenedOrdinals) rewrite(m *Map, host *EdgeID, endpoint *d2ast.KeyPath) {
+	if host == nil {
+		return
+	}
+	id, owner, common, err := host.resolve(m)
+	if err != nil {
+		return
+	}
+	if len(common) > 0 {
+		field := owner.GetField(common...)
+		if field == nil || field.Map() == nil {
+			return
+		}
+		owner = field.Map()
+	}
+	if ordinals[owner] == nil {
+		seen := make(map[string]int)
+		indexes := make(map[string]int)
+		for _, e := range owner.Edges {
+			if e.ID.HasEdgeEndpoint() {
+				continue
+			}
+			family := makeEdgeIndexKey(e.ID)
+			if e.ID.Index != nil && *e.ID.Index != seen[family] {
+				indexes[e.ID.ReferenceKey(nil)] = seen[family]
+			}
+			seen[family]++
+		}
+		ordinals[owner] = indexes
+	}
+	if index, ok := ordinals[owner][id.ReferenceKey(nil)]; ok {
+		endpoint.Edge.EdgeIndex.Int = &index
+	}
+}

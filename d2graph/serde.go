@@ -111,12 +111,23 @@ func DeserializeGraph(bytes []byte, g *Graph) error {
 			}
 		}
 		if se["Src"] != nil {
-			e.Src = idToObj[se["Src"].(string)]
+			id, ok := se["Src"].(string)
+			if !ok || se["SrcEdge"] != nil {
+				return fmt.Errorf("invalid source endpoint on edge %d", len(edges))
+			}
+			e.Src = idToObj[id]
 		}
 		if se["Dst"] != nil {
-			e.Dst = idToObj[se["Dst"].(string)]
+			id, ok := se["Dst"].(string)
+			if !ok || se["DstEdge"] != nil {
+				return fmt.Errorf("invalid destination endpoint on edge %d", len(edges))
+			}
+			e.Dst = idToObj[id]
 		}
 		if se["SrcEdge"] != nil || se["DstEdge"] != nil {
+			if se["sequenceKey"] != nil || se["sequenceFrame"] != nil {
+				return fmt.Errorf("sequence edge %d cannot reference a connection", len(edges))
+			}
 			branches = append(branches, len(edges))
 		}
 		edges = append(edges, &e)
@@ -130,7 +141,7 @@ func DeserializeGraph(bytes []byte, g *Graph) error {
 			if sg.Edges[i]["SrcEdge"] != nil || sg.Edges[i]["DstEdge"] != nil {
 				continue
 			}
-			if e.Src != nil && e.Dst != nil {
+			if e.Src != nil && e.Dst != nil && e.SequenceKey == nil && e.Src.OuterSequenceDiagram() == nil && e.Dst.OuterSequenceDiagram() == nil {
 				id := e.AbsID()
 				if _, duplicate := hosts[id]; duplicate {
 					hosts[id] = nil
@@ -141,23 +152,25 @@ func DeserializeGraph(bytes []byte, g *Graph) error {
 		}
 		for _, i := range branches {
 			e, se := edges[i], sg.Edges[i]
-			for _, end := range []struct {
-				key  string
-				edge **Edge
-				obj  **Object
-			}{{"SrcEdge", &e.SrcEdge, &e.Src}, {"DstEdge", &e.DstEdge, &e.Dst}} {
-				if se[end.key] == nil {
+			for _, key := range []string{"SrcEdge", "DstEdge"} {
+				if se[key] == nil {
 					continue
 				}
-				id, ok := se[end.key].(string)
-				if !ok || hosts[id] == nil || *end.obj != nil {
-					return fmt.Errorf("invalid or ambiguous %s reference %q", end.key, id)
+				id, ok := se[key].(string)
+				if !ok || hosts[id] == nil {
+					return fmt.Errorf("invalid or ambiguous %s reference %q", key, id)
 				}
-				*end.edge = hosts[id]
-				*end.obj = g.edgeEndpoint(hosts[id])
+				if key == "SrcEdge" {
+					e.SrcEdge, e.Src = hosts[id], g.edgeEndpoint(hosts[id])
+				} else {
+					e.DstEdge, e.Dst = hosts[id], g.edgeEndpoint(hosts[id])
+				}
 			}
-			if e.Src == nil || e.Dst == nil {
-				return fmt.Errorf("missing endpoint of branch %d", i)
+			if e.Src == nil || e.Dst == nil || e.SrcEdge == e.DstEdge ||
+				e.Src.OuterSequenceDiagram() != nil || e.Dst.OuterSequenceDiagram() != nil ||
+				e.SrcEdgePosition < 0 || e.SrcEdgePosition > 1 ||
+				e.DstEdgePosition < 0 || e.DstEdgePosition > 1 {
+				return fmt.Errorf("invalid endpoints of branch %d", i)
 			}
 		}
 	}

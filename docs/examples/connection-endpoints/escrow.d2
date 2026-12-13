@@ -1,0 +1,56 @@
+# A marketplace that charges at pickup and pays its seller after delivery.
+vars.d2-config: {layout-engine: tala; pad: 44}
+direction: right
+style.fill: "#FAF9F5"
+classes: {
+  note: {shape: text; style: {font-color: "#172A36"; font-size: 21}}
+  key: {shape: text; style: {font: mono; font-size: 18; bold: true; font-color: "#38596C"}}
+  step: {width: 226; height: 90; style: {border-radius: 14; bold: true; font-size: 23; stroke-width: 2}}
+  ship.style: {stroke: "#00796B"; font-color: "#035A54"; fill: "#DBF5EC"}
+  cash.style: {stroke: "#5544A5"; font-color: "#443197"; fill: "#ECE7FC"}
+  hook: {width: 211; height: 74; style: {fill: "#FFFFFF"; stroke: "#B8C4CC"; font-color: "#253B48"; font-size: 20; border-radius: 10}}
+  check.style: {fill: "#FFF0DE"; stroke: "#CA772B"; font-color: "#77350F"}
+  route.style: {fill: transparent; stroke-width: 3; font-size: 19; font-color: "#203847"; border-radius: 10}
+  guard.style: {fill: transparent; stroke: "#B65A19"; stroke-dash: 5; stroke-width: 2; font-size: 17; font-color: "#9A4E1E"}
+  log.style: {fill: transparent; stroke: "#536C7A"; stroke-width: 2; font-color: "#465E6A"; font-size: 17}
+  event.style: {fill: transparent; stroke: "#BD3665"; stroke-width: 3.5; font-size: 19; font-color: "#9C2555"; bold: true}
+}
+title: "When does the money move?" {class: note; top: 0; left: 0; style: {font-size: 44; bold: true}}
+subtitle: "The carrier’s first scan charges the buyer. Proof of delivery releases the seller’s funds." {class: note; top: 65; left: 2}
+legend: "●  EVENT TRIGGER" {class: key; left: 1290; top: 32; style.font-color: "#BD3665"}
+label1: "01   SHIPMENT" {class: key; top: 277; left: 0; style.font-color: "#03695F"}
+label2: "02   PAYMENT" {class: key; top: 552; left: 0; style.font-color: "#5344A0"}
+
+packed: Packed {class: [step; ship]; left: 0; top: 320}
+transit: In transit {class: [step; ship]; left: 661; top: 320}
+delivered: Delivered {class: [step; ship]; left: 1322; top: 320}
+auth: Authorized {class: [step; cash]; left: 0; top: 595}
+held: Funds held {class: [step; cash]; left: 661; top: 595}
+paid: Seller credited {class: [step; cash]; left: 1322; top: 595}
+
+packed -> transit: Carrier pickup {class: route; style.stroke: "#00796B"}
+transit -> delivered: Signed delivery {class: route; style.stroke: "#00796B"}
+auth -> held: Capture {class: route; style.stroke: "#5544A5"}
+held -> paid: Release {class: route; style.stroke: "#5544A5"}
+
+# The transitions themselves trigger changes to the payment.
+(packed -> transit)[0] -> (auth -> held)[0]: Charge buyer {class: event}
+(transit -> delivered)[0] -> (held -> paid)[0]: Credit seller {class: event}
+
+hold: Address hold {class: [hook; check]; left: 142; top: 150}
+tracking: Tracking feed {class: hook; left: 517; top: 150}
+otp: Delivery code {class: [hook; check]; left: 803; top: 150}
+proof: Proof archive {class: hook; left: 1178; top: 150}
+hold -> (packed -> transit)[0]: blocks {class: guard}
+(packed -> transit)[0] -> tracking: publishes {class: log}
+otp -> (transit -> delivered)[0]: verifies {class: guard}
+(transit -> delivered)[0] -> proof: saves {class: log}
+
+receipt: Buyer receipt {class: hook; left: 142; top: 791}
+journal: Escrow journal {class: hook; left: 517; top: 791}
+fees: Fee ledger {class: hook; left: 803; top: 791}
+payout: Payout queue {class: hook; left: 1178; top: 791}
+(auth -> held)[0] -> receipt: emails {class: log}
+(auth -> held)[0] -> journal: updates {class: log}
+(held -> paid)[0] -> fees: records {class: log}
+(held -> paid)[0] -> payout: schedules {class: log}

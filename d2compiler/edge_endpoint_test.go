@@ -8,7 +8,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2ir"
+	"github.com/d2lang/d2/d2parser"
 )
 
 func TestEdgeEndpoints(t *testing.T) {
@@ -118,6 +121,12 @@ scenarios.hide: { ((a -> b)[1] -> c)[0]: suspend }
 	require.Len(t, g.Edges, 2)
 	require.Same(t, g.Edges[0], g.Edges[1].SrcEdge)
 	require.Equal(t, "remaining", g.Edges[1].SrcEdge.Label.Value)
+	require.Equal(t, "((a -> b)[1] -> c)[0]", g.Edges[1].AbsID())
+	selector, err := d2parser.ParseMapKey("((b <- a)[1] -> c)[0]")
+	require.NoError(t, err)
+	branch, ok := g.Root.HasEdge(selector)
+	require.True(t, ok)
+	require.Same(t, g.Edges[1], branch)
 	require.Len(t, g.Scenarios, 1)
 	require.Len(t, g.Scenarios[0].Edges, 1)
 }
@@ -140,4 +149,61 @@ func TestInvalidEdgeEndpoints(t *testing.T) {
 		_, _, err := d2compiler.Compile("input.d2", strings.NewReader(tc.code), nil)
 		require.ErrorContains(t, err, tc.want, tc.code)
 	}
+}
+
+func TestEdgeEndpointFlattenedOrdinals(t *testing.T) {
+	t.Parallel()
+	for _, omit := range []string{"suspend", "null"} {
+		source := `
+vars.t: {
+  a -> b: drop
+  b <- a: first
+  a -> b: second
+  (a -> b)[0]: ` + omit + `
+}
+east: {...${t}}
+west: {...${t}}
+(east.a -> east.b)[1] -> west.(a -> b)[2]: bridge
+`
+		ast, err := d2parser.Parse("input.d2", strings.NewReader(source), nil)
+		require.NoError(t, err)
+		ir, _, err := d2ir.Compile(ast, nil)
+		require.NoError(t, err)
+		flat := d2format.Format(ir.AST())
+		require.Equal(t, 1, *ir.Edges[0].ID.SrcEdge.Index)
+		require.Equal(t, 2, *ir.Edges[0].ID.DstEdge.Index)
+		for i, src := range []string{source, flat} {
+			g, _, err := d2compiler.Compile("input.d2", strings.NewReader(src), nil)
+			require.NoError(t, err, src)
+			require.Len(t, g.Edges, 5)
+			bridge := g.Edges[4]
+			require.Equal(t, "first", bridge.SrcEdge.Label.Value)
+			require.Equal(t, "second", bridge.DstEdge.Label.Value)
+			require.Equal(t, 1-i, bridge.SrcEdge.Index)
+			require.Equal(t, 2-i, bridge.DstEdge.Index)
+			selector, err := d2parser.ParseMapKey(bridge.AbsID())
+			require.NoError(t, err)
+			match, ok := g.Root.HasEdge(selector)
+			require.True(t, ok, bridge.AbsID())
+			require.Same(t, bridge, match)
+		}
+	}
+}
+
+func TestSparseBranchSelectors(t *testing.T) {
+	t.Parallel()
+	g, _, err := d2compiler.Compile("input.d2", strings.NewReader(`
+a -> b
+(a -> b)[0] -> x: old
+(a -> b)[0] -> x: retained
+((a -> b)[0] -> x)[0]: null
+(a -> b)[0] -> x: added
+((a -> b)[0] -> x)[2].style.stroke: blue
+`), nil)
+	require.NoError(t, err)
+	require.Len(t, g.Edges, 3)
+	require.Equal(t, "((a -> b)[0] -> x)[1]", g.Edges[1].AbsID())
+	require.Equal(t, "((a -> b)[0] -> x)[2]", g.Edges[2].AbsID())
+	require.Nil(t, g.Edges[1].Style.Stroke)
+	require.Equal(t, "blue", g.Edges[2].Style.Stroke.Value)
 }

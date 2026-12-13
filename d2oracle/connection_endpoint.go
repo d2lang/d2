@@ -9,6 +9,23 @@ import (
 	"github.com/d2lang/d2/d2parser"
 )
 
+// A prior null may sit between the surviving declarations. Erasing a
+// declaration can then make that null remove a different branch, or
+// restart the family's indices at zero. Append a null in this case so
+// later selectors continue to address the same connections.
+func sparseBranchFamily(obj *d2graph.Object, key *d2ast.Key, edge *d2graph.Edge) bool {
+	if !edge.IsBranch() {
+		return false
+	}
+	family, _ := obj.FindEdges(key)
+	for _, sibling := range family {
+		if sibling.SourceIndex() >= len(family) {
+			return true
+		}
+	}
+	return false
+}
+
 // Removing an earlier parallel connection can silently redirect a numeric
 // endpoint. Do this check before changing any part of the caller's AST.
 func checkConnectionEdit(g *d2graph.Graph, old, next *d2graph.Edge) error {

@@ -1116,6 +1116,7 @@ func (fr *FieldReference) AST() d2ast.Node {
 }
 
 type EdgeReference struct {
+	endpointScope *endpointScope
 	order         fieldOrder
 	context       *RefContext
 	dueToGlob     bool
@@ -1132,6 +1133,9 @@ func (e *Edge) appendReference(ref *EdgeReference) {
 				return
 			}
 		}
+	}
+	if e.ID.HasEdgeEndpoint() {
+		ref.endpointScope = relativeEndpointScope(ParentMap(e), ref.context.ScopeMap)
 	}
 	e.References = append(e.References, ref)
 }
@@ -2354,18 +2358,23 @@ func (m *Map) insertEdge(eid *EdgeID, refctx *RefContext, gctx *globContext, c *
 		ea = m.GetEdges(eid, nil, nil)
 	}
 	index := len(ea)
+	if eid.HasEdgeEndpoint() {
+		// A removed branch leaves its surviving siblings addressable at
+		// their original indices. Don't reuse one of those indices.
+		for _, other := range ea {
+			if other.ID.Index != nil {
+				index = max(index, *other.ID.Index+1)
+			}
+		}
+	}
 	eid.Index = &index
 	eid.Glob = false
-	e := &Edge{
-		parent: m,
-		ID:     eid,
-		References: []*EdgeReference{{
-			order:         refctx.order,
-			context:       refctx,
-			dueToGlob:     len(c.globRefContextStack) > 0,
-			dueToLazyGlob: c.lazyGlobBeingApplied,
-		}},
-	}
+	e := &Edge{parent: m, ID: eid}
+	e.appendReference(&EdgeReference{
+		context:       refctx,
+		dueToGlob:     len(c.globRefContextStack) > 0,
+		dueToLazyGlob: c.lazyGlobBeingApplied,
+	})
 
 	if gctx != nil {
 		// We only ever want to create one of the edge per glob so we filter without the edge index.
@@ -2497,8 +2506,17 @@ func (m *Map) AST() d2ast.Node {
 	for _, f := range m.Fields {
 		astMap.Nodes = append(astMap.Nodes, d2ast.MakeMapNodeBox(f.AST().(d2ast.MapNode)))
 	}
+	var ordinals flattenedOrdinals
 	for _, e := range m.Edges {
-		astMap.Nodes = append(astMap.Nodes, d2ast.MakeMapNodeBox(e.AST().(d2ast.MapNode)))
+		k := e.AST().(*d2ast.Key)
+		if e.ID.HasEdgeEndpoint() {
+			if ordinals == nil {
+				ordinals = make(flattenedOrdinals)
+			}
+			ordinals.rewrite(m, e.ID.SrcEdge, k.Edges[0].Src)
+			ordinals.rewrite(m, e.ID.DstEdge, k.Edges[0].Dst)
+		}
+		astMap.Nodes = append(astMap.Nodes, d2ast.MakeMapNodeBox(k))
 	}
 	return astMap
 }

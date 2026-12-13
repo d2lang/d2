@@ -580,7 +580,7 @@ type pendingSequenceEdge struct {
 }
 
 type compiler struct {
-	connections         map[string]*d2graph.Edge
+	connections         map[string]connectionFamily
 	sequenceEdges       []pendingSequenceEdge
 	ownedRoot           bool
 	sequenceScopes      map[string][]d2ast.String
@@ -656,7 +656,7 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	// Only index the subtree of a map containing a connection endpoint.
 	// Every path in a resolved IR edge is relative to this map.
 	if c.connections == nil && slices.ContainsFunc(m.Edges, func(e *d2ir.Edge) bool { return e.ID.HasEdgeEndpoint() }) {
-		c.connections = make(map[string]*d2graph.Edge)
+		c.connections = make(map[string]connectionFamily)
 		defer func() { c.connections = nil }()
 	}
 	var shapeOptions []shapeOptionEntry
@@ -1748,8 +1748,11 @@ func (c *compiler) compileEdge(obj *d2graph.Object, e *d2ir.Edge) {
 	if edge == nil {
 		return
 	}
-	if c.connections != nil && !edge.IsBranch() {
-		c.registerConnection(obj, e.ID, edge)
+	if c.connections != nil && e.SequenceKey == nil {
+		keepMemberAddress(obj, e.ID, edge)
+		if !edge.IsBranch() {
+			c.registerConnection(obj, e.ID, edge)
+		}
 	}
 	if c.authored != nil && obj.Shape.Value == d2target.ShapeClass {
 		c.warnGenericMethodEdge(e)

@@ -46,6 +46,18 @@ func TestConnectionEndpoint(t *testing.T) {
 	}
 }
 
+func TestBareLeftArrowToConnection(t *testing.T) {
+	for _, input := range []string{"x < (a -> b)[0]", "x<(a <- get())[1]", "x < (a -- b) [0]"} {
+		k, err := d2parser.ParseMapKey(input)
+		if err != nil || len(k.Edges) != 1 || k.Edges[0].SrcArrow != "<" || k.Edges[0].Dst.Edge == nil {
+			t.Errorf("%s did not resolve to a left arrow to a connection: %v", input, err)
+		}
+	}
+	if k, err := d2parser.ParseMapKey("x < (rate)"); err != nil || len(k.Edges) != 0 {
+		t.Errorf("literal comparison changed: %v", err)
+	}
+}
+
 func TestConnectionEndpointGrammar(t *testing.T) {
 	grammar := grammartest.Load(t)
 	for _, src := range []string{

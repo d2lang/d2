@@ -2,6 +2,7 @@ package d2graph_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -44,4 +45,15 @@ func TestConnectionEndpointSerialization(t *testing.T) {
 	require.Equal(t, .75, out.Edges[0].DstEdgePosition)
 	bad := bytes.ReplaceAll(data, []byte("rack.(a"), []byte("absent.(a"))
 	require.ErrorContains(t, d2graph.DeserializeGraph(bad, d2graph.NewGraph()), "reference")
+	for field, value := range map[string]any{
+		"Src": true, "Dst": "unknown", "SrcEdge": second.AbsID(),
+		"sequenceKey": "(a -> b)[0]", "dstEdgePosition": 1.2,
+	} {
+		var sg d2graph.SerializedGraph
+		require.NoError(t, json.Unmarshal(data, &sg))
+		sg.Edges[0][field] = value
+		bad, err := json.Marshal(sg)
+		require.NoError(t, err)
+		require.Error(t, d2graph.DeserializeGraph(bad, d2graph.NewGraph()), field)
+	}
 }

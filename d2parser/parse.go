@@ -1547,6 +1547,23 @@ func (p *parser) startsLeftArrow(hasSource bool) bool {
 	if !eof && p.edgeGroupDepth > 0 && next == ')' {
 		return !p.endsEdgeGroup()
 	}
+	// A bare '<' before a parenthesis used to belong to a literal key.
+	// Only treat it as an arrow when it introduces an indexed group.
+	if !eof && next == '(' {
+		var prev rune
+		for {
+			r, end := p.peek()
+			if end || r == '\n' || r == ';' || prev == '<' && r == '(' {
+				return false
+			}
+			if prev == ')' && r == '[' {
+				return true
+			}
+			if !unicode.IsSpace(r) {
+				prev = r
+			}
+		}
+	}
 	return !eof && !strings.ContainsRune("\n;#{}:.(@", next)
 }
 

@@ -1217,13 +1217,18 @@ func (obj *Object) FindEdges(mk *d2ast.Key) ([]*Edge, bool) {
 			}
 			continue
 		}
-		direct := strings.EqualFold(src, e.Src.AbsID()) &&
+		from, to := e.Src.AbsID(), e.Dst.AbsID()
+		if e.MemberAddress != nil {
+			from += e.MemberAddress.Src
+			to += e.MemberAddress.Dst
+		}
+		direct := strings.EqualFold(src, from) &&
 			srcArrow == e.SrcArrow &&
-			strings.EqualFold(dst, e.Dst.AbsID()) &&
+			strings.EqualFold(dst, to) &&
 			dstArrow == e.DstArrow
-		flipped := strings.EqualFold(src, e.Dst.AbsID()) &&
+		flipped := strings.EqualFold(src, to) &&
 			srcArrow == e.DstArrow &&
-			strings.EqualFold(dst, e.Src.AbsID()) &&
+			strings.EqualFold(dst, from) &&
 			dstArrow == e.SrcArrow
 		if direct || flipped {
 			ea = append(ea, e)
@@ -1647,13 +1652,23 @@ func (obj *Object) IsConstantNear() bool {
 	return isConst
 }
 
+// MemberAddress keeps the path suffixes and source index of connections to
+// table columns and class members. Layout uses the enclosing objects with
+// a shared graph index. A branch must distinguish (db.id -> b)[0] from
+// (db -> b)[0] even when both point at the same pair of graph objects.
+type MemberAddress struct {
+	Src, Dst string
+	Index    int
+}
+
 type Edge struct {
 	// For a connection endpoint, Src or Dst carries its scoped identity
 	// and SrcEdge or DstEdge points to the original, unsplit connection.
-	SrcEdge         *Edge   `json:"-"`
-	DstEdge         *Edge   `json:"-"`
-	SrcEdgePosition float64 `json:"srcEdgePosition,omitempty"`
-	DstEdgePosition float64 `json:"dstEdgePosition,omitempty"`
+	SrcEdge         *Edge          `json:"-"`
+	DstEdge         *Edge          `json:"-"`
+	SrcEdgePosition float64        `json:"srcEdgePosition,omitempty"`
+	DstEdgePosition float64        `json:"dstEdgePosition,omitempty"`
+	MemberAddress   *MemberAddress `json:"memberAddress,omitempty"`
 
 	SequenceNumber      int    `json:"sequenceNumber,omitempty"`
 	SequenceNumberStyle string `json:"sequenceNumberStyle,omitempty"`
@@ -1850,6 +1865,9 @@ func (e *Edge) SourceIndex() int {
 	if e.SequenceKey != nil {
 		return *e.SequenceKey.EdgeIndex.Int
 	}
+	if e.MemberAddress != nil {
+		return e.MemberAddress.Index
+	}
 	return e.Index
 }
 
@@ -1866,6 +1884,10 @@ func (e *Edge) AbsID() string {
 	var srcBuf, dstBuf [16]string
 	srcIDA := appendAbsIDArray(srcBuf[:0], e.Src)
 	dstIDA := appendAbsIDArray(dstBuf[:0], e.Dst)
+	if e.MemberAddress != nil {
+		srcIDA[len(srcIDA)-1] += e.MemberAddress.Src
+		dstIDA[len(dstIDA)-1] += e.MemberAddress.Dst
+	}
 
 	common := 0
 	for len(srcIDA)-common > 1 && len(dstIDA)-common > 1 {
@@ -1876,7 +1898,7 @@ func (e *Edge) AbsID() string {
 	}
 	arrow := e.ArrowString()
 	var indexBuf [20]byte
-	index := strconv.AppendInt(indexBuf[:0], int64(e.Index), 10)
+	index := strconv.AppendInt(indexBuf[:0], int64(e.SourceIndex()), 10)
 
 	size := len(arrow) + len(index) + 5
 	for _, id := range srcIDA {
@@ -1941,6 +1963,12 @@ func (obj *Object) Connect(srcID, dstID []d2ast.String, srcArrow, dstArrow bool,
 // on each side. Only the new branch receives a new edge index.
 func (obj *Object) ConnectEndpoints(srcID, dstID []d2ast.String, srcEdge, dstEdge *Edge, srcArrow, dstArrow bool, label string) (*Edge, error) {
 	if srcEdge != nil || dstEdge != nil {
+		if srcEdge == dstEdge {
+			return nil, errors.New("a branch must reference two different connections")
+		}
+		if srcEdge == nil && len(srcID) == 0 || dstEdge == nil && len(dstID) == 0 {
+			return nil, errors.New("a branch requires two endpoints")
+		}
 		if srcEdge != nil && len(srcID) != 0 || dstEdge != nil && len(dstID) != 0 {
 			return nil, errors.New("an endpoint cannot be both a shape and a connection")
 		}

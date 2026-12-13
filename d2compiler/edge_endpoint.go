@@ -7,6 +7,7 @@ import (
 	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2ir"
+	"github.com/d2lang/d2/d2target"
 )
 
 // Use the owning object rather than the IR parent. Two uses of a variable
@@ -20,14 +21,76 @@ func edgeScope(obj *d2graph.Object) []d2ast.String {
 	return scope
 }
 
+// A sparse family can arise after deleting or suspending an earlier edge.
+// Preserve authored indices on a referenced family, including siblings that
+// would otherwise acquire the same graph ID when the first one is restored.
+type connectionFamily map[int]*d2graph.Edge
+
+// Class members and table columns can collapse to the same pair of
+// graph objects. Those edges need the graph's shared numbering.
+func needsGraphIndex(edge *d2graph.Edge) bool {
+	for _, o := range []*d2graph.Object{edge.Src, edge.Dst} {
+		if o.Shape.Value == d2target.ShapeClass || o.Shape.Value == d2target.ShapeSQLTable {
+			return true
+		}
+	}
+	return false
+}
+
+func keepMemberAddress(scope *d2graph.Object, id *d2ir.EdgeID, edge *d2graph.Edge) {
+	if id.Index == nil || !needsGraphIndex(edge) {
+		return
+	}
+	suffix := func(obj *d2graph.Object, path []d2ast.String) string {
+		if obj.Shape.Value != d2target.ShapeClass && obj.Shape.Value != d2target.ShapeSQLTable {
+			return ""
+		}
+		n := len(obj.AbsIDArray()) - len(scope.AbsIDArray())
+		if n < 0 || n >= len(path) {
+			return ""
+		}
+		return "." + d2format.FormatKeyPath(path[n:])
+	}
+	edge.MemberAddress = &d2graph.MemberAddress{
+		Src: suffix(edge.Src, id.SrcPath), Dst: suffix(edge.Dst, id.DstPath), Index: *id.Index,
+	}
+}
+
+func (f connectionFamily) restoreIndices() bool {
+	for _, edge := range f {
+		if edge == nil {
+			return false
+		}
+	}
+	for index, edge := range f {
+		edge.Index = index
+	}
+	return true
+}
+
+func familyKey(scope []d2ast.String, id *d2ir.EdgeID) string {
+	family := *id
+	family.Index = nil
+	return family.ReferenceKey(scope)
+}
+
 func (c *compiler) registerConnection(obj *d2graph.Object, id *d2ir.EdgeID, edge *d2graph.Edge) {
-	key := id.ReferenceKey(edgeScope(obj))
-	if _, exists := c.connections[key]; exists {
+	key := familyKey(edgeScope(obj), id)
+	family := c.connections[key]
+	if family == nil {
+		family = make(connectionFamily)
+		c.connections[key] = family
+	}
+	index := edge.Index
+	if id.Index != nil {
+		index = *id.Index
+	}
+	if _, exists := family[index]; exists {
 		// Deletion followed by a declaration can leave two surviving
 		// connections with the same source index. Neither wins by order.
-		c.connections[key] = nil
+		family[index] = nil
 	} else {
-		c.connections[key] = edge
+		family[index] = edge
 	}
 }
 
@@ -37,12 +100,13 @@ func (c *compiler) endpointConnection(scope []d2ast.String, key *d2ast.KeyPath, 
 	if host == nil {
 		return nil
 	}
-	edge, exists := c.connections[host.ReferenceKey(scope)]
+	family := c.connections[familyKey(scope, host)]
+	edge, exists := family[*host.Index]
 	if !exists {
 		c.errorf(key, "connection endpoint %s does not exist on this board", d2format.Format(key))
 		return nil
 	}
-	if edge == nil {
+	if edge == nil || (edge.Index != *host.Index && !needsGraphIndex(edge) && !family.restoreIndices()) {
 		c.errorf(key, "connection endpoint %s is ambiguous", d2format.Format(key))
 		return nil
 	}
@@ -69,5 +133,9 @@ func (c *compiler) connectBranch(obj *d2graph.Object, e *d2ir.Edge) (*d2graph.Ed
 		c.errorf(decl, "a branch must reference two different connections")
 		return nil, nil
 	}
-	return obj.ConnectEndpoints(e.ID.SrcPath, e.ID.DstPath, src, dst, e.ID.SrcArrow, e.ID.DstArrow, "")
+	edge, err := obj.ConnectEndpoints(e.ID.SrcPath, e.ID.DstPath, src, dst, e.ID.SrcArrow, e.ID.DstArrow, "")
+	if err == nil && e.ID.Index != nil && !needsGraphIndex(edge) {
+		edge.Index = *e.ID.Index
+	}
+	return edge, err
 }

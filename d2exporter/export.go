@@ -701,6 +701,14 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	connection.DstIsConnection = edge.DstEdge != nil
 	connection.Classes = edge.Classes
 	connection.ZIndex = edge.ZIndex
+	// Keep even a forward reference above its host. Otherwise the host
+	// stroke would run through the middle of a hollow circle.
+	if edge.SrcEdge != nil {
+		connection.ZIndex = max(connection.ZIndex, edge.SrcEdge.ZIndex+1)
+	}
+	if edge.DstEdge != nil {
+		connection.ZIndex = max(connection.ZIndex, edge.DstEdge.ZIndex+1)
+	}
 	text := edge.Text()
 
 	connection.SrcArrow, connection.DstArrow = edge.Arrowheads()

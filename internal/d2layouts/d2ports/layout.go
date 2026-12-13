@@ -199,7 +199,7 @@ func ownerOf(o *d2graph.Object) *d2graph.Object {
 func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 	seen := make(map[[2]*d2graph.Object]bool)
 	for _, e := range g.Edges {
-		if e.IsBranch() {
+		if e.IsBranch() || p.groups[e.Src] != nil || p.groups[e.Dst] != nil {
 			continue
 		}
 		a, b := ownerOf(e.Src), ownerOf(e.Dst)
@@ -225,8 +225,17 @@ func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 				continue
 			}
 		}
-		if p.groups[a] != nil {
-			continue
+		// A through connection outside a group sees the whole block
+		// during placement. Reconnect to the actual box after expansion.
+		ga, gb := p.groups[a], p.groups[b]
+		if ga != nil {
+			if ga == gb {
+				continue
+			}
+			a = ga.host.Src
+		}
+		if gb != nil {
+			b = gb.host.Src
 		}
 		for p.at[a] != p.at[b] {
 			if p.at[a].depth >= p.at[b].depth {
@@ -235,7 +244,7 @@ func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 				b = p.at[b].owner
 			}
 		}
-		wire := a != e.Src || b != e.Dst
+		wire := ga != nil || gb != nil || a != e.Src || b != e.Dst
 		if wire {
 			if !e.IsBranch() {
 				p.wires = append(p.wires, e)

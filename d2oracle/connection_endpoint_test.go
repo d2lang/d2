@@ -8,8 +8,34 @@ import (
 
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2format"
+	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2oracle"
 )
+
+func TestConnectionEndpointMemberAddress(t *testing.T) {
+	g, _, err := d2compiler.Compile("test.d2", strings.NewReader(`A: {shape: sql_table; x: int}
+A.x -> b: first
+A -> b: second
+(A.x -> b)[0] -> c: one
+(A -> b)[0] -> c: two`), nil)
+	require.NoError(t, err)
+	for i, id := range []string{"(A.x -> b)[0]", "(A -> b)[0]", "((A.x -> b)[0] -> c)[0]", "((A -> b)[0] -> c)[0]"} {
+		require.Equal(t, id, g.Edges[i].AbsID())
+		require.Same(t, g.Edges[i], d2oracle.GetEdge(g, nil, id))
+	}
+	id := "((A.x -> b)[0] -> c)[0]"
+	g, err = d2oracle.Set(g, nil, id+".style.stroke", nil, new("red"))
+	require.NoError(t, err)
+	require.Equal(t, "red", g.Edges[2].Style.Stroke.Value)
+	require.Nil(t, g.Edges[3].Style.Stroke)
+	data, err := d2graph.SerializeGraph(g)
+	require.NoError(t, err)
+	out := d2graph.NewGraph()
+	require.NoError(t, d2graph.DeserializeGraph(data, out))
+	require.Same(t, out.Edges[0], out.Edges[2].SrcEdge)
+	require.Same(t, out.Edges[1], out.Edges[3].SrcEdge)
+	require.Same(t, out.Edges[2], d2oracle.GetEdge(out, nil, id))
+}
 
 func TestConnectionEndpointEdits(t *testing.T) {
 	g, _, err := d2compiler.Compile("test.d2", strings.NewReader("a -> b\nx -> y\n"), nil)
