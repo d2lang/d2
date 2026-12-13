@@ -36,13 +36,7 @@ func (p *trialPreview) plan(ctx context.Context, source *d2graph.Graph, input se
 	}()
 	g := best.graph
 	if withinAnchorLimit(g) {
-		// When every crossing joins different groups, the wall choices
-		// usually survive refinement of the groups' interiors.
-		m := best.metrics
-		// Small or sparse graphs finish quickly and often change the
-		// walls in the process. Leave those trials at their usual point.
-		if concurrency >= 4 && len(seeds) == 3 && len(g.Edges) >= 20 && 2*len(g.Edges) > len(g.Nodes) &&
-			m.CrossContainerCrossings >= 2 && m.InteriorCrossings == m.CrossContainerCrossings {
+		if concurrency >= 4 && len(seeds) == 3 && likelyStableAnchors(best) {
 			p.anchors, _ = planInterfaceAnchors(ctx, seeds, best.seed, best)
 		}
 		return
@@ -67,6 +61,49 @@ func (p *trialPreview) plan(ctx context.Context, source *d2graph.Graph, input se
 		p.input, p.reorder, p.seed = trial, t.reorder, starts[0]
 		return
 	}
+}
+
+// likelyStableAnchors predicts whether the boundary sides chosen from
+// the first placement will survive finishing. It only schedules work.
+// planInterfaceAnchors still decides whether a trial is needed, and run
+// requires the eventual hints and seed order to match exactly.
+func likelyStableAnchors(best seedResult) bool {
+	g, m := best.graph, best.metrics
+	// Small and sparse drawings finish too quickly to amortize a miss.
+	// Crossings inside a group can substantially rearrange its terminals.
+	if len(g.Edges) < 16 || 2*len(g.Edges) <= len(g.Nodes) || m.InteriorCrossings != m.CrossContainerCrossings {
+		return false
+	}
+	if len(g.Edges) >= 20 && m.InteriorCrossings >= 2 {
+		return true
+	}
+
+	// On smaller drawings, prefer direct routes. With no crossings a
+	// hidden terminal is itself a reason to revisit the wall, even when
+	// spacing or a detour still needs attention.
+	if m.TextOcclusions != 0 {
+		return false
+	}
+	switch m.InteriorCrossings {
+	case 0:
+		if m.HiddenTerminals == 0 && (m.Detour != 0 || best.fixedGapTargets) {
+			return false
+		}
+	case 1:
+		return false
+	default:
+		if m.Detour != 0 {
+			return false
+		}
+	}
+	// Label-heavy inputs can change their preferred sides during clearance.
+	labels := 0
+	for _, e := range g.Edges {
+		if e.Label != nil {
+			labels++
+		}
+	}
+	return labels*2 < len(g.Edges)
 }
 
 func (p *trialPreview) run(ctx context.Context, source *d2graph.Graph, input seedInput, concurrency int, final *anchorPlan, finish func(context.Context, int) error) error {

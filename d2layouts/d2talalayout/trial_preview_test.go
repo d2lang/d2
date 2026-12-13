@@ -163,3 +163,49 @@ sources.gamma -> targets.one
 		t.Fatalf("rebuilt frame order did not match: %v", err)
 	}
 }
+
+func TestLikelyStableAnchors(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	for i := 0; i < 20; i++ {
+		n := layoutgraph.NewNode(layoutgraph.EntityID(i+1), 50, 50)
+		g.AddNodeUnchecked(n)
+		if i > 0 {
+			g.Connect(g.Nodes[i-1], n)
+		}
+	}
+	best := seedResult{graph: g}
+	check := func(name string, want bool) {
+		t.Helper()
+		if got := likelyStableAnchors(best); got != want {
+			t.Errorf("%s: got %v, want %v", name, got, want)
+		}
+	}
+	check("no pending changes", true)
+	best.fixedGapTargets = true
+	check("pending gaps", false)
+	best.metrics.HiddenTerminals = 1
+	best.metrics.Detour = 2
+	check("hidden terminal", true)
+	best.metrics.TextOcclusions = 1
+	check("obstructed text", false)
+	best.metrics.TextOcclusions = 0
+	best.metrics.InteriorCrossings = 2
+	check("crossings within a group", false)
+	best.metrics.CrossContainerCrossings = 2
+	check("detour on a small graph", false)
+	best.metrics.Detour = 0
+	check("two direct crossings", true)
+	best.metrics.CrossContainerCrossings = 1
+	best.metrics.InteriorCrossings = 1
+	check("single crossing", false)
+	best.metrics.CrossContainerCrossings = 0
+	best.metrics.InteriorCrossings = 0
+	for _, e := range g.Edges[:10] {
+		e.Label = &layoutgraph.Label{}
+	}
+	check("label-heavy", false)
+	best.metrics.InteriorCrossings = 2
+	best.metrics.CrossContainerCrossings = 2
+	g.Connect(g.Nodes[0], g.Nodes[19])
+	check("existing large crossing case", true)
+}
