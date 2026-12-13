@@ -4,7 +4,7 @@ import (
 	"fmt"
 )
 
-func DrawPage(ctx *Context, x, y, w, h float64, label, labelPosition string) {
+func DrawPage(ctx *Context, x, y, w, h float64, label, labelPosition string, sequenceNote bool) {
 
 	x1, y1, wC, hC := ctx.Calibrate(x, y, w, h)
 	if label != "" && hC%2 == 0 {
@@ -15,7 +15,12 @@ func DrawPage(ctx *Context, x, y, w, h float64, label, labelPosition string) {
 			hC++
 		}
 	}
-	wC = AdjustWidthForLabel(ctx, x, y, w, h, wC, label)
+	adjusted := AdjustWidthForLabel(ctx, x, y, w, h, wC, label)
+	if sequenceNote {
+		// Centering may cost one column. Keep the rightmost bar covered.
+		adjusted = max(adjusted, wC)
+	}
+	wC = adjusted
 	x2, y2 := x1+wC-1, y1+hC-1
 	corners := map[string]string{
 		fmt.Sprintf("%d_%d", x1, y1): ctx.Chars.TopLeftCorner(),
@@ -33,6 +38,9 @@ func DrawPage(ctx *Context, x, y, w, h float64, label, labelPosition string) {
 				ctx.Canvas.Set(xi, yi, ctx.Chars.Vertical())
 			} else if yi == y1 || yi == y2 {
 				ctx.Canvas.Set(xi, yi, ctx.Chars.Horizontal())
+			} else if sequenceNote {
+				// Shared notes cover activation bars and actor group borders.
+				ctx.Canvas.Set(xi, yi, " ")
 			}
 		}
 	}

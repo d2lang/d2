@@ -279,3 +279,45 @@ Alice -> Bob: ok {style.stroke-dash: 3}`)
 		}
 	}
 }
+
+func TestSequenceSharedNote(t *testing.T) {
+	board := compileSequence(t, `shape: sequence-diagram
+App; Shop; Bank
+App -> Shop: Place order
+Shop -> Bank: Reserve $84
+Bank -> Shop: Hold H7 {style.stroke-dash: 3}
+Shop.expiry: "Hold H7 expires\nat noon" {shape: page}
+Bank.expiry: {shape: page}
+Shop -> App: Order reserved {style.stroke-dash: 3}`)
+	for set, left := range map[d2ascii.Charset]string{d2ascii.ASCII: "<", d2ascii.Unicode: "◀"} {
+		out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: set})
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(out)
+		if strings.Count(text, left) != 2 || strings.Count(text, "Hold H7 expires") != 1 || strings.Contains(text, "expiry") {
+			t.Fatalf("expected both replies and one shared note:\n%s", text)
+		}
+	}
+}
+
+func TestSequenceSharedNoteCoversBars(t *testing.T) {
+	board := compileSequence(t, `shape: sequence-diagram
+a.work -> b.work: Begin
+a.n: Hold {shape: page}
+b.n: {shape: page}
+b.work -> a.work: Done`)
+	out, err := d2ascii.Render(t.Context(), board, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range strings.Split(string(out), "\n") {
+		if strings.Contains(row, "Hold") {
+			if strings.Count(row, "│") != 1 || !strings.Contains(row, "╲┐") {
+				t.Fatalf("activation visible inside the page:\n%s", out)
+			}
+			return
+		}
+	}
+	t.Fatalf("missing shared note:\n%s", out)
+}

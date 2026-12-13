@@ -304,7 +304,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	}
 	a.canvas = asciicanvas.New(width, height)
 
-	// A message and the repeated headers below it can round to the same
+	// A message and a note or repeated headers below it can round to the same
 	// terminal row. Keep the earliest wire on each row so the whole set
 	// of headers moves together, including lanes the wire does not cross.
 	type messageRow struct {
@@ -444,10 +444,15 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 
 		if shape.SequenceRole == "actor" && (shape.Type == d2target.ShapeRectangle || shape.Type == d2target.ShapeSquare) {
 			drawY = a.sequenceHeaderTop(shape, yOffset)
-		} else if shape.SequenceRole == "repeat" {
+		} else if shape.SequenceRole == "repeat" || shape.SequenceRole == "note" {
 			_, row := a.calibrateXY(0, drawY)
 			if wire, exists := messageRows[int(row)]; exists && wire.y < float64(shape.Pos.Y) {
-				drawY = (row + 1) * a.fh / a.scale
+				// DrawPage already drops the first row of a labeled page
+				// with an even height to center its text.
+				_, h := a.calibrateXY(0, drawHeight)
+				if shape.SequenceRole != "note" || shape.Label == "" || h <= 2 || int(h)%2 != 0 {
+					drawY = (row + 1) * a.fh / a.scale
+				}
 			}
 		} else if shape.SequenceRole == "group" {
 			// A delayed arrival can round onto the frame's bottom rule.
@@ -478,7 +483,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		case d2target.ShapeSquare:
 			asciishapes.DrawRect(shapeCtx, drawX, drawY, drawWidth, drawHeight, shape.Label, shape.LabelPosition, "", preserveHeight)
 		case d2target.ShapePage:
-			asciishapes.DrawPage(shapeCtx, drawX, drawY, drawWidth, drawHeight, shape.Label, shape.LabelPosition)
+			asciishapes.DrawPage(shapeCtx, drawX, drawY, drawWidth, drawHeight, shape.Label, shape.LabelPosition, shape.SequenceRole == "note")
 		case d2target.ShapeHexagon:
 			asciishapes.DrawHex(shapeCtx, drawX, drawY, drawWidth, drawHeight, shape.Label, shape.LabelPosition)
 		case d2target.ShapePerson:
