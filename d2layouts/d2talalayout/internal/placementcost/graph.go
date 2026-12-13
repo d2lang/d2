@@ -18,7 +18,9 @@ type stateHash uint64
 
 const (
 	fnv64Offset stateHash = 14695981039346656037
-	fnv64Prime  stateHash = 1099511628211
+	fnv64Prime            = 1099511628211
+	// Five consecutive multiplications by the FNV prime, modulo 2^64.
+	fnv64Prime5 = fnv64Prime * fnv64Prime * fnv64Prime * fnv64Prime * fnv64Prime & math.MaxUint64
 )
 
 func (h stateHash) byte(b byte) stateHash {
@@ -34,6 +36,32 @@ func (h stateHash) word(v uint64) stateHash {
 	h = (h ^ stateHash(byte(v>>40))) * fnv64Prime
 	h = (h ^ stateHash(byte(v>>48))) * fnv64Prime
 	return (h ^ stateHash(byte(v>>56))) * fnv64Prime
+}
+
+// In FNV-1a a zero byte only multiplies the running hash. An ID that fits
+// in 32 bits ends in four such bytes. Fold them into the last multiply.
+func (h stateHash) id(v uint64) stateHash {
+	if v > math.MaxUint32 {
+		return h.word(v)
+	}
+	h = h.byte(byte(v))
+	h = h.byte(byte(v >> 8))
+	h = h.byte(byte(v >> 16))
+	return (h ^ stateHash(byte(v>>24))) * fnv64Prime5
+}
+
+// Small whole and half-pixel coordinates often begin with five zero bytes
+// in little-endian order. Test the actual bits so signed zero, fractions,
+// infinities and NaNs hash exactly as in word.
+func (h stateHash) coordinate(x float64) stateHash {
+	v := math.Float64bits(x)
+	if v<<24 != 0 {
+		return h.word(v)
+	}
+	h *= fnv64Prime5
+	h = h.byte(byte(v >> 40))
+	h = h.byte(byte(v >> 48))
+	return h.byte(byte(v >> 56))
 }
 
 func placementEdgeLengthState(graph *layoutgraph.Graph, costs layoutgraph.RoutingCostState, options EdgeLengthOptions) uint64 {
@@ -95,13 +123,13 @@ func edgeLengthStateHeader(graph *layoutgraph.Graph, costs layoutgraph.RoutingCo
 
 // edgeLengthStateNode hashes one node (TopLeft present) into a cache key.
 func edgeLengthStateNode(h stateHash, n *layoutgraph.Node) stateHash {
-	h = h.word(uint64(n.ID))
-	h = h.word(math.Float64bits(n.TopLeft.X))
-	h = h.word(math.Float64bits(n.TopLeft.Y))
-	h = h.word(math.Float64bits(n.Width))
-	h = h.word(math.Float64bits(n.Height))
+	h = h.id(uint64(n.ID))
+	h = h.coordinate(n.TopLeft.X)
+	h = h.coordinate(n.TopLeft.Y)
+	h = h.coordinate(n.Width)
+	h = h.coordinate(n.Height)
 	for _, e := range n.Edges {
-		h = h.word(uint64(e.ID))
+		h = h.id(uint64(e.ID))
 	}
 	return h
 }
