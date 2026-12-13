@@ -160,6 +160,39 @@ message endpoint; connect to its actor instead. To attach a message to an
 active bar, use the span's full name. Using the actor's name attaches it to the
 lifeline. A note moves beside a bar when the two occupy the same row.
 
+### Creating and deleting an actor
+
+Send a message to `Worker.create` to place the Worker header on that row.
+Send a message to `Worker.delete` to end the lifeline with a cross. The lane
+keeps its horizontal position. The actor can use ordinary activation spans
+while it is alive.
+
+```d2
+shape: sequence-diagram
+Queue -> Worker.create: Start
+Queue -> Worker.job: Run export
+Worker.job -> Queue: CSV ready {style.stroke-dash: 3}
+Queue -> Worker.delete: Retire
+```
+
+Both boundaries are optional. Without creation the actor starts at the top.
+Without deletion the lifeline continues to the bottom. The arrow can point
+either way in the source, for example `Worker.create <- Queue: Start`. An
+actor can end its own lifeline with `Worker -> Worker.delete: Idle timeout`.
+Numbering counts each of these messages once. Checkpoints and mirrored headers
+only repeat actors that are alive at that point.
+
+An actor has one lifetime per timeline. Place its messages and events within
+that interval. If the diagram has alternatives, put the boundaries outside
+the branched frame so they apply to every path.
+
+Only unquoted lowercase `create` and `delete` directly under an actor have this
+meaning, and only when used exclusively as implicit receivers of one-way
+messages. To keep an ordinary activation, write `Worker."create"` or
+`Worker."delete"`. A span declared explicitly, used to send a reply, or
+nested inside another span also keeps its ordinary meaning. These rules
+apply only to `shape: sequence-diagram`.
+
 ### Attaching a note to a message
 
 Use a named `page` under an actor when a note needs its own place in the
@@ -392,7 +425,9 @@ The compiled diagram exposes sequence semantics through the optional
 `sequenceRole` field. A diagram uses `container`. Shapes use `actor` for
 a participant header, `group` for a participant group or message frame,
 `branch` for a branch guard, `span` for an activation, `note` for a page,
-`event` for another timeline event, and `repeat` for a repeated header.
+`event` for another timeline event, `delete` for the end-of-lifeline cross,
+and `repeat` for a repeated header. A creation message keeps its authored ID
+and connects directly to the actor header.
 Connections use `message`, `lifeline`, or `divider` (a branch separator).
 Ordinary shapes and connections omit the field.
 

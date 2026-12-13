@@ -263,6 +263,7 @@ export interface ShapeBase {
     | "span"
     | "note"
     | "event"
+    | "delete"
     | "repeat";
   /** Add to pos for a continuous translation. A zero offset marks a whole-unit sample. */
   motionOffset?: { x: number; y: number };
@@ -565,6 +566,8 @@ export interface ObjectReference {
 export interface GraphObject {
   id: string;
   id_val: string;
+  /** Implicit create or delete endpoint on a v2 sequence timeline. */
+  sequenceBoundary?: boolean;
   references?: ObjectReference[];
   box?: {
     TopLeft?: { x: number; y: number } | null;

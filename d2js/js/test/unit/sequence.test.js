@@ -47,3 +47,26 @@ test("Markdown and code share one inline number per message", async () => {
     await d2.dispose();
   }
 }, 20000);
+
+test("create and delete attach to a worker's actual lifetime without a flag", async () => {
+  const d2 = new D2();
+  try {
+    const source = [
+      "shape: sequence-diagram {mirrored: true}",
+      "Queue -> Worker.create: Start",
+      "Worker -> Queue: Ready",
+      "Queue -> Worker.delete: Stop",
+    ].join("\n");
+    const { diagram } = await d2.compile(source);
+    const worker = diagram.shapes.find((s) => s.id === "Worker");
+    const queue = diagram.shapes.find((s) => s.id === "Queue");
+    expect(worker.pos.y).toBeGreaterThan(queue.pos.y);
+    const end = diagram.shapes.find((s) => s.sequenceRole === "delete");
+    expect(end.id).toBe("Worker.delete");
+    expect(diagram.shapes.some((s) => s.id === "Worker.mirror" || s.id === "Worker.create")).toBe(false);
+    expect(diagram.connections.find((e) => e.label === "Start").dst).toBe("Worker");
+    expect(diagram.connections.find((e) => e.label === "Stop").dst).toBe(end.id);
+  } finally {
+    await d2.dispose();
+  }
+}, 20000);
