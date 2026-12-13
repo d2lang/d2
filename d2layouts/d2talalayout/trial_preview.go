@@ -1,0 +1,126 @@
+package d2talalayout
+
+import (
+	"context"
+	"sync/atomic"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+// A later trial may only need hints from the finished drawing, not its
+// geometry. Try computing it while the ordinary drawing finishes, then
+// rebuild the hints at the normal decision point. Only an exact match can
+// supply a result. Comparisons always use the finished incumbent.
+type trialPreview struct {
+	anchors   anchorPlan
+	completed *anchorResults
+
+	input     seedInput
+	reorder   bool
+	seed      int64
+	placement seedResult
+}
+
+func (p *trialPreview) plan(ctx context.Context, source *d2graph.Graph, input seedInput, seeds []int64, concurrency int, best seedResult) {
+	if !seedsRunConcurrently || concurrency < 3 || layoutgraph.HasTransactionWorkGuard(ctx) {
+		return
+	}
+	// Planning runs on a partially finished drawing. Like the ordinary
+	// optional refinements, a failed preview leaves the incumbent alone.
+	defer func() {
+		if recover() != nil {
+			*p = trialPreview{}
+		}
+	}()
+	g := best.graph
+	if withinAnchorLimit(g) {
+		// When every crossing joins different groups, the wall choices
+		// usually survive refinement of the groups' interiors.
+		m := best.metrics
+		// Small or sparse graphs finish quickly and often change the
+		// walls in the process. Leave those trials at their usual point.
+		if concurrency >= 4 && len(seeds) == 3 && len(g.Edges) >= 20 && 2*len(g.Edges) > len(g.Nodes) &&
+			m.CrossContainerCrossings >= 2 && m.InteriorCrossings == m.CrossContainerCrossings {
+			p.anchors, _ = planInterfaceAnchors(ctx, seeds, best.seed, best)
+		}
+		return
+	}
+	// Beyond the interface trial size limit a second full placement
+	// can dominate finishing. Only start a single independent seed.
+	if !canTryAlternative(ctx, source, g) {
+		return
+	}
+	for _, t := range placementTrials() {
+		trial, ok, err := t.build(ctx, input, best)
+		if err != nil {
+			return
+		}
+		if !ok {
+			continue
+		}
+		starts := t.starts(trial, seeds, best.seed)
+		if len(starts) != 1 {
+			return
+		}
+		p.input, p.reorder, p.seed = trial, t.reorder, starts[0]
+		return
+	}
+}
+
+func (p *trialPreview) run(ctx context.Context, source *d2graph.Graph, input seedInput, concurrency int, final *anchorPlan, finish func(context.Context, int) error) error {
+	n := len(p.anchors.seeds)
+	if p.input.graph != nil {
+		n = 1
+	}
+	if n == 0 {
+		return finish(ctx, concurrency)
+	}
+	// Keep discovery private. A discarded placement must not enable
+	// a two-way flow trial on the ordinary drawing.
+	other, cancel := context.WithCancel(hierarchy.WithTwoWayFlows(ctx, new(atomic.Bool)))
+	defer cancel()
+	var err error
+	runParallelTasks(2, func(i int) {
+		if i == 0 {
+			err = finish(context.WithValue(ctx, trialWorkersKey{}, concurrency-n), concurrency-n)
+			if err != nil || p.input.graph == nil && !p.anchors.equal(*final) {
+				cancel()
+			}
+		} else if p.input.graph != nil {
+			serial := context.WithValue(other, trialWorkersKey{}, 1)
+			p.placement, _ = refineSeedResult(serial, seedResult{}, func() (seedResult, error) {
+				return runLocalSeeds(serial, p.input, []int64{p.seed}, 1)
+			})
+		} else {
+			p.completed = p.anchors.parallel(other, source, input)
+		}
+	})
+	if p.completed != nil && !p.anchors.equal(*final) {
+		p.completed = nil
+	}
+	return err
+}
+
+// The three builders clone the same immutable graph and change only the
+// order of siblings, scope directions or which scopes are ranked. The
+// depth-first node order identifies every sibling order.
+func (p *trialPreview) matches(trial seedInput, reorder bool, starts []int64) bool {
+	if p.placement.graph == nil || p.reorder != reorder || len(starts) != 1 || p.seed != starts[0] {
+		return false
+	}
+	a, b := p.input.graph, trial.graph
+	if a.IsRootHierarchy != b.IsRootHierarchy || len(a.Nodes) != len(b.Nodes) || len(a.Directions) != len(b.Directions) || a.Directions[nil] != b.Directions[nil] {
+		return false
+	}
+	for i, n := range a.Nodes {
+		m := b.Nodes[i]
+		ad, okA := a.Directions[n]
+		bd, okB := b.Directions[m]
+		if m.ID != n.ID || m.ForceHierarchy != n.ForceHierarchy || ad != bd || okA != okB {
+			return false
+		}
+	}
+	return true
+}

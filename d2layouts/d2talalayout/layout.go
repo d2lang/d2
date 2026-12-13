@@ -19,7 +19,7 @@ import (
 const (
 	maxSeeds                  = 16
 	maxSeedEntries            = maxSeeds * 4
-	defaultMaxSeedConcurrency = 4
+	defaultMaxSeedConcurrency = 5
 )
 
 // Options controls deterministic local layout attempts. The zero value uses
@@ -329,7 +329,7 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	}
 	// layoutPlan caps the starting batch at the number of seeds. They
 	// have all joined. Finishing can use the full configured allowance:
-	// e.g. three interface trials alongside one automatic placement.
+	// e.g. three interface trials alongside ordinary and automatic placement.
 	concurrency = opts.workers()
 
 	// A default search can spend one worker on a different placement while
@@ -392,49 +392,62 @@ func finishConfigured(workCtx context.Context, graph *d2graph.Graph, input seedI
 	// Some geometry-only finishing passes replace the result without retaining
 	// the seed. Keep the winning configured seed for other placements.
 	placementSeed := best.seed
-	replay, err := finishWithReserve(workCtx, graph, input, &best, reserve, concurrency)
-	if err != nil {
-		return err
-	}
-	barCtx := workCtx
-	if twoWayFlows.Load() {
-		preTwoWay := best.graph
-		best = considerTwoWayFlows(workCtx, graph, input, seeds, concurrency, best)
-		if best.graph != preTwoWay {
-			barCtx = hierarchy.WithTwoWayFlows(workCtx, nil)
-		}
-	}
-	best, err = considerKeywordFlowAxisBars(barCtx, graph, input, seeds, concurrency, placementSeed, best, supportsRouteRefinements(graph))
-	if err != nil {
-		return err
-	}
-	elasticCtx := barCtx
-	if best.elasticTightGaps {
-		elasticCtx = placement.WithTightGaps(elasticCtx)
-	}
-	if best.elasticHerdRows {
-		elasticCtx = placement.WithHerdRows(elasticCtx)
-	}
-	if best.elasticKeywordOrder {
-		elasticCtx = hierarchy.WithKeywordOrder(elasticCtx)
-	}
-	preElastic := best
-	best, err = considerElasticStretch(elasticCtx, graph, input, best)
-	if err != nil {
-		return err
-	}
-	if best.graph != preElastic.graph {
-		best, err = considerParallelLabelLanes(elasticCtx, graph, input, best)
+	var replay *localSeedAttempt
+	var preElastic seedResult
+	var anchors anchorPlan
+	var err error
+	finish := func(workCtx context.Context, concurrency int) error {
+		replay, err = finishWithReserve(workCtx, graph, input, &best, reserve, concurrency)
 		if err != nil {
 			return err
 		}
-		best, err = considerPartLabelClearance(elasticCtx, input, best)
+		barCtx := workCtx
+		if twoWayFlows.Load() {
+			preTwoWay := best.graph
+			best = considerTwoWayFlows(workCtx, graph, input, seeds, concurrency, best)
+			if best.graph != preTwoWay {
+				barCtx = hierarchy.WithTwoWayFlows(workCtx, nil)
+			}
+		}
+		best, err = considerKeywordFlowAxisBars(barCtx, graph, input, seeds, concurrency, placementSeed, best, supportsRouteRefinements(graph))
 		if err != nil {
 			return err
 		}
+		elasticCtx := barCtx
+		if best.elasticTightGaps {
+			elasticCtx = placement.WithTightGaps(elasticCtx)
+		}
+		if best.elasticHerdRows {
+			elasticCtx = placement.WithHerdRows(elasticCtx)
+		}
+		if best.elasticKeywordOrder {
+			elasticCtx = hierarchy.WithKeywordOrder(elasticCtx)
+		}
+		preElastic = best
+		best, err = considerElasticStretch(elasticCtx, graph, input, best)
+		if err != nil {
+			return err
+		}
+		if best.graph != preElastic.graph {
+			best, err = considerParallelLabelLanes(elasticCtx, graph, input, best)
+			if err != nil {
+				return err
+			}
+			best, err = considerPartLabelClearance(elasticCtx, input, best)
+			if err != nil {
+				return err
+			}
+		}
+		anchors, err = planInterfaceAnchors(workCtx, seeds, placementSeed, best)
+		return err
+	}
+	var preview trialPreview
+	preview.plan(workCtx, graph, input, seeds, concurrency, best)
+	if err = preview.run(workCtx, graph, input, concurrency, &anchors, finish); err != nil {
+		return err
 	}
 	preAnchored := best.graph
-	best, err = considerInterfaceAnchors(workCtx, graph, input, seeds, placementSeed, best)
+	best, err = considerInterfaceAnchors(workCtx, graph, input, best, anchors, preview.completed)
 	if err != nil {
 		return err
 	}
@@ -471,7 +484,7 @@ func finishConfigured(workCtx context.Context, graph *d2graph.Graph, input seedI
 	if err != nil {
 		return err
 	}
-	best, err = considerLayoutAlternatives(workCtx, graph, input, seeds, concurrency, placementSeed, best)
+	best, err = considerLayoutAlternatives(workCtx, graph, input, seeds, concurrency, placementSeed, best, &preview)
 	if err != nil {
 		return err
 	}
