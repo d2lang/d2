@@ -107,7 +107,7 @@ func TestMultilineCaptionClearsEndpointLabels(t *testing.T) {
 				}
 			}
 			next := 0
-			for _, row := range strings.Split(string(out), "\n") {
+			for row := range strings.SplitSeq(string(out), "\n") {
 				if strings.Contains(row, "SENT") != strings.Contains(row, "ACK") ||
 					strings.Contains(row, "LOCAL") != strings.Contains(row, "REMOTE") {
 					t.Fatalf("%s %s endpoint rows are incomplete:\n%s", arrow, tc.position, out)

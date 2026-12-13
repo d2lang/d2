@@ -30,7 +30,7 @@ func TestSequenceCodeLabels(t *testing.T) {
 				language = "md"
 				src = "- " + strings.ReplaceAll(orderTitle, "\n", "\n    ") + "\n\n    Confirmed"
 			}
-			input := "shape: sequence-diagram {numbered: true}\nApp -> API: |" + language + "\n" + src + "\n|\nAPI -> App: 201 Created"
+			input := "shape: sequence-diagram {numbered: inline}\nApp -> API: |" + language + "\n" + src + "\n|\nAPI -> App: 201 Created"
 			d, err := compile(t.Context(), input)
 			require.NoError(t, err)
 			var messages []d2target.Connection

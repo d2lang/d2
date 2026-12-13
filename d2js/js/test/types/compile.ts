@@ -10,7 +10,10 @@ import {
   type GraphObject,
   type ImageFit,
   type ImagePosition,
+  type PortMarker,
+  type PortSide,
   type RenderOptions,
+  type SequenceNumberStyle,
   type ValidationReport,
 } from "../../index.js";
 
@@ -68,11 +71,25 @@ for (const layout of ["dagre", "elk", "tala"] as const) {
 }
 
 configured.then((response) => {
+  response.diagram.shapes[0]?.portMarker satisfies PortMarker | undefined;
+  const port = response.graph.objects[0]?.attributes.port;
+  if (port) {
+    port.side satisfies PortSide;
+    port.marker satisfies PortMarker;
+    // @ts-expect-error The port must attach to a side or use automatic placement.
+    port.side = "center";
+  }
+  // @ts-expect-error Unsupported marker.
+  response.diagram.shapes[0].portMarker = "dot";
   response.diagram.shapes.filter((shape) => shape.sequenceRole === "branch");
   response.diagram.shapes.filter((shape) => shape.sequenceRole === "delete");
   response.diagram.connections.filter((edge) => edge.sequenceRole === "lifeline");
   const numbered: boolean | undefined =
     response.graph.root?.attributes.sequence?.numbered;
+  response.graph.root?.attributes.sequence?.numberStyle satisfies
+    | SequenceNumberStyle
+    | undefined;
+  response.graph.edges[0]?.sequenceNumberStyle satisfies SequenceNumberStyle | undefined;
   const captionFill: string | undefined = response.graph.objects[0]?.labelFill?.value;
 
   const renderOptions: RenderOptions = response.renderOptions;
@@ -179,6 +196,12 @@ configured.then((response) => {
   const edge = response.diagram.connections[0];
   if (edge) {
     edge.sequenceNumber satisfies number | undefined;
+    edge.sequenceNumberStyle satisfies
+      | "paired"
+      | "inline"
+      | "filled"
+      | "tinted"
+      | undefined;
     edge.sequenceNumberWidth satisfies number | undefined;
     edge.motionTip satisfies "source" | "destination" | undefined;
     edge.codeFontColor satisfies boolean | undefined;

@@ -102,7 +102,7 @@ Worker -> Browser: The export is now ready for download`
 }
 
 func TestSequenceWidthNumbered(t *testing.T) {
-	const src = `shape: sequence-diagram {numbered: true; mirrored: true}
+	const src = `shape: sequence-diagram {numbered: inline; mirrored: true}
 Client -> API.work: "Fetch pending orders and cancellations\nfrom the selected account"
 API.work -> API.work: Verify permission before writing the new orders
 checkpoint: {shape: sequence-diagram-checkpoint}
@@ -124,7 +124,7 @@ outcome: Result {
 		if c.SequenceRole != "message" {
 			continue
 		}
-		first := c.PlainCaption()
+		first := c.VisualCaption()
 		if !strings.HasPrefix(first, fmt.Sprintf("%d. ", i+1)) || !strings.Contains(first, "\n") {
 			t.Fatalf("expected inline number and wrapped label, got %q", first)
 		}

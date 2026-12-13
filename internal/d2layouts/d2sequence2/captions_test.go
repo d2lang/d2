@@ -19,10 +19,10 @@ func checkActivationCaption(t *testing.T, g *d2graph.Graph, name string, want la
 	w, h := float64(s.LabelDimensions.Width), float64(s.LabelDimensions.Height)
 	caption := geo.NewBox(want.GetPointOnBox(s.Box, label.PADDING, w, h), w, h)
 	for _, edge := range messages(g) {
-		if edge.Label.Value == "" {
+		c := d2exporter.ToConnection(edge, nil)
+		if !c.HasLabel() {
 			continue
 		}
-		c := d2exporter.ToConnection(edge, nil)
 		p := c.GetLabelTopLeft()
 		x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
 		if caption.Overlaps(*geo.NewBox(geo.NewPoint(x, y), w, h)) {

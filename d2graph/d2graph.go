@@ -257,13 +257,20 @@ func (obj *Object) MarkLayoutFontSize() {
 }
 
 type SequenceOptions struct {
-	Branched bool `json:"branched,omitempty"`
-	Mirrored bool `json:"mirrored,omitempty"`
-	Numbered bool `json:"numbered,omitempty"`
+	Branched    bool   `json:"branched,omitempty"`
+	Mirrored    bool   `json:"mirrored,omitempty"`
+	Numbered    bool   `json:"numbered,omitempty"`
+	NumberStyle string `json:"numberStyle,omitempty"`
 }
 
 type HierarchyOptions struct {
 	Orthogonal bool `json:"orthogonal"`
+}
+
+// PortOptions places a named connection endpoint on its parent's boundary.
+type PortOptions struct {
+	Side   string `json:"side,omitempty"`
+	Marker string `json:"marker,omitempty"`
 }
 
 // IsNonOrthogonalHierarchy reports whether obj explicitly opts into
@@ -307,6 +314,7 @@ func (obj *Object) ShapeOptionFlag(name string) *bool {
 type Attributes struct {
 	Sequence  *SequenceOptions  `json:"sequence,omitempty"`
 	Hierarchy *HierarchyOptions `json:"hierarchy,omitempty"`
+	Port      *PortOptions      `json:"port,omitempty"`
 	// SequenceOrder orders v2 timeline items at their import or spread occurrence.
 	SequenceOrder []uint64 `json:"sequenceOrder,omitempty"`
 	// SequenceDeclarationIndex identifies the reference that introduced this timeline item.
@@ -414,6 +422,14 @@ func (e *Edge) Arrowheads() (d2target.Arrowhead, d2target.Arrowhead) {
 	marker := func(enabled bool, attrs *Attributes) d2target.Arrowhead {
 		if !enabled {
 			return d2target.NoArrowhead
+		}
+		// A dashed one-way sequence message uses an open tip. Endpoint
+		// labels alone do not override it, but a shape or fill choice does.
+		if e.SrcArrow != e.DstArrow && e.Style.StrokeDash != nil &&
+			(attrs == nil || attrs.Shape.Value == "" && attrs.Style.Filled == nil) && e.isSequenceMessage() {
+			if dash, _ := strconv.ParseFloat(e.Style.StrokeDash.Value, 64); dash > 0 {
+				return d2target.LineArrowhead
+			}
 		}
 		if attrs == nil {
 			return d2target.DefaultArrowhead
@@ -704,7 +720,7 @@ func (obj *Object) GetFill() string {
 	if diagram := obj.OuterSequenceDiagram(); diagram.IsSequenceDiagramV2() {
 		switch {
 		case obj.IsSequenceDiagramGroup():
-			// Alternate neutral theme fills so nested frames remain distinct in
+			// Alternate theme fills so nested frames remain distinct in
 			// both palettes without blending the fills of overlapping groups.
 			depth := 0
 			for p := obj.Parent; p != diagram; p = p.Parent {
@@ -713,7 +729,7 @@ func (obj *Object) GetFill() string {
 				}
 			}
 			if depth%2 == 0 {
-				return color.N6
+				return color.B6
 			}
 			return color.N5
 		case obj.isRectangularSequenceActor():
@@ -820,6 +836,9 @@ func (obj *Object) StrokeWidth() float64 {
 	if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup || obj.isSequenceActivationBar() {
 		return 1
 	}
+	if obj.isRectangularSequenceActor() {
+		return 1.5
+	}
 	if obj.IsSequenceDiagram() || obj.IsSequenceDiagramGroup() {
 		return 0
 	}
@@ -834,7 +853,7 @@ func (obj *Object) StrokeWidth() float64 {
 
 func (obj *Object) GetStroke(dashGapSize any) string {
 	if obj.isSequenceActivationBar() {
-		return color.N2
+		return color.B1
 	}
 	shape := obj.Shape.Value
 	if shape == d2target.ShapeSequenceDiagramEdgeGroup {
@@ -862,7 +881,16 @@ func (obj *Object) Level() ContainerLevel {
 }
 
 func (obj *Object) IsContainer() bool {
-	return len(obj.Children) > 0
+	if len(obj.Children) == 0 {
+		return false
+	}
+	// A shape with only ports keeps the appearance of a leaf.
+	for _, child := range obj.Children {
+		if child == nil || child.Shape.Value != d2target.ShapePort {
+			return true
+		}
+	}
+	return false
 }
 
 func (obj *Object) HasOutsideBottomLabel() bool {
@@ -908,7 +936,7 @@ func (obj *Object) AbsIDArray() []string {
 }
 
 func (obj *Object) Text() *d2target.MText {
-	isBold := !obj.IsContainer() && obj.Shape.Value != "text"
+	isBold := !obj.IsContainer() && obj.Shape.Value != "text" && obj.Shape.Value != d2target.ShapePort
 	isItalic := false
 	if obj.Style.Bold != nil {
 		if b, err := strconv.ParseBool(obj.Style.Bold.Value); err == nil {
@@ -919,6 +947,9 @@ func (obj *Object) Text() *d2target.MText {
 		isItalic = true
 	}
 	fontSize := d2fonts.FONT_SIZE_M
+	if obj.Shape.Value == d2target.ShapePort {
+		fontSize = 15
+	}
 
 	if obj.Class != nil || obj.SQLTable != nil {
 		fontSize = d2fonts.FONT_SIZE_L
@@ -1580,8 +1611,9 @@ func (obj *Object) IsConstantNear() bool {
 }
 
 type Edge struct {
-	SequenceNumber int `json:"sequenceNumber,omitempty"`
-	// SequenceNumberWidth reserves space beside a rich label for its plain-text ordinal.
+	SequenceNumber      int    `json:"sequenceNumber,omitempty"`
+	SequenceNumberStyle string `json:"sequenceNumberStyle,omitempty"`
+	// SequenceNumberWidth includes the gap after a badge or a separate rich-label ordinal.
 	SequenceNumberWidth int `json:"sequenceNumberWidth,omitempty"`
 
 	// WrappedLabel holds optional display-only breaks in a plain sequence label.
@@ -1741,10 +1773,14 @@ func (a *Attributes) HasEndpointLabelPill() bool {
 	return true
 }
 
-// measurementText includes a message ordinal only when the label is plain text.
+func (e *Edge) hasSequenceBadge() bool {
+	return e.SequenceNumber > 0 && d2target.IsSequenceBadge(e.SequenceNumberStyle)
+}
+
+// Only inline plain-text numbers are measured as part of the caption.
 func (e *Edge) measurementText() *d2target.MText {
 	t := e.Text()
-	if t.Language == "" {
+	if t.Language == "" && !e.hasSequenceBadge() {
 		t.Text = d2target.NumberedCaption(e.SequenceNumber, t.Text)
 	}
 	return t
@@ -2277,8 +2313,26 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			return err
 		}
 
+		edge.SequenceNumberWidth = 0
 		if edge.Label.Value == "" && edge.SequenceNumber == 0 {
 			continue
+		}
+
+		var numberHeight int
+		if edge.hasSequenceBadge() {
+			edge.SequenceNumberWidth, numberHeight = d2target.SequenceBadgeSize(edge.SequenceNumber, edge.Text().FontSize, edge.Label.Value != "")
+			// A stand-alone badge needs neither a gap nor a measured text run.
+			if edge.Label.Value == "" {
+				edge.LabelDimensions = d2target.TextDimensions{Width: edge.SequenceNumberWidth, Height: numberHeight}
+				continue
+			}
+		} else if edge.SequenceNumber > 0 && edge.Language != "" {
+			ordinal := GetTextDimensions(mtexts, ruler, edge.ordinalText(), usedFont)
+			if ordinal == nil {
+				return fmt.Errorf("dimensions for sequence number %d not found", edge.SequenceNumber)
+			}
+			edge.SequenceNumberWidth = ordinal.Width + d2target.SequenceNumberGap
+			numberHeight = ordinal.Height
 		}
 
 		if g.Theme != nil && g.Theme.SpecialRules.CapsLock && !edge.Style.NoneTextTransform() && !edge.isRichMessage() {
@@ -2311,15 +2365,8 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			edge.LabelDimensions.Width, edge.LabelDimensions.Height = textmeasure.CodeBlockSize(
 				dims.Width, edge.Text().FontSize, 1+strings.Count(edge.Label.Value, "\n"))
 		}
-		if edge.SequenceNumber > 0 && edge.Language != "" {
-			ordinal := GetTextDimensions(mtexts, ruler, edge.ordinalText(), usedFont)
-			if ordinal == nil {
-				return fmt.Errorf("dimensions for sequence number %d not found", edge.SequenceNumber)
-			}
-			edge.SequenceNumberWidth = ordinal.Width + d2target.SequenceNumberGap
-			edge.LabelDimensions.Width += edge.SequenceNumberWidth
-			edge.LabelDimensions.Height = max(edge.LabelDimensions.Height, ordinal.Height)
-		}
+		edge.LabelDimensions.Width += edge.SequenceNumberWidth
+		edge.LabelDimensions.Height = max(edge.LabelDimensions.Height, numberHeight)
 	}
 	return nil
 }
@@ -2381,10 +2428,11 @@ func (g *Graph) Texts() []*d2target.MText {
 		if a := edge.Annotation; a != nil && a.Markdown() != "" {
 			texts = appendTextDedup(texts, a.MText(d2target.AnnotationFontSize))
 		}
-		if edge.SequenceNumber > 0 && edge.Language != "" {
+		inline := edge.SequenceNumber > 0 && !edge.hasSequenceBadge()
+		if inline && edge.Language != "" {
 			texts = appendTextDedup(texts, edge.ordinalText())
 		}
-		if edge.Label.Value != "" || edge.SequenceNumber > 0 {
+		if edge.Label.Value != "" || inline {
 			edge.ApplyTextTransform()
 			text := edge.measurementText()
 			if capsLock && !edge.Style.NoneTextTransform() && !edge.isRichMessage() {

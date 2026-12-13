@@ -9,6 +9,7 @@ import (
 	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2ir"
 	"github.com/d2lang/d2/d2lsp"
+	"github.com/d2lang/d2/d2target"
 )
 
 func (s *Server) keywordHover(root *d2ast.Map, pos lspPosition) *hover {
@@ -189,7 +190,15 @@ func (s *Server) symbolHover(doc document, snap *snapshot, pos lspPosition) *hov
 		lines = append(lines, "label: "+label)
 		if m := field.Map(); m != nil {
 			if shape := m.GetField(d2ast.FlatUnquotedString("shape")); shape != nil && shape.Primary() != nil {
-				lines = append(lines, "shape: "+shape.Primary().Value.ScalarString())
+				kind := shape.Primary().Value.ScalarString()
+				lines = append(lines, "shape: "+kind)
+				if strings.EqualFold(kind, d2target.ShapePort) && shape.Map() != nil {
+					for _, option := range d2target.ShapeOptions(kind) {
+						if f := shape.Map().GetField(d2ast.FlatUnquotedString(option.Name)); f != nil && f.Primary() != nil {
+							lines = append(lines, "shape."+option.Name+": "+f.Primary().Value.ScalarString())
+						}
+					}
+				}
 			}
 		}
 	case kindClass:

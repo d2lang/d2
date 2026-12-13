@@ -133,13 +133,19 @@ func ShortestAnimationPeriod(board *d2target.Diagram) time.Duration {
 // inside because their text and geometry form one unit.
 func (b *builder) appendShapeGeometry(group *d2scene.Node, targetShape d2target.Shape, children []*d2scene.Node) {
 	shadow := targetShape.Shadow && shapeSupportsShadow(targetShape.Type)
-	if !shadow && !targetShape.Blend {
+	frameTitle := targetShape.HasSequenceFrameTitle()
+	if !shadow && !targetShape.Blend && !frameTitle {
 		group.Children = append(group.Children, children...)
 		return
 	}
 	inner := d2scene.NewNode(nil)
 	inner.ID = targetShape.ID + ":shape"
 	inner.Children = append(inner.Children, children...)
+	if frameTitle {
+		backing, gap := targetShape.SequenceFrameMask(b.options.Sketch)
+		box := d2scene.Box{X: backing.TopLeft.X, Y: backing.TopLeft.Y, Width: backing.Width, Height: backing.Height}
+		inner.Mask = connectionStrokeMask(box, nil, []d2target.SequenceLabelGap{gap})
+	}
 	if shadow {
 		// The visible static shadow is a sharp offset/flood composite.
 		inner.Filters = []d2scene.Filter{svgStaticShapeShadow}

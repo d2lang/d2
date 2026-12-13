@@ -70,14 +70,14 @@ func plainShapeElement(el xml.StartElement) bool {
 		case "x", "y", "rx", "ry", "cx", "cy", "d", "width", "height", "dy",
 			"fill", "stroke", "stroke-width":
 		case "class":
-			for _, class := range strings.Fields(a.Value) {
+			for class := range strings.FieldsSeq(a.Value) {
 				if class != "shape" && class != "text" && !strings.HasPrefix(class, "text-") &&
 					!strings.HasPrefix(class, "stroke-") && !strings.HasPrefix(class, "fill-") {
 					return false
 				}
 			}
 		case "style":
-			for _, property := range strings.Split(a.Value, ";") {
+			for property := range strings.SplitSeq(a.Value, ";") {
 				key, _, _ := strings.Cut(property, ":")
 				switch key {
 				case "", "stroke-width", "stroke-dasharray", "text-anchor", "font-size":

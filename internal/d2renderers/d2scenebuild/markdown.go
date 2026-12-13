@@ -127,8 +127,9 @@ func (b *builder) buildMarkdownLabelFor(
 	if err != nil {
 		return nil, fmt.Errorf("scene: %s Markdown layout: %w", object, err)
 	}
+	var badge *d2target.SequenceBadge
 	if c != nil && codestyle.IsMessageLabel(c) {
-		codestyle.StyleMessage(c, layout, &mono, ruler)
+		badge = codestyle.StyleMessage(c, layout, &mono, ruler)
 	}
 	if len(layout.Primitives) > maxMarkdownPrimitives {
 		return nil, fmt.Errorf("scene: %s Markdown primitive count %d exceeds limit %d", object, len(layout.Primitives), maxMarkdownPrimitives)
@@ -185,6 +186,13 @@ func (b *builder) buildMarkdownLabelFor(
 		if err := b.addMarkdownLinkRegion(object, index, link, primitive.LinkTitle, linkBox.Translate(d2scene.Point{X: topLeft.X, Y: topLeft.Y}).Box()); err != nil {
 			return nil, err
 		}
+	}
+	if badge != nil {
+		number, err := b.buildSequenceBadge(c, badge, 0, 0)
+		if err != nil {
+			return nil, err
+		}
+		root.Children = append(root.Children, number...)
 	}
 	return root, nil
 }

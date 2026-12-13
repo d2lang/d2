@@ -437,9 +437,10 @@ func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 				c.errorf(near.MapKey, "sequence message label.near must use outside-top, center, or outside-bottom with left, center, or right")
 			}
 		}
-		if srcDiagram.Sequence != nil && srcDiagram.Sequence.Numbered {
+		if srcDiagram.Sequence != nil && srcDiagram.Sequence.Numbered && !e.IsSequenceSeparator() {
 			numbers[srcDiagram]++
 			e.SequenceNumber = numbers[srcDiagram]
+			e.SequenceNumberStyle = srcDiagram.Sequence.NumberStyle
 		}
 	}
 	if len(c.err.Errors) == 0 {

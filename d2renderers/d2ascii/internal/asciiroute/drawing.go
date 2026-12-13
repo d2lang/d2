@@ -105,6 +105,22 @@ func drawRoutePoint(rd RouteDrawer, x, y int, sx, sy float64, segmentIndex, rout
 	// Check for corners first
 	if char, ok := corners[turnDir[key]]; ok {
 		log.Debug(rd.GetContext(), "drawing corner", slog.Int("x", x), slog.Int("y", y), slog.String("char", char), slog.String("direction", turnDir[key]))
+		// Two branches that turn onto the same port's stem share a single
+		// junction. Both segments paint their corner, so retain the join.
+		if (frmBoundary.port || toBoundary.port) && existingChar != " " && existingChar != char {
+			c := rd.GetChars()
+			for _, join := range [][3]string{
+				{c.TopLeftCorner(), c.TopRightCorner(), c.TDown()},
+				{c.BottomLeftCorner(), c.BottomRightCorner(), c.TUp()},
+				{c.TopLeftCorner(), c.BottomLeftCorner(), c.TRight()},
+				{c.TopRightCorner(), c.BottomRightCorner(), c.TLeft()},
+			} {
+				if (char == join[0] || char == join[1]) && (existingChar == join[0] || existingChar == join[1] || existingChar == join[2]) {
+					char = join[2]
+					break
+				}
+			}
+		}
 		canvas.Set(x, y, char)
 		return Point{}, false
 	}

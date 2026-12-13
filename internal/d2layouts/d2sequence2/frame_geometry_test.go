@@ -15,7 +15,7 @@ func TestFrameCaptionOverlaysActiveBarAndEmptyBranchUsesSiblingLanes(t *testing.
 	g := compile(t, `a: Client; b: Service; c; d
 a.work: Processing
 c -> a.work: start
-check: Retry on failure {shape: edge-group {branched: true}
+check: Retry on failed payment {shape: edge-group {branched: true}
  yes: Approved {a.work -> b: retry}
  no: No {}
 }
@@ -38,6 +38,26 @@ a.work -> c: done`)
 		guard := obj(t, g, name)
 		if guard.TopLeft.X < frame.TopLeft.X || guard.TopLeft.X+guard.Width > frame.TopLeft.X+frame.Width {
 			t.Fatalf("guard %s at %v escapes frame %v", name, guard.Box, frame.Box)
+		}
+	}
+	finiteBounds(t, g)
+}
+
+func TestFrameTitleFallback(t *testing.T) {
+	g := compile(t, `a; b; c
+first: Short {shape: edge-group; a -> c}
+a -> b.active
+busy: Short {shape: edge-group; a -> c}
+b.active -> a
+long: This title is much wider than two short lanes {shape: edge-group; a -> b}
+placed: Short {shape: edge-group; label.near: top-right; a -> c}
+last: Short {shape: edge-group; a -> c}`)
+	for id, want := range map[string]label.Position{
+		"first": label.BorderTopCenter, "busy": label.InsideTopLeft, "long": label.InsideTopLeft,
+		"placed": label.InsideTopRight, "last": label.BorderTopCenter,
+	} {
+		if got := *obj(t, g, id).LabelPosition; got != want.String() {
+			t.Errorf("%s position = %s, want %s", id, got, want.String())
 		}
 	}
 	finiteBounds(t, g)

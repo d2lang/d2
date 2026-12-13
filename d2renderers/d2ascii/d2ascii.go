@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -61,11 +62,10 @@ func Render(ctx context.Context, diagram *d2target.Diagram, opts *RenderOpts) ([
 	return NewASCIIartist().Render(ctx, diagram, opts)
 }
 
-func (a *ASCIIartist) getBoundary(s d2target.Shape) (asciiroute.Point, asciiroute.Point) {
-
+func (a *ASCIIartist) getBoundary(s d2target.Shape, xOffset, yOffset int) (asciiroute.Point, asciiroute.Point) {
 	// For multiple shapes, expand boundary to match the expanded rendering
-	posX := float64(s.Pos.X)
-	posY := float64(s.Pos.Y)
+	posX := float64(s.Pos.X + xOffset)
+	posY := float64(s.Pos.Y + yOffset)
 	width := float64(s.Width)
 	height := float64(s.Height)
 
@@ -120,7 +120,8 @@ func (a *ASCIIartist) getBoundary(s d2target.Shape) (asciiroute.Point, asciirout
 }
 
 type routeDrawer struct {
-	a *ASCIIartist
+	a                *ASCIIartist
+	xOffset, yOffset int
 }
 
 func (r routeDrawer) GetCanvas() *asciicanvas.Canvas { return r.a.canvas }
@@ -131,7 +132,10 @@ func (r routeDrawer) GetFontHeight() float64         { return r.a.fh }
 func (r routeDrawer) GetScale() float64              { return r.a.scale }
 func (r routeDrawer) GetContext() context.Context    { return r.a.ctx }
 func (r routeDrawer) GetBoundaryForShape(s d2target.Shape) (asciiroute.Point, asciiroute.Point) {
-	return r.a.getBoundary(s)
+	if s.PortMarker != "" {
+		return r.a.portBounds(s, r.xOffset, r.yOffset)
+	}
+	return r.a.getBoundary(s, r.xOffset, r.yOffset)
 }
 func (r routeDrawer) CalibrateXY(x, y float64) (float64, float64) {
 	return r.a.calibrateXY(x, y)
@@ -149,17 +153,50 @@ func NewASCIIartist() *ASCIIartist {
 	return artist
 }
 
-func (a *ASCIIartist) labelGridSize(text string) (width, height float64) {
-	columns, rows := 0, 0
+func labelCells(text string) (columns, rows int) {
 	for line := range strings.SplitSeq(text, "\n") {
 		columns = max(columns, utf8.RuneCountInString(line))
 		rows++
 	}
+	return columns, rows
+}
+
+func (a *ASCIIartist) labelGridSize(text string) (width, height float64) {
+	columns, rows := labelCells(text)
 	return float64(columns) * a.fw, float64(rows) * a.fh
+}
+
+// Port captions share their owner's fixed grid with routes. A narrow
+// proportional label can occupy more terminal columns than its box. Fit
+// these columns before rounding any of the endpoints or borders.
+func (a *ASCIIartist) fitPortCaptions(diagram *d2target.Diagram) {
+	for i := range diagram.Shapes {
+		s := &diagram.Shapes[i]
+		if s.PortMarker == "" || s.Label == "" || s.Opacity == 0 {
+			continue
+		}
+		cols, _ := labelCells(s.Label)
+		// An inset caption can use its padding. A tab needs a border on both sides.
+		width, cells := s.LabelWidth, cols-asciishapes.MinLabelPadding
+		if s.PortMarker == "tab" {
+			width, cells = s.Width, cols+2
+		}
+		if width > 0 && cells > 0 {
+			a.fw = min(a.fw, max(1, float64(width)/float64(cells)))
+		}
+	}
 }
 
 func (a *ASCIIartist) calculateExtendedBounds(diagram *d2target.Diagram) (tl, br d2target.Point) {
 	tl, br = diagram.NestedBoundingBox()
+	for i := range diagram.Shapes {
+		s := &diagram.Shapes[i]
+		if s.PortMarker == "tab" && s.Opacity > 0 {
+			start, _ := a.portBounds(*s, 0, 0)
+			tl.X = min(tl.X, int(math.Floor(float64(start.X)*a.fw/a.scale)))
+			tl.Y = min(tl.Y, int(math.Floor(float64(start.Y)*a.fh/a.scale)))
+		}
+	}
 
 	for _, conn := range diagram.Connections {
 		if conn.Label != "" && len(conn.Route) > 1 {
@@ -266,8 +303,11 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	}
 	originalChars := a.chars
 	a.chars = chars
+	originalFW := a.fw
+	a.fitPortCaptions(diagram)
 	defer func() {
 		a.chars = originalChars
+		a.fw = originalFW
 	}()
 	xOffset := 0
 	yOffset := 0
@@ -307,15 +347,19 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	// A message and the repeated headers below it can round to the same
 	// terminal row. Keep the earliest wire on each row so the whole set
 	// of headers moves together, including lanes the wire does not cross.
-	messageRows := make(map[int]float64)
+	type messageRow struct {
+		y       float64
+		slanted bool
+	}
+	messageRows := make(map[int]messageRow)
 	// Lifelines are behind frame borders, actors and activations. Their
 	// routes already contain the gaps for notes and repeated headers.
 	for _, conn := range diagram.Connections {
 		if conn.SequenceRole == "message" && conn.Opacity > 0 {
 			for _, p := range conn.Route {
 				_, row := a.calibrateXY(0, p.Y+float64(yOffset))
-				if y, exists := messageRows[int(row)]; !exists || p.Y < y {
-					messageRows[int(row)] = p.Y
+				if wire, exists := messageRows[int(row)]; !exists || p.Y < wire.y {
+					messageRows[int(row)] = messageRow{p.Y, conn.IsSlantedMessage()}
 				}
 			}
 		}
@@ -356,9 +400,15 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	// Preserve ordinary shapes' positions in the paint order, while placing
 	// sequence frames below their contents regardless of declaration order.
 	var sequenceShapes []d2target.Shape
-	for _, shape := range diagram.Shapes {
+	var ports []*d2target.Shape
+	portCenters := make(map[string]*geo.Point)
+	for i, shape := range diagram.Shapes {
 		if shape.SequenceRole != "" {
 			sequenceShapes = append(sequenceShapes, shape)
+		}
+		if shape.PortMarker != "" {
+			ports = append(ports, &diagram.Shapes[i])
+			portCenters[shape.ID] = portCenter(&shape, xOffset, yOffset)
 		}
 	}
 	sort.SliceStable(sequenceShapes, func(i, j int) bool {
@@ -375,6 +425,9 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			shape, sequenceShapes = sequenceShapes[0], sequenceShapes[1:]
 		}
 		if shape.SequenceRole == "branch" || (shape.SequenceRole != "" && shape.Opacity == 0) {
+			continue
+		}
+		if shape.PortMarker != "" {
 			continue
 		}
 		// The text grid draws the frame caption at its layout anchor after the
@@ -420,6 +473,18 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			asciishapes.DrawBorder(shapeCtx, x, y, x+w, y+h)
 			continue
 		}
+		// Round each side independently. The usual rectangle adjustments for
+		// centering a label can shift the border a cell away from its ports.
+		if shape.Type == d2target.ShapeRectangle && slices.ContainsFunc(ports, func(p *d2target.Shape) bool {
+			return p.Level == shape.Level+1 && strings.HasPrefix(p.ID, shape.ID+".")
+		}) {
+			left, top := a.calibrateXY(float64(adjustedX), float64(adjustedY))
+			right, bottom := a.calibrateXY(float64(adjustedX+shape.Width), float64(adjustedY+shape.Height))
+			x, y, r, b := int(left), int(top), int(right), int(bottom)
+			asciishapes.DrawBorder(shapeCtx, x, y, r, b)
+			asciishapes.DrawShapeLabel(shapeCtx, x, y, r, b, r-x, b-y, shape.Label, shape.LabelPosition)
+			continue
+		}
 		originalWidth := shape.Width
 		adjustedWidth := shape.Width
 		if preserveWidth && shape.Label != "" {
@@ -442,8 +507,14 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			drawY = a.sequenceHeaderTop(shape, yOffset)
 		} else if shape.SequenceRole == "repeat" {
 			_, row := a.calibrateXY(0, drawY)
-			if y, exists := messageRows[int(row)]; exists && y < float64(shape.Pos.Y) {
+			if wire, exists := messageRows[int(row)]; exists && wire.y < float64(shape.Pos.Y) {
 				drawY = (row + 1) * a.fh / a.scale
+			}
+		} else if shape.SequenceRole == "group" {
+			// A delayed arrival can round onto the frame's bottom rule.
+			_, top, _, height := shapeCtx.Calibrate(drawX, drawY, drawWidth, drawHeight)
+			if wire := messageRows[top+height]; wire.slanted && wire.y < float64(shape.Pos.Y+shape.Height) {
+				drawHeight += a.fh / a.scale
 			}
 		}
 
@@ -531,9 +602,32 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			conn.Route = route
 			if conn.SequenceRole == "message" {
 				conn.Label = ""
+				// Step midway between lifelines so the arrow meets the
+				// receiver horizontally instead of running down its span.
+				if conn.IsSlantedMessage() {
+					mid := (route[0].X + route[1].X) / 2
+					conn.Route = []*geo.Point{route[0], geo.NewPoint(mid, route[0].Y), geo.NewPoint(mid, route[1].Y), route[1]}
+				}
 			}
-			asciiroute.DrawRoute(routeDrawer{a: a}, conn)
+			drawer := routeDrawer{a: a}
+			src, dst := portCenters[conn.Src], portCenters[conn.Dst]
+			if len(route) >= 2 && (src != nil || dst != nil) {
+				// Clip at the terminal marker's grid boundary, even if the
+				// original pixel endpoint rounded just outside it. Otherwise a
+				// shared port's previous wire can push the next arrow past its bend.
+				drawer.xOffset, drawer.yOffset = xOffset, yOffset
+				if src != nil {
+					route[0] = src
+				}
+				if dst != nil {
+					route[len(route)-1] = dst
+				}
+			}
+			asciiroute.DrawRoute(drawer, conn)
 		}
+	}
+	for _, port := range ports {
+		a.drawPort(*port, xOffset, yOffset, opts.Charset)
 	}
 	for _, s := range diagram.Shapes {
 		if (s.SequenceRole == "branch" || s.SequenceRole == "group" || s.SequenceRole == "span") && s.Opacity > 0 && s.Label != "" && color.PaintVisibleThroughout(s.GetFontColor()) {
@@ -587,6 +681,14 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		_, bottom := a.calibrateXY(0, max(first, last)+float64(yOffset))
 		above := at.Y+float64(c.LabelHeight) <= min(first, last)
 		below := at.Y >= max(first, last)
+		if c.IsSlantedMessage() && !label.FromString(c.LabelPosition).IsOnEdge() {
+			// A caption clear of a diagonal can still cover the step.
+			// Keep it on the chosen side of both horizontal segments.
+			xCenter := at.X + float64(c.LabelWidth)/2
+			fraction := (xCenter - c.Route[0].X) / (c.Route[1].X - c.Route[0].X)
+			above = at.Y+float64(c.LabelHeight)/2 < first+fraction*(last-first)
+			below = !above
+		}
 		insertAt := y
 		if above {
 			y = min(y, int(top)-strings.Count(c.Label, "\n")-1)
@@ -605,6 +707,54 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		}
 	}
 	return a.canvas.ToByteArrayContext(ctx, a.chars, opts.MaxCells)
+}
+
+func portCenter(s *d2target.Shape, xOffset, yOffset int) *geo.Point {
+	return geo.NewPoint(float64(s.Pos.X+xOffset)+float64(s.Width)/2, float64(s.Pos.Y+yOffset)+float64(s.Height)/2)
+}
+
+// Only a tab grows to contain its caption. Otherwise the endpoint is one
+// cell on the owner's border, regardless of the length of the caption.
+func (a *ASCIIartist) portBounds(s d2target.Shape, xOffset, yOffset int) (asciiroute.Point, asciiroute.Point) {
+	center := portCenter(&s, xOffset, yOffset)
+	x, y := a.calibrateXY(center.X, center.Y)
+	at := asciiroute.Point{X: int(x), Y: int(y)}
+	if s.PortMarker != "tab" {
+		return at, at
+	}
+	cols, rows := labelCells(s.Label)
+	at.X -= cols/2 + 1
+	at.Y -= rows/2 + 1
+	return at, asciiroute.Point{X: at.X + cols + 1, Y: at.Y + rows + 1}
+}
+
+func (a *ASCIIartist) drawPort(s d2target.Shape, xOffset, yOffset int, chars Charset) {
+	if s.Opacity == 0 {
+		return
+	}
+	at, end := a.portBounds(s, xOffset, yOffset)
+	switch s.PortMarker {
+	case "tab":
+		ctx := &asciishapes.Context{Canvas: a.canvas, Chars: a.chars}
+		asciishapes.DrawBorder(ctx, at.X, at.Y, end.X, end.Y)
+		if color.PaintVisibleThroughout(s.GetFontColor()) {
+			a.canvas.DrawLabel(at.X+1, at.Y+1, s.Label)
+		}
+		return
+	case "square":
+		marker := "□"
+		if chars == ASCII {
+			marker = "o"
+		}
+		a.canvas.Set(at.X, at.Y, marker)
+	}
+	if s.Label != "" && color.PaintVisibleThroughout(s.GetFontColor()) {
+		// Keep a column of clearance on either side of the marker.
+		box := geo.NewBox(geo.NewPoint(float64(at.X-1), float64(at.Y)), 3, 1)
+		cols, rows := labelCells(s.Label)
+		p := label.FromString(s.LabelPosition).GetPointOnBox(box, 0, float64(cols), float64(rows))
+		a.canvas.DrawLabel(int(p.X), int(p.Y), s.Label)
+	}
 }
 
 // Keep explicit solid lines, endpoint labels, self-loops, and dashed replies
