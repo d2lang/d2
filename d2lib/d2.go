@@ -76,6 +76,11 @@ type CompileOptions struct {
 	// default so custom resolvers retain their existing per-board behavior.
 	LayoutReuse bool
 
+	// LayoutCache also allows an editor to reuse one TALA layout between
+	// calls to Compile. Requires LayoutReuse and the same built-in layout
+	// and router settings for the lifetime of the cache.
+	LayoutCache *LayoutCache
+
 	// LayoutContinuations supplies optional refinements for related boards,
 	// keyed by lowercase layout engine name. Independent layers start fresh.
 	LayoutContinuations map[string]d2graph.LayoutContinuation
@@ -276,13 +281,19 @@ func cloneGraphDataValue(value interface{}) interface{} {
 func compile(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOptions, config *d2target.Config) (*d2target.Diagram, map[*d2target.Diagram]bool, error) {
 	tweenPlanned := make(map[*d2target.Diagram]bool)
 	prepared := make(map[*d2graph.Graph]bool)
-	d, _, err := compileBoard(ctx, g, compileOpts, config, boardLayoutBase{}, false, tweenPlanned, prepared)
+	var base boardLayoutBase
+	if compileOpts.LayoutCache != nil && compileOpts.LayoutReuse && compileOpts.Layout != nil && strings.EqualFold(*compileOpts.Layout, "tala") &&
+		g.IsWholeLayout() && len(g.Layers) == 0 && len(g.Steps) == 0 && len(g.Scenarios) == 0 && len(g.TweenFrames) == 0 {
+		base.cache = compileOpts.LayoutCache
+	}
+	d, _, err := compileBoard(ctx, g, compileOpts, config, base, false, tweenPlanned, prepared)
 	return d, tweenPlanned, err
 }
 
 // Scenarios keep their parent's coordinate frame even as their paint moves
 // between alternatives. Steps can carry layout forward through their samples.
 type boardLayoutBase struct {
+	cache          *LayoutCache // Only set on the root of an independent single-board compile.
 	graph          *d2graph.Graph
 	tweenFrom      *d2graph.Graph // Playback predecessor of g.TweenFrames.
 	geometry       *layoutGeometry
@@ -459,6 +470,9 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 			if err != nil {
 				reservation.restore()
 				return nil, nil, err
+			}
+			if base.cache != nil {
+				coreLayout = base.cache.wrap(g, coreLayout)
 			}
 			graphInfo := d2layouts.NestedGraphInfo(g.Root)
 			if compileOpts.SequenceWidth != nil && standaloneSequence(g) {

@@ -10,12 +10,49 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 )
+
+// LayoutCache holds a single board's measured layout inputs and a private
+// copy of its geometry. Its zero value is ready for use. Keep one per editing
+// session and discard it when the layout settings change. It is safe for
+// concurrent use and must not be copied after first use.
+type LayoutCache struct {
+	last atomic.Pointer[layoutGeometry]
+}
+
+// Cache only the core layout. LayoutNested still extracts and positions
+// detached near objects on each edit. Other nested layouts use extra
+// constraints that are not represented in the measured graph.
+func (cache *LayoutCache) wrap(root *d2graph.Graph, layout d2graph.LayoutGraph) d2graph.LayoutGraph {
+	return func(ctx context.Context, g *d2graph.Graph) error {
+		hints := nestedhints.LayoutHintsFromContext(ctx, g)
+		if g != root || ctx.Err() != nil || (hints != nil && !hints.OnlyDetachedNears) || (!g.IsWholeLayout() && hints == nil) {
+			return layout(ctx, g)
+		}
+		sig, ok, err := layoutSignature(g, "tala", false, true)
+		if err != nil || !ok {
+			return layout(ctx, g)
+		}
+		if cache.last.Load().apply(g, sig, "") {
+			return ctx.Err()
+		}
+		if err := layout(ctx, g); err != nil {
+			return err
+		}
+		if ctx.Err() == nil {
+			cache.last.Store(captureLayoutGeometry(g, sig, false, nil))
+		}
+		return ctx.Err()
+	}
+}
 
 // layoutInputSignature is an exact, length-delimited encoding of the graph
 // fields consumed by D2's layout pipeline. It is captured after theme and text
@@ -37,6 +74,7 @@ type talaSignatureFlags struct {
 	noEdges     bool
 	anyPinned   bool
 	hasSelfLoop bool
+	backgrounds map[*d2graph.Object]bool // non-nil for an editor revision
 }
 
 func talaEdgeStyleKey(s d2graph.Style) string {
@@ -63,6 +101,10 @@ func talaEdgeStyleKey(s d2graph.Style) string {
 }
 
 func newLayoutInputSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels bool) (layoutInputSignature, bool, error) {
+	return layoutSignature(g, engine, ignoreEndpointLabels, false)
+}
+
+func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revision bool) (layoutInputSignature, bool, error) {
 	engine = strings.ToLower(engine)
 	if !supportsLayoutReuse(g, engine) {
 		return "", false, nil
@@ -91,6 +133,12 @@ func newLayoutInputSignature(g *d2graph.Graph, engine string, ignoreEndpointLabe
 	b.writeString(engine)
 	b.writeBool(ignoreEndpointLabels)
 	b.writeInt(g.RootLevel)
+	if revision {
+		b.writeBool(g.IsPartialLayout)
+		_, hasSeeds := g.Data["tala-seeds"]
+		b.writeBool(hasSeeds)
+		talaFlags.backgrounds = revisionPaintInputs(g)
+	}
 	if talaFlags.enabled {
 		if err := b.writeJSON(g.Data["tala-seeds"]); err != nil {
 			return "", false, err
@@ -132,6 +180,10 @@ func newLayoutInputSignature(g *d2graph.Graph, engine string, ignoreEndpointLabe
 	}
 	b.writeInt(len(edges))
 	for _, edge := range edges {
+		// Equal-size captions can change which TALA tracks are shared.
+		if revision {
+			b.writeString(edge.Label.Value)
+		}
 		styleClass := 0
 		if edgeStyleClasses != nil {
 			key := talaEdgeStyleKey(edge.Style)
@@ -146,6 +198,30 @@ func newLayoutInputSignature(g *d2graph.Graph, engine string, ignoreEndpointLabe
 		}
 	}
 	return layoutInputSignature(b.String()), true, nil
+}
+
+// TALA can treat an unpainted box, or one matching its background,
+// as an invisible spacer. Only the paint of potential spacers and their
+// backgrounds matters for this decision. Walk each ancestor at most once.
+func revisionPaintInputs(g *d2graph.Graph) map[*d2graph.Object]bool {
+	backgrounds := make(map[*d2graph.Object]bool)
+	for _, obj := range g.Objects {
+		if obj.Icon != nil {
+			continue
+		}
+		if obj.Label.Value != "" {
+			if obj.Style.FontColor == nil {
+				continue
+			}
+			if paint, ok := color.ParseRGBA(obj.Style.FontColor.Value); ok && paint.A != 0 {
+				continue
+			}
+		}
+		for bg := obj; bg != nil && !backgrounds[bg]; bg = bg.Parent {
+			backgrounds[bg] = true
+		}
+	}
+	return backgrounds
 }
 
 // Sequence, grid, constant-near, and TALA sequence-step layouts can synthesize
@@ -244,7 +320,13 @@ func (b *layoutSignatureBuilder) writeObject(obj *d2graph.Object, tala talaSigna
 		b.writeOptionalScalar(obj.Style.Shadow)
 		b.writeBool(isZeroOpacityScalar(obj.Style.Opacity))
 		b.writeBool(isDefaultOpacityOne(obj.Style.Opacity))
-		if obj.Label.Value == "" && obj.Icon == nil {
+		if tala.backgrounds != nil {
+			b.writeBool(obj.Annotation != nil)
+			b.writeBool(obj.LabelFill != nil)
+			b.writeOptionalScalar(obj.Style.FontColor)
+			b.writeBool(tala.backgrounds[obj])
+		}
+		if (obj.Label.Value == "" && obj.Icon == nil) || tala.backgrounds[obj] {
 			b.writeOptionalScalar(obj.Style.Fill)
 			b.writeOptionalScalar(obj.Style.Stroke)
 			b.writeOptionalScalar(obj.Style.Opacity)

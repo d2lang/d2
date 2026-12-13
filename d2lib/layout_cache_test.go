@@ -1,0 +1,207 @@
+package d2lib
+
+import (
+	"bytes"
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/textmeasure"
+)
+
+func previewOptions(t *testing.T, cache *LayoutCache, calls *int) *CompileOptions {
+	t.Helper()
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := "tala"
+	return &CompileOptions{
+		Layout: &engine, Ruler: ruler, LayoutReuse: true, LayoutCache: cache,
+		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
+			return func(ctx context.Context, g *d2graph.Graph) error {
+				(*calls)++
+				return d2talalayout.DefaultLayout(ctx, g)
+			}, nil
+		},
+		RouterResolver: func(string) (d2graph.RouteEdges, error) { return d2talalayout.RouteEdges, nil },
+	}
+}
+
+const previewSource = "a.style.fill: red\na -> b: sends\nb -> c\n"
+
+func TestLayoutCacheEdit(t *testing.T) {
+	var cache LayoutCache
+	compile := func(source string, cache *LayoutCache, wantCalls int) (*d2target.Diagram, *d2graph.Graph) {
+		t.Helper()
+		calls := 0
+		d, g, err := Compile(context.Background(), source, previewOptions(t, cache, &calls))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if calls != wantCalls {
+			t.Fatalf("layout called %d times, want %d", calls, wantCalls)
+		}
+		return d, g
+	}
+	_, g := compile(previewSource, &cache, 1)
+	for _, color := range []string{"blue", "green", "red"} {
+		// Neither the first result nor a replay may share writable data with future edits.
+		g.Objects[0].TopLeft.X += 500
+		g.Edges[0].Route[0].Y -= 100
+		source := strings.Replace(previewSource, "red", color, 1)
+		got, replayed := compile(source, &cache, 0)
+		want, fresh := compile(source, nil, 1)
+		assertExactDiagramAndSVG(t, got, want)
+		a, err := d2graph.SerializeGraph(replayed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := d2graph.SerializeGraph(fresh)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(a, b) {
+			t.Fatal("geometry replay changed the compiled graph")
+		}
+		g = replayed
+	}
+}
+
+func TestLayoutCacheMiss(t *testing.T) {
+	var cache LayoutCache
+	calls := 0
+	if _, _, err := Compile(context.Background(), previewSource, previewOptions(t, &cache, &calls)); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, change string }{
+		{"size", "a.width: 360"},
+		{"text", "b: another label"},
+		{"edge", "a -> c"},
+		{"direction", "direction: right"},
+		{"hierarchy", "shape: hierarchy"},
+		{"seed", "vars: {d2-config: {data: {tala-seeds: [7]}}}"},
+		{"arrowhead", "(a -> b)[0].target-arrowhead.label: endpoint"},
+		{"board", "layers: {next: {x -> y}}"},
+		{"disabled", ""},
+		{"other-engine", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Each case starts from the exact same warmed entry.
+			var c LayoutCache
+			c.last.Store(cache.last.Load())
+			calls := 0
+			opts := previewOptions(t, &c, &calls)
+			if tc.name == "disabled" {
+				opts.LayoutReuse = false
+			}
+			if tc.name == "other-engine" {
+				*opts.Layout = "dagre"
+			}
+			if _, _, err := Compile(context.Background(), previewSource+tc.change, opts); err != nil {
+				t.Fatal(err)
+			}
+			if calls == 0 {
+				t.Fatal("unexpected geometry replay")
+			}
+			if (tc.change == "" || tc.name == "board") && c.last.Load() != cache.last.Load() {
+				t.Fatal("ineligible board evicted a valid entry")
+			}
+		})
+	}
+}
+
+func TestLayoutCacheIsolation(t *testing.T) {
+	var c LayoutCache
+	calls := 0
+	if _, _, err := Compile(context.Background(), previewSource, previewOptions(t, &c, &calls)); err != nil {
+		t.Fatal(err)
+	}
+	original := c.last.Load()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, _, err := Compile(ctx, previewSource, previewOptions(t, &c, &calls)); err == nil {
+		t.Fatal("cache hid cancellation")
+	}
+	if _, _, err := Compile(context.Background(), "a -> ", previewOptions(t, &c, &calls)); err == nil {
+		t.Fatal("cache hid parse error")
+	}
+	if c.last.Load() != original {
+		t.Fatal("a failed edit evicted a valid entry")
+	}
+	for _, change := range []string{"", "a -> d", "c -> e", "# comment"} {
+		t.Run("concurrent", func(t *testing.T) {
+			t.Parallel()
+			input := previewSource + change
+			calls := 0
+			d, _, err := Compile(context.Background(), input, previewOptions(t, &c, &calls))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, _, err := Compile(context.Background(), input, previewOptions(t, nil, &calls))
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertExactDiagramAndSVG(t, d, want)
+		})
+	}
+}
+
+func TestLayoutCacheDetachedNear(t *testing.T) {
+	var cache LayoutCache
+	var calls int
+	original := previewSource + "note: Top { near: top-center }"
+	if _, _, err := Compile(context.Background(), original, previewOptions(t, &cache, &calls)); err != nil {
+		t.Fatal(err)
+	}
+	calls = 0
+	edited := previewSource + "note: New caption { near: bottom-right }"
+	got, _, err := Compile(context.Background(), edited, previewOptions(t, &cache, &calls))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reusedCalls := calls
+	calls = 0
+	want, _, err := Compile(context.Background(), edited, previewOptions(t, nil, &calls))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reusedCalls+1 != calls {
+		t.Fatalf("expected to reuse just the main graph, got %d calls vs %d fresh", reusedCalls, calls)
+	}
+	assertExactDiagramAndSVG(t, got, want)
+}
+
+func TestLayoutCacheInvisibleSpacer(t *testing.T) {
+	var c LayoutCache
+	for _, color := range []string{"red", "green"} {
+		input := "box: { style.fill: " + color + "; spacer: {style.font-color: transparent; style.fill: red; style.stroke: red}; a -> b }"
+		calls := 0
+		if _, _, err := Compile(context.Background(), input, previewOptions(t, &c, &calls)); err != nil {
+			t.Fatal(err)
+		}
+		if calls != 1 {
+			t.Fatal("background change could affect spacer visibility")
+		}
+	}
+}
+
+func TestLayoutCacheLeavesStructuralLayoutsAlone(t *testing.T) {
+	for _, source := range []string{
+		"shape: sequence_diagram\na -> b\n",
+		"grid-columns: 2\na\nb\n",
+		"a.shape: step\nb.shape: step\na -> b\n",
+	} {
+		var c LayoutCache
+		calls := 0
+		if _, _, err := Compile(context.Background(), source, previewOptions(t, &c, &calls)); err != nil {
+			t.Fatal(err)
+		}
+		if c.last.Load() != nil {
+			t.Fatalf("unexpected entry for %q", source)
+		}
+	}
+}
