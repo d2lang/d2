@@ -33,6 +33,21 @@ func previewOptions(t *testing.T, cache *LayoutCache, calls *int) *CompileOption
 
 const previewSource = "a.style.fill: red\na -> b: sends\nb -> c\n"
 
+func assertCachedGraph(t *testing.T, got, want *d2graph.Graph) {
+	t.Helper()
+	a, err := d2graph.SerializeGraph(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := d2graph.SerializeGraph(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(a, b) {
+		t.Fatal("the cached graph differs from a fresh compile")
+	}
+}
+
 func TestLayoutCacheEdit(t *testing.T) {
 	var cache LayoutCache
 	compile := func(source string, cache *LayoutCache, wantCalls int) (*d2target.Diagram, *d2graph.Graph) {
@@ -56,17 +71,7 @@ func TestLayoutCacheEdit(t *testing.T) {
 		got, replayed := compile(source, &cache, 0)
 		want, fresh := compile(source, nil, 1)
 		assertExactDiagramAndSVG(t, got, want)
-		a, err := d2graph.SerializeGraph(replayed)
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, err := d2graph.SerializeGraph(fresh)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(a, b) {
-			t.Fatal("geometry replay changed the compiled graph")
-		}
+		assertCachedGraph(t, replayed, fresh)
 		g = replayed
 	}
 }
@@ -224,17 +229,7 @@ func TestLayoutCacheUndo(t *testing.T) {
 			t.Fatal(err)
 		}
 		assertExactDiagramAndSVG(t, d, want)
-		a, err := d2graph.SerializeGraph(g)
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, err := d2graph.SerializeGraph(fresh)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(a, b) {
-			t.Fatal("undo changed graph geometry")
-		}
+		assertCachedGraph(t, g, fresh)
 	}
 	compile("", false)
 	compile("a.width: 240", false)
@@ -275,17 +270,7 @@ func TestLayoutCacheFusedTransitions(t *testing.T) {
 			t.Fatal(err)
 		}
 		assertExactDiagramAndSVG(t, got, want)
-		a, err := d2graph.SerializeGraph(graph)
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, err := d2graph.SerializeGraph(fresh)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(a, b) {
-			t.Fatalf("graph differs after replaying transitions for %q", suffix)
-		}
+		assertCachedGraph(t, graph, fresh)
 	}
 	var c LayoutCache
 	var calls int
@@ -297,5 +282,34 @@ func TestLayoutCacheFusedTransitions(t *testing.T) {
 		if calls == 0 {
 			t.Fatalf("reused a step row after %q", change)
 		}
+	}
+}
+
+func TestLayoutCacheVisibleRecolor(t *testing.T) {
+	for _, example := range []string{
+		"box: {style.fill: red; spacer: {style.font-color: transparent; style.fill: blue; style.stroke: blue}; a -> b}",
+		"a: {shape: step; style.fill: red}\nb.shape: step\na -> b",
+		"a: \"\" {style.fill: red}\na -> b",
+	} {
+		var c LayoutCache
+		calls := 0
+		if _, _, err := Compile(t.Context(), example, previewOptions(t, &c, &calls)); err != nil {
+			t.Fatal(err)
+		}
+		edit := strings.Replace(example, "red", "green", 1)
+		calls = 0
+		d, replayed, err := Compile(t.Context(), edit, previewOptions(t, &c, &calls))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if calls != 0 {
+			t.Fatalf("recomputed a layout despite unchanged visibility for %q", example)
+		}
+		fresh, want, err := Compile(t.Context(), edit, previewOptions(t, nil, &calls))
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertExactDiagramAndSVG(t, d, fresh)
+		assertCachedGraph(t, replayed, want)
 	}
 }

@@ -14,8 +14,8 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/internal/color"
 	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
+	"github.com/d2lang/d2/internal/d2layouts/talapaint"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -146,7 +146,7 @@ type talaSignatureFlags struct {
 	noEdges     bool
 	anyPinned   bool
 	hasSelfLoop bool
-	backgrounds map[*d2graph.Object]bool // non-nil for an editor revision
+	visibility  *talapaint.Visibility // non-nil for an editor revision
 }
 
 func talaEdgeStyleKey(s d2graph.Style) string {
@@ -209,7 +209,7 @@ func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revi
 		b.writeBool(g.IsPartialLayout)
 		_, hasSeeds := g.Data["tala-seeds"]
 		b.writeBool(hasSeeds)
-		talaFlags.backgrounds = revisionPaintInputs(g)
+		talaFlags.visibility = talapaint.New(g)
 	}
 	if talaFlags.enabled {
 		if err := b.writeJSON(g.Data["tala-seeds"]); err != nil {
@@ -255,7 +255,9 @@ func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revi
 		// Equal-size captions can change which TALA tracks are shared.
 		if revision {
 			b.writeString(edge.Label.Value)
+			b.writeBool(edge.Annotation != nil)
 			b.writeBool(edge.Style == (d2graph.Style{}))
+			b.writeBool(edge.Style == (d2graph.Style{StrokeWidth: edge.Style.StrokeWidth}))
 		}
 		styleClass := 0
 		if edgeStyleClasses != nil {
@@ -271,30 +273,6 @@ func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revi
 		}
 	}
 	return layoutInputSignature(b.String()), true, nil
-}
-
-// TALA can treat an unpainted box, or one matching its background,
-// as an invisible spacer. Only the paint of potential spacers and their
-// backgrounds matters for this decision. Walk each ancestor at most once.
-func revisionPaintInputs(g *d2graph.Graph) map[*d2graph.Object]bool {
-	backgrounds := make(map[*d2graph.Object]bool)
-	for _, obj := range g.Objects {
-		if obj.Icon != nil {
-			continue
-		}
-		if obj.Label.Value != "" {
-			if obj.Style.FontColor == nil {
-				continue
-			}
-			if paint, ok := color.ParseRGBA(obj.Style.FontColor.Value); ok && paint.A != 0 {
-				continue
-			}
-		}
-		for bg := obj; bg != nil && !backgrounds[bg]; bg = bg.Parent {
-			backgrounds[bg] = true
-		}
-	}
-	return backgrounds
 }
 
 // Sequence diagrams, grids and constant-near layouts can rewrite graph
@@ -392,16 +370,23 @@ func (b *layoutSignatureBuilder) writeObject(obj *d2graph.Object, tala talaSigna
 		b.writeOptionalScalar(obj.Style.Shadow)
 		b.writeBool(isZeroOpacityScalar(obj.Style.Opacity))
 		b.writeBool(isDefaultOpacityOne(obj.Style.Opacity))
-		// Step wedges use fill alpha, outline and pattern to decide
-		// whether they cover decorations and replace a connector.
-		paint := tala.backgrounds[obj] || tala.backgrounds != nil && strings.EqualFold(obj.Shape.Value, d2target.ShapeStep)
-		if tala.backgrounds != nil {
+		// Use the adapter's actual decisions. An empty caption can
+		// denote a spacer, and a transparent step may keep its edge.
+		// Recoloring a visible body need not invalidate either.
+		if v := tala.visibility; v != nil {
 			b.writeBool(obj.Annotation != nil)
 			b.writeBool(obj.LabelFill != nil)
-			b.writeOptionalScalar(obj.Style.FontColor)
-			b.writeBool(paint)
-		}
-		if (obj.Label.Value == "" && obj.Icon == nil) || paint {
+			b.writeBool(obj.Style == (d2graph.Style{FontSize: obj.Style.FontSize, Fill: obj.Style.Fill, Opacity: obj.Style.Opacity}))
+			b.writeBool(obj.Style.Opacity != nil && obj.Style.Opacity.TweenOffset != 0)
+			b.writeBool(v.Spacer(obj))
+			step := strings.EqualFold(obj.Shape.Value, d2target.ShapeStep)
+			b.writeBool(step)
+			if step {
+				covers, unpainted := v.Step(obj)
+				b.writeBool(covers)
+				b.writeBool(unpainted)
+			}
+		} else if obj.Label.Value == "" && obj.Icon == nil {
 			b.writeOptionalScalar(obj.Style.Fill)
 			b.writeOptionalScalar(obj.Style.Stroke)
 			b.writeOptionalScalar(obj.Style.Opacity)
