@@ -32,3 +32,18 @@ test("sequenceWidth wraps prose during compilation and preserves the source labe
     await d2.dispose();
   }
 }, 20000);
+
+test("Markdown and code share one inline number per message", async () => {
+  const d2 = new D2();
+  try {
+    for (const source of ['|json\n  {"id": 42}\n|', '|md\n  **Order**\n\n  ```json\n  {"id": 42}\n  ```\n|']) {
+      const input = "shape: sequence-diagram {numbered: true}\nApp -> API: " + source + "\nAPI -> App: Created";
+      const svg = await d2.renderSVG(input);
+      expect(svg).toContain("fill-N6 stroke-N4");
+      expect(svg.match(/>1\.<\/text>/g)).toHaveLength(1);
+      expect(svg).toContain(">2. Created</text>");
+    }
+  } finally {
+    await d2.dispose();
+  }
+}, 20000);
