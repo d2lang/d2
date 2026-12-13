@@ -511,13 +511,11 @@ func placeNodesOrthogonally(ctx context.Context, root *layoutgraph.Node, subgrap
 		return err
 	}
 	defer sized.release()
-	// Scores are kept across the optimize calls below; the stages between
-	// them are bracketed by begin/endExternalChanges. When boundary-wall
-	// corridor visibility is active, bypass memoization so every candidate move
-	// sees exact live sibling visibility.
-	if !anchored {
-		sized.enableScoreMemo(ctx)
-	}
+	// A wall trial fixes its wall assignments for this level. Its scores
+	// also read sibling positions and edges. The memo already invalidates on
+	// every other mover, and begin/endExternalChanges cover compaction, cluster
+	// changes and herd fences. Wall bounds only select additional candidates.
+	sized.enableScoreMemo(ctx)
 
 	proximity.SyncHerdFences(subgraph)
 	// The sized phase anneals from the temperature the sizeless phase left

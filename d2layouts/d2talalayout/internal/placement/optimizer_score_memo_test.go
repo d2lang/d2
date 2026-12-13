@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"math/rand"
+	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"
@@ -50,5 +52,40 @@ func checkScoreMemoHit(stats *scoreMemoStats, node *layoutgraph.Node, edgeAbduct
 			stats.firstMismatch = fmt.Sprintf("node %d at (%v, %v): %s", node.ID, node.TopLeft.X, node.TopLeft.Y, mismatch)
 		}
 		stats.mismatches++
+	}
+}
+
+func TestAnchoredScoresMatchLiveSiblings(t *testing.T) {
+	var on scoreMemoStats
+	verify := scoreMemoStats{verify: true}
+	for seed := int64(1); seed <= 8; seed++ {
+		place := func(stats *scoreMemoStats) string {
+			g := layoutgraph.NewGraph()
+			masks := []layoutgraph.WallMask{layoutgraph.WallTop, 0, layoutgraph.WallTop | layoutgraph.WallRight, layoutgraph.WallLeft, 0, layoutgraph.WallBottom}
+			for i, walls := range masks {
+				n := layoutgraph.NewNode(layoutgraph.EntityID(i+1), 60+10*float64(i), 50)
+				n.BoundaryWalls = walls
+				g.AddNewNodeToContainer(nil, n)
+			}
+			for _, pair := range [][2]int{{0, 1}, {1, 2}, {1, 3}, {2, 4}, {3, 4}, {4, 5}} {
+				g.Connect(g.Nodes[pair[0]], g.Nodes[pair[1]])
+			}
+			g.ComputeCellSize()
+			ctx, cancel := context.WithCancel(context.WithValue(context.Background(), scoreMemoContextKey{}, stats))
+			defer cancel()
+			if err := placeNodesOrthogonally(ctx, nil, g, nil, rand.New(rand.NewSource(seed)), nil, seed); err != nil {
+				t.Fatal(err)
+			}
+			return placedGeometry(g)
+		}
+		want := place(&scoreMemoStats{off: true})
+		for _, stats := range []*scoreMemoStats{&on, &verify} {
+			if got := place(stats); got != want {
+				t.Fatalf("seed %d placed %s, want %s", seed, got, want)
+			}
+		}
+	}
+	if on.hits == 0 || verify.hits == 0 || verify.mismatches != 0 {
+		t.Fatalf("hits %d, checked %d, mismatches %d %s", on.hits, verify.hits, verify.mismatches, verify.firstMismatch)
 	}
 }
