@@ -100,6 +100,10 @@ the others at their original indexes. If you delete `[0]` and keep `[1]`,
 the next message with those endpoints and direction gets `[2]`. Visible
 step numbers still start at 1 and skip waits.
 
+Deleting or suspending the only message to `Worker.job` also removes the
+activation that the message created. Declare `Worker.job` separately to keep
+the bar. A reply or a nested event also keeps it on the timeline.
+
 An imported group keeps its place in the timeline. Save the following
 group as `attempt.d2`.
 
@@ -157,6 +161,7 @@ audit activation on the lower leg. Use `source-arrowhead` and
 `target-arrowhead` to label the two ends. The loop grows to fit both labels.
 If you add an icon, D2 keeps it beside the step number and caption on the
 upper leg. Use `label.near: outside-bottom-center` to place them below the loop.
+A tall caption above or below the loop takes up space only on that side.
 
 ```d2
 shape: sequence-diagram
@@ -197,6 +202,7 @@ The text does not change the duration or spacing of the row. A wait never
 gets a number or advances the counter, even with a custom style or an empty label.
 
 For a pause on just one lifeline, use the same actor at both ends.
+If you add an icon, D2 centers the icon and caption together on the lifeline.
 In this [report example](examples/sequence-v2/local-wait.d2), the app
 waits while the service builds the report. The two actions share one
 row. Only the self-call gets a number.
@@ -248,10 +254,13 @@ result: Payment outcome {
 }
 ```
 
-Give each branch’s notes distinct IDs, such as `api.receipt` and `api.retry`.
-Both branches share the same actor. Declaring `api.status` as a labeled
-page in both places updates a single note at its first position.
-`d2 validate` warns about the second declaration and points to the first.
+Give each branch’s notes and events distinct IDs, such as `api.granted` and
+`api.refused`. Both branches share the same actor. If you declare
+`api.status: Granted {shape: diamond}` in one branch and
+`api.status: Refused {shape: diamond}` in another, the first diamond gets
+the second caption. `d2 validate` points to both declarations when two
+branches declare the same labeled page or give the same event conflicting
+captions or shapes. You can still override individual properties.
 
 The dotted spelling is `result.shape.branched: true`. A nested `edge-group`
 inside a branch still has its own frame. A plain frame has a one-pixel
@@ -289,7 +298,9 @@ right of the bar. If a message or frame caption would cover it, D2 tries
 the other side before opening a local gap. When an event or a repeated
 actor header covers the middle of the bar, D2 can place the caption
 near either end. An explicit `label.near` fixes its position. An inside position,
-such as `top-left`, widens the bar to fit its label:
+such as `top-left`, widens the bar to fit its label. If a message connects
+to a narrower bar inside it, D2 can move the message caption along the
+visible part of the arrow to keep the pinned label clear.
 
 ```d2
 shape: sequence-diagram
@@ -418,6 +429,12 @@ API -> App: |json
 
 Each arrow gets one number when numbering is on. The ordinal stays
 out of the Markdown and code, even when two messages share a row.
+Markdown captions get the same background as plain text where they cross
+an activation. A fenced code block keeps its own panel.
+
+For a message with only an icon, set `shape.numbered: false` on the diagram
+and omit the message caption. D2 leaves room for the icon at its
+`icon.near` position, including inside a message group.
 
 ## Spacing
 
