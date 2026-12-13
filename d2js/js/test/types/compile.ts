@@ -26,6 +26,7 @@ new D2({ workerURL: 123 });
 const request: CompileRequest = { fs: { index: source } };
 const options: CompileOptions = {
   layout: "tala",
+  layoutCache: true,
   sketch: false,
   animateDuration: 200,
   animateProgress: true,
