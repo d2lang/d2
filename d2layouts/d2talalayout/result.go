@@ -85,7 +85,7 @@ type seedResult struct {
 	elasticHerdRows      bool
 	elasticKeywordOrder  bool
 	hasMetrics           bool
-	hierarchyOptions     engine.LayoutOptions
+	hierarchyOptions     *engine.LayoutOptions
 	seed                 int64
 	bindings             translation
 	graph                *layoutgraph.Graph
@@ -93,6 +93,15 @@ type seedResult struct {
 	score                layoutScore
 	metrics              quality.Metrics
 	resumeGaps           gapReplay
+}
+
+// Most candidates have no hierarchy flags. Keep the optional settings
+// immutable and return a value copy before changing the next trial.
+func (r *seedResult) hierarchyTrialOptions() engine.LayoutOptions {
+	if r.hierarchyOptions == nil {
+		return engine.LayoutOptions{}
+	}
+	return *r.hierarchyOptions
 }
 
 // inspectQuality returns cached quality.Metrics when available for r.graph
