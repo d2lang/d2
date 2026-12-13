@@ -1505,3 +1505,20 @@ func FuzzLayoutMarkdownNative(f *testing.F) {
 		require.NoError(t, xml.Unmarshal([]byte(`<svg xmlns="http://www.w3.org/2000/svg">`+fragment+`</svg>`), &parsed))
 	})
 }
+
+func TestHighlightedCodePartialUnderline(t *testing.T) {
+	t.Parallel()
+	layout := textmeasure.MarkdownLayout{Width: 20, Height: 16, Primitives: []textmeasure.MarkdownPrimitive{
+		{Kind: textmeasure.MarkdownTextPrimitive, CodeLanguage: "json", X: 0, Y: 12, Width: 10, FontSize: 12, Text: "1"},
+		{Kind: textmeasure.MarkdownTextPrimitive, CodeLanguage: "json", X: 10, Y: 12, Width: 10, FontSize: 12, Text: ","},
+	}}
+	opts := textmeasure.MarkdownSVGOptions{CompactNumbers: true}
+	assert.Contains(t, layout.SVG(opts), "<tspan ")
+	// A partial underline paints the first token twice, with complementary
+	// clips. Both copies need the same origin to avoid moving the comma.
+	progress := 0.25
+	opts.UnderlineProgress = &progress
+	fragment := layout.SVG(opts)
+	assert.Equal(t, 2, strings.Count(fragment, `<text x="0" y="12"`))
+	assert.Contains(t, fragment, `<text x="10" y="12"`)
+}

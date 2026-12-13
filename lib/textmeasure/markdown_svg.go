@@ -473,12 +473,12 @@ func (l *MarkdownLayout) SVG(opts MarkdownSVGOptions) string {
 		}
 	}
 
-	flow := opts.FitText && !opts.PreserveTextElements && (opts.UnderlineProgress == nil || *opts.UnderlineProgress <= 0 || *opts.UnderlineProgress >= 1)
+	flow := !opts.PreserveTextElements && (opts.UnderlineProgress == nil || *opts.UnderlineProgress <= 0 || *opts.UnderlineProgress >= 1)
 	for rest := l.Primitives; len(rest) > 0; {
 		line := rest[:1]
 		// Highlighted code has a backing rect, so the viewport must still
 		// clip. Keep each line selectable as one run despite that clipping.
-		if flow || !opts.PreserveTextElements && rest[0].CodeLanguage != "" {
+		if flow && (opts.FitText || rest[0].CodeLanguage != "") {
 			line = markdownSVGLine(rest)
 		}
 		rest = rest[len(line):]
