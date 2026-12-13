@@ -1682,7 +1682,10 @@ retry:
 			lastNodeIdx = leastState.horizontalHop
 		}
 		if lastNodeIdx >= 0 {
-			lastNodeIdx &^= tiedHop
+			if lastNodeIdx&tiedReturn != 0 {
+				goto retry
+			}
+			lastNodeIdx &= hopIndex
 		}
 		leastIsSource := leastNodeIdx == sourceIdx
 
@@ -2491,7 +2494,19 @@ retry:
 			if !(maybeNewDistance < *distance) {
 				// Equal arrivals from different neighbors depend on queue
 				// order. A later improvement clears the flag with the old hop.
-				if marks != nil && maybeNewDistance == *distance && *hop >= 0 && *hop&^tiedHop != leastNodeIdx {
+				if marks != nil && maybeNewDistance == *distance && *hop >= 0 && *hop&hopIndex != leastNodeIdx {
+					// Which immediate reversal we forbid also depends on the
+					// winning predecessor. A return cannot improve a neighbor
+					// already reached more cheaply along this same axis. If
+					// either could improve, retry only if we expand this tie.
+					prior := &states[*hop&hopIndex]
+					a, b := prior.verticalDistance, leastState.verticalDistance
+					if isHorizStep {
+						a, b = prior.horizontalDistance, leastState.horizontalDistance
+					}
+					if a >= *distance || b >= *distance {
+						*hop |= tiedReturn
+					}
 					*hop |= tiedHop
 				}
 				continue
@@ -2738,10 +2753,10 @@ func (router *ovgEdgeRouter) bestRoute(
 		var vHop, hHop *OVGNode
 		if touchedBits[curr.Index>>6]&(1<<(uint(curr.Index)&63)) != 0 {
 			if entry.verticalHop >= 0 {
-				vHop = ovgNodes[entry.verticalHop&^tiedHop]
+				vHop = ovgNodes[entry.verticalHop&hopIndex]
 			}
 			if entry.horizontalHop >= 0 {
-				hHop = ovgNodes[entry.horizontalHop&^tiedHop]
+				hHop = ovgNodes[entry.horizontalHop&hopIndex]
 			}
 		}
 		if vHop != nil && hHop != nil {
@@ -2814,8 +2829,8 @@ func (router *ovgEdgeRouter) bestRoute(
 			}
 		}
 
-		// Only ties on the chosen path need the original distance and
-		// FIFO order. Off-path ties are common on symmetric grids.
+		// Traceback only cares about ties on its chosen path. Off-path
+		// ties are common on symmetric grids.
 		if next != nil && (next == vHop && entry.verticalHop&tiedHop != 0 ||
 			next == hHop && entry.horizontalHop&tiedHop != 0) {
 			return nil, errTiedHop

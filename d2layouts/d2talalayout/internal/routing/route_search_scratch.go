@@ -11,7 +11,11 @@ import (
 
 // OVG indices occupy at most 25 bits (ovgAdjIdxMask). Keep a tag on a
 // tied predecessor without enlarging the state or changing its -1 sentinel.
-const tiedHop int32 = 1 << 30
+const (
+	tiedHop    int32 = 1 << 30 // traceback may depend on FIFO order
+	tiedReturn int32 = 1 << 29 // expansion may depend on which reversal is forbidden
+	hopIndex   int32 = int32(ovgAdjIdxMask)
+)
 
 var errTiedHop = errors.New("traceback needs distance order")
 
@@ -22,8 +26,8 @@ var errTiedHop = errors.New("traceback needs distance order")
 type searchNodeState struct {
 	verticalDistance   float64
 	horizontalDistance float64
-	verticalHop        int32 // OVGNode.Index with optional tiedHop, -1 = nil
-	horizontalHop      int32 // OVGNode.Index with optional tiedHop, -1 = nil
+	verticalHop        int32 // OVGNode.Index with optional tags, -1 = nil
+	horizontalHop      int32 // OVGNode.Index with optional tags, -1 = nil
 	verticalEntry      int32 // searchPriorityQueue entryID, -1 = nil
 	horizontalEntry    int32 // searchPriorityQueue entryID, -1 = nil
 }

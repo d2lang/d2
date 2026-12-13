@@ -41,12 +41,15 @@ func TestTurnBoundMatchesDistanceOrder(t *testing.T) {
 		occupied bool
 	}{{22, 5, false}, {85, 1, false}, {17, 49, false}, {31, 21, false}, {1443, 21, true}} {
 		t.Run(fmt.Sprint(tc.seed), func(t *testing.T) {
-			checkTurnOrder(t, turnTestGraph(tc.seed, tc.jitter), tc.occupied)
+			guided, ordinary := checkTurnOrder(t, turnTestGraph(tc.seed, tc.jitter), tc.occupied)
+			if guided >= ordinary {
+				t.Errorf("guided search used %d units, ordinary search used %d", guided, ordinary)
+			}
 		})
 	}
 }
 
-// The connection from node 19 to 16 has two equal-cost ways to reach a bend
+// Connection 31 (node IDs 20 to 17) has two equal-cost ways to reach a bend
 // from opposite sides. Both paths end at the same target port.
 func TestTurnBoundInteriorTie(t *testing.T) {
 	g := layoutgraph.NewGraph()
@@ -75,12 +78,35 @@ func TestTurnBoundInteriorTie(t *testing.T) {
 	checkTurnOrder(t, g, true)
 }
 
-func checkTurnOrder(t *testing.T, g *layoutgraph.Graph, occupied bool) {
+// A tie away from the final path can still affect its cost. At an
+// intersection the search forbids stepping back to the previous node.
+// A different arrival can open a return along a previously unused axis.
+func TestTurnBoundOppositeArrivals(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	for i, box := range [][4]float64{
+		{198.5, 232, 6, 16.5}, {199.5, 680, 21, 7.5}, {420, 452.5, 22.5, 15},
+		{636, 245, 12, 31.5}, {1075, 668, 6, 30}, {199.5, 16.5, 10.5, 25.5}, {206.5, 462, 7.5, 28.5},
+	} {
+		n := g.AddNode(layoutgraph.NewNode(layoutgraph.EntityID(i+1), box[2], box[3]))
+		n.TopLeft = geo.NewPoint(box[0], box[1])
+	}
+	g.Connect(g.Nodes[0], g.Nodes[6])
+	g.Connect(g.Nodes[1], g.Nodes[2])
+	g.Connect(g.Nodes[4], g.Nodes[5])
+	g.ComputeCellSize()
+	checkTurnOrder(t, g, true)
+}
+
+// Compare routes and costs even for fixtures designed to trigger a replay.
+// Those pay for both passes and need not save work.
+func checkTurnOrder(t *testing.T, g *layoutgraph.Graph, occupied bool) (guided, ordinary uint64) {
 	t.Helper()
 	ovg, err := buildOVGFromGraph(t.Context(), g, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer ovg.recycle()
+	defer ovg.releaseSearchGraph()
 	sg := ovg.getSearchGraph()
 	ends := sg.ends
 	if len(ends) == 0 {
@@ -90,7 +116,7 @@ func checkTurnOrder(t *testing.T, g *layoutgraph.Graph, occupied bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var guided, ordinary uint64
+	defer router.releaseSearchScratch()
 	for i, e := range g.Edges {
 		before := router.work.used
 		got, cost, err := router.search(t.Context(), e)
@@ -116,12 +142,7 @@ func checkTurnOrder(t *testing.T, g *layoutgraph.Graph, occupied bool) {
 			}
 		}
 	}
-	if guided >= ordinary {
-		t.Errorf("guided search used %d units, ordinary search used %d", guided, ordinary)
-	}
-	router.releaseSearchScratch()
-	ovg.releaseSearchGraph()
-	ovg.recycle()
+	return guided, ordinary
 }
 
 func TestTurnBoundRespectsWorkLimit(t *testing.T) {
