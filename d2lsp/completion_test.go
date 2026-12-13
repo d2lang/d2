@@ -207,7 +207,7 @@ func TestGetCompletionItems(t *testing.T) {
 `,
 			line:   2,
 			column: 10,
-			want:   getShapeCompletions("shape:"),
+			want:   getShapeCompletions("child.shape:"),
 		},
 		{
 			name: "nested style map suggestions",

@@ -56,6 +56,16 @@ var shapeOptionSchemas = map[string][]ShapeOption{
 	},
 }
 
+// CanHavePorts reports whether a shape supports named ports on its boundary.
+// The compiler separately checks the enclosing scope (board, sequence, etc.).
+func CanHavePorts(shape string) bool {
+	switch CanonicalShape(shape) {
+	case "", ShapeRectangle, ShapeSquare, ShapeDiamond, ShapeHierarchy:
+		return true
+	}
+	return false
+}
+
 // ShapeOptions returns the registered scalar options in completion order.
 // Rich image and SQL table options have their own parsers.
 func ShapeOptions(shape string) []ShapeOption {

@@ -34,9 +34,7 @@ func (c *compiler) compilePort(obj *d2graph.Object, m *d2ir.Map, entries []shape
 		c.errorf(obj.Shape.MapKey, "ports are not supported inside sequence diagrams")
 		return
 	}
-	switch parent.Shape.Value {
-	case "", d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeDiamond, d2target.ShapeHierarchy:
-	default:
+	if !d2target.CanHavePorts(parent.Shape.Value) {
 		c.errorf(obj.Shape.MapKey, "shape %q cannot have ports", parent.Shape.Value)
 	}
 	if len(obj.ChildrenArray) != 0 {

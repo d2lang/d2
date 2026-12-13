@@ -154,6 +154,33 @@ gateway: {
 	require.Nil(t, explicit.Style.Fill)
 }
 
+func TestPortOptionFilterValues(t *testing.T) {
+	t.Parallel()
+	g, _, err := d2compiler.Compile("filter.d2", strings.NewReader(`
+vars: {kind: Port; hidden: ""; face: TAB}
+svc: {
+  input: ${hidden} {shape: ${kind}}
+  output.shape: PORT {side: RIGHT; marker: ${face}}
+  *: {&shape.side: AUTO; style.fill: green}
+  *: {&shape.marker: none; style.stroke: navy}
+  *: {&shape.side: right; style.fill: blue}
+  *: {&shape.marker: tab; style.stroke: red}
+  output -> input
+  (* -> *)[*]: {&src.shape.side: right; &dst.shape.marker: NONE; label: loop}
+}
+`), nil)
+	require.NoError(t, err)
+	require.Len(t, g.Edges, 1)
+	edge := g.Edges[0]
+	require.Equal(t, "loop", edge.Label.Value)
+	require.Equal(t, &d2graph.PortOptions{Side: "right", Marker: "tab"}, edge.Src.Port)
+	require.Equal(t, "blue", edge.Src.Style.Fill.Value)
+	require.Equal(t, "red", edge.Src.Style.Stroke.Value)
+	require.Equal(t, &d2graph.PortOptions{Side: "auto", Marker: "none"}, edge.Dst.Port)
+	require.Equal(t, "green", edge.Dst.Style.Fill.Value)
+	require.Equal(t, "navy", edge.Dst.Style.Stroke.Value)
+}
+
 func TestPortIgnoresSharedDimensions(t *testing.T) {
 	t.Parallel()
 	g, _, err := d2compiler.Compile("shared.d2", strings.NewReader(`

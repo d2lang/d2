@@ -2415,8 +2415,13 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 	case "constraint":
 		match = matchesConstraintFilterValue
 	}
-	if len(keyPath.Path) == 2 && d2ast.Keyword(keyPath.Path[0].Unbox()) == "shape" && strings.EqualFold(keyPath.Path[1].ScalarString(), "numbered") {
-		match = matchesNumberingFilterValue
+	if len(keyPath.Path) == 2 && d2ast.Keyword(keyPath.Path[0].Unbox()) == "shape" {
+		switch strings.ToLower(keyPath.Path[1].ScalarString()) {
+		case "numbered":
+			match = matchesNumberingFilterValue
+		case "side", "marker":
+			match = matchesPortOptionFilterValue
+		}
 	}
 	for _, f := range fa {
 		matches := evaluation.matches(f, filter, match)
@@ -2469,6 +2474,10 @@ func matchesNumberingFilterValue(value, filter d2ast.Scalar) bool {
 	return matchesCanonicalFilterValue(value, filter, d2target.CanonicalSequenceNumbering)
 }
 
+func matchesPortOptionFilterValue(value, filter d2ast.Scalar) bool {
+	return matchesCanonicalFilterValue(value, filter, strings.ToLower)
+}
+
 func matchesCanonicalFilterValue(value, filter d2ast.Scalar, canonicalize func(string) string) bool {
 	if value == nil {
 		return false
@@ -2495,7 +2504,12 @@ func (evaluation *globFilter) matchDefaultShapeOption(m *Map, keyPath *d2ast.Key
 	if shape == nil || shape.Primary() == nil {
 		return false
 	}
-	option := d2target.FindShapeOption(shape.Primary().Value.ScalarString(), path[1].ScalarString())
+	value := evaluation.scalar(shape.Primary(), false)
+	if value == nil {
+		return false
+	}
+	name := d2target.CanonicalShape(value.ScalarString())
+	option := d2target.FindShapeOption(name, path[1].ScalarString())
 	if option == nil {
 		return false
 	}
@@ -2504,7 +2518,7 @@ func (evaluation *globFilter) matchDefaultShapeOption(m *Map, keyPath *d2ast.Key
 		return matchesNumberingFilterValue(d2ast.FlatUnquotedString(def), filter)
 	}
 	// An explicitly empty label makes the default port an invisible anchor.
-	if option.Name == "marker" && d2target.CanonicalShape(shape.Primary().Value.ScalarString()) == d2target.ShapePort {
+	if option.Name == "marker" && name == d2target.ShapePort {
 		label := m.getFieldIndexed(d2ast.FlatUnquotedString("label"))
 		if label == nil || label.Primary() == nil {
 			label, _ = m.Parent().(*Field)
@@ -2514,6 +2528,9 @@ func (evaluation *globFilter) matchDefaultShapeOption(m *Map, keyPath *d2ast.Key
 				def = "none"
 			}
 		}
+	}
+	if name == d2target.ShapePort {
+		return matchesPortOptionFilterValue(d2ast.FlatUnquotedString(def), filter)
 	}
 	return matchesFilterValue(d2ast.FlatUnquotedString(def), filter)
 }
