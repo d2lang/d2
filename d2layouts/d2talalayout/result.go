@@ -75,6 +75,7 @@ type seedResult struct {
 	horizontalSource     bool
 	directionEligible    bool
 	staggeredHerd        bool
+	noHerdHoles          bool
 	keywordOrderDiffers  bool
 	centeredBranches     bool
 	elasticAllowRelayout bool

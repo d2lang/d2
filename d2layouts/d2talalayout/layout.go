@@ -196,6 +196,7 @@ func runLocalSeedOptions(
 	attempt.result.horizontalSource = orientation.SourceEligible
 	attempt.result.directionEligible = orientation.DirectionEligible
 	attempt.result.staggeredHerd = herds.Staggered
+	attempt.result.noHerdHoles = !herds.CanClose
 	attempt.result.fixedGapTargets = !tightProbe.CanDiffer
 	attempt.result.keywordOrderDiffers = keywordProbe.CanDiffer
 	attempt.result.preGapCheckpoint = preGap
