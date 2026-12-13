@@ -63,6 +63,8 @@ func (a sourcePosition) less(b sourcePosition) bool {
 
 type diagram struct {
 	graph                                                          *d2graph.Graph
+	lifetimes                                                      map[*d2graph.Object]lifetime
+	headerBottom                                                   float64
 	actors, lanes, spans, events, groups, actorGroups, checkpoints []*d2graph.Object
 	owner                                                          map[*d2graph.Object]*d2graph.Object
 	rank                                                           map[*d2graph.Object]int
@@ -103,6 +105,7 @@ func Layout(ctx context.Context, g *d2graph.Graph) error {
 		}
 		d.placeSpans()
 		d.placeNotes()
+		d.placeBoundaries()
 		d.routeEndpoints()
 		if pass > 0 || !d.clearSpanCaptions() {
 			break
@@ -176,6 +179,10 @@ func (d *diagram) collect(parent, actor *d2graph.Object, depth int) error {
 				}
 			} else {
 				d.owner[o] = actor
+				if o.SequenceBoundary {
+					d.registerBoundary(o)
+					continue
+				}
 				if o.Shape.Value == "" {
 					d.spans = append(d.spans, o)
 					d.depth[o] = depth
@@ -285,6 +292,8 @@ func (d *diagram) buildTimeline() error {
 			b := endpointLabelBounds(&c)
 			it.above, it.below = math.Max(it.above, -b.minY), math.Max(it.below, b.maxY)
 		}
+		it.reserveBoundary(e.Src)
+		it.reserveBoundary(e.Dst)
 	}
 	d.reserveSpanExtents()
 	return nil
@@ -385,7 +394,11 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) {
 			left[i] = math.Max(left[i], float64(a.LabelDimensions.Width)/2)
 			right[i] = math.Max(right[i], float64(a.LabelDimensions.Width)/2)
 		}
-		headerHeight = math.Max(headerHeight, a.Height+margin.Top+margin.Bottom+d.actorGroupDepth(a))
+		height := d.actorGroupDepth(a)
+		if d.lifetimes[a].create == nil {
+			height += a.Height + margin.Top + margin.Bottom
+		}
+		headerHeight = math.Max(headerHeight, height)
 	}
 	for _, o := range d.events {
 		i := d.rank[d.owner[o]]
@@ -464,7 +477,9 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) {
 		want := messageLabelRun(e, d.rank[d.owner[e.Src]] == hi)
 		// Messages attach to activation boundaries, not to the actor center.
 		for _, endpoint := range []*d2graph.Object{e.Src, e.Dst} {
-			if depth, ok := d.depth[endpoint]; ok {
+			if endpoint.SequenceBoundary {
+				want += endpoint.Width / 2
+			} else if depth, ok := d.depth[endpoint]; ok {
 				offset := float64(depth) * spanWidth / 2
 				if d.rank[d.owner[endpoint]] == hi {
 					offset = -offset
@@ -492,9 +507,10 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) {
 	if d.graph.Root.HasLabel() {
 		titleHeight = float64(d.graph.Root.LabelDimensions.Height) + padding
 	}
+	d.headerBottom = titleHeight + headerHeight
 	for i, a := range d.lanes {
 		margin, _ := a.Spacing()
-		a.TopLeft = geo.NewPoint(centers[i]-a.Width/2, titleHeight+headerHeight-a.Height-margin.Bottom)
+		a.TopLeft = geo.NewPoint(centers[i]-a.Width/2, d.headerBottom-a.Height-margin.Bottom)
 		a.ZIndex = 3
 	}
 }
@@ -578,8 +594,11 @@ func (d *diagram) placeTimeline() error {
 			it.above = math.Max(it.above, d.timeline[i+1].above-it.loopHeight)
 		}
 	}
-	headerBottom := 0.
+	headerBottom := d.headerBottom
 	for _, a := range d.lanes {
+		if d.lifetimes[a].create != nil {
+			continue
+		}
 		b := objectBounds(a)
 		headerBottom = math.Max(headerBottom, b.maxY)
 	}
@@ -617,6 +636,10 @@ func (d *diagram) placeTimeline() error {
 			if d.owner[e.Src] == d.owner[e.Dst] {
 				by := y + it.loopHeight
 				e.Route = []*geo.Point{geo.NewPoint(sx, y), geo.NewPoint(sx+selfTravel(e), y), geo.NewPoint(sx+selfTravel(e), by), geo.NewPoint(dx, by)}
+				if e.Src.SequenceLifetimeEvent() == "delete" {
+					// A reversed self-deletion must still arrive on the lower leg.
+					slices.Reverse(e.Route)
+				}
 				end = by
 			} else {
 				e.Route = []*geo.Point{geo.NewPoint(sx, y), geo.NewPoint(dx, y)}
@@ -803,6 +826,15 @@ func (d *diagram) routeEndpoints() {
 		}
 		e := it.edge
 		for i, o := range []*d2graph.Object{e.Src, e.Dst} {
+			if o.SequenceBoundary {
+				if i == 0 {
+					d.attachBoundary(o, e.Route[0], e.Route[1])
+				} else {
+					n := len(e.Route)
+					d.attachBoundary(o, e.Route[n-1], e.Route[n-2])
+				}
+				continue
+			}
 			if _, span := d.depth[o]; !span {
 				continue
 			}
@@ -850,14 +882,17 @@ func positionMessageLabel(e *d2graph.Edge) {
 		}
 		length := geo.Route(e.Route).Length()
 		distance := fraction * (e.Route[1].X - e.Route[0].X)
-		if bottomMessageLabel(position) {
+		upward := e.Route[0].Y > e.Route[3].Y
+		if bottomMessageLabel(position) != upward {
 			distance = length - fraction*(e.Route[2].X-e.Route[3].X)
 		}
 		percentage := distance / length
 		e.LabelPercentage = &percentage
-		// The top leg points right and the bottom leg points left. The
-		// route-relative top side is outside the loop on both legs.
+		// The outside of both horizontal legs depends on the loop direction.
 		position = label.UnlockedTop
+		if upward {
+			position = label.UnlockedBottom
+		}
 	} else if len(e.Route) == 2 && e.Route[0].X > e.Route[1].X {
 		position = position.Mirrored()
 	}
@@ -1103,6 +1138,10 @@ func (d *diagram) placeCheckpoints() {
 		}
 		b := emptyBounds()
 		for _, actor := range d.actors {
+			life := d.lifetimes[actor]
+			if life.create != nil && life.create.Center().Y >= it.y || life.delete != nil && life.delete.Center().Y <= it.y {
+				continue
+			}
 			header := d.repeatActor(actor, it.object.IDVal)
 			header.TopLeft.Y = it.y - header.Height/2
 			header.ZIndex = 6
@@ -1110,7 +1149,7 @@ func (d *diagram) placeCheckpoints() {
 			d.owner[header] = actor
 			b.include(objectBounds(header))
 		}
-		if len(d.actors) == 0 {
+		if math.IsInf(b.minX, 1) {
 			b.point(0, it.y)
 		}
 		it.object.Box = b.box()
@@ -1163,7 +1202,9 @@ func (d *diagram) finishActors() {
 		b := objectBounds(a)
 		x := a.Center().X
 		lineEnd := end
-		if d.graph.Root.Sequence != nil && d.graph.Root.Sequence.Mirrored {
+		if stop := d.lifetimes[a].delete; stop != nil {
+			lineEnd = stop.TopLeft.Y
+		} else if d.graph.Root.Sequence != nil && d.graph.Root.Sequence.Mirrored {
 			clone := d.repeatActor(a, "mirror")
 			margin, _ := clone.Spacing()
 			clone.TopLeft.Y = end + margin.Top
@@ -1228,7 +1269,9 @@ func (d *diagram) placeActorGroups() {
 		}
 		b.minX -= framePadding
 		b.maxX += framePadding
-		b.minY -= framePadding + float64(g.LabelDimensions.Height) + label.PADDING*2
+		// The group exists even if every actor inside it is created later.
+		// Keep its title above timeline frames that contain those creations.
+		b.minY = math.Min(b.minY, d.headerBottom) - (framePadding + float64(g.LabelDimensions.Height) + label.PADDING*2)
 		b.maxY += framePadding
 		if b.maxX-b.minX < float64(g.LabelDimensions.Width)+framePadding*2 {
 			extra := (float64(g.LabelDimensions.Width) + framePadding*2 - b.maxX + b.minX) / 2

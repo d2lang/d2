@@ -1,0 +1,166 @@
+package sequencediagram_test
+
+import (
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2exporter"
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
+)
+
+func TestLifetimeEndpoints(t *testing.T) {
+	for _, tc := range []struct {
+		name, code string
+		reversed   bool
+	}{
+		{"forward", "Queue -> Worker.create: Create worker; Worker -> Queue: Ready; Queue -> Worker.delete: Delete worker", false},
+		{"reverse", "Worker.create <- Queue: Create worker; Worker -> Queue: Ready; Worker.delete <- Queue: Delete worker", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := compile(t, `Queue; Worker: Long worker {width: 200; height: 74}
+Queue -> Client: First
+`+tc.code+`
+Queue -> Client: Last`)
+			finiteBounds(t, g)
+			w, end := obj(t, g, "Worker"), obj(t, g, "Worker.delete")
+			es := messages(g)
+			tip := func(e *d2graph.Edge) (float64, float64) {
+				p := e.Route[1]
+				if tc.reversed {
+					p = e.Route[0]
+				}
+				return p.X, p.Y
+			}
+			if x, y := tip(es[1]); x != w.TopLeft.X || y != w.Center().Y {
+				t.Fatalf("start arrow misses header: %v,%v header=%v", x, y, w.Box)
+			}
+			if x, y := tip(es[3]); x != end.TopLeft.X || y != end.Center().Y || w.Center().X != end.Center().X {
+				t.Fatalf("stop arrow misses cross: %v,%v end=%v", x, y, end.Box)
+			}
+			if w.TopLeft.Y <= es[0].Route[0].Y || w.TopLeft.Y+w.Height >= es[2].Route[0].Y {
+				t.Fatal("header overlaps adjacent messages")
+			}
+			var lines int
+			for _, e := range g.Edges {
+				if e.Src == w && d2sequence.IsLifelineEnd(e.Dst) {
+					lines++
+					if e.Route[0].Y != w.TopLeft.Y+w.Height || e.Route[1].Y != end.TopLeft.Y {
+						t.Fatalf("lifeline escaped worker lifetime: %v", e.Route)
+					}
+				}
+			}
+			if lines != 1 {
+				t.Fatalf("worker has %d guides", lines)
+			}
+			d, err := d2exporter.Export(t.Context(), g, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var marker bool
+			for _, s := range d.Shapes {
+				if s.ID == "Worker.create" || s.SequenceRole == "span" {
+					t.Fatalf("duplicate header or stray span: %s", s.ID)
+				}
+				if s.ID == "Worker.delete" && s.SequenceRole == "delete" && s.StrokeWidth == 2 {
+					marker = true
+				}
+			}
+			if !marker {
+				t.Fatal("missing termination marker")
+			}
+			for _, c := range d.Connections {
+				if c.SequenceRole != "message" {
+					continue
+				}
+				target := c.Dst
+				if c.SrcArrow != d2target.NoArrowhead {
+					target = c.Src
+				}
+				if c.Label == "Create worker" && target != "Worker" || c.Label == "Delete worker" && target != "Worker.delete" {
+					t.Fatalf("%s target: %s", c.Label, target)
+				}
+			}
+		})
+	}
+}
+
+func TestLifetimeSelfDelete(t *testing.T) {
+	for _, src := range []string{"Worker -> Worker.delete: Exit", "Worker.delete <- Worker: Exit"} {
+		g := compile(t, src)
+		finiteBounds(t, g)
+		end := obj(t, g, "Worker.delete")
+		e := messages(g)[0]
+		from, to := e.Route[0], e.Route[3]
+		if e.SrcArrow {
+			from, to = to, from
+		}
+		if from.Y >= to.Y || to.Y != end.Center().Y || to.X != end.TopLeft.X+end.Width || from.X != end.Center().X {
+			t.Fatalf("%s: exit %v to %v, cross %v", src, from, to, end.Box)
+		}
+		c := d2exporter.ToConnection(e, nil)
+		p := c.GetLabelTopLeft()
+		if p.Y+float64(c.LabelHeight) > from.Y {
+			t.Fatalf("label intersects self-call: %v", p)
+		}
+	}
+}
+
+func TestLifetimeRepeatsAndGroups(t *testing.T) {
+	g := compile(t, `shape.mirrored: true
+Queue
+pool: Workers {shape: actor-group; w: Worker {style.stroke: red}}
+before: {shape: sequence-diagram-checkpoint}
+frame: Start {
+  shape: edge-group
+  Queue -> pool.w.create: Launch
+}
+during: {shape: sequence-diagram-checkpoint}
+Queue -> pool.w.job: Run
+pool.w.job -> Queue: Done
+Queue -> pool.w.delete: Stop
+after: {shape: sequence-diagram-checkpoint}`)
+	finiteBounds(t, g)
+	w, frame, end := obj(t, g, "pool.w"), obj(t, g, "frame"), obj(t, g, "pool.w.delete")
+	if pool := obj(t, g, "pool"); pool.TopLeft.Y+float64(pool.LabelDimensions.Height) >= frame.TopLeft.Y {
+		t.Fatal("participant group title covered by start frame")
+	}
+	if w.TopLeft.Y < frame.TopLeft.Y || w.TopLeft.Y+w.Height > frame.TopLeft.Y+frame.Height {
+		t.Fatal("start frame missed the header")
+	}
+	header := obj(t, g, "pool.w.during")
+	if header.TopLeft.Y <= w.Center().Y || header.TopLeft.Y >= end.Center().Y {
+		t.Fatal("checkpoint outside lifetime")
+	}
+	obj(t, g, "Queue.mirror")
+	for _, o := range g.Objects {
+		switch o.AbsID() {
+		case "pool.w.before", "pool.w.after", "pool.w.mirror":
+			t.Fatalf("out-of-lifetime repeat %s", o.AbsID())
+		}
+	}
+	d, err := d2exporter.Export(t.Context(), g, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range d.Shapes {
+		if s.SequenceRole == "delete" && s.Stroke != "red" {
+			t.Fatal("marker lost actor stroke")
+		}
+	}
+}
+
+func TestLifetimeAfterNoteReflow(t *testing.T) {
+	g := compile(t, `Queue; Worker; Store
+Queue -> Worker.create: Start
+Queue -> Worker.job: Work
+Worker.n: Awaiting the server {shape: page}
+Worker.job -> Store: Get
+Worker.job -> Queue: Done
+Queue -> Worker.delete: Stop`)
+	finiteBounds(t, g)
+	if w, e := obj(t, g, "Worker"), messages(g)[0]; math.Abs(w.Center().Y-e.Route[1].Y) > .01 || w.TopLeft.X != e.Route[1].X {
+		t.Fatalf("displaced note reset header %v, arrow %v", w.Box, e.Route)
+	}
+}

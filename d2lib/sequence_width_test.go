@@ -234,3 +234,25 @@ func TestSequenceWidthScope(t *testing.T) {
 		}
 	}
 }
+
+func TestSequenceWidthWithActorLifetime(t *testing.T) {
+	const src = `shape: sequence-diagram {numbered: true; mirrored: true}
+Queue -> Worker.create: Prepare a worker for the next batch of products
+Queue -> Worker.job: Calculate inventory and discounts
+Worker.job -> Queue: Updated
+Queue -> Worker.delete: Shut down the temporary worker`
+	d, _, warnings := sequenceAtWidth(t, src, CompileOptions{SequenceWidth: go2.Pointer(int64(365))})
+	if len(warnings) != 0 || sequencePixels(d) > 365 || d.Connections[0].WrappedLabel == "" {
+		t.Fatalf("lifetime layout at %d px, warnings %v", sequencePixels(d), warnings)
+	}
+	counts := map[string]int{}
+	for _, s := range d.Shapes {
+		counts[s.SequenceRole]++
+	}
+	if counts["actor"] != 2 || counts["delete"] != 1 || counts["span"] != 1 || counts["repeat"] != 1 {
+		t.Fatalf("layout probes leaked objects: %v", counts)
+	}
+	if d.Connections[0].Dst != "Worker" || d.Connections[3].Dst != "Worker.delete" || d.Connections[3].SequenceNumber != 4 {
+		t.Fatal("creation, deletion or numbering lost after wrapping")
+	}
+}

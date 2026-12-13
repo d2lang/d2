@@ -142,9 +142,13 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 
 	// Keep the authored checkpoint addressable in the graph. Its visible
 	// output consists of the repeated participant headers.
+	// A create endpoint is the actor header itself, not a second painted shape.
+	skip := func(o *d2graph.Object) bool {
+		return o.IsSequenceDiagramCheckpoint() || o.SequenceLifetimeEvent() == "create"
+	}
 	objects := g.Objects
-	if slices.ContainsFunc(objects, (*d2graph.Object).IsSequenceDiagramCheckpoint) {
-		objects = slices.DeleteFunc(slices.Clone(objects), (*d2graph.Object).IsSequenceDiagramCheckpoint)
+	if slices.ContainsFunc(objects, skip) {
+		objects = slices.DeleteFunc(slices.Clone(objects), skip)
 	}
 	diagram.Shapes = make([]d2target.Shape, len(objects))
 	for i, obj := range objects {
@@ -339,6 +343,22 @@ func usesSyntaxHighlighting(language string) bool {
 
 func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	sequence := obj.SequenceTimelineOwner()
+	if obj.SequenceLifetimeEvent() == "delete" {
+		mark := d2target.BaseShape()
+		mark.SetType(d2target.ShapeText)
+		mark.ID, mark.SequenceRole = obj.AbsID(), "delete"
+		mark.Pos = d2target.NewPoint(int(obj.TopLeft.X), int(obj.TopLeft.Y))
+		mark.Width, mark.Height = int(obj.Width), int(obj.Height)
+		mark.ZIndex, mark.Level = obj.ZIndex, int(obj.Level())
+		mark.Fill, mark.Stroke, mark.StrokeWidth = "transparent", color.B1, 2
+		if stroke := obj.Parent.Style.Stroke; stroke != nil {
+			mark.Stroke = stroke.Value
+		}
+		if opacity := obj.Parent.Style.Opacity; opacity != nil {
+			mark.Opacity, _ = strconv.ParseFloat(opacity.Value, 64)
+		}
+		return *mark
+	}
 	if sequence != nil && obj.IsSequenceDiagramActorRepeat() {
 		// Resolve the appearance against the original participant so defaults
 		// derived from its theme, nesting, or structured content stay identical.
@@ -358,12 +378,12 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 		appearance.Children = make(map[string]*d2graph.Object, len(obj.Children))
 		appearance.ChildrenArray = nil
 		for key, child := range obj.Children {
-			if !child.IsSequenceDiagramActorRepeat() {
+			if !child.IsSequenceDiagramActorRepeat() && !child.SequenceBoundary {
 				appearance.Children[key] = child
 			}
 		}
 		for _, child := range obj.ChildrenArray {
-			if !child.IsSequenceDiagramActorRepeat() {
+			if !child.IsSequenceDiagramActorRepeat() && !child.SequenceBoundary {
 				appearance.ChildrenArray = append(appearance.ChildrenArray, child)
 			}
 		}
@@ -719,6 +739,13 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 
 	connection.Src = edge.Src.AbsID()
 	connection.Dst = edge.Dst.AbsID()
+	// Retain the authored ID, but attach creation to the real header.
+	if edge.Src.SequenceLifetimeEvent() == "create" {
+		connection.Src = edge.Src.Parent.AbsID()
+	}
+	if edge.Dst.SequenceLifetimeEvent() == "create" {
+		connection.Dst = edge.Dst.Parent.AbsID()
+	}
 
 	if theme != nil && theme.SpecialRules.C4 {
 		if edge.Style.StrokeDash == nil {
