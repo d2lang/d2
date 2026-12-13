@@ -112,8 +112,8 @@ scenarios: {unmirrored: {configured.shape.mirrored: false}}
 `)
 	plain := sequenceObject(t, g, "plain")
 	configured := sequenceObject(t, g, "configured")
-	require.Equal(t, &d2graph.SequenceOptions{}, plain.Sequence)
-	require.Equal(t, &d2graph.SequenceOptions{Numbered: true, Mirrored: true}, configured.Sequence)
+	require.Equal(t, &d2graph.SequenceOptions{Numbered: true, NumberStyle: "paired"}, plain.Sequence)
+	require.Equal(t, &d2graph.SequenceOptions{Numbered: true, NumberStyle: "paired", Mirrored: true}, configured.Sequence)
 	require.Len(t, g.Edges, 2)
 	require.Equal(t, "chapter", g.Edges[0].Label.Value)
 	require.Equal(t, "chapter", g.Edges[1].Label.Value)
@@ -121,7 +121,73 @@ scenarios: {unmirrored: {configured.shape.mirrored: false}}
 	require.True(t, sequenceObject(t, g, "plain.numbered").IsSequenceDiagramActor())
 	require.True(t, sequenceObject(t, g, "plain.mirrored").IsSequenceDiagramActor())
 	require.Len(t, g.Scenarios, 1)
-	require.Equal(t, &d2graph.SequenceOptions{Numbered: true}, sequenceObject(t, g.Scenarios[0], "configured").Sequence)
+	require.Equal(t, &d2graph.SequenceOptions{Numbered: true, NumberStyle: "paired"}, sequenceObject(t, g.Scenarios[0], "configured").Sequence)
+}
+
+func TestSequenceV2NumberStyles(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ value, style string }{
+		{"", "paired"}, {"true", "paired"}, {"false", ""},
+		{"paired", "paired"}, {"inline", "inline"}, {"filled", "filled"}, {"tinted", "tinted"},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			source := "shape: sequence-diagram"
+			if tc.value != "" {
+				source += " {numbered: " + tc.value + "}"
+			}
+			g := compileSequence(t, source+`
+a -- b: Before
+a -> b: Request
+f: {
+  shape: edge-group
+  a -- b: Wait {style.stroke-dash: 0}
+  a <- b: Reply {style.stroke-dash: 3}
+}
+b -- b
+b <-> c: Sync
+a -> c`)
+			require.Equal(t, tc.style != "", g.Root.Sequence.Numbered)
+			require.Equal(t, tc.style, g.Root.Sequence.NumberStyle)
+			want := []int{0, 1, 0, 2, 0, 3, 4}
+			require.Len(t, g.Edges, len(want))
+			for i, number := range want {
+				if tc.style == "" || number == 0 {
+					require.Zero(t, g.Edges[i].SequenceNumber)
+					require.Empty(t, g.Edges[i].SequenceNumberStyle)
+					continue
+				}
+				require.Equal(t, number, g.Edges[i].SequenceNumber)
+				require.Equal(t, tc.style, g.Edges[i].SequenceNumberStyle)
+			}
+		})
+	}
+}
+
+func TestSequenceNumberStyleInheritance(t *testing.T) {
+	t.Parallel()
+	const source = `...@styles
+vars: {mode: tinted}
+first: {class: trace; a -> b}
+second: {class: trace; shape.numbered: ${mode}; a -> b}
+third: {class: trace; shape.numbered: false; a -> b}
+scenarios: {variant: {first.shape.numbered: inline}}
+`
+	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(source), &d2compiler.CompileOptions{
+		FS: fstest.MapFS{"styles.d2": {Data: []byte("classes.trace.shape: sequence-diagram {numbered: filled}")}},
+	})
+	require.NoError(t, err)
+	require.Len(t, g.Scenarios, 1)
+	for i, graph := range []*d2graph.Graph{g, g.Scenarios[0]} {
+		require.Len(t, graph.Edges, 3)
+		want := map[string]string{"first": "filled", "second": "tinted", "third": ""}
+		if i == 1 {
+			want["first"] = "inline"
+		}
+		for _, e := range graph.Edges {
+			require.Contains(t, want, e.Src.Parent.ID)
+			require.Equal(t, want[e.Src.Parent.ID], e.SequenceNumberStyle)
+		}
+	}
 }
 
 func TestSequenceV2ShapeOptionGlobs(t *testing.T) {
@@ -141,7 +207,7 @@ box.shape: rectangle
 `)
 	checkout := sequenceObject(t, g, "checkout")
 	refund := sequenceObject(t, g, "refund")
-	require.Equal(t, &d2graph.SequenceOptions{Numbered: true, Mirrored: true}, checkout.Sequence)
+	require.Equal(t, &d2graph.SequenceOptions{Numbered: true, NumberStyle: "paired", Mirrored: true}, checkout.Sequence)
 	require.Equal(t, &d2graph.SequenceOptions{Mirrored: true}, refund.Sequence)
 	require.Equal(t, "red", checkout.Style.Stroke.Value)
 	require.Equal(t, "blue", refund.Style.Stroke.Value)
@@ -162,7 +228,8 @@ func TestSequenceV2Invalid(t *testing.T) {
 		{`shape: sequence-diagram; result: {shape: edge-group {branched: true}; a -> b}`, "place messages inside a named branch"},
 		{`shape: sequence-diagram; result: {shape: edge-group {branched: true}; ok: {shape: square}}`, "a branch cannot have a shape"},
 		{`shape: sequence-diagram {mirrored: maybe}`, "shape.mirrored must be true or false"},
-		{`shape: sequence-diagram; shape.numbered: {yes}`, "shape.numbered must be true or false"},
+		{`shape: sequence-diagram; shape.numbered: {yes}`, "shape.numbered must be paired, inline, filled, tinted, true or false"},
+		{`shape: sequence-diagram {numbered: yes}`, "shape.numbered must be paired, inline, filled, tinted, true or false"},
 		{`shape: sequence-diagram; shape.mirror: true`, "unknown sequence diagram shape option \"mirror\" (available: numbered, mirrored)"},
 		{`shape: sequence-diagram {numbering: true}`, "unknown sequence diagram shape option \"numbering\""},
 		{`shape: sequence-diagram {a -> b}`, "cannot contain connections"},
@@ -292,7 +359,7 @@ team: {class: participants; a}
 handshake: {class: messages; team.a -> b}
 `)
 	require.True(t, g.Root.IsSequenceDiagramV2())
-	require.Equal(t, &d2graph.SequenceOptions{Numbered: true}, g.Root.Sequence)
+	require.Equal(t, &d2graph.SequenceOptions{Numbered: true, NumberStyle: "paired"}, g.Root.Sequence)
 	require.True(t, sequenceObject(t, g, "handshake").IsSequenceDiagramGroup())
 	require.True(t, sequenceObject(t, g, "team.a").IsSequenceDiagramActor())
 	require.Same(t, sequenceObject(t, g, "team.a"), g.Edges[0].Src)

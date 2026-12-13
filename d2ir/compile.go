@@ -2415,6 +2415,9 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 	case "constraint":
 		match = matchesConstraintFilterValue
 	}
+	if len(keyPath.Path) == 2 && d2ast.Keyword(keyPath.Path[0].Unbox()) == "shape" && strings.EqualFold(keyPath.Path[1].ScalarString(), "numbered") {
+		match = matchesNumberingFilterValue
+	}
 	for _, f := range fa {
 		matches := evaluation.matches(f, filter, match)
 		if endpoint && matches || !endpoint && !matches {
@@ -2462,6 +2465,10 @@ func matchesConstraintFilterValue(value, filter d2ast.Scalar) bool {
 	return matchesCanonicalFilterValue(value, filter, d2target.CanonicalSQLConstraint)
 }
 
+func matchesNumberingFilterValue(value, filter d2ast.Scalar) bool {
+	return matchesCanonicalFilterValue(value, filter, d2target.CanonicalSequenceNumbering)
+}
+
 func matchesCanonicalFilterValue(value, filter d2ast.Scalar, canonicalize func(string) string) bool {
 	if value == nil {
 		return false
@@ -2489,6 +2496,9 @@ func matchDefaultShapeOption(m *Map, keyPath *d2ast.KeyPath, filter d2ast.Scalar
 		return false
 	}
 	option := d2target.FindShapeOption(shape.Primary().Value.ScalarString(), path[1].ScalarString())
+	if option != nil && option.Name == "numbered" {
+		return matchesNumberingFilterValue(d2ast.FlatUnquotedString(option.Values.Default), filter)
+	}
 	return option != nil && matchesFilterValue(d2ast.FlatUnquotedString(option.Values.Default), filter)
 }
 

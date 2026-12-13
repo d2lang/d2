@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -119,12 +120,7 @@ func TestSketchPencilFillBehindMarkdown(t *testing.T) {
 				if n.ID == "cache:markdown:background" {
 					return true
 				}
-				for _, child := range n.Children {
-					if hasBacking(child) {
-						return true
-					}
-				}
-				return false
+				return slices.ContainsFunc(n.Children, hasBacking)
 			}
 			if got := hasBacking(doc.Root); got != tc.wantBacking {
 				t.Errorf("scene Markdown backing=%t, want %t", got, tc.wantBacking)

@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -390,12 +391,7 @@ func sceneNodeHasFilter(node *d2scene.Node) bool {
 	if len(node.Filters) != 0 {
 		return true
 	}
-	for _, child := range node.Children {
-		if sceneNodeHasFilter(child) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(node.Children, sceneNodeHasFilter)
 }
 
 func buildShapeEffectPixelDocument(t *testing.T, shape d2target.Shape) *d2scene.Document {

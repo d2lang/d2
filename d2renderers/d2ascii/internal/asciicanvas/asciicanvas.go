@@ -114,7 +114,7 @@ func (c *Canvas) rowsWithLabels(chars charset.Set) ([][]string, map[int]bool) {
 				}
 			}
 			for _, label := range labels {
-				for _, line := range strings.Split(label.text, "\n") {
+				for line := range strings.SplitSeq(label.text, "\n") {
 					caption := slices.Clone(guides)
 					x := label.x
 					for _, ch := range line {

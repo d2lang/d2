@@ -104,10 +104,10 @@ func TestGetCompletionItems(t *testing.T) {
 			want: getShapeOptionCompletions("sequence-diagram"),
 		},
 		{
-			name: "sequence option boolean",
+			name: "sequence numbering styles",
 			text: "shape: sequence-diagram {\n  numbered: \n}",
 			line: 1, column: len("  numbered: "),
-			want: getBooleanCompletions(),
+			want: getShapeOptionValues(&d2target.ShapeOptionValues{Type: "message numbering", Allowed: []string{"paired", "inline", "filled", "tinted", "true", "false"}}),
 		},
 		{
 			name: "dotted sequence option",

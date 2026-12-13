@@ -61,7 +61,7 @@ var shapeOptionDocs = map[string]keywordDoc{
 	"fit":         {"shape option", "How an `image` shape fits its box: `contain` (default), `cover`, `fill`, `none`, or `scale-down`."},
 	"position":    {"shape option", "Anchor position for a fitted `image` shape: `center` (default), `top-left`, `top-center`, `top-right`, `center-left`, `center-center`, `center-right`, `bottom-left`, `bottom-center`, or `bottom-right`."},
 	"primary-key": {"shape option", "Composite primary key for `shape: sql-table`: an array of at least two column names, such as `[tenant_id; project_id]`, or `[]` to clear an inherited key."},
-	"numbered":    {"shape option", "Number sequence messages on `shape: sequence-diagram`. `true` or `false`."},
+	"numbered":    {"shape option", "Choose how `shape: sequence-diagram` numbers messages. Use `paired` (default), `inline`, `filled`, or `tinted`. `true` selects `paired` and `false` hides numbers."},
 	"mirrored":    {"shape option", "Repeat actors at the bottom of `shape: sequence-diagram`. `true` or `false`."},
 	"branched":    {"shape option", "Divide a sequence `edge-group` into named branches. `true` or `false`."},
 }

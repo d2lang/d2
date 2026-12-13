@@ -333,7 +333,10 @@
       "id": "",
       "id_val": "",
       "attributes": {
-        "sequence": {},
+        "sequence": {
+          "numbered": true,
+          "numberStyle": "paired"
+        },
         "label": {
           "value": ""
         },
@@ -356,6 +359,8 @@
     },
     "edges": [
       {
+        "sequenceNumber": 1,
+        "sequenceNumberStyle": "paired",
         "index": 0,
         "isCurve": false,
         "src_arrow": false,

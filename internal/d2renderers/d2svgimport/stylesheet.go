@@ -2,6 +2,7 @@ package d2svgimport
 
 import (
 	"context"
+	"slices"
 	"strings"
 )
 
@@ -759,10 +760,8 @@ func (rule transformOriginRule) matches(element *svgElement) bool {
 		}
 	}
 	if id, ok := element.attrs["id"]; ok {
-		for _, candidate := range rule.ids {
-			if id == candidate {
-				return true
-			}
+		if slices.Contains(rule.ids, id) {
+			return true
 		}
 	}
 	for _, tag := range rule.tags {
