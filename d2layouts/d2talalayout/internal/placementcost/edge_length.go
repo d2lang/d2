@@ -46,6 +46,9 @@ func NodesEdgeLength(ctx context.Context, nodes layoutgraph.Nodes, options EdgeL
 }
 
 type edgeScratch struct {
+	turnGraph       *layoutgraph.Graph
+	turnValue       float64
+	turnReady       bool
 	corridor        corridorScratch
 	used            []bool
 	nRepl           []*layoutgraph.Node
@@ -92,6 +95,14 @@ type sweepObstacle struct {
 type sweepEdgeObstacles struct {
 	built     bool
 	obstacles []sweepObstacle
+}
+
+func (s *edgeScratch) graphTurnCost() float64 {
+	if !s.turnReady {
+		s.turnValue = s.turnGraph.TurnCost()
+		s.turnReady = true
+	}
+	return s.turnValue
 }
 
 // sweepBuilt reports whether edge's sweep obstacles were collected.
@@ -212,6 +223,7 @@ func putEdgeScratch(s *edgeScratch) {
 	if !s.retainable() {
 		return
 	}
+	s.turnGraph = nil
 	clear(s.used)
 	s.used = s.used[:0]
 	clear(s.nRepl)
@@ -573,16 +585,10 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 	// cost from the geometry on its first use after a reset and returns that
 	// value until the next reset, so within one evaluation (nothing moves) every
 	// call returns the first call's value; the first call still happens where
-	// the evaluation first needs the cost.
-	var turnCost float64
-	turnCostRead := false
-	graphTurnCost := func() float64 {
-		if !turnCostRead {
-			turnCost = node.Graph.TurnCost()
-			turnCostRead = true
-		}
-		return turnCost
-	}
+	// the evaluation first needs the cost. Reset on every score, even when
+	// a sweep keeps the same scratch across several positions.
+	s.turnGraph = node.Graph
+	s.turnReady = false
 	for i, e := range node.Edges {
 		if err := p.at(i); err != nil {
 			return 0, err
@@ -709,7 +715,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 			}
 			if origNodeRepl.Cluster == nil && origAdjRepl.Cluster == nil &&
 				origNodeRepl.Container == origAdjRepl.Container && !e.HasTableColumn() {
-				if dnVal, daVal, dExtra, ok := diamondCardinalEdgeAdjustmentValues(edgeDir, nodeReplacement, adjacentNodeReplacement, graphTurnCost); ok {
+				if dnVal, daVal, dExtra, ok := diamondCardinalEdgeAdjustmentValues(edgeDir, nodeReplacement, adjacentNodeReplacement, s.graphTurnCost); ok {
 					nodeValX, nodeValY = dnVal.X, dnVal.Y
 					adjValX, adjValY = daVal.X, daVal.Y
 					diamondExtraCost = dExtra
@@ -769,7 +775,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 				distance = distanceToCoords(nodeReplacement, nodeValX, adjValY, includeSizes) +
 					distanceToCoords(adjacentNodeReplacement, nodeValX, adjValY, includeSizes)
 				if includeSizes {
-					distance += graphTurnCost()
+					distance += s.graphTurnCost()
 				}
 			} else {
 				distance = placementDistance(nodeReplacement, adjacentNodeReplacement, includeSizes) + diamondExtraCost
@@ -791,7 +797,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 				if geo.PrecisionCompare(node.TopLeft.X, adjacentNode.TopLeft.X, geo.PRECISION) != 0 &&
 					geo.PrecisionCompare(node.TopLeft.X+node.Width, adjacentNode.TopLeft.X+adjacentNode.Width, geo.PRECISION) != 0 &&
 					geo.PrecisionCompare(node.TopLeft.X+node.Width/2, adjacentNode.TopLeft.X+adjacentNode.Width/2, geo.PRECISION) != 0 {
-					containerAlignmentPenalty = graphTurnCost()
+					containerAlignmentPenalty = s.graphTurnCost()
 				}
 			}
 
@@ -799,7 +805,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 				if geo.PrecisionCompare(node.TopLeft.Y, adjacentNode.TopLeft.Y, geo.PRECISION) != 0 &&
 					geo.PrecisionCompare(node.TopLeft.Y+node.Height, adjacentNode.TopLeft.Y+adjacentNode.Height, geo.PRECISION) != 0 &&
 					geo.PrecisionCompare(node.TopLeft.Y+node.Height/2, adjacentNode.TopLeft.Y+adjacentNode.Height/2, geo.PRECISION) != 0 {
-					containerAlignmentPenalty = graphTurnCost()
+					containerAlignmentPenalty = s.graphTurnCost()
 				}
 			}
 
@@ -1067,25 +1073,25 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 				var passThroughCost float64
 				// Penalize deeply for obstructing cluster
 				if nodeReplacement.Cluster != nil || adjacentNodeReplacement.Cluster != nil {
-					passThroughCost = graphTurnCost() * 2
+					passThroughCost = s.graphTurnCost() * 2
 				} else if isDiagonal {
 					// When it's diagonal, the shortest route would've been an L shaped, so to turn it in an S-shape is only one extra turn
-					passThroughCost = graphTurnCost()
+					passThroughCost = s.graphTurnCost()
 				} else if isSemiDiagonal {
 					if alternateRouteBlocked {
-						passThroughCost = graphTurnCost() * 2
+						passThroughCost = s.graphTurnCost() * 2
 					} else {
 						// Just an L-shape
-						passThroughCost = graphTurnCost()
+						passThroughCost = s.graphTurnCost()
 					}
 				} else {
 					// When it's straight, takes 2 extra turns to get around the obstruction
-					passThroughCost = graphTurnCost() * 2
+					passThroughCost = s.graphTurnCost() * 2
 				}
 				distance += passThroughCost
 			}
 
-			badClusterArrangementPenalty := graphTurnCost()
+			badClusterArrangementPenalty := s.graphTurnCost()
 
 			if nodeReplacement.Cluster != nil {
 				switch nodeReplacement.Cluster.Arrangement {
@@ -1147,7 +1153,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 					}
 				}
 				// Reward being aligned with center when on the right side
-				cost := graphTurnCost()
+				cost := s.graphTurnCost()
 				switch nodeReplacement.Cluster.Arrangement {
 				case layoutgraph.Row:
 					switch thisClusterDirection {
@@ -1219,7 +1225,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 					}
 				}
 
-				cost := graphTurnCost()
+				cost := s.graphTurnCost()
 				switch adjacentNodeReplacement.Cluster.Arrangement {
 				case layoutgraph.Row:
 					switch thisClusterDirection {
@@ -1410,7 +1416,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 		if includeSizes {
 			if e.HasLargeArrowheadLabel() {
 				if !edgeDirection.IsHorizontal() {
-					distance += 10 * graphTurnCost()
+					distance += 10 * s.graphTurnCost()
 				}
 			} else if e.Label != nil {
 				if !directionPenalty || !direction.IsVertical() {
@@ -1419,7 +1425,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 					if count > 2 {
 						if !edgeDirection.IsHorizontal() {
 							// penalize labeled edges with many duplicates if they are not horizontal
-							distance += float64(count) * graphTurnCost()
+							distance += float64(count) * s.graphTurnCost()
 						}
 					}
 				}
@@ -1492,7 +1498,7 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 	}
 
 	if node.Graph != nil && node.Graph.WallBounds.Active {
-		totalDistance += boundaryWallCost(node, includeSizes, graphTurnCost, &s.corridor)
+		totalDistance += boundaryWallCost(node, includeSizes, s.graphTurnCost, &s.corridor)
 	}
 
 	// add a penalty for common uncle siblings not being aligned
