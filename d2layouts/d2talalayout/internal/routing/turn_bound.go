@@ -122,6 +122,7 @@ func turnUnits(cost, floor float64) uint8 {
 // protruding beyond the shape. A prohibited shared span can replace its
 // length by a fixed charge, so that charge caps the length bound.
 type portBounds struct {
+	barriers                        []barrierPoint
 	left, right, top, bottom, limit float64
 }
 
@@ -260,5 +261,9 @@ func (f *turnFrontier) uncertain(at, toward *OVGNode, state *searchNodeState, ho
 		}
 	}
 	n := &f.nodes[at.Index]
-	return turnPriority(cost, f.floor, f.marks, n, !horizontal, false)+f.bounds.distance(n)+geo.PRECISION >= f.minimum
+	priority := turnPriority(cost, f.floor, f.marks, n, !horizontal, false) + f.bounds.distance(n)
+	if f.bounds.barriers != nil {
+		priority = f.bounds.refine(priority, cost, n, int32(at.Index), !horizontal, false, f.floor)
+	}
+	return priority+geo.PRECISION >= f.minimum
 }

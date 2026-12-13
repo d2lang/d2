@@ -44,6 +44,7 @@ const routeSliceSlabChunk = 512
 // per-router dense edge/class index slices (all noscan), reusable route list
 // storage, and reusable per-search port maps.
 type routeSearchScratch struct {
+	barriers         barrierScratch
 	turns            turnScratch
 	states           []searchNodeState
 	touchedBits      []uint64
@@ -111,6 +112,14 @@ func putRouteSearchScratch(scratch *routeSearchScratch) {
 
 // retainable reports whether the scratch is small enough to pool.
 func (scratch *routeSearchScratch) retainable() bool {
+	if cap(scratch.barriers.points) > maxPooledRouteSearchNodes {
+		return false
+	}
+	for _, bucket := range scratch.barriers.buckets {
+		if cap(bucket) > maxPooledRouteSearchNodes {
+			return false
+		}
+	}
 	return cap(scratch.states) <= maxPooledRouteSearchNodes &&
 		scratch.queue.storage() <= maxPooledRouteSearchNodes &&
 		cap(scratch.classSlot) <= maxPooledRouteSearchNodes &&

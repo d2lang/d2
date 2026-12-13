@@ -1644,7 +1644,7 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 	}
 	center := &sgNodes[targetIdx]
 	bounds := portBounds{left: center.x, right: center.x, top: center.y, bottom: center.y, limit: sharedRouteCost}
-	marks, err := sg.turnsTo(targetIdx, &scratch.turns, work, func(idx uint32) uint8 {
+	price := func(idx uint32) uint8 {
 		n := &sgNodes[idx]
 		bounds.include(n)
 		port := ovgNodes[idx]
@@ -1653,7 +1653,8 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 			return turnHorizon
 		}
 		return turnUnits(targetCost(port, isPort), turnFloor)
-	})
+	}
+	marks, err := sg.turnsTo(targetIdx, &scratch.turns, work, price)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -1690,7 +1691,55 @@ retry:
 		return nil, 0, err
 	}
 
+	// For short routes the extra reverse search would cost more than
+	// it saves. Trigger at most once, based only on the number of states
+	// discovered, and only with indexed occupancy and a full work budget.
+	barrierAt := 0
+	// Sparse grids rarely force an extra crossing. Wait for roughly one
+	// occupied point in sixteen. Use a minimum sample on small grids,
+	// and cap the threshold since wires can cluster in a small region.
+	minOccupied := min(1024, max(512, len(sgNodes)/16))
+	if marks != nil && sgEdgesMatch && classesDirect && len(sgNodes) >= minBarrierNodes &&
+		len(classRoutes) >= minOccupied && work.limit == maxRouteSearchWorkUnits {
+		barrierAt = barrierThreshold
+	}
 	for !pq.empty() {
+		if barrierAt != 0 && len(pq.heapIndex) >= barrierAt {
+			barrierAt = 0
+			var blocked uint64
+			if !allowUnrelatedContainers && hasContainerMask {
+				blocked = ^allowedContainerMask
+			}
+			occupied := func(i uint32) (bool, error) {
+				slot := classSlot[i]
+				if slot == 0 {
+					return false, nil
+				}
+				routes := classRoutes[slot-1]
+				if len(routes) == 0 {
+					return false, nil
+				}
+				// One pass to collect the edges, and at most ten to
+				// test sharing (see edgeCanOverlapEdgesGuarded).
+				if err := work.reserveProduct(11, uint64(len(routes))); err != nil {
+					return false, err
+				}
+				occupiedEdges = occupiedEdges[:0]
+				for _, r := range routes {
+					occupiedEdges = append(occupiedEdges, r.GEdge)
+				}
+				return !edgeCanOverlapEdges(gEdge, occupiedEdges, sourceClusterNodes, targetClusterNodes), nil
+			}
+			if err := scratch.barriers.build(sg, targetIdx, blocked, crossedSlots, price, occupied, work); err != nil {
+				return nil, 0, err
+			}
+			bounds.barriers = scratch.barriers.points
+			if err := pq.reprice(states, sg, sourceIdx, targetIdx, &bounds, turnFloor, work); err != nil {
+				return nil, 0, err
+			}
+			workFastLimit = work.fastLimit()
+		}
+
 		if work.used < workFastLimit {
 			work.used++
 		} else {
@@ -2573,6 +2622,9 @@ retry:
 			} else if marks != nil {
 				n := &sgNodes[adjIdx]
 				priority = turnPriority(maybeNewDistance, turnFloor, marks, n, isHorizStep, leastIsSource) + bounds.distance(n)
+				if bounds.barriers != nil {
+					priority = bounds.refine(priority, maybeNewDistance, n, adjIdx, isHorizStep, leastIsSource, turnFloor)
+				}
 			}
 			if *entry < 0 {
 				*entry, err = pq.push(priority, adjIdx, isHorizStep, work)
