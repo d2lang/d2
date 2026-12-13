@@ -1,0 +1,162 @@
+package d2talalayout
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func TestTrialPreviewAlternateInput(t *testing.T) {
+	_, input := directionTestInput(t, "A.a -> B.a\nA.b -> B.b")
+	clone, err := layoutgraph.Clone(t.Context(), input.graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := trialPreview{seed: 3, input: input, placement: seedResult{graph: input.graph}}
+	trial := seedInput{graph: clone, bindings: input.bindings}
+	match := func() bool { return p.matches(trial, false, []int64{3}) }
+	if !match() {
+		t.Fatal("independent clone should match")
+	}
+	if p.matches(trial, true, []int64{3}) || p.matches(trial, false, []int64{1}) || p.matches(trial, false, []int64{3, 1}) {
+		t.Fatal("accepted a different placement or seed set")
+	}
+	clone.IsRootHierarchy = true
+	if match() {
+		t.Fatal("accepted a changed root rank")
+	}
+	clone.IsRootHierarchy = false
+	n := clone.Nodes[0]
+	n.ForceHierarchy = true
+	if match() {
+		t.Fatal("accepted a changed scope rank")
+	}
+	n.ForceHierarchy = false
+	clone.Directions[n] = geo.Right
+	if match() {
+		t.Fatal("accepted a changed direction")
+	}
+	delete(clone.Directions, n)
+	clone.Nodes[0], clone.Nodes[1] = clone.Nodes[1], clone.Nodes[0]
+	if match() {
+		t.Fatal("accepted a changed discovery order")
+	}
+}
+
+func TestTrialPreviewAnchors(t *testing.T) {
+	ctx := context.WithValue(t.Context(), trialWorkersKey{}, 4)
+	seeds := []int64{1, 2, 3}
+	src, input, best := selectedSeed(t, ctx, "App.a -- App.b -- App.c\nStore.x -- Store.y\nApp.c -- Store.x\nApp.a -- Store.y")
+	// Set the scheduling signal explicitly so improving the first placement
+	// cannot silently disable the test.
+	best.hasMetrics = true
+	best.metrics.InteriorCrossings = 2
+	best.metrics.CrossContainerCrossings = 2
+
+	guarded, _, err := layoutgraph.EnsureTransactionWorkGuard(ctx, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var disabled trialPreview
+	disabled.plan(guarded, src, input, seeds, 4, best)
+	disabled.plan(ctx, src, input, seeds, 3, best)
+	if len(disabled.anchors.seeds) > 0 {
+		t.Fatal("started with a shared guard or too few workers")
+	}
+	var p trialPreview
+	p.plan(ctx, src, input, seeds, 4, best)
+	if !seedsRunConcurrently {
+		if len(p.anchors.seeds) > 0 {
+			t.Fatal("started a trial without a scheduler")
+		}
+		return
+	}
+	if len(p.anchors.seeds) != 3 {
+		t.Fatal("expected three early trials")
+	}
+	confirmed, err := planInterfaceAnchors(ctx, seeds, best.seed, best)
+	if err != nil || !p.anchors.equal(confirmed) {
+		t.Fatalf("repeated hints should match: %v", err)
+	}
+	err = p.run(ctx, src, input, 4, &confirmed, func(context.Context, int) error { return nil })
+	if err != nil || p.completed == nil {
+		t.Fatalf("missing matching trials: %v", err)
+	}
+	for i, out := range p.completed {
+		if out.err != nil || out.cand.graph == nil || out.cand.seed != confirmed.seeds[i] {
+			t.Fatalf("trial %d seed %d, expected %d, error %v", i, out.cand.seed, confirmed.seeds[i], out.err)
+		}
+	}
+	confirmed.seeds[0], confirmed.seeds[1] = confirmed.seeds[1], confirmed.seeds[0]
+	if p.anchors.equal(confirmed) {
+		t.Fatal("accepted a different comparison order")
+	}
+	confirmed.seeds[0], confirmed.seeds[1] = confirmed.seeds[1], confirmed.seeds[0]
+	confirmed.hints = placement.InterfaceHints{99: {100: layoutgraph.WallRight}}
+	err = p.run(ctx, src, input, 4, &confirmed, func(inner context.Context, n int) error {
+		if n != 1 || inner.Value(trialWorkersKey{}) != 1 {
+			t.Error("did not reserve exactly three workers")
+		}
+		return nil
+	})
+	if err != nil || p.completed != nil {
+		t.Fatalf("mismatched hints must discard early results: %v", err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	err = p.run(cancelled, src, input, 4, &confirmed, func(inner context.Context, n int) error {
+		cancel()
+		return inner.Err()
+	})
+	if !errors.Is(err, context.Canceled) || p.completed != nil {
+		t.Fatalf("unexpected cancellation result: %v", err)
+	}
+}
+
+func TestTrialPreviewFrameOrder(t *testing.T) {
+	if !seedsRunConcurrently {
+		t.Skip("requires the scheduler")
+	}
+	ctx := context.WithValue(t.Context(), trialWorkersKey{}, 3)
+	code := `sources: {alpha; beta; gamma}
+targets: {one; two; three}
+sources.alpha -> targets.three
+sources.beta -> targets.two
+sources.gamma -> targets.one
+`
+	// Grow past the anchor trial limit without adding any more links.
+	for i := 0; i < 54; i++ {
+		code += fmt.Sprintf("extra%d\n", i)
+	}
+	src, input := directionTestInput(t, code)
+	best, err := runLocalSeeds(ctx, input, []int64{1}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	best.graph.Edges[0].Points = []*geo.Point{geo.NewPoint(0, 50), geo.NewPoint(100, 50)}
+	best.graph.Edges[1].Points = []*geo.Point{geo.NewPoint(0, 85), geo.NewPoint(100, 85)}
+	best.graph.Edges[2].Points = []*geo.Point{geo.NewPoint(50, 0), geo.NewPoint(50, 100)}
+	var p trialPreview
+	seeds := []int64{2, 1, 3}
+	p.plan(ctx, src, input, seeds, 3, best)
+	if p.input.graph == nil || !p.reorder || p.seed != 2 {
+		t.Fatal("missing frame order preview")
+	}
+	err = p.run(ctx, src, input, 3, &anchorPlan{}, func(inner context.Context, n int) error {
+		if n != 2 || inner.Value(trialWorkersKey{}) != 2 {
+			t.Error("expected two remaining workers")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trial, ok, err := frameOrderTrial(ctx, input, best)
+	if err != nil || !ok || !p.matches(trial, true, seeds[:1]) {
+		t.Fatalf("rebuilt frame order did not match: %v", err)
+	}
+}

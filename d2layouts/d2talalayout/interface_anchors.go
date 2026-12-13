@@ -2,6 +2,7 @@ package d2talalayout
 
 import (
 	"context"
+	"maps"
 	"math"
 	"slices"
 
@@ -10,11 +11,15 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
 )
 
+func withinAnchorLimit(g *layoutgraph.Graph) bool {
+	return g != nil && len(g.Nodes) <= 60 && len(g.Edges) <= 85
+}
+
 // extractInterfaceHints maps each eligible child to the wall facing its
 // external peers. The flag reports detours or isolated external endpoints.
 // Crossings are checked separately with the other quality metrics.
 func extractInterfaceHints(g *layoutgraph.Graph) (placement.InterfaceHints, bool) {
-	if g == nil || len(g.Nodes) > 60 || len(g.Edges) > 85 || g.HasFixedNode() {
+	if !withinAnchorLimit(g) || g.HasFixedNode() {
 		return nil, false
 	}
 
@@ -254,43 +259,110 @@ func interfaceCandidateBeatsBest(best, cand elasticQualitySnapshot) bool {
 	return cand.area < best.area
 }
 
+type anchorPlan struct {
+	hints placement.InterfaceHints
+	seeds []int64
+}
+
+func (p anchorPlan) equal(other anchorPlan) bool {
+	if !slices.Equal(p.seeds, other.seeds) || len(p.hints) != len(other.hints) {
+		return false
+	}
+	for id, walls := range p.hints {
+		if given, ok := other.hints[id]; !ok || !maps.Equal(walls, given) {
+			return false
+		}
+	}
+	return true
+}
+
+func planInterfaceAnchors(ctx context.Context, seeds []int64, placementSeed int64, incumbent seedResult) (anchorPlan, error) {
+	hints, stressed := extractInterfaceHints(incumbent.graph)
+	if len(hints) == 0 {
+		return anchorPlan{}, nil
+	}
+	incMetrics, err := incumbent.inspectQuality(ctx)
+	if err != nil {
+		if isContextCancelErr(ctx, err) {
+			return anchorPlan{}, err
+		}
+		return anchorPlan{}, nil
+	}
+	// Two direct routes can cross even when neither takes a detour and
+	// both endpoints have internal neighbors. Use the measured intersections
+	// so unrelated crossings entirely inside a container don't trigger a trial.
+	if !stressed && incMetrics.CrossContainerCrossings == 0 {
+		return anchorPlan{}, nil
+	}
+	// If Pass 1 is already crossing-free and nearly detour-free, don't churn.
+	if incMetrics.InteriorCrossings == 0 && incMetrics.Crossings == 0 && incMetrics.Detour < 0.25 &&
+		incMetrics.NodeOverlaps == 0 && incMetrics.RouteObstructions == 0 {
+		return anchorPlan{}, nil
+	}
+
+	return anchorPlan{hints: hints, seeds: selectInterfaceAnchorSeeds(seeds, incumbent.seed, placementSeed)}, nil
+}
+
+type anchorOutcome struct {
+	cand seedResult
+	snap elasticQualitySnapshot
+	err  error
+}
+
+func evaluateAnchor(anchoredCtx context.Context, source *d2graph.Graph, input seedInput, idx int, seed int64) (out anchorOutcome) {
+	defer recoverAsError("interface trial", &out.err)
+	if out.err = anchoredCtx.Err(); out.err != nil {
+		return out
+	}
+	attempt := runLocalSeedOptions(anchoredCtx, input, idx, seed, true, nil)
+	if attempt.err != nil {
+		return anchorOutcome{err: attempt.err}
+	}
+	cand := attempt.result
+	cand.seed = seed
+	if out.err = finishLayout(anchoredCtx, source, input, &cand); out.err != nil {
+		return out
+	}
+	elCtx := anchoredCtx
+	if cand.elasticTightGaps {
+		elCtx = placement.WithTightGaps(elCtx)
+	}
+	if cand.elasticHerdRows {
+		elCtx = placement.WithHerdRows(elCtx)
+	}
+	out.cand, out.err = considerElasticStretch(elCtx, source, input, cand)
+	if out.err == nil {
+		out.snap, out.err = snapshotElasticQuality(anchoredCtx, out.cand)
+	}
+	return out
+}
+
+type anchorResults [3]anchorOutcome
+
+// The outer batch owns the workers. Keep each nested trial serial.
+func (p anchorPlan) context(ctx context.Context) context.Context {
+	return context.WithValue(placement.WithInterfaceHints(ctx, p.hints), trialWorkersKey{}, 1)
+}
+
+func (p anchorPlan) parallel(ctx context.Context, source *d2graph.Graph, input seedInput) *anchorResults {
+	var outcomes anchorResults
+	anchoredCtx := p.context(ctx)
+	if runParallelTrials(ctx, len(p.seeds), nil, func(i int) {
+		outcomes[i] = evaluateAnchor(anchoredCtx, source, input, i, p.seeds[i])
+	}) {
+		return &outcomes
+	}
+	return nil
+}
+
 // considerInterfaceAnchors runs a Pass-2 interface-anchored layout trial when
 // Pass 1 leaves cross-container routing stress (crossings, wrap-around detours,
 // or isolated external children trapped inside containers). Pass 1's actual
 // outer node positions provide exact cardinal wall hints for each container's
 // interior placement. The trial is kept only when it strictly improves layout
 // quality without introducing any hard or topological regression.
-func considerInterfaceAnchors(
-	ctx context.Context,
-	source *d2graph.Graph,
-	input seedInput,
-	seeds []int64,
-	placementSeed int64,
-	incumbent seedResult,
-) (seedResult, error) {
-	if incumbent.graph == nil || len(incumbent.graph.Nodes) > 60 || len(incumbent.graph.Edges) > 85 {
-		return incumbent, nil
-	}
-	hints, stressed := extractInterfaceHints(incumbent.graph)
-	if len(hints) == 0 {
-		return incumbent, nil
-	}
-	incMetrics, err := incumbent.inspectQuality(ctx)
-	if err != nil {
-		if isContextCancelErr(ctx, err) {
-			return seedResult{}, err
-		}
-		return incumbent, nil
-	}
-	// Two direct routes can cross even when neither takes a detour and
-	// both endpoints have internal neighbors. Use the measured intersections
-	// so unrelated crossings entirely inside a container don't trigger a trial.
-	if !stressed && incMetrics.CrossContainerCrossings == 0 {
-		return incumbent, nil
-	}
-	// If Pass 1 is already crossing-free and nearly detour-free, don't churn.
-	if incMetrics.InteriorCrossings == 0 && incMetrics.Crossings == 0 && incMetrics.Detour < 0.25 &&
-		incMetrics.NodeOverlaps == 0 && incMetrics.RouteObstructions == 0 {
+func considerInterfaceAnchors(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, plan anchorPlan, done *anchorResults) (seedResult, error) {
+	if len(plan.seeds) == 0 {
 		return incumbent, nil
 	}
 	incSnap, err := snapshotElasticQuality(ctx, incumbent)
@@ -300,59 +372,21 @@ func considerInterfaceAnchors(
 		}
 		return incumbent, nil
 	}
-
-	// The outer batch owns the workers. Keep each nested trial serial.
-	anchoredCtx := context.WithValue(placement.WithInterfaceHints(ctx, hints), trialWorkersKey{}, 1)
-	best := incumbent
-	bestSnap := incSnap
-
-	// Order configured seeds with the winning seed first, bounded to at most 3 seeds.
-	trySeeds := selectInterfaceAnchorSeeds(seeds, incumbent.seed, placementSeed)
-
-	type anchorOutcome struct {
-		cand seedResult
-		snap elasticQualitySnapshot
-		err  error
+	// A shared transaction budget must still be consumed in configured order.
+	if done == nil {
+		done = plan.parallel(ctx, source, input)
 	}
-	evalSeed := func(idx int, seed int64) (out anchorOutcome) {
-		defer recoverAsError("interface trial", &out.err)
-		if out.err = ctx.Err(); out.err != nil {
-			return out
-		}
-		attempt := runLocalSeedOptions(anchoredCtx, input, idx, seed, true, nil)
-		if attempt.err != nil {
-			return anchorOutcome{err: attempt.err}
-		}
-		cand := attempt.result
-		cand.seed = seed
-		if out.err = finishLayout(anchoredCtx, source, input, &cand); out.err != nil {
-			return out
-		}
-		elCtx := anchoredCtx
-		if cand.elasticTightGaps {
-			elCtx = placement.WithTightGaps(elCtx)
-		}
-		if cand.elasticHerdRows {
-			elCtx = placement.WithHerdRows(elCtx)
-		}
-		out.cand, out.err = considerElasticStretch(elCtx, source, input, cand)
-		if out.err == nil {
-			out.snap, out.err = snapshotElasticQuality(ctx, out.cand)
-		}
-		return out
+	var anchoredCtx context.Context
+	if done == nil {
+		anchoredCtx = plan.context(ctx)
 	}
-
-	// Each trial uses the same hints. They rarely stop early, so finish
-	// independent trials together but compare them in configured order.
-	// A shared transaction budget must still be consumed in that order.
-	var outcomes [3]anchorOutcome
-	parallel := runParallelTrials(ctx, len(trySeeds), nil, func(i int) {
-		outcomes[i] = evalSeed(i, trySeeds[i])
-	})
-	for i, seed := range trySeeds {
-		o := outcomes[i]
-		if !parallel {
-			o = evalSeed(i, seed)
+	best, bestSnap := incumbent, incSnap
+	for i, seed := range plan.seeds {
+		var o anchorOutcome
+		if done != nil {
+			o = done[i]
+		} else {
+			o = evaluateAnchor(anchoredCtx, source, input, i, seed)
 		}
 		if o.err != nil {
 			if isContextCancelErr(ctx, o.err) {
