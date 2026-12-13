@@ -28,6 +28,10 @@ test("sequenceWidth wraps prose during compilation and preserves the source labe
     expect(diagram.connections.find((c) => c.sequenceRole === "message").label).toBe(label);
     expect(width(await d2.render(diagram, renderOptions))).toBeLessThanOrEqual(360);
     expect(width(await d2.renderSVG(input))).toBeGreaterThan(360);
+    for (const sequenceWidth of [0, -1, 12.5, NaN, Infinity]) {
+      const result = await d2.compile(input, { sequenceWidth }).catch((err) => err);
+      expect(result.message).toBe("sequenceWidth must be a positive integer");
+    }
   } finally {
     await d2.dispose();
   }

@@ -13,6 +13,11 @@ function encodeFont(bytes) {
 
 export function stringifyCompileRequest(request) {
   const options = { ...request.options };
+  // JSON would silently turn NaN and infinities into an unset width.
+  const { sequenceWidth } = options;
+  if (sequenceWidth != null && (!Number.isSafeInteger(sequenceWidth) || sequenceWidth <= 0)) {
+    throw new RangeError("sequenceWidth must be a positive integer");
+  }
   for (const key of ["fontRegular", "fontItalic", "fontBold", "fontSemibold"]) {
     if (options[key] instanceof Uint8Array) {
       // Go's encoding/json reads []byte from base64 strings or number arrays.
