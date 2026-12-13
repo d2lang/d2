@@ -729,6 +729,10 @@ func (obj *Object) GetFill() string {
 			return color.N5
 		case obj.isRectangularSequenceActor():
 			return color.B6
+		case obj.IsSequenceDiagramActorGroup() && (level-int(diagram.Level()))%2 == 0:
+			// Alternate the canvas and group fills to distinguish nested
+			// participants without drawing a border across their messages.
+			return color.N7
 		case obj.IsSequenceDiagramActor(), obj.IsSequenceDiagramActorGroup(), obj.IsSequenceDiagramEvent():
 			return color.B5
 
@@ -833,6 +837,9 @@ func (obj *Object) StrokeWidth() float64 {
 	}
 	if obj.isRectangularSequenceActor() {
 		return 1.5
+	}
+	if obj.Shape.Value == d2target.ShapeSequenceDiagramActorGroup && obj.Style.Stroke == nil && obj.Style.StrokeDash == nil {
+		return 0
 	}
 	if obj.IsSequenceDiagram() || obj.IsSequenceDiagramGroup() {
 		return 0
@@ -952,7 +959,7 @@ func (obj *Object) Text() *d2target.MText {
 				if obj.Language != "" || !obj.isRectangularSequenceActor() {
 					fontSize = sequenceFontSize
 				}
-			case obj.IsSequenceDiagramGroup():
+			case obj.IsSequenceDiagramGroup(), obj.IsSequenceDiagramActorGroup():
 				isBold = true
 			case obj.IsSequenceDiagramBranch():
 				fontSize, isBold = 15, true

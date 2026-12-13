@@ -250,6 +250,14 @@ func applyTheme(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Them
 
 	// Theme options that change more than color
 	if theme != nil {
+		if theme.SpecialRules.C4 && obj.IsSequenceDiagramActorGroup() {
+			// C4's transparent containers rely on their dashed outlines.
+			// Use its light background for the borderless group instead.
+			if shape.Fill == color.B5 {
+				shape.Fill = color.AA5
+			}
+			return
+		}
 		if theme.SpecialRules.OuterContainerDoubleBorder {
 			if obj.Level() == 1 && len(obj.ChildrenArray) > 0 {
 				shape.DoubleBorder = true
@@ -425,6 +433,8 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 			shape.SequenceRole = "group"
 			if obj.IsSequenceDiagramGroup() {
 				shape.BorderRadius = d2target.SequenceFrameRadius
+			} else {
+				shape.BorderRadius = 12
 			}
 		case obj.IsSequenceDiagramActor():
 			shape.SequenceRole = "actor"
