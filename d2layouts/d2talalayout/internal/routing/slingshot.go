@@ -645,9 +645,11 @@ func (router *ovgEdgeRouter) slingshot(ctx context.Context, gEdge *layoutgraph.E
 		return nil, 0.0, nil
 	}
 
+	// A single slingshot probes many segments serially. Reuse its short overlap buffer.
+	var overlapBuf [4]OVGEdge
 	occupiedRouteChecker := router.newFallibleRouteChecker(func(from, to *OVGNode) (bool, error) {
 		var overlappingEdges []*layoutgraph.Edge
-		overlappingRoutes, err := router.findOverlappingRoutes(from, to)
+		overlappingRoutes, err := router.findOverlappingRoutes(from, to, overlapBuf[:0])
 		if err != nil {
 			return false, err
 		}
