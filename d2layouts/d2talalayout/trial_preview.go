@@ -106,6 +106,11 @@ func likelyStableAnchors(best seedResult) bool {
 	return labels*2 < len(g.Edges)
 }
 
+// A preview and the ordinary search can lend each other finished workers.
+// Keep this separate from anchorSpareKey. Only anchor searches can start
+// a gap replay before seed selection or change the order of stretch jobs.
+type previewSpareKey struct{}
+
 func (p *trialPreview) run(ctx context.Context, source *d2graph.Graph, input seedInput, concurrency int, final *anchorPlan, finish func(context.Context, int) error) error {
 	n := len(p.anchors.seeds)
 	if p.input.graph != nil {
@@ -122,7 +127,8 @@ func (p *trialPreview) run(ctx context.Context, source *d2graph.Graph, input see
 	var spare atomic.Int32
 	runParallelTasks(2, func(i int) {
 		if i == 0 {
-			err = finish(context.WithValue(ctx, trialWorkersKey{}, concurrency-n), concurrency-n)
+			ordinary := context.WithValue(ctx, trialWorkersKey{}, concurrency-n)
+			err = finish(context.WithValue(ordinary, previewSpareKey{}, &spare), concurrency-n)
 			if err != nil || p.input.graph == nil && !p.anchors.equal(*final) {
 				cancel()
 			} else {
@@ -131,6 +137,7 @@ func (p *trialPreview) run(ctx context.Context, source *d2graph.Graph, input see
 				spare.Add(int32(concurrency - n))
 			}
 		} else if p.input.graph != nil {
+			defer spare.Add(1)
 			serial := context.WithValue(other, trialWorkersKey{}, 1)
 			p.placement, _ = refineSeedResult(serial, seedResult{}, func() (seedResult, error) {
 				return runLocalSeeds(serial, p.input, []int64{p.seed}, 1)

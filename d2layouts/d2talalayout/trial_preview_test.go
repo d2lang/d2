@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
@@ -86,7 +88,26 @@ App.a -- Store.j`)
 	if err != nil || !p.anchors.equal(confirmed) {
 		t.Fatalf("repeated hints should match: %v", err)
 	}
-	err = p.run(ctx, src, input, 4, &confirmed, func(context.Context, int) error { return nil })
+	synctest.Test(t, func(t *testing.T) {
+		err = p.run(ctx, src, input, 4, &confirmed, func(inner context.Context, n int) error {
+			// Let the three anchor trials finish before the ordinary batch.
+			synctest.Wait()
+			spare, _ := inner.Value(previewSpareKey{}).(*atomic.Int32)
+			if n != 1 || spare == nil || spare.Load() != 3 || inner.Value(anchorSpareKey{}) != nil {
+				return fmt.Errorf("expected one ordinary worker and three idle preview workers")
+			}
+			var calls [4]int
+			if !runTrialGroups(inner, len(calls), func(c context.Context, i int) {
+				if c.Value(trialWorkersKey{}) != 1 || spare.Load() != 0 {
+					t.Error("incorrect worker reservation for a nested group")
+				}
+				calls[i]++
+			}) || calls != [4]int{1, 1, 1, 1} || spare.Load() != 3 {
+				return fmt.Errorf("ordinary batch calls %v, idle workers %d", calls, spare.Load())
+			}
+			return nil
+		})
+	})
 	if err != nil || p.completed == nil {
 		t.Fatalf("missing matching trials: %v", err)
 	}
