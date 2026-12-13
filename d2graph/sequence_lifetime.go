@@ -17,7 +17,8 @@ func ResolveSequenceLifetimes(edges []*Edge) {
 				if candidates == nil {
 					candidates = make(map[*Object]bool)
 				}
-				candidates[o] = implicitLifetimeEndpoint(o)
+				candidates[o] = o.Parent.IsSequenceDiagramActor() && o.IsSequenceDiagramSpan() &&
+					len(o.ChildrenArray) == 0 && o.SequenceEndpointOnly()
 			}
 			candidates[o] = candidates[o] && lifetimeReceiver(e, o)
 		}
@@ -27,8 +28,10 @@ func ResolveSequenceLifetimes(edges []*Edge) {
 	}
 }
 
-func implicitLifetimeEndpoint(o *Object) bool {
-	if !o.Parent.IsSequenceDiagramActor() || !o.IsSequenceDiagramSpan() || len(o.ChildrenArray) != 0 || len(o.References) == 0 {
+// SequenceEndpointOnly reports whether all declarations are message endpoints.
+// References outlive their edges when a message is removed or suspended.
+func (o *Object) SequenceEndpointOnly() bool {
+	if len(o.References) == 0 {
 		return false
 	}
 	for _, r := range o.References {

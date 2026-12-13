@@ -335,6 +335,7 @@ func hasExplicitShape(m *d2ir.Map) bool {
 }
 
 func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
+	unused := make(map[*d2graph.Object]bool)
 	for _, obj := range append([]*d2graph.Object{g.Root}, g.Objects...) {
 		if obj.IsSequenceDiagramBranch() && obj.Shape.Value != "" && c.isImplicitShape(&obj.Attributes) {
 			obj.Shape = d2graph.Scalar{}
@@ -392,6 +393,9 @@ func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 		}
 		if obj.IsSequenceDiagramSpan() && !c.hasExplicitLabel(&obj.Attributes) {
 			obj.Label.Value = ""
+			if obj.SequenceEndpointOnly() {
+				unused[obj] = true
+			}
 		}
 		if (obj.IsSequenceDiagramNote() || obj.IsSequenceDiagramEvent() || obj.IsSequenceDiagramActorRepeat()) &&
 			obj.OuterSequenceDiagram().IsSequenceDiagramV2() && len(obj.ChildrenArray) > 0 {
@@ -429,6 +433,8 @@ func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 			c.errorf(e.GetAstEdge(), "sequence diagram messages can only connect actors or spans")
 			continue
 		}
+		delete(unused, e.Src)
+		delete(unused, e.Dst)
 		byDiagram[srcDiagram] = append(byDiagram[srcDiagram], e)
 		if near := e.Attributes.LabelPosition; near != nil && !d2ast.LabelPositionsMapping[near.Value].IsEdgePosition() {
 			if c.isImplicitScalar(near) {
@@ -444,10 +450,32 @@ func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 		}
 	}
 	if len(c.err.Errors) == 0 {
+		if len(unused) > 0 {
+			pruneSequenceSpans(g, unused)
+		}
 		for _, diagram := range append([]*d2graph.Object{g.Root}, g.Objects...) {
 			if diagram.IsSequenceDiagramV2() {
 				c.validateSequenceTimeline(diagram, byDiagram[diagram])
 			}
 		}
 	}
+}
+
+// The IR retains endpoints of deleted and suspended messages. Drop implicit
+// activations with no remaining use before they can reserve rows or affect
+// lifetimes. Objects are created parent first, so a reverse pass preserves
+// the full chain of parents of each surviving message, note or explicit span.
+func pruneSequenceSpans(g *d2graph.Graph, unused map[*d2graph.Object]bool) {
+	removed := func(o *d2graph.Object) bool { return unused[o] }
+	for _, o := range slices.Backward(g.Objects) {
+		if unused[o] {
+			delete(o.Parent.Children, strings.ToLower(o.ID))
+			continue
+		}
+		delete(unused, o.Parent)
+		if len(o.ChildrenArray) != len(o.Children) {
+			o.ChildrenArray = slices.DeleteFunc(o.ChildrenArray, removed)
+		}
+	}
+	g.Objects = slices.DeleteFunc(g.Objects, removed)
 }
