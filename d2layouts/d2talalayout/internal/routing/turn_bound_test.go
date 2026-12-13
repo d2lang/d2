@@ -177,8 +177,54 @@ func TestTurnBoundRespectsWorkLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = ovg.getSearchGraph().turnsTo(int32(ovg.Centers[g.Nodes[0]].Index), &turnScratch{}, guard)
+	_, err = ovg.getSearchGraph().turnsTo(int32(ovg.Centers[g.Nodes[0]].Index), &turnScratch{}, guard, func(uint32) uint8 { return 0 })
 	if !errors.Is(err, errRouteSearchWorkLimit) {
 		t.Fatalf("want work limit error, got %v", err)
+	}
+}
+
+func TestTargetPortBound(t *testing.T) {
+	// The closest port in turns can be more expensive. The second port
+	// offers a cheaper way to reach run 1 via run 4.
+	// The improvement also propagates to run 2 on the next step.
+	sg := ovgSearchGraph{
+		turnGraph: turnGraph{ends: []int32{0, 2, 3, 4, 6}, turns: []uint16{2, 4, 1, 4, 3, 1}},
+		nodes:     []ovgSearchNode{{adjEnd: 2}, {run: [2]uint16{1, 2}}, {run: [2]uint16{3, 4}}},
+		adjEdges:  []ovgSearchAdj{{toIdxFlags: 1}, {toIdxFlags: 2}},
+	}
+	guard, err := newRouteSearchWorkGuard(t.Context(), Default, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scratch turnScratch
+	for i := range 2 {
+		marks, err := sg.turnsTo(0, &scratch, guard, func(j uint32) uint8 {
+			if j == 1 {
+				return turnUnits(23, 8)
+			}
+			if i == 1 {
+				return turnHorizon
+			}
+			return turnUnits(2.25, 8)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, next := uint8(10), uint8(18)
+		if i == 1 {
+			want, next = 23, 23
+		}
+		if got := uint8(turnHorizon) - marks[1]; got != want || turnHorizon-marks[2] != next {
+			t.Fatalf("pass %d, got marks %v", i, marks)
+		}
+	}
+	b := portBounds{limit: 100}
+	b.include(&ovgSearchNode{x: 15, y: -10})
+	b.include(&ovgSearchNode{x: -20, y: 25})
+	for _, tc := range []struct{ x, y, want float64 }{{0, 0, 0}, {-20, 25, 0}, {15, -10, 0}, {-25, 32, 12}, {20, -11, 6}, {200, 0, 100}} {
+		got := b.distance(&ovgSearchNode{x: tc.x, y: tc.y})
+		if got > tc.want || got < tc.want*0.99999 {
+			t.Fatalf("distance from %+v = %g", tc, got)
+		}
 	}
 }

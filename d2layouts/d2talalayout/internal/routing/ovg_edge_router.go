@@ -1592,13 +1592,70 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 
 	// A* only changes the queue order. Keep the actual distances and both
 	// predecessor axes exactly as in the distance-ordered search.
-	marks, err := sg.turnsTo(targetIdx, &scratch.turns, work)
-	if err != nil {
-		return nil, 0, err
+
+	// The endpoint charge depends only on the final port and already
+	// routed edges. The bound and the actual last step must agree.
+	targetCost := func(port *OVGNode, isPort bool) float64 {
+		nextDistance := 1.0
+		// To avoid overlapping duplicate edges, don't use the same target port as a duplicate edge
+		if !allowDstPortSharing && duplicateTargetPortsUsed[*port.Point] {
+			nextDistance = basicallyInfinity
+		}
+		// ClusterPortSharing Step 2b.
+		// penalize not using the same target port if another node in the cluster already connects to that target
+		if len(sharedClusterTargetPortsUsed) > 0 {
+			if _, isShared := sharedClusterTargetPortsUsed[*port.Point]; !isShared {
+				// If it takes more than 2 turns to get there, not worth sharing
+				nextDistance += (2 * router.turnCost)
+			}
+		}
+		if preferToFacingPorts {
+			if _, is := toFacingPorts[*port.Point]; !is {
+				nextDistance += nonFacingPortsCost
+			}
+		}
+
+		if isPort && port.isPortOf(gTarget) {
+			if !port.isCenterPortOf(gTarget) {
+				nextDistance += router.nonCenterPortCost
+			} else {
+				if _, is := nodeIsCenterSymmetricalPort[port]; !is {
+					nextDistance += 1
+				}
+			}
+			if targetIsDiamond {
+				if diamondOrientationReserved(diamondTargetReserved, port, gTarget) {
+					nextDistance += math.Max(router.turnCost*2.5, 250.0)
+				}
+				isSharedEntry := diamondTargetSharedEntry != geo.NONE && port.hasPortDirection(gTarget, diamondTargetSharedEntry)
+				if targetPortsUsed[*port.Point] && !sharedClusterTargetPortsUsed[*port.Point] && !isSharedEntry {
+					nextDistance += router.turnCost * 2
+				}
+			} else if directedOrElasticPorts && !allowDstPortSharing && edgeHasTargetArrow &&
+				targetPortsUsed[*port.Point] && !sharedClusterTargetPortsUsed[*port.Point] {
+				nextDistance += math.Max(router.nonCenterPortCost*2, router.turnCost*2)
+			}
+		}
+		return nextDistance
 	}
 	turnFloor := router.turnCost * idealHitMultiplier
 	if nestedTurn.active {
 		turnFloor = router.turnCost * 0.75
+	}
+	center := &sgNodes[targetIdx]
+	bounds := portBounds{left: center.x, right: center.x, top: center.y, bottom: center.y, limit: sharedRouteCost}
+	marks, err := sg.turnsTo(targetIdx, &scratch.turns, work, func(idx uint32) uint8 {
+		n := &sgNodes[idx]
+		bounds.include(n)
+		port := ovgNodes[idx]
+		isPort := n.flags&ovgNodeFlagPort != 0
+		if _, blocked := blockedTargetPorts[*port.Point]; blocked && isPort && port.isPortOf(gTarget) {
+			return turnHorizon
+		}
+		return turnUnits(targetCost(port, isPort), turnFloor)
+	})
+	if err != nil {
+		return nil, 0, err
 	}
 retry:
 	if router.touchedCount != 0 {
@@ -1676,7 +1733,7 @@ retry:
 			if marks != nil && !pq.empty() {
 				frontier = &turnFrontier{
 					nodes: sgNodes, marks: marks, positions: pq.heapIndex,
-					minimum: pq.items[1].priority, floor: turnFloor,
+					minimum: pq.items[1].priority, floor: turnFloor, bounds: bounds,
 				}
 			}
 			routeNodes, err := router.bestRoute(ctx, gSource, gTarget, source, target, ovgNodes, states, touchedBits, frontier)
@@ -2080,46 +2137,7 @@ retry:
 				if leastDistanceNode == nil {
 					leastDistanceNode = ovgNodes[leastNodeIdx]
 				}
-				nextDistance = 1
-				// To avoid overlapping duplicate edges, don't use the same target port as a duplicate edge
-				if !allowDstPortSharing && duplicateTargetPortsUsed[*leastDistanceNode.Point] {
-					nextDistance = basicallyInfinity
-				}
-				// ClusterPortSharing Step 2b.
-				// penalize not using the same target port if another node in the cluster already connects to that target
-				if len(sharedClusterTargetPortsUsed) > 0 {
-					if _, isShared := sharedClusterTargetPortsUsed[*leastDistanceNode.Point]; !isShared {
-						// If it takes more than 2 turns to get there, not worth sharing
-						nextDistance += (2 * router.turnCost)
-					}
-				}
-				if preferToFacingPorts {
-					if _, is := toFacingPorts[*leastDistanceNode.Point]; !is {
-						nextDistance += nonFacingPortsCost
-					}
-				}
-
-				if leastIsPort && leastDistanceNode.isPortOf(gTarget) {
-					if !leastDistanceNode.isCenterPortOf(gTarget) {
-						nextDistance += router.nonCenterPortCost
-					} else {
-						if _, is := nodeIsCenterSymmetricalPort[leastDistanceNode]; !is {
-							nextDistance += 1
-						}
-					}
-					if targetIsDiamond {
-						if diamondOrientationReserved(diamondTargetReserved, leastDistanceNode, gTarget) {
-							nextDistance += math.Max(router.turnCost*2.5, 250.0)
-						}
-						isSharedEntry := diamondTargetSharedEntry != geo.NONE && leastDistanceNode.hasPortDirection(gTarget, diamondTargetSharedEntry)
-						if targetPortsUsed[*leastDistanceNode.Point] && !sharedClusterTargetPortsUsed[*leastDistanceNode.Point] && !isSharedEntry {
-							nextDistance += router.turnCost * 2
-						}
-					} else if directedOrElasticPorts && !allowDstPortSharing && edgeHasTargetArrow &&
-						targetPortsUsed[*leastDistanceNode.Point] && !sharedClusterTargetPortsUsed[*leastDistanceNode.Point] {
-						nextDistance += math.Max(router.nonCenterPortCost*2, router.turnCost*2)
-					}
-				}
+				nextDistance = targetCost(leastDistanceNode, leastIsPort)
 			} else {
 				isProhibitedSharing := false
 
@@ -2523,7 +2541,11 @@ retry:
 				}
 				continue
 			}
-			priority := turnPriority(maybeNewDistance, turnFloor, marks, &sgNodes[adjIdx], isHorizStep, leastIsSource, adjIsTarget)
+			priority := maybeNewDistance
+			if marks != nil && !adjIsTarget {
+				n := &sgNodes[adjIdx]
+				priority = turnPriority(maybeNewDistance, turnFloor, marks, n, isHorizStep, leastIsSource) + bounds.distance(n)
+			}
 			if *entry < 0 {
 				*entry, err = pq.push(priority, adjIdx, isHorizStep, work)
 			} else {
