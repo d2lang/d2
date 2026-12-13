@@ -9,51 +9,40 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
-func swapPositions(nodeA *layoutgraph.Node, nodeB *layoutgraph.Node) {
-	tmpX := nodeA.TopLeft.X
-	tmpY := nodeA.TopLeft.Y
-
-	nodeA.MoveWithChildren(
-		nodeB.TopLeft.X-nodeA.TopLeft.X,
-		nodeB.TopLeft.Y-nodeA.TopLeft.Y,
-	)
-
-	nodeB.MoveWithChildren(
-		tmpX-nodeB.TopLeft.X,
-		tmpY-nodeB.TopLeft.Y,
-	)
+type swapPositions struct {
+	a, b geo.Point
 }
 
-func smartSwapPositions(nodeA *layoutgraph.Node, nodeB *layoutgraph.Node) {
-	tmpX := nodeA.TopLeft.X
-	tmpY := nodeA.TopLeft.Y
+func (p swapPositions) apply(a, b *layoutgraph.Node) {
+	a.MoveAbsWithChildren(p.a.X, p.a.Y)
+	b.MoveAbsWithChildren(p.b.X, p.b.Y)
+}
 
-	o := nodeA.Orientation(nodeB)
-	if o == geo.Left {
-		nodeA.MoveAbsWithChildren(nodeB.TopLeft.X+nodeB.Width-nodeA.Width, nodeA.TopLeft.Y)
-		nodeB.MoveAbsWithChildren(tmpX, nodeB.TopLeft.Y)
-	} else if o == geo.Right {
-		nodeA.MoveAbsWithChildren(nodeB.TopLeft.X, nodeA.TopLeft.Y)
-		nodeB.MoveAbsWithChildren(tmpX+nodeA.Width-nodeB.Width, nodeB.TopLeft.Y)
-	} else if o == geo.Top {
-		nodeA.MoveAbsWithChildren(nodeA.TopLeft.X, nodeB.TopLeft.Y+nodeB.Height-nodeA.Height)
-		nodeB.MoveAbsWithChildren(nodeB.TopLeft.X, tmpY)
-	} else if o == geo.Bottom {
-		nodeA.MoveAbsWithChildren(nodeA.TopLeft.X, nodeB.TopLeft.Y)
-		nodeB.MoveAbsWithChildren(nodeB.TopLeft.X, tmpY+nodeA.Height-nodeB.Height)
-	} else if o == geo.TopLeft {
-		nodeA.MoveAbsWithChildren(nodeB.TopLeft.X+nodeB.Width-nodeA.Width, nodeB.TopLeft.Y+nodeB.Height-nodeA.Height)
-		nodeB.MoveAbsWithChildren(tmpX, tmpY)
-	} else if o == geo.TopRight {
-		nodeA.MoveAbsWithChildren(nodeB.TopLeft.X, nodeB.TopLeft.Y+nodeB.Height-nodeA.Height)
-		nodeB.MoveAbsWithChildren(tmpX+nodeA.Width-nodeB.Width, tmpY)
-	} else if o == geo.BottomLeft {
-		nodeA.MoveAbsWithChildren(nodeB.TopLeft.X+nodeB.Width-nodeA.Width, nodeB.TopLeft.Y)
-		nodeB.MoveAbsWithChildren(tmpX, tmpY+nodeA.Height-nodeB.Height)
-	} else if o == geo.BottomRight {
-		nodeA.MoveAbsWithChildren(nodeB.TopLeft.X, nodeB.TopLeft.Y)
-		nodeB.MoveAbsWithChildren(tmpX+nodeA.Width-nodeB.Width, tmpY+nodeA.Height-nodeB.Height)
+// Try exchanging the top-left corners first, then align the outer edges
+// on the axes separating the siblings. Both variants are symmetric in a
+// and b. Compare the actual targets, since equal sizes alone do not imply
+// equal positions after rounding.
+func swapVariants(a, b *layoutgraph.Node) [2]swapPositions {
+	plain := swapPositions{*b.TopLeft, *a.TopLeft}
+	smart := swapPositions{*a.TopLeft, *b.TopLeft}
+	o := a.Orientation(b)
+	switch o {
+	case geo.Left, geo.TopLeft, geo.BottomLeft:
+		smart.a.X = b.TopLeft.X + b.Width - a.Width
+		smart.b.X = a.TopLeft.X
+	case geo.Right, geo.TopRight, geo.BottomRight:
+		smart.a.X = b.TopLeft.X
+		smart.b.X = a.TopLeft.X + a.Width - b.Width
 	}
+	switch o {
+	case geo.Top, geo.TopLeft, geo.TopRight:
+		smart.a.Y = b.TopLeft.Y + b.Height - a.Height
+		smart.b.Y = a.TopLeft.Y
+	case geo.Bottom, geo.BottomLeft, geo.BottomRight:
+		smart.a.Y = b.TopLeft.Y
+		smart.b.Y = a.TopLeft.Y + a.Height - b.Height
+	}
+	return [2]swapPositions{plain, smart}
 }
 
 // swapNeighbourhood is how many of a node's siblings swapOptimize tries: the
@@ -234,7 +223,7 @@ func isIsolatedSwapPair(g *layoutgraph.Graph, a, b *layoutgraph.Node) bool {
 
 // swapOptimize swaps node positions when doing so lowers placement cost.
 func swapOptimize(ctx context.Context, nodes layoutgraph.Nodes, g *layoutgraph.Graph) (bool, error) {
-	ctx, _, err := layoutgraph.EnsureTransactionWorkGuard(ctx, "SwapOptimizeTransactions")
+	ctx, guard, err := layoutgraph.EnsureTransactionWorkGuard(ctx, "SwapOptimizeTransactions")
 	if err != nil {
 		return false, err
 	}
@@ -264,12 +253,27 @@ func swapOptimize(ctx context.Context, nodes layoutgraph.Nodes, g *layoutgraph.G
 		return false, err
 	}
 	defer txn.Release()
+	// Commit runs the same operation for each trial. Rollback and
+	// UpdateState restore or advance the snapshot, keeping the operation.
+	var first, second *layoutgraph.Node
+	var targets swapPositions
+	txn.AddOp(func() error {
+		targets.apply(first, second)
+		return nil
+	})
+
 	// Only positions change while the swaps are tried (transactions move
 	// nodes and re-wrap containers, rollbacks restore them), so the session
 	// re-evaluates only the terms a trial can change. Its results are those
 	// of placementcost.EdgeLength and GraphEdgeCrossings.
 	scores := placementcost.NewEdgeLengthSession(g, placementcost.EdgeLengthOptions{EdgeAbductions: nil, IncludeNodeSizes: true, EnforceMinimumGap: false, PenalizeDirection: true})
 	defer scores.Close()
+	// Until a swap is committed, each sibling pair leads to the same
+	// two trial geometries in either order. Remember the work charged for
+	// pairs ruled out by validation or the global criteria alone. A local
+	// veto by one endpoint says nothing about the other.
+	type pair [2]*layoutgraph.Node
+	rejected := make(map[pair]int64)
 	var candidates []*layoutgraph.Node
 	for _, node := range nodes {
 		if _, has := g.NodeToTree[node]; has {
@@ -308,30 +312,11 @@ func swapOptimize(ctx context.Context, nodes layoutgraph.Nodes, g *layoutgraph.G
 			return false, err
 		}
 
-		bestSmartSwapped := false
+		var best swapPositions
 		var bestSwapCandidate *layoutgraph.Node
 		bestSwapEdgeLength := currentGlobalL
-
-		considerVariant := func(ok bool, smart bool, candidate *layoutgraph.Node, localL1 float64, globalL float64, crossings int64) {
-			if !ok || math.IsNaN(globalL) {
-				return
-			}
-			// Never accept a move that increases crossings or fails to reduce
-			// global placement cost. Any move that strictly reduces crossings
-			// bypasses the local-L1 check; same-crossing moves on nodes with
-			// direct edges still require local improvement to avoid churn.
-			if crossings > currentCrossings || geo.PrecisionCompare(globalL, currentGlobalL, geo.PRECISION) >= 0 {
-				return
-			}
-			if crossings == currentCrossings && hasDirectEdges && geo.PrecisionCompare(localL1, currentL1, geo.PRECISION) >= 0 {
-				return
-			}
-			if bestSwapCandidate == nil || geo.PrecisionCompare(globalL, bestSwapEdgeLength, geo.PRECISION) < 0 {
-				bestSwapCandidate = candidate
-				bestSmartSwapped = smart
-				bestSwapEdgeLength = globalL
-			}
-		}
+		costs := g.RoutingCosts()
+		reuse := ctx.Done() != nil && costs.Turn > 0 && costs.Crossing > 0
 
 		// Only the nearest siblings are tried: a swap with a distant node
 		// rarely shortens the edges, and each trial validates the graph twice.
@@ -353,97 +338,76 @@ func swapOptimize(ctx context.Context, nodes layoutgraph.Nodes, g *layoutgraph.G
 				continue
 			}
 
-			txn.AddOp(func() error {
-				swapPositions(node, swapCandidate)
-
-				return nil
-			})
-
-			swappedOK := false
-			var swappedL1 float64
-			var swappedGlobalL float64
-			var swappedCrossings int64
-			err = txn.Commit(ctx)
-			if err == nil {
-				swappedOK = true
-				if hasDirectEdges {
-					swappedL1, err = measure(node)
-				}
-				if err == nil {
-					swappedGlobalL, err = scores.EdgeLength(ctx)
-				}
-				if err == nil {
-					swappedCrossings, err = scores.GraphEdgeCrossings(ctx)
-				}
-				if err != nil {
-					txn.Rollback()
-					txn.Clear()
+			if work, seen := rejected[pair{swapCandidate, node}]; seen {
+				if err := guard.Add(work); err != nil {
 					return false, err
 				}
-			} else if !layoutgraph.IsCandidateRejection(err) {
-				txn.Rollback()
-				txn.Clear()
-				return false, err
+				continue
 			}
 
-			txn.Rollback()
-			txn.Clear()
-
-			txn.AddOp(func() error {
-				smartSwapPositions(node, swapCandidate)
-
-				return nil
-			})
-
-			smartOK := false
-			var smartSwappedL1 float64
-			var smartSwappedGlobalL float64
-			var smartSwappedCrossings int64
-			err = txn.Commit(ctx)
-			if err == nil {
-				smartOK = true
-				if hasDirectEdges {
-					smartSwappedL1, err = measure(node)
+			start := guard.Used()
+			variants := swapVariants(node, swapCandidate)
+			rejectedGlobally := true
+			for i, positions := range variants {
+				if reuse && i == 1 && positions == variants[0] {
+					// This is the same trial, including the local veto. The
+					// first variant wins ties. Keep its second work charge.
+					if err := guard.Add(guard.Used() - start); err != nil {
+						return false, err
+					}
+					break
 				}
-				if err == nil {
-					smartSwappedGlobalL, err = scores.EdgeLength(ctx)
-				}
-				if err == nil {
-					smartSwappedCrossings, err = scores.GraphEdgeCrossings(ctx)
-				}
+				first, second, targets = node, swapCandidate, positions
+				err = txn.Commit(ctx)
 				if err != nil {
-					txn.Rollback()
-					txn.Clear()
+					if layoutgraph.IsCandidateRejection(err) {
+						continue
+					}
 					return false, err
 				}
-			} else if !layoutgraph.IsCandidateRejection(err) {
+				var localL, globalL float64
+				var crossings int64
+				if hasDirectEdges {
+					localL, err = measure(node)
+				}
+				if err == nil {
+					globalL, err = scores.EdgeLength(ctx)
+				}
+				if err == nil {
+					crossings, err = scores.GraphEdgeCrossings(ctx)
+				}
 				txn.Rollback()
-				txn.Clear()
-				return false, err
+				if err != nil {
+					return false, err
+				}
+
+				if math.IsNaN(globalL) || crossings > currentCrossings || geo.PrecisionCompare(globalL, currentGlobalL, geo.PRECISION) >= 0 {
+					continue
+				}
+				rejectedGlobally = false
+				// Reducing crossings bypasses the local veto.
+				if crossings == currentCrossings && hasDirectEdges && geo.PrecisionCompare(localL, currentL1, geo.PRECISION) >= 0 {
+					continue
+				}
+				if bestSwapCandidate == nil || geo.PrecisionCompare(globalL, bestSwapEdgeLength, geo.PRECISION) < 0 {
+					bestSwapCandidate = swapCandidate
+					best = positions
+					bestSwapEdgeLength = globalL
+				}
 			}
-
-			txn.Rollback()
-			txn.Clear()
-
-			considerVariant(swappedOK, false, swapCandidate, swappedL1, swappedGlobalL, swappedCrossings)
-			considerVariant(smartOK, true, swapCandidate, smartSwappedL1, smartSwappedGlobalL, smartSwappedCrossings)
+			if reuse && rejectedGlobally && node.Cluster == nil && swapCandidate.Cluster == nil && node.Sequence == nil && swapCandidate.Sequence == nil {
+				rejected[pair{node, swapCandidate}] = guard.Used() - start
+			}
 		}
 
 		if bestSwapCandidate != nil {
+			clear(rejected)
 			swapMade = true
-			txn.AddOp(func() error {
-				if bestSmartSwapped {
-					smartSwapPositions(node, bestSwapCandidate)
-				} else {
-					swapPositions(node, bestSwapCandidate)
-				}
-				return nil
-			})
+			first, second, targets = node, bestSwapCandidate, best
 			err := txn.Commit(ctx)
 			if err != nil {
 				return false, err
 			}
-			txn.Clear()
 			if err := txn.UpdateState(); err != nil {
 				return false, err
 			}
