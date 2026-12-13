@@ -95,7 +95,10 @@ in `handshake`. Inside that group, use `(alice -> bob)[0].style.stroke: blue`.
 An exported message ID is also its D2 source address. The first `alice -> bob`
 in `handshake` has ID `handshake.(alice -> bob)[0]`. The first such message
 outside the frame has ID `(alice -> bob)[0]`. Inserting another message in
-`handshake` preserves the root message’s ID.
+`handshake` preserves the root message’s ID. Deleting a message leaves
+the others at their original indexes. If you delete `[0]` and keep `[1]`,
+the next message with those endpoints and direction gets `[2]`. Visible
+step numbers still start at 1 and skip waits.
 
 An imported group keeps its place in the timeline. Save the following
 group as `attempt.d2`.
@@ -152,6 +155,8 @@ Use `vertical-gap` alone to change the space after a horizontal message.
 draw the same loop. Time runs down the page, so the arrow enters the
 audit activation on the lower leg. Use `source-arrowhead` and
 `target-arrowhead` to label the two ends. The loop grows to fit both labels.
+If you add an icon, D2 keeps it beside the step number and caption on the
+upper leg. Use `label.near: outside-bottom-center` to place them below the loop.
 
 ```d2
 shape: sequence-diagram
@@ -191,6 +196,25 @@ selects this style. Use any caption, such as `Next morning`, or omit it.
 The text does not change the duration or spacing of the row. A wait never
 gets a number or advances the counter, even with a custom style or an empty label.
 
+For a pause on just one lifeline, use the same actor at both ends.
+In this [report example](examples/sequence-v2/local-wait.d2), the app
+waits while the service builds the report. The two actions share one
+row. Only the self-call gets a number.
+
+```d2
+shape: sequence-diagram
+App -> Service: Request report
+Service -> App: Pending {style.stroke-dash: 3}
+
+App -- App: Retry in 5s {vertical-gap: 0}
+Service -> Service: Build report {icon.shape: diamond}
+
+App -> Service: Get report
+Service -> App: Ready {style.stroke-dash: 3}
+```
+
+![A short wait on App shares a row with step 3 on Service](examples/sequence-v2/local-wait.svg)
+
 The defaults are `style.stroke-dash: 2`, `style.stroke-width: 1`,
 `style.font-size: 16` and `style.bold: true`. Explicit settings, classes and
 globs can override each one. Set `label.near` to fix the caption position.
@@ -223,6 +247,11 @@ result: Payment outcome {
   declined: Declined {api -> client: Retry}
 }
 ```
+
+Give each branch’s notes distinct IDs, such as `api.receipt` and `api.retry`.
+Both branches share the same actor. Declaring `api.status` as a labeled
+page in both places updates a single note at its first position.
+`d2 validate` warns about the second declaration and points to the first.
 
 The dotted spelling is `result.shape.branched: true`. A nested `edge-group`
 inside a branch still has its own frame. A plain frame has a one-pixel
@@ -448,7 +477,8 @@ a -> b: Request {label.near: outside-top-center}
 ```
 
 Messages on one row can meet at a participant. Their wires must occupy
-different segments, and a note, event, or repeated header needs a free lane.
+different segments, and a note, event, single-actor wait, or repeated header
+needs a free lane.
 Opening or closing a frame always starts a new row.
 
 Directed message text appears above the wire by default, including on replies.
