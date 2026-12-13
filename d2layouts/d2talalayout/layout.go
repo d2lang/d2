@@ -372,7 +372,22 @@ type trialWorkersKey struct{}
 func runParallelTrials(ctx context.Context, n int, shared *layoutgraph.Graph, run func(int)) bool {
 	workers, _ := ctx.Value(trialWorkersKey{}).(int)
 	workers = min(workers, n)
-	if !seedsRunConcurrently || workers < 2 || layoutgraph.HasTransactionWorkGuard(ctx) {
+	if !seedsRunConcurrently || workers < 1 || n < 2 || layoutgraph.HasTransactionWorkGuard(ctx) {
+		return false
+	}
+	// An anchor already owns its worker. Borrow any additional workers
+	// released by its siblings without waiting on another trial.
+	if spare, ok := ctx.Value(anchorSpareKey{}).(*atomic.Int32); ok {
+		for available := spare.Load(); available > 0 && workers < n; available = spare.Load() {
+			extra := min(available, int32(n-workers))
+			if spare.CompareAndSwap(available, available-extra) {
+				workers += int(extra)
+				defer spare.Add(extra)
+				break
+			}
+		}
+	}
+	if workers < 2 {
 		return false
 	}
 	if shared != nil {
