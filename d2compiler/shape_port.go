@@ -41,7 +41,13 @@ func (c *compiler) compilePort(obj *d2graph.Object, m *d2ir.Map, entries []shape
 		c.errorf(obj.Shape.MapKey, "ports cannot have children")
 	}
 	if obj.IsGridDiagram() {
-		c.errorf(obj.Shape.MapKey, "a port cannot be a grid")
+		for _, key := range []string{"grid-rows", "grid-columns"} {
+			if field := m.GetField(d2ast.FlatUnquotedString(key)); field != nil && !c.isImplicitPrimary(field) {
+				c.errorf(fieldErrorNode(field), "a port cannot be a grid")
+				break
+			}
+		}
+		obj.GridRows, obj.GridColumns, obj.GridRowsFirst = nil, nil, nil
 	}
 	if obj.NearKey != nil {
 		if !c.isImplicitNear(&obj.Attributes) {

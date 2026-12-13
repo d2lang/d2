@@ -185,7 +185,7 @@ func TestPortIgnoresSharedDimensions(t *testing.T) {
 	t.Parallel()
 	g, _, err := d2compiler.Compile("shared.d2", strings.NewReader(`
 svc: {
-  *: {width: 150; height: 90; icon: ./pin.svg; label.near: outside-top-center}
+  *: {width: 150; height: 90; icon: ./pin.svg; label.near: outside-top-center; grid-rows: 1}
   p.shape: port
   worker
 }
@@ -194,12 +194,14 @@ svc: {
 	port := findObject(t, g, "svc.p")
 	require.Nil(t, port.WidthAttr)
 	require.Nil(t, port.HeightAttr)
+	require.False(t, port.IsGridDiagram())
 	require.Nil(t, port.Icon)
 	require.Nil(t, port.Attributes.LabelPosition)
 	worker := findObject(t, g, "svc.worker")
 	require.Equal(t, "150", worker.WidthAttr.Value)
 	require.Equal(t, "90", worker.HeightAttr.Value)
 	require.NotNil(t, worker.Icon)
+	require.True(t, worker.IsGridDiagram())
 	require.NotNil(t, worker.Attributes.LabelPosition)
 }
 

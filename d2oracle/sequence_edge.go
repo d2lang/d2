@@ -328,17 +328,22 @@ func replaceShapeWithOptions(board *d2graph.Graph, boardPath []string, ast *d2as
 	if field.Map() == nil {
 		return false, nil
 	}
-	for _, ref := range field.References {
+	inherited := func(ref *d2ir.FieldReference) bool {
 		ctx := ref.Context()
-		if ctx.ScopeAST != ast || ctx.Key.Range.Path != ast.Range.Path || ref.DueToGlob() || d2ir.IsVar(ctx.ScopeMap) {
-			// Clear inherited options in this occurrence before setting its new
-			// scalar. Other boards and imported declarations keep their shape.
-			reset := *change
-			reset.Value = d2ast.MakeValueBox(&d2ast.Null{})
-			appendMapKey(ast, &reset)
-			appendMapKey(ast, change)
-			return true, nil
-		}
+		return ctx.ScopeAST != ast || ctx.Key.Range.Path != ast.Range.Path || ref.DueToGlob() || d2ir.IsVar(ctx.ScopeMap) || variableKey(ctx.Key.Key)
+	}
+	// An option spread can be shared even if the shape is local. Cleared
+	// options have no live references, so replace those with a local reset too.
+	shared := func(option *d2ir.Field) bool {
+		return slices.ContainsFunc(option.References, inherited)
+	}
+	if shared(field) || slices.ContainsFunc(field.Map().Fields, shared) ||
+		field.Map().HasClearedField("side") || field.Map().HasClearedField("marker") {
+		reset := *change
+		reset.Value = d2ast.MakeValueBox(&d2ast.Null{})
+		appendMapKey(ast, &reset)
+		appendMapKey(ast, change)
+		return true, nil
 	}
 	for _, option := range field.Map().Fields {
 		for _, ref := range option.References {

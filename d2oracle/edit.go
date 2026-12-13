@@ -1109,7 +1109,7 @@ func editShapeProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.
 		for _, ref := range field.References {
 			ctx := ref.Context()
 			if !ref.Primary() || ctx.ScopeAST != baseAST || ctx.Key.Range.Path != baseAST.Range.Path ||
-				ref.DueToGlob() || ctx.ScopeMap == nil || d2ir.IsVar(ctx.ScopeMap) {
+				ref.DueToGlob() || ctx.ScopeMap == nil || d2ir.IsVar(ctx.ScopeMap) || variableKey(ctx.Key.Key) {
 				continue
 			}
 			if remove {
@@ -1354,15 +1354,25 @@ func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 		return g, nil
 	}
 
-	// A branch owns its timeline and a participant owns its activations,
-	// notes and messages. Hoisting those children changes their meaning.
-	if cascadeSequenceDelete(obj) {
+	// A branch owns its timeline, a participant owns its activations,
+	// and a leaf shape owns its ports. None can become siblings.
+	if cascadeSequenceDelete(obj) || ownsOnlyPorts(obj) || sharedPort(obj) {
+		previous := baseAST.Nodes
 		mk.Value = d2ast.MakeValueBox(&d2ast.Null{})
 		appendMapKey(baseAST, mk)
 		if len(boardPath) > 0 && !ReplaceBoardNode(g.AST, baseAST, boardPath) {
 			return nil, fmt.Errorf("board %v AST not found", boardPath)
 		}
-		return recompile(g)
+		result, err := recompile(g)
+		if sharedPort(obj) {
+			// A spread accepts a local null. A whole-map substitution
+			// resolves later and can recreate the port.
+			baseAST.Nodes = previous
+			if err == nil && GetObj(result, boardPath, key) != nil {
+				return nil, OutsideScopeError{}
+			}
+		}
+		return result, err
 	}
 
 	imported := IsImportedObj(baseAST, obj)
@@ -1371,6 +1381,12 @@ func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 		mk.Value = d2ast.MakeValueBox(&d2ast.Null{})
 		appendMapKey(baseAST, mk)
 	} else {
+		// Remove attached ports before hoisting a container's ordinary children.
+		if stripped, err := withoutAttachedPorts(g, boardPath, obj); err != nil {
+			return nil, err
+		} else if stripped != g {
+			return Delete(stripped, boardPath, key)
+		}
 		boardG, err = renameConflictsToParent(boardG, mk.Key)
 		if err != nil {
 			return nil, err
@@ -1400,15 +1416,69 @@ func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 		}
 	}
 
-	if len(boardPath) > 0 {
-		replaced := ReplaceBoardNode(g.AST, baseAST, boardPath)
-		if !replaced {
-			return nil, fmt.Errorf("board %v AST not found", boardPath)
-		}
+	if len(boardPath) > 0 && !ReplaceBoardNode(g.AST, baseAST, boardPath) {
+		return nil, fmt.Errorf("board %v AST not found", boardPath)
+	}
+	if len(boardPath) == 0 {
+		g = boardG
+	}
+	result, err := recompile(g)
+	if err == nil && obj.Port != nil && GetObj(result, boardPath, obj.Parent.AbsID()) == nil {
+		// The last dotted port declaration may have been its owner's only reference.
+		mk.Key.Path = mk.Key.Path[:len(mk.Key.Path)-1]
+		appendMapKey(baseAST, mk)
 		return recompile(g)
 	}
+	return result, err
+}
 
-	return recompile(boardG)
+// A flat declaration like vars.socket.side lives in the surrounding map,
+// so a scope check alone cannot identify a shared variable definition.
+func variableKey(k *d2ast.KeyPath) bool {
+	return k != nil && slices.ContainsFunc(k.Path, func(part *d2ast.StringBox) bool {
+		return d2ast.Keyword(part.Unbox()) == "vars"
+	})
+}
+
+func sharedPort(obj *d2graph.Object) bool {
+	return obj.Port != nil && slices.ContainsFunc(obj.References, func(r d2graph.Reference) bool {
+		return r.IsVar || variableKey(r.Key)
+	})
+}
+
+func ownsOnlyPorts(obj *d2graph.Object) bool {
+	return len(obj.ChildrenArray) > 0 && !obj.IsContainer()
+}
+
+// Deleting a mixed container hoists only ordinary children. Work on a copy,
+// so delta calculation is read-only and each edit sees current edge indexes
+// (a single chain can touch several of the ports).
+func withoutAttachedPorts(g *d2graph.Graph, path []string, owner *d2graph.Object) (*d2graph.Graph, error) {
+	result := g
+	for _, child := range owner.ChildrenArray {
+		if child.Port == nil {
+			continue
+		}
+		if sharedPort(child) {
+			return nil, OutsideScopeError{}
+		}
+		var err error
+		if result == g {
+			result, err = recompile(g)
+			if err != nil {
+				return nil, err
+			}
+		}
+		id := child.AbsID()
+		result, err = Delete(result, path, id)
+		if err != nil {
+			return nil, err
+		}
+		if GetObj(result, path, id) != nil {
+			return nil, OutsideScopeError{}
+		}
+	}
+	return result, nil
 }
 
 func bumpChildrenUnderscores(m *d2ast.Map) {
@@ -1470,7 +1540,7 @@ func renameConflictsToParent(g *d2graph.Graph, key *d2ast.KeyPath) (*d2graph.Gra
 	if !ok {
 		return g, nil
 	}
-	if obj.Shape.Value == d2target.ShapeSQLTable || obj.Shape.Value == d2target.ShapeClass {
+	if obj.Port != nil || obj.Shape.Value == d2target.ShapeSQLTable || obj.Shape.Value == d2target.ShapeClass {
 		return g, nil
 	}
 
@@ -2454,6 +2524,12 @@ func deleteObject(g *d2graph.Graph, baseAST *d2ast.Map, key *d2ast.KeyPath, obj 
 		ref := obj.References[i]
 
 		if len(ref.MapKey.Edges) == 0 {
+			if obj.Port != nil {
+				// A port has no children. Its dotted options must not be
+				// promoted to the owner (svc.p.shape must not become svc.shape).
+				deleteFromMap(ref.Scope, ref.MapKey)
+				continue
+			}
 			isSuffix := ref.KeyPathIndex == len(ref.Key.Path)-1
 			if isSuffix && ref.MapKey != nil {
 				ref.MapKey.Primary = d2ast.ScalarBox{}
@@ -2758,6 +2834,33 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 
 	isCrossScope := len(ak) > 0 && len(ak2) > 0 && strings.Join(ak[:len(ak)-1], ".") != strings.Join(ak2[:len(ak2)-1], ".")
 
+	source, found := boardG.Root.HasChild(ak)
+	if found && sharedPort(source) {
+		return nil, OutsideScopeError{}
+	}
+	if found && isCrossScope && !includeDescendants {
+		if source.Port != nil || ownsOnlyPorts(source) {
+			includeDescendants = true
+		} else if slices.ContainsFunc(source.ChildrenArray, func(ch *d2graph.Object) bool { return ch.Port != nil }) {
+			// Move ordinary children up first. This leaves the owner and
+			// all of its ports together, including their endpoint references.
+			tmp, err := recompile(g)
+			if err != nil {
+				return nil, err
+			}
+			for _, child := range source.ChildrenArray {
+				if child.Port != nil {
+					continue
+				}
+				target := strings.Join(append(source.Parent.AbsIDArray(), child.ID), ".")
+				tmp, err = move(tmp, boardPath, child.AbsID(), target, true)
+				if err != nil {
+					return nil, err
+				}
+			}
+			return move(tmp, boardPath, key, newKey, true)
+		}
+	}
 	if isCrossScope && !includeDescendants {
 		boardG, err = renameConflictsToParent(boardG, mk.Key)
 		if err != nil {
@@ -2782,6 +2885,15 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 		toParent, ok = boardG.Root.HasChild(ak2[:len(ak2)-1])
 		if !ok {
 			return nil, fmt.Errorf("key referenced by to parent does not exist")
+		}
+	}
+
+	if isCrossScope && obj.Port != nil {
+		if toParent == boardG.Root {
+			return nil, errors.New("a port must be declared inside a shape")
+		}
+		if !d2target.CanHavePorts(toParent.Shape.Value) || toParent.OuterSequenceDiagram() != nil {
+			return nil, fmt.Errorf("cannot move a port to %q", toParent.AbsID())
 		}
 	}
 
@@ -3047,6 +3159,10 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 					detachedMK.Key.Path = []*d2ast.StringBox{ref.Key.Path[ref.KeyPathIndex]}
 				}
 				if includeDescendants {
+					if obj.Port != nil || ownsOnlyPorts(obj) {
+						detachedMK.Primary = ref.MapKey.Primary
+						ref.MapKey.Primary = d2ast.ScalarBox{}
+					}
 					detachedMK.Value = ref.MapKey.Value
 					ref.MapKey.Value = d2ast.ValueBox{}
 				} else if ref.KeyPathIndex == len(filterReservedPath(ref.Key.Path))-1 {
@@ -3786,6 +3902,9 @@ func MoveIDDeltas(g *d2graph.Graph, key, newKey string, includeDescendants bool)
 
 		if !includeDescendants {
 			for _, ch := range obj.ChildrenArray {
+				if ch.Port != nil {
+					continue
+				}
 				chMK, err := d2parser.ParseMapKey(ch.AbsID())
 				if err != nil {
 					return nil, err
@@ -3865,7 +3984,9 @@ func MoveIDDeltas(g *d2graph.Graph, key, newKey string, includeDescendants bool)
 	tmpRenames := func() func() {
 		if isCrossScope && !includeDescendants {
 			for _, ch := range obj.ChildrenArray {
-				ch.Parent = obj.Parent
+				if ch.Port == nil {
+					ch.Parent = obj.Parent
+				}
 			}
 		}
 
@@ -3966,8 +4087,18 @@ func DeleteIDDeltas(g *d2graph.Graph, boardPath []string, key string) (deltas ma
 			return nil, nil
 		}
 
-		if len(mk.Edges) == 0 && cascadeSequenceDelete(obj) {
-			return cascadeSequenceDeltas(boardG, obj), nil
+		if len(mk.Edges) == 0 {
+			if cascadeSequenceDelete(obj) {
+				return cascadeSequenceDeltas(boardG, obj), nil
+			}
+			if ownsOnlyPorts(obj) {
+				return deltas, nil
+			}
+			if stripped, err := withoutAttachedPorts(g, boardPath, obj); err != nil {
+				return nil, err
+			} else if stripped != g {
+				return DeleteIDDeltas(stripped, boardPath, key)
+			}
 		}
 
 		ignored := obj
