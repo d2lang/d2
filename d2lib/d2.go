@@ -76,7 +76,7 @@ type CompileOptions struct {
 	// default so custom resolvers retain their existing per-board behavior.
 	LayoutReuse bool
 
-	// LayoutCache also allows an editor to reuse one TALA layout between
+	// LayoutCache also allows an editor to reuse recent TALA layouts between
 	// calls to Compile. Requires LayoutReuse and the same built-in layout
 	// and router settings for the lifetime of the cache.
 	LayoutCache *LayoutCache

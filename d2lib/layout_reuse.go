@@ -20,12 +20,34 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
-// LayoutCache holds a single board's measured layout inputs and a private
-// copy of its geometry. Its zero value is ready for use. Keep one per editing
-// session and discard it when the layout settings change. It is safe for
-// concurrent use and must not be copied after first use.
+// LayoutCache stores up to four recent TALA layouts for a single-board
+// editing session, including geometry for quick undo and redo. Its zero
+// value is ready for use. Discard it when the layout settings change.
+// It is safe for concurrent use and must not be copied after first use.
 type LayoutCache struct {
-	last atomic.Pointer[layoutGeometry]
+	last atomic.Pointer[layoutHistory]
+}
+
+// Every published history is immutable. Only the small array of pointers
+// is copied on insertion. A recolor leaves the entire history untouched.
+type layoutHistory [4]*layoutGeometry
+
+func (cache *LayoutCache) remember(geometry *layoutGeometry) {
+	next := &layoutHistory{geometry}
+	for {
+		prev := cache.last.Load()
+		if prev != nil {
+			for _, entry := range prev {
+				if entry != nil && entry.signature == geometry.signature {
+					return
+				}
+			}
+			copy(next[1:], prev[:])
+		}
+		if cache.last.CompareAndSwap(prev, next) {
+			return
+		}
+	}
 }
 
 // Cache only the core layout. LayoutNested still extracts and positions
@@ -41,14 +63,18 @@ func (cache *LayoutCache) wrap(root *d2graph.Graph, layout d2graph.LayoutGraph) 
 		if err != nil || !ok {
 			return layout(ctx, g)
 		}
-		if cache.last.Load().apply(g, sig, "") {
-			return ctx.Err()
+		if recent := cache.last.Load(); recent != nil {
+			for _, entry := range recent {
+				if entry.apply(g, sig, "") {
+					return ctx.Err()
+				}
+			}
 		}
 		if err := layout(ctx, g); err != nil {
 			return err
 		}
 		if ctx.Err() == nil {
-			cache.last.Store(captureLayoutGeometry(g, sig, false, nil))
+			cache.remember(captureLayoutGeometry(g, sig, false, nil))
 		}
 		return ctx.Err()
 	}

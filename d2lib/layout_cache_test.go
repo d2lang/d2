@@ -205,3 +205,47 @@ func TestLayoutCacheLeavesStructuralLayoutsAlone(t *testing.T) {
 		}
 	}
 }
+
+func TestLayoutCacheUndo(t *testing.T) {
+	var c LayoutCache
+	var calls int
+	compile := func(change string, hit bool) {
+		t.Helper()
+		calls = 0
+		src := previewSource + change
+		d, g, err := Compile(t.Context(), src, previewOptions(t, &c, &calls))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (calls == 0) != hit {
+			t.Fatalf("edit %q: layout calls = %d, expected cache hit = %v", change, calls, hit)
+		}
+		want, fresh, err := Compile(t.Context(), src, previewOptions(t, nil, &calls))
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertExactDiagramAndSVG(t, d, want)
+		a, err := d2graph.SerializeGraph(g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := d2graph.SerializeGraph(fresh)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(a, b) {
+			t.Fatal("undo changed graph geometry")
+		}
+	}
+	compile("", false)
+	compile("a.width: 240", false)
+	compile("a -> d\nd.style.fill: green", false)
+	compile("a -> d\nd.style.fill: red", true)
+	compile("a.width: 240", true)
+	compile("", true)
+	compile("a -> d\nd.style.fill: green", true)
+	compile("a.width: 300", false)
+	compile("a.width: 400", false)
+	// A fifth distinct layout evicts the oldest result.
+	compile("", false)
+}
