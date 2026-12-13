@@ -1655,10 +1655,24 @@ func (e *Edge) ArrowString() string {
 	return "--"
 }
 
+// StrokeWidth keeps the stroke used for label placement and painting in sync.
+func (e *Edge) StrokeWidth() float64 {
+	if e.Style.StrokeWidth != nil {
+		return ParseStrokeWidth(e.Style.StrokeWidth)
+	}
+	if e.IsSequenceSeparator() {
+		return 1
+	}
+	return 1.5
+}
+
 func (e *Edge) Text() *d2target.MText {
 	fontSize := defaultEdgeLabelFontSize
-	isItalic := false
-	if owner := e.Src.SequenceTimelineOwner(); owner != nil && e.Dst.SequenceTimelineOwner() == owner && !e.Dst.IsSequenceDiagramBranch() {
+	isItalic, isBold := false, false
+	switch {
+	case e.IsSequenceSeparator():
+		fontSize, isBold = 16, true
+	case e.isSequenceMessage():
 		fontSize = sequenceFontSize
 	}
 	if e.Style.Italic != nil {
@@ -1667,7 +1681,6 @@ func (e *Edge) Text() *d2target.MText {
 	if e.Style.FontSize != nil {
 		fontSize, _ = strconv.Atoi(e.Style.FontSize.Value)
 	}
-	isBold := false
 	if e.Style.Bold != nil {
 		isBold, _ = strconv.ParseBool(e.Style.Bold.Value)
 	}

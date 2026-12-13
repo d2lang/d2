@@ -197,3 +197,78 @@ func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []capt
 	it.captionGap = math.Max(it.captionGap, math.Ceil(2*extra))
 	return extra > 0
 }
+
+// Center the caption on the dotted line unless it would mask an active
+// bar. Try the two standard off-center positions before growing a lane.
+func (d *diagram) separatorPosition(e *d2graph.Edge) label.Position {
+	if len(d.spans) == 0 || e.LabelDimensions.Width == 0 {
+		return label.InsideMiddleCenter
+	}
+	a, b := e.Route[0], e.Route[1]
+	left, right := math.Min(a.X, b.X), math.Max(a.X, b.X)
+	// Keep a visible stretch of dots between the padded label and each bar.
+	const separatorPadding = 16.
+	half := float64(e.LabelDimensions.Width)/2 + separatorPadding
+	height := float64(e.LabelDimensions.Height)/2 + label.PADDING
+	top, bottom := a.Y-height, a.Y+height
+	lo, hi := d.rank[d.owner[e.Src]], d.rank[d.owner[e.Dst]]
+	if lo > hi {
+		lo, hi = hi, lo
+	}
+	type bar struct {
+		left, right float64
+		lane        int
+	}
+	var bars []bar
+	for _, s := range d.spans {
+		lane := d.rank[d.owner[s]]
+		if lane > lo && lane < hi && s.TopLeft.Y < bottom && s.TopLeft.Y+s.Height > top {
+			bars = append(bars, bar{s.TopLeft.X, s.TopLeft.X + s.Width, lane})
+		}
+	}
+	if len(bars) == 0 {
+		return label.InsideMiddleCenter
+	}
+	clear := func(x float64) bool {
+		if x-half < left || x+half > right {
+			return false
+		}
+		for _, b := range bars {
+			if x+half > b.left && x-half < b.right {
+				return false
+			}
+		}
+		return true
+	}
+	if clear((left + right) / 2) {
+		return label.InsideMiddleCenter
+	}
+	if clear(left + label.RIGHT_LABEL_POSITION*(right-left)) {
+		return label.InsideMiddleRight
+	}
+	if clear(left + label.LEFT_LABEL_POSITION*(right-left)) {
+		return label.InsideMiddleLeft
+	}
+
+	// Unequal or narrow lanes can leave no usable quarter point. Fit the
+	// label in the widest opening and reserve only the missing distance on
+	// the same bounded second pass used for activation captions.
+	sort.Slice(bars, func(i, j int) bool { return bars[i].left < bars[j].left })
+	start := bar{left, left, lo}
+	before, after := start, start
+	for _, next := range append(bars, bar{right, right, hi}) {
+		if next.left-start.right >= after.left-before.right {
+			before, after = start, next
+		}
+		if next.right > start.right {
+			start = next
+		}
+	}
+	if missing := 2*half - (after.left - before.right); missing > 0 && before.lane < after.lane {
+		distance := d.lanes[after.lane].Center().X - d.lanes[before.lane].Center().X
+		d.separatorGaps = append(d.separatorGaps, laneConstraint{before.lane, after.lane, distance + missing})
+	}
+	fraction := ((before.right+after.left)/2 - a.X) / (b.X - a.X)
+	e.LabelPercentage = &fraction
+	return label.UnlockedMiddle
+}

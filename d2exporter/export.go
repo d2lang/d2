@@ -628,6 +628,8 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 
 	if edge.Style.StrokeDash != nil {
 		connection.StrokeDash, _ = strconv.ParseFloat(edge.Style.StrokeDash.Value, 64)
+	} else if edge.IsSequenceSeparator() {
+		connection.StrokeDash = 2
 	}
 	connection.Stroke = edge.GetStroke(connection.StrokeDash)
 	if connection.SequenceRole == "divider" {
@@ -640,11 +642,7 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 		connection.Stroke = edge.Style.Stroke.Value
 	}
 
-	if edge.Style.StrokeWidth != nil {
-		connection.StrokeWidth = d2graph.ParseStrokeWidth(edge.Style.StrokeWidth)
-	} else {
-		connection.StrokeWidth = 1.5
-	}
+	connection.StrokeWidth = edge.StrokeWidth()
 
 	if edge.Style.Fill != nil {
 		if !isTransparentPaint(edge.Style.Fill.Value) {
@@ -679,9 +677,7 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	if edge.Style.FontColor != nil {
 		connection.Color = edge.Style.FontColor.Value
 	}
-	if edge.Style.Bold != nil {
-		connection.Bold, _ = strconv.ParseBool(edge.Style.Bold.Value)
-	}
+	connection.Bold = text.IsBold
 	if edge.Style.Underline != nil {
 		connection.Underline, _ = strconv.ParseBool(edge.Style.Underline.Value)
 	}
@@ -748,7 +744,7 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	}
 
 	if theme != nil && theme.SpecialRules.C4 {
-		if edge.Style.StrokeDash == nil {
+		if edge.Style.StrokeDash == nil && !edge.IsSequenceSeparator() {
 			connection.StrokeDash = 5
 		}
 		if edge.Style.Stroke == nil {

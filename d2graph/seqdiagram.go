@@ -205,12 +205,19 @@ func (e *Edge) GetGroup() *Object {
 	return nil
 }
 
-// isRichMessage distinguishes a v2 message from edges that enter a sequence
-// from an enclosing graph and from ordinary code labels in other diagrams.
-func (e *Edge) isRichMessage() bool {
-	if e.Language == "" || e.Language == "latex" {
-		return false
-	}
+// isSequenceMessage excludes outer connections, generated lifelines and
+// branch dividers. They can also be arrowless and still need distinct styles.
+func (e *Edge) isSequenceMessage() bool {
 	owner := e.Src.SequenceTimelineOwner()
 	return owner != nil && owner == e.Dst.SequenceTimelineOwner() && !e.Dst.IsSequenceDiagramBranch()
+}
+
+// IsSequenceSeparator uses the authored -- operator, independent of any
+// arrowhead styling or words in the caption.
+func (e *Edge) IsSequenceSeparator() bool {
+	return !e.SrcArrow && !e.DstArrow && e.isSequenceMessage()
+}
+
+func (e *Edge) isRichMessage() bool {
+	return e.Language != "" && e.Language != "latex" && e.isSequenceMessage()
 }

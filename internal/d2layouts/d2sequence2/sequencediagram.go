@@ -61,7 +61,13 @@ func (a sourcePosition) less(b sourcePosition) bool {
 	return slices.Compare(a, b) < 0
 }
 
+type laneConstraint struct {
+	from, to int
+	distance float64
+}
+
 type diagram struct {
+	separatorGaps                                                  []laneConstraint
 	graph                                                          *d2graph.Graph
 	lifetimes                                                      map[*d2graph.Object]lifetime
 	headerBottom                                                   float64
@@ -93,8 +99,8 @@ func Layout(ctx context.Context, g *d2graph.Graph) error {
 	if err := d.buildTimeline(); err != nil {
 		return err
 	}
-	// An activation's midpoint and the captions around it are known only
-	// once the timeline is routed. Reflow once if they need clearance.
+	// Activation bounds are known only after routing. Reflow once for
+	// captions or separators that need more clearance.
 	for pass := 0; ; pass++ {
 		d.placeActors(nil)
 		if err := ctx.Err(); err != nil {
@@ -107,7 +113,7 @@ func Layout(ctx context.Context, g *d2graph.Graph) error {
 		d.placeNotes()
 		d.placeBoundaries()
 		d.routeEndpoints()
-		if pass > 0 || !d.clearSpanCaptions() {
+		if pass > 0 || (!d.clearSpanCaptions() && len(d.separatorGaps) == 0) {
 			break
 		}
 	}
@@ -269,7 +275,7 @@ func (d *diagram) buildTimeline() error {
 			it.below = it.loopHeight + h
 		}
 		if position := messageLabelPosition(e); position.IsOutside() && (e.Label.Value != "" || e.SequenceNumber > 0) {
-			extent := float64(e.LabelDimensions.Height) + label.PADDING + messageStrokeWidth(e)/2
+			extent := float64(e.LabelDimensions.Height) + label.PADDING + e.StrokeWidth()/2
 			if bottomMessageLabel(position) {
 				it.above, it.below = 0, it.loopHeight+extent
 			} else {
@@ -457,11 +463,10 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) {
 	// A message constrains the distance between its endpoints. Collect
 	// these lower bounds before placing any lane, so an earlier long call
 	// cannot permanently enlarge a gap already covered by a later short one.
-	type constraint struct {
-		from     int
-		distance float64
+	incoming := make([][]laneConstraint, n)
+	for _, c := range d.separatorGaps {
+		incoming[c.to] = append(incoming[c.to], c)
 	}
-	incoming := make([][]constraint, n)
 	for _, it := range d.timeline {
 		if it.edge == nil {
 			continue
@@ -487,7 +492,7 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) {
 				want += activationWidth(endpoint)/2 + offset
 			}
 		}
-		incoming[hi] = append(incoming[hi], constraint{lo, want})
+		incoming[hi] = append(incoming[hi], laneConstraint{lo, hi, want})
 	}
 	// Every constraint points to the right. Choosing the earliest legal
 	// center in actor order therefore yields the minimum total width.
@@ -547,7 +552,7 @@ func messageLabelRun(e *d2graph.Edge, reversed bool) float64 {
 }
 
 func selfTravel(e *d2graph.Edge) float64 {
-	if hasEndpointLabels(e) || messageLabelPosition(e).IsOutside() {
+	if hasEndpointLabels(e) || e.Attributes.LabelPosition == nil || messageLabelPosition(e).IsOutside() {
 		return math.Max(60, messageLabelRun(e, false))
 	}
 	return math.Max(60, float64(e.LabelDimensions.Width)/2+padding)
@@ -855,7 +860,7 @@ func (d *diagram) routeEndpoints() {
 			e.Route[1].X = x
 			e.Route[2].X = x
 		}
-		positionMessageLabel(e)
+		d.positionMessageLabel(e)
 	}
 }
 
@@ -863,13 +868,28 @@ func messageLabelPosition(e *d2graph.Edge) label.Position {
 	if near := e.Attributes.LabelPosition; near != nil {
 		return d2ast.LabelPositionsMapping[near.Value]
 	}
+	if e.IsSequenceSeparator() {
+		return label.InsideMiddleCenter
+	}
 	return label.OutsideTopCenter
 }
 
 // D2 target positions follow the route direction. Sequence positions follow
 // the page: a return message's "top" must still be above its arrow.
-func positionMessageLabel(e *d2graph.Edge) {
+func (d *diagram) positionMessageLabel(e *d2graph.Edge) {
 	position := messageLabelPosition(e)
+	if e.Attributes.LabelPosition == nil && position == label.InsideMiddleCenter {
+		e.LabelPercentage = nil
+		if len(e.Route) == 4 {
+			// A self-separator's midpoint lies on the short vertical leg.
+			// Center its caption on the first horizontal leg instead.
+			fraction := (e.Route[1].X - e.Route[0].X) / (2 * geo.Route(e.Route).Length())
+			e.LabelPercentage = &fraction
+			position = label.UnlockedMiddle
+		} else {
+			position = d.separatorPosition(e)
+		}
+	}
 	if len(e.Route) == 4 && position.IsOutside() {
 		// The midpoint of a self-message is on its vertical leg. Anchor an
 		// outside caption along its top or bottom horizontal leg instead.
@@ -902,13 +922,6 @@ func positionMessageLabel(e *d2graph.Edge) {
 
 func bottomMessageLabel(position label.Position) bool {
 	return position == label.OutsideBottomLeft || position == label.OutsideBottomCenter || position == label.OutsideBottomRight
-}
-
-func messageStrokeWidth(e *d2graph.Edge) float64 {
-	if width := e.Style.StrokeWidth; width != nil {
-		return d2graph.ParseStrokeWidth(width)
-	}
-	return 1.5
 }
 
 type bounds struct{ minX, minY, maxX, maxY float64 }
@@ -971,7 +984,7 @@ func edgeBounds(e *d2graph.Edge) bounds {
 		if e.LabelPercentage != nil {
 			percentage = *e.LabelPercentage
 		}
-		p, _ := label.FromString(*e.LabelPosition).GetPointOnRoute(e.Route, messageStrokeWidth(e), percentage, float64(e.LabelDimensions.Width), float64(e.LabelDimensions.Height))
+		p, _ := label.FromString(*e.LabelPosition).GetPointOnRoute(e.Route, e.StrokeWidth(), percentage, float64(e.LabelDimensions.Width), float64(e.LabelDimensions.Height))
 		b.point(p.X, p.Y)
 		b.point(p.X+float64(e.LabelDimensions.Width), p.Y+float64(e.LabelDimensions.Height))
 	}
