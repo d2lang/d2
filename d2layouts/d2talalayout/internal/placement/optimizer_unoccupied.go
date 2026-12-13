@@ -323,6 +323,8 @@ const (
 // for one node with exceptions nil or []*Node{node}, for any point, while no
 // graph node other than node moves and node's edges do not change.
 type optimizerScanTable struct {
+	bands           *scanBands
+	bandsReady      bool
 	node            *layoutgraph.Node
 	width, height   float64
 	maxSafeDelta    float64
@@ -366,12 +368,13 @@ func (table *optimizerScanTable) othersUpTo(index int) uint64 {
 }
 
 func (table *optimizerScanTable) build(node *layoutgraph.Node) bool {
-	return table.buildWithMaxSafeDelta(node, node.Graph.MaxSafeDelta())
+	return table.buildWithMaxSafeDelta(node, node.Graph.MaxSafeDelta(), nil)
 }
 
 // buildWithMaxSafeDelta snapshots node.Graph.Nodes using a precomputed
 // MaxSafeDelta bound. It reports false when a scan could stop with an error.
-func (table *optimizerScanTable) buildWithMaxSafeDelta(node *layoutgraph.Node, maxSafeDelta float64) bool {
+func (table *optimizerScanTable) buildWithMaxSafeDelta(node *layoutgraph.Node, maxSafeDelta float64, index *optimizerSpatialIndex) bool {
+	table.bandsReady = false
 	table.node = node
 	table.width = node.Width
 	table.height = node.Height
@@ -487,6 +490,15 @@ func (table *optimizerScanTable) buildWithMaxSafeDelta(node *layoutgraph.Node, m
 	}
 
 	table.gridActive = false
+	if allFinite && index != nil && n >= 4 && n <= 64 && placedCount > 0 {
+		if table.bands == nil {
+			table.bands = scanBandPool.Get()
+		}
+		if table.bands.build(table, index, node.Graph.CellSize, minX, minY, maxX, maxY) {
+			table.bandsReady = true
+			return true
+		}
+	}
 	if allFinite && placedCount >= optimizerScanGridMinPlaced {
 		table.buildGrid(minX, minY, maxX, maxY, padX, padY)
 	}
@@ -1059,7 +1071,7 @@ func (search *optimizerUnoccupiedSearch) prepare(optim *sizedOptimizer, node *la
 	if optim.scores.suspended {
 		maxSafeDelta = node.Graph.MaxSafeDelta()
 	}
-	if !search.table.buildWithMaxSafeDelta(node, maxSafeDelta) {
+	if !search.table.buildWithMaxSafeDelta(node, maxSafeDelta, &optim.spatialIndex) {
 		return false
 	}
 	search.optim = optim
@@ -1113,6 +1125,11 @@ func (search *optimizerUnoccupiedSearch) evaluate(pointX, pointY float64) (optim
 // with lattice coordinates (rx, ry) (NaN when unknown), computing it when
 // absent.
 func (search *optimizerUnoccupiedSearch) point(pointX, pointY, rx, ry float64) (optimizerPointAnswer, bool) {
+	if search.table.bandsReady {
+		if a, ok := search.table.bands.query(&search.table, pointX, pointY, rx, ry); ok {
+			return a, true
+		}
+	}
 	if index := search.grid.index(rx, ry); index >= 0 {
 		cell := &search.grid.cells[index]
 		if cell.generation == search.grid.generation {

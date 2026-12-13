@@ -69,6 +69,11 @@ func (optim *sizedOptimizer) enableScoreMemo(ctx context.Context) {
 // scoring after that without enableScoreMemo again.
 func (optim *sizedOptimizer) release() {
 	optim.scores.release()
+	if t := &optim.unoccupied.table; t.bands != nil {
+		scanBandPool.Put(t.bands)
+		t.bands = nil
+		t.bandsReady = false
+	}
 	optim.releaseQuiet()
 	if optim.patterns != nil {
 		optim.patterns.release()
