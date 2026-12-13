@@ -47,6 +47,7 @@ type item struct {
 	spanMinimums []spanMinimum
 	repeats      []*d2graph.Object
 	captionGap   float64
+	captionShift float64 // Distance along the wire from the midpoint of a horizontal message.
 	fixedGap     bool
 	y            float64
 }
@@ -309,6 +310,11 @@ func (d *diagram) buildTimeline() error {
 		self := d.owner[e.Src] == d.owner[e.Dst]
 		if self && e.IsSequenceSeparator() {
 			it.waitRadius = messageLabelRun(e, false, 0, 0) / 2
+			if size := messageIconSize(e); size > 0 && e.Attributes.LabelPosition == nil && e.Label.Value != "" {
+				// The icon paints on the left. Center the pair on the lifeline.
+				it.captionShift = (size + d2target.CONNECTION_ICON_LABEL_GAP) / 2
+				h = max(h, size/2)
+			}
 		} else if self {
 			it.drop = selfDrop(e)
 		} else if e.SrcArrow != e.DstArrow {
@@ -331,25 +337,27 @@ func (d *diagram) buildTimeline() error {
 			_, dh := dst.Dimensions(e.StrokeWidth())
 			it.below = max(it.below, it.drop+max(sh, dh)/2)
 		}
-		if (!self || it.waitRadius > 0) && hasEndpointLabels(e) {
-			// Endpoint captions follow route direction. Measure their vertical
-			// extents against the shortest possible message run.
-			reversed := d.rank[d.owner[e.Src]] > d.rank[d.owner[e.Dst]]
-			run := messageLabelRun(e, reversed, 0, 0)
-			if reversed {
-				run = -run
-			}
+		if standaloneIcon(e) || (hasEndpointLabels(e) && (!self || it.waitRadius > 0)) {
+			// Endpoint captions and standalone icons follow the route, including
+			// its direction. Measure them before choosing the row's height.
 			c := d2exporter.ToConnection(e, nil)
-			c.Route = []*geo.Point{geo.NewPoint(0, 0), geo.NewPoint(run, 0)}
-			if it.drop > 0 {
+			if self {
+				c.Route = it.messageRoute(0, 0, true)
+			} else {
+				reversed := d.rank[d.owner[e.Src]] > d.rank[d.owner[e.Dst]]
+				run := messageLabelRun(e, reversed, 0, 0)
 				pos := messageLabelPosition(e)
 				if reversed {
+					run = -run
 					pos = pos.Mirrored()
 				}
-				c.LabelPosition = pos.String()
+				c.Route = []*geo.Point{geo.NewPoint(0, 0), geo.NewPoint(run, 0)}
+				if it.drop > 0 {
+					c.LabelPosition = pos.String()
+				}
 			}
-			b := endpointLabelBounds(&c)
-			if it.drop > 0 {
+			b := attachmentBounds(&c)
+			if !self && it.drop > 0 {
 				// The wire's slope changes when lanes widen. Both endpoint
 				// captions fit within the horizontal extents at either end.
 				b.maxY += it.drop
@@ -615,6 +623,7 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) {
 		// can cross a nearer sibling, but the caption must clear both.
 		want := 0.
 		var inset [2]float64
+		wideParent := false
 		for i, endpoint := range []*d2graph.Object{e.Src, e.Dst} {
 			if endpoint.SequenceBoundary {
 				want += endpoint.Width / 2
@@ -626,9 +635,22 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) {
 				dir = -1
 			}
 			offset := 0.
-			if _, ok := d.depth[endpoint]; ok {
+			depth, span := d.depth[endpoint]
+			if span {
 				offset = activationWidth(endpoint)/2 + dir*d.spanOffsetX(endpoint)
 				want += offset
+			}
+			// A nested bar can expose much less wire than its endpoint
+			// suggests. Protect titles pinned inside a wider parent.
+			if depth > 0 && e.LabelDimensions.Width > 0 {
+				for p := endpoint.Parent; p != nil && p != actor; p = p.Parent {
+					if p.Label.Value == "" || p.Attributes.LabelPosition == nil {
+						continue
+					}
+					edge := activationWidth(p)/2 + dir*d.spanOffsetX(p)
+					inset[i] = max(inset[i], edge-offset+2*label.PADDING-padding)
+				}
+				wideParent = wideParent || inset[i] > 0
 			}
 			for other := range d.spanShift {
 				if d.owner[other] != actor || other.TopLeft.Y >= it.y+it.below || other.TopLeft.Y+other.Height <= it.y-it.above {
@@ -637,6 +659,14 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) {
 				edge := other.Width/2 + dir*d.spanOffsetX(other)
 				inset[i] = max(inset[i], edge-offset+2*label.PADDING-padding)
 			}
+		}
+		it.captionShift = 0
+		if wideParent && e.Attributes.LabelPosition == nil && !e.IsSequenceSeparator() && it.drop == 0 && !hasEndpointLabels(e) && !e.HasIcon() {
+			// Center a free caption on the remaining run. Fixed positions
+			// need their normal fractions of the entire wire instead.
+			it.captionShift = (inset[0] - inset[1]) / 2
+			want += inset[0] + inset[1]
+			inset = [2]float64{}
 		}
 		want += messageLabelRun(e, d.rank[d.owner[e.Src]] == hi, inset[0], inset[1])
 		incoming[hi] = append(incoming[hi], laneConstraint{lo, hi, want})
@@ -709,8 +739,9 @@ func messageLabelRun(e *d2graph.Edge, reversed bool, left, right float64) float6
 	// A fixed icon stays on the page-left side even for a reply.
 	if size := messageIconSize(e); size > 0 {
 		run := size + d2target.CONNECTION_ICON_LABEL_GAP
-		if e.Src.SequenceDiagramActor() == e.Dst.SequenceDiagramActor() && messageLabelPosition(e).IsOutside() && !e.IsSequenceSeparator() {
-			// A loop centers the whole caption on its horizontal leg.
+		if e.Src.SequenceDiagramActor() == e.Dst.SequenceDiagramActor() &&
+			(e.Attributes.LabelPosition == nil || !e.IsSequenceSeparator() && messageLabelPosition(e).IsOutside()) {
+			// A loop or automatic local wait centers the icon and text together.
 			mainWidth += run
 		} else {
 			left += run
@@ -720,7 +751,11 @@ func messageLabelRun(e *d2graph.Edge, reversed bool, left, right float64) float6
 }
 
 func selfDrop(e *d2graph.Edge) float64 {
-	drop := max(32, float64(e.LabelDimensions.Height)+12)
+	// The timeline already reserves outside captions above or below the loop.
+	drop := 32.0
+	if !messageLabelPosition(e).IsOutside() {
+		drop = max(drop, float64(e.LabelDimensions.Height)+12)
+	}
 	if !hasEndpointLabels(e) {
 		return drop
 	}
@@ -825,7 +860,8 @@ func (d *diagram) placeTimeline() error {
 		it.y = y
 		if it.edge != nil {
 			e := it.edge
-			e.Route = it.messageRoute(d.owner[e.Src], d.owner[e.Dst])
+			src, dst := d.owner[e.Src], d.owner[e.Dst]
+			e.Route = it.messageRoute(src.Center().X, dst.Center().X, src == dst)
 			end = y + it.drop
 			e.IsCurve = false
 			e.ZIndex = 5
@@ -890,13 +926,12 @@ func (it *item) reversed() bool {
 	return it.edge.SrcArrow && !it.edge.DstArrow
 }
 
-func (it *item) messageRoute(src, dst *d2graph.Object) []*geo.Point {
-	sx, dx := src.Center().X, dst.Center().X
+func (it *item) messageRoute(sx, dx float64, self bool) []*geo.Point {
 	sy, dy := it.y, it.y+it.drop
 	if it.reversed() {
 		sy, dy = dy, sy
 	}
-	if src == dst {
+	if self {
 		if radius := it.waitRadius; radius > 0 {
 			// A local wait occupies its actor's row without a return leg.
 			return []*geo.Point{geo.NewPoint(sx-radius, sy), geo.NewPoint(sx+radius, sy)}
@@ -1197,7 +1232,7 @@ func (d *diagram) routeEndpoints() {
 		e := it.edge
 		if it.waitRadius > 0 {
 			// Keep the rule centered on the lifeline even inside an activation.
-			d.positionMessageLabel(e)
+			d.positionMessageLabel(it)
 			continue
 		}
 		for i, o := range []*d2graph.Object{e.Src, e.Dst} {
@@ -1230,7 +1265,7 @@ func (d *diagram) routeEndpoints() {
 			e.Route[1].X = x
 			e.Route[2].X = x
 		}
-		d.positionMessageLabel(e)
+		d.positionMessageLabel(it)
 	}
 }
 
@@ -1246,12 +1281,21 @@ func messageLabelPosition(e *d2graph.Edge) label.Position {
 
 // D2 target positions follow the route direction. Sequence positions follow
 // the page: a return message's "top" must still be above its arrow.
-func (d *diagram) positionMessageLabel(e *d2graph.Edge) {
+func (d *diagram) positionMessageLabel(it *item) {
+	e := it.edge
 	position := messageLabelPosition(e)
 	if e.Attributes.LabelPosition == nil && position == label.InsideMiddleCenter {
 		e.LabelPercentage = nil
 		if d.owner[e.Src] != d.owner[e.Dst] {
 			position = d.separatorPosition(e)
+		}
+	}
+	if it.captionShift != 0 {
+		fraction := label.CENTER_LABEL_POSITION + it.captionShift/math.Abs(e.Route[1].X-e.Route[0].X)
+		e.LabelPercentage = &fraction
+		position = label.UnlockedTop
+		if it.waitRadius > 0 {
+			position = label.UnlockedMiddle
 		}
 	}
 	if len(e.Route) == 4 && position.IsOutside() {
@@ -1323,8 +1367,18 @@ func hasEndpointLabels(e *d2graph.Edge) bool {
 	return e.SrcArrowhead != nil && e.SrcArrowhead.Label.Value != "" || e.DstArrowhead != nil && e.DstArrowhead.Label.Value != ""
 }
 
-func endpointLabelBounds(c *d2target.Connection) bounds {
+func standaloneIcon(e *d2graph.Edge) bool {
+	return e.Label.Value == "" && e.SequenceNumber == 0 && messageIconSize(e) > 0
+}
+
+func attachmentBounds(c *d2target.Connection) bounds {
 	b := emptyBounds()
+	if !c.HasLabel() && c.HasStaticIcon() {
+		p := c.GetIconPosition()
+		size := float64(c.IconSize())
+		b.point(p.X, p.Y)
+		b.point(p.X+size, p.Y+size)
+	}
 	for i, t := range []*d2target.Text{c.SrcLabel, c.DstLabel} {
 		if t == nil {
 			continue
@@ -1364,9 +1418,9 @@ func edgeBounds(e *d2graph.Edge) bounds {
 		b.point(p.X, p.Y)
 		b.point(p.X+float64(e.LabelDimensions.Width), p.Y+float64(e.LabelDimensions.Height))
 	}
-	if hasEndpointLabels(e) {
+	if hasEndpointLabels(e) || standaloneIcon(e) {
 		c := d2exporter.ToConnection(e, nil)
-		b.include(endpointLabelBounds(&c))
+		b.include(attachmentBounds(&c))
 	}
 	return b
 }
