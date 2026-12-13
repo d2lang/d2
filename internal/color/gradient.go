@@ -43,8 +43,8 @@ func (stop ColorStop) AuthoredOffset(index, total int) (float64, error) {
 	}
 	position := strings.TrimSpace(stop.Position)
 	divisor := 1.0
-	if strings.HasSuffix(position, "%") {
-		position = strings.TrimSpace(strings.TrimSuffix(position, "%"))
+	if before, ok := strings.CutSuffix(position, "%"); ok {
+		position = strings.TrimSpace(before)
 		divisor = 100
 	}
 	value, err := strconv.ParseFloat(position, 64)
@@ -294,8 +294,8 @@ func LinearGradientVector(direction string) (x1, y1, x2, y2 float64, err error) 
 		}
 		return x1, y1, x2, y2, err
 	}
-	if strings.HasSuffix(direction, "deg") {
-		degrees, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(direction, "deg")), 64)
+	if before, ok := strings.CutSuffix(direction, "deg"); ok {
+		degrees, err := strconv.ParseFloat(strings.TrimSpace(before), 64)
 		if err != nil || math.IsNaN(degrees) || math.IsInf(degrees, 0) {
 			return 0, 0, 0, 1, fmt.Errorf("invalid linear-gradient angle %q", direction)
 		}

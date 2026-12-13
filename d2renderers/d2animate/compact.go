@@ -53,8 +53,8 @@ type paintResource struct {
 // native paints outside authored objects.
 func (r *paintResources) take(markup, id, scope string) (*paintNode, bool) {
 	attr := ` id="` + id + `"`
-	i := strings.Index(markup, attr)
-	if i < 0 {
+	before, after, ok := strings.Cut(markup, attr)
+	if !ok {
 		return nil, false
 	}
 	resource := r.ids[id]
@@ -65,13 +65,13 @@ func (r *paintResources) take(markup, id, scope string) (*paintNode, bool) {
 				return nil, false
 			}
 			r.frameAliases[resource.alias] = true
-			return &paintNode{open: markup[:i] + ` id="` + resource.alias + `"` + markup[i+len(attr):]}, true
+			return &paintNode{open: before + ` id="` + resource.alias + `"` + after}, true
 		}
 		return nil, true
 	}
 	var key paintKey
 	if scope != "" {
-		key = paintKey{scope: scope, markup: markup[:i] + markup[i+len(attr):]}
+		key = paintKey{scope: scope, markup: before + after}
 		if r.keepIDs {
 			key.seq = r.frameSeq[key]
 			r.frameSeq[key] = key.seq + 1
@@ -83,7 +83,7 @@ func (r *paintResources) take(markup, id, scope string) (*paintNode, bool) {
 					return nil, false
 				}
 				r.frameAliases[alias] = true
-				return &paintNode{open: markup[:i] + ` id="` + alias + `"` + markup[i+len(attr):]}, true
+				return &paintNode{open: before + ` id="` + alias + `"` + after}, true
 			}
 			return nil, true
 		}
@@ -102,7 +102,7 @@ func (r *paintResources) take(markup, id, scope string) (*paintNode, bool) {
 		r.bodies[key] = alias
 	}
 	resource.alias = alias
-	return &paintNode{open: markup[:i] + ` id="` + alias + `"` + markup[i+len(attr):]}, true
+	return &paintNode{open: before + ` id="` + alias + `"` + after}, true
 }
 
 func attrValue(el xml.StartElement, name string) string {
