@@ -42,3 +42,25 @@ To change the oscillator waveform, connect `osc.sine` to `filter.in` in place of
 - [Orders](orders.d2) continues a connection inside a service.
 - [Switches](switches.d2) uses fixed port positions and crossed cables.
 - [Decision](decision.d2) anchors labeled edges to two corners of a diamond.
+
+## Follow a live broadcast
+
+[broadcast.d2](broadcast.d2) patches six cameras to a vision mixer and a replay server. Follow camera 2 into the router. Its live output ends at `vision.cam2` and its isolated recording goes to `replays.iso2`. The score graphic uses separate fill and key signals.
+
+![Matchday control room with six live feeds, six isolated recordings and two audio mixes](broadcast.png)
+
+## Cross a chip boundary
+
+[silicon.d2](silicon.d2) shows a stereo camera with two image sensors. The left camera connects to `s2.camL` from outside the processor. Inside, that same port feeds the left image processor. Frame sync travels in the opposite direction through a different port.
+
+![Two sensors, a stereo processor and shared frame memory](silicon.png)
+
+## Trace a field through a payout
+
+[lineage.d2](lineage.d2) computes a sample weekly settlement in cents. The bank transfer, seller statement and reconciliation all consume `ledger.net`. Pick a different field on the same side of the ledger to trace refunds or fees separately.
+
+## Look inside D2
+
+[anatomy.d2](anatomy.d2) follows one diagram through compilation, layout and SVG rendering. The orange connections show how the router gets the pins and wires back after TALA places the boxes.
+
+All four drawings set component positions with `left` and `top`. The ports and wire paths are laid out by D2. The illustrations are embedded in each source file.

@@ -34,7 +34,7 @@ the [composite primary key example](examples/composite-primary-keys.d2).
 
 ## Named ports
 
-[Explore four rendered examples](examples/ports/README.md) covering a nested API, a synthesizer patch, a switch fabric and a canary rollout.
+[Explore the examples](examples/ports/README.md) covering a nested API, a synthesizer patch, a switch fabric and a canary rollout.
 
 A port gives a connection a stable address on the boundary of its parent.
 The same port can receive several connections and continue a path inside the
