@@ -43,6 +43,7 @@ type item struct {
 	above, below float64
 	loopHeight   float64
 	spanMinimums []spanMinimum
+	repeats      []*d2graph.Object
 	captionGap   float64
 	fixedGap     bool
 	y            float64
@@ -245,6 +246,15 @@ func (d *diagram) buildTimeline() error {
 			edges = append(edges, e)
 		}
 	}
+	// A checkpoint repeats only participants alive at its position in the
+	// timeline. Measure and draw that same set, even after a layout reflow.
+	var absent map[*d2graph.Object]bool
+	if len(d.checkpoints) > 0 && len(d.lifetimes) > 0 {
+		absent = make(map[*d2graph.Object]bool, len(d.lifetimes))
+		for actor, life := range d.lifetimes {
+			absent[actor] = life.create != nil
+		}
+	}
 	events := append(d.events[:len(d.events):len(d.events)], d.checkpoints...)
 	for _, entry := range d2graph.SequenceTimeline(edges, events, d.spans, d.groups) {
 		it := &item{edge: entry.Edge, object: entry.Object, pos: entry.Order, frame: entry.Frame, afterGap: entry.Gap}
@@ -255,6 +265,10 @@ func (d *diagram) buildTimeline() error {
 				it.below = math.Max(40, float64(o.LabelDimensions.Height)+framePadding*2)
 			case o.IsSequenceDiagramCheckpoint():
 				for _, actor := range d.actors {
+					if absent[actor] {
+						continue
+					}
+					it.repeats = append(it.repeats, actor)
 					margin, _ := actor.Spacing()
 					it.above = math.Max(it.above, actor.Height/2+margin.Top)
 					it.below = math.Max(it.below, actor.Height/2+margin.Bottom)
@@ -298,8 +312,12 @@ func (d *diagram) buildTimeline() error {
 			b := endpointLabelBounds(&c)
 			it.above, it.below = math.Max(it.above, -b.minY), math.Max(it.below, b.maxY)
 		}
-		it.reserveBoundary(e.Src)
-		it.reserveBoundary(e.Dst)
+		for _, o := range []*d2graph.Object{e.Src, e.Dst} {
+			it.reserveBoundary(o)
+			if absent != nil && o.SequenceBoundary {
+				absent[o.Parent] = o.SequenceLifetimeEvent() == "delete"
+			}
+		}
 	}
 	d.reserveSpanExtents()
 	return nil
@@ -1150,11 +1168,7 @@ func (d *diagram) placeCheckpoints() {
 			continue
 		}
 		b := emptyBounds()
-		for _, actor := range d.actors {
-			life := d.lifetimes[actor]
-			if life.create != nil && life.create.Center().Y >= it.y || life.delete != nil && life.delete.Center().Y <= it.y {
-				continue
-			}
+		for _, actor := range it.repeats {
 			header := d.repeatActor(actor, it.object.IDVal)
 			header.TopLeft.Y = it.y - header.Height/2
 			header.ZIndex = 6

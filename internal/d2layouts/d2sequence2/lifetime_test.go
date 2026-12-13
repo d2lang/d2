@@ -164,3 +164,29 @@ Queue -> Worker.delete: Stop`)
 		t.Fatalf("displaced note reset header %v, arrow %v", w.Box, e.Route)
 	}
 }
+
+func TestLifetimeCheckpointHeight(t *testing.T) {
+	var beforeGap, afterGap float64
+	for i, height := range []string{"60", "500"} {
+		g := compile(t, `Queue: {height: 60}
+Worker: {height: `+height+`}
+before: {shape: sequence-diagram-checkpoint}
+Queue -> Worker.create
+during: {shape: sequence-diagram-checkpoint}
+Queue -> Worker.delete
+after: {shape: sequence-diagram-checkpoint}`)
+		finiteBounds(t, g)
+		before, after := obj(t, g, "Queue.before"), obj(t, g, "Queue.after")
+		queue, worker, end := obj(t, g, "Queue"), obj(t, g, "Worker"), obj(t, g, "Worker.delete")
+		b, a := before.TopLeft.Y-queue.TopLeft.Y-queue.Height, after.TopLeft.Y-end.TopLeft.Y-end.Height
+		if i == 0 {
+			beforeGap, afterGap = b, a
+		} else if b != beforeGap || a != afterGap {
+			t.Fatalf("resizing absent worker changed checkpoint gaps from (%g, %g) to (%g, %g)", beforeGap, afterGap, b, a)
+		}
+		during := obj(t, g, "Worker.during")
+		if during.TopLeft.Y < worker.TopLeft.Y+worker.Height || during.TopLeft.Y+during.Height > end.TopLeft.Y {
+			t.Fatal("live worker overlaps adjacent messages")
+		}
+	}
+}
