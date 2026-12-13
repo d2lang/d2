@@ -43,6 +43,8 @@ type item struct {
 	above, below float64
 	loopHeight   float64
 	spanMinimums []spanMinimum
+	captionGap   float64
+	fixedGap     bool
 	y            float64
 }
 
@@ -89,18 +91,25 @@ func Layout(ctx context.Context, g *d2graph.Graph) error {
 	if err := d.buildTimeline(); err != nil {
 		return err
 	}
-	d.placeActors(nil)
-	if err := ctx.Err(); err != nil {
-		return err
+	// An activation's midpoint and the captions around it are known only
+	// once the timeline is routed. Reflow once if they need clearance.
+	for pass := 0; ; pass++ {
+		d.placeActors(nil)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := d.placeTimeline(); err != nil {
+			return err
+		}
+		d.placeSpans()
+		d.placeNotes()
+		d.routeEndpoints()
+		if pass > 0 || !d.clearSpanCaptions() {
+			break
+		}
 	}
-	if err := d.placeTimeline(); err != nil {
-		return err
-	}
-	d.placeSpans()
-	d.placeNotes()
 	d.placeCheckpoints()
-	d.routeEndpoints()
-	d.placeMessageGroups()
+	d.placeMessageGroups(true)
 	d.finishActors()
 	d.placeActorGroups()
 	d.fitRoot()
@@ -592,6 +601,8 @@ func (d *diagram) placeTimeline() error {
 			// clear its closing border, including when its last gap is zero.
 			y = math.Max(y, bottom+it.above+framePadding)
 		}
+		it.fixedGap = explicit || frameGap != nil
+		y += it.captionGap
 		for _, g := range opening[i] {
 			top := y - it.above
 			d.frameTop[g] = top
@@ -938,7 +949,7 @@ func edgeBounds(e *d2graph.Edge) bounds {
 	return b
 }
 
-func (d *diagram) placeMessageGroups() {
+func (d *diagram) placeMessageGroups(dividers bool) {
 	groups := append([]*d2graph.Object(nil), d.groups...)
 	sort.SliceStable(groups, func(i, j int) bool { return groups[i].Level() > groups[j].Level() })
 	for _, g := range groups {
@@ -1006,7 +1017,7 @@ func (d *diagram) placeMessageGroups() {
 		g.Box = b.box()
 		g.ZIndex = 2
 		if g.Sequence != nil && g.Sequence.Branched {
-			d.placeBranches(g)
+			d.placeBranches(g, dividers)
 		}
 	}
 }
@@ -1018,7 +1029,7 @@ func inlineGuard(frame, branch *d2graph.Object) bool {
 
 // Child frame extents have already contributed to the enclosing frame. Keep
 // just the guard captions and draw separators across that frame's full width.
-func (d *diagram) placeBranches(frame *d2graph.Object) {
+func (d *diagram) placeBranches(frame *d2graph.Object, dividers bool) {
 	branches := append([]*d2graph.Object(nil), frame.ChildrenArray...)
 	sort.SliceStable(branches, func(i, j int) bool {
 		return d.frameTop[branches[i]] < d.frameTop[branches[j]]
@@ -1040,7 +1051,7 @@ func (d *diagram) placeBranches(frame *d2graph.Object) {
 		if i == 0 && inline {
 			x += float64(frame.LabelDimensions.Width) + framePadding
 			y = frame.TopLeft.Y
-		} else if i > 0 {
+		} else if i > 0 && dividers {
 			d.graph.Edges = append(d.graph.Edges, &d2graph.Edge{
 				Src: frame, Dst: branch, ZIndex: 3,
 				Route: []*geo.Point{geo.NewPoint(x, y), geo.NewPoint(x+frame.Width, y)},
