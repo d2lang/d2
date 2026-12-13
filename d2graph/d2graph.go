@@ -232,6 +232,9 @@ type Object struct {
 	Attributes `json:"attributes"`
 
 	ZIndex int `json:"zIndex"`
+	// SequenceBoundary distinguishes a create/delete endpoint from an ordinary
+	// activation after the compiler has resolved references and quoting.
+	SequenceBoundary bool `json:"sequenceBoundary,omitempty"`
 	// Retain the scalar identity and its value so a later author edit, even
 	// replacing it with a new scalar of the same size, takes precedence.
 	layoutFont      *Scalar
