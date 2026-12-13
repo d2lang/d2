@@ -2291,6 +2291,23 @@ func (t *Transaction) Rollback() {
 // the rollback point avoids cloning every node map and overlap-exception set.
 // UpdateState detaches on the first accepted candidate before recycling state.
 func (t *Transaction) CloneGeometryContext() (*Transaction, error) {
+	clone, err := t.BorrowGeometryContext()
+	if err != nil {
+		return nil, err
+	}
+	// The source and clone now have equal read-only ownership of this rollback
+	// point. Force either side's next UpdateState to allocate its own scratch
+	// state instead of recycling and mutating the shared snapshot.
+	t.priorGraphStateShared = true
+	return clone, nil
+}
+
+// BorrowGeometryContext is for a nested trial whose lifetime is contained
+// in the caller's. The child borrows the source's rollback point until
+// its first successful UpdateState or Release. Until then the source must
+// not update or release its snapshot. The child also shares the original
+// overlap exceptions, so release it before releasing the source.
+func (t *Transaction) BorrowGeometryContext() (*Transaction, error) {
 	if t == nil || t.PriorGraphState == nil || t.guard == nil {
 		return nil, fmt.Errorf("TALA geometry transaction clone requires an initialized transaction")
 	}
@@ -2300,10 +2317,6 @@ func (t *Transaction) CloneGeometryContext() (*Transaction, error) {
 	if err := t.guard.Finish(); err != nil {
 		return nil, err
 	}
-	// The source and clone now have equal read-only ownership of this rollback
-	// point. Force either side's next UpdateState to allocate its own scratch
-	// state instead of recycling and mutating the shared snapshot.
-	t.priorGraphStateShared = true
 	return &Transaction{
 		Ops:                   cloneSlice(t.Ops),
 		Graph:                 t.Graph,
