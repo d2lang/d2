@@ -53,7 +53,9 @@ test("sequences default to paired badges and keep the numbering style in the gra
     expect(graph.edges[0].sequenceNumberStyle).toBe("paired");
     const messages = diagram.connections.filter((c) => c.sequenceRole === "message");
     expect(messages.map((c) => c.sequenceNumberStyle)).toEqual([
-      "paired", undefined, "paired",
+      "paired",
+      undefined,
+      "paired",
     ]);
     expect(messages.map((c) => c.sequenceNumber)).toEqual([1, undefined, 2]);
     const svg = await d2.render(diagram);

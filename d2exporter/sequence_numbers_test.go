@@ -68,7 +68,8 @@ api -> client
 			svg := string(out)
 			require.Equal(t, tc.solid, strings.Count(svg, `class="sequence-number fill-B1"`))
 			require.Equal(t, tc.outlined, strings.Count(svg, `class="sequence-number stroke-B1 fill-N7"`))
-			require.Equal(t, tc.tinted, strings.Count(svg, `class="sequence-number fill-B5"`)+strings.Count(svg, `class="sequence-number fill-B4"`))
+			require.Equal(t, tc.tinted, strings.Count(svg, `class="sequence-number fill-N7"`))
+			require.Equal(t, tc.tinted, strings.Count(svg, `style="fill-opacity:0.18"`))
 			require.Contains(t, svg, ">Next morning</text>")
 			switch tc.option {
 			case "inline":

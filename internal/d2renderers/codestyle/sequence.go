@@ -141,10 +141,6 @@ func StyleMessage(c *d2target.Connection, layout *textmeasure.MarkdownLayout, mo
 	badge := c.SequenceBadge()
 	if badge != nil {
 		badge.Align(number.X, number.Y, c.LabelHeight)
-		if firstBlock && c.SequenceNumberStyle == d2target.SequenceNumberTinted && c.Fill == "" {
-			// B5 nearly disappears on a code panel's N6 background.
-			badge.Fill = color.B4
-		}
 	}
 	return badge
 }

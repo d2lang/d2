@@ -44,7 +44,7 @@ func (c *Connection) VisualCaption() string {
 // Baseline is the vertical coordinate of the centered number.
 type SequenceBadge struct {
 	X, Y, Width, Height, Baseline float64
-	StrokeWidth                   float64
+	StrokeWidth, TintOpacity      float64
 	Fill, Ink, Stroke, Text       string
 	FontSize                      int
 }
@@ -53,7 +53,7 @@ type SequenceBadge struct {
 // in the diagram palette, including when an SVG switches themes at runtime.
 func (c *Connection) SequenceBadge() *SequenceBadge {
 	if c.SequenceNumber <= 0 || !IsSequenceBadge(c.SequenceNumberStyle) ||
-		!color.PaintVisibleThroughout(c.GetFontColor()) {
+		(c.Color != "" && !color.IsThemeColor(c.Color) && !color.PaintVisibleThroughout(c.Color)) {
 		return nil
 	}
 	w, h := SequenceBadgeSize(c.SequenceNumber, c.FontSize, false)
@@ -67,7 +67,9 @@ func (c *Connection) SequenceBadge() *SequenceBadge {
 		Fill: color.B1, Ink: color.N7, Text: strconv.Itoa(c.SequenceNumber),
 	}
 	if c.SequenceNumberStyle == SequenceNumberTinted {
-		b.Fill, b.Ink = color.B5, color.B1
+		// Tint the canvas with the same ink as the digit. B4 and B5 can
+		// be midtones, especially in the C4 and Dark Mauve palettes.
+		b.Fill, b.Ink, b.TintOpacity = color.N7, color.B1, .18
 	} else if c.SequenceNumberStyle == SequenceNumberPaired && c.StrokeDash > 0 &&
 		(c.SrcArrow == NoArrowhead) != (c.DstArrow == NoArrowhead) {
 		b.Fill, b.Ink, b.Stroke = color.N7, color.B1, color.B1

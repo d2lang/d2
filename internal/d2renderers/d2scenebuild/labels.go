@@ -447,6 +447,11 @@ func (b *builder) buildSequenceBadge(c *d2target.Connection, badge *d2target.Seq
 		Font: font, Anchor: d2scene.AnchorMiddle, Fill: ink, Ink: box.Bounds(),
 	})
 	number.ID = c.ID + ":number:0"
+	if badge.TintOpacity > 0 {
+		tint := d2scene.NewNode(d2scene.Rect{Box: box, RadiusX: r, RadiusY: r, Fill: ink})
+		tint.ID, tint.Opacity = c.ID+":number-tint", badge.TintOpacity
+		return []*d2scene.Node{background, tint, number}, nil
+	}
 	return []*d2scene.Node{background, number}, nil
 }
 

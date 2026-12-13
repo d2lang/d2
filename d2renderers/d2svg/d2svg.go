@@ -1168,6 +1168,11 @@ func drawSequenceBadge(w *objectWriter, badge *d2target.SequenceBadge, tl *geo.P
 		rect.Style = "stroke-width:" + svg.FormatFloat(badge.StrokeWidth)
 	}
 	w.element(rect)
+	if badge.TintOpacity > 0 {
+		rect.ClassName, rect.Fill = "", badge.Ink
+		rect.Style = "fill-opacity:" + svg.FormatFloat(badge.TintOpacity)
+		w.element(rect)
+	}
 	digit := svgtheme.NewThemableElement("text", theme)
 	digit.X, digit.Y = tl.X+badge.X+badge.Width/2, tl.Y+badge.Baseline
 	digit.Fill = badge.Ink

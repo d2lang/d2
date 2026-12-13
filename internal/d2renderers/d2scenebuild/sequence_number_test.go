@@ -38,6 +38,14 @@ func TestSequenceBadgeScene(t *testing.T) {
 			}
 			bg := findSceneNode(t, doc.Root, "a-b:number-fill").Primitive.(d2scene.Rect)
 			n := findSceneNode(t, doc.Root, "a-b:number:0").Primitive.(d2scene.TextRun)
+			tint := findOptionalSceneNode(doc.Root, "a-b:number-tint")
+			if tc.style == d2target.SequenceNumberTinted {
+				if tint == nil || tint.Opacity != .18 || tint.Primitive.(d2scene.Rect).Fill != n.Fill {
+					t.Fatal("tint must use the number's ink at 18% opacity")
+				}
+			} else if tint != nil {
+				t.Fatal("unexpected tint on a solid or outlined badge")
+			}
 			if n.Text != "12" || n.Font.Weight != 700 || n.Font.Family != "SourceCodePro" || n.Underline || n.Anchor != d2scene.AnchorMiddle ||
 				n.Origin.X != bg.Box.X+bg.Box.Width/2 || n.Origin.Y <= bg.Box.Y || n.Origin.Y >= bg.Box.Y+bg.Box.Height {
 				t.Fatalf("number %+v is not centered in %+v", n, bg)

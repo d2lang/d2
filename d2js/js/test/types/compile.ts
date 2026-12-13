@@ -74,7 +74,9 @@ configured.then((response) => {
   response.diagram.connections.filter((edge) => edge.sequenceRole === "lifeline");
   const numbered: boolean | undefined =
     response.graph.root?.attributes.sequence?.numbered;
-  response.graph.root?.attributes.sequence?.numberStyle satisfies SequenceNumberStyle | undefined;
+  response.graph.root?.attributes.sequence?.numberStyle satisfies
+    | SequenceNumberStyle
+    | undefined;
   response.graph.edges[0]?.sequenceNumberStyle satisfies SequenceNumberStyle | undefined;
   const captionFill: string | undefined = response.graph.objects[0]?.labelFill?.value;
 
@@ -182,7 +184,12 @@ configured.then((response) => {
   const edge = response.diagram.connections[0];
   if (edge) {
     edge.sequenceNumber satisfies number | undefined;
-    edge.sequenceNumberStyle satisfies "paired" | "inline" | "filled" | "tinted" | undefined;
+    edge.sequenceNumberStyle satisfies
+      | "paired"
+      | "inline"
+      | "filled"
+      | "tinted"
+      | undefined;
     edge.sequenceNumberWidth satisfies number | undefined;
     edge.motionTip satisfies "source" | "destination" | undefined;
     edge.codeFontColor satisfies boolean | undefined;
