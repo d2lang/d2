@@ -6,7 +6,6 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/label"
 )
 
 func boundary(b *geo.Box, side string) *geo.Point {
@@ -76,6 +75,11 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 		var obstacles []*geo.Box
 		for _, o := range g.Objects {
 			if o.Port != nil {
+				// A tab straddles its owner's border. The exposed half can
+				// extend well past the clearance around the owner itself.
+				if o.Port.Marker == "tab" {
+					obstacles = append(obstacles, o.Box)
+				}
 				continue
 			}
 			// A boundary port can be approached from either side. Its
@@ -117,21 +121,6 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 		}
 		e.Route = route(start, end, from, to, obstacles, existing)
 		e.IsCurve = false
-		if e.Label.Value != "" {
-			var longest, mid, total float64
-			for j, b := range e.Route[1:] {
-				a := e.Route[j]
-				length := math.Abs(b.X-a.X) + math.Abs(b.Y-a.Y)
-				if length > longest {
-					longest, mid = length, total+length/2
-				}
-				total += length
-			}
-			if total > 0 {
-				e.LabelPosition = new(label.UnlockedTop.String())
-				e.LabelPercentage = new(mid / total)
-			}
-		}
 	}
-	return nil
+	return p.placeWireLabels(ctx, g)
 }
