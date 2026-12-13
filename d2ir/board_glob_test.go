@@ -1186,7 +1186,7 @@ x.z
 func boardShape(t *testing.T, m *d2ir.Map, path string) string {
 	t.Helper()
 	if path != "" {
-		for _, name := range strings.Split(path, ".") {
+		for name := range strings.SplitSeq(path, ".") {
 			if m == nil {
 				t.Fatalf("no board %q", path)
 			}

@@ -149,7 +149,7 @@ func safePaintElement(el xml.StartElement) bool {
 				return false
 			}
 		case "style":
-			for _, decl := range strings.Split(a.Value, ";") {
+			for decl := range strings.SplitSeq(a.Value, ";") {
 				key, _, _ := strings.Cut(decl, ":")
 				switch strings.TrimSpace(key) {
 				case "", "stroke-width", "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "text-anchor", "font-size", "font-weight", "opacity", "user-select", "clip-path":
@@ -210,7 +210,7 @@ func canonicalPaintURL(value string) bool {
 }
 
 func nativeGraphicsClass(class string) bool {
-	for _, c := range strings.Fields(class) {
+	for c := range strings.FieldsSeq(class) {
 		if c != "shape" && c != "connection" && !strings.HasPrefix(c, "fill-") && !strings.HasPrefix(c, "stroke-") && !strings.HasPrefix(c, "sketch-overlay-") {
 			return false
 		}

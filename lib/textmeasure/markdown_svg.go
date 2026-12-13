@@ -1641,7 +1641,7 @@ func renderableMarkdownText(n *html.Node) string {
 func (p *markdownPainter) paintPre(n *html.Node, x, y float64, attrs blockAttrs, ctx markdownPaintContext, availableWidth float64) float64 {
 	language := "text"
 	if code := firstElement(n, "code"); code != nil {
-		for _, class := range strings.Fields(nodeAttr(code, "class")) {
+		for class := range strings.FieldsSeq(nodeAttr(code, "class")) {
 			if name, ok := strings.CutPrefix(class, "language-"); ok && name != "" {
 				language = name
 				break

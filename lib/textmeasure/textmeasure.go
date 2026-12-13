@@ -306,7 +306,7 @@ func (t *Ruler) scaleUnicode(w float64, font d2fonts.Font, s string) float64 {
 		if atlas == nil {
 			return w
 		}
-		for _, line := range strings.Split(s, "\n") {
+		for line := range strings.SplitSeq(s, "\n") {
 			lineW, _ := t.MeasurePrecise(font, line)
 			graphemes := newGraphemes(line)
 
@@ -354,7 +354,7 @@ func (t *Ruler) scaleUnicodeFallback(w float64, font d2fonts.Font, s string, css
 	// but Hans fonts are heavy.
 	if uniseg.GraphemeClusterCount(s) != len(s) {
 		w = 0
-		for _, line := range strings.Split(s, "\n") {
+		for line := range strings.SplitSeq(s, "\n") {
 			// Font subsets omit layout tables such as GPOS. Use the original
 			// glyph advances so supported Unicode runes are not measured as the
 			// replacement glyph used by the fixed-size atlas.
@@ -491,7 +491,7 @@ func (t *Ruler) scaleUnicodeLegacy(w float64, fontSpec d2fonts.Font, s string) f
 	if atlas == nil {
 		return w
 	}
-	for _, line := range strings.Split(measurementText, "\n") {
+	for line := range strings.SplitSeq(measurementText, "\n") {
 		lineW, _ := t.MeasurePrecise(fontSpec, line)
 		lineFloor := lineW
 		graphemes := newGraphemes(line)
@@ -640,7 +640,7 @@ func (t *Ruler) Measure(font d2fonts.Font, s string) (width, height int) {
 				// line begins or ends with NBSP (after trimming collapsible ASCII
 				// spaces/tabs), measure that line with dot advances so leading/trailing
 				// NBSP and any interior spaces they anchor are accounted for.
-				for _, line := range strings.Split(s, "\n") {
+				for line := range strings.SplitSeq(s, "\n") {
 					trimmed := strings.Trim(line, " \t")
 					if trimmed == "" || (!strings.HasPrefix(trimmed, "\u00a0") && !strings.HasSuffix(trimmed, "\u00a0")) {
 						continue

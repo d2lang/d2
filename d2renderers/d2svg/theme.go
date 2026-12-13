@@ -63,7 +63,7 @@ func pruneThemeCSSWithClasses(stylesheet string, used map[string]bool, sources .
 					}
 				}
 				if attr.Name.Local == "class" {
-					for _, class := range strings.Fields(attr.Value) {
+					for class := range strings.FieldsSeq(attr.Value) {
 						if isThemeClass(class) {
 							used[class] = true
 						}

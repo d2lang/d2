@@ -54,7 +54,7 @@ func legacyPruneThemeCSS(stylesheet string, sources ...string) string {
 					}
 				}
 				if attr.Name.Local == "class" {
-					for _, class := range strings.Fields(attr.Value) {
+					for class := range strings.FieldsSeq(attr.Value) {
 						if isThemeClass(class) {
 							used[class] = true
 						}
