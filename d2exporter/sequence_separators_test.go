@@ -29,6 +29,7 @@ shop -- bank
 			messages = append(messages, c)
 		}
 		if c.SequenceRole == "lifeline" {
+			require.Equal(t, 0.7, c.Opacity)
 			require.Equal(t, 5., c.StrokeDash)
 			require.Equal(t, color.N3, c.Stroke)
 		}
