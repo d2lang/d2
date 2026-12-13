@@ -2262,7 +2262,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			continue
 		}
 
-		if g.Theme != nil && g.Theme.SpecialRules.CapsLock && !edge.Style.NoneTextTransform() {
+		if g.Theme != nil && g.Theme.SpecialRules.CapsLock && !edge.Style.NoneTextTransform() && !edge.isRichMessage() {
 			edge.Label.Value = strings.ToUpper(edge.Label.Value)
 		}
 		edge.ApplyTextTransform()
@@ -2288,6 +2288,10 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		}
 
 		edge.LabelDimensions = *dims
+		if edge.isRichMessage() && edge.Language != "markdown" {
+			edge.LabelDimensions.Width, edge.LabelDimensions.Height = textmeasure.CodeBlockSize(
+				dims.Width, edge.Text().FontSize, 1+strings.Count(edge.Label.Value, "\n"))
+		}
 		if edge.SequenceNumber > 0 && edge.Language != "" {
 			ordinal := GetTextDimensions(mtexts, ruler, edge.ordinalText(), usedFont)
 			if ordinal == nil {
@@ -2364,7 +2368,7 @@ func (g *Graph) Texts() []*d2target.MText {
 		if edge.Label.Value != "" || edge.SequenceNumber > 0 {
 			edge.ApplyTextTransform()
 			text := edge.measurementText()
-			if capsLock && !edge.Style.NoneTextTransform() {
+			if capsLock && !edge.Style.NoneTextTransform() && !edge.isRichMessage() {
 				text.Text = strings.ToUpper(text.Text)
 			}
 			texts = appendTextDedup(texts, text)

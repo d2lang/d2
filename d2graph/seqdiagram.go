@@ -204,3 +204,13 @@ func (e *Edge) GetGroup() *Object {
 	}
 	return nil
 }
+
+// isRichMessage distinguishes a v2 message from edges that enter a sequence
+// from an enclosing graph and from ordinary code labels in other diagrams.
+func (e *Edge) isRichMessage() bool {
+	if e.Language == "" || e.Language == "latex" {
+		return false
+	}
+	owner := e.Src.SequenceTimelineOwner()
+	return owner != nil && owner == e.Dst.SequenceTimelineOwner() && !e.Dst.IsSequenceDiagramBranch()
+}

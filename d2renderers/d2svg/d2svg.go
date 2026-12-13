@@ -1005,7 +1005,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 		if richLabelLink {
 			fmt.Fprint(writer, svg.OpenElement("a", svg.HrefAttributes(connection.Link)...))
 		}
-		if ordinal := connection.RichNumber(); ordinal != "" {
+		if ordinal := connection.RichNumber(); ordinal != "" && !codestyle.IsMessageLabel(&connection) {
 			number := svgtheme.NewThemableElement("text", inlineTheme)
 			number.X, number.Y = labelTL.X, labelTL.Y+float64(connection.FontSize)
 			number.ClassName = "text"
@@ -1029,8 +1029,8 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 				return labelMask, err
 			}
 			fmt.Fprint(writer, gEl.Render())
-		} else if connection.Language == "markdown" {
-			layout, err := markdown.layout(connection.Label, connection.FontFamily, connection.FontSize, connection.MarkdownStrike)
+		} else if connection.Language == "markdown" || codestyle.IsMessageLabel(&connection) {
+			layout, err := markdown.connectionLayout(&connection)
 			if err != nil {
 				return labelMask, err
 			}

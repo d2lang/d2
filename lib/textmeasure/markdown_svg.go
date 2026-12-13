@@ -81,14 +81,17 @@ type MarkdownPrimitive struct {
 	Width, Height       float64
 	Radius, StrokeWidth float64
 
-	Text       string
-	Font       MarkdownFontRole
-	FontSize   float64
-	FillRole   MarkdownColorRole
-	StrokeRole MarkdownColorRole
-	Link       string
-	LinkTitle  string
-	Decoration MarkdownTextDecoration
+	// CodeLanguage identifies preformatted blocks and their text lines. An
+	// untagged block uses "text". Inline code has no block language.
+	CodeLanguage string
+	Text         string
+	Font         MarkdownFontRole
+	FontSize     float64
+	FillRole     MarkdownColorRole
+	StrokeRole   MarkdownColorRole
+	Link         string
+	LinkTitle    string
+	Decoration   MarkdownTextDecoration
 	// SyntheticBold/SyntheticItalic preserve inherited CSS axes when the
 	// innermost Markdown element selects a different concrete D2 font family.
 	// For example, em > strong uses the bold face with a synthetic slant, while
@@ -459,7 +462,9 @@ func (l *MarkdownLayout) SVG(opts MarkdownSVGOptions) string {
 	flow := opts.FitText && !opts.PreserveTextElements && (opts.UnderlineProgress == nil || *opts.UnderlineProgress <= 0 || *opts.UnderlineProgress >= 1)
 	for rest := l.Primitives; len(rest) > 0; {
 		line := rest[:1]
-		if flow {
+		// Highlighted code has a backing rect, so the viewport must still
+		// clip. Keep each line selectable as one run despite that clipping.
+		if flow || !opts.PreserveTextElements && rest[0].CodeLanguage != "" {
 			line = markdownSVGLine(rest)
 		}
 		rest = rest[len(line):]
@@ -1612,12 +1617,46 @@ func renderableMarkdownText(n *html.Node) string {
 }
 
 func (p *markdownPainter) paintPre(n *html.Node, x, y float64, attrs blockAttrs, ctx markdownPaintContext, availableWidth float64) float64 {
-	backgroundWidth := goMax(attrs.width, availableWidth)
+	language := "text"
+	if code := firstElement(n, "code"); code != nil {
+		for _, class := range strings.Fields(nodeAttr(code, "class")) {
+			if name, ok := strings.CutPrefix(class, "language-"); ok && name != "" {
+				language = name
+				break
+			}
+		}
+	}
+	return p.paintCodeBlock(normalizeCarriageReturns(markdownNodeText(n)), language, x, y, goMax(attrs.width, availableWidth), ctx)
+}
+
+// CodeBlockSize includes the same inset and line boxes as fenced Markdown.
+// The supplied advance is measured at the enclosing label's font size.
+func CodeBlockSize(advance, fontSize, lineCount int) (width, height int) {
+	return 2*Padding_pre + int(math.Ceil(float64(advance)*FontSize_pre_code_em)),
+		2*Padding_pre + int(math.Ceil(float64(lineCount)*LineHeight_pre*FontSize_pre_code_em*float64(fontSize)))
+}
+
+// LayoutCodeBlock uses the preformatted Markdown painter without parsing the
+// code as markup. Native code uses a fixed tab width as in MeasureMono.
+func LayoutCodeBlock(source, language string, width, fontSize int, mono *d2fonts.FontFamily, ruler *Ruler) *MarkdownLayout {
+	text := strings.ReplaceAll(normalizeCarriageReturns(source), "\t", strings.Repeat(" ", TAB_SIZE))
+	ctx := markdownPaintContext{
+		fontFamily: mono, monoFontFamily: mono, mono: true,
+		fontSize: fontSize, fontScale: 1, fontStyle: d2fonts.FONT_STYLE_REGULAR,
+		role: MarkdownColorForeground,
+	}
+	layout := &MarkdownLayout{Width: width, Corpus: text}
+	p := markdownPainter{ruler: ruler, layout: layout}
+	// Markdown removes one trailing newline inserted by the fenced block.
+	layout.Height = int(math.Ceil(p.paintCodeBlock(text+"\n", language, 0, 0, float64(width), ctx)))
+	return layout
+}
+
+func (p *markdownPainter) paintCodeBlock(text, language string, x, y, width float64, ctx markdownPaintContext) float64 {
 	p.layout.Primitives = append(p.layout.Primitives, MarkdownPrimitive{
-		Kind: MarkdownRectPrimitive, X: x, Y: y, Width: backgroundWidth, Height: attrs.height,
-		Radius: 6, FillRole: MarkdownColorCanvasSubtle,
+		Kind: MarkdownRectPrimitive, X: x, Y: y, Width: width,
+		Radius: 6, FillRole: MarkdownColorCanvasSubtle, CodeLanguage: language,
 	})
-	text := normalizeCarriageReturns(markdownNodeText(n))
 	var lines []string
 	if text != "" {
 		lines = strings.Split(text, "\n")
@@ -1638,7 +1677,7 @@ func (p *markdownPainter) paintPre(n *html.Node, x, y float64, attrs blockAttrs,
 		}
 		line = expandMarkdownTabs(line)
 		p.layout.Primitives = append(p.layout.Primitives, MarkdownPrimitive{
-			Kind: MarkdownTextPrimitive, X: x + Padding_pre,
+			Kind: MarkdownTextPrimitive, X: x + Padding_pre, CodeLanguage: language,
 			Y:    p.textBaseline(ctx, y+Padding_pre+float64(i)*lineHeight, lineHeight, FontSize_pre_code_em*ctx.fontScale),
 			Text: line, Font: ctx.fontRole(), FontSize: fontSize, FillRole: ctx.role,
 			SyntheticBold: ctx.syntheticBold(), SyntheticItalic: ctx.syntheticItalic(),

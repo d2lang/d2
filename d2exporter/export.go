@@ -629,6 +629,9 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	if edge.Style.Fill != nil {
 		if !isTransparentPaint(edge.Style.Fill.Value) {
 			connection.Fill = edge.Style.Fill.Value
+		} else if connection.SequenceRole == "message" && edge.Language != "" && edge.Language != "latex" {
+			// Distinguish an explicit transparent code panel from the default.
+			connection.Fill = color.None
 		}
 	} else if edge.Language == "" && connection.SequenceRole != "divider" && connection.SequenceRole != "lifeline" && !isRootFillTransparent(edge) {
 		connection.Fill = color.N7

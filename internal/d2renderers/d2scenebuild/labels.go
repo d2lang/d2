@@ -9,6 +9,7 @@ import (
 	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
 
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2renderers/codestyle"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -200,7 +201,7 @@ func (b *builder) buildConnectionLabels(connection d2target.Connection) ([]*d2sc
 			return nil, invalidField(fmt.Sprintf("connection %q", connection.ID), "labelPosition", connection.LabelPosition, "does not resolve on the route")
 		}
 		topLeft = geo.NewPoint(math.Round(topLeft.X), math.Round(topLeft.Y))
-		if ordinal := connection.RichNumber(); ordinal != "" {
+		if ordinal := connection.RichNumber(); ordinal != "" && !codestyle.IsMessageLabel(&connection) {
 			plain := connection.Text
 			plain.Language = ""
 			font, err := b.font(plain)
@@ -226,7 +227,7 @@ func (b *builder) buildConnectionLabels(connection d2target.Connection) ([]*d2sc
 				return nil, err
 			}
 			nodes = append(nodes, latex)
-		} else if connection.Language == "markdown" {
+		} else if connection.Language == "markdown" || codestyle.IsMessageLabel(&connection) {
 			markdown, err := b.buildConnectionMarkdown(connection, topLeft)
 			if err != nil {
 				return nil, err
