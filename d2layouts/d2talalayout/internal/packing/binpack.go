@@ -51,7 +51,7 @@ func packAtomic(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Nod
 			snapshot.Rollback()
 		}
 	}()
-	if err := packGuarded(ctx, g, root, guard); err != nil {
+	if err := packGuarded(ctx, g, root, guard, layoutgraph.NewPackingReachability(g)); err != nil {
 		return err
 	}
 	if err := guard.Finish(); err != nil {
@@ -92,7 +92,7 @@ func binPackHasFixedDescendant(g *layoutgraph.Graph, node *layoutgraph.Node) boo
 	return false
 }
 
-func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Node, guard *limits.WorkGuard) error {
+func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Node, guard *limits.WorkGuard, reach *layoutgraph.PackingReachability) error {
 	checkCanceled := func() error {
 		return guard.Step()
 	}
@@ -110,7 +110,7 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 			return err
 		}
 		if n.IsContainer() {
-			if err := packGuarded(ctx, g, n, guard); err != nil {
+			if err := packGuarded(ctx, g, n, guard, reach); err != nil {
 				return err
 			}
 		}
@@ -134,7 +134,7 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 			continue
 		}
 
-		reachable, err := n.AllReachableNodesContext(true, true, false, map[*layoutgraph.Node]struct{}{root: {}}, guard)
+		reachable, err := reach.Reachable(n, root, true, nil, guard)
 		if err != nil {
 			return err
 		}
@@ -174,7 +174,7 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 			continue
 		}
 
-		reachable, err := n.ReachableNodesContext(shouldVisit, true, true, false, map[*layoutgraph.Node]struct{}{root: {}}, guard)
+		reachable, err := reach.Reachable(n, root, true, shouldVisit, guard)
 		if err != nil {
 			return err
 		}
@@ -242,7 +242,7 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 			continue
 		}
 		var filtered []*layoutgraph.Node
-		allReachable, err := n.AllReachableNodesContext(true, false, false, map[*layoutgraph.Node]struct{}{root: {}}, guard)
+		allReachable, err := reach.Reachable(n, root, false, nil, guard)
 		if err != nil {
 			return err
 		}
