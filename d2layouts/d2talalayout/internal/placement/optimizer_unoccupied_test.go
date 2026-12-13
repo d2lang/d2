@@ -310,7 +310,7 @@ func TestScanTableMatchesOverlapScan(t *testing.T) {
 		for i := 0; i < 60; i++ {
 			point := geo.NewPoint(float64(random.Intn(120)*5-300)+float64(random.Intn(3))/2, float64(random.Intn(120)*5-300))
 			for _, exceptions := range [][]*layoutgraph.Node{nil, {node}} {
-				want, wantUnits, complete := optimizerScanOverlap(node, point, exceptions)
+				want, wantUnits, complete := optimizerScanOverlap(node, point, exceptions, 0)
 				got, units, ok := table.overlaps(point.X, point.Y, uint64(len(exceptions)))
 				if got != want || units != wantUnits || ok != complete {
 					t.Fatalf("trial %d point %v exceptions %d: got (%v, %d, %v), scan (%v, %d, %v)", trial, point, len(exceptions), got, units, ok, want, wantUnits, complete)

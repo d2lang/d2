@@ -287,7 +287,7 @@ func compactTrimmedHierarchies(g *layoutgraph.Graph, deltas map[*layoutgraph.Nod
 			nlo, nhi := rankExtent(ms, false)
 			bands = append(bands, rankBand{lvl: lvl, members: ms, oldLo: olo, oldHi: ohi, newLo: nlo, newHi: nhi})
 		}
-		xsort.Func(bands, func(a, b rankBand) int { return cmp.Compare(a.oldLo, b.oldLo) })
+		xsort.SharedFunc(bands, func(a, b rankBand) int { return cmp.Compare(a.oldLo, b.oldLo) })
 		// Skip compacting a hierarchy if any rank contains a pinned node or descendant.
 		hasPinned := false
 		for _, band := range bands {

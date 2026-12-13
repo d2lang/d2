@@ -54,6 +54,8 @@ type sizedOptimizer struct {
 	// quiet holds, per graph node, the states in which its swap search
 	// found nothing and its transpose failed (optimizerQuietNode).
 	quiet []optimizerQuietNode
+	// branches caches the topology of a transpose, never its geometry.
+	branches map[*layoutgraph.Node]*transposeBranch
 }
 
 // enableScoreMemo lets the optimizer reuse scores across optimize calls. The
@@ -588,7 +590,7 @@ func (optim *sizedOptimizer) transposeTracked(ctx context.Context, node *layoutg
 		}
 		before = optim.txGuard.Used()
 	}
-	ok, err := transpose(ctx, optim.g, node, optim.edgeAbductions)
+	ok, err := transposeWithBranch(ctx, optim.g, node, optim.edgeAbductions, optim.transposeBranch(ctx, node))
 	switch {
 	case err != nil || ok || !tracked:
 		memo.invalidate()
@@ -1437,11 +1439,11 @@ func (optim *sizedOptimizer) bestSwapCandidate(ctx context.Context, node *layout
 
 			// Have to check for overlap again, since swapping two of different sizes
 			// may cause one to overlap with the other -- so, no exceptions in this check
-			firstOverlap, err := optimizerDoesOverlap(swapCandidate, swapCandidate.TopLeft, nil, guard)
+			firstOverlap, err := optim.scanOverlap(swapCandidate, swapCandidate.TopLeft, nil, guard)
 			if err != nil {
 				return err
 			}
-			secondOverlap, err := optimizerDoesOverlap(node, node.TopLeft, nil, guard)
+			secondOverlap, err := optim.scanOverlap(node, node.TopLeft, nil, guard)
 			if err != nil {
 				return err
 			}

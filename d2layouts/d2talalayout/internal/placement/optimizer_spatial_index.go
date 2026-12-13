@@ -115,7 +115,22 @@ func (optim *sizedOptimizer) indexedIsOccupied(point *geo.Point, guard *limits.O
 }
 
 func (optim *sizedOptimizer) indexedDoesOverlap(node *layoutgraph.Node, point *geo.Point, exceptions []*layoutgraph.Node, guard *limits.OptimizationWorkGuard) (bool, error) {
+	if !optim.spatialIndex.spatialUsable {
+		return optim.scanOverlap(node, point, exceptions, guard)
+	}
 	return optim.spatialIndex.doesOverlap(node, point, exceptions, guard)
+}
+
+// A swap can invalidate the indexed positions, but never the margins,
+// loop offsets or edge dimensions that determine MaxSafeDelta. Reuse the
+// bound on small graphs too, where every overlap check is a full scan.
+func (optim *sizedOptimizer) scanOverlap(node *layoutgraph.Node, point *geo.Point, exceptions []*layoutgraph.Node, guard *limits.OptimizationWorkGuard) (bool, error) {
+	var gap float64
+	index := &optim.spatialIndex
+	if !optim.scores.suspended && node != nil && index.graph != nil && index.graph == node.Graph && index.nodeCount == len(node.Graph.Nodes) {
+		gap = index.maxSafeDelta
+	}
+	return optimizerDoesOverlapWithGap(node, point, exceptions, guard, gap)
 }
 
 func (optim *sizedOptimizer) nodeMayMoveDescendants(node *layoutgraph.Node) bool {

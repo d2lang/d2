@@ -207,7 +207,7 @@ func preservesPortClearance(guard *limits.WorkGuard, before, after *layoutgraph.
 	// Pairs outside the desired spacing already have sufficient room. Sort by
 	// the new x coordinate so that only a narrow strip needs comparisons.
 	const spacing = placementcost.SideEdgeSpacing
-	xsort.Func(ends, func(a, b endpoint) int { return cmp.Compare(a.current.X, b.current.X) })
+	xsort.SharedFunc(ends, func(a, b endpoint) int { return cmp.Compare(a.current.X, b.current.X) })
 	for i, a := range ends {
 		for _, b := range ends[i+1:] {
 			dx := b.current.X - a.current.X

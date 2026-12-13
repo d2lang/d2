@@ -477,7 +477,7 @@ func (p *directedScopePlacer) buildSplitProxyPlan(
 	if len(candidates) == 0 {
 		return nil, nil
 	}
-	xsort.Func(candidates, func(a, b candidateSplit) int {
+	xsort.SharedFunc(candidates, func(a, b candidateSplit) int {
 		if d := cmp.Compare(p.orderOf(a.child.ID), p.orderOf(b.child.ID)); d != 0 {
 			return d
 		}
