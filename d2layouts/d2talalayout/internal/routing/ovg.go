@@ -49,6 +49,8 @@ type OVG struct {
 	immutable       bool
 	searchGraphOnce sync.Once
 	searchGraph     *ovgSearchGraph
+	obstaclesOnce   sync.Once
+	obstacles       *flightObstacles
 
 	// Build-time cache shared between addNodesIntersections and addEdgesNodes,
 	// between which ovg.Ports and g do not change.
