@@ -1,6 +1,10 @@
 package routing
 
-import "math"
+import (
+	"math"
+
+	"github.com/d2lang/d2/lib/geo"
+)
 
 // Travel along a straight run of the visibility graph need not cost a
 // bend. Changing runs at their intersection does. Collapse each run into
@@ -159,4 +163,50 @@ func turnPriority(distance, cost float64, marks []uint8, node *ovgSearchNode, ho
 		v = h
 	}
 	return distance + float64(turnHorizon-v)*cost
+}
+
+// After A* reaches the target, the remaining queue bounds the cost of
+// every unexpanded arrival. Traceback can consult either incoming axis,
+// even one that was not used to reach the target. Keep the frontier so
+// it can check the decision at each intersection before using that path.
+type turnFrontier struct {
+	nodes          []ovgSearchNode
+	marks          []uint8
+	positions      []int32
+	minimum, floor float64
+}
+
+func (f *turnFrontier) settled(id int32) bool {
+	return id >= 0 && f.positions[id] < 1
+}
+
+// The forward search can discount a turn at the next point. Traceback
+// prices it at the intersection itself. An unexplored straight arrival
+// can therefore beat a discounted bend without improving the total cost
+// of reaching the target. Retry in distance order if it could do so.
+func (f *turnFrontier) uncertain(at, toward *OVGNode, state *searchNodeState, horizontal, fromSource bool, turn float64) bool {
+	cost, chosen, other := state.verticalDistance, state.verticalEntry, state.horizontalEntry
+	if horizontal {
+		cost, chosen, other = state.horizontalDistance, state.horizontalEntry, state.verticalEntry
+	}
+	if !f.settled(chosen) {
+		return true
+	}
+	if f.settled(other) {
+		return false
+	}
+
+	// Bound how expensive the other arrival can be and still win. A
+	// direct arrival from the source is already known, so any new arrival
+	// must pay at least floor if it turns. Allow for traceback's tolerance.
+	verticalExit := toward.Point.X == at.Point.X
+	horizontalExit := toward.Point.Y == at.Point.Y
+	if horizontal && verticalExit || !horizontal && horizontalExit {
+		if !fromSource {
+			cost += turn
+		}
+	} else if horizontal && horizontalExit || !horizontal && verticalExit {
+		cost -= f.floor
+	}
+	return turnPriority(cost, f.floor, f.marks, &f.nodes[at.Index], !horizontal, false, false)+geo.PRECISION >= f.minimum
 }

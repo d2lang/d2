@@ -17,7 +17,7 @@ const (
 	hopIndex   int32 = int32(ovgAdjIdxMask)
 )
 
-var errTiedHop = errors.New("traceback needs distance order")
+var errDistanceOrder = errors.New("traceback needs distance order")
 
 // searchNodeState holds all per-OVG-node Dijkstra state in one 32-byte
 // power-of-two pointer-free struct (two structs per 64B cache line, never
