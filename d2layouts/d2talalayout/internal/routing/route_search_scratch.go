@@ -32,6 +32,7 @@ const routeSliceSlabChunk = 512
 // per-router dense edge/class index slices (all noscan), reusable route list
 // storage, and reusable per-search port maps.
 type routeSearchScratch struct {
+	turns            turnScratch
 	states           []searchNodeState
 	touchedBits      []uint64
 	queue            searchPriorityQueue
