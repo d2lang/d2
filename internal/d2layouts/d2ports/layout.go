@@ -1,0 +1,237 @@
+// Package d2ports lays out named connection points on shape boundaries.
+package d2ports
+
+import (
+	"context"
+	"math"
+	"strings"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func HasPorts(g *d2graph.Graph) bool {
+	if g != nil {
+		for _, o := range g.Objects {
+			if o.Port != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Each owner exposes one fixed-size node to the surrounding layout. Its
+// contents are an independent layout, with space reserved for the interface.
+// Keep these projections separate from the semantic graph. In particular,
+// references, edge indices and endpoint identities must survive layout.
+type scope struct {
+	graph   *d2graph.Graph
+	owner   *d2graph.Object
+	depth   int
+	objects map[string]*d2graph.Object
+	edges   map[string]*d2graph.Edge
+	bounds  *geo.Box
+	inset   geo.Point
+}
+
+type plan struct {
+	scopes []*scope
+	at     map[*d2graph.Object]*scope
+	proxy  map[*d2graph.Object]*d2graph.Object
+	owners map[*d2graph.Object]*host
+	pins   map[*d2graph.Object]*pin
+	wires  []*d2graph.Edge
+}
+
+func Layout(ctx context.Context, g *d2graph.Graph, layout d2graph.LayoutGraph) error {
+	p := &plan{
+		at:     make(map[*d2graph.Object]*scope),
+		proxy:  make(map[*d2graph.Object]*d2graph.Object),
+		owners: make(map[*d2graph.Object]*host),
+		pins:   make(map[*d2graph.Object]*pin),
+	}
+	p.collect(g)
+	p.project(g.Root, 0)
+	p.connect(g)
+	for i := len(p.scopes) - 1; i >= 0; i-- {
+		s := p.scopes[i]
+		for _, o := range s.graph.Objects {
+			if h := p.owners[s.objects[o.AbsID()]]; h != nil {
+				h.measure(o)
+			}
+		}
+		if err := layout(ctx, s.graph); err != nil {
+			return err
+		}
+		s.bounds = bounds(s.graph)
+	}
+	for _, s := range p.scopes {
+		s.restore(p.owners)
+	}
+	// An outer port may align with a port on a nested child.
+	for i := len(p.scopes) - 1; i >= 0; i-- {
+		for _, o := range p.scopes[i].objects {
+			if h := p.owners[o]; h != nil {
+				h.place()
+			}
+		}
+	}
+	p.align(g)
+	return p.routeEdges(ctx, g)
+}
+
+func (p *plan) project(owner *d2graph.Object, depth int) {
+	g := owner.Graph
+	part := d2graph.NewGraph()
+	part.Theme, part.Data = g.Theme, g.Data
+	part.RootLevel = int(owner.Level())
+	part.IsPartialLayout = depth > 0 || g.IsPartialLayout
+	part.Root.Attributes = owner.Attributes
+	if depth > 0 {
+		// Placement attributes belong to the external box. Reapplying a pin
+		// or a near inside its own contents would move it a second time.
+		part.Root.NearKey = nil
+		part.Root.Left, part.Root.Top = nil, nil
+		part.Root.WidthAttr, part.Root.HeightAttr = nil, nil
+	}
+	s := &scope{graph: part, owner: owner, depth: depth, objects: make(map[string]*d2graph.Object), edges: make(map[string]*d2graph.Edge)}
+	p.scopes = append(p.scopes, s)
+	if h := p.owners[owner]; h != nil {
+		h.body = s
+		// Stack internal stages parallel to the faces carrying the ports.
+		if part.Root.Direction.Value == "" {
+			part.Root.Direction.Value = "down"
+			if len(h.sides["top"])+len(h.sides["bottom"]) > len(h.sides["left"])+len(h.sides["right"]) {
+				part.Root.Direction.Value = "right"
+			}
+		}
+	}
+	var visit func(*d2graph.Object, *d2graph.Object)
+	visit = func(orig, parent *d2graph.Object) {
+		for _, child := range orig.ChildrenArray {
+			if child.Port != nil {
+				continue
+			}
+			o := *child
+			o.Graph, o.Parent = part, parent
+			o.Box = &geo.Box{Width: child.Width, Height: child.Height}
+			o.Children, o.ChildrenArray = make(map[string]*d2graph.Object), nil
+			parent.Children[strings.ToLower(o.ID)] = &o
+			parent.ChildrenArray = append(parent.ChildrenArray, &o)
+			part.Objects = append(part.Objects, &o)
+			p.at[child], p.proxy[child] = s, &o
+			s.objects[o.AbsID()] = child
+			if p.owners[child] != nil {
+				if child.IsContainer() {
+					p.project(child, depth+1)
+				}
+			} else {
+				visit(child, &o)
+			}
+		}
+	}
+	visit(owner, part.Root)
+}
+
+func ownerOf(o *d2graph.Object) *d2graph.Object {
+	if o.Port != nil {
+		return o.Parent
+	}
+	return o
+}
+
+// Lift cross-boundary endpoints to their nearest common scope. Multiple
+// wires on the same pair of boxes need just one placement constraint.
+func (p *plan) connect(g *d2graph.Graph) {
+	seen := make(map[[2]*d2graph.Object]bool)
+	for _, e := range g.Edges {
+		a, b := ownerOf(e.Src), ownerOf(e.Dst)
+		if a == e.Src && b == e.Dst && p.at[a] == p.at[b] {
+			seen[[2]*d2graph.Object{a, b}] = true
+		}
+	}
+	for _, e := range g.Edges {
+		a, b := ownerOf(e.Src), ownerOf(e.Dst)
+		for p.at[a] != p.at[b] {
+			if p.at[a].depth >= p.at[b].depth {
+				a = p.at[a].owner
+			} else {
+				b = p.at[b].owner
+			}
+		}
+		wire := a != e.Src || b != e.Dst
+		if wire {
+			p.wires = append(p.wires, e)
+			pair := [2]*d2graph.Object{a, b}
+			if a == b || seen[pair] || seen[[2]*d2graph.Object{b, a}] {
+				continue
+			}
+			seen[pair] = true
+		}
+		s := p.at[a]
+		edge := *e
+		edge.Src, edge.Dst = p.proxy[a], p.proxy[b]
+		edge.Route = nil
+		if a != e.Src {
+			edge.SrcTableColumnIndex = nil
+		}
+		if b != e.Dst {
+			edge.DstTableColumnIndex = nil
+		}
+		if !wire {
+			s.edges[edge.AbsID()] = e
+		}
+		s.graph.Edges = append(s.graph.Edges, &edge)
+	}
+}
+
+func bounds(g *d2graph.Graph) *geo.Box {
+	x, y := math.Inf(1), math.Inf(1)
+	right, bottom := math.Inf(-1), math.Inf(-1)
+	for _, o := range g.Objects {
+		x, y = min(x, o.TopLeft.X), min(y, o.TopLeft.Y)
+		right, bottom = max(right, o.TopLeft.X+o.Width), max(bottom, o.TopLeft.Y+o.Height)
+	}
+	for _, e := range g.Edges {
+		for _, pt := range e.Route {
+			x, y = min(x, pt.X), min(y, pt.Y)
+			right, bottom = max(right, pt.X), max(bottom, pt.Y)
+		}
+	}
+	return geo.NewBox(geo.NewPoint(x, y), right-x, bottom-y)
+}
+
+func (s *scope) restore(owners map[*d2graph.Object]*host) {
+	var dx, dy float64
+	if s.depth > 0 {
+		dx = s.owner.TopLeft.X + s.inset.X - s.bounds.TopLeft.X
+		dy = s.owner.TopLeft.Y + s.inset.Y - s.bounds.TopLeft.Y
+	}
+	for _, o := range s.graph.Objects {
+		orig := s.objects[o.AbsID()]
+		orig.Box = o.Box.Copy()
+		orig.TopLeft.X += dx
+		orig.TopLeft.Y += dy
+		if h := owners[orig]; h != nil {
+			orig.TopLeft.X += h.reserve.Left
+			orig.TopLeft.Y += h.reserve.Top
+			orig.Width -= h.reserve.Left + h.reserve.Right
+			orig.Height -= h.reserve.Top + h.reserve.Bottom
+		}
+		orig.LabelPosition, orig.IconPosition = o.LabelPosition, o.IconPosition
+		orig.LabelDimensions = o.LabelDimensions
+		orig.Style.FontSize = o.Style.FontSize
+		orig.MotionOffset = o.MotionOffset
+		if o.HasLayoutFontSize() {
+			orig.MarkLayoutFontSize()
+		}
+	}
+	for _, edge := range s.graph.Edges {
+		if e := s.edges[edge.AbsID()]; e != nil {
+			e.Route, e.IsCurve = edge.Route, edge.IsCurve
+			e.LabelPosition, e.LabelPercentage = edge.LabelPosition, edge.LabelPercentage
+			e.Move(dx, dy)
+		}
+	}
+}

@@ -391,7 +391,7 @@ func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, 
 		})
 	}
 
-	if handled, err := editSequenceProperty(g, boardPath, baseAST, mk, false); handled || err != nil {
+	if handled, err := editShapeProperty(g, boardPath, baseAST, mk, false); handled || err != nil {
 		return err
 	}
 
@@ -1017,9 +1017,9 @@ func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, 
 	return nil
 }
 
-// editSequenceProperty uses the full IR path so frame and caption fills can
-// be edited independently. Inherited properties need a local override.
-func editSequenceProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, mk *d2ast.Key, remove bool) (bool, error) {
+// editShapeProperty uses the full IR path to edit individual shape options
+// and frame or caption fills. Inherited properties need a local override.
+func editShapeProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, mk *d2ast.Key, remove bool) (bool, error) {
 	if len(mk.Edges) != 0 || mk.Key == nil {
 		return false, nil
 	}
@@ -1039,9 +1039,9 @@ func editSequenceProperty(board *d2graph.Graph, boardPath []string, baseAST *d2a
 	if !ok {
 		return false, nil
 	}
-	if !remove && property+1 == len(path) && parts[property] == "shape" && obj.Sequence != nil &&
+	if !remove && property+1 == len(path) && parts[property] == "shape" && (obj.Sequence != nil || obj.Port != nil) &&
 		mk.Value.Unbox() != nil && d2target.CanonicalShape(mk.Value.ScalarBox().ScalarString()) != d2target.CanonicalShape(obj.Shape.Value) {
-		return replaceSequenceShape(board, boardPath, baseAST, mk)
+		return replaceShapeWithOptions(board, boardPath, baseAST, mk)
 	}
 	if property+1 >= len(path) {
 		return false, nil
@@ -1052,14 +1052,31 @@ func editSequenceProperty(board *d2graph.Graph, boardPath []string, baseAST *d2a
 	switch {
 	case len(parts) == property+2 && strings.EqualFold(parts[property], "shape"):
 		option := d2target.FindShapeOption(obj.Shape.Value, parts[property+1])
-		if option == nil || option.Values.Type != "boolean" {
+		if option == nil {
 			return false, nil
 		}
-		def := option.Values.Default == "true"
-		if flag := obj.ShapeOptionFlag(option.Name); flag != nil {
-			active = *flag != def
+		switch {
+		case obj.Port != nil:
+			switch option.Name {
+			case "side":
+				active = obj.Port.Side != option.Values.Default
+			case "marker":
+				def := option.Values.Default
+				if obj.Label.Value == "" {
+					def = "none"
+				}
+				active = obj.Port.Marker != def
+			}
+			reset = &d2ast.Null{}
+		case option.Values.Type == "boolean":
+			def := option.Values.Default == "true"
+			if flag := obj.ShapeOptionFlag(option.Name); flag != nil {
+				active = *flag != def
+			}
+			reset = &d2ast.Boolean{Value: def}
+		default:
+			return false, nil
 		}
-		reset = &d2ast.Boolean{Value: def}
 	case key == "style.fill" || key == "label.style.fill":
 		if obj.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup {
 			return false, nil
@@ -1211,7 +1228,7 @@ func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 		}
 	}
 
-	if handled, err := editSequenceProperty(boardG, boardPath, baseAST, mk, true); handled || err != nil {
+	if handled, err := editShapeProperty(boardG, boardPath, baseAST, mk, true); handled || err != nil {
 		if err != nil {
 			return nil, err
 		}

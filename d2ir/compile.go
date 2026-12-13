@@ -2354,7 +2354,7 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 		}
 	}
 	if len(fa) == 0 {
-		if matchDefaultShapeOption(scope, keyPath, filter) {
+		if evaluation.matchDefaultShapeOption(scope, keyPath, filter) {
 			return true
 		}
 		if endpoint && len(keyPath.Path) > 1 && !(len(keyPath.Path) == 2 && d2ast.Keyword(keyPath.Path[0].Unbox()) == "style") {
@@ -2479,7 +2479,7 @@ func matchesCanonicalFilterValue(value, filter d2ast.Scalar, canonicalize func(s
 	return canonicalize(filter.ScalarString()) == canonical
 }
 
-func matchDefaultShapeOption(m *Map, keyPath *d2ast.KeyPath, filter d2ast.Scalar) bool {
+func (evaluation *globFilter) matchDefaultShapeOption(m *Map, keyPath *d2ast.KeyPath, filter d2ast.Scalar) bool {
 	path := keyPath.Path
 	if m == nil || len(path) != 2 || d2ast.Keyword(path[0].Unbox()) != "shape" || filter.ScalarString() == "*" {
 		return false
@@ -2489,7 +2489,23 @@ func matchDefaultShapeOption(m *Map, keyPath *d2ast.KeyPath, filter d2ast.Scalar
 		return false
 	}
 	option := d2target.FindShapeOption(shape.Primary().Value.ScalarString(), path[1].ScalarString())
-	return option != nil && matchesFilterValue(d2ast.FlatUnquotedString(option.Values.Default), filter)
+	if option == nil {
+		return false
+	}
+	def := option.Values.Default
+	// An explicitly empty label makes the default port an invisible anchor.
+	if option.Name == "marker" && d2target.CanonicalShape(shape.Primary().Value.ScalarString()) == d2target.ShapePort {
+		label := m.getFieldIndexed(d2ast.FlatUnquotedString("label"))
+		if label == nil || label.Primary() == nil {
+			label, _ = m.Parent().(*Field)
+		}
+		if label != nil && label.Primary() != nil {
+			if value := evaluation.scalar(label.Primary(), false); value != nil && value.ScalarString() == "" {
+				def = "none"
+			}
+		}
+	}
+	return matchesFilterValue(d2ast.FlatUnquotedString(def), filter)
 }
 
 // handles filters that are not based on fields

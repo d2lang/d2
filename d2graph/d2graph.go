@@ -266,6 +266,12 @@ type HierarchyOptions struct {
 	Orthogonal bool `json:"orthogonal"`
 }
 
+// PortOptions places a named connection endpoint on its parent's boundary.
+type PortOptions struct {
+	Side   string `json:"side,omitempty"`
+	Marker string `json:"marker,omitempty"`
+}
+
 // IsNonOrthogonalHierarchy reports whether obj explicitly opts into
 // non-orthogonal (direct/curved) hierarchy routing via `shape: hierarchy { orthogonal: false }`.
 func (obj *Object) IsNonOrthogonalHierarchy() bool {
@@ -307,6 +313,7 @@ func (obj *Object) ShapeOptionFlag(name string) *bool {
 type Attributes struct {
 	Sequence  *SequenceOptions  `json:"sequence,omitempty"`
 	Hierarchy *HierarchyOptions `json:"hierarchy,omitempty"`
+	Port      *PortOptions      `json:"port,omitempty"`
 	// SequenceOrder orders v2 timeline items at their import or spread occurrence.
 	SequenceOrder []uint64 `json:"sequenceOrder,omitempty"`
 	// SequenceDeclarationIndex identifies the reference that introduced this timeline item.
@@ -862,7 +869,16 @@ func (obj *Object) Level() ContainerLevel {
 }
 
 func (obj *Object) IsContainer() bool {
-	return len(obj.Children) > 0
+	if len(obj.Children) == 0 {
+		return false
+	}
+	// A shape with only ports keeps the appearance of a leaf.
+	for _, child := range obj.Children {
+		if child == nil || child.Shape.Value != d2target.ShapePort {
+			return true
+		}
+	}
+	return false
 }
 
 func (obj *Object) HasOutsideBottomLabel() bool {
@@ -908,7 +924,7 @@ func (obj *Object) AbsIDArray() []string {
 }
 
 func (obj *Object) Text() *d2target.MText {
-	isBold := !obj.IsContainer() && obj.Shape.Value != "text"
+	isBold := !obj.IsContainer() && obj.Shape.Value != "text" && obj.Shape.Value != d2target.ShapePort
 	isItalic := false
 	if obj.Style.Bold != nil {
 		if b, err := strconv.ParseBool(obj.Style.Bold.Value); err == nil {
@@ -919,6 +935,9 @@ func (obj *Object) Text() *d2target.MText {
 		isItalic = true
 	}
 	fontSize := d2fonts.FONT_SIZE_M
+	if obj.Shape.Value == d2target.ShapePort {
+		fontSize = 15
+	}
 
 	if obj.Class != nil || obj.SQLTable != nil {
 		fontSize = d2fonts.FONT_SIZE_L

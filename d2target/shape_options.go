@@ -22,6 +22,14 @@ var boolShapeOption = ShapeOptionValues{Type: "boolean", Allowed: []string{"true
 var defaultTrueBoolShapeOption = ShapeOptionValues{Type: "boolean", Allowed: []string{"true", "false"}, Default: "true"}
 
 var shapeOptionSchemas = map[string][]ShapeOption{
+	ShapePort: {
+		{Name: "side", Detail: "Attach the port to this side of its owner", Values: &ShapeOptionValues{
+			Type: "port side", Allowed: []string{"auto", "left", "right", "top", "bottom"}, Default: "auto",
+		}},
+		{Name: "marker", Detail: "Draw a marker where connections meet the port", Values: &ShapeOptionValues{
+			Type: "port marker", Allowed: []string{"square", "tab", "none"}, Default: "square",
+		}},
+	},
 	ShapeSequenceDiagramV2: {
 		{Name: "numbered", Detail: "Number sequence messages", Values: &boolShapeOption},
 		{Name: "mirrored", Detail: "Repeat actors at the bottom of the sequence", Values: &boolShapeOption},

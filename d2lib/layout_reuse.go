@@ -169,7 +169,7 @@ func supportsLayoutReuse(g *d2graph.Graph, engine string) bool {
 	objects = append(objects, g.Root)
 	objects = append(objects, g.Objects...)
 	for _, obj := range objects {
-		if obj.IsSequenceDiagram() || obj.IsGridDiagram() || obj.IsConstantNear() {
+		if obj.Port != nil || obj.IsSequenceDiagram() || obj.IsGridDiagram() || obj.IsConstantNear() {
 			return false
 		}
 		if tala && strings.EqualFold(obj.Shape.Value, d2target.ShapeStep) {

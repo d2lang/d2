@@ -18,6 +18,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/d2layouts"
+	"github.com/d2lang/d2/internal/d2layouts/d2ports"
 	d2sequence2 "github.com/d2lang/d2/internal/d2layouts/d2sequence2"
 	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/textmeasure"
@@ -357,6 +358,11 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 		key := strings.ToLower(*compileOpts.Layout)
 		adjust = compileOpts.LayoutContinuations[key]
 		tween = compileOpts.LayoutTweens[key]
+	}
+	// A whole-graph adjustment cannot move individual ports independently
+	// of their owners. Lay out each affected board and sample normally.
+	if (base.graph != nil || base.tweenFrom != nil) && (d2ports.HasPorts(g) || d2ports.HasPorts(base.graph) || d2ports.HasPorts(base.tweenFrom)) {
+		adjust, tween = nil, nil
 	}
 	// When a layout tween planner can generate interstitial geometry directly
 	// from the two held layouts, skip laying out the N interstitial samples

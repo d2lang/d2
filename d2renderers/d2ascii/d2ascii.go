@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -62,7 +63,6 @@ func Render(ctx context.Context, diagram *d2target.Diagram, opts *RenderOpts) ([
 }
 
 func (a *ASCIIartist) getBoundary(s d2target.Shape) (asciiroute.Point, asciiroute.Point) {
-
 	// For multiple shapes, expand boundary to match the expanded rendering
 	posX := float64(s.Pos.X)
 	posY := float64(s.Pos.Y)
@@ -120,7 +120,8 @@ func (a *ASCIIartist) getBoundary(s d2target.Shape) (asciiroute.Point, asciirout
 }
 
 type routeDrawer struct {
-	a *ASCIIartist
+	a                *ASCIIartist
+	xOffset, yOffset int
 }
 
 func (r routeDrawer) GetCanvas() *asciicanvas.Canvas { return r.a.canvas }
@@ -131,6 +132,9 @@ func (r routeDrawer) GetFontHeight() float64         { return r.a.fh }
 func (r routeDrawer) GetScale() float64              { return r.a.scale }
 func (r routeDrawer) GetContext() context.Context    { return r.a.ctx }
 func (r routeDrawer) GetBoundaryForShape(s d2target.Shape) (asciiroute.Point, asciiroute.Point) {
+	if s.PortMarker != "" {
+		return r.a.portBounds(s, r.xOffset, r.yOffset)
+	}
 	return r.a.getBoundary(s)
 }
 func (r routeDrawer) CalibrateXY(x, y float64) (float64, float64) {
@@ -356,9 +360,13 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	// Preserve ordinary shapes' positions in the paint order, while placing
 	// sequence frames below their contents regardless of declaration order.
 	var sequenceShapes []d2target.Shape
-	for _, shape := range diagram.Shapes {
+	var ports []*d2target.Shape
+	for i, shape := range diagram.Shapes {
 		if shape.SequenceRole != "" {
 			sequenceShapes = append(sequenceShapes, shape)
+		}
+		if shape.PortMarker != "" {
+			ports = append(ports, &diagram.Shapes[i])
 		}
 	}
 	sort.SliceStable(sequenceShapes, func(i, j int) bool {
@@ -375,6 +383,9 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			shape, sequenceShapes = sequenceShapes[0], sequenceShapes[1:]
 		}
 		if shape.SequenceRole == "branch" || (shape.SequenceRole != "" && shape.Opacity == 0) {
+			continue
+		}
+		if shape.PortMarker != "" {
 			continue
 		}
 		// The text grid draws the frame caption at its layout anchor after the
@@ -418,6 +429,18 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 				}
 			}
 			asciishapes.DrawBorder(shapeCtx, x, y, x+w, y+h)
+			continue
+		}
+		// Round each side independently. The usual rectangle adjustments for
+		// centering a label can shift the border a cell away from its ports.
+		if shape.Type == d2target.ShapeRectangle && slices.ContainsFunc(ports, func(p *d2target.Shape) bool {
+			return p.Level == shape.Level+1 && strings.HasPrefix(p.ID, shape.ID+".")
+		}) {
+			left, top := a.calibrateXY(float64(adjustedX), float64(adjustedY))
+			right, bottom := a.calibrateXY(float64(adjustedX+shape.Width), float64(adjustedY+shape.Height))
+			x, y, r, b := int(left), int(top), int(right), int(bottom)
+			asciishapes.DrawBorder(shapeCtx, x, y, r, b)
+			asciishapes.DrawShapeLabel(shapeCtx, x, y, r, b, r-x, b-y, shape.Label, shape.LabelPosition)
 			continue
 		}
 		originalWidth := shape.Width
@@ -532,8 +555,11 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			if conn.SequenceRole == "message" {
 				conn.Label = ""
 			}
-			asciiroute.DrawRoute(routeDrawer{a: a}, conn)
+			asciiroute.DrawRoute(routeDrawer{a: a, xOffset: xOffset, yOffset: yOffset}, conn)
 		}
+	}
+	for _, port := range ports {
+		a.drawPort(*port, xOffset, yOffset, opts.Charset)
 	}
 	for _, s := range diagram.Shapes {
 		if (s.SequenceRole == "branch" || s.SequenceRole == "group" || s.SequenceRole == "span") && s.Opacity > 0 && s.Label != "" && color.PaintVisibleThroughout(s.GetFontColor()) {
@@ -605,6 +631,48 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		}
 	}
 	return a.canvas.ToByteArrayContext(ctx, a.chars, opts.MaxCells)
+}
+
+// Only a tab grows to contain its caption. Otherwise the endpoint is one
+// cell on the owner's border, regardless of the length of the caption.
+func (a *ASCIIartist) portBounds(s d2target.Shape, xOffset, yOffset int) (asciiroute.Point, asciiroute.Point) {
+	x, y := a.calibrateXY(float64(s.Pos.X+xOffset)+float64(s.Width)/2, float64(s.Pos.Y+yOffset)+float64(s.Height)/2)
+	at := asciiroute.Point{X: int(x), Y: int(y)}
+	if s.PortMarker != "tab" {
+		return at, at
+	}
+	w, h := a.labelGridSize(s.Label)
+	cols, rows := int(w/a.fw), int(h/a.fh)
+	at.X -= cols/2 + 1
+	at.Y -= rows/2 + 1
+	return at, asciiroute.Point{X: at.X + cols + 1, Y: at.Y + rows + 1}
+}
+
+func (a *ASCIIartist) drawPort(s d2target.Shape, xOffset, yOffset int, chars Charset) {
+	if s.Opacity == 0 {
+		return
+	}
+	at, end := a.portBounds(s, xOffset, yOffset)
+	switch s.PortMarker {
+	case "tab":
+		ctx := &asciishapes.Context{Canvas: a.canvas, Chars: a.chars}
+		asciishapes.DrawBorder(ctx, at.X, at.Y, end.X, end.Y)
+		a.canvas.DrawLabel(at.X+1, at.Y+1, s.Label)
+		return
+	case "square":
+		marker := "□"
+		if chars == ASCII {
+			marker = "o"
+		}
+		a.canvas.Set(at.X, at.Y, marker)
+	}
+	if s.Label != "" && color.PaintVisibleThroughout(s.GetFontColor()) {
+		// Keep a column of clearance on either side of the marker.
+		box := geo.NewBox(geo.NewPoint(float64(at.X-1), float64(at.Y)), 3, 1)
+		w, h := a.labelGridSize(s.Label)
+		p := label.FromString(s.LabelPosition).GetPointOnBox(box, 0, w/a.fw, h/a.fh)
+		a.canvas.DrawLabel(int(p.X), int(p.Y), s.Label)
+	}
 }
 
 // Keep explicit solid lines, endpoint labels, self-loops, and dashed replies

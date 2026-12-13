@@ -318,7 +318,7 @@ func reconnectSequenceIndexes(g *d2graph.Graph, ast *d2ast.Map, edge *d2graph.Ed
 
 // Shape options belong to the previous shape. Clear them together when the
 // editor chooses a different shape, including options written as dotted keys.
-func replaceSequenceShape(board *d2graph.Graph, boardPath []string, ast *d2ast.Map, change *d2ast.Key) (bool, error) {
+func replaceShapeWithOptions(board *d2graph.Graph, boardPath []string, ast *d2ast.Map, change *d2ast.Key) (bool, error) {
 	root := board.RootBoard()
 	ir, _, err := d2ir.Compile(root.AST, &d2ir.CompileOptions{FS: root.FS})
 	if err != nil {

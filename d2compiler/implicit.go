@@ -191,7 +191,7 @@ func cannotHaveChildren(obj *d2graph.Object) bool {
 	if strings.EqualFold(obj.Shape.Value, d2target.ShapeImage) && obj.OuterSequenceDiagram() == nil {
 		return true
 	}
-	if obj.Shape.Value == d2target.ShapeSequenceDiagramCheckpoint {
+	if obj.Shape.Value == d2target.ShapeSequenceDiagramCheckpoint || obj.Shape.Value == d2target.ShapePort {
 		return true
 	}
 	if (obj.IsSequenceDiagramNote() || obj.IsSequenceDiagramEvent() || obj.IsSequenceDiagramActorRepeat()) &&
