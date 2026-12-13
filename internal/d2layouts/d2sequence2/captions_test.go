@@ -10,9 +10,9 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
-func checkActivationCaption(t *testing.T, g *d2graph.Graph, want label.Position) {
+func checkActivationCaption(t *testing.T, g *d2graph.Graph, name string, want label.Position) *geo.Box {
 	t.Helper()
-	s := obj(t, g, "api.work")
+	s := obj(t, g, name)
 	if s.LabelPosition == nil || *s.LabelPosition != want.String() {
 		t.Fatalf("expected activation label at %s", want)
 	}
@@ -30,13 +30,14 @@ func checkActivationCaption(t *testing.T, g *d2graph.Graph, want label.Position)
 		}
 	}
 	finiteBounds(t, g)
+	return caption
 }
 
 func TestActivationCaptionTriesOppositeSideFirst(t *testing.T) {
 	const calls = `api.work -> db: SELECT account
 db -> api.work: Account`
 	g := compile(t, "api.work: Loading account\n"+calls)
-	checkActivationCaption(t, g, label.OutsideLeftMiddle)
+	checkActivationCaption(t, g, "api.work", label.OutsideLeftMiddle)
 	es := messages(g)
 	if got := es[1].Route[0].Y - es[0].Route[0].Y; got != 46 {
 		t.Fatalf("clear left side should not change the row spacing, got %v", got)
@@ -55,7 +56,7 @@ client -> api.work: Received {vertical-gap: 0}
 db -> api.work: Account
 api -> client: End
 client -> db: Next`)
-	checkActivationCaption(t, g, label.OutsideRightMiddle)
+	checkActivationCaption(t, g, "api.work", label.OutsideRightMiddle)
 	es := messages(g)
 	if es[1].Route[0].Y != es[2].Route[0].Y || es[4].Route[0].Y-es[3].Route[0].Y != 46 {
 		t.Fatal("clearing the activation changed the shared or following row")
@@ -73,13 +74,13 @@ db -> api.work: Account`)
 api.work: Loading account
 client -> api.work: Begin
 api.work -> client: End`)
-	checkActivationCaption(t, g, label.OutsideRightMiddle)
+	checkActivationCaption(t, g, "api.work", label.OutsideRightMiddle)
 }
 
 func TestActivationCaptionClearsSelfMessage(t *testing.T) {
 	g := compile(t, `api.work: Loading account
 api.work -> api.work: Check {label.near: center-center}`)
-	checkActivationCaption(t, g, label.OutsideLeftMiddle)
+	checkActivationCaption(t, g, "api.work", label.OutsideLeftMiddle)
 }
 
 func TestActivationCaptionClearsBranchGuard(t *testing.T) {
@@ -108,4 +109,20 @@ api.work -> db: Done`)
 		t.Fatalf("got %d branch dividers, want exactly one", count)
 	}
 	finiteBounds(t, g)
+}
+
+func TestNestedActivationCaptionsReserveOppositeSides(t *testing.T) {
+	g := compile(t, `shape.numbered: true
+client; api; db
+api.work: Loading account
+api.work.io: Reading storage
+client -> api.work.io: Begin
+api.work.io -> db: Query the account
+db -> api.work.io: Last known profile
+api.work.io -> client: Done`)
+	outer := checkActivationCaption(t, g, "api.work", label.OutsideLeftMiddle)
+	inner := checkActivationCaption(t, g, "api.work.io", label.OutsideRightMiddle)
+	if outer.Overlaps(*inner) {
+		t.Fatal("nested activation captions overlap")
+	}
 }

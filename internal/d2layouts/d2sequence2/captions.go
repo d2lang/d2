@@ -2,6 +2,7 @@ package sequencediagram
 
 import (
 	"math"
+	"slices"
 	"sort"
 
 	"github.com/d2lang/d2/d2exporter"
@@ -56,11 +57,17 @@ func (d *diagram) captionObstacles() []captionObstacle {
 			continue
 		}
 		i := sort.Search(len(d.timeline), func(i int) bool { return d.timeline[i].y >= d.frameTop[g] })
+		if g.IsSequenceDiagramBranch() {
+			// Moving a caption to the left of the first actor can move
+			// the frame edge and take the guard with it. Keep the space
+			// between the frame inset and the guard clear in either layout.
+			b := objectBounds(g)
+			b.minX = math.Min(b.minX, g.Parent.TopLeft.X)
+			obstacles = append(obstacles, captionObstacle{b, i})
+			continue
+		}
 		text := captionBounds(g, label.FromString(*g.LabelPosition))
 		shape := d2target.Shape{SequenceRole: "group", LabelPosition: *g.LabelPosition}
-		if g.IsSequenceDiagramBranch() {
-			shape.SequenceRole = "branch"
-		}
 		shape.LabelWidth, shape.LabelHeight = g.LabelDimensions.Width, g.LabelDimensions.Height
 		box := shape.LabelFillBox(geo.NewPoint(text.minX, text.minY))
 		b := bounds{box.TopLeft.X, box.TopLeft.Y, box.TopLeft.X + box.Width, box.TopLeft.Y + box.Height}
@@ -69,65 +76,110 @@ func (d *diagram) captionObstacles() []captionObstacle {
 	return obstacles
 }
 
-// Try the other side before adding space. Do not move an author's explicit
-// caption or change the time between explicitly spaced messages.
+func (b bounds) overlaps(other bounds) bool {
+	return b.minX < other.maxX && b.maxX > other.minX && b.minY < other.maxY && b.maxY > other.minY
+}
+
+// Try the other side before adding space. Explicit captions get first
+// choice. Nested spans on the same actor can have the very same midpoint,
+// so reserve a side as soon as we place each label.
 func (d *diagram) clearSpanCaptions() bool {
 	var obstacles []captionObstacle
+	reserved := make(map[*d2graph.Object][]bounds)
+	for _, s := range d.spans {
+		if s.HasLabel() && s.Attributes.LabelPosition != nil {
+			owner := d.owner[s]
+			reserved[owner] = append(reserved[owner], captionBounds(s, label.FromString(*s.LabelPosition)))
+		}
+	}
+	type conflict struct {
+		span *d2graph.Object
+		box  bounds
+	}
+	var conflicts []conflict
 	changed := false
 	for _, s := range d.spans {
-		if !s.HasLabel() || s.Attributes.LabelPosition != nil || s.LabelPosition == nil || *s.LabelPosition != label.OutsideRightMiddle.String() {
+		if !s.HasLabel() || s.Attributes.LabelPosition != nil {
 			continue
 		}
 		if obstacles == nil {
 			obstacles = d.captionObstacles()
 		}
-		right := captionBounds(s, label.OutsideRightMiddle)
-		left := captionBounds(s, label.OutsideLeftMiddle)
-		blockedLeft, blockedRight := false, false
-		for _, b := range obstacles {
-			if b.minY >= right.maxY || b.maxY <= right.minY {
+		owner := d.owner[s]
+		var chosen label.Position
+		var box bounds
+		clear := false
+		for _, pos := range []label.Position{label.OutsideRightMiddle, label.OutsideLeftMiddle, label.OutsideRightTop, label.OutsideRightBottom, label.OutsideLeftTop, label.OutsideLeftBottom} {
+			// Only use an end of the bar when nested labels have taken
+			// both middle positions. Prefer a local row gap otherwise.
+			if pos == label.OutsideRightTop && chosen != label.Unset {
+				break
+			}
+			candidate := captionBounds(s, pos)
+			if slices.ContainsFunc(reserved[owner], candidate.overlaps) {
 				continue
 			}
-			blockedRight = blockedRight || b.minX < right.maxX && b.maxX > right.minX
-			blockedLeft = blockedLeft || b.minX < left.maxX && b.maxX > left.minX
+			if chosen == label.Unset {
+				chosen, box = pos, candidate
+			}
+			if !slices.ContainsFunc(obstacles, func(b captionObstacle) bool { return candidate.overlaps(b.bounds) }) {
+				chosen, box, clear = pos, candidate, true
+				break
+			}
 		}
-		if !blockedRight {
+		if chosen == label.Unset {
 			continue
 		}
-		if !blockedLeft {
-			position := label.OutsideLeftMiddle.String()
+		if chosen != label.OutsideRightMiddle {
+			position := chosen.String()
 			s.LabelPosition = &position
 			changed = true
-			continue
 		}
-		// Open the automatic gap nearest the midpoint, retaining any shared
-		// row. The activation extends across that gap, so its label moves
-		// half as far as the messages below it.
-		mid := s.Center().Y
-		i := sort.Search(len(d.timeline), func(i int) bool { return d.timeline[i].y >= mid })
-		if i == 0 || i == len(d.timeline) || d.timeline[i].fixedGap || s.HeightAttr != nil {
-			continue
+		reserved[owner] = append(reserved[owner], box)
+		if !clear && (chosen == label.OutsideRightMiddle || chosen == label.OutsideLeftMiddle) {
+			conflicts = append(conflicts, conflict{s, box})
 		}
-		// A lone event has no gap inside its activation.
-		if d.timeline[i-1].y < s.TopLeft.Y+spanPadding || d.timeline[i].y > s.TopLeft.Y+s.Height-spanPadding {
-			continue
-		}
-		var extra float64
-		for _, b := range obstacles {
-			if b.minX >= right.maxX || b.maxX <= right.minX {
-				continue
-			}
-			if b.row < i {
-				extra = math.Max(extra, b.maxY+label.PADDING-right.minY)
-			} else {
-				extra = math.Max(extra, right.maxY+label.PADDING-b.minY)
+	}
+	for _, c := range conflicts {
+		// Nested labels can move together when a gap grows. Reserve
+		// clearance for both sides of the same activation interval.
+		for _, b := range reserved[d.owner[c.span]] {
+			if c.box.minY < b.maxY && c.box.maxY > b.minY {
+				c.box.include(b)
 			}
 		}
-		if extra > 0 {
-			it := d.timeline[i]
-			it.captionGap = math.Max(it.captionGap, math.Ceil(2*extra))
+		if d.openCaptionGap(c.span, c.box, obstacles) {
 			changed = true
 		}
 	}
 	return changed
+}
+
+// Open the automatic gap nearest the midpoint, retaining any shared
+// row. The activation extends across that gap, so its label moves
+// half as far as the messages below it.
+func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []captionObstacle) bool {
+	mid := s.Center().Y
+	i := sort.Search(len(d.timeline), func(i int) bool { return d.timeline[i].y >= mid })
+	if i == 0 || i == len(d.timeline) || d.timeline[i].fixedGap || s.HeightAttr != nil {
+		return false
+	}
+	// A lone event has no gap inside its activation.
+	if d.timeline[i-1].y < s.TopLeft.Y+spanPadding || d.timeline[i].y > s.TopLeft.Y+s.Height-spanPadding {
+		return false
+	}
+	var extra float64
+	for _, b := range obstacles {
+		if b.minX >= box.maxX || b.maxX <= box.minX {
+			continue
+		}
+		if b.row < i {
+			extra = math.Max(extra, b.maxY+label.PADDING-box.minY)
+		} else {
+			extra = math.Max(extra, box.maxY+label.PADDING-b.minY)
+		}
+	}
+	it := d.timeline[i]
+	it.captionGap = math.Max(it.captionGap, math.Ceil(2*extra))
+	return extra > 0
 }

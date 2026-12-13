@@ -12,6 +12,10 @@ import (
 // copy. Exported diagrams retain the ordinary N5 palette entry used by older
 // readers. An actor group has no frame caption backdrop.
 func (s *Shape) ResolveSequenceFrameFill() {
+	if s.SequenceRole == "branch" && s.LabelFill == color.N5 {
+		s.LabelFill = color.NestedFrameFill
+		return
+	}
 	if s.SequenceRole != "group" || s.Blend || s.Fill != color.N5 || s.LabelFill == "" {
 		return
 	}
@@ -27,6 +31,8 @@ func (s *Shape) LabelFillBox(text *geo.Point) geo.Box {
 	pad := 0.
 	if s.SequenceRole == "group" && s.LabelPosition == label.InsideTopLeft.String() {
 		pad = label.PADDING - 1
+	} else if s.SequenceRole == "branch" {
+		pad = 2
 	}
 	return geo.Box{TopLeft: geo.NewPoint(text.X-pad, text.Y-pad), Width: float64(s.LabelWidth) + 2*pad, Height: float64(s.LabelHeight) + 2*pad}
 }

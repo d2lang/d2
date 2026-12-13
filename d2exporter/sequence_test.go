@@ -338,10 +338,11 @@ after: {shape: edge-group; api -> client: Done}`
 			require.Equal(t, d2target.ShapeText, guard.Type)
 			require.Equal(t, []string{"[Approved]", "[On hold]", "[decline]"}[i], guard.Label)
 			require.Greater(t, guard.Pos.Y, lastY)
-			if i == 0 {
-				require.Equal(t, frame.Pos.Y, guard.Pos.Y)
-				require.GreaterOrEqual(t, guard.Pos.X, frame.Pos.X+frame.LabelWidth)
-			}
+			require.Equal(t, shapes[prefix+"outcome.success"].Pos.X, guard.Pos.X)
+			require.GreaterOrEqual(t, guard.Pos.X, frame.Pos.X)
+			require.GreaterOrEqual(t, guard.Pos.Y, frame.Pos.Y+frame.LabelHeight)
+			require.LessOrEqual(t, guard.Pos.X+guard.Width, frame.Pos.X+frame.Width)
+			require.Equal(t, frame.Fill, guard.LabelFill)
 			lastY = guard.Pos.Y
 		}
 		require.Equal(t, "group", shapes[prefix+"outcome.pending.wait"].SequenceRole)
@@ -362,6 +363,8 @@ after: {shape: edge-group; api -> client: Done}`
 				require.Equal(t, float64(frame.Pos.X), e.Route[0].X)
 				require.Equal(t, float64(frame.Pos.X+frame.Width), e.Route[1].X)
 				require.Positive(t, e.StrokeDash)
+				require.Less(t, e.Opacity, 1.)
+				require.Positive(t, e.Opacity)
 				require.Equal(t, frame.Stroke, e.Stroke)
 				require.Positive(t, receiptY)
 				require.Greater(t, e.Route[0].Y, receiptY)
@@ -506,7 +509,7 @@ a.work -> c: done`
 		frame = slices.Index(ids, "check")
 		require.GreaterOrEqual(t, frame, 0)
 		require.Greater(t, bar, frame)
-		for _, id := range []string{"check:label-fill", "check:label:0", "check.no:label:0"} {
+		for _, id := range []string{"check:label-fill", "check:label:0", "check.no:label-fill", "check.no:label:0"} {
 			require.Greater(t, slices.Index(ids, id), bar)
 			require.Equal(t, 1, count[id])
 		}

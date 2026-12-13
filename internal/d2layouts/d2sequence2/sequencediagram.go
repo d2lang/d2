@@ -606,10 +606,8 @@ func (d *diagram) placeTimeline() error {
 		for _, g := range opening[i] {
 			top := y - it.above
 			d.frameTop[g] = top
-			if g.IsSequenceDiagramBranch() && first[g.Parent] == i && inlineGuard(g.Parent, g) {
-				y += math.Max(0, float64(g.LabelDimensions.Height-g.Parent.LabelDimensions.Height))
-				continue
-			}
+			// A frame's title and every guard occupy their own rows. All
+			// branches can then use the same inset, independent of title width.
 			y += framePadding + float64(g.LabelDimensions.Height) + label.PADDING*2
 		}
 		it.y = y
@@ -1022,11 +1020,6 @@ func (d *diagram) placeMessageGroups(dividers bool) {
 	}
 }
 
-func inlineGuard(frame, branch *d2graph.Object) bool {
-	return frame.HasLabel() && frame.LabelPosition != nil && *frame.LabelPosition == label.InsideTopLeft.String() &&
-		branch.LabelPosition != nil && *branch.LabelPosition == label.InsideTopLeft.String()
-}
-
 // Child frame extents have already contributed to the enclosing frame. Keep
 // just the guard captions and draw separators across that frame's full width.
 func (d *diagram) placeBranches(frame *d2graph.Object, dividers bool) {
@@ -1037,33 +1030,61 @@ func (d *diagram) placeBranches(frame *d2graph.Object, dividers bool) {
 	if len(branches) == 0 {
 		return
 	}
-	first := branches[0]
-	inline := inlineGuard(frame, first)
-	for i, branch := range branches {
-		width := float64(branch.LabelDimensions.Width)
-		if i == 0 && inline {
-			width += float64(frame.LabelDimensions.Width) + framePadding
-		}
-		frame.Width = math.Max(frame.Width, width+2*framePadding)
+	var widest float64
+	for _, branch := range branches {
+		widest = math.Max(widest, float64(branch.LabelDimensions.Width))
 	}
+	frame.Width = math.Max(frame.Width, widest+2*framePadding)
+	left := d.guardLeft(frame, widest)
 	for i, branch := range branches {
 		x, y := frame.TopLeft.X, d.frameTop[branch]
-		if i == 0 && inline {
-			x += float64(frame.LabelDimensions.Width) + framePadding
-			y = frame.TopLeft.Y
-		} else if i > 0 && dividers {
+		if i > 0 && dividers {
 			d.graph.Edges = append(d.graph.Edges, &d2graph.Edge{
 				Src: frame, Dst: branch, ZIndex: 3,
 				Route: []*geo.Point{geo.NewPoint(x, y), geo.NewPoint(x+frame.Width, y)},
 				Attributes: d2graph.Attributes{Style: d2graph.Style{
-					Stroke: frame.Style.Stroke, StrokeWidth: &d2graph.Scalar{Value: "1"}, StrokeDash: &d2graph.Scalar{Value: "5"},
+					Stroke: frame.Style.Stroke, StrokeWidth: &d2graph.Scalar{Value: "1"}, StrokeDash: &d2graph.Scalar{Value: "4"},
 				}},
 			})
 		}
-		branch.Box = geo.NewBox(geo.NewPoint(x, y), float64(branch.LabelDimensions.Width)+2*label.PADDING, float64(branch.LabelDimensions.Height)+2*label.PADDING)
+		branch.Box = geo.NewBox(geo.NewPoint(left-label.PADDING, y), float64(branch.LabelDimensions.Width)+2*label.PADDING, float64(branch.LabelDimensions.Height)+2*label.PADDING)
 		branch.ZIndex = 3
 	}
 }
+
+// Align guards in the first clear space in the frame. If a long guard
+// cannot fit beside the first lifeline, keep the frame's left inset and
+// let the caption backdrop clear the crossing without widening the lanes.
+func (d *diagram) guardLeft(frame *d2graph.Object, width float64) float64 {
+	left := frame.TopLeft.X + framePadding
+	right := frame.TopLeft.X + frame.Width - framePadding
+	var first *d2graph.Object
+	for _, actor := range d.actors {
+		x := actor.Center().X
+		if x < frame.TopLeft.X || x > right {
+			continue
+		}
+		if first != nil {
+			right = x - framePadding
+			break
+		}
+		first = actor
+	}
+	if first == nil || left+width+label.PADDING <= first.Center().X {
+		return left
+	}
+	after := first.Center().X
+	for _, bar := range d.spans {
+		if d.owner[bar] == first && bar.TopLeft.Y < frame.TopLeft.Y+frame.Height && bar.TopLeft.Y+bar.Height > frame.TopLeft.Y {
+			after = math.Max(after, bar.TopLeft.X+bar.Width)
+		}
+	}
+	if after+framePadding+width <= right {
+		return after + framePadding
+	}
+	return left
+}
+
 func containsObject(list []*d2graph.Object, o *d2graph.Object) bool {
 	for _, v := range list {
 		if o == v {

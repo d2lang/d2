@@ -470,8 +470,16 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	}
 	if obj.IsSequenceDiagramBranch() {
 		shape.StrokeWidth = 0
+		// The caption paints above activations. Keep its small backdrop on
+		// that same layer, instead of filling the entire branch compartment.
 		if obj.Style.Fill == nil {
 			shape.Fill = "transparent"
+			shape.LabelFill = obj.Parent.GetFill()
+			if obj.Parent.Style.Fill != nil {
+				shape.LabelFill = obj.Parent.Style.Fill.Value
+			}
+		} else {
+			shape.LabelFill = shape.Fill
 		}
 	}
 	shape.Label = text.Text
@@ -603,6 +611,9 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	connection.Stroke = edge.GetStroke(connection.StrokeDash)
 	if connection.SequenceRole == "divider" {
 		connection.Stroke = edge.Src.GetStroke(connection.StrokeDash)
+		if edge.Style.Stroke == nil && edge.Style.Opacity == nil {
+			connection.Opacity = 0.65
+		}
 	}
 	if edge.Style.Stroke != nil {
 		connection.Stroke = edge.Style.Stroke.Value

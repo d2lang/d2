@@ -52,8 +52,13 @@ result: Outcome {
 		}
 		text := string(output)
 		i := strings.Index(text, "[Missing]")
-		if !strings.Contains(text, "Outcome [Available]") || i < 0 {
-			t.Fatalf("lost the frame title or guard:\n%s", text)
+		title, first := strings.Index(text, "Outcome"), strings.Index(text, "[Available]")
+		if title < 0 || first <= title || i <= first || !strings.Contains(text[title:first], "\n") {
+			t.Fatalf("expected separate title and guard rows in order:\n%s", text)
+		}
+		column := func(at int) int { return len([]rune(text[strings.LastIndex(text[:at], "\n")+1 : at])) }
+		if column(first) != column(i) {
+			t.Fatalf("branch guards should align:\n%s", text)
 		}
 		before := strings.Split(text[:i], "\n")
 		sep := before[len(before)-2]
