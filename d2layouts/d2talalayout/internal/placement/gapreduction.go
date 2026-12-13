@@ -554,7 +554,7 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 			var candidateEdgeLength float64
 			if txn == nil {
 				var transactionErr error
-				txn, transactionErr = node.Graph.NewRequestTransaction(ctx, layoutgraph.TransactionOptions{AffectContainers: true})
+				txn, transactionErr = node.Graph.NewRequestTransaction(ctx, layoutgraph.TransactionOptions{AffectContainers: true, StableStructure: true})
 				if transactionErr != nil {
 					return false, newEdgeLength, transactionErr
 				}
@@ -750,7 +750,7 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 			if gapSize > largeGapThreshold*node.Graph.CellSize && delta != 0 {
 				if txn == nil {
 					var transactionErr error
-					txn, transactionErr = node.Graph.NewRequestTransaction(ctx, layoutgraph.TransactionOptions{AffectContainers: true})
+					txn, transactionErr = node.Graph.NewRequestTransaction(ctx, layoutgraph.TransactionOptions{AffectContainers: true, StableStructure: true})
 					if transactionErr != nil {
 						return false, newEdgeLength, transactionErr
 					}

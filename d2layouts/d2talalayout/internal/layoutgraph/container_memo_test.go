@@ -90,9 +90,7 @@ func spreadContainerGraph(rng *rand.Rand) *Graph {
 // moves, commits, rollbacks and state updates on two copies of a random
 // nested layout, one transaction with StableStructure (container memo) and
 // one without, and compares every commit's error and the resulting geometry,
-// and the units of every accepted commit. (A rejected commit's units depend
-// on the map order in which the legacy loop meets the first bad container,
-// which differs between the two copies' maps.)
+// and the units of every commit, including the prefix of a rejected move.
 func TestStableStructureCommitsMatchLegacy(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -162,9 +160,7 @@ func TestStableStructureCommitsMatchLegacy(t *testing.T) {
 				} else {
 					require.Equal(t, errs[0].Error(), errs[1].Error())
 				}
-				if errs[0] == nil {
-					require.Equal(t, used[0], used[1], "units of step %d", step)
-				}
+				require.Equal(t, used[0], used[1], "units of step %d", step)
 				require.Equal(t, memoGraphGeometry(sides[0].g), memoGraphGeometry(sides[1].g), "geometry after step %d", step)
 				commits++
 				if errs[0] != nil {
@@ -339,4 +335,148 @@ func TestBorrowedGeometryDoesNotUnpinRetainedState(t *testing.T) {
 	require.NoError(t, parent.UpdateState())
 	require.NoError(t, parent.UpdateState())
 	require.NotSame(t, retained, parent.PriorGraphState)
+}
+
+func TestBorrowedContainerChecksStayWithParent(t *testing.T) {
+	ctx := t.Context()
+	g := spreadContainerGraph(rand.New(rand.NewSource(3)))
+	parent, err := g.newRequestTransaction(ctx, TransactionOptions{AffectContainers: true, StableStructure: true})
+	require.NoError(t, err)
+	owned := parent.memo
+	child, err := parent.BorrowGeometryContext()
+	require.NoError(t, err)
+	require.Same(t, owned, child.memo)
+	child.AddOp(func() error { return nil })
+	require.NoError(t, child.Commit(ctx))
+	require.NotEmpty(t, owned.ordered)
+	require.NoError(t, child.UpdateState())
+	child.Release()
+	require.Empty(t, g.spareContainerMemos)
+	parent.Rollback()
+	parent.AddOp(func() error { return nil })
+	require.NoError(t, parent.Commit(ctx))
+	require.Positive(t, owned.hits.clean)
+	independent, err := parent.CloneGeometryContext()
+	require.NoError(t, err)
+	require.Nil(t, independent.memo)
+	require.NoError(t, parent.UpdateState())
+	parent.Release()
+	require.Len(t, g.spareContainerMemos, 1)
+	require.Empty(t, owned.ordered)
+	require.NoError(t, independent.Commit(ctx))
+}
+
+func TestClusterSyncReplaysNestedVisits(t *testing.T) {
+	g := NewGraph()
+	frame := NewNode(1, 200, 200)
+	frame.TopLeft = geo.NewPoint(0, 0)
+	frame.isContainer = true
+	g.AddNewNodeToContainer(nil, frame)
+	v := NewNode(2, 40, 40)
+	g.AddNewNodeToContainer(frame, v)
+	v.TopLeft = geo.NewPoint(30, 30)
+	v.isClusterVessel = true
+	c := &Cluster{Vessel: v, Graph: g, Padding: 10, Arrangement: Row, DesiredArrangement: Row}
+	for i := range 2 {
+		n := NewNode(EntityID(3+i), 30, 20)
+		n.TopLeft = geo.NewPoint(0, 0)
+		n.Graph, n.Cluster = g, c
+		c.Nodes = append(c.Nodes, n)
+	}
+	g.Clusters[v] = c
+	txn := &Transaction{Graph: g, memo: &containerMemo{}}
+	txn.syncClusters()
+	require.Len(t, txn.memo.syncOrder, 2)
+	for _, cluster := range txn.memo.syncOrder {
+		require.Same(t, c, cluster)
+	}
+	v.TopLeft.X += 25
+	txn.syncClusters()
+	want := *c.Nodes[0].TopLeft
+	c.Nodes[0].TopLeft.X = -1
+	g.SyncClusters()
+	require.Equal(t, want, *c.Nodes[0].TopLeft)
+	txn.memo.reset()
+	require.Empty(t, txn.memo.syncOrder)
+	require.False(t, txn.memo.syncReady)
+}
+
+// Cross the machine-word and table boundaries with a nested container, a
+// pre-existing pair and a new collision. The final move tests the index
+// at the end of each row after a successful state update.
+func TestStableOverlapExceptionsAtLimits(t *testing.T) {
+	for _, n := range []int{63, 64, 65, 128, 255, maxExceptionNodes, maxExceptionNodes + 1} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			makeTxn := func(stable bool) *Transaction {
+				g := NewGraph()
+				add := func(parent *Node, x, y float64) *Node {
+					node := NewNode(EntityID(len(g.Nodes)+1), 30, 30)
+					node.TopLeft = geo.NewPoint(x, y)
+					g.AddNewNodeToContainer(parent, node)
+					return node
+				}
+				frame := add(nil, 0, 0)
+				frame.isContainer = true
+				inner := add(frame, 100, 100)
+				inner.isContainer = true
+				add(inner, 250, 200)
+				add(nil, 800, 150)
+				add(nil, 810, 150)
+				for len(g.Nodes) < n-1 {
+					add(nil, float64(len(g.Nodes))*600, 0)
+				}
+				add(inner, 400, 200)
+				inner.wrapChildren()
+				frame.wrapChildren()
+				txn, err := g.newRequestTransaction(t.Context(), TransactionOptions{AffectContainers: true, StableStructure: stable})
+				require.NoError(t, err)
+				return txn
+			}
+			run := func(txn *Transaction, limit int64, dx float64) (int64, error) {
+				guard, err := limits.NewWorkGuard(t.Context(), "TestExceptions", limit)
+				require.NoError(t, err)
+				txn.guard = guard
+				txn.AddOp(func() error { txn.Graph.Nodes[n-1].Translate(dx, 0); return nil })
+				err = txn.Commit(t.Context())
+				txn.Clear()
+				return guard.Used(), err
+			}
+			ref, fast := makeTxn(false), makeTxn(true)
+			defer ref.Release()
+			defer fast.Release()
+			for _, dx := range []float64{10, -160, 10, 400, -20} {
+				want, refErr := run(ref, maxTransactionWorkUnits, dx)
+				used, err := run(fast, maxTransactionWorkUnits, dx)
+				require.Equal(t, fmt.Sprint(refErr), fmt.Sprint(err))
+				require.Equal(t, want, used)
+				require.Equal(t, memoGraphGeometry(ref.Graph), memoGraphGeometry(fast.Graph))
+				if err == nil {
+					ref.Rollback()
+					fast.Rollback()
+					for _, lim := range []int64{want / 2, want - 1, want} {
+						u, a := run(ref, lim, dx)
+						v, b := run(fast, lim, dx)
+						require.Equal(t, fmt.Sprint(a), fmt.Sprint(b))
+						require.Equal(t, u, v)
+						require.Equal(t, memoGraphGeometry(ref.Graph), memoGraphGeometry(fast.Graph))
+						if lim < want {
+							require.Error(t, b)
+						} else {
+							require.NoError(t, b)
+						}
+					}
+					for _, txn := range []*Transaction{ref, fast} {
+						txn.guard, err = limits.NewWorkGuard(t.Context(), "TestExceptions", maxTransactionWorkUnits)
+						require.NoError(t, err)
+						require.NoError(t, txn.UpdateState())
+					}
+				}
+			}
+			if n <= maxExceptionNodes {
+				require.NotEmpty(t, fast.memo.post)
+			} else {
+				require.Empty(t, fast.memo.post)
+			}
+		})
+	}
 }
