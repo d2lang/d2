@@ -1581,6 +1581,9 @@ type Edge struct {
 	// SequenceNumberWidth reserves space beside a rich label for its plain-text ordinal.
 	SequenceNumberWidth int `json:"sequenceNumberWidth,omitempty"`
 
+	// WrappedLabel holds optional display-only breaks in a plain sequence label.
+	WrappedLabel string `json:"wrappedLabel,omitempty"`
+
 	// SequenceKey is the v2 source address before participant hoisting and graph indexing.
 	SequenceKey *d2ast.Key `json:"-"`
 	// SequenceGraphOrder is the insertion order that assigns graph edge indexes,
@@ -2045,6 +2048,23 @@ func appendTextDedup(texts []*d2target.MText, t *d2target.MText) []*d2target.MTe
 	return texts
 }
 
+func (g *Graph) effectiveFontFamily(fontFamily, monoFontFamily *d2fonts.FontFamily) *d2fonts.FontFamily {
+	if g.Theme != nil && g.Theme.SpecialRules.Mono {
+		if monoFontFamily != nil {
+			return monoFontFamily
+		}
+		mono := d2fonts.SourceCodePro
+		return &mono
+	}
+	return fontFamily
+}
+
+// LabelFont resolves the same theme and style overrides used by SetDimensions
+// when remeasuring a label after line breaking.
+func (g *Graph) LabelFont(styleFont *Scalar, fontFamily, monoFontFamily *d2fonts.FontFamily) *d2fonts.FontFamily {
+	return resolveStyleFont(styleFont, g.effectiveFontFamily(fontFamily, monoFontFamily), fontFamily, monoFontFamily)
+}
+
 func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily) error {
 	if ruler != nil && fontFamily != nil {
 		if ok := ruler.HasFontFamilyLoaded(fontFamily); !ok {
@@ -2058,14 +2078,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 	}
 
 	baseFontFamily := fontFamily
-	if g.Theme != nil && g.Theme.SpecialRules.Mono {
-		if monoFontFamily != nil {
-			fontFamily = monoFontFamily
-		} else {
-			tmp := d2fonts.SourceCodePro
-			fontFamily = &tmp
-		}
-	}
+	fontFamily = g.effectiveFontFamily(fontFamily, monoFontFamily)
 
 	boardFont := resolveStyleFont(g.Root.Style.Font, fontFamily, baseFontFamily, monoFontFamily)
 	if err := g.setAnnotationDimensions(mtexts, ruler, boardFont, monoFontFamily); err != nil {

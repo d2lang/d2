@@ -192,7 +192,7 @@ func shapeLabelPlacement(targetShape d2target.Shape) (*geo.Box, *geo.Point) {
 func (b *builder) buildConnectionLabels(connection d2target.Connection) ([]*d2scene.Node, error) {
 	nodes := make([]*d2scene.Node, 0, 5)
 	if connection.Language == "" {
-		connection.Label = d2target.NumberedCaption(connection.SequenceNumber, connection.Label)
+		connection.Label = connection.PlainCaption()
 	}
 	if connection.Label != "" {
 		topLeft := connection.GetLabelTopLeft()

@@ -105,6 +105,8 @@ export interface RenderOptions {
 }
 
 export interface CompileOptions extends RenderOptions {
+  /** Target width in unscaled pixels, including padding, for a standalone sequence-diagram. Wraps message prose only when set. */
+  sequenceWidth?: number;
   /** Transition duration in milliseconds (0–600000, default 0). Animates transitions into and out of linked layers during playback or direct navigation, and changes to numeric properties, solid colors, compatible gradients, variables, and grid layouts across steps and adjacent scenarios. Underlines, Markdown strikethroughs, and sketch fill shading can also animate between boards. Overrides vars.d2-config.animate-duration at compile time. */
   animateDuration?: number;
   /** Layout engine to use [default: 'dagre'] */
@@ -406,6 +408,8 @@ export interface Text {
 }
 
 export interface Connection extends Text {
+  /** Label with layout-only line breaks. The original text remains in label. */
+  wrappedLabel?: string;
   /** Ordinal of a numbered sequence message, starting at 1. */
   sequenceNumber?: number;
   /** Width reserved for the ordinal beside a rich label, in pixels. */

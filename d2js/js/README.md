@@ -231,6 +231,7 @@ resources are released. Calling `dispose()` more than once is safe.
 All [RenderOptions](#renderoptions) properties in addition to:
 
 - `layout`: Layout engine to use (`'dagre' | 'elk' | 'tala'`) [default: `'dagre'`]
+- `sequenceWidth`: Preferred width in pixels for a standalone `sequence-diagram`, including padding. Set a positive integer to wrap plain messages during compilation. Defaults to natural widths.
 - `animateDuration`: Transition duration in milliseconds (0–600000, default 0). During playback, entering a linked layer zooms through its shape on the enclosing board. Returning to that board zooms out. A move between linked branches zooms out to their nearest common ancestor and into the destination within the same transition duration. Readers can also follow the links directly in a standalone SVG. Numeric properties, solid colors, compatible gradients, variables, and grid layouts animate across steps and scenarios. Each scenario inherits its parent. Its incoming tween starts at the parent or the previous sibling scenario when that board immediately precedes it in playback. Underlines and Markdown strikethroughs draw or retract when the same text gains or loses its decoration across boards. Set this in `compile()` or `renderSVG()` to override `vars.d2-config.animate-duration`. A shorter transition uses the rest of the board interval to hold its final value. A longer transition extends the board.
 - `fontRegular` A byte array containing .ttf file to use for the regular font. If none provided, Source Sans Pro Regular is used.
 - `fontItalic` A byte array containing .ttf file to use for the italic font. If none provided, Source Sans Pro Italic is used.
@@ -243,7 +244,7 @@ All [RenderOptions](#renderoptions) properties in addition to:
 - `themeID`: Theme ID to use [default: 0]
 - `darkThemeID`: Theme ID to use when client is in dark mode
 - `center`: Center the SVG in the containing viewbox [default: false]
-- `pad`: Pixels padded around the rendered diagram [default: 100]
+- `pad`: Outer padding in pixels. Defaults to 24 for a standalone `sequence-diagram` and 100 otherwise.
 - `scale`: Overrides the diagram’s `vars.d2-config.scale`. A positive multiplier sets the SVG dimensions. For example, `0.5` halves its natural size. Use `-1` to fit the screen (default).
 - `forceAppendix`: Adds a numbered SVG appendix for tooltips and links (default `false`). An explicit option overrides `vars.d2-config.force-appendix`, including `false`.
 - `target`: Target board/s to render. If target ends with '*', it will be rendered with all of its scenarios, steps, and layers. Otherwise, only the target board will be rendered. E.g. `target: 'layers.x.*'` to render layer 'x' with all of its children. Pass '*' to render all scenarios, steps, and layers. By default, only the root board is rendered. Multi-board SVG requires a positive animation interval.

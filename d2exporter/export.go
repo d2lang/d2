@@ -581,6 +581,7 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 		}
 	}
 	connection.SequenceNumber = edge.SequenceNumber
+	connection.WrappedLabel = edge.WrappedLabel
 	connection.SequenceNumberWidth = edge.SequenceNumberWidth
 	connection.ID = edge.AbsID()
 	connection.Classes = edge.Classes

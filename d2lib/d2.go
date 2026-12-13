@@ -17,6 +17,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/d2layouts"
+	d2sequence2 "github.com/d2lang/d2/internal/d2layouts/d2sequence2"
 	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/util-go/go2"
@@ -27,6 +28,10 @@ type CompileOptions struct {
 	// Logger receives optional diagnostic logs during compilation and layout.
 	// When nil and ctx has no logger attached, internal logging is silent.
 	Logger *slog.Logger
+	// SequenceWidth is a preferred maximum width in unscaled pixels, including
+	// padding, for standalone v2 sequences. Nil keeps natural message widths.
+	// An unachievable width produces a warning and leaves all text legible.
+	SequenceWidth *int64
 	// AnimateDuration overrides the root animate-duration, in milliseconds.
 	AnimateDuration *int64
 	// AnimateTweens controls sampling of scenario and step transitions. Nil follows
@@ -132,6 +137,9 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 	if compileOpts == nil {
 		compileOpts = &CompileOptions{}
 	}
+	if compileOpts.SequenceWidth != nil && *compileOpts.SequenceWidth <= 0 {
+		return nil, nil, errors.New("sequenceWidth must be positive")
+	}
 	if compileOpts.Logger != nil {
 		ctx = log.With(ctx, compileOpts.Logger)
 	}
@@ -198,6 +206,19 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 		}
 		alignCaptions(d)
 		shareCanvas(d)
+	}
+	if err == nil && d != nil && compileOpts.SequenceWidth != nil && standaloneSequence(g) {
+		tl, br := d.BoundingBox()
+		if actual := int64(br.X-tl.X) + *config.Pad*2; actual > *compileOpts.SequenceWidth {
+			r := g.AST.Range
+			if key := g.Root.Shape.MapKey; key != nil {
+				r = key.Range
+			}
+			d2compiler.ReportWarning(ctx, d2ast.Error{
+				Code: "sequence-width-overflow", Range: r,
+				Message: fmt.Sprintf("sequence diagram needs %d px including padding to keep labels legible (requested %d px)", actual, *compileOpts.SequenceWidth),
+			})
+		}
 	}
 	if d != nil {
 		d.Config = config
@@ -436,6 +457,13 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 				return nil, nil, err
 			}
 			graphInfo := d2layouts.NestedGraphInfo(g.Root)
+			if compileOpts.SequenceWidth != nil && standaloneSequence(g) {
+				graphInfo.SequenceWidth = &d2sequence2.FitOptions{
+					Width:         *compileOpts.SequenceWidth - *config.Pad*2,
+					MeasuredTexts: compileOpts.MeasuredTexts, Ruler: compileOpts.Ruler,
+					FontFamily: compileOpts.FontFamily, MonoFontFamily: compileOpts.MonoFontFamily,
+				}
+			}
 			err = d2layouts.LayoutNested(ctx, g, graphInfo, coreLayout, edgeRouter)
 			if err != nil {
 				reservation.restore()

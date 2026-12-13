@@ -17,3 +17,18 @@ test("standalone sequences inherit 24px of padding and preserve overrides", asyn
     await d2.dispose();
   }
 }, 20000);
+
+test("sequenceWidth wraps prose during compilation and preserves the source label", async () => {
+  const d2 = new D2();
+  try {
+    const label = "Request an export of the last ninety days of purchases on this account";
+    const input = "shape: sequence-diagram\nClient -> API: " + label;
+    const width = (svg) => Number(svg.match(/viewBox="0 0 (\d+) /)[1]);
+    const { diagram, renderOptions } = await d2.compile(input, { sequenceWidth: 360 });
+    expect(diagram.connections.find((c) => c.sequenceRole === "message").label).toBe(label);
+    expect(width(await d2.render(diagram, renderOptions))).toBeLessThanOrEqual(360);
+    expect(width(await d2.renderSVG(input))).toBeGreaterThan(360);
+  } finally {
+    await d2.dispose();
+  }
+}, 20000);

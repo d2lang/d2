@@ -1467,6 +1467,7 @@ type Connection struct {
 	SequenceNumber      int          `json:"sequenceNumber,omitempty"`
 	SequenceNumberWidth int          `json:"sequenceNumberWidth,omitempty"`
 	SequenceRole        string       `json:"sequenceRole,omitempty"`
+	WrappedLabel        string       `json:"wrappedLabel,omitempty"`
 	MotionClip          *MotionClip  `json:"motionClip,omitempty"`
 	MotionLabel         *MotionLabel `json:"motionLabel,omitempty"`
 	// MotionCorners keeps terminal corners inside short approach segments on a moving wire.
@@ -1539,6 +1540,16 @@ func NumberedCaption(number int, label string) string {
 		return n
 	}
 	return n + ". " + label
+}
+
+// PlainCaption inserts a message number and uses layout line breaks without
+// changing the authored Label exposed in the render target.
+func (c Connection) PlainCaption() string {
+	label := c.Label
+	if c.WrappedLabel != "" && c.Label != "" && c.Language == "" && c.SequenceRole == "message" {
+		label = c.WrappedLabel
+	}
+	return NumberedCaption(c.SequenceNumber, label)
 }
 
 func (c Connection) HasLabel() bool { return c.Label != "" || c.SequenceNumber > 0 }

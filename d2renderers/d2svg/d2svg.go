@@ -877,7 +877,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 	}
 
 	if connection.Language == "" {
-		connection.Label = d2target.NumberedCaption(connection.SequenceNumber, connection.Label)
+		connection.Label = connection.PlainCaption()
 	}
 	var labelTL, maskTL *geo.Point
 	maskWidth, maskHeight := connection.IconSize(), connection.IconSize()
