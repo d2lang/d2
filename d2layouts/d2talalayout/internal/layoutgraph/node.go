@@ -1748,12 +1748,17 @@ func (node *Node) containsPoint(p *geo.Point, delta float64) bool {
 
 // return true if the line overlaps the node bounding box
 func (node *Node) overlapsLine(p1, p2 *geo.Point, delta float64) bool {
-	if node.containsPoint(p1, delta) || node.containsPoint(p2, delta) {
+	return BoxOverlapsLine(node.Box, p1, p2, delta)
+}
+
+// BoxOverlapsLine reports whether a closed segment touches the padded box.
+func BoxOverlapsLine(box geo.Box, p1, p2 *geo.Point, delta float64) bool {
+	l, r := box.TopLeft.X-delta, box.TopLeft.X+box.Width+delta
+	t, b := box.TopLeft.Y-delta, box.TopLeft.Y+box.Height+delta
+	if l <= p1.X && p1.X <= r && t <= p1.Y && p1.Y <= b ||
+		l <= p2.X && p2.X <= r && t <= p2.Y && p2.Y <= b {
 		return true
 	}
-
-	l, r := node.TopLeft.X-delta, node.TopLeft.X+node.Width+delta
-	t, b := node.TopLeft.Y-delta, node.TopLeft.Y+node.Height+delta
 	x1, y1, x2, y2 := p1.X, p1.Y, p2.X, p2.Y
 	// With axis-aligned segments the cross products reduce to signed
 	// distances times side lengths. Only take this shortcut on ordinary
