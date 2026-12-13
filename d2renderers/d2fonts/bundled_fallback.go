@@ -3,7 +3,7 @@ package d2fonts
 import (
 	"context"
 	"fmt"
-	"slices"
+	"sort"
 	"sync"
 
 	"github.com/d2lang/d2/internal/d2renderers/fontface"
@@ -273,7 +273,7 @@ func coveredBundledRunes(ctx context.Context, source *fontface.BundledNotoColorE
 		}
 		index++
 	}
-	slices.Sort(covered)
+	sort.Slice(covered, func(i, j int) bool { return covered[i] < covered[j] })
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -297,7 +297,7 @@ func sortedFallbackRunes(values map[rune]struct{}) []rune {
 	for value := range values {
 		result = append(result, value)
 	}
-	slices.Sort(result)
+	sort.Slice(result, func(i, j int) bool { return result[i] < result[j] })
 	return result
 }
 
