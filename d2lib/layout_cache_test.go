@@ -236,12 +236,31 @@ func TestLayoutCacheUndo(t *testing.T) {
 	compile("a -> d\nd.style.fill: green", false)
 	compile("a -> d\nd.style.fill: red", true)
 	compile("a.width: 240", true)
+	snapshot := c.last.Load()
+	previous := *snapshot
 	compile("", true)
+	if *snapshot != previous {
+		t.Fatal("undo changed a published history")
+	}
+	recent := c.last.Load()
+	compile("", true)
+	if c.last.Load() != recent {
+		t.Fatal("the most recent entry should need no promotion")
+	}
 	compile("a -> d\nd.style.fill: green", true)
 	compile("a.width: 300", false)
 	compile("a.width: 400", false)
-	// A fifth distinct layout evicts the oldest result.
-	compile("", false)
+	// The original layout was used more recently than the 240-wide
+	// variant. The fifth distinct layout evicts the latter.
+	compile("", true)
+	compile("a.width: 240", false)
+
+	// Repeatedly try changes from the same original and undo each one.
+	// Keep the original even as older variants leave the history.
+	for _, width := range []string{"410", "420", "430", "440", "450"} {
+		compile("a.width: "+width, false)
+		compile("", true)
+	}
 }
 
 func TestLayoutCacheFusedTransitions(t *testing.T) {
