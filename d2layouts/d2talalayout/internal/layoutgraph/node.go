@@ -1910,6 +1910,16 @@ func (node *Node) reachableNodesGuarded(
 	ignore map[*Node]struct{},
 	guard workStepper,
 ) ([]*Node, error) {
+	return node.walkReachable(shouldVisit, includeContainers, includeNears, traverseTrees, ignore, guard, packingWalk{})
+}
+
+func (node *Node) walkReachable(
+	shouldVisit func(*Node) bool,
+	includeContainers, includeNears, traverseTrees bool,
+	ignore map[*Node]struct{},
+	guard workStepper,
+	walk packingWalk,
+) ([]*Node, error) {
 	// The queue already holds nodes in discovery order. Keep the returned
 	// nodes in its consumed prefix, omitting tree members as they are visited.
 	scratch := traversalPool.Get()
@@ -1933,6 +1943,7 @@ func (node *Node) reachableNodesGuarded(
 
 	seen := scratch.seen
 	seen[node] = true
+	walk.visit(node)
 
 	queue := func(n *Node) {
 		if _, ok := ignore[n]; ok {
@@ -1945,6 +1956,7 @@ func (node *Node) reachableNodesGuarded(
 			return
 		}
 		seen[n] = true
+		walk.visit(n)
 		scratch.queue = append(scratch.queue, n)
 	}
 
@@ -2037,6 +2049,14 @@ func (node *Node) reachableNodesGuarded(
 
 			if flat && ancestryParent(curr) == nil {
 				continue
+			}
+			if walk.index != nil {
+				if handled, err := walk.enqueueRelatives(curr, seen, queue); handled {
+					if err != nil {
+						return nil, err
+					}
+					continue
+				}
 			}
 			for _, otherNode := range node.Graph.Nodes {
 				if err := guard.Step(); err != nil {
