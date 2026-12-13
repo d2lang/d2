@@ -70,6 +70,12 @@ type laneConstraint struct {
 	distance float64
 }
 
+type actorGroup struct {
+	node        *d2graph.Object
+	first, last int     // Inclusive lane range in declaration order.
+	left, right float64 // Distance from the outer lane centers to the group edges.
+}
+
 type sharedNote struct {
 	page        *d2graph.Object
 	left, right int
@@ -77,21 +83,22 @@ type sharedNote struct {
 }
 
 type diagram struct {
-	sharedNotes                                                    map[*d2graph.Object]*sharedNote
-	separatorGaps                                                  []laneConstraint
-	captionHeight, spanShift                                       map[*d2graph.Object]float64
-	graph                                                          *d2graph.Graph
-	lifetimes                                                      map[*d2graph.Object]lifetime
-	headerBottom                                                   float64
-	actors, lanes, spans, events, groups, actorGroups, checkpoints []*d2graph.Object
-	owner                                                          map[*d2graph.Object]*d2graph.Object
-	rank                                                           map[*d2graph.Object]int
-	depth                                                          map[*d2graph.Object]int
-	spanEnd                                                        map[*d2graph.Object]int
-	timeline                                                       []*item
-	emptySpans                                                     map[*d2graph.Object]float64
-	frameTop, frameBottom                                          map[*d2graph.Object]float64
-	hgap, vgap                                                     float64
+	sharedNotes                                       map[*d2graph.Object]*sharedNote
+	separatorGaps                                     []laneConstraint
+	captionHeight, spanShift                          map[*d2graph.Object]float64
+	graph                                             *d2graph.Graph
+	lifetimes                                         map[*d2graph.Object]lifetime
+	headerBottom                                      float64
+	actors, lanes, spans, events, groups, checkpoints []*d2graph.Object
+	actorGroups                                       []actorGroup
+	owner                                             map[*d2graph.Object]*d2graph.Object
+	rank                                              map[*d2graph.Object]int
+	depth                                             map[*d2graph.Object]int
+	spanEnd                                           map[*d2graph.Object]int
+	timeline                                          []*item
+	emptySpans                                        map[*d2graph.Object]float64
+	frameTop, frameBottom                             map[*d2graph.Object]float64
+	hgap, vgap                                        float64
 }
 
 // Layout places a single sequence diagram after graph text dimensions have been
@@ -183,7 +190,7 @@ func (d *diagram) collect(parent, actor *d2graph.Object, depth int) error {
 		case d2target.ShapeSequenceDiagramCheckpoint:
 			d.checkpoints = append(d.checkpoints, o)
 		case d2target.ShapeSequenceDiagramActorGroup:
-			d.actorGroups = append(d.actorGroups, o)
+			first := len(d.lanes)
 			if len(o.ChildrenArray) == 0 {
 				// A group with no actors still occupies its own header column.
 				d.lanes = append(d.lanes, o)
@@ -192,6 +199,8 @@ func (d *diagram) collect(parent, actor *d2graph.Object, depth int) error {
 			if err := d.collect(o, nil, 0); err != nil {
 				return err
 			}
+			// Collect inside out so a parent sees its children's full widths.
+			d.actorGroups = append(d.actorGroups, actorGroup{node: o, first: first, last: len(d.lanes) - 1})
 		default:
 			if actor == nil {
 				d.actors = append(d.actors, o)
@@ -519,7 +528,11 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) {
 		margin, _ := a.Spacing()
 		left[i] = a.Width/2 + margin.Left
 		right[i] = a.Width/2 + margin.Right
-		if a.LabelPosition != nil {
+		if a.Parent.IsSequenceDiagramActorGroup() {
+			// An off-center label can extend beyond either side of its actor.
+			body := objectBounds(a)
+			left[i], right[i] = a.Center().X-body.minX, body.maxX-a.Center().X
+		} else if a.LabelPosition != nil {
 			switch label.FromString(*a.LabelPosition) {
 			case label.OutsideTopCenter, label.OutsideBottomCenter:
 				half := float64(a.LabelDimensions.Width) / 2
@@ -542,8 +555,18 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) {
 			continue
 		}
 		i := d.rank[d.owner[o]]
-		left[i] = max(left[i], o.Width/2+m.Left)
-		right[i] = max(right[i], noteOffsets[o]+o.Width/2+m.Right)
+		dx := noteOffsets[o]
+		if d.lanes[i].Parent.IsSequenceDiagramActorGroup() {
+			// The group hugs the painted note, including any displacement
+			// needed to clear an activation on this lane.
+			body := objectBounds(o)
+			center := o.Center().X - dx
+			left[i] = max(left[i], center-body.minX)
+			right[i] = max(right[i], body.maxX-center)
+		} else {
+			left[i] = max(left[i], o.Width/2+m.Left)
+			right[i] = max(right[i], dx+o.Width/2+m.Right)
+		}
 	}
 	for _, s := range d.spans {
 		i := d.rank[d.owner[s]]
@@ -579,26 +602,51 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) {
 					offset = max(offset, d.spanOffsetX(o)+activationWidth(o)/2)
 				}
 			}
-			right[i] = max(right[i], offset+selfTravel(e)+float64(e.LabelDimensions.Width)/2+spanWidth)
-		}
-	}
-	// Reserve the sides of all enclosing participant frames. This also
-	// handles a single participant whose group's label is wider than its lane.
-	for i, a := range d.lanes {
-		for p := a.Parent; p != nil && p != d.graph.Root; p = p.Parent {
-			if !containsObject(d.actorGroups, p) {
-				continue
+			overhang := float64(e.LabelDimensions.Width)/2 + spanWidth
+			if d.lanes[i].Parent.IsSequenceDiagramActorGroup() && messageLabelPosition(e).IsOutside() {
+				// A caption above or below the loop already fits within
+				// selfTravel. Only a standalone icon can straddle the bend.
+				overhang = 0
+				if standaloneIcon(e) {
+					overhang = messageIconSize(e) + label.PADDING + e.StrokeWidth()/2
+				}
 			}
-			left[i] += framePadding
-			right[i] += framePadding
-			left[i] = max(left[i], float64(p.LabelDimensions.Width)/2+framePadding)
-			right[i] = max(right[i], float64(p.LabelDimensions.Width)/2+framePadding)
+			right[i] = max(right[i], offset+selfTravel(e)+overhang)
 		}
 	}
-	// A message constrains the distance between its endpoints. Collect
-	// these lower bounds before placing any lane, so an earlier long call
-	// cannot permanently enlarge a gap already covered by a later short one.
+	// A title spans the whole group. Only the two outside edges need
+	// padding, and internal messages may already provide the required run.
 	incoming := make([][]laneConstraint, n)
+	for i := range d.actorGroups {
+		g := &d.actorGroups[i]
+		lo, hi := g.first, g.last
+		if len(g.node.ChildrenArray) == 0 {
+			continue // The empty group already has its own header column.
+		}
+		title := float64(g.node.LabelDimensions.Width)
+		switch label.FromString(*g.node.LabelPosition) {
+		case label.OutsideLeftTop, label.OutsideLeftMiddle, label.OutsideLeftBottom,
+			label.OutsideRightTop, label.OutsideRightMiddle, label.OutsideRightBottom:
+			title = 0 // Side titles need space outside the frame only.
+		}
+		missing := title - left[lo] - right[hi]
+		if missing > 0 {
+			if lo == hi {
+				// There is no internal gap to widen. Center the title over
+				// the contents, which may extend farther on one side.
+				left[lo] += missing / 2
+				right[hi] += missing / 2
+			} else {
+				incoming[hi] = append(incoming[hi], laneConstraint{lo, hi, missing})
+			}
+		}
+		left[lo] += framePadding
+		right[hi] += framePadding
+		g.left, g.right = left[lo], right[hi]
+		margin, _ := g.node.Spacing()
+		left[lo] += margin.Left
+		right[hi] += margin.Right
+	}
 	for _, c := range d.separatorGaps {
 		incoming[c.to] = append(incoming[c.to], c)
 	}
@@ -1670,7 +1718,7 @@ func (d *diagram) repeatActor(actor *d2graph.Object, name string) *d2graph.Objec
 func (d *diagram) finishActors() {
 	end := 0.
 	for _, o := range d.graph.Objects {
-		if o == d.graph.Root || containsObject(d.actorGroups, o) {
+		if o == d.graph.Root || o.Shape.Value == d2target.ShapeSequenceDiagramActorGroup {
 			continue
 		}
 		end = math.Max(end, objectBounds(o).maxY)
@@ -1738,7 +1786,8 @@ func (d *diagram) finishActors() {
 }
 
 func (d *diagram) placeActorGroups() {
-	for _, g := range insideOut(d.actorGroups) {
+	for _, group := range d.actorGroups {
+		g := group.node
 		if len(g.ChildrenArray) == 0 {
 			g.ZIndex = 0
 			continue
@@ -1746,14 +1795,7 @@ func (d *diagram) placeActorGroups() {
 		b := emptyBounds()
 		for _, o := range d.graph.Objects {
 			if o != g && o.IsDescendantOf(g) {
-				body := objectBounds(o)
-				if d.sharedNotes[o] != nil {
-					// A page crossing a group boundary must not pull the
-					// other group's participants inside this one.
-					a := d.owner[o]
-					body.minX, body.maxX = a.TopLeft.X, a.TopLeft.X+a.Width
-				}
-				b.include(body)
+				b.include(objectBounds(o))
 			}
 		}
 		for _, e := range d.graph.Edges {
@@ -1764,17 +1806,14 @@ func (d *diagram) placeActorGroups() {
 		if math.IsInf(b.minX, 1) {
 			b = bounds{0, 0, 100, 60}
 		}
-		b.minX -= framePadding
-		b.maxX += framePadding
+		// Use the same horizontal extents as the lane solver. A shared
+		// note can span several groups without widening any of them.
+		b.minX = d.lanes[group.first].Center().X - group.left
+		b.maxX = d.lanes[group.last].Center().X + group.right
 		// The group exists even if every actor inside it is created later.
 		// Keep its title above timeline frames that contain those creations.
 		b.minY = math.Min(b.minY, d.headerBottom) - (framePadding + float64(g.LabelDimensions.Height) + label.PADDING*2)
 		b.maxY += framePadding
-		if b.maxX-b.minX < float64(g.LabelDimensions.Width)+framePadding*2 {
-			extra := (float64(g.LabelDimensions.Width) + framePadding*2 - b.maxX + b.minX) / 2
-			b.minX -= extra
-			b.maxX += extra
-		}
 		g.Box = b.box()
 		g.ZIndex = 0
 	}

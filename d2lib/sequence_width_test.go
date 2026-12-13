@@ -137,6 +137,30 @@ outcome: Result {
 	}
 }
 
+func TestSequenceWidthActorGroup(t *testing.T) {
+	const src = `shape: sequence-diagram
+pool: Payment processing services {
+  shape: actor-group
+  API; Risk; Bank; Ledger
+}
+pool.API -> pool.Risk: Check
+pool.Risk -> pool.Bank: Hold
+pool.Bank -> pool.Ledger: Log
+pool.Ledger -> pool.API: OK`
+	opts := CompileOptions{SequenceWidth: go2.Pointer(int64(560))}
+	d, _, warnings := sequenceAtWidth(t, src, opts)
+	if got := sequencePixels(d); got > 560 || len(warnings) != 0 {
+		t.Fatalf("group should fit in 560 px, got %d with %v", got, warnings)
+	}
+	short, _, _ := sequenceAtWidth(t, strings.Replace(src, "Payment processing services", "Pool", 1), CompileOptions{})
+	for i, c := range d.Connections {
+		if c.WrappedLabel != "" || c.Label != short.Connections[i].Label ||
+			*c.Route[0] != *short.Connections[i].Route[0] || *c.Route[1] != *short.Connections[i].Route[1] {
+			t.Fatalf("a title that fits should leave the timeline unchanged: %s", c.ID)
+		}
+	}
+}
+
 func TestSequenceWidthImpossible(t *testing.T) {
 	const src = `shape: sequence-diagram
 App -> API: /v1/exports/leave-this-opaque-identifier-alone
