@@ -124,3 +124,33 @@ container: {
 	require.Equal(t, color.N1, byID["container.input"].Color)
 	require.Equal(t, "red", byID["container.output"].Color)
 }
+
+func TestPortASCIISharedEndpoint(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	d, err := compile(ctx, `
+direction: right
+payments: {
+  charge.shape: port
+  paid: Settled {shape: port {side: right; marker: tab}; style.font-color: transparent}
+  charge -> worker -> paid
+}
+web -> payments.charge
+mobile -> payments.charge
+payments.paid -> queue
+`)
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		charset       d2ascii.Charset
+		end, reversed string
+	}{
+		{d2ascii.ASCII, ">o", "<"},
+		{d2ascii.Unicode, "▶□", "◀"},
+	} {
+		grid, err := d2ascii.Render(ctx, d, &d2ascii.RenderOpts{Charset: tc.charset})
+		require.NoError(t, err)
+		require.Contains(t, string(grid), tc.end)
+		require.NotContains(t, string(grid), tc.reversed)
+		require.NotContains(t, string(grid), "Settled")
+	}
+}

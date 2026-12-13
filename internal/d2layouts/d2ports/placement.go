@@ -183,14 +183,12 @@ func (h *host) measure(o *d2graph.Object) {
 	r, right := h.measureSide("right")
 	t, top := h.measureSide("top")
 	b, bottom := h.measureSide("bottom")
-	if o.Shape.Value == d2target.ShapeDiamond && h.body == nil {
-		return
-	}
+	diamond := o.Shape.Value == d2target.ShapeDiamond
 	var innerW, innerH float64
 	if h.body != nil {
 		innerW, innerH = h.body.bounds.Width, h.body.bounds.Height
 	}
-	if o.HasLabel() && ((l+r > 0 && t == 0) || h.body != nil) {
+	if o.HasLabel() && ((l+r > 0 && t == 0 && !diamond) || h.body != nil) {
 		h.header = float64(o.LabelDimensions.Height) + 16
 	}
 	if t > 0 && h.header > 0 {
@@ -207,6 +205,26 @@ func (h *host) measure(o *d2graph.Object) {
 		}
 		ht = max(ht, top+bottom+float64(o.LabelDimensions.Height)+24)
 	}
+	if diamond {
+		// Multiple pins occupy the middle half of each sloping side.
+		// At the outermost slots the usable cross section can be half
+		// the full width or height. Keep a single anchor at the tip.
+		contentW := max(float64(o.LabelDimensions.Width), innerW)
+		contentH := float64(o.LabelDimensions.Height) + innerH
+		w = max(o.Width, contentW+2*max(left, right))
+		ht = max(o.Height, contentH+2*max(top, bottom))
+		if len(h.sides["left"]) > 1 || len(h.sides["right"]) > 1 {
+			w = max(w, 2*(left+right)+contentW)
+			ht = max(ht, 2*max(l, r))
+		}
+		if len(h.sides["top"]) > 1 || len(h.sides["bottom"]) > 1 {
+			ht = max(ht, 2*(top+bottom)+contentH)
+			w = max(w, 2*max(t, b))
+		}
+		if h.body != nil {
+			w, ht = max(w, 2*(innerW+left+right)), max(ht, 2*(innerH+top+bottom+h.header))
+		}
+	}
 	if o.Shape.Value == d2target.ShapeSquare {
 		w, ht = max(w, ht), max(w, ht)
 	}
@@ -215,14 +233,23 @@ func (h *host) measure(o *d2graph.Object) {
 	if !h.direct && o.Shape.Value != d2target.ShapeSquare && o.Left == nil && o.Top == nil {
 		tracks := func(side string) float64 {
 			n := 0
+			var protrusion float64
 			for _, pin := range h.sides[side] {
+				if pin.node.Port.Marker == "tab" {
+					w, ht := pin.size()
+					if lateral(side) {
+						protrusion = max(protrusion, w/2)
+					} else {
+						protrusion = max(protrusion, ht/2)
+					}
+				}
 				for _, peer := range pin.outside {
 					if peer.Port != nil {
 						n++
 					}
 				}
 			}
-			return min(120, 24*float64(max(0, n-1)))
+			return math.Ceil(protrusion) + min(120, 24*float64(max(0, n-1)))
 		}
 		h.reserve = geo.Spacing{Left: tracks("left"), Right: tracks("right"), Top: tracks("top"), Bottom: tracks("bottom")}
 	}
@@ -266,6 +293,9 @@ func (h *host) place() {
 				base += top
 				length -= top + bottom
 			}
+		}
+		if o.Shape.Value == d2target.ShapeDiamond {
+			base, length = base+length/4, length/2
 		}
 		// Align a port with its internal peer whenever the order and
 		// minimum spacing of all the ports on this side permit it.

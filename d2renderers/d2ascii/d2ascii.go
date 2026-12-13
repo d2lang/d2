@@ -62,10 +62,10 @@ func Render(ctx context.Context, diagram *d2target.Diagram, opts *RenderOpts) ([
 	return NewASCIIartist().Render(ctx, diagram, opts)
 }
 
-func (a *ASCIIartist) getBoundary(s d2target.Shape) (asciiroute.Point, asciiroute.Point) {
+func (a *ASCIIartist) getBoundary(s d2target.Shape, xOffset, yOffset int) (asciiroute.Point, asciiroute.Point) {
 	// For multiple shapes, expand boundary to match the expanded rendering
-	posX := float64(s.Pos.X)
-	posY := float64(s.Pos.Y)
+	posX := float64(s.Pos.X + xOffset)
+	posY := float64(s.Pos.Y + yOffset)
 	width := float64(s.Width)
 	height := float64(s.Height)
 
@@ -135,7 +135,7 @@ func (r routeDrawer) GetBoundaryForShape(s d2target.Shape) (asciiroute.Point, as
 	if s.PortMarker != "" {
 		return r.a.portBounds(s, r.xOffset, r.yOffset)
 	}
-	return r.a.getBoundary(s)
+	return r.a.getBoundary(s, r.xOffset, r.yOffset)
 }
 func (r routeDrawer) CalibrateXY(x, y float64) (float64, float64) {
 	return r.a.calibrateXY(x, y)
@@ -365,12 +365,14 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	// sequence frames below their contents regardless of declaration order.
 	var sequenceShapes []d2target.Shape
 	var ports []*d2target.Shape
+	portCenters := make(map[string]*geo.Point)
 	for i, shape := range diagram.Shapes {
 		if shape.SequenceRole != "" {
 			sequenceShapes = append(sequenceShapes, shape)
 		}
 		if shape.PortMarker != "" {
 			ports = append(ports, &diagram.Shapes[i])
+			portCenters[shape.ID] = portCenter(&shape, xOffset, yOffset)
 		}
 	}
 	sort.SliceStable(sequenceShapes, func(i, j int) bool {
@@ -571,7 +573,21 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 					conn.Route = []*geo.Point{route[0], geo.NewPoint(mid, route[0].Y), geo.NewPoint(mid, route[1].Y), route[1]}
 				}
 			}
-			asciiroute.DrawRoute(routeDrawer{a: a, xOffset: xOffset, yOffset: yOffset}, conn)
+			drawer := routeDrawer{a: a}
+			src, dst := portCenters[conn.Src], portCenters[conn.Dst]
+			if len(route) >= 2 && (src != nil || dst != nil) {
+				// Clip at the terminal marker's grid boundary, even if the
+				// original pixel endpoint rounded just outside it. Otherwise a
+				// shared port's previous wire can push the next arrow past its bend.
+				drawer.xOffset, drawer.yOffset = xOffset, yOffset
+				if src != nil {
+					route[0] = src
+				}
+				if dst != nil {
+					route[len(route)-1] = dst
+				}
+			}
+			asciiroute.DrawRoute(drawer, conn)
 		}
 	}
 	for _, port := range ports {
@@ -657,10 +673,15 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	return a.canvas.ToByteArrayContext(ctx, a.chars, opts.MaxCells)
 }
 
+func portCenter(s *d2target.Shape, xOffset, yOffset int) *geo.Point {
+	return geo.NewPoint(float64(s.Pos.X+xOffset)+float64(s.Width)/2, float64(s.Pos.Y+yOffset)+float64(s.Height)/2)
+}
+
 // Only a tab grows to contain its caption. Otherwise the endpoint is one
 // cell on the owner's border, regardless of the length of the caption.
 func (a *ASCIIartist) portBounds(s d2target.Shape, xOffset, yOffset int) (asciiroute.Point, asciiroute.Point) {
-	x, y := a.calibrateXY(float64(s.Pos.X+xOffset)+float64(s.Width)/2, float64(s.Pos.Y+yOffset)+float64(s.Height)/2)
+	center := portCenter(&s, xOffset, yOffset)
+	x, y := a.calibrateXY(center.X, center.Y)
 	at := asciiroute.Point{X: int(x), Y: int(y)}
 	if s.PortMarker != "tab" {
 		return at, at
@@ -681,7 +702,9 @@ func (a *ASCIIartist) drawPort(s d2target.Shape, xOffset, yOffset int, chars Cha
 	case "tab":
 		ctx := &asciishapes.Context{Canvas: a.canvas, Chars: a.chars}
 		asciishapes.DrawBorder(ctx, at.X, at.Y, end.X, end.Y)
-		a.canvas.DrawLabel(at.X+1, at.Y+1, s.Label)
+		if color.PaintVisibleThroughout(s.GetFontColor()) {
+			a.canvas.DrawLabel(at.X+1, at.Y+1, s.Label)
+		}
 		return
 	case "square":
 		marker := "□"

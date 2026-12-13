@@ -273,3 +273,47 @@ svc.db -> users.balance
 		}
 	})
 }
+
+func TestPortsAlongsideSequence(t *testing.T) {
+	testPortLayouts(t, `svc: {
+  in.shape: port
+  in -> timeline
+  timeline: {
+    shape: sequence-diagram {numbered: true; mirrored: true}
+    client -> api: authorize
+    api -> client: status
+  }
+}
+app -> svc.in
+`, func(t *testing.T, d *d2target.Diagram) {
+		var repeats, lines, messages int
+		for _, s := range d.Shapes {
+			if s.SequenceRole == "repeat" {
+				repeats++
+				if !continuityRect(t, d, s.ID).In(continuityRect(t, d, "svc.timeline")) {
+					t.Errorf("%q escaped its sequence diagram", s.ID)
+				}
+			}
+		}
+		for _, c := range d.Connections {
+			switch c.SequenceRole {
+			case "lifeline":
+				lines++
+				actor := shapeByID(t, d, c.Src)
+				if len(c.Route) != 2 || math.Abs(c.Route[0].X-float64(actor.Pos.X)-float64(actor.Width)/2) > 1 {
+					t.Errorf("lifeline detached from %s", c.Src)
+				}
+			case "message":
+				messages++
+				if c.SequenceNumber != messages || c.ZIndex == 0 {
+					t.Errorf("%s lost message numbering or stacking order", c.ID)
+				}
+			}
+		}
+		if repeats != 2 || lines != 2 || messages != 2 {
+			t.Errorf("got %d repeats, %d lifelines and %d messages", repeats, lines, messages)
+		}
+		portWire(t, d, "app", "svc.in")
+		portWire(t, d, "svc.in", "svc.timeline")
+	})
+}

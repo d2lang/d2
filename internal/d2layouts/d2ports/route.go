@@ -217,7 +217,13 @@ func routeCosts(costs, xs, ys []float64, vertical bool, boxes []*geo.Box, existi
 			gap := max(top-ys[j], ys[j]-bottom)
 			rate := margin - gap
 			if !solid {
-				rate *= 2
+				// Keep unrelated wires distinct even when a short overlap
+				// would cost less than the bends to get around it.
+				if gap < 1 {
+					rate = 1e4
+				} else {
+					rate *= 2
+				}
 			} else if gap <= 0 {
 				rate = 1e7
 			}

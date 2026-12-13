@@ -136,3 +136,16 @@ func BenchmarkRouteLarge(b *testing.B) {
 		route(start, end, "right", "left", boxes, existing)
 	}
 }
+
+func TestRouteUnrelatedShortOverlap(t *testing.T) {
+	start, end := geo.NewPoint(0, 0), geo.NewPoint(200, 0)
+	existing := []*geo.Point{geo.NewPoint(99, 0), geo.NewPoint(101, 0)}
+	path := route(start, end, "right", "left", nil, [][]*geo.Point{existing})
+	checkPortRoute(t, path, start, end, "right", "left", nil)
+	for i, b := range path[1:] {
+		a := path[i]
+		if a.Y == 0 && b.Y == 0 && max(a.X, b.X) > 99 && min(a.X, b.X) < 101 {
+			t.Fatalf("unrelated connection shares a trunk: %s", geo.Points(path).ToString())
+		}
+	}
+}

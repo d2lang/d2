@@ -6,6 +6,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/shape"
 )
 
 func boundary(b *geo.Box, side string) *geo.Point {
@@ -68,7 +69,15 @@ func attachment(o, peer *d2graph.Object, side string, column *int) (*geo.Point, 
 }
 
 func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
-	for i, e := range p.wires {
+	// The layout engine has already routed the ordinary connections.
+	// Include those tracks alongside the port connections as they are laid.
+	routed := make([]*d2graph.Edge, 0, len(g.Edges))
+	for _, e := range g.Edges {
+		if len(e.Route) >= 2 {
+			routed = append(routed, e)
+		}
+	}
+	for _, e := range p.wires {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -88,12 +97,17 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 				return o != end && (end.Port == nil || end.Parent != o) && end.IsDescendantOf(o)
 			}
 			if inside(e.Src) || inside(e.Dst) || (o == e.Src.Parent && o == e.Dst.Parent && e.Src != e.Dst) {
+				if o.HasLabel() {
+					if pt := o.GetLabelTopLeft(); pt != nil {
+						obstacles = append(obstacles, geo.NewBox(pt, float64(o.LabelDimensions.Width), float64(o.LabelDimensions.Height)))
+					}
+				}
 				continue
 			}
 			obstacles = append(obstacles, o.Box)
 		}
 		var existing [][]*geo.Point
-		for _, other := range p.wires[:i] {
+		for _, other := range routed {
 			// Shared ports can share a trunk.
 			if e.Src == other.Src || e.Dst == other.Dst || e.Src == other.Dst || e.Dst == other.Src {
 				continue
@@ -120,7 +134,26 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 			}
 		}
 		e.Route = route(start, end, from, to, obstacles, existing)
+		// The visibility grid works on bounding boxes. Extend the final
+		// run to the actual outline of e.g. a hexagon or parallelogram.
+		traceEndpoint(e.Src, e.Route[0], e.Route[1])
+		n := len(e.Route)
+		traceEndpoint(e.Dst, e.Route[n-1], e.Route[n-2])
 		e.IsCurve = false
+		routed = append(routed, e)
 	}
 	return p.placeWireLabels(ctx, g)
+}
+
+// Preserve the coordinate along the face. TraceToShapeBorder rounds both
+// coordinates, which could otherwise turn a straight run into a diagonal.
+func traceEndpoint(o *d2graph.Object, end, prev *geo.Point) {
+	if o.Port != nil || end.Equals(prev) {
+		return
+	}
+	if end.X == prev.X {
+		end.Y = shape.TraceToShapeBorder(o.ToShape(), end.Copy(), prev).Y
+	} else {
+		end.X = shape.TraceToShapeBorder(o.ToShape(), end.Copy(), prev).X
+	}
 }

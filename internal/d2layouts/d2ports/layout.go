@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -210,6 +211,23 @@ func (s *scope) restore(owners map[*d2graph.Object]*host) {
 	}
 	for _, o := range s.graph.Objects {
 		orig := s.objects[o.AbsID()]
+		if orig == nil {
+			// A nested sequence can create mirrored actors and checkpoint
+			// headers during layout. Attach them to the original actor.
+			clone := *o
+			clone.Graph, clone.Parent = s.owner.Graph, s.objects[o.Parent.AbsID()]
+			if o.Parent == s.graph.Root {
+				clone.Parent = s.owner
+			}
+			if clone.Parent.Children == nil {
+				clone.Parent.Children = make(map[string]*d2graph.Object)
+			}
+			orig = &clone
+			clone.Parent.Children[strings.ToLower(o.ID)] = orig
+			clone.Parent.ChildrenArray = append(clone.Parent.ChildrenArray, orig)
+			clone.Graph.Objects = append(clone.Graph.Objects, orig)
+			s.objects[o.AbsID()] = orig
+		}
 		orig.Box = o.Box.Copy()
 		orig.TopLeft.X += dx
 		orig.TopLeft.Y += dy
@@ -222,6 +240,7 @@ func (s *scope) restore(owners map[*d2graph.Object]*host) {
 		orig.LabelPosition, orig.IconPosition = o.LabelPosition, o.IconPosition
 		orig.LabelDimensions = o.LabelDimensions
 		orig.Style.FontSize = o.Style.FontSize
+		orig.ZIndex, orig.ContentAspectRatio = o.ZIndex, o.ContentAspectRatio
 		orig.MotionOffset = o.MotionOffset
 		if o.HasLayoutFontSize() {
 			orig.MarkLayoutFontSize()
@@ -229,9 +248,18 @@ func (s *scope) restore(owners map[*d2graph.Object]*host) {
 	}
 	for _, edge := range s.graph.Edges {
 		if e := s.edges[edge.AbsID()]; e != nil {
-			e.Route, e.IsCurve = edge.Route, edge.IsCurve
+			e.Route, e.IsCurve, e.ZIndex = edge.Route, edge.IsCurve, edge.ZIndex
 			e.LabelPosition, e.LabelPercentage = edge.LabelPosition, edge.LabelPercentage
+			e.LabelDimensions, e.WrappedLabel = edge.LabelDimensions, edge.WrappedLabel
 			e.Move(dx, dy)
+		} else if d2sequence.IsLifelineEnd(edge.Dst) {
+			// Lifelines are generated during layout. Their synthetic ends
+			// have no parent, but the actor must belong to the real graph.
+			line := *edge
+			line.Src = s.objects[edge.Src.AbsID()]
+			line.Move(dx, dy)
+			g := s.owner.Graph
+			g.Edges = append(g.Edges, &line)
 		}
 	}
 }
