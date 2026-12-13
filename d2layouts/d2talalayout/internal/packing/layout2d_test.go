@@ -3,6 +3,7 @@ package packing
 import (
 	"context"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -861,6 +862,47 @@ func TestBinPackContainerWithOutsideTopLabelsPreservesRowAndOrder(t *testing.T) 
 		}
 		if children[i].TopLeft.Y != children[0].TopLeft.Y {
 			t.Fatalf("child %d body Y=%v misaligned with child 0 body Y=%v", i, children[i].TopLeft.Y, children[0].TopLeft.Y)
+		}
+	}
+}
+
+func TestSkylineInsertionAcrossSpans(t *testing.T) {
+	// Inserting at 2 covers one segment and part of the next. The
+	// inserted segment merges with the segment to its left.
+	for _, spare := range []int{0, 1} {
+		skyline := make([]skylineSegment, 4, 4+spare)
+		skyline[0] = skylineSegment{x: 0, width: 2, y: 9}
+		skyline[1] = skylineSegment{x: 2, width: 1, y: 1}
+		skyline[2] = skylineSegment{x: 3, width: 4, y: 2}
+		skyline[3] = skylineSegment{x: 7, width: 3, y: 5}
+		guard, err := limits.NewWorkGuard(context.Background(), "Insertion", 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := insertSkylineSegment(skyline, 1, 2, 5, 9, guard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []skylineSegment{{x: 0, width: 5, y: 9}, {x: 5, width: 2, y: 2}, {x: 7, width: 3, y: 5}}
+		if !slices.Equal(got, want) || guard.Used() != 5 {
+			t.Fatalf("spare %d, got %v and %d units, want %v and 5", spare, got, guard.Used(), want)
+		}
+	}
+}
+
+func BenchmarkGeneratePackLayouts(b *testing.B) {
+	items := make([]packItem, 48)
+	for i := range items {
+		items[i] = packItem{index: i, width: 80.25 + float64(i*17%53), height: 44.5 + float64(i*13%37), gapX: subgraphPadding, gapY: subgraphPadding}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		guard, err := limits.NewWorkGuard(context.Background(), "Pack", limits.MaxEngineWorkUnits)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, err = generatePackLayouts(items, packingFrame{}, math.Inf(1), math.Inf(1), 6, guard); err != nil {
+			b.Fatal(err)
 		}
 	}
 }

@@ -52,7 +52,7 @@ type candidateOrdering struct {
 func (o *candidateOrdering) prepare(
 	txn *layoutgraph.Transaction,
 	g *layoutgraph.Graph,
-	candidates []*geo.Point,
+	candidates []geo.Point,
 	currPacking layoutgraph.Nodes,
 	currTL geo.Point,
 	packedWithCurr layoutgraph.Nodes,
