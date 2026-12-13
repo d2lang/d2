@@ -85,6 +85,33 @@ func requireSameGraphNodeGeometry(t *testing.T, got, want *layoutgraph.Graph) {
 	}
 }
 
+func TestCompactionLevelValidation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	graph, _, _ := compactionGuardTestGraph()
+	var schedule compactionSchedule
+	options := compactionOptions{axis: horizontalAxis, includeSizes: true, factor: 1, scratch: &schedule.scratch}
+	for _, axis := range []layoutAxis{horizontalAxis, verticalAxis, horizontalAxis} {
+		options.axis = axis
+		if err := compaction(ctx, graph, options); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other, _, _ := compactionGuardTestGraph()
+	other.Edges = append(other.Edges, nil)
+	if err := compaction(ctx, other, options); err == nil {
+		t.Fatal("invalid topology accepted on a different graph")
+	}
+	cancel()
+	if err := compaction(ctx, graph, options); !errors.Is(err, context.Canceled) {
+		t.Fatalf("repeated compaction returned %v after cancellation", err)
+	}
+	schedule.release()
+	if schedule.scratch.validated != nil {
+		t.Fatal("released schedule retained a graph")
+	}
+}
+
 func TestCompactionMoveGuardExactWorkBoundaryRestoresAcceptedMove(t *testing.T) {
 	const cacheState = 0x41
 	const cacheCost = 123.5
