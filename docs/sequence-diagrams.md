@@ -64,10 +64,20 @@ still present at the bottom.
 
 A top-level object positioned with a constant `near` (for example, a diagram title) sits outside the timeline. A top-level `actor-group` groups participants, an `edge-group` frames messages, and a `sequence-diagram-checkpoint` repeats the participant headers. Other top-level objects are actors and can use ordinary labels, shapes, and styles.
 
-An actor group uses an ordinary D2 container with `shape: actor-group`. Refer to
-its members with qualified names, such as `service.api` and `service.db`. Actor
-groups collect participants under a shared label; they do not create separate
-timelines. Use `shape: actor-group` for nested actor groups as well.
+Use `shape: actor-group` to show which actors belong together on one timeline.
+In the [payment example](examples/sequence-v2/payment-groups.d2), PayCo sends
+the webhook to Shop's Orders service (4) before Checkout saves the payment ID
+(5). Keeping both systems in view makes the race easy to spot.
+
+![Shop receives PayCo's webhook before it saves the payment ID](examples/sequence-v2/payment-groups.svg)
+
+Refer to members by their full names, as in `PayCo.Events -> Shop.Orders`.
+Groups can nest. Give each group its own `shape: actor-group`.
+
+The title uses the full width of the group. It adds space only if it needs
+more room than the actors and messages already occupy. Groups use a bold
+title and a borderless theme fill by default. Set `style.stroke-width: 2`
+for an outline or `style.bold: false` for a regular-weight title.
 
 ## Message groups
 
