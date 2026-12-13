@@ -911,32 +911,30 @@ func diamondOrientationReserved(reserved [4]bool, port *OVGNode, owner *layoutgr
 // Among center ports, slightly favor going through center ports where the mirrored center port is occupied
 // So if a node has a route going through its left center port, another route going through the right center port looks nicely symmetrical
 func (router *ovgEdgeRouter) centerSymmetricalPorts(ctx context.Context, gSource, gTarget *layoutgraph.Node, sourcePortsUsed, targetPortsUsed map[geo.Point]bool) (map[*OVGNode]struct{}, error) {
-	nodeIsCenterSymmetricalPort := make(map[*OVGNode]struct{})
+	var nodeIsCenterSymmetricalPort map[*OVGNode]struct{}
 	if err := router.work.reserveSum(uint64(len(router.ovg.Ports[gSource])), uint64(len(router.ovg.Ports[gTarget]))); err != nil {
 		return nil, err
 	}
-	sourceMirroredPorts := gSource.MirroredPorts()
-	targetMirroredPorts := gTarget.MirroredPorts()
-	for _, port := range router.ovg.Ports[gSource] {
-		if err := router.work.step(); err != nil {
-			return nil, err
+	for i, node := range [2]*layoutgraph.Node{gSource, gTarget} {
+		used := sourcePortsUsed
+		if i == 1 {
+			used = targetPortsUsed
 		}
-		// If this is a port number that has a mirror
-		if mirroredPort, is := sourceMirroredPorts[*port.Point]; is {
-			// If the mirrored port is occupied, making this one desirable
-			if _, used := sourcePortsUsed[mirroredPort]; used {
-				nodeIsCenterSymmetricalPort[port] = struct{}{}
+		if len(used) == 0 {
+			continue
+		}
+		mirrors := node.MirroredPorts()
+		for _, port := range router.ovg.Ports[node] {
+			if err := router.work.step(); err != nil {
+				return nil, err
 			}
-		}
-	}
-	// Do the same thing for target ports
-	for _, port := range router.ovg.Ports[gTarget] {
-		if err := router.work.step(); err != nil {
-			return nil, err
-		}
-		if mirroredPort, is := targetMirroredPorts[*port.Point]; is {
-			if _, used := targetPortsUsed[mirroredPort]; used {
-				nodeIsCenterSymmetricalPort[port] = struct{}{}
+			if opposite, ok := mirrors[*port.Point]; ok {
+				if _, occupied := used[opposite]; occupied {
+					if nodeIsCenterSymmetricalPort == nil {
+						nodeIsCenterSymmetricalPort = make(map[*OVGNode]struct{})
+					}
+					nodeIsCenterSymmetricalPort[port] = struct{}{}
+				}
 			}
 		}
 	}

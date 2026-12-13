@@ -2382,16 +2382,6 @@ func (n Node) portsByOrientation(orientation geo.Orientation) []geo.Point {
 	return portsForOrientation
 }
 
-func (n Node) mirroredPorts() map[geo.Point]geo.Point {
-	ports := n.ports()
-
-	portToMirrored := make(map[geo.Point]geo.Point)
-	for index, mirrorIndex := range n.Shape.MirroredPortIndices() {
-		portToMirrored[ports[index]] = ports[mirrorIndex]
-	}
-	return portToMirrored
-}
-
 func (node *Node) mirror(x, y bool) {
 	// When mirroring, we need to consider the loop offsets
 	// otherwise, the node bounding box can change can end up in the wrong position.
