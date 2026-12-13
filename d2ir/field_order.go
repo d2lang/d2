@@ -37,12 +37,16 @@ func (o fieldOrder) before(other fieldOrder) bool {
 	// Nested declarations compare lexicographically, starting at the
 	// outermost spread/import. Short paths fit on the stack.
 	var a, b [4]uint64
-	return slices.Compare(o.path(a[:0]), other.path(b[:0])) < 0
+	return slices.Compare(o.path(a[:0], false), other.path(b[:0], false)) < 0
 }
 
-func (o fieldOrder) path(buf []uint64) []uint64 {
+func (o fieldOrder) path(buf []uint64, timeline bool) []uint64 {
 	for curr := &o; curr != nil; curr = curr.outer {
-		buf = append(buf, curr.sequence)
+		// Non-spread imports nest under zero to give imported defaults
+		// lower precedence. The timeline uses only occurrence numbers.
+		if !timeline || curr.sequence != 0 {
+			buf = append(buf, curr.sequence)
+		}
 	}
 	slices.Reverse(buf)
 	return buf
@@ -170,7 +174,7 @@ func edgeRefsWithin(refs []*EdgeReference, site *fieldOrder) []*EdgeReference {
 // Multiple endpoints of the same key use
 // their literal position as a tiebreaker. Later style overrides do not move them.
 func DeclarationOrder(n Node) ([]uint64, int) {
-	var best fieldOrder
+	best := make([]uint64, 0, 4)
 	var pos d2ast.Position
 	var found, explicit bool
 	var index int
@@ -179,10 +183,14 @@ func DeclarationOrder(n Node) ([]uint64, int) {
 			return
 		}
 		authored := !r.DueToGlob() && r.Context().Key.EdgeIndex == nil
+		var buf [4]uint64
+		path := order.path(buf[:0], true)
+		cmp := slices.Compare(path, best)
 		at := r.AST().GetRange().Start
 		if !found || authored && !explicit ||
-			authored == explicit && (order.before(best) || !best.before(order) && at.Before(pos)) {
-			best, pos, found, explicit, index = order, at, true, authored, i
+			authored == explicit && (cmp < 0 || cmp == 0 && at.Before(pos)) {
+			best = append(best[:0], path...)
+			pos, found, explicit, index = at, true, authored, i
 		}
 	}
 	switch n := n.(type) {
@@ -200,5 +208,5 @@ func DeclarationOrder(n Node) ([]uint64, int) {
 	}
 	// Positive order components keep a parent declaration ahead of children
 	// expanded within that occurrence.
-	return append(best.path(nil), 0, uint64(pos.Line), uint64(pos.Column)), index
+	return append(best, 0, uint64(pos.Line), uint64(pos.Column)), index
 }

@@ -404,6 +404,63 @@ a.note: At import {shape: page}`)},
 	require.Negative(t, slices.Compare(sequenceObject(t, g, "a.note").SequenceOrder, labels["After"].SequenceOrder))
 }
 
+func TestSequenceV2DirectImportOrder(t *testing.T) {
+	t.Parallel()
+	const frame = `shape: edge-group
+Client: Default
+Client -> API: Upload
+API -> Client: Timeout`
+	files := fstest.MapFS{
+		"template.d2": {Data: []byte(frame)},
+		"library.d2":  {Data: []byte("attempt: {" + frame + "}")},
+	}
+	for _, imp := range []string{"@template", "@library.attempt"} {
+		t.Run(imp, func(t *testing.T) {
+			src := `shape: sequence-diagram
+Client: Mobile
+Observer
+First: ` + imp + `
+Client -> API: Check status
+Second: ` + imp + `
+Second.(API -> Client)[0].label: Stored`
+			g, _, err := d2compiler.Compile("root.d2", strings.NewReader(src), &d2compiler.CompileOptions{FS: files})
+			require.NoError(t, err)
+			var ordered []string
+			for i, item := range d2graph.SequenceTimeline(g.Edges, nil, nil, nil) {
+				require.Equal(t, i+1, item.Edge.SequenceNumber)
+				ordered = append(ordered, item.Edge.Label.Value)
+			}
+			require.Equal(t, []string{"Upload", "Timeout", "Check status", "Upload", "Stored"}, ordered)
+			// The local declaration still fixes both the label and lane.
+			client := sequenceObject(t, g, "Client")
+			require.Equal(t, "Mobile", client.Label.Value)
+			require.Negative(t, slices.Compare(client.SequenceOrder, sequenceObject(t, g, "Observer").SequenceOrder))
+		})
+	}
+}
+
+func TestSequenceV2NestedDirectImportOrder(t *testing.T) {
+	t.Parallel()
+	files := fstest.MapFS{
+		"outer.d2": {Data: []byte(`shape: edge-group
+a -> b: Begin
+inner: @nested
+b -> a: End`)},
+		"nested.d2": {Data: []byte(`shape: edge-group
+a.note: At import {shape: page}
+a -> b: Work`)},
+	}
+	g, _, err := d2compiler.Compile("root.d2", strings.NewReader("shape: sequence-diagram\nouter: @outer"), &d2compiler.CompileOptions{FS: files})
+	require.NoError(t, err)
+	note := sequenceObject(t, g, "a.note")
+	rows := d2graph.SequenceTimeline(g.Edges, []*d2graph.Object{note}, nil, nil)
+	require.Len(t, rows, 4)
+	require.Same(t, note, rows[1].Object)
+	require.Equal(t, "Begin", rows[0].Edge.Label.Value)
+	require.Equal(t, "Work", rows[2].Edge.Label.Value)
+	require.Equal(t, "End", rows[3].Edge.Label.Value)
+}
+
 func TestSequenceV2ImportedAttributeOrder(t *testing.T) {
 	t.Parallel()
 	for _, source := range []string{
