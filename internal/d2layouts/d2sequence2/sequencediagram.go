@@ -283,6 +283,23 @@ func (d *diagram) collect(parent, actor *d2graph.Object, depth int) error {
 					if o.Label.Value != "" {
 						setPosition(&o.LabelPosition, label.OutsideRightMiddle)
 					}
+					if o.HasIcon() && o.IconPosition == nil {
+						// Keep the icon inside the bar unless the author
+						// explicitly chose a width with no usable interior.
+						top, bottom := label.InsideTopCenter, label.InsideBottomCenter
+						if o.WidthAttr != nil && activationWidth(o) <= 2*label.PADDING {
+							top, bottom = label.OutsideTopCenter, label.OutsideBottomCenter
+						}
+						if o.LabelPosition != nil {
+							switch label.FromString(*o.LabelPosition) {
+							case label.InsideTopLeft, label.InsideTopCenter, label.InsideTopRight,
+								label.BorderTopLeft, label.BorderTopCenter, label.BorderTopRight,
+								label.OutsideTopLeft, label.OutsideTopCenter, label.OutsideTopRight:
+								top = bottom
+							}
+						}
+						setPosition(&o.IconPosition, top)
+					}
 					// Keep a labeled inner bar on the visible edge of a
 					// wide parent. Otherwise both caption sides can be
 					// hidden inside the parent, leaving no free track.
@@ -632,19 +649,13 @@ func (d *diagram) reserveSpanExtents() {
 			if _, span := d.depth[p]; !span {
 				continue
 			}
-			t, b := spanPadding, spanPadding
-			if p.Label.Value != "" && p.LabelPosition != nil {
-				height := float64(p.LabelDimensions.Height) + label.PADDING*2
-				switch label.FromString(*p.LabelPosition) {
-				case label.InsideTopLeft, label.InsideTopCenter, label.InsideTopRight, label.OutsideTopLeft, label.OutsideTopCenter, label.OutsideTopRight:
-					t += height
-				case label.InsideBottomLeft, label.InsideBottomCenter, label.InsideBottomRight, label.OutsideBottomLeft, label.OutsideBottomCenter, label.OutsideBottomRight:
-					b += height
-				}
-			}
+			t, b := activationInsets(p, true)
 			if first[p] == start {
 				if spanAppendixWidth(p) > 0 {
-					t = max(t, spanPadding+d2target.AppendixIconRadius)
+					// The badge is centered on the bar's actual top,
+					// including space for an inside title or icon.
+					inside, _ := activationInsets(p, false)
+					t = max(t, inside+d2target.AppendixIconRadius)
 				}
 				top += t
 			}
@@ -1481,17 +1492,9 @@ func (d *diagram) placeSpans() {
 			minY = d.owner[s].TopLeft.Y + d.owner[s].Height + d.vgap
 			maxY = minY
 		}
-		minY -= spanPadding + d.captionTop[s]
-		maxY += spanPadding
-		if s.Label.Value != "" && s.LabelPosition != nil {
-			p := label.FromString(*s.LabelPosition)
-			switch p {
-			case label.InsideTopLeft, label.InsideTopCenter, label.InsideTopRight:
-				minY -= float64(s.LabelDimensions.Height) + label.PADDING*2
-			case label.InsideBottomLeft, label.InsideBottomCenter, label.InsideBottomRight:
-				maxY += float64(s.LabelDimensions.Height) + label.PADDING*2
-			}
-		}
+		top, bottom := activationInsets(s, false)
+		minY -= top + d.captionTop[s]
+		maxY += bottom
 		h := max(minSpanHeight, maxY-minY, d.captionHeight[s])
 		w := activationWidth(s)
 		if s.HeightAttr != nil {
@@ -1760,8 +1763,43 @@ func (d *diagram) placeSharedNotes() {
 	}
 }
 
+// Reserve the same space at the ends of an activation when scheduling
+// rows and when drawing the bar. Outside labels only need timeline space.
+func activationInsets(s *d2graph.Object, outside bool) (top, bottom float64) {
+	top, bottom = spanPadding, spanPadding
+	reserve := func(pos label.Position, height float64) {
+		if !outside && pos.IsOutside() {
+			return
+		}
+		switch pos {
+		case label.InsideTopLeft, label.InsideTopCenter, label.InsideTopRight, label.OutsideTopLeft, label.OutsideTopCenter, label.OutsideTopRight:
+			top += height + 2*label.PADDING
+		case label.InsideBottomLeft, label.InsideBottomCenter, label.InsideBottomRight, label.OutsideBottomLeft, label.OutsideBottomCenter, label.OutsideBottomRight:
+			bottom += height + 2*label.PADDING
+		}
+	}
+	var pos label.Position
+	if s.Label.Value != "" && s.LabelPosition != nil {
+		pos = label.FromString(*s.LabelPosition)
+		reserve(pos, float64(s.LabelDimensions.Height))
+	}
+	if s.HasIcon() && s.IconPosition != nil {
+		// The width bounds the icon size even before the height is known.
+		w := activationWidth(s)
+		reserve(label.FromString(*s.IconPosition), float64(d2target.GetIconSize(&geo.Box{Width: w, Height: w}, *s.IconPosition)))
+		if top > spanPadding && (pos == label.InsideMiddleCenter || pos == label.InsideMiddleLeft || pos == label.InsideMiddleRight) {
+			// Even a single attachment needs room for the centered name.
+			bottom = max(bottom, top+float64(s.LabelDimensions.Height)-2*spanPadding)
+		}
+	}
+	return top, bottom
+}
+
 func activationWidth(s *d2graph.Object) float64 {
 	w := spanWidth
+	if s.HasIcon() && s.IconPosition != nil && !label.FromString(*s.IconPosition).IsOutside() {
+		w = d2target.SequenceTitleIconSize + 2*label.PADDING
+	}
 	if s.Label.Value != "" && s.LabelPosition != nil && !label.FromString(*s.LabelPosition).IsOutside() {
 		w = math.Max(w, float64(s.LabelDimensions.Width)+label.PADDING*2)
 	}
