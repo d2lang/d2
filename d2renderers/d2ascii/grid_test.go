@@ -2,6 +2,7 @@ package d2ascii_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -234,5 +235,125 @@ App -> Store: End`)
 		if !found || !strings.Contains(tail, wall+" Handling upload "+wall) {
 			t.Fatalf("outer caption should fit inside its activation below the child caption:\n%s", out)
 		}
+	}
+}
+
+func TestSequenceFlatMessageRows(t *testing.T) {
+	for _, tc := range []struct {
+		src, tips string
+	}{
+		{`Shop -> Bank: Prepare
+Shop -> Bank: Charge {vertical-gap: 8}
+Bank -> Shop: Paid {label.near: outside-bottom-center}`, "> > <"},
+		{`Shop -> Bank: Charge {vertical-gap: 8}
+Shop <- Bank: Paid {label.near: outside-bottom-center}`, "> <"},
+		{`shape.numbered: false
+A; B; C; D
+A -> D: {vertical-gap: 3}
+C -> B`, "> <"},
+		{`shape.numbered: false
+A; B; C; D
+A -> B: {vertical-gap: 3}
+D -> C`, "><"},
+	} {
+		d := compileSequence(t, "shape: sequence-diagram\n"+tc.src)
+		for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+			for range 2 {
+				out, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: mode})
+				if err != nil {
+					t.Fatal(err)
+				}
+				text := strings.NewReplacer("◀", "<", "▶", ">").Replace(string(out))
+				// Preserve which tips share a row, regardless of paint order.
+				tips := strings.Map(func(r rune) rune {
+					if r == '>' || r == '<' || r == '\n' {
+						return r
+					}
+					return -1
+				}, text)
+				if strings.Join(strings.Fields(tips), " ") != tc.tips {
+					t.Fatalf("want arrow rows %q:\n%s", tc.tips, out)
+				}
+				if strings.Contains(tc.src, "Charge") {
+					charge, paid := strings.Index(text, "Charge"), strings.Index(text, "Paid")
+					if charge < 0 || charge > strings.LastIndex(text, ">") || paid < strings.Index(text, "<") {
+						t.Fatalf("captions separated from their wires:\n%s", out)
+					}
+				}
+				slices.Reverse(d.Connections)
+			}
+		}
+	}
+}
+
+func TestSequenceGuardCells(t *testing.T) {
+	for _, tc := range []struct{ gap, guard string }{
+		{"horizontal-gap: 12", "Card has enough credit"},
+		{"", "Issuer approved the maximum order amount"},
+		{"horizontal-gap: 12", "可用额度能支付这笔订单"},
+	} {
+		d := compileSequence(t, fmt.Sprintf(`shape: sequence-diagram
+%s
+App; API; Log
+App -> API: Pay
+frame: Decision {
+  shape: edge-group {branched: true}
+  "card.approved": %s {API -> App: Paid}
+  fail: No {API -> App: Retry}
+}
+App -> Log: Record`, tc.gap, tc.guard))
+		for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+			out, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: mode})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// From the frame's top-right corner through Log's lifeline,
+			// the same two columns must survive every guard.
+			text := strings.NewReplacer("│", "|", "┐", "+").Replace(string(out))
+			suffix := ""
+			seen := 0
+			for line := range strings.SplitSeq(text, "\n") {
+				if i := strings.LastIndex(line, "+"); i >= 0 && strings.Contains(line, "Decision") {
+					suffix = "|" + line[i+1:]
+				}
+				if strings.Contains(line, "["+tc.guard+"]") || strings.Contains(line, "[No]") {
+					seen++
+					_, after, _ := strings.Cut(line, "]")
+					if strings.Count(suffix, "|") != 2 || !strings.HasSuffix(after, " "+suffix) {
+						t.Fatalf("guard broke the frame wall or Log's lifeline:\n%s", out)
+					}
+				}
+			}
+			if seen != 2 {
+				t.Fatalf("missing guard:\n%s", out)
+			}
+		}
+	}
+}
+
+func TestSequenceGuardUsesExistingSpace(t *testing.T) {
+	d := compileSequence(t, `shape: sequence-diagram
+Shop -> Bank: Authorize $40
+result: Result {
+  shape: edge-group {branched: true}
+  ok: Approved {Bank -> Shop: Hold H7}
+  no: Declined {Bank -> Shop: Try again}
+}`)
+	header := func() string {
+		out, err := d2ascii.Render(t.Context(), d, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		line, _, _ := strings.Cut(string(out), "\n")
+		return line
+	}
+	withGuards := header()
+	for i := range d.Shapes {
+		if d.Shapes[i].SequenceRole == "branch" {
+			d.Shapes[i].Label = ""
+		}
+	}
+	if without := header(); withGuards != without {
+		t.Fatalf("short guards widened the lanes:\n%s\n%s", without, withGuards)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2ascii/internal/asciicanvas"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 type gridGaps map[float64]int
@@ -46,15 +47,38 @@ type flightBend struct {
 // inside the original extents, keeping lifelines, wire tips and frames in
 // the same coordinate system. Shared positions take the largest request.
 func (a *ASCIIartist) reserveTextCells(rows, cols gridGaps) {
+	frames := make(map[string]*d2target.Shape)
+	for i := range a.diagram.Shapes {
+		s := &a.diagram.Shapes[i]
+		if s.SequenceRole == "group" {
+			frames[s.ID] = s
+		}
+	}
 	for i := range a.diagram.Shapes {
 		s := &a.diagram.Shapes[i]
 		note := s.SequenceRole == "note"
 		span := s.SequenceRole == "span"
 		text := a.sequenceText(s)
-		if s.Opacity <= 0 || !(text || span || note || s.IsSequenceHeader() || s.SequenceRole == "event") || s.Label == "" {
+		guard := s.SequenceRole == "branch"
+		if s.Opacity <= 0 || !(text || span || note || guard || s.IsSequenceHeader() || s.SequenceRole == "event") || s.Label == "" {
 			continue
 		}
 		w, h := (asciicanvas.Caption{Text: s.VisualLabel(), DisplayWidth: true}).Size()
+		if guard {
+			// The branch box measures only its caption. Use all the
+			// room up to the enclosing frame, leaving the wall clear.
+			// A quoted branch ID may itself contain dots.
+			for dot := strings.LastIndexByte(s.ID, '.'); dot >= 0; dot = strings.LastIndexByte(s.ID[:dot], '.') {
+				frame := frames[s.ID[:dot]]
+				if frame == nil || frame.Level+1 != s.Level {
+					continue
+				}
+				left, right := float64(s.Pos.X)+label.PADDING, float64(frame.Pos.X+frame.Width)
+				a.reserveRun(cols, left, right, float64(w+2)*a.fw/a.scale-(right-left))
+				break
+			}
+			continue
+		}
 		if sequenceOutsideLabel(s) {
 			// A pinned side caption must fit between the body and
 			// the neighboring lane, including a gap next to the outline.
@@ -168,17 +192,33 @@ func (a *ASCIIartist) planSequenceGrid(yOffset int, br *d2target.Point) map[int]
 	first := make(map[stop]float64)
 	rows, cols := gridGaps{}, gridGaps{}
 	var flights []flight
+	flat := make(map[int][]flight)
 	for i := range a.diagram.Connections {
 		c := &a.diagram.Connections[i]
-		if c.Opacity <= 0 || !c.IsSlantedMessage() || c.SequenceLost {
+		if c.Opacity <= 0 || c.SequenceRole != "message" || len(c.Route) != 2 || c.SequenceLost || isDottedSeparator(c) {
 			continue
 		}
 		from, to := c.Route[0], c.Route[1]
-		if from.Y > to.Y {
-			from, to = to, from
+		if from.Y == to.Y {
+			// Flat wires can overlap even with four distinct endpoints.
+			// Keep disjoint calls on the same row.
+			if from.X > to.X {
+				from, to = to, from
+			}
+			_, row := a.calibrateXY(0, from.Y+float64(yOffset))
+			for _, other := range flat[int(row)] {
+				if from.Y != other.from.Y && from.X < other.to.X && to.X > other.from.X {
+					rows[max(from.Y, other.from.Y)] = int(a.fh / a.scale)
+				}
+			}
+			flat[int(row)] = append(flat[int(row)], flight{i, from, to})
+		} else if c.IsSlantedMessage() {
+			if from.Y > to.Y {
+				from, to = to, from
+			}
+			flights = append(flights, flight{i, from, to})
+			arrivals[arrival{*to, from.X < to.X}] = true
 		}
-		flights = append(flights, flight{i, from, to})
-		arrivals[arrival{*to, from.X < to.X}] = true
 		// Distinct sends and deliveries can round to one cell. Keep true
 		// ties intact and reserve one row for every later instant.
 		for j, p := range c.Route {
