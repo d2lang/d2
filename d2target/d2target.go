@@ -1123,6 +1123,9 @@ func (s *Shape) LabelBox(position label.Position, outline shape.Shape) *geo.Box 
 // Syntax-highlighted code blocks stay in the shape's main inner box because
 // they paint a full shape-sized background frame from box.TopLeft.
 func (s *Shape) InsideLabelBox(outline shape.Shape, position label.Position) *geo.Box {
+	if s.SequenceRole == "note" && s.Type == ShapePage {
+		return shape.PageNoteLabelBox(outline, position, float64(s.LabelWidth), float64(s.LabelHeight))
+	}
 	if s.Language != "" && s.Language != "latex" && s.Language != "markdown" {
 		return outline.GetInnerBox()
 	}

@@ -262,3 +262,34 @@ API -> Log: Done`, meta))
 		}
 	}
 }
+
+func TestPageNotesRespectTheFold(t *testing.T) {
+	for _, content := range []string{"Confirm", "|md **Confirm** |", `|json {"paid":true} |`} {
+		for _, anchor := range []string{"top-right", "top-center", "top-left"} {
+			src := fmt.Sprintf("App -> API: Send\nAPI.status: %s {shape: page; label.near: %s}\nAPI -> App: Done", content, anchor)
+			g := compile(t, src)
+			d, err := d2exporter.Export(t.Context(), g, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range d.Shapes {
+				if s.SequenceRole != "note" {
+					continue
+				}
+				pos := label.FromString(s.LabelPosition)
+				at := s.LabelTopLeft(pos, s.LabelBox(pos, s.Geometry()))
+				p := obj(t, g, "API.status").GetLabelTopLeft()
+				if math.Abs(at.Y-p.Y) >= 1 || math.Abs(at.X-p.X) >= 1 {
+					t.Fatalf("page label anchor changed during export: %v vs %v", at, p)
+				}
+				x, y := at.X-float64(s.Pos.X)+float64(s.LabelWidth), at.Y-float64(s.Pos.Y)
+				if x > float64(s.Width-21) && y < 21 || y+float64(s.LabelHeight) > float64(s.Height) {
+					t.Fatalf("label crosses the page fold or outline: %s, %v", src, at)
+				}
+				if anchor == "top-left" && x <= float64(s.Width-21) && y != label.PADDING {
+					t.Fatalf("moved an already-clear caption: %s, %v", src, at)
+				}
+			}
+		}
+	}
+}
