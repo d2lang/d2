@@ -720,13 +720,11 @@ func (a *ASCIIartist) sequenceText(s *d2target.Shape) bool {
 // the canvas at either end without widening the lanes. Use only the text
 // that will actually be drawn, preserving the source for graphical exports.
 func (a *ASCIIartist) prepareSequenceText(tl, br *d2target.Point) error {
-	if a.diagram.Root.SequenceRole != "container" {
-		return nil
-	}
 	copied := false
 	for i := range a.diagram.Shapes {
 		s := &a.diagram.Shapes[i]
-		if !a.sequenceText(s) || s.Label == "" {
+		standalone := a.sequenceText(s)
+		if (!standalone && s.SequenceRole == "") || s.Label == "" {
 			continue
 		}
 		text := s.Label
@@ -745,6 +743,10 @@ func (a *ASCIIartist) prepareSequenceText(tl, br *d2target.Point) error {
 				copied = true
 			}
 			a.diagram.Shapes[i].Label = text
+		}
+		if !standalone {
+			// Other sequence labels get their cells from reserveTextCells.
+			continue
 		}
 		columns, _ := (asciicanvas.Caption{Text: text, DisplayWidth: true}).Size()
 		half := float64(columns) * a.fw / a.scale / 2
