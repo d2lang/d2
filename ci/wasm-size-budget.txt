@@ -117,5 +117,9 @@
 # links and fitted footnotes bring 06c77e4 to 13,413,286 raw and
 # 4,512,042 Brotli. The code section accounts for 20,341 of the
 # 20,814 added bytes. Keep less than 6 KB above the measured download.
-raw 13425000
+# Per-activation waits, in-flight retirement checks and accessible
+# captions bring paired TinyGo d2.3 builds to about 13,428,000 bytes.
+# About 14.5 KB of the 14.7 KB increase is executable code. The
+# compressed module still fits the existing download budget.
+raw 13435000
 brotli 4518000
