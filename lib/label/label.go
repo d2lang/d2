@@ -66,6 +66,13 @@ const (
 	UnlockedTop
 	UnlockedMiddle
 	UnlockedBottom
+
+	// Port captions can clear both the marker and the wire entering the
+	// owner by sitting entirely beyond two adjacent sides of the marker.
+	OutsideCornerNW
+	OutsideCornerNE
+	OutsideCornerSE
+	OutsideCornerSW
 )
 
 func FromString(s string) Position {
@@ -97,6 +104,15 @@ func FromString(s string) Position {
 		return OutsideBottomCenter
 	case "OUTSIDE_BOTTOM_RIGHT":
 		return OutsideBottomRight
+
+	case "OUTSIDE_CORNER_NW":
+		return OutsideCornerNW
+	case "OUTSIDE_CORNER_NE":
+		return OutsideCornerNE
+	case "OUTSIDE_CORNER_SE":
+		return OutsideCornerSE
+	case "OUTSIDE_CORNER_SW":
+		return OutsideCornerSW
 
 	case "INSIDE_TOP_LEFT":
 		return InsideTopLeft
@@ -188,6 +204,15 @@ func (position Position) String() string {
 	case OutsideBottomRight:
 		return "OUTSIDE_BOTTOM_RIGHT"
 
+	case OutsideCornerNW:
+		return "OUTSIDE_CORNER_NW"
+	case OutsideCornerNE:
+		return "OUTSIDE_CORNER_NE"
+	case OutsideCornerSE:
+		return "OUTSIDE_CORNER_SE"
+	case OutsideCornerSW:
+		return "OUTSIDE_CORNER_SW"
+
 	case InsideTopLeft:
 		return "INSIDE_TOP_LEFT"
 	case InsideTopCenter:
@@ -255,6 +280,7 @@ func (position Position) IsShapePosition() bool {
 		OutsideBottomLeft, OutsideBottomCenter, OutsideBottomRight,
 		OutsideLeftTop, OutsideLeftMiddle, OutsideLeftBottom,
 		OutsideRightTop, OutsideRightMiddle, OutsideRightBottom,
+		OutsideCornerNW, OutsideCornerNE, OutsideCornerSE, OutsideCornerSW,
 
 		InsideTopLeft, InsideTopCenter, InsideTopRight,
 		InsideMiddleLeft, InsideMiddleCenter, InsideMiddleRight,
@@ -287,7 +313,8 @@ func (position Position) IsOutside() bool {
 	case OutsideTopLeft, OutsideTopCenter, OutsideTopRight,
 		OutsideBottomLeft, OutsideBottomCenter, OutsideBottomRight,
 		OutsideLeftTop, OutsideLeftMiddle, OutsideLeftBottom,
-		OutsideRightTop, OutsideRightMiddle, OutsideRightBottom:
+		OutsideRightTop, OutsideRightMiddle, OutsideRightBottom,
+		OutsideCornerNW, OutsideCornerNE, OutsideCornerSE, OutsideCornerSW:
 		return true
 	default:
 		return false
@@ -366,6 +393,10 @@ func (position Position) Transposed() Position {
 		return OutsideRightBottom
 	case OutsideRightBottom:
 		return OutsideBottomRight
+	case OutsideCornerNE:
+		return OutsideCornerSW
+	case OutsideCornerSW:
+		return OutsideCornerNE
 	case BorderTopLeft:
 		return BorderLeftTop
 	case BorderLeftTop:
@@ -436,6 +467,15 @@ func (position Position) Mirrored() Position {
 		return OutsideTopCenter
 	case OutsideBottomRight:
 		return OutsideTopLeft
+
+	case OutsideCornerNW:
+		return OutsideCornerSE
+	case OutsideCornerNE:
+		return OutsideCornerSW
+	case OutsideCornerSE:
+		return OutsideCornerNW
+	case OutsideCornerSW:
+		return OutsideCornerNE
 
 	case InsideTopLeft:
 		return InsideBottomRight
@@ -541,6 +581,19 @@ func (labelPosition Position) GetPointOnBox(box *geo.Box, padding, width, height
 		p.Y += box.Height + padding
 	case OutsideBottomRight:
 		p.X += box.Width - width - padding
+		p.Y += box.Height + padding
+
+	case OutsideCornerNW:
+		p.X -= padding + width
+		p.Y -= padding + height
+	case OutsideCornerNE:
+		p.X += box.Width + padding
+		p.Y -= padding + height
+	case OutsideCornerSE:
+		p.X += box.Width + padding
+		p.Y += box.Height + padding
+	case OutsideCornerSW:
+		p.X -= padding + width
 		p.Y += box.Height + padding
 
 	case InsideTopLeft:

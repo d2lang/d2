@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"reflect"
+	"sync"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -104,7 +105,7 @@ func TestSightlinesCancelAndSkipSparseComponents(t *testing.T) {
 	g := sightlineMesh()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := newMesh(g).search(ctx, 0); !errors.Is(err, context.Canceled) {
+	if _, err := newMesh(g).search(ctx, 0, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v instead of cancellation", err)
 	}
 	g = layoutgraph.NewGraph()
@@ -123,5 +124,58 @@ func TestSightlinesCancelAndSkipSparseComponents(t *testing.T) {
 	}
 	if changed, err := PlaceSightlines(t.Context(), g); changed || err != nil {
 		t.Fatalf("parallel links should not qualify a chain: %v,%v", changed, err)
+	}
+}
+
+func TestSightlinesConcurrentTrials(t *testing.T) {
+	// Run the same mesh serially, in reverse trial order and with concurrent workers.
+	serial := sightlineMesh()
+	if ok, err := PlaceSightlines(t.Context(), serial); err != nil || !ok {
+		t.Fatalf("serial layout = %v, %v", ok, err)
+	}
+	for _, concurrent := range []bool{false, true} {
+		g := sightlineMesh()
+		count := 0
+		ok, err := PlaceSightlinesWithMaxArea(t.Context(), g, 0, func(n int, run func(int)) bool {
+			count = n
+			var wg sync.WaitGroup
+			for i := n - 1; i >= 0; i-- {
+				if concurrent {
+					wg.Go(func() { run(i) })
+				} else {
+					run(i)
+				}
+			}
+			wg.Wait()
+			return true
+		})
+		if count != 8 || err != nil || !ok {
+			t.Fatalf("ran %d trials, layout = %v, %v", count, ok, err)
+		}
+		for i, n := range g.Nodes {
+			if !reflect.DeepEqual(n.Box, serial.Nodes[i].Box) {
+				t.Fatalf("node %d moved with concurrent = %v", i, concurrent)
+			}
+		}
+		for i, e := range g.Edges {
+			if !reflect.DeepEqual(e.Points, serial.Edges[i].Points) {
+				t.Fatalf("edge %d changed with concurrent = %v", i, concurrent)
+			}
+		}
+	}
+}
+
+func TestSightlinesCanceledTrials(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	_, err := newMesh(sightlineMesh()).search(ctx, 0, func(n int, run func(int)) bool {
+		cancel()
+		for i := range n {
+			run(i)
+		}
+		return true
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancellation returned %v", err)
 	}
 }

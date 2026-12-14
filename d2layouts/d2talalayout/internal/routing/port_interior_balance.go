@@ -40,6 +40,7 @@ func balancePortInteriorsGuarded(g *layoutgraph.Graph, guard *routeWorkGuard) er
 	if err != nil {
 		return err
 	}
+	defer snapshot.release()
 	before, err := copyRoutePoints(selected, guard)
 	if err != nil {
 		return err

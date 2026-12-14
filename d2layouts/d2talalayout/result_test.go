@@ -719,3 +719,26 @@ func TestEvaluateSeedResultRanksHardGeometricDefectsAheadOfPenalty(t *testing.T)
 		t.Fatalf("expected clean score %+v to beat overlapping score %+v", cleanRes.score, overlapRes.score)
 	}
 }
+
+func TestSeedRefinementKeepsIndependentDecisions(t *testing.T) {
+	original := seedResult{seed: 17, flags: seedDirectionEligible | seedElasticTightGaps | seedElasticAllowRelayout |
+		seedKeywordOrderDiffers | seedElasticKeywordOrder | seedFixedGapTargets}
+	opts := original.hierarchyTrialOptions()
+	opts.ReorderHierarchyLayers = true
+	original.hierarchyOptions = &opts
+	candidate := seedResult{flags: seedHasMetrics | seedCenteredBranches | seedNoHerdHoles | seedElasticHerdRows}
+	candidate.inheritPlacement(&original)
+	want := seedDirectionEligible | seedElasticTightGaps | seedElasticAllowRelayout | seedHasMetrics | seedNoHerdHoles
+	if candidate.seed != 17 || candidate.flags != want {
+		t.Fatalf("seed %d flags %b, want 17 and %b", candidate.seed, candidate.flags, want)
+	}
+	trial := candidate.hierarchyTrialOptions()
+	if !trial.ReorderHierarchyLayers {
+		t.Fatal("lost ranked placement")
+	}
+	trial.ReorderHierarchyLayers = false
+	candidate.set(seedElasticTightGaps, false)
+	if !original.hierarchyTrialOptions().ReorderHierarchyLayers || !original.has(seedElasticTightGaps) {
+		t.Fatal("trial changed the previous placement")
+	}
+}

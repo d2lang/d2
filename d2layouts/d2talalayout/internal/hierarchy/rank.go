@@ -16,6 +16,7 @@ import (
 type rankResult struct {
 	nodeToLevel map[*layoutgraph.Node]int
 	levelCount  int
+	shifted     bool // latest ranks moved at least one node
 }
 
 // rankDAG minimizes the weighted sum of edge spans subject to every edge
@@ -72,7 +73,7 @@ func rankDAGWithOptions(ctx context.Context, g *layoutgraph.Graph, workLimit uin
 		}, nil
 	}
 
-	levels, dualValue, err := problem.solve(initialLevels, guard, latest)
+	levels, dualValue, shifted, err := problem.solve(initialLevels, guard, latest)
 	if err != nil {
 		return rankResult{}, err
 	}
@@ -86,6 +87,7 @@ func rankDAGWithOptions(ctx context.Context, g *layoutgraph.Graph, workLimit uin
 	if err := guard.Finish(); err != nil {
 		return rankResult{}, err
 	}
+	result.shifted = shifted
 	return result, nil
 }
 

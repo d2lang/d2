@@ -1,6 +1,7 @@
 package d2talalayout
 
 import (
+	"bytes"
 	"context"
 	"math"
 	"testing"
@@ -327,9 +328,18 @@ App.C -- Store.A
 App.A -- Store.A
 App.E -- Store.A
 `
-	g, _, err := compileDefaultTALANatural(t, t.Context(), dsl)
-	if err != nil {
-		t.Fatal(err)
+	var g *d2graph.Graph
+	var first []byte
+	for _, workers := range []int{1, 2, 3, 4, 5} {
+		g = compileAuditD2Graph(t, dsl)
+		if err := Layout(t.Context(), g, &Options{MaxConcurrency: workers}); err != nil {
+			t.Fatal(err)
+		}
+		got := snapshotD2Graph(t, g).serialized
+		if first != nil && !bytes.Equal(first, got) {
+			t.Fatalf("interface placement changed with %d workers", workers)
+		}
+		first = got
 	}
 	lg := layoutgraph.NewGraph()
 	if _, err := translateGraph(t.Context(), g, lg, true); err != nil {

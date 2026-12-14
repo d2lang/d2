@@ -139,7 +139,10 @@ func TestSymmetryEdgeIndexMatchesFullScan(t *testing.T) {
 	if err != nil || index == nil {
 		t.Fatalf("build index: %v", err)
 	}
-	for pass := 0; pass < 2; pass++ {
+	// Move the hub beyond the distance cutoff and back. A cached
+	// neighbor list must keep the nodes filtered out on the middle pass.
+	for pass, x := range []float64{1000, 1037, 5000, 1000} {
+		g.Nodes[0].TopLeft.X = x
 		for _, n := range g.Nodes {
 			want, err := refNodeSymmetry(ctx, n, edges, true)
 			if err != nil {
@@ -150,7 +153,22 @@ func TestSymmetryEdgeIndexMatchesFullScan(t *testing.T) {
 				t.Fatalf("pass %d node %d: got %v, want %v, err %v", pass, n.ID, got, want, err)
 			}
 		}
-		// Reuse the topology with different live positions on the next evaluation.
-		g.Nodes[0].TopLeft.X += 37
+	}
+}
+
+func BenchmarkIndexedSymmetrySweep(b *testing.B) {
+	ctx := b.Context()
+	g := newWideSymmetryGraph()
+	index, err := IndexSymmetryEdges(ctx, nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	hub := g.Nodes[0]
+	b.ReportAllocs()
+	for b.Loop() {
+		hub.TopLeft.X = 2001 - hub.TopLeft.X
+		if _, err := index.Score(ctx, hub, nil); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

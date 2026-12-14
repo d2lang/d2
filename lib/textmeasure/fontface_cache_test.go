@@ -2,6 +2,7 @@ package textmeasure
 
 import (
 	"strings"
+	"sync"
 	"testing"
 
 	"golang.org/x/image/font"
@@ -109,5 +110,71 @@ func TestRulerFontFacesHavePrivateScratchBuffers(t *testing.T) {
 	first.measureFontAdvance(larger, "size")
 	if first.faces[larger] == cached {
 		t.Fatal("font face shared between sizes")
+	}
+}
+
+func TestOnlyBundledFontTablesAreShared(t *testing.T) {
+	spec := d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_REGULAR)
+	src, ok := d2fonts.LookupFace(spec)
+	if !ok {
+		t.Fatal("missing bundled font")
+	}
+	read := func(data []byte) *parsedFont {
+		f, err := parseFont(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	f := read(src)
+	if read(src) != f {
+		t.Fatal("parsed a bundled font twice")
+	}
+	copyOfSrc := append([]byte(nil), src...)
+	other := read(copyOfSrc)
+	if other == f || other == read(copyOfSrc) {
+		t.Fatal("retained a font supplied at run time")
+	}
+	if _, err := parseFont(src[:4]); err == nil {
+		t.Fatal("used a cached font for a truncated file")
+	}
+}
+
+func TestConcurrentRulerMeasurements(t *testing.T) {
+	spec := d2fonts.SourceSansPro.Font(23, d2fonts.FONT_STYLE_REGULAR)
+	const label = "AV To Wjgy café"
+	first, err := NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, ok := first.measureFontWidth(spec, label)
+	if !ok {
+		t.Fatal("unsupported sample text")
+	}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			r, err := NewRuler()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			for range 16 {
+				if got, ok := r.measureFontWidth(spec, label); !ok || got != want {
+					t.Errorf("width = %v, supported = %t, want %v", got, ok, want)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func BenchmarkNewRuler(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := NewRuler(); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

@@ -147,6 +147,13 @@ func (c *testClient) rename(pos textDocumentPositionParams, name string) map[str
 
 func TestRename(t *testing.T) {
 	const uri = "untitled:rename"
+	t.Run("Port", func(t *testing.T) {
+		c := newTestClient(t)
+		const source = "svc: {api.shape: port; api -> worker}\nclient -> svc.api\nother.api"
+		c.open(uri, source)
+		edits := c.rename(posParams(uri, 1, 15), "submit")[uri]
+		assert.Equal(t, "svc: {submit.shape: port; submit -> worker}\nclient -> svc.submit\nother.api", applyEdits(t, source, edits))
+	})
 	t.Run("L65_AllMentions", func(t *testing.T) {
 		c := newTestClient(t)
 		source := "x\nx.a\nx -> z"

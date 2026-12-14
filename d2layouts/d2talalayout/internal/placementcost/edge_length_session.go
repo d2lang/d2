@@ -252,13 +252,9 @@ func (s *EdgeLengthSession) GraphEdgeCrossings(ctx context.Context) (int64, erro
 	if !s.diffGeometry() {
 		return GraphEdgeCrossings(ctx, s.graph)
 	}
-	crossings, ok := s.memoCrossings()
-	if !ok {
-		var err error
-		crossings, err = s.updatedCrossings(&p)
-		if err != nil {
-			return 0, err
-		}
+	crossings, err := s.updatedCrossings(&p)
+	if err != nil {
+		return 0, err
 	}
 	if err := p.check(); err != nil {
 		return 0, err
@@ -1173,6 +1169,11 @@ func (s *EdgeLengthSession) buildCrossings(p *scoringPoll) (int64, error) {
 // Every pair is tested with its edges in graph order, as GraphEdgeCrossings
 // tests it.
 func (s *EdgeLengthSession) updatedCrossings(p *scoringPoll) (int64, error) {
+	// Either the crossing limit or the full score can be checked first.
+	// Share the count in both directions, only for identical trial geometry.
+	if crossings, ok := s.memoCrossings(); ok {
+		return crossings, nil
+	}
 	s.chEdges = s.chEdges[:0]
 	for _, slot := range s.changed {
 		for _, edge := range s.slotEdges.of(slot) {

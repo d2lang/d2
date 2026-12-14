@@ -671,6 +671,9 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 		obj.Hierarchy = &d2graph.HierarchyOptions{Orthogonal: true}
 	}
 	switch obj.Shape.Value {
+	case d2target.ShapePort:
+		c.compilePort(obj, m, shapeOptions)
+		shapeOptions = nil
 	case d2target.ShapeImage:
 		obj.IconStyle = imageIconStyle
 		if len(shapeOptions) != 0 {
@@ -1343,6 +1346,10 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 		c.compileLabel(attrs, f)
 		c.compilePosition(attrs, f, obj)
 	case "shape":
+		if attrs != &obj.Attributes && d2target.CanonicalShape(scalar.ScalarString()) == d2target.ShapePort {
+			c.errorf(scalar, "connections and arrowheads cannot be ports")
+			return
+		}
 		c.compileShape(attrs, f)
 	case "near":
 		nearKey, err := d2parser.ParseKey(scalar.ScalarString())
@@ -2201,6 +2208,14 @@ func (c *compiler) validateNear(g *d2graph.Graph) {
 			nearObj, isKey := obj.NearTarget()
 			_, isConst := d2ast.NearConstants[d2graph.Key(obj.NearKey)[0]]
 			if isKey {
+				if nearObj.Port != nil {
+					if c.isImplicitNear(&obj.Attributes) {
+						obj.NearKey = nil
+					} else {
+						c.errorf(obj.NearKey, "near cannot target a port, use its parent shape")
+					}
+					continue
+				}
 				// Doesn't make sense to set near to an ancestor or descendant
 				nearIsAncestor := false
 				for curr := obj; curr != nil; curr = curr.Parent {

@@ -50,8 +50,10 @@ func defaultOVGBuildLimits() ovgBuildLimits {
 }
 
 type ovgBuildGuard struct {
-	ctx  context.Context
-	done <-chan struct{}
+	// Zero until only ownership restoration remains after this component.
+	tailUnits uint64
+	ctx       context.Context
+	done      <-chan struct{}
 	// aggregate is shared by all OVGs and route-search flavors in one public
 	// routing operation. EdgeRoutingStage also reuses this entire guard across
 	// subgraphs, making its resource counters stage-wide rather than per graph.

@@ -46,7 +46,7 @@ func measureGeometry(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGua
 			}
 		}
 		for _, edge := range g.Edges {
-			if err := guard.Step(); err != nil {
+			if err := guard.StepInline(); err != nil {
 				return err
 			}
 			if edge.IsInvisible || edge.IsCurve {
@@ -82,7 +82,7 @@ func measureGeometry(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGua
 			enteredBox := false
 			enteredShape := false
 			for j := 1; j < len(edge.Points); j++ {
-				if err := guard.Step(); err != nil {
+				if err := guard.StepInline(); err != nil {
 					return err
 				}
 				// The first/last approach may begin inside a shape before border

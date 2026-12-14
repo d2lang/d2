@@ -161,6 +161,17 @@ func (scratch *ovgLineScratch) groupCounted(lines *ovgLineGroups, eligible []*OV
 // xsort.Func is slices.SortFunc in native builds and that sort.Slice call in
 // WebAssembly builds, where one shared sorter is worth more than its speed.
 func sortSliceExact[T any](s []T, less func(a, b T) bool) {
+	// Go's sort.Slice and slices.SortFunc both use this insertion sort
+	// through length 12. Keep the same swaps for ties, without setting up
+	// a reflection swapper on the many short grid lines in WebAssembly.
+	if len(s) <= 12 {
+		for i := 1; i < len(s); i++ {
+			for j := i; j > 0 && less(s[j], s[j-1]); j-- {
+				s[j], s[j-1] = s[j-1], s[j]
+			}
+		}
+		return
+	}
 	xsort.Func(s, func(a, b T) int {
 		if less(a, b) {
 			return -1

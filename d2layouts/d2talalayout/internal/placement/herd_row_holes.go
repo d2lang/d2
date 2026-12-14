@@ -22,6 +22,23 @@ import (
 // nothing and adds no length to the connections.
 func CloseHerdRowHoles(ctx context.Context, g *layoutgraph.Graph) error {
 	if !herdRows(ctx) {
+		// A hole on any intermediate alignment matters, even if later
+		// passes fill it. An inconclusive scan keeps the full trial.
+		probe, _ := ctx.Value(herdRowsProbeKey{}).(*HerdRowsProbe)
+		if probe != nil && probe.Staggered && !probe.CanClose {
+			guard, err := limits.NewOptimizationWorkGuard(ctx, "HerdRowHoles", limits.MaxOptimizationWorkUnits)
+			if err == nil {
+				for _, container := range g.Nodes {
+					holes, err := herdRowHoles(g, container, guard)
+					if err != nil || len(holes) != 0 {
+						probe.CanClose = true
+						break
+					}
+				}
+			} else {
+				probe.CanClose = true
+			}
+		}
 		return nil
 	}
 	ctx, _, err := layoutgraph.EnsureTransactionWorkGuard(ctx, "CloseHerdRowHolesTransactions")

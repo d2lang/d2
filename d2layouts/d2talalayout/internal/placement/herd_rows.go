@@ -37,13 +37,27 @@ func WithHerdRows(ctx context.Context) context.Context {
 }
 
 func herdRows(ctx context.Context) bool {
-	return ctx.Value(herdRowsKey{}) == true
+	return ctx.Value(herdRowsKey{}) != nil
+}
+
+// RequireHerdMove restricts one trial to changed placements. Never reuse
+// its context for subsequent passes, which may have different geometry.
+func RequireHerdMove(ctx context.Context) context.Context {
+	return context.WithValue(ctx, herdRowsKey{}, new(bool))
+}
+
+// UnchangedHerdTrial reports a trial that required movement and left
+// every coordinate unchanged.
+func UnchangedHerdTrial(ctx context.Context) bool {
+	moved, _ := ctx.Value(herdRowsKey{}).(*bool)
+	return moved != nil && !*moved
 }
 
 // HerdRowsProbe records whether a placement left a herd member a row behind
 // its fence beside members on the fence, which a herd-row trial could move.
 type HerdRowsProbe struct {
 	Staggered bool
+	CanClose  bool
 }
 
 type herdRowsProbeKey struct{}
@@ -57,7 +71,10 @@ func WithHerdRowsProbe(ctx context.Context, probe *HerdRowsProbe) context.Contex
 // only reports to the probe whether the trial would have a member to move.
 func (optim *sizedOptimizer) settleHerds(ctx context.Context) error {
 	if herdRows(ctx) {
-		_, err := optim.lineUpHerds(ctx)
+		changed, err := optim.lineUpHerds(ctx)
+		if moved, _ := ctx.Value(herdRowsKey{}).(*bool); moved != nil && changed {
+			*moved = true
+		}
 		return err
 	}
 	probe, _ := ctx.Value(herdRowsProbeKey{}).(*HerdRowsProbe)
@@ -145,8 +162,9 @@ func (optim *sizedOptimizer) lineUpHerds(ctx context.Context) (changed bool, err
 			return false, err
 		}
 		optim.recordMove(node, moved)
+		// Moving back may still leave descendant coordinates on different bits.
+		changed = changed || moved || !optim.moveExact
 		if moved {
-			changed = true
 			if err := optim.syncHerdFencesGuarded(guard); err != nil {
 				return false, err
 			}

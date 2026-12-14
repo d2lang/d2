@@ -52,10 +52,9 @@ func estimateRouteCostBreakdownGuarded(edges layoutgraph.Edges, edge *layoutgrap
 	return geoCost, crossingCost * float64(crossingCount), nil
 }
 
-func routeIntersectsNodeGuarded(nodes layoutgraph.Nodes, edge *layoutgraph.Edge, guard workBudget) (bool, error) {
-	var skipBuf [16]*layoutgraph.Node
-	skipLen := 0
-	skipOverflow := false
+// routeAncestors collects the nodes skipped when checking a wire. Deep
+// hierarchies use the original per-node ancestry walk on overflow.
+func routeAncestors(edge *layoutgraph.Edge, skipBuf *[16]*layoutgraph.Node) (skipLen int, skipOverflow bool) {
 	addAncestors := func(start *layoutgraph.Node) {
 		for cur := start; cur != nil; {
 			for i := 0; i < skipLen; i++ {
@@ -82,6 +81,12 @@ func routeIntersectsNodeGuarded(nodes layoutgraph.Nodes, edge *layoutgraph.Edge,
 	}
 	addAncestors(edge.From)
 	addAncestors(edge.To)
+	return skipLen, skipOverflow
+}
+
+func routeIntersectsNodeGuarded(nodes layoutgraph.Nodes, edge *layoutgraph.Edge, guard workBudget) (bool, error) {
+	var skipBuf [16]*layoutgraph.Node
+	skipLen, skipOverflow := routeAncestors(edge, &skipBuf)
 
 	if searchGuard, ok := guard.(*routeSearchWorkGuard); ok {
 		workFastLimit := searchGuard.fastLimit()

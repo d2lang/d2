@@ -106,7 +106,7 @@ func newRankProblem(g *layoutgraph.Graph, guard *limits.OptimizationWorkGuard) (
 	if err := guard.AddSort(len(edges)); err != nil {
 		return nil, err
 	}
-	xsort.Func(edges, func(a, b indexedEdge) int {
+	xsort.SharedFunc(edges, func(a, b indexedEdge) int {
 		if order := cmp.Compare(a.from, b.from); order != 0 {
 			return order
 		}

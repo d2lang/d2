@@ -5,11 +5,14 @@ import (
 	"fmt"
 	"image"
 	"sort"
+	"sync"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"
+
+	"github.com/d2lang/d2/internal/bundledfont"
 )
 
 // parsedFont keeps the metrics that the legacy freetype/truetype package
@@ -31,7 +34,28 @@ type kernPair struct {
 	value int16
 }
 
+// Only D2's fixed set of immutable font files may outlive their rulers.
+// The parsed tables are read-only. Face and sfnt.Buffer scratch space
+// remains private to each ruler.
+var bundledFonts sync.Map // *byte -> *parsedFont
+
 func parseFont(src []byte) (*parsedFont, error) {
+	if !bundledfont.Is(src) {
+		return decodeFont(src)
+	}
+	key := &src[0]
+	if v, ok := bundledFonts.Load(key); ok {
+		return v.(*parsedFont), nil
+	}
+	parsed, err := decodeFont(src)
+	if err != nil {
+		return nil, err
+	}
+	v, _ := bundledFonts.LoadOrStore(key, parsed)
+	return v.(*parsedFont), nil
+}
+
+func decodeFont(src []byte) (*parsedFont, error) {
 	collection, err := opentype.ParseCollection(src)
 	if err != nil {
 		return nil, err

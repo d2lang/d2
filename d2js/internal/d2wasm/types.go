@@ -65,6 +65,7 @@ type CompileOptions struct {
 	SequenceWidth   *int64  `json:"sequenceWidth"`
 	AnimateDuration *int64  `json:"animateDuration"`
 	Layout          *string `json:"layout"`
+	LayoutCache     bool    `json:"layoutCache,omitempty"`
 	FontRegular     *[]byte `json:"FontRegular"`
 	FontItalic      *[]byte `json:"FontItalic"`
 	FontBold        *[]byte `json:"FontBold"`

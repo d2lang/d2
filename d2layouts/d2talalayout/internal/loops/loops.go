@@ -467,7 +467,7 @@ func tableRowRoutes(ordered []*layoutgraph.Edge, selected map[*layoutgraph.Edge]
 				occupied = append(occupied, band{near, far + tableRowLaneWidth(e)})
 			}
 		}
-		xsort.Func(occupied, func(a, b band) int { return cmp.Compare(a.near, b.near) })
+		xsort.SharedFunc(occupied, func(a, b band) int { return cmp.Compare(a.near, b.near) })
 	}
 	var routes map[*layoutgraph.Edge][]*geo.Point
 	depth, nextFree := sharedPortLoopGap, sharedPortLoopGap

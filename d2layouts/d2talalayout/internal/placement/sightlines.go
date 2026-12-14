@@ -14,12 +14,14 @@ import (
 // PlaceSightlines edits only a private candidate. Keep other components rigid
 // and let the normal packer put them back around the new drawing.
 func PlaceSightlines(ctx context.Context, g *layoutgraph.Graph) (bool, error) {
-	return PlaceSightlinesWithMaxArea(ctx, g, 0)
+	return PlaceSightlinesWithMaxArea(ctx, g, 0, nil)
 }
 
 // PlaceSightlinesWithMaxArea behaves like PlaceSightlines while constraining a
 // single-component mesh search to stay within maxArea when maxArea > 0.
-func PlaceSightlinesWithMaxArea(ctx context.Context, g *layoutgraph.Graph, maxArea float64) (bool, error) {
+// If parallel is provided, it either runs all trials and joins them or
+// declines the entire batch by returning false.
+func PlaceSightlinesWithMaxArea(ctx context.Context, g *layoutgraph.Graph, maxArea float64, parallel func(int, func(int)) bool) (bool, error) {
 	if len(g.Nodes) > 64 || len(g.Edges) > 128 {
 		return false, nil
 	}
@@ -43,7 +45,7 @@ func PlaceSightlinesWithMaxArea(ctx context.Context, g *layoutgraph.Graph, maxAr
 		if len(parts) == 1 && maxArea > 0 {
 			partMaxArea = maxArea
 		}
-		ok, err := m.search(ctx, partMaxArea)
+		ok, err := m.search(ctx, partMaxArea, parallel)
 		if err != nil {
 			return false, err
 		}
@@ -402,7 +404,7 @@ func (m *sightMesh) crossings() int {
 	return n
 }
 
-func (m *sightMesh) search(ctx context.Context, maxArea float64) (bool, error) {
+func (m *sightMesh) search(ctx context.Context, maxArea float64, parallel func(int, func(int)) bool) (bool, error) {
 	start := slices.Clone(m.boxes)
 	var best []meshBox
 	bestCrossings := math.MaxInt
@@ -413,47 +415,54 @@ func (m *sightMesh) search(ctx context.Context, maxArea float64) (bool, error) {
 	if maxArea <= 0 {
 		maxArea = m.area() * 1.1
 	}
-	for run, pitch := range []float64{40, 48, 54, 38, 44, 36, 50, 42} {
-		if run >= 4 && run*steps > 65000 {
-			break
-		}
-		// Seed each trial independently so an upstream layout difference in
-		// run 0 cannot scramble the fresh topology starts in runs 1..7.
-		rng := rand.New(rand.NewPCG(uint64(run+1), 2))
-		copy(m.boxes, start)
-		if run > 0 {
-			m.spring(rng)
-		}
+	pitches := [...]float64{40, 48, 54, 38, 44, 36, 50, 42}
+	n := len(pitches)
+	for n > 4 && (n-1)*steps > 65000 {
+		n--
+	}
 
-		for i, b := range m.boxes {
-			b.x = math.Round(b.x/pitch) * pitch
-			b.y = math.Round(b.y/pitch) * pitch
-			m.boxes[i] = b
-		}
-		// First solve the topology with center rays. Then open room for the
-		// separate ports and refine the actual segments at a finer pitch.
-		m.coarse = true
-		if err := m.cool(ctx, rng, pitch, steps, 0); err != nil {
-			return false, err
-		}
-		for i := range m.boxes {
-			m.boxes[i].x *= 1.25
-			m.boxes[i].y *= 1.25
-		}
-		m.coarse = false
-		// The first passes can slide off the initial grid. The extra passes
-		// use half of the expanded pitch to retain exact rows and columns.
-		if run >= 4 {
-			pitch *= .625
+	// The topology and incident lists are read-only. Cooling moves boxes
+	// and rewrites the segment geometry in links. Give each trial its own
+	// copy of those two slices, then compare every scale in the original
+	// order so ties are independent of when the workers finish.
+	type trial struct {
+		boxes      []meshBox
+		err        error
+		panicValue any
+	}
+	var trials [len(pitches)]trial
+	concurrent := parallel != nil && parallel(n, func(run int) {
+		out := &trials[run]
+		// Let the optional refinement's recovery run on the calling goroutine.
+		defer func() { out.panicValue = recover() }()
+		local := *m
+		local.boxes = slices.Clone(start)
+		local.links = slices.Clone(m.links)
+		out.err = local.coolTrial(ctx, run, pitches[run], steps, maxArea)
+		out.boxes = local.boxes
+	})
+	for run, pitch := range pitches[:n] {
+		var placed []meshBox
+		if concurrent {
+			t := trials[run]
+			if t.panicValue != nil {
+				panic(t.panicValue)
+			}
+			if t.err != nil {
+				return false, t.err
+			}
+			placed = t.boxes
+			m.coarse = false
 		} else {
-			pitch *= .95
-		}
-		if err := m.cool(ctx, rng, pitch, steps, maxArea); err != nil {
-			return false, err
+			copy(m.boxes, start)
+			if err := m.coolTrial(ctx, run, pitch, steps, maxArea); err != nil {
+				return false, err
+			}
+			placed = slices.Clone(m.boxes)
 		}
 		// Tighten spare space when the actual lanes still fit. Try a
 		// little extra room too, for a near miss at a large junction.
-		placed := slices.Clone(m.boxes)
+
 		for _, scale := range []float64{1, .96, .92, .88, .84, .80, .76, .72, 1.05, 1.10} {
 			for i, b := range placed {
 				m.boxes[i].x = b.x * scale
@@ -484,6 +493,41 @@ func (m *sightMesh) search(ctx context.Context, maxArea float64) (bool, error) {
 		}
 	}
 	return best != nil, nil
+}
+
+func (m *sightMesh) coolTrial(ctx context.Context, run int, pitch float64, steps int, maxArea float64) error {
+	// Seed each trial independently so an upstream layout difference in
+	// run 0 cannot scramble the fresh topology starts in runs 1..7.
+	rng := rand.New(rand.NewPCG(uint64(run+1), 2))
+
+	if run > 0 {
+		m.spring(rng)
+	}
+
+	for i, b := range m.boxes {
+		b.x = math.Round(b.x/pitch) * pitch
+		b.y = math.Round(b.y/pitch) * pitch
+		m.boxes[i] = b
+	}
+	// First solve the topology with center rays. Then open room for the
+	// separate ports and refine the actual segments at a finer pitch.
+	m.coarse = true
+	if err := m.cool(ctx, rng, pitch, steps, 0); err != nil {
+		return err
+	}
+	for i := range m.boxes {
+		m.boxes[i].x *= 1.25
+		m.boxes[i].y *= 1.25
+	}
+	m.coarse = false
+	// The first passes can slide off the initial grid. The extra passes
+	// use half of the expanded pitch to retain exact rows and columns.
+	if run >= 4 {
+		pitch *= .625
+	} else {
+		pitch *= .95
+	}
+	return m.cool(ctx, rng, pitch, steps, maxArea)
 }
 
 // Cooling gradually prioritizes clearance over wire length. Swaps are

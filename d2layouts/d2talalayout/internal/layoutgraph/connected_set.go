@@ -141,7 +141,7 @@ func (node *Node) ConnectedNodeSet(excludedNodes []*Node, graph *Graph) []*Node 
 			}
 		}
 	}
-	nodes := make([]*Node, 0)
+	count := 0
 	queue := append(scratch.queue[:0], node)
 	seen := scratch.seen
 	seen[node] = true
@@ -163,7 +163,10 @@ func (node *Node) ConnectedNodeSet(excludedNodes []*Node, graph *Graph) []*Node 
 		if blocked {
 			continue
 		}
-		nodes = append(nodes, current)
+		// Reuse the consumed prefix. At most one result is emitted per
+		// iteration, so unread queue entries stay intact.
+		queue[count] = current
+		count++
 		for _, edge := range current.Edges {
 			adjacent := current.adjacent(edge)
 			if !excluded[adjacent] {
@@ -192,5 +195,5 @@ func (node *Node) ConnectedNodeSet(excludedNodes []*Node, graph *Graph) []*Node 
 		}
 	}
 	scratch.queue = queue
-	return nodes
+	return append([]*Node{}, queue[:count]...)
 }

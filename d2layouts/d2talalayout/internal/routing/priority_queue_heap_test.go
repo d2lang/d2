@@ -257,3 +257,63 @@ func TestSearchPriorityQueueMatchesSwapHeap(t *testing.T) {
 		}
 	}
 }
+
+// Every operation below would move an item up or down at least one level.
+// The single remaining work unit cannot cover that extra movement.
+func TestSearchPriorityQueueGuardFailureDoesNotMutate(t *testing.T) {
+	var q searchPriorityQueue
+	for i := range 3 {
+		if _, err := q.push(float64(i+1), int32(i), false, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	guard, err := newRouteSearchWorkGuard(context.Background(), Default, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = q.push(0, 3, false, guard)
+	requireRouteSearchLimit(t, err)
+	requireRouteSearchLimit(t, q.decrease(2, 0, guard))
+	_, _, _, err = q.pop(guard)
+	requireRouteSearchLimit(t, err)
+	for i := range 3 {
+		node, _, priority, err := q.pop(nil)
+		if err != nil || node != int32(i) || priority != float64(i+1) {
+			t.Fatalf("pop %d: node %d priority %v err %v", i, node, priority, err)
+		}
+	}
+	if !q.empty() || guard.used != 0 {
+		t.Fatalf("remaining items: %d, charged: %d", len(q.items)-1, guard.used)
+	}
+}
+
+func TestSearchQueuePriorityBits(t *testing.T) {
+	for _, special := range []float64{0, math.Copysign(0, -1), -1, math.Inf(-1), math.SmallestNonzeroFloat64, math.Inf(1)} {
+		var q searchPriorityQueue
+		var ref referenceHeap
+		for i := range 96 {
+			v := [...]float64{math.Inf(1), 0, math.SmallestNonzeroFloat64, 1, math.Nextafter(1, 2), math.MaxFloat64}[i%6]
+			if i == 40 {
+				v = special
+			}
+			if _, err := q.push(v, int32(i), false, nil); err != nil {
+				t.Fatal(err)
+			}
+			ref.push(v, uint64(i))
+		}
+		if q.useFloatOrder != math.Signbit(special) {
+			t.Fatalf("wrong comparison path for %v", special)
+		}
+		for !q.empty() {
+			want := ref.pop()
+			node, _, p, err := q.pop(nil)
+			if err != nil || uint64(node) != want.order || math.Float64bits(p) != math.Float64bits(want.priority) {
+				t.Fatalf("with %v, got node %d priority %v err %v, want node %d priority %v", special, node, p, err, want.order, want.priority)
+			}
+		}
+		q.reset()
+		if q.useFloatOrder {
+			t.Fatal("leaked comparison mode")
+		}
+	}
+}

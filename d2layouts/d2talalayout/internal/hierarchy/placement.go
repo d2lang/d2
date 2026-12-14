@@ -285,9 +285,11 @@ func (p Placement) placeNodesInHierarchy(ctx context.Context, g *layoutgraph.Gra
 			return err
 		}
 	} else {
+		var verify func()
 		var probe *KeywordOrderProbe
 		var initialOrder hierarchyOrderSnapshot
 		if keyword {
+			verify = beginOrderCheck(ctx, byLevel)
 			if probe = keywordOrderProbe(ctx); probe != nil {
 				initialOrder = snapshotHierarchyOrder(byLevel)
 			}
@@ -307,6 +309,9 @@ func (p Placement) placeNodesInHierarchy(ctx context.Context, g *layoutgraph.Gra
 				return err
 			}
 			probe.CanDiffer = fewer
+		}
+		if verify != nil {
+			verify()
 		}
 	}
 	if err := p.placeAndAlignLevels(ctx, g, byLevel); err != nil {

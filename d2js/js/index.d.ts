@@ -111,6 +111,8 @@ export interface CompileOptions extends RenderOptions {
   animateDuration?: number;
   /** Layout engine to use [default: 'dagre'] */
   layout?: "dagre" | "elk" | "tala";
+  /** Reuse up to four recent TALA layouts for single-board edits in this instance. Disabled by default. */
+  layoutCache?: boolean;
   /** A byte array containing .ttf file to use for the regular font. If none provided, Source Sans Pro Regular is used. */
   fontRegular?: Uint8Array;
   /** A byte array containing .ttf file to use for the italic font. If none provided, Source Sans Pro Italic is used. */
@@ -251,9 +253,14 @@ export type ImagePosition =
   | "bottom-center"
   | "bottom-right";
 
+export type PortSide = "auto" | "left" | "right" | "top" | "bottom";
+export type PortMarker = "square" | "tab" | "none";
+
 export type Shape = (Class | SQLTable | Text) & ShapeBase;
 
 export interface ShapeBase {
+  /** Named endpoint on its owner's boundary. Connections reference this shape's id. */
+  portMarker?: PortMarker;
   /** Timeline role for an opt-in sequence diagram. */
   sequenceRole?:
     | "container"
@@ -617,6 +624,8 @@ export interface Edge {
 }
 
 export interface Attributes {
+  /** Declared port options including defaults. An automatically placed port retains "auto". */
+  port?: { side: PortSide; marker: PortMarker };
   sequence?: {
     numbered?: boolean;
     /** Selected message numbering style. Defaults to paired and is omitted when disabled. */
