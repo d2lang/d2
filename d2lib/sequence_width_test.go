@@ -161,6 +161,33 @@ pool.Ledger -> pool.API: OK`
 	}
 }
 
+func TestSequenceWidthRelaxesOnlyDefaultSpacing(t *testing.T) {
+	const src = `shape: sequence-diagram
+UI -> API: Get
+API -> DB: Read
+DB -> API: Row {style.stroke-dash: 3}
+API -> UI: OK {style.stroke-dash: 3}`
+	natural, _, _ := sequenceAtWidth(t, src, CompileOptions{})
+	opts := CompileOptions{SequenceWidth: go2.Pointer(int64(320))}
+	fit, _, warnings := sequenceAtWidth(t, src, opts)
+	if len(warnings) != 0 || sequencePixels(fit) > 320 || sequencePixels(fit) < 319 || sequencePixels(natural) <= 320 {
+		t.Fatalf("unexpected widths: natural %d, requested 320, got %d with %v", sequencePixels(natural), sequencePixels(fit), warnings)
+	}
+	for i, e := range fit.Connections {
+		if e.WrappedLabel != "" || e.FontSize != natural.Connections[i].FontSize || e.Route[0].Y != natural.Connections[i].Route[0].Y {
+			t.Fatalf("spacing change altered message %s", e.ID)
+		}
+	}
+	for _, setting := range []string{"grid-gap", "horizontal-gap"} {
+		s := src + "\n" + setting + ": 80"
+		want, _, _ := sequenceAtWidth(t, s, CompileOptions{})
+		got, _, warnings := sequenceAtWidth(t, s, opts)
+		if len(warnings) != 1 || sequencePixels(got) != sequencePixels(want) {
+			t.Errorf("%s override ignored: width %d, expected %d with one warning, got %v", setting, sequencePixels(got), sequencePixels(want), warnings)
+		}
+	}
+}
+
 func TestSequenceWidthImpossible(t *testing.T) {
 	const src = `shape: sequence-diagram
 App -> API: /v1/exports/leave-this-opaque-identifier-alone

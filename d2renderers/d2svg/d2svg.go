@@ -1905,6 +1905,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 	// Closes the class=shape
 	writer.buf.WriteString(`</g>`)
 
+	var titleIcon string
 	if targetShape.Icon != nil && targetShape.Type != d2target.ShapeImage && targetShape.Opacity != 0 {
 		icon := targetShape.IconBounds(s)
 		tl := icon.TopLeft
@@ -1920,7 +1921,12 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 		if targetShape.IconBorderRadius != 0 {
 			attributes = append(attributes, svg.Attr("clip-path", fmt.Sprintf("inset(0 round %dpx)", targetShape.IconBorderRadius)))
 		}
-		fmt.Fprint(writer, svg.EmptyElement("image", attributes...))
+		image := svg.EmptyElement("image", attributes...)
+		if targetShape.HasSequenceTitleIcon() && targetShape.Label != "" && targetShape.LabelFill != "" {
+			titleIcon = image // Paint above the tab fill on the caption layer.
+		} else {
+			fmt.Fprint(writer, image)
+		}
 	}
 
 	if targetShape.Label != "" && targetShape.Opacity != 0 {
@@ -1951,6 +1957,9 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 			rect.Width, rect.Height = tab.Width, tab.Height
 			rect.Fill = targetShape.LabelFill
 			writer.element(rect)
+		}
+		if titleIcon != "" {
+			fmt.Fprint(writer, titleIcon)
 		}
 		if labelPosition.IsBorder() && !targetShape.HasSequenceFrameTitle() {
 			if sketch {

@@ -744,6 +744,10 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 
 	if edge.LabelPosition != nil {
 		connection.LabelPosition = *edge.LabelPosition
+		// With no text, a wait's automatic position belongs to its icon.
+		if edge.IconPosition == nil && edge.Attributes.LabelPosition == nil && !connection.HasLabel() && connection.HasStaticIcon() && edge.IsSequenceSeparator() {
+			connection.IconPosition = *edge.LabelPosition
+		}
 	}
 	if edge.LabelPercentage != nil {
 		connection.LabelPercentage = float64(float32(*edge.LabelPercentage))

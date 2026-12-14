@@ -37,8 +37,9 @@ type FitOptions struct {
 func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, constantNears []*d2graph.Graph) error {
 	sequenceEdges := g.Edges
 	reset := beforeLayout(g)
+	step := int(defaultLaneStep)
 	layout := func() (int64, error) {
-		if err := Layout(ctx, g); err != nil {
+		if err := layoutStep(ctx, g, float64(step)); err != nil {
 			return 0, err
 		}
 		if err := d2near.Layout(ctx, g, constantNears); err != nil {
@@ -53,6 +54,28 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 	natural, err := layout()
 	if err != nil || natural <= opts.Width {
 		return err
+	}
+	// Relax only the preferred center distance before introducing any
+	// line breaks. The lane solver still enforces the normal clearance
+	// for actors, spans, and messages, even at a preferred step of zero.
+	if g.Root.HorizontalGap == nil && g.Root.GridGap == nil {
+		tryStep := func(n int) (int64, error) {
+			reset()
+			step = n
+			return layout()
+		}
+		natural, err = tryStep(0)
+		if err != nil {
+			return err
+		}
+		if natural <= opts.Width {
+			best, err := widestFit(defaultLaneStep, opts.Width, tryStep)
+			if err != nil {
+				return err
+			}
+			_, err = tryStep(best)
+			return err
+		}
 	}
 	var messages []messageLines
 	upper := 0
@@ -112,18 +135,11 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 		_, err = layout()
 		return err
 	}
-	lo, hi := 0, upper
-	for lo+1 < hi {
-		mid := lo + (hi-lo)/2
-		width, err := trial(mid, false)
-		if err != nil {
-			return err
-		}
-		if width <= target {
-			lo = mid
-		} else {
-			hi = mid
-		}
+	lo, err := widestFit(upper, target, func(limit int) (int64, error) {
+		return trial(limit, false)
+	})
+	if err != nil {
+		return err
 	}
 	if _, err = trial(lo, false); err != nil {
 		return err
@@ -149,6 +165,26 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 		_, err = trial(lo, false)
 	}
 	return err
+}
+
+// The minimum already fits, and the natural layout at upper does not.
+// Keep the largest measured fit even if changing an activation caption's
+// side makes widths locally nonmonotonic.
+func widestFit(upper int, target int64, trial func(int) (int64, error)) (int, error) {
+	lo := 0
+	for lo+1 < upper {
+		mid := lo + (upper-lo)/2
+		width, err := trial(mid)
+		if err != nil {
+			return 0, err
+		}
+		if width <= target {
+			lo = mid
+		} else {
+			upper = mid
+		}
+	}
+	return lo, nil
 }
 
 // A trial starts from measured geometry. Keep object identities and references

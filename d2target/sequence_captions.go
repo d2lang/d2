@@ -10,9 +10,17 @@ import (
 )
 
 const (
-	SequenceFrameRadius  = 8
-	SequenceTitlePadding = 8
+	SequenceFrameRadius    = 8
+	SequenceTitlePadding   = 8
+	SequenceTitleIconSize  = 20
+	SequenceTitleIconWidth = SequenceTitleIconSize + 6 // Includes the gap before the text.
 )
+
+// HasSequenceTitleIcon pairs an unpositioned group icon with its title.
+// An explicit icon.near uses ordinary shape icon placement.
+func (s *Shape) HasSequenceTitleIcon() bool {
+	return s.SequenceRole == "group" && s.Icon != nil && s.IconPosition == ""
+}
 
 // HasSequenceFrameTitle includes explicitly centered titles on both actor
 // and message groups. Each group needs a mask local to its own border.
@@ -32,6 +40,7 @@ func (s *Shape) SequenceFrameMask(sketch bool) (geo.Box, SequenceLabelGap) {
 	margin := half + 4
 	backing := geo.Box{TopLeft: geo.NewPoint(x-margin, y-margin), Width: float64(s.Width) + 2*margin, Height: float64(s.Height) + 2*margin}
 	gap := geo.Box{TopLeft: geo.NewPoint(tl.X-SequenceTitlePadding, y-half), Width: float64(s.LabelWidth) + 2*SequenceTitlePadding, Height: 2 * half}
+	s.includeTitleIcon(&gap)
 	return backing, SequenceLabelGap{Box: gap, Opacity: 1}
 }
 
@@ -61,7 +70,17 @@ func (s *Shape) LabelFillBox(text *geo.Point) geo.Box {
 	} else if s.SequenceRole == "branch" {
 		pad = 2
 	}
-	return geo.Box{TopLeft: geo.NewPoint(text.X-pad, text.Y-pad), Width: float64(s.LabelWidth) + 2*pad, Height: float64(s.LabelHeight) + 2*pad}
+	box := geo.Box{TopLeft: geo.NewPoint(text.X-pad, text.Y-pad), Width: float64(s.LabelWidth) + 2*pad, Height: float64(s.LabelHeight) + 2*pad}
+	s.includeTitleIcon(&box)
+	return box
+}
+
+// Both the frame's border gap and the tab backdrop extend over the icon.
+func (s *Shape) includeTitleIcon(box *geo.Box) {
+	if s.HasSequenceTitleIcon() {
+		box.TopLeft.X -= SequenceTitleIconWidth
+		box.Width += SequenceTitleIconWidth
+	}
 }
 
 // SequenceActivationZIndex is the layer for activation bars. Frame captions

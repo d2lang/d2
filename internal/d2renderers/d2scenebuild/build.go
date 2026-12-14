@@ -381,7 +381,7 @@ func (b *builder) preflightShape(targetShape d2target.Shape) error {
 		}
 		if targetShape.Icon != nil && targetShape.Type != d2target.ShapeImage {
 			position := label.FromString(targetShape.IconPosition)
-			if !position.IsShapePosition() {
+			if !position.IsShapePosition() && !targetShape.HasSequenceTitleIcon() {
 				return invalidField(object, "iconPosition", targetShape.IconPosition, "must identify a supported icon position")
 			}
 		}
@@ -1076,7 +1076,7 @@ func (b *builder) buildShapeWithCaption(targetShape d2target.Shape, borders bord
 	if err != nil {
 		return nil, err
 	}
-	if icon != nil {
+	if icon != nil && (targetShape.Label == "" || !targetShape.HasSequenceTitleIcon()) {
 		group.Children = append(group.Children, icon)
 	}
 
@@ -1103,6 +1103,9 @@ func (b *builder) buildShapeWithCaption(targetShape d2target.Shape, borders bord
 			})
 			backdrop.ID = targetShape.ID + ":label-fill"
 			textNodes = append([]*d2scene.Node{backdrop}, textNodes...)
+		}
+		if targetShape.HasSequenceTitleIcon() {
+			textNodes = append(textNodes, icon)
 		}
 		if caption == nil {
 			group.Children = append(group.Children, textNodes...)

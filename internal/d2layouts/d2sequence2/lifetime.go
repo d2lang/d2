@@ -72,13 +72,28 @@ func (d *diagram) placeBoundaries() {
 	}
 }
 
-func (d *diagram) attachBoundary(o *d2graph.Object, point, neighbor *geo.Point) {
-	if neighbor.X < o.Center().X {
-		point.X = o.TopLeft.X
-	} else {
-		point.X = o.TopLeft.X + o.Width
+// A label or icon on the arrival side is part of the new header. Use the
+// same margin for the lane distance and for clipping the creation arrow.
+func boundaryMargin(o *d2graph.Object, fromLeft bool) float64 {
+	if o.SequenceLifetimeEvent() != "create" {
+		return 0
 	}
-	if o.SequenceLifetimeEvent() == "create" {
+	margin, _ := o.Parent.Spacing()
+	if fromLeft {
+		return margin.Left
+	}
+	return margin.Right
+}
+
+func (d *diagram) attachBoundary(o *d2graph.Object, point, neighbor *geo.Point) {
+	fromLeft := neighbor.X < o.Center().X
+	margin := boundaryMargin(o, fromLeft)
+	if fromLeft {
+		point.X = o.TopLeft.X - margin
+	} else {
+		point.X = o.TopLeft.X + o.Width + margin
+	}
+	if margin == 0 && o.SequenceLifetimeEvent() == "create" {
 		point.X = shape.TraceToShapeBorder(d.owner[o].ToShape(), point, geo.NewPoint(neighbor.X, point.Y)).X
 	}
 }

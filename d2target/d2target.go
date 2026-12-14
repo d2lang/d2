@@ -709,7 +709,7 @@ func (diagram *Diagram) shapeInkBounds(targetShape *Shape) (x1, y1, x2, y2 int) 
 	}
 
 	iconPosition := label.FromString(targetShape.IconPosition)
-	if targetShape.Icon != nil && targetShape.Type != ShapeImage && (iconPosition.IsOutside() || iconPosition.IsBorder()) {
+	if targetShape.Icon != nil && targetShape.Type != ShapeImage && (iconPosition.IsOutside() || iconPosition.IsBorder() || targetShape.HasSequenceTitleIcon()) {
 		box := geo.NewBox(geo.NewPoint(float64(targetShape.Pos.X), float64(targetShape.Pos.Y)), float64(targetShape.Width), float64(targetShape.Height))
 		s := shape.NewShape(DSL_SHAPE_TO_SHAPE_TYPE[targetShape.Type], box)
 		if targetShape.Type == ShapeCloud && targetShape.ContentAspectRatio != nil {
@@ -1164,6 +1164,12 @@ func (s *Shape) LabelTopLeft(position label.Position, box *geo.Box) *geo.Point {
 	if b := s.MotionLabelBox; b != nil {
 		box = s.InsideLabelBox(s.geometry(b.Point, b.Width, b.Height), position)
 	}
+	// Anchor the title and its icon together, then return the start of the text.
+	if s.HasSequenceTitleIcon() {
+		pt := position.GetPointOnBox(box, label.PADDING, float64(s.LabelWidth)+SequenceTitleIconWidth, float64(s.LabelHeight))
+		pt.X += SequenceTitleIconWidth
+		return pt
+	}
 	return position.GetPointOnBox(box, label.PADDING, float64(s.LabelWidth), float64(s.LabelHeight))
 }
 
@@ -1598,7 +1604,7 @@ func (c *Connection) GetIconPosition() *geo.Point {
 	point, _ := label.FromString(c.IconPosition).GetPointOnRoute(
 		c.Route,
 		c.StrokeWidth,
-		-1,
+		c.LabelPercentage,
 		size,
 		size,
 	)
@@ -2038,6 +2044,18 @@ func (s *Shape) OuterLabelBox(box *geo.Box) *geo.Box {
 
 // IconBounds returns the rendered icon rectangle for a shape with an icon.
 func (s *Shape) IconBounds(outline shape.Shape) *geo.Box {
+	if s.HasSequenceTitleIcon() {
+		const size = SequenceTitleIconSize
+		if s.Label == "" {
+			pt := label.InsideTopCenter.GetPointOnBox(outline.GetBox(), label.PADDING, size, size)
+			return geo.NewBox(pt, size, size)
+		}
+		pos := label.FromString(s.LabelPosition)
+		pt := s.LabelTopLeft(pos, s.LabelBox(pos, outline))
+		pt.X -= SequenceTitleIconWidth
+		pt.Y += (float64(s.LabelHeight) - size) / 2
+		return geo.NewBox(pt, size, size)
+	}
 	position := label.FromString(s.IconPosition)
 	var box *geo.Box
 	if position.IsOutside() {
