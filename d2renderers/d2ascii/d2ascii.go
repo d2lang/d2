@@ -162,7 +162,9 @@ func (a *ASCIIartist) calculateExtendedBounds(diagram *d2target.Diagram) (tl, br
 	tl, br = diagram.NestedBoundingBox()
 
 	for _, conn := range diagram.Connections {
-		if conn.Label != "" && len(conn.Route) > 1 {
+		// NestedBoundingBox already includes a Markdown message's measured
+		// viewport. Its raw source (including URLs) is never drawn.
+		if conn.Label != "" && len(conn.Route) > 1 && !(conn.SequenceRole == "message" && conn.Language == "markdown") {
 			maxDiff := 0.0
 			bestX := 0.0
 			width, height := a.labelGridSize(conn.Label)
@@ -601,7 +603,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			if at == nil {
 				continue
 			}
-			x, y := a.sequenceCaptionCell(s.Text, at, xOffset, yOffset)
+			x, y := a.sequenceCaptionCell(s.Text, asciicanvas.Caption{Text: s.Label}, at, xOffset, yOffset)
 			if strings.HasPrefix(s.LabelPosition, "INSIDE_TOP_") {
 				_, border := a.calibrateXY(0, float64(s.Pos.Y+yOffset))
 				y = max(y, int(border)+1)
@@ -626,17 +628,26 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		}
 	}
 	for i, c := range diagram.Connections {
-		c.Label = c.PlainCaption()
-		if c.SequenceRole != "message" || c.Opacity == 0 || c.Label == "" || !color.PaintVisibleThroughout(c.GetFontColor()) || len(c.Route) < 2 {
+		if c.SequenceRole != "message" || c.Opacity == 0 || !c.HasLabel() || !color.PaintVisibleThroughout(c.GetFontColor()) || len(c.Route) < 2 {
 			continue
 		}
 		at := c.GetLabelTopLeft()
 		if at == nil {
 			continue
 		}
-		x, y := a.sequenceCaptionCell(c.Text, at, xOffset, yOffset)
+		var caption asciicanvas.Caption
+		if c.Language == "markdown" {
+			visible, err := a.markdownCaption(&c)
+			if err != nil {
+				return nil, err
+			}
+			caption = asciicanvas.Caption{Text: visible, DisplayWidth: true}
+		} else {
+			caption.Text = c.PlainCaption()
+		}
+		x, y := a.sequenceCaptionCell(c.Text, caption, at, xOffset, yOffset)
 		if isDottedSeparator(&c) {
-			a.drawSeparatorCaption(x, y, &c)
+			a.drawSeparatorCaption(x, y, &c, caption)
 			continue
 		}
 		// Preserve the chosen side of the wire even when the text and wire
@@ -661,7 +672,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		}
 		insertAt := y
 		if above {
-			y = min(y, int(top)-strings.Count(c.Label, "\n")-1)
+			y = min(y, int(top)-strings.Count(caption.Text, "\n")-1)
 			insertAt = int(top)
 		} else if below {
 			y = max(y, int(bottom)+1)
@@ -670,10 +681,10 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		// An outside caption may span more terminal cells than its measured
 		// text box. Insert any extra rows against its own wire so it cannot
 		// cover a header, another arrow, or a previous message's caption.
-		if a.sequenceCaptionCollides(x, y, c.Label, above || below) {
-			a.canvas.DrawLabelAbove(x, insertAt, c.Label)
+		if a.sequenceCaptionCollides(x, y, caption, above || below) {
+			a.canvas.DrawCaptionAbove(x, insertAt, caption)
 		} else {
-			a.canvas.DrawLabel(x, y, c.Label)
+			a.canvas.DrawCaption(x, y, caption)
 		}
 	}
 	return a.canvas.ToByteArrayContext(ctx, a.chars, opts.MaxCells)
@@ -688,21 +699,21 @@ func isDottedSeparator(c *d2target.Connection) bool {
 		(!c.HasLabel() || label.FromString(c.LabelPosition).IsOnEdge())
 }
 
-func (a *ASCIIartist) drawSeparatorCaption(x, y int, c *d2target.Connection) {
+func (a *ASCIIartist) drawSeparatorCaption(x, y int, c *d2target.Connection, caption asciicanvas.Caption) {
 	// Leave one empty cell on either side of the inline caption.
-	caption := " " + strings.ReplaceAll(c.Label, "\n", " \n ") + " "
+	caption.Text = " " + strings.ReplaceAll(caption.Text, "\n", " \n ") + " "
 	x--
 	// A proportional caption can occupy more cells on a terminal. Keep
 	// the rule intact if the caption would consume it or cover an actor.
 	columns, _ := a.calibrateXY(math.Abs(c.Route[1].X-c.Route[0].X), 0)
-	lines := strings.Split(caption, "\n")
+	lines := strings.Split(caption.Text, "\n")
 	row := y + len(lines)/2
 	width := 0
 	for _, line := range lines {
-		width = max(width, utf8.RuneCountInString(line))
+		width = max(width, caption.LineWidth(line))
 	}
 	if width >= int(columns)-1 {
-		a.canvas.DrawLabelAbove(max(0, x), row, caption)
+		a.canvas.DrawCaptionAbove(max(0, x), row, caption)
 		return
 	}
 	// Slide the caption within its own gap before adding an extra row.
@@ -720,32 +731,39 @@ func (a *ASCIIartist) drawSeparatorCaption(x, y int, c *d2target.Connection) {
 		x = max(left, min(x, right-width))
 	}
 	for i, line := range lines {
-		for j := range utf8.RuneCountInString(line) {
+		for j := range caption.LineWidth(line) {
 			cell := a.canvas.Get(x+j, y+i)
 			if cell != " " && cell != a.chars.Dot() {
-				a.canvas.DrawLabelAbove(max(0, x), row, caption)
+				a.canvas.DrawCaptionAbove(max(0, x), row, caption)
 				return
 			}
 		}
 	}
-	a.canvas.DrawLabel(x, y, caption)
+	a.canvas.DrawCaption(x, y, caption)
 }
 
 // Center the terminal glyphs in the same measured text box as the graphical
 // exports. A fixed-width cell and a proportional SVG glyph have different widths.
-func (a *ASCIIartist) sequenceCaptionCell(text d2target.Text, topLeft *geo.Point, xOffset, yOffset int) (int, int) {
+func (a *ASCIIartist) sequenceCaptionCell(text d2target.Text, caption asciicanvas.Caption, topLeft *geo.Point, xOffset, yOffset int) (int, int) {
 	x, y := a.calibrateXY(topLeft.X+float64(xOffset)+float64(text.LabelWidth)/2, topLeft.Y+float64(yOffset)+float64(text.LabelHeight)/2)
-	lines := strings.Split(text.Label, "\n")
+	lines := strings.Split(caption.Text, "\n")
 	width := 0
 	for _, line := range lines {
-		width = max(width, utf8.RuneCountInString(line))
+		width = max(width, caption.LineWidth(line))
 	}
-	return int(x) - width/2, int(y) - len(lines)/2
+	left := int(x) - width/2
+	if caption.DisplayWidth {
+		left = max(0, min(left, a.canvas.Width()-width))
+	}
+	return left, int(y) - len(lines)/2
 }
 
-func (a *ASCIIartist) sequenceCaptionCollides(x, y int, text string, outside bool) bool {
-	for i, line := range strings.Split(text, "\n") {
-		for j := range utf8.RuneCountInString(line) {
+func (a *ASCIIartist) sequenceCaptionCollides(x, y int, caption asciicanvas.Caption, outside bool) bool {
+	for i, line := range strings.Split(caption.Text, "\n") {
+		if caption.DisplayWidth && (y+i < 0 || y+i >= a.canvas.Height()) {
+			return true
+		}
+		for j := range caption.LineWidth(line) {
 			cell := a.canvas.Get(x+j, y+i)
 			if outside && cell != "" && cell != " " && cell != a.chars.Vertical() {
 				return true
