@@ -174,36 +174,50 @@ func edgeRefsWithin(refs []*EdgeReference, site *fieldOrder) []*EdgeReference {
 // Multiple endpoints of the same key use
 // their literal position as a tiebreaker. Later style overrides do not move them.
 func DeclarationOrder(n Node) ([]uint64, int) {
+	return declarationOrder(n, false)
+}
+
+// BranchDeclarationOrder prefers the branch declaration over property
+// references so an early style cannot move an empty branch on the timeline.
+func BranchDeclarationOrder(f *Field) ([]uint64, int) {
+	return declarationOrder(f, true)
+}
+
+func declarationOrder(n Node, branch bool) ([]uint64, int) {
 	best := make([]uint64, 0, 4)
 	var pos d2ast.Position
-	var found, explicit bool
-	var index int
-	consider := func(i int, r Reference, order fieldOrder) {
+	priority, index := -1, 0
+	consider := func(i int, r Reference, order fieldOrder, direct bool) {
 		if r.AST() == nil || r.Context().Key == nil {
 			return
 		}
-		authored := !r.DueToGlob() && r.Context().Key.EdgeIndex == nil
+		rank := 0
+		if !r.DueToGlob() && r.Context().Key.EdgeIndex == nil {
+			rank = 1
+			if direct {
+				rank = 2
+			}
+		}
 		var buf [4]uint64
 		path := order.path(buf[:0], true)
 		cmp := slices.Compare(path, best)
 		at := r.AST().GetRange().Start
-		if !found || authored && !explicit ||
-			authored == explicit && (cmp < 0 || cmp == 0 && at.Before(pos)) {
+		if rank > priority || rank == priority && (cmp < 0 || cmp == 0 && at.Before(pos)) {
 			best = append(best[:0], path...)
-			pos, found, explicit, index = at, true, authored, i
+			pos, priority, index = at, rank, i
 		}
 	}
 	switch n := n.(type) {
 	case *Field:
 		for i, ref := range n.References {
-			consider(i, ref, ref.order)
+			consider(i, ref, ref.order, branch && ref.Primary())
 		}
 	case *Edge:
 		for i, ref := range n.References {
-			consider(i, ref, ref.order)
+			consider(i, ref, ref.order, false)
 		}
 	}
-	if !found {
+	if priority < 0 {
 		return nil, 0
 	}
 	// Positive order components keep a parent declaration ahead of children

@@ -1036,7 +1036,12 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconSty
 		obj.Label.MapKey = f.LastPrimaryKey()
 	}
 	if obj.OuterSequenceDiagram().IsSequenceDiagramV2() {
-		obj.SequenceOrder, obj.SequenceDeclarationIndex = d2ir.DeclarationOrder(f)
+		if parent.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && len(f.References) > 1 &&
+			c.sequenceShapeValue(d2ir.ParentMap(f), true) == "true" {
+			obj.SequenceOrder, obj.SequenceDeclarationIndex = d2ir.BranchDeclarationOrder(f)
+		} else {
+			obj.SequenceOrder, obj.SequenceDeclarationIndex = d2ir.DeclarationOrder(f)
+		}
 	}
 	for i, fr := range f.References {
 		if c.stopped() {
@@ -1754,7 +1759,7 @@ func (c *compiler) compileEdge(obj *d2graph.Object, e *d2ir.Edge) {
 	if obj.IsSequenceDiagramV2() || obj.OuterSequenceDiagram().IsSequenceDiagramV2() {
 		edge.SequenceOrder, edge.SequenceDeclarationIndex = d2ir.DeclarationOrder(e)
 	}
-	for _, er := range e.References {
+	for i, er := range e.References {
 		if c.stopped() {
 			return
 		}
@@ -1769,6 +1774,17 @@ func (c *compiler) compileEdge(obj *d2graph.Object, e *d2ir.Edge) {
 		}
 		if scopeObjIDA, ok := c.sequenceScope(er); ok {
 			r.ScopeObj = edge.Src.Graph.Root.EnsureChild(scopeObjIDA)
+		}
+		// Qualified endpoints can share a frame deeper than the lexical
+		// scope. Use their original common path so this also works between
+		// spans of a hoisted actor. Never widen a parent-relative reference.
+		if key := e.SequenceKey; key != nil && key.Key != nil &&
+			i == edge.SequenceDeclarationIndex && obj != r.ScopeObj {
+			owner := c.sequenceScopes[sequencePathKey(key.Key.IDA())]
+			frame := obj.Graph.Root.EnsureChild(owner)
+			if (frame.IsSequenceDiagramGroup() || frame.IsSequenceDiagramBranch()) && frame.IsDescendantOf(r.ScopeObj) {
+				r.ScopeObj = frame
+			}
 		}
 		edge.References = append(edge.References, r)
 	}
