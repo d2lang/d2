@@ -251,11 +251,15 @@ test("decision titles and visible links survive a sequence round trip", async ()
     const { diagram, renderOptions } = await d2.compile(
       `shape: sequence-diagram
 API.hold: Manual review {shape: page; style.opacity: 0; link: https://example.org/audit}
+User -> API: Approve {style.opacity: 0; link: https://example.org/approval}
+User -- API: "" {icon.shape: diamond; link: https://example.org/status}
 API -> User: Receipt {link: https://example.org/receipt; style.font-color: "#ffecb8"}`,
       { themeID: 200 }
     );
     const svg = await d2.render(JSON.parse(JSON.stringify(diagram)), renderOptions);
     expect(svg).not.toContain("https://example.org/audit");
+    expect(svg).not.toContain("https://example.org/approval");
+    expect(svg).toContain('<a href="https://example.org/status"');
     expect(svg).toContain("https://example.org/receipt");
     expect(svg).toMatch(
       /<text [^>]*fill="#ffecb8"[^>]*text-underline[^>]*>Receipt<\/text>/
