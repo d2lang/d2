@@ -566,6 +566,15 @@ func (d *diagram) reserveSpanExtents() {
 			continue
 		}
 		end := last[s]
+		if e := d.timeline[start].edge; e != nil && spanAppendixWidth(s) > 0 {
+			// An activation's first attachment occupies the side facing
+			// the other participant. A self-call always bends right.
+			peer := d.owner[e.Src]
+			if peer == d.owner[s] {
+				peer = d.owner[e.Dst]
+			}
+			s.SequenceAppendixLeft = d.rank[peer] >= d.rank[d.owner[s]]
+		}
 		top, bottom := 0., 0.
 		for p := s; p != nil && p != d.owner[s]; p = p.Parent {
 			if _, span := d.depth[p]; !span {
@@ -582,6 +591,9 @@ func (d *diagram) reserveSpanExtents() {
 				}
 			}
 			if first[p] == start {
+				if spanAppendixWidth(p) > 0 {
+					t = max(t, spanPadding+d2target.AppendixIconRadius)
+				}
 				top += t
 			}
 			if last[p] == end {
@@ -738,6 +750,13 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) (left, ri
 		w := spanWidth + float64(d.depth[s])*spanWidth/2
 		left[i] = max(left[i], w, halfWidth-offset)
 		right[i] = max(right[i], w, halfWidth+offset)
+		if width := spanAppendixWidth(s); width > 0 {
+			if s.SequenceAppendixLeft {
+				left[i] = max(left[i], halfWidth-offset+width)
+			} else {
+				right[i] = max(right[i], halfWidth+offset+width)
+			}
+		}
 		if s.Label.Value != "" {
 			// Reserve the side where the caption actually paints. A right-hand
 			// caption must not also separate the actor from its left neighbor.
@@ -1354,6 +1373,13 @@ func (d *diagram) placeSpans() {
 		if s.HeightAttr != nil {
 			h = math.Max(h, gap(s.HeightAttr, h))
 		}
+		if width := spanAppendixWidth(s); width > 0 {
+			if s.SequenceAppendixLeft {
+				bar.left = max(bar.left, width)
+			} else {
+				bar.right = max(bar.right, width)
+			}
+		}
 		bar.left += w / 2
 		bar.right += w / 2
 		s.Box = geo.NewBox(geo.NewPoint(d.owner[s].Center().X+d.spanOffsetX(s)-w/2, minY), w, h)
@@ -1767,6 +1793,9 @@ func objectBounds(o *d2graph.Object) bounds {
 	b.minY -= margin.Top
 	b.maxX += margin.Right
 	b.maxY += margin.Bottom
+	if w := spanAppendixWidth(o); w > 0 && o.IsSequenceDiagramSpan() {
+		b.include(spanAppendixBounds(o, w, o.SequenceAppendixLeft))
+	}
 	if o.HasLabel() && o.LabelPosition != nil {
 		pos := label.FromString(*o.LabelPosition)
 		if o.Attributes.LabelPosition != nil && !pos.IsBorder() && !pos.IsOutside() && o.Shape.Value != "" && o.SequenceDiagramActor() != nil {

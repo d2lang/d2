@@ -267,6 +267,10 @@ export interface ShapeBase {
     | "event"
     | "delete"
     | "repeat";
+  /** Participant ID whose tooltip and link footnotes this repeated header reuses. */
+  sequenceRepeatOf?: string;
+  /** Dock the activation's tooltip and link icons to the left. */
+  sequenceAppendixLeft?: boolean;
   /** Display-only line breaks for a plain sequence note. The label retains the original text. */
   wrappedLabel?: string;
   /** Add to pos for a continuous translation. A zero offset marks a whole-unit sample. */
@@ -583,6 +587,8 @@ export interface GraphObject {
   id_val: string;
   /** Implicit create or delete endpoint on a v2 sequence timeline. */
   sequenceBoundary?: boolean;
+  /** Dock the activation's tooltip and link icons to the left. */
+  sequenceAppendixLeft?: boolean;
   references?: ObjectReference[];
   box?: {
     TopLeft?: { x: number; y: number } | null;

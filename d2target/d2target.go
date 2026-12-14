@@ -687,9 +687,15 @@ func (diagram *Diagram) shapeInkBounds(targetShape *Shape) (x1, y1, x2, y2 int) 
 			y1 = go2.Min(y1, tooltipMinY)
 			x2 = go2.Max(x2, tooltipMaxX)
 			y2 = go2.Max(y2, tooltipMaxY)
-		} else {
-			y1 = go2.Min(y1, targetShape.Pos.Y-stroke-16)
-			x2 = go2.Max(x2, targetShape.Pos.X+stroke+targetShape.Width+16)
+		}
+		if tip, link, ok := targetShape.SequenceAppendixCenters(); ok {
+			x1 = min(x1, link.X-AppendixIconRadius)
+			x2 = max(x2, tip.X+AppendixIconRadius)
+			y1 = min(y1, tip.Y-AppendixIconRadius)
+			y2 = max(y2, tip.Y+AppendixIconRadius)
+		} else if targetShape.TooltipPosition == "" {
+			y1 = go2.Min(y1, targetShape.Pos.Y-stroke-AppendixIconRadius)
+			x2 = go2.Max(x2, targetShape.Pos.X+stroke+targetShape.Width+AppendixIconRadius)
 		}
 	}
 	if targetShape.Shadow {
@@ -994,9 +1000,12 @@ type Shape struct {
 	Type string `json:"type"`
 
 	// SequenceRole preserves the v2 timeline role independently of shape geometry and paint order.
-	SequenceRole string   `json:"sequenceRole,omitempty"`
-	WrappedLabel string   `json:"wrappedLabel,omitempty"`
-	Classes      []string `json:"classes,omitempty"`
+	SequenceRole string `json:"sequenceRole,omitempty"`
+	// SequenceRepeatOf identifies the participant whose footnotes a repeated header shares.
+	SequenceRepeatOf     string   `json:"sequenceRepeatOf,omitempty"`
+	SequenceAppendixLeft bool     `json:"sequenceAppendixLeft,omitempty"`
+	WrappedLabel         string   `json:"wrappedLabel,omitempty"`
+	Classes              []string `json:"classes,omitempty"`
 
 	// MotionOffset preserves the fractional translation of a sampled shape. Pos
 	// remains the integer coordinate used by layout and static render targets.

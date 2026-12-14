@@ -20,7 +20,7 @@ const (
 	appendixPadSides   = 40
 	appendixSpacer     = 20
 	appendixFontSize   = 16
-	appendixIconRadius = 16
+	appendixIconRadius = d2target.AppendixIconRadius
 )
 
 type appendixRow struct {
@@ -283,6 +283,9 @@ func (b *builder) buildAppendixIcons(layout *appendixLayout, targetShape d2targe
 }
 
 func appendixIconCenters(targetShape d2target.Shape) (tooltip, link *d2scene.Point, err error) {
+	if tip, link, ok := targetShape.SequenceAppendixCenters(); ok {
+		return &d2scene.Point{X: float64(tip.X), Y: float64(tip.Y)}, &d2scene.Point{X: float64(link.X), Y: float64(link.Y)}, nil
+	}
 	geometry := targetGeometry(targetShape)
 	if geometry == nil {
 		return nil, nil, fmt.Errorf("shape geometry is nil")
@@ -441,21 +444,4 @@ func (b *builder) buildAppendix(layout *appendixLayout) (*d2scene.Node, error) {
 		root.Children = append(root.Children, rowNode)
 	}
 	return root, b.ctx.Err()
-}
-
-func appendixIconNumbers(diagram *d2target.Diagram) (tooltips, links []int) {
-	tooltips = make([]int, len(diagram.Shapes))
-	links = make([]int, len(diagram.Shapes))
-	number := 1
-	for index, targetShape := range diagram.Shapes {
-		if targetShape.Tooltip != "" {
-			tooltips[index] = number
-			number++
-		}
-		if targetShape.AppendixLinkText() != "" {
-			links[index] = number
-			number++
-		}
-	}
-	return tooltips, links
 }

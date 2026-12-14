@@ -45,7 +45,7 @@ func captionBounds(o *d2graph.Object, position label.Position) bounds {
 
 // Bars and events rule out automatic caption positions. Keep each event's
 // row as well, so a pinned caption can open space before or after it.
-func (d *diagram) captionObstacles() (obstacles []captionObstacle, fixed []bounds) {
+func (d *diagram) captionObstacles(includeTips bool) (obstacles []captionObstacle, fixed []bounds) {
 	// A nested bar can widen over its parent's caption without moving
 	// to a separate track.
 	for _, s := range d.spans {
@@ -73,6 +73,15 @@ func (d *diagram) captionObstacles() (obstacles []captionObstacle, fixed []bound
 		}
 		c := d2exporter.ToConnection(e, d.graph.Theme)
 		obstacles = messageObstacles(obstacles, &c, i)
+		if includeTips && c.Opacity > 0 {
+			n := len(c.Route) - 1
+			if b, ok := arrowheadBounds(c.Route[1], c.Route[0], c.SrcArrow, c.StrokeWidth); ok {
+				obstacles = append(obstacles, captionObstacle{bounds: b, row: i})
+			}
+			if b, ok := arrowheadBounds(c.Route[n-1], c.Route[n], c.DstArrow, c.StrokeWidth); ok {
+				obstacles = append(obstacles, captionObstacle{bounds: b, row: i})
+			}
+		}
 	}
 	// Frame tabs may cross an activation bar but must not cover its text.
 	for _, g := range d.groups {
@@ -97,6 +106,22 @@ func (d *diagram) captionObstacles() (obstacles []captionObstacle, fixed []bound
 		obstacles = append(obstacles, captionObstacle{b, i, 0})
 	}
 	return obstacles, fixed
+}
+
+// Project the arrowhead onto both axes using the direction of its final leg.
+func arrowheadBounds(a, b *geo.Point, head d2target.Arrowhead, stroke float64) (bounds, bool) {
+	w, h := head.Dimensions(stroke)
+	if w == 0 && h == 0 {
+		return bounds{}, false
+	}
+	length := math.Hypot(b.X-a.X, b.Y-a.Y)
+	if length == 0 {
+		return bounds{}, false
+	}
+	dx, dy := (b.X-a.X)/length, (b.Y-a.Y)/length
+	x, y := b.X-dx*w, b.Y-dy*w
+	rx, ry := math.Abs(dy)*h/2, math.Abs(dx)*h/2
+	return bounds{min(b.X, x) - rx, min(b.Y, y) - ry, max(b.X, x) + rx, max(b.Y, y) + ry}, true
 }
 
 func messageObstacles(obstacles []captionObstacle, c *d2target.Connection, i int) []captionObstacle {
@@ -143,6 +168,84 @@ func (b bounds) overlaps(other bounds) bool {
 	return b.minX < other.maxX && b.maxX > other.minX && b.minY < other.maxY && b.maxY > other.minY
 }
 
+// A link and an unpositioned tooltip each occupy a full circular badge.
+func spanAppendixWidth(s *d2graph.Object) float64 {
+	width := 0.
+	if s.Link != nil && s.Link.Value != "" {
+		width += 2 * d2target.AppendixIconRadius
+	}
+	if s.Tooltip != nil && s.Tooltip.Value != "" && (s.TooltipPosition == nil || s.TooltipPosition.Value == "") {
+		width += 2 * d2target.AppendixIconRadius
+	}
+	if width > 0 {
+		width += label.PADDING
+	}
+	return width
+}
+
+func spanAppendixBounds(s *d2graph.Object, width float64, left bool) bounds {
+	x, y := s.TopLeft.X, s.TopLeft.Y
+	if s.LabelPosition != nil {
+		y += float64(d2target.SequenceAppendixOffset(label.FromString(*s.LabelPosition), s.LabelDimensions.Height))
+	}
+	l, r := x+s.Width+label.PADDING, x+s.Width+width
+	if left {
+		l, r = x-width, x-label.PADDING
+	}
+	return bounds{l, y - d2target.AppendixIconRadius, r, y + d2target.AppendixIconRadius}
+}
+
+func (d *diagram) extendSpanTop(s *d2graph.Object, extra float64, top float64) {
+	if d.captionTop == nil {
+		d.captionTop = make(map[*d2graph.Object]float64)
+	}
+	d.captionTop[s] += extra
+	start := d.timeline[d.spanStart[s]]
+	// A slanted incoming message may already provide some of this room.
+	start.above = max(start.above, start.y-top+extra)
+}
+
+// With simultaneous arrivals both sides can be occupied. Lift the top
+// of the bar only enough to clear the less crowded side, keeping the
+// dispatch and receipt on their original rows.
+func (d *diagram) clearSpanAppendix(s *d2graph.Object, width float64, obstacles []captionObstacle, pinned []bounds) bool {
+	first, ok := d.spanStart[s]
+	if !ok {
+		return false
+	}
+	need := func(left bool) float64 {
+		box := spanAppendixBounds(s, width, left)
+		if slices.ContainsFunc(pinned, box.overlaps) {
+			return math.Inf(1)
+		}
+		var extra float64
+		for _, o := range obstacles {
+			if o.row < first && d.timeline[o.row].y != d.timeline[first].y {
+				continue
+			}
+			if b := o.at(box); box.overlaps(b) {
+				extra = max(extra, box.maxY-b.minY+label.PADDING)
+			}
+		}
+		return math.Ceil(extra)
+	}
+	extra := need(s.SequenceAppendixLeft)
+	if extra == 0 {
+		return false
+	}
+	if other := need(!s.SequenceAppendixLeft); other < extra {
+		s.SequenceAppendixLeft = !s.SequenceAppendixLeft
+		extra = other
+	}
+	if math.IsInf(extra, 1) {
+		return false
+	}
+	if extra > 0 {
+		d.extendSpanTop(s, extra, spanAppendixBounds(s, width, s.SequenceAppendixLeft).minY)
+	}
+	return true
+}
+
 // Try the other side before adding space. Explicit captions get first
 // choice. Nested spans on the same actor can have the very same midpoint,
 // so reserve a side as soon as we place each label.
@@ -170,6 +273,21 @@ func (d *diagram) clearSpanCaptions() bool {
 				}
 			}
 		}
+	}
+	for _, s := range d.spans {
+		width := spanAppendixWidth(s)
+		if width == 0 {
+			continue
+		}
+		if obstacles == nil {
+			obstacles, fixed = d.captionObstacles(true)
+		}
+		if d.clearSpanAppendix(s, width, obstacles, reserved[d.owner[s]]) {
+			changed = true
+		}
+		// Subsequent captions and badges must clear the actual icon stack.
+		box := spanAppendixBounds(s, width, s.SequenceAppendixLeft)
+		obstacles = append(obstacles, captionObstacle{box, d.spanStart[s], 0})
 	}
 	type conflict struct {
 		span *d2graph.Object
@@ -201,7 +319,7 @@ func (d *diagram) clearSpanCaptions() bool {
 			continue
 		}
 		if obstacles == nil {
-			obstacles, fixed = d.captionObstacles()
+			obstacles, fixed = d.captionObstacles(false)
 		}
 		if s.Attributes.LabelPosition != nil {
 			if d.clearEndCaption(s, obstacles) {
@@ -345,11 +463,7 @@ func (d *diagram) clearEndCaption(s *d2graph.Object, obstacles []captionObstacle
 	}
 	extra = math.Ceil(extra)
 	if top {
-		if d.captionTop == nil {
-			d.captionTop = make(map[*d2graph.Object]float64)
-		}
-		d.captionTop[s] += extra
-		d.timeline[first].above += extra
+		d.extendSpanTop(s, extra, box.minY-label.PADDING)
 	} else {
 		d.extendForCaption(s, d.timeline[last], extra)
 	}

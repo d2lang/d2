@@ -405,6 +405,9 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 		repeated.Width, repeated.Height = int(obj.Width), int(obj.Height)
 		repeated.ZIndex, repeated.Level = obj.ZIndex, int(obj.Level())
 		repeated.SequenceRole = "repeat"
+		if repeated.Tooltip != "" || repeated.Link != "" {
+			repeated.SequenceRepeatOf = actor.AbsID()
+		}
 		return repeated
 	}
 	if sequence != nil && obj.IsSequenceDiagramActor() && len(obj.ChildrenArray) > 0 {
@@ -443,6 +446,7 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 			}
 		case obj.IsSequenceDiagramSpan():
 			shape.SequenceRole = "span"
+			shape.SequenceAppendixLeft = obj.SequenceAppendixLeft
 			shape.BorderRadius = 2
 		case obj.IsSequenceDiagramNote():
 			shape.SequenceRole = "note"

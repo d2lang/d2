@@ -1,7 +1,9 @@
 package d2scenebuild_test
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"math"
 	"regexp"
@@ -97,7 +99,29 @@ func TestAppendixCompiledCorpusMatchesSVGGeometry(t *testing.T) {
 		themeID int64
 		script  string
 		rows    int
+		markers []int
 	}{
+		{
+			name: "repeat one reference per actor",
+			script: `shape: sequence-diagram
+shape.mirrored: true
+App: Website {tooltip: Customer checkout}
+API: Orders {tooltip: Order service}
+App -> API: Create order
+mid: {shape: sequence-diagram-checkpoint}
+API -> App: Confirmed`,
+			rows:    2,
+			markers: []int{1, 2, 1, 2, 1, 2},
+		},
+		{
+			name: "activation badges",
+			script: `shape: sequence-diagram
+App -> API.work: Request
+API.work: Handling {link: https://example.org/work; tooltip: Executor}
+API.work -> App: Reply`,
+			rows:    2,
+			markers: []int{2, 1},
+		},
 		{
 			name: "tooltip wider than diagram",
 			script: `x: { tooltip: Total abstinence is easier than perfect moderation }
@@ -147,7 +171,7 @@ style.fill: PaleVioletRed
 				t.Fatal(err)
 			}
 			document, err := d2scenebuild.Build(ctx, diagram, d2scenebuild.Options{
-				ThemeID: &test.themeID, Appendix: true,
+				ThemeID: &test.themeID, Appendix: true, Pad: diagram.Config.Pad,
 				LinkBudget: d2scenebuild.LinkBudget{MaxRegions: 16, MaxStringBytes: 1 << 20},
 			})
 			if err != nil {
@@ -166,6 +190,23 @@ style.fill: PaleVioletRed
 				t.Fatalf("scene dimensions = %vx%v, svg = %vx%v", document.LogicalWidth, document.LogicalHeight, wantWidth, wantHeight)
 			}
 			appendix := document.Root.Children[len(document.Root.Children)-1]
+			if test.markers != nil {
+				var markers []int
+				for _, node := range document.Root.Children {
+					if !sceneMarkerIDPattern.MatchString(node.ID) {
+						continue
+					}
+					markers = append(markers, sceneIconNumber(t, node))
+					c := node.Children[0].Primitive.(d2scene.Ellipse).Center
+					placement := fmt.Sprintf(`transform="translate(%d %d)" class="appendix-icon"`, int(c.X)-d2target.AppendixIconRadius, int(c.Y)-d2target.AppendixIconRadius)
+					if !bytes.Contains(svg, []byte(placement)) {
+						t.Errorf("badge at %v missing in SVG", c)
+					}
+				}
+				if !slices.Equal(markers, test.markers) {
+					t.Fatalf("badges %v, want %v", markers, test.markers)
+				}
+			}
 			if appendix.ID != "appendix" || len(appendix.Children) != test.rows+1 {
 				t.Fatalf("appendix ID/rows = %q/%d, want appendix/%d", appendix.ID, len(appendix.Children)-1, test.rows)
 			}

@@ -16,6 +16,43 @@ const (
 	SequenceTitleIconWidth = SequenceTitleIconSize + 6 // Includes the gap before the text.
 )
 
+// AppendixIconRadius is shared by the SVG badges and their numbered static replacements.
+const AppendixIconRadius = 16
+
+// SequenceAppendixOffset keeps the badges below a pinned top caption.
+func SequenceAppendixOffset(pos label.Position, height int) int {
+	switch pos {
+	case label.OutsideTopLeft, label.OutsideTopCenter, label.OutsideTopRight:
+		return AppendixIconRadius
+	case label.BorderTopLeft, label.BorderTopCenter, label.BorderTopRight:
+		return AppendixIconRadius + (height+1)/2 + label.PADDING
+	}
+	return 0
+}
+
+// SequenceAppendixCenters docks the icons next to an activation. The link
+// always paints to the left of the tooltip. A positioned tooltip has its own box.
+func (s *Shape) SequenceAppendixCenters() (tip, link Point, ok bool) {
+	if s.SequenceRole != "span" {
+		return
+	}
+	badge := s.Tooltip != "" && s.TooltipPosition == ""
+	if !badge && s.Link == "" {
+		return
+	}
+	offset := label.PADDING + AppendixIconRadius
+	extra := 0
+	if badge && s.Link != "" {
+		extra = 2 * AppendixIconRadius
+	}
+	x := s.Pos.X + s.Width + offset
+	if s.SequenceAppendixLeft {
+		x = s.Pos.X - offset - extra
+	}
+	y := s.Pos.Y + SequenceAppendixOffset(label.FromString(s.LabelPosition), s.LabelHeight)
+	return Point{X: x + extra, Y: y}, Point{X: x, Y: y}, true
+}
+
 // HasSequenceTitleIcon pairs an unpositioned group icon with its title.
 // An explicit icon.near uses ordinary shape icon placement.
 func (s *Shape) HasSequenceTitleIcon() bool {

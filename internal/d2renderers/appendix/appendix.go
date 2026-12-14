@@ -16,6 +16,7 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2renderers/appendixplan"
 	"github.com/d2lang/d2/internal/d2renderers/svgassets"
 	"github.com/d2lang/d2/internal/d2renderers/svgframe"
 	"github.com/d2lang/d2/internal/d2renderers/svgstyle"
@@ -50,7 +51,7 @@ const (
 	SPACER    = 20
 
 	FONT_SIZE   = 16
-	ICON_RADIUS = 16
+	ICON_RADIUS = d2target.AppendixIconRadius
 )
 
 var viewboxRegex = regexp.MustCompile(`viewBox=\"([0-9\- ]+)\"`)
@@ -106,7 +107,8 @@ func appendWithError(diagram *d2target.Diagram, renderOpts *d2svg.RenderOpts, ru
 		rowX = tl.X
 	}
 	primary := diagram.ResolveFontFamily("default")
-	appendix, w, h := generateAppendix(diagram, ruler, tl, br, rowX, primary)
+	plan := appendixplan.New(diagram.Shapes)
+	appendix, w, h := generateAppendix(plan.Rows, ruler, tl, br, rowX, primary)
 
 	if h == 0 {
 		return in, nil
@@ -159,7 +161,7 @@ func appendWithError(diagram *d2target.Diagram, renderOpts *d2svg.RenderOpts, ru
 			return nil, err
 		}
 	}
-	return []byte(numberIcons(diagram, diagramHash, svg)), nil
+	return []byte(numberIcons(diagram, plan.Markers, diagramHash, svg)), nil
 }
 
 func appendToStandaloneSVG(svg, appendix string, w, h int, scale float64, fontScope string, primary d2fonts.FontFamily) (string, error) {
@@ -276,9 +278,7 @@ func needsAppendixFont(svg, scope, class, face string) bool {
 		!strings.Contains(svg, "."+scope+" ."+class+" {\n\tfont-family: \""+family+"\";")
 }
 
-func numberIcons(diagram *d2target.Diagram, diagramHash, svg string) string {
-	// icons are numbered according to diagram.Shapes which is based on their order of definition,
-	// but they appear in the svg according to renderOrder so we have to replace in that order
+func numberIcons(diagram *d2target.Diagram, markers map[int]appendixplan.Numbers, diagramHash, svg string) string {
 	type appendixIcon struct {
 		number    int
 		isTooltip bool
@@ -286,15 +286,13 @@ func numberIcons(diagram *d2target.Diagram, diagramHash, svg string) string {
 	}
 	var renderOrder []appendixIcon
 
-	i := 1
-	for _, s := range diagram.Shapes {
-		if s.Tooltip != "" {
-			renderOrder = append(renderOrder, appendixIcon{i, true, s})
-			i++
+	for i, s := range diagram.Shapes {
+		n := markers[i]
+		if n.Tooltip != 0 {
+			renderOrder = append(renderOrder, appendixIcon{n.Tooltip, true, s})
 		}
-		if s.AppendixLinkText() != "" {
-			renderOrder = append(renderOrder, appendixIcon{i, false, s})
-			i++
+		if n.Link != 0 {
+			renderOrder = append(renderOrder, appendixIcon{n.Link, false, s})
 		}
 	}
 	// sort to match render order
@@ -356,24 +354,15 @@ func appendToFrame(svg, appendix string, box image.Rectangle, tl, br d2target.Po
 	return resized + svg[len(prefix):end] + appendix + svg[end:], true
 }
 
-func generateAppendix(diagram *d2target.Diagram, ruler *textmeasure.Ruler, tl, br d2target.Point, rowX int, primary d2fonts.FontFamily) (string, int, int) {
+func generateAppendix(rows []appendixplan.Row, ruler *textmeasure.Ruler, tl, br d2target.Point, rowX int, primary d2fonts.FontFamily) (string, int, int) {
 	maxWidth, totalHeight := 0, 0
 
 	var lines []string
-	i := 1
-
-	for _, s := range diagram.Shapes {
-		// Must list exactly the icons numbered in Append: one sequence, tooltip
-		// before link, in diagram.Shapes order.
-		for _, txt := range []string{s.Tooltip, s.AppendixLinkText()} {
-			if txt != "" {
-				line, w, h := generateLine(i, br.Y+(PAD_TOP*2)+totalHeight, txt, ruler, primary)
-				i++
-				lines = append(lines, line)
-				maxWidth = go2.IntMax(maxWidth, w)
-				totalHeight += h + SPACER
-			}
-		}
+	for i, row := range rows {
+		line, w, h := generateLine(i+1, br.Y+PAD_TOP*2+totalHeight, row.Text, ruler, primary)
+		lines = append(lines, line)
+		maxWidth = max(maxWidth, w)
+		totalHeight += h + SPACER
 	}
 	if len(lines) == 0 {
 		return "", 0, 0

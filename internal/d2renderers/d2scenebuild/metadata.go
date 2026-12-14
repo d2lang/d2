@@ -9,6 +9,7 @@ import (
 
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2renderers/appendixplan"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
@@ -54,7 +55,7 @@ func (b *builder) compileLinkRegions() error {
 			b.appendixStringBytes = startAppendixBytes
 		}
 	}()
-	for index, targetShape := range b.diagram.Shapes {
+	for _, targetShape := range b.diagram.Shapes {
 		if err := b.ctx.Err(); err != nil {
 			return err
 		}
@@ -69,13 +70,18 @@ func (b *builder) compileLinkRegions() error {
 		if err := b.addLinkRegion(object, region); err != nil {
 			return err
 		}
-		if err := b.addAppendixItem(fmt.Sprintf("shape[%d] %q", index, targetShape.ID), "tooltip", targetShape.Tooltip); err != nil {
-			return err
-		}
-		// appendixIconNumbers numbers a link badge for every shape Link, so list
-		// every one, falling back to the Link when PrettyLink is empty.
-		if err := b.addAppendixItem(fmt.Sprintf("shape[%d] %q", index, targetShape.ID), "prettyLink", targetShape.AppendixLinkText()); err != nil {
-			return err
+	}
+	if b.options.Appendix {
+		plan := appendixplan.New(b.diagram.Shapes)
+		b.appendixMarkers = plan.Markers
+		for _, row := range plan.Rows {
+			field := "prettyLink"
+			if row.Tooltip {
+				field = "tooltip"
+			}
+			if err := b.addAppendixItem(fmt.Sprintf("shape[%d] %q", row.Shape, b.diagram.Shapes[row.Shape].ID), field, row.Text); err != nil {
+				return err
+			}
 		}
 	}
 	for index, connection := range b.diagram.Connections {

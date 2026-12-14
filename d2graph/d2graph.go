@@ -235,6 +235,8 @@ type Object struct {
 	// SequenceBoundary distinguishes a create/delete endpoint from an ordinary
 	// activation after the compiler has resolved references and quoting.
 	SequenceBoundary bool `json:"sequenceBoundary,omitempty"`
+	// A narrow activation docks its tooltip and link beside the bar.
+	SequenceAppendixLeft bool `json:"sequenceAppendixLeft,omitempty"`
 	// WrappedLabel preserves display-only breaks without changing the note's source text.
 	WrappedLabel string `json:"wrappedLabel,omitempty"`
 	// An unlabeled page extending the previous note is still addressable by ID.

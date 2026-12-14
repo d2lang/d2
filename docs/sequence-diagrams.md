@@ -475,6 +475,10 @@ api.request: Handling request {label.near: top-left}
 api.request -> client: Done
 ```
 
+A span can have a link and a tooltip. D2 places their icons beside the bar,
+starting on the side opposite the first message. When both sides are busy,
+D2 can extend the top of the bar to clear the arrowheads.
+
 Messages connect actors or spans. A note, event, or actor repeat cannot be a
 message endpoint; connect to its actor instead. To attach a message to an
 active bar, use the span's full name. Using the actor's name attaches it to the
@@ -782,6 +786,8 @@ bob -> alice: Later exchange
 Each checkpoint redraws the original headers with their labels and styling.
 It occupies all participant lanes. Its `vertical-gap` controls the distance
 to the next item. The original actors keep their IDs and connections.
+In an appendix, repeated headers reuse the same footnote number for
+each unchanged tooltip or link belonging to that participant.
 
 To repeat a single participant, add a child with `shape: actor` at the point
 where its header should reappear.

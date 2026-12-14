@@ -19,6 +19,7 @@ import (
 	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	libcolor "github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2renderers/appendixplan"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/d2renderers/d2svgimport"
 	"github.com/d2lang/d2/internal/d2renderers/fontface"
@@ -170,6 +171,7 @@ type builder struct {
 	movingLabelMasks    map[string]*d2scene.Mask
 	links               []d2scene.LinkRegion
 	linkBytes           int
+	appendixMarkers     map[int]appendixplan.Numbers
 	appendixItems       []appendixItem
 	appendixStringBytes int
 	fontRunes           int
@@ -794,16 +796,16 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 
 	root.Children = append(root.Children, renderedObjects...)
 	root.Children = append(root.Children, captions...)
-	tooltipNumbers, linkNumbers := appendixIconNumbers(b.diagram)
 	var metadataNodes []*d2scene.Node
 	for index, object := range objects {
 		if err := b.ctx.Err(); err != nil {
 			return nil, err
 		}
 		if object.shape != nil {
+			n := b.appendixMarkers[object.order]
 			icons, err := b.buildAppendixIcons(
 				appendixLayout, *object.shape, object.order,
-				tooltipNumbers[object.order], linkNumbers[object.order],
+				n.Tooltip, n.Link,
 			)
 			if err != nil {
 				return nil, err
