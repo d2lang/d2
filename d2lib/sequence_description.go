@@ -52,9 +52,6 @@ func sequenceDescription(g *d2graph.Graph) string {
 		if a == "" || b == "" || msg == "" {
 			return ""
 		}
-		if out.Len() != 0 {
-			out.WriteByte(' ')
-		}
 		var branch *d2graph.Object
 		for f := it.Frame; f != nil && f != g.Root; f = f.Parent {
 			if f.IsSequenceDiagramBranch() {
@@ -64,24 +61,38 @@ func sequenceDescription(g *d2graph.Graph) string {
 				branch = f
 			}
 		}
-		guard := branch != nil && branch != prior
-		if guard {
-			label := strings.TrimSpace(strings.Trim(spokenLabel(branch.Label.Value), "[]"))
+		// Keep every action under its condition until the next alternative
+		// or the first shared step after the decision.
+		if branch != nil && branch == prior {
+			out.WriteString(", then ")
+		} else if out.Len() != 0 {
+			out.WriteString(". ")
+			if prior != nil {
+				switch {
+				case branch == nil && len(prior.Parent.ChildrenArray) == 2:
+					out.WriteString("After either outcome, ")
+				case branch == nil:
+					out.WriteString("After the decision, ")
+				case branch.Parent != prior.Parent:
+					out.WriteString("The paths rejoin. ")
+				}
+			}
+		}
+		if branch != nil && branch != prior {
+			label := spokenGuard(branch.Label.Value)
 			if label == "" {
 				return ""
 			}
-			// Preserve acronyms and the case of identifiers in the guard.
-			r, n := utf8.DecodeRuneInString(label)
-			if next, _ := utf8.DecodeRuneInString(label[n:]); unicode.IsLower(next) {
-				label = string(unicode.ToLower(r)) + label[n:]
+			if strings.EqualFold(label, "otherwise") {
+				out.WriteString("Otherwise, ")
+			} else {
+				out.WriteString("If " + label + ", ")
 			}
-			out.WriteString("If " + label + ", ")
 		}
-		prior = branch
 		switch {
 		case e.IsSequenceSeparator():
 			wait := "Wait"
-			if guard {
+			if branch != nil || prior != nil {
 				wait = "wait"
 			}
 			out.WriteString(wait)
@@ -105,12 +116,45 @@ func sequenceDescription(g *d2graph.Graph) string {
 		default:
 			out.WriteString(a + " sends “" + msg + "” to " + b)
 		}
-		out.WriteByte('.')
-		if utf8.RuneCountInString(out.String()) > 600 {
+		prior = branch
+		if utf8.RuneCountInString(out.String()) >= 600 {
 			return ""
 		}
 	}
+	out.WriteByte('.')
 	return out.String()
+}
+
+func spokenGuard(label string) string {
+	// Strip one enclosing pair from [User == owners[0]]. In a guard
+	// like [User] == owners[0], both pairs belong to the expression.
+	if len(label) >= 2 && label[0] == '[' && label[len(label)-1] == ']' {
+		depth := 0
+		for i, r := range label {
+			switch r {
+			case '[':
+				depth++
+			case ']':
+				depth--
+				if depth == 0 && i < len(label)-1 {
+					return label
+				}
+			}
+		}
+		label = strings.TrimSpace(label[1 : len(label)-1])
+	}
+	first, n := utf8.DecodeRuneInString(label)
+	if !unicode.IsUpper(first) || n == len(label) {
+		return label
+	}
+	// Lowercase ordinary sentence-case words after “If”. Keep the spelling
+	// of expressions, acronyms and mixed-case identifiers.
+	for _, r := range label[n:] {
+		if r != ' ' && !unicode.IsLower(r) {
+			return label
+		}
+	}
+	return string(unicode.ToLower(first)) + label[n:]
 }
 
 func spokenLabel(s string) string {

@@ -64,6 +64,10 @@ func TestSequenceReadingOrder(t *testing.T) {
 		{"event", "A -> B: Start\nB.status: Ready {shape: diamond}", ""},
 		{"payload", "A -> B: |md **Hello** |", ""},
 		{"empty", "A -> B", ""},
+		{"separate bracket pairs", `f: {shape: edge-group {branched: true}; yes: "[User] == owners[0]" {A -> B: Done}}`, "If [User] == owners[0], A sends “Done” to B."},
+		{"nested decisions", `f: {shape: edge-group {branched: true}; ok: {g: {shape: edge-group {branched: true}; yes: {A -> B: Done}}}}`, ""},
+		{"consecutive decisions", `f: {shape: edge-group {branched: true}; ok: Approved {A -> B: Send}; no: Declined {A -> B: Log}}
+g: {shape: edge-group {branched: true}; retry: HTTP429 {B -> A: Retry}}`, "If approved, A sends “Send” to B. If declined, A sends “Log” to B. The paths rejoin. If HTTP429, B sends “Retry” to A."},
 		{"in flight", "A; B; C\nA -> B: Fresh {height: 160; vertical-gap: -100}\nC -> B: Cached {height: 40}", ""},
 		{"simultaneous", "A -> B: X {vertical-gap: 0}\nC -> D: Y", ""},
 		{"bidirectional", "A <-> B: Sync", ""},
@@ -79,4 +83,35 @@ func TestSequenceReadingOrder(t *testing.T) {
 		d, _, _ := sequenceAtWidth(t, src, CompileOptions{})
 		require.Empty(t, d.SequenceDescription)
 	}
+}
+
+func TestSequenceSpokenChoices(t *testing.T) {
+	const src = `shape: sequence-diagram
+vars.d2-config.title: Owner check
+check: Owner {
+  shape: edge-group {branched: true; numbered: true}
+  yes: User == owners[0] {
+    API -> Vault: Unlock
+    Vault -> API: Key
+  }
+  no: Otherwise {
+    API -> Vault: Log denial
+  }
+}
+API -> Vault: Close`
+	d, _, _ := sequenceAtWidth(t, src, CompileOptions{})
+	require.Equal(t, "If User == owners[0], API sends “Unlock” to Vault, then Vault sends “Key” to API. Otherwise, API sends “Log denial” to Vault. After either outcome, API sends “Close” to Vault.", d.SequenceDescription)
+	d, _, _ = sequenceAtWidth(t, src+"\nvars.d2-config.description: Check ownership", CompileOptions{})
+	require.Empty(t, d.SequenceDescription)
+	require.Equal(t, "Check ownership", d.Config.Description)
+
+	d, _, _ = sequenceAtWidth(t, `shape: sequence-diagram
+result: {
+  shape: edge-group {branched: true}
+  ok: API {A -> B: Done}
+  slow: IsPending {A -- B: Wait 1s; work: {shape: edge-group; A -> B: Retry}}
+  no: "[Status[1] == 403]" {A -> B: Log; A -- B: Wait 2s}
+}
+A -- B: Wait 5s`, CompileOptions{Title: "Status"})
+	require.Equal(t, "If API, A sends “Done” to B. If IsPending, wait 1s, then A sends “Retry” to B. If Status[1] == 403, A sends “Log” to B, then wait 2s. After the decision, wait 5s.", d.SequenceDescription)
 }
