@@ -147,7 +147,16 @@ func (p *plan) placeWireLabel(e *d2graph.Edge, occupied []*geo.Box, current *geo
 		if p.refine && len(e.Route) == 2 && (a.X > b.X || a.Y > b.Y) {
 			sides[0], sides[1] = sides[1], sides[0]
 		}
-		for _, f := range []float64{.5, .33, .67, .15, .85} {
+		// The center may just clip a crossing wire while the next
+		// regular fraction runs into a box. On a retry, also try the
+		// two positions that leave exactly one clearance at the ends.
+		samples := [7]float64{.5, .33, .67, .15, .85}
+		fractions := samples[:5]
+		if current != nil && length > span+2*shapeGap {
+			f := (span/2 + shapeGap) / length
+			fractions = append(fractions, f, 1-f)
+		}
+		for _, f := range fractions {
 			fraction := (distance + length*f) / total
 			if p.refine {
 				fraction = float64(float32(fraction))
