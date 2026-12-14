@@ -240,7 +240,7 @@ func resizeCrossings(start *d2graph.Graph, last map[string]*d2graph.Object, coun
 			}
 			children = append(children, track{o.AbsID(), aBox, bBox, motion, priority})
 		}
-		xsort.SharedStableFunc(children, func(a, b track) int {
+		xsort.StableFunc(children, func(a, b track) int {
 			if x := cmp.Compare(a.priority, b.priority); x != 0 {
 				return x
 			}

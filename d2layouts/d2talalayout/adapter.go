@@ -96,7 +96,7 @@ func allocateD2EntityIDs[T comparable](
 		}
 		ambiguous = append(ambiguous, identity)
 	}
-	xsort.SharedFunc(ambiguous, func(a, b hashedD2EntityIdentity[T]) int {
+	xsort.Func(ambiguous, func(a, b hashedD2EntityIdentity[T]) int {
 		if order := cmp.Compare(a.hash, b.hash); order != 0 {
 			return order
 		}

@@ -112,7 +112,7 @@ func improveBoardGroups(ctx context.Context, previous, current *d2graph.Graph, a
 	}
 	// Try plans that keep more unchanged landmarks fixed before plans that
 	// displace familiar siblings to resolve a growing neighbor container.
-	xsort.SharedStableFunc(ranked, func(a, b rankedBoardPlan) int {
+	xsort.StableFunc(ranked, func(a, b rankedBoardPlan) int {
 		if a.fixed != b.fixed {
 			return b.fixed - a.fixed
 		}
@@ -212,7 +212,7 @@ func (p *boardPlacement) group(root *d2graph.Object) boardGroup {
 	if len(established) == 0 {
 		established, added = added, nil
 	}
-	xsort.SharedStableFunc(established, func(a, b boardGroup) int { return b.retained - a.retained })
+	xsort.StableFunc(established, func(a, b boardGroup) int { return b.retained - a.retained })
 	var occupied []image.Rectangle
 	var content image.Rectangle
 	for _, child := range established {

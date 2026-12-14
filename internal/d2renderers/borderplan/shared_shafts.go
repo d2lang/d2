@@ -280,7 +280,7 @@ func (lines shaftLines) eachRepeatedLine(visit func(shaftLine, []shaftSpan)) {
 }
 
 func sweepShaftLine(line shaftLine, spans []shaftSpan, visit func(shaftLine, shaftSpan, shaftSpan)) {
-	xsort.SharedStableFunc(spans, func(a, b shaftSpan) int {
+	xsort.StableFunc(spans, func(a, b shaftSpan) int {
 		if n := cmp.Compare(line.coord(a.lo), line.coord(b.lo)); n != 0 {
 			return n
 		}
