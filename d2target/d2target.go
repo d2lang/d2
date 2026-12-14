@@ -1481,15 +1481,18 @@ type ConnectionIconAnimation struct {
 type Connection struct {
 	ID string `json:"id"`
 
-	SequenceNumber      int          `json:"sequenceNumber,omitempty"`
-	SequenceNumberText  string       `json:"sequenceNumberText,omitempty"`
-	SequenceNumberStyle string       `json:"sequenceNumberStyle,omitempty"`
-	SequenceNumberWidth int          `json:"sequenceNumberWidth,omitempty"`
-	SequenceRole        string       `json:"sequenceRole,omitempty"`
-	SequenceLost        bool         `json:"sequenceLost,omitempty"`
-	WrappedLabel        string       `json:"wrappedLabel,omitempty"`
-	MotionClip          *MotionClip  `json:"motionClip,omitempty"`
-	MotionLabel         *MotionLabel `json:"motionLabel,omitempty"`
+	SequenceNumber       int    `json:"sequenceNumber,omitempty"`
+	SequenceNumberText   string `json:"sequenceNumberText,omitempty"`
+	SequenceNumberStyle  string `json:"sequenceNumberStyle,omitempty"`
+	SequenceNumberWidth  int    `json:"sequenceNumberWidth,omitempty"`
+	SequenceRole         string `json:"sequenceRole,omitempty"`
+	SequenceLost         bool   `json:"sequenceLost,omitempty"`
+	SequenceEndpointSide string `json:"sequenceEndpointSide,omitempty"`
+	// SequenceLabelOffsetY stacks captions above or below very shallow turns.
+	SequenceLabelOffsetY float64      `json:"sequenceLabelOffsetY,omitempty"`
+	WrappedLabel         string       `json:"wrappedLabel,omitempty"`
+	MotionClip           *MotionClip  `json:"motionClip,omitempty"`
+	MotionLabel          *MotionLabel `json:"motionLabel,omitempty"`
 	// MotionCorners keeps terminal corners inside short approach segments on a moving wire.
 	MotionCorners bool `json:"motionCorners,omitempty"`
 	// MotionTip marks the free end of a partially drawn connection.
@@ -1687,7 +1690,11 @@ func (icon MovingIconFootprint) connectionLabelTopLeft(c *Connection) *geo.Point
 	if p := c.MotionLabel; p != nil {
 		return geo.NewPoint(float64(p.X), float64(p.Y))
 	}
-	return icon.LabelTopLeft(c, label.FromString(c.LabelPosition), c.LabelPercentage, float64(c.LabelWidth), float64(c.LabelHeight), nil)
+	p := icon.LabelTopLeft(c, label.FromString(c.LabelPosition), c.LabelPercentage, float64(c.LabelWidth), float64(c.LabelHeight), nil)
+	if p != nil {
+		p.Y += c.SequenceLabelOffsetY
+	}
+	return p
 }
 
 func (c Connection) GetZIndex() int {

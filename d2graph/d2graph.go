@@ -1667,6 +1667,11 @@ type Edge struct {
 	// SequenceNumberWidth includes the gap after a badge or a separate rich-label ordinal.
 	SequenceNumberWidth int `json:"sequenceNumberWidth,omitempty"`
 
+	// SequenceEndpointSide keeps arrowhead captions outside an immediate turn.
+	SequenceEndpointSide string `json:"sequenceEndpointSide,omitempty"`
+	// SequenceLabelOffsetY stacks captions above or below very shallow turns.
+	SequenceLabelOffsetY float64 `json:"sequenceLabelOffsetY,omitempty"`
+
 	// WrappedLabel holds optional display-only breaks in a plain sequence label.
 	WrappedLabel string `json:"wrappedLabel,omitempty"`
 

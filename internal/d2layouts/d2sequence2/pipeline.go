@@ -7,33 +7,41 @@ import (
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
-// Check adjacent parts in dispatch order. Once the two ends of every
-// pair are in order, only neighboring wires can touch a caption.
-func (d *diagram) clearPipelines(pass int) (bool, error) {
+// Check neighboring parts of an upload or a sequence of immediate
+// replies. Only move the lanes, never the times of the endpoints.
+func (d *diagram) clearFlights(pass int) (bool, error) {
 	adjusted := false
 	for _, it := range d.timeline {
 		e := it.edge
 		prev := it.previous
+		turn := it.turnFrom != nil
+		if turn {
+			prev = it.turnFrom
+		}
 		if prev == nil {
 			continue
 		}
 		upper := d2exporter.ToConnection(prev.edge, d.graph.Theme)
 		lower := d2exporter.ToConnection(e, d.graph.Theme)
-		if separated(&upper, &lower) {
+		if separated(&upper, &lower, turn) {
 			continue
 		}
 		if pass == maxReflows {
+			if turn {
+				return false, timelineError(it.key, "immediate replies overlap. Increase the message height or leave more time between replies")
+			}
 			return false, timelineError(it.key, "pipelined messages overlap. Leave more time between sends or shorten the captions")
 		}
 		// A final automatic caption can also go below the wire. In a
 		// longer run let the preceding pairs set the lane width first.
-		if (prev.previous == nil || pass > 0) && !it.captionBelow && e.Attributes.LabelPosition == nil && it.afterGap == nil && lower.HasLabel() {
+		if !turn && (prev.previous == nil || pass > 0) && !it.captionBelow && e.Attributes.LabelPosition == nil && it.afterGap == nil && lower.HasLabel() {
 			it.captionBelow = true
 			d.positionMessageLabel(it)
 			lower = d2exporter.ToConnection(e, d.graph.Theme)
-			if separated(&upper, &lower) {
+			if separated(&upper, &lower, turn) {
 				it.below = max(it.below, it.drop+it.above)
 				adjusted = true
 				continue
@@ -48,8 +56,20 @@ func (d *diagram) clearPipelines(pass int) (bool, error) {
 		if i > j {
 			i, j = j, i
 		}
+		// A reply can turn back past the original sender or stop
+		// short of it. Widen the shared interval so both legs gain
+		// the distance used in the clearance calculation.
+		if turn {
+			from, tip := prev.edge.SequenceEndpoints()
+			a, b := d.rank[d.owner[from]], d.rank[d.owner[tip]]
+			i, j = max(i, min(a, b)), min(j, max(a, b))
+		}
 		width := d.lanes[j].Center().X - d.lanes[i].Center().X
-		extra := pipelineClearance(upper, lower)
+		extra, fits := pipelineClearance(upper, lower, turn)
+		if turn && !fits && stackTurn(prev, it, upper, lower) {
+			adjusted = true
+			continue
+		}
 		d.laneGaps = append(d.laneGaps, laneConstraint{i, j, width + float64(extra)})
 		adjusted = true
 	}
@@ -58,28 +78,73 @@ func (d *diagram) clearPipelines(pass int) (bool, error) {
 
 // Test wider lanes on copies so the search cannot move any actual
 // endpoint. Pixel rounding is checked again after the lanes settle.
-func pipelineClearance(upper, lower d2target.Connection) int {
-	for _, c := range []*d2target.Connection{&upper, &lower} {
+func pipelineClearance(upper, lower d2target.Connection, turn bool) (int, bool) {
+	var tips [2]*geo.Point
+	var right [2]float64
+	for i, c := range []*d2target.Connection{&upper, &lower} {
 		a, b := *c.Route[0], *c.Route[1]
 		c.Route = []*geo.Point{&a, &b}
+		tips[i] = &b
+		if a.X > b.X {
+			tips[i] = &a
+		}
+		right[i] = tips[i].X
 	}
 	a, b := upper.Route[0], upper.Route[1]
-	left, right := min(a.X, b.X), max(a.X, b.X)
-	return sort.Search(int(math.Ceil(2*(right-left))), func(n int) bool {
-		for _, c := range []*d2target.Connection{&upper, &lower} {
-			i := 0
-			if c.Route[1].X > c.Route[0].X {
-				i = 1
-			}
-			c.Route[i].X = right + float64(n)
+	limit := int(math.Ceil(2 * math.Abs(b.X-a.X)))
+	extra := sort.Search(limit, func(n int) bool {
+		for i, tip := range tips {
+			tip.X = right[i] + float64(n)
 		}
-		return separated(&upper, &lower)
+		return separated(&upper, &lower, turn)
 	})
+	return extra, extra < limit
+}
+
+// An explicit caption can point into a turn narrower than its text.
+// If the pair has a free outer side, keep both captions in reading
+// order on that side. The authored endpoints and times stay fixed.
+func stackTurn(prev, it *item, upper, lower d2target.Connection) bool {
+	if prev.turnFrom != nil || it.betweenTurns || !upper.HasLabel() || !lower.HasLabel() {
+		return false
+	}
+	first, second := prev.labelPosition(), it.labelPosition()
+	if !first.IsOutside() || !second.IsOutside() || bottomMessageLabel(first) != bottomMessageLabel(second) {
+		return false
+	}
+	extent := func(c *d2target.Connection) (float64, float64) {
+		p := c.GetLabelTopLeft()
+		_, y, _, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
+		if icon := c.GetIconPosition(); icon != nil {
+			return min(y, icon.Y), max(y+h, icon.Y+float64(c.IconSize()))
+		}
+		return y, y + h
+	}
+	a, b := extent(&upper)
+	c, d := extent(&lower)
+	if bottomMessageLabel(first) {
+		upper.SequenceLabelOffsetY += math.Ceil(max(0, it.y+it.drop+lower.StrokeWidth/2+label.PADDING-a))
+		_, b = extent(&upper)
+		lower.SequenceLabelOffsetY += math.Ceil(max(0, b+label.PADDING-c))
+	} else {
+		lower.SequenceLabelOffsetY -= math.Ceil(max(0, d+label.PADDING+upper.StrokeWidth/2-prev.y))
+		c, _ = extent(&lower)
+		upper.SequenceLabelOffsetY -= math.Ceil(max(0, b+label.PADDING-c))
+	}
+	if !separated(&upper, &lower, true) {
+		return false
+	}
+	prev.edge.SequenceLabelOffsetY, it.edge.SequenceLabelOffsetY = upper.SequenceLabelOffsetY, lower.SequenceLabelOffsetY
+	a, _ = extent(&upper)
+	_, d = extent(&lower)
+	prev.above = max(prev.above, prev.y-a)
+	it.below = max(it.below, d-it.y)
+	return true
 }
 
 // Ordered straight segments are closest at one end. Leave room for
 // both tips and test each caption only against the segment under it.
-func separated(upper, lower *d2target.Connection) bool {
+func clearFlightTips(upper, lower *d2target.Connection) bool {
 	a, b := upper.Route[0], upper.Route[1]
 	c, d := lower.Route[0], lower.Route[1]
 	if a.Y > b.Y {
@@ -100,18 +165,23 @@ func separated(upper, lower *d2target.Connection) bool {
 	// The vertical section of a stroke grows with the slope. Both
 	// heads need clearance, including a heavier first message.
 	scale := math.Hypot(1, max(math.Abs((b.Y-a.Y)/(b.X-a.X)), math.Abs((d.Y-c.Y)/(d.X-c.X))))
-	if c.Y-a.Y <= gap*scale || d.Y-b.Y <= ((tipHeight(upper)+tipHeight(lower))/2+gap)*scale {
+	return c.Y-a.Y > gap*scale && d.Y-b.Y > ((tipHeight(upper)+tipHeight(lower))/2+gap)*scale
+}
+
+func separated(upper, lower *d2target.Connection, turn bool) bool {
+	if !turn && !clearFlightTips(upper, lower) {
 		return false
 	}
 	var first, second [5]captionObstacle
 	top := messageObstacles(first[:0], upper, 0)
 	bottom := messageObstacles(second[:0], lower, 0)
-	for _, x := range top {
-		for _, y := range bottom {
-			if x.slope != 0 && y.slope != 0 || x.minX >= y.maxX || y.minX >= x.maxX {
+	for i, x := range top {
+		for j, y := range bottom {
+			if i == 0 && j == 0 || x.minX >= y.maxX || y.minX >= x.maxX {
 				continue
 			}
-			if x.at(y.bounds).maxY >= y.at(x.bounds).minY {
+			a, b := x.at(y.bounds), y.at(x.bounds)
+			if a.maxY >= b.minY && !(turn && a.minY > b.maxY) {
 				return false
 			}
 		}

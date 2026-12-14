@@ -128,6 +128,10 @@ Deleting or suspending the only message to `Worker.job` also removes the
 activation that the message created. Declare `Worker.job` separately to keep
 the bar. A reply or a nested event also keeps it on the timeline.
 
+Suspending or deleting a frame hides the messages and notes it declares,
+including those that refer to a participant outside the frame with `_`.
+Other occurrences of the same imported frame keep their own contents.
+
 If a scenario sets `Cloud: suspend`, D2 hides Cloud and its messages
 throughout that sequence, including inside frames and branches. Other
 participants and their messages stay visible. Use `Cloud: unsuspend`
@@ -460,7 +464,8 @@ such as `top-left`, widens the bar to fit its label. If a message connects
 to a narrower bar inside it, D2 can move the message caption along the
 visible part of the arrow to keep the pinned label clear.
 For a pinned middle caption, D2 can open a gap between rows to clear a
-crossing message, nested span, or wait. Explicit gaps and span heights
+crossing message, nested span, or wait. D2 can extend either end of the
+bar to make room for a caption pinned there. Explicit gaps and span heights
 take precedence.
 
 ```d2
@@ -701,6 +706,12 @@ Hub -> DB: Sync
 
 Directed message text appears above the wire by default. An immediate
 reply that turns back at the end of a slanted message goes below the wire.
+D2 puts arrowhead labels on the open side of each turn. Between two
+immediate turns, the middle message carries its caption on the wire.
+If both captions are pinned to the same side of a shallow turn, they
+can stack in reading order. When there is too little room to keep
+labels clear, increase `height` or leave more time between messages.
+
 Use `outside-bottom-center` for text below. Left and right alternatives move
 the label toward that side of the page, including on replies that point left.
 `center-center` keeps it on the wire. On a self-message the top and bottom

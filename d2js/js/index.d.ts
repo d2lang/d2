@@ -425,6 +425,9 @@ export interface Connection extends Text {
   sequenceNumberStyle?: SequenceNumberStyle;
   /** Width of a number badge or separate rich-label ordinal, including its gap, in pixels. */
   sequenceNumberWidth?: number;
+  /** Visual side of endpoint captions. A split turn docks each end away from its adjacent wire. */
+  sequenceEndpointSide?: "top" | "bottom" | "split";
+  sequenceLabelOffsetY?: number;
   sequenceRole?: "message" | "lifeline" | "divider";
   /** The message ends in transit. The intended recipient is still addressable. */
   sequenceLost?: boolean;
@@ -606,6 +609,9 @@ export interface Edge {
   sequenceNumberStyle?: SequenceNumberStyle;
   /** Width of a number badge or separate rich-label ordinal, including its gap, in pixels. */
   sequenceNumberWidth?: number;
+  /** Visual side of endpoint captions. A split turn docks each end away from its adjacent wire. */
+  sequenceEndpointSide?: "top" | "bottom" | "split";
+  sequenceLabelOffsetY?: number;
   iconShape?: Scalar;
   index: number /* int */;
   srcTableColumnIndex?: number /* int */;

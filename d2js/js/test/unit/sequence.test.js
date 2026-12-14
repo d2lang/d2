@@ -251,3 +251,31 @@ Store -> App: Saved`);
     await d2.dispose();
   }
 }, 20000);
+
+test("immediate turns preserve endpoint label placement through JSON", async () => {
+  const d2 = new D2();
+  try {
+    const { diagram } = await d2.compile(`shape: sequence-diagram
+App -> DB: Send {height: 120; vertical-gap: 0; source-arrowhead: From; target-arrowhead: To}
+DB -> App: Reply {height: 120; vertical-gap: 0; source-arrowhead: From; target-arrowhead: To}
+App -> DB: Confirm {source-arrowhead: From; target-arrowhead: To}`);
+    const saved = JSON.parse(JSON.stringify(diagram));
+    const messages = saved.connections.filter((c) => c.sequenceRole === "message");
+    expect(messages.map((c) => c.sequenceEndpointSide)).toEqual([
+      "top",
+      "split",
+      "bottom",
+    ]);
+    expect(await d2.render(saved)).toBe(await d2.render(diagram));
+
+    const { diagram: turn } = await d2.compile(`shape: sequence-diagram
+App -> DB: Send {height: 14; vertical-gap: 0}
+DB -> App: Reply {height: 14; label.near: outside-top-center}`);
+    const restored = JSON.parse(JSON.stringify(turn));
+    expect(restored.connections.find((c) => c.label === "Reply").sequenceLabelOffsetY)
+      .toBeLessThan(0);
+    expect(await d2.render(restored)).toBe(await d2.render(turn));
+  } finally {
+    await d2.dispose();
+  }
+}, 20000);
