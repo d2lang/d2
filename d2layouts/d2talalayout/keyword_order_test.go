@@ -25,9 +25,8 @@ var keywordOrderTrialLinks = []string{
 	"n11 -> n0\nn8 -> n1\nn0 -> n2\nn8 -> n3\nn12 -> n4\nn3 -> n5\nn3 -> n6\nn1 -> n10\nn3 -> n13\nn12 -> n14\nn1 -> n13\nn1 -> n6\nn0 -> n13\nn9 -> n4\nn9 -> n3\nn14 -> n6\nn7 -> n3\nn4 -> n10\n",
 }
 
-// selectedSeed lays source out with every configured seed, as Layout does
-// before its later passes, and returns the selected attempt with its graph and
-// input.
+// selectedSeed runs every configured seed without screening and returns
+// the selected attempt with its graph and input before later passes.
 func selectedSeed(t *testing.T, ctx context.Context, source string) (*d2graph.Graph, seedInput, seedResult) {
 	t.Helper()
 	g, _, err := d2compiler.Compile("", strings.NewReader(source), nil)
@@ -65,7 +64,7 @@ func TestKeywordOrdersKeepTheBetterFinishedDrawing(t *testing.T) {
 	won, lost, turned := 0, 0, 0
 	for i, links := range keywordOrderTrialLinks {
 		g, input, selected := selectedSeed(t, ctx, "shape: hierarchy\n"+links)
-		if !selected.keywordOrderDiffers {
+		if !selected.has(seedKeywordOrderDiffers) {
 			t.Errorf("source %d: the selected attempt found no scope to order differently", i)
 			continue
 		}
@@ -116,16 +115,16 @@ func TestKeywordOrdersKeepTheBetterFinishedDrawing(t *testing.T) {
 func TestKeywordOrdersAreProbedOnlyForTheSelection(t *testing.T) {
 	ctx := context.Background()
 	for i, links := range keywordOrderTrialLinks {
-		if _, _, selected := selectedSeed(t, ctx, links); selected.keywordOrderDiffers {
+		if _, _, selected := selectedSeed(t, ctx, links); selected.has(seedKeywordOrderDiffers) {
 			t.Errorf("source %d without the keyword: the selected attempt found a scope to order differently", i)
 		}
 		_, input, selected := selectedSeed(t, ctx, "shape: hierarchy\n"+links)
-		if later := runLocalSeed(ctx, input, 0, selected.seed); later.err != nil || later.result.keywordOrderDiffers {
+		if later := runLocalSeed(ctx, input, 0, selected.seed); later.err != nil || later.result.has(seedKeywordOrderDiffers) {
 			t.Errorf("source %d: a placement after the selection was probed again (error %v)", i, later.err)
 		}
 	}
 	tree := "shape: hierarchy\nmill -> barn\nmill -> silo\nbarn -> hay\nbarn -> oats\nsilo -> corn\nsilo -> rye\n"
-	if _, _, selected := selectedSeed(t, ctx, tree); selected.keywordOrderDiffers {
+	if _, _, selected := selectedSeed(t, ctx, tree); selected.has(seedKeywordOrderDiffers) {
 		t.Error("a keyworded tree: the selected attempt found a scope to order differently")
 	}
 }

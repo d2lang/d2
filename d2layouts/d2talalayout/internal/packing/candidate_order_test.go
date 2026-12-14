@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -139,4 +140,53 @@ func TestPackCandidateOrderingMatchesPlainLoop(t *testing.T) {
 		t.Fatalf("only %d of 1500 graphs changed by BinPack", moved)
 	}
 	t.Logf("%d of 1500 graphs changed by BinPack", moved)
+}
+
+func TestStationaryPackingMatchesFullScore(t *testing.T) {
+	ctx := context.Background()
+	nodes := make(layoutgraph.Nodes, 25)
+	for i := range nodes {
+		n := layoutgraph.NewNode(layoutgraph.EntityID(i+1), float64(i+20)+.5, float64(i+10)+.25)
+		n.TopLeft = geo.NewPoint(float64(i*50), float64(i*32))
+		nodes[i] = n
+	}
+	leaf := nodes[len(nodes)-1]
+	if !canReusePackingBounds(nodes, leaf) {
+		t.Fatal("expected reuse on a free root")
+	}
+	for _, canvas := range []bool{true, false} {
+		frame := packingFrame{useCanvasBounds: canvas}
+		prefix := stationaryPacking{enabled: true}
+		for _, point := range []geo.Point{{X: -555.5, Y: 100}, {X: 1700, Y: -25.75}, {X: 600, Y: 300}, {X: 1, Y: 1100}} {
+			*leaf.TopLeft = point
+			a, err := limits.NewWorkGuard(ctx, "Full", limits.MaxEngineWorkUnits)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := limits.NewWorkGuard(ctx, "Cached", limits.MaxEngineWorkUnits)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := frame.score(nodes, a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := prefix.score(frame, nodes, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != want || a.Used() != b.Used() {
+				t.Fatalf("at %v got %v in %d units, want %v in %d", point, got, b.Used(), want, a.Used())
+			}
+		}
+	}
+	nodes[1].Label = &layoutgraph.Label{Position: label.OutsideTopCenter}
+	if canReusePackingBounds(nodes, leaf) {
+		t.Fatal("outside label needs live extrema")
+	}
+	nodes[1].Label = nil
+	nodes[0].FixedTopLeft = geo.NewPoint(100, 100)
+	if canReusePackingBounds(nodes, leaf) {
+		t.Fatal("fixed origin needs a full scan")
+	}
 }

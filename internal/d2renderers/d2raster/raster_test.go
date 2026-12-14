@@ -1330,7 +1330,6 @@ func BenchmarkRGBAtoNRGBAUniformAlphaBlocks(b *testing.B) {
 		{name: "AlphaRamp", alpha: func(x, _ int) uint8 { return uint8(x) }},
 	}
 	for _, pattern := range patterns {
-		pattern := pattern
 		b.Run(pattern.name, func(b *testing.B) {
 			makeSource := func() *image.RGBA {
 				source := image.NewRGBA(image.Rect(0, 0, width, height))

@@ -107,7 +107,6 @@ func TestRenderRejectsDangerousOrdinaryLinks(t *testing.T) {
 		{name: "shape", link: "java%0ascript:alert(1)", shape: true, object: `shape "unsafe-shape"`},
 		{name: "connection", link: "v&#x62;script:msgbox(1)", object: `connection "unsafe-connection"`},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			diagram := d2target.NewDiagram()

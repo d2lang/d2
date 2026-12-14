@@ -200,10 +200,11 @@ async function checkBoundary(page) {
       if (links.length !== 1) {
         throw new Error(`Expected one visible link at ${ms}ms, found ${links.length}`);
       }
-      const rect = links[0].getBoundingClientRect();
-      // Probe the linked header fill inside its outline, clear of the centered name.
-      const x = Math.floor(rect.left + Math.min(6, rect.width / 4));
-      const y = Math.floor(rect.top + Math.min(6, rect.height / 4));
+      const rect = links[0].querySelector("g.shape rect").getBoundingClientRect();
+      // Sample midway down the left padding, clear of the centered name.
+      // A fixed offset from the corner can land on the rounded outline.
+      const x = Math.floor(rect.left + rect.width / 8);
+      const y = Math.floor(rect.top + rect.height / 2);
       return { href: document.elementFromPoint(x, y)?.closest("a")?.getAttribute("href"), x, y };
     }, ms);
     assert.equal(hit.href, "https://example.org/" + stage, `active actor link at ${ms}ms`);

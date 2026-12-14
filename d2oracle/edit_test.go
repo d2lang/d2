@@ -851,7 +851,6 @@ a.(b -> c)
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -2874,7 +2873,6 @@ scenarios: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -2954,9 +2952,22 @@ func TestEditSequenceShapeOption(t *testing.T) {
 		},
 		{
 			name: "from_class",
-			text: "classes: {trace: {shape: sequence-diagram {numbered: true}}}\na.class: trace\nb.class: trace",
+			text: "classes: {trace: {shape: sequence-diagram {numbered: filled}}}\na.class: trace\nb.class: trace",
 			key:  "a.shape.numbered",
-			exp:  "classes: {trace: {shape: sequence-diagram {numbered: true}}}\na.class: trace\nb.class: trace\na.shape.numbered: false\n",
+			exp:  "classes: {trace: {shape: sequence-diagram {numbered: filled}}}\na.class: trace\nb.class: trace\na.shape.numbered: paired\n",
+		},
+		{
+			name: "inherited_default",
+			text: "classes.trace.shape: sequence-diagram {numbered: true}\na.class: trace",
+			key:  "a.shape.numbered",
+			exp:  "classes.trace.shape: sequence-diagram {numbered: true}\na.class: trace\n",
+		},
+		{
+			name:  "change_style",
+			text:  "shape: sequence-diagram {numbered: inline}",
+			key:   "shape.numbered",
+			value: go2.Pointer("tinted"),
+			exp:   "shape: sequence-diagram {numbered: tinted}\n",
 		},
 		{
 			name: "from_import",
@@ -3410,7 +3421,6 @@ scenarios: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -3441,7 +3451,6 @@ func TestReconnectEquivalentEdgePreservesIndex(t *testing.T) {
 	t.Parallel()
 
 	for _, arrow := range []string{"--", "<->"} {
-		arrow := arrow
 		t.Run(arrow, func(t *testing.T) {
 			t.Parallel()
 
@@ -3978,7 +3987,6 @@ scenarios: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -8429,7 +8437,6 @@ layers: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -8792,7 +8799,6 @@ scenarios: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -9252,7 +9258,6 @@ z
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -9767,7 +9772,6 @@ x.style.fill-pattern.color: white
 				y:    []string{"y"},
 			},
 		} {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				g, _, err := d2compiler.Compile("", strings.NewReader(tc.src), nil)
@@ -9859,7 +9863,6 @@ x.style.fill-pattern.color: white
 				y:    []string{"a", "y"},
 			},
 		} {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				g, _, err := d2compiler.Compile("", strings.NewReader(tc.src), nil)
@@ -9896,7 +9899,6 @@ x.style.fill-pattern.color: white
 				src:  "a -> b -> c\n(* -> *)[*].style.fill-pattern: dots {color: red}\n",
 			},
 		} {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				g, _, err := d2compiler.Compile("", strings.NewReader(tc.src), nil)
@@ -10166,7 +10168,6 @@ func TestDeleteFillPatternColor(t *testing.T) {
 			},
 		},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			g, _, err := d2compiler.Compile("", strings.NewReader(tc.src), nil)
@@ -10761,7 +10762,6 @@ layers: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -10991,7 +10991,6 @@ scenarios: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -11302,7 +11301,6 @@ y
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 

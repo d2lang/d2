@@ -1,7 +1,6 @@
 package routing
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,7 +13,6 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/loops"
 
-	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -84,11 +82,65 @@ func runRouteFlavorWorker(
 	// The coordinator owns flavor identity and ordering. Do not trust worker
 	// output for either, even though the production worker currently sets both.
 	result.response.Flavor = flavor
+	// generateRoutes has now flushed its final work charge. An error
+	// during that flush disqualifies an otherwise complete result.
+	if router != nil && router.bound != nil {
+		router.bound.completed(result.response)
+	}
 	return result
 }
 
+// An ordering is the only difference between flavors. When two sorts
+// agree, keep the earlier flavor (the same tie-break used after routing).
+// Tree fallback preparation may charge the first flavor extra, so only
+// combine trials with the same remaining search budget.
+func appendRouteFlavor(routers []*ovgEdgeRouter, router *ovgEdgeRouter) ([]*ovgEdgeRouter, error) {
+	for _, prior := range routers {
+		if prior.work.limit == router.work.limit && prior.work.used == router.work.used && slices.Equal(prior.edges, router.edges) {
+			router.releaseSearchScratch()
+			return routers, router.work.finish()
+		}
+	}
+	return append(routers, router), nil
+}
+
 func generateRouteFlavorResponses(ctx context.Context, routers []*ovgEdgeRouter, straightLineFallback bool) ([]GenerateRouteResponse, error) {
+	if len(routers) <= maxRouteSearchFlavors && len(routers) > 1 && shouldRunFlavorsInline(routers) {
+		return generateRouteFlavorResponsesInline(ctx, routers, straightLineFallback, (*ovgEdgeRouter).generateRoutes)
+	}
 	return generateRouteFlavorResponsesWith(ctx, routers, straightLineFallback, (*ovgEdgeRouter).generateRoutes)
+}
+
+func shouldRunFlavorsInline(routers []*ovgEdgeRouter) bool {
+	if len(routers) == 0 || routers[0] == nil || routers[0].ovg == nil {
+		return false
+	}
+	edgeCount := len(routers[0].edges)
+	nodeCount := len(routers[0].ovg.Nodes)
+	return edgeCount <= 48 && nodeCount <= 2048 && edgeCount*nodeCount <= 32768
+}
+
+func generateRouteFlavorResponsesInline(
+	ctx context.Context,
+	routers []*ovgEdgeRouter,
+	straightLineFallback bool,
+	worker routeFlavorWorker,
+) ([]GenerateRouteResponse, error) {
+	responses := make([]GenerateRouteResponse, len(routers))
+	for i, router := range routers {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("EdgeRouting: %w", err)
+		}
+		result := runRouteFlavorWorker(ctx, i, router, straightLineFallback, worker)
+		if result.workerPanic != nil {
+			return nil, result.workerPanic.asError()
+		}
+		responses[i] = result.response
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("EdgeRouting: %w", err)
+	}
+	return responses, nil
 }
 
 func generateRouteFlavorResponsesWith(
@@ -97,78 +149,48 @@ func generateRouteFlavorResponsesWith(
 	straightLineFallback bool,
 	worker routeFlavorWorker,
 ) ([]GenerateRouteResponse, error) {
-	if len(routers) > maxRouteSearchFlavors {
+	n := len(routers)
+	if n > maxRouteSearchFlavors {
 		return nil, fmt.Errorf(
 			"%w: edge routing declared %d flavors; limit %d",
 			errRouteSearchWorkLimit,
-			len(routers),
+			n,
 			maxRouteSearchFlavors,
 		)
+	}
+	if n == 1 {
+		return generateRouteFlavorResponsesInline(ctx, routers, straightLineFallback, worker)
 	}
 	workerCtx, cancelWorkers := context.WithCancel(ctx)
 	defer cancelWorkers()
 
-	responseChan := make(chan routeFlavorResult, len(routers))
-	startRouteFlavors(len(routers), func(i int) {
-		responseChan <- runRouteFlavorWorker(workerCtx, i, routers[i], straightLineFallback, worker)
-	}, func() {
-		close(responseChan)
-	})
-	return collectRouteFlavorResponses(ctx, responseChan, cancelWorkers)
-}
-
-func collectRouteFlavorResponses(ctx context.Context, responseChan <-chan routeFlavorResult, cancelWorkers context.CancelFunc) ([]GenerateRouteResponse, error) {
-	results := make([]routeFlavorResult, 0, cap(responseChan))
-	done := ctx.Done()
-	var ctxErr error
-	workersCanceled := false
-	cancel := func() {
-		if !workersCanceled {
-			workersCanceled = true
+	var results [maxRouteSearchFlavors]routeFlavorResult
+	runRouteFlavors(n, func(i int) {
+		res := runRouteFlavorWorker(workerCtx, i, routers[i], straightLineFallback, worker)
+		results[i] = res
+		if res.workerPanic != nil {
+			// A panic invalidates the whole routing attempt. Cancel sibling work
+			// immediately; runRouteFlavors still joins every worker before returning.
 			cancelWorkers()
 		}
-	}
+	})
+	return finalizeRouteFlavorResults(ctx, results[:n])
+}
 
-	for {
-		select {
-		case <-done:
-			ctxErr = ctx.Err()
-			cancel()
-			// Disable this select arm after observing cancellation so the result
-			// channel can be drained without a permanently-ready competitor.
-			done = nil
-		case result, ok := <-responseChan:
-			if !ok {
-				// Worker completion order is scheduler-dependent. Restore the declared
-				// router order before selecting either failures or successes.
-				xsort.StableFunc(results, func(a, b routeFlavorResult) int {
-					return cmp.Compare(a.index, b.index)
-				})
-				for _, result := range results {
-					if result.workerPanic != nil {
-						return nil, result.workerPanic.asError()
-					}
-				}
-				if ctxErr == nil {
-					ctxErr = ctx.Err()
-				}
-				if ctxErr != nil {
-					return nil, fmt.Errorf("EdgeRouting: %w", ctxErr)
-				}
-				responses := make([]GenerateRouteResponse, len(results))
-				for i, result := range results {
-					responses[i] = result.response
-				}
-				return responses, nil
-			}
-			results = append(results, result)
-			if result.workerPanic != nil {
-				// A panic invalidates the whole routing attempt. Cancel sibling work,
-				// but keep draining until every worker has joined.
-				cancel()
-			}
+func finalizeRouteFlavorResults(ctx context.Context, results []routeFlavorResult) ([]GenerateRouteResponse, error) {
+	for i := range results {
+		if results[i].workerPanic != nil {
+			return nil, results[i].workerPanic.asError()
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("EdgeRouting: %w", err)
+	}
+	responses := make([]GenerateRouteResponse, len(results))
+	for i := range results {
+		responses[i] = results[i].response
+	}
+	return responses, nil
 }
 
 func successfulRouteFlavorResponses(responses []GenerateRouteResponse) (map[RouteGenerationFlavor]GenerateRouteResponse, error) {
@@ -381,22 +403,22 @@ func reorderSelectedRoutes(g *layoutgraph.Graph, routes []*Route, work *routeSea
 		if err := work.reserveSort(len(bucket)); err != nil {
 			return err
 		}
-		// Sort bucket from left-right or top-bottom.
+		// Sort bucket from left-right or top-bottom anchored to one canonical
+		// endpoint so the comparator is strictly antisymmetric across opposite edges.
+		anchor := bucket[0].GEdge.From
+		vertical := anchor.Orientation(bucket[0].GEdge.To).IsVertical()
+		portAtAnchor := func(r *Route) geo.Point {
+			if r.GEdge.From == anchor {
+				return r.FromPort
+			}
+			return r.ToPort
+		}
 		sort.Slice(bucket, func(i, j int) bool {
-			e1 := bucket[i]
-			e2 := bucket[j]
-			n1 := e1.GEdge.From
-			n2 := e1.GEdge.To
-			if n1.Orientation(n2).IsVertical() {
-				if e1.GEdge.From == e2.GEdge.From {
-					return e1.FromPort.X < e2.FromPort.X
-				}
-				return e1.FromPort.X < e2.ToPort.X
+			p1, p2 := portAtAnchor(bucket[i]), portAtAnchor(bucket[j])
+			if vertical {
+				return p1.X < p2.X
 			}
-			if e1.GEdge.From == e2.GEdge.From {
-				return e1.FromPort.Y < e2.FromPort.Y
-			}
-			return e1.FromPort.Y < e2.ToPort.Y
+			return p1.Y < p2.Y
 		})
 
 		if err := work.add(uint64(len(bucket))); err != nil {
@@ -712,6 +734,9 @@ func routeEdgesWithResourceGuards(
 
 	flavors, restoreCosts := prepareDirectedRoutingPolicy(ctx, g)
 	defer restoreCosts()
+	if len(unroutedEdges) < 2 && treeFallback == nil {
+		flavors = flavors[:1]
+	}
 	routers := make([]*ovgEdgeRouter, 0, len(flavors))
 	var shared ovgRouterShared
 	var fallback []selectedRouteUpdate
@@ -736,7 +761,14 @@ func routeEdgesWithResourceGuards(
 			}
 			return ovg, err
 		}
-		routers = append(routers, router)
+		routers, err = appendRouteFlavor(routers, router)
+		if err != nil {
+			return ovg, err
+		}
+	}
+	// Tree captions can disqualify a fully routed alternative later.
+	if fallback == nil {
+		shareFlavorBound(routers, ovgGuard)
 	}
 	responses, err := generateRouteFlavorResponses(ctx, routers, true)
 	if err != nil {
@@ -744,6 +776,8 @@ func routeEdgesWithResourceGuards(
 	}
 	// Every worker has returned normally; the routers do not search again.
 	releaseRouterScratch(routers)
+	ovg.releaseSearchGraph()
+	shared.releaseLines()
 
 	var bestRoutes []*Route
 	var bestWork *routeSearchWorkGuard
@@ -1064,6 +1098,9 @@ func routeAdditionalEdgesWithResourceLimits(
 
 	flavors, restoreCosts := prepareDirectedRoutingPolicy(ctx, g)
 	defer restoreCosts()
+	if len(searchEdges) < 2 {
+		flavors = flavors[:1]
+	}
 	routers := make([]*ovgEdgeRouter, 0, len(flavors))
 	var shared ovgRouterShared
 	for _, flavor := range flavors {
@@ -1076,7 +1113,10 @@ func routeAdditionalEdgesWithResourceLimits(
 			return ovg, err
 		}
 		router.considerNodeLabels = true
-		routers = append(routers, router)
+		routers, err = appendRouteFlavor(routers, router)
+		if err != nil {
+			return ovg, err
+		}
 	}
 	responses, err := generateRouteFlavorResponses(ctx, routers, true)
 	if err != nil {
@@ -1084,6 +1124,8 @@ func routeAdditionalEdgesWithResourceLimits(
 	}
 	// Every worker has returned normally; the routers do not search again.
 	releaseRouterScratch(routers)
+	ovg.releaseSearchGraph()
+	shared.releaseLines()
 
 	var bestRoutes []*Route
 	var bestWork *routeSearchWorkGuard
@@ -1145,12 +1187,13 @@ func routeSentinelEdge(tree *layoutgraph.Tree,
 	for _, n := range nodesFromSourcePortToTargetPort {
 		if n.isPort() {
 			validOwner := false
-			for owner := range n.portOwners() {
+			n.forEachPortOwner(func(owner *layoutgraph.Node, _ ovgPortMetadata) bool {
 				if edge.From.IsDescendantOf(owner) || edge.To.IsDescendantOf(owner) {
 					validOwner = true
-					break
+					return false
 				}
-			}
+				return true
+			})
 			if !validOwner {
 				return nil, fmt.Errorf("routing through other node's port")
 			}

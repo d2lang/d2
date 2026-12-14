@@ -9,6 +9,8 @@ import (
 // placementPrefilter is a transaction's scratch for PlacementRejected,
 // indexed by snapshot slot.
 type placementPrefilter struct {
+	boxes      []leafObstacle
+	profiles   [][9]int
 	stamps     []uint32
 	trialIndex []int32
 	generation uint32

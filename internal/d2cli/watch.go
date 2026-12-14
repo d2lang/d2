@@ -31,6 +31,7 @@ import (
 
 	"github.com/d2lang/util-go/xmain"
 
+	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/lib/localfile"
@@ -460,7 +461,13 @@ func withVideoWatchPreview(ctx context.Context, scale *float64, preview *[]byte,
 	}
 }
 
+type watchPreview struct {
+	path   string
+	layout d2lib.LayoutCache
+}
+
 func (w *watcher) compileLoop(ctx context.Context) error {
+	var preview watchPreview
 	firstCompile := true
 	for {
 		select {
@@ -479,14 +486,14 @@ func (w *watcher) compileLoop(ctx context.Context) error {
 		// filesystem. localfile.Policy rejects directories and other special files.
 		fs := trackedFS{localFiles: localFilesFromContext(ctx)}
 		w.boardpathMu.Lock()
-		boardPath := w.boardPath
+		preview.path = w.boardPath
 		renderOpts := w.renderOpts
 		compileCtx := ctx
 		var cancel context.CancelFunc
 		if w.compileTimeout > 0 {
 			compileCtx, cancel = context.WithTimeout(ctx, w.compileTimeout)
 		}
-		svg, _, err := compile(compileCtx, w.ms, &fs, w.layout, &renderOpts, w.fontFamily, w.monoFontFamily, w.animateInterval, w.animateDuration, w.video, w.inputPath, w.outputPath, nil, false, w.bundle, w.forceAppendix, w.outputFormat, w.asciiMode, &boardPath)
+		svg, _, err := compile(compileCtx, w.ms, &fs, w.layout, &renderOpts, w.fontFamily, w.monoFontFamily, w.animateInterval, w.animateDuration, w.video, w.inputPath, w.outputPath, nil, false, w.bundle, w.forceAppendix, w.outputFormat, w.asciiMode, &preview)
 		if cancel != nil {
 			cancel()
 		}

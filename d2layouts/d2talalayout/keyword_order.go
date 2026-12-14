@@ -5,7 +5,6 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
-	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 )
 
 type keywordProbesKey struct{}
@@ -34,26 +33,46 @@ func probesKeywordOrders(ctx context.Context) bool {
 // routes apart in one order and not in the other.
 func finishKeywordOrders(ctx context.Context, graph *d2graph.Graph, input seedInput, selected *seedResult) error {
 	seed := selected.seed
-	ordered := hierarchy.WithKeywordOrder(ctx)
-	attempt := runLocalSeed(ordered, input, 0, seed)
-	if err := finishPasses(ctx, graph, input, selected); err != nil {
-		return err
+	var ordinaryErr, trialErr error
+	var candidate seedResult
+	finishTrial := func(ordered context.Context, attempt localSeedAttempt) {
+		trialErr = attempt.err
+		if trialErr != nil {
+			return
+		}
+		candidate = attempt.result
+		candidate.seed = seed
+		trialErr = finishPasses(ordered, graph, input, &candidate)
 	}
-	if attempt.err != nil {
-		return ctx.Err()
+	// The alternate order only needs the original input and the seed.
+	// Each drawing owns its graph until both finishing passes have joined.
+	if !runTrialGroups(ctx, 2, func(c context.Context, i int) {
+		if i == 0 {
+			ordinaryErr = finishPasses(c, graph, input, selected)
+			return
+		}
+		defer recoverAsError("keyword order", &trialErr)
+		ordered := hierarchy.WithKeywordOrder(c)
+		finishTrial(ordered, runLocalSeed(ordered, input, 0, seed))
+	}) {
+		ordered := hierarchy.WithKeywordOrder(ctx)
+		attempt := runLocalSeed(ordered, input, 0, seed)
+		ordinaryErr = finishPasses(ctx, graph, input, selected)
+		if ordinaryErr == nil {
+			finishTrial(ordered, attempt)
+		}
 	}
-	candidate := attempt.result
-	candidate.seed = seed
-	if err := finishPasses(ordered, graph, input, &candidate); err != nil {
-		// Like other optional strategies, a trial that fails leaves the
-		// selected drawing in place.
+	if ordinaryErr != nil {
+		return ordinaryErr
+	}
+	if trialErr != nil {
 		return ctx.Err()
 	}
 	if candidate.score.compare(selected.score) < 0 {
-		before, bErr := quality.Inspect(ctx, selected.graph)
-		after, aErr := quality.Inspect(ctx, candidate.graph)
+		before, bErr := selected.inspectQuality(ctx)
+		after, aErr := candidate.inspectQuality(ctx)
 		if bErr == nil && aErr == nil && after.InteriorCrossings <= before.InteriorCrossings {
-			candidate.elasticKeywordOrder = true
+			candidate.flags |= seedElasticKeywordOrder
 			*selected = candidate
 		}
 	}

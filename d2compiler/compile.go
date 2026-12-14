@@ -35,6 +35,14 @@ func WithWarningHandler(ctx context.Context, handler func(d2ast.Error)) context.
 	return context.WithValue(ctx, warningHandlerKey{}, handler)
 }
 
+// ReportWarning sends a non-fatal diagnostic to the handler installed by
+// WithWarningHandler. Layout can discover constraints after source compilation.
+func ReportWarning(ctx context.Context, w d2ast.Error) {
+	if handler, _ := ctx.Value(warningHandlerKey{}).(func(d2ast.Error)); handler != nil && ctx.Err() == nil {
+		handler(w)
+	}
+}
+
 type CompileOptions struct {
 	// Context stops parsing and compilation when canceled. A nil Context is treated as
 	// context.Background().
@@ -656,13 +664,18 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 			c.errorf(obj.LabelFill.MapKey, "label.style.fill is only supported on sequence diagram edge-groups")
 		}
 	}
-	if obj.IsSequenceDiagramV2() || (obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && len(shapeOptions) > 0) {
+	if obj.IsSequenceDiagramV2() {
+		obj.Sequence = &d2graph.SequenceOptions{Numbered: true, NumberStyle: d2target.SequenceNumberPaired}
+	} else if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && len(shapeOptions) > 0 {
 		obj.Sequence = &d2graph.SequenceOptions{}
 	}
 	if obj.Shape.Value == d2target.ShapeHierarchy && len(shapeOptions) > 0 {
 		obj.Hierarchy = &d2graph.HierarchyOptions{Orthogonal: true}
 	}
 	switch obj.Shape.Value {
+	case d2target.ShapePort:
+		c.compilePort(obj, m, shapeOptions)
+		shapeOptions = nil
 	case d2target.ShapeImage:
 		obj.IconStyle = imageIconStyle
 		if len(shapeOptions) != 0 {
@@ -1335,6 +1348,10 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 		c.compileLabel(attrs, f)
 		c.compilePosition(attrs, f, obj)
 	case "shape":
+		if attrs != &obj.Attributes && d2target.CanonicalShape(scalar.ScalarString()) == d2target.ShapePort {
+			c.errorf(scalar, "connections and arrowheads cannot be ports")
+			return
+		}
 		c.compileShape(attrs, f)
 	case "near":
 		nearKey, err := d2parser.ParseKey(scalar.ScalarString())
@@ -2193,6 +2210,14 @@ func (c *compiler) validateNear(g *d2graph.Graph) {
 			nearObj, isKey := obj.NearTarget()
 			_, isConst := d2ast.NearConstants[d2graph.Key(obj.NearKey)[0]]
 			if isKey {
+				if nearObj.Port != nil {
+					if c.isImplicitNear(&obj.Attributes) {
+						obj.NearKey = nil
+					} else {
+						c.errorf(obj.NearKey, "near cannot target a port, use its parent shape")
+					}
+					continue
+				}
 				// Doesn't make sense to set near to an ancestor or descendant
 				nearIsAncestor := false
 				for curr := obj; curr != nil; curr = curr.Parent {

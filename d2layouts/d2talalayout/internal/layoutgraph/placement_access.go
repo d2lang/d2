@@ -80,6 +80,9 @@ func (node *Node) IsAdjacentTo(other *Node, includeSizes bool) bool {
 func (node *Node) PassesThrough(first, second *geo.Point) bool {
 	return node.passesThrough(first, second)
 }
+func (node *Node) PassesThroughCoords(x1, y1, x2, y2 float64) bool {
+	return node.passesThroughCoords(x1, y1, x2, y2)
+}
 func (node *Node) SpillsOutOf(container *Node) bool { return node.spillsOutOf(container) }
 func (node *Node) DeltaTo(other *Node, at *geo.Point) int {
 	return node.deltaTo(other, at)
@@ -89,6 +92,12 @@ func (node *Node) DeltaTo(other *Node, at *geo.Point) int {
 // spacing check charges for it, and the invariant error DeltaTo panics with.
 func (node *Node) DeltaToCounted(other *Node, at *geo.Point) (int, int64, error) {
 	return node.deltaToCounted(other, at)
+}
+
+// DeltaToProfile returns DeltaTo across all 9 orientations, the maximum gap,
+// and whether every orientation produces the same gap, using a single edge scan.
+func (node *Node) DeltaToProfile(other *Node) ([9]int, int, bool, error) {
+	return node.deltaToProfile(other)
 }
 func (node *Node) IsMajorityTarget() bool                   { return node.isMajorityTarget() }
 func (node *Node) FitToGraph(graph *Graph, padding Spacing) { node.fitNodeToGraph(graph, padding) }

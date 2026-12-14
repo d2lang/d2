@@ -368,7 +368,7 @@ func (diagram *Diagram) annotationMarks(cut bool) []AnnotationMark {
 				anchor = growBox(aim, annotationArrowReach)
 				sides = arrowSides
 			case a.Shape == AnnotationHighlight && band != nil:
-				m.Strokes, m.Width = highlightStrokes(band, 1+strings.Count(c.Label, "\n"), markSeed(c.ID))
+				m.Strokes, m.Width = highlightStrokes(band, 1+strings.Count(c.PlainCaption(), "\n"), markSeed(c.ID))
 				m.Opacity, m.Flat = AnnotationHighlightOpacity, true
 				x1, y1, x2, y2 := m.Bounds()
 				anchor = geo.NewBox(geo.NewPoint(x1, y1), x2-x1, y2-y1)

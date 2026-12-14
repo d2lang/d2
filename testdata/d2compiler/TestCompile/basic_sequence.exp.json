@@ -121,7 +121,10 @@
           }
         ],
         "attributes": {
-          "sequence": {},
+          "sequence": {
+            "numbered": true,
+            "numberStyle": "paired"
+          },
           "label": {
             "value": "x"
           },

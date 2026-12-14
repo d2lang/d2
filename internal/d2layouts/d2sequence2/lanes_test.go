@@ -1,0 +1,75 @@
+package sequencediagram_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2exporter"
+)
+
+func TestCompactLanesIndependentOfMessageOrder(t *testing.T) {
+	const title = "authorize account and return permissions"
+	for _, script := range []string{
+		"a -> c: " + title + "\na -> b: " + title,
+		"a -> b: " + title + "\na -> c: " + title,
+		"c -> a: " + title + "\nb -> a: " + title,
+	} {
+		g := compile(t, "a; b; c\n"+script)
+		a, b, c := obj(t, g, "a"), obj(t, g, "b"), obj(t, g, "c")
+		if got, want := b.Center().X-a.Center().X, float64(g.Edges[0].LabelDimensions.Width)+48; got != want {
+			t.Errorf("first gap = %v, want label run %v", got, want)
+		}
+		if got := c.Center().X - b.Center().X; got != 122 {
+			t.Errorf("second gap = %v, want the default 122", got)
+		}
+		if g.Edges[0].Route[0].Y >= g.Edges[1].Route[0].Y {
+			t.Fatal("reordering lane constraints changed the timeline")
+		}
+		finiteBounds(t, g)
+	}
+}
+
+func TestOverlappingLaneConstraints(t *testing.T) {
+	const head = `horizontal-gap: 7
+group: {shape: actor-group; inner: {shape: actor-group; a; b}}
+c; d
+c.work: {width: 60}
+group.inner.b -> c.work: begin
+c.note: Check the account {shape: page}
+`
+	calls := []string{
+		"group.inner.a -> d: " + strings.Repeat("outer ", 28),
+		"group.inner.b -> d: " + strings.Repeat("inner ", 20),
+		"c.work -> group.inner.a: " + strings.Repeat("check ", 13),
+		"group.inner.b -> c.work: " + strings.Repeat("update ", 8),
+		"group.inner.a -> group.inner.a: Confirm",
+	}
+	var centers []float64
+	for i := range calls {
+		g := compile(t, head+strings.Join(calls, "\n")+"\nc.work -> group.inner.b: done")
+		if note, span := obj(t, g, "c.note"), obj(t, g, "c.work"); note.TopLeft.X <= span.TopLeft.X+span.Width {
+			t.Fatal("note overlaps its activation")
+		}
+		for j, id := range []string{"group.inner.a", "group.inner.b", "c", "d"} {
+			x := obj(t, g, id).Center().X
+			if i == 0 {
+				centers = append(centers, x)
+			} else if centers[j] != x {
+				t.Errorf("permutation %d moved %s from %v to %v", i, id, centers[j], x)
+			}
+		}
+		for _, e := range messages(g) {
+			if len(e.Route) != 2 {
+				continue
+			}
+			c := d2exporter.ToConnection(e, nil)
+			x := c.GetLabelTopLeft().X
+			a, b := e.Route[0].X, e.Route[1].X
+			if x < min(a, b) || x+float64(c.LabelWidth) > max(a, b) {
+				t.Errorf("label %q outside its endpoints", c.Label)
+			}
+		}
+		finiteBounds(t, g)
+		calls = append(calls[1:], calls[0])
+	}
+}

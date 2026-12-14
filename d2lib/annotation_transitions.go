@@ -523,13 +523,7 @@ func shareCanvas(root *d2target.Diagram) {
 }
 
 func shareCanvasIn(boards []*d2target.Diagram) {
-	annotated := false
-	for _, board := range boards {
-		if boardIsAnnotated(board) {
-			annotated = true
-			break
-		}
-	}
+	annotated := slices.ContainsFunc(boards, boardIsAnnotated)
 	if !annotated {
 		return
 	}

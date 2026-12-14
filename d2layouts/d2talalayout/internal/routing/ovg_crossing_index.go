@@ -4,8 +4,9 @@ import (
 	"cmp"
 	"math"
 	"math/bits"
-	"sort"
+	"slices"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/typedpool"
 	"github.com/d2lang/d2/internal/xsort"
 )
 
@@ -33,6 +34,7 @@ type ovgCrossingIndex struct {
 	// vertex that splits one wire across an unsplit perpendicular grid edge).
 	edges          []*OVGEdge
 	crossedSlots   []uint16
+	edgeFlags      []uint8 // optional router.edgeFlags to set routeEdgeCrossed bit
 	crossedOther   map[*OVGEdge]uint16
 	routeGen       uint32
 	markedSlotsGen []uint32
@@ -40,12 +42,25 @@ type ovgCrossingIndex struct {
 }
 
 func newCrossingIndexState(ovg *OVG, horizontal, vertical gridLines) *ovgCrossingIndex {
+	return newCrossingIndexStateWithScratch(ovg, horizontal, vertical, nil)
+}
+
+func newCrossingIndexStateWithScratch(ovg *OVG, horizontal, vertical gridLines, scratch *routeSearchScratch) *ovgCrossingIndex {
+	n := len(ovg.Edges)
+	var crossed []uint16
+	var marked []uint32
+	if scratch != nil {
+		crossed, marked = scratch.carveCrossingSlots(n)
+	} else {
+		crossed = make([]uint16, n)
+		marked = make([]uint32, n)
+	}
 	return &ovgCrossingIndex{
 		horizontal:     horizontal,
 		vertical:       vertical,
 		edges:          ovg.Edges,
-		crossedSlots:   make([]uint16, len(ovg.Edges)),
-		markedSlotsGen: make([]uint32, len(ovg.Edges)),
+		crossedSlots:   crossed,
+		markedSlotsGen: marked,
 	}
 }
 
@@ -70,6 +85,9 @@ func (index *ovgCrossingIndex) markCrossed(edge *OVGEdge) {
 		}
 		if index.crossedSlots[slot] < math.MaxUint16 {
 			index.crossedSlots[slot]++
+		}
+		if slot < len(index.edgeFlags) {
+			index.edgeFlags[slot] |= routeEdgeCrossed
 		}
 		return
 	}
@@ -101,16 +119,46 @@ func (index *ovgCrossingIndex) isCrossed(edge *OVGEdge) bool {
 	return index.crossingsFor(edge) > 0
 }
 
-func indexGridLines(lines map[float64][]*OVGEdge, vertical bool, guard *routeSearchWorkGuard) (gridLines, error) {
+// One backing slice per axis belongs to the entire set of flavors.
+// An individual router can retire while another still reads its intervals.
+type gridBuffers struct {
+	horizontal, vertical []gridInterval
+}
+
+var gridBufferPool = typedpool.New(func() *gridBuffers { return new(gridBuffers) })
+
+func (shared *ovgRouterShared) releaseLines() {
+	b := shared.buffers
+	*shared = ovgRouterShared{}
+	const limit = min(maxPooledRouteSearchNodes, 32768)
+	if b == nil || cap(b.horizontal) > limit || cap(b.vertical) > limit {
+		return
+	}
+	clear(b.horizontal)
+	clear(b.vertical)
+	b.horizontal = b.horizontal[:0]
+	b.vertical = b.vertical[:0]
+	gridBufferPool.Put(b)
+}
+
+func indexGridLines(lines map[float64][]*OVGEdge, vertical bool, guard *routeSearchWorkGuard, store *[]gridInterval) (gridLines, error) {
 	if err := guard.reserveSort(len(lines)); err != nil {
 		return nil, err
 	}
+	totalEdges := 0
+	for _, edges := range lines {
+		totalEdges += len(edges)
+	}
+	backing := slices.Grow(*store, totalEdges)[:totalEdges]
+	*store = backing
+	cursor := 0
 	index := make(gridLines, 0, len(lines))
 	for coordinate, edges := range lines {
 		if err := guard.reserveSort(len(edges)); err != nil {
 			return nil, err
 		}
-		intervals := make([]gridInterval, len(edges))
+		intervals := backing[cursor : cursor+len(edges) : cursor+len(edges)]
+		cursor += len(edges)
 		for i, edge := range edges {
 			if err := guard.step(); err != nil {
 				return nil, err
@@ -141,6 +189,7 @@ func indexGridLines(lines map[float64][]*OVGEdge, vertical bool, guard *routeSea
 // grid lines of their crossing indexes are identical; they are read-only once
 // built and can be read by the concurrent flavors.
 type ovgRouterShared struct {
+	buffers    *gridBuffers
 	ovg        *OVG
 	edgeCount  int
 	horizontal gridLines
@@ -173,15 +222,21 @@ func gridLinesUnits(lines gridLines) uint64 {
 // them and are charged the same work in one addition, which fails exactly when
 // the building steps would.
 func newSharedOVGCrossingIndex(ovg *OVG, shared *ovgRouterShared, guard *routeSearchWorkGuard) (*ovgCrossingIndex, error) {
+	return newSharedOVGCrossingIndexWithScratch(ovg, shared, nil, guard)
+}
+
+func newSharedOVGCrossingIndexWithScratch(ovg *OVG, shared *ovgRouterShared, scratch *routeSearchScratch, guard *routeSearchWorkGuard) (*ovgCrossingIndex, error) {
 	if shared == nil {
-		return newOVGCrossingIndex(ovg, guard)
+		return newOVGCrossingIndexWithScratch(ovg, scratch, guard, &gridBuffers{})
 	}
 	if shared.ovg != ovg || shared.edgeCount != len(ovg.Edges) {
-		index, err := newOVGCrossingIndex(ovg, guard)
+		buffers := gridBufferPool.Get()
+		index, err := newOVGCrossingIndexWithScratch(ovg, scratch, guard, buffers)
 		if err != nil {
 			return nil, err
 		}
 		*shared = ovgRouterShared{
+			buffers:    buffers,
 			ovg:        ovg,
 			edgeCount:  len(ovg.Edges),
 			horizontal: index.horizontal,
@@ -193,19 +248,23 @@ func newSharedOVGCrossingIndex(ovg *OVG, shared *ovgRouterShared, guard *routeSe
 	if err := guard.add(shared.units); err != nil {
 		return nil, err
 	}
-	return newCrossingIndexState(ovg, shared.horizontal, shared.vertical), guard.check()
+	return newCrossingIndexStateWithScratch(ovg, shared.horizontal, shared.vertical, scratch), guard.check()
 }
 
 func newOVGCrossingIndex(ovg *OVG, guard *routeSearchWorkGuard) (*ovgCrossingIndex, error) {
-	h, err := indexGridLines(ovg.HorizontalEdges, false, guard)
+	return newOVGCrossingIndexWithScratch(ovg, nil, guard, &gridBuffers{})
+}
+
+func newOVGCrossingIndexWithScratch(ovg *OVG, scratch *routeSearchScratch, guard *routeSearchWorkGuard, buffers *gridBuffers) (*ovgCrossingIndex, error) {
+	h, err := indexGridLines(ovg.HorizontalEdges, false, guard, &buffers.horizontal)
 	if err != nil {
 		return nil, err
 	}
-	v, err := indexGridLines(ovg.VerticalEdges, true, guard)
+	v, err := indexGridLines(ovg.VerticalEdges, true, guard, &buffers.vertical)
 	if err != nil {
 		return nil, err
 	}
-	return newCrossingIndexState(ovg, h, v), nil
+	return newCrossingIndexStateWithScratch(ovg, h, v, scratch), nil
 }
 
 // visit reports all grid edges in the closed coordinate and interval ranges.
@@ -213,7 +272,17 @@ func (lines gridLines) visit(first, last, start, end float64, guard *routeSearch
 	if err := guard.add(uint64(bits.Len(uint(len(lines))))); err != nil {
 		return err
 	}
-	i := sort.Search(len(lines), func(i int) bool { return lines[i].coordinate >= first })
+	// Preserve sort.Search's predicate and midpoint order, including for
+	// unordered coordinates. Its closures allocate on WebAssembly.
+	i, hi := 0, len(lines)
+	for i < hi {
+		mid := int(uint(i+hi) >> 1)
+		if lines[mid].coordinate >= first {
+			hi = mid
+		} else {
+			i = mid + 1
+		}
+	}
 	for _, line := range lines[i:] {
 		if err := guard.step(); err != nil {
 			return err
@@ -225,7 +294,15 @@ func (lines gridLines) visit(first, last, start, end float64, guard *routeSearch
 		if err := guard.add(uint64(bits.Len(uint(len(intervals))))); err != nil {
 			return err
 		}
-		j := sort.Search(len(intervals), func(j int) bool { return intervals[j].maxEnd >= start })
+		j, hi := 0, len(intervals)
+		for j < hi {
+			mid := int(uint(j+hi) >> 1)
+			if intervals[mid].maxEnd >= start {
+				hi = mid
+			} else {
+				j = mid + 1
+			}
+		}
 		for _, interval := range intervals[j:] {
 			if err := guard.step(); err != nil {
 				return err

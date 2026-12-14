@@ -12,6 +12,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/internal/d2layouts/d2grid"
 	"github.com/d2lang/d2/internal/d2layouts/d2near"
+	"github.com/d2lang/d2/internal/d2layouts/d2ports"
 	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
 	d2sequence2 "github.com/d2lang/d2/internal/d2layouts/d2sequence2"
 	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
@@ -30,8 +31,10 @@ const (
 )
 
 type GraphInfo struct {
+	LayoutEngine   string
 	IsConstantNear bool
 	DiagramType    DiagramType
+	SequenceWidth  *d2sequence2.FitOptions
 }
 
 // graphShapes logs a graph's objects. Printing them only when a handler
@@ -96,6 +99,11 @@ func SaveOrder(g *d2graph.Graph) (restoreOrder func()) {
 
 func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, coreLayout d2graph.LayoutGraph, edgeRouter d2graph.RouteEdges) error {
 	g.Root.Box = &geo.Box{}
+	if d2ports.HasPorts(g) {
+		return d2ports.Layout(ctx, g, graphInfo.LayoutEngine, func(ctx context.Context, part *d2graph.Graph) error {
+			return LayoutNested(ctx, part, NestedGraphInfo(part.Root), coreLayout, edgeRouter)
+		})
+	}
 
 	// Before we can layout these nodes, we need to handle all nested diagrams first.
 	extracted := make(map[string]*d2graph.Graph)
@@ -309,7 +317,11 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 
 		case SequenceDiagram:
 			log.Debug(ctx, "layout sequence", slog.Any("rootlevel", g.RootLevel), slog.Any("shapes", graphShapes{g}))
-			if g.Root.IsSequenceDiagramV2() {
+			if g.Root.IsSequenceDiagramV2() && graphInfo.SequenceWidth != nil {
+				// Detached near objects contribute to the canvas of each fit trial.
+				err = d2sequence2.LayoutToWidth(ctx, g, *graphInfo.SequenceWidth, constantNears)
+				constantNears = nil
+			} else if g.Root.IsSequenceDiagramV2() {
 				err = d2sequence2.Layout(ctx, g)
 			} else {
 				err = d2sequence.Layout(ctx, g, coreLayout)
@@ -647,23 +659,23 @@ func (b *subgraphExtractionBatch) rollbackAfter(index int) {
 
 // Clone JSON-shaped source configuration for nested layout calls so a layout engine
 // cannot change the configuration of the parent or another nested diagram.
-func cloneGraphData(data map[string]interface{}) map[string]interface{} {
+func cloneGraphData(data map[string]any) map[string]any {
 	if data == nil {
 		return nil
 	}
-	clone := make(map[string]interface{}, len(data))
+	clone := make(map[string]any, len(data))
 	for key, value := range data {
 		clone[key] = cloneGraphDataValue(value)
 	}
 	return clone
 }
 
-func cloneGraphDataValue(value interface{}) interface{} {
+func cloneGraphDataValue(value any) any {
 	switch value := value.(type) {
-	case map[string]interface{}:
+	case map[string]any:
 		return cloneGraphData(value)
-	case []interface{}:
-		clone := make([]interface{}, len(value))
+	case []any:
+		clone := make([]any, len(value))
 		for i, entry := range value {
 			clone[i] = cloneGraphDataValue(entry)
 		}

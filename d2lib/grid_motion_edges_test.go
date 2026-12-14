@@ -331,7 +331,8 @@ steps: {
 					t.Fatalf("%s frame %d: %s and its actor should appear together", step.Name, i, line.ID)
 				}
 				s, moved := frame.Shapes[actorIndex], frame.Connections[edgeIndex]
-				if len(moved.Route) != len(line.Route) || moved.Dst != line.Dst || moved.Opacity != s.Opacity {
+				// The lifeline fades with its actor, retaining its own base opacity.
+				if len(moved.Route) != len(line.Route) || moved.Dst != line.Dst || moved.Opacity != line.Opacity*s.Opacity {
 					t.Fatalf("%s frame %d changed lifeline topology or visibility %s", step.Name, i, line.ID)
 				}
 				for j, p := range line.Route {

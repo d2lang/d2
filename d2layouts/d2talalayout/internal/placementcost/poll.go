@@ -7,7 +7,7 @@ import (
 
 // scoringSampleInterval is how many polling points a context with a Done
 // channel may pass between two samples of that channel.
-const scoringSampleInterval = 64
+const scoringSampleInterval = 512
 
 // scoringPoll carries cancellation polling through one scoring evaluation.
 //

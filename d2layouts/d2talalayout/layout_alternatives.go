@@ -11,58 +11,106 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
-// Try a different placement only after the ordinary seeds have produced a
-// complete drawing. Each builder changes private placement hints; the final
-// result is validated against the original input before it can be selected.
-func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, input seedInput, seeds []int64, concurrency int, placementSeed int64, ordinary seedResult) (seedResult, error) {
-	g := ordinary.graph
-	if len(g.Nodes) < 3 || len(g.Nodes) > 100 || len(g.Edges) < 2 || len(g.Edges) > 120 ||
-		g.IsRootHierarchy || g.HasRootNear || g.IsTweenSample || !hasFinishGeometry(source) {
-		return ordinary, nil
+// Fit internal connections to the final drawing, including layouts that
+// skip the alternative placement search, such as an explicitly ranked root.
+func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, input seedInput, seeds []int64, concurrency int, placementSeed int64, ordinary seedResult, preview *trialPreview) (seedResult, error) {
+	best, err := selectLayoutAlternative(ctx, source, input, seeds, concurrency, placementSeed, ordinary, preview)
+	if err != nil {
+		return best, err
+	}
+	g := best.graph
+	if len(g.Containers) <= 1 || len(g.Edges) == 0 || len(g.Nodes) > 200 || len(g.Edges) > 200 || g.IsTweenSample || !canFinishSpacing(source) {
+		return best, nil
+	}
+	best, err = containFrameConnections(ctx, input, best)
+	if err != nil {
+		return best, err
+	}
+	return repairCrossedLanes(ctx, input, best)
+}
+
+func canTryPlacement(ctx context.Context, source *d2graph.Graph, g *layoutgraph.Graph) bool {
+	if !hasFinishGeometry(source) {
+		return false
 	}
 	if !source.IsWholeLayout() {
 		hints := nestedhints.LayoutHintsFromContext(ctx, source)
 		if hints == nil || !hints.OnlyDetachedNears {
-			return ordinary, nil
+			return false
 		}
 	}
 	for _, n := range source.Objects {
 		if n.Top != nil || n.Left != nil || n.NearKey != nil || n.GridRows != nil || n.GridColumns != nil || n.IsSequenceDiagram() {
-			return ordinary, nil
+			return false
 		}
 	}
 	for _, e := range g.Edges {
 		if e.IsNestedProxy || e.IsCurve || e.MovingIcon.Footprint != 0 {
-			return ordinary, nil
+			return false
 		}
 	}
+	return true
+}
 
-	type builder func(context.Context, seedInput, seedResult) (seedInput, bool, error)
+func canTryAlternative(ctx context.Context, source *d2graph.Graph, g *layoutgraph.Graph) bool {
+	return len(g.Nodes) >= 3 && len(g.Nodes) <= 100 && len(g.Edges) >= 2 && len(g.Edges) <= 120 &&
+		!g.IsRootHierarchy && !g.HasRootNear && !g.IsTweenSample && canTryPlacement(ctx, source, g)
+}
+
+type alternativeBuilder func(context.Context, seedInput, seedResult) (seedInput, bool, error)
+
+type placementTrial struct {
+	build   alternativeBuilder
+	reorder bool
+}
+
+func placementTrials() [3]placementTrial {
+	return [3]placementTrial{
+		{frameOrderTrial, true},
+		{perpendicularScopeTrial, false},
+		{rankedScopeTrial, false},
+	}
+}
+
+// A changed discovery order gets one configured start. A star of
+// independent banks gets a second arrangement of its interchangeable
+// arms. A local scope trial reuses the ordinary placement's seed.
+func (t placementTrial) starts(input seedInput, seeds []int64, winner int64) []int64 {
+	if !t.reorder {
+		return []int64{winner}
+	}
+	for scope := range input.graph.Containers {
+		if bankFan(input.graph, scope) {
+			return seeds[:min(2, len(seeds))]
+		}
+	}
+	return seeds[:1]
+}
+
+// Try a different placement only after the ordinary seeds have produced a
+// complete drawing. Each builder changes private placement hints; the final
+// result is validated against the original input before it can be selected.
+func selectLayoutAlternative(ctx context.Context, source *d2graph.Graph, input seedInput, seeds []int64, concurrency int, placementSeed int64, ordinary seedResult, preview *trialPreview) (seedResult, error) {
+	if !canTryAlternative(ctx, source, ordinary.graph) {
+		return ordinary, nil
+	}
 	var baseline, selected *alternativeMeasure
 	triedPlacement := false
-	relayout := func(build builder, reorder bool) (seedResult, error) {
+	relayout := func(t placementTrial) (seedResult, error) {
 		if triedPlacement {
 			return ordinary, nil
 		}
-		trial, ok, err := build(ctx, input, ordinary)
+		trial, ok, err := t.build(ctx, input, ordinary)
 		if err != nil || !ok {
 			return ordinary, err
 		}
 		triedPlacement = true
-		// A changed discovery order gets one configured start. A star of
-		// independent banks gets a second arrangement of its interchangeable
-		// arms. A local scope trial reuses the ordinary placement's seed.
-		starts := []int64{placementSeed}
-		if reorder {
-			starts = seeds[:1]
-			for scope := range trial.graph.Containers {
-				if bankFan(trial.graph, scope) {
-					starts = seeds[:min(2, len(seeds))]
-					break
-				}
-			}
+		reorder := t.reorder
+		starts := t.starts(trial, seeds, placementSeed)
+		result := preview.placement
+		if !preview.matches(trial, reorder, starts) {
+			result, err = runLocalSeeds(ctx, trial, starts, min(concurrency, len(starts)))
 		}
-		result, err := runLocalSeeds(ctx, trial, starts, min(concurrency, len(starts)))
 		if err != nil {
 			return ordinary, err
 		}
@@ -106,12 +154,14 @@ func considerLayoutAlternatives(ctx context.Context, source *d2graph.Graph, inpu
 	// Spend one placement search on the first eligible structural change.
 	// Try ordering a congested frame graph, then turning a chain, then ranking.
 	// Packing is a local reroute and can also improve a selected order.
-	for _, build := range []func() (seedResult, error){
-		func() (seedResult, error) { return relayout(frameOrderTrial, true) },
-		func() (seedResult, error) { return relayout(perpendicularScopeTrial, false) },
-		func() (seedResult, error) { return relayout(rankedScopeTrial, false) },
-		func() (seedResult, error) { return inventoryPackingCandidate(ctx, source, input, best) },
-	} {
+	trials := placementTrials()
+	for i := 0; i <= len(trials); i++ {
+		build := func() (seedResult, error) {
+			if i == len(trials) {
+				return inventoryPackingCandidate(ctx, source, input, best)
+			}
+			return relayout(trials[i])
+		}
 		var err error
 		best, err = refineSeedResult(ctx, best, func() (seedResult, error) {
 			candidate, err := build()
@@ -170,7 +220,7 @@ type alternativeMeasure struct {
 
 func measureAlternative(ctx context.Context, r seedResult) (alternativeMeasure, error) {
 	g := r.graph
-	m, err := quality.Inspect(ctx, g)
+	m, err := r.inspectQuality(ctx)
 	if err != nil {
 		return alternativeMeasure{}, err
 	}

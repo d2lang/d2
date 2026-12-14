@@ -12,19 +12,19 @@ import (
 )
 
 type SerializedGraph struct {
-	Theme     *d2themes.Theme        `json:"theme,omitempty"`
-	Root      SerializedObject       `json:"root"`
-	Edges     []SerializedEdge       `json:"edges"`
-	Objects   []SerializedObject     `json:"objects"`
-	RootLevel int                    `json:"rootLevel"`
-	Data      map[string]interface{} `json:"data,omitempty"`
+	Theme     *d2themes.Theme    `json:"theme,omitempty"`
+	Root      SerializedObject   `json:"root"`
+	Edges     []SerializedEdge   `json:"edges"`
+	Objects   []SerializedObject `json:"objects"`
+	RootLevel int                `json:"rootLevel"`
+	Data      map[string]any     `json:"data,omitempty"`
 
 	IsPartialLayout bool `json:"isPartialLayout,omitempty"`
 }
 
-type SerializedObject map[string]interface{}
+type SerializedObject map[string]any
 
-type SerializedEdge map[string]interface{}
+type SerializedEdge map[string]any
 
 func DeserializeGraph(bytes []byte, g *Graph) error {
 	var sg *SerializedGraph
@@ -76,7 +76,7 @@ func DeserializeGraph(bytes []byte, g *Graph) error {
 			children := make(map[string]*Object)
 			var childrenArray []*Object
 
-			for _, id := range so["ChildrenArray"].([]interface{}) {
+			for _, id := range so["ChildrenArray"].([]any) {
 				o := idToObj[id.(string)]
 				childrenArray = append(childrenArray, o)
 				children[strings.ToLower(o.ID)] = o

@@ -26,6 +26,9 @@ func (icon MovingIconFootprint) EndpointLabelLane(c *Connection) (bottom, offset
 	bottom = dst.X > src.X && !slices.ContainsFunc(c.Route[1:], func(p *geo.Point) bool {
 		return p.Y != src.Y
 	})
+	if c.IsSlantedMessage() {
+		bottom = dst.X > src.X
+	}
 	if !c.HasLabel() {
 		return bottom, false
 	}
@@ -52,18 +55,11 @@ func (icon MovingIconFootprint) EndpointLabelLane(c *Connection) (bottom, offset
 	if topLeft == nil {
 		return bottom, false
 	}
-	path := c.EndpointMotionPath(0, 0)
-	if path.Length() == 0 {
+	center := geo.Point{X: topLeft.X + float64(c.LabelWidth)/2, Y: topLeft.Y + float64(c.LabelHeight)/2}
+	a, b, distance, found := c.nearestPaintedSegment(center)
+	if !found {
 		return bottom, false
 	}
-	center := geo.Point{X: topLeft.X + float64(c.LabelWidth)/2, Y: topLeft.Y + float64(c.LabelHeight)/2}
-	closest, distance := 1, math.Inf(1)
-	for i := 1; i < len(path.Points); i++ {
-		if d := center.DistanceToLine(&path.Points[i-1], &path.Points[i]); d < distance {
-			distance, closest = d, i
-		}
-	}
-	a, b := path.Points[closest-1], path.Points[closest]
 	nx, ny := geo.GetUnitNormalVector(a.X, a.Y, b.X, b.Y)
 	signed := (center.X-a.X)*nx + (center.Y-a.Y)*ny
 	extent := func(w, h int) float64 {
@@ -85,6 +81,34 @@ func (icon MovingIconFootprint) EndpointLabelLane(c *Connection) (bottom, offset
 		return bottom, false
 	}
 	return signed < 0, true
+}
+
+// nearestPaintedSegment visits the same segments as EndpointMotionPath without
+// saving the whole polyline and its cumulative distances for each trial route.
+func (c *Connection) nearestPaintedSegment(center geo.Point) (a, b geo.Point, distance float64, found bool) {
+	src, dst := c.ArrowheadAdjustmentsForWidths(0, 0)
+	distance = math.Inf(1)
+	var prev geo.Point
+	havePrev := false
+	for p := range c.iconMotionPoints(src, dst) {
+		if !havePrev {
+			prev, havePrev = p, true
+			continue
+		}
+		// Match IconMotionPath.appendPoint, including at repeated corners.
+		if math.Hypot(p.X-prev.X, p.Y-prev.Y) == 0 {
+			continue
+		}
+		if !found {
+			a, b, found = prev, p, true
+		}
+		// A tie keeps the earlier segment and therefore its tangent.
+		if d := center.DistanceToLine(&prev, &p); d < distance {
+			a, b, distance = prev, p, d
+		}
+		prev = p
+	}
+	return a, b, distance, found
 }
 
 // ArrowheadLabelGap clears the wider arrowhead along the whole lane so a
@@ -112,6 +136,15 @@ func (c *Connection) GetArrowheadLabelPosition(dst bool) *geo.Point {
 // its settled lane choice throughout without measuring the caption on each frame.
 func (c *Connection) ArrowheadLabelDock(dst, bottom bool, text *Text) *geo.Point {
 	w, h := float64(text.LabelWidth)/2, float64(text.LabelHeight)/2
+	if c.IsSlantedMessage() {
+		p, q := c.Route[0], c.Route[1]
+		if dst {
+			p, q = q, p
+		}
+		gap := c.ArrowheadLabelGap()
+		x := p.X + math.Copysign(w+gap, q.X-p.X)
+		return c.slantCaption(x, 2*w, 2*h, gap, bottom)
+	}
 	route := geo.Route(c.Route)
 	seg := 0
 	if dst {

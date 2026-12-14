@@ -246,7 +246,7 @@ func (c *compiler) validateAnnotationMarkdown(node d2ast.Node, text string) bool
 		c.errorf(node, "%s", err.Error())
 		return false
 	}
-	var parsed interface{}
+	var parsed any
 	if err := xml.Unmarshal([]byte("<div>"+rendered+"</div>"), &parsed); err != nil {
 		if syntax, ok := err.(*xml.SyntaxError); ok {
 			c.errorf(node, "malformed Markdown: %s", syntax.Msg)

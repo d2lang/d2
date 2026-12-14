@@ -41,7 +41,7 @@ func considerSightlines(ctx context.Context, d *d2graph.Graph, input seedInput, 
 		return best, nil
 	}
 	return refineSeedResult(ctx, best, func() (seedResult, error) {
-		before, err := quality.Inspect(ctx, g)
+		before, err := best.inspectQuality(ctx)
 		if err != nil || before.InteriorCrossings == 0 {
 			return best, err
 		}
@@ -82,7 +82,9 @@ func considerSightlines(ctx context.Context, d *d2graph.Graph, input seedInput, 
 				}
 			}
 		}
-		ok, err := placement.PlaceSightlinesWithMaxArea(ctx, trial, best.score.area*1.1)
+		ok, err := placement.PlaceSightlinesWithMaxArea(ctx, trial, best.score.area*1.1, func(n int, run func(int)) bool {
+			return runParallelTrials(ctx, n, nil, run)
+		})
 		if err != nil || !ok {
 			return best, err
 		}

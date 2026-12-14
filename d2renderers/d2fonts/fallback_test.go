@@ -465,16 +465,14 @@ func TestSystemFallbackResolverSerializesConcurrentWorkAccounting(t *testing.T) 
 	errorsByWorker := make([]error, workers)
 	var group sync.WaitGroup
 	for worker := range workers {
-		group.Add(1)
-		go func() {
-			defer group.Done()
+		group.Go(func() {
 			<-start
 			fonts, err := resolver.ResolveFallbacks(context.Background(), FallbackRequest{Runes: []rune{'A'}})
 			if err == nil && len(fonts) != 1 {
 				err = fmt.Errorf("resolved %d fonts, want 1", len(fonts))
 			}
 			errorsByWorker[worker] = err
-		}()
+		})
 	}
 	close(start)
 	group.Wait()

@@ -64,11 +64,12 @@ Follow these five rules to prevent almost all compiler errors:
 3. Declare containers before connecting into them, and reference nested shapes by full path from root (`core.orders`). Inside a container, `_` refers to its parent.
 4. Use current v0.10+ spellings: `shape: sequence-diagram` (not deprecated `sequence_diagram`), `shape: edge-group` for sequence message groups, `shape: sql-table`, and `vars.d2-config.theme` / `dark-theme` (not `theme-id`).
 5. Restyle an existing edge by index (`(a -> b)[0].style.stroke: "#bf4520"`, or `(core.gateway -> core.orders)[0].style.stroke: ...` for nested edges) instead of repeating `a -> b`, which creates a second edge.
+6. To attach wires to a named point on a rectangle, square, diamond or hierarchy, declare `api.http.shape: port` and connect `client -> api.http`. Set `shape: port {side: left; marker: tab}` for a fixed side and a caption on the border. An empty label makes a hidden anchor. Use column names directly for SQL tables.
 
 **What D2 does not support (do not waste retries working around these):**
 - One shape cannot belong to two overlapping containers simultaneously (no Venn overlap — use an external shared node or `class` + `annotation.shape: lasso`).
 - Connections cannot attach directly to another connection line (insert a small junction node).
-- Arbitrary edge ports on normal shapes do not exist (only `sql-table` column ports), and grids do not have `colspan`/`rowspan`.
+- Grids do not have `colspan`/`rowspan`.
 
 ```d2
 vars: {

@@ -135,9 +135,15 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	layoutFlag := ms.Opts.String("D2_LAYOUT", "layout", "l", d2target.DefaultLayoutEngine, `the layout engine used`)
 	themeArg := ms.Opts.String("D2_THEME", "theme", "t", "0", "the diagram theme ID or name (see d2 themes)")
 	darkThemeArg := ms.Opts.String("D2_DARK_THEME", "dark-theme", "", "-1", "the theme ID or name to use when the viewer's browser is in dark mode. When left unset -theme is used for both light and dark mode. Be aware that explicit styles set in D2 code will still be applied and this may produce unexpected results. We plan on resolving this by making style maps in D2 light/dark mode specific. See https://github.com/d2lang/d2/issues/831.")
-	padFlag, err := ms.Opts.Int64("D2_PAD", "pad", "", d2svg.DEFAULT_PADDING, "pixels padded around the rendered diagram")
+	padFlag, err := ms.Opts.Int64("D2_PAD", "pad", "", d2svg.DEFAULT_PADDING, "pixels padded around the rendered diagram (24 for standalone sequence-diagram)")
 	if err != nil {
 		return err
+	}
+	if _, err := ms.Opts.Int64("D2_SEQUENCE_WIDTH", "sequence-width", "", 0, "wrap standalone sequence-diagram messages to fit this width in pixels, including padding"); err != nil {
+		return err
+	}
+	if ms.Env.Getenv("D2_SEQUENCE_WIDTH") == "" {
+		ms.Opts.Flags.Lookup("sequence-width").DefValue = "natural width"
 	}
 	animateIntervalFlag, err := ms.Opts.Int64("D2_ANIMATE_INTERVAL", "animate-interval", "", 0, "minimum milliseconds per board in an animated SVG, GIF, MP4, or WebM. A positive interval plays all exported boards, including linked layers, and packages multiple boards into one SVG. Videos and multiboard GIFs default to 1000ms per board. GIFs allow time for icon departures and derive a single-board loop from the animation. Also configurable through vars.d2-config.animate-interval.")
 	if err != nil {
@@ -685,9 +691,18 @@ func newCLICompileOptions(ctx context.Context, ms *xmain.State, fs fs.FS, inputP
 		return nil, err
 	}
 
+	var sequenceWidth *int64
+	if hasLayoutFlag(ms, "sequence-width") && (ms.Opts.Flags.Changed("sequence-width") || ms.Env.Getenv("D2_SEQUENCE_WIDTH") != "") {
+		width, err := ms.Opts.Flags.GetInt64("sequence-width")
+		if err != nil || width <= 0 {
+			return nil, xmain.UsageErrorf("--sequence-width must be a positive pixel width")
+		}
+		sequenceWidth = &width
+	}
 	layoutResolver := LayoutResolver(ctx, ms)
 	routerResolver := RouterResolver(ctx, ms)
 	return &d2lib.CompileOptions{
+		SequenceWidth:   sequenceWidth,
 		Ruler:           ruler,
 		FontFamily:      fontFamily,
 		MonoFontFamily:  monoFontFamily,
@@ -710,8 +725,8 @@ type videoOptions struct {
 	quality  videoQuality
 }
 
-func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, renderOptions *d2svg.RenderOpts, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, animateIntervalFlag, animateDurationFlag *int64, video videoOptions, inputPath, outputPath string, boardPath []string, noChildren, bundle bool, forceAppendixFlag *bool, ext exportExtension, asciiMode string, watchURLPath *string) (_ []byte, written bool, _ error) {
-	wantPreview := watchURLPath != nil
+func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, renderOptions *d2svg.RenderOpts, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, animateIntervalFlag, animateDurationFlag *int64, video videoOptions, inputPath, outputPath string, boardPath []string, noChildren, bundle bool, forceAppendixFlag *bool, ext exportExtension, asciiMode string, watch *watchPreview) (_ []byte, written bool, _ error) {
+	wantPreview := watch != nil
 
 	start := time.Now()
 	input, err := ms.ReadPath(inputPath)
@@ -760,6 +775,9 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 	defer cancel()
 
 	applyRenderOptsToCompile(opts, renderOptions)
+	if watch != nil {
+		opts.LayoutCache = &watch.layout
+	}
 	rootDiagram, g, err := d2lib.Compile(ctx, string(input), opts)
 	if err != nil {
 		return nil, false, err
@@ -1012,8 +1030,8 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 
 		var boards [][]byte
 		var selection *boardOutputPreview
-		if watchURLPath != nil && *watchURLPath != "" {
-			selection = &boardOutputPreview{path: watchBoardOutput(*watchURLPath, outputPath, linkToOutput)}
+		if watch != nil && watch.path != "" {
+			selection = &boardOutputPreview{path: watchBoardOutput(watch.path, outputPath, linkToOutput)}
 		}
 		var outputWritten bool
 		if !noChildren {
@@ -1050,7 +1068,7 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 		}
 		if selection != nil {
 			if !selection.found {
-				return nil, true, fmt.Errorf("preview board %q not found", *watchURLPath)
+				return nil, true, fmt.Errorf("preview board %q not found", watch.path)
 			}
 			return selection.data, true, nil
 		}

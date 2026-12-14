@@ -72,6 +72,11 @@ func (optim *sizedOptimizer) moveNodeToBestWith(ctx context.Context, node *layou
 	// Scores of node at a position computed in an earlier pass under the
 	// same graph version are reused (see optimizerScoreMemo).
 	memo := &optim.scores
+	symmetryEdges := optim.symmetryEdges
+	if memo.suspended {
+		// Hub re-search temporarily removes spokes from the incident edges.
+		symmetryEdges = nil
+	}
 	turnBits, crossingBits, memoOn := memo.usable(ctx, node)
 	memoOn = memoOn && leaf
 	if mustImprove {
@@ -103,7 +108,7 @@ func (optim *sizedOptimizer) moveNodeToBestWith(ctx context.Context, node *layou
 			if columnCrossingCost, err = placementcost.ColumnCrossingCost(ctx, node, optim.edgeAbductions); err != nil {
 				return false, err
 			}
-			if symmetry, err = optim.symmetryEdges.Score(ctx, node, optim.edgeAbductions); err != nil {
+			if symmetry, err = symmetryEdges.Score(ctx, node, optim.edgeAbductions); err != nil {
 				return false, err
 			}
 			if memoOn {
@@ -158,9 +163,10 @@ func (optim *sizedOptimizer) moveNodeToBestWith(ctx context.Context, node *layou
 		units, start := pending, segment
 		pending = 0
 		segment = end + 1
-		_, err := chargeOrReplay(guard, units, func() error {
+		replay, err := chargeBatch(guard, units)
+		if replay {
 			return optim.replayMoveNodeSteps(node, points, start, end, lastChecked, currentNodeX, currentNodeY, guard)
-		})
+		}
 		return err
 	}
 
@@ -168,7 +174,6 @@ func (optim *sizedOptimizer) moveNodeToBestWith(ctx context.Context, node *layou
 		if counted {
 			pending++ // the loop's guard.Step
 		} else if err := guard.Step(); err != nil {
-			restoreNodePositions(originalPositions)
 			return false, err
 		}
 		point := &points[i]
@@ -197,21 +202,17 @@ func (optim *sizedOptimizer) moveNodeToBestWith(ctx context.Context, node *layou
 				}
 			}
 			if err != nil {
-				restoreNodePositions(originalPositions)
 				return false, err
 			}
 		}
 		if canMove {
 			if err := flush(i, true); err != nil {
-				restoreNodePositions(originalPositions)
 				return false, err
 			}
 			if err := movement.moveAbs(x, y, guard); err != nil {
-				restoreNodePositions(originalPositions)
 				return false, err
 			}
 			if err := chargeOptimizerScoring(node, optim.edgeAbductions, true, guard); err != nil {
-				restoreNodePositions(originalPositions)
 				return false, err
 			}
 
@@ -250,7 +251,6 @@ func (optim *sizedOptimizer) moveNodeToBestWith(ctx context.Context, node *layou
 					edgeLength, err = scorer.ScoreUnlessAbove(ctx, symmetryCost, leastDistance)
 				}
 				if err != nil {
-					restoreNodePositions(originalPositions)
 					return false, err
 				}
 				if memoOn {
@@ -276,11 +276,9 @@ func (optim *sizedOptimizer) moveNodeToBestWith(ctx context.Context, node *layou
 			} else {
 				var err error
 				if columnCrossingCost, err = placementcost.ColumnCrossingCost(ctx, node, optim.edgeAbductions); err != nil {
-					restoreNodePositions(originalPositions)
 					return false, err
 				}
-				if symmetry, err = optim.symmetryEdges.Score(ctx, node, optim.edgeAbductions); err != nil {
-					restoreNodePositions(originalPositions)
+				if symmetry, err = symmetryEdges.Score(ctx, node, optim.edgeAbductions); err != nil {
 					return false, err
 				}
 				if memoOn {
@@ -295,7 +293,6 @@ func (optim *sizedOptimizer) moveNodeToBestWith(ctx context.Context, node *layou
 
 			for _, o := range optim.obstacles {
 				if err := guard.Step(); err != nil {
-					restoreNodePositions(originalPositions)
 					return false, err
 				}
 				if o.TopLeft != nil && o.Width > 0 && o.Height > 0 && node.Box.Overlaps(o) {
@@ -316,21 +313,17 @@ func (optim *sizedOptimizer) moveNodeToBestWith(ctx context.Context, node *layou
 		}
 	}
 	if err := flush(len(points)-1, true); err != nil {
-		restoreNodePositions(originalPositions)
 		return false, err
 	}
 
 	if err := ctx.Err(); err != nil {
-		restoreNodePositions(originalPositions)
 		return false, fmt.Errorf("EdgeLength: %w", err)
 	}
 	if math.IsInf(leastDistance, 1) {
-		restoreNodePositions(originalPositions)
 		return false, fmt.Errorf("sizedOptimizer: could not find any placement")
 	}
 
 	if err := movement.moveAbs(leastDistancePoint.X, leastDistancePoint.Y, guard); err != nil {
-		restoreNodePositions(originalPositions)
 		return false, err
 	}
 

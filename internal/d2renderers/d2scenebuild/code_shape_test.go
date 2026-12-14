@@ -204,7 +204,6 @@ func TestBuildCodeShapeRejectsInvalidOrOversizedSource(t *testing.T) {
 		{name: "source runes", label: strings.Repeat("x", maxCodeSourceRunes+1), want: "code source runes must not exceed"},
 	}
 	for _, test := range tests {
-		test := test
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			diagram := codeTestDiagram("x", "d2", "x -> y", 100, 40)
@@ -296,7 +295,6 @@ func TestBuildCodeShapeRejectsRichLabelLanguages(t *testing.T) {
 	t.Parallel()
 
 	for _, language := range []string{"markdown", "latex"} {
-		language := language
 		t.Run(language, func(t *testing.T) {
 			t.Parallel()
 			diagram := codeTestDiagram("x", "d2", "x -> y", 100, 40)

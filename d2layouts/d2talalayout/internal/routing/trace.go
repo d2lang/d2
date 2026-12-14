@@ -29,92 +29,49 @@ func traceToShapeBorder(edge *layoutgraph.Edge) {
 	if edge == nil || edge.From == nil || edge.To == nil || len(edge.Points) < 2 {
 		return
 	}
-	fromNode, toNode := edge.From, edge.To
-	var originalFromTopLeft, originalToTopLeft *geo.Point
-	var originalFromPointer, originalToPointer *geo.Point
-	defer func() {
-		// Restore in reverse mutation order in case both endpoints share a node.
-		if originalToTopLeft != nil {
-			*originalToPointer = *originalToTopLeft
-			toNode.TopLeft = originalToPointer
-		}
-		if originalFromTopLeft != nil {
-			*originalFromPointer = *originalFromTopLeft
-			fromNode.TopLeft = originalFromPointer
-		}
-	}()
-
-	// If an edge passes through a 3D/multiple modifier, use the offset box for
-	// tracing to the rendered border.
-	if dx, dy := edge.From.ModifierElementAdjustments(); dx != 0 || dy != 0 {
-		start := edge.Points[0]
-		if start.X > edge.From.TopLeft.X+dx &&
-			start.Y < edge.From.TopLeft.Y+edge.From.Height-dy {
-			originalFromPointer = edge.From.TopLeft
-			originalFromTopLeft = edge.From.TopLeft.Copy()
-			orientation := edge.From.PortOrientation(start)
-
-			// If connected to the top or right side, move the segment back
-			// before tracing to the border.
-			next := edge.Points[1]
-			if orientation == geo.Right || start.X == originalFromTopLeft.X+edge.From.Width {
-				edge.From.TopLeft.X += dx
-				topRight := edge.From.TopLeft.AddVector(geo.Vector{edge.From.Width, 0})
-				bottomRight := topRight.AddVector(geo.Vector{0, edge.From.Height})
-				newStart := geo.IntersectionPoint(start, next, topRight, bottomRight)
-				if newStart != nil {
-					start.X = newStart.X
-					start.Y = newStart.Y
-				}
-			} else if orientation == geo.Top || start.Y == originalFromTopLeft.Y {
-				edge.From.TopLeft.Y -= dy
-				topRight := edge.From.TopLeft.AddVector(geo.Vector{edge.From.Width, 0})
-				newStart := geo.IntersectionPoint(start, next, edge.From.TopLeft, topRight)
-				if newStart != nil {
-					start.X = newStart.X
-					start.Y = newStart.Y
-				}
-			}
-		}
-	}
-	if dx, dy := edge.To.ModifierElementAdjustments(); dx != 0 || dy != 0 {
-		end := edge.Points[len(edge.Points)-1]
-		if end.X > edge.To.TopLeft.X+dx &&
-			end.Y < edge.To.TopLeft.Y+edge.To.Height-dy {
-			originalToPointer = edge.To.TopLeft
-			originalToTopLeft = edge.To.TopLeft.Copy()
-			orientation := edge.To.PortOrientation(end)
-
-			previous := edge.Points[len(edge.Points)-2]
-			if orientation == geo.Right || end.X == originalToTopLeft.X+edge.To.Width {
-				edge.To.TopLeft.X += dx
-				topRight := edge.To.TopLeft.AddVector(geo.Vector{edge.To.Width, 0})
-				bottomRight := topRight.AddVector(geo.Vector{0, edge.To.Height})
-				newEnd := geo.IntersectionPoint(end, previous, topRight, bottomRight)
-				if newEnd != nil {
-					end.X = newEnd.X
-					end.Y = newEnd.Y
-				}
-			} else if orientation == geo.Top || end.Y == originalToTopLeft.Y {
-				edge.To.TopLeft.Y -= dy
-				topRight := edge.To.TopLeft.AddVector(geo.Vector{edge.To.Width, 0})
-				newEnd := geo.IntersectionPoint(end, previous, edge.To.TopLeft, topRight)
-				if newEnd != nil {
-					end.X = newEnd.X
-					end.Y = newEnd.Y
-				}
-			}
-		}
-	}
-
-	borderPoint := shape.TraceToShapeBorder(edge.From.Shape, edge.Points[0], edge.Points[1])
-	if borderPoint != nil {
+	if borderPoint := traceEndpointToShapeBorder(edge.From, edge.Points[0], edge.Points[1]); borderPoint != nil {
 		edge.Points[0] = borderPoint
 	}
-	borderPoint = shape.TraceToShapeBorder(edge.To.Shape, edge.Points[len(edge.Points)-1], edge.Points[len(edge.Points)-2])
-	if borderPoint != nil {
+	if borderPoint := traceEndpointToShapeBorder(edge.To, edge.Points[len(edge.Points)-1], edge.Points[len(edge.Points)-2]); borderPoint != nil {
 		edge.Points[len(edge.Points)-1] = borderPoint
 	}
+}
+
+// traceEndpointToShapeBorder adjusts a single endpoint for 3D/multiple modifiers,
+// traces it to the rendered shape border, and immediately restores node.TopLeft
+// before returning so self-loops (edge.From == edge.To) never evaluate one end
+// against the other end's temporarily shifted box.
+func traceEndpointToShapeBorder(node *layoutgraph.Node, endpoint, adjacent *geo.Point) *geo.Point {
+	if dx, dy := node.ModifierElementAdjustments(); dx != 0 || dy != 0 {
+		if endpoint.X > node.TopLeft.X+dx &&
+			endpoint.Y < node.TopLeft.Y+node.Height-dy {
+			originalPointer := node.TopLeft
+			originalTopLeft := node.TopLeft.Copy()
+			defer func() {
+				*originalPointer = *originalTopLeft
+				node.TopLeft = originalPointer
+			}()
+
+			orientation := node.PortOrientation(endpoint)
+			if orientation == geo.Right || endpoint.X == originalTopLeft.X+node.Width {
+				node.TopLeft.X += dx
+				topRight := node.TopLeft.AddVector(geo.Vector{node.Width, 0})
+				bottomRight := topRight.AddVector(geo.Vector{0, node.Height})
+				if newPt := geo.IntersectionPoint(endpoint, adjacent, topRight, bottomRight); newPt != nil {
+					endpoint.X = newPt.X
+					endpoint.Y = newPt.Y
+				}
+			} else if orientation == geo.Top || endpoint.Y == originalTopLeft.Y {
+				node.TopLeft.Y -= dy
+				topRight := node.TopLeft.AddVector(geo.Vector{node.Width, 0})
+				if newPt := geo.IntersectionPoint(endpoint, adjacent, node.TopLeft, topRight); newPt != nil {
+					endpoint.X = newPt.X
+					endpoint.Y = newPt.Y
+				}
+			}
+		}
+	}
+	return shape.TraceToShapeBorder(node.Shape, endpoint, adjacent)
 }
 
 // A modifier can extend exactly to the other pinned shape. When tracing

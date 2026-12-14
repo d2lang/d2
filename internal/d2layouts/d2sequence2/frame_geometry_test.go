@@ -15,7 +15,7 @@ func TestFrameCaptionOverlaysActiveBarAndEmptyBranchUsesSiblingLanes(t *testing.
 	g := compile(t, `a: Client; b: Service; c; d
 a.work: Processing
 c -> a.work: start
-check: Retry on failure {shape: edge-group {branched: true}
+check: Retry on failed payment {shape: edge-group {branched: true}
  yes: Approved {a.work -> b: retry}
  no: No {}
 }
@@ -38,6 +38,26 @@ a.work -> c: done`)
 		guard := obj(t, g, name)
 		if guard.TopLeft.X < frame.TopLeft.X || guard.TopLeft.X+guard.Width > frame.TopLeft.X+frame.Width {
 			t.Fatalf("guard %s at %v escapes frame %v", name, guard.Box, frame.Box)
+		}
+	}
+	finiteBounds(t, g)
+}
+
+func TestFrameTitleFallback(t *testing.T) {
+	g := compile(t, `a; b; c
+first: Short {shape: edge-group; a -> c}
+a -> b.active
+busy: Short {shape: edge-group; a -> c}
+b.active -> a
+long: This title is much wider than two short lanes {shape: edge-group; a -> b}
+placed: Short {shape: edge-group; label.near: top-right; a -> c}
+last: Short {shape: edge-group; a -> c}`)
+	for id, want := range map[string]label.Position{
+		"first": label.BorderTopCenter, "busy": label.InsideTopLeft, "long": label.InsideTopLeft,
+		"placed": label.InsideTopRight, "last": label.BorderTopCenter,
+	} {
+		if got := *obj(t, g, id).LabelPosition; got != want.String() {
+			t.Errorf("%s position = %s, want %s", id, got, want.String())
 		}
 	}
 	finiteBounds(t, g)
@@ -144,4 +164,23 @@ func TestCodeBlockFitsPageNote(t *testing.T) {
 		return
 	}
 	t.Fatal("missing page note")
+}
+
+func TestGuardRowsClearActiveFirstLane(t *testing.T) {
+	g := compile(t, `client; api; cache
+client -> api.read: Load
+lookup: Cache lookup {
+  shape: edge-group {branched: true}
+  hit: Hit {cache -> api.read: Cached}
+  miss: Miss {cache -> api.read: Absent}
+}
+api.read -> client: Done`)
+	frame, span := obj(t, g, "lookup"), obj(t, g, "api.read")
+	hit, miss := obj(t, g, "lookup.hit"), obj(t, g, "lookup.miss")
+	if hit.TopLeft.X != miss.TopLeft.X || hit.TopLeft.X < span.TopLeft.X+span.Width {
+		t.Fatalf("misaligned guard or crossed activation: hit=%v, miss=%v, span=%v", hit.Box, miss.Box, span.Box)
+	}
+	if hit.TopLeft.Y < frame.TopLeft.Y+float64(frame.LabelDimensions.Height)+label.PADDING*2 {
+		t.Fatalf("guard %v intrudes on the title of %v", hit.Box, frame.Box)
+	}
 }

@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/typedpool"
 
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
@@ -33,12 +34,36 @@ type OVG struct {
 	fixedOverlapsCache []fixedOverlapsCacheEntry
 	buildGuard         *ovgBuildGuard
 
+	// Hierarchy lanes are merged into the final graph by pointer.
+	// Allocate their nodes directly from the graph that will own them.
+	nodeOwner *OVG
+
 	// Chunks that Connect and the intersection sweep carve edges and nodes
 	// from, instead of one allocation each.
-	edgeSlab []OVGEdge
-	nodeSlab []ovgNodeWithPoint
+	slabs                              []*ovgSlab
+	nodeChunks, edgeChunks, listChunks int
+	edgeSlab                           []OVGEdge
+	nodeSlab                           []ovgNodeWithPoint
 	// edgeListSlab holds the first four slots of nodes' edge lists.
 	edgeListSlab []*OVGEdge
+	// lineSlab backs the per-coordinate horizontal and vertical edge lists.
+	lineSlab []*OVGEdge
+
+	// immutable is set once buildOVGFromGraphWithGuardSteps completes and
+	// node.Index has been finalized, allowing the CSR searchGraph to be built
+	// lazily once and shared read-only across all edges and flavor workers.
+	immutable       bool
+	searchGraphOnce sync.Once
+	searchGraph     *ovgSearchGraph
+	obstaclesOnce   sync.Once
+	obstacles       *flightObstacles
+
+	// Build-time cache shared between addNodesIntersections and addEdgesNodes,
+	// between which ovg.Ports and g do not change.
+	buildPortGraph *layoutgraph.Graph
+	buildPortIndex *ovgPortIndex
+	buildPortView  *ovgPortView
+	buildPortWork  uint64
 }
 
 type ovgNodeWithPoint struct {
@@ -46,12 +71,72 @@ type ovgNodeWithPoint struct {
 	point geo.Point
 }
 
-const ovgSlabSize = 256
+// Each interior intersection in a rectangular grid accounts for two
+// edges and four adjacency slots. Allocate them together, but advance
+// each cursor independently to accommodate irregular grids.
+type ovgSlab struct {
+	nodes [ovgSlabSize]ovgNodeWithPoint
+	edges [2 * ovgSlabSize]OVGEdge
+	lists [4 * ovgSlabSize]*OVGEdge
+}
+
+func (g *OVG) slab(index int) *ovgSlab {
+	if index == len(g.slabs) {
+		g.slabs = append(g.slabs, new(ovgSlab))
+	}
+	return g.slabs[index]
+}
+
+var ovgPool = typedpool.New(func() *OVG { return new(OVG) })
+
+// recycle returns the OVG after all workers have joined and route points
+// have been copied out. Keep only cleared storage. In particular, ports,
+// caches, and the build guard must not keep the layout graph alive.
+func (g *OVG) recycle() {
+	g.resetStorage()
+	ovgPool.Put(g)
+}
+
+func (g *OVG) resetStorage() {
+	// Cap the retained slabs at roughly 3.5 MiB on native targets.
+	// A large graph can still return its first slabs. Discard oversized
+	// backing arrays and the remaining slabs, including their pointers.
+	const limit = min(maxPooledRouteSearchNodes, 16384)
+	if cap(g.Nodes) > limit || len(g.OccupiedPoints) > limit {
+		g.Nodes, g.OccupiedPoints = nil, nil
+	}
+	if cap(g.Edges) > 2*limit {
+		g.Edges = nil
+	}
+	if n := limit / ovgSlabSize; len(g.slabs) > n {
+		clear(g.slabs[n:])
+		g.slabs = g.slabs[:n]
+	}
+	used := max(g.nodeChunks, g.edgeChunks, g.listChunks)
+	for _, s := range g.slabs[:min(len(g.slabs), used)] {
+		*s = ovgSlab{}
+	}
+	clear(g.OccupiedPoints)
+	clear(g.Nodes)
+	clear(g.Edges)
+	if cap(g.lineSlab) > 2*limit {
+		g.lineSlab = nil
+	}
+	clear(g.lineSlab)
+	*g = OVG{
+		lineSlab:       g.lineSlab[:0],
+		slabs:          g.slabs,
+		Nodes:          g.Nodes[:0],
+		Edges:          g.Edges[:0],
+		OccupiedPoints: g.OccupiedPoints,
+	}
+}
 
 // newSlabEdge is NewOVGEdge(from, to) carved from the OVG's edge chunk.
 func (g *OVG) newSlabEdge(from, to *OVGNode) *OVGEdge {
 	if len(g.edgeSlab) == 0 {
-		g.edgeSlab = make([]OVGEdge, ovgSlabSize)
+		g.edgeSlab = g.slab(g.edgeChunks).edges[:]
+		g.edgeChunks++
 	}
 	edge := &g.edgeSlab[0]
 	g.edgeSlab = g.edgeSlab[1:]
@@ -62,8 +147,12 @@ func (g *OVG) newSlabEdge(from, to *OVGNode) *OVGEdge {
 // newSlabNode is NewOVGNode(geo.NewPoint(x, y)) carved from the OVG's node
 // chunk; the point lives next to the node.
 func (g *OVG) newSlabNode(x, y float64) *OVGNode {
+	if g.nodeOwner != nil {
+		g = g.nodeOwner
+	}
 	if len(g.nodeSlab) == 0 {
-		g.nodeSlab = make([]ovgNodeWithPoint, ovgSlabSize)
+		g.nodeSlab = g.slab(g.nodeChunks).nodes[:]
+		g.nodeChunks++
 	}
 	slot := &g.nodeSlab[0]
 	g.nodeSlab = g.nodeSlab[1:]
@@ -78,7 +167,8 @@ func (g *OVG) newSlabNode(x, y float64) *OVGNode {
 // slots.
 func (g *OVG) newEdgeList() []*OVGEdge {
 	if len(g.edgeListSlab) < 4 {
-		g.edgeListSlab = make([]*OVGEdge, 4*ovgSlabSize)
+		g.edgeListSlab = g.slab(g.listChunks).lists[:]
+		g.listChunks++
 	}
 	list := g.edgeListSlab[:0:4]
 	g.edgeListSlab = g.edgeListSlab[4:]
@@ -150,6 +240,7 @@ func (g *OVG) removeIsolatedNodes(guard *ovgBuildGuard) error {
 			return err
 		}
 	}
+	origLen := len(g.Nodes)
 	kept := 0
 	for _, n := range g.Nodes {
 		if len(n.Edges) > 0 {
@@ -159,6 +250,13 @@ func (g *OVG) removeIsolatedNodes(guard *ovgBuildGuard) error {
 	}
 	clear(g.Nodes[kept:])
 	g.Nodes = g.Nodes[:kept]
+	if kept < origLen {
+		for _, n := range g.Nodes {
+			if occ := g.OccupiedPoints[*n.Point]; occ != nil && occ != n && len(occ.Edges) == 0 {
+				g.OccupiedPoints[*n.Point] = n
+			}
+		}
+	}
 	return guard.check()
 }
 
@@ -174,13 +272,38 @@ func NewOVG(nodesInsideBoundingBox []*layoutgraph.Node) *OVG {
 }
 
 func newBuildOVG(nodesInsideBoundingBox []*layoutgraph.Node, guard *ovgBuildGuard) *OVG {
-	ovg := NewOVG(nodesInsideBoundingBox)
+	return new(OVG).initBuild(nodesInsideBoundingBox, guard)
+}
+
+func (ovg *OVG) initBuild(nodesInsideBoundingBox []*layoutgraph.Node, guard *ovgBuildGuard) *OVG {
+	n := len(nodesInsideBoundingBox)
+	estNodes := max(32, n*8)
+	estLines := max(16, n*2)
+	if cap(ovg.Nodes) < estNodes {
+		ovg.Nodes = make([]*OVGNode, 0, estNodes)
+		ovg.OccupiedPoints = make(map[geo.Point]*OVGNode, estNodes)
+	}
+	if ovg.nodeOwner == nil && cap(ovg.Edges) < estNodes*2 {
+		ovg.Edges = make([]*OVGEdge, 0, estNodes*2)
+	}
+	ovg.NodesInsideBoundingBox = nodesInsideBoundingBox
+	ovg.Ports = make(map[*layoutgraph.Node][]*OVGNode, max(4, n))
+	ovg.Centers = make(map[*layoutgraph.Node]*OVGNode, max(4, n))
+	if ovg.nodeOwner == nil {
+		ovg.VerticalEdges = make(map[float64][]*OVGEdge, estLines)
+		ovg.HorizontalEdges = make(map[float64][]*OVGEdge, estLines)
+	}
 	ovg.buildGuard = guard
 	return ovg
 }
 
 func (ovg *OVG) reindexOccupiedPoints() {
-	ovg.OccupiedPoints = make(map[geo.Point]*OVGNode, len(ovg.Nodes))
+	// Merging lanes changes point order and ownership. Rebuild the
+	// graph-private index in its existing allocation.
+	clear(ovg.OccupiedPoints)
+	if ovg.OccupiedPoints == nil {
+		ovg.OccupiedPoints = make(map[geo.Point]*OVGNode, len(ovg.Nodes))
+	}
 	for _, node := range ovg.Nodes {
 		ovg.OccupiedPoints[*node.Point] = node
 	}
@@ -217,7 +340,9 @@ func buildOVGFromGraphWithGuardSteps(g *layoutgraph.Graph, nearbyNodes []*layout
 	if err != nil {
 		return nil, err
 	}
+	ovg := ovgPool.Get()
 	var hierarchyOVGs []*OVG
+	var laneNodes int
 	seenHierarchies := make(map[*layoutgraph.Hierarchy]struct{})
 	for _, n := range g.Nodes {
 		if err := guard.step(); err != nil {
@@ -228,15 +353,18 @@ func buildOVGFromGraphWithGuardSteps(g *layoutgraph.Graph, nearbyNodes []*layout
 			orthogonalNodes = append(orthogonalNodes, n)
 		} else if _, seen := seenHierarchies[group]; !seen {
 			seenHierarchies[group] = struct{}{}
-			hierarchyOVG, err := newOVGForHierarchy(g, group, guard)
+			lanes := &OVG{nodeOwner: ovg}
+			hierarchyOVG, err := lanes.buildHierarchyLanes(g, group, guard)
 			if err != nil {
 				return nil, err
 			}
 			hierarchyOVGs = append(hierarchyOVGs, hierarchyOVG)
+			laneNodes += len(hierarchyOVG.Nodes)
 		}
 	}
 
-	ovg := newBuildOVG(orthogonalNodes, guard)
+	ovg.initBuild(orthogonalNodes, guard)
+	ovg.reserveNodes(laneNodes)
 	if err := ovg.addPorts(g, guard); err != nil {
 		return nil, err
 	}
@@ -305,6 +433,11 @@ func buildOVGFromGraphWithGuardSteps(g *layoutgraph.Graph, nearbyNodes []*layout
 		}
 		node.Index = i
 	}
+	ovg.buildPortGraph = nil
+	ovg.buildPortIndex = nil
+	ovg.buildPortView = nil
+	ovg.buildPortWork = 0
+	ovg.immutable = true
 
 	return ovg, nil
 }
@@ -925,7 +1058,7 @@ func (ovg *OVG) addIntersections(g *layoutgraph.Graph, xs, ys map[float64]struct
 	if err != nil {
 		return err
 	}
-	portIndex, err := newOVGPortIndex(ovg.Ports, g, fixedOverlaps, guard)
+	portIndex, _, err := ovg.portIndexAndView(g, fixedOverlaps, guard)
 	if err != nil {
 		return err
 	}
@@ -934,6 +1067,26 @@ func (ovg *OVG) addIntersections(g *layoutgraph.Graph, xs, ys map[float64]struct
 		return err
 	}
 	return ovg.addIntersectionCandidates(xOrder, yOrder, portIndex, proximityIndex, guard)
+}
+
+func (ovg *OVG) portIndexAndView(g *layoutgraph.Graph, fixedOverlaps map[*layoutgraph.Node]struct{}, guard *ovgBuildGuard) (*ovgPortIndex, *ovgPortView, error) {
+	if ovg.buildPortIndex != nil && ovg.buildPortGraph == g {
+		if err := guard.stepN(ovg.buildPortWork); err != nil {
+			return nil, nil, err
+		}
+		return ovg.buildPortIndex, ovg.buildPortView, nil
+	}
+	workBefore := guard.work
+	portIndex, err := newOVGPortIndex(ovg.Ports, g, fixedOverlaps, guard)
+	if err != nil {
+		return nil, nil, err
+	}
+	view := newOVGPortView(ovg, portIndex)
+	ovg.buildPortGraph = g
+	ovg.buildPortIndex = portIndex
+	ovg.buildPortView = view
+	ovg.buildPortWork = guard.work - workBefore
+	return portIndex, view, nil
 }
 
 // For each edge in tala.Edges, add nodes on the edge perimeter (bounding box) and half-way through the bounding box
@@ -946,11 +1099,10 @@ func (ovg *OVG) addEdgesNodes(g *layoutgraph.Graph, hierarchies map[*layoutgraph
 	if err != nil {
 		return err
 	}
-	portIndex, err := newOVGPortIndex(ovg.Ports, g, fixedOverlaps, guard)
+	portIndex, view, err := ovg.portIndexAndView(g, fixedOverlaps, guard)
 	if err != nil {
 		return err
 	}
-	view := newOVGPortView(ovg, portIndex)
 	near := newOVGNearScan(g.Nodes)
 	if err := ovg.addEdgeFillPointsWithViews(g, hierarchies, portIndex, view, &near, guard); err != nil {
 		return err
@@ -1332,13 +1484,13 @@ func (ovg *OVG) addCorridorLanePoints(g *layoutgraph.Graph, hierarchies map[*lay
 				continue
 			}
 			for _, c := range coords {
-				var pt *geo.Point
+				var pt geo.Point
 				if k.horizontal {
-					pt = geo.NewPoint(c, lanePos)
+					pt = geo.Point{X: c, Y: lanePos}
 				} else {
-					pt = geo.NewPoint(lanePos, c)
+					pt = geo.Point{X: lanePos, Y: c}
 				}
-				nearNode, units := near.nearCounted(pt)
+				nearNode, units := near.nearCounted(&pt)
 				units++
 				if nearNode {
 					if err := guard.stepN(units); err != nil {
@@ -1346,12 +1498,12 @@ func (ovg *OVG) addCorridorLanePoints(g *layoutgraph.Graph, hierarchies map[*lay
 					}
 					continue
 				}
-				unobstructed, more := view.unobstructedCounted(pt, portIndex.ownersByX[pt.X], portIndex.ownersByY[pt.Y], 1)
+				unobstructed, more := view.unobstructedCounted(&pt, portIndex.ownersByX[pt.X], portIndex.ownersByY[pt.Y], 1)
 				if err := guard.stepN(units + more); err != nil {
 					return err
 				}
 				if unobstructed {
-					if _, err := guard.addNode(ovg, NewOVGNode(pt)); err != nil {
+					if _, err := guard.addCoords(ovg, pt.X, pt.Y); err != nil {
 						return err
 					}
 				}
@@ -1370,6 +1522,7 @@ func (ovg *OVG) addEdgeFillPoints(g *layoutgraph.Graph, hierarchies map[*layoutg
 }
 
 func (ovg *OVG) addEdgeFillPointsWithViews(g *layoutgraph.Graph, hierarchies map[*layoutgraph.Node]*layoutgraph.Hierarchy, portIndex *ovgPortIndex, view *ovgPortView, near *ovgNearScan, guard *ovgBuildGuard) error {
+	fillPoints := make([]geo.Point, 0, 32)
 	for _, edge := range g.Edges {
 		if err := guard.step(); err != nil {
 			return err
@@ -1381,16 +1534,17 @@ func (ovg *OVG) addEdgeFillPointsWithViews(g *layoutgraph.Graph, hierarchies map
 			// The hierarchy already supplies lanes between these endpoints.
 			continue
 		}
-		fillPoints, err := ovg.perimeterPoints(edge.From, edge.To, guard)
+		var err error
+		fillPoints, err = ovg.appendPerimeterPoints(fillPoints[:0], edge.From, edge.To, guard)
 		if err != nil {
 			return err
 		}
-		halfwayPoints, err := ovg.halfwayPoints(edge.From, edge.To, guard)
+		fillPoints, err = ovg.appendHalfwayPoints(fillPoints, edge.From, edge.To, guard)
 		if err != nil {
 			return err
 		}
-		fillPoints = append(fillPoints, halfwayPoints...)
-		for _, fillPoint := range fillPoints {
+		for i := range fillPoints {
+			fillPoint := &fillPoints[i]
 			// The stepped loop's two steps, pointNearGraphNode, then
 			// hasUnobstructedLineToPorts(1).
 			nearNode, units := near.nearCounted(fillPoint)
@@ -1406,13 +1560,267 @@ func (ovg *OVG) addEdgeFillPointsWithViews(g *layoutgraph.Graph, hierarchies map
 				return err
 			}
 			if unobstructed {
-				if _, err := guard.addNode(ovg, NewOVGNode(fillPoint)); err != nil {
+				if _, err := guard.addCoords(ovg, fillPoint.X, fillPoint.Y); err != nil {
 					return err
 				}
 			}
 		}
 	}
 	return guard.check()
+}
+
+func (ovg *OVG) appendPerimeterPoints(dst []geo.Point, node, otherNode *layoutgraph.Node, guard *ovgBuildGuard) ([]geo.Point, error) {
+	top := math.Min(node.TopLeft.Y, otherNode.TopLeft.Y) - overshootAmount
+	bottom := math.Max(node.TopLeft.Y+node.Height, otherNode.TopLeft.Y+otherNode.Height) + overshootAmount
+	left := math.Min(node.TopLeft.X, otherNode.TopLeft.X) - overshootAmount
+	right := math.Max(node.TopLeft.X+node.Width, otherNode.TopLeft.X+otherNode.Width) + overshootAmount
+
+	pair := [2]*layoutgraph.Node{node, otherNode}
+	for _, graphNode := range pair {
+		if err := guard.step(); err != nil {
+			return nil, err
+		}
+		ownerPorts := ovg.Ports[graphNode]
+		// Deduplicate ports once per orientation while preserving exact guard
+		// charges and point emission order (Top, Bottom, Left, Right).
+		var dedupBuf [32]*OVGNode
+		var dedup []*OVGNode
+		if len(ownerPorts) <= len(dedupBuf) {
+			dedup = dedupBuf[:0]
+			for _, port := range ownerPorts {
+				dup := false
+				for _, s := range dedup {
+					if s == port {
+						dup = true
+						break
+					}
+				}
+				if !dup {
+					dedup = append(dedup, port)
+				}
+			}
+		} else {
+			seen := make(map[*OVGNode]struct{}, len(ownerPorts))
+			dedup = make([]*OVGNode, 0, len(ownerPorts))
+			for _, port := range ownerPorts {
+				if _, ok := seen[port]; !ok {
+					seen[port] = struct{}{}
+					dedup = append(dedup, port)
+				}
+			}
+		}
+		portCount := uint64(len(ownerPorts))
+		// Top
+		if err := guard.stepN(portCount); err != nil {
+			return nil, err
+		}
+		for _, portNode := range dedup {
+			if portNode.hasPortDirection(graphNode, geo.Top) {
+				if err := guard.step(); err != nil {
+					return nil, err
+				}
+				dst = append(dst, geo.Point{X: portNode.Point.X, Y: top})
+			}
+		}
+		// Bottom
+		if err := guard.stepN(portCount); err != nil {
+			return nil, err
+		}
+		for _, portNode := range dedup {
+			if portNode.hasPortDirection(graphNode, geo.Bottom) {
+				if err := guard.step(); err != nil {
+					return nil, err
+				}
+				dst = append(dst, geo.Point{X: portNode.Point.X, Y: bottom})
+			}
+		}
+		// Left
+		if err := guard.stepN(portCount); err != nil {
+			return nil, err
+		}
+		for _, portNode := range dedup {
+			if portNode.hasPortDirection(graphNode, geo.Left) {
+				if err := guard.step(); err != nil {
+					return nil, err
+				}
+				dst = append(dst, geo.Point{X: left, Y: portNode.Point.Y})
+			}
+		}
+		// Right
+		if err := guard.stepN(portCount); err != nil {
+			return nil, err
+		}
+		for _, portNode := range dedup {
+			if portNode.hasPortDirection(graphNode, geo.Right) {
+				if err := guard.step(); err != nil {
+					return nil, err
+				}
+				dst = append(dst, geo.Point{X: right, Y: portNode.Point.Y})
+			}
+		}
+	}
+
+	dst = append(dst,
+		geo.Point{X: left, Y: top},
+		geo.Point{X: right, Y: top},
+		geo.Point{X: left, Y: bottom},
+		geo.Point{X: right, Y: bottom},
+	)
+	return dst, guard.check()
+}
+
+func (ovg *OVG) appendHalfwayPoints(dst []geo.Point, node, otherNode *layoutgraph.Node, guard *ovgBuildGuard) ([]geo.Point, error) {
+	orientation := node.Orientation(otherNode)
+	if orientation == geo.NONE {
+		return dst, guard.check()
+	}
+	fillTop := false
+	fillRight := false
+	fillBottom := false
+	fillLeft := false
+	switch orientation {
+	case geo.Top:
+		fillBottom = true
+	case geo.TopLeft:
+		fillBottom = true
+		fillRight = true
+	case geo.TopRight:
+		fillBottom = true
+		fillLeft = true
+	case geo.Bottom:
+		fillTop = true
+	case geo.BottomLeft:
+		fillTop = true
+		fillRight = true
+	case geo.BottomRight:
+		fillTop = true
+		fillLeft = true
+	case geo.Left:
+		fillRight = true
+	case geo.Right:
+		fillLeft = true
+	}
+
+	nodeTLX, nodeTLY := node.TopLeft.X, node.TopLeft.Y
+	nodeBRX, nodeBRY := math.Round(nodeTLX+node.Width), math.Round(nodeTLY+node.Height)
+	otherTLX, otherTLY := otherNode.TopLeft.X, otherNode.TopLeft.Y
+	otherBRX, otherBRY := math.Round(otherTLX+otherNode.Width), math.Round(otherTLY+otherNode.Height)
+
+	if node.Cluster != nil {
+		tl, br, err := guard.tightBoundingBox(layoutgraph.Nodes(node.Cluster.Nodes))
+		if err != nil {
+			return nil, err
+		}
+		nodeTLX, nodeTLY, nodeBRX, nodeBRY = tl.X, tl.Y, br.X, br.Y
+	}
+	if otherNode.Cluster != nil {
+		tl, br, err := guard.tightBoundingBox(layoutgraph.Nodes(otherNode.Cluster.Nodes))
+		if err != nil {
+			return nil, err
+		}
+		otherTLX, otherTLY, otherBRX, otherBRY = tl.X, tl.Y, br.X, br.Y
+	}
+
+	nodePorts := ovg.Ports[node]
+	otherNodePorts := ovg.Ports[otherNode]
+	if node.Sequence != nil {
+		tl, br, err := guard.tightBoundingBox(layoutgraph.Nodes(node.Sequence.Nodes))
+		if err != nil {
+			return nil, err
+		}
+		nodeTLX, nodeTLY, nodeBRX, nodeBRY = tl.X, tl.Y, br.X, br.Y
+		var seqPorts []*OVGNode
+		seqPorts = append(seqPorts, nodePorts...)
+		for _, n := range node.Sequence.Nodes {
+			if err := guard.step(); err != nil {
+				return nil, err
+			}
+			if n != node {
+				seqPorts = append(seqPorts, ovg.Ports[n]...)
+			}
+		}
+		nodePorts = seqPorts
+	}
+	if otherNode.Sequence != nil {
+		tl, br, err := guard.tightBoundingBox(layoutgraph.Nodes(otherNode.Sequence.Nodes))
+		if err != nil {
+			return nil, err
+		}
+		otherTLX, otherTLY, otherBRX, otherBRY = tl.X, tl.Y, br.X, br.Y
+		var seqPorts []*OVGNode
+		seqPorts = append(seqPorts, otherNodePorts...)
+		for _, n := range otherNode.Sequence.Nodes {
+			if err := guard.step(); err != nil {
+				return nil, err
+			}
+			if n != otherNode {
+				seqPorts = append(seqPorts, ovg.Ports[n]...)
+			}
+		}
+		otherNodePorts = seqPorts
+	}
+
+	if fillTop {
+		y := (nodeTLY + otherBRY) / 2
+		if err := guard.stepN(uint64(len(nodePorts) + len(otherNodePorts))); err != nil {
+			return nil, err
+		}
+		for _, portNode := range nodePorts {
+			dst = append(dst, geo.Point{X: portNode.Point.X, Y: y})
+		}
+		for _, portNode := range otherNodePorts {
+			dst = append(dst, geo.Point{X: portNode.Point.X, Y: y})
+		}
+	}
+	if fillBottom {
+		y := (otherTLY + nodeBRY) / 2
+		if err := guard.stepN(uint64(len(nodePorts) + len(otherNodePorts))); err != nil {
+			return nil, err
+		}
+		for _, portNode := range nodePorts {
+			dst = append(dst, geo.Point{X: portNode.Point.X, Y: y})
+		}
+		for _, portNode := range otherNodePorts {
+			dst = append(dst, geo.Point{X: portNode.Point.X, Y: y})
+		}
+	}
+	if fillLeft {
+		x := (nodeTLX + otherBRX) / 2
+		if err := guard.stepN(uint64(len(nodePorts) + len(otherNodePorts))); err != nil {
+			return nil, err
+		}
+		for _, portNode := range nodePorts {
+			dst = append(dst, geo.Point{X: x, Y: portNode.Point.Y})
+		}
+		for _, portNode := range otherNodePorts {
+			dst = append(dst, geo.Point{X: x, Y: portNode.Point.Y})
+		}
+	}
+	if fillRight {
+		x := (otherTLX + nodeBRX) / 2
+		if err := guard.stepN(uint64(len(nodePorts) + len(otherNodePorts))); err != nil {
+			return nil, err
+		}
+		for _, portNode := range nodePorts {
+			dst = append(dst, geo.Point{X: x, Y: portNode.Point.Y})
+		}
+		for _, portNode := range otherNodePorts {
+			dst = append(dst, geo.Point{X: x, Y: portNode.Point.Y})
+		}
+	}
+	if fillRight && fillBottom {
+		dst = append(dst, geo.Point{X: (otherTLX + nodeBRX) / 2, Y: (otherTLY + nodeBRY) / 2})
+	}
+	if fillRight && fillTop {
+		dst = append(dst, geo.Point{X: (otherTLX + nodeBRX) / 2, Y: (nodeTLY + otherBRY) / 2})
+	}
+	if fillLeft && fillTop {
+		dst = append(dst, geo.Point{X: (nodeTLX + otherBRX) / 2, Y: (nodeTLY + otherBRY) / 2})
+	}
+	if fillLeft && fillBottom {
+		dst = append(dst, geo.Point{X: (nodeTLX + otherBRX) / 2, Y: (otherTLY + nodeBRY) / 2})
+	}
+	return dst, guard.check()
 }
 
 func (ovg *OVG) perimeterPoints(node, otherNode *layoutgraph.Node, guard *ovgBuildGuard) ([]*geo.Point, error) {
@@ -1882,11 +2290,17 @@ func (ovg *OVG) addTunnels(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 				return err
 			}
 			if canonical != candidate {
-				for owner, metadata := range candidate.portOwners() {
+				var mergeErr error
+				candidate.forEachPortOwner(func(owner *layoutgraph.Node, metadata ovgPortMetadata) bool {
 					if err := guard.step(); err != nil {
-						return err
+						mergeErr = err
+						return false
 					}
 					canonical.addPortMetadata(owner, metadata)
+					return true
+				})
+				if mergeErr != nil {
+					return mergeErr
 				}
 				entry.OVGNode = canonical
 			}
@@ -2075,15 +2489,36 @@ func (ovg *OVG) connectNodes(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 	if err != nil {
 		return err
 	}
-	// we need to copy existing edges (e.g., we already connect the nodes when adding tunnels)
-	edges := make([]*OVGEdge, len(ovg.Edges), edgeCapacity)
-	copy(edges, ovg.Edges)
-	ovg.Edges = edges
+	// Keep any existing edges (e.g. tunnels) if the slice needs to grow.
+	if cap(ovg.Edges) < edgeCapacity {
+		edges := make([]*OVGEdge, len(ovg.Edges), edgeCapacity)
+		copy(edges, ovg.Edges)
+		ovg.Edges = edges
+	}
 	boundingNodes := layoutgraph.Nodes(ovg.NodesInsideBoundingBox)
 	fixedOverlaps, err := ovg.fixedOverlapsForBuild(g, boundingNodes, guard)
 	if err != nil {
 		return err
 	}
+	// Pre-allocate flat backing slabs for HorizontalEdges and VerticalEdges so
+	// OVG.Connect never grows per-line slices repeatedly. Lines with zero
+	// connected edges are still omitted from the maps (exact key parity).
+	if len(ovg.HorizontalEdges) == 0 && len(horizontal.positions) > 0 {
+		ovg.HorizontalEdges = make(map[float64][]*OVGEdge, len(horizontal.positions))
+	}
+	if len(ovg.VerticalEdges) == 0 && len(vertical.positions) > 0 {
+		ovg.VerticalEdges = make(map[float64][]*OVGEdge, len(vertical.positions))
+	}
+	maxH := len(horizontal.nodes) - len(horizontal.positions)
+	maxV := len(vertical.nodes) - len(vertical.positions)
+	// Any prior lists remain live until resetStorage. Reuse only an
+	// empty slab or allocate a fresh one for a repeated connection pass.
+	if len(ovg.lineSlab) > 0 || cap(ovg.lineSlab) < maxH+maxV {
+		ovg.lineSlab = make([]*OVGEdge, maxH+maxV)
+	} else {
+		ovg.lineSlab = ovg.lineSlab[:maxH+maxV]
+	}
+	horizSlab, vertSlab := ovg.lineSlab[:maxH:maxH], ovg.lineSlab[maxH:]
 	lineView := newOVGLineView(ovg, fixedOverlaps)
 	if err := sortLines(horizontal); err != nil {
 		return err
@@ -2092,7 +2527,7 @@ func (ovg *OVG) connectNodes(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 		if err := guard.step(); err != nil {
 			return err
 		}
-		if err := ovg.connectNodesOnSameLine(horizontal.line(i), y, true, lineView, guard); err != nil {
+		if err := ovg.connectNodesOnSameLine(horizontal.line(i), y, true, lineView, &horizSlab, guard); err != nil {
 			return err
 		}
 	}
@@ -2104,7 +2539,7 @@ func (ovg *OVG) connectNodes(g *layoutgraph.Graph, guard *ovgBuildGuard) error {
 		if err := guard.step(); err != nil {
 			return err
 		}
-		if err := ovg.connectNodesOnSameLine(vertical.line(i), x, false, lineView, guard); err != nil {
+		if err := ovg.connectNodesOnSameLine(vertical.line(i), x, false, lineView, &vertSlab, guard); err != nil {
 			return err
 		}
 	}
@@ -2191,20 +2626,20 @@ func (ovg *OVG) createPortsConnectionsToBoundaries(owner *layoutgraph.Node, port
 			if offset <= geo.PRECISION {
 				return false
 			}
-			var newPoint *geo.Point
+			var newX, newY float64
 			switch portDirection {
 			case geo.Top:
-				newPoint = geo.NewPoint(port.X, port.Y-offset)
+				newX, newY = port.X, port.Y-offset
 			case geo.Bottom:
-				newPoint = geo.NewPoint(port.X, port.Y+offset)
+				newX, newY = port.X, port.Y+offset
 			case geo.Left:
-				newPoint = geo.NewPoint(port.X-offset, port.Y)
+				newX, newY = port.X-offset, port.Y
 			case geo.Right:
-				newPoint = geo.NewPoint(port.X+offset, port.Y)
+				newX, newY = port.X+offset, port.Y
 			default:
 				return false
 			}
-			newNode, err := guard.addPoint(ovg, newPoint)
+			newNode, err := guard.addCoords(ovg, newX, newY)
 			directionErr = err
 			if directionErr != nil {
 				return true
@@ -2219,23 +2654,23 @@ func (ovg *OVG) createPortsConnectionsToBoundaries(owner *layoutgraph.Node, port
 				switch portDirection {
 				case geo.Top, geo.Bottom:
 					// left boundary
-					if _, err := guard.addPoint(ovg, geo.NewPoint(tl.X-(ovgPadding*float64(i)), newNode.Y)); err != nil {
+					if _, err := guard.addCoords(ovg, tl.X-(ovgPadding*float64(i)), newNode.Y); err != nil {
 						directionErr = err
 						return true
 					}
 					// right boundary
-					if _, err := guard.addPoint(ovg, geo.NewPoint(br.X+(ovgPadding*float64(i)), newNode.Y)); err != nil {
+					if _, err := guard.addCoords(ovg, br.X+(ovgPadding*float64(i)), newNode.Y); err != nil {
 						directionErr = err
 						return true
 					}
 				case geo.Left, geo.Right:
 					// top boundary
-					if _, err := guard.addPoint(ovg, geo.NewPoint(newNode.X, tl.Y-(ovgPadding*float64(i)))); err != nil {
+					if _, err := guard.addCoords(ovg, newNode.X, tl.Y-(ovgPadding*float64(i))); err != nil {
 						directionErr = err
 						return true
 					}
 					// bottom boundary
-					if _, err := guard.addPoint(ovg, geo.NewPoint(newNode.X, br.Y+(ovgPadding*float64(i)))); err != nil {
+					if _, err := guard.addCoords(ovg, newNode.X, br.Y+(ovgPadding*float64(i))); err != nil {
 						directionErr = err
 						return true
 					}
@@ -2345,6 +2780,8 @@ func (ovg *OVG) flagNodesNearPorts(guard *ovgBuildGuard) error {
 	if err := guard.check(); err != nil {
 		return err
 	}
+	seen := make(map[*OVGNode]struct{}, 16)
+	queue := make([]*OVGNode, 0, 16)
 	for owner, ports := range ovg.Ports {
 		if err := guard.step(); err != nil {
 			return err
@@ -2353,10 +2790,9 @@ func (ovg *OVG) flagNodesNearPorts(guard *ovgBuildGuard) error {
 			if err := guard.step(); err != nil {
 				return err
 			}
-			// 5 is just a rough estimate for the port + 4 adjacent nodes
-			seen := make(map[*OVGNode]struct{}, 5)
+			clear(seen)
 			seen[port] = struct{}{}
-			queue := make([]*OVGNode, 0, 5)
+			queue = queue[:0]
 			for _, e := range port.Edges {
 				if err := guard.step(); err != nil {
 					return err
@@ -2367,12 +2803,11 @@ func (ovg *OVG) flagNodesNearPorts(guard *ovgBuildGuard) error {
 				}
 				queue = append(queue, adj)
 			}
-			for len(queue) > 0 {
+			for head := 0; head < len(queue); head++ {
 				if err := guard.step(); err != nil {
 					return err
 				}
-				curr := queue[0]
-				queue = queue[1:]
+				curr := queue[head]
 				if _, exists := seen[curr]; exists {
 					continue
 				}
@@ -2390,11 +2825,8 @@ func (ovg *OVG) flagNodesNearPorts(guard *ovgBuildGuard) error {
 						continue
 					}
 
-					if curr.IsNearPort == nil {
-						curr.IsNearPort = make(map[*layoutgraph.Node]struct{})
-					}
 					// `curr` is near the port
-					curr.IsNearPort[owner] = struct{}{}
+					curr.addNearPort(owner)
 				}
 
 				// follow other nodes, as they be near too
@@ -2524,16 +2956,33 @@ func (ovg *OVG) mergePorts(other *OVG, guard *ovgBuildGuard) error {
 				return err
 			}
 			if canonical != port {
-				for owner, metadata := range port.portOwners() {
+				var mergeErr error
+				port.forEachPortOwner(func(owner *layoutgraph.Node, metadata ovgPortMetadata) bool {
 					if err := guard.step(); err != nil {
-						return err
+						mergeErr = err
+						return false
 					}
 					canonical.addPortMetadata(owner, metadata)
+					return true
+				})
+				if mergeErr != nil {
+					return mergeErr
 				}
 			}
 			canonicalPorts[i] = canonical
 		}
 		ovg.Ports[n] = canonicalPorts
+	}
+	if len(other.directedUniformFaces) > 0 {
+		if err := guard.reserveWork(uint64(len(other.directedUniformFaces))); err != nil {
+			return err
+		}
+		if ovg.directedUniformFaces == nil {
+			ovg.directedUniformFaces = make(map[*layoutgraph.Node]portDirectionSet, len(other.directedUniformFaces))
+		}
+		for node, faces := range other.directedUniformFaces {
+			ovg.directedUniformFaces[node] |= faces
+		}
 	}
 	if err := guard.reserveWork(uint64(len(other.NodesInsideBoundingBox))); err != nil {
 		return err

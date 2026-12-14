@@ -20,7 +20,7 @@ import (
 
 func TestLegacySequenceCompileWarns(t *testing.T) {
 	warnings := captureWASMWarnings(t)
-	call := wrapWASMCall(Compile)
+	call := wrapWASMCall(NewD2API().Compile)
 	defer call.Release()
 	input := `{"fs":{"main.d2":"shape: sequence_diagram\na -> b"},"inputPath":"main.d2"}`
 	var response WASMResponse
@@ -34,7 +34,7 @@ func TestLegacySequenceCompileWarns(t *testing.T) {
 
 func TestDeprecatedShapeAndConstraintCompileWarns(t *testing.T) {
 	warnings := captureWASMWarnings(t)
-	call := wrapWASMCall(Compile)
+	call := wrapWASMCall(NewD2API().Compile)
 	defer call.Release()
 	input := `{"fs":{"main.d2":"t: {shape: sql_table; id: int {constraint: primary_key}}\nb.shape: stored_data"},"inputPath":"main.d2"}`
 	var response struct {
@@ -63,7 +63,7 @@ func TestDeprecatedShapeAndConstraintCompileWarns(t *testing.T) {
 
 func TestDeprecatedThemeConfigKeyCompileWarns(t *testing.T) {
 	warnings := captureWASMWarnings(t)
-	call := wrapWASMCall(Compile)
+	call := wrapWASMCall(NewD2API().Compile)
 	defer call.Release()
 	input := `{"fs":{"main.d2":"vars: {d2-config: {theme-id: Terminal; dark-theme-id: 200}}\na -> b"},"inputPath":"main.d2"}`
 	var response struct {
@@ -152,7 +152,7 @@ func TestRenderAnimationDefaultsMissingPadding(t *testing.T) {
 
 func TestCodeFontColorRoundTrip(t *testing.T) {
 	const source = "example: |go\n  var x = 1\n| {style.font-color: red}"
-	result, err := Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
+	result, err := NewD2API().Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestRenderEmbeddedAnimatedSVGPoster(t *testing.T) {
 	const icon = `<svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"><animate attributeName="opacity" values="1;0;1" dur="1s"/></rect></svg>`
 	uri := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(icon))
 	source := "badge: {shape: image; icon: " + strconv.Quote(uri) + "}"
-	compiled, err := Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
+	compiled, err := NewD2API().Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestSourceAnimateInterval(t *testing.T) {
 		{"disable", &CompileOptions{RenderOptions: RenderOptions{AnimateInterval: go2.Pointer(int64(0))}}, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			compiled, err := Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}, Opts: tc.opts}))
+			compiled, err := NewD2API().Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}, Opts: tc.opts}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -239,7 +239,7 @@ func TestSourceAnimateInterval(t *testing.T) {
 func TestNegativeAnimateInterval(t *testing.T) {
 	opts := RenderOptions{AnimateInterval: go2.Pointer(int64(-1))}
 	compile := wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": "a"}, Opts: &CompileOptions{RenderOptions: opts}})
-	for _, run := range []func([]js.Value) (interface{}, error){Compile, RenderSVG} {
+	for _, run := range []func([]js.Value) (interface{}, error){NewD2API().Compile, NewD2API().RenderSVG} {
 		_, err := run(compile)
 		if e, ok := err.(*WASMError); !ok || e.Code != 400 || !strings.Contains(e.Message, "animateInterval") {
 			t.Fatalf("negative interval: %v", err)
@@ -265,7 +265,7 @@ func TestSourceScaleAndAppendix(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			request := CompileRequest{FS: map[string]string{"index": source}, Opts: tc.opts}
-			compiled, err := Compile(wasmJSONArgument(t, request))
+			compiled, err := NewD2API().Compile(wasmJSONArgument(t, request))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -281,7 +281,7 @@ func TestSourceScaleAndAppendix(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			direct, err := RenderSVG(wasmJSONArgument(t, request))
+			direct, err := NewD2API().RenderSVG(wasmJSONArgument(t, request))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -316,7 +316,7 @@ func TestRenderAnimatedAppendix(t *testing.T) {
 	animateInterval := int64(1_000)
 	forceAppendix := true
 	target := "*"
-	compiled, err := Compile(wasmJSONArgument(t, CompileRequest{
+	compiled, err := NewD2API().Compile(wasmJSONArgument(t, CompileRequest{
 		FS: map[string]string{"index": "home\nscenarios: {detail: {back.link: _}}"},
 		Opts: &CompileOptions{RenderOptions: RenderOptions{
 			AnimateInterval: &animateInterval,
@@ -342,7 +342,7 @@ func TestRenderAnimateDurationAfterCompile(t *testing.T) {
 	source := `vars: {charge: 100%}
 bar: "${charge}" {style.fill: "linear-gradient(to right, green ${charge}, transparent ${charge})"}
 steps: {drain: {vars: {charge: 0%}}}`
-	compiled, err := Compile(wasmJSONArgument(t, CompileRequest{
+	compiled, err := NewD2API().Compile(wasmJSONArgument(t, CompileRequest{
 		FS: map[string]string{"index": source}, Opts: &CompileOptions{AnimateDuration: go2.Pointer(int64(160))},
 	}))
 	if err != nil {
@@ -378,7 +378,7 @@ func TestRenderScenarioSubtreeAndEndpoint(t *testing.T) {
 	source := `vars: {charge: 100%; d2-config: {animate-interval: 200ms; animate-duration: 32ms}}
 bar: "${charge}"
 scenarios: {empty: {vars.charge: 0%}; half: {vars.charge: 50%}}`
-	compiled, err := Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
+	compiled, err := NewD2API().Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,7 +416,7 @@ layers: {
 		{"sketch at compile", go2.Pointer(true)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			compiled, err := Compile(wasmJSONArgument(t, CompileRequest{
+			compiled, err := NewD2API().Compile(wasmJSONArgument(t, CompileRequest{
 				FS:   map[string]string{"index": source},
 				Opts: &CompileOptions{RenderOptions: RenderOptions{Sketch: tc.compileSketch}},
 			}))
@@ -468,7 +468,7 @@ steps: {empty: {vars: {charge: 0%}}}`
 		{"zero override", go2.Pointer(int64(0)), "200ms steps(1,end) infinite", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			out, err := RenderSVG(wasmJSONArgument(t, CompileRequest{
+			out, err := NewD2API().RenderSVG(wasmJSONArgument(t, CompileRequest{
 				FS: map[string]string{"index": source}, Opts: &CompileOptions{
 					RenderOptions: RenderOptions{Target: go2.Pointer("*")}, AnimateDuration: tc.duration,
 				},
@@ -684,7 +684,7 @@ layers: {
     layers.api: {auth}
   }
 }`
-	compiled, err := Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
+	compiled, err := NewD2API().Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -706,7 +706,7 @@ layers: {
 func TestAccessibleSVGMetadata(t *testing.T) {
 	const source = `vars: {d2-config: {title: "Order Flow"; description: "Routes orders to Postgres."}}
 api -> db`
-	compiled, err := Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
+	compiled, err := NewD2API().Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
 	if err != nil {
 		t.Fatal(err)
 	}

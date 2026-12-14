@@ -362,6 +362,7 @@ func TestTALA09_CompoundNonOrthoInvisibleLabeledEdgeRenders(t *testing.T) {
 	src := `
 shape: hierarchy { orthogonal: false }
 c: {
+  shape: hierarchy { orthogonal: false }
   a -> b: "visible"
   b -> d: "floating note" {
     style.stroke: transparent

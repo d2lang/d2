@@ -77,7 +77,7 @@ type Graph struct {
 	IsPartialLayout bool `json:"isPartialLayout,omitempty"`
 
 	// Data embedded from source configuration variables, including layout options.
-	Data map[string]interface{} `json:"data,omitempty"`
+	Data map[string]any `json:"data,omitempty"`
 }
 
 // IsWholeLayout reports whether all surrounding objects and edges are present.
@@ -232,6 +232,9 @@ type Object struct {
 	Attributes `json:"attributes"`
 
 	ZIndex int `json:"zIndex"`
+	// SequenceBoundary distinguishes a create/delete endpoint from an ordinary
+	// activation after the compiler has resolved references and quoting.
+	SequenceBoundary bool `json:"sequenceBoundary,omitempty"`
 	// Retain the scalar identity and its value so a later author edit, even
 	// replacing it with a new scalar of the same size, takes precedence.
 	layoutFont      *Scalar
@@ -254,13 +257,20 @@ func (obj *Object) MarkLayoutFontSize() {
 }
 
 type SequenceOptions struct {
-	Branched bool `json:"branched,omitempty"`
-	Mirrored bool `json:"mirrored,omitempty"`
-	Numbered bool `json:"numbered,omitempty"`
+	Branched    bool   `json:"branched,omitempty"`
+	Mirrored    bool   `json:"mirrored,omitempty"`
+	Numbered    bool   `json:"numbered,omitempty"`
+	NumberStyle string `json:"numberStyle,omitempty"`
 }
 
 type HierarchyOptions struct {
 	Orthogonal bool `json:"orthogonal"`
+}
+
+// PortOptions places a named connection endpoint on its parent's boundary.
+type PortOptions struct {
+	Side   string `json:"side,omitempty"`
+	Marker string `json:"marker,omitempty"`
 }
 
 // IsNonOrthogonalHierarchy reports whether obj explicitly opts into
@@ -304,6 +314,7 @@ func (obj *Object) ShapeOptionFlag(name string) *bool {
 type Attributes struct {
 	Sequence  *SequenceOptions  `json:"sequence,omitempty"`
 	Hierarchy *HierarchyOptions `json:"hierarchy,omitempty"`
+	Port      *PortOptions      `json:"port,omitempty"`
 	// SequenceOrder orders v2 timeline items at their import or spread occurrence.
 	SequenceOrder []uint64 `json:"sequenceOrder,omitempty"`
 	// SequenceDeclarationIndex identifies the reference that introduced this timeline item.
@@ -411,6 +422,14 @@ func (e *Edge) Arrowheads() (d2target.Arrowhead, d2target.Arrowhead) {
 	marker := func(enabled bool, attrs *Attributes) d2target.Arrowhead {
 		if !enabled {
 			return d2target.NoArrowhead
+		}
+		// A dashed one-way sequence message uses an open tip. Endpoint
+		// labels alone do not override it, but a shape or fill choice does.
+		if e.SrcArrow != e.DstArrow && e.Style.StrokeDash != nil &&
+			(attrs == nil || attrs.Shape.Value == "" && attrs.Style.Filled == nil) && e.isSequenceMessage() {
+			if dash, _ := strconv.ParseFloat(e.Style.StrokeDash.Value, 64); dash > 0 {
+				return d2target.LineArrowhead
+			}
 		}
 		if attrs == nil {
 			return d2target.DefaultArrowhead
@@ -701,7 +720,7 @@ func (obj *Object) GetFill() string {
 	if diagram := obj.OuterSequenceDiagram(); diagram.IsSequenceDiagramV2() {
 		switch {
 		case obj.IsSequenceDiagramGroup():
-			// Alternate neutral theme fills so nested frames remain distinct in
+			// Alternate theme fills so nested frames remain distinct in
 			// both palettes without blending the fills of overlapping groups.
 			depth := 0
 			for p := obj.Parent; p != diagram; p = p.Parent {
@@ -710,7 +729,7 @@ func (obj *Object) GetFill() string {
 				}
 			}
 			if depth%2 == 0 {
-				return color.N6
+				return color.B6
 			}
 			return color.N5
 		case obj.isRectangularSequenceActor():
@@ -817,6 +836,9 @@ func (obj *Object) StrokeWidth() float64 {
 	if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup || obj.isSequenceActivationBar() {
 		return 1
 	}
+	if obj.isRectangularSequenceActor() {
+		return 1.5
+	}
 	if obj.IsSequenceDiagram() || obj.IsSequenceDiagramGroup() {
 		return 0
 	}
@@ -829,9 +851,9 @@ func (obj *Object) StrokeWidth() float64 {
 	return 1.5
 }
 
-func (obj *Object) GetStroke(dashGapSize interface{}) string {
+func (obj *Object) GetStroke(dashGapSize any) string {
 	if obj.isSequenceActivationBar() {
-		return color.N2
+		return color.B1
 	}
 	shape := obj.Shape.Value
 	if shape == d2target.ShapeSequenceDiagramEdgeGroup {
@@ -859,7 +881,16 @@ func (obj *Object) Level() ContainerLevel {
 }
 
 func (obj *Object) IsContainer() bool {
-	return len(obj.Children) > 0
+	if len(obj.Children) == 0 {
+		return false
+	}
+	// A shape with only ports keeps the appearance of a leaf.
+	for _, child := range obj.Children {
+		if child == nil || child.Shape.Value != d2target.ShapePort {
+			return true
+		}
+	}
+	return false
 }
 
 func (obj *Object) HasOutsideBottomLabel() bool {
@@ -905,7 +936,7 @@ func (obj *Object) AbsIDArray() []string {
 }
 
 func (obj *Object) Text() *d2target.MText {
-	isBold := !obj.IsContainer() && obj.Shape.Value != "text"
+	isBold := !obj.IsContainer() && obj.Shape.Value != "text" && obj.Shape.Value != d2target.ShapePort
 	isItalic := false
 	if obj.Style.Bold != nil {
 		if b, err := strconv.ParseBool(obj.Style.Bold.Value); err == nil {
@@ -916,6 +947,9 @@ func (obj *Object) Text() *d2target.MText {
 		isItalic = true
 	}
 	fontSize := d2fonts.FONT_SIZE_M
+	if obj.Shape.Value == d2target.ShapePort {
+		fontSize = 15
+	}
 
 	if obj.Class != nil || obj.SQLTable != nil {
 		fontSize = d2fonts.FONT_SIZE_L
@@ -1308,7 +1342,7 @@ func (obj *Object) GetLabelSize(mtexts []*d2target.MText, ruler *textmeasure.Rul
 			}
 		} else if obj.Language != "" && shapeType != d2target.ShapeCode {
 			var err error
-			dims, err = getMarkdownDimensions(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily)
+			dims, err = getMarkdownDimensions(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily, false)
 			if err != nil {
 				return nil, err
 			}
@@ -1577,9 +1611,13 @@ func (obj *Object) IsConstantNear() bool {
 }
 
 type Edge struct {
-	SequenceNumber int `json:"sequenceNumber,omitempty"`
-	// SequenceNumberWidth reserves space beside a rich label for its plain-text ordinal.
+	SequenceNumber      int    `json:"sequenceNumber,omitempty"`
+	SequenceNumberStyle string `json:"sequenceNumberStyle,omitempty"`
+	// SequenceNumberWidth includes the gap after a badge or a separate rich-label ordinal.
 	SequenceNumberWidth int `json:"sequenceNumberWidth,omitempty"`
+
+	// WrappedLabel holds optional display-only breaks in a plain sequence label.
+	WrappedLabel string `json:"wrappedLabel,omitempty"`
 
 	// SequenceKey is the v2 source address before participant hoisting and graph indexing.
 	SequenceKey *d2ast.Key `json:"-"`
@@ -1629,7 +1667,7 @@ func (e *Edge) GetAstEdge() *d2ast.Edge {
 	return e.References[0].Edge
 }
 
-func (e *Edge) GetStroke(dashGapSize interface{}) string {
+func (e *Edge) GetStroke(dashGapSize any) string {
 	if dashGapSize != 0.0 {
 		return color.B2
 	}
@@ -1649,10 +1687,24 @@ func (e *Edge) ArrowString() string {
 	return "--"
 }
 
+// StrokeWidth keeps the stroke used for label placement and painting in sync.
+func (e *Edge) StrokeWidth() float64 {
+	if e.Style.StrokeWidth != nil {
+		return ParseStrokeWidth(e.Style.StrokeWidth)
+	}
+	if e.IsSequenceSeparator() {
+		return 1
+	}
+	return 1.5
+}
+
 func (e *Edge) Text() *d2target.MText {
 	fontSize := defaultEdgeLabelFontSize
-	isItalic := false
-	if owner := e.Src.SequenceTimelineOwner(); owner != nil && e.Dst.SequenceTimelineOwner() == owner && !e.Dst.IsSequenceDiagramBranch() {
+	isItalic, isBold := false, false
+	switch {
+	case e.IsSequenceSeparator():
+		fontSize, isBold = 16, true
+	case e.isSequenceMessage():
 		fontSize = sequenceFontSize
 	}
 	if e.Style.Italic != nil {
@@ -1661,7 +1713,6 @@ func (e *Edge) Text() *d2target.MText {
 	if e.Style.FontSize != nil {
 		fontSize, _ = strconv.Atoi(e.Style.FontSize.Value)
 	}
-	isBold := false
 	if e.Style.Bold != nil {
 		isBold, _ = strconv.ParseBool(e.Style.Bold.Value)
 	}
@@ -1722,10 +1773,14 @@ func (a *Attributes) HasEndpointLabelPill() bool {
 	return true
 }
 
-// measurementText includes a message ordinal only when the label is plain text.
+func (e *Edge) hasSequenceBadge() bool {
+	return e.SequenceNumber > 0 && d2target.IsSequenceBadge(e.SequenceNumberStyle)
+}
+
+// Only inline plain-text numbers are measured as part of the caption.
 func (e *Edge) measurementText() *d2target.MText {
 	t := e.Text()
-	if t.Language == "" {
+	if t.Language == "" && !e.hasSequenceBadge() {
 		t.Text = d2target.NumberedCaption(e.SequenceNumber, t.Text)
 	}
 	return t
@@ -1953,17 +2008,20 @@ func findMeasured(mtexts []*d2target.MText, t1 *d2target.MText) *d2target.TextDi
 	return nil
 }
 
-func getMarkdownDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler, t *d2target.MText, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily) (*d2target.TextDimensions, error) {
+func getMarkdownDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler, t *d2target.MText, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fitCodeBlocks bool) (*d2target.TextDimensions, error) {
 	if dims := findMeasured(mtexts, t); dims != nil {
 		return dims, nil
 	}
 
 	if ruler != nil {
-		width, height, err := textmeasure.MeasureMarkdown(t.Text, ruler, fontFamily, monoFontFamily, t.FontSize)
+		layout, err := textmeasure.LayoutMarkdown(t.Text, ruler, fontFamily, monoFontFamily, t.FontSize)
 		if err != nil {
 			return nil, err
 		}
-		return d2target.NewTextDimensions(width, height), nil
+		if fitCodeBlocks {
+			layout.FitCodeBlocks()
+		}
+		return d2target.NewTextDimensions(layout.Width, layout.Height), nil
 	}
 
 	if strings.TrimSpace(t.Text) == "" {
@@ -2045,6 +2103,23 @@ func appendTextDedup(texts []*d2target.MText, t *d2target.MText) []*d2target.MTe
 	return texts
 }
 
+func (g *Graph) effectiveFontFamily(fontFamily, monoFontFamily *d2fonts.FontFamily) *d2fonts.FontFamily {
+	if g.Theme != nil && g.Theme.SpecialRules.Mono {
+		if monoFontFamily != nil {
+			return monoFontFamily
+		}
+		mono := d2fonts.SourceCodePro
+		return &mono
+	}
+	return fontFamily
+}
+
+// LabelFont resolves the same theme and style overrides used by SetDimensions
+// when remeasuring a label after line breaking.
+func (g *Graph) LabelFont(styleFont *Scalar, fontFamily, monoFontFamily *d2fonts.FontFamily) *d2fonts.FontFamily {
+	return resolveStyleFont(styleFont, g.effectiveFontFamily(fontFamily, monoFontFamily), fontFamily, monoFontFamily)
+}
+
 func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily) error {
 	if ruler != nil && fontFamily != nil {
 		if ok := ruler.HasFontFamilyLoaded(fontFamily); !ok {
@@ -2058,14 +2133,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 	}
 
 	baseFontFamily := fontFamily
-	if g.Theme != nil && g.Theme.SpecialRules.Mono {
-		if monoFontFamily != nil {
-			fontFamily = monoFontFamily
-		} else {
-			tmp := d2fonts.SourceCodePro
-			fontFamily = &tmp
-		}
-	}
+	fontFamily = g.effectiveFontFamily(fontFamily, monoFontFamily)
 
 	boardFont := resolveStyleFont(g.Root.Style.Font, fontFamily, baseFontFamily, monoFontFamily)
 	if err := g.setAnnotationDimensions(mtexts, ruler, boardFont, monoFontFamily); err != nil {
@@ -2245,11 +2313,29 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			return err
 		}
 
+		edge.SequenceNumberWidth = 0
 		if edge.Label.Value == "" && edge.SequenceNumber == 0 {
 			continue
 		}
 
-		if g.Theme != nil && g.Theme.SpecialRules.CapsLock && !edge.Style.NoneTextTransform() {
+		var numberHeight int
+		if edge.hasSequenceBadge() {
+			edge.SequenceNumberWidth, numberHeight = d2target.SequenceBadgeSize(edge.SequenceNumber, edge.Text().FontSize, edge.Label.Value != "")
+			// A stand-alone badge needs neither a gap nor a measured text run.
+			if edge.Label.Value == "" {
+				edge.LabelDimensions = d2target.TextDimensions{Width: edge.SequenceNumberWidth, Height: numberHeight}
+				continue
+			}
+		} else if edge.SequenceNumber > 0 && edge.Language != "" {
+			ordinal := GetTextDimensions(mtexts, ruler, edge.ordinalText(), usedFont)
+			if ordinal == nil {
+				return fmt.Errorf("dimensions for sequence number %d not found", edge.SequenceNumber)
+			}
+			edge.SequenceNumberWidth = ordinal.Width + d2target.SequenceNumberGap
+			numberHeight = ordinal.Height
+		}
+
+		if g.Theme != nil && g.Theme.SpecialRules.CapsLock && !edge.Style.NoneTextTransform() && !edge.isRichMessage() {
 			edge.Label.Value = strings.ToUpper(edge.Label.Value)
 		}
 		edge.ApplyTextTransform()
@@ -2263,7 +2349,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			dims = d2target.NewTextDimensions(width, height)
 		} else if edge.Language == "markdown" {
 			var err error
-			dims, err = getMarkdownDimensions(mtexts, ruler, edge.Text(), usedFont, monoFontFamily)
+			dims, err = getMarkdownDimensions(mtexts, ruler, edge.Text(), usedFont, monoFontFamily, edge.isRichMessage())
 			if err != nil {
 				return err
 			}
@@ -2275,15 +2361,12 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		}
 
 		edge.LabelDimensions = *dims
-		if edge.SequenceNumber > 0 && edge.Language != "" {
-			ordinal := GetTextDimensions(mtexts, ruler, edge.ordinalText(), usedFont)
-			if ordinal == nil {
-				return fmt.Errorf("dimensions for sequence number %d not found", edge.SequenceNumber)
-			}
-			edge.SequenceNumberWidth = ordinal.Width + d2target.SequenceNumberGap
-			edge.LabelDimensions.Width += edge.SequenceNumberWidth
-			edge.LabelDimensions.Height = max(edge.LabelDimensions.Height, ordinal.Height)
+		if edge.isRichMessage() && edge.Language != "markdown" {
+			edge.LabelDimensions.Width, edge.LabelDimensions.Height = textmeasure.CodeBlockSize(
+				dims.Width, edge.Text().FontSize, 1+strings.Count(edge.Label.Value, "\n"))
 		}
+		edge.LabelDimensions.Width += edge.SequenceNumberWidth
+		edge.LabelDimensions.Height = max(edge.LabelDimensions.Height, numberHeight)
 	}
 	return nil
 }
@@ -2345,13 +2428,14 @@ func (g *Graph) Texts() []*d2target.MText {
 		if a := edge.Annotation; a != nil && a.Markdown() != "" {
 			texts = appendTextDedup(texts, a.MText(d2target.AnnotationFontSize))
 		}
-		if edge.SequenceNumber > 0 && edge.Language != "" {
+		inline := edge.SequenceNumber > 0 && !edge.hasSequenceBadge()
+		if inline && edge.Language != "" {
 			texts = appendTextDedup(texts, edge.ordinalText())
 		}
-		if edge.Label.Value != "" || edge.SequenceNumber > 0 {
+		if edge.Label.Value != "" || inline {
 			edge.ApplyTextTransform()
 			text := edge.measurementText()
-			if capsLock && !edge.Style.NoneTextTransform() {
+			if capsLock && !edge.Style.NoneTextTransform() && !edge.isRichMessage() {
 				text.Text = strings.ToUpper(text.Text)
 			}
 			texts = appendTextDedup(texts, text)

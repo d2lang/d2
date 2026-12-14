@@ -102,6 +102,27 @@ client -> vpc.app
 
 Inside a container, `_` is the parent.
 
+## Named ports
+
+Declare a child with `shape: port` to connect to a specific point on a rectangle,
+square, diamond or hierarchy. Use its full path outside the parent.
+
+```d2
+direction: right
+orders: {
+  submit.shape: port {side: left}
+  created.shape: port {marker: tab}
+  submit -> worker -> created
+}
+web -> orders.submit
+mobile -> orders.submit
+orders.created -> queue
+```
+
+`shape.side` accepts `auto` (default, follows the flow), `left`, `right`, `top` or
+`bottom`. `shape.marker` accepts `square` (default), `tab` or `none`. An empty
+label defaults to `none` for an invisible anchor.
+
 ## Styles
 
 Style keys go under `style`. Colors can be CSS names or hex codes, and `fill` and `stroke` also accept gradients. Hex codes such as `#ff0000` work with or without quotes. For `dots` and `lines` fill patterns, set `style.fill-pattern.color` (or `style.fill-pattern: dots { color: white }`) to customize the pattern color.

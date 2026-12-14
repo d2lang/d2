@@ -1,6 +1,7 @@
 package routing
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -49,4 +50,34 @@ func TestPortDirectionsForObstacleWithoutOwnerAreUnrestricted(t *testing.T) {
 	assert.True(t, directions.any(func(direction geo.Orientation) bool {
 		return direction == geo.NONE
 	}))
+}
+
+func TestPortStepMatchesEachRepresentedDirection(t *testing.T) {
+	// Include combinations of rounded ports, unknown bits, and empty metadata.
+	for mask := 0; mask <= math.MaxUint16; mask++ {
+		directions := portDirectionSet(mask)
+		for _, dx := range []float64{-1, 0, 1, math.NaN()} {
+			for _, dy := range []float64{-1, 0, 1, math.NaN()} {
+				for _, overlap := range []bool{false, true} {
+					want := directions.any(func(direction geo.Orientation) bool {
+						switch direction {
+						case geo.Top:
+							return dy < 0 || overlap && dy != 0
+						case geo.Bottom:
+							return dy > 0 || overlap && dy != 0
+						case geo.Left:
+							return dx < 0 || overlap && dx != 0
+						case geo.Right:
+							return dx > 0 || overlap && dx != 0
+						default:
+							return true
+						}
+					})
+					if directions.allowsStep(3, 4, 3+dx, 4+dy, overlap) != want {
+						t.Fatalf("mask %#x, delta (%g,%g), overlap %t: want %t", mask, dx, dy, overlap, want)
+					}
+				}
+			}
+		}
+	}
 }

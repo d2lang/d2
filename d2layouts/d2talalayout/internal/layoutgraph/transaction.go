@@ -426,7 +426,7 @@ func (gs *GraphState) updateContext(g *Graph, guard *limits.WorkGuard) error {
 		if gs.slots.size() >= maxEngineNodes {
 			return false, fmt.Errorf("TALA transaction unique node snapshot exceeds limit %d", maxEngineNodes)
 		}
-		if err := guard.Step(); err != nil {
+		if err := guard.StepInline(); err != nil {
 			return false, err
 		}
 		gs.slots.add(n)
@@ -784,7 +784,7 @@ func (g *Graph) buildExistingOverlapSetInto(set *existingOverlapSet, guard *limi
 		}
 		kept := active[:0]
 		for _, other := range active {
-			if err := guard.Step(); err != nil {
+			if err := guard.StepInline(); err != nil {
 				return nil, err
 			}
 			// g.Nodes is a legacy public slice and malformed direct callers can
@@ -889,7 +889,9 @@ func (t *Transaction) Release() {
 	clear(t.Ops)
 	t.Ops = nil
 	if t.memo != nil {
-		g.recycleContainerMemo(t.memo)
+		if !t.sharedOverlaps {
+			g.recycleContainerMemo(t.memo)
+		}
 		t.memo = nil
 	}
 }
@@ -998,6 +1000,9 @@ func (t *Transaction) UpdateState() error {
 // run to run, and so did the error when one container's check fails with an
 // error and another is bad.
 func (t *Transaction) containerCheckOrder() []*Node {
+	if t.memo != nil && len(t.memo.ordered) != 0 {
+		return t.memo.ordered
+	}
 	t.ensureCommitScratch()
 	keys := t.containerKeys[:0]
 	for container := range t.Graph.Containers {
@@ -1005,6 +1010,16 @@ func (t *Transaction) containerCheckOrder() []*Node {
 	}
 	xsort.Func(keys, compareNodeKeys)
 	t.containerKeys = keys
+	if t.memo != nil {
+		// StableStructure fixes the keys and IDs. When IDs repeat, the
+		// order can still change as the nodes move.
+		for i := 1; i < len(keys); i++ {
+			if keys[i-1] != nil && keys[i-1].ID == keys[i].ID {
+				return keys
+			}
+		}
+		t.memo.ordered = append(t.memo.ordered[:0], keys...)
+	}
 	return keys
 }
 
@@ -1704,7 +1719,7 @@ func (t *Transaction) markDescendantOverlapExceptions(node *Node, generation uin
 // hasBadPostStateOverlap records its units in steps (the caller's batch). It
 // flushes them before every call that charges the guard directly and before
 // returning, so the guard observes the legacy sequence of charges.
-func (t *Transaction) hasBadPostStateOverlap(nodeIndex int, steps *batchedSteps, maxSafeDelta float64) (bool, error) {
+func (t *Transaction) hasBadPostStateOverlap(nodeIndex int, steps *batchedSteps, maxSafeDelta float64, cached bool) (bool, error) {
 	node := t.Graph.Nodes[nodeIndex]
 	if node == nil || node.TopLeft == nil {
 		return node == nil, steps.flush()
@@ -1713,40 +1728,53 @@ func (t *Transaction) hasBadPostStateOverlap(nodeIndex int, steps *batchedSteps,
 		return false, steps.flush()
 	}
 
-	generation := t.beginMarks()
-	if node.isContainer || node.isClusterVessel || t.Graph.Sequences[node] != nil {
-		if err := steps.flush(); err != nil {
-			return false, err
-		}
-		if err := t.markDescendantOverlapExceptions(node, generation); err != nil {
-			return false, err
-		}
+	var generation uint32
+	var pairwiseExceptions nearExceptions
+	var hasPairwiseExceptions bool
+	var row *exceptionRow
+	if cached {
+		row = t.postExceptions(nodeIndex, node)
 	}
-	if node.Container != nil || node.Cluster != nil || node.Sequence != nil {
-		if err := steps.flush(); err != nil {
+	if row != nil {
+		if err := steps.add(row.units); err != nil {
 			return false, err
 		}
-		if t.walkScratch == nil {
-			t.walkScratch = &descendantWalkScratch{seen: make(map[*Node]struct{})}
-		}
-		ancestors, err := t.Graph.appendAncestorsGuarded(t.ancestorScratch[:0], t.walkScratch, node, t.guard)
-		t.walkScratch.resetVisited()
-		t.ancestorScratch = ancestors
-		if err != nil {
-			clear(ancestors)
-			return false, err
-		}
-		slots := &t.PriorGraphState.slots
-		for _, ancestor := range ancestors {
-			if err := steps.step(); err != nil {
+	} else {
+		generation = t.beginMarks()
+		if node.isContainer || node.isClusterVessel || t.Graph.Sequences[node] != nil {
+			if err := steps.flush(); err != nil {
 				return false, err
 			}
-			t.marks.mark(slots, ancestor, generation)
+			if err := t.markDescendantOverlapExceptions(node, generation); err != nil {
+				return false, err
+			}
 		}
-		clear(ancestors)
-	}
+		if node.Container != nil || node.Cluster != nil || node.Sequence != nil {
+			if err := steps.flush(); err != nil {
+				return false, err
+			}
+			if t.walkScratch == nil {
+				t.walkScratch = &descendantWalkScratch{seen: make(map[*Node]struct{})}
+			}
+			ancestors, err := t.Graph.appendAncestorsGuarded(t.ancestorScratch[:0], t.walkScratch, node, t.guard)
+			t.walkScratch.resetVisited()
+			t.ancestorScratch = ancestors
+			if err != nil {
+				clear(ancestors)
+				return false, err
+			}
+			slots := &t.PriorGraphState.slots
+			for _, ancestor := range ancestors {
+				if err := steps.step(); err != nil {
+					return false, err
+				}
+				t.marks.mark(slots, ancestor, generation)
+			}
+			clear(ancestors)
+		}
 
-	pairwiseExceptions, hasPairwiseExceptions := t.PriorGraphState.existingOverlaps.nearExceptionsOf(node)
+		pairwiseExceptions, hasPairwiseExceptions = t.PriorGraphState.existingOverlaps.nearExceptionsOf(node)
+	}
 	right := node.TopLeft.X + node.Width
 	bottom := node.TopLeft.Y + node.Height
 	// buildPostStateOverlapCandidates left every positioned node's sums
@@ -1763,10 +1791,11 @@ func (t *Transaction) hasBadPostStateOverlap(nodeIndex int, steps *batchedSteps,
 			}
 			return false, steps.flushWith(invariant.New("transaction overlap check encountered a nil graph node"))
 		}
-		if t.isOverlapException(otherIndex, node, generation) {
-			continue
-		}
-		if hasPairwiseExceptions && pairwiseExceptions.contains(other) {
+		if row != nil {
+			if row.has(otherIndex) {
+				continue
+			}
+		} else if t.isOverlapException(otherIndex, node, generation) || hasPairwiseExceptions && pairwiseExceptions.contains(other) {
 			continue
 		}
 		if other.TopLeft == nil || other == node {
@@ -1880,25 +1909,17 @@ func (t *Transaction) Commit(ctx context.Context) (err error) {
 			// this pass.
 			var origins fixedOriginCache
 			t.beginContainerPass()
+			keys := t.containerCheckOrder()
 			if t.memo != nil && poll.done != nil && !t.PriorGraphState.hasFixedTopLeft {
-				handled, memoErr := t.checkContainersMemo(&poll, &origins)
+				checked, memoErr := t.checkContainersMemo(&poll, &origins, keys)
 				if memoErr != nil {
 					return memoErr
 				}
-				if handled {
-					t.Graph.SyncClusters()
-					t.Graph.SyncSequences()
-					if err := poll.check(); err != nil {
-						return err
-					}
-					continue
-				}
-				// Some container is bad (or a check fails): the legacy loop
-				// below runs from the start and charges as it goes.
-				t.beginContainerPass()
-				origins = fixedOriginCache{}
+				// Replay just the failing check. It decides whether a work
+				// limit, a malformed graph, or an invalid move is reported.
+				keys = keys[checked:]
 			}
-			for _, container := range t.containerCheckOrder() {
+			for _, container := range keys {
 				if err := t.guard.Step(); err != nil {
 					return err
 				}
@@ -1917,7 +1938,7 @@ func (t *Transaction) Commit(ctx context.Context) (err error) {
 				}
 			}
 		}
-		t.Graph.SyncClusters()
+		t.syncClusters()
 		t.Graph.SyncSequences()
 		if err := poll.check(); err != nil {
 			return err
@@ -2030,7 +2051,7 @@ func (t *Transaction) Commit(ctx context.Context) (err error) {
 			continue
 		}
 		// hasBadPostStateOverlap flushes steps before it returns.
-		bad, badErr := t.hasBadPostStateOverlap(nodeIndex, &steps, maxSafeDelta)
+		bad, badErr := t.hasBadPostStateOverlap(nodeIndex, &steps, maxSafeDelta, poll.done != nil && t.memo != nil)
 		if badErr != nil {
 			return badErr
 		}
@@ -2291,6 +2312,27 @@ func (t *Transaction) Rollback() {
 // the rollback point avoids cloning every node map and overlap-exception set.
 // UpdateState detaches on the first accepted candidate before recycling state.
 func (t *Transaction) CloneGeometryContext() (*Transaction, error) {
+	clone, err := t.BorrowGeometryContext()
+	if err != nil {
+		return nil, err
+	}
+	// The source and clone now have equal read-only ownership of this rollback
+	// point. Force either side's next UpdateState to allocate its own scratch
+	// state instead of recycling and mutating the shared snapshot.
+	t.priorGraphStateShared = true
+	// Unlike a scoped borrow, a clone can outlive the owner of the memo.
+	clone.memo = nil
+	return clone, nil
+}
+
+// BorrowGeometryContext is for a nested trial whose lifetime is contained
+// in the caller's. The child borrows the source's rollback point until
+// its first successful UpdateState or Release. Until then the source must
+// not update or release its snapshot. The child also shares the original
+// overlap exceptions and, for StableStructure trials, the container
+// memo. Both describe the same graph and overlap baseline even after
+// UpdateState. Release the child before releasing the source.
+func (t *Transaction) BorrowGeometryContext() (*Transaction, error) {
 	if t == nil || t.PriorGraphState == nil || t.guard == nil {
 		return nil, fmt.Errorf("TALA geometry transaction clone requires an initialized transaction")
 	}
@@ -2300,10 +2342,6 @@ func (t *Transaction) CloneGeometryContext() (*Transaction, error) {
 	if err := t.guard.Finish(); err != nil {
 		return nil, err
 	}
-	// The source and clone now have equal read-only ownership of this rollback
-	// point. Force either side's next UpdateState to allocate its own scratch
-	// state instead of recycling and mutating the shared snapshot.
-	t.priorGraphStateShared = true
 	return &Transaction{
 		Ops:                   cloneSlice(t.Ops),
 		Graph:                 t.Graph,
@@ -2312,5 +2350,6 @@ func (t *Transaction) CloneGeometryContext() (*Transaction, error) {
 		PriorGraphState:       t.PriorGraphState,
 		priorGraphStateShared: true,
 		sharedOverlaps:        true,
+		memo:                  t.memo,
 	}, nil
 }

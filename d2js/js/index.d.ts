@@ -76,7 +76,7 @@ export interface RenderOptions {
   darkThemeOverrides?: ThemeOverrides | null;
   /** Center the SVG in the containing viewbox [default: false] */
   center?: boolean;
-  /** Pixels padded around the rendered diagram [default: 100] */
+  /** Pixels around the diagram. Defaults to 24 for standalone sequence-diagram and 100 otherwise. */
   pad?: number;
   /** Overrides vars.d2-config.scale. A positive multiplier sets the SVG dimensions. Use -1 to fit the screen (default). */
   scale?: number;
@@ -105,10 +105,14 @@ export interface RenderOptions {
 }
 
 export interface CompileOptions extends RenderOptions {
+  /** Target width in unscaled pixels, including padding, for a standalone sequence-diagram. Wraps message prose only when set. */
+  sequenceWidth?: number;
   /** Transition duration in milliseconds (0–600000, default 0). Animates transitions into and out of linked layers during playback or direct navigation, and changes to numeric properties, solid colors, compatible gradients, variables, and grid layouts across steps and adjacent scenarios. Underlines, Markdown strikethroughs, and sketch fill shading can also animate between boards. Overrides vars.d2-config.animate-duration at compile time. */
   animateDuration?: number;
   /** Layout engine to use [default: 'tala'] */
   layout?: "tala" | "elk";
+  /** Reuse up to four recent TALA layouts for single-board edits in this instance. Disabled by default. */
+  layoutCache?: boolean;
   /** A byte array containing .ttf file to use for the regular font. If none provided, Source Sans Pro Regular is used. */
   fontRegular?: Uint8Array;
   /** A byte array containing .ttf file to use for the italic font. If none provided, Source Sans Pro Italic is used. */
@@ -249,9 +253,14 @@ export type ImagePosition =
   | "bottom-center"
   | "bottom-right";
 
+export type PortSide = "auto" | "left" | "right" | "top" | "bottom";
+export type PortMarker = "square" | "tab" | "none";
+
 export type Shape = (Class | SQLTable | Text) & ShapeBase;
 
 export interface ShapeBase {
+  /** Named endpoint on its owner's boundary. Connections reference this shape's id. */
+  portMarker?: PortMarker;
   /** Timeline role for an opt-in sequence diagram. */
   sequenceRole?:
     | "container"
@@ -261,6 +270,7 @@ export interface ShapeBase {
     | "span"
     | "note"
     | "event"
+    | "delete"
     | "repeat";
   /** Add to pos for a continuous translation. A zero offset marks a whole-unit sample. */
   motionOffset?: { x: number; y: number };
@@ -405,10 +415,16 @@ export interface Text {
   labelOpacity?: number;
 }
 
+export type SequenceNumberStyle = "paired" | "inline" | "filled" | "tinted";
+
 export interface Connection extends Text {
+  /** Label with layout-only line breaks. The original text remains in label. */
+  wrappedLabel?: string;
   /** Ordinal of a numbered sequence message, starting at 1. */
   sequenceNumber?: number;
-  /** Width reserved for the ordinal beside a rich label, in pixels. */
+  /** Numbering style for this message. Older diagrams without a style use inline numbers. */
+  sequenceNumberStyle?: SequenceNumberStyle;
+  /** Width of a number badge or separate rich-label ordinal, including its gap, in pixels. */
   sequenceNumberWidth?: number;
   sequenceRole?: "message" | "lifeline" | "divider";
   motionClip?: MotionClip;
@@ -561,6 +577,8 @@ export interface ObjectReference {
 export interface GraphObject {
   id: string;
   id_val: string;
+  /** Implicit create or delete endpoint on a v2 sequence timeline. */
+  sequenceBoundary?: boolean;
   references?: ObjectReference[];
   box?: {
     TopLeft?: { x: number; y: number } | null;
@@ -582,7 +600,8 @@ export interface GraphObject {
 export interface Edge {
   /** Ordinal of a numbered sequence message, starting at 1. */
   sequenceNumber?: number;
-  /** Width reserved for the ordinal beside a rich label, in pixels. */
+  sequenceNumberStyle?: SequenceNumberStyle;
+  /** Width of a number badge or separate rich-label ordinal, including its gap, in pixels. */
   sequenceNumberWidth?: number;
   iconShape?: Scalar;
   index: number /* int */;
@@ -605,7 +624,15 @@ export interface Edge {
 }
 
 export interface Attributes {
-  sequence?: { numbered?: boolean; mirrored?: boolean; branched?: boolean };
+  /** Declared port options including defaults. An automatically placed port retains "auto". */
+  port?: { side: PortSide; marker: PortMarker };
+  sequence?: {
+    numbered?: boolean;
+    /** Selected message numbering style. Defaults to paired and is omitted when disabled. */
+    numberStyle?: SequenceNumberStyle;
+    mirrored?: boolean;
+    branched?: boolean;
+  };
   sequenceOrder?: number[];
   sequenceDeclarationIndex?: number;
   label: Scalar;

@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -69,7 +70,6 @@ func TestBuildStaticShapeShadowExclusions(t *testing.T) {
 		structuredTestShape("sql", d2target.ShapeSQLTable, 0, 0, 80, 40),
 	}
 	for _, shape := range shapes {
-		shape := shape
 		t.Run(shape.Type, func(t *testing.T) {
 			shape.Shadow = true
 			document := buildEffectsDocument(t, shape)
@@ -391,12 +391,7 @@ func sceneNodeHasFilter(node *d2scene.Node) bool {
 	if len(node.Filters) != 0 {
 		return true
 	}
-	for _, child := range node.Children {
-		if sceneNodeHasFilter(child) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(node.Children, sceneNodeHasFilter)
 }
 
 func buildShapeEffectPixelDocument(t *testing.T, shape d2target.Shape) *d2scene.Document {

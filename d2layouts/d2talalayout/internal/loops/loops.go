@@ -421,6 +421,12 @@ func reserveFrozenCorners(ports []*loopPorts, edges []*layoutgraph.Edge, selecte
 			if h > 0 && v > 0 {
 				p.horizontalOffset = max(p.horizontalOffset, h)
 				p.verticalOffset = max(p.verticalOffset, v)
+				if p.hasSourceArrowhead == nil {
+					p.hasSourceArrowhead = new(edge.HasSourceArrow())
+					p.hasTargetArrowhead = new(edge.HasTargetArrow())
+					p.sourceArrowhead = edge.SourceArrowhead
+					p.targetArrowhead = edge.TargetArrowhead
+				}
 			}
 		}
 	}
@@ -461,7 +467,7 @@ func tableRowRoutes(ordered []*layoutgraph.Edge, selected map[*layoutgraph.Edge]
 				occupied = append(occupied, band{near, far + tableRowLaneWidth(e)})
 			}
 		}
-		xsort.Func(occupied, func(a, b band) int { return cmp.Compare(a.near, b.near) })
+		xsort.SharedFunc(occupied, func(a, b band) int { return cmp.Compare(a.near, b.near) })
 	}
 	var routes map[*layoutgraph.Edge][]*geo.Point
 	depth, nextFree := sharedPortLoopGap, sharedPortLoopGap

@@ -51,11 +51,11 @@ func crossesContainer(e *layoutgraph.Edge) bool {
 
 func (counts *routeCrossings) addEdgePair(edge, other *layoutgraph.Edge, guard *limits.WorkGuard) error {
 	for i := 1; i < len(edge.Points); i++ {
-		if err := guard.Step(); err != nil {
+		if err := guard.StepInline(); err != nil {
 			return err
 		}
 		for j := 1; j < len(other.Points); j++ {
-			if err := guard.Step(); err != nil {
+			if err := guard.StepInline(); err != nil {
 				return err
 			}
 			scored, interior := classifyCrossing(edge.Points[i-1], edge.Points[i], other.Points[j-1], other.Points[j])

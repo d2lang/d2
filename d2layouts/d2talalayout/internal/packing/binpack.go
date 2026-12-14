@@ -51,7 +51,7 @@ func packAtomic(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Nod
 			snapshot.Rollback()
 		}
 	}()
-	if err := packGuarded(ctx, g, root, guard); err != nil {
+	if err := packGuarded(ctx, g, root, guard, layoutgraph.NewPackingReachability(g)); err != nil {
 		return err
 	}
 	if err := guard.Finish(); err != nil {
@@ -92,7 +92,7 @@ func binPackHasFixedDescendant(g *layoutgraph.Graph, node *layoutgraph.Node) boo
 	return false
 }
 
-func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Node, guard *limits.WorkGuard) error {
+func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Node, guard *limits.WorkGuard, reach *layoutgraph.PackingReachability) error {
 	checkCanceled := func() error {
 		return guard.Step()
 	}
@@ -110,7 +110,7 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 			return err
 		}
 		if n.IsContainer() {
-			if err := packGuarded(ctx, g, n, guard); err != nil {
+			if err := packGuarded(ctx, g, n, guard, reach); err != nil {
 				return err
 			}
 		}
@@ -134,7 +134,7 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 			continue
 		}
 
-		reachable, err := n.AllReachableNodesContext(true, true, false, map[*layoutgraph.Node]struct{}{root: {}}, guard)
+		reachable, err := reach.Reachable(n, root, true, nil, guard)
 		if err != nil {
 			return err
 		}
@@ -174,7 +174,7 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 			continue
 		}
 
-		reachable, err := n.ReachableNodesContext(shouldVisit, true, true, false, map[*layoutgraph.Node]struct{}{root: {}}, guard)
+		reachable, err := reach.Reachable(n, root, true, shouldVisit, guard)
 		if err != nil {
 			return err
 		}
@@ -242,7 +242,7 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 			continue
 		}
 		var filtered []*layoutgraph.Node
-		allReachable, err := n.AllReachableNodesContext(true, false, false, map[*layoutgraph.Node]struct{}{root: {}}, guard)
+		allReachable, err := reach.Reachable(n, root, false, nil, guard)
 		if err != nil {
 			return err
 		}
@@ -604,16 +604,21 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 
 	failed := false
 	var ordering candidateOrdering
+	// Each commit consumes its candidate before the next component.
+	// Keep point values and reuse the deduplication table between components.
+	var candidates, placementCandidates []geo.Point
+	set := make(map[geo.Point]struct{})
+
 	for len(toPack) > 0 {
 		if err := returnIfCanceled(); err != nil {
 			return err
 		}
-		var candidates []*geo.Point
-		set := make(map[geo.Point]struct{})
-		addCandidate := func(p *geo.Point) {
-			if _, ok := set[*p]; !ok {
+		candidates = candidates[:0]
+		clear(set)
+		addCandidate := func(p geo.Point) {
+			if _, ok := set[p]; !ok {
 				candidates = append(candidates, p)
-				set[*p] = struct{}{}
+				set[p] = struct{}{}
 			}
 		}
 		hierarchyBoxes, err := binPackHierarchyBoxes(packed, guard)
@@ -621,7 +626,7 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 			return err
 		}
 
-		addCandidate(geo.NewPoint(rootTL.X, rootTL.Y))
+		addCandidate(geo.Point{X: rootTL.X, Y: rootTL.Y})
 
 		packedTLX := math.Inf(1)
 		packedTLY := math.Inf(1)
@@ -636,7 +641,7 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 			packedTLX = math.Min(packedTLX, tl.X)
 			packedTLY = math.Min(packedTLY, tl.Y)
 			canPlaceWithin := ns[0].Hierarchy == nil
-			placementCandidates, err := placementCandidatesGuarded(ns, root, canPlaceWithin, edgesPlaced, guard)
+			placementCandidates, err = placementCandidatesGuarded(placementCandidates[:0], ns, root, canPlaceWithin, edgesPlaced, guard)
 			if err != nil {
 				return err
 			}
@@ -644,10 +649,10 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 				if err := guard.Step(); err != nil {
 					return err
 				}
-				if _, ok := occupied[*p]; ok {
+				if _, ok := occupied[p]; ok {
 					continue
 				}
-				insideHierarchy, err := binPackPointInHierarchy(hierarchyBoxes, p, guard)
+				insideHierarchy, err := binPackPointInHierarchy(hierarchyBoxes, &p, guard)
 				if err != nil {
 					return err
 				}
@@ -671,22 +676,22 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 		currPackingHeight := currPackingBR.Y - currPackingTL.Y
 
 		if canMoveTop {
-			addCandidate(geo.NewPoint(packedTLX, packedTLY-currPackingHeight-subgraphPadding))
+			addCandidate(geo.Point{X: packedTLX, Y: packedTLY - currPackingHeight - subgraphPadding})
 		}
 		if canMoveLeft {
-			addCandidate(geo.NewPoint(packedTLX-currPackingWidth-subgraphPadding, packedTLY))
+			addCandidate(geo.Point{X: packedTLX - currPackingWidth - subgraphPadding, Y: packedTLY})
 		}
 		if canMoveTop && canMoveLeft {
-			addCandidate(geo.NewPoint(packedTLX-currPackingWidth-subgraphPadding, packedTLY-currPackingHeight-subgraphPadding))
+			addCandidate(geo.Point{X: packedTLX - currPackingWidth - subgraphPadding, Y: packedTLY - currPackingHeight - subgraphPadding})
 		}
 		// Add left/above/right-aligned/bottom-aligned candidates relative to each
 		// packed subgraph, honoring occupied points, hierarchy exclusions, movement
 		// constraints, and table gaps.
-		addFilteredCandidate := func(p *geo.Point) error {
-			if _, ok := occupied[*p]; ok {
+		addFilteredCandidate := func(p geo.Point) error {
+			if _, ok := occupied[p]; ok {
 				return nil
 			}
-			insideHierarchy, err := binPackPointInHierarchy(hierarchyBoxes, p, guard)
+			insideHierarchy, err := binPackPointInHierarchy(hierarchyBoxes, &p, guard)
 			if err != nil {
 				return err
 			}
@@ -729,24 +734,25 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 			if err != nil {
 				return err
 			}
-			var rel []*geo.Point
+			var positions [6]geo.Point
+			rel := positions[:0]
 			if canMoveTop {
 				rel = append(rel,
-					geo.NewPoint(nsTL.X, nsTL.Y-currPackingHeight-subgraphPadding),
-					geo.NewPoint(nsBR.X-currPackingWidth, nsTL.Y-currPackingHeight-subgraphPadding),
+					geo.Point{X: nsTL.X, Y: nsTL.Y - currPackingHeight - subgraphPadding},
+					geo.Point{X: nsBR.X - currPackingWidth, Y: nsTL.Y - currPackingHeight - subgraphPadding},
 				)
 			}
 			if canMoveLeft {
 				rel = append(rel,
-					geo.NewPoint(nsTL.X-currPackingWidth-nsGapX, nsTL.Y),
-					geo.NewPoint(nsTL.X-currPackingWidth-nsGapX, nsBR.Y-currPackingHeight),
+					geo.Point{X: nsTL.X - currPackingWidth - nsGapX, Y: nsTL.Y},
+					geo.Point{X: nsTL.X - currPackingWidth - nsGapX, Y: nsBR.Y - currPackingHeight},
 				)
 			}
 			if canMoveRight {
-				rel = append(rel, geo.NewPoint(nsBR.X+nsGapX, nsBR.Y-currPackingHeight))
+				rel = append(rel, geo.Point{X: nsBR.X + nsGapX, Y: nsBR.Y - currPackingHeight})
 			}
 			if canMoveBottom {
-				rel = append(rel, geo.NewPoint(nsBR.X-currPackingWidth, nsBR.Y+subgraphPadding))
+				rel = append(rel, geo.Point{X: nsBR.X - currPackingWidth, Y: nsBR.Y + subgraphPadding})
 			}
 			for _, p := range rel {
 				if err := addFilteredCandidate(p); err != nil {
@@ -756,8 +762,7 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 		}
 
 		// True original top-left of this subgraph (rather than arbitrary member positions).
-		ogSubgraph := currOrigTL
-		addCandidate(&ogSubgraph)
+		addCandidate(currOrigTL)
 
 		txn, err := g.NewRequestTransaction(ctx, layoutgraph.TransactionOptions{
 			IgnoreContainerEscape: true,
@@ -845,17 +850,12 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 						txn.Rollback()
 						return packingScore{}, false, err
 					}
-					topLeftInside, err := binPackPointInHierarchy(hierarchyBoxes, &tl, guard)
+					overlapsHierarchy, err := binPackBoxOverlapsHierarchy(hierarchyBoxes, tl, br, guard)
 					if err != nil {
 						txn.Rollback()
 						return packingScore{}, false, err
 					}
-					bottomRightInside, err := binPackPointInHierarchy(hierarchyBoxes, &br, guard)
-					if err != nil {
-						txn.Rollback()
-						return packingScore{}, false, err
-					}
-					if topLeftInside || bottomRightInside {
+					if overlapsHierarchy {
 						is = true
 						break
 					}
@@ -919,7 +919,7 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 				if err := returnIfCanceled(); err != nil {
 					return err
 				}
-				p := candidates[trial.index]
+				p := &candidates[trial.index]
 				score, valid, err := evaluate(p)
 				if err != nil {
 					return err
@@ -939,7 +939,8 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 		if !ordered {
 			bestScore = worstPackingScore
 			bestCandidate = nil
-			for _, p := range candidates {
+			for j := range candidates {
+				p := &candidates[j]
 				if err := returnIfCanceled(); err != nil {
 					return err
 				}
@@ -1855,12 +1856,13 @@ func borderLabelsCollide(moving, stationary layoutgraph.Nodes, root *layoutgraph
 
 // placementCandidatesGuarded returns the candidate points in the graph that are
 // suitable to pack more nodes/subgraphs at.
-func placementCandidatesGuarded(nodes layoutgraph.Nodes,
+func placementCandidatesGuarded(
+	candidatePoints []geo.Point,
+	nodes layoutgraph.Nodes,
 	root *layoutgraph.Node,
 	considerWithin, edgesPlaced bool,
 	guard *limits.WorkGuard,
-) ([]*geo.Point, error) {
-	var candidatePoints []*geo.Point
+) ([]geo.Point, error) {
 	var inContainer layoutgraph.Nodes
 	for _, n := range nodes {
 		if err := guard.Step(); err != nil {
@@ -1887,10 +1889,10 @@ func placementCandidatesGuarded(nodes layoutgraph.Nodes,
 				sideDelta = layoutgraph.TableNodeGap
 			}
 			if edgesPlaced {
-				candidatePoints = append(candidatePoints, geo.NewPoint(nbr.X+sideDelta, ntl.Y))
-				candidatePoints = append(candidatePoints, geo.NewPoint(ntl.X, nbr.Y+subgraphPadding))
-				candidatePoints = append(candidatePoints, geo.NewPoint(nbr.X+sideDelta, nbr.Y+subgraphPadding))
-				candidatePoints = append(candidatePoints, geo.NewPoint(nbr.X+sideDelta, nbr.Y))
+				candidatePoints = append(candidatePoints, geo.Point{X: nbr.X + sideDelta, Y: ntl.Y})
+				candidatePoints = append(candidatePoints, geo.Point{X: ntl.X, Y: nbr.Y + subgraphPadding})
+				candidatePoints = append(candidatePoints, geo.Point{X: nbr.X + sideDelta, Y: nbr.Y + subgraphPadding})
+				candidatePoints = append(candidatePoints, geo.Point{X: nbr.X + sideDelta, Y: nbr.Y})
 			} else {
 				// Avoid placement points that are likely to cause obstructions
 				hasRight := false
@@ -1915,14 +1917,14 @@ func placementCandidatesGuarded(nodes layoutgraph.Nodes,
 				}
 
 				if !hasRight {
-					candidatePoints = append(candidatePoints, geo.NewPoint(nbr.X+sideDelta, ntl.Y))
+					candidatePoints = append(candidatePoints, geo.Point{X: nbr.X + sideDelta, Y: ntl.Y})
 				}
 				if !hasBottom {
-					candidatePoints = append(candidatePoints, geo.NewPoint(ntl.X, nbr.Y+subgraphPadding))
+					candidatePoints = append(candidatePoints, geo.Point{X: ntl.X, Y: nbr.Y + subgraphPadding})
 				}
 				if !hasBottomRight {
-					candidatePoints = append(candidatePoints, geo.NewPoint(nbr.X+sideDelta, nbr.Y+subgraphPadding))
-					candidatePoints = append(candidatePoints, geo.NewPoint(nbr.X+sideDelta, nbr.Y))
+					candidatePoints = append(candidatePoints, geo.Point{X: nbr.X + sideDelta, Y: nbr.Y + subgraphPadding})
+					candidatePoints = append(candidatePoints, geo.Point{X: nbr.X + sideDelta, Y: nbr.Y})
 				}
 			}
 		}
@@ -1934,13 +1936,13 @@ func placementCandidatesGuarded(nodes layoutgraph.Nodes,
 	}
 
 	candidatePoints = append(candidatePoints,
-		geo.NewPoint(graphBR.X+subgraphPadding, graphTL.Y),
-		geo.NewPoint(graphTL.X, graphBR.Y+subgraphPadding),
-		geo.NewPoint(graphBR.X+subgraphPadding, graphBR.Y+subgraphPadding),
-		geo.NewPoint(graphBR.X+subgraphPadding, graphBR.Y),
-		geo.NewPoint(graphBR.X, graphTL.Y),
-		geo.NewPoint(graphBR.X, graphBR.Y),
-		geo.NewPoint(graphTL.X, graphBR.Y),
+		geo.Point{X: graphBR.X + subgraphPadding, Y: graphTL.Y},
+		geo.Point{X: graphTL.X, Y: graphBR.Y + subgraphPadding},
+		geo.Point{X: graphBR.X + subgraphPadding, Y: graphBR.Y + subgraphPadding},
+		geo.Point{X: graphBR.X + subgraphPadding, Y: graphBR.Y},
+		geo.Point{X: graphBR.X, Y: graphTL.Y},
+		geo.Point{X: graphBR.X, Y: graphBR.Y},
+		geo.Point{X: graphTL.X, Y: graphBR.Y},
 	)
 	return candidatePoints, guard.Finish()
 }

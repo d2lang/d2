@@ -2366,7 +2366,7 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 		}
 	}
 	if len(fa) == 0 {
-		if matchDefaultShapeOption(scope, keyPath, filter) {
+		if evaluation.matchDefaultShapeOption(scope, keyPath, filter) {
 			return true
 		}
 		if endpoint && len(keyPath.Path) > 1 && !(len(keyPath.Path) == 2 && d2ast.Keyword(keyPath.Path[0].Unbox()) == "style") {
@@ -2427,6 +2427,14 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 	case "constraint":
 		match = matchesConstraintFilterValue
 	}
+	if len(keyPath.Path) == 2 && d2ast.Keyword(keyPath.Path[0].Unbox()) == "shape" {
+		switch strings.ToLower(keyPath.Path[1].ScalarString()) {
+		case "numbered":
+			match = matchesNumberingFilterValue
+		case "side", "marker":
+			match = matchesPortOptionFilterValue
+		}
+	}
 	for _, f := range fa {
 		matches := evaluation.matches(f, filter, match)
 		if endpoint && matches || !endpoint && !matches {
@@ -2474,6 +2482,14 @@ func matchesConstraintFilterValue(value, filter d2ast.Scalar) bool {
 	return matchesCanonicalFilterValue(value, filter, d2target.CanonicalSQLConstraint)
 }
 
+func matchesNumberingFilterValue(value, filter d2ast.Scalar) bool {
+	return matchesCanonicalFilterValue(value, filter, d2target.CanonicalSequenceNumbering)
+}
+
+func matchesPortOptionFilterValue(value, filter d2ast.Scalar) bool {
+	return matchesCanonicalFilterValue(value, filter, strings.ToLower)
+}
+
 func matchesCanonicalFilterValue(value, filter d2ast.Scalar, canonicalize func(string) string) bool {
 	if value == nil {
 		return false
@@ -2491,7 +2507,7 @@ func matchesCanonicalFilterValue(value, filter d2ast.Scalar, canonicalize func(s
 	return canonicalize(filter.ScalarString()) == canonical
 }
 
-func matchDefaultShapeOption(m *Map, keyPath *d2ast.KeyPath, filter d2ast.Scalar) bool {
+func (evaluation *globFilter) matchDefaultShapeOption(m *Map, keyPath *d2ast.KeyPath, filter d2ast.Scalar) bool {
 	path := keyPath.Path
 	if m == nil || len(path) != 2 || d2ast.Keyword(path[0].Unbox()) != "shape" || filter.ScalarString() == "*" {
 		return false
@@ -2500,8 +2516,35 @@ func matchDefaultShapeOption(m *Map, keyPath *d2ast.KeyPath, filter d2ast.Scalar
 	if shape == nil || shape.Primary() == nil {
 		return false
 	}
-	option := d2target.FindShapeOption(shape.Primary().Value.ScalarString(), path[1].ScalarString())
-	return option != nil && matchesFilterValue(d2ast.FlatUnquotedString(option.Values.Default), filter)
+	value := evaluation.scalar(shape.Primary(), false)
+	if value == nil {
+		return false
+	}
+	name := d2target.CanonicalShape(value.ScalarString())
+	option := d2target.FindShapeOption(name, path[1].ScalarString())
+	if option == nil {
+		return false
+	}
+	def := option.Values.Default
+	if option.Name == "numbered" {
+		return matchesNumberingFilterValue(d2ast.FlatUnquotedString(def), filter)
+	}
+	// An explicitly empty label makes the default port an invisible anchor.
+	if option.Name == "marker" && name == d2target.ShapePort {
+		label := m.getFieldIndexed(d2ast.FlatUnquotedString("label"))
+		if label == nil || label.Primary() == nil {
+			label, _ = m.Parent().(*Field)
+		}
+		if label != nil && label.Primary() != nil {
+			if value := evaluation.scalar(label.Primary(), false); value != nil && value.ScalarString() == "" {
+				def = "none"
+			}
+		}
+	}
+	if name == d2target.ShapePort {
+		return matchesPortOptionFilterValue(d2ast.FlatUnquotedString(def), filter)
+	}
+	return matchesFilterValue(d2ast.FlatUnquotedString(def), filter)
 }
 
 // handles filters that are not based on fields

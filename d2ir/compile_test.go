@@ -55,7 +55,6 @@ type testCase struct {
 
 func runa(t *testing.T, tca []testCase) {
 	for _, tc := range tca {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			tc.run(t)
@@ -98,7 +97,7 @@ func compileFS(t testing.TB, path string, mfs map[string]string) (*d2ir.Map, err
 	return m, nil
 }
 
-func assertQuery(t testing.TB, n d2ir.Node, nfields, nedges int, primary interface{}, idStr string) d2ir.Node {
+func assertQuery(t testing.TB, n d2ir.Node, nfields, nedges int, primary any, idStr string) d2ir.Node {
 	t.Helper()
 
 	m := n.Map()
@@ -131,7 +130,7 @@ func assertQuery(t testing.TB, n d2ir.Node, nfields, nedges int, primary interfa
 	return na[0]
 }
 
-func makeScalar(v interface{}) *d2ir.Scalar {
+func makeScalar(v any) *d2ir.Scalar {
 	s := &d2ir.Scalar{}
 	switch v := v.(type) {
 	case *d2ir.Scalar:

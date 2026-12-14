@@ -547,3 +547,30 @@ func TestOVGSegmentBoxMatchesPassesThrough(t *testing.T) {
 		}
 	}
 }
+
+func TestBoundaryRayScope(t *testing.T) {
+	tl, br := geo.NewPoint(0, 0), geo.NewPoint(500, 500)
+	boxes := make([]ovgSegmentBox, 5)
+	for i := range boxes {
+		boxes[i] = ovgSegmentBox{left: 10, right: 20, top: 30, bottom: 40}
+	}
+	owner := layoutgraph.NewNode(1, 50, 50)
+	port := NewOVGNode(geo.NewPoint(12, 40))
+	ovg := &OVG{Ports: map[*layoutgraph.Node][]*OVGNode{owner: {port}}}
+	if len(ovg.boundaryRays(tl, br, boxes)[owner]) != 1 {
+		t.Fatal("ordinary ray not reusable")
+	}
+	port.X = br.X + ovgPadding
+	if ovg.boundaryRays(tl, br, boxes) != nil {
+		t.Fatal("reused ray with first-layer endpoint exemption")
+	}
+	port.X = 12
+	boxes[4].right = math.Nextafter(10, 11)
+	if ovg.boundaryRays(tl, br, boxes) != nil {
+		t.Fatal("reused ray through a nearly degenerate box")
+	}
+	boxes[4].right = br.X + ovgPadding + 1
+	if ovg.boundaryRays(tl, br, boxes) != nil {
+		t.Fatal("reused ray with a blocker between layers")
+	}
+}

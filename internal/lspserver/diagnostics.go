@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime/debug"
-	"slices"
 	"strings"
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2parser"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/localfile"
 )
 
@@ -92,7 +92,7 @@ func (s *Server) computeDiagnostics(ctx context.Context, doc document) (out []di
 		}
 		out = append(out, d)
 	}
-	slices.SortStableFunc(out, func(a, b diagnostic) int { return comparePosition(a.Range.Start, b.Range.Start) })
+	xsort.SharedStableFunc(out, func(a, b diagnostic) int { return comparePosition(a.Range.Start, b.Range.Start) })
 	return out
 }
 

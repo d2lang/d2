@@ -26,6 +26,7 @@ const (
 // limit remains deterministic even on 32-bit platforms and hostile inputs.
 type labelPlacementWorkGuard struct {
 	ctx        context.Context
+	done       <-chan struct{}
 	location   string
 	used       int64
 	limit      int64
@@ -41,6 +42,7 @@ func newLabelPlacementWorkGuard(ctx context.Context, location string, limit int6
 	}
 	guard := &labelPlacementWorkGuard{
 		ctx:      ctx,
+		done:     ctx.Done(),
 		location: location,
 		limit:    limit,
 	}
@@ -81,6 +83,16 @@ func (guard *labelPlacementWorkGuard) add(units int64) error {
 }
 
 func (guard *labelPlacementWorkGuard) check() error {
+	if guard.done != nil {
+		select {
+		case <-guard.done:
+			if err := guard.ctx.Err(); err != nil {
+				return fmt.Errorf("%s: %w", guard.location, err)
+			}
+		default:
+			return nil
+		}
+	}
 	if err := guard.ctx.Err(); err != nil {
 		return fmt.Errorf("%s: %w", guard.location, err)
 	}
@@ -376,7 +388,11 @@ func edgeLabelEdgeOverlaps(
 }
 
 func collectLabelPlacementAncestors(node *layoutgraph.Node, guard *labelPlacementWorkGuard) (layoutgraph.Nodes, error) {
-	ancestors := make(layoutgraph.Nodes, 0, 4)
+	return collectLabelPlacementAncestorsInto(node, make(layoutgraph.Nodes, 0, 4), guard)
+}
+
+func collectLabelPlacementAncestorsInto(node *layoutgraph.Node, ancestors layoutgraph.Nodes, guard *labelPlacementWorkGuard) (layoutgraph.Nodes, error) {
+	ancestors = ancestors[:0]
 	for current, depth := node, 0; current != nil; depth++ {
 		if depth >= maxLabelPlacementAncestryDepth {
 			return nil, fmt.Errorf("TALA %s container depth exceeds limit %d", guard.location, maxLabelPlacementAncestryDepth)

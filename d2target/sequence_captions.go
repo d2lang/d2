@@ -1,6 +1,7 @@
 package d2target
 
 import (
+	"math"
 	"slices"
 
 	"github.com/d2lang/d2/internal/color"
@@ -8,11 +9,41 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
+const (
+	SequenceFrameRadius  = 8
+	SequenceTitlePadding = 8
+)
+
+// HasSequenceFrameTitle includes explicitly centered titles on both actor
+// and message groups. Each group needs a mask local to its own border.
+func (s *Shape) HasSequenceFrameTitle() bool {
+	return s.SequenceRole == "group" && s.Label != "" && s.LabelPosition == label.BorderTopCenter.String()
+}
+
+// SequenceFrameMask cuts only the frame's own top rule. Using the shared
+// connection mask would also punch holes in the fill behind every message.
+func (s *Shape) SequenceFrameMask(sketch bool) (geo.Box, SequenceLabelGap) {
+	half := math.Ceil(s.StrokeWidth / 2)
+	if sketch {
+		half += sketchLineDeviation(float64(s.Width), s.Animated)
+	}
+	tl := s.LabelTopLeft(label.BorderTopCenter, s.LabelBox(label.BorderTopCenter, s.Geometry()))
+	x, y := float64(s.Pos.X), float64(s.Pos.Y)
+	margin := half + 4
+	backing := geo.Box{TopLeft: geo.NewPoint(x-margin, y-margin), Width: float64(s.Width) + 2*margin, Height: float64(s.Height) + 2*margin}
+	gap := geo.Box{TopLeft: geo.NewPoint(tl.X-SequenceTitlePadding, y-half), Width: float64(s.LabelWidth) + 2*SequenceTitlePadding, Height: 2 * half}
+	return backing, SequenceLabelGap{Box: gap, Opacity: 1}
+}
+
 // ResolveSequenceFrameFill selects adaptive paint on the renderer's shape
 // copy. Exported diagrams retain the ordinary N5 palette entry used by older
 // readers. An actor group has no frame caption backdrop.
 func (s *Shape) ResolveSequenceFrameFill() {
-	if s.SequenceRole != "group" || s.Blend || s.Fill != color.N5 || s.LabelFill == "" {
+	if s.SequenceRole == "branch" && s.LabelFill == color.N5 {
+		s.LabelFill = color.NestedFrameFill
+		return
+	}
+	if s.SequenceRole != "group" || s.Blend || s.Fill != color.N5 || (s.LabelFill == "" && !s.HasSequenceFrameTitle()) {
 		return
 	}
 	s.Fill = color.NestedFrameFill
@@ -27,6 +58,8 @@ func (s *Shape) LabelFillBox(text *geo.Point) geo.Box {
 	pad := 0.
 	if s.SequenceRole == "group" && s.LabelPosition == label.InsideTopLeft.String() {
 		pad = label.PADDING - 1
+	} else if s.SequenceRole == "branch" {
+		pad = 2
 	}
 	return geo.Box{TopLeft: geo.NewPoint(text.X-pad, text.Y-pad), Width: float64(s.LabelWidth) + 2*pad, Height: float64(s.LabelHeight) + 2*pad}
 }
@@ -42,8 +75,8 @@ func (d *Diagram) HasSequenceActivations() bool {
 // OverlaySequenceCaption reports whether to move a frame title or branch guard
 // into the foreground when the diagram has activations.
 func (s *Shape) OverlaySequenceCaption(shapes []Shape, sketch bool) bool {
-	// Actor groups and message frames both have the group role. Only message
-	// frames have a caption fill (including an explicitly transparent fill).
+	// Only frame tabs and branch guards can cross an activation. Titles on
+	// the frame's top border already have clear space.
 	if s.Label == "" || s.Opacity <= 0 || !(s.SequenceRole == "branch" || s.SequenceRole == "group" && s.LabelFill != "") {
 		return false
 	}

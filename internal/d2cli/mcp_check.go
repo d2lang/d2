@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -16,6 +15,7 @@ import (
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2parser"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 type checkInfo struct {
@@ -61,7 +61,7 @@ func (s *mcpServer) check(ctx context.Context, _ *mcp.CallToolRequest, in *check
 		info.OK = false
 		info.Diagnostics = append(status.Diagnostics, info.Diagnostics...)
 		if len(info.Warnings) > 0 {
-			slices.SortStableFunc(info.Diagnostics, func(a, b mcpDiagnostic) int {
+			xsort.SharedStableFunc(info.Diagnostics, func(a, b mcpDiagnostic) int {
 				return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line),
 					cmp.Compare(a.Column, b.Column), cmp.Compare(a.Code, b.Code))
 			})

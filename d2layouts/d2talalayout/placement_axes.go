@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"math"
+	"sort"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
@@ -56,8 +57,8 @@ func considerPlacementAxes(ctx context.Context, input seedInput, incumbent seedR
 		affected[n.ID], affected[peer.ID] = n, peer
 	}
 	var beforeFlow directionAgreement
-	distinct := incumbent.directionEligible && !incumbent.horizontalSource && len(lengths) == 0
-	if !incumbent.horizontalSource && len(lengths) == 0 && !distinct {
+	distinct := incumbent.has(seedDirectionEligible) && !incumbent.has(seedHorizontalSource) && len(lengths) == 0
+	if !incumbent.has(seedHorizontalSource) && len(lengths) == 0 && !distinct {
 		return incumbent, nil
 	}
 	if distinct {
@@ -68,7 +69,7 @@ func considerPlacementAxes(ctx context.Context, input seedInput, incumbent seedR
 		}
 	}
 	return refineSeedResult(ctx, incumbent, func() (seedResult, error) {
-		trial := placement.OrientationTrial{TurnSources: incumbent.horizontalSource, DistinctDirections: distinct}
+		trial := placement.OrientationTrial{TurnSources: incumbent.has(seedHorizontalSource), DistinctDirections: distinct}
 		graph, err := engine.Layout(placement.WithOrientationTrial(ctx, &trial), input.graph, engine.LayoutOptions{Seed: incumbent.seed, PortLengths: lengths})
 		if err != nil {
 			return incumbent, err
@@ -79,7 +80,7 @@ func considerPlacementAxes(ctx context.Context, input seedInput, incumbent seedR
 		}
 		// Turning a source is optional. Preserve the entire drawing's area, even
 		// when it contains several individually compact source containers.
-		if incumbent.horizontalSource && (!trial.SourceEligible || candidate.score.area > incumbent.score.area) {
+		if incumbent.has(seedHorizontalSource) && (!trial.SourceEligible || candidate.score.area > incumbent.score.area) {
 			return incumbent, nil
 		}
 		if distinct {
@@ -116,11 +117,11 @@ func considerPlacementAxes(ctx context.Context, input seedInput, incumbent seedR
 				}
 			}
 		}
-		before, err := quality.Inspect(ctx, incumbent.graph)
+		before, err := incumbent.inspectQuality(ctx)
 		if err != nil {
 			return incumbent, err
 		}
-		after, err := quality.Inspect(ctx, graph)
+		after, err := candidate.inspectQuality(ctx)
 		if err != nil {
 			return incumbent, err
 		}
@@ -206,7 +207,7 @@ func preservesPortClearance(guard *limits.WorkGuard, before, after *layoutgraph.
 	// Pairs outside the desired spacing already have sufficient room. Sort by
 	// the new x coordinate so that only a narrow strip needs comparisons.
 	const spacing = placementcost.SideEdgeSpacing
-	xsort.Func(ends, func(a, b endpoint) int { return cmp.Compare(a.current.X, b.current.X) })
+	xsort.SharedFunc(ends, func(a, b endpoint) int { return cmp.Compare(a.current.X, b.current.X) })
 	for i, a := range ends {
 		for _, b := range ends[i+1:] {
 			dx := b.current.X - a.current.X
@@ -291,7 +292,7 @@ func countDistinctFacePorts(n *layoutgraph.Node) (top, bottom, left, right int) 
 func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, allowRelayout, directedMode, refineRoutes bool) (seedResult, error) {
 	// Skip very large graphs where an extra reroute pass would burn budget,
 	// and preserve exact fork-join symmetry on centered-branch layouts.
-	if len(incumbent.graph.Nodes) > 120 || len(incumbent.graph.Edges) > 180 || incumbent.centeredBranches {
+	if len(incumbent.graph.Nodes) > 120 || len(incumbent.graph.Edges) > 180 || incumbent.has(seedCenteredBranches) {
 		return incumbent, nil
 	}
 	// Preserve undirected tree orientation by trimming in place instead of
@@ -378,7 +379,7 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 		return incumbent, nil
 	}
 
-	before, err := quality.Inspect(ctx, incumbent.graph)
+	before, err := incumbent.inspectQuality(ctx)
 	if err != nil {
 		return incumbent, err
 	}
@@ -408,7 +409,7 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 			return incumbent, false, err
 		}
 		graph = candidate.graph
-		after, err := quality.Inspect(ctx, graph)
+		after, err := candidate.inspectQuality(ctx)
 		if err != nil {
 			return incumbent, false, err
 		}
@@ -498,7 +499,18 @@ func considerPrescaleTrim(ctx context.Context, source *d2graph.Graph, input seed
 	selected := incumbent
 	if len(caps) > 0 {
 		var err error
-		if selected, err = refineSeedResult(ctx, incumbent, attempt); err != nil || selected.graph != incumbent.graph {
+		preview, _ := ctx.Value(stretchPreviewKey{}).(*stretchPreview)
+		parallel := allowRelayout && !directedMode && preview.prepare(ctx, input, incumbent) && runParallelTrials(ctx, 2, nil, func(i int) {
+			if i == 0 {
+				selected, err = refineSeedResult(ctx, incumbent, attempt)
+			} else {
+				preview.run(ctx, input)
+			}
+		})
+		if !parallel {
+			selected, err = refineSeedResult(ctx, incumbent, attempt)
+		}
+		if err != nil || selected.graph != incumbent.graph {
 			return selected, err
 		}
 	}
@@ -525,8 +537,9 @@ func considerKeywordFlowAxisBars(
 	placementSeed int64,
 	incumbent seedResult,
 	refineRoutes bool,
+	preview *barPreview,
 ) (seedResult, error) {
-	if len(incumbent.graph.Nodes) > 120 || len(incumbent.graph.Edges) > 180 || incumbent.centeredBranches {
+	if len(incumbent.graph.Nodes) > 120 || len(incumbent.graph.Edges) > 180 || incumbent.has(seedCenteredBranches) {
 		return incumbent, nil
 	}
 	caps := placement.KeywordFlowAxisCaps(input.graph)
@@ -534,7 +547,7 @@ func considerKeywordFlowAxisBars(
 		return incumbent, nil
 	}
 	return refineSeedResult(ctx, incumbent, func() (seedResult, error) {
-		before, err := quality.Inspect(ctx, incumbent.graph)
+		before, err := incumbent.inspectQuality(ctx)
 		if err != nil {
 			return incumbent, err
 		}
@@ -549,10 +562,7 @@ func considerKeywordFlowAxisBars(
 		beforeForward, _ := nestedForwardEdges(incumbent.graph)
 
 		trialCtx := placement.WithPrescaleCaps(routing.WithKeywordFacePorts(ctx), caps)
-		trialSeeds := []int64{placementSeed}
-		if (before.InteriorCrossings >= 3 || (before.InteriorCrossings > 0 && incHasBloatedHub)) && len(seeds) > 1 {
-			trialSeeds = seeds
-		}
+		plan := planBarTrials(seeds, placementSeed, before.InteriorCrossings, incHasBloatedHub, incumbent.has(seedKeywordOrderDiffers))
 
 		var bestCand seedResult
 		var bestICross int64
@@ -569,8 +579,8 @@ func considerKeywordFlowAxisBars(
 				return
 			}
 			cand.seed = seed
-			cand.elasticKeywordOrder = kwOrd || incumbent.elasticKeywordOrder
-			after, err := quality.Inspect(runCtx, cand.graph)
+			cand.set(seedElasticKeywordOrder, kwOrd || incumbent.has(seedElasticKeywordOrder))
+			after, err := cand.inspectQuality(runCtx)
 			if err != nil {
 				return
 			}
@@ -643,104 +653,245 @@ func considerKeywordFlowAxisBars(
 			}
 		}
 
-		// Run raw bar-prescaled seeds in parallel with probes enabled so
-		// fixedGapTargets, staggeredHerd, and keywordOrderDiffers avoid
-		// redundant finishing passes.
-		evaluateMode := func(runCtx context.Context, kwOrd bool) (bool, error) {
-			rawCtx := runCtx
-			if !kwOrd {
-				rawCtx = probeKeywordOrders(runCtx)
-			}
-			attempts := make([]localSeedAttempt, len(trialSeeds))
-			attemptSeeds(trialSeeds, min(concurrency, len(trialSeeds)), func(index int, seed int64) localSeedAttempt {
-				return runLocalSeed(rawCtx, input, index, seed)
-			}, func(attempt localSeedAttempt) {
-				attempts[attempt.index] = attempt
-			})
-			anyKw := false
-			type rankedAttempt struct {
-				attempt localSeedAttempt
-				hard    int64
-				cross   int64
-			}
-			var ranked []rankedAttempt
-			for _, att := range attempts {
-				if err := ctx.Err(); err != nil {
-					return false, err
-				}
-				if att.err != nil || att.result.graph == nil {
-					continue
-				}
-				if att.result.keywordOrderDiffers {
-					anyKw = true
-				}
-				rawCand := att.result
-				rawCand.seed = att.seed
-				if finished, err := finishSelectedLayout(runCtx, source, input, rawCand, refineRoutes); err == nil {
-					considerCandidate(runCtx, finished, att.seed, kwOrd)
-				}
-				if q, err := quality.Inspect(runCtx, att.result.graph); err == nil {
-					ranked = append(ranked, rankedAttempt{
-						attempt: att,
-						hard:    q.NodeOverlaps + q.TextOcclusions + q.RouteObstructions,
-						cross:   q.InteriorCrossings,
-					})
-				}
-			}
-			for i := 1; i < len(ranked); i++ {
-				cur := ranked[i]
-				j := i - 1
-				for j >= 0 {
-					b := ranked[j]
-					sc := cur.attempt.result.score.compare(b.attempt.result.score)
-					if cur.hard > b.hard || (cur.hard == b.hard && (cur.cross > b.cross || (cur.cross == b.cross && (sc > 0 || (sc == 0 && cur.attempt.index > b.attempt.index))))) {
-						break
-					}
-					ranked[j+1] = b
-					j--
-				}
-				ranked[j+1] = cur
-			}
-			maxFinish := 0
-			if before.InteriorCrossings >= 8 {
-				maxFinish = len(ranked)
-			} else if before.InteriorCrossings >= 3 || (before.InteriorCrossings > 0 && incHasBloatedHub) {
-				maxFinish = min(2, len(ranked))
-			} else if before.InteriorCrossings >= 2 || incHasBloatedHub {
-				maxFinish = min(1, len(ranked))
-			}
-			for i := 0; i < min(maxFinish, len(ranked)); i++ {
-				if err := ctx.Err(); err != nil {
-					return false, err
-				}
-				att := ranked[i].attempt
-				cand := att.result
-				cand.seed = att.seed
-				if err := finishPasses(runCtx, source, input, &cand); err != nil {
-					if ctx.Err() != nil {
-						return false, err
-					}
-					continue
-				}
-				considerCandidate(runCtx, cand, att.seed, kwOrd)
-			}
-			return anyKw, nil
-		}
-
-		anyKwDiffers, err := evaluateMode(trialCtx, false)
-		if err != nil {
+		if preview != nil && before.InteriorCrossings >= fullBarCrossings {
+			preview.visit(trialCtx, considerCandidate)
+		} else if err := plan.run(trialCtx, source, input, concurrency, refineRoutes, considerCandidate); err != nil {
 			return incumbent, err
-		}
-		if (before.InteriorCrossings >= 2 || incHasBloatedHub) && (anyKwDiffers || incumbent.keywordOrderDiffers || before.InteriorCrossings >= 8) {
-			if _, err := evaluateMode(hierarchy.WithKeywordOrder(trialCtx), true); err != nil {
-				return incumbent, err
-			}
 		}
 		if haveBest {
 			return bestCand, nil
 		}
 		return incumbent, nil
 	})
+}
+
+// At or above this threshold the bar search visits every seed in both orders.
+// Only the final comparison depends on the incumbent.
+const fullBarCrossings = 8
+
+type barTrials struct {
+	seeds              []int64
+	maxFinish          int
+	eligible, required bool
+}
+
+func planBarTrials(seeds []int64, winner, crossings int64, bloated, orderDiffers bool) barTrials {
+	var plan barTrials
+	plan.eligible = crossings >= 2 || bloated
+	plan.required = plan.eligible && (orderDiffers || crossings >= fullBarCrossings)
+	if crossings >= 3 || crossings > 0 && bloated {
+		plan.seeds = seeds
+		plan.maxFinish = 2
+		if crossings >= fullBarCrossings {
+			plan.maxFinish = max(1, len(plan.seeds))
+		}
+	} else if plan.eligible {
+		plan.maxFinish = 1
+	}
+	if len(plan.seeds) <= 1 {
+		plan.seeds = []int64{winner}
+	}
+	return plan
+}
+
+type acceptBar func(context.Context, seedResult, int64, bool)
+
+// Keep generation independent of scoring against the selected layout. Emit
+// every candidate in comparison order, including the second visits.
+func (plan barTrials) run(trialCtx context.Context, source *d2graph.Graph, input seedInput, concurrency int, refineRoutes bool, considerCandidate acceptBar) error {
+	// Run raw bar-prescaled seeds in parallel with probes enabled so
+	// fixedGapTargets, staggeredHerd, and keywordOrderDiffers avoid
+	// redundant finishing passes.
+	place := func(runCtx context.Context, kwOrd bool) []localSeedAttempt {
+		workers := concurrency
+		if slots, ok := runCtx.Value(trialWorkersKey{}).(int); ok {
+			workers = min(workers, slots)
+		}
+		rawCtx := runCtx
+		if !kwOrd {
+			rawCtx = probeKeywordOrders(runCtx)
+		}
+		attempts := make([]localSeedAttempt, len(plan.seeds))
+		attemptSeeds(plan.seeds, min(workers, len(plan.seeds)), func(index int, seed int64) localSeedAttempt {
+			return runLocalSeed(rawCtx, input, index, seed)
+		}, func(attempt localSeedAttempt) {
+			attempts[attempt.index] = attempt
+		})
+		return attempts
+	}
+
+	finish := func(runCtx context.Context, kwOrd bool, attempts []localSeedAttempt, accept acceptBar) (bool, error) {
+		incomplete := false
+		type rankedAttempt struct {
+			attempt localSeedAttempt
+			hard    int64
+			cross   int64
+		}
+		var ranked []rankedAttempt
+		for _, att := range attempts {
+			if err := trialCtx.Err(); err != nil {
+				return false, err
+			}
+			if att.err != nil || att.result.graph == nil {
+				incomplete = true
+				continue
+			}
+
+			if q, err := quality.Inspect(runCtx, att.result.graph); err == nil {
+				ranked = append(ranked, rankedAttempt{
+					attempt: att,
+					hard:    q.NodeOverlaps + q.TextOcclusions + q.RouteObstructions,
+					cross:   q.InteriorCrossings,
+				})
+			} else {
+				incomplete = true
+			}
+			rawClone, err := layoutgraph.Clone(runCtx, att.result.graph)
+			if err != nil {
+				incomplete = true
+				if trialCtx.Err() != nil {
+					return false, trialCtx.Err()
+				}
+				continue
+			}
+			rawCand := att.result
+			rawCand.graph = rawClone
+			rawCand.seed = att.seed
+			if finished, err := finishSelectedLayout(runCtx, source, input, rawCand, refineRoutes); err == nil {
+				accept(runCtx, finished, att.seed, kwOrd)
+			} else {
+				incomplete = true
+			}
+		}
+		for i := 1; i < len(ranked); i++ {
+			cur := ranked[i]
+			j := i - 1
+			for j >= 0 {
+				b := ranked[j]
+				sc := cur.attempt.result.score.compare(b.attempt.result.score)
+				if cur.hard > b.hard || (cur.hard == b.hard && (cur.cross > b.cross || (cur.cross == b.cross && (sc > 0 || (sc == 0 && cur.attempt.index > b.attempt.index))))) {
+					break
+				}
+				ranked[j+1] = b
+				j--
+			}
+			ranked[j+1] = cur
+		}
+		maxFinish := min(plan.maxFinish, len(ranked))
+
+		// Each ranked candidate owns its seed graph. Compare finished results
+		// in rank order, regardless of which worker completed first.
+		type finishResult struct {
+			candidate      seedResult
+			err, workerErr error
+		}
+		results := make([]finishResult, maxFinish)
+		complete := func(c context.Context, i int) {
+			r := &results[i]
+			defer recoverAsError("hierarchy trial", &r.workerErr)
+			att := ranked[i].attempt
+			r.candidate = att.result
+			r.candidate.seed = att.seed
+			r.err = finishPasses(c, source, input, &r.candidate)
+		}
+		parallel := runTrialGroups(runCtx, maxFinish, complete)
+		for i := range results {
+			if err := trialCtx.Err(); err != nil {
+				return false, err
+			}
+			if !parallel {
+				complete(runCtx, i)
+			}
+			r := results[i]
+			if r.workerErr != nil {
+				return false, r.workerErr
+			}
+			if r.err != nil {
+				if trialCtx.Err() != nil {
+					return false, r.err
+				}
+				incomplete = true
+				continue
+			}
+			accept(runCtx, r.candidate, ranked[i].attempt.seed, kwOrd)
+		}
+		return !incomplete, nil
+	}
+
+	// Run the second mode if a seed found a better ordering or if
+	// the incumbent needs another trial regardless of seed.
+	// In the latter case, check the actual ranks in every affected placement,
+	// including ones reached only while finishing. Only the order of keyword
+	// scopes distinguishes the two modes.
+	ordinary := trialCtx
+	var unchanged func() bool
+	buffered := len(plan.seeds) <= defaultMaxSeedConcurrency && trialCtx.Done() != nil && !layoutgraph.HasTransactionWorkGuard(trialCtx)
+	if buffered && plan.required {
+		ordinary, unchanged = hierarchy.WithKeywordOrderCheck(trialCtx)
+	}
+	attempts := place(ordinary, false)
+	differs := false
+	for _, a := range attempts {
+		if a.err == nil && a.result.graph != nil && a.result.has(seedKeywordOrderDiffers) {
+			differs = true
+			break
+		}
+	}
+	second := plan.required || plan.eligible && differs
+	// Ranking uses a relative wire-length threshold, so preserve the whole
+	// sequence of comparisons, including a second visit to identical candidates.
+	var delayed []seedResult
+	save := func(_ context.Context, r seedResult, seed int64, _ bool) {
+		r.seed = seed
+		delayed = append(delayed, r)
+	}
+	ordered := hierarchy.WithKeywordOrder(trialCtx)
+	// Once any raw order differs there is no chance of reuse. Buffer
+	// the ordered results while the ordinary workers finish. Otherwise
+	// save the ordinary results only while they could still be reused.
+	runBoth := second && buffered && (differs || unchanged != nil && !unchanged())
+	var firstErr, secondErr error
+	if runBoth && runTrialGroups(trialCtx, 2, func(c context.Context, i int) {
+		if i == 0 {
+			c = hierarchy.WithKeywordOrder(c)
+			_, secondErr = finish(c, true, place(c, true), save)
+		} else {
+			defer recoverAsError("ordinary hierarchy trial", &firstErr)
+			_, firstErr = finish(c, false, attempts, considerCandidate)
+		}
+	}) {
+		if firstErr != nil {
+			return firstErr
+		}
+		if secondErr != nil {
+			return secondErr
+		}
+	} else {
+		accept := considerCandidate
+		replay := second && !differs && unchanged != nil && unchanged()
+		if replay {
+			accept = func(c context.Context, r seedResult, seed int64, kw bool) {
+				considerCandidate(c, r, seed, kw)
+				save(c, r, seed, kw)
+			}
+		} else {
+			ordinary = trialCtx
+		}
+		complete, err := finish(ordinary, false, attempts, accept)
+		if err != nil {
+			return err
+		}
+		if second && !(replay && complete && unchanged()) {
+			delayed = nil
+			if _, err := finish(ordered, true, place(ordered, true), considerCandidate); err != nil {
+				return err
+			}
+		}
+	}
+	for _, v := range delayed {
+		considerCandidate(ordered, v, v.seed, true)
+	}
+	return nil
 }
 
 // hasBloatedKeywordHub reports whether g contains a rectangular leaf in a
@@ -1062,7 +1213,7 @@ func preservesSameFacePortClearance(before, after *layoutgraph.Node) bool {
 		// Top/Bottom (sides 0, 1) depend on Width; Left/Right (sides 2, 3) depend on Height.
 		faceShrank := (side <= 1 && after.Width < before.Width-0.5) ||
 			(side >= 2 && after.Height < before.Height-0.5)
-		xsort.Func(list, func(a, b facePort) int { return cmp.Compare(a.coord, b.coord) })
+		sort.Slice(list, func(i, j int) bool { return cmp.Less(list[i].coord, list[j].coord) })
 		for i, a := range list {
 			for _, b := range list[i+1:] {
 				d := b.coord - a.coord

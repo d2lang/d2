@@ -10,6 +10,16 @@ type idealTurnAxis struct {
 // idealTurnAxes returns the midpoint axes where a route can turn between two
 // node boxes without adding avoidable distance.
 func idealTurnAxes(nodeA, nodeB *layoutgraph.Node) []idealTurnAxis {
+	axes, n := idealTurnAxesFixed(nodeA, nodeB)
+	if n == 0 {
+		return []idealTurnAxis{}
+	}
+	out := make([]idealTurnAxis, n)
+	copy(out, axes[:n])
+	return out
+}
+
+func idealTurnAxesFixed(nodeA, nodeB *layoutgraph.Node) (axes [2]idealTurnAxis, n int) {
 	x1 := nodeA.TopLeft.X
 	y1 := nodeA.TopLeft.Y
 	x1b := nodeA.TopLeft.X + nodeA.Width
@@ -25,37 +35,36 @@ func idealTurnAxes(nodeA, nodeB *layoutgraph.Node) []idealTurnAxis {
 	top := y2b < y1
 	bottom := y1b < y2
 
-	axes := make([]idealTurnAxis, 0)
 	switch {
 	case top && left:
-		axes = append(axes,
-			idealTurnAxis{isX: true, val: (x1 + x2b) / 2},
-			idealTurnAxis{isX: false, val: (y1 + y2b) / 2},
-		)
+		axes[0] = idealTurnAxis{isX: true, val: (x1 + x2b) / 2}
+		axes[1] = idealTurnAxis{isX: false, val: (y1 + y2b) / 2}
+		return axes, 2
 	case left && bottom:
-		axes = append(axes,
-			idealTurnAxis{isX: true, val: (x1 + x2b) / 2},
-			idealTurnAxis{isX: false, val: (y2 + y1b) / 2},
-		)
+		axes[0] = idealTurnAxis{isX: true, val: (x1 + x2b) / 2}
+		axes[1] = idealTurnAxis{isX: false, val: (y2 + y1b) / 2}
+		return axes, 2
 	case bottom && right:
-		axes = append(axes,
-			idealTurnAxis{isX: true, val: (x2 + x1b) / 2},
-			idealTurnAxis{isX: false, val: (y2 + y1b) / 2},
-		)
+		axes[0] = idealTurnAxis{isX: true, val: (x2 + x1b) / 2}
+		axes[1] = idealTurnAxis{isX: false, val: (y2 + y1b) / 2}
+		return axes, 2
 	case right && top:
-		axes = append(axes,
-			idealTurnAxis{isX: true, val: (x2 + x1b) / 2},
-			idealTurnAxis{isX: false, val: (y1 + y2b) / 2},
-		)
+		axes[0] = idealTurnAxis{isX: true, val: (x2 + x1b) / 2}
+		axes[1] = idealTurnAxis{isX: false, val: (y1 + y2b) / 2}
+		return axes, 2
 	case left:
-		axes = append(axes, idealTurnAxis{isX: true, val: (x1 + x2b) / 2})
+		axes[0] = idealTurnAxis{isX: true, val: (x1 + x2b) / 2}
+		return axes, 1
 	case right:
-		axes = append(axes, idealTurnAxis{isX: true, val: (x2 + x1b) / 2})
+		axes[0] = idealTurnAxis{isX: true, val: (x2 + x1b) / 2}
+		return axes, 1
 	case bottom:
-		axes = append(axes, idealTurnAxis{isX: false, val: (y2 + y1b) / 2})
+		axes[0] = idealTurnAxis{isX: false, val: (y2 + y1b) / 2}
+		return axes, 1
 	case top:
-		axes = append(axes, idealTurnAxis{isX: false, val: (y1 + y2b) / 2})
+		axes[0] = idealTurnAxis{isX: false, val: (y1 + y2b) / 2}
+		return axes, 1
 	}
 
-	return axes
+	return axes, 0
 }

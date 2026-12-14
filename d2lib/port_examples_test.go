@@ -1,0 +1,127 @@
+package d2lib
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+// Compile the actual sources shown in the documentation. The four larger
+// boards exercise a mix of ordinary, nested and port-to-port connections.
+func TestPortExamples(t *testing.T) {
+	files, err := filepath.Glob("../docs/examples/ports/*.d2")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("missing port examples: %v", err)
+	}
+	for _, file := range files {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			source, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d, _ := compileContinuity(t, string(source), nil)
+			if err := d2target.ValidateRenderTarget(d); err != nil {
+				t.Fatal(err)
+			}
+			for _, board := range append([]*d2target.Diagram{d}, d.Steps...) {
+				checkExamplePorts(t, board)
+			}
+		})
+	}
+}
+
+func checkExamplePorts(t *testing.T, d *d2target.Diagram) {
+	t.Helper()
+	var ends int
+	for _, c := range d.Connections {
+		src, dst := shapeByID(t, d, c.Src), shapeByID(t, d, c.Dst)
+		if src.PortMarker == "" && dst.PortMarker == "" {
+			continue
+		}
+		if len(c.Route) < 2 || c.IsCurve {
+			t.Fatalf("%s: missing or curved route for %q", d.Name, c.ID)
+		}
+		for i, b := range c.Route[1:] {
+			a := c.Route[i]
+			if a.X != b.X && a.Y != b.Y {
+				t.Errorf("%s: diagonal segment on %q", d.Name, c.ID)
+			}
+		}
+		for i, shape := range []d2target.Shape{src, dst} {
+			if shape.PortMarker == "" {
+				continue
+			}
+			pt := c.Route[i*(len(c.Route)-1)]
+			if !onRectEdge(shape, pt.X, pt.Y) {
+				t.Errorf("%s: %q detached from %q", d.Name, c.ID, shape.ID)
+			}
+			ends++
+		}
+	}
+	if ends == 0 {
+		t.Errorf("%s: no connections attached to ports", d.Name)
+	}
+}
+
+func TestPortDiamondCaptions(t *testing.T) {
+	testPortLayouts(t, `direction: right
+gate: Check order {
+  shape: diamond
+  accept: sufficient {shape: port {side: right}}
+  decline: insufficient {shape: port {side: right}}
+  older: existing account {shape: port {side: left}}
+  expired: expired account {shape: port {side: left}}
+}
+gate.accept -> create
+gate.decline -> alert
+user -> gate.older
+admin -> gate.expired
+`, func(t *testing.T, d *d2target.Diagram) {
+		gate := shapeByID(t, d, "gate")
+		for _, s := range d.Shapes {
+			if s.PortMarker != "" {
+				// In a diamond, the distances to the center along both
+				// axes, normalized by their half-spans, add up to one.
+				dx := math.Abs(float64(2*(s.Pos.X-gate.Pos.X)+s.Width-gate.Width)) / float64(gate.Width)
+				dy := math.Abs(float64(2*(s.Pos.Y-gate.Pos.Y)+s.Height-gate.Height)) / float64(gate.Height)
+				if math.Abs(dx+dy-1) > .02 {
+					t.Errorf("%s missed the diamond outline", s.ID)
+				}
+			}
+		}
+		checkPortCaptions(t, d)
+	})
+}
+
+func TestPortAsymmetricCaptions(t *testing.T) {
+	testPortLayouts(t, `api: Session {
+  in: "Shipping\nimports\nlegacy order\nalerts and warnings\nrequests" {shape: port {side: top}}
+  back.shape: port {side: bottom}
+  out: enabled for external requests {shape: port {side: right}}
+}
+`, checkPortCaptions)
+}
+
+func checkPortCaptions(t *testing.T, d *d2target.Diagram) {
+	t.Helper()
+	var labels []*geo.Box
+	for _, s := range d.Shapes {
+		if s.Label == "" {
+			continue
+		}
+		pos := label.FromString(s.LabelPosition)
+		pt := s.LabelTopLeft(pos, s.LabelBox(pos, s.Geometry()))
+		box := geo.NewBox(pt, float64(s.LabelWidth), float64(s.LabelHeight))
+		for _, other := range labels {
+			if box.Overlaps(*other) {
+				t.Errorf("label %q overlaps another caption", s.ID)
+			}
+		}
+		labels = append(labels, box)
+	}
+}

@@ -21,7 +21,7 @@ func TestTALAStepMotionRoundTrip(t *testing.T) {
 				FS:   map[string]string{"index": config + tc.source},
 				Opts: &CompileOptions{RenderOptions: RenderOptions{Target: go2.Pointer("*")}},
 			}
-			compiled, err := Compile(wasmJSONArgument(t, req))
+			compiled, err := NewD2API().Compile(wasmJSONArgument(t, req))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -36,7 +36,7 @@ func TestTALAStepMotionRoundTrip(t *testing.T) {
 			if !bytes.Contains(out.([]byte), []byte(tc.markup)) {
 				t.Errorf("missing sampled SVG markup %q", tc.markup)
 			}
-			direct, err := RenderSVG(wasmJSONArgument(t, req))
+			direct, err := NewD2API().RenderSVG(wasmJSONArgument(t, req))
 			if err != nil {
 				t.Fatal(err)
 			}

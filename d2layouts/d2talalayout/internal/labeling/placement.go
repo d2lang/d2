@@ -63,6 +63,31 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 
 	fixedCaptionCount := len(placedFakeNodes)
 
+	// Reserve fixed node icons up front (after fixedCaptionCount so fixed
+	// captions keep their zero-padding tiebreak slice) so earlier movable
+	// labels and icons avoid them independently of g.Nodes visitation order.
+	for _, node := range g.Nodes {
+		if err := checkCanceled(); err != nil {
+			return err
+		}
+		if !node.IsInvisible && node.Icon != nil && !node.IsImage() && node.Icon.PositionFixed() {
+			iconSize := node.IconSize(node.Icon.Position)
+			if iconTL := node.IconTopLeft(node.Icon.Position, iconSize, iconSize); iconTL != nil {
+				tlCopy := *iconTL
+				fakeIconNode := &layoutgraph.Node{
+					Box: geo.Box{
+						TopLeft: &tlCopy,
+						Width:   iconSize,
+						Height:  iconSize,
+					},
+					Graph: g,
+				}
+				fakeIconNode.SetShape(shape.SQUARE_TYPE)
+				placedFakeNodes = append(placedFakeNodes, fakeIconNode)
+			}
+		}
+	}
+
 	// add all arrowhead labels to placedFakeNodes and index them per edge so
 	// placing an edge's main caption can co-evaluate and sync its arrowhead boxes.
 	arrowheadNodes := make(map[*layoutgraph.Edge][2]*layoutgraph.Node)
@@ -126,16 +151,29 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 		}
 	}
 
+	// Reuse one temporary square candidate node + scratch slices across all
+	// node icon/label candidates; only winning obstacles allocate on the heap.
+	var candNode layoutgraph.Node
+	candNode.Graph = g
+	candNode.SetShape(shape.SQUARE_TYPE)
+	var iconScratchNode layoutgraph.Node
+	iconScratchNode.Graph = g
+	iconScratchNode.SetShape(shape.SQUARE_TYPE)
+	var siblingsAndChildren []*layoutgraph.Node
+	var ancestors layoutgraph.Nodes
+	type tiedLabelCandidate struct {
+		pos     label.Position
+		topLeft geo.Point
+		solid   float64
+	}
+	var tiedBest []tiedLabelCandidate
+
 	// reposition node labels if label is on the same side as a used port or if there is an edge that passes nearby
 	for _, node := range g.Nodes {
 		if err := checkCanceled(); err != nil {
 			return err
 		}
-		siblingsCapacity := len(g.Containers[node.Container]) + len(g.Containers[node])
-		if siblingsCapacity > 0 {
-			siblingsCapacity--
-		}
-		siblingsAndChildren := make([]*layoutgraph.Node, 0, siblingsCapacity)
+		siblingsAndChildren = siblingsAndChildren[:0]
 		for _, n := range g.Containers[node.Container] {
 			if err := checkCanceled(); err != nil {
 				return err
@@ -155,13 +193,15 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 			}
 		}
 
-		ancestors, err := collectLabelPlacementAncestors(node, guard)
+		ancestors, err = collectLabelPlacementAncestorsInto(node, ancestors, guard)
 		if err != nil {
 			return err
 		}
 
 		var bestIconPosition label.Position
-		var bestFakeNode *layoutgraph.Node
+		var bestIconBox geo.Box
+		var bestIconTL geo.Point
+		hasBestIcon := false
 		bestScore := math.Inf(1)
 		if node.Icon != nil && !node.IsImage() {
 			if !node.Icon.PositionFixed() {
@@ -171,36 +211,34 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 						return err
 					}
 					iconSize := node.IconSize(iconPosition)
-					fakeIconNode := &layoutgraph.Node{
-						Box: geo.Box{
-							TopLeft: node.IconTopLeft(iconPosition, iconSize, iconSize),
-							Width:   iconSize,
-							Height:  iconSize,
-						},
-						Graph: g,
+					candNode.Box = geo.Box{
+						TopLeft: node.IconTopLeft(iconPosition, iconSize, iconSize),
+						Width:   iconSize,
+						Height:  iconSize,
 					}
-					fakeIconNode.SetShape(shape.SQUARE_TYPE)
 
-					nodeOverlaps, err := nodeOverlapCount(fakeIconNode, siblingsAndChildren, 0, guard)
+					nodeOverlaps, err := nodeOverlapCount(&candNode, siblingsAndChildren, 0, guard)
 					if err != nil {
 						return err
 					}
-					ancestorOverlaps, err := partialNodeOverlapCount(fakeIconNode, ancestors, 0, guard)
+					ancestorOverlaps, err := partialNodeOverlapCount(&candNode, ancestors, 0, guard)
 					if err != nil {
 						return err
 					}
-					edgeOverlaps, err := edgeOverlapCount(fakeIconNode, g.Edges, 0, guard)
+					edgeOverlaps, err := edgeOverlapCount(&candNode, g.Edges, 0, guard)
 					if err != nil {
 						return err
 					}
-					labelOverlaps, err := nodeOverlapCount(fakeIconNode, placedFakeNodes, 0, guard)
+					labelOverlaps, err := nodeOverlapCount(&candNode, placedFakeNodes, 0, guard)
 					if err != nil {
 						return err
 					}
 					score := scoreNodeLabelOverlaps(nodeOverlaps+ancestorOverlaps, edgeOverlaps, labelOverlaps)
 					if score < bestScore {
 						bestIconPosition = iconPosition
-						bestFakeNode = fakeIconNode
+						bestIconTL = *candNode.Box.TopLeft
+						bestIconBox = geo.Box{TopLeft: &bestIconTL, Width: iconSize, Height: iconSize}
+						hasBestIcon = true
 						bestScore = score
 						if score == 0 {
 							break
@@ -209,22 +247,28 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 				}
 			} else {
 				iconSize := node.IconSize(node.Icon.Position)
-				fakeIconNode := &layoutgraph.Node{
-					Box: geo.Box{
-						TopLeft: node.IconTopLeft(node.Icon.Position, iconSize, iconSize),
-						Width:   iconSize,
-						Height:  iconSize,
-					},
-					Graph: g,
-				}
-				fakeIconNode.SetShape(shape.SQUARE_TYPE)
-				bestFakeNode = fakeIconNode
+				bestIconTL = *node.IconTopLeft(node.Icon.Position, iconSize, iconSize)
+				bestIconBox = geo.Box{TopLeft: &bestIconTL, Width: iconSize, Height: iconSize}
+				hasBestIcon = true
 				bestIconPosition = node.Icon.Position
 			}
 			if err := checkCanceled(); err != nil {
 				return err
 			}
-			if !node.IsInvisible {
+			if !node.IsInvisible && !node.Icon.PositionFixed() {
+				var bestFakeNode *layoutgraph.Node
+				if hasBestIcon {
+					tlCopy := bestIconTL
+					bestFakeNode = &layoutgraph.Node{
+						Box: geo.Box{
+							TopLeft: &tlCopy,
+							Width:   bestIconBox.Width,
+							Height:  bestIconBox.Height,
+						},
+						Graph: g,
+					}
+					bestFakeNode.SetShape(shape.SQUARE_TYPE)
+				}
 				placedFakeNodes = append(placedFakeNodes, bestFakeNode)
 			}
 			node.Icon.Position = bestIconPosition
@@ -236,22 +280,21 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 
 		if node.Icon != nil && !node.IsImage() {
 			iconSize := node.IconSize(node.Icon.Position)
-			fakeIconNode := &layoutgraph.Node{
-				Box: geo.Box{
-					TopLeft: node.IconTopLeft(node.Icon.Position, iconSize, iconSize),
-					Width:   iconSize,
-					Height:  iconSize,
-				},
-				Graph: g,
+			iconScratchNode.Box = geo.Box{
+				TopLeft: node.IconTopLeft(node.Icon.Position, iconSize, iconSize),
+				Width:   iconSize,
+				Height:  iconSize,
 			}
-			fakeIconNode.SetShape(shape.SQUARE_TYPE)
-			siblingsAndChildren = append(siblingsAndChildren, fakeIconNode)
+			siblingsAndChildren = append(siblingsAndChildren, &iconScratchNode)
 		}
 
 		bestExactScore := math.Inf(1)
 		bestPaddedScore := math.Inf(1)
 		bestSolidOverlaps := math.Inf(1)
 		var bestLabelPosition label.Position
+		var bestLabelTL geo.Point
+		hasBestLabel := false
+		var innerTL geo.Point
 		tranches := labelPositionPreferenceTranches(node)
 		for _, tranch := range tranches {
 			if err := checkCanceled(); err != nil {
@@ -259,9 +302,7 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 			}
 			// For each tranch, if there's multiple positions equally good, break ties with
 			// slightly larger fake label box, so that the label goes on the side with the most empty space
-			var tiedBest []label.Position
-			var tiedBestFakeLabelNodes []*layoutgraph.Node
-			var tiedBestSolidOverlaps []float64
+			tiedBest = tiedBest[:0]
 			for _, labelPosition := range tranch {
 				if err := checkCanceled(); err != nil {
 					return err
@@ -279,24 +320,23 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 					node.Width > 0 && node.Label.Width >= 0.5*node.Width {
 					continue
 				}
-				fakeLabelNode := &layoutgraph.Node{
-					Box: geo.Box{
-						TopLeft: node.LabelTopLeft(labelPosition, node.Label.Width, node.Label.Height),
-						Width:   node.Label.Width,
-						Height:  node.Label.Height,
-					},
-					D2ID:  new(node.Label.Text),
-					Graph: g,
+				topLeft, innerBox, hasInner := node.LabelTopLeftAndInnerBox(labelPosition, node.Label.Width, node.Label.Height, &innerTL)
+				candNode.Box = geo.Box{
+					TopLeft: topLeft,
+					Width:   node.Label.Width,
+					Height:  node.Label.Height,
 				}
-				fakeLabelNode.SetShape(shape.SQUARE_TYPE)
 				// if an inside label escapes the node it is a bad placement
 				if !labelPosition.IsOutside() {
 					// inside labels must fit inside node with label.PADDING on each side
-					fakeLabelNode.PadLabelCandidate(label.PADDING)
-					if !layoutgraph.LabelBoxFits(node.LabelInnerBox(labelPosition, node.Label.Width, node.Label.Height), fakeLabelNode.Shape.GetBox()) {
+					candNode.PadLabelCandidate(label.PADDING)
+					if !hasInner {
+						innerBox = node.LabelInnerBoxValue(labelPosition, node.Label.Width, node.Label.Height, &innerTL)
+					}
+					if !layoutgraph.LabelBoxFits(&innerBox, &candNode.Box) {
 						continue
 					}
-					fakeLabelNode.PadLabelCandidate(-label.PADDING)
+					candNode.PadLabelCandidate(-label.PADDING)
 				}
 
 				// it must be label.PADDING-1 so that it does not overlap with edges at the node border
@@ -305,15 +345,15 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 				// │  label   │
 				// │          │
 				// └──────────┘
-				siblingOverlaps, exactSiblings, err := nodeOverlapCounts(fakeLabelNode, siblingsAndChildren, label.PADDING, guard)
+				siblingOverlaps, exactSiblings, err := nodeOverlapCounts(&candNode, siblingsAndChildren, label.PADDING, guard)
 				if err != nil {
 					return err
 				}
-				ancestorOverlaps, exactAncestors, err := partialNodeOverlapCounts(fakeLabelNode, ancestors, label.PADDING, guard)
+				ancestorOverlaps, exactAncestors, err := partialNodeOverlapCounts(&candNode, ancestors, label.PADDING, guard)
 				if err != nil {
 					return err
 				}
-				edgeOverlaps, exactEdges, err := edgeOverlapCounts(fakeLabelNode, g.Edges, label.PADDING-1, guard)
+				edgeOverlaps, exactEdges, err := edgeOverlapCounts(&candNode, g.Edges, label.PADDING-1, guard)
 				if err != nil {
 					return err
 				}
@@ -324,11 +364,11 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 				if node.Container != nil && node.HasWideCaptionWithFixedIcon() {
 					fixed = fixedCaptionCount
 				}
-				fixedOverlaps, err := nodeOverlapCount(fakeLabelNode, placedFakeNodes[:fixed], 0, guard)
+				fixedOverlaps, err := nodeOverlapCount(&candNode, placedFakeNodes[:fixed], 0, guard)
 				if err != nil {
 					return err
 				}
-				unfixedLabelOverlaps, exactUnfixedLabels, err := nodeOverlapCounts(fakeLabelNode, placedFakeNodes[fixed:], label.PADDING, guard)
+				unfixedLabelOverlaps, exactUnfixedLabels, err := nodeOverlapCounts(&candNode, placedFakeNodes[fixed:], label.PADDING, guard)
 				if err != nil {
 					return err
 				}
@@ -345,67 +385,62 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 				exactSolid := float64(exactSiblings + exactAncestors + exactLabels)
 				if exactScore < bestExactScore || (exactScore == bestExactScore && paddedScore < bestPaddedScore) {
 					bestLabelPosition = labelPosition
-					bestFakeNode = fakeLabelNode
+					bestLabelTL = *candNode.Box.TopLeft
+					hasBestLabel = true
 					bestExactScore = exactScore
 					bestPaddedScore = paddedScore
 					bestSolidOverlaps = exactSolid
+					tiedBest = tiedBest[:0]
 					if labelPosition.IsOutside() && bestLabelPosition.IsOutside() {
-						tiedBest = []label.Position{labelPosition}
-						tiedBestFakeLabelNodes = []*layoutgraph.Node{fakeLabelNode}
-						tiedBestSolidOverlaps = []float64{exactSolid}
-					} else {
-						tiedBest = []label.Position{}
-						tiedBestFakeLabelNodes = []*layoutgraph.Node{}
-						tiedBestSolidOverlaps = []float64{}
+						tiedBest = append(tiedBest, tiedLabelCandidate{pos: labelPosition, topLeft: bestLabelTL, solid: exactSolid})
 					}
 				} else if exactScore == bestExactScore && paddedScore == bestPaddedScore && compareLabelPositions(node, labelPosition, bestLabelPosition) == 0 && bestLabelPosition.IsOutside() && labelPosition.IsOutside() {
-					tiedBest = append(tiedBest, labelPosition)
-					tiedBestFakeLabelNodes = append(tiedBestFakeLabelNodes, fakeLabelNode)
-					tiedBestSolidOverlaps = append(tiedBestSolidOverlaps, exactSolid)
+					tiedBest = append(tiedBest, tiedLabelCandidate{pos: labelPosition, topLeft: *candNode.Box.TopLeft, solid: exactSolid})
 				}
 			}
 			if len(tiedBest) > 1 {
 				bestTiebreakScore := math.Inf(1)
 				var bestTieBreakLabelPosition label.Position
-				var bestTieBreakFakeNode *layoutgraph.Node
+				var bestTieBreakTL geo.Point
+				hasTieBreak := false
 				bestTieBreakSolidOverlaps := bestSolidOverlaps
-				for i, labelPosition := range tiedBest {
+				for i := range tiedBest {
+					labelPosition := tiedBest[i].pos
 					if err := checkCanceled(); err != nil {
 						return err
 					}
-					tiebreakFakeLabelNode := &layoutgraph.Node{
-						Box: geo.Box{
-							TopLeft: node.LabelTopLeft(labelPosition, node.Label.Width*2, node.Label.Height*2),
-							Width:   node.Label.Width * 2,
-							Height:  node.Label.Height * 2,
-						},
-						D2ID:  new(node.Label.Text),
-						Graph: g,
+					topLeft, innerBox, hasInner := node.LabelTopLeftAndInnerBox(labelPosition, node.Label.Width*2, node.Label.Height*2, &innerTL)
+					candNode.Box = geo.Box{
+						TopLeft: topLeft,
+						Width:   node.Label.Width * 2,
+						Height:  node.Label.Height * 2,
 					}
-					tiebreakFakeLabelNode.SetShape(shape.SQUARE_TYPE)
 					// if an inside label escapes the node it is a bad placement
 					if !labelPosition.IsOutside() {
 						// inside labels must fit inside node with label.PADDING on each side
-						tiebreakFakeLabelNode.PadLabelCandidate(label.PADDING)
-						if !layoutgraph.LabelBoxFits(node.LabelInnerBox(labelPosition, node.Label.Width*2, node.Label.Height*2), tiebreakFakeLabelNode.Shape.GetBox()) {
+						candNode.PadLabelCandidate(label.PADDING)
+						if !hasInner {
+							innerBox = node.LabelInnerBoxValue(labelPosition, node.Label.Width*2, node.Label.Height*2, &innerTL)
+						}
+						if !layoutgraph.LabelBoxFits(&innerBox, &candNode.Box) {
 							continue
 						}
-						tiebreakFakeLabelNode.PadLabelCandidate(-label.PADDING)
+						candNode.PadLabelCandidate(-label.PADDING)
 					}
 
-					siblingOverlaps, err := nodeOverlapCount(tiebreakFakeLabelNode, siblingsAndChildren, label.PADDING, guard)
+					siblingOverlaps, err := nodeOverlapCount(&candNode, siblingsAndChildren, label.PADDING, guard)
 					if err != nil {
 						return err
 					}
-					ancestorOverlaps, err := partialNodeOverlapCount(tiebreakFakeLabelNode, ancestors, label.PADDING, guard)
+					ancestorOverlaps, err := partialNodeOverlapCount(&candNode, ancestors, label.PADDING, guard)
 					if err != nil {
 						return err
 					}
-					edgeOverlaps, err := edgeOverlapCount(tiebreakFakeLabelNode, g.Edges, label.PADDING-1, guard)
+					edgeOverlaps, err := edgeOverlapCount(&candNode, g.Edges, label.PADDING-1, guard)
 					if err != nil {
 						return err
 					}
-					labelOverlaps, err := nodeOverlapCount(tiebreakFakeLabelNode, placedFakeNodes, label.PADDING, guard)
+					labelOverlaps, err := nodeOverlapCount(&candNode, placedFakeNodes, label.PADDING, guard)
 					if err != nil {
 						return err
 					}
@@ -413,12 +448,14 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 					if score < bestTiebreakScore {
 						bestTiebreakScore = score
 						bestTieBreakLabelPosition = labelPosition
-						bestTieBreakFakeNode = tiedBestFakeLabelNodes[i]
-						bestTieBreakSolidOverlaps = tiedBestSolidOverlaps[i]
+						bestTieBreakTL = tiedBest[i].topLeft
+						hasTieBreak = true
+						bestTieBreakSolidOverlaps = tiedBest[i].solid
 					}
 				}
 				bestLabelPosition = bestTieBreakLabelPosition
-				bestFakeNode = bestTieBreakFakeNode
+				bestLabelTL = bestTieBreakTL
+				hasBestLabel = hasTieBreak
 				bestSolidOverlaps = bestTieBreakSolidOverlaps
 			}
 		}
@@ -426,6 +463,20 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 			return err
 		}
 		if !node.IsInvisible {
+			var bestFakeNode *layoutgraph.Node
+			if hasBestLabel {
+				tlCopy := bestLabelTL
+				bestFakeNode = &layoutgraph.Node{
+					Box: geo.Box{
+						TopLeft: &tlCopy,
+						Width:   node.Label.Width,
+						Height:  node.Label.Height,
+					},
+					D2ID:  new(node.Label.Text),
+					Graph: g,
+				}
+				bestFakeNode.SetShape(shape.SQUARE_TYPE)
+			}
 			placedFakeNodes = append(placedFakeNodes, bestFakeNode)
 		}
 
@@ -869,6 +920,31 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 	}
 	best := edgeLabelPlacement{conflicts: math.MaxInt, score: math.Inf(1)}
 
+	var candNode layoutgraph.Node
+	candNode.Graph = g
+	candNode.SetShape(shape.SQUARE_TYPE)
+	var candAHStorage [2]layoutgraph.Node
+	if hasArrowheadLabels {
+		candAHStorage[0].Graph = g
+		candAHStorage[0].SetShape(shape.SQUARE_TYPE)
+		candAHStorage[1].Graph = g
+		candAHStorage[1].SetShape(shape.SQUARE_TYPE)
+	}
+	cloneSquareNode := func(src *layoutgraph.Node, text string) *layoutgraph.Node {
+		tlCopy := *src.Box.TopLeft
+		n := &layoutgraph.Node{
+			Box: geo.Box{
+				TopLeft: &tlCopy,
+				Width:   src.Box.Width,
+				Height:  src.Box.Height,
+			},
+			D2ID:  new(text),
+			Graph: g,
+		}
+		n.SetShape(shape.SQUARE_TYPE)
+		return n
+	}
+
 	checkPosition := func(labelPosition label.Position) error {
 		if err := guard.step(); err != nil {
 			return err
@@ -877,16 +953,12 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		if err != nil {
 			return err
 		}
-		fakeLabelNode := &layoutgraph.Node{
-			Box: geo.Box{
-				TopLeft: topLeft,
-				Width:   edge.Label.Width,
-				Height:  edge.Label.Height,
-			},
-			D2ID:  new(edge.Label.Text),
-			Graph: g,
+		candNode.Box = geo.Box{
+			TopLeft: topLeft,
+			Width:   edge.Label.Width,
+			Height:  edge.Label.Height,
 		}
-		fakeLabelNode.SetShape(shape.SQUARE_TYPE)
+		fakeLabelNode := &candNode
 
 		baseEdges := layoutgraph.Edges(g.Edges)
 		if labelPosition.IsOnEdge() {
@@ -933,13 +1005,8 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 					edge.Label.Position = prevPos
 					return ahErr
 				}
-				ahNode := &layoutgraph.Node{
-					Box:   pal.Box,
-					D2ID:  new(edge.SourceArrowheadLabel.Text),
-					Graph: g,
-				}
-				ahNode.SetShape(shape.SQUARE_TYPE)
-				candAH[0] = ahNode
+				candAHStorage[0].Box = pal.Box
+				candAH[0] = &candAHStorage[0]
 			}
 			if edge.TargetArrowheadLabel != nil {
 				pal, ahErr := positionedArrowheadLabel(edge, true, guard)
@@ -947,13 +1014,8 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 					edge.Label.Position = prevPos
 					return ahErr
 				}
-				ahNode := &layoutgraph.Node{
-					Box:   pal.Box,
-					D2ID:  new(edge.TargetArrowheadLabel.Text),
-					Graph: g,
-				}
-				ahNode.SetShape(shape.SQUARE_TYPE)
-				candAH[1] = ahNode
+				candAHStorage[1].Box = pal.Box
+				candAH[1] = &candAHStorage[1]
 			}
 			edge.Label.Position = prevPos
 
@@ -1022,18 +1084,32 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		) + ahExtraScore
 
 		conflicts := ancestorOverlaps.exact + nodeOverlaps.exact + overlaps.exact + edgeExactConflicts + ahExactConflicts
-		candidate := edgeLabelPlacement{
-			edgeLabelLocation: edgeLabelLocation{labelPosition, edge.LabelPercentage},
-			box:               fakeLabelNode, ahBoxes: candAH, score: score, conflicts: conflicts,
-		}
-		// Shape, edge, and text intersections obscure content. Use the ordinary routing
-		// and clearance penalties to choose between equally clear positions.
-		if conflicts < best.conflicts || (conflicts == best.conflicts && score < best.score) {
-			best = candidate
-		}
-		if alternatives != nil && ancestorOverlaps.exact+nodeOverlaps.exact+edgeExactConflicts+ahExactConflicts == 0 && overlaps.exact == alternatives.conflicts {
-			candidate.blocker = blocker
-			alternatives.choices = append(alternatives.choices, candidate)
+		beatsBest := conflicts < best.conflicts || (conflicts == best.conflicts && score < best.score)
+		wantAlt := alternatives != nil && ancestorOverlaps.exact+nodeOverlaps.exact+edgeExactConflicts+ahExactConflicts == 0 && overlaps.exact == alternatives.conflicts
+		if beatsBest || wantAlt {
+			var ahCopies [2]*layoutgraph.Node
+			if candAH[0] != nil {
+				ahCopies[0] = cloneSquareNode(candAH[0], edge.SourceArrowheadLabel.Text)
+			}
+			if candAH[1] != nil {
+				ahCopies[1] = cloneSquareNode(candAH[1], edge.TargetArrowheadLabel.Text)
+			}
+			candidate := edgeLabelPlacement{
+				edgeLabelLocation: edgeLabelLocation{labelPosition, edge.LabelPercentage},
+				box:               cloneSquareNode(fakeLabelNode, edge.Label.Text),
+				ahBoxes:           ahCopies,
+				score:             score,
+				conflicts:         conflicts,
+			}
+			// Shape, edge, and text intersections obscure content. Use the ordinary routing
+			// and clearance penalties to choose between equally clear positions.
+			if beatsBest {
+				best = candidate
+			}
+			if wantAlt {
+				candidate.blocker = blocker
+				alternatives.choices = append(alternatives.choices, candidate)
+			}
 		}
 		return nil
 	}

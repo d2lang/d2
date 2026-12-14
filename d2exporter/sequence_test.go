@@ -18,6 +18,7 @@ import (
 	"github.com/d2lang/d2/internal/color"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/d2renderers/d2scenebuild"
+	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -80,7 +81,7 @@ func TestCompactSequenceTypeAndInk(t *testing.T) {
 	source := `flow: {
   shape: sequence-diagram
   a: Client
-  b: Service {style: {font-size: 22; bold: false; fill: yellow; stroke: green; stroke-width: 3; border-radius: 6}}
+  b: Service {style: {font-size: 22; bold: false; fill: yellow; stroke: green; stroke-width: 3; border-radius: 0}}
   a -> b.work: Read
   b.work -> a: Result {style: {font-size: 21; italic: true; font-color: purple}}
   cut: {shape: sequence-diagram-checkpoint}
@@ -97,10 +98,10 @@ flow.a -> outside: External
 		s := shapes[id]
 		require.Equal(t, 16, s.FontSize, id)
 		require.True(t, s.Bold, id)
-		require.Equal(t, float64(2), s.StrokeWidth, id)
+		require.Equal(t, 1.5, s.StrokeWidth, id)
 		require.Equal(t, color.B1, s.Stroke, id)
 		require.Equal(t, color.B6, s.Fill, id)
-		require.Zero(t, s.BorderRadius, id)
+		require.Equal(t, 6, s.BorderRadius, id)
 	}
 	for _, id := range []string{"flow.b", "flow.b.cut"} {
 		s := shapes[id]
@@ -109,9 +110,10 @@ flow.a -> outside: External
 		require.Equal(t, float64(3), s.StrokeWidth, id)
 		require.Equal(t, "green", s.Stroke, id)
 		require.Equal(t, "yellow", s.Fill, id)
-		require.Equal(t, 6, s.BorderRadius, id)
+		require.Zero(t, s.BorderRadius, id)
 	}
-	require.Equal(t, color.N2, shapes["flow.b.work"].Stroke)
+	require.Equal(t, color.B1, shapes["flow.b.work"].Stroke)
+	require.Equal(t, 2, shapes["flow.b.work"].BorderRadius)
 	labels := map[string]d2target.Connection{}
 	for _, c := range d.Connections {
 		labels[c.Label] = c
@@ -127,7 +129,7 @@ flow.a -> outside: External
 	}
 	require.Equal(t, 18, labels["Read"].FontSize)
 	require.False(t, labels["Read"].Italic)
-	require.Equal(t, color.N2, labels["Read"].Color)
+	require.Equal(t, color.N1, labels["Read"].Color)
 	require.Equal(t, 21, labels["Result"].FontSize)
 	require.True(t, labels["Result"].Italic)
 	require.Equal(t, "purple", labels["Result"].Color)
@@ -232,7 +234,10 @@ outer: {shape: edge-group; inner: {shape: edge-group; a -> b}}`
 	inner := slices.IndexFunc(d.Shapes, func(s d2target.Shape) bool { return s.ID == "outer.inner" })
 	require.NotEqual(t, -1, inner)
 	require.Equal(t, color.N5, d.Shapes[inner].Fill)
-	require.Equal(t, color.B4, d.Shapes[inner].LabelFill)
+	require.Empty(t, d.Shapes[inner].LabelFill)
+	require.Equal(t, color.B1, d.Shapes[inner].Color)
+	require.Equal(t, label.BorderTopCenter.String(), d.Shapes[inner].LabelPosition)
+	require.Equal(t, d2target.SequenceFrameRadius, d.Shapes[inner].BorderRadius)
 	require.Equal(t, float64(1), d.Shapes[inner].StrokeWidth)
 	require.Equal(t, color.N3, d.Shapes[inner].Stroke)
 	light, dark := int64(0), int64(200)
@@ -302,6 +307,52 @@ three: Third {shape: edge-group; style.fill: orange; a -> b}
 	}
 }
 
+func TestSequenceFrameTitleGap(t *testing.T) {
+	d, err := compile(t.Context(), `shape: sequence-diagram
+style.fill: transparent
+a; b; c
+pay: Payment {shape: edge-group; style.fill: transparent; a -> c: Request}
+`)
+	require.NoError(t, err)
+	i := slices.IndexFunc(d.Shapes, func(s d2target.Shape) bool { return s.ID == "pay" })
+	require.NotEqual(t, -1, i)
+	frame := d.Shapes[i]
+	require.True(t, frame.HasSequenceFrameTitle())
+	lane := slices.IndexFunc(d.Connections, func(c d2target.Connection) bool { return c.SequenceRole == "lifeline" && c.Src == "b" })
+	require.NotEqual(t, -1, lane)
+	for _, sketch := range []bool{false, true} {
+		gaps := d.SequenceLifelineLabelGaps(sketch, nil)
+		require.True(t, slices.ContainsFunc(gaps[lane], func(g d2target.SequenceLabelGap) bool {
+			return g.TopLeft.Y < float64(frame.Pos.Y) && g.TopLeft.Y+g.Height > float64(frame.Pos.Y)
+		}))
+		out, err := d2svg.Render(d, &d2svg.RenderOpts{Sketch: &sketch})
+		require.NoError(t, err)
+		require.Regexp(t, `mask="url\(#[^"]+-frame-[^"]+\)"`, string(out))
+		doc, err := d2scenebuild.Build(t.Context(), d, d2scenebuild.Options{
+			Sketch:       sketch,
+			SketchBudget: d2scenebuild.SketchBudget{MaxOperationSets: 1000, MaxOperations: 10000, MaxPathCommands: 10000},
+		})
+		require.NoError(t, err)
+		var mask *d2scene.Mask
+		var visit func(*d2scene.Node)
+		visit = func(n *d2scene.Node) {
+			if n.ID == "pay:shape" {
+				mask = n.Mask
+			}
+			for _, child := range n.Children {
+				visit(child)
+			}
+		}
+		visit(doc.Root)
+		require.NotNil(t, mask)
+		require.Len(t, mask.Root.Children, 2, "no holes for message labels in the frame fill")
+		gap := mask.Root.Children[1].Primitive.(d2scene.Rect).Box
+		require.Equal(t, float64(frame.Pos.X)+float64(frame.Width)/2, gap.X+gap.Width/2)
+		require.Equal(t, float64(frame.Pos.Y), gap.Y+gap.Height/2)
+		require.EqualValues(t, frame.LabelWidth+2*d2target.SequenceTitlePadding, gap.Width)
+	}
+}
+
 func TestSequenceV2BranchedFrames(t *testing.T) {
 	const config = `vars: {enable: true}
 classes: {alternatives: {shape: edge-group; shape.branched: ${enable}}}
@@ -338,10 +389,11 @@ after: {shape: edge-group; api -> client: Done}`
 			require.Equal(t, d2target.ShapeText, guard.Type)
 			require.Equal(t, []string{"[Approved]", "[On hold]", "[decline]"}[i], guard.Label)
 			require.Greater(t, guard.Pos.Y, lastY)
-			if i == 0 {
-				require.Equal(t, frame.Pos.Y, guard.Pos.Y)
-				require.GreaterOrEqual(t, guard.Pos.X, frame.Pos.X+frame.LabelWidth)
-			}
+			require.Equal(t, shapes[prefix+"outcome.success"].Pos.X, guard.Pos.X)
+			require.GreaterOrEqual(t, guard.Pos.X, frame.Pos.X)
+			require.GreaterOrEqual(t, guard.Pos.Y, frame.Pos.Y+frame.LabelHeight)
+			require.LessOrEqual(t, guard.Pos.X+guard.Width, frame.Pos.X+frame.Width)
+			require.Equal(t, frame.Fill, guard.LabelFill)
 			lastY = guard.Pos.Y
 		}
 		require.Equal(t, "group", shapes[prefix+"outcome.pending.wait"].SequenceRole)
@@ -362,6 +414,8 @@ after: {shape: edge-group; api -> client: Done}`
 				require.Equal(t, float64(frame.Pos.X), e.Route[0].X)
 				require.Equal(t, float64(frame.Pos.X+frame.Width), e.Route[1].X)
 				require.Positive(t, e.StrokeDash)
+				require.Less(t, e.Opacity, 1.)
+				require.Positive(t, e.Opacity)
 				require.Equal(t, frame.Stroke, e.Stroke)
 				require.Positive(t, receiptY)
 				require.Greater(t, e.Route[0].Y, receiptY)
@@ -389,7 +443,7 @@ decision: {shape: edge-group {branched: true}
 }
 
 func TestNumberedSequencePreservesRichLabels(t *testing.T) {
-	d, err := compile(context.Background(), `shape: sequence-diagram {numbered: true}
+	d, err := compile(context.Background(), `shape: sequence-diagram {numbered: inline}
 a -> b: |md **bold** message|
 b -> a: |md
   - item one
@@ -506,7 +560,7 @@ a.work -> c: done`
 		frame = slices.Index(ids, "check")
 		require.GreaterOrEqual(t, frame, 0)
 		require.Greater(t, bar, frame)
-		for _, id := range []string{"check:label-fill", "check:label:0", "check.no:label:0"} {
+		for _, id := range []string{"check:label-fill", "check:label:0", "check.no:label-fill", "check.no:label:0"} {
 			require.Greater(t, slices.Index(ids, id), bar)
 			require.Equal(t, 1, count[id])
 		}

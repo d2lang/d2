@@ -87,7 +87,9 @@ func gapNormalization(ctx context.Context, nodes layoutgraph.Nodes, txn *layoutg
 			continue
 		}
 		noops.begin(g)
-		candidateTxn, err := txn.CloneGeometryContext()
+		// The trial ends before the outer transaction commits or
+		// refreshes its snapshot.
+		candidateTxn, err := txn.BorrowGeometryContext()
 		if err != nil {
 			return changed, err
 		}
@@ -97,7 +99,9 @@ func gapNormalization(ctx context.Context, nodes layoutgraph.Nodes, txn *layoutg
 		// with an operation that changes nothing, charging that same step. A
 		// failed operation is committed as an operation returning its error, so
 		// Commit charges the step, rolls back and returns the same error.
-		if !preludeNoop {
+		if preludeNoop {
+			candidateTxn.Release()
+		} else {
 			_, _, operationErr := reduceGapToNeighbors(ctx, node, candidateTxn, reductionOptions)
 			// The clone is not used again: its own states go back to the graph.
 			candidateTxn.Release()
@@ -252,11 +256,14 @@ func nearestBetween(nodes layoutgraph.Nodes, behind, ahead, inContainer *layoutg
 // exactly one candidate has the best key and no key is NaN the list order is
 // irrelevant, and ConnectedNodeSet (the same set, cheaper, unordered) gives
 // the same node. Otherwise the ordered list decides as before.
-func nearestBetweenConnected(ahead *layoutgraph.Node, excluded []*layoutgraph.Node, graph *layoutgraph.Graph, behind, inContainer *layoutgraph.Node, isHorizontal, forwards bool) *layoutgraph.Node {
+// Return the complete set too. The caller can move it as a unit unless a
+// fixed node must stop the traversal.
+func nearestBetweenConnected(ahead *layoutgraph.Node, excluded []*layoutgraph.Node, graph *layoutgraph.Graph, behind, inContainer *layoutgraph.Node, isHorizontal, forwards bool) (*layoutgraph.Node, []*layoutgraph.Node) {
 	var best *layoutgraph.Node
 	var bestKey float64
 	unique := true
-	for _, n := range ahead.ConnectedNodeSet(excluded, graph) {
+	connected := ahead.ConnectedNodeSet(excluded, graph)
+	for _, n := range connected {
 		if n == behind || n == ahead {
 			continue
 		}
@@ -292,9 +299,9 @@ func nearestBetweenConnected(ahead *layoutgraph.Node, excluded []*layoutgraph.No
 		}
 	}
 	if unique {
-		return best
+		return best, connected
 	}
-	return nearestBetween(layoutgraph.Nodes(ahead.ConnectedNodes(excluded, graph)), behind, ahead, inContainer, isHorizontal, forwards)
+	return nearestBetween(layoutgraph.Nodes(ahead.ConnectedNodes(excluded, graph)), behind, ahead, inContainer, isHorizontal, forwards), connected
 }
 
 func nearestConnectedAhead(node *layoutgraph.Node, isHorizontal, forwards bool) *layoutgraph.Node {
@@ -447,16 +454,17 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 	}
 
 	sharedContainer := node.NearestSharedAncestor(nearestAhead)
-	nearestBetween := nearestBetweenConnected(nearestAhead, excluded, node.Graph, node,
+	nearestBetween, connectedNodes := nearestBetweenConnected(nearestAhead, excluded, node.Graph, node,
 		sharedContainer,
 		isHorizontal,
 		forwards,
 	)
 
-	// we don't want fixed nodes preventing us from getting the actual nearest between (could be a fixed node's container)
-	// but we only want to move connected nodes up until we reach a fixed node
-	excluded = append(excluded, node.Graph.FixedNodes()...)
-	connectedNodes := nearestAhead.ConnectedNodeSet(excluded, node.Graph)
+	// Fixed nodes can still be the nearest obstacle, so exclude them only
+	// when computing which nodes may move.
+	if fixed := node.Graph.FixedNodes(); len(fixed) > 0 {
+		connectedNodes = nearestAhead.ConnectedNodeSet(append(excluded, fixed...), node.Graph)
+	}
 
 	if nearestBetween != nil {
 		nearestAhead = nearestBetween
@@ -494,6 +502,11 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 	}
 
 	var backwardTxn *layoutgraph.Transaction
+	defer func() {
+		if backwardTxn != nil {
+			backwardTxn.Release()
+		}
+	}()
 	leafContainer := leafOnlyExternalContainer(node, nearestAhead)
 	// We try pulling the nearest ahead to any nodes in between
 	for _, candidateNode := range append([]*layoutgraph.Node{node}, nodesInBetween...) {
@@ -545,7 +558,7 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 			var candidateEdgeLength float64
 			if txn == nil {
 				var transactionErr error
-				txn, transactionErr = node.Graph.NewRequestTransaction(ctx, layoutgraph.TransactionOptions{AffectContainers: true})
+				txn, transactionErr = node.Graph.NewRequestTransaction(ctx, layoutgraph.TransactionOptions{AffectContainers: true, StableStructure: true})
 				if transactionErr != nil {
 					return false, newEdgeLength, transactionErr
 				}
@@ -600,19 +613,22 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 				if attemptRecoverSymmetry {
 					if backwardTxn == nil {
 						var cloneErr error
-						backwardTxn, cloneErr = txn.CloneGeometryContext()
+						backwardTxn, cloneErr = txn.BorrowGeometryContext()
 						if cloneErr != nil {
 							return cloneErr
 						}
 					}
+					// Detach from the current forward snapshot before
+					// trying the reverse move.
 					backwardTxn.Clear()
 					if err := backwardTxn.UpdateState(); err != nil {
 						return err
 					}
-					mirroredTxn, cloneErr := backwardTxn.CloneGeometryContext()
+					mirroredTxn, cloneErr := backwardTxn.BorrowGeometryContext()
 					if cloneErr != nil {
 						return cloneErr
 					}
+					defer mirroredTxn.Release()
 					backwardTxn.AddOp(func() error {
 						moved, mirroredEdgeLength, err := reduceGapToNeighbors(ctx, node, mirroredTxn, gapReductionOptions{
 							axis:      options.axis,
@@ -738,7 +754,7 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 			if gapSize > largeGapThreshold*node.Graph.CellSize && delta != 0 {
 				if txn == nil {
 					var transactionErr error
-					txn, transactionErr = node.Graph.NewRequestTransaction(ctx, layoutgraph.TransactionOptions{AffectContainers: true})
+					txn, transactionErr = node.Graph.NewRequestTransaction(ctx, layoutgraph.TransactionOptions{AffectContainers: true, StableStructure: true})
 					if transactionErr != nil {
 						return false, newEdgeLength, transactionErr
 					}

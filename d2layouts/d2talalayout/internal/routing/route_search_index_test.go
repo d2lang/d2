@@ -57,7 +57,7 @@ func TestRouteSearchIndexMatchesMaps(t *testing.T) {
 			crossings: newCrossingIndexState(ovg, nil, nil),
 			classes:   newOVGPointClasses(ovg),
 		}
-		router.classSlot = make([]int32, len(router.classes.classOf))
+		router.classSlot = make([]int32, router.classes.numClasses())
 		router.edgeFlags = make([]uint8, len(router.crossings.edges))
 
 		pointRoutes := map[geo.Point][]*Route{}

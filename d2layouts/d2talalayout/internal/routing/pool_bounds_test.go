@@ -27,7 +27,7 @@ func TestPooledRouteScratchIsBounded(t *testing.T) {
 	router := &ovgEdgeRouter{}
 	router.carveSearchState(10)
 	scratch := router.scratch
-	scratch.queue.items = make([]priorityQueueItem, 0, maxPooledRouteSearchNodes+1)
+	scratch.queue.items = make([]searchQueueItem, 0, maxPooledRouteSearchNodes+1)
 	router.releaseSearchScratch()
 	for i := 0; i < 4; i++ {
 		if routeSearchScratchPool.Get() == scratch {
@@ -53,5 +53,43 @@ func TestPooledRouteScratchIsBounded(t *testing.T) {
 		if ovgLineScratchPool.Get() == lines {
 			t.Fatal("OVG line scratch with oversized line groups returned to the pool")
 		}
+	}
+}
+
+func TestOversizedOVGStorage(t *testing.T) {
+	const limit = min(maxPooledRouteSearchNodes, 16384)
+	g := newBuildOVG(nil, nil)
+	g.Nodes = make([]*OVGNode, 0, limit+1)
+	g.Edges = make([]*OVGEdge, 0, 2*limit+1)
+	g.lineSlab = make([]*OVGEdge, 0, 2*limit+1)
+	for i := range limit + 1 {
+		g.newSlabNode(float64(i), 0)
+	}
+	g.resetStorage()
+	if g.Nodes != nil || g.OccupiedPoints != nil || g.Edges != nil || g.lineSlab != nil || len(g.slabs) != limit/ovgSlabSize {
+		t.Fatal("unexpected retained storage")
+	}
+	for _, s := range g.slabs {
+		if s.nodes[0].node.Point != nil {
+			t.Fatal("retained node pointer")
+		}
+	}
+	for _, s := range g.slabs[len(g.slabs):cap(g.slabs)] {
+		if s != nil {
+			t.Fatal("retained excess slab")
+		}
+	}
+	g.initBuild(nil, nil)
+	if g.OccupiedPoints == nil || g.newSlabNode(1, 1).X != 1 {
+		t.Fatal("failed to reuse the retained slabs")
+	}
+}
+
+func TestOVGReleasesLinePointers(t *testing.T) {
+	slab := []*OVGEdge{new(OVGEdge), new(OVGEdge)}
+	g := &OVG{lineSlab: slab}
+	g.resetStorage()
+	if len(g.lineSlab) != 0 || cap(g.lineSlab) != 2 || slab[0] != nil || slab[1] != nil {
+		t.Fatal("retained per-line edges")
 	}
 }

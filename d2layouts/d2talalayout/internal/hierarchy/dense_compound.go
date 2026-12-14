@@ -199,6 +199,10 @@ func layoutDenseCompound(
 
 	// Step 2: Bottom-up recursive Sugiyama layout of every container scope.
 	scopeResults := make(map[*layoutgraph.Node]*compoundScopeResult)
+	// Detours from different scopes can compete for the same obstacle lane.
+	// Keep the bottom-up traversal so local edges consistently claim lanes
+	// before enclosing routes. Store keys because refinement can replace results.
+	scopeOrder := make([]*layoutgraph.Node, 0, len(g.Containers))
 
 	layoutSingleScope := func(
 		scope *layoutgraph.Node,
@@ -498,6 +502,7 @@ func layoutDenseCompound(
 			scope.Width, scope.Height = res.fitW, res.fitH
 		}
 		scopeResults[scope] = res
+		scopeOrder = append(scopeOrder, scope)
 		return nil
 	}
 	if err := buildBottomUp(nil); err != nil {
@@ -730,7 +735,8 @@ func layoutDenseCompound(
 	}
 
 	// Translate every scope's denseNodes and rankBands into final world space.
-	for scope, res := range scopeResults {
+	for _, scope := range scopeOrder {
+		res := scopeResults[scope]
 		var ox, oy float64
 		if scope != nil && scope.TopLeft != nil {
 			ox, oy = scope.TopLeft.X+res.padLeft, scope.TopLeft.Y+res.padTop
@@ -755,7 +761,7 @@ func layoutDenseCompound(
 	}
 
 	// Step 4: Route all intra-scope and cross-container edges in unified world space.
-	if err := routeCompoundDenseEdges(g, scopeResults, isAncestor, horizontal, reversedFlow, flowSign, opts.RouteStyle); err != nil {
+	if err := routeCompoundDenseEdges(g, scopeOrder, scopeResults, isAncestor, horizontal, reversedFlow, flowSign, opts.RouteStyle); err != nil {
 		return stats, false, err
 	}
 
@@ -881,6 +887,7 @@ func rankScopeChildren(
 
 func routeCompoundDenseEdges(
 	g *layoutgraph.Graph,
+	scopeOrder []*layoutgraph.Node,
 	scopeResults map[*layoutgraph.Node]*compoundScopeResult,
 	isAncestor func(anc, desc *layoutgraph.Node) bool,
 	horizontal bool,
@@ -902,7 +909,8 @@ func routeCompoundDenseEdges(
 	}
 
 	splineCtxByScope := make(map[*layoutgraph.Node]*denseSplineContext, len(scopeResults))
-	for scope, res := range scopeResults {
+	for _, scope := range scopeOrder {
+		res := scopeResults[scope]
 		if len(res.levels) > 0 {
 			splineCtxByScope[scope] = buildDenseSplineContext(res.levels, res.rankBands, horizontal, flowSign)
 		}
@@ -929,7 +937,8 @@ func routeCompoundDenseEdges(
 		chain *denseEdgeChain
 	}
 	var allRoutedChains []*denseEdgeChain
-	for scope, res := range scopeResults {
+	for _, scope := range scopeOrder {
+		res := scopeResults[scope]
 		if len(res.chains) == 0 {
 			continue
 		}
@@ -1208,7 +1217,7 @@ func routeCompoundDenseEdges(
 	// 5. Deconflict edge labels globally avoiding both leaves and container titles.
 	for _, ch := range allRoutedChains {
 		if ch.edge.Label != nil {
-			deconflictDenseEdgeLabels(collectLabelAvoidBoxes(g), allRoutedChains)
+			deconflictDenseEdgeLabels(collectLabelAvoidBoxes(g), allRoutedChains, nil)
 			break
 		}
 	}

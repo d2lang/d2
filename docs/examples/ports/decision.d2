@@ -1,0 +1,9 @@
+direction: right
+check: Valid? {
+  shape: diamond
+  yes: "" {shape: port {side: right}}
+  no: "" {shape: port {side: bottom}}
+}
+Request -> check
+check.yes -> Accept: Yes
+check.no -> Reject: No

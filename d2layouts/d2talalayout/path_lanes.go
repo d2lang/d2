@@ -7,6 +7,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/lib/geo"
@@ -196,7 +197,11 @@ func considerPathLanes(ctx context.Context, source *d2graph.Graph, input seedInp
 		}
 		// Nesting the replies may cost wire and local bends. Allow that trade
 		// only to eliminate crossings. Otherwise demand a shorter, simpler path.
-		if before.InteriorCrossings == 0 && (after.RouteLength >= before.RouteLength || countRouteBends(trial) >= countRouteBends(g)) {
+		// A matched pair of frames can already have straight branches on
+		// the other axis. At equal bends, keep the shorter compact layout.
+		turns, oldTurns := countRouteBends(trial), countRouteBends(g)
+		if before.InteriorCrossings == 0 && (after.RouteLength >= before.RouteLength || turns > oldTurns ||
+			turns == oldTurns && !hierarchy.HasMatchedBranches(g)) {
 			return best, nil
 		}
 		candidate, err := evaluateSeedResult(ctx, input, trial)

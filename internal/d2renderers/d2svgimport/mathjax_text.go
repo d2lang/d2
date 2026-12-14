@@ -148,8 +148,8 @@ func isFrozenMathJaxVerticalAlign(style string) bool {
 		return false
 	}
 	value := strings.TrimSpace(strings.TrimPrefix(trimmed, "vertical-align:"))
-	if strings.HasSuffix(value, ";") {
-		value = strings.TrimSpace(strings.TrimSuffix(value, ";"))
+	if before, ok := strings.CutSuffix(value, ";"); ok {
+		value = strings.TrimSpace(before)
 	}
 	if strings.Contains(value, ";") {
 		return false

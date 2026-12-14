@@ -472,6 +472,13 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 					}
 				}
 				if batchLo >= batchHi {
+					for _, seg := range balanceBatch {
+						if err := guard.step(); err != nil {
+							return err
+						}
+						lockedEdgeSegments[*seg] = true
+						lockedSegments = append(lockedSegments, makeBalanceBoundSegment(seg, isHorizontal))
+					}
 					continue
 				}
 

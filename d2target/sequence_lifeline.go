@@ -9,6 +9,20 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
+// SequenceDeletePath draws both diagonals as one stroke so that opacity
+// applies once at their intersection. Keep the round caps inside the marker.
+func (s Shape) SequenceDeletePath() []geo.PathCommand {
+	inset := s.StrokeWidth / 2
+	left, top := float64(s.Pos.X)+inset, float64(s.Pos.Y)+inset
+	right, bottom := float64(s.Pos.X+s.Width)-inset, float64(s.Pos.Y+s.Height)-inset
+	return []geo.PathCommand{
+		{Kind: geo.PathCommandMove, End: geo.Point{X: left, Y: top}},
+		{Kind: geo.PathCommandLine, End: geo.Point{X: right, Y: bottom}},
+		{Kind: geo.PathCommandMove, End: geo.Point{X: right, Y: top}},
+		{Kind: geo.PathCommandLine, End: geo.Point{X: left, Y: bottom}},
+	}
+}
+
 // SequenceLabelGap clears a lifeline beneath a caption in diagram coordinates.
 type SequenceLabelGap struct {
 	geo.Box

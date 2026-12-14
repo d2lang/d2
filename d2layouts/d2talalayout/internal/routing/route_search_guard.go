@@ -37,15 +37,16 @@ type workBudget interface {
 }
 
 type routeSearchWorkGuard struct {
-	ctx       context.Context
-	done      <-chan struct{}
-	flavor    RouteGenerationFlavor
-	used      uint64
-	limit     uint64
-	metrics   *routeSearchTelemetry
-	metricID  int // telemetry only; initialized to -1 before concurrent workers
-	aggregate workBudget
-	nextCheck uint64
+	ctx         context.Context
+	done        <-chan struct{}
+	flavor      RouteGenerationFlavor
+	used        uint64
+	fastHeapCap uint64
+	limit       uint64
+	metrics     *routeSearchTelemetry
+	metricID    int // telemetry only; initialized to -1 before concurrent workers
+	aggregate   workBudget
+	nextCheck   uint64
 	// The production stage envelope is the sum of independently enforced OVG,
 	// flavor, and post-route envelopes. Charge a flavor's actual total when it
 	// joins instead of contending on the shared counter for every inner-loop
@@ -75,6 +76,7 @@ func newRouteSearchWorkGuard(ctx context.Context, flavor RouteGenerationFlavor, 
 		return nil, err
 	}
 	guard.nextCheck = routeSearchContextCheckStride
+	guard.refreshFastCap()
 	return guard, nil
 }
 
@@ -90,7 +92,32 @@ func (guard *routeSearchWorkGuard) bind(ctx context.Context) error {
 		return err
 	}
 	guard.nextCheck = guard.used + routeSearchContextCheckStride
+	guard.refreshFastCap()
 	return nil
+}
+
+func (guard *routeSearchWorkGuard) refreshFastCap() {
+	if fl := guard.fastLimit(); fl > 64 {
+		guard.fastHeapCap = fl - 64
+	} else {
+		guard.fastHeapCap = 0
+	}
+}
+
+func (guard *routeSearchWorkGuard) canFastAdd(maxUnits uint64) bool {
+	return guard.done != nil &&
+		(guard.deferAggregate || guard.aggregate == nil) &&
+		guard.limit > maxUnits &&
+		guard.nextCheck > maxUnits &&
+		guard.used < guard.limit-maxUnits &&
+		guard.used < guard.nextCheck-maxUnits
+}
+
+func (guard *routeSearchWorkGuard) fastLimit() uint64 {
+	if guard.done == nil || (!guard.deferAggregate && guard.aggregate != nil) {
+		return 0
+	}
+	return min(guard.limit, guard.nextCheck)
 }
 
 func (guard *routeSearchWorkGuard) step() error {
@@ -102,6 +129,7 @@ func (guard *routeSearchWorkGuard) step() error {
 			return err
 		}
 		guard.nextCheck = guard.used + routeSearchContextCheckStride
+		guard.refreshFastCap()
 	}
 	if guard.used >= guard.limit {
 		if err := guard.check(); err != nil {
@@ -160,6 +188,7 @@ func (guard *routeSearchWorkGuard) stepN(n int) error {
 			return err
 		}
 		guard.nextCheck = at + routeSearchContextCheckStride
+		guard.refreshFastCap()
 	}
 	guard.used += succeeded
 	if exhausted {
@@ -199,6 +228,7 @@ func (guard *routeSearchWorkGuard) add(units uint64) error {
 			return err
 		}
 		guard.nextCheck = guard.used + routeSearchContextCheckStride
+		guard.refreshFastCap()
 	}
 	return nil
 }

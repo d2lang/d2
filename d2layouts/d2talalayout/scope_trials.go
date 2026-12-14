@@ -11,14 +11,14 @@ import (
 )
 
 // Leave the shape and size of an explicitly constrained scope to its owner.
-func freeLayoutScopes(input seedInput) map[layoutgraph.EntityID]bool {
+func freeLayoutScopes(input seedInput, minChildren int) map[layoutgraph.EntityID]bool {
 	free := make(map[layoutgraph.EntityID]bool)
 	isFree := func(o *d2graph.Object) bool {
 		return (o.Shape.Value == "" || o.Shape.Value == d2target.ShapeRectangle) &&
 			o.WidthAttr == nil && o.HeightAttr == nil
 	}
 	for o, id := range input.bindings.objectIDs {
-		if len(o.ChildrenArray) >= 3 && isFree(o) {
+		if len(o.ChildrenArray) >= minChildren && isFree(o) {
 			free[id] = true
 		}
 		if p := o.Parent; p != nil && p.Parent == nil && isFree(p) && !p.IsGridDiagram() {
@@ -37,7 +37,7 @@ func rankedScopeTrial(ctx context.Context, input seedInput, best seedResult) (se
 	if bends < 2 {
 		return input, false, ctx.Err()
 	}
-	free := freeLayoutScopes(input)
+	free := freeLayoutScopes(input, 3)
 	for o := range input.bindings.objectIDs {
 		if o.WidthAttr == nil && o.HeightAttr == nil {
 			continue
@@ -171,7 +171,7 @@ func perpendicularScopeTrial(ctx context.Context, input seedInput, best seedResu
 	if countRouteBends(best.graph) < 2 {
 		return input, false, ctx.Err()
 	}
-	free := freeLayoutScopes(input)
+	free := freeLayoutScopes(input, 3)
 	if len(free) == 0 {
 		return input, false, ctx.Err()
 	}

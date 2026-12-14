@@ -15,10 +15,13 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
+	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/d2layoutfeatures"
 	"github.com/d2lang/d2/internal/d2layouts"
+	"github.com/d2lang/d2/internal/d2layouts/d2ports"
+	d2sequence2 "github.com/d2lang/d2/internal/d2layouts/d2sequence2"
 	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/util-go/go2"
@@ -29,6 +32,10 @@ type CompileOptions struct {
 	// Logger receives optional diagnostic logs during compilation and layout.
 	// When nil and ctx has no logger attached, internal logging is silent.
 	Logger *slog.Logger
+	// SequenceWidth is a preferred maximum width in unscaled pixels, including
+	// padding, for standalone v2 sequences. Nil keeps natural message widths.
+	// An unachievable width produces a warning and leaves all text legible.
+	SequenceWidth *int64
 	// AnimateDuration overrides the root animate-duration, in milliseconds.
 	AnimateDuration *int64
 	// AnimateTweens controls sampling of scenario and step transitions. Nil follows
@@ -71,6 +78,11 @@ type CompileOptions struct {
 	// or TALA configuration for the duration of Compile. It is disabled by
 	// default so custom resolvers retain their existing per-board behavior.
 	LayoutReuse bool
+
+	// LayoutCache also allows an editor to reuse recent TALA layouts between
+	// calls to Compile. Requires LayoutReuse and the same built-in layout
+	// and router settings for the lifetime of the cache.
+	LayoutCache *LayoutCache
 
 	// LayoutContinuations supplies optional refinements for related boards,
 	// keyed by lowercase layout engine name. Independent layers start fresh.
@@ -140,6 +152,9 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 	// for the next diagram compiled with the same options.
 	local := *compileOpts
 	compileOpts = &local
+	if compileOpts.SequenceWidth != nil && *compileOpts.SequenceWidth <= 0 {
+		return nil, nil, errors.New("sequenceWidth must be positive")
+	}
 	if compileOpts.Logger != nil {
 		ctx = log.With(ctx, compileOpts.Logger)
 	}
@@ -199,6 +214,11 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 			}
 		}
 	}
+	// Resolve this once, before layout, so every renderer and language binding
+	// inherits the same margin. A board set keeps a common canvas policy.
+	if config.Pad == nil && standaloneSequence(g) {
+		config.Pad = go2.Pointer(int64(24))
+	}
 	if config.Data != nil {
 		applyGraphData(g, config.Data)
 	}
@@ -228,10 +248,31 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 		alignCaptions(d)
 		shareCanvas(d)
 	}
+	if err == nil && d != nil && compileOpts.SequenceWidth != nil && standaloneSequence(g) {
+		actual, widthErr := d2svg.CanvasWidth(d, *config.Pad)
+		if widthErr != nil {
+			return nil, nil, widthErr
+		}
+		if actual > *compileOpts.SequenceWidth {
+			r := g.AST.Range
+			if key := g.Root.Shape.MapKey; key != nil {
+				r = key.Range
+			}
+			d2compiler.ReportWarning(ctx, d2ast.Error{
+				Code: "sequence-width-overflow", Range: r,
+				Message: fmt.Sprintf("sequence diagram needs %d px including padding to keep labels legible (requested %d px)", actual, *compileOpts.SequenceWidth),
+			})
+		}
+	}
 	if d != nil {
 		d.Config = config
 	}
 	return d, g, err
+}
+
+func standaloneSequence(g *d2graph.Graph) bool {
+	return g.Parent == nil && g.Root.IsSequenceDiagramV2() &&
+		len(g.Layers) == 0 && len(g.Scenarios) == 0 && len(g.Steps) == 0
 }
 
 func applyGraphData(g *d2graph.Graph, data map[string]interface{}) {
@@ -275,13 +316,19 @@ func cloneGraphDataValue(value interface{}) interface{} {
 func compile(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOptions, config *d2target.Config) (*d2target.Diagram, map[*d2target.Diagram]bool, error) {
 	tweenPlanned := make(map[*d2target.Diagram]bool)
 	prepared := make(map[*d2graph.Graph]bool)
-	d, _, err := compileBoard(ctx, g, compileOpts, config, boardLayoutBase{}, false, tweenPlanned, prepared)
+	var base boardLayoutBase
+	if compileOpts.LayoutCache != nil && compileOpts.LayoutReuse && compileOpts.Layout != nil && strings.EqualFold(*compileOpts.Layout, "tala") &&
+		g.IsWholeLayout() && len(g.Layers) == 0 && len(g.Steps) == 0 && len(g.Scenarios) == 0 && len(g.TweenFrames) == 0 {
+		base.cache = compileOpts.LayoutCache
+	}
+	d, _, err := compileBoard(ctx, g, compileOpts, config, base, false, tweenPlanned, prepared)
 	return d, tweenPlanned, err
 }
 
 // Scenarios keep their parent's coordinate frame even as their paint moves
 // between alternatives. Steps can carry layout forward through their samples.
 type boardLayoutBase struct {
+	cache          *LayoutCache // Only set on the root of an independent single-board compile.
 	graph          *d2graph.Graph
 	tweenFrom      *d2graph.Graph // Playback predecessor of g.TweenFrames.
 	geometry       *layoutGeometry
@@ -357,6 +404,11 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 		adjust = compileOpts.LayoutContinuations[key]
 		tween = compileOpts.LayoutTweens[key]
 	}
+	// A whole-graph adjustment cannot move individual ports independently
+	// of their owners. Exact geometry replay still keeps both together.
+	if (base.graph != nil || base.tweenFrom != nil) && (d2ports.HasPorts(g) || d2ports.HasPorts(base.graph) || d2ports.HasPorts(base.tweenFrom)) {
+		adjust, tween = nil, nil
+	}
 	// When a layout tween planner can generate interstitial geometry directly
 	// from the two held layouts, skip laying out the N interstitial samples
 	// upfront and only fall back to ordinary per-sample layout if it declines.
@@ -418,18 +470,18 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 		needsGeometry := compileOpts.LayoutReuse && (base.geometry != nil || captureForCaller || len(g.Scenarios) > 0 || len(g.Steps) > 0 || len(base.remainingSteps) > 0)
 		var exactSig, unionSig layoutInputSignature
 		engine := ""
-		reusable := false
+		if compileOpts.Layout != nil {
+			engine = *compileOpts.Layout
+		}
+		reusable, allowUnion := false, false
 		if needsGeometry {
-			if compileOpts.Layout != nil {
-				engine = *compileOpts.Layout
-			}
 			var err error
 			exactSig, reusable, err = newLayoutInputSignature(g, engine, false)
 			if err != nil {
 				return nil, nil, err
 			}
 			if reusable {
-				unionSig, reusable, err = newLayoutInputSignature(g, engine, true)
+				unionSig, allowUnion, err = newLayoutInputSignature(g, engine, true)
 				if err != nil {
 					return nil, nil, err
 				}
@@ -442,7 +494,7 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 		var reservedEndpoints []endpointLabelBounds
 		usedUnionReservation := false
 		if !reused {
-			if reusable && compileOpts.LayoutReuse && ctx.Err() == nil {
+			if allowUnion && ctx.Err() == nil {
 				var err error
 				reservation, reservedEndpoints, usedUnionReservation, err = reserveUnionEndpointLabels(ctx, g, base.remainingSteps, engine, unionSig, prepareGraph)
 				if err != nil {
@@ -460,7 +512,27 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 				return nil, nil, err
 			}
 			graphInfo := d2layouts.NestedGraphInfo(g.Root)
-			err = d2layouts.LayoutNested(ctx, g, graphInfo, coreLayout, edgeRouter)
+			graphInfo.LayoutEngine = engine
+			if compileOpts.SequenceWidth != nil && standaloneSequence(g) {
+				graphInfo.SequenceWidth = &d2sequence2.FitOptions{
+					Width: *compileOpts.SequenceWidth, Pad: *config.Pad,
+					MeasuredTexts: compileOpts.MeasuredTexts, Ruler: compileOpts.Ruler,
+					FontFamily: compileOpts.FontFamily, MonoFontFamily: compileOpts.MonoFontFamily,
+				}
+			}
+			layout := func(ctx context.Context, board *d2graph.Graph) error {
+				return d2layouts.LayoutNested(ctx, board, graphInfo, coreLayout, edgeRouter)
+			}
+			if base.cache != nil {
+				if d2ports.HasPorts(g) {
+					// Each projected scope is a different graph. Replay the
+					// original board with its placed ports and routed wires.
+					layout = base.cache.wrap(g, layout)
+				} else {
+					coreLayout = base.cache.wrap(g, coreLayout)
+				}
+			}
+			err = layout(ctx, g)
 			if err != nil {
 				reservation.restore()
 				return nil, nil, err

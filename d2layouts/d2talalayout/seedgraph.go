@@ -57,13 +57,15 @@ func hasPlainTextLoop(graph *d2graph.Graph) bool {
 // runSeed runs one TALA variation in a new workspace. Input remains unchanged
 // and may be reused concurrently by other attempts.
 func runSeed(ctx context.Context, input seedInput, seed int64) (*layoutgraph.Graph, error) {
+	return runSeedWithOptions(ctx, input, engine.LayoutOptions{Seed: seed})
+}
+
+func runSeedWithOptions(ctx context.Context, input seedInput, options engine.LayoutOptions) (*layoutgraph.Graph, error) {
 	if input.graph == nil {
 		return nil, fmt.Errorf("TALA seed graph is empty")
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return engine.Layout(ctx, input.graph, engine.LayoutOptions{
-		Seed: seed,
-	})
+	return engine.Layout(ctx, input.graph, options)
 }

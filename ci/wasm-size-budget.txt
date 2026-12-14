@@ -96,7 +96,18 @@
 # The final layout and per-shape padding changes bring the pinned local build
 # to 12,812,493 raw / 4,347,222 Brotli. With refreshed Go dependencies, the
 # release candidate measures 12,822,146 raw / 4,350,758 Brotli. Allow ~1%.
-# Removing the Dagre adapter and Dagro dependency leaves the pinned local
-# build at 12,644,399 raw and 4,296,159 Brotli bytes. Keep about 1% headroom.
-raw 12775000
-brotli 4340000
+# TALA's faster routing, placement, scoring and pipeline passes in PR #3314
+# measured 13,050,143 raw and 4,417,294 Brotli bytes in PR #3315 CI, merged
+# with master at 6d9c575. Allow ~1%. Removing dagre and ELK for 1.0 should
+# win this room back.
+# Since that measurement, TALA layout changes through #3339 and sequence
+# layout, wrapping, lifetime validation and rich labels in #3342 brought
+# CI to 13,289,791 raw / 4,482,943 Brotli at 34f13fb. The sequence wrapper
+# now scans only grapheme and line breaks so the unused Unicode word and
+# sentence tables stay out of the module. Keep less than 1% over that build.
+# Named ports add boundary placement, routing and completion to the module.
+# CI at 41f9b8b measured 13,306,133 raw / 4,501,177 Brotli bytes, up
+# 51,847 / 19,882 from the scheduled build of 77bbbb5. Only the compressed
+# module exceeds its budget. Allow 10 KB for it and the final clearance fixes.
+raw 13350000
+brotli 4510000

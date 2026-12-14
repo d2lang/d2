@@ -118,7 +118,8 @@ func TestBestSwap(t *testing.T) {
 	segments := scratch.crossLevelSegments(byLevel[0], true, true)
 	crossings := scratch.countCrossings(segments)
 	length := addLengths(segments)
-	bestCrossings, bestLength, bestIndex := bestIndexBySwappingNeighbors(byLevel[0], 0, byLevel, &scratch)
+	row, _ := scratch.row(byLevel[0], true, true)
+	bestCrossings, bestLength, bestIndex := row.bestSwap(0, byLevel)
 
 	assert.Less(t, bestCrossings, crossings)
 	assert.Less(t, bestLength, length)

@@ -19,13 +19,25 @@ import (
 // returned graph; inactive cluster and sequence vessels remain detached.
 func Clone(ctx context.Context, source *Graph) (*Graph, error) {
 	staged := &Graph{}
-	if err := cloneInto(ctx, source, staged); err != nil {
+	if err := cloneInto(ctx, source, staged, false); err != nil {
 		return nil, err
 	}
 	return staged, nil
 }
 
-func cloneInto(ctx context.Context, source, staged *Graph) error {
+// ClonePipelineState clones source including the mid-pipeline runtime fields
+// (loop offsets, spacing, herd assignments, long-distance requirements, exact
+// per-node edge ordering, and common-uncle siblings) so a downstream stage
+// such as GapNormalization can resume from an exact checkpoint.
+func ClonePipelineState(ctx context.Context, source *Graph) (*Graph, error) {
+	staged := &Graph{}
+	if err := cloneInto(ctx, source, staged, true); err != nil {
+		return nil, err
+	}
+	return staged, nil
+}
+
+func cloneInto(ctx context.Context, source, staged *Graph, preserveRuntime bool) error {
 	if ctx == nil {
 		return fmt.Errorf("TALA CloneGraph requires a context")
 	}
@@ -44,6 +56,7 @@ func cloneInto(ctx context.Context, source, staged *Graph) error {
 		source:            source,
 		clone:             staged,
 		guard:             guard,
+		preserveRuntime:   preserveRuntime,
 		nodesByID:         make(map[EntityID]*Node),
 		nodeRecordsByID:   make(map[EntityID]*Node),
 		topLevelNodeIDs:   make(map[EntityID]struct{}),
@@ -63,9 +76,10 @@ func cloneInto(ctx context.Context, source, staged *Graph) error {
 }
 
 type graphCloneState struct {
-	source *Graph
-	clone  *Graph
-	guard  *limits.WorkGuard
+	source          *Graph
+	clone           *Graph
+	guard           *limits.WorkGuard
+	preserveRuntime bool
 
 	nodesByID       map[EntityID]*Node
 	nodeRecordsByID map[EntityID]*Node
@@ -204,7 +218,114 @@ func (state *graphCloneState) copy() error {
 	state.clone.turnCost = state.source.turnCost
 	state.clone.nonCenterPortCost = state.source.nonCenterPortCost
 	state.source.costMu.RUnlock()
+	if state.preserveRuntime {
+		state.copyRuntimeState()
+	}
 	return nil
+}
+
+func (state *graphCloneState) copyRuntimeState() {
+	state.clone.WallBounds = state.source.WallBounds
+	if len(state.source.CommonUncleSiblings) > 0 {
+		state.clone.CommonUncleSiblings = make(map[*Node]Nodes, len(state.source.CommonUncleSiblings))
+		for srcKey, srcSibs := range state.source.CommonUncleSiblings {
+			dstKey := state.nodesBySource[srcKey]
+			if dstKey == nil {
+				continue
+			}
+			dstSibs := make(Nodes, 0, len(srcSibs))
+			for _, s := range srcSibs {
+				if ds := state.nodesBySource[s]; ds != nil {
+					dstSibs = append(dstSibs, ds)
+				}
+			}
+			state.clone.CommonUncleSiblings[dstKey] = dstSibs
+		}
+	}
+	for src, dst := range state.nodesBySource {
+		if src == nil || dst == nil {
+			continue
+		}
+		dst.margin = src.margin
+		dst.padding = src.padding
+		dst.SeparateLoopCorners = src.SeparateLoopCorners
+		dst.BoundaryWalls = src.BoundaryWalls
+		dst.isContainer = src.isContainer
+		if src.Container != nil && dst.Container == nil {
+			dst.Container = state.nodesBySource[src.Container]
+		}
+		if src.Label != nil && dst.Label != nil {
+			dst.Label.positionFixed = src.Label.positionFixed
+		}
+		if src.Icon != nil && dst.Icon != nil {
+			dst.Icon.positionFixed = src.Icon.positionFixed
+		}
+		if len(src.LoopOffsets) > 0 {
+			dst.LoopOffsets = make(map[geo.Orientation]float64, len(src.LoopOffsets))
+			for k, v := range src.LoopOffsets {
+				dst.LoopOffsets[k] = v
+			}
+		}
+		if src.HerdAssignment != nil {
+			ha := &HerdAssignment{
+				Orientation: src.HerdAssignment.Orientation,
+				Val:         src.HerdAssignment.Val,
+			}
+			if len(src.HerdAssignment.oppositeSidePaired) > 0 {
+				ha.oppositeSidePaired = make(map[*Node]struct{}, len(src.HerdAssignment.oppositeSidePaired))
+				for k := range src.HerdAssignment.oppositeSidePaired {
+					if dk := state.nodesBySource[k]; dk != nil {
+						ha.oppositeSidePaired[dk] = struct{}{}
+					}
+				}
+			}
+			if len(src.HerdAssignment.sameSidePaired) > 0 {
+				ha.sameSidePaired = make(map[*Node]struct{}, len(src.HerdAssignment.sameSidePaired))
+				for k := range src.HerdAssignment.sameSidePaired {
+					if dk := state.nodesBySource[k]; dk != nil {
+						ha.sameSidePaired[dk] = struct{}{}
+					}
+				}
+			}
+			dst.HerdAssignment = ha
+		}
+		if len(src.LongDistanceNeighborRequirements) > 0 {
+			dst.LongDistanceNeighborRequirements = make(map[*Node]LongDistanceNeighborRequirements, len(src.LongDistanceNeighborRequirements))
+			for k, v := range src.LongDistanceNeighborRequirements {
+				if dk := state.nodesBySource[k]; dk != nil {
+					dst.LongDistanceNeighborRequirements[dk] = v
+				}
+			}
+		}
+		// Preserve exact per-node Edges ordering (abduction/restoration can
+		// reorder node.Edges relative to graph.Edges).
+		if len(src.Edges) > 1 {
+			reordered := make([]*Edge, 0, len(src.Edges))
+			for _, se := range src.Edges {
+				if de := state.edgesBySource[se]; de != nil {
+					reordered = append(reordered, de)
+				}
+			}
+			if len(reordered) == len(dst.Edges) {
+				dst.Edges = reordered
+			}
+		}
+	}
+	for src, dst := range state.edgesBySource {
+		if src == nil || dst == nil {
+			continue
+		}
+		dst.IsCurve = src.IsCurve
+		if src.Label != nil && dst.Label != nil {
+			dst.Label.positionFixed = src.Label.positionFixed
+		}
+		if src.SourceArrowheadLabel != nil && dst.SourceArrowheadLabel != nil {
+			dst.SourceArrowheadLabel.positionFixed = src.SourceArrowheadLabel.positionFixed
+		}
+		if src.TargetArrowheadLabel != nil && dst.TargetArrowheadLabel != nil {
+			dst.TargetArrowheadLabel.positionFixed = src.TargetArrowheadLabel.positionFixed
+		}
+	}
 }
 
 func (state *graphCloneState) addNodeRecord(source *Node) (*Node, error) {

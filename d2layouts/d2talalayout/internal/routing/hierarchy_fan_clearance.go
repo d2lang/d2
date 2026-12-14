@@ -169,6 +169,7 @@ func collectFanObstacles(g *layoutgraph.Graph, guard *routeWorkGuard, allowFixed
 	if err != nil {
 		return nil, err
 	}
+	defer snapshot.release()
 	closed, err := channelInventoryIsClosed(g, snapshot, guard)
 	if !closed || err != nil {
 		return nil, err

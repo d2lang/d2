@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/lazyrand"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -232,8 +233,15 @@ func abductClusterEdges(cluster *layoutgraph.Cluster, edges []*layoutgraph.Edge,
 }
 
 // neighborDirections counts, for each neighbor of node, the arrows node sends
-// to it and the arrows node receives from it.
-func neighborDirections(node *layoutgraph.Node, guard *limits.WorkGuard) (map[*layoutgraph.Node][2]int, error) {
+// to it and the arrows node receives from it, resolving fused sequence vessels
+// back to their individual original step nodes so opposite flows to distinct
+// steps are not conflated.
+func neighborDirections(
+	g *layoutgraph.Graph,
+	index *clusterDiscoveryIndex,
+	node *layoutgraph.Node,
+	guard *limits.WorkGuard,
+) (map[*layoutgraph.Node][2]int, error) {
 	directions := make(map[*layoutgraph.Node][2]int, len(node.Edges))
 	for _, edge := range node.Edges {
 		if err := guard.Step(); err != nil {
@@ -243,13 +251,23 @@ func neighborDirections(node *layoutgraph.Node, guard *limits.WorkGuard) (map[*l
 		if !ok || from == to {
 			continue
 		}
-		counts := directions[node.Adjacent(edge)]
+		adjacent := node.Adjacent(edge)
+		if g != nil && index != nil {
+			if sequence := g.Sequences[adjacent]; sequence != nil {
+				var err error
+				adjacent, err = index.sequenceOriginal(sequence, edge, guard)
+				if err != nil {
+					return nil, err
+				}
+			}
+		}
+		counts := directions[adjacent]
 		if from == node {
 			counts[0]++
 		} else {
 			counts[1]++
 		}
-		directions[node.Adjacent(edge)] = counts
+		directions[adjacent] = counts
 	}
 	return directions, nil
 }
@@ -259,12 +277,17 @@ func neighborDirections(node *layoutgraph.Node, guard *limits.WorkGuard) (map[*l
 // enough: opposite corners of a directed four-cycle share both neighbors and
 // both degrees, yet one feeds the neighbor the other is fed by, so they are
 // consecutive steps rather than interchangeable siblings.
-func sameNeighborDirections(first, second *layoutgraph.Node, guard *limits.WorkGuard) (bool, error) {
-	firstDirections, err := neighborDirections(first, guard)
+func sameNeighborDirections(
+	g *layoutgraph.Graph,
+	index *clusterDiscoveryIndex,
+	first, second *layoutgraph.Node,
+	guard *limits.WorkGuard,
+) (bool, error) {
+	firstDirections, err := neighborDirections(g, index, first, guard)
 	if err != nil {
 		return false, err
 	}
-	secondDirections, err := neighborDirections(second, guard)
+	secondDirections, err := neighborDirections(g, index, second, guard)
 	if err != nil {
 		return false, err
 	}
@@ -499,7 +522,7 @@ func AddClusters(ctx context.Context, graph *layoutgraph.Graph, randomSeed int64
 		if err := guard.Step(); err != nil {
 			return err
 		}
-		rng := rand.New(rand.NewSource(randomSeed))
+		rng := lazyrand.New(randomSeed)
 		children := graph.Containers[container]
 		for _, node := range children {
 			if err := guard.Step(); err != nil {
@@ -558,7 +581,7 @@ func AddClusters(ctx context.Context, graph *layoutgraph.Graph, randomSeed int64
 					}
 				}
 				if sameAdjacentNodes && info.edgeSignature.matches(otherInfo.edgeSignature) {
-					same, err := sameNeighborDirections(node, otherNode, guard)
+					same, err := sameNeighborDirections(graph, discoveryIndex, node, otherNode, guard)
 					if err != nil {
 						return err
 					}

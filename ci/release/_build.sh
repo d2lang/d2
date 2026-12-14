@@ -98,7 +98,23 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # exact numeric tool arguments and the SDK's stdio frame limit.
 # Multi-start DFS crossing minimization and scored flow-axis hub bars for
 # shape: hierarchy bring macOS/amd64 to 48,194,576 bytes.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48210000}
+# Keeping shape: hierarchy {orthogonal: false} in its scope brings macOS/amd64
+# from 48,206,960 to 48,236,000 bytes.
+# TALA's faster routing, placement, scoring and pipeline passes (#3314) bring
+# macOS/amd64 to 48,432,944 bytes. Removing dagre and ELK for 1.0 should win
+# this room back: their code is about 215 KB of the binary.
+# The combined TALA layout changes in #3318 through #3321 bring the
+# macOS/amd64 binary to 48,490,752 bytes.
+# The TALA logic fixes in #3324 bring it to 48,511,376 bytes.
+# V2 sequence layout, wrapping, lifetime validation and rendering add about
+# 116 KB over 09a4f9e on macOS/amd64 (48,473,072 to 48,589,456 bytes).
+# Scanning line and grapheme boundaries separately saves 126,976 bytes by
+# keeping the unused Unicode word and sentence tables out of the CLI.
+# Sequence numbering styles and badge rendering bring a local macOS/amd64
+# build from 48,614,368 to 48,631,024 bytes.
+# Named ports, routing, rendering and language tools bring the local
+# macOS/amd64 binary to 48,788,352 bytes.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48825000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -130,7 +146,19 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48210000}
 # archive from 19,948,498 to 19,956,731 bytes.
 # Allow 15,000 bytes for multi-start DFS crossing minimization, scored
 # flow-axis hub bars, and safe nested hierarchy placement for shape: hierarchy.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19975000}
+# Allow 15,000 bytes for keeping shape: hierarchy {orthogonal: false} in its
+# scope, which brings the macOS/amd64 archive from 19,974,216 to 19,985,461 bytes.
+# Allow 100,000 bytes for TALA's faster routing, placement, scoring and
+# pipeline passes (#3314), which bring the macOS/amd64 archive to 20,066,671
+# bytes. Removing dagre and ELK for 1.0 should win this room back.
+# The combined TALA layout changes in #3318 through #3321 bring the
+# macOS/amd64 archive to 20,090,780 bytes.
+# The same sequence changes bring the macOS/amd64 archive from 20,095,091
+# to 20,144,449 bytes in paired local builds with libdeflate-gzip 1.26.
+# The same numbering changes add about 7 KB to that archive (20,154,826
+# to 20,162,167 bytes in paired local builds).
+# The corresponding macOS/amd64 archive measures 20,230,022 bytes.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20250000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \

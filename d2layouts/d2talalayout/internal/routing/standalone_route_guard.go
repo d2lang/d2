@@ -437,7 +437,7 @@ func reorderDuplicatesInEdgesGuarded(edges []*layoutgraph.Edge, guard *routeWork
 		if err := guard.reserveSort(len(targetOrder)); err != nil {
 			return err
 		}
-		if dy > dx {
+		if math.Abs(dy) > math.Abs(dx) {
 			sort.Slice(sourceOrder, func(i, j int) bool { return sourceOrder[i].Points[0].X < sourceOrder[j].Points[0].X })
 			sort.Slice(targetOrder, func(i, j int) bool {
 				left, right := targetOrder[i], targetOrder[j]
