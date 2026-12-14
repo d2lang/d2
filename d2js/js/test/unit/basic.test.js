@@ -32,7 +32,10 @@ describe("D2 Unit Tests", () => {
   test("retired elk layout is rejected", async () => {
     const d2 = new D2();
     try {
-      await rejects(d2.compile("x -> y", { layout: "elk" }), /elk is deprecated, use tala instead/);
+      await rejects(
+        d2.compile("x -> y", { layout: "elk" }),
+        /elk is deprecated, use tala instead/
+      );
       await rejects(
         d2.compile("vars.d2-config.layout-engine: ELK\nx -> y"),
         /elk is deprecated, use tala instead/

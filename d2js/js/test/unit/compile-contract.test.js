@@ -10,15 +10,12 @@ function compileRequest(...args) {
 }
 
 describe("compile request contract", () => {
-  test.each(["tala"])(
-    "accepts flat %s options for string input",
-    async (layout) => {
-      expect(await compileRequest("x -> y", { layout })).toEqual({
-        type: "compile",
-        data: { fs: { index: "x -> y" }, options: { layout } },
-      });
-    }
-  );
+  test.each(["tala"])("accepts flat %s options for string input", async (layout) => {
+    expect(await compileRequest("x -> y", { layout })).toEqual({
+      type: "compile",
+      data: { fs: { index: "x -> y" }, options: { layout } },
+    });
+  });
 
   test("accepts object input without options and preserves its input path", async () => {
     const input = { fs: { "main.d2": "x -> y" }, inputPath: "main.d2" };
