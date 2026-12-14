@@ -1108,8 +1108,10 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 				textEl.Style = fmt.Sprintf("text-anchor:%s;font-size:%vpx", "middle", connection.FontSize)
 
 				if connection.Link != "" {
-					textEl.ClassName += " text-underline text-link"
-
+					textEl.ClassName += " text-underline"
+				}
+				if connection.UsesLinkColor() {
+					textEl.ClassName += " text-link"
 				} else {
 					textEl.Fill = connection.GetFontColor()
 					if strings.Contains(connection.Label, "\n") {
@@ -1123,7 +1125,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 				} else {
 					writer.animatedUnderline(textEl, connection.Label, float64(connection.LabelHeight), connection.UnderlineProgress)
 				}
-				writer.plainStrike(textEl, text, inlineTheme, connection.Link != "")
+				writer.plainStrike(textEl, text, inlineTheme, connection.UsesLinkColor())
 			}
 
 			if connection.Link != "" {
@@ -1640,6 +1642,9 @@ func openShapeGroup(writer *objectWriter, targetShape d2target.Shape) string {
 }
 
 func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.Buffer, diagramHash, resourceHash string, targetShape d2target.Shape, borders borderplan.ShapeBorderPlan, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, err error) {
+	if targetShape.IsHiddenSequenceNote() {
+		return "", nil
+	}
 	targetShape.ResolveSequenceFrameFill()
 	targetShape.ResolveGradientAngles()
 	if c := targetShape.MotionClip; c != nil {

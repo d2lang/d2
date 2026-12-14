@@ -43,8 +43,16 @@ func ForDiagram(d *d2target.Diagram, pad int64) Columns {
 // Measure wraps the displayed text only. Keep the authored line breaks,
 // link destinations and tooltip values intact in the compiled diagram.
 func (c Columns) Measure(text string, ruler *textmeasure.Ruler, primary *d2fonts.FontFamily) (string, *d2target.TextDimensions) {
+	return c.measure(text, false, ruler, primary)
+}
+
+func (c Columns) MeasureHeading(heading Heading, ruler *textmeasure.Ruler, primary *d2fonts.FontFamily) (string, *d2target.TextDimensions) {
+	return c.measure(heading.Text, true, ruler, primary)
+}
+
+func (c Columns) measure(text string, bold bool, ruler *textmeasure.Ruler, primary *d2fonts.FontFamily) (string, *d2target.TextDimensions) {
 	measure := func(s string) *d2target.TextDimensions {
-		return d2graph.GetTextDimensions(nil, ruler, &d2target.MText{Text: s, FontSize: FontSize}, primary)
+		return d2graph.GetTextDimensions(nil, ruler, &d2target.MText{Text: s, FontSize: FontSize, IsBold: bold}, primary)
 	}
 	dims := measure(text)
 	if c.limit == 0 || dims == nil || dims.Width <= c.limit {
@@ -70,16 +78,21 @@ func FitSequence(d *d2target.Diagram, width, pad int64, enabled, native bool, ru
 	rows := New(d.Shapes).Rows
 	// Native exports also print connection metadata and Markdown link
 	// titles. A link on the object itself disables links inside its label.
-	var rich []*d2target.Text
-	collect := func(t *d2target.Text, link string) {
+	type richLabel struct {
+		text  *d2target.Text
+		owner *d2target.Connection
+	}
+	var rich []richLabel
+	var owners []*d2target.Connection
+	collect := func(t *d2target.Text, link string, owner *d2target.Connection) {
 		if t.Language == "markdown" && link == "" && strings.Contains(t.Label, "[") {
-			rich = append(rich, t)
+			rich = append(rich, richLabel{t, owner})
 		}
 	}
 	for i := range d.Shapes {
 		s := &d.Shapes[i]
 		if s.SequenceRole == "" || s.Opacity != 0 {
-			collect(&s.Text, s.Link)
+			collect(&s.Text, s.Link, nil)
 		}
 	}
 	for i := range d.Connections {
@@ -87,7 +100,10 @@ func FitSequence(d *d2target.Diagram, width, pad int64, enabled, native bool, ru
 		if c.SequenceRole != "" && c.Opacity == 0 {
 			continue
 		}
-		collect(&c.Text, c.Link)
+		collect(&c.Text, c.Link, c)
+		if enabled && native && (c.Tooltip != "" || c.PrettyLink != "") {
+			owners = append(owners, c)
+		}
 		for _, text := range []string{c.Tooltip, c.PrettyLink} {
 			if text != "" {
 				d.SequenceWidth = width
@@ -123,7 +139,8 @@ func FitSequence(d *d2target.Diagram, width, pad int64, enabled, native bool, ru
 	}
 	if native {
 		mono := d.ResolveFontFamily("mono")
-		for _, t := range rich {
+		for _, label := range rich {
+			t := label.text
 			family := d.ResolveFontFamily(t.FontFamily)
 			md, err := textmeasure.LayoutMarkdown(t.Label, ruler, &family, &mono, t.FontSize)
 			if err != nil {
@@ -132,8 +149,19 @@ func FitSequence(d *d2target.Diagram, width, pad int64, enabled, native bool, ru
 			for _, p := range md.Primitives {
 				if p.LinkTitle != "" && textmeasure.SafeMarkdownLink(p.Link) != "" {
 					measure(p.LinkTitle)
+					if label.owner != nil {
+						owners = append(owners, label.owner)
+						label.owner = nil
+					}
 				}
 			}
+		}
+	}
+	var index MessageIndex
+	for _, c := range owners {
+		if heading := index.Heading(d, c); heading.Text != "" {
+			_, dims := layout.MeasureHeading(heading, ruler, &primary)
+			maxWidth = max(maxWidth, dims.Width)
 		}
 	}
 	if maxWidth == 0 {

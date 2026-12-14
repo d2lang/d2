@@ -67,6 +67,9 @@ func (b *builder) compileLinkRegions() error {
 		if err != nil {
 			return err
 		}
+		if targetShape.IsHiddenSequenceNote() {
+			continue
+		}
 		if err := b.addLinkRegion(object, region); err != nil {
 			return err
 		}
@@ -79,7 +82,7 @@ func (b *builder) compileLinkRegions() error {
 			if row.Tooltip {
 				field = "tooltip"
 			}
-			if err := b.addAppendixItem(fmt.Sprintf("shape[%d] %q", row.Shape, b.diagram.Shapes[row.Shape].ID), field, row.Text); err != nil {
+			if err := b.addAppendixItem(fmt.Sprintf("shape[%d] %q", row.Shape, b.diagram.Shapes[row.Shape].ID), field, row.Text, nil); err != nil {
 				return err
 			}
 		}
@@ -102,10 +105,10 @@ func (b *builder) compileLinkRegions() error {
 		if connection.SequenceRole != "" && connection.Opacity == 0 {
 			continue
 		}
-		if err := b.addAppendixItem(fmt.Sprintf("connection[%d] %q", index, connection.ID), "tooltip", connection.Tooltip); err != nil {
+		if err := b.addAppendixItem(fmt.Sprintf("connection[%d] %q", index, connection.ID), "tooltip", connection.Tooltip, &connection); err != nil {
 			return err
 		}
-		if err := b.addAppendixItem(fmt.Sprintf("connection[%d] %q", index, connection.ID), "prettyLink", connection.PrettyLink); err != nil {
+		if err := b.addAppendixItem(fmt.Sprintf("connection[%d] %q", index, connection.ID), "prettyLink", connection.PrettyLink, &connection); err != nil {
 			return err
 		}
 	}

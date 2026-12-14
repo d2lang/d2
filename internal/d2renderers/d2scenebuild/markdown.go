@@ -183,7 +183,7 @@ func (b *builder) buildMarkdownLabelFor(
 		if !linkBox.Valid {
 			continue
 		}
-		if err := b.addMarkdownLinkRegion(object, index, link, primitive.LinkTitle, linkBox.Translate(d2scene.Point{X: topLeft.X, Y: topLeft.Y}).Box()); err != nil {
+		if err := b.addMarkdownLinkRegion(c, object, index, link, primitive.LinkTitle, linkBox.Translate(d2scene.Point{X: topLeft.X, Y: topLeft.Y}).Box()); err != nil {
 			return nil, err
 		}
 	}
@@ -431,7 +431,7 @@ func markdownEstimatedAdvance(text string, fontSize float64) float64 {
 	return math.Max(1, float64(count)*fontSize*.6)
 }
 
-func (b *builder) addMarkdownLinkRegion(object string, primitiveIndex int, link, title string, box d2scene.Box) error {
+func (b *builder) addMarkdownLinkRegion(c *d2target.Connection, object string, primitiveIndex int, link, title string, box d2scene.Box) error {
 	if b.options.LinkBudget.MaxRegions <= 0 || b.options.LinkBudget.MaxStringBytes <= 0 {
 		return invalidField("options", "linkBudget", b.options.LinkBudget, "must provide positive MaxRegions and MaxStringBytes for Markdown links")
 	}
@@ -446,7 +446,7 @@ func (b *builder) addMarkdownLinkRegion(object string, primitiveIndex int, link,
 	if err := b.addLinkRegion(metadataObject, d2scene.LinkRegion{Box: box, URL: link, Tooltip: title}); err != nil {
 		return err
 	}
-	if err := b.addAppendixItem(metadataObject, "linkTitle", title); err != nil {
+	if err := b.addAppendixItem(metadataObject, "linkTitle", title, c); err != nil {
 		b.links = b.links[:startLinks]
 		b.linkBytes = startBytes
 		return err

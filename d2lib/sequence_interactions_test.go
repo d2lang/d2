@@ -1,0 +1,65 @@
+package d2lib
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/d2lang/d2/d2renderers/d2svg"
+	"github.com/d2lang/d2/d2target"
+)
+
+func TestSequenceInvisiblePageHitArea(t *testing.T) {
+	d, _, _ := sequenceAtWidth(t, `shape: sequence-diagram
+User -> API: Submit
+API.hold: Manual review {
+  shape: page
+  style.opacity: 0
+  tooltip: Check audit log
+  link: https://example.org/audit
+}
+API -> User: Receipt {link: https://example.org/receipt}`, CompileOptions{})
+	var page *d2target.Shape
+	for i := range d.Shapes {
+		if d.Shapes[i].SequenceRole == "note" {
+			page = &d.Shapes[i]
+		}
+	}
+	require.NotNil(t, page)
+	require.Equal(t, "https://example.org/audit", page.Link)
+	start, end := d.BoundingBox()
+	// Reuse the target as a player would when a page fades in or out.
+	for _, opacity := range []float64{0, .4, 1, 0} {
+		page.Opacity = opacity
+		svg, err := d2svg.Render(d, nil)
+		require.NoError(t, err)
+		require.Contains(t, string(svg), "https://example.org/receipt")
+		for _, value := range []string{page.Link, page.Tooltip, page.Label} {
+			require.Equal(t, opacity != 0, strings.Contains(string(svg), value), value)
+		}
+		tl, br := d.BoundingBox()
+		require.Equal(t, start, tl)
+		require.Equal(t, end, br)
+	}
+}
+
+func TestSequenceLinkedCaptionColor(t *testing.T) {
+	theme := int64(200)
+	d, _, _ := sequenceAtWidth(t, `shape: sequence-diagram
+User -> API: Request
+User -- API: Wait {link: https://example.org/wait}
+API -> User: Download {link: https://example.org/report}
+API -> User: Reply {link: https://example.org/reply; style.stroke-dash: 4}
+API -> User: Custom {link: https://example.org/custom; style.font-color: "#ffecb8"}`, CompileOptions{ThemeID: &theme})
+	svg, err := d2svg.Render(d, nil)
+	require.NoError(t, err)
+	for name, fill := range map[string]string{"Wait": "#BAC2DE", "Reply": "#BAC2DE", "Download": "#CDD6F4", "Custom": "#ffecb8"} {
+		prefix, _, found := strings.Cut(string(svg), ">"+name+"</text>")
+		require.True(t, found, name)
+		tag := prefix[strings.LastIndex(prefix, "<text "):]
+		require.Contains(t, tag, "text-underline")
+		require.Contains(t, tag, `fill="`+fill+`"`)
+		require.NotContains(t, tag, "text-link")
+	}
+}

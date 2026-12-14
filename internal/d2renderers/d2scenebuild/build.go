@@ -173,6 +173,7 @@ type builder struct {
 	linkBytes           int
 	appendixMarkers     map[int]appendixplan.Numbers
 	appendixItems       []appendixItem
+	appendixMessages    appendixplan.MessageIndex
 	appendixStringBytes int
 	fontRunes           int
 	fontCoverageChecks  int64

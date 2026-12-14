@@ -337,3 +337,29 @@ func TestLinkRegionBoxesRemainFiniteAtLargeValidCoordinates(t *testing.T) {
 		t.Fatalf("non-finite large link box: %+v", box)
 	}
 }
+
+func TestSequenceNoteAndMessageLinks(t *testing.T) {
+	d := metadataDiagram()
+	d.Shapes = d.Shapes[:1]
+	d.Shapes[0].SequenceRole = "note"
+	c := &d.Connections[0]
+	c.SequenceRole, c.Color = "message", "#ffecb8"
+	for _, opacity := range []float64{0, .4, 1} {
+		d.Shapes[0].Opacity = opacity
+		doc, err := Build(context.Background(), d, Options{LinkBudget: LinkBudget{MaxRegions: 2, MaxStringBytes: 1000}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 1
+		if opacity != 0 {
+			n++
+		}
+		if len(doc.Links) != n || doc.Links[n-1].URL != c.Link {
+			t.Fatalf("opacity %g, links = %#v", opacity, doc.Links)
+		}
+		run := findMetadataSceneNode(doc.Root, "edge:label:0").Primitive.(d2scene.TextRun)
+		if !run.Underline || run.Fill != (d2scene.SolidPaint{Color: color.NRGBA{R: 255, G: 236, B: 184, A: 255}}) {
+			t.Fatalf("linked message should keep its own color and underline, got %#v", run)
+		}
+	}
+}

@@ -184,3 +184,15 @@ func (s *Shape) OverlaySequenceCaption(shapes []Shape, sketch bool) bool {
 	}
 	return false
 }
+
+// IsHiddenSequenceNote reports whether a page reserves time but has no visible
+// content or interactive region in this frame.
+func (s *Shape) IsHiddenSequenceNote() bool {
+	return s.SequenceRole == "note" && s.Opacity == 0
+}
+
+// UsesLinkColor keeps sequence messages and waits in the caption's own color.
+// An underline still identifies the link on light and dark backgrounds.
+func (c *Connection) UsesLinkColor() bool {
+	return c.Link != "" && c.SequenceRole != "message"
+}
