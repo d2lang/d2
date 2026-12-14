@@ -109,5 +109,9 @@
 # from 13,321,328 raw / 4,476,403 Brotli at da8866f to 13,352,541 raw /
 # 4,487,910 Brotli at 1239e99. Allow the final wide-cell and shallow
 # turn fixes while keeping the existing compressed download limit.
-raw 13365000
-brotli 4500000
+# Sequence events during transit, crossed messages, shared notes and
+# selected-board fitting bring the TinyGo d2.3 build at c280ae5 to
+# 13,392,472 raw / 4,504,178 Brotli. Keep the new allowance below 0.1%
+# over the measured raw module and 0.15% over the compressed module.
+raw 13405000
+brotli 4510000
