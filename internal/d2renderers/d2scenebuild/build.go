@@ -491,7 +491,7 @@ func (b *builder) preflightConnection(connection d2target.Connection) error {
 			return err
 		}
 	}
-	if (connection.Tooltip != "" || connection.Link != "") && !connection.HasLabel() {
+	if (connection.Tooltip != "" || connection.Link != "") && !connection.HasLabel() && connection.SequenceRole != "message" {
 		return unsupported(object, "link/tooltip metadata without a label (the box-only link representation cannot encode route hit geometry)")
 	}
 	if connection.HasLabel() {

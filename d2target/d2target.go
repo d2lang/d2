@@ -1777,6 +1777,25 @@ func ToArrowhead(arrowheadType string, filled *bool) Arrowhead {
 	}
 }
 
+// ProjectedBounds projects the arrowhead onto both axes using the direction
+// of its final leg. Layout and native link regions use the same tip geometry.
+func (head Arrowhead) ProjectedBounds(a, b *geo.Point, stroke float64) (lo, hi geo.Point, ok bool) {
+	w, h := head.Dimensions(stroke)
+	if w == 0 && h == 0 {
+		return lo, hi, false
+	}
+	length := math.Hypot(b.X-a.X, b.Y-a.Y)
+	if length == 0 {
+		return lo, hi, false
+	}
+	dx, dy := (b.X-a.X)/length, (b.Y-a.Y)/length
+	x, y := b.X-dx*w, b.Y-dy*w
+	rx, ry := math.Abs(dy)*h/2, math.Abs(dx)*h/2
+	lo = geo.Point{X: min(b.X, x) - rx, Y: min(b.Y, y) - ry}
+	hi = geo.Point{X: max(b.X, x) + rx, Y: max(b.Y, y) + ry}
+	return lo, hi, true
+}
+
 func (arrowhead Arrowhead) Dimensions(strokeWidth float64) (width, height float64) {
 	var baseWidth, baseHeight float64
 	var widthMultiplier, heightMultiplier float64

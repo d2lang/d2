@@ -846,6 +846,11 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 		openMotionViewport(writer, c)
 		defer writer.buf.WriteString("</svg>")
 	}
+	if connection.SequenceRole == "message" && connection.Link != "" && !connection.HasLabel() {
+		// With no caption or ordinal, only the painted mark carries the link.
+		fmt.Fprint(writer, svg.OpenElement("a", svg.HrefAttributes(connection.Link)...))
+		defer writer.buf.WriteString("</a>")
+	}
 	classes := []string{base64.URLEncoding.EncodeToString([]byte(svg.EscapeText(connection.ID)))}
 	classes = append(classes, connection.Classes...)
 	opacityStyle := ""

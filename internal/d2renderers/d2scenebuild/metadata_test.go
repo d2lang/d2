@@ -381,3 +381,56 @@ func TestHiddenSequenceRegions(t *testing.T) {
 		t.Fatalf("hidden link validation: %v", err)
 	}
 }
+
+func TestUncaptionedSequenceTargets(t *testing.T) {
+	for _, mark := range []string{"icon", "wait", "arrow", "reverse", "self"} {
+		t.Run(mark, func(t *testing.T) {
+			c := metadataConnection()
+			c.SequenceRole, c.Label, c.LabelWidth, c.LabelHeight = "message", "", 0, 0
+			switch mark {
+			case "icon":
+				c.IconShape, c.IconPosition = d2target.ShapeDiamond, "INSIDE_MIDDLE_CENTER"
+			case "arrow":
+				c.DstArrow = d2target.TriangleArrowhead
+				c.Route[1].Y += 90
+			case "reverse":
+				c.SrcArrow = d2target.TriangleArrowhead
+				c.Route[0].Y += 90
+			case "self":
+				c.DstArrow = d2target.TriangleArrowhead
+				c.Route = append(c.Route, &geo.Point{X: 300, Y: 250}, &geo.Point{X: 100, Y: 250})
+			}
+			d := d2target.NewDiagram()
+			d.Shapes = []d2target.Shape{metadataShape("a", 0, "", "")}
+			d.Connections = []d2target.Connection{c}
+			opts := Options{LinkBudget: LinkBudget{MaxRegions: 1, MaxStringBytes: 128}}
+			doc, err := Build(t.Context(), d, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(doc.Links) != 1 || doc.Links[0].URL != c.Link || doc.Links[0].Tooltip != c.Tooltip {
+				t.Fatalf("lost message metadata: %+v", doc.Links)
+			}
+			box := doc.Links[0].Box
+			switch mark {
+			case "icon":
+				at, size := c.GetIconPosition(), float64(c.IconSize())
+				if box != (d2scene.Box{X: at.X, Y: at.Y, Width: size, Height: size}) {
+					t.Fatalf("target misses icon: %+v", box)
+				}
+			case "wait":
+				if box.X != 100 || box.Width != 200 || box.Height != c.StrokeWidth || box.Y+box.Height/2 != 125 {
+					t.Fatalf("target misses wait: %+v", box)
+				}
+			default:
+				tip := c.Route[len(c.Route)-1]
+				if mark == "reverse" {
+					tip = c.Route[0]
+				}
+				if box.Width > 30 || box.Height > 30 || tip.X < box.X || tip.X > box.X+box.Width || tip.Y < box.Y || tip.Y > box.Y+box.Height {
+					t.Fatalf("target %+v should cover only the arrowhead at %+v", box, tip)
+				}
+			}
+		})
+	}
+}

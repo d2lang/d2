@@ -115,20 +115,9 @@ func arrowheadObstacles(obstacles []captionObstacle, c *d2target.Connection, i i
 	return obstacles
 }
 
-// Project the arrowhead onto both axes using the direction of its final leg.
 func arrowheadBounds(a, b *geo.Point, head d2target.Arrowhead, stroke float64) (bounds, bool) {
-	w, h := head.Dimensions(stroke)
-	if w == 0 && h == 0 {
-		return bounds{}, false
-	}
-	length := math.Hypot(b.X-a.X, b.Y-a.Y)
-	if length == 0 {
-		return bounds{}, false
-	}
-	dx, dy := (b.X-a.X)/length, (b.Y-a.Y)/length
-	x, y := b.X-dx*w, b.Y-dy*w
-	rx, ry := math.Abs(dy)*h/2, math.Abs(dx)*h/2
-	return bounds{min(b.X, x) - rx, min(b.Y, y) - ry, max(b.X, x) + rx, max(b.Y, y) + ry}, true
+	lo, hi, ok := head.ProjectedBounds(a, b, stroke)
+	return bounds{lo.X, lo.Y, hi.X, hi.Y}, ok
 }
 
 func messageObstacles(obstacles []captionObstacle, c *d2target.Connection, i int) []captionObstacle {

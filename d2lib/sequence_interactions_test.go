@@ -109,3 +109,16 @@ API -> Client: Receipt`, CompileOptions{})
 		require.Contains(t, string(out), href+`>`, name)
 	}
 }
+
+func TestSequenceUncaptionedSVGLinks(t *testing.T) {
+	d, _, _ := sequenceAtWidth(t, `shape: sequence-diagram
+shape.numbered: false
+Shop -> Bank: Pay
+Shop -- Bank: "" {icon.shape: diamond; link: https://example.org/status}
+Bank -> Shop: "" {link: https://example.org/receipt}`, CompileOptions{})
+	out, err := d2svg.Render(d, nil)
+	require.NoError(t, err)
+	for _, name := range []string{"status", "receipt"} {
+		require.Equal(t, 1, strings.Count(string(out), `<a href="https://example.org/`+name+`"`))
+	}
+}

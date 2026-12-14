@@ -153,20 +153,42 @@ func (b *builder) connectionLinkRegion(object string, connection d2target.Connec
 	if err := validateLinkTooltipSecurity(object, connection.Link, connection.Tooltip); err != nil {
 		return d2scene.LinkRegion{}, err
 	}
+	urlValue, target := linkDestination(connection.Link)
+	region := d2scene.LinkRegion{URL: urlValue, Tooltip: connection.Tooltip, Target: target}
+	if connection.SequenceRole == "message" && !connection.HasLabel() {
+		// An unnumbered message or a wait can have a visible icon
+		// without any label. Use the icon itself as the target.
+		if p := connection.GetIconPosition(); p != nil {
+			size := float64(connection.IconSize())
+			region.Box = d2scene.Box{X: p.X, Y: p.Y, Width: size, Height: size}
+			return region, nil
+		}
+		// A single rectangular annotation must not include the empty
+		// area inside a loop or under a slanted message. Use its tip.
+		r := connection.Route
+		a, z, head := r[len(r)-2], r[len(r)-1], connection.DstArrow
+		if head == d2target.NoArrowhead {
+			a, z, head = r[1], r[0], connection.SrcArrow
+		}
+		if lo, hi, ok := head.ProjectedBounds(a, z, connection.StrokeWidth); ok {
+			region.Box = d2scene.Box{X: lo.X, Y: lo.Y, Width: hi.X - lo.X, Height: hi.Y - lo.Y}
+		} else if len(r) == 2 && a.Y == z.Y {
+			// A plain wait is itself a horizontal rule.
+			region.Box = d2scene.Box{X: min(a.X, z.X), Y: a.Y - connection.StrokeWidth/2, Width: math.Abs(a.X - z.X), Height: connection.StrokeWidth}
+		} else {
+			return d2scene.LinkRegion{}, unsupported(object, "link/tooltip metadata without a visible message mark")
+		}
+		return region, nil
+	}
 	topLeft := connection.GetLabelTopLeft()
 	if topLeft == nil {
 		return d2scene.LinkRegion{}, invalidField(object, "labelPosition", connection.LabelPosition, "does not resolve to a finite metadata hit region")
 	}
-	urlValue, target := linkDestination(connection.Link)
-	return d2scene.LinkRegion{
-		// Only the rounded connection-label box is interactive; the route, arrows,
-		// endpoint labels, and icon are not.
-		Box: d2scene.Box{
-			X: math.Round(topLeft.X), Y: math.Round(topLeft.Y),
-			Width: float64(connection.LabelWidth), Height: float64(connection.LabelHeight),
-		},
-		URL: urlValue, Tooltip: connection.Tooltip, Target: target,
-	}, nil
+	region.Box = d2scene.Box{
+		X: math.Round(topLeft.X), Y: math.Round(topLeft.Y),
+		Width: float64(connection.LabelWidth), Height: float64(connection.LabelHeight),
+	}
+	return region, nil
 }
 
 func validateLinkTooltipSecurity(object, link, tooltip string) error {
