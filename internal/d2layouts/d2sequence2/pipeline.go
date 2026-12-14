@@ -6,14 +6,16 @@ import (
 
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
 
 // Check neighboring parts of an upload or a sequence of immediate
 // replies. Only move the lanes, never the times of the endpoints.
 func (d *diagram) clearFlights(pass int) (bool, error) {
-	adjusted := false
+	adjusted, err := d.clearDuringFlight(pass)
+	if err != nil {
+		return false, err
+	}
 	for _, it := range d.timeline {
 		e := it.edge
 		prev := it.previous
@@ -79,23 +81,12 @@ func (d *diagram) clearFlights(pass int) (bool, error) {
 // Test wider lanes on copies so the search cannot move any actual
 // endpoint. Pixel rounding is checked again after the lanes settle.
 func pipelineClearance(upper, lower d2target.Connection, turn bool) (int, bool) {
-	var tips [2]*geo.Point
-	var right [2]float64
-	for i, c := range []*d2target.Connection{&upper, &lower} {
-		a, b := *c.Route[0], *c.Route[1]
-		c.Route = []*geo.Point{&a, &b}
-		tips[i] = &b
-		if a.X > b.X {
-			tips[i] = &a
-		}
-		right[i] = tips[i].X
-	}
+	moveFirst, moveSecond := flightTrial(&upper), flightTrial(&lower)
 	a, b := upper.Route[0], upper.Route[1]
 	limit := int(math.Ceil(2 * math.Abs(b.X-a.X)))
 	extra := sort.Search(limit, func(n int) bool {
-		for i, tip := range tips {
-			tip.X = right[i] + float64(n)
-		}
+		moveFirst(float64(n))
+		moveSecond(float64(n))
 		return separated(&upper, &lower, turn)
 	})
 	return extra, extra < limit
@@ -193,8 +184,11 @@ func separated(upper, lower *d2target.Connection, turn bool) bool {
 		return false
 	}
 	var first, second [5]captionObstacle
-	top := messageObstacles(first[:0], upper, 0)
-	bottom := messageObstacles(second[:0], lower, 0)
+	return obstaclesClear(messageObstacles(first[:0], upper, 0), messageObstacles(second[:0], lower, 0), turn)
+}
+
+// For a turn or crossing, either label may lie above the other wire.
+func obstaclesClear(top, bottom []captionObstacle, turn bool) bool {
 	for i, x := range top {
 		for j, y := range bottom {
 			if i == 0 && j == 0 || x.minX >= y.maxX || y.minX >= x.maxX {

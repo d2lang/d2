@@ -19,6 +19,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/color"
 	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
+	"github.com/d2lang/d2/internal/sequencetiming"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -105,6 +106,7 @@ type diagram struct {
 	depth                                             map[*d2graph.Object]int
 	spanStart, spanEnd                                map[*d2graph.Object]int
 	timeline                                          []*item
+	duringFlight                                      []flightPair
 	emptySpans                                        map[*d2graph.Object]float64
 	frameTop, frameBottom                             map[*d2graph.Object]float64
 	frameTitleGap                                     map[*d2graph.Object]float64
@@ -383,7 +385,25 @@ func (d *diagram) buildTimeline() error {
 	}
 	var arrivals []pendingArrival
 	events := append(d.events[:len(d.events):len(d.events)], d.checkpoints...)
-	for _, entry := range d2graph.SequenceTimeline(edges, events, d.spans, d.groups) {
+	timeline := d2graph.SequenceTimeline(edges, events, d.spans, d.groups)
+	// A variable-height loop can change whether a later item lands
+	// before, at, or after a pending delivery.
+	for _, e := range edges {
+		if e.VerticalGap == nil || d.owner[e.Src] != d.owner[e.Dst] || !sequencetiming.VariableLoop(e) {
+			continue
+		}
+		var conflict error
+		sequencetiming.Check(timeline, d.rank, selfDrop, func(key *d2ast.Key, msg string) {
+			if conflict == nil {
+				conflict = timelineError(key, msg)
+			}
+		})
+		if conflict != nil {
+			return conflict
+		}
+		break
+	}
+	for _, entry := range timeline {
 		if o := entry.Object; o != nil && o.SequenceNoteContinuation {
 			if len(d.timeline) == 0 || !d.timeline[len(d.timeline)-1].object.IsSequenceDiagramNote() {
 				return fmt.Errorf("missing first page for shared note %s", o.AbsID())
@@ -397,6 +417,9 @@ func (d *diagram) buildTimeline() error {
 		}
 		d.timeline = append(d.timeline, it)
 		if o := entry.Object; o != nil {
+			if len(arrivals) > 0 && o.IsSequenceDiagramEvent() {
+				d.connectEvent(it, arrivals)
+			}
 			switch {
 			case o.IsSequenceDiagramGroup() || o.IsSequenceDiagramBranch():
 				// Empty frames have their own timeline slot, with no

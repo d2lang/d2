@@ -217,7 +217,7 @@ func (c *compiler) compileIR(ast *d2ast.Map, m *d2ir.Map) (*d2graph.Graph, error
 	if ast != nil {
 		g.BoardRange = ast.Range
 	}
-	c.compileBoard(g, m)
+	c.compileBoard(g, m, nil)
 	if c.stopped() {
 		return nil, c.fatalErr
 	}
@@ -251,7 +251,7 @@ func (c *compiler) compileIR(ast *d2ast.Map, m *d2ir.Map) (*d2graph.Graph, error
 	return g, nil
 }
 
-func (c *compiler) compileBoard(g *d2graph.Graph, ir *d2ir.Map) *d2graph.Graph {
+func (c *compiler) compileBoard(g *d2graph.Graph, ir *d2ir.Map, base *d2graph.Graph) *d2graph.Graph {
 	if c.stopped() {
 		return g
 	}
@@ -284,7 +284,7 @@ func (c *compiler) compileBoard(g *d2graph.Graph, ir *d2ir.Map) *d2graph.Graph {
 	if c.stopped() {
 		return g
 	}
-	c.compileSequenceDiagrams(g)
+	c.compileSequenceDiagrams(g, base)
 	// Width on a cross depends on whether its endpoint is a lifetime event.
 	if c.authored != nil {
 		for _, edge := range g.Edges {
@@ -460,6 +460,12 @@ func (c *compiler) compileBoardsField(g *d2graph.Graph, ir *d2ir.Map, fieldName 
 	if boards.Map() == nil {
 		return
 	}
+	// A shared note can outlive its first participant. Follow the same
+	// inheritance as the IR so its surviving pages can find the source.
+	var base *d2graph.Graph
+	if fieldName == "steps" || fieldName == "scenarios" {
+		base = g
+	}
 	for _, f := range boards.Map().Fields {
 		if c.stopped() {
 			return
@@ -487,7 +493,7 @@ func (c *compiler) compileBoardsField(g *d2graph.Graph, ir *d2ir.Map, fieldName 
 		if _, authored := c.warningBoards[g]; authored {
 			c.warningBoards[g2] = m
 		}
-		c.compileBoard(g2, m)
+		c.compileBoard(g2, m, base)
 		if c.stopped() {
 			return
 		}
@@ -511,11 +517,14 @@ func (c *compiler) compileBoardsField(g *d2graph.Graph, ir *d2ir.Map, fieldName 
 			frame := d2graph.NewGraph()
 			frame.Parent, frame.Name = g2, g2.Name
 			frame.AST, frame.BaseAST = g2.AST, g2.BaseAST
-			c.compileBoard(frame, sample)
+			c.compileBoard(frame, sample, base)
 			if f.Primary() != nil {
 				c.compileLabel(&frame.Root.Attributes, f)
 			}
 			g2.TweenFrames = append(g2.TweenFrames, frame)
+		}
+		if fieldName == "steps" && f.Map() != nil {
+			base = g2
 		}
 	}
 }
@@ -583,6 +592,7 @@ type pendingSequenceEdge struct {
 
 type compiler struct {
 	sequenceEdges       []pendingSequenceEdge
+	sequenceNoteSources map[*d2graph.Object]sequenceNoteSource
 	ownedRoot           bool
 	sequenceScopes      map[string][]d2ast.String
 	sequenceClassValues d2ir.SequenceShapeCache

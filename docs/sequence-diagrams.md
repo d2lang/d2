@@ -128,6 +128,10 @@ Deleting or suspending the only message to `Worker.job` also removes the
 activation that the message created. Declare `Worker.job` separately to keep
 the bar. A reply or a nested event also keeps it on the timeline.
 
+If the only mention of an actor is a message to `Worker.create`, removing
+that message removes the actor too. Declare `Worker` separately to keep
+its lane visible even when the creation message is suspended.
+
 Suspending or deleting a frame hides the messages and notes it declares,
 including those that refer to a participant outside the frame with `_`.
 Other occurrences of the same imported frame keep their own contents.
@@ -257,6 +261,49 @@ name. Parts must leave and arrive in order, with no ties or overtaking.
 D2 can widen the space between actors to keep captions clear. If the
 parts are still too close together, move the gap closer to zero or
 shorten the captions.
+
+### Events during delivery
+
+A local event can occur while a message is traveling. In this
+[timeout](examples/sequence-v2/timeout.d2), the client gives up halfway
+through the return trip. It discards the result after delivery.
+
+```d2
+shape: sequence-diagram
+horizontal-gap: 72
+Client -> Server: Fetch
+Server -> Client: Result {height: 180; vertical-gap: -90}
+Client.limit: Timeout {shape: diamond}
+Client -> Client: Discard
+```
+
+![The client times out before receiving the result](examples/sequence-v2/timeout.svg)
+
+D2 can widen the space between lanes to clear the event. If the event
+would cover the arrowhead, leave more time between the event and the
+delivery. A self-call advances time by its full height, including any
+extra space needed for an inline label or labels on the arrowheads.
+
+### Crossed messages
+
+Two participants can send messages before either receives the other’s
+message. In this [order](examples/sequence-v2/crossing.d2), the buyer
+cancels 80 pixels before seeing the shipping confirmation.
+
+```d2
+shape: sequence-diagram
+horizontal-gap: 156
+Buyer -> Store: Order
+Store -> Buyer: Shipped {height: 120; vertical-gap: -80}
+Buyer -> Store: Cancel {height: 120}
+Store -> Buyer: Too late {style.stroke-dash: 3}
+```
+
+![Shipped and Cancel cross between Store and Buyer](examples/sequence-v2/crossing.svg)
+
+Use opposite directions between the same endpoints, including activation
+names. Give both messages a positive height. Use distinct send times and
+distinct arrival times. A flat reply can leave as soon as its request arrives.
 
 ### Lost messages
 
@@ -559,7 +606,11 @@ either end of the note. A message or other timeline item between the pages
 keeps them separate, as does a frame or branch boundary.
 
 The first page supplies the text and style. The last explicit `vertical-gap`
-applies after the whole note. To keep two notes separate, give each a label
+applies after the whole note. If a scenario or step hides the first actor,
+the remaining pages keep the original text and style. You can override
+either on the first visible page.
+
+To keep two notes separate, give each a label
 or use different IDs. A second page with its own icon, annotation, tooltip,
 or link also stays separate.
 

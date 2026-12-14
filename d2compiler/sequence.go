@@ -483,7 +483,7 @@ func hasExplicitShape(m *d2ir.Map) bool {
 	return shape != nil && shape.Primary() != nil && !shape.PrimaryImplicit()
 }
 
-func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
+func (c *compiler) compileSequenceDiagrams(g, base *d2graph.Graph) {
 	unused := make(map[*d2graph.Object]bool)
 	for _, obj := range append([]*d2graph.Object{g.Root}, g.Objects...) {
 		if obj.SequencePath != nil {
@@ -551,6 +551,9 @@ func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 			obj.Label.Value = ""
 			if obj.SequenceEndpointOnly() {
 				unused[obj] = true
+				if obj.IsImplicitSequenceCreation() {
+					unused[obj.Parent] = true
+				}
 			}
 		}
 		if (obj.IsSequenceDiagramNote() || obj.IsSequenceDiagramEvent() || obj.IsSequenceDiagramActorRepeat()) &&
@@ -569,6 +572,8 @@ func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 	byDiagram := make(map[*d2graph.Object][]*d2graph.Edge)
 	numbers := make(map[*d2graph.Object]int)
 	for _, e := range edges {
+		delete(unused, e.Src)
+		delete(unused, e.Dst)
 		srcDiagram, dstDiagram := e.Src.OuterSequenceDiagram(), e.Dst.OuterSequenceDiagram()
 		if !srcDiagram.IsSequenceDiagramV2() && !dstDiagram.IsSequenceDiagramV2() {
 			continue
@@ -589,8 +594,6 @@ func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 			c.errorf(e.GetAstEdge(), "sequence diagram messages can only connect actors or spans")
 			continue
 		}
-		delete(unused, e.Src)
-		delete(unused, e.Dst)
 		byDiagram[srcDiagram] = append(byDiagram[srcDiagram], e)
 		if near := e.Attributes.LabelPosition; near != nil && !d2ast.LabelPositionsMapping[near.Value].IsEdgePosition() {
 			if c.isImplicitScalar(near) {
@@ -607,21 +610,21 @@ func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 	}
 	if len(c.err.Errors) == 0 {
 		if len(unused) > 0 {
-			pruneSequenceSpans(g, unused)
+			pruneSequenceEndpoints(g, unused)
 		}
 		for _, diagram := range append([]*d2graph.Object{g.Root}, g.Objects...) {
 			if diagram.IsSequenceDiagramV2() {
-				c.validateSequenceTimeline(diagram, byDiagram[diagram])
+				c.validateSequenceTimeline(diagram, byDiagram[diagram], base)
 			}
 		}
 	}
 }
 
 // The IR retains endpoints of deleted and suspended messages. Drop implicit
-// activations with no remaining use before they can reserve rows or affect
-// lifetimes. Objects are created parent first, so a reverse pass preserves
+// activations and actors introduced only by removed creation messages.
+// Objects are created parent first, so a reverse pass preserves
 // the full chain of parents of each surviving message, note or explicit span.
-func pruneSequenceSpans(g *d2graph.Graph, unused map[*d2graph.Object]bool) {
+func pruneSequenceEndpoints(g *d2graph.Graph, unused map[*d2graph.Object]bool) {
 	removed := func(o *d2graph.Object) bool { return unused[o] }
 	for _, o := range slices.Backward(g.Objects) {
 		if unused[o] {
@@ -632,6 +635,9 @@ func pruneSequenceSpans(g *d2graph.Graph, unused map[*d2graph.Object]bool) {
 		if len(o.ChildrenArray) != len(o.Children) {
 			o.ChildrenArray = slices.DeleteFunc(o.ChildrenArray, removed)
 		}
+	}
+	if len(g.Root.ChildrenArray) != len(g.Root.Children) {
+		g.Root.ChildrenArray = slices.DeleteFunc(g.Root.ChildrenArray, removed)
 	}
 	g.Objects = slices.DeleteFunc(g.Objects, removed)
 }

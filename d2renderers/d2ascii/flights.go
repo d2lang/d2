@@ -209,6 +209,9 @@ func (a *ASCIIartist) planSequenceGrid(yOffset int, br *d2target.Point) map[int]
 		return p.from.Y < q.from.Y
 	})
 	bends := make(map[int]flightBend)
+	// Opposite sends on the same two lanes need separate vertical legs.
+	// The centered steps would otherwise merge throughout their overlap.
+	runs := map[[2]float64][]flight{}
 	for len(flights) > 0 {
 		n := 1
 		p := flights[0]
@@ -218,7 +221,18 @@ func (a *ASCIIartist) planSequenceGrid(yOffset int, br *d2target.Point) map[int]
 		if n > 1 {
 			a.pipeline(flights[:n], rows, cols, bends)
 		}
+		runs[[2]float64{p.from.X, p.to.X}] = append(runs[[2]float64{p.from.X, p.to.X}], flights[:n]...)
 		flights = flights[n:]
+	}
+	for endpoints, forward := range runs {
+		if endpoints[0] >= endpoints[1] {
+			continue
+		}
+		backward := runs[[2]float64{endpoints[1], endpoints[0]}]
+		if len(backward) == 0 {
+			continue
+		}
+		a.crossedFlights(forward, backward, rows, cols, bends)
 	}
 	// At a turnaround, give the outgoing leg its own row. When
 	// separating flights, reserve that row before any later delivery
@@ -288,6 +302,103 @@ func (a *ASCIIartist) planSequenceGrid(yOffset int, br *d2target.Point) map[int]
 	return bends
 }
 
+func (a *ASCIIartist) flightCaptionWidth(f flight) float64 {
+	c := &a.diagram.Connections[f.index]
+	if c.Language == "markdown" {
+		return float64(c.LabelWidth)
+	}
+	columns, _ := (asciicanvas.Caption{Text: c.PlainCaption(), DisplayWidth: true}).Size()
+	return float64(columns) * a.fw
+}
+
+// A diagonal can clear an event even when its terminal step runs
+// through the box. Keep the bend on the same side of each event as
+// the original diagonal at that instant, using the expanded grid.
+func (a *ASCIIartist) avoidFlightEvents(bends map[int]flightBend) {
+	var events []*d2target.Shape
+	for i := range a.diagram.Shapes {
+		s := &a.diagram.Shapes[i]
+		if s.SequenceRole == "event" && s.Opacity > 0 {
+			events = append(events, s)
+		}
+	}
+	if len(events) == 0 {
+		return
+	}
+	pad := 2 * a.fw / a.scale
+	for i := range a.diagram.Connections {
+		c := &a.diagram.Connections[i]
+		if !c.IsSlantedMessage() || c.SequenceLost || c.Opacity <= 0 {
+			continue
+		}
+		p, q := c.Route[0], c.Route[1]
+		if p.Y > q.Y {
+			p, q = q, p
+		}
+		left, right := min(p.X, q.X), max(p.X, q.X)
+		lo, hi := left+pad, right-pad
+		for _, s := range events {
+			x, y := float64(s.Pos.X)+float64(s.Width)/2, float64(s.Pos.Y)+float64(s.Height)/2
+			if y <= p.Y || y >= q.Y || x < left-1 || x > right+1 {
+				continue
+			}
+			if p.X+(q.X-p.X)*(y-p.Y)/(q.Y-p.Y) < x {
+				hi = min(hi, float64(s.Pos.X)-pad)
+			} else {
+				lo = max(lo, float64(s.Pos.X+s.Width)+pad)
+			}
+		}
+		b := bends[i]
+		mid := (left + right) / 2
+		if b.elbow != 0 {
+			mid = q.X - b.elbow
+		}
+		if lo <= hi && (mid < lo || mid > hi) {
+			b.elbow = q.X - min(hi, max(lo, mid))
+			bends[i] = b
+		}
+	}
+}
+
+// Flights in each direction arrive in send order, so each pass can
+// skip the deliveries which have already reached the other participant.
+func (a *ASCIIartist) crossedFlights(forward, backward []flight, rows, cols gridGaps, bends map[int]flightBend) {
+	cell := a.fw / a.scale
+	row := a.fh / a.scale
+	for _, f := range forward {
+		for len(backward) > 0 && backward[0].to.Y <= f.from.Y {
+			backward = backward[1:]
+		}
+		for _, b := range backward {
+			if b.from.Y >= f.to.Y {
+				break
+			}
+			for _, p := range []flight{f, b} {
+				if _, ok := bends[p.index]; !ok {
+					bends[p.index] = flightBend{elbow: math.Copysign(3*cell, p.to.X-p.from.X)}
+				}
+			}
+			width := math.Abs(bends[f.index].elbow) + math.Abs(bends[b.index].elbow) + 3*cell
+			// When the second send arrives first, its caption sits
+			// between the two bends while the first wire is still live.
+			if (f.from.Y < b.from.Y) != (f.to.Y < b.to.Y) {
+				inner := f
+				if b.from.Y > f.from.Y {
+					inner = b
+				}
+				width += a.flightCaptionWidth(inner)
+			}
+			a.reserveRun(cols, f.from.X, f.to.X, width-(f.to.X-f.from.X))
+			for _, pair := range [][2]float64{{f.from.Y, b.from.Y}, {f.to.Y, b.to.Y}} {
+				if pair[0] != pair[1] && math.Abs(pair[0]-pair[1]) < row {
+					y := max(pair[0], pair[1])
+					rows[y] = max(rows[y], int(math.Ceil(row)))
+				}
+			}
+		}
+	}
+}
+
 // The first part turns closest to the receiver. Each subsequent part
 // passes beside it. Peak concurrency bounds the width.
 func (a *ASCIIartist) pipeline(run []flight, rows, cols gridGaps, bends map[int]flightBend) {
@@ -298,13 +409,7 @@ func (a *ASCIIartist) pipeline(run []flight, rows, cols gridGaps, bends map[int]
 			first++
 		}
 		depth = max(depth, i-first+1)
-		c := &a.diagram.Connections[run[i].index]
-		w := float64(c.LabelWidth)
-		if c.Language != "markdown" {
-			columns, _ := (asciicanvas.Caption{Text: c.PlainCaption(), DisplayWidth: true}).Size()
-			w = float64(columns) * a.fw
-		}
-		width = max(width, w)
+		width = max(width, a.flightCaptionWidth(run[i]))
 	}
 	// A batch of 'depth' sends needs at most depth-1 additional columns
 	// for the previous batch's remaining deliveries.

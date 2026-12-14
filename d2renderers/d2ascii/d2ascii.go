@@ -287,6 +287,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		tl.Y = 0
 	}
 	bends := a.planSequenceGrid(yOffset, &br)
+	a.avoidFlightEvents(bends)
 	diagram = &a.diagram
 	w := int(math.Ceil(float64(br.X - tl.X)))
 	h := int(math.Ceil(float64(br.Y - tl.Y)))

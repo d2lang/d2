@@ -56,6 +56,10 @@ func (d *diagram) connectFlights(it *item, arrivals []pendingArrival) {
 	closest := math.Inf(-1)
 	for _, pending := range arrivals {
 		from, turn := pending.part.edge.SequenceEndpoints()
+		if pending.remaining > 0 && it.drop > 0 && start == turn && to == from {
+			d.duringFlight = append(d.duringFlight, flightPair{pending.part, it})
+			it.captionBelow = it.edge.Attributes.LabelPosition == nil
+		}
 		if pending.remaining > 0 && it.drop > 0 && start == from && to == turn {
 			it.previous = pending.part
 		}

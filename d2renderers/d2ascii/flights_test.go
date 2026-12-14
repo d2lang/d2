@@ -172,3 +172,101 @@ save: Commit {
 		}
 	}
 }
+
+func TestSequenceCrossedFlights(t *testing.T) {
+	for _, pair := range [][2]string{{"Store -> Buyer", "Buyer -> Store"}, {"Buyer <- Store", "Store <- Buyer"}} {
+		board := compileSequence(t, fmt.Sprintf(`shape: sequence-diagram
+Buyer; Store
+%s: Shipped {height: 120; vertical-gap: -80}
+%s: Cancel {height: 120}`, pair[0], pair[1]))
+		for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+			for range 2 {
+				out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: mode})
+				if err != nil {
+					t.Fatal(err)
+				}
+				text := string(out)
+				left, right, bar := "◀", "▶", "│"
+				if mode == d2ascii.ASCII {
+					left, right, bar = "<", ">", "|"
+				}
+				start, end := strings.Index(text, "1. Shipped"), strings.Index(text, "2. Cancel")
+				if start < 0 || end < 0 || strings.Index(text, left) <= start || strings.Index(text, right) <= strings.Index(text, left) || end <= strings.Index(text, right) {
+					t.Fatalf("missing or out-of-order delivery:\n%s", text)
+				}
+				distinct := false
+				for _, line := range strings.Split(text[start:end], "\n") {
+					if strings.Count(line, bar) == 4 {
+						distinct = true
+					}
+				}
+				if !distinct {
+					t.Fatalf("vertical legs merged:\n%s", text)
+				}
+				slices.Reverse(board.Connections)
+			}
+		}
+	}
+}
+
+func TestSequenceLocalEventDuringDelivery(t *testing.T) {
+	for _, send := range []string{"A -> C", "C <- A", "C -> A", "A <- C"} {
+		for _, gap := range []int{60, 240} {
+			board := compileSequence(t, fmt.Sprintf(`shape: sequence-diagram
+A; B; C
+%s: Data {height: 300; vertical-gap: -%d}
+B.x: Timeout {shape: rectangle}
+C -> A: Ack`, send, gap))
+			for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+				out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: mode})
+				if err != nil {
+					t.Fatal(err)
+				}
+				lines := strings.Split(string(out), "\n")
+				bar, edge := "│", "─"
+				if mode == d2ascii.ASCII {
+					bar, edge = "|", "-"
+				}
+				found := false
+				for i, line := range lines {
+					if !strings.Contains(line, "Timeout") {
+						continue
+					}
+					found = true
+					if i == 0 || !strings.Contains(lines[i-1], strings.Repeat(edge, 7)) || strings.Count(line, bar) != 5 {
+						t.Fatalf("wire must clear both sides of the event:\n%s", out)
+					}
+				}
+				if !found {
+					t.Fatalf("missing event:\n%s", out)
+				}
+			}
+		}
+	}
+}
+
+func TestSequenceCrossedCaptionBeforeFirstDelivery(t *testing.T) {
+	board := compileSequence(t, `shape: sequence-diagram
+Buyer; Store
+Store -> Buyer: Shipped {height: 120; vertical-gap: -80}
+Buyer -> Store: Cancel {height: 79}`)
+	for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+		out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		bar, tip := "│", "◀"
+		if mode == d2ascii.ASCII {
+			bar, tip = "|", "<"
+		}
+		text := string(out)
+		if !strings.Contains(text, "2. Cancel") {
+			t.Fatalf("missing caption:\n%s", text)
+		}
+		for _, line := range strings.Split(text, "\n") {
+			if strings.Contains(line, "2. Cancel") && !strings.Contains(line, tip) && strings.Count(line, bar) < 3 {
+				t.Fatalf("caption erased the pending wire:\n%s", text)
+			}
+		}
+	}
+}
