@@ -3207,6 +3207,12 @@ func (c *compiler) _compileEdges(refctx *RefContext) {
 		if c.stopped() {
 			return
 		}
+		if eid.HasEdgeEndpoint() {
+			if err := eid.checkBranch(refctx.Key.Edges[i]); err != nil {
+				c.err.Errors = append(c.err.Errors, err.(d2ast.Error))
+				continue
+			}
+		}
 		if clearing && eid.Glob && refctx.Key.EdgeKey != nil {
 			// A pending spread can add matching parallel edges after this
 			// selector has already processed the ones currently in scope.

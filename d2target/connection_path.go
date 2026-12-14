@@ -35,7 +35,23 @@ func (c *Connection) EndpointInsets(srcWidth, dstWidth float64) [2]float64 {
 	if c.DstArrow != NoArrowhead {
 		dst += width
 	}
+	if c.SrcIsConnection && c.CenteredJunction(false) {
+		src = 0
+	}
+	if c.DstIsConnection && c.CenteredJunction(true) {
+		dst = 0
+	}
 	return [2]float64{src, dst}
+}
+
+// CenteredJunction distinguishes a join painted on the wire from a
+// directional marker aimed at it. Don't put a dot on a moving trace tip.
+func (c *Connection) CenteredJunction(target bool) bool {
+	attached, arrow, tip := c.SrcIsConnection, c.SrcArrow, TraceSource
+	if target {
+		attached, arrow, tip = c.DstIsConnection, c.DstArrow, TraceDestination
+	}
+	return attached && c.MotionTip != tip && (arrow == NoArrowhead || arrow == CircleArrowhead || arrow == FilledCircleArrowhead)
 }
 
 func (c *Connection) arrowheadAdjustments(insets [2]float64) (src, dst *geo.Point) {

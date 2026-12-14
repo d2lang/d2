@@ -661,6 +661,24 @@ func toPrettyLink(g *d2graph.Graph, link string) string {
 	return link
 }
 
+// Re-sample a moving host at the same fraction of its painted path.
+// Long runs and tight bends need not move by the same amount.
+func attachmentOffset(host *d2graph.Edge, at float64, theme *d2themes.Theme) geo.Point {
+	if host.Src.MotionOffset == nil && host.Dst.MotionOffset == nil {
+		return geo.Point{}
+	}
+	moved := ToConnection(host, theme)
+	path := moved.EndpointMotionPath(host.EndpointStrokeWidths())
+	q := path.PointAt(at * path.Length())
+	static, src, dst := *host, *host.Src, *host.Dst
+	src.MotionOffset, dst.MotionOffset = nil, nil
+	static.Src, static.Dst = &src, &dst
+	base := ToConnection(&static, theme)
+	path = base.EndpointMotionPath(host.EndpointStrokeWidths())
+	p := path.PointAt(at * path.Length())
+	return geo.Point{X: q.X - p.X, Y: q.Y - p.Y}
+}
+
 // ToConnection builds the render-target representation of a routed edge.
 func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection {
 	connection := d2target.BaseConnection()
@@ -679,8 +697,18 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	connection.WrappedLabel = edge.WrappedLabel
 	connection.SequenceNumberWidth = edge.SequenceNumberWidth
 	connection.ID = edge.AbsID()
+	connection.SrcIsConnection = edge.SrcEdge != nil
+	connection.DstIsConnection = edge.DstEdge != nil
 	connection.Classes = edge.Classes
 	connection.ZIndex = edge.ZIndex
+	// Keep even a forward reference above its host. Otherwise the host
+	// stroke would run through the middle of a hollow circle.
+	if edge.SrcEdge != nil {
+		connection.ZIndex = max(connection.ZIndex, edge.SrcEdge.ZIndex+1)
+	}
+	if edge.DstEdge != nil {
+		connection.ZIndex = max(connection.ZIndex, edge.DstEdge.ZIndex+1)
+	}
 	text := edge.Text()
 
 	connection.SrcArrow, connection.DstArrow = edge.Arrowheads()
@@ -788,6 +816,12 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	}
 	if edge.Dst.MotionOffset != nil {
 		to = *edge.Dst.MotionOffset
+	}
+	if edge.SrcEdge != nil {
+		from = attachmentOffset(edge.SrcEdge, edge.SrcEdgePosition, theme)
+	}
+	if edge.DstEdge != nil {
+		to = attachmentOffset(edge.DstEdge, edge.DstEdgePosition, theme)
 	}
 	route := edge.Route
 	if connection.SequenceRole == "divider" && len(route) == 2 {

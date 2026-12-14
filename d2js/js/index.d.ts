@@ -434,6 +434,10 @@ export interface Connection extends Text {
   motionDashOffset?: number;
   id: string;
   classes?: string[];
+  /** When true, src is a connection ID on this board. */
+  srcIsConnection?: boolean;
+  /** When true, dst is a connection ID on this board. */
+  dstIsConnection?: boolean;
   src: string;
   srcArrow: Arrowhead;
   srcLabel?: Text;

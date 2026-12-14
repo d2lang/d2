@@ -57,6 +57,10 @@ type Graph struct {
 	Edges   []*Edge   `json:"edges"`
 	Objects []*Object `json:"objects"`
 
+	// Indexed connections have endpoint identities, but are never children
+	// of a container or entries in Objects. Multiple references share one.
+	edgeEndpoints map[*Edge]*Object
+
 	Layers    []*Graph `json:"layers,omitempty"`
 	Scenarios []*Graph `json:"scenarios,omitempty"`
 	Steps     []*Graph `json:"steps,omitempty"`
@@ -1138,32 +1142,65 @@ func ResolveUnderscoreKey(ida []string, obj *Object) (resolvedObj *Object, resol
 	return resolvedObj, resolvedIDA, nil
 }
 
+// Resolve connection references through their host, so reversing the inner
+// arrow or spelling a shared scope on the two shapes finds the same branch.
+func (obj *Object) endpointID(kp *d2ast.KeyPath) (string, bool) {
+	if kp == nil {
+		return "", false
+	}
+	if ref := kp.Edge; ref != nil {
+		scope := obj
+		if ref.Key != nil {
+			path := Key(ref.Key)
+			for len(path) > 0 && path[0] == "_" {
+				if scope.Parent == nil {
+					return "", false
+				}
+				scope, path = scope.Parent, path[1:]
+			}
+			var ok bool
+			scope, ok = scope.HasChild(path)
+			if !ok {
+				return "", false
+			}
+		}
+		host, ok := scope.HasEdge(ref)
+		if !ok {
+			return "", false
+		}
+		return host.AbsID(), true
+	}
+	scope, path, err := ResolveUnderscoreKey(graphKey(kp, false), obj)
+	if err != nil {
+		return "", false
+	}
+	id := strings.Join(path, ".")
+	if scope.Parent != nil {
+		id = scope.AbsID() + "." + id
+	}
+	return id, true
+}
+
 // TODO: remove edges []edge and scope each edge inside Object.
 func (obj *Object) FindEdges(mk *d2ast.Key) ([]*Edge, bool) {
-	if len(mk.Edges) != 1 {
-		return nil, false
-	}
-	if mk.EdgeIndex.Int == nil {
+	if len(mk.Edges) != 1 || mk.EdgeIndex == nil || mk.EdgeIndex.Int == nil {
 		return nil, false
 	}
 	ae := mk.Edges[0]
-
-	srcObj, srcID, err := ResolveUnderscoreKey(graphKey(ae.Src, false), obj)
-	if err != nil {
+	if obj.Parent == nil && mk.Key != nil && ae.HasEdgeEndpoint() {
+		var ok bool
+		obj, ok = obj.HasChild(Key(mk.Key))
+		if !ok {
+			return nil, false
+		}
+	}
+	src, ok := obj.endpointID(ae.Src)
+	if !ok {
 		return nil, false
 	}
-	dstObj, dstID, err := ResolveUnderscoreKey(graphKey(ae.Dst, false), obj)
-	if err != nil {
+	dst, ok := obj.endpointID(ae.Dst)
+	if !ok {
 		return nil, false
-	}
-
-	src := strings.Join(srcID, ".")
-	dst := strings.Join(dstID, ".")
-	if srcObj.Parent != nil {
-		src = srcObj.AbsID() + "." + src
-	}
-	if dstObj.Parent != nil {
-		dst = dstObj.AbsID() + "." + dst
 	}
 
 	var ea []*Edge
@@ -1180,13 +1217,18 @@ func (obj *Object) FindEdges(mk *d2ast.Key) ([]*Edge, bool) {
 			}
 			continue
 		}
-		direct := strings.EqualFold(src, e.Src.AbsID()) &&
+		from, to := e.Src.AbsID(), e.Dst.AbsID()
+		if e.MemberAddress != nil {
+			from += e.MemberAddress.Src
+			to += e.MemberAddress.Dst
+		}
+		direct := strings.EqualFold(src, from) &&
 			srcArrow == e.SrcArrow &&
-			strings.EqualFold(dst, e.Dst.AbsID()) &&
+			strings.EqualFold(dst, to) &&
 			dstArrow == e.DstArrow
-		flipped := strings.EqualFold(src, e.Dst.AbsID()) &&
+		flipped := strings.EqualFold(src, to) &&
 			srcArrow == e.DstArrow &&
-			strings.EqualFold(dst, e.Src.AbsID()) &&
+			strings.EqualFold(dst, from) &&
 			dstArrow == e.SrcArrow
 		if direct || flipped {
 			ea = append(ea, e)
@@ -1610,7 +1652,24 @@ func (obj *Object) IsConstantNear() bool {
 	return isConst
 }
 
+// MemberAddress keeps the path suffixes and source index of connections to
+// table columns and class members. Layout uses the enclosing objects with
+// a shared graph index. A branch must distinguish (db.id -> b)[0] from
+// (db -> b)[0] even when both point at the same pair of graph objects.
+type MemberAddress struct {
+	Src, Dst string
+	Index    int
+}
+
 type Edge struct {
+	// For a connection endpoint, Src or Dst carries its scoped identity
+	// and SrcEdge or DstEdge points to the original, unsplit connection.
+	SrcEdge         *Edge          `json:"-"`
+	DstEdge         *Edge          `json:"-"`
+	SrcEdgePosition float64        `json:"srcEdgePosition,omitempty"`
+	DstEdgePosition float64        `json:"dstEdgePosition,omitempty"`
+	MemberAddress   *MemberAddress `json:"memberAddress,omitempty"`
+
 	SequenceNumber      int    `json:"sequenceNumber,omitempty"`
 	SequenceNumberStyle string `json:"sequenceNumberStyle,omitempty"`
 	// SequenceNumberWidth includes the gap after a badge or a separate rich-label ordinal.
@@ -1806,6 +1865,9 @@ func (e *Edge) SourceIndex() int {
 	if e.SequenceKey != nil {
 		return *e.SequenceKey.EdgeIndex.Int
 	}
+	if e.MemberAddress != nil {
+		return e.MemberAddress.Index
+	}
 	return e.Index
 }
 
@@ -1822,6 +1884,10 @@ func (e *Edge) AbsID() string {
 	var srcBuf, dstBuf [16]string
 	srcIDA := appendAbsIDArray(srcBuf[:0], e.Src)
 	dstIDA := appendAbsIDArray(dstBuf[:0], e.Dst)
+	if e.MemberAddress != nil {
+		srcIDA[len(srcIDA)-1] += e.MemberAddress.Src
+		dstIDA[len(dstIDA)-1] += e.MemberAddress.Dst
+	}
 
 	common := 0
 	for len(srcIDA)-common > 1 && len(dstIDA)-common > 1 {
@@ -1832,7 +1898,7 @@ func (e *Edge) AbsID() string {
 	}
 	arrow := e.ArrowString()
 	var indexBuf [20]byte
-	index := strconv.AppendInt(indexBuf[:0], int64(e.Index), 10)
+	index := strconv.AppendInt(indexBuf[:0], int64(e.SourceIndex()), 10)
 
 	size := len(arrow) + len(index) + 5
 	for _, id := range srcIDA {
@@ -1890,6 +1956,28 @@ func appendAbsIDArray(ids []string, obj *Object) []string {
 }
 
 func (obj *Object) Connect(srcID, dstID []d2ast.String, srcArrow, dstArrow bool, label string) (*Edge, error) {
+	return obj.ConnectEndpoints(srcID, dstID, nil, nil, srcArrow, dstArrow, label)
+}
+
+// ConnectEndpoints takes either an object path or an existing connection
+// on each side. Only the new branch receives a new edge index.
+func (obj *Object) ConnectEndpoints(srcID, dstID []d2ast.String, srcEdge, dstEdge *Edge, srcArrow, dstArrow bool, label string) (*Edge, error) {
+	if srcEdge != nil || dstEdge != nil {
+		if srcEdge == dstEdge {
+			return nil, errors.New("a branch must reference two different connections")
+		}
+		if srcEdge == nil && len(srcID) == 0 || dstEdge == nil && len(dstID) == 0 {
+			return nil, errors.New("a branch requires two endpoints")
+		}
+		if srcEdge != nil && len(srcID) != 0 || dstEdge != nil && len(dstID) != 0 {
+			return nil, errors.New("an endpoint cannot be both a shape and a connection")
+		}
+		for _, host := range []*Edge{srcEdge, dstEdge} {
+			if host != nil && (host.IsBranch() || host.Src == nil || host.Dst == nil || host.Src.Graph != obj.Graph || host.Dst.Graph != obj.Graph) {
+				return nil, errors.New("expected a connection between shapes on this board")
+			}
+		}
+	}
 	for _, id := range [][]d2ast.String{srcID, dstID} {
 		scope := obj
 		for len(id) > 0 && id[0].IsUnquoted() && id[0].ScalarString() == "_" {
@@ -1908,8 +1996,17 @@ func (obj *Object) Connect(srcID, dstID []d2ast.String, srcArrow, dstArrow bool,
 		}
 	}
 
-	src := obj.ensureChildEdge(srcID)
-	dst := obj.ensureChildEdge(dstID)
+	var src, dst *Object
+	if srcEdge == nil {
+		src = obj.ensureChildEdge(srcID)
+	} else {
+		src = obj.Graph.edgeEndpoint(srcEdge)
+	}
+	if dstEdge == nil {
+		dst = obj.ensureChildEdge(dstID)
+	} else {
+		dst = obj.Graph.edgeEndpoint(dstEdge)
+	}
 
 	e := &Edge{
 		Attributes: Attributes{
@@ -1918,8 +2015,10 @@ func (obj *Object) Connect(srcID, dstID []d2ast.String, srcArrow, dstArrow bool,
 			},
 		},
 		Src:      src,
+		SrcEdge:  srcEdge,
 		SrcArrow: srcArrow,
 		Dst:      dst,
+		DstEdge:  dstEdge,
 		DstArrow: dstArrow,
 	}
 	e.initIndex()
@@ -1928,6 +2027,36 @@ func (obj *Object) Connect(srcID, dstID []d2ast.String, srcArrow, dstArrow bool,
 
 	obj.Graph.Edges = append(obj.Graph.Edges, e)
 	return e, nil
+}
+
+func (e *Edge) IsBranch() bool { return e.SrcEdge != nil || e.DstEdge != nil }
+
+// HasEdgeEndpoints reports whether layout must resolve references to wires.
+func (g *Graph) HasEdgeEndpoints() bool { return g != nil && len(g.edgeEndpoints) != 0 }
+
+// edgeEndpoint uses the same common scope as Edge.AbsID. A scoped branch
+// therefore formats as rack.((a -> b)[0] -> c)[0], even across serde.
+func (g *Graph) edgeEndpoint(host *Edge) *Object {
+	if g.edgeEndpoints == nil {
+		g.edgeEndpoints = make(map[*Edge]*Object)
+	}
+	if o := g.edgeEndpoints[host]; o != nil {
+		return o
+	}
+	parent := host.Src.Parent
+	for parent != nil && parent != g.Root && (host.Dst == parent || !host.Dst.IsDescendantOf(parent)) {
+		parent = parent.Parent
+	}
+	if parent == nil {
+		parent = g.Root
+	}
+	id := host.AbsID()
+	if parent != g.Root {
+		id = strings.TrimPrefix(id, parent.AbsID()+".")
+	}
+	o := &Object{Graph: g, Parent: parent, ID: id, IDVal: id, Box: geo.NewBox(geo.NewPoint(0, 0), 0, 0)}
+	g.edgeEndpoints[host] = o
+	return o
 }
 
 func addSQLTableColumnIndices(e *Edge, srcID, dstID []d2ast.String, obj, src, dst *Object) {
@@ -2477,7 +2606,18 @@ func Key(k *d2ast.KeyPath) []string {
 }
 
 func graphKey(k *d2ast.KeyPath, quoteKeywords bool) []string {
+	if k == nil {
+		return nil
+	}
 	var ids []string
+	if k.Edge != nil {
+		ref := *k.Edge
+		if ref.Key != nil {
+			ids = graphKey(ref.Key, quoteKeywords)
+			ref.Key = nil
+		}
+		return append(ids, d2format.Format(&ref))
+	}
 	for _, box := range k.Path {
 		name := box.Unbox()
 		id := objectID(name)

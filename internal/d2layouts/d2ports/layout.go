@@ -12,7 +12,12 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
-func HasPorts(g *d2graph.Graph) bool {
+// NeedsProjection reports whether the layout engine needs a shape-only
+// view of the graph before we can attach the real connection endpoints.
+func NeedsProjection(g *d2graph.Graph) bool {
+	if g.HasEdgeEndpoints() {
+		return true
+	}
 	if g != nil {
 		for _, o := range g.Objects {
 			if o.Port != nil {
@@ -38,15 +43,25 @@ type scope struct {
 }
 
 type plan struct {
-	scopes []*scope
-	at     map[*d2graph.Object]*scope
-	proxy  map[*d2graph.Object]*d2graph.Object
-	owners map[*d2graph.Object]*host
-	pins   map[*d2graph.Object]*pin
-	wires  []*d2graph.Edge
+	scopes   []*scope
+	at       map[*d2graph.Object]*scope
+	proxy    map[*d2graph.Object]*d2graph.Object
+	owners   map[*d2graph.Object]*host
+	pins     map[*d2graph.Object]*pin
+	wires    []*d2graph.Edge
+	branches []*d2graph.Edge
 }
 
 func Layout(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph.LayoutGraph) error {
+	return LayoutWithBranches(ctx, g, engine, layout, nil)
+}
+
+// BranchLayout can try different routing orders on the same placed board.
+// The callback must route all branches. Changing its order never reorders
+// the graph or changes the indices that identify its connections.
+type BranchLayout func(branches []*d2graph.Edge, route func([]*d2graph.Edge) error) error
+
+func LayoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph.LayoutGraph, branches BranchLayout) error {
 	p := &plan{
 		at:     make(map[*d2graph.Object]*scope),
 		proxy:  make(map[*d2graph.Object]*d2graph.Object),
@@ -80,7 +95,22 @@ func Layout(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph
 		}
 	}
 	p.align(g)
-	return p.routeEdges(ctx, g)
+	for _, e := range p.branches {
+		e.Route = nil
+	}
+	if err := p.routeEdges(ctx, g); err != nil {
+		return err
+	}
+	if len(p.branches) != 0 {
+		if branches == nil {
+			return p.routeBranches(ctx, g)
+		}
+		return branches(p.branches, func(order []*d2graph.Edge) error {
+			p.branches = order
+			return p.routeBranches(ctx, g)
+		})
+	}
+	return nil
 }
 
 // fixedPortBoard reports whether the outer placement is independent of
@@ -147,8 +177,8 @@ func (p *plan) project(owner *d2graph.Object, depth int) {
 				continue
 			}
 			o := *child
-			o.Graph, o.Parent = part, parent
 			o.Box = &geo.Box{Width: child.Width, Height: child.Height}
+			o.Graph, o.Parent = part, parent
 			o.Children, o.ChildrenArray = make(map[string]*d2graph.Object), nil
 			parent.Children[strings.ToLower(o.ID)] = &o
 			parent.ChildrenArray = append(parent.ChildrenArray, &o)
@@ -174,11 +204,28 @@ func ownerOf(o *d2graph.Object) *d2graph.Object {
 	return o
 }
 
+// Use flow direction on both the branch and its host. Reversing either
+// spelling (a -> b and b <- a) must produce the same placement constraint.
+func branchPeer(e *d2graph.Edge, src bool) *d2graph.Object {
+	host := e.DstEdge
+	if src {
+		host = e.SrcEdge
+	}
+	start := src != (e.SrcArrow && !e.DstArrow)
+	if start != (host.SrcArrow && !host.DstArrow) {
+		return host.Src
+	}
+	return host.Dst
+}
+
 // Lift cross-boundary endpoints to their nearest common scope. Multiple
 // wires on the same pair of boxes need just one placement constraint.
 func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 	seen := make(map[[2]*d2graph.Object]bool)
 	for _, e := range g.Edges {
+		if e.IsBranch() {
+			continue
+		}
 		a, b := ownerOf(e.Src), ownerOf(e.Dst)
 		if a == e.Src && b == e.Dst && p.at[a] == p.at[b] {
 			seen[[2]*d2graph.Object{a, b}] = true
@@ -186,6 +233,21 @@ func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 	}
 	for _, e := range g.Edges {
 		a, b := ownerOf(e.Src), ownerOf(e.Dst)
+		if e.IsBranch() {
+			p.branches = append(p.branches, e)
+			// A dependency on a wire also relates the branch to its
+			// endpoints. Keep that placement constraint in the projection
+			// only. The final route will attach to the wire itself.
+			if e.SrcEdge != nil {
+				a = ownerOf(branchPeer(e, true))
+			}
+			if e.DstEdge != nil {
+				b = ownerOf(branchPeer(e, false))
+			}
+			if a == b || a.Left != nil && a.Top != nil && b.Left != nil && b.Top != nil {
+				continue
+			}
+		}
 		for p.at[a] != p.at[b] {
 			if p.at[a].depth >= p.at[b].depth {
 				a = p.at[a].owner
@@ -195,7 +257,9 @@ func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 		}
 		wire := a != e.Src || b != e.Dst
 		if wire {
-			p.wires = append(p.wires, e)
+			if !e.IsBranch() {
+				p.wires = append(p.wires, e)
+			}
 			// Keep all real wires. Only the temporary constraints on
 			// the outermost fixed boxes can be omitted.
 			if fixedOuter && p.at[a].depth == 0 {
@@ -210,6 +274,7 @@ func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 		s := p.at[a]
 		edge := *e
 		edge.Src, edge.Dst = p.proxy[a], p.proxy[b]
+		edge.SrcEdge, edge.DstEdge = nil, nil
 		edge.Route = nil
 		if a != e.Src {
 			edge.SrcTableColumnIndex = nil

@@ -312,13 +312,13 @@ func appendEdgePathKey(b *strings.Builder, path []d2ast.String) {
 
 func makeEdgeIndexKey(eid *EdgeID) string {
 	var src, dst strings.Builder
-	appendEdgePathKey(&src, eid.SrcPath)
+	appendEndpointKey(&src, eid.SrcPath, eid.SrcEdge)
 	if eid.SrcArrow {
 		src.WriteByte('*')
 	} else {
 		src.WriteByte('-')
 	}
-	appendEdgePathKey(&dst, eid.DstPath)
+	appendEndpointKey(&dst, eid.DstPath, eid.DstEdge)
 	if eid.DstArrow {
 		dst.WriteByte('*')
 	} else {
@@ -824,6 +824,10 @@ func (f *Field) LastRef() Reference {
 }
 
 type EdgeID struct {
+	// Each endpoint is either a shape path or an indexed connection.
+	SrcEdge *EdgeID `json:"src_edge,omitempty"`
+	DstEdge *EdgeID `json:"dst_edge,omitempty"`
+
 	SrcPath  []d2ast.String `json:"src_path"`
 	SrcArrow bool           `json:"src_arrow"`
 
@@ -839,8 +843,10 @@ func NewEdgeIDs(k *d2ast.Key) (eida []*EdgeID) {
 	for _, ke := range k.Edges {
 		eid := &EdgeID{
 			SrcPath:  ke.Src.IDA(),
+			SrcEdge:  edgeReference(ke.Src.Edge),
 			SrcArrow: ke.SrcArrow == "<",
 			DstPath:  ke.Dst.IDA(),
+			DstEdge:  edgeReference(ke.Dst.Edge),
 			DstArrow: ke.DstArrow == ">",
 		}
 		if k.EdgeIndex != nil {
@@ -856,6 +862,12 @@ func (eid *EdgeID) Copy() *EdgeID {
 	tmp := *eid
 	eid = &tmp
 
+	if eid.SrcEdge != nil {
+		eid.SrcEdge = eid.SrcEdge.Copy()
+	}
+	if eid.DstEdge != nil {
+		eid.DstEdge = eid.DstEdge.Copy()
+	}
 	eid.SrcPath = append([]d2ast.String(nil), eid.SrcPath...)
 	eid.DstPath = append([]d2ast.String(nil), eid.DstPath...)
 	if eid.Index != nil {
@@ -872,17 +884,17 @@ func (eid *EdgeID) Match(eid2 *EdgeID) bool {
 		}
 	}
 
-	direct := edgePathEqual(eid.SrcPath, eid2.SrcPath) &&
+	direct := sameEndpoint(eid.SrcPath, eid.SrcEdge, eid2.SrcPath, eid2.SrcEdge) &&
 		eid.SrcArrow == eid2.SrcArrow &&
-		edgePathEqual(eid.DstPath, eid2.DstPath) &&
+		sameEndpoint(eid.DstPath, eid.DstEdge, eid2.DstPath, eid2.DstEdge) &&
 		eid.DstArrow == eid2.DstArrow
 	if direct {
 		return true
 	}
 
-	return edgePathEqual(eid.SrcPath, eid2.DstPath) &&
+	return sameEndpoint(eid.SrcPath, eid.SrcEdge, eid2.DstPath, eid2.DstEdge) &&
 		eid.SrcArrow == eid2.DstArrow &&
-		edgePathEqual(eid.DstPath, eid2.SrcPath) &&
+		sameEndpoint(eid.DstPath, eid.DstEdge, eid2.SrcPath, eid2.SrcEdge) &&
 		eid.DstArrow == eid2.SrcArrow
 }
 
@@ -908,6 +920,9 @@ func canTrimEdgeScope(name d2ast.String) bool {
 // It returns the new eid, containing map adjusted for underscores and common ida.
 func (eid *EdgeID) resolve(m *Map) (_ *EdgeID, _ *Map, common []d2ast.String, _ error) {
 	eid = eid.Copy()
+	if eid.HasEdgeEndpoint() {
+		return eid.resolveBranch(m)
+	}
 	maxUnderscores := go2.Max(countUnderscores(eid.SrcPath), countUnderscores(eid.DstPath))
 	for i := 0; i < maxUnderscores; i++ {
 		if len(eid.SrcPath) == 0 || len(eid.DstPath) == 0 {
@@ -1101,6 +1116,7 @@ func (fr *FieldReference) AST() d2ast.Node {
 }
 
 type EdgeReference struct {
+	endpointScope *endpointScope
 	order         fieldOrder
 	context       *RefContext
 	dueToGlob     bool
@@ -1117,6 +1133,9 @@ func (e *Edge) appendReference(ref *EdgeReference) {
 				return
 			}
 		}
+	}
+	if e.ID.HasEdgeEndpoint() {
+		ref.endpointScope = relativeEndpointScope(ParentMap(e), ref.context.ScopeMap)
 	}
 	e.References = append(e.References, ref)
 }
@@ -1962,6 +1981,29 @@ func (m *Map) getEdgesMode(eid *EdgeID, refctx *RefContext, c *compiler, indexed
 	if refctx.Key.HasGlob() && c != nil {
 		gctx = c.ensureGlobContext(refctx)
 	}
+	if eid.HasEdgeEndpoint() {
+		if !indexed {
+			return m.GetEdges(eid, nil, nil)
+		}
+		matches := m.getEdgesIndexed(eid)
+		if gctx == nil {
+			return matches
+		}
+		applied := matches[:0]
+		for _, e := range matches {
+			if !c.reserveEdgeWork(refctx.Edge) {
+				return nil
+			}
+			key := gctx.edgeKey(e)
+			seen := gctx.edges(key)
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			applied = append(applied, e)
+		}
+		return applied
+	}
 	if indexed && eid.Glob && gctx != nil && sameRecursiveEndpoints(refctx.Edge) {
 		return m.selectRecursiveEdges(eid, refctx, gctx, c)
 	}
@@ -2141,7 +2183,19 @@ func (m *Map) createEdge(eid *EdgeID, refctx *RefContext, gctx *globContext, c *
 				}
 			}
 		}
-		fa, err := m.ensureFieldMode(commonKP, nil, true, c, indexed)
+		var ctx *RefContext
+		if eid.HasEdgeEndpoint() {
+			// A branch between two connections has no shape endpoint to
+			// introduce its shared scope. Retain its spelling and source
+			// reference even if both hosts are declared later.
+			for i, part := range common {
+				commonKP.Path[i] = d2ast.MakeValueBox(part).StringBox()
+			}
+			if eid.SrcEdge != nil && eid.DstEdge != nil {
+				ctx = refctx
+			}
+		}
+		fa, err := m.ensureFieldMode(commonKP, ctx, true, c, indexed)
 		if err != nil {
 			return err
 		}
@@ -2172,6 +2226,10 @@ func (m *Map) createEdge(eid *EdgeID, refctx *RefContext, gctx *globContext, c *
 	}
 	if err := checkEdgeKeyword(refctx.Edge.Dst, eid.DstPath); err != nil {
 		return err
+	}
+
+	if eid.HasEdgeEndpoint() {
+		return m.createBranch(eid, refctx, gctx, c, indexed, ea)
 	}
 
 	srcFA, err := refctx.ScopeMap.ensureFieldMode(refctx.Edge.Src, refctx, true, c, indexed)
@@ -2287,6 +2345,10 @@ func (m *Map) createEdge2(eid *EdgeID, refctx *RefContext, gctx *globContext, c 
 		return edges, nil
 	}
 
+	return m.insertEdge(eid, refctx, gctx, c, indexed)
+}
+
+func (m *Map) insertEdge(eid *EdgeID, refctx *RefContext, gctx *globContext, c *compiler, indexed bool) ([]*Edge, error) {
 	eid.Index = nil
 	eid.Glob = true
 	var ea []*Edge
@@ -2296,18 +2358,23 @@ func (m *Map) createEdge2(eid *EdgeID, refctx *RefContext, gctx *globContext, c 
 		ea = m.GetEdges(eid, nil, nil)
 	}
 	index := len(ea)
+	if eid.HasEdgeEndpoint() {
+		// A removed branch leaves its surviving siblings addressable at
+		// their original indices. Don't reuse one of those indices.
+		for _, other := range ea {
+			if other.ID.Index != nil {
+				index = max(index, *other.ID.Index+1)
+			}
+		}
+	}
 	eid.Index = &index
 	eid.Glob = false
-	e := &Edge{
-		parent: m,
-		ID:     eid,
-		References: []*EdgeReference{{
-			order:         refctx.order,
-			context:       refctx,
-			dueToGlob:     len(c.globRefContextStack) > 0,
-			dueToLazyGlob: c.lazyGlobBeingApplied,
-		}},
-	}
+	e := &Edge{parent: m, ID: eid}
+	e.appendReference(&EdgeReference{
+		context:       refctx,
+		dueToGlob:     len(c.globRefContextStack) > 0,
+		dueToLazyGlob: c.lazyGlobBeingApplied,
+	})
 
 	if gctx != nil {
 		// We only ever want to create one of the edge per glob so we filter without the edge index.
@@ -2376,7 +2443,7 @@ func edgeEndpointAST(path []d2ast.String) *d2ast.KeyPath {
 }
 
 func (eid *EdgeID) AST() *d2ast.Edge {
-	edge := &d2ast.Edge{Src: edgeEndpointAST(eid.SrcPath), Dst: edgeEndpointAST(eid.DstPath)}
+	edge := &d2ast.Edge{Src: endpointAST(eid.SrcPath, eid.SrcEdge), Dst: endpointAST(eid.DstPath, eid.DstEdge)}
 	if eid.SrcArrow {
 		edge.SrcArrow = "<"
 	}
@@ -2439,13 +2506,25 @@ func (m *Map) AST() d2ast.Node {
 	for _, f := range m.Fields {
 		astMap.Nodes = append(astMap.Nodes, d2ast.MakeMapNodeBox(f.AST().(d2ast.MapNode)))
 	}
+	var ordinals flattenedOrdinals
 	for _, e := range m.Edges {
-		astMap.Nodes = append(astMap.Nodes, d2ast.MakeMapNodeBox(e.AST().(d2ast.MapNode)))
+		k := e.AST().(*d2ast.Key)
+		if e.ID.HasEdgeEndpoint() {
+			if ordinals == nil {
+				ordinals = make(flattenedOrdinals)
+			}
+			ordinals.rewrite(m, e.ID.SrcEdge, k.Edges[0].Src)
+			ordinals.rewrite(m, e.ID.DstEdge, k.Edges[0].Dst)
+		}
+		astMap.Nodes = append(astMap.Nodes, d2ast.MakeMapNodeBox(k))
 	}
 	return astMap
 }
 
 func (m *Map) appendFieldReferences(i int, kp *d2ast.KeyPath, refctx *RefContext, c *compiler) {
+	if kp.Edge != nil {
+		return
+	}
 	sb := kp.Path[i]
 	f := m.GetField(sb.Unbox())
 	if f == nil {

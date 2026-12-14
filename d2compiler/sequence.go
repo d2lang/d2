@@ -195,6 +195,10 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 	// This also handles parent paths and edges within hoisted actor maps.
 	for _, s := range scopes {
 		for _, e := range s.m.Edges {
+			if e.ID.HasEdgeEndpoint() {
+				c.errorf(e.References[0].AST(), sequenceBranchError)
+				continue
+			}
 			// Graph edge indexes span frames. Source indexes belong to the
 			// original IR scope, including materialized imports and variables.
 			e.SequenceKey = &d2ast.Key{Edges: []*d2ast.Edge{e.ID.AST()}, EdgeIndex: &d2ast.EdgeIndex{Int: e.ID.Index}}

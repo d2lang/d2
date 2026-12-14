@@ -451,6 +451,26 @@ one that keeps more parts lined up as packing lined them up, even if larger.
 The comparisons have a work limit, past which the selection stands. Parts
 inside a container are not moved.
 
+## Connections to connections
+
+TALA receives the authored board before port projection. A junction keeps a
+reference to an unsplit host edge. The port router provides the painted path,
+candidate attachment points and obstacle routing for each placement.
+
+For a bridge between A → B and C → D, the network simplex can try ranking
+A before D and C before B. This gives the two wires a common gap. These
+constraints exist only in a trial rank problem. Cycles discard the preferences.
+For tools attached to a single line, the spacing pass reserves the measured
+widths or heights along the real host. The placement checks both sides for
+clearance while keeping the neighboring stages in the solver.
+
+On whole boards with at most 80 objects and 128 edges, excluding grids and
+sequences, a detour can trigger a second placement. With up to 24 branches,
+TALA can also route the most bent branch first. Compare finished routes and
+captions, rejecting increases in collisions, crossings or crowded junctions.
+The ordinary placement wins ties. A simple chain with independent tools can
+use the directed placement directly even for larger fans.
+
 ## Compatibility
 
 The supported Go boundary is `Options`, `DefaultOptions`, `DefaultLayout`,

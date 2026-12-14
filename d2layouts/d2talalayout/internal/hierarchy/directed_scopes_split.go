@@ -507,6 +507,7 @@ func (p *directedScopePlacer) buildSplitProxyPlan(
 		cand, isSplit := splitByChildIdx[i]
 		if !isSplit {
 			n := layoutgraph.NewNode(child.ID, child.Width, child.Height)
+			n.D2ID = rigidBlocks[i].proxy.D2ID
 			if child.ShapeType() == shape.DIAMOND_TYPE {
 				n.SetShape(shape.DIAMOND_TYPE)
 			}

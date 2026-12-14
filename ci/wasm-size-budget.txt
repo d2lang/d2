@@ -109,5 +109,9 @@
 # CI at 41f9b8b measured 13,306,133 raw / 4,501,177 Brotli bytes, up
 # 51,847 / 19,882 from the scheduled build of 77bbbb5. Only the compressed
 # module exceeds its budget. Allow 10 KB for it and the final clearance fixes.
+# Indexed connection endpoints add resolution, layout, rendering and editor
+# support. CI at 889baaa measured 13,309,210 raw / 4,521,251 Brotli bytes.
+# Keep the raw limit and allow 25 KB more compressed for the feature,
+# including scoped references and the final editor and indexing fixes.
 raw 13350000
-brotli 4510000
+brotli 4535000
