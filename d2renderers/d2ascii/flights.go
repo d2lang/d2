@@ -48,10 +48,14 @@ type flightBend struct {
 // the same coordinate system. Shared positions take the largest request.
 func (a *ASCIIartist) reserveTextCells(rows, cols gridGaps) {
 	frames := make(map[string]*d2target.Shape)
+	var stops []float64
 	for i := range a.diagram.Shapes {
 		s := &a.diagram.Shapes[i]
 		if s.SequenceRole == "group" {
 			frames[s.ID] = s
+			if s.Opacity > 0 {
+				stops = append(stops, float64(s.Pos.Y+s.Height))
+			}
 		}
 	}
 	for i := range a.diagram.Shapes {
@@ -143,6 +147,11 @@ func (a *ASCIIartist) reserveTextCells(rows, cols gridGaps) {
 		if c.SequenceRole != "message" || c.Opacity <= 0 || len(c.Route) < 2 {
 			continue
 		}
+		if len(stops) > 0 {
+			for _, p := range c.Route {
+				stops = append(stops, p.Y)
+			}
+		}
 		w := 0
 		if c.Language != "markdown" && c.HasLabel() {
 			w, _ = (asciicanvas.Caption{Text: c.PlainCaption(), DisplayWidth: true}).Size()
@@ -174,6 +183,20 @@ func (a *ASCIIartist) reserveTextCells(rows, cols gridGaps) {
 			continue
 		}
 		a.reserveRun(cols, left, right, gap)
+	}
+	// The last arrow and nested frames can end in a single text
+	// row. Reserve space before each closing border so later
+	// borders and messages shift with it.
+	sort.Float64s(stops)
+	for _, frame := range frames {
+		end := float64(frame.Pos.Y + frame.Height)
+		i := sort.SearchFloat64s(stops, end)
+		if frame.Opacity <= 0 || i == 0 {
+			continue
+		}
+		if extra := int(math.Ceil(a.fh/a.scale - (end - stops[i-1]))); extra > 0 {
+			rows[end] = max(rows[end], extra)
+		}
 	}
 }
 

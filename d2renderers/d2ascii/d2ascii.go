@@ -476,11 +476,12 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 				drawY = (row + 1) * a.fh / a.scale
 			}
 		} else if shape.SequenceRole == "group" {
-			// A frame's closing rule must leave the last arrow visible.
-			_, top, _, height := shapeCtx.Calibrate(drawX, drawY, drawWidth, drawHeight)
-			if wire, exists := messageRows[top+height]; exists && wire < float64(shape.Pos.Y+shape.Height) {
-				drawHeight += a.fh / a.scale
-			}
+			// Round both corners in the same coordinate system. Rounding
+			// the size separately can put a nested frame outside its parent.
+			left, top := a.calibrateXY(drawX, drawY)
+			right, bottom := a.calibrateXY(drawX+drawWidth, drawY+drawHeight)
+			drawWidth = (right - left) * a.fw / a.scale
+			drawHeight = (bottom - top) * a.fh / a.scale
 		}
 
 		if shape.Multiple {
@@ -621,6 +622,10 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			if (s.SequenceRole == "span" || s.SequenceRole == "group") && !pos.IsOutside() {
 				left, _ := a.calibrateXY(float64(s.Pos.X+xOffset), 0)
 				width, _ := a.calibrateXY(float64(s.Width), 0)
+				if s.SequenceRole == "group" {
+					right, _ := a.calibrateXY(float64(s.Pos.X+xOffset+s.Width), 0)
+					width = right - left
+				}
 				captionWidth, _ := caption.Size()
 				if captionWidth >= int(width) {
 					x = int(left+width) + 1

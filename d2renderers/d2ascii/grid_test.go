@@ -425,3 +425,50 @@ func TestSequenceFrameTitleCells(t *testing.T) {
 		}
 	}
 }
+
+func TestSequenceNestedClosingBorders(t *testing.T) {
+	d := compileSequence(t, `shape: sequence-diagram
+App; Bank
+invoice: Billing {
+  shape: edge-group
+  attempt: Retry {
+    shape: edge-group
+    ack: Accepted {
+      shape: edge-group
+      App -> Bank: Send
+      Bank -> App: Paid
+    }
+  }
+}
+App -> Bank: Done`)
+	for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+		out, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tip, left, right := "◀", "└", "┘"
+		if mode == d2ascii.ASCII {
+			tip, left, right = "<", "+", "+"
+		}
+		_, tail, paid := strings.Cut(string(out), tip)
+		middle, _, done := strings.Cut(tail, "Done")
+		if !paid || !done {
+			t.Fatalf("lost the reply or the following message:\n%s", out)
+		}
+		l, r, count := len(out), -1, 0
+		for _, row := range strings.Split(middle, "\n") {
+			start, end := strings.Index(row, left), strings.LastIndex(row, right)
+			if start < 0 && end < 0 {
+				continue
+			}
+			// Both corners must be outside the previous frame.
+			if start < 0 || end <= start || start >= l || end <= r {
+				t.Fatalf("frame extends outside its parent:\n%s", out)
+			}
+			l, r, count = start, end, count+1
+		}
+		if count != 3 {
+			t.Fatalf("expected three distinct closing rows, got %d:\n%s", count, out)
+		}
+	}
+}
