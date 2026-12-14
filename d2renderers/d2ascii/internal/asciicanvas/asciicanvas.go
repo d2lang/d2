@@ -149,6 +149,21 @@ func (c *Canvas) ContainsAlphaNumeric(x, y int) bool {
 	return false
 }
 
+// TouchesText includes a cell on either side so independently placed
+// captions never run together into one word. An empty cell within the
+// canvas continues a wide glyph, while an unused cell holds a space.
+func (c *Canvas) TouchesText(x, y, width int) bool {
+	if width <= 0 || y < 0 || y >= len(c.grid) {
+		return false
+	}
+	for i := max(0, x-1); i <= min(x+width, len(c.grid[y])-1); i++ {
+		if c.grid[y][i] == "" || c.ContainsAlphaNumeric(i, y) {
+			return true
+		}
+	}
+	return false
+}
+
 // DrawLabelAbove reserves output rows above an edge. Inserting them during
 // serialization preserves the grid coordinates used to draw other routes.
 func (c *Canvas) DrawLabelAbove(x, y int, text string) {

@@ -181,3 +181,58 @@ Frame: {
 		}
 	}
 }
+
+func TestSequenceArrivalCaptionBesideEndpoint(t *testing.T) {
+	d := compileSequence(t, `shape: sequence-diagram
+Client; API; Cache
+Client -> API: Receive {height: 110; vertical-gap: -60; source-arrowhead: From; target-arrowhead: To}
+Cache -> API: Arrive {height: 65; vertical-gap: 0; source-arrowhead: From; target-arrowhead: To}
+API -> Client: Confirm {source-arrowhead: From; target-arrowhead: To}`)
+	for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+		out, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		words := strings.Fields(string(out))
+		for _, label := range []string{"From", "To", "Arrive"} {
+			count := 0
+			for _, word := range words {
+				if word == label {
+					count++
+				}
+			}
+			want := 3
+			if label == "Arrive" {
+				want = 1
+			}
+			if count != want {
+				t.Fatalf("expected %d separate %q captions:\n%s", want, label, out)
+			}
+		}
+	}
+}
+
+func TestSequenceNestedActivationCaptions(t *testing.T) {
+	d := compileSequence(t, `shape: sequence-diagram
+App; API; Store
+API.job: Handling upload {label.near: center-center}
+API.job.save: Store profile {label.near: outside-bottom-center}
+App -> API.job: Begin
+API.job.save -> Store: Persist
+API.job -> App: Done
+App -> Store: End`)
+	for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+		out, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wall := "│"
+		if mode == d2ascii.ASCII {
+			wall = "|"
+		}
+		_, tail, found := strings.Cut(string(out), "Store profile")
+		if !found || !strings.Contains(tail, wall+" Handling upload "+wall) {
+			t.Fatalf("outer caption should fit inside its activation below the child caption:\n%s", out)
+		}
+	}
+}

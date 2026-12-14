@@ -682,7 +682,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 }
 
 func sequenceOutsideLabel(s *d2target.Shape) bool {
-	return (s.IsSequenceHeader() || s.SequenceRole == "note" || s.SequenceRole == "event") && label.FromString(s.LabelPosition).IsOutside()
+	return (s.IsSequenceHeader() || s.SequenceRole == "note" || s.SequenceRole == "event" || s.SequenceRole == "span") && label.FromString(s.LabelPosition).IsOutside()
 }
 
 // Keep explicit solid lines, endpoint labels, self-loops, and dashed replies
@@ -750,7 +750,13 @@ func (a *ASCIIartist) sequenceCaptionCollides(x, y int, caption asciicanvas.Capt
 		if y+i < 0 || y+i >= a.canvas.Height() {
 			return true
 		}
-		for j := range caption.LineWidth(line) {
+		width := caption.LineWidth(line)
+		// Rounded labels can be disjoint yet read as one word, particularly
+		// where a stepped message shares its row with an endpoint caption.
+		if a.canvas.TouchesText(x, y+i, width) {
+			return true
+		}
+		for j := range width {
 			cell := a.canvas.Get(x+j, y+i)
 			if outside && cell != "" && cell != " " && cell != a.chars.Vertical() {
 				return true

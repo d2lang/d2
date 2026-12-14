@@ -192,7 +192,17 @@ func drawEndpointLabel(rd RouteDrawer, conn *d2target.Connection, text string, d
 		x += LabelOffsetX
 	}
 	if caption.DisplayWidth {
-		rd.GetCanvas().DrawCaption(x, y, caption)
+		// After rounding to cells, two endpoint labels can touch even
+		// when their measured SVG bounds are clear. Retain both labels.
+		canvas := rd.GetCanvas()
+		x = max(0, min(x, canvas.Width()-width))
+		for i, line := range strings.Split(text, "\n") {
+			if canvas.TouchesText(x, y+i, caption.LineWidth(line)) {
+				canvas.DrawCaptionAbove(x, y, caption)
+				return
+			}
+		}
+		canvas.DrawCaption(x, y, caption)
 		return
 	}
 	for i, line := range strings.Split(text, "\n") {
