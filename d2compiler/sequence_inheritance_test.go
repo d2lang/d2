@@ -230,3 +230,66 @@ scenarios: {
 	require.Equal(t, owner.Link, other.Link)
 	require.Equal(t, "top-left", other.TooltipPosition.Value)
 }
+
+func TestSequenceSharedNoteRemovePage(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{"null", "suspend"} {
+		g := compileSequence(t, `shape: sequence-diagram
+Client; Shop; Bank
+Client -> Shop: Pay
+Client.hold: Expires at noon {
+  shape: page
+  link: https://example.org/hold
+  tooltip: Read terms
+  style.fill: "#fff8cf"
+}
+Shop.hold: {shape: page}
+Bank.hold: {shape: page}
+Shop -> Bank: Reserve
+scenarios: {
+  hide: {Client.hold: `+action+`; Shop.hold.style.stroke: red}
+  replace: {Client.hold: `+action+`; Shop.hold: null; Bank.hold: null; Shop.hold: {shape: page}}
+}
+steps: {
+  first: {Client.hold: `+action+`}
+  next: {Shop.hold: suspend}
+}`)
+		for _, board := range []*d2graph.Graph{g.Scenarios[0], g.Steps[0], g.Steps[1]} {
+			sequenceObject(t, board, "Client")
+			path := "Shop.hold"
+			if board == g.Steps[1] {
+				path = "Bank.hold"
+			} else {
+				require.True(t, sequenceObject(t, board, "Bank.hold").SequenceNoteContinuation)
+			}
+			page := sequenceObject(t, board, path)
+			require.False(t, page.SequenceNoteContinuation)
+			require.Equal(t, "Expires at noon", page.Label.Value)
+			require.Equal(t, "#fff8cf", page.Style.Fill.Value)
+			require.Equal(t, "https://example.org/hold", page.Link.Value)
+			require.Equal(t, "Read terms", page.Tooltip.Value)
+		}
+		require.Equal(t, "red", sequenceObject(t, g.Scenarios[0], "Shop.hold").Style.Stroke.Value)
+		fresh := sequenceObject(t, g.Scenarios[1], "Shop.hold")
+		require.Equal(t, "hold", fresh.Label.Value)
+		require.Nil(t, fresh.Link)
+	}
+}
+
+func TestSequenceSharedNoteRestorePage(t *testing.T) {
+	t.Parallel()
+	g := compileSequence(t, `shape: sequence-diagram
+Client; Shop; Bank
+Client.hold: Noon {shape: page; style.fill: green}
+Shop.hold: {shape: page}
+Bank.hold: {shape: page}
+steps: {
+  hide: {Client.hold: suspend; Shop.hold.style.fill: blue}
+  again: {Client.hold: unsuspend}
+}`)
+	require.Equal(t, "blue", sequenceObject(t, g.Steps[0], "Shop.hold").Style.Fill.Value)
+	require.Equal(t, "green", sequenceObject(t, g.Steps[1], "Client.hold").Style.Fill.Value)
+	for _, path := range []string{"Shop.hold", "Bank.hold"} {
+		require.True(t, sequenceObject(t, g.Steps[1], path).SequenceNoteContinuation)
+	}
+}

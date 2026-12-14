@@ -6,10 +6,10 @@ import (
 	"github.com/d2lang/d2/d2graph"
 )
 
-// A page may move between steps. Retain the original actor separately so
-// unsuspending it restores the normal single-page inference.
+// A shared note can move between pages as actors or individual pages are
+// suspended. Restoring the original page resumes normal inference.
 type sequenceNoteSource struct {
-	actor, page *d2graph.Object
+	origin, page *d2graph.Object
 }
 
 func (c *compiler) inheritedSequenceNote(base *d2graph.Graph, note *d2graph.Object) sequenceNoteSource {
@@ -22,7 +22,8 @@ func (c *compiler) inheritedSequenceNote(base *d2graph.Graph, note *d2graph.Obje
 	}
 	source := c.sequenceNoteSources[old]
 	if source.page != nil {
-		if _, present := note.Graph.Root.HasChild(source.actor.AbsIDArray()); !present {
+		current, present := note.Graph.Root.HasChild(source.origin.AbsIDArray())
+		if !present || !current.IsSequenceDiagramNote() || !slices.Equal(current.SequenceOrder, source.origin.SequenceOrder) {
 			return source
 		}
 	}

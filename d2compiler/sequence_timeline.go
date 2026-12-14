@@ -100,9 +100,9 @@ func (c *compiler) resolveSharedNotes(items []d2graph.SequenceItem, lanes map[*d
 		if promote || c.hasExplicitLabel(&o.Attributes) {
 			if promote {
 				// The first remaining lane becomes the page. A later step
-				// can hide this lane too, or restore the original actor.
+				// can hide this lane too, or restore the original page.
 				c.inheritSequenceNote(o, source.page)
-				c.sequenceNoteSources[o] = sequenceNoteSource{source.actor, o}
+				c.sequenceNoteSources[o] = sequenceNoteSource{source.origin, o}
 			}
 			inherited = source
 			first, left, right = it, lane, lane
@@ -121,7 +121,7 @@ func (c *compiler) resolveSharedNotes(items []d2graph.SequenceItem, lanes map[*d
 		}
 		head := c.sequenceNoteSources[first.Object]
 		if head.page == nil {
-			head = sequenceNoteSource{first.Object.Parent, first.Object}
+			head = sequenceNoteSource{first.Object, first.Object}
 		}
 		c.sequenceNoteSources[o] = head
 		left, right = min(left, lane), max(right, lane)
