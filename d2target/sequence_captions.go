@@ -191,6 +191,17 @@ func (s *Shape) IsHiddenSequenceNote() bool {
 	return s.SequenceRole == "note" && s.Opacity == 0
 }
 
+// IsHiddenSequenceShape reports whether the shape keeps its space but has
+// no visible content or interactive region in this frame.
+func (s *Shape) IsHiddenSequenceShape() bool {
+	return s.SequenceRole != "" && s.Opacity == 0
+}
+
+// IsHiddenSequenceConnection is the counterpart for messages and waits.
+func (c *Connection) IsHiddenSequenceConnection() bool {
+	return c.SequenceRole != "" && c.Opacity == 0
+}
+
 // UsesLinkColor keeps sequence messages and waits in the caption's own color.
 // An underline still identifies the link on light and dark backgrounds.
 func (c *Connection) UsesLinkColor() bool {

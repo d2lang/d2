@@ -67,7 +67,7 @@ func (b *builder) compileLinkRegions() error {
 		if err != nil {
 			return err
 		}
-		if targetShape.IsHiddenSequenceNote() {
+		if targetShape.IsHiddenSequenceShape() {
 			continue
 		}
 		if err := b.addLinkRegion(object, region); err != nil {
@@ -99,11 +99,11 @@ func (b *builder) compileLinkRegions() error {
 		if err != nil {
 			return err
 		}
+		if connection.IsHiddenSequenceConnection() {
+			continue
+		}
 		if err := b.addLinkRegion(object, region); err != nil {
 			return err
-		}
-		if connection.SequenceRole != "" && connection.Opacity == 0 {
-			continue
 		}
 		if err := b.addAppendixItem(fmt.Sprintf("connection[%d] %q", index, connection.ID), "tooltip", connection.Tooltip, &connection); err != nil {
 			return err

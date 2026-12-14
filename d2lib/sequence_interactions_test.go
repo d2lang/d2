@@ -63,3 +63,26 @@ API -> User: Custom {link: https://example.org/custom; style.font-color: "#ffecb
 		require.NotContains(t, tag, "text-link")
 	}
 }
+
+func TestSequenceInvisibleLinks(t *testing.T) {
+	for _, item := range []string{
+		"API -> Client: Pending",
+		"Client -- API: Pending",
+		"API.hold: Pending {shape: diamond}",
+		"API.hold: Pending {shape: page}",
+		"API -> Client: |md **Pending** |",
+	} {
+		for _, opacity := range []string{"0", "0.4"} {
+			props := "style.opacity: " + opacity + "; link: https://example.org/audit; tooltip: See audit"
+			m := item + " {" + props + "}"
+			if strings.HasSuffix(item, "}") {
+				m = strings.TrimSuffix(item, "}") + "; " + props + "}"
+			}
+			d, _, _ := sequenceAtWidth(t, "shape: sequence-diagram\nClient -> API: Submit\n"+m+"\nAPI -> Client: Receipt {link: https://example.org/receipt}", CompileOptions{})
+			svg, err := d2svg.Render(d, nil)
+			require.NoError(t, err)
+			require.Contains(t, string(svg), "https://example.org/receipt")
+			require.Equal(t, opacity != "0", strings.Contains(string(svg), "example.org/audit"), m)
+		}
+	}
+}

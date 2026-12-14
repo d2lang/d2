@@ -838,6 +838,9 @@ type connectionEffects struct {
 }
 
 func drawConnection(writer *objectWriter, markerScope string, effects connectionEffects, connection d2target.Connection, defined map[string]struct{}, idToShape map[string]d2target.Shape, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, _ error) {
+	if connection.IsHiddenSequenceConnection() {
+		return "", nil
+	}
 	connection.ResolveGradientAngles()
 	if c := connection.MotionClip; c != nil {
 		openMotionViewport(writer, c)
@@ -1642,7 +1645,7 @@ func openShapeGroup(writer *objectWriter, targetShape d2target.Shape) string {
 }
 
 func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.Buffer, diagramHash, resourceHash string, targetShape d2target.Shape, borders borderplan.ShapeBorderPlan, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, err error) {
-	if targetShape.IsHiddenSequenceNote() {
+	if targetShape.IsHiddenSequenceShape() {
 		return "", nil
 	}
 	targetShape.ResolveSequenceFrameFill()

@@ -363,3 +363,21 @@ func TestSequenceNoteAndMessageLinks(t *testing.T) {
 		}
 	}
 }
+
+func TestHiddenSequenceRegions(t *testing.T) {
+	d := metadataDiagram()
+	d.Shapes[0].SequenceRole, d.Shapes[0].Opacity = "event", 0
+	d.Connections[0].SequenceRole, d.Connections[0].Opacity = "message", 0
+	opts := Options{LinkBudget: LinkBudget{MaxRegions: 2, MaxStringBytes: 1000}}
+	doc, err := Build(context.Background(), d, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Links) != 2 || doc.Links[0].Target != "root.layers.next" || doc.Links[1].Tooltip != "hover only" {
+		t.Fatalf("invisible items claimed link regions: %+v", doc.Links)
+	}
+	d.Connections[0].Link = "javascript:alert(1)"
+	if _, err := Build(context.Background(), d, opts); err == nil || !strings.Contains(err.Error(), "unsafe URL scheme") {
+		t.Fatalf("hidden link validation: %v", err)
+	}
+}
