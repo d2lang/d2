@@ -156,7 +156,8 @@ func (m *Map) VisitDeletedSequenceImports(ctx context.Context, visit func(*Field
 // ApplySequenceDeletions shares null assignments among maps that declare the
 // same participant or timeline item. The maps still have their original edges,
 // which lets removal of an endpoint also remove its earlier messages.
-func ApplySequenceDeletions(ctx context.Context, scopes []*Map, accepts func(*Field) bool) error {
+// Additional targets receive deletions without contributing their own.
+func ApplySequenceDeletions(ctx context.Context, scopes []*Map, accepts func(*Field) bool, targets ...*Map) error {
 	if len(scopes) == 0 {
 		return nil
 	}
@@ -215,7 +216,7 @@ func ApplySequenceDeletions(ctx context.Context, scopes []*Map, accepts func(*Fi
 		}
 	}
 	if len(root.children) != 0 {
-		for _, m := range scopes {
+		for _, m := range append(scopes, targets...) {
 			apply(m, root)
 		}
 	}

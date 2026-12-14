@@ -113,7 +113,7 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 					owner = append(slices.Clone(group), branch.Name)
 				}
 				for _, ref := range e.References {
-					c.recordMaterializedScope(ref, owner)
+					c.recordSequenceScope(ref, owner, false)
 				}
 			}
 		}
@@ -123,7 +123,7 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 			}
 			if group != nil {
 				for _, ref := range f.References {
-					c.recordMaterializedScope(ref, group)
+					c.recordSequenceScope(ref, group, !isGroup && !ref.InEdge())
 				}
 			}
 			parent := canonical
@@ -244,8 +244,15 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 	// the original edge scope that created it.
 	if slices.ContainsFunc(scopes, func(s scope) bool { return s.m.HasSequenceDeletions() }) {
 		actorScopes := []*d2ir.Map{diagram}
+		var branchScopes []*d2ir.Map
 		shared := make(map[string][]*d2ir.Map)
 		for _, s := range scopes {
+			if s.branched {
+				// A branch can reference _.actor, stored directly beside the
+				// branches. Receive actor deletions here, but never propagate a
+				// deleted branch to an actor with the same name.
+				branchScopes = append(branchScopes, s.m)
+			}
 			if s.messageGroup && !s.branched {
 				actorScopes = append(actorScopes, s.m)
 			} else if s.m != diagram {
@@ -255,8 +262,8 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 		}
 		if err := d2ir.ApplySequenceDeletions(c.ctx, actorScopes, func(f *d2ir.Field) bool {
 			shape := c.sequenceShape(f.Map())
-			return sequenceObjectField(f) && shape != d2target.ShapeSequenceDiagramEdgeGroup && shape != d2target.ShapeSequenceDiagramCheckpoint
-		}); err != nil {
+			return !branches[f] && sequenceObjectField(f) && shape != d2target.ShapeSequenceDiagramEdgeGroup && shape != d2target.ShapeSequenceDiagramCheckpoint
+		}, branchScopes...); err != nil {
 			return err
 		}
 		// An imported note removed by a scoped null no longer appears in
@@ -377,12 +384,21 @@ func sequenceMessageBranch(frame *d2ir.Map, ref *d2ir.EdgeReference) *d2ir.Field
 	return nil
 }
 
-// An imported reference has no local ScopeMap; a reusable map's reference
-// points back to vars. Record its owning frame before moving the actor.
-func (c *compiler) recordMaterializedScope(ref d2ir.Reference, group []d2ast.String) {
+// Remember the owning frame before hoisting participants. Imports and
+// templates lack a local scope. A dotted item such as result.ok.Bank.note
+// can also be declared above its frame.
+func (c *compiler) recordSequenceScope(ref d2ir.Reference, group []d2ast.String, item bool) {
 	m := ref.Context().ScopeMap
 	if m != nil && !d2ir.IsVar(m) {
-		return
+		if !item {
+			return
+		}
+		// A parent-relative key can name a deeper frame in a sibling.
+		// Only move the item into a descendant of its lexical scope.
+		path := d2ir.BoardIDA(m)
+		if len(path) >= len(group) || sequencePathKey(path) != sequencePathKey(group[:len(path)]) {
+			return
+		}
 	}
 	if c.sequenceRefScopes == nil {
 		c.sequenceRefScopes = make(map[d2ir.Reference][]d2ast.String)
@@ -391,10 +407,12 @@ func (c *compiler) recordMaterializedScope(ref d2ir.Reference, group []d2ast.Str
 }
 
 func (c *compiler) sequenceScope(ref d2ir.Reference) ([]d2ast.String, bool) {
+	if group, ok := c.sequenceRefScopes[ref]; ok {
+		return group, true
+	}
 	m := ref.Context().ScopeMap
 	if m == nil || d2ir.IsVar(m) {
-		group, ok := c.sequenceRefScopes[ref]
-		return group, ok
+		return nil, false
 	}
 	path := d2ir.BoardIDA(m)
 	if len(c.sequenceScopes) != 0 {

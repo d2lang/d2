@@ -160,8 +160,15 @@ func (c *compiler) sequenceTargets(m *Map, source *d2ast.Key) *sequenceGlobTarge
 				if f.Map() != nil {
 					collect(f.Map(), true)
 				}
-			} else if frame {
-				t.participants = append(t.participants, f)
+			} else {
+				if frame {
+					t.participants = append(t.participants, f)
+				}
+				// Self-calls between activations can live in their actor's
+				// map instead of the containing frame.
+				if child := f.Map(); child.mayHaveEdges() {
+					collect(child, false)
+				}
 			}
 		}
 		if !c.reserveGlobWork(source, int64(len(scope.Edges))) {
@@ -185,20 +192,39 @@ func (t *sequenceGlobTargets) endpoint(f *Field) []d2ast.String {
 	return path
 }
 
-func sequenceEndpointMatches(pattern []d2ast.String, path []d2ast.String) bool {
-	if len(pattern) != len(path) {
-		return false
-	}
-	for i, part := range pattern {
-		if us, ok := part.(*d2ast.UnquotedString); ok && us.Pattern != nil {
-			if !matchPattern(path[i].ScalarString(), us.Pattern) {
-				return false
+// A recursive glob consumes at least one participant path component. If
+// its suffix fails, extend only the most recent glob and retry that suffix.
+// This avoids recursively enumerating partitions of a deeply nested path.
+func (c *compiler) sequenceEndpointMatches(pattern, path []d2ast.String) bool {
+	i, suffix, start := 0, 0, 0
+	for j := 0; j < len(path); j++ {
+		if i < len(pattern) {
+			part := pattern[i]
+			if us, ok := part.(*d2ast.UnquotedString); ok && us.Pattern != nil {
+				if d2ast.IsDoubleGlob(us.Pattern) || d2ast.IsTripleGlob(us.Pattern) {
+					i++
+					if i == len(pattern) {
+						return true
+					}
+					suffix, start = i, j
+					continue
+				}
+				if matchPattern(path[j].ScalarString(), us.Pattern) {
+					i++
+					continue
+				}
+			} else if strings.EqualFold(part.ScalarString(), path[j].ScalarString()) {
+				i++
+				continue
 			}
-		} else if !strings.EqualFold(part.ScalarString(), path[i].ScalarString()) {
+		}
+		if suffix == 0 || !c.reserveGlobWork(pattern[suffix-1], int64(i-suffix+1)) {
 			return false
 		}
+		start++
+		i, j = suffix, start
 	}
-	return true
+	return i == len(pattern)
 }
 
 func (t *sequenceGlobTargets) selectMessages(selector *EdgeID, ref *RefContext, glob *globContext, c *compiler) []*Edge {
@@ -218,9 +244,9 @@ func (t *sequenceGlobTargets) selectMessages(selector *EdgeID, ref *RefContext, 
 		}
 		srcPath, dstPath := t.endpoint(src), t.endpoint(dst)
 		direct := selector.SrcArrow == id.SrcArrow && selector.DstArrow == id.DstArrow &&
-			sequenceEndpointMatches(selector.SrcPath, srcPath) && sequenceEndpointMatches(selector.DstPath, dstPath)
+			c.sequenceEndpointMatches(selector.SrcPath, srcPath) && c.sequenceEndpointMatches(selector.DstPath, dstPath)
 		reverse := selector.SrcArrow == id.DstArrow && selector.DstArrow == id.SrcArrow &&
-			sequenceEndpointMatches(selector.SrcPath, dstPath) && sequenceEndpointMatches(selector.DstPath, srcPath)
+			c.sequenceEndpointMatches(selector.SrcPath, dstPath) && c.sequenceEndpointMatches(selector.DstPath, srcPath)
 		if !direct && !reverse {
 			continue
 		}
@@ -236,7 +262,7 @@ func (t *sequenceGlobTargets) selectMessages(selector *EdgeID, ref *RefContext, 
 func sequenceStyleRule(key *d2ast.Key) bool {
 	if len(key.Edges) != 0 {
 		return key.Key == nil && key.EdgeIndex != nil && key.EdgeIndex.Glob && replaysEdgeProperties(key) &&
-			!slices.ContainsFunc(key.Edges, func(e *d2ast.Edge) bool { return e.Src.HasMultiGlob() || e.Dst.HasMultiGlob() })
+			!slices.ContainsFunc(key.Edges, sameRecursiveEndpoints)
 	}
 	return key.Key != nil && key.Key.Path[0].UnquotedString != nil && key.Key.Path[0].UnquotedString.Pattern != nil &&
 		!key.Key.HasMultiGlob() && sequenceObjectStyle(key.Key, key.Value.Map)
