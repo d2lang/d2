@@ -62,7 +62,7 @@ func planRectRegions(out map[string]ShapeBorderPlan, shapes []d2target.Shape, ru
 		side(true, true, right, y, bottom)
 		bounds[j] = tileBounds{x, y, right, bottom}
 	}
-	xsort.Func(events, func(a, b tileEvent) int {
+	xsort.SharedFunc(events, func(a, b tileEvent) int {
 		if a.vertical != b.vertical {
 			if a.vertical {
 				return 1
@@ -265,7 +265,7 @@ func tileInteriorsOverlap(bounds []tileBounds) bool {
 		events = append(events, event{b.left, i, false}, event{b.right, i, true})
 		ys = append(ys, b.top, b.bottom)
 	}
-	xsort.Func(events, func(a, b event) int {
+	xsort.SharedFunc(events, func(a, b event) int {
 		if n := cmp.Compare(a.x, b.x); n != 0 {
 			return n
 		}
@@ -301,7 +301,7 @@ func tilePoint(p d2target.Point) geo.Point { return geo.Point{X: float64(p.X), Y
 func tileOutline(edges []tileSegment) *RectBorderRegion {
 	// Sort the start points so the serialized path (including hole order)
 	// is independent of shape paint order and map iteration.
-	xsort.Func(edges, func(a, b tileSegment) int {
+	xsort.SharedFunc(edges, func(a, b tileSegment) int {
 		if n := cmp.Compare(a.from.Y, b.from.Y); n != 0 {
 			return n
 		}
