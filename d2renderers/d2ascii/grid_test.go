@@ -1,0 +1,183 @@
+package d2ascii_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/rivo/uniseg"
+
+	"github.com/d2lang/d2/d2renderers/d2ascii"
+)
+
+func TestSequenceShortReturnChain(t *testing.T) {
+	for _, height := range []int{1, 8, 17, 40, 120} {
+		src := fmt.Sprintf(`shape: sequence-diagram
+App; DB
+App -> DB: Send {height: %[1]d; vertical-gap: 0}
+App <- DB: ACK {height: %[1]d; vertical-gap: 0}
+App -> DB: Retry`, height)
+		orders := [][]string{{"▶", "◀", "▶"}}
+		if height < 40 {
+			// A short leg has room only for a wire in the graphical layout.
+			src = strings.NewReplacer(": Send", "", ": ACK", "", ": Retry", "").Replace(src) + "\nshape.numbered: false"
+		} else {
+			orders = append(orders, []string{"1. Send", "2. ACK", "3. Retry"})
+		}
+		d := compileSequence(t, src)
+		for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+			out, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: mode})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The middle message can leave and arrive within the same
+			// character row. Keep its reply beneath both its legs.
+			text := string(out)
+			for _, order := range orders {
+				rest := text
+				for _, want := range order {
+					if mode == d2ascii.ASCII {
+						want = strings.NewReplacer("▶", ">", "◀", "<").Replace(want)
+					}
+					_, after, ok := strings.Cut(rest, want)
+					if !ok {
+						t.Fatalf("lost or reordered %q at height %d\n%s", want, height, out)
+					}
+					rest = after
+				}
+			}
+		}
+	}
+}
+
+func TestSequenceTerminalText(t *testing.T) {
+	narrow := strings.Repeat("i", 38)
+	for _, tc := range []struct {
+		source string
+		want   []string
+	}{
+		{"A -> B: " + narrow, []string{"1. " + narrow}},
+		{"A: " + narrow + " {label.near: outside-left-center}\nA -> B: Ping", []string{narrow, "Ping"}},
+		{"A -> A: " + narrow, []string{"1. " + narrow}},
+		{"A -> B: Job {source-arrowhead.label: " + narrow + "; target-arrowhead.label: destination}", []string{narrow, "destination"}},
+		{`A: 支付商
+B: 服务端
+A -> B: 检查付款 {source-arrowhead.label: 账户; target-arrowhead.label: 银行}
+B -> A: "é 🛠️"`, []string{"支付商", "服务端", "检查付款", "账户", "银行", "é 🛠️"}},
+		{`A -> B: Start
+B.n: "支付\n确认" {shape: diamond}
+B -> A: Done`, []string{"支付", "确认", "Done"}},
+		{`A;B
+A -> B: Request
+B.n: Pending {shape: diamond; label.near: outside-left-center}
+B -> A: Done`, []string{"Pending", "Request", "Done"}},
+	} {
+		d := compileSequence(t, "shape: sequence-diagram\n"+tc.source)
+		for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+			out, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: mode})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(string(out), want) {
+					t.Fatalf("missing %q:\n%s", want, out)
+				}
+			}
+			cols := uniseg.StringWidth(strings.SplitN(string(out), "\n", 2)[0])
+			for row := range strings.SplitSeq(strings.TrimSuffix(string(out), "\n"), "\n") {
+				if uniseg.StringWidth(row) != cols {
+					t.Fatalf("shifted terminal columns on %q:\n%s", row, out)
+				}
+			}
+		}
+	}
+}
+
+func TestSequenceMultilineHeadersAndPages(t *testing.T) {
+	d := compileSequence(t, `shape: sequence-diagram
+A: "Client\nPhone\nPaid"
+B: "Store\nSales\nBelgium"
+A -> B: Request
+B.n: "First line\nSecond line\nThird line\nFourth" {shape: page}
+B -> A: Done`)
+	for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+		out, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(string(out), "\n")
+		for _, pair := range [][2]string{{"Client", "Store"}, {"Phone", "Sales"}, {"Paid", "Belgium"}} {
+			_, tail, ok := strings.Cut(string(out), pair[0])
+			if !ok || !strings.Contains(strings.SplitN(tail, "\n", 2)[0], pair[1]) {
+				t.Fatalf("header rows misaligned at %v:\n%s", pair, out)
+			}
+		}
+		for _, s := range []string{"First line", "Second line", "Third line", "Fourth"} {
+			hit := false
+			for _, line := range lines {
+				if strings.Contains(line, s) {
+					hit = true
+					if strings.ContainsAny(line, "─-") {
+						t.Fatalf("page label on border:\n%s", out)
+					}
+				}
+			}
+			if !hit {
+				t.Fatalf("missing %q:\n%s", s, out)
+			}
+		}
+	}
+}
+
+func TestSequenceTurnEndpointLabels(t *testing.T) {
+	d := compileSequence(t, `shape: sequence-diagram
+ A -> B: Ping {height: 120; vertical-gap: 0; target-arrowhead.label: destination}
+ B -> A: ACK {height: 120; vertical-gap: 0; target-arrowhead.label: response}
+ A -> B: Again`)
+	for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+		out, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range []string{"destination", "response"} {
+			hit := false
+			for line := range strings.SplitSeq(string(out), "\n") {
+				if strings.Contains(line, s) {
+					hit = true
+					if strings.ContainsAny(line, "◀▶<>─-") {
+						t.Fatalf("endpoint caption covered an adjacent wire:\n%s", out)
+					}
+				}
+			}
+			if !hit {
+				t.Fatalf("missing %q:\n%s", s, out)
+			}
+		}
+	}
+}
+
+func TestSequenceTurnBeforeAdjacentArrival(t *testing.T) {
+	d := compileSequence(t, `shape: sequence-diagram
+A; B; C
+Frame: {
+ shape: edge-group
+ A -> B: Left {height: 158; vertical-gap: -40}
+ C -> B: Right {height: 38; vertical-gap: 0}
+ B -> C: ACK
+}`)
+	for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+		out, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := 0
+		for line := range strings.SplitSeq(string(out), "\n") {
+			if strings.ContainsAny(line, "◀▶<>") {
+				rows++
+			}
+		}
+		if rows != 3 {
+			t.Fatalf("ACK must precede the later arrival:\n%s", out)
+		}
+	}
+}

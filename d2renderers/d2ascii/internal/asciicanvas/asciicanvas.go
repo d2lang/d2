@@ -20,7 +20,7 @@ type Canvas struct {
 }
 
 // Caption is a label and its cell measurement. Existing shapes and
-// routes count runes. Wrapped Markdown uses terminal grapheme widths.
+// routes count runes. Sequence captions use terminal grapheme widths.
 type Caption struct {
 	Text         string
 	DisplayWidth bool
@@ -31,6 +31,14 @@ func (c Caption) LineWidth(line string) int {
 		return uniseg.StringWidth(line)
 	}
 	return utf8.RuneCountInString(line)
+}
+
+func (c Caption) Size() (width, height int) {
+	for line := range strings.SplitSeq(c.Text, "\n") {
+		width = max(width, c.LineWidth(line))
+		height++
+	}
+	return
 }
 
 type edgeLabel struct {

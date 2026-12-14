@@ -4,7 +4,9 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strings"
 
+	"github.com/d2lang/d2/d2renderers/d2ascii/internal/asciicanvas"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -40,7 +42,107 @@ type flightBend struct {
 	advance, at, lead float64 // optional extra step to reuse columns on long pipelines
 }
 
-func (a *ASCIIartist) planFlights(yOffset int, br *d2target.Point) map[int]flightBend {
+// Use a fixed-width terminal's own measurements. Reserve the extra cells
+// inside the original extents, keeping lifelines, wire tips and frames in
+// the same coordinate system. Shared positions take the largest request.
+func (a *ASCIIartist) reserveTextCells(rows, cols gridGaps) {
+	for i := range a.diagram.Shapes {
+		s := &a.diagram.Shapes[i]
+		note := s.SequenceRole == "note"
+		if s.Opacity <= 0 || !(note || s.IsSequenceHeader() || s.SequenceRole == "event") || s.Label == "" {
+			continue
+		}
+		w, h := (asciicanvas.Caption{Text: s.VisualLabel(), DisplayWidth: true}).Size()
+		if sequenceOutsideLabel(s) {
+			// A pinned side caption must fit between the body and
+			// the neighboring lane, including a gap next to the outline.
+			extra := int(math.Ceil(float64(w+1)*a.fw/a.scale)) - s.LabelWidth
+			if extra > 0 {
+				x := float64(s.Pos.X)
+				switch {
+				case strings.HasPrefix(s.LabelPosition, "OUTSIDE_LEFT_"):
+					cols[x] = max(cols[x], extra)
+				case strings.HasPrefix(s.LabelPosition, "OUTSIDE_RIGHT_"):
+					x += float64(s.Width) + 1
+					cols[x] = max(cols[x], extra)
+				}
+			}
+			continue
+		}
+		// A rectangle uses both endpoints. A page excludes its final
+		// column and row and needs an extra cell for the folded corner.
+		w, h = w+2, h+1
+		if note {
+			w++
+			h++
+		} else if s.Type == d2target.ShapeDiamond {
+			// A diamond's first and last text rows occupy less than
+			// the full width. Leave space for both sloping sides.
+			w += max(2, w/3)
+			h++
+		}
+		if extra := int(math.Ceil((float64(w)*a.fw/a.scale - float64(s.Width)) / 2)); extra > 0 {
+			left, right := float64(s.Pos.X)+1, float64(s.Pos.X+s.Width)-1
+			cols[left], cols[right] = max(cols[left], extra), max(cols[right], extra)
+		}
+		_, height := a.calibrateXY(0, float64(s.Height))
+		if extra := h - int(height); extra > 0 {
+			y := float64(s.Pos.Y+s.Height) - 1
+			rows[y] = max(rows[y], int(math.Ceil(float64(extra)*a.fh/a.scale)))
+		}
+	}
+	for i := range a.diagram.Connections {
+		c := &a.diagram.Connections[i]
+		if c.SequenceRole != "message" || c.Opacity <= 0 || len(c.Route) < 2 || isDottedSeparator(c) {
+			continue
+		}
+		w := 0
+		if c.Language != "markdown" && c.HasLabel() {
+			w, _ = (asciicanvas.Caption{Text: c.PlainCaption(), DisplayWidth: true}).Size()
+		}
+		ends := 0
+		for _, end := range []*d2target.Text{c.SrcLabel, c.DstLabel} {
+			if end != nil {
+				columns, _ := (asciicanvas.Caption{Text: end.Label, DisplayWidth: true}).Size()
+				ends += columns + 1
+			}
+		}
+		w = max(w, ends)
+		if w == 0 {
+			continue
+		}
+		left, right := c.Route[0].X, c.Route[1].X
+		gap := float64(w+2)*a.fw/a.scale - math.Abs(right-left)
+		a.reserveRun(cols, left, right, gap)
+	}
+}
+
+// Widen a lane gap rather than splitting an intervening participant's
+// header when a long message passes through its center.
+func (a *ASCIIartist) reserveRun(cols gridGaps, x1, x2, gap float64) {
+	if gap <= 0 || x1 == x2 {
+		return
+	}
+	mid := (x1 + x2) / 2
+	for i := range a.diagram.Shapes {
+		actor := &a.diagram.Shapes[i]
+		if actor.SequenceRole != "actor" {
+			continue
+		}
+		left, right := float64(actor.Pos.X), float64(actor.Pos.X+actor.Width)
+		if mid > left && mid <= right {
+			if left > min(x1, x2) {
+				mid = left
+			} else if right+1 < max(x1, x2) {
+				mid = right + 1
+			}
+			break
+		}
+	}
+	cols[mid] = max(cols[mid], int(math.Ceil(gap)))
+}
+
+func (a *ASCIIartist) planSequenceGrid(yOffset int, br *d2target.Point) map[int]flightBend {
 	type stop struct {
 		actor string
 		row   int
@@ -81,7 +183,8 @@ func (a *ASCIIartist) planFlights(yOffset int, br *d2target.Point) map[int]fligh
 			}
 		}
 	}
-	if len(flights) == 0 {
+	a.reserveTextCells(rows, cols)
+	if len(flights) == 0 && len(rows) == 0 && len(cols) == 0 {
 		return nil
 	}
 	// Group pipelines in send order regardless of connection paint order.
@@ -111,20 +214,33 @@ func (a *ASCIIartist) planFlights(yOffset int, br *d2target.Point) map[int]fligh
 	// separating flights, reserve that row before any later delivery
 	// or closing frame can claim it.
 	turns := make(map[int]float64)
+	reserveTurns := len(rows) > 0 || len(bends) > 0
 	for i := range a.diagram.Connections {
 		c := &a.diagram.Connections[i]
 		if c.SequenceRole != "message" || c.Opacity <= 0 || len(c.Route) != 2 {
 			continue
 		}
 		p, q := c.Route[0], c.Route[1]
+		sender := c.Src
 		if p.Y > q.Y || p.Y == q.Y && c.SrcArrow != d2target.NoArrowhead {
 			p, q = q, p
+			sender = c.Dst
 		}
 		if arrivals[arrival{*p, q.X < p.X}] {
 			turns[i] = p.Y
-			if len(rows) > 0 || len(bends) > 0 {
-				rows[math.Nextafter(p.Y, math.Inf(1))] = int(a.fh / a.scale)
+			// The outgoing leg will occupy the next row. Keep a later
+			// arrival there from looking simultaneous with the response.
+			_, row := a.calibrateXY(0, p.Y+float64(yOffset))
+			if _, busy := first[stop{sender, int(row) + 1}]; busy {
+				reserveTurns = true
 			}
+		}
+	}
+	// A short reply can fit entirely in its predecessor's rounded row.
+	// Keep the same separation through every immediate return in a chain.
+	if len(turns) > 1 || reserveTurns {
+		for _, y := range turns {
+			rows[math.Nextafter(y, math.Inf(1))] = int(a.fh / a.scale)
 		}
 	}
 	if len(rows) == 0 && len(cols) == 0 && len(turns) == 0 {
@@ -175,7 +291,8 @@ func (a *ASCIIartist) pipeline(run []flight, rows, cols gridGaps, bends map[int]
 		c := &a.diagram.Connections[run[i].index]
 		w := float64(c.LabelWidth)
 		if c.Language != "markdown" {
-			w, _ = a.labelGridSize(c.PlainCaption())
+			columns, _ := (asciicanvas.Caption{Text: c.PlainCaption(), DisplayWidth: true}).Size()
+			w = float64(columns) * a.fw
 		}
 		width = max(width, w)
 	}
@@ -189,10 +306,7 @@ func (a *ASCIIartist) pipeline(run []flight, rows, cols gridGaps, bends map[int]
 	cell := math.Copysign(a.fw/a.scale, p.to.X-p.from.X)
 	inset := float64(1+2*lanes) * cell
 	gap := width + math.Abs(inset) + 3*math.Abs(cell) - math.Abs(p.to.X-p.from.X)
-	if gap > 0 {
-		mid := (p.to.X + p.from.X) / 2
-		cols[mid] = max(cols[mid], int(math.Ceil(gap)))
-	}
+	a.reserveRun(cols, p.from.X, p.to.X, gap)
 	for i, f := range run {
 		elbow := float64(3+2*(lanes-depth+i%depth)) * cell
 		bends[f.index] = flightBend{elbow: elbow, caption: inset / 2}
