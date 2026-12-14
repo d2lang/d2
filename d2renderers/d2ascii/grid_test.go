@@ -472,3 +472,39 @@ App -> Bank: Done`)
 		}
 	}
 }
+
+func TestSequenceGuardPreservesLiveActivations(t *testing.T) {
+	for _, tc := range []struct {
+		buyer, gap string
+	}{
+		{"Shop.sale", ""},
+		{"Shop", "horizontal-gap: 12"},
+	} {
+		d := compileSequence(t, fmt.Sprintf(`shape: sequence-diagram
+%[1]s
+%[2]s -> API.auth: Pay
+result: Decision {
+  shape: edge-group {branched: true}
+  approved: Verified by the issuer {API.auth -> %[2]s: Ship}
+  failed: Declined {API.auth -> %[2]s: Retry}
+}
+API.auth -> %[2]s: Done`, tc.gap, tc.buyer))
+		for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+			out, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: mode})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := strings.Split(strings.ReplaceAll(string(out), "│", "|"), "\n")
+			for _, guard := range []string{"[Verified by the issuer]", "[Declined]"} {
+				i := slices.IndexFunc(rows, func(line string) bool { return strings.Contains(line, guard) })
+				if i <= 0 {
+					t.Fatalf("missing guard %s:\n%s", guard, out)
+				}
+				before, after, _ := strings.Cut(rows[i], guard)
+				if !strings.Contains(after, " ||") || tc.buyer == "Shop.sale" && !strings.Contains(before, "||") {
+					t.Fatalf("guard covered a live activation:\n%s", out)
+				}
+			}
+		}
+	}
+}

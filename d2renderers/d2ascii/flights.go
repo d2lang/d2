@@ -49,8 +49,12 @@ type flightBend struct {
 func (a *ASCIIartist) reserveTextCells(rows, cols gridGaps) {
 	frames := make(map[string]*d2target.Shape)
 	var stops []float64
+	var spans []*d2target.Shape
 	for i := range a.diagram.Shapes {
 		s := &a.diagram.Shapes[i]
+		if s.SequenceRole == "span" && s.Opacity > 0 {
+			spans = append(spans, s)
+		}
 		if s.SequenceRole == "group" {
 			frames[s.ID] = s
 			if s.Opacity > 0 {
@@ -79,8 +83,8 @@ func (a *ASCIIartist) reserveTextCells(rows, cols gridGaps) {
 			continue
 		}
 		if guard {
-			// The branch box measures only its caption. Use all the
-			// room up to the enclosing frame, leaving the wall clear.
+			// The branch box measures only its caption. The available
+			// space ends at the first live activation or the frame wall.
 			// A quoted branch ID may itself contain dots.
 			for dot := strings.LastIndexByte(s.ID, '.'); dot >= 0; dot = strings.LastIndexByte(s.ID[:dot], '.') {
 				frame := frames[s.ID[:dot]]
@@ -88,6 +92,14 @@ func (a *ASCIIartist) reserveTextCells(rows, cols gridGaps) {
 					continue
 				}
 				left, right := float64(s.Pos.X)+label.PADDING, float64(frame.Pos.X+frame.Width)
+				for _, bar := range spans {
+					x := float64(bar.Pos.X)
+					// Preserve deliberate masks where a tight requested width
+					// already put the graphical guard across an activation.
+					if x >= left+float64(s.LabelWidth) && x < right && bar.Pos.Y < s.Pos.Y+s.Height && s.Pos.Y < bar.Pos.Y+bar.Height {
+						right = x
+					}
+				}
 				a.reserveRun(cols, left, right, float64(w+2)*a.fw/a.scale-(right-left))
 				break
 			}
