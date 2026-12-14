@@ -3,6 +3,7 @@ package d2ports
 
 import (
 	"context"
+	"errors"
 	"math"
 	"slices"
 	"strconv"
@@ -54,6 +55,7 @@ type plan struct {
 	pins     map[*d2graph.Object]*pin
 	wires    []*d2graph.Edge
 	branches []*d2graph.Edge
+	guide    BranchGuide
 }
 
 func Layout(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph.LayoutGraph) error {
@@ -63,7 +65,26 @@ func Layout(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph
 // BranchLayout can try different routing orders on the same placed board.
 // The callback must route all branches. Changing its order never reorders
 // the graph or changes the indices that identify its connections.
-type BranchLayout func(branches []*d2graph.Edge, route func([]*d2graph.Edge) error) error
+type BranchLayout func(branches []*d2graph.Edge, route BranchRouter) error
+
+// A guide proposes one projection per branch for a straight-only trial.
+// A nil point, missed projection or blocked route returns ErrBranchDetour.
+// Retry with a nil guide for the ordinary search, including detours.
+var ErrBranchDetour = errors.New("no direct route for branch")
+
+type BranchRouter func(order []*d2graph.Edge, guide BranchGuide) error
+type BranchGuide func(BranchGeometry) *geo.Point
+
+// BranchGeometry is a read-only view of the rendered paths and obstacles
+// at the time the router chooses the taps. Source and Target are empty at
+// shape ends. From and To are the preferred sites on a pair of wires.
+type BranchGeometry struct {
+	Edge           *d2graph.Edge
+	Source, Target d2target.IconMotionPath
+	From, To       geo.Point
+	Obstacles      []*geo.Box
+	Lines          [][]*geo.Point
+}
 
 func LayoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph.LayoutGraph, branches BranchLayout) error {
 	p := &plan{
@@ -133,8 +154,8 @@ func LayoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 		if branches == nil {
 			return p.routeBranches(ctx, g)
 		}
-		return branches(p.branches, func(order []*d2graph.Edge) error {
-			p.branches = order
+		return branches(p.branches, func(order []*d2graph.Edge, guide BranchGuide) error {
+			p.branches, p.guide = order, guide
 			return p.routeBranches(ctx, g)
 		})
 	}

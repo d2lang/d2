@@ -35,10 +35,14 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 			break
 		}
 	}
-	run := func(spans [][2]string, leaves []junctionLeaf) error {
+	run := func(spans [][2]string, rows []junctionRow, fold bool) error {
 		var route d2ports.BranchLayout
-		if search {
-			route = func(branches []*d2graph.Edge, route func([]*d2graph.Edge) error) error {
+		if fold {
+			route = func(branches []*d2graph.Edge, route d2ports.BranchRouter) error {
+				return route(branches, junctionGuide)
+			}
+		} else if search {
+			route = func(branches []*d2graph.Edge, route d2ports.BranchRouter) error {
 				return routeJunctions(ctx, g, branches, route)
 			}
 		}
@@ -47,8 +51,8 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 			// a top-level node must never constrain a namesake inside one.
 			if part.IsWholeLayout() {
 				ctx = hierarchy.WithJunctionSpans(ctx, spans)
-				if len(leaves) > 0 {
-					return placeJunctionLeaves(ctx, part, leaves)
+				if len(rows) > 0 {
+					return placeJunctionLeaves(ctx, part, rows, fold)
 				}
 				if flat && len(spans) > 0 && part.Root.Direction.Value != "" {
 					return directedJunctionLayout(ctx, part, nil)
@@ -57,6 +61,9 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 			return nested(ctx, part)
 		}, route)
 	}
+	if flat && search && (layoutJunctionTracks(ctx, g) || ctx.Err() != nil) {
+		return ctx.Err()
+	}
 	var leaves []junctionLeaf
 	if flat {
 		leaves = freeJunctionLeaves(g)
@@ -64,20 +71,26 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 	if len(leaves) > 0 && isJunctionChain(g, leaves) {
 		// This topology has an exact solution, including through connections.
 		// Avoid laying out one provisional dependency per tool in a large fan.
-		if err := run(nil, leaves); err == nil || ctx.Err() != nil {
+		if search && len(leaves) >= 4 {
+			rows := junctionRows(g, leaves, true)
+			if len(rows) > 0 && (tryDirectJunctions(ctx, g, func() error { return run(nil, rows, true) }) || ctx.Err() != nil) {
+				return ctx.Err()
+			}
+		}
+		if err := run(nil, junctionRows(g, leaves, false), false); err == nil || ctx.Err() != nil {
 			return err
 		}
 		leaves = nil
 	}
 	if !search {
-		return run(nil, nil)
+		return run(nil, nil, false)
 	}
 	spans := junctionSpans(g)
 	if len(spans) == 0 {
-		return run(nil, nil)
+		return run(nil, nil, false)
 	}
 	saved := saveJunctionBoard(g)
-	if err := run(nil, nil); err != nil {
+	if err := run(nil, nil, false); err != nil {
 		saved.swap(g)
 		return err
 	}
@@ -91,7 +104,7 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 	saved.swap(g)
 	// Keep the completed baseline if a placement is infeasible. A canceled
 	// search, on the other hand, must always propagate cancellation.
-	if err := run(spans, leaves); err != nil {
+	if err := run(spans, junctionRows(g, leaves, false), false); err != nil {
 		saved.swap(g)
 		return ctx.Err()
 	}
@@ -100,6 +113,20 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 		saved.swap(g)
 	}
 	return err
+}
+
+// Direct placements bypass the general solver only when the finished
+// drawing has no bends, obstructed captions, crossings or crowded taps.
+// Restore all projected geometry before falling back to the usual search.
+func tryDirectJunctions(ctx context.Context, g *d2graph.Graph, run func() error) bool {
+	saved := saveJunctionBoard(g)
+	if run() == nil {
+		if s, err := scoreJunctions(ctx, g); err == nil && s.bends == 0 && s.clear() {
+			return true
+		}
+	}
+	saved.swap(g)
+	return false
 }
 
 // On a flat board all the nodes receive new coordinates from a single
@@ -142,14 +169,54 @@ func directedJunctionLayout(ctx context.Context, g *d2graph.Graph, room map[stri
 	return applySeedResult(ctx, g, result)
 }
 
-// Each routed wire reserves its junctions and approach lanes. Give the most
-// constrained branch first choice in a second pass, retaining the new order
-// only if the complete set of routes and captions improves.
-func routeJunctions(ctx context.Context, g *d2graph.Graph, branches []*d2graph.Edge, route func([]*d2graph.Edge) error) error {
-	if err := route(branches); err != nil {
+// Bound bridge guidance and reordering by the same branch limit.
+const maxBranchesForRefinement = 24
+
+func canGuideBridges(g *d2graph.Graph, branches []*d2graph.Edge) bool {
+	if len(branches) > maxBranchesForRefinement {
+		return false
+	}
+	for _, e := range branches {
+		if e.SrcEdge == nil || e.DstEdge == nil {
+			continue
+		}
+		// The port router adds container walls after choosing the taps.
+		// The interval search needs the full set of obstacles up front.
+		for _, o := range g.Objects {
+			if o.IsContainer() {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func routeJunctions(ctx context.Context, g *d2graph.Graph, branches []*d2graph.Edge, route d2ports.BranchRouter) error {
+	// An open interval on one pair of hosts may be needed by a later
+	// branch. Only keep guided routes if the entire drawing is clear and
+	// every branch is straight. Otherwise start the usual search afresh.
+	if canGuideBridges(g, branches) {
+		err := route(branches, junctionGuide)
+		if err != nil && err != d2ports.ErrBranchDetour {
+			return err
+		}
+		if err == nil && !branchDetour(branches) {
+			s, err := scoreJunctions(ctx, g)
+			if err != nil {
+				return err
+			}
+			if s.clear() {
+				return nil
+			}
+		}
+	}
+	if err := route(branches, nil); err != nil {
 		return err
 	}
-	if len(branches) < 2 || len(branches) > 24 {
+	// Give the most constrained branch first choice in a second pass.
+	// Keep its order only when the complete drawing improves.
+	if len(branches) < 2 || len(branches) > maxBranchesForRefinement {
 		return nil
 	}
 	first := 0
@@ -173,7 +240,7 @@ func routeJunctions(ctx context.Context, g *d2graph.Graph, branches []*d2graph.E
 	order = append(order, branches[first])
 	order = append(order, branches[:first]...)
 	order = append(order, branches[first+1:]...)
-	if err = route(order); err == nil {
+	if err = route(order, nil); err == nil {
 		var trial junctionScore
 		trial, err = scoreJunctions(ctx, g)
 		if err == nil && trial.betterThan(base) {

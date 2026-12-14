@@ -131,3 +131,32 @@ func TestBranchCancellation(t *testing.T) {
 		t.Fatalf("expected cancellation, got %v", err)
 	}
 }
+
+func TestBranchGuide(t *testing.T) {
+	g := d2graph.NewGraph()
+	host := func(name string, y float64) *d2graph.Edge {
+		return branchHost(g, branchNode(g, name+"1", -25, y), branchNode(g, name+"2", 425, y), geo.NewPoint(0, y), geo.NewPoint(400, y))
+	}
+	// Both ends touch their hosts, even at the point with the greater
+	// Y coordinate. Neither contact is an obstacle.
+	e := &d2graph.Edge{SrcEdge: host("a", 0), DstEdge: host("b", 170)}
+	g.Edges = append(g.Edges, e)
+	branchNode(g, "block", 200, 85)
+	p := plan{branches: []*d2graph.Edge{e}}
+	for _, x := range []float64{-1, 200, 450, 92.5} {
+		p.guide = func(view BranchGeometry) *geo.Point {
+			if view.Edge != e || len(view.Lines) != 2 || len(view.Obstacles) < 5 {
+				t.Fatal("guide needs both painted paths and all five obstacles")
+			}
+			return geo.NewPoint(x, 85)
+		}
+		err := p.routeBranches(t.Context(), g)
+		if x != 92.5 {
+			if !errors.Is(err, ErrBranchDetour) {
+				t.Fatalf("obstructed or unavailable projection at %g returned %v", x, err)
+			}
+		} else if err != nil || len(e.Route) != 2 || e.Route[0].X != x || e.Route[1].X != x {
+			t.Fatalf("missed clear projection at %g, route %v, error %v", x, e.Route, err)
+		}
+	}
+}

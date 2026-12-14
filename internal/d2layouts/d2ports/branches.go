@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sort"
 
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
@@ -122,7 +123,28 @@ func (p *plan) routeBranches(ctx context.Context, g *d2graph.Graph) error {
 			return err
 		}
 		a, b := &ends[i][0], &ends[i][1]
-		from, to := chooseBranchPair(board.sites(p, a, b), board.sites(p, b, a))
+		var guide *geo.Point
+		if p.guide != nil {
+			view := BranchGeometry{Edge: e, Obstacles: board.boxes, Lines: board.lines}
+			if a.wire != nil {
+				view.Source = a.wire.path
+			}
+			if b.wire != nil {
+				view.Target = b.wire.path
+			}
+			if a.wire != nil && b.wire != nil {
+				view.From, view.To = a.wire.path.PointAt(a.preferred), b.wire.path.PointAt(b.preferred)
+			}
+			guide = p.guide(view)
+			if guide == nil {
+				return ErrBranchDetour
+			}
+		}
+		left, right := board.sites(p, a, b, guide), board.sites(p, b, a, guide)
+		if guide != nil && (len(left) == 0 || len(right) == 0) {
+			return ErrBranchDetour
+		}
+		from, to := chooseBranchPair(left, right)
 		// Projection on the rendered path can round a straight run to
 		// two coordinates a few ulps apart. Don't add two bends for that.
 		if from.side == opposite(to.side) {
@@ -139,7 +161,17 @@ func (p *plan) routeBranches(ctx context.Context, g *d2graph.Graph) error {
 				boxes = append(boxes, o.Box)
 			}
 		}
-		e.Route = route(&from.point, &to.point, from.side, to.side, boxes, nil, board.lines)
+		if guide != nil {
+			// A guided trial would reject any detour. Skip the grid
+			// search and allow the exact contacts at both taps.
+			a, b := routeDirection(from.side), routeDirection(to.side)^1
+			e.Route = straightRoute(&from.point, &to.point, a, b, .001, boxes, nil, board.lines)
+			if e.Route == nil {
+				return ErrBranchDetour
+			}
+		} else {
+			e.Route = route(&from.point, &to.point, from.side, to.side, boxes, nil, board.lines)
+		}
 		e.IsCurve = false
 		for j, site := range [2]branchSite{from, to} {
 			if end := &ends[i][j]; end.wire == nil {
@@ -213,9 +245,36 @@ type branchSite struct {
 	fraction, cost float64
 }
 
+// A guided trial needs a projection strictly inside a straight run.
+func (end *branchEnd) distances(peer *branchEnd, guide *geo.Point) []float64 {
+	w := end.wire
+	length := w.path.Length()
+	if guide != nil {
+		if d := w.project(*guide); d > 0 && d < length {
+			return []float64{d}
+		}
+		return nil
+	}
+	distances := []float64{end.preferred, w.project(peer.center()), length / 2}
+	if peer.wire != nil {
+		// On partially overlapping runs the two midpoints may both
+		// project outside the opposite wire. Include matching coordinates
+		// near both ends of their overlap to admit a straight bridge.
+		other := peer.wire
+		distances = append(distances, w.project(other.path.PointAt(peer.preferred)),
+			w.approach(peer.center()), w.project(other.path.PointAt(other.approach(end.center()))))
+	}
+	// Bound the number of pairs considered even on very long routes.
+	for i := 1; i < 24; i++ {
+		distances = append(distances, length*float64(i)/24)
+	}
+	xsort.Ordered(distances)
+	return slices.Compact(distances)
+}
+
 // A port fixes its own side. For other shapes try all faces, keeping the
 // usual port and SQL-row clearances before tracing to the shape outline.
-func (board *branchBoard) sites(p *plan, end, peer *branchEnd) []branchSite {
+func (board *branchBoard) sites(p *plan, end, peer *branchEnd, guide *geo.Point) []branchSite {
 	if end.wire == nil {
 		var choices []branchSite
 		faces := sides[:]
@@ -244,26 +303,29 @@ func (board *branchBoard) sites(p *plan, end, peer *branchEnd) []branchSite {
 	}
 	w := end.wire
 	length := w.path.Length()
-	distances := []float64{end.preferred, w.project(peer.center()), length / 2}
-	if peer.wire != nil {
-		// On partially overlapping runs the two midpoints may both
-		// project outside the opposite wire. Include matching coordinates
-		// near both ends of their overlap to admit a straight bridge.
-		other := peer.wire
-		distances = append(distances, w.project(other.path.PointAt(peer.preferred)),
-			w.approach(peer.center()), w.project(other.path.PointAt(other.approach(end.center()))))
-	}
-	// Bound the number of pairs considered even on very long routes.
-	for i := 1; i < 24; i++ {
-		distances = append(distances, length*float64(i)/24)
-	}
-	xsort.Ordered(distances)
+	distances := end.distances(peer, guide)
 	choices := make([]branchSite, 0, 2*len(distances))
-	for _, d := range slices.Compact(distances) {
+	for _, d := range distances {
 		if d <= 0 || d >= length {
 			continue
 		}
 		pt := w.path.PointAt(d)
+		// Interpolating a constant coordinate can undershoot by one ulp.
+		// Decimal truncation at export would turn that into a false crossing.
+		if guide != nil {
+			k := sort.SearchFloat64s(w.path.Distances, d)
+			if d-w.path.Distances[k-1] < 10 || w.path.Distances[k]-d < 10 {
+				continue
+			}
+			a, b := w.path.Points[k-1], w.path.Points[k]
+			if a.X == b.X {
+				pt.X = a.X
+			} else if a.Y == b.Y {
+				pt.Y = a.Y
+			} else {
+				continue
+			}
+		}
 		lo, hi := w.path.PointAt(d-10), w.path.PointAt(d+10)
 		dx, dy := math.Abs(hi.X-lo.X), math.Abs(hi.Y-lo.Y)
 		// Leave a bend clear when a straight stretch exists. On a curve
