@@ -47,11 +47,18 @@ func TestConnectionEndpoint(t *testing.T) {
 }
 
 func TestBareLeftArrowToConnection(t *testing.T) {
-	for _, input := range []string{"x < (a -> b)[0]", "x<(a <- get())[1]", "x < (a -- b) [0]"} {
+	for _, input := range []string{
+		"x < (a -> b)[0]", "x<(a <- get())[1]", "x < (a -- b) [0]",
+		`x < ("a;b" -> d)[0]`, `x < ('a#b' -> d)[0]`, `x < (a -> "b)[1]")[0]`,
+		`x < (get() -> f())[0]`, `x < ("緑:青" -> y)[0]`,
+	} {
 		k, err := d2parser.ParseMapKey(input)
 		if err != nil || len(k.Edges) != 1 || k.Edges[0].SrcArrow != "<" || k.Edges[0].Dst.Edge == nil {
 			t.Errorf("%s did not resolve to a left arrow to a connection: %v", input, err)
 		}
+	}
+	if k, err := d2parser.ParseMapKey("x < (a -> b)[0] -> y"); err != nil || len(k.Edges) != 2 || k.Edges[0].Dst.Edge == nil || k.Edges[0].Dst != k.Edges[1].Src {
+		t.Errorf("lost a chained endpoint: %v", err)
 	}
 	if k, err := d2parser.ParseMapKey("x < (rate)"); err != nil || len(k.Edges) != 0 {
 		t.Errorf("literal comparison changed: %v", err)
@@ -100,5 +107,28 @@ func TestInvalidConnectionEndpoint(t *testing.T) {
 	}
 	if _, err := d2parser.ParseMapKey(strings.Repeat("(", 50000)); err == nil {
 		t.Fatal("accepted unbounded nested edge references")
+	}
+}
+
+func TestBareLeftArrowComparisonKey(t *testing.T) {
+	for _, tc := range []struct{ input, key string }{
+		{"a < (b)[0]", "a < (b)[0]"},
+		{"x < (a) < (b)[0]", "x < (a) < (b)[0]"},
+		{"p < (limit)[i]", "p < (limit)[i]"},
+		{"prod < (rate): f(x)[0]", "prod < (rate)"},
+		{"prod < (rate) # f(x)[0]", "prod < (rate)"},
+		{"prod < (rate): 10 {style.fill: red}", "prod < (rate)"},
+		{"time < (limit) [0]: 12", "time < (limit) [0]"},
+		{"x < (a) + (b)[0]", "x < (a) + (b)[0]"},
+	} {
+		m, err := d2parser.Parse("key.d2", strings.NewReader(tc.input+"\nnext"), nil)
+		if err != nil {
+			t.Errorf("%s: %v", tc.input, err)
+			continue
+		}
+		k := m.Nodes[0].MapKey
+		if len(k.Edges) != 0 || k.Key == nil || len(k.Key.Path) != 1 || k.Key.StringIDA()[0] != tc.key || m.Nodes[len(m.Nodes)-1].MapKey.Key.StringIDA()[0] != "next" {
+			t.Errorf("misparsed comparison key %q", tc.input)
+		}
 	}
 }

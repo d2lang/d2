@@ -207,3 +207,46 @@ a -> b
 	require.Nil(t, g.Edges[1].Style.Stroke)
 	require.Equal(t, "blue", g.Edges[2].Style.Stroke.Value)
 }
+
+func TestEdgeEndpointUnrelatedMemberIDs(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"sql_table", "class"} {
+		t.Run(kind, func(t *testing.T) {
+			body := "A: {shape: " + kind + "; x: int; y: int}\n" + `A.x -> b: first
+A -> b: whole
+b <- A.y: second
+A.y -> c: unrelated
+b -> A.x: reverse
+t -> u
+`
+			compile := func(extra string) *d2graph.Graph {
+				t.Helper()
+				g, _, err := d2compiler.Compile("test.d2", strings.NewReader(body+extra), nil)
+				require.NoError(t, err)
+				return g
+			}
+			baseline := compile("")
+			unrelated := compile("(t -> u)[0] -> v")
+			for i, e := range baseline.Edges {
+				require.Equal(t, e.AbsID(), unrelated.Edges[i].AbsID())
+				require.Equal(t, e.Index, unrelated.Edges[i].Index)
+				require.Nil(t, unrelated.Edges[i].MemberAddress)
+			}
+
+			// A member and a whole-table connection share one graph index
+			// family. Once one is referenced, distinguish every sibling,
+			// including siblings spelled with the reverse arrow.
+			g := compile("(A.y -> b)[0] -> v")
+			require.Same(t, g.Edges[2], g.Edges[6].SrcEdge)
+			for i, id := range []string{"(A.x -> b)[0]", "(A -> b)[0]", "(b <- A.y)[0]", "(A -> c)[0]", "(b -> A)[0]"} {
+				require.Equal(t, id, g.Edges[i].AbsID())
+				require.Equal(t, baseline.Edges[i].Index, g.Edges[i].Index)
+				key, err := d2parser.ParseMapKey(id)
+				require.NoError(t, err)
+				got, ok := g.Root.HasEdge(key)
+				require.True(t, ok)
+				require.Same(t, g.Edges[i], got)
+			}
+		})
+	}
+}

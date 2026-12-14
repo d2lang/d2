@@ -56,6 +56,33 @@ func keepMemberAddress(scope *d2graph.Object, id *d2ir.EdgeID, edge *d2graph.Edg
 	}
 }
 
+// During resolution we need every potential host's source address. After
+// binding, keep those addresses only for the graph families that a branch
+// actually uses. All siblings of a host must switch together, or a column
+// and its owning table can acquire the same ID. Match both spellings of
+// an arrow just as Edge.IsEquivalent does.
+func restoreUnreferencedMembers(edges []*d2graph.Edge) {
+	type family struct {
+		src, dst           *d2graph.Object
+		srcArrow, dstArrow bool
+	}
+	used := make(map[family]bool)
+	for _, e := range edges {
+		for _, h := range []*d2graph.Edge{e.SrcEdge, e.DstEdge} {
+			if h == nil || h.MemberAddress == nil {
+				continue
+			}
+			used[family{h.Src, h.Dst, h.SrcArrow, h.DstArrow}] = true
+			used[family{h.Dst, h.Src, h.DstArrow, h.SrcArrow}] = true
+		}
+	}
+	for _, e := range edges {
+		if e.MemberAddress != nil && !e.IsBranch() && !used[family{e.Src, e.Dst, e.SrcArrow, e.DstArrow}] {
+			e.MemberAddress = nil
+		}
+	}
+}
+
 func (f connectionFamily) restoreIndices() bool {
 	for _, edge := range f {
 		if edge == nil {

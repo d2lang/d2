@@ -1517,6 +1517,18 @@ func (p *parser) endsEdgeGroup() bool {
 	return eof || newlines > 0 || strings.ContainsRune(";#{}[]:.", next)
 }
 
+// groupLookahead lets a speculative parser consume the enclosing
+// parser's lookahead. Only the caller can commit those runes.
+type groupLookahead struct{ p *parser }
+
+func (r groupLookahead) ReadRune() (rune, int, error) {
+	ch, eof := r.p.peek()
+	if eof {
+		return 0, 0, io.EOF
+	}
+	return ch, utf8.RuneLen(ch), nil
+}
+
 // A bare '<' is also a valid left-pointing connection when there are
 // endpoints on either side. Explicit arrowheads and shafts still start an
 // operator even if an endpoint is missing.
@@ -1547,22 +1559,27 @@ func (p *parser) startsLeftArrow(hasSource bool) bool {
 	if !eof && p.edgeGroupDepth > 0 && next == ')' {
 		return !p.endsEdgeGroup()
 	}
-	// A bare '<' before a parenthesis used to belong to a literal key.
-	// Only treat it as an arrow when it introduces an indexed group.
+	// A bare '<' before a parenthesis can be a comparison in a shape
+	// name. Probe just the following group with the regular parser so
+	// quotes, escapes, comments and the end of the key keep their meaning.
 	if !eof && next == '(' {
-		var prev rune
-		for {
-			r, end := p.peek()
-			if end || r == '\n' || r == ';' || prev == '<' && r == '(' {
-				return false
-			}
-			if prev == ')' && r == '[' {
-				return true
-			}
-			if !unicode.IsSpace(r) {
-				prev = r
-			}
+		// A second ambiguous operator belongs to the next candidate.
+		// Stop the probe here so repeated comparisons take linear work.
+		if _, probing := p.reader.(groupLookahead); probing {
+			p.halted = true
+			return false
 		}
+		if p.edgeGroupDepth >= 2 {
+			return false
+		}
+		probe := parser{
+			ctx: p.ctx, reader: groupLookahead{p}, err: &ParseError{},
+			pos: p.lookaheadPos, lookaheadPos: p.lookaheadPos, utf16Pos: p.utf16Pos,
+			// The referenced connection may only contain shape endpoints.
+			edgeGroupDepth: 1,
+		}
+		var ref d2ast.Key
+		return probe.parseEdgeBody(&ref) && len(ref.Edges) > 0 && ref.EdgeIndex != nil
 	}
 	return !eof && !strings.ContainsRune("\n;#{}:.(@", next)
 }

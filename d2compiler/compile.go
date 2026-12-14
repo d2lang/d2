@@ -657,7 +657,11 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	// Every path in a resolved IR edge is relative to this map.
 	if c.connections == nil && slices.ContainsFunc(m.Edges, func(e *d2ir.Edge) bool { return e.ID.HasEdgeEndpoint() }) {
 		c.connections = make(map[string]connectionFamily)
-		defer func() { c.connections = nil }()
+		first := len(obj.Graph.Edges)
+		defer func() {
+			restoreUnreferencedMembers(obj.Graph.Edges[first:])
+			c.connections = nil
+		}()
 	}
 	var shapeOptions []shapeOptionEntry
 	imageIconStyle := obj.IconStyle
