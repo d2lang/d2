@@ -8,10 +8,19 @@ import (
 	"github.com/d2lang/d2/d2graph"
 )
 
+const clearanceError = "sequence-clearance"
+
+func timelineError(key *d2ast.Key, message string) error {
+	if key != nil {
+		return d2ast.Error{Code: clearanceError, Range: key.Range, Message: fmt.Sprintf("%s: %s", key.Range, message)}
+	}
+	return fmt.Errorf("%s", message)
+}
+
 // The arriving leg and a reply can be separated in source order by
 // independent sends or another arrow arriving at the same instant.
 type pendingArrival struct {
-	edge      *d2graph.Edge
+	part      *item
 	remaining float64
 }
 
@@ -28,26 +37,29 @@ func advanceArrivals(arrivals []pendingArrival, prev, next *item) []pendingArriv
 		}
 	}
 	if prev.drop > 0 && gap <= 0 && !prev.edge.IsLostSequenceMessage() {
-		active = append(active, pendingArrival{prev.edge, -gap})
+		active = append(active, pendingArrival{prev, -gap})
 	}
 	return active
 }
 
-// Keep the inside of a turn clear even for shallow slopes. Forwarding
-// through the participant keeps the usual caption side.
-func (d *diagram) isTurnaround(e *d2graph.Edge, arrivals []pendingArrival) bool {
+// Follow a transmission to the exact activation. Scanning in send order
+// leaves the closest preceding part when several are still in flight.
+func (d *diagram) connectFlights(it *item, arrivals []pendingArrival) {
+	start, to := it.edge.SequenceEndpoints()
 	for _, pending := range arrivals {
-		if pending.remaining != 0 {
-			continue
+		from, turn := pending.part.edge.SequenceEndpoints()
+		if pending.remaining > 0 && it.drop > 0 && start == from && to == turn {
+			it.previous = pending.part
 		}
-		from, turn := pending.edge.SequenceEndpoints()
-		start, to := e.SequenceEndpoints()
-		a, b, c := d.rank[d.owner[from]], d.rank[d.owner[turn]], d.rank[d.owner[to]]
-		if start == turn && (b < min(a, c) || b > max(a, c)) {
-			return true
+		if pending.remaining == 0 && start == turn && it.edge.Attributes.LabelPosition == nil {
+			// Keep the inside of a turnaround clear. Forwarding through
+			// the participant keeps its usual caption side.
+			a, b, c := d.rank[d.owner[from]], d.rank[d.owner[turn]], d.rank[d.owner[to]]
+			if b < min(a, c) || b > max(a, c) {
+				it.captionBelow = true
+			}
 		}
 	}
-	return false
 }
 
 // A flat lost message occupies the wire up to the cross, even when
@@ -96,10 +108,7 @@ func (d *diagram) checkLostPair(lost, other *d2graph.Edge, reserve *[]laneConstr
 	left, right := min(x.maxX, y.maxX), max(x.minX, y.minX)
 	if left >= right {
 		const message = "sequence timeline items overlap on a shared row; shorten the lost message or give them separate rows"
-		if key := lost.WidthAttr.MapKey; key != nil {
-			return d2ast.Error{Range: key.Range, Message: fmt.Sprintf("%s: %s", key.Range, message)}
-		}
-		return fmt.Errorf("%s", message)
+		return timelineError(lost.WidthAttr.MapKey, message)
 	}
 	if reserve != nil {
 		// Preserve only the occupied run and a small clearance during

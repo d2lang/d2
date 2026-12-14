@@ -24,6 +24,7 @@ import (
 )
 
 const (
+	maxReflows           = 3
 	padding              = 24.
 	framePadding         = 10.
 	defaultHorizontalGap = 16.
@@ -45,7 +46,9 @@ type item struct {
 	drop         float64 // Vertical distance from dispatch to receipt, including self-call returns.
 	waitRadius   float64 // Half the rule width for a wait on a single lifeline.
 	lostMinimum  float64 // Shortest legible run for a message ending in flight.
-	turnaround   bool    // The preceding diagonal arrives where this reply starts.
+	captionBelow bool    // Automatic placement below a turn or the final part of a pipeline.
+	key          *d2ast.Key
+	previous     *item // Prior delivery on the same endpoints, still in flight at dispatch.
 	spanMinimums []spanMinimum
 	repeats      []*d2graph.Object
 	captionGap   float64
@@ -144,7 +147,6 @@ func layoutStep(ctx context.Context, g *d2graph.Graph, step float64, shared *[]l
 	// Activation bounds are known only after routing. Clearing one caption
 	// can move the midpoint of an overlapping activation. Recheck the
 	// result, but bound the work even for contradictory placement hints.
-	const maxReflows = 3
 	for pass := 0; ; pass++ {
 		previousGaps := len(d.laneGaps)
 		clear(d.spanShift)
@@ -160,13 +162,17 @@ func layoutStep(ctx context.Context, g *d2graph.Graph, step float64, shared *[]l
 		d.placeSharedNotes()
 		d.placeBoundaries()
 		d.routeEndpoints()
+		adjusted, err := d.clearPipelines(pass)
+		if err != nil {
+			return err
+		}
 		if pass == maxReflows {
 			break
 		}
 		// Measure the frame before checking pinned text and neighboring
 		// lifelines. Only the final placement emits branch dividers.
 		d.placeMessageGroups(false)
-		adjusted := d.clearMiddleTitles()
+		adjusted = d.clearMiddleTitles() || adjusted
 		if !d.clearSpanCaptions() && !adjusted && len(d.laneGaps) == previousGaps {
 			break
 		}
@@ -362,7 +368,7 @@ func (d *diagram) buildTimeline() error {
 			d.extendNote(d.timeline[len(d.timeline)-1], o)
 			continue
 		}
-		it := &item{edge: entry.Edge, object: entry.Object, pos: entry.Order, frame: entry.Frame, afterGap: entry.Gap}
+		it := &item{key: entry.Key, edge: entry.Edge, object: entry.Object, pos: entry.Order, frame: entry.Frame, afterGap: entry.Gap}
 		if n := len(d.timeline); n > 0 {
 			arrivals = advanceArrivals(arrivals, d.timeline[n-1], it)
 		}
@@ -411,11 +417,23 @@ func (d *diagram) buildTimeline() error {
 			}
 		} else if self {
 			it.drop = selfDrop(e)
+			// A self-deletion happens on the return leg, whose height
+			// depends on measured labels. A job must arrive before the cross.
+			if _, end := e.SequenceEndpoints(); end.SequenceLifetimeEvent() == "delete" {
+				for _, pending := range arrivals {
+					_, receiver := pending.part.edge.SequenceEndpoints()
+					if d.owner[receiver] == d.owner[end] && pending.remaining >= it.drop {
+						when := "as an incoming message arrives"
+						if diff := pending.remaining - it.drop; diff > 0 {
+							when = fmt.Sprintf("%g px before an incoming message arrives", diff)
+						}
+						return timelineError(entry.Key, fmt.Sprintf("%s is deleted %s. Move deletion after receipt or mark the message as lost", end.Parent.AbsID(), when))
+					}
+				}
+			}
 		} else if e.SrcArrow != e.DstArrow {
 			it.drop = gap(e.HeightAttr, 0)
-			if e.Attributes.LabelPosition == nil {
-				it.turnaround = d.isTurnaround(e, arrivals)
-			}
+			d.connectFlights(it, arrivals)
 		}
 		it.above, it.below = h, it.drop+h
 		if position := it.labelPosition(); position.IsOutside() && (e.Label.Value != "" || e.SequenceNumber > 0) {
@@ -1605,7 +1623,7 @@ func (d *diagram) routeEndpoints() {
 }
 
 func (it *item) labelPosition() label.Position {
-	if it.turnaround {
+	if it.captionBelow {
 		return label.OutsideBottomCenter
 	}
 	return messageLabelPosition(it.edge)
@@ -1634,7 +1652,7 @@ func (d *diagram) positionMessageLabel(it *item) {
 		fraction := label.CENTER_LABEL_POSITION + it.captionShift/math.Abs(e.Route[1].X-e.Route[0].X)
 		e.LabelPercentage = &fraction
 		position = label.UnlockedTop
-		if it.turnaround {
+		if it.captionBelow {
 			position = label.UnlockedBottom
 		} else if it.waitRadius > 0 {
 			position = label.UnlockedMiddle

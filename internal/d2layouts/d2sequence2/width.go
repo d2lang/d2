@@ -12,6 +12,7 @@ import (
 
 	"github.com/rivo/uniseg"
 
+	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
@@ -62,6 +63,19 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 	if err != nil || natural <= opts.Width {
 		return err
 	}
+	// Only a measured conflict in a narrower trial can fall back to
+	// the already valid layout. In particular, a wrapped caption may
+	// become taller than the interval between two pipelined deliveries.
+	conflict := func(err error) bool {
+		d, ok := err.(d2ast.Error)
+		return ok && d.Code == clearanceError
+	}
+	defer func() {
+		if conflict(err) {
+			reset()
+			_, err = layout()
+		}
+	}()
 	// Relax only the preferred center distance before introducing any
 	// line breaks. The lane solver still enforces the normal clearance
 	// for actors, spans, and messages, even at a preferred step of zero.
@@ -71,12 +85,21 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 			step = n
 			return layout()
 		}
-		natural, err = tryStep(0)
-		if err != nil {
-			return err
+		compact, err := tryStep(0)
+		if err != nil || compact > natural {
+			step = defaultLaneStep
+			if err != nil {
+				return err
+			}
+			reset()
+			if _, err = layout(); err != nil {
+				return err
+			}
+		} else {
+			natural = compact
 		}
 		if natural <= opts.Width {
-			best, err := widestFit(defaultLaneStep, opts.Width, tryStep)
+			best, err := widestFit(0, defaultLaneStep, opts.Width, tryStep)
 			if err != nil {
 				return err
 			}
@@ -141,7 +164,31 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 	// The narrowest treatment keeps indivisible identifiers intact. Even
 	// when the target is impossible, take advantage of the space those words
 	// require instead of forcing all shorter messages to one word per line.
+	minimum := 0
 	floor, err := trial(0, false)
+	if conflict(err) {
+		// One word per line can be too tall for a pipeline. Search
+		// toward the original text, keeping the narrowest valid canvas.
+		floor, minimum, err = natural, upper, nil
+		for low, high := 0, upper; low+1 < high; {
+			mid := low + (high-low)/2
+			w, trialErr := trial(mid, false)
+			if conflict(trialErr) {
+				low = mid
+				continue
+			}
+			if trialErr != nil {
+				return trialErr
+			}
+			if w < floor {
+				floor, minimum = w, mid
+			}
+			if w <= opts.Width {
+				break
+			}
+			high = mid
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -151,7 +198,7 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 		_, err = layout()
 		return err
 	}
-	lo, err := widestFit(upper, target, func(limit int) (int64, error) {
+	lo, err := widestFit(minimum, upper, target, func(limit int) (int64, error) {
 		return trial(limit, false)
 	})
 	if err != nil {
@@ -183,7 +230,7 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 		})
 	}
 	width, err := trial(lo, true)
-	if err == nil && width > target {
+	if conflict(err) || err == nil && width > target {
 		// Changing a row's height can change which side an automatic
 		// activation caption occupies. Keep the last known fit.
 		_, err = trial(lo, false)
@@ -194,8 +241,7 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 // The minimum already fits, and the natural layout at upper does not.
 // Keep the largest measured fit even if changing an activation caption's
 // side makes widths locally nonmonotonic.
-func widestFit(upper int, target int64, trial func(int) (int64, error)) (int, error) {
-	lo := 0
+func widestFit(lo, upper int, target int64, trial func(int) (int64, error)) (int, error) {
 	for lo+1 < upper {
 		mid := lo + (upper-lo)/2
 		width, err := trial(mid)

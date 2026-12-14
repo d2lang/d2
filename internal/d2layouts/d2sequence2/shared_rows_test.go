@@ -108,21 +108,26 @@ func TestSharedLostMessageCollision(t *testing.T) {
 		"App -> DB: Caption too wide for the first lane {width: 40; target-arrowhead.shape: cross; vertical-gap: 0}\nHub -> DB: Sync",
 		"App -> DB: Ping {width: 180; target-arrowhead.shape: cross; vertical-gap: 0}\nDB -> App: Sync {width: 180; target-arrowhead.shape: cross}",
 	} {
-		g, _, err := d2compiler.Compile("shared.d2", strings.NewReader("shape: sequence-diagram\nApp; Hub; DB\n"+src), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ruler, err := textmeasure.NewRuler()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := g.SetDimensions(nil, ruler, nil, nil); err != nil {
-			t.Fatal(err)
-		}
-		err = sequencediagram.Layout(t.Context(), g)
+		err := layoutError(t, "App; Hub; DB\n"+src)
 		var d d2ast.Error
 		if !errors.As(err, &d) || d.Range.Path != "shared.d2" || !strings.Contains(d.Message, "overlap on a shared row") {
 			t.Errorf("%s: expected located overlap, got %v", src, err)
 		}
 	}
+}
+
+func layoutError(t *testing.T, src string) error {
+	t.Helper()
+	g, _, err := d2compiler.Compile("shared.d2", strings.NewReader("shape: sequence-diagram\n"+src), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SetDimensions(nil, ruler, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	return sequencediagram.Layout(t.Context(), g)
 }

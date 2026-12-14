@@ -67,7 +67,6 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 		// A message may meet another message at a participant. Only shared
 		// wire segments collide. An event occupies the participant itself.
 		var current sequenceInterval
-		var departure *d2graph.Object
 		var descends bool
 		if it.Edge != nil {
 			src, dst := it.Edge.Src.SequenceDiagramActor(), it.Edge.Dst.SequenceDiagramActor()
@@ -91,7 +90,7 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 			current.left, current.right = min(left, right), max(left, right)
 			if it.Edge.SrcArrow != it.Edge.DstArrow && !self && !it.Edge.Src.SequenceBoundary && !it.Edge.Dst.SequenceBoundary {
 				from, to := it.Edge.SequenceEndpoints()
-				departure = from
+				current.departure = from
 				current.flat, current.lost = !descends, it.Edge.IsLostSequenceMessage()
 				current.sender = 2 * lanes[from.SequenceDiagramActor()]
 				if descends && !current.lost {
@@ -129,8 +128,17 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 			lane := 2 * lanes[actor]
 			current.left, current.right = lane, lane
 		}
-		for _, other := range row {
-			if !current.collides(other, departure) {
+		// Check the newest send first. Part C may leave when A arrives
+		// if B is still travelling. With no pending part, a zero gap
+		// keeps the usual rule that a reply must start at the recipient.
+		pipeline := false
+		for j := len(row) - 1; j >= 0; j-- {
+			other := row[j]
+			if (other.remaining > 0 || pipeline) && current.follows(other) {
+				pipeline = true
+				continue
+			}
+			if !current.collides(other) {
 				continue
 			}
 			if other.remaining > 0 {
@@ -182,11 +190,12 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 // A row includes wires that are still in flight from an earlier dispatch.
 // remaining is zero for horizontal messages, events and completed arrivals.
 type sequenceInterval struct {
-	left, right int
-	remaining   int
-	arrival     *d2graph.Object
-	flat, lost  bool
-	sender      int
+	left, right        int
+	remaining          int
+	departure, arrival *d2graph.Object
+	started            bool
+	flat, lost         bool
+	sender             int
 }
 
 // Time advances by the height of the last message plus its signed gap.
@@ -199,16 +208,24 @@ func advanceSequenceRow(row []sequenceInterval, height, gap int) []sequenceInter
 	for _, wire := range row {
 		if wire.remaining-height >= gap {
 			wire.remaining -= height + gap
+			wire.started = true
 			active = append(active, wire)
 		}
 	}
 	return active
 }
 
-func (cur sequenceInterval) collides(other sequenceInterval, departure *d2graph.Object) bool {
+// Strict order at both ends guarantees the two diagonals cannot cross.
+// The endpoints include the activation, not just the participant.
+func (cur sequenceInterval) follows(other sequenceInterval) bool {
+	return other.started && cur.remaining > other.remaining && cur.arrival != nil &&
+		cur.arrival == other.arrival && cur.departure == other.departure
+}
+
+func (cur sequenceInterval) collides(other sequenceInterval) bool {
 	// A flat or descending reply may leave the exact endpoint that
 	// received a diagonal, but only once it has arrived.
-	if other.remaining == 0 && departure != nil && departure == other.arrival {
+	if other.remaining == 0 && cur.departure != nil && cur.departure == other.arrival {
 		return false
 	}
 	left, right := max(cur.left, other.left), min(cur.right, other.right)

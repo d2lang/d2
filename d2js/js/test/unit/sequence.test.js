@@ -226,3 +226,28 @@ App -> DB: Done`);
     await d2.dispose();
   }
 }, 20000);
+
+test("pipelined sends keep both endpoints and message numbers through JSON", async () => {
+  const d2 = new D2();
+  try {
+    const { diagram } = await d2.compile(`shape: sequence-diagram
+App -> Store: Part A {height: 120; vertical-gap: -46}
+App -> Store: Part B {height: 120; vertical-gap: -46}
+App -> Store: Part C {height: 120}
+Store -> App: Saved`);
+    const restored = JSON.parse(JSON.stringify(diagram));
+    const messages = restored.connections.filter((c) => c.sequenceRole === "message");
+    expect(messages.map((e) => e.sequenceNumber)).toEqual([1, 2, 3, 4]);
+    const start = messages[0].route[0].y;
+    const offsets = messages.slice(0, 3).map((e) => e.route.map((p) => p.y - start));
+    expect(offsets).toEqual([
+      [0, 120],
+      [74, 194],
+      [148, 268],
+    ]);
+    expect(messages[3].route[0].y).toBeGreaterThan(start + 268);
+    expect(await d2.render(restored)).toContain(">Part C</text>");
+  } finally {
+    await d2.dispose();
+  }
+}, 20000);

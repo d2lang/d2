@@ -72,37 +72,7 @@ func (d *diagram) captionObstacles() (obstacles []captionObstacle, fixed []bound
 			continue
 		}
 		c := d2exporter.ToConnection(e, d.graph.Theme)
-		if c.Opacity <= 0 {
-			continue
-		}
-		// Check individual message legs, including both sides of a
-		// self-call. The space between its two legs remains usable.
-		radius := c.StrokeWidth / 2
-		for j := 1; j < len(e.Route); j++ {
-			a, b := e.Route[j-1], e.Route[j]
-			if a.X != b.X {
-				slope := (b.Y - a.Y) / (b.X - a.X)
-				r := radius * math.Hypot(1, slope)
-				leg := bounds{min(a.X, b.X), min(a.Y, b.Y) - r, max(a.X, b.X), max(a.Y, b.Y) + r}
-				obstacles = append(obstacles, captionObstacle{leg, i, slope})
-			}
-		}
-		if c.HasLabel() {
-			p := c.GetLabelTopLeft()
-			x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
-			obstacles = append(obstacles, captionObstacle{bounds{x, y, x + w, y + h}, i, 0})
-		}
-		if icon := c.GetIconPosition(); icon != nil {
-			size := float64(c.IconSize())
-			obstacles = append(obstacles, captionObstacle{bounds{icon.X, icon.Y, icon.X + size, icon.Y + size}, i, 0})
-		}
-		for k, t := range []*d2target.Text{c.SrcLabel, c.DstLabel} {
-			if t == nil {
-				continue
-			}
-			p := c.GetArrowheadLabelPosition(k == 1)
-			obstacles = append(obstacles, captionObstacle{bounds{p.X, p.Y, p.X + float64(t.LabelWidth), p.Y + float64(t.LabelHeight)}, i, 0})
-		}
+		obstacles = messageObstacles(obstacles, &c, i)
 	}
 	// Frame tabs may cross an activation bar but must not cover its text.
 	for _, g := range d.groups {
@@ -127,6 +97,41 @@ func (d *diagram) captionObstacles() (obstacles []captionObstacle, fixed []bound
 		obstacles = append(obstacles, captionObstacle{b, i, 0})
 	}
 	return obstacles, fixed
+}
+
+func messageObstacles(obstacles []captionObstacle, c *d2target.Connection, i int) []captionObstacle {
+	if c.Opacity <= 0 {
+		return obstacles
+	}
+	// Check individual message legs, including both sides of a
+	// self-call. The space between its two legs remains usable.
+	radius := c.StrokeWidth / 2
+	for j := 1; j < len(c.Route); j++ {
+		a, b := c.Route[j-1], c.Route[j]
+		if a.X != b.X {
+			slope := (b.Y - a.Y) / (b.X - a.X)
+			r := radius * math.Hypot(1, slope)
+			leg := bounds{min(a.X, b.X), min(a.Y, b.Y) - r, max(a.X, b.X), max(a.Y, b.Y) + r}
+			obstacles = append(obstacles, captionObstacle{leg, i, slope})
+		}
+	}
+	if c.HasLabel() {
+		p := c.GetLabelTopLeft()
+		x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
+		obstacles = append(obstacles, captionObstacle{bounds{x, y, x + w, y + h}, i, 0})
+	}
+	if icon := c.GetIconPosition(); icon != nil {
+		size := float64(c.IconSize())
+		obstacles = append(obstacles, captionObstacle{bounds{icon.X, icon.Y, icon.X + size, icon.Y + size}, i, 0})
+	}
+	for k, t := range []*d2target.Text{c.SrcLabel, c.DstLabel} {
+		if t == nil {
+			continue
+		}
+		p := c.GetArrowheadLabelPosition(k == 1)
+		obstacles = append(obstacles, captionObstacle{bounds{p.X, p.Y, p.X + float64(t.LabelWidth), p.Y + float64(t.LabelHeight)}, i, 0})
+	}
+	return obstacles
 }
 
 func (b bounds) overlaps(other bounds) bool {
@@ -494,7 +499,7 @@ func (d *diagram) automaticMessagePosition(it *item, preferred label.Position) l
 		if wait || iconOnly {
 			return label.UnlockedMiddle
 		}
-		if it.turnaround {
+		if it.captionBelow {
 			return label.UnlockedBottom
 		}
 		return label.UnlockedTop
@@ -510,7 +515,7 @@ func (d *diagram) automaticMessagePosition(it *item, preferred label.Position) l
 	// of dots on both sides of a wait, even with an icon but no text.
 	half := max(size, width+2*shift) / 2
 	top, bottom := a.Y-it.above, a.Y
-	if it.turnaround {
+	if it.captionBelow {
 		top, bottom = a.Y, a.Y+it.below
 	}
 	if wait || iconOnly {
