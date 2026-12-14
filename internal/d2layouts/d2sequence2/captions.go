@@ -78,7 +78,7 @@ func (d *diagram) captionObstacles(includeTips bool) (obstacles []captionObstacl
 	}
 	// Frame tabs may cross an activation bar but must not cover its text.
 	for _, g := range d.groups {
-		if !g.HasLabel() {
+		if !g.HasLabel() && !g.HasIcon() {
 			continue
 		}
 		i := sort.Search(len(d.timeline), func(i int) bool { return d.timeline[i].y >= d.frameTop[g] })
@@ -87,6 +87,7 @@ func (d *diagram) captionObstacles(includeTips bool) (obstacles []captionObstacl
 			// the frame edge and take the guard with it. Keep the space
 			// between the frame inset and the guard clear in either layout.
 			b := objectBounds(g)
+			b.maxX += spanAppendixWidth(g)
 			b.minX = math.Min(b.minX, g.Parent.TopLeft.X)
 			obstacles = append(obstacles, captionObstacle{b, i, 0})
 			continue

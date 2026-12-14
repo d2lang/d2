@@ -738,6 +738,22 @@ func groupTitleWidth(g *d2graph.Object) float64 {
 	return width
 }
 
+func groupTitleHeight(g *d2graph.Object) float64 {
+	h := float64(g.LabelDimensions.Height)
+	if g.HasIcon() && g.IconPosition == nil {
+		h = max(h, d2target.SequenceTitleIconSize)
+	}
+	if g.IsSequenceDiagramBranch() && spanAppendixWidth(g) > 0 {
+		h = max(h, 2*(d2target.AppendixIconRadius-label.PADDING))
+	}
+	return h
+}
+
+// A branch shares its row with its icon and any link or tooltip badges.
+func guardWidth(g *d2graph.Object) float64 {
+	return groupTitleWidth(g) + spanAppendixWidth(g)
+}
+
 // One radius of the badge strip protrudes beyond the corner. The
 // remainder occupies the top edge, even when it carries a title tab.
 func frameBadgeInset(g *d2graph.Object) float64 {
@@ -1207,18 +1223,14 @@ func frameInsets(g *d2graph.Object) frameSpace {
 	if (g.Attributes.LabelPosition != nil || g.IconPosition != nil) && g.HasLabel() {
 		pos = label.FromString(*g.LabelPosition)
 	}
-	h := float64(g.LabelDimensions.Height)
+	h := groupTitleHeight(g)
 	// Branch dividers span the full frame, so a middle title needs
 	// a clear row even when pinned to the left or right edge.
 	ownRow := g.Shape.Value == d2target.ShapeSequenceDiagramActorGroup || g.Sequence != nil && g.Sequence.Branched
-	if g.HasIcon() {
-		if g.IconPosition == nil {
-			h = max(h, d2target.SequenceTitleIconSize)
-		} else {
-			// The frame is sized after routing, so use the same bound
-			// as Object.Spacing for an independently pinned icon.
-			s.reserve(label.FromString(*g.IconPosition), d2target.MAX_ICON_SIZE, d2target.MAX_ICON_SIZE, ownRow)
-		}
+	if g.HasIcon() && g.IconPosition != nil {
+		// The frame is sized after routing, so use the same bound
+		// as Object.Spacing for an independently pinned icon.
+		s.reserve(label.FromString(*g.IconPosition), d2target.MAX_ICON_SIZE, d2target.MAX_ICON_SIZE, ownRow)
 	}
 	if h > 0 {
 		s.reserve(pos, groupTitleWidth(g), h, ownRow)
@@ -2179,7 +2191,7 @@ func (d *diagram) placeMessageGroups(dividers bool) {
 		width, margin := groupTitleRun(g)
 		if g.Sequence != nil && g.Sequence.Branched {
 			for _, branch := range g.ChildrenArray {
-				width = max(width, float64(branch.LabelDimensions.Width))
+				width = max(width, guardWidth(branch))
 			}
 		}
 		d.fitFrameWidth(&b, first, last, width+2*framePadding, margin, !dividers)
@@ -2279,7 +2291,7 @@ func (d *diagram) placeBranches(frame *d2graph.Object, first, last int, dividers
 	}
 	var widest float64
 	for _, branch := range branches {
-		widest = math.Max(widest, float64(branch.LabelDimensions.Width))
+		widest = math.Max(widest, guardWidth(branch))
 	}
 	left := d.guardLeft(frame, widest, first, last, !dividers)
 	for i, branch := range branches {
@@ -2293,7 +2305,7 @@ func (d *diagram) placeBranches(frame *d2graph.Object, first, last int, dividers
 				}},
 			})
 		}
-		branch.Box = geo.NewBox(geo.NewPoint(left-label.PADDING, y), float64(branch.LabelDimensions.Width)+2*label.PADDING, float64(branch.LabelDimensions.Height)+2*label.PADDING)
+		branch.Box = geo.NewBox(geo.NewPoint(left-label.PADDING, y), groupTitleWidth(branch)+2*label.PADDING, groupTitleHeight(branch)+2*label.PADDING)
 		branch.ZIndex = 3
 	}
 }
@@ -2339,8 +2351,8 @@ func (d *diagram) guardLeft(frame *d2graph.Object, width float64, first, last in
 		slot := &slots[lane-first]
 		for _, guard := range frame.ChildrenArray {
 			y := d.frameTop[guard]
-			if y < bar.TopLeft.Y+bar.Height && y+float64(guard.LabelDimensions.Height)+2*label.PADDING > bar.TopLeft.Y {
-				slot.before = min(slot.before, bar.TopLeft.X-framePadding-float64(guard.LabelDimensions.Width))
+			if y < bar.TopLeft.Y+bar.Height && y+groupTitleHeight(guard)+2*label.PADDING > bar.TopLeft.Y {
+				slot.before = min(slot.before, bar.TopLeft.X-framePadding-guardWidth(guard))
 				slot.after = max(slot.after, bar.TopLeft.X+bar.Width+framePadding)
 			}
 		}

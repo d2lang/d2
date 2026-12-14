@@ -210,3 +210,52 @@ func TestActivationIconClearance(t *testing.T) {
 		}
 	}
 }
+
+func TestBranchTitleIcons(t *testing.T) {
+	for _, title := range []string{"Approved", "Long condition that spans the whole frame", `|md **Paid** |`, `""`} {
+		for _, badges := range []string{"", "link: https://example.org; tooltip: Receipt;"} {
+			g := compile(t, `App; API
+choice: Status {shape: edge-group {branched: true}
+  ok: `+title+` {icon: ./envelope.svg; `+badges+` App -> API: Read}
+  other: Try again {API -> App: Later}
+}`)
+			d, err := d2exporter.Export(t.Context(), g, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			frame := obj(t, g, "choice")
+			found := false
+			for _, s := range d.Shapes {
+				if s.ID != "choice.ok" {
+					continue
+				}
+				found = true
+				icon := s.IconBounds(s.Geometry())
+				p := label.FromString(s.LabelPosition)
+				at := s.LabelTopLeft(p, s.LabelBox(p, s.Geometry()))
+				if !s.HasSequenceTitleIcon() || icon.Width <= 0 || icon.TopLeft.X < frame.TopLeft.X ||
+					(s.Label != "" && icon.TopLeft.X+icon.Width >= at.X) {
+					t.Fatalf("%s: guard at %v overlaps icon %v or frame %v", title, at, icon, frame.Box)
+				}
+				right := icon.TopLeft.X + icon.Width
+				if s.Label != "" {
+					right = at.X + float64(s.LabelWidth)
+				}
+				if tip, link, ok := s.SequenceAppendixCenters(); ok {
+					if float64(link.X-d2target.AppendixIconRadius) < right {
+						t.Fatalf("%s: badge covers guard", title)
+					}
+					right = float64(tip.X + d2target.AppendixIconRadius)
+				} else if badges != "" {
+					t.Fatal("missing guard badges")
+				}
+				if right > frame.TopLeft.X+frame.Width {
+					t.Fatalf("%s: guard protrudes from its frame", title)
+				}
+			}
+			if !found {
+				t.Fatal("missing branch guard")
+			}
+		}
+	}
+}

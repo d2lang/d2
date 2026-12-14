@@ -42,7 +42,7 @@ func SequenceFrameBadgesLeft(p label.Position) bool {
 // SequenceAppendixCenters docks icons alongside an activation or on a free corner.
 // The link paints to the left of the tooltip. A positioned tooltip has its own box.
 func (s *Shape) SequenceAppendixCenters() (tip, link Point, ok bool) {
-	if s.SequenceRole != "span" && s.SequenceRole != "group" && !s.SequenceAppendixLeft {
+	if s.SequenceRole != "span" && s.SequenceRole != "group" && s.SequenceRole != "branch" && !s.SequenceAppendixLeft {
 		return
 	}
 	badge := s.Tooltip != "" && s.TooltipPosition == ""
@@ -53,6 +53,11 @@ func (s *Shape) SequenceAppendixCenters() (tip, link Point, ok bool) {
 	extra := 0
 	if badge && s.Link != "" {
 		extra = 2 * AppendixIconRadius
+	}
+	if s.SequenceRole == "branch" {
+		// A guard is a short line of text with no upper corner.
+		x, y := s.Pos.X+s.Width+AppendixIconRadius, s.Pos.Y+s.Height/2
+		return Point{X: x + extra, Y: y}, Point{X: x, Y: y}, true
 	}
 	if s.SequenceRole != "span" {
 		x := s.Pos.X + s.Width - extra
@@ -72,7 +77,7 @@ func (s *Shape) SequenceAppendixCenters() (tip, link Point, ok bool) {
 // HasSequenceTitleIcon pairs an unpositioned group icon with its title.
 // An explicit icon.near uses ordinary shape icon placement.
 func (s *Shape) HasSequenceTitleIcon() bool {
-	return s.SequenceRole == "group" && s.Icon != nil && s.IconPosition == ""
+	return s.Icon != nil && s.IconPosition == "" && (s.SequenceRole == "group" || s.SequenceRole == "branch")
 }
 
 // HasSequenceFrameTitle includes explicitly centered titles on both actor
