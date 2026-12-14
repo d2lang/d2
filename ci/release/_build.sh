@@ -122,7 +122,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # Fitting sequence loops, guards and footnotes, retaining shared actions
 # and rendering terminal titles bring macOS/amd64 to 48,832,320 bytes
 # at 06c77e4. Leave less than 10 KB above that build.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48842000}
+# Anchoring waits, keeping distinct terminal rows and identifying printed
+# message owners bring macOS/amd64 to 48,857,712 bytes at 91de2e9.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48867000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -171,7 +173,9 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48842000}
 # bytes with libdeflate-gzip 1.26.
 # The macOS/amd64 archive at 06c77e4 measures 20,233,855 bytes with
 # libdeflate-gzip 1.26 after the same sequence fixes.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20242000}
+# The paired macOS/amd64 archive at 91de2e9 measures 20,244,840 bytes
+# with libdeflate-gzip 1.26. Keep both limits within 10 KB of the build.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20254000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
