@@ -34,13 +34,8 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 	visit(diagram)
 	lifetimes := sequenceLifetimes(spans)
 	last := make(map[*d2graph.Object]int)
-	var previous *d2graph.Object
-	var share bool
-	type interval struct {
-		left, right int
-		arrival     *d2graph.Object
-	}
-	var row []interval
+	var row []sequenceInterval
+	var after *d2graph.Scalar
 	timeline := d2graph.SequenceTimeline(edges, events, spans, frames)
 	if c.warn != nil && (len(events) > 0 || (len(spans) > 0 && len(frames) > 0)) {
 		c.warnReusedSequenceIDs(timeline, events)
@@ -59,18 +54,9 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 			}
 			last[f] = i
 		}
-		// Validate every covered lane on the same row, including its lifetime.
-		// A gap on the page applies after the entire note.
-		continuation := it.Object != nil && it.Object.SequenceNoteContinuation
-		if (!share && !continuation) || previous != it.Frame {
-			row = row[:0]
-		}
-		previous = it.Frame
-		if it.Gap != nil {
-			n, err := strconv.Atoi(it.Gap.Value)
-			share = err == nil && n == 0
-		} else if !continuation {
-			share = false
+		// A shared page advances the timeline only after its last lane.
+		if it.Gap != nil || it.Object == nil || !it.Object.SequenceNoteContinuation {
+			after = it.Gap
 		}
 		// Empty frames reserve a row of their own on both sides of the border.
 		if o := it.Object; o != nil && (o.IsSequenceDiagramGroup() || o.IsSequenceDiagramBranch()) {
@@ -80,7 +66,7 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 
 		// A message may meet another message at a participant. Only shared
 		// wire segments collide. An event occupies the participant itself.
-		var current interval
+		var current sequenceInterval
 		var departure *d2graph.Object
 		var descends bool
 		if it.Edge != nil {
@@ -100,12 +86,16 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 					}
 				}
 				descends = n > 0
+				current.remaining = max(n, 0)
 			}
 			current.left, current.right = min(left, right), max(left, right)
-			if descends && !self && !it.Edge.Src.SequenceBoundary && !it.Edge.Dst.SequenceBoundary {
-				departure, current.arrival = it.Edge.SequenceEndpoints()
-				if it.Edge.IsLostSequenceMessage() {
-					current.arrival = nil
+			if it.Edge.SrcArrow != it.Edge.DstArrow && !self && !it.Edge.Src.SequenceBoundary && !it.Edge.Dst.SequenceBoundary {
+				from, to := it.Edge.SequenceEndpoints()
+				departure = from
+				current.flat, current.lost = !descends, it.Edge.IsLostSequenceMessage()
+				current.sender = 2 * lanes[from.SequenceDiagramActor()]
+				if descends && !current.lost {
+					current.arrival = to
 				}
 			}
 			if len(lifetimes) != 0 {
@@ -140,23 +130,101 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 			current.left, current.right = lane, lane
 		}
 		for _, other := range row {
-			// Two descending legs can share a turn, even if their horizontal
-			// projections overlap. Activations on a lane are distinct endpoints.
-			if departure != nil && departure == other.arrival {
+			if !current.collides(other, departure) {
 				continue
 			}
-			left, right := max(current.left, other.left), min(current.right, other.right)
-			if left < right || left == right && (current.left == current.right || other.left == other.right) {
+			if other.remaining > 0 {
+				c.errorf(it.Key, "sequence item overlaps a message in flight. Use separate lanes or wait for its arrival")
+			} else {
 				c.errorf(it.Key, "sequence timeline items overlap on a shared row; give them separate rows or use disjoint participants")
-				break
 			}
+			break
 		}
-		if descends {
-			// The next item joins the arrival, below the other outgoing items.
-			row = row[:0]
+		// A self-call returns below its outgoing row. Its measured
+		// duration is unknown here, so keep any outstanding flights.
+		if descends && current.remaining == 0 {
+			active := row[:0]
+			for _, wire := range row {
+				if wire.remaining > 0 {
+					active = append(active, wire)
+				}
+			}
+			row = active
 		}
 		row = append(row, current)
+		if i+1 < len(timeline) && timeline[i+1].Object != nil && timeline[i+1].Object.SequenceNoteContinuation {
+			continue
+		}
+		if after == nil {
+			row = row[:0] // Automatic spacing waits for every arrival.
+			continue
+		}
+		nextInFrame := i+1 < len(timeline) && timeline[i+1].Frame == it.Frame
+		gap, _ := strconv.Atoi(after.Value)
+		if gap < 0 {
+			switch {
+			case current.remaining == 0:
+				c.errorf(after.MapKey, "negative vertical-gap requires a one-way sequence message between different actors with positive height")
+			case gap < -current.remaining:
+				c.errorf(after.MapKey, "vertical-gap cannot start the next item before dispatch. Use at least %d for this height", -current.remaining)
+			case !nextInFrame:
+				c.errorf(after.MapKey, "negative vertical-gap needs a following item in the same sequence frame or branch")
+			}
+		}
+		if !nextInFrame || gap < -current.remaining {
+			row = row[:0]
+			continue
+		}
+		row = advanceSequenceRow(row, current.remaining, gap)
 	}
+}
+
+// A row includes wires that are still in flight from an earlier dispatch.
+// remaining is zero for horizontal messages, events and completed arrivals.
+type sequenceInterval struct {
+	left, right int
+	remaining   int
+	arrival     *d2graph.Object
+	flat, lost  bool
+	sender      int
+}
+
+// Time advances by the height of the last message plus its signed gap.
+// Subtract separately to avoid overflowing for large positive gaps.
+func advanceSequenceRow(row []sequenceInterval, height, gap int) []sequenceInterval {
+	if gap == -height {
+		return row
+	}
+	active := row[:0]
+	for _, wire := range row {
+		if wire.remaining-height >= gap {
+			wire.remaining -= height + gap
+			active = append(active, wire)
+		}
+	}
+	return active
+}
+
+func (cur sequenceInterval) collides(other sequenceInterval, departure *d2graph.Object) bool {
+	// A flat or descending reply may leave the exact endpoint that
+	// received a diagonal, but only once it has arrived.
+	if other.remaining == 0 && departure != nil && departure == other.arrival {
+		return false
+	}
+	left, right := max(cur.left, other.left), min(cur.right, other.right)
+	if left > right || left == right && cur.left != cur.right && other.left != other.right {
+		return false
+	}
+	// A lost message occupies only the run up to the cross. If its origin
+	// is clear of the other wire, layout checks the actual measured gap.
+	if cur.flat && other.flat && cur.sender != other.sender {
+		if cur.lost && other.lost ||
+			cur.lost && (cur.sender < other.left || cur.sender > other.right) ||
+			other.lost && (other.sender < cur.left || other.sender > cur.right) {
+			return false
+		}
+	}
+	return true
 }
 
 // Resolve omitted labels while we can still distinguish them from explicit

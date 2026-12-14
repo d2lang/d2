@@ -365,28 +365,53 @@ func TestSequenceLostReply(t *testing.T) {
 func TestSequenceSlantedTurnCells(t *testing.T) {
 	for _, height := range []string{"1", "14", "80"} {
 		for _, reply := range []string{"A <- B", "B -> A"} {
-			board := compileSequence(t, "shape: sequence-diagram\nA; B\nA -> B: Ping {height: "+height+"; vertical-gap: 0}\n"+reply+": Pong {height: "+height+"}")
-			for _, mode := range []d2ascii.Charset{d2ascii.ASCII, d2ascii.Unicode} {
-				out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: mode})
-				if err != nil {
-					t.Fatal(err)
-				}
-				incoming, outgoing := -1, -1
-				lines := strings.Split(string(out), "\n")
-				for i, line := range lines {
-					if strings.ContainsAny(line, ">▶") {
-						incoming = i
+			for _, drop := range []string{"0", height} {
+				board := compileSequence(t, "shape: sequence-diagram\nA; B\nA -> B: Ping {height: "+height+"; vertical-gap: 0}\n"+reply+": Pong {height: "+drop+"}")
+				for _, mode := range []d2ascii.Charset{d2ascii.ASCII, d2ascii.Unicode} {
+					out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: mode})
+					if err != nil {
+						t.Fatal(err)
 					}
-					if strings.ContainsAny(line, "<◀") {
-						outgoing = i
+					incoming, outgoing := -1, -1
+					lines := strings.Split(string(out), "\n")
+					for i, line := range lines {
+						if strings.ContainsAny(line, ">▶") {
+							incoming = i
+						}
+						if strings.ContainsAny(line, "<◀") {
+							outgoing = i
+						}
+					}
+					if incoming < 0 || outgoing <= incoming || !strings.Contains(strings.Join(lines[outgoing+1:], "\n"), "2. Pong") {
+						t.Fatalf("turn must keep the two wires and caption separate:\n%s", out)
+					}
+					if height == "80" && mode == d2ascii.Unicode && (!strings.Contains(lines[incoming], "└─") || drop != "0" && !strings.Contains(lines[incoming+1], "┌─")) {
+						t.Fatalf("the return elbow overwrote the request:\n%s", out)
 					}
 				}
-				if incoming < 0 || outgoing <= incoming || !strings.Contains(strings.Join(lines[outgoing+1:], "\n"), "2. Pong") {
-					t.Fatalf("turn must keep the two wires and caption separate:\n%s", out)
+			}
+		}
+	}
+}
+
+func TestSequenceSimultaneousReceipts(t *testing.T) {
+	for _, reply := range []string{"B -> A", "C <- B"} {
+		board := compileSequence(t, "shape: sequence-diagram\nA; B; C\nA -> B: Left {height: 120; vertical-gap: -60}\nC -> B: Right {height: 60; vertical-gap: 0}\n"+reply+": ACK")
+		for _, mode := range []d2ascii.Charset{d2ascii.ASCII, d2ascii.Unicode} {
+			out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: mode})
+			if err != nil {
+				t.Fatal(err)
+			}
+			arrivals, ack := -1, -1
+			for i, line := range strings.Split(string(out), "\n") {
+				if strings.ContainsAny(line, ">▶") && strings.ContainsAny(line, "<◀") {
+					arrivals = i
+				} else if strings.ContainsAny(line, "<>◀▶") {
+					ack = i
 				}
-				if height == "80" && mode == d2ascii.Unicode && (!strings.Contains(lines[incoming], "└─") || !strings.Contains(lines[incoming+1], "┌─")) {
-					t.Fatalf("the return elbow overwrote the request:\n%s", out)
-				}
+			}
+			if arrivals < 0 || ack <= arrivals {
+				t.Fatalf("expected two arrivals before the ACK:\n%s", out)
 			}
 		}
 	}

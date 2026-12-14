@@ -314,7 +314,12 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	messageRows := make(map[int]messageRow)
 	// At a turn, the two steps project onto the same horizontal cells.
 	// Index arrivals in diagram coordinates, independent of paint order.
-	arrivals := make(map[geo.Point]float64)
+	// Two wires can arrive from opposite sides at the same point.
+	type arrival struct {
+		tip      geo.Point
+		fromLeft bool
+	}
+	arrivals := make(map[arrival]bool)
 	shortTurns := make(map[int]bool)
 	// Lifelines are behind frame borders, actors and activations. Their
 	// routes already contain the gaps for notes and repeated headers.
@@ -325,7 +330,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 				if from.Y > to.Y {
 					from, to = to, from
 				}
-				arrivals[*to] = from.X
+				arrivals[arrival{*to, from.X < to.X}] = true
 			}
 			for _, p := range conn.Route {
 				_, row := a.calibrateXY(0, p.Y+float64(yOffset))
@@ -557,13 +562,16 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			}
 			if conn.SequenceRole == "message" {
 				conn.Label = ""
-				if conn.IsSlantedMessage() {
+				// A horizontal ACK and a second diagonal can both leave
+				// exactly where a slanted request arrived. Separate their
+				// horizontal projections on the terminal grid.
+				if len(route) == 2 {
 					start := 0
-					if route[0].Y > route[1].Y {
+					if route[0].Y > route[1].Y || route[0].Y == route[1].Y && conn.SrcArrow != d2target.NoArrowhead {
 						start = 1
 					}
 					p, q := conn.Route[start], conn.Route[1-start]
-					if x, ok := arrivals[*p]; ok && (x < p.X) == (q.X < p.X) {
+					if arrivals[arrival{*p, q.X < p.X}] {
 						// Use the next terminal row for the outgoing leg. This
 						// leaves the incoming arrowhead and elbow intact.
 						route[start].Y += a.fh / a.scale

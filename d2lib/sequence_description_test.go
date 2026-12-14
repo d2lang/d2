@@ -64,6 +64,7 @@ func TestSequenceReadingOrder(t *testing.T) {
 		{"event", "A -> B: Start\nB.status: Ready {shape: diamond}", ""},
 		{"payload", "A -> B: |md **Hello** |", ""},
 		{"empty", "A -> B", ""},
+		{"in flight", "A; B; C\nA -> B: Fresh {height: 160; vertical-gap: -100}\nC -> B: Cached {height: 40}", ""},
 		{"simultaneous", "A -> B: X {vertical-gap: 0}\nC -> D: Y", ""},
 		{"bidirectional", "A <-> B: Sync", ""},
 		{"long", strings.Repeat("A -> B: Check\n", 13), ""},

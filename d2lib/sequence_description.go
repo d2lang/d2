@@ -1,6 +1,7 @@
 package d2lib
 
 import (
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -36,8 +37,11 @@ func sequenceDescription(g *d2graph.Graph) string {
 		if e == nil || e.Style.Opacity != nil || e.Language != "" || e.SrcArrow && e.DstArrow {
 			return ""
 		}
-		if it.Gap != nil && it.Gap.Value == "0" && (e.HeightAttr == nil || e.HeightAttr.Value == "0") {
-			return ""
+		if it.Gap != nil {
+			gap, _ := strconv.Atoi(it.Gap.Value)
+			if gap < 0 || gap == 0 && (e.HeightAttr == nil || e.HeightAttr.Value == "0") {
+				return ""
+			}
 		}
 		from, to := e.SequenceEndpoints()
 		sender, receiver := from.SequenceDiagramActor(), to.SequenceDiagramActor()

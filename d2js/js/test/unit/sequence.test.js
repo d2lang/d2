@@ -203,3 +203,26 @@ test("the ordered SVG description survives serialization and accepts an override
     await d2.dispose();
   }
 }, 20000);
+
+test("overlapping deliveries keep send order and share an exact ACK turnaround", async () => {
+  const d2 = new D2();
+  try {
+    const { diagram } = await d2.compile(`shape: sequence-diagram
+DB; App; CDN
+DB -> App: Fresh {height: 160; vertical-gap: -100}
+CDN -> App: Cached {height: 40; vertical-gap: 0}
+App -> CDN: ACK
+App -> DB: Done`);
+    const restored = JSON.parse(JSON.stringify(diagram));
+    const messages = restored.connections.filter((c) => c.sequenceRole === "message");
+    expect(messages.map((e) => e.sequenceNumber)).toEqual([1, 2, 3, 4]);
+    const [fresh, cached, ack, done] = messages.map((e) => e.route);
+    expect(cached[0].y).toBe(fresh[1].y - 100);
+    expect(cached[1].y).toBe(fresh[1].y - 60);
+    expect(ack[0]).toEqual(cached[1]);
+    expect(done[0].y).toBeGreaterThan(fresh[1].y);
+    expect(await d2.render(restored)).toContain(">Cached</text>");
+  } finally {
+    await d2.dispose();
+  }
+}, 20000);

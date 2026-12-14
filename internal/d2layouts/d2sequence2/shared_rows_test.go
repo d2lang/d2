@@ -1,0 +1,128 @@
+package sequencediagram_test
+
+import (
+	"errors"
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2exporter"
+	sequencediagram "github.com/d2lang/d2/internal/d2layouts/d2sequence2"
+	"github.com/d2lang/d2/lib/textmeasure"
+)
+
+func TestFlatTurnaround(t *testing.T) {
+	for _, order := range []string{"a; b", "b; a"} {
+		for _, request := range []string{"a -> b.work", "b.work <- a"} {
+			for _, reply := range []string{"a <- b.work", "b.work -> a"} {
+				for _, opt := range []string{"", "icon: ./ok.svg", "label.near: outside-top-center"} {
+					g := compile(t, order+"\n"+request+": Request {height: 14; vertical-gap: 0}\n"+reply+": Reply {"+opt+"}")
+					finiteBounds(t, g)
+					es := messages(g)
+					arrival := es[0].Route[1]
+					if es[0].SrcArrow {
+						arrival = es[0].Route[0]
+					}
+					a, b := es[1].Route[0], es[1].Route[1]
+					if es[1].SrcArrow {
+						a, b = b, a
+					}
+					if *arrival != *a || a.Y != b.Y {
+						t.Fatal("changed the receipt time or attachment to make the caption fit")
+					}
+					resp := d2exporter.ToConnection(es[1], nil)
+					if (resp.GetLabelTopLeft().Y > a.Y) == strings.Contains(opt, "outside-top") {
+						t.Errorf("unexpected side of flat turnaround for %q", opt)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestFlatTurnaroundAcrossSharedRow(t *testing.T) {
+	for _, run := range []string{
+		"a -> b: Ask {height: 80; vertical-gap: 0}\nc -> d: Other {vertical-gap: 0}",
+		"a -> b: Ask {height: 80; vertical-gap: -40}\nc -> b: Other {height: 40; vertical-gap: 0}",
+	} {
+		g := compile(t, "a; b; c; d\n"+run+"\nb -> a: ACK")
+		es := messages(g)
+		req := es[0].Route[1]
+		c := d2exporter.ToConnection(es[2], nil)
+		if *req != *es[2].Route[0] || c.GetLabelTopLeft().Y <= req.Y || es[1].Route[1].Y != req.Y {
+			t.Fatalf("%s: the intervening message hid the turn", run)
+		}
+	}
+}
+
+func TestShortLostMessageSharesRow(t *testing.T) {
+	for _, order := range []string{"App; Hub; DB", "DB; Hub; App"} {
+		for _, pair := range []string{
+			"App -> DB: Ping {width: 90; target-arrowhead.shape: cross; vertical-gap: 0}\nHub -> DB: Sync",
+			"Hub -> DB: Sync {vertical-gap: 0}\nDB <- App: Ping {width: 90; source-arrowhead.shape: cross}",
+			"App.work -> DB: Ping {width: 90; target-arrowhead.shape: cross; vertical-gap: 0}\nHub.run -> DB: Sync",
+			"App -> DB: Ping {width: 90; target-arrowhead.shape: cross; vertical-gap: 0}\nDB -> App: Sync {width: 90; target-arrowhead.shape: cross}",
+		} {
+			for _, width := range []int64{0, 250} {
+				g, _ := lostMessageLayout(t, order+"\n"+pair, width)
+				es := messages(g)
+				if es[0].Route[0].Y != es[1].Route[0].Y {
+					t.Errorf("%s: messages separated vertically", pair)
+				}
+				a, b := es[0].Route[0].X, es[0].Route[1].X
+				c, d := es[1].Route[0].X, es[1].Route[1].X
+				if max(min(a, b), min(c, d)) <= min(max(a, b), max(c, d)) {
+					t.Errorf("%s: wires overlap", pair)
+				}
+				for _, e := range es {
+					if e.IsLostSequenceMessage() && math.Abs(e.Route[0].X-e.Route[1].X) != 90 {
+						t.Errorf("%s at %d px changed requested lost width", pair, width)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestNarrowSharedCrossesKeepIntermediateLanesClear(t *testing.T) {
+	g, _ := lostMessageLayout(t, `A; M; B; C
+M.work.width: 40
+A -> M.work: Hold
+A.save -> C: Ping {width: 280; target-arrowhead.shape: cross; vertical-gap: 0}
+C -> A: Sync {width: 82; target-arrowhead.shape: cross}
+M.work -> A: Done`, 265)
+	es := messages(g)
+	if es[1].Route[1].X >= es[2].Route[1].X {
+		t.Fatal("moving an interior lane displaced one cross into another")
+	}
+}
+
+func TestSharedLostMessageCollision(t *testing.T) {
+	for _, src := range []string{
+		"App -> DB: Ping {width: 280; target-arrowhead.shape: cross; vertical-gap: 0}\nHub -> DB: Sync",
+		"App -> DB: Ping {width: 280; target-arrowhead.shape: cross; vertical-gap: 0}\na -> b: Other {height: 80; vertical-gap: -80}\nHub -> DB: Sync",
+		"DB <- App: Ping {width: 280; source-arrowhead.shape: cross; vertical-gap: 0}\nDB -> Hub: Sync",
+		"App -> DB: Ping {width: 40; target-arrowhead.shape: cross; vertical-gap: 0; icon: ./icon.svg; style.font-size: 36}\nHub -> DB: Sync",
+		"App -> DB: Caption too wide for the first lane {width: 40; target-arrowhead.shape: cross; vertical-gap: 0}\nHub -> DB: Sync",
+		"App -> DB: Ping {width: 180; target-arrowhead.shape: cross; vertical-gap: 0}\nDB -> App: Sync {width: 180; target-arrowhead.shape: cross}",
+	} {
+		g, _, err := d2compiler.Compile("shared.d2", strings.NewReader("shape: sequence-diagram\nApp; Hub; DB\n"+src), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ruler, err := textmeasure.NewRuler()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := g.SetDimensions(nil, ruler, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		err = sequencediagram.Layout(t.Context(), g)
+		var d d2ast.Error
+		if !errors.As(err, &d) || d.Range.Path != "shared.d2" || !strings.Contains(d.Message, "overlap on a shared row") {
+			t.Errorf("%s: expected located overlap, got %v", src, err)
+		}
+	}
+}

@@ -44,8 +44,9 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 	sequenceEdges, objects := g.Edges, g.Objects
 	reset := beforeLayout(g)
 	step := int(defaultLaneStep)
+	var shared []laneConstraint
 	layout := func() (int64, error) {
-		if err := layoutStep(ctx, g, float64(step)); err != nil {
+		if err := layoutStep(ctx, g, float64(step), &shared); err != nil {
 			return 0, err
 		}
 		if err := d2near.Layout(ctx, g, constantNears); err != nil {

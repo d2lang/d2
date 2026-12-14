@@ -108,14 +108,14 @@ type diagram struct {
 // Layout places a single sequence diagram after graph text dimensions have been
 // measured. The caller is responsible for extracting nested sequence diagrams.
 func Layout(ctx context.Context, g *d2graph.Graph) error {
-	if err := layoutStep(ctx, g, defaultLaneStep); err != nil {
+	if err := layoutStep(ctx, g, defaultLaneStep, nil); err != nil {
 		return err
 	}
 	warnLostMessageWidths(ctx, g)
 	return nil
 }
 
-func layoutStep(ctx context.Context, g *d2graph.Graph, step float64) error {
+func layoutStep(ctx context.Context, g *d2graph.Graph, step float64, shared *[]laneConstraint) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -125,6 +125,10 @@ func layoutStep(ctx context.Context, g *d2graph.Graph, step float64) error {
 		rank:  make(map[*d2graph.Object]int), depth: make(map[*d2graph.Object]int),
 		emptySpans: make(map[*d2graph.Object]float64),
 		frameTop:   make(map[*d2graph.Object]float64), frameBottom: make(map[*d2graph.Object]float64),
+	}
+	if shared != nil && len(*shared) > 0 {
+		d.laneGaps = slices.Clip(*shared)
+		shared = nil // This is a width trial. Only the natural layout records bounds.
 	}
 	d.hgap = gap(g.Root.HorizontalGap, gap(g.Root.GridGap, defaultHorizontalGap))
 	d.vgap = gap(g.Root.VerticalGap, gap(g.Root.GridGap, defaultVerticalGap))
@@ -167,6 +171,9 @@ func layoutStep(ctx context.Context, g *d2graph.Graph, step float64) error {
 			break
 		}
 	}
+	if err := d.checkLostRows(shared); err != nil {
+		return err
+	}
 	d.placeCheckpoints()
 	d.placeMessageGroups(true)
 	d.finishActors()
@@ -176,11 +183,19 @@ func layoutStep(ctx context.Context, g *d2graph.Graph, step float64) error {
 }
 
 func gap(s *d2graph.Scalar, fallback float64) float64 {
+	n := signedGap(s, fallback)
+	if n < 0 {
+		return fallback
+	}
+	return n
+}
+
+func signedGap(s *d2graph.Scalar, fallback float64) float64 {
 	if s == nil {
 		return fallback
 	}
 	n, err := strconv.ParseFloat(s.Value, 64)
-	if err != nil || n < 0 || math.IsInf(n, 0) || math.IsNaN(n) {
+	if err != nil || math.IsInf(n, 0) || math.IsNaN(n) {
 		return fallback
 	}
 	return n
@@ -337,6 +352,7 @@ func (d *diagram) buildTimeline() error {
 			absent[actor] = life.create != nil
 		}
 	}
+	var arrivals []pendingArrival
 	events := append(d.events[:len(d.events):len(d.events)], d.checkpoints...)
 	for _, entry := range d2graph.SequenceTimeline(edges, events, d.spans, d.groups) {
 		if o := entry.Object; o != nil && o.SequenceNoteContinuation {
@@ -347,6 +363,9 @@ func (d *diagram) buildTimeline() error {
 			continue
 		}
 		it := &item{edge: entry.Edge, object: entry.Object, pos: entry.Order, frame: entry.Frame, afterGap: entry.Gap}
+		if n := len(d.timeline); n > 0 {
+			arrivals = advanceArrivals(arrivals, d.timeline[n-1], it)
+		}
 		d.timeline = append(d.timeline, it)
 		if o := entry.Object; o != nil {
 			switch {
@@ -394,16 +413,8 @@ func (d *diagram) buildTimeline() error {
 			it.drop = selfDrop(e)
 		} else if e.SrcArrow != e.DstArrow {
 			it.drop = gap(e.HeightAttr, 0)
-			if it.drop > 0 && len(d.timeline) > 1 && e.Attributes.LabelPosition == nil {
-				prev := d.timeline[len(d.timeline)-2]
-				if prev.drop > 0 && prev.frame == it.frame && gap(prev.afterGap, -1) == 0 {
-					from, turn := prev.edge.SequenceEndpoints()
-					start, to := e.SequenceEndpoints()
-					// Keep the inside of the turn clear, even for very shallow
-					// slopes. Straight-through forwarding keeps its usual side.
-					a, b, c := d.rank[d.owner[from]], d.rank[d.owner[turn]], d.rank[d.owner[to]]
-					it.turnaround = start == turn && (b < min(a, c) || b > max(a, c))
-				}
+			if e.Attributes.LabelPosition == nil {
+				it.turnaround = d.isTurnaround(e, arrivals)
 			}
 		}
 		it.above, it.below = h, it.drop+h
@@ -464,7 +475,7 @@ func (d *diagram) buildTimeline() error {
 	for i := len(d.timeline) - 1; i > 0; i-- {
 		prev, cur := d.timeline[i-1], d.timeline[i]
 		if prev.afterGap != nil && prev.frame == cur.frame {
-			prev.above = max(prev.above, cur.above-gap(prev.afterGap, 0)-prev.drop)
+			prev.above = max(prev.above, cur.above-signedGap(prev.afterGap, 0)-prev.drop)
 		}
 	}
 	return nil
@@ -1094,7 +1105,7 @@ func (d *diagram) placeTimeline() error {
 		b := objectBounds(a)
 		headerBottom = math.Max(headerBottom, b.maxY)
 	}
-	end, bottom := headerBottom, headerBottom
+	end, bottom, latest := headerBottom, headerBottom, headerBottom
 	nextGap := d.vgap
 	explicit := false
 	var frameGap *d2graph.Scalar
@@ -1103,9 +1114,11 @@ func (d *diagram) placeTimeline() error {
 		if frameGap != nil {
 			y = bottom + gap(frameGap, d.vgap) + it.above
 		} else if !explicit {
-			y = math.Max(y, bottom+d.vgap+it.above)
+			// An explicit gap follows the preceding arrow's own tip. With
+			// automatic spacing, wait until every outstanding message arrives.
+			y = math.Max(latest+nextGap, bottom+d.vgap+it.above)
 			if i > 0 && d.graph.Root.VerticalGap == nil && d.graph.Root.GridGap == nil {
-				y = math.Max(y, end+defaultRowStep)
+				y = math.Max(y, latest+defaultRowStep)
 			}
 		} else if boundary[i] {
 			// Rows may share time within a frame. Items outside it must
@@ -1149,6 +1162,7 @@ func (d *diagram) placeTimeline() error {
 				end += it.below
 			}
 		}
+		latest = max(latest, end)
 		bottom = math.Max(bottom, y+it.below)
 		for _, span := range it.spanMinimums {
 			bottom = math.Max(bottom, span.first.y+span.height)
@@ -1168,7 +1182,7 @@ func (d *diagram) placeTimeline() error {
 			}
 		}
 		explicit = it.afterGap != nil
-		nextGap = gap(it.afterGap, d.vgap)
+		nextGap = signedGap(it.afterGap, d.vgap)
 	}
 	// An empty group still has a finite, visible frame at its textual position.
 	for _, g := range d.groups {
@@ -1620,7 +1634,9 @@ func (d *diagram) positionMessageLabel(it *item) {
 		fraction := label.CENTER_LABEL_POSITION + it.captionShift/math.Abs(e.Route[1].X-e.Route[0].X)
 		e.LabelPercentage = &fraction
 		position = label.UnlockedTop
-		if it.waitRadius > 0 {
+		if it.turnaround {
+			position = label.UnlockedBottom
+		} else if it.waitRadius > 0 {
 			position = label.UnlockedMiddle
 		}
 	}

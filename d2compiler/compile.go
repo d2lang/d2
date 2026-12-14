@@ -1539,18 +1539,7 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 		attrs.GridGap.Value = scalar.ScalarString()
 		attrs.GridGap.MapKey = f.LastPrimaryKey()
 	case "vertical-gap":
-		v, err := strconv.Atoi(scalar.ScalarString())
-		if err != nil {
-			c.errorf(scalar, "non-integer vertical-gap %#v: %s", scalar.ScalarString(), err)
-			return
-		}
-		if v < 0 {
-			c.errorf(scalar, "vertical-gap must be a non-negative integer: %#v", scalar.ScalarString())
-			return
-		}
-		attrs.VerticalGap = &d2graph.Scalar{}
-		attrs.VerticalGap.Value = scalar.ScalarString()
-		attrs.VerticalGap.MapKey = f.LastPrimaryKey()
+		c.compileVerticalGap(attrs, f, nil)
 	case "horizontal-gap":
 		v, err := strconv.Atoi(scalar.ScalarString())
 		if err != nil {
@@ -1848,11 +1837,33 @@ func (c *compiler) compileEdgeMap(edge *d2graph.Edge, m *d2ir.Map) {
 	}
 }
 
+func (c *compiler) compileVerticalGap(attrs *d2graph.Attributes, f *d2ir.Field, edge *d2graph.Edge) {
+	scalar := f.Primary().Value
+	value := scalar.ScalarString()
+	v, err := strconv.Atoi(value)
+	if err != nil {
+		c.errorf(scalar, "non-integer vertical-gap %#v: %s", value, err)
+		return
+	}
+	// Height can come from a later field, a class, or an indexed edit. Check
+	// the final height and the next item together on the resolved timeline.
+	if v < 0 && (edge == nil || edge.Src.SequenceTimelineOwner() == nil ||
+		edge.Src.SequenceTimelineOwner() != edge.Dst.SequenceTimelineOwner()) {
+		c.errorf(scalar, "vertical-gap must be a non-negative integer: %#v", value)
+		return
+	}
+	attrs.VerticalGap = &d2graph.Scalar{Value: value, MapKey: f.LastPrimaryKey()}
+}
+
 func (c *compiler) compileEdgeField(edge *d2graph.Edge, f *d2ir.Field) {
 	keyword := d2ast.Keyword(f.Name)
 	_, isStyleReserved := d2ast.StyleKeywords[keyword]
 	if isStyleReserved {
 		c.errorf(f.LastRef().AST(), "%v must be style.%v", f.Name.ScalarString(), f.Name.ScalarString())
+		return
+	}
+	if keyword == "vertical-gap" && f.Primary() != nil {
+		c.compileVerticalGap(&edge.Attributes, f, edge)
 		return
 	}
 	if keyword == "icon" {

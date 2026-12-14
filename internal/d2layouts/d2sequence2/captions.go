@@ -510,6 +510,9 @@ func (d *diagram) automaticMessagePosition(it *item, preferred label.Position) l
 	// of dots on both sides of a wait, even with an icon but no text.
 	half := max(size, width+2*shift) / 2
 	top, bottom := a.Y-it.above, a.Y
+	if it.turnaround {
+		top, bottom = a.Y, a.Y+it.below
+	}
 	if wait || iconOnly {
 		height := max(size, float64(e.LabelDimensions.Height))/2 + label.PADDING
 		top, bottom = a.Y-height, a.Y+height

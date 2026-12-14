@@ -1,0 +1,57 @@
+package d2compiler_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2parser"
+)
+
+func TestSequenceFlightGaps(t *testing.T) {
+	t.Parallel()
+	const seq = "shape: sequence-diagram\na; b; c; d\n"
+	for _, tc := range []struct {
+		name, input, want string
+		line              int
+	}{
+		{"flat", "a -> b {vertical-gap: -1}\nc -> d", "positive height", 3},
+		{"self", "a -> a {height: 40; vertical-gap: -20}\nc -> d", "one-way", 3},
+		{"wait", "a -- b {height: 40; vertical-gap: -20}\nc -> d", "one-way", 3},
+		{"both", "a <-> b {height: 40; vertical-gap: -20}\nc -> d", "one-way", 3},
+		{"too early", "a -> b {height: 40; vertical-gap: -41}\nc -> d", "before dispatch", 3},
+		{"last", "a -> b {height: 40; vertical-gap: -20}", "following item", 3},
+		{"next group", "a -> b {height: 40; vertical-gap: -20}\nf: {shape: edge-group; c -> d}", "same sequence frame", 3},
+		{"close group", "f: {shape: edge-group; a -> b {height: 40; vertical-gap: -20}}\nc -> d", "same sequence frame", 3},
+		{"branch", "f: {shape: edge-group {branched: true}; yes: {a -> b {height: 40; vertical-gap: -20}}; no: {c -> d}}", "same sequence frame", 3},
+		{"crossing", "a -> c {height: 40; vertical-gap: -20}\nd -> b {height: 20}", "in flight", 4},
+		{"premature reply", "a -> b {height: 40; vertical-gap: -20}\nb -> a", "in flight", 4},
+		{"still in flight", "a -> b {height: 60; vertical-gap: -40}\nc -> d {height: 20; vertical-gap: 0}\nb -> a", "in flight", 5},
+		{"create", "a -> b.create {height: 60; vertical-gap: -40}\nb -> c", "in flight", 4},
+		{"delete", "a -> b {height: 60; vertical-gap: -40}\nc -> b.delete", "in flight", 4},
+		{"same start keeps earlier wires", "a -> b {vertical-gap: 0}\nc -> d {height: 60; vertical-gap: -60}\na -> b", "shared row", 5},
+		{"checkpoint", "a -> b {height: 60; vertical-gap: -40}\nphase: {shape: sequence-diagram-checkpoint}", "in flight", 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := d2compiler.Compile("flight.d2", strings.NewReader(seq+tc.input), nil)
+			var parseErr *d2parser.ParseError
+			require.ErrorAs(t, err, &parseErr)
+			require.Len(t, parseErr.Errors, 1)
+			require.Contains(t, parseErr.Errors[0].Message, tc.want)
+			require.Equal(t, tc.line, parseErr.Errors[0].Range.Start.Line+1)
+		})
+	}
+	for _, input := range []string{
+		"a -> b {height: 40; vertical-gap: -30}",
+		"shape: sequence_diagram\na -> b {height: 40; vertical-gap: -30}",
+		seq + "vertical-gap: -1",
+		seq + "a.n: Note {shape: page; vertical-gap: -1}",
+		seq + "a -> b {target-arrowhead.vertical-gap: -1}",
+		"s: {shape: sequence-diagram; a}\ns.a -> external {height: 40; vertical-gap: -30}",
+	} {
+		_, _, err := d2compiler.Compile("other.d2", strings.NewReader(input), nil)
+		require.ErrorContains(t, err, "vertical-gap must be a non-negative integer", input)
+	}
+}
