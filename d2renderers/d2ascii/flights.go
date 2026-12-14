@@ -130,7 +130,7 @@ func (a *ASCIIartist) reserveTextCells(rows, cols gridGaps) {
 	}
 	for i := range a.diagram.Connections {
 		c := &a.diagram.Connections[i]
-		if c.SequenceRole != "message" || c.Opacity <= 0 || len(c.Route) < 2 || isDottedSeparator(c) {
+		if c.SequenceRole != "message" || c.Opacity <= 0 || len(c.Route) < 2 {
 			continue
 		}
 		w := 0
@@ -149,7 +149,20 @@ func (a *ASCIIartist) reserveTextCells(rows, cols gridGaps) {
 			continue
 		}
 		left, right := c.Route[0].X, c.Route[1].X
+		// Even above a dotted rule the text belongs inside its endpoints.
+		// Keep one blank cell between the wait and each lifeline.
+		if isDottedSeparator(c) {
+			w++
+		}
 		gap := float64(w+2)*a.fw/a.scale - math.Abs(right-left)
+		if gap > 0 && isDottedSeparator(c) && c.Src == c.Dst {
+			// A local wait straddles one lifeline. Add space at both
+			// ends of the rule so the actor stays under its own header.
+			half := int(math.Ceil(gap / 2))
+			lo, hi := min(left, right)+1, max(left, right)
+			cols[lo], cols[hi] = max(cols[lo], half), max(cols[hi], half)
+			continue
+		}
 		a.reserveRun(cols, left, right, gap)
 	}
 }

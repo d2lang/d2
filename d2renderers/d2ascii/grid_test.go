@@ -357,3 +357,40 @@ result: Result {
 		t.Fatalf("short guards widened the lanes:\n%s\n%s", without, withGuards)
 	}
 }
+
+func TestSequenceWaitInsideFrame(t *testing.T) {
+	const wait = "Wait until the next billing cycle starts"
+	for _, ends := range []string{"App -- Bank", "Bank -- App", "App -- App", "Bank -- Bank"} {
+		d := compileSequence(t, fmt.Sprintf(`shape: sequence-diagram
+App; Bank; Log
+invoice: Billing {
+  shape: edge-group
+  App -> Bank: Pay
+  %s: %s
+  Bank -> App: Paid
+}
+App -> Log: Record`, ends, wait))
+		for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+			out, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: mode})
+			if err != nil {
+				t.Fatal(err)
+			}
+			bar := "│"
+			if mode == d2ascii.ASCII {
+				bar = "|"
+			}
+			want := 5
+			if ends == "App -- App" || ends == "Bank -- Bank" {
+				want = 4
+			}
+			if !strings.Contains(string(out), wait) {
+				t.Fatalf("%s: lost caption\n%s", ends, out)
+			}
+			for _, line := range strings.Split(string(out), "\n") {
+				if strings.Contains(line, wait) && strings.Count(line, bar) != want {
+					t.Fatalf("%s: wait erased a frame wall or lane\n%s", ends, out)
+				}
+			}
+		}
+	}
+}

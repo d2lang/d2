@@ -651,6 +651,14 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		}
 		x, y := a.sequenceCaptionCell(c.Text, caption, at, xOffset, yOffset)
 		if isDottedSeparator(&c) {
+			if label.FromString(c.LabelPosition) == label.InsideMiddleCenter {
+				// Center between the rounded endpoints. Rounding the
+				// graphical midpoint separately can cost a whole cell.
+				left, _ := a.calibrateXY(c.Route[0].X+float64(xOffset), 0)
+				right, _ := a.calibrateXY(c.Route[1].X+float64(xOffset), 0)
+				w, _ := caption.Size()
+				x = max(0, (int(left+right)-w+1)/2)
+			}
 			a.drawSeparatorCaption(x, y, &c, caption)
 			continue
 		}
@@ -762,6 +770,8 @@ func isDottedSeparator(c *d2target.Connection) bool {
 
 func (a *ASCIIartist) drawSeparatorCaption(x, y int, c *d2target.Connection, caption asciicanvas.Caption) {
 	// Leave one empty cell on either side of the inline caption.
+	// On a separate row those spaces would erase an endpoint lifeline.
+	above := caption
 	caption.Text = " " + strings.ReplaceAll(caption.Text, "\n", " \n ") + " "
 	x--
 	// A proportional caption can occupy more cells on a terminal. Keep
@@ -774,7 +784,7 @@ func (a *ASCIIartist) drawSeparatorCaption(x, y int, c *d2target.Connection, cap
 		width = max(width, caption.LineWidth(line))
 	}
 	if width >= int(columns)-1 {
-		a.canvas.DrawCaptionAbove(max(0, x), row, caption)
+		a.canvas.DrawCaptionAbove(max(0, x+1), row, above)
 		return
 	}
 	// Slide the caption within its own gap before adding an extra row.
@@ -795,7 +805,7 @@ func (a *ASCIIartist) drawSeparatorCaption(x, y int, c *d2target.Connection, cap
 		for j := range caption.LineWidth(line) {
 			cell := a.canvas.Get(x+j, y+i)
 			if cell != " " && cell != a.chars.Dot() {
-				a.canvas.DrawCaptionAbove(max(0, x), row, caption)
+				a.canvas.DrawCaptionAbove(max(0, x+1), row, above)
 				return
 			}
 		}
