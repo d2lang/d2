@@ -182,9 +182,12 @@ type Diagram struct {
 	IsFolderOnly bool   `json:"isFolderOnly"`
 	Description  string `json:"description,omitempty"`
 	// SequenceDescription is an SVG fallback, separate from an authored description.
-	SequenceDescription string              `json:"sequenceDescription,omitempty"`
-	FontFamily          *d2fonts.FontFamily `json:"fontFamily,omitempty"`
-	MonoFontFamily      *d2fonts.FontFamily `json:"monoFontFamily,omitempty"`
+	SequenceDescription string `json:"sequenceDescription,omitempty"`
+	// SequenceWidth keeps the unscaled column width available to renderers
+	// that add footnotes to a sequence after layout.
+	SequenceWidth  int64               `json:"sequenceWidth,omitempty"`
+	FontFamily     *d2fonts.FontFamily `json:"fontFamily,omitempty"`
+	MonoFontFamily *d2fonts.FontFamily `json:"monoFontFamily,omitempty"`
 
 	Shapes      []Shape      `json:"shapes"`
 	Connections []Connection `json:"connections"`

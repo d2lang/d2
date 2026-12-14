@@ -28,7 +28,7 @@ func New(shapes []d2target.Shape) Plan {
 	var order, headers []int
 	for i := range shapes {
 		s := &shapes[i]
-		if s.Tooltip == "" && s.Link == "" {
+		if s.Tooltip == "" && s.Link == "" || s.SequenceRole != "" && s.Opacity == 0 {
 			continue
 		}
 		order = append(order, i)

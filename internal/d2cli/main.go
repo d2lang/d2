@@ -745,6 +745,16 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 		return nil, false, err
 	}
 	ruler := opts.Ruler
+	// Match the static renderer. A plain PNG includes an appendix by
+	// default, while text exports never print it.
+	switch ext {
+	case PNG, PDF, PPTX, GIF:
+		opts.SequenceAppendix = d2lib.SequenceAppendix{Enabled: go2.Pointer(true), Native: true}
+	case TXT:
+		opts.SequenceAppendix.Enabled = go2.Pointer(false)
+	default:
+		opts.SequenceAppendix = d2lib.SequenceAppendix{Enabled: forceAppendixFlag, Native: ext.isVideo()}
+	}
 	if noChildren {
 		opts.SequenceTarget = append([]string{}, boardPath...)
 	}

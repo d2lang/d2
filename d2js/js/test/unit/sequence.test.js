@@ -43,6 +43,15 @@ Bank.expiry: {shape: page}`;
     expect(
       width(await d2.render(fitted.diagram, fitted.renderOptions))
     ).toBeLessThanOrEqual(320);
+    const tooltip = "Receives a signed payment receipt.";
+    const withNotes = await d2.compile(
+      `shape: sequence-diagram\nClient: {tooltip: ${tooltip}}\nClient -> API: Pay`,
+      { sequenceWidth: 280, forceAppendix: true }
+    );
+    expect(withNotes.diagram.shapes[0].tooltip).toBe(tooltip);
+    const printed = await d2.render(withNotes.diagram, withNotes.renderOptions);
+    expect(width(printed)).toBeLessThanOrEqual(280);
+    expect(printed).toContain(">payment receipt.</tspan>");
     for (const sequenceWidth of [0, -1, 12.5, NaN, Infinity]) {
       const result = await d2.compile(input, { sequenceWidth }).catch((err) => err);
       expect(result.message).toBe("sequenceWidth must be a positive integer");

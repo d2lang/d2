@@ -773,7 +773,7 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 		}
 	}
 
-	appendixLayout, err := b.measureAppendix(diagramTL, diagramBR)
+	appendixLayout, err := b.measureAppendix(diagramTL, diagramBR, pad)
 	if err != nil {
 		return nil, err
 	}

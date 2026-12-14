@@ -99,6 +99,9 @@ func (b *builder) compileLinkRegions() error {
 		if err := b.addLinkRegion(object, region); err != nil {
 			return err
 		}
+		if connection.SequenceRole != "" && connection.Opacity == 0 {
+			continue
+		}
 		if err := b.addAppendixItem(fmt.Sprintf("connection[%d] %q", index, connection.ID), "tooltip", connection.Tooltip); err != nil {
 			return err
 		}

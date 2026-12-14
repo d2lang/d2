@@ -279,7 +279,11 @@ Client -> Client: Discard
 
 ![The client times out before receiving the result](examples/sequence-v2/timeout.svg)
 
-D2 can widen the space between lanes to clear the event. If the event
+D2 tries the other side of the slanted arrow when its caption would
+otherwise push lanes apart to clear a single event. A plain circular
+event only needs clearance to its rim. Neither adjustment changes the
+send or arrival time. Set `label.near` to fix the caption position.
+If the event
 would cover the arrowhead, leave more time between the event and the
 delivery. A self-call advances time by its full height, including any
 extra space needed for an inline label or labels on the arrowheads.
@@ -332,6 +336,11 @@ Omit `width` to put the cross at the receiving actor. Only a one-way
 message between different actors can stop in transit. Both actors keep
 their lifelines and the connection keeps its intended destination.
 
+A lost message cannot start or end a lifeline. To show a lost stop request,
+use `API -> Worker: Stop {target-arrowhead.shape: cross; width: 92}`.
+If the request arrived, use `API -> Worker.delete: Stop`. Combining the
+two keeps the lifetime event and produces a warning about the ignored width.
+
 ### Self-calls
 
 `Worker -> Worker.audit: Inspect` and `Worker.audit <- Worker: Inspect`
@@ -342,6 +351,12 @@ If you add an icon, D2 keeps it beside the step number and caption on the
 upper leg. Use `label.near: outside-bottom-center` to place them below the loop.
 A tall caption above or below the loop takes up space only on that side.
 The next actor needs to clear the bend and anything that extends beyond it.
+
+Self-calls normally bend to the right. When `--sequence-width` would
+force line breaks or leave the diagram too wide, D2 can turn the final
+actor’s loop to the left. It does so only if the loop clears the other
+messages and shapes and improves the fit. A self-deletion keeps its
+usual direction.
 A caption that already fits over the loop adds no further horizontal gap.
 
 ```d2
@@ -463,12 +478,15 @@ The dotted spelling is `result.shape.branched: true`. A nested `edge-group`
 inside a branch still has its own frame. A plain frame has a one-pixel
 outline and a title centered on its top edge. If the title needs more room
 or would cross an activation, D2 gives it a filled tab inside the frame.
+The title also leaves room for the frame’s link and tooltip icons.
 Use `style.stroke` and `style.stroke-width` for the outline or
 `label.style.fill` to give the title a tab in a chosen color. A frame with
 an explicit `style.fill` tints the areas it covers and uses that fill at
-full strength for the title tab by default. D2 looks for a clear stretch
-beside active bars for the branch conditions. A tight frame can still
-place a condition over a bar.
+full strength for the title tab by default.
+
+D2 aligns the branch conditions and makes room between activation bars
+when needed. Explicit actor spacing or a narrow `--sequence-width` can
+still put a condition over a bar.
 
 ## Spans, notes, and events
 
@@ -607,8 +625,12 @@ keeps them separate, as does a frame or branch boundary.
 
 The first page supplies the text and style. The last explicit `vertical-gap`
 applies after the whole note. If a scenario or step hides the first actor,
-the remaining pages keep the original text and style. You can override
-either on the first visible page.
+the remaining pages keep the original text, style, link and tooltip.
+Override these on the first visible page, or use `link: null` or
+`tooltip: null` there to remove an inherited action.
+
+A page with `style.opacity: 0` still reserves its row. The lifeline
+continues through that space and the page adds no printed footnotes.
 
 To keep two notes separate, give each a label
 or use different IDs. A second page with its own icon, annotation, tooltip,
@@ -731,6 +753,11 @@ A note with an explicit width, height, icon or label position keeps its
 original line breaks. D2 preserves font sizes, authored breaks, code and
 Markdown. If the content still needs more room, D2 warns and keeps the
 wider layout. Compile again for a different column width.
+
+Printed footnotes, such as those added by `--force-appendix` in SVG,
+use the same width target. D2 leaves room for the numbered marker and
+wraps the text between words. A long URL can still require a wider
+column. The link destination and original tooltip stay intact.
 
 Set spacing on the sequence diagram:
 
@@ -930,6 +957,19 @@ first mentioned inside a frame or branch. An existing-message selector such as
 `(* -> *)[*].style.stroke: red` reaches messages between matching participants
 across those frames. A selector written inside a frame keeps its local scope.
 Use `frame.(a -> b)[0]` to address a specific message there.
+
+## Terminal titles and footers
+
+Place a standalone `text` shape above or below the exchange. Both Unicode
+and standard ASCII output include its text at the chosen anchor.
+
+```d2
+shape: sequence-diagram
+title: Refunds {shape: text; near: top-center}
+App -> API: Refund
+API -> App: Accepted
+foot: No retry {shape: text; near: bottom-center}
+```
 
 ## Accessible SVG
 

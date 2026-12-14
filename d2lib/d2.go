@@ -20,10 +20,20 @@ import (
 	"github.com/d2lang/d2/internal/boardpath"
 	"github.com/d2lang/d2/internal/d2layouts"
 	d2sequence2 "github.com/d2lang/d2/internal/d2layouts/d2sequence2"
+	"github.com/d2lang/d2/internal/d2renderers/appendixplan"
 	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/util-go/go2"
 )
+
+// SequenceAppendix describes the footnotes that will be printed after
+// layout, so width diagnostics include only rows visible in that export.
+type SequenceAppendix struct {
+	// Enabled defaults to vars.d2-config.force-appendix.
+	Enabled *bool
+	// Native exports include connection metadata as well as shape badges.
+	Native bool
+}
 
 type CompileOptions struct {
 	UTF16Pos bool
@@ -33,7 +43,8 @@ type CompileOptions struct {
 	// SequenceWidth is a preferred maximum width in unscaled pixels, including
 	// padding, for standalone v2 sequences. Nil keeps natural message and note widths.
 	// An unachievable width produces a warning and leaves all text legible.
-	SequenceWidth *int64
+	SequenceWidth    *int64
+	SequenceAppendix SequenceAppendix
 	// SequenceTarget names one board being exported alone. When that board is
 	// a v2 sequence, it gets standalone padding and width fitting. An empty
 	// slice selects the root. Nil keeps the shared policy for board sets.
@@ -234,6 +245,13 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 			if widthErr != nil {
 				return nil, nil, widthErr
 			}
+			appendix := compileOpts.SequenceAppendix
+			enabled := config.ResolveForceAppendix(appendix.Enabled)
+			notes, widthErr := appendixplan.FitSequence(selected, *compileOpts.SequenceWidth, *config.Pad, enabled != nil && *enabled, appendix.Native, compileOpts.Ruler)
+			if widthErr != nil {
+				return nil, nil, widthErr
+			}
+			actual = max(actual, notes)
 			if actual > *compileOpts.SequenceWidth {
 				r := sequence.BoardRange
 				if key := sequence.Root.Shape.MapKey; sequence == g && key != nil {

@@ -53,7 +53,7 @@ func (b *builder) buildShapeMarkdown(targetShape d2target.Shape) ([]*d2scene.Nod
 		fmt.Sprintf("shape %q", targetShape.ID), targetShape.ID+":markdown",
 		targetShape.Text,
 		targetShape.GetFontColor(), d2sketch.MarkdownBackground(targetShape, b.options.Sketch),
-		targetShape.Link != "", topLeft,
+		targetShape.Link != "" || targetShape.SequenceRole != "" && targetShape.Opacity == 0, topLeft,
 	)
 	if err != nil {
 		return nil, err
@@ -66,7 +66,7 @@ func (b *builder) buildConnectionMarkdown(connection d2target.Connection, topLef
 		&connection, fmt.Sprintf("connection %q", connection.ID), connection.ID+":markdown",
 		connection.Text,
 		connection.GetFontColor(), connection.Fill,
-		connection.Link != "", topLeft,
+		connection.Link != "" || connection.SequenceRole != "" && connection.Opacity == 0, topLeft,
 	)
 }
 

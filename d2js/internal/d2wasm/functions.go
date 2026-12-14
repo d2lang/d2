@@ -392,11 +392,12 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 	}
 
 	compileOpts := &d2lib.CompileOptions{
-		SequenceWidth:   input.Opts.SequenceWidth,
-		UTF16Pos:        true,
-		LayoutReuse:     true,
-		AnimateTweens:   animateTweens,
-		AnimateDuration: input.Opts.AnimateDuration,
+		SequenceWidth:    input.Opts.SequenceWidth,
+		SequenceAppendix: d2lib.SequenceAppendix{Enabled: input.Opts.ForceAppendix},
+		UTF16Pos:         true,
+		LayoutReuse:      true,
+		AnimateTweens:    animateTweens,
+		AnimateDuration:  input.Opts.AnimateDuration,
 
 		LayoutContinuations: map[string]d2graph.LayoutContinuation{"tala": d2talalayout.ContinueBoard},
 		LayoutTweens:        map[string]d2graph.LayoutTween{"tala": d2talalayout.TweenResize},
@@ -443,6 +444,7 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 	}
 
 	if input.Opts.ASCII != nil && *input.Opts.ASCII {
+		compileOpts.SequenceAppendix.Enabled = go2.Pointer(false)
 		if compileOpts.Layout == nil || *compileOpts.Layout == "dagre" {
 			compileOpts.Layout = go2.Pointer("elk")
 		}

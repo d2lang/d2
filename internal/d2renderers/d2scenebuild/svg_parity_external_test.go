@@ -94,13 +94,38 @@ func TestAppendixMatchesSVGViewBoxAndScale(t *testing.T) {
 
 func TestAppendixCompiledCorpusMatchesSVGGeometry(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
+	width := int64(280)
+	type testCase struct {
 		name    string
 		themeID int64
 		script  string
 		rows    int
 		markers []int
-	}{
+		width   *int64
+		pad     *int64
+	}
+	tests := []testCase{
+		{
+			name: "wrapped sequence tooltip",
+			script: `shape: sequence-diagram
+Client: {tooltip: Receives a signed payment receipt.}
+Client -> API: Pay
+API -> Client: Paid`,
+			width:   &width,
+			rows:    1,
+			markers: []int{1},
+		},
+		{
+			name: "invisible shared sequence note",
+			script: `shape: sequence-diagram
+User -> API: Save
+User.hold: Wait for approval {shape: page; style.opacity: 0; tooltip: Pending review; link: https://example.org/audit}
+API.hold: {shape: page}
+API.review: Done {shape: page; style.opacity: 0.5; tooltip: Accepted}
+API -> User: Accepted`,
+			rows:    1,
+			markers: []int{1},
+		},
 		{
 			name: "repeat one reference per actor",
 			script: `shape: sequence-diagram
@@ -149,6 +174,18 @@ style.fill: PaleVioletRed
 			rows: 2,
 		},
 	}
+	for _, pad := range []int64{0, 8, 16, 24} {
+		tests = append(tests, testCase{
+			name: fmt.Sprintf("sequence padding %d", pad),
+			script: `shape: sequence-diagram
+Shop: Store {tooltip: Internal team}
+Bank: Billing {tooltip: Payment processor}
+Shop -> Bank: Charge`,
+			pad:     &pad,
+			rows:    2,
+			markers: []int{1, 2},
+		})
+	}
 	for _, test := range tests {
 		test := test
 		t.Run(test.name, func(t *testing.T) {
@@ -160,12 +197,13 @@ style.fill: PaleVioletRed
 			if err != nil {
 				t.Fatal(err)
 			}
-			renderOptions := &d2svg.RenderOpts{ThemeID: &test.themeID}
+			renderOptions := &d2svg.RenderOpts{ThemeID: &test.themeID, Pad: test.pad}
 			layoutResolver := func(string) (d2graph.LayoutGraph, error) {
 				return d2dagrelayout.DefaultLayout, nil
 			}
 			diagram, _, err := d2lib.Compile(ctx, test.script, &d2lib.CompileOptions{
 				Ruler: ruler, LayoutResolver: layoutResolver, ThemeID: renderOptions.ThemeID,
+				Pad: test.pad, SequenceWidth: test.width,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -209,6 +247,30 @@ style.fill: PaleVioletRed
 			}
 			if appendix.ID != "appendix" || len(appendix.Children) != test.rows+1 {
 				t.Fatalf("appendix ID/rows = %q/%d, want appendix/%d", appendix.ID, len(appendix.Children)-1, test.rows)
+			}
+			if test.width != nil {
+				row := appendix.Children[1]
+				if document.ViewBox.Width > float64(*test.width) || len(row.Children) != 3 ||
+					row.Children[2].Primitive.(d2scene.TextRun).Text != "payment receipt." ||
+					!bytes.Contains(svg, []byte(">payment receipt.</tspan>")) ||
+					diagram.Shapes[0].Tooltip != "Receives a signed payment receipt." {
+					t.Fatalf("printed footnote failed to wrap into %d px or changed its source", *test.width)
+				}
+			}
+			if test.pad != nil {
+				lo, hi := diagram.BoundingBox()
+				rule := fmt.Sprintf(`<line x1="%d" x2="%d"`, lo.X, hi.X)
+				if !bytes.Contains(svg, []byte(rule)) {
+					t.Fatalf("missing separator %s", rule)
+				}
+				for _, row := range appendix.Children[1:] {
+					x := row.Transform.E
+					placement := fmt.Sprintf(`class="appendix" transform="translate(%d 0)"`, int(x))
+					if x < document.ViewBox.X+1 || x+2*d2target.AppendixIconRadius >= document.ViewBox.X+document.ViewBox.Width ||
+						!bytes.Contains(svg, []byte(placement)) {
+						t.Fatalf("clipped or misplaced footnote at %v in %+v", x, document.ViewBox)
+					}
+				}
 			}
 		})
 	}
@@ -386,4 +448,37 @@ func svgParityChildIDs(nodes []*d2scene.Node) []string {
 		ids[i] = node.ID
 	}
 	return ids
+}
+
+func TestSequenceMarkdownAppendix(t *testing.T) {
+	t.Parallel()
+	const linked = `|md
+  [Pay](https://example.org "Payment receipt for a financial transaction that was recently forwarded by email")
+|`
+	width := int64(320)
+	for _, message := range []string{
+		"Client -> API: " + linked + " {style.opacity: %d}",
+		"Client -> API\nAPI.reminder: " + linked + " {shape: page; style.opacity: %d}",
+	} {
+		for _, opacity := range []int{0, 1} {
+			script := "shape: sequence-diagram\n" + fmt.Sprintf(message, opacity)
+			diagram, _, err := d2lib.Compile(t.Context(), script, &d2lib.CompileOptions{
+				SequenceWidth: &width, LayoutFunc: d2dagrelayout.DefaultLayout,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc, err := d2scenebuild.Build(t.Context(), diagram, d2scenebuild.Options{
+				Pad: diagram.Config.Pad, Appendix: true,
+				LinkBudget: d2scenebuild.LinkBudget{MaxRegions: 16, MaxStringBytes: 1 << 20},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			last := doc.Root.Children[len(doc.Root.Children)-1]
+			if (last.ID == "appendix") != (opacity != 0) || doc.ViewBox.Width > float64(width) {
+				t.Fatalf("last element %q, width %v in %s", last.ID, doc.ViewBox.Width, script)
+			}
+		}
+	}
 }
