@@ -124,3 +124,51 @@ App -> CDN: ACK`)
 		}
 	}
 }
+
+func TestSequenceFrameKeepsFinalMessage(t *testing.T) {
+	for _, tc := range []struct {
+		src  string
+		left bool
+	}{
+		{`shape: sequence-diagram
+App; Disk; Cloud
+App -> Cloud: Connect
+write: Save {
+ shape: edge-group
+ App -> Disk: Write
+ App -> Cloud: Backup
+ Cloud -> App: Synced
+}
+Disk -> App: Saved
+Cloud: suspend`, false},
+		{`shape: sequence-diagram
+App; Disk; Cloud
+(** -> App)[*].style.stroke-dash: 4
+App -> Disk.write: Save draft
+save: Commit {
+ shape: edge-group
+ Disk.write -> App: Local copy
+ Disk.write -> Cloud.sync: Part A {height: 120; vertical-gap: -46}
+ Disk.write -> Cloud.sync: Part B {height: 120; vertical-gap: -46}
+ Disk.write -> Cloud.sync: Part C {height: 120}
+ Cloud.sync -> App: Backup complete
+}`, true},
+	} {
+		board := compileSequence(t, tc.src)
+		for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+			out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: mode})
+			if err != nil {
+				t.Fatal(err)
+			}
+			label, tip := "1. Write", "▶>"
+			if tc.left {
+				label, tip = "6. Backup complete", "◀<"
+			}
+			_, rest, ok := strings.Cut(string(out), label)
+			lines := strings.Split(rest, "\n")
+			if !ok || len(lines) < 3 || !strings.ContainsAny(lines[1], tip) || !strings.ContainsAny(lines[2], "└+") {
+				t.Errorf("expected a distinct arrow and closing frame below %q:\n%s", label, out)
+			}
+		}
+	}
+}

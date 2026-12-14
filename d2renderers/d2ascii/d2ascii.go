@@ -311,19 +311,15 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	// A message and a note or repeated headers below it can round to the same
 	// terminal row. Keep the earliest wire on each row so the whole set
 	// of headers moves together, including lanes the wire does not cross.
-	type messageRow struct {
-		y       float64
-		slanted bool
-	}
-	messageRows := make(map[int]messageRow)
+	messageRows := make(map[int]float64)
 	// Lifelines are behind frame borders, actors and activations. Their
 	// routes already contain the gaps for notes and repeated headers.
 	for _, conn := range diagram.Connections {
 		if conn.SequenceRole == "message" && conn.Opacity > 0 {
 			for _, p := range conn.Route {
 				_, row := a.calibrateXY(0, p.Y+float64(yOffset))
-				if wire, exists := messageRows[int(row)]; !exists || p.Y < wire.y {
-					messageRows[int(row)] = messageRow{p.Y, conn.IsSlantedMessage()}
+				if wire, exists := messageRows[int(row)]; !exists || p.Y < wire {
+					messageRows[int(row)] = p.Y
 				}
 			}
 		}
@@ -451,7 +447,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			drawY = a.sequenceHeaderTop(shape, yOffset)
 		} else if shape.SequenceRole == "repeat" || shape.SequenceRole == "note" {
 			_, row := a.calibrateXY(0, drawY)
-			if wire, exists := messageRows[int(row)]; exists && wire.y < float64(shape.Pos.Y) {
+			if wire, exists := messageRows[int(row)]; exists && wire < float64(shape.Pos.Y) {
 				// DrawPage already drops the first row of a labeled page
 				// with an even height to center its text.
 				_, h := a.calibrateXY(0, drawHeight)
@@ -460,9 +456,9 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 				}
 			}
 		} else if shape.SequenceRole == "group" {
-			// A delayed arrival can round onto the frame's bottom rule.
+			// A frame's closing rule must leave the last arrow visible.
 			_, top, _, height := shapeCtx.Calibrate(drawX, drawY, drawWidth, drawHeight)
-			if wire := messageRows[top+height]; wire.slanted && wire.y < float64(shape.Pos.Y+shape.Height) {
+			if wire, exists := messageRows[top+height]; exists && wire < float64(shape.Pos.Y+shape.Height) {
 				drawHeight += a.fh / a.scale
 			}
 		}
