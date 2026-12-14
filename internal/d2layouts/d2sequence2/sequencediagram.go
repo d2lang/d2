@@ -99,6 +99,7 @@ type diagram struct {
 	timeline                                          []*item
 	emptySpans                                        map[*d2graph.Object]float64
 	frameTop, frameBottom                             map[*d2graph.Object]float64
+	frameTitleGap                                     map[*d2graph.Object]float64
 	hgap, vgap                                        float64
 }
 
@@ -155,14 +156,15 @@ func layoutStep(ctx context.Context, g *d2graph.Graph, step float64) error {
 		// Measure the frame before checking pinned text and neighboring
 		// lifelines. Only the final placement emits branch dividers.
 		d.placeMessageGroups(false)
-		if !d.clearSpanCaptions() && len(d.laneGaps) == previousGaps {
+		adjusted := d.clearMiddleTitles()
+		if !d.clearSpanCaptions() && !adjusted && len(d.laneGaps) == previousGaps {
 			break
 		}
 	}
 	d.placeCheckpoints()
 	d.placeMessageGroups(true)
 	d.finishActors()
-	d.placeActorGroups()
+	d.placeActorGroups(false)
 	d.fitRoot()
 	return nil
 }
@@ -347,7 +349,7 @@ func (d *diagram) buildTimeline() error {
 				// first or last message to reserve room for the title.
 				space := frameInsets(o)
 				it.above = space.before
-				it.below = max(40, space.top+space.bottom) + space.after
+				it.below = max(40, space.top+space.middle+space.bottom) + space.after
 			case o.IsSequenceDiagramCheckpoint():
 				for _, actor := range d.actors {
 					if absent[actor] {
@@ -578,9 +580,11 @@ func (d *diagram) spanOffset(it *item, span *d2graph.Object) float64 {
 func setGroupTitle(g *d2graph.Object, pos label.Position) {
 	if g.IconPosition != nil && g.HasLabel() {
 		switch label.FromString(*g.IconPosition) {
-		case label.InsideTopLeft, label.InsideTopCenter, label.InsideTopRight:
+		case label.InsideTopLeft, label.InsideTopCenter, label.InsideTopRight,
+			label.InsideMiddleLeft, label.InsideMiddleCenter, label.InsideMiddleRight,
+			label.BorderLeftMiddle, label.BorderRightMiddle:
 			pos = label.OutsideTopCenter
-		case label.BorderTopLeft, label.BorderTopCenter, label.BorderTopRight:
+		case label.BorderTopLeft, label.BorderTopCenter, label.BorderTopRight, label.BorderLeftTop, label.BorderRightTop:
 			pos = label.InsideBottomCenter
 		}
 	}
@@ -602,7 +606,12 @@ func groupTitleWidth(g *d2graph.Object) float64 {
 func groupTitleRun(g *d2graph.Object) (float64, geo.Spacing) {
 	title := groupTitleWidth(g)
 	margin, _ := g.Spacing()
-	switch label.FromString(*g.LabelPosition) {
+	p := label.FromString(*g.LabelPosition)
+	p.ReserveBorderHalf(&margin, title, 0)
+	if g.IconPosition != nil {
+		label.FromString(*g.IconPosition).ReserveBorderHalf(&margin, d2target.MAX_ICON_SIZE, 0)
+	}
+	switch p {
 	case label.OutsideLeftTop, label.OutsideLeftMiddle, label.OutsideLeftBottom:
 		margin.Left = max(margin.Left, title+2*label.PADDING)
 		title = 0
@@ -943,15 +952,41 @@ func (d *diagram) inGroup(it *item, g *d2graph.Object) bool {
 
 // Top and bottom lie inside the frame. Before and after separate outside
 // titles from adjacent rows. A title on the border consumes both.
-type frameSpace struct{ before, top, bottom, after float64 }
+type frameSpace struct {
+	before, top, middle, bottom, after float64
+	left, right                        float64
+}
 
-func (s *frameSpace) reserve(pos label.Position, h float64) {
+func (s *frameSpace) reserve(pos label.Position, w, h float64, actorGroup bool) {
+	// An edge frame can put a caption beside all its contents. An actor
+	// group can have messages crossing either side, so it needs a row.
+	if !actorGroup {
+		switch pos {
+		case label.OutsideLeftMiddle, label.OutsideRightMiddle:
+			return
+		case label.InsideMiddleLeft, label.InsideMiddleRight, label.BorderLeftMiddle, label.BorderRightMiddle:
+			if pos.IsBorder() {
+				w /= 2
+			}
+			if pos == label.InsideMiddleLeft || pos == label.BorderLeftMiddle {
+				s.left = max(s.left, w)
+			} else {
+				s.right = max(s.right, w)
+			}
+			return
+		}
+	}
 	h += label.PADDING * 2
 	switch pos {
-	case label.InsideTopLeft, label.InsideTopCenter, label.InsideTopRight:
+	case label.InsideTopLeft, label.InsideTopCenter, label.InsideTopRight,
+		label.BorderLeftTop, label.BorderRightTop, label.OutsideLeftTop, label.OutsideRightTop:
 		s.top = max(s.top, h)
-	case label.InsideBottomLeft, label.InsideBottomCenter, label.InsideBottomRight:
+	case label.InsideBottomLeft, label.InsideBottomCenter, label.InsideBottomRight,
+		label.BorderLeftBottom, label.BorderRightBottom, label.OutsideLeftBottom, label.OutsideRightBottom:
 		s.bottom = max(s.bottom, h)
+	case label.InsideMiddleLeft, label.InsideMiddleCenter, label.InsideMiddleRight,
+		label.BorderLeftMiddle, label.BorderRightMiddle, label.OutsideLeftMiddle, label.OutsideRightMiddle:
+		s.middle = max(s.middle, h)
 	case label.OutsideBottomLeft, label.OutsideBottomCenter, label.OutsideBottomRight:
 		s.after = max(s.after, h)
 	case label.OutsideTopLeft, label.OutsideTopCenter, label.OutsideTopRight:
@@ -972,17 +1007,18 @@ func frameInsets(g *d2graph.Object) frameSpace {
 		pos = label.FromString(*g.LabelPosition)
 	}
 	h := float64(g.LabelDimensions.Height)
+	actorGroup := g.Shape.Value == d2target.ShapeSequenceDiagramActorGroup
 	if g.HasIcon() {
 		if g.IconPosition == nil {
 			h = max(h, d2target.SequenceTitleIconSize)
 		} else {
 			// The frame is sized after routing, so use the same bound
 			// as Object.Spacing for an independently pinned icon.
-			s.reserve(label.FromString(*g.IconPosition), d2target.MAX_ICON_SIZE)
+			s.reserve(label.FromString(*g.IconPosition), d2target.MAX_ICON_SIZE, d2target.MAX_ICON_SIZE, actorGroup)
 		}
 	}
 	if h > 0 {
-		s.reserve(pos, h)
+		s.reserve(pos, groupTitleWidth(g), h, actorGroup)
 	}
 	s.top += framePadding
 	s.bottom += framePadding
@@ -1061,7 +1097,7 @@ func (d *diagram) placeTimeline() error {
 			d.frameTop[g] = y - it.above
 			// A frame's title and every guard occupy their own rows. All
 			// branches can then use the same inset, independent of title width.
-			y += space.top
+			y += space.top + d.frameTitleGap[g]
 		}
 		it.y = y
 		if it.edge != nil {
@@ -1773,8 +1809,9 @@ func (d *diagram) placeMessageGroups(dividers bool) {
 				b.maxX = math.Max(b.maxX, bar.maxX)
 			}
 		}
-		b.minX -= framePadding
-		b.maxX += framePadding
+		space := frameInsets(g)
+		b.minX -= framePadding + space.left
+		b.maxX += framePadding + space.right
 		width, margin := groupTitleRun(g)
 		if g.Sequence != nil && g.Sequence.Branched {
 			for _, branch := range g.ChildrenArray {
@@ -2005,8 +2042,7 @@ func (d *diagram) repeatActor(actor *d2graph.Object, name string) *d2graph.Objec
 	return &clone
 }
 
-func (d *diagram) finishActors() {
-	end := 0.
+func (d *diagram) actorEnd() (end, mirrorHalf float64) {
 	for _, o := range d.graph.Objects {
 		if o == d.graph.Root || o.Shape.Value == d2target.ShapeSequenceDiagramActorGroup {
 			continue
@@ -2019,15 +2055,19 @@ func (d *diagram) finishActors() {
 		}
 	}
 	end += math.Max(d.vgap, spanPadding)
-	mirrored := d.graph.Root.Sequence != nil && d.graph.Root.Sequence.Mirrored
-	mirrorHalf := 0.
-	if mirrored {
+	if d.graph.Root.Sequence != nil && d.graph.Root.Sequence.Mirrored {
 		for _, a := range d.actors {
 			if d.lifetimes[a].delete == nil {
 				mirrorHalf = max(mirrorHalf, objectBounds(a).halfHeight())
 			}
 		}
 	}
+	return end, mirrorHalf
+}
+
+func (d *diagram) finishActors() {
+	end, mirrorHalf := d.actorEnd()
+	mirrored := d.graph.Root.Sequence != nil && d.graph.Root.Sequence.Mirrored
 	for _, a := range d.actors {
 		b := objectBounds(a)
 		x := a.Center().X
@@ -2084,7 +2124,11 @@ func (d *diagram) finishActors() {
 	}
 }
 
-func (d *diagram) placeActorGroups() {
+func (d *diagram) placeActorGroups(preview bool) {
+	var end, mirrorHalf float64
+	if preview {
+		end, mirrorHalf = d.actorEnd()
+	}
 	peers := make(map[*d2graph.Object]bounds)
 	for _, group := range d.actorGroups {
 		g := group.node
@@ -2095,7 +2139,16 @@ func (d *diagram) placeActorGroups() {
 		b := emptyBounds()
 		for _, o := range d.graph.Objects {
 			if o != g && o.IsDescendantOf(g) {
-				b.include(objectBounds(o))
+				body := objectBounds(o)
+				b.include(body)
+				// During reflow the final lifeline segments and mirrored
+				// actors do not exist yet. Project their combined extent.
+				if preview && d.owner[o] == o && d.lifetimes[o].delete == nil {
+					b.maxY = max(b.maxY, end)
+					if mirrorHalf > 0 {
+						b.maxY = max(b.maxY, end+mirrorHalf+body.halfHeight())
+					}
+				}
 			}
 		}
 		for _, e := range d.graph.Edges {

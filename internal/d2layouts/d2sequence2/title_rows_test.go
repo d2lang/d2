@@ -1,6 +1,7 @@
 package sequencediagram_test
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -149,35 +150,74 @@ API.read -> App: Profile`)
 	}
 }
 
-func TestPinnedGroupIconClearance(t *testing.T) {
-	for _, near := range []string{"top-center", "border-top-center", "bottom-center", "outside-bottom-center"} {
-		t.Run(near, func(t *testing.T) {
-			g := compile(t, "App; service: Shop {shape: actor-group; icon: ./logo.svg; icon.near: "+near+"; API}\n"+
-				"App -> service.API: Open\nf: Check {shape: edge-group; icon: ./logo.svg; icon.near: "+near+"; App -> service.API: Load}\nApp -> service.API: Close")
-			d, err := d2exporter.Export(t.Context(), g, nil, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, s := range d.Shapes {
-				if s.ID != "f" && s.ID != "service" {
-					continue
-				}
-				pos := label.FromString(s.LabelPosition)
-				icon := s.IconBounds(s.Geometry())
-				text := s.LabelTopLeft(pos, s.LabelBox(pos, s.Geometry()))
-				if icon.Overlaps(*geo.NewBox(text, float64(s.LabelWidth), float64(s.LabelHeight))) {
-					t.Errorf("%s icon %v covers title at %v", s.ID, icon, text)
-				}
-				if s.ID == "f" {
-					for _, e := range messages(g) {
-						c := d2exporter.ToConnection(e, nil)
-						if icon.Overlaps(*geo.NewBox(c.GetLabelTopLeft(), float64(c.LabelWidth), float64(c.LabelHeight))) {
-							t.Errorf("icon %v covers %q", icon, e.Label.Value)
-						}
+// Move only the automatic member of each pair. Measure the painted icon
+// and text independently so a good combined width cannot hide an overlap.
+func TestSinglePinnedLabelOrIcon(t *testing.T) {
+	for _, tc := range []struct{ name, id, src string }{
+		{"actor", "API", "App; API: Verified {%s}; App -> API: Submit; API -> App: Accepted"},
+		{"event", "API.ready", "App -> API: Submit; API.ready: Verified {shape: rectangle; %s}; API -> App: Accepted"},
+		{"note", "API.ready", "App -> API: Submit; API.ready: Verified {shape: page; %s}; API -> App: Accepted"},
+		{"frame", "f", "App -> API: Submit; f: Verified {shape: edge-group; %s; App -> API: Load}; API -> App: Accepted"},
+		{"group", "f", "App; f: Verified {shape: actor-group; %s; API}; App -> f.API: Submit; f.API -> App: Accepted"},
+	} {
+		for near, want := range d2ast.LabelPositionsMapping {
+			for _, attr := range []string{"label.near", "icon.near"} {
+				t.Run(tc.name+"/"+attr+"/"+near, func(t *testing.T) {
+					g := compile(t, fmt.Sprintf(tc.src, "icon: ./logo.svg; "+attr+": "+near))
+					d, err := d2exporter.Export(t.Context(), g, nil, nil)
+					if err != nil {
+						t.Fatal(err)
 					}
-				}
+					for _, s := range d.Shapes {
+						if s.ID != tc.id {
+							continue
+						}
+						pin := s.LabelPosition
+						if attr == "icon.near" {
+							pin = s.IconPosition
+						}
+						if pin != want.String() {
+							t.Fatalf("pin moved to %s", pin)
+						}
+						pos := label.FromString(s.LabelPosition)
+						icon := s.IconBounds(s.Geometry())
+						text := geo.NewBox(s.LabelTopLeft(pos, s.LabelBox(pos, s.Geometry())), float64(s.LabelWidth), float64(s.LabelHeight))
+						if icon.Overlaps(*text) {
+							t.Errorf("icon %v covers title %v", icon, text)
+						}
+						for _, e := range messages(g) {
+							c := d2exporter.ToConnection(e, nil)
+							box := geo.NewBox(c.GetLabelTopLeft(), float64(c.LabelWidth), float64(c.LabelHeight))
+							if icon.Overlaps(*box) || text.Overlaps(*box) {
+								t.Errorf("icon %v or title %v covers %q at %v", icon, text, e.Label.Value, box)
+							}
+						}
+						return
+					}
+					t.Fatalf("missing shape %s", tc.id)
+				})
 			}
-		})
+		}
+	}
+}
+
+func TestMiddleTitlePreservesSharedRow(t *testing.T) {
+	g := compile(t, `App; API; Cache; DB
+f: Sync {
+  shape: edge-group
+  label.near: center-center
+  App -> API: Read {vertical-gap: 0}
+  Cache -> DB: Store
+}
+DB -> App: Ready`)
+	edges := messages(g)
+	if edges[0].Route[0].Y != edges[1].Route[0].Y {
+		t.Error("centered frame title split a simultaneous pair")
+	}
+	frame := obj(t, g, "f")
+	first := d2exporter.ToConnection(edges[0], nil)
+	if frame.Center().Y+float64(frame.LabelDimensions.Height)/2 >= first.GetLabelTopLeft().Y {
+		t.Error("frame title did not get its own row")
 	}
 }
 

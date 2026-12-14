@@ -383,6 +383,88 @@ func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []capt
 	return extra > 0
 }
 
+// For a title pinned halfway down a group, find the smallest automatic
+// gap increase that leaves a clear row. A gap grows the group, moving its
+// midpoint half as far as the messages that follow it. Never split a row
+// whose members share the same time.
+func (d *diagram) clearMiddleTitles() bool {
+	var increases map[*item]float64
+	changed := false
+	clearTitle := func(g *d2graph.Object, space frameSpace, actorGroup bool) {
+		mid := g.Center().Y
+		top, bottom := mid-space.middle/2, mid+space.middle/2
+		above := g.TopLeft.Y + space.top
+		var extent bounds
+		if actorGroup {
+			above = d.headerBottom
+			extent = objectBounds(g)
+		}
+		best := math.Inf(1)
+		var row *item
+		first := true
+		for _, it := range d.timeline {
+			if !actorGroup && !d.inGroup(it, g) {
+				continue
+			}
+			if actorGroup && it.edge != nil {
+				wire := edgeBounds(it.edge)
+				if wire.maxX < extent.minX || wire.minX > extent.maxX {
+					continue
+				}
+			}
+			if !it.fixedGap || first && !actorGroup {
+				need := max(above-top, bottom-(it.y-it.above))
+				if need <= 0 {
+					return
+				}
+				if need < best {
+					best, row = need, it
+					if first && !actorGroup {
+						row = nil // Inside the opening border, after the preceding gap.
+					}
+				}
+			}
+			first = false
+			above = max(above, it.y+it.below)
+		}
+		if math.IsInf(best, 1) || above <= top && bottom <= g.TopLeft.Y+g.Height-space.bottom {
+			return
+		}
+		extra := math.Ceil(2 * best)
+		if row == nil {
+			if d.frameTitleGap == nil {
+				d.frameTitleGap = make(map[*d2graph.Object]float64)
+			}
+			d.frameTitleGap[g] += extra
+		} else {
+			if increases == nil {
+				increases = make(map[*item]float64)
+			}
+			increases[row] = max(increases[row], extra)
+		}
+		changed = true
+	}
+	for _, g := range d.groups {
+		if space := frameInsets(g); space.middle > 0 && !g.IsSequenceDiagramBranch() {
+			clearTitle(g, space, false)
+		}
+	}
+	projected := false
+	for _, group := range d.actorGroups {
+		if space := frameInsets(group.node); space.middle > 0 && len(group.node.ChildrenArray) > 0 {
+			if !projected {
+				d.placeActorGroups(true)
+				projected = true
+			}
+			clearTitle(group.node, space, true)
+		}
+	}
+	for it, extra := range increases {
+		it.captionGap += extra
+	}
+	return changed
+}
+
 // Center the complete caption, then use free sections of the wire to
 // preserve uninterrupted activation bars. Only waits can widen a lane.
 func (d *diagram) automaticMessagePosition(it *item, preferred label.Position) label.Position {
