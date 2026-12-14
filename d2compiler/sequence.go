@@ -83,8 +83,40 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 	invalid := false
 	paths := make(map[string][]d2ast.String)
 	base := d2ir.BoardIDA(diagram)
+	frame := func(scope *d2ir.Map) bool {
+		return c.sequenceShape(scope) == d2target.ShapeSequenceDiagramEdgeGroup || c.sequenceShapeValue(d2ir.ParentMap(scope), true) == "true"
+	}
+	// Materialized references no longer carry an IR scope. Pair the AST
+	// body with its surviving frame within this particular import site.
+	var sites map[*d2ir.Map]map[*d2ast.Map]*d2ir.Map
 	var collect func(*d2ir.Map, []d2ast.String, []d2ast.String, bool)
 	collect = func(m *d2ir.Map, canonical, group []d2ast.String, isGroup bool) {
+		m.PruneSequenceFrameReferences(diagram, base, frame, func(ref d2ir.Reference) bool {
+			site := m
+			for site != nil && site != diagram && !frame(site) {
+				site = d2ir.ParentMap(site)
+			}
+			if site == nil {
+				return false
+			}
+			if sites == nil {
+				sites = make(map[*d2ir.Map]map[*d2ast.Map]*d2ir.Map)
+			}
+			index := sites[site]
+			if index == nil {
+				index = make(map[*d2ast.Map]*d2ir.Map)
+				sites[site] = index
+				indexSequenceBodies(site, index)
+			}
+			owner := index[ref.Context().Scope]
+			if owner == nil {
+				return true
+			}
+			if frame(owner) {
+				c.recordSequenceScope(ref, d2ir.BoardIDA(owner), false)
+			}
+			return false
+		})
 		original := d2ir.BoardIDA(m)
 		branched := isGroup && c.sequenceShapeValue(m, true) == "true"
 		scopes = append(scopes, scope{m, original, canonical, isGroup, branched})
@@ -345,6 +377,23 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 	return nil
 }
 
+// Index only the live bodies in this occurrence. Cached imports can
+// share AST pointers with another occurrence that has different edits.
+func indexSequenceBodies(m *d2ir.Map, index map[*d2ast.Map]*d2ir.Map) {
+	if parent := d2ir.ParentField(m); parent != nil {
+		for _, r := range parent.References {
+			if k := r.Context().Key; k != nil && k.Value.Map != nil && r.Primary() {
+				index[k.Value.Map] = m
+			}
+		}
+	}
+	for _, f := range m.Fields {
+		if f.Map() != nil && sequenceObjectField(f) {
+			indexSequenceBodies(f.Map(), index)
+		}
+	}
+}
+
 func sequenceMessageBranch(frame *d2ir.Map, ref *d2ir.EdgeReference) *d2ir.Field {
 	context := ref.Context()
 	// The IR map that owns the edge can differ from the map that declared
@@ -388,6 +437,9 @@ func sequenceMessageBranch(frame *d2ir.Map, ref *d2ir.EdgeReference) *d2ir.Field
 // templates lack a local scope. A dotted item such as result.ok.Bank.note
 // can also be declared above its frame.
 func (c *compiler) recordSequenceScope(ref d2ir.Reference, group []d2ast.String, item bool) {
+	if _, ok := c.sequenceRefScopes[ref]; ok {
+		return
+	}
 	m := ref.Context().ScopeMap
 	if m != nil && !d2ir.IsVar(m) {
 		if !item {

@@ -1063,7 +1063,7 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconSty
 			ScopeObj:        parent,
 			IsVar:           d2ir.IsVar(fr.Context().ScopeMap),
 		}
-		if obj.SequencePath != nil && i == obj.SequenceDeclarationIndex {
+		if obj.SequencePath != nil && i == obj.SequenceDeclarationIndex && c.sequenceRefScopes[fr] == nil {
 			// A re-declaration can use a dotted path from outside the frame.
 			frame := c.sequenceScopes[sequencePathKey(c.sequenceOccurrences[f.Name])]
 			r.ScopeObj = obj.Graph.Root.EnsureChild(frame)

@@ -224,3 +224,124 @@ f: {shape: edge-group
 	require.Nil(t, g.Edges[1].Style.Stroke)
 	require.Nil(t, g.Edges[2].Style.Stroke)
 }
+
+func TestSequenceRemoveParentRelativeFrame(t *testing.T) {
+	t.Parallel()
+	g := compileSequence(t, `shape: sequence-diagram
+Shop; Bank
+f: {
+  shape: edge-group
+  _.Bank.log: Check {shape: page}
+  _.Shop -> _.Bank: Pay
+}
+Bank -> Shop: Done
+scenarios: {
+  hidden: {f: suspend}
+  removed: {f: null}
+  restored: {f: suspend; f: unsuspend}
+  replaced: {f: null; f: {shape: edge-group; Shop -> Bank: Retry}}
+}`)
+	for _, board := range []*d2graph.Graph{g, g.Scenarios[2]} {
+		require.Len(t, board.Edges, 2)
+		require.Same(t, sequenceObject(t, board, "f"), board.Edges[0].GetGroup())
+		sequenceObject(t, board, "Bank.log")
+	}
+	for _, board := range g.Scenarios[:2] {
+		require.Len(t, board.Edges, 1)
+		require.Equal(t, "Done", board.Edges[0].Label.Value)
+		require.Equal(t, 1, board.Edges[0].SequenceNumber)
+		require.Len(t, board.Objects, 2)
+	}
+	replaced := g.Scenarios[3]
+	require.Len(t, replaced.Edges, 2)
+	rows := d2graph.SequenceTimeline(replaced.Edges, nil, nil, nil)
+	require.Equal(t, "Retry", rows[1].Edge.Label.Value)
+	require.Len(t, replaced.Objects, 3)
+}
+
+func TestSequenceRemoveParentRelativeBranch(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{"null", "suspend"} {
+		g := compileSequence(t, `shape: sequence-diagram
+Shop; Bank
+f: {
+  shape: edge-group {branched:true; numbered:true}
+  yes: {_.Shop -> Bank: First; _._.Bank -> _._.Shop: Second}
+  no: {Bank -> Shop: Retry}
+}
+f.yes: `+action)
+		require.Len(t, g.Edges, 1)
+		require.Equal(t, "Retry", g.Edges[0].Label.Value)
+		require.Equal(t, "1a", g.Edges[0].SequenceOrdinal())
+		require.Same(t, sequenceObject(t, g, "f.no"), g.Edges[0].GetGroup())
+	}
+}
+
+func TestSequenceParentReferencesInImportedFrames(t *testing.T) {
+	t.Parallel()
+	files := fstest.MapFS{
+		"sub.d2": {Data: []byte(`shape: edge-group
+inner: {shape: edge-group; _.B.log: Check {shape: page}; _.A -> _.B: First}
+B -> A: Done`)},
+		"result.d2": {Data: []byte(`shape: edge-group {branched:true}
+yes: {_.A -> B: First}
+no: {B -> A: Retry}`)},
+	}
+	g := compileSequenceImports(t, `shape: sequence-diagram
+one: @sub
+two: @sub
+one.inner: suspend
+f: @result
+f.yes: null`, files)
+	rows := d2graph.SequenceTimeline(g.Edges, []*d2graph.Object{sequenceObject(t, g, "two.B.log")}, nil, nil)
+	require.Len(t, rows, 5)
+	for i, id := range []string{"one", "two.inner", "two.inner", "two", "f.no"} {
+		require.Same(t, sequenceObject(t, g, id), rows[i].Frame)
+	}
+}
+
+func TestSequenceParentReferencesInTemplate(t *testing.T) {
+	t.Parallel()
+	g := compileSequence(t, `shape: sequence-diagram
+vars: {item: {shape: edge-group; inner: {shape: edge-group; _.A -> _.B: First}; B -> A: Last}}
+one: ${item}
+two: ${item}
+one.inner: suspend`)
+	rows := d2graph.SequenceTimeline(g.Edges, nil, nil, nil)
+	require.Len(t, rows, 3)
+	for i, id := range []string{"one", "two.inner", "two"} {
+		require.Same(t, sequenceObject(t, g, id), rows[i].Frame)
+	}
+}
+
+func TestSequenceReferencesEscapingVariables(t *testing.T) {
+	t.Parallel()
+	const prefix = `shape: sequence-diagram
+vars: {act: {shape: edge-group
+  _._.a.note: First {shape: page}
+  _._.a -> _._.b: Start
+}}
+`
+	for _, use := range []string{
+		"",
+		`g: {shape: edge-group; f: ${act}}`,
+		`g: {shape: edge-group; ...${act}}`,
+		`g: {shape: edge-group; f: ${act}}; g.f: suspend`,
+		`vars.act: suspend; g: ${act}`,
+		`vars.act: null`,
+	} {
+		t.Run(use, func(t *testing.T) {
+			source := prefix + use
+			files := fstest.MapFS{"seq.d2": {Data: []byte(source)}}
+			for _, g := range []*d2graph.Graph{compileSequence(t, source), compileSequenceImports(t, "...@seq", files)} {
+				note := sequenceObject(t, g, "a.note")
+				rows := d2graph.SequenceTimeline(g.Edges, []*d2graph.Object{note}, nil, nil)
+				require.Len(t, rows, 2)
+				require.Same(t, note, rows[0].Object)
+				require.Nil(t, rows[0].Frame)
+				require.Equal(t, "Start", rows[1].Edge.Label.Value)
+				require.Nil(t, rows[1].Frame)
+			}
+		})
+	}
+}

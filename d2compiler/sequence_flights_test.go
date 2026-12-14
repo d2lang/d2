@@ -63,3 +63,23 @@ func TestSequenceFlightGaps(t *testing.T) {
 		require.ErrorContains(t, err, "vertical-gap must be a non-negative integer", input)
 	}
 }
+
+func TestSequenceSelfCallAdvancesFlights(t *testing.T) {
+	t.Parallel()
+	const start = "shape: sequence-diagram\nA; B; C\nA -> B: Start {height: 80; vertical-gap: "
+	for _, tc := range []struct{ gap, loop, reply string }{
+		{"-15", "B -> B: Compute {vertical-gap: 0}", "B -> A: ACK"},
+		{"-32", "B <- B: Compute {vertical-gap: 0}", "A <- B: ACK"},
+		{"-33", "C -> C: Check {vertical-gap: 2}", "A -> B: Retry"},
+		{"-41", "B -> B: Compute {vertical-gap: 0}\nC -> C: Check {vertical-gap: 0}", "B -> A: ACK"},
+	} {
+		compileSequence(t, start+tc.gap+"}\n"+tc.loop+"\n"+tc.reply)
+	}
+	for _, tc := range []struct{ gap, reply, want string }{
+		{"-33", "B -> A: ACK", "in flight"},
+		{"-32", "A -> B: Retry", "overlap on a shared row"},
+	} {
+		_, _, err := d2compiler.Compile("flight.d2", strings.NewReader(start+tc.gap+"}\nB -> B: Compute {vertical-gap: 0}\n"+tc.reply), nil)
+		require.ErrorContains(t, err, tc.want)
+	}
+}

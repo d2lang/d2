@@ -222,3 +222,101 @@ func ApplySequenceDeletions(ctx context.Context, scopes []*Map, accepts func(*Fi
 	}
 	return nil
 }
+
+// A path escaping vars writes to the enclosing diagram at definition time.
+// It has no template occurrence to remove, even if the variable is unused.
+func (ctx *RefContext) escapesVariables() bool {
+	if ctx.ScopeMap == nil {
+		return ctx.importedVarsEscape
+	}
+	depth := ctx.parentDepth()
+	if depth == 0 || !IsVar(ctx.ScopeMap) {
+		return false
+	}
+	target := ctx.ScopeMap
+	for ; depth > 0 && target != nil; depth-- {
+		target = ParentMap(target)
+	}
+	return !IsVar(target)
+}
+
+func parentDepth(k *d2ast.KeyPath) int {
+	if k != nil {
+		for i, part := range k.Path {
+			s := part.Unbox()
+			if !s.IsUnquoted() || s.ScalarString() != "_" {
+				return i
+			}
+		}
+	}
+	return 0
+}
+
+func (ctx *RefContext) parentDepth() int {
+	if ctx.Key == nil {
+		return 0
+	}
+	if n := parentDepth(ctx.Key.Key); n > 0 {
+		return n
+	}
+	if ctx.Edge != nil {
+		return max(parentDepth(ctx.Edge.Src), parentDepth(ctx.Edge.Dst))
+	}
+	return 0
+}
+
+// PruneSequenceFrameReferences drops timeline entries whose lexical frame
+// was removed. Parent-relative keys can live outside that frame in the IR,
+// even in the root map. A board copy has its own map pointers, so compare
+// the declaring path and order in the current board.
+func (m *Map) PruneSequenceFrameReferences(diagram *Map, base []d2ast.String, frame func(*Map) bool, removedInstance func(Reference) bool) {
+	removed := func(r Reference) bool {
+		ctx := r.Context()
+		if ctx == nil || ctx.parentDepth() == 0 {
+			return false
+		}
+		scope := ctx.ScopeMap
+		if scope == nil || IsVar(scope) {
+			return ctx.Scope != nil && (ctx.Key.Key == nil || parentDepth(ctx.Key.Key) > 0) &&
+				!ctx.escapesVariables() && removedInstance(r)
+		}
+		path := BoardIDA(scope)
+		if len(path) <= len(base) || !edgePathEqual(path[:len(base)], base) {
+			return false
+		}
+		for len(path) > len(base) {
+			if frame(scope) {
+				f := diagram.getFieldIndexed(path[len(base):]...)
+				return f == nil || ParentField(scope).declaration.before(f.declaration)
+			}
+			scope = ParentMap(scope)
+			path = path[:len(path)-1]
+		}
+		return false
+	}
+	for i := len(m.Edges) - 1; i >= 0; i-- {
+		e := m.Edges[i]
+		if len(e.References) == 0 {
+			continue
+		}
+		matches := func(r *EdgeReference) bool { return removed(r) }
+		if slices.ContainsFunc(e.References, matches) {
+			_, decl := DeclarationOrder(e)
+			if removed(e.References[decl]) {
+				m.removeEdge(i)
+				continue
+			}
+			e.References = slices.DeleteFunc(e.References, matches)
+		}
+	}
+	for i := len(m.Fields) - 1; i >= 0; i-- {
+		f := m.Fields[i]
+		if len(f.References) == 0 || f.Name == nil || d2ast.Keyword(f.Name) != "" {
+			continue
+		}
+		f.References = slices.DeleteFunc(f.References, func(r *FieldReference) bool { return removed(r) })
+		if len(f.References) == 0 {
+			m.removeField(i)
+		}
+	}
+}

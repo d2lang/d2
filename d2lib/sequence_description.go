@@ -37,16 +37,22 @@ func sequenceDescription(g *d2graph.Graph) string {
 		if e == nil || e.Style.Opacity != nil || e.Language != "" || e.SrcArrow && e.DstArrow {
 			return ""
 		}
-		if it.Gap != nil {
-			gap, _ := strconv.Atoi(it.Gap.Value)
-			if gap < 0 || gap == 0 && (e.HeightAttr == nil || e.HeightAttr.Value == "0") {
-				return ""
-			}
-		}
 		from, to := e.SequenceEndpoints()
 		sender, receiver := from.SequenceDiagramActor(), to.SequenceDiagramActor()
 		if sender == nil || receiver == nil {
 			return ""
+		}
+		if it.Gap != nil {
+			gap, _ := strconv.Atoi(it.Gap.Value)
+			// A zero gap follows the return of a self-call or the tip of
+			// a slant. Waits stay flat even with a height assigned.
+			var height int
+			if e.HeightAttr != nil {
+				height, _ = strconv.Atoi(e.HeightAttr.Value)
+			}
+			if gap < 0 || gap == 0 && (e.IsSequenceSeparator() || sender != receiver && height == 0) {
+				return ""
+			}
 		}
 		a, b, msg := spokenLabel(sender.Label.Value), spokenLabel(receiver.Label.Value), spokenLabel(e.Label.Value)
 		if a == "" || b == "" || msg == "" {

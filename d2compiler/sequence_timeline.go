@@ -148,16 +148,11 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 			}
 			break
 		}
-		// A self-call returns below its outgoing row. Its measured
-		// duration is unknown here, so keep any outstanding flights.
+		// Earlier deliveries keep travelling during a self-call. Charge
+		// only the distance guaranteed before text measurement, leaving
+		// any arrival at the return instant subject to the usual turn rule.
 		if descends && current.remaining == 0 {
-			active := row[:0]
-			for _, wire := range row {
-				if wire.remaining > 0 {
-					active = append(active, wire)
-				}
-			}
-			row = active
+			row = advanceSequenceRow(row, d2graph.MinSequenceSelfDrop, 0)
 		}
 		row = append(row, current)
 		if i+1 < len(timeline) && timeline[i+1].Object != nil && timeline[i+1].Object.SequenceNoteContinuation {
