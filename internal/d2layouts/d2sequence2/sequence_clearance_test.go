@@ -218,3 +218,47 @@ API.auth -> Shop.sale: Done`
 		}
 	}
 }
+
+func TestCornerBadgesLeaveThePreviousRowClear(t *testing.T) {
+	const r = d2target.AppendixIconRadius
+	for _, meta := range []string{"link: https://example.org", "tooltip: Info", "link: https://example.org; tooltip: Info"} {
+		g := compile(t, fmt.Sprintf(`shape.mirrored: true
+App; API: Service {%[1]s}; Log
+API -> Log: Sent
+API.echo: {shape: actor}
+API -> Log: Check
+again: {shape: sequence-diagram-checkpoint}
+API.one: First {shape: page}
+API.two: Second {shape: page; %[1]s}
+API -> Log: Done`, meta))
+		finiteBounds(t, g)
+		first, second := obj(t, g, "API.one"), obj(t, g, "API.two")
+		if first.TopLeft.Y+first.Height >= second.TopLeft.Y-r {
+			t.Fatal("second note's badge overlaps the first note")
+		}
+		for i, suffix := range []string{"echo", "again", "mirror"} {
+			h := obj(t, g, "API."+suffix)
+			e := messages(g)[i]
+			if e.Route[0].Y >= h.TopLeft.Y-r {
+				t.Errorf("badge on %s covers the preceding arrow", suffix)
+			}
+			if suffix != "echo" && h.Center().Y != obj(t, g, "Log."+suffix).Center().Y {
+				t.Errorf("badges moved a participant off the %s row", suffix)
+			}
+		}
+		header := obj(t, g, "API")
+		mirror := obj(t, g, "API.mirror")
+		if header.Center().Y != obj(t, g, "App").Center().Y {
+			t.Error("badges moved the opening header")
+		}
+		var end float64
+		for _, e := range g.Edges {
+			if e.Src == header && d2sequence.IsLifelineEnd(e.Dst) {
+				end = max(end, e.Route[1].Y)
+			}
+		}
+		if end != mirror.TopLeft.Y {
+			t.Fatalf("lifeline stops at %g, header starts at %g", end, mirror.TopLeft.Y)
+		}
+	}
+}

@@ -63,9 +63,8 @@ func (d *diagram) captionObstacles(includeTips bool) (obstacles []captionObstacl
 			// Delay creating checkpoint copies until layout settles. Reserve each
 			// live actor's actual header, leaving the space between them free.
 			for _, a := range it.repeats {
-				b := objectBounds(a)
-				half := b.halfHeight()
-				b.minY, b.maxY = it.y-half, it.y+half
+				b, above, below := headerBounds(a)
+				b.minY, b.maxY = it.y-above, it.y+below
 				fixed = append(fixed, b)
 				obstacles = append(obstacles, captionObstacle{b, i, 0})
 			}

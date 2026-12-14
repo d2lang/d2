@@ -443,12 +443,12 @@ func (d *diagram) buildTimeline(trial *widthTrial) error {
 						continue
 					}
 					it.repeats = append(it.repeats, actor)
-					it.above = max(it.above, objectBounds(actor).halfHeight())
+					_, above, below := headerBounds(actor)
+					it.above = max(it.above, above)
+					it.below = max(it.below, below)
 				}
-				it.below = it.above
 			case o.Shape.Value == d2target.ShapeSequenceDiagramActor:
-				it.above = objectBounds(o).halfHeight()
-				it.below = it.above
+				_, it.above, it.below = headerBounds(o)
 			case o.IsSequenceDiagramSpan():
 				it.above, it.below = spanPadding, spanPadding
 			default:
@@ -791,14 +791,13 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) (left, ri
 	// consumes space above the row only over its own participants.
 	var above, below, groupDepth float64
 	for i, a := range d.lanes {
-		body := objectBounds(a)
+		body, rise, fall := headerBounds(a)
 		left[i], right[i] = a.Center().X-body.minX, body.maxX-a.Center().X
 		depth := d.actorGroupDepth(a)
 		groupDepth = max(groupDepth, depth)
 		if d.lifetimes[a].create == nil {
-			half := body.halfHeight()
-			above = max(above, depth+half)
-			below = max(below, half)
+			above = max(above, depth+rise)
+			below = max(below, fall)
 		}
 	}
 	for _, o := range d.events {
@@ -1912,7 +1911,7 @@ func (b bounds) halfHeight() float64 { return (b.maxY - b.minY) / 2 }
 // Use the same visible center for opening headers, participant repeats,
 // checkpoints and mirrors. Only the shape's center is anchored to the lane.
 func placeHeader(o *d2graph.Object, laneX, rowY float64) {
-	b := objectBounds(o)
+	b := bodyBounds(o)
 	o.TopLeft = geo.NewPoint(laneX-o.Width/2, rowY-b.halfHeight()+(o.TopLeft.Y-b.minY))
 }
 
@@ -1932,7 +1931,31 @@ func objectMargin(o *d2graph.Object) geo.Spacing {
 	return margin
 }
 
+// Links and tooltip badges protrude from the upper corner. Reserve
+// them in the layout without moving the center of a participant's name
+// or breaking its lifeline before it reaches the header.
+func (b bounds) withCornerBadges(o *d2graph.Object) bounds {
+	if spanAppendixWidth(o) == 0 || o.SequenceDiagramActor() == nil || o.IsSequenceDiagramSpan() || o.SequenceNoteContinuation {
+		return b
+	}
+	const r = d2target.AppendixIconRadius
+	b.minY = min(b.minY, o.TopLeft.Y-r)
+	b.maxX = max(b.maxX, o.TopLeft.X+o.Width+r)
+	return b
+}
+
+func headerBounds(o *d2graph.Object) (box bounds, above, below float64) {
+	body := bodyBounds(o)
+	box = body.withCornerBadges(o)
+	below = body.halfHeight()
+	return box, box.maxY - box.minY - below, below
+}
+
 func objectBounds(o *d2graph.Object) bounds {
+	return bodyBounds(o).withCornerBadges(o)
+}
+
+func bodyBounds(o *d2graph.Object) bounds {
 	b := bounds{o.TopLeft.X, o.TopLeft.Y, o.TopLeft.X + o.Width, o.TopLeft.Y + o.Height}
 	if o.IsSequenceDiagramCheckpoint() || o.SequenceNoteContinuation {
 		return b // These objects have no separately painted label or icon.
@@ -2370,7 +2393,7 @@ func (d *diagram) repeatActor(actor *d2graph.Object, name string) *d2graph.Objec
 	return &clone
 }
 
-func (d *diagram) actorEnd() (end, mirrorHalf float64) {
+func (d *diagram) actorEnd() (end, mirrorAbove float64) {
 	for _, o := range d.graph.Objects {
 		if o == d.graph.Root || o.Shape.Value == d2target.ShapeSequenceDiagramActorGroup {
 			continue
@@ -2386,15 +2409,16 @@ func (d *diagram) actorEnd() (end, mirrorHalf float64) {
 	if d.graph.Root.Sequence != nil && d.graph.Root.Sequence.Mirrored {
 		for _, a := range d.actors {
 			if d.lifetimes[a].delete == nil {
-				mirrorHalf = max(mirrorHalf, objectBounds(a).halfHeight())
+				_, above, _ := headerBounds(a)
+				mirrorAbove = max(mirrorAbove, above)
 			}
 		}
 	}
-	return end, mirrorHalf
+	return end, mirrorAbove
 }
 
 func (d *diagram) finishActors() {
-	end, mirrorHalf := d.actorEnd()
+	end, mirrorAbove := d.actorEnd()
 	mirrored := d.graph.Root.Sequence != nil && d.graph.Root.Sequence.Mirrored
 	for _, a := range d.actors {
 		b := objectBounds(a)
@@ -2404,8 +2428,8 @@ func (d *diagram) finishActors() {
 			lineEnd = stop.TopLeft.Y
 		} else if mirrored {
 			clone := d.repeatActor(a, "mirror")
-			placeHeader(clone, x, end+mirrorHalf)
-			lineEnd = objectBounds(clone).minY
+			placeHeader(clone, x, end+mirrorAbove)
+			lineEnd = bodyBounds(clone).minY
 		}
 		style := d2graph.Style{Stroke: &d2graph.Scalar{Value: color.N3}, StrokeDash: &d2graph.Scalar{Value: "5"}, StrokeWidth: &d2graph.Scalar{Value: "1"}}
 		if a.Style.Stroke != nil {
@@ -2433,7 +2457,7 @@ func (d *diagram) finishActors() {
 				if gap(o.Style.Opacity, 1) == 0 {
 					continue
 				}
-				body := objectBounds(o)
+				body := bodyBounds(o)
 				if body.minX <= x && x <= body.maxX {
 					interruptions = append(interruptions, body)
 				}
@@ -2458,9 +2482,9 @@ func (d *diagram) finishActors() {
 }
 
 func (d *diagram) placeActorGroups(preview bool) {
-	var end, mirrorHalf float64
+	var end, mirrorAbove float64
 	if preview {
-		end, mirrorHalf = d.actorEnd()
+		end, mirrorAbove = d.actorEnd()
 	}
 	peers := make(map[*d2graph.Object]bounds)
 	for _, group := range d.actorGroups {
@@ -2478,8 +2502,8 @@ func (d *diagram) placeActorGroups(preview bool) {
 				// actors do not exist yet. Project their combined extent.
 				if preview && d.owner[o] == o && d.lifetimes[o].delete == nil {
 					b.maxY = max(b.maxY, end)
-					if mirrorHalf > 0 {
-						b.maxY = max(b.maxY, end+mirrorHalf+body.halfHeight())
+					if mirrorAbove > 0 {
+						b.maxY = max(b.maxY, end+mirrorAbove+bodyBounds(o).halfHeight())
 					}
 				}
 			}
