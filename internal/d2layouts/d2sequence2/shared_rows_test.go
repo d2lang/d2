@@ -2,6 +2,7 @@ package sequencediagram_test
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -130,4 +131,28 @@ func layoutError(t *testing.T, src string) error {
 		t.Fatal(err)
 	}
 	return sequencediagram.Layout(t.Context(), g)
+}
+
+func TestQuickHorizontalTurnaround(t *testing.T) {
+	for _, order := range []string{"Client; API", "API; Client"} {
+		for _, reply := range []string{"API -> Client: Response", "Client <- API: Response {style.stroke-dash: 3}"} {
+			for _, gap := range []int{8, 16, 20, 48} {
+				src := fmt.Sprintf("%s\nClient -> API: Request {vertical-gap: %d}\n%s", order, gap, reply)
+				g := compile(t, src)
+				finiteBounds(t, g)
+				es := messages(g)
+				c := d2exporter.ToConnection(es[1], nil)
+				request, response := es[0].Route[0].Y, c.Route[0].Y
+				y := c.GetLabelTopLeft().Y
+				if response-request != float64(gap) || gap < 48 && y <= response || gap == 48 && (y <= request || y+float64(c.LabelHeight) >= response) {
+					t.Fatalf("%s: request at %g, response at %g, reply label at %g", src, request, response, y)
+				}
+			}
+		}
+	}
+	g := compile(t, "Client -> API: Request {vertical-gap: 16}\nAPI -> Client: Response {label.near: outside-top-center}")
+	c := d2exporter.ToConnection(messages(g)[1], nil)
+	if c.GetLabelTopLeft().Y >= c.Route[0].Y || c.SequenceLabelOffsetY != 0 {
+		t.Fatal("pinned reply moved")
+	}
 }

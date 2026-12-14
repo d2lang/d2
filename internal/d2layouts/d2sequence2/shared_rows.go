@@ -43,7 +43,7 @@ func advanceArrivals(arrivals []pendingArrival, prev, next *item, maxCaption flo
 			active = append(active, a)
 		}
 	}
-	if prev.drop > 0 && prev.edge != nil && gap <= maxCaption+prev.below-prev.drop && !prev.edge.IsLostSequenceMessage() {
+	if e := prev.edge; e != nil && e.SrcArrow != e.DstArrow && gap <= maxCaption+prev.below-prev.drop && !e.IsLostSequenceMessage() {
 		active = append(active, pendingArrival{prev, -gap})
 	}
 	return active
@@ -56,12 +56,20 @@ func (d *diagram) connectFlights(it *item, arrivals []pendingArrival) {
 	closest := math.Inf(-1)
 	for _, pending := range arrivals {
 		from, turn := pending.part.edge.SequenceEndpoints()
+		if pending.remaining >= 0 && pending.remaining < pending.part.drop && to.SequenceLifetimeEvent() == "delete" && d.owner[to] == d.owner[from] {
+			d.duringFlight = append(d.duringFlight, flightPair{pending.part, it})
+			continue
+		}
 		if pending.remaining > 0 && it.drop > 0 && start == turn && to == from {
 			d.duringFlight = append(d.duringFlight, flightPair{pending.part, it})
 			it.captionBelow = it.edge.Attributes.LabelPosition == nil
 		}
 		if pending.remaining > 0 && it.drop > 0 && start == from && to == turn {
 			it.previous = pending.part
+		}
+		// A horizontal call only changes automatic reply placement.
+		if pending.part.drop == 0 && it.edge.Attributes.LabelPosition != nil {
+			continue
 		}
 		if pending.remaining > 0 || start != turn || pending.remaining < closest {
 			continue

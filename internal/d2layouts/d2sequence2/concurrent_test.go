@@ -120,3 +120,34 @@ B -> A: Cancel {height: 120; label.near: `+side+"}")
 		t.Errorf("crowded crossing: %v", err)
 	}
 }
+
+func TestSenderRetirementDuringDelivery(t *testing.T) {
+	for _, order := range []string{"Client; Worker; Pool", "Pool; Worker; Client"} {
+		for _, send := range []string{"Worker -> Client", "Client <- Worker"} {
+			for _, retire := range []string{"Pool -> Worker.delete", "Worker.delete <- Pool"} {
+				for _, gap := range []int{-90, 0, 1} {
+					src := fmt.Sprintf("%s\n%s: Result {height: 180; vertical-gap: %d}\n%s: Retire", order, send, gap, retire)
+					g := compile(t, src)
+					finiteBounds(t, g)
+					es := messages(g)
+					a, b := es[0].Route[0], es[0].Route[1]
+					cross := obj(t, g, "Worker.delete")
+					if max(a.Y, b.Y)-min(a.Y, b.Y) != 180 || cross.Center().Y != max(a.Y, b.Y)+float64(gap) ||
+						cross.Center().Y != es[1].Route[0].Y || cross.Center().X != obj(t, g, "Worker").Center().X {
+						t.Fatalf("%s: dispatch %v, retirement %v, cross %v", src, es[0].Route, es[1].Route, cross.Box)
+					}
+				}
+			}
+		}
+	}
+	for _, src := range []string{
+		"Client; Worker; Pool\nWorker -> Client: Result {height: 180; vertical-gap: -179}\nPool -> Worker.delete: Retire",
+		"Pool; Worker; Client\nClient <- Worker: Result {height: 180; vertical-gap: -165}\nWorker.delete <- Pool: Retire",
+	} {
+		err := layoutError(t, src)
+		var d d2ast.Error
+		if !errors.As(err, &d) || d.Range.Start.Line != 3 || !strings.Contains(d.Message, "deletion overlaps a message in flight") {
+			t.Errorf("%s: expected located cross collision, got %v", src, err)
+		}
+	}
+}

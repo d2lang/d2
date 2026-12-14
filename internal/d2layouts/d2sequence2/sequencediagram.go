@@ -46,6 +46,7 @@ type item struct {
 	above, below float64
 	drop         float64 // Vertical distance from dispatch to receipt, including self-call returns.
 	waitRadius   float64 // Half the rule width for a wait on a single lifeline.
+	waitOffset   float64 // Center of a docked wait relative to its activation.
 	lostMinimum  float64 // Shortest legible run for a message ending in flight.
 	loopLeft     bool    // Inward self-call in a width-constrained layout.
 	betweenTurns bool
@@ -848,7 +849,11 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) (left, ri
 		if d.owner[e.Src] == d.owner[e.Dst] {
 			i := d.rank[d.owner[e.Src]]
 			if radius := it.waitRadius; radius > 0 {
-				left[i], right[i] = max(left[i], radius), max(right[i], radius)
+				x := 0.
+				if it.waitOffset != 0 && len(d.spanShift) != 0 {
+					x = d.spanOffsetX(e.Src) + it.waitOffset
+				}
+				left[i], right[i] = max(left[i], radius-x), max(right[i], radius+x)
 				continue
 			}
 			offset := 0.
@@ -1386,10 +1391,16 @@ func insideOut(objects []*d2graph.Object) []*d2graph.Object {
 	return ordered
 }
 
+type spanWait struct {
+	*item
+	x float64 // Center of a nested activation relative to this track.
+}
+
 type spanExtent struct {
 	left, right         float64
 	fromLeft, fromRight float64 // Arrowhead widths on shared arrival rows.
 	peer                *d2graph.Object
+	waits               []spanWait
 }
 
 func (d *diagram) placeSpans() {
@@ -1416,7 +1427,12 @@ func (d *diagram) placeSpans() {
 				// Endpoint labels stay docked to their own bar. Reserve the
 				// inward side before placing another bar next to it.
 				head := [2]*d2graph.Attributes{e.SrcArrowhead, e.DstArrowhead}[i]
-				if e.Src == s && e.Dst == s && it.waitRadius == 0 {
+				if e.Src == s && e.Dst == s && it.waitRadius > 0 {
+					if i == 0 {
+						it.waitOffset = 0
+						bar.waits = append(bar.waits, spanWait{item: it})
+					}
+				} else if e.Src == s && e.Dst == s {
 					if it.loopLeft {
 						bar.left = max(bar.left, selfExtent(e))
 					} else {
@@ -1547,6 +1563,11 @@ func (d *diagram) splitSpans(spans []*d2graph.Object, extents map[*d2graph.Objec
 				continue
 			}
 			concurrent = true
+			for _, wait := range bar.waits {
+				if wait.y+wait.below >= other.TopLeft.Y && wait.y-wait.above <= other.TopLeft.Y+other.Height {
+					wait.waitOffset = wait.edge.Src.Width/2 + wait.waitRadius
+				}
+			}
 			if dx, ok := d.spanShift[other]; ok {
 				occupiedLeft = max(occupiedLeft, sibling.left-dx)
 				occupiedRight = max(occupiedRight, sibling.right+dx)
@@ -1580,11 +1601,33 @@ func (d *diagram) splitSpans(spans []*d2graph.Object, extents map[*d2graph.Objec
 				d.spanShift[s] = right + spanWidth/2 + bar.fromLeft
 				bar.right += caption
 			}
+			// Dock on the free side of this track, before inheriting the
+			// parent's shift. Subsequent tracks must clear the entire rule.
+			for _, wait := range bar.waits {
+				if wait.waitOffset == 0 {
+					continue
+				}
+				reach := wait.waitOffset + wait.waitRadius
+				if useLeft {
+					wait.waitOffset = -wait.waitOffset
+					bar.left = max(bar.left, reach-wait.x)
+				} else {
+					bar.right = max(bar.right, reach+wait.x)
+				}
+			}
 		}
 		if parent := extents[s.Parent]; parent != nil {
 			x := d.spanShift[s] + spanWidth/2 + d.nestedShift[s] - d.nestedShift[s.Parent]
 			parent.left = max(parent.left, bar.left-x)
 			parent.right = max(parent.right, bar.right+x)
+			// A nested wait without a sibling of its own may still need
+			// to clear a concurrent sibling of its enclosing activation.
+			for _, wait := range bar.waits {
+				if wait.waitOffset == 0 {
+					wait.x += x
+					parent.waits = append(parent.waits, wait)
+				}
+			}
 		}
 	}
 	// The source list visits each parent before its children.
@@ -1723,7 +1766,10 @@ func (d *diagram) routeEndpoints() {
 		}
 		e := it.edge
 		if it.waitRadius > 0 {
-			// Keep the rule centered on the lifeline even inside an activation.
+			if it.waitOffset != 0 {
+				x := e.Src.Center().X + it.waitOffset
+				e.Route[0].X, e.Route[1].X = x-it.waitRadius, x+it.waitRadius
+			}
 			d.positionMessageLabel(it)
 			continue
 		}

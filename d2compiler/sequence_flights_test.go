@@ -45,6 +45,10 @@ func TestSequenceFlightGaps(t *testing.T) {
 		{"still in flight", "a -> b {height: 60; vertical-gap: -40}\nc -> d {height: 20; vertical-gap: 0}\nb -> a", "in flight", 5},
 		{"create", "a -> b.create {height: 60; vertical-gap: -40}\nb -> c", "in flight", 4},
 		{"delete", "a -> b {height: 60; vertical-gap: -40}\nc -> b.delete", "in flight", 4},
+		{"retire on dispatch", "b -> a {height: 180; vertical-gap: -180}\nc -> b.delete", "in flight", 4},
+		{"retire from same side", "b -> d {height: 180; vertical-gap: -90}\nc -> b.delete", "in flight", 4},
+		{"delete receiver at arrival", "a <- b {height: 180; vertical-gap: 0}\na.delete <- c", "shared row", 4},
+		{"retire while receiving", "a -> b {height: 180; vertical-gap: -90}\nb.delete <- c", "in flight", 4},
 		{"same start keeps earlier wires", "a -> b {vertical-gap: 0}\nc -> d {height: 60; vertical-gap: -60}\na -> b", "shared row", 5},
 		{"checkpoint", "a -> b {height: 60; vertical-gap: -40}\nphase: {shape: sequence-diagram-checkpoint}", "in flight", 4},
 	} {

@@ -196,6 +196,22 @@ func (d *diagram) clearDuringFlight(pass int) (bool, error) {
 			if extra == limit || extra > 0 && pass == maxReflows {
 				return false, timelineError(pair.next.key, "sequence event overlaps a message in flight. Move the event farther from the wire or change the message height")
 			}
+		} else if _, end := pair.next.edge.SequenceEndpoints(); end.SequenceLifetimeEvent() == "delete" {
+			second := d2exporter.ToConnection(pair.next.edge, d.graph.Theme)
+			var a, b [7]captionObstacle
+			cross := objectBounds(end)
+			pad := end.StrokeWidth() / 2
+			cross = bounds{cross.minX - pad, cross.minY - pad, cross.maxX + pad, cross.maxY + pad}
+			incoming := arrowheadObstacles(messageObstacles(b[:0], &second, 0), &second, 0)
+			incoming = append(incoming, captionObstacle{bounds: cross})
+			for _, departure := range flightObstacles(a[:0], &first) {
+				for _, arrival := range incoming {
+					if departure.at(arrival.bounds).overlaps(arrival.at(departure.bounds)) {
+						return false, timelineError(pair.next.key, "sequence deletion overlaps a message in flight. Leave more time after dispatch")
+					}
+				}
+			}
+			continue
 		} else {
 			second := d2exporter.ToConnection(pair.next.edge, d.graph.Theme)
 			extra = crossingSpacing(first, second, limit)

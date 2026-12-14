@@ -61,6 +61,7 @@ func Check(timeline []d2graph.SequenceItem, lanes map[*d2graph.Object]int, measu
 			// A header or deletion cross occupies the participant itself.
 			// A self-delete's cross lands only on the lower return leg.
 			if to.SequenceBoundary && !selfCall {
+				current.retirement = to.SequenceLifetimeEvent() == "delete"
 				if right == current.left {
 					current.left--
 				} else {
@@ -144,7 +145,7 @@ func Check(timeline []d2graph.SequenceItem, lanes map[*d2graph.Object]int, measu
 type interval struct {
 	left, right        int
 	remaining          float64
-	event              bool
+	event, retirement  bool
 	departure, arrival *d2graph.Object
 	started            bool
 	flat, lost         bool
@@ -174,6 +175,14 @@ func (cur interval) follows(other interval) bool {
 }
 
 func (cur interval) collides(other interval) bool {
+	// Once dispatched, a message can outlive its sender. Only the
+	// cross may project onto the departed wire, never the retirement
+	// arrow itself. Layout checks the measured clearance at the cross.
+	if cur.retirement && other.started && other.arrival != nil &&
+		(cur.left+1 == other.sender && other.sender == other.right ||
+			cur.right-1 == other.sender && other.sender == other.left) {
+		return false
+	}
 	// A staggered pair can cross only between the same live endpoints.
 	// A local event during transit must also clear the measured wire.
 	if other.started && other.remaining > 0 && other.arrival != nil {
