@@ -993,6 +993,7 @@ type Shape struct {
 
 	// SequenceRole preserves the v2 timeline role independently of shape geometry and paint order.
 	SequenceRole string   `json:"sequenceRole,omitempty"`
+	WrappedLabel string   `json:"wrappedLabel,omitempty"`
 	Classes      []string `json:"classes,omitempty"`
 
 	// MotionOffset preserves the fractional translation of a sampled shape. Pos
@@ -1341,6 +1342,14 @@ func (t *MarkdownStrikeTransition) PlainRules(left, baseline, width, fontSize fl
 	for _, span := range t.PlainRanges {
 		draw(left+span[0]*width, baseline-.3*fontSize, (span[1]-span[0])*width*(1-t.Progress), math.Max(1, fontSize/16))
 	}
+}
+
+// VisualLabel returns a plain note's layout breaks while Label retains the authored text.
+func (s *Shape) VisualLabel() string {
+	if s.WrappedLabel != "" && s.Label != "" && s.Language == "" && s.SequenceRole == "note" {
+		return s.WrappedLabel
+	}
+	return s.Label
 }
 
 type Text struct {

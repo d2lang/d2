@@ -377,6 +377,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		}
 		if shape.SequenceRole != "" {
 			shape, sequenceShapes = sequenceShapes[0], sequenceShapes[1:]
+			shape.Label = shape.VisualLabel()
 		}
 		if shape.SequenceRole == "branch" || (shape.SequenceRole != "" && shape.Opacity == 0) {
 			continue

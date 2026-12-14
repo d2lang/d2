@@ -5,6 +5,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
 )
 
@@ -37,8 +38,8 @@ func (it *item) reserveBoundary(o *d2graph.Object) {
 	var above, below float64
 	switch o.SequenceLifetimeEvent() {
 	case "create":
-		margin, _ := o.Parent.Spacing()
-		above, below = o.Height/2+margin.Top, o.Height/2+margin.Bottom
+		b := objectBounds(o.Parent)
+		above, below = o.Parent.Center().Y-b.minY, b.maxY-o.Parent.Center().Y
 	case "delete":
 		above, below = deleteSize/2, deleteSize/2
 	default:
@@ -78,11 +79,37 @@ func boundaryMargin(o *d2graph.Object, fromLeft bool) float64 {
 	if o.SequenceLifetimeEvent() != "create" {
 		return 0
 	}
-	margin, _ := o.Parent.Spacing()
+	margin := objectMargin(o.Parent)
+	if o.Parent.LabelPosition != nil {
+		label.FromString(*o.Parent.LabelPosition).ReserveBorderHalf(&margin, float64(o.Parent.LabelDimensions.Width), float64(o.Parent.LabelDimensions.Height))
+	}
 	if fromLeft {
 		return margin.Left
 	}
 	return margin.Right
+}
+
+// If the name overhangs the top of a created header, the message must
+// fit before that overhang. A slanted wire also has to pass below the
+// nearest corner of the name on its way to the side of the shape.
+func creationClearance(o *d2graph.Object, fromLeft bool, drop float64) (inset, run float64) {
+	a := o.Parent
+	if o.SequenceLifetimeEvent() != "create" || a.LabelPosition == nil || !a.HasLabel() {
+		return 0, 0
+	}
+	box := captionBounds(a, label.FromString(*a.LabelPosition))
+	if box.maxY > a.TopLeft.Y {
+		return 0, 0
+	}
+	extra := a.TopLeft.X - box.minX
+	if !fromLeft {
+		extra = box.maxX - (a.TopLeft.X + a.Width)
+	}
+	if extra <= 0 {
+		return 0, 0
+	}
+	// The attachment point is rounded to a pixel when tracing the shape.
+	return max(0, extra+label.PADDING-padding), drop * (extra + 1) / max(1, a.Height/2)
 }
 
 func (d *diagram) attachBoundary(o *d2graph.Object, point, neighbor *geo.Point) {

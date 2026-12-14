@@ -265,6 +265,8 @@ export interface ShapeBase {
     | "event"
     | "delete"
     | "repeat";
+  /** Display-only line breaks for a plain sequence note. The label retains the original text. */
+  wrappedLabel?: string;
   /** Add to pos for a continuous translation. A zero offset marks a whole-unit sample. */
   motionOffset?: { x: number; y: number };
   motionClip?: MotionClip;

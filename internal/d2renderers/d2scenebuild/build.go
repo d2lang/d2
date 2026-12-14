@@ -1122,6 +1122,7 @@ func (b *builder) buildShapeWithCaption(targetShape d2target.Shape, borders bord
 }
 
 func (b *builder) buildShapeText(targetShape d2target.Shape) ([]*d2scene.Node, error) {
+	targetShape.Label = targetShape.VisualLabel()
 	if targetShape.Language == "latex" {
 		topLeft := latexShapeLabelTopLeft(targetShape)
 		node, err := b.buildLatexLabelNode(

@@ -446,6 +446,7 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 			shape.BorderRadius = 2
 		case obj.IsSequenceDiagramNote():
 			shape.SequenceRole = "note"
+			shape.WrappedLabel = obj.WrappedLabel
 		default:
 			shape.SequenceRole = "event"
 		}
@@ -744,8 +745,10 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 
 	if edge.LabelPosition != nil {
 		connection.LabelPosition = *edge.LabelPosition
-		// With no text, a wait's automatic position belongs to its icon.
-		if edge.IconPosition == nil && edge.Attributes.LabelPosition == nil && !connection.HasLabel() && connection.HasStaticIcon() && edge.IsSequenceSeparator() {
+		// The layout can move a standalone icon along a wait or crossing
+		// message to clear a bar. Preserve the default inline icon elsewhere.
+		if edge.IconPosition == nil && edge.Attributes.LabelPosition == nil && !connection.HasLabel() && connection.HasStaticIcon() &&
+			(edge.IsSequenceSeparator() || connection.SequenceRole == "message" && *edge.LabelPosition == label.UnlockedMiddle.String()) {
 			connection.IconPosition = *edge.LabelPosition
 		}
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2layouts/d2near"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/shape"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -35,7 +36,7 @@ type FitOptions struct {
 // includes activation offsets, displaced notes, frames, and self-message loops
 // without a second, approximate implementation of those geometry rules.
 func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, constantNears []*d2graph.Graph) error {
-	sequenceEdges := g.Edges
+	sequenceEdges, objects := g.Edges, g.Objects
 	reset := beforeLayout(g)
 	step := int(defaultLaneStep)
 	layout := func() (int64, error) {
@@ -77,30 +78,39 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 			return err
 		}
 	}
-	var messages []messageLines
+	// Measure the original labels once. A trial may resize a note or add
+	// synthetic objects, but must never use those as input to the next one.
+	var labels []sequenceLines
 	upper := 0
-	for _, e := range sequenceEdges {
-		if e.Language != "" || e.Label.Value == "" {
-			continue
+	add := func(text *d2target.MText, font *d2graph.Scalar, e *d2graph.Edge, note *d2graph.Object) {
+		if text.Language != "" || text.Text == "" {
+			return
 		}
-		lines := strings.Split(e.Label.Value, "\n")
-		var words [][]int
+		m := sequenceLines{edge: e, note: note, text: *text, opts: &opts, lines: strings.Split(text.Text, "\n")}
 		splittable := false
-		for _, line := range lines {
-			breaks := breakpoints(line)
-			splittable = splittable || len(breaks) > 1
-			words = append(words, breaks)
+		for _, line := range m.lines {
+			ends := breakpoints(line)
+			splittable = splittable || len(ends) > 1
+			m.words = append(m.words, ends)
 		}
-		if !splittable {
-			continue
+		if splittable {
+			m.font = g.LabelFont(font, opts.FontFamily, opts.MonoFontFamily)
+			upper = max(upper, text.Dimensions.Width)
+			labels = append(labels, m)
 		}
-		upper = max(upper, e.LabelDimensions.Width)
-		messages = append(messages, messageLines{
-			edge: e, lines: lines, words: words, opts: &opts,
-			font: g.LabelFont(e.Style.Font, opts.FontFamily, opts.MonoFontFamily),
-		})
 	}
-	if len(messages) == 0 {
+	for _, e := range sequenceEdges {
+		add(e.Text(), e.Style.Font, e, nil)
+	}
+	for _, o := range objects {
+		// Only plain, auto-sized pages. The first page in a shared
+		// note owns the label and determines the size of the whole row.
+		if o.Shape.Value == d2target.ShapePage && o.IsSequenceDiagramNote() && !o.SequenceNoteContinuation &&
+			o.WidthAttr == nil && o.HeightAttr == nil && o.Icon == nil && o.Attributes.LabelPosition == nil {
+			add(o.Text(), o.Style.Font, nil, o)
+		}
+	}
+	if len(labels) == 0 {
 		return nil
 	}
 	// Premeasured callers can supply runs as well as entire messages. Only
@@ -113,11 +123,11 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 	}
 	trial := func(limit int, finish bool) (int64, error) {
 		reset()
-		for i := range messages {
+		for i := range labels {
 			if err := ctx.Err(); err != nil {
 				return 0, err
 			}
-			messages[i].wrap(limit, finish)
+			labels[i].wrap(limit, finish)
 		}
 		return layout()
 	}
@@ -146,14 +156,22 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 	}
 	// A message crossing several lanes can spend the space already reserved
 	// between its endpoints without pushing those participants apart.
-	for i := range messages {
-		e := messages[i].edge
+	for i := range labels {
+		m := &labels[i]
+		if o := m.note; o != nil {
+			// A shared note can already be wider than its text because
+			// the outer actors determine its bounds.
+			padding, _ := notePadding(o)
+			m.room = int(o.Width-padding) - d2graph.INNER_LABEL_PADDING
+			continue
+		}
+		e := m.edge
 		if e.WrappedLabel == "" || len(e.Route) != 2 {
 			continue
 		}
 		run := e.Route[1].X - e.Route[0].X
 		candidate := *e
-		messages[i].room = sort.Search(upper, func(w int) bool {
+		m.room = sort.Search(upper, func(w int) bool {
 			candidate.LabelDimensions.Width = w + 1
 			return messageLabelRun(&candidate, run < 0, 0, 0) > math.Abs(run)
 		})
@@ -223,7 +241,9 @@ func beforeLayout(g *d2graph.Graph) func() {
 	}
 }
 
-type messageLines struct {
+type sequenceLines struct {
+	text      d2target.MText
+	note      *d2graph.Object
 	edge      *d2graph.Edge
 	lines     []string
 	words     [][]int
@@ -280,26 +300,33 @@ func cjk(r rune) bool {
 	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
 }
 
-func (m *messageLines) measure(s string, first bool) d2target.TextDimensions {
-	t := m.edge.Text()
-	t.Text = s
-	if first && !d2target.IsSequenceBadge(m.edge.SequenceNumberStyle) {
-		t.Text = d2target.NumberedCaption(m.edge.SequenceNumber, s)
-	}
-	return *d2graph.GetTextDimensions(m.opts.MeasuredTexts, m.opts.Ruler, t, m.font)
+func notePadding(o *d2graph.Object) (float64, float64) {
+	x, y := shape.NewPage(o.Box).GetDefaultPadding()
+	extraX, extraY := o.LabelDecorationPadding(shape.PAGE_TYPE)
+	return x + extraX, y + extraY
 }
 
-func (m *messageLines) wrap(limit int, finish bool) {
-	e := m.edge
+func (m *sequenceLines) measure(s string, first bool) d2target.TextDimensions {
+	t := m.text
+	t.Text = s
+	if e := m.edge; e != nil && first && !d2target.IsSequenceBadge(e.SequenceNumberStyle) {
+		t.Text = d2target.NumberedCaption(e.SequenceNumber, s)
+	}
+	return *d2graph.GetTextDimensions(m.opts.MeasuredTexts, m.opts.Ruler, &t, m.font)
+}
+
+func (m *sequenceLines) wrap(limit int, finish bool) {
 	if finish {
 		limit = max(limit, m.room)
 	}
-	if e.LabelDimensions.Width <= limit {
+	if m.text.Dimensions.Width <= limit {
 		return
 	}
-	// A badge has its own column alongside every line. Inline numbers
-	// consume text width only on the first line of the message.
-	limit -= e.SequenceNumberWidth
+	// A badge occupies its own column alongside every line. Inline
+	// numbers consume text width only on the first line.
+	if m.edge != nil {
+		limit -= m.edge.SequenceNumberWidth
+	}
 	var result []string
 	for i := range m.lines {
 		// Balance short captions. Keep longer paragraphs on the bounded
@@ -313,20 +340,29 @@ func (m *messageLines) wrap(limit int, finish bool) {
 			result = append(result, m.splitLine(i, limit)...)
 		}
 	}
-	if s := strings.Join(result, "\n"); s != e.Label.Value {
-		e.WrappedLabel = s
-		e.LabelDimensions = m.measure(s, true)
-		if e.SequenceNumberWidth > 0 {
-			_, height := d2target.SequenceBadgeSize(e.SequenceNumber, e.Text().FontSize, true)
-			e.LabelDimensions.Width += e.SequenceNumberWidth
-			e.LabelDimensions.Height = max(e.LabelDimensions.Height, height)
-		}
+	s := strings.Join(result, "\n")
+	if s == m.text.Text {
+		return
+	}
+	dims := m.measure(s, true)
+	if o := m.note; o != nil {
+		o.WrappedLabel, o.LabelDimensions = s, dims
+		x, y := notePadding(o)
+		o.SizeToContent(float64(dims.Width+d2graph.INNER_LABEL_PADDING), float64(dims.Height+d2graph.INNER_LABEL_PADDING), x, y)
+		return
+	}
+	e := m.edge
+	e.WrappedLabel, e.LabelDimensions = s, dims
+	if e.SequenceNumberWidth > 0 {
+		_, height := d2target.SequenceBadgeSize(e.SequenceNumber, m.text.FontSize, true)
+		e.LabelDimensions.Width += e.SequenceNumberWidth
+		e.LabelDimensions.Height = max(e.LabelDimensions.Height, height)
 	}
 }
 
 // Prefer the fewest lines, then the least variation in line width. At a
 // fixed line count the sum of squared widths penalizes short final lines.
-func (m *messageLines) balance(i, limit int) []string {
+func (m *sequenceLines) balance(i, limit int) []string {
 	line, ends := m.lines[i], m.words[i]
 	type cost struct {
 		rows, next int
@@ -368,12 +404,12 @@ func (m *messageLines) balance(i, limit int) []string {
 	return result
 }
 
-func (m *messageLines) runWidth(i, start, end int) int {
+func (m *sequenceLines) runWidth(i, start, end int) int {
 	s := strings.TrimRight(m.lines[i][start:end], " \t")
 	return m.measure(s, i == 0 && start == 0).Width
 }
 
-func (m *messageLines) splitLine(i, limit int) []string {
+func (m *sequenceLines) splitLine(i, limit int) []string {
 	line, ends := m.lines[i], m.words[i]
 	var result []string
 	start := 0

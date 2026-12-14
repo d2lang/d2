@@ -64,8 +64,8 @@ func (d *diagram) captionObstacles() (obstacles []captionObstacle, fixed []bound
 			// live actor's actual header, leaving the space between them free.
 			for _, a := range it.repeats {
 				b := objectBounds(a)
-				dy := it.y - a.Center().Y
-				b.minY, b.maxY = b.minY+dy, b.maxY+dy
+				half := b.halfHeight()
+				b.minY, b.maxY = it.y-half, it.y+half
 				fixed = append(fixed, b)
 				obstacles = append(obstacles, captionObstacle{b, i, 0})
 			}
@@ -383,30 +383,56 @@ func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []capt
 	return extra > 0
 }
 
-// Center the caption on the dotted line unless it would mask an active
-// bar. Try the two standard off-center positions before growing a lane.
-func (d *diagram) separatorPosition(e *d2graph.Edge) label.Position {
+// Center the complete caption, then use free sections of the wire to
+// preserve uninterrupted activation bars. Only waits can widen a lane.
+func (d *diagram) automaticMessagePosition(it *item, preferred label.Position) label.Position {
+	e := it.edge
 	size := messageIconSize(e)
 	// The icon is always to the left of the text, even when the route
 	// runs right to left. Locate the pair first, then shift the text.
 	width := float64(e.LabelDimensions.Width)
-	if width == 0 && (size == 0 || e.IconPosition != nil) {
-		return label.InsideMiddleCenter
+	iconOnly := e.Label.Value == "" && e.SequenceNumber == 0
+	if iconOnly && (size == 0 || e.IconPosition != nil) {
+		return preferred
 	}
 	shift := 0.
-	if width > 0 && size > 0 {
+	if !iconOnly && size > 0 {
 		shift = (size + d2target.CONNECTION_ICON_LABEL_GAP) / 2
 	}
 	a, b := e.Route[0], e.Route[1]
 	left, right := min(a.X, b.X), max(a.X, b.X)
-	// Keep a visible stretch of dots between the padded label and each bar.
-	const separatorPadding = 16.
-	half := max(size, width+2*shift)/2 + separatorPadding
-	height := max(size, float64(e.LabelDimensions.Height))/2 + label.PADDING
-	top, bottom := a.Y-height, a.Y+height
+	mid := (left + right) / 2
+	wait := e.IsSequenceSeparator()
+	position := func(x float64, pos label.Position) label.Position {
+		if shift == 0 && pos != label.Unset {
+			return pos
+		}
+		fraction := (x + shift - a.X) / (b.X - a.X)
+		e.LabelPercentage = &fraction
+		if wait || iconOnly {
+			return label.UnlockedMiddle
+		}
+		return label.UnlockedTop
+	}
 	lo, hi := d.rank[d.owner[e.Src]], d.rank[d.owner[e.Dst]]
 	if lo > hi {
 		lo, hi = hi, lo
+	}
+	if it.drop != 0 || len(d.spans) == 0 || hi-lo < 2 && len(d.spanShift) == 0 {
+		return position(mid, preferred)
+	}
+	// Preserve the label mask and its padding. Leave a visible stretch
+	// of dots on both sides of a wait, even with an icon but no text.
+	half := max(size, width+2*shift) / 2
+	top, bottom := a.Y-it.above, a.Y
+	if wait || iconOnly {
+		height := max(size, float64(e.LabelDimensions.Height))/2 + label.PADDING
+		top, bottom = a.Y-height, a.Y+height
+	}
+	if wait {
+		half += 16
+	} else {
+		half += label.PADDING + 2
 	}
 	type bar struct {
 		left, right float64
@@ -415,20 +441,17 @@ func (d *diagram) separatorPosition(e *d2graph.Edge) label.Position {
 	var bars []bar
 	for _, s := range d.spans {
 		lane := d.rank[d.owner[s]]
-		if lane > lo && lane < hi && s.TopLeft.Y < bottom && s.TopLeft.Y+s.Height > top {
-			bars = append(bars, bar{s.TopLeft.X, s.TopLeft.X + s.Width, lane})
+		// A sibling or enclosing bar on an endpoint's own lane can also
+		// project onto the open part of the wire. Clip it to that run.
+		if lane >= lo && lane <= hi && s.TopLeft.Y < bottom && s.TopLeft.Y+s.Height > top {
+			x0, x1 := max(left, s.TopLeft.X), min(right, s.TopLeft.X+s.Width)
+			if x0 < x1 {
+				bars = append(bars, bar{x0, x1, lane})
+			}
 		}
 	}
-	if len(bars) == 0 && shift == 0 {
-		return label.InsideMiddleCenter
-	}
-	position := func(x float64, pos label.Position) label.Position {
-		if shift == 0 && pos != label.UnlockedMiddle {
-			return pos
-		}
-		fraction := (x + shift - a.X) / (b.X - a.X)
-		e.LabelPercentage = &fraction
-		return label.UnlockedMiddle
+	if len(bars) == 0 {
+		return position(mid, preferred)
 	}
 	clear := func(x float64) bool {
 		if x-half < left || x+half > right {
@@ -441,32 +464,46 @@ func (d *diagram) separatorPosition(e *d2graph.Edge) label.Position {
 		}
 		return true
 	}
-	if x := (left + right) / 2; clear(x) {
-		return position(x, label.InsideMiddleCenter)
+	if clear(mid) {
+		return position(mid, preferred)
 	}
-	if x := left + label.RIGHT_LABEL_POSITION*(right-left); clear(x) {
-		return position(x, label.InsideMiddleRight)
+	if wait {
+		if x := left + label.RIGHT_LABEL_POSITION*(right-left); clear(x) {
+			return position(x, label.InsideMiddleRight)
+		}
+		if x := left + label.LEFT_LABEL_POSITION*(right-left); clear(x) {
+			return position(x, label.InsideMiddleLeft)
+		}
 	}
-	if x := left + label.LEFT_LABEL_POSITION*(right-left); clear(x) {
-		return position(x, label.InsideMiddleLeft)
-	}
-	// Unequal or narrow lanes can leave no usable quarter point. Fit the
-	// label in the widest opening and reserve only the missing distance on
-	// the same reflow used for activation captions.
+	// Use the nearest opening wide enough for a message. For a wait,
+	// maximize the visible dotted run and reserve any missing space.
 	sort.Slice(bars, func(i, j int) bool { return bars[i].left < bars[j].left })
 	start := bar{left, left, lo}
 	before, after := start, start
+	nearest := math.Inf(1)
 	for _, next := range append(bars, bar{right, right, hi}) {
-		if next.left-start.right >= after.left-before.right {
+		room := next.left - start.right
+		if wait && room >= after.left-before.right {
 			before, after = start, next
+		} else if !wait && room >= 2*half {
+			x := (next.left + start.right) / 2
+			if math.Abs(x-mid) <= math.Abs(nearest-mid) {
+				nearest = x
+			}
 		}
 		if next.right > start.right {
 			start = next
 		}
 	}
+	if !wait {
+		if math.IsInf(nearest, 1) {
+			return position(mid, preferred)
+		}
+		return position(nearest, label.Unset)
+	}
 	if missing := 2*half - (after.left - before.right); missing > 0 && before.lane < after.lane {
 		distance := d.lanes[after.lane].Center().X - d.lanes[before.lane].Center().X
 		d.laneGaps = append(d.laneGaps, laneConstraint{before.lane, after.lane, distance + missing})
 	}
-	return position((before.right+after.left)/2, label.UnlockedMiddle)
+	return position((before.right+after.left)/2, label.Unset)
 }

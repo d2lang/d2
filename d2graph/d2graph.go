@@ -235,6 +235,8 @@ type Object struct {
 	// SequenceBoundary distinguishes a create/delete endpoint from an ordinary
 	// activation after the compiler has resolved references and quoting.
 	SequenceBoundary bool `json:"sequenceBoundary,omitempty"`
+	// WrappedLabel preserves display-only breaks without changing the note's source text.
+	WrappedLabel string `json:"wrappedLabel,omitempty"`
 	// An unlabeled page extending the previous note is still addressable by ID.
 	SequenceNoteContinuation bool `json:"sequenceNoteContinuation,omitempty"`
 	// Retain the scalar identity and its value so a later author edit, even
@@ -1505,6 +1507,24 @@ func (obj *Object) GetDefaultSize(mtexts []*d2target.MText, ruler *textmeasure.R
 	return &dims, nil
 }
 
+// LabelDecorationPadding is the room an auto-sized shape reserves for
+// an icon, link or tooltip, in addition to its ordinary shape padding.
+// Recompute it when line wrapping changes the measured label height.
+func (obj *Object) LabelDecorationPadding(shapeType string) (x, y float64) {
+	switch shapeType {
+	case shape.TABLE_TYPE, shape.CLASS_TYPE, shape.CODE_TYPE:
+		return 0, 0
+	}
+	if obj.Icon != nil && shapeType != shape.TEXT_TYPE {
+		y = float64(obj.LabelDimensions.Height + INNER_LABEL_PADDING)
+		x = y
+	}
+	if obj.Link != nil && obj.Tooltip != nil {
+		x += 64
+	}
+	return x, y
+}
+
 // resizes the object to fit content of the given width and height in its inner box with the given padding.
 // this accounts for the shape of the object, and if there is a desired width or height set for the object
 func (obj *Object) SizeToContent(contentWidth, contentHeight, paddingX, paddingY float64) {
@@ -2236,38 +2256,15 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			// the measured name, including multiline and custom font sizes.
 			paddingX, paddingY = 32, 11
 		}
+		extraX, extraY := obj.LabelDecorationPadding(shapeType)
+		paddingX += extraX
+		paddingY += extraY
 		if desiredWidth != 0 {
-			paddingX = 0.
+			paddingX = 0
 		}
 		if desiredHeight != 0 {
-			paddingY = 0.
+			paddingY = 0
 		}
-
-		// give shapes with icons extra padding to fit their label
-		if obj.Icon != nil {
-			switch shapeType {
-			case shape.TABLE_TYPE, shape.CLASS_TYPE, shape.CODE_TYPE, shape.TEXT_TYPE:
-			default:
-				labelHeight := float64(labelDims.Height + INNER_LABEL_PADDING)
-				// Evenly pad enough to fit label above icon
-				if desiredWidth == 0 {
-					paddingX += labelHeight
-				}
-				if desiredHeight == 0 {
-					paddingY += labelHeight
-				}
-			}
-		}
-		if desiredWidth == 0 {
-			switch shapeType {
-			case shape.TABLE_TYPE, shape.CLASS_TYPE, shape.CODE_TYPE:
-			default:
-				if obj.Link != nil && obj.Tooltip != nil {
-					paddingX += 64
-				}
-			}
-		}
-
 		obj.SizeToContent(contentBox.Width, contentBox.Height, paddingX, paddingY)
 	}
 	for _, edge := range g.Edges {

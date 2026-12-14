@@ -1653,6 +1653,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 		linkAttrs = []svg.Attribute{svg.Attr("aria-label", targetShape.Label)}
 	}
 	closeLink := openShapeLink(writer, targetShape, linkAttrs...)
+	targetShape.Label = targetShape.VisualLabel()
 	// this clipPath must be defined outside `g` element
 	if targetShape.BorderRadius != 0 && (targetShape.Type == d2target.ShapeClass || targetShape.Type == d2target.ShapeSQLTable) {
 		fmt.Fprint(writer, clipPathForBorderRadius(resourceHash, targetShape))
