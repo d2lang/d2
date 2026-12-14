@@ -85,6 +85,17 @@ func sequenceDescription(g *d2graph.Graph) string {
 			}
 		}
 		if branch != nil && branch != prior {
+			// Read the author's question once, before the first alternative.
+			// An unnamed frame has only its internal ID.
+			if (prior == nil || prior.Parent != branch.Parent) && branch.Parent.SequenceDecisionTitle {
+				if title := spokenLabel(branch.Parent.Label.Value); title != "" {
+					out.WriteString(title)
+					if last, _ := utf8.DecodeLastRuneInString(title); !strings.ContainsRune(".?!:…。？！", last) {
+						out.WriteByte('.')
+					}
+					out.WriteByte(' ')
+				}
+			}
 			label := spokenGuard(branch.Label.Value)
 			if label == "" {
 				return ""

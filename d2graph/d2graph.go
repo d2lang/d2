@@ -241,6 +241,9 @@ type Object struct {
 	WrappedLabel string `json:"wrappedLabel,omitempty"`
 	// An unlabeled page extending the previous note is still addressable by ID.
 	SequenceNoteContinuation bool `json:"sequenceNoteContinuation,omitempty"`
+	// SequenceDecisionTitle distinguishes a spoken title from a fallback ID
+	// while building the pre-layout accessibility description.
+	SequenceDecisionTitle bool `json:"-"`
 	// SequencePath preserves an imported timeline item's address before its actor is hoisted.
 	SequencePath []string `json:"sequencePath,omitempty"`
 	// Retain the scalar identity and its value so a later author edit, even

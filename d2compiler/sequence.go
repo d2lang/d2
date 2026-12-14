@@ -543,6 +543,9 @@ func (c *compiler) compileSequenceDiagrams(g, base *d2graph.Graph) {
 		if len(c.sequenceScopes) == 0 {
 			continue
 		}
+		if obj.Sequence != nil && obj.Sequence.Branched {
+			obj.SequenceDecisionTitle = c.hasExplicitLabel(&obj.Attributes)
+		}
 		if obj.IsSequenceDiagramBranch() && obj.Label.Value != "" && obj.Language == "" &&
 			!(strings.HasPrefix(obj.Label.Value, "[") && strings.HasSuffix(obj.Label.Value, "]")) {
 			obj.Label.Value = "[" + obj.Label.Value + "]"

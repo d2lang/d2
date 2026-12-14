@@ -23,7 +23,7 @@ result: Result {
   ok: Approved {shop <- bank: Hold H7}
   no: Declined {bank -> shop: Try again}
 }`
-	const want = "Shop sends “Authorize $40” to Bank. Wait 2 seconds. If approved, Bank sends “Hold H7” to Shop. If declined, Bank sends “Try again” to Shop."
+	const want = "Shop sends “Authorize $40” to Bank. Wait 2 seconds. Result. If approved, Bank sends “Hold H7” to Shop. If declined, Bank sends “Try again” to Shop."
 	d, _, _ := sequenceAtWidth(t, src, CompileOptions{})
 	require.Equal(t, want, d.SequenceDescription)
 	data, err := json.Marshal(d)
@@ -108,7 +108,7 @@ check: Owner {
 }
 API -> Vault: Close`
 	d, _, _ := sequenceAtWidth(t, src, CompileOptions{})
-	require.Equal(t, "If User == owners[0], API sends “Unlock” to Vault, then Vault sends “Key” to API. Otherwise, API sends “Log denial” to Vault. After either outcome, API sends “Close” to Vault.", d.SequenceDescription)
+	require.Equal(t, "Owner. If User == owners[0], API sends “Unlock” to Vault, then Vault sends “Key” to API. Otherwise, API sends “Log denial” to Vault. After either outcome, API sends “Close” to Vault.", d.SequenceDescription)
 	d, _, _ = sequenceAtWidth(t, src+"\nvars.d2-config.description: Check ownership", CompileOptions{})
 	require.Empty(t, d.SequenceDescription)
 	require.Equal(t, "Check ownership", d.Config.Description)
@@ -122,4 +122,35 @@ result: {
 }
 A -- B: Wait 5s`, CompileOptions{Title: "Status"})
 	require.Equal(t, "If API, A sends “Done” to B. If IsPending, wait 1s, then A sends “Retry” to B. If Status[1] == 403, A sends “Log” to B, then wait 2s. After the decision, wait 5s.", d.SequenceDescription)
+}
+
+func TestSequenceDecisionTitles(t *testing.T) {
+	const src = `shape: sequence-diagram
+Shop -> Bank: Verify
+result: Card valid? {
+  shape: edge-group {branched: true}
+  approved: Yes {Bank -> Shop: Accept}
+  declined: No {Bank -> Shop: Decline}
+}
+internal: {
+  label: PIN correct?
+  shape: edge-group {branched: true}
+  yes: Yes {Bank -> Shop: Unlock}
+  no: No {Bank -> Shop: Retry}
+}`
+	compile := func(source string) string {
+		t.Helper()
+		d, _, _ := sequenceAtWidth(t, source, CompileOptions{Title: "Checkout"})
+		return d.SequenceDescription
+	}
+	const want = "Shop sends “Verify” to Bank. Card valid? If yes, Bank sends “Accept” to Shop. If no, Bank sends “Decline” to Shop. The paths rejoin. PIN correct? If yes, Bank sends “Unlock” to Shop. If no, Bank sends “Retry” to Shop."
+	require.Equal(t, want, compile(src))
+	for _, title := range []string{"result", "カードは有効？", ""} {
+		spoken := title
+		if title == "result" {
+			spoken += "."
+		}
+		require.Equal(t, strings.Replace(want, "Card valid? If", strings.TrimSpace(spoken+" If"), 1), compile(strings.Replace(src, "Card valid?", title, 1)))
+	}
+	require.Empty(t, compile(strings.Replace(src, "Card valid?", strings.Repeat("x", 600), 1)))
 }

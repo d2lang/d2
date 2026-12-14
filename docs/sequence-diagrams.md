@@ -399,6 +399,10 @@ gets a number or advances the counter, even with a custom style or an empty labe
 
 For a pause on just one lifeline, use the same actor at both ends.
 If you add an icon, D2 centers the icon and caption together on the lifeline.
+When two operations on the same actor overlap, name the one that pauses.
+For example, `API.pay -- API.pay: Wait 2s` puts the wait beside the Pay
+bar while Refund continues. Use `API -- API` to pause the whole actor.
+
 In this [report example](examples/sequence-v2/local-wait.d2), the app
 waits while the service builds the report. The two actions share one
 row. Only the self-call gets a number.
@@ -582,6 +586,18 @@ before the cross. D2 checks this during layout, when it knows the height
 of the loop. Use a [lost message](#lost-messages) for a job that never
 reaches the worker.
 
+A sender can retire while its last message travels. Here Pool retires
+Worker halfway through delivery. The retirement arrow approaches from
+the other side and the cross clears the outgoing message. Client must
+stay alive until the result arrives.
+
+```d2
+shape: sequence-diagram
+Client; Worker; Pool
+Worker -> Client: Result {height: 180; vertical-gap: -90}
+Pool -> Worker.delete: Retire
+```
+
 Numbering counts each of these messages once. Checkpoints and mirrored headers
 only repeat actors that are alive at that point.
 
@@ -624,13 +640,15 @@ either end of the note. A message or other timeline item between the pages
 keeps them separate, as does a frame or branch boundary.
 
 The first page supplies the text and style. The last explicit `vertical-gap`
-applies after the whole note. If a scenario or step hides the first actor,
-the remaining pages keep the original text, style, link and tooltip.
+applies after the whole note. If a scenario or step hides the first actor
+or removes only its page with `suspend` or `null`, the remaining pages
+keep the original text, style, link and tooltip.
 Override these on the first visible page, or use `link: null` or
 `tooltip: null` there to remove an inherited action.
 
 A page with `style.opacity: 0` still reserves its row. The lifeline
-continues through that space and the page adds no printed footnotes.
+continues through that space. The invisible page takes no clicks or keyboard
+focus and adds no printed footnotes. A partially visible page keeps its links.
 
 To keep two notes separate, give each a label
 or use different IDs. A second page with its own icon, annotation, tooltip,
@@ -690,6 +708,9 @@ message reads as `1. Pay now`.
 For a message with only an icon, set `shape.numbered: false` on the diagram
 and omit the message caption. D2 leaves room for the icon at its
 `icon.near` position, including inside a message group.
+
+Plain message and wait links keep their underline and use the caption
+color from the theme or an explicit `style.font-color`.
 
 ## Spacing
 
@@ -759,6 +780,10 @@ use the same width target. D2 leaves room for the numbered marker and
 wraps the text between words. A long URL can still require a wider
 column. The link destination and original tooltip stay intact.
 
+In a PNG, a message tooltip appears under its step number and caption.
+For a wait or an unnumbered message, the heading names the participants.
+Repeated identical calls also show which occurrence owns the tooltip.
+
 Set spacing on the sequence diagram:
 
 - `horizontal-gap` controls the space between actors.
@@ -782,6 +807,10 @@ Messages on one row can meet at a participant. Their wires must occupy
 different segments, and a note, event, single-actor wait, or repeated header
 needs a free lane.
 Opening or closing a frame always starts a new row.
+
+When a quick reply would put its caption on the request arrow, D2 tries
+the other side of the reply. The requested gap stays the same. An explicit
+`label.near` takes precedence.
 
 A lost message can share a row with another wire beyond its cross.
 For example, if Ping stops before Hub, Sync can start at Hub on the same
@@ -958,7 +987,14 @@ first mentioned inside a frame or branch. An existing-message selector such as
 across those frames. A selector written inside a frame keeps its local scope.
 Use `frame.(a -> b)[0]` to address a specific message there.
 
-## Terminal titles and footers
+## Terminal output
+
+ASCII and Unicode output keep arrows at distinct times on separate rows
+when rounding would draw one over the other. Disjoint simultaneous calls
+can still share a row. Branch conditions have room inside their frame,
+including both brackets, even with a narrow `horizontal-gap`.
+
+### Terminal titles and footers
 
 Place a standalone `text` shape above or below the exchange. Both Unicode
 and standard ASCII output include its text at the chosen anchor.
@@ -979,12 +1015,14 @@ the messages in order, including the direction, waits and alternative
 outcomes. In the [card check](examples/sequence-v2/card-check.d2), the
 accessible name is **Card check** and the separate description reads
 
-> Shop sends “Authorize $40” to Bank. Wait 2 seconds. If approved, Bank sends “Hold H7” to Shop. If declined, Bank sends “Try again” to Shop.
+> Shop sends “Authorize $40” to Bank. Wait 2 seconds. Result. If approved, Bank sends “Hold H7” to Shop. If declined, Bank sends “Try again” to Shop.
 
 A local wait names the participant. For example, `Client -- Client: 2 seconds`
 reads “Client waits 2 seconds.” A wait across participants keeps the neutral
 wording in the card check above.
 
+An explicit decision title such as `Card valid?` is read once before
+the first alternative. An unnamed decision skips the internal frame ID.
 For a branch with multiple actions, the description keeps them under the
 same condition. It preserves expressions such as `User == owners[0]` and
 introduces the first shared action after two branches with “After either

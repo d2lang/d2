@@ -245,6 +245,37 @@ test("the ordered SVG description survives serialization and accepts an override
   }
 }, 20000);
 
+test("decision titles and visible links survive a sequence round trip", async () => {
+  const d2 = new D2();
+  try {
+    const { diagram, renderOptions } = await d2.compile(
+      `shape: sequence-diagram
+API.hold: Manual review {shape: page; style.opacity: 0; link: https://example.org/audit}
+API -> User: Receipt {link: https://example.org/receipt; style.font-color: "#ffecb8"}`,
+      { themeID: 200 },
+    );
+    const svg = await d2.render(JSON.parse(JSON.stringify(diagram)), renderOptions);
+    expect(svg).not.toContain("https://example.org/audit");
+    expect(svg).toContain("https://example.org/receipt");
+    expect(svg).toMatch(/<text [^>]*fill="#ffecb8"[^>]*text-underline[^>]*>Receipt<\/text>/);
+
+    const decision = await d2.compile(
+      `shape: sequence-diagram
+result: Card valid? {
+  shape: edge-group {branched: true}
+  approved: Yes {Bank -> Shop: Accept}
+  declined: No {Bank -> Shop: Decline}
+}`,
+      { title: "Checkout" },
+    );
+    expect(decision.diagram.sequenceDescription).toBe(
+      "Card valid? If yes, Bank sends “Accept” to Shop. If no, Bank sends “Decline” to Shop.",
+    );
+  } finally {
+    await d2.dispose();
+  }
+}, 20000);
+
 test("overlapping deliveries keep send order and share an exact ACK turnaround", async () => {
   const d2 = new D2();
   try {
