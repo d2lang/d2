@@ -31,6 +31,18 @@ test("sequenceWidth wraps prose during compilation and preserves the source labe
     );
     expect(width(await d2.render(diagram, renderOptions))).toBeLessThanOrEqual(360);
     expect(width(await d2.renderSVG(input))).toBeGreaterThan(360);
+    const shared = `shape: sequence-diagram
+Shop -> Bank: Reserve
+Shop.expiry: ${label} {shape: page}
+Bank.expiry: {shape: page}`;
+    const fitted = await d2.compile(shared, { sequenceWidth: 320 });
+    const notes = fitted.diagram.shapes.filter((s) => s.sequenceRole === "note");
+    expect(notes).toHaveLength(1);
+    expect(notes[0].label).toBe(label);
+    expect(notes[0].wrappedLabel).toContain("\n");
+    expect(
+      width(await d2.render(fitted.diagram, fitted.renderOptions))
+    ).toBeLessThanOrEqual(320);
     for (const sequenceWidth of [0, -1, 12.5, NaN, Infinity]) {
       const result = await d2.compile(input, { sequenceWidth }).catch((err) => err);
       expect(result.message).toBe("sequenceWidth must be a positive integer");

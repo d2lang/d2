@@ -139,7 +139,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	if err != nil {
 		return err
 	}
-	if _, err := ms.Opts.Int64("D2_SEQUENCE_WIDTH", "sequence-width", "", 0, "wrap standalone sequence-diagram messages to fit this width in pixels, including padding"); err != nil {
+	if _, err := ms.Opts.Int64("D2_SEQUENCE_WIDTH", "sequence-width", "", 0, "fit standalone sequence diagrams to this pixel width including padding by wrapping messages and notes"); err != nil {
 		return err
 	}
 	if ms.Env.Getenv("D2_SEQUENCE_WIDTH") == "" {

@@ -30,7 +30,7 @@ type CompileOptions struct {
 	// When nil and ctx has no logger attached, internal logging is silent.
 	Logger *slog.Logger
 	// SequenceWidth is a preferred maximum width in unscaled pixels, including
-	// padding, for standalone v2 sequences. Nil keeps natural message widths.
+	// padding, for standalone v2 sequences. Nil keeps natural message and note widths.
 	// An unachievable width produces a warning and leaves all text legible.
 	SequenceWidth *int64
 	// AnimateDuration overrides the root animate-duration, in milliseconds.
