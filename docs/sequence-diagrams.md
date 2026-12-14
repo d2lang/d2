@@ -79,6 +79,11 @@ more room than the actors and messages already occupy. Groups use a bold
 title and a borderless theme fill by default. Set `style.stroke-width: 2`
 for an outline or `style.bold: false` for a regular-weight title.
 
+On both actor groups and message groups, `icon` puts a small icon next to
+the title. For example, add `icon: ./shop.svg` inside the Shop group.
+An icon without a title sits above the contents. Set `icon.near` to place
+the icon independently.
+
 ## Message groups
 
 Use `shape: edge-group` to put a box and label around a sequence of messages:
@@ -97,7 +102,9 @@ groups do not add a namespace to their message endpoints. Groups can nest; mark
 each nested message group with `shape: edge-group` too. Keep each frame’s
 timeline items together. A reopened group can add a message while the group is
 still consecutive. After an outside item, it can still edit an earlier message.
-The layout sets each frame’s width from the participants it covers.
+The frame covers its participants. If its title needs more room, D2 widens
+the frame around them and makes space between neighboring lifelines so
+the frame stays clear of unrelated actors.
 
 Indexed message overrides still use the group that defines the message. For
 example, `handshake.(alice -> bob)[0].style.stroke: blue` styles the first message
@@ -234,6 +241,9 @@ Service -> App: Ready {style.stroke-dash: 3}
 The defaults are `style.stroke-dash: 2`, `style.stroke-width: 1`,
 `style.font-size: 16` and `style.bold: true`. Explicit settings, classes and
 globs can override each one. Set `label.near` to fix the caption position.
+On a wait such as `App -- Bank: Pending {icon.shape: diamond}`, D2 keeps
+the icon and text together in a clear stretch of the dotted line.
+
 For example, to draw the earlier solid style on every undirected message,
 place this rule inside the sequence diagram.
 
@@ -311,6 +321,9 @@ near either end. An explicit `label.near` fixes its position. An inside position
 such as `top-left`, widens the bar to fit its label. If a message connects
 to a narrower bar inside it, D2 can move the message caption along the
 visible part of the arrow to keep the pinned label clear.
+For a pinned middle caption, D2 can open a gap between rows to clear a
+crossing message, nested span, or wait. Explicit gaps and span heights
+take precedence.
 
 ```d2
 shape: sequence-diagram
@@ -323,13 +336,17 @@ Messages connect actors or spans. A note, event, or actor repeat cannot be a
 message endpoint; connect to its actor instead. To attach a message to an
 active bar, use the span's full name. Using the actor's name attaches it to the
 lifeline. A note moves beside a bar when the two occupy the same row.
+Use `API.name.check: Name valid {shape: page}` to keep the note beside
+the `API.name` bar when several spans are active. A note directly on the
+actor, such as `API.check`, can use free space on either side of the bars.
 
 ### Creating and deleting an actor
 
 Send a message to `Worker.create` to place the Worker header on that row.
 Send a message to `Worker.delete` to end the lifeline with a cross. The lane
 keeps its horizontal position. The actor can use ordinary activation spans
-while it is alive.
+while it is alive. If an outside label faces the incoming creation arrow,
+the arrow stops before the label.
 
 ```d2
 shape: sequence-diagram
@@ -461,6 +478,8 @@ Plain rectangular participants use the theme fill, gently rounded corners
 and a 1.5-pixel outline. A single-line header fits its name in 34 pixels
 of height and uses 16-pixel bold type. Set `width`, `height` or
 `style.font-size` on a participant to adjust its header.
+When actors have different heights, D2 centers their headers vertically
+in both the opening row and the mirrored row, including outside labels.
 
 Directed message captions use upright 18-pixel type. A solid message uses
 the theme's primary text color. To draw a reply with an open arrowhead and
@@ -469,6 +488,8 @@ direction works. An explicit arrowhead or `style.font-color` takes precedence.
 For example, `target-arrowhead.shape: triangle` keeps a solid tip on `a -> b`.
 Ordinary message rows are 46 pixels apart by default, with extra room for
 wrapped labels and self-calls.
+On a horizontal message, a caption and an arrowhead label on opposite
+sides of the line can share the same horizontal space.
 
 To fit a documentation column, request a width when compiling a standalone
 sequence. The width includes outer padding and is measured before scaling.
@@ -480,10 +501,11 @@ d2 --sequence-width 640 export.d2 export.svg
 In Go, set `CompileOptions.SequenceWidth` to a pointer to a positive `int64`.
 In D2.js, pass `{ sequenceWidth: 640 }` to `compile` or `renderSVG`.
 The CLI also accepts `D2_SEQUENCE_WIDTH`. With no target, D2 uses natural
-message widths. When space is tight it adds line breaks to plain messages,
-keeping the font size, authored breaks and code intact. If the content still
-needs more room, D2 warns and keeps the wider layout. Compile again for a
-different column width.
+message widths. With a target, D2 first reduces unused space between actors
+unless you set `horizontal-gap` or `grid-gap`. If necessary, it then adds line
+breaks to plain messages, keeping the font size, authored breaks and code
+intact. If the content still needs more room, D2 warns and keeps the wider
+layout. Compile again for a different column width.
 
 Set spacing on the sequence diagram:
 
