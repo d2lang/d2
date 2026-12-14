@@ -137,6 +137,12 @@ func (p *plan) attachment(o, peer *d2graph.Object, side string, column *int) (*g
 }
 
 func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
+	if p.refine {
+		for _, h := range p.owners {
+			p.planLanes(h.sides["right"], g.Objects)
+			p.planLanes(h.sides["bottom"], g.Objects)
+		}
+	}
 	// The layout engine has already routed the ordinary connections.
 	// Include those tracks alongside the port connections as they are laid.
 	routed := make([]*d2graph.Edge, 0, len(g.Edges))
@@ -334,7 +340,16 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 				continue
 			}
 		}
-		e.Route = route(start, end, from, to, obstacles, sockets, existing)
+		e.Route = nil
+		if p.refine && from == opposite(to) && pCount == 1 {
+			e.Route = p.directWire(e, from, start, end, obstacles, sockets, existing)
+			if e.Route == nil {
+				e.Route = p.bentWire(e, from, start, end, obstacles, sockets, existing)
+			}
+		}
+		if e.Route == nil {
+			e.Route = route(start, end, from, to, obstacles, sockets, existing)
+		}
 		// The visibility grid works on bounding boxes. Extend the final
 		// run to the actual outline of e.g. a hexagon or parallelogram.
 		traceEndpoint(e.Src, e.Route[0], e.Route[1])

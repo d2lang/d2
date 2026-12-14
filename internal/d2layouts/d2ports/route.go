@@ -30,12 +30,17 @@ func straightRoute(start, end *geo.Point, from, to int, inset float64, obstacles
 	if a+inset >= b-inset || u != v {
 		return nil
 	}
-	var penalty [2]float64
-	routeCosts(penalty[:], []float64{a + inset, b - inset}, []float64{u}, from >= 2, obstacles, sockets, existing)
-	if penalty[0] != 0 {
+	if !clearTrack(a+inset, b-inset, u, from >= 2, obstacles, sockets, existing) {
 		return nil
 	}
 	return []*geo.Point{start, end}
+}
+
+// Use the same clearance and crossing costs as a grid edge.
+func clearTrack(a, b, at float64, vertical bool, boxes, sockets []*geo.Box, existing [][]*geo.Point) bool {
+	var penalty [2]float64
+	routeCosts(penalty[:], []float64{min(a, b), max(a, b)}, []float64{at}, vertical, boxes, sockets, existing)
+	return penalty[0] == 0
 }
 
 // route keeps the two attachment points fixed. The sides face out from the
