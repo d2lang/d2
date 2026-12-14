@@ -105,5 +105,9 @@
 # CI to 13,289,791 raw / 4,482,943 Brotli at 34f13fb. The sequence wrapper
 # now scans only grapheme and line breaks so the unused Unicode word and
 # sentence tables stay out of the module. Keep less than 1% over that build.
-raw 13350000
+# Frame ownership, caption clearance and terminal grid sizing took CI
+# from 13,321,328 raw / 4,476,403 Brotli at da8866f to 13,352,541 raw /
+# 4,487,910 Brotli at 1239e99. Allow the final wide-cell and shallow
+# turn fixes while keeping the existing compressed download limit.
+raw 13365000
 brotli 4500000
