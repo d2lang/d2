@@ -78,6 +78,9 @@ The title uses the full width of the group. It adds space only if it needs
 more room than the actors and messages already occupy. Groups use a bold
 title and a borderless theme fill by default. Set `style.stroke-width: 2`
 for an outline or `style.bold: false` for a regular-weight title.
+Neighboring groups at the same level align their default headings even
+when one contains a taller actor. Use `label.near: bottom-center` to put a
+group name below the participants, including any mirrored headers.
 
 On both actor groups and message groups, `icon` puts a small icon next to
 the title. For example, add `icon: ./shop.svg` inside the Shop group.
@@ -105,6 +108,10 @@ still consecutive. After an outside item, it can still edit an earlier message.
 The frame covers its participants. If its title needs more room, D2 widens
 the frame around them and makes space between neighboring lifelines so
 the frame stays clear of unrelated actors.
+The title takes space on the side you choose. For example, use
+`label.near: bottom-center` to put it under the last message inside the
+frame or `label.near: outside-bottom-center` to put it before the next
+message outside the frame.
 
 Indexed message overrides still use the group that defines the message. For
 example, `handshake.(alice -> bob)[0].style.stroke: blue` styles the first message
@@ -179,6 +186,8 @@ audit activation on the lower leg. Use `source-arrowhead` and
 If you add an icon, D2 keeps it beside the step number and caption on the
 upper leg. Use `label.near: outside-bottom-center` to place them below the loop.
 A tall caption above or below the loop takes up space only on that side.
+The next actor needs to clear the bend and anything that extends beyond it.
+A caption that already fits over the loop adds no further horizontal gap.
 
 ```d2
 shape: sequence-diagram
@@ -289,8 +298,9 @@ or would cross an activation, D2 gives it a filled tab inside the frame.
 Use `style.stroke` and `style.stroke-width` for the outline or
 `label.style.fill` to give the title a tab in a chosen color. A frame with
 an explicit `style.fill` tints the areas it covers and uses that fill at
-full strength for the title tab by default. Frame captions and branch
-guards can overlay crossing activation bars without widening the frame.
+full strength for the title tab by default. D2 looks for a clear stretch
+beside active bars for the branch conditions. A tight frame can still
+place a condition over a bar.
 
 ## Spans, notes, and events
 
@@ -305,6 +315,10 @@ An actor's descendants have an explicit role:
 
 Actors with `shape: class` or `shape: sql-table` retain their ordinary member or
 column syntax. Give a child an explicit shape to create a timeline item instead.
+
+For a person or image on the timeline, the caption goes below the shape
+by default. D2 measures outside captions when spacing the lanes, and uses
+the tallest item to make room for a shared row.
 
 Spans can nest, such as `api.request.query`. Sibling spans that overlap in
 time appear side by side. Each message connects to its own bar. In
@@ -472,14 +486,17 @@ inside another diagram or a set of boards keeps the surrounding canvas policy.
 
 D2 measures the distances required by all messages before assigning actor
 positions. Reordering messages with the same spacing constraints leaves the
-actor columns in place.
+actor columns in place. If a long message spans several participants,
+D2 shares spare width among the intermediate lanes without moving the
+outer actors. Set `horizontal-gap` or `grid-gap` for explicit spacing.
 
 Plain rectangular participants use the theme fill, gently rounded corners
 and a 1.5-pixel outline. A single-line header fits its name in 34 pixels
 of height and uses 16-pixel bold type. Set `width`, `height` or
 `style.font-size` on a participant to adjust its header.
 When actors have different heights, D2 centers their headers vertically
-in both the opening row and the mirrored row, including outside labels.
+in the opening row, at checkpoints and in the mirrored row, including
+outside labels.
 
 Directed message captions use upright 18-pixel type. A solid message uses
 the theme's primary text color. To draw a reply with an open arrowhead and
@@ -490,6 +507,10 @@ Ordinary message rows are 46 pixels apart by default, with extra room for
 wrapped labels and self-calls.
 On a horizontal message, a caption and an arrowhead label on opposite
 sides of the line can share the same horizontal space.
+The icon, number and text are centered together on the arrow. When a
+horizontal arrow crosses another participant’s activation bar, D2 can
+move the caption to a clear part of the arrow. Setting `label.near` fixes
+the position.
 
 To fit a documentation column, request a width when compiling a standalone
 sequence. The width includes outer padding and is measured before scaling.
@@ -503,9 +524,11 @@ In D2.js, pass `{ sequenceWidth: 640 }` to `compile` or `renderSVG`.
 The CLI also accepts `D2_SEQUENCE_WIDTH`. With no target, D2 uses natural
 message widths. With a target, D2 first reduces unused space between actors
 unless you set `horizontal-gap` or `grid-gap`. If necessary, it then adds line
-breaks to plain messages, keeping the font size, authored breaks and code
-intact. If the content still needs more room, D2 warns and keeps the wider
-layout. Compile again for a different column width.
+breaks to plain messages and auto-sized page notes, including shared notes.
+A note with an explicit width, height, icon or label position keeps its
+original line breaks. D2 preserves font sizes, authored breaks, code and
+Markdown. If the content still needs more room, D2 warns and keeps the
+wider layout. Compile again for a different column width.
 
 Set spacing on the sequence diagram:
 
@@ -683,6 +706,7 @@ Ordinary shapes and connections omit the field.
 
 Numbered arrows have a one-based `sequenceNumber` and a `sequenceNumberStyle`
 of `paired`, `filled`, `tinted` or `inline`. Waits omit both fields.
-Its `label` holds the authored caption, including any Markdown or code.
-When wrapping adds line breaks, `wrappedLabel` holds the display version
-of the plain caption. The message number stays separate in both fields.
+For messages and notes, `label` holds the authored caption, including any
+Markdown or code. When wrapping adds line breaks, `wrappedLabel` holds
+the display version of the plain caption. The message number stays
+separate in both fields.
