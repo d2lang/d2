@@ -81,7 +81,7 @@ and SQL column references keep their own endpoint syntax.
 
 ### Layout and tooling
 
-TALA, Dagre and ELK place the owning shapes. D2 then places the ports on
+TALA places the owning shapes. D2 then places the ports on
 their boundaries and routes the connections. A wire to a child uses the
 inner face. A wire from outside uses the outer face. Wires sharing a port
 can share a segment. Crossings can still occur, particularly with fixed

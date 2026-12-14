@@ -110,7 +110,7 @@ export interface CompileOptions extends RenderOptions {
   /** Transition duration in milliseconds (0–600000, default 0). Animates transitions into and out of linked layers during playback or direct navigation, and changes to numeric properties, solid colors, compatible gradients, variables, and grid layouts across steps and adjacent scenarios. Underlines, Markdown strikethroughs, and sketch fill shading can also animate between boards. Overrides vars.d2-config.animate-duration at compile time. */
   animateDuration?: number;
   /** Layout engine to use [default: 'tala'] */
-  layout?: "tala" | "elk";
+  layout?: "tala";
   /** Reuse up to four recent TALA layouts for single-board edits in this instance. Disabled by default. */
   layoutCache?: boolean;
   /** A byte array containing .ttf file to use for the regular font. If none provided, Source Sans Pro Regular is used. */

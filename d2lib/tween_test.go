@@ -27,7 +27,7 @@ steps: {
 
 	for _, animate := range []bool{false, true} {
 		calls := 0
-		opts := elkCompileOptions(&calls)
+		opts := talaCompileOptions(&calls)
 		opts.AnimateTweens = &animate
 		opts.LayoutReuse = true
 		diagram, graph, err := Compile(d2log.WithDefault(context.Background()), input, opts)
@@ -107,7 +107,7 @@ steps: {
 }
 `
 	calls := 0
-	opts := elkCompileOptions(&calls)
+	opts := talaCompileOptions(&calls)
 	opts.LayoutReuse = true
 	board, _, err := Compile(d2log.WithDefault(context.Background()), input, opts)
 	if err != nil {
@@ -166,7 +166,7 @@ steps: {
 }
 `
 	calls := 0
-	opts := elkCompileOptions(&calls)
+	opts := talaCompileOptions(&calls)
 	opts.LayoutReuse = true
 	board, _, err := Compile(d2log.WithDefault(context.Background()), input, opts)
 	if err != nil {

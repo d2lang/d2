@@ -37,7 +37,7 @@ Never return a diagram without compiling and looking at the rendered output. D2 
 
 Inspect the rendered PNG or storyboard for:
 - **Thin strip / extreme aspect ratio (>3:1)**: the most common layout defect. Do not just flip `direction` (that only rotates the strip). Reshape in order: (1) merge stages to <=5 nodes along the main spine, (2) wrap unordered peers with `grid-columns` / `grid-rows` (never grid an ordered edge-heavy pipeline), or (3) split into `layers`.
-- **Clipped, tiny, or overlapping labels** and **tangled crossings**: regroup containers, try `--layout=elk`, or check `d2 layout <engine>` for spacing knobs.
+- **Clipped, tiny, or overlapping labels** and **tangled crossings**: regroup containers, or check `d2 layout tala` for its options.
 - **Equal-loudness clutter** where nothing stands out.
 - **Broken or unsupported icons**: never guess `icons.d2lang.com` URLs, and avoid unverified external SVGs (D2's built-in PNG renderer supports a tighter SVG subset than browsers).
 
@@ -46,8 +46,7 @@ Inspect the rendered PNG or storyboard for:
 ## 2. Layout Engines & Visual Taste
 
 1. **Choose the right layout engine**:
-   - TALA is the default. It supports container-heavy architecture diagrams and step animations. Per-container `direction`, `top`/`left`, and object-relative `near: other_shape` work **only in TALA**.
-   - `elk`: switch to ELK when strict left-to-right order matters on symmetric or bidirectional graphs (if TALA flips flow direction) or on dense >100-node diagrams.
+   - TALA is D2's only built-in layout engine. It supports container-heavy architecture diagrams, step animations, per-container `direction`, `top`/`left`, and object-relative `near: other_shape`.
 2. **One focal accent, quiet neutrals, dark-mode safety**: start from a calm theme (`theme: "Neutral Grey"` or `"Neutral Default"`) and define semantic `classes` so **at most 1-2 focal nodes or paths** carry an accent. Avoid rainbow fills, `shadow: true`, and `3d: true` unless requested. **Never pair `dark-theme` with hardcoded light `style.fill` hexes in `classes`** (classes do not branch on dark mode — use `theme-overrides` + `dark-theme-overrides` and stroke-only emphasis for dual-mode diagrams). Set `style.fill: transparent` at root when embedding on slides or mixed backgrounds.
 3. **Keep boards digestible**: aim for <=12-15 shapes on an overview board. Push subsystem detail into linked `layers` instead of cramming 30+ boxes onto one canvas.
 4. **Short, scannable labels**: concise node names; 1-3 word edge labels (`HTTPS`, `writes`, `OrderPlaced`). Use `direction: right` for flows and `direction: down` for hierarchies.

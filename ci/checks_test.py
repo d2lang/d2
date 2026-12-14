@@ -20,7 +20,6 @@ class SelectionTests(unittest.TestCase):
             (["internal/xsort/xsort_small.go"], {"go-build-variants": True, "tala-race": True}),
             ([".github/workflows/go-build-variants.yml"], {"go-build-variants": True}),
             ([".github/workflows/weekly-archives.yml"], {"archives": "full"}),
-            (["d2layouts/d2elklayout/layout.go"], {"archives": "size"}),
             (["go.sum"], {
                 "archives": "size", "fuzz": True, "browser": "packed", "go-build-variants": True, "tala-race": True,
             }),
@@ -44,7 +43,6 @@ class SelectionTests(unittest.TestCase):
             (["ci/test-wasm.sh", "d2lib/d2.go"], {"wasm": True, "go-build-variants": True}),
             ([".github/workflows/wasm.yml", "d2js/js/src/worker.browser.js"], {"wasm": True, "go-build-variants": True}),
             (["d2js/internal/d2wasm/api_test.go"], {"wasm": True}),
-            (["d2layouts/d2elklayout/wasm_test.go"], {"archives": "size", "wasm": True, "go-build-variants": True}),
             (["install.sh"], {"archives": "full", "windows-installer": True}),
             (["lib/localfile/open_unix.go"], {"archives": "full"}),
             (["ci/release/docker/Dockerfile"], {"archives": "full", "docker": True}),

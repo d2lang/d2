@@ -74,8 +74,8 @@ type CompileOptions struct {
 	// LayoutReuse allows scenarios and steps whose layout inputs are unchanged
 	// (or differ only in endpoint labels, via union-reserved endpoint bounds)
 	// to reuse the geometry of their base board. Callers should enable this only
-	// when LayoutResolver and RouterResolver return a stable built-in ELK
-	// or TALA configuration for the duration of Compile. It is disabled by
+	// when LayoutResolver and RouterResolver return a stable built-in TALA
+	// configuration for the duration of Compile. It is disabled by
 	// default so custom resolvers retain their existing per-board behavior.
 	LayoutReuse bool
 
@@ -92,7 +92,7 @@ type CompileOptions struct {
 	LayoutTweens map[string]d2graph.LayoutTween
 
 	// Layout overrides vars.d2-config.layout-engine. Without a custom resolver,
-	// Compile supports TALA (the default) and ELK.
+	// Compile supports TALA, the default and only built-in layout engine.
 	Layout *string
 
 	// ThemeID, DarkThemeID, Sketch, ThemeOverrides, DarkThemeOverrides, Pad,
@@ -193,13 +193,6 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 		layout, err := builtinLayout(*compileOpts.Layout)
 		if err != nil {
 			return nil, nil, err
-		}
-		// The library owns feature validation only when it selects the engine.
-		// A custom resolver may implement additional placement constraints.
-		if strings.EqualFold(*compileOpts.Layout, "elk") {
-			if err := checkELKBoards(g); err != nil {
-				return nil, nil, err
-			}
 		}
 		compileOpts.LayoutFunc = layout
 		if strings.EqualFold(*compileOpts.Layout, "tala") {
@@ -643,30 +636,14 @@ func compileBoard(ctx context.Context, g *d2graph.Graph, compileOpts *CompileOpt
 	return d, geometry, nil
 }
 
-func checkELKBoards(g *d2graph.Graph) error {
-	if err := d2layoutfeatures.Check("elk", g); err != nil {
-		return err
-	}
-	for _, children := range [][]*d2graph.Graph{g.Layers, g.Scenarios, g.Steps} {
-		for _, child := range children {
-			if err := checkELKBoards(child); err != nil {
-				return fmt.Errorf("board %q: %w", child.Name, err)
-			}
-		}
-	}
-	return nil
-}
-
 func builtinLayout(name string) (d2graph.LayoutGraph, error) {
 	switch strings.ToLower(name) {
 	case "tala":
 		return d2talalayout.DefaultLayout, nil
-	case "elk":
-		return builtinELKLayout()
-	case "dagre":
-		return nil, errors.New(d2layoutfeatures.RemovedDagreMessage)
+	case "dagre", "elk":
+		return nil, errors.New(d2layoutfeatures.RemovedMessage(name))
 	default:
-		return nil, fmt.Errorf("unknown layout engine %q; use tala or elk, or supply CompileOptions.LayoutResolver", name)
+		return nil, fmt.Errorf("unknown layout engine %q; use tala, or supply CompileOptions.LayoutResolver", name)
 	}
 }
 

@@ -17,7 +17,7 @@ import (
 func compileAnnotated(t *testing.T, source string) *d2target.Diagram {
 	t.Helper()
 	calls := 0
-	d, _, err := Compile(d2log.WithDefault(context.Background()), source, elkCompileOptions(&calls))
+	d, _, err := Compile(d2log.WithDefault(context.Background()), source, talaCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}

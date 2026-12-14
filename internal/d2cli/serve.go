@@ -445,8 +445,8 @@ func (s *diagramServer) parseRenderRequest(w http.ResponseWriter, r *http.Reques
 		if v == "" {
 			layout = nil
 		} else {
-			if strings.EqualFold(v, "dagre") {
-				return serveRequest{}, badRequestError("%s", d2layoutfeatures.RemovedDagreMessage)
+			if msg := d2layoutfeatures.RemovedMessage(v); msg != "" {
+				return serveRequest{}, badRequestError("%s", msg)
 			}
 			if !isBuiltinLayout(v) {
 				return serveRequest{}, badRequestError("unsupported layout engine %q", v)

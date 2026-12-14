@@ -644,8 +644,8 @@ func (c *compiler) validateConfigs(configs *Field) {
 				continue
 			}
 		case "layout-engine":
-			if strings.EqualFold(val, "dagre") {
-				c.errorf(f.LastRef().AST(), "%s", d2layoutfeatures.RemovedDagreMessage)
+			if msg := d2layoutfeatures.RemovedMessage(val); msg != "" {
+				c.errorf(f.LastRef().AST(), "%s", msg)
 			}
 		case "title", "description":
 			if f.Composite != nil {

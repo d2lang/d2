@@ -1,6 +1,6 @@
 #### Breaking Changes
 
-- TALA is now the default layout engine across the CLI, Go and D2.js. Dagre and its spacing controls have been removed. Diagrams using the old default may change shape, and explicit Dagre selections need to be updated (`d2 fmt` automatically replaces `vars.d2-config.layout-engine: dagre` with `tala`). ELK remains available.
+- TALA is now the default layout engine across the CLI, Go and D2.js. Dagre and its spacing controls have been removed. Diagrams using the old default may change shape, and explicit Dagre selections need to be updated (`d2 fmt` automatically replaces `vars.d2-config.layout-engine: dagre` with `tala`). ELK has been removed too, so TALA is the only built-in layout engine; `d2 fmt` rewrites `layout-engine: elk` to `tala`, and the deprecated `getELKGraph` D2.js export is gone.
 - `shape: sequence-diagram` now numbers arrows by default. Omitting `numbered` or setting it to `true` selects `paired`. Set `shape.numbered: false` to hide numbers or `shape.numbered: inline` for text prefixes. Waits (`--`) no longer consume a number. The legacy `sequence_diagram` spelling is unchanged.
 
 - A property set directly on a shape or connection takes precedence over a class value, and a class value takes precedence over a glob default, even if the glob appears last. If a diagram relied on a glob to override a class, set the property directly or update the class. [#1766](https://github.com/d2lang/d2/issues/1766)

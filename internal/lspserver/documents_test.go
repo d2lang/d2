@@ -192,7 +192,7 @@ func TestDocumentDiagnostics(t *testing.T) {
 
 func TestDiagnosticInitializationOptions(t *testing.T) {
 	const uri = "untitled:warning-options"
-	const source = "a.style.fill: red\na.style.fill: blue\nnever*.style.stroke: red\nvars.d2-config.layout-engine: elk\na.elk-layer-constraint: first"
+	const source = "a.style.fill: red\na.style.fill: blue\nnever*.style.stroke: red\nvars.d2-config.layout-engine: custom\na.elk-layer-constraint: first"
 	c := newBareTestClient(t)
 	for _, options := range []map[string]any{
 		{"warn": []string{"unmatched-glob", "typo"}},
