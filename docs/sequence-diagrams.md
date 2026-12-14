@@ -781,6 +781,7 @@ a participant header, `group` for a participant group or message frame,
 and `repeat` for a repeated header. A creation message keeps its authored ID
 and connects directly to the actor header.
 Connections use `message`, `lifeline`, or `divider` (a branch separator).
+An undelivered message has `sequenceLost: true` and retains both endpoint IDs.
 Ordinary shapes and connections omit the field.
 
 Numbered arrows have a one-based `sequenceNumber` and a `sequenceNumberStyle`

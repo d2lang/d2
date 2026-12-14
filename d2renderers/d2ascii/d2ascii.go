@@ -312,10 +312,21 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		slanted bool
 	}
 	messageRows := make(map[int]messageRow)
+	// At a turn, the two steps project onto the same horizontal cells.
+	// Index arrivals in diagram coordinates, independent of paint order.
+	arrivals := make(map[geo.Point]float64)
+	shortTurns := make(map[int]bool)
 	// Lifelines are behind frame borders, actors and activations. Their
 	// routes already contain the gaps for notes and repeated headers.
 	for _, conn := range diagram.Connections {
 		if conn.SequenceRole == "message" && conn.Opacity > 0 {
+			if conn.IsSlantedMessage() && !conn.SequenceLost {
+				from, to := conn.Route[0], conn.Route[1]
+				if from.Y > to.Y {
+					from, to = to, from
+				}
+				arrivals[*to] = from.X
+			}
 			for _, p := range conn.Route {
 				_, row := a.calibrateXY(0, p.Y+float64(yOffset))
 				if wire, exists := messageRows[int(row)]; !exists || p.Y < wire.y {
@@ -529,7 +540,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	// Paint arrowless guides before messages, then place sequence captions on
 	// top so spaces and punctuation remain legible where a lifeline crosses.
 	for _, arrows := range []bool{false, true} {
-		for _, conn := range diagram.Connections {
+		for i, conn := range diagram.Connections {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
@@ -544,16 +555,34 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			for i, point := range conn.Route {
 				route[i] = geo.NewPoint(point.X+float64(xOffset), point.Y+float64(yOffset))
 			}
-			conn.Route = route
 			if conn.SequenceRole == "message" {
 				conn.Label = ""
-				// Step midway between lifelines so the arrow meets the
-				// receiver horizontally instead of running down its span.
 				if conn.IsSlantedMessage() {
-					mid := (route[0].X + route[1].X) / 2
-					conn.Route = []*geo.Point{route[0], geo.NewPoint(mid, route[0].Y), geo.NewPoint(mid, route[1].Y), route[1]}
+					start := 0
+					if route[0].Y > route[1].Y {
+						start = 1
+					}
+					p, q := conn.Route[start], conn.Route[1-start]
+					if x, ok := arrivals[*p]; ok && (x < p.X) == (q.X < p.X) {
+						// Use the next terminal row for the outgoing leg. This
+						// leaves the incoming arrowhead and elbow intact.
+						route[start].Y += a.fh / a.scale
+						if route[start].Y > route[1-start].Y {
+							_, row := a.calibrateXY(0, route[start].Y)
+							_, end := a.calibrateXY(0, route[1-start].Y)
+							shortTurns[i] = row > end
+							route[1-start].Y = route[start].Y
+						}
+					}
+					_, y0 := a.calibrateXY(0, route[0].Y)
+					_, y1 := a.calibrateXY(0, route[1].Y)
+					if y0 != y1 {
+						mid := (route[0].X + route[1].X) / 2
+						route = []*geo.Point{route[0], geo.NewPoint(mid, route[0].Y), geo.NewPoint(mid, route[1].Y), route[1]}
+					}
 				}
 			}
+			conn.Route = route
 			asciiroute.DrawRoute(routeDrawer{a: a}, conn)
 		}
 	}
@@ -588,7 +617,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			a.canvas.DrawLabel(x, y, s.Label)
 		}
 	}
-	for _, c := range diagram.Connections {
+	for i, c := range diagram.Connections {
 		c.Label = c.PlainCaption()
 		if c.SequenceRole != "message" || c.Opacity == 0 || c.Label == "" || !color.PaintVisibleThroughout(c.GetFontColor()) || len(c.Route) < 2 {
 			continue
@@ -607,6 +636,11 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		first, last := c.Route[0].Y, c.Route[len(c.Route)-1].Y
 		_, top := a.calibrateXY(0, min(first, last)+float64(yOffset))
 		_, bottom := a.calibrateXY(0, max(first, last)+float64(yOffset))
+		if shortTurns[i] {
+			// A sub-cell transit used the next row for its entire wire.
+			top++
+			bottom++
+		}
 		above := at.Y+float64(c.LabelHeight) <= min(first, last)
 		below := at.Y >= max(first, last)
 		if c.IsSlantedMessage() && !label.FromString(c.LabelPosition).IsOnEdge() {
@@ -709,7 +743,7 @@ func (a *ASCIIartist) sequenceCaptionCollides(x, y int, text string, outside boo
 				return true
 			}
 			switch cell {
-			case a.chars.ArrowLeft(), a.chars.ArrowRight(), a.chars.ArrowUp(), a.chars.ArrowDown():
+			case "X", a.chars.ArrowLeft(), a.chars.ArrowRight(), a.chars.ArrowUp(), a.chars.ArrowDown():
 				return true
 			}
 		}

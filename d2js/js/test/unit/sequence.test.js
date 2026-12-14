@@ -188,10 +188,9 @@ a -> b: Done`);
 test("the ordered SVG description survives serialization and accepts an override", async () => {
   const d2 = new D2();
   try {
-    const { diagram } = await d2.compile(
-      "shape: sequence-diagram\nShop <- Bank: Done",
-      { title: "Payment" }
-    );
+    const { diagram } = await d2.compile("shape: sequence-diagram\nShop <- Bank: Done", {
+      title: "Payment",
+    });
     const restored = JSON.parse(JSON.stringify(diagram));
     expect(restored.sequenceDescription).toBe("Bank sends “Done” to Shop.");
     const svg = await d2.render(restored);

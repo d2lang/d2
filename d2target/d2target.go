@@ -1486,6 +1486,7 @@ type Connection struct {
 	SequenceNumberStyle string       `json:"sequenceNumberStyle,omitempty"`
 	SequenceNumberWidth int          `json:"sequenceNumberWidth,omitempty"`
 	SequenceRole        string       `json:"sequenceRole,omitempty"`
+	SequenceLost        bool         `json:"sequenceLost,omitempty"`
 	WrappedLabel        string       `json:"wrappedLabel,omitempty"`
 	MotionClip          *MotionClip  `json:"motionClip,omitempty"`
 	MotionLabel         *MotionLabel `json:"motionLabel,omitempty"`

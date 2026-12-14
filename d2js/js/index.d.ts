@@ -426,6 +426,8 @@ export interface Connection extends Text {
   /** Width of a number badge or separate rich-label ordinal, including its gap, in pixels. */
   sequenceNumberWidth?: number;
   sequenceRole?: "message" | "lifeline" | "divider";
+  /** The message ends in transit. The intended recipient is still addressable. */
+  sequenceLost?: boolean;
   motionClip?: MotionClip;
   motionLabel?: Point & { opacity: number };
   /** Free end of a partially drawn polyline connection. */

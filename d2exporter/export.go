@@ -640,6 +640,7 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 			connection.SequenceRole = "lifeline"
 		case edge.Dst.SequenceTimelineOwner() == scope:
 			connection.SequenceRole = "message"
+			connection.SequenceLost = edge.IsLostSequenceMessage()
 		}
 	}
 	connection.SequenceNumber = edge.SequenceNumber
