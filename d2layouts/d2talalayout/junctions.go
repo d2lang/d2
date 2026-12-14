@@ -25,7 +25,12 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 	search := canRefineJunctions(g)
 	flat := g.Root.Shape.Value == ""
 	for _, o := range g.Objects {
-		if o.Parent != g.Root || o.Port != nil || o.Top != nil || o.Left != nil || o.NearKey != nil || o.IsContainer() {
+		// The projection reserves port space on the owning box. A
+		// socket adds no node or child scope to the directed graph.
+		if o.Port != nil {
+			continue
+		}
+		if o.Parent != g.Root || o.Top != nil || o.Left != nil || o.NearKey != nil || o.IsContainer() {
 			flat = false
 			break
 		}

@@ -45,11 +45,14 @@ func freeJunctionLeaves(g *d2graph.Graph) []junctionLeaf {
 		if h == nil {
 			h, o = e.DstEdge, e.Src
 		}
-		if degree[o] != 1 || o.ELKLayerConstraint != "" || o.HasIcon() || o.HasOutsideBottomLabel() ||
+		// A leaf or host with its own interface still needs port routing.
+		// Unrelated interfaces elsewhere on the board are harmless.
+		if o.Port != nil || len(o.ChildrenArray) > 0 || degree[o] != 1 || o.ELKLayerConstraint != "" || o.HasIcon() || o.HasOutsideBottomLabel() ||
 			o.Attributes.LabelPosition != nil || e.SrcTableColumnIndex != nil || e.DstTableColumnIndex != nil {
 			continue
 		}
-		if h.Src == h.Dst || h.SrcTableColumnIndex != nil || h.DstTableColumnIndex != nil || h.Attributes.LabelPosition != nil {
+		if h.Src.Port != nil || h.Dst.Port != nil || len(h.Src.ChildrenArray) > 0 || len(h.Dst.ChildrenArray) > 0 ||
+			h.Src == h.Dst || h.SrcTableColumnIndex != nil || h.DstTableColumnIndex != nil || h.Attributes.LabelPosition != nil {
 			continue
 		}
 		span, depth := o.Height, o.Width
@@ -248,6 +251,33 @@ func placeAlongHost(g *d2graph.Graph, h *d2graph.Edge, row []junctionLeaf, horiz
 		a, b := h.Route[0], h.Route[len(h.Route)-1]
 		if (horizontal && a.X > b.X || !horizontal && a.Y < b.Y) != (side < 0) {
 			pos = label.OutsideBottomCenter
+		}
+		// On a vertical wire the label background comes within one pixel
+		// of the shaft. Center it in a gap if a tap occupies the middle.
+		if !horizontal && len(h.Route) == 2 {
+			needed := float64(h.LabelDimensions.Height)/2 + 12
+			nearest, shift := math.Inf(1), math.Inf(1)
+			prev := 0.
+			for i := 0; i <= len(row); i++ {
+				next := longest
+				if i < len(row) {
+					next = row[i].node.Center().Y - start
+					nearest = min(nearest, math.Abs(next-longest/2))
+				}
+				mid := (prev + next) / 2
+				if next-prev >= 2*needed && math.Abs(mid-longest/2) < math.Abs(shift) {
+					shift = mid - longest/2
+				}
+				prev = next
+			}
+			if nearest < needed && !math.IsInf(shift, 1) {
+				if pos == label.OutsideTopCenter {
+					pos = label.UnlockedTop
+				} else {
+					pos = label.UnlockedBottom
+				}
+				h.LabelPercentage = new(.5 + shift/(b.Y-a.Y))
+			}
 		}
 		h.LabelPosition = new(pos.String())
 	}

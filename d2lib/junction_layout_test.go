@@ -180,6 +180,26 @@ func checkJunctionTools(t *testing.T, d *d2target.Diagram, chain []string, horiz
 	}
 }
 
+func TestTALAJunctionWithIndependentPorts(t *testing.T) {
+	// The two idle interfaces are unrelated to the feed. Project them
+	// onto their owners without disabling spacing for the three tools.
+	const src = `direction: up
+console.events.shape: port
+server.health.shape: port
+publisher -> archive: feed
+(publisher -> archive)[0] -> audit
+monitor -> (publisher -> archive)[0]: poll
+(publisher -> archive)[0] -> sample: 10%
+`
+	d, _ := compileContinuity(t, src, nil)
+	host := continuityWire(t, d, "publisher", "archive")
+	checkJunctionAxis(t, host, false)
+	for _, tc := range [][2]string{{host.ID, "audit"}, {"monitor", host.ID}, {host.ID, "sample"}} {
+		wire := continuityWire(t, d, tc[0], tc[1])
+		checkJunctionAxis(t, wire, true)
+	}
+}
+
 func TestTALAConflictingJunctions(t *testing.T) {
 	// Aligning both pairs would put z before b and c before y, creating a
 	// cycle in the rank constraints. The actual diagram is still valid.
