@@ -179,13 +179,44 @@ Bank -> Shop: Approved {height: 24; style.stroke-dash: 3}
 to `0` for a horizontal message. Self-calls, `--` and `<->` keep their
 usual geometry.
 
-The next gap starts at receipt. For example, `a -> b: Send {height: 24; vertical-gap: 0}`
+An explicit gap starts at receipt. For example, `a -> b: Send {height: 24; vertical-gap: 0}`
 followed by `b -> c: Forward` puts the start of Forward at the tip of Send.
-An immediate reply can turn back at the same instant when both arrows
-descend. For example, follow Send with `b -> a: Reply {height: 24}`.
-The reply caption goes below the turn by default. Two horizontal messages
-still cannot share a wire.
+A reply from that same endpoint can also leave immediately. Use
+`b -> a: ACK` for a horizontal reply or `b -> a: Reply {height: 24}` for
+a slanted one. D2 puts the reply caption below the turn by default.
+Two horizontal messages still cannot share a wire.
 Use `vertical-gap` alone to change the space after a horizontal message.
+
+### Overlapping deliveries
+
+A negative `vertical-gap` starts the next item while a message is in
+flight. In this [example](examples/sequence-v2/race.d2), the origin
+sends first. The cached copy arrives first and the app acknowledges it
+immediately.
+
+```d2
+shape: sequence-diagram
+Origin; App; CDN
+
+App -> Origin: Fetch {vertical-gap: 0}
+App -> CDN: Fetch
+Origin -> App: Fresh data {height: 160; vertical-gap: -100}
+CDN -> App: Cached copy {height: 40; vertical-gap: 0}
+App -> CDN: ACK {style.stroke-dash: 3}
+App -> Origin: ACK {style.stroke-dash: 3}
+```
+
+![The CDN sends second and gets an acknowledgement before the origin response arrives](examples/sequence-v2/race.svg)
+
+The CDN sends 100 pixels before the first arrival. Its message takes 40
+pixels, so it arrives 60 pixels ahead. Numbers follow send order. Omit
+the gap to let the next step wait for all outstanding deliveries.
+
+Use a negative gap only on a one-way message between different actors
+with a positive `height`. For a height of 160, the smallest allowed gap
+is `-160`, which starts both messages together. Keep overlapping items
+in the same frame and branch. They can meet at a participant but must
+use separate lane segments while in flight.
 
 ### Lost messages
 
@@ -319,6 +350,11 @@ result: Payment outcome {
   declined: Declined {api -> client: Retry}
 }
 ```
+
+You can also declare the branches first and add messages using their
+full paths. Both `result.approved.api -> result.approved.client: Receipt`
+and `result.approved.(api -> client): Receipt` place the arrow inside
+Approved. Finish a branch before moving on to another one.
 
 Give each branch’s notes and events distinct IDs, such as `api.granted` and
 `api.refused`. Both branches share the same actor. If you declare
@@ -521,6 +557,9 @@ Each arrow gets one number when numbering is on. The ordinal stays
 out of the Markdown and code, even when two messages share a row.
 Markdown captions get the same background as plain text where they cross
 an activation. A fenced code block keeps its own panel.
+Text exports show the visible Markdown words and keep the step number.
+For example, `|md [Pay now](https://example.org/pay) |` on the first
+message reads as `1. Pay now`.
 
 For a message with only an icon, set `shape.numbered: false` on the diagram
 and omit the message caption. D2 leaves room for the icon at its
@@ -587,7 +626,8 @@ Set spacing on the sequence diagram:
 
 Set `vertical-gap` on a message, note, event, checkpoint, or midway actor repeat to change
 the spacing **after** that item. A value of `0` puts the next item on the same
-row. On a message group, `vertical-gap` sets the space below the frame before
+row as the previous arrival. See [overlapping deliveries](#overlapping-deliveries)
+to start a step earlier. On a message group, `vertical-gap` sets the space below the frame before
 the next item. Consecutive zeroes within a frame can join three or more items:
 
 ```d2
@@ -602,7 +642,21 @@ different segments, and a note, event, single-actor wait, or repeated header
 needs a free lane.
 Opening or closing a frame always starts a new row.
 
-Directed message text appears above the wire by default, including on replies.
+A lost message can share a row with another wire beyond its cross.
+For example, if Ping stops before Hub, Sync can start at Hub on the same
+row. D2 checks the actual wire and caption widths during layout, so a
+collision that depends on those measurements can pass `d2 validate`
+and still fail when rendered.
+
+```d2
+shape: sequence-diagram
+App; Hub; DB
+App -> DB: Ping {width: 90; target-arrowhead.shape: cross; vertical-gap: 0}
+Hub -> DB: Sync
+```
+
+Directed message text appears above the wire by default. An immediate
+reply that turns back at the end of a slanted message goes below the wire.
 Use `outside-bottom-center` for text below. Left and right alternatives move
 the label toward that side of the page, including on replies that point left.
 `center-center` keeps it on the wire. On a self-message the top and bottom
@@ -649,7 +703,8 @@ steps **1, 2a, 3a, 4** on approval and **1, 2b, 3b, 4** on decline.
 ![Two alternative paths resume at step four](examples/sequence-v2/branch-numbers.svg)
 
 Numbering resumes after the longest path, so a shorter path can skip a
-step at the join. Letters follow source order, including empty branches.
+step at the join. Letters follow the order of the branches as drawn,
+including empty branches. Moving a style rule leaves the letters unchanged.
 A nested numbered decision adds another letter, such as `3a.b`. Waits
 never consume a step. The diagram still controls the style and can hide
 all numbers. Other frames keep counting across alternatives.
