@@ -252,12 +252,14 @@ test("decision titles and visible links survive a sequence round trip", async ()
       `shape: sequence-diagram
 API.hold: Manual review {shape: page; style.opacity: 0; link: https://example.org/audit}
 API -> User: Receipt {link: https://example.org/receipt; style.font-color: "#ffecb8"}`,
-      { themeID: 200 },
+      { themeID: 200 }
     );
     const svg = await d2.render(JSON.parse(JSON.stringify(diagram)), renderOptions);
     expect(svg).not.toContain("https://example.org/audit");
     expect(svg).toContain("https://example.org/receipt");
-    expect(svg).toMatch(/<text [^>]*fill="#ffecb8"[^>]*text-underline[^>]*>Receipt<\/text>/);
+    expect(svg).toMatch(
+      /<text [^>]*fill="#ffecb8"[^>]*text-underline[^>]*>Receipt<\/text>/
+    );
 
     const decision = await d2.compile(
       `shape: sequence-diagram
@@ -266,10 +268,10 @@ result: Card valid? {
   approved: Yes {Bank -> Shop: Accept}
   declined: No {Bank -> Shop: Decline}
 }`,
-      { title: "Checkout" },
+      { title: "Checkout" }
     );
     expect(decision.diagram.sequenceDescription).toBe(
-      "Card valid? If yes, Bank sends “Accept” to Shop. If no, Bank sends “Decline” to Shop.",
+      "Card valid? If yes, Bank sends “Accept” to Shop. If no, Bank sends “Decline” to Shop."
     );
   } finally {
     await d2.dispose();
