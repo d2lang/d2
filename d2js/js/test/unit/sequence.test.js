@@ -272,8 +272,9 @@ App -> DB: Confirm {source-arrowhead: From; target-arrowhead: To}`);
 App -> DB: Send {height: 14; vertical-gap: 0}
 DB -> App: Reply {height: 14; label.near: outside-top-center}`);
     const restored = JSON.parse(JSON.stringify(turn));
-    expect(restored.connections.find((c) => c.label === "Reply").sequenceLabelOffsetY)
-      .toBeLessThan(0);
+    expect(
+      restored.connections.find((c) => c.label === "Reply").sequenceLabelOffsetY
+    ).toBeLessThan(0);
     expect(await d2.render(restored)).toBe(await d2.render(turn));
   } finally {
     await d2.dispose();
