@@ -53,12 +53,12 @@ func TestJunctionRoutingRetry(t *testing.T) {
 				return nil
 			}
 			var attempts [][2]d2graph.Edge
-			retry := func(branches []*d2graph.Edge, route func([]*d2graph.Edge) error) error {
-				err := routeJunctions(ctx, g, branches, func(order []*d2graph.Edge) error {
+			retry := func(branches []*d2graph.Edge, route d2ports.BranchRouter) error {
+				err := routeJunctions(ctx, g, branches, func(order []*d2graph.Edge, guide d2ports.BranchGuide) error {
 					if len(attempts) >= 2 || order[0] != original[len(attempts)+1] {
 						t.Fatal("expected authored order followed by a single retry starting with d")
 					}
-					if err := route(order); err != nil {
+					if err := route(order, guide); err != nil {
 						return err
 					}
 					attempts = append(attempts, [2]d2graph.Edge{*original[1], *original[2]})
@@ -131,5 +131,79 @@ func TestJunctionChainEligibility(t *testing.T) {
 		if len(leaves) > 0 && isJunctionChain(g, leaves) {
 			t.Fatalf("accepted %q as a simple chain", tail)
 		}
+	}
+}
+
+func TestJunctionTrackEligibility(t *testing.T) {
+	const parallel = "a -> b -> c\nx -> y -> z\n"
+	const start = "(a -> b)[0] -> (x -> y)[0]\n"
+	const end = "(b -> c)[0] -> (y -> z)[0]\n"
+	for _, tc := range []struct {
+		name, source string
+		want         bool
+	}{
+		{"ordered", parallel + start + end, true},
+		{"reverse_order", parallel + end + start, true},
+		{"inconsistent", parallel + "(a -> b)[0] -> (y -> z)[0]\n(b -> c)[0] -> (x -> y)[0]", false},
+		{"repeated", parallel + start + start, false},
+		{"same_path", parallel + start + "(a -> b)[0] -> (b -> c)[0]", false},
+		{"fork", parallel + start + "b -> d", false},
+		{"cycle", parallel + start + "c -> a", false},
+		{"disconnected", parallel + start + "p -> q", false},
+		{"ring", parallel + start + "p -> q\n(a -> b)[0] -> (p -> q)[0]\n(x -> y)[0] -> (p -> q)[0]", false},
+		{"shape_branch", parallel + start + "(a -> b)[0] -> audit", false},
+		{"nonrectangular", parallel + start + "b.shape: circle", false},
+		{"custom_arrowhead", parallel + start + "(a -> b)[0].target-arrowhead.shape: diamond", false},
+		{"undirected", "a -- b\nx -> y\n(a -- b)[0] -> (x -> y)[0]", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, _, err := d2compiler.Compile("", strings.NewReader(tc.source), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, o := range g.Objects {
+				o.Box = geo.NewBox(&geo.Point{}, 110, 60)
+			}
+			if got := planJunctionTracks(g, nil) != nil; got != tc.want {
+				t.Fatalf("track placement eligibility = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestJunctionBridgeFallback(t *testing.T) {
+	g, _, err := d2compiler.Compile("", strings.NewReader("a -> b\nx -> y\n(a -> b)[0] -> (x -> y)[0]"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edge := g.Edges[2]
+	view := d2ports.BranchGeometry{
+		Edge:   edge,
+		Source: d2target.IconMotionPath{Points: []geo.Point{{}, {X: 400}}},
+		Target: d2target.IconMotionPath{Points: []geo.Point{{Y: 300}, {X: 400, Y: 300}}},
+		From:   geo.Point{X: 200}, To: geo.Point{X: 200, Y: 300},
+	}
+	calls := 0
+	err = routeJunctions(t.Context(), g, g.Edges[2:], func(order []*d2graph.Edge, guide d2ports.BranchGuide) error {
+		calls++
+		switch calls {
+		case 1:
+			if guide == nil || guide(view) == nil {
+				t.Fatal("expected a common interval")
+			}
+			// A suggested tap left a detour after routing.
+			edge.Route = []*geo.Point{{X: 200}, {X: 200, Y: 60}, {X: 150, Y: 60}, {X: 150, Y: 300}}
+		case 2:
+			if guide != nil {
+				t.Fatal("retry should restore all tap candidates")
+			}
+			edge.Route = []*geo.Point{{X: 120}, {X: 120, Y: 300}}
+		default:
+			t.Fatal("unexpected third attempt")
+		}
+		return nil
+	})
+	if err != nil || calls != 2 || edge.Route[0].X != 120 {
+		t.Fatalf("failed to fall back to ordinary routing, attempts %d, error %v", calls, err)
 	}
 }

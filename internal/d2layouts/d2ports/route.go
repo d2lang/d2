@@ -13,25 +13,37 @@ const (
 	wireGap  = 12
 )
 
+// straightRoute avoids building a visibility grid when both endpoints
+// face one another across clear space. An inset can exclude the exact
+// contacts with a pair of host wires from the crossing test.
+func straightRoute(start, end *geo.Point, from, to int, inset float64, obstacles, sockets []*geo.Box, existing [][]*geo.Point) []*geo.Point {
+	if from != to {
+		return nil
+	}
+	a, b, u, v := start.X, end.X, start.Y, end.Y
+	if from >= 2 {
+		a, b, u, v = u, v, a, b
+	}
+	if from%2 == 1 {
+		a, b = b, a
+	}
+	if a+inset >= b-inset || u != v {
+		return nil
+	}
+	var penalty [2]float64
+	routeCosts(penalty[:], []float64{a + inset, b - inset}, []float64{u}, from >= 2, obstacles, sockets, existing)
+	if penalty[0] != 0 {
+		return nil
+	}
+	return []*geo.Point{start, end}
+}
+
 // route keeps the two attachment points fixed. The sides face out from the
 // endpoints, so the last segment travels opposite to endSide.
 func route(start, end *geo.Point, startSide, endSide string, obstacles, sockets []*geo.Box, existing [][]*geo.Point) []*geo.Point {
 	from, to := routeDirection(startSide), routeDirection(endSide)^1
-	if from == to {
-		a, b, u, v := start.X, end.X, start.Y, end.Y
-		if from >= 2 {
-			a, b, u, v = u, v, a, b
-		}
-		if from%2 == 1 {
-			a, b = b, a
-		}
-		if a < b && u == v {
-			var penalty [2]float64
-			routeCosts(penalty[:], []float64{a, b}, []float64{u}, from >= 2, obstacles, sockets, existing)
-			if penalty[0] == 0 {
-				return []*geo.Point{start, end}
-			}
-		}
+	if direct := straightRoute(start, end, from, to, 0, obstacles, sockets, existing); direct != nil {
+		return direct
 	}
 
 	// A rectilinear visibility grid. Include the center line for balanced

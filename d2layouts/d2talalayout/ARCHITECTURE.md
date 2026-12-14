@@ -457,19 +457,48 @@ TALA receives the authored board before port projection. A junction keeps a
 reference to an unsplit host edge. The port router provides the painted path,
 candidate attachment points and obstacle routing for each placement.
 
-For a bridge between A → B and C → D, the network simplex can try ranking
-A before D and C before B. This gives the two wires a common gap. These
-constraints exist only in a trial rank problem. Cycles discard the preferences.
-For tools attached to a single line, the spacing pass reserves the measured
-widths or heights along the real host. The placement checks both sides for
-clearance while keeping the neighboring stages in the solver.
-
 On whole boards with at most 80 objects and 128 edges, excluding grids and
-sequences, a detour can trigger a second placement. With up to 24 branches,
-TALA can also route the most bent branch first. Compare finished routes and
-captions, rejecting increases in collisions, crossings or crowded junctions.
-The ordinary placement wins ties. A simple chain with independent tools can
-use the directed placement directly even for larger fans.
+sequences, TALA checks for two direct placements before running the general
+solver. Both require a flat board without pinned objects.
+
+* For parallel paths, rank the **gaps** between successive nodes. Ranks
+  increase along each path. A bridge gives its two host gaps the same rank.
+  Pull each path's unconnected prefix up to its first bridge. This leaves
+  room for extra steps on other paths. Measure the boxes, captions and
+  arrowheads before placing the nodes. Offset adjacent bridges that use
+  the same host so their junction markers remain distinct. Conflicting
+  ranks, forks, cycles and repeated bridges in a gap use ordinary routing.
+* On a single path, a long row of independent tools can use both sides of
+  the wire. Separate balanced groups of writers and readers, or alternate
+  sides for six or more tools going one way. The staggered row must shorten
+  the space reserved for the attachments by at least a fifth, including
+  caption and end clearance. When a single row has a tap under its host
+  caption, slide the caption into the nearest gap that fits it.
+
+The router projects the proposed taps onto the painted paths. Keep a
+direct placement only if the completed drawing has no bends, crossings,
+collisions or crowded junctions. Otherwise restore the original board.
+
+When the longest straight runs on two wires are parallel, TALA can move
+both taps together without moving the nodes. Intersect the usable spans,
+subtract the space occupied by obstacles, and choose a clear interval near
+the preferred taps. The other runs of each wire remain obstacles. This also
+works with fixed positions and named ports. Limit this search to boards
+without containers and at most 24 branches. Guided attempts test only
+straight segments. If a tap is unavailable, a segment is blocked, or the
+clearance checks fail, retry with the ordinary site search and router.
+
+In the general solver, a bridge between A → B and C → D can benefit from
+ranking A before D and C before B. These constraints exist only in a trial
+rank problem. Cycles discard the preferences. For tools on a single line,
+the spacing pass reserves their measured widths or heights along the real
+host. A simple chain with independent tools can use this directed placement
+even for larger fans.
+
+Within the same board limits, a detour can trigger a second placement.
+With up to 24 branches, TALA can also route the most bent branch first.
+Compare finished routes and captions, rejecting increases in collisions,
+crossings or crowded junctions. The ordinary placement wins ties.
 
 ## Compatibility
 

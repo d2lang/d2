@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -14,9 +15,12 @@ import (
 // space along its host in TALA's spacing pass. Keep both ends of the host
 // and all their other neighbors in the ordinary placement graph.
 type junctionLeaf struct {
-	node        *d2graph.Object
-	host        *d2graph.Edge
-	pitch, stem float64
+	node               *d2graph.Object
+	host               *d2graph.Edge
+	pitch, stem        float64
+	incoming, opposite bool
+	caption            float64
+	before             float64
 }
 
 var errJunctionSpace = errors.New("no clear run for the attached nodes")
@@ -61,7 +65,12 @@ func freeJunctionLeaves(g *d2graph.Graph) []junctionLeaf {
 			span, depth = o.Width, o.Height
 			caption, reach = reach, caption
 		}
-		leaves = append(leaves, junctionLeaf{node: o, host: h, pitch: max(span+30, float64(caption)+32), stem: max(84, float64(reach)+56) + depth/2})
+		leaves = append(leaves, junctionLeaf{
+			node: o, host: h, caption: float64(caption),
+			incoming: (e.DstEdge != nil) != (e.SrcArrow && !e.DstArrow),
+			pitch:    max(span+30, float64(caption)+32),
+			stem:     max(84, float64(reach)+56) + depth/2,
+		})
 	}
 	return leaves
 }
@@ -102,9 +111,48 @@ func isJunctionChain(g *d2graph.Graph, leaves []junctionLeaf) bool {
 	return false
 }
 
+type junctionRow struct {
+	host   *d2graph.Edge
+	leaves []junctionLeaf
+	room   int64
+}
+
+// Measure each row on the authored board. Reject an unprofitable fold
+// before copying the board or projecting any placement dependencies.
+func junctionRows(g *d2graph.Graph, leaves []junctionLeaf, fold bool) []junctionRow {
+	index := make(map[*d2graph.Edge]int)
+	var rows []junctionRow
+	for _, l := range leaves {
+		i, ok := index[l.host]
+		if !ok {
+			i = len(rows)
+			index[l.host] = i
+			rows = append(rows, junctionRow{host: l.host})
+		}
+		rows[i].leaves = append(rows[i].leaves, l)
+	}
+	horizontal := g.Root.Direction.Value == "left" || g.Root.Direction.Value == "right"
+	changed := false
+	for i := range rows {
+		row := &rows[i]
+		if fold {
+			extra, folded := foldJunctionRow(row.host, row.leaves, horizontal)
+			row.room = int64(math.Ceil(extra))
+			changed = changed || folded
+		}
+		for _, l := range row.leaves {
+			row.room += int64(math.Ceil(l.pitch + l.before))
+		}
+	}
+	if fold && !changed {
+		return nil
+	}
+	return rows
+}
+
 // The port pass owns this short-lived projection. Leaves and their
 // provisional dependencies are omitted only from the ordinary solver.
-func placeJunctionLeaves(ctx context.Context, g *d2graph.Graph, leaves []junctionLeaf) error {
+func placeJunctionLeaves(ctx context.Context, g *d2graph.Graph, rows []junctionRow, fold bool) error {
 	byID := make(map[string]*d2graph.Object, len(g.Objects))
 	for _, o := range g.Objects {
 		byID[o.AbsID()] = o
@@ -113,22 +161,24 @@ func placeJunctionLeaves(ctx context.Context, g *d2graph.Graph, leaves []junctio
 	for _, e := range g.Edges {
 		hosts[e.AbsID()] = e
 	}
-	groups := map[*d2graph.Edge][]junctionLeaf{}
-	var order []*d2graph.Edge
 	deferred := map[*d2graph.Object]bool{}
 	room := map[string]int64{}
-	for _, l := range leaves {
-		l.node = byID[l.node.AbsID()]
-		h := hosts[l.host.AbsID()]
-		if l.node == nil || h == nil {
+	for i := range rows {
+		row := &rows[i]
+		id := row.host.AbsID()
+		row.host = hosts[id]
+		if row.host == nil {
 			return errJunctionSpace
 		}
-		if groups[h] == nil {
-			order = append(order, h)
+		room[id] = row.room
+		for j := range row.leaves {
+			l := &row.leaves[j]
+			l.node = byID[l.node.AbsID()]
+			if l.node == nil {
+				return errJunctionSpace
+			}
+			deferred[l.node] = true
 		}
-		groups[h] = append(groups[h], l)
-		deferred[l.node] = true
-		room[h.AbsID()] += int64(math.Ceil(l.pitch))
 	}
 	objects, children, edges := g.Objects, g.Root.ChildrenArray, g.Edges
 	byName := g.Root.Children
@@ -162,15 +212,23 @@ func placeJunctionLeaves(ctx context.Context, g *d2graph.Graph, leaves []junctio
 	if g.Root.Direction.Value == "" {
 		g.Root.Direction.Value = "down"
 	}
-	if err := directedJunctionLayout(ctx, g, room); err != nil {
+	if fold {
+		p := planJunctionTracks(g, room)
+		if p == nil {
+			return errJunctionSpace
+		}
+		if err := p.place(ctx, g); err != nil {
+			return err
+		}
+	} else if err := directedJunctionLayout(ctx, g, room); err != nil {
 		return err
 	}
 	horizontal := g.Root.Direction.Value == "left" || g.Root.Direction.Value == "right"
-	for _, h := range order {
+	for _, r := range rows {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		row := groups[h]
+		h, row := r.host, r.leaves
 		if !placeAlongHost(g, h, row, horizontal, 1) && !placeAlongHost(g, h, row, horizontal, -1) {
 			return errJunctionSpace
 		}
@@ -179,6 +237,87 @@ func placeJunctionLeaves(ctx context.Context, g *d2graph.Graph, leaves []junctio
 		}
 	}
 	return nil
+}
+
+// On a long fan, stagger the two sides by half a slot so every branch
+// has a distinct tap. Put writers above (or left of) the wire and readers
+// across from them. A one-way fan can alternate in declaration order.
+func foldJunctionRow(h *d2graph.Edge, row []junctionLeaf, horizontal bool) (float64, bool) {
+	n := len(row)
+	if n < 4 {
+		return 0, false
+	}
+	var incoming int
+	step, length, caption := 72., 0., 0.
+	for _, l := range row {
+		if l.incoming {
+			incoming++
+		}
+		caption = max(caption, l.caption)
+		step = max(step, math.Ceil(l.pitch/2), caption+16)
+		length += l.pitch
+	}
+	oneWay := incoming == 0 || incoming == n
+	if (oneWay && n < 6) || (!oneWay && max(incoming, n-incoming) > (n+1)/2) {
+		return 0, false
+	}
+	span, depth := h.LabelDimensions.Height, h.LabelDimensions.Width
+	end := max(h.Src.Width, h.Dst.Width)
+	if horizontal {
+		span, depth = depth, span
+		end = max(h.Src.Height, h.Dst.Height)
+	}
+	// The original 84px stem leaves room for most labels. A deep
+	// caption needs its own slot. A tall terminal needs a full margin.
+	gap := max(0., float64(span)+40-step)
+	if !horizontal && span > 0 {
+		gap = max(gap, float64(span)+2*caption+28-step)
+	}
+	if depth+16 > 84 {
+		gap = step + float64(span) + 16
+	}
+	extra := max(0., 2*caption+24-step)
+	if end/2+16 > 84 {
+		extra = max(extra, step)
+	}
+	// A second row is worthwhile only if it saves at least a fifth of
+	// the run once the caption and both end margins are included.
+	if float64(n)*step+gap+extra > .8*length {
+		return 0, false
+	}
+	if !oneWay {
+		ordered := make([]junctionLeaf, n)
+		a, b := 0, 1
+		if incoming < n-incoming {
+			a, b = b, a
+		}
+		for _, l := range row {
+			if l.incoming {
+				ordered[a] = l
+				a += 2
+			} else {
+				ordered[b] = l
+				b += 2
+			}
+		}
+		copy(row, ordered)
+	}
+	// Folding adds a second row. Recover some height if the host
+	// caption and both terminal boxes leave enough headroom.
+	shorten := max(0, min(16, 68-end/2, 68-float64(depth)))
+	if horizontal && span > 0 {
+		shorten = min(shorten, 8)
+	}
+	for i := range row {
+		row[i].stem -= shorten
+		row[i].opposite = row[i].incoming
+		if oneWay {
+			row[i].opposite = i%2 == 0
+		}
+		row[i].pitch = step
+	}
+	row[n/2].before = gap
+	return extra, true
 }
 
 // Distribute the leaves by measured size, reserving the opposite side for
@@ -195,7 +334,7 @@ func placeAlongHost(g *d2graph.Graph, h *d2graph.Edge, row []junctionLeaf, horiz
 	}
 	var length, stem float64
 	for _, l := range row {
-		length += l.pitch
+		length += l.pitch + l.before
 		stem = max(stem, l.stem)
 	}
 	var start, across, longest float64
@@ -213,7 +352,12 @@ func placeAlongHost(g *d2graph.Graph, h *d2graph.Edge, row []junctionLeaf, horiz
 	cursor := start + (longest-length)/2
 	for _, l := range row {
 		o := l.node
-		x, y := axes(cursor+l.pitch/2, across+side*stem)
+		offset := side * stem
+		if l.opposite {
+			offset = -offset
+		}
+		cursor += l.before
+		x, y := axes(cursor+l.pitch/2, across+offset)
 		cursor += l.pitch
 		o.TopLeft = geo.NewPoint(x-o.Width/2, y-o.Height/2)
 		if o.HasLabel() {
@@ -252,16 +396,39 @@ func placeAlongHost(g *d2graph.Graph, h *d2graph.Edge, row []junctionLeaf, horiz
 		if (horizontal && a.X > b.X || !horizontal && a.Y < b.Y) != (side < 0) {
 			pos = label.OutsideBottomCenter
 		}
-		// On a vertical wire the label background comes within one pixel
-		// of the shaft. Center it in a gap if a tap occupies the middle.
-		if !horizontal && len(h.Route) == 2 {
-			needed := float64(h.LabelDimensions.Height)/2 + 12
+		// Center the label in its reserved gap between the staggered taps.
+		if len(h.Route) == 2 && len(row) > 1 && row[0].opposite != row[1].opposite {
+			if len(row)%2 == 1 {
+				if pos == label.OutsideTopCenter {
+					pos = label.UnlockedTop
+				} else {
+					pos = label.UnlockedBottom
+				}
+				along, _ := axes(b.X-a.X, b.Y-a.Y)
+				h.LabelPercentage = new(.5 - row[0].pitch/2/along)
+			}
+		} else if len(h.Route) == 2 {
+			// On a single row keep the caption centered when possible.
+			// Otherwise slide it between taps in the host's own direction.
+			// Keep 12px around the text and 10px around its background
+			// for the 8px tap clearance and rounding at export.
+			caption := d2target.Connection{Text: d2target.Text{
+				Language:    h.Language,
+				LabelWidth:  h.LabelDimensions.Width,
+				LabelHeight: h.LabelDimensions.Height,
+			}}
+			_, _, width, height := caption.LabelFillBounds(0, 0)
+			paint, _ := axes(width, height)
+			text, _ := axes(float64(caption.LabelWidth), float64(caption.LabelHeight))
+			needed := max(text/2+12, paint/2+10)
 			nearest, shift := math.Inf(1), math.Inf(1)
 			prev := 0.
 			for i := 0; i <= len(row); i++ {
 				next := longest
 				if i < len(row) {
-					next = row[i].node.Center().Y - start
+					c := row[i].node.Center()
+					at, _ := axes(c.X, c.Y)
+					next = at - start
 					nearest = min(nearest, math.Abs(next-longest/2))
 				}
 				mid := (prev + next) / 2
@@ -276,7 +443,8 @@ func placeAlongHost(g *d2graph.Graph, h *d2graph.Edge, row []junctionLeaf, horiz
 				} else {
 					pos = label.UnlockedBottom
 				}
-				h.LabelPercentage = new(.5 + shift/(b.Y-a.Y))
+				along, _ := axes(b.X-a.X, b.Y-a.Y)
+				h.LabelPercentage = new(.5 + shift/along)
 			}
 		}
 		h.LabelPosition = new(pos.String())

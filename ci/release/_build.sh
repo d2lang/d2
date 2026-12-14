@@ -119,7 +119,10 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # completed routes bring the local build to 48,893,248 bytes.
 # TALA port layout, routing, compiler, SVG and LSP fixes bring the local
 # macOS/amd64 build to 48,980,528 bytes.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49000000}
+# Aligning connection transitions, folding attached tools and routing
+# between parallel runs bring macOS/amd64 to 49,030,928 bytes (+50,400
+# over f2c0b02). Keep roughly the same margin for release metadata.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49050000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -167,7 +170,9 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49000000}
 # archive to 20,271,531 bytes with libdeflate-gzip 1.26.
 # TALA port layout, routing, compiler, SVG and LSP fixes bring the same
 # local archive to 20,306,408 bytes.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20325000}
+# The same TALA changes bring the macOS/amd64 archive from 20,306,412
+# to 20,327,184 bytes with libdeflate-gzip 1.26.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20350000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \

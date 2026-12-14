@@ -113,5 +113,10 @@
 # support. CI at 889baaa measured 13,309,210 raw / 4,521,251 Brotli bytes.
 # Keep the raw limit and allow 25 KB more compressed for the feature,
 # including scoped references and the final editor and indexing fixes.
-raw 13350000
-brotli 4535000
+# With the port fixes at f2c0b02, pinned local builds already measure
+# 13,371,089 raw and 4,541,956 Brotli. TALA's aligned transitions, folded
+# fans and direct routing add 19,492 raw and 8,335 compressed bytes.
+# This buys straight, unobstructed routes without a general layout search
+# for compatible chains. Paired totals are 13,390,581 and 4,550,291.
+raw 13400000
+brotli 4555000

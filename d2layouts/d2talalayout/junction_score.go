@@ -19,6 +19,10 @@ type junctionScore struct {
 	wire, branches, area                  float64
 }
 
+func (s junctionScore) clear() bool {
+	return s.collisions == 0 && s.crossings == 0 && s.crowded == 0
+}
+
 func (s junctionScore) betterThan(base junctionScore) bool {
 	if s.collisions > base.collisions || s.crowded > base.crowded || s.crossings > base.crossings {
 		return false
