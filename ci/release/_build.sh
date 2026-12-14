@@ -112,7 +112,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # keeping the unused Unicode word and sentence tables out of the CLI.
 # Sequence numbering styles and badge rendering bring a local macOS/amd64
 # build from 48,614,368 to 48,631,024 bytes.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48650000}
+# Framed sequence participants, ordered pipelines, and arrival-aware
+# terminal rendering bring macOS/amd64 to 48,682,032 bytes.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48690000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's

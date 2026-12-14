@@ -285,6 +285,8 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		br.Y += -tl.Y
 		tl.Y = 0
 	}
+	bends := a.planFlights(yOffset, &br)
+	diagram = &a.diagram
 	w := int(math.Ceil(float64(br.X - tl.X)))
 	h := int(math.Ceil(float64(br.Y - tl.Y)))
 
@@ -314,26 +316,10 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		slanted bool
 	}
 	messageRows := make(map[int]messageRow)
-	// At a turn, the two steps project onto the same horizontal cells.
-	// Index arrivals in diagram coordinates, independent of paint order.
-	// Two wires can arrive from opposite sides at the same point.
-	type arrival struct {
-		tip      geo.Point
-		fromLeft bool
-	}
-	arrivals := make(map[arrival]bool)
-	shortTurns := make(map[int]bool)
 	// Lifelines are behind frame borders, actors and activations. Their
 	// routes already contain the gaps for notes and repeated headers.
 	for _, conn := range diagram.Connections {
 		if conn.SequenceRole == "message" && conn.Opacity > 0 {
-			if conn.IsSlantedMessage() && !conn.SequenceLost {
-				from, to := conn.Route[0], conn.Route[1]
-				if from.Y > to.Y {
-					from, to = to, from
-				}
-				arrivals[arrival{*to, from.X < to.X}] = true
-			}
 			for _, p := range conn.Route {
 				_, row := a.calibrateXY(0, p.Y+float64(yOffset))
 				if wire, exists := messageRows[int(row)]; !exists || p.Y < wire.y {
@@ -564,31 +550,11 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			}
 			if conn.SequenceRole == "message" {
 				conn.Label = ""
-				// A horizontal ACK and a second diagonal can both leave
-				// exactly where a slanted request arrived. Separate their
-				// horizontal projections on the terminal grid.
 				if len(route) == 2 {
-					start := 0
-					if route[0].Y > route[1].Y || route[0].Y == route[1].Y && conn.SrcArrow != d2target.NoArrowhead {
-						start = 1
-					}
-					p, q := conn.Route[start], conn.Route[1-start]
-					if arrivals[arrival{*p, q.X < p.X}] {
-						// Use the next terminal row for the outgoing leg. This
-						// leaves the incoming arrowhead and elbow intact.
-						route[start].Y += a.fh / a.scale
-						if route[start].Y > route[1-start].Y {
-							_, row := a.calibrateXY(0, route[start].Y)
-							_, end := a.calibrateXY(0, route[1-start].Y)
-							shortTurns[i] = row > end
-							route[1-start].Y = route[start].Y
-						}
-					}
 					_, y0 := a.calibrateXY(0, route[0].Y)
 					_, y1 := a.calibrateXY(0, route[1].Y)
 					if y0 != y1 {
-						mid := (route[0].X + route[1].X) / 2
-						route = []*geo.Point{route[0], geo.NewPoint(mid, route[0].Y), geo.NewPoint(mid, route[1].Y), route[1]}
+						route = bends[i].route(route[0], route[1])
 					}
 				}
 			}
@@ -655,11 +621,6 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		first, last := c.Route[0].Y, c.Route[len(c.Route)-1].Y
 		_, top := a.calibrateXY(0, min(first, last)+float64(yOffset))
 		_, bottom := a.calibrateXY(0, max(first, last)+float64(yOffset))
-		if shortTurns[i] {
-			// A sub-cell transit used the next row for its entire wire.
-			top++
-			bottom++
-		}
 		above := at.Y+float64(c.LabelHeight) <= min(first, last)
 		below := at.Y >= max(first, last)
 		if c.IsSlantedMessage() && !label.FromString(c.LabelPosition).IsOnEdge() {
@@ -669,6 +630,11 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			fraction := (xCenter - c.Route[0].X) / (c.Route[1].X - c.Route[0].X)
 			above = at.Y+float64(c.LabelHeight)/2 < first+fraction*(last-first)
 			below = !above
+		}
+		if bend, ok := bends[i]; ok {
+			mid := (c.Route[0].X+c.Route[1].X)/2 - bend.caption
+			at.X = mid - float64(c.LabelWidth)/2
+			x, _ = a.sequenceCaptionCell(c.Text, caption, at, xOffset, yOffset)
 		}
 		insertAt := y
 		if above {
