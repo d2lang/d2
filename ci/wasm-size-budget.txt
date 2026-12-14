@@ -118,5 +118,9 @@
 # fans and direct routing add 19,492 raw and 8,335 compressed bytes.
 # This buys straight, unobstructed routes without a general layout search
 # for compatible chains. Paired totals are 13,390,581 and 4,550,291.
-raw 13400000
-brotli 4555000
+# With matching version strings, TALA's port alignment, turn lanes and
+# caption placement add 15,916 raw and 3,654 compressed bytes. The paired
+# local builds measured 13,390,581 / 4,550,239 and 13,406,497 / 4,553,893.
+# Leave room for the embedded revision in the release build.
+raw 13415000
+brotli 4560000
