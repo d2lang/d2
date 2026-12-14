@@ -1370,7 +1370,7 @@ func (obj *Object) GetLabelSize(mtexts []*d2target.MText, ruler *textmeasure.Rul
 				return nil, err
 			}
 			dims = d2target.NewTextDimensions(width, height)
-		} else if obj.Language != "" && obj.Language != "markdown" && shapeType == d2target.ShapePage && obj.OuterSequenceDiagram().IsSequenceDiagramV2() && obj.IsSequenceDiagramNote() {
+		} else if obj.Language != "" && obj.Language != "markdown" && obj.isSequencePageNote() {
 			dims = GetTextDimensionsWithMono(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily)
 			if dims != nil {
 				// A code snippet inside a v2 note has a half-em inset on each side.

@@ -37,7 +37,7 @@ func (b captionObstacle) at(box bounds) bounds {
 func captionBounds(o *d2graph.Object, position label.Position) bounds {
 	w, h := float64(o.LabelDimensions.Width), float64(o.LabelDimensions.Height)
 	if o.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup || o.Shape.Value == d2target.ShapeSequenceDiagramActorGroup {
-		w = groupTitleWidth(o)
+		w, _ = groupTitleSize(o)
 	}
 	p := position.GetPointOnBox(o.Box, label.PADDING, w, h)
 	return bounds{p.X, p.Y, p.X + w, p.Y + h}
@@ -87,14 +87,14 @@ func (d *diagram) captionObstacles(includeTips bool) (obstacles []captionObstacl
 			// the frame edge and take the guard with it. Keep the space
 			// between the frame inset and the guard clear in either layout.
 			b := objectBounds(g)
-			b.maxX += spanAppendixWidth(g)
+			b.maxX += badgeWidth(g)
 			b.minX = math.Min(b.minX, g.Parent.TopLeft.X)
 			obstacles = append(obstacles, captionObstacle{b, i, 0})
 			continue
 		}
 		text := captionBounds(g, label.FromString(*g.LabelPosition))
 		shape := d2target.Shape{SequenceRole: "group", LabelPosition: *g.LabelPosition}
-		shape.LabelWidth, shape.LabelHeight = int(groupTitleWidth(g)), g.LabelDimensions.Height
+		shape.LabelWidth, shape.LabelHeight = int(math.Round(text.maxX-text.minX)), g.LabelDimensions.Height
 		box := shape.LabelFillBox(geo.NewPoint(text.minX, text.minY))
 		b := bounds{box.TopLeft.X, box.TopLeft.Y, box.TopLeft.X + box.Width, box.TopLeft.Y + box.Height}
 		obstacles = append(obstacles, captionObstacle{b, i, 0})
@@ -170,18 +170,20 @@ func (b bounds) overlaps(other bounds) bool {
 }
 
 // A link and an unpositioned tooltip each occupy a full circular badge.
-func spanAppendixWidth(s *d2graph.Object) float64 {
-	width := 0.
-	if s.Link != nil && s.Link.Value != "" {
-		width += 2 * d2target.AppendixIconRadius
+// Keep the same metadata checks out of a dozen layout call sites.
+//
+//go:noinline
+func badgeWidth(s *d2graph.Object) float64 {
+	link := s.Link != nil && s.Link.Value != ""
+	tip := s.Tooltip != nil && s.Tooltip.Value != "" && (s.TooltipPosition == nil || s.TooltipPosition.Value == "")
+	switch {
+	case link && tip:
+		return 4*d2target.AppendixIconRadius + label.PADDING
+	case link || tip:
+		return 2*d2target.AppendixIconRadius + label.PADDING
+	default:
+		return 0
 	}
-	if s.Tooltip != nil && s.Tooltip.Value != "" && (s.TooltipPosition == nil || s.TooltipPosition.Value == "") {
-		width += 2 * d2target.AppendixIconRadius
-	}
-	if width > 0 {
-		width += label.PADDING
-	}
-	return width
 }
 
 func spanAppendixBounds(s *d2graph.Object, width float64, left bool) bounds {
@@ -276,7 +278,7 @@ func (d *diagram) clearSpanCaptions() bool {
 		}
 	}
 	for _, s := range d.spans {
-		width := spanAppendixWidth(s)
+		width := badgeWidth(s)
 		if width == 0 {
 			continue
 		}

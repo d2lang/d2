@@ -382,7 +382,7 @@ func (d *diagram) actorAppearance(o *d2graph.Object) {
 	} else {
 		setPosition(&o.LabelPosition, label.InsideMiddleCenter)
 	}
-	if o.HasLabel() && o.LabelPosition != nil && spanAppendixWidth(o) > 0 {
+	if o.HasLabel() && o.LabelPosition != nil && badgeWidth(o) > 0 {
 		// Keep the authored right edge free. On a page the fold
 		// pushes right-corner badges inward over centered titles too.
 		p := label.FromString(*o.LabelPosition)
@@ -635,7 +635,7 @@ func (d *diagram) reserveSpanExtents() {
 			continue
 		}
 		end := last[s]
-		if e := d.timeline[start].edge; e != nil && spanAppendixWidth(s) > 0 {
+		if e := d.timeline[start].edge; e != nil && badgeWidth(s) > 0 {
 			// An activation's first attachment occupies the side facing
 			// the other participant or the bend of a self-call.
 			peer := d.owner[e.Src]
@@ -651,7 +651,7 @@ func (d *diagram) reserveSpanExtents() {
 			}
 			t, b := activationInsets(p, true)
 			if first[p] == start {
-				if spanAppendixWidth(p) > 0 {
+				if badgeWidth(p) > 0 {
 					// The badge is centered on the bar's actual top,
 					// including space for an inside title or icon.
 					inside, _ := activationInsets(p, false)
@@ -727,31 +727,28 @@ func setGroupTitle(g *d2graph.Object, pos label.Position) {
 	setPosition(&g.LabelPosition, pos)
 }
 
-func groupTitleWidth(g *d2graph.Object) float64 {
-	width := float64(g.LabelDimensions.Width)
+// Measure the title the same way when fitting a frame and when
+// positioning its guards. An unpinned icon shares the caption row.
+func groupTitleSize(g *d2graph.Object) (w, h float64) {
+	w, h = float64(g.LabelDimensions.Width), float64(g.LabelDimensions.Height)
 	if g.HasIcon() && g.IconPosition == nil {
-		if !g.HasLabel() {
-			return d2target.SequenceTitleIconSize
+		if g.HasLabel() {
+			w += d2target.SequenceTitleIconWidth
+		} else {
+			w = d2target.SequenceTitleIconSize
 		}
-		width += d2target.SequenceTitleIconWidth
-	}
-	return width
-}
-
-func groupTitleHeight(g *d2graph.Object) float64 {
-	h := float64(g.LabelDimensions.Height)
-	if g.HasIcon() && g.IconPosition == nil {
 		h = max(h, d2target.SequenceTitleIconSize)
 	}
-	if g.IsSequenceDiagramBranch() && spanAppendixWidth(g) > 0 {
+	if g.IsSequenceDiagramBranch() && badgeWidth(g) > 0 {
 		h = max(h, 2*(d2target.AppendixIconRadius-label.PADDING))
 	}
-	return h
+	return w, h
 }
 
 // A branch shares its row with its icon and any link or tooltip badges.
 func guardWidth(g *d2graph.Object) float64 {
-	return groupTitleWidth(g) + spanAppendixWidth(g)
+	w, _ := groupTitleSize(g)
+	return w + badgeWidth(g)
 }
 
 // One radius of the badge strip protrudes beyond the corner. The
@@ -760,7 +757,7 @@ func frameBadgeInset(g *d2graph.Object) float64 {
 	if g.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup && g.Shape.Value != d2target.ShapeSequenceDiagramActorGroup {
 		return 0
 	}
-	return max(0, spanAppendixWidth(g)-label.PADDING-d2target.AppendixIconRadius)
+	return max(0, badgeWidth(g)-label.PADDING-d2target.AppendixIconRadius)
 }
 
 // Neighboring lanes and enclosing frames both need the exposed half
@@ -776,7 +773,7 @@ func reserveFrameBadge(g *d2graph.Object, margin *geo.Spacing) {
 
 // A side title uses space between lanes, not width inside the group.
 func groupTitleRun(g *d2graph.Object) (float64, geo.Spacing) {
-	title := groupTitleWidth(g)
+	title, _ := groupTitleSize(g)
 	margin, _ := g.Spacing()
 	p := label.FromString(*g.LabelPosition)
 	p.ReserveBorderHalf(&margin, title, 0)
@@ -863,7 +860,7 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) (left, ri
 		w := spanWidth + float64(d.depth[s])*spanWidth/2
 		left[i] = max(left[i], w, halfWidth-offset)
 		right[i] = max(right[i], w, halfWidth+offset)
-		if width := spanAppendixWidth(s); width > 0 {
+		if width := badgeWidth(s); width > 0 {
 			if s.SequenceAppendixLeft {
 				left[i] = max(left[i], halfWidth-offset+width)
 			} else {
@@ -1223,7 +1220,7 @@ func frameInsets(g *d2graph.Object) frameSpace {
 	if (g.Attributes.LabelPosition != nil || g.IconPosition != nil) && g.HasLabel() {
 		pos = label.FromString(*g.LabelPosition)
 	}
-	h := groupTitleHeight(g)
+	w, h := groupTitleSize(g)
 	// Branch dividers span the full frame, so a middle title needs
 	// a clear row even when pinned to the left or right edge.
 	ownRow := g.Shape.Value == d2target.ShapeSequenceDiagramActorGroup || g.Sequence != nil && g.Sequence.Branched
@@ -1233,7 +1230,7 @@ func frameInsets(g *d2graph.Object) frameSpace {
 		s.reserve(label.FromString(*g.IconPosition), d2target.MAX_ICON_SIZE, d2target.MAX_ICON_SIZE, ownRow)
 	}
 	if h > 0 {
-		s.reserve(pos, groupTitleWidth(g), h, ownRow)
+		s.reserve(pos, w, h, ownRow)
 	}
 	if frameBadgeInset(g) > 0 {
 		s.before = max(s.before, d2target.AppendixIconRadius)
@@ -1512,7 +1509,7 @@ func (d *diagram) placeSpans() {
 		if s.HeightAttr != nil {
 			h = math.Max(h, gap(s.HeightAttr, h))
 		}
-		if width := spanAppendixWidth(s); width > 0 {
+		if width := badgeWidth(s); width > 0 {
 			if s.SequenceAppendixLeft {
 				bar.left = max(bar.left, width)
 			} else {
@@ -1997,7 +1994,7 @@ func objectMargin(o *d2graph.Object) geo.Spacing {
 // them in the layout without moving the center of a participant's name
 // or breaking its lifeline before it reaches the header.
 func (b bounds) withCornerBadges(o *d2graph.Object) bounds {
-	if spanAppendixWidth(o) == 0 || o.SequenceDiagramActor() == nil || o.IsSequenceDiagramSpan() || o.SequenceNoteContinuation {
+	if badgeWidth(o) == 0 || o.SequenceDiagramActor() == nil || o.IsSequenceDiagramSpan() || o.SequenceNoteContinuation {
 		return b
 	}
 	const r = d2target.AppendixIconRadius
@@ -2031,7 +2028,7 @@ func bodyBounds(o *d2graph.Object) bounds {
 	b.minY -= margin.Top
 	b.maxX += margin.Right
 	b.maxY += margin.Bottom
-	if w := spanAppendixWidth(o); w > 0 && o.IsSequenceDiagramSpan() {
+	if w := badgeWidth(o); w > 0 && o.IsSequenceDiagramSpan() {
 		b.include(spanAppendixBounds(o, w, o.SequenceAppendixLeft))
 	}
 	if o.HasLabel() && o.LabelPosition != nil {
@@ -2255,7 +2252,8 @@ func (d *diagram) positionFrameTitle(g *d2graph.Object) {
 	// Caption clearance can change the available width on successive passes.
 	position := label.InsideTopLeft.String()
 	g.LabelPosition = &position
-	w, h := groupTitleWidth(g), float64(g.LabelDimensions.Height)
+	w, _ := groupTitleSize(g)
+	h := float64(g.LabelDimensions.Height)
 	radius := gap(g.Style.BorderRadius, d2target.SequenceFrameRadius)
 	const pad = d2target.SequenceTitlePadding
 	if w+2*(max(radius, frameBadgeInset(g))+pad+label.PADDING) > g.Width {
@@ -2305,7 +2303,8 @@ func (d *diagram) placeBranches(frame *d2graph.Object, first, last int, dividers
 				}},
 			})
 		}
-		branch.Box = geo.NewBox(geo.NewPoint(left-label.PADDING, y), groupTitleWidth(branch)+2*label.PADDING, groupTitleHeight(branch)+2*label.PADDING)
+		w, h := groupTitleSize(branch)
+		branch.Box = geo.NewBox(geo.NewPoint(left-label.PADDING, y), w+2*label.PADDING, h+2*label.PADDING)
 		branch.ZIndex = 3
 	}
 }
@@ -2351,8 +2350,9 @@ func (d *diagram) guardLeft(frame *d2graph.Object, width float64, first, last in
 		slot := &slots[lane-first]
 		for _, guard := range frame.ChildrenArray {
 			y := d.frameTop[guard]
-			if y < bar.TopLeft.Y+bar.Height && y+groupTitleHeight(guard)+2*label.PADDING > bar.TopLeft.Y {
-				slot.before = min(slot.before, bar.TopLeft.X-framePadding-guardWidth(guard))
+			w, h := groupTitleSize(guard)
+			if y < bar.TopLeft.Y+bar.Height && y+h+2*label.PADDING > bar.TopLeft.Y {
+				slot.before = min(slot.before, bar.TopLeft.X-framePadding-(w+badgeWidth(guard)))
 				slot.after = max(slot.after, bar.TopLeft.X+bar.Width+framePadding)
 			}
 		}
