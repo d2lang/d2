@@ -60,10 +60,20 @@ func (a *ASCIIartist) reserveTextCells(rows, cols gridGaps) {
 		span := s.SequenceRole == "span"
 		text := a.sequenceText(s)
 		guard := s.SequenceRole == "branch"
-		if s.Opacity <= 0 || !(text || span || note || guard || s.IsSequenceHeader() || s.SequenceRole == "event") || s.Label == "" {
+		frame := s.SequenceRole == "group"
+		if s.Opacity <= 0 || !(text || span || note || guard || frame || s.IsSequenceHeader() || s.SequenceRole == "event") || s.Label == "" {
 			continue
 		}
 		w, h := (asciicanvas.Caption{Text: s.VisualLabel(), DisplayWidth: true}).Size()
+		if frame {
+			// Actor and message groups can have much narrower graphical
+			// titles than their terminal text. Keep both walls intact.
+			if !label.FromString(s.LabelPosition).IsOutside() {
+				left, right := float64(s.Pos.X), float64(s.Pos.X+s.Width)
+				a.reserveRun(cols, left, right, float64(w+2)*a.fw/a.scale-(right-left))
+			}
+			continue
+		}
 		if guard {
 			// The branch box measures only its caption. Use all the
 			// room up to the enclosing frame, leaving the wall clear.

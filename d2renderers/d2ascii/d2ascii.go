@@ -618,14 +618,14 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			if strings.HasSuffix(s.LabelPosition, "_LEFT") {
 				x = int(math.Ceil((at.X + float64(xOffset)) / a.fw * a.scale))
 			}
-			if s.SequenceRole == "span" && !pos.IsOutside() {
+			if (s.SequenceRole == "span" || s.SequenceRole == "group") && !pos.IsOutside() {
 				left, _ := a.calibrateXY(float64(s.Pos.X+xOffset), 0)
-				spanWidth, _ := a.calibrateXY(float64(s.Width), 0)
+				width, _ := a.calibrateXY(float64(s.Width), 0)
 				captionWidth, _ := caption.Size()
-				if captionWidth >= int(spanWidth) {
-					x = int(left+spanWidth) + 1
+				if captionWidth >= int(width) {
+					x = int(left+width) + 1
 				} else {
-					x = max(int(left)+1, min(x, int(left+spanWidth)-captionWidth))
+					x = max(int(left)+1, min(x, int(left+width)-captionWidth))
 				}
 			}
 			a.canvas.DrawCaption(x, y, caption)

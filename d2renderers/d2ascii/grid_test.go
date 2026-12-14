@@ -394,3 +394,34 @@ App -> Log: Record`, ends, wait))
 		}
 	}
 }
+
+func TestSequenceFrameTitleCells(t *testing.T) {
+	const title = "Waiting for the confirmation to finish"
+	for _, tc := range []struct {
+		source string
+		walls  int
+	}{
+		{"App; Bank; Log\norder: %s {shape: edge-group; App -> Bank: Pay}\nBank -> Log: Done", 3},
+		{"App; Bank; Log\norder: %s {shape: edge-group; label.near: top-right; App -> Bank: Pay}\nBank -> Log: Done", 3},
+		{"order: %s {shape: actor-group; App; Bank}\norder.Bank -> Log: Done", 2},
+		{"order: %s {shape: actor-group; Bank}\norder.Bank -> Log: Done", 2},
+	} {
+		board := compileSequence(t, "shape: sequence-diagram\n"+fmt.Sprintf(tc.source, title))
+		for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+			out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: mode})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wall := "│"
+			if mode == d2ascii.ASCII {
+				wall = "|"
+			}
+			before, after, found := strings.Cut(string(out), title)
+			left := before[strings.LastIndex(before, "\n")+1:]
+			right, _, _ := strings.Cut(after, "\n")
+			if !found || strings.Count(left, wall) != 1 || strings.Count(right, wall) != tc.walls-1 || !strings.Contains(after, "Done") {
+				t.Fatalf("title crossed the frame or an unrelated lifeline:\n%s", out)
+			}
+		}
+	}
+}
