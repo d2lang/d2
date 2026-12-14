@@ -4,7 +4,6 @@ import (
 	"math"
 	"sort"
 
-	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -172,7 +171,8 @@ func (d *diagram) clearDuringFlight(pass int) (bool, error) {
 		if i > j {
 			i, j = j, i
 		}
-		first := d2exporter.ToConnection(e, d.graph.Theme)
+		var first d2target.Connection
+		d.exportMessage(&first, e)
 		limit := int(math.Ceil(2 * (d.lanes[j].Center().X - d.lanes[i].Center().X)))
 		var extra int
 		if pair.next.object != nil {
@@ -182,7 +182,8 @@ func (d *diagram) clearDuringFlight(pass int) (bool, error) {
 				it := pair.flight
 				it.captionBelow = true
 				d.positionMessageLabel(it)
-				alt := d2exporter.ToConnection(e, d.graph.Theme)
+				var alt d2target.Connection
+				d.exportMessage(&alt, e)
 				if a, b, needed := d.eventSpacing(pair, alt, left, right, limit); needed < extra {
 					i, j, extra = a, b, needed
 					extent := max(float64(e.LabelDimensions.Height), messageIconSize(e)) + label.PADDING + e.StrokeWidth()/2
@@ -197,7 +198,8 @@ func (d *diagram) clearDuringFlight(pass int) (bool, error) {
 				return false, timelineError(pair.next.key, "sequence event overlaps a message in flight. Move the event farther from the wire or change the message height")
 			}
 		} else if _, end := pair.next.edge.SequenceEndpoints(); end.SequenceLifetimeEvent() == "delete" {
-			second := d2exporter.ToConnection(pair.next.edge, d.graph.Theme)
+			var second d2target.Connection
+			d.exportMessage(&second, pair.next.edge)
 			var a, b [7]captionObstacle
 			cross := objectBounds(end)
 			pad := end.StrokeWidth() / 2
@@ -213,7 +215,8 @@ func (d *diagram) clearDuringFlight(pass int) (bool, error) {
 			}
 			continue
 		} else {
-			second := d2exporter.ToConnection(pair.next.edge, d.graph.Theme)
+			var second d2target.Connection
+			d.exportMessage(&second, pair.next.edge)
 			extra = crossingSpacing(first, second, limit)
 			if extra == limit && pass < maxReflows && packTurn(pair.flight, pair.next, first, second) {
 				adjusted = true

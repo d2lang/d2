@@ -1892,6 +1892,15 @@ func messageLabelPosition(e *d2graph.Edge) label.Position {
 	return label.OutsideTopCenter
 }
 
+// Export to caller-owned storage for the clearance checks. TinyGo
+// unpacks the large Connection result field by field. Share that code
+// across the many trial placements without allocating each result.
+//
+//go:noinline
+func (d *diagram) exportMessage(dst *d2target.Connection, e *d2graph.Edge) {
+	*dst = d2exporter.ToConnection(e, d.graph.Theme)
+}
+
 // D2 target positions follow the route direction. Sequence positions follow
 // the page: a return message's "top" must still be above its arrow.
 func (d *diagram) positionMessageLabel(it *item) {

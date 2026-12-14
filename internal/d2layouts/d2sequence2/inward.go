@@ -1,7 +1,7 @@
 package sequencediagram
 
 import (
-	"github.com/d2lang/d2/d2exporter"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/label"
 )
 
@@ -16,7 +16,8 @@ func (d *diagram) loopsClear() bool {
 	offsets := make([]int, len(d.timeline)+1)
 	for i, it := range d.timeline {
 		if it.edge != nil {
-			c := d2exporter.ToConnection(it.edge, d.graph.Theme)
+			var c d2target.Connection
+			d.exportMessage(&c, it.edge)
 			marks = messageObstacles(marks, &c, i)
 			marks = arrowheadObstacles(marks, &c, i)
 		}

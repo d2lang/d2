@@ -4,7 +4,6 @@ import (
 	"math"
 	"sort"
 
-	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -26,8 +25,9 @@ func (d *diagram) clearFlights(pass int) (bool, error) {
 		if prev == nil {
 			continue
 		}
-		upper := d2exporter.ToConnection(prev.edge, d.graph.Theme)
-		lower := d2exporter.ToConnection(e, d.graph.Theme)
+		var upper, lower d2target.Connection
+		d.exportMessage(&upper, prev.edge)
+		d.exportMessage(&lower, e)
 		if separated(&upper, &lower, turn) {
 			continue
 		}
@@ -42,7 +42,7 @@ func (d *diagram) clearFlights(pass int) (bool, error) {
 		if !turn && (prev.previous == nil || pass > 0) && !it.captionBelow && e.Attributes.LabelPosition == nil && it.afterGap == nil && lower.HasLabel() {
 			it.captionBelow = true
 			d.positionMessageLabel(it)
-			lower = d2exporter.ToConnection(e, d.graph.Theme)
+			d.exportMessage(&lower, e)
 			if separated(&upper, &lower, turn) {
 				it.below = max(it.below, it.drop+it.above)
 				adjusted = true
@@ -50,7 +50,7 @@ func (d *diagram) clearFlights(pass int) (bool, error) {
 			}
 			it.captionBelow = false
 			d.positionMessageLabel(it)
-			lower = d2exporter.ToConnection(e, d.graph.Theme)
+			d.exportMessage(&lower, e)
 		}
 		// A wider run reduces the slope across the text. The lane solver
 		// shares this constraint across all parts of the pipeline.

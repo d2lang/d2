@@ -5,7 +5,6 @@ import (
 	"slices"
 	"sort"
 
-	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
@@ -70,7 +69,8 @@ func (d *diagram) captionObstacles(includeTips bool) (obstacles []captionObstacl
 			}
 			continue
 		}
-		c := d2exporter.ToConnection(e, d.graph.Theme)
+		var c d2target.Connection
+		d.exportMessage(&c, e)
 		obstacles = messageObstacles(obstacles, &c, i)
 		if includeTips {
 			obstacles = arrowheadObstacles(obstacles, &c, i)
@@ -856,7 +856,8 @@ func (d *diagram) shortRowObstacles(dst []captionObstacle, i int, next bool) []c
 		}
 		return dst
 	}
-	c := d2exporter.ToConnection(it.edge, d.graph.Theme)
+	var c d2target.Connection
+	d.exportMessage(&c, it.edge)
 	if next && it.edge.Attributes.LabelPosition == nil && !it.edge.IsSequenceSeparator() && !it.captionBelow && !it.betweenTurns {
 		c.Label, c.SequenceNumber = "", 0
 	}
@@ -883,7 +884,8 @@ func (d *diagram) clearShortCaptions() bool {
 		var marks [20]captionObstacle
 		obstacles := d.shortRowObstacles(marks[:0], i-1, false)
 		clear := func() bool {
-			c := d2exporter.ToConnection(e, d.graph.Theme)
+			var c d2target.Connection
+			d.exportMessage(&c, e)
 			if c.Opacity == 0 {
 				return true
 			}
