@@ -2155,8 +2155,9 @@ func addAppendixItems(writer io.Writer, diagramHash string, targetShape d2target
 		}
 	}
 	if targetShape.Link != "" {
-		if targetShape.SequenceRole == "span" {
-			// Keep the detached badge clickable without adding a second tab stop.
+		if targetShape.SequenceRole != "" {
+			// The badge is painted separately, outside the shape's link.
+			// Let it follow the same destination without a second tab stop.
 			attrs := append(svg.HrefAttributes(targetShape.Link), svg.Attr("tabindex", "-1"), svg.Attr("aria-hidden", "true"))
 			fmt.Fprint(writer, svg.OpenElement("a", attrs...))
 			defer fmt.Fprint(writer, "</a>")

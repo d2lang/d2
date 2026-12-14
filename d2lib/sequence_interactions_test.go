@@ -86,3 +86,26 @@ func TestSequenceInvisibleLinks(t *testing.T) {
 		}
 	}
 }
+
+func TestSequenceClickableLinkBadges(t *testing.T) {
+	d, _, _ := sequenceAtWidth(t, `shape: sequence-diagram
+Client
+API: Billing {link: https://example.org/api}
+order: Order {shape: edge-group
+  link: https://example.org/order
+  Client -> API: Submit
+  API.help: How to pay {shape: page; link: https://example.org/help}
+  API -> Client: Due
+}
+API.clock: Due {shape: circle; link: https://example.org/clock}
+API -> Client: Receipt`, CompileOptions{})
+	out, err := d2svg.Render(d, nil)
+	require.NoError(t, err)
+	for _, name := range []string{"api", "order", "help", "clock"} {
+		href := `href="https://example.org/` + name + `"`
+		// The shape is the keyboard stop. The badge has a separate
+		// pointer target in the same foreground layer as the other icons.
+		require.Equal(t, 1, strings.Count(string(out), href+` tabindex="-1" aria-hidden="true"><g transform=`), name)
+		require.Contains(t, string(out), href+`>`, name)
+	}
+}
