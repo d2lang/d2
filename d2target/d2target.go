@@ -1488,7 +1488,7 @@ type Connection struct {
 	SequenceRole         string `json:"sequenceRole,omitempty"`
 	SequenceLost         bool   `json:"sequenceLost,omitempty"`
 	SequenceEndpointSide string `json:"sequenceEndpointSide,omitempty"`
-	// SequenceLabelOffsetY stacks captions above or below very shallow turns.
+	// SequenceLabelOffsetY clears neighboring captions and wires on shallow turns.
 	SequenceLabelOffsetY float64      `json:"sequenceLabelOffsetY,omitempty"`
 	WrappedLabel         string       `json:"wrappedLabel,omitempty"`
 	MotionClip           *MotionClip  `json:"motionClip,omitempty"`

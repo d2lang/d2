@@ -66,7 +66,7 @@ func (d *diagram) clearFlights(pass int) (bool, error) {
 		}
 		width := d.lanes[j].Center().X - d.lanes[i].Center().X
 		extra, fits := pipelineClearance(upper, lower, turn)
-		if turn && !fits && stackTurn(prev, it, upper, lower) {
+		if turn && !fits && packTurn(prev, it, upper, lower) {
 			adjusted = true
 			continue
 		}
@@ -102,13 +102,33 @@ func pipelineClearance(upper, lower d2target.Connection, turn bool) (int, bool) 
 }
 
 // An explicit caption can point into a turn narrower than its text.
-// If the pair has a free outer side, keep both captions in reading
-// order on that side. The authored endpoints and times stay fixed.
-func stackTurn(prev, it *item, upper, lower d2target.Connection) bool {
+// Use the open side of the pair before tripling the lane width.
+// The authored endpoints and times stay fixed.
+func packTurn(prev, it *item, upper, lower d2target.Connection) bool {
 	if prev.turnFrom != nil || it.betweenTurns || !upper.HasLabel() || !lower.HasLabel() {
 		return false
 	}
 	first, second := prev.labelPosition(), it.labelPosition()
+	// A pinned inline label can miss clearance by just one rounded
+	// pixel. Keep the wire inside its mask and the horizontal anchor
+	// unchanged. Stop as soon as both arrows have room.
+	if first.IsOnEdge() || second.IsOnEdge() {
+		for offset := 1.0; offset <= label.PADDING; offset++ {
+			if first.IsOnEdge() && offset < float64(upper.LabelHeight)/2 {
+				upper.SequenceLabelOffsetY = -offset
+			}
+			if second.IsOnEdge() && offset < float64(lower.LabelHeight)/2 {
+				lower.SequenceLabelOffsetY = offset
+			}
+			if separated(&upper, &lower, true) {
+				prev.above += prev.edge.SequenceLabelOffsetY - upper.SequenceLabelOffsetY
+				it.below += lower.SequenceLabelOffsetY - it.edge.SequenceLabelOffsetY
+				prev.edge.SequenceLabelOffsetY, it.edge.SequenceLabelOffsetY = upper.SequenceLabelOffsetY, lower.SequenceLabelOffsetY
+				return true
+			}
+		}
+		return false
+	}
 	if !first.IsOutside() || !second.IsOutside() || bottomMessageLabel(first) != bottomMessageLabel(second) {
 		return false
 	}

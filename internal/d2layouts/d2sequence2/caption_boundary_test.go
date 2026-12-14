@@ -188,3 +188,19 @@ API -> Client: Confirm {source-arrowhead: From}`)
 		t.Fatal("nearby arrivals must keep their own time and clear the reply and its endpoint label")
 	}
 }
+
+func TestSequenceInlineTurnKeepsCompactLanes(t *testing.T) {
+	for _, order := range []string{"A; B", "B; A"} {
+		g := compile(t, order+`
+A -> B: Request {height: 14; vertical-gap: 0; source-arrowhead: Req; target-arrowhead: Res}
+B -> A: Reply {height: 14; source-arrowhead: Req; target-arrowhead: Res; label.near: center-center}
+A -> B: Next`)
+		es := messages(g)
+		c := d2exporter.ToConnection(es[1], nil)
+		p := c.GetLabelTopLeft()
+		center := (c.Route[0].Y + c.Route[1].Y) / 2
+		if p.Y >= center || p.Y+float64(c.LabelHeight) <= center || g.Root.Width > 400 {
+			t.Fatalf("shallow reply should stay on its wire at a compact width, got %v and width %g", p, g.Root.Width)
+		}
+	}
+}

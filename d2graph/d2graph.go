@@ -1669,7 +1669,7 @@ type Edge struct {
 
 	// SequenceEndpointSide keeps arrowhead captions outside an immediate turn.
 	SequenceEndpointSide string `json:"sequenceEndpointSide,omitempty"`
-	// SequenceLabelOffsetY stacks captions above or below very shallow turns.
+	// SequenceLabelOffsetY clears neighboring captions and wires on shallow turns.
 	SequenceLabelOffsetY float64 `json:"sequenceLabelOffsetY,omitempty"`
 
 	// WrappedLabel holds optional display-only breaks in a plain sequence label.
