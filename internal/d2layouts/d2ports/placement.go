@@ -63,13 +63,13 @@ func (p *plan) collect(g *d2graph.Graph) {
 				if src {
 					continue
 				}
-				a = e.SrcEdge.Src
+				a = branchPeer(e, true)
 			}
 			if e.DstEdge != nil {
 				if !src {
 					continue
 				}
-				b = e.DstEdge.Dst
+				b = branchPeer(e, false)
 			}
 			if !src {
 				a, b = b, a

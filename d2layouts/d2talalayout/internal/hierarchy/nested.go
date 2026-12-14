@@ -411,6 +411,7 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 	proxy := layoutgraph.NewGraph()
 	proxy.Directions[nil] = dir
 
+	keepIDs := len(junctionSpans(ctx)) > 0
 	for _, child := range children {
 		if err := p.guard.Step(); err != nil {
 			return false, err
@@ -422,6 +423,9 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 			}
 		}
 		n := layoutgraph.NewNode(child.ID, child.Width, child.Height)
+		if keepIDs {
+			n.D2ID = child.D2ID
+		}
 		// The proxy keeps the room of the child's own loops, so the ranks and
 		// the frame keep clear of them.
 		n.LoopOffsets = maps.Clone(child.LoopOffsets)

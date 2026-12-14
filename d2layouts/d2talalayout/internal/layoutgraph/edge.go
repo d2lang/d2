@@ -48,6 +48,7 @@ type Edge struct {
 
 	MinWidth        int
 	MinHeight       int
+	JunctionSpan    int // minimum free run for attachments in the flow direction
 	Label           *Label
 	LabelPercentage float64
 	MovingIcon      labelgeom.MovingIconGeometry

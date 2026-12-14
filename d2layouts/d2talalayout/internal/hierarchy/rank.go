@@ -59,7 +59,18 @@ func rankDAGWithOptions(ctx context.Context, g *layoutgraph.Graph, workLimit uin
 		return rankResult{nodeToLevel: make(map[*layoutgraph.Node]int)}, nil
 	}
 
+	base := problem
+	if spans := junctionSpans(ctx); len(spans) > 0 && len(problem.edges) > 0 {
+		problem, err = base.withJunctionSpans(spans, guard)
+		if err != nil {
+			return rankResult{}, err
+		}
+	}
 	initialLevels, err := problem.longestPathLevels(guard)
+	if err == errRankCycle && problem != base {
+		problem = base
+		initialLevels, err = problem.longestPathLevels(guard)
+	}
 	if err != nil {
 		return rankResult{}, err
 	}

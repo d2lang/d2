@@ -1330,12 +1330,16 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 	proxy := layoutgraph.NewGraph()
 	proxy.Directions[nil] = dir
 
+	keepIDs := len(junctionSpans(ctx)) > 0
 	for i, child := range children {
 		if err := p.guard.Step(); err != nil {
 			return false, nil, err
 		}
 		members := childMembers[i]
 		n := layoutgraph.NewNode(child.ID, child.Width, child.Height)
+		if keepIDs {
+			n.D2ID = child.D2ID
+		}
 		if child.ShapeType() == shape.DIAMOND_TYPE {
 			n.SetShape(shape.DIAMOND_TYPE)
 		}
@@ -1367,6 +1371,7 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 		}
 		pe := proxy.Connect(a.proxy, b.proxy)
 		pe.ID = edge.ID
+		pe.JunctionSpan = edge.JunctionSpan
 		pe.SourceArrowhead = edge.SourceArrowhead
 		pe.TargetArrowhead = edge.TargetArrowhead
 		if edge.Label != nil {

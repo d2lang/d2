@@ -99,6 +99,12 @@ func SaveOrder(g *d2graph.Graph) (restoreOrder func()) {
 
 func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, coreLayout d2graph.LayoutGraph, edgeRouter d2graph.RouteEdges) error {
 	g.Root.Box = &geo.Box{}
+	// TALA places and compares complete networks, including their real
+	// connection endpoints. Give it the authored graph before projecting
+	// any ports or extracting child scopes.
+	if g.HasEdgeEndpoints() && strings.EqualFold(graphInfo.LayoutEngine, "tala") {
+		return coreLayout(ctx, g)
+	}
 	if d2ports.NeedsProjection(g) {
 		return d2ports.Layout(ctx, g, graphInfo.LayoutEngine, func(ctx context.Context, part *d2graph.Graph) error {
 			return LayoutNested(ctx, part, NestedGraphInfo(part.Root), coreLayout, edgeRouter)

@@ -14,10 +14,19 @@ func (p *plan) align(g *d2graph.Graph) {
 	if g.Root.IsGridDiagram() {
 		return
 	}
-	degree := map[*d2graph.Object]int{}
+	// A branch contributes a host endpoint to pin.outside to estimate
+	// the side. Moving that endpoint would detach its already routed
+	// host. Only move a node whose sole connection runs to this pin.
+	solePeer := map[*d2graph.Object]*d2graph.Object{}
+	record := func(node, peer *d2graph.Object) {
+		if _, seen := solePeer[node]; seen {
+			peer = nil
+		}
+		solePeer[node] = peer
+	}
 	for _, e := range g.Edges {
-		degree[e.Src]++
-		degree[e.Dst]++
+		record(e.Src, e.Dst)
+		record(e.Dst, e.Src)
 	}
 	for _, o := range g.Root.ChildrenArray {
 		h := p.owners[o]
@@ -32,7 +41,7 @@ func (p *plan) align(g *d2graph.Graph) {
 				var span float64
 				const gap = 28
 				for _, peer := range pin.outside {
-					if peer.Parent != g.Root || degree[peer] != 1 || peer.Port != nil || len(peer.ChildrenArray) > 0 || peer.NearKey != nil || peer.Top != nil || peer.Left != nil {
+					if peer.Parent != g.Root || solePeer[peer] != pin.node || peer.Port != nil || len(peer.ChildrenArray) > 0 || peer.NearKey != nil || peer.Top != nil || peer.Left != nil {
 						continue
 					}
 					peers = append(peers, peer)

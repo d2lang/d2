@@ -945,6 +945,7 @@ func (p Placement) minimumDistanceToNextLevel(levelNodes []*placementNode, isHor
 	nextLevelEdges := 0
 	labeledEdges := 0
 	maxLabelSize := 0.
+	junctionGap := 0.
 	maxFan := 0
 	var outCounts, inCounts map[*layoutgraph.Node]int
 	if p.DirectedMode {
@@ -956,13 +957,15 @@ func (p Placement) minimumDistanceToNextLevel(levelNodes []*placementNode, isHor
 			return
 		}
 		for _, edge := range node.graphNode.Edges {
-			if edge.Label == nil && !p.CompactSpacing && !p.DirectedMode {
+			if edge.Label == nil && !p.CompactSpacing && !p.DirectedMode && edge.JunctionSpan == 0 {
 				continue
 			}
 			adjacent := node.graphNode.Adjacent(edge)
 			if adjacent.Hierarchy == nil || adjacent.HierarchyLevel() != node.level+1 {
 				continue
 			}
+			// The placement pass adds port clearance at both ends.
+			junctionGap = max(junctionGap, float64(edge.JunctionSpan)-2*layoutgraph.MinPortClearance)
 			if p.DirectedMode {
 				outCounts[node.graphNode]++
 				inCounts[adjacent]++
@@ -1004,9 +1007,10 @@ func (p Placement) minimumDistanceToNextLevel(levelNodes []*placementNode, isHor
 		nestedTracks := (maxFan + 1) / 2
 		fanDistance = math.Min(parentSpacing, float64(nestedTracks)*24.0)
 	}
+	fanDistance = max(fanDistance, junctionGap)
 	// Parallel edges share a crossing segment, but still need separate routing lanes.
 	if p.CompactSpacing && len(segments) == 1 && nextLevelEdges == 1 && maxLabelSize == 0 {
-		return layoutgraph.ConnectedNodeGap - 2*layoutgraph.MinPortClearance
+		return max(junctionGap, layoutgraph.ConnectedNodeGap-2*layoutgraph.MinPortClearance)
 	}
 	// In a planar, unlabeled strip, disjoint transverse runs can use the
 	// same channel. Estimate the simultaneous demand on each boundary

@@ -197,6 +197,16 @@ func (w *branchWire) project(point geo.Point) float64 {
 	return best
 }
 
+// Keep a projection on the usable part of a wire when its peer lies
+// beyond either end. Reserve space for the marker and the approach.
+func (w *branchWire) approach(p geo.Point) float64 {
+	const clearance = 24
+	if w.path.Length() <= w.start+w.end+2*clearance {
+		return w.path.Length() / 2
+	}
+	return max(w.start+clearance, min(w.project(p), w.path.Length()-w.end-clearance))
+}
+
 type branchSite struct {
 	point          geo.Point
 	side           string
@@ -236,7 +246,12 @@ func (board *branchBoard) sites(p *plan, end, peer *branchEnd) []branchSite {
 	length := w.path.Length()
 	distances := []float64{end.preferred, w.project(peer.center()), length / 2}
 	if peer.wire != nil {
-		distances = append(distances, w.project(peer.wire.path.PointAt(peer.preferred)))
+		// On partially overlapping runs the two midpoints may both
+		// project outside the opposite wire. Include matching coordinates
+		// near both ends of their overlap to admit a straight bridge.
+		other := peer.wire
+		distances = append(distances, w.project(other.path.PointAt(peer.preferred)),
+			w.approach(peer.center()), w.project(other.path.PointAt(other.approach(end.center()))))
 	}
 	// Bound the number of pairs considered even on very long routes.
 	for i := 1; i < 24; i++ {

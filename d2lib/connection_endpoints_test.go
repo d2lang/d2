@@ -172,6 +172,9 @@ func TestBranchExamples(t *testing.T) {
 					continue
 				}
 				n++
+				if file == "shadow" && len(c.Route) != 2 {
+					t.Errorf("expected a straight branch on %s, got %d points", c.ID, len(c.Route))
+				}
 				if len(c.Route) < 2 {
 					t.Fatal("missing branch route", c.ID)
 				}
