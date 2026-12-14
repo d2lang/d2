@@ -258,10 +258,18 @@ func routeCosts(costs, xs, ys []float64, vertical bool, boxes, sockets []*geo.Bo
 				charge(min(x1, x2), max(x1, x2), y1, y1, wireGap, false)
 				continue
 			}
-			// Count each crossing once, including crossings of diagonal wires.
+			// Count each crossing once symmetrically, including crossings on grid tracks.
 			for j := sort.SearchFloat64s(ys, min(y1, y2)); j < len(ys) && ys[j] <= max(y1, y2); j++ {
 				x := x1 + (x2-x1)*(ys[j]-y1)/(y2-y1)
-				if k := sort.SearchFloat64s(xs, x); k > 0 && k < len(xs) {
+				k := sort.SearchFloat64s(xs, x)
+				if k < len(xs) && xs[k] == x {
+					if k > 0 {
+						costs[j*len(xs)+k-1] += 44
+					}
+					if k+1 < len(xs) {
+						costs[j*len(xs)+k] += 44
+					}
+				} else if k > 0 && k < len(xs) {
 					costs[j*len(xs)+k-1] += 88
 				}
 			}

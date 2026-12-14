@@ -1557,6 +1557,41 @@ func bumpChildrenUnderscores(m *d2ast.Map) {
 	}
 }
 
+// isPortGlobMapKey reports whether mk is a direct-child glob on the container
+// being deleted that declares shape: port (e.g. `*: { shape: port }` or
+// `*.shape: port`). Deeper globs like `sub.*.shape: port` stay attached to
+// their hoisted sub-container and remain valid.
+func isPortGlobMapKey(mk *d2ast.Key) bool {
+	if mk == nil || mk.Key == nil || mk.Key.FirstGlob() != 0 {
+		return false
+	}
+	if len(mk.Key.Path) == 2 && d2ast.Keyword(mk.Key.Path[1].Unbox()) == "shape" {
+		if mk.Primary.Unbox() != nil && d2target.CanonicalShape(mk.Primary.Unbox().ScalarString()) == d2target.ShapePort {
+			return true
+		}
+		if mk.Value.ScalarBox().Unbox() != nil && d2target.CanonicalShape(mk.Value.ScalarBox().Unbox().ScalarString()) == d2target.ShapePort {
+			return true
+		}
+	}
+	if len(mk.Key.Path) == 1 && mk.Value.Map != nil {
+		for _, cn := range mk.Value.Map.Nodes {
+			if cn.MapKey == nil || cn.MapKey.Key == nil || len(cn.MapKey.Key.Path) != 1 {
+				continue
+			}
+			if d2ast.Keyword(cn.MapKey.Key.Path[0].Unbox()) != "shape" {
+				continue
+			}
+			if cn.MapKey.Primary.Unbox() != nil && d2target.CanonicalShape(cn.MapKey.Primary.Unbox().ScalarString()) == d2target.ShapePort {
+				return true
+			}
+			if cn.MapKey.Value.ScalarBox().Unbox() != nil && d2target.CanonicalShape(cn.MapKey.Value.ScalarBox().Unbox().ScalarString()) == d2target.ShapePort {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func hoistRefChildren(g *d2graph.Graph, key *d2ast.KeyPath, ref d2graph.Reference) {
 	if ref.MapKey == nil || ref.MapKey.Value.Map == nil {
 		return
@@ -1570,7 +1605,7 @@ func hoistRefChildren(g *d2graph.Graph, key *d2ast.KeyPath, ref d2graph.Referenc
 			continue
 		}
 		if n.MapKey.Key != nil {
-			if reservedField(d2ast.Keyword(n.MapKey.Key.Path[0].Unbox()), false) {
+			if reservedField(d2ast.Keyword(n.MapKey.Key.Path[0].Unbox()), false) || isPortGlobMapKey(n.MapKey) {
 				continue
 			}
 		}

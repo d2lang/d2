@@ -100,6 +100,64 @@ side -> marker -> port
 	require.Equal(t, &d2graph.PortOptions{Side: "right", Marker: "square"}, findObject(t, g.Scenarios[0], "svc.charge").Port)
 }
 
+func TestPortLeafGlobFilter(t *testing.T) {
+	t.Parallel()
+	const source = `
+classes.pin.shape: port
+plain: Plain
+port_only: {
+  in.shape: port
+  out: Out {shape: port {marker: tab}}
+}
+port_class: {
+  in.class: pin
+}
+port_glob: {
+  in
+  out
+  *: {shape: port}
+}
+mixed: {
+  in.shape: port
+  worker
+}
+nested_child_port: {
+  db.query.shape: port
+}
+port_overridden: {
+  in.shape: port
+  in.shape: rectangle
+}
+glob_overridden: {
+  in
+  *: {shape: port}
+  *: {shape: rectangle}
+}
+*: {
+  &leaf: true
+  style.fill: "#e0f2fe"
+}
+*: {
+  &leaf: false
+  style.fill: "#fef3c7"
+}
+`
+	g, _, err := d2compiler.Compile("leaf.d2", strings.NewReader(source), nil)
+	require.NoError(t, err)
+	for _, id := range []string{"plain", "port_only", "port_class", "port_glob"} {
+		obj := findObject(t, g, id)
+		require.False(t, obj.IsContainer(), id)
+		require.NotNil(t, obj.Style.Fill, id)
+		require.Equal(t, "#e0f2fe", obj.Style.Fill.Value, id)
+	}
+	for _, id := range []string{"mixed", "nested_child_port", "port_overridden", "glob_overridden"} {
+		obj := findObject(t, g, id)
+		require.True(t, obj.IsContainer(), id)
+		require.NotNil(t, obj.Style.Fill, id)
+		require.Equal(t, "#fef3c7", obj.Style.Fill.Value, id)
+	}
+}
+
 func TestPortImport(t *testing.T) {
 	t.Parallel()
 	files := fstest.MapFS{"worker.d2": {Data: []byte(`

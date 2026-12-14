@@ -1238,6 +1238,136 @@ func (m *Map) FieldCountRecursive() int {
 	return acc
 }
 
+func classDeclaresPort(m *Map, name string) bool {
+	if m == nil {
+		return false
+	}
+	cm := m.GetClassMap(name)
+	if cm == nil {
+		return false
+	}
+	sf := cm.GetField(d2ast.FlatUnquotedString("shape"))
+	return sf != nil && sf.Primary() != nil && d2target.CanonicalShape(sf.Primary().Value.ScalarString()) == d2target.ShapePort
+}
+
+func fieldDeclaresPort(f *Field) bool {
+	if f == nil || f.Map() == nil {
+		return false
+	}
+	if sf := f.Map().GetField(d2ast.FlatUnquotedString("shape")); sf != nil && sf.Primary() != nil {
+		return d2target.CanonicalShape(sf.Primary().Value.ScalarString()) == d2target.ShapePort
+	}
+	if cf := f.Map().GetField(d2ast.FlatUnquotedString("class")); cf != nil {
+		if cf.Primary() != nil {
+			return classDeclaresPort(f.Map(), cf.Primary().Value.ScalarString())
+		}
+		if arr, ok := cf.Composite.(*Array); ok {
+			for _, v := range arr.Values {
+				if sc, ok := v.(*Scalar); ok && classDeclaresPort(f.Map(), sc.Value.ScalarString()) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// astDirectShape returns the shape assigned directly to mk's immediate child key
+// (e.g. `p.shape: port` or `p: { shape: port }`), ignoring deeper paths such as
+// `child.port.shape: port` which declare a port on a child shape instead.
+func astDirectShape(mk *d2ast.Key) (string, bool) {
+	if mk == nil || mk.Key == nil {
+		return "", false
+	}
+	if len(mk.Key.Path) == 2 && d2ast.Keyword(mk.Key.Path[1].Unbox()) == "shape" {
+		if mk.Primary.Unbox() != nil {
+			return d2target.CanonicalShape(mk.Primary.Unbox().ScalarString()), true
+		}
+		if mk.Value.ScalarBox().Unbox() != nil {
+			return d2target.CanonicalShape(mk.Value.ScalarBox().Unbox().ScalarString()), true
+		}
+	}
+	if len(mk.Key.Path) == 1 && mk.Value.Map != nil {
+		var shape string
+		found := false
+		for _, cn := range mk.Value.Map.Nodes {
+			if cn.MapKey == nil || cn.MapKey.Key == nil || len(cn.MapKey.Key.Path) != 1 {
+				continue
+			}
+			if d2ast.Keyword(cn.MapKey.Key.Path[0].Unbox()) != "shape" {
+				continue
+			}
+			if cn.MapKey.Primary.Unbox() != nil {
+				shape, found = d2target.CanonicalShape(cn.MapKey.Primary.Unbox().ScalarString()), true
+			} else if cn.MapKey.Value.ScalarBox().Unbox() != nil {
+				shape, found = d2target.CanonicalShape(cn.MapKey.Value.ScalarBox().Unbox().ScalarString()), true
+			}
+		}
+		return shape, found
+	}
+	return "", false
+}
+
+func astKeyClassNames(mk *d2ast.Key) []string {
+	var names []string
+	if mk.Value.ScalarBox().Unbox() != nil {
+		names = append(names, mk.Value.ScalarBox().Unbox().ScalarString())
+	} else if mk.Primary.Unbox() != nil {
+		names = append(names, mk.Primary.Unbox().ScalarString())
+	} else if mk.Value.Array != nil {
+		for _, av := range mk.Value.Array.Nodes {
+			if av.Unbox() != nil {
+				if sc, ok := av.Unbox().(d2ast.Scalar); ok {
+					names = append(names, sc.ScalarString())
+				}
+			}
+		}
+	}
+	return names
+}
+
+func astDirectClasses(mk *d2ast.Key) []string {
+	if mk == nil || mk.Key == nil {
+		return nil
+	}
+	if len(mk.Key.Path) == 2 && d2ast.Keyword(mk.Key.Path[1].Unbox()) == "class" {
+		return astKeyClassNames(mk)
+	}
+	if len(mk.Key.Path) == 1 && mk.Value.Map != nil {
+		var names []string
+		for _, cn := range mk.Value.Map.Nodes {
+			if cn.MapKey == nil || cn.MapKey.Key == nil || len(cn.MapKey.Key.Path) != 1 {
+				continue
+			}
+			if d2ast.Keyword(cn.MapKey.Key.Path[0].Unbox()) == "class" {
+				names = append(names, astKeyClassNames(cn.MapKey)...)
+			}
+		}
+		return names
+	}
+	return nil
+}
+
+func astMapHasChildContent(mp *d2ast.Map) bool {
+	if mp == nil {
+		return false
+	}
+	for _, cn := range mp.Nodes {
+		if cn.MapKey == nil {
+			continue
+		}
+		if len(cn.MapKey.Edges) > 0 {
+			return true
+		}
+		if cn.MapKey.Key != nil && len(cn.MapKey.Key.Path) > 0 {
+			if d2ast.Keyword(cn.MapKey.Key.Path[0].Unbox()) == "" && !cn.MapKey.Key.HasGlob() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (c *compiler) IsContainer(m *Map) bool {
 	if m == nil {
 		return false
@@ -1246,13 +1376,38 @@ func (c *compiler) IsContainer(m *Map) bool {
 	f := m.Parent().(*Field)
 	for _, ref := range f.References {
 		if ref.Primary() && ref.context.Key != nil && ref.context.Key.Value.Map != nil {
-			for _, n := range ref.context.Key.Value.Map.Nodes {
+			nodes := ref.context.Key.Value.Map.Nodes
+			childShape := map[string]string{}
+			childPortClass := map[string]bool{}
+			hasWildcardPortGlob := false
+			for _, n := range nodes {
+				if n.MapKey == nil || n.MapKey.Key == nil || len(n.MapKey.Key.Path) == 0 {
+					continue
+				}
+				if s, ok := astDirectShape(n.MapKey); ok {
+					if !n.MapKey.Key.HasGlob() {
+						name := m.fieldName(n.MapKey.Key.Path[0].Unbox(), true)
+						childShape[strings.ToLower(name.ScalarString())] = s
+					} else if n.MapKey.Key.Path[0].Unbox().ScalarString() == "*" {
+						hasWildcardPortGlob = (s == d2target.ShapePort)
+					}
+				}
+				if !n.MapKey.Key.HasGlob() {
+					for _, cls := range astDirectClasses(n.MapKey) {
+						if classDeclaresPort(m, cls) {
+							name := m.fieldName(n.MapKey.Key.Path[0].Unbox(), true)
+							childPortClass[strings.ToLower(name.ScalarString())] = true
+						}
+					}
+				}
+			}
+			for _, n := range nodes {
 				if n.MapKey == nil {
 					if n.Import != nil {
 						impn, ok := c.peekImport(n.Import)
 						if ok {
 							for _, f := range impn.Fields {
-								if d2ast.Keyword(f.Name) == "" {
+								if d2ast.Keyword(f.Name) == "" && !fieldDeclaresPort(f) {
 									return true
 								}
 							}
@@ -1264,7 +1419,44 @@ func (c *compiler) IsContainer(m *Map) bool {
 					return true
 				}
 				if n.MapKey.Key != nil {
-					if d2ast.Keyword(m.fieldName(n.MapKey.Key.Path[0].Unbox(), true)) == "" {
+					if n.MapKey.Key.FirstGlob() == 0 {
+						if s, ok := astDirectShape(n.MapKey); ok && s == d2target.ShapePort {
+							continue
+						}
+					}
+					name := m.fieldName(n.MapKey.Key.Path[0].Unbox(), true)
+					if d2ast.Keyword(name) == "" {
+						// A dotted path like `db.query.shape: port` or a sub-map with child
+						// shapes/edges means Path[0] itself is an ordinary child, not a port.
+						if len(n.MapKey.Key.Path) >= 2 && d2ast.Keyword(n.MapKey.Key.Path[1].Unbox()) == "" {
+							return true
+						}
+						if len(n.MapKey.Key.Path) == 1 && astMapHasChildContent(n.MapKey.Value.Map) {
+							return true
+						}
+						low := strings.ToLower(name.ScalarString())
+						if s, hasExplicit := childShape[low]; hasExplicit {
+							if s == d2target.ShapePort {
+								continue
+							}
+							return true
+						}
+						if cf := m.GetField(name); cf != nil {
+							if fieldDeclaresPort(cf) {
+								continue
+							}
+							if cf.Map() != nil {
+								if sf := cf.Map().GetField(d2ast.FlatUnquotedString("shape")); sf != nil && sf.Primary() != nil {
+									return true
+								}
+							}
+						}
+						if childPortClass[low] {
+							continue
+						}
+						if hasWildcardPortGlob {
+							continue
+						}
 						return true
 					}
 				}
@@ -1272,7 +1464,7 @@ func (c *compiler) IsContainer(m *Map) bool {
 		}
 	}
 	for _, f := range m.Fields {
-		if d2ast.Keyword(f.Name) == "" {
+		if d2ast.Keyword(f.Name) == "" && !fieldDeclaresPort(f) {
 			return true
 		}
 	}

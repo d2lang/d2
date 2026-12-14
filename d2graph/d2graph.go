@@ -2758,6 +2758,18 @@ func (obj *Object) SpacingOpt(labelPadding, iconPadding float64, maxIconSize boo
 			margin.Left = labelWidth
 		case label.OutsideRightTop, label.OutsideRightMiddle, label.OutsideRightBottom:
 			margin.Right = labelWidth
+		case label.OutsideCornerNW:
+			margin.Top = labelHeight
+			margin.Left = labelWidth
+		case label.OutsideCornerNE:
+			margin.Top = labelHeight
+			margin.Right = labelWidth
+		case label.OutsideCornerSE:
+			margin.Bottom = labelHeight
+			margin.Right = labelWidth
+		case label.OutsideCornerSW:
+			margin.Bottom = labelHeight
+			margin.Left = labelWidth
 		case label.InsideTopLeft, label.InsideTopCenter, label.InsideTopRight:
 			padding.Top = labelHeight
 		case label.InsideBottomLeft, label.InsideBottomCenter, label.InsideBottomRight:

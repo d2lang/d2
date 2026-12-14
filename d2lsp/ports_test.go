@@ -26,6 +26,28 @@ func TestPortCompletions(t *testing.T) {
 		{"svc.api.shape: port\nother.api.shape: port\nsvc.api.shape: port\nsvc.|", []string{"api"}},
 		{"svc.api.shape: port\nlayers: {b: {svc.other.shape: port; x -> svc.|}}", []string{"other"}},
 		{"svc.api.shape: port\nx -> svc: svc.|", nil},
+		// Partial port prefix filtering.
+		{"svc: {charge.shape: port; check.shape: port; refund.shape: port}\nx -> svc.ch|", []string{"charge", "check"}},
+		{"svc: {charge.shape: port; refund.shape: port}\nsvc.ch| -> worker", []string{"charge"}},
+		// Base-board inheritance in scenarios and steps (including inside layers).
+		{"svc.api.shape: port\nscenarios: {s1: {svc.extra.shape: port; x -> svc.|}}", []string{"extra", "api"}},
+		{"svc.api.shape: port\nsteps: {st1: {x -> svc.ap|}}", []string{"api"}},
+		{"layers: {l1: {svc.base.shape: port; scenarios: {s1: {x -> svc.|}}}}", []string{"base"}},
+		// Same-file classes (both owner class and port class) and wildcard globs.
+		{"classes: {api: {in.shape: port; out.shape: port}}\nsvc.class: api\nx -> svc.|", []string{"in", "out"}},
+		{"classes: {pin: {shape: port}; accent: {style.stroke: blue}}\nsvc: {rx: {class: [pin; accent]}; tx.class: pin}\nx -> svc.|", []string{"rx", "tx"}},
+		{"classes: {a: {class: b; p.shape: port}; b: {class: a; q.shape: port}}\nsvc.class: a\nx -> svc.|", []string{"p", "q"}},
+		{"svc: {in; out; *: {shape: port}}\nx -> svc.|", []string{"in", "out"}},
+		{"svc: {in; out; *.shape: port}\nx -> svc.o|", []string{"out"}},
+		// Scenario null clears inherited base-board ports; layers do not inherit root classes.
+		{"svc.api.shape: port\nscenarios: {s1: {svc: null; x -> svc.|}}", nil},
+		{"classes: {api: {in.shape: port}}\nlayers: {b: {svc.class: api; x -> svc.|}}", nil},
+		// Quoted port name partial prefix and wildcard glob override.
+		{"svc.\"api.v2\".shape: port\nx -> svc.ap|", []string{`"api.v2"`}},
+		{"svc: {in; *: {shape: port}; *: {shape: rectangle}}\nx -> svc.|", nil},
+		// Exact unquoted keywords are not hijacked by similarly prefixed port names.
+		{"svc: {style_in.shape: port}\nsvc.style|", nil},
+		{"svc: {style_in.shape: port}\nsvc.shape.|", []string{}},
 	} {
 		before, after, _ := strings.Cut(tc.source, "|")
 		last := before[strings.LastIndexByte(before, '\n')+1:]
