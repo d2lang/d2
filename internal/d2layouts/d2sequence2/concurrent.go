@@ -69,7 +69,10 @@ func (d *diagram) eventSpacing(pair flightPair, first d2target.Connection, left,
 	box := objectBounds(event)
 	pad := label.PADDING + event.StrokeWidth()/2
 	box = bounds{box.minX - pad, box.minY - pad, box.maxX + pad, box.maxY + pad}
-	diamond := event.Shape.Value == d2target.ShapeDiamond && !event.HasIcon() &&
+	// A decorated marker may extend past its outline. For a plain marker
+	// we can use the actual boundary when testing the slanted segment.
+	plain := !event.HasIcon() && event.Link == nil && event.Tooltip == nil &&
+		!event.Is3D() && !event.IsMultiple() &&
 		(event.LabelPosition == nil || !label.FromString(*event.LabelPosition).IsOutside())
 	move := flightTrial(&first)
 	var a [6]captionObstacle
@@ -85,9 +88,19 @@ func (d *diagram) eventSpacing(pair flightPair, first d2target.Connection, left,
 			if !body.overlaps(side) {
 				continue
 			}
+			if plain && event.Shape.Value == d2target.ShapeCircle && o.slope != 0 {
+				// The radius perpendicular to the segment projects to a larger
+				// vertical distance. Compare at the center, not the box corners.
+				x := (body.minX + body.maxX) / 2
+				y := (o.minY+o.maxY)/2 + o.slope*(x-(o.minX+o.maxX)/2)
+				r := max(body.maxY-body.minY, body.maxX-body.minX) / 2
+				if math.Abs(event.Center().Y-y) > (r+first.StrokeWidth/2)*math.Hypot(1, o.slope) {
+					continue
+				}
+			}
 			// A diamond only occupies the center of each side of its box.
 			// Test its four vertices before widening lanes.
-			if diamond && o.slope != 0 {
+			if plain && event.Shape.Value == d2target.ShapeDiamond && o.slope != 0 {
 				mid := (body.minX + body.maxX) / 2
 				center := o.at(bounds{minX: mid - pad, maxX: mid + pad})
 				if center.maxY < body.minY && side.maxY < event.Center().Y-pad ||
@@ -130,6 +143,27 @@ func crossingSpacing(first, second d2target.Connection, limit int) int {
 	return sort.Search(limit, clear)
 }
 
+// A single event can force a large lane expansion solely to clear the
+// caption. Compare the two measured positions before committing that space.
+// Coupled deliveries choose their caption sides together in clearFlights.
+func (d *diagram) canFlipFlight(pair flightPair) bool {
+	it := pair.flight
+	if it.edge.Attributes.LabelPosition != nil || it.captionBelow || it.betweenTurns || it.previous != nil {
+		return false
+	}
+	for _, p := range d.duringFlight {
+		if p.flight == it && p.next != pair.next {
+			return false
+		}
+	}
+	for _, next := range d.timeline {
+		if next.turnFrom == it || next.previous == it {
+			return false
+		}
+	}
+	return true
+}
+
 func (d *diagram) clearDuringFlight(pass int) (bool, error) {
 	adjusted := false
 	for _, pair := range d.duringFlight {
@@ -142,7 +176,23 @@ func (d *diagram) clearDuringFlight(pass int) (bool, error) {
 		limit := int(math.Ceil(2 * (d.lanes[j].Center().X - d.lanes[i].Center().X)))
 		var extra int
 		if pair.next.object != nil {
-			i, j, extra = d.eventSpacing(pair, first, i, j, limit)
+			left, right := i, j
+			i, j, extra = d.eventSpacing(pair, first, left, right, limit)
+			if extra > 0 && pass < maxReflows && first.HasLabel() && d.canFlipFlight(pair) {
+				it := pair.flight
+				it.captionBelow = true
+				d.positionMessageLabel(it)
+				alt := d2exporter.ToConnection(e, d.graph.Theme)
+				if a, b, needed := d.eventSpacing(pair, alt, left, right, limit); needed < extra {
+					i, j, extra = a, b, needed
+					extent := max(float64(e.LabelDimensions.Height), messageIconSize(e)) + label.PADDING + e.StrokeWidth()/2
+					it.below = max(it.below, it.drop+extent)
+					adjusted = true
+				} else {
+					it.captionBelow = false
+					d.positionMessageLabel(it)
+				}
+			}
 			if extra == limit || extra > 0 && pass == maxReflows {
 				return false, timelineError(pair.next.key, "sequence event overlaps a message in flight. Move the event farther from the wire or change the message height")
 			}

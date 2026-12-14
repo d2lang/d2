@@ -111,9 +111,10 @@ outcome: Result {
   ok: Success {API.work -> Client: Show an overview of the newest orders}
   err: Failure {API.work -> Client: Please try your request again later}
 }`
-	opts := CompileOptions{SequenceWidth: go2.Pointer(int64(500)), Pad: go2.Pointer(int64(8))}
+	// Keep the column narrow enough to wrap every message even when the loop turns inward.
+	opts := CompileOptions{SequenceWidth: go2.Pointer(int64(420)), Pad: go2.Pointer(int64(8))}
 	d, g, warnings := sequenceAtWidth(t, src, opts)
-	if len(warnings) > 0 || sequencePixels(d) > 500 {
+	if len(warnings) > 0 || sequencePixels(d) > 420 {
 		t.Fatalf("width=%d, warnings=%v", sequencePixels(d), warnings)
 	}
 	natural, _, _ := sequenceAtWidth(t, src, CompileOptions{})

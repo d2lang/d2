@@ -73,14 +73,8 @@ func (d *diagram) captionObstacles(includeTips bool) (obstacles []captionObstacl
 		}
 		c := d2exporter.ToConnection(e, d.graph.Theme)
 		obstacles = messageObstacles(obstacles, &c, i)
-		if includeTips && c.Opacity > 0 {
-			n := len(c.Route) - 1
-			if b, ok := arrowheadBounds(c.Route[1], c.Route[0], c.SrcArrow, c.StrokeWidth); ok {
-				obstacles = append(obstacles, captionObstacle{bounds: b, row: i})
-			}
-			if b, ok := arrowheadBounds(c.Route[n-1], c.Route[n], c.DstArrow, c.StrokeWidth); ok {
-				obstacles = append(obstacles, captionObstacle{bounds: b, row: i})
-			}
+		if includeTips {
+			obstacles = arrowheadObstacles(obstacles, &c, i)
 		}
 	}
 	// Frame tabs may cross an activation bar but must not cover its text.
@@ -106,6 +100,19 @@ func (d *diagram) captionObstacles(includeTips bool) (obstacles []captionObstacl
 		obstacles = append(obstacles, captionObstacle{b, i, 0})
 	}
 	return obstacles, fixed
+}
+
+func arrowheadObstacles(obstacles []captionObstacle, c *d2target.Connection, i int) []captionObstacle {
+	if c.Opacity > 0 {
+		n := len(c.Route) - 1
+		if b, ok := arrowheadBounds(c.Route[1], c.Route[0], c.SrcArrow, c.StrokeWidth); ok {
+			obstacles = append(obstacles, captionObstacle{bounds: b, row: i})
+		}
+		if b, ok := arrowheadBounds(c.Route[n-1], c.Route[n], c.DstArrow, c.StrokeWidth); ok {
+			obstacles = append(obstacles, captionObstacle{bounds: b, row: i})
+		}
+	}
+	return obstacles
 }
 
 // Project the arrowhead onto both axes using the direction of its final leg.
