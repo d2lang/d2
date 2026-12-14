@@ -293,3 +293,42 @@ func TestPageNotesRespectTheFold(t *testing.T) {
 		}
 	}
 }
+
+func TestPinnedSequenceNameKeepsItsCorner(t *testing.T) {
+	for _, anchor := range []string{"top-right", "outside-top-right", "border-top-right", "center-right", "top-center"} {
+		g := compile(t, fmt.Sprintf(`shape.mirrored: true
+App
+API: Customer {link: https://example.org; tooltip: Account; label.near: %[1]s}
+App -> API: Open
+API.help: Balance {shape: page; link: https://example.org; tooltip: Status; label.near: %[1]s}
+API.echo: {shape: actor}
+API.s: Review {shape: rectangle; link: https://example.org; tooltip: Review; label.near: %[1]s}
+API -> App: Closed`, anchor))
+		d, err := d2exporter.Export(t.Context(), g, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checked := 0
+		for _, s := range d.Shapes {
+			if s.Link == "" {
+				continue
+			}
+			checked++
+			tip, link, ok := s.SequenceAppendixCenters()
+			if anchor == "top-center" && s.SequenceRole != "note" {
+				if ok {
+					t.Fatalf("moved an unobstructed badge on %s", s.ID)
+				}
+				continue
+			}
+			p := label.FromString(s.LabelPosition)
+			at := s.LabelTopLeft(p, s.LabelBox(p, s.Geometry()))
+			if !ok || link.X != s.Pos.X || float64(tip.X+d2target.AppendixIconRadius-1) > at.X {
+				t.Fatalf("%s %s: badges %v %v cover the label at %v", s.ID, anchor, link, tip, at)
+			}
+		}
+		if checked != 5 {
+			t.Fatalf("checked %d linked shapes", checked)
+		}
+	}
+}

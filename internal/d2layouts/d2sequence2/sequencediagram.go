@@ -313,6 +313,7 @@ func (d *diagram) collect(parent, actor *d2graph.Object, depth int) error {
 						o.Box = geo.NewBox(geo.NewPoint(0, 0), actor.Width, actor.Height)
 						o.LabelPosition = actor.LabelPosition
 						o.IconPosition = actor.IconPosition
+						o.SequenceAppendixLeft = actor.SequenceAppendixLeft
 						o.Class = actor.Class
 						o.SQLTable = actor.SQLTable
 						o.ContentAspectRatio = actor.ContentAspectRatio
@@ -363,6 +364,17 @@ func (d *diagram) actorAppearance(o *d2graph.Object) {
 		setPosition(&o.LabelPosition, label.OutsideBottomCenter)
 	} else {
 		setPosition(&o.LabelPosition, label.InsideMiddleCenter)
+	}
+	if o.HasLabel() && o.LabelPosition != nil && spanAppendixWidth(o) > 0 {
+		// Keep the authored right edge free. On a page the fold
+		// pushes right-corner badges inward over centered titles too.
+		p := label.FromString(*o.LabelPosition)
+		switch o.Shape.Value {
+		case "", d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapePage:
+			o.SequenceAppendixLeft = d2target.SequenceFrameBadgesLeft(p) || p == label.InsideMiddleRight ||
+				p == label.OutsideRightMiddle || p == label.BorderRightMiddle ||
+				o.Shape.Value == d2target.ShapePage && (p == label.InsideTopCenter || p == label.BorderTopCenter || p == label.OutsideTopCenter)
+		}
 	}
 }
 
@@ -1940,7 +1952,11 @@ func (b bounds) withCornerBadges(o *d2graph.Object) bounds {
 	}
 	const r = d2target.AppendixIconRadius
 	b.minY = min(b.minY, o.TopLeft.Y-r)
-	b.maxX = max(b.maxX, o.TopLeft.X+o.Width+r)
+	if o.SequenceAppendixLeft {
+		b.minX = min(b.minX, o.TopLeft.X-r)
+	} else {
+		b.maxX = max(b.maxX, o.TopLeft.X+o.Width+r)
+	}
 	return b
 }
 

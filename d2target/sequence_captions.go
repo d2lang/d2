@@ -39,10 +39,10 @@ func SequenceFrameBadgesLeft(p label.Position) bool {
 	return false
 }
 
-// SequenceAppendixCenters docks the icons next to an activation or a frame.
+// SequenceAppendixCenters docks icons alongside an activation or on a free corner.
 // The link paints to the left of the tooltip. A positioned tooltip has its own box.
 func (s *Shape) SequenceAppendixCenters() (tip, link Point, ok bool) {
-	if s.SequenceRole != "span" && s.SequenceRole != "group" {
+	if s.SequenceRole != "span" && s.SequenceRole != "group" && !s.SequenceAppendixLeft {
 		return
 	}
 	badge := s.Tooltip != "" && s.TooltipPosition == ""
@@ -54,9 +54,9 @@ func (s *Shape) SequenceAppendixCenters() (tip, link Point, ok bool) {
 	if badge && s.Link != "" {
 		extra = 2 * AppendixIconRadius
 	}
-	if s.SequenceRole == "group" {
+	if s.SequenceRole != "span" {
 		x := s.Pos.X + s.Width - extra
-		if SequenceFrameBadgesLeft(label.FromString(s.LabelPosition)) {
+		if s.SequenceAppendixLeft || SequenceFrameBadgesLeft(label.FromString(s.LabelPosition)) {
 			x = s.Pos.X
 		}
 		return Point{X: x + extra, Y: s.Pos.Y}, Point{X: x, Y: s.Pos.Y}, true

@@ -428,6 +428,7 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	if obj.IsSequenceDiagramV2() {
 		shape.SequenceRole = "container"
 	} else if sequence != nil {
+		shape.SequenceAppendixLeft = obj.SequenceAppendixLeft
 		switch {
 		case obj.IsSequenceDiagramBranch():
 			shape.SetType(d2target.ShapeText)
@@ -446,7 +447,6 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 			}
 		case obj.IsSequenceDiagramSpan():
 			shape.SequenceRole = "span"
-			shape.SequenceAppendixLeft = obj.SequenceAppendixLeft
 			shape.BorderRadius = 2
 		case obj.IsSequenceDiagramNote():
 			shape.SequenceRole = "note"
