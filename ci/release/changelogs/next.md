@@ -11,6 +11,7 @@
 - Slant a one-way message in a `sequence-diagram` with `Shop -> Bank: Pay {height: 24}`. The receiver is 24 pixels lower than the sender. The next gap starts at receipt.
 - Create an actor on the row of its first message with `Queue -> Worker.create: Start`. End its lifeline with `Queue -> Worker.delete: Retire`. Checkpoints and mirrored headers repeat only the actors present at that point. [#2633](https://github.com/d2lang/d2/issues/2633)
 - Use `--sequence-width 640` or `D2_SEQUENCE_WIDTH=640` to fit a standalone sequence diagram into a column. D2 wraps plain message text and warns when the content still needs more space. Go callers can set `CompileOptions.SequenceWidth`.
+- **Claude Code plugin.** Run `/plugin marketplace add d2lang/d2` and then `/plugin install d2@d2lang` to install the D2 agent skill and the D2 MCP server together. [MCP and AI tools](https://d2lang.com/tour/mcp/)
 
 #### Improvements 🧹
 
