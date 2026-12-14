@@ -622,8 +622,9 @@ and omit the message caption. D2 leaves room for the icon at its
 
 A standalone `sequence-diagram` has 24 pixels of outer padding by default.
 Use `--pad`, `vars.d2-config.pad` or the render option to set an explicit
-margin, including zero. Use `--pad 100` for the previous margin. A sequence
-inside another diagram or a set of boards keeps the surrounding canvas policy.
+margin, including zero. Use `--pad 100` for the previous margin. Selecting
+one sequence board with `--target` also gives it the 24 px default. Nested
+sequences and multi-board exports keep the surrounding canvas policy.
 
 D2 measures the distances required by all messages before assigning actor
 positions. Reordering messages with the same spacing constraints leaves the
@@ -658,12 +659,21 @@ sequence. The width includes outer padding and is measured before scaling.
 
 ```sh
 d2 --sequence-width 640 export.d2 export.svg
+d2 --target scenarios.delayed --sequence-width 640 export.d2 delayed.svg
 ```
 
+The second command fits only the selected scenario. Use `--target ''` for
+the root alone. A subtree target such as `scenarios.delayed.*` keeps the
+shared board layout.
+
 In Go, set `CompileOptions.SequenceWidth` to a pointer to a positive `int64`.
-In D2.js, pass `{ sequenceWidth: 640 }` to `compile` or `renderSVG`.
-The CLI also accepts `D2_SEQUENCE_WIDTH`. With no target, D2 uses natural
-message widths. With a target, D2 first reduces unused space between actors
+To fit one board, also set `SequenceTarget` to its path, for example
+`[]string{"scenarios", "delayed"}`, and pass that path to `Diagram.GetBoard`.
+In D2.js, pass `{ sequenceWidth: 640 }` to `compile` or `renderSVG`. Add
+`target: "scenarios.delayed"` to fit just that board.
+
+The CLI also accepts `D2_SEQUENCE_WIDTH`. With no width set, D2 uses natural
+message widths. With a width set, D2 first reduces unused space between actors
 unless you set `horizontal-gap` or `grid-gap`. If necessary, it then adds line
 breaks to plain messages and auto-sized page notes, including shared notes.
 A note with an explicit width, height, icon or label position keeps its
@@ -879,6 +889,10 @@ outcomes. In the [card check](examples/sequence-v2/card-check.d2), the
 accessible name is **Card check** and the separate description reads
 
 > Shop sends “Authorize $40” to Bank. Wait 2 seconds. If approved, Bank sends “Hold H7” to Shop. If declined, Bank sends “Try again” to Shop.
+
+A local wait names the participant. For example, `Client -- Client: 2 seconds`
+reads “Client waits 2 seconds.” A wait across participants keeps the neutral
+wording in the card check above.
 
 For a branch with multiple actions, the description keeps them under the
 same condition. It preserves expressions such as `User == owners[0]` and

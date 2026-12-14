@@ -13,6 +13,7 @@ import (
 	"github.com/d2lang/util-go/go2"
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
+	"github.com/d2lang/d2/internal/boardpath"
 	"github.com/d2lang/d2/internal/color"
 	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
@@ -273,46 +274,9 @@ func (d *Diagram) GetBoard(boardPath []string) *Diagram {
 // ResolveBoard also returns the fully qualified path relative to d. A target
 // may omit board namespaces, while a compiled shape link always includes them.
 func (d *Diagram) ResolveBoard(path []string) (*Diagram, []string) {
-	var resolved []string
-	for len(path) > 0 && !(len(path) == 1 && d.Name == path[0]) {
-		var next *Diagram
-		var kind string
-		consumed := 1
-		switch path[0] {
-		case "layers", "scenarios", "steps":
-			if len(path) < 2 {
-				return nil, nil
-			}
-			next, kind = d.namedChild(path[0], path[1])
-			consumed = 2
-		}
-		if next == nil {
-			next, kind = d.namedChild("", path[0])
-			consumed = 1
-		}
-		if next == nil {
-			return nil, nil
-		}
-		resolved = append(resolved, kind, next.Name)
-		d, path = next, path[consumed:]
-	}
-	return d, resolved
-}
-
-func (d *Diagram) namedChild(kind, name string) (*Diagram, string) {
-	for _, group := range [...]struct {
-		kind   string
-		boards []*Diagram
-	}{{"layers", d.Layers}, {"scenarios", d.Scenarios}, {"steps", d.Steps}} {
-		if kind == "" || kind == group.kind {
-			for _, board := range group.boards {
-				if board.Name == name {
-					return board, group.kind
-				}
-			}
-		}
-	}
-	return nil, ""
+	return boardpath.Resolve(d, path, func(b *Diagram) (string, []*Diagram, []*Diagram, []*Diagram) {
+		return b.Name, b.Layers, b.Scenarios, b.Steps
+	})
 }
 
 func (diagram Diagram) Bytes() ([]byte, error) {

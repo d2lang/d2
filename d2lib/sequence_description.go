@@ -97,11 +97,14 @@ func sequenceDescription(g *d2graph.Graph) string {
 		}
 		switch {
 		case e.IsSequenceSeparator():
-			wait := "Wait"
-			if branch != nil || prior != nil {
-				wait = "wait"
+			switch {
+			case sender == receiver:
+				out.WriteString(a + " waits")
+			case branch != nil || prior != nil:
+				out.WriteString("wait")
+			default:
+				out.WriteString("Wait")
 			}
-			out.WriteString(wait)
 			msg = strings.TrimSuffix(msg, ".")
 			if first, rest, _ := strings.Cut(msg, " "); strings.EqualFold(first, "wait") {
 				msg = rest

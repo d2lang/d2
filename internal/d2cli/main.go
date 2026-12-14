@@ -135,11 +135,11 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	layoutFlag := ms.Opts.String("D2_LAYOUT", "layout", "l", "dagre", `the layout engine used`)
 	themeArg := ms.Opts.String("D2_THEME", "theme", "t", "0", "the diagram theme ID or name (see d2 themes)")
 	darkThemeArg := ms.Opts.String("D2_DARK_THEME", "dark-theme", "", "-1", "the theme ID or name to use when the viewer's browser is in dark mode. When left unset -theme is used for both light and dark mode. Be aware that explicit styles set in D2 code will still be applied and this may produce unexpected results. We plan on resolving this by making style maps in D2 light/dark mode specific. See https://github.com/d2lang/d2/issues/831.")
-	padFlag, err := ms.Opts.Int64("D2_PAD", "pad", "", d2svg.DEFAULT_PADDING, "pixels padded around the rendered diagram (24 for standalone sequence-diagram)")
+	padFlag, err := ms.Opts.Int64("D2_PAD", "pad", "", d2svg.DEFAULT_PADDING, "pixels padded around the rendered diagram (24 for a standalone or individually targeted sequence-diagram)")
 	if err != nil {
 		return err
 	}
-	if _, err := ms.Opts.Int64("D2_SEQUENCE_WIDTH", "sequence-width", "", 0, "fit standalone sequence diagrams to this pixel width including padding by wrapping messages and notes"); err != nil {
+	if _, err := ms.Opts.Int64("D2_SEQUENCE_WIDTH", "sequence-width", "", 0, "fit a standalone or individually targeted sequence to this pixel width including padding by wrapping messages and notes"); err != nil {
 		return err
 	}
 	if ms.Env.Getenv("D2_SEQUENCE_WIDTH") == "" {
@@ -745,6 +745,9 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 		return nil, false, err
 	}
 	ruler := opts.Ruler
+	if noChildren {
+		opts.SequenceTarget = append([]string{}, boardPath...)
+	}
 
 	// With no SVG interval override, compilation reads the interval from d2-config.
 	switch {

@@ -56,7 +56,11 @@ func TestSequenceReadingOrder(t *testing.T) {
 	const prefix = "shape: sequence-diagram\n"
 	for _, tc := range []struct{ name, src, want string }{
 		{"self", "A -> A: Check", "A sends “Check” to itself."},
-		{"wait", "A -- A: Wait 2 seconds.", "Wait 2 seconds."},
+		{"local wait", "A -- A: Wait 2 seconds.", "A waits 2 seconds."},
+		{"local wait on client", "C: Client\nC -> Server: Ping\nC -- C: 2 seconds\nServer -> C: Pong", "Client sends “Ping” to Server. Client waits 2 seconds. Server sends “Pong” to Client."},
+		{"local wait on server", "Client -> Server: Ping\nServer -- Server: 2 seconds\nServer -> Client: Pong", "Client sends “Ping” to Server. Server waits 2 seconds. Server sends “Pong” to Client."},
+		{"wait in a branch", "r: {shape: edge-group {branched: true}; slow: Busy {A -- A: wait 2s; A -> B: Retry}}", "If busy, A waits 2s, then A sends “Retry” to B."},
+		{"shared wait", "A -- B: Wait 2 seconds.", "Wait 2 seconds."},
 		{"lost", "A <- B: 201 {source-arrowhead.shape: cross; width: 90}", "B sends “201” but it never reaches A."},
 		{"activation", "A -> B.run: Start\nB.run -> A: Done", "A sends “Start” to B. B sends “Done” to A."},
 		{"checkpoint", "A -> B: Start\nagain: {shape: sequence-diagram-checkpoint}\nB -> A: Done", "A sends “Start” to B. B sends “Done” to A."},

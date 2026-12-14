@@ -402,6 +402,15 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 		LayoutTweens:        map[string]d2graph.LayoutTween{"tala": d2talalayout.TweenResize},
 	}
 
+	if input.Opts.Target != nil {
+		path, single, err := parseRenderTarget(input.Opts.Target)
+		if err != nil {
+			return nil, err
+		}
+		if single {
+			compileOpts.SequenceTarget = append([]string{}, path...)
+		}
+	}
 	compileOpts.InputPath = inputPath
 	compileOpts.FS = fs
 

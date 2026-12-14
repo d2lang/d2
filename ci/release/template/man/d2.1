@@ -175,6 +175,10 @@ and 100 pixels otherwise.
 Wrap plain messages and auto-sized page notes in a standalone
 .Li sequence-diagram
 to fit a positive width, including padding, before scaling.
+Selecting a single sequence board with
+.Fl -target
+also enables width fitting and the default 24-pixel margin.
+Subtree and multi-board exports retain the shared canvas.
 By default messages and notes use their natural widths.
 Notes with an explicit width, height, icon or label position keep their original line breaks.
 If the diagram cannot fit, D2 warns and uses the wider layout.

@@ -341,3 +341,43 @@ func TestSequenceWidthCJKIdentifiers(t *testing.T) {
 		}
 	}
 }
+
+func TestSequenceTargetScope(t *testing.T) {
+	const src = `shape: sequence-diagram
+Client -> API: Request an export of every transaction in the last ninety days
+API -> Client: Export ready
+scenarios: {
+  delayed: {(API -> Client)[0].label: Export will be available in the morning}
+  cancelled: {(API -> Client)[0].label: Cancelled}
+}`
+	opts := CompileOptions{
+		SequenceWidth: go2.Pointer(int64(360)), SequenceTarget: []string{"scenarios", "delayed"},
+		LayoutReuse: true, Title: "Order history",
+	}
+	d, _, warnings := sequenceAtWidth(t, src, opts)
+	if len(warnings) != 0 || d.Config.Pad == nil || *d.Config.Pad != 24 {
+		t.Fatalf("padding %v, warnings %v", d.Config.Pad, warnings)
+	}
+	selected := d.GetBoard(opts.SequenceTarget)
+	if selected.Config == nil || selected.Config.Pad == nil || sequencePixels(selected) > 360 {
+		t.Fatal("the selected board must fit when rendered directly")
+	}
+	if !strings.Contains(selected.Connections[0].WrappedLabel, "\n") || !strings.Contains(selected.SequenceDescription, "available in the morning") {
+		t.Fatalf("selected board has no wrapping or description: %q %q", selected.Connections[0].WrappedLabel, selected.SequenceDescription)
+	}
+	for _, board := range []*d2target.Diagram{d, d.Scenarios[1]} {
+		if board.Connections[0].WrappedLabel != "" || board.SequenceDescription != "" {
+			t.Fatal("an unselected board was treated as a standalone sequence")
+		}
+	}
+
+	opts.SequenceWidth = go2.Pointer(int64(100))
+	d, _, warnings = sequenceAtWidth(t, "vars.d2-config.pad: 7\n"+src, opts)
+	if *d.Config.Pad != 7 || len(warnings) != 1 || warnings[0].Code != "sequence-width-overflow" || warnings[0].Range.Start.Line != 5 {
+		t.Fatalf("padding %d, warnings %v", *d.Config.Pad, warnings)
+	}
+	actual, err := d2svg.CanvasWidth(d.GetBoard(opts.SequenceTarget), 7)
+	if err != nil || !strings.Contains(warnings[0].Message, fmt.Sprintf("%d px", actual)) {
+		t.Fatalf("width %d, error %v, warning %v", actual, err, warnings[0])
+	}
+}

@@ -52,6 +52,38 @@ Bank.expiry: {shape: page}`;
   }
 }, 20000);
 
+test("a single board target fits at compile time", async () => {
+  const d2 = new D2();
+  try {
+    const input = `shape: sequence-diagram
+Client -> API: Request an export of every transaction in the last ninety days
+scenarios: {
+  delayed: {
+    Client -- Client: Wait 2 seconds
+    API -> Client: Export will be available in the morning
+  }
+}`;
+    const opts = { target: "scenarios.delayed", sequenceWidth: 360, title: "Report" };
+    const { diagram, renderOptions } = await d2.compile(input, opts);
+    expect(renderOptions.pad).toBe(24);
+    expect(diagram.connections[0].wrappedLabel).toBeFalsy();
+    expect(diagram.scenarios[0].connections[0].wrappedLabel).toContain("\n");
+    for (const svg of [
+      await d2.render(diagram, renderOptions),
+      await d2.renderSVG(input, opts),
+    ]) {
+      expect(Number(svg.match(/viewBox="0 0 (\d+) /)[1])).toBeLessThanOrEqual(360);
+      expect(svg).toContain("morning");
+      expect(svg).toContain("Client waits 2 seconds.");
+    }
+    const multi = await d2.compile(input, { target: "*", sequenceWidth: 360 });
+    expect(multi.renderOptions.pad).toBe(100);
+    expect(multi.diagram.scenarios[0].connections[0].wrappedLabel).toBeFalsy();
+  } finally {
+    await d2.dispose();
+  }
+}, 20000);
+
 test("sequences default to paired badges and keep the numbering style in the graph", async () => {
   const d2 = new D2();
   try {

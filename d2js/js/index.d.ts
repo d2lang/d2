@@ -76,7 +76,7 @@ export interface RenderOptions {
   darkThemeOverrides?: ThemeOverrides | null;
   /** Center the SVG in the containing viewbox [default: false] */
   center?: boolean;
-  /** Pixels around the diagram. Defaults to 24 for standalone sequence-diagram and 100 otherwise. */
+  /** Pixels around the diagram. Defaults to 24 for a standalone or individually targeted sequence-diagram and 100 otherwise. */
   pad?: number;
   /** Overrides vars.d2-config.scale. A positive multiplier sets the SVG dimensions. Use -1 to fit the screen (default). */
   scale?: number;
@@ -105,7 +105,7 @@ export interface RenderOptions {
 }
 
 export interface CompileOptions extends RenderOptions {
-  /** Target width in unscaled pixels, including padding, for a standalone sequence-diagram. Wraps plain messages and auto-sized notes when set. */
+  /** Target width in unscaled pixels, including padding, for a standalone or individually targeted sequence-diagram. Wraps plain messages and auto-sized notes when set. */
   sequenceWidth?: number;
   /** Transition duration in milliseconds (0–600000, default 0). Animates transitions into and out of linked layers during playback or direct navigation, and changes to numeric properties, solid colors, compatible gradients, variables, and grid layouts across steps and adjacent scenarios. Underlines, Markdown strikethroughs, and sketch fill shading can also animate between boards. Overrides vars.d2-config.animate-duration at compile time. */
   animateDuration?: number;
