@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2graph"
 )
 
@@ -146,4 +147,86 @@ scenarios: {
 	require.NotContains(t, g.Scenarios[0].Root.Children, "worker")
 	require.Empty(t, sequenceObject(t, g.Scenarios[1], "Worker").Children)
 	require.Equal(t, "create", sequenceObject(t, g.Scenarios[2], "Worker.create").SequenceLifetimeEvent())
+}
+
+func TestSequenceSharedNoteActions(t *testing.T) {
+	t.Parallel()
+	g := compileSequence(t, `shape: sequence-diagram
+Gateway; Shop; Bank
+Gateway.hold: Expires at noon {shape: page; link: https://example.org/confirm; tooltip: Pay now}
+Shop.hold: {shape: page}
+Bank.hold: {shape: page}
+scenarios: {
+  direct: {Gateway: suspend}
+  edit: {Gateway: suspend; Shop.hold.link: https://example.org/retry; Shop.hold.tooltip: Try again}
+  clear: {Gateway: suspend; Shop.hold: {link: null; tooltip: null}}
+  clearOne: {Gateway: suspend; Shop.hold.tooltip: null}
+  restore: {Gateway: suspend; Shop.hold.link: null; Shop.hold.link: https://example.org/retry}
+}
+steps: {
+  first: {Gateway: suspend}
+  second: {Shop.hold.link: null; Shop.hold.tooltip: Expired}
+  last: {Shop: suspend}
+  again: {Gateway: unsuspend}
+}`)
+	owner := sequenceObject(t, g, "Gateway.hold")
+	require.Equal(t, "https://example.org/confirm", owner.Link.Value)
+	require.Equal(t, "Pay now", owner.Tooltip.Value)
+	for _, b := range []*d2graph.Graph{g.Scenarios[0], g.Steps[0]} {
+		page := sequenceObject(t, b, "Shop.hold")
+		require.Equal(t, owner.Link, page.Link)
+		require.Equal(t, owner.Tooltip, page.Tooltip)
+		require.NotSame(t, owner.Link, page.Link)
+		require.NotSame(t, owner.Tooltip, page.Tooltip)
+		next := sequenceObject(t, b, "Bank.hold")
+		require.True(t, next.SequenceNoteContinuation)
+		require.Nil(t, next.Link)
+		require.Nil(t, next.Tooltip)
+	}
+	edit := sequenceObject(t, g.Scenarios[1], "Shop.hold")
+	require.Equal(t, "https://example.org/retry", edit.Link.Value)
+	require.Equal(t, "Try again", edit.Tooltip.Value)
+	clear := sequenceObject(t, g.Scenarios[2], "Shop.hold")
+	require.Nil(t, clear.Link)
+	require.Nil(t, clear.Tooltip)
+	clearOne := sequenceObject(t, g.Scenarios[3], "Shop.hold")
+	require.Equal(t, owner.Link, clearOne.Link)
+	require.Nil(t, clearOne.Tooltip)
+	require.Equal(t, "https://example.org/retry", sequenceObject(t, g.Scenarios[4], "Shop.hold").Link.Value)
+	remaining := sequenceObject(t, g.Steps[2], "Bank.hold")
+	require.Nil(t, remaining.Link)
+	require.Equal(t, "Expired", remaining.Tooltip.Value)
+	require.True(t, sequenceObject(t, g.Steps[3], "Bank.hold").SequenceNoteContinuation)
+	require.Equal(t, owner.Link, sequenceObject(t, g.Steps[3], "Gateway.hold").Link)
+}
+
+func TestSequenceSharedNoteLinkValidation(t *testing.T) {
+	t.Parallel()
+	for _, field := range []string{"tooltip", "label"} {
+		_, _, err := d2compiler.Compile("test.d2", strings.NewReader(`shape: sequence-diagram
+a; b
+a.n: Deadline {shape: page; link: https://example.org}
+b.n: {shape: page}
+scenarios: {direct: {a: suspend; b.n.`+field+`: https://different.org}}`), nil)
+		require.ErrorContains(t, err, "cannot be set to URL when link is also set", field)
+	}
+}
+
+func TestSequenceSharedNoteBoardLink(t *testing.T) {
+	t.Parallel()
+	g := compileSequence(t, `shape: sequence-diagram
+a; b
+a.n: Deadline {shape: page; link: root.scenarios.direct; tooltip.near: top-left}
+b.n: {shape: page}
+scenarios: {
+  direct: {a: suspend}
+  other: {a: null}
+}`)
+	owner := sequenceObject(t, g, "a.n")
+	require.Equal(t, "root.scenarios.direct", owner.Link.Value)
+	// Links targeting the current board are suppressed during resolution.
+	require.Nil(t, sequenceObject(t, g.Scenarios[0], "b.n").Link)
+	other := sequenceObject(t, g.Scenarios[1], "b.n")
+	require.Equal(t, owner.Link, other.Link)
+	require.Equal(t, "top-left", other.TooltipPosition.Value)
 }

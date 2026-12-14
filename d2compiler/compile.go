@@ -593,6 +593,7 @@ type pendingSequenceEdge struct {
 type compiler struct {
 	sequenceEdges       []pendingSequenceEdge
 	sequenceNoteSources map[*d2graph.Object]sequenceNoteSource
+	sequenceNoteClears  map[*d2graph.Object]*d2ir.Map
 	ownedRoot           bool
 	sequenceScopes      map[string][]d2ast.String
 	sequenceClassValues d2ir.SequenceShapeCache
@@ -670,6 +671,13 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	c.compileMapFields(obj, m, &shapeOptions, &imageIconStyle)
 	if c.stopped() || m.IsClass() {
 		return
+	}
+
+	if m.HasSequenceDeletions() && obj.Shape.Value == d2target.ShapePage && obj.OuterSequenceDiagram().IsSequenceDiagramV2() {
+		if c.sequenceNoteClears == nil {
+			c.sequenceNoteClears = make(map[*d2graph.Object]*d2ir.Map)
+		}
+		c.sequenceNoteClears[obj] = m
 	}
 
 	if obj.LabelFill != nil && obj.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup {
@@ -1568,6 +1576,10 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 	case "classes":
 	}
 
+	c.validateLinkText(attrs, scalar)
+}
+
+func (c *compiler) validateLinkText(attrs *d2graph.Attributes, scalar d2ast.Node) {
 	if attrs.Link != nil && attrs.Label.Value != "" {
 		u, err := url.ParseRequestURI(attrs.Label.Value)
 		if err == nil && u.Host != "" {

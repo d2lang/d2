@@ -50,7 +50,8 @@ func (a *ASCIIartist) reserveTextCells(rows, cols gridGaps) {
 		s := &a.diagram.Shapes[i]
 		note := s.SequenceRole == "note"
 		span := s.SequenceRole == "span"
-		if s.Opacity <= 0 || !(span || note || s.IsSequenceHeader() || s.SequenceRole == "event") || s.Label == "" {
+		text := a.sequenceText(s)
+		if s.Opacity <= 0 || !(text || span || note || s.IsSequenceHeader() || s.SequenceRole == "event") || s.Label == "" {
 			continue
 		}
 		w, h := (asciicanvas.Caption{Text: s.VisualLabel(), DisplayWidth: true}).Size()
@@ -72,7 +73,9 @@ func (a *ASCIIartist) reserveTextCells(rows, cols gridGaps) {
 		}
 		// A rectangle uses both endpoints. A page excludes its final
 		// column and row and needs an extra cell for the folded corner.
-		w, h = w+2, h+1
+		if !text {
+			w, h = w+2, h+1
+		}
 		if span {
 			// Keep a clear cell between an inside caption and each wall.
 			w++
@@ -85,7 +88,7 @@ func (a *ASCIIartist) reserveTextCells(rows, cols gridGaps) {
 			w += max(2, w/3)
 			h++
 		}
-		if extra := int(math.Ceil((float64(w)*a.fw/a.scale - float64(s.Width)) / 2)); extra > 0 {
+		if extra := int(math.Ceil((float64(w)*a.fw/a.scale - float64(s.Width)) / 2)); !text && extra > 0 {
 			inset := 1.0
 			if span {
 				// Widen the body without stretching a nested activation

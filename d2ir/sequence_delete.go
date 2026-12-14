@@ -138,6 +138,23 @@ func (d *sequenceDeletion) walk(ctx context.Context, budget *variableExpansionBu
 	return nil
 }
 
+// ClearedSequenceInteractions distinguishes an omitted link or tooltip on a
+// continuation page from an explicit null. Live values take precedence over
+// this history if the author later sets the property again.
+func (m *Map) ClearedSequenceInteractions(ctx context.Context) (link, tooltip bool, err error) {
+	err = m.sequenceDeletes.walk(ctx, ensureVariableExpansionBudget(m), func(d *sequenceDeletion, _ fieldOrder) {
+		if len(d.path) == 1 {
+			switch d2ast.Keyword(d.path[0]) {
+			case "link":
+				link = true
+			case "tooltip":
+				tooltip = true
+			}
+		}
+	})
+	return
+}
+
 // VisitDeletedSequenceImports recovers the shape of a removed import before
 // deciding whether its name is shared across participant declarations.
 func (m *Map) VisitDeletedSequenceImports(ctx context.Context, visit func(*Field)) error {

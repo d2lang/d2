@@ -66,3 +66,52 @@ func TestConnectionAndColumnWarnings(t *testing.T) {
 		})
 	}
 }
+
+func TestSequenceLostBoundaryWarnings(t *testing.T) {
+	t.Parallel()
+	for _, event := range []string{"create", "delete"} {
+		for _, head := range []string{"source", "target"} {
+			var findings []d2ast.Error
+			ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) {
+				findings = append(findings, w)
+			})
+			edge := func(receiver string) string {
+				if head == "source" {
+					return receiver + " <- API"
+				}
+				return "API -> " + receiver
+			}
+			for _, tc := range []struct {
+				target, attrs string
+				warn          bool
+			}{
+				{"Worker." + event, "width: 92; " + head + "-arrowhead.shape: cross", true},
+				{"Worker." + event, head + "-arrowhead.shape: cross", false},
+				{"Worker." + event, "width: 0; " + head + "-arrowhead.shape: cross", false},
+				{"Worker", "width: 92; " + head + "-arrowhead.shape: cross", false},
+				{"Worker.\"" + event + "\"", "width: 92; " + head + "-arrowhead.shape: cross", false},
+			} {
+				src := "shape: sequence-diagram\n" + edge(tc.target) + ": Job {" + tc.attrs + "}"
+				findings = nil
+				_, _, err := d2compiler.Compile("job.d2", strings.NewReader(src), &d2compiler.CompileOptions{Context: ctx, CheckSourceWarnings: true})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !tc.warn {
+					if len(findings) != 0 {
+						t.Errorf("unexpected warnings for %s: %v", src, findings)
+					}
+					continue
+				}
+				if len(findings) != 1 || findings[0].Code != "inapplicable-edge-attribute" || findings[0].Range.Start.Line != 1 {
+					t.Fatalf("expected one width warning for %s, got %v", src, findings)
+				}
+				for _, part := range []string{"D2 ignores width because Worker." + event, "Target Worker", "remove width and " + head + "-arrowhead.shape"} {
+					if !strings.Contains(findings[0].Message, part) {
+						t.Errorf("expected %q for %s in %s", part, src, findings[0].Message)
+					}
+				}
+			}
+		}
+	}
+}

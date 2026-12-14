@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -20,6 +21,7 @@ import (
 	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/textmeasure"
 )
 
 const (
@@ -276,6 +278,9 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	yOffset := 0
 	a.diagram = *diagram
 	tl, br := a.calculateExtendedBounds(diagram)
+	if err := a.prepareSequenceText(&tl, &br); err != nil {
+		return nil, err
+	}
 	if tl.X < 0 {
 		xOffset = -tl.X
 		br.X += -tl.X
@@ -394,6 +399,23 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		originalX, originalY := shape.Pos.X, shape.Pos.Y
 		adjustedX := shape.Pos.X + xOffset
 		adjustedY := shape.Pos.Y + yOffset
+		if a.sequenceText(&shape) {
+			// Titles and footers have no border. Center their display cells
+			// in the adjusted grid, including any space added for messages.
+			if shape.Label != "" {
+				caption := asciicanvas.Caption{Text: shape.Label, DisplayWidth: true}
+				w, h := caption.Size()
+				x, y := a.calibrateXY(float64(adjustedX)+float64(shape.Width)/2, float64(adjustedY))
+				_, height := a.calibrateXY(0, float64(shape.Height))
+				left, top := max(0, int(x)-w/2), int(y)+max(0, (int(height)-h)/2)
+				if a.sequenceCaptionCollides(left, top, caption, true) {
+					a.canvas.DrawCaptionAbove(left, top, caption)
+				} else {
+					a.canvas.DrawCaption(left, top, caption)
+				}
+			}
+			continue
+		}
 		if shape.SequenceRole == "delete" {
 			if shape.StrokeWidth > 0 && color.PaintVisibleThroughout(shape.Stroke) {
 				x, y := a.calibrateXY(float64(adjustedX+shape.Width/2), float64(adjustedY+shape.Height/2))
@@ -680,6 +702,49 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		}
 	}
 	return a.canvas.ToByteArrayContext(ctx, a.chars, opts.MaxCells)
+}
+
+func (a *ASCIIartist) sequenceText(s *d2target.Shape) bool {
+	return a.diagram.Root.SequenceRole == "container" && s.SequenceRole == "" && s.Type == d2target.ShapeText
+}
+
+// A title or footer can overhang the diagram in a monospace font. Grow
+// the canvas at either end without widening the lanes. Use only the text
+// that will actually be drawn, preserving the source for graphical exports.
+func (a *ASCIIartist) prepareSequenceText(tl, br *d2target.Point) error {
+	if a.diagram.Root.SequenceRole != "container" {
+		return nil
+	}
+	copied := false
+	for i := range a.diagram.Shapes {
+		s := &a.diagram.Shapes[i]
+		if !a.sequenceText(s) || s.Label == "" {
+			continue
+		}
+		text := s.Label
+		if s.Opacity <= 0 || !color.PaintVisibleThroughout(s.GetFontColor()) {
+			text = ""
+		} else if s.Language == "markdown" {
+			visible, err := textmeasure.MarkdownText(text)
+			if err != nil {
+				return err
+			}
+			text = visible
+		}
+		if text != s.Label {
+			if !copied {
+				a.diagram.Shapes = slices.Clone(a.diagram.Shapes)
+				copied = true
+			}
+			a.diagram.Shapes[i].Label = text
+		}
+		columns, _ := (asciicanvas.Caption{Text: text, DisplayWidth: true}).Size()
+		half := float64(columns) * a.fw / a.scale / 2
+		center := float64(s.Pos.X) + float64(s.Width)/2
+		tl.X = min(tl.X, int(math.Floor(center-half)))
+		br.X = max(br.X, int(math.Ceil(center+half)))
+	}
+	return nil
 }
 
 func sequenceOutsideLabel(s *d2target.Shape) bool {

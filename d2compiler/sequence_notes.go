@@ -41,6 +41,33 @@ func (c *compiler) inheritSequenceNote(dst, src *d2graph.Object) {
 			*local = &v
 		}
 	}
+	if src.Link != nil || src.Tooltip != nil {
+		var noLink, noTooltip bool
+		if fields := c.sequenceNoteClears[dst]; fields != nil {
+			var err error
+			noLink, noTooltip, err = fields.ClearedSequenceInteractions(c.ctx)
+			if err != nil {
+				c.fatalErr = err
+				return
+			}
+		}
+		if !noLink && dst.Link == nil && src.Link != nil {
+			inherit(&dst.Link, src.Link)
+			c.markImplicitScalar(dst.Link, c.isImplicitScalar(src.Link))
+			if source, ok := c.boardLinkSources[src.Link]; ok {
+				c.boardLinkSources[dst.Link] = source
+			}
+		}
+		if !noTooltip {
+			inherit(&dst.Tooltip, src.Tooltip)
+			inherit(&dst.TooltipPosition, src.TooltipPosition)
+		}
+	}
+	// A local override can combine a URL label or tooltip with a link
+	// for the first time, after the normal property checks.
+	if dst.Link != nil {
+		c.validateLinkText(&dst.Attributes, dst.Link.MapKey)
+	}
 	inherit(&dst.WidthAttr, src.WidthAttr)
 	inherit(&dst.HeightAttr, src.HeightAttr)
 	inherit(&dst.Attributes.LabelPosition, src.Attributes.LabelPosition)
