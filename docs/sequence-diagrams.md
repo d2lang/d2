@@ -128,6 +128,16 @@ Deleting or suspending the only message to `Worker.job` also removes the
 activation that the message created. Declare `Worker.job` separately to keep
 the bar. A reply or a nested event also keeps it on the timeline.
 
+If a scenario sets `Cloud: suspend`, D2 hides Cloud and its messages
+throughout that sequence, including inside frames and branches. Other
+participants and their messages stay visible. Use `Cloud: unsuspend`
+to bring the participant back in a later step.
+
+To style every reply to App, including replies from activations such as
+`API.work` inside frames, write `(** -> App)[*].style.stroke-dash: 4` at
+the diagram level. Use `*` for a single path component and `**` for a
+path that can include multiple components.
+
 An imported group keeps its place in the timeline. Save the following
 group as `attempt.d2`.
 
@@ -215,8 +225,34 @@ the gap to let the next step wait for all outstanding deliveries.
 Use a negative gap only on a one-way message between different actors
 with a positive `height`. For a height of 160, the smallest allowed gap
 is `-160`, which starts both messages together. Keep overlapping items
-in the same frame and branch. They can meet at a participant but must
-use separate lane segments while in flight.
+in the same frame and branch. Messages can meet at a participant.
+Use separate lane segments for concurrent routes with different endpoints.
+The ASCII and Unicode renderers keep earlier and later arrivals at the
+same participant on distinct rows, even for small differences in timing.
+
+### Pipelined messages
+
+Send multiple parts between the same two endpoints by starting each part
+before the previous one arrives. In this [upload](examples/sequence-v2/pipeline.d2),
+each part travels 120 pixels and the next leaves 46 pixels before receipt.
+The three sends are 74 pixels apart. Store replies after Part C arrives.
+
+```d2
+shape: sequence-diagram
+horizontal-gap: 168
+App -> Store: Part A {height: 120; vertical-gap: -46}
+App -> Store: Part B {height: 120; vertical-gap: -46}
+App -> Store: Part C {height: 120}
+Store -> App: Saved {style.stroke-dash: 3}
+```
+
+![Three overlapping diagonal messages from App to Store, followed by a single Saved reply](examples/sequence-v2/pipeline.svg)
+
+Use the same sender and receiver for every part, down to the activation
+name. Parts must leave and arrive in order, with no ties or overtaking.
+D2 can widen the space between actors to keep captions clear. If the
+parts are still too close together, move the gap closer to zero or
+shorten the captions.
 
 ### Lost messages
 
@@ -354,7 +390,10 @@ result: Payment outcome {
 You can also declare the branches first and add messages using their
 full paths. Both `result.approved.api -> result.approved.client: Receipt`
 and `result.approved.(api -> client): Receipt` place the arrow inside
-Approved. Finish a branch before moving on to another one.
+Approved. Use the same paths for notes, events and repeated actors.
+For example, `result.approved.api.paid: Settled {shape: diamond}` puts
+a diamond on the API lifeline inside Approved. Finish a branch before
+moving on to another one.
 
 Give each branch’s notes and events distinct IDs, such as `api.granted` and
 `api.refused`. Both branches share the same actor. If you declare
@@ -464,6 +503,11 @@ Both boundaries are optional. Without creation the actor starts at the top.
 Without deletion the lifeline continues to the bottom. The arrow can point
 either way in the source, for example `Worker.create <- Queue: Start`. An
 actor can end its own lifeline with `Worker -> Worker.delete: Idle timeout`.
+The cross marks the return of the self-call. Incoming messages must arrive
+before the cross. D2 checks this during layout, when it knows the height
+of the loop. Use a [lost message](#lost-messages) for a job that never
+reaches the worker.
+
 Numbering counts each of these messages once. Checkpoints and mirrored headers
 only repeat actors that are alive at that point.
 
@@ -818,6 +862,11 @@ outcomes. In the [card check](examples/sequence-v2/card-check.d2), the
 accessible name is **Card check** and the separate description reads
 
 > Shop sends “Authorize $40” to Bank. Wait 2 seconds. If approved, Bank sends “Hold H7” to Shop. If declined, Bank sends “Try again” to Shop.
+
+For a branch with multiple actions, the description keeps them under the
+same condition. It preserves expressions such as `User == owners[0]` and
+introduces the first shared action after two branches with “After either
+outcome”.
 
 The automatic English description covers up to 12 messages including
 waits and up to 600 characters. It skips diagrams it cannot describe in
